@@ -175,7 +175,7 @@ fn test_retail_dds_cutscene_and_bink_fmv_camera_handoffs() {
         assert_eq!(
             step1,
             HandoffStepOutcome::TransitionedChainStep {
-                next_step: CutsceneSequenceStep::FmvMovie { movie_id: "deai" },
+                next_step: CutsceneSequenceStep::FmvMovie { movie_id: "flash" },
             }
         );
 

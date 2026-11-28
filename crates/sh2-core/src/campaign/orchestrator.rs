@@ -8,7 +8,7 @@
 use std::collections::HashSet;
 
 use crate::config::{ActionDifficulty, OutdoorStreamingMode, RiddleDifficulty};
-use crate::cutscene::{find_drama_demo_by_no, CutsceneSequenceStep};
+use crate::cutscene::{find_drama_demo_by_no, sequence_chain_for_demo_no, CutsceneSequenceStep};
 use crate::event_camera::{EventCameraSystem, PostSequenceRestorePolicy};
 use crate::events::engine::{EventEngine, StageTransitionCommand};
 use crate::events::horror_triggers::StageEventDispatcher;
@@ -21,8 +21,9 @@ use crate::world::{resolve_active_room_pickups_into, OutdoorTileStreamer};
 
 use super::connect::{step_connect_pipeline, ConnectRequest, ConnectStepOutcome};
 use super::cutscene_handoff::{
-    apply_post_cutscene_handoff, apply_post_demo_stage_flags_with_rng, tick_demo_stage_hooks,
-    DramaDemoTrigger, FmvTrigger, AUTO_STAGE_DEMO_RULES,
+    apply_post_cutscene_handoff, apply_post_demo_stage_flags_with_rng,
+    build_fmv_trigger_from_chain, ending_stage_for_demo_no, pre_demo_fmv_for_demo_no,
+    tick_demo_stage_hooks, DramaDemoTrigger, FmvTrigger, AUTO_STAGE_DEMO_RULES,
 };
 use super::gameplay::{run_active_gameplay, run_prologue, GameplayStepOutcome};
 use super::io::{CampaignEffects, CampaignTickInput};
@@ -224,7 +225,36 @@ impl CampaignOrchestrator {
     }
 
     /// Explicitly triggers a `.dds` real-time 3D cutscene (`DramaDemoMain` `0x001b0f00`).
+    ///
+    /// Checks [`pre_demo_fmv_for_demo_no`] (`sh2pc.exe` `EvSubMovieReady` `0x004a2fc0` preceding
+    /// `EvSubDemo` `0x004a2110`) so FMV-first cutscenes (`toilet` -> `1`, `hakaba` -> `3`,
+    /// `gero` -> `13`, `knife` -> `18`, `deai` -> `21`, `saikai` -> `45`) play their leading
+    /// `.bik` FMV first and hand off into the preloaded `.dds` cutscene on natural EOF.
     pub fn start_drama_demo(&mut self, trigger: DramaDemoTrigger, effects: &mut CampaignEffects) {
+        if let Some(pre_fmv) = pre_demo_fmv_for_demo_no(trigger.demo_no) {
+            let post_pos = trigger.post_pos;
+            let post_yaw = trigger.post_yaw;
+            let completion_flag = AUTO_STAGE_DEMO_RULES
+                .iter()
+                .find(|r| r.demo_no == trigger.demo_no)
+                .map(|r| r.completion_flag);
+            self.start_fmv(
+                FmvTrigger {
+                    movie_id: pre_fmv.movie_id,
+                    post_stage: None,
+                    post_pos,
+                    post_yaw,
+                    post_demo: Some(Box::new(trigger)),
+                    post_fmv: None,
+                    audio_track: None,
+                    post_ending_stage: None,
+                    completion_flag,
+                    chain_cursor: 0,
+                },
+                effects,
+            );
+            return;
+        }
         self.start_drama_demo_at_cursor(trigger, 0, effects);
     }
 
@@ -255,6 +285,8 @@ impl CampaignOrchestrator {
             post_pos: trigger.post_pos,
             post_yaw: trigger.post_yaw,
             post_demo: trigger.post_demo.clone(),
+            post_fmv: trigger.post_fmv.clone(),
+            post_ending_stage: trigger.post_ending_stage,
             completion_flag: trigger.completion_flag,
             chain_cursor: trigger.chain_cursor,
             exit_state: FmvExitState::Playing,
@@ -371,8 +403,8 @@ impl CampaignOrchestrator {
                         &mut sim.scenario.flags,
                         &mut self.rng,
                     );
-                    if demo_no == 88 {
-                        self.trigger_ending(48);
+                    if let Some(ending_stage) = ending_stage_for_demo_no(demo_no) {
+                        self.trigger_ending(ending_stage);
                     } else {
                         apply_post_cutscene_handoff(
                             sim,
@@ -386,36 +418,20 @@ impl CampaignOrchestrator {
                         effects.allow_gameplay_sim = true;
                     }
                 } else if input.drama_demo_finished {
-                    let next_step = find_drama_demo_by_no(demo_no as u16)
-                        .and_then(|info| info.sequence_chain.get(chain_cursor + 1).copied());
+                    let chain = sequence_chain_for_demo_no(demo_no as u16);
+                    let next_step = chain.get(chain_cursor + 1).copied();
                     match next_step {
-                        Some(CutsceneSequenceStep::FmvMovie { movie_id }) => {
-                            let post_demo = find_drama_demo_by_no(demo_no as u16)
-                                .and_then(|info| info.sequence_chain.get(chain_cursor + 2).copied())
-                                .and_then(|step| match step {
-                                    CutsceneSequenceStep::InEngineDemo { demo_no: next_demo } => {
-                                        Some(Box::new(DramaDemoTrigger {
-                                            demo_no: u32::from(next_demo),
-                                            demo_id: find_drama_demo_by_no(next_demo).map(|d| d.id),
-                                            post_pos,
-                                            post_yaw,
-                                            restore_policy,
-                                        }))
-                                    }
-                                    _ => None,
-                                });
-                            self.start_fmv(
-                                FmvTrigger {
-                                    movie_id,
-                                    post_stage: None,
-                                    post_pos,
-                                    post_yaw,
-                                    post_demo,
-                                    completion_flag: None,
-                                    chain_cursor: chain_cursor + 1,
-                                },
-                                effects,
-                            );
+                        Some(CutsceneSequenceStep::FmvMovie { .. }) => {
+                            if let Some(fmv) = build_fmv_trigger_from_chain(
+                                demo_no,
+                                chain,
+                                chain_cursor + 1,
+                                post_pos,
+                                post_yaw,
+                                restore_policy,
+                            ) {
+                                self.start_fmv(fmv, effects);
+                            }
                         }
                         Some(CutsceneSequenceStep::InEngineDemo { demo_no: next_demo }) => {
                             self.start_drama_demo_at_cursor(
@@ -441,16 +457,20 @@ impl CampaignOrchestrator {
                                 &mut sim.scenario.flags,
                                 &mut self.rng,
                             );
-                            apply_post_cutscene_handoff(
-                                sim,
-                                &mut self.event_camera,
-                                post_pos,
-                                post_yaw,
-                                restore_policy,
-                            );
-                            self.player_locked = false;
-                            self.phase = CampaignPhase::ActiveGameplay;
-                            effects.allow_gameplay_sim = true;
+                            if let Some(ending_stage) = ending_stage_for_demo_no(demo_no) {
+                                self.trigger_ending(ending_stage);
+                            } else {
+                                apply_post_cutscene_handoff(
+                                    sim,
+                                    &mut self.event_camera,
+                                    post_pos,
+                                    post_yaw,
+                                    restore_policy,
+                                );
+                                self.player_locked = false;
+                                self.phase = CampaignPhase::ActiveGameplay;
+                                effects.allow_gameplay_sim = true;
+                            }
                         }
                     }
                 }
@@ -473,7 +493,7 @@ impl CampaignOrchestrator {
                     }
                 };
                 if should_complete {
-                    let keep_post_demo =
+                    let keep_chained =
                         !input.cancel_pressed && matches!(*exit_state, FmvExitState::Playing);
                     if let CampaignPhase::FmvPlayback {
                         movie_id,
@@ -481,18 +501,28 @@ impl CampaignOrchestrator {
                         post_pos,
                         post_yaw,
                         post_demo,
+                        post_fmv,
+                        post_ending_stage,
                         completion_flag,
                         chain_cursor,
                         ..
                     } = std::mem::replace(&mut self.phase, CampaignPhase::ActiveGameplay)
                     {
+                        let skipped_demo_no = if keep_chained {
+                            None
+                        } else {
+                            post_demo.as_ref().map(|d| d.demo_no)
+                        };
                         self.complete_fmv_handoff(
                             sim,
                             movie_id,
                             post_stage,
                             post_pos,
                             post_yaw,
-                            if keep_post_demo { post_demo } else { None },
+                            if keep_chained { post_demo } else { None },
+                            if keep_chained { post_fmv } else { None },
+                            post_ending_stage,
+                            skipped_demo_no,
                             completion_flag,
                             chain_cursor,
                             effects,
@@ -739,6 +769,9 @@ impl CampaignOrchestrator {
         post_pos: Option<[f32; 3]>,
         post_yaw: Option<f32>,
         post_demo: Option<Box<DramaDemoTrigger>>,
+        post_fmv: Option<Box<FmvTrigger>>,
+        post_ending_stage: Option<u16>,
+        skipped_demo_no: Option<u32>,
         completion_flag: Option<usize>,
         chain_cursor: usize,
         effects: &mut CampaignEffects,
@@ -746,12 +779,29 @@ impl CampaignOrchestrator {
         if let Some(flag) = completion_flag {
             sim.scenario.flags.set(flag, true);
         }
+        // When a pre-demo FMV (e.g. `hakaba.bik` `0x005a0638`) is skipped by the player,
+        // retail `sh2pc.exe` (`0x005a069c -> step 0x2f -> 0x005a0748`) skips `haka_agl.dds`
+        // while still applying the demo's completion/RNG flags (`flag(36)` + `flag(37)`).
+        if let Some(skipped_no) = skipped_demo_no {
+            for rule in AUTO_STAGE_DEMO_RULES {
+                if rule.demo_no == skipped_no {
+                    sim.scenario.flags.set(rule.completion_flag, true);
+                }
+            }
+            apply_post_demo_stage_flags_with_rng(
+                skipped_no,
+                &mut sim.scenario.flags,
+                &mut self.rng,
+            );
+        }
         if let Some(demo) = post_demo {
             // Retail `SLUS_202.28` `PlayableMain` case `0xe` (`gamemain.c:593-610`) & SH2:EE:
-            // natural FMV EOF (which already fades to dark inside the movie, e.g. `toilet.bik`)
-            // transitions directly into the preloaded chained `.dds` cutscene with no extra
-            // 0.83s black fade-in (`SH2-150`).
-            self.start_drama_demo_at_cursor(*demo, chain_cursor + 1, effects);
+            // natural FMV EOF (which already fades to dark inside the movie, e.g. `toilet.bik`,
+            // `hakaba.bik`) transitions directly into the preloaded chained `.dds` cutscene with
+            // no extra 0.83s black fade-in (`SH2-150`, `SH2-195`).
+            self.start_drama_demo_at_cursor(*demo, chain_cursor, effects);
+        } else if let Some(next_fmv) = post_fmv {
+            self.start_fmv(*next_fmv, effects);
         } else if let Some(next_stage) = post_stage {
             let cmd = StageTransitionCommand {
                 dest_stage: next_stage as u8,
@@ -766,7 +816,7 @@ impl CampaignOrchestrator {
             };
             self.request_transition(sim.scenario.current_stage, cmd, None);
         } else if let Some(ending_stage) =
-            ending_stage_for_fmv(movie_id, sim.scenario.current_stage)
+            post_ending_stage.or_else(|| ending_stage_for_fmv(movie_id, sim.scenario.current_stage))
         {
             self.trigger_ending(ending_stage);
         } else {

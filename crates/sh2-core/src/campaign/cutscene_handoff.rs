@@ -7,7 +7,8 @@ use std::collections::HashSet;
 use glam::Vec3;
 
 use crate::cutscene::{
-    find_drama_demo_by_no, CS_INTRO_BATHROOM_DEMO_NO, CS_OB_VIEW_NEIGHBORHOOD_DEMO_NO,
+    find_drama_demo_by_no, CutsceneSequenceStep, CS_INTRO_BATHROOM_DEMO_NO,
+    CS_OB_VIEW_NEIGHBORHOOD_DEMO_NO,
 };
 use crate::event_camera::{EventCameraSystem, PostSequenceRestorePolicy, VC_ALL_WARP_FLAGS};
 use crate::events::EventFlags;
@@ -33,7 +34,7 @@ pub struct DramaDemoTrigger {
 /// `.bik`/`.pss` FMV (`PlayableMain` steps `13..=14` `0x0020bb28..0x0020bc73`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct FmvTrigger {
-    /// Canonical retail movie identifier (e.g. `"toilet"`, `"open"`, `"deai"`, `"murder"`, `"end"`).
+    /// Canonical retail movie identifier (e.g. `"toilet"`, `"open"`, `"hakaba"`, `"deai"`, `"murder"`, `"end"`).
     pub movie_id: &'static str,
     /// Optional destination stage to transition into once the FMV finishes.
     pub post_stage: Option<u16>,
@@ -42,12 +43,182 @@ pub struct FmvTrigger {
     /// Optional destination player yaw after the FMV finishes.
     pub post_yaw: Option<f32>,
     /// Optional real-time `.dds` [`DramaDemoTrigger`] to run after natural FMV completion
-    /// (e.g. `toilet.bik` -> `first_toilet` per `sh2pc.exe` `0x005a1594`, `deai.bik` -> `mar_deai_e`).
+    /// (e.g. `toilet.bik` -> `first_toilet` `0x005a1534`, `hakaba.bik` -> `haka_agl` `0x005a0638`).
     pub post_demo: Option<Box<DramaDemoTrigger>>,
+    /// Optional chained follow-up [`FmvTrigger`] to play after natural completion (e.g.
+    /// `korosu_a` -> `korosu_b` `0x00584f0d`/`0x00584fda`, `water` -> `end` -> `credits` `0x0043efae`).
+    pub post_fmv: Option<Box<FmvTrigger>>,
+    /// Optional explicit Bink audio track index override (`sh2pc.exe` `0x0043d754..0x0043d809`:
+    /// `end.bik` track `0` Maria, `1` Rebirth, `2` In Water, `3` Leave).
+    pub audio_track: Option<usize>,
+    /// Optional ending stage ID (`48..=52`, `54`) to enter when this ending FMV chain finishes.
+    pub post_ending_stage: Option<u16>,
     /// Optional event flag to set when the FMV completes or is skipped (`0x0020` for `stg_toilet`).
     pub completion_flag: Option<usize>,
-    /// Next step cursor inside `DramaDemoPlayInfo::sequence_chain` if chained from a `DramaDemo`.
+    /// Target `sequence_chain` cursor for `post_demo` (`0` for pre-demo FMVs such as `deai.bik`
+    /// before `demo 21`; `chain_cursor + 2` for mid-chain FMVs such as `flash.bik` -> `demo 22`).
     pub chain_cursor: usize,
+}
+
+/// Retail pre-demo FMV rule (`sh2pc.exe` `EvSubMovieReady` `0x004a2fc0` called BEFORE `EvSubDemo`
+/// `0x004a2110` inside the stage `ev_prog` coroutine).
+///
+/// When `movieGetLastExitStatus()` (`0x0043dc10`) returns `1` (natural EOF), the paired `.dds`
+/// `DramaDemo` starts immediately; when `0` (player skipped), the `.dds` is skipped and the
+/// post-demo flags/pose cleanup still executes (`0x005a069c -> 0x005a0748`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PreDemoFmvRule {
+    /// Retail `DramaDemo` number (`0x01f7a7c4`) preceded by this FMV.
+    pub demo_no: u32,
+    /// Canonical `FMV_CATALOG` movie identifier (`.bik` stem).
+    pub movie_id: &'static str,
+    /// Exact `sh2pc.exe` `ev_prog` function VA.
+    pub ev_prog_va: u32,
+    /// Exact `sh2pc.exe` `EvSubMovieReady` (`0x004a2fc0`) call-site VA.
+    pub movie_ready_call_va: u32,
+}
+
+/// Complete table of all 6 retail pre-demo (FMV-first) cutscenes verified 1:1 from `sh2pc.exe`:
+/// - `1` (`first_toilet`, Stage 2 `ev_prog[1]` `0x005a14a0`): `toilet.bik` (`0x005a1534`)
+/// - `3` (`haka_agl`, Stage 4 `ev_prog[2]` `0x005a0570`): `hakaba.bik` (`0x005a0638`)
+/// - `13` (`gero_edi`, Stage 6 `ev_prog[1]` `0x0059ca20`): `gero.bik` (`0x0059ca97`)
+/// - `18` (`knife_agl`, Stage 10 `ev_prog[3]` `0x00597fb0`): `knife.bik` (`0x00598031`)
+/// - `21` (`mar_deai_c`, Stage 14 `ev_prog[7]` `0x00592710`): `deai.bik` (`0x005927a7`)
+/// - `45` (`mar_saikai`, Stage 26 `ev_prog[1]` `0x00587fd0`): `saikai.bik` (`0x00588046`)
+pub const PRE_DEMO_FMV_RULES: &[PreDemoFmvRule] = &[
+    PreDemoFmvRule {
+        demo_no: 1,
+        movie_id: "toilet",
+        ev_prog_va: 0x005a14a0,
+        movie_ready_call_va: 0x005a1534,
+    },
+    PreDemoFmvRule {
+        demo_no: 3,
+        movie_id: "hakaba",
+        ev_prog_va: 0x005a0570,
+        movie_ready_call_va: 0x005a0638,
+    },
+    PreDemoFmvRule {
+        demo_no: 13,
+        movie_id: "gero",
+        ev_prog_va: 0x0059ca20,
+        movie_ready_call_va: 0x0059ca97,
+    },
+    PreDemoFmvRule {
+        demo_no: 18,
+        movie_id: "knife",
+        ev_prog_va: 0x00597fb0,
+        movie_ready_call_va: 0x00598031,
+    },
+    PreDemoFmvRule {
+        demo_no: 21,
+        movie_id: "deai",
+        ev_prog_va: 0x00592710,
+        movie_ready_call_va: 0x005927a7,
+    },
+    PreDemoFmvRule {
+        demo_no: 45,
+        movie_id: "saikai",
+        ev_prog_va: 0x00587fd0,
+        movie_ready_call_va: 0x00588046,
+    },
+];
+
+/// Looks up the retail pre-demo FMV that plays BEFORE `demo_no` (`sh2pc.exe` `EvSubMovieReady`
+/// `0x004a2fc0` preceding `EvSubDemo` `0x004a2110`).
+#[must_use]
+pub fn pre_demo_fmv_for_demo_no(demo_no: u32) -> Option<&'static PreDemoFmvRule> {
+    PRE_DEMO_FMV_RULES.iter().find(|r| r.demo_no == demo_no)
+}
+
+/// Returns the retail `end.bik` muxed Bink audio track index for an ending `demo_no`
+/// (`sh2pc.exe` `FUN_0043d5b0` `0x0043d754..0x0043d809`: `0` = Maria, `1` = Rebirth,
+/// `2` = In Water, `3` = Leave).
+#[must_use]
+pub const fn end_bik_audio_track_for_demo_no(demo_no: u32) -> Option<usize> {
+    match demo_no {
+        88 | 90 => Some(3),
+        91 | 93 => Some(0),
+        95 => Some(2),
+        97 => Some(1),
+        _ => None,
+    }
+}
+
+/// Maps an ending `demo_no` (`88`, `90`, `91`, `93`, `95`, `97`, `98`, `105`) to its
+/// `EndingCredits` stage ID (`48..=52`, `54`).
+#[must_use]
+pub const fn ending_stage_for_demo_no(demo_no: u32) -> Option<u16> {
+    match demo_no {
+        88 | 90 => Some(48),
+        91 | 93 => Some(49),
+        95 => Some(50),
+        97 => Some(51),
+        98 => Some(52),
+        105 => Some(54),
+        _ => None,
+    }
+}
+
+/// Builds a chained [`FmvTrigger`] starting at `chain[start_idx]` when `chain[start_idx]` is a
+/// [`CutsceneSequenceStep::FmvMovie`], preserving any subsequent chained FMVs (e.g.
+/// `water -> end -> credits`, `korosu_a -> korosu_b`, `end -> credits`) or follow-up `.dds`
+/// `DramaDemo` (e.g. `flash -> demo 22`, `murder -> demo 82`).
+#[must_use]
+pub fn build_fmv_trigger_from_chain(
+    source_demo_no: u32,
+    chain: &[CutsceneSequenceStep],
+    start_idx: usize,
+    post_pos: Option<[f32; 3]>,
+    post_yaw: Option<f32>,
+    restore_policy: PostSequenceRestorePolicy,
+) -> Option<FmvTrigger> {
+    let CutsceneSequenceStep::FmvMovie { movie_id } = *chain.get(start_idx)? else {
+        return None;
+    };
+    let next_idx = start_idx + 1;
+    let (post_demo, post_fmv) = match chain.get(next_idx).copied() {
+        Some(CutsceneSequenceStep::InEngineDemo { demo_no: next_demo }) => (
+            Some(Box::new(DramaDemoTrigger {
+                demo_no: u32::from(next_demo),
+                demo_id: find_drama_demo_by_no(next_demo).map(|d| d.id),
+                post_pos,
+                post_yaw,
+                restore_policy,
+            })),
+            None,
+        ),
+        Some(CutsceneSequenceStep::FmvMovie { .. }) => (
+            None,
+            build_fmv_trigger_from_chain(
+                source_demo_no,
+                chain,
+                next_idx,
+                post_pos,
+                post_yaw,
+                restore_policy,
+            )
+            .map(Box::new),
+        ),
+        _ => (None, None),
+    };
+    let audio_track = if movie_id == "end" {
+        end_bik_audio_track_for_demo_no(source_demo_no)
+    } else {
+        None
+    };
+    Some(FmvTrigger {
+        movie_id,
+        post_stage: None,
+        post_pos,
+        post_yaw,
+        post_demo,
+        post_fmv,
+        audio_track,
+        post_ending_stage: ending_stage_for_demo_no(source_demo_no),
+        completion_flag: None,
+        chain_cursor: next_idx,
+    })
 }
 
 /// Stage-entry / flag-driven automatic cutscene rule matching `Stage_Data.p_demo`
@@ -186,6 +357,9 @@ pub fn evaluate_auto_stage_fmv(
                 post_yaw,
                 restore_policy: PostSequenceRestorePolicy::ReevaluateAtPlayerPose,
             })),
+            post_fmv: None,
+            audio_track: None,
+            post_ending_stage: None,
             completion_flag: Some(0x0020),
             chain_cursor: 0,
         });

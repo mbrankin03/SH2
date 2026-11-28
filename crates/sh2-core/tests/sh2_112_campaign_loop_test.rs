@@ -190,12 +190,14 @@ fn hybrid_drama_demo_sequence_chain_advances_through_fmv_and_part_b() {
     );
     let _ = drive_connect_to_completion(&mut orch, &mut sim, 1.0 / 60.0);
 
-    // Start `SEQ_DEAI`: demo 21 -> FmvMovie("deai") -> demo 22 -> ActiveGameplay.
+    // Start `SEQ_DEAI` (`stg_town_west.c` `0x00592710`):
+    // `deai.bik` (`0x005927a7`) -> demo 21 (`mar_deai_c`) -> `flash.bik` (`0x00592867`) ->
+    // demo 22 (`mar_deai`) -> ActiveGameplay.
     let mut eff = Default::default();
     orch.start_drama_demo(
         sh2_core::campaign::DramaDemoTrigger {
             demo_no: 21,
-            demo_id: Some("mar_deai_c"),
+            demo_id: Some("deai_c"),
             post_pos: None,
             post_yaw: None,
             restore_policy:
@@ -205,8 +207,26 @@ fn hybrid_drama_demo_sequence_chain_advances_through_fmv_and_part_b() {
     );
     assert!(matches!(
         orch.phase,
+        CampaignPhase::FmvPlayback {
+            movie_id: "deai",
+            ..
+        }
+    ));
+    assert_eq!(eff.start_fmv.as_ref().map(|f| f.movie_id), Some("deai"));
+
+    let eff = orch.step(
+        &mut sim,
+        &CampaignTickInput {
+            fmv_finished: true,
+            ..Default::default()
+        },
+        1.0 / 60.0,
+    );
+    assert!(matches!(
+        orch.phase,
         CampaignPhase::DramaDemo { demo_no: 21, .. }
     ));
+    assert_eq!(eff.start_drama_demo.as_ref().map(|d| d.demo_no), Some(21));
 
     let eff = orch.step(
         &mut sim,
@@ -219,11 +239,11 @@ fn hybrid_drama_demo_sequence_chain_advances_through_fmv_and_part_b() {
     assert!(matches!(
         orch.phase,
         CampaignPhase::FmvPlayback {
-            movie_id: "deai",
+            movie_id: "flash",
             ..
         }
     ));
-    assert_eq!(eff.start_fmv.as_ref().map(|f| f.movie_id), Some("deai"));
+    assert_eq!(eff.start_fmv.as_ref().map(|f| f.movie_id), Some("flash"));
 
     let eff = orch.step(
         &mut sim,
@@ -263,7 +283,7 @@ fn seq_leave_ending_demo_and_fmv_transition_to_ending_credits() {
     );
     let _ = drive_connect_to_completion(&mut orch, &mut sim, 1.0 / 60.0);
 
-    // 1. Natural `SEQ_LEAVE_ENDING` flow: demo 88 -> FmvMovie("end") -> EndingCredits(48).
+    // 1. Natural `SEQ_LEAVE_ENDING` flow: demo 88 -> FmvMovie("end", track 3) -> FmvMovie("credits") -> EndingCredits(48).
     let mut eff = Default::default();
     orch.start_drama_demo(
         sh2_core::campaign::DramaDemoTrigger {
@@ -276,7 +296,7 @@ fn seq_leave_ending_demo_and_fmv_transition_to_ending_credits() {
         },
         &mut eff,
     );
-    let _ = orch.step(
+    let eff = orch.step(
         &mut sim,
         &CampaignTickInput {
             drama_demo_finished: true,
@@ -291,6 +311,23 @@ fn seq_leave_ending_demo_and_fmv_transition_to_ending_credits() {
             ..
         }
     ));
+    assert_eq!(eff.start_fmv.as_ref().and_then(|f| f.audio_track), Some(3));
+    let mut eff = orch.step(
+        &mut sim,
+        &CampaignTickInput {
+            fmv_finished: true,
+            ..Default::default()
+        },
+        1.0 / 60.0,
+    );
+    assert!(matches!(
+        orch.phase,
+        CampaignPhase::FmvPlayback {
+            movie_id: "credits",
+            ..
+        }
+    ));
+    assert_eq!(eff.start_fmv.as_ref().map(|f| f.movie_id), Some("credits"));
     let _ = orch.step(
         &mut sim,
         &CampaignTickInput {
@@ -469,6 +506,9 @@ fn fmv_overlay_gameover_and_ending_credits_lifecycle() {
             post_pos: None,
             post_yaw: None,
             post_demo: None,
+            post_fmv: None,
+            audio_track: None,
+            post_ending_stage: None,
             completion_flag: None,
             chain_cursor: 0,
         },
@@ -863,6 +903,9 @@ fn test_sh2_150_fmv_exit_and_skip_fade_envelopes() {
                 post_pos: None,
                 post_yaw: None,
                 post_demo: None,
+                post_fmv: None,
+                audio_track: None,
+                post_ending_stage: None,
                 completion_flag: None,
                 chain_cursor: 0,
             },

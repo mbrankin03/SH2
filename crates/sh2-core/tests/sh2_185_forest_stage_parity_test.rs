@@ -680,11 +680,31 @@ fn test_stage4_retail_end_to_end_progression_and_assets() {
     );
     assert!(matches!(orch.phase, CampaignPhase::ActiveGameplay));
 
-    // Trigger Angela Graveyard Cutscene (`ev_prog[2]` -> `demo_no = 3`, real `haka_agl.dds`)
+    // Trigger Angela Graveyard Cutscene (`ev_prog[2]` `0x005a0570` -> `hakaba.bik` `0x005a0638`
+    // -> `demo_no = 3`, real `haka_agl.dds`, `SH2-195`).
     sim.scenario
         .prog_runner
         .start(4, 2, STG4_FLAG_ANGELA_MET as u16);
-    let eff_start_demo = orch.step(&mut sim, &idle, 1.0 / 60.0);
+    let eff_start_fmv = orch.step(&mut sim, &idle, 1.0 / 60.0);
+    assert!(matches!(
+        orch.phase,
+        CampaignPhase::FmvPlayback {
+            movie_id: "hakaba",
+            ..
+        }
+    ));
+    assert_eq!(
+        eff_start_fmv.start_fmv.as_ref().map(|f| f.movie_id),
+        Some("hakaba")
+    );
+    let eff_start_demo = orch.step(
+        &mut sim,
+        &CampaignTickInput {
+            fmv_finished: true,
+            ..CampaignTickInput::default()
+        },
+        1.0 / 60.0,
+    );
     assert!(matches!(
         orch.phase,
         CampaignPhase::DramaDemo { demo_no: 3, .. }

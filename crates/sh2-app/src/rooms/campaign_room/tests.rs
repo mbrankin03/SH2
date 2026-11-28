@@ -824,9 +824,49 @@ fn test_sh2_191_angela_graveyard_haka_agl_live_campaign_e2e_assets_audio_and_no_
     let idle = CampaignTickInput::default();
     let _ = orch.step(&mut sim, &idle, 1.0 / 60.0);
     let eff_start = orch.step(&mut sim, &idle, 1.0 / 60.0);
-    let started = eff_start
+    // `SH2-195` (`sh2pc.exe` `0x005a0570`, `EvSubMovieReady` `0x005a0638`):
+    // graveyard entry must FIRST play `hakaba.bik` FMV with `haka_agl` (`demo_no = 3`) chained
+    // as `post_demo`, then transition into `haka_agl` upon natural FMV EOF.
+    let started_fmv = eff_start
+        .start_fmv
+        .expect("graveyard entry must start hakaba.bik FMV before haka_agl");
+    assert_eq!(started_fmv.movie_id, "hakaba");
+    assert_eq!(
+        started_fmv.post_demo.as_ref().map(|d| d.demo_no),
+        Some(3),
+        "hakaba.bik must chain into demo_no = 3 (haka_agl)"
+    );
+    assert_eq!(
+        started_fmv.post_demo.as_ref().and_then(|d| d.demo_id),
+        Some("haka_agl")
+    );
+
+    // 2b. Decode real retail `data/movie/hakaba.bik` (`BinkVideoStream::open`) to verify Layer 4
+    //     retail FMV asset integrity before completing FMV -> `haka_agl` handoff.
+    let hakaba_path = resolver.game_root.join("data/movie/hakaba.bik");
+    let hakaba_stream =
+        sh2_assets::BinkVideoStream::open(&hakaba_path).expect("open retail data/movie/hakaba.bik");
+    assert!(
+        hakaba_stream.header.frame_count > 100,
+        "hakaba.bik must contain full video frames"
+    );
+    assert!(
+        hakaba_stream.header.width >= 320 && hakaba_stream.header.height >= 240,
+        "hakaba.bik must have valid dimensions"
+    );
+
+    // Complete `hakaba.bik` naturally -> transitions directly into `haka_agl` (`demo_no = 3`).
+    let eff_demo = orch.step(
+        &mut sim,
+        &CampaignTickInput {
+            fmv_finished: true,
+            ..CampaignTickInput::default()
+        },
+        1.0 / 60.0,
+    );
+    let started = eff_demo
         .start_drama_demo
-        .expect("graveyard entry must start haka_agl");
+        .expect("hakaba.bik natural EOF must start haka_agl");
     assert_eq!(started.demo_no, 3);
     assert_eq!(started.demo_id, Some("haka_agl"));
 

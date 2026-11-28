@@ -26,7 +26,8 @@ pub use position::{
     CHZ_CRT_BLOCK_COUNT,
 };
 pub use render::{
-    draw_paper_map, paper_map_render_fingerprint, PaperMapPlayerState, PaperMapTextures,
+    draw_paper_map, map_sheet_texture_aspect, paper_map_render_fingerprint, PaperMapPlayerState,
+    PaperMapTextures,
 };
 pub use tables::{
     chizu_can_read_map, chizu_connect_check, chizu_connect_neighbor, chizu_possession_check,
@@ -37,9 +38,9 @@ pub use tables::{
 };
 pub use viewer::{
     MapTranscriptionPhase, MapZoomStep, PaperMapAction, PaperMapViewer, CHIZU_CENTER_LIMIT,
-    CHIZU_PAN_SPEED_X, CHIZU_PAN_SPEED_Y, CHIZU_ZOOM_RATE, TRANSCRIBE_FADE_TARGET_ALPHA,
-    TRANSCRIBE_WAIT_AFTER_FADE_TICKS, TRANSCRIBE_WAIT_BEFORE_PAN_TICKS, TRANSCRIBE_WAIT_INIT_TICKS,
-    TRANSCRIBE_WAIT_ZOOM_CHECK_TICKS,
+    CHIZU_PAN_SPEED_X, CHIZU_PAN_SPEED_Y, CHIZU_VIRTUAL_HEIGHT, CHIZU_VIRTUAL_WIDTH,
+    CHIZU_ZOOM_RATE, TRANSCRIBE_FADE_TARGET_ALPHA, TRANSCRIBE_WAIT_AFTER_FADE_TICKS,
+    TRANSCRIBE_WAIT_BEFORE_PAN_TICKS, TRANSCRIBE_WAIT_INIT_TICKS, TRANSCRIBE_WAIT_ZOOM_CHECK_TICKS,
 };
 
 use sh2_core::{ClippedQuadUv, PillarboxMaskRect, PillarboxViewportLayout, AUTHORED_4X3_ASPECT};

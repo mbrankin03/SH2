@@ -32,6 +32,13 @@ pub const CHIZU_PAN_SPEED_X: f32 = 307.2;
 pub const CHIZU_PAN_SPEED_Y: f32 = 384.0;
 /// Exact `chizu_center_x` / `chizu_center_y` clamp bound (`ChizuControl` `0x001c8360`: `±256.0`).
 pub const CHIZU_CENTER_LIMIT: f32 = 256.0;
+/// Virtual screen X span in PS2/PC `PictureDraw` (`sh2pc.exe` `FUN_0049efe0` `0x0049efe0`:
+/// `0.00012207031 = 1 / (512 * 16)` Q4 fixed-point scale -> `[-256..+256]` = `512.0`).
+pub const CHIZU_VIRTUAL_WIDTH: f32 = 512.0;
+/// Virtual screen Y span in retail PC `PictureDraw` (`sh2pc.exe` `FUN_0049efe0` `0x0049efe0`:
+/// `0.00013020834 = 1 / (480 * 16)` Q4 fixed-point scale -> `[-240..+240]` = `480.0`,
+/// with the `512`-tall map sheet spanning `±256 / 480 = ±0.53333336` vertically).
+pub const CHIZU_VIRTUAL_HEIGHT: f32 = 480.0;
 
 /// State 0 init pause in 60 Hz frames (`MapTranscription.cpp:52`, `push 0x02`).
 pub const TRANSCRIBE_WAIT_INIT_TICKS: u32 = 0x02;
@@ -242,11 +249,24 @@ impl PaperMapViewer {
         self.zoom_t / (2.0 - self.zoom_t)
     }
 
-    /// Computes the exact normalized `[u0, v0, u1, v1]` crop of the `1024x1024` base map sheet
-    /// (`ChizuDisplay` `0x001c7ba0` lines 419-435).
+    /// Computes the exact normalized `[u0, v0, u1, v1]` crop of a `1:1` (`1024x1024`) base map
+    /// sheet (`ChizuDisplay` `SLUS_202.28` `0x001c7ba0` / `sh2pc.exe` `0x0049de60`).
     #[must_use]
     pub fn sheet_uv_rect(&self) -> (f32, f32, f32, f32) {
-        let u0 = ((self.center_x + 256.0) * self.zoom_t).max(0.0);
+        self.sheet_uv_rect_for_aspect(1.0)
+    }
+
+    /// Computes the exact normalized `[u0, v0, u1, v1]` crop of a base map sheet with texture aspect
+    /// `map_tex_aspect = tex_height / tex_width` (`ChizuDisplay` `SLUS_202.28` `0x001c7ba0` /
+    /// `sh2pc.exe` `0x0049de60`, extended for SH2:EE widescreen `5464x4096` sheets per
+    /// `FullscreenImages.cpp:539` `MapAspectRatio = MapTextureResY / MapTextureResX`).
+    ///
+    /// Scaling `center_x` by `map_tex_aspect` keeps the zoomed UV window locked to the exact same
+    /// PS2 `[-256..+256]` paper coordinate as native `1024x1024` (`map_tex_aspect == 1.0`).
+    #[must_use]
+    pub fn sheet_uv_rect_for_aspect(&self, map_tex_aspect: f32) -> (f32, f32, f32, f32) {
+        let aspect = map_tex_aspect.max(1e-4);
+        let u0 = ((self.center_x * aspect + 256.0) * self.zoom_t).max(0.0);
         let v0 = ((self.center_y + 256.0) * self.zoom_t).max(0.0);
         let span = (2.0 - self.zoom_t) * 512.0;
         let u1 = (u0 + span).min(1023.0);
@@ -401,8 +421,12 @@ impl PaperMapViewer {
     }
 
     /// Projects a PS2 centered `[-256..+256]` virtual coordinate `(x_ps2, y_ps2)` into viewport
-    /// pixels inside `clipper` using the exact non-linear `ChizuMarkerDraw` formula:
-    /// `p_screen = p + (disp_rate / (2.0 - disp_rate)) * (p - center)`.
+    /// pixels inside `clipper` using the exact non-linear `ChizuMarkerDraw` formula
+    /// (`SLUS_202.28` `0x001c7e90` / `sh2pc.exe` `0x0049b430`) and `sh2pc.exe` `PictureDraw`
+    /// (`FUN_0049efe0` `0x0049efe0`) `512x480` virtual-to-screen mapping:
+    /// - `p_screen = p + (disp_rate / (2.0 - disp_rate)) * (p - center)`
+    /// - `vx = canvas_left + (sx / 512.0 + 0.5) * canvas_w` (`0.00012207031 = 1 / (512 * 16)`)
+    /// - `vy = canvas_top  + (sy / 480.0 + 0.5) * canvas_h` (`0.00013020834 = 1 / (480 * 16)`)
     #[must_use]
     pub fn project_ps2_to_viewport(
         &self,
@@ -415,8 +439,8 @@ impl PaperMapViewer {
         let sy = y_ps2 + f * (y_ps2 - self.center_y);
         let cw = clipper.layout.canvas_right - clipper.layout.canvas_left;
         let ch = clipper.layout.canvas_bottom - clipper.layout.canvas_top;
-        let vx = clipper.layout.canvas_left + ((sx + 256.0) / 512.0) * cw;
-        let vy = clipper.layout.canvas_top + ((sy + 256.0) / 512.0) * ch;
+        let vx = clipper.layout.canvas_left + (sx / CHIZU_VIRTUAL_WIDTH + 0.5) * cw;
+        let vy = clipper.layout.canvas_top + (sy / CHIZU_VIRTUAL_HEIGHT + 0.5) * ch;
         (vx, vy)
     }
 

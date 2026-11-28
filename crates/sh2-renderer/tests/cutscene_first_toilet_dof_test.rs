@@ -324,13 +324,13 @@ fn first_toilet_dof_dual_plane_separation_and_exit_cleanup() {
 
             if frame == 1.0 {
                 assert!(
-                    bg_diff > fg_diff * 5.0 && bg_diff > 0.5,
-                    "Frame 1 must blur far background more than near urinal (fg_diff={fg_diff:.3}, bg_diff={bg_diff:.3})"
+                    bg_diff > fg_diff * 5.0 && bg_diff > 3.0,
+                    "Frame 1 9-pass Swap_Soft must strongly blur far background vs sharp near urinal (fg_diff={fg_diff:.3}, bg_diff={bg_diff:.3})"
                 );
             } else {
                 assert!(
-                    fg_diff > 0.25,
-                    "Frame 615 must blur foreground urinal (fg_diff={fg_diff:.3})"
+                    fg_diff > 0.75,
+                    "Frame 615 9-pass Swap_Soft must strongly blur foreground urinal (fg_diff={fg_diff:.3})"
                 );
                 assert_eq!(
                     bg_diff, 0.0,

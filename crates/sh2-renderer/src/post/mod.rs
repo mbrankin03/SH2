@@ -12,12 +12,13 @@ pub use clear_color::{
 };
 
 pub use ps2_filters::{
-    compute_swap_tap_offsets_12_4, decode_ps2_noise_clut_128x128, ps2_brightness_byte,
-    ps2_brightness_scale, sample_ps2_noise_tiled_4x4, FilterRetainState, Ps2FadeKind,
-    Ps2NoiseGenerator, SwapGlowSoftParams, SwapSoftParams, SwapSoftTestMode,
-    GS_FILTER_RETAIN_ALPHA_1, PS2_BRIGHTNESS_LUT_U8, PS2_BRIGHTNESS_NEUTRAL_U8,
-    PS2_FILTER_CMD_PAUSE_RETAIN, PS2_NOISE_BLEND_FIX, PS2_NOISE_CLUT_RGB, PS2_NOISE_LCG_INC,
-    PS2_NOISE_LCG_MUL, PS2_NOISE_TEX_SIZE, PS2_NOISE_TILE_GRID, PS2_NOISE_VERTEX_RGB,
+    compute_swap_soft_9pass_kernel_7x7, compute_swap_tap_offsets_12_4,
+    decode_ps2_noise_clut_128x128, ps2_brightness_byte, ps2_brightness_scale,
+    sample_ps2_noise_tiled_4x4, FilterRetainState, Ps2FadeKind, Ps2NoiseGenerator,
+    SwapGlowSoftParams, SwapSoftParams, SwapSoftTestMode, GS_FILTER_RETAIN_ALPHA_1,
+    PS2_BRIGHTNESS_LUT_U8, PS2_BRIGHTNESS_NEUTRAL_U8, PS2_FILTER_CMD_PAUSE_RETAIN,
+    PS2_NOISE_BLEND_FIX, PS2_NOISE_CLUT_RGB, PS2_NOISE_LCG_INC, PS2_NOISE_LCG_MUL,
+    PS2_NOISE_TEX_SIZE, PS2_NOISE_TILE_GRID, PS2_NOISE_VERTEX_RGB,
 };
 
 /// Bitflag in [`PostUniforms::flags`]: enables modern ACES filmic tonemapping (`native-upgrade`).

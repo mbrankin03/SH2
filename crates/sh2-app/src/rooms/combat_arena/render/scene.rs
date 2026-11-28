@@ -151,7 +151,10 @@ pub(super) fn submit_scene_draw(
             }
         }
     } else {
-        gameplay_draw.reserve(2 + state.campaign_npcs.active_npcs.len());
+        gameplay_draw.reserve(
+            2 + state.campaign_npcs.active_npcs.len()
+                + state.campaign_stage_props.active_props.len(),
+        );
         let active_char_ref = if state.active_maria {
             state.maria.as_ref().or(state.character.as_ref())
         } else {
@@ -184,6 +187,9 @@ pub(super) fn submit_scene_draw(
 
         if state.active_map_source == crate::state::ActiveMapSource::Campaign {
             state.campaign_npcs.collect_draw_items(&mut gameplay_draw);
+            state
+                .campaign_stage_props
+                .collect_draw_items(&mut gameplay_draw);
         }
     }
 

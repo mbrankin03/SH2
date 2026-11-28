@@ -35,6 +35,7 @@ use super::stage_audio::StageAudioCoordinator;
 use super::stage_loader::{
     resolve_room_id_for_stage_pos, resolve_stage_manifest, RoomLoadManifest,
 };
+use super::stage_props::evaluate_stage_model_props_into;
 use super::state::{
     CampaignPhase, ConnectStep, CutawayFadeState, FmvExitState, RoomLoadTarget, ScreenFadeState,
     PS2_DEFAULT_FADE_SPEED,
@@ -352,6 +353,7 @@ impl CampaignOrchestrator {
         effects.return_to_title = false;
         effects.active_room_pickups.clear();
         effects.active_npcs.clear();
+        effects.active_stage_props.clear();
         effects.allow_gameplay_sim = false;
 
         match &mut self.phase {
@@ -710,6 +712,11 @@ impl CampaignOrchestrator {
                 sim.scenario.current_stage,
                 &sim.scenario.flags,
                 &mut effects.active_npcs,
+            );
+            evaluate_stage_model_props_into(
+                sim.scenario.current_stage,
+                &sim.scenario.flags,
+                &mut effects.active_stage_props,
             );
         }
 

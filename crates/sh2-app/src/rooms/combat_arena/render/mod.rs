@@ -54,6 +54,7 @@ pub(super) fn tick_and_render_combat_arena_3d(
     state
         .campaign_npcs
         .evaluate_skinning(dt.as_secs_f32(), is_paused);
+    state.campaign_stage_props.evaluate_transforms();
 
     // 4. Upload active camera (PS2 Rail / OTS / First-Person / Cutscene), look-coupled flashlight, & fog
     super::camera_wiring::update_camera_uniforms(state, alpha, cutscene_camera_override);

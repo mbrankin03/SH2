@@ -359,6 +359,12 @@ pub fn act1_eval_alltime_and_room(
                     snap.triggered_sound_effects.push(0x4268);
                 }
             }
+            // `0x0059fcf0` (`EvAllTime`): `EvDispControlModelEntry` (`0x004a2f10`) for:
+            // - group `0x14` (`ca20`): `0` when `flag(12)` (NG+ log pile), `-1` on first playthrough.
+            // - group `0x0a` (`ca10`): `-1` during gameplay (`0` only when `DAT_00932194 & 0x40` demo active).
+            snap.door_overrides
+                .push((0x14, if flags.get(12) { 0 } else { -1 }));
+            snap.door_overrides.push((0x0a, -1));
         }
         Act1StageId::ApartE2f => {
             if room_id == ACT1_ROOM_APT_E_208 {

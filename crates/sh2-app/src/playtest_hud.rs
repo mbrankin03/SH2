@@ -10,11 +10,6 @@ use sh2_core::room_loader::stage_room_descriptor;
 use sh2_debug::{PlaytestCameraMode, PlaytestOverlaySnapshot};
 use sh2_ui::TextRasterizer;
 
-/// Width in pixels of the dedicated compact Playtest Debug Overlay rasterizer canvas.
-const OVERLAY_CANVAS_W: u32 = 624;
-/// Height in pixels of the dedicated compact Playtest Debug Overlay rasterizer canvas.
-const OVERLAY_CANVAS_H: u32 = 128;
-
 /// Live atmospheric fog telemetry recorded during `update_atmosphere_and_fog` each frame.
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct ActiveFogTelemetry {
@@ -27,23 +22,31 @@ pub(crate) struct ActiveFogTelemetry {
 }
 
 /// Lazily-allocated compact GPU surface for the Playtest Debug Overlay (0 bytes VRAM when off).
+///
+/// Dimensions are derived directly from [`sh2_ui::measure_playtest_overlay`] and grown
+/// monotonically so long telemetry rows never clip horizontally and shrinking lines do not
+/// trigger per-frame GPU texture reallocations.
 pub(crate) struct PlaytestOverlaySurface {
+    pub width: u32,
+    pub height: u32,
     pub rasterizer: TextRasterizer,
     pub texture: wgpu::Texture,
     pub bind_group: wgpu::BindGroup,
 }
 
 impl PlaytestOverlaySurface {
-    fn new(state: &AppState) -> Self {
-        let rasterizer = TextRasterizer::new(OVERLAY_CANVAS_W as usize, OVERLAY_CANVAS_H as usize);
+    fn new(state: &AppState, width: u32, height: u32) -> Self {
+        let width = width.max(1);
+        let height = height.max(1);
+        let rasterizer = TextRasterizer::new(width as usize, height as usize);
         let texture = state
             .render_ctx
             .device
             .create_texture(&wgpu::TextureDescriptor {
                 label: Some("Playtest Debug Overlay Texture"),
                 size: wgpu::Extent3d {
-                    width: OVERLAY_CANVAS_W,
-                    height: OVERLAY_CANVAS_H,
+                    width,
+                    height,
                     depth_or_array_layers: 1,
                 },
                 mip_level_count: 1,
@@ -58,6 +61,8 @@ impl PlaytestOverlaySurface {
             .blitter
             .create_bind_group(&state.render_ctx.device, &view);
         Self {
+            width,
+            height,
             rasterizer,
             texture,
             bind_group,
@@ -192,13 +197,27 @@ pub(crate) fn render_playtest_overlay_if_enabled(
     }
 
     let snapshot = build_playtest_snapshot(state);
-    if state.playtest_overlay_surface.is_none() {
-        state.playtest_overlay_surface = Some(PlaytestOverlaySurface::new(state));
+    let lines = snapshot.format_lines();
+    let (measured_w, measured_h) = sh2_ui::measure_playtest_overlay(&lines, 1);
+    let req_w = (measured_w as u32).max(1);
+    let req_h = (measured_h as u32).max(1);
+
+    let needs_alloc = match state.playtest_overlay_surface.as_ref() {
+        None => Some((req_w, req_h)),
+        Some(existing) if existing.width < req_w || existing.height < req_h => {
+            Some((existing.width.max(req_w), existing.height.max(req_h)))
+        }
+        Some(_) => None,
+    };
+    if let Some((new_w, new_h)) = needs_alloc {
+        state.playtest_overlay_surface = Some(PlaytestOverlaySurface::new(state, new_w, new_h));
     }
 
     let Some(ref mut surf) = state.playtest_overlay_surface else {
         return;
     };
+    let canvas_w = surf.width;
+    let canvas_h = surf.height;
     surf.rasterizer.clear();
     let _rect = sh2_ui::draw_playtest_overlay_at(&snapshot, 0, 0, 1, &mut surf.rasterizer);
 
@@ -212,12 +231,12 @@ pub(crate) fn render_playtest_overlay_if_enabled(
         &surf.rasterizer.pixels,
         wgpu::ImageDataLayout {
             offset: 0,
-            bytes_per_row: Some(4 * OVERLAY_CANVAS_W),
-            rows_per_image: Some(OVERLAY_CANVAS_H),
+            bytes_per_row: Some(4 * canvas_w),
+            rows_per_image: Some(canvas_h),
         },
         wgpu::Extent3d {
-            width: OVERLAY_CANVAS_W,
-            height: OVERLAY_CANVAS_H,
+            width: canvas_w,
+            height: canvas_h,
             depth_or_array_layers: 1,
         },
     );
@@ -227,8 +246,8 @@ pub(crate) fn render_playtest_overlay_if_enabled(
     let ui_scale = if win_w >= 2560.0 { 1.5 } else { 1.0 };
     let vp_x = 12.0f32.min(win_w);
     let vp_y = 12.0f32.min(win_h);
-    let vp_w = (OVERLAY_CANVAS_W as f32 * ui_scale).min((win_w - vp_x).max(1.0));
-    let vp_h = (OVERLAY_CANVAS_H as f32 * ui_scale).min((win_h - vp_y).max(1.0));
+    let vp_w = (canvas_w as f32 * ui_scale).min((win_w - vp_x).max(1.0));
+    let vp_h = (canvas_h as f32 * ui_scale).min((win_h - vp_y).max(1.0));
 
     state.blitter.render_with_bind_group_in_viewport(
         encoder,

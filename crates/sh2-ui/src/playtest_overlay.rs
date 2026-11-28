@@ -278,4 +278,44 @@ mod tests {
         assert_eq!(zrect.width, 0);
         assert_eq!(zrect.height, 0);
     }
+
+    #[test]
+    fn worst_case_long_lines_fit_measured_canvas_without_clipping() {
+        let snap = PlaytestOverlaySnapshot {
+            stage_id: Some(7),
+            stage_name: "Blue Creek Apartments (2F)".to_string(),
+            room_id: "ap102".to_string(),
+            loaded_outdoor_tiles: (0..9).map(|i| format!("ca{i:02}")).collect(),
+            player_pos_mm: [-98765.4, -12345.6, -54321.0],
+            player_yaw_deg: -179.9,
+            floor_material: SurfaceMaterial::Concrete,
+            camera_eye_mm: [-99999.9, -24500.0, -55555.5],
+            camera_mode: PlaytestCameraMode::OverTheShoulder { shoulder: "Right" },
+            cam_slot_index: Some(128),
+            fcl_env_zone: Some(12),
+            fog_near_mm: 19000.0,
+            fog_far_mm: 33000.0,
+            bgm_page: 47,
+            bgm_track: Some("bgm_hotel_otherworld_long_track.aix".to_string()),
+            playing_ambient_se_ids: vec![0x3E80, 0x3E81, 0x3E82, 0x3E83, 0x3E84, 0x3E85],
+            frame_time_ms: 16.67,
+        };
+        let lines = snap.format_lines();
+        let (measured_w, measured_h) = measure_playtest_overlay(&lines, 1);
+        let mut r = TextRasterizer::new(measured_w, measured_h);
+        let rect = draw_playtest_overlay_at(&snap, 0, 0, 1, &mut r);
+
+        assert_eq!(rect.width, measured_w);
+        assert_eq!(rect.height, measured_h);
+        let max_chars = lines
+            .iter()
+            .map(|l| l.text.chars().count())
+            .max()
+            .unwrap_or(0);
+        let capacity_chars = rect.width.saturating_sub(PANEL_PAD_X * 2 + 4) / 8;
+        assert!(
+            capacity_chars >= max_chars,
+            "measured canvas capacity {capacity_chars} < longest line {max_chars}"
+        );
+    }
 }

@@ -669,6 +669,11 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
         .enable_restored_cut_audio;
 
     let configured_tex_quality = menu_ctrl.options_menu.draft_config.video.texture_quality;
+    let initial_playtest_overlay = menu_ctrl
+        .options_menu
+        .original_config
+        .debug
+        .show_playtest_overlay;
     let resolver = sh2_assets::AssetPathResolver::resolve();
     let outdoor_tile_pool = sh2_renderer::GpuOutdoorTilePool::with_roots(
         resolver.data_dir.clone(),
@@ -805,6 +810,9 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
         loading_screen: None,
         debug_collision_overlay: false,
         debug_camera_hud: true,
+        playtest_overlay: sh2_debug::PlaytestOverlayState::new(initial_playtest_overlay),
+        playtest_overlay_surface: None,
+        active_fog_telemetry: crate::playtest_hud::ActiveFogTelemetry::default(),
         skin_matrices_scratch: Vec::with_capacity(128),
         mirror_skin_matrices_scratch: Vec::with_capacity(128),
         look_candidates_scratch: Vec::with_capacity(16),

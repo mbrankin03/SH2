@@ -8,6 +8,7 @@ mod cli;
 mod frame;
 mod ingame_menus;
 mod menu_events;
+mod playtest_hud;
 mod rooms;
 mod state;
 
@@ -91,6 +92,10 @@ impl ApplicationHandler for SilentHillApp {
                             }
                             winit::keyboard::KeyCode::KeyM => {
                                 ingame_menus::open_map_direct(state, false);
+                                return;
+                            }
+                            winit::keyboard::KeyCode::F3 => {
+                                playtest_hud::toggle_playtest_overlay(state);
                                 return;
                             }
                             _ => {}

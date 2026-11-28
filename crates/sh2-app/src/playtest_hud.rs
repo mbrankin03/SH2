@@ -1,0 +1,240 @@
+//! Thin `sh2-app` runtime wiring for the toggleable Playtest Debug Overlay (`SH2-201`).
+//!
+//! Collects live telemetry from `AppState` into a [`PlaytestOverlaySnapshot`], manages the lazy
+//! compact GPU texture surface (zero VRAM allocated while disabled), and blits the corner HUD
+//! via `SurfaceBlitter` without touching `menu_rasterizer` or vanilla presentation.
+
+use crate::state::AppState;
+use sh2_core::modern_camera::GameplayCameraMode;
+use sh2_core::room_loader::stage_room_descriptor;
+use sh2_debug::{PlaytestCameraMode, PlaytestOverlaySnapshot};
+use sh2_ui::TextRasterizer;
+
+/// Width in pixels of the dedicated compact Playtest Debug Overlay rasterizer canvas.
+const OVERLAY_CANVAS_W: u32 = 624;
+/// Height in pixels of the dedicated compact Playtest Debug Overlay rasterizer canvas.
+const OVERLAY_CANVAS_H: u32 = 128;
+
+/// Live atmospheric fog telemetry recorded during `update_atmosphere_and_fog` each frame.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct ActiveFogTelemetry {
+    /// Active `.fcl` `FogEnv` zone index returned by `FclFile::evaluate_area_env`, if any.
+    pub fcl_env_zone: Option<usize>,
+    /// Effective depth-fog near plane distance in PS2 millimeters (mm).
+    pub fog_near_mm: f32,
+    /// Effective depth-fog far plane distance in PS2 millimeters (mm).
+    pub fog_far_mm: f32,
+}
+
+/// Lazily-allocated compact GPU surface for the Playtest Debug Overlay (0 bytes VRAM when off).
+pub(crate) struct PlaytestOverlaySurface {
+    pub rasterizer: TextRasterizer,
+    pub texture: wgpu::Texture,
+    pub bind_group: wgpu::BindGroup,
+}
+
+impl PlaytestOverlaySurface {
+    fn new(state: &AppState) -> Self {
+        let rasterizer = TextRasterizer::new(OVERLAY_CANVAS_W as usize, OVERLAY_CANVAS_H as usize);
+        let texture = state
+            .render_ctx
+            .device
+            .create_texture(&wgpu::TextureDescriptor {
+                label: Some("Playtest Debug Overlay Texture"),
+                size: wgpu::Extent3d {
+                    width: OVERLAY_CANVAS_W,
+                    height: OVERLAY_CANVAS_H,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8UnormSrgb,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            });
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let bind_group = state
+            .blitter
+            .create_bind_group(&state.render_ctx.device, &view);
+        Self {
+            rasterizer,
+            texture,
+            bind_group,
+        }
+    }
+}
+
+/// Toggles the Playtest Debug Overlay (`F3` hotkey) and mirrors the state into `OptionsMenu` so
+/// opening Pause -> Options immediately reflects the live toggle without spurious dirty flags.
+pub(crate) fn toggle_playtest_overlay(state: &mut AppState) {
+    let enabled = state.playtest_overlay.toggle();
+    state
+        .menu_ctrl
+        .options_menu
+        .draft_config
+        .debug
+        .show_playtest_overlay = enabled;
+    state
+        .menu_ctrl
+        .options_menu
+        .original_config
+        .debug
+        .show_playtest_overlay = enabled;
+    if !enabled {
+        state.playtest_overlay_surface = None;
+    }
+    tracing::info!(
+        "[Playtest Debug Overlay] {}",
+        if enabled { "ENABLED" } else { "DISABLED" }
+    );
+}
+
+/// Captures an exact live [`PlaytestOverlaySnapshot`] from `AppState` for the current frame.
+pub(crate) fn build_playtest_snapshot(state: &AppState) -> PlaytestOverlaySnapshot {
+    let (stage_id, stage_name) = if let Some((ref manifest, _)) = state.campaign_loaded_room {
+        (Some(manifest.stage_id), manifest.stage_name.to_string())
+    } else if state.sim_core.scenario.current_stage > 0 {
+        let id = state.sim_core.scenario.current_stage;
+        let name = stage_room_descriptor(id)
+            .map(|d| d.stage_name.to_string())
+            .unwrap_or_else(|| state.active_test_room.label().to_string());
+        (Some(id), name)
+    } else {
+        (None, state.active_test_room.label().to_string())
+    };
+
+    let room_id = if !state.sim_core.scenario.current_room.is_empty() {
+        state.sim_core.scenario.current_room.clone()
+    } else if let Some((ref manifest, _)) = state.campaign_loaded_room {
+        manifest.room_id.clone()
+    } else {
+        String::new()
+    };
+
+    let mut loaded_outdoor_tiles: Vec<String> = Vec::new();
+    if let Some(area) = state.outdoor_tile_pool.active_area() {
+        let prefix = area.prefix();
+        let mut block_nos: Vec<u16> = state
+            .outdoor_tile_pool
+            .resident_tiles()
+            .map(|(block_no, _)| block_no)
+            .collect();
+        block_nos.sort_unstable();
+        loaded_outdoor_tiles.extend(block_nos.into_iter().map(|b| format!("{prefix}{b:02}")));
+    }
+
+    let p_pos = state.sim_core.scenario.player_position;
+    let p_yaw_deg = state.sim_core.scenario.player_yaw.to_degrees();
+    let floor_material = state.sim_core.active_floor_material;
+
+    let cutscene_session = state
+        .drama_demo_session
+        .as_ref()
+        .filter(|s| s.player.locks_gameplay_input());
+    let (camera_eye, camera_mode) = if let Some(session) = cutscene_session {
+        (session.player.camera.eye, PlaytestCameraMode::Cutscene)
+    } else {
+        let eye = state.sim_core.active_camera_snapshot(1.0).eye;
+        let mode = match state.sim_core.active_camera_mode() {
+            GameplayCameraMode::ClassicPs2Rail => PlaytestCameraMode::Ps2Rail,
+            GameplayCameraMode::OverTheShoulder => PlaytestCameraMode::OverTheShoulder {
+                shoulder: state.sim_core.modern_camera.ots.shoulder_side.label(),
+            },
+            GameplayCameraMode::FirstPerson => PlaytestCameraMode::FirstPerson,
+        };
+        (eye, mode)
+    };
+
+    let mut playing_se: Vec<u32> = Vec::new();
+    for slot in state.se_pool.slots_2d.iter().flatten() {
+        if slot.se_id != 0 {
+            playing_se.push(slot.se_id);
+        }
+    }
+    for ch in state.se_pool.channels_3d.iter().flatten() {
+        if ch.se_id != 0 {
+            playing_se.push(ch.se_id);
+        }
+    }
+    playing_se.sort_unstable();
+    playing_se.dedup();
+
+    PlaytestOverlaySnapshot {
+        stage_id,
+        stage_name,
+        room_id,
+        loaded_outdoor_tiles,
+        player_pos_mm: [p_pos.x, p_pos.y, p_pos.z],
+        player_yaw_deg: p_yaw_deg,
+        floor_material,
+        camera_eye_mm: [camera_eye.x, camera_eye.y, camera_eye.z],
+        camera_mode,
+        cam_slot_index: state.sim_core.camera.active_road_index,
+        fcl_env_zone: state.active_fog_telemetry.fcl_env_zone,
+        fog_near_mm: state.active_fog_telemetry.fog_near_mm,
+        fog_far_mm: state.active_fog_telemetry.fog_far_mm,
+        bgm_page: state.bgm_manager.current_page,
+        bgm_track: state.bgm_manager.loaded_rel_path.map(str::to_string),
+        playing_ambient_se_ids: playing_se,
+        frame_time_ms: state.frame_pacer.ema_frame_time_ms,
+    }
+}
+
+/// Renders the compact Playtest Debug Overlay in the top-left corner if enabled; no-op when off.
+pub(crate) fn render_playtest_overlay_if_enabled(
+    state: &mut AppState,
+    encoder: &mut wgpu::CommandEncoder,
+    surface_view: &wgpu::TextureView,
+) {
+    if !state.playtest_overlay.is_enabled() {
+        return;
+    }
+
+    let snapshot = build_playtest_snapshot(state);
+    if state.playtest_overlay_surface.is_none() {
+        state.playtest_overlay_surface = Some(PlaytestOverlaySurface::new(state));
+    }
+
+    let Some(ref mut surf) = state.playtest_overlay_surface else {
+        return;
+    };
+    surf.rasterizer.clear();
+    let _rect = sh2_ui::draw_playtest_overlay_at(&snapshot, 0, 0, 1, &mut surf.rasterizer);
+
+    state.render_ctx.queue.write_texture(
+        wgpu::ImageCopyTexture {
+            texture: &surf.texture,
+            mip_level: 0,
+            origin: wgpu::Origin3d::ZERO,
+            aspect: wgpu::TextureAspect::All,
+        },
+        &surf.rasterizer.pixels,
+        wgpu::ImageDataLayout {
+            offset: 0,
+            bytes_per_row: Some(4 * OVERLAY_CANVAS_W),
+            rows_per_image: Some(OVERLAY_CANVAS_H),
+        },
+        wgpu::Extent3d {
+            width: OVERLAY_CANVAS_W,
+            height: OVERLAY_CANVAS_H,
+            depth_or_array_layers: 1,
+        },
+    );
+
+    let win_w = state.surface_config.width.max(1) as f32;
+    let win_h = state.surface_config.height.max(1) as f32;
+    let ui_scale = if win_w >= 2560.0 { 1.5 } else { 1.0 };
+    let vp_x = 12.0f32.min(win_w);
+    let vp_y = 12.0f32.min(win_h);
+    let vp_w = (OVERLAY_CANVAS_W as f32 * ui_scale).min((win_w - vp_x).max(1.0));
+    let vp_h = (OVERLAY_CANVAS_H as f32 * ui_scale).min((win_h - vp_y).max(1.0));
+
+    state.blitter.render_with_bind_group_in_viewport(
+        encoder,
+        &surf.bind_group,
+        surface_view,
+        wgpu::LoadOp::Load,
+        (vp_x, vp_y, vp_w, vp_h),
+    );
+}

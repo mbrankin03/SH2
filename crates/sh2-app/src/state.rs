@@ -196,6 +196,12 @@ pub(crate) struct AppState {
     pub loading_screen: Option<LoadingScreen>,
     pub debug_collision_overlay: bool,
     pub debug_camera_hud: bool,
+    /// Toggleable Playtest Debug Overlay visibility (`F3` + Options, off by default; `SH2-201`).
+    pub playtest_overlay: sh2_debug::PlaytestOverlayState,
+    /// Lazy GPU surface for the Playtest Debug Overlay (`None` while disabled).
+    pub playtest_overlay_surface: Option<crate::playtest_hud::PlaytestOverlaySurface>,
+    /// Live `.fcl` `FogEnv` zone index and effective depth-fog near/far recorded per frame.
+    pub active_fog_telemetry: crate::playtest_hud::ActiveFogTelemetry,
     pub skin_matrices_scratch: Vec<[[f32; 4]; 4]>,
     pub mirror_skin_matrices_scratch: Vec<[[f32; 4]; 4]>,
     /// Reusable per-frame scratch list for head-tracking look targets (`SH2-182`).

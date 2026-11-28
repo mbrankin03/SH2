@@ -158,7 +158,7 @@ pub(super) fn handle_combat_arena_key_input(
         KeyCode::F2 if pressed && !repeat && !is_campaign => {
             state.debug_collision_overlay = !state.debug_collision_overlay;
         }
-        KeyCode::F1 | KeyCode::F3 if pressed && !is_campaign => {
+        KeyCode::F1 if pressed && !is_campaign => {
             state.debug_camera_hud = !state.debug_camera_hud;
         }
         // Authentic Combat controls (Space to Attack, R to Ready; 1..6 debug weapon shortcuts in Test Rooms only)

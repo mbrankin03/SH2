@@ -475,7 +475,31 @@ fn test_options_debug_tab_and_loading_screen_selection() {
     controller.options_menu.active_tab = OptionsTab::Debug;
     controller.options_menu.selected_index = 0;
     assert_eq!(controller.options_menu.active_tab, OptionsTab::Debug);
-    assert_eq!(controller.options_menu.item_count(), 6);
+    assert_eq!(controller.options_menu.item_count(), 7);
+
+    // Row 6: Playtest Debug Overlay defaults to OFF (vanilla untouched) and toggles cleanly
+    assert!(
+        !controller
+            .options_menu
+            .draft_config
+            .debug
+            .show_playtest_overlay
+    );
+    let (ov_label, ov_val) = controller.options_menu.item_display(6).unwrap();
+    assert_eq!(ov_label, "Playtest Debug Overlay");
+    assert_eq!(ov_val, "OFF (F3)");
+    controller.options_menu.selected_index = 6;
+    controller.handle_nav(MenuNavAction::Right);
+    assert!(
+        controller
+            .options_menu
+            .draft_config
+            .debug
+            .show_playtest_overlay
+    );
+    let (_, ov_val_on) = controller.options_menu.item_display(6).unwrap();
+    assert_eq!(ov_val_on, "ON (F3)");
+    controller.options_menu.selected_index = 0;
 
     // Toggle Instant Room Transitions
     let (label, val) = controller.options_menu.item_display(0).unwrap();

@@ -479,6 +479,9 @@ pub struct DebugOptions {
     pub show_collision_wireframe: bool,
     /// Render camera raycast and occlusion debug overlay.
     pub show_camera_debug: bool,
+    /// Render compact Playtest Debug Overlay corner HUD (`F3` hotkey; off by default so vanilla presentation is untouched).
+    #[serde(default)]
+    pub show_playtest_overlay: bool,
 }
 
 impl Default for DebugOptions {
@@ -489,6 +492,7 @@ impl Default for DebugOptions {
             require_press_to_continue: false,
             show_collision_wireframe: false,
             show_camera_debug: false,
+            show_playtest_overlay: false,
         }
     }
 }

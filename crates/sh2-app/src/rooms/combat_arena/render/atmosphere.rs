@@ -199,13 +199,15 @@ pub(crate) fn update_atmosphere_fog_uniforms(state: &mut AppState, alpha: f32) {
     // unscaled wind vector `_DAT_005814b0` into `fog_view_screen_fog` (`0x0016c1c0`) and GPU uniforms.
     let mut active_area_mm = room_eval.particle_range_z_mm;
     let mut active_alpha_u8 = room_eval.particle_alpha_u8;
+    let mut active_fcl_env_zone: Option<usize> = None;
     if effective_fog.layer2_params[3] > 0.5 && effective_fog.density > 0.0 {
         let env_params = if let Some(fcl) = load_or_get_stage_fcl(
             &mut state.cached_stage_fcl,
             &state.sim_core.scenario.current_room,
             state.active_test_room,
         ) {
-            if let Some((_env_idx, fcl_env)) = fcl.evaluate_area_env(player_pos.x, player_pos.z) {
+            if let Some((env_idx, fcl_env)) = fcl.evaluate_area_env(player_pos.x, player_pos.z) {
+                active_fcl_env_zone = Some(env_idx);
                 fcl_env_to_runtime_params(
                     fcl_env,
                     ps2_room_id,
@@ -369,6 +371,11 @@ pub(crate) fn update_atmosphere_fog_uniforms(state: &mut AppState, alpha: f32) {
         effective_fog.screen_fog_uv[3] = 0.0;
     }
     state.render_ctx.update_fog(&effective_fog);
+    state.active_fog_telemetry = crate::playtest_hud::ActiveFogTelemetry {
+        fcl_env_zone: active_fcl_env_zone,
+        fog_near_mm: effective_fog.fog_near,
+        fog_far_mm: effective_fog.fog_far,
+    };
 
     // Step 1:1 `Fog/fog_blow.c` (`0x00274ca0..0x00275480`) steam-vent particles for indoor
     // meat-locker / Eddie boss rooms (`0x8e`, `0x8f`, `0x90`) on fixed 60 Hz ticks.

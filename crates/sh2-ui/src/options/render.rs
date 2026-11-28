@@ -507,6 +507,9 @@ pub(crate) fn option_help_text(tab: OptionsTab, name: &str) -> &'static str {
         (OptionsTab::Debug, "Collision Wireframe") => {
             "Render authentic CLD collision polygons and wall segments in world"
         }
+        (OptionsTab::Debug, "Playtest Debug Overlay") => {
+            "Toggle compact playtest telemetry HUD (F3): stage, coords, camera, fog, audio, FPS"
+        }
 
         _ => "Adjust option settings",
     }

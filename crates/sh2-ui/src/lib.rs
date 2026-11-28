@@ -14,6 +14,7 @@ pub mod menu;
 pub mod mes;
 pub mod options;
 pub mod pause;
+pub mod playtest_overlay;
 pub mod quickslots;
 pub mod results;
 pub mod save_load;
@@ -69,6 +70,10 @@ pub use options::{
 pub use pause::{
     draw_pause_screen, pause_render_fingerprint, PauseAction, PauseMenu, PauseMenuOption,
     PauseSubPhase,
+};
+pub use playtest_overlay::{
+    draw_playtest_overlay, draw_playtest_overlay_at, measure_playtest_overlay, PlaytestOverlayRect,
+    PLAYTEST_OVERLAY_MARGIN_PX,
 };
 pub use results::{draw_results_screen, results_render_fingerprint, ResultsRowData, ResultsScreen};
 pub use save_load::{

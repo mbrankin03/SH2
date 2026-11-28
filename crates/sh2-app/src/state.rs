@@ -671,6 +671,19 @@ impl AppState {
                 for &evicted in &plan.evict_blocks {
                     orch.outdoor_streamer.mark_evicted(evicted);
                 }
+                // Re-mark any desired tiles already resident at `quality` (e.g. after a rapid
+                // `OriginalPs2 -> Ai4kMaster -> OriginalPs2` toggle before uploads finished) so
+                // `OutdoorTileStreamer::resident_blocks` stays in sync with `outdoor_tile_pool`
+                // and emits `evict_blocks` cleanly when the player walks away (`SH2-202`).
+                for &block_no in &plan.desired_blocks {
+                    if self
+                        .outdoor_tile_pool
+                        .get_tile(block_no)
+                        .is_some_and(|t| t.texture_quality == quality)
+                    {
+                        orch.outdoor_streamer.mark_resident(block_no);
+                    }
+                }
             }
         }
     }

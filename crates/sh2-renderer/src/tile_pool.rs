@@ -247,14 +247,21 @@ impl GpuOutdoorTilePool {
             self.collision_dirty = false;
         }
 
-        for &block_no in &plan.evict_blocks {
-            if let Some(removed) = self.resident.remove(&block_no) {
-                if removed.collision.is_some() {
-                    self.collision_dirty = true;
-                }
+        let desired: HashSet<u16> = plan.desired_blocks.iter().copied().collect();
+        let mut evicted_collision = false;
+        self.resident.retain(|&block_no, tile| {
+            let keep = desired.contains(&block_no) && !plan.evict_blocks.contains(&block_no);
+            if !keep && tile.collision.is_some() {
+                evicted_collision = true;
             }
-            self.in_flight.remove(&(area, block_no));
+            keep
+        });
+        if evicted_collision {
+            self.collision_dirty = true;
         }
+        self.in_flight.retain(|&(in_area, block_no)| {
+            in_area == area && desired.contains(&block_no) && !plan.evict_blocks.contains(&block_no)
+        });
 
         let mut queued = 0usize;
         if let Some(tx) = &self.job_tx {
@@ -314,7 +321,12 @@ impl GpuOutdoorTilePool {
             if done.generation != self.generation || self.active_area != Some(done.area) {
                 continue;
             }
-            self.in_flight.remove(&(done.area, done.block_no));
+            // If this tile was evicted from `in_flight` (e.g. player walked out of range while
+            // its background load was still running), discard the late completion so it cannot
+            // re-insert itself into `resident` or consume `max_uploads_per_frame` budget (`SH2-202`).
+            if !self.in_flight.remove(&(done.area, done.block_no)) {
+                continue;
+            }
             if let Some(map) = done.map {
                 let gpu_map = Arc::new(GpuMap::from_map_with_room_id(
                     &render_ctx.device,
@@ -699,5 +711,178 @@ mod tests {
             pool.apply_plan(&replan_ps2),
             replan_ps2.desired_blocks.len()
         );
+    }
+
+    #[test]
+    fn rapid_toggle_and_mid_upgrade_walk_away_evicts_stale_and_late_completions() {
+        let Some(ctx) = RenderContext::new_headless(RendererConfig::default()) else {
+            return;
+        };
+
+        let (job_tx, job_rx) = mpsc::channel::<LoadJob>();
+        let (result_tx, result_rx) = mpsc::channel::<LoadedTile>();
+        let mut pool = GpuOutdoorTilePool {
+            data_dir: PathBuf::new(),
+            sh2e_dir: None,
+            texture_quality: WorldTextureQuality::OriginalPs2,
+            supports_bc: false,
+            generation: 0,
+            active_area: None,
+            resident: HashMap::new(),
+            in_flight: HashSet::new(),
+            collision_dirty: false,
+            job_tx: Some(job_tx),
+            result_rx,
+            workers: Vec::new(),
+        };
+
+        let empty_map = |name: &str| MapFile {
+            name: name.to_string(),
+            batches: Vec::new(),
+            materials: Vec::new(),
+            textures: HashMap::new(),
+        };
+
+        // Seed `ca11` at OriginalPs2 with a collision sector so we can verify `collision_dirty`.
+        let gpu_map_11 = Arc::new(GpuMap::from_map_with_room_id(
+            &ctx.device,
+            &empty_map("ca11"),
+            11,
+        ));
+        pool.seed_tile(
+            OutdoorArea::Ca,
+            11,
+            gpu_map_11,
+            Vec::new(),
+            Some(CollisionWorld::default()),
+        );
+        let _ = pool.take_merged_collision_if_dirty();
+
+        let mut streamer = sh2_core::world::OutdoorTileStreamer::new(
+            sh2_core::config::OutdoorStreamingMode::ClassicPs2LoadBg2x2,
+        );
+        streamer.mark_resident_for_area(OutdoorArea::Ca, 11);
+
+        // --- Failure Path A: Rapid toggle OriginalPs2 -> Ai4kMaster -> OriginalPs2 before upload ---
+        assert!(pool.set_texture_quality(WorldTextureQuality::Ai4kMaster));
+        let replan_4k = streamer
+            .force_replan_at(4, 5_000.0, -15_000.0)
+            .expect("replan at 4K");
+        assert_eq!(pool.apply_plan(&replan_4k), replan_4k.desired_blocks.len());
+        while job_rx.try_recv().is_ok() {}
+
+        // Immediately toggle back to OriginalPs2 before any 4K upload finishes.
+        assert!(pool.set_texture_quality(WorldTextureQuality::OriginalPs2));
+        let replan_back = streamer
+            .force_replan_at(4, 5_000.0, -15_000.0)
+            .expect("replan back to OriginalPs2");
+        let queued_back = pool.apply_plan(&replan_back);
+        // `ca11` is already resident at OriginalPs2 so it is skipped by `apply_plan`.
+        assert_eq!(queued_back, replan_back.desired_blocks.len() - 1);
+        // Re-sync already-resident target-quality tiles onto `streamer` (matching `AppState::sync_outdoor_texture_quality`).
+        for &b in &replan_back.desired_blocks {
+            if pool
+                .get_tile(b)
+                .is_some_and(|t| t.texture_quality == WorldTextureQuality::OriginalPs2)
+            {
+                streamer.mark_resident(b);
+            }
+        }
+        while job_rx.try_recv().is_ok() {}
+
+        // Walk away to Graveyard (`ca20`): `ca11` must be emitted in `evict_blocks` and evicted.
+        let plan_graveyard = streamer.plan(4, -75_000.0, -15_000.0);
+        assert!(
+            plan_graveyard.evict_blocks.contains(&11),
+            "re-synced OriginalPs2 tile ca11 must be in evict_blocks when walking away"
+        );
+        let _ = pool.apply_plan(&plan_graveyard);
+        assert!(pool.get(11).is_none(), "ca11 must be evicted from pool");
+        assert!(
+            pool.collision_dirty,
+            "evicting resident tile with .cld must mark collision_dirty"
+        );
+        let _ = pool.take_merged_collision_if_dirty();
+        while job_rx.try_recv().is_ok() {}
+
+        // --- Failure Path B: Mid-upgrade quadrant movement & late completion guard ---
+        // Re-seed `ca11` at OriginalPs2 and start an upgrade to Ai4kMaster.
+        let gpu_map_11_b = Arc::new(GpuMap::from_map_with_room_id(
+            &ctx.device,
+            &empty_map("ca11"),
+            11,
+        ));
+        pool.seed_tile(
+            OutdoorArea::Ca,
+            11,
+            gpu_map_11_b,
+            Vec::new(),
+            Some(CollisionWorld::default()),
+        );
+        let _ = pool.take_merged_collision_if_dirty();
+        assert!(pool.set_texture_quality(WorldTextureQuality::Ai4kMaster));
+        let upgrade_gen = pool.generation;
+        let replan_upgrade = streamer
+            .force_replan_at(4, 5_000.0, -15_000.0)
+            .expect("upgrade replan");
+        assert_eq!(
+            pool.apply_plan(&replan_upgrade),
+            replan_upgrade.desired_blocks.len()
+        );
+        assert!(pool.in_flight.contains(&(OutdoorArea::Ca, 11)));
+        while job_rx.try_recv().is_ok() {}
+
+        // Walk away to Graveyard (`ca20`) BEFORE `ca11`'s 4K upgrade completes.
+        // Note: `streamer.resident_blocks` is empty, so `plan_move.evict_blocks` is empty!
+        let plan_move = streamer.plan(4, -75_000.0, -15_000.0);
+        assert!(plan_move.evict_blocks.is_empty());
+        assert!(!plan_move.desired_blocks.contains(&11));
+        let _ = pool.apply_plan(&plan_move);
+        // `apply_plan` must still evict stale-tier `ca11` from both `resident` and `in_flight`.
+        assert!(
+            pool.get(11).is_none(),
+            "stale-tier resident ca11 outside desired_blocks must be evicted"
+        );
+        assert!(
+            !pool.in_flight.contains(&(OutdoorArea::Ca, 11)),
+            "in-flight ca11 outside desired_blocks must be dropped"
+        );
+        assert!(
+            pool.collision_dirty,
+            "evicting stale-tier resident ca11 with .cld must mark collision_dirty"
+        );
+
+        // Late completion for evicted `(Ca, 11)` at the SAME generation followed by live `(Ca, 20)`.
+        result_tx
+            .send(LoadedTile {
+                generation: upgrade_gen,
+                area: OutdoorArea::Ca,
+                block_no: 11,
+                texture_quality: WorldTextureQuality::Ai4kMaster,
+                map: Some(empty_map("ca11")),
+                prepared_textures: Vec::new(),
+                collision: None,
+            })
+            .unwrap();
+        result_tx
+            .send(LoadedTile {
+                generation: upgrade_gen,
+                area: OutdoorArea::Ca,
+                block_no: 20,
+                texture_quality: WorldTextureQuality::Ai4kMaster,
+                map: Some(empty_map("ca20")),
+                prepared_textures: Vec::new(),
+                collision: None,
+            })
+            .unwrap();
+
+        // With budget = 1, late `(Ca, 11)` must be discarded without consuming budget, and live `(Ca, 20)` must upload.
+        let uploaded = pool.poll_uploads(&ctx, 1);
+        assert_eq!(uploaded, vec![20]);
+        assert!(
+            pool.get(11).is_none(),
+            "evicted in-flight ca11 must not re-insert itself on late completion"
+        );
+        assert!(pool.get(20).is_some());
     }
 }

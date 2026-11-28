@@ -281,6 +281,7 @@ impl CampaignRoomController {
             {
                 state.fmv_viewer.selected_movie_index = idx;
                 state.loaded_fmv_movie_idx = idx;
+                state.fmv_viewer.audio_track = fmv.audio_track;
                 let source = state.fmv_viewer.video_source;
                 let audio_pack = state.bgm_manager.audio_pack_source;
                 state.fmv_session = open_fmv_session(

@@ -23,8 +23,9 @@ pub mod stage_loader;
 pub mod state;
 
 pub use cutscene_handoff::{
-    apply_post_cutscene_handoff, evaluate_auto_stage_demo, AutoDemoRule, DramaDemoTrigger,
-    FmvTrigger, AUTO_STAGE_DEMO_RULES,
+    apply_post_cutscene_handoff, build_fmv_trigger_from_chain, end_bik_audio_track_for_demo_no,
+    ending_stage_for_demo_no, evaluate_auto_stage_demo, pre_demo_fmv_for_demo_no, AutoDemoRule,
+    DramaDemoTrigger, FmvTrigger, PreDemoFmvRule, AUTO_STAGE_DEMO_RULES, PRE_DEMO_FMV_RULES,
 };
 pub use indoor_rooms::resolve_indoor_room_id;
 pub use io::{CampaignEffects, CampaignTickInput, StagePositionalSound};

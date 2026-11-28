@@ -912,18 +912,44 @@ mod tests {
         let _ = orch.step(&mut sim, &idle, 1.0 / 60.0);
         assert!(sim.scenario.prog_runner.is_running());
 
-        // Tick 2: `ev_prog[2]` emits `StartDemo(3)` AND `event_engine` must return to `Idle`.
-        let eff_start = orch.step(&mut sim, &idle, 1.0 / 60.0);
-        let trigger = eff_start
-            .start_drama_demo
-            .expect("ev_prog[2] must emit start_drama_demo");
-        assert_eq!(trigger.demo_no, STG4_ANGELA_GRAVE_DEMO_NO);
-        assert_eq!(trigger.demo_id, Some("haka_agl"));
+        // Tick 2: `ev_prog[2]` (`0x005a0570`) emits `hakaba.bik` FMV (`0x005a0638`) first with
+        // `haka_agl` (`demo_no = 3`) chained as `post_demo`, AND `event_engine` returns to `Idle`.
+        let eff_fmv = orch.step(&mut sim, &idle, 1.0 / 60.0);
+        let fmv = eff_fmv
+            .start_fmv
+            .expect("ev_prog[2] must emit hakaba.bik FMV before haka_agl");
+        assert_eq!(fmv.movie_id, "hakaba");
+        assert_eq!(
+            fmv.post_demo.as_ref().map(|d| d.demo_no),
+            Some(STG4_ANGELA_GRAVE_DEMO_NO)
+        );
         assert_eq!(
             orch.event_engine.step_state.ev_m_step,
             EventExecMode::Idle,
             "EventEngine must leave EventExecMode::Program when ev_prog[2] finishes"
         );
+        assert!(matches!(
+            orch.phase,
+            CampaignPhase::FmvPlayback {
+                movie_id: "hakaba",
+                ..
+            }
+        ));
+
+        // Tick 2b: `hakaba.bik` finishes naturally -> starts `haka_agl` (`demo_no = 3`).
+        let eff_start = orch.step(
+            &mut sim,
+            &CampaignTickInput {
+                fmv_finished: true,
+                ..CampaignTickInput::default()
+            },
+            1.0 / 60.0,
+        );
+        let trigger = eff_start
+            .start_drama_demo
+            .expect("hakaba.bik EOF must emit start_drama_demo for haka_agl");
+        assert_eq!(trigger.demo_no, STG4_ANGELA_GRAVE_DEMO_NO);
+        assert_eq!(trigger.demo_id, Some("haka_agl"));
         assert!(matches!(
             orch.phase,
             CampaignPhase::DramaDemo {

@@ -662,9 +662,21 @@ pub const SUBTITLES_GEKIJOU_A: &[SubtitleWindow] = &[
 ];
 
 const SEQ_TENBOU: &[CutsceneSequenceStep] = &[CutsceneSequenceStep::InEngineDemo { demo_no: 2 }];
+/// Town West Laura wall encounter (`stg_town_west.c` `0x00594680`, `EvSubMovieReady` `0x0059470b`):
+/// `hei_lau` (`demo_no = 20`, descriptor `0x008dde20`) -> `hei.bik`.
+/// Note: retail `0x005947bd` resumes a second frame-ranged sub-segment of `demo_no = 20`
+/// (`0x008dde48`) after `hei.bik`; `CutsceneSequenceStep::InEngineDemo` currently addresses
+/// whole `demo_no` entries.
+const SEQ_HEI_LAU: &[CutsceneSequenceStep] = &[
+    CutsceneSequenceStep::InEngineDemo { demo_no: 20 },
+    CutsceneSequenceStep::FmvMovie { movie_id: "hei" },
+];
+/// Rosewater Park Maria encounter (`stg_town_west.c` `0x00592710`):
+/// Preceded by `deai.bik` (`0x005927a7`, via `PRE_DEMO_FMV_RULES`), then `mar_deai_c` (`21`) ->
+/// `flash.bik` (`0x00592867`) -> `mar_deai` (`22`).
 const SEQ_DEAI: &[CutsceneSequenceStep] = &[
     CutsceneSequenceStep::InEngineDemo { demo_no: 21 },
-    CutsceneSequenceStep::FmvMovie { movie_id: "deai" },
+    CutsceneSequenceStep::FmvMovie { movie_id: "flash" },
     CutsceneSequenceStep::InEngineDemo { demo_no: 22 },
 ];
 const SEQ_BP_EDI: &[CutsceneSequenceStep] = &[
@@ -684,9 +696,101 @@ const SEQ_VTR: &[CutsceneSequenceStep] = &[
     CutsceneSequenceStep::FmvMovie { movie_id: "murder" },
     CutsceneSequenceStep::InEngineDemo { demo_no: 82 },
 ];
+/// Leave Ending (`stg_forest.c` `0x0059f6e0`, `EvSubMovieReady` `0x0059f956` `ending.sfd` ->
+/// `end.bik` track `3` + `0x0059f9a8` `credits.sfd` -> `credits.bik`).
 const SEQ_LEAVE_ENDING: &[CutsceneSequenceStep] = &[
     CutsceneSequenceStep::InEngineDemo { demo_no: 88 },
     CutsceneSequenceStep::FmvMovie { movie_id: "end" },
+    CutsceneSequenceStep::FmvMovie {
+        movie_id: "credits",
+    },
+];
+/// Toluca Prison / Labyrinth Eddie kill (`sh2pc.exe` `0x00584df0`, `demo_no = 56`):
+/// `edi_korosu` (`0x008d35f4`) -> `korosu_a.bik` (`0x00584f0d`) -> `korosu_b.bik` (`0x00584fda`).
+/// Note: retail `0x00584df0` interleaves three frame-ranged sub-segments of `demo_no = 56`
+/// (`0x008d35f4` -> `korosu_a.bik` -> `0x008d361c` at `0x00584f87` -> `korosu_b.bik` ->
+/// `0x008d3644` at `0x0058504e`).
+const SEQ_EDI_KOROSU: &[CutsceneSequenceStep] = &[
+    CutsceneSequenceStep::InEngineDemo { demo_no: 56 },
+    CutsceneSequenceStep::FmvMovie {
+        movie_id: "korosu_a",
+    },
+    CutsceneSequenceStep::FmvMovie {
+        movie_id: "korosu_b",
+    },
+];
+/// Labyrinth Cell Maria behind bars (`sh2pc.exe` `0x00582580`, `demo_no = 63` -> `64`):
+/// `rouya` (`63`, `0x005825fa`) -> `rouya.bik` (`0x0058260d`) -> `demo_no = 64` (`0x005826c8`).
+const SEQ_ROUYA: &[CutsceneSequenceStep] = &[
+    CutsceneSequenceStep::InEngineDemo { demo_no: 63 },
+    CutsceneSequenceStep::FmvMovie { movie_id: "rouya" },
+    CutsceneSequenceStep::InEngineDemo { demo_no: 64 },
+];
+/// Leave Ending extra demo (`stg_forest.c` `0x0059f6e0`, `demo_no = 90`):
+/// `demo 90` -> `end.bik` (track `3`, `0x0059f956`) -> `credits.bik` (`0x0059f9a8`).
+const SEQ_LEAVE_ENDING_90: &[CutsceneSequenceStep] = &[
+    CutsceneSequenceStep::InEngineDemo { demo_no: 90 },
+    CutsceneSequenceStep::FmvMovie { movie_id: "end" },
+    CutsceneSequenceStep::FmvMovie {
+        movie_id: "credits",
+    },
+];
+/// Maria Ending (`sh2pc.exe` `0x005a11b7` `end_mria.sfd` -> `end.bik` track `0`,
+/// `0x005a1216` `credits.sfd` -> `credits.bik`).
+const SEQ_MARIA_ENDING_91: &[CutsceneSequenceStep] = &[
+    CutsceneSequenceStep::InEngineDemo { demo_no: 91 },
+    CutsceneSequenceStep::FmvMovie { movie_id: "end" },
+    CutsceneSequenceStep::FmvMovie {
+        movie_id: "credits",
+    },
+];
+const SEQ_MARIA_ENDING_93: &[CutsceneSequenceStep] = &[
+    CutsceneSequenceStep::InEngineDemo { demo_no: 93 },
+    CutsceneSequenceStep::FmvMovie { movie_id: "end" },
+    CutsceneSequenceStep::FmvMovie {
+        movie_id: "credits",
+    },
+];
+/// In Water Ending (`sh2pc.exe` `0x0043ed20`, `demo_no = 95`):
+/// `water.bik` (`0x0043efae`) -> `end.bik` (track `2`, `0x0043f164`) -> `credits.bik` (`0x0043f1bf`).
+const SEQ_IN_WATER_ENDING: &[CutsceneSequenceStep] = &[
+    CutsceneSequenceStep::InEngineDemo { demo_no: 95 },
+    CutsceneSequenceStep::FmvMovie { movie_id: "water" },
+    CutsceneSequenceStep::FmvMovie { movie_id: "end" },
+    CutsceneSequenceStep::FmvMovie {
+        movie_id: "credits",
+    },
+];
+/// Rebirth Ending (`sh2pc.exe` `0x0057ddc0`, `demo_no = 97`):
+/// `end.bik` (track `1`, `0x0057de96`) -> `credits.bik` (`0x0057def9`).
+const SEQ_REBIRTH_ENDING: &[CutsceneSequenceStep] = &[
+    CutsceneSequenceStep::InEngineDemo { demo_no: 97 },
+    CutsceneSequenceStep::FmvMovie { movie_id: "end" },
+    CutsceneSequenceStep::FmvMovie {
+        movie_id: "credits",
+    },
+];
+/// Dog Ending (`sh2pc.exe` `0x00574430`, `demo_no = 98`):
+/// `end_dog.bik` (`0x005744f0`) -> `credits.bik` (`0x00574540`).
+const SEQ_DOG_ENDING: &[CutsceneSequenceStep] = &[
+    CutsceneSequenceStep::InEngineDemo { demo_no: 98 },
+    CutsceneSequenceStep::FmvMovie {
+        movie_id: "end_dog",
+    },
+    CutsceneSequenceStep::FmvMovie {
+        movie_id: "credits",
+    },
+];
+/// Born from a Wish Ending (`sh2pc.exe` `0x00573890`, `demo_no = 105`):
+/// `end_wish.bik` (`0x00573ae4`) -> `credits.bik` (`0x00573b3b`).
+const SEQ_BFW_ENDING: &[CutsceneSequenceStep] = &[
+    CutsceneSequenceStep::InEngineDemo { demo_no: 105 },
+    CutsceneSequenceStep::FmvMovie {
+        movie_id: "end_wish",
+    },
+    CutsceneSequenceStep::FmvMovie {
+        movie_id: "credits",
+    },
 ];
 
 /// Curated catalog of major in-engine real-time 3D cutscenes (`DramaDemoPlayInfo`) across
@@ -868,7 +972,7 @@ pub const DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &[
         anm_frame_offset: 0,
         offset_x: 0.0,
         offset_z: 0.0,
-        sequence_chain: &[],
+        sequence_chain: SEQ_HEI_LAU,
     },
     DramaDemoPlayInfo {
         demo_no: 18,
@@ -1194,4 +1298,28 @@ pub fn find_drama_demo_by_id(id: &str) -> Option<&'static DramaDemoPlayInfo> {
     DRAMA_DEMO_CATALOG
         .iter()
         .find(|d| d.id.eq_ignore_ascii_case(normalized))
+}
+
+/// Returns the 1:1 retail `CutsceneSequenceStep` chain for any `demo_no` (checking
+/// `DRAMA_DEMO_CATALOG` first and falling back to retail FMV-chained demos not yet in the
+/// curated 3D catalog: `56` `edi_korosu`, `63` `rouya`, and ending demos `90`/`91`/`93`/`95`/`97`/`98`/`105`).
+#[must_use]
+pub fn sequence_chain_for_demo_no(demo_no: u16) -> &'static [CutsceneSequenceStep] {
+    if let Some(info) = find_drama_demo_by_no(demo_no) {
+        if !info.sequence_chain.is_empty() {
+            return info.sequence_chain;
+        }
+    }
+    match demo_no {
+        56 => SEQ_EDI_KOROSU,
+        63 => SEQ_ROUYA,
+        90 => SEQ_LEAVE_ENDING_90,
+        91 => SEQ_MARIA_ENDING_91,
+        93 => SEQ_MARIA_ENDING_93,
+        95 => SEQ_IN_WATER_ENDING,
+        97 => SEQ_REBIRTH_ENDING,
+        98 => SEQ_DOG_ENDING,
+        105 => SEQ_BFW_ENDING,
+        _ => &[],
+    }
 }

@@ -4,7 +4,7 @@
 //! Pure state definitions with zero `wgpu`, `winit`, `kira`, or UI rendering dependencies
 //! (`AGENTS.md` §1).
 
-use super::cutscene_handoff::DramaDemoTrigger;
+use super::cutscene_handoff::{DramaDemoTrigger, FmvTrigger};
 use crate::config::{ActionDifficulty, RiddleDifficulty};
 use crate::event_camera::PostSequenceRestorePolicy;
 use crate::events::{ClearData, StageTransitionCommand};
@@ -195,7 +195,7 @@ pub enum CampaignPhase {
     /// Pre-rendered `.bik` / `.pss` FMV playback (`PlayableMain` steps `13..=14`
     /// `0x0020bb28..0x0020bc73`: `MovieWaitReady` -> `MoviePlayFromReady` -> `MovieMain`).
     FmvPlayback {
-        /// Canonical movie identifier (e.g. `"toilet"`, `"open"`, `"deai"`, `"murder"`, `"end"`).
+        /// Canonical movie identifier (e.g. `"toilet"`, `"open"`, `"hakaba"`, `"deai"`, `"murder"`, `"end"`).
         movie_id: &'static str,
         /// Optional destination stage to load immediately after the FMV finishes.
         post_stage: Option<u16>,
@@ -205,9 +205,13 @@ pub enum CampaignPhase {
         post_yaw: Option<f32>,
         /// Optional `.dds` `DramaDemo` to start upon natural FMV completion.
         post_demo: Option<Box<DramaDemoTrigger>>,
+        /// Optional follow-up `.bik` FMV to start upon natural FMV completion (e.g. `water -> end -> credits`, `korosu_a -> korosu_b`).
+        post_fmv: Option<Box<FmvTrigger>>,
+        /// Optional ending stage ID (`48..=52`, `54`) to enter when this ending FMV chain completes.
+        post_ending_stage: Option<u16>,
         /// Optional event flag to set on completion or skip.
         completion_flag: Option<usize>,
-        /// Next step cursor inside `DramaDemoPlayInfo::sequence_chain`.
+        /// Target `sequence_chain` cursor for `post_demo`.
         chain_cursor: usize,
         /// Active playback vs. smooth skip fade-out sub-state (`SH2-150`).
         exit_state: FmvExitState,

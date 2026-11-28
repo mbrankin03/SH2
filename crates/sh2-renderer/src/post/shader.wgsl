@@ -12,6 +12,8 @@ struct PostUniforms {
     glow_step_px: f32,
     fade_rgba: vec4<f32>,
     dof_focus_params: vec4<f32>,
+    dof_kernel_near: array<vec4<f32>, 13>,
+    dof_kernel_far: array<vec4<f32>, 13>,
 };
 
 struct CameraUniforms {
@@ -98,63 +100,8 @@ fn reconstruct_view_z(coords: vec2<i32>, dims: vec2<u32>) -> f32 {
     return abs(view_pos_h.z / max(1e-5, abs(view_pos_h.w)));
 }
 
-// Exact 9-pass ping-pong `7x7` impulse-response weights for `SLUS_202.28` `sh2gfw_Swap_Soft`
-// (`0x001785e0` lines 889-935, `grid_n = 3`, `ALPHA_1 = (param_5 << 32) | 0x64`).
-var<workgroup> swap_soft_near_w: array<f32, 49>;
-var<workgroup> swap_soft_far_w: array<f32, 49>;
-
-fn compute_swap_soft_9pass_7x7(fix_alpha: f32) -> array<f32, 49> {
-    let a = clamp(fix_alpha, 0.0, 1.0);
-    var buf_a: array<f32, 49>;
-    var buf_b: array<f32, 49>;
-    for (var i: u32 = 0u; i < 49u; i = i + 1u) {
-        buf_a[i] = 0.0;
-        buf_b[i] = 0.0;
-    }
-    buf_a[24] = 1.0;
-    buf_b[24] = 1.0;
-    var write_to_b = true;
-    for (var iy: i32 = -1; iy <= 1; iy = iy + 1) {
-        for (var ix: i32 = -1; ix <= 1; ix = ix + 1) {
-            var next_buf: array<f32, 49>;
-            for (var y: i32 = 0; y < 7; y = y + 1) {
-                for (var x: i32 = 0; x < 7; x = x + 1) {
-                    let sy = y - iy;
-                    let sx = x - ix;
-                    var shifted = 0.0;
-                    if (sy >= 0 && sy < 7 && sx >= 0 && sx < 7) {
-                        let s_idx = u32(sy * 7 + sx);
-                        shifted = select(buf_b[s_idx], buf_a[s_idx], write_to_b);
-                    }
-                    let d_idx = u32(y * 7 + x);
-                    let dst_val = select(buf_a[d_idx], buf_b[d_idx], write_to_b);
-                    next_buf[d_idx] = (1.0 - a) * dst_val + a * shifted;
-                }
-            }
-            if (write_to_b) {
-                buf_b = next_buf;
-            } else {
-                buf_a = next_buf;
-            }
-            write_to_b = !write_to_b;
-        }
-    }
-    return buf_b;
-}
-
 @compute @workgroup_size(16, 16)
-fn main(
-    @builtin(global_invocation_id) global_id: vec3<u32>,
-    @builtin(local_invocation_index) local_idx: u32,
-) {
-    if (post.dof_focus_params.x > 0.001) {
-        if (local_idx == 0u) {
-            swap_soft_near_w = compute_swap_soft_9pass_7x7(post.dof_focus_params.y);
-        } else if (local_idx == 1u) {
-            swap_soft_far_w = compute_swap_soft_9pass_7x7(post.dof_focus_params.z);
-        }
-        workgroupBarrier();
-    }
+fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
     let dims = textureDimensions(hdr_in);
     if (global_id.x >= dims.x || global_id.y >= dims.y) {
         return;
@@ -210,7 +157,12 @@ fn main(
             for (var iy: i32 = -3; iy <= 3; iy = iy + 1) {
                 for (var ix: i32 = -3; ix <= 3; ix = ix + 1) {
                     let k_idx = u32((iy + 3) * 7 + (ix + 3));
-                    let w = select(swap_soft_far_w[k_idx], swap_soft_near_w[k_idx], center_is_near);
+                    let w_vec = select(
+                        post.dof_kernel_far[k_idx >> 2u],
+                        post.dof_kernel_near[k_idx >> 2u],
+                        center_is_near,
+                    );
+                    let w = w_vec[k_idx & 3u];
                     if (w <= 0.0001) {
                         continue;
                     }

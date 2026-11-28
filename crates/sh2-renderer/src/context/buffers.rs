@@ -170,7 +170,7 @@ pub(super) fn create_initial_buffers(device: &wgpu::Device) -> InitialBuffers {
         mapped_at_creation: false,
     });
 
-    let post_uniforms = post::PostUniforms::default();
+    let post_uniforms = post::PostUniformsGpu::from_uniforms(&post::PostUniforms::default());
     let post_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("Post Uniform Buffer"),
         contents: bytemuck::bytes_of(&post_uniforms),

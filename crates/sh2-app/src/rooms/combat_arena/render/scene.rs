@@ -204,9 +204,18 @@ pub(super) fn submit_scene_draw(
         })
         .unwrap_or((state.gpu_map.as_ref(), &state.map_texture_bind_groups));
 
-    let use_outdoor_pool = !cutscene_active
-        && state.active_map_source == crate::state::ActiveMapSource::Campaign
-        && state.outdoor_tile_pool.resident_count() > 0;
+    let cutscene_stage_name = state
+        .drama_demo_session
+        .as_ref()
+        .filter(|s| s.player.locks_gameplay_input())
+        .map(|s| s.player.info.stage_name);
+    let use_outdoor_pool = should_use_outdoor_tile_pool(
+        cutscene_active,
+        cutscene_stage_name,
+        state.active_map_source,
+        state.outdoor_tile_pool.active_area(),
+        state.outdoor_tile_pool.resident_count(),
+    );
     let mut outdoor_draw_items = Vec::new();
     let single_map_item = [sh2_renderer::MapDrawItem::new(
         active_gpu_map,
@@ -300,4 +309,100 @@ pub(super) fn submit_scene_draw(
 
     state.frame_encoder = frame_encoder;
     crate::rooms::sh2ee_glb_hooks::render_room_glb_replacements(state, 1.0 / 60.0);
+}
+
+/// Returns `true` when the active 3D scene should render all resident tiles from
+/// [`sh2_renderer::GpuOutdoorTilePool`] instead of a single fallback `.map`.
+///
+/// Matches PS2 `SLUS_202.28` `PlayableMain` (`0x0020b3c0` case `4`) + `draw_main` where
+/// outdoor `DramaDemo` cutscenes (e.g. Stage 4 Graveyard `haka_agl` / `haka_agl_h` /
+/// `haka_agl_i` at the 4-tile corner `(0, 0)` of `ca10`/`ca11`/`ca13`/`ca14`) render the
+/// live multi-tile `LoadBg` outdoor pool rather than a single hardcoded `.map` (`SH2-196`).
+fn should_use_outdoor_tile_pool(
+    cutscene_active: bool,
+    cutscene_stage_name: Option<&str>,
+    active_map_source: crate::state::ActiveMapSource,
+    pool_active_area: Option<sh2_core::world::OutdoorArea>,
+    pool_resident_count: usize,
+) -> bool {
+    if active_map_source != crate::state::ActiveMapSource::Campaign || pool_resident_count == 0 {
+        return false;
+    }
+    if !cutscene_active {
+        return true;
+    }
+    match (cutscene_stage_name, pool_active_area) {
+        (Some(stage_name), Some(area)) => {
+            let prefix = area.prefix();
+            stage_name.len() >= prefix.len()
+                && stage_name[..prefix.len()].eq_ignore_ascii_case(prefix)
+        }
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::should_use_outdoor_tile_pool;
+    use crate::state::ActiveMapSource;
+    use sh2_core::world::OutdoorArea;
+
+    #[test]
+    fn sh2_196_outdoor_tile_pool_stays_enabled_during_matching_campaign_drama_demo() {
+        // Stage 4 Graveyard (`haka_agl` / `haka_agl_h` / `haka_agl_i`, stage_name = "ca11")
+        // with `OutdoorArea::Ca` tiles resident must render the full multi-tile pool.
+        assert!(should_use_outdoor_tile_pool(
+            true,
+            Some("ca11"),
+            ActiveMapSource::Campaign,
+            Some(OutdoorArea::Ca),
+            4,
+        ));
+        // Stage 5 Town East (`first_battle`, stage_name = "cb54") with `OutdoorArea::Cb` resident.
+        assert!(should_use_outdoor_tile_pool(
+            true,
+            Some("cb54"),
+            ActiveMapSource::Campaign,
+            Some(OutdoorArea::Cb),
+            4,
+        ));
+        // Indoor cutscene (`er01` / `ob01`) or mismatched area must NOT use the outdoor pool.
+        assert!(!should_use_outdoor_tile_pool(
+            true,
+            Some("er01"),
+            ActiveMapSource::Campaign,
+            Some(OutdoorArea::Ca),
+            4,
+        ));
+        assert!(!should_use_outdoor_tile_pool(
+            true,
+            Some("ca11"),
+            ActiveMapSource::Campaign,
+            Some(OutdoorArea::Cb),
+            4,
+        ));
+        // Empty pool or non-Campaign source must fall back to single map.
+        assert!(!should_use_outdoor_tile_pool(
+            true,
+            Some("ca11"),
+            ActiveMapSource::Campaign,
+            Some(OutdoorArea::Ca),
+            0,
+        ));
+        assert!(!should_use_outdoor_tile_pool(
+            true,
+            Some("ca11"),
+            ActiveMapSource::TestRoom(sh2_ui::menu::TestRoomKind::CombatArena),
+            Some(OutdoorArea::Ca),
+            4,
+        ));
+        // Normal Campaign outdoor gameplay continues to use the pool.
+        assert!(should_use_outdoor_tile_pool(
+            false,
+            None,
+            ActiveMapSource::Campaign,
+            Some(OutdoorArea::Ca),
+            4,
+        ));
+    }
 }

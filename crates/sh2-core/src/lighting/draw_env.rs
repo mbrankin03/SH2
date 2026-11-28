@@ -167,10 +167,10 @@ impl DrawEnvData {
 
 /// Resolves the active camera projection far-clip plane in PS2 mm for gameplay and cutscenes
 /// (`SLUS_202.28` `SetupDrawEnvData` `0x00251370:411-419`, `sh2pc.exe` `FUN_0047cba0`
-/// `sh2pc_00470000.c:9687` -> `FUN_00458ca0` `sh2pc_00470000.c:7924`, `SH2-194`).
+/// `sh2pc_00470000.c:9687` -> `FUN_00458ca0` `sh2pc_00450000.c:6020`, `SH2-194`).
 ///
 /// Precedence:
-/// 1. Explicit cutscene `far_clip_override` (e.g. `30_000.0` mm for Final Boss `ru73`).
+/// 1. Explicit positive cutscene `far_clip_override` (e.g. `30_000.0` mm for Final Boss `ru73`).
 /// 2. Active room [`DrawEnvData::effective_far_clip_mm`].
 /// 3. `fallback_z_far_mm` when no PS2 stage `DrawEnvData` is active (e.g. synthetic test rooms).
 #[inline]
@@ -181,7 +181,7 @@ pub fn resolve_room_far_clip_mm(
     enable_sh2ee_world_fixes: bool,
     fallback_z_far_mm: f32,
 ) -> f32 {
-    if let Some(override_far) = cutscene_far_clip_override {
+    if let Some(override_far) = cutscene_far_clip_override.filter(|&v| v > 0.0) {
         return override_far;
     }
     if let Some(env) = draw_env {
@@ -459,10 +459,19 @@ mod tests {
         assert_eq!(ob01.effective_far_clip_mm(false), 34_000.0);
         assert_eq!(ob01.effective_far_clip_mm(true), 34_000.0);
 
-        // Cutscene override (`30_000.0` mm Final Boss) and synthetic fallback (`150_000.0` mm).
+        // Cutscene override (`30_000.0` mm Final Boss), non-positive override defensive fallthrough,
+        // and synthetic fallback (`150_000.0` mm).
         assert_eq!(
             resolve_room_far_clip_mm(Some(ca11), Some(30_000.0), false, 150_000.0),
             30_000.0
+        );
+        assert_eq!(
+            resolve_room_far_clip_mm(Some(ca11), Some(0.0), false, 150_000.0),
+            7500.0
+        );
+        assert_eq!(
+            resolve_room_far_clip_mm(Some(ca11), Some(-10.0), true, 150_000.0),
+            11_000.0
         );
         assert_eq!(
             resolve_room_far_clip_mm(None, None, false, 150_000.0),

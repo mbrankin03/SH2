@@ -2,7 +2,8 @@
 //! from `GFW/sh2_set_drawenv.c` (`SLUS_202.28`).
 //!
 //! Computes exact perspective (`FA / z + FB`) and linear (`lin_fa * z + lin_fb`) depth-fog
-//! coefficients bounded by `[fog_min, fog_max]`.
+//! coefficients passing through control points `(fog_near, fog_min)` and `(fog_far, fog_max)`,
+//! clamped by PS2 GS / D3D8 hardware to `[0.0, 1.0]` (or `[0.0, 255.0]` for raw GS `F`).
 
 /// Default PS2 fog near distance in mm (`2000.0` mm = 2 m, fixing the previous `2.0` meter bug).
 pub const PS2_DEFAULT_FOG_NEAR_MM: f32 = 2000.0;
@@ -26,11 +27,11 @@ pub const PS2_DEFAULT_FOG_MAX: f32 = 1.0;
 /// - `_DAT_00e49344` (`lin_fb`)   = `fog_min - fog_near * lin_fa`
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DepthFogCoeffs {
-    /// Perspective hyperbolic slope `FA` (`_DAT_00e4934c`): `fog(z) = clamp(persp_fa / z + persp_fb, min, max)`.
+    /// Perspective hyperbolic slope `FA` (`_DAT_00e4934c`): `fog(z) = clamp(persp_fa / z + persp_fb, 0.0, 1.0)`.
     pub persp_fa: f32,
     /// Perspective hyperbolic bias `FB` (`_DAT_00e49348`).
     pub persp_fb: f32,
-    /// Linear slope (`_DAT_00e49340`): `fog(z) = clamp(lin_fa * z + lin_fb, min, max)`.
+    /// Linear slope (`_DAT_00e49340`): `fog(z) = clamp(lin_fa * z + lin_fb, 0.0, 1.0)`.
     pub lin_fa: f32,
     /// Linear intercept (`_DAT_00e49344`).
     pub lin_fb: f32,

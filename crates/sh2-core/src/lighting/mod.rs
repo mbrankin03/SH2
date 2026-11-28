@@ -24,8 +24,8 @@ pub use darkness::{
     FLASH_LEVEL_ROOM_MID, ITEM_ID_FLASHLIGHT, PS2_FLASHLIGHT_COLOR_SCALE,
 };
 pub use draw_env::{
-    env_flash_off_level, lookup_draw_env, lookup_draw_env_for_time, DrawEnvData,
-    DrawEnvDirectionalLight, DrawEnvPointLight, DRAW_ENV_ROOM_DAYTIME_WILDCARD,
+    env_flash_off_level, lookup_draw_env, lookup_draw_env_for_time, resolve_room_far_clip_mm,
+    DrawEnvData, DrawEnvDirectionalLight, DrawEnvPointLight, DRAW_ENV_ROOM_DAYTIME_WILDCARD,
     DRAW_ENV_ROOM_WILDCARD, ENV_FLASH_OFF_POST_PICKUP, ENV_FLASH_OFF_PRE_PICKUP,
     FLAG_WOODSIDE_FLASHLIGHT_PICKUP,
 };

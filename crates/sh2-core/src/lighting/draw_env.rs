@@ -141,6 +141,53 @@ impl DrawEnvData {
             (self.fog_far, self.fog_near, self.fog_max, self.fog_min)
         }
     }
+
+    /// Resolves the camera projection far-clip plane in PS2 mm matching `SLUS_202.28`
+    /// `SetupDrawEnvData` (`0x00251370`, `GFW/sh2_DrawEnvData.c:411-419`, `DAT_002ad7e8`),
+    /// `sh2pc.exe` `FUN_0047bf00` (`sh2pc_00470000.c:9224-9229`, `DAT_00942958 = 0x45ea6000`),
+    /// and SH2:EE `PatchDrawDistance` (`Patches/DrawDistance.cpp:90`, `11000.0f`).
+    ///
+    /// - When `self.clip_far > 0.0` (e.g. `OB_DrawEnvData` `34_000.0`, `CA_DrawEnvData[0]` `18_000.0`,
+    ///   `BW` `19_000.0`, `RU` `10_000.0..14_000.0`), returns `self.clip_far` verbatim.
+    /// - When `self.clip_far == 0.0` (e.g. Forest Trail `CA_DrawEnvData[1]`, Town East `CB`,
+    ///   Town West `CC`, Restroom `ER`), returns `7500.0` mm in strict 1:1 Vanilla PS2 mode or
+    ///   `11_000.0` mm when `enable_sh2ee_world_fixes` is enabled (`SH2-194`).
+    #[inline]
+    #[must_use]
+    pub const fn effective_far_clip_mm(&self, enable_sh2ee_world_fixes: bool) -> f32 {
+        if self.clip_far > 0.0 {
+            self.clip_far
+        } else if enable_sh2ee_world_fixes {
+            crate::fog::SH2EE_EXTENDED_DRAW_DISTANCE_MM
+        } else {
+            crate::fog::DEFAULT_DRAW_DISTANCE_MM
+        }
+    }
+}
+
+/// Resolves the active camera projection far-clip plane in PS2 mm for gameplay and cutscenes
+/// (`SLUS_202.28` `SetupDrawEnvData` `0x00251370:411-419`, `sh2pc.exe` `FUN_0047cba0`
+/// `sh2pc_00470000.c:9687` -> `FUN_00458ca0` `sh2pc_00450000.c:6020`, `SH2-194`).
+///
+/// Precedence:
+/// 1. Explicit positive cutscene `far_clip_override` (e.g. `30_000.0` mm for Final Boss `ru73`).
+/// 2. Active room [`DrawEnvData::effective_far_clip_mm`].
+/// 3. `fallback_z_far_mm` when no PS2 stage `DrawEnvData` is active (e.g. synthetic test rooms).
+#[inline]
+#[must_use]
+pub fn resolve_room_far_clip_mm(
+    draw_env: Option<&DrawEnvData>,
+    cutscene_far_clip_override: Option<f32>,
+    enable_sh2ee_world_fixes: bool,
+    fallback_z_far_mm: f32,
+) -> f32 {
+    if let Some(override_far) = cutscene_far_clip_override.filter(|&v| v > 0.0) {
+        return override_far;
+    }
+    if let Some(env) = draw_env {
+        return env.effective_far_clip_mm(enable_sh2ee_world_fixes);
+    }
+    fallback_z_far_mm
 }
 
 /// Evaluates `env_flash_off_level` (`sh2pc.exe` `0x50a010`):
@@ -382,5 +429,53 @@ mod tests {
         assert_eq!(cc_day.shadow_darkness, 0);
         assert_eq!(cc_night.room_no, DRAW_ENV_ROOM_WILDCARD);
         assert_eq!(cc_night.shadow_darkness, 1);
+    }
+
+    #[test]
+    fn effective_far_clip_matches_setup_draw_env_data_and_sh2ee_toggle() {
+        // Forest Trail `ca11` (`CA_DrawEnvData[1]`, `clip_far == 0.0`) and Town East `cb54`
+        // (`CB_DrawEnvData[0]`, `clip_far == 0.0`) default to `7500.0` mm (`SetupDrawEnvData`
+        // `0x00251370:414,417`, `sh2pc.exe` `0x0047c199`) in Vanilla PS2 mode and `11_000.0` mm
+        // (`Patches/DrawDistance.cpp:90`) when SH2:EE fixes are enabled.
+        let ca11 = lookup_draw_env("CA", 11).expect("CA 11");
+        assert_eq!(ca11.effective_far_clip_mm(false), 7500.0);
+        assert_eq!(ca11.effective_far_clip_mm(true), 11_000.0);
+
+        let cb54 = lookup_draw_env("CB", 54).expect("CB 54");
+        assert_eq!(cb54.effective_far_clip_mm(false), 7500.0);
+        assert_eq!(cb54.effective_far_clip_mm(true), 11_000.0);
+
+        let cc49 = lookup_draw_env("CC", 49).expect("CC 49");
+        assert_eq!(cc49.effective_far_clip_mm(false), 7500.0);
+        assert_eq!(cc49.effective_far_clip_mm(true), 11_000.0);
+
+        // Explicit per-room `clip_far > 0.0` entries (`CA_DrawEnvData[0]` `ca14 = 18_000.0`,
+        // `OB_DrawEnvData[0]` `ob01 = 34_000.0`) are preserved verbatim in both modes.
+        let ca14 = lookup_draw_env("CA", 14).expect("CA 14");
+        assert_eq!(ca14.effective_far_clip_mm(false), 18_000.0);
+        assert_eq!(ca14.effective_far_clip_mm(true), 18_000.0);
+
+        let ob01 = lookup_draw_env("OB", 0).expect("OB 0");
+        assert_eq!(ob01.effective_far_clip_mm(false), 34_000.0);
+        assert_eq!(ob01.effective_far_clip_mm(true), 34_000.0);
+
+        // Cutscene override (`30_000.0` mm Final Boss), non-positive override defensive fallthrough,
+        // and synthetic fallback (`150_000.0` mm).
+        assert_eq!(
+            resolve_room_far_clip_mm(Some(ca11), Some(30_000.0), false, 150_000.0),
+            30_000.0
+        );
+        assert_eq!(
+            resolve_room_far_clip_mm(Some(ca11), Some(0.0), false, 150_000.0),
+            7500.0
+        );
+        assert_eq!(
+            resolve_room_far_clip_mm(Some(ca11), Some(-10.0), true, 150_000.0),
+            11_000.0
+        );
+        assert_eq!(
+            resolve_room_far_clip_mm(None, None, false, 150_000.0),
+            150_000.0
+        );
     }
 }

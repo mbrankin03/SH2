@@ -16,11 +16,13 @@
 //! - Retail PC cross-check `sh2pc.exe`:
 //!   - `FUN_004d32f0` (`0x004d32f0`, `Object_Initialize`)
 //!   - `FUN_004d3470` (`0x004d3470`, `Object_Draw`, 33 strips × 102 tris)
-//!   - `FUN_004d40b0` (`0x004d40b0`, `HH_Class_Water_90`, `DAT_00893ad8..DAT_00893b88` bit-identical to `SLUS_202.28`)
+//!   - `FUN_004d40b0` (`0x004d40b0`, `HH_Class_Water_90`, `DAT_00893ad8..DAT_00893b88` matches `SLUS_202.28` except `__lost_time_218`)
 //!
 //! Prototype vs. Retail PC drift notes:
-//! - `Area_Info_List`, lighting constants, and wave parameters are bit-for-bit identical between
-//!   `SLUS_202.28` (`0x0037d7b0..0x0037d938`) and `sh2pc.exe` (`0x00893ad8..0x00893b88`).
+//! - `Area_Info_List`, lighting constants, and wave parameters match bit-for-bit between
+//!   `SLUS_202.28` (`0x0037d7b0..0x0037d938`) and `sh2pc.exe` (`0x00893ad8..0x00893b88`), except
+//!   for `__lost_time_218`, which drifted from `20.0` s (`0x41a00000` at `SLUS_202.28` `0x0037d920`)
+//!   to `40.0` s (`0x42200000` at `sh2pc.exe` `0x00893b80`). We use the retail `40.0` s value.
 //! - `sh2pc.exe` `FUN_004d40b0` initializes the object timer to `10.0` s (`0x41200000`, line 1010)
 //!   so the first wave spawns on the first active frame, whereas `SLUS_202.28` starts at `0.0` s.
 //! - `sh2pc.exe` adds a `DAT_01f7aa2c & 0x400` override to keep the pond visible during the
@@ -98,7 +100,8 @@ pub const FOREST_WATER_WAVE_INTERVAL_S: f32 = 10.0;
 /// Maximum wave propagation distance in PS2 mm (`__distance_217` `0x0037d918`, `sh2pc.exe` `0x00893b84`).
 pub const FOREST_WATER_WAVE_DISTANCE_MM: f32 = 28_800.0;
 
-/// Wave lifetime in seconds (`__lost_time_218` `0x0037d920`, `sh2pc.exe` `0x00893b80`).
+/// Wave lifetime in seconds (retail `sh2pc.exe` `0x00893b80` = `40.0` s / `0x42200000`;
+/// drifted from `SLUS_202.28` `__lost_time$218` `0x0037d920` = `20.0` s / `0x41a00000`).
 pub const FOREST_WATER_WAVE_LOST_TIME_S: f32 = 40.0;
 
 /// Wave height amplitude in PS2 mm (`__arri_219` `0x0037d928`, `sh2pc.exe` `0x00893b7c`).

@@ -126,6 +126,35 @@ impl RenderContext {
                 rpass.set_vertex_buffer(0, self.fog_particle_buffer.slice(0..byte_len));
                 rpass.draw(0..6, 0..particle_count);
             }
+
+            // Render 1:1 fullscreen `fog_view_screen_fog` (`SLUS_202.28` `0x0016c1c0`,
+            // `Fog/fog.c:2635-2637`; `sh2pc.exe` `FUN_00487210` `0x00487210`,
+            // `sh2pc_00480000.c:5817-5819`, frontmost OT entry `0xffffffffffffffff`) AFTER
+            // Toluca Lake water, `TransparentFringeFogged` hair fringe, and 3D fog particles so
+            // opaque hair (`Opaque`/`TransparentCore`) and translucent hair (`TransparentFringeFogged`)
+            // receive identical screen-fog compositing (`SH2-197`).
+            if self
+                .screen_fog_active
+                .load(std::sync::atomic::Ordering::Relaxed)
+            {
+                let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("Screen Fog Overlay Pass (fog_view_screen_fog)"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &self.fog_color_view,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Load,
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                });
+                rpass.set_pipeline(&self.screen_fog_pipeline.pipeline);
+                rpass.set_bind_group(0, &self.screen_fog_bind_group, &[]);
+                rpass.draw(0..3, 0..1);
+            }
         }
 
         if self.config.enable_post {

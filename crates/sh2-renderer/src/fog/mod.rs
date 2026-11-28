@@ -27,8 +27,9 @@ pub use depth_fog::{
 };
 pub use particles::{FogParticlePipeline, GpuFogParticle, MAX_GPU_FOG_PARTICLES};
 pub use screen_fog::{
-    ScreenFogEvaluation, ScreenFogState, ScreenFogStepInput, PS2_DEFAULT_FOG_WIND_VEC,
-    PS2_FOG_DEFAULT_COLOR_ALPHA_U8, PS2_FOG_WIND_DEFAULT_SPEED, SCREEN_FOG_UV_HALF_SPAN,
+    ScreenFogEvaluation, ScreenFogPipeline, ScreenFogState, ScreenFogStepInput,
+    PS2_DEFAULT_FOG_WIND_VEC, PS2_FOG_DEFAULT_COLOR_ALPHA_U8, PS2_FOG_WIND_DEFAULT_SPEED,
+    SCREEN_FOG_UV_HALF_SPAN,
 };
 pub use shadow::{
     compute_spotlight_view_proj, SpotlightShadowPipeline, SpotlightShadowUniforms,
@@ -447,15 +448,16 @@ mod tests {
     #[test]
     fn test_classic_ps2_fog_wgsl_omits_uncited_042_plane_blend() {
         let src = include_str!("shader.wgsl");
+        let screen_src = ScreenFogPipeline::WGSL_SHADER;
         assert!(!src.contains("plane_noise * base_curve * 0.42"));
         assert!(!src.contains("exp(-step_sigma * 1.45)"));
         assert!(!src.contains("plane_noise * combined * 0.35"));
         assert!(!src.contains("height_above_cam * 0.00010"));
-        assert!(src.contains(
+        assert!(screen_src.contains(
             "let classic_half_span = vec2<f32>(fog.screen_fog_uv.z, fog.screen_fog_uv.z);"
         ));
-        assert!(src.contains("clamp(screen_fog_alpha, 0.0, 1.0)"));
-        assert!(src.contains("screen_fog_alpha * screen_fog_texel"));
+        assert!(screen_src.contains("clamp(screen_fog_alpha, 0.0, 1.0)"));
+        assert!(screen_src.contains("screen_fog_alpha * screen_fog_texel"));
         assert!(src.contains("log((1.0 - f0) / max(1e-4, 1.0 - f1))"));
     }
 }

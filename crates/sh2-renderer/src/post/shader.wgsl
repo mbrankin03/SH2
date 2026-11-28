@@ -189,9 +189,10 @@ fn main(
     //       reconstructs view-space Z (`view_z`) from `depth_tex` + `camera.inv_proj`, splits
     //       foreground (`< focus_mm`) vs background (`>= focus_mm`) at `dof_focus_params.x`
     //       (`450.0` mm from `z_ndc = 0x3f49cd3e` with `er01` `z_near = 100.0`, `z_far = 7500.0`),
-    //       and applies the 3x3 tap grid (`grid_n = 3`, `step_param = 8 -> 2.0` PS2 px, `-0.25 px`
-    //       12.4 sub-pixel bias) with `TEST_1` `ATST` same-plane isolation (`Near` `GREATER` / `Far`
-    //       `LEQUAL`, `0x001785e0:822-833`) to prevent foreground/background halo bleeding.
+    //       and convolves (`sample_coords - delta`) with the exact 9-pass ping-pong `7x7` lattice
+    //       (`grid_n = 3`, `step_param = 8 -> 2.0` PS2 px, `0x001785e0:889-935`) under `TEST_1`
+    //       `ATST` same-plane isolation (`Near` `GREATER` / `Far` `LEQUAL`, `0x001785e0:822-833`)
+    //       to prevent foreground/background halo bleeding.
     //     - Single-plane `EffectMode = 5` (closet bars / tunnel): 2x2 box at `dof_tap_offset_px`.
     if (post.dof_focus_params.x > 0.001) {
         let view_z = reconstruct_view_z(sample_coords, dims);
@@ -214,7 +215,7 @@ fn main(
                         continue;
                     }
                     let delta = vec2<i32>(round(vec2<f32>(f32(ix), f32(iy)) * step_px));
-                    let tap_coords = clamp(sample_coords + delta, vec2<i32>(0), max_coord);
+                    let tap_coords = clamp(sample_coords - delta, vec2<i32>(0), max_coord);
                     let tap_is_near = reconstruct_view_z(tap_coords, dims) < focus_mm;
                     if (tap_is_near == center_is_near) {
                         let tap = textureLoad(hdr_in, tap_coords, 0).rgb * post.exposure;

@@ -18,9 +18,12 @@ use crate::map::tables::{
     chizu_connect_check, MapDirection, CHIZU_ARROW_DEF_POS, CHIZU_ARROW_TEX_UVS,
     CHIZU_PLAYER_ARROW_UVS,
 };
-use crate::map::viewer::{PaperMapViewer, TRANSCRIBE_FADE_TARGET_ALPHA};
+use crate::map::viewer::{
+    PaperMapViewer, CHIZU_VIRTUAL_HEIGHT, CHIZU_VIRTUAL_WIDTH, TRANSCRIBE_FADE_TARGET_ALPHA,
+};
 use crate::map::MapCanvasClipper;
 use sh2_core::events::EventFlags;
+use sh2_core::{PillarboxMaskRect, PillarboxViewportLayout};
 
 /// Inputs describing the player's current world room & heading for `ChizuCurrentPositionDraw`.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -88,7 +91,84 @@ pub fn paper_map_render_fingerprint(
     h.finish()
 }
 
-/// Renders the 1:1 PS2 / SH2:EE Fullscreen Paper Map (`ChizuDisplay` `0x001c7ba0`).
+/// Computes the `MapAspectRatio = tex_height / tex_width` (`SH2:EE` `FullscreenImages.cpp:539`)
+/// for a base map sheet texture.
+///
+/// - Native PS2 / retail PC `data/pic/map/*.tex` (`1024x1024`): returns `1.0`.
+/// - SH2:EE HD widescreen `sh2e/pic/map/*.tex` (`5464x4096`, containing a centered `4096x4096`
+///   paper sheet flanked by `684 px` black sidebars): returns `4096.0 / 5464.0 ≈ 0.749634`.
+#[must_use]
+pub fn map_sheet_texture_aspect(sheet_rgba: Option<(&[u8], usize, usize)>) -> f32 {
+    match sheet_rgba {
+        Some((_, sw, sh)) if sw > 0 && sh > 0 => (sh as f32) / (sw as f32),
+        _ => 1.0,
+    }
+}
+
+/// Builds a [`MapCanvasClipper`] clamped to the active sheet horizontal bounds `[x0..x1]` while
+/// preserving vertical bounds `[top..bottom]` (`SetBlackPillarBoxes` + `FullscreenImages.cpp:540`).
+///
+/// On `1024x1024` vanilla sheets (`map_tex_aspect == 1.0`) this equals the exact `4:3` clipper;
+/// on `5464x4096` SH2:EE widescreen sheets it widens to `~16:9` (filling `16:9` when zoomed and
+/// letterboxing nothing on `4:3`, while pillarboxing cleanly on `21:9`/`32:9` ultrawide).
+fn build_sheet_clipper(
+    vw: f32,
+    vh: f32,
+    paper_clipper: &MapCanvasClipper,
+    sheet_x0: f32,
+    sheet_x1: f32,
+) -> MapCanvasClipper {
+    let left = sheet_x0.clamp(0.0, vw);
+    let right = sheet_x1.clamp(left, vw);
+    let top = paper_clipper.layout.canvas_top;
+    let bottom = paper_clipper.layout.canvas_bottom;
+    let black_bars = if left > 0.5 || (vw - right) > 0.5 {
+        [
+            PillarboxMaskRect {
+                x0: 0.0,
+                y0: 0.0,
+                x1: left,
+                y1: vh,
+            },
+            PillarboxMaskRect {
+                x0: right,
+                y0: 0.0,
+                x1: vw,
+                y1: vh,
+            },
+        ]
+    } else {
+        // Sheet covers full viewport width (e.g. SH2:EE 5464x4096 zoomed on 16:9);
+        // keep only top/bottom letterbox bars if any (empty on 16:9 / 4:3).
+        [
+            PillarboxMaskRect {
+                x0: 0.0,
+                y0: 0.0,
+                x1: vw,
+                y1: top,
+            },
+            PillarboxMaskRect {
+                x0: 0.0,
+                y0: bottom,
+                x1: vw,
+                y1: vh,
+            },
+        ]
+    };
+    MapCanvasClipper {
+        layout: PillarboxViewportLayout {
+            viewport_w: vw,
+            viewport_h: vh,
+            canvas_left: left,
+            canvas_top: top,
+            canvas_right: right,
+            canvas_bottom: bottom,
+            black_bars,
+        },
+    }
+}
+
+/// Renders the 1:1 PS2 / SH2:EE Fullscreen Paper Map (`ChizuDisplay` `0x001c7ba0` / `0x0049de60`).
 pub fn draw_paper_map(
     viewer: &PaperMapViewer,
     flags: &EventFlags,
@@ -101,48 +181,87 @@ pub fn draw_paper_map(
     }
     let vw = rasterizer.width as f32;
     let vh = rasterizer.height as f32;
-    let clipper = MapCanvasClipper::new_4x3(vw, vh);
+    // Inner 4:3 paper layout (`sh2pc.exe` `FUN_0049efe0` + `FullscreenImages.cpp:542` `MapResX_43`).
+    let paper_clipper = MapCanvasClipper::new_4x3(vw, vh);
+    let paper_w = paper_clipper.layout.canvas_right - paper_clipper.layout.canvas_left;
+    let paper_h = paper_clipper.layout.canvas_bottom - paper_clipper.layout.canvas_top;
+    let paper_cx = 0.5 * (paper_clipper.layout.canvas_left + paper_clipper.layout.canvas_right);
+    let paper_cy = 0.5 * (paper_clipper.layout.canvas_top + paper_clipper.layout.canvas_bottom);
+
+    // Full base sheet quad (`sh2pc.exe` `FUN_0049efe0` `±0.53333336 = ±256/480` vertical overscan
+    // + `SH2:EE` `FullscreenImages.cpp:539-542` `MapResX = GameResY * (4/3) / MapAspectRatio`).
+    let map_tex_aspect = map_sheet_texture_aspect(textures.sheet_rgba);
+    let sheet_w = paper_w / map_tex_aspect;
+    let sheet_h = paper_h * (CHIZU_VIRTUAL_WIDTH / CHIZU_VIRTUAL_HEIGHT);
+    let sheet_x0 = paper_cx - 0.5 * sheet_w;
+    let sheet_x1 = paper_cx + 0.5 * sheet_w;
+    let sheet_y0 = paper_cy - 0.5 * sheet_h;
+    let sheet_y1 = paper_cy + 0.5 * sheet_h;
+    let active_clipper = build_sheet_clipper(vw, vh, &paper_clipper, sheet_x0, sheet_x1);
 
     // 1. Clear full screen to black
     rasterizer.fill_rect(0, 0, rasterizer.width, rasterizer.height, [0, 0, 0, 255]);
 
-    // 2. Base map sheet (`ChizuDisplay` 0x001c7ba0)
-    let x0 = clipper.layout.canvas_left;
-    let y0 = clipper.layout.canvas_top;
-    let x1 = clipper.layout.canvas_right;
-    let y1 = clipper.layout.canvas_bottom;
-    let (u0, v0, u1, v1) = viewer.sheet_uv_rect();
+    // 2. Base map sheet (`ChizuDisplay` 0x001c7ba0 / 0x0049de60)
+    let (u0, v0, u1, v1) = viewer.sheet_uv_rect_for_aspect(map_tex_aspect);
     if let Some((rgba, sw, sh)) = textures.sheet_rgba {
-        rasterizer.blit_rgba_subrect_scaled((x0, y0, x1, y1), (u0, v0, u1, v1), rgba, sw, sh, 1.0);
+        rasterizer.blit_rgba_subrect_scaled(
+            (sheet_x0, sheet_y0, sheet_x1, sheet_y1),
+            (u0, v0, u1, v1),
+            rgba,
+            sw,
+            sh,
+            1.0,
+        );
     } else {
-        let dx = x0.floor().max(0.0) as usize;
-        let dy = y0.floor().max(0.0) as usize;
-        let dw = (x1 - x0).ceil().max(1.0) as usize;
-        let dh = (y1 - y0).ceil().max(1.0) as usize;
+        let dx = paper_clipper.layout.canvas_left.floor().max(0.0) as usize;
+        let dy = paper_clipper.layout.canvas_top.floor().max(0.0) as usize;
+        let dw = paper_w.ceil().max(1.0) as usize;
+        let dh = paper_h.ceil().max(1.0) as usize;
         rasterizer.fill_rect(dx, dy, dw, dh, [186, 172, 142, 255]);
     }
 
-    // 3. Dual-layer red marker pen decals (`ChizuMarkerDraw` 0x001c7e90)
+    // 3. Dual-layer red marker pen decals (`ChizuMarkerDraw` 0x001c7e90 / 0x0049b430)
     let markers = active_markers_for_map(viewer.current_map_id, flags);
     for mark in &markers {
-        draw_atlas_marker(viewer, mark, &clipper, textures.mark_atlas_rgba, rasterizer);
+        draw_atlas_marker(
+            viewer,
+            mark,
+            &paper_clipper,
+            &active_clipper,
+            textures.mark_atlas_rgba,
+            rasterizer,
+        );
     }
 
-    // 4. Directional floor/wing connect arrows (`ChizuConnectArrowDraw` 0x001c88f0)
-    draw_connect_arrows(viewer, flags, &clipper, textures.cursor_rgba, rasterizer);
+    // 4. Directional floor/wing connect arrows (`ChizuConnectArrowDraw` 0x001c88f0 / 0x0049d2d0)
+    draw_connect_arrows(
+        viewer,
+        flags,
+        &paper_clipper,
+        &active_clipper,
+        textures.cursor_rgba,
+        rasterizer,
+    );
 
-    // 5. Textured 2-layer rotated player heading arrow (`ChizuCurrentPositionDraw` 0x001c9000)
+    // 5. Textured 2-layer rotated player heading arrow (`ChizuCurrentPositionDraw` 0x001c9000 / 0x0049d750)
     if chizu_should_draw_player_arrow(
         viewer.current_map_id,
         viewer.selected_map_id,
         player.room_id,
         flags,
     ) {
-        draw_player_position_arrow(viewer, player, &clipper, textures.cursor_rgba, rasterizer);
+        draw_player_position_arrow(
+            viewer,
+            player,
+            &paper_clipper,
+            textures.cursor_rgba,
+            rasterizer,
+        );
     }
 
     // 6. Enforce pure black widescreen/ultrawide pillarboxes (`SetBlackPillarBoxes`)
-    clipper.draw_black_pillarbox_bars(rasterizer);
+    active_clipper.draw_black_pillarbox_bars(rasterizer);
 
     // 7. `Event/chizu.c:107` (`ScreenEffectFadeStart(0, 4)`) fade-in scrim
     if viewer.screen_fade_alpha > 0.001 {
@@ -151,21 +270,22 @@ pub fn draw_paper_map(
     }
 }
 
-/// Renders a single `ChizuMarkerDraw` (`0x001c7e90`) decal using exact top-left anchor `(x_ps2, y_ps2)`
-/// and `1.0 / (2.0 - disp_rate)` scaling (`(f + 1.0) * (u1 - u0) / 2.0`).
+/// Renders a single `ChizuMarkerDraw` (`0x001c7e90` / `0x0049b430`) decal using exact top-left
+/// anchor `(x_ps2, y_ps2)` and `1.0 / (2.0 - disp_rate)` scaling (`(f + 1.0) * (u1 - u0) / 2.0`).
 fn draw_atlas_marker(
     viewer: &PaperMapViewer,
     mark: &ChizuDecodedMarker,
-    clipper: &MapCanvasClipper,
+    paper_clipper: &MapCanvasClipper,
+    active_clipper: &MapCanvasClipper,
     mark_atlas_rgba: Option<(&[u8], usize, usize)>,
     rasterizer: &mut TextRasterizer,
 ) {
-    let cw = clipper.layout.canvas_right - clipper.layout.canvas_left;
-    let ch = clipper.layout.canvas_bottom - clipper.layout.canvas_top;
-    let (mx0, my0) = viewer.project_ps2_to_viewport(mark.x_ps2, mark.y_ps2, clipper);
+    let cw = paper_clipper.layout.canvas_right - paper_clipper.layout.canvas_left;
+    let ch = paper_clipper.layout.canvas_bottom - paper_clipper.layout.canvas_top;
+    let (mx0, my0) = viewer.project_ps2_to_viewport(mark.x_ps2, mark.y_ps2, paper_clipper);
     let scale = viewer.marker_scale();
-    let mw = (mark.width_px * scale) * (cw / 512.0);
-    let mh = (mark.height_px * scale) * (ch / 512.0);
+    let mw = (mark.width_px * scale) * (cw / CHIZU_VIRTUAL_WIDTH);
+    let mh = (mark.height_px * scale) * (ch / CHIZU_VIRTUAL_HEIGHT);
     let mx1 = mx0 + mw;
     let my1 = my0 + mh;
 
@@ -189,7 +309,7 @@ fn draw_atlas_marker(
         let u1 = (mark.uv_px[2] as f32) / nat_w;
         let v1 = (mark.uv_px[3] as f32) / nat_h;
         if let Some((cx0, cy0, cx1, cy1, cu0, cv0, cu1, cv1)) =
-            clipper.clip_decal_quad(mx0, my0, mx1, my1, u0, v0, u1, v1)
+            active_clipper.clip_decal_quad(mx0, my0, mx1, my1, u0, v0, u1, v1)
         {
             rasterizer.blit_rgba_subrect_scaled(
                 (cx0, cy0, cx1, cy1),
@@ -207,7 +327,8 @@ fn draw_atlas_marker(
 fn draw_connect_arrows(
     viewer: &PaperMapViewer,
     flags: &EventFlags,
-    clipper: &MapCanvasClipper,
+    paper_clipper: &MapCanvasClipper,
+    active_clipper: &MapCanvasClipper,
     cursor_rgba: Option<(&[u8], usize, usize)>,
     rasterizer: &mut TextRasterizer,
 ) {
@@ -223,8 +344,8 @@ fn draw_connect_arrows(
         return;
     };
 
-    let cw = clipper.layout.canvas_right - clipper.layout.canvas_left;
-    let ch = clipper.layout.canvas_bottom - clipper.layout.canvas_top;
+    let cw = paper_clipper.layout.canvas_right - paper_clipper.layout.canvas_left;
+    let ch = paper_clipper.layout.canvas_bottom - paper_clipper.layout.canvas_top;
     let scale = viewer.zoom_factor(); // (f + 1.0) = 2.0 / (2.0 - disp_rate)
     let dirs = [
         MapDirection::Up,
@@ -258,9 +379,9 @@ fn draw_connect_arrows(
         let w_ps2 = ((uv[2] as i32 - uv[0] as i32) as f32) * scale;
         let h_ps2 = ((uv[3] as i32 - uv[1] as i32) as f32) * scale;
 
-        let (vx0, vy0) = viewer.project_ps2_to_viewport(ax, ay, clipper);
-        let vx1 = vx0 + w_ps2 * (cw / 512.0);
-        let vy1 = vy0 + h_ps2 * (ch / 512.0);
+        let (vx0, vy0) = viewer.project_ps2_to_viewport(ax, ay, paper_clipper);
+        let vx1 = vx0 + w_ps2 * (cw / CHIZU_VIRTUAL_WIDTH);
+        let vy1 = vy0 + h_ps2 * (ch / CHIZU_VIRTUAL_HEIGHT);
 
         // Native `carsol.tex` is 256x128 (SH2:EE HD is 4x = 1024x512).
         let u0 = (uv[0] as f32) / 256.0;
@@ -269,7 +390,7 @@ fn draw_connect_arrows(
         let v1 = (uv[3] as f32) / 128.0;
 
         if let Some((cx0, cy0, cx1, cy1, cu0, cv0, cu1, cv1)) =
-            clipper.clip_decal_quad(vx0, vy0, vx1, vy1, u0, v0, u1, v1)
+            active_clipper.clip_decal_quad(vx0, vy0, vx1, vy1, u0, v0, u1, v1)
         {
             rasterizer.blit_rgba_subrect_scaled(
                 (cx0, cy0, cx1, cy1),

@@ -1,0 +1,304 @@
+//! Campaign runtime NPC spawning (`EvRoomInit` `CharaSet` `0x0048f810`) and 1:1 PS2/PC
+//! gameplay animation clip descriptors (`pangela_anim` `0x00389240`/`0x006e5a38`,
+//! `peddie_anim` `0x0038aa90`, `plaura_anim` `0x0038ae40`, `pmaria_anim` `0x00396ab0`).
+//!
+//! Pure data and deterministic evaluation with zero `wgpu`, `winit`, or audio dependencies
+//! (`AGENTS.md` §1).
+
+use crate::events::{stage4_eval_room_init_angela, EventFlags, STG4_CHARA_ANGELA};
+
+/// Playable-world non-combatant NPC character archetype (`SLUS_202.28` `m3_*.c`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum CampaignNpcKind {
+    /// Angela Orosco (`0x0107`, `data/chr/agl/agl.mdl` + `data/chr/agl/p_agl.anm`).
+    Angela,
+    /// Maria (`0x0101` / `0x0103`, `data/chr/mar/hhh_mar.mdl` + `data/chr/mar/p_hhh_mar.anm`).
+    Maria,
+    /// Eddie Dombrowski (`0x0104` / `0x0108`, `data/chr/edi/hhh_edi.mdl` + `data/chr/edi/p_edi.anm`).
+    Eddie,
+    /// Laura (`0x0105` / `0x0109`, `data/chr/lau/lau.mdl` + `data/chr/lau/p_lau.anm`).
+    Laura,
+}
+
+impl CampaignNpcKind {
+    /// Human-readable display label for logs and diagnostics.
+    #[must_use]
+    pub const fn display_name(self) -> &'static str {
+        match self {
+            Self::Angela => "Angela",
+            Self::Maria => "Maria",
+            Self::Eddie => "Eddie",
+            Self::Laura => "Laura",
+        }
+    }
+
+    /// Relative `.mdl` path under retail `Silent Hill 2/` root (`data/chr/...`).
+    #[must_use]
+    pub const fn mdl_rel_path(self) -> &'static str {
+        match self {
+            Self::Angela => "data/chr/agl/agl.mdl",
+            Self::Maria => "data/chr/mar/hhh_mar.mdl",
+            Self::Eddie => "data/chr/edi/hhh_edi.mdl",
+            Self::Laura => "data/chr/lau/lau.mdl",
+        }
+    }
+
+    /// Relative gameplay `.anm` path under retail `Silent Hill 2/` root (`data/chr/.../p_*.anm`).
+    #[must_use]
+    pub const fn anm_rel_path(self) -> &'static str {
+        match self {
+            Self::Angela => "data/chr/agl/p_agl.anm",
+            Self::Maria => "data/chr/mar/p_hhh_mar.anm",
+            Self::Eddie => "data/chr/edi/p_edi.anm",
+            Self::Laura => "data/chr/lau/p_lau.anm",
+        }
+    }
+
+    /// Maps a Team Silent `chara_kind` ID (`0x0101..=0x0109`) to its [`CampaignNpcKind`].
+    #[must_use]
+    pub const fn from_chara_kind(chara_kind: u16) -> Option<Self> {
+        match chara_kind {
+            0x0101 | 0x0103 => Some(Self::Maria),
+            0x0104 | 0x0108 => Some(Self::Eddie),
+            0x0105 | 0x0109 => Some(Self::Laura),
+            STG4_CHARA_ANGELA => Some(Self::Angela),
+            _ => None,
+        }
+    }
+}
+
+/// 1:1 Team Silent `shAnimeInfo` clip descriptor for a gameplay NPC animation (`p_*.anm`).
+///
+/// PS2 `shAnimeInfo` stores `(anim_id, frame_count, speed_q12, start_frame, end_frame, loop_flag)`
+/// where `speed_q12 = 2048` (`0x0800`) is `0.5` frames per 30 Hz animation tick (`15.0` fps) and
+/// `speed_q12 = 4096` (`0x1000`) is `1.0` frame per 30 Hz tick (`30.0` fps).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct NpcAnimClip {
+    /// First inclusive frame index in the NPC's `p_*.anm` track.
+    pub start_frame: u16,
+    /// Last inclusive frame index in the NPC's `p_*.anm` track.
+    pub end_frame: u16,
+    /// Playback speed in frames per second (`30.0 * speed_q12 / 4096.0`).
+    pub fps: f32,
+    /// Whether the clip loops continuously (`loop_flag != 0`).
+    pub looping: bool,
+}
+
+impl NpcAnimClip {
+    /// Evaluates the `(frame_a, frame_b, frac)` interpolation tuple at `elapsed_secs` within
+    /// `start_frame..=end_frame`, clamped to `total_anm_frames`.
+    #[must_use]
+    pub fn sample_at(&self, elapsed_secs: f32, total_anm_frames: usize) -> (usize, usize, f32) {
+        if total_anm_frames == 0 {
+            return (0, 0, 0.0);
+        }
+        let max_idx = total_anm_frames - 1;
+        let start = (usize::from(self.start_frame)).min(max_idx);
+        let end = (usize::from(self.end_frame)).min(max_idx).max(start);
+        let span = end - start + 1;
+        if span <= 1 || self.fps <= 0.0 {
+            return (start, start, 0.0);
+        }
+        let raw = elapsed_secs.max(0.0) * self.fps;
+        if self.looping {
+            let wrapped = raw.rem_euclid(span as f32);
+            let idx = (wrapped.floor() as usize) % span;
+            let next = (idx + 1) % span;
+            (start + idx, start + next, wrapped.fract())
+        } else {
+            let max_local = (span - 1) as f32;
+            let clamped = raw.min(max_local);
+            let idx = clamped.floor() as usize;
+            let next = (idx + 1).min(span - 1);
+            (start + idx, start + next, clamped.fract())
+        }
+    }
+}
+
+/// Resolves the exact 1:1 `shAnimeInfo` clip for `(kind, anim_id)` from `SLUS_202.28` / `sh2pc.exe`:
+/// - Angela (`0x0107`): `pangela_anim` (`SLUS_202.28` `0x00389240`, `sh2pc.exe` `0x006e5a38`,
+///   dispatched by `shCharacterHumanAGLAnimeSetP` `0x001037e0` / `0x00540b70`):
+///   - `0x0f3d` (`3901`): frames `0..=63`, `speed_q12 = 2048` (`15.0` fps), looping
+///   - `0x0f3e` (`3902`): frames `64..=155`, `speed_q12 = 2048` (`15.0` fps), looping
+///   - `0x0f3f` (`3903`): frames `0..=68`, `speed_q12 = 2048` (`15.0` fps), looping
+///   - `0x0f40` (`3904`): frames `0..=73`, `speed_q12 = 128` (`0.9375` fps), looping
+///   - `0x0f41` (`3905`): frames `74..=164`, `speed_q12 = 128` (`0.9375` fps), one-shot
+/// - Eddie (`peddie_anim` `SLUS_202.28` `0x0038aa90`): `4801` (`0..=71`, `3.75` fps), `4802` (`0..=70`, `3.75` fps), `4803` (`0..=1`, `15.0` fps)
+/// - Laura (`plaura_anim` `SLUS_202.28` `0x0038ae40`): `2901` (`0..=72`, `15.0` fps), `2902` (`0..=90`, `15.0` fps)
+#[must_use]
+pub const fn npc_anim_clip_for_id(kind: CampaignNpcKind, anim_id: u16) -> NpcAnimClip {
+    const fn fps_from_q12(speed_q12: u16) -> f32 {
+        30.0 * (speed_q12 as f32) / 4096.0
+    }
+    match (kind, anim_id) {
+        (CampaignNpcKind::Angela, 0x0f3d) => NpcAnimClip {
+            start_frame: 0,
+            end_frame: 63,
+            fps: fps_from_q12(2048),
+            looping: true,
+        },
+        (CampaignNpcKind::Angela, 0x0f3e) => NpcAnimClip {
+            start_frame: 64,
+            end_frame: 155,
+            fps: fps_from_q12(2048),
+            looping: true,
+        },
+        (CampaignNpcKind::Angela, 0x0f3f) => NpcAnimClip {
+            start_frame: 0,
+            end_frame: 68,
+            fps: fps_from_q12(2048),
+            looping: true,
+        },
+        (CampaignNpcKind::Angela, 0x0f40) => NpcAnimClip {
+            start_frame: 0,
+            end_frame: 73,
+            fps: fps_from_q12(128),
+            looping: true,
+        },
+        (CampaignNpcKind::Angela, 0x0f41) => NpcAnimClip {
+            start_frame: 74,
+            end_frame: 164,
+            fps: fps_from_q12(128),
+            looping: false,
+        },
+        (CampaignNpcKind::Eddie, 4801) => NpcAnimClip {
+            start_frame: 0,
+            end_frame: 71,
+            fps: fps_from_q12(512),
+            looping: true,
+        },
+        (CampaignNpcKind::Eddie, 4802) => NpcAnimClip {
+            start_frame: 0,
+            end_frame: 70,
+            fps: fps_from_q12(512),
+            looping: true,
+        },
+        (CampaignNpcKind::Eddie, 4803) => NpcAnimClip {
+            start_frame: 0,
+            end_frame: 1,
+            fps: fps_from_q12(2048),
+            looping: true,
+        },
+        (CampaignNpcKind::Laura, 2901) => NpcAnimClip {
+            start_frame: 0,
+            end_frame: 72,
+            fps: fps_from_q12(2048),
+            looping: true,
+        },
+        (CampaignNpcKind::Laura, 2902) => NpcAnimClip {
+            start_frame: 0,
+            end_frame: 90,
+            fps: fps_from_q12(2048),
+            looping: true,
+        },
+        _ => NpcAnimClip {
+            start_frame: 0,
+            end_frame: 0,
+            fps: fps_from_q12(2048),
+            looping: true,
+        },
+    }
+}
+
+/// Live campaign NPC spawn descriptor emitted by [`CampaignOrchestrator`](super::CampaignOrchestrator)
+/// for `sh2-app` to load and skin in the 3D scene (`EvRoomInit` `CharaSet` `0x0048f810`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CampaignNpcSpawn {
+    /// High-level NPC archetype (Angela, Maria, Eddie, Laura).
+    pub kind: CampaignNpcKind,
+    /// Original Team Silent `chara_kind` ID (e.g. `0x0107` for Angela).
+    pub chara_kind: u16,
+    /// Active gameplay animation ID (e.g. `0x0f3d` before `haka_agl`, `0x0f3e` after `haka_agl`).
+    pub anim_id: u16,
+    /// Exact 1:1 `shAnimeInfo` clip parameters for `anim_id`.
+    pub anim_clip: NpcAnimClip,
+    /// World-space position `[x, y, z]` in PS2 millimeters.
+    pub position_mm: [f32; 3],
+    /// Facing yaw in radians (PS2 right-handed Y-down convention).
+    pub yaw_rad: f32,
+}
+
+/// Evaluates all live campaign NPC spawns for `(stage_id, flags)` into `out` (`EvRoomInit`
+/// `0x0048f810` + post-cutscene `CharaSetPos` updates such as `stg_forest.c` `0x0059fb60` /
+/// `0x005a07c6`).
+pub fn evaluate_stage_room_npcs_into(
+    stage_id: u16,
+    flags: &EventFlags,
+    out: &mut Vec<CampaignNpcSpawn>,
+) {
+    out.clear();
+    if stage_id == 4 {
+        // Stage 4 (`stg_forest.c` `EvRoomInit` `0x0059fb60..0x0059fc68` & post-`haka_agl`
+        // `ev_prog[2]` `0x005a07c6..0x005a07ea`): Angela Orosco (`0x0107`) in Toluca Graveyard.
+        if let Some(agl) = stage4_eval_room_init_angela(flags) {
+            out.push(CampaignNpcSpawn {
+                kind: CampaignNpcKind::Angela,
+                chara_kind: agl.chara_kind,
+                anim_id: agl.anim_id,
+                anim_clip: npc_anim_clip_for_id(CampaignNpcKind::Angela, agl.anim_id),
+                position_mm: agl.position_mm,
+                yaw_rad: agl.yaw_rad,
+            });
+        }
+    }
+}
+
+/// Convenience wrapper returning a `Vec<CampaignNpcSpawn>` for `(stage_id, flags)`.
+#[must_use]
+pub fn evaluate_stage_room_npcs(stage_id: u16, flags: &EventFlags) -> Vec<CampaignNpcSpawn> {
+    let mut out = Vec::new();
+    evaluate_stage_room_npcs_into(stage_id, flags, &mut out);
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::events::{
+        STG4_ANGELA_ANIM_AFTER_DEMO, STG4_ANGELA_ANIM_BEFORE_DEMO, STG4_ANGELA_POS_AFTER_DEMO,
+        STG4_ANGELA_POS_BEFORE_DEMO, STG4_ANGELA_YAW, STG4_FLAG_ANGELA_MET,
+        STG4_FLAG_LEAVE_ENDING_REQ,
+    };
+
+    #[test]
+    fn stage4_angela_npc_spawns_before_and_after_haka_agl_and_hides_on_leave_ending() {
+        let mut flags = EventFlags::new();
+
+        // Before `haka_agl` (`flag(36) == false`): Angela at BEFORE_DEMO with `0x0f3d` (`0..=63`).
+        let before = evaluate_stage_room_npcs(4, &flags);
+        assert_eq!(before.len(), 1);
+        assert_eq!(before[0].kind, CampaignNpcKind::Angela);
+        assert_eq!(before[0].chara_kind, STG4_CHARA_ANGELA);
+        assert_eq!(before[0].anim_id, STG4_ANGELA_ANIM_BEFORE_DEMO);
+        assert_eq!(before[0].position_mm, STG4_ANGELA_POS_BEFORE_DEMO);
+        assert_eq!(before[0].yaw_rad, STG4_ANGELA_YAW);
+        assert_eq!(before[0].anim_clip.start_frame, 0);
+        assert_eq!(before[0].anim_clip.end_frame, 63);
+        assert!((before[0].anim_clip.fps - 15.0).abs() < 1e-5);
+        assert!(before[0].anim_clip.looping);
+
+        // After `haka_agl` (`flag(36) == true`): Angela at AFTER_DEMO with `0x0f3e` (`64..=155`).
+        flags.set(STG4_FLAG_ANGELA_MET, true);
+        let after = evaluate_stage_room_npcs(4, &flags);
+        assert_eq!(after.len(), 1);
+        assert_eq!(after[0].anim_id, STG4_ANGELA_ANIM_AFTER_DEMO);
+        assert_eq!(after[0].position_mm, STG4_ANGELA_POS_AFTER_DEMO);
+        assert_eq!(after[0].anim_clip.start_frame, 64);
+        assert_eq!(after[0].anim_clip.end_frame, 155);
+
+        // Leave Ending (`flag(512) == true`): no Angela spawned.
+        flags.set(STG4_FLAG_LEAVE_ENDING_REQ, true);
+        assert!(evaluate_stage_room_npcs(4, &flags).is_empty());
+    }
+
+    #[test]
+    fn npc_anim_clip_sample_wraps_within_pangela_frame_bounds() {
+        let clip = npc_anim_clip_for_id(CampaignNpcKind::Angela, STG4_ANGELA_ANIM_AFTER_DEMO);
+        assert_eq!(clip.sample_at(0.0, 200), (64, 65, 0.0));
+        // 92 frames @ 15 fps -> wraps cleanly back to frame 64.
+        let (fa, fb, frac) = clip.sample_at(92.0 / 15.0, 200);
+        assert_eq!(fa, 64);
+        assert_eq!(fb, 65);
+        assert!(frac < 1e-4);
+    }
+}

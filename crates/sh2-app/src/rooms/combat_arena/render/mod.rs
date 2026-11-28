@@ -51,6 +51,9 @@ pub(super) fn tick_and_render_combat_arena_3d(
     super::camera_wiring::sync_player_pose_and_visibility(state);
     skinning::evaluate_cutscene_actors_skinning(state);
     let active_enemy_snapshot = skinning::evaluate_enemy_skinning(state, alpha);
+    state
+        .campaign_npcs
+        .evaluate_skinning(dt.as_secs_f32(), is_paused);
 
     // 4. Upload active camera (PS2 Rail / OTS / First-Person / Cutscene), look-coupled flashlight, & fog
     super::camera_wiring::update_camera_uniforms(state, alpha, cutscene_camera_override);

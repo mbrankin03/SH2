@@ -999,3 +999,309 @@ fn test_sh2_191_angela_graveyard_repeat_talk_haka_agl_h_and_i_retail_assets() {
         assert!(voice_triggered, "{id} must fire pending_voice_trigger");
     }
 }
+
+/// SH2-198: Verifies `CampaignOrchestrator` wires `stage4_eval_room_init_angela` (`EvRoomInit`
+/// `0x0059fb60`) into `CampaignEffects::active_npcs` before and after `haka_agl`, and that
+/// Angela at `STG4_ANGELA_POS_AFTER_DEMO` is interactive (`haka_agl_h` / `haka_agl_i`).
+#[test]
+fn test_sh2_198_stage4_angela_npc_spawning_and_graveyard_talk_interaction() {
+    use sh2_core::campaign::{
+        CampaignNpcKind, CampaignOrchestrator, CampaignPhase, CampaignTickInput,
+    };
+    use sh2_core::config::OutdoorStreamingMode;
+    use sh2_core::events::{
+        STG4_ANGELA_ANIM_AFTER_DEMO, STG4_ANGELA_ANIM_BEFORE_DEMO, STG4_ANGELA_POS_AFTER_DEMO,
+        STG4_ANGELA_POS_BEFORE_DEMO, STG4_ANGELA_YAW, STG4_FLAG_ANGELA_MET,
+    };
+    use sh2_core::simulation::SimulationCore;
+
+    let mut sim = SimulationCore::new(sh2_core::ScenarioKind::LetterFromSilentHeaven);
+    sim.scenario.current_stage = 4;
+    sim.scenario.current_room = "ca11".to_string();
+    // Start outside the graveyard trigger polygon so `haka_agl` does not auto-fire on tick 1.
+    let trail_pos = [-30_000.0, 0.0, -30_000.0];
+    sim.snap_player_transform(glam::Vec3::from_array(trail_pos), 0.0);
+
+    let mut orch = CampaignOrchestrator::from_saved_stage(
+        4,
+        Some("ca11".to_string()),
+        trail_pos,
+        0.0,
+        OutdoorStreamingMode::default(),
+        false,
+    );
+    orch.phase = CampaignPhase::ActiveGameplay;
+    orch.fade = sh2_core::campaign::ScreenFadeState::default();
+    orch.player_locked = false;
+
+    // 1. Before `haka_agl` (`flag(36) == false`): Angela spawns at BEFORE_DEMO (`0x0f3d`).
+    let eff_before = orch.step(&mut sim, &CampaignTickInput::default(), 1.0 / 60.0);
+    assert_eq!(eff_before.active_npcs.len(), 1);
+    let agl_before = eff_before.active_npcs[0];
+    assert_eq!(agl_before.kind, CampaignNpcKind::Angela);
+    assert_eq!(agl_before.anim_id, STG4_ANGELA_ANIM_BEFORE_DEMO);
+    assert_eq!(agl_before.position_mm, STG4_ANGELA_POS_BEFORE_DEMO);
+    assert_eq!(agl_before.yaw_rad, STG4_ANGELA_YAW);
+
+    // 2. After `haka_agl` (`flag(36) == true`): Angela moves to AFTER_DEMO (`0x0f3e`).
+    sim.scenario.flags.set(STG4_FLAG_ANGELA_MET, true);
+    let eff_after = orch.step(&mut sim, &CampaignTickInput::default(), 1.0 / 60.0);
+    assert_eq!(eff_after.active_npcs.len(), 1);
+    let agl_after = eff_after.active_npcs[0];
+    assert_eq!(agl_after.kind, CampaignNpcKind::Angela);
+    assert_eq!(agl_after.anim_id, STG4_ANGELA_ANIM_AFTER_DEMO);
+    assert_eq!(agl_after.position_mm, STG4_ANGELA_POS_AFTER_DEMO);
+    assert_eq!(agl_after.yaw_rad, STG4_ANGELA_YAW);
+
+    // 3. Standing inside Angela's retail `ACT1_FOREST_EVENT_LIST[18]` (`ev_pos` offset `0x13c`)
+    //    interaction volume facing Angela and pressing Action triggers `ev_prog[3]` (`haka_agl_h`)
+    //    or `ev_prog[4]` (`haka_agl_i`).
+    let forest =
+        sh2_core::events::stages_act1::act1_stage_descriptor(4).expect("Stage 4 Forest descriptor");
+    let talk_entry = forest.event_list[18];
+    let talk_shape = sh2_core::events::triggers::decode_ev_pos_shape(
+        forest.ev_pos,
+        talk_entry.ev_pos_offset(),
+        talk_entry.shape_kind().expect("Angela talk shape kind"),
+    )
+    .expect("decode ACT1_FOREST_EVENT_LIST[18] Angela talk shape");
+    let (talk_pos, yaw_to_angela) = match talk_shape {
+        sh2_core::events::triggers::EvPosShape::Polyline { y, vertices, len } => {
+            assert!(len >= 2);
+            let [x0, z0] = vertices[0];
+            let [x1, z1] = vertices[1];
+            let mx = (x0 + x1) * 0.5;
+            let mz = (z0 + z1) * 0.5;
+            // Stand 200 mm from the segment midpoint along its normal, facing the segment.
+            let seg_dx = x1 - x0;
+            let seg_dz = z1 - z0;
+            let seg_len = seg_dx.hypot(seg_dz).max(1.0);
+            let nx = -seg_dz / seg_len;
+            let nz = seg_dx / seg_len;
+            let pos = glam::Vec3::new(mx + nx * 200.0, y, mz + nz * 200.0);
+            let yaw = (-nx).atan2(-nz);
+            (pos, yaw)
+        }
+        other => panic!("unexpected Angela talk trigger shape: {other:?}"),
+    };
+    sim.snap_player_transform(talk_pos, yaw_to_angela);
+
+    let _ = orch.step(
+        &mut sim,
+        &CampaignTickInput {
+            action_pressed: true,
+            ..CampaignTickInput::default()
+        },
+        1.0 / 60.0,
+    );
+    let eff_talk = orch.step(&mut sim, &CampaignTickInput::default(), 1.0 / 60.0);
+    let demo = eff_talk
+        .start_drama_demo
+        .expect("Action near Angela after haka_agl must trigger haka_agl_h or haka_agl_i");
+    assert_eq!(demo.demo_no, 4);
+    assert!(
+        matches!(demo.demo_id, Some("haka_agl_h") | Some("haka_agl_i")),
+        "unexpected talk demo_id: {:?}",
+        demo.demo_id
+    );
+}
+
+/// SH2-198 Layer 4: Renders real retail Toluca Graveyard (`bg/ca/ca11.map`) with real retail
+/// Angela (`data/chr/agl/agl.mdl` + `data/chr/agl/p_agl.anm`) spawned via `CampaignNpcAssetCache`
+/// at `STG4_ANGELA_POS_AFTER_DEMO` (`anim_id = 0x0f3e`), verifying Angela is visibly rendered
+/// against the empty graveyard baseline and optionally writing a PNG snapshot to `SH2_PREVIEW_OUT`.
+#[test]
+fn test_sh2_198_layer4_angela_rendered_in_toluca_graveyard_offscreen_png() {
+    use super::npcs::CampaignNpcAssetCache;
+    use sh2_core::campaign::evaluate_stage_room_npcs;
+    use sh2_core::config::WorldTextureQuality;
+    use sh2_core::events::{EventFlags, STG4_ANGELA_POS_AFTER_DEMO, STG4_FLAG_ANGELA_MET};
+    use sh2_renderer::{MapDrawItem, RenderContext, RendererConfig};
+
+    let resolver = AssetPathResolver::resolve();
+    if !resolver.data_dir.join("bg/ca/ca11.map").exists()
+        || !resolver.data_dir.join("chr/agl/agl.mdl").exists()
+        || !resolver.data_dir.join("chr/agl/p_agl.anm").exists()
+    {
+        return;
+    }
+
+    let Some(ctx) = RenderContext::new_headless(RendererConfig {
+        width: 640,
+        height: 360,
+        enable_hdr: true,
+        enable_fog: true,
+        enable_post: true,
+    }) else {
+        return;
+    };
+
+    let graveyard_room = sh2_core::campaign::resolve_outdoor_room_id(4, STG4_ANGELA_POS_AFTER_DEMO)
+        .unwrap_or_else(|| "ca11".to_string());
+    let graveyard_map_path = format!("bg/ca/{graveyard_room}.map");
+    let map = crate::assets::load_map_for_quality_from_roots(
+        &graveyard_map_path,
+        &graveyard_room,
+        WorldTextureQuality::OriginalPs2,
+    )
+    .expect("load retail Toluca Graveyard .map");
+    let map_assets = crate::assets::MapTierAssets::from_map(&ctx, map);
+
+    // Camera positioned ~2.4m in front of Angela looking directly at her torso/head (`y - 1050 mm`).
+    let eye = glam::Vec3::new(
+        STG4_ANGELA_POS_AFTER_DEMO[0] - 800.0,
+        STG4_ANGELA_POS_AFTER_DEMO[1] - 1_450.0,
+        STG4_ANGELA_POS_AFTER_DEMO[2] - 2_200.0,
+    );
+    let target = glam::Vec3::new(
+        STG4_ANGELA_POS_AFTER_DEMO[0],
+        STG4_ANGELA_POS_AFTER_DEMO[1] - 1_050.0,
+        STG4_ANGELA_POS_AFTER_DEMO[2],
+    );
+    let view = glam::Mat4::look_at_rh(eye, target, glam::Vec3::NEG_Y);
+    let (proj, inv_proj) = ctx.perspective_projection(45.0_f32.to_radians(), 100.0, 45_000.0);
+    ctx.update_camera(proj * view, inv_proj, eye);
+
+    if let Some(env) = sh2_core::lighting::lookup_draw_env("CA", 11) {
+        ctx.set_room_clear_color(false, None);
+        let mut light_pool = sh2_renderer::light::CharacterLightPool::new();
+        let light = sh2_renderer::light::build_cutscene_light_uniforms(
+            &mut light_pool,
+            &sh2_renderer::light::CutsceneLightInput {
+                draw_env: Some(env),
+                demo_lights: &[],
+                ambient_tint: [1.0, 1.0, 1.0, 1.0],
+                base_amb_scale: 1.5,
+                is_dark_room: false,
+                cam_eye: eye,
+                actor_pos: target,
+                flashlight_suppressed: true,
+            },
+        );
+        ctx.update_spotlight(&light);
+    }
+
+    let fog_eval = sh2_core::fog::evaluate_room_fog_with_fixes(
+        &sh2_core::fog::RoomFogContext {
+            room_id: sh2_core::fog::R_FOREST_CEMETERY_ID,
+            ..Default::default()
+        },
+        false,
+    );
+    let fog_u = sh2_renderer::fog::FogUniforms::from_room_evaluation(
+        &fog_eval,
+        sh2_core::config::FogQuality::ClassicPs2,
+        false,
+    );
+    ctx.update_fog(&fog_u);
+
+    let readback_ldr = |ctx: &RenderContext| -> Vec<u8> {
+        let w = ctx.config.width;
+        let h = ctx.config.height;
+        let unpadded = w * 4;
+        let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+        let padded = unpadded.div_ceil(align) * align;
+        let staging = ctx.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("SH2-198 Readback Buffer"),
+            size: u64::from(padded) * u64::from(h),
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut enc = ctx
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("SH2-198 Readback Encoder"),
+            });
+        enc.copy_texture_to_buffer(
+            wgpu::ImageCopyTexture {
+                texture: &ctx.ldr_output_texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::ImageCopyBuffer {
+                buffer: &staging,
+                layout: wgpu::ImageDataLayout {
+                    offset: 0,
+                    bytes_per_row: Some(padded),
+                    rows_per_image: Some(h),
+                },
+            },
+            wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
+        );
+        ctx.queue.submit(std::iter::once(enc.finish()));
+        let slice = staging.slice(..);
+        let (tx, rx) = std::sync::mpsc::channel();
+        slice.map_async(wgpu::MapMode::Read, move |res| {
+            let _ = tx.send(res);
+        });
+        ctx.device.poll(wgpu::Maintain::Wait);
+        rx.recv().expect("map channel").expect("map ok");
+        let data = slice.get_mapped_range();
+        let mut out = Vec::with_capacity((w * h * 4) as usize);
+        for row in 0..h {
+            let start = (row * padded) as usize;
+            out.extend_from_slice(&data[start..start + unpadded as usize]);
+        }
+        drop(data);
+        staging.unmap();
+        out
+    };
+
+    let map_item = [MapDrawItem::new(
+        map_assets.gpu_map.as_ref(),
+        Some(&map_assets.texture_bind_groups),
+    )];
+
+    // 1. Baseline render WITHOUT Angela.
+    ctx.render_scene_multi_map(&map_item, &[]);
+    let without_angela = readback_ldr(&ctx);
+
+    // 2. Render WITH Angela spawned via `evaluate_stage_room_npcs(4, &flags)` + `CampaignNpcAssetCache`.
+    let mut flags = EventFlags::new();
+    flags.set(STG4_FLAG_ANGELA_MET, true);
+    let npcs = evaluate_stage_room_npcs(4, &flags);
+    assert_eq!(npcs.len(), 1);
+
+    let mut npc_cache = CampaignNpcAssetCache::new();
+    npc_cache.sync_active_npcs(&ctx, &npcs, WorldTextureQuality::OriginalPs2);
+    npc_cache.evaluate_skinning(0.5, false);
+
+    let mut draw_items = Vec::new();
+    npc_cache.collect_draw_items(&mut draw_items);
+    assert_eq!(
+        draw_items.len(),
+        1,
+        "Angela must produce 1 skinned SkeletalDrawItem"
+    );
+
+    ctx.render_scene_multi_map(&map_item, &draw_items);
+    let with_angela = readback_ldr(&ctx);
+
+    let changed_pixels = without_angela
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(with_angela.as_chunks::<4>().0.iter())
+        .filter(|(a, b)| {
+            a[0].abs_diff(b[0]) > 4 || a[1].abs_diff(b[1]) > 4 || a[2].abs_diff(b[2]) > 4
+        })
+        .count();
+    assert!(
+        changed_pixels > 1_000,
+        "Angela must be visibly rendered in Toluca Graveyard (changed_pixels={changed_pixels})"
+    );
+
+    if let Ok(out_dir) = std::env::var("SH2_PREVIEW_OUT") {
+        let out_path = std::path::Path::new(&out_dir).join("sh2_198_graveyard_angela.png");
+        if let Some(parent) = out_path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        image::save_buffer(&out_path, &with_angela, 640, 360, image::ColorType::Rgba8)
+            .expect("save sh2_198_graveyard_angela.png");
+    }
+}

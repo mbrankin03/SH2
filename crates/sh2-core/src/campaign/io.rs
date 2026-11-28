@@ -5,6 +5,7 @@ use crate::events::engine::EventPositionalSound;
 use crate::world::{ActiveRoomPickup, TileStreamingPlan};
 
 use super::cutscene_handoff::{DramaDemoTrigger, FmvTrigger};
+use super::npc_spawns::CampaignNpcSpawn;
 use super::stage_loader::RoomLoadManifest;
 use super::state::OverlayMenuKind;
 
@@ -123,6 +124,8 @@ pub struct CampaignEffects {
     pub return_to_title: bool,
     /// Active 3D `Item_List` (`0x07xx`) room pickups for the current stage/room.
     pub active_room_pickups: Vec<ActiveRoomPickup>,
+    /// Active live campaign NPCs (`EvRoomInit` `0x0048f810`, e.g. Angela `0x0107` in Stage 4).
+    pub active_npcs: Vec<CampaignNpcSpawn>,
     /// `true` when gameplay simulation ticks (`SimulationCore::update`) are permitted this frame.
     pub allow_gameplay_sim: bool,
 }

@@ -122,10 +122,9 @@ pub(super) fn submit_scene_draw(
 
     let mut frame_encoder = state.frame_encoder.take();
 
-    // Collect skeletal draw items without heap allocation on gameplay frames (stack array of 2)
-    // and with pre-sized capacity only during multi-actor cutscenes (`SH2-182`).
-    let mut gameplay_stack: [Option<sh2_renderer::SkeletalDrawItem<'_>>; 2] = [None, None];
-    let mut gameplay_len = 0usize;
+    // Collect skeletal draw items (player, active enemy, and live campaign NPCs such as Angela
+    // `0x0107` in Stage 4 Graveyard `SH2-198`; or multi-actor cutscene cast).
+    let mut gameplay_draw: Vec<sh2_renderer::SkeletalDrawItem<'_>> = Vec::new();
     let mut cutscene_draw: Vec<sh2_renderer::SkeletalDrawItem<'_>> = Vec::new();
 
     if cutscene_active {
@@ -152,6 +151,7 @@ pub(super) fn submit_scene_draw(
             }
         }
     } else {
+        gameplay_draw.reserve(2 + state.campaign_npcs.active_npcs.len());
         let active_char_ref = if state.active_maria {
             state.maria.as_ref().or(state.character.as_ref())
         } else {
@@ -159,12 +159,11 @@ pub(super) fn submit_scene_draw(
         };
         if let Some(c) = active_char_ref {
             if !state.skin_matrices_scratch.is_empty() {
-                gameplay_stack[gameplay_len] = Some((
+                gameplay_draw.push((
                     &c.gpu_mesh,
                     state.skin_matrices_scratch.as_slice(),
                     Some(c.texture_bind_groups.as_slice()),
                 ));
-                gameplay_len += 1;
             }
         }
 
@@ -173,8 +172,8 @@ pub(super) fn submit_scene_draw(
                 .enemy_asset_for_species(enemy_species, false)
                 .or_else(|| state.enemy_asset(enemy_id))
             {
-                if !ea.skin_scratch.is_empty() && gameplay_len < gameplay_stack.len() {
-                    gameplay_stack[gameplay_len] = Some((
+                if !ea.skin_scratch.is_empty() {
+                    gameplay_draw.push((
                         &ea.gpu_mesh,
                         ea.skin_scratch.as_slice(),
                         Some(ea.texture_bind_groups.as_slice()),
@@ -182,23 +181,16 @@ pub(super) fn submit_scene_draw(
                 }
             }
         }
+
+        if state.active_map_source == crate::state::ActiveMapSource::Campaign {
+            state.campaign_npcs.collect_draw_items(&mut gameplay_draw);
+        }
     }
 
-    let gameplay_slice: [sh2_renderer::SkeletalDrawItem<'_>; 2];
     let skeletal_draw: &[sh2_renderer::SkeletalDrawItem<'_>] = if cutscene_active {
         &cutscene_draw
     } else {
-        match gameplay_stack {
-            [Some(a), Some(b)] => {
-                gameplay_slice = [a, b];
-                &gameplay_slice[..2]
-            }
-            [Some(a), None] => {
-                gameplay_slice = [a, a];
-                &gameplay_slice[..1]
-            }
-            _ => &[],
-        }
+        &gameplay_draw
     };
 
     let (active_gpu_map, active_map_tex_bgs) = state

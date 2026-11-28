@@ -1,0 +1,189 @@
+//! Thin GPU asset cache & skeletal skinning driver for live campaign NPCs (`EvRoomInit`
+//! `CharaSet` `0x0048f810`, e.g. Angela `0x0107` in Stage 4 Toluca Graveyard `SH2-198`).
+//!
+//! Consumes pure [`CampaignNpcSpawn`] descriptors emitted by `sh2-core::campaign` without
+//! duplicating any stage/flag domain logic inside `sh2-app` (`AGENTS.md` §1).
+
+use std::collections::HashMap;
+
+use crate::assets::{load_character_asset, CharacterAsset};
+use sh2_assets::formats::anm::{
+    compute_skin_matrices_with_inv_into, evaluate_pose_into, interpolate_frames_into,
+};
+use sh2_core::campaign::{CampaignNpcKind, CampaignNpcSpawn};
+use sh2_core::config::WorldTextureQuality;
+use sh2_renderer::RenderContext;
+
+/// Lazy-loaded GPU asset cache & per-frame skeletal pose evaluator for active campaign NPCs.
+pub(crate) struct CampaignNpcAssetCache {
+    /// Active NPC spawns synchronized from `CampaignEffects::active_npcs`.
+    pub active_npcs: Vec<CampaignNpcSpawn>,
+    /// Lazy-loaded `.mdl`/`.anm` GPU assets keyed by [`CampaignNpcKind`].
+    /// `None` caches a missing-file probe so absent optional assets are not re-probed every frame.
+    assets: HashMap<CampaignNpcKind, Option<CharacterAsset>>,
+    /// Per-NPC `(last_anim_id, elapsed_secs)` animation clock so switching `anim_id` resets to
+    /// frame 0 (preventing one-shot clips like `0x0f41` from clamping to their end frame).
+    anim_clocks: HashMap<CampaignNpcKind, (u16, f32)>,
+}
+
+impl CampaignNpcAssetCache {
+    /// Creates an empty campaign NPC cache with no resident GPU assets.
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            active_npcs: Vec::new(),
+            assets: HashMap::new(),
+            anim_clocks: HashMap::new(),
+        }
+    }
+
+    /// Synchronizes active NPC spawns from `sh2-core`, lazy-loading any newly required NPC
+    /// `.mdl` + `p_*.anm` asset and evicting unused NPCs when leaving a stage (`SH2-181`).
+    pub fn sync_active_npcs(
+        &mut self,
+        ctx: &RenderContext,
+        spawns: &[CampaignNpcSpawn],
+        quality: WorldTextureQuality,
+    ) {
+        if self.active_npcs != spawns {
+            self.active_npcs.clear();
+            self.active_npcs.extend_from_slice(spawns);
+        }
+
+        // Evict NPC assets and animation clocks no longer referenced by the active room/stage.
+        self.assets
+            .retain(|kind, _| self.active_npcs.iter().any(|n| n.kind == *kind));
+        self.anim_clocks
+            .retain(|kind, _| self.active_npcs.iter().any(|n| n.kind == *kind));
+
+        for npc in &self.active_npcs {
+            match self.assets.entry(npc.kind) {
+                std::collections::hash_map::Entry::Occupied(mut occ) => {
+                    if let Some(asset) = occ.get_mut() {
+                        asset.reload_textures_for_quality(ctx, quality);
+                    }
+                }
+                std::collections::hash_map::Entry::Vacant(vac) => {
+                    let loaded = load_character_asset(
+                        ctx,
+                        npc.kind.display_name(),
+                        &[npc.kind.mdl_rel_path()],
+                        &[npc.kind.anm_rel_path()],
+                        quality,
+                    );
+                    if loaded.is_some() {
+                        tracing::info!(
+                            "[Campaign NPC] Loaded {} ({} + {}) at {:?} yaw={:.3} anim={:#06x}",
+                            npc.kind.display_name(),
+                            npc.kind.mdl_rel_path(),
+                            npc.kind.anm_rel_path(),
+                            npc.position_mm,
+                            npc.yaw_rad,
+                            npc.anim_id,
+                        );
+                    }
+                    vac.insert(loaded);
+                }
+            }
+        }
+    }
+
+    /// Reloads active NPC textures when `WorldTextureQuality` changes in Options (`SH2-181`).
+    pub fn reload_textures_for_quality(
+        &mut self,
+        ctx: &RenderContext,
+        quality: WorldTextureQuality,
+    ) {
+        for asset in self.assets.values_mut().flatten() {
+            asset.reload_textures_for_quality(ctx, quality);
+        }
+    }
+
+    /// Clears active NPCs and evicts all resident NPC GPU assets (e.g. returning to Title).
+    pub fn clear(&mut self) {
+        self.active_npcs.clear();
+        self.assets.clear();
+        self.anim_clocks.clear();
+    }
+
+    /// Advances active NPC animations and writes world-space skinning matrices into each NPC's
+    /// `skin_scratch` buffer using the exact PS2 `shAnimeInfo` clip (`pangela_anim` etc.).
+    pub fn evaluate_skinning(&mut self, dt_sec: f32, is_paused: bool) {
+        if self.active_npcs.is_empty() {
+            return;
+        }
+        for npc in &self.active_npcs {
+            let clock = self
+                .anim_clocks
+                .entry(npc.kind)
+                .or_insert((npc.anim_id, 0.0));
+            if clock.0 != npc.anim_id {
+                *clock = (npc.anim_id, 0.0);
+            } else if !is_paused && dt_sec > 0.0 {
+                clock.1 += dt_sec;
+            }
+            let elapsed_secs = clock.1;
+
+            let Some(Some(asset)) = self.assets.get_mut(&npc.kind) else {
+                continue;
+            };
+            let frame_count = asset.anm.frames.len();
+            if frame_count == 0 {
+                continue;
+            }
+            let (f0, f1, frac) = npc.anim_clip.sample_at(elapsed_secs, frame_count);
+            interpolate_frames_into(
+                &asset.anm.frames[f0],
+                &asset.anm.frames[f1],
+                frac,
+                &mut asset.frame_scratch_a,
+            );
+            evaluate_pose_into(
+                &asset.model.parents,
+                &asset.bind_locals,
+                &asset.frame_scratch_a,
+                &mut asset.pose_scratch,
+            );
+            compute_skin_matrices_with_inv_into(
+                &asset.pose_scratch,
+                &asset.model.inv_initial_matrices,
+                &mut asset.skin_scratch,
+            );
+
+            let (sy, cy) = npc.yaw_rad.sin_cos();
+            let [px, py, pz] = npc.position_mm;
+            let world_mat = [
+                [cy, 0.0, sy, px],
+                [0.0, 1.0, 0.0, py],
+                [-sy, 0.0, cy, pz],
+                [0.0, 0.0, 0.0, 1.0],
+            ];
+            for m_skin in &mut asset.skin_scratch {
+                let orig = *m_skin;
+                for r in 0..4 {
+                    for col in 0..4 {
+                        m_skin[r][col] = world_mat[r][0] * orig[0][col]
+                            + world_mat[r][1] * orig[1][col]
+                            + world_mat[r][2] * orig[2][col]
+                            + world_mat[r][3] * orig[3][col];
+                    }
+                }
+            }
+        }
+    }
+
+    /// Collects skinned GPU draw items for all currently active campaign NPCs.
+    pub fn collect_draw_items<'a>(&'a self, out: &mut Vec<sh2_renderer::SkeletalDrawItem<'a>>) {
+        for npc in &self.active_npcs {
+            if let Some(Some(asset)) = self.assets.get(&npc.kind) {
+                if !asset.skin_scratch.is_empty() {
+                    out.push((
+                        &asset.gpu_mesh,
+                        asset.skin_scratch.as_slice(),
+                        Some(asset.texture_bind_groups.as_slice()),
+                    ));
+                }
+            }
+        }
+    }
+}

@@ -13,6 +13,7 @@ pub mod cutscene_handoff;
 pub(crate) mod gameplay;
 pub mod indoor_rooms;
 pub mod io;
+pub mod npc_spawns;
 pub mod orchestrator;
 pub mod retail_events;
 pub mod room_name;
@@ -29,6 +30,10 @@ pub use cutscene_handoff::{
 };
 pub use indoor_rooms::resolve_indoor_room_id;
 pub use io::{CampaignEffects, CampaignTickInput, StagePositionalSound};
+pub use npc_spawns::{
+    evaluate_stage_room_npcs, evaluate_stage_room_npcs_into, npc_anim_clip_for_id, CampaignNpcKind,
+    CampaignNpcSpawn, NpcAnimClip,
+};
 pub use orchestrator::CampaignOrchestrator;
 pub use save::{
     validate_save_data, CampaignSaveSnapshot, ClearDataProfile, SaveSlotEntry, SaveSlotKind,

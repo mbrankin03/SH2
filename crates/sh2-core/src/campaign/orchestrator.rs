@@ -27,6 +27,7 @@ use super::cutscene_handoff::{
 };
 use super::gameplay::{run_active_gameplay, run_prologue, GameplayStepOutcome};
 use super::io::{CampaignEffects, CampaignTickInput};
+use super::npc_spawns::evaluate_stage_room_npcs_into;
 use super::room_name::room_name_for_stage_pos;
 use super::stage_audio::StageAudioCoordinator;
 use super::stage_loader::{
@@ -348,6 +349,7 @@ impl CampaignOrchestrator {
         effects.clear_message = false;
         effects.return_to_title = false;
         effects.active_room_pickups.clear();
+        effects.active_npcs.clear();
         effects.allow_gameplay_sim = false;
 
         match &mut self.phase {
@@ -683,6 +685,17 @@ impl CampaignOrchestrator {
                 demo_active,
                 active_demo_no,
             ));
+        }
+
+        if matches!(
+            self.phase,
+            CampaignPhase::ActiveGameplay | CampaignPhase::OverlayMenu(_)
+        ) {
+            evaluate_stage_room_npcs_into(
+                sim.scenario.current_stage,
+                &sim.scenario.flags,
+                &mut effects.active_npcs,
+            );
         }
 
         effects.fade_alpha = self.fade.black_alpha();

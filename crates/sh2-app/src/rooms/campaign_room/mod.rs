@@ -6,6 +6,7 @@
 pub(crate) mod cutaway;
 pub(crate) mod loader;
 pub(crate) mod messages;
+pub(crate) mod npcs;
 #[cfg(test)]
 mod tests;
 
@@ -98,6 +99,7 @@ impl CampaignRoomController {
         state.outdoor_tile_pool.clear();
         state.campaign_pending_input = Default::default();
         state.campaign_messages.reset();
+        state.campaign_npcs.clear();
         state
             .sim_core
             .scenario
@@ -191,6 +193,20 @@ impl CampaignRoomController {
         );
 
         let _ = effects.bgm_stage_id;
+
+        // Sync live campaign NPCs (`EvRoomInit` `CharaSet` `0x0048f810`, e.g. Angela `0x0107`
+        // in Stage 4 Graveyard `SH2-198`) into the GPU asset cache.
+        let active_tex_quality = state
+            .menu_ctrl
+            .options_menu
+            .draft_config
+            .video
+            .texture_quality;
+        state.campaign_npcs.sync_active_npcs(
+            &state.render_ctx,
+            &effects.active_npcs,
+            active_tex_quality,
+        );
 
         // Dispatch 2D looping ambient SEs, live volume updates, stops, 2D one-shots, and 3D positional SFX.
         crate::audio_dispatch::dispatch_campaign_stage_audio(state, &effects);
@@ -303,6 +319,7 @@ impl CampaignRoomController {
             state.campaign_loaded_room = None;
             state.outdoor_tile_pool.clear();
             state.campaign_messages.reset();
+            state.campaign_npcs.clear();
             state.exit_room_to_menu(TitlePhase::MainMenu);
         }
 

@@ -514,6 +514,11 @@ fn present_to_surface(state: &mut AppState, is_in_game: bool) {
         // Render room-specific 2D HUD overlay (suppressed while single-screen menus or pause are open)
         if !state.ingame_menus.is_any_open() && !state.menu_ctrl.pause_menu.is_open {
             rooms::dispatch_render_hud(state, &mut encoder, &surface_view);
+            crate::playtest_hud::render_playtest_overlay_if_enabled(
+                state,
+                &mut encoder,
+                &surface_view,
+            );
         }
 
         // If single-screen Status/Inventory, Paper Map, or Memo Reader is active, render it

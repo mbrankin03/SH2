@@ -2022,6 +2022,7 @@ dependencies = [
  "bytemuck",
  "gilrs",
  "glam",
+ "image",
  "log",
  "pollster 0.4.0",
  "sh2-assets",
@@ -2120,6 +2121,7 @@ dependencies = [
  "serde",
  "sh2-assets",
  "sh2-core",
+ "sh2-debug",
  "thiserror 2.0.21",
  "tracing",
 ]

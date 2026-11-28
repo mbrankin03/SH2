@@ -384,6 +384,14 @@ pub(crate) fn apply_pending_engine_config(state: &mut AppState) {
     // 3. Control & Modern Camera settings dispatch (`SH2-93`)
     state.sim_core.apply_control_options(&cfg.controls);
     state.sync_cursor_grab_for_camera();
+
+    // 4. Playtest Debug Overlay visibility sync (`SH2-201`)
+    state
+        .playtest_overlay
+        .set_enabled(cfg.debug.show_playtest_overlay);
+    if !cfg.debug.show_playtest_overlay {
+        state.playtest_overlay_surface = None;
+    }
     tracing::info!(
         "[Options] Synced Controls & Camera: Mode={:?}, Cycle={:?}, Shoulder={:?}, Reticle={:?}, FpsFov={}°, Sway={}",
         cfg.controls.default_camera_mode,

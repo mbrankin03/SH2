@@ -9,6 +9,7 @@ repository.workspace = true
 [dependencies]
 sh2-core = { workspace = true }
 sh2-assets = { workspace = true }
+sh2-debug = { workspace = true }
 glam = { workspace = true }
 thiserror = { workspace = true }
 log = { workspace = true }

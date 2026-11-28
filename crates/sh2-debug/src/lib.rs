@@ -4,6 +4,7 @@ pub mod camera;
 pub mod fmv_viewer;
 pub mod grapple_viewer;
 pub mod model_viewer;
+pub mod playtest_overlay;
 pub mod subclips;
 pub mod visualizer;
 
@@ -14,6 +15,10 @@ pub use grapple_viewer::{GrapplePairEntry, GrappleViewerState, JamesAnmSource, G
 pub use model_viewer::{
     ModelCategory, ModelViewerEntry, ModelViewerState, OrbitCamera, StageLightingRig,
     TextureSourceMode, ViewerRenderMode, BESTIARY_CATALOG,
+};
+pub use playtest_overlay::{
+    PlaytestCameraMode, PlaytestLineTone, PlaytestOverlayLine, PlaytestOverlaySnapshot,
+    PlaytestOverlayState, PLAYTEST_MAX_DISPLAYED_SE_IDS, PLAYTEST_MAX_DISPLAYED_TILES,
 };
 pub use subclips::{sub_clips_for_anm, ViewerSubClip};
 pub use visualizer::{

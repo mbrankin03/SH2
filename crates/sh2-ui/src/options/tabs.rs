@@ -28,7 +28,7 @@ impl OptionsMenu {
                 }
             }
             OptionsTab::Mods => self.mods.len().max(1),
-            OptionsTab::Debug => 6,
+            OptionsTab::Debug => 7,
         }
     }
 
@@ -606,6 +606,14 @@ impl OptionsMenu {
                     "HIDDEN"
                 }),
             )),
+            6 => Some((
+                "Playtest Debug Overlay",
+                Cow::Borrowed(if d.show_playtest_overlay {
+                    "ON (F3)"
+                } else {
+                    "OFF (F3)"
+                }),
+            )),
             _ => None,
         }
     }
@@ -1118,6 +1126,7 @@ impl OptionsMenu {
             3 => return Some(OptionsSoundCue::LaunchLoadingTest),
             4 => return Some(OptionsSoundCue::LaunchTestRooms),
             5 => d.show_collision_wireframe = !d.show_collision_wireframe,
+            6 => d.show_playtest_overlay = !d.show_playtest_overlay,
             _ => return Some(OptionsSoundCue::None),
         }
         None

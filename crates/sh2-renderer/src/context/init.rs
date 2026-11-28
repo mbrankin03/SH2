@@ -113,6 +113,11 @@ impl RenderContext {
         let spray_mist_pipeline =
             effects::SprayMistPipeline::new(&device, Self::HDR_FORMAT, Self::DEPTH_FORMAT);
         let water_pipeline = crate::water::LakeWaterPipeline::new(&device, Self::HDR_FORMAT);
+        let forest_water_pipeline = crate::water::ForestPondWaterPipeline::new(
+            &device,
+            Self::HDR_FORMAT,
+            &water_pipeline.reflection_view,
+        );
         let mirror_pipeline = crate::mirror::PlanarMirrorPipeline::new(
             &device,
             &queue,
@@ -556,6 +561,7 @@ impl RenderContext {
             lens_flare_pipeline,
             spray_mist_pipeline,
             water_pipeline,
+            forest_water_pipeline,
             mirror_pipeline,
             dust_pipeline,
             billboard_fx_pipeline,
@@ -637,6 +643,7 @@ impl RenderContext {
             blood_subtractive_mode: std::sync::atomic::AtomicBool::new(true),
             pcss_enabled: std::sync::atomic::AtomicBool::new(false),
             lake_water_enabled: std::sync::atomic::AtomicBool::new(false),
+            forest_water_enabled: std::sync::atomic::AtomicBool::new(false),
             water_reflection_pass_enabled: std::sync::atomic::AtomicBool::new(false),
             volumetric_god_rays_enabled: std::sync::atomic::AtomicBool::new(false),
             soft_shadow_blur_enabled: std::sync::atomic::AtomicBool::new(true),

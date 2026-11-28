@@ -29,12 +29,15 @@ impl RenderContext {
             // (which otherwise sees `depth = 1.0` because water has `depth_write_enabled: false`, `SH2-168`).
             // Runs BEFORE `Skeletal Transparent Fringe Post-Depth-Fog Pass` so foreground character
             // hair tips (e.g. `ob01` / Rosewater Park) blend over the lake rather than behind it (`SH2-192`).
-            if self
+            let draw_lake = self
                 .lake_water_enabled
-                .load(std::sync::atomic::Ordering::Relaxed)
-            {
+                .load(std::sync::atomic::Ordering::Relaxed);
+            let draw_forest = self
+                .forest_water_enabled
+                .load(std::sync::atomic::Ordering::Relaxed);
+            if draw_lake || draw_forest {
                 let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: Some("Toluca Lake Water Post-Depth-Fog Pass"),
+                    label: Some("Water Surface Post-Depth-Fog Pass"),
                     color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                         view: &self.fog_color_view,
                         resolve_target: None,
@@ -54,7 +57,12 @@ impl RenderContext {
                     timestamp_writes: None,
                     occlusion_query_set: None,
                 });
-                self.water_pipeline.draw(&mut rpass);
+                if draw_lake {
+                    self.water_pipeline.draw(&mut rpass);
+                }
+                if draw_forest {
+                    self.forest_water_pipeline.draw(&mut rpass);
+                }
             }
 
             // Render semi-transparent skeletal hair/eyelash fringe (`1 <= alpha_u8 <= 254`,

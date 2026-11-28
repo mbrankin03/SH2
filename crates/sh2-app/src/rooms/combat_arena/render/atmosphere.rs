@@ -466,6 +466,69 @@ pub(crate) fn update_atmosphere_fog_uniforms(state: &mut AppState, alpha: f32) {
         &state.blood_quad_scratch,
         !blood_cfg.non_subtractive_fallback,
     );
+
+    // Step & upload Stage 4 Forest / Cemetery pond water (`HH_Class_Water_90` `0x00297ce0`, `SH2-199`).
+    let in_drama_demo = state
+        .drama_demo_session
+        .as_ref()
+        .is_some_and(|s| s.player.locks_gameplay_input());
+    let forest_water_visible = sh2_core::effects::ForestPondWaterSim::is_visible(
+        ps2_room_id,
+        [player_pos.x, player_pos.z],
+        in_drama_demo,
+        false,
+    );
+    let forest_water_steps = curr_sim_tick
+        .saturating_sub(state.last_forest_water_tick)
+        .min(6) as u32;
+    state.last_forest_water_tick = curr_sim_tick;
+    if forest_water_visible {
+        for _ in 0..forest_water_steps {
+            state.forest_water_sim.step(1.0 / 60.0);
+        }
+        let spotlight_rgb = sh2_core::lighting::lookup_draw_env("CA", 13)
+            .map_or(sh2_core::effects::FOREST_WATER_DEFAULT_SPOTLIGHT_RGB, |e| {
+                e.flashlight_color
+            });
+        let enable_reflections = state
+            .menu_ctrl
+            .options_menu
+            .draft_config
+            .video
+            .enable_water_reflections;
+        let uniforms = sh2_renderer::water::ForestWaterUniforms {
+            light_rgba: [
+                spotlight_rgb[0] * sh2_core::effects::FOREST_WATER_LIGHT_BASE_RGB[0],
+                spotlight_rgb[1] * sh2_core::effects::FOREST_WATER_LIGHT_BASE_RGB[1],
+                spotlight_rgb[2] * sh2_core::effects::FOREST_WATER_LIGHT_BASE_RGB[2],
+                sh2_core::effects::FOREST_WATER_LIGHT_ALPHA,
+            ],
+            fog_color: [
+                effective_fog.fog_color[0],
+                effective_fog.fog_color[1],
+                effective_fog.fog_color[2],
+                if effective_fog.density > 0.0 {
+                    effective_fog.fog_color[3]
+                } else {
+                    0.0
+                },
+            ],
+            params: [
+                effective_fog.fog_near,
+                effective_fog.fog_far,
+                if enable_reflections { 1.0 } else { 0.0 },
+                0.75,
+            ],
+            ..sh2_renderer::water::ForestWaterUniforms::default()
+        };
+        state.render_ctx.update_forest_water(
+            uniforms,
+            state.forest_water_sim.heights_mm(),
+            enable_reflections,
+        );
+    } else {
+        state.render_ctx.disable_forest_water();
+    }
 }
 
 /// Uploads per-frame post-processing uniforms (DoF, film grain, brightness, tonemapping) to GPU.

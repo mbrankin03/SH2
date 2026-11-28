@@ -322,6 +322,22 @@ fn test_first_toilet_dual_plane_dof_parity_and_exit_reset() {
     assert_eq!(gameplay.dof_near_strength, 0.0);
     assert_eq!(gameplay.dof_far_strength, 0.0);
     assert_eq!(gameplay.dof_step_ps2_px, 0.0);
+
+    // 7. Observation Deck monologue (`tenbou`, `demo_no = 2`, `ob01`): verified 1:1 from
+    // `sh2pc.exe` Stage `ob01` (`0x008e7a00`, `+0x38` = `0x005a13c0` only sets fog/sky/light env,
+    // never sets `DAT_00942688` `EffectMode`), `SLUS_202.28` `Event/demoview.c` (no `.dds` DoF
+    // track), and SH2:EE `SpecialFX.cpp` (no `CS_INTRO_OBSV_DECK` patch): DoF must remain OFF.
+    for frame in [0.0f32, 300.0, 1000.0, 1926.0] {
+        let tenbou = SpecialFxEvaluation::evaluate(SpecialFxEvalInput {
+            room_id: 0x00,
+            demo_no: 2,
+            scene_frame: frame,
+            ..SpecialFxEvalInput::default()
+        });
+        assert!(!tenbou.dof_active);
+        assert_eq!(tenbou.dof_strength, 0.0);
+        assert_eq!(tenbou.dof_focus_dist_mm, 0.0);
+    }
 }
 
 #[test]

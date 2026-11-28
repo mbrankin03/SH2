@@ -267,6 +267,56 @@ impl SwapSoftParams {
     }
 }
 
+/// Computes the exact 2D `7×7` impulse-response kernel of `SLUS_202.28` `sh2gfw_Swap_Soft`
+/// (`0x001785e0` lines 889–935) for `grid_n = 3` (`3 × 3 = 9` sequential framebuffer ping-pong
+/// passes with `ALPHA_1 = (param_5 << 32) | 0x64` -> `dst = mix(dst, src_shifted, alpha)`).
+///
+/// Both framebuffers start with the sharp scene (`Copy_FrameToWork` `0x00176ce0` + `JustCopy2`
+/// `0x00176f90`). Each pass `k in 0..9` shifts by `(ix, iy) * step_px` (`ix, iy in {-1, 0, +1}`)
+/// and flips `uVar14 ^= 1`. Because 9 passes with step ±1 have exact support `[-3, +3] × [-3, +3]`
+/// in `step_px` units, all 100% of the 9-pass energy lies on this `7×7` lattice (`index = (dy + 3) * 7 + (dx + 3)`).
+#[must_use]
+pub fn compute_swap_soft_9pass_kernel_7x7(fix_alpha: f32) -> [f32; 49] {
+    let a = fix_alpha.clamp(0.0, 1.0);
+    let mut buf_a = [0.0f32; 49];
+    let mut buf_b = [0.0f32; 49];
+    buf_a[24] = 1.0;
+    buf_b[24] = 1.0;
+    let mut write_to_b = true; // `uVar14 = 1` (`0x001785e0` line 797)
+
+    for iy in -1i32..=1 {
+        for ix in -1i32..=1 {
+            let mut next = [0.0f32; 49];
+            let (src, dst) = if write_to_b {
+                (&buf_a, &buf_b)
+            } else {
+                (&buf_b, &buf_a)
+            };
+            for y in 0i32..7 {
+                for x in 0i32..7 {
+                    let sy = y - iy;
+                    let sx = x - ix;
+                    let shifted = if (0..7).contains(&sy) && (0..7).contains(&sx) {
+                        src[(sy * 7 + sx) as usize]
+                    } else {
+                        0.0
+                    };
+                    let idx = (y * 7 + x) as usize;
+                    next[idx] = (1.0 - a) * dst[idx] + a * shifted;
+                }
+            }
+            if write_to_b {
+                buf_b = next;
+            } else {
+                buf_a = next;
+            }
+            write_to_b = !write_to_b;
+        }
+    }
+    // After 9 flips (starting `write_to_b = true`), the 9th pass wrote into `buf_b`.
+    buf_b
+}
+
 /// Parameters for `sh2gfw_Swap_GlowSoft` (`0x00178d60`) N×N additive bloom filter.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SwapGlowSoftParams {
@@ -484,6 +534,102 @@ mod tests {
         };
         assert_eq!(glow.gs_alpha_1(), 0x0000_0030_0000_0068);
         assert_eq!(glow.gs_test_1(), 0x0003_860b);
+    }
+
+    #[test]
+    fn swap_soft_9pass_kernel_7x7_matches_slus_001785e0_golden_vectors() {
+        // 1. Identity when `fix_alpha == 0.0`
+        let id = compute_swap_soft_9pass_kernel_7x7(0.0);
+        assert_eq!(id[24], 1.0);
+        assert!(id.iter().enumerate().all(|(i, &w)| i == 24 || w == 0.0));
+
+        // 2. Exact energy conservation (`sum == 1.0`) across all PS2 FIX alpha weights
+        for fix_byte in [0u8, 1, 16, 32, 48, 64, 96, 128] {
+            let k = compute_swap_soft_9pass_kernel_7x7((fix_byte as f32) / 128.0);
+            let sum: f32 = k.iter().sum();
+            assert!(
+                (sum - 1.0).abs() < 1e-5,
+                "9-pass Swap_Soft must conserve energy for fix_byte={fix_byte} (sum={sum})"
+            );
+            assert!(k.iter().all(|&w| w >= 0.0));
+        }
+
+        // 3. `first_toilet` Frame 1 far plane (`fix_alpha = 48/128 = 0.375`):
+        //    9 ping-pong passes spread 83.4% of energy outside center across 33 non-zero taps.
+        let k48 = compute_swap_soft_9pass_kernel_7x7(48.0 / 128.0);
+        assert!((k48[24] - 0.1663).abs() < 1e-3, "center={}", k48[24]);
+        let nz48 = k48.iter().filter(|&&w| w > 1e-4).count();
+        assert_eq!(nz48, 33);
+
+        // 4. `first_toilet` Frame 615 near plane (`fix_alpha = 96/128 = 0.750`):
+        //    9 ping-pong passes spread 87.2% of energy outside center across 33 non-zero taps.
+        let k96 = compute_swap_soft_9pass_kernel_7x7(96.0 / 128.0);
+        assert!((k96[24] - 0.1284).abs() < 1e-3, "center={}", k96[24]);
+        let nz96 = k96.iter().filter(|&&w| w > 1e-4).count();
+        assert_eq!(nz96, 33);
+
+        // 5. Verify exact 2D convolution sign (`coord - delta`) against direct 9-pass ping-pong
+        //    execution of `sh2gfw_Swap_Soft` (`0x001785e0`) on an asymmetric 13×13 test signal.
+        const W: usize = 13;
+        const H: usize = 13;
+        let mut signal = [0.0f32; W * H];
+        // Asymmetric ramp + off-center impulse so 180° PSF rotation produces a distinct result.
+        signal[5 * W + 6] = 1.0;
+        signal[6 * W + 8] = 0.6;
+        signal[8 * W + 5] = 0.3;
+
+        let alpha = 96.0 / 128.0;
+        let mut buf_a = signal;
+        let mut buf_b = signal;
+        let mut write_to_b = true;
+        for iy in -1i32..=1 {
+            for ix in -1i32..=1 {
+                let mut next = [0.0f32; W * H];
+                let (src, dst) = if write_to_b {
+                    (&buf_a, &buf_b)
+                } else {
+                    (&buf_b, &buf_a)
+                };
+                for y in 0..H as i32 {
+                    for x in 0..W as i32 {
+                        let sy = y - iy;
+                        let sx = x - ix;
+                        let s = if (0..H as i32).contains(&sy) && (0..W as i32).contains(&sx) {
+                            src[(sy as usize) * W + (sx as usize)]
+                        } else {
+                            0.0
+                        };
+                        let idx = (y as usize) * W + (x as usize);
+                        next[idx] = (1.0 - alpha) * dst[idx] + alpha * s;
+                    }
+                }
+                if write_to_b {
+                    buf_b = next;
+                } else {
+                    buf_a = next;
+                }
+                write_to_b = !write_to_b;
+            }
+        }
+        let direct_center = buf_b[6 * W + 6];
+
+        let mut conv_minus = 0.0f32;
+        let mut corr_plus = 0.0f32;
+        for dy in -3i32..=3 {
+            for dx in -3i32..=3 {
+                let w = k96[((dy + 3) * 7 + (dx + 3)) as usize];
+                conv_minus += w * signal[((6 - dy) as usize) * W + ((6 - dx) as usize)];
+                corr_plus += w * signal[((6 + dy) as usize) * W + ((6 + dx) as usize)];
+            }
+        }
+        assert!(
+            (conv_minus - direct_center).abs() < 1e-5,
+            "Convolution (coord - delta) must match direct 9-pass ping-pong (conv={conv_minus}, direct={direct_center})"
+        );
+        assert!(
+            (corr_plus - direct_center).abs() > 1e-3,
+            "Cross-correlation (coord + delta) must differ on asymmetric signal (corr={corr_plus}, direct={direct_center})"
+        );
     }
 
     #[test]

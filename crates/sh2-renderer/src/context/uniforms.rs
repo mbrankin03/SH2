@@ -402,8 +402,9 @@ impl RenderContext {
         let retain_frozen = (uniforms.flags & post::POST_FLAG_FILTER_RETAIN) != 0;
         self.filter_retain_frozen
             .store(retain_frozen, std::sync::atomic::Ordering::Relaxed);
+        let gpu_uniforms = post::PostUniformsGpu::from_uniforms(uniforms);
         self.queue
-            .write_buffer(&self.post_buffer, 0, bytemuck::bytes_of(uniforms));
+            .write_buffer(&self.post_buffer, 0, bytemuck::bytes_of(&gpu_uniforms));
         if !retain_frozen
             && (uniforms.flags & post::POST_FLAG_PS2_LCG_NOISE) != 0
             && uniforms.grain_intensity > 0.001

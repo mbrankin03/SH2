@@ -12,12 +12,13 @@ pub use clear_color::{
 };
 
 pub use ps2_filters::{
-    compute_swap_tap_offsets_12_4, decode_ps2_noise_clut_128x128, ps2_brightness_byte,
-    ps2_brightness_scale, sample_ps2_noise_tiled_4x4, FilterRetainState, Ps2FadeKind,
-    Ps2NoiseGenerator, SwapGlowSoftParams, SwapSoftParams, SwapSoftTestMode,
-    GS_FILTER_RETAIN_ALPHA_1, PS2_BRIGHTNESS_LUT_U8, PS2_BRIGHTNESS_NEUTRAL_U8,
-    PS2_FILTER_CMD_PAUSE_RETAIN, PS2_NOISE_BLEND_FIX, PS2_NOISE_CLUT_RGB, PS2_NOISE_LCG_INC,
-    PS2_NOISE_LCG_MUL, PS2_NOISE_TEX_SIZE, PS2_NOISE_TILE_GRID, PS2_NOISE_VERTEX_RGB,
+    compute_swap_soft_9pass_kernel_7x7, compute_swap_tap_offsets_12_4,
+    decode_ps2_noise_clut_128x128, ps2_brightness_byte, ps2_brightness_scale,
+    sample_ps2_noise_tiled_4x4, FilterRetainState, Ps2FadeKind, Ps2NoiseGenerator,
+    SwapGlowSoftParams, SwapSoftParams, SwapSoftTestMode, GS_FILTER_RETAIN_ALPHA_1,
+    PS2_BRIGHTNESS_LUT_U8, PS2_BRIGHTNESS_NEUTRAL_U8, PS2_FILTER_CMD_PAUSE_RETAIN,
+    PS2_NOISE_BLEND_FIX, PS2_NOISE_CLUT_RGB, PS2_NOISE_LCG_INC, PS2_NOISE_LCG_MUL,
+    PS2_NOISE_TEX_SIZE, PS2_NOISE_TILE_GRID, PS2_NOISE_VERTEX_RGB,
 };
 
 /// Bitflag in [`PostUniforms::flags`]: enables modern ACES filmic tonemapping (`native-upgrade`).
@@ -96,6 +97,56 @@ impl Default for PostUniforms {
             glow_step_px: 0.0,
             fade_rgba: [0.0, 0.0, 0.0, 0.0],
             dof_focus_params: [0.0, 0.0, 0.0, 0.0],
+        }
+    }
+}
+
+/// GPU-side uniform buffer payload for [`PostProcessPipeline`] (`496` bytes, 16-byte aligned).
+///
+/// Extends [`PostUniforms`] (`80` bytes) with the precomputed 9-pass `SLUS_202.28`
+/// `sh2gfw_Swap_Soft` (`0x001785e0`) `7×7` impulse-response kernels (`49` floats packed into
+/// `13 * vec4<f32>` = `208` bytes each for the near and far focus planes). Computing the kernels
+/// once per frame on the CPU avoids redundant per-workgroup GPU loops and ensures clean HLSL/FXC
+/// compilation on Windows DX12 as well as Vulkan/Android backends (`SH2-193`).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
+pub(crate) struct PostUniformsGpu {
+    pub base: PostUniforms,
+    pub dof_kernel_near: [[f32; 4]; 13],
+    pub dof_kernel_far: [[f32; 4]; 13],
+}
+
+impl PostUniformsGpu {
+    /// Packs a 49-element `7×7` kernel into `13` `vec4<f32>` lanes (3 trailing padding lanes = `0.0`).
+    #[inline]
+    fn pack_kernel_7x7(k: &[f32; 49]) -> [[f32; 4]; 13] {
+        let mut out = [[0.0f32; 4]; 13];
+        for (i, &w) in k.iter().enumerate() {
+            out[i / 4][i % 4] = w;
+        }
+        out
+    }
+
+    /// Builds the GPU payload from [`PostUniforms`], precomputing the exact 9-pass
+    /// `sh2gfw_Swap_Soft` (`0x001785e0`) kernels whenever dual-plane DoF is active.
+    #[must_use]
+    pub fn from_uniforms(uniforms: &PostUniforms) -> Self {
+        let (dof_kernel_near, dof_kernel_far) = if uniforms.dof_focus_params[0] > 0.001 {
+            (
+                Self::pack_kernel_7x7(&compute_swap_soft_9pass_kernel_7x7(
+                    uniforms.dof_focus_params[1],
+                )),
+                Self::pack_kernel_7x7(&compute_swap_soft_9pass_kernel_7x7(
+                    uniforms.dof_focus_params[2],
+                )),
+            )
+        } else {
+            ([[0.0; 4]; 13], [[0.0; 4]; 13])
+        };
+        Self {
+            base: *uniforms,
+            dof_kernel_near,
+            dof_kernel_far,
         }
     }
 }
@@ -384,6 +435,17 @@ mod tests {
         let bytes = bytemuck::bytes_of(&uniforms);
         let back: &PostUniforms = bytemuck::from_bytes(bytes);
         assert_eq!(&uniforms, back);
+
+        assert_eq!(std::mem::size_of::<PostUniformsGpu>(), 496);
+        let gpu = PostUniformsGpu::from_uniforms(&uniforms);
+        assert_eq!(gpu.base, uniforms);
+        let expected_near = compute_swap_soft_9pass_kernel_7x7(0.75);
+        for (i, &w) in expected_near.iter().enumerate() {
+            assert_eq!(gpu.dof_kernel_near[i / 4][i % 4], w);
+        }
+        // Center tap for `fix_alpha = 0.0` (far plane) is `1.0`, all others `0.0`.
+        assert_eq!(gpu.dof_kernel_far[24 / 4][24 % 4], 1.0);
+        assert_eq!(gpu.dof_kernel_far[0][0], 0.0);
     }
 
     #[test]

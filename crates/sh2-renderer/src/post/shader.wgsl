@@ -12,6 +12,8 @@ struct PostUniforms {
     glow_step_px: f32,
     fade_rgba: vec4<f32>,
     dof_focus_params: vec4<f32>,
+    dof_kernel_near: array<vec4<f32>, 13>,
+    dof_kernel_far: array<vec4<f32>, 13>,
 };
 
 struct CameraUniforms {
@@ -134,9 +136,10 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
     //       reconstructs view-space Z (`view_z`) from `depth_tex` + `camera.inv_proj`, splits
     //       foreground (`< focus_mm`) vs background (`>= focus_mm`) at `dof_focus_params.x`
     //       (`450.0` mm from `z_ndc = 0x3f49cd3e` with `er01` `z_near = 100.0`, `z_far = 7500.0`),
-    //       and applies the 3x3 tap grid (`grid_n = 3`, `step_param = 8 -> 2.0` PS2 px, `-0.25 px`
-    //       12.4 sub-pixel bias) with `TEST_1` `ATST` same-plane isolation (`Near` `GREATER` / `Far`
-    //       `LEQUAL`, `0x001785e0:822-833`) to prevent foreground/background halo bleeding.
+    //       and convolves (`sample_coords - delta`) with the exact 9-pass ping-pong `7x7` lattice
+    //       (`grid_n = 3`, `step_param = 8 -> 2.0` PS2 px, `0x001785e0:889-935`) under `TEST_1`
+    //       `ATST` same-plane isolation (`Near` `GREATER` / `Far` `LEQUAL`, `0x001785e0:822-833`)
+    //       to prevent foreground/background halo bleeding.
     //     - Single-plane `EffectMode = 5` (closet bars / tunnel): 2x2 box at `dof_tap_offset_px`.
     if (post.dof_focus_params.x > 0.001) {
         let view_z = reconstruct_view_z(sample_coords, dims);
@@ -149,23 +152,32 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
         );
         if (local_blur > 0.001) {
             let step_px = max(post.dof_focus_params.w, 0.25) * res_scale;
-            let bias_px = PS2_SWAP_SUBPIXEL_BIAS_PX * res_scale;
             var tap_sum = vec3<f32>(0.0);
             var tap_weight = 0.0;
-            for (var iy: i32 = -1; iy <= 1; iy = iy + 1) {
-                for (var ix: i32 = -1; ix <= 1; ix = ix + 1) {
-                    let delta = vec2<i32>(round(vec2<f32>(f32(ix), f32(iy)) * step_px + vec2<f32>(bias_px, bias_px)));
-                    let tap_coords = clamp(sample_coords + delta, vec2<i32>(0), max_coord);
+            for (var iy: i32 = -3; iy <= 3; iy = iy + 1) {
+                for (var ix: i32 = -3; ix <= 3; ix = ix + 1) {
+                    let k_idx = u32((iy + 3) * 7 + (ix + 3));
+                    let w_vec = select(
+                        post.dof_kernel_far[k_idx >> 2u],
+                        post.dof_kernel_near[k_idx >> 2u],
+                        center_is_near,
+                    );
+                    let w = w_vec[k_idx & 3u];
+                    if (w <= 0.0001) {
+                        continue;
+                    }
+                    let delta = vec2<i32>(round(vec2<f32>(f32(ix), f32(iy)) * step_px));
+                    let tap_coords = clamp(sample_coords - delta, vec2<i32>(0), max_coord);
                     let tap_is_near = reconstruct_view_z(tap_coords, dims) < focus_mm;
                     if (tap_is_near == center_is_near) {
                         let tap = textureLoad(hdr_in, tap_coords, 0).rgb * post.exposure;
-                        tap_sum = tap_sum + tap;
-                        tap_weight = tap_weight + 1.0;
+                        tap_sum = tap_sum + tap * w;
+                        tap_weight = tap_weight + w;
                     }
                 }
             }
             if (tap_weight > 0.0) {
-                hdr_color = mix(hdr_color, tap_sum / tap_weight, local_blur);
+                hdr_color = tap_sum / tap_weight;
             }
         }
     } else if (post.dof_strength > 0.001) {

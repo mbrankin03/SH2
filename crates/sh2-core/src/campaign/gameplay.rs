@@ -461,8 +461,29 @@ pub(crate) fn run_active_gameplay(
     //    `0x002715d0`) and seamlessly update the active outdoor tile room ID + `.cam` rails when
     //    crossing a 20,000 mm `BlockNumber` cell without firing a destructive single-tile
     //    `effects.load_room` sync reload (`SH2-183`).
-    //    Zero-alloc fast path: only emits `outdoor_plan` when `(stage_id, gx, gz, mode, quadrant)`
-    //    or residency changed, and compares `(area, block_no)` without `format!`.
+    sync_outdoor_streaming(sim, outdoor_streamer, input.prefer_sh2ee, effects);
+
+    effects.allow_gameplay_sim = !*player_locked;
+    GameplayStepOutcome::Continue
+}
+
+/// Plans outdoor multi-tile streaming (`LoadBgSync` `0x0020b240` / `loadBgAll_PrepareAround`
+/// `0x002715d0` / `loadBgCommon_SetInfo` `0x00251e40`; `sh2pc.exe` `FUN_00401ae0` + `FUN_00514420`)
+/// around James's live world `(x, z)` and updates the active outdoor tile room ID + `.cam` rails
+/// without firing a destructive single-tile `effects.load_room` sync reload (`SH2-183`, `SH2-196`).
+///
+/// Retail `SLUS_202.28` `GameMain` (`0x0020a860`) and `PlayableMain` (`0x0020b3c0` case `4`
+/// `gamemain.c:467` and case `0xe` `gamemain.c:606`) invoke `loadBgCommon_SetInfo` +
+/// `LoadBgSync(0, 1)` on every frame across `ActiveGameplay`, `DramaDemo` (where `DdsPlay`
+/// `0x001b1980` updates `_sh2jms->pos`), and `FmvPlayback` (e.g. `hakaba.bik` before `haka_agl.dds`),
+/// keeping all surrounding outdoor tiles streamed and resident throughout cutscenes.
+pub(super) fn sync_outdoor_streaming(
+    sim: &mut SimulationCore,
+    outdoor_streamer: &mut OutdoorTileStreamer,
+    prefer_sh2ee: bool,
+    effects: &mut CampaignEffects,
+) {
+    let stage_id = sim.scenario.current_stage;
     let player_pos_arr = sim.scenario.player_position.to_array();
     let mut tile_changed = false;
     if let Some((area, block_no)) = resolve_outdoor_area_block(stage_id, player_pos_arr) {
@@ -477,15 +498,12 @@ pub(crate) fn run_active_gameplay(
         sim.scenario.player_position.x,
         sim.scenario.player_position.z,
     ) {
-        let _ = sim.sync_outdoor_camera_plan(&plan, input.prefer_sh2ee);
+        let _ = sim.sync_outdoor_camera_plan(&plan, prefer_sh2ee);
         effects.outdoor_plan = Some(plan);
     } else if tile_changed {
         let active_room = sim.scenario.current_room.clone();
-        let _ = sim.switch_outdoor_tile_room(&active_room, input.prefer_sh2ee);
+        let _ = sim.switch_outdoor_tile_room(&active_room, prefer_sh2ee);
     }
-
-    effects.allow_gameplay_sim = !*player_locked;
-    GameplayStepOutcome::Continue
 }
 
 fn tick_stage_events(
@@ -1074,6 +1092,153 @@ mod tests {
                 let eff = orch.step(&mut sim, &idle, 1.0 / 60.0);
                 assert!(eff.start_drama_demo.is_none());
                 assert!(matches!(orch.phase, CampaignPhase::ActiveGameplay));
+            }
+        }
+    }
+
+    /// Regression test for `SH2-196`: during Stage 4 Graveyard `hakaba.bik` FMV -> `haka_agl`
+    /// (`demo_no = 3`) and repeat-talk `haka_agl_h` / `haka_agl_i` (`demo_no = 4`),
+    /// `CampaignOrchestrator` must keep `OutdoorTileStreamer` active (`SLUS_202.28` `GameMain`
+    /// `0x0020a860` `loadBgCommon_SetInfo` + `PlayableMain` `0x0020b3c0` case `4` & `0xe`
+    /// `LoadBgSync(0, 1)`) so all 4 graveyard corner tiles (`ca10`, `ca11`, `ca13`, `ca14`)
+    /// are requested and retained throughout playback even as James crosses `(X = 0, Z < 0)`.
+    #[test]
+    fn sh2_196_stage4_graveyard_cutscenes_stream_and_retain_all_four_corner_tiles() {
+        use crate::events::{
+            STG4_FLAG_ANGELA_MET, STG4_JAMES_POST_DEMO3_POS, STG4_JAMES_POST_PROG3_POS,
+            STG4_JAMES_POST_PROG4_POS, STG4_JAMES_PRE_DEMO3_POS,
+        };
+        use crate::world::OutdoorArea;
+
+        let mut sim = SimulationCore::new(ScenarioKind::LetterFromSilentHeaven);
+        sim.scenario.current_stage = 4;
+        sim.scenario.current_room = "ca11".to_string();
+        sim.snap_player_transform(Vec3::from_array(STG4_JAMES_PRE_DEMO3_POS), 0.0);
+
+        let mut orch = CampaignOrchestrator::from_saved_stage(
+            4,
+            Some("ca11".to_string()),
+            STG4_JAMES_PRE_DEMO3_POS,
+            0.0,
+            OutdoorStreamingMode::ClassicPs2LoadBg2x2,
+            false,
+        );
+        orch.phase = CampaignPhase::ActiveGameplay;
+        orch.fade = ScreenFadeState::default();
+        orch.player_locked = false;
+        // Simulate only the initial `ca11` tile seeded before `ev_prog[2]` fires.
+        orch.outdoor_streamer
+            .mark_resident_for_area(OutdoorArea::Ca, 11);
+
+        // Start `ev_prog[2]` directly -> transitions into `FmvPlayback("hakaba")` with `haka_agl` chained.
+        sim.scenario.prog_runner.start(4, 2, 0);
+        let idle = CampaignTickInput::default();
+        let eff_fmv = orch.step(&mut sim, &idle, 1.0 / 60.0);
+        assert!(matches!(
+            orch.phase,
+            CampaignPhase::FmvPlayback {
+                movie_id: "hakaba",
+                ..
+            }
+        ));
+        let fmv_plan = eff_fmv
+            .outdoor_plan
+            .expect("entering hakaba.bik FMV must immediately plan all 4 graveyard corner tiles");
+        assert_eq!(fmv_plan.area, Some(OutdoorArea::Ca));
+        for &tile in &[10u16, 11, 13, 14] {
+            assert!(
+                fmv_plan.desired_blocks.contains(&tile),
+                "hakaba.bik FMV outdoor plan must include ca{tile:02}, got {:?}",
+                fmv_plan.desired_blocks
+            );
+        }
+        for &tile in &[10u16, 13, 14] {
+            orch.outdoor_streamer.mark_resident(tile);
+        }
+
+        // FMV finishes -> transitions into `DramaDemo` (`haka_agl`).
+        let eff_demo = orch.step(
+            &mut sim,
+            &CampaignTickInput {
+                fmv_finished: true,
+                ..CampaignTickInput::default()
+            },
+            1.0 / 60.0,
+        );
+        assert!(matches!(
+            orch.phase,
+            CampaignPhase::DramaDemo { demo_no: 3, .. }
+        ));
+        if let Some(plan) = eff_demo.outdoor_plan {
+            assert!(
+                plan.evict_blocks.is_empty(),
+                "none of ca10/ca11/ca13/ca14 may be evicted on haka_agl start: {:?}",
+                plan.evict_blocks
+            );
+        }
+
+        // Simulate `DdsPlay` moving James across X=0 from `ca14` (-20.8 mm) into `ca11` (+330.8 mm)
+        // during `haka_agl`: all 4 tiles must remain desired with zero evictions.
+        sim.snap_player_transform(Vec3::from_array(STG4_JAMES_POST_DEMO3_POS), 0.0);
+        let eff_mid = orch.step(&mut sim, &idle, 1.0 / 60.0);
+        let mid_plan = eff_mid
+            .outdoor_plan
+            .expect("crossing X=0 during haka_agl must replan outdoor quadrant");
+        for &tile in &[10u16, 11, 13, 14] {
+            assert!(
+                mid_plan.desired_blocks.contains(&tile),
+                "mid-haka_agl outdoor plan must retain ca{tile:02}, got {:?}",
+                mid_plan.desired_blocks
+            );
+        }
+        assert!(
+            mid_plan.evict_blocks.is_empty(),
+            "mid-haka_agl must not evict any graveyard corner tiles: {:?}",
+            mid_plan.evict_blocks
+        );
+
+        // Repeat-talk cutscenes `haka_agl_h` (`ev_prog[3]`) and `haka_agl_i` (`ev_prog[4]`)
+        // must likewise emit plans covering `ca10, ca11, ca13, ca14`.
+        for (prog_no, pos) in [
+            (3u8, STG4_JAMES_POST_PROG3_POS),
+            (4u8, STG4_JAMES_POST_PROG4_POS),
+        ] {
+            let mut sim2 = SimulationCore::new(ScenarioKind::LetterFromSilentHeaven);
+            sim2.scenario.current_stage = 4;
+            sim2.scenario.current_room = "ca11".to_string();
+            sim2.scenario.flags.set(STG4_FLAG_ANGELA_MET, true);
+            sim2.snap_player_transform(Vec3::from_array(pos), 0.0);
+
+            let mut orch2 = CampaignOrchestrator::from_saved_stage(
+                4,
+                Some("ca11".to_string()),
+                pos,
+                0.0,
+                OutdoorStreamingMode::ClassicPs2LoadBg2x2,
+                false,
+            );
+            orch2.phase = CampaignPhase::ActiveGameplay;
+            orch2.fade = ScreenFadeState::default();
+            orch2.player_locked = false;
+            orch2
+                .outdoor_streamer
+                .mark_resident_for_area(OutdoorArea::Ca, 11);
+
+            sim2.scenario.prog_runner.start(4, prog_no, 0);
+            let eff = orch2.step(&mut sim2, &idle, 1.0 / 60.0);
+            assert!(matches!(
+                orch2.phase,
+                CampaignPhase::DramaDemo { demo_no: 4, .. }
+            ));
+            let plan = eff
+                .outdoor_plan
+                .unwrap_or_else(|| panic!("ev_prog[{prog_no}] must plan graveyard tiles"));
+            for &tile in &[10u16, 11, 13, 14] {
+                assert!(
+                    plan.desired_blocks.contains(&tile),
+                    "ev_prog[{prog_no}] plan must include ca{tile:02}, got {:?}",
+                    plan.desired_blocks
+                );
             }
         }
     }

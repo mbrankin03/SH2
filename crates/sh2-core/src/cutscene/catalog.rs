@@ -713,11 +713,12 @@ const SEQ_EDI_KOROSU: &[CutsceneSequenceStep] = &[
         movie_id: "korosu_b",
     },
 ];
-/// Labyrinth Cell Maria behind bars (`sh2pc.exe` `0x00582580`, `demo_no = 63`):
-/// `rouya` -> `rouya.bik` (`0x0058260d`).
+/// Labyrinth Cell Maria behind bars (`sh2pc.exe` `0x00582580`, `demo_no = 63` -> `64`):
+/// `rouya` (`63`, `0x005825fa`) -> `rouya.bik` (`0x0058260d`) -> `demo_no = 64` (`0x005826c8`).
 const SEQ_ROUYA: &[CutsceneSequenceStep] = &[
     CutsceneSequenceStep::InEngineDemo { demo_no: 63 },
     CutsceneSequenceStep::FmvMovie { movie_id: "rouya" },
+    CutsceneSequenceStep::InEngineDemo { demo_no: 64 },
 ];
 /// Leave Ending extra demo (`stg_forest.c` `0x0059f6e0`, `demo_no = 90`):
 /// `demo 90` -> `end.bik` (track `3`, `0x0059f956`) -> `credits.bik` (`0x0059f9a8`).

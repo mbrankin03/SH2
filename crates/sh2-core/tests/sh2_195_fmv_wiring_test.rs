@@ -212,7 +212,7 @@ fn mid_demo_fmvs_hei_korosu_rouya_murder_chain_correctly() {
     );
     assert_eq!(orch.phase, CampaignPhase::ActiveGameplay);
 
-    // 3. `rouya` (`demo_no = 63`) -> `rouya.bik` -> ActiveGameplay.
+    // 3. `rouya` (`demo_no = 63`, `0x00582580`) -> `rouya.bik` (`0x0058260d`) -> `demo_no = 64` (`0x005826c8`).
     let (mut sim, mut orch) = make_active_orch(34, "ru01");
     let mut eff = Default::default();
     orch.start_drama_demo(
@@ -234,6 +234,15 @@ fn mid_demo_fmvs_hei_korosu_rouya_murder_chain_correctly() {
         1.0 / 60.0,
     );
     assert_eq!(e.start_fmv.as_ref().map(|f| f.movie_id), Some("rouya"));
+    let e = orch.step(
+        &mut sim,
+        &CampaignTickInput {
+            fmv_finished: true,
+            ..Default::default()
+        },
+        1.0 / 60.0,
+    );
+    assert_eq!(e.start_drama_demo.as_ref().map(|d| d.demo_no), Some(64));
 
     // 4. `vtr` (`demo_no = 81`) -> `murder.bik` -> `vtr_s` (`demo_no = 82`).
     let (mut sim, mut orch) = make_active_orch(42, "rr41");

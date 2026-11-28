@@ -76,27 +76,29 @@ fn interleaved_gradient_noise(pixel: vec2<f32>) -> f32 {
     return fract(magic.z * fract(dot(pixel, magic.xy)));
 }
 
-// Evaluate PS2 depth-fog curve (`sh2gfw_Set_DepthFog` @ 0x00175df0):
-// Hyperbolic: clamp(FA / z + FB, FogMin, FogMax); Linear/Exp curves bounded by [FogMin, FogMax].
+// Evaluate PS2/PC depth-fog curve (`SLUS_202.28` `sh2gfw_Set_DepthFog` @ 0x00175df0,
+// `sh2pc.exe` `FUN_00458b80` @ 0x00458b80): `fog_min` and `fog_max` are the two control points
+// at `fog_near` and `fog_far` used to solve `FA / z + FB`, which PS2 GS (`[0, 255]`) and D3D8
+// `oFog.x` (`[0.0, 1.0]`) hardware clamp to `[0.0, 1.0]` (`SH2-194`).
 fn eval_depth_curve(dist_mm: f32) -> f32 {
     let fog_min = min(fog.depth_fog_params.z, fog.depth_fog_params.w);
     let fog_max = max(fog.depth_fog_params.z, fog.depth_fog_params.w);
     let span = max(1e-4, fog.fog_far - fog.fog_near);
     if (fog.curve_type == 0u && fog.fog_near > 1e-4 && fog.fog_far > fog.fog_near + 1e-4) {
-        // Exact `sh2gfw_Set_DepthFog` (`SLUS_202.28` `0x00175df0`) computed from `(fog_near, fog_far, fog_min, fog_max)`
-        // so direct uniform updates to `fog_near`/`fog_far` stay in lockstep with `FA / z + FB`.
+        // Exact `sh2gfw_Set_DepthFog` (`SLUS_202.28` `0x00175df0`) / `FUN_00458b80` (`sh2pc.exe` `0x00458b80`)
+        // computed from `(fog_near, fog_far, fog_min, fog_max)` so direct uniform updates stay in lockstep.
         let persp_fa = (fog.fog_far * fog.fog_near * (fog_min - fog_max)) / span;
         let persp_fb = (fog.fog_far * fog_max - fog.fog_near * fog_min) / span;
         let hyp = persp_fa / max(dist_mm, 1e-4) + persp_fb;
-        return clamp(hyp, fog_min, fog_max);
+        return clamp(hyp, 0.0, 1.0);
     }
     let linear_t = clamp((dist_mm - fog.fog_near) / span, 0.0, 1.0);
     if (fog.curve_type == 1u) {
-        return clamp(mix(fog_min, fog_max, 1.0 - exp(-3.0 * linear_t)), fog_min, fog_max);
+        return clamp(mix(fog_min, fog_max, 1.0 - exp(-3.0 * linear_t)), 0.0, 1.0);
     } else if (fog.curve_type == 2u) {
-        return clamp(mix(fog_min, fog_max, 1.0 - exp(-4.0 * linear_t * linear_t)), fog_min, fog_max);
+        return clamp(mix(fog_min, fog_max, 1.0 - exp(-4.0 * linear_t * linear_t)), 0.0, 1.0);
     }
-    return clamp(mix(fog_min, fog_max, linear_t), fog_min, fog_max);
+    return clamp(mix(fog_min, fog_max, linear_t), 0.0, 1.0);
 }
 
 // Sample the spotlight shadow depth texture at a world-space point (returns 1.0 if lit, 0.0 if occluded)
@@ -239,15 +241,32 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
         // telescopes identically to Classic PS2 `eval_depth_curve(view_z) * effective_density` when
         // noise modulation is unity, preventing white fog-wall blowout on `ca11`/`wp01` and all rooms.
         let steps = clamp(fog.step_count, 4u, 64u);
-        let z_end = min(view_z, fog.fog_far);
-        let z_start = min(fog.fog_near, z_end);
+        let fog_min = min(fog.depth_fog_params.z, fog.depth_fog_params.w);
+        let fog_max = max(fog.depth_fog_params.z, fog.depth_fog_params.w);
+        let span = max(1e-4, fog.fog_far - fog.fog_near);
+        var z_zero = fog.fog_near;
+        var z_full = fog.fog_far;
+        if (fog.curve_type == 0u && fog.fog_near > 1e-4 && fog.fog_far > fog.fog_near + 1e-4) {
+            let persp_fa = (fog.fog_far * fog.fog_near * (fog_min - fog_max)) / span;
+            let persp_fb = (fog.fog_far * fog_max - fog.fog_near * fog_min) / span;
+            if (persp_fa < -1e-4 && persp_fb > 1e-4) {
+                z_zero = max(0.0, -persp_fa / persp_fb);
+            }
+            if (persp_fa < -1e-4 && persp_fb > 1.0 + 1e-4) {
+                z_full = persp_fa / (1.0 - persp_fb);
+            } else {
+                z_full = max(fog.fog_far, view_z);
+            }
+        }
+        let z_end = min(view_z, z_full);
+        let z_start = min(z_zero, z_end);
         let z_span = max(0.0, z_end - z_start);
         let dz = z_span / f32(steps);
         let jitter = interleaved_gradient_noise(vec2<f32>(pixel_coords));
         let ray_per_z = world_dist / max(view_z, 1e-4);
 
-        // Initialize transmittance at `z_start` to match `fog_min` (`sh2gfw_Set_DepthFog`).
-        let f_start = clamp(eval_depth_curve(z_start) * effective_density, 0.0, 0.9995);
+        // Initialize transmittance at `z_start` (`eval_depth_curve(z_zero) == 0.0`, `SH2-194`).
+        let f_start = clamp(eval_depth_curve(z_start) * effective_density, 0.0, 0.9999);
         var transmittance: f32 = 1.0 - f_start;
 
         // World-space UV frequency derived from `fog_layer2_complexity` (`0.055`, `FogFix.cpp:89`)
@@ -268,8 +287,8 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
             let sample_world = cam_pos + ray_dir * (z_sample * ray_per_z);
 
             // Exact Beer-Lambert differential optical depth matching Classic PS2 curve on `[z0, z1]`.
-            let f0 = clamp(eval_depth_curve(z0) * effective_density, 0.0, 0.9995);
-            let f1 = clamp(eval_depth_curve(z1) * effective_density, 0.0, 0.9995);
+            let f0 = clamp(eval_depth_curve(z0) * effective_density, 0.0, 0.9999);
+            let f1 = clamp(eval_depth_curve(z1) * effective_density, 0.0, 0.9999);
             let d_tau = max(0.0, log((1.0 - f0) / max(1e-4, 1.0 - f1)));
 
             // Mean-preserving 3D mist density modulation around 1.0 using `fog.tex` and

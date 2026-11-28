@@ -148,10 +148,32 @@ pub(crate) fn update_camera_uniforms(
             state.sim_core.active_near_clip(alpha),
         ),
     };
-    let (proj, inv_proj) =
-        state
-            .render_ctx
-            .perspective_projection(fov, near_clip, crate::rooms::DEFAULT_CAMERA_Z_FAR);
+    let active_demo = state
+        .drama_demo_session
+        .as_ref()
+        .filter(|s| s.player.locks_gameplay_input());
+    let effective_room_code = active_demo
+        .map(|s| s.player.info.stage_name)
+        .unwrap_or(state.sim_core.scenario.current_room.as_str());
+    let (stage_code, room_num) = parse_ps2_stage_and_room(effective_room_code);
+    let draw_env = sh2_core::lighting::lookup_draw_env(stage_code, room_num);
+    let cutscene_far_clip_override =
+        active_demo.and_then(|s| s.player.atmosphere.far_clip_override);
+    let enable_sh2ee_world_fixes = state
+        .menu_ctrl
+        .options_menu
+        .draft_config
+        .game
+        .enable_sh2ee_world_fixes;
+    let far_clip = sh2_core::lighting::resolve_room_far_clip_mm(
+        draw_env,
+        cutscene_far_clip_override,
+        enable_sh2ee_world_fixes,
+        crate::rooms::DEFAULT_CAMERA_Z_FAR,
+    );
+    let (proj, inv_proj) = state
+        .render_ctx
+        .perspective_projection(fov, near_clip, far_clip);
     state
         .render_ctx
         .update_camera(proj * view, inv_proj, cam_pos);

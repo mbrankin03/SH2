@@ -468,9 +468,10 @@ pub(crate) fn run_active_gameplay(
 }
 
 /// Plans outdoor multi-tile streaming (`LoadBgSync` `0x0020b240` / `loadBgAll_PrepareAround`
-/// `0x002715d0` / `loadBgCommon_SetInfo` `0x00251e40`; `sh2pc.exe` `FUN_00401ae0` + `FUN_00514420`)
-/// around James's live world `(x, z)` and updates the active outdoor tile room ID + `.cam` rails
-/// without firing a destructive single-tile `effects.load_room` sync reload (`SH2-183`, `SH2-196`).
+/// `0x002715d0` / `loadBgCommon_SetInfo` `0x00251e40`; `sh2pc.exe` `FUN_00402d00` `0x00402d00` &
+/// `FUN_00514420`) around James's live world `(x, z)` and updates the active outdoor tile room ID +
+/// `.cam` rails without firing a destructive single-tile `effects.load_room` sync reload (`SH2-183`,
+/// `SH2-196`).
 ///
 /// Retail `SLUS_202.28` `GameMain` (`0x0020a860`) and `PlayableMain` (`0x0020b3c0` case `4`
 /// `gamemain.c:467` and case `0xe` `gamemain.c:606`) invoke `loadBgCommon_SetInfo` +

@@ -678,7 +678,7 @@ impl CampaignOrchestrator {
         // Keep outdoor `LoadBg` multi-tile streaming active during `DramaDemo` and `FmvPlayback`
         // (`SLUS_202.28` `GameMain` `0x0020a860` `loadBgCommon_SetInfo` + `PlayableMain` `0x0020b3c0`
         // case `4` `gamemain.c:467` & case `0xe` `gamemain.c:606` `LoadBgSync(0, 1)`; `sh2pc.exe`
-        // `FUN_00401ae0` + `FUN_00514420`), so surrounding outdoor tiles (e.g. `ca10`/`ca11`/`ca13`/`ca14`
+        // `FUN_00402d00` `0x00402d00` + `FUN_00514420`), so surrounding outdoor tiles (e.g. `ca10`/`ca11`/`ca13`/`ca14`
         // around the Stage 4 Graveyard `(0, 0)` corner during `hakaba.bik` -> `haka_agl` / `haka_agl_h`
         // / `haka_agl_i`) stream in and stay resident throughout cutscene playback (`SH2-196`).
         if matches!(

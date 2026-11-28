@@ -96,6 +96,9 @@ pub(crate) fn load_manifest_into_app_state(
             let block_no =
                 sh2_renderer::GpuMap::parse_base_room_id_from_map_name(&manifest.room_id);
             let tile_cld = parsed_cld.as_ref().map(CollisionWorld::from_cld);
+            let _ = state
+                .outdoor_tile_pool
+                .set_texture_quality(active_tex_quality);
             state.outdoor_tile_pool.seed_tile(
                 area,
                 block_no,

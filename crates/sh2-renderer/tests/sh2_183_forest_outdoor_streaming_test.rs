@@ -301,3 +301,97 @@ fn sh2_183_multi_map_render_eliminates_void_gap_across_ca11_ca12_seam() {
         ca12.gpu_map.batches.len()
     );
 }
+
+#[test]
+fn sh2_202_outdoor_texture_quality_hot_swap_reloads_while_stationary_with_zero_void_frames() {
+    let resolver = AssetPathResolver::resolve();
+    if !resolver.data_dir.join("bg/ca/ca11.map").exists()
+        || !resolver.data_dir.join("bg/ca/ca12.map").exists()
+        || !resolver.data_dir.join("bg/ca/ca14.map").exists()
+    {
+        return;
+    }
+
+    let Some(ctx) = RenderContext::new_headless(RendererConfig::default()) else {
+        return;
+    };
+
+    let mut streamer = OutdoorTileStreamer::new(OutdoorStreamingMode::ClassicPs2LoadBg2x2);
+    let mut pool = GpuOutdoorTilePool::with_roots(
+        resolver.data_dir.clone(),
+        resolver.sh2e_dir.clone(),
+        WorldTextureQuality::OriginalPs2,
+        ctx.supports_bc_compression(),
+    );
+
+    // 1. Stream Stage 4 Forest Trail (`ca11`, `ca12`, `ca14`) at `OriginalPs2`.
+    let (stage_id, x_mm, z_mm) = (4u16, 5_000.0_f32, -15_000.0_f32);
+    let initial_plan = streamer
+        .plan_if_changed(stage_id, x_mm, z_mm)
+        .expect("initial Stage 4 plan must emit");
+    let expected = [11u16, 12, 14];
+    assert!(pool.apply_plan(&initial_plan) >= expected.len());
+    wait_until_resident(&mut pool, &mut streamer, &ctx, &expected, 15);
+    for &b in &expected {
+        assert_eq!(
+            pool.get_tile(b).expect("tile resident").texture_quality,
+            WorldTextureQuality::OriginalPs2
+        );
+    }
+
+    // 2. While James remains completely stationary at `(x_mm, z_mm)`, hot-swap across all tiers:
+    //    `OriginalPs2 -> Ai4kMaster -> Sh2eeHd -> OriginalPs2`.
+    for target_quality in [
+        WorldTextureQuality::Ai4kMaster,
+        WorldTextureQuality::Sh2eeHd,
+        WorldTextureQuality::OriginalPs2,
+    ] {
+        assert!(
+            pool.set_texture_quality(target_quality),
+            "switching to {target_quality:?} must report tier change"
+        );
+
+        // Zero void frames: resident tiles and draw items must remain populated immediately.
+        let mut draw_items = Vec::new();
+        pool.collect_draw_items(&mut draw_items);
+        assert!(
+            draw_items.len() >= expected.len(),
+            "outdoor draw items must never drop to 0 immediately after switching to {target_quality:?}"
+        );
+
+        // Immediately force-replan at the stationary position (no player movement).
+        let replan = streamer
+            .force_replan_at(stage_id, x_mm, z_mm)
+            .expect("force_replan_at must emit plan for stationary outdoor player");
+        let queued = pool.apply_plan(&replan);
+        assert!(
+            queued >= expected.len(),
+            "all active outdoor tiles must be re-queued at {target_quality:?} without player movement"
+        );
+
+        // Poll uploads until all tiles finish upgrading to `target_quality`.
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while Instant::now() < deadline {
+            for block_no in pool.poll_uploads(&ctx, 4) {
+                streamer.mark_resident(block_no);
+            }
+            if expected.iter().all(|&b| {
+                pool.get_tile(b)
+                    .is_some_and(|t| t.texture_quality == target_quality)
+            }) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+
+        for &b in &expected {
+            let tile = pool.get_tile(b).unwrap_or_else(|| {
+                panic!("ca{b:02} must remain resident after {target_quality:?}")
+            });
+            assert_eq!(
+                tile.texture_quality, target_quality,
+                "ca{b:02} must finish upgrading to {target_quality:?} while stationary"
+            );
+        }
+    }
+}

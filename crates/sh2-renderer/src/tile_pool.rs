@@ -55,6 +55,7 @@ struct LoadedTile {
     generation: u64,
     area: OutdoorArea,
     block_no: u16,
+    texture_quality: WorldTextureQuality,
     map: Option<MapFile>,
     prepared_textures: Vec<PreparedTileTexture>,
     collision: Option<CollisionWorld>,
@@ -65,6 +66,8 @@ struct LoadedTile {
 pub struct ResidentOutdoorTile {
     /// Numeric block index (e.g. `11` for `ca11.map`, `54` for `cb54.map`).
     pub block_no: u16,
+    /// Active [`WorldTextureQuality`] tier this resident tile was built with (`SH2-202`).
+    pub texture_quality: WorldTextureQuality,
     /// Consolidated GPU vertex/index buffers and sorted batches.
     pub gpu_map: Arc<GpuMap>,
     /// Per-material diffuse texture bind groups indexed by [`crate::GpuMapBatch::material_index`].
@@ -159,17 +162,29 @@ impl GpuOutdoorTilePool {
         self.active_area
     }
 
-    /// Updates the active [`WorldTextureQuality`] tier. When the tier changes, all resident
-    /// outdoor tiles are cleared and `generation` is bumped so tiles re-stream at the new tier.
+    /// Returns the currently configured [`WorldTextureQuality`] tier for newly streamed tiles.
+    #[inline]
+    #[must_use]
+    pub const fn texture_quality(&self) -> WorldTextureQuality {
+        self.texture_quality
+    }
+
+    /// Updates the active [`WorldTextureQuality`] tier (`SH2-183`, `SH2-202`).
     ///
-    /// Returns `true` if the quality tier changed and the caller should reset
-    /// [`sh2_core::world::OutdoorTileStreamer`].
+    /// When the tier changes, bumps `generation` and cancels pending in-flight jobs so stale
+    /// completions are discarded, while **keeping previously uploaded resident tiles visible in
+    /// place** until replacement tiles at `quality` finish uploading. This prevents void frames
+    /// while stationary during asynchronous `OriginalPs2 <-> Sh2eeHd <-> Ai4kMaster` hot-swaps.
+    ///
+    /// Returns `true` if the quality tier changed and the caller should immediately re-plan via
+    /// [`sh2_core::world::OutdoorTileStreamer::force_replan_at`] and call [`Self::apply_plan`].
     pub fn set_texture_quality(&mut self, quality: WorldTextureQuality) -> bool {
         if self.texture_quality == quality {
             return false;
         }
         self.texture_quality = quality;
-        self.clear();
+        self.generation = self.generation.wrapping_add(1);
+        self.in_flight.clear();
         true
     }
 
@@ -208,6 +223,7 @@ impl GpuOutdoorTilePool {
             block_no,
             ResidentOutdoorTile {
                 block_no,
+                texture_quality: self.texture_quality,
                 gpu_map,
                 texture_bind_groups,
                 collision,
@@ -244,9 +260,11 @@ impl GpuOutdoorTilePool {
         if let Some(tx) = &self.job_tx {
             for req in &plan.load_queue {
                 let block_no = req.tile.block_no;
-                if self.resident.contains_key(&block_no)
-                    || self.in_flight.contains(&(area, block_no))
-                {
+                let already_at_target_quality = self
+                    .resident
+                    .get(&block_no)
+                    .is_some_and(|t| t.texture_quality == self.texture_quality);
+                if already_at_target_quality || self.in_flight.contains(&(area, block_no)) {
                     continue;
                 }
                 let map_name = format!("{}{:02}", area.prefix(), block_no);
@@ -331,6 +349,7 @@ impl GpuOutdoorTilePool {
                     done.block_no,
                     ResidentOutdoorTile {
                         block_no: done.block_no,
+                        texture_quality: done.texture_quality,
                         gpu_map,
                         texture_bind_groups,
                         collision: done.collision,
@@ -475,6 +494,7 @@ fn process_load_job(job: LoadJob) -> LoadedTile {
         generation: job.generation,
         area: job.area,
         block_no: job.block_no,
+        texture_quality: job.texture_quality,
         map,
         prepared_textures,
         collision,
@@ -525,6 +545,7 @@ mod tests {
                     generation: 1,
                     area: OutdoorArea::Ca,
                     block_no: 11,
+                    texture_quality: WorldTextureQuality::OriginalPs2,
                     map: None,
                     prepared_textures: Vec::new(),
                     collision: None,
@@ -536,6 +557,7 @@ mod tests {
                 generation: 2,
                 area: OutdoorArea::Ca,
                 block_no: 12,
+                texture_quality: WorldTextureQuality::OriginalPs2,
                 map: Some(MapFile {
                     name: "ca12".to_string(),
                     batches: Vec::new(),
@@ -557,5 +579,125 @@ mod tests {
         );
         assert!(!pool.in_flight.contains(&(OutdoorArea::Ca, 12)));
         assert!(pool.get(12).is_some());
+    }
+
+    #[test]
+    fn texture_quality_hot_swap_keeps_resident_tiles_visible_and_requeues_while_stationary() {
+        let Some(ctx) = RenderContext::new_headless(RendererConfig::default()) else {
+            return;
+        };
+
+        let (job_tx, job_rx) = mpsc::channel::<LoadJob>();
+        let (result_tx, result_rx) = mpsc::channel::<LoadedTile>();
+        let mut pool = GpuOutdoorTilePool {
+            data_dir: PathBuf::new(),
+            sh2e_dir: None,
+            texture_quality: WorldTextureQuality::OriginalPs2,
+            supports_bc: false,
+            generation: 0,
+            active_area: None,
+            resident: HashMap::new(),
+            in_flight: HashSet::new(),
+            collision_dirty: false,
+            job_tx: Some(job_tx),
+            result_rx,
+            workers: Vec::new(),
+        };
+
+        let empty_map = |name: &str| MapFile {
+            name: name.to_string(),
+            batches: Vec::new(),
+            materials: Vec::new(),
+            textures: HashMap::new(),
+        };
+
+        // Seed `ca11` at OriginalPs2 (simulating stationary player in Stage 4 Forest Trail).
+        let gpu_map_11 = Arc::new(GpuMap::from_map_with_room_id(
+            &ctx.device,
+            &empty_map("ca11"),
+            11,
+        ));
+        pool.seed_tile(OutdoorArea::Ca, 11, gpu_map_11, Vec::new(), None);
+        assert_eq!(pool.resident_count(), 1);
+        assert_eq!(
+            pool.get_tile(11).unwrap().texture_quality,
+            WorldTextureQuality::OriginalPs2
+        );
+
+        let mut streamer = sh2_core::world::OutdoorTileStreamer::new(
+            sh2_core::config::OutdoorStreamingMode::ClassicPs2LoadBg2x2,
+        );
+        streamer.mark_resident_for_area(OutdoorArea::Ca, 11);
+        let initial_plan = streamer.plan(4, 5_000.0, -15_000.0);
+        assert_eq!(pool.apply_plan(&initial_plan), 2); // ca12, ca14 queued
+        while job_rx.try_recv().is_ok() {}
+
+        // Hot-swap OriginalPs2 -> Ai4kMaster while stationary.
+        assert!(pool.set_texture_quality(WorldTextureQuality::Ai4kMaster));
+        assert_eq!(pool.texture_quality(), WorldTextureQuality::Ai4kMaster);
+        // Zero void frames: previously resident `ca11` MUST remain visible until 4K tile uploads.
+        assert_eq!(pool.resident_count(), 1);
+        let mut draw_items = Vec::new();
+        pool.collect_draw_items(&mut draw_items);
+        assert_eq!(draw_items.len(), 1);
+
+        // Immediately re-plan at the exact same stationary coordinates and apply.
+        let replan = streamer
+            .force_replan_at(4, 5_000.0, -15_000.0)
+            .expect("outdoor replan must emit while stationary");
+        let queued = pool.apply_plan(&replan);
+        assert_eq!(
+            queued,
+            replan.desired_blocks.len(),
+            "all desired tiles including stale-tier resident ca11 must be re-queued at Ai4kMaster"
+        );
+
+        // Verify worker jobs received the new generation and Ai4kMaster quality tier.
+        let mut jobs = Vec::new();
+        while let Ok(job) = job_rx.try_recv() {
+            assert_eq!(job.texture_quality, WorldTextureQuality::Ai4kMaster);
+            assert_eq!(job.generation, pool.generation);
+            jobs.push(job);
+        }
+        assert_eq!(jobs.len(), replan.desired_blocks.len());
+
+        // Deliver completed 4K tiles and verify atomic in-place upgrade.
+        for job in jobs {
+            result_tx
+                .send(LoadedTile {
+                    generation: job.generation,
+                    area: job.area,
+                    block_no: job.block_no,
+                    texture_quality: job.texture_quality,
+                    map: Some(empty_map(&job.map_name)),
+                    prepared_textures: Vec::new(),
+                    collision: None,
+                })
+                .unwrap();
+        }
+        let uploaded = pool.poll_uploads(&ctx, 8);
+        assert_eq!(uploaded.len(), replan.desired_blocks.len());
+        assert_eq!(pool.resident_count(), replan.desired_blocks.len());
+        for &b in &replan.desired_blocks {
+            assert_eq!(
+                pool.get_tile(b).unwrap().texture_quality,
+                WorldTextureQuality::Ai4kMaster
+            );
+        }
+
+        // Hot-swap back Ai4kMaster -> OriginalPs2 while still stationary.
+        assert!(pool.set_texture_quality(WorldTextureQuality::OriginalPs2));
+        assert_eq!(
+            pool.resident_count(),
+            replan.desired_blocks.len(),
+            "all tiles must remain visible during 4K -> OriginalPs2 downgrade"
+        );
+        let replan_ps2 = streamer
+            .force_replan_at(4, 5_000.0, -15_000.0)
+            .expect("outdoor replan must emit on downgrade");
+        assert_eq!(
+            pool.apply_plan(&replan_ps2),
+            replan_ps2.desired_blocks.len()
+        );
     }
 }

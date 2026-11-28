@@ -156,6 +156,23 @@ impl OutdoorTileStreamer {
         self.cached_plan.evict_blocks.clear();
     }
 
+    /// Invalidates cached residency and plan state (e.g. after a live `WorldTextureQuality`
+    /// hot-swap) and immediately computes a fresh [`TileStreamingPlan`] for the player's
+    /// current stationary position `(stage_id, player_x_mm, player_z_mm)` (`SH2-202`).
+    ///
+    /// Returns `Some(plan)` with all desired tiles queued nearest-first when `stage_id` maps
+    /// to an outdoor streamed area, or `None` for indoor stages.
+    #[must_use]
+    pub fn force_replan_at(
+        &mut self,
+        stage_id: u16,
+        player_x_mm: f32,
+        player_z_mm: f32,
+    ) -> Option<TileStreamingPlan> {
+        self.reset();
+        self.plan_if_changed(stage_id, player_x_mm, player_z_mm)
+    }
+
     /// Computes the PS2 `loadBgAll_SetLoadRequestOutdoor2x2` (`0x00270e50..0x00270f68`) priority band
     /// (`0` = closest, `7` = farthest) for a given distance in PS2 mm.
     #[must_use]
@@ -513,5 +530,40 @@ mod tests {
             "seeded entry tile ca11 must be evicted when leaving its 2x2 quadrant, got {:?}",
             plan2.evict_blocks
         );
+    }
+
+    #[test]
+    fn test_force_replan_at_reemits_all_desired_tiles_while_stationary() {
+        let mut streamer = OutdoorTileStreamer::new(OutdoorStreamingMode::ClassicPs2LoadBg2x2);
+        // Initial streaming in Stage 4 Forest Trail (`ca11`, `ca12`, `ca14`).
+        let initial = streamer
+            .plan_if_changed(4, 5_000.0, -15_000.0)
+            .expect("initial outdoor plan must emit");
+        for &b in &initial.desired_blocks {
+            streamer.mark_resident(b);
+        }
+        // Drain the post-residency plan update, then verify stationary ticks return `None`.
+        let _ = streamer.plan_if_changed(4, 5_000.0, -15_000.0);
+        assert!(
+            streamer.plan_if_changed(4, 5_000.0, -15_000.0).is_none(),
+            "stationary tick with unchanged residency must not re-emit"
+        );
+
+        // Hot-swap texture quality while completely stationary -> `force_replan_at` must
+        // immediately re-emit all desired blocks in `load_queue`, nearest tile (`ca11`) first.
+        let replan = streamer.force_replan_at(4, 5_000.0, -15_000.0).expect(
+            "force_replan_at must immediately emit plan for outdoor stage while stationary",
+        );
+        assert_eq!(replan.area, Some(OutdoorArea::Ca));
+        assert_eq!(replan.desired_blocks, initial.desired_blocks);
+        let queued_blocks: Vec<u16> = replan.load_queue.iter().map(|r| r.tile.block_no).collect();
+        assert_eq!(queued_blocks, initial.desired_blocks);
+        assert_eq!(queued_blocks[0], 11);
+
+        // Subsequent stationary tick before uploads finish must not redundantly re-emit.
+        assert!(streamer.plan_if_changed(4, 5_000.0, -15_000.0).is_none());
+
+        // Indoor stages (e.g. Stage 2 Restroom `er01`) return `None`.
+        assert!(streamer.force_replan_at(2, 0.0, 0.0).is_none());
     }
 }

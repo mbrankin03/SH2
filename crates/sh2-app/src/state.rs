@@ -605,20 +605,30 @@ impl AppState {
             ActiveMapSource::Campaign => {
                 if let Some((ref manifest, ref mut loaded_q)) = self.campaign_loaded_room {
                     if *loaded_q != quality {
-                        if let Some(map) = load_map_for_quality_from_roots(
-                            &manifest.map_rel_path,
-                            &manifest.room_id,
-                            quality,
-                        ) {
-                            let assets = MapTierAssets::from_map(&self.render_ctx, map);
-                            self.gpu_map = assets.gpu_map;
-                            self.map_texture_bind_groups = assets.texture_bind_groups;
-                            *loaded_q = quality;
+                        // For outdoor streamed stages with resident tiles in `outdoor_tile_pool`,
+                        // `outdoor_tile_pool` renders the active multi-tile neighborhood around
+                        // James's current position (not the stage-entry `manifest.map_rel_path`),
+                        // so skip blocking the main thread on the stale entry tile and let
+                        // `sync_outdoor_texture_quality` seamlessly re-stream all active tiles
+                        // in place (`SH2-202`).
+                        if !manifest.is_outdoor || self.outdoor_tile_pool.resident_count() == 0 {
+                            if let Some(map) = load_map_for_quality_from_roots(
+                                &manifest.map_rel_path,
+                                &manifest.room_id,
+                                quality,
+                            ) {
+                                let assets = MapTierAssets::from_map(&self.render_ctx, map);
+                                self.gpu_map = assets.gpu_map;
+                                self.map_texture_bind_groups = assets.texture_bind_groups;
+                            }
                         }
+                        *loaded_q = quality;
                     }
                 }
             }
         }
+
+        self.sync_outdoor_texture_quality(quality);
 
         if let Some(ref mut asset) = self.character {
             asset.reload_textures_for_quality(&self.render_ctx, quality);
@@ -640,6 +650,42 @@ impl AppState {
         }
 
         self.loaded_texture_quality = quality;
+    }
+
+    /// Synchronizes [`Self::outdoor_tile_pool`] with `quality` and, when the tier changes during
+    /// an active outdoor campaign stage, immediately re-plans and queues all active outdoor tiles
+    /// for the player's current stationary position (even while paused in Options or during a
+    /// cutscene/overlay) while keeping existing tiles visible until replacements upload (`SH2-202`).
+    pub fn sync_outdoor_texture_quality(&mut self, quality: sh2_core::config::WorldTextureQuality) {
+        if !self.outdoor_tile_pool.set_texture_quality(quality) {
+            return;
+        }
+        if let Some(ref mut orch) = self.campaign_orchestrator {
+            let stage_id = self.sim_core.scenario.current_stage;
+            let pos = self.sim_core.scenario.player_position;
+            if let Some(plan) = orch
+                .outdoor_streamer
+                .force_replan_at(stage_id, pos.x, pos.z)
+            {
+                let _ = self.outdoor_tile_pool.apply_plan(&plan);
+                for &evicted in &plan.evict_blocks {
+                    orch.outdoor_streamer.mark_evicted(evicted);
+                }
+                // Re-mark any desired tiles already resident at `quality` (e.g. after a rapid
+                // `OriginalPs2 -> Ai4kMaster -> OriginalPs2` toggle before uploads finished) so
+                // `OutdoorTileStreamer::resident_blocks` stays in sync with `outdoor_tile_pool`
+                // and emits `evict_blocks` cleanly when the player walks away (`SH2-202`).
+                for &block_no in &plan.desired_blocks {
+                    if self
+                        .outdoor_tile_pool
+                        .get_tile(block_no)
+                        .is_some_and(|t| t.texture_quality == quality)
+                    {
+                        orch.outdoor_streamer.mark_resident(block_no);
+                    }
+                }
+            }
+        }
     }
 
     /// Maps the active Campaign [`ScenarioState`] (or [`TestRoomKind`] / user stage override)

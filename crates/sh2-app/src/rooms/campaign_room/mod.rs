@@ -431,36 +431,17 @@ impl RoomController for CampaignRoomController {
             Self::start_session(state, false);
         }
 
-        // Sync live options toggles into the orchestrator and reload active room textures on demand
-        // if the player switches `WorldTextureQuality` in Options mid-campaign.
+        // Sync live options toggles into the orchestrator and reload active room/outdoor tile
+        // textures on demand if the player switches `WorldTextureQuality` in Options mid-campaign
+        // (`SH2-181`, `SH2-202`).
         let current_tex_quality = state
             .menu_ctrl
             .options_menu
             .draft_config
             .video
             .texture_quality;
-        if let Some((manifest, loaded_quality)) = state.campaign_loaded_room.clone() {
-            if loaded_quality != current_tex_quality {
-                let _ = state
-                    .outdoor_tile_pool
-                    .set_texture_quality(current_tex_quality);
-                let seeded_block = loader::load_manifest_into_app_state(state, &manifest);
-                if let Some(ref mut orch) = state.campaign_orchestrator {
-                    orch.outdoor_streamer.reset();
-                    if let Some((area, block_no)) = seeded_block {
-                        orch.outdoor_streamer.mark_resident_for_area(area, block_no);
-                    }
-                }
-            }
-        }
-        if state
-            .outdoor_tile_pool
-            .set_texture_quality(current_tex_quality)
-        {
-            if let Some(ref mut orch) = state.campaign_orchestrator {
-                orch.outdoor_streamer.reset();
-            }
-        }
+        state.apply_texture_quality(current_tex_quality);
+        state.sync_outdoor_texture_quality(current_tex_quality);
         let streaming_mode = state
             .menu_ctrl
             .options_menu

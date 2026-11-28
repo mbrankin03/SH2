@@ -21,8 +21,9 @@ pub(crate) struct CampaignNpcAssetCache {
     /// Lazy-loaded `.mdl`/`.anm` GPU assets keyed by [`CampaignNpcKind`].
     /// `None` caches a missing-file probe so absent optional assets are not re-probed every frame.
     assets: HashMap<CampaignNpcKind, Option<CharacterAsset>>,
-    /// Elapsed animation clock in seconds (paused while in-game pause/overlays halt simulation).
-    anim_time_secs: f32,
+    /// Per-NPC `(last_anim_id, elapsed_secs)` animation clock so switching `anim_id` resets to
+    /// frame 0 (preventing one-shot clips like `0x0f41` from clamping to their end frame).
+    anim_clocks: HashMap<CampaignNpcKind, (u16, f32)>,
 }
 
 impl CampaignNpcAssetCache {
@@ -32,7 +33,7 @@ impl CampaignNpcAssetCache {
         Self {
             active_npcs: Vec::new(),
             assets: HashMap::new(),
-            anim_time_secs: 0.0,
+            anim_clocks: HashMap::new(),
         }
     }
 
@@ -49,8 +50,10 @@ impl CampaignNpcAssetCache {
             self.active_npcs.extend_from_slice(spawns);
         }
 
-        // Evict NPC assets no longer referenced by the active room/stage.
+        // Evict NPC assets and animation clocks no longer referenced by the active room/stage.
         self.assets
+            .retain(|kind, _| self.active_npcs.iter().any(|n| n.kind == *kind));
+        self.anim_clocks
             .retain(|kind, _| self.active_npcs.iter().any(|n| n.kind == *kind));
 
         for npc in &self.active_npcs {
@@ -100,7 +103,7 @@ impl CampaignNpcAssetCache {
     pub fn clear(&mut self) {
         self.active_npcs.clear();
         self.assets.clear();
-        self.anim_time_secs = 0.0;
+        self.anim_clocks.clear();
     }
 
     /// Advances active NPC animations and writes world-space skinning matrices into each NPC's
@@ -109,10 +112,18 @@ impl CampaignNpcAssetCache {
         if self.active_npcs.is_empty() {
             return;
         }
-        if !is_paused && dt_sec > 0.0 {
-            self.anim_time_secs += dt_sec;
-        }
         for npc in &self.active_npcs {
+            let clock = self
+                .anim_clocks
+                .entry(npc.kind)
+                .or_insert((npc.anim_id, 0.0));
+            if clock.0 != npc.anim_id {
+                *clock = (npc.anim_id, 0.0);
+            } else if !is_paused && dt_sec > 0.0 {
+                clock.1 += dt_sec;
+            }
+            let elapsed_secs = clock.1;
+
             let Some(Some(asset)) = self.assets.get_mut(&npc.kind) else {
                 continue;
             };
@@ -120,7 +131,7 @@ impl CampaignNpcAssetCache {
             if frame_count == 0 {
                 continue;
             }
-            let (f0, f1, frac) = npc.anim_clip.sample_at(self.anim_time_secs, frame_count);
+            let (f0, f1, frac) = npc.anim_clip.sample_at(elapsed_secs, frame_count);
             interpolate_frames_into(
                 &asset.anm.frames[f0],
                 &asset.anm.frames[f1],

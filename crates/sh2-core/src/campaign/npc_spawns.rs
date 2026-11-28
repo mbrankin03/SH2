@@ -7,16 +7,17 @@
 
 use crate::events::{stage4_eval_room_init_angela, EventFlags, STG4_CHARA_ANGELA};
 
-/// Playable-world non-combatant NPC character archetype (`SLUS_202.28` `m3_*.c`).
+/// Playable-world non-combatant NPC character archetype (`SLUS_202.28` `Chacter/m3_*.c`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum CampaignNpcKind {
-    /// Angela Orosco (`0x0107`, `data/chr/agl/agl.mdl` + `data/chr/agl/p_agl.anm`).
+    /// Angela Orosco (`0x0107`, `m3_angela.c:27`, `data/chr/agl/agl.mdl` + `data/chr/agl/p_agl.anm`).
     Angela,
-    /// Maria (`0x0101` / `0x0103`, `data/chr/mar/hhh_mar.mdl` + `data/chr/mar/p_hhh_mar.anm`).
+    /// Maria (`0x0105` companion `m3_maria.c:108` / `0x0106` resting `m3_dmaria.c:34`,
+    /// `data/chr/mar/hhh_mar.mdl` + `data/chr/mar/p_hhh_mar.anm`).
     Maria,
-    /// Eddie Dombrowski (`0x0104` / `0x0108`, `data/chr/edi/hhh_edi.mdl` + `data/chr/edi/p_edi.anm`).
+    /// Eddie Dombrowski (`0x0108`, `m3_eddie.c:24`, `data/chr/edi/hhh_edi.mdl` + `data/chr/edi/p_edi.anm`).
     Eddie,
-    /// Laura (`0x0105` / `0x0109`, `data/chr/lau/lau.mdl` + `data/chr/lau/p_lau.anm`).
+    /// Laura (`0x0104`, `m3_laura.c:34`, `data/chr/lau/lau.mdl` + `data/chr/lau/p_lau.anm`).
     Laura,
 }
 
@@ -54,14 +55,24 @@ impl CampaignNpcKind {
         }
     }
 
-    /// Maps a Team Silent `chara_kind` ID (`0x0101..=0x0109`) to its [`CampaignNpcKind`].
+    /// Maps a Team Silent `chara_kind` ID (`SLUS_202.28` `Chacter/m3_*.c` & `sh2pc.exe`
+    /// `sh2pc_00540000.c`) to its [`CampaignNpcKind`]:
+    /// - `0x0100`: Playable James (`m3_play.c`) -> `None`
+    /// - `0x0101`: Playable Maria (`Born From a Wish`, `0x0048f8d0`) -> `None`
+    /// - `0x0102` / `0x0103`: Drama James (`m3_djames.c:32,154`) -> `None`
+    /// - `0x0104`: Laura (`m3_laura.c:34,66,92`)
+    /// - `0x0105`: Maria companion (`m3_maria.c:108`)
+    /// - `0x0106`: Drama / Resting Maria (`m3_dmaria.c:34,66,92`)
+    /// - `0x0107`: Angela (`m3_angela.c:27,58,85`)
+    /// - `0x0108`: Eddie (`m3_eddie.c:24,55,82`)
+    /// - `0x0109`: Mary (`m3_mary.c:34,66,92`) -> `None`
     #[must_use]
     pub const fn from_chara_kind(chara_kind: u16) -> Option<Self> {
         match chara_kind {
-            0x0101 | 0x0103 => Some(Self::Maria),
-            0x0104 | 0x0108 => Some(Self::Eddie),
-            0x0105 | 0x0109 => Some(Self::Laura),
+            0x0104 => Some(Self::Laura),
+            0x0105 | 0x0106 => Some(Self::Maria),
             STG4_CHARA_ANGELA => Some(Self::Angela),
+            0x0108 => Some(Self::Eddie),
             _ => None,
         }
     }
@@ -300,5 +311,34 @@ mod tests {
         assert_eq!(fa, 64);
         assert_eq!(fb, 65);
         assert!(frac < 1e-4);
+    }
+
+    #[test]
+    fn from_chara_kind_matches_slus_and_sh2pc_ids_0x0100_to_0x0109() {
+        assert_eq!(CampaignNpcKind::from_chara_kind(0x0100), None); // Playable James
+        assert_eq!(CampaignNpcKind::from_chara_kind(0x0101), None); // Playable Maria (BFW)
+        assert_eq!(CampaignNpcKind::from_chara_kind(0x0102), None); // Drama James
+        assert_eq!(CampaignNpcKind::from_chara_kind(0x0103), None); // Drama James
+        assert_eq!(
+            CampaignNpcKind::from_chara_kind(0x0104),
+            Some(CampaignNpcKind::Laura)
+        );
+        assert_eq!(
+            CampaignNpcKind::from_chara_kind(0x0105),
+            Some(CampaignNpcKind::Maria)
+        );
+        assert_eq!(
+            CampaignNpcKind::from_chara_kind(0x0106),
+            Some(CampaignNpcKind::Maria)
+        );
+        assert_eq!(
+            CampaignNpcKind::from_chara_kind(0x0107),
+            Some(CampaignNpcKind::Angela)
+        );
+        assert_eq!(
+            CampaignNpcKind::from_chara_kind(0x0108),
+            Some(CampaignNpcKind::Eddie)
+        );
+        assert_eq!(CampaignNpcKind::from_chara_kind(0x0109), None); // Mary
     }
 }

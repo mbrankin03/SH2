@@ -663,7 +663,10 @@ pub const SUBTITLES_GEKIJOU_A: &[SubtitleWindow] = &[
 
 const SEQ_TENBOU: &[CutsceneSequenceStep] = &[CutsceneSequenceStep::InEngineDemo { demo_no: 2 }];
 /// Town West Laura wall encounter (`stg_town_west.c` `0x00594680`, `EvSubMovieReady` `0x0059470b`):
-/// `hei_lau` (`demo_no = 20`) -> `hei.bik`.
+/// `hei_lau` (`demo_no = 20`, descriptor `0x008dde20`) -> `hei.bik`.
+/// Note: retail `0x005947bd` resumes a second frame-ranged sub-segment of `demo_no = 20`
+/// (`0x008dde48`) after `hei.bik`; `CutsceneSequenceStep::InEngineDemo` currently addresses
+/// whole `demo_no` entries.
 const SEQ_HEI_LAU: &[CutsceneSequenceStep] = &[
     CutsceneSequenceStep::InEngineDemo { demo_no: 20 },
     CutsceneSequenceStep::FmvMovie { movie_id: "hei" },
@@ -703,7 +706,10 @@ const SEQ_LEAVE_ENDING: &[CutsceneSequenceStep] = &[
     },
 ];
 /// Toluca Prison / Labyrinth Eddie kill (`sh2pc.exe` `0x00584df0`, `demo_no = 56`):
-/// `edi_korosu` -> `korosu_a.bik` (`0x00584f0d`) -> `korosu_b.bik` (`0x00584fda`).
+/// `edi_korosu` (`0x008d35f4`) -> `korosu_a.bik` (`0x00584f0d`) -> `korosu_b.bik` (`0x00584fda`).
+/// Note: retail `0x00584df0` interleaves three frame-ranged sub-segments of `demo_no = 56`
+/// (`0x008d35f4` -> `korosu_a.bik` -> `0x008d361c` at `0x00584f87` -> `korosu_b.bik` ->
+/// `0x008d3644` at `0x0058504e`).
 const SEQ_EDI_KOROSU: &[CutsceneSequenceStep] = &[
     CutsceneSequenceStep::InEngineDemo { demo_no: 56 },
     CutsceneSequenceStep::FmvMovie {

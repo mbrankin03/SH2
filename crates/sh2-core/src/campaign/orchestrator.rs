@@ -513,6 +513,17 @@ impl CampaignOrchestrator {
                         } else {
                             post_demo.as_ref().map(|d| d.demo_no)
                         };
+                        // Retail `sh2pc.exe` ending `ev_prog`s (`0x0059f9a8`, `0x005a1216`,
+                        // `0x0043f1bf`, `0x0057def9`, `0x00574540`, `0x00573b3b`) do not gate
+                        // `credits.sfd` on `movieGetLastExitStatus`: skipping `end*.bik` still
+                        // advances to `credits.bik` (which can then be skipped independently).
+                        let next_fmv = if keep_chained
+                            || post_fmv.as_deref().is_some_and(|f| f.movie_id == "credits")
+                        {
+                            post_fmv
+                        } else {
+                            None
+                        };
                         self.complete_fmv_handoff(
                             sim,
                             movie_id,
@@ -520,7 +531,7 @@ impl CampaignOrchestrator {
                             post_pos,
                             post_yaw,
                             if keep_chained { post_demo } else { None },
-                            if keep_chained { post_fmv } else { None },
+                            next_fmv,
                             post_ending_stage,
                             skipped_demo_no,
                             completion_flag,

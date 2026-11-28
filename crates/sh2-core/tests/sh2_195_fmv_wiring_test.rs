@@ -340,3 +340,82 @@ fn all_six_ending_fmv_and_credits_chains_select_exact_tracks() {
         );
     }
 }
+
+#[test]
+fn ending_fmv_skip_advances_to_credits_and_credits_skip_enters_ending_credits() {
+    let (mut sim, mut orch) = make_active_orch(48, "ru73");
+    let mut eff = Default::default();
+    orch.start_drama_demo(
+        DramaDemoTrigger {
+            demo_no: 88,
+            demo_id: Some("mry_yarinaoshi_a"),
+            post_pos: None,
+            post_yaw: None,
+            restore_policy: PostSequenceRestorePolicy::ReevaluateAtPlayerPose,
+        },
+        &mut eff,
+    );
+
+    // Finish demo 88 -> enters `end.bik` (track 3).
+    let eff = orch.step(
+        &mut sim,
+        &CampaignTickInput {
+            drama_demo_finished: true,
+            ..Default::default()
+        },
+        1.0 / 60.0,
+    );
+    assert_eq!(eff.start_fmv.as_ref().map(|f| f.movie_id), Some("end"));
+
+    // Skip `end.bik` -> retail `sh2pc.exe` (`0x0059f9a8`) still advances to `credits.bik`.
+    let _ = orch.step(
+        &mut sim,
+        &CampaignTickInput {
+            cancel_pressed: true,
+            ..Default::default()
+        },
+        1.0 / 60.0,
+    );
+    let mut started_credits = false;
+    for _ in 0..120 {
+        let e = orch.step(&mut sim, &CampaignTickInput::default(), 1.0 / 60.0);
+        if e.start_fmv.as_ref().map(|f| f.movie_id) == Some("credits") {
+            started_credits = true;
+            break;
+        }
+    }
+    assert!(
+        started_credits,
+        "skipping end.bik must still advance to credits.bik (0x0059f9a8)"
+    );
+    assert!(matches!(
+        orch.phase,
+        CampaignPhase::FmvPlayback {
+            movie_id: "credits",
+            ..
+        }
+    ));
+
+    // Skip `credits.bik` -> enters `EndingCredits(48)`.
+    let _ = orch.step(
+        &mut sim,
+        &CampaignTickInput {
+            cancel_pressed: true,
+            ..Default::default()
+        },
+        1.0 / 60.0,
+    );
+    for _ in 0..120 {
+        let _ = orch.step(&mut sim, &CampaignTickInput::default(), 1.0 / 60.0);
+        if matches!(orch.phase, CampaignPhase::EndingCredits { .. }) {
+            break;
+        }
+    }
+    assert_eq!(
+        orch.phase,
+        CampaignPhase::EndingCredits {
+            ending_stage: 48,
+            showing_results: false,
+        }
+    );
+}

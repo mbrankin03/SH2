@@ -221,8 +221,8 @@ fn test_sh2_62_music_box_volume_7th_layer_restoration_and_voice_afs_catalog() {
     assert_eq!(eval_40_restored.track_fades[4], (0, 0)); // Restored: loud Track 4 muted in 1F hallway
     assert_eq!(eval_40_restored.track_fades[6], (1, 1)); // Restored: quieter Track 6 (7th layer) active!
 
-    // Stage 40 Record 19 (1F Lobby): verify its exact bounds directly from STAGE_SOUND_DATA[40][19]
-    let rec19 = &STAGE_SOUND_DATA[40][19];
+    // Stage 40 Record 19 (1F Lobby): verify its exact bounds directly from stage_sound_data(40)[19]
+    let rec19 = &stage_sound_data(40)[19];
     let lobby_1f_pos = glam::Vec3::new(
         (rec19.x0 + rec19.x2) * 0.5,
         (rec19.min_y + rec19.max_y) * 0.5,

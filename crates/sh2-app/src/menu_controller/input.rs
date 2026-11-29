@@ -231,14 +231,24 @@ impl AppMenuController {
                             MenuSoundCue::Cancel
                         }
                     } else if cue == OptionsSoundCue::LaunchLoadingTest {
-                        self.title_sm.selected_test_room =
-                            sh2_ui::menu::TestRoomKind::LoadingScreenTest;
-                        self.title_sm.launch_target = sh2_ui::menu::LaunchTarget::TestRoom(
-                            sh2_ui::menu::TestRoomKind::LoadingScreenTest,
-                        );
-                        self.title_sm.phase = TitlePhase::TransitionToGame;
-                        self.title_sm.start_fade_out();
-                        MenuSoundCue::GameStartTransition
+                        #[cfg(feature = "dev-tools")]
+                        {
+                            self.title_sm.selected_test_room =
+                                sh2_ui::menu::TestRoomKind::LoadingScreenTest;
+                            self.title_sm.launch_target = sh2_ui::menu::LaunchTarget::TestRoom(
+                                sh2_ui::menu::TestRoomKind::LoadingScreenTest,
+                            );
+                            self.title_sm.phase = TitlePhase::TransitionToGame;
+                            self.title_sm.start_fade_out();
+                            MenuSoundCue::GameStartTransition
+                        }
+                        #[cfg(not(feature = "dev-tools"))]
+                        {
+                            tracing::warn!(
+                                "Loading Screen Preview requires the 'dev-tools' feature."
+                            );
+                            MenuSoundCue::Cancel
+                        }
                     } else {
                         MenuSoundCue::CursorMove
                     }
@@ -278,14 +288,24 @@ impl AppMenuController {
                             MenuSoundCue::Cancel
                         }
                     } else if cue == OptionsSoundCue::LaunchLoadingTest {
-                        self.title_sm.selected_test_room =
-                            sh2_ui::menu::TestRoomKind::LoadingScreenTest;
-                        self.title_sm.launch_target = sh2_ui::menu::LaunchTarget::TestRoom(
-                            sh2_ui::menu::TestRoomKind::LoadingScreenTest,
-                        );
-                        self.title_sm.phase = TitlePhase::TransitionToGame;
-                        self.title_sm.start_fade_out();
-                        MenuSoundCue::GameStartTransition
+                        #[cfg(feature = "dev-tools")]
+                        {
+                            self.title_sm.selected_test_room =
+                                sh2_ui::menu::TestRoomKind::LoadingScreenTest;
+                            self.title_sm.launch_target = sh2_ui::menu::LaunchTarget::TestRoom(
+                                sh2_ui::menu::TestRoomKind::LoadingScreenTest,
+                            );
+                            self.title_sm.phase = TitlePhase::TransitionToGame;
+                            self.title_sm.start_fade_out();
+                            MenuSoundCue::GameStartTransition
+                        }
+                        #[cfg(not(feature = "dev-tools"))]
+                        {
+                            tracing::warn!(
+                                "Loading Screen Preview requires the 'dev-tools' feature."
+                            );
+                            MenuSoundCue::Cancel
+                        }
                     } else {
                         MenuSoundCue::CursorMove
                     }
@@ -320,14 +340,24 @@ impl AppMenuController {
                         }
                     }
                     if self.options_menu.is_loading_test_selected() {
-                        self.title_sm.selected_test_room =
-                            sh2_ui::menu::TestRoomKind::LoadingScreenTest;
-                        self.title_sm.launch_target = sh2_ui::menu::LaunchTarget::TestRoom(
-                            sh2_ui::menu::TestRoomKind::LoadingScreenTest,
-                        );
-                        self.title_sm.phase = TitlePhase::TransitionToGame;
-                        self.title_sm.start_fade_out();
-                        return MenuSoundCue::GameStartTransition;
+                        #[cfg(feature = "dev-tools")]
+                        {
+                            self.title_sm.selected_test_room =
+                                sh2_ui::menu::TestRoomKind::LoadingScreenTest;
+                            self.title_sm.launch_target = sh2_ui::menu::LaunchTarget::TestRoom(
+                                sh2_ui::menu::TestRoomKind::LoadingScreenTest,
+                            );
+                            self.title_sm.phase = TitlePhase::TransitionToGame;
+                            self.title_sm.start_fade_out();
+                            return MenuSoundCue::GameStartTransition;
+                        }
+                        #[cfg(not(feature = "dev-tools"))]
+                        {
+                            tracing::warn!(
+                                "Loading Screen Preview requires the 'dev-tools' feature."
+                            );
+                            return MenuSoundCue::Cancel;
+                        }
                     }
                     if self.options_menu.is_test_rooms_selected() {
                         #[cfg(feature = "dev-tools")]

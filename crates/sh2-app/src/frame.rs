@@ -170,6 +170,7 @@ pub(crate) fn redraw_frame(state: &mut AppState) {
 }
 
 /// Plays a single synchronized footstep SFX for a spawned loading-screen footprint (`SH2-75`).
+#[cfg(feature = "dev-tools")]
 pub(crate) fn trigger_loading_footstep_sfx(
     state: &mut AppState,
     material: sh2_core::SurfaceMaterial,
@@ -434,9 +435,10 @@ fn load_test_room_into_state(state: &mut AppState, new_room: TestRoomKind) {
             state.story_progression_room =
                 rooms::story_progression_room::StoryProgressionRoomState::default();
         }
-    }
-    if new_room == TestRoomKind::LoadingScreenTest {
-        state.loading_screen_test = rooms::loading_screen_room::LoadingScreenTestState::default();
+        if new_room == TestRoomKind::LoadingScreenTest {
+            state.loading_screen_test =
+                rooms::loading_screen_room::LoadingScreenTestState::default();
+        }
     }
     #[cfg(feature = "dev-tools")]
     if new_room == TestRoomKind::ModelAndTextureViewer && state.viewer_asset.is_none() {

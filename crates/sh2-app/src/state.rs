@@ -16,6 +16,7 @@ use crate::rooms::fmv_player::{ActiveFmvSession, FmvPlaybackState};
 use crate::rooms::horror_triggers_room::HorrorTriggersRoomState;
 #[cfg(feature = "dev-tools")]
 use crate::rooms::inventory_room::InventoryDebugRoomState;
+#[cfg(feature = "dev-tools")]
 use crate::rooms::loading_screen_room::LoadingScreenTestState;
 #[cfg(feature = "dev-tools")]
 use crate::rooms::puzzle_cutaway_room::PuzzleCutawayRoomState;
@@ -103,6 +104,7 @@ pub(crate) struct AppState {
     pub horror_triggers_room: HorrorTriggersRoomState,
     #[cfg(feature = "dev-tools")]
     pub story_progression_room: StoryProgressionRoomState,
+    #[cfg(feature = "dev-tools")]
     pub loading_screen_test: LoadingScreenTestState,
     pub sim_core: SimulationCore,
     pub gamepad: GilrsGamepadPoller,

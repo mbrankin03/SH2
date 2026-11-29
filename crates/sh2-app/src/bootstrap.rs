@@ -772,6 +772,7 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
         horror_triggers_room: rooms::horror_triggers_room::HorrorTriggersRoomState::default(),
         #[cfg(feature = "dev-tools")]
         story_progression_room: rooms::story_progression_room::StoryProgressionRoomState::default(),
+        #[cfg(feature = "dev-tools")]
         loading_screen_test: rooms::loading_screen_room::LoadingScreenTestState::default(),
         sim_core,
         gamepad: GilrsGamepadPoller::new(),

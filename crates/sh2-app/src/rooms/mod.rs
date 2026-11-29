@@ -15,6 +15,7 @@ pub(crate) mod grapple_room;
 pub(crate) mod horror_triggers_room;
 #[cfg(feature = "dev-tools")]
 pub(crate) mod inventory_room;
+#[cfg(feature = "dev-tools")]
 pub(crate) mod loading_screen_room;
 #[cfg(feature = "dev-tools")]
 pub(crate) mod model_viewer;
@@ -30,7 +31,9 @@ use std::time::Duration;
 use winit::keyboard::KeyCode;
 
 use crate::state::AppState;
-use sh2_ui::menu::{LaunchTarget, TestRoomKind};
+use sh2_ui::menu::LaunchTarget;
+#[cfg(feature = "dev-tools")]
+use sh2_ui::menu::TestRoomKind;
 
 /// Default perspective camera near clip plane in Silent Hill 2 world units (`25.0` = ~5 cm)
 /// used by studio viewer rooms (`model_viewer`, `grapple_room`, `inventory_room`).
@@ -80,6 +83,7 @@ pub(crate) fn dispatch_key_input(
         TestRoomKind::FmvCutsceneViewer => {
             fmv_room::FmvRoomController::handle_key_input(state, key_code, pressed, repeat);
         }
+        #[cfg(feature = "dev-tools")]
         TestRoomKind::LoadingScreenTest => {
             loading_screen_room::LoadingScreenTestRoomController::handle_key_input(
                 state, key_code, pressed, repeat,
@@ -164,6 +168,7 @@ pub(crate) fn dispatch_tick_and_render_3d(
                 );
                 return;
             }
+            #[cfg(feature = "dev-tools")]
             TestRoomKind::LoadingScreenTest => {
                 loading_screen_room::LoadingScreenTestRoomController::tick_and_render_3d(
                     state, dt, dt_sec, aspect, grain_pct, is_paused, is_in_game,
@@ -254,6 +259,7 @@ pub(crate) fn dispatch_render_hud(
         TestRoomKind::FmvCutsceneViewer => {
             fmv_room::FmvRoomController::render_hud(state, encoder, surface_view);
         }
+        #[cfg(feature = "dev-tools")]
         TestRoomKind::LoadingScreenTest => {
             loading_screen_room::LoadingScreenTestRoomController::render_hud(
                 state,

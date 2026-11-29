@@ -546,12 +546,20 @@ fn test_options_debug_tab_and_loading_screen_selection() {
     assert_eq!(controller.options_menu.selected_index, 3);
     assert!(controller.options_menu.is_loading_test_selected());
     let cue = controller.handle_nav(MenuNavAction::Confirm);
-    assert_eq!(cue, MenuSoundCue::GameStartTransition);
-    assert_eq!(controller.title_sm.phase, TitlePhase::TransitionToGame);
-    assert_eq!(
-        controller.title_sm.selected_test_room,
-        sh2_ui::menu::TestRoomKind::LoadingScreenTest
-    );
+    #[cfg(feature = "dev-tools")]
+    {
+        assert_eq!(cue, MenuSoundCue::GameStartTransition);
+        assert_eq!(controller.title_sm.phase, TitlePhase::TransitionToGame);
+        assert_eq!(
+            controller.title_sm.selected_test_room,
+            sh2_ui::menu::TestRoomKind::LoadingScreenTest
+        );
+    }
+    #[cfg(not(feature = "dev-tools"))]
+    {
+        assert_eq!(cue, MenuSoundCue::Cancel);
+        assert_eq!(controller.title_sm.phase, TitlePhase::OptionsMenu);
+    }
 
     let _ = std::fs::remove_dir_all(&test_dir);
 }

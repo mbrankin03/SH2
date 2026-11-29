@@ -133,6 +133,8 @@ pub(crate) struct AppState {
     pub dust_particle_scratch: Vec<sh2_renderer::effects::GpuDustParticle>,
     pub dust_spotlight: sh2_core::lighting::DustSpotlightParams,
     pub blood_system: sh2_core::effects::BloodEffectSystem,
+    /// Stage 4 Forest / Cemetery pond water surface simulation (`HH_Class_Water_90` `0x00297ce0`, `SH2-199`).
+    pub forest_water_sim: sh2_core::effects::ForestPondWaterSim,
     pub blood_item_scratch: Vec<sh2_core::effects::BloodQuadRenderItem>,
     pub blood_quad_scratch: Vec<sh2_renderer::effects::GpuBloodQuad>,
     pub jms_spot_man: sh2_renderer::light::JmsSpotManager,
@@ -141,6 +143,7 @@ pub(crate) struct AppState {
     pub last_fog_blow_tick: u64,
     pub last_dust_tick: u64,
     pub last_blood_tick: u64,
+    pub last_forest_water_tick: u64,
     pub menu_ctrl: AppMenuController,
     pub ingame_menus: crate::ingame_menus::InGameMenuState,
     /// Active campaign ending credits sequence (`EndingCreditsSequence`).

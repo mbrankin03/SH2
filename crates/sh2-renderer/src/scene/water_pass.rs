@@ -18,9 +18,13 @@ impl RenderContext {
         skeletal_meshes: &[SkeletalDrawItem],
         vis_filter: Option<&MapPartVisibilityFilter>,
     ) {
-        if !self
+        let any_water = self
             .lake_water_enabled
             .load(std::sync::atomic::Ordering::Relaxed)
+            || self
+                .forest_water_enabled
+                .load(std::sync::atomic::Ordering::Relaxed);
+        if !any_water
             || !self
                 .water_reflection_pass_enabled
                 .load(std::sync::atomic::Ordering::Relaxed)

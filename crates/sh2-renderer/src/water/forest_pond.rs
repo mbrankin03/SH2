@@ -1,0 +1,316 @@
+//! Stage 4 Forest / Cemetery pond water surface renderer (`SH2-199`).
+//!
+//! Renders the 52×34 `ForestPondWaterSim` wave grid (`SLUS_202.28` `Effect2/hh_class_water_90.c`
+//! `0x00297230`, `sh2pc.exe` `FUN_004d3470` `0x004d3470`) anchored at
+//! `(-16800.0, 3500.0, 2100.0)` mm with `300.0` mm spacing.
+
+use bytemuck::{Pod, Zeroable};
+use glam::Mat4;
+use sh2_core::effects::{
+    FOREST_WATER_AMBIENT_ALPHA, FOREST_WATER_AMBIENT_RGB, FOREST_WATER_DEFAULT_SPOTLIGHT_RGB,
+    FOREST_WATER_GRID_NX, FOREST_WATER_GRID_NZ, FOREST_WATER_GRID_SPACING_MM,
+    FOREST_WATER_LIGHT_ALPHA, FOREST_WATER_LIGHT_BASE_RGB, FOREST_WATER_LIGHT_DIR,
+    FOREST_WATER_ORIGIN_MM, FOREST_WATER_VERTEX_COUNT,
+};
+use wgpu::util::DeviceExt;
+
+/// GPU vertex for the 52×34 Stage 4 Forest Pond mesh (`HH_Class_Water_90` `0x00297230`).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Pod, Zeroable)]
+pub struct ForestWaterVertex {
+    /// Grid coordinates `(gx, gz)` with `gx in 0..52`, `gz in 0..34`.
+    pub grid_xy: [u32; 2],
+}
+
+/// GPU uniform block for Stage 4 Forest Pond water rendering (`HH_Class_Water_90` `0x00297230`).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Pod, Zeroable)]
+pub struct ForestWaterUniforms {
+    /// Active camera view-projection matrix.
+    pub view_proj: [[f32; 4]; 4],
+    /// `[origin_x, origin_y, origin_z, grid_spacing_mm]` (`[-16800, 3500, 2100, 300]`).
+    pub origin_spacing: [f32; 4],
+    /// `[cam_x, cam_y, cam_z, 1.0]` in PS2 world mm.
+    pub cam_pos: [f32; 4],
+    /// `[light_x, light_y, light_z, 0.0]` (`FOREST_WATER_LIGHT_DIR`).
+    pub light_dir: [f32; 4],
+    /// `[spotlight_r * 18, spotlight_g * 18, spotlight_b * 18, 50.0]` in PS2 0..255 units.
+    pub light_rgba: [f32; 4],
+    /// `[50.0, 50.0, 50.0, 40.0]` (`Ambient_Color` + `amb_alpha_109` in PS2 0..255 / 0..128 units).
+    pub ambient_rgba: [f32; 4],
+    /// `[fog_r, fog_g, fog_b, fog_strength]`.
+    pub fog_color: [f32; 4],
+    /// `[fog_near_mm, fog_far_mm, enable_water_reflections (0/1), reflection_strength]`.
+    pub params: [f32; 4],
+}
+
+impl Default for ForestWaterUniforms {
+    fn default() -> Self {
+        Self {
+            view_proj: Mat4::IDENTITY.to_cols_array_2d(),
+            origin_spacing: [
+                FOREST_WATER_ORIGIN_MM[0],
+                FOREST_WATER_ORIGIN_MM[1],
+                FOREST_WATER_ORIGIN_MM[2],
+                FOREST_WATER_GRID_SPACING_MM,
+            ],
+            cam_pos: [
+                FOREST_WATER_ORIGIN_MM[0],
+                FOREST_WATER_ORIGIN_MM[1] - 1_500.0,
+                FOREST_WATER_ORIGIN_MM[2],
+                1.0,
+            ],
+            light_dir: [
+                FOREST_WATER_LIGHT_DIR[0],
+                FOREST_WATER_LIGHT_DIR[1],
+                FOREST_WATER_LIGHT_DIR[2],
+                0.0,
+            ],
+            light_rgba: [
+                FOREST_WATER_DEFAULT_SPOTLIGHT_RGB[0] * FOREST_WATER_LIGHT_BASE_RGB[0],
+                FOREST_WATER_DEFAULT_SPOTLIGHT_RGB[1] * FOREST_WATER_LIGHT_BASE_RGB[1],
+                FOREST_WATER_DEFAULT_SPOTLIGHT_RGB[2] * FOREST_WATER_LIGHT_BASE_RGB[2],
+                FOREST_WATER_LIGHT_ALPHA,
+            ],
+            ambient_rgba: [
+                FOREST_WATER_AMBIENT_RGB[0],
+                FOREST_WATER_AMBIENT_RGB[1],
+                FOREST_WATER_AMBIENT_RGB[2],
+                FOREST_WATER_AMBIENT_ALPHA,
+            ],
+            fog_color: [70.0 / 255.0, 70.0 / 255.0, 70.0 / 255.0, 1.0],
+            params: [10_000.0, 17_635.0, 0.0, 0.75],
+        }
+    }
+}
+
+/// GPU pipeline & mesh buffers for the Stage 4 Forest Pond (`HH_Class_Water_90` `0x00297230`).
+pub struct ForestPondWaterPipeline {
+    pub pipeline: wgpu::RenderPipeline,
+    pub uniform_buffer: wgpu::Buffer,
+    pub grid_height_buffer: wgpu::Buffer,
+    pub bind_group: wgpu::BindGroup,
+    pub vertex_buffer: wgpu::Buffer,
+    pub index_buffer: wgpu::Buffer,
+    pub index_count: u32,
+}
+
+impl ForestPondWaterPipeline {
+    /// Creates the 52×34 Stage 4 Forest Pond pipeline sharing the planar reflection target from
+    /// [`super::LakeWaterPipeline`].
+    pub fn new(
+        device: &wgpu::Device,
+        hdr_format: wgpu::TextureFormat,
+        reflection_view: &wgpu::TextureView,
+    ) -> Self {
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("Stage 4 Forest Pond Water Shader"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("forest_pond.wgsl").into()),
+        });
+
+        let reflection_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("Forest Pond Reflection Sampler"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            address_mode_u: wgpu::AddressMode::ClampToEdge,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            ..Default::default()
+        });
+
+        let uniform_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("Forest Pond Water Uniforms"),
+            contents: bytemuck::bytes_of(&ForestWaterUniforms::default()),
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        });
+
+        let zero_heights = vec![0.0f32; FOREST_WATER_VERTEX_COUNT];
+        let grid_height_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("Forest Pond Water Height Buffer"),
+            contents: bytemuck::cast_slice(&zero_heights),
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+        });
+
+        let bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("Forest Pond Water Bind Group Layout"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::VERTEX,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Storage { read_only: true },
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 3,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
+        });
+
+        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("Forest Pond Water Bind Group"),
+            layout: &bind_group_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: uniform_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: grid_height_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(reflection_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::Sampler(&reflection_sampler),
+                },
+            ],
+        });
+
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("Forest Pond Water Pipeline Layout"),
+            bind_group_layouts: &[&bind_group_layout],
+            push_constant_ranges: &[],
+        });
+
+        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("Stage 4 Forest Pond Water Pipeline"),
+            layout: Some(&pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_main"),
+                compilation_options: Default::default(),
+                buffers: &[wgpu::VertexBufferLayout {
+                    array_stride: std::mem::size_of::<ForestWaterVertex>() as wgpu::BufferAddress,
+                    step_mode: wgpu::VertexStepMode::Vertex,
+                    attributes: &[wgpu::VertexAttribute {
+                        offset: 0,
+                        shader_location: 0,
+                        format: wgpu::VertexFormat::Uint32x2,
+                    }],
+                }],
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_main"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: hdr_format,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                front_face: wgpu::FrontFace::Ccw,
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: wgpu::TextureFormat::Depth32Float,
+                depth_write_enabled: false,
+                depth_compare: wgpu::CompareFunction::LessEqual,
+                stencil: wgpu::StencilState::default(),
+                bias: wgpu::DepthBiasState::default(),
+            }),
+            multisample: wgpu::MultisampleState::default(),
+            multiview: None,
+            cache: None,
+        });
+
+        // Build 52×34 vertex grid (`HH_Class_Water_90` `0x00297230`: 33 strips × 51 quads = 3366 tris).
+        let mut vertices = Vec::with_capacity(FOREST_WATER_VERTEX_COUNT);
+        for gz in 0..FOREST_WATER_GRID_NZ {
+            for gx in 0..FOREST_WATER_GRID_NX {
+                vertices.push(ForestWaterVertex {
+                    grid_xy: [gx as u32, gz as u32],
+                });
+            }
+        }
+        let mut indices =
+            Vec::with_capacity((FOREST_WATER_GRID_NX - 1) * (FOREST_WATER_GRID_NZ - 1) * 6);
+        for gz in 0..(FOREST_WATER_GRID_NZ - 1) {
+            for gx in 0..(FOREST_WATER_GRID_NX - 1) {
+                let i0 = (gx + gz * FOREST_WATER_GRID_NX) as u16;
+                let i1 = i0 + 1;
+                let i2 = i0 + FOREST_WATER_GRID_NX as u16;
+                let i3 = i2 + 1;
+                indices.extend_from_slice(&[i0, i2, i1, i1, i2, i3]);
+            }
+        }
+
+        let vertex_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("Forest Pond Water Vertex Buffer"),
+            contents: bytemuck::cast_slice(&vertices),
+            usage: wgpu::BufferUsages::VERTEX,
+        });
+        let index_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("Forest Pond Water Index Buffer"),
+            contents: bytemuck::cast_slice(&indices),
+            usage: wgpu::BufferUsages::INDEX,
+        });
+
+        Self {
+            pipeline,
+            uniform_buffer,
+            grid_height_buffer,
+            bind_group,
+            vertex_buffer,
+            index_buffer,
+            index_count: indices.len() as u32,
+        }
+    }
+
+    /// Uploads updated [`ForestWaterUniforms`] to the GPU.
+    pub fn update_uniforms(&self, queue: &wgpu::Queue, uniforms: &ForestWaterUniforms) {
+        queue.write_buffer(&self.uniform_buffer, 0, bytemuck::bytes_of(uniforms));
+    }
+
+    /// Uploads the 52×34 `ForestPondWaterSim` heightfield (`HH_Class_Water_90` `0x00297ce0`).
+    pub fn update_heights(&self, queue: &wgpu::Queue, heights_mm: &[f32]) {
+        if heights_mm.len() == FOREST_WATER_VERTEX_COUNT {
+            queue.write_buffer(
+                &self.grid_height_buffer,
+                0,
+                bytemuck::cast_slice(heights_mm),
+            );
+        }
+    }
+
+    /// Encodes the Stage 4 Forest Pond water draw call inside an active scene render pass.
+    pub fn draw<'a>(&'a self, rpass: &mut wgpu::RenderPass<'a>) {
+        rpass.set_pipeline(&self.pipeline);
+        rpass.set_bind_group(0, &self.bind_group, &[]);
+        rpass.set_vertex_buffer(0, self.vertex_buffer.slice(..));
+        rpass.set_index_buffer(self.index_buffer.slice(..), wgpu::IndexFormat::Uint16);
+        rpass.draw_indexed(0..self.index_count, 0, 0..1);
+    }
+}

@@ -1,0 +1,318 @@
+//! `.map` level geometry and `.mdl` model loading with SH2:EE and 4K HD override merging.
+
+use super::{find_case_insensitive, TextureLoader};
+use crate::error::AssetError;
+use std::fs;
+use std::path::Path;
+
+impl TextureLoader {
+    /// Loads a `.map` level geometry file from vanilla `data/` (merging shared `<area>.map` textures from `data/`)
+    /// without applying `sh2e/` or 4K AI Master texture overrides, for side-by-side Original PS2 vs 4K comparison.
+    pub fn load_vanilla_map(
+        &self,
+        relative_map_path: impl AsRef<Path>,
+        map_name: &str,
+    ) -> Result<crate::formats::map::MapFile, AssetError> {
+        let rel = relative_map_path.as_ref();
+        let clean_rel = rel
+            .strip_prefix("data")
+            .or_else(|_| rel.strip_prefix("sh2e"))
+            .unwrap_or(rel);
+
+        let data_map_path = self
+            .resolve_in_data(clean_rel)
+            .or_else(|| self.resolve_in_sh2e(clean_rel))
+            .ok_or_else(|| {
+                AssetError::Io(std::io::Error::new(
+                    std::io::ErrorKind::NotFound,
+                    format!("Vanilla map not found: {}", clean_rel.display()),
+                ))
+            })?;
+
+        let bytes = fs::read(&data_map_path)?;
+        let mut map = crate::formats::map::parse_map(&bytes, map_name)?;
+
+        if let Some(parent_dir) = clean_rel.parent() {
+            if let Some(area_name) = parent_dir.file_name().and_then(|s| s.to_str()) {
+                if !area_name.is_empty() {
+                    let shared_rel = parent_dir.join(format!("{area_name}.map"));
+                    if shared_rel != clean_rel {
+                        if let Some(data_shared) = self.resolve_in_data(&shared_rel) {
+                            let needed_tids = Self::referenced_material_tids(&map);
+                            if !needed_tids.is_empty() {
+                                self.merge_map_textures_from_path(
+                                    &data_shared,
+                                    Some(&needed_tids),
+                                    &mut map,
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Ok(map)
+    }
+
+    /// Loads a `.map` level geometry file with SH2:EE high-resolution texture pack (`sh2e/`)
+    /// and shared stage area texture bank merging (`<area>.map`), without applying 4K AI Master overrides.
+    pub fn load_sh2e_map(
+        &self,
+        relative_map_path: impl AsRef<Path>,
+        map_name: &str,
+    ) -> Result<crate::formats::map::MapFile, AssetError> {
+        let rel = relative_map_path.as_ref();
+        let clean_rel = rel
+            .strip_prefix("data")
+            .or_else(|_| rel.strip_prefix("sh2e"))
+            .unwrap_or(rel);
+
+        let sh2e_map_path = self.resolve_in_sh2e(clean_rel);
+        let data_map_path = self.resolve_in_data(clean_rel);
+
+        let mut mod_map: Option<crate::formats::map::MapFile> = None;
+        if let Some(ref vfs) = self.mod_vfs {
+            if let Some((mod_id, mod_bytes)) = vfs.read_mod_bytes(clean_rel) {
+                match crate::formats::map::parse_map(&mod_bytes, map_name) {
+                    Ok(parsed) => mod_map = Some(parsed),
+                    Err(err) => {
+                        tracing::warn!(
+                            "[ModVfs] Mod '{}' map override '{}' failed to parse ({}); falling back to vanilla",
+                            mod_id,
+                            clean_rel.display(),
+                            err
+                        );
+                    }
+                }
+            }
+        }
+
+        let mut map = if let Some(parsed) = mod_map {
+            parsed
+        } else {
+            let primary_path = sh2e_map_path
+                .as_ref()
+                .or(data_map_path.as_ref())
+                .ok_or_else(|| {
+                    AssetError::Io(std::io::Error::new(
+                        std::io::ErrorKind::NotFound,
+                        format!("Map not found: {}", clean_rel.display()),
+                    ))
+                })?;
+
+            let primary_bytes = fs::read(primary_path)?;
+            crate::formats::map::parse_map(&primary_bytes, map_name)?
+        };
+
+        // If both sh2e and vanilla data maps exist, ensure any missing or higher-res textures are merged
+        if let (Some(_), Some(ref van_path)) = (&sh2e_map_path, &data_map_path) {
+            let filter = if map.materials.is_empty() {
+                None
+            } else {
+                Some(Self::referenced_material_tids(&map))
+            };
+            self.merge_map_textures_from_path(van_path, filter.as_ref(), &mut map);
+        }
+
+        // Merge shared area texture bank `<area>.map` in the same directory (e.g. `bg/ob/ob.map` for `bg/ob/ob01.map`)
+        self.merge_shared_area_textures(clean_rel, &mut map);
+
+        Ok(map)
+    }
+
+    /// Loads a `.map` level geometry file with SH2:EE high-resolution texture pack interception,
+    /// shared stage area texture bank merging (`<area>.map`), and 4K AI Master overrides.
+    ///
+    /// # Interceptor Precedence
+    /// 1. Resolves the geometry and primary embedded textures from `sh2e/bg/.../*.map` first,
+    ///    falling back to `data/bg/.../*.map`.
+    /// 2. If both `sh2e/` and `data/` versions of the `.map` exist, compares every embedded texture
+    ///    by `texture_id` and keeps whichever texture has the higher pixel resolution (`width * height`).
+    /// 3. Automatically locates and merges the shared stage texture bank `<area>.map` in the same
+    ///    directory (e.g. `bg/ob/ob.map` for `bg/ob/ob01.map`, or `bg/rr/rr.map` for `bg/rr/rr21.map`),
+    ///    resolving shared area foliage, sign, and environment textures referenced by room materials.
+    /// 4. Applies 4K AI Master texture overrides from `ai_4k_dir/map/<tex_id>.dds` or `.zip` if present.
+    pub fn load_map_with_hd_overrides(
+        &self,
+        relative_map_path: impl AsRef<Path>,
+        map_name: &str,
+    ) -> Result<crate::formats::map::MapFile, AssetError> {
+        let mut map = self.load_sh2e_map(relative_map_path, map_name)?;
+        self.apply_4k_map_texture_overrides(&mut map);
+        Ok(map)
+    }
+
+    /// Loads a `.map` level geometry file according to the active enhancement mode (`SH2-108`):
+    ///
+    /// - `prefer_sh2ee == false`: Strict 1:1 Vanilla PS2/PC (`load_vanilla_map`, `data/` only).
+    /// - `prefer_sh2ee == true && !apply_4k`: SH2:EE revitalized `.map` geometry & textures (`load_sh2e_map`, `sh2e/`).
+    /// - `prefer_sh2ee == true && apply_4k`: SH2:EE `.map` + 4K AI Master texture overrides (`load_map_with_hd_overrides`).
+    pub fn load_map_for_enhancement(
+        &self,
+        relative_map_path: impl AsRef<Path>,
+        map_name: &str,
+        prefer_sh2ee: bool,
+        apply_4k: bool,
+    ) -> Result<crate::formats::map::MapFile, AssetError> {
+        if !prefer_sh2ee {
+            self.load_vanilla_map(relative_map_path, map_name)
+        } else if apply_4k {
+            self.load_map_with_hd_overrides(relative_map_path, map_name)
+        } else {
+            self.load_sh2e_map(relative_map_path, map_name)
+        }
+    }
+
+    fn referenced_material_tids(
+        target_map: &crate::formats::map::MapFile,
+    ) -> std::collections::HashSet<u32> {
+        target_map
+            .materials
+            .iter()
+            .map(|m| u32::from(m.texture_id))
+            .filter(|&tid| tid != 0)
+            .collect()
+    }
+
+    fn merge_map_textures_from_path(
+        &self,
+        path: &Path,
+        filter_tids: Option<&std::collections::HashSet<u32>>,
+        target_map: &mut crate::formats::map::MapFile,
+    ) {
+        if let Ok(bytes) = fs::read(path) {
+            if let Ok(donor_textures) =
+                crate::formats::map::parse_map_textures_only(&bytes, filter_tids)
+            {
+                for (tid, donor_tex) in donor_textures {
+                    match target_map.textures.get(&tid) {
+                        Some(existing)
+                            if existing.width.saturating_mul(existing.height)
+                                >= donor_tex.width.saturating_mul(donor_tex.height) => {}
+                        _ => {
+                            target_map.textures.insert(tid, donor_tex);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn merge_shared_area_textures(
+        &self,
+        clean_rel: &Path,
+        target_map: &mut crate::formats::map::MapFile,
+    ) {
+        let Some(parent_dir) = clean_rel.parent() else {
+            return;
+        };
+        let Some(area_name) = parent_dir.file_name().and_then(|s| s.to_str()) else {
+            return;
+        };
+        if area_name.is_empty() {
+            return;
+        }
+
+        let shared_rel = parent_dir.join(format!("{area_name}.map"));
+        if shared_rel == clean_rel {
+            return;
+        }
+
+        let needed_tids = Self::referenced_material_tids(target_map);
+        if needed_tids.is_empty() {
+            return;
+        }
+
+        if let Some(sh2e_shared) = self.resolve_in_sh2e(&shared_rel) {
+            self.merge_map_textures_from_path(&sh2e_shared, Some(&needed_tids), target_map);
+        }
+        if let Some(data_shared) = self.resolve_in_data(&shared_rel) {
+            self.merge_map_textures_from_path(&data_shared, Some(&needed_tids), target_map);
+        }
+    }
+
+    /// Loads a `.mdl` character/item model with SH2:EE high-resolution texture pack interception,
+    /// returning `(vanilla_model, optional_hd_override_model)` via `Arc` to avoid deep-cloning
+    /// `ModelFile` when a single mod or `sh2e/` override satisfies both slots (`SH2-181`).
+    pub fn load_model_with_hd_overrides(
+        &self,
+        relative_mdl_path: impl AsRef<Path>,
+    ) -> Result<
+        (
+            std::sync::Arc<crate::formats::mdls::ModelFile>,
+            Option<std::sync::Arc<crate::formats::mdls::ModelFile>>,
+        ),
+        AssetError,
+    > {
+        let rel = relative_mdl_path.as_ref();
+        // Strip leading "data/" or "sh2e/" if caller passed a prefixed relative path
+        let clean_rel = rel
+            .strip_prefix("data")
+            .or_else(|_| rel.strip_prefix("sh2e"))
+            .unwrap_or(rel);
+
+        if let Some(ref vfs) = self.mod_vfs {
+            if let Some((mod_id, bytes)) = vfs.read_mod_bytes(clean_rel) {
+                match crate::formats::mdls::parse_mdl(&bytes) {
+                    Ok(mod_mdl) => {
+                        let arc = std::sync::Arc::new(mod_mdl);
+                        return Ok((std::sync::Arc::clone(&arc), Some(arc)));
+                    }
+                    Err(err) => {
+                        tracing::warn!(
+                            "[ModVfs] Mod '{}' model '{}' failed to parse ({}); falling back to vanilla",
+                            mod_id,
+                            clean_rel.display(),
+                            err
+                        );
+                    }
+                }
+            }
+        }
+
+        let sh2e_mdl_path = self.sh2e_dir.as_ref().and_then(|sh2e| {
+            let cand = sh2e.join(clean_rel);
+            if cand.exists() {
+                Some(cand)
+            } else {
+                find_case_insensitive(sh2e, clean_rel)
+            }
+        });
+
+        let data_mdl_path = {
+            let cand = self.data_dir.join(clean_rel);
+            if cand.exists() {
+                Some(cand)
+            } else {
+                find_case_insensitive(&self.data_dir, clean_rel)
+            }
+        };
+
+        match (data_mdl_path, sh2e_mdl_path) {
+            (Some(van_p), Some(hd_p)) => {
+                let van_bytes = fs::read(&van_p)?;
+                let van_mdl = std::sync::Arc::new(crate::formats::mdls::parse_mdl(&van_bytes)?);
+                let hd_mdl = fs::read(&hd_p)
+                    .ok()
+                    .and_then(|b| crate::formats::mdls::parse_mdl(&b).ok())
+                    .map(std::sync::Arc::new);
+                Ok((van_mdl, hd_mdl))
+            }
+            (Some(van_p), None) => {
+                let van_bytes = fs::read(&van_p)?;
+                let van_mdl = std::sync::Arc::new(crate::formats::mdls::parse_mdl(&van_bytes)?);
+                Ok((van_mdl, None))
+            }
+            (None, Some(hd_p)) => {
+                let hd_bytes = fs::read(&hd_p)?;
+                let hd_mdl = std::sync::Arc::new(crate::formats::mdls::parse_mdl(&hd_bytes)?);
+                Ok((std::sync::Arc::clone(&hd_mdl), Some(hd_mdl)))
+            }
+            (None, None) => Err(AssetError::Io(std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                format!("Model not found: {}", rel.display()),
+            ))),
+        }
+    }
+}

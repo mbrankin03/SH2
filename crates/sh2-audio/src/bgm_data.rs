@@ -505,6 +505,9 @@ const BGM_SOUND_DATA_TOTAL_RECORDS: usize = 1_128;
 /// Packed little-endian `_SOUND_DATA` binary blob extracted 1:1 from `sh2pc.exe` (`0x8BC8C0`).
 const BGM_SOUND_DATA_BIN: &[u8] = include_bytes!("../data/bgm_sound_data.bin");
 
+const _: () =
+    assert!(BGM_SOUND_DATA_BIN.len() == BGM_SOUND_DATA_TOTAL_RECORDS * BGM_SOUND_DATA_RECORD_BYTES);
+
 /// Per-stage `(start_record, record_count)` ranges inside [`BGM_SOUND_DATA_BIN`] for stages `0..=58`.
 const STAGE_SOUND_DATA_RANGES: [(usize, usize); 59] = [
     (0, 2),     // stage 00

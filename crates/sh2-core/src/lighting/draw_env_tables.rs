@@ -30,6 +30,8 @@ const DRAW_ENV_TOTAL_RECORDS: usize = 97;
 /// Packed little-endian `DrawEnvData` binary blob extracted 1:1 from `SLUS_202.28`.
 const DRAW_ENV_TABLES_BIN: &[u8] = include_bytes!("../../data/draw_env_tables.bin");
 
+const _: () = assert!(DRAW_ENV_TABLES_BIN.len() == DRAW_ENV_TOTAL_RECORDS * DRAW_ENV_RECORD_BYTES);
+
 /// Stage metadata table: `(stage_code, elf_vaddr, record_start, record_len)` matching
 /// `SLUS_202.28` `GFW/sh2_DrawEnvData.c`.
 const STAGE_DRAW_ENV_META: [(&str, u32, usize, usize); 14] = [

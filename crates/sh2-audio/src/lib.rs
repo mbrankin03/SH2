@@ -37,8 +37,8 @@ pub use beta_audio_catalog::{
 };
 pub use bgm_data::{
     bgm_grid_cell, bgm_page_entry, bgm_room_id, find_bgm_file_by_load_id, stage_glb_crd,
-    BgmFileEntry, BgmPageEntry, SoundDataRecord, BGM_FILES, BGM_PAGES, STAGE_GLB_CRD,
-    STAGE_SOUND_DATA,
+    stage_sound_data, BgmFileEntry, BgmPageEntry, SoundDataRecord, BGM_FILES, BGM_PAGES,
+    STAGE_GLB_CRD, STAGE_SOUND_DATA,
 };
 pub use bgm_manager::{
     apply_music_box_volume_patch, bgm_ducking_mode_from_game_state, decode_bgm_layers_from_disk,

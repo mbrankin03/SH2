@@ -1,6 +1,7 @@
 # Ignore large binary dumps, disc images, and extracted directories
 *.iso
 *.bin
+!crates/*/data/*.bin
 *.BIN
 *.cue
 *.CUE

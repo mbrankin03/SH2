@@ -29,12 +29,15 @@ impl RenderContext {
             // (which otherwise sees `depth = 1.0` because water has `depth_write_enabled: false`, `SH2-168`).
             // Runs BEFORE `Skeletal Transparent Fringe Post-Depth-Fog Pass` so foreground character
             // hair tips (e.g. `ob01` / Rosewater Park) blend over the lake rather than behind it (`SH2-192`).
-            if self
+            let draw_lake = self
                 .lake_water_enabled
-                .load(std::sync::atomic::Ordering::Relaxed)
-            {
+                .load(std::sync::atomic::Ordering::Relaxed);
+            let draw_forest = self
+                .forest_water_enabled
+                .load(std::sync::atomic::Ordering::Relaxed);
+            if draw_lake || draw_forest {
                 let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: Some("Toluca Lake Water Post-Depth-Fog Pass"),
+                    label: Some("Water Surface Post-Depth-Fog Pass"),
                     color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                         view: &self.fog_color_view,
                         resolve_target: None,
@@ -54,7 +57,12 @@ impl RenderContext {
                     timestamp_writes: None,
                     occlusion_query_set: None,
                 });
-                self.water_pipeline.draw(&mut rpass);
+                if draw_lake {
+                    self.water_pipeline.draw(&mut rpass);
+                }
+                if draw_forest {
+                    self.forest_water_pipeline.draw(&mut rpass);
+                }
             }
 
             // Render semi-transparent skeletal hair/eyelash fringe (`1 <= alpha_u8 <= 254`,
@@ -125,6 +133,35 @@ impl RenderContext {
                 rpass.set_bind_group(0, &self.fog_particle_bind_group, &[]);
                 rpass.set_vertex_buffer(0, self.fog_particle_buffer.slice(0..byte_len));
                 rpass.draw(0..6, 0..particle_count);
+            }
+
+            // Render 1:1 fullscreen `fog_view_screen_fog` (`SLUS_202.28` `0x0016c1c0`,
+            // `Fog/fog.c:2635-2637`; `sh2pc.exe` `FUN_00487210` `0x00487210`,
+            // `sh2pc_00480000.c:5817-5819`, frontmost OT entry `0xffffffffffffffff`) AFTER
+            // Toluca Lake water, `TransparentFringeFogged` hair fringe, and 3D fog particles so
+            // opaque hair (`Opaque`/`TransparentCore`) and translucent hair (`TransparentFringeFogged`)
+            // receive identical screen-fog compositing (`SH2-197`).
+            if self
+                .screen_fog_active
+                .load(std::sync::atomic::Ordering::Relaxed)
+            {
+                let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("Screen Fog Overlay Pass (fog_view_screen_fog)"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &self.fog_color_view,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Load,
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                });
+                rpass.set_pipeline(&self.screen_fog_pipeline.pipeline);
+                rpass.set_bind_group(0, &self.screen_fog_bind_group, &[]);
+                rpass.draw(0..3, 0..1);
             }
         }
 

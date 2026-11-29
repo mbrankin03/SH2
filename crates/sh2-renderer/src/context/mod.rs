@@ -77,6 +77,7 @@ pub struct RenderContext {
     pub skeletal_pipeline: skeletal::SkeletalPipeline,
     pub debug_line_pipeline: pipeline::DebugLinePipeline,
     pub fog_pipeline: fog::FogComputePipeline,
+    pub screen_fog_pipeline: fog::ScreenFogPipeline,
     pub fog_particle_pipeline: fog::FogParticlePipeline,
     pub spotlight_shadow_pipeline: fog::SpotlightShadowPipeline,
     pub pcss_shadow_pipeline: shadow::PcssShadowPipeline,
@@ -85,6 +86,8 @@ pub struct RenderContext {
     pub lens_flare_pipeline: effects::LensFlarePipeline,
     pub spray_mist_pipeline: effects::SprayMistPipeline,
     pub water_pipeline: water::LakeWaterPipeline,
+    /// Stage 4 Forest / Cemetery pond water surface pipeline (`HH_Class_Water_90` `0x00297230`, `SH2-199`).
+    pub forest_water_pipeline: water::ForestPondWaterPipeline,
     pub mirror_pipeline: crate::mirror::PlanarMirrorPipeline,
     pub dust_pipeline: effects::DustParticlePipeline,
     pub billboard_fx_pipeline: effects::BillboardFxPipeline,
@@ -151,6 +154,7 @@ pub struct RenderContext {
     pub billboard_fx_bind_groups: [wgpu::BindGroup; effects::FX_TEXTURE_SLOT_COUNT],
     pub blood_bind_group: wgpu::BindGroup,
     pub fog_particle_bind_group: wgpu::BindGroup,
+    pub screen_fog_bind_group: wgpu::BindGroup,
     pub fog_bind_group: wgpu::BindGroup,
     pub post_bind_group_fog: wgpu::BindGroup,
     pub post_bind_group_direct: wgpu::BindGroup,
@@ -169,6 +173,8 @@ pub struct RenderContext {
     pub(crate) filter_retain_frozen: std::sync::atomic::AtomicBool,
 
     pub fog_particle_count: std::sync::atomic::AtomicU32,
+    /// Whether `fog_view_screen_fog` (`screen_fog_uv.w > 0.001`) is active for the current frame (`SH2-197`).
+    pub screen_fog_active: std::sync::atomic::AtomicBool,
     pub shadow_volume_vertex_count: std::sync::atomic::AtomicU32,
     pub drop_shadow_vertex_count: std::sync::atomic::AtomicU32,
     pub lens_flare_quad_count: std::sync::atomic::AtomicU32,
@@ -179,6 +185,8 @@ pub struct RenderContext {
     pub blood_subtractive_mode: std::sync::atomic::AtomicBool,
     pub pcss_enabled: std::sync::atomic::AtomicBool,
     pub lake_water_enabled: std::sync::atomic::AtomicBool,
+    /// True when the Stage 4 Forest / Cemetery pond (`HH_Class_Water_90` `0x00297ce0`, `SH2-199`) is active.
+    pub forest_water_enabled: std::sync::atomic::AtomicBool,
     pub water_reflection_pass_enabled: std::sync::atomic::AtomicBool,
     /// True when `ModernVolumetric` + `volumetric_light` + `density > 0.0` require the 512x512 god-ray shadow pass (`SH2-32`).
     pub volumetric_god_rays_enabled: std::sync::atomic::AtomicBool,

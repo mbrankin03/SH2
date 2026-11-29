@@ -85,6 +85,7 @@ impl RenderContext {
             &geometry_pipeline.bind_group_layout,
         );
         let fog_pipeline = fog::FogComputePipeline::new(&device);
+        let screen_fog_pipeline = fog::ScreenFogPipeline::new(&device, Self::HDR_FORMAT);
         let fog_particle_pipeline =
             fog::FogParticlePipeline::new(&device, Self::HDR_FORMAT, Self::DEPTH_FORMAT);
         let spotlight_shadow_pipeline =
@@ -113,6 +114,11 @@ impl RenderContext {
         let spray_mist_pipeline =
             effects::SprayMistPipeline::new(&device, Self::HDR_FORMAT, Self::DEPTH_FORMAT);
         let water_pipeline = crate::water::LakeWaterPipeline::new(&device, Self::HDR_FORMAT);
+        let forest_water_pipeline = crate::water::ForestPondWaterPipeline::new(
+            &device,
+            Self::HDR_FORMAT,
+            &water_pipeline.reflection_view,
+        );
         let mirror_pipeline = crate::mirror::PlanarMirrorPipeline::new(
             &device,
             &queue,
@@ -314,6 +320,25 @@ impl RenderContext {
                 wgpu::BindGroupEntry {
                     binding: 0,
                     resource: buffers.camera_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&textures.fog_noise_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::Sampler(&textures.fog_noise_sampler),
+                },
+            ],
+        });
+
+        let screen_fog_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("Screen Fog Bind Group"),
+            layout: &screen_fog_pipeline.bind_group_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: buffers.fog_buffer.as_entire_binding(),
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
@@ -548,6 +573,7 @@ impl RenderContext {
             skeletal_pipeline,
             debug_line_pipeline,
             fog_pipeline,
+            screen_fog_pipeline,
             fog_particle_pipeline,
             spotlight_shadow_pipeline,
             pcss_shadow_pipeline,
@@ -556,6 +582,7 @@ impl RenderContext {
             lens_flare_pipeline,
             spray_mist_pipeline,
             water_pipeline,
+            forest_water_pipeline,
             mirror_pipeline,
             dust_pipeline,
             billboard_fx_pipeline,
@@ -615,6 +642,7 @@ impl RenderContext {
             billboard_fx_bind_groups,
             blood_bind_group,
             fog_particle_bind_group,
+            screen_fog_bind_group,
             fog_bind_group,
             post_bind_group_fog,
             post_bind_group_direct,
@@ -627,6 +655,7 @@ impl RenderContext {
             gameplay_char_light_pool: std::sync::Mutex::new(None),
             filter_retain_frozen: std::sync::atomic::AtomicBool::new(false),
             fog_particle_count: std::sync::atomic::AtomicU32::new(0),
+            screen_fog_active: std::sync::atomic::AtomicBool::new(false),
             shadow_volume_vertex_count: std::sync::atomic::AtomicU32::new(0),
             drop_shadow_vertex_count: std::sync::atomic::AtomicU32::new(0),
             lens_flare_quad_count: std::sync::atomic::AtomicU32::new(0),
@@ -637,6 +666,7 @@ impl RenderContext {
             blood_subtractive_mode: std::sync::atomic::AtomicBool::new(true),
             pcss_enabled: std::sync::atomic::AtomicBool::new(false),
             lake_water_enabled: std::sync::atomic::AtomicBool::new(false),
+            forest_water_enabled: std::sync::atomic::AtomicBool::new(false),
             water_reflection_pass_enabled: std::sync::atomic::AtomicBool::new(false),
             volumetric_god_rays_enabled: std::sync::atomic::AtomicBool::new(false),
             soft_shadow_blur_enabled: std::sync::atomic::AtomicBool::new(true),

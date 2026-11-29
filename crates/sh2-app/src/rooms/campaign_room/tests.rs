@@ -1346,6 +1346,232 @@ fn test_sh2_198_layer4_angela_rendered_in_toluca_graveyard_offscreen_png() {
     }
 }
 
+/// Layer 3 & Layer 4 retail-asset test (`SH2-199`): loads retail Stage 4 shoreline tiles
+/// (`bg/ca/ca13.map` + `bg/ca/ca14.map`), renders the reeds overlooking the pond WITHOUT water vs.
+/// WITH `ForestPondWaterPipeline` (`HH_Class_Water_90` `0x00297ce0`) in both strict 1:1 Vanilla PS2
+/// mode and Native-Upgrade planar reflection mode, and writes PNG snapshots to `SH2_PREVIEW_OUT`.
+#[test]
+fn test_sh2_199_layer4_forest_shoreline_water_rendered_offscreen_png() {
+    use sh2_core::config::WorldTextureQuality;
+    use sh2_core::effects::{
+        ForestPondWaterSim, FOREST_WATER_DEFAULT_SPOTLIGHT_RGB, FOREST_WATER_LIGHT_ALPHA,
+        FOREST_WATER_LIGHT_BASE_RGB,
+    };
+    use sh2_renderer::water::ForestWaterUniforms;
+    use sh2_renderer::{MapDrawItem, RenderContext, RendererConfig};
+
+    let resolver = AssetPathResolver::resolve();
+    if !resolver.data_dir.join("bg/ca/ca13.map").exists()
+        || !resolver.data_dir.join("bg/ca/ca14.map").exists()
+    {
+        return;
+    }
+
+    let Some(ctx) = RenderContext::new_headless(RendererConfig {
+        width: 640,
+        height: 360,
+        enable_hdr: true,
+        enable_fog: true,
+        enable_post: true,
+    }) else {
+        return;
+    };
+
+    let ca13_map = crate::assets::load_map_for_quality_from_roots(
+        "bg/ca/ca13.map",
+        "ca13",
+        WorldTextureQuality::OriginalPs2,
+    )
+    .expect("load retail ca13.map");
+    let ca14_map = crate::assets::load_map_for_quality_from_roots(
+        "bg/ca/ca14.map",
+        "ca14",
+        WorldTextureQuality::OriginalPs2,
+    )
+    .expect("load retail ca14.map");
+    let ca13_assets = crate::assets::MapTierAssets::from_map(&ctx, ca13_map);
+    let ca14_assets = crate::assets::MapTierAssets::from_map(&ctx, ca14_map);
+
+    // Camera on the Stage 4 shoreline bank (`ca13.cld` floors `Y in [2511.7, 3201.8]`) overlooking
+    // the reeds and the `52×34` pond (`X in [-16800, -1500]`, `Z in [2100, 12000]`, water surface
+    // `Y = +3500.0 mm` PS2 Y-down).
+    let eye = glam::Vec3::new(-6_500.0, 2_000.0, 2_200.0);
+    let target = glam::Vec3::new(-9_000.0, 3_500.0, 6_500.0);
+    let view = glam::Mat4::look_at_rh(eye, target, glam::Vec3::NEG_Y);
+    let (proj, inv_proj) = ctx.perspective_projection(45.0_f32.to_radians(), 100.0, 45_000.0);
+    ctx.update_camera(proj * view, inv_proj, eye);
+
+    if let Some(env) = sh2_core::lighting::lookup_draw_env("CA", 13) {
+        ctx.set_room_clear_color(false, None);
+        let mut light_pool = sh2_renderer::light::CharacterLightPool::new();
+        let light = sh2_renderer::light::build_cutscene_light_uniforms(
+            &mut light_pool,
+            &sh2_renderer::light::CutsceneLightInput {
+                draw_env: Some(env),
+                demo_lights: &[],
+                ambient_tint: [1.0, 1.0, 1.0, 1.0],
+                base_amb_scale: 1.5,
+                is_dark_room: false,
+                cam_eye: eye,
+                actor_pos: target,
+                flashlight_suppressed: true,
+            },
+        );
+        ctx.update_spotlight(&light);
+    }
+
+    let fog_eval = sh2_core::fog::evaluate_room_fog_with_fixes(
+        &sh2_core::fog::RoomFogContext {
+            room_id: sh2_core::fog::R_FOREST_CEMETERY_ID,
+            ..Default::default()
+        },
+        false,
+    );
+    let fog_u = sh2_renderer::fog::FogUniforms::from_room_evaluation(
+        &fog_eval,
+        sh2_core::config::FogQuality::ClassicPs2,
+        false,
+    );
+    ctx.update_fog(&fog_u);
+
+    let readback_ldr = |ctx: &RenderContext| -> Vec<u8> {
+        let w = ctx.config.width;
+        let h = ctx.config.height;
+        let unpadded = w * 4;
+        let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+        let padded = unpadded.div_ceil(align) * align;
+        let staging = ctx.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("SH2-199 Readback Buffer"),
+            size: u64::from(padded) * u64::from(h),
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut enc = ctx
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("SH2-199 Readback Encoder"),
+            });
+        enc.copy_texture_to_buffer(
+            wgpu::ImageCopyTexture {
+                texture: &ctx.ldr_output_texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::ImageCopyBuffer {
+                buffer: &staging,
+                layout: wgpu::ImageDataLayout {
+                    offset: 0,
+                    bytes_per_row: Some(padded),
+                    rows_per_image: Some(h),
+                },
+            },
+            wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
+        );
+        ctx.queue.submit(std::iter::once(enc.finish()));
+        let slice = staging.slice(..);
+        let (tx, rx) = std::sync::mpsc::channel();
+        slice.map_async(wgpu::MapMode::Read, move |res| {
+            let _ = tx.send(res);
+        });
+        ctx.device.poll(wgpu::Maintain::Wait);
+        rx.recv().expect("map channel").expect("map ok");
+        let data = slice.get_mapped_range();
+        let mut out = Vec::with_capacity((w * h * 4) as usize);
+        for row in 0..h {
+            let start = (row * padded) as usize;
+            out.extend_from_slice(&data[start..start + unpadded as usize]);
+        }
+        drop(data);
+        staging.unmap();
+        out
+    };
+
+    let map_items = [
+        MapDrawItem::new(
+            ca13_assets.gpu_map.as_ref(),
+            Some(&ca13_assets.texture_bind_groups),
+        ),
+        MapDrawItem::new(
+            ca14_assets.gpu_map.as_ref(),
+            Some(&ca14_assets.texture_bind_groups),
+        ),
+    ];
+
+    // 1. Baseline WITHOUT water surface.
+    ctx.disable_forest_water();
+    ctx.render_scene_multi_map(&map_items, &[]);
+    let without_water = readback_ldr(&ctx);
+
+    // 2. Step `ForestPondWaterSim` 18 seconds so concentric ripples span the pond.
+    let mut water_sim = ForestPondWaterSim::new();
+    for _ in 0..(18 * 60) {
+        water_sim.step(1.0 / 60.0);
+    }
+    let spotlight_rgb = sh2_core::lighting::lookup_draw_env("CA", 13)
+        .map_or(FOREST_WATER_DEFAULT_SPOTLIGHT_RGB, |e| e.flashlight_color);
+    let water_uniforms = ForestWaterUniforms {
+        light_rgba: [
+            spotlight_rgb[0] * FOREST_WATER_LIGHT_BASE_RGB[0],
+            spotlight_rgb[1] * FOREST_WATER_LIGHT_BASE_RGB[1],
+            spotlight_rgb[2] * FOREST_WATER_LIGHT_BASE_RGB[2],
+            FOREST_WATER_LIGHT_ALPHA,
+        ],
+        fog_color: [
+            fog_u.fog_color[0],
+            fog_u.fog_color[1],
+            fog_u.fog_color[2],
+            fog_u.fog_color[3],
+        ],
+        params: [fog_u.fog_near, fog_u.fog_far, 0.0, 0.75],
+        ..ForestWaterUniforms::default()
+    };
+
+    // 2a. Strict 1:1 Vanilla PS2 mode (`enable_reflections = false`).
+    ctx.update_forest_water(water_uniforms, water_sim.heights_mm(), false);
+    ctx.render_scene_multi_map(&map_items, &[]);
+    let vanilla_water = readback_ldr(&ctx);
+
+    // 2b. Native-Upgrade planar reflection mode (`enable_reflections = true`).
+    ctx.update_forest_water(water_uniforms, water_sim.heights_mm(), true);
+    ctx.render_scene_multi_map(&map_items, &[]);
+    let enhanced_water = readback_ldr(&ctx);
+
+    if let Ok(out_dir) = std::env::var("SH2_PREVIEW_OUT") {
+        let dir = std::path::Path::new(&out_dir);
+        let _ = std::fs::create_dir_all(dir);
+        for (name, buf) in [
+            ("sh2_199_shoreline_before.png", &without_water),
+            ("sh2_199_shoreline_vanilla_ps2.png", &vanilla_water),
+            (
+                "sh2_199_shoreline_enhanced_reflections.png",
+                &enhanced_water,
+            ),
+        ] {
+            image::save_buffer(dir.join(name), buf, 640, 360, image::ColorType::Rgba8)
+                .expect("save SH2-199 shoreline PNG");
+        }
+    }
+
+    let changed_vanilla = without_water
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(vanilla_water.as_chunks::<4>().0.iter())
+        .filter(|(a, b)| {
+            a[0].abs_diff(b[0]) > 4 || a[1].abs_diff(b[1]) > 4 || a[2].abs_diff(b[2]) > 4
+        })
+        .count();
+    assert!(
+        changed_vanilla > 5_000,
+        "Stage 4 Forest Pond water must visibly cover the shoreline pond (changed_vanilla={changed_vanilla})"
+    );
+}
+
 /// SH2-200 Layer 4: Renders real retail Stage 4 Forest Trail (`bg/ca/ca19.map` + `bg/ca/ca20.map`
 /// at the barbed-wire fence spot `[-60819.81, 0.0, 0.0]`) with `CampaignStagePropCache` under both
 /// First Playthrough (`!flag(12)`) and NG+ (`flag(12)`), verifying the stacked log pile

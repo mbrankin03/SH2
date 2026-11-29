@@ -7,6 +7,10 @@
 //!   Renders a mirrored planar reflection pass across `y = water_height_mm` into `reflection_view`
 //!   and perturbs reflections/normals with interactive oar ripple rings driven by `BoatCheckEffect`.
 
+pub mod forest_pond;
+
+pub use forest_pond::{ForestPondWaterPipeline, ForestWaterUniforms, ForestWaterVertex};
+
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3};
 use sh2_core::boat::{BOAT_WATER_BASE_OFFSET_PC, BOAT_WORLD_SCALE_MM, WATER_GRID_SIZE};

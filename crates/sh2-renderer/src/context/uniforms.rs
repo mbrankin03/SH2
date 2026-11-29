@@ -241,6 +241,10 @@ impl RenderContext {
             && effective.density > 0.0;
         self.volumetric_god_rays_enabled
             .store(god_rays_active, std::sync::atomic::Ordering::Relaxed);
+        let screen_fog_active = effective.screen_fog_uv[3] > 0.001
+            && (effective.density * effective.fog_color[3]) > 1e-4;
+        self.screen_fog_active
+            .store(screen_fog_active, std::sync::atomic::Ordering::Relaxed);
         self.queue
             .write_buffer(&self.fog_buffer, 0, bytemuck::bytes_of(&effective));
     }
@@ -348,6 +352,25 @@ impl RenderContext {
                 wgpu::BindGroupEntry {
                     binding: 0,
                     resource: self.camera_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&self.fog_noise_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::Sampler(&self.fog_noise_sampler),
+                },
+            ],
+        });
+
+        self.screen_fog_bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("Screen Fog Bind Group"),
+            layout: &self.screen_fog_pipeline.bind_group_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: self.fog_buffer.as_entire_binding(),
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
@@ -519,6 +542,39 @@ impl RenderContext {
                     },
                 ],
             });
+    }
+
+    /// Enables and uploads Stage 4 Forest Pond water uniforms and heightfield (`HH_Class_Water_90`
+    /// `0x00297230`, `SH2-199`), populating `view_proj` and `cam_pos` from `last_camera_uniforms`.
+    pub fn update_forest_water(
+        &self,
+        mut uniforms: crate::water::ForestWaterUniforms,
+        heights_mm: &[f32],
+        enable_reflections: bool,
+    ) {
+        if let Ok(cam) = self.last_camera_uniforms.lock() {
+            uniforms.view_proj = cam.view_proj;
+            uniforms.cam_pos = cam.cam_pos;
+        }
+        uniforms.params[2] = if enable_reflections { 1.0 } else { 0.0 };
+        self.forest_water_pipeline
+            .update_uniforms(&self.queue, &uniforms);
+        self.forest_water_pipeline
+            .update_heights(&self.queue, heights_mm);
+        self.water_plane_height_mm.store(
+            uniforms.origin_spacing[1].to_bits(),
+            std::sync::atomic::Ordering::Relaxed,
+        );
+        self.forest_water_enabled
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+        self.water_reflection_pass_enabled
+            .store(enable_reflections, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Disables the Stage 4 Forest Pond water pass when outside `R_FOREST_CEMETERY` or culled.
+    pub fn disable_forest_water(&self) {
+        self.forest_water_enabled
+            .store(false, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// Compiles a ModelFile into a GpuSkeletalMesh.

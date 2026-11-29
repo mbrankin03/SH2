@@ -39,14 +39,24 @@ mb-u/<Discipline>/<JIRA-KEY>
 ### Rules of Engagement
 1. **No Monolithic Commits:** Code changes must be modular, highly cohesive, loosely coupled, and split across specialized crates (`crates/sh2-*`).
 2. **Never Commit Directly to `main`:** All work goes through feature branches and Pull Requests.
-3. **Workspace Isolation:** Subagents operate in isolated workspaces to prevent race conditions.
+3. **Workspace Isolation (`/swarm` & Parallel Agents):**
+   - When running `/swarm` from `/home/matthewb/Documents/SH2-Port`, spawn workers with `workspace: "inherit"` (avoiding clones of multi-GB prototype/retail ISOs while preserving local read access to `SLUS_202.28`, `sh2pc.exe`, and `docs/`).
+   - Coding workers must **never** share `/home/matthewb/dev/SH2` concurrently. Each coding worker creates an isolated Git worktree off `/home/matthewb/dev/SH2`:
+     ```bash
+     git -C /home/matthewb/dev/SH2 fetch origin main
+     git -C /home/matthewb/dev/SH2 worktree add /home/matthewb/dev/SH2-worktrees/<JIRA-KEY> -b mb-u/<Discipline>/<JIRA-KEY> origin/main
+     ln -s /home/matthewb/Documents/SH2-Port/Silent-Hill-2-Restless-Dreams_Win_EN_Full-Rip /home/matthewb/dev/SH2-worktrees/<JIRA-KEY>/Silent-Hill-2-Restless-Dreams_Win_EN_Full-Rip
+     ```
+   - After pushing the branch and opening/verifying the PR, remove the worktree (`git -C /home/matthewb/dev/SH2 worktree remove /home/matthewb/dev/SH2-worktrees/<JIRA-KEY>`) so `/home/matthewb/dev/SH2` stays clean on `main`.
 
 ---
 
 ## 4. Software Engineering & Code Quality Standards
 
-### Reverse-Engineering & Reference Ground-Truth Priority (CRITICAL)
-When implementing game mechanics, animations, physics, FSM logic, enemy AI, damage tables, or collision systems:
+### Reverse-Engineering & Zero-Guessing Ground-Truth Mandate (CRITICAL — 1:1 PARITY)
+**ABSOLUTE RULE — NEVER GUESS:** Never guess, invent, or infer constants, struct offsets, bitflags, `.cld`/`.map`/`.mdl` material IDs, attenuation curves, timing intervals, or state transitions from comments or intuition. Disassemble and verify against Team Silent's binaries and retail assets **before** writing code, and cite exact symbol names + hex addresses in `///` doc comments. Even on `native-upgrade` tickets, every interface to SH2 world/asset data (coordinate axes, `.cld` `Thru`/material semantics, bone anchors, distance bounds, event flags) must be verified 1:1 against `SLUS_202.28` / `sh2pc.exe`; if a parameter has no binary counterpart and is unspecified, ask Matthew rather than guessing.
+
+When implementing game mechanics, animations, physics, FSM logic, enemy AI, damage tables, audio, or collision systems:
 1. **Primary Ground Truth: PS2 Debug Prototype ISO (`SLUS_202.28`)**:
    - Located at `Silent Hill 2 (Jul 13, 2001 prototype)/SILENT_HILL_2__VW047_U1__V0_10/SILENT_HILL_2__VW047_U1__V0_10.iso`.
    - Contains 26,211 unstripped symbols from Team Silent (`PlayerDamageMotionNo`, `lower_hold`, `upper_hold`, `lower_damage`, `shBattleAttackByEnemyHug`, `en*Function`).

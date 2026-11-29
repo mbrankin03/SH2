@@ -53,6 +53,18 @@ Phase 7: Packaging, Android NDK & AYN Thor Deployment (`sh2-app`)
   - CRI AIX multi-channel / multi-stream container parser, demuxer, and stereo downmixer (`crates/sh2-assets/src/formats/aix.rs`).
   - Dedicated FMV audio sub-track and life cycle controls in `AudioEngine` allowing seamless independent streaming of paired ADX/AIX background music.
   - Interactive FMV Player HUD display for cutscene music tracks and live playback integration.
+- [x] **SH2-70: Alpha-Test Cutout & Two-Pass Transparent Foliage Rendering** (`sh2-renderer`, `sh2-assets`):
+  - Add WGSL alpha-test fragment discard (`out_alpha < 0.05`) in `GeometryPipeline` so tree branches, pine needles, and chain-link fences cut out cleanly without writing opaque bounding cards to the color/depth buffers.
+  - Render `BatchGroup::Opaque` before alpha-blended foliage/transparent passes.
+- [x] **SH2-71: Perspective Far Clip Plane (`z_far`) & Outdoor Vista Draw Distance Calibration** (`sh2-renderer`, `sh2-app`):
+  - Extend perspective camera `z_far` beyond `30000.0` (`150_000.0`) with `Depth32Float` so large outdoor stages (`ob01.map` Toluca Lake vista) do not frustum-clip distant mountain/shoreline shells.
+  - Align sky/background clear color and `FogComputePipeline` horizon blending so `depth == 1.0` sky pixels blend seamlessly into the Toluca Lake mist without dark clear-color banding.
+- [x] **SH2-72: Separate Decal & Transparent Pipelines with Depth Bias & Alpha Blending (Fix Glass/Decal Z-Fighting)** (`sh2-renderer`):
+  - Preserve `BatchGroup` (`Opaque`, `Decal`, `Transparent`) in `GpuMapBatch`.
+  - Add dedicated `decal_pipeline` (with slope-scale/constant `DepthBiasState`, `BlendState::ALPHA_BLENDING`, and `depth_write_enabled: false`) and `transparent_pipeline` to eliminate window glass and wall poster/sign flickering.
+- [x] **SH2-73: Fix Missing Level Textures on Room Transitions & Complete `.map` Material Texture Resolution** (`sh2-assets`, `sh2-app`):
+  - Rebuild `state.map_texture_bind_groups` whenever `state.active_test_room` switches in `sh2-app`.
+  - Automatically resolve and merge shared stage area texture banks (`<area>.map`, e.g. `bg/ob/ob.map` for `ob01.map`) in `TextureLoader::load_map_with_hd_overrides`, and support 16-byte alignment padding and uncompressed BGRA8 textures in `parse_textures_subfile` / `MapTexture::to_rgba`.
 - [ ] **[Bonus / Extended Graphics]** Native HDR Display Pipeline:
   - Configure swapchain presentation for wide-gamut / high-dynamic-range surfaces (`Rgba16Float` / `Rgb10a2Unorm` with PQ / ScRGB Linear).
   - Implement HDR-calibrated color grading and filmic tonemapping (preserving inky pitch blacks while raising high-nit peaks for flashlights, streetlamps, and emergency strobes).
@@ -67,9 +79,10 @@ Phase 7: Packaging, Android NDK & AYN Thor Deployment (`sh2-app`)
   - [x] **SH2-31: Authentic PS2 `.cam` Binary Parser & Volume Switching**
     - 128-byte `_VC_ROAD_DATA` record parser with sentinel values (`ofs_watch_hy`, `projection`, `tmp.chs.ofs_hy`).
     - Lookahead watch targeting (`vcSetWatchTgtXzPos`), screen framing (`vcAdjCamOfsAngByCharaInScreen`), and yaw limits (`vcCorrectCamMatAngForcibly`).
-  - [ ] **SH2-50: Automated Room Loader Hook & SH2:EE Override Resolution for `.cam` Files**
-    - Connect room lifecycle in `sh2-app` / `sh2-core` to auto-ingest `data/bg/<area>/<room>.cam` on door warps.
-    - Check and prioritize SH2:EE widescreen/high-framerate override `.cam` files in `sh2e/bg/<area>/<room>.cam`.
+  - [x] **SH2-50: Automated Room Loader Hook & SH2:EE Override Resolution for `.cam` Files**
+    - Connect room lifecycle in `sh2-app` / `sh2-core` to auto-ingest `data/bg/<area>/<room>.cam` (and `data/bg2/ma/<room>.cam` plus outdoor `<area>GB.cam` road volumes) on initial room spawn, stage changes, and door warps (`EventExecMove`).
+    - Check and prioritize SH2:EE widescreen/high-framerate override `.cam` files in `sh2e/bg/<area>/<room>.cam` (`sh2e/bg2/ma/<room>.cam`) before falling back to vanilla retail `.cam` files.
+    - Snap both `curr_snapshot` and `prev_snapshot` on `reset_to_player()` and `VC_RD_WARP_IN_F` / `VC_RD_WARP_OUT_F` volume cuts so 120–240 Hz sub-frame interpolation never smears across instant cuts.
   - [ ] **SH2-51: Authentic PS2 `LOCUS_CIRCLE` and `THROUGH_DOOR` Camera Algorithms**
     - Port `vcMakeIdealCamPosForLocusCircleCam` for circular tracking rails (spiral staircases, gazebos).
     - Port `THROUGH_DOOR` camera transition lerp when James transitions through doors.
@@ -79,6 +92,10 @@ Phase 7: Packaging, Android NDK & AYN Thor Deployment (`sh2-app`)
     - Seamless handoff between gameplay `.cam` volumes and FMV playback.
 - [ ] Port Main Scenario (*Letter from Silent Heaven*): James's inventory, state machines, and puzzles.
 - [ ] Port Sub-Scenario (*Born from a Wish*): Maria's Baldwin Mansion stages 53–58 from `prog_wish.c`.
+- [x] **SH2-63: In-Engine Real-Time 3D Cutscene Player (`.dds` script, `.cls` facial clusters & voice sync)**
+  - Parse all 130 retail `data/demo/<folder>/<name>.dds` and `data/demo2/<folder>/<name>.dds` cutscene scripts (`parse_demo_dds`, `dds_f16_to_f32`, `dds_rotation_to_interest`, `DemoDdsEvaluator`).
+  - Parse all 113 retail `.cls` facial morph cluster animation files (`parse_cls`, `ClsFile`, `ClsBlock`, `ClsTrack::evaluate_calc1`) and apply vertex displacements to high-LOD character `.mdl` facial cluster targets (`ModelFile::apply_cluster_weights_into` & `GpuSkeletalMesh::update_morphed_positions`).
+  - Complete 84-entry `DRAMA_DEMO_ANIM_INFO` table (`0x2ba080` PS2 / `0x88ed20` PC), light distance decay ramp (`DEMO_LIGHT_DECAY_RAMP`), `demo_fov_scale_for_demo_no`, and `DramaDemoPlayer` with `voice.afs` audio streaming, `.mes` subtitle windows, and `DramaDemoSkipLast` gameplay hand-off (`CharaSetPos`).
 - [ ] **SH2-47: Scripted Sequence System & Environmental Horror Triggers**
   - Implement spatial event trigger bounds (aabb / action walls `clActWallList_*`).
   - Create Stage Event State Machine (`EvRoomInit`, `EvAllTimeFunc`, `ev_s_step`, `ev_p_step`).

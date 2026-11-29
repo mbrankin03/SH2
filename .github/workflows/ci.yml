@@ -64,9 +64,11 @@ jobs:
           echo "Verifying embedded binary tables (include_bytes!)..."
           python3 scripts/verify_decomp_symbols.py
 
-      - name: PR Diff Parity Linter (AGENTS.md Layer 2)
+      - name: PR Diff Parity Linter & Symbol-Address Verifier (AGENTS.md Layer 2)
         if: runner.os == 'Linux' && github.event_name == 'pull_request'
-        run: python3 scripts/parity_check.py --base "origin/${{ github.base_ref }}"
+        run: |
+          python3 scripts/parity_check.py --base "origin/${{ github.base_ref }}"
+          python3 scripts/verify_decomp_symbols.py --diff-base "origin/${{ github.base_ref }}"
 
       - name: Feature-Flag & Release-Profile Checks
         if: runner.os == 'Linux'

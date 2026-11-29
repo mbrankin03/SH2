@@ -4,6 +4,7 @@
 
 mod core_suite {
     mod creature_anim_sync_test;
+    mod deterministic_replay_parity_test;
     mod event_engine_shapes_test;
     mod event_exec_pipeline_test;
     mod sh2_105_cutscene_fx_grading_test;

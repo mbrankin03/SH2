@@ -20,6 +20,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -59,6 +61,12 @@ jobs:
           ! cargo tree -p sh2-core -e normal --prefix none | grep -E '^(wgpu|winit|kira|gilrs|sh2-renderer|sh2-audio|sh2-ui|sh2-debug|sh2-app) '
           echo "Verifying sh2-assets crate boundaries (pure binary parsers only)..."
           ! cargo tree -p sh2-assets -e normal --prefix none | grep -E '^(wgpu|winit|kira|gilrs|sh2-core|sh2-renderer|sh2-audio|sh2-ui|sh2-debug|sh2-app) '
+          echo "Verifying embedded binary tables (include_bytes!)..."
+          python3 scripts/verify_decomp_symbols.py
+
+      - name: PR Diff Parity Linter (AGENTS.md Layer 2)
+        if: runner.os == 'Linux' && github.event_name == 'pull_request'
+        run: python3 scripts/parity_check.py --base "origin/${{ github.base_ref }}"
 
       - name: Feature-Flag & Release-Profile Checks
         if: runner.os == 'Linux'
@@ -75,7 +83,10 @@ jobs:
       - name: Clippy Linter
         run: cargo clippy --workspace --all-targets -- -D warnings
 
-      - name: Run Tests (cargo-nextest)
+      - name: Run Deterministic Parity & Replay-Hash Suite
+        run: cargo nextest run --workspace -E 'test(parity)' --status-level fail
+
+      - name: Run Full Workspace Test Suite (cargo-nextest)
         run: cargo nextest run --workspace --status-level fail --final-status-level slow
 
       - name: Run Doctests
@@ -87,6 +98,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Run cargo-audit on Cargo.lock
         uses: rustsec/audit-check@v2

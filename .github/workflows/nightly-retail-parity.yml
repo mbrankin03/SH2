@@ -37,6 +37,9 @@ jobs:
           rm -rf Silent-Hill-2-Restless-Dreams_Win_EN_Full-Rip
           ln -s "$RETAIL_DIR" Silent-Hill-2-Restless-Dreams_Win_EN_Full-Rip
 
+      - name: Verify Embedded Binary Tables & Decomp Symbol Citations
+        run: python3 scripts/verify_decomp_symbols.py
+
       - name: Run Full Retail-Asset Test Suite
         env:
           SH2_DATA: Silent-Hill-2-Restless-Dreams_Win_EN_Full-Rip/data

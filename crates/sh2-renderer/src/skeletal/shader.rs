@@ -130,10 +130,12 @@ fn vs_main(in: VertexInput) -> VertexOutput {
 const PS2_ALPHA_TEST_THRESHOLD: f32 = 0.5 / 255.0;
 const PS2_ALPHA_OPAQUE_THRESHOLD: f32 = 254.5 / 255.0;
 
-// Evaluates exact PS2 depth fog (`SLUS_202.28` `sh2gfw_Set_DepthFog` `0x00175df0`,
+// Evaluates exact PS2/PC depth fog (`SLUS_202.28` `sh2gfw_Set_DepthFog` `0x00175df0`,
 // `sh2_Model_MakeMatrixParams` `0x001281d0`, `MakeCalcPartPacket` `0x0012a130`;
-// `sh2pc.exe` `FUN_00503800` `0x00503800` `D3DRS_FOGENABLE = 1`) at a transparent
-// fragment's own `view_z` for post-depth-fog `TransparentFringeFogged` (`pass_mode == 3u`).
+// `sh2pc.exe` `FUN_00458b80` `0x00458b80`, `FUN_00503800` `0x00503800` `D3DRS_FOGENABLE = 1`)
+// at a transparent fragment's own `view_z` for post-depth-fog `TransparentFringeFogged`
+// (`pass_mode == 3u`), clamping to `[0.0, 1.0]` identically to `FogComputePipeline::eval_depth_curve`
+// (`SH2-194`, `SH2-197`) so distant hair fringe fades cleanly into fog instead of capping at `fog_max`.
 fn apply_skeletal_depth_fog(rgb: vec3<f32>, view_z: f32, env_tint_rgb: vec3<f32>) -> vec3<f32> {
     let effective_density = clamp(fog.density * fog.fog_color.a, 0.0, 2.0);
     if effective_density <= 1e-4 {
@@ -146,15 +148,15 @@ fn apply_skeletal_depth_fog(rgb: vec3<f32>, view_z: f32, env_tint_rgb: vec3<f32>
     if (fog.curve_type == 0u && fog.fog_near > 1e-4 && fog.fog_far > fog.fog_near + 1e-4) {
         let persp_fa = (fog.fog_far * fog.fog_near * (fog_min - fog_max)) / span;
         let persp_fb = (fog.fog_far * fog_max - fog.fog_near * fog_min) / span;
-        base_curve = clamp(persp_fa / max(view_z, 1e-4) + persp_fb, fog_min, fog_max);
+        base_curve = clamp(persp_fa / max(view_z, 1e-4) + persp_fb, 0.0, 1.0);
     } else {
         let linear_t = clamp((view_z - fog.fog_near) / span, 0.0, 1.0);
         if (fog.curve_type == 1u) {
-            base_curve = clamp(mix(fog_min, fog_max, 1.0 - exp(-3.0 * linear_t)), fog_min, fog_max);
+            base_curve = clamp(mix(fog_min, fog_max, 1.0 - exp(-3.0 * linear_t)), 0.0, 1.0);
         } else if (fog.curve_type == 2u) {
-            base_curve = clamp(mix(fog_min, fog_max, 1.0 - exp(-4.0 * linear_t * linear_t)), fog_min, fog_max);
+            base_curve = clamp(mix(fog_min, fog_max, 1.0 - exp(-4.0 * linear_t * linear_t)), 0.0, 1.0);
         } else {
-            base_curve = clamp(mix(fog_min, fog_max, linear_t), fog_min, fog_max);
+            base_curve = clamp(mix(fog_min, fog_max, linear_t), 0.0, 1.0);
         }
     }
     let fog_factor = clamp(base_curve * effective_density, 0.0, 1.0);

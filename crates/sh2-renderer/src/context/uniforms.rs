@@ -241,6 +241,10 @@ impl RenderContext {
             && effective.density > 0.0;
         self.volumetric_god_rays_enabled
             .store(god_rays_active, std::sync::atomic::Ordering::Relaxed);
+        let screen_fog_active = effective.screen_fog_uv[3] > 0.001
+            && (effective.density * effective.fog_color[3]) > 1e-4;
+        self.screen_fog_active
+            .store(screen_fog_active, std::sync::atomic::Ordering::Relaxed);
         self.queue
             .write_buffer(&self.fog_buffer, 0, bytemuck::bytes_of(&effective));
     }
@@ -348,6 +352,25 @@ impl RenderContext {
                 wgpu::BindGroupEntry {
                     binding: 0,
                     resource: self.camera_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&self.fog_noise_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::Sampler(&self.fog_noise_sampler),
+                },
+            ],
+        });
+
+        self.screen_fog_bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("Screen Fog Bind Group"),
+            layout: &self.screen_fog_pipeline.bind_group_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: self.fog_buffer.as_entire_binding(),
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,

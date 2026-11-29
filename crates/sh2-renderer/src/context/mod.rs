@@ -77,6 +77,7 @@ pub struct RenderContext {
     pub skeletal_pipeline: skeletal::SkeletalPipeline,
     pub debug_line_pipeline: pipeline::DebugLinePipeline,
     pub fog_pipeline: fog::FogComputePipeline,
+    pub screen_fog_pipeline: fog::ScreenFogPipeline,
     pub fog_particle_pipeline: fog::FogParticlePipeline,
     pub spotlight_shadow_pipeline: fog::SpotlightShadowPipeline,
     pub pcss_shadow_pipeline: shadow::PcssShadowPipeline,
@@ -153,6 +154,7 @@ pub struct RenderContext {
     pub billboard_fx_bind_groups: [wgpu::BindGroup; effects::FX_TEXTURE_SLOT_COUNT],
     pub blood_bind_group: wgpu::BindGroup,
     pub fog_particle_bind_group: wgpu::BindGroup,
+    pub screen_fog_bind_group: wgpu::BindGroup,
     pub fog_bind_group: wgpu::BindGroup,
     pub post_bind_group_fog: wgpu::BindGroup,
     pub post_bind_group_direct: wgpu::BindGroup,
@@ -171,6 +173,8 @@ pub struct RenderContext {
     pub(crate) filter_retain_frozen: std::sync::atomic::AtomicBool,
 
     pub fog_particle_count: std::sync::atomic::AtomicU32,
+    /// Whether `fog_view_screen_fog` (`screen_fog_uv.w > 0.001`) is active for the current frame (`SH2-197`).
+    pub screen_fog_active: std::sync::atomic::AtomicBool,
     pub shadow_volume_vertex_count: std::sync::atomic::AtomicU32,
     pub drop_shadow_vertex_count: std::sync::atomic::AtomicU32,
     pub lens_flare_quad_count: std::sync::atomic::AtomicU32,

@@ -9,13 +9,19 @@ use crate::assets::{
     find_map_file_for_room_for_quality, load_anm_file, load_map_for_quality_from_roots,
     ActiveDramaDemoSession, CharacterAsset, EnemyAssetCache, EnemyAssetSlot, MapTierAssets,
 };
+#[cfg(feature = "dev-tools")]
 use crate::rooms::audio_room::AudioDebugState;
-use crate::rooms::fmv_room::ActiveFmvSession;
+use crate::rooms::fmv_player::{ActiveFmvSession, FmvPlaybackState};
+#[cfg(feature = "dev-tools")]
 use crate::rooms::horror_triggers_room::HorrorTriggersRoomState;
+#[cfg(feature = "dev-tools")]
 use crate::rooms::inventory_room::InventoryDebugRoomState;
 use crate::rooms::loading_screen_room::LoadingScreenTestState;
+#[cfg(feature = "dev-tools")]
 use crate::rooms::puzzle_cutaway_room::PuzzleCutawayRoomState;
+#[cfg(feature = "dev-tools")]
 use crate::rooms::story_progression_room::StoryProgressionRoomState;
+#[cfg(feature = "dev-tools")]
 use crate::rooms::surface_sfx_room::SurfaceSfxRoomState;
 use sh2_app::gamepad::GilrsGamepadPoller;
 use sh2_app::AppMenuController;
@@ -23,6 +29,7 @@ use sh2_assets::formats::anm::AnimationFile;
 use sh2_audio::{AudioEngine, BgmEventFlags, BgmManager, MenuAudioBank, SePoolManager};
 use sh2_core::campaign::{CampaignOrchestrator, CampaignTickInput};
 use sh2_core::{FramePacer, SimulationCore};
+#[cfg(feature = "dev-tools")]
 use sh2_debug::{
     FmvVideoSource, FmvViewerState, GrappleViewerState, JamesAnmSource, ModelViewerState,
 };
@@ -35,6 +42,7 @@ use sh2_ui::{ButtonSpriteSheet, LoadingScreen, TextRasterizer};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ActiveMapSource {
     TestRoom(TestRoomKind),
+    #[cfg(feature = "dev-tools")]
     StoryCheckpoint(usize),
     Campaign,
 }
@@ -83,11 +91,17 @@ pub(crate) struct AppState {
     /// Deterministic RNG for `standalone_stage_audio` / `standalone_horror_triggers`.
     pub standalone_stage_rng: sh2_core::events::Sh2Rng,
     pub bgm_stage_override: Option<u32>,
+    #[cfg(feature = "dev-tools")]
     pub audio_debug: AudioDebugState,
+    #[cfg(feature = "dev-tools")]
     pub surface_sfx_room: SurfaceSfxRoomState,
+    #[cfg(feature = "dev-tools")]
     pub inventory_room: InventoryDebugRoomState,
+    #[cfg(feature = "dev-tools")]
     pub puzzle_cutaway_room: PuzzleCutawayRoomState,
+    #[cfg(feature = "dev-tools")]
     pub horror_triggers_room: HorrorTriggersRoomState,
+    #[cfg(feature = "dev-tools")]
     pub story_progression_room: StoryProgressionRoomState,
     pub loading_screen_test: LoadingScreenTestState,
     pub sim_core: SimulationCore,
@@ -103,7 +117,7 @@ pub(crate) struct AppState {
     pub character: Option<CharacterAsset>,
     pub maria: Option<CharacterAsset>,
     /// On-demand cache of James stage `.anm` files (`None` = attempted and missing on disk, `SH2-181`).
-    pub james_anm_cache: HashMap<JamesAnmSource, Option<AnimationFile>>,
+    pub james_anm_cache: HashMap<&'static str, Option<AnimationFile>>,
     pub active_maria: bool,
     pub active_test_room: TestRoomKind,
     /// Active session launch target (`Campaign` vs `TestRoom`, `SH2-112`).
@@ -161,15 +175,24 @@ pub(crate) struct AppState {
     pub key_guard_pressed: bool,
     pub combat_enemy_idx: usize,
     pub struggle_button_press_count: u32,
+    #[cfg(feature = "dev-tools")]
     pub model_viewer: ModelViewerState,
+    #[cfg(feature = "dev-tools")]
     pub grapple_viewer: GrappleViewerState,
+    #[cfg(feature = "dev-tools")]
     pub viewer_asset: Option<CharacterAsset>,
+    #[cfg(feature = "dev-tools")]
     pub loaded_viewer_model_idx: usize,
+    #[cfg(feature = "dev-tools")]
     pub loaded_viewer_anm_idx: usize,
     pub fmv_pipeline: FmvVideoPipeline,
+    pub fmv_playback: FmvPlaybackState,
+    #[cfg(feature = "dev-tools")]
     pub fmv_viewer: FmvViewerState,
     pub fmv_session: Option<ActiveFmvSession>,
+    #[cfg(feature = "dev-tools")]
     pub loaded_fmv_movie_idx: usize,
+    #[cfg(feature = "dev-tools")]
     pub loaded_fmv_source: FmvVideoSource,
     pub drama_demo_session: Option<ActiveDramaDemoSession>,
     pub selected_drama_demo_idx: usize,
@@ -197,6 +220,8 @@ pub(crate) struct AppState {
     /// Native-resolution CPU/GPU cutaway surface allocated on demand while a cutaway is active
     /// and dropped (`None`) when cutaways close or rooms transition (`SH2-175`).
     pub native_cutaway_surface: Option<crate::rooms::campaign_room::cutaway::NativeCutawaySurface>,
+    /// Bounded LRU cache of decoded cutaway `.tex` assets shared by Campaign mode (`SH2-175`).
+    pub cutaway_cache: crate::rooms::cutaway_cache::CutawayLruCache,
     pub last_menu_state_log: String,
     pub last_menu_revision: u64,
     pub active_audio_device: Option<String>,
@@ -204,10 +229,13 @@ pub(crate) struct AppState {
     pub debug_collision_overlay: bool,
     pub debug_camera_hud: bool,
     /// Toggleable Playtest Debug Overlay visibility (`F3` + Options, off by default; `SH2-201`).
+    #[cfg(feature = "dev-tools")]
     pub playtest_overlay: sh2_debug::PlaytestOverlayState,
     /// Lazy GPU surface for the Playtest Debug Overlay (`None` while disabled).
+    #[cfg(feature = "dev-tools")]
     pub playtest_overlay_surface: Option<crate::playtest_hud::PlaytestOverlaySurface>,
     /// Live `.fcl` `FogEnv` zone index and effective depth-fog near/far recorded per frame.
+    #[cfg(feature = "dev-tools")]
     pub active_fog_telemetry: crate::playtest_hud::ActiveFogTelemetry,
     pub skin_matrices_scratch: Vec<[[f32; 4]; 4]>,
     pub mirror_skin_matrices_scratch: Vec<[[f32; 4]; 4]>,
@@ -230,20 +258,28 @@ pub(crate) struct AppState {
 }
 
 impl AppState {
-    /// Lazy-loads a James stage `.anm` entry into [`Self::james_anm_cache`] on first demand
-    /// instead of loading all 15 `.anm` files eagerly at startup (`SH2-181`).
-    pub fn ensure_james_anm(&mut self, src: JamesAnmSource) -> Option<&AnimationFile> {
-        if src == JamesAnmSource::Basic {
+    /// Lazy-loads a James stage `.anm` entry by relative path into [`Self::james_anm_cache`]
+    /// on first demand instead of loading all 15 `.anm` files eagerly at startup (`SH2-181`).
+    pub fn ensure_james_anm_path(&mut self, rel_path: &'static str) -> Option<&AnimationFile> {
+        if rel_path == "chr/james/p_james.anm" {
             return self.character.as_ref().map(|c| &c.anm);
         }
-        if !self.james_anm_cache.contains_key(&src) {
+        if !self.james_anm_cache.contains_key(rel_path) {
             let loaded = self
                 .character
                 .as_ref()
-                .and_then(|c| load_anm_file(src.rel_path(), c.model.bone_count, &c.model.parents));
-            self.james_anm_cache.insert(src, loaded);
+                .and_then(|c| load_anm_file(rel_path, c.model.bone_count, &c.model.parents));
+            self.james_anm_cache.insert(rel_path, loaded);
         }
-        self.james_anm_cache.get(&src).and_then(|opt| opt.as_ref())
+        self.james_anm_cache
+            .get(rel_path)
+            .and_then(|opt| opt.as_ref())
+    }
+
+    /// Lazy-loads a James stage `.anm` entry from a [`JamesAnmSource`] (`dev-tools`).
+    #[cfg(feature = "dev-tools")]
+    pub fn ensure_james_anm(&mut self, src: JamesAnmSource) -> Option<&AnimationFile> {
+        self.ensure_james_anm_path(src.rel_path())
     }
 
     /// Returns an immutable reference to a loaded creature asset by its Bestiary ID (`1..=9`).
@@ -254,6 +290,7 @@ impl AppState {
 
     /// Ensures the creature asset for Bestiary ID (`1..=9`) is lazy-loaded at the active
     /// texture quality tier and returns a mutable reference (`SH2-181`).
+    #[cfg(feature = "dev-tools")]
     pub fn ensure_enemy_asset_mut(&mut self, creature_id: u32) -> Option<&mut CharacterAsset> {
         let slot = EnemyAssetSlot::from_creature_id(creature_id)?;
         self.enemy_assets
@@ -397,7 +434,9 @@ impl AppState {
     pub fn exit_room_to_menu(&mut self, target_phase: sh2_ui::menu::TitlePhase) {
         self.clear_held_gameplay_keys();
         self.ingame_menus.close_all();
+        #[cfg(feature = "dev-tools")]
         self.story_progression_room.cutaway_cache.clear();
+        self.cutaway_cache.clear();
         self.native_cutaway_surface = None;
         self.sh2ee_ty3_glb = None;
         self.sh2ee_mon_glb = None;
@@ -596,6 +635,7 @@ impl AppState {
                 self.gpu_map = assets.gpu_map;
                 self.map_texture_bind_groups = assets.texture_bind_groups;
             }
+            #[cfg(feature = "dev-tools")]
             ActiveMapSource::StoryCheckpoint(cp_idx) => {
                 let cp = &crate::rooms::combat_arena::story_progression_3d::STORY_3D_CHECKPOINTS
                     [cp_idx
@@ -646,9 +686,11 @@ impl AppState {
             .reload_textures_for_quality(&self.render_ctx, quality);
         self.campaign_stage_props
             .reload_textures_for_quality(&self.render_ctx, quality);
+        #[cfg(feature = "dev-tools")]
         if let Some(ref mut asset) = self.viewer_asset {
             asset.reload_textures_for_quality(&self.render_ctx, quality);
         }
+        #[cfg(feature = "dev-tools")]
         if let Some(ref mut asset) = self.inventory_room.item_3d_asset {
             asset.reload_textures_for_quality(&self.render_ctx, quality);
         }

@@ -56,14 +56,12 @@ pub(super) fn evaluate_player_skinning(
         } else {
             None
         };
-    let active_grapple_anm_src =
-        active_grapple_anm_overlay.and_then(sh2_debug::JamesAnmSource::from_rel_path);
-    if let Some(src) = active_grapple_anm_src {
-        let _ = state.ensure_james_anm(src);
+    if let Some(rel_path) = active_grapple_anm_overlay {
+        let _ = state.ensure_james_anm_path(rel_path);
     }
     let has_apart_stair_anm = grappling_enemy_id == Some(4)
         && state
-            .ensure_james_anm(sh2_debug::JamesAnmSource::ApartStair)
+            .ensure_james_anm_path("chr/james/jms_apart_stair.anm")
             .is_some();
 
     let auth_player_pos = state.sim_core.scenario.player_position;
@@ -82,8 +80,8 @@ pub(super) fn evaluate_player_skinning(
             .animation
             .evaluate_blended_cursor_at_alpha(alpha);
 
-        let active_anm = active_grapple_anm_src
-            .and_then(|src| state.james_anm_cache.get(&src))
+        let active_anm = active_grapple_anm_overlay
+            .and_then(|rel| state.james_anm_cache.get(rel))
             .and_then(|opt| opt.as_ref())
             .unwrap_or(&c.anm);
 

@@ -1,7 +1,7 @@
 //! Deterministic unit, retail-asset, and headless visual preview tests for unified Campaign
 //! `.mes` event messages and 2D cutaway overlays (`SH2-157`).
 
-use crate::rooms::story_progression_room::cutaway_cache::CutawayLruCache;
+use crate::rooms::cutaway_cache::CutawayLruCache;
 use std::path::PathBuf;
 
 use super::cutaway::{
@@ -12,7 +12,7 @@ use super::messages::{
     draw_campaign_message, load_mes_table, stage_mes_rel_path, CampaignMessageSource,
     CampaignMessageState, COMMON_MES_REL_PATH,
 };
-use crate::rooms::story_progression_room::hud_common::blit_cutaway_into_rasterizer;
+use crate::rooms::cutaway_blit::blit_cutaway_into_rasterizer;
 use sh2_assets::formats::mes::{DialogueMessage, MessageTable};
 use sh2_assets::{AssetPathResolver, CutawayTextureAsset, DecodedTexture};
 use sh2_core::campaign::{CampaignOrchestrator, CampaignPhase, CampaignTickInput};

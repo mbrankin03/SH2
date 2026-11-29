@@ -13,13 +13,17 @@ crate-type = ["lib", "cdylib"]
 name = "sh2-app"
 path = "src/main.rs"
 
+[features]
+default = ["dev-tools"]
+dev-tools = ["dep:sh2-debug"]
+
 [dependencies]
 sh2-core = { workspace = true }
 sh2-assets = { workspace = true }
 sh2-renderer = { workspace = true }
 sh2-audio = { workspace = true }
 sh2-ui = { workspace = true }
-sh2-debug = { workspace = true }
+sh2-debug = { workspace = true, optional = true }
 winit = { workspace = true }
 wgpu = { workspace = true }
 glam = { workspace = true }

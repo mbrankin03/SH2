@@ -8,6 +8,7 @@ mod cli;
 mod frame;
 mod ingame_menus;
 mod menu_events;
+#[cfg(feature = "dev-tools")]
 mod playtest_hud;
 mod rooms;
 mod state;
@@ -94,6 +95,7 @@ impl ApplicationHandler for SilentHillApp {
                                 ingame_menus::open_map_direct(state, false);
                                 return;
                             }
+                            #[cfg(feature = "dev-tools")]
                             winit::keyboard::KeyCode::F3 => {
                                 playtest_hud::toggle_playtest_overlay(state);
                                 return;
@@ -213,6 +215,7 @@ impl ApplicationHandler for SilentHillApp {
                 } else if state.menu_ctrl.in_game_active && state.ingame_menus.is_any_open() {
                     ingame_menus::handle_mouse_move(state, position.x as f32, position.y as f32);
                 }
+                #[cfg(feature = "dev-tools")]
                 if let Some((last_x, last_y)) = state.last_cursor_pos {
                     let dx = (position.x - last_x) as f32;
                     let dy = (position.y - last_y) as f32;
@@ -280,14 +283,17 @@ impl ApplicationHandler for SilentHillApp {
                         }
                     }
                 } else if state.menu_ctrl.in_game_active {
-                    let scroll = match delta {
-                        winit::event::MouseScrollDelta::LineDelta(_, y) => y * 150.0,
-                        winit::event::MouseScrollDelta::PixelDelta(pos) => pos.y as f32 * 1.5,
-                    };
-                    if state.active_test_room == TestRoomKind::ModelAndTextureViewer {
-                        state.model_viewer.camera.zoom(-scroll);
-                    } else if state.active_test_room == TestRoomKind::GrappleAnimationRoom {
-                        state.grapple_viewer.camera.zoom(-scroll);
+                    #[cfg(feature = "dev-tools")]
+                    {
+                        let scroll = match delta {
+                            winit::event::MouseScrollDelta::LineDelta(_, y) => y * 150.0,
+                            winit::event::MouseScrollDelta::PixelDelta(pos) => pos.y as f32 * 1.5,
+                        };
+                        if state.active_test_room == TestRoomKind::ModelAndTextureViewer {
+                            state.model_viewer.camera.zoom(-scroll);
+                        } else if state.active_test_room == TestRoomKind::GrappleAnimationRoom {
+                            state.grapple_viewer.camera.zoom(-scroll);
+                        }
                     }
                 }
             }

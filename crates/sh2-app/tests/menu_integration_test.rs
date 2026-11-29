@@ -556,6 +556,7 @@ fn test_options_debug_tab_and_loading_screen_selection() {
     let _ = std::fs::remove_dir_all(&test_dir);
 }
 
+#[cfg(feature = "dev-tools")]
 #[test]
 fn test_sh2_61_surface_sfx_test_room_8_material_pads_and_collision() {
     use sh2_app::synthetic_geometry::{

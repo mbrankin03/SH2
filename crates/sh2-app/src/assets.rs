@@ -5,9 +5,9 @@ mod character_textures;
 mod cutscene;
 mod enemies;
 
-pub(crate) use character::{
-    load_anm_file, load_character_asset, load_viewer_entry_asset, CharacterAsset,
-};
+#[cfg(feature = "dev-tools")]
+pub(crate) use character::load_viewer_entry_asset;
+pub(crate) use character::{load_anm_file, load_character_asset, CharacterAsset};
 pub(crate) use cutscene::{
     load_cutscene_voice_wav_for_source, open_drama_demo_session, ActiveDramaDemoSession,
 };
@@ -16,11 +16,21 @@ pub(crate) use enemies::{EnemyAssetCache, EnemyAssetSlot};
 use std::path::PathBuf;
 use std::sync::Arc;
 
+#[cfg(feature = "dev-tools")]
 use sh2_app::synthetic_geometry::{
     create_fallback_room_geometry, create_model_viewer_pedestal_geometry,
     create_surface_sfx_test_room_cld, create_surface_sfx_test_room_geometry,
     create_synthetic_fog_runway_geometry,
 };
+#[cfg(not(feature = "dev-tools"))]
+fn empty_fallback_map(name: &str) -> MapFile {
+    MapFile {
+        name: name.to_string(),
+        materials: Vec::new(),
+        textures: std::collections::HashMap::new(),
+        batches: Vec::new(),
+    }
+}
 use sh2_assets::formats::map::MapFile;
 use sh2_assets::formats::TextureLoader;
 use sh2_core::config::WorldTextureQuality;
@@ -54,6 +64,7 @@ pub(crate) fn find_cld_file_for_room(room: TestRoomKind) -> sh2_core::collision:
         }
     }
 
+    #[cfg(feature = "dev-tools")]
     if room == TestRoomKind::SurfaceSfxTestRoom {
         let cld = create_surface_sfx_test_room_cld();
         tracing::info!(
@@ -166,12 +177,11 @@ pub(crate) fn find_map_file_for_room_for_quality(
                 return (map, glam::Vec3::new(0.0, -100.0, -5000.0), 0.0, fog);
             }
             tracing::warn!("Failed to load ob01.map; using synthetic fog runway fallback");
-            (
-                create_synthetic_fog_runway_geometry(),
-                glam::Vec3::new(0.0, -100.0, 0.0),
-                0.0,
-                fog,
-            )
+            #[cfg(feature = "dev-tools")]
+            let fallback = create_synthetic_fog_runway_geometry();
+            #[cfg(not(feature = "dev-tools"))]
+            let fallback = empty_fallback_map("ob01_fallback");
+            (fallback, glam::Vec3::new(0.0, -100.0, 0.0), 0.0, fog)
         }
         TestRoomKind::RestroomStart => {
             let fog = fog_uniforms_for_room_id(sh2_core::fog::R_RESTROOM_START_ID);
@@ -190,8 +200,12 @@ pub(crate) fn find_map_file_for_room_for_quality(
                 );
             }
             tracing::warn!("Failed to load er01.map; using fallback room geometry");
+            #[cfg(feature = "dev-tools")]
+            let fallback = create_fallback_room_geometry();
+            #[cfg(not(feature = "dev-tools"))]
+            let fallback = empty_fallback_map("er01_fallback");
             (
-                create_fallback_room_geometry(),
+                fallback,
                 glam::Vec3::new(0.0, -800.0, 2000.0),
                 std::f32::consts::PI,
                 fog,
@@ -210,13 +224,18 @@ pub(crate) fn find_map_file_for_room_for_quality(
                 return (map, glam::Vec3::new(-100850.0, 0.0, -59400.0), 2.0, fog);
             }
             tracing::warn!("Failed to load rr21.map; using fallback room geometry");
+            #[cfg(feature = "dev-tools")]
+            let fallback = create_fallback_room_geometry();
+            #[cfg(not(feature = "dev-tools"))]
+            let fallback = empty_fallback_map("rr21_fallback");
             (
-                create_fallback_room_geometry(),
+                fallback,
                 glam::Vec3::new(0.0, -800.0, 2000.0),
                 std::f32::consts::PI,
                 fog,
             )
         }
+        #[cfg(feature = "dev-tools")]
         TestRoomKind::SyntheticFogRunway => {
             tracing::info!("Generated Synthetic Fog Runway with calibrated distance markers.");
             let fog = fog_uniforms_for_room_id(sh2_core::fog::R_FOREST_CEMETERY_ID);
@@ -227,6 +246,7 @@ pub(crate) fn find_map_file_for_room_for_quality(
                 fog,
             )
         }
+        #[cfg(feature = "dev-tools")]
         TestRoomKind::FallbackSandbox => {
             tracing::info!("Generated built-in Fallback Sandbox room.");
             let fog = fog_uniforms_for_room_id(0);
@@ -237,6 +257,7 @@ pub(crate) fn find_map_file_for_room_for_quality(
                 fog,
             )
         }
+        #[cfg(feature = "dev-tools")]
         TestRoomKind::ModelAndTextureViewer
         | TestRoomKind::FmvCutsceneViewer
         | TestRoomKind::LoadingScreenTest
@@ -253,6 +274,7 @@ pub(crate) fn find_map_file_for_room_for_quality(
                 fog,
             )
         }
+        #[cfg(feature = "dev-tools")]
         TestRoomKind::CombatArena | TestRoomKind::HorrorTriggersRoom => {
             tracing::info!(
                 "Generated Combat / Horror Testing Arena Stage ({:?}).",
@@ -267,6 +289,7 @@ pub(crate) fn find_map_file_for_room_for_quality(
                 fog,
             )
         }
+        #[cfg(feature = "dev-tools")]
         TestRoomKind::SurfaceSfxTestRoom => {
             tracing::info!(
                 "Generated 8-Material Surface Footstep & 3D SFX Attenuation Test Room (SH2-61)."
@@ -279,6 +302,11 @@ pub(crate) fn find_map_file_for_room_for_quality(
                 std::f32::consts::FRAC_PI_2,
                 fog,
             )
+        }
+        #[cfg(not(feature = "dev-tools"))]
+        _ => {
+            let fog = fog_uniforms_for_room_id(sh2_core::fog::R_RESTROOM_START_ID);
+            (empty_fallback_map("empty"), glam::Vec3::ZERO, 0.0, fog)
         }
     }
 }

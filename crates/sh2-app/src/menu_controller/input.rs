@@ -202,18 +202,34 @@ impl AppMenuController {
                         self.config_applied_pending = Some(self.options_menu.draft_config.clone());
                     }
                     if cue == OptionsSoundCue::LaunchFmvViewer {
-                        self.title_sm.selected_test_room =
-                            sh2_ui::menu::TestRoomKind::FmvCutsceneViewer;
-                        self.title_sm.launch_target = sh2_ui::menu::LaunchTarget::TestRoom(
-                            sh2_ui::menu::TestRoomKind::FmvCutsceneViewer,
-                        );
-                        self.title_sm.phase = TitlePhase::TransitionToGame;
-                        self.title_sm.start_fade_out();
-                        MenuSoundCue::GameStartTransition
+                        #[cfg(feature = "dev-tools")]
+                        {
+                            self.title_sm.selected_test_room =
+                                sh2_ui::menu::TestRoomKind::FmvCutsceneViewer;
+                            self.title_sm.launch_target = sh2_ui::menu::LaunchTarget::TestRoom(
+                                sh2_ui::menu::TestRoomKind::FmvCutsceneViewer,
+                            );
+                            self.title_sm.phase = TitlePhase::TransitionToGame;
+                            self.title_sm.start_fade_out();
+                            MenuSoundCue::GameStartTransition
+                        }
+                        #[cfg(not(feature = "dev-tools"))]
+                        {
+                            tracing::warn!("FMV Cutscene Viewer requires the 'dev-tools' feature.");
+                            MenuSoundCue::Cancel
+                        }
                     } else if cue == OptionsSoundCue::LaunchTestRooms {
-                        self.title_sm.phase = TitlePhase::TestRoomsSelect;
-                        self.title_sm.test_room_index = 0;
-                        MenuSoundCue::Confirm
+                        #[cfg(feature = "dev-tools")]
+                        {
+                            self.title_sm.phase = TitlePhase::TestRoomsSelect;
+                            self.title_sm.test_room_index = 0;
+                            MenuSoundCue::Confirm
+                        }
+                        #[cfg(not(feature = "dev-tools"))]
+                        {
+                            tracing::warn!("Test Rooms menu requires the 'dev-tools' feature.");
+                            MenuSoundCue::Cancel
+                        }
                     } else if cue == OptionsSoundCue::LaunchLoadingTest {
                         self.title_sm.selected_test_room =
                             sh2_ui::menu::TestRoomKind::LoadingScreenTest;
@@ -233,18 +249,34 @@ impl AppMenuController {
                         self.config_applied_pending = Some(self.options_menu.draft_config.clone());
                     }
                     if cue == OptionsSoundCue::LaunchFmvViewer {
-                        self.title_sm.selected_test_room =
-                            sh2_ui::menu::TestRoomKind::FmvCutsceneViewer;
-                        self.title_sm.launch_target = sh2_ui::menu::LaunchTarget::TestRoom(
-                            sh2_ui::menu::TestRoomKind::FmvCutsceneViewer,
-                        );
-                        self.title_sm.phase = TitlePhase::TransitionToGame;
-                        self.title_sm.start_fade_out();
-                        MenuSoundCue::GameStartTransition
+                        #[cfg(feature = "dev-tools")]
+                        {
+                            self.title_sm.selected_test_room =
+                                sh2_ui::menu::TestRoomKind::FmvCutsceneViewer;
+                            self.title_sm.launch_target = sh2_ui::menu::LaunchTarget::TestRoom(
+                                sh2_ui::menu::TestRoomKind::FmvCutsceneViewer,
+                            );
+                            self.title_sm.phase = TitlePhase::TransitionToGame;
+                            self.title_sm.start_fade_out();
+                            MenuSoundCue::GameStartTransition
+                        }
+                        #[cfg(not(feature = "dev-tools"))]
+                        {
+                            tracing::warn!("FMV Cutscene Viewer requires the 'dev-tools' feature.");
+                            MenuSoundCue::Cancel
+                        }
                     } else if cue == OptionsSoundCue::LaunchTestRooms {
-                        self.title_sm.phase = TitlePhase::TestRoomsSelect;
-                        self.title_sm.test_room_index = 0;
-                        MenuSoundCue::Confirm
+                        #[cfg(feature = "dev-tools")]
+                        {
+                            self.title_sm.phase = TitlePhase::TestRoomsSelect;
+                            self.title_sm.test_room_index = 0;
+                            MenuSoundCue::Confirm
+                        }
+                        #[cfg(not(feature = "dev-tools"))]
+                        {
+                            tracing::warn!("Test Rooms menu requires the 'dev-tools' feature.");
+                            MenuSoundCue::Cancel
+                        }
                     } else if cue == OptionsSoundCue::LaunchLoadingTest {
                         self.title_sm.selected_test_room =
                             sh2_ui::menu::TestRoomKind::LoadingScreenTest;
@@ -270,14 +302,22 @@ impl AppMenuController {
                         return MenuSoundCue::Confirm;
                     }
                     if self.options_menu.is_fmv_viewer_selected() {
-                        self.title_sm.selected_test_room =
-                            sh2_ui::menu::TestRoomKind::FmvCutsceneViewer;
-                        self.title_sm.launch_target = sh2_ui::menu::LaunchTarget::TestRoom(
-                            sh2_ui::menu::TestRoomKind::FmvCutsceneViewer,
-                        );
-                        self.title_sm.phase = TitlePhase::TransitionToGame;
-                        self.title_sm.start_fade_out();
-                        return MenuSoundCue::GameStartTransition;
+                        #[cfg(feature = "dev-tools")]
+                        {
+                            self.title_sm.selected_test_room =
+                                sh2_ui::menu::TestRoomKind::FmvCutsceneViewer;
+                            self.title_sm.launch_target = sh2_ui::menu::LaunchTarget::TestRoom(
+                                sh2_ui::menu::TestRoomKind::FmvCutsceneViewer,
+                            );
+                            self.title_sm.phase = TitlePhase::TransitionToGame;
+                            self.title_sm.start_fade_out();
+                            return MenuSoundCue::GameStartTransition;
+                        }
+                        #[cfg(not(feature = "dev-tools"))]
+                        {
+                            tracing::warn!("FMV Cutscene Viewer requires the 'dev-tools' feature.");
+                            return MenuSoundCue::Cancel;
+                        }
                     }
                     if self.options_menu.is_loading_test_selected() {
                         self.title_sm.selected_test_room =
@@ -290,9 +330,17 @@ impl AppMenuController {
                         return MenuSoundCue::GameStartTransition;
                     }
                     if self.options_menu.is_test_rooms_selected() {
-                        self.title_sm.phase = TitlePhase::TestRoomsSelect;
-                        self.title_sm.test_room_index = 0;
-                        return MenuSoundCue::Confirm;
+                        #[cfg(feature = "dev-tools")]
+                        {
+                            self.title_sm.phase = TitlePhase::TestRoomsSelect;
+                            self.title_sm.test_room_index = 0;
+                            return MenuSoundCue::Confirm;
+                        }
+                        #[cfg(not(feature = "dev-tools"))]
+                        {
+                            tracing::warn!("Test Rooms menu requires the 'dev-tools' feature.");
+                            return MenuSoundCue::Cancel;
+                        }
                     }
                     let (saved_cfg, cue) = self.options_menu.commit_changes();
                     self.rebuild_mod_vfs(&saved_cfg);

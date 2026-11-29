@@ -5,6 +5,7 @@ pub mod cli;
 pub mod gamepad;
 pub mod menu_controller;
 pub mod save_paths;
+#[cfg(feature = "dev-tools")]
 pub mod synthetic_geometry;
 
 pub use app::SilentHill2App;

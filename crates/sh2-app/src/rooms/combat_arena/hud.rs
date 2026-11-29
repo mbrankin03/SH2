@@ -27,11 +27,12 @@ pub(super) fn render_combat_arena_hud(
         .as_ref()
         .is_some_and(|s| s.player.locks_gameplay_input());
 
-    if !is_campaign
-        && state.debug_camera_hud
-        && !state.story_progression_room.modal_3d_open
-        && !cutscene_locked
-    {
+    #[cfg(feature = "dev-tools")]
+    let story_modal_open = state.story_progression_room.modal_3d_open;
+    #[cfg(not(feature = "dev-tools"))]
+    let story_modal_open = false;
+
+    if !is_campaign && state.debug_camera_hud && !story_modal_open && !cutscene_locked {
         render_camera_and_player_telemetry(state, yellow, green, cyan, white, muted);
 
         if state.active_test_room == TestRoomKind::CombatArena {
@@ -46,6 +47,7 @@ pub(super) fn render_combat_arena_hud(
             None
         };
 
+    #[cfg(feature = "dev-tools")]
     super::story_overlay::render_3d_story_overlay(state);
 
     state.finish_hud_overlay(encoder, surface_view);
@@ -107,13 +109,22 @@ fn render_camera_and_player_telemetry(
     let active_mode = state.sim_core.active_camera_mode();
     let active_rec = state.sim_core.camera.active_road_index;
     let mv_type = state.sim_core.camera.mv_type;
-    let cp = super::story_progression_3d::active_3d_checkpoint(state);
+    #[cfg(feature = "dev-tools")]
+    let room_label = {
+        let cp = super::story_progression_3d::active_3d_checkpoint(state);
+        if let Some((ref manifest, _)) = state.campaign_loaded_room {
+            format!("{} ({}.map)", manifest.stage_name, manifest.room_id)
+        } else if state.story_progression_room.checkpoint_3d_idx >= 2
+            || state.sim_core.scenario.current_room == cp.room_id
+        {
+            cp.room_display_label.to_string()
+        } else {
+            state.active_test_room.label().to_string()
+        }
+    };
+    #[cfg(not(feature = "dev-tools"))]
     let room_label = if let Some((ref manifest, _)) = state.campaign_loaded_room {
         format!("{} ({}.map)", manifest.stage_name, manifest.room_id)
-    } else if state.story_progression_room.checkpoint_3d_idx >= 2
-        || state.sim_core.scenario.current_room == cp.room_id
-    {
-        cp.room_display_label.to_string()
     } else {
         state.active_test_room.label().to_string()
     };
@@ -446,23 +457,29 @@ fn render_cutscene_borders_and_telemetry(
                 .map(|s| s.replace('\x0C', "\n"))
                 .unwrap_or_else(|| format!("[Subtitle #{}]", msg_id))
         });
-    } else if !is_campaign && !state.story_progression_room.modal_3d_open {
-        let demo_entry =
-            &DRAMA_DEMO_CATALOG[state.selected_drama_demo_idx % DRAMA_DEMO_CATALOG.len()];
-        state.menu_rasterizer.draw_text(
-            &format!(
-                "[3D CUTSCENE READY [{}/{}]: {} (demo_no={}) — Press [G] to Play, [, / .] to Cycle]",
-                state.selected_drama_demo_idx + 1,
-                DRAMA_DEMO_CATALOG.len(),
-                demo_entry.title,
-                demo_entry.demo_no
-            ),
-            20,
-            612,
-            1,
-            muted,
-            true,
-        );
+    } else {
+        #[cfg(feature = "dev-tools")]
+        let story_modal_open = state.story_progression_room.modal_3d_open;
+        #[cfg(not(feature = "dev-tools"))]
+        let story_modal_open = false;
+        if !is_campaign && !story_modal_open {
+            let demo_entry =
+                &DRAMA_DEMO_CATALOG[state.selected_drama_demo_idx % DRAMA_DEMO_CATALOG.len()];
+            state.menu_rasterizer.draw_text(
+                &format!(
+                    "[3D CUTSCENE READY [{}/{}]: {} (demo_no={}) — Press [G] to Play, [, / .] to Cycle]",
+                    state.selected_drama_demo_idx + 1,
+                    DRAMA_DEMO_CATALOG.len(),
+                    demo_entry.title,
+                    demo_entry.demo_no
+                ),
+                20,
+                612,
+                1,
+                muted,
+                true,
+            );
+        }
     }
     None
 }

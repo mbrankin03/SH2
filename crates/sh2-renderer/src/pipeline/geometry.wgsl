@@ -67,6 +67,11 @@ fn vs_main(in: VertexInput) -> VertexOutput {
     return out;
 }
 
+// `native-upgrade` PBR tuning constants (strictly inactive in Vanilla PS2 / SH2:EE where
+// `default_normal_view` binds `[128, 128, 255, 255]` and `has_pbr_normal == false`).
+const PBR_WORLD_NORMAL_XY_SCALE: f32 = 1.5;
+const PBR_WORLD_SPEC_STRENGTH: f32 = 0.65;
+
 // Screen-space cotangent frame (`dpdx`/`dpdy`) tangent-space normal perturbation for optional
 // 4K PBR normal+roughness packs (`WorldTextureQuality::Ai4kMaster` / `Ai4kNeuralPbr`).
 // Inactive in strict 1:1 Vanilla PS2 / SH2:EE (which bind the 1x1 neutral `[128,128,255,255]` map).
@@ -88,8 +93,8 @@ fn perturb_normal_cotangent(
     }
     let invmax = inverseSqrt(invmax_sq);
     let tn = normalize(vec3<f32>(
-        (n_rgb.x * 2.0 - 1.0) * 2.5,
-        (n_rgb.y * 2.0 - 1.0) * 2.5,
+        (n_rgb.x * 2.0 - 1.0) * PBR_WORLD_NORMAL_XY_SCALE,
+        (n_rgb.y * 2.0 - 1.0) * PBR_WORLD_NORMAL_XY_SCALE,
         max(n_rgb.z * 2.0 - 1.0, 0.05),
     ));
     return normalize(t * (invmax * tn.x) + b * (invmax * tn.y) + geom_norm * tn.z);
@@ -242,10 +247,10 @@ fn shade_geometry_fragment(in: VertexOutput) -> vec4<f32> {
         }
         var pbr_spec = vec3<f32>(0.0, 0.0, 0.0);
         if (has_pbr_normal && in.shader_mode != 0u && in.shader_mode != 3u) {
-            let smoothness = clamp(1.0 - n_sample.a, 0.05, 0.92);
+            let smoothness = clamp(1.0 - n_sample.a, 0.0, 0.90);
             let shininess = mix(10.0, 96.0, smoothness * smoothness);
-            let fresnel = 1.0 + 0.65 * pow(1.0 - max(dot(norm, view_dir), 0.0), 3.0);
-            let spec_weight = 0.85 * smoothness * smoothness * fresnel;
+            let fresnel = 1.0 + 0.5 * pow(1.0 - max(dot(norm, view_dir), 0.0), 3.0);
+            let spec_weight = PBR_WORLD_SPEC_STRENGTH * smoothness * smoothness * fresnel;
             let h_vec = -l_dir + view_dir;
             let h_len = length(h_vec);
             let half_dir = select(view_dir, h_vec / h_len, h_len > 1e-4);

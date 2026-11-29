@@ -25,7 +25,7 @@ use sh2_core::config::WorldTextureQuality;
 use sh2_core::world::{OutdoorArea, TileStreamingPlan};
 
 use crate::context::{
-    prepare_map_texture_cpu_owned, prepare_mipmapped_texture_cpu_owned, PreparedGpuTexture,
+    prepare_map_texture_cpu_owned, prepare_normal_roughness_texture_cpu_owned, PreparedGpuTexture,
     RenderContext,
 };
 use crate::gpu_map::GpuMap;
@@ -493,7 +493,7 @@ fn process_load_job(job: LoadJob) -> LoadedTile {
                         loader
                             .load_4k_normal_map_for_mode(tid, prefer_neural)
                             .map(|n| {
-                                prepare_mipmapped_texture_cpu_owned(
+                                prepare_normal_roughness_texture_cpu_owned(
                                     n.width as u32,
                                     n.height as u32,
                                     n.rgba,

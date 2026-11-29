@@ -24,8 +24,10 @@ mod shader_validation_tests;
 
 pub use blitter::SurfaceBlitter;
 pub use context::{
-    prepare_map_texture_cpu, prepare_map_texture_cpu_owned, prepare_mipmapped_texture_cpu,
-    prepare_mipmapped_texture_cpu_owned, PreparedGpuTexture, RenderContext, RendererConfig,
+    generate_normal_roughness_mipmap_chain_rgba, prepare_map_texture_cpu,
+    prepare_map_texture_cpu_owned, prepare_mipmapped_texture_cpu,
+    prepare_mipmapped_texture_cpu_owned, prepare_normal_roughness_texture_cpu,
+    prepare_normal_roughness_texture_cpu_owned, PreparedGpuTexture, RenderContext, RendererConfig,
     SkeletalDrawItem,
 };
 pub use fmv::{FmvUniforms, FmvVideoPipeline, GpuYuvVideoSurface};

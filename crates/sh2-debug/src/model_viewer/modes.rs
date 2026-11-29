@@ -75,10 +75,12 @@ impl ViewerRenderMode {
     }
 }
 
-/// Texture source comparison selector (4K AI Master 2048x2048 vs SH2:EE HD vs Vanilla PS2/PC).
+/// Texture source comparison selector (4K Neural PBR / 4K Sobel / SH2:EE HD / Vanilla PS2/PC).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum TextureSourceMode {
-    /// Prefer 4K AI Master (2048x2048) replacement textures from `mods/sh2_4k_textures`.
+    /// Prefer 4K AI Master albedo + Colab Marigold v1.1 Neural PBR normal+roughness maps.
+    Ai4kNeuralPbr,
+    /// Prefer 4K AI Master (2048x2048) replacement textures + Sobel normal maps from `mods/sh2_4k_textures`.
     #[default]
     Ai4kMaster,
     /// Prefer SH2:EE HD (`sh2e/chr/`) or 2x enhanced replacement textures.
@@ -88,27 +90,29 @@ pub enum TextureSourceMode {
 }
 
 impl TextureSourceMode {
-    /// Cycles through `Ai4kMaster -> VanillaPs2 -> EnhancedHd -> Ai4kMaster`.
+    /// Cycles through `Ai4kNeuralPbr -> Ai4kMaster -> VanillaPs2 -> EnhancedHd -> Ai4kNeuralPbr`.
     pub const fn toggle(self) -> Self {
         match self {
+            Self::Ai4kNeuralPbr => Self::Ai4kMaster,
             Self::Ai4kMaster => Self::VanillaPs2,
             Self::VanillaPs2 => Self::EnhancedHd,
-            Self::EnhancedHd => Self::Ai4kMaster,
+            Self::EnhancedHd => Self::Ai4kNeuralPbr,
         }
     }
 
     /// Toggles directly between `4K AI Master (2048x2048)` and `Vanilla PS2 (512x512)`.
     pub const fn toggle_4k_vanilla(self) -> Self {
         match self {
-            Self::Ai4kMaster => Self::VanillaPs2,
-            Self::VanillaPs2 | Self::EnhancedHd => Self::Ai4kMaster,
+            Self::Ai4kNeuralPbr | Self::Ai4kMaster => Self::VanillaPs2,
+            Self::VanillaPs2 | Self::EnhancedHd => Self::Ai4kNeuralPbr,
         }
     }
 
     /// Human-readable label for the viewer HUD.
     pub const fn label(&self) -> &'static str {
         match self {
-            Self::Ai4kMaster => "4K AI MASTER (2048x2048 MOD PACK)",
+            Self::Ai4kNeuralPbr => "4K AI MASTER + NEURAL PBR (COLAB)",
+            Self::Ai4kMaster => "4K AI MASTER (SOBEL PBR)",
             Self::EnhancedHd => "SH2:EE HD TEXTURES (ENHANCED)",
             Self::VanillaPs2 => "VANILLA PS2/PC TEXTURES (512x512 ORIGINAL)",
         }

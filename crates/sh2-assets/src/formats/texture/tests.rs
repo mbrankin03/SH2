@@ -109,9 +109,11 @@ fn test_load_4k_texture_overrides_from_generated_pack() {
     assert_eq!(chr_tex.width, 2048);
     assert_eq!(chr_tex.height, 2048);
 
-    // Verify direct zero-copy reading from the modular ZIP64 archive (`mods/sh2_4k_textures/sh2_4k_textures.zip`)
+    // Verify direct reading from the modular DEFLATE/ZIP64 archive (`sh2_4k_albedo.zip` or legacy `sh2_4k_textures.zip`)
     let zip_path = if pack_dir.is_file() {
         pack_dir.clone()
+    } else if pack_dir.join("sh2_4k_albedo.zip").is_file() {
+        pack_dir.join("sh2_4k_albedo.zip")
     } else {
         pack_dir.join("sh2_4k_textures.zip")
     };
@@ -120,13 +122,13 @@ fn test_load_4k_texture_overrides_from_generated_pack() {
             TextureLoader::with_4k_dir(&resolver.data_dir, None::<&Path>, Some(&zip_path));
         let zip_map_tex = zip_loader
             .load_4k_map_texture_override(1850)
-            .expect("Expected 4K map texture 1850 from sh2_4k_textures.zip");
+            .expect("Expected 4K map texture 1850 from 4K albedo zip");
         assert_eq!(zip_map_tex.width, 2048);
         assert_eq!(zip_map_tex.height, 2048);
 
         let zip_chr_tex = zip_loader
             .load_4k_chr_texture_override(1260)
-            .expect("Expected 4K character texture 1260 (Angela) from sh2_4k_textures.zip");
+            .expect("Expected 4K character texture 1260 (Angela) from 4K albedo zip");
         assert_eq!(zip_chr_tex.width, 2048);
         assert_eq!(zip_chr_tex.height, 2048);
     }
@@ -138,6 +140,19 @@ fn test_load_4k_texture_overrides_from_generated_pack() {
             auto_loader.ai_4k_dir().is_some(),
             "Expected TextureLoader::new to auto-resolve mods/sh2_4k_textures"
         );
+        if let (Some(sobel), Some(neural)) = (
+            auto_loader.load_4k_normal_map_for_mode(3332, false),
+            auto_loader.load_4k_normal_map_for_mode(3332, true),
+        ) {
+            assert_eq!((sobel.width, sobel.height), (2048, 2048));
+            assert_eq!((neural.width, neural.height), (2048, 2048));
+            if resolver.resolve_4k_neural_pbr_pack_dir().is_some() {
+                assert_ne!(
+                    sobel.rgba, neural.rgba,
+                    "Neural PBR pack must resolve distinct normal+roughness bytes from Sobel pack"
+                );
+            }
+        }
         let er01_map = auto_loader
             .load_map_with_hd_overrides("bg/er/er01.map", "er01")
             .expect("Should load er01.map with 4K overrides");

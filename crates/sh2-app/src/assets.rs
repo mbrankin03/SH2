@@ -423,7 +423,7 @@ pub(crate) fn build_map_texture_bind_groups_for_quality(
                         let normal = pbr_loader_ref
                             .and_then(|tl| tl.load_4k_normal_map_for_mode(tex_id, prefer_neural))
                             .map(|n| {
-                                sh2_renderer::prepare_mipmapped_texture_cpu_owned(
+                                sh2_renderer::prepare_normal_roughness_texture_cpu_owned(
                                     n.width as u32,
                                     n.height as u32,
                                     n.rgba,

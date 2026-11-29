@@ -12,8 +12,10 @@ use std::sync::Arc;
 use crate::{effects, fog, pipeline, post, shadow, skeletal, water, GpuSkeletalMesh};
 
 pub use textures::{
-    prepare_map_texture_cpu, prepare_map_texture_cpu_owned, prepare_mipmapped_texture_cpu,
-    prepare_mipmapped_texture_cpu_owned, PreparedGpuTexture,
+    generate_normal_roughness_mipmap_chain_rgba, prepare_map_texture_cpu,
+    prepare_map_texture_cpu_owned, prepare_mipmapped_texture_cpu,
+    prepare_mipmapped_texture_cpu_owned, prepare_normal_roughness_texture_cpu,
+    prepare_normal_roughness_texture_cpu_owned, PreparedGpuTexture,
 };
 
 #[derive(Debug, Clone, Copy)]

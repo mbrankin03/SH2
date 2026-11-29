@@ -13,6 +13,7 @@ impl TextureLoader {
         root: &Path,
         sub: &str,
         tex_id: u32,
+        zip_candidates: &[&str],
     ) -> Option<DecodedTexture> {
         // 1. If `root` is a directory, check extracted files `<root>/<sub>/<tex_id>.{dds,png}` first
         if root.is_dir() {
@@ -26,16 +27,6 @@ impl TextureLoader {
                     }
                 }
             }
-            // Check if a `.zip` archive is inside the directory (new descriptive names + legacy fallback)
-            let zip_candidates: &[&str] = if sub == "normal" {
-                &[
-                    "sh2_4k_normals_neural_pbr.zip",
-                    "sh2_4k_normals_sobel.zip",
-                    "sh2_4k_normals.zip",
-                ]
-            } else {
-                &["sh2_4k_albedo.zip", "sh2_4k_textures.zip"]
-            };
             for zip_name in zip_candidates {
                 let nested_zip = root.join(zip_name);
                 if nested_zip.is_file() {
@@ -65,7 +56,12 @@ impl TextureLoader {
 
     fn load_4k_override_from_sub(&self, sub: &str, tex_id: u32) -> Option<DecodedTexture> {
         let root = self.ai_4k_dir.as_ref()?;
-        self.load_4k_override_from_root(root, sub, tex_id)
+        let zip_candidates: &[&str] = if sub == "normal" {
+            &["sh2_4k_normals_sobel.zip", "sh2_4k_normals.zip"]
+        } else {
+            &["sh2_4k_albedo.zip", "sh2_4k_textures.zip"]
+        };
+        self.load_4k_override_from_root(root, sub, tex_id, zip_candidates)
     }
 
     /// Resolves and decodes a 4K AI upscaled world `.map` texture override (`map/<tex_id>.dds` or `.png`), if available.
@@ -89,7 +85,12 @@ impl TextureLoader {
     /// Sobel normal pack if the Neural PBR pack is not installed or lacks `tex_id`.
     pub fn load_4k_neural_pbr_normal_map_override(&self, tex_id: u32) -> Option<DecodedTexture> {
         if let Some(pbr_root) = self.ai_4k_neural_pbr_dir.as_ref() {
-            if let Some(dec) = self.load_4k_override_from_root(pbr_root, "normal", tex_id) {
+            if let Some(dec) = self.load_4k_override_from_root(
+                pbr_root,
+                "normal",
+                tex_id,
+                &["sh2_4k_normals_neural_pbr.zip", "sh2_4k_normals.zip"],
+            ) {
                 return Some(dec);
             }
         }

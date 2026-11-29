@@ -165,6 +165,11 @@ fn apply_skeletal_depth_fog(rgb: vec3<f32>, view_z: f32, env_tint_rgb: vec3<f32>
     return mix(rgb, coupled_fog_rgb, fog_factor);
 }
 
+// `native-upgrade` PBR tuning constants (strictly inactive in Vanilla PS2 / SH2:EE where
+// `default_normal_view` binds `[128, 128, 255, 255]` and `has_pbr_normal == false`).
+const PBR_SKELETAL_NORMAL_XY_SCALE: f32 = 1.25;
+const PBR_SKELETAL_SPEC_STRENGTH: f32 = 0.45;
+
 // Screen-space cotangent frame (`dpdx`/`dpdy`) tangent-space normal perturbation for optional
 // 4K PBR normal+roughness packs (`WorldTextureQuality::Ai4kMaster` / `Ai4kNeuralPbr`).
 // Inactive in strict 1:1 Vanilla PS2 / SH2:EE (which bind the 1x1 neutral `[128,128,255,255]` map).
@@ -186,8 +191,8 @@ fn perturb_skeletal_normal_cotangent(
     }
     let invmax = inverseSqrt(invmax_sq);
     let tn = normalize(vec3<f32>(
-        (n_rgb.x * 2.0 - 1.0) * 1.8,
-        (n_rgb.y * 2.0 - 1.0) * 1.8,
+        (n_rgb.x * 2.0 - 1.0) * PBR_SKELETAL_NORMAL_XY_SCALE,
+        (n_rgb.y * 2.0 - 1.0) * PBR_SKELETAL_NORMAL_XY_SCALE,
         max(n_rgb.z * 2.0 - 1.0, 0.05),
     ));
     return normalize(t * (invmax * tn.x) + b * (invmax * tn.y) + geom_norm * tn.z);
@@ -389,9 +394,9 @@ fn shade_skeletal_fragment(in: VertexOutput, pass_mode: u32) -> vec4<f32> {
     // Subtle roughness-modulated PBR specular sheen when a 4K normal+roughness map is bound
     // (inactive in strict Vanilla PS2 / SH2:EE where `default_normal_view` has `has_pbr_normal == false`).
     if has_pbr_normal && mat_type != 4u {
-        let smoothness = clamp(1.0 - n_sample.a, 0.05, 0.88);
+        let smoothness = clamp(1.0 - n_sample.a, 0.0, 0.88);
         let shininess = mix(10.0, 80.0, smoothness * smoothness);
-        let spec_weight = 0.55 * smoothness * smoothness;
+        let spec_weight = PBR_SKELETAL_SPEC_STRENGTH * smoothness * smoothness;
         let h_vec = -l_dir + view_dir;
         let h_len = length(h_vec);
         let half_dir = select(view_dir, h_vec / h_len, h_len > 1e-4);

@@ -265,6 +265,9 @@ fn sync_active_room_and_viewers(state: &mut AppState) {
             || state.loaded_viewer_anm_idx != state.model_viewer.selected_anm_index)
     {
         let desired_viewer_quality = match state.model_viewer.texture_source {
+            sh2_debug::TextureSourceMode::Ai4kNeuralPbr => {
+                sh2_core::config::WorldTextureQuality::Ai4kNeuralPbr
+            }
             sh2_debug::TextureSourceMode::Ai4kMaster => {
                 sh2_core::config::WorldTextureQuality::Ai4kMaster
             }
@@ -447,6 +450,9 @@ fn load_test_room_into_state(state: &mut AppState, new_room: TestRoomKind) {
     #[cfg(feature = "dev-tools")]
     if new_room == TestRoomKind::ModelAndTextureViewer && state.viewer_asset.is_none() {
         let desired_viewer_quality = match state.model_viewer.texture_source {
+            sh2_debug::TextureSourceMode::Ai4kNeuralPbr => {
+                sh2_core::config::WorldTextureQuality::Ai4kNeuralPbr
+            }
             sh2_debug::TextureSourceMode::Ai4kMaster => {
                 sh2_core::config::WorldTextureQuality::Ai4kMaster
             }

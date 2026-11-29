@@ -345,7 +345,7 @@ impl RoomController for GrappleRoomController {
                 JamesAnmSource::Basic => &c.anm,
                 src => state
                     .james_anm_cache
-                    .get(&src)
+                    .get(src.rel_path())
                     .and_then(|opt| opt.as_ref())
                     .unwrap_or(&c.anm),
             };

@@ -141,7 +141,7 @@ pub(crate) fn load_manifest_into_app_state(
         .preload_for_slots(&state.render_ctx, &needed_slots, active_tex_quality);
 
     state.active_map_source = ActiveMapSource::Campaign;
-    state.story_progression_room.cutaway_cache.clear();
+    state.cutaway_cache.clear();
     state.native_cutaway_surface = None;
     let ps2_room_id = sh2_core::fog::room_id_from_stage_code(&manifest.room_id);
     crate::rooms::sh2ee_glb_hooks::preload_room_glb_models(

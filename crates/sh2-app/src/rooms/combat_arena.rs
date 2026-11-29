@@ -9,9 +9,13 @@ pub(crate) mod camera_wiring;
 mod hud;
 mod input;
 pub(crate) mod render;
+#[cfg(feature = "dev-tools")]
 pub(crate) mod story_input;
+#[cfg(feature = "dev-tools")]
 pub(crate) mod story_overlay;
+#[cfg(feature = "dev-tools")]
 pub(crate) mod story_progression_3d;
+#[cfg(feature = "dev-tools")]
 pub(crate) mod story_stage_loader;
 
 use std::time::Duration;
@@ -36,7 +40,10 @@ impl RoomController for CombatArenaRoomController {
         is_paused: bool,
         is_in_game: bool,
     ) {
+        #[cfg(feature = "dev-tools")]
         story_progression_3d::tick_3d_story_progression(state, dt_sec, is_paused);
+        #[cfg(not(feature = "dev-tools"))]
+        let _ = dt_sec;
         render::tick_and_render_combat_arena_3d(state, dt, aspect, is_paused, is_in_game);
     }
 

@@ -28,26 +28,6 @@ pub(crate) fn emit_menu_sound(state: &mut AppState, sound: MenuSoundCue, log_pre
     }
 }
 
-/// Resolves [`sh2_core::FmvCutsceneSource`] to a concrete [`sh2_debug::FmvVideoSource`].
-pub(crate) fn resolve_fmv_video_source(
-    pref: sh2_core::FmvCutsceneSource,
-    has_4k_vsr_pack: bool,
-) -> sh2_debug::FmvVideoSource {
-    match pref {
-        sh2_core::FmvCutsceneSource::Auto => {
-            if has_4k_vsr_pack {
-                sh2_debug::FmvVideoSource::Upscaled4kMp4
-            } else {
-                sh2_debug::FmvVideoSource::Enhanced1080p60
-            }
-        }
-        sh2_core::FmvCutsceneSource::Upscaled4kMp4 => sh2_debug::FmvVideoSource::Upscaled4kMp4,
-        sh2_core::FmvCutsceneSource::Enhanced1080p60 => sh2_debug::FmvVideoSource::Enhanced1080p60,
-        sh2_core::FmvCutsceneSource::OgHqPs2Masters => sh2_debug::FmvVideoSource::OgHqPs2Masters,
-        sh2_core::FmvCutsceneSource::VanillaPc => sh2_debug::FmvVideoSource::VanillaPc,
-    }
-}
-
 /// Applies audio volume levels and audio pack source hot-swapping from a committed `AppConfig`.
 pub(crate) fn sync_audio_config(state: &mut AppState, cfg: &AppConfig) {
     if let Some(ref mut audio) = state.audio_engine {
@@ -59,14 +39,22 @@ pub(crate) fn sync_audio_config(state: &mut AppState, cfg: &AppConfig) {
         audio.set_acoustic_occlusion_enabled(cfg.audio.enable_acoustic_occlusion);
         audio.set_dynamic_room_acoustics_enabled(cfg.audio.enable_dynamic_room_acoustics);
     }
-    state.fmv_viewer.enable_restored_cut_audio = cfg.audio.enable_restored_cut_audio;
     let resolver = sh2_assets::AssetPathResolver::resolve();
-    state.fmv_viewer.video_source =
-        resolve_fmv_video_source(cfg.video.fmv_source, resolver.has_4k_vsr_fmv_pack());
-    state.fmv_viewer.prefer_hd_source = !matches!(
-        state.fmv_viewer.video_source,
-        sh2_debug::FmvVideoSource::VanillaPc
+    let resolved_fmv_source = crate::rooms::fmv_player::FmvPlaybackSource::from_config(
+        cfg.video.fmv_source,
+        resolver.has_4k_vsr_fmv_pack(),
     );
+    state.fmv_playback.enable_restored_cut_audio = cfg.audio.enable_restored_cut_audio;
+    state.fmv_playback.video_source = resolved_fmv_source;
+    #[cfg(feature = "dev-tools")]
+    {
+        state.fmv_viewer.enable_restored_cut_audio = cfg.audio.enable_restored_cut_audio;
+        state.fmv_viewer.video_source = resolved_fmv_source.to_debug_source();
+        state.fmv_viewer.prefer_hd_source = !matches!(
+            resolved_fmv_source,
+            crate::rooms::fmv_player::FmvPlaybackSource::VanillaPc
+        );
+    }
     state.bgm_manager.event_flags.enable_restored_cut_audio = cfg.audio.enable_restored_cut_audio;
     let resolved_pack = state
         .menu_ctrl
@@ -93,7 +81,7 @@ pub(crate) fn handle_title_menu_key_input(state: &mut AppState, key_code: KeyCod
 
     // Any key press cancels Title Screen attract-mode `open.bik` (`MoviePlayOPMovie` `0x00287910`)
     if state.menu_ctrl.title_sm.attract_movie_requested && state.fmv_session.is_some() {
-        crate::rooms::fmv_room::stop_active_fmv_session(state);
+        crate::rooms::fmv_player::stop_active_fmv_session(state);
         state.menu_ctrl.title_sm.attract_movie_requested = false;
         state.menu_ctrl.title_sm.phase = TitlePhase::TitleLogo;
         state.menu_ctrl.title_sm.start_fade_in();
@@ -386,11 +374,14 @@ pub(crate) fn apply_pending_engine_config(state: &mut AppState) {
     state.sync_cursor_grab_for_camera();
 
     // 4. Playtest Debug Overlay visibility sync (`SH2-201`)
-    state
-        .playtest_overlay
-        .set_enabled(cfg.debug.show_playtest_overlay);
-    if !cfg.debug.show_playtest_overlay {
-        state.playtest_overlay_surface = None;
+    #[cfg(feature = "dev-tools")]
+    {
+        state
+            .playtest_overlay
+            .set_enabled(cfg.debug.show_playtest_overlay);
+        if !cfg.debug.show_playtest_overlay {
+            state.playtest_overlay_surface = None;
+        }
     }
     tracing::info!(
         "[Options] Synced Controls & Camera: Mode={:?}, Cycle={:?}, Shoulder={:?}, Reticle={:?}, FpsFov={}°, Sway={}",

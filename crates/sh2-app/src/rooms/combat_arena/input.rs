@@ -31,6 +31,7 @@ pub(super) fn handle_combat_arena_key_input(
     // Route 3D Story Progression Checkpoints (`[PgUp/PgDn]`), interactive cutaway modal (`[E/Enter]`),
     // and NG+ Secret Weapon / UFO / Ending Judge shortcuts (`[7/8/U/L]`) (`SH2-65`).
     // Never execute debug Story Checkpoint shortcuts during unified Campaign mode (`SH2-162`).
+    #[cfg(feature = "dev-tools")]
     if !is_campaign
         && super::story_input::handle_3d_story_key_input(state, key_code, pressed, repeat)
     {

@@ -16,15 +16,14 @@ use winit::keyboard::KeyCode;
 
 use crate::assets::open_drama_demo_session;
 use crate::rooms::combat_arena::CombatArenaRoomController;
-use crate::rooms::fmv_room::{
-    clear_ldr_output_black, fade_out_fmv_audio, open_fmv_session, render_fmv_subtitles,
-    stop_active_fmv_session_with_bgm_policy, tick_and_render_fmv_frame,
+use crate::rooms::fmv_player::{
+    clear_ldr_output_black, fade_out_fmv_audio, lookup_retail_fmv_meta, open_fmv_session,
+    render_fmv_subtitles, stop_active_fmv_session_with_bgm_policy, tick_and_render_fmv_frame,
 };
 use crate::rooms::RoomController;
 use crate::state::AppState;
 use sh2_core::campaign::{CampaignEffects, CampaignOrchestrator, CampaignPhase, OverlayMenuKind};
 use sh2_core::cutscene::{DramaDemoStep, DRAMA_DEMO_CATALOG};
-use sh2_debug::FMV_CATALOG;
 use sh2_ui::menu::TitlePhase;
 use sh2_ui::LoadingScreen;
 
@@ -297,26 +296,39 @@ impl CampaignRoomController {
                     }
                 }
             }
-            if let Some((idx, entry)) = FMV_CATALOG
-                .iter()
-                .enumerate()
-                .find(|(_, m)| m.id.eq_ignore_ascii_case(fmv.movie_id))
-            {
-                state.fmv_viewer.selected_movie_index = idx;
-                state.loaded_fmv_movie_idx = idx;
-                state.fmv_viewer.audio_track = fmv.audio_track;
-                let source = state.fmv_viewer.video_source;
+            if let Some(meta) = lookup_retail_fmv_meta(fmv.movie_id) {
+                state.fmv_playback.audio_track = fmv.audio_track;
+                state.fmv_playback.is_paused = false;
+                let source = state.fmv_playback.video_source;
                 let audio_pack = state.bgm_manager.audio_pack_source;
                 state.fmv_session = open_fmv_session(
                     &state.render_ctx.device,
                     &state.render_ctx.queue,
                     &state.fmv_pipeline,
                     &mut state.audio_engine,
-                    &mut state.fmv_viewer,
-                    entry,
+                    &mut state.fmv_playback,
+                    meta,
                     source,
                     audio_pack,
                 );
+                #[cfg(feature = "dev-tools")]
+                if let Some(ref s) = state.fmv_session {
+                    if let Some(idx) = sh2_debug::FMV_CATALOG
+                        .iter()
+                        .position(|m| m.id.eq_ignore_ascii_case(fmv.movie_id))
+                    {
+                        state.fmv_viewer.selected_movie_index = idx;
+                        state.loaded_fmv_movie_idx = idx;
+                    }
+                    state.fmv_viewer.audio_track = fmv.audio_track;
+                    state.fmv_viewer.is_paused = false;
+                    state.fmv_viewer.configure_stream_meta(
+                        s.header.width,
+                        s.header.height,
+                        s.header.frame_count,
+                        s.header.fps(),
+                    );
+                }
                 performed_sync_load = true;
             }
         }
@@ -653,7 +665,7 @@ impl RoomController for CampaignRoomController {
             let keep_bgm_active = state
                 .fmv_session
                 .as_ref()
-                .and_then(|s| sh2_audio::cutscene_bgm::find_cutscene_audio_mapping(s.entry.id))
+                .and_then(|s| sh2_audio::cutscene_bgm::find_cutscene_audio_mapping(s.meta.id))
                 .is_some_and(|m| {
                     m.bgm_action == sh2_audio::cutscene_bgm::CutsceneBgmAction::KeepActive
                 });

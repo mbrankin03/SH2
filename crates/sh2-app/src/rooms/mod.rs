@@ -1,27 +1,43 @@
 //! Modular per-room controllers (`audio_room`, `combat_arena`, `grapple_room`, `model_viewer`, `fmv_room`).
 
+#[cfg(feature = "dev-tools")]
 pub(crate) mod audio_room;
 pub(crate) mod campaign_room;
 pub(crate) mod combat_arena;
+pub(crate) mod cutaway_blit;
+pub(crate) mod cutaway_cache;
+pub(crate) mod fmv_player;
+#[cfg(feature = "dev-tools")]
 pub(crate) mod fmv_room;
+#[cfg(feature = "dev-tools")]
 pub(crate) mod grapple_room;
+#[cfg(feature = "dev-tools")]
 pub(crate) mod horror_triggers_room;
+#[cfg(feature = "dev-tools")]
 pub(crate) mod inventory_room;
+#[cfg(feature = "dev-tools")]
 pub(crate) mod loading_screen_room;
+#[cfg(feature = "dev-tools")]
 pub(crate) mod model_viewer;
+#[cfg(feature = "dev-tools")]
 pub(crate) mod puzzle_cutaway_room;
 pub(crate) mod sh2ee_glb_hooks;
+#[cfg(feature = "dev-tools")]
 pub(crate) mod story_progression_room;
+#[cfg(feature = "dev-tools")]
 pub(crate) mod surface_sfx_room;
 
 use std::time::Duration;
 use winit::keyboard::KeyCode;
 
 use crate::state::AppState;
-use sh2_ui::menu::{LaunchTarget, TestRoomKind};
+use sh2_ui::menu::LaunchTarget;
+#[cfg(feature = "dev-tools")]
+use sh2_ui::menu::TestRoomKind;
 
 /// Default perspective camera near clip plane in Silent Hill 2 world units (`25.0` = ~5 cm)
 /// used by studio viewer rooms (`model_viewer`, `grapple_room`, `inventory_room`).
+#[cfg(feature = "dev-tools")]
 pub(crate) const DEFAULT_CAMERA_Z_NEAR: f32 = 25.0;
 /// Default perspective camera far clip plane in Silent Hill 2 world units, calibrated
 /// to encompass the full Toluca Lake / Observation Deck (`ob01.map`) vista (~68,000 units).
@@ -63,47 +79,57 @@ pub(crate) fn dispatch_key_input(
         return;
     }
     match state.active_test_room {
+        #[cfg(feature = "dev-tools")]
         TestRoomKind::FmvCutsceneViewer => {
             fmv_room::FmvRoomController::handle_key_input(state, key_code, pressed, repeat);
         }
+        #[cfg(feature = "dev-tools")]
         TestRoomKind::LoadingScreenTest => {
             loading_screen_room::LoadingScreenTestRoomController::handle_key_input(
                 state, key_code, pressed, repeat,
             );
         }
+        #[cfg(feature = "dev-tools")]
         TestRoomKind::ModelAndTextureViewer => {
             model_viewer::ModelViewerRoomController::handle_key_input(
                 state, key_code, pressed, repeat,
             );
         }
+        #[cfg(feature = "dev-tools")]
         TestRoomKind::GrappleAnimationRoom => {
             grapple_room::GrappleRoomController::handle_key_input(state, key_code, pressed, repeat);
         }
+        #[cfg(feature = "dev-tools")]
         TestRoomKind::AudioDebugRoom => {
             audio_room::AudioDebugRoomController::handle_key_input(
                 state, key_code, pressed, repeat,
             );
         }
+        #[cfg(feature = "dev-tools")]
         TestRoomKind::SurfaceSfxTestRoom => {
             surface_sfx_room::SurfaceSfxRoomController::handle_key_input(
                 state, key_code, pressed, repeat,
             );
         }
+        #[cfg(feature = "dev-tools")]
         TestRoomKind::InventoryAndItemsRoom => {
             inventory_room::InventoryRoomController::handle_key_input(
                 state, key_code, pressed, repeat,
             );
         }
+        #[cfg(feature = "dev-tools")]
         TestRoomKind::PuzzleAndCutawayRoom => {
             puzzle_cutaway_room::PuzzleCutawayRoomController::handle_key_input(
                 state, key_code, pressed, repeat,
             );
         }
+        #[cfg(feature = "dev-tools")]
         TestRoomKind::HorrorTriggersRoom => {
             horror_triggers_room::HorrorTriggersRoomController::handle_key_input(
                 state, key_code, pressed, repeat,
             );
         }
+        #[cfg(feature = "dev-tools")]
         TestRoomKind::StoryStagesAndEndingsRoom => {
             story_progression_room::StoryProgressionRoomController::handle_key_input(
                 state, key_code, pressed, repeat,
@@ -135,60 +161,70 @@ pub(crate) fn dispatch_tick_and_render_3d(
             return;
         }
         match state.active_test_room {
+            #[cfg(feature = "dev-tools")]
             TestRoomKind::FmvCutsceneViewer => {
                 fmv_room::FmvRoomController::tick_and_render_3d(
                     state, dt, dt_sec, aspect, grain_pct, is_paused, is_in_game,
                 );
                 return;
             }
+            #[cfg(feature = "dev-tools")]
             TestRoomKind::LoadingScreenTest => {
                 loading_screen_room::LoadingScreenTestRoomController::tick_and_render_3d(
                     state, dt, dt_sec, aspect, grain_pct, is_paused, is_in_game,
                 );
                 return;
             }
+            #[cfg(feature = "dev-tools")]
             TestRoomKind::ModelAndTextureViewer => {
                 model_viewer::ModelViewerRoomController::tick_and_render_3d(
                     state, dt, dt_sec, aspect, grain_pct, is_paused, is_in_game,
                 );
                 return;
             }
+            #[cfg(feature = "dev-tools")]
             TestRoomKind::GrappleAnimationRoom => {
                 grapple_room::GrappleRoomController::tick_and_render_3d(
                     state, dt, dt_sec, aspect, grain_pct, is_paused, is_in_game,
                 );
                 return;
             }
+            #[cfg(feature = "dev-tools")]
             TestRoomKind::AudioDebugRoom => {
                 audio_room::AudioDebugRoomController::tick_and_render_3d(
                     state, dt, dt_sec, aspect, grain_pct, is_paused, is_in_game,
                 );
                 return;
             }
+            #[cfg(feature = "dev-tools")]
             TestRoomKind::SurfaceSfxTestRoom => {
                 surface_sfx_room::SurfaceSfxRoomController::tick_and_render_3d(
                     state, dt, dt_sec, aspect, grain_pct, is_paused, is_in_game,
                 );
                 return;
             }
+            #[cfg(feature = "dev-tools")]
             TestRoomKind::InventoryAndItemsRoom => {
                 inventory_room::InventoryRoomController::tick_and_render_3d(
                     state, dt, dt_sec, aspect, grain_pct, is_paused, is_in_game,
                 );
                 return;
             }
+            #[cfg(feature = "dev-tools")]
             TestRoomKind::PuzzleAndCutawayRoom => {
                 puzzle_cutaway_room::PuzzleCutawayRoomController::tick_and_render_3d(
                     state, dt, dt_sec, aspect, grain_pct, is_paused, is_in_game,
                 );
                 return;
             }
+            #[cfg(feature = "dev-tools")]
             TestRoomKind::HorrorTriggersRoom => {
                 horror_triggers_room::HorrorTriggersRoomController::tick_and_render_3d(
                     state, dt, dt_sec, aspect, grain_pct, is_paused, is_in_game,
                 );
                 return;
             }
+            #[cfg(feature = "dev-tools")]
             TestRoomKind::StoryStagesAndEndingsRoom => {
                 story_progression_room::StoryProgressionRoomController::tick_and_render_3d(
                     state, dt, dt_sec, aspect, grain_pct, is_paused, is_in_game,
@@ -215,12 +251,15 @@ pub(crate) fn dispatch_render_hud(
         return;
     }
     match state.active_test_room {
+        #[cfg(feature = "dev-tools")]
         TestRoomKind::ModelAndTextureViewer => {
             model_viewer::ModelViewerRoomController::render_hud(state, encoder, surface_view);
         }
+        #[cfg(feature = "dev-tools")]
         TestRoomKind::FmvCutsceneViewer => {
             fmv_room::FmvRoomController::render_hud(state, encoder, surface_view);
         }
+        #[cfg(feature = "dev-tools")]
         TestRoomKind::LoadingScreenTest => {
             loading_screen_room::LoadingScreenTestRoomController::render_hud(
                 state,
@@ -228,18 +267,23 @@ pub(crate) fn dispatch_render_hud(
                 surface_view,
             );
         }
+        #[cfg(feature = "dev-tools")]
         TestRoomKind::GrappleAnimationRoom => {
             grapple_room::GrappleRoomController::render_hud(state, encoder, surface_view);
         }
+        #[cfg(feature = "dev-tools")]
         TestRoomKind::AudioDebugRoom => {
             audio_room::AudioDebugRoomController::render_hud(state, encoder, surface_view);
         }
+        #[cfg(feature = "dev-tools")]
         TestRoomKind::SurfaceSfxTestRoom => {
             surface_sfx_room::SurfaceSfxRoomController::render_hud(state, encoder, surface_view);
         }
+        #[cfg(feature = "dev-tools")]
         TestRoomKind::InventoryAndItemsRoom => {
             inventory_room::InventoryRoomController::render_hud(state, encoder, surface_view);
         }
+        #[cfg(feature = "dev-tools")]
         TestRoomKind::PuzzleAndCutawayRoom => {
             puzzle_cutaway_room::PuzzleCutawayRoomController::render_hud(
                 state,
@@ -247,6 +291,7 @@ pub(crate) fn dispatch_render_hud(
                 surface_view,
             );
         }
+        #[cfg(feature = "dev-tools")]
         TestRoomKind::HorrorTriggersRoom => {
             horror_triggers_room::HorrorTriggersRoomController::render_hud(
                 state,
@@ -254,6 +299,7 @@ pub(crate) fn dispatch_render_hud(
                 surface_view,
             );
         }
+        #[cfg(feature = "dev-tools")]
         TestRoomKind::StoryStagesAndEndingsRoom => {
             story_progression_room::StoryProgressionRoomController::render_hud(
                 state,

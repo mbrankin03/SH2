@@ -371,11 +371,16 @@ pub(crate) fn update_atmosphere_fog_uniforms(state: &mut AppState, alpha: f32) {
         effective_fog.screen_fog_uv[3] = 0.0;
     }
     state.render_ctx.update_fog(&effective_fog);
-    state.active_fog_telemetry = crate::playtest_hud::ActiveFogTelemetry {
-        fcl_env_zone: active_fcl_env_zone,
-        fog_near_mm: effective_fog.fog_near,
-        fog_far_mm: effective_fog.fog_far,
-    };
+    #[cfg(feature = "dev-tools")]
+    {
+        state.active_fog_telemetry = crate::playtest_hud::ActiveFogTelemetry {
+            fcl_env_zone: active_fcl_env_zone,
+            fog_near_mm: effective_fog.fog_near,
+            fog_far_mm: effective_fog.fog_far,
+        };
+    }
+    #[cfg(not(feature = "dev-tools"))]
+    let _ = active_fcl_env_zone;
 
     // Step 1:1 `Fog/fog_blow.c` (`0x00274ca0..0x00275480`) steam-vent particles for indoor
     // meat-locker / Eddie boss rooms (`0x8e`, `0x8f`, `0x90`) on fixed 60 Hz ticks.

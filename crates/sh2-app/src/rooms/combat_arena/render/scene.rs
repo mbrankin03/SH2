@@ -241,6 +241,7 @@ pub(super) fn submit_scene_draw(
     });
     state.render_ctx.set_planar_mirror(planar_mirror_spec);
 
+    #[cfg(feature = "dev-tools")]
     if state.debug_collision_overlay {
         let floors_iter = state.sim_core.collision.floors.iter().map(|f| f.v);
         let walls_iter = state
@@ -311,6 +312,20 @@ pub(super) fn submit_scene_draw(
         state
             .render_ctx
             .render_scene_multi_map(scene_maps, skeletal_draw);
+    }
+
+    #[cfg(not(feature = "dev-tools"))]
+    {
+        let _ = player_pos;
+        if let Some(ref mut encoder) = frame_encoder {
+            state
+                .render_ctx
+                .encode_scene_multi_map(encoder, scene_maps, skeletal_draw);
+        } else {
+            state
+                .render_ctx
+                .render_scene_multi_map(scene_maps, skeletal_draw);
+        }
     }
 
     state.frame_encoder = frame_encoder;

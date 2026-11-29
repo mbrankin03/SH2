@@ -8,6 +8,7 @@ use sh2_assets::formats::cls::{parse_cls, ClsFile};
 use sh2_assets::formats::mdls::{companion_texture_mdl_path, parse_mdl, ModelFile};
 use sh2_core::config::WorldTextureQuality;
 use sh2_core::SecondaryBonePhysics;
+#[cfg(feature = "dev-tools")]
 use sh2_debug::ModelViewerEntry;
 use sh2_renderer::{GpuSkeletalMesh, RenderContext, SkeletalVertex};
 
@@ -31,6 +32,7 @@ pub(crate) struct CharacterAsset {
     pub gpu_mesh: GpuSkeletalMesh,
     pub model: ModelFile,
     /// Number of embedded textures originally present in `model.textures` before CPU drop (`SH2-181`).
+    #[cfg_attr(not(feature = "dev-tools"), allow(dead_code))]
     pub texture_count: usize,
     pub bind_locals: Vec<[[f32; 4]; 4]>,
     pub pose_scratch: Vec<[[f32; 4]; 4]>,
@@ -341,6 +343,7 @@ pub(crate) fn load_anm_file(
 }
 
 /// Loads a specific [`ModelViewerEntry`] and its selected `.anm` track index from disk at `quality`.
+#[cfg(feature = "dev-tools")]
 pub(crate) fn load_viewer_entry_asset(
     ctx: &RenderContext,
     entry: &'static ModelViewerEntry,

@@ -6,22 +6,28 @@ use wgpu::util::DeviceExt;
 use winit::event_loop::ActiveEventLoop;
 use winit::window::Window;
 
+#[cfg(feature = "dev-tools")]
+use crate::assets::load_viewer_entry_asset;
 use crate::assets::{
     find_cld_file_for_room, find_map_file_for_room_for_quality, load_character_asset,
-    load_viewer_entry_asset, room_cam_id_for_test_room, EnemyAssetCache,
+    room_cam_id_for_test_room, EnemyAssetCache,
 };
 use crate::cli::CliArgs;
 use crate::rooms;
-use crate::rooms::fmv_room::open_fmv_session;
+#[cfg(feature = "dev-tools")]
+use crate::rooms::fmv_room::open_viewer_fmv_session;
 use crate::state::{ActiveMapSource, AppState};
 use sh2_app::gamepad::GilrsGamepadPoller;
 use sh2_app::AppMenuController;
 use sh2_assets::formats::TextureLoader;
 use sh2_audio::{AudioEngine, BgmManager, MenuAudioBank};
 use sh2_core::{ControlScheme, ScenarioKind, SimulationCore};
+#[cfg(feature = "dev-tools")]
 use sh2_debug::{FmvViewerState, GrappleViewerState, ModelViewerState};
 use sh2_renderer::{FmvVideoPipeline, RenderContext, RendererConfig, SurfaceBlitter};
-use sh2_ui::menu::{TestRoomKind, TitlePhase};
+use sh2_ui::menu::TestRoomKind;
+#[cfg(feature = "dev-tools")]
+use sh2_ui::menu::TitlePhase;
 use sh2_ui::{ButtonSpriteSheet, TextRasterizer};
 
 /// Initializes the Vulkan window surface, `RenderContext`, audio engine, character skeletons,
@@ -561,105 +567,144 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
         "Controls: WASD: Move | Shift: Run | V/R3: Camera Mode (PS2 Rail / OTS / FPS) | X/L3: OTS Shoulder | Mouse/IJKL: Look | Q: Quick Turn | F: Flashlight | C: James/Maria"
     );
 
-    if let Some(room) = cli.initial_test_room {
-        menu_ctrl.title_sm.selected_test_room = room;
-        if let Some(idx) = TestRoomKind::ALL.iter().position(|r| *r == room) {
-            menu_ctrl.title_sm.test_room_index = idx;
+    #[cfg(feature = "dev-tools")]
+    {
+        if let Some(room) = cli.initial_test_room {
+            menu_ctrl.title_sm.selected_test_room = room;
+            if let Some(idx) = TestRoomKind::ALL.iter().position(|r| *r == room) {
+                menu_ctrl.title_sm.test_room_index = idx;
+            }
+        }
+        if cli.initial_test_room.is_some() || cli.initial_fog_debug {
+            // Immediate boot into the requested test room if specified via CLI
+            menu_ctrl.in_game_active = true;
+            menu_ctrl.title_sm.phase = TitlePhase::TransitionToGame;
+            menu_ctrl.title_sm.fade_alpha = 0.0;
+            menu_ctrl.title_sm.is_fading_in = false;
+            menu_ctrl.title_sm.is_fading_out = false;
         }
     }
+    #[cfg(not(feature = "dev-tools"))]
     if cli.initial_test_room.is_some() || cli.initial_fog_debug {
-        // Immediate boot into the requested test room if specified via CLI
-        menu_ctrl.in_game_active = true;
-        menu_ctrl.title_sm.phase = TitlePhase::TransitionToGame;
-        menu_ctrl.title_sm.fade_alpha = 0.0;
-        menu_ctrl.title_sm.is_fading_in = false;
-        menu_ctrl.title_sm.is_fading_out = false;
-    }
-
-    let mut model_viewer = ModelViewerState::new();
-    if let Some(ref model_query) = cli.initial_viewer_model {
-        if model_viewer.select_by_name(model_query) {
-            tracing::info!(
-                "Model Viewer selected initial model from CLI: '{}' -> {}",
-                model_query,
-                model_viewer.current_entry().display_name
-            );
-        } else {
-            tracing::warn!(
-                "Model Viewer could not match '{}' in Bestiary catalog; defaulting to '{}'",
-                model_query,
-                model_viewer.current_entry().display_name
-            );
-        }
-    }
-
-    let viewer_asset = if initial_room == TestRoomKind::ModelAndTextureViewer {
-        let asset = load_viewer_entry_asset(
-            &render_ctx,
-            model_viewer.current_entry(),
-            model_viewer.selected_anm_index,
-            initial_tex_quality,
+        tracing::warn!(
+            "CLI test-room flag ignored in shipping build (compile with `--features dev-tools` to enable dev rooms); booting to Title Screen."
         );
-        if let Some(ref a) = asset {
-            model_viewer.set_total_frames(a.anm.frames.len());
+    }
+
+    #[cfg(feature = "dev-tools")]
+    let (model_viewer, viewer_asset, loaded_viewer_model_idx, loaded_viewer_anm_idx) = {
+        let mut model_viewer = ModelViewerState::new();
+        if let Some(ref model_query) = cli.initial_viewer_model {
+            if model_viewer.select_by_name(model_query) {
+                tracing::info!(
+                    "Model Viewer selected initial model from CLI: '{}' -> {}",
+                    model_query,
+                    model_viewer.current_entry().display_name
+                );
+            } else {
+                tracing::warn!(
+                    "Model Viewer could not match '{}' in Bestiary catalog; defaulting to '{}'",
+                    model_query,
+                    model_viewer.current_entry().display_name
+                );
+            }
         }
-        asset
-    } else {
-        None
+
+        let viewer_asset = if initial_room == TestRoomKind::ModelAndTextureViewer {
+            let asset = load_viewer_entry_asset(
+                &render_ctx,
+                model_viewer.current_entry(),
+                model_viewer.selected_anm_index,
+                initial_tex_quality,
+            );
+            if let Some(ref a) = asset {
+                model_viewer.set_total_frames(a.anm.frames.len());
+            }
+            asset
+        } else {
+            None
+        };
+        let loaded_viewer_model_idx = model_viewer.selected_model_index;
+        let loaded_viewer_anm_idx = model_viewer.selected_anm_index;
+        (
+            model_viewer,
+            viewer_asset,
+            loaded_viewer_model_idx,
+            loaded_viewer_anm_idx,
+        )
     };
-    let loaded_viewer_model_idx = model_viewer.selected_model_index;
-    let loaded_viewer_anm_idx = model_viewer.selected_anm_index;
 
     let fmv_pipeline = FmvVideoPipeline::new(&device, RenderContext::OUTPUT_FORMAT);
-    let mut fmv_viewer = FmvViewerState::new();
-    fmv_viewer.enable_restored_cut_audio = menu_ctrl
-        .options_menu
-        .original_config
-        .audio
-        .enable_restored_cut_audio;
-    if let Some(ref movie_query) = cli.initial_fmv_movie {
-        if fmv_viewer.select_by_name(movie_query) {
-            tracing::info!(
-                "FMV Viewer selected initial movie from CLI: '{}' -> {}",
-                movie_query,
-                fmv_viewer.current_entry().display_name
-            );
-        } else {
-            tracing::warn!(
-                "FMV Viewer could not match '{}' in FMV catalog; defaulting to '{}'",
-                movie_query,
-                fmv_viewer.current_entry().display_name
-            );
-        }
-    }
     let initial_fps_cap = menu_ctrl.options_menu.original_config.video.framerate_cap;
-    fmv_viewer.video_source = crate::menu_events::resolve_fmv_video_source(
+    let resolved_fmv_source = rooms::fmv_player::FmvPlaybackSource::from_config(
         menu_ctrl.options_menu.original_config.video.fmv_source,
         resolver.has_4k_vsr_fmv_pack(),
     );
-    fmv_viewer.prefer_hd_source = !matches!(
-        fmv_viewer.video_source,
-        sh2_debug::FmvVideoSource::VanillaPc
-    );
-    let mut audio_engine = audio_engine;
-    let current_fmv_entry = fmv_viewer.current_entry();
-    let source_pref = fmv_viewer.video_source;
-    let fmv_session = if initial_room == TestRoomKind::FmvCutsceneViewer {
-        open_fmv_session(
-            &device,
-            &queue,
-            &fmv_pipeline,
-            &mut audio_engine,
-            &mut fmv_viewer,
-            current_fmv_entry,
-            source_pref,
-            initial_audio_pack,
-        )
-    } else {
-        None
+    #[allow(unused_mut)]
+    let mut fmv_playback = rooms::fmv_player::FmvPlaybackState {
+        video_source: resolved_fmv_source,
+        enable_restored_cut_audio: menu_ctrl
+            .options_menu
+            .original_config
+            .audio
+            .enable_restored_cut_audio,
+        ..Default::default()
     };
-    let loaded_fmv_movie_idx = fmv_viewer.selected_movie_index;
-    let loaded_fmv_source = fmv_viewer.video_source;
+
+    #[cfg(feature = "dev-tools")]
+    let (fmv_viewer, fmv_session, loaded_fmv_movie_idx, loaded_fmv_source, audio_engine) = {
+        let mut fmv_viewer = FmvViewerState::new();
+        fmv_viewer.enable_restored_cut_audio = fmv_playback.enable_restored_cut_audio;
+        if let Some(ref movie_query) = cli.initial_fmv_movie {
+            if fmv_viewer.select_by_name(movie_query) {
+                tracing::info!(
+                    "FMV Viewer selected initial movie from CLI: '{}' -> {}",
+                    movie_query,
+                    fmv_viewer.current_entry().display_name
+                );
+            } else {
+                tracing::warn!(
+                    "FMV Viewer could not match '{}' in FMV catalog; defaulting to '{}'",
+                    movie_query,
+                    fmv_viewer.current_entry().display_name
+                );
+            }
+        }
+        fmv_viewer.video_source = resolved_fmv_source.to_debug_source();
+        fmv_viewer.prefer_hd_source = !matches!(
+            resolved_fmv_source,
+            rooms::fmv_player::FmvPlaybackSource::VanillaPc
+        );
+        let mut audio_engine = audio_engine;
+        let current_fmv_entry = fmv_viewer.current_entry();
+        let source_pref = fmv_viewer.video_source;
+        let fmv_session = if initial_room == TestRoomKind::FmvCutsceneViewer {
+            open_viewer_fmv_session(
+                &device,
+                &queue,
+                &fmv_pipeline,
+                &mut audio_engine,
+                &mut fmv_viewer,
+                &mut fmv_playback,
+                current_fmv_entry,
+                source_pref,
+                initial_audio_pack,
+            )
+        } else {
+            None
+        };
+        let loaded_fmv_movie_idx = fmv_viewer.selected_movie_index;
+        let loaded_fmv_source = fmv_viewer.video_source;
+        (
+            fmv_viewer,
+            fmv_session,
+            loaded_fmv_movie_idx,
+            loaded_fmv_source,
+            audio_engine,
+        )
+    };
+    #[cfg(not(feature = "dev-tools"))]
+    let fmv_session = None;
 
     let mut bgm_manager = BgmManager::new(&resolver.game_root, initial_audio_pack);
     bgm_manager.event_flags.enable_restored_cut_audio = menu_ctrl
@@ -669,6 +714,7 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
         .enable_restored_cut_audio;
 
     let configured_tex_quality = menu_ctrl.options_menu.draft_config.video.texture_quality;
+    #[cfg(feature = "dev-tools")]
     let initial_playtest_overlay = menu_ctrl
         .options_menu
         .original_config
@@ -714,12 +760,19 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
         standalone_horror_triggers: sh2_core::events::horror_triggers::StageEventDispatcher::new(),
         standalone_stage_rng: sh2_core::events::Sh2Rng::new(0x2001_0924),
         bgm_stage_override: None,
+        #[cfg(feature = "dev-tools")]
         audio_debug: rooms::audio_room::AudioDebugState::default(),
+        #[cfg(feature = "dev-tools")]
         surface_sfx_room: rooms::surface_sfx_room::SurfaceSfxRoomState::default(),
+        #[cfg(feature = "dev-tools")]
         inventory_room: rooms::inventory_room::InventoryDebugRoomState::default(),
+        #[cfg(feature = "dev-tools")]
         puzzle_cutaway_room: rooms::puzzle_cutaway_room::PuzzleCutawayRoomState::default(),
+        #[cfg(feature = "dev-tools")]
         horror_triggers_room: rooms::horror_triggers_room::HorrorTriggersRoomState::default(),
+        #[cfg(feature = "dev-tools")]
         story_progression_room: rooms::story_progression_room::StoryProgressionRoomState::default(),
+        #[cfg(feature = "dev-tools")]
         loading_screen_test: rooms::loading_screen_room::LoadingScreenTestState::default(),
         sim_core,
         gamepad: GilrsGamepadPoller::new(),
@@ -776,15 +829,24 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
         key_guard_pressed: false,
         combat_enemy_idx: 0,
         struggle_button_press_count: 0,
+        #[cfg(feature = "dev-tools")]
         model_viewer,
+        #[cfg(feature = "dev-tools")]
         grapple_viewer: GrappleViewerState::new(),
+        #[cfg(feature = "dev-tools")]
         viewer_asset,
+        #[cfg(feature = "dev-tools")]
         loaded_viewer_model_idx,
+        #[cfg(feature = "dev-tools")]
         loaded_viewer_anm_idx,
         fmv_pipeline,
+        fmv_playback,
+        #[cfg(feature = "dev-tools")]
         fmv_viewer,
         fmv_session,
+        #[cfg(feature = "dev-tools")]
         loaded_fmv_movie_idx,
+        #[cfg(feature = "dev-tools")]
         loaded_fmv_source,
         drama_demo_session: None,
         selected_drama_demo_idx: 0,
@@ -808,14 +870,18 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
         cursor_grabbed_for_camera: false,
         last_cursor_visible: None,
         native_cutaway_surface: None,
+        cutaway_cache: rooms::cutaway_cache::CutawayLruCache::default(),
         last_menu_state_log: String::new(),
         last_menu_revision: u64::MAX,
         active_audio_device: target_audio_device,
         loading_screen: None,
         debug_collision_overlay: false,
         debug_camera_hud: true,
+        #[cfg(feature = "dev-tools")]
         playtest_overlay: sh2_debug::PlaytestOverlayState::new(initial_playtest_overlay),
+        #[cfg(feature = "dev-tools")]
         playtest_overlay_surface: None,
+        #[cfg(feature = "dev-tools")]
         active_fog_telemetry: crate::playtest_hud::ActiveFogTelemetry::default(),
         skin_matrices_scratch: Vec::with_capacity(128),
         mirror_skin_matrices_scratch: Vec::with_capacity(128),

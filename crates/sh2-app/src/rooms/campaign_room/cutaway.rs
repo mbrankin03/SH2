@@ -8,10 +8,10 @@
 //! SH2:EE pillarbox bars have a single source of truth — rendered at full native window resolution
 //! (up to `3840x2160`) rather than downscaled into the fixed `1280x720` debug HUD buffer.
 
-use crate::rooms::story_progression_room::cutaway_cache::CutawayLruCache;
-use crate::rooms::story_progression_room::hud_common::{
+use crate::rooms::cutaway_blit::{
     blit_cutaway_into_rasterizer, clip_quad_triangles_to_viewport, ensure_cutaway_cached,
 };
+use crate::rooms::cutaway_cache::CutawayLruCache;
 use crate::state::AppState;
 use sh2_assets::{CutawayTextureAsset, CutawayViewportTransform};
 use sh2_core::{
@@ -562,7 +562,7 @@ pub(crate) fn render_campaign_cutaway_native(
         return;
     };
     if let Some((dirty_y0, dirty_y1)) = surface.compositor.update(
-        &mut state.story_progression_room.cutaway_cache,
+        &mut state.cutaway_cache,
         &base_pic,
         quality,
         aspect_mode,

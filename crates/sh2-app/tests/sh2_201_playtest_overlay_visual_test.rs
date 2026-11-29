@@ -11,6 +11,8 @@
 //! - `er01_overlay_on.png`
 //! - `ob01_overlay_on.png`
 
+#![cfg(feature = "dev-tools")]
+
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

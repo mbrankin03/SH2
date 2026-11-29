@@ -2,13 +2,15 @@
 
 use std::time::Instant;
 
+#[cfg(feature = "dev-tools")]
+use crate::assets::load_viewer_entry_asset;
 use crate::assets::{
-    find_cld_file_for_room, find_map_file_for_room_for_quality, load_viewer_entry_asset,
-    open_drama_demo_session, room_cam_id_for_test_room,
+    find_cld_file_for_room, find_map_file_for_room_for_quality, open_drama_demo_session,
+    room_cam_id_for_test_room,
 };
 use crate::menu_events::apply_pending_engine_config;
 use crate::rooms;
-use crate::rooms::fmv_room::open_fmv_session;
+use crate::rooms::fmv_player::{lookup_retail_fmv_meta, open_fmv_session};
 use crate::state::{ActiveMapSource, AppState};
 use sh2_ui::menu::{LaunchTarget, TestRoomKind, TitlePhase};
 use sh2_ui::pause::PauseSubPhase;
@@ -104,29 +106,42 @@ pub(crate) fn redraw_frame(state: &mut AppState) {
         && !state.menu_ctrl.title_sm.is_fading_out;
     if is_attract_fmv {
         if state.fmv_session.is_none() {
-            if let Some((idx, entry)) = sh2_debug::FMV_CATALOG
-                .iter()
-                .enumerate()
-                .find(|(_, m)| m.id.eq_ignore_ascii_case("open"))
-            {
-                state.fmv_viewer.selected_movie_index = idx;
-                state.loaded_fmv_movie_idx = idx;
-                let source = state.fmv_viewer.video_source;
+            if let Some(meta) = lookup_retail_fmv_meta("open") {
+                state.fmv_playback.audio_track = None;
+                state.fmv_playback.is_paused = false;
+                let source = state.fmv_playback.video_source;
                 let audio_pack = state.bgm_manager.audio_pack_source;
                 state.fmv_session = open_fmv_session(
                     &state.render_ctx.device,
                     &state.render_ctx.queue,
                     &state.fmv_pipeline,
                     &mut state.audio_engine,
-                    &mut state.fmv_viewer,
-                    entry,
+                    &mut state.fmv_playback,
+                    meta,
                     source,
                     audio_pack,
                 );
+                #[cfg(feature = "dev-tools")]
+                if let Some(ref s) = state.fmv_session {
+                    if let Some(idx) = sh2_debug::FMV_CATALOG
+                        .iter()
+                        .position(|m| m.id.eq_ignore_ascii_case("open"))
+                    {
+                        state.fmv_viewer.selected_movie_index = idx;
+                        state.loaded_fmv_movie_idx = idx;
+                    }
+                    state.fmv_viewer.is_paused = false;
+                    state.fmv_viewer.configure_stream_meta(
+                        s.header.width,
+                        s.header.height,
+                        s.header.frame_count,
+                        s.header.fps(),
+                    );
+                }
             }
         }
         let eof =
-            rooms::fmv_room::tick_and_render_fmv_frame(state, dt_sec, aspect, grain_pct, false);
+            rooms::fmv_player::tick_and_render_fmv_frame(state, dt_sec, aspect, grain_pct, false);
         if eof || state.fmv_session.is_none() {
             state.menu_ctrl.title_sm.attract_movie_requested = false;
             state.menu_ctrl.title_sm.phase = TitlePhase::TitleLogo;
@@ -155,6 +170,7 @@ pub(crate) fn redraw_frame(state: &mut AppState) {
 }
 
 /// Plays a single synchronized footstep SFX for a spawned loading-screen footprint (`SH2-75`).
+#[cfg(feature = "dev-tools")]
 pub(crate) fn trigger_loading_footstep_sfx(
     state: &mut AppState,
     material: sh2_core::SurfaceMaterial,
@@ -241,6 +257,7 @@ fn sync_active_room_and_viewers(state: &mut AppState) {
     }
 
     // Hot-swap model or animation clip in Model & Texture Viewer when selection changes
+    #[cfg(feature = "dev-tools")]
     if state.menu_ctrl.in_game_active
         && state.active_test_room == TestRoomKind::ModelAndTextureViewer
         && (state.viewer_asset.is_none()
@@ -277,6 +294,7 @@ fn sync_active_room_and_viewers(state: &mut AppState) {
     }
 
     // Hot-swap or initialize FMV cutscene stream when entering FMV Cutscene Viewer or changing movie / HD preference
+    #[cfg(feature = "dev-tools")]
     if state.menu_ctrl.in_game_active
         && state.active_test_room == TestRoomKind::FmvCutsceneViewer
         && (state.fmv_session.is_none()
@@ -286,12 +304,13 @@ fn sync_active_room_and_viewers(state: &mut AppState) {
         let entry = state.fmv_viewer.current_entry();
         let source_pref = state.fmv_viewer.video_source;
         let audio_pack = state.bgm_manager.audio_pack_source;
-        state.fmv_session = open_fmv_session(
+        state.fmv_session = rooms::fmv_room::open_viewer_fmv_session(
             &state.render_ctx.device,
             &state.render_ctx.queue,
             &state.fmv_pipeline,
             &mut state.audio_engine,
             &mut state.fmv_viewer,
+            &mut state.fmv_playback,
             entry,
             source_pref,
             audio_pack,
@@ -299,12 +318,14 @@ fn sync_active_room_and_viewers(state: &mut AppState) {
         state.loaded_fmv_movie_idx = state.fmv_viewer.selected_movie_index;
         state.loaded_fmv_source = state.fmv_viewer.video_source;
         state.fmv_viewer.is_paused = false;
+        state.fmv_playback.is_paused = false;
     }
 }
 
 /// Loads a [`TestRoomKind`]'s `.map`, `.cld`, `.cam`, GPU bind groups, and room-specific state.
 fn load_test_room_into_state(state: &mut AppState, new_room: TestRoomKind) {
     tracing::info!("Switching test environment to: {:?}", new_room);
+    #[cfg(feature = "dev-tools")]
     state.story_progression_room.cutaway_cache.clear();
     state.native_cutaway_surface = None;
     state.sh2ee_ty3_glb = None;
@@ -347,6 +368,7 @@ fn load_test_room_into_state(state: &mut AppState, new_room: TestRoomKind) {
         .blood_system
         .on_room_change(&prev_room_key, &next_room_key, persistent_blood);
     state.active_test_room = new_room;
+    #[cfg(feature = "dev-tools")]
     rooms::combat_arena::story_progression_3d::sync_checkpoint_with_room_entry(state, new_room);
     state.bgm_stage_override = None;
     state.bgm_manager.stop_all(state.audio_engine.as_mut());
@@ -368,6 +390,7 @@ fn load_test_room_into_state(state: &mut AppState, new_room: TestRoomKind) {
         TestRoomKind::ObservationDeck => 1, // `tenbou` (demo_no = 2)
         _ => state.selected_drama_demo_idx,
     };
+    #[cfg(feature = "dev-tools")]
     if new_room == TestRoomKind::RestroomStart
         && state.story_progression_room.checkpoint_3d_idx == 0
         && !state.story_progression_room.restroom_mirror_inspected
@@ -380,36 +403,44 @@ fn load_test_room_into_state(state: &mut AppState, new_room: TestRoomKind) {
             state.bgm_manager.audio_pack_source,
         );
     }
+    #[cfg(not(feature = "dev-tools"))]
+    let _ = open_drama_demo_session;
     if new_room == TestRoomKind::CombatArena {
         state.combat_arena = sh2_core::combat::CombatArena::new();
         state.combat_arena.player.weapon = sh2_core::combat::WeaponGrip::WoodenPlank;
     }
-    if new_room == TestRoomKind::GrappleAnimationRoom {
-        state.grapple_viewer.reset_for_current_entry();
+    #[cfg(feature = "dev-tools")]
+    {
+        if new_room == TestRoomKind::GrappleAnimationRoom {
+            state.grapple_viewer.reset_for_current_entry();
+        }
+        if new_room == TestRoomKind::AudioDebugRoom {
+            state.audio_debug = rooms::audio_room::AudioDebugState::default();
+        }
+        if new_room == TestRoomKind::SurfaceSfxTestRoom {
+            state.surface_sfx_room = rooms::surface_sfx_room::SurfaceSfxRoomState::default();
+        }
+        if new_room == TestRoomKind::InventoryAndItemsRoom {
+            state.inventory_room = rooms::inventory_room::InventoryDebugRoomState::default();
+        }
+        if new_room == TestRoomKind::PuzzleAndCutawayRoom {
+            state.puzzle_cutaway_room =
+                rooms::puzzle_cutaway_room::PuzzleCutawayRoomState::default();
+        }
+        if new_room == TestRoomKind::HorrorTriggersRoom {
+            state.horror_triggers_room =
+                rooms::horror_triggers_room::HorrorTriggersRoomState::default();
+        }
+        if new_room == TestRoomKind::StoryStagesAndEndingsRoom {
+            state.story_progression_room =
+                rooms::story_progression_room::StoryProgressionRoomState::default();
+        }
+        if new_room == TestRoomKind::LoadingScreenTest {
+            state.loading_screen_test =
+                rooms::loading_screen_room::LoadingScreenTestState::default();
+        }
     }
-    if new_room == TestRoomKind::AudioDebugRoom {
-        state.audio_debug = rooms::audio_room::AudioDebugState::default();
-    }
-    if new_room == TestRoomKind::SurfaceSfxTestRoom {
-        state.surface_sfx_room = rooms::surface_sfx_room::SurfaceSfxRoomState::default();
-    }
-    if new_room == TestRoomKind::InventoryAndItemsRoom {
-        state.inventory_room = rooms::inventory_room::InventoryDebugRoomState::default();
-    }
-    if new_room == TestRoomKind::PuzzleAndCutawayRoom {
-        state.puzzle_cutaway_room = rooms::puzzle_cutaway_room::PuzzleCutawayRoomState::default();
-    }
-    if new_room == TestRoomKind::HorrorTriggersRoom {
-        state.horror_triggers_room =
-            rooms::horror_triggers_room::HorrorTriggersRoomState::default();
-    }
-    if new_room == TestRoomKind::StoryStagesAndEndingsRoom {
-        state.story_progression_room =
-            rooms::story_progression_room::StoryProgressionRoomState::default();
-    }
-    if new_room == TestRoomKind::LoadingScreenTest {
-        state.loading_screen_test = rooms::loading_screen_room::LoadingScreenTestState::default();
-    }
+    #[cfg(feature = "dev-tools")]
     if new_room == TestRoomKind::ModelAndTextureViewer && state.viewer_asset.is_none() {
         let desired_viewer_quality = match state.model_viewer.texture_source {
             sh2_debug::TextureSourceMode::Ai4kMaster => {
@@ -514,6 +545,7 @@ fn present_to_surface(state: &mut AppState, is_in_game: bool) {
         // Render room-specific 2D HUD overlay (suppressed while single-screen menus or pause are open)
         if !state.ingame_menus.is_any_open() && !state.menu_ctrl.pause_menu.is_open {
             rooms::dispatch_render_hud(state, &mut encoder, &surface_view);
+            #[cfg(feature = "dev-tools")]
             crate::playtest_hud::render_playtest_overlay_if_enabled(
                 state,
                 &mut encoder,

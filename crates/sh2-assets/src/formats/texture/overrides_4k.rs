@@ -1,0 +1,381 @@
+//! 4K AI Master texture pack overrides, quality-tier texture loading, and cutout alpha sanitization.
+
+use super::container::decode_texture_bytes;
+use super::zip_archive::{read_relative_texture_from_stored_zip, read_texture_from_stored_zip};
+use super::{DecodedTexture, TextureLoader};
+use crate::error::AssetError;
+use std::fs;
+use std::path::Path;
+
+impl TextureLoader {
+    fn load_4k_override_from_sub(&self, sub: &str, tex_id: u32) -> Option<DecodedTexture> {
+        let root = self.ai_4k_dir.as_ref()?;
+
+        // 1. If `root` is a directory, check extracted files `<root>/<sub>/<tex_id>.{dds,png}` first
+        if root.is_dir() {
+            for ext in ["dds", "png"] {
+                let p = root.join(sub).join(format!("{tex_id}.{ext}"));
+                if p.is_file() {
+                    if let Ok(bytes) = fs::read(&p) {
+                        if let Ok(decoded) = decode_texture_bytes(&bytes, &p) {
+                            return Some(decoded);
+                        }
+                    }
+                }
+            }
+            // Check if a `.zip` archive is inside the directory
+            let zip_name = if sub == "normal" {
+                "sh2_4k_normals.zip"
+            } else {
+                "sh2_4k_textures.zip"
+            };
+            let nested_zip = root.join(zip_name);
+            if nested_zip.is_file() {
+                if let Some(dec) =
+                    read_texture_from_stored_zip(&self.zip_index_cache, &nested_zip, sub, tex_id)
+                {
+                    return Some(dec);
+                }
+            }
+        }
+
+        // 2. If `root` itself is a `.zip` archive, read directly from it
+        if root.is_file() && root.extension().is_some_and(|e| e == "zip") {
+            if let Some(dec) =
+                read_texture_from_stored_zip(&self.zip_index_cache, root, sub, tex_id)
+            {
+                return Some(dec);
+            }
+        }
+
+        None
+    }
+
+    /// Resolves and decodes a 4K AI upscaled world `.map` texture override (`map/<tex_id>.dds` or `.png`), if available.
+    pub fn load_4k_map_texture_override(&self, tex_id: u32) -> Option<DecodedTexture> {
+        self.load_4k_override_from_sub("map", tex_id)
+    }
+
+    /// Resolves and decodes a 4K AI upscaled character `.mdl` texture override (`chr/<tex_id>.dds` or `.png`), if available.
+    pub fn load_4k_chr_texture_override(&self, tex_id: u32) -> Option<DecodedTexture> {
+        self.load_4k_override_from_sub("chr", tex_id)
+    }
+
+    /// Resolves and decodes a 4K AI synthesized normal detail map (`normal/<tex_id>.dds` or `.png`), if available.
+    pub fn load_4k_normal_map_override(&self, tex_id: u32) -> Option<DecodedTexture> {
+        self.load_4k_override_from_sub("normal", tex_id)
+    }
+
+    /// Normalizes a relative game texture path (e.g. `"data/etc/effect/footmark.tbn2"`,
+    /// `"pic/map/outmape.tex"`, `"menu/mc/savebg.tbn2"`) into its 4K pack key without extension
+    /// (e.g. `"effect/footmark"`, `"pic/map/outmape"`, `"menu/mc/savebg"`).
+    pub fn normalize_4k_relative_key(relative_path: impl AsRef<Path>) -> String {
+        let s = relative_path
+            .as_ref()
+            .to_string_lossy()
+            .replace('\\', "/")
+            .to_ascii_lowercase();
+        let trimmed = s
+            .trim_start_matches("./")
+            .trim_start_matches("data/")
+            .trim_start_matches("sh2e/");
+        let no_ext = match trimmed.rsplit_once('.') {
+            Some((stem, "tex" | "tbn2" | "dds" | "png")) => stem,
+            _ => trimmed,
+        };
+        if let Some(rest) = no_ext
+            .strip_prefix("etc/effect/")
+            .or_else(|| no_ext.strip_prefix("pic/effect/"))
+            .or_else(|| no_ext.strip_prefix("effect/"))
+        {
+            format!("effect/{rest}")
+        } else {
+            no_ext.to_string()
+        }
+    }
+
+    /// Resolves and decodes a 4K AI upscaled non-`.map`/non-`.mdl` texture override
+    /// (`effect/`, `pic/`, `menu/`, `ps2/`) from `mods/sh2_4k_textures/` or `sh2_4k_textures.zip`.
+    pub fn load_4k_relative_texture_override(
+        &self,
+        relative_path: impl AsRef<Path>,
+    ) -> Option<DecodedTexture> {
+        let root = self.ai_4k_dir.as_ref()?;
+        let rel_key = Self::normalize_4k_relative_key(relative_path);
+        if rel_key.is_empty() {
+            return None;
+        }
+
+        if root.is_dir() {
+            for ext in ["dds", "png"] {
+                let p = root.join(format!("{rel_key}.{ext}"));
+                if p.is_file() {
+                    if let Ok(bytes) = fs::read(&p) {
+                        if let Ok(decoded) = decode_texture_bytes(&bytes, &p) {
+                            return Some(decoded);
+                        }
+                    }
+                }
+            }
+            let nested_zip = root.join("sh2_4k_textures.zip");
+            if nested_zip.is_file() {
+                if let Some(dec) = read_relative_texture_from_stored_zip(
+                    &self.zip_index_cache,
+                    &nested_zip,
+                    &rel_key,
+                ) {
+                    return Some(dec);
+                }
+            }
+        }
+
+        if root.is_file() && root.extension().is_some_and(|e| e == "zip") {
+            if let Some(dec) =
+                read_relative_texture_from_stored_zip(&self.zip_index_cache, root, &rel_key)
+            {
+                return Some(dec);
+            }
+        }
+
+        None
+    }
+
+    /// Resolves and decodes a named 4K AI texture override (`<sub>/<rel_stem>.dds` or `.png`, e.g.
+    /// `("ps2", "etc/start00")` or `("pic", "etc/start00")`) by delegating to
+    /// [`Self::load_4k_relative_texture_override`].
+    pub fn load_4k_named_override(&self, sub: &str, rel_stem: &str) -> Option<DecodedTexture> {
+        self.load_4k_relative_texture_override(Path::new(sub).join(rel_stem))
+    }
+
+    /// Loads and decodes a texture according to the active `WorldTextureQuality` tier (`SH2-142`):
+    ///
+    /// - `prefer_sh2ee == false`: Strict 1:1 Vanilla PS2/PC (`data/` only, no `sh2e/` or 4K).
+    /// - `prefer_sh2ee == true && !apply_4k`: SH2:EE HD (`sh2e/` -> `data/`).
+    /// - `prefer_sh2ee == true && apply_4k`: 4K AI Master (`mods/sh2_4k_textures/` -> `sh2e/` -> `data/`).
+    pub fn load_texture_for_quality(
+        &self,
+        relative_path: impl AsRef<Path>,
+        prefer_sh2ee: bool,
+        apply_4k: bool,
+    ) -> Result<DecodedTexture, AssetError> {
+        let rel = relative_path.as_ref();
+        let clean_rel = rel
+            .strip_prefix("data")
+            .or_else(|_| rel.strip_prefix("sh2e"))
+            .unwrap_or(rel);
+
+        if !prefer_sh2ee {
+            let path = self.resolve_in_data(clean_rel).ok_or_else(|| {
+                AssetError::Io(std::io::Error::new(
+                    std::io::ErrorKind::NotFound,
+                    format!(
+                        "Vanilla texture not found in data/: {}",
+                        clean_rel.display()
+                    ),
+                ))
+            })?;
+            let bytes = fs::read(&path)?;
+            return decode_texture_bytes(&bytes, &path);
+        }
+
+        if apply_4k {
+            if let Some(decoded) = self.load_4k_relative_texture_override(clean_rel) {
+                return Ok(decoded);
+            }
+        }
+
+        self.load_texture(clean_rel)
+    }
+
+    /// Relative candidate paths for the `Effect2` blood atlas (`data/pic/effect/bloodtex0.tbn2`,
+    /// `data/etc/effect/bloodtex0.tbn2`, and `sh2e/effect/bloodtex0.tbn2` override).
+    ///
+    /// References:
+    /// - `sh2pc.exe` `0x00690f28` (`data/pic/effect/bloodtex0.tbn2`)
+    /// - `sh2pc.exe` `0x0069322c` (`data/etc/effect/bloodtex0.tbn2`)
+    pub const BLOOD_TEXTURE_PATHS: [&'static str; 3] = [
+        "effect/bloodtex0.tbn2",
+        "pic/effect/bloodtex0.tbn2",
+        "etc/effect/bloodtex0.tbn2",
+    ];
+
+    /// Loads and decodes `bloodtex0.tbn2` (`512x512` DXT5 blood pool, splatter, drop, and
+    /// footprint atlas) honoring the active `WorldTextureQuality` tier and `sh2e` overrides.
+    pub fn load_blood_texture(
+        &self,
+        prefer_sh2ee: bool,
+        apply_4k: bool,
+    ) -> Result<DecodedTexture, AssetError> {
+        let candidates: &[&str] = if prefer_sh2ee {
+            &Self::BLOOD_TEXTURE_PATHS
+        } else {
+            &Self::BLOOD_TEXTURE_PATHS[1..]
+        };
+
+        let mut last_err = None;
+        for &rel in candidates {
+            match self.load_texture_for_quality(rel, prefer_sh2ee, apply_4k) {
+                Ok(tex) => return Ok(tex),
+                Err(e) => last_err = Some(e),
+            }
+        }
+        Err(last_err.unwrap_or_else(|| {
+            AssetError::Io(std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                "bloodtex0.tbn2 not found",
+            ))
+        }))
+    }
+
+    /// Applies 4K AI Master texture overrides (`map/<tex_id>.dds` or `.png`, or `sh2_4k_textures.zip`) to a parsed [`MapFile`](crate::formats::map::MapFile),
+    /// replacing any embedded texture where the 4K AI pack provides a higher-resolution surface.
+    pub fn apply_4k_map_texture_overrides(&self, target_map: &mut crate::formats::map::MapFile) {
+        let Some(root) = self.ai_4k_dir.as_ref() else {
+            return;
+        };
+        let is_valid_source = (root.is_file() && root.extension().is_some_and(|e| e == "zip"))
+            || root.join("map").is_dir()
+            || root.join("sh2_4k_textures.zip").is_file();
+        if !is_valid_source {
+            return;
+        }
+
+        let mut overridden_count = 0usize;
+
+        // Collect all texture IDs referenced by materials or already embedded in the map
+        let mut candidate_tids: Vec<u32> = target_map.textures.keys().copied().collect();
+        for mat in &target_map.materials {
+            let tid = mat.texture_id as u32;
+            if tid != 0 && !candidate_tids.contains(&tid) {
+                candidate_tids.push(tid);
+            }
+        }
+
+        // Decode 4K AI Master PNG/DDS overrides in parallel with bounded concurrency (max 4 workers)
+        // to cap transient decoded 4K RGBA8 RAM (~16 MB per 2048x2048 texture) (`SH2-181`).
+        const MAX_4K_DECODE_WORKERS: usize = 4;
+        let worker_count = std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(1)
+            .min(MAX_4K_DECODE_WORKERS)
+            .min(candidate_tids.len().max(1));
+        let next_idx = std::sync::atomic::AtomicUsize::new(0);
+        let decoded_entries: std::sync::Mutex<Vec<(u32, crate::formats::map::MapTexture)>> =
+            std::sync::Mutex::new(Vec::new());
+
+        std::thread::scope(|scope| {
+            for _ in 0..worker_count {
+                scope.spawn(|| loop {
+                    let idx = next_idx.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    if idx >= candidate_tids.len() {
+                        break;
+                    }
+                    let tid = candidate_tids[idx];
+                    if let Some(decoded) = self.load_4k_map_texture_override(tid) {
+                        let new_area = decoded.width.saturating_mul(decoded.height);
+                        if new_area > 0 {
+                            if let Ok(mut guard) = decoded_entries.lock() {
+                                guard.push((
+                                    tid,
+                                    crate::formats::map::MapTexture {
+                                        id: tid,
+                                        width: decoded.width,
+                                        height: decoded.height,
+                                        kind: crate::formats::map::MapTexture::KIND_RGBA8,
+                                        data: decoded.rgba,
+                                    },
+                                ));
+                            }
+                        }
+                    }
+                });
+            }
+        });
+
+        if let Ok(entries) = decoded_entries.into_inner() {
+            for (tid, mut map_tex) in entries {
+                let existing = target_map.textures.get(&tid);
+                let existing_area = existing
+                    .map(|t| t.width.saturating_mul(t.height))
+                    .unwrap_or(0);
+                let new_area = map_tex.width.saturating_mul(map_tex.height);
+                if new_area >= existing_area {
+                    if let Some(van_tex) = existing {
+                        let up_has_alpha =
+                            map_tex.data.as_chunks::<4>().0.iter().any(|px| px[3] < 255);
+                        if up_has_alpha {
+                            if let Ok(van_rgba) = van_tex.to_rgba() {
+                                Self::sanitize_4k_cutout_alpha_against_vanilla(
+                                    &mut map_tex.data,
+                                    map_tex.width,
+                                    map_tex.height,
+                                    &van_rgba,
+                                    van_tex.width,
+                                    van_tex.height,
+                                );
+                            }
+                        }
+                    }
+                    target_map.textures.insert(tid, map_tex);
+                    overridden_count += 1;
+                }
+            }
+        }
+        if overridden_count > 0 {
+            tracing::info!(
+                "Applied {} 4K AI Master map texture overrides from {}",
+                overridden_count,
+                root.display()
+            );
+        }
+    }
+
+    /// Masks circular-wrap border bleed, zero-gutter atlas cross-seam bleed, and low-alpha AI/DXT5
+    /// fringe in an upscaled 4K cutout texture against the original retail vanilla texture's exact
+    /// alpha footprint.
+    ///
+    /// Only runs when `vanilla_rgba` actually contains transparent cutout texels (`alpha < 4`),
+    /// leaving opaque/non-cutout world textures untouched. Each upscaled texel `(x, y)` maps to
+    /// its containing vanilla texel `(vx, vy) = ((x * van_w) / up_w, (y * van_h) / up_h)`; if
+    /// `vanilla_rgba` has `alpha == 0` at `(vx, vy)`, the upscaled alpha is zeroed so
+    /// `MAP_ALPHA_TEST_THRESHOLD` (`0.5 / 255.0`, `SLUS_202.28` `TEST_1 = 0x5000d` / `sh2pc.exe`
+    /// `D3DRS_ALPHAREF = 0`) cleanly discards transparent borders and zero-gutter atlas seams
+    /// (such as `ob.map` `tid=4656` row `y=351 [a=0]` adjacent to `y=352 [a=255, #00FF00]` and
+    /// column `x=64 [a=0]` adjacent to `x=63 [a=255]`) without hairline or chroma-key bleed.
+    pub fn sanitize_4k_cutout_alpha_against_vanilla(
+        upscaled_rgba_or_bgra: &mut [u8],
+        up_w: usize,
+        up_h: usize,
+        vanilla_rgba: &[u8],
+        van_w: usize,
+        van_h: usize,
+    ) {
+        if up_w == 0
+            || up_h == 0
+            || van_w == 0
+            || van_h == 0
+            || upscaled_rgba_or_bgra.len() < up_w * up_h * 4
+            || vanilla_rgba.len() < van_w * van_h * 4
+        {
+            return;
+        }
+
+        let van_has_cutout = vanilla_rgba.as_chunks::<4>().0.iter().any(|px| px[3] < 4);
+        if !van_has_cutout {
+            return;
+        }
+
+        for y in 0..up_h {
+            let vy = ((y * van_h) / up_h).min(van_h - 1);
+            let van_row = vy * van_w;
+            let dst_row = y * up_w;
+
+            for x in 0..up_w {
+                let vx = ((x * van_w) / up_w).min(van_w - 1);
+                if vanilla_rgba[(van_row + vx) * 4 + 3] == 0 {
+                    upscaled_rgba_or_bgra[(dst_row + x) * 4 + 3] = 0;
+                }
+            }
+        }
+    }
+}

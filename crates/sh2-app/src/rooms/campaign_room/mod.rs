@@ -7,6 +7,7 @@ pub(crate) mod cutaway;
 pub(crate) mod loader;
 pub(crate) mod messages;
 pub(crate) mod npcs;
+pub(crate) mod props;
 #[cfg(test)]
 mod tests;
 
@@ -100,6 +101,7 @@ impl CampaignRoomController {
         state.campaign_pending_input = Default::default();
         state.campaign_messages.reset();
         state.campaign_npcs.clear();
+        state.campaign_stage_props.clear();
         state
             .sim_core
             .scenario
@@ -205,6 +207,11 @@ impl CampaignRoomController {
         state.campaign_npcs.sync_active_npcs(
             &state.render_ctx,
             &effects.active_npcs,
+            active_tex_quality,
+        );
+        state.campaign_stage_props.sync_active_props(
+            &state.render_ctx,
+            &effects.active_stage_props,
             active_tex_quality,
         );
 
@@ -320,6 +327,7 @@ impl CampaignRoomController {
             state.outdoor_tile_pool.clear();
             state.campaign_messages.reset();
             state.campaign_npcs.clear();
+            state.campaign_stage_props.clear();
             state.exit_room_to_menu(TitlePhase::MainMenu);
         }
 

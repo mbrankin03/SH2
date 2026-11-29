@@ -7,6 +7,7 @@ use crate::world::{ActiveRoomPickup, TileStreamingPlan};
 use super::cutscene_handoff::{DramaDemoTrigger, FmvTrigger};
 use super::npc_spawns::CampaignNpcSpawn;
 use super::stage_loader::RoomLoadManifest;
+use super::stage_props::CampaignStagePropSpawn;
 use super::state::OverlayMenuKind;
 
 /// 3D / managed positional stage ambient or horror sound effect (`SeCallPos` `0x00192270` /
@@ -126,6 +127,10 @@ pub struct CampaignEffects {
     pub active_room_pickups: Vec<ActiveRoomPickup>,
     /// Active live campaign NPCs (`EvRoomInit` `0x0048f810`, e.g. Angela `0x0107` in Stage 4).
     pub active_npcs: Vec<CampaignNpcSpawn>,
+    /// Active stage `Model_List` (`Stage_Data::mdl_list`) 3D props (`ConnectCharaWorkAdminOut`
+    /// `0x001cafe0` / `ConnectCharaWorkAdminIn` `0x001cb8c0`, e.g. Stage 4 `0x055d` `mal.mdl`
+    /// stacked log pile, `0x0746` `x_wp_csaw.mdl` NG+ chainsaw, `0x0300`/`0x0303` cars).
+    pub active_stage_props: Vec<CampaignStagePropSpawn>,
     /// `true` when gameplay simulation ticks (`SimulationCore::update`) are permitted this frame.
     pub allow_gameplay_sim: bool,
 }

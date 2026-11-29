@@ -21,6 +21,7 @@ pub mod save;
 pub mod stage_audio;
 pub mod stage_hooks;
 pub mod stage_loader;
+pub mod stage_props;
 pub mod state;
 
 pub use cutscene_handoff::{
@@ -47,6 +48,10 @@ pub use stage_loader::{
     resolve_outdoor_area_block, resolve_outdoor_room_id, resolve_room_id_for_stage_pos,
     resolve_stage_manifest, room_area_dir, room_id_matches_outdoor_block, CampaignEnemySpawn,
     CampaignPickupSpawn, RoomLoadManifest,
+};
+pub use stage_props::{
+    evaluate_stage_model_props, evaluate_stage_model_props_into, model_list_entry_visible,
+    stage_prop_mdl_rel_path, CampaignStagePropSpawn,
 };
 pub use state::{
     CampaignPhase, ConnectStep, FadeDirection, FmvExitState, OverlayMenuKind, RoomLoadTarget,

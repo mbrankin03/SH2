@@ -61,6 +61,16 @@ impl AssetPathResolver {
         "../../Documents/SH2-Port/tools/texture_pipeline/output",
     ];
 
+    /// Candidate paths for the 4K Colab Neural PBR Normal & Roughness Pack (`mods/sh2_4k_pbr_colab/`).
+    pub const DEFAULT_4K_NEURAL_PBR_PACK_PATHS: [&'static str; 6] = [
+        "mods/sh2_4k_pbr_colab",
+        "../mods/sh2_4k_pbr_colab",
+        "../../Documents/SH2-Port/mods/sh2_4k_pbr_colab",
+        "mods/sh2_4k_pbr_colab/sh2_4k_normals.zip",
+        "../mods/sh2_4k_pbr_colab/sh2_4k_normals.zip",
+        "../../Documents/SH2-Port/mods/sh2_4k_pbr_colab/sh2_4k_normals.zip",
+    ];
+
     /// Candidate paths for the 4K AI Super-Resolution Cutaway, Puzzle & Map Pack (`SH2-91`),
     /// prioritizing the unified `mods/sh2_4k_textures/` pack before legacy `mods/4k_cutaways/`.
     pub const DEFAULT_4K_CUTAWAY_PACK_PATHS: [&'static str; 8] = [
@@ -268,6 +278,39 @@ impl AssetPathResolver {
             return Some(mods_4k_zip);
         }
         for cand in Self::DEFAULT_4K_TEXTURE_PACK_PATHS {
+            let p = PathBuf::from(cand);
+            if p.is_dir() || (p.is_file() && p.extension().is_some_and(|e| e == "zip")) {
+                return Some(p);
+            }
+        }
+        None
+    }
+
+    /// Resolves the 4K Colab Neural PBR Normal & Roughness Pack directory or `.zip` archive
+    /// (`mods/sh2_4k_pbr_colab/`), if installed on disk.
+    pub fn resolve_4k_neural_pbr_pack_dir(&self) -> Option<PathBuf> {
+        if let Ok(env_dir) = std::env::var("SH2_4K_NEURAL_PBR_DIR") {
+            let p = PathBuf::from(env_dir);
+            if p.is_dir() || (p.is_file() && p.extension().is_some_and(|e| e == "zip")) {
+                return Some(p);
+            }
+        }
+        let mods_dir = self.resolve_mods_dir();
+        let mods_pbr = mods_dir.join("sh2_4k_pbr_colab");
+        if mods_pbr.is_dir() {
+            return Some(mods_pbr);
+        }
+        for rel in [
+            "mods/sh2_4k_pbr_colab",
+            "mods/sh2_4k_pbr_colab/sh2_4k_normals_neural_pbr.zip",
+            "mods/sh2_4k_pbr_colab/sh2_4k_normals.zip",
+        ] {
+            let cand = self.game_root.join(rel);
+            if cand.is_dir() || (cand.is_file() && cand.extension().is_some_and(|e| e == "zip")) {
+                return Some(cand);
+            }
+        }
+        for cand in Self::DEFAULT_4K_NEURAL_PBR_PACK_PATHS {
             let p = PathBuf::from(cand);
             if p.is_dir() || (p.is_file() && p.extension().is_some_and(|e| e == "zip")) {
                 return Some(p);

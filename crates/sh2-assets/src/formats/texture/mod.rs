@@ -102,6 +102,7 @@ pub struct TextureLoader {
     data_dir: PathBuf,
     sh2e_dir: Option<PathBuf>,
     ai_4k_dir: Option<PathBuf>,
+    ai_4k_neural_pbr_dir: Option<PathBuf>,
     mod_vfs: Option<std::sync::Arc<crate::vfs::ModVfs>>,
     zip_index_cache: ZipIndexCache,
 }
@@ -114,6 +115,7 @@ impl TextureLoader {
             data_dir: data_dir.as_ref().to_path_buf(),
             sh2e_dir: sh2e_dir.map(|p| p.as_ref().to_path_buf()),
             ai_4k_dir: resolver.resolve_4k_texture_pack_dir(),
+            ai_4k_neural_pbr_dir: resolver.resolve_4k_neural_pbr_pack_dir(),
             mod_vfs: None,
             zip_index_cache: std::sync::Arc::new(std::sync::Mutex::new(
                 std::collections::HashMap::new(),
@@ -131,6 +133,7 @@ impl TextureLoader {
             data_dir: data_dir.as_ref().to_path_buf(),
             sh2e_dir: sh2e_dir.map(|p| p.as_ref().to_path_buf()),
             ai_4k_dir: ai_4k_dir.map(|p| p.as_ref().to_path_buf()),
+            ai_4k_neural_pbr_dir: None,
             mod_vfs: None,
             zip_index_cache: std::sync::Arc::new(std::sync::Mutex::new(
                 std::collections::HashMap::new(),

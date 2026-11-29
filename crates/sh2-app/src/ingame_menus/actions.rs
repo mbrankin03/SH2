@@ -397,7 +397,7 @@ fn quality_flags(state: &AppState) -> (bool, bool) {
         .texture_quality;
     (
         q != sh2_core::config::WorldTextureQuality::OriginalPs2,
-        q == sh2_core::config::WorldTextureQuality::Ai4kMaster,
+        q.uses_4k_albedo(),
     )
 }
 

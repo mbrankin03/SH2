@@ -8,9 +8,12 @@ use std::fs;
 use std::path::Path;
 
 impl TextureLoader {
-    fn load_4k_override_from_sub(&self, sub: &str, tex_id: u32) -> Option<DecodedTexture> {
-        let root = self.ai_4k_dir.as_ref()?;
-
+    fn load_4k_override_from_root(
+        &self,
+        root: &Path,
+        sub: &str,
+        tex_id: u32,
+    ) -> Option<DecodedTexture> {
         // 1. If `root` is a directory, check extracted files `<root>/<sub>/<tex_id>.{dds,png}` first
         if root.is_dir() {
             for ext in ["dds", "png"] {
@@ -23,18 +26,27 @@ impl TextureLoader {
                     }
                 }
             }
-            // Check if a `.zip` archive is inside the directory
-            let zip_name = if sub == "normal" {
-                "sh2_4k_normals.zip"
+            // Check if a `.zip` archive is inside the directory (new descriptive names + legacy fallback)
+            let zip_candidates: &[&str] = if sub == "normal" {
+                &[
+                    "sh2_4k_normals_neural_pbr.zip",
+                    "sh2_4k_normals_sobel.zip",
+                    "sh2_4k_normals.zip",
+                ]
             } else {
-                "sh2_4k_textures.zip"
+                &["sh2_4k_albedo.zip", "sh2_4k_textures.zip"]
             };
-            let nested_zip = root.join(zip_name);
-            if nested_zip.is_file() {
-                if let Some(dec) =
-                    read_texture_from_stored_zip(&self.zip_index_cache, &nested_zip, sub, tex_id)
-                {
-                    return Some(dec);
+            for zip_name in zip_candidates {
+                let nested_zip = root.join(zip_name);
+                if nested_zip.is_file() {
+                    if let Some(dec) = read_texture_from_stored_zip(
+                        &self.zip_index_cache,
+                        &nested_zip,
+                        sub,
+                        tex_id,
+                    ) {
+                        return Some(dec);
+                    }
                 }
             }
         }
@@ -51,6 +63,11 @@ impl TextureLoader {
         None
     }
 
+    fn load_4k_override_from_sub(&self, sub: &str, tex_id: u32) -> Option<DecodedTexture> {
+        let root = self.ai_4k_dir.as_ref()?;
+        self.load_4k_override_from_root(root, sub, tex_id)
+    }
+
     /// Resolves and decodes a 4K AI upscaled world `.map` texture override (`map/<tex_id>.dds` or `.png`), if available.
     pub fn load_4k_map_texture_override(&self, tex_id: u32) -> Option<DecodedTexture> {
         self.load_4k_override_from_sub("map", tex_id)
@@ -61,9 +78,37 @@ impl TextureLoader {
         self.load_4k_override_from_sub("chr", tex_id)
     }
 
-    /// Resolves and decodes a 4K AI synthesized normal detail map (`normal/<tex_id>.dds` or `.png`), if available.
+    /// Resolves and decodes a 4K AI synthesized normal detail map (`normal/<tex_id>.dds` or `.png`)
+    /// from the baseline Sobel 4K pack (`mods/sh2_4k_textures/`), if available.
     pub fn load_4k_normal_map_override(&self, tex_id: u32) -> Option<DecodedTexture> {
         self.load_4k_override_from_sub("normal", tex_id)
+    }
+
+    /// Resolves and decodes a 4K Neural PBR normal + intrinsic roughness map (`normal/<tex_id>.dds`)
+    /// from the Colab Marigold v1.1 pack (`mods/sh2_4k_pbr_colab/`), falling back to the baseline
+    /// Sobel normal pack if the Neural PBR pack is not installed or lacks `tex_id`.
+    pub fn load_4k_neural_pbr_normal_map_override(&self, tex_id: u32) -> Option<DecodedTexture> {
+        if let Some(pbr_root) = self.ai_4k_neural_pbr_dir.as_ref() {
+            if let Some(dec) = self.load_4k_override_from_root(pbr_root, "normal", tex_id) {
+                return Some(dec);
+            }
+        }
+        self.load_4k_normal_map_override(tex_id)
+    }
+
+    /// Resolves and decodes the 4K normal + roughness map for `tex_id` matching the requested mode:
+    /// `prefer_neural_pbr == true` selects `mods/sh2_4k_pbr_colab/` (Marigold v1.1) with Sobel
+    /// fallback; `false` selects the baseline Sobel normal pack (`mods/sh2_4k_textures/`).
+    pub fn load_4k_normal_map_for_mode(
+        &self,
+        tex_id: u32,
+        prefer_neural_pbr: bool,
+    ) -> Option<DecodedTexture> {
+        if prefer_neural_pbr {
+            self.load_4k_neural_pbr_normal_map_override(tex_id)
+        } else {
+            self.load_4k_normal_map_override(tex_id)
+        }
     }
 
     /// Normalizes a relative game texture path (e.g. `"data/etc/effect/footmark.tbn2"`,
@@ -117,14 +162,16 @@ impl TextureLoader {
                     }
                 }
             }
-            let nested_zip = root.join("sh2_4k_textures.zip");
-            if nested_zip.is_file() {
-                if let Some(dec) = read_relative_texture_from_stored_zip(
-                    &self.zip_index_cache,
-                    &nested_zip,
-                    &rel_key,
-                ) {
-                    return Some(dec);
+            for zip_name in ["sh2_4k_albedo.zip", "sh2_4k_textures.zip"] {
+                let nested_zip = root.join(zip_name);
+                if nested_zip.is_file() {
+                    if let Some(dec) = read_relative_texture_from_stored_zip(
+                        &self.zip_index_cache,
+                        &nested_zip,
+                        &rel_key,
+                    ) {
+                        return Some(dec);
+                    }
                 }
             }
         }
@@ -235,6 +282,7 @@ impl TextureLoader {
         };
         let is_valid_source = (root.is_file() && root.extension().is_some_and(|e| e == "zip"))
             || root.join("map").is_dir()
+            || root.join("sh2_4k_albedo.zip").is_file()
             || root.join("sh2_4k_textures.zip").is_file();
         if !is_valid_source {
             return;

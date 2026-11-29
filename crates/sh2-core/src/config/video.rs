@@ -193,10 +193,13 @@ impl FrameRateCap {
     }
 }
 
-/// 3-tier World (`.map`) & Character (`.mdl`) texture quality setting (`SH2-92`).
+/// 4-tier World (`.map`) & Character (`.mdl`) texture quality setting (`SH2-92`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum WorldTextureQuality {
-    /// 4K AI Super-Resolution Master Pack (`realesr-general-wdn-x4v3` + PBR Detail Maps),
+    /// 4K AI Super-Resolution Albedo + Colab Neural PBR Normal & Roughness Maps
+    /// (`mods/sh2_4k_pbr_colab/` Marigold v1.1), falling back to `Ai4kMaster` -> `Sh2eeHd` -> `OriginalPs2`.
+    Ai4kNeuralPbr,
+    /// 4K AI Super-Resolution Master Pack (`realesr-general-wdn-x4v3` + Sobel Detail Maps),
     /// falling back to `Sh2eeHd` -> `OriginalPs2`.
     Ai4kMaster,
     /// Silent Hill 2: Enhanced Edition HD texture pack (`sh2e/bg/` and `sh2e/chr/`).
@@ -210,25 +213,49 @@ impl WorldTextureQuality {
     /// User-facing label string.
     pub fn label(&self) -> &'static str {
         match self {
-            Self::Ai4kMaster => "4K AI Master + Detail Maps",
+            Self::Ai4kNeuralPbr => "4K AI Master + Neural PBR",
+            Self::Ai4kMaster => "4K AI Master (Sobel PBR)",
             Self::Sh2eeHd => "SH2:EE HD",
             Self::OriginalPs2 => "Original PS2 / PC",
         }
     }
 
+    /// Returns `true` when this tier loads 4K AI Master albedo overrides (`mods/sh2_4k_textures/`).
+    #[must_use]
+    pub const fn uses_4k_albedo(self) -> bool {
+        matches!(self, Self::Ai4kNeuralPbr | Self::Ai4kMaster)
+    }
+
+    /// Returns `true` when this tier binds 4K tangent-space normal + roughness maps in PBR shading.
+    ///
+    /// Strict 1:1 Vanilla PS2 (`OriginalPs2`) and `Sh2eeHd` always return `false`.
+    #[must_use]
+    pub const fn uses_pbr_normals(self) -> bool {
+        matches!(self, Self::Ai4kNeuralPbr | Self::Ai4kMaster)
+    }
+
+    /// Returns `true` when this tier prefers the Colab Marigold v1.1 Neural PBR pack
+    /// (`mods/sh2_4k_pbr_colab/`) over the baseline Sobel normal pack.
+    #[must_use]
+    pub const fn prefers_neural_pbr(self) -> bool {
+        matches!(self, Self::Ai4kNeuralPbr)
+    }
+
     /// Cycle to next texture quality tier.
     pub fn next(&self) -> Self {
         match self {
+            Self::Ai4kNeuralPbr => Self::Ai4kMaster,
             Self::Ai4kMaster => Self::Sh2eeHd,
             Self::Sh2eeHd => Self::OriginalPs2,
-            Self::OriginalPs2 => Self::Ai4kMaster,
+            Self::OriginalPs2 => Self::Ai4kNeuralPbr,
         }
     }
 
     /// Cycle to previous texture quality tier.
     pub fn prev(&self) -> Self {
         match self {
-            Self::Ai4kMaster => Self::OriginalPs2,
+            Self::Ai4kNeuralPbr => Self::OriginalPs2,
+            Self::Ai4kMaster => Self::Ai4kNeuralPbr,
             Self::Sh2eeHd => Self::Ai4kMaster,
             Self::OriginalPs2 => Self::Sh2eeHd,
         }

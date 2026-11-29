@@ -633,7 +633,7 @@ impl AppState {
         match self.active_map_source {
             ActiveMapSource::TestRoom(room) => {
                 let (map, _, _, _) = find_map_file_for_room_for_quality(room, quality);
-                let assets = MapTierAssets::from_map(&self.render_ctx, map);
+                let assets = MapTierAssets::from_map_for_quality(&self.render_ctx, map, quality);
                 self.gpu_map = assets.gpu_map;
                 self.map_texture_bind_groups = assets.texture_bind_groups;
             }
@@ -646,7 +646,7 @@ impl AppState {
                     .unwrap_or_else(|| {
                         find_map_file_for_room_for_quality(cp.target_room, quality).0
                     });
-                let assets = MapTierAssets::from_map(&self.render_ctx, map);
+                let assets = MapTierAssets::from_map_for_quality(&self.render_ctx, map, quality);
                 self.gpu_map = assets.gpu_map;
                 self.map_texture_bind_groups = assets.texture_bind_groups;
             }
@@ -665,7 +665,11 @@ impl AppState {
                                 &manifest.room_id,
                                 quality,
                             ) {
-                                let assets = MapTierAssets::from_map(&self.render_ctx, map);
+                                let assets = MapTierAssets::from_map_for_quality(
+                                    &self.render_ctx,
+                                    map,
+                                    quality,
+                                );
                                 self.gpu_map = assets.gpu_map;
                                 self.map_texture_bind_groups = assets.texture_bind_groups;
                             }

@@ -45,7 +45,7 @@ impl ActiveDramaDemoSession {
             if let Some(map) =
                 load_map_for_quality_from_roots(info.stage_map_path, info.stage_name, quality)
             {
-                let assets = MapTierAssets::from_map(render_ctx, map);
+                let assets = MapTierAssets::from_map_for_quality(render_ctx, map, quality);
                 self.stage_gpu_map = Some(assets.gpu_map);
                 self.stage_texture_bind_groups = Some(assets.texture_bind_groups);
             }
@@ -145,7 +145,7 @@ pub(crate) fn open_drama_demo_session(
         if let Some(map) =
             load_map_for_quality_from_roots(info.stage_map_path, info.stage_name, quality)
         {
-            let assets = MapTierAssets::from_map(render_ctx, map);
+            let assets = MapTierAssets::from_map_for_quality(render_ctx, map, quality);
             stage_gpu_map = Some(assets.gpu_map);
             stage_texture_bind_groups = Some(assets.texture_bind_groups);
         }

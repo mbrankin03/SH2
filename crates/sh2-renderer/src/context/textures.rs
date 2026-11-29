@@ -237,11 +237,11 @@ impl RenderContext {
         }
     }
 
-    /// Creates a GPU diffuse texture bind group with bilinear filtering using a specific texture view
-    /// and explicit sampler.
-    pub fn create_texture_bind_group_from_view_with_sampler(
+    /// Creates a GPU diffuse + optional PBR normal/roughness texture bind group using explicit views and sampler.
+    pub fn create_texture_bind_group_from_views_with_sampler(
         &self,
-        view: &wgpu::TextureView,
+        diffuse_view: &wgpu::TextureView,
+        normal_view: &wgpu::TextureView,
         sampler: &wgpu::Sampler,
         label: Option<&str>,
     ) -> Arc<wgpu::BindGroup> {
@@ -251,14 +251,34 @@ impl RenderContext {
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
-                    resource: wgpu::BindingResource::TextureView(view),
+                    resource: wgpu::BindingResource::TextureView(diffuse_view),
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
                     resource: wgpu::BindingResource::Sampler(sampler),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(normal_view),
+                },
             ],
         }))
+    }
+
+    /// Creates a GPU diffuse texture bind group with bilinear filtering using a specific texture view
+    /// and explicit sampler (binding the flat neutral normal texture at `@binding(2)`).
+    pub fn create_texture_bind_group_from_view_with_sampler(
+        &self,
+        view: &wgpu::TextureView,
+        sampler: &wgpu::Sampler,
+        label: Option<&str>,
+    ) -> Arc<wgpu::BindGroup> {
+        self.create_texture_bind_group_from_views_with_sampler(
+            view,
+            &self.default_normal_view,
+            sampler,
+            label,
+        )
     }
 
     /// Creates a GPU diffuse texture bind group with bilinear filtering using a specific texture view.
@@ -300,16 +320,12 @@ impl RenderContext {
         self.upload_prepared_texture_bind_group_with_wrap(prepared, true, true, label)
     }
 
-    /// Uploads a CPU-prepared [`PreparedGpuTexture`] directly to VRAM and returns its bind group
-    /// with per-axis UV addressing (`wrap_u`, `wrap_v`).
-    #[must_use]
-    pub fn upload_prepared_texture_bind_group_with_wrap(
+    /// Uploads a CPU-prepared [`PreparedGpuTexture`] to VRAM and returns its `TextureView`.
+    fn upload_prepared_texture_view(
         &self,
         prepared: &PreparedGpuTexture,
-        wrap_u: bool,
-        wrap_v: bool,
         label: Option<&str>,
-    ) -> Arc<wgpu::BindGroup> {
+    ) -> wgpu::TextureView {
         let texture = self.device.create_texture(&wgpu::TextureDescriptor {
             label,
             size: wgpu::Extent3d {
@@ -352,13 +368,72 @@ impl RenderContext {
             );
         }
 
-        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        texture.create_view(&wgpu::TextureViewDescriptor::default())
+    }
+
+    /// Uploads a CPU-prepared [`PreparedGpuTexture`] directly to VRAM and returns its bind group
+    /// with per-axis UV addressing (`wrap_u`, `wrap_v`).
+    #[must_use]
+    pub fn upload_prepared_texture_bind_group_with_wrap(
+        &self,
+        prepared: &PreparedGpuTexture,
+        wrap_u: bool,
+        wrap_v: bool,
+        label: Option<&str>,
+    ) -> Arc<wgpu::BindGroup> {
+        self.upload_prepared_texture_bind_group_with_normal(prepared, None, wrap_u, wrap_v, label)
+    }
+
+    /// Uploads a CPU-prepared diffuse [`PreparedGpuTexture`] and optional PBR normal+roughness
+    /// [`PreparedGpuTexture`] directly to VRAM and returns their combined bind group (`@binding(0)`
+    /// diffuse, `@binding(1)` sampler, `@binding(2)` normal+roughness).
+    #[must_use]
+    pub fn upload_prepared_texture_bind_group_with_normal(
+        &self,
+        prepared: &PreparedGpuTexture,
+        normal_prepared: Option<&PreparedGpuTexture>,
+        wrap_u: bool,
+        wrap_v: bool,
+        label: Option<&str>,
+    ) -> Arc<wgpu::BindGroup> {
+        let view = self.upload_prepared_texture_view(prepared, label);
         let sampler = if prepared.use_bilinear_1x || prepared.mip_levels.len() <= 1 {
             self.bilinear_sampler_for_wrap(wrap_u, wrap_v)
         } else {
             self.sampler_for_wrap(wrap_u, wrap_v)
         };
-        self.create_texture_bind_group_from_view_with_sampler(&view, sampler, label)
+        if let Some(norm_prep) = normal_prepared {
+            let norm_label = label.map(|l| format!("{l} [Normal+Roughness]"));
+            let norm_view = self.upload_prepared_texture_view(norm_prep, norm_label.as_deref());
+            self.create_texture_bind_group_from_views_with_sampler(
+                &view, &norm_view, sampler, label,
+            )
+        } else {
+            self.create_texture_bind_group_from_view_with_sampler(&view, sampler, label)
+        }
+    }
+
+    /// Creates a GPU diffuse + optional PBR normal/roughness texture bind group with full mipmaps
+    /// and 16x anisotropic filtering from raw RGBA8 pixels.
+    pub fn create_mipmapped_texture_bind_group_with_normal(
+        &self,
+        width: u32,
+        height: u32,
+        rgba: &[u8],
+        normal: Option<(u32, u32, &[u8])>,
+        label: Option<&str>,
+    ) -> Arc<wgpu::BindGroup> {
+        let supports_bc = self.supports_bc_compression();
+        let prepared = prepare_mipmapped_texture_cpu(width, height, rgba, supports_bc);
+        let norm_prepared =
+            normal.map(|(nw, nh, nrgba)| prepare_mipmapped_texture_cpu(nw, nh, nrgba, supports_bc));
+        self.upload_prepared_texture_bind_group_with_normal(
+            &prepared,
+            norm_prepared.as_ref(),
+            true,
+            true,
+            label,
+        )
     }
 
     /// Creates a GPU diffuse texture bind group generating a full alpha-coverage-preserving mipmap chain

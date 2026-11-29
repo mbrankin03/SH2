@@ -24,7 +24,10 @@ use sh2_core::collision::CollisionWorld;
 use sh2_core::config::WorldTextureQuality;
 use sh2_core::world::{OutdoorArea, TileStreamingPlan};
 
-use crate::context::{prepare_map_texture_cpu_owned, PreparedGpuTexture, RenderContext};
+use crate::context::{
+    prepare_map_texture_cpu_owned, prepare_mipmapped_texture_cpu_owned, PreparedGpuTexture,
+    RenderContext,
+};
 use crate::gpu_map::GpuMap;
 use crate::scene::MapDrawItem;
 
@@ -49,6 +52,7 @@ struct PreparedTileTexture {
     wrap_u: bool,
     wrap_v: bool,
     prepared: PreparedGpuTexture,
+    normal_prepared: Option<PreparedGpuTexture>,
 }
 
 struct LoadedTile {
@@ -336,8 +340,9 @@ impl GpuOutdoorTilePool {
                 let mut tex_bg_cache: HashMap<u32, Arc<wgpu::BindGroup>> =
                     HashMap::with_capacity(done.prepared_textures.len());
                 for pt in &done.prepared_textures {
-                    let bg = render_ctx.upload_prepared_texture_bind_group_with_wrap(
+                    let bg = render_ctx.upload_prepared_texture_bind_group_with_normal(
                         &pt.prepared,
+                        pt.normal_prepared.as_ref(),
                         pt.wrap_u,
                         pt.wrap_v,
                         Some(&format!("Outdoor Tile {} Texture {}", map.name, pt.tex_id)),
@@ -451,11 +456,8 @@ impl GpuOutdoorTilePool {
 
 fn process_load_job(job: LoadJob) -> LoadedTile {
     let loader = TextureLoader::new(job.data_dir.clone(), job.sh2e_dir.clone());
-    let (prefer_sh2ee, apply_4k) = match job.texture_quality {
-        WorldTextureQuality::Ai4kMaster => (true, true),
-        WorldTextureQuality::Sh2eeHd => (true, false),
-        WorldTextureQuality::OriginalPs2 => (false, false),
-    };
+    let prefer_sh2ee = job.texture_quality != WorldTextureQuality::OriginalPs2;
+    let apply_4k = job.texture_quality.uses_4k_albedo();
     let mut map = loader
         .load_map_for_enhancement(&job.map_rel_path, &job.map_name, prefer_sh2ee, apply_4k)
         .or_else(|err| match job.texture_quality {
@@ -465,7 +467,7 @@ fn process_load_job(job: LoadJob) -> LoadedTile {
             WorldTextureQuality::OriginalPs2 => {
                 loader.load_sh2e_map(&job.map_rel_path, &job.map_name)
             }
-            WorldTextureQuality::Ai4kMaster => Err(err),
+            WorldTextureQuality::Ai4kMaster | WorldTextureQuality::Ai4kNeuralPbr => Err(err),
         })
         .ok();
 
@@ -479,17 +481,34 @@ fn process_load_job(job: LoadJob) -> LoadedTile {
                 unique_tids.push(tid);
             }
         }
+        let use_pbr = job.texture_quality.uses_pbr_normals();
+        let prefer_neural = job.texture_quality.prefers_neural_pbr();
         for tid in unique_tids {
             let (wrap_u, wrap_v) = map_file.texture_uv_wrap_axes(tid);
             if let Some(tex) = map_file.textures.remove(&tid) {
                 let (w, h) = (tex.width as u32, tex.height as u32);
                 if let Ok(rgba) = tex.into_rgba() {
                     let prepared = prepare_map_texture_cpu_owned(w, h, rgba, job.supports_bc);
+                    let normal_prepared = if use_pbr {
+                        loader
+                            .load_4k_normal_map_for_mode(tid, prefer_neural)
+                            .map(|n| {
+                                prepare_mipmapped_texture_cpu_owned(
+                                    n.width as u32,
+                                    n.height as u32,
+                                    n.rgba,
+                                    job.supports_bc,
+                                )
+                            })
+                    } else {
+                        None
+                    };
                     prepared_textures.push(PreparedTileTexture {
                         tex_id: tid,
                         wrap_u,
                         wrap_v,
                         prepared,
+                        normal_prepared,
                     });
                 }
             }

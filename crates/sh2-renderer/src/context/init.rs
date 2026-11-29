@@ -459,6 +459,44 @@ impl RenderContext {
         );
         let default_view = default_texture.create_view(&wgpu::TextureViewDescriptor::default());
 
+        // 1x1 neutral tangent-space normal `(0, 0, 1)` + matte roughness `1.0` (`[128, 128, 255, 255]`)
+        // so Vanilla PS2 / SH2:EE draws bypass PBR perturbation with zero shader overhead.
+        let default_normal_texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("Default Flat Normal+Roughness Texture"),
+            size: wgpu::Extent3d {
+                width: 1,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        queue.write_texture(
+            wgpu::ImageCopyTexture {
+                texture: &default_normal_texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            &[128, 128, 255, 255],
+            wgpu::ImageDataLayout {
+                offset: 0,
+                bytes_per_row: Some(4),
+                rows_per_image: Some(1),
+            },
+            wgpu::Extent3d {
+                width: 1,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
+        );
+        let default_normal_view =
+            default_normal_texture.create_view(&wgpu::TextureViewDescriptor::default());
+
         let create_anisotropic_sampler =
             |label: &'static str,
              address_mode_u: wgpu::AddressMode,
@@ -546,6 +584,10 @@ impl RenderContext {
                     wgpu::BindGroupEntry {
                         binding: 1,
                         resource: wgpu::BindingResource::Sampler(&default_sampler),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: wgpu::BindingResource::TextureView(&default_normal_view),
                     },
                 ],
             }));
@@ -697,6 +739,7 @@ impl RenderContext {
             bilinear_repeat_u_clamp_v_sampler,
             bilinear_clamp_u_repeat_v_sampler,
             default_view,
+            default_normal_view,
             default_texture_bind_group,
         }
     }

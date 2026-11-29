@@ -40,7 +40,8 @@ pub(crate) fn load_manifest_into_app_state(
         &manifest.room_id,
         active_tex_quality,
     ) {
-        let active_assets = MapTierAssets::from_map(&state.render_ctx, active_map);
+        let active_assets =
+            MapTierAssets::from_map_for_quality(&state.render_ctx, active_map, active_tex_quality);
         state.gpu_map = active_assets.gpu_map;
         state.map_texture_bind_groups = active_assets.texture_bind_groups;
         tracing::info!(
@@ -61,7 +62,8 @@ pub(crate) fn load_manifest_into_app_state(
         let fallback_room = fallback_test_room_for_stage(manifest.stage_id);
         let (fb_map, _fb_pos, _fb_yaw, fb_fog) =
             find_map_file_for_room_for_quality(fallback_room, active_tex_quality);
-        let fb_assets = MapTierAssets::from_map(&state.render_ctx, fb_map);
+        let fb_assets =
+            MapTierAssets::from_map_for_quality(&state.render_ctx, fb_map, active_tex_quality);
         state.gpu_map = fb_assets.gpu_map;
         state.map_texture_bind_groups = fb_assets.texture_bind_groups;
         state.fog_uniforms = fb_fog;

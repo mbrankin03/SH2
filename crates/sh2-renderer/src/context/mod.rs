@@ -227,6 +227,9 @@ pub struct RenderContext {
     /// 1x bilinear sampler (`ClampToEdge` U, `Repeat` V) for single-level cutout `.map` atlases.
     pub bilinear_clamp_u_repeat_v_sampler: wgpu::Sampler,
     pub default_view: wgpu::TextureView,
+    /// 1x1 neutral tangent-space normal + matte roughness texture (`[128, 128, 255, 255]`) bound
+    /// at `@binding(2)` whenever PBR normal mapping is inactive (`OriginalPs2` / `Sh2eeHd`).
+    pub default_normal_view: wgpu::TextureView,
     pub default_texture_bind_group: Arc<wgpu::BindGroup>,
 }
 

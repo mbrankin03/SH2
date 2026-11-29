@@ -372,7 +372,7 @@ impl RoomController for InventoryRoomController {
                         .texture_quality;
                     let prefer_sh2ee =
                         quality != sh2_core::config::WorldTextureQuality::OriginalPs2;
-                    let apply_4k = quality == sh2_core::config::WorldTextureQuality::Ai4kMaster;
+                    let apply_4k = quality.uses_4k_albedo();
                     for base in &base_roots {
                         let loader = TextureLoader::new(base.join("data"), Some(base.join("sh2e")));
                         if let Ok(cut_tex) = loader.load_cutaway_texture_for_quality(

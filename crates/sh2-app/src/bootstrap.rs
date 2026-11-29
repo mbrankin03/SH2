@@ -136,7 +136,11 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
 
     // Upload ONLY the active `WorldTextureQuality` tier instead of triple-parsing `.map`s and
     // keeping Vanilla + SH2:EE + 4K all resident in VRAM simultaneously (`SH2-181`).
-    let map_assets = crate::assets::MapTierAssets::from_map(&render_ctx, map_file);
+    let map_assets = crate::assets::MapTierAssets::from_map_for_quality(
+        &render_ctx,
+        map_file,
+        initial_tex_quality,
+    );
     let gpu_map = map_assets.gpu_map;
     let map_texture_bind_groups = map_assets.texture_bind_groups;
     let blitter = SurfaceBlitter::new(&device, surface_format);
@@ -217,8 +221,7 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
     .with_mod_vfs(boot_mod_vfs);
     let startup_prefer_sh2ee =
         startup_config.video.texture_quality != sh2_core::config::WorldTextureQuality::OriginalPs2;
-    let startup_apply_4k =
-        startup_config.video.texture_quality == sh2_core::config::WorldTextureQuality::Ai4kMaster;
+    let startup_apply_4k = startup_config.video.texture_quality.uses_4k_albedo();
 
     // Upload authentic retail PS2/PC fog noise texture (`data/pic/effect/fog.tex` or 4K override) if present (`SH2-32`)
     if let Ok(fog_tex) = tex_loader.load_texture_for_quality(
@@ -453,8 +456,7 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
     // Preload authentic 1:1 button sprite atlas from start01e.tex / start01.tex and Original PS2 title background
     // from the 4K AI Texture Pack (`mods/sh2_4k_textures/ps2/etc/start00.dds`, falling back to `sh2e/ps2/etc/start00.tex`)
     // only when `WorldTextureQuality::Ai4kMaster` is active (strict 1:1 Vanilla PS2 toggleability).
-    let use_4k_title_pack =
-        startup_config.video.texture_quality == sh2_core::WorldTextureQuality::Ai4kMaster;
+    let use_4k_title_pack = startup_config.video.texture_quality.uses_4k_albedo();
     let resolver = sh2_assets::AssetPathResolver::resolve();
     let ps2_etc_dir = resolver.game_root.join("sh2e/ps2");
     let ps2_tex_loader = sh2_assets::TextureLoader::new(&ps2_etc_dir, None::<&std::path::Path>);

@@ -3,7 +3,7 @@
 //!
 //! Organized into four focused submodules:
 //! - [`self`]: Message, question, item-use, item-pickup-with-crouch-anim, and file-load coroutines.
-//! - [`picture_draw`]: `PictureDraw` / `PictureLoadImage` GS command builders (`Event/picture.c`).
+//! - [`mod@picture_draw`]: `PictureDraw` / `PictureLoadImage` GS command builders (`Event/picture.c`).
 //! - [`picture`]: `EvSubPicture*` / `EvSubMapGet` / `EvSubPictureCursor` cutaway coroutines.
 //! - [`model_movie`]: `EvDispControlModelEntry`/`Exec` and `EvSubMovieReady`/`Start`/`End`.
 

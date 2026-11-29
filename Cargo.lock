@@ -2102,6 +2102,7 @@ dependencies = [
  "bytemuck",
  "glam",
  "log",
+ "naga",
  "pollster 1.0.1",
  "sh2-assets",
  "sh2-core",

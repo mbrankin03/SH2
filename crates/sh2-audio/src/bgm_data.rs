@@ -496,7 +496,7 @@ pub const STAGE_GLB_CRD: [u8; 59] = [
     14, 8, 3, 16, 16, 16, 9,
 ];
 
-/// Byte size of one packed little-endian `_SOUND_DATA` record in [`BGM_SOUND_DATA_BIN`] (`0x40` bytes).
+/// Byte size of one packed little-endian `_SOUND_DATA` record in `BGM_SOUND_DATA_BIN` (`0x40` bytes).
 const BGM_SOUND_DATA_RECORD_BYTES: usize = 64;
 
 /// Total number of `_SOUND_DATA` records across stages `0..=58` (`0x8BC8C0` in `sh2pc.exe`).
@@ -508,7 +508,7 @@ const BGM_SOUND_DATA_BIN: &[u8] = include_bytes!("../data/bgm_sound_data.bin");
 const _: () =
     assert!(BGM_SOUND_DATA_BIN.len() == BGM_SOUND_DATA_TOTAL_RECORDS * BGM_SOUND_DATA_RECORD_BYTES);
 
-/// Per-stage `(start_record, record_count)` ranges inside [`BGM_SOUND_DATA_BIN`] for stages `0..=58`.
+/// Per-stage `(start_record, record_count)` ranges inside `BGM_SOUND_DATA_BIN` for stages `0..=58`.
 const STAGE_SOUND_DATA_RANGES: [(usize, usize); 59] = [
     (0, 2),     // stage 00
     (2, 9),     // stage 01
@@ -633,7 +633,7 @@ static ALL_SOUND_DATA: LazyLock<Box<[SoundDataRecord]>> = LazyLock::new(|| {
 
 /// Per-stage `_SOUND_DATA` spatial volume tables for stages `0..=58` (`0x8BC8C0` in `sh2pc.exe`).
 ///
-/// Decoded lazily once from [`BGM_SOUND_DATA_BIN`] with zero `unsafe` code.
+/// Decoded lazily once from `BGM_SOUND_DATA_BIN` with zero `unsafe` code.
 pub static STAGE_SOUND_DATA: LazyLock<[&'static [SoundDataRecord]; 59]> = LazyLock::new(|| {
     let all: &'static [SoundDataRecord] = &ALL_SOUND_DATA;
     STAGE_SOUND_DATA_RANGES.map(|(start, len)| &all[start..start + len])

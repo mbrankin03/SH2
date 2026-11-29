@@ -223,7 +223,7 @@ pub struct ModelClusterDelta {
     /// Target vertex index in [`ModelVertices::positions`] (covering both opaque and transparent vertices).
     pub vertex_index: u16,
     /// Model-bind-space displacement `[dx, dy, dz]` when the cluster weight is `1.0`
-    /// ($R_{\text{initial}[b_0]} \cdot (\text{raw\_delta} \times \frac{1}{16})$).
+    /// ($R_{\text{initial}\[b_0\]} \cdot (\text{raw\_delta} \times \frac{1}{16})$).
     pub delta_bind: [f32; 3],
 }
 

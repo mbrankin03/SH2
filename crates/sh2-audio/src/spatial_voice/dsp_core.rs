@@ -243,7 +243,7 @@ impl SpatialDryWetCore {
     }
 
     /// Synthesizes only the dry direct-path [`Frame`] on the real-time callback thread,
-    /// skipping the wet reverb send `sin_cos()` computation that [`SpatialDrySound`] discards (`SH2-179`).
+    /// skipping the wet reverb send `sin_cos()` computation that `SpatialDrySound` discards (`SH2-179`).
     #[inline]
     pub fn process_dry_only(&mut self, dt: f64, control: &SpatialVoiceControl) -> Frame {
         if control.paused.load(Ordering::Relaxed) {

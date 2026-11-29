@@ -1,7 +1,7 @@
 //! Modular `ev_prog` stage coroutine library covering all 58 retail stages (`Stages 1..=58`).
 //!
 //! Decomposed into cohesive act/region submodules (`AGENTS.md` §2):
-//! - [`act1_intro_town`]: Stages `1, 2, 4, 5, 14` (Stage `3` handled by [`super::runner_stage3`]).
+//! - [`act1_intro_town`]: Stages `1, 2, 4, 5, 14` (Stage `3` handled by `super::runner_stage3`).
 //! - [`act1_apartments`]: Stages `6..=13` (Wood Side & Blue Creek Apartments + clock/pushables).
 //! - [`act1_bowling_hospital`]: Stages `15..=27` (Bowling, Heaven's Night, Brookhaven Normal/Otherworld).
 //! - [`act2_society_prison`]: Stages `28..=33` (Historical Society, Delusion, Toluca Prison).

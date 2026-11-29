@@ -1,4 +1,4 @@
-//! Bridge methods and locomotion/flashlight coupling connecting [`ModernCameraRig`] to [`SimulationCore`] (`SH2-93`).
+//! Bridge methods and locomotion/flashlight coupling connecting `ModernCameraRig` to [`SimulationCore`] (`SH2-93`).
 
 use glam::{Mat4, Vec3};
 

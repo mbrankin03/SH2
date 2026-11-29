@@ -19,6 +19,9 @@ pub mod skeletal;
 pub mod tile_pool;
 pub mod water;
 
+#[cfg(test)]
+mod shader_validation_tests;
+
 pub use blitter::SurfaceBlitter;
 pub use context::{
     prepare_map_texture_cpu, prepare_map_texture_cpu_owned, prepare_mipmapped_texture_cpu,

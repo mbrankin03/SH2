@@ -1,7 +1,7 @@
 //! Native Enhanced GPU Percentage-Closer Soft Shadows (PCSS) & Character Self-Shadowing (`SH2-81`).
 //!
 //! Renders BOTH static opaque level geometry ([`GpuMap`]) AND animated skeletal meshes
-//! ([`GpuSkeletalMesh`] with full 4-bone Linear Blend Skinning) into a high-resolution
+//! (`GpuSkeletalMesh` with full 4-bone Linear Blend Skinning) into a high-resolution
 //! (`2048x2048` `Depth32Float`) spotlight shadow map.
 //!
 //! In [`sh2_core::config::ShadowQualityMode::NativePcss`], both [`crate::pipeline::GeometryPipeline`]
@@ -178,7 +178,7 @@ pub struct PcssShadowPipeline {
 }
 
 impl PcssShadowPipeline {
-    const WGSL_STATIC_SHADOW_SHADER: &'static str = r#"
+    pub(crate) const WGSL_STATIC_SHADOW_SHADER: &'static str = r#"
 struct PcssShadowUniforms {
     light_view_proj: mat4x4<f32>,
     params: vec4<f32>,
@@ -196,7 +196,7 @@ fn vs_main(in: VertexInput) -> @builtin(position) vec4<f32> {
 }
 "#;
 
-    const WGSL_SKELETAL_SHADOW_SHADER: &'static str = r#"
+    pub(crate) const WGSL_SKELETAL_SHADOW_SHADER: &'static str = r#"
 struct PcssShadowUniforms {
     light_view_proj: mat4x4<f32>,
     params: vec4<f32>,

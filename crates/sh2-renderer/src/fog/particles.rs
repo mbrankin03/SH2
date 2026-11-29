@@ -32,7 +32,7 @@ pub struct FogParticlePipeline {
 }
 
 impl FogParticlePipeline {
-    const WGSL_PARTICLE_SHADER: &'static str = r#"
+    pub(crate) const WGSL_PARTICLE_SHADER: &'static str = r#"
 struct CameraUniforms {
     view_proj: mat4x4<f32>,
     inv_proj: mat4x4<f32>,

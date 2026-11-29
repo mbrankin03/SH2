@@ -2,7 +2,7 @@
 //! `0x001ac8b0..0x001ad557`, and `sh2pc.exe` `0x004a2760..0x004a2f02`).
 //!
 //! Emits [`PictureDrawCommand`] and [`PictureLoadImageCommand`] descriptors built via
-//! [`super::picture_draw`].
+//! [`mod@super::picture_draw`].
 
 use crate::events::engine::{EventEngineEffects, EventStepState};
 

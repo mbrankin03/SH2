@@ -26,28 +26,69 @@ jobs:
         with:
           components: clippy, rustfmt
 
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@nextest
+
       - name: Cache Cargo Dependencies
         uses: Swatinem/rust-cache@v2
 
-      - name: Install Linux System Dependencies
+      - name: Install Linux System Dependencies (including Mesa Lavapipe)
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev
+          sudo apt-get install -y \
+            libasound2-dev \
+            libudev-dev \
+            libwayland-dev \
+            libxkbcommon-dev \
+            mesa-vulkan-drivers \
+            vulkan-tools
 
       - name: Code Formatting Check
         run: cargo fmt --all -- --check
 
-      - name: AST & Static Guardrails (Anti-Leak & Path Boundaries)
+      - name: AST, Path & Crate-Layering Guardrails
         if: runner.os == 'Linux'
         run: |
+          set -euo pipefail
           echo "Scanning for forbidden Box::leak usage..."
           ! grep -rn "Box::leak" crates/
           echo "Scanning for hardcoded developer /home/ paths..."
           ! grep -rn "/home/" crates/
+          echo "Verifying sh2-core crate boundaries (no presentation/windowing/audio deps)..."
+          ! cargo tree -p sh2-core -e normal --prefix none | grep -E '^(wgpu|winit|kira|gilrs|sh2-renderer|sh2-audio|sh2-ui|sh2-debug|sh2-app) '
+          echo "Verifying sh2-assets crate boundaries (pure binary parsers only)..."
+          ! cargo tree -p sh2-assets -e normal --prefix none | grep -E '^(wgpu|winit|kira|gilrs|sh2-core|sh2-renderer|sh2-audio|sh2-ui|sh2-debug|sh2-app) '
+
+      - name: Feature-Flag & Release-Profile Checks
+        if: runner.os == 'Linux'
+        run: |
+          cargo check -p sh2-app --no-default-features
+          cargo check --workspace --release
+
+      - name: Rustdoc Check
+        if: runner.os == 'Linux'
+        env:
+          RUSTDOCFLAGS: -D warnings
+        run: cargo doc --workspace --no-deps
 
       - name: Clippy Linter
         run: cargo clippy --workspace --all-targets -- -D warnings
 
-      - name: Run Tests
-        run: cargo test --workspace --verbose
+      - name: Run Tests (cargo-nextest)
+        run: cargo nextest run --workspace --status-level fail --final-status-level slow
+
+      - name: Run Doctests
+        run: cargo test --workspace --doc
+
+  security-audit:
+    name: Dependency Security Audit
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run cargo-audit on Cargo.lock
+        uses: rustsec/audit-check@v2
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}

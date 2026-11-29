@@ -70,7 +70,7 @@ impl LoopRegionSamples {
         })
     }
 
-    /// Converts this sample-exact loop region into a Kira [`Region`] for [`StaticSoundSettings::loop_region`].
+    /// Converts this sample-exact loop region into a Kira [`Region`] for `StaticSoundSettings::loop_region`.
     #[inline]
     pub fn to_kira_region(self) -> Region {
         let rate = self.sample_rate.max(1) as f64;

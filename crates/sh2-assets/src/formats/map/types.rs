@@ -235,7 +235,7 @@ pub struct VertexSection {
 pub struct MapBatch {
     /// Draw queue type (Opaque, Transparent, or Decal).
     pub group: BatchGroup,
-    /// Index into [`MapFile::materials`].
+    /// Index into `MapFile::materials`.
     pub material_index: usize,
     /// Sub-geometry identifier (part group in bits 8..15, variant in bits 0..7).
     pub geo_id: u16,

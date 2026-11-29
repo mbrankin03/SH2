@@ -2,9 +2,9 @@
 //!
 //! # Architecture & Sound Pipeline (`SH2-55` & `SH2-84`)
 //! - **Engine Submodules**:
-//!   - [`sfx`]: 2D, classic panned, Kira spatial, and split dry/wet `.cld`-occluded + Binaural HRTF 3D SFX voices.
-//!   - [`bgm_fmv`]: Single-stream ADX, 7-layer AIX interactive BGM, and `.bik` FMV PCM playback.
-//!   - [`voice`]: `.mes`-synchronized dialogue, `voice.afs` cutscene streams, and automatic BGM ducking.
+//!   - `sfx`: 2D, classic panned, Kira spatial, and split dry/wet `.cld`-occluded + Binaural HRTF 3D SFX voices.
+//!   - `bgm_fmv`: Single-stream ADX, 7-layer AIX interactive BGM, and `.bik` FMV PCM playback.
+//!   - `voice`: `.mes`-synchronized dialogue, `voice.afs` cutscene streams, and automatic BGM ducking.
 //! - **DSP Subsystems**:
 //!   - [`crate::acoustics`]: Dynamic room acoustics and reverb modeling from `.cam` volume properties (`rd_type`, `area_size_type`).
 //!   - [`crate::occlusion`]: `.cld` 3D raycast wall/door/slab occlusion with `100 ms` click-free TPT SVF smoothing (`SH2-84`).

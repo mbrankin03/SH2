@@ -1,0 +1,51 @@
+name: Nightly Retail-Asset Parity
+
+# Runs the full workspace test suite against the retail Silent Hill 2 data rip
+# on a self-hosted runner (e.g., homelab) where the retail assets are mounted
+# read-only. On GitHub-hosted runners, retail-asset tests silently skip; this
+# workflow fails loudly if the retail data directory is missing.
+#
+# Runner setup:
+#   - Register a Linux self-hosted runner with labels: [self-hosted, linux, sh2-retail]
+#   - Set environment variable SH2_RETAIL_DATA_DIR (e.g., /mnt/sh2/Silent-Hill-2-Restless-Dreams_Win_EN_Full-Rip)
+#     pointing to the read-only retail PC rip directory.
+
+on:
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  retail-parity:
+    name: Retail-Asset & Visual Parity Suite
+    runs-on: [self-hosted, linux, sh2-retail]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Link Retail Asset Directory
+        run: |
+          set -euo pipefail
+          RETAIL_DIR="${SH2_RETAIL_DATA_DIR:-/mnt/sh2/Silent-Hill-2-Restless-Dreams_Win_EN_Full-Rip}"
+          if [ ! -d "$RETAIL_DIR/data" ]; then
+            echo "::error::Retail asset directory not found at $RETAIL_DIR/data"
+            exit 1
+          fi
+          rm -rf Silent-Hill-2-Restless-Dreams_Win_EN_Full-Rip
+          ln -s "$RETAIL_DIR" Silent-Hill-2-Restless-Dreams_Win_EN_Full-Rip
+
+      - name: Verify Embedded Binary Tables & Decomp Symbol Citations
+        run: python3 scripts/verify_decomp_symbols.py
+
+      - name: Run Full Retail-Asset Test Suite
+        env:
+          SH2_DATA: Silent-Hill-2-Restless-Dreams_Win_EN_Full-Rip/data
+        run: |
+          if command -v cargo-nextest >/dev/null 2>&1; then
+            cargo nextest run --workspace --status-level fail --final-status-level slow
+          else
+            cargo test --workspace
+          fi

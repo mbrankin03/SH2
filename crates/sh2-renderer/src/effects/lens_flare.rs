@@ -181,7 +181,7 @@ pub struct LensFlarePipeline {
 }
 
 impl LensFlarePipeline {
-    const WGSL_SHADER: &'static str = r#"
+    pub(crate) const WGSL_SHADER: &'static str = r#"
 @group(0) @binding(0) var flare_tex: texture_2d<f32>;
 @group(0) @binding(1) var flare_sampler: sampler;
 

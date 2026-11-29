@@ -1,9 +1,9 @@
 //! In-Engine Real-Time 3D Cutscene Player (`Event/demoview.c`, `Chacter_Draw/clani.c`) (`SH2-63`).
 //!
 //! Modularized into:
-//! - [`anim_info`]: 84-entry `DramaDemo_AnimInfo` table (`0x2ba080` PS2 / `0x88ed20` PC), light distance decay ramp (`0x50cff0`), and per-demo FOV scales.
-//! - [`catalog`]: Curated `DRAMA_DEMO_CATALOG`, `DramaDemoPlayInfo`, `SubtitleWindow` (`adr_msg_time`), and `CutsceneSequenceStep`.
-//! - [`player`]: Stateful `DramaDemoPlayer`, `CutsceneCameraSnapshot`, and `CutsceneActorRuntime`.
+//! - `anim_info`: 84-entry `DramaDemo_AnimInfo` table (`0x2ba080` PS2 / `0x88ed20` PC), light distance decay ramp (`0x50cff0`), and per-demo FOV scales.
+//! - `catalog`: Curated `DRAMA_DEMO_CATALOG`, `DramaDemoPlayInfo`, `SubtitleWindow` (`adr_msg_time`), and `CutsceneSequenceStep`.
+//! - `player`: Stateful `DramaDemoPlayer`, `CutsceneCameraSnapshot`, and `CutsceneActorRuntime`.
 
 mod anim_info;
 mod atmosphere;

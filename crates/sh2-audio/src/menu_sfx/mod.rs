@@ -1,9 +1,9 @@
 //! Authentic sound effect loading and playback for `sddata.bin`, `voice.afs`, and `sh2e/sound/extra/*.wav` (`SH2-61`).
 //!
 //! Decomposed into focused submodules:
-//! - [`loader`]: `sddata.bin`, `voice.afs`, and `sh2e/sound/extra/*.wav` loading and ID resolution.
-//! - [`spatial`]: 2D panned and 3D `.cld`-occluded / Binaural HRTF tracked voice playback and updates.
-//! - [`playback`]: 2D SFX, surface-material footsteps, flashlight clicks, and cut/unused audio previews.
+//! - `loader`: `sddata.bin`, `voice.afs`, and `sh2e/sound/extra/*.wav` loading and ID resolution.
+//! - `spatial`: 2D panned and 3D `.cld`-occluded / Binaural HRTF tracked voice playback and updates.
+//! - `playback`: 2D SFX, surface-material footsteps, flashlight clicks, and cut/unused audio previews.
 
 mod loader;
 mod playback;

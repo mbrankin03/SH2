@@ -126,7 +126,7 @@ fn is_valid_anm_stride(data: &[u8], bone_count: usize, parents: &[u8]) -> bool {
 /// to the 41-bone gameplay skeleton (`hll_jms.mdl`), and the animation data represents a 41-bone
 /// standard gameplay track (e.g. `jms_basic1.anm` with stride 48), the parser automatically
 /// detects the 41-bone track stride and parses the animation frames accordingly. Unspecified finger
-/// bones (`41..71`) automatically follow their wrist parents via forward kinematics in [`evaluate_pose`].
+/// bones (`41..71`) automatically follow their wrist parents via forward kinematics in `evaluate_pose`.
 pub fn parse_anm(
     data: &[u8],
     bone_count: usize,

@@ -20,7 +20,7 @@
 //!   `0.7` during non-exempt drama demos, and `1.0` otherwise, ramping at `±dt`.
 //! - In `sh2pc.exe` (`0x00516b90`), `Se2dManager` dropped the `0.7` demo ducking tier and slowed the
 //!   ramp to `±dt * 0.5`. This module implements the full `SLUS_202.28` 3-tier (`0.5 / 0.7 / 1.0`)
-//!   model via [`BgmDuckingMode`] at `±dt`.
+//!   model via `BgmDuckingMode` at `±dt`.
 //! - In `sh2pc.exe` (`0x00516e90`), calling `SeCallPos` with a `se_id` already present in
 //!   `se_2d_manage_data` updates the existing slot and dispatches `SeCallPosChange`, whereas
 //!   `SLUS_202.28` (`0x00192270` line 195) returned `0xf` without modifying the slot.

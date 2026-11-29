@@ -85,7 +85,7 @@ pub fn eval_stage_init_hook(
 ///
 /// Verified against `sh2pc.exe` `room_init_fn` addresses:
 /// - Horror-trigger rooms (`ApartW2f` `0x005972d0`, `ApartStair` `0x00596480`, `Society` `0x00587a50`,
-///   `PrisonN` `0x005859a0`, `PrisonS` `0x005845f0`) via [`HorrorTriggerEngine::on_room_init`].
+///   `PrisonN` `0x005859a0`, `PrisonS` `0x005845f0`) via `HorrorTriggerEngine::on_room_init`.
 /// - Stage 15 (`Bowling`, `0x00591c00`): sets `flag 530` (`0x1f7aa20 |= 0x40000`) outside Room `0x09`
 ///   and in Room `0x0b` when `!flag(159)` or `flag(251)`.
 /// - Stage 16 (`ToHeaven`, `0x00591170`): if `flag(163)` (`0x1f7a9f4 & 0x08`), sets `flag(164)` (`0x10`).

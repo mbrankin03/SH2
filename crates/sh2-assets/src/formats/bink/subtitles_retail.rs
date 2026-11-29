@@ -311,7 +311,7 @@ fn retail_cues_cached(root: &Path, movie_id: &str) -> Option<Arc<Vec<RetailSubti
 
 /// Subtitle text for a movie frame: the retail table and `.mes` text when the retail rip is found
 /// next to `movie_path` (movies without a retail table then show nothing, as in the game),
-/// otherwise the built-in [`fmv_subtitles_for_movie`] fallback cues.
+/// otherwise the built-in `fmv_subtitles_for_movie` fallback cues.
 pub fn active_subtitle_text(
     movie_id: &str,
     header: &BinkHeader,

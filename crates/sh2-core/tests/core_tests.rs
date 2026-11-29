@@ -1,0 +1,41 @@
+//! Consolidated integration test harness for `sh2-core`.
+//! Consolidating submodules into a single test binary avoids redundant
+//! per-file compilation and linking overhead across CI and local runs.
+
+mod core_suite {
+    mod creature_anim_sync_test;
+    mod deterministic_replay_parity_test;
+    mod event_engine_shapes_test;
+    mod event_exec_pipeline_test;
+    mod sh2_105_cutscene_fx_grading_test;
+    mod sh2_106_bug_and_dog_room_test;
+    mod sh2_112_all_transitions_audit_test;
+    mod sh2_112_campaign_loop_test;
+    mod sh2_113_stages_1_24_test;
+    mod sh2_114_retail_parity_test;
+    mod sh2_114_stages_25_58_test;
+    mod sh2_115_boss_ai_parity_test;
+    mod sh2_117_world_bgobj_test;
+    mod sh2_118_endings_ngplus_test;
+    mod sh2_118_retail_parity_test;
+    mod sh2_127_event_sub_parity;
+    mod sh2_128_combat_parity;
+    mod sh2_129_ai_combat_parity;
+    mod sh2_131_collision_parity;
+    mod sh2_158_ob01_events_parity_test;
+    mod sh2_159_ob01_vertical_slice_test;
+    mod sh2_15_inventory_events_puzzles;
+    mod sh2_165_event_parity_test;
+    mod sh2_170_simulation_parity;
+    mod sh2_171_combat_ai_parity;
+    mod sh2_173_campaign_and_stage_programs_test;
+    mod sh2_178_perf_phase2_test;
+    mod sh2_185_forest_stage_parity_test;
+    mod sh2_186_forest_vertical_slice_test;
+    mod sh2_189_progression_block_turnaround_test;
+    mod sh2_195_fmv_wiring_test;
+    mod sh2_83_combat_cutscene_head_tracking;
+    mod sh2_91_fullscreen_images_parity;
+    mod stage_horror_triggers_test;
+    mod widescreen_cutscene_culling_test;
+}

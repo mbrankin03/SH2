@@ -13,7 +13,7 @@ pub struct MirrorQuadVertex {
     pub uv: [f32; 2],
 }
 
-pub(super) const MIRROR_WGSL_SHADER: &str = r#"
+pub(crate) const MIRROR_WGSL_SHADER: &str = r#"
 struct CameraUniforms {
     view_proj: mat4x4<f32>,
     inv_proj: mat4x4<f32>,

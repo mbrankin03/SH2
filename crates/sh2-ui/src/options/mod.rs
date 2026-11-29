@@ -2,8 +2,8 @@
 //! References: `Patches/CustomAdvancedOptions.cpp`, `Patches/OptionsMenuTweaks.cpp`.
 //!
 //! Modularized into:
-//! - [`tabs`]: Per-tab item display formatting and value adjustment logic (`Video`, `Audio`, `Controls`, `Game`, `Debug`).
-//! - [`render`]: Authentic PS2 `optmenu.c` (`0x45e750`, `0x461600`, `0x45bf10`) screen rasterization and polygon drawing.
+//! - `tabs`: Per-tab item display formatting and value adjustment logic (`Video`, `Audio`, `Controls`, `Game`, `Debug`).
+//! - `render`: Authentic PS2 `optmenu.c` (`0x45e750`, `0x461600`, `0x45bf10`) screen rasterization and polygon drawing.
 
 mod render;
 pub mod subscreens;

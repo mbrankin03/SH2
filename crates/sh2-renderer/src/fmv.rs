@@ -1,7 +1,7 @@
 //! Hardware-accelerated YUV420p (`I420`) FMV video presentation pipeline (`SH2-10`).
 //!
 //! Streams planar `Y` (`R8Unorm` full resolution) and `U`/`V` (`R8Unorm` half resolution)
-//! planes from a [`Yuv420Frame`](sh2_assets::formats::bink::Yuv420Frame) into GPU textures,
+//! planes from a [`Yuv420Frame`] into GPU textures,
 //! converts BT.601 studio-swing (`16..235` luma, `16..240` chroma) to RGB in a WGSL fragment shader,
 //! applies widescreen/letterbox/pillarbox aspect scaling, and layers configurable film grain noise
 //! underneath subtitle overlays (`Patches/FmvSubtitles.cpp`).

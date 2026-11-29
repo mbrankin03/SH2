@@ -20,11 +20,11 @@ pub const ACT1_ITEM_FIRE_ESCAPE_KEY: u8 = 30;
 pub const ACT1_ITEM_LYNE_HOUSE_KEY: u8 = 31;
 /// Item ID for Canned Juice (`49`, `0x31`, dropped down Wood Side 2F Trash Chute, `0x0059b010`).
 pub const ACT1_ITEM_CANNED_JUICE: u8 = 49;
-/// Item ID for Coin [Snake] (`50`, `0x32`).
+/// Item ID for Coin `[Snake]` (`50`, `0x32`).
 pub const ACT1_ITEM_COIN_SNAKE: u8 = 50;
 /// Item ID for Coin [Old Man] (`51`, `0x33`, `EvProgGetCoinOfOldman` at `0x00595810`).
 pub const ACT1_ITEM_COIN_OLD_MAN: u8 = 51;
-/// Item ID for Coin [Prisoner] (`52`, `0x34`).
+/// Item ID for Coin `[Prisoner]` (`52`, `0x34`).
 pub const ACT1_ITEM_COIN_PRISONER: u8 = 52;
 
 /// Flag `79` (`0x4f`, `0x1f7a9e8 |= 0x8000`): Clock Key retrieved from Rm 202 Butterfly Hole (`0x0059aa71`).

@@ -539,7 +539,7 @@ pub fn create_model_viewer_pedestal_geometry() -> MapFile {
     map
 }
 
-/// Geometry descriptor for one of the 8 acoustic surface material test pads in [`TestRoomKind::SurfaceSfxTestRoom`] (`SH2-61`).
+/// Geometry descriptor for one of the 8 acoustic surface material test pads in `TestRoomKind::SurfaceSfxTestRoom` (`SH2-61`).
 #[derive(Debug, Clone, Copy)]
 pub struct SurfacePadZone {
     /// 0-based [`sh2_core::SurfaceMaterial`] index (`0..=7`).
@@ -641,7 +641,7 @@ pub const fn surface_sfx_test_pad_zones() -> [SurfacePadZone; 8] {
     ]
 }
 
-/// Generates the 3D visual geometry for [`TestRoomKind::SurfaceSfxTestRoom`] (`SH2-61`), featuring:
+/// Generates the 3D visual geometry for `TestRoomKind::SurfaceSfxTestRoom` (`SH2-61`), featuring:
 /// - 8 color-coded floor material pads (`Concrete`, `Wood`, `Metal`, `Carpet`, `Water`, `Grass`, `Gravel`, `Blood`)
 ///   with raised corner marker pylons matching each pad's color.
 /// - A calibrated 3D Sound Attenuation Runway along $+Z$ with distance marker arches at $d_{\min} = 1500$, $4000$,

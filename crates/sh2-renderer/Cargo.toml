@@ -18,5 +18,8 @@ tracing = { workspace = true }
 pollster = "1.0.1"
 glam.workspace = true
 
+[dev-dependencies]
+naga = { version = "23.1", features = ["wgsl-in"] }
+
 [lints]
 workspace = true

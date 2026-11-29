@@ -44,7 +44,7 @@ const MAP_CUTOUT_NATIVE_MIP_FLOOR: u32 = 512;
 ///   `FUN_00457200` (`0x00457200`) / `FUN_004590c0` (`0x004590c0`) / `FUN_0045aaa0` (`0x0045aaa0`)
 ///   where `.map` texture header byte `+0x15` (`mip_flag == 0`) passes `Levels = 1` to `CreateTexture`.
 /// - **4K AI Master cutout `.map` textures** (`> 512x512`): capped mipmap chain down to
-///   [`MAP_CUTOUT_NATIVE_MIP_FLOOR`] (`512x512`, e.g. `2048 -> 1024 -> 512`) with 1x bilinear
+///   `MAP_CUTOUT_NATIVE_MIP_FLOOR` (`512x512`, e.g. `2048 -> 1024 -> 512`) with 1x bilinear
 ///   sampling (`use_bilinear_1x = true`), preserving zero-gutter sub-rect isolation while preventing
 ///   thin features like `ob01.map` `tid=4660` power lines from aliasing out between texel rows.
 /// - **Opaque `.map` textures** (no cutout alpha): full mipmap pyramid + 16x anisotropic filtering.

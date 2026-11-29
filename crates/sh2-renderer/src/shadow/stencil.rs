@@ -52,7 +52,7 @@ impl StencilShadowPipeline {
     /// Depth+stencil format used for authentic two-pass stencil shadow volume counting.
     pub const STENCIL_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth24PlusStencil8;
 
-    const WGSL_VOLUME_SHADER: &'static str = r#"
+    pub(crate) const WGSL_VOLUME_SHADER: &'static str = r#"
 struct CameraUniforms {
     view_proj: mat4x4<f32>,
     inv_proj: mat4x4<f32>,

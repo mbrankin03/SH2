@@ -1,7 +1,7 @@
 //! Planar YUV420p (`I420`) video frame types and BT.601 RGBA conversion.
 
 /// Borrowed zero-copy view of a planar YUV420p (`I420`) video frame backed directly by
-/// [`BinkVideoStream`]'s internal decode buffer (`SH2-179`).
+/// `BinkVideoStream`'s internal decode buffer (`SH2-179`).
 #[derive(Debug, Clone, Copy)]
 pub struct Yuv420FrameRef<'a> {
     /// Video frame width in pixels.

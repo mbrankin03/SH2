@@ -11,7 +11,7 @@ use crate::error::AssetError;
 /// Metadata and SHA-256 checksum entry for a single 4K VSR FMV master (`*_4k_master.mp4`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FmvManifestEntry {
-    /// Catalog identifier matching [`FMV_CATALOG`] (e.g., `"open"`, `"toilet"`, `"murder"`).
+    /// Catalog identifier matching `FMV_CATALOG` (e.g., `"open"`, `"toilet"`, `"murder"`).
     pub id: String,
     /// Master filename on disk (e.g., `"open_4k_master.mp4"`).
     pub filename: String,

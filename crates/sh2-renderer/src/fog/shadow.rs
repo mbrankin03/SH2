@@ -58,7 +58,7 @@ pub struct SpotlightShadowPipeline {
 }
 
 impl SpotlightShadowPipeline {
-    const WGSL_SHADOW_SHADER: &'static str = r#"
+    pub(crate) const WGSL_SHADOW_SHADER: &'static str = r#"
 struct ShadowUniforms {
     light_view_proj: mat4x4<f32>,
 };

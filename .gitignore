@@ -2,6 +2,7 @@
 *.iso
 *.bin
 !crates/*/data/*.bin
+!scripts/data/code_ranges.bin
 *.BIN
 *.cue
 *.CUE

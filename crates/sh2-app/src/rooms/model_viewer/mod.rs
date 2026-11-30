@@ -218,6 +218,13 @@ impl RoomController for ModelViewerRoomController {
                     state.model_viewer.texture_source.label()
                 );
             }
+            KeyCode::Digit4 if pressed => {
+                state.model_viewer.texture_source = TextureSourceMode::Ai4kNeuralPbr;
+                tracing::info!(
+                    "[Model Viewer] Selected Texture Source [4]: {}",
+                    state.model_viewer.texture_source.label()
+                );
+            }
             KeyCode::KeyL if pressed => {
                 state.model_viewer.lighting_rig = state.model_viewer.lighting_rig.next();
                 tracing::info!(
@@ -488,6 +495,9 @@ impl RoomController for ModelViewerRoomController {
         }
 
         let desired_viewer_quality = match state.model_viewer.texture_source {
+            TextureSourceMode::Ai4kNeuralPbr => {
+                sh2_core::config::WorldTextureQuality::Ai4kNeuralPbr
+            }
             TextureSourceMode::Ai4kMaster => sh2_core::config::WorldTextureQuality::Ai4kMaster,
             TextureSourceMode::EnhancedHd => sh2_core::config::WorldTextureQuality::Sh2eeHd,
             TextureSourceMode::VanillaPs2 => sh2_core::config::WorldTextureQuality::OriginalPs2,

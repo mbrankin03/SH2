@@ -73,6 +73,7 @@ struct SkeletalFogUniforms {
 @group(1) @binding(0) var<uniform> skeleton: SkeletonBones;
 @group(2) @binding(0) var diffuse_texture: texture_2d<f32>;
 @group(2) @binding(1) var diffuse_sampler: sampler;
+@group(2) @binding(2) var normal_texture: texture_2d<f32>;
 @group(3) @binding(0) var<uniform> material: SkeletalMaterialUniforms;
 
 struct VertexInput {
@@ -164,15 +165,53 @@ fn apply_skeletal_depth_fog(rgb: vec3<f32>, view_z: f32, env_tint_rgb: vec3<f32>
     return mix(rgb, coupled_fog_rgb, fog_factor);
 }
 
+// `native-upgrade` PBR tuning constants (strictly inactive in Vanilla PS2 / SH2:EE where
+// `default_normal_view` binds `[128, 128, 255, 255]` and `has_pbr_normal == false`).
+const PBR_SKELETAL_NORMAL_XY_SCALE: f32 = 1.25;
+const PBR_SKELETAL_SPEC_STRENGTH: f32 = 0.45;
+
+// Screen-space cotangent frame (`dpdx`/`dpdy`) tangent-space normal perturbation for optional
+// 4K PBR normal+roughness packs (`WorldTextureQuality::Ai4kMaster` / `Ai4kNeuralPbr`).
+// Inactive in strict 1:1 Vanilla PS2 / SH2:EE (which bind the 1x1 neutral `[128,128,255,255]` map).
+fn perturb_skeletal_normal_cotangent(
+    geom_norm: vec3<f32>,
+    dp1: vec3<f32>,
+    dp2: vec3<f32>,
+    duv1: vec2<f32>,
+    duv2: vec2<f32>,
+    n_rgb: vec3<f32>,
+) -> vec3<f32> {
+    let dp2perp = cross(dp2, geom_norm);
+    let dp1perp = cross(geom_norm, dp1);
+    let t = dp2perp * duv1.x + dp1perp * duv2.x;
+    let b = dp2perp * duv1.y + dp1perp * duv2.y;
+    let invmax_sq = max(dot(t, t), dot(b, b));
+    if (invmax_sq < 1e-10) {
+        return geom_norm;
+    }
+    let invmax = inverseSqrt(invmax_sq);
+    let tn = normalize(vec3<f32>(
+        (n_rgb.x * 2.0 - 1.0) * PBR_SKELETAL_NORMAL_XY_SCALE,
+        (n_rgb.y * 2.0 - 1.0) * PBR_SKELETAL_NORMAL_XY_SCALE,
+        max(n_rgb.z * 2.0 - 1.0, 0.05),
+    ));
+    return normalize(t * (invmax * tn.x) + b * (invmax * tn.y) + geom_norm * tn.z);
+}
+
 // `pass_mode`:
 // 0u = Opaque pass (`is_transparent == false`; `sh2pc.exe` `0x00500008` `ALPHATESTENABLE = 0`)
 // 1u = Transparent hair/fringe opaque core pass (`alpha_u8 == 255`, writes depth)
 // 2u = Transparent hair/fringe translucent pass (`1 <= alpha_u8 <= 254`, reads depth)
 // 3u = Post-depth-fog transparent fringe pass (`1 <= alpha_u8 <= 254`, in-shader depth fog)
 fn shade_skeletal_fragment(in: VertexOutput, pass_mode: u32) -> vec4<f32> {
-    // Sample diffuse texture unconditionally in uniform control flow before any early returns
-    // so derivative evaluation (`textureSample`) satisfies strict WGSL uniformity rules across all backends.
+    // Sample diffuse + optional PBR normal/roughness and screen-space derivatives unconditionally
+    // in uniform control flow before any early returns so derivative evaluation satisfies strict WGSL uniformity.
     let tex_color = textureSample(diffuse_texture, diffuse_sampler, in.uv);
+    let n_sample = textureSample(normal_texture, diffuse_sampler, in.uv);
+    let dp1 = dpdx(in.world_pos);
+    let dp2 = dpdy(in.world_pos);
+    let duv1 = dpdx(in.uv);
+    let duv2 = dpdy(in.uv);
     if (dot(camera.clip_plane.xyz, camera.clip_plane.xyz) > 0.0
         && dot(vec4<f32>(in.world_pos, 1.0), camera.clip_plane) < 0.0) {
         discard;
@@ -187,7 +226,13 @@ fn shade_skeletal_fragment(in: VertexOutput, pass_mode: u32) -> vec4<f32> {
 
     // Orient normals toward the viewer on double-sided hair/fringe cards (`cull == 0`) while keeping
     // smooth interpolated normals intact on curved single-sided limbs (`cull == 1`).
-    let norm = select(raw_norm, -raw_norm, material.specular_cull.w < 0.5 && dot(raw_norm, view_dir) < 0.0);
+    let geom_norm = select(raw_norm, -raw_norm, material.specular_cull.w < 0.5 && dot(raw_norm, view_dir) < 0.0);
+    let has_pbr_normal = (abs(n_sample.r - 0.5) + abs(n_sample.g - 0.5) + abs(n_sample.a - 1.0)) > 0.015;
+    let norm = select(
+        geom_norm,
+        perturb_skeletal_normal_cotangent(geom_norm, dp1, dp2, duv1, duv2, n_sample.rgb),
+        has_pbr_normal,
+    );
 
     let mat_type = u32(round(material.diffuse_mtype.w));
 
@@ -345,6 +390,21 @@ fn shade_skeletal_fragment(in: VertexOutput, pass_mode: u32) -> vec4<f32> {
     let total_diffuse_light = select(game_diffuse_light, studio_diffuse_light, shade_mode == 3);
 
     var final_rgb = total_diffuse_light * in.color.rgb * tex_color.rgb;
+
+    // Subtle roughness-modulated PBR specular sheen when a 4K normal+roughness map is bound
+    // (inactive in strict Vanilla PS2 / SH2:EE where `default_normal_view` has `has_pbr_normal == false`).
+    if has_pbr_normal && mat_type != 4u {
+        let smoothness = clamp(1.0 - n_sample.a, 0.0, 0.88);
+        let shininess = mix(10.0, 80.0, smoothness * smoothness);
+        let spec_weight = PBR_SKELETAL_SPEC_STRENGTH * smoothness * smoothness;
+        let h_vec = -l_dir + view_dir;
+        let h_len = length(h_vec);
+        let half_dir = select(view_dir, h_vec / h_len, h_len > 1e-4);
+        let spec_primary = pow(max(dot(norm, half_dir), 0.0), shininess)
+            * select(0.0, 1.0, n_dot_l > 0.0);
+        final_rgb = final_rgb
+            + spotlight.color_outer.xyz * (spec_primary * spot_cone * attenuation * pcss_vis * spec_weight) * env_tint_rgb;
+    }
 
     // MakeEnvironPacket (`SLUS_202.28` `0x0012cf20`, dispatched by `MakeDrawPacket` `0x0012d5a0`
     // line 672 ONLY when part header byte `+0x45` (`material._reserved.x`) != 0): optional

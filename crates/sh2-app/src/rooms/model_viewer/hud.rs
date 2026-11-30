@@ -157,13 +157,14 @@ pub(super) fn render_model_viewer_hud(
     );
 
     let tex_color = match state.model_viewer.texture_source {
+        TextureSourceMode::Ai4kNeuralPbr => [120, 255, 180, 255],
         TextureSourceMode::Ai4kMaster => green,
         TextureSourceMode::EnhancedHd => cyan,
         TextureSourceMode::VanillaPs2 => yellow,
     };
     state.menu_rasterizer.draw_text(
         &format!(
-            "TEXTURES [1: 4K AI | 2: PS2 | 3: SH2:EE | H: Cycle | U: A/B] : {} | LIGHT : {} | SPIN : {}",
+            "TEXTURES [1: 4K Sobel | 2: PS2 | 3: SH2:EE | 4: 4K Neural | H: Cycle] : {} | LIGHT : {} | SPIN : {}",
             state.model_viewer.texture_source.label(),
             state.model_viewer.lighting_rig.label(),
             if state.model_viewer.turntable_enabled {

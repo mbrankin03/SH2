@@ -49,7 +49,8 @@ pub(crate) fn load_story_checkpoint_3d_stage(state: &mut AppState, cp_idx: usize
     let loaded_retail_map = if let Some(map) =
         load_map_for_quality_from_roots(cp.map_rel_path, cp.room_id, active_tex_quality)
     {
-        let assets = MapTierAssets::from_map(&state.render_ctx, map);
+        let assets =
+            MapTierAssets::from_map_for_quality(&state.render_ctx, map, active_tex_quality);
         state.gpu_map = assets.gpu_map;
         state.map_texture_bind_groups = assets.texture_bind_groups;
         tracing::info!(
@@ -67,7 +68,8 @@ pub(crate) fn load_story_checkpoint_3d_stage(state: &mut AppState, cp_idx: usize
     if !loaded_retail_map {
         let (fb_map, fb_pos, fb_yaw, fb_fog) =
             find_map_file_for_room_for_quality(cp.target_room, active_tex_quality);
-        let fb_assets = MapTierAssets::from_map(&state.render_ctx, fb_map);
+        let fb_assets =
+            MapTierAssets::from_map_for_quality(&state.render_ctx, fb_map, active_tex_quality);
         state.gpu_map = fb_assets.gpu_map;
         state.map_texture_bind_groups = fb_assets.texture_bind_groups;
         state.fog_uniforms = fb_fog;

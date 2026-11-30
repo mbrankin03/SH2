@@ -48,10 +48,13 @@ impl AssetPathResolver {
     ///
     /// Supports both extracted modular directories (`mods/sh2_4k_textures/`)
     /// and direct zero-compression `.zip` archives (`mods/sh2_4k_textures.zip` or `mods/sh2_4k_textures/sh2_4k_textures.zip`).
-    pub const DEFAULT_4K_TEXTURE_PACK_PATHS: [&'static str; 10] = [
+    pub const DEFAULT_4K_TEXTURE_PACK_PATHS: [&'static str; 13] = [
         "mods/sh2_4k_textures",
         "../mods/sh2_4k_textures",
         "../../Documents/SH2-Port/mods/sh2_4k_textures",
+        "mods/sh2_4k_textures/sh2_4k_albedo.zip",
+        "../mods/sh2_4k_textures/sh2_4k_albedo.zip",
+        "../../Documents/SH2-Port/mods/sh2_4k_textures/sh2_4k_albedo.zip",
         "mods/sh2_4k_textures.zip",
         "../mods/sh2_4k_textures.zip",
         "mods/sh2_4k_textures/sh2_4k_textures.zip",
@@ -59,6 +62,19 @@ impl AssetPathResolver {
         "../../Documents/SH2-Port/mods/sh2_4k_textures/sh2_4k_textures.zip",
         "tools/texture_pipeline/output",
         "../../Documents/SH2-Port/tools/texture_pipeline/output",
+    ];
+
+    /// Candidate paths for the 4K Colab Neural PBR Normal & Roughness Pack (`mods/sh2_4k_pbr_colab/`).
+    pub const DEFAULT_4K_NEURAL_PBR_PACK_PATHS: [&'static str; 9] = [
+        "mods/sh2_4k_pbr_colab",
+        "../mods/sh2_4k_pbr_colab",
+        "../../Documents/SH2-Port/mods/sh2_4k_pbr_colab",
+        "mods/sh2_4k_pbr_colab/sh2_4k_normals_neural_pbr.zip",
+        "../mods/sh2_4k_pbr_colab/sh2_4k_normals_neural_pbr.zip",
+        "../../Documents/SH2-Port/mods/sh2_4k_pbr_colab/sh2_4k_normals_neural_pbr.zip",
+        "mods/sh2_4k_pbr_colab/sh2_4k_normals.zip",
+        "../mods/sh2_4k_pbr_colab/sh2_4k_normals.zip",
+        "../../Documents/SH2-Port/mods/sh2_4k_pbr_colab/sh2_4k_normals.zip",
     ];
 
     /// Candidate paths for the 4K AI Super-Resolution Cutaway, Puzzle & Map Pack (`SH2-91`),
@@ -255,6 +271,7 @@ impl AssetPathResolver {
         for rel in [
             "mods/sh2_4k_textures",
             "sh2e_4k",
+            "mods/sh2_4k_textures/sh2_4k_albedo.zip",
             "mods/sh2_4k_textures.zip",
             "mods/sh2_4k_textures/sh2_4k_textures.zip",
         ] {
@@ -263,11 +280,46 @@ impl AssetPathResolver {
                 return Some(cand);
             }
         }
-        let mods_4k_zip = mods_dir.join("sh2_4k_textures.zip");
-        if mods_4k_zip.is_file() {
-            return Some(mods_4k_zip);
+        for zip_name in ["sh2_4k_albedo.zip", "sh2_4k_textures.zip"] {
+            let mods_4k_zip = mods_dir.join(zip_name);
+            if mods_4k_zip.is_file() {
+                return Some(mods_4k_zip);
+            }
         }
         for cand in Self::DEFAULT_4K_TEXTURE_PACK_PATHS {
+            let p = PathBuf::from(cand);
+            if p.is_dir() || (p.is_file() && p.extension().is_some_and(|e| e == "zip")) {
+                return Some(p);
+            }
+        }
+        None
+    }
+
+    /// Resolves the 4K Colab Neural PBR Normal & Roughness Pack directory or `.zip` archive
+    /// (`mods/sh2_4k_pbr_colab/`), if installed on disk.
+    pub fn resolve_4k_neural_pbr_pack_dir(&self) -> Option<PathBuf> {
+        if let Ok(env_dir) = std::env::var("SH2_4K_NEURAL_PBR_DIR") {
+            let p = PathBuf::from(env_dir);
+            if p.is_dir() || (p.is_file() && p.extension().is_some_and(|e| e == "zip")) {
+                return Some(p);
+            }
+        }
+        let mods_dir = self.resolve_mods_dir();
+        let mods_pbr = mods_dir.join("sh2_4k_pbr_colab");
+        if mods_pbr.is_dir() {
+            return Some(mods_pbr);
+        }
+        for rel in [
+            "mods/sh2_4k_pbr_colab",
+            "mods/sh2_4k_pbr_colab/sh2_4k_normals_neural_pbr.zip",
+            "mods/sh2_4k_pbr_colab/sh2_4k_normals.zip",
+        ] {
+            let cand = self.game_root.join(rel);
+            if cand.is_dir() || (cand.is_file() && cand.extension().is_some_and(|e| e == "zip")) {
+                return Some(cand);
+            }
+        }
+        for cand in Self::DEFAULT_4K_NEURAL_PBR_PACK_PATHS {
             let p = PathBuf::from(cand);
             if p.is_dir() || (p.is_file() && p.extension().is_some_and(|e| e == "zip")) {
                 return Some(p);
@@ -284,6 +336,7 @@ impl AssetPathResolver {
                 || dir.join("chr").is_dir()
                 || dir.join("effect").is_dir()
                 || dir.join("pic").is_dir()
+                || dir.join("sh2_4k_albedo.zip").is_file()
                 || dir.join("sh2_4k_textures.zip").is_file()
         })
     }

@@ -237,7 +237,7 @@ impl RoomController for LoadingScreenTestRoomController {
             .video
             .texture_quality;
         let use_hd_footmark = quality != sh2_core::WorldTextureQuality::OriginalPs2;
-        let use_4k_footmark = quality == sh2_core::WorldTextureQuality::Ai4kMaster;
+        let use_4k_footmark = quality.uses_4k_albedo();
         state.loading_screen_test.loading_screen.use_hd_footmark = use_hd_footmark;
         state.loading_screen_test.loading_screen.use_4k_footmark = use_4k_footmark;
 

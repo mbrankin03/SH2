@@ -304,7 +304,7 @@ pub(crate) fn option_help_text(tab: OptionsTab, name: &str) -> &'static str {
             "Cinematic camera focal blur and distance depth of field"
         }
         (OptionsTab::Video, "World & Character Textures") => {
-            "3-tier 3D world (.map) & character (.mdl) texture quality (4K AI / SH2:EE / PS2)"
+            "4-tier world (.map) & character (.mdl) textures (4K Neural PBR / 4K Sobel / SH2:EE / PS2)"
         }
         (OptionsTab::Video, "FMV Cutscene Viewer") => {
             "Launch the interactive 1080p60 cutscene theater"
@@ -432,7 +432,7 @@ pub(crate) fn option_help_text(tab: OptionsTab, name: &str) -> &'static str {
             "Instantly swap ALL enhanced toggles between PS2 Authentic, SH2:EE, and Native Enhanced"
         }
         (OptionsTab::Enhanced, "Textures") => {
-            "3-tier world (.map) & character (.mdl) textures (4K AI Master / SH2:EE HD / PS2)"
+            "4-tier world (.map) & character (.mdl) textures (4K Neural PBR / 4K Sobel / SH2:EE / PS2)"
         }
         (OptionsTab::Enhanced, "Fog Engine") => {
             "Modern 3D volumetric compute raymarched fog vs Classic PS2 atmospheric fog"

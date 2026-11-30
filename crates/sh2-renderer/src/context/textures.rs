@@ -212,6 +212,143 @@ pub fn prepare_mipmapped_texture_cpu_owned(
     }
 }
 
+/// Generates a tangent-space normal (RGB) + linear roughness (Alpha) mipmap chain without
+/// alpha-weighted RGB downsampling or Castano cutout coverage scaling.
+///
+/// Each 2x2 downsample step averages decoded tangent-space vectors `(rgb / 127.5 - 1.0)`
+/// unweighted by alpha, re-normalizes to unit length with `z >= 0.05`, and averages roughness
+/// linearly with a floor of `1` so BC3 block encoding never treats `alpha == 0` as a cutout gutter.
+#[must_use]
+pub fn generate_normal_roughness_mipmap_chain_rgba(
+    mut level0_rgba: Vec<u8>,
+    width: u32,
+    height: u32,
+) -> Vec<(u32, u32, Vec<u8>)> {
+    let w0 = width.max(1);
+    let h0 = height.max(1);
+    let expected0 = (w0 as usize) * (h0 as usize) * 4;
+    if level0_rgba.len() < expected0 {
+        level0_rgba.resize(expected0, 255);
+    } else {
+        level0_rgba.truncate(expected0);
+    }
+    // Clamp roughness alpha >= 1 so BC3 encoder (`dxt.rs`) never discards RGB at `alpha == 0`.
+    for px in level0_rgba.as_chunks_mut::<4>().0 {
+        if px[3] == 0 {
+            px[3] = 1;
+        }
+    }
+
+    let mut chain = vec![(w0, h0, level0_rgba)];
+    loop {
+        let (pw, ph, prev) = chain.last().expect("chain non-empty");
+        let (pw, ph) = (*pw, *ph);
+        if pw == 1 && ph == 1 {
+            break;
+        }
+        let nw = (pw / 2).max(1);
+        let nh = (ph / 2).max(1);
+        let mut next = vec![0u8; (nw as usize) * (nh as usize) * 4];
+        for y in 0..nh {
+            let sy0 = (y * 2).min(ph - 1) as usize;
+            let sy1 = (y * 2 + 1).min(ph - 1) as usize;
+            for x in 0..nw {
+                let sx0 = (x * 2).min(pw - 1) as usize;
+                let sx1 = (x * 2 + 1).min(pw - 1) as usize;
+                let coords = [(sx0, sy0), (sx1, sy0), (sx0, sy1), (sx1, sy1)];
+                let mut nx = 0.0f32;
+                let mut ny = 0.0f32;
+                let mut nz = 0.0f32;
+                let mut r_sum = 0.0f32;
+                for (sx, sy) in coords {
+                    let i = (sy * (pw as usize) + sx) * 4;
+                    nx += (prev[i] as f32) * (1.0 / 127.5) - 1.0;
+                    ny += (prev[i + 1] as f32) * (1.0 / 127.5) - 1.0;
+                    nz += ((prev[i + 2] as f32) * (1.0 / 127.5) - 1.0).max(0.05);
+                    r_sum += prev[i + 3] as f32;
+                }
+                let len = (nx * nx + ny * ny + nz * nz).sqrt().max(1e-6);
+                let dst = ((y as usize) * (nw as usize) + (x as usize)) * 4;
+                next[dst] = ((nx / len * 0.5 + 0.5) * 255.0).round().clamp(0.0, 255.0) as u8;
+                next[dst + 1] = ((ny / len * 0.5 + 0.5) * 255.0).round().clamp(0.0, 255.0) as u8;
+                next[dst + 2] = ((nz / len * 0.5 + 0.5) * 255.0).round().clamp(0.0, 255.0) as u8;
+                next[dst + 3] = (r_sum * 0.25).round().clamp(1.0, 255.0) as u8;
+            }
+        }
+        chain.push((nw, nh, next));
+    }
+    chain
+}
+
+/// Runs pure CPU preparation (normal-renormalized mipmap pyramid + BC3 encoding when supported)
+/// for a tangent-space normal (RGB) + linear roughness (Alpha) map.
+#[must_use]
+pub fn prepare_normal_roughness_texture_cpu(
+    width: u32,
+    height: u32,
+    rgba: &[u8],
+    supports_bc: bool,
+) -> PreparedGpuTexture {
+    prepare_normal_roughness_texture_cpu_owned(width, height, rgba.to_vec(), supports_bc)
+}
+
+/// Owned-buffer counterpart of [`prepare_normal_roughness_texture_cpu`].
+#[must_use]
+pub fn prepare_normal_roughness_texture_cpu_owned(
+    width: u32,
+    height: u32,
+    rgba: Vec<u8>,
+    supports_bc: bool,
+) -> PreparedGpuTexture {
+    let w0 = width.max(1);
+    let h0 = height.max(1);
+    let mips = generate_normal_roughness_mipmap_chain_rgba(rgba, w0, h0);
+
+    let can_use_bc =
+        supports_bc && w0 >= 16 && h0 >= 16 && w0.is_multiple_of(4) && h0.is_multiple_of(4);
+    if can_use_bc {
+        let valid_bc_mips: Vec<&(u32, u32, Vec<u8>)> = mips
+            .iter()
+            .take_while(|(mw, mh, _)| {
+                *mw >= 4 && *mh >= 4 && mw.is_multiple_of(4) && mh.is_multiple_of(4)
+            })
+            .collect();
+        if !valid_bc_mips.is_empty() {
+            let mip_levels = valid_bc_mips
+                .into_iter()
+                .map(|(mip_w, mip_h, mip_rgba)| {
+                    let bc_bytes = sh2_assets::formats::dxt::encode_dxt_rgba(
+                        mip_rgba,
+                        *mip_w as usize,
+                        *mip_h as usize,
+                        5u8,
+                    );
+                    (*mip_w, *mip_h, bc_bytes)
+                })
+                .collect();
+            return PreparedGpuTexture {
+                width: w0,
+                height: h0,
+                format: wgpu::TextureFormat::Bc3RgbaUnorm,
+                block_bytes: 16,
+                is_bc: true,
+                use_bilinear_1x: false,
+                mip_levels,
+            };
+        }
+    }
+
+    PreparedGpuTexture {
+        width: w0,
+        height: h0,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        block_bytes: 4,
+        is_bc: false,
+        use_bilinear_1x: false,
+        mip_levels: mips,
+    }
+}
+
 /// Returns whether the active `wgpu::Device` supports hardware BC1/BC3 texture compression.
 impl RenderContext {
     /// Returns the 16x anisotropic sampler matching the requested `(wrap_u, wrap_v)` UV addressing.
@@ -237,11 +374,11 @@ impl RenderContext {
         }
     }
 
-    /// Creates a GPU diffuse texture bind group with bilinear filtering using a specific texture view
-    /// and explicit sampler.
-    pub fn create_texture_bind_group_from_view_with_sampler(
+    /// Creates a GPU diffuse + optional PBR normal/roughness texture bind group using explicit views and sampler.
+    pub fn create_texture_bind_group_from_views_with_sampler(
         &self,
-        view: &wgpu::TextureView,
+        diffuse_view: &wgpu::TextureView,
+        normal_view: &wgpu::TextureView,
         sampler: &wgpu::Sampler,
         label: Option<&str>,
     ) -> Arc<wgpu::BindGroup> {
@@ -251,14 +388,34 @@ impl RenderContext {
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
-                    resource: wgpu::BindingResource::TextureView(view),
+                    resource: wgpu::BindingResource::TextureView(diffuse_view),
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
                     resource: wgpu::BindingResource::Sampler(sampler),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(normal_view),
+                },
             ],
         }))
+    }
+
+    /// Creates a GPU diffuse texture bind group with bilinear filtering using a specific texture view
+    /// and explicit sampler (binding the flat neutral normal texture at `@binding(2)`).
+    pub fn create_texture_bind_group_from_view_with_sampler(
+        &self,
+        view: &wgpu::TextureView,
+        sampler: &wgpu::Sampler,
+        label: Option<&str>,
+    ) -> Arc<wgpu::BindGroup> {
+        self.create_texture_bind_group_from_views_with_sampler(
+            view,
+            &self.default_normal_view,
+            sampler,
+            label,
+        )
     }
 
     /// Creates a GPU diffuse texture bind group with bilinear filtering using a specific texture view.
@@ -300,16 +457,12 @@ impl RenderContext {
         self.upload_prepared_texture_bind_group_with_wrap(prepared, true, true, label)
     }
 
-    /// Uploads a CPU-prepared [`PreparedGpuTexture`] directly to VRAM and returns its bind group
-    /// with per-axis UV addressing (`wrap_u`, `wrap_v`).
-    #[must_use]
-    pub fn upload_prepared_texture_bind_group_with_wrap(
+    /// Uploads a CPU-prepared [`PreparedGpuTexture`] to VRAM and returns its `TextureView`.
+    fn upload_prepared_texture_view(
         &self,
         prepared: &PreparedGpuTexture,
-        wrap_u: bool,
-        wrap_v: bool,
         label: Option<&str>,
-    ) -> Arc<wgpu::BindGroup> {
+    ) -> wgpu::TextureView {
         let texture = self.device.create_texture(&wgpu::TextureDescriptor {
             label,
             size: wgpu::Extent3d {
@@ -352,13 +505,73 @@ impl RenderContext {
             );
         }
 
-        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        texture.create_view(&wgpu::TextureViewDescriptor::default())
+    }
+
+    /// Uploads a CPU-prepared [`PreparedGpuTexture`] directly to VRAM and returns its bind group
+    /// with per-axis UV addressing (`wrap_u`, `wrap_v`).
+    #[must_use]
+    pub fn upload_prepared_texture_bind_group_with_wrap(
+        &self,
+        prepared: &PreparedGpuTexture,
+        wrap_u: bool,
+        wrap_v: bool,
+        label: Option<&str>,
+    ) -> Arc<wgpu::BindGroup> {
+        self.upload_prepared_texture_bind_group_with_normal(prepared, None, wrap_u, wrap_v, label)
+    }
+
+    /// Uploads a CPU-prepared diffuse [`PreparedGpuTexture`] and optional PBR normal+roughness
+    /// [`PreparedGpuTexture`] directly to VRAM and returns their combined bind group (`@binding(0)`
+    /// diffuse, `@binding(1)` sampler, `@binding(2)` normal+roughness).
+    #[must_use]
+    pub fn upload_prepared_texture_bind_group_with_normal(
+        &self,
+        prepared: &PreparedGpuTexture,
+        normal_prepared: Option<&PreparedGpuTexture>,
+        wrap_u: bool,
+        wrap_v: bool,
+        label: Option<&str>,
+    ) -> Arc<wgpu::BindGroup> {
+        let view = self.upload_prepared_texture_view(prepared, label);
         let sampler = if prepared.use_bilinear_1x || prepared.mip_levels.len() <= 1 {
             self.bilinear_sampler_for_wrap(wrap_u, wrap_v)
         } else {
             self.sampler_for_wrap(wrap_u, wrap_v)
         };
-        self.create_texture_bind_group_from_view_with_sampler(&view, sampler, label)
+        if let Some(norm_prep) = normal_prepared {
+            let norm_label = label.map(|l| format!("{l} [Normal+Roughness]"));
+            let norm_view = self.upload_prepared_texture_view(norm_prep, norm_label.as_deref());
+            self.create_texture_bind_group_from_views_with_sampler(
+                &view, &norm_view, sampler, label,
+            )
+        } else {
+            self.create_texture_bind_group_from_view_with_sampler(&view, sampler, label)
+        }
+    }
+
+    /// Creates a GPU diffuse + optional PBR normal/roughness texture bind group with full mipmaps
+    /// and 16x anisotropic filtering from raw RGBA8 pixels.
+    pub fn create_mipmapped_texture_bind_group_with_normal(
+        &self,
+        width: u32,
+        height: u32,
+        rgba: &[u8],
+        normal: Option<(u32, u32, &[u8])>,
+        label: Option<&str>,
+    ) -> Arc<wgpu::BindGroup> {
+        let supports_bc = self.supports_bc_compression();
+        let prepared = prepare_mipmapped_texture_cpu(width, height, rgba, supports_bc);
+        let norm_prepared = normal.map(|(nw, nh, nrgba)| {
+            prepare_normal_roughness_texture_cpu(nw, nh, nrgba, supports_bc)
+        });
+        self.upload_prepared_texture_bind_group_with_normal(
+            &prepared,
+            norm_prepared.as_ref(),
+            true,
+            true,
+            label,
+        )
     }
 
     /// Creates a GPU diffuse texture bind group generating a full alpha-coverage-preserving mipmap chain
@@ -472,6 +685,58 @@ mod tests {
         assert!(
             mip512[(510 * 512 + 256) * 4 + 3] > 200,
             "4-texel wire must survive into 512x512 mip level"
+        );
+    }
+
+    #[test]
+    fn normal_roughness_mipmap_chain_preserves_unweighted_normals_and_linear_roughness() {
+        // 4x4 block mixing a glossy low-roughness tilted normal (`a = 0` clamped to 1) with
+        // a matte flat normal (`a = 200`). Alpha-weighted downsampling would ignore the low-`a`
+        // normal, and Castano cutout scaling would distort roughness.
+        let mut rgba = vec![0u8; 4 * 4 * 4];
+        for y in 0..4 {
+            for x in 0..4 {
+                let i = (y * 4 + x) * 4;
+                if x < 2 {
+                    // Tilted +X normal (~(0.707, 0, 0.707)) with roughness = 0
+                    rgba[i] = 218;
+                    rgba[i + 1] = 128;
+                    rgba[i + 2] = 218;
+                    rgba[i + 3] = 0;
+                } else {
+                    // Flat normal (0, 0, 1) with roughness = 200
+                    rgba[i] = 128;
+                    rgba[i + 1] = 128;
+                    rgba[i + 2] = 255;
+                    rgba[i + 3] = 200;
+                }
+            }
+        }
+
+        let chain = generate_normal_roughness_mipmap_chain_rgba(rgba, 4, 4);
+        assert_eq!(chain.len(), 3); // 4x4 -> 2x2 -> 1x1
+                                    // Level 0 clamps alpha == 0 to 1 so BC3 never discards RGB
+        assert_eq!(chain[0].2[3], 1);
+        // 1x1 mip averages the two halves unweighted by alpha: nx > 0.3, roughness ~ 100
+        let p = &chain[2].2;
+        assert!(
+            p[0] > 160,
+            "low-roughness tilted normal must contribute equally to mip RGB, got nx={}",
+            p[0]
+        );
+        assert!(
+            (95..=106).contains(&p[3]),
+            "roughness must average linearly (~100), got {}",
+            p[3]
+        );
+        // Unit-length check on decoded normal vector
+        let nx = p[0] as f32 / 127.5 - 1.0;
+        let ny = p[1] as f32 / 127.5 - 1.0;
+        let nz = p[2] as f32 / 127.5 - 1.0;
+        let len = (nx * nx + ny * ny + nz * nz).sqrt();
+        assert!(
+            (len - 1.0).abs() < 0.03,
+            "mipmapped normal must be re-normalized, got len={len}"
         );
     }
 }

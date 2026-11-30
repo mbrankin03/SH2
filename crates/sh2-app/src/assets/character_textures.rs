@@ -162,7 +162,7 @@ pub(super) fn build_character_texture_bind_groups_for_quality(
     } else {
         None
     };
-    let tex_loader = if quality == WorldTextureQuality::Ai4kMaster {
+    let tex_loader = if quality.uses_4k_albedo() {
         Some(TextureLoader::new(
             base_root.join("data"),
             Some(base_root.join("sh2e")),
@@ -266,7 +266,8 @@ pub(super) fn build_character_texture_bind_groups_for_quality(
                         };
                         bind_groups.push(bg);
                     }
-                    WorldTextureQuality::Ai4kMaster => {
+                    WorldTextureQuality::Ai4kMaster | WorldTextureQuality::Ai4kNeuralPbr => {
+                        let prefer_neural = quality.prefers_neural_pbr();
                         let sh2e_raw: Option<(u32, u32, Vec<u8>)> = sh2e_textures
                             .as_ref()
                             .and_then(|m| m.get(&tidx))
@@ -314,19 +315,28 @@ pub(super) fn build_character_texture_bind_groups_for_quality(
                                 &mut dec.rgba,
                                 hd_passes,
                             );
+                            let pbr_normal = tex_loader
+                                .as_ref()
+                                .and_then(|tl| tl.load_4k_normal_map_for_mode(tidx, prefer_neural));
                             tracing::info!(
-                                "Loaded 4K AI Master character texture override for '{}' tex_id={} ({}x{})",
+                                "Loaded 4K AI Master character texture override for '{}' tex_id={} ({}x{}, pbr_normal={})",
                                 character_name,
                                 tidx,
                                 dec.width,
-                                dec.height
+                                dec.height,
+                                pbr_normal.is_some(),
                             );
-                            bind_groups.push(ctx.create_texture_bind_group(
-                                dec.width as u32,
-                                dec.height as u32,
-                                &dec.rgba,
-                                Some(&format!("{character_name} 4K AI Texture {tidx}")),
-                            ));
+                            bind_groups.push(
+                                ctx.create_mipmapped_texture_bind_group_with_normal(
+                                    dec.width as u32,
+                                    dec.height as u32,
+                                    &dec.rgba,
+                                    pbr_normal.as_ref().map(|n| {
+                                        (n.width as u32, n.height as u32, n.rgba.as_slice())
+                                    }),
+                                    Some(&format!("{character_name} 4K AI Texture {tidx}")),
+                                ),
+                            );
                         } else if let Some((sw, sh, mut hd_rgba)) = sh2e_raw {
                             let sh2e_passes = sh2_renderer::scaled_border_dilation_passes(
                                 tex.width as u32,

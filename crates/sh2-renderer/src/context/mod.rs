@@ -12,8 +12,10 @@ use std::sync::Arc;
 use crate::{effects, fog, pipeline, post, shadow, skeletal, water, GpuSkeletalMesh};
 
 pub use textures::{
-    prepare_map_texture_cpu, prepare_map_texture_cpu_owned, prepare_mipmapped_texture_cpu,
-    prepare_mipmapped_texture_cpu_owned, PreparedGpuTexture,
+    generate_normal_roughness_mipmap_chain_rgba, prepare_map_texture_cpu,
+    prepare_map_texture_cpu_owned, prepare_mipmapped_texture_cpu,
+    prepare_mipmapped_texture_cpu_owned, prepare_normal_roughness_texture_cpu,
+    prepare_normal_roughness_texture_cpu_owned, PreparedGpuTexture,
 };
 
 #[derive(Debug, Clone, Copy)]
@@ -227,6 +229,9 @@ pub struct RenderContext {
     /// 1x bilinear sampler (`ClampToEdge` U, `Repeat` V) for single-level cutout `.map` atlases.
     pub bilinear_clamp_u_repeat_v_sampler: wgpu::Sampler,
     pub default_view: wgpu::TextureView,
+    /// 1x1 neutral tangent-space normal + matte roughness texture (`[128, 128, 255, 255]`) bound
+    /// at `@binding(2)` whenever PBR normal mapping is inactive (`OriginalPs2` / `Sh2eeHd`).
+    pub default_normal_view: wgpu::TextureView,
     pub default_texture_bind_group: Arc<wgpu::BindGroup>,
 }
 

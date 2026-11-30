@@ -228,13 +228,14 @@ fn render_camera_and_player_telemetry(
         .video
         .texture_quality;
     let tex_color = match tex_quality {
+        sh2_core::config::WorldTextureQuality::Ai4kNeuralPbr => [120, 255, 180, 255],
         sh2_core::config::WorldTextureQuality::Ai4kMaster => green,
         sh2_core::config::WorldTextureQuality::Sh2eeHd => cyan,
         sh2_core::config::WorldTextureQuality::OriginalPs2 => yellow,
     };
     state.menu_rasterizer.draw_text(
         &format!(
-            "TEXTURES: {} [T: Cycle 4K AI / SH2:EE / PS2]",
+            "TEXTURES: {} [T: Cycle 4K Neural / 4K Sobel / SH2:EE / PS2]",
             tex_quality.label()
         ),
         20,

@@ -265,6 +265,9 @@ fn sync_active_room_and_viewers(state: &mut AppState) {
             || state.loaded_viewer_anm_idx != state.model_viewer.selected_anm_index)
     {
         let desired_viewer_quality = match state.model_viewer.texture_source {
+            sh2_debug::TextureSourceMode::Ai4kNeuralPbr => {
+                sh2_core::config::WorldTextureQuality::Ai4kNeuralPbr
+            }
             sh2_debug::TextureSourceMode::Ai4kMaster => {
                 sh2_core::config::WorldTextureQuality::Ai4kMaster
             }
@@ -338,7 +341,11 @@ fn load_test_room_into_state(state: &mut AppState, new_room: TestRoomKind) {
         .texture_quality;
     let (new_map, new_pos, new_yaw, new_fog) =
         find_map_file_for_room_for_quality(new_room, active_tex_quality);
-    let active_assets = crate::assets::MapTierAssets::from_map(&state.render_ctx, new_map);
+    let active_assets = crate::assets::MapTierAssets::from_map_for_quality(
+        &state.render_ctx,
+        new_map,
+        active_tex_quality,
+    );
     state.gpu_map = active_assets.gpu_map;
     state.map_texture_bind_groups = active_assets.texture_bind_groups;
     state.active_map_source = ActiveMapSource::TestRoom(new_room);
@@ -443,6 +450,9 @@ fn load_test_room_into_state(state: &mut AppState, new_room: TestRoomKind) {
     #[cfg(feature = "dev-tools")]
     if new_room == TestRoomKind::ModelAndTextureViewer && state.viewer_asset.is_none() {
         let desired_viewer_quality = match state.model_viewer.texture_source {
+            sh2_debug::TextureSourceMode::Ai4kNeuralPbr => {
+                sh2_core::config::WorldTextureQuality::Ai4kNeuralPbr
+            }
             sh2_debug::TextureSourceMode::Ai4kMaster => {
                 sh2_core::config::WorldTextureQuality::Ai4kMaster
             }
@@ -959,7 +969,7 @@ fn render_title_menu_overlay(
                         .video
                         .texture_quality;
                     let use_hd_footmark = quality != sh2_core::WorldTextureQuality::OriginalPs2;
-                    let use_4k_footmark = quality == sh2_core::WorldTextureQuality::Ai4kMaster;
+                    let use_4k_footmark = quality.uses_4k_albedo();
                     if let Some(ref mut ls) = state.loading_screen {
                         ls.use_hd_footmark = use_hd_footmark;
                         ls.use_4k_footmark = use_4k_footmark;

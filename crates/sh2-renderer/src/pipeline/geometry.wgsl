@@ -36,6 +36,7 @@ struct SpotlightUniforms {
 
 @group(1) @binding(0) var diffuse_texture: texture_2d<f32>;
 @group(1) @binding(1) var diffuse_sampler: sampler;
+@group(1) @binding(2) var normal_texture: texture_2d<f32>;
 
 struct VertexInput {
     @location(0) position: vec3<f32>,
@@ -66,8 +67,42 @@ fn vs_main(in: VertexInput) -> VertexOutput {
     return out;
 }
 
+// `native-upgrade` PBR tuning constants (strictly inactive in Vanilla PS2 / SH2:EE where
+// `default_normal_view` binds `[128, 128, 255, 255]` and `has_pbr_normal == false`).
+const PBR_WORLD_NORMAL_XY_SCALE: f32 = 1.5;
+const PBR_WORLD_SPEC_STRENGTH: f32 = 0.65;
+
+// Screen-space cotangent frame (`dpdx`/`dpdy`) tangent-space normal perturbation for optional
+// 4K PBR normal+roughness packs (`WorldTextureQuality::Ai4kMaster` / `Ai4kNeuralPbr`).
+// Inactive in strict 1:1 Vanilla PS2 / SH2:EE (which bind the 1x1 neutral `[128,128,255,255]` map).
+fn perturb_normal_cotangent(
+    geom_norm: vec3<f32>,
+    dp1: vec3<f32>,
+    dp2: vec3<f32>,
+    duv1: vec2<f32>,
+    duv2: vec2<f32>,
+    n_rgb: vec3<f32>,
+) -> vec3<f32> {
+    let dp2perp = cross(dp2, geom_norm);
+    let dp1perp = cross(geom_norm, dp1);
+    let t = dp2perp * duv1.x + dp1perp * duv2.x;
+    let b = dp2perp * duv1.y + dp1perp * duv2.y;
+    let invmax_sq = max(dot(t, t), dot(b, b));
+    if (invmax_sq < 1e-10) {
+        return geom_norm;
+    }
+    let invmax = inverseSqrt(invmax_sq);
+    let tn = normalize(vec3<f32>(
+        (n_rgb.x * 2.0 - 1.0) * PBR_WORLD_NORMAL_XY_SCALE,
+        (n_rgb.y * 2.0 - 1.0) * PBR_WORLD_NORMAL_XY_SCALE,
+        max(n_rgb.z * 2.0 - 1.0, 0.05),
+    ));
+    return normalize(t * (invmax * tn.x) + b * (invmax * tn.y) + geom_norm * tn.z);
+}
+
 fn shade_geometry_fragment(in: VertexOutput) -> vec4<f32> {
-    // Sample diffuse texture in uniform control flow before alpha-test discard.
+    // Sample diffuse + optional PBR normal/roughness and screen-space derivatives in uniform
+    // control flow before any alpha-test or clip-plane discard.
     // Exact PS2/PC alpha-test (`SLUS_202.28` `shGs_InitDefaultRegsEnv` `0x001909e0` & `InitEnv1`
     // GIF packet `0x002a9780`: `TEST_1 = 0x5000d` -> `ATE = 1`, `ATST = 6 (GREATER)`, `AREF = 0`,
     // `AFAIL = 0 (KEEP)`; `sh2pc.exe` `FUN_005b4cc0` `0x005b4cc0` & `FUN_00503800` `0x00503800`:
@@ -75,6 +110,11 @@ fn shade_geometry_fragment(in: VertexOutput) -> vec4<f32> {
     // discard quantized 8-bit `alpha == 0`. Backface culling is performed in hardware via
     // `PrimitiveState { front_face: Ccw, cull_mode: Some(Face::Back) }` (`D3DRS_CULLMODE = 2`).
     let tex_color = textureSample(diffuse_texture, diffuse_sampler, in.uv);
+    let n_sample = textureSample(normal_texture, diffuse_sampler, in.uv);
+    let dp1 = dpdx(in.world_pos);
+    let dp2 = dpdy(in.world_pos);
+    let duv1 = dpdx(in.uv);
+    let duv2 = dpdy(in.uv);
     let out_alpha = in.color.a * tex_color.a;
     if (out_alpha < (0.5 / 255.0)) {
         discard;
@@ -115,9 +155,16 @@ fn shade_geometry_fragment(in: VertexOutput) -> vec4<f32> {
     let hyp_atten = clamp(spotlight.ps2_falloff_params.z / max(dist, 1e-4) + spotlight.ps2_falloff_params.w, 0.0, 1.0);
     let local_atten = select(lin_atten, hyp_atten, spotlight.fill_and_range.w > 0.5);
     let atten = select(local_atten, 1.0, inner_cos <= -0.99 && outer_cos <= -0.99);
-    let norm = select(vec3<f32>(0.0, 1.0, 0.0), in.normal / n_len, has_normal);
+    let geom_norm = select(vec3<f32>(0.0, 1.0, 0.0), in.normal / n_len, has_normal);
+    let has_pbr_normal = has_normal
+        && (abs(n_sample.r - 0.5) + abs(n_sample.g - 0.5) + abs(n_sample.a - 1.0)) > 0.015;
+    let norm = select(
+        geom_norm,
+        perturb_normal_cotangent(geom_norm, dp1, dp2, duv1, duv2, n_sample.rgb),
+        has_pbr_normal,
+    );
     let n_dot_l = max(0.0, dot(norm, -l_dir));
-    let pcss_vis = evaluate_pcss_spotlight_visibility(in.world_pos, norm, -l_dir);
+    let pcss_vis = evaluate_pcss_spotlight_visibility(in.world_pos, geom_norm, -l_dir);
     let is_primary_parallel = inner_cos <= -0.99 && outer_cos <= -0.99;
     let primary_diffuse = spotlight.color_outer.xyz * (n_dot_l * spot_intensity * atten * pcss_vis);
     var diffuse = primary_diffuse;
@@ -198,7 +245,20 @@ fn shade_geometry_fragment(in: VertexOutput) -> vec4<f32> {
                 + camera_fill * 0.5;
             od0 = clamp(r3 * 2.0, vec3<f32>(0.0), vec3<f32>(1.0));
         }
-        return vec4<f32>(tex_color.rgb * od0 * env_tint_rgb, out_alpha);
+        var pbr_spec = vec3<f32>(0.0, 0.0, 0.0);
+        if (has_pbr_normal && in.shader_mode != 0u && in.shader_mode != 3u) {
+            let smoothness = clamp(1.0 - n_sample.a, 0.0, 0.90);
+            let shininess = mix(10.0, 96.0, smoothness * smoothness);
+            let fresnel = 1.0 + 0.5 * pow(1.0 - max(dot(norm, view_dir), 0.0), 3.0);
+            let spec_weight = PBR_WORLD_SPEC_STRENGTH * smoothness * smoothness * fresnel;
+            let h_vec = -l_dir + view_dir;
+            let h_len = length(h_vec);
+            let half_dir = select(view_dir, h_vec / h_len, h_len > 1e-4);
+            let spec_primary = pow(max(dot(norm, half_dir), 0.0), shininess)
+                * select(0.0, 1.0, n_dot_l > 0.0);
+            pbr_spec = spotlight.color_outer.xyz * (spec_primary * spot_intensity * atten * pcss_vis * spec_weight);
+        }
+        return vec4<f32>((tex_color.rgb * od0 + pbr_spec) * env_tint_rgb, out_alpha);
     }
 
     let studio_ambient = select(base_ambient, vec3<f32>(0.22, 0.23, 0.25), shade_mode >= 1);

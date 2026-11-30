@@ -249,7 +249,7 @@ impl AppConfig {
             return EnhancedPreset::Sh2ee;
         }
 
-        let is_native = self.video.texture_quality == WorldTextureQuality::Ai4kMaster
+        let is_native = self.video.texture_quality.uses_4k_albedo()
             && self.video.cutaway_quality == CutawayQuality::Ai4kMaster
             && self.video.cutaway_aspect_mode
                 == crate::cutaway::CutawayAspectMode::Fill16x9WidescreenCrop
@@ -345,6 +345,26 @@ mod tests {
             cfg.video.texture_quality.prev(),
             WorldTextureQuality::Ai4kMaster
         );
+        assert_eq!(
+            WorldTextureQuality::Ai4kMaster.prev(),
+            WorldTextureQuality::Ai4kNeuralPbr
+        );
+        assert_eq!(
+            WorldTextureQuality::Ai4kNeuralPbr.next(),
+            WorldTextureQuality::Ai4kMaster
+        );
+        assert_eq!(
+            WorldTextureQuality::OriginalPs2.next(),
+            WorldTextureQuality::Ai4kNeuralPbr
+        );
+        assert!(WorldTextureQuality::Ai4kNeuralPbr.uses_4k_albedo());
+        assert!(WorldTextureQuality::Ai4kNeuralPbr.uses_pbr_normals());
+        assert!(WorldTextureQuality::Ai4kNeuralPbr.prefers_neural_pbr());
+        assert!(WorldTextureQuality::Ai4kMaster.uses_4k_albedo());
+        assert!(WorldTextureQuality::Ai4kMaster.uses_pbr_normals());
+        assert!(!WorldTextureQuality::Ai4kMaster.prefers_neural_pbr());
+        assert!(!WorldTextureQuality::Sh2eeHd.uses_pbr_normals());
+        assert!(!WorldTextureQuality::OriginalPs2.uses_pbr_normals());
         assert!(!cfg.video.aces_tonemapping);
         assert!(!cfg.video.volumetric_light);
         assert_eq!(cfg.video.cutaway_quality, CutawayQuality::Sh2eeHd);

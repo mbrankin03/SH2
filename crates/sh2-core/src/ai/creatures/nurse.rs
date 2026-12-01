@@ -8,7 +8,10 @@
 //!   - Pipe swing attacks: reach 400–600 units, AP 12–18.
 //!   - Erratic twitching locomotion: staggered burst steps alternating with sudden pauses.
 
-use crate::ai::creatures::anim::CreatureAnimationController;
+use crate::ai::creatures::anim::{
+    CreatureAnimStateKind, CreatureAnimationController, NurseAnimClips,
+};
+use crate::ai::creatures::reaction_tables::nse_clip_for_slot;
 use crate::ai::creatures::{apply_stage_hp_multipliers, CreatureStats, EnemySpecies, StagePlace};
 use crate::ai::pathfinding::{
     check_path_ray_with_source, EnemyPathState, PathEnemyType, RoomForbiddenAreas,
@@ -36,8 +39,9 @@ pub const NSE_ROT_SPEED_SCALE: [f32; 4] = [0.5, 0.8, 1.0, 1.2];
 /// Base rotation quantum per 60 Hz tick (`0.05235988` rad = 3°/tick, `enNSEGetRotSpeed` `0x00159d10`).
 pub const NSE_ROT_BASE_RAD_PER_TICK: f32 = 0.052_359_88;
 
-/// Authentic `SLUS_202.28` `enNSESetDownTime` (`0x00159d70`, `0x2aa798`) knockdown durations in 60 Hz ticks.
-pub const NSE_DOWN_TIME_TICKS: [i16; 4] = [600, 480, 360, 300];
+/// Authentic `SLUS_202.28` `enNSESetDownTime` (`0x00159d70`, table `0x002aa798`, 5 × `i16`)
+/// knockdown durations in 60 Hz ticks `[Beginner, Easy, Normal, Hard, Extra]`.
+pub const NSE_DOWN_TIME_TICKS: [i16; 5] = [600, 480, 360, 300, 240];
 
 /// Authentic Nurse state enum (`0x4bb390`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
@@ -82,6 +86,8 @@ pub struct NurseController {
     /// True when the active attack is a lunge strike (`anime == 4` -> retail `47`/`49`;
     /// close strike `anime == 3` -> retail `46`/`48`, `enNSECtrlAttack` `0x001583a0` lines 471–488).
     pub is_lunge_attack: bool,
+    /// `false` = face-down (`lie_dir == 0`), `true` = face-up (`lie_dir == 1`; `enGetLieDirection` `0x00146160`).
+    pub lie_face_up: bool,
     /// Obstacle-avoidance pathfinding state (`enInitPath` `0x00144aa0` / `enSetPath` `0x00144ae0`).
     pub path_state: EnemyPathState,
     pub sensory: SensoryProfile,
@@ -139,6 +145,7 @@ impl NurseController {
             sub_state: 0,
             is_dark_variant,
             is_lunge_attack: false,
+            lie_face_up: false,
             path_state: EnemyPathState::new(yaw),
             sensory: SensoryProfile::nurse(),
             anim: CreatureAnimationController::new_nurse(),
@@ -204,6 +211,33 @@ impl NurseController {
         path_sway_sample: f32,
         dt: f32,
     ) {
+        self.step_fsm(
+            target,
+            lighting,
+            difficulty,
+            wall_source,
+            forbidden,
+            path_sway_sample,
+            dt,
+        );
+
+        // `enExecTask` (`0x001413f0`) + `enNSEAnimeExec`: unconditionally synchronize and advance
+        // skeletal animation every tick across all states (including `Damage`, `Down`, `Dying`).
+        self.anim.sync_nurse_with_sub(self.state, self.sub_state);
+        self.anim.update(dt, self.yaw);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn step_fsm(
+        &mut self,
+        target: &PerceivableTarget,
+        lighting: RoomLighting,
+        difficulty: DifficultyLevel,
+        wall_source: AiWallSource<'_>,
+        forbidden: Option<&RoomForbiddenAreas>,
+        path_sway_sample: f32,
+        dt: f32,
+    ) {
         if self.state == NseState::Dying {
             return;
         }
@@ -214,19 +248,61 @@ impl NurseController {
 
         if self.stats.health <= 0.0 {
             self.state = NseState::Dying;
+            self.sub_state = 0;
             return;
         }
 
+        // Downed recovery check (`enNSECtrlDown` `SLUS 0x00158ad0`)
         if self.state == NseState::Down {
-            if self.stats.down_timer <= 0.0 {
-                self.state = NseState::Chase;
+            if self.sub_state == 2 {
+                // Case 2 (`en_nse.c:761-768`): playing get-up clip `0x16 + lie_dir` with `no_damage`.
+                if self.anim.state() == CreatureAnimStateKind::Recovery
+                    && self.anim.is_clip_finished()
+                {
+                    self.stats.no_damage = false;
+                    self.state = NseState::Precaution;
+                    self.sub_state = 0;
+                    self.state_timer = 0.0;
+                }
+            } else if self.stats.down_timer <= 0.0 {
+                if difficulty == DifficultyLevel::Beginner {
+                    // Beginner mode dies when down timer expires (`enNSECtrlDown` `0x00158ad0` L696-703).
+                    self.stats.health = 0.0;
+                    self.stats.endurance = 0.0;
+                    self.state = NseState::Dying;
+                    self.sub_state = 0;
+                    return;
+                }
+                // `enAddHP(50.0)` (`0x00142290`, `en_nse.c:710`): restores HP and resets endurance.
+                self.stats.add_hp(50.0);
+                self.stats.no_damage = true;
+                self.sub_state = 2;
                 self.state_timer = 0.0;
+                let getup_clip = nse_clip_for_slot(0x16 + u8::from(self.lie_face_up));
+                self.anim.restart_transition_to(
+                    CreatureAnimStateKind::Recovery,
+                    getup_clip,
+                    0.0,
+                    None,
+                    None,
+                );
             }
             return;
         }
 
-        if self.stats.flinch_timer > 0.0 {
+        // Damage flinch check (`enNSECtrlDamage` `0x00158750` L567):
+        // Exits when flinch clip finishes AND `hitback_speed == 0.0` -> `Precaution`.
+        if self.state == NseState::Damage || self.stats.flinch_timer > 0.0 {
             self.state = NseState::Damage;
+            if self.anim.state() == CreatureAnimStateKind::Flinch
+                && self.anim.is_clip_finished()
+                && self.stats.hitback_speed == 0.0
+            {
+                self.stats.flinch_timer = 0.0;
+                self.state = NseState::Precaution;
+                self.sub_state = 0;
+                self.state_timer = 0.0;
+            }
             return;
         }
 
@@ -388,6 +464,16 @@ impl NurseController {
                         if self.attack_roll < NSE_ATTACK_PROBABILITY[diff_idx] {
                             self.is_lunge_attack = notice == SensoryNotice::InLungeRange
                                 && (dist > 900.0 || self.attack_roll < 0.5);
+                            self.anim.restart_transition_to(
+                                CreatureAnimStateKind::AttackPrimary,
+                                NurseAnimClips::PIPE_SWING,
+                                0.0,
+                                Some((
+                                    NurseAnimClips::PIPE_SWING_HIT_START,
+                                    NurseAnimClips::PIPE_SWING_HIT_END,
+                                )),
+                                None,
+                            );
                             self.sub_state = 1;
                             self.state_timer = 0.0;
                             self.attack_combo_count = self.attack_combo_count.saturating_add(1);
@@ -430,11 +516,6 @@ impl NurseController {
                 }
             }
 
-            NseState::Damage if self.stats.flinch_timer <= 0.0 => {
-                self.state = NseState::Chase;
-                self.state_timer = 0.0;
-            }
-
             NseState::Confuse => {
                 // `enNSECtrlConfuse` (`SLUS 0x001589a0` / `sh2pc 0x004bb250`):
                 // stunned for `600 - 90 * mode` ticks, then transitions to Precaution.
@@ -452,10 +533,6 @@ impl NurseController {
 
             NseState::Damage | NseState::Down | NseState::Dying => {}
         }
-
-        // Synchronize and update skeletal animation controller
-        self.anim.sync_nurse(self.state);
-        self.anim.update(dt, self.yaw);
     }
 
     fn turn_towards(&mut self, desired_yaw: f32, max_step: f32) {

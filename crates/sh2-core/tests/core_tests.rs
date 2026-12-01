@@ -4,6 +4,7 @@
 
 mod core_suite {
     mod combat_phase1_parity_test;
+    mod combat_phase2_enemy_parity_test;
     mod creature_anim_sync_test;
     mod deterministic_replay_parity_test;
     mod event_engine_shapes_test;

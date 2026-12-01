@@ -219,6 +219,20 @@ impl CombatHitbox {
         }
     }
 
+    /// Create a hitbox cylinder with explicit `[top_y, bottom_y]` vertical extents in PS2 world mm
+    /// (Y-down coordinate system; used for hanging/hovering creatures in `enSetHitColumn`
+    /// `SLUS_202.28` `0x001440c0` lines 2253–2293: Flesh Lips, Mandarin, hovering Mary Boss).
+    pub fn new_y_range(pos: Vec3, radius: f32, top_y: f32, bottom_y: f32) -> Self {
+        Self {
+            center_x: pos.x,
+            center_z: pos.z,
+            radius,
+            top_y,
+            bottom_y,
+            is_downed: false,
+        }
+    }
+
     /// Create downed / fallen character hitbox (`enSetHitColumn`, `SLUS_202.28` `0x001440c0`
     /// lines 2258 & 2313–2316).
     ///

@@ -1,0 +1,489 @@
+//! Per-species boss & special-enemy animation synchronization helpers (`E-C3`).
+//!
+//! Extracted from `anim.rs` to keep both modules cohesive and non-monolithic.
+//!
+//! # Ground Truth & Binary References
+//! - `enMoveExec` (`SLUS_202.28` `0x00143aa0`): advances skeletal clips and applies root-motion
+//!   displacement scaled by Q12 animation playback speed (`*(i16*)(work + 0xc) / 4096.0`).
+//! - `en*AnimeExec` completion signal (`*(i32*)(work + 0x14) == -1`):
+//!   - `enPAPAnimeExec` (`en_pap.c`), `enARMAnimeExec` (`en_arm.c`), `enIKEAnimeExec` (`en_ike.c`),
+//!   - `enREDAnimeExec` (`en_red.c`), `enONIAnimeExec` (`en_oni.c`), `enBOSAnimeExec` (`en_bos.c`),
+//!   - `enEDBAnimeExec` (`en_edb.c`).
+
+use crate::ai::creatures::abstract_daddy::{AbstractDaddyController, PapState};
+use crate::ai::creatures::anim::{
+    AbstractDaddyAnimClips, CreatureAnimStateKind, CreatureAnimationController, EddieBossAnimClips,
+    FleshLipsAnimClips, MandarinAnimClips, MaryBossAnimClips, PyramidHeadAnimClips,
+};
+use crate::ai::creatures::eddie::{EdbState, EddieController};
+use crate::ai::creatures::flesh_lips::{FleshLipsController, IkeState};
+use crate::ai::creatures::mandarin::{ArmState, MandarinController};
+use crate::ai::creatures::mary::{BosState, MaryBossController};
+use crate::ai::creatures::pyramid_head::{
+    PyramidHeadController, RedState, RED_ATTACK_ID_CLEAVE_PC,
+};
+use crate::ai::creatures::twin_pyramid_head::{OniState, TwinPyramidHeadController};
+use crate::animation::AnimationClip;
+
+impl CreatureAnimationController {
+    /// Synchronize Abstract Daddy (`chr/pap`, `enPAPAnimeExec` `en_pap.c`) animation from FSM state.
+    pub fn sync_abstract_daddy(&mut self, ctrl: &AbstractDaddyController) {
+        match ctrl.state {
+            PapState::Wander | PapState::Straight | PapState::Chase | PapState::Rush => {
+                self.transition_to(
+                    CreatureAnimStateKind::Locomotion,
+                    AbstractDaddyAnimClips::WALK,
+                    AbstractDaddyAnimClips::WALK_ROOT_MOTION_PER_FRAME,
+                    None,
+                    None,
+                );
+            }
+            PapState::Attack => {
+                if ctrl.is_hugging_player {
+                    self.transition_to(
+                        CreatureAnimStateKind::AttackSecondary,
+                        AbstractDaddyAnimClips::STRUGGLE_HOLD,
+                        0.0,
+                        None,
+                        None,
+                    );
+                } else {
+                    self.transition_to(
+                        CreatureAnimStateKind::AttackPrimary,
+                        AbstractDaddyAnimClips::LUNGE_GRAB,
+                        0.0,
+                        Some((
+                            AbstractDaddyAnimClips::ATTACK_HIT_START,
+                            AbstractDaddyAnimClips::ATTACK_HIT_END,
+                        )),
+                        None,
+                    );
+                }
+            }
+            PapState::Damage => {
+                if self.state() != CreatureAnimStateKind::Flinch {
+                    self.transition_to(
+                        CreatureAnimStateKind::Flinch,
+                        AbstractDaddyAnimClips::FLINCH,
+                        0.0,
+                        None,
+                        None,
+                    );
+                }
+            }
+            PapState::Down => {
+                if self.state() != CreatureAnimStateKind::Knockdown {
+                    self.transition_to(
+                        CreatureAnimStateKind::Knockdown,
+                        AbstractDaddyAnimClips::KNOCKDOWN,
+                        0.0,
+                        None,
+                        None,
+                    );
+                }
+            }
+            PapState::LastMove | PapState::Dying => {
+                if self.state() != CreatureAnimStateKind::Knockdown {
+                    self.transition_to(
+                        CreatureAnimStateKind::Knockdown,
+                        AbstractDaddyAnimClips::DEATH,
+                        0.0,
+                        None,
+                        None,
+                    );
+                }
+            }
+            PapState::Confuse => {
+                self.transition_to(
+                    CreatureAnimStateKind::Idle,
+                    AbstractDaddyAnimClips::STAND,
+                    0.0,
+                    None,
+                    None,
+                );
+            }
+        }
+    }
+
+    /// Synchronize Mandarin (`chr/arm`, `enARMAnimeExec` `en_arm.c`) animation from FSM state.
+    pub fn sync_mandarin(&mut self, ctrl: &MandarinController) {
+        match ctrl.state {
+            ArmState::Wander | ArmState::Turn => {
+                if ctrl.state == ArmState::Wander && ctrl.sub_state == 3 {
+                    self.transition_to(
+                        CreatureAnimStateKind::AttackPrimary,
+                        MandarinAnimClips::TENTACLE_STRIKE,
+                        0.0,
+                        Some((
+                            MandarinAnimClips::ATTACK_HIT_START,
+                            MandarinAnimClips::ATTACK_HIT_END,
+                        )),
+                        None,
+                    );
+                } else {
+                    self.transition_to(
+                        CreatureAnimStateKind::Locomotion,
+                        MandarinAnimClips::CRAWL,
+                        MandarinAnimClips::CRAWL_ROOT_MOTION_PER_FRAME,
+                        None,
+                        None,
+                    );
+                }
+            }
+            ArmState::Damage => {
+                if self.state() != CreatureAnimStateKind::Flinch {
+                    self.transition_to(
+                        CreatureAnimStateKind::Flinch,
+                        MandarinAnimClips::FLINCH,
+                        0.0,
+                        None,
+                        None,
+                    );
+                }
+            }
+            ArmState::Dead => {
+                if self.state() != CreatureAnimStateKind::Knockdown {
+                    self.transition_to(
+                        CreatureAnimStateKind::Knockdown,
+                        MandarinAnimClips::KNOCKDOWN,
+                        0.0,
+                        None,
+                        None,
+                    );
+                }
+            }
+        }
+    }
+
+    /// Synchronize Flesh Lips (`chr/ike`, `enIKEAnimeExec` `en_ike.c`) animation from FSM state.
+    pub fn sync_flesh_lips(&mut self, ctrl: &FleshLipsController) {
+        match ctrl.state {
+            IkeState::Wait => {
+                self.transition_to(
+                    CreatureAnimStateKind::Idle,
+                    FleshLipsAnimClips::HANG_IDLE,
+                    0.0,
+                    None,
+                    None,
+                );
+            }
+            IkeState::Appearance | IkeState::Move | IkeState::Chase => {
+                self.transition_to(
+                    CreatureAnimStateKind::Locomotion,
+                    FleshLipsAnimClips::GLIDE_ADVANCE,
+                    FleshLipsAnimClips::SWING_ROOT_MOTION_PER_FRAME,
+                    None,
+                    None,
+                );
+            }
+            IkeState::Kick | IkeState::Swing => {
+                self.transition_to(
+                    CreatureAnimStateKind::AttackSecondary,
+                    FleshLipsAnimClips::KICK_THRASH,
+                    0.0,
+                    Some((
+                        FleshLipsAnimClips::ATTACK_HIT_START,
+                        FleshLipsAnimClips::ATTACK_HIT_END,
+                    )),
+                    None,
+                );
+            }
+            IkeState::Attack | IkeState::Attack2 | IkeState::TakePlayer => {
+                if ctrl.is_hugging_player {
+                    self.transition_to(
+                        CreatureAnimStateKind::AttackSecondary,
+                        FleshLipsAnimClips::CHOKE_HOLD,
+                        0.0,
+                        None,
+                        None,
+                    );
+                } else {
+                    self.transition_to(
+                        CreatureAnimStateKind::AttackPrimary,
+                        FleshLipsAnimClips::GRAB_DESCEND,
+                        0.0,
+                        Some((
+                            FleshLipsAnimClips::ATTACK_HIT_START,
+                            FleshLipsAnimClips::ATTACK_HIT_END,
+                        )),
+                        None,
+                    );
+                }
+            }
+            IkeState::Damage => {
+                if self.state() != CreatureAnimStateKind::Flinch {
+                    self.transition_to(
+                        CreatureAnimStateKind::Flinch,
+                        FleshLipsAnimClips::FLINCH,
+                        0.0,
+                        None,
+                        None,
+                    );
+                }
+            }
+            IkeState::Dead => {
+                if self.state() != CreatureAnimStateKind::Knockdown {
+                    self.transition_to(
+                        CreatureAnimStateKind::Knockdown,
+                        FleshLipsAnimClips::FALL_DEATH,
+                        0.0,
+                        None,
+                        None,
+                    );
+                }
+            }
+        }
+    }
+
+    /// Synchronize Pyramid Head (`chr/red`, `enREDAnimeExec` `en_red.c`) animation from FSM state,
+    /// selecting `OVERHEAD_EXECUTION` (`97..=216`, 120 frames so `SH2_ATTACK_LIST[51]` frames
+    /// `67..=71` are reached) when `active_attack_id == Some(51)` (`RED_ATTACK_ID_CLEAVE_PC`).
+    pub fn sync_pyramid_head_controller(&mut self, ctrl: &PyramidHeadController) {
+        match ctrl.state {
+            RedState::Stand | RedState::Confuse | RedState::Leave => {
+                self.transition_to(
+                    CreatureAnimStateKind::Idle,
+                    PyramidHeadAnimClips::STAND,
+                    0.0,
+                    None,
+                    None,
+                );
+            }
+            RedState::Wander | RedState::Chase | RedState::Hunt | RedState::Stairs => {
+                self.transition_to(
+                    CreatureAnimStateKind::Locomotion,
+                    PyramidHeadAnimClips::WALK,
+                    PyramidHeadAnimClips::WALK_ROOT_MOTION_PER_FRAME,
+                    None,
+                    None,
+                );
+            }
+            RedState::Attack => {
+                if ctrl.active_attack_id == Some(RED_ATTACK_ID_CLEAVE_PC) {
+                    self.transition_to(
+                        CreatureAnimStateKind::AttackSecondary,
+                        PyramidHeadAnimClips::OVERHEAD_EXECUTION,
+                        0.0,
+                        Some((67, 71)),
+                        None,
+                    );
+                } else {
+                    self.transition_to(
+                        CreatureAnimStateKind::AttackPrimary,
+                        PyramidHeadAnimClips::KNIFE_SWING,
+                        0.0,
+                        Some((
+                            PyramidHeadAnimClips::ATTACK_HIT_START,
+                            PyramidHeadAnimClips::ATTACK_HIT_END,
+                        )),
+                        None,
+                    );
+                }
+            }
+            RedState::Grab => {
+                let clip = if ctrl.is_hugging_player {
+                    PyramidHeadAnimClips::CHOKE_HOLD
+                } else {
+                    PyramidHeadAnimClips::CHOKE_LIFT
+                };
+                self.transition_to(
+                    CreatureAnimStateKind::AttackSecondary,
+                    clip,
+                    0.0,
+                    None,
+                    None,
+                );
+            }
+        }
+    }
+
+    /// Synchronize Twin Pyramid Head (`chr/oni`, `enONIAnimeExec` `en_oni.c`) animation from FSM state.
+    pub fn sync_twin_pyramid_head(&mut self, ctrl: &TwinPyramidHeadController) {
+        match ctrl.state {
+            OniState::Wait | OniState::Confuse | OniState::Suicide => {
+                self.transition_to(
+                    CreatureAnimStateKind::Idle,
+                    PyramidHeadAnimClips::STAND,
+                    0.0,
+                    None,
+                    None,
+                );
+            }
+            OniState::Wander | OniState::Chase | OniState::BothAttack | OniState::Berserk => {
+                self.transition_to(
+                    CreatureAnimStateKind::Locomotion,
+                    PyramidHeadAnimClips::WALK,
+                    PyramidHeadAnimClips::WALK_ROOT_MOTION_PER_FRAME,
+                    None,
+                    None,
+                );
+            }
+            OniState::Attack => {
+                self.transition_to(
+                    CreatureAnimStateKind::AttackPrimary,
+                    PyramidHeadAnimClips::KNIFE_SWING,
+                    0.0,
+                    Some((
+                        PyramidHeadAnimClips::ATTACK_HIT_START,
+                        PyramidHeadAnimClips::ATTACK_HIT_END,
+                    )),
+                    None,
+                );
+            }
+            OniState::Attack3 => {
+                self.transition_to(
+                    CreatureAnimStateKind::AttackSecondary,
+                    PyramidHeadAnimClips::OVERHEAD_EXECUTION,
+                    0.0,
+                    Some((
+                        PyramidHeadAnimClips::ATTACK_HIT_START,
+                        PyramidHeadAnimClips::ATTACK_HIT_END,
+                    )),
+                    None,
+                );
+            }
+            OniState::Damage => {
+                if self.state() != CreatureAnimStateKind::Flinch {
+                    self.transition_to(
+                        CreatureAnimStateKind::Flinch,
+                        AnimationClip::new(306, 323, 30.0, false),
+                        0.0,
+                        None,
+                        None,
+                    );
+                }
+            }
+            OniState::Dead => {
+                if self.state() != CreatureAnimStateKind::Knockdown {
+                    self.transition_to(
+                        CreatureAnimStateKind::Knockdown,
+                        AnimationClip::new(306, 306, 30.0, false),
+                        0.0,
+                        None,
+                        None,
+                    );
+                }
+            }
+        }
+    }
+
+    /// Synchronize Mary / Maria Final Boss (`chr/bos`, `enBOSAnimeExec` `en_bos.c`) animation.
+    pub fn sync_mary_boss(&mut self, ctrl: &MaryBossController) {
+        match ctrl.state {
+            BosState::Approach | BosState::Distance | BosState::Generate => {
+                self.transition_to(
+                    CreatureAnimStateKind::Locomotion,
+                    MaryBossAnimClips::HOVER_IDLE,
+                    MaryBossAnimClips::HOVER_ROOT_MOTION_PER_FRAME,
+                    None,
+                    None,
+                );
+            }
+            BosState::Attack | BosState::Attack2 => {
+                if ctrl.is_hugging_player {
+                    self.transition_to(
+                        CreatureAnimStateKind::AttackSecondary,
+                        MaryBossAnimClips::CHOKE_HOLD,
+                        0.0,
+                        None,
+                        None,
+                    );
+                } else {
+                    self.transition_to(
+                        CreatureAnimStateKind::AttackPrimary,
+                        MaryBossAnimClips::LUNGE_CATCH,
+                        0.0,
+                        Some((
+                            MaryBossAnimClips::ATTACK_HIT_START,
+                            MaryBossAnimClips::ATTACK_HIT_END,
+                        )),
+                        None,
+                    );
+                }
+            }
+            BosState::Dead => {
+                if self.state() != CreatureAnimStateKind::Knockdown {
+                    let clip = if ctrl.is_phase2_floor {
+                        MaryBossAnimClips::FLOOR_BODY
+                    } else {
+                        MaryBossAnimClips::DEATH_FALL
+                    };
+                    self.transition_to(CreatureAnimStateKind::Knockdown, clip, 0.0, None, None);
+                }
+            }
+        }
+    }
+
+    /// Synchronize Eddie Boss (`chr/edb`, `enEDBAnimeExec` `en_edb.c`) animation from FSM state.
+    pub fn sync_eddie(&mut self, ctrl: &EddieController) {
+        match ctrl.state {
+            EdbState::Hidden => {
+                self.transition_to(
+                    CreatureAnimStateKind::Idle,
+                    EddieBossAnimClips::STAND,
+                    0.0,
+                    None,
+                    None,
+                );
+            }
+            EdbState::Approach | EdbState::Search => {
+                self.transition_to(
+                    CreatureAnimStateKind::Locomotion,
+                    EddieBossAnimClips::WALK,
+                    0.0,
+                    None,
+                    None,
+                );
+            }
+            EdbState::Away | EdbState::Escape | EdbState::Escape2 => {
+                self.transition_to(
+                    CreatureAnimStateKind::Locomotion,
+                    EddieBossAnimClips::RUN,
+                    0.0,
+                    None,
+                    None,
+                );
+            }
+            EdbState::Shoot => {
+                self.transition_to(
+                    CreatureAnimStateKind::AttackPrimary,
+                    EddieBossAnimClips::SHOOT_REVOLVER,
+                    0.0,
+                    None,
+                    None,
+                );
+            }
+            EdbState::Punch => {
+                self.transition_to(
+                    CreatureAnimStateKind::AttackSecondary,
+                    EddieBossAnimClips::MELEE_PUNCH,
+                    0.0,
+                    None,
+                    None,
+                );
+            }
+            EdbState::Damage => {
+                if self.state() != CreatureAnimStateKind::Flinch {
+                    self.transition_to(
+                        CreatureAnimStateKind::Flinch,
+                        EddieBossAnimClips::DAMAGE_CLIPS[0],
+                        0.0,
+                        None,
+                        None,
+                    );
+                }
+            }
+            EdbState::Dead => {
+                if self.state() != CreatureAnimStateKind::Knockdown {
+                    self.transition_to(
+                        CreatureAnimStateKind::Knockdown,
+                        EddieBossAnimClips::DAMAGE_CLIPS[0],
+                        0.0,
+                        None,
+                        None,
+                    );
+                }
+            }
+        }
+    }
+}

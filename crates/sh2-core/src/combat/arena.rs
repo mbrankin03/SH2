@@ -69,6 +69,11 @@ pub struct CombatArena {
     /// Live Pocket Radio power state (`DAT_011268ff` in `RadioNoise` `0x001ab300`), forwarded
     /// into [`AiSubsystem::update_filtered_with_collision`] / [`AiSubsystem::update_filtered`] (`SH2-167`).
     pub radio_enabled: bool,
+    /// Live flashlight power state (`enCheckPlayerLight` `0x00142d80`), forwarded into
+    /// [`AiSubsystem::update_filtered_with_collision`] / [`AiSubsystem::update_filtered`].
+    /// Defaults to `true` for standalone Combat Arena compatibility; synced from
+    /// `sim_core.scenario.flashlight_on` during campaign/exploration.
+    pub flashlight_on: bool,
     /// Reusable scratch buffer for `HumanFog` 5-ray deduplication (zero heap allocation per tick).
     scratch_spray_hit_mask: Vec<bool>,
     /// Reusable scratch buffer for auto-aim target candidates (zero heap allocation per tick).
@@ -153,6 +158,7 @@ impl CombatArena {
             grapple_session: None,
             pending_enemy_sfx: None,
             radio_enabled: true,
+            flashlight_on: true,
             scratch_spray_hit_mask: Vec::with_capacity(32),
             scratch_target_candidates: Vec::with_capacity(32),
         }
@@ -542,8 +548,8 @@ impl CombatArena {
         self.ai.update_filtered_with_collision(
             self.player_position,
             self.player_yaw,
-            true,
-            false,
+            self.flashlight_on,
+            input.is_running,
             self.radio_enabled,
             None,
             collision,
@@ -611,8 +617,8 @@ impl CombatArena {
         self.ai.update_filtered(
             self.player_position,
             self.player_yaw,
-            true,
-            false,
+            self.flashlight_on,
+            input.is_running,
             self.radio_enabled,
             Some(isolated_idx),
             dt,

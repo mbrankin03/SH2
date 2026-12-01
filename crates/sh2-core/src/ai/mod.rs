@@ -423,10 +423,18 @@ impl AiSubsystem {
                 _ => {}
             }
 
+            let prev_swing_token = enemy.attack_swing_token();
+            enemy.feed_boss_root_motion();
             enemy
                 .controller
                 .update_with_context(target, self.lighting, self.difficulty, ctx, dt);
             enemy.step_hitback();
+            let curr_swing_token = enemy.attack_swing_token();
+            if curr_swing_token.is_some() && curr_swing_token != prev_swing_token {
+                // `enAttackStart` (`0x00142830`) -> `shBattleAttackHitCheckInit` (`0x00123130`):
+                // reset per-swing hit-check state and restart attack clip on every swing start.
+                enemy.on_attack_swing_start();
+            }
             enemy.tick_fallback_anim(dt);
 
             // Post tribe communication alerts on aggro/wake transitions

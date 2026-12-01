@@ -493,6 +493,14 @@ impl CreatureAnimationController {
         self.particle_window = particle_window;
     }
 
+    /// Restarts the currently active clip from frame 0 while preserving its hit/particle windows
+    /// (`enAttackStart` `0x00142830` -> `en*AnimeReset` on back-to-back swings).
+    pub fn restart_current_clip(&mut self) {
+        self.previous_state = Some((self.state_kind, self.current_clip, self.clip_time));
+        self.clip_time = 0.0;
+        self.blend_factor = 0.0;
+    }
+
     /// Advance the animation by `dt` seconds and calculate root motion displacement along `yaw`.
     pub fn update(&mut self, dt: f32, yaw: f32) {
         // 1. Advance crossfade blend factor
@@ -654,6 +662,13 @@ impl CreatureAnimationController {
 
     /// Synchronize controller state from Lying Figure FSM state (`ScuState`).
     pub fn sync_lying_figure(&mut self, state: ScuState) {
+        self.sync_lying_figure_with_sub(state, 1);
+    }
+
+    /// Synchronize Lying Figure animation with `sub_state` awareness (`enSCUCtrlAttack` `0x00162910`
+    /// hesitation `sub_state == 2` -> `STAND`, `enSCUCtrlDown` `0x00163010` get-up `sub_state == 2`
+    /// preserves `Recovery`).
+    pub fn sync_lying_figure_with_sub(&mut self, state: ScuState, sub_state: u8) {
         match state {
             ScuState::Wander | ScuState::Precaution | ScuState::Backward => {
                 self.transition_to(
@@ -683,19 +698,29 @@ impl CreatureAnimationController {
                 );
             }
             ScuState::Attack => {
-                self.transition_to(
-                    CreatureAnimStateKind::AttackPrimary,
-                    LyingFigureAnimClips::ACID_SPRAY,
-                    0.0,
-                    Some((
-                        LyingFigureAnimClips::ACID_SPRAY_DAMAGE_FRAME_START,
-                        LyingFigureAnimClips::ACID_SPRAY_DAMAGE_FRAME_END,
-                    )),
-                    Some((
-                        LyingFigureAnimClips::ACID_SPRAY_SPAWN_FRAME_START,
-                        LyingFigureAnimClips::ACID_SPRAY_SPAWN_FRAME_END,
-                    )),
-                );
+                if sub_state == 2 {
+                    self.transition_to(
+                        CreatureAnimStateKind::Idle,
+                        LyingFigureAnimClips::STAND,
+                        0.0,
+                        None,
+                        None,
+                    );
+                } else {
+                    self.transition_to(
+                        CreatureAnimStateKind::AttackPrimary,
+                        LyingFigureAnimClips::ACID_SPRAY,
+                        0.0,
+                        Some((
+                            LyingFigureAnimClips::ACID_SPRAY_DAMAGE_FRAME_START,
+                            LyingFigureAnimClips::ACID_SPRAY_DAMAGE_FRAME_END,
+                        )),
+                        Some((
+                            LyingFigureAnimClips::ACID_SPRAY_SPAWN_FRAME_START,
+                            LyingFigureAnimClips::ACID_SPRAY_SPAWN_FRAME_END,
+                        )),
+                    );
+                }
             }
             ScuState::Damage => {
                 if self.state_kind != CreatureAnimStateKind::Flinch {
@@ -709,7 +734,17 @@ impl CreatureAnimationController {
                 }
             }
             ScuState::Down => {
-                if self.state_kind != CreatureAnimStateKind::Knockdown {
+                if sub_state == 2 {
+                    if self.state_kind != CreatureAnimStateKind::Recovery {
+                        self.transition_to(
+                            CreatureAnimStateKind::Recovery,
+                            LyingFigureAnimClips::RECOVERY,
+                            0.0,
+                            None,
+                            None,
+                        );
+                    }
+                } else if self.state_kind != CreatureAnimStateKind::Knockdown {
                     self.transition_to(
                         CreatureAnimStateKind::Knockdown,
                         LyingFigureAnimClips::KNOCKDOWN,
@@ -744,6 +779,13 @@ impl CreatureAnimationController {
 
     /// Synchronize controller state from Mannequin FSM state (`MknState`).
     pub fn sync_mannequin(&mut self, state: MknState, is_kick_next: bool) {
+        self.sync_mannequin_with_sub(state, 1, is_kick_next);
+    }
+
+    /// Synchronize Mannequin animation with `sub_state` awareness (`enMKNCtrlAttack` `0x00155620`
+    /// hesitation `sub_state == 2` -> `STAY`, `enMKNCtrlDown` `0x00155e70` get-up `sub_state == 2`
+    /// preserves `Recovery`).
+    pub fn sync_mannequin_with_sub(&mut self, state: MknState, sub_state: u8, is_kick_next: bool) {
         match state {
             MknState::Stay => {
                 self.transition_to(
@@ -764,7 +806,15 @@ impl CreatureAnimationController {
                 );
             }
             MknState::Attack => {
-                if is_kick_next {
+                if sub_state == 2 {
+                    self.transition_to(
+                        CreatureAnimStateKind::Idle,
+                        MannequinAnimClips::STAY,
+                        0.0,
+                        None,
+                        None,
+                    );
+                } else if is_kick_next {
                     self.transition_to(
                         CreatureAnimStateKind::AttackSecondary,
                         MannequinAnimClips::KICK,
@@ -800,7 +850,17 @@ impl CreatureAnimationController {
                 }
             }
             MknState::Down => {
-                if self.state_kind != CreatureAnimStateKind::Knockdown {
+                if sub_state == 2 {
+                    if self.state_kind != CreatureAnimStateKind::Recovery {
+                        self.transition_to(
+                            CreatureAnimStateKind::Recovery,
+                            MannequinAnimClips::RECOVERY,
+                            0.0,
+                            None,
+                            None,
+                        );
+                    }
+                } else if self.state_kind != CreatureAnimStateKind::Knockdown {
                     self.transition_to(
                         CreatureAnimStateKind::Knockdown,
                         MannequinAnimClips::KNOCKDOWN,
@@ -835,6 +895,13 @@ impl CreatureAnimationController {
 
     /// Synchronize controller state from Bubble Head Nurse FSM state (`NseState`).
     pub fn sync_nurse(&mut self, state: NseState) {
+        self.sync_nurse_with_sub(state, 1);
+    }
+
+    /// Synchronize Bubble Head Nurse animation with `sub_state` awareness (`enNSECtrlAttack`
+    /// `0x001583a0` hesitation `sub_state == 2` -> `STAND`, `enNSECtrlDown` `0x00158ad0` get-up
+    /// `sub_state == 2` preserves `Recovery`).
+    pub fn sync_nurse_with_sub(&mut self, state: NseState, sub_state: u8) {
         match state {
             NseState::Wander | NseState::Precaution | NseState::Chase => {
                 self.transition_to(
@@ -846,16 +913,26 @@ impl CreatureAnimationController {
                 );
             }
             NseState::Attack => {
-                self.transition_to(
-                    CreatureAnimStateKind::AttackPrimary,
-                    NurseAnimClips::PIPE_SWING,
-                    0.0,
-                    Some((
-                        NurseAnimClips::PIPE_SWING_HIT_START,
-                        NurseAnimClips::PIPE_SWING_HIT_END,
-                    )),
-                    None,
-                );
+                if sub_state == 2 {
+                    self.transition_to(
+                        CreatureAnimStateKind::Idle,
+                        NurseAnimClips::STAND,
+                        0.0,
+                        None,
+                        None,
+                    );
+                } else {
+                    self.transition_to(
+                        CreatureAnimStateKind::AttackPrimary,
+                        NurseAnimClips::PIPE_SWING,
+                        0.0,
+                        Some((
+                            NurseAnimClips::PIPE_SWING_HIT_START,
+                            NurseAnimClips::PIPE_SWING_HIT_END,
+                        )),
+                        None,
+                    );
+                }
             }
             NseState::Damage => {
                 if self.state_kind != CreatureAnimStateKind::Flinch {
@@ -869,7 +946,17 @@ impl CreatureAnimationController {
                 }
             }
             NseState::Down => {
-                if self.state_kind != CreatureAnimStateKind::Knockdown {
+                if sub_state == 2 {
+                    if self.state_kind != CreatureAnimStateKind::Recovery {
+                        self.transition_to(
+                            CreatureAnimStateKind::Recovery,
+                            NurseAnimClips::RECOVERY,
+                            0.0,
+                            None,
+                            None,
+                        );
+                    }
+                } else if self.state_kind != CreatureAnimStateKind::Knockdown {
                     self.transition_to(
                         CreatureAnimStateKind::Knockdown,
                         NurseAnimClips::KNOCKDOWN,

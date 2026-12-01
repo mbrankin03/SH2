@@ -11,6 +11,7 @@
 
 pub mod abstract_daddy;
 pub mod anim;
+pub mod boss_anim_sync;
 pub mod common;
 pub mod creeper;
 pub mod eddie;

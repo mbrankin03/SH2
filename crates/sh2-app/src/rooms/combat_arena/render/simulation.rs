@@ -201,6 +201,7 @@ fn step_combat_arena_ticks(state: &mut AppState, ticks_processed: u32) {
     sync_pocket_radio_inputs(state, false);
     for _ in 0..ticks_processed {
         state.combat_arena.player_position = state.sim_core.scenario.player_position;
+        state.combat_arena.flashlight_on = state.sim_core.scenario.flashlight_on;
         let is_modern_cam = state.sim_core.active_camera_mode().is_modern();
         state.combat_arena.free_aim_mode = is_modern_cam;
         if is_modern_cam && ready_held {

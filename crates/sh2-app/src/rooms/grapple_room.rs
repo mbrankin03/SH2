@@ -218,7 +218,7 @@ impl RoomController for GrappleRoomController {
                     .original_config
                     .video
                     .texture_quality = next_quality;
-                state.apply_texture_quality(next_quality);
+                state.apply_texture_quality_async(next_quality);
                 tracing::info!(
                     "[Grapple Viewer] Switched Texture Quality -> {:?} ({})",
                     next_quality,

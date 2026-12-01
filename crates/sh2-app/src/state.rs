@@ -119,6 +119,8 @@ pub(crate) struct AppState {
     pub active_map_source: ActiveMapSource,
     /// Active [`sh2_core::config::WorldTextureQuality`] tier currently resident in VRAM (`SH2-181`).
     pub loaded_texture_quality: sh2_core::config::WorldTextureQuality,
+    /// Non-blocking background asset preparation coordinator (`SH2-219`).
+    pub async_loader: crate::async_loader::AsyncLoadCoordinator,
     pub character: Option<CharacterAsset>,
     pub maria: Option<CharacterAsset>,
     /// On-demand cache of James stage & weapon `.anm` files (`None` = attempted and missing on disk, `SH2-181`, `SH2-216`).
@@ -497,6 +499,7 @@ impl AppState {
     /// Exits the current in-game test room and returns to `target_phase` (e.g. `TitlePhase::TestRoomsSelect`)
     /// with full menu opacity, resetting held input keys and stopping room-specific audio streams.
     pub fn exit_room_to_menu(&mut self, target_phase: sh2_ui::menu::TitlePhase) {
+        self.async_loader.cancel_all();
         self.clear_held_gameplay_keys();
         self.ingame_menus.close_all();
         #[cfg(feature = "dev-tools")]
@@ -748,8 +751,10 @@ impl AppState {
         if let Some(ref mut asset) = self.character {
             asset.reload_textures_for_quality(&self.render_ctx, quality);
         }
-        if let Some(ref mut asset) = self.maria {
-            asset.reload_textures_for_quality(&self.render_ctx, quality);
+        if self.active_maria {
+            if let Some(ref mut asset) = self.maria {
+                asset.reload_textures_for_quality(&self.render_ctx, quality);
+            }
         }
         self.campaign_npcs
             .reload_textures_for_quality(&self.render_ctx, quality);
@@ -769,6 +774,160 @@ impl AppState {
         }
 
         self.loaded_texture_quality = quality;
+    }
+
+    /// Returns the committed target [`sh2_core::config::WorldTextureQuality`], accounting for
+    /// any in-flight async texture reload so new rooms/cutscenes/NPCs never load at a stale tier
+    /// (`SH2-219`).
+    #[must_use]
+    pub fn target_texture_quality(&self) -> sh2_core::config::WorldTextureQuality {
+        self.async_loader
+            .pending_texture_reload
+            .as_ref()
+            .map(|p| p.quality)
+            .or_else(|| {
+                self.async_loader
+                    .pending_texture_upload
+                    .as_ref()
+                    .map(|p| p.quality)
+            })
+            .unwrap_or(self.loaded_texture_quality)
+    }
+
+    /// Kicks off a non-blocking background texture-quality reload when the user explicitly
+    /// commits Options changes (`Apply`), avoiding main-thread ANR stalls (`SH2-219`, Bug #24).
+    pub fn apply_texture_quality_async(&mut self, quality: sh2_core::config::WorldTextureQuality) {
+        self.sync_outdoor_texture_quality(quality);
+        if self.target_texture_quality() == quality {
+            return;
+        }
+        self.async_loader.pending_texture_upload = None;
+        let gen = self.async_loader.next_generation();
+        let pending = crate::async_loader::spawn_texture_reload(self, gen, quality);
+        self.async_loader.pending_texture_reload = Some(pending);
+    }
+
+    /// Polls all in-flight background asset preparation jobs (`room`, `fmv`, `cutscene`,
+    /// `texture_reload`) and performs fast main-thread GPU uploads when ready (`SH2-219`).
+    pub fn poll_async_loaders(&mut self) {
+        if let Some(pending) = self.async_loader.pending_room.take() {
+            match pending.rx.try_recv() {
+                Ok(prepared) => {
+                    tracing::debug!(
+                        "[AsyncLoader] Applying room load gen={}",
+                        pending.generation
+                    );
+                    let _ = crate::async_loader::apply_prepared_room_load(self, prepared);
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                    self.async_loader.pending_room = Some(pending);
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    tracing::warn!(
+                        "[AsyncLoader] Room load worker gen={} disconnected unexpectedly",
+                        pending.generation
+                    );
+                    if let Some(ref mut ls) = self.loading_screen {
+                        ls.mark_completed();
+                    }
+                    if let Some(ref mut orch) = self.campaign_orchestrator {
+                        orch.notify_room_assets_loaded();
+                    }
+                }
+            }
+        }
+
+        if let Some(pending) = self.async_loader.pending_fmv.take() {
+            match pending.rx.try_recv() {
+                Ok(prepared) => {
+                    tracing::debug!(
+                        "[AsyncLoader] Finalizing FMV open gen={}",
+                        pending.generation
+                    );
+                    crate::async_loader::finalize_fmv_open(prepared, self);
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                    self.async_loader.pending_fmv = Some(pending);
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    tracing::warn!(
+                        "[AsyncLoader] FMV open worker gen={} disconnected unexpectedly",
+                        pending.generation
+                    );
+                }
+            }
+        }
+
+        if let Some(pending) = self.async_loader.pending_cutscene.take() {
+            match pending.rx.try_recv() {
+                Ok(Some(prepared)) => {
+                    tracing::debug!(
+                        "[AsyncLoader] Finalizing cutscene gen={} (bg={})",
+                        pending.generation,
+                        pending.is_background_preload
+                    );
+                    let stage_path = prepared.player.info.stage_map_path;
+                    let quality = prepared.quality;
+                    let resident = crate::async_loader::find_resident_cutscene_stage_map(
+                        self, stage_path, quality,
+                    );
+                    let session = crate::async_loader::finalize_drama_demo(
+                        prepared,
+                        resident,
+                        &self.render_ctx,
+                    );
+                    self.drama_demo_session = Some(session);
+                    if !pending.is_background_preload {
+                        self.last_frame = std::time::Instant::now();
+                    }
+                }
+                Ok(None) => {
+                    tracing::warn!(
+                        "[AsyncLoader] Cutscene gen={} catalog_index={} failed to prepare",
+                        pending.generation,
+                        pending.catalog_index
+                    );
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                    self.async_loader.pending_cutscene = Some(pending);
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    tracing::warn!(
+                        "[AsyncLoader] Cutscene load worker gen={} disconnected unexpectedly",
+                        pending.generation
+                    );
+                }
+            }
+        }
+
+        if let Some(pending) = self.async_loader.pending_texture_reload.take() {
+            match pending.rx.try_recv() {
+                Ok(prepared) => {
+                    tracing::debug!(
+                        "[AsyncLoader] Queuing incremental texture upload gen={}",
+                        pending.generation
+                    );
+                    self.async_loader.pending_texture_upload = Some(prepared);
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                    self.async_loader.pending_texture_reload = Some(pending);
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    tracing::warn!(
+                        "[AsyncLoader] Texture reload worker gen={} disconnected unexpectedly",
+                        pending.generation
+                    );
+                }
+            }
+        }
+
+        if let Some(mut prepared) = self.async_loader.pending_texture_upload.take() {
+            let done =
+                crate::async_loader::step_prepared_texture_reload_upload(self, &mut prepared);
+            if !done {
+                self.async_loader.pending_texture_upload = Some(prepared);
+            }
+        }
     }
 
     /// Synchronizes [`Self::outdoor_tile_pool`] with `quality` and, when the tier changes during

@@ -406,8 +406,12 @@ impl AppMenuController {
                             return MenuSoundCue::Cancel;
                         }
                     }
+                    let mods_changed = self.options_menu.original_config.mods
+                        != self.options_menu.draft_config.mods;
                     let (saved_cfg, cue) = self.options_menu.commit_changes();
-                    self.rebuild_mod_vfs(&saved_cfg);
+                    if mods_changed {
+                        self.rebuild_mod_vfs(&saved_cfg);
+                    }
                     self.config_applied_pending = Some(saved_cfg.clone());
                     if let Err(e) = saved_cfg.save_to_file(&self.config_path) {
                         tracing::warn!("Failed to persist config to {:?}: {}", self.config_path, e);
@@ -522,8 +526,12 @@ impl AppMenuController {
                     if self.options_menu.enter_submenu() {
                         return (MenuSoundCue::Confirm, PauseAction::None);
                     }
+                    let mods_changed = self.options_menu.original_config.mods
+                        != self.options_menu.draft_config.mods;
                     let (saved_cfg, cue) = self.options_menu.commit_changes();
-                    self.rebuild_mod_vfs(&saved_cfg);
+                    if mods_changed {
+                        self.rebuild_mod_vfs(&saved_cfg);
+                    }
                     self.config_applied_pending = Some(saved_cfg.clone());
                     if let Err(e) = saved_cfg.save_to_file(&self.config_path) {
                         tracing::warn!("Failed to persist config to {:?}: {}", self.config_path, e);

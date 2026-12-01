@@ -33,7 +33,7 @@ pub struct PreparedGpuTexture {
 /// boughs) are exact 4x upscales of native `512x512` atlases: downsampling down to `512x512`
 /// (`2048 -> 1024 -> 512`) never crosses a native zero-gutter sub-rect boundary while preventing
 /// 4x minification aliasing from dropping thin 4-texel features such as `ob01` power lines.
-const MAP_CUTOUT_NATIVE_MIP_FLOOR: u32 = 512;
+pub(super) const MAP_CUTOUT_NATIVE_MIP_FLOOR: u32 = 512;
 
 /// Runs pure CPU preparation for a `.map` world texture with 1:1 PS2/PC mipmap parity (`SH2-161`):
 ///

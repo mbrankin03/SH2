@@ -7,7 +7,9 @@
 
 use std::collections::HashMap;
 
-use crate::assets::{load_character_asset, CharacterAsset};
+use crate::assets::{
+    load_character_asset, CharacterAsset, CharacterTextureSource, PreparedCharacterTextureSlot,
+};
 use sh2_core::campaign::CampaignStagePropSpawn;
 use sh2_core::config::WorldTextureQuality;
 use sh2_renderer::RenderContext;
@@ -63,33 +65,26 @@ impl CampaignStagePropCache {
         let mut loaded_any = false;
         for prop in &self.active_props {
             let key = (prop.kind, prop.instance_id);
-            match self.assets.entry(key) {
-                std::collections::hash_map::Entry::Occupied(mut occ) => {
-                    if let Some(asset) = occ.get_mut() {
-                        asset.reload_textures_for_quality(ctx, quality);
-                    }
-                }
-                std::collections::hash_map::Entry::Vacant(vac) => {
-                    let loaded = load_character_asset(
-                        ctx,
+            if let std::collections::hash_map::Entry::Vacant(vac) = self.assets.entry(key) {
+                let loaded = load_character_asset(
+                    ctx,
+                    prop.mdl_rel_path,
+                    &[prop.mdl_rel_path],
+                    &[],
+                    quality,
+                );
+                if loaded.is_some() {
+                    loaded_any = true;
+                    tracing::info!(
+                        "[Campaign Prop] Loaded kind={:#06x} id={} ({}) at {:?} rot={:?}",
+                        prop.kind,
+                        prop.instance_id,
                         prop.mdl_rel_path,
-                        &[prop.mdl_rel_path],
-                        &[],
-                        quality,
+                        prop.position_mm,
+                        prop.rotation_rad,
                     );
-                    if loaded.is_some() {
-                        loaded_any = true;
-                        tracing::info!(
-                            "[Campaign Prop] Loaded kind={:#06x} id={} ({}) at {:?} rot={:?}",
-                            prop.kind,
-                            prop.instance_id,
-                            prop.mdl_rel_path,
-                            prop.position_mm,
-                            prop.rotation_rad,
-                        );
-                    }
-                    vac.insert(loaded);
                 }
+                vac.insert(loaded);
             }
         }
         loaded_any
@@ -108,6 +103,40 @@ impl CampaignStagePropCache {
     ) {
         for asset in self.assets.values_mut().flatten() {
             asset.reload_textures_for_quality(ctx, quality);
+        }
+    }
+
+    /// Snapshots resident stage-prop texture sources needing reload for `quality` (`SH2-219`).
+    pub fn loaded_texture_sources_needing_quality(
+        &self,
+        quality: WorldTextureQuality,
+    ) -> Vec<((u16, i16), &'static str, CharacterTextureSource)> {
+        self.assets
+            .iter()
+            .filter_map(|(&key, opt)| {
+                let asset = opt.as_ref()?;
+                if asset.loaded_texture_quality != quality {
+                    asset
+                        .texture_source
+                        .as_ref()
+                        .map(|src| (key, asset.name, src.clone()))
+                } else {
+                    None
+                }
+            })
+            .collect()
+    }
+
+    /// Applies CPU-prepared texture slots to a resident stage prop on the main thread (`SH2-219`).
+    pub fn apply_prepared_texture_reload(
+        &mut self,
+        ctx: &RenderContext,
+        key: (u16, i16),
+        quality: WorldTextureQuality,
+        slots: &[PreparedCharacterTextureSlot],
+    ) {
+        if let Some(Some(asset)) = self.assets.get_mut(&key) {
+            asset.apply_prepared_textures(ctx, quality, slots);
         }
     }
 

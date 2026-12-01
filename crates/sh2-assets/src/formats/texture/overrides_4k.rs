@@ -1,13 +1,63 @@
 //! 4K AI Master texture pack overrides, quality-tier texture loading, and cutout alpha sanitization.
 
 use super::container::decode_texture_bytes;
-use super::zip_archive::{read_relative_texture_from_stored_zip, read_texture_from_stored_zip};
+use super::zip_archive::{
+    read_raw_texture_bytes_from_stored_zip, read_relative_texture_from_stored_zip,
+    read_texture_from_stored_zip,
+};
 use super::{DecodedTexture, TextureLoader};
 use crate::error::AssetError;
+use crate::formats::dxt::{is_opaque_bc1_blocks, parse_dds_precompressed, PrecompressedDds};
 use std::fs;
 use std::path::Path;
 
 impl TextureLoader {
+    fn load_4k_override_dds_from_root(
+        &self,
+        root: &Path,
+        sub: &str,
+        tex_id: u32,
+        zip_candidates: &[&str],
+    ) -> Option<PrecompressedDds> {
+        let rel_key = format!("{sub}/{tex_id}");
+        if root.is_dir() {
+            let p = root.join(sub).join(format!("{tex_id}.dds"));
+            if p.is_file() {
+                if let Ok(bytes) = fs::read(&p) {
+                    if let Ok(dds) = parse_dds_precompressed(&bytes) {
+                        return Some(dds);
+                    }
+                }
+            }
+            for zip_name in zip_candidates {
+                let nested_zip = root.join(zip_name);
+                if nested_zip.is_file() {
+                    if let Some((entry_name, bytes)) =
+                        read_raw_texture_bytes_from_stored_zip(&nested_zip, &rel_key)
+                    {
+                        if entry_name.ends_with(".dds") {
+                            if let Ok(dds) = parse_dds_precompressed(&bytes) {
+                                return Some(dds);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if root.is_file() && root.extension().is_some_and(|e| e == "zip") {
+            if let Some((entry_name, bytes)) =
+                read_raw_texture_bytes_from_stored_zip(root, &rel_key)
+            {
+                if entry_name.ends_with(".dds") {
+                    if let Ok(dds) = parse_dds_precompressed(&bytes) {
+                        return Some(dds);
+                    }
+                }
+            }
+        }
+        None
+    }
+
     fn load_4k_override_from_root(
         &self,
         root: &Path,
@@ -30,12 +80,7 @@ impl TextureLoader {
             for zip_name in zip_candidates {
                 let nested_zip = root.join(zip_name);
                 if nested_zip.is_file() {
-                    if let Some(dec) = read_texture_from_stored_zip(
-                        &self.zip_index_cache,
-                        &nested_zip,
-                        sub,
-                        tex_id,
-                    ) {
+                    if let Some(dec) = read_texture_from_stored_zip(&nested_zip, sub, tex_id) {
                         return Some(dec);
                     }
                 }
@@ -44,14 +89,22 @@ impl TextureLoader {
 
         // 2. If `root` itself is a `.zip` archive, read directly from it
         if root.is_file() && root.extension().is_some_and(|e| e == "zip") {
-            if let Some(dec) =
-                read_texture_from_stored_zip(&self.zip_index_cache, root, sub, tex_id)
-            {
+            if let Some(dec) = read_texture_from_stored_zip(root, sub, tex_id) {
                 return Some(dec);
             }
         }
 
         None
+    }
+
+    fn load_4k_override_dds_from_sub(&self, sub: &str, tex_id: u32) -> Option<PrecompressedDds> {
+        let root = self.ai_4k_dir.as_ref()?;
+        let zip_candidates: &[&str] = if sub == "normal" {
+            &["sh2_4k_normals_sobel.zip", "sh2_4k_normals.zip"]
+        } else {
+            &["sh2_4k_albedo.zip", "sh2_4k_textures.zip"]
+        };
+        self.load_4k_override_dds_from_root(root, sub, tex_id, zip_candidates)
     }
 
     fn load_4k_override_from_sub(&self, sub: &str, tex_id: u32) -> Option<DecodedTexture> {
@@ -62,6 +115,34 @@ impl TextureLoader {
             &["sh2_4k_albedo.zip", "sh2_4k_textures.zip"]
         };
         self.load_4k_override_from_root(root, sub, tex_id, zip_candidates)
+    }
+
+    /// Resolves a pre-compressed 4K `.dds` world `.map` texture override (`map/<tex_id>.dds`)
+    /// without decoding it to RGBA8 (`SH2-219`).
+    pub fn load_4k_map_texture_dds(&self, tex_id: u32) -> Option<PrecompressedDds> {
+        self.load_4k_override_dds_from_sub("map", tex_id)
+    }
+
+    /// Resolves a pre-compressed 4K `.dds` normal + roughness map (`normal/<tex_id>.dds`) for the
+    /// requested mode (`prefer_neural_pbr`) without decoding it to RGBA8 (`SH2-219`).
+    pub fn load_4k_normal_dds_for_mode(
+        &self,
+        tex_id: u32,
+        prefer_neural_pbr: bool,
+    ) -> Option<PrecompressedDds> {
+        if prefer_neural_pbr {
+            if let Some(pbr_root) = self.ai_4k_neural_pbr_dir.as_ref() {
+                if let Some(dds) = self.load_4k_override_dds_from_root(
+                    pbr_root,
+                    "normal",
+                    tex_id,
+                    &["sh2_4k_normals_neural_pbr.zip", "sh2_4k_normals.zip"],
+                ) {
+                    return Some(dds);
+                }
+            }
+        }
+        self.load_4k_override_dds_from_sub("normal", tex_id)
     }
 
     /// Resolves and decodes a 4K AI upscaled world `.map` texture override (`map/<tex_id>.dds` or `.png`), if available.
@@ -166,11 +247,8 @@ impl TextureLoader {
             for zip_name in ["sh2_4k_albedo.zip", "sh2_4k_textures.zip"] {
                 let nested_zip = root.join(zip_name);
                 if nested_zip.is_file() {
-                    if let Some(dec) = read_relative_texture_from_stored_zip(
-                        &self.zip_index_cache,
-                        &nested_zip,
-                        &rel_key,
-                    ) {
+                    if let Some(dec) = read_relative_texture_from_stored_zip(&nested_zip, &rel_key)
+                    {
                         return Some(dec);
                     }
                 }
@@ -178,9 +256,7 @@ impl TextureLoader {
         }
 
         if root.is_file() && root.extension().is_some_and(|e| e == "zip") {
-            if let Some(dec) =
-                read_relative_texture_from_stored_zip(&self.zip_index_cache, root, &rel_key)
-            {
+            if let Some(dec) = read_relative_texture_from_stored_zip(root, &rel_key) {
                 return Some(dec);
             }
         }
@@ -320,6 +396,36 @@ impl TextureLoader {
                         break;
                     }
                     let tid = candidate_tids[idx];
+                    // Prefer raw pre-compressed BC1/BC3 `.dds` (`SH2-219`) to avoid decoding
+                    // 16 MB RGBA8 buffers for opaque textures; fall back to RGBA decode for
+                    // `.png` overrides or BC7/unsupported DDS.
+                    if let Some(dds) = self.load_4k_map_texture_dds(tid) {
+                        let new_area = (dds.width as usize).saturating_mul(dds.height as usize);
+                        if new_area > 0 {
+                            if let (Some(kind), Some((_, _, level0))) =
+                                (dds.format.dxt_kind(), dds.mip_levels.into_iter().next())
+                            {
+                                let map_kind = if kind == 1 {
+                                    crate::formats::map::MapTexture::KIND_DXT1
+                                } else {
+                                    crate::formats::map::MapTexture::KIND_DXT5
+                                };
+                                if let Ok(mut guard) = decoded_entries.lock() {
+                                    guard.push((
+                                        tid,
+                                        crate::formats::map::MapTexture {
+                                            id: tid,
+                                            width: dds.width as usize,
+                                            height: dds.height as usize,
+                                            kind: map_kind,
+                                            data: level0,
+                                        },
+                                    ));
+                                }
+                                continue;
+                            }
+                        }
+                    }
                     if let Some(decoded) = self.load_4k_map_texture_override(tid) {
                         let new_area = decoded.width.saturating_mul(decoded.height);
                         if new_area > 0 {
@@ -350,18 +456,53 @@ impl TextureLoader {
                 let new_area = map_tex.width.saturating_mul(map_tex.height);
                 if new_area >= existing_area {
                     if let Some(van_tex) = existing {
-                        let up_has_alpha =
-                            map_tex.data.as_chunks::<4>().0.iter().any(|px| px[3] < 255);
-                        if up_has_alpha {
-                            if let Ok(van_rgba) = van_tex.to_rgba() {
-                                Self::sanitize_4k_cutout_alpha_against_vanilla(
-                                    &mut map_tex.data,
-                                    map_tex.width,
-                                    map_tex.height,
-                                    &van_rgba,
-                                    van_tex.width,
-                                    van_tex.height,
-                                );
+                        // Skip vanilla cutout sanitization entirely when the 4K override is
+                        // strictly opaque BC1 (`c0 > c1` in every block) or when the vanilla
+                        // texture itself has no cutout (`alpha < 4`), keeping `map_tex` in
+                        // compact pre-compressed BC1/BC3 form (`SH2-219`).
+                        let up_is_strictly_opaque_bc1 = map_tex.kind
+                            == crate::formats::map::MapTexture::KIND_DXT1
+                            && is_opaque_bc1_blocks(&map_tex.data);
+                        if !up_is_strictly_opaque_bc1 {
+                            let van_is_opaque_bc1 = van_tex.kind
+                                == crate::formats::map::MapTexture::KIND_DXT1
+                                && is_opaque_bc1_blocks(&van_tex.data);
+                            if !van_is_opaque_bc1 {
+                                if let Ok(van_rgba) = van_tex.to_rgba() {
+                                    let van_has_cutout =
+                                        van_rgba.as_chunks::<4>().0.iter().any(|px| px[3] < 4);
+                                    if van_has_cutout {
+                                        if map_tex.kind
+                                            != crate::formats::map::MapTexture::KIND_RGBA8
+                                        {
+                                            if let Ok(up_rgba) = map_tex.to_rgba() {
+                                                map_tex.kind =
+                                                    crate::formats::map::MapTexture::KIND_RGBA8;
+                                                map_tex.data = up_rgba;
+                                            }
+                                        }
+                                        if map_tex.kind
+                                            == crate::formats::map::MapTexture::KIND_RGBA8
+                                        {
+                                            let up_has_alpha = map_tex
+                                                .data
+                                                .as_chunks::<4>()
+                                                .0
+                                                .iter()
+                                                .any(|px| px[3] < 255);
+                                            if up_has_alpha {
+                                                Self::sanitize_4k_cutout_alpha_against_vanilla(
+                                                    &mut map_tex.data,
+                                                    map_tex.width,
+                                                    map_tex.height,
+                                                    &van_rgba,
+                                                    van_tex.width,
+                                                    van_tex.height,
+                                                );
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }

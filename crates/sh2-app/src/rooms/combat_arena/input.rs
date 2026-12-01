@@ -480,7 +480,7 @@ fn cycle_world_texture_quality(state: &mut AppState) {
         .original_config
         .video
         .texture_quality = next;
-    state.apply_texture_quality(next);
+    state.apply_texture_quality_async(next);
     tracing::info!(
         "[4K Textures] Switched Textures -> {:?} ({})",
         next,

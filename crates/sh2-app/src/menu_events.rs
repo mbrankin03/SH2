@@ -330,33 +330,56 @@ pub(crate) fn apply_pending_engine_config(state: &mut AppState) {
         }
     };
 
+    // Only call window fullscreen / resize APIs when the mode or window size actually changed,
+    // avoiding unnecessary compositor modeset/swapchain hiccups when only toggling texture packs (`SH2-219`).
+    let cur_fullscreen = state.window.fullscreen();
+    let cur_size = state.window.inner_size();
     match cfg.video.display_mode {
         sh2_core::config::WindowDisplayMode::BorderlessFullscreen => {
-            state
-                .window
-                .set_fullscreen(Some(winit::window::Fullscreen::Borderless(None)));
-        }
-        sh2_core::config::WindowDisplayMode::ExclusiveFullscreen => {
-            let monitor = state.window.current_monitor();
-            let video_mode = monitor.and_then(|m| {
-                m.video_modes()
-                    .find(|vm| vm.size().width == target_w && vm.size().height == target_h)
-            });
-            if let Some(vm) = video_mode {
-                state
-                    .window
-                    .set_fullscreen(Some(winit::window::Fullscreen::Exclusive(vm)));
-            } else {
+            if !matches!(
+                cur_fullscreen,
+                Some(winit::window::Fullscreen::Borderless(_))
+            ) {
                 state
                     .window
                     .set_fullscreen(Some(winit::window::Fullscreen::Borderless(None)));
             }
         }
+        sh2_core::config::WindowDisplayMode::ExclusiveFullscreen => {
+            let already_matching = matches!(
+                cur_fullscreen,
+                Some(winit::window::Fullscreen::Exclusive(ref vm))
+                    if vm.size().width == target_w && vm.size().height == target_h
+            );
+            if !already_matching {
+                let monitor = state.window.current_monitor();
+                let video_mode = monitor.and_then(|m| {
+                    m.video_modes()
+                        .find(|vm| vm.size().width == target_w && vm.size().height == target_h)
+                });
+                if let Some(vm) = video_mode {
+                    state
+                        .window
+                        .set_fullscreen(Some(winit::window::Fullscreen::Exclusive(vm)));
+                } else if !matches!(
+                    cur_fullscreen,
+                    Some(winit::window::Fullscreen::Borderless(_))
+                ) {
+                    state
+                        .window
+                        .set_fullscreen(Some(winit::window::Fullscreen::Borderless(None)));
+                }
+            }
+        }
         sh2_core::config::WindowDisplayMode::Windowed => {
-            state.window.set_fullscreen(None);
-            let _ = state
-                .window
-                .request_inner_size(winit::dpi::PhysicalSize::new(target_w, target_h));
+            if cur_fullscreen.is_some() {
+                state.window.set_fullscreen(None);
+            }
+            if cur_size.width != target_w || cur_size.height != target_h {
+                let _ = state
+                    .window
+                    .request_inner_size(winit::dpi::PhysicalSize::new(target_w, target_h));
+            }
         }
     }
 
@@ -367,7 +390,7 @@ pub(crate) fn apply_pending_engine_config(state: &mut AppState) {
             .configure(&state.render_ctx.device, &state.surface_config);
     }
 
-    state.apply_texture_quality(cfg.video.texture_quality);
+    state.apply_texture_quality_async(cfg.video.texture_quality);
 
     // 3. Control & Modern Camera settings dispatch (`SH2-93`)
     state.sim_core.apply_control_options(&cfg.controls);

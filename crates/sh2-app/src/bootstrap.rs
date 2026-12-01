@@ -828,6 +828,7 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
         outdoor_tile_pool,
         active_map_source: ActiveMapSource::TestRoom(initial_room),
         loaded_texture_quality: initial_tex_quality,
+        async_loader: crate::async_loader::AsyncLoadCoordinator::default(),
         character,
         maria,
         james_anm_cache,

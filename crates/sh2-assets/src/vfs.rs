@@ -12,13 +12,12 @@
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
 
 use crate::formats::texture::zip_archive::{
     build_stored_zip_central_directory_index, read_indexed_entry_bytes,
-    read_mod_entry_bytes_from_stored_zip, ZipIndexCache,
+    read_mod_entry_bytes_from_stored_zip,
 };
 
 /// Optional `mod.json` metadata manifest placed at the root of a mod folder or `.zip` archive.
@@ -113,7 +112,6 @@ pub struct ModVfs {
     active_mods: Vec<ModPackage>,
     sh2e_dir: Option<PathBuf>,
     data_dir: PathBuf,
-    zip_index_cache: ZipIndexCache,
 }
 
 impl ModVfs {
@@ -132,7 +130,6 @@ impl ModVfs {
             active_mods,
             sh2e_dir,
             data_dir,
-            zip_index_cache: Arc::new(Mutex::new(HashMap::new())),
         }
     }
 
@@ -193,9 +190,7 @@ impl ModVfs {
                     }
                 }
                 ModSource::StoredZip(zip_path) => {
-                    if let Some(bytes) =
-                        read_mod_zip_entry(&self.zip_index_cache, zip_path, &rel_str)
-                    {
+                    if let Some(bytes) = read_mod_zip_entry(zip_path, &rel_str) {
                         return Some((m.id.clone(), bytes));
                     }
                 }
@@ -346,12 +341,8 @@ pub fn discover_mods(mods_dir: &Path, saved_entries: &[(String, bool, i32)]) -> 
     packages
 }
 
-fn read_mod_zip_entry(
-    zip_index_cache: &ZipIndexCache,
-    zip_path: &Path,
-    rel_str: &str,
-) -> Option<Vec<u8>> {
-    read_mod_entry_bytes_from_stored_zip(zip_index_cache, zip_path, rel_str)
+fn read_mod_zip_entry(zip_path: &Path, rel_str: &str) -> Option<Vec<u8>> {
+    read_mod_entry_bytes_from_stored_zip(zip_path, rel_str)
 }
 
 fn resolve_mod_dir_candidates(root: &Path, rel: &Path) -> Option<PathBuf> {
@@ -449,6 +440,7 @@ fn resolve_in_dir_case_insensitive(base: &Path, rel: &Path) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Arc;
 
     #[test]
     fn vfs_prioritizes_mods_over_sh2e_and_data_with_zip_and_dir_support() {

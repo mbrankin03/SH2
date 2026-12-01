@@ -1,6 +1,7 @@
 //! Core [`RenderContext`] struct definition, configuration, and submodule wiring.
 
 mod buffers;
+mod dds_fast_path;
 mod init;
 mod initial_textures;
 mod targets;
@@ -11,6 +12,7 @@ use std::sync::Arc;
 
 use crate::{effects, fog, pipeline, post, shadow, skeletal, water, GpuSkeletalMesh};
 
+pub use dds_fast_path::{prepare_map_texture_from_map_tex, prepare_precompressed_dds_cpu};
 pub use textures::{
     generate_normal_roughness_mipmap_chain_rgba, prepare_map_texture_cpu,
     prepare_map_texture_cpu_owned, prepare_mipmapped_texture_cpu,

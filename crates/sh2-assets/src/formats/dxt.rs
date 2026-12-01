@@ -351,6 +351,186 @@ pub fn decode_dds_file(data: &[u8]) -> Result<(usize, usize, Vec<u8>), AssetErro
     Ok((width, height, rgba))
 }
 
+/// Block-compressed DDS pixel format supported for direct GPU upload without CPU re-encoding (`SH2-219`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DdsBcFormat {
+    /// DXT1 / BC1 (`8` bytes per 4x4 block).
+    Bc1,
+    /// DXT5 / BC3 (`16` bytes per 4x4 block).
+    Bc3,
+    /// DX10 `DXGI_FORMAT_BC7_UNORM` (`98`) / `DXGI_FORMAT_BC7_UNORM_SRGB` (`99`) (`16` bytes per 4x4 block).
+    Bc7,
+}
+
+impl DdsBcFormat {
+    /// Bytes per 4x4 block (`8` for BC1, `16` for BC3/BC7).
+    #[inline]
+    #[must_use]
+    pub const fn block_bytes(self) -> usize {
+        match self {
+            Self::Bc1 => 8,
+            Self::Bc3 | Self::Bc7 => 16,
+        }
+    }
+
+    /// Matching `decode_dxt` / `MapTexture` kind byte for BC1 (`1`) or BC3 (`5`), or `None` for BC7.
+    #[inline]
+    #[must_use]
+    pub const fn dxt_kind(self) -> Option<u8> {
+        match self {
+            Self::Bc1 => Some(1),
+            Self::Bc3 => Some(5),
+            Self::Bc7 => None,
+        }
+    }
+}
+
+/// Parsed pre-compressed block-compressed `.dds` surface retaining its raw BC mipmap chain (`SH2-219`).
+#[derive(Debug, Clone)]
+pub struct PrecompressedDds {
+    /// Base mip width in texels.
+    pub width: u32,
+    /// Base mip height in texels.
+    pub height: u32,
+    /// Block-compression format (`Bc1`, `Bc3`, or `Bc7`).
+    pub format: DdsBcFormat,
+    /// Raw BC block payloads `(mip_width, mip_height, bytes)` starting at mip level 0.
+    pub mip_levels: Vec<(u32, u32, Vec<u8>)>,
+}
+
+impl PrecompressedDds {
+    /// Decodes mip level 0 to uncompressed RGBA8 (supported for BC1 and BC3).
+    pub fn decode_level0_rgba(&self) -> Result<Vec<u8>, AssetError> {
+        let kind = self.format.dxt_kind().ok_or_else(|| {
+            AssetError::UnsupportedFormat("CPU RGBA decode is not supported for BC7 DDS".into())
+        })?;
+        let Some((w, h, bytes)) = self.mip_levels.first() else {
+            return Err(AssetError::BufferUnderflow {
+                required: self.format.block_bytes(),
+                available: 0,
+            });
+        };
+        decode_dxt(bytes, *w as usize, *h as usize, kind)
+    }
+}
+
+/// Returns `true` when every 4x4 BC1 block in `blocks` uses 4-color opaque mode (`c0 > c1`)
+/// and therefore contains zero 1-bit punchthrough transparent pixels (`SH2-219`).
+#[must_use]
+pub fn is_opaque_bc1_blocks(blocks: &[u8]) -> bool {
+    for chunk in blocks.as_chunks::<8>().0 {
+        let c0 = u16::from_le_bytes([chunk[0], chunk[1]]);
+        let c1 = u16::from_le_bytes([chunk[2], chunk[3]]);
+        if c0 <= c1 {
+            return false;
+        }
+    }
+    true
+}
+
+/// Parses a pre-compressed `.dds` file (`DXT1`, `DXT5`, or `DX10` BC1/BC3/BC7) without decoding
+/// to RGBA8, extracting all valid 4x4-aligned mip levels for direct GPU upload (`SH2-219`).
+pub fn parse_dds_precompressed(data: &[u8]) -> Result<PrecompressedDds, AssetError> {
+    if data.len() < 128 {
+        return Err(AssetError::BufferUnderflow {
+            required: 128,
+            available: data.len(),
+        });
+    }
+    if &data[0..4] != b"DDS " {
+        return Err(AssetError::InvalidMagic {
+            expected: b"DDS ",
+            found: data[0..4].to_vec(),
+        });
+    }
+
+    let height = u32::from_le_bytes([data[12], data[13], data[14], data[15]]);
+    let width = u32::from_le_bytes([data[16], data[17], data[18], data[19]]);
+    let declared_mips = u32::from_le_bytes([data[28], data[29], data[30], data[31]]).max(1);
+    let fourcc = &data[84..88];
+
+    let (format, payload_offset) = match fourcc {
+        b"DXT1" => (DdsBcFormat::Bc1, 128usize),
+        b"DXT5" => (DdsBcFormat::Bc3, 128usize),
+        b"DX10" => {
+            if data.len() < 148 {
+                return Err(AssetError::BufferUnderflow {
+                    required: 148,
+                    available: data.len(),
+                });
+            }
+            let dxgi = u32::from_le_bytes([data[128], data[129], data[130], data[131]]);
+            let fmt = match dxgi {
+                71 | 72 => DdsBcFormat::Bc1,
+                77 | 78 => DdsBcFormat::Bc3,
+                98 | 99 => DdsBcFormat::Bc7,
+                other => {
+                    return Err(AssetError::UnsupportedFormat(format!(
+                        "Unsupported DDS DX10 DXGI format: {other}"
+                    )))
+                }
+            };
+            (fmt, 148usize)
+        }
+        _ => {
+            return Err(AssetError::UnsupportedFormat(format!(
+                "Unsupported pre-compressed DDS FourCC: {:?}",
+                String::from_utf8_lossy(fourcc)
+            )))
+        }
+    };
+
+    if width == 0 || height == 0 {
+        return Err(AssetError::InvalidData(
+            "DDS dimensions must be non-zero".into(),
+        ));
+    }
+
+    let block_bytes = format.block_bytes();
+    let mut mip_levels = Vec::with_capacity(declared_mips.min(16) as usize);
+    let mut ofs = payload_offset;
+    let mut mw = width;
+    let mut mh = height;
+
+    for level in 0..declared_mips {
+        if level > 0 && (mw < 4 || mh < 4 || !mw.is_multiple_of(4) || !mh.is_multiple_of(4)) {
+            break;
+        }
+        let bw = (mw as usize).div_ceil(4);
+        let bh = (mh as usize).div_ceil(4);
+        let level_len = bw
+            .checked_mul(bh)
+            .and_then(|n| n.checked_mul(block_bytes))
+            .ok_or_else(|| AssetError::InvalidData("DDS mip size overflow".into()))?;
+        let Some(end) = ofs.checked_add(level_len) else {
+            break;
+        };
+        if end > data.len() {
+            if level == 0 {
+                return Err(AssetError::BufferUnderflow {
+                    required: end,
+                    available: data.len(),
+                });
+            }
+            break;
+        }
+        mip_levels.push((mw, mh, data[ofs..end].to_vec()));
+        ofs = end;
+        if mw == 1 && mh == 1 {
+            break;
+        }
+        mw = (mw / 2).max(1);
+        mh = (mh / 2).max(1);
+    }
+
+    Ok(PrecompressedDds {
+        width,
+        height,
+        format,
+        mip_levels,
+    })
+}
+
 /// Encodes an uncompressed 32-bit RGBA8 buffer (`width * height * 4` bytes) into a standard
 /// DirectDraw Surface (`.dds`) file byte stream using DXT5 (BC3) if any pixel has `alpha < 255`,
 /// or DXT1 (BC1) when all pixels are opaque (`alpha == 255`).
@@ -742,5 +922,40 @@ mod tests {
         let mut actual = initial;
         bleed_transparent_cutout_rgb(&mut actual, w, h);
         assert_eq!(actual, reference);
+    }
+
+    #[test]
+    fn parse_dds_precompressed_extracts_dxt1_and_dx10_bc7_mips() {
+        let rgba = [180u8, 90, 45, 255].repeat(8 * 8);
+        let dds_bytes = encode_dds_rgba(&rgba, 8, 8);
+        let parsed = parse_dds_precompressed(&dds_bytes).expect("DXT1 DDS should parse");
+        assert_eq!((parsed.width, parsed.height), (8, 8));
+        assert_eq!(parsed.format, DdsBcFormat::Bc1);
+        assert_eq!(parsed.mip_levels.len(), 1);
+
+        // Construct a minimal 2-mip DX10 BC7 DDS (8x8 -> 4x4)
+        let mut dx10 = vec![0u8; 148 + (2 * 2 * 16) + 16];
+        dx10[0..4].copy_from_slice(b"DDS ");
+        dx10[4..8].copy_from_slice(&124u32.to_le_bytes());
+        dx10[12..16].copy_from_slice(&8u32.to_le_bytes());
+        dx10[16..20].copy_from_slice(&8u32.to_le_bytes());
+        dx10[28..32].copy_from_slice(&2u32.to_le_bytes());
+        dx10[84..88].copy_from_slice(b"DX10");
+        dx10[128..132].copy_from_slice(&98u32.to_le_bytes()); // DXGI_FORMAT_BC7_UNORM
+        let bc7 = parse_dds_precompressed(&dx10).expect("DX10 BC7 DDS should parse");
+        assert_eq!(bc7.format, DdsBcFormat::Bc7);
+        assert_eq!(bc7.mip_levels.len(), 2);
+        assert_eq!((bc7.mip_levels[0].0, bc7.mip_levels[0].1), (8, 8));
+        assert_eq!((bc7.mip_levels[1].0, bc7.mip_levels[1].1), (4, 4));
+    }
+
+    #[test]
+    fn is_opaque_bc1_blocks_distinguishes_opaque_from_punchthrough() {
+        // c0 = 0xFFFF > c1 = 0x0000 => 4-color opaque mode
+        let opaque_block = [0xFF, 0xFF, 0x00, 0x00, 0, 0, 0, 0];
+        assert!(is_opaque_bc1_blocks(&opaque_block));
+        // c0 = 0x0000 <= c1 = 0xFFFF => 3-color + transparent punchthrough mode
+        let punchthrough_block = [0x00, 0x00, 0xFF, 0xFF, 0, 0, 0, 0];
+        assert!(!is_opaque_bc1_blocks(&punchthrough_block));
     }
 }

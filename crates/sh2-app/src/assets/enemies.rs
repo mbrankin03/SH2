@@ -8,7 +8,9 @@ use sh2_core::ai::creatures::EnemySpecies;
 use sh2_core::config::WorldTextureQuality;
 use sh2_renderer::RenderContext;
 
-use super::{load_character_asset, CharacterAsset};
+use super::{
+    load_character_asset, CharacterAsset, CharacterTextureSource, PreparedCharacterTextureSlot,
+};
 
 /// Dense slot identifier for the 12 retail enemy/boss character rigs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -212,6 +214,7 @@ impl EnemyAssetCache {
 
     /// Evicts any currently loaded enemy species not present in `needed`, then lazy-loads any
     /// missing species in `needed` at `quality`.
+    #[cfg(test)]
     pub fn preload_for_slots(
         &mut self,
         ctx: &RenderContext,
@@ -269,6 +272,78 @@ impl EnemyAssetCache {
             if let Some(asset) = slot.as_mut() {
                 asset.reload_textures_for_quality(ctx, quality);
             }
+        }
+    }
+
+    /// Returns `true` if `slot` is already resident in GPU memory (`SH2-219`).
+    #[must_use]
+    pub fn has_loaded_slot(&self, slot: EnemyAssetSlot) -> bool {
+        self.slots[slot.index()].is_some()
+    }
+
+    /// Evicts any resident enemy slots not listed in `needed` without loading missing ones (`SH2-219`).
+    pub fn retain_only_slots(&mut self, needed: &[EnemyAssetSlot]) {
+        let mut keep = [false; EnemyAssetSlot::COUNT];
+        for &slot in needed {
+            keep[slot.index()] = true;
+        }
+        for idx in 0..EnemyAssetSlot::COUNT {
+            if !keep[idx] {
+                self.slots[idx] = None;
+                self.attempted[idx] = false;
+            }
+        }
+    }
+
+    /// Inserts an already-uploaded enemy [`CharacterAsset`] into `slot` (`SH2-219`).
+    pub fn insert_loaded_slot(&mut self, slot: EnemyAssetSlot, asset: CharacterAsset) {
+        self.slots[slot.index()] = Some(asset);
+        self.attempted[slot.index()] = true;
+    }
+
+    /// Snapshots `(slot, name, source)` for resident enemy slots whose loaded tier differs from
+    /// `quality` so background workers can prepare texture reloads without touching `wgpu` (`SH2-219`).
+    pub fn loaded_texture_sources_needing_quality(
+        &self,
+        quality: WorldTextureQuality,
+    ) -> Vec<(EnemyAssetSlot, &'static str, CharacterTextureSource)> {
+        const ALL_SLOTS: [EnemyAssetSlot; EnemyAssetSlot::COUNT] = [
+            EnemyAssetSlot::Scu,
+            EnemyAssetSlot::Mkn,
+            EnemyAssetSlot::Nse,
+            EnemyAssetSlot::Xoo,
+            EnemyAssetSlot::Red,
+            EnemyAssetSlot::Oni,
+            EnemyAssetSlot::Pap,
+            EnemyAssetSlot::Ike,
+            EnemyAssetSlot::Arm,
+            EnemyAssetSlot::Tyu,
+            EnemyAssetSlot::Bos,
+            EnemyAssetSlot::Edi,
+        ];
+        let mut out = Vec::new();
+        for slot in ALL_SLOTS {
+            if let Some(ref asset) = self.slots[slot.index()] {
+                if asset.loaded_texture_quality != quality {
+                    if let Some(ref src) = asset.texture_source {
+                        out.push((slot, asset.name, src.clone()));
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// Applies CPU-prepared texture slots to a resident enemy slot on the main thread (`SH2-219`).
+    pub fn apply_prepared_texture_reload(
+        &mut self,
+        ctx: &RenderContext,
+        slot: EnemyAssetSlot,
+        quality: WorldTextureQuality,
+        slots: &[PreparedCharacterTextureSlot],
+    ) {
+        if let Some(ref mut asset) = self.slots[slot.index()] {
+            asset.apply_prepared_textures(ctx, quality, slots);
         }
     }
 }

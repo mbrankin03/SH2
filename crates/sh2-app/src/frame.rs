@@ -22,8 +22,9 @@ pub(crate) fn redraw_frame(state: &mut AppState) {
     state.last_frame = now;
     state.frame_pacer.begin_frame(now);
 
-    // 1. Check and apply committed options configuration
+    // 1. Check and apply committed options configuration, and poll non-blocking background loaders (`SH2-219`)
     apply_pending_engine_config(state);
+    state.poll_async_loaders();
 
     // 2. Advance menu transitions and loading screen fade state
     tick_menu_and_loading_screen(state, dt.as_secs_f32());
@@ -185,6 +186,76 @@ pub(crate) fn trigger_loading_footstep_sfx(
 }
 
 fn tick_menu_and_loading_screen(state: &mut AppState, dt_sec: f32) {
+    // During New Game's 2.0s `titleFadeOutNewGame` fade-out (`SLUS_202.28` `0x001c2ec0`),
+    // pre-warm the starting room (`er01.map` / BFW start) and opening FMV (`toilet.bik`) on
+    // background threads so the handoff into the FMV at fade completion is instant (`SH2-219`).
+    if !state.menu_ctrl.in_game_active
+        && state.menu_ctrl.title_sm.phase == TitlePhase::TransitionToGame
+        && state.menu_ctrl.title_sm.is_fading_out
+    {
+        if let LaunchTarget::Campaign {
+            scenario,
+            is_continue: false,
+        } = state.menu_ctrl.title_sm.launch_target
+        {
+            if state.async_loader.prewarm_room.is_none() {
+                let start_stage = match scenario {
+                    sh2_core::ScenarioKind::LetterFromSilentHeaven => {
+                        sh2_core::campaign::MAIN_SCENARIO_START_STAGE
+                    }
+                    sh2_core::ScenarioKind::BornFromAWish => {
+                        sh2_core::campaign::WISH_SCENARIO_START_STAGE
+                    }
+                };
+                let manifest =
+                    sh2_core::campaign::resolve_stage_manifest(start_stage, None, false, false);
+                let quality = state.target_texture_quality();
+                let prefer_sh2ee = quality != sh2_core::config::WorldTextureQuality::OriginalPs2;
+                let supports_bc = state.render_ctx.supports_bc_compression();
+                let room_id = manifest.room_id.clone();
+                let gen = state.async_loader.next_generation();
+                let pending = crate::async_loader::spawn_room_load(
+                    gen,
+                    manifest,
+                    quality,
+                    prefer_sh2ee,
+                    supports_bc,
+                    Vec::new(),
+                    Vec::new(),
+                );
+                state.async_loader.prewarm_room = Some(crate::async_loader::PrewarmRoom {
+                    stage_id: start_stage,
+                    room_id,
+                    quality,
+                    pending,
+                });
+            }
+            if scenario == sh2_core::ScenarioKind::LetterFromSilentHeaven
+                && state.async_loader.prewarm_fmv.is_none()
+            {
+                if let Some(meta) = lookup_retail_fmv_meta("toilet") {
+                    let source = state.fmv_playback.video_source;
+                    let audio_pack = state.bgm_manager.audio_pack_source;
+                    let default_track = state.fmv_playback.default_audio_track_for(meta.filename);
+                    let gen = state.async_loader.next_generation();
+                    let pending = crate::async_loader::spawn_fmv_open(
+                        gen,
+                        meta,
+                        source,
+                        audio_pack,
+                        None,
+                        default_track,
+                    );
+                    state.async_loader.prewarm_fmv = Some(crate::async_loader::PrewarmFmv {
+                        movie_id: "toilet",
+                        audio_track: None,
+                        pending,
+                    });
+                }
+            }
+        }
+    }
+
     let step = state
         .menu_ctrl
         .tick_with_loading(&mut state.loading_screen, dt_sec);
@@ -245,16 +316,8 @@ fn sync_active_room_and_viewers(state: &mut AppState) {
         load_test_room_into_state(state, new_room);
     }
 
-    // Reload active texture tier on demand if Options changed `texture_quality` (`SH2-181`).
-    let desired_tex_quality = state
-        .menu_ctrl
-        .options_menu
-        .draft_config
-        .video
-        .texture_quality;
-    if desired_tex_quality != state.loaded_texture_quality {
-        state.apply_texture_quality(desired_tex_quality);
-    }
+    // Texture quality reloads are triggered only on explicit Options Apply (`menu_events.rs`),
+    // never eagerly while browsing `draft_config` (`SH2-219`, Bug #24).
 
     // Hot-swap model or animation clip in Model & Texture Viewer when selection changes
     #[cfg(feature = "dev-tools")]
@@ -701,6 +764,15 @@ fn render_title_menu_overlay(
             .or(state.splash_title_bg.as_ref())
     };
     let has_active_title_bg = active_title_bg.is_some();
+    let is_new_game_fade_out = phase == TitlePhase::TransitionToGame
+        && state.loading_screen.is_none()
+        && matches!(
+            state.menu_ctrl.title_sm.launch_target,
+            sh2_ui::menu::LaunchTarget::Campaign {
+                is_continue: false,
+                ..
+            }
+        );
     let bg_to_draw = match phase {
         TitlePhase::SplashIntro => state
             .menu_ctrl
@@ -716,12 +788,10 @@ fn render_title_menu_overlay(
                 };
                 state.boot_logo_bgs[idx].as_ref()
             }),
-        TitlePhase::OptionsMenu
-        | TitlePhase::LoadMenu
-        | TitlePhase::TestRoomsSelect
-        | TitlePhase::TransitionToGame => {
+        TitlePhase::OptionsMenu | TitlePhase::LoadMenu | TitlePhase::TestRoomsSelect => {
             None // Authentic PS2 draws over pure black backdrop
         }
+        TitlePhase::TransitionToGame if !is_new_game_fade_out => None,
         _ => active_title_bg.or(state.splash_konami_bg.as_ref()),
     };
 
@@ -983,13 +1053,30 @@ fn render_title_menu_overlay(
                         ls.use_hd_footmark = use_hd_footmark;
                         ls.use_4k_footmark = use_4k_footmark;
                         ls.render(font, &mut state.inventory_rasterizer);
-                    } else if !matches!(
-                        state.menu_ctrl.title_sm.launch_target,
-                        sh2_ui::menu::LaunchTarget::Campaign {
-                            is_continue: false,
-                            ..
+                    } else if is_new_game_fade_out {
+                        // Retail PS2 `titleFadeOutNewGame` (`SLUS_202.28` `0x001c2ec0`,
+                        // `Event/title.c:943-960`): keep drawing `titleDrawTitle()` +
+                        // `titleDrawSubMenu()` while `fade_alpha` ramps smoothly to 0.0 over 2.0s.
+                        if has_active_title_bg && enhanced_title {
+                            if let Some(ref atlas) = state.button_sprites {
+                                sh2_ui::menu::draw_pulsing_title_logo_with_style(
+                                    &state.menu_ctrl.title_sm,
+                                    atlas,
+                                    &mut state.inventory_rasterizer,
+                                    (u0, v0, u1, v1),
+                                    bg_vp,
+                                    ui_vp,
+                                    true,
+                                );
+                            }
                         }
-                    ) {
+                        sh2_ui::draw_difficulty_selection(
+                            &state.menu_ctrl.title_sm,
+                            state.button_sprites.as_ref(),
+                            font,
+                            &mut state.inventory_rasterizer,
+                        );
+                    } else {
                         let label = state.menu_ctrl.title_sm.selected_test_room.label();
                         let center_x = state.inventory_rasterizer.width / 2;
                         let center_y = (state.inventory_rasterizer.height * 7) / 10;
@@ -1016,7 +1103,7 @@ fn render_title_menu_overlay(
 
         state.present_inventory_overlay_in_viewport(encoder, surface_view, ui_vp, needs_redraw);
         let fade = state.menu_ctrl.title_sm.fade_alpha.clamp(0.0, 1.0);
-        if fade < 0.999 && phase != TitlePhase::TransitionToGame {
+        if fade < 0.999 && (phase != TitlePhase::TransitionToGame || is_new_game_fade_out) {
             let scrim_alpha = ((1.0 - fade) * 255.0).round() as u8;
             if scrim_alpha > 0 {
                 state.draw_fullscreen_dim_scrim(encoder, surface_view, scrim_alpha);

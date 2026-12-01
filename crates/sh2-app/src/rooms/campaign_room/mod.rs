@@ -14,11 +14,11 @@ mod tests;
 use std::time::Duration;
 use winit::keyboard::KeyCode;
 
-use crate::assets::open_drama_demo_session;
+use crate::assets::EnemyAssetSlot;
 use crate::rooms::combat_arena::CombatArenaRoomController;
 use crate::rooms::fmv_player::{
-    clear_ldr_output_black, fade_out_fmv_audio, lookup_retail_fmv_meta, open_fmv_session,
-    render_fmv_subtitles, stop_active_fmv_session_with_bgm_policy, tick_and_render_fmv_frame,
+    clear_ldr_output_black, fade_out_fmv_audio, lookup_retail_fmv_meta, render_fmv_subtitles,
+    stop_active_fmv_session_with_bgm_policy, tick_and_render_fmv_frame,
 };
 use crate::rooms::RoomController;
 use crate::state::AppState;
@@ -142,6 +142,7 @@ impl CampaignRoomController {
             .game
             .enable_delayed_fade_in;
 
+        state.async_loader.cancel_active_preserving_prewarm();
         state.drama_demo_session = None;
         state.fmv_session = None;
         state.campaign_credits_seq = None;
@@ -240,25 +241,59 @@ impl CampaignRoomController {
             != sh2_core::config::WorldTextureQuality::OriginalPs2;
 
         if let Some(ref manifest) = effects.load_room {
-            if u32::from(manifest.stage_id) != state.bgm_manager.stage_id {
-                state.se_pool.reset();
-            }
-            let seeded_block = loader::load_manifest_into_app_state(state, manifest);
-            state.campaign_messages.clear_active();
-            state
-                .campaign_messages
-                .ensure_tables_loaded(manifest.stage_id, prefer_sh2ee);
-            crate::audio_dispatch::sync_se_pool_3d_bank(state);
-            if let Some(ref mut ls) = state.loading_screen {
-                ls.mark_completed();
-            }
-            if let Some(ref mut orch) = state.campaign_orchestrator {
-                if let Some((area, block_no)) = seeded_block {
-                    orch.outdoor_streamer.mark_resident_for_area(area, block_no);
+            // Offload heavy `.map` / 4K texture / `.cld` / enemy CPU preparation to a background
+            // worker thread so `RedrawRequested` keeps pumping events without OS ANR freezes
+            // (`SH2-219`, Bug #10).
+            let active_tex_quality = state.target_texture_quality();
+            if let Some(prewarm) = state.async_loader.prewarm_room.take() {
+                if prewarm.stage_id == manifest.stage_id
+                    && prewarm.room_id == manifest.room_id
+                    && prewarm.quality == active_tex_quality
+                {
+                    state.async_loader.pending_room = Some(prewarm.pending);
                 }
-                orch.notify_room_assets_loaded();
             }
-            performed_sync_load = true;
+            if state.async_loader.pending_room.is_none() {
+                let supports_bc = state.render_ctx.supports_bc_compression();
+                let ai_diff = state.sim_core.scenario.action_difficulty.into();
+                let mut needed_slots = Vec::new();
+                for spawn in &manifest.enemy_spawns {
+                    if !sh2_core::ai::AiSubsystem::enemy_entry_condition_met(
+                        spawn.condition,
+                        ai_diff,
+                        &state.sim_core.scenario.flags,
+                    ) {
+                        continue;
+                    }
+                    if let Some((species, _)) =
+                        sh2_core::ai::spawn::EnemySpawnVariant::from_kind_and_status(
+                            spawn.kind,
+                            spawn.status,
+                        )
+                    {
+                        if let Some(slot) = EnemyAssetSlot::from_species(species, false) {
+                            if !needed_slots.contains(&slot) {
+                                needed_slots.push(slot);
+                            }
+                        }
+                    }
+                }
+                let missing_slots: Vec<EnemyAssetSlot> = needed_slots
+                    .iter()
+                    .copied()
+                    .filter(|&slot| !state.enemy_assets.has_loaded_slot(slot))
+                    .collect();
+                let gen = state.async_loader.next_generation();
+                state.async_loader.pending_room = Some(crate::async_loader::spawn_room_load(
+                    gen,
+                    manifest.clone(),
+                    active_tex_quality,
+                    prefer_sh2ee,
+                    supports_bc,
+                    needed_slots,
+                    missing_slots,
+                ));
+            }
         }
 
         if let Some(ref plan) = effects.outdoor_plan {
@@ -291,12 +326,7 @@ impl CampaignRoomController {
         // in Stage 4 Graveyard `SH2-198`) and `Model_List` 3D props (`ConnectCharaWorkAdminOut`
         // `0x001cafe0`) into the GPU asset cache. Record any synchronous first-time disk loads in
         // `performed_sync_load` so `shSetDFZero` (`SLUS_202.28` `0x00220220`) resets `last_frame`.
-        let active_tex_quality = state
-            .menu_ctrl
-            .options_menu
-            .draft_config
-            .video
-            .texture_quality;
+        let active_tex_quality = state.target_texture_quality();
         performed_sync_load |= state.campaign_npcs.sync_active_npcs(
             &state.render_ctx,
             &effects.active_npcs,
@@ -356,20 +386,42 @@ impl CampaignRoomController {
                     .as_ref()
                     .is_some_and(|s| s.catalog_index == catalog_idx);
                 if !already_preloaded {
-                    let tex_quality = state
-                        .menu_ctrl
-                        .options_menu
-                        .draft_config
-                        .video
-                        .texture_quality;
-                    state.drama_demo_session = open_drama_demo_session(
-                        &state.render_ctx,
-                        catalog_idx,
-                        false,
-                        tex_quality,
-                        state.bgm_manager.audio_pack_source,
-                    );
-                    performed_sync_load = true;
+                    // If a background FMV `post_demo` preload for this exact cutscene is already
+                    // in-flight, promote it to foreground instead of spawning a duplicate load.
+                    let already_in_flight = state
+                        .async_loader
+                        .pending_cutscene
+                        .as_mut()
+                        .is_some_and(|pending| {
+                            if pending.catalog_index == catalog_idx {
+                                pending.is_background_preload = false;
+                                true
+                            } else {
+                                false
+                            }
+                        });
+                    if !already_in_flight {
+                        let tex_quality = state.target_texture_quality();
+                        let info = DRAMA_DEMO_CATALOG[catalog_idx % DRAMA_DEMO_CATALOG.len()];
+                        let skip_stage_map = crate::async_loader::find_resident_cutscene_stage_map(
+                            state,
+                            info.stage_map_path,
+                            tex_quality,
+                        )
+                        .is_some();
+                        let gen = state.async_loader.next_generation();
+                        state.async_loader.pending_cutscene =
+                            Some(crate::async_loader::spawn_drama_demo_load(
+                                gen,
+                                catalog_idx,
+                                false,
+                                tex_quality,
+                                state.bgm_manager.audio_pack_source,
+                                state.render_ctx.supports_bc_compression(),
+                                skip_stage_map,
+                                false,
+                            ));
+                    }
                 }
             } else {
                 tracing::warn!(
@@ -382,10 +434,39 @@ impl CampaignRoomController {
         }
 
         if let Some(fmv) = effects.start_fmv {
-            // Preload any chained `post_demo` (e.g. `first_toilet.dds` after `toilet.bik`)
-            // BEFORE starting FMV playback while the screen is black, matching PS2 `connectMain`
-            // RAM residency so FMV EOF transitions into frame 0 of the `.dds` cutscene with
-            // zero disk/GPU hitch (`SH2-150`, `SH2-188`).
+            // Open the FMV asynchronously first so `ffprobe`/`ffmpeg` cold-start and chained
+            // `post_demo` loading never stall the main thread (`SH2-219`, Bug #2).
+            if let Some(meta) = lookup_retail_fmv_meta(fmv.movie_id) {
+                state.fmv_playback.audio_track = fmv.audio_track;
+                state.fmv_playback.is_paused = false;
+                state.fmv_session = None;
+                let promoted = state
+                    .async_loader
+                    .prewarm_fmv
+                    .take()
+                    .filter(|pw| {
+                        pw.movie_id.eq_ignore_ascii_case(fmv.movie_id)
+                            && pw.audio_track == fmv.audio_track
+                    })
+                    .map(|pw| pw.pending);
+                state.async_loader.pending_fmv = Some(promoted.unwrap_or_else(|| {
+                    let source = state.fmv_playback.video_source;
+                    let audio_pack = state.bgm_manager.audio_pack_source;
+                    let default_track = state.fmv_playback.default_audio_track_for(meta.filename);
+                    let gen = state.async_loader.next_generation();
+                    crate::async_loader::spawn_fmv_open(
+                        gen,
+                        meta,
+                        source,
+                        audio_pack,
+                        fmv.audio_track,
+                        default_track,
+                    )
+                }));
+            }
+            // Kick off chained `post_demo` (e.g. `haka_agl` after `hakaba.bik`, `first_toilet`
+            // after `toilet.bik`) in the background *during* FMV playback so FMV EOF still
+            // transitions into frame 0 with zero hitch without delaying FMV startup (`SH2-219`).
             if let Some(ref post_demo) = fmv.post_demo {
                 let catalog_idx = post_demo
                     .demo_id
@@ -400,63 +481,40 @@ impl CampaignRoomController {
                         .drama_demo_session
                         .as_ref()
                         .is_some_and(|s| s.catalog_index == catalog_idx);
-                    if !already_preloaded {
-                        let tex_quality = state
-                            .menu_ctrl
-                            .options_menu
-                            .draft_config
-                            .video
-                            .texture_quality;
-                        state.selected_drama_demo_idx = catalog_idx;
-                        state.drama_demo_session = open_drama_demo_session(
-                            &state.render_ctx,
-                            catalog_idx,
-                            false,
+                    let already_pending = state
+                        .async_loader
+                        .pending_cutscene
+                        .as_ref()
+                        .is_some_and(|p| p.catalog_index == catalog_idx);
+                    if !already_preloaded && !already_pending {
+                        let tex_quality = state.target_texture_quality();
+                        let info = DRAMA_DEMO_CATALOG[catalog_idx % DRAMA_DEMO_CATALOG.len()];
+                        let skip_stage_map = crate::async_loader::find_resident_cutscene_stage_map(
+                            state,
+                            info.stage_map_path,
                             tex_quality,
-                            state.bgm_manager.audio_pack_source,
-                        );
-                        performed_sync_load = true;
+                        )
+                        .is_some();
+                        let gen = state.async_loader.next_generation();
+                        state.selected_drama_demo_idx = catalog_idx;
+                        state.async_loader.pending_cutscene =
+                            Some(crate::async_loader::spawn_drama_demo_load(
+                                gen,
+                                catalog_idx,
+                                false,
+                                tex_quality,
+                                state.bgm_manager.audio_pack_source,
+                                state.render_ctx.supports_bc_compression(),
+                                skip_stage_map,
+                                true,
+                            ));
                     }
                 }
-            }
-            if let Some(meta) = lookup_retail_fmv_meta(fmv.movie_id) {
-                state.fmv_playback.audio_track = fmv.audio_track;
-                state.fmv_playback.is_paused = false;
-                let source = state.fmv_playback.video_source;
-                let audio_pack = state.bgm_manager.audio_pack_source;
-                state.fmv_session = open_fmv_session(
-                    &state.render_ctx.device,
-                    &state.render_ctx.queue,
-                    &state.fmv_pipeline,
-                    &mut state.audio_engine,
-                    &mut state.fmv_playback,
-                    meta,
-                    source,
-                    audio_pack,
-                );
-                #[cfg(feature = "dev-tools")]
-                if let Some(ref s) = state.fmv_session {
-                    if let Some(idx) = sh2_debug::FMV_CATALOG
-                        .iter()
-                        .position(|m| m.id.eq_ignore_ascii_case(fmv.movie_id))
-                    {
-                        state.fmv_viewer.selected_movie_index = idx;
-                        state.loaded_fmv_movie_idx = idx;
-                    }
-                    state.fmv_viewer.audio_track = fmv.audio_track;
-                    state.fmv_viewer.is_paused = false;
-                    state.fmv_viewer.configure_stream_meta(
-                        s.header.width,
-                        s.header.height,
-                        s.header.frame_count,
-                        s.header.fps(),
-                    );
-                }
-                performed_sync_load = true;
             }
         }
 
         if effects.return_to_title {
+            state.async_loader.cancel_all();
             state.campaign_orchestrator = None;
             state.campaign_loaded_room = None;
             state.outdoor_tile_pool.clear();
@@ -576,17 +634,8 @@ impl RoomController for CampaignRoomController {
             Self::start_session(state, false);
         }
 
-        // Sync live options toggles into the orchestrator and reload active room/outdoor tile
-        // textures on demand if the player switches `WorldTextureQuality` in Options mid-campaign
-        // (`SH2-181`, `SH2-202`).
-        let current_tex_quality = state
-            .menu_ctrl
-            .options_menu
-            .draft_config
-            .video
-            .texture_quality;
-        state.apply_texture_quality(current_tex_quality);
-        state.sync_outdoor_texture_quality(current_tex_quality);
+        // Texture quality reloads are triggered asynchronously on explicit Options Apply
+        // (`menu_events.rs`), never eagerly while browsing `draft_config` (`SH2-219`, Bug #24).
         let streaming_mode = state
             .menu_ctrl
             .options_menu
@@ -649,6 +698,7 @@ impl RoomController for CampaignRoomController {
             Some(CampaignPhase::DramaDemo { .. })
         );
         tick_input.drama_demo_finished = in_drama_demo
+            && state.async_loader.pending_cutscene.is_none()
             && state
                 .drama_demo_session
                 .as_ref()
@@ -672,7 +722,9 @@ impl RoomController for CampaignRoomController {
                 ..
             })
         );
-        tick_input.fmv_finished = state.fmv_session.is_none() && was_fmv_playing;
+        tick_input.fmv_finished = state.fmv_session.is_none()
+            && state.async_loader.pending_fmv.is_none()
+            && was_fmv_playing;
         tick_input.active_stage_se_ids = crate::audio_dispatch::collect_active_stage_se_ids(state);
 
         if let Some(ref mut ls) = state.loading_screen {
@@ -736,8 +788,9 @@ impl RoomController for CampaignRoomController {
             None => (false, false),
         };
 
-        // Drain completed background outdoor `.map` + `.cld` tile loads (`SH2-183`).
-        const MAX_OUTDOOR_UPLOADS_PER_FRAME: usize = 2;
+        // Drain completed background outdoor `.map` + `.cld` tile loads (`SH2-183`, `SH2-219`).
+        // Limit to 1 tile upload per frame so 4K tile swaps never spike frame time.
+        const MAX_OUTDOOR_UPLOADS_PER_FRAME: usize = 1;
         let uploaded_blocks = state
             .outdoor_tile_pool
             .poll_uploads(&state.render_ctx, MAX_OUTDOOR_UPLOADS_PER_FRAME);
@@ -812,6 +865,7 @@ impl RoomController for CampaignRoomController {
             Some(CampaignPhase::DramaDemo { .. })
         );
         if (in_drama_demo && !now_in_drama_demo) || (was_fmv && !is_fmv_now && !now_in_drama_demo) {
+            state.async_loader.pending_cutscene = None;
             state.drama_demo_session = None;
             if in_drama_demo && !now_in_drama_demo {
                 // Re-anchor NPC gameplay idle clips on cutscene exit (`sh2pc.exe` `0x005a07d9`,
@@ -847,6 +901,10 @@ impl RoomController for CampaignRoomController {
                 };
                 let _ = tick_and_render_fmv_frame(state, effective_dt, aspect, grain_pct, false);
             }
+        } else if now_in_drama_demo && state.drama_demo_session.is_none() {
+            // Cutscene is preparing on a background worker thread (`SH2-219`); keep the screen
+            // cleanly black while pumping `winit` events.
+            clear_ldr_output_black(state);
         } else {
             // During `DramaDemo`, keep `is_paused` false (unless user opened Pause Menu) so
             // `step_cutscene_player` advances the `.dds` cutscene while `locks_gameplay_input()`
@@ -854,7 +912,7 @@ impl RoomController for CampaignRoomController {
             let render_paused = if now_in_drama_demo {
                 is_paused
             } else {
-                is_paused || !allow_sim
+                is_paused || !allow_sim || state.async_loader.is_blocking_gameplay()
             };
             let (render_dt, render_dt_sec) = if performed_sync_load {
                 (Duration::ZERO, 0.0)

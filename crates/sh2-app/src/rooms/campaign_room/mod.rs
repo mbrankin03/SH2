@@ -142,7 +142,7 @@ impl CampaignRoomController {
             .game
             .enable_delayed_fade_in;
 
-        state.async_loader.cancel_all();
+        state.async_loader.cancel_active_preserving_prewarm();
         state.drama_demo_session = None;
         state.fmv_session = None;
         state.campaign_credits_seq = None;
@@ -245,45 +245,55 @@ impl CampaignRoomController {
             // worker thread so `RedrawRequested` keeps pumping events without OS ANR freezes
             // (`SH2-219`, Bug #10).
             let active_tex_quality = state.target_texture_quality();
-            let supports_bc = state.render_ctx.supports_bc_compression();
-            let ai_diff = state.sim_core.scenario.action_difficulty.into();
-            let mut needed_slots = Vec::new();
-            for spawn in &manifest.enemy_spawns {
-                if !sh2_core::ai::AiSubsystem::enemy_entry_condition_met(
-                    spawn.condition,
-                    ai_diff,
-                    &state.sim_core.scenario.flags,
-                ) {
-                    continue;
-                }
-                if let Some((species, _)) =
-                    sh2_core::ai::spawn::EnemySpawnVariant::from_kind_and_status(
-                        spawn.kind,
-                        spawn.status,
-                    )
+            if let Some(prewarm) = state.async_loader.prewarm_room.take() {
+                if prewarm.stage_id == manifest.stage_id
+                    && prewarm.room_id == manifest.room_id
+                    && prewarm.quality == active_tex_quality
                 {
-                    if let Some(slot) = EnemyAssetSlot::from_species(species, false) {
-                        if !needed_slots.contains(&slot) {
-                            needed_slots.push(slot);
+                    state.async_loader.pending_room = Some(prewarm.pending);
+                }
+            }
+            if state.async_loader.pending_room.is_none() {
+                let supports_bc = state.render_ctx.supports_bc_compression();
+                let ai_diff = state.sim_core.scenario.action_difficulty.into();
+                let mut needed_slots = Vec::new();
+                for spawn in &manifest.enemy_spawns {
+                    if !sh2_core::ai::AiSubsystem::enemy_entry_condition_met(
+                        spawn.condition,
+                        ai_diff,
+                        &state.sim_core.scenario.flags,
+                    ) {
+                        continue;
+                    }
+                    if let Some((species, _)) =
+                        sh2_core::ai::spawn::EnemySpawnVariant::from_kind_and_status(
+                            spawn.kind,
+                            spawn.status,
+                        )
+                    {
+                        if let Some(slot) = EnemyAssetSlot::from_species(species, false) {
+                            if !needed_slots.contains(&slot) {
+                                needed_slots.push(slot);
+                            }
                         }
                     }
                 }
+                let missing_slots: Vec<EnemyAssetSlot> = needed_slots
+                    .iter()
+                    .copied()
+                    .filter(|&slot| !state.enemy_assets.has_loaded_slot(slot))
+                    .collect();
+                let gen = state.async_loader.next_generation();
+                state.async_loader.pending_room = Some(crate::async_loader::spawn_room_load(
+                    gen,
+                    manifest.clone(),
+                    active_tex_quality,
+                    prefer_sh2ee,
+                    supports_bc,
+                    needed_slots,
+                    missing_slots,
+                ));
             }
-            let missing_slots: Vec<EnemyAssetSlot> = needed_slots
-                .iter()
-                .copied()
-                .filter(|&slot| !state.enemy_assets.has_loaded_slot(slot))
-                .collect();
-            let gen = state.async_loader.next_generation();
-            state.async_loader.pending_room = Some(crate::async_loader::spawn_room_load(
-                gen,
-                manifest.clone(),
-                active_tex_quality,
-                prefer_sh2ee,
-                supports_bc,
-                needed_slots,
-                missing_slots,
-            ));
         }
 
         if let Some(ref plan) = effects.outdoor_plan {
@@ -429,19 +439,30 @@ impl CampaignRoomController {
             if let Some(meta) = lookup_retail_fmv_meta(fmv.movie_id) {
                 state.fmv_playback.audio_track = fmv.audio_track;
                 state.fmv_playback.is_paused = false;
-                let source = state.fmv_playback.video_source;
-                let audio_pack = state.bgm_manager.audio_pack_source;
-                let default_track = state.fmv_playback.default_audio_track_for(meta.filename);
-                let gen = state.async_loader.next_generation();
                 state.fmv_session = None;
-                state.async_loader.pending_fmv = Some(crate::async_loader::spawn_fmv_open(
-                    gen,
-                    meta,
-                    source,
-                    audio_pack,
-                    fmv.audio_track,
-                    default_track,
-                ));
+                let promoted = state
+                    .async_loader
+                    .prewarm_fmv
+                    .take()
+                    .filter(|pw| {
+                        pw.movie_id.eq_ignore_ascii_case(fmv.movie_id)
+                            && pw.audio_track == fmv.audio_track
+                    })
+                    .map(|pw| pw.pending);
+                state.async_loader.pending_fmv = Some(promoted.unwrap_or_else(|| {
+                    let source = state.fmv_playback.video_source;
+                    let audio_pack = state.bgm_manager.audio_pack_source;
+                    let default_track = state.fmv_playback.default_audio_track_for(meta.filename);
+                    let gen = state.async_loader.next_generation();
+                    crate::async_loader::spawn_fmv_open(
+                        gen,
+                        meta,
+                        source,
+                        audio_pack,
+                        fmv.audio_track,
+                        default_track,
+                    )
+                }));
             }
             // Kick off chained `post_demo` (e.g. `haka_agl` after `hakaba.bik`, `first_toilet`
             // after `toilet.bik`) in the background *during* FMV playback so FMV EOF still

@@ -186,6 +186,76 @@ pub(crate) fn trigger_loading_footstep_sfx(
 }
 
 fn tick_menu_and_loading_screen(state: &mut AppState, dt_sec: f32) {
+    // During New Game's 2.0s `titleFadeOutNewGame` fade-out (`SLUS_202.28` `0x001c2ec0`),
+    // pre-warm the starting room (`er01.map` / BFW start) and opening FMV (`toilet.bik`) on
+    // background threads so the handoff into the FMV at fade completion is instant (`SH2-219`).
+    if !state.menu_ctrl.in_game_active
+        && state.menu_ctrl.title_sm.phase == TitlePhase::TransitionToGame
+        && state.menu_ctrl.title_sm.is_fading_out
+    {
+        if let LaunchTarget::Campaign {
+            scenario,
+            is_continue: false,
+        } = state.menu_ctrl.title_sm.launch_target
+        {
+            if state.async_loader.prewarm_room.is_none() {
+                let start_stage = match scenario {
+                    sh2_core::ScenarioKind::LetterFromSilentHeaven => {
+                        sh2_core::campaign::MAIN_SCENARIO_START_STAGE
+                    }
+                    sh2_core::ScenarioKind::BornFromAWish => {
+                        sh2_core::campaign::WISH_SCENARIO_START_STAGE
+                    }
+                };
+                let manifest =
+                    sh2_core::campaign::resolve_stage_manifest(start_stage, None, false, false);
+                let quality = state.target_texture_quality();
+                let prefer_sh2ee = quality != sh2_core::config::WorldTextureQuality::OriginalPs2;
+                let supports_bc = state.render_ctx.supports_bc_compression();
+                let room_id = manifest.room_id.clone();
+                let gen = state.async_loader.next_generation();
+                let pending = crate::async_loader::spawn_room_load(
+                    gen,
+                    manifest,
+                    quality,
+                    prefer_sh2ee,
+                    supports_bc,
+                    Vec::new(),
+                    Vec::new(),
+                );
+                state.async_loader.prewarm_room = Some(crate::async_loader::PrewarmRoom {
+                    stage_id: start_stage,
+                    room_id,
+                    quality,
+                    pending,
+                });
+            }
+            if scenario == sh2_core::ScenarioKind::LetterFromSilentHeaven
+                && state.async_loader.prewarm_fmv.is_none()
+            {
+                if let Some(meta) = lookup_retail_fmv_meta("toilet") {
+                    let source = state.fmv_playback.video_source;
+                    let audio_pack = state.bgm_manager.audio_pack_source;
+                    let default_track = state.fmv_playback.default_audio_track_for(meta.filename);
+                    let gen = state.async_loader.next_generation();
+                    let pending = crate::async_loader::spawn_fmv_open(
+                        gen,
+                        meta,
+                        source,
+                        audio_pack,
+                        None,
+                        default_track,
+                    );
+                    state.async_loader.prewarm_fmv = Some(crate::async_loader::PrewarmFmv {
+                        movie_id: "toilet",
+                        audio_track: None,
+                        pending,
+                    });
+                }
+            }
+        }
+    }
+
     let step = state
         .menu_ctrl
         .tick_with_loading(&mut state.loading_screen, dt_sec);

@@ -24,6 +24,21 @@ pub(crate) use texture_reload::{
     PreparedTextureReload,
 };
 
+/// Pre-warmed starting room load kicked off during the 2.0s `titleFadeOutNewGame` fade (`SH2-219`).
+pub(crate) struct PrewarmRoom {
+    pub stage_id: u16,
+    pub room_id: String,
+    pub quality: sh2_core::config::WorldTextureQuality,
+    pub pending: PendingRoomLoad,
+}
+
+/// Pre-warmed opening FMV open kicked off during the 2.0s `titleFadeOutNewGame` fade (`SH2-219`).
+pub(crate) struct PrewarmFmv {
+    pub movie_id: &'static str,
+    pub audio_track: Option<usize>,
+    pub pending: PendingFmvOpen,
+}
+
 /// Coordinates all in-flight background asset preparation jobs owned by [`crate::state::AppState`].
 #[derive(Default)]
 pub(crate) struct AsyncLoadCoordinator {
@@ -38,6 +53,10 @@ pub(crate) struct AsyncLoadCoordinator {
     pub pending_texture_reload: Option<PendingTextureReload>,
     /// Completed CPU-prepared texture reload awaiting frame-budgeted incremental GPU upload (`SH2-219`).
     pub pending_texture_upload: Option<PreparedTextureReload>,
+    /// Background-prewarmed starting room during New Game's 2.0s fade-out (`SH2-219`).
+    pub prewarm_room: Option<PrewarmRoom>,
+    /// Background-prewarmed opening FMV (`toilet.bik`) during New Game's 2.0s fade-out (`SH2-219`).
+    pub prewarm_fmv: Option<PrewarmFmv>,
 }
 
 impl AsyncLoadCoordinator {
@@ -63,13 +82,20 @@ impl AsyncLoadCoordinator {
                 .is_some_and(|p| !p.is_background_preload)
     }
 
-    /// Cancels all in-flight jobs (e.g. when returning to the Title Screen or starting a new session).
-    pub fn cancel_all(&mut self) {
+    /// Cancels all active jobs while preserving any New Game 2.0s fade pre-warm jobs (`SH2-219`).
+    pub fn cancel_active_preserving_prewarm(&mut self) {
         self.pending_room = None;
         self.pending_cutscene = None;
         self.pending_fmv = None;
         self.pending_texture_reload = None;
         self.pending_texture_upload = None;
+    }
+
+    /// Cancels all in-flight and pre-warmed jobs (e.g. when returning to the Title Screen).
+    pub fn cancel_all(&mut self) {
+        self.cancel_active_preserving_prewarm();
+        self.prewarm_room = None;
+        self.prewarm_fmv = None;
     }
 }
 

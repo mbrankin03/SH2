@@ -33,6 +33,10 @@ pub const NSE_ATTACK_PROBABILITY: [f32; 4] = [0.1, 0.5, 0.7, 0.9];
 /// Authentic `SLUS_202.28` `enNSEGetAttackSpeed` (`0x00159c70`, `0x2aa760`) attack speed multipliers.
 pub const NSE_ATTACK_SPEED_SCALE: [f32; 4] = [0.5, 0.8, 1.0, 1.1];
 
+/// Authentic `SLUS_202.28` `EnNSEAnime[2]` (`nse_anim[1]` @ `0x003965b0`, `aid 5501`: 17 frames at 30 fps)
+/// hesitation clip duration in seconds (`17.0 / 30.0 = 0.5667s`).
+pub const NSE_HESITATION_DURATION_SECS: f32 = 17.0 / 30.0;
+
 /// Authentic `SLUS_202.28` `enNSEGetRotSpeed` (`0x00159d10`, `0x2aa780`) turn scale × `0.05235988` rad/tick.
 pub const NSE_ROT_SPEED_SCALE: [f32; 4] = [0.5, 0.8, 1.0, 1.2];
 
@@ -440,19 +444,14 @@ impl NurseController {
             NseState::Attack => {
                 // `enNSECtrlAttack` (`SLUS_202.28` `0x001583a0` lines 457-531):
                 // - `sub_state == 0`: roll against `NSE_ATTACK_PROBABILITY[mode]` (`0x2aa740`).
-                //   If `< prob`, select close strike (`anime 3`, `is_lunge_attack = false`) vs lunge
-                //   (`anime 4`, `is_lunge_attack = true` when `InLungeRange` && (`dist > 900.0` || roll < 0.5))
-                //   -> `sub_state = 1`. Otherwise hesitation (`anime 2`) -> `sub_state = 2`.
+                //   If `< prob`, select close strike (`anime 3`, `is_lunge_attack = false`, `51..=82`) vs
+                //   lunge (`anime 4`, `is_lunge_attack = true`, `83..=116` when `InLungeRange` &&
+                //   (`dist > 900.0` || roll < 0.5)), apply `enNSEGetAttackSpeed` (`0x00159c70`), and
+                //   advance to `sub_state = 1`. Otherwise hesitation (`anime 2`) -> `sub_state = 2`.
                 // - `sub_state == 1`: active strike (`46/47` normal, `48/49` dark); tracks player on
-                //   Hard (`mode > 2`) or close strike (`!is_lunge_attack`). When swing finishes, if
-                //   player remains in attack/lunge range, loops to `sub_state = 0` for multi-hit combo!
-                // - `sub_state == 2`: hesitation wait; re-evaluates `enNSECanSeePlayer` when done.
-                let atk_speed =
-                    NSE_ATTACK_SPEED_SCALE[diff_idx] * (self.stats.hp_rate / 200.0 + 0.5);
-                // Transitional clip-end stand-in: `enNSECtrlAttack` (`0x001583f0`) advances
-                // `sub_state == 1` on `.anm` completion (`*(short *)(work + 0x14) == -1`) once
-                // animation playback state is plumbed into `update()`.
-                let swing_duration = (1.0 / atk_speed.max(0.25)).clamp(0.55, 1.6);
+                //   Hard (`mode > 2`) or close strike (`!is_lunge_attack`). Advances on authentic `.anm`
+                //   completion (`*(int *)(work + 0x14) == -1`, `en_nse.c:494`).
+                // - `sub_state == 2`: hesitation wait (`EnNSEAnime[2]` `5501`, 17 frames @ 30 fps = `0.5667s`).
                 let in_strike_range = matches!(
                     notice,
                     SensoryNotice::InAttackRange | SensoryNotice::InLungeRange
@@ -464,14 +463,31 @@ impl NurseController {
                         if self.attack_roll < NSE_ATTACK_PROBABILITY[diff_idx] {
                             self.is_lunge_attack = notice == SensoryNotice::InLungeRange
                                 && (dist > 900.0 || self.attack_roll < 0.5);
+                            let (anim_kind, mut clip, hit_window) = if self.is_lunge_attack {
+                                (
+                                    CreatureAnimStateKind::AttackSecondary,
+                                    NurseAnimClips::LUNGE_SWING,
+                                    (
+                                        NurseAnimClips::LUNGE_SWING_HIT_START,
+                                        NurseAnimClips::LUNGE_SWING_HIT_END,
+                                    ),
+                                )
+                            } else {
+                                (
+                                    CreatureAnimStateKind::AttackPrimary,
+                                    NurseAnimClips::PIPE_SWING,
+                                    (
+                                        NurseAnimClips::PIPE_SWING_HIT_START,
+                                        NurseAnimClips::PIPE_SWING_HIT_END,
+                                    ),
+                                )
+                            };
+                            clip.fps *= self.attack_speed_scale(difficulty);
                             self.anim.restart_transition_to(
-                                CreatureAnimStateKind::AttackPrimary,
-                                NurseAnimClips::PIPE_SWING,
+                                anim_kind,
+                                clip,
                                 0.0,
-                                Some((
-                                    NurseAnimClips::PIPE_SWING_HIT_START,
-                                    NurseAnimClips::PIPE_SWING_HIT_END,
-                                )),
+                                Some(hit_window),
                                 None,
                             );
                             self.sub_state = 1;
@@ -486,7 +502,12 @@ impl NurseController {
                         if difficulty == DifficultyLevel::Hard || !self.is_lunge_attack {
                             self.turn_towards(target_dir, rot_speed_rad_s * dt);
                         }
-                        if self.state_timer >= swing_duration {
+                        let is_attack_clip = matches!(
+                            self.anim.state(),
+                            CreatureAnimStateKind::AttackPrimary
+                                | CreatureAnimStateKind::AttackSecondary
+                        );
+                        if is_attack_clip && self.anim.is_clip_finished() {
                             if in_strike_range {
                                 // Loop back to sub_state 0 for combo continuation (`en_nse.c:503`)
                                 self.sub_state = 0;
@@ -499,10 +520,7 @@ impl NurseController {
                         }
                     }
                     _ => {
-                        // Transitional clip-end stand-in (`0.5s`): `enNSECtrlAttack` (`0x001583f0`)
-                        // exits hesitation (`anime 2`) on `.anm` completion (`*(short *)(work + 0x14) == -1`)
-                        // once animation playback state is plumbed into `update()`.
-                        if self.state_timer >= 0.5 {
+                        if self.state_timer >= NSE_HESITATION_DURATION_SECS {
                             if in_strike_range {
                                 self.sub_state = 0;
                                 self.state_timer = 0.0;
@@ -533,6 +551,12 @@ impl NurseController {
 
             NseState::Damage | NseState::Down | NseState::Dying => {}
         }
+    }
+
+    /// Authentic `enNSEGetAttackSpeed` (`SLUS_202.28` `0x00159c70`, `en_nse.c:1152`) playback speed scale.
+    #[inline]
+    pub fn attack_speed_scale(&self, difficulty: DifficultyLevel) -> f32 {
+        NSE_ATTACK_SPEED_SCALE[difficulty.as_index()] * (self.stats.hp_rate / 200.0 + 0.5)
     }
 
     fn turn_towards(&mut self, desired_yaw: f32, max_step: f32) {

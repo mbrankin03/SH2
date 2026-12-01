@@ -69,6 +69,17 @@ pub const SCU_ATTACK_PROBABILITY: [f32; 4] = [0.2, 0.5, 0.7, 0.8];
 /// Authentic `SLUS_202.28` `enSCUGetRepertAttackProbability` (`0x00164a10`, `0x2ab1d0`).
 pub const SCU_REPEAT_ATTACK_PROBABILITY: [f32; 4] = [0.0, 0.0, 0.2, 0.5];
 
+/// Authentic `SLUS_202.28` `enSCUGetAttackSpeed` (`0x00164a60`, table `0x002ab1f0`)
+/// attack animation speed multipliers `[Beginner, Easy, Normal, Hard]`.
+///
+/// Applied in `enSCUGetAttackSpeed` (`en_scu.c:2131`) as
+/// `SCU_ATTACK_SPEED_SCALE[diff] * (hp_rate / 400.0 + 0.75)`.
+pub const SCU_ATTACK_SPEED_SCALE: [f32; 4] = [0.5, 0.5, 0.6, 0.8];
+
+/// Authentic `SLUS_202.28` `EnSCUAnime[2]` (`scu_anim[1]` @ `0x0038c8d0`, `aid 5001`: 15 frames at 30 fps)
+/// hesitation clip duration in seconds (`15.0 / 30.0 = 0.50s`).
+pub const SCU_HESITATION_DURATION_SECS: f32 = 15.0 / 30.0;
+
 /// Authentic `SLUS_202.28` `enSCUSetDownTime` (`0x00164c20`, table `0x002ab268`, 5 × `i16`)
 /// knockdown durations in 60 Hz ticks `[Beginner, Easy, Normal, Hard, Extra]`.
 pub const SCU_DOWN_TIME_TICKS: [i16; 5] = [900, 400, 300, 240, 180];
@@ -572,9 +583,11 @@ impl LyingFigureController {
                 match self.sub_state {
                     0 => {
                         if self.attack_roll < SCU_ATTACK_PROBABILITY[diff_idx] {
+                            let mut clip = LyingFigureAnimClips::ACID_SPRAY;
+                            clip.fps *= self.attack_speed_scale(difficulty);
                             self.anim.restart_transition_to(
                                 CreatureAnimStateKind::AttackPrimary,
-                                LyingFigureAnimClips::ACID_SPRAY,
+                                clip,
                                 0.0,
                                 Some((
                                     LyingFigureAnimClips::ACID_SPRAY_DAMAGE_FRAME_START,
@@ -619,7 +632,7 @@ impl LyingFigureController {
                         }
                     }
                     _ => {
-                        if self.state_timer >= 0.5 {
+                        if self.state_timer >= SCU_HESITATION_DURATION_SECS {
                             if notice == SensoryNotice::InAttackRange {
                                 self.sub_state = 0;
                                 self.state_timer = 0.0;
@@ -709,6 +722,12 @@ impl LyingFigureController {
 
             ScuState::Down | ScuState::Dying => {}
         }
+    }
+
+    /// Authentic `enSCUGetAttackSpeed` (`SLUS_202.28` `0x00164a60`, `en_scu.c:2131`) playback speed scale.
+    #[inline]
+    pub fn attack_speed_scale(&self, difficulty: DifficultyLevel) -> f32 {
+        SCU_ATTACK_SPEED_SCALE[difficulty.as_index()] * (self.stats.hp_rate / 400.0 + 0.75)
     }
 
     /// Places this Lying Figure into [`ScuState::WaitCar`] (`Enemy_List` `status == 0x18`),

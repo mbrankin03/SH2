@@ -664,7 +664,7 @@ impl CombatArena {
         let species = enemy.species();
         let e_pos = enemy.position();
         let e_yaw = enemy.yaw();
-        let anim_frame = (enemy.anim().clip_time() * 30.0) as u8;
+        let anim_frame = (enemy.anim().clip_time() * enemy.anim().current_clip().fps) as u8;
 
         let outcome = dispatch_enemy_attack_ex(
             species,

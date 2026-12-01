@@ -8,12 +8,19 @@ use sh2_core::ai::creatures::abstract_daddy::{AbstractDaddyController, PapState}
 use sh2_core::ai::creatures::anim::{CreatureAnimStateKind, NurseAnimClips};
 use sh2_core::ai::creatures::flesh_lips::FleshLipsController;
 use sh2_core::ai::creatures::lying_figure::{
-    LyingFigureController, ScuState, SCU_CRAWL_SPEED_SCALE, SCU_DOWN_TIME_TICKS,
+    LyingFigureController, ScuState, SCU_ATTACK_SPEED_SCALE, SCU_CRAWL_SPEED_SCALE,
+    SCU_DOWN_TIME_TICKS, SCU_HESITATION_DURATION_SECS,
 };
 use sh2_core::ai::creatures::mandarin::MandarinController;
-use sh2_core::ai::creatures::mannequin::{MannequinController, MknState, MKN_DOWN_TIME_TICKS};
+use sh2_core::ai::creatures::mannequin::{
+    MannequinController, MknState, MKN_ATTACK_SPEED_SCALE, MKN_DOWN_TIME_TICKS,
+    MKN_HESITATION_DURATION_SECS,
+};
 use sh2_core::ai::creatures::mary::MaryBossController;
-use sh2_core::ai::creatures::nurse::{NseState, NurseController, NSE_DOWN_TIME_TICKS};
+use sh2_core::ai::creatures::nurse::{
+    NseState, NurseController, NSE_ATTACK_SPEED_SCALE, NSE_DOWN_TIME_TICKS,
+    NSE_HESITATION_DURATION_SECS,
+};
 use sh2_core::ai::creatures::pyramid_head::{
     PyramidHeadController, RedState, RED_ATTACK_ID_CLEAVE_PC,
 };
@@ -473,7 +480,9 @@ fn test_e_m2_and_e_l1_scu_attack_retreat_and_crawl_speed_table() {
     scu.attack_roll = 0.0; // commit
     scu.repeat_attack_roll = 0.99; // don't repeat
     let close_target = PerceivableTarget::new(Vec3::new(0.0, 0.0, 600.0), 0.0, false, false);
-    for _ in 0..80 {
+    // Authentic `enSCUGetAttackSpeed` (`0x00164a60`) scales Normal full-HP `ACID_SPRAY` to 0.6×
+    // (18.0 fps -> 24 / 18 = 1.333s = 80 ticks + 1 exit tick).
+    for _ in 0..90 {
         scu.update(
             &close_target,
             RoomLighting::Lit,
@@ -532,4 +541,255 @@ fn test_e_m3_pipe_stab_and_chainsaw_zero_enemy_hitback() {
     )));
     actor.receive_hit_with_overflow_and_rng(plank, [0.0, 1.0], DifficultyLevel::Hard, 0.0);
     assert!(actor.stats().hitback_speed > 0.0);
+}
+
+/// Attack speed scaling (`enSCUGetAttackSpeed` `0x00164a60`, `enMKNGetAttackSpeed` `0x00157460`,
+/// `enNSEGetAttackSpeed` `0x00159c70`), Nurse `LUNGE_SWING` (`83..=116`) + `is_clip_finished()`,
+/// and authentic `slot 2` hesitation durations (`15/30`, `24/30`, `17/30`).
+#[test]
+fn test_attack_speed_scaling_scu_mkn_nse_and_nurse_lunge_clip() {
+    // 1. Exact `SLUS_202.28` attack speed tables & hesitation durations.
+    assert_eq!(SCU_ATTACK_SPEED_SCALE, [0.5, 0.5, 0.6, 0.8]);
+    assert_eq!(MKN_ATTACK_SPEED_SCALE, [0.5, 0.8, 1.0, 1.2]);
+    assert_eq!(NSE_ATTACK_SPEED_SCALE, [0.5, 0.8, 1.0, 1.1]);
+    assert!((SCU_HESITATION_DURATION_SECS - 0.50).abs() < 1e-6);
+    assert!((MKN_HESITATION_DURATION_SECS - 0.80).abs() < 1e-6);
+    assert!((NSE_HESITATION_DURATION_SECS - 17.0 / 30.0).abs() < 1e-6);
+
+    // 2. Lying Figure Normal full HP: scale = 0.6 * (100/400 + 0.75) = 0.6 -> 18.0 fps -> 1.333s.
+    let mut scu = LyingFigureController::new(1, Vec3::ZERO, 0.0, DifficultyLevel::Normal);
+    assert!((scu.attack_speed_scale(DifficultyLevel::Normal) - 0.6).abs() < 1e-6);
+    scu.state = ScuState::Attack;
+    scu.sub_state = 0;
+    scu.attack_roll = 0.0;
+    scu.repeat_attack_roll = 0.99;
+    let scu_target = PerceivableTarget::new(Vec3::new(0.0, 0.0, 900.0), 0.0, false, false);
+    scu.update(
+        &scu_target,
+        RoomLighting::Lit,
+        DifficultyLevel::Normal,
+        DT_60HZ,
+    );
+    assert_eq!(scu.sub_state, 1);
+    assert!((scu.anim.current_clip().fps - 18.0).abs() < 1e-4);
+    assert!((scu.anim.current_clip().duration_seconds() - (24.0 / 18.0)).abs() < 1e-4);
+    // Still mid-spray at 0.85s (51 ticks) — would have finished at 0.80s without speed scaling!
+    for _ in 0..50 {
+        scu.update(
+            &scu_target,
+            RoomLighting::Lit,
+            DifficultyLevel::Normal,
+            DT_60HZ,
+        );
+    }
+    assert_eq!(scu.state, ScuState::Attack);
+    assert_eq!(scu.sub_state, 1);
+    // Completes by 1.40s (another 35 ticks) and returns to Chase.
+    for _ in 0..35 {
+        scu.update(
+            &scu_target,
+            RoomLighting::Lit,
+            DifficultyLevel::Normal,
+            DT_60HZ,
+        );
+        if scu.state != ScuState::Attack {
+            break;
+        }
+    }
+    assert_eq!(scu.state, ScuState::Chase);
+
+    // 3. Mannequin Easy full HP: scale = 0.8 * 1.0 = 0.8 -> 24.0 fps; Hard full HP: 1.2 -> 36.0 fps.
+    let mut mkn = MannequinController::new(2, Vec3::ZERO, 0.0, DifficultyLevel::Easy);
+    assert!((mkn.attack_speed_scale(DifficultyLevel::Easy) - 0.8).abs() < 1e-6);
+    assert!((mkn.attack_speed_scale(DifficultyLevel::Hard) - 1.2).abs() < 1e-6);
+    mkn.state = MknState::Attack;
+    mkn.sub_state = 0;
+    mkn.attack_roll = 0.0;
+    let mkn_target = PerceivableTarget::new(Vec3::new(0.0, 0.0, 500.0), 0.0, false, false);
+    mkn.update(
+        &mkn_target,
+        RoomLighting::Lit,
+        DifficultyLevel::Easy,
+        DT_60HZ,
+    );
+    assert_eq!(mkn.sub_state, 1);
+    assert!((mkn.anim.current_clip().fps - 24.0).abs() < 1e-4);
+
+    // Mannequin hesitation lasts 0.80s (24/30s), not 0.50s.
+    mkn.state = MknState::Attack;
+    mkn.sub_state = 2;
+    mkn.state_timer = 0.0;
+    for _ in 0..36 {
+        // 0.60s < 0.80s
+        mkn.update(
+            &mkn_target,
+            RoomLighting::Lit,
+            DifficultyLevel::Easy,
+            DT_60HZ,
+        );
+    }
+    assert_eq!(
+        mkn.sub_state, 2,
+        "Mannequin must still be hesitating at 0.60s (< 0.80s)"
+    );
+    for _ in 0..15 {
+        // reaches 0.85s > 0.80s
+        mkn.update(
+            &mkn_target,
+            RoomLighting::Lit,
+            DifficultyLevel::Easy,
+            DT_60HZ,
+        );
+        if mkn.sub_state != 2 {
+            break;
+        }
+    }
+    assert_ne!(mkn.sub_state, 2);
+
+    // 4. Nurse `LUNGE_SWING` (83..=116, `AttackSecondary`) scaled by `enNSEGetAttackSpeed` and
+    //    advancing on authentic `is_clip_finished()`.
+    let mut nurse = NurseController::new(3, Vec3::ZERO, 0.0, DifficultyLevel::Easy);
+    assert!((nurse.attack_speed_scale(DifficultyLevel::Easy) - 0.8).abs() < 1e-6);
+    nurse.state = NseState::Attack;
+    nurse.sub_state = 0;
+    nurse.attack_roll = 0.0;
+    // 1200 mm straight ahead is within Nurse's `InLungeRange` (> 900 mm, <= 1500 mm, angle <= 5°).
+    let lunge_target = PerceivableTarget::new(Vec3::new(0.0, 0.0, 1200.0), 0.0, false, false);
+    nurse.update(
+        &lunge_target,
+        RoomLighting::Lit,
+        DifficultyLevel::Easy,
+        DT_60HZ,
+    );
+    assert!(nurse.is_lunge_attack);
+    assert_eq!(nurse.sub_state, 1);
+    assert_eq!(nurse.anim.state(), CreatureAnimStateKind::AttackSecondary);
+    assert_eq!(
+        nurse.anim.current_clip().start_frame,
+        NurseAnimClips::LUNGE_SWING.start_frame
+    );
+    assert_eq!(
+        nurse.anim.current_clip().end_frame,
+        NurseAnimClips::LUNGE_SWING.end_frame
+    );
+    assert!((nurse.anim.current_clip().fps - 24.0).abs() < 1e-4);
+    // Duration = 34 / 24 = 1.4167s (85 ticks). Must still be swinging at 1.0s (60 ticks),
+    // and finish cleanly by 1.50s (90 ticks).
+    for _ in 0..59 {
+        nurse.update(
+            &lunge_target,
+            RoomLighting::Lit,
+            DifficultyLevel::Easy,
+            DT_60HZ,
+        );
+    }
+    assert_eq!(nurse.sub_state, 1);
+    for _ in 0..35 {
+        nurse.update(
+            &lunge_target,
+            RoomLighting::Lit,
+            DifficultyLevel::Easy,
+            DT_60HZ,
+        );
+        if nurse.sub_state != 1 {
+            break;
+        }
+    }
+    assert_eq!(
+        nurse.sub_state, 0,
+        "Nurse lunge must finish on clip end and loop to sub_state 0 while target is in range"
+    );
+}
+
+/// `AiSubsystem::update_filtered_with_collision` rolls fresh `shRandF()` samples into `attack_roll`
+/// and `repeat_attack_roll` so `LyingFigure`, `Mannequin`, and `Nurse` actually hesitate (`sub_state == 2`)
+/// on Normal difficulty instead of attacking nonstop with frozen `attack_roll = 0.0`.
+#[test]
+fn test_ai_subsystem_rolls_attack_and_repeat_rolls_for_hesitation() {
+    // Lying Figure on Normal (70% attack, 30% hesitate)
+    let mut scu_ai = AiSubsystem::default();
+    scu_ai.difficulty = DifficultyLevel::Normal;
+    let mut scu = LyingFigureController::new(
+        1,
+        Vec3::new(0.0, 0.0, 900.0),
+        std::f32::consts::PI,
+        DifficultyLevel::Normal,
+    );
+    scu.state = ScuState::Attack;
+    scu_ai
+        .enemies
+        .push(EnemyActor::new(ActiveEnemy::LyingFigure(scu)));
+
+    let mut scu_hesitated = false;
+    for _ in 0..600 {
+        scu_ai.update(Vec3::ZERO, 0.0, true, false, false, DT_60HZ);
+        if let ActiveEnemy::LyingFigure(ref e) = scu_ai.enemies[0].controller {
+            if e.state == ScuState::Attack && e.sub_state == 2 {
+                scu_hesitated = true;
+                break;
+            }
+        }
+    }
+    assert!(
+        scu_hesitated,
+        "LyingFigure must enter sub_state == 2 hesitation under AiSubsystem RNG rolls"
+    );
+
+    // Mannequin on Normal (80% attack, 20% hesitate)
+    let mut mkn_ai = AiSubsystem::default();
+    mkn_ai.difficulty = DifficultyLevel::Normal;
+    let mut mkn = MannequinController::new(
+        2,
+        Vec3::new(0.0, 0.0, 600.0),
+        std::f32::consts::PI,
+        DifficultyLevel::Normal,
+    );
+    mkn.state = MknState::Attack;
+    mkn_ai
+        .enemies
+        .push(EnemyActor::new(ActiveEnemy::Mannequin(mkn)));
+
+    let mut mkn_hesitated = false;
+    for _ in 0..900 {
+        mkn_ai.update(Vec3::ZERO, 0.0, true, false, false, DT_60HZ);
+        if let ActiveEnemy::Mannequin(ref e) = mkn_ai.enemies[0].controller {
+            if e.state == MknState::Attack && e.sub_state == 2 {
+                mkn_hesitated = true;
+                break;
+            }
+        }
+    }
+    assert!(
+        mkn_hesitated,
+        "Mannequin must enter sub_state == 2 hesitation under AiSubsystem RNG rolls"
+    );
+
+    // Nurse on Normal (70% attack, 30% hesitate)
+    let mut nse_ai = AiSubsystem::default();
+    nse_ai.difficulty = DifficultyLevel::Normal;
+    let mut nse = NurseController::new(
+        3,
+        Vec3::new(0.0, 0.0, 500.0),
+        std::f32::consts::PI,
+        DifficultyLevel::Normal,
+    );
+    nse.state = NseState::Attack;
+    nse_ai
+        .enemies
+        .push(EnemyActor::new(ActiveEnemy::Nurse(nse)));
+
+    let mut nse_hesitated = false;
+    for _ in 0..600 {
+        nse_ai.update(Vec3::ZERO, 0.0, true, false, false, DT_60HZ);
+        if let ActiveEnemy::Nurse(ref e) = nse_ai.enemies[0].controller {
+            if e.state == NseState::Attack && e.sub_state == 2 {
+                nse_hesitated = true;
+                break;
+            }
+        }
+    }
+    assert!(
+        nse_hesitated,
+        "Nurse must enter sub_state == 2 hesitation under AiSubsystem RNG rolls"
+    );
 }

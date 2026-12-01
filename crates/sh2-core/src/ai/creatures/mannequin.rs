@@ -39,6 +39,17 @@ pub const MKN_ATTACK_PROBABILITY: [f32; 4] = [0.02, 0.5, 0.8, 0.9];
 /// Authentic `SLUS_202.28` `enMKNGetRepertAttackProbability` (`0x00157410`, `0x2aa5a0`).
 pub const MKN_REPEAT_ATTACK_PROBABILITY: [f32; 4] = [0.0, 0.0, 0.2, 0.6];
 
+/// Authentic `SLUS_202.28` `enMKNGetAttackSpeed` (`0x00157460`, table `0x002aa5c0`)
+/// attack animation speed multipliers `[Beginner, Easy, Normal, Hard]`.
+///
+/// Applied in `enMKNGetAttackSpeed` (`en_mkn.c:1932`) as
+/// `MKN_ATTACK_SPEED_SCALE[diff] * (hp_rate / 400.0 + 0.75)`.
+pub const MKN_ATTACK_SPEED_SCALE: [f32; 4] = [0.5, 0.8, 1.0, 1.2];
+
+/// Authentic `SLUS_202.28` `EnMKNAnime[2]` (`mkn_anim[1]` @ `0x0038ae70`, `aid 5101`: 24 frames at 30 fps)
+/// hesitation clip duration in seconds (`24.0 / 30.0 = 0.80s`).
+pub const MKN_HESITATION_DURATION_SECS: f32 = 24.0 / 30.0;
+
 /// Authentic `SLUS_202.28` `enMKNGetRotSpeed` (`0x00157500`, `0x2aa5e0`) turn scale × `0.05235988` rad/tick.
 pub const MKN_ROT_SPEED_SCALE: [f32; 4] = [0.5, 0.8, 1.0, 1.2];
 
@@ -542,10 +553,13 @@ impl MannequinController {
                 match self.sub_state {
                     0 => {
                         if self.attack_roll < MKN_ATTACK_PROBABILITY[diff_idx] {
+                            let atk_speed = self.attack_speed_scale(difficulty);
                             if self.is_kick_next {
+                                let mut clip = MannequinAnimClips::KICK;
+                                clip.fps *= atk_speed;
                                 self.anim.restart_transition_to(
                                     CreatureAnimStateKind::AttackSecondary,
-                                    MannequinAnimClips::KICK,
+                                    clip,
                                     0.0,
                                     Some((
                                         MannequinAnimClips::KICK_HIT_START,
@@ -554,9 +568,11 @@ impl MannequinController {
                                     None,
                                 );
                             } else {
+                                let mut clip = MannequinAnimClips::ARM_SWING;
+                                clip.fps *= atk_speed;
                                 self.anim.restart_transition_to(
                                     CreatureAnimStateKind::AttackPrimary,
-                                    MannequinAnimClips::ARM_SWING,
+                                    clip,
                                     0.0,
                                     Some((
                                         MannequinAnimClips::ARM_SWING_HIT_START,
@@ -593,7 +609,7 @@ impl MannequinController {
                         }
                     }
                     _ => {
-                        if self.state_timer >= 0.5 {
+                        if self.state_timer >= MKN_HESITATION_DURATION_SECS {
                             if in_range {
                                 self.sub_state = 0;
                                 self.state_timer = 0.0;
@@ -760,6 +776,12 @@ impl MannequinController {
 
             MknState::Down | MknState::Dying => {}
         }
+    }
+
+    /// Authentic `enMKNGetAttackSpeed` (`SLUS_202.28` `0x00157460`, `en_mkn.c:1932`) playback speed scale.
+    #[inline]
+    pub fn attack_speed_scale(&self, difficulty: DifficultyLevel) -> f32 {
+        MKN_ATTACK_SPEED_SCALE[difficulty.as_index()] * (self.stats.hp_rate / 400.0 + 0.75)
     }
 
     fn turn_towards(&mut self, desired_yaw: f32, max_step: f32) {

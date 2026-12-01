@@ -112,8 +112,10 @@ impl NurseAnimClips {
     pub const STAND: AnimationClip = AnimationClip::new(0, 16, 15.0, true);
     /// `slot 0x01` (`aid 5502`): twitch walk (`17..=50`, 30 fps).
     pub const TWITCH_WALK: AnimationClip = AnimationClip::new(17, 50, 30.0, true);
-    /// `slot 0x03` (`aid 5503`): pipe swing attack (`51..=82`, 30 fps).
+    /// `slot 0x03` (`aid 5503`, `nse_anim[3]` @ `0x003965b0`): pipe swing attack (`51..=82`, 30 fps).
     pub const PIPE_SWING: AnimationClip = AnimationClip::new(51, 82, 30.0, false);
+    /// `slot 0x04` (`aid 5504`, `nse_anim[4]` @ `0x003965b0`): lunge pipe swing attack (`83..=116`, 30 fps).
+    pub const LUNGE_SWING: AnimationClip = AnimationClip::new(83, 116, 30.0, false);
     /// `slot 0x05` (`aid 5505`): light hit flinch (`117..=135`, 30 fps).
     pub const FLINCH: AnimationClip = AnimationClip::new(117, 135, 30.0, false);
     /// `slot 0x0e` (`aid 5513`): knockdown collapse fall (`347..=367`, 30 fps).
@@ -131,6 +133,9 @@ impl NurseAnimClips {
     /// Keyframe range for pipe swing attack strike (`slot 0x03`, frames `51..=82`).
     pub const PIPE_SWING_HIT_START: u32 = 62;
     pub const PIPE_SWING_HIT_END: u32 = 74;
+    /// Keyframe range for lunge pipe swing strike (`slot 0x04`, `SH2_ATTACK_LIST[47]` frames `13..=16` -> `96..=99`).
+    pub const LUNGE_SWING_HIT_START: u32 = 96;
+    pub const LUNGE_SWING_HIT_END: u32 = 99;
 }
 
 /// Clip definitions for Maria companion (`chr/mar`, 36 bones, `lll_mar.anm`).
@@ -706,7 +711,7 @@ impl CreatureAnimationController {
                         None,
                         None,
                     );
-                } else {
+                } else if self.state_kind != CreatureAnimStateKind::AttackPrimary {
                     self.transition_to(
                         CreatureAnimStateKind::AttackPrimary,
                         LyingFigureAnimClips::ACID_SPRAY,
@@ -815,17 +820,19 @@ impl CreatureAnimationController {
                         None,
                     );
                 } else if is_kick_next {
-                    self.transition_to(
-                        CreatureAnimStateKind::AttackSecondary,
-                        MannequinAnimClips::KICK,
-                        0.0,
-                        Some((
-                            MannequinAnimClips::KICK_HIT_START,
-                            MannequinAnimClips::KICK_HIT_END,
-                        )),
-                        None,
-                    );
-                } else {
+                    if self.state_kind != CreatureAnimStateKind::AttackSecondary {
+                        self.transition_to(
+                            CreatureAnimStateKind::AttackSecondary,
+                            MannequinAnimClips::KICK,
+                            0.0,
+                            Some((
+                                MannequinAnimClips::KICK_HIT_START,
+                                MannequinAnimClips::KICK_HIT_END,
+                            )),
+                            None,
+                        );
+                    }
+                } else if self.state_kind != CreatureAnimStateKind::AttackPrimary {
                     self.transition_to(
                         CreatureAnimStateKind::AttackPrimary,
                         MannequinAnimClips::ARM_SWING,
@@ -921,7 +928,10 @@ impl CreatureAnimationController {
                         None,
                         None,
                     );
-                } else {
+                } else if !matches!(
+                    self.state_kind,
+                    CreatureAnimStateKind::AttackPrimary | CreatureAnimStateKind::AttackSecondary
+                ) {
                     self.transition_to(
                         CreatureAnimStateKind::AttackPrimary,
                         NurseAnimClips::PIPE_SWING,

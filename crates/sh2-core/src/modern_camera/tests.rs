@@ -385,3 +385,90 @@ fn test_cutscene_and_cutaway_handoffs_preserve_and_restore_modern_mode() {
         );
     }
 }
+
+#[test]
+fn test_sh2_212_scripted_event_camera_overrides_all_modes_and_restores_cleanly() {
+    use crate::scenario::ScenarioKind;
+    use crate::simulation::SimulationCore;
+
+    let scripted_shot = CameraSnapshot {
+        eye: Vec3::from_array(crate::events::STG5_BLOOD_TRAIL_CAM_EYE),
+        target: Vec3::from_array(crate::events::STG5_BLOOD_TRAIL_CAM_WATCH),
+        up: Vec3::new(0.0, -1.0, 0.0),
+        fov_y: 45.0_f32.to_radians(),
+    };
+
+    for mode in [
+        GameplayCameraMode::ClassicPs2Rail,
+        GameplayCameraMode::OverTheShoulder,
+        GameplayCameraMode::FirstPerson,
+    ] {
+        let mut sim = SimulationCore::new(ScenarioKind::LetterFromSilentHeaven);
+        sim.snap_player_transform(Vec3::new(3788.4, 0.0, -39_740.4), 1.25);
+        sim.modern_camera.active_mode = mode;
+        sim.reset_cameras_to_player(Vec3::new(3788.4, 0.0, -39_740.4), 1.25);
+
+        // Activate scripted event camera (`vcSetEventCamParamRefView` `0x0019db10` / `0x0051d280`).
+        sim.sync_scripted_event_camera(Some((scripted_shot, true)), false);
+
+        // All three modes must immediately yield to the exact scripted shot with FullBody and
+        // standard PS2 near-clip (never FPS `8.0` or `HideHeadOnly`), even with 0 sim ticks.
+        let snap = sim.active_camera_snapshot(0.5);
+        assert!(
+            (snap.eye - scripted_shot.eye).length() < 1e-3,
+            "{mode:?}: expected scripted eye {:?}, got {:?}",
+            scripted_shot.eye,
+            snap.eye
+        );
+        assert!(
+            (snap.target - scripted_shot.target).length() < 1e-3,
+            "{mode:?}: expected scripted target {:?}, got {:?}",
+            scripted_shot.target,
+            snap.target
+        );
+        assert_eq!(sim.player_mesh_visibility(), PlayerMeshVisibility::FullBody);
+        assert!((sim.active_near_clip(1.0) - STANDARD_NEAR_CLIP_UNITS).abs() < 1e-4);
+
+        // `R3` camera cycling and mouse look must be suppressed while locked.
+        sim.input.press_camera_mode_cycle();
+        sim.accumulate_mouse_motion_dots(400.0, -200.0);
+        sim.scenario.player_yaw = -std::f32::consts::FRAC_PI_2;
+        sim.tick();
+        assert_eq!(sim.active_camera_mode(), mode);
+        assert!(
+            (sim.scenario.player_yaw - (-std::f32::consts::FRAC_PI_2)).abs() < 1e-4,
+            "{mode:?}: modern camera must not overwrite scripted player_yaw while locked"
+        );
+        assert!(
+            (sim.active_camera_eye(1.0) - scripted_shot.eye).length() < 1e-3,
+            "{mode:?}: scripted camera must remain locked across ticks"
+        );
+
+        // Release scripted camera at a new post-cutscene pose (`vcReturnPreAutoCamWork(1)`).
+        let post_pos = Vec3::new(2125.0, 0.0, -37_000.0);
+        sim.snap_player_transform(post_pos, 0.0);
+        sim.sync_scripted_event_camera(None, true);
+        assert_eq!(sim.active_camera_mode(), mode);
+        assert!(matches!(
+            sim.modern_camera.handoff,
+            ExternalCameraHandoff::GameplayActive
+        ));
+        match mode {
+            GameplayCameraMode::FirstPerson => {
+                assert!(sim.modern_camera.first_person.look_yaw.abs() < 1e-4);
+                assert_eq!(
+                    sim.player_mesh_visibility(),
+                    PlayerMeshVisibility::HideHeadOnly
+                );
+                assert!((sim.active_near_clip(1.0) - FIRST_PERSON_NEAR_CLIP_UNITS).abs() < 1e-4);
+            }
+            GameplayCameraMode::OverTheShoulder => {
+                assert!(sim.modern_camera.ots.orbit_yaw.abs() < 1e-4);
+                assert_eq!(sim.player_mesh_visibility(), PlayerMeshVisibility::FullBody);
+            }
+            GameplayCameraMode::ClassicPs2Rail => {
+                assert_eq!(sim.player_mesh_visibility(), PlayerMeshVisibility::FullBody);
+            }
+        }
+    }
+}

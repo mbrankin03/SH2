@@ -81,6 +81,15 @@ pub struct StageProgramRunner {
     /// programs (`0x005a0cb0` `-500.0 mm` Z, `0x005a0de0` `-500.0 mm` X, `0x0059d720` `+500.0 mm` X,
     /// `0x00592550` `+500.0 mm` Z via `PlayerEventMove` `0x0053b3c0`).
     pending_walkback_delta: Option<[f32; 3]>,
+    /// Immediate player pose teleport `([x, y, z], yaw_rad)` (`CharaSetPos` `0x005396c0`), e.g.
+    /// Stage 5 `ev_prog[3]` (`0x0059d37b` / `0x0059d5dc` / `0x0059d6ac`).
+    pending_player_teleport: Option<([f32; 3], f32)>,
+    /// Absolute world-space `PlayerEventMove` target `[x, y, z]` (`0x0053b3c0`), e.g. Stage 5
+    /// `ev_prog[3]` (`0x0059d3ce` `[3144.163, 0.0, -38703.02]`).
+    pending_event_move_target: Option<[f32; 3]>,
+    /// Scripted camera lock/release command (`vcSetEventCamParamRefView` `0x0051d280` /
+    /// `vcReturnPreAutoCamWork` `0x0051d520`), e.g. Stage 5 `ev_prog[3]` (`0x0059d3bc`).
+    pending_camera_override: Option<super::CameraOverrideCommand>,
     /// Latched `PlayerEventMoveIsEnd()` (`0x00283ed0` / `0x0053b6d0`) completion signal delivered
     /// by the campaign/simulation loop so boundary turn-back programs unlock James only after he
     /// has finished turning around and stepping back.
@@ -104,6 +113,9 @@ impl StageProgramRunner {
         self.requested_demo_post_pose = None;
         self.open_save_point_id = None;
         self.pending_walkback_delta = None;
+        self.pending_player_teleport = None;
+        self.pending_event_move_target = None;
+        self.pending_camera_override = None;
         self.event_move_finished = false;
     }
 
@@ -115,6 +127,9 @@ impl StageProgramRunner {
         self.positional_sound_effects.clear();
         self.open_save_point_id = None;
         self.pending_walkback_delta = None;
+        self.pending_player_teleport = None;
+        self.pending_event_move_target = None;
+        self.pending_camera_override = None;
         self.event_move_finished = false;
         overlay.set_picture(None, flags);
     }
@@ -193,6 +208,21 @@ impl StageProgramRunner {
     /// boundary warning programs (`0x005a0cb0`, `0x005a0de0`, `0x0059d720`, `0x00592550`).
     pub fn take_walkback_delta(&mut self) -> Option<[f32; 3]> {
         self.pending_walkback_delta.take()
+    }
+
+    /// Consumes and returns any immediate `CharaSetPos` (`0x005396c0`) player teleport `([x, y, z], yaw_rad)`.
+    pub fn take_player_teleport(&mut self) -> Option<([f32; 3], f32)> {
+        self.pending_player_teleport.take()
+    }
+
+    /// Consumes and returns any absolute `PlayerEventMove` (`0x0053b3c0`) world target `[x, y, z]`.
+    pub fn take_event_move_target(&mut self) -> Option<[f32; 3]> {
+        self.pending_event_move_target.take()
+    }
+
+    /// Consumes and returns any scripted camera override command (`0x0051d280` / `0x0051d520`).
+    pub fn take_camera_override(&mut self) -> Option<super::CameraOverrideCommand> {
+        self.pending_camera_override.take()
     }
 
     /// Notifies the active stage program that `PlayerEventMoveIsEnd()` (`0x00283ed0` / `0x0053b6d0`)
@@ -305,6 +335,15 @@ impl StageProgramRunner {
         }
         if let Some(delta) = out.walkback_delta {
             self.pending_walkback_delta = Some(delta);
+        }
+        if let Some(tp) = out.player_teleport {
+            self.pending_player_teleport = Some(tp);
+        }
+        if let Some(target) = out.event_move_target {
+            self.pending_event_move_target = Some(target);
+        }
+        if let Some(cam_cmd) = out.camera_override {
+            self.pending_camera_override = Some(cam_cmd);
         }
         if let Some(ending_bit) = out.triggered_ending {
             self.triggered_ending = Some(ending_bit);

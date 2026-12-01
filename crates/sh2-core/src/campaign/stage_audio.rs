@@ -241,13 +241,14 @@ impl StageAudioCoordinator {
         horror_triggers: &mut StageEventDispatcher,
         rng: &mut Sh2Rng,
         effects: &mut CampaignEffects,
-    ) {
+    ) -> Option<crate::events::CameraOverrideCommand> {
+        let mut camera_override = None;
         if self.active_stage_id != Some(stage_id) || self.active_room_id != Some(room_id) {
             self.on_stage_or_room_enter(stage_id, room_id, flags, horror_triggers, rng, effects);
         }
 
         if dt <= 0.0 {
-            return;
+            return None;
         }
 
         match stage_id {
@@ -314,10 +315,14 @@ impl StageAudioCoordinator {
                     };
                     let out = horror_triggers.on_all_time(&ctx, flags, rng);
                     emit_spatial_sound_commands(&out.sounds, effects);
+                    if out.camera_override.is_some() {
+                        camera_override = out.camera_override;
+                    }
                 }
             }
             _ => {}
         }
+        camera_override
     }
 }
 

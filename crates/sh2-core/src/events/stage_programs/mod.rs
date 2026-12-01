@@ -69,6 +69,9 @@ pub(crate) struct ProgTickOut {
     pub requested_demo_post_pose: Option<([f32; 3], f32)>,
     pub open_save_point_id: Option<u16>,
     pub walkback_delta: Option<[f32; 3]>,
+    pub player_teleport: Option<([f32; 3], f32)>,
+    pub event_move_target: Option<[f32; 3]>,
+    pub camera_override: Option<super::CameraOverrideCommand>,
     pub triggered_ending: Option<u8>,
     pub evaluated_main_ending: Option<MainEndingKind>,
 }
@@ -274,7 +277,7 @@ pub(crate) fn dispatch_stage_program(
     // Check bespoke interactive / puzzle / ending handlers first.
     let handled = match p.stage {
         1 | 2 | 4 | 5 | 14 => {
-            act1_intro_town::tick_bespoke(p, down, event_move_finished, flags, &mut out)
+            act1_intro_town::tick_bespoke(p, down, dt, event_move_finished, flags, &mut out)
         }
         6..=13 => act1_apartments::tick_bespoke(
             p, down, held, dt, flags, puzzle, inventory, overlay, &mut out,

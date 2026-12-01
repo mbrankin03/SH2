@@ -9,7 +9,8 @@
 //!   bar), `FUN_00450ab0` (list-boundary corner triangles), `FUN_00450e70` (Yes/No highlight box).
 
 use super::canvas::{gs_channel_to_u8, McCanvas};
-use super::render_sections::{draw_slots, draw_status};
+use super::render_slots::draw_slots;
+use super::render_status::draw_status;
 use super::state::{mc_get_blink_alpha, save_point_location_name, SaveLoadMode, SaveLoadScreen};
 use crate::atlas_font::{AtlasFont, Sh2TextColor};
 use crate::font::TextRasterizer;

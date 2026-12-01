@@ -15,7 +15,8 @@
 pub mod canvas;
 mod input;
 pub mod render;
-mod render_sections;
+mod render_slots;
+mod render_status;
 pub mod state;
 
 pub use canvas::McCanvas;

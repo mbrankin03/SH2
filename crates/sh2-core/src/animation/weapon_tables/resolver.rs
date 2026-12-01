@@ -91,8 +91,8 @@ pub fn resolve_player_combat_anim(
         ),
         CombatMode::Rebound => (
             AnimationStateKind::Attack,
-            melee_rebound_clip_for(weapon, left_side),
-            mode6,
+            melee_rebound_clip_for(weapon, active_attack_id, is_heavy, shoulder_side),
+            BlendMode::Cut,
         ),
         CombatMode::Recover => (
             AnimationStateKind::Attack,
@@ -346,37 +346,117 @@ const fn melee_swing_clip_for(
     }
 }
 
-const fn melee_rebound_clip_for(weapon: WeaponGrip, left_side: bool) -> AnimationClip {
+/// Selects the paired reverse rebound `_AnimeInfo` clip for a melee attack (`SLUS_202.28`
+/// `Chacter/m3_play.c:2879-2995` `PlayerCheckAnimeUpper` `0x00109f90`, `pjames_{ka,pi,na,cs}_anim`).
+#[must_use]
+pub const fn melee_rebound_clip_for(
+    weapon: WeaponGrip,
+    attack_id: Option<u32>,
+    is_heavy: bool,
+    shoulder_side: usize,
+) -> AnimationClip {
+    let left_side = (shoulder_side & 1) != 0;
     match weapon {
         WeaponGrip::WoodenPlank | WeaponGrip::MariaChineseCleaver => {
-            if left_side {
+            if is_heavy || matches!(attack_id, Some(id) if id == ATK_PLANK_HEAVY.id) {
+                if left_side {
+                    WoodenPlankClips::REBOUND_HEAVY_L
+                } else {
+                    WoodenPlankClips::REBOUND_HEAVY_R
+                }
+            } else if left_side {
                 WoodenPlankClips::REBOUND_L
             } else {
                 WoodenPlankClips::REBOUND_R
             }
         }
         WeaponGrip::SteelPipe => {
-            if left_side {
-                SteelPipeClips::REBOUND_L
+            if is_heavy || matches!(attack_id, Some(id) if id == ATK_PIPE_OVERHEAD.id) {
+                if left_side {
+                    SteelPipeClips::REBOUND_OVERHEAD_L
+                } else {
+                    SteelPipeClips::REBOUND_OVERHEAD_R
+                }
+            } else if matches!(attack_id, Some(id) if id == ATK_PIPE_LUNGE.id) {
+                if left_side {
+                    SteelPipeClips::REBOUND_LUNGE_L
+                } else {
+                    SteelPipeClips::REBOUND_LUNGE_R
+                }
+            } else if matches!(attack_id, Some(id) if id == ATK_PIPE_COMBO.id || id == ATK_PIPE_SWING.id)
+            {
+                if left_side {
+                    SteelPipeClips::REBOUND_L
+                } else {
+                    SteelPipeClips::REBOUND_R
+                }
+            } else if left_side {
+                SteelPipeClips::REBOUND_LUNGE_L
             } else {
-                SteelPipeClips::REBOUND_R
+                SteelPipeClips::REBOUND_LUNGE_R
             }
         }
         WeaponGrip::GreatKnife => {
-            if left_side {
+            if is_heavy
+                || matches!(
+                    attack_id,
+                    Some(id) if id == ATK_GREAT_KNIFE_OVERHEAD_1.id || id == ATK_GREAT_KNIFE_OVERHEAD_2.id
+                )
+            {
+                if left_side || matches!(attack_id, Some(id) if id == ATK_GREAT_KNIFE_OVERHEAD_2.id)
+                {
+                    GreatKnifeClips::REBOUND_OVERHEAD_L
+                } else {
+                    GreatKnifeClips::REBOUND_OVERHEAD_R
+                }
+            } else if left_side || matches!(attack_id, Some(id) if id == ATK_GREAT_KNIFE_SWING_2.id)
+            {
                 GreatKnifeClips::REBOUND_L
             } else {
                 GreatKnifeClips::REBOUND_R
             }
         }
         WeaponGrip::Chainsaw => {
-            if left_side {
+            if is_heavy || matches!(attack_id, Some(id) if id == ATK_CHAINSAW_THRUST.id) {
+                if left_side {
+                    ChainsawClips::REBOUND_THRUST_L
+                } else {
+                    ChainsawClips::REBOUND_THRUST_R
+                }
+            } else if left_side {
                 ChainsawClips::REBOUND_L
             } else {
                 ChainsawClips::REBOUND_R
             }
         }
         _ => ready_hold_clip_for(weapon, left_side),
+    }
+}
+
+/// Computes the exact impact-clamped melee rebound [`AnimationClip`] (`SLUS_202.28`
+/// `Chacter/m3_play.c:2879-2995` `uVar11 = 6`).
+///
+/// Computes the swing clip's absolute impact frame `swing_clip.start_frame + impact_local_frame.round()`,
+/// clamps it into `rebound.start_frame..=rebound.end_frame`, and returns `AnimationClip { end_frame: clamped_impact, ..rebound }`
+/// so playback reverses directly from the exact impact pose back to `rebound.start_frame` with zero
+/// teleport to the follow-through end frame.
+#[must_use]
+pub fn resolve_rebound_clip_from_impact(
+    weapon: WeaponGrip,
+    attack_id: Option<u32>,
+    is_heavy: bool,
+    shoulder_side: usize,
+    impact_local_frame: f32,
+) -> AnimationClip {
+    let left_side = (shoulder_side & 1) != 0;
+    let swing_clip = melee_swing_clip_for(weapon, attack_id, is_heavy, left_side);
+    let rebound = melee_rebound_clip_for(weapon, attack_id, is_heavy, shoulder_side);
+    let impact_offset = impact_local_frame.max(0.0).round() as u32;
+    let abs_impact = swing_clip.start_frame.saturating_add(impact_offset);
+    let clamped_impact = abs_impact.clamp(rebound.start_frame, rebound.end_frame);
+    AnimationClip {
+        end_frame: clamped_impact,
+        ..rebound
     }
 }
 

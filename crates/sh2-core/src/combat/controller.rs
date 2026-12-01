@@ -32,6 +32,9 @@ use super::hitboxes::{
     HYPER_SPRAY_INITIAL_SHAKES, HYPER_SPRAY_MAX_CHARGE_SECS, SHOTGUN_PELLET_COUNT,
 };
 use super::targeting::{check_guard_success, GuardState};
+use crate::animation::{
+    resolve_rebound_clip_from_impact, AnimationClip, PS2_BASE_FPS, PS2_SPEED_UNIT_30FPS,
+};
 use crate::config::{CombatInputMode, ControlOptions, PS2_HEAVY_PRESSURE_THRESHOLD_NORM};
 
 /// Current combat posture / action mode of the player.
@@ -132,6 +135,12 @@ pub struct CombatController {
     pub hyper_spray_sfx_cooldown: f32,
     /// Last active attack ID (preserved into `CombatMode::Rebound` for `request_next_attack_is_ok`).
     pub last_attack_id: Option<u32>,
+    /// Impact-clamped reverse rebound clip active during `CombatMode::Rebound`
+    /// (`SLUS_202.28` `Chacter/m3_play.c:2879-2995`).
+    pub rebound_clip: Option<AnimationClip>,
+    /// Source `sh2_attack_list` ID of the swing that triggered `CombatMode::Rebound`
+    /// (`shBattleRequestNextAttackIsOk` `0x001231a0` L1610).
+    pub rebound_source_attack_id: Option<u32>,
     /// Rounds currently loaded in firearms `[Handgun, Shotgun, Rifle, MariaRevolver]`.
     pub loaded_rounds: [u32; 4],
     /// Spare inventory rounds `[Handgun, Shotgun, Rifle, MariaRevolver]`.
@@ -228,6 +237,8 @@ impl CombatController {
             shot_discharged: false,
             hyper_spray_sfx_cooldown: 0.0,
             last_attack_id: None,
+            rebound_clip: None,
+            rebound_source_attack_id: None,
             loaded_rounds: [10, 6, 4, 10],
             spare_rounds: [30, 18, 12, 30],
             reload_transfer_frame: 21.0,
@@ -367,14 +378,17 @@ impl CombatController {
         }
     }
 
-    /// Clears any in-flight attack, buffered combo, charge timer, rapid-chain flag, and firearm
-    /// discharge latch when an action is interrupted (damage, grab, death, or weapon switch).
+    /// Clears any in-flight attack, buffered combo, charge timer, rapid-chain flag, firearm
+    /// discharge latch, and active rebound clip when an action is interrupted (damage, grab,
+    /// death, or weapon switch).
     pub fn clear_active_combat_action(&mut self) {
         self.active_attack = None;
         self.combo_requested = false;
         self.charge_timer = -1.0;
         self.handgun_rapid_chained = false;
         self.shot_discharged = false;
+        self.rebound_clip = None;
+        self.rebound_source_attack_id = None;
     }
 
     /// Returns `true` when the player's current combat posture/action locks lower-body locomotion
@@ -442,15 +456,28 @@ impl CombatController {
     }
 
     /// Transitions into `CombatMode::Rebound` on melee wall hit or Plank/Pipe standing-enemy hit
-    /// (`Chacter/m3_play.c:1348-1429`).
+    /// (`Chacter/m3_play.c:1348-1429`, `2879-2995`), clamping the paired reverse clip's `end_frame`
+    /// to the exact swing impact frame so James's arm reverses without teleporting.
     pub fn trigger_rebound(&mut self, wall_sfx: Option<u32>) {
-        self.last_attack_id = self.active_attack.map(|a| a.id);
-        self.mode = CombatMode::Rebound;
-        self.active_attack = None;
+        let impact_local_frame = self.anim_frame;
+        let attack_id = self.active_attack.map(|a| a.id);
+        let rebound_clip = resolve_rebound_clip_from_impact(
+            self.weapon,
+            attack_id,
+            self.is_heavy_attack,
+            self.shoulder_side,
+            impact_local_frame,
+        );
+        self.last_attack_id = attack_id;
+        self.rebound_source_attack_id = attack_id;
+        self.rebound_clip = Some(rebound_clip);
+        self.clip_length = rebound_clip.frame_count() as f32;
+        self.anim_speed = (rebound_clip.fps.abs() * PS2_SPEED_UNIT_30FPS / PS2_BASE_FPS).max(1.0);
         self.anim_frame = 0.0;
         self.anim_ended = false;
         self.combo_requested = false;
-        self.apply_clip_timing();
+        self.active_attack = None;
+        self.mode = CombatMode::Rebound;
         if let Some(sfx) = wall_sfx {
             self.pending_sfx = Some(sfx);
         }
@@ -960,14 +987,18 @@ impl CombatController {
             CombatMode::Rebound => {
                 // `shBattleRequestNextAttackIsOk` (`0x001231a0` L1610 / `0x00544e70` L3546):
                 // Plank/Pipe/Cleaver light attacks may buffer a combo while rebounding (`speed < 0`).
-                if action_pressed && ready_held && !self.combo_requested {
-                    if let Some(prev_id) = self.last_attack_id {
-                        if request_next_attack_is_ok(prev_id, self.anim_frame as u16, true) {
+                if action_pressed && !self.combo_requested {
+                    if let Some(source_atk_id) =
+                        self.rebound_source_attack_id.or(self.last_attack_id)
+                    {
+                        if request_next_attack_is_ok(source_atk_id, self.anim_frame as u16, true) {
                             self.combo_requested = true;
                         }
                     }
                 }
                 if self.anim_ended {
+                    self.rebound_clip = None;
+                    self.rebound_source_attack_id = None;
                     if self.combo_requested && ready_held {
                         self.combo_requested = false;
                         self.shoulder_side ^= 1;

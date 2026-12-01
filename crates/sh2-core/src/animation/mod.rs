@@ -39,9 +39,10 @@ pub use tables::{
     CharacterLocomotionClips, JamesBasicClips, JamesStageClips, MariaLocomotionClips,
 };
 pub use weapon_tables::{
-    james_weapon_anm_rel_path, james_weapon_asset_spec, resolve_player_combat_anim, ChainsawClips,
-    GreatKnifeClips, HandgunClips, HuntingRifleClips, HyperSprayClips, PlayerCombatAnimCommand,
-    ShotgunClips, SteelPipeClips, WeaponAssetSpec, WoodenPlankClips, JAMES_WEAPON_ASSET_SPECS,
+    james_weapon_anm_rel_path, james_weapon_asset_spec, melee_rebound_clip_for,
+    resolve_player_combat_anim, resolve_rebound_clip_from_impact, ChainsawClips, GreatKnifeClips,
+    HandgunClips, HuntingRifleClips, HyperSprayClips, PlayerCombatAnimCommand, ShotgunClips,
+    SteelPipeClips, WeaponAssetSpec, WoodenPlankClips, JAMES_WEAPON_ASSET_SPECS,
     MODE6_WEAPON_BLEND_DURATION_SECS,
 };
 

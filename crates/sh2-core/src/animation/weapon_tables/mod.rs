@@ -27,7 +27,8 @@ pub use clips::{
     SteelPipeClips, WoodenPlankClips,
 };
 pub use resolver::{
-    james_weapon_anm_rel_path, james_weapon_asset_spec, resolve_player_combat_anim,
+    james_weapon_anm_rel_path, james_weapon_asset_spec, melee_rebound_clip_for,
+    resolve_player_combat_anim, resolve_rebound_clip_from_impact,
 };
 
 use super::clip::{AnimationClip, AnimationStateKind, BlendMode, PS2_BASE_FPS};

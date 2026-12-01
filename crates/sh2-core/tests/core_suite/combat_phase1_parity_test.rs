@@ -17,6 +17,10 @@
 use glam::Vec3;
 use sh2_core::ai::creatures::EnemySpecies;
 use sh2_core::ai::sensory::DifficultyLevel;
+use sh2_core::animation::{
+    melee_rebound_clip_for, resolve_rebound_clip_from_impact, ChainsawClips, GreatKnifeClips,
+    SteelPipeClips, WoodenPlankClips,
+};
 use sh2_core::collision::{CollisionWorld, DynamicWall};
 use sh2_core::combat::{
     request_next_attack_is_ok, resolve_combat_clip_timing, CombatArena, CombatController,
@@ -24,8 +28,8 @@ use sh2_core::combat::{
     ATK_CHAINSAW_LIGHT, ATK_CHAINSAW_THRUST, ATK_GREAT_KNIFE_OVERHEAD_1,
     ATK_GREAT_KNIFE_OVERHEAD_2, ATK_GREAT_KNIFE_SWING_1, ATK_GREAT_KNIFE_SWING_2, ATK_HANDGUN,
     ATK_HANDGUN_STANDING, ATK_HUNTING_RIFLE, ATK_HYPER_SPRAY_1, ATK_MARIA_CLEAVER_HEAVY,
-    ATK_MARIA_CLEAVER_LIGHT, ATK_PIPE_LUNGE, ATK_PIPE_OVERHEAD, ATK_PIPE_SWING, ATK_PLANK_HEAVY,
-    ATK_PLANK_LIGHT, ATK_SHOTGUN, SE_PLANK_WALL_HIT,
+    ATK_MARIA_CLEAVER_LIGHT, ATK_PIPE_LUNGE, ATK_PIPE_OVERHEAD, ATK_PIPE_SWING, ATK_PLANK_COMBO,
+    ATK_PLANK_HEAVY, ATK_PLANK_LIGHT, ATK_SHOTGUN, SE_PLANK_WALL_HIT,
 };
 use sh2_core::{ControllerConfig, GamepadSnapshot, InputManager};
 
@@ -647,5 +651,153 @@ fn test_runtime_auto_aim_lock_and_turning() {
         arena.player_yaw > 0.1,
         "Auto-aim must smoothly turn James toward locked enemy (+yaw), got {}",
         arena.player_yaw
+    );
+}
+
+#[test]
+fn test_melee_rebound_impact_clamping_paired_clips_and_exit_combo_parity() {
+    let dt = 1.0 / 60.0;
+
+    // 1. Wooden Plank Light (`0x171` 810..=831) hit at local frame 13 -> rebounds `815..=823`
+    //    (9 frames @ `-15.0 fps`, NOT `815..=831`), returning to `Ready` when `ready_held` is true.
+    let mut ctrl = CombatController::new(false, false);
+    ctrl.equip_weapon(WeaponGrip::WoodenPlank);
+    ctrl.shoulder_side = 0;
+    ctrl.mode = CombatMode::Swing;
+    ctrl.is_heavy_attack = false;
+    ctrl.active_attack = Some(ATK_PLANK_LIGHT);
+    ctrl.anim_frame = 13.0;
+    ctrl.trigger_rebound(Some(SE_PLANK_WALL_HIT));
+
+    assert_eq!(ctrl.mode, CombatMode::Rebound);
+    assert_eq!(ctrl.rebound_source_attack_id, Some(ATK_PLANK_LIGHT.id));
+    let plank_light_rebound = ctrl
+        .rebound_clip
+        .expect("rebound_clip must be populated on trigger_rebound");
+    assert_eq!(plank_light_rebound.start_frame, 815);
+    assert_eq!(plank_light_rebound.end_frame, 823);
+    assert_eq!(plank_light_rebound.frame_count(), 9);
+    assert!((plank_light_rebound.fps - (-15.0)).abs() < 1e-4);
+    assert_eq!(ctrl.clip_length, 9.0);
+    assert!((ctrl.anim_speed - 1024.0).abs() < 1e-3);
+
+    // Advance until rebound completes while `ready_held = true` -> returns to `CombatMode::Ready`.
+    for _ in 0..60 {
+        ctrl.handle_combat_inputs(true, false, false, false, dt);
+        if ctrl.mode != CombatMode::Rebound {
+            break;
+        }
+    }
+    assert_eq!(
+        ctrl.mode,
+        CombatMode::Ready,
+        "Plank rebound must return to Ready when ready_held is true"
+    );
+    assert!(ctrl.rebound_clip.is_none());
+    assert!(ctrl.rebound_source_attack_id.is_none());
+
+    // 2. Wooden Plank Light rebound with action_pressed during rebound chains into Combo (`ATK_PLANK_COMBO`)!
+    ctrl.shoulder_side = 0;
+    ctrl.mode = CombatMode::Swing;
+    ctrl.is_heavy_attack = false;
+    ctrl.active_attack = Some(ATK_PLANK_LIGHT);
+    ctrl.anim_frame = 13.0;
+    ctrl.trigger_rebound(None);
+    // Press attack on tick 1 of rebound (`shBattleRequestNextAttackIsOk` with `is_rebounding = true`).
+    ctrl.handle_combat_inputs(true, true, true, false, dt);
+    assert!(
+        ctrl.combo_requested,
+        "Action press during Plank Light rebound must buffer combo"
+    );
+    for _ in 0..60 {
+        ctrl.handle_combat_inputs(true, false, false, false, dt);
+        if ctrl.mode != CombatMode::Rebound {
+            break;
+        }
+    }
+    assert_eq!(ctrl.mode, CombatMode::Swing);
+    assert_eq!(ctrl.shoulder_side, 1);
+    assert_eq!(
+        ctrl.active_attack.map(|a| a.id),
+        Some(ATK_PLANK_COMBO.id),
+        "Buffered combo during Plank Light rebound must chain into ATK_PLANK_COMBO"
+    );
+    assert!(ctrl.rebound_clip.is_none());
+
+    // 3. Wooden Plank Heavy (`0x17b` 876..=903) hit at frame 9 -> rebounds `876..=885` (`0x17c` Heavy rebound).
+    ctrl.shoulder_side = 0;
+    ctrl.mode = CombatMode::Swing;
+    ctrl.is_heavy_attack = true;
+    ctrl.active_attack = Some(ATK_PLANK_HEAVY);
+    ctrl.anim_frame = 9.0;
+    ctrl.trigger_rebound(None);
+    let plank_heavy_rebound = ctrl.rebound_clip.expect("plank heavy rebound clip");
+    assert_eq!(
+        plank_heavy_rebound.start_frame,
+        WoodenPlankClips::REBOUND_HEAVY_R.start_frame
+    );
+    assert_eq!(plank_heavy_rebound.start_frame, 876);
+    assert_eq!(plank_heavy_rebound.end_frame, 885);
+    assert_eq!(plank_heavy_rebound.frame_count(), 10);
+    assert!((plank_heavy_rebound.fps - (-15.0)).abs() < 1e-4);
+
+    // 4. Steel Pipe Lunge (`0x1af` 942..=971 -> `0x1b0` `REBOUND_LUNGE_R`) &
+    //    Overhead (`0x1a9` 877..=911 -> `0x1aa` `REBOUND_OVERHEAD_R`) clamp `end_frame` to impact frame.
+    let pipe_lunge = resolve_rebound_clip_from_impact(
+        WeaponGrip::SteelPipe,
+        Some(ATK_PIPE_LUNGE.id),
+        false,
+        0,
+        10.0,
+    );
+    assert_eq!(
+        pipe_lunge.start_frame,
+        SteelPipeClips::REBOUND_LUNGE_R.start_frame
+    );
+    assert_eq!(pipe_lunge.start_frame, 942);
+    assert_eq!(pipe_lunge.end_frame, 952);
+    assert!((pipe_lunge.fps - SteelPipeClips::REBOUND_LUNGE_R.fps).abs() < 1e-4);
+
+    let pipe_overhead = resolve_rebound_clip_from_impact(
+        WeaponGrip::SteelPipe,
+        Some(ATK_PIPE_OVERHEAD.id),
+        true,
+        0,
+        14.0,
+    );
+    assert_eq!(
+        pipe_overhead.start_frame,
+        SteelPipeClips::REBOUND_OVERHEAD_R.start_frame
+    );
+    assert_eq!(pipe_overhead.start_frame, 877);
+    assert_eq!(pipe_overhead.end_frame, 891);
+    assert!((pipe_overhead.fps - SteelPipeClips::REBOUND_OVERHEAD_R.fps).abs() < 1e-4);
+
+    // 5. Paired left/right Great Knife Overhead (`0x1d2`/`0x1d0`) & Chainsaw Thrust (`0x23c`/`0x23a`).
+    assert_eq!(
+        melee_rebound_clip_for(
+            WeaponGrip::GreatKnife,
+            Some(ATK_GREAT_KNIFE_OVERHEAD_1.id),
+            true,
+            0
+        ),
+        GreatKnifeClips::REBOUND_OVERHEAD_R
+    );
+    assert_eq!(
+        melee_rebound_clip_for(
+            WeaponGrip::GreatKnife,
+            Some(ATK_GREAT_KNIFE_OVERHEAD_2.id),
+            true,
+            1
+        ),
+        GreatKnifeClips::REBOUND_OVERHEAD_L
+    );
+    assert_eq!(
+        melee_rebound_clip_for(WeaponGrip::Chainsaw, Some(ATK_CHAINSAW_THRUST.id), true, 0),
+        ChainsawClips::REBOUND_THRUST_R
+    );
+    assert_eq!(
+        melee_rebound_clip_for(WeaponGrip::Chainsaw, Some(ATK_CHAINSAW_THRUST.id), true, 1),
+        ChainsawClips::REBOUND_THRUST_L
     );
 }

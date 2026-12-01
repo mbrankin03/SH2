@@ -348,10 +348,17 @@ fn sync_combat_player_animation_and_sfx(state: &mut AppState, triggered_sfx: &[u
     let mode = player.mode;
     let weapon = player.weapon;
     let active_attack_id = player.active_attack.map(|a| a.id);
+    let rebound_clip = player.rebound_clip;
+    let rebound_source_attack_id = player.rebound_source_attack_id;
     let is_heavy = player.is_heavy_attack;
     let shoulder_side = player.shoulder_side;
     let cur_anim_frame = player.anim_frame;
-    let key = (weapon, mode, active_attack_id, shoulder_side);
+    let key = (
+        weapon,
+        mode,
+        active_attack_id.or(rebound_source_attack_id),
+        shoulder_side,
+    );
     let restarted_same_action = state.last_combat_anim_key == Some(key)
         && cur_anim_frame + 1e-3 < state.last_combat_anim_frame;
     state.last_combat_anim_key = Some(key);
@@ -400,13 +407,24 @@ fn sync_combat_player_animation_and_sfx(state: &mut AppState, triggered_sfx: &[u
             state.sim_core.animation_locked = false;
         }
         _ => {
-            if let Some(cmd) = sh2_core::animation::resolve_player_combat_anim(
+            let resolve_attack_id = if mode == sh2_core::combat::CombatMode::Rebound {
+                rebound_source_attack_id.or(active_attack_id)
+            } else {
+                active_attack_id
+            };
+            if let Some(mut cmd) = sh2_core::animation::resolve_player_combat_anim(
                 weapon,
                 mode,
-                active_attack_id,
+                resolve_attack_id,
                 is_heavy,
                 shoulder_side,
             ) {
+                if mode == sh2_core::combat::CombatMode::Rebound {
+                    if let Some(clip) = rebound_clip {
+                        cmd.clip = clip;
+                        cmd.blend_mode = sh2_core::animation::BlendMode::Cut;
+                    }
+                }
                 state.sim_core.animation_locked = true;
                 if !state.active_maria {
                     let _ = state.ensure_james_anm_path(cmd.anm_rel_path);

@@ -9,7 +9,7 @@ use sh2_core::events::stageparts::MapPartVisibilityFilter;
 use crate::frustum::Frustum;
 use crate::gpu_map::GpuMap;
 use crate::mirror::PlanarMirrorSpec;
-use crate::skeletal::SkeletalPassStage;
+use crate::skeletal::{SkeletalPassStage, SortedTransparentRun, TransparentSortSlot};
 use crate::{RenderContext, SkeletalDrawItem};
 
 impl RenderContext {
@@ -37,6 +37,9 @@ impl RenderContext {
         let refl_frustum = Frustum::from_view_proj(refl_vp);
         self.queue
             .write_buffer(&self.mirror_camera_buffer, 0, bytemuck::bytes_of(&refl_cam));
+        if !skeletal_meshes.is_empty() {
+            self.prepare_skeletal_reflection_transparent_sort(skeletal_meshes, &refl_vp);
+        }
 
         let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("Stenciled Planar Mirror Pass"),
@@ -125,6 +128,7 @@ impl RenderContext {
             SkeletalPassStage::Opaque,
             SkeletalPassStage::TransparentSorted,
         ];
+        let mut sorted_runs: Vec<SortedTransparentRun> = Vec::new();
         for stage in stages {
             let want_transparent = stage != SkeletalPassStage::Opaque;
             let has_any = skeletal_meshes.iter().any(|(mesh, _, _)| {
@@ -140,8 +144,55 @@ impl RenderContext {
             for (mesh, _matrices, texture_groups) in skeletal_meshes {
                 rpass.set_bind_group(1, &mesh.bone_bind_group, &[]);
                 rpass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
-                rpass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
                 let mut current_tex: Option<u16> = None;
+
+                if want_transparent {
+                    let sorted_buf =
+                        mesh.sorted_transparent_index_buffer(TransparentSortSlot::Reflection);
+                    mesh.copy_sorted_transparent_runs(
+                        TransparentSortSlot::Reflection,
+                        &mut sorted_runs,
+                    );
+                    if let (Some(tbuf), false) = (sorted_buf, sorted_runs.is_empty()) {
+                        rpass.set_index_buffer(tbuf.slice(..), wgpu::IndexFormat::Uint32);
+                        for run in &sorted_runs {
+                            let Some(prim) = mesh.primitives.get(run.prim_idx as usize) else {
+                                continue;
+                            };
+                            if active_cull != Some(prim.backface_culling) {
+                                rpass.set_pipeline(
+                                    self.skeletal_pipeline
+                                        .select_mirror_pipeline(stage, prim.backface_culling),
+                                );
+                                active_cull = Some(prim.backface_culling);
+                            }
+                            let tex_idx = prim.texture_index;
+                            if current_tex != Some(tex_idx) {
+                                let bg = match texture_groups {
+                                    Some(groups) if (tex_idx as usize) < groups.len() => {
+                                        &groups[tex_idx as usize]
+                                    }
+                                    _ => &self.default_texture_bind_group,
+                                };
+                                rpass.set_bind_group(2, &**bg, &[]);
+                                current_tex = Some(tex_idx);
+                            }
+                            rpass.set_bind_group(
+                                3,
+                                &mesh.material_bind_group,
+                                &[prim.material_dynamic_offset],
+                            );
+                            rpass.draw_indexed(
+                                run.first_index..(run.first_index + run.index_count),
+                                0,
+                                0..1,
+                            );
+                        }
+                        continue;
+                    }
+                }
+
+                rpass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
                 for prim in &mesh.primitives {
                     if prim.is_transparent != want_transparent {
                         continue;

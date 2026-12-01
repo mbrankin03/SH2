@@ -175,11 +175,26 @@ impl GpuSkeletalPrimitive {
     }
 }
 
+/// Selects which per-mesh sorted transparent index buffer & scratch slot to populate or draw
+/// (`SH2-206`), preventing single-encoder `queue.write_buffer` clobbering between main-camera,
+/// mirror-duplicate, and planar mirror / water reflection passes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TransparentSortSlot {
+    /// Main-camera primary character draw.
+    Primary,
+    /// Main-camera planar mirror duplicate sharing the same [`GpuSkeletalMesh`].
+    MirrorDuplicate,
+    /// Stenciled planar mirror (`mirror_pass.rs`) or planar water reflection (`water_pass.rs`)
+    /// sorted against `refl_vp` with `force_full_body = true`.
+    Reflection,
+}
+
 /// Per-mesh CPU state for 4096-bucket back-to-front transparent triangle sorting (`SH2-206`).
 struct MeshTransparentSortState {
     data: TransparentSortData,
     primary_scratch: TransparentSortScratch,
     mirror_scratch: TransparentSortScratch,
+    reflection_scratch: TransparentSortScratch,
     active_prims_scratch: Vec<bool>,
 }
 
@@ -193,6 +208,10 @@ pub struct GpuSkeletalMesh {
     /// Secondary dynamic sorted transparent index buffer for planar mirror duplicates sharing this
     /// mesh in the same frame.
     pub mirror_transparent_index_buffer: Option<wgpu::Buffer>,
+    /// Dedicated dynamic sorted transparent index buffer for stenciled planar mirror
+    /// (`mirror_pass.rs`) and planar water reflection (`water_pass.rs`) passes sorted against
+    /// `refl_vp` (`SH2-206`).
+    pub reflection_transparent_index_buffer: Option<wgpu::Buffer>,
     transparent_sort: Mutex<MeshTransparentSortState>,
     pub bone_buffer: wgpu::Buffer,
     pub bone_bind_group: wgpu::BindGroup,
@@ -305,26 +324,35 @@ impl GpuSkeletalMesh {
             });
         }
 
-        let (transparent_index_buffer, mirror_transparent_index_buffer) =
-            if !transparent_sort_data.is_empty() {
-                let byte_size =
-                    (transparent_sort_data.max_index_count() * std::mem::size_of::<u32>()) as u64;
-                let primary_buf = device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("Skeletal Transparent Sorted Index Buffer"),
-                    size: byte_size,
-                    usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                });
-                let mirror_buf = device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("Skeletal Mirror Transparent Sorted Index Buffer"),
-                    size: byte_size,
-                    usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                });
-                (Some(primary_buf), Some(mirror_buf))
-            } else {
-                (None, None)
-            };
+        let (
+            transparent_index_buffer,
+            mirror_transparent_index_buffer,
+            reflection_transparent_index_buffer,
+        ) = if !transparent_sort_data.is_empty() {
+            let byte_size =
+                (transparent_sort_data.max_index_count() * std::mem::size_of::<u32>()) as u64;
+            let primary_buf = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("Skeletal Transparent Sorted Index Buffer"),
+                size: byte_size,
+                usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            let mirror_buf = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("Skeletal Mirror Transparent Sorted Index Buffer"),
+                size: byte_size,
+                usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            let reflection_buf = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("Skeletal Reflection Transparent Sorted Index Buffer"),
+                size: byte_size,
+                usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            (Some(primary_buf), Some(mirror_buf), Some(reflection_buf))
+        } else {
+            (None, None, None)
+        };
 
         let vertex_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("Skeletal Mesh Vertex Buffer"),
@@ -397,10 +425,12 @@ impl GpuSkeletalMesh {
             index_buffer,
             transparent_index_buffer,
             mirror_transparent_index_buffer,
+            reflection_transparent_index_buffer,
             transparent_sort: Mutex::new(MeshTransparentSortState {
                 data: transparent_sort_data,
                 primary_scratch: TransparentSortScratch::default(),
                 mirror_scratch: TransparentSortScratch::default(),
+                reflection_scratch: TransparentSortScratch::default(),
                 active_prims_scratch: Vec::new(),
             }),
             bone_buffer,
@@ -488,24 +518,31 @@ impl GpuSkeletalMesh {
         }
     }
 
+    /// Returns the dynamic sorted transparent GPU index buffer for `slot`.
+    #[inline]
+    pub fn sorted_transparent_index_buffer(
+        &self,
+        slot: TransparentSortSlot,
+    ) -> Option<&wgpu::Buffer> {
+        match slot {
+            TransparentSortSlot::Primary => self.transparent_index_buffer.as_ref(),
+            TransparentSortSlot::MirrorDuplicate => self.mirror_transparent_index_buffer.as_ref(),
+            TransparentSortSlot::Reflection => self.reflection_transparent_index_buffer.as_ref(),
+        }
+    }
+
     /// Runs the 1:1 PS2/PC 4096-bucket back-to-front Ordering Table sort (`SLUS_202.28`
     /// `0x0012a790` / `sh2pc.exe` `0x005041c0` + `0x00504310`) over all active transparent
-    /// triangles and uploads the sorted GPU index buffer for either the primary character or its
-    /// planar mirror duplicate (`SH2-206`).
+    /// triangles and uploads the sorted GPU index buffer for `slot` (`SH2-206`).
     pub fn sort_and_upload_transparent_indices(
         &self,
         queue: &wgpu::Queue,
         skin_matrices: &[[[f32; 4]; 4]],
         view_proj: &glam::Mat4,
-        is_mirror_duplicate: bool,
+        slot: TransparentSortSlot,
         force_full_body: bool,
     ) {
-        let target_buf = if is_mirror_duplicate {
-            self.mirror_transparent_index_buffer.as_ref()
-        } else {
-            self.transparent_index_buffer.as_ref()
-        };
-        let Some(buf) = target_buf else {
+        let Some(buf) = self.sorted_transparent_index_buffer(slot) else {
             return;
         };
         let Ok(mut state) = self.transparent_sort.lock() else {
@@ -518,14 +555,15 @@ impl GpuSkeletalMesh {
             ref data,
             ref mut primary_scratch,
             ref mut mirror_scratch,
+            ref mut reflection_scratch,
             ref mut active_prims_scratch,
         } = *state;
         active_prims_scratch.clear();
         active_prims_scratch.extend(self.primitives.iter().map(|p| p.is_active));
-        let scratch = if is_mirror_duplicate {
-            mirror_scratch
-        } else {
-            primary_scratch
+        let scratch = match slot {
+            TransparentSortSlot::Primary => primary_scratch,
+            TransparentSortSlot::MirrorDuplicate => mirror_scratch,
+            TransparentSortSlot::Reflection => reflection_scratch,
         };
         sort_transparent_triangles(
             data,
@@ -541,18 +579,19 @@ impl GpuSkeletalMesh {
         }
     }
 
-    /// Copies the latest back-to-front sorted draw runs into `out_runs` for zero-lock pass encoding.
+    /// Copies the latest back-to-front sorted draw runs for `slot` into `out_runs` for zero-lock
+    /// pass encoding.
     pub fn copy_sorted_transparent_runs(
         &self,
-        is_mirror_duplicate: bool,
+        slot: TransparentSortSlot,
         out_runs: &mut Vec<SortedTransparentRun>,
     ) {
         out_runs.clear();
         if let Ok(state) = self.transparent_sort.lock() {
-            let scratch = if is_mirror_duplicate {
-                &state.mirror_scratch
-            } else {
-                &state.primary_scratch
+            let scratch = match slot {
+                TransparentSortSlot::Primary => &state.primary_scratch,
+                TransparentSortSlot::MirrorDuplicate => &state.mirror_scratch,
+                TransparentSortSlot::Reflection => &state.reflection_scratch,
             };
             out_runs.extend_from_slice(&scratch.sorted_runs);
         }

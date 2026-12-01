@@ -1,8 +1,9 @@
 //! WGSL GPU Linear Blend Skinning (LBS), PS2/PC per-primitive material shading,
-//! `material_type == 4` specular gloss masking, and two-pass hair transparency shader (`SH2-37`).
+//! `material_type == 4` specular gloss masking, and 1:1 PS2/PC 4096-bucket back-to-front sorted
+//! hair transparency shader (`SH2-37`, `SH2-206`).
 
 /// Complete WGSL source for skeletal character rendering (`vs_main`, `fs_opaque`,
-/// `fs_transparent_core`, and `fs_transparent_fringe`).
+/// `fs_transparent_sorted`, and `fs_transparent_sorted_fogged`).
 pub const WGSL_SKINNING_SHADER: &str = r#"
 struct CameraUniforms {
     view_proj: mat4x4<f32>,

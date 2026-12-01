@@ -4,7 +4,7 @@ use crate::light::{
     CharacterLightPool, CharacterLightType, SpotlightUniforms, CHARACTER_POOL_LINEAR_SCALE,
     MODEL3_LIGHT_ENV_RADIUS_MM,
 };
-use crate::skeletal::{SkeletalPassStage, SortedTransparentRun};
+use crate::skeletal::{SkeletalPassStage, SortedTransparentRun, TransparentSortSlot};
 use crate::{RenderContext, SkeletalDrawItem};
 
 /// Evaluates `Model3UpdateLightEnv` (`SLUS_202.28` `0x00128e00`) for a single skeletal character
@@ -141,12 +141,37 @@ impl RenderContext {
             let is_mirror_duplicate = skeletal_meshes[..i]
                 .iter()
                 .any(|(prev_mesh, _, _)| std::ptr::eq(*prev_mesh, *mesh));
+            let slot = if is_mirror_duplicate {
+                TransparentSortSlot::MirrorDuplicate
+            } else {
+                TransparentSortSlot::Primary
+            };
             mesh.sort_and_upload_transparent_indices(
                 &self.queue,
                 matrices,
                 view_proj,
+                slot,
                 is_mirror_duplicate,
-                is_mirror_duplicate,
+            );
+        }
+    }
+
+    /// Runs the 1:1 4096-bucket back-to-front Ordering Table sort against a planar mirror or water
+    /// reflection camera `refl_vp` (`force_full_body = true`), uploading into each mesh's dedicated
+    /// [`TransparentSortSlot::Reflection`] buffer so the main-camera sorted index buffer is never
+    /// clobbered within the same `CommandEncoder` (`SH2-206`).
+    pub(super) fn prepare_skeletal_reflection_transparent_sort(
+        &self,
+        skeletal_meshes: &[SkeletalDrawItem<'_>],
+        refl_vp: &glam::Mat4,
+    ) {
+        for (mesh, matrices, _) in skeletal_meshes {
+            mesh.sort_and_upload_transparent_indices(
+                &self.queue,
+                matrices,
+                refl_vp,
+                TransparentSortSlot::Reflection,
+                true,
             );
         }
     }
@@ -302,12 +327,15 @@ impl RenderContext {
                 let use_flipped_cull = is_mirror_duplicate ^ invert_winding;
 
                 if want_transparent {
-                    let sorted_buf = if is_mirror_duplicate {
-                        mesh.mirror_transparent_index_buffer.as_ref()
+                    let sort_slot = if invert_winding {
+                        TransparentSortSlot::Reflection
+                    } else if is_mirror_duplicate {
+                        TransparentSortSlot::MirrorDuplicate
                     } else {
-                        mesh.transparent_index_buffer.as_ref()
+                        TransparentSortSlot::Primary
                     };
-                    mesh.copy_sorted_transparent_runs(is_mirror_duplicate, &mut sorted_runs);
+                    let sorted_buf = mesh.sorted_transparent_index_buffer(sort_slot);
+                    mesh.copy_sorted_transparent_runs(sort_slot, &mut sorted_runs);
                     if let (Some(tbuf), false) = (sorted_buf, sorted_runs.is_empty()) {
                         rpass.set_index_buffer(tbuf.slice(..), wgpu::IndexFormat::Uint32);
                         for run in &sorted_runs {

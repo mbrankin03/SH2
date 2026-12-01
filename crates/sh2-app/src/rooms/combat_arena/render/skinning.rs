@@ -39,6 +39,7 @@ pub(super) fn evaluate_player_skinning(
     player_pos: glam::Vec3,
     player_yaw: f32,
 ) {
+    state.combat_arena.player_bone_pose = sh2_core::combat::PlayerCombatBonePose::default();
     let grappling_enemy_id =
         if !state.active_maria && state.active_test_room == TestRoomKind::CombatArena {
             state

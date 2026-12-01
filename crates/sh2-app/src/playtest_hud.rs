@@ -4,11 +4,20 @@
 //! compact GPU texture surface (zero VRAM allocated while disabled), and blits the corner HUD
 //! via `SurfaceBlitter` without touching `menu_rasterizer` or vanilla presentation.
 
+use std::time::{Duration, Instant};
+
 use crate::state::AppState;
 use sh2_core::modern_camera::GameplayCameraMode;
 use sh2_core::room_loader::stage_room_descriptor;
-use sh2_debug::{PlaytestCameraMode, PlaytestOverlaySnapshot};
+use sh2_debug::{PlaytestCameraMode, PlaytestFramePhasesMs, PlaytestOverlaySnapshot};
 use sh2_ui::TextRasterizer;
+
+/// Minimum interval between Playtest Debug Overlay CPU re-rasterization + GPU texture uploads
+/// (`80 ms` ≈ `12.5 Hz`), eliminating per-frame CPU text layout & PCIe upload churn (`SH2-225`).
+const PLAYTEST_HUD_REFRESH_INTERVAL: Duration = Duration::from_millis(80);
+
+/// Exponential moving average smoothing factor for per-phase frame-time telemetry (`SH2-225`).
+const PHASE_EMA_ALPHA: f32 = 0.1;
 
 /// Live atmospheric fog telemetry recorded during `update_atmosphere_and_fog` each frame.
 #[derive(Debug, Clone, Copy, Default)]
@@ -19,6 +28,66 @@ pub(crate) struct ActiveFogTelemetry {
     pub fog_near_mm: f32,
     /// Effective depth-fog far plane distance in PS2 millimeters (mm).
     pub fog_far_mm: f32,
+}
+
+/// EMA-smoothed per-phase frame-time breakdown recorded each frame in `frame.rs` (`SH2-225`).
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct FramePhaseTelemetry {
+    pub sim_ms: f32,
+    pub encode_3d_ms: f32,
+    pub hud_ui_ms: f32,
+    pub submit_present_ms: f32,
+    initialized: bool,
+}
+
+impl FramePhaseTelemetry {
+    /// Updates the EMA-smoothed phase timings with a single frame's measurements (ms).
+    pub(crate) fn record_sample(
+        &mut self,
+        sim_ms: f32,
+        encode_3d_ms: f32,
+        hud_ui_ms: f32,
+        submit_present_ms: f32,
+    ) {
+        if !self.initialized {
+            self.sim_ms = sim_ms;
+            self.encode_3d_ms = encode_3d_ms;
+            self.hud_ui_ms = hud_ui_ms;
+            self.submit_present_ms = submit_present_ms;
+            self.initialized = true;
+            return;
+        }
+        let a = PHASE_EMA_ALPHA;
+        let b = 1.0 - a;
+        self.sim_ms = self.sim_ms * b + sim_ms * a;
+        self.encode_3d_ms = self.encode_3d_ms * b + encode_3d_ms * a;
+        self.hud_ui_ms = self.hud_ui_ms * b + hud_ui_ms * a;
+        self.submit_present_ms = self.submit_present_ms * b + submit_present_ms * a;
+    }
+
+    /// Returns a pure [`PlaytestFramePhasesMs`] snapshot for the F3 Playtest Debug Overlay.
+    #[must_use]
+    pub(crate) fn snapshot(&self) -> PlaytestFramePhasesMs {
+        PlaytestFramePhasesMs {
+            sim_ms: self.sim_ms,
+            encode_3d_ms: self.encode_3d_ms,
+            hud_ui_ms: self.hud_ui_ms,
+            submit_present_ms: self.submit_present_ms,
+        }
+    }
+}
+
+/// Formats a [`wgpu::PresentMode`] into a compact ASCII label for the F3 Playtest HUD (`SH2-225`).
+#[must_use]
+pub(crate) fn present_mode_label(mode: wgpu::PresentMode) -> &'static str {
+    match mode {
+        wgpu::PresentMode::AutoVsync => "AutoVsync",
+        wgpu::PresentMode::AutoNoVsync => "AutoNoVsync",
+        wgpu::PresentMode::Fifo => "Fifo",
+        wgpu::PresentMode::FifoRelaxed => "FifoRelaxed",
+        wgpu::PresentMode::Immediate => "Immediate",
+        wgpu::PresentMode::Mailbox => "Mailbox",
+    }
 }
 
 /// Lazily-allocated compact GPU surface for the Playtest Debug Overlay (0 bytes VRAM when off).
@@ -32,6 +101,8 @@ pub(crate) struct PlaytestOverlaySurface {
     pub rasterizer: TextRasterizer,
     pub texture: wgpu::Texture,
     pub bind_group: wgpu::BindGroup,
+    /// Timestamp of the last CPU rasterization + GPU upload (`SH2-225` 10-15 Hz throttle).
+    pub last_refresh: Option<Instant>,
 }
 
 impl PlaytestOverlaySurface {
@@ -66,6 +137,7 @@ impl PlaytestOverlaySurface {
             rasterizer,
             texture,
             bind_group,
+            last_refresh: None,
         }
     }
 }
@@ -183,10 +255,15 @@ pub(crate) fn build_playtest_snapshot(state: &AppState) -> PlaytestOverlaySnapsh
         bgm_track: state.bgm_manager.loaded_rel_path.map(str::to_string),
         playing_ambient_se_ids: playing_se,
         frame_time_ms: state.frame_pacer.ema_frame_time_ms,
+        frame_phases_ms: state.frame_phase_telemetry.snapshot(),
+        present_mode: present_mode_label(state.surface_config.present_mode).to_string(),
     }
 }
 
 /// Renders the compact Playtest Debug Overlay in the top-left corner if enabled; no-op when off.
+///
+/// Throttles CPU snapshot formatting, rasterization, and GPU texture uploads to ~12.5 Hz
+/// (`PLAYTEST_HUD_REFRESH_INTERVAL`) while blitting the cached GPU texture every frame (`SH2-225`).
 pub(crate) fn render_playtest_overlay_if_enabled(
     state: &mut AppState,
     encoder: &mut wgpu::CommandEncoder,
@@ -196,50 +273,66 @@ pub(crate) fn render_playtest_overlay_if_enabled(
         return;
     }
 
-    let snapshot = build_playtest_snapshot(state);
-    let lines = snapshot.format_lines();
-    let (measured_w, measured_h) = sh2_ui::measure_playtest_overlay(&lines, 1);
-    let req_w = (measured_w as u32).max(1);
-    let req_h = (measured_h as u32).max(1);
-
-    let needs_alloc = match state.playtest_overlay_surface.as_ref() {
-        None => Some((req_w, req_h)),
-        Some(existing) if existing.width < req_w || existing.height < req_h => {
-            Some((existing.width.max(req_w), existing.height.max(req_h)))
-        }
-        Some(_) => None,
+    let now = Instant::now();
+    let needs_refresh = match state.playtest_overlay_surface.as_ref() {
+        None => true,
+        Some(surf) => surf
+            .last_refresh
+            .is_none_or(|t| now.duration_since(t) >= PLAYTEST_HUD_REFRESH_INTERVAL),
     };
-    if let Some((new_w, new_h)) = needs_alloc {
-        state.playtest_overlay_surface = Some(PlaytestOverlaySurface::new(state, new_w, new_h));
+
+    if needs_refresh {
+        let snapshot = build_playtest_snapshot(state);
+        let lines = snapshot.format_lines();
+        let (measured_w, measured_h) = sh2_ui::measure_playtest_overlay(&lines, 1);
+        let req_w = (measured_w as u32).max(1);
+        let req_h = (measured_h as u32).max(1);
+
+        let needs_alloc = match state.playtest_overlay_surface.as_ref() {
+            None => Some((req_w, req_h)),
+            Some(existing) if existing.width < req_w || existing.height < req_h => {
+                Some((existing.width.max(req_w), existing.height.max(req_h)))
+            }
+            Some(_) => None,
+        };
+        if let Some((new_w, new_h)) = needs_alloc {
+            state.playtest_overlay_surface = Some(PlaytestOverlaySurface::new(state, new_w, new_h));
+        }
+
+        if let Some(ref mut surf) = state.playtest_overlay_surface {
+            let canvas_w = surf.width;
+            let canvas_h = surf.height;
+            surf.rasterizer.clear();
+            let _rect = sh2_ui::draw_playtest_overlay_at(&snapshot, 0, 0, 1, &mut surf.rasterizer);
+
+            state.render_ctx.queue.write_texture(
+                wgpu::ImageCopyTexture {
+                    texture: &surf.texture,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                &surf.rasterizer.pixels,
+                wgpu::ImageDataLayout {
+                    offset: 0,
+                    bytes_per_row: Some(4 * canvas_w),
+                    rows_per_image: Some(canvas_h),
+                },
+                wgpu::Extent3d {
+                    width: canvas_w,
+                    height: canvas_h,
+                    depth_or_array_layers: 1,
+                },
+            );
+            surf.last_refresh = Some(now);
+        }
     }
 
-    let Some(ref mut surf) = state.playtest_overlay_surface else {
+    let Some(ref surf) = state.playtest_overlay_surface else {
         return;
     };
     let canvas_w = surf.width;
     let canvas_h = surf.height;
-    surf.rasterizer.clear();
-    let _rect = sh2_ui::draw_playtest_overlay_at(&snapshot, 0, 0, 1, &mut surf.rasterizer);
-
-    state.render_ctx.queue.write_texture(
-        wgpu::ImageCopyTexture {
-            texture: &surf.texture,
-            mip_level: 0,
-            origin: wgpu::Origin3d::ZERO,
-            aspect: wgpu::TextureAspect::All,
-        },
-        &surf.rasterizer.pixels,
-        wgpu::ImageDataLayout {
-            offset: 0,
-            bytes_per_row: Some(4 * canvas_w),
-            rows_per_image: Some(canvas_h),
-        },
-        wgpu::Extent3d {
-            width: canvas_w,
-            height: canvas_h,
-            depth_or_array_layers: 1,
-        },
-    );
 
     let win_w = state.surface_config.width.max(1) as f32;
     let win_h = state.surface_config.height.max(1) as f32;

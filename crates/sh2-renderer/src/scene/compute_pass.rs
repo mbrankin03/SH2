@@ -147,13 +147,21 @@ impl RenderContext {
                 cpass.dispatch_workgroups(workgroups_x, workgroups_y, 1);
             }
 
-            // Copy finished LDR output into `prev_frame_texture` for next frame's
-            // `sh2gfw_Filter_Retain` (`0x00179b10`) / `sh2gfw_Filter_Blur` (`0x00177440`),
-            // unless `POST_FLAG_FILTER_RETAIN` pause-freeze is active.
-            if !self
+            // Copy finished LDR output into `prev_frame_texture` only when temporal feedback is
+            // active (`sh2gfw_Filter_Blur` `0x00177440` with `motion_blur_strength > 0.001`), or
+            // once on the transition into `POST_FLAG_FILTER_RETAIN` (`sh2gfw_Filter_Retain`
+            // `0x00179b10`) to avoid an unconditional full-resolution GPU copy every frame (`SH2-225`).
+            let retain_frozen = self
                 .filter_retain_frozen
-                .load(std::sync::atomic::Ordering::Relaxed)
-            {
+                .load(std::sync::atomic::Ordering::Relaxed);
+            let should_copy_prev_frame = if retain_frozen {
+                self.prev_frame_retain_capture_pending
+                    .swap(false, std::sync::atomic::Ordering::Relaxed)
+            } else {
+                self.prev_frame_motion_blur_active
+                    .load(std::sync::atomic::Ordering::Relaxed)
+            };
+            if should_copy_prev_frame {
                 encoder.copy_texture_to_texture(
                     wgpu::ImageCopyTexture {
                         texture: &self.ldr_output_texture,

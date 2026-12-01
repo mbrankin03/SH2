@@ -101,6 +101,19 @@ impl PlaytestOverlayState {
     }
 }
 
+/// Smoothed (EMA) per-phase CPU and presentation frame-time breakdown in milliseconds (`SH2-225`).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct PlaytestFramePhasesMs {
+    /// Simulation, input, async-loader polling, and room/menu sync time (ms).
+    pub sim_ms: f32,
+    /// 3D scene / FMV command encoding and post-process uniform preparation time (ms).
+    pub encode_3d_ms: f32,
+    /// 2D HUD, subtitle, menu, and Playtest overlay rasterization + upload time (ms).
+    pub hud_ui_ms: f32,
+    /// Swapchain acquire (`get_current_texture`), `queue.submit`, and `present` time (ms).
+    pub submit_present_ms: f32,
+}
+
 /// Immutable per-frame telemetry snapshot consumed by the Playtest Debug Overlay renderer.
 ///
 /// All world coordinates and fog distances are in canonical **PS2 millimeters (mm)**, yaw is in
@@ -142,6 +155,10 @@ pub struct PlaytestOverlaySnapshot {
     pub playing_ambient_se_ids: Vec<u32>,
     /// Smoothed frame time in milliseconds (ms) from `FramePacer::ema_frame_time_ms`.
     pub frame_time_ms: f32,
+    /// Smoothed per-phase frame-time breakdown (sim, 3D encode, HUD/UI upload, submit + present ms).
+    pub frame_phases_ms: PlaytestFramePhasesMs,
+    /// Active swapchain `wgpu::PresentMode` label (e.g. `"AutoNoVsync"`, `"AutoVsync"`, `"Fifo"`).
+    pub present_mode: String,
 }
 
 impl PlaytestOverlaySnapshot {
@@ -162,7 +179,7 @@ impl PlaytestOverlaySnapshot {
     /// rasterizer never drops glyphs.
     #[must_use]
     pub fn format_lines(&self) -> Vec<PlaytestOverlayLine> {
-        let mut lines = Vec::with_capacity(7);
+        let mut lines = Vec::with_capacity(8);
 
         let frame_ms = if self.frame_time_ms.is_finite() && self.frame_time_ms >= 0.0 {
             self.frame_time_ms
@@ -274,6 +291,24 @@ impl PlaytestOverlaySnapshot {
             ),
         });
 
+        let sanitize_ms = |v: f32| if v.is_finite() && v >= 0.0 { v } else { 0.0 };
+        let sim_ms = sanitize_ms(self.frame_phases_ms.sim_ms);
+        let enc_ms = sanitize_ms(self.frame_phases_ms.encode_3d_ms);
+        let hud_ms = sanitize_ms(self.frame_phases_ms.hud_ui_ms);
+        let pres_ms = sanitize_ms(self.frame_phases_ms.submit_present_ms);
+        let pm_clean = sanitize_ascii(&self.present_mode);
+        let pm_label = if pm_clean.is_empty() {
+            "Unknown"
+        } else {
+            &pm_clean
+        };
+        lines.push(PlaytestOverlayLine {
+            tone: PlaytestLineTone::Header,
+            text: format!(
+                "PERF: sim {sim_ms:.2} | 3D {enc_ms:.2} | HUD {hud_ms:.2} | pres {pres_ms:.2} ms | {pm_label}"
+            ),
+        });
+
         lines
     }
 }
@@ -333,6 +368,13 @@ mod tests {
             bgm_track: Some("sound/adx/bgm_101.aix".to_string()),
             playing_ambient_se_ids: vec![0x3E80, 0x4268],
             frame_time_ms: 16.666_668,
+            frame_phases_ms: PlaytestFramePhasesMs {
+                sim_ms: 0.42,
+                encode_3d_ms: 1.15,
+                hud_ui_ms: 0.08,
+                submit_present_ms: 0.25,
+            },
+            present_mode: "AutoNoVsync".to_string(),
         }
     }
 
@@ -359,7 +401,7 @@ mod tests {
         assert!((snap.fps() - 60.0).abs() < 0.1);
 
         let lines = snap.format_lines();
-        assert_eq!(lines.len(), 7);
+        assert_eq!(lines.len(), 8);
         assert!(lines[0].text.contains("PLAYTEST DEBUG [F3]"));
         assert!(lines[0].text.contains("FPS:  60.0 (16.7ms)"));
         assert_eq!(
@@ -382,6 +424,10 @@ mod tests {
         assert_eq!(
             lines[6].text,
             "AUD: BGM p04 bgm_101.aix | SE: 0x3E80, 0x4268"
+        );
+        assert_eq!(
+            lines[7].text,
+            "PERF: sim 0.42 | 3D 1.15 | HUD 0.08 | pres 0.25 ms | AutoNoVsync"
         );
 
         // Verify all characters are printable ASCII (0x20..=0x7E)
@@ -414,6 +460,8 @@ mod tests {
             bgm_track: None,
             playing_ambient_se_ids: Vec::new(),
             frame_time_ms: 0.0,
+            frame_phases_ms: PlaytestFramePhasesMs::default(),
+            present_mode: String::new(),
         };
 
         assert_eq!(snap.fps(), 0.0);

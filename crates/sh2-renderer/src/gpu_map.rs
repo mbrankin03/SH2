@@ -207,6 +207,28 @@ pub struct GpuMap {
 }
 
 impl GpuMap {
+    /// Creates an empty placeholder [`GpuMap`] with zero GPU buffers or draw batches (`SH2-225`).
+    ///
+    /// Used when ownership of an outdoor stage's initial tile is transferred into
+    /// [`crate::GpuOutdoorTilePool`] so `AppState` no longer pins the tile in VRAM after eviction.
+    #[must_use]
+    pub fn empty() -> Self {
+        Self {
+            vertex_buffer: None,
+            index_buffer: None,
+            batches: Vec::new(),
+            opaque_range: 0..0,
+            decal_range: 0..0,
+            transparent_range: 0..0,
+            material_count: 0,
+            base_room_id: 0,
+            visibility_filter: None,
+            bounds_min: [0.0; 3],
+            bounds_max: [0.0; 3],
+            total_gpu_bytes: 0,
+        }
+    }
+
     /// Extracts the numeric base room / outdoor tile ID from a `.map` stem or path
     /// (e.g. `"ob01"` -> `1`, `"bg/cb/cb29.map"` -> `29`, `"ap104"` -> `104`, or `0` when no
     /// trailing digits exist).

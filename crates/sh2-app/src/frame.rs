@@ -97,6 +97,11 @@ pub(crate) fn redraw_frame(state: &mut AppState) {
     );
 
     // 6. Dispatch 3D scene or video pass into a single unified per-frame CommandEncoder (`SH2-182`)
+    #[cfg(feature = "dev-tools")]
+    let (t_encode_3d_start, sim_ms) = {
+        let t = Instant::now();
+        (t, t.duration_since(now).as_secs_f32() * 1000.0)
+    };
     state.frame_encoder = Some(state.render_ctx.device.create_command_encoder(
         &wgpu::CommandEncoderDescriptor {
             label: Some("Unified Frame Command Encoder"),
@@ -163,7 +168,20 @@ pub(crate) fn redraw_frame(state: &mut AppState) {
     );
 
     // 8. Present to window surface swapchain
-    present_to_surface(state, is_in_game);
+    #[cfg(feature = "dev-tools")]
+    let encode_3d_ms = t_encode_3d_start.elapsed().as_secs_f32() * 1000.0;
+    let present_timings = present_to_surface(state, is_in_game);
+    #[cfg(feature = "dev-tools")]
+    if let Some((hud_ui_ms, submit_present_ms)) = present_timings {
+        state.frame_phase_telemetry.record_sample(
+            sim_ms,
+            encode_3d_ms,
+            hud_ui_ms,
+            submit_present_ms,
+        );
+    }
+    #[cfg(not(feature = "dev-tools"))]
+    let _ = present_timings;
 
     // 9. Enforce zero-jitter frame rate cap (30 / 60 / 120 / 144 / 240 FPS / Uncapped VRR)
     state.frame_pacer.wait_for_deadline();
@@ -554,7 +572,8 @@ fn load_test_room_into_state(state: &mut AppState, new_room: TestRoomKind) {
     }
 }
 
-fn present_to_surface(state: &mut AppState, is_in_game: bool) {
+fn present_to_surface(state: &mut AppState, is_in_game: bool) -> Option<(f32, f32)> {
+    let t_acquire_start = Instant::now();
     let surface_texture = match state.surface.get_current_texture() {
         Ok(frame) => frame,
         Err(wgpu::SurfaceError::Outdated) => {
@@ -562,14 +581,16 @@ fn present_to_surface(state: &mut AppState, is_in_game: bool) {
             state
                 .surface
                 .configure(&state.render_ctx.device, &state.surface_config);
-            return;
+            return None;
         }
         Err(e) => {
             state.frame_encoder = None;
             tracing::error!("Surface error: {:?}", e);
-            return;
+            return None;
         }
     };
+    let t_hud_start = Instant::now();
+    let acquire_ms = t_hud_start.duration_since(t_acquire_start).as_secs_f32() * 1000.0;
 
     let surface_view = surface_texture
         .texture
@@ -715,11 +736,15 @@ fn present_to_surface(state: &mut AppState, is_in_game: bool) {
         render_title_menu_overlay(state, &mut encoder, &surface_view);
     }
 
+    let t_submit_start = Instant::now();
+    let hud_ui_ms = t_submit_start.duration_since(t_hud_start).as_secs_f32() * 1000.0;
     state
         .render_ctx
         .queue
         .submit(std::iter::once(encoder.finish()));
     surface_texture.present();
+    let submit_present_ms = acquire_ms + t_submit_start.elapsed().as_secs_f32() * 1000.0;
+    Some((hud_ui_ms, submit_present_ms))
 }
 
 fn render_title_menu_overlay(

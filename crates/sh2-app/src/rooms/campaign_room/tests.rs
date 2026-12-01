@@ -2624,12 +2624,26 @@ fn test_sh2_210_pause_and_map_close_preserve_resident_npcs_and_town_east_props()
         expected_prop_count, 72,
         "Stage 5 Town East first-playthrough must expose 72 active Model_List props"
     );
+    let expected_unique_kinds = town_east_props
+        .iter()
+        .map(|p| p.kind)
+        .collect::<std::collections::HashSet<_>>()
+        .len();
+    assert!(
+        expected_unique_kinds < expected_prop_count,
+        "Town East has repeated prop kinds that must share VRAM assets (SH2-225)"
+    );
     let mut prop_cache = CampaignStagePropCache::new();
     assert!(
         prop_cache.sync_active_props(&ctx, &town_east_props, WorldTextureQuality::OriginalPs2),
         "first Town East prop sync must report performed_sync_load == true"
     );
-    assert_eq!(prop_cache.resident_asset_count(), expected_prop_count);
+    assert_eq!(prop_cache.resident_asset_count(), expected_unique_kinds);
+    let expected_loaded_instances = prop_cache.resident_instance_count();
+    assert!(
+        expected_loaded_instances > expected_unique_kinds,
+        "multiple prop instances must share a single resident chara_kind asset"
+    );
     assert!(
         !prop_cache.sync_active_props(&ctx, &town_east_props, WorldTextureQuality::OriginalPs2),
         "steady-state Town East prop sync must report performed_sync_load == false"
@@ -2675,7 +2689,11 @@ fn test_sh2_210_pause_and_map_close_preserve_resident_npcs_and_town_east_props()
         Some(clock_before_pause),
         "NPC anim_clock must neither be wiped nor advance while paused"
     );
-    assert_eq!(prop_cache.resident_asset_count(), expected_prop_count);
+    assert_eq!(prop_cache.resident_asset_count(), expected_unique_kinds);
+    assert_eq!(
+        prop_cache.resident_instance_count(),
+        expected_loaded_instances
+    );
 
     // 4. Simulate unpausing / closing Map (`is_paused = false`):
     //    orchestrator resumes stepping, and syncing caches triggers zero `Entry::Vacant` reloads.
@@ -2710,7 +2728,11 @@ fn test_sh2_210_pause_and_map_close_preserve_resident_npcs_and_town_east_props()
         "unpausing / closing Map must not reload any resident Town East props"
     );
     assert_eq!(npc_cache.resident_asset_count(), 1);
-    assert_eq!(prop_cache.resident_asset_count(), expected_prop_count);
+    assert_eq!(prop_cache.resident_asset_count(), expected_unique_kinds);
+    assert_eq!(
+        prop_cache.resident_instance_count(),
+        expected_loaded_instances
+    );
     assert_eq!(
         npc_cache.anim_clock(CampaignNpcKind::Angela),
         Some(clock_before_pause),

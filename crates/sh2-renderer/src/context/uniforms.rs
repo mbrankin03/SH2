@@ -438,8 +438,20 @@ impl RenderContext {
     /// on the authentic 30 Hz PS2 cadence (framerate-independent at 120/240/unlimited Hz).
     pub fn update_post(&self, uniforms: &post::PostUniforms) {
         let retain_frozen = (uniforms.flags & post::POST_FLAG_FILTER_RETAIN) != 0;
-        self.filter_retain_frozen
-            .store(retain_frozen, std::sync::atomic::Ordering::Relaxed);
+        let was_retain_frozen = self
+            .filter_retain_frozen
+            .swap(retain_frozen, std::sync::atomic::Ordering::Relaxed);
+        self.prev_frame_motion_blur_active.store(
+            uniforms.motion_blur_strength > 0.001,
+            std::sync::atomic::Ordering::Relaxed,
+        );
+        if retain_frozen && !was_retain_frozen {
+            self.prev_frame_retain_capture_pending
+                .store(true, std::sync::atomic::Ordering::Relaxed);
+        } else if !retain_frozen {
+            self.prev_frame_retain_capture_pending
+                .store(false, std::sync::atomic::Ordering::Relaxed);
+        }
         let gpu_uniforms = post::PostUniformsGpu::from_uniforms(uniforms);
         self.queue
             .write_buffer(&self.post_buffer, 0, bytemuck::bytes_of(&gpu_uniforms));

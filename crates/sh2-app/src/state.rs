@@ -276,6 +276,9 @@ pub(crate) struct AppState {
     /// Live `.fcl` `FogEnv` zone index and effective depth-fog near/far recorded per frame.
     #[cfg(feature = "dev-tools")]
     pub active_fog_telemetry: crate::playtest_hud::ActiveFogTelemetry,
+    /// EMA-smoothed per-phase frame-time breakdown (`sim`, `3D encode`, `HUD/UI`, `submit+present`) (`SH2-225`).
+    #[cfg(feature = "dev-tools")]
+    pub frame_phase_telemetry: crate::playtest_hud::FramePhaseTelemetry,
     pub skin_matrices_scratch: Vec<[[f32; 4]; 4]>,
     pub mirror_skin_matrices_scratch: Vec<[[f32; 4]; 4]>,
     /// Reusable per-frame scratch list for head-tracking look targets (`SH2-182`).

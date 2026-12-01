@@ -367,11 +367,17 @@ impl TextureLoader {
 
         let mut overridden_count = 0usize;
 
-        // Collect all texture IDs referenced by materials or already embedded in the map
-        let mut candidate_tids: Vec<u32> = target_map.textures.keys().copied().collect();
+        // Collect all texture IDs referenced by materials or already embedded in the map,
+        // skipping any `tex_id` listed in `exclude_map_tids` (`SH2-225`).
+        let mut candidate_tids: Vec<u32> = target_map
+            .textures
+            .keys()
+            .copied()
+            .filter(|tid| !self.exclude_map_tids.contains(tid))
+            .collect();
         for mat in &target_map.materials {
             let tid = mat.texture_id as u32;
-            if tid != 0 && !candidate_tids.contains(&tid) {
+            if tid != 0 && !self.exclude_map_tids.contains(&tid) && !candidate_tids.contains(&tid) {
                 candidate_tids.push(tid);
             }
         }
@@ -567,5 +573,47 @@ impl TextureLoader {
                 }
             }
         }
+    }
+}
+
+/// Parses an optional newline-separated `exclude_map_tids.txt` denylist inside the 4K pack
+/// directory (`#` comments and blank lines ignored), returning the set of `.map` `tex_id`s that
+/// should skip 4K AI overrides and keep their original/SH2:EE surface (`SH2-225`).
+pub(super) fn load_exclude_map_tids_from_dir(
+    ai_4k_dir: Option<&Path>,
+) -> std::collections::HashSet<u32> {
+    let mut out = std::collections::HashSet::new();
+    let Some(root) = ai_4k_dir else {
+        return out;
+    };
+    let dir = if root.is_file() {
+        root.parent().unwrap_or(root)
+    } else {
+        root
+    };
+    let path = dir.join("exclude_map_tids.txt");
+    let Ok(contents) = fs::read_to_string(&path) else {
+        return out;
+    };
+    for line in contents.lines() {
+        let trimmed = line.split('#').next().unwrap_or("").trim();
+        if let Ok(tid) = trimmed.parse::<u32>() {
+            out.insert(tid);
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod exclude_tid_tests {
+    use super::*;
+
+    #[test]
+    fn with_excluded_4k_map_tids_tracks_denylisted_ids() {
+        let loader = TextureLoader::with_4k_dir("/nonexistent/data", None::<&str>, None::<&str>)
+            .with_excluded_4k_map_tids([2492, 2493]);
+        assert!(loader.is_4k_map_tid_excluded(2492));
+        assert!(loader.is_4k_map_tid_excluded(2493));
+        assert!(!loader.is_4k_map_tid_excluded(2494));
     }
 }

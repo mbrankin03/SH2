@@ -103,18 +103,23 @@ pub struct TextureLoader {
     ai_4k_dir: Option<PathBuf>,
     ai_4k_neural_pbr_dir: Option<PathBuf>,
     mod_vfs: Option<std::sync::Arc<crate::vfs::ModVfs>>,
+    /// Optional denylist of world `.map` `tex_id`s skipped during 4K AI override application (`SH2-225`).
+    exclude_map_tids: std::collections::HashSet<u32>,
 }
 
 impl TextureLoader {
     /// Constructs a new loader with the base game data directory and optional SH2:EE folder.
     pub fn new(data_dir: impl AsRef<Path>, sh2e_dir: Option<impl AsRef<Path>>) -> Self {
         let resolver = crate::resolver::AssetPathResolver::resolve();
+        let ai_4k_dir = resolver.resolve_4k_texture_pack_dir();
+        let exclude_map_tids = overrides_4k::load_exclude_map_tids_from_dir(ai_4k_dir.as_deref());
         Self {
             data_dir: data_dir.as_ref().to_path_buf(),
             sh2e_dir: sh2e_dir.map(|p| p.as_ref().to_path_buf()),
-            ai_4k_dir: resolver.resolve_4k_texture_pack_dir(),
+            ai_4k_dir,
             ai_4k_neural_pbr_dir: resolver.resolve_4k_neural_pbr_pack_dir(),
             mod_vfs: None,
+            exclude_map_tids,
         }
     }
 
@@ -124,13 +129,29 @@ impl TextureLoader {
         sh2e_dir: Option<impl AsRef<Path>>,
         ai_4k_dir: Option<impl AsRef<Path>>,
     ) -> Self {
+        let ai_4k_dir = ai_4k_dir.map(|p| p.as_ref().to_path_buf());
+        let exclude_map_tids = overrides_4k::load_exclude_map_tids_from_dir(ai_4k_dir.as_deref());
         Self {
             data_dir: data_dir.as_ref().to_path_buf(),
             sh2e_dir: sh2e_dir.map(|p| p.as_ref().to_path_buf()),
-            ai_4k_dir: ai_4k_dir.map(|p| p.as_ref().to_path_buf()),
+            ai_4k_dir,
             ai_4k_neural_pbr_dir: None,
             mod_vfs: None,
+            exclude_map_tids,
         }
+    }
+
+    /// Adds world `.map` texture IDs to skip during 4K AI override application (`SH2-225`).
+    #[must_use]
+    pub fn with_excluded_4k_map_tids(mut self, tids: impl IntoIterator<Item = u32>) -> Self {
+        self.exclude_map_tids.extend(tids);
+        self
+    }
+
+    /// Returns `true` if `tex_id` is excluded from 4K AI world `.map` overrides (`SH2-225`).
+    #[must_use]
+    pub fn is_4k_map_tid_excluded(&self, tex_id: u32) -> bool {
+        self.exclude_map_tids.contains(&tex_id)
     }
 
     /// Attaches a layered [`ModVfs`](crate::vfs::ModVfs) overlay so active mods take highest priority.

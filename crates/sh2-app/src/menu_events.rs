@@ -314,11 +314,7 @@ pub(crate) fn apply_pending_engine_config(state: &mut AppState) {
     }
 
     // 2. Video & Display Mode re-configuration
-    let new_present_mode = if cfg.video.vsync {
-        wgpu::PresentMode::AutoVsync
-    } else {
-        wgpu::PresentMode::AutoNoVsync
-    };
+    let new_present_mode = present_mode_for_vsync(cfg.video.vsync);
 
     let (target_w, target_h) = match cfg.video.resolution {
         sh2_core::config::InternalResolution::Res1080p => (1920, 1080),
@@ -415,4 +411,29 @@ pub(crate) fn apply_pending_engine_config(state: &mut AppState) {
         cfg.controls.first_person_fov_deg,
         cfg.controls.first_person_head_bob,
     );
+}
+
+/// Maps the user's `video.vsync` option to the corresponding [`wgpu::PresentMode`] used both at
+/// initial swapchain configuration (`bootstrap.rs`) and when Options are applied (`SH2-225`).
+#[must_use]
+pub(crate) fn present_mode_for_vsync(vsync: bool) -> wgpu::PresentMode {
+    if vsync {
+        wgpu::PresentMode::AutoVsync
+    } else {
+        wgpu::PresentMode::AutoNoVsync
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::present_mode_for_vsync;
+
+    #[test]
+    fn present_mode_for_vsync_maps_both_states() {
+        assert_eq!(present_mode_for_vsync(true), wgpu::PresentMode::AutoVsync);
+        assert_eq!(
+            present_mode_for_vsync(false),
+            wgpu::PresentMode::AutoNoVsync
+        );
+    }
 }

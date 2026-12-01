@@ -207,6 +207,8 @@ mod tests {
             bgm_track: Some("bgm_101.aix".to_string()),
             playing_ambient_se_ids: vec![0x3E80],
             frame_time_ms: 16.67,
+            frame_phases_ms: sh2_debug::PlaytestFramePhasesMs::default(),
+            present_mode: "AutoNoVsync".to_string(),
         }
     }
 
@@ -299,6 +301,13 @@ mod tests {
             bgm_track: Some("bgm_hotel_otherworld_long_track.aix".to_string()),
             playing_ambient_se_ids: vec![0x3E80, 0x3E81, 0x3E82, 0x3E83, 0x3E84, 0x3E85],
             frame_time_ms: 16.67,
+            frame_phases_ms: sh2_debug::PlaytestFramePhasesMs {
+                sim_ms: 1.25,
+                encode_3d_ms: 3.45,
+                hud_ui_ms: 0.15,
+                submit_present_ms: 0.90,
+            },
+            present_mode: "AutoNoVsync".to_string(),
         };
         let lines = snap.format_lines();
         let (measured_w, measured_h) = measure_playtest_overlay(&lines, 1);

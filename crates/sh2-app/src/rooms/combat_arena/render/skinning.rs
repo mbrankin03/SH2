@@ -337,13 +337,9 @@ pub(super) fn evaluate_player_skinning(
         if let Some((world_mat, hand_pose)) = weapon_attach_world {
             if let Some(wp) = state.ensure_james_weapon_asset_mut(equipped_weapon) {
                 let socket = sh2_renderer::skeletal::SkeletalSocketKind::JamesRightHand.spec();
-                // Pass single-element slice at bone 0 offset via local_origin-preserving helper
-                // using a 36-element or direct root pose slice:
-                let mut pose_ref = [[[0.0; 4]; 4]; 36];
-                pose_ref[socket.bone_index] = hand_pose;
-                sh2_renderer::skeletal::compute_weapon_skin_matrices_into(
+                sh2_renderer::skeletal::compute_weapon_skin_matrices_from_hand_pose_into(
                     world_mat,
-                    &pose_ref,
+                    &hand_pose,
                     &wp.model.parents,
                     &wp.bind_locals,
                     &wp.model.inv_initial_matrices,

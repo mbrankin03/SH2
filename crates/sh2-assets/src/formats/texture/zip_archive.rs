@@ -5,7 +5,8 @@ use std::collections::HashMap;
 use std::fs;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, OnceLock, RwLock};
+use std::time::SystemTime;
 
 use super::{decode_texture_bytes, DecodedTexture};
 
@@ -22,7 +23,55 @@ pub(crate) struct ZipEntryIndex {
     pub(crate) original_names: Vec<String>,
 }
 
-pub(crate) type ZipIndexCache = Arc<Mutex<HashMap<PathBuf, ZipEntryIndex>>>;
+#[derive(Debug, Clone)]
+struct CachedZipEntryIndex {
+    file_len: u64,
+    modified: Option<SystemTime>,
+    index: Arc<ZipEntryIndex>,
+}
+
+/// Process-wide cache of parsed `.zip` Central Directory indices keyed by archive path (`SH2-219`).
+///
+/// Validated against `(file_len, modified)` so updated archives on disk are transparently
+/// re-indexed, while repeated `TextureLoader::new()` / `ModVfs` instances share the parsed
+/// Central Directories of multi-GB 4K texture packs (`sh2_4k_albedo.zip`, `sh2_4k_normals_*.zip`)
+/// without re-parsing them on every tile or character load.
+static GLOBAL_ZIP_INDEX_CACHE: OnceLock<RwLock<HashMap<PathBuf, CachedZipEntryIndex>>> =
+    OnceLock::new();
+
+fn global_zip_index_cache() -> &'static RwLock<HashMap<PathBuf, CachedZipEntryIndex>> {
+    GLOBAL_ZIP_INDEX_CACHE.get_or_init(|| RwLock::new(HashMap::new()))
+}
+
+/// Returns a cached [`ZipEntryIndex`] for `zip_path`, parsing the Central Directory once per
+/// process (or when `(file_len, modified)` changes) without holding the cache write lock during I/O.
+pub(crate) fn get_or_build_global_zip_index(zip_path: &Path) -> Option<Arc<ZipEntryIndex>> {
+    let meta = fs::metadata(zip_path).ok()?;
+    let file_len = meta.len();
+    let modified = meta.modified().ok();
+    let cache = global_zip_index_cache();
+
+    if let Ok(guard) = cache.read() {
+        if let Some(entry) = guard.get(zip_path) {
+            if entry.file_len == file_len && entry.modified == modified {
+                return Some(Arc::clone(&entry.index));
+            }
+        }
+    }
+
+    let parsed = Arc::new(build_stored_zip_central_directory_index(zip_path)?);
+    if let Ok(mut guard) = cache.write() {
+        guard.insert(
+            zip_path.to_path_buf(),
+            CachedZipEntryIndex {
+                file_len,
+                modified,
+                index: Arc::clone(&parsed),
+            },
+        );
+    }
+    Some(parsed)
+}
 
 const MAX_ZIP_ENTRY_BYTES: u64 = 256 * 1024 * 1024;
 const MAX_ZIP_TEXTURE_BYTES: u64 = 128 * 1024 * 1024;
@@ -86,109 +135,87 @@ pub(crate) fn read_indexed_entry_bytes(
 }
 
 /// Reads raw uncompressed bytes for an exact or case-insensitive `entry_path` from a `ZIP_STORED`
-/// or `DEFLATE` archive in O(1), caching the parsed Central Directory index in `zip_index_cache` (`SH2-179`).
+/// or `DEFLATE` archive in O(1), sharing the process-wide Central Directory cache (`SH2-179`, `SH2-219`).
 #[cfg(test)]
 pub(crate) fn read_entry_bytes_from_stored_zip(
-    zip_index_cache: &ZipIndexCache,
     zip_path: &Path,
     entry_path: &str,
 ) -> Option<Vec<u8>> {
     let key = entry_path.replace('\\', "/").to_ascii_lowercase();
-    let cached_entry = {
-        let mut guard = zip_index_cache.lock().ok()?;
-        if !guard.contains_key(zip_path) {
-            if let Some(index) = build_stored_zip_central_directory_index(zip_path) {
-                guard.insert(zip_path.to_path_buf(), index);
-            }
-        }
-        let index = guard.get(zip_path)?;
-        index.entries_lower.get(&key).copied()
-    };
-
-    let (local_hdr_ofs, comp_size) = cached_entry?;
+    let index = get_or_build_global_zip_index(zip_path)?;
+    let (local_hdr_ofs, comp_size) = index.entries_lower.get(&key).copied()?;
     read_zip_entry_payload(zip_path, local_hdr_ofs, comp_size, MAX_ZIP_ENTRY_BYTES)
 }
 
-/// Reads a mod override entry from a `.zip` archive in O(1) under a single cache lock, checking
-/// direct `sh2e/<rel>`, `data/<rel>`, `<rel>` first and then single-wrapper-folder-stripped
-/// equivalents (e.g. `<Mod Name>/sh2e/<rel>`) without scanning all entries (`SH2-179`).
+/// Reads a mod override entry from a `.zip` archive in O(1) via the process-wide Central Directory
+/// cache, checking direct `sh2e/<rel>`, `data/<rel>`, `<rel>` first and then single-wrapper-folder-stripped
+/// equivalents (e.g. `<Mod Name>/sh2e/<rel>`) without scanning all entries (`SH2-179`, `SH2-219`).
 pub(crate) fn read_mod_entry_bytes_from_stored_zip(
-    zip_index_cache: &ZipIndexCache,
     zip_path: &Path,
     rel_str: &str,
 ) -> Option<Vec<u8>> {
     let rel_lower = rel_str.replace('\\', "/").to_ascii_lowercase();
     let sh2e_cand = format!("sh2e/{rel_lower}");
     let data_cand = format!("data/{rel_lower}");
-    let cached_entry = {
-        let mut guard = zip_index_cache.lock().ok()?;
-        if !guard.contains_key(zip_path) {
-            if let Some(index) = build_stored_zip_central_directory_index(zip_path) {
-                guard.insert(zip_path.to_path_buf(), index);
-            }
-        }
-        let index = guard.get(zip_path)?;
-        index
-            .entries_lower
-            .get(&sh2e_cand)
-            .or_else(|| index.entries_lower.get(&data_cand))
-            .or_else(|| index.entries_lower.get(&rel_lower))
-            .or_else(|| index.wrapper_stripped_lower.get(&sh2e_cand))
-            .or_else(|| index.wrapper_stripped_lower.get(&data_cand))
-            .or_else(|| index.wrapper_stripped_lower.get(&rel_lower))
-            .copied()
-    };
+    let index = get_or_build_global_zip_index(zip_path)?;
+    let (local_hdr_ofs, comp_size) = index
+        .entries_lower
+        .get(&sh2e_cand)
+        .or_else(|| index.entries_lower.get(&data_cand))
+        .or_else(|| index.entries_lower.get(&rel_lower))
+        .or_else(|| index.wrapper_stripped_lower.get(&sh2e_cand))
+        .or_else(|| index.wrapper_stripped_lower.get(&data_cand))
+        .or_else(|| index.wrapper_stripped_lower.get(&rel_lower))
+        .copied()?;
 
-    let (local_hdr_ofs, comp_size) = cached_entry?;
     read_zip_entry_payload(zip_path, local_hdr_ofs, comp_size, MAX_ZIP_ENTRY_BYTES)
 }
 
+/// Reads raw bytes for a `<rel_no_ext>.{dds,png}` entry from a `.zip` texture pack archive
+/// (`ZIP_STORED` or `DEFLATE`, 32-bit or ZIP64) via the process-wide Central Directory cache,
+/// returning `(entry_name, raw_bytes)` without decoding to RGBA8 (`SH2-219`).
+pub(super) fn read_raw_texture_bytes_from_stored_zip(
+    zip_path: &Path,
+    rel_no_ext: &str,
+) -> Option<(String, Vec<u8>)> {
+    let lower = rel_no_ext.replace('\\', "/").to_ascii_lowercase();
+    let dds_key = format!("{lower}.dds");
+    let png_key = format!("{lower}.png");
+    let index = get_or_build_global_zip_index(zip_path)?;
+    let (entry_name, (local_hdr_ofs, comp_size)) = index
+        .entries_lower
+        .get(&dds_key)
+        .copied()
+        .map(|v| (dds_key, v))
+        .or_else(|| {
+            index
+                .entries_lower
+                .get(&png_key)
+                .copied()
+                .map(|v| (png_key, v))
+        })?;
+    let payload =
+        read_zip_entry_payload(zip_path, local_hdr_ofs, comp_size, MAX_ZIP_TEXTURE_BYTES)?;
+    Some((entry_name, payload))
+}
+
 /// Reads a `<sub_dir>/<tex_id>.{dds,png}` entry directly from a `.zip` texture pack archive
-/// (`ZIP_STORED` or `DEFLATE`, 32-bit or ZIP64), caching the Central Directory index.
+/// (`ZIP_STORED` or `DEFLATE`, 32-bit or ZIP64), using the process-wide Central Directory cache.
 pub(super) fn read_texture_from_stored_zip(
-    zip_index_cache: &ZipIndexCache,
     zip_path: &Path,
     sub: &str,
     tex_id: u32,
 ) -> Option<DecodedTexture> {
-    read_relative_texture_from_stored_zip(zip_index_cache, zip_path, &format!("{sub}/{tex_id}"))
+    read_relative_texture_from_stored_zip(zip_path, &format!("{sub}/{tex_id}"))
 }
 
 /// Reads a `<rel_no_ext>.{dds,png}` entry directly from a `.zip` texture pack archive
-/// (`ZIP_STORED` or `DEFLATE`, 32-bit or ZIP64), caching the Central Directory index.
+/// (`ZIP_STORED` or `DEFLATE`, 32-bit or ZIP64), using the process-wide Central Directory cache.
 pub(super) fn read_relative_texture_from_stored_zip(
-    zip_index_cache: &ZipIndexCache,
     zip_path: &Path,
     rel_no_ext: &str,
 ) -> Option<DecodedTexture> {
-    let lower = rel_no_ext.replace('\\', "/").to_ascii_lowercase();
-    let dds_key = format!("{lower}.dds");
-    let png_key = format!("{lower}.png");
-    let cached_entry = {
-        let mut guard = zip_index_cache.lock().ok()?;
-        if !guard.contains_key(zip_path) {
-            if let Some(index) = build_stored_zip_central_directory_index(zip_path) {
-                guard.insert(zip_path.to_path_buf(), index);
-            }
-        }
-        let index = guard.get(zip_path)?;
-        index
-            .entries_lower
-            .get(&dds_key)
-            .copied()
-            .map(|v| (dds_key, v))
-            .or_else(|| {
-                index
-                    .entries_lower
-                    .get(&png_key)
-                    .copied()
-                    .map(|v| (png_key, v))
-            })
-    };
-
-    let (entry_name, (local_hdr_ofs, comp_size)) = cached_entry?;
-    let payload =
-        read_zip_entry_payload(zip_path, local_hdr_ofs, comp_size, MAX_ZIP_TEXTURE_BYTES)?;
+    let (entry_name, payload) = read_raw_texture_bytes_from_stored_zip(zip_path, rel_no_ext)?;
     decode_texture_bytes(&payload, Path::new(&entry_name)).ok()
 }
 
@@ -404,8 +431,7 @@ mod tests {
         ));
         fs::write(&tmp, &zip_bytes).unwrap();
 
-        let cache: ZipIndexCache = Arc::new(Mutex::new(HashMap::new()));
-        let decoded = read_relative_texture_from_stored_zip(&cache, &tmp, "pic/title");
+        let decoded = read_relative_texture_from_stored_zip(&tmp, "pic/title");
         let _ = fs::remove_file(&tmp);
 
         let tex =
@@ -428,8 +454,7 @@ mod tests {
         ));
         fs::write(&tmp, &zip_bytes).unwrap();
 
-        let cache: ZipIndexCache = Arc::new(Mutex::new(HashMap::new()));
-        let res = read_entry_bytes_from_stored_zip(&cache, &tmp, "bomb.bin");
+        let res = read_entry_bytes_from_stored_zip(&tmp, "bomb.bin");
         let _ = fs::remove_file(&tmp);
 
         assert!(res.is_none(), "Oversized DEFLATE payload must be rejected");
@@ -450,22 +475,50 @@ mod tests {
         ));
         fs::write(&tmp, &zip_bytes).unwrap();
 
-        let cache: ZipIndexCache = Arc::new(Mutex::new(HashMap::new()));
         // Case-insensitive + wrapper-stripped `sh2e/` beats `data/`
         assert_eq!(
-            read_mod_entry_bytes_from_stored_zip(&cache, &tmp, "PIC/title.png").as_deref(),
+            read_mod_entry_bytes_from_stored_zip(&tmp, "PIC/title.png").as_deref(),
             Some(b"WRAP_SH2E".as_slice())
         );
         // Single-wrapper bare root match
         assert_eq!(
-            read_mod_entry_bytes_from_stored_zip(&cache, &tmp, "pic/onlyroot.DDS").as_deref(),
+            read_mod_entry_bytes_from_stored_zip(&tmp, "pic/onlyroot.DDS").as_deref(),
             Some(b"WRAP_ROOT".as_slice())
         );
         // Multi-level wrapper (`a/b/...`) must NOT match single-wrapper stripping
-        assert!(read_mod_entry_bytes_from_stored_zip(&cache, &tmp, "pic/toodeep.dds").is_none());
+        assert!(read_mod_entry_bytes_from_stored_zip(&tmp, "pic/toodeep.dds").is_none());
         // Missing key returns None in O(1)
-        assert!(read_mod_entry_bytes_from_stored_zip(&cache, &tmp, "pic/missing.dds").is_none());
+        assert!(read_mod_entry_bytes_from_stored_zip(&tmp, "pic/missing.dds").is_none());
 
+        let _ = fs::remove_file(&tmp);
+    }
+
+    #[test]
+    fn global_zip_cache_reuses_arc_and_invalidates_on_file_update() {
+        let tmp = std::env::temp_dir().join(format!(
+            "sh2_global_zip_cache_test_{}_{:?}.zip",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let zip_v1 = build_deflate_zip(&[("map/100.dds", b"V1")]);
+        fs::write(&tmp, &zip_v1).unwrap();
+
+        let idx1 = get_or_build_global_zip_index(&tmp).expect("first parse");
+        let idx2 = get_or_build_global_zip_index(&tmp).expect("cached hit");
+        assert!(
+            Arc::ptr_eq(&idx1, &idx2),
+            "Repeated lookups must share the same Arc<ZipEntryIndex> without re-parsing"
+        );
+
+        let zip_v2 = build_deflate_zip(&[("map/100.dds", b"V2_LONGER"), ("map/101.dds", b"NEW")]);
+        fs::write(&tmp, &zip_v2).unwrap();
+
+        let idx3 = get_or_build_global_zip_index(&tmp).expect("invalidated re-parse");
+        assert!(
+            !Arc::ptr_eq(&idx1, &idx3),
+            "Changed archive length must invalidate cached index"
+        );
+        assert!(idx3.entries_lower.contains_key("map/101.dds"));
         let _ = fs::remove_file(&tmp);
     }
 }

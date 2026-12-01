@@ -25,8 +25,8 @@ use sh2_core::config::WorldTextureQuality;
 use sh2_core::world::{OutdoorArea, TileStreamingPlan};
 
 use crate::context::{
-    prepare_map_texture_cpu_owned, prepare_normal_roughness_texture_cpu_owned, PreparedGpuTexture,
-    RenderContext,
+    prepare_map_texture_from_map_tex, prepare_normal_roughness_texture_cpu_owned,
+    prepare_precompressed_dds_cpu, PreparedGpuTexture, RenderContext,
 };
 use crate::gpu_map::GpuMap;
 use crate::scene::MapDrawItem;
@@ -486,19 +486,24 @@ fn process_load_job(job: LoadJob) -> LoadedTile {
         for tid in unique_tids {
             let (wrap_u, wrap_v) = map_file.texture_uv_wrap_axes(tid);
             if let Some(tex) = map_file.textures.remove(&tid) {
-                let (w, h) = (tex.width as u32, tex.height as u32);
-                if let Ok(rgba) = tex.into_rgba() {
-                    let prepared = prepare_map_texture_cpu_owned(w, h, rgba, job.supports_bc);
+                if let Some(prepared) = prepare_map_texture_from_map_tex(tex, job.supports_bc) {
                     let normal_prepared = if use_pbr {
                         loader
-                            .load_4k_normal_map_for_mode(tid, prefer_neural)
-                            .map(|n| {
-                                prepare_normal_roughness_texture_cpu_owned(
-                                    n.width as u32,
-                                    n.height as u32,
-                                    n.rgba,
-                                    job.supports_bc,
-                                )
+                            .load_4k_normal_dds_for_mode(tid, prefer_neural)
+                            .and_then(|dds| {
+                                prepare_precompressed_dds_cpu(dds, true, job.supports_bc)
+                            })
+                            .or_else(|| {
+                                loader
+                                    .load_4k_normal_map_for_mode(tid, prefer_neural)
+                                    .map(|n| {
+                                        prepare_normal_roughness_texture_cpu_owned(
+                                            n.width as u32,
+                                            n.height as u32,
+                                            n.rgba,
+                                            job.supports_bc,
+                                        )
+                                    })
                             })
                     } else {
                         None

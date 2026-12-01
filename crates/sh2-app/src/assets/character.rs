@@ -14,6 +14,8 @@ use sh2_renderer::{GpuSkeletalMesh, RenderContext, SkeletalVertex};
 
 use super::character_textures::{
     build_character_texture_bind_groups_for_quality, load_vanilla_model_textures,
+    prepare_character_textures_cpu, upload_prepared_character_textures,
+    PreparedCharacterTextureSlot,
 };
 
 /// Source metadata allowing [`CharacterAsset`] to reload ONLY its GPU texture bind groups on
@@ -86,21 +88,123 @@ impl CharacterAsset {
         );
         self.loaded_texture_quality = quality;
     }
+
+    /// Uploads CPU-prepared texture slots onto the GPU and updates [`Self::loaded_texture_quality`]
+    /// (`SH2-219`).
+    pub fn apply_prepared_textures(
+        &mut self,
+        ctx: &RenderContext,
+        quality: WorldTextureQuality,
+        slots: &[PreparedCharacterTextureSlot],
+    ) {
+        self.texture_bind_groups = upload_prepared_character_textures(ctx, slots);
+        self.loaded_texture_quality = quality;
+    }
 }
 
-/// Locate authentic character, enemy, boss, or weapon model and animation on disk for the single
-/// active [`WorldTextureQuality`] tier (`SH2-181`).
-///
-/// Supports static/rigid weapon and item models by synthesizing an identity bind-pose animation track
-/// if no `.anm` file is present or compatible with the model's bone count. Drops `model.textures`
-/// from CPU RAM immediately after GPU upload.
-pub(crate) fn load_character_asset(
-    ctx: &RenderContext,
+/// Pure-CPU prepared character asset ready for fast main-thread GPU upload (`SH2-219`).
+pub(crate) struct PreparedCharacterAsset {
+    pub name: &'static str,
+    pub model: ModelFile,
+    pub texture_count: usize,
+    pub bind_locals: Vec<[[f32; 4]; 4]>,
+    pub anm: AnimationFile,
+    pub cls: Option<ClsFile>,
+    pub unique_tex_ids: Vec<u16>,
+    pub prepared_textures: Vec<PreparedCharacterTextureSlot>,
+    pub quality: WorldTextureQuality,
+    pub texture_source: Option<CharacterTextureSource>,
+}
+
+impl PreparedCharacterAsset {
+    /// Uploads the skeletal mesh buffers and pre-prepared textures to the GPU on the main thread.
+    pub fn upload_to_gpu(self, ctx: &RenderContext) -> CharacterAsset {
+        let mut gpu_mesh = ctx.compile_skeletal_mesh(&self.model);
+        let texture_bind_groups = upload_prepared_character_textures(ctx, &self.prepared_textures);
+
+        for prim in &mut gpu_mesh.primitives {
+            if let Ok(dense_slot) = self.unique_tex_ids.binary_search(&prim.texture_index) {
+                prim.texture_index = dense_slot as u16;
+            }
+        }
+
+        let (secondary_physics, foot_ik) = if self.name.contains("Maria") {
+            (
+                SecondaryBonePhysics::for_maria(),
+                sh2_core::FootIkSolver::for_maria(),
+            )
+        } else {
+            (
+                SecondaryBonePhysics::for_james(),
+                sh2_core::FootIkSolver::for_james(),
+            )
+        };
+
+        let pose_scratch = Vec::with_capacity(self.model.bone_count);
+        let skin_scratch = Vec::with_capacity(self.model.bone_count);
+        let frame_scratch_a = AnimationFrame {
+            bones: Vec::with_capacity(self.model.bone_count),
+        };
+        let frame_scratch_b = AnimationFrame {
+            bones: Vec::with_capacity(self.model.bone_count),
+        };
+        let cluster_weights_scratch = Vec::with_capacity(self.model.clusters.len());
+        let morphed_positions_scratch = self.model.vertices.positions.clone();
+        let gpu_vertex_scratch = Vec::with_capacity(self.model.vertices.positions.len());
+
+        CharacterAsset {
+            name: self.name,
+            gpu_mesh,
+            model: self.model,
+            texture_count: self.texture_count,
+            bind_locals: self.bind_locals,
+            pose_scratch,
+            skin_scratch,
+            frame_scratch_a,
+            frame_scratch_b,
+            anm: self.anm,
+            cls: self.cls,
+            cluster_weights_scratch,
+            morphed_positions_scratch,
+            gpu_vertex_scratch,
+            texture_bind_groups,
+            loaded_texture_quality: self.quality,
+            texture_source: self.texture_source,
+            secondary_physics,
+            head_look: sh2_core::HeadLookTracker::default(),
+            foot_ik,
+        }
+    }
+}
+
+/// Pure-CPU texture reload preparation for an existing [`CharacterTextureSource`] (`SH2-219`).
+pub(crate) fn prepare_character_texture_reload_cpu(
+    character_name: &'static str,
+    src: &CharacterTextureSource,
+    quality: WorldTextureQuality,
+    supports_bc: bool,
+) -> Vec<PreparedCharacterTextureSlot> {
+    let van_textures = load_vanilla_model_textures(&src.base_root, &src.mdl_rel_path);
+    prepare_character_textures_cpu(
+        character_name,
+        &src.base_root,
+        &src.mdl_rel_path,
+        &src.unique_tex_ids,
+        &van_textures,
+        quality,
+        supports_bc,
+    )
+}
+
+/// Pure-CPU counterpart of [`load_character_asset`] that reads `.mdl`/`.anm`/`.cls` from disk
+/// and prepares all textures in parallel without touching `wgpu` (`SH2-219`).
+pub(crate) fn prepare_character_asset_cpu(
     character_name: &'static str,
     mdl_rel_paths: &[&str],
     anm_rel_paths: &[&str],
     quality: WorldTextureQuality,
-) -> Option<CharacterAsset> {
+    supports_bc: bool,
+) -> Option<PreparedCharacterAsset> {
     let resolver = sh2_assets::AssetPathResolver::resolve();
     let base_roots = [
         resolver.game_root.to_string_lossy().to_string(),
@@ -207,7 +311,6 @@ pub(crate) fn load_character_asset(
         .filter(|c| !c.blocks.is_empty());
 
     let bind_locals = compute_bind_locals(&model.parents, &model.initial_matrices);
-    let mut gpu_mesh = ctx.compile_skeletal_mesh(&model);
 
     // Compact unique sprite IDs (`model.primitives[*].texture_index`, e.g. 1239..1772)
     // into a dense 0..N slot array so we only allocate GPU bind groups for textures actually
@@ -216,28 +319,23 @@ pub(crate) fn load_character_asset(
     unique_tex_ids.sort_unstable();
     unique_tex_ids.dedup();
 
-    let texture_bind_groups = match (loaded_base_root.as_deref(), loaded_mdl_rel) {
-        (Some(base), Some(mdl_rel)) => build_character_texture_bind_groups_for_quality(
-            ctx,
+    let prepared_textures = match (loaded_base_root.as_deref(), loaded_mdl_rel) {
+        (Some(base), Some(mdl_rel)) => prepare_character_textures_cpu(
             character_name,
             base,
             mdl_rel,
             &unique_tex_ids,
             &model.textures,
             quality,
+            supports_bc,
         ),
-        _ => vec![Arc::clone(&ctx.default_texture_bind_group); unique_tex_ids.len()],
+        _ => (0..unique_tex_ids.len())
+            .map(|_| PreparedCharacterTextureSlot::Default)
+            .collect(),
     };
 
-    // Remap each GPU primitive's `texture_index` to its dense 0..N slot in `texture_bind_groups`
-    for prim in &mut gpu_mesh.primitives {
-        if let Ok(dense_slot) = unique_tex_ids.binary_search(&prim.texture_index) {
-            prim.texture_index = dense_slot as u16;
-        }
-    }
-
     let texture_count = model.textures.len();
-    // Release CPU texture payload buffers once uploaded to GPU (`SH2-181`).
+    // Release CPU texture payload buffers once prepared (`SH2-181`).
     model.textures.clear();
     model.textures.shrink_to_fit();
 
@@ -257,55 +355,44 @@ pub(crate) fn load_character_asset(
         .map(|(base_root, mdl_rel)| CharacterTextureSource {
             base_root,
             mdl_rel_path: mdl_rel.to_string(),
-            unique_tex_ids,
+            unique_tex_ids: unique_tex_ids.clone(),
         });
 
-    let (secondary_physics, foot_ik) = if character_name.contains("Maria") {
-        (
-            SecondaryBonePhysics::for_maria(),
-            sh2_core::FootIkSolver::for_maria(),
-        )
-    } else {
-        (
-            SecondaryBonePhysics::for_james(),
-            sh2_core::FootIkSolver::for_james(),
-        )
-    };
-
-    let pose_scratch = Vec::with_capacity(model.bone_count);
-    let skin_scratch = Vec::with_capacity(model.bone_count);
-    let frame_scratch_a = AnimationFrame {
-        bones: Vec::with_capacity(model.bone_count),
-    };
-    let frame_scratch_b = AnimationFrame {
-        bones: Vec::with_capacity(model.bone_count),
-    };
-    let cluster_weights_scratch = Vec::with_capacity(model.clusters.len());
-    let morphed_positions_scratch = model.vertices.positions.clone();
-    let gpu_vertex_scratch = Vec::with_capacity(model.vertices.positions.len());
-
-    Some(CharacterAsset {
+    Some(PreparedCharacterAsset {
         name: character_name,
-        gpu_mesh,
         model,
         texture_count,
         bind_locals,
-        pose_scratch,
-        skin_scratch,
-        frame_scratch_a,
-        frame_scratch_b,
         anm,
         cls,
-        cluster_weights_scratch,
-        morphed_positions_scratch,
-        gpu_vertex_scratch,
-        texture_bind_groups,
-        loaded_texture_quality: quality,
+        unique_tex_ids,
+        prepared_textures,
+        quality,
         texture_source,
-        secondary_physics,
-        head_look: sh2_core::HeadLookTracker::default(),
-        foot_ik,
     })
+}
+
+/// Locate authentic character, enemy, boss, or weapon model and animation on disk for the single
+/// active [`WorldTextureQuality`] tier (`SH2-181`).
+///
+/// Supports static/rigid weapon and item models by synthesizing an identity bind-pose animation track
+/// if no `.anm` file is present or compatible with the model's bone count. Drops `model.textures`
+/// from CPU RAM immediately after GPU upload.
+pub(crate) fn load_character_asset(
+    ctx: &RenderContext,
+    character_name: &'static str,
+    mdl_rel_paths: &[&str],
+    anm_rel_paths: &[&str],
+    quality: WorldTextureQuality,
+) -> Option<CharacterAsset> {
+    prepare_character_asset_cpu(
+        character_name,
+        mdl_rel_paths,
+        anm_rel_paths,
+        quality,
+        ctx.supports_bc_compression(),
+    )
+    .map(|prepared| prepared.upload_to_gpu(ctx))
 }
 
 /// Loads a standalone `.anm` animation file compatible with a model skeleton.

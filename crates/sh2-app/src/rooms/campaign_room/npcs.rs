@@ -6,7 +6,9 @@
 
 use std::collections::HashMap;
 
-use crate::assets::{load_character_asset, CharacterAsset};
+use crate::assets::{
+    load_character_asset, CharacterAsset, CharacterTextureSource, PreparedCharacterTextureSlot,
+};
 use sh2_assets::formats::anm::{
     compute_skin_matrices_with_inv_into, evaluate_pose_into, interpolate_frames_into,
 };
@@ -123,6 +125,44 @@ impl CampaignNpcAssetCache {
     ) {
         for asset in self.assets.values_mut().flatten() {
             asset.reload_textures_for_quality(ctx, quality);
+        }
+    }
+
+    /// Snapshots resident NPC texture sources needing reload for `quality` (`SH2-219`).
+    pub fn loaded_texture_sources_needing_quality(
+        &self,
+        quality: WorldTextureQuality,
+    ) -> Vec<(
+        (CampaignNpcKind, &'static str),
+        &'static str,
+        CharacterTextureSource,
+    )> {
+        self.assets
+            .iter()
+            .filter_map(|(&key, opt)| {
+                let asset = opt.as_ref()?;
+                if asset.loaded_texture_quality != quality {
+                    asset
+                        .texture_source
+                        .as_ref()
+                        .map(|src| (key, asset.name, src.clone()))
+                } else {
+                    None
+                }
+            })
+            .collect()
+    }
+
+    /// Applies CPU-prepared texture slots to a resident NPC on the main thread (`SH2-219`).
+    pub fn apply_prepared_texture_reload(
+        &mut self,
+        ctx: &RenderContext,
+        key: (CampaignNpcKind, &'static str),
+        quality: WorldTextureQuality,
+        slots: &[PreparedCharacterTextureSlot],
+    ) {
+        if let Some(Some(asset)) = self.assets.get_mut(&key) {
+            asset.apply_prepared_textures(ctx, quality, slots);
         }
     }
 

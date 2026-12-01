@@ -367,7 +367,7 @@ pub(crate) fn apply_pending_engine_config(state: &mut AppState) {
             .configure(&state.render_ctx.device, &state.surface_config);
     }
 
-    state.apply_texture_quality(cfg.video.texture_quality);
+    state.apply_texture_quality_async(cfg.video.texture_quality);
 
     // 3. Control & Modern Camera settings dispatch (`SH2-93`)
     state.sim_core.apply_control_options(&cfg.controls);

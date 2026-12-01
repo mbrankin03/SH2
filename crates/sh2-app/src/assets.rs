@@ -7,7 +7,12 @@ mod enemies;
 
 #[cfg(feature = "dev-tools")]
 pub(crate) use character::load_viewer_entry_asset;
-pub(crate) use character::{load_anm_file, load_character_asset, CharacterAsset};
+pub(crate) use character::{
+    load_anm_file, load_character_asset, prepare_character_asset_cpu,
+    prepare_character_texture_reload_cpu, CharacterAsset, CharacterTextureSource,
+    PreparedCharacterAsset,
+};
+pub(crate) use character_textures::PreparedCharacterTextureSlot;
 pub(crate) use cutscene::{
     load_cutscene_voice_wav_for_source, open_drama_demo_session, ActiveDramaDemoSession,
 };
@@ -329,35 +334,94 @@ impl MapTierAssets {
     /// diffuse + optional PBR normal/roughness bind groups for `quality` (`SH2-92`, `SH2-181`).
     pub fn from_map_for_quality(
         render_ctx: &RenderContext,
-        mut map_file: MapFile,
+        map_file: MapFile,
         quality: WorldTextureQuality,
     ) -> Self {
+        PreparedMapAssets::prepare_cpu(map_file, quality, render_ctx.supports_bc_compression())
+            .upload_to_gpu(render_ctx)
+    }
+}
+
+/// CPU-prepared `.map` geometry and diffuse/normal textures ready for fast main-thread GPU upload (`SH2-219`).
+pub(crate) struct PreparedMapAssets {
+    map_file: MapFile,
+    prepared_textures: Vec<PreparedMapTexEntry>,
+}
+
+struct PreparedMapTexEntry {
+    m_idx: usize,
+    tex_id: u32,
+    diffuse: sh2_renderer::PreparedGpuTexture,
+    normal: Option<sh2_renderer::PreparedGpuTexture>,
+}
+
+impl PreparedMapAssets {
+    /// Performs all `.map` texture decoding, 4K PBR normal loading, and parallel mipmap/BC prep
+    /// on CPU threads without touching `wgpu` (`SH2-219`).
+    pub fn prepare_cpu(
+        mut map_file: MapFile,
+        quality: WorldTextureQuality,
+        supports_bc: bool,
+    ) -> Self {
+        let prepared_textures = prepare_map_textures_cpu(&mut map_file, quality, supports_bc);
+        Self {
+            map_file,
+            prepared_textures,
+        }
+    }
+
+    /// Uploads the prepared `.map` buffers and textures to the GPU on the main thread.
+    pub fn upload_to_gpu(self, render_ctx: &RenderContext) -> MapTierAssets {
         let gpu_map = Arc::new(sh2_renderer::GpuMap::from_map(
             &render_ctx.device,
-            &map_file,
+            &self.map_file,
         ));
-        let texture_bind_groups =
-            build_map_texture_bind_groups_for_quality(render_ctx, &mut map_file, quality);
+        let mut tex_bg_cache: std::collections::HashMap<u32, Arc<wgpu::BindGroup>> =
+            std::collections::HashMap::with_capacity(self.prepared_textures.len());
+        for entry in &self.prepared_textures {
+            let (wrap_u, wrap_v) = self.map_file.texture_uv_wrap_axes(entry.tex_id);
+            let bg = render_ctx.upload_prepared_texture_bind_group_with_normal(
+                &entry.diffuse,
+                entry.normal.as_ref(),
+                wrap_u,
+                wrap_v,
+                Some(&format!(
+                    "Map Material {} Texture {}",
+                    entry.m_idx, entry.tex_id
+                )),
+            );
+            tex_bg_cache.insert(entry.tex_id, bg);
+        }
+
+        let mut texture_bind_groups = Vec::with_capacity(self.map_file.materials.len());
+        for mat in &self.map_file.materials {
+            let tex_id = mat.texture_id as u32;
+            if let Some(bg) = tex_bg_cache.get(&tex_id) {
+                texture_bind_groups.push(Arc::clone(bg));
+            } else {
+                texture_bind_groups.push(Arc::clone(&render_ctx.default_texture_bind_group));
+            }
+        }
+
         debug_assert!(
             gpu_map.all_batches_within_material_table(texture_bind_groups.len()),
             "GpuMap '{}' has batch material_index >= texture_bind_groups.len() ({})",
-            map_file.name,
+            self.map_file.name,
             texture_bind_groups.len()
         );
-        Self {
+        MapTierAssets {
             gpu_map,
             texture_bind_groups,
         }
     }
 }
 
-/// Builds GPU diffuse + optional PBR normal/roughness texture bind groups for every material in a
-/// [`MapFile`], caching by `texture_id` and parallelizing CPU mipmap/BC preparation (`SH2-181`).
-pub(crate) fn build_map_texture_bind_groups_for_quality(
-    render_ctx: &RenderContext,
+/// Runs parallel CPU mipmap/BC preparation for all unique textures referenced by `map_file` (`SH2-181`, `SH2-219`).
+fn prepare_map_textures_cpu(
     map_file: &mut MapFile,
     quality: WorldTextureQuality,
-) -> Vec<Arc<wgpu::BindGroup>> {
+    supports_bc: bool,
+) -> Vec<PreparedMapTexEntry> {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Mutex;
 
@@ -374,7 +438,6 @@ pub(crate) fn build_map_texture_bind_groups_for_quality(
         }
     }
 
-    let supports_bc = render_ctx.supports_bc_compression();
     let use_pbr = quality.uses_pbr_normals();
     let prefer_neural = quality.prefers_neural_pbr();
     let pbr_loader = if use_pbr {
@@ -395,12 +458,6 @@ pub(crate) fn build_map_texture_bind_groups_for_quality(
             .into_iter()
             .map(|it| Mutex::new(Some(it)))
             .collect();
-    struct PreparedMapTexEntry {
-        m_idx: usize,
-        tex_id: u32,
-        diffuse: sh2_renderer::PreparedGpuTexture,
-        normal: Option<sh2_renderer::PreparedGpuTexture>,
-    }
 
     let next_idx = AtomicUsize::new(0);
     let prepared_map: Mutex<Vec<PreparedMapTexEntry>> =
@@ -416,20 +473,30 @@ pub(crate) fn build_map_texture_bind_groups_for_quality(
                 }
                 let item = work_slots[idx].lock().ok().and_then(|mut g| g.take());
                 if let Some((m_idx, tex_id, tex)) = item {
-                    let (w, h) = (tex.width as u32, tex.height as u32);
-                    if let Ok(rgba) = tex.into_rgba() {
-                        let diffuse =
-                            sh2_renderer::prepare_map_texture_cpu_owned(w, h, rgba, supports_bc);
-                        let normal = pbr_loader_ref
-                            .and_then(|tl| tl.load_4k_normal_map_for_mode(tex_id, prefer_neural))
-                            .map(|n| {
-                                sh2_renderer::prepare_normal_roughness_texture_cpu_owned(
-                                    n.width as u32,
-                                    n.height as u32,
-                                    n.rgba,
-                                    supports_bc,
-                                )
-                            });
+                    if let Some(diffuse) =
+                        sh2_renderer::prepare_map_texture_from_map_tex(tex, supports_bc)
+                    {
+                        let normal = pbr_loader_ref.and_then(|tl| {
+                            tl.load_4k_normal_dds_for_mode(tex_id, prefer_neural)
+                                .and_then(|dds| {
+                                    sh2_renderer::prepare_precompressed_dds_cpu(
+                                        dds,
+                                        true,
+                                        supports_bc,
+                                    )
+                                })
+                                .or_else(|| {
+                                    tl.load_4k_normal_map_for_mode(tex_id, prefer_neural)
+                                        .map(|n| {
+                                            sh2_renderer::prepare_normal_roughness_texture_cpu_owned(
+                                                n.width as u32,
+                                                n.height as u32,
+                                                n.rgba,
+                                                supports_bc,
+                                            )
+                                        })
+                                })
+                        });
                         if let Ok(mut guard) = prepared_map.lock() {
                             guard.push(PreparedMapTexEntry {
                                 m_idx,
@@ -444,34 +511,5 @@ pub(crate) fn build_map_texture_bind_groups_for_quality(
         }
     });
 
-    let mut tex_bg_cache: std::collections::HashMap<u32, Arc<wgpu::BindGroup>> =
-        std::collections::HashMap::with_capacity(work_slots.len());
-    if let Ok(entries) = prepared_map.into_inner() {
-        for entry in entries {
-            let (wrap_u, wrap_v) = map_file.texture_uv_wrap_axes(entry.tex_id);
-            let bg = render_ctx.upload_prepared_texture_bind_group_with_normal(
-                &entry.diffuse,
-                entry.normal.as_ref(),
-                wrap_u,
-                wrap_v,
-                Some(&format!(
-                    "Map Material {} Texture {}",
-                    entry.m_idx, entry.tex_id
-                )),
-            );
-            tex_bg_cache.insert(entry.tex_id, bg);
-        }
-    }
-
-    let mut map_texture_bind_groups = Vec::with_capacity(map_file.materials.len());
-    for mat in &map_file.materials {
-        let tex_id = mat.texture_id as u32;
-        if let Some(bg) = tex_bg_cache.get(&tex_id) {
-            map_texture_bind_groups.push(Arc::clone(bg));
-        } else {
-            map_texture_bind_groups.push(Arc::clone(&render_ctx.default_texture_bind_group));
-        }
-    }
-
-    map_texture_bind_groups
+    prepared_map.into_inner().unwrap_or_default()
 }

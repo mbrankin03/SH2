@@ -22,8 +22,9 @@ pub(crate) fn redraw_frame(state: &mut AppState) {
     state.last_frame = now;
     state.frame_pacer.begin_frame(now);
 
-    // 1. Check and apply committed options configuration
+    // 1. Check and apply committed options configuration, and poll non-blocking background loaders (`SH2-219`)
     apply_pending_engine_config(state);
+    state.poll_async_loaders();
 
     // 2. Advance menu transitions and loading screen fade state
     tick_menu_and_loading_screen(state, dt.as_secs_f32());
@@ -245,16 +246,8 @@ fn sync_active_room_and_viewers(state: &mut AppState) {
         load_test_room_into_state(state, new_room);
     }
 
-    // Reload active texture tier on demand if Options changed `texture_quality` (`SH2-181`).
-    let desired_tex_quality = state
-        .menu_ctrl
-        .options_menu
-        .draft_config
-        .video
-        .texture_quality;
-    if desired_tex_quality != state.loaded_texture_quality {
-        state.apply_texture_quality(desired_tex_quality);
-    }
+    // Texture quality reloads are triggered only on explicit Options Apply (`menu_events.rs`),
+    // never eagerly while browsing `draft_config` (`SH2-219`, Bug #24).
 
     // Hot-swap model or animation clip in Model & Texture Viewer when selection changes
     #[cfg(feature = "dev-tools")]

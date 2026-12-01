@@ -34,7 +34,6 @@ pub use mipmap::{
     compute_alpha_coverage_rgba, generate_mipmap_chain_rgba, mip_level_count_for_size,
     preserve_alpha_coverage_in_place, ALPHA_CUTOUT_MIP_REF_THRESHOLD,
 };
-use zip_archive::ZipIndexCache;
 
 /// Magic identifier for PS2/PC single/multi-sprite `.tex` texture containers (`0x19990901`).
 pub const TEX_MAGIC: u32 = 0x19990901;
@@ -104,7 +103,6 @@ pub struct TextureLoader {
     ai_4k_dir: Option<PathBuf>,
     ai_4k_neural_pbr_dir: Option<PathBuf>,
     mod_vfs: Option<std::sync::Arc<crate::vfs::ModVfs>>,
-    zip_index_cache: ZipIndexCache,
 }
 
 impl TextureLoader {
@@ -117,9 +115,6 @@ impl TextureLoader {
             ai_4k_dir: resolver.resolve_4k_texture_pack_dir(),
             ai_4k_neural_pbr_dir: resolver.resolve_4k_neural_pbr_pack_dir(),
             mod_vfs: None,
-            zip_index_cache: std::sync::Arc::new(std::sync::Mutex::new(
-                std::collections::HashMap::new(),
-            )),
         }
     }
 
@@ -135,9 +130,6 @@ impl TextureLoader {
             ai_4k_dir: ai_4k_dir.map(|p| p.as_ref().to_path_buf()),
             ai_4k_neural_pbr_dir: None,
             mod_vfs: None,
-            zip_index_cache: std::sync::Arc::new(std::sync::Mutex::new(
-                std::collections::HashMap::new(),
-            )),
         }
     }
 

@@ -24,46 +24,10 @@ impl RenderContext {
                 cpass.dispatch_workgroups(workgroups_x, workgroups_y, 1);
             }
 
-            // Render Toluca Lake water surface (`SH2-80`) AFTER `FogComputePipeline` when depth fog
-            // is enabled so the water's own distance fog is never double-fogged by `FogComputePipeline`
-            // (which otherwise sees `depth = 1.0` because water has `depth_write_enabled: false`, `SH2-168`).
-            // Runs BEFORE `Skeletal Transparent Fringe Post-Depth-Fog Pass` so foreground character
-            // hair tips (e.g. `ob01` / Rosewater Park) blend over the lake rather than behind it (`SH2-192`).
-            let draw_lake = self
-                .lake_water_enabled
-                .load(std::sync::atomic::Ordering::Relaxed);
-            let draw_forest = self
-                .forest_water_enabled
-                .load(std::sync::atomic::Ordering::Relaxed);
-            if draw_lake || draw_forest {
-                let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: Some("Water Surface Post-Depth-Fog Pass"),
-                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                        view: &self.fog_color_view,
-                        resolve_target: None,
-                        ops: wgpu::Operations {
-                            load: wgpu::LoadOp::Load,
-                            store: wgpu::StoreOp::Store,
-                        },
-                    })],
-                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                        view: &self.depth_view,
-                        depth_ops: Some(wgpu::Operations {
-                            load: wgpu::LoadOp::Load,
-                            store: wgpu::StoreOp::Store,
-                        }),
-                        stencil_ops: None,
-                    }),
-                    timestamp_writes: None,
-                    occlusion_query_set: None,
-                });
-                if draw_lake {
-                    self.water_pipeline.draw(&mut rpass);
-                }
-                if draw_forest {
-                    self.forest_water_pipeline.draw(&mut rpass);
-                }
-            }
+            // Render Toluca Lake, Forest Pond, and Flooded Hotel Basement water surfaces (`SH2-80`,
+            // `SH2-104`, `SH2-199`) AFTER `FogComputePipeline` when depth fog is enabled so water
+            // is never double-fogged (`SH2-168`), with pre-water refraction copy and read-only depth.
+            self.encode_water_surface_pass(encoder, &self.fog_color_texture, &self.fog_color_view);
 
             // Render ALL 4096-bucket back-to-front sorted skeletal transparent hair/eyelash
             // triangles (`alpha_u8 >= 1`, `depth_write_enabled: true`) AFTER `FogComputePipeline`

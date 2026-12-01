@@ -10,7 +10,7 @@ impl OptionsMenu {
     pub fn item_count(&self) -> usize {
         match self.active_tab {
             OptionsTab::Root => 11,
-            OptionsTab::Video => 21,
+            OptionsTab::Video => 22,
             OptionsTab::Audio => {
                 if self.audio_pack_status.both_detected() {
                     12
@@ -242,6 +242,7 @@ impl OptionsMenu {
                 Cow::Borrowed(v.cutaway_aspect_mode.label()),
             )),
             20 => Some(("FMV Cutscene Source", Cow::Borrowed(v.fmv_source.label()))),
+            21 => Some(("Water Quality", Cow::Borrowed(v.water_quality.label()))),
             _ => None,
         }
     }
@@ -777,6 +778,13 @@ impl OptionsMenu {
                     v.fmv_source.next()
                 } else {
                     v.fmv_source.prev()
+                };
+            }
+            21 => {
+                v.water_quality = if forward {
+                    v.water_quality.next()
+                } else {
+                    v.water_quality.prev()
                 };
             }
             _ => return Some(OptionsSoundCue::None),

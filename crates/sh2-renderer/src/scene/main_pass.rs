@@ -156,23 +156,10 @@ impl RenderContext {
             );
         }
 
-        // 1d-1. Render Toluca Lake & Stage 4 Forest Pond water surfaces (`SH2-80` / `SH2-199`)
-        // in Pass 1 only when the depth-fog compute pass is disabled; when `enable_fog` is true,
-        // water is rendered post-depth-fog in `dispatch_compute_passes` so it is never double-fogged (`SH2-168`).
-        if !self.config.enable_fog {
-            if self
-                .lake_water_enabled
-                .load(std::sync::atomic::Ordering::Relaxed)
-            {
-                self.water_pipeline.draw(&mut rpass);
-            }
-            if self
-                .forest_water_enabled
-                .load(std::sync::atomic::Ordering::Relaxed)
-            {
-                self.forest_water_pipeline.draw(&mut rpass);
-            }
-        }
+        // 1d-1. Water surfaces (Toluca Lake, Forest Pond, Flooded Hotel Basement) are drawn in
+        // `encode_water_surface_pass` immediately after Pass 1 (when `!enable_fog`) or after
+        // `FogComputePipeline` (when `enable_fog`) so the pre-water scene can be copied into
+        // `water_refraction_texture` and `depth_view` can be bound read-only (`SH2-104`).
 
         // 1d-2. Render flattened PS2 `.kg1` floor drop shadows (`0x5a7c90`) when active (`SH2-81`)
         let drop_verts = self

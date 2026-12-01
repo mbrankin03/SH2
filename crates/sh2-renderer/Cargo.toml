@@ -17,6 +17,7 @@ log = { workspace = true }
 tracing = { workspace = true }
 pollster = "1.0.1"
 glam.workspace = true
+image = { version = "0.25.10", default-features = false, features = ["png"] }
 
 [dev-dependencies]
 naga = { version = "23.1", features = ["wgsl-in"] }

@@ -677,7 +677,7 @@ mod tests {
         menu.navigate_vertical(1); // Advanced Options
         assert!(menu.enter_submenu());
         assert_eq!(menu.active_tab, OptionsTab::Video);
-        assert_eq!(menu.item_count(), 21);
+        assert_eq!(menu.item_count(), 22);
 
         // Verify Cutaway & Puzzle Quality 3-tier selector (index 18) and Aspect Scaling (index 19)
         menu.selected_index = 18;

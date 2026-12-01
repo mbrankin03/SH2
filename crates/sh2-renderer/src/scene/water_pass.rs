@@ -120,4 +120,78 @@ impl RenderContext {
             );
         }
     }
+
+    /// Encodes the unified Water Surface Pass (`SH2-80`, `SH2-104`, `SH2-199`):
+    /// 1. Copies the pre-water scene color (`target_texture`) into [`Self::water_refraction_texture`]
+    ///    via `copy_texture_to_texture` (`WaterEnhancement.cpp` `WaterEnhancedGrabScreen`).
+    /// 2. Opens a read-only-depth render pass (`depth_ops: None`) so water shaders can sample
+    ///    `depth_view` via `texture_depth_2d` for native shoreline blending without a read/write hazard.
+    /// 3. Draws active Toluca Lake, Stage 4 Forest Pond, and Flooded Hotel Basement / indoor water.
+    pub(super) fn encode_water_surface_pass(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        target_texture: &wgpu::Texture,
+        target_view: &wgpu::TextureView,
+    ) {
+        let draw_lake = self
+            .lake_water_enabled
+            .load(std::sync::atomic::Ordering::Relaxed);
+        let draw_forest = self
+            .forest_water_enabled
+            .load(std::sync::atomic::Ordering::Relaxed);
+        let draw_indoor = self
+            .indoor_water_enabled
+            .load(std::sync::atomic::Ordering::Relaxed);
+        if !draw_lake && !draw_forest && !draw_indoor {
+            return;
+        }
+
+        encoder.copy_texture_to_texture(
+            wgpu::ImageCopyTexture {
+                texture: target_texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::ImageCopyTexture {
+                texture: &self.water_refraction_texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::Extent3d {
+                width: self.config.width.max(1),
+                height: self.config.height.max(1),
+                depth_or_array_layers: 1,
+            },
+        );
+
+        let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("Water Surface Pass (DuDv Refraction & Read-Only Depth Shoreline)"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: target_view,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: &self.depth_view,
+                depth_ops: None,
+                stencil_ops: None,
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+        });
+        if draw_lake {
+            self.water_pipeline.draw(&mut rpass);
+        }
+        if draw_forest {
+            self.forest_water_pipeline.draw(&mut rpass);
+        }
+        if draw_indoor {
+            self.indoor_water_pipeline.draw(&mut rpass);
+        }
+    }
 }

@@ -14,6 +14,7 @@ pub mod blood;
 pub mod combat_fx;
 pub mod fire_smoke;
 pub mod forest_water;
+pub mod indoor_water;
 pub mod water_rain;
 
 pub use blood::{
@@ -44,6 +45,20 @@ pub use forest_water::{
     FOREST_WATER_VERTEX_COUNT, FOREST_WATER_WAVE_AMPLITUDE_MM, FOREST_WATER_WAVE_DISTANCE_MM,
     FOREST_WATER_WAVE_INTERVAL_S, FOREST_WATER_WAVE_LOST_TIME_S, FOREST_WATER_WAVE_OMEGA_DEG_S,
     FOREST_WATER_WAVE_VELOCITY_MM_S,
+};
+pub use indoor_water::{
+    frac_part, hotel_water_override, indoor_water_spec_for_room, indoor_water_specular,
+    indoor_water_spotlight_ratio, shoreline_alpha_factor, water_base_uv_offset,
+    water_dudv_uv_addition, water_room_profile, HotelWaterOverride, IndoorWaterAreaRect,
+    IndoorWaterRoomSpec, WaterRoomProfile, CS_END_LEAVE_LETTER, CS_END_REBIRTH_EPILOGUE,
+    INDOOR_WATER_COS_BETA_MIN, LAKE_WATER_CULL_DIST_Z_MM, ROOM_APT_W_STAIRCASE_N,
+    ROOM_FINAL_BOSS_RM, ROOM_FOREST_CEMETERY, ROOM_HTL_ALT_BAR, ROOM_HTL_ALT_BAR_KITCHEN,
+    ROOM_HTL_ALT_ELEVATOR, ROOM_HTL_ALT_EMPLOYEE_HALL_BF, ROOM_HTL_ALT_EMPLOYEE_STAIRS,
+    ROOM_LAB_BOTTOM_C, ROOM_LAB_BOTTOM_E, ROOM_LAB_BOTTOM_F, ROOM_LAB_BOTTOM_G, ROOM_LAB_BOTTOM_H,
+    ROOM_LAB_BOTTOM_I, ROOM_STRANGE_AREA_2_B, ROOM_TOWN_EAST, ROOM_TOWN_LAKE, WATER_10_FINAL_BOSS,
+    WATER_11_HOTEL_BAR, WATER_12_HOTEL_KITCHEN, WATER_13_HOTEL_ELEVATOR, WATER_14_HOTEL_STAIRS,
+    WATER_15_HOTEL_HALL_BF, WATER_SHORELINE_DEPTH_EXTERIOR_MM, WATER_SHORELINE_DEPTH_INDOOR_MM,
+    WATER_WORLD_SCALE,
 };
 pub use water_rain::{
     RainDrop, RainDropSystem, WaterGrid2D, WaterPoolRipple, WaterPoolSystem, WaterSplashDroplet,

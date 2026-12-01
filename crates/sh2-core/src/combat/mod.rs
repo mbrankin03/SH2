@@ -644,4 +644,44 @@ mod tests {
             "charge_timer must reset to -1.0 when downed enemy leaves range in Free mode"
         );
     }
+
+    #[test]
+    fn test_equip_weapon_from_inventory_applies_across_active_modes_and_blocks_held_dead() {
+        let mut ctrl = CombatController::new(false, false);
+        for mode in [
+            CombatMode::Free,
+            CombatMode::Raise,
+            CombatMode::Ready,
+            CombatMode::Swing,
+            CombatMode::Rebound,
+            CombatMode::Recover,
+            CombatMode::Lower,
+            CombatMode::Shot,
+            CombatMode::Reload,
+            CombatMode::Stomp,
+            CombatMode::Hurt,
+        ] {
+            ctrl.weapon = WeaponGrip::Handgun;
+            ctrl.mode = mode;
+            ctrl.active_attack = Some(ATK_PLANK_LIGHT);
+            assert!(
+                ctrl.equip_weapon_from_inventory(WeaponGrip::Shotgun),
+                "inventory weapon swap must succeed from {mode:?}"
+            );
+            assert_eq!(ctrl.weapon, WeaponGrip::Shotgun);
+            assert_eq!(ctrl.mode, CombatMode::Free);
+            assert!(ctrl.active_attack.is_none());
+        }
+
+        for blocked_mode in [CombatMode::Held, CombatMode::Dying, CombatMode::Dead] {
+            ctrl.weapon = WeaponGrip::Handgun;
+            ctrl.mode = blocked_mode;
+            assert!(
+                !ctrl.equip_weapon_from_inventory(WeaponGrip::Chainsaw),
+                "inventory weapon swap must be blocked in {blocked_mode:?}"
+            );
+            assert_eq!(ctrl.weapon, WeaponGrip::Handgun);
+            assert_eq!(ctrl.mode, blocked_mode);
+        }
+    }
 }

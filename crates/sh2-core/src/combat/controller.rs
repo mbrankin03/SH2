@@ -425,20 +425,46 @@ impl CombatController {
         }
     }
 
-    /// Equip specified weapon.
+    /// Equip specified weapon during active gameplay (blocked only while grappled, dying, or dead).
     pub fn equip_weapon(&mut self, weapon: WeaponGrip) {
-        if self.mode == CombatMode::Free || self.mode == CombatMode::Ready {
-            let was_ready = self.mode == CombatMode::Ready;
-            self.weapon = weapon;
-            self.mode = if was_ready {
-                CombatMode::Ready
-            } else {
-                CombatMode::Free
-            };
-            self.anim_frame = 0.0;
-            self.anim_ended = false;
-            self.clear_active_combat_action();
+        if matches!(
+            self.mode,
+            CombatMode::Held | CombatMode::Dying | CombatMode::Dead
+        ) {
+            return;
         }
+        let keep_ready = self.mode == CombatMode::Ready && weapon != WeaponGrip::None;
+        self.weapon = weapon;
+        self.mode = if keep_ready {
+            CombatMode::Ready
+        } else {
+            CombatMode::Free
+        };
+        self.anim_frame = 0.0;
+        self.anim_ended = false;
+        self.clear_active_combat_action();
+    }
+
+    /// Equips or unequips a weapon from the Status / Inventory menu (`SLUS_202.28`
+    /// `Item/otn_itemmain.c` `weapon_command_main` `0x001d15e0`).
+    ///
+    /// Always resets combat posture to [`CombatMode::Free`] (clearing any in-flight swing,
+    /// raise/lower, rebound, recover, reload, stomp, or hurt state) so returning from Inventory
+    /// starts cleanly with the newly equipped weapon. Returns `false` only if the player is
+    /// grappled, dying, or dead.
+    pub fn equip_weapon_from_inventory(&mut self, weapon: WeaponGrip) -> bool {
+        if matches!(
+            self.mode,
+            CombatMode::Held | CombatMode::Dying | CombatMode::Dead
+        ) {
+            return false;
+        }
+        self.weapon = weapon;
+        self.mode = CombatMode::Free;
+        self.anim_frame = 0.0;
+        self.anim_ended = false;
+        self.clear_active_combat_action();
+        true
     }
 
     /// Applies exact `_AnimeInfo` `(clip_length, anim_speed)` timing from

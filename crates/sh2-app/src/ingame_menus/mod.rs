@@ -509,14 +509,25 @@ pub(crate) fn handle_mouse_click(state: &mut AppState, mouse_x: f32, mouse_y: f3
     }
 }
 
-/// Routes right mouse click (Cancel / Back) when Save/Load is open.
+/// Routes right mouse click (Cancel / Back) when Save/Load or Inventory is open.
 pub(crate) fn handle_mouse_right_click(state: &mut AppState) {
     if state.ingame_menus.save_load.is_some() {
         handle_save_load_right_click(state);
+        return;
+    }
+    if state.ingame_menus.inventory.is_open {
+        let snapshot = build_player_snapshot(state);
+        let (cue, action) = state.ingame_menus.inventory.handle_nav(
+            MenuNavAction::Cancel,
+            &state.sim_core.scenario.inventory_mgr,
+            &snapshot,
+        );
+        emit_menu_sound(state, cue, "Inventory");
+        apply_inventory_action(state, action);
     }
 }
 
-/// Routes mouse scroll wheel when Inventory->Options or Save/Load is open.
+/// Routes mouse scroll wheel when Inventory, Inventory->Options, or Save/Load is open.
 pub(crate) fn handle_mouse_wheel(state: &mut AppState, steps: i32) {
     if steps == 0 {
         return;
@@ -527,6 +538,16 @@ pub(crate) fn handle_mouse_wheel(state: &mut AppState, steps: i32) {
     }
     if !state.ingame_menus.options_from_inventory || state.ingame_menus.options_closing_to_inventory
     {
+        if state.ingame_menus.inventory.is_open {
+            let snapshot = build_player_snapshot(state);
+            let (cue, action) = state.ingame_menus.inventory.handle_mouse_wheel(
+                steps,
+                &state.sim_core.scenario.inventory_mgr,
+                &snapshot,
+            );
+            emit_menu_sound(state, cue, "Inventory");
+            apply_inventory_action(state, action);
+        }
         return;
     }
     let vw = state.surface_config.width.max(1) as f32;

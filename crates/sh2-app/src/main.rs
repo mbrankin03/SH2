@@ -206,7 +206,9 @@ impl ApplicationHandler for SilentHillApp {
                                 winit::keyboard::KeyCode::Escape,
                                 true,
                             );
-                        } else if state.ingame_menus.save_load.is_some() {
+                        } else if state.ingame_menus.save_load.is_some()
+                            || state.ingame_menus.inventory.is_open
+                        {
                             ingame_menus::handle_mouse_right_click(state);
                         }
                     } else if button == winit::event::MouseButton::Left {
@@ -288,6 +290,7 @@ impl ApplicationHandler for SilentHillApp {
                             == sh2_ui::pause::PauseSubPhase::InOptionsMenu)
                     || state.ingame_menus.options_from_inventory
                     || state.ingame_menus.save_load.is_some()
+                    || state.ingame_menus.inventory.is_open
                 {
                     let steps = if raw_lines.abs() >= 0.1 {
                         let s = (-raw_lines).round() as i32;
@@ -306,6 +309,7 @@ impl ApplicationHandler for SilentHillApp {
                     if steps != 0 {
                         if state.ingame_menus.options_from_inventory
                             || state.ingame_menus.save_load.is_some()
+                            || state.ingame_menus.inventory.is_open
                         {
                             ingame_menus::handle_mouse_wheel(state, steps);
                         } else {

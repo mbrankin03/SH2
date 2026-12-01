@@ -210,28 +210,34 @@ impl AiSubsystem {
         self.spawn_enemy_with_variant(species, id, pos, spawn.yaw_rad, variant);
     }
 
-    /// Evaluates `CharaAdminEnemyEntryCondition` (`SLUS_202.28` `Event/chara_admin.c` `0x001cc8b0`)
-    /// for an `Enemy_List` entry against `difficulty` and `flags`.
+    /// Evaluates `CharaAdminEnemyEntryCondition` (`SLUS_202.28` `Event/chara_admin.c` `0x001cc8b0`,
+    /// retail PC `sh2pc.exe` `FUN_0048f100`) for an `Enemy_List` entry against `difficulty` and `flags`.
     #[must_use]
     pub fn enemy_entry_condition_met(
         condition: u16,
         difficulty: DifficultyLevel,
         flags: &crate::events::EventFlags,
     ) -> bool {
-        // Difficulty exclusion bits (`0x001cc8b0`: Easy=bit 0, Normal=bit 1, Hard=bit 2).
+        // Difficulty exclusion bits (`sh2pc.exe` `FUN_0048f100:9399`:
+        // `(DAT_01dbbff4 == 0 || DAT_01dbbff4 == 1) && (condition & 1) != 0` excludes Beginner & Easy,
+        // Normal = bit 1, Hard = bit 2).
         match difficulty {
-            DifficultyLevel::Easy if (condition & 1) != 0 => return false,
+            DifficultyLevel::Beginner | DifficultyLevel::Easy if (condition & 1) != 0 => {
+                return false
+            }
             DifficultyLevel::Normal if (condition & 2) != 0 => return false,
             DifficultyLevel::Hard if (condition & 4) != 0 => return false,
             _ => {}
         }
-        // Story-flag condition selector (`condition & 0xffc0`, `0x001cc8b0:847..934`).
+        // Story-flag condition selector (`condition & 0xffc0`, `sh2pc.exe` `FUN_0048f100` / `SLUS_202.28` `0x001cc8b0`):
         match condition & 0xffc0 {
             // `0x0040` (`0x001cc8b0:930..933`): Daytime Town East street enemies spawn only
             // after Vachss Rd tunnel exit (`flag(43)`) and before Night Town East (`!flag(251)`).
             0x0040 => flags.get(crate::events::STG5_FLAG_TUNNEL_EXIT_DONE) && !flags.get(251),
-            // `0x0380` (`ACT1_TOWN_EAST_ENEMY_LIST[58..=91]`): Night Town East enemies (`flag(251)`).
-            0x0380 => flags.get(251),
+            // `0x0380` (`sh2pc.exe` `FUN_0048f100:9558-9562`, `ACT1_TOWN_EAST_ENEMY_LIST[58..=91]`):
+            // Retail PC gates Night Town East enemies on `flag(251)` (`DAT_01f7a9fc & 0x8000000 != 0`)
+            // AND `!flag(619)` (`DAT_01f7aa2c & 0x800 == 0`), refined from prototype `SLUS_202.28` `0x001cc8b0:848`.
+            0x0380 => flags.get(251) && !flags.get(619),
             _ => true,
         }
     }

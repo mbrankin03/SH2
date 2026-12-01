@@ -3,7 +3,7 @@
 //!
 //! Disassembled 1:1 from retail `sh2pc.exe` (`0x0059d850`, `0x0059da00`, `0x0059db70`,
 //! `Event_List` `0x008e3ee8`, `Enemy_List` `0x008e6298`) and verified against PS2 prototype
-//! `SLUS_202.28` (`en_scu.c` `enSCUInit` `0x001603b0`, `enSCUCtrlDamage` `0x00162bf0`,
+//! `SLUS_202.28` (`en_scu.c` `enSCUInitData` `0x001603b0`, `enSCUCtrlDamage` `0x00162bf0`,
 //! `Event/chara_admin.c` `CharaAdminEnemyEntryCondition` `0x001cc8b0`).
 
 use super::stage_programs::ProgTickOut;

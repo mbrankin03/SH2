@@ -497,9 +497,13 @@ pub(super) fn evaluate_enemy_skinning(state: &mut AppState, alpha: f32) -> Vec<S
 
     // Collect enemy pose snapshots before borrowing `enemy_assets` mutably.
     let player_pos = state.sim_core.scenario.player_position;
-    // Outdoor sleep/draw cull radius (`enCheckSleepIn` `SLUS_202.28` `0x00142950`: `15000.0 mm`).
-    const CAMPAIGN_DRAW_CULL_SQ_MM2: f32 = 15_000.0 * 15_000.0;
-    const MAX_CAMPAIGN_DRAWN_ENEMIES: usize = 16;
+    let is_outdoor = state.combat_arena.ai.is_outdoor;
+    /// Outdoor sleep/draw cull radius squared (`15000.0 mm`, `enCheckSleepIn` `SLUS_202.28`
+    /// `0x00142950`, `Enemy/en_common.c:1093-1095`, gated on `BgIsOut(0) != 0`).
+    const CAMPAIGN_OUTDOOR_DRAW_CULL_SQ_MM2: f32 = 15_000.0 * 15_000.0;
+    /// Exact `sh2chara` sub-character pool capacity (`0x20` = `32`, `SLUS_202.28`
+    /// `shCharacterInitSubCharacter` `0x0011dbe0`, `Chacter/m3_sc.c:714-721`).
+    const SH2CHARA_SUB_POOL_MAX: usize = 0x20;
 
     let snapshots: Vec<_> = if is_combat_arena {
         let active_idx = state.combat_enemy_idx % state.combat_arena.ai.enemies.len();
@@ -523,10 +527,15 @@ pub(super) fn evaluate_enemy_skinning(state: &mut AppState, alpha: f32) -> Vec<S
                 if enemy.is_sleeping {
                     return false;
                 }
-                let d = enemy.position() - player_pos;
-                d.x * d.x + d.z * d.z <= CAMPAIGN_DRAW_CULL_SQ_MM2
+                if is_outdoor {
+                    let d = enemy.position() - player_pos;
+                    if d.x * d.x + d.z * d.z > CAMPAIGN_OUTDOOR_DRAW_CULL_SQ_MM2 {
+                        return false;
+                    }
+                }
+                true
             })
-            .take(MAX_CAMPAIGN_DRAWN_ENEMIES)
+            .take(SH2CHARA_SUB_POOL_MAX)
             .map(|enemy| {
                 let (enemy_pos, enemy_yaw) = enemy.interpolated_pose(alpha);
                 (

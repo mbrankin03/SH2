@@ -402,3 +402,50 @@ fn sh2_214_mid_fight_save_reload_spawns_hostile_first_scu() {
     assert_eq!(ai.enemies[0].sub_type, STG5_FIRST_SCU_SUBTYPE as u8);
     assert!((ai.enemies[0].position() - Vec3::from_array(STG5_FIRST_SCU_SPAWN_POS)).length() < 1.0);
 }
+
+#[test]
+fn sh2_214_enemy_entry_condition_beginner_and_night_flag_619_parity() {
+    let mut flags = EventFlags::new();
+
+    // `sh2pc.exe` `FUN_0048f100:9399`: bit `0x1` excludes BOTH Beginner (`0`) and Easy (`1`),
+    // while allowing Normal (`2`) and Hard (`3`).
+    assert!(!AiSubsystem::enemy_entry_condition_met(
+        0x0001,
+        DifficultyLevel::Beginner,
+        &flags
+    ));
+    assert!(!AiSubsystem::enemy_entry_condition_met(
+        0x0001,
+        DifficultyLevel::Easy,
+        &flags
+    ));
+    assert!(AiSubsystem::enemy_entry_condition_met(
+        0x0001,
+        DifficultyLevel::Normal,
+        &flags
+    ));
+    assert!(AiSubsystem::enemy_entry_condition_met(
+        0x0001,
+        DifficultyLevel::Hard,
+        &flags
+    ));
+
+    // `sh2pc.exe` `FUN_0048f100:9558-9562`: `0x0380` requires `flag(251)` AND `!flag(619)`.
+    assert!(!AiSubsystem::enemy_entry_condition_met(
+        0x0380,
+        DifficultyLevel::Normal,
+        &flags
+    ));
+    flags.set(251, true);
+    assert!(AiSubsystem::enemy_entry_condition_met(
+        0x0380,
+        DifficultyLevel::Normal,
+        &flags
+    ));
+    flags.set(619, true);
+    assert!(!AiSubsystem::enemy_entry_condition_met(
+        0x0380,
+        DifficultyLevel::Normal,
+        &flags
+    ));
+}

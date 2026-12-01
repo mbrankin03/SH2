@@ -112,10 +112,10 @@ pub struct LyingFigureController {
     pub path_state: EnemyPathState,
     /// Last tribe alert target received via `enCommunicateTribe` (`0x00146e40`).
     pub tribe_alert_target: Option<Vec3>,
-    /// `true` when spawned with `sub_type == 0x0f` (`15`, `enSCUInit` `SLUS_202.28` `en_scu.c:150`):
+    /// `true` when spawned with `sub_type == 0x0f` (`15`, `enSCUInitData` `SLUS_202.28` `0x001603b0`, `en_scu.c:150`):
     /// non-hostile cutscene actor (`enSCUCtrlEvent`, HP `1.0`) replaced by `ev_prog[5]`.
     pub is_event_actor: bool,
-    /// `true` when spawned with `sub_type == 0x10` (`16`, `enSCUInit` `SLUS_202.28` `en_scu.c:156`):
+    /// `true` when spawned with `sub_type == 0x10` (`16`, `enSCUInitData` `SLUS_202.28` `0x001603b0`, `en_scu.c:156`):
     /// Stage 5 Vachss Rd tunnel First Lying Figure (`*(work + 5) = 0x20`, `0.8x` HP/Endurance).
     pub is_first_tunnel_scu: bool,
     /// One-shot signal emitted when [`Self::is_first_tunnel_scu`] dies (`enSCUCtrlDamage`
@@ -146,7 +146,7 @@ impl LyingFigureController {
         Self::new_for_stage_with_subtype(id, position, yaw, difficulty, place, 0)
     }
 
-    /// Create a Lying Figure applying `enSCUInit` (`SLUS_202.28` `0x001603b0`, `en_scu.c:102..165`)
+    /// Create a Lying Figure applying `enSCUInitData` (`SLUS_202.28` `0x001603b0`, `en_scu.c:102..165`)
     /// `sub_type` scaling and special behavior flags:
     /// - `sub_type == 0x0f` (`15`): passive `enSCUCtrlEvent` actor (`HP = 1.0, END = 1.0`).
     /// - `sub_type == 0x10` (`16`): Vachss Rd First Lying Figure (`*(work + 5) = 0x20`, `0.8x` HP/END).

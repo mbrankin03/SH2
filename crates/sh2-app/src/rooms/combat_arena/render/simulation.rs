@@ -12,6 +12,11 @@ pub(super) fn step_simulation_and_audio(
     is_in_game: bool,
 ) -> u32 {
     let ticks_processed = state.sim_core.update(dt);
+    let combat_pad_edges = if ticks_processed > 0 {
+        state.sim_core.input.take_combat_edge_triggers()
+    } else {
+        sh2_core::input::CombatEdgeTriggers::default()
+    };
 
     if ticks_processed > 0 {
         update_listener_acoustics_and_footsteps(state);
@@ -21,8 +26,8 @@ pub(super) fn step_simulation_and_audio(
         || state.campaign_orchestrator.is_some())
         && ticks_processed > 0
     {
-        step_combat_arena_ticks(state, ticks_processed);
-        sync_combat_player_animation_and_sfx(state);
+        let triggered_sfx = step_combat_arena_ticks(state, ticks_processed, combat_pad_edges);
+        sync_combat_player_animation_and_sfx(state, &triggered_sfx);
     }
 
     if is_in_game {
@@ -182,21 +187,43 @@ fn resolve_guard_inputs(
     )
 }
 
-fn step_combat_arena_ticks(state: &mut AppState, ticks_processed: u32) {
+/// Drains both player and enemy pending combat SFX emitted on a single 60 Hz combat tick so
+/// multi-tick catch-up frames (`ticks_processed >= 2`) never overwrite earlier SFX IDs.
+fn drain_tick_combat_sfx(arena: &mut sh2_core::combat::CombatArena, out: &mut Vec<u32>) {
+    if let Some(sfx_id) = arena.player.pending_sfx.take() {
+        out.push(sfx_id);
+    }
+    if let Some(enemy_sfx_id) = arena.pending_enemy_sfx.take() {
+        out.push(enemy_sfx_id);
+    }
+}
+
+fn step_combat_arena_ticks(
+    state: &mut AppState,
+    ticks_processed: u32,
+    pad_edges: sh2_core::input::CombatEdgeTriggers,
+) -> Vec<u32> {
     let tick_dt = 1.0 / 60.0;
     let ready_held = state.key_ready_held || state.sim_core.input.state.ready_weapon_pressed;
     let atk_held = state.key_attack_held || state.sim_core.input.state.action_pressed;
-    let mut atk_pressed = state.key_attack_pressed || state.sim_core.input.state.action_triggered;
+    let mut atk_pressed = state.key_attack_pressed
+        || pad_edges.action_triggered
+        || state.sim_core.input.state.action_triggered;
     state.key_attack_pressed = false;
     let (mut guard_pressed, guard_held) = resolve_guard_inputs(
         state.key_guard_pressed,
         state.key_run_held,
-        state.sim_core.input.state.guard_pressed,
+        pad_edges.guard_pressed || state.sim_core.input.state.guard_pressed,
         state.sim_core.input.state.guard_held,
     );
     state.key_guard_pressed = false;
+    let mut native_light_pressed = pad_edges.native_light_attack_pressed
+        || state.sim_core.input.state.native_light_attack_pressed;
+    let mut native_heavy_pressed = pad_edges.native_heavy_attack_pressed
+        || state.sim_core.input.state.native_heavy_attack_pressed;
     let mut struggle_presses = state.struggle_button_press_count;
     state.struggle_button_press_count = 0;
+    let mut triggered_sfx = Vec::with_capacity((ticks_processed as usize) * 2);
 
     sync_pocket_radio_inputs(state, false);
     for _ in 0..ticks_processed {
@@ -248,8 +275,8 @@ fn step_combat_arena_ticks(state: &mut AppState, ticks_processed: u32) {
             is_running: state.sim_core.last_locomotion.state.is_running()
                 || state.sim_core.input.state.is_running,
             attack_pressure,
-            native_light_pressed: state.sim_core.input.state.native_light_attack_pressed,
-            native_heavy_pressed: state.sim_core.input.state.native_heavy_attack_pressed,
+            native_light_pressed,
+            native_heavy_pressed,
             guard_pressed,
             guard_held,
             difficulty: state.combat_arena.ai.difficulty.as_index() as u8,
@@ -276,6 +303,7 @@ fn step_combat_arena_ticks(state: &mut AppState, ticks_processed: u32) {
                 .combat_arena
                 .tick_isolated_input(combat_input, tick_dt, state.combat_enemy_idx);
         }
+        drain_tick_combat_sfx(&mut state.combat_arena, &mut triggered_sfx);
 
         // Dispatch `Effect2` hit splashes & dying blood pools (`enDyingExec` -> `enEfctBloodPool`)
         for (idx, enemy) in state.combat_arena.ai.enemies.iter().enumerate() {
@@ -292,6 +320,8 @@ fn step_combat_arena_ticks(state: &mut AppState, ticks_processed: u32) {
         }
         atk_pressed = false;
         guard_pressed = false;
+        native_light_pressed = false;
+        native_heavy_pressed = false;
 
         state.sim_core.scenario.player_position = state.combat_arena.player_position;
         if state.combat_arena.player.mode == sh2_core::combat::CombatMode::Held
@@ -300,9 +330,10 @@ fn step_combat_arena_ticks(state: &mut AppState, ticks_processed: u32) {
             state.sim_core.scenario.player_yaw = state.combat_arena.player_yaw;
         }
     }
+    triggered_sfx
 }
 
-fn sync_combat_player_animation_and_sfx(state: &mut AppState) {
+fn sync_combat_player_animation_and_sfx(state: &mut AppState, triggered_sfx: &[u32]) {
     let player = &state.combat_arena.player;
     let mode = player.mode;
     let weapon = player.weapon;
@@ -387,7 +418,9 @@ fn sync_combat_player_animation_and_sfx(state: &mut AppState) {
         }
     }
 
-    if let Some(sfx_id) = state.combat_arena.player.pending_sfx.take() {
+    let mut residual = Vec::new();
+    drain_tick_combat_sfx(&mut state.combat_arena, &mut residual);
+    for &sfx_id in triggered_sfx.iter().chain(residual.iter()) {
         if let (Some(eng), Some(bank)) = (state.audio_engine.as_mut(), state.audio_bank.as_ref()) {
             let _ = bank.play_se_id(eng, sfx_id, 0.95);
         }
@@ -492,7 +525,7 @@ fn step_se_pool_manager(
 
 #[cfg(test)]
 mod tests {
-    use super::resolve_guard_inputs;
+    use super::{drain_tick_combat_sfx, resolve_guard_inputs};
 
     #[test]
     fn test_resolve_guard_inputs_merges_keyboard_and_gamepad() {
@@ -514,5 +547,24 @@ mod tests {
             resolve_guard_inputs(false, false, false, true),
             (false, true)
         );
+    }
+
+    #[test]
+    fn test_drain_tick_combat_sfx_preserves_player_and_enemy_sfx_across_multi_tick() {
+        let mut arena = sh2_core::combat::CombatArena::new();
+        let mut drained = Vec::new();
+
+        // Tick 0: both player and enemy emit SFX
+        arena.player.pending_sfx = Some(11028);
+        arena.pending_enemy_sfx = Some(10200);
+        drain_tick_combat_sfx(&mut arena, &mut drained);
+        assert!(arena.player.pending_sfx.is_none());
+        assert!(arena.pending_enemy_sfx.is_none());
+
+        // Tick 1: another player SFX fires on the second tick of the same frame
+        arena.player.pending_sfx = Some(11027);
+        drain_tick_combat_sfx(&mut arena, &mut drained);
+
+        assert_eq!(drained, vec![11028, 10200, 11027]);
     }
 }

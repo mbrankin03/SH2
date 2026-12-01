@@ -382,4 +382,113 @@ mod tests {
         assert_eq!(loaded2, 2);
         assert_eq!(ctrl.loaded_rounds[0], 10);
     }
+
+    #[test]
+    fn test_damage_mid_swing_clears_active_attack_and_prevents_phantom_hit_in_hurt() {
+        let mut arena = CombatArena::new();
+        arena.player.equip_weapon(WeaponGrip::WoodenPlank);
+        arena.player_position = Vec3::ZERO;
+        arena.player_yaw = 0.0;
+        arena.player.mode = CombatMode::Swing;
+        arena.player.active_attack = Some(ATK_PLANK_LIGHT);
+        arena.player.anim_frame = ATK_PLANK_LIGHT.first_hit_frame as f32;
+        arena.player.charge_timer = 0.12;
+        arena.player.combo_requested = true;
+        arena.player.handgun_rapid_chained = true;
+        arena.player.shot_discharged = true;
+
+        // Place Lying Figure directly in front of James inside plank range
+        let idx = 0;
+        arena.ai.enemies[idx].snap_pose(Vec3::new(0.0, 0.0, 450.0), std::f32::consts::PI);
+        let hp_before = arena.ai.enemies[idx].controller.health();
+
+        // Enemy damages James mid-swing -> clears active_attack & charge_timer
+        arena.player.apply_damage(15.0, false);
+        assert_eq!(arena.player.mode, CombatMode::Hurt);
+        assert!(arena.player.active_attack.is_none());
+        assert_eq!(arena.player.charge_timer, -1.0);
+        assert!(!arena.player.combo_requested);
+        assert!(!arena.player.handgun_rapid_chained);
+        assert!(!arena.player.shot_discharged);
+
+        // Even if a caller artificially leaves active_attack set during Hurt, step_active_attack_hits
+        // must refuse to land phantom hits outside Swing/Shot/Stomp.
+        arena.player.active_attack = Some(ATK_PLANK_LIGHT);
+        arena.player.anim_frame = ATK_PLANK_LIGHT.first_hit_frame as f32;
+        arena.tick_isolated(false, false, false, 1.0 / 60.0, idx);
+        assert_eq!(arena.ai.enemies[idx].controller.health(), hp_before);
+        assert!(!arena.attack_hit_registered);
+        assert!(arena.prev_blade_tip.is_none());
+    }
+
+    #[test]
+    fn test_force_aggro_clears_no_damage() {
+        let mut arena = CombatArena::new();
+        let enemy = &mut arena.ai.enemies[0];
+        enemy.stats_mut().no_damage = true;
+        enemy.stats_mut().flinch_timer = 0.5;
+        enemy.force_aggro();
+        assert!(!enemy.stats().no_damage);
+        assert_eq!(enemy.stats().flinch_timer, 0.0);
+    }
+
+    #[test]
+    fn test_locks_locomotion_matches_ps2_lower_body_rules() {
+        let mut ctrl = CombatController::new(false, false);
+
+        // Free / Raise / Ready / Lower never lock locomotion (`lower_hold` `0x0021dc00`)
+        for mode in [
+            CombatMode::Free,
+            CombatMode::Raise,
+            CombatMode::Ready,
+            CombatMode::Lower,
+        ] {
+            ctrl.mode = mode;
+            assert!(!ctrl.locks_locomotion(), "expected {mode:?} unlocked");
+        }
+
+        // Always-locking lower-body modes (`lower_kick`, `lower_damage`, reload/rebound/recover)
+        for mode in [
+            CombatMode::Stomp,
+            CombatMode::Hurt,
+            CombatMode::Held,
+            CombatMode::Dying,
+            CombatMode::Dead,
+            CombatMode::Reload,
+            CombatMode::Rebound,
+            CombatMode::Recover,
+        ] {
+            ctrl.mode = mode;
+            assert!(ctrl.locks_locomotion(), "expected {mode:?} locked");
+        }
+
+        // Handgun Shot & light Plank/Pipe swings allow walking; Shotgun/Rifle/GreatKnife/Chainsaw
+        // and heavy Plank/Pipe overhead swings lock locomotion (`lower_attack` `0x0021e7e0`).
+        ctrl.mode = CombatMode::Shot;
+        ctrl.weapon = WeaponGrip::Handgun;
+        assert!(!ctrl.locks_locomotion());
+        ctrl.weapon = WeaponGrip::Shotgun;
+        assert!(ctrl.locks_locomotion());
+        ctrl.weapon = WeaponGrip::HuntingRifle;
+        assert!(ctrl.locks_locomotion());
+
+        ctrl.mode = CombatMode::Swing;
+        ctrl.weapon = WeaponGrip::WoodenPlank;
+        ctrl.is_heavy_attack = false;
+        assert!(!ctrl.locks_locomotion());
+        ctrl.is_heavy_attack = true;
+        assert!(ctrl.locks_locomotion());
+
+        ctrl.weapon = WeaponGrip::SteelPipe;
+        ctrl.is_heavy_attack = false;
+        assert!(!ctrl.locks_locomotion());
+        ctrl.is_heavy_attack = true;
+        assert!(ctrl.locks_locomotion());
+
+        ctrl.weapon = WeaponGrip::GreatKnife;
+        ctrl.is_heavy_attack = false;
+        assert!(ctrl.locks_locomotion());
+        ctrl.weapon = WeaponGrip::Chainsaw;
+        assert!(ctrl.locks_locomotion());
+    }
 }

@@ -367,6 +367,50 @@ impl CombatController {
         }
     }
 
+    /// Clears any in-flight attack, buffered combo, charge timer, rapid-chain flag, and firearm
+    /// discharge latch when an action is interrupted (damage, grab, death, or weapon switch).
+    pub fn clear_active_combat_action(&mut self) {
+        self.active_attack = None;
+        self.combo_requested = false;
+        self.charge_timer = -1.0;
+        self.handgun_rapid_chained = false;
+        self.shot_discharged = false;
+    }
+
+    /// Returns `true` when the player's current combat posture/action locks lower-body locomotion
+    /// (`SLUS_202.28` `Chacter/m3_play_common.c`: `lower_hold` `0x0021dc00`, `lower_attack`
+    /// `0x0021e7e0`, `lower_kick` `0x0021f480`, `lower_damage` `0x0021f700`).
+    ///
+    /// - Always locked: `Stomp`, `Hurt`, `Held`, `Dying`, `Dead`, `Reload`, `Rebound`, `Recover`.
+    /// - `Swing` / `Shot`: locked for stationary/heavy weapons (`Shotgun`, `HuntingRifle`,
+    ///   `GreatKnife`, `Chainsaw`) and heavy `WoodenPlank` / `SteelPipe` overhead swings;
+    ///   allows walking/running during `Raise`, `Ready`, `Lower`, Handgun/Revolver/HyperSpray
+    ///   `Shot`, and light `WoodenPlank` / `SteelPipe` / `MariaChineseCleaver` swings.
+    #[inline]
+    pub const fn locks_locomotion(&self) -> bool {
+        match self.mode {
+            CombatMode::Stomp
+            | CombatMode::Hurt
+            | CombatMode::Held
+            | CombatMode::Dying
+            | CombatMode::Dead
+            | CombatMode::Reload
+            | CombatMode::Rebound
+            | CombatMode::Recover => true,
+            CombatMode::Swing | CombatMode::Shot => {
+                matches!(
+                    self.weapon,
+                    WeaponGrip::Shotgun
+                        | WeaponGrip::HuntingRifle
+                        | WeaponGrip::GreatKnife
+                        | WeaponGrip::Chainsaw
+                ) || (self.is_heavy_attack
+                    && matches!(self.weapon, WeaponGrip::WoodenPlank | WeaponGrip::SteelPipe))
+            }
+            CombatMode::Free | CombatMode::Raise | CombatMode::Ready | CombatMode::Lower => false,
+        }
+    }
+
     /// Equip specified weapon.
     pub fn equip_weapon(&mut self, weapon: WeaponGrip) {
         if self.mode == CombatMode::Free || self.mode == CombatMode::Ready {
@@ -378,12 +422,8 @@ impl CombatController {
                 CombatMode::Free
             };
             self.anim_frame = 0.0;
-            self.active_attack = None;
             self.anim_ended = false;
-            self.charge_timer = -1.0;
-            self.handgun_rapid_chained = false;
-            self.shot_discharged = false;
-            self.combo_requested = false;
+            self.clear_active_combat_action();
         }
     }
 
@@ -506,6 +546,7 @@ impl CombatController {
         self.health = (self.health - chip_ap).max(0.0);
         self.invulnerability_timer = 1.0;
         if self.health <= 0.0 {
+            self.clear_active_combat_action();
             self.mode = CombatMode::Dying;
             self.anim_frame = 0.0;
             self.anim_ended = false;
@@ -521,6 +562,7 @@ impl CombatController {
         if self.god_mode || self.mode == CombatMode::Dead || self.mode == CombatMode::Dying {
             return;
         }
+        self.clear_active_combat_action();
         self.health = -1.0;
         self.mode = CombatMode::Dying;
         self.anim_frame = 0.0;
@@ -543,6 +585,7 @@ impl CombatController {
         self.invulnerability_timer = 1.0;
 
         if self.health <= 0.0 {
+            self.clear_active_combat_action();
             self.mode = CombatMode::Dying;
             self.anim_frame = 0.0;
             self.anim_ended = false;
@@ -556,6 +599,7 @@ impl CombatController {
             return;
         }
 
+        self.clear_active_combat_action();
         self.mode = CombatMode::Hurt;
         self.anim_frame = 0.0;
         self.anim_ended = false;
@@ -568,9 +612,9 @@ impl CombatController {
         if self.god_mode || self.mode == CombatMode::Dead || self.mode == CombatMode::Dying {
             return;
         }
+        self.clear_active_combat_action();
         self.mode = CombatMode::Held;
         self.struggle_meter = meter;
-        self.charge_timer = -1.0;
         self.anim_frame = 0.0;
     }
 
@@ -1023,6 +1067,7 @@ impl CombatController {
             }
             CombatMode::Lower | CombatMode::Hurt => {
                 if self.anim_ended {
+                    self.clear_active_combat_action();
                     self.mode = CombatMode::Free;
                 }
             }

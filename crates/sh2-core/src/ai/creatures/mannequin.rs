@@ -462,14 +462,16 @@ impl MannequinController {
                     };
                 self.turn_towards(steer_dir, rot_speed_rad_s * dt);
 
-                if dist <= self.sensory.attack_ranges[diff_idx] {
-                    let diff = (normalize_angle(target_dir - self.yaw)).abs();
-                    if diff <= self.sensory.attack_half_angles[diff_idx] {
-                        self.state = MknState::Attack;
-                        self.sub_state = 0;
-                        self.state_timer = 0.0;
-                        return;
-                    }
+                let angle_diff = (normalize_angle(target_dir - self.yaw)).abs();
+                if notice == SensoryNotice::InAttackRange
+                    || (wall_source.is_empty()
+                        && dist <= self.sensory.attack_ranges[diff_idx]
+                        && angle_diff <= self.sensory.attack_half_angles[diff_idx])
+                {
+                    self.state = MknState::Attack;
+                    self.sub_state = 0;
+                    self.state_timer = 0.0;
+                    return;
                 }
 
                 // HP-scaled walk speed (`enMKNGetWalkSpeed` `0x00157290` × `enCalcSpeedRate`)
@@ -972,6 +974,38 @@ mod tests {
         assert_eq!(
             fix_rotating_mannequin_glitch(0x15, true, 0x206, true),
             0x207
+        );
+    }
+
+    #[test]
+    fn test_mannequin_chase_wall_los_gates_attack() {
+        use sh2_assets::formats::cld::WallSegment;
+
+        let mut mkn = MannequinController::new(11, Vec3::ZERO, 0.0, DifficultyLevel::Normal);
+        mkn.state = MknState::Chase;
+        let wall = [WallSegment {
+            start: [-1000.0, 350.0],
+            end: [1000.0, 350.0],
+            y_top: -2000.0,
+            y_bottom: 200.0,
+            group: 1,
+            material: 0,
+        }];
+        let target = PerceivableTarget::new(Vec3::new(0.0, 0.0, 600.0), 0.0, true, false);
+        mkn.update_with_wall_source(
+            &target,
+            RoomLighting::Lit,
+            DifficultyLevel::Normal,
+            AiWallSource::Slice(&wall),
+            None,
+            None,
+            0.0,
+            1.0 / 60.0,
+        );
+        assert_ne!(
+            mkn.state,
+            MknState::Attack,
+            "Mannequin must not transition Chase -> Attack through a blocking wall"
         );
     }
 }

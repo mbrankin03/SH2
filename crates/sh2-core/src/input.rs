@@ -207,6 +207,21 @@ pub fn filter_deadzone(val: f32, deadzone: f32) -> f32 {
     }
 }
 
+/// Latched rising-edge combat triggers accumulated across all 60 Hz ticks processed since the
+/// last combat consumer drain (prevents `ticks_processed >= 2` catch-up frames from dropping
+/// single-tick gamepad combat presses).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct CombatEdgeTriggers {
+    /// Action / Attack button rising-edge trigger (`action_triggered`).
+    pub action_triggered: bool,
+    /// Run / Guard button rising-edge trigger (`guard_pressed`).
+    pub guard_pressed: bool,
+    /// Native zero-latency Light Attack rising-edge trigger (`native_light_attack_pressed`).
+    pub native_light_attack_pressed: bool,
+    /// Native zero-latency Heavy Attack rising-edge trigger (`native_heavy_attack_pressed`).
+    pub native_heavy_attack_pressed: bool,
+}
+
 /// Backend-agnostic input manager that merges host keyboard/mouse/gamepad snapshots into [`GamepadInputState`].
 pub struct InputManager {
     pub config: ControllerConfig,
@@ -221,6 +236,7 @@ pub struct InputManager {
     pending_native_heavy_attack: bool,
     pending_guard_pressed: bool,
     pending_action_triggered: bool,
+    latched_combat_edges: CombatEdgeTriggers,
     pending_mouse_look: [f32; 2],
     pending_gyro_look: [f32; 2],
     host_active: bool,
@@ -250,6 +266,7 @@ impl InputManager {
             pending_native_heavy_attack: false,
             pending_guard_pressed: false,
             pending_action_triggered: false,
+            latched_combat_edges: CombatEdgeTriggers::default(),
             pending_mouse_look: [0.0; 2],
             pending_gyro_look: [0.0; 2],
             host_active: false,
@@ -262,6 +279,12 @@ impl InputManager {
             host_r2_pressure: 0.0,
             gamepad_ready: false,
         }
+    }
+
+    /// Drains and clears all rising-edge combat triggers accumulated across 60 Hz `update()` ticks
+    /// since the previous drain.
+    pub fn take_combat_edge_triggers(&mut self) -> CombatEdgeTriggers {
+        std::mem::take(&mut self.latched_combat_edges)
     }
 
     /// Queues a single-tick `R3` camera mode cycle trigger for the next 60 Hz `update()` (`SH2-93`).
@@ -405,6 +428,12 @@ impl InputManager {
         self.state.shoulder_swap_pressed = std::mem::take(&mut self.pending_shoulder_swap);
         self.state.guard_pressed = std::mem::take(&mut self.pending_guard_pressed);
         self.state.action_triggered = std::mem::take(&mut self.pending_action_triggered);
+        self.latched_combat_edges.action_triggered |= self.state.action_triggered;
+        self.latched_combat_edges.guard_pressed |= self.state.guard_pressed;
+        self.latched_combat_edges.native_light_attack_pressed |=
+            self.state.native_light_attack_pressed;
+        self.latched_combat_edges.native_heavy_attack_pressed |=
+            self.state.native_heavy_attack_pressed;
         self.state.mouse_look_delta_x = std::mem::take(&mut self.pending_mouse_look[0]);
         self.state.mouse_look_delta_y = std::mem::take(&mut self.pending_mouse_look[1]);
         self.state.gyro_look_delta_yaw = std::mem::take(&mut self.pending_gyro_look[0]);
@@ -621,5 +650,47 @@ mod tests {
         assert!(!mgr.state.guard_pressed);
         assert!(mgr.state.guard_held);
         assert_eq!(mgr.state.pending_speaker_cue, None);
+    }
+
+    #[test]
+    fn test_multi_tick_preserves_gamepad_combat_edge_triggers() {
+        let mut mgr = InputManager::new(ControllerConfig::default());
+        mgr.set_host_gamepad_state(GamepadSnapshot {
+            connected: true,
+            action_triggered: true,
+            action_pressed: true,
+            guard_pressed: true,
+            guard_held: true,
+            ..Default::default()
+        });
+        mgr.press_native_light_attack();
+        mgr.press_native_heavy_attack();
+
+        // Simulate a 2-tick catch-up frame (`ticks_processed == 2`):
+        // tick 0 consumes pending_* into state.*; tick 1 overwrites state.* with false.
+        mgr.update();
+        assert!(mgr.state.action_triggered);
+        assert!(mgr.state.guard_pressed);
+        assert!(mgr.state.native_light_attack_pressed);
+        assert!(mgr.state.native_heavy_attack_pressed);
+
+        mgr.update();
+        assert!(!mgr.state.action_triggered);
+        assert!(!mgr.state.guard_pressed);
+        assert!(!mgr.state.native_light_attack_pressed);
+        assert!(!mgr.state.native_heavy_attack_pressed);
+
+        // Latched combat edge triggers must preserve all 4 rising edges until drained!
+        let edges = mgr.take_combat_edge_triggers();
+        assert!(edges.action_triggered);
+        assert!(edges.guard_pressed);
+        assert!(edges.native_light_attack_pressed);
+        assert!(edges.native_heavy_attack_pressed);
+
+        // Second drain is clean.
+        assert_eq!(
+            mgr.take_combat_edge_triggers(),
+            CombatEdgeTriggers::default()
+        );
     }
 }

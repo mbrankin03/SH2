@@ -185,18 +185,18 @@ impl ApplicationHandler for SilentHillApp {
                     && !state.ingame_menus.is_any_open()
                     && state.is_3d_gameplay_room()
                 {
+                    let combat_active = state.active_test_room == TestRoomKind::CombatArena
+                        || state.campaign_orchestrator.is_some();
                     if button == winit::event::MouseButton::Right {
                         state.key_ready_held = pressed;
-                    } else if button == winit::event::MouseButton::Left
-                        && state.active_test_room == TestRoomKind::CombatArena
-                    {
+                    } else if button == winit::event::MouseButton::Left && combat_active {
                         if pressed && !state.key_attack_held {
                             state.key_attack_pressed = true;
                         }
                         state.key_attack_held = pressed;
                     }
                     if pressed
-                        && state.active_test_room == TestRoomKind::CombatArena
+                        && combat_active
                         && state.combat_arena.player.mode == sh2_core::combat::CombatMode::Held
                     {
                         state.struggle_button_press_count += 1;

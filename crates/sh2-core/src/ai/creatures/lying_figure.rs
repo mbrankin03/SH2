@@ -504,15 +504,18 @@ impl LyingFigureController {
                     return;
                 }
 
-                // Spitting range check (`enSCUGetAttackRange` `0x00164860`, `enSCUGetAttackAngle` `0x001648e0`)
-                if dist <= self.sensory.attack_ranges[diff_idx] {
-                    let angle_diff = (normalize_angle(target_dir - self.yaw)).abs();
-                    if angle_diff <= self.sensory.attack_half_angles[diff_idx] {
-                        self.state = ScuState::Attack;
-                        self.sub_state = 0;
-                        self.state_timer = 0.0;
-                        return;
-                    }
+                // Spitting range check (`enSCUGetAttackRange` `0x00164860`, `enSCUGetAttackAngle` `0x001648e0`),
+                // gated by `.cld` wall LOS via `notice == InAttackRange` when walls are present.
+                let angle_diff = (normalize_angle(target_dir - self.yaw)).abs();
+                if notice == SensoryNotice::InAttackRange
+                    || (wall_source.is_empty()
+                        && dist <= self.sensory.attack_ranges[diff_idx]
+                        && angle_diff <= self.sensory.attack_half_angles[diff_idx])
+                {
+                    self.state = ScuState::Attack;
+                    self.sub_state = 0;
+                    self.state_timer = 0.0;
+                    return;
                 }
 
                 // HP-scaled walk speed (`enSCUGetWalkSpeed` `0x001646a0`)
@@ -551,24 +554,41 @@ impl LyingFigureController {
             }
 
             ScuState::Crawl => {
-                // `enSCUGetCrawlSpeed` (`SLUS_202.28` `0x00164740`, table `0x002ab130`):
+                // `enSCUCtrlCrawl` (`SLUS_202.28` `0x00161c20` lines 913-975) +
+                // `enSCUGetCrawlSpeed` (`0x00164740`, table `0x002ab130`):
                 // `1500.0 * SCU_CRAWL_SPEED_SCALE[mode] * (hp_rate / 400.0 + 0.75)` mm/s.
+                // Crawl timer is centered at `180` ticks (`3.0` s) and never resets on proximity;
+                // on expiry: Beginner dies (`en_scu.c:957-964`), other modes call `enAddHP(10.0)`
+                // (`0x41200000`) and play get-up clip `0x16` with `no_damage` (`en_scu.c:966-973`).
                 let crawl_speed =
                     1500.0 * SCU_CRAWL_SPEED_SCALE[diff_idx] * (self.stats.hp_rate / 400.0 + 0.75);
                 self.turn_towards(target_dir, rot_speed_rad_s * dt);
                 self.position.x += self.yaw.sin() * crawl_speed * dt;
                 self.position.z += self.yaw.cos() * crawl_speed * dt;
 
-                // Crawl strike at player legs
-                if dist <= 300.0 {
-                    self.state_timer = 0.0;
-                }
-
-                if self.state_timer > 5.0 {
+                if self.state_timer >= 180.0 / 60.0 {
                     self.is_crawling = false;
-                    self.state = ScuState::Chase;
-                    self.sub_state = 0;
-                    self.state_timer = 0.0;
+                    if difficulty == DifficultyLevel::Beginner {
+                        self.stats.health = 0.0;
+                        self.stats.endurance = 0.0;
+                        self.state = ScuState::Dying;
+                        self.sub_state = 0;
+                        self.state_timer = 0.0;
+                    } else {
+                        self.stats.add_hp(10.0);
+                        self.stats.no_damage = true;
+                        self.state = ScuState::Down;
+                        self.sub_state = 2;
+                        self.state_timer = 0.0;
+                        let getup_clip = scu_clip_for_slot(0x16);
+                        self.anim.restart_transition_to(
+                            CreatureAnimStateKind::Recovery,
+                            getup_clip,
+                            0.0,
+                            None,
+                            None,
+                        );
+                    }
                 }
             }
 
@@ -857,5 +877,60 @@ mod tests {
             );
         }
         assert_eq!(scu.state, ScuState::Precaution);
+    }
+
+    #[test]
+    fn test_lying_figure_chase_wall_los_gates_attack_and_crawl_exits_close_range() {
+        use sh2_assets::formats::cld::WallSegment;
+
+        // 1. `.cld` wall between Lying Figure and James blocks `Chase -> Attack` even inside range.
+        let mut scu = LyingFigureController::new(3, Vec3::ZERO, 0.0, DifficultyLevel::Normal);
+        scu.state = ScuState::Chase;
+        let wall = [WallSegment {
+            start: [-1000.0, 500.0],
+            end: [1000.0, 500.0],
+            y_top: -2000.0,
+            y_bottom: 200.0,
+            group: 1,
+            material: 0,
+        }];
+        let target = PerceivableTarget::new(Vec3::new(0.0, 0.0, 900.0), 0.0, true, false);
+        scu.update_with_wall_source(
+            &target,
+            RoomLighting::Lit,
+            DifficultyLevel::Normal,
+            AiWallSource::Slice(&wall),
+            None,
+            None,
+            0.0,
+            1.0 / 60.0,
+        );
+        assert_ne!(
+            scu.state,
+            ScuState::Attack,
+            "Lying Figure must not transition Chase -> Attack through a blocking wall"
+        );
+
+        // 2. `ScuState::Crawl` exits cleanly even when James stands within 300.0 mm (`enSCUCtrlCrawl` `0x00161c20`).
+        let mut crawler = LyingFigureController::new(4, Vec3::ZERO, 0.0, DifficultyLevel::Normal);
+        crawler.state = ScuState::Crawl;
+        crawler.is_crawling = true;
+        crawler.state_timer = 0.0;
+        let close_target = PerceivableTarget::new(Vec3::new(0.0, 0.0, 150.0), 0.0, true, false);
+        for _ in 0..200 {
+            crawler.update(
+                &close_target,
+                RoomLighting::Lit,
+                DifficultyLevel::Normal,
+                1.0 / 60.0,
+            );
+            if crawler.state != ScuState::Crawl {
+                break;
+            }
+        }
+        assert_eq!(crawler.state, ScuState::Down);
+        assert_eq!(crawler.sub_state, 2);
+        assert!(!crawler.is_crawling);
+        assert!(crawler.stats.no_damage);
     }
 }

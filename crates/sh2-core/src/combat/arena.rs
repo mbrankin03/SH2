@@ -717,6 +717,19 @@ impl CombatArena {
         isolated_idx: Option<usize>,
         collision: Option<&CollisionWorld>,
     ) {
+        if !matches!(
+            self.player.mode,
+            CombatMode::Swing | CombatMode::Shot | CombatMode::Stomp
+        ) {
+            self.attack_hit_registered = false;
+            self.last_multi_hit_frame = None;
+            self.prev_blade_tip = None;
+            for enemy in &mut self.ai.enemies {
+                enemy.stats_mut().reset_multi_hit_if_idle();
+            }
+            return;
+        }
+
         let Some(atk) = self.player.active_attack else {
             self.attack_hit_registered = false;
             self.last_multi_hit_frame = None;

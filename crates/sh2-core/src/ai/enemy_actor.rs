@@ -1072,6 +1072,7 @@ impl EnemyActor {
     /// Force an enemy into its active aggro/chase state (used by CombatArena TAB target cycling).
     pub fn force_aggro(&mut self) {
         self.stats_mut().flinch_timer = 0.0;
+        self.stats_mut().no_damage = false;
         self.set_attacking(false);
     }
 

@@ -75,6 +75,14 @@ pub struct RenderContext {
     pub prev_frame_texture: wgpu::Texture,
     pub prev_frame_view: wgpu::TextureView,
 
+    /// Pre-water scene HDR color copy (`Rgba16Float`, `TEXTURE_BINDING | COPY_DST`) for SH2:EE
+    /// DuDv water refraction (`WaterEnhancement.cpp` `WaterEnhancedGrabScreen`, `SH2-104`).
+    pub water_refraction_texture: wgpu::Texture,
+    pub water_refraction_view: wgpu::TextureView,
+
+    /// Shared embedded 128×128 SH2:EE DuDv & Caustics utility textures and samplers (`SH2-104`).
+    pub water_utility_textures: water::WaterUtilityTextures,
+
     pub geometry_pipeline: pipeline::GeometryPipeline,
     pub skeletal_pipeline: skeletal::SkeletalPipeline,
     pub debug_line_pipeline: pipeline::DebugLinePipeline,
@@ -90,6 +98,8 @@ pub struct RenderContext {
     pub water_pipeline: water::LakeWaterPipeline,
     /// Stage 4 Forest / Cemetery pond water surface pipeline (`HH_Class_Water_90` `0x00297230`, `SH2-199`).
     pub forest_water_pipeline: water::ForestPondWaterPipeline,
+    /// Flooded Lakeview Hotel Basement & indoor water pipeline (`HH_Class_Water_10..15`, `SH2-104`).
+    pub indoor_water_pipeline: water::IndoorWaterPipeline,
     pub mirror_pipeline: crate::mirror::PlanarMirrorPipeline,
     pub dust_pipeline: effects::DustParticlePipeline,
     pub billboard_fx_pipeline: effects::BillboardFxPipeline,
@@ -189,6 +199,8 @@ pub struct RenderContext {
     pub lake_water_enabled: std::sync::atomic::AtomicBool,
     /// True when the Stage 4 Forest / Cemetery pond (`HH_Class_Water_90` `0x00297ce0`, `SH2-199`) is active.
     pub forest_water_enabled: std::sync::atomic::AtomicBool,
+    /// True when a Flooded Hotel Basement / indoor water surface (`HH_Class_Water_10..15`, `SH2-104`) is active.
+    pub indoor_water_enabled: std::sync::atomic::AtomicBool,
     pub water_reflection_pass_enabled: std::sync::atomic::AtomicBool,
     /// True when `ModernVolumetric` + `volumetric_light` + `density > 0.0` require the 512x512 god-ray shadow pass (`SH2-32`).
     pub volumetric_god_rays_enabled: std::sync::atomic::AtomicBool,

@@ -67,6 +67,7 @@ impl RenderContext {
             (fog_color_texture, fog_color_view),
             (ldr_output_texture, ldr_output_view),
             (prev_frame_texture, prev_frame_view),
+            (water_refraction_texture, water_refraction_view),
         ) = Self::create_offscreen_targets(&device, config.width, config.height);
 
         let geometry_pipeline =
@@ -113,11 +114,29 @@ impl RenderContext {
         let lens_flare_pipeline = effects::LensFlarePipeline::new(&device, Self::HDR_FORMAT);
         let spray_mist_pipeline =
             effects::SprayMistPipeline::new(&device, Self::HDR_FORMAT, Self::DEPTH_FORMAT);
-        let water_pipeline = crate::water::LakeWaterPipeline::new(&device, Self::HDR_FORMAT);
+        let water_utility_textures = crate::water::WaterUtilityTextures::new(&device, &queue);
+        let water_pipeline = crate::water::LakeWaterPipeline::new(
+            &device,
+            Self::HDR_FORMAT,
+            &water_refraction_view,
+            &depth_view,
+            &water_utility_textures,
+        );
         let forest_water_pipeline = crate::water::ForestPondWaterPipeline::new(
             &device,
             Self::HDR_FORMAT,
             &water_pipeline.reflection_view,
+            &water_refraction_view,
+            &depth_view,
+            &water_utility_textures,
+        );
+        let indoor_water_pipeline = crate::water::IndoorWaterPipeline::new(
+            &device,
+            &queue,
+            Self::HDR_FORMAT,
+            &water_refraction_view,
+            &depth_view,
+            &water_utility_textures,
         );
         let mirror_pipeline = crate::mirror::PlanarMirrorPipeline::new(
             &device,
@@ -611,6 +630,9 @@ impl RenderContext {
             ldr_output_view,
             prev_frame_texture,
             prev_frame_view,
+            water_refraction_texture,
+            water_refraction_view,
+            water_utility_textures,
             geometry_pipeline,
             skeletal_pipeline,
             debug_line_pipeline,
@@ -625,6 +647,7 @@ impl RenderContext {
             spray_mist_pipeline,
             water_pipeline,
             forest_water_pipeline,
+            indoor_water_pipeline,
             mirror_pipeline,
             dust_pipeline,
             billboard_fx_pipeline,
@@ -709,6 +732,7 @@ impl RenderContext {
             pcss_enabled: std::sync::atomic::AtomicBool::new(false),
             lake_water_enabled: std::sync::atomic::AtomicBool::new(false),
             forest_water_enabled: std::sync::atomic::AtomicBool::new(false),
+            indoor_water_enabled: std::sync::atomic::AtomicBool::new(false),
             water_reflection_pass_enabled: std::sync::atomic::AtomicBool::new(false),
             volumetric_god_rays_enabled: std::sync::atomic::AtomicBool::new(false),
             soft_shadow_blur_enabled: std::sync::atomic::AtomicBool::new(true),

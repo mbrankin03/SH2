@@ -1,19 +1,23 @@
-// Stage 4 Forest / Cemetery pond water surface shader (`SH2-199`).
+// Stage 4 Forest / Cemetery pond water surface shader (`SH2-199`, `SH2-104`).
 //
 // Ported 1:1 from `SLUS_202.28` `Effect2/hh_class_water_90.c` `Object_Draw` (`0x00297230`),
-// `HH_Class_Prefix_Water_90` (`0x00297ad0`, `TME = 0`, `ALPHA_1 = 0x8000000044`), and
-// `sh2pc.exe` `FUN_004d3470` (`0x004d3470`).
+// `HH_Class_Prefix_Water_90` (`0x00297ad0`, `TME = 0`, `ALPHA_1 = 0x8000000044`),
+// `sh2pc.exe` `FUN_004d3470` (`0x004d3470`), and `Silent-Hill-2-Enhancements/Patches/WaterEnhancement.cpp`
+// (`g_WaterPondVSBytecode`, `g_WaterPondPSBytecode`).
 //
-// Strictly separated modes:
-// - `enable_water_reflections == 0.0` (Strict 1:1 Vanilla PS2):
-//   Untextured (`TME = 0`) Gouraud-shaded 52×34 wave-grid (`300.0` mm spacing) with exact PS2
-//   `Ambient_Color` (`[50, 50, 50, 40]`) + `dot(L, N) * (spotlight_rgb * Light_Base(18) , 50)`,
-//   PS2 GS alpha normalization (`alpha / 128.0`), and room distance fog.
-// - `enable_water_reflections > 0.5` (Native-Upgrade):
-//   Blends mirrored planar reflection from `reflection_tex` perturbed by wave normals.
+// Strictly separated modes via `enhance_params.x`:
+// - `0.0` (`ClassicPs2`): Strict 1:1 Vanilla PS2 untextured (`TME = 0`) Gouraud-shaded 52×34
+//   wave-grid (`300.0` mm spacing) with exact PS2 `Ambient_Color` (`[50, 50, 50, 40]`) +
+//   `dot(L, N) * (spotlight_rgb * Light_Base(18), 50)`, PS2 GS alpha (`alpha / 128.0`), and fog.
+// - `1.0` (`EnhancedEdition`): SH2:EE `WaterEnhancement.cpp` DuDv screen refraction + scrolling
+//   caustics (using `kWorldScale = 1.0/3000.0` world-space UVs and untextured vertex-color tint
+//   fallback when `0x52F6`/`0x52F7` are absent on disk).
+// - `2.0` (`NativeEnhanced`): SH2:EE DuDv + caustics + optional planar reflections + native
+//   depth-buffer shoreline blending (`400.0` mm).
 
 struct ForestWaterUniforms {
     view_proj: mat4x4<f32>,
+    inv_proj: mat4x4<f32>,
     /// xyz = world-space grid origin (`[-16800.0, 3500.0, 2100.0]` mm), w = grid spacing (`300.0` mm).
     origin_spacing: vec4<f32>,
     /// xyz = camera eye world position in PS2 mm, w = unused.
@@ -28,12 +32,24 @@ struct ForestWaterUniforms {
     fog_color: vec4<f32>,
     /// x = fog_near_mm, y = fog_far_mm, z = enable_water_reflections (0/1), w = reflection_strength.
     params: vec4<f32>,
+    /// x = water_quality_mode (0=ClassicPs2, 1=EnhancedEdition, 2=NativeEnhanced),
+    /// y = dudv_uv_add (`frac(timer_ms * 0.00005)`), z = dudv_scale (`0.005`), w = dudv_spec_scale (`0.04`).
+    enhance_params: vec4<f32>,
+    /// x = spec_mult (`0.1` / `0.05`), y = spec_uv_mult (`0.85`), z = shoreline_depth_mm (`400.0`), w = unused.
+    caustics_and_shore: vec4<f32>,
+    /// xy = `GetBaseUVOffset` (`WaterEnhancement.cpp:503`), z = `kWorldScale` (`1.0/3000.0`), w = unused.
+    base_uv_offset: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> u_water: ForestWaterUniforms;
 @group(0) @binding(1) var<storage, read> grid_heights: array<f32, 1768>;
 @group(0) @binding(2) var reflection_tex: texture_2d<f32>;
 @group(0) @binding(3) var reflection_samp: sampler;
+@group(0) @binding(4) var refraction_tex: texture_2d<f32>;
+@group(0) @binding(5) var dudv_tex: texture_2d<f32>;
+@group(0) @binding(6) var caustics_tex: texture_2d<f32>;
+@group(0) @binding(7) var depth_tex: texture_depth_2d;
+@group(0) @binding(8) var wrap_samp: sampler;
 
 struct VertexInput {
     @location(0) grid_xy: vec2<u32>,
@@ -45,6 +61,7 @@ struct VertexOutput {
     @location(1) normal: vec3<f32>,
     @location(2) vert_rgba: vec4<f32>,
     @location(3) clip_ndc: vec4<f32>,
+    @location(4) pond_uv: vec2<f32>,
 };
 
 const GRID_NX: u32 = 52u;
@@ -56,6 +73,11 @@ fn sample_height(gx: u32, gz: u32) -> f32 {
     return grid_heights[cx + cz * GRID_NX];
 }
 
+fn linearize_view_z(ndc_xy: vec2<f32>, ndc_z: f32) -> f32 {
+    let vp = u_water.inv_proj * vec4<f32>(ndc_xy, ndc_z, 1.0);
+    return abs(vp.z / max(abs(vp.w), 1e-6));
+}
+
 @vertex
 fn vs_main(in: VertexInput) -> VertexOutput {
     var out: VertexOutput;
@@ -65,7 +87,6 @@ fn vs_main(in: VertexInput) -> VertexOutput {
 
     let h00 = sample_height(gx, gz);
     // Exact `Object_Draw` (`0x00297230` lines 163-180) forward-difference tangent cross product.
-    // Clamp the far boundary edge (`gx == 51` or `gz == 33`) to backward difference to avoid a wrap spike.
     let gx1 = select(gx + 1u, gx - 1u, gx == GRID_NX - 1u);
     let gz1 = select(gz + 1u, gz - 1u, gz == GRID_NZ - 1u);
     let dx_sign = select(1.0, -1.0, gx == GRID_NX - 1u);
@@ -100,15 +121,58 @@ fn vs_main(in: VertexInput) -> VertexOutput {
     out.vert_rgba = vec4<f32>(rgba_255.rgb / 255.0, alpha);
     out.clip_pos = clip;
     out.clip_ndc = clip;
+    // `WaterEnhancement.cpp` `g_WaterPondVSBytecode` (lines 100-103): `r1 = v0.xz * kWorldScale + c94.xy`.
+    out.pond_uv = world.xz * u_water.base_uv_offset.z + u_water.base_uv_offset.xy;
     return out;
 }
 
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     var color = in.vert_rgba.rgb;
+    var out_alpha = in.vert_rgba.a;
     let view_vec = u_water.cam_pos.xyz - in.world_pos;
     let dist = length(view_vec);
     let view_dir = normalize(view_vec);
+    let mode = u_water.enhance_params.x;
+
+    // SH2:EE `WaterEnhancement.cpp` DuDv screen refraction + scrolling caustics (`mode >= 1.0`).
+    // When `0x52F6`/`0x52F7` are absent on disk (`GetTexture == nullptr`), blends untextured
+    // vertex-color tint over DuDv-refracted scene color and adds scrolling caustics.
+    if (mode >= 0.5 && abs(in.clip_ndc.w) > 1e-4) {
+        let ndc_xy = in.clip_ndc.xy / in.clip_ndc.w;
+        let screen_uv = vec2<f32>(ndc_xy.x * 0.5 + 0.5, 0.5 - ndc_xy.y * 0.5);
+
+        let dudv_uv = in.pond_uv + vec2<f32>(u_water.enhance_params.y, u_water.enhance_params.y);
+        let dudv_raw = textureSample(dudv_tex, wrap_samp, dudv_uv).rg;
+        let dudv_bx2 = dudv_raw * 2.0 - vec2<f32>(1.0, 1.0);
+        let dudv_offset = dudv_bx2 * u_water.enhance_params.z;
+
+        let refr_uv = clamp(screen_uv + dudv_offset, vec2<f32>(0.002, 0.002), vec2<f32>(0.998, 0.998));
+        let refr_rgb = textureSample(refraction_tex, reflection_samp, refr_uv).rgb;
+
+        let caustics_uv = in.pond_uv * u_water.caustics_and_shore.y + dudv_bx2 * u_water.enhance_params.w;
+        let caustics_rgb = textureSample(caustics_tex, wrap_samp, caustics_uv).rgb;
+
+        // `g_WaterPondPSBytecode` (lines 239-243): `lrp_sat r0, r0.w, r0, r1` + `mad_sat r0, r3, c6, r0`.
+        color = mix(refr_rgb, color, clamp(in.vert_rgba.a, 0.0, 1.0));
+        color = color + caustics_rgb * u_water.caustics_and_shore.x;
+        out_alpha = 1.0;
+
+        // NativeEnhanced (`mode >= 1.5`): depth-buffer shoreline alpha blending (`400.0` mm exterior).
+        if (mode >= 1.5) {
+            let depth_dims = textureDimensions(depth_tex);
+            let px = clamp(
+                vec2<i32>(in.clip_pos.xy),
+                vec2<i32>(0, 0),
+                vec2<i32>(i32(depth_dims.x) - 1, i32(depth_dims.y) - 1),
+            );
+            let scene_ndc_z = textureLoad(depth_tex, px, 0);
+            let scene_lin_z = linearize_view_z(ndc_xy, scene_ndc_z);
+            let water_lin_z = linearize_view_z(ndc_xy, in.clip_pos.z);
+            let shore_depth = max(u_water.caustics_and_shore.z, 1.0);
+            out_alpha = smoothstep(0.0, shore_depth, max(scene_lin_z - water_lin_z, 0.0));
+        }
+    }
 
     // Optional Native-Upgrade planar reflection (disabled in strict 1:1 Vanilla PS2 mode).
     if (u_water.params.z > 0.5 && abs(in.clip_ndc.w) > 1e-4) {
@@ -121,7 +185,6 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
             vec2<f32>(0.998, 0.998),
         );
         let refl_rgb = textureSample(reflection_tex, reflection_samp, refl_uv).rgb;
-        // `normal` points along -Y (upward in PS2 Y-down), `view_dir` points from water to camera (-Y).
         let cos_theta = clamp(dot(view_dir, normal), 0.0, 1.0);
         let fresnel = pow(1.0 - cos_theta, 3.0);
         let blend = clamp(fresnel * u_water.params.w, 0.0, 0.85);
@@ -137,5 +200,5 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         final_rgb = mix(color, u_water.fog_color.rgb, fog_t);
     }
 
-    return vec4<f32>(final_rgb, in.vert_rgba.a);
+    return vec4<f32>(final_rgb, out_alpha);
 }

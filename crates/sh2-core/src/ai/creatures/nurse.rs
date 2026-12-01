@@ -24,6 +24,10 @@ use glam::Vec3;
 use serde::{Deserialize, Serialize};
 use sh2_assets::formats::cld::WallSegment;
 
+/// Authentic `SLUS_202.28` `enSetTransWalk` (`0x00146850`, `nse.anm` frames `17..=50`
+/// planted-foot stride) base walk speed in mm/s.
+pub const NSE_WALK_BASE_SPEED_MM_S: f32 = 326.8;
+
 /// Authentic `SLUS_202.28` `enNSEGetFeelRange` (`0x00159ba0`, `0x2aa720`) proximity feel ranges (mm).
 pub const NSE_FEEL_RANGE_MM: [f32; 4] = [1000.0, 1250.0, 1500.0, 1500.0];
 
@@ -359,7 +363,7 @@ impl NurseController {
                     let step =
                         (self.speed_target - self.speed_mod).clamp(-0.01, 0.01) * (dt * 60.0);
                     self.speed_mod = (self.speed_mod + step).clamp(1.0, 1.5);
-                    let walk_speed = 480.0
+                    let walk_speed = NSE_WALK_BASE_SPEED_MM_S
                         * self.speed_mod
                         * nse_walk_speed_scale(difficulty, self.stats.hp_rate);
                     self.position.x += self.yaw.sin() * walk_speed * dt;
@@ -436,7 +440,7 @@ impl NurseController {
                 let step = (self.speed_target - self.speed_mod).clamp(-0.01, 0.01) * (dt * 60.0);
                 self.speed_mod = (self.speed_mod + step).clamp(0.25, 1.0);
                 let speed_scale = nse_walk_speed_scale(difficulty, self.stats.hp_rate);
-                let walk_speed = 650.0 * self.speed_mod * speed_scale;
+                let walk_speed = NSE_WALK_BASE_SPEED_MM_S * self.speed_mod * speed_scale;
                 self.position.x += self.yaw.sin() * walk_speed * dt;
                 self.position.z += self.yaw.cos() * walk_speed * dt;
             }
@@ -636,5 +640,29 @@ mod tests {
         );
         assert_eq!(nurse.state, NseState::Attack);
         assert!(nurse.sub_state > 0);
+    }
+
+    #[test]
+    fn test_nurse_authentic_walk_base_speed_326_8() {
+        // `enSetTransWalk` (`SLUS_202.28` `0x00146850`, `nse.anm` frames `17..=50`):
+        // authentic base walk speed is `326.8 mm/s` (scaled by `nse_walk_speed_scale` & `speed_mod`).
+        assert!((NSE_WALK_BASE_SPEED_MM_S - 326.8).abs() < 1e-4);
+
+        let mut nurse = NurseController::new(4, Vec3::ZERO, 0.0, DifficultyLevel::Normal);
+        nurse.state = NseState::Chase;
+        nurse.speed_mod = 1.0;
+        nurse.speed_target = 1.0;
+        // Straight ahead at 3000 mm (within Lit sight range, outside attack/lunge range)
+        let target = PerceivableTarget::new(Vec3::new(0.0, 0.0, 3000.0), 0.0, false, false);
+        let dt = 1.0 / 60.0;
+        nurse.update(&target, RoomLighting::Lit, DifficultyLevel::Normal, dt);
+        assert_eq!(nurse.state, NseState::Chase);
+        let expected_step =
+            NSE_WALK_BASE_SPEED_MM_S * nse_walk_speed_scale(DifficultyLevel::Normal, 100.0) * dt;
+        assert!(
+            (nurse.position.z - expected_step).abs() < 0.05,
+            "expected z step ~{expected_step:.3} mm, got {:.3} mm",
+            nurse.position.z
+        );
     }
 }

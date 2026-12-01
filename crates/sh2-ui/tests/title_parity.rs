@@ -175,30 +175,27 @@ fn test_sh2_166_title_load_routes_to_load_menu_and_splash_skip_delegates() {
     assert_eq!(sm.phase, TitlePhase::SplashIntro);
     assert_eq!(sm.boot_sequence.stage, BootLogoStage::FadeIn);
 
-    //    Retail PC (`sh2pc.exe` `0x00405e80`) steps through FadeIn -> Hold -> FadeOut(0.5s) -> next logo.
+    //    Retail PC (`sh2pc.exe` `0x00405e80`) advances one logo per single press/click:
+    //    1st press skips KonamiLogo -> SplashLogo; 2nd press skips SplashLogo -> TitleLogo;
+    //    3rd press advances TitleLogo -> MainMenu.
     sm.boot_sequence = BootSequenceState::new(BootProfile::RetailPc);
-    assert_eq!(
-        sm.handle_input(MenuNavAction::Confirm),
-        MenuSoundCue::Confirm
-    );
-    assert_eq!(sm.boot_sequence.stage, BootLogoStage::Hold);
-    assert_eq!(sm.phase, TitlePhase::SplashIntro);
-    assert_eq!(
-        sm.handle_input(MenuNavAction::Confirm),
-        MenuSoundCue::Confirm
-    );
-    assert_eq!(sm.boot_sequence.stage, BootLogoStage::FadeOut);
     assert_eq!(
         sm.handle_input(MenuNavAction::Confirm),
         MenuSoundCue::Confirm
     );
     assert_eq!(sm.boot_sequence.logo_index, 1);
     assert_eq!(sm.phase, TitlePhase::SplashIntro);
-    // Finish 2nd logo -> transitions to TitleLogo
-    for _ in 0..3 {
-        sm.handle_input(MenuNavAction::Confirm);
-    }
+    assert_eq!(
+        sm.handle_input(MenuNavAction::Confirm),
+        MenuSoundCue::Confirm
+    );
+    assert_eq!(sm.boot_sequence.stage, BootLogoStage::Complete);
     assert_eq!(sm.phase, TitlePhase::TitleLogo);
+    assert_eq!(
+        sm.handle_input(MenuNavAction::Confirm),
+        MenuSoundCue::Confirm
+    );
+    assert_eq!(sm.phase, TitlePhase::MainMenu);
 
     // 2. Title `LOAD` routes to `TitlePhase::LoadMenu` (`mcLoadMenu` `0x00243e20`),
     //    while `CONTINUE` launches `Campaign { is_continue: true }` directly.

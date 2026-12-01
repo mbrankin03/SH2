@@ -324,7 +324,17 @@ fn step_combat_arena_ticks(
         native_heavy_pressed = false;
 
         state.sim_core.scenario.player_position = state.combat_arena.player_position;
-        if state.combat_arena.player.mode == sh2_core::combat::CombatMode::Held
+        let mode = state.combat_arena.player.mode;
+        let sync_free_aim_yaw = state.combat_arena.free_aim_mode
+            && (ready_held
+                || matches!(
+                    mode,
+                    sh2_core::combat::CombatMode::Swing
+                        | sh2_core::combat::CombatMode::Shot
+                        | sh2_core::combat::CombatMode::Stomp
+                ));
+        if mode == sh2_core::combat::CombatMode::Held
+            || sync_free_aim_yaw
             || (!state.combat_arena.free_aim_mode && state.combat_arena.locked_target_idx.is_some())
         {
             state.sim_core.scenario.player_yaw = state.combat_arena.player_yaw;

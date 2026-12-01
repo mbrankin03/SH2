@@ -120,6 +120,40 @@ impl ApplicationHandler for SilentHillApp {
                 }
 
                 if pressed && !state.menu_ctrl.in_game_active {
+                    // Left/right click cancels Title Screen attract-mode `open.bik` (`MoviePlayOPMovie` `0x00287910`)
+                    if state.menu_ctrl.title_sm.attract_movie_requested
+                        && state.fmv_session.is_some()
+                        && matches!(
+                            button,
+                            winit::event::MouseButton::Left | winit::event::MouseButton::Right
+                        )
+                    {
+                        crate::rooms::fmv_player::stop_active_fmv_session(state);
+                        state.menu_ctrl.title_sm.attract_movie_requested = false;
+                        state.menu_ctrl.title_sm.phase = sh2_ui::menu::TitlePhase::TitleLogo;
+                        state.menu_ctrl.title_sm.start_fade_in();
+                        return;
+                    }
+
+                    // Left click confirms/skips the loading screen when active
+                    if state.menu_ctrl.title_sm.phase == sh2_ui::menu::TitlePhase::TransitionToGame
+                        && button == winit::event::MouseButton::Left
+                    {
+                        if let Some(ref mut ls) = state.loading_screen {
+                            if ls.handle_confirm() {
+                                tracing::info!("Loading Screen: Player clicked continue.");
+                                if let Some(ref mut engine) = state.audio_engine {
+                                    let _ = sh2_audio::play_menu_sound(
+                                        engine,
+                                        state.audio_bank.as_ref(),
+                                        sh2_audio::SoundCueKind::Confirm,
+                                    );
+                                }
+                            }
+                            return;
+                        }
+                    }
+
                     if state.ingame_menus.save_load.is_some() {
                         if button == winit::event::MouseButton::Right {
                             ingame_menus::handle_mouse_right_click(state);

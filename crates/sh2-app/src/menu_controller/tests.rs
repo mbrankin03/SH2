@@ -15,18 +15,19 @@ fn test_menu_controller_lifecycle_and_persistence() {
     assert_eq!(controller.title_sm.phase, TitlePhase::SplashIntro);
     assert!(!controller.in_game_active);
 
-    // Default boot profile is RetailPc (`sh2pc.exe` `0x00405e80`) and is skippable out of the box
+    // Default boot profile is RetailPc (`sh2pc.exe` `0x00405e80`) and skips 1 logo per press/click
     assert_eq!(
         controller.title_sm.boot_sequence.profile,
         sh2_ui::menu::BootProfile::RetailPc
     );
-    for _ in 0..6 {
-        controller.handle_nav(MenuNavAction::Confirm);
-    }
+    controller.handle_mouse_click(640.0, 360.0, 1280.0, 720.0);
+    assert_eq!(controller.title_sm.phase, TitlePhase::SplashIntro);
+    assert_eq!(controller.title_sm.boot_sequence.logo_index, 1);
+    controller.handle_mouse_click(640.0, 360.0, 1280.0, 720.0);
     assert_eq!(controller.title_sm.phase, TitlePhase::TitleLogo);
 
-    // Enter main menu
-    controller.handle_nav(MenuNavAction::Confirm);
+    // Enter main menu via single click
+    controller.handle_mouse_click(640.0, 360.0, 1280.0, 720.0);
     assert_eq!(controller.title_sm.phase, TitlePhase::MainMenu);
 
     // Navigate to Options (SaveAvailability::None -> [NewGame=0, Options=1, Movies=2, Exit=3])

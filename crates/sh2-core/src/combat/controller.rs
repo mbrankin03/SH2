@@ -594,7 +594,12 @@ impl CombatController {
             return;
         }
 
-        if is_fog_spray && (self.mode == CombatMode::Ready || self.mode == CombatMode::Raise) {
+        if is_fog_spray
+            && matches!(
+                self.mode,
+                CombatMode::Ready | CombatMode::Raise | CombatMode::Swing
+            )
+        {
             self.pending_sfx = Some(11020);
             return;
         }
@@ -1293,5 +1298,25 @@ impl CombatController {
             _ => {}
         }
         self.apply_clip_timing();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_fog_spray_does_not_interrupt_melee_swing() {
+        let mut ctrl = CombatController::new(false, false);
+        ctrl.weapon = WeaponGrip::WoodenPlank;
+        ctrl.mode = CombatMode::Swing;
+        ctrl.active_attack = Some(ATK_PLANK_LIGHT);
+        let initial_hp = ctrl.health;
+
+        ctrl.apply_damage(10.0, true);
+        assert_eq!(ctrl.mode, CombatMode::Swing);
+        assert!(ctrl.active_attack.is_some());
+        assert!((ctrl.health - (initial_hp - 10.0)).abs() < 1e-4);
+        assert_eq!(ctrl.pending_sfx, Some(11020));
     }
 }

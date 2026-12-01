@@ -678,12 +678,33 @@ impl CombatArena {
 
         let e_origin = e_pos + Vec3::new(0.0, -900.0, 0.0);
         let e_fwd = Vec3::new(e_yaw.sin(), 0.0, e_yaw.cos());
-        push_debug_segment(
-            &mut self.debug_hit_segments,
-            e_origin,
-            e_origin + e_fwd * atk.max_range,
-            CombatDebugSegmentKind::EnemyAttack,
-        );
+        if atk.kind == 4 {
+            // `shBattleAttackByEnemyFog` (`SLUS_202.28` `0x00122950`): 5-ray expanding acid cone
+            // (`3.6 * 500 = 1800 mm` outdoor, `1.8 * 500 = 900 mm` indoor).
+            let max_fog_range = if is_outdoor { 1800.0 } else { 900.0 };
+            let live_range =
+                super::enemy_attack::enemy_fog_range_at_frame(atk, anim_frame, is_outdoor);
+            let fog_range = if live_range > 0.0 {
+                live_range
+            } else {
+                max_fog_range
+            };
+            for ray_dir in generate_hyper_spray_rays(e_fwd) {
+                push_debug_segment(
+                    &mut self.debug_hit_segments,
+                    e_origin,
+                    e_origin + ray_dir * fog_range,
+                    CombatDebugSegmentKind::EnemyAttack,
+                );
+            }
+        } else {
+            push_debug_segment(
+                &mut self.debug_hit_segments,
+                e_origin,
+                e_origin + e_fwd * atk.max_range,
+                CombatDebugSegmentKind::EnemyAttack,
+            );
+        }
 
         let outcome = dispatch_enemy_attack_ex(
             species,

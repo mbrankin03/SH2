@@ -82,15 +82,16 @@ mod tests {
     fn test_boot_sequence_retail_pc_fast_skip() {
         let mut boot = BootSequenceState::new(BootProfile::RetailPc);
         assert_eq!(boot.current_logo(), Some(BootLogoKind::KonamiLogo));
-        // Skip fade-in -> Hold
+        // Single skip/click immediately advances past KonamiLogo -> SplashLogo
         assert!(boot.handle_skip(false));
-        assert_eq!(boot.stage, BootLogoStage::Hold);
-        // Skip during hold -> 0.5s fast fade-out (`sh2pc` 0x00405e80)
-        assert!(boot.handle_skip(false));
-        assert_eq!(boot.stage, BootLogoStage::FadeOut);
-        assert!((boot.active_fade_out_secs - 0.5).abs() < 1e-5);
-        boot.tick(0.5);
         assert_eq!(boot.current_logo(), Some(BootLogoKind::SplashLogo));
+        assert_eq!(boot.stage, BootLogoStage::FadeIn);
+        // Second skip/click immediately finishes boot sequence -> Complete
+        assert!(boot.handle_skip(false));
+        assert_eq!(boot.stage, BootLogoStage::Complete);
+        assert_eq!(boot.current_logo(), None);
+        // Further skips return false once complete
+        assert!(!boot.handle_skip(false));
     }
 
     #[test]

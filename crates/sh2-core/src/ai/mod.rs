@@ -121,6 +121,16 @@ impl Default for AiSubsystem {
 }
 
 impl AiSubsystem {
+    /// Deterministic uniform `[0.0, 1.0)` roll (`shRandF` equivalent for `enSCUCtrlAttack`,
+    /// `enMKNCtrlAttack`, and `enNSECtrlAttack`).
+    #[inline]
+    fn step_rng_f32(rng_state: &mut u32) -> f32 {
+        *rng_state = rng_state
+            .wrapping_mul(1_664_525)
+            .wrapping_add(1_013_904_223);
+        ((*rng_state >> 8) as f32) * (1.0 / 16_777_216.0)
+    }
+
     /// Load active room forbidden rectangles and room flags for `(stage_id, room_id)`
     /// (`enRoomForbiddenArea` `SLUS_202.28` `0x00147000` / `sh2pc.exe` `0x004a84a0`).
     pub fn set_room_forbidden_areas(&mut self, stage_id: u32, room_id: u32, retail_pc: bool) {
@@ -279,6 +289,8 @@ impl AiSubsystem {
                 .wrapping_mul(1_664_525)
                 .wrapping_add(1_013_904_223);
             let rng_bits = self.rng_state;
+            let attack_roll = Self::step_rng_f32(&mut self.rng_state);
+            let repeat_attack_roll = Self::step_rng_f32(&mut self.rng_state);
             let enemy = &mut self.enemies[idx];
             enemy.record_prev_pose();
 
@@ -295,12 +307,23 @@ impl AiSubsystem {
                 continue;
             }
 
-            // Drive loopback fields from EnemyActor animation & grapple state (`*(i32*)(work+0x14) == -1`, `enCheckHuggedPlayer`).
+            // Drive loopback fields from EnemyActor animation & grapple state (`*(i32*)(work+0x14) == -1`, `enCheckHuggedPlayer`)
+            // and feed fresh `shRandF()` rolls into `enSCUCtrlAttack` (`0x00162910`), `enMKNCtrlAttack`
+            // (`0x00155620`), and `enNSECtrlAttack` (`0x001583a0`).
             let clip_finished = enemy.anim().is_clip_finished();
             let is_grappling = enemy.is_grappling_player;
             match &mut enemy.controller {
+                ActiveEnemy::LyingFigure(e) => {
+                    e.attack_roll = attack_roll;
+                    e.repeat_attack_roll = repeat_attack_roll;
+                }
                 ActiveEnemy::Mannequin(e) => {
                     e.anim_finished |= clip_finished;
+                    e.attack_roll = attack_roll;
+                    e.repeat_attack_roll = repeat_attack_roll;
+                }
+                ActiveEnemy::Nurse(e) => {
+                    e.attack_roll = attack_roll;
                 }
                 ActiveEnemy::PyramidHead(e) => {
                     e.anim_finished |= clip_finished;
@@ -423,10 +446,18 @@ impl AiSubsystem {
                 _ => {}
             }
 
+            let prev_swing_token = enemy.attack_swing_token();
+            enemy.feed_boss_root_motion();
             enemy
                 .controller
                 .update_with_context(target, self.lighting, self.difficulty, ctx, dt);
             enemy.step_hitback();
+            let curr_swing_token = enemy.attack_swing_token();
+            if curr_swing_token.is_some() && curr_swing_token != prev_swing_token {
+                // `enAttackStart` (`0x00142830`) -> `shBattleAttackHitCheckInit` (`0x00123130`):
+                // reset per-swing hit-check state and restart attack clip on every swing start.
+                enemy.on_attack_swing_start();
+            }
             enemy.tick_fallback_anim(dt);
 
             // Post tribe communication alerts on aggro/wake transitions

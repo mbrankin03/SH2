@@ -12,6 +12,11 @@ pub(super) fn step_simulation_and_audio(
     is_in_game: bool,
 ) -> u32 {
     let ticks_processed = state.sim_core.update(dt);
+    let combat_pad_edges = if ticks_processed > 0 {
+        state.sim_core.input.take_combat_edge_triggers()
+    } else {
+        sh2_core::input::CombatEdgeTriggers::default()
+    };
 
     if ticks_processed > 0 {
         update_listener_acoustics_and_footsteps(state);
@@ -21,8 +26,17 @@ pub(super) fn step_simulation_and_audio(
         || state.campaign_orchestrator.is_some())
         && ticks_processed > 0
     {
-        step_combat_arena_ticks(state, ticks_processed);
-        sync_combat_player_animation_and_sfx(state);
+        let triggered_sfx = step_combat_arena_ticks(state, ticks_processed, combat_pad_edges);
+        sync_combat_player_animation_and_sfx(state, &triggered_sfx);
+        if state.upper_body_split_active {
+            for _ in 0..ticks_processed {
+                state
+                    .upper_body_animation
+                    .update(Duration::from_nanos(16_666_667));
+            }
+        }
+    } else if state.upper_body_split_active && ticks_processed > 0 {
+        state.upper_body_split_active = false;
     }
 
     if is_in_game {
@@ -182,33 +196,62 @@ fn resolve_guard_inputs(
     )
 }
 
-fn step_combat_arena_ticks(state: &mut AppState, ticks_processed: u32) {
+/// Drains both player and enemy pending combat SFX emitted on a single 60 Hz combat tick so
+/// multi-tick catch-up frames (`ticks_processed >= 2`) never overwrite earlier SFX IDs.
+fn drain_tick_combat_sfx(arena: &mut sh2_core::combat::CombatArena, out: &mut Vec<u32>) {
+    if let Some(sfx_id) = arena.player.pending_sfx.take() {
+        out.push(sfx_id);
+    }
+    if let Some(enemy_sfx_id) = arena.pending_enemy_sfx.take() {
+        out.push(enemy_sfx_id);
+    }
+}
+
+fn step_combat_arena_ticks(
+    state: &mut AppState,
+    ticks_processed: u32,
+    pad_edges: sh2_core::input::CombatEdgeTriggers,
+) -> Vec<u32> {
     let tick_dt = 1.0 / 60.0;
     let ready_held = state.key_ready_held || state.sim_core.input.state.ready_weapon_pressed;
     let atk_held = state.key_attack_held || state.sim_core.input.state.action_pressed;
-    let mut atk_pressed = state.key_attack_pressed || state.sim_core.input.state.action_pressed;
+    let mut atk_pressed = state.key_attack_pressed
+        || pad_edges.action_triggered
+        || state.sim_core.input.state.action_triggered;
     state.key_attack_pressed = false;
     let (mut guard_pressed, guard_held) = resolve_guard_inputs(
         state.key_guard_pressed,
         state.key_run_held,
-        state.sim_core.input.state.guard_pressed,
+        pad_edges.guard_pressed || state.sim_core.input.state.guard_pressed,
         state.sim_core.input.state.guard_held,
     );
     state.key_guard_pressed = false;
+    let mut native_light_pressed = pad_edges.native_light_attack_pressed
+        || state.sim_core.input.state.native_light_attack_pressed;
+    let mut native_heavy_pressed = pad_edges.native_heavy_attack_pressed
+        || state.sim_core.input.state.native_heavy_attack_pressed;
     let mut struggle_presses = state.struggle_button_press_count;
     state.struggle_button_press_count = 0;
+    let mut triggered_sfx = Vec::with_capacity((ticks_processed as usize) * 2);
 
     sync_pocket_radio_inputs(state, false);
     for _ in 0..ticks_processed {
         state.combat_arena.player_position = state.sim_core.scenario.player_position;
-        if state.sim_core.active_camera_mode().is_modern() && ready_held {
+        state.combat_arena.flashlight_on = state.sim_core.scenario.flashlight_on;
+        let is_modern_cam = state.sim_core.active_camera_mode().is_modern();
+        state.combat_arena.free_aim_mode = is_modern_cam;
+        if is_modern_cam && ready_held {
             let (_aim_origin, aim_dir) = state.sim_core.active_aim_ray();
+            let norm_dir = aim_dir.normalize_or_zero();
+            state.combat_arena.aim_dir_override =
+                (norm_dir.length_squared() > 1e-6).then_some(norm_dir);
             if aim_dir.x.abs() + aim_dir.z.abs() > 1e-4 {
                 state.combat_arena.player_yaw = aim_dir.x.atan2(aim_dir.z);
             } else {
                 state.combat_arena.player_yaw = state.sim_core.scenario.player_yaw;
             }
         } else {
+            state.combat_arena.aim_dir_override = None;
             state.combat_arena.player_yaw = state.sim_core.scenario.player_yaw;
         }
 
@@ -241,10 +284,11 @@ fn step_combat_arena_ticks(state: &mut AppState, ticks_processed: u32) {
             is_running: state.sim_core.last_locomotion.state.is_running()
                 || state.sim_core.input.state.is_running,
             attack_pressure,
-            native_light_pressed: state.sim_core.input.state.native_light_attack_pressed,
-            native_heavy_pressed: state.sim_core.input.state.native_heavy_attack_pressed,
+            native_light_pressed,
+            native_heavy_pressed,
             guard_pressed,
             guard_held,
+            difficulty: state.combat_arena.ai.difficulty.as_index() as u8,
         };
 
         let prev_enemy_states: Vec<(f32, bool)> = state
@@ -268,6 +312,7 @@ fn step_combat_arena_ticks(state: &mut AppState, ticks_processed: u32) {
                 .combat_arena
                 .tick_isolated_input(combat_input, tick_dt, state.combat_enemy_idx);
         }
+        drain_tick_combat_sfx(&mut state.combat_arena, &mut triggered_sfx);
 
         // Dispatch `Effect2` hit splashes & dying blood pools (`enDyingExec` -> `enEfctBloodPool`)
         for (idx, enemy) in state.combat_arena.ai.enemies.iter().enumerate() {
@@ -284,23 +329,45 @@ fn step_combat_arena_ticks(state: &mut AppState, ticks_processed: u32) {
         }
         atk_pressed = false;
         guard_pressed = false;
+        native_light_pressed = false;
+        native_heavy_pressed = false;
 
         state.sim_core.scenario.player_position = state.combat_arena.player_position;
-        if state.combat_arena.player.mode == sh2_core::combat::CombatMode::Held {
+        let mode = state.combat_arena.player.mode;
+        let sync_free_aim_yaw = state.combat_arena.free_aim_mode
+            && (ready_held
+                || matches!(
+                    mode,
+                    sh2_core::combat::CombatMode::Swing
+                        | sh2_core::combat::CombatMode::Shot
+                        | sh2_core::combat::CombatMode::Stomp
+                ));
+        if mode == sh2_core::combat::CombatMode::Held
+            || sync_free_aim_yaw
+            || (!state.combat_arena.free_aim_mode && state.combat_arena.locked_target_idx.is_some())
+        {
             state.sim_core.scenario.player_yaw = state.combat_arena.player_yaw;
         }
     }
+    triggered_sfx
 }
 
-fn sync_combat_player_animation_and_sfx(state: &mut AppState) {
+fn sync_combat_player_animation_and_sfx(state: &mut AppState, triggered_sfx: &[u32]) {
     let player = &state.combat_arena.player;
     let mode = player.mode;
     let weapon = player.weapon;
     let active_attack_id = player.active_attack.map(|a| a.id);
+    let rebound_clip = player.rebound_clip;
+    let rebound_source_attack_id = player.rebound_source_attack_id;
     let is_heavy = player.is_heavy_attack;
     let shoulder_side = player.shoulder_side;
     let cur_anim_frame = player.anim_frame;
-    let key = (weapon, mode, active_attack_id, shoulder_side);
+    let key = (
+        weapon,
+        mode,
+        active_attack_id.or(rebound_source_attack_id),
+        shoulder_side,
+    );
     let restarted_same_action = state.last_combat_anim_key == Some(key)
         && cur_anim_frame + 1e-3 < state.last_combat_anim_frame;
     state.last_combat_anim_key = Some(key);
@@ -308,6 +375,7 @@ fn sync_combat_player_animation_and_sfx(state: &mut AppState) {
 
     match mode {
         sh2_core::combat::CombatMode::Held => {
+            state.upper_body_split_active = false;
             state.sim_core.animation_locked = true;
             let stage_anm_available = match state.combat_arena.active_grapple_james_anm_overlay() {
                 None => true,
@@ -346,42 +414,131 @@ fn sync_combat_player_animation_and_sfx(state: &mut AppState) {
                 .transition_to(sh2_core::animation::AnimationStateKind::Held, struggle_clip);
         }
         sh2_core::combat::CombatMode::Free => {
+            state.upper_body_split_active = false;
             state.sim_core.animation_locked = false;
         }
         _ => {
-            if let Some(cmd) = sh2_core::animation::resolve_player_combat_anim(
+            let resolve_attack_id = if mode == sh2_core::combat::CombatMode::Rebound {
+                rebound_source_attack_id.or(active_attack_id)
+            } else {
+                active_attack_id
+            };
+            if let Some(mut cmd) = sh2_core::animation::resolve_player_combat_anim(
                 weapon,
                 mode,
-                active_attack_id,
+                resolve_attack_id,
                 is_heavy,
                 shoulder_side,
             ) {
-                state.sim_core.animation_locked = true;
-                if !state.active_maria {
+                if mode == sh2_core::combat::CombatMode::Rebound {
+                    if let Some(clip) = rebound_clip {
+                        cmd.clip = clip;
+                        cmd.blend_mode = sh2_core::animation::BlendMode::Cut;
+                    }
+                }
+                let use_split_body = !state.active_maria
+                    && sh2_core::animation::combat_mode_uses_split_body(weapon, mode, is_heavy);
+                if use_split_body {
+                    // 1:1 PS2 split-body (`SLUS_202.28` `shCharacterPlayingExecAnimeOne` `0x0011e290`):
+                    // keep `sim_core.animation` unlocked so James's legs continue walking/strafing
+                    // while `upper_body_animation` drives the 26 upper-body weapon bones.
+                    state.sim_core.animation_locked = false;
                     let _ = state.ensure_james_anm_path(cmd.anm_rel_path);
-                }
-                if restarted_same_action {
-                    state.sim_core.animation.force_transition_to_with_mode(
-                        cmd.state,
-                        cmd.clip,
-                        cmd.blend_mode,
-                    );
+                    if !state.upper_body_split_active {
+                        state.upper_body_animation = state.sim_core.animation.clone();
+                        state.upper_body_animation.force_transition_to_with_mode(
+                            cmd.state,
+                            cmd.clip,
+                            cmd.blend_mode,
+                        );
+                    } else if restarted_same_action {
+                        state.upper_body_animation.force_transition_to_with_mode(
+                            cmd.state,
+                            cmd.clip,
+                            cmd.blend_mode,
+                        );
+                    } else {
+                        state.upper_body_animation.transition_to_with_mode(
+                            cmd.state,
+                            cmd.clip,
+                            cmd.blend_mode,
+                        );
+                    }
+                    state.upper_body_split_active = true;
                 } else {
-                    state.sim_core.animation.transition_to_with_mode(
-                        cmd.state,
-                        cmd.clip,
-                        cmd.blend_mode,
-                    );
+                    state.upper_body_split_active = false;
+                    state.sim_core.animation_locked = true;
+                    if !state.active_maria {
+                        let _ = state.ensure_james_anm_path(cmd.anm_rel_path);
+                    }
+                    if restarted_same_action {
+                        state.sim_core.animation.force_transition_to_with_mode(
+                            cmd.state,
+                            cmd.clip,
+                            cmd.blend_mode,
+                        );
+                    } else {
+                        state.sim_core.animation.transition_to_with_mode(
+                            cmd.state,
+                            cmd.clip,
+                            cmd.blend_mode,
+                        );
+                    }
                 }
+            } else {
+                state.upper_body_split_active = false;
             }
         }
     }
 
-    if let Some(sfx_id) = state.combat_arena.player.pending_sfx.take() {
-        if let (Some(eng), Some(bank)) = (state.audio_engine.as_mut(), state.audio_bank.as_ref()) {
-            let _ = bank.play_se_id(eng, sfx_id, 0.95);
+    let mut residual = Vec::new();
+    drain_tick_combat_sfx(&mut state.combat_arena, &mut residual);
+    for &sfx_id in triggered_sfx.iter().chain(residual.iter()) {
+        // Continuous `voice.afs` weapon loops (`0x2b24` Chainsaw start/idle, `0x2b25` Chainsaw rev,
+        // `0x2b27` Hyper Spray hiss) are managed with tracked stop handles below (`m3_play_efect.c:976-1009`).
+        if sh2_core::combat::is_continuous_weapon_sfx(sfx_id) {
+            continue;
+        }
+        if let (Some(eng), Some(bank)) = (state.audio_engine.as_mut(), state.audio_bank.as_mut()) {
+            let _ = bank.play_se_id_mut(eng, sfx_id, 0.95);
         }
         tracing::info!("[Combat SFX] Triggered sound effect ID: {}", sfx_id);
+    }
+    sync_continuous_weapon_sfx(state, false);
+}
+
+/// Starts, volume-modulates, or stops the tracked looping `voice.afs` weapon SFX streams
+/// (`0x2b24` Chainsaw start/idle, `0x2b25` Chainsaw attack rev, `0x2b27` Hyper Spray hiss)
+/// matching `SLUS_202.28` `Chacter/m3_play_efect.c:976-1009` and `m3_play.c:2636, 2966`.
+pub(super) fn sync_continuous_weapon_sfx(state: &mut AppState, paused: bool) {
+    let desired = if paused {
+        sh2_core::combat::ContinuousWeaponSfxState::default()
+    } else {
+        state.combat_arena.player.continuous_weapon_sfx()
+    };
+    let (Some(eng), Some(bank)) = (state.audio_engine.as_mut(), state.audio_bank.as_mut()) else {
+        return;
+    };
+    for (se_id, vol_opt) in [
+        (
+            sh2_core::combat::SE_CHAINSAW_IDLE_START,
+            desired.chainsaw_idle_vol,
+        ),
+        (
+            sh2_core::combat::SE_CHAINSAW_ATTACK_REV,
+            desired.chainsaw_attack_vol,
+        ),
+        (
+            sh2_core::combat::SE_HYPER_SPRAY_SHOT,
+            desired.hyper_spray_vol,
+        ),
+    ] {
+        if let Some(vol) = vol_opt {
+            let _ = bank.play_looping_se_id(eng, se_id, vol);
+            bank.set_looping_se_volume(eng, se_id, vol);
+        } else {
+            bank.stop_looping_se_id(se_id);
+        }
     }
 }
 
@@ -482,7 +639,7 @@ fn step_se_pool_manager(
 
 #[cfg(test)]
 mod tests {
-    use super::resolve_guard_inputs;
+    use super::{drain_tick_combat_sfx, resolve_guard_inputs};
 
     #[test]
     fn test_resolve_guard_inputs_merges_keyboard_and_gamepad() {
@@ -504,5 +661,24 @@ mod tests {
             resolve_guard_inputs(false, false, false, true),
             (false, true)
         );
+    }
+
+    #[test]
+    fn test_drain_tick_combat_sfx_preserves_player_and_enemy_sfx_across_multi_tick() {
+        let mut arena = sh2_core::combat::CombatArena::new();
+        let mut drained = Vec::new();
+
+        // Tick 0: both player and enemy emit SFX
+        arena.player.pending_sfx = Some(11028);
+        arena.pending_enemy_sfx = Some(10200);
+        drain_tick_combat_sfx(&mut arena, &mut drained);
+        assert!(arena.player.pending_sfx.is_none());
+        assert!(arena.pending_enemy_sfx.is_none());
+
+        // Tick 1: another player SFX fires on the second tick of the same frame
+        arena.player.pending_sfx = Some(11027);
+        drain_tick_combat_sfx(&mut arena, &mut drained);
+
+        assert_eq!(drained, vec![11028, 10200, 11027]);
     }
 }

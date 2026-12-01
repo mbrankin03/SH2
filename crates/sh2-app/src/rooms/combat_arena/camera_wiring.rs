@@ -17,8 +17,10 @@ pub(crate) fn sync_host_input_and_handoffs(state: &mut AppState) {
         .drama_demo_session
         .as_ref()
         .is_some_and(|s| s.player.locks_gameplay_input());
-    let combat_locked = state.active_test_room == TestRoomKind::CombatArena
-        && state.combat_arena.player.mode != sh2_core::combat::CombatMode::Free;
+    let combat_active = state.active_test_room == TestRoomKind::CombatArena
+        || state.campaign_orchestrator.is_some();
+    let combat_locked = combat_active && state.combat_arena.player.locks_locomotion();
+    let run_disabled = combat_active && state.combat_arena.player.prevents_running();
 
     let (move_x, move_y) = if cutscene_locked || combat_locked {
         (0.0, 0.0)
@@ -42,15 +44,22 @@ pub(crate) fn sync_host_input_and_handoffs(state: &mut AppState) {
     } else {
         PlayableCharacter::James
     };
+    state.sim_core.input.set_run_disabled(run_disabled);
     state.sim_core.input.set_host_keyboard_state(
         move_x,
         move_y,
         look_x,
         look_y,
-        state.key_run_held && !cutscene_locked,
+        state.key_run_held && !cutscene_locked && !combat_locked && !run_disabled,
         state.key_ready_held && !cutscene_locked,
     );
-    let gamepad_snapshot = state.gamepad.poll();
+    let mut gamepad_snapshot = state.gamepad.poll();
+    if cutscene_locked || combat_locked {
+        gamepad_snapshot.raw_left_stick_x = 0.0;
+        gamepad_snapshot.raw_left_stick_y = 0.0;
+        gamepad_snapshot.strafe_left = false;
+        gamepad_snapshot.strafe_right = false;
+    }
     state
         .sim_core
         .input

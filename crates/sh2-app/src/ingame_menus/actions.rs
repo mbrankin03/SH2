@@ -233,19 +233,25 @@ pub(crate) fn apply_inventory_action(state: &mut AppState, action: InventoryActi
         }
         InventoryAction::EquipWeapon(item_id) => {
             if let Some(grip) = CombatController::weapon_grip_from_item_id(item_id) {
-                state.combat_arena.player.equip_weapon(grip);
-                state
-                    .ingame_menus
-                    .inventory
-                    .show_toast(format!("Equipped {:?}.", grip));
+                if state.combat_arena.player.equip_weapon_from_inventory(grip) {
+                    state.sim_core.animation_locked = false;
+                    state.upper_body_split_active = false;
+                    state.combat_arena.prev_blade_tip = None;
+                    state.combat_arena.attack_hit_registered = false;
+                }
             }
         }
         InventoryAction::UnequipWeapon => {
-            state.combat_arena.player.equip_weapon(WeaponGrip::None);
-            state
-                .ingame_menus
-                .inventory
-                .show_toast("Unequipped weapon.");
+            if state
+                .combat_arena
+                .player
+                .equip_weapon_from_inventory(WeaponGrip::None)
+            {
+                state.sim_core.animation_locked = false;
+                state.upper_body_split_active = false;
+                state.combat_arena.prev_blade_tip = None;
+                state.combat_arena.attack_hit_registered = false;
+            }
         }
         InventoryAction::ReloadFirearm {
             ammo_id,
@@ -265,15 +271,6 @@ pub(crate) fn apply_inventory_action(state: &mut AppState, action: InventoryActi
                         .ingame_menus
                         .inventory
                         .refresh_owned_items(&state.sim_core.scenario.inventory_mgr);
-                    state
-                        .ingame_menus
-                        .inventory
-                        .show_toast(format!("Reloaded {} rounds.", loaded));
-                } else {
-                    state
-                        .ingame_menus
-                        .inventory
-                        .show_toast("Magazine is already full.");
                 }
             }
         }

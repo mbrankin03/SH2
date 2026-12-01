@@ -162,7 +162,7 @@ pub(super) fn handle_combat_arena_key_input(
         KeyCode::F1 if pressed && !is_campaign => {
             state.debug_camera_hud = !state.debug_camera_hud;
         }
-        // Authentic Combat controls (Space to Attack, R to Ready; 1..6 debug weapon shortcuts in Test Rooms only)
+        // Authentic Combat controls (Space to Attack, R to Ready; 1..8 debug weapon shortcuts in Test Rooms only)
         KeyCode::KeyR => {
             state.key_ready_held = pressed;
         }
@@ -178,6 +178,8 @@ pub(super) fn handle_combat_arena_key_input(
         | KeyCode::Digit4
         | KeyCode::Digit5
         | KeyCode::Digit6
+        | KeyCode::Digit7
+        | KeyCode::Digit8
             if pressed && !is_campaign =>
         {
             equip_weapon_shortcut(state, key_code);
@@ -294,7 +296,8 @@ fn skip_active_drama_demo(state: &mut AppState) {
 }
 
 fn equip_weapon_shortcut(state: &mut AppState, key_code: KeyCode) {
-    use sh2_core::combat::WeaponGrip;
+    use sh2_core::combat::{CombatMode, WeaponGrip};
+    let ready_held = state.key_ready_held || state.sim_core.input.state.ready_weapon_pressed;
     let p = &mut state.combat_arena.player;
     match key_code {
         KeyCode::Digit1 => p.weapon = WeaponGrip::WoodenPlank,
@@ -312,8 +315,37 @@ fn equip_weapon_shortcut(state: &mut AppState, key_code: KeyCode) {
             (p.loaded_rounds[2], p.spare_rounds[2]) = (4, 20);
         }
         KeyCode::Digit6 => p.weapon = WeaponGrip::GreatKnife,
+        KeyCode::Digit7 => p.weapon = WeaponGrip::Chainsaw,
+        KeyCode::Digit8 => {
+            if p.weapon == WeaponGrip::HyperSpray {
+                p.hyper_spray_color = match p.hyper_spray_color {
+                    sh2_core::combat::HyperSprayColor::Green => {
+                        sh2_core::combat::HyperSprayColor::Yellow
+                    }
+                    sh2_core::combat::HyperSprayColor::Yellow => {
+                        sh2_core::combat::HyperSprayColor::White
+                    }
+                    sh2_core::combat::HyperSprayColor::White => {
+                        sh2_core::combat::HyperSprayColor::Purple
+                    }
+                    sh2_core::combat::HyperSprayColor::Purple => {
+                        sh2_core::combat::HyperSprayColor::Green
+                    }
+                };
+            } else {
+                p.weapon = WeaponGrip::HyperSpray;
+            }
+        }
         _ => {}
     }
+    p.clear_active_combat_action();
+    p.mode = if ready_held {
+        CombatMode::Ready
+    } else {
+        CombatMode::Free
+    };
+    p.anim_frame = 0.0;
+    p.anim_ended = false;
     tracing::info!("[Combat] Equipped {:?}", p.weapon);
 }
 
@@ -326,6 +358,20 @@ fn cycle_and_teleport_active_enemy(state: &mut AppState) {
     let target_pos = state.combat_arena.player_position + fwd * 350.0;
     let facing_yaw = state.sim_core.scenario.player_yaw + std::f32::consts::PI;
 
+    if let Some(prev_idx) = state.combat_arena.grappling_enemy_idx {
+        if let Some(prev_enemy) = state.combat_arena.ai.enemies.get_mut(prev_idx) {
+            prev_enemy.is_grappling_player = false;
+        }
+    }
+    if let Some(prev_enemy) = state
+        .combat_arena
+        .ai
+        .enemies
+        .get_mut(state.combat_enemy_idx)
+    {
+        prev_enemy.is_grappling_player = false;
+    }
+
     state.combat_enemy_idx = (state.combat_enemy_idx + 1) % state.combat_arena.ai.enemies.len();
     let target_enemy = &mut state.combat_arena.ai.enemies[state.combat_enemy_idx];
 
@@ -335,13 +381,18 @@ fn cycle_and_teleport_active_enemy(state: &mut AppState) {
     let target_id = target_enemy.id();
     let target_name = target_enemy.name();
 
+    state.combat_arena.player.clear_active_combat_action();
     state.combat_arena.player.health = state.combat_arena.player.max_health;
     state.combat_arena.player.mode = sh2_core::combat::CombatMode::Free;
     state.combat_arena.player.invulnerability_timer = 0.0;
     state.combat_arena.player.struggle_meter = 0.0;
+    state.combat_arena.prev_blade_tip = None;
+    state.combat_arena.attack_hit_registered = false;
+    state.combat_arena.locked_target_idx = None;
     state.combat_arena.grapple_session = None;
     state.combat_arena.grappling_enemy_idx = None;
     state.sim_core.animation_locked = false;
+    state.upper_body_split_active = false;
 
     tracing::info!(
         "[Combat] Cycled to Enemy #{}: {} (teleported to X:{:.1} Z:{:.1})",

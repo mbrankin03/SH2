@@ -8,7 +8,10 @@
 //!   - Pipe swing attacks: reach 400–600 units, AP 12–18.
 //!   - Erratic twitching locomotion: staggered burst steps alternating with sudden pauses.
 
-use crate::ai::creatures::anim::CreatureAnimationController;
+use crate::ai::creatures::anim::{
+    CreatureAnimStateKind, CreatureAnimationController, NurseAnimClips,
+};
+use crate::ai::creatures::reaction_tables::nse_clip_for_slot;
 use crate::ai::creatures::{apply_stage_hp_multipliers, CreatureStats, EnemySpecies, StagePlace};
 use crate::ai::pathfinding::{
     check_path_ray_with_source, EnemyPathState, PathEnemyType, RoomForbiddenAreas,
@@ -21,6 +24,10 @@ use glam::Vec3;
 use serde::{Deserialize, Serialize};
 use sh2_assets::formats::cld::WallSegment;
 
+/// Authentic `SLUS_202.28` `enSetTransWalk` (`0x00146850`, `nse.anm` frames `17..=50`
+/// planted-foot stride) base walk speed in mm/s.
+pub const NSE_WALK_BASE_SPEED_MM_S: f32 = 326.8;
+
 /// Authentic `SLUS_202.28` `enNSEGetFeelRange` (`0x00159ba0`, `0x2aa720`) proximity feel ranges (mm).
 pub const NSE_FEEL_RANGE_MM: [f32; 4] = [1000.0, 1250.0, 1500.0, 1500.0];
 
@@ -30,14 +37,19 @@ pub const NSE_ATTACK_PROBABILITY: [f32; 4] = [0.1, 0.5, 0.7, 0.9];
 /// Authentic `SLUS_202.28` `enNSEGetAttackSpeed` (`0x00159c70`, `0x2aa760`) attack speed multipliers.
 pub const NSE_ATTACK_SPEED_SCALE: [f32; 4] = [0.5, 0.8, 1.0, 1.1];
 
+/// Authentic `SLUS_202.28` `EnNSEAnime[2]` (`nse_anim[1]` @ `0x003965b0`, `aid 5501`: 17 frames at 30 fps)
+/// hesitation clip duration in seconds (`17.0 / 30.0 = 0.5667s`).
+pub const NSE_HESITATION_DURATION_SECS: f32 = 17.0 / 30.0;
+
 /// Authentic `SLUS_202.28` `enNSEGetRotSpeed` (`0x00159d10`, `0x2aa780`) turn scale × `0.05235988` rad/tick.
 pub const NSE_ROT_SPEED_SCALE: [f32; 4] = [0.5, 0.8, 1.0, 1.2];
 
 /// Base rotation quantum per 60 Hz tick (`0.05235988` rad = 3°/tick, `enNSEGetRotSpeed` `0x00159d10`).
 pub const NSE_ROT_BASE_RAD_PER_TICK: f32 = 0.052_359_88;
 
-/// Authentic `SLUS_202.28` `enNSESetDownTime` (`0x00159d70`, `0x2aa798`) knockdown durations in 60 Hz ticks.
-pub const NSE_DOWN_TIME_TICKS: [i16; 4] = [600, 480, 360, 300];
+/// Authentic `SLUS_202.28` `enNSESetDownTime` (`0x00159d70`, table `0x002aa798`, 5 × `i16`)
+/// knockdown durations in 60 Hz ticks `[Beginner, Easy, Normal, Hard, Extra]`.
+pub const NSE_DOWN_TIME_TICKS: [i16; 5] = [600, 480, 360, 300, 240];
 
 /// Authentic Nurse state enum (`0x4bb390`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
@@ -82,6 +94,8 @@ pub struct NurseController {
     /// True when the active attack is a lunge strike (`anime == 4` -> retail `47`/`49`;
     /// close strike `anime == 3` -> retail `46`/`48`, `enNSECtrlAttack` `0x001583a0` lines 471–488).
     pub is_lunge_attack: bool,
+    /// `false` = face-down (`lie_dir == 0`), `true` = face-up (`lie_dir == 1`; `enGetLieDirection` `0x00146160`).
+    pub lie_face_up: bool,
     /// Obstacle-avoidance pathfinding state (`enInitPath` `0x00144aa0` / `enSetPath` `0x00144ae0`).
     pub path_state: EnemyPathState,
     pub sensory: SensoryProfile,
@@ -139,6 +153,7 @@ impl NurseController {
             sub_state: 0,
             is_dark_variant,
             is_lunge_attack: false,
+            lie_face_up: false,
             path_state: EnemyPathState::new(yaw),
             sensory: SensoryProfile::nurse(),
             anim: CreatureAnimationController::new_nurse(),
@@ -204,6 +219,33 @@ impl NurseController {
         path_sway_sample: f32,
         dt: f32,
     ) {
+        self.step_fsm(
+            target,
+            lighting,
+            difficulty,
+            wall_source,
+            forbidden,
+            path_sway_sample,
+            dt,
+        );
+
+        // `enExecTask` (`0x001413f0`) + `enNSEAnimeExec`: unconditionally synchronize and advance
+        // skeletal animation every tick across all states (including `Damage`, `Down`, `Dying`).
+        self.anim.sync_nurse_with_sub(self.state, self.sub_state);
+        self.anim.update(dt, self.yaw);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn step_fsm(
+        &mut self,
+        target: &PerceivableTarget,
+        lighting: RoomLighting,
+        difficulty: DifficultyLevel,
+        wall_source: AiWallSource<'_>,
+        forbidden: Option<&RoomForbiddenAreas>,
+        path_sway_sample: f32,
+        dt: f32,
+    ) {
         if self.state == NseState::Dying {
             return;
         }
@@ -212,21 +254,66 @@ impl NurseController {
         self.state_timer += dt;
         self.twitch_timer += dt;
 
-        if self.stats.health <= 0.0 {
-            self.state = NseState::Dying;
-            return;
-        }
-
+        // Downed recovery check (`enNSECtrlDown` `SLUS 0x00158ad0`).
+        // Evaluated before the standing `health <= 0.0` check so a standing knockdown at 0 HP
+        // (`enNSECtrlDamage` `0x00158750`, `en_nse.c:559-601`) stays `Down` (writhing/stompable)
+        // until finished by a ground hit/stomp or `Beginner` down-timer expiry.
         if self.state == NseState::Down {
-            if self.stats.down_timer <= 0.0 {
-                self.state = NseState::Chase;
+            if self.sub_state == 2 {
+                // Case 2 (`en_nse.c:761-768`): playing get-up clip `0x16 + lie_dir` with `no_damage`.
+                if self.anim.state() == CreatureAnimStateKind::Recovery
+                    && self.anim.is_clip_finished()
+                {
+                    self.stats.no_damage = false;
+                    self.state = NseState::Precaution;
+                    self.sub_state = 0;
+                    self.state_timer = 0.0;
+                }
+            } else if self.stats.down_timer <= 0.0 {
+                if difficulty == DifficultyLevel::Beginner {
+                    // Beginner mode dies when down timer expires (`enNSECtrlDown` `0x00158ad0` L696-703).
+                    self.stats.health = 0.0;
+                    self.stats.endurance = 0.0;
+                    self.state = NseState::Dying;
+                    self.sub_state = 0;
+                    return;
+                }
+                // `enAddHP(50.0)` (`0x00142290`, `en_nse.c:710`): restores HP and resets endurance.
+                self.stats.add_hp(50.0);
+                self.stats.no_damage = true;
+                self.sub_state = 2;
                 self.state_timer = 0.0;
+                let getup_clip = nse_clip_for_slot(0x16 + u8::from(self.lie_face_up));
+                self.anim.restart_transition_to(
+                    CreatureAnimStateKind::Recovery,
+                    getup_clip,
+                    0.0,
+                    None,
+                    None,
+                );
             }
             return;
         }
 
-        if self.stats.flinch_timer > 0.0 {
+        if self.stats.health <= 0.0 {
+            self.state = NseState::Dying;
+            self.sub_state = 0;
+            return;
+        }
+
+        // Damage flinch check (`enNSECtrlDamage` `0x00158750` L567):
+        // Exits when flinch clip finishes AND `hitback_speed == 0.0` -> `Precaution`.
+        if self.state == NseState::Damage || self.stats.flinch_timer > 0.0 {
             self.state = NseState::Damage;
+            if self.anim.state() == CreatureAnimStateKind::Flinch
+                && self.anim.is_clip_finished()
+                && self.stats.hitback_speed == 0.0
+            {
+                self.stats.flinch_timer = 0.0;
+                self.state = NseState::Precaution;
+                self.sub_state = 0;
+                self.state_timer = 0.0;
+            }
             return;
         }
 
@@ -279,7 +366,7 @@ impl NurseController {
                     let step =
                         (self.speed_target - self.speed_mod).clamp(-0.01, 0.01) * (dt * 60.0);
                     self.speed_mod = (self.speed_mod + step).clamp(1.0, 1.5);
-                    let walk_speed = 480.0
+                    let walk_speed = NSE_WALK_BASE_SPEED_MM_S
                         * self.speed_mod
                         * nse_walk_speed_scale(difficulty, self.stats.hp_rate);
                     self.position.x += self.yaw.sin() * walk_speed * dt;
@@ -356,7 +443,7 @@ impl NurseController {
                 let step = (self.speed_target - self.speed_mod).clamp(-0.01, 0.01) * (dt * 60.0);
                 self.speed_mod = (self.speed_mod + step).clamp(0.25, 1.0);
                 let speed_scale = nse_walk_speed_scale(difficulty, self.stats.hp_rate);
-                let walk_speed = 650.0 * self.speed_mod * speed_scale;
+                let walk_speed = NSE_WALK_BASE_SPEED_MM_S * self.speed_mod * speed_scale;
                 self.position.x += self.yaw.sin() * walk_speed * dt;
                 self.position.z += self.yaw.cos() * walk_speed * dt;
             }
@@ -364,19 +451,14 @@ impl NurseController {
             NseState::Attack => {
                 // `enNSECtrlAttack` (`SLUS_202.28` `0x001583a0` lines 457-531):
                 // - `sub_state == 0`: roll against `NSE_ATTACK_PROBABILITY[mode]` (`0x2aa740`).
-                //   If `< prob`, select close strike (`anime 3`, `is_lunge_attack = false`) vs lunge
-                //   (`anime 4`, `is_lunge_attack = true` when `InLungeRange` && (`dist > 900.0` || roll < 0.5))
-                //   -> `sub_state = 1`. Otherwise hesitation (`anime 2`) -> `sub_state = 2`.
+                //   If `< prob`, select close strike (`anime 3`, `is_lunge_attack = false`, `51..=82`) vs
+                //   lunge (`anime 4`, `is_lunge_attack = true`, `83..=116` when `InLungeRange` &&
+                //   (`dist > 900.0` || roll < 0.5)), apply `enNSEGetAttackSpeed` (`0x00159c70`), and
+                //   advance to `sub_state = 1`. Otherwise hesitation (`anime 2`) -> `sub_state = 2`.
                 // - `sub_state == 1`: active strike (`46/47` normal, `48/49` dark); tracks player on
-                //   Hard (`mode > 2`) or close strike (`!is_lunge_attack`). When swing finishes, if
-                //   player remains in attack/lunge range, loops to `sub_state = 0` for multi-hit combo!
-                // - `sub_state == 2`: hesitation wait; re-evaluates `enNSECanSeePlayer` when done.
-                let atk_speed =
-                    NSE_ATTACK_SPEED_SCALE[diff_idx] * (self.stats.hp_rate / 200.0 + 0.5);
-                // Transitional clip-end stand-in: `enNSECtrlAttack` (`0x001583f0`) advances
-                // `sub_state == 1` on `.anm` completion (`*(short *)(work + 0x14) == -1`) once
-                // animation playback state is plumbed into `update()`.
-                let swing_duration = (1.0 / atk_speed.max(0.25)).clamp(0.55, 1.6);
+                //   Hard (`mode > 2`) or close strike (`!is_lunge_attack`). Advances on authentic `.anm`
+                //   completion (`*(int *)(work + 0x14) == -1`, `en_nse.c:494`).
+                // - `sub_state == 2`: hesitation wait (`EnNSEAnime[2]` `5501`, 17 frames @ 30 fps = `0.5667s`).
                 let in_strike_range = matches!(
                     notice,
                     SensoryNotice::InAttackRange | SensoryNotice::InLungeRange
@@ -388,6 +470,33 @@ impl NurseController {
                         if self.attack_roll < NSE_ATTACK_PROBABILITY[diff_idx] {
                             self.is_lunge_attack = notice == SensoryNotice::InLungeRange
                                 && (dist > 900.0 || self.attack_roll < 0.5);
+                            let (anim_kind, mut clip, hit_window) = if self.is_lunge_attack {
+                                (
+                                    CreatureAnimStateKind::AttackSecondary,
+                                    NurseAnimClips::LUNGE_SWING,
+                                    (
+                                        NurseAnimClips::LUNGE_SWING_HIT_START,
+                                        NurseAnimClips::LUNGE_SWING_HIT_END,
+                                    ),
+                                )
+                            } else {
+                                (
+                                    CreatureAnimStateKind::AttackPrimary,
+                                    NurseAnimClips::PIPE_SWING,
+                                    (
+                                        NurseAnimClips::PIPE_SWING_HIT_START,
+                                        NurseAnimClips::PIPE_SWING_HIT_END,
+                                    ),
+                                )
+                            };
+                            clip.fps *= self.attack_speed_scale(difficulty);
+                            self.anim.restart_transition_to(
+                                anim_kind,
+                                clip,
+                                0.0,
+                                Some(hit_window),
+                                None,
+                            );
                             self.sub_state = 1;
                             self.state_timer = 0.0;
                             self.attack_combo_count = self.attack_combo_count.saturating_add(1);
@@ -400,7 +509,12 @@ impl NurseController {
                         if difficulty == DifficultyLevel::Hard || !self.is_lunge_attack {
                             self.turn_towards(target_dir, rot_speed_rad_s * dt);
                         }
-                        if self.state_timer >= swing_duration {
+                        let is_attack_clip = matches!(
+                            self.anim.state(),
+                            CreatureAnimStateKind::AttackPrimary
+                                | CreatureAnimStateKind::AttackSecondary
+                        );
+                        if is_attack_clip && self.anim.is_clip_finished() {
                             if in_strike_range {
                                 // Loop back to sub_state 0 for combo continuation (`en_nse.c:503`)
                                 self.sub_state = 0;
@@ -413,10 +527,7 @@ impl NurseController {
                         }
                     }
                     _ => {
-                        // Transitional clip-end stand-in (`0.5s`): `enNSECtrlAttack` (`0x001583f0`)
-                        // exits hesitation (`anime 2`) on `.anm` completion (`*(short *)(work + 0x14) == -1`)
-                        // once animation playback state is plumbed into `update()`.
-                        if self.state_timer >= 0.5 {
+                        if self.state_timer >= NSE_HESITATION_DURATION_SECS {
                             if in_strike_range {
                                 self.sub_state = 0;
                                 self.state_timer = 0.0;
@@ -428,11 +539,6 @@ impl NurseController {
                         }
                     }
                 }
-            }
-
-            NseState::Damage if self.stats.flinch_timer <= 0.0 => {
-                self.state = NseState::Chase;
-                self.state_timer = 0.0;
             }
 
             NseState::Confuse => {
@@ -452,10 +558,12 @@ impl NurseController {
 
             NseState::Damage | NseState::Down | NseState::Dying => {}
         }
+    }
 
-        // Synchronize and update skeletal animation controller
-        self.anim.sync_nurse(self.state);
-        self.anim.update(dt, self.yaw);
+    /// Authentic `enNSEGetAttackSpeed` (`SLUS_202.28` `0x00159c70`, `en_nse.c:1152`) playback speed scale.
+    #[inline]
+    pub fn attack_speed_scale(&self, difficulty: DifficultyLevel) -> f32 {
+        NSE_ATTACK_SPEED_SCALE[difficulty.as_index()] * (self.stats.hp_rate / 200.0 + 0.5)
     }
 
     fn turn_towards(&mut self, desired_yaw: f32, max_step: f32) {
@@ -535,5 +643,29 @@ mod tests {
         );
         assert_eq!(nurse.state, NseState::Attack);
         assert!(nurse.sub_state > 0);
+    }
+
+    #[test]
+    fn test_nurse_authentic_walk_base_speed_326_8() {
+        // `enSetTransWalk` (`SLUS_202.28` `0x00146850`, `nse.anm` frames `17..=50`):
+        // authentic base walk speed is `326.8 mm/s` (scaled by `nse_walk_speed_scale` & `speed_mod`).
+        assert!((NSE_WALK_BASE_SPEED_MM_S - 326.8).abs() < 1e-4);
+
+        let mut nurse = NurseController::new(4, Vec3::ZERO, 0.0, DifficultyLevel::Normal);
+        nurse.state = NseState::Chase;
+        nurse.speed_mod = 1.0;
+        nurse.speed_target = 1.0;
+        // Straight ahead at 3000 mm (within Lit sight range, outside attack/lunge range)
+        let target = PerceivableTarget::new(Vec3::new(0.0, 0.0, 3000.0), 0.0, false, false);
+        let dt = 1.0 / 60.0;
+        nurse.update(&target, RoomLighting::Lit, DifficultyLevel::Normal, dt);
+        assert_eq!(nurse.state, NseState::Chase);
+        let expected_step =
+            NSE_WALK_BASE_SPEED_MM_S * nse_walk_speed_scale(DifficultyLevel::Normal, 100.0) * dt;
+        assert!(
+            (nurse.position.z - expected_step).abs() < 0.05,
+            "expected z step ~{expected_step:.3} mm, got {:.3} mm",
+            nurse.position.z
+        );
     }
 }

@@ -1,13 +1,38 @@
 //! Top-level gamepad, keyboard, and mouse input routing for [`InventoryScreen`].
 
 use super::InventoryScreen;
+use crate::inventory::widgets::{LOOK_COMMAND_X0, LOOK_COMMAND_X1};
 use crate::inventory::{
     ps2_ui_canvas_rect, CornerButton, ExaminePhase, InventoryAction, InventoryFadeTransition,
-    InventoryFocus, InventoryPlayerSnapshot, CMD_WIN_MOUSE_X_MAX, CMD_WIN_MOUSE_X_MIN,
-    CMD_WIN_MOUSE_Y_MAX, CMD_WIN_MOUSE_Y_MIN, CMD_WIN_ROW_0_MAX_Y, CMD_WIN_ROW_1_MAX_Y,
+    InventoryFocus, InventoryPlayerSnapshot, CMD_WIN_MOUSE_Y_MAX, CMD_WIN_MOUSE_Y_MIN,
+    CMD_WIN_ROW_0_MAX_Y, CMD_WIN_ROW_1_MAX_Y,
 };
 use crate::menu::{MenuNavAction, MenuSoundCue};
 use sh2_core::inventory::{item_metadata, InventoryManager};
+
+/// Center carousel focus reticle X bounds in `512x448` PS2 space (`sh2pc.exe` `FUN_0046af30`:
+/// `[201.0, 159.0, 311.0, 289.0]`).
+const CAROUSEL_RETICLE_X_MIN: f32 = 201.0;
+const CAROUSEL_RETICLE_X_MAX: f32 = 311.0;
+
+/// Resolves a `512x448` PS2 cursor position inside the rendered Command column
+/// (`LOOK_COMMAND_X0..=LOOK_COMMAND_X1` = `346..=486`, `CMD_WIN_MOUSE_Y_MIN..=CMD_WIN_MOUSE_Y_MAX`
+/// = `63..=139`) to its 0-based command row (`0..=2`).
+#[inline]
+fn command_window_row(ps2_x: f32, ps2_y: f32) -> Option<usize> {
+    if !(LOOK_COMMAND_X0..=LOOK_COMMAND_X1).contains(&ps2_x)
+        || !(CMD_WIN_MOUSE_Y_MIN..=CMD_WIN_MOUSE_Y_MAX).contains(&ps2_y)
+    {
+        return None;
+    }
+    Some(if ps2_y < CMD_WIN_ROW_0_MAX_Y {
+        0
+    } else if ps2_y < CMD_WIN_ROW_1_MAX_Y {
+        1
+    } else {
+        2
+    })
+}
 
 impl InventoryScreen {
     /// Handles directional / confirm / cancel navigation input from gamepad or keyboard.
@@ -121,16 +146,7 @@ impl InventoryScreen {
         let ps2_y = (mouse_y - oy) * 480.0 / ch - 16.0;
 
         if self.focus == InventoryFocus::CommandWindow {
-            if (CMD_WIN_MOUSE_X_MIN..=CMD_WIN_MOUSE_X_MAX).contains(&ps2_x)
-                && (CMD_WIN_MOUSE_Y_MIN..=CMD_WIN_MOUSE_Y_MAX).contains(&ps2_y)
-            {
-                let row = if ps2_y < CMD_WIN_ROW_0_MAX_Y {
-                    0
-                } else if ps2_y < CMD_WIN_ROW_1_MAX_Y {
-                    1
-                } else {
-                    2
-                };
+            if let Some(row) = command_window_row(ps2_x, ps2_y) {
                 if row < self.active_commands.len() {
                     self.command_index = row;
                 }
@@ -162,7 +178,11 @@ impl InventoryScreen {
         inventory: &InventoryManager,
         snapshot: &InventoryPlayerSnapshot,
     ) -> (MenuSoundCue, InventoryAction) {
-        if !self.is_open || viewport_w <= 0.0 || viewport_h <= 0.0 {
+        if !self.is_open
+            || self.fade_transition != InventoryFadeTransition::None
+            || viewport_w <= 0.0
+            || viewport_h <= 0.0
+        {
             return (MenuSoundCue::None, InventoryAction::None);
         }
         self.handle_mouse_move(mouse_x, mouse_y, viewport_w, viewport_h);
@@ -185,10 +205,12 @@ impl InventoryScreen {
         }
 
         if self.focus == InventoryFocus::CommandWindow {
-            if (CMD_WIN_MOUSE_X_MIN..=CMD_WIN_MOUSE_X_MAX).contains(&ps2_x)
-                && (CMD_WIN_MOUSE_Y_MIN..=CMD_WIN_MOUSE_Y_MAX).contains(&ps2_y)
-            {
-                return self.handle_command_window_nav(MenuNavAction::Confirm, inventory, true);
+            if let Some(row) = command_window_row(ps2_x, ps2_y) {
+                if row < self.active_commands.len() {
+                    self.command_index = row;
+                    return self.handle_command_window_nav(MenuNavAction::Confirm, inventory, true);
+                }
+                return (MenuSoundCue::None, InventoryAction::None);
             }
             self.focus = InventoryFocus::Carousel;
             return (MenuSoundCue::Cancel, InventoryAction::None);
@@ -203,9 +225,52 @@ impl InventoryScreen {
         }
 
         if (154.0..=320.0).contains(&ps2_y) && !self.owned_items.is_empty() {
-            return self.handle_carousel_nav(MenuNavAction::Confirm, inventory, snapshot);
+            let nav = if ps2_x < CAROUSEL_RETICLE_X_MIN {
+                MenuNavAction::Left
+            } else if ps2_x > CAROUSEL_RETICLE_X_MAX {
+                MenuNavAction::Right
+            } else {
+                MenuNavAction::Confirm
+            };
+            if self.focus == InventoryFocus::CombineTarget {
+                return self.handle_combine_nav(nav);
+            }
+            self.focus = InventoryFocus::Carousel;
+            return self.handle_carousel_nav(nav, inventory, snapshot);
         }
 
         (MenuSoundCue::None, InventoryAction::None)
+    }
+
+    /// Handles mouse wheel scrolling while Inventory is open (`steps > 0` = scroll down/next,
+    /// `steps < 0` = scroll up/previous).
+    pub fn handle_mouse_wheel(
+        &mut self,
+        steps: i32,
+        inventory: &InventoryManager,
+        snapshot: &InventoryPlayerSnapshot,
+    ) -> (MenuSoundCue, InventoryAction) {
+        if !self.is_open || self.fade_transition != InventoryFadeTransition::None || steps == 0 {
+            return (MenuSoundCue::None, InventoryAction::None);
+        }
+        match self.focus {
+            InventoryFocus::Carousel | InventoryFocus::CombineTarget => {
+                let nav = if steps > 0 {
+                    MenuNavAction::Right
+                } else {
+                    MenuNavAction::Left
+                };
+                self.handle_nav(nav, inventory, snapshot)
+            }
+            InventoryFocus::CommandWindow => {
+                let nav = if steps > 0 {
+                    MenuNavAction::Down
+                } else {
+                    MenuNavAction::Up
+                };
+                self.handle_nav(nav, inventory, snapshot)
+            }
+            _ => (MenuSoundCue::None, InventoryAction::None),
+        }
     }
 }

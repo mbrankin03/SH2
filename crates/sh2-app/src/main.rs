@@ -120,6 +120,40 @@ impl ApplicationHandler for SilentHillApp {
                 }
 
                 if pressed && !state.menu_ctrl.in_game_active {
+                    // Left/right click cancels Title Screen attract-mode `open.bik` (`MoviePlayOPMovie` `0x00287910`)
+                    if state.menu_ctrl.title_sm.attract_movie_requested
+                        && state.fmv_session.is_some()
+                        && matches!(
+                            button,
+                            winit::event::MouseButton::Left | winit::event::MouseButton::Right
+                        )
+                    {
+                        crate::rooms::fmv_player::stop_active_fmv_session(state);
+                        state.menu_ctrl.title_sm.attract_movie_requested = false;
+                        state.menu_ctrl.title_sm.phase = sh2_ui::menu::TitlePhase::TitleLogo;
+                        state.menu_ctrl.title_sm.start_fade_in();
+                        return;
+                    }
+
+                    // Left click confirms/skips the loading screen when active
+                    if state.menu_ctrl.title_sm.phase == sh2_ui::menu::TitlePhase::TransitionToGame
+                        && button == winit::event::MouseButton::Left
+                    {
+                        if let Some(ref mut ls) = state.loading_screen {
+                            if ls.handle_confirm() {
+                                tracing::info!("Loading Screen: Player clicked continue.");
+                                if let Some(ref mut engine) = state.audio_engine {
+                                    let _ = sh2_audio::play_menu_sound(
+                                        engine,
+                                        state.audio_bank.as_ref(),
+                                        sh2_audio::SoundCueKind::Confirm,
+                                    );
+                                }
+                            }
+                            return;
+                        }
+                    }
+
                     if state.ingame_menus.save_load.is_some() {
                         if button == winit::event::MouseButton::Right {
                             ingame_menus::handle_mouse_right_click(state);
@@ -172,7 +206,9 @@ impl ApplicationHandler for SilentHillApp {
                                 winit::keyboard::KeyCode::Escape,
                                 true,
                             );
-                        } else if state.ingame_menus.save_load.is_some() {
+                        } else if state.ingame_menus.save_load.is_some()
+                            || state.ingame_menus.inventory.is_open
+                        {
                             ingame_menus::handle_mouse_right_click(state);
                         }
                     } else if button == winit::event::MouseButton::Left {
@@ -185,18 +221,18 @@ impl ApplicationHandler for SilentHillApp {
                     && !state.ingame_menus.is_any_open()
                     && state.is_3d_gameplay_room()
                 {
+                    let combat_active = state.active_test_room == TestRoomKind::CombatArena
+                        || state.campaign_orchestrator.is_some();
                     if button == winit::event::MouseButton::Right {
                         state.key_ready_held = pressed;
-                    } else if button == winit::event::MouseButton::Left
-                        && state.active_test_room == TestRoomKind::CombatArena
-                    {
+                    } else if button == winit::event::MouseButton::Left && combat_active {
                         if pressed && !state.key_attack_held {
                             state.key_attack_pressed = true;
                         }
                         state.key_attack_held = pressed;
                     }
                     if pressed
-                        && state.active_test_room == TestRoomKind::CombatArena
+                        && combat_active
                         && state.combat_arena.player.mode == sh2_core::combat::CombatMode::Held
                     {
                         state.struggle_button_press_count += 1;
@@ -254,6 +290,7 @@ impl ApplicationHandler for SilentHillApp {
                             == sh2_ui::pause::PauseSubPhase::InOptionsMenu)
                     || state.ingame_menus.options_from_inventory
                     || state.ingame_menus.save_load.is_some()
+                    || state.ingame_menus.inventory.is_open
                 {
                     let steps = if raw_lines.abs() >= 0.1 {
                         let s = (-raw_lines).round() as i32;
@@ -272,6 +309,7 @@ impl ApplicationHandler for SilentHillApp {
                     if steps != 0 {
                         if state.ingame_menus.options_from_inventory
                             || state.ingame_menus.save_load.is_some()
+                            || state.ingame_menus.inventory.is_open
                         {
                             ingame_menus::handle_mouse_wheel(state, steps);
                         } else {

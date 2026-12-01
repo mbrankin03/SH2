@@ -60,13 +60,16 @@ pub(crate) fn handle_3d_story_key_input(
         return true;
     }
 
-    // 3. Global 3D NG+ Secret Weapon & Ending shortcuts ([7] Chainsaw, [8] Hyper Spray, [U] Blue Gem UFO, [L] Ending Judge & Mary's Letter)
+    // 3. Global 3D NG+ Secret Weapon & Ending shortcuts ([7] Chainsaw, [8] Hyper Spray, [U] Blue Gem UFO, [L] Ending Judge & Mary's Letter).
+    // In `TestRoomKind::CombatArena`, let `Digit7`/`Digit8` fall through to `equip_weapon_shortcut`
+    // so `1..=8` equip all 8 James weapons cleanly.
+    let in_combat_arena = state.active_test_room == TestRoomKind::CombatArena;
     match key_code {
-        KeyCode::Digit7 => {
+        KeyCode::Digit7 if !in_combat_arena => {
             trigger_3d_chainsaw_action(state);
             return true;
         }
-        KeyCode::Digit8 => {
+        KeyCode::Digit8 if !in_combat_arena => {
             trigger_3d_hyper_spray_action(state);
             return true;
         }

@@ -50,6 +50,9 @@ pub fn apply_gilrs_button(
 ) {
     match (button, pressed) {
         (Button::South, _) => {
+            if pressed && !held.action_pressed {
+                snapshot.action_triggered = true;
+            }
             held.action_pressed = pressed;
             snapshot.action_pressed = pressed;
         }

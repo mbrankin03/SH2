@@ -254,9 +254,15 @@ fn render_combat_status_panel(
     muted: [u8; 4],
 ) {
     let p = &state.combat_arena.player;
-    let weapon_str = format!("{:?}", p.weapon);
+    let weapon_str = if p.weapon == sh2_core::combat::WeaponGrip::HyperSpray {
+        format!("HyperSpray ({:?})", p.hyper_spray_color)
+    } else {
+        format!("{:?}", p.weapon)
+    };
     let ammo_str = if p.weapon.is_firearm() {
         format!("AMMO: {} / {}", p.loaded_ammo(), p.spare_ammo())
+    } else if p.weapon == sh2_core::combat::WeaponGrip::HyperSpray {
+        format!("CHARGE: {:.1}s", p.hyper_spray_charge)
     } else {
         "MELEE".to_string()
     };

@@ -43,6 +43,22 @@ impl MenuAudioBank {
         }
     }
 
+    /// Plays a game sound effect by its `se_id`, lazily loading `voice.afs` streamed SFX entries
+    /// (such as `0x2B27` = `11047` Hyper Spray hiss at `voice.afs[37]`) on demand before playback.
+    pub fn play_se_id_mut(
+        &mut self,
+        engine: &mut AudioEngine,
+        se_id: u32,
+        volume: f32,
+    ) -> Result<Option<StaticSoundHandle>, AudioError> {
+        if let Some(afs_idx) = resolve_se_id_to_voice_afs_index(se_id) {
+            if !self.voice_afs_sfx.contains_key(&afs_idx) {
+                let _ = self.load_voice_afs_entry(afs_idx);
+            }
+        }
+        self.play_se_id(engine, se_id, volume)
+    }
+
     /// Starts a looping 2D ambient sound effect keyed by `se_id` (`SeCallPos` with `flags & 8 != 0`
     /// and `pos = NULL`, e.g. Forest wind `0x2742`, Rain `0x4DB8`, Toluca Lake `0x3CF0`).
     ///

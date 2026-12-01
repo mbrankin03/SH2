@@ -41,10 +41,18 @@ impl AiSubsystem {
         atk: &crate::combat::attack_list::AttackSpec,
         attack_dir_xz: [f32; 2],
     ) {
+        self.rng_state = self
+            .rng_state
+            .wrapping_mul(1_664_525)
+            .wrapping_add(1_013_904_223);
+        let knockdown_roll = ((self.rng_state >> 8) as f32) * (1.0 / 16_777_216.0);
+        let difficulty = self.difficulty;
         let Some(enemy) = self.enemies.get_mut(enemy_idx) else {
             return;
         };
-        if let Some((hit_id, overflow)) = enemy.receive_hit_with_overflow(atk, attack_dir_xz) {
+        if let Some((hit_id, overflow)) =
+            enemy.receive_hit_with_overflow_and_rng(atk, attack_dir_xz, difficulty, knockdown_roll)
+        {
             for other in &mut self.enemies {
                 if let ActiveEnemy::TwinPyramidHead(partner) = &mut other.controller {
                     if partner.id != hit_id {

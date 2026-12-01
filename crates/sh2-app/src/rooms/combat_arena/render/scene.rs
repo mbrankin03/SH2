@@ -1,7 +1,7 @@
 //! 3D scene draw submission: skeletal meshes, planar mirror reflections, active GPU map selection,
 //! and optional collision wireframe overlay.
 
-use super::skinning::EnemySkinSnapshot;
+use super::skinning::SkinnedEnemyDraw;
 use crate::state::AppState;
 use sh2_core::events::stages_act1::{
     act1_eval_alltime_and_room, Act1StageId, Act1VanillaFixesConfig,
@@ -85,7 +85,7 @@ pub(super) fn submit_scene_draw(
     state: &mut AppState,
     is_in_game: bool,
     player_pos: glam::Vec3,
-    active_enemy_snapshot: Option<EnemySkinSnapshot>,
+    skinned_enemies: &[SkinnedEnemyDraw],
 ) {
     if !is_in_game {
         return;
@@ -188,15 +188,15 @@ pub(super) fn submit_scene_draw(
             }
         }
 
-        if let Some((enemy_id, enemy_species, _, _, _, _)) = active_enemy_snapshot {
+        for skinned in skinned_enemies {
             if let Some(ea) = state
-                .enemy_asset_for_species(enemy_species, false)
-                .or_else(|| state.enemy_asset(enemy_id))
+                .enemy_asset_for_species(skinned.species, false)
+                .or_else(|| state.enemy_asset(skinned.enemy_id))
             {
-                if !ea.skin_scratch.is_empty() {
+                if !skinned.skin_matrices.is_empty() {
                     gameplay_draw.push((
                         &ea.gpu_mesh,
-                        ea.skin_scratch.as_slice(),
+                        skinned.skin_matrices.as_slice(),
                         Some(ea.texture_bind_groups.as_slice()),
                     ));
                 }

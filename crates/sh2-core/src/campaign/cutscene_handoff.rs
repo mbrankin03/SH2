@@ -303,6 +303,70 @@ pub fn apply_post_demo_stage_flags(demo_no: u32, flags: &mut EventFlags) {
         flags.set(TENBOU_POST_FLAG_B, true);
     } else if demo_no == crate::events::STG4_ANGELA_GRAVE_DEMO_NO {
         flags.set(crate::events::STG4_FLAG_ANGELA_MET, true);
+    } else if demo_no == crate::events::STG5_FIRST_BATTLE_DEMO_NO {
+        // `sh2pc.exe` `stg_town_east.c` `ev_prog[5]` (`0x0059d948..0x0059d953`):
+        // sets `flag(40)` (`Event_List[21]` completion) and `flag(518)` (`0x01f7aa20 |= 0x40`).
+        flags.set(crate::events::STG5_FLAG_FIRST_BATTLE_STARTED, true);
+        flags.set(crate::events::STG5_FLAG_FIRST_BATTLE_ACTIVE, true);
+    } else if demo_no == crate::events::STG5_FIRST_BATTLE_AFTER_DEMO_NO {
+        // `sh2pc.exe` `stg_town_east.c` `ev_prog[6]` (`0x0059db0b..0x0059db27`):
+        // clears `flag(518)` (`0x01f7aa20 &= ~0x40`), sets `flag(41)` (`0x01f7a9e4 |= 0x200`)
+        // and `flag(42)` (`Event_List[22]` completion -> lifts tunnel exit barrier).
+        flags.set(crate::events::STG5_FLAG_FIRST_BATTLE_ACTIVE, false);
+        flags.set(crate::events::STG5_FLAG_FIRST_SCU_DEFEATED, true);
+        flags.set(crate::events::STG5_FLAG_FIRST_BATTLE_AFTER_DONE, true);
+    } else if demo_no == crate::events::STG5_FIRST_BATTLE_EXIT_DEMO_NO {
+        // `sh2pc.exe` `stg_town_east.c` `ev_prog[7]` (`0x0059db70`):
+        // sets `flag(43)` (`Event_List[18]` completion -> unlocks shutter warps & street enemies).
+        flags.set(crate::events::STG5_FLAG_TUNNEL_EXIT_DONE, true);
+    }
+}
+
+/// Applies non-flag post-cutscene gameplay side effects (inventory item grants, weapon auto-equip,
+/// radio activation, and scripted enemy spawns) when a `DramaDemo` finishes or is skipped.
+///
+/// - Stage 5 `ev_prog[5]` (`demo_no == 6`, `saisho_c.dds`, `sh2pc.exe` `0x0059d86e..0x0059d962`):
+///   - `FUN_0049e7a0(0x0d)` (`0x0059d89a`): grants Wooden Plank (`13`)
+///   - `FUN_0049e7a0(0x13)` (`0x0059d8a1`): grants Pocket Radio (`19`) and turns radio on
+///   - `mov byte ptr [0x01f7a809], 0x0d` (`0x0059d8c2`): auto-equips Wooden Plank
+///   - `FUN_0048f890(0x200, 4, 0, 0x8e6c28, 0x8e6c38, 0x10)` (`0x0059d939`): spawns hostile
+///     First Lying Figure (`id=4, sub_type=0x10`) at `(47239.11, 0.0, 51215.22)`, yaw `-2.7488914`.
+pub fn apply_post_demo_stage_effects(
+    demo_no: u32,
+    sim: &mut SimulationCore,
+    effects: &mut super::io::CampaignEffects,
+) {
+    if demo_no == crate::events::STG5_FIRST_BATTLE_DEMO_NO {
+        if !sim
+            .scenario
+            .inventory_mgr
+            .has_item(crate::events::STG5_ITEM_WOODEN_PLANK)
+        {
+            sim.scenario.add_item(
+                u16::from(crate::events::STG5_ITEM_WOODEN_PLANK),
+                "Wooden plank",
+                1,
+            );
+        }
+        if !sim
+            .scenario
+            .inventory_mgr
+            .has_item(crate::events::STG5_ITEM_RADIO)
+        {
+            sim.scenario
+                .add_item(u16::from(crate::events::STG5_ITEM_RADIO), "Radio", 1);
+        }
+        sim.scenario.radio_on = true;
+        effects.equip_weapon = Some(crate::combat::WeaponGrip::WoodenPlank);
+        effects
+            .scripted_enemy_spawns
+            .push(super::io::ScriptedEnemySpawn {
+                kind: crate::events::STG5_FIRST_SCU_KIND,
+                id: crate::events::STG5_FIRST_SCU_ID,
+                position_mm: crate::events::STG5_FIRST_SCU_SPAWN_POS,
+                yaw_rad: crate::events::STG5_FIRST_SCU_SPAWN_YAW,
+                sub_type: crate::events::STG5_FIRST_SCU_SUBTYPE,
+            });
     }
 }
 

@@ -598,7 +598,9 @@ impl EnemyActor {
         difficulty: DifficultyLevel,
         knockdown_roll: f32,
     ) -> Option<(u32, f32)> {
-        if self.is_dead() {
+        if self.is_dead()
+            || matches!(&self.controller, ActiveEnemy::LyingFigure(e) if e.is_event_actor)
+        {
             return None;
         }
         let species = self.species();
@@ -879,6 +881,9 @@ impl EnemyActor {
         match &mut self.controller {
             ActiveEnemy::LyingFigure(e) => {
                 e.state = if dead {
+                    if e.is_first_tunnel_scu {
+                        e.first_tunnel_defeated_event = true;
+                    }
                     ScuState::Dying
                 } else if downed {
                     ScuState::Down

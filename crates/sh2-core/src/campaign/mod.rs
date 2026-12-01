@@ -30,7 +30,7 @@ pub use cutscene_handoff::{
     DramaDemoTrigger, FmvTrigger, PreDemoFmvRule, AUTO_STAGE_DEMO_RULES, PRE_DEMO_FMV_RULES,
 };
 pub use indoor_rooms::resolve_indoor_room_id;
-pub use io::{CampaignEffects, CampaignTickInput, StagePositionalSound};
+pub use io::{CampaignEffects, CampaignTickInput, ScriptedEnemySpawn, StagePositionalSound};
 pub use npc_spawns::{
     evaluate_stage_room_npcs, evaluate_stage_room_npcs_into, npc_anim_clip_for_id, CampaignNpcKind,
     CampaignNpcSpawn, NpcAnimClip, STG4_ANGELA_ANM_REL_PATH,

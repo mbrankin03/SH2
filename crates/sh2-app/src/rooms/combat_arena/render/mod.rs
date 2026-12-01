@@ -51,7 +51,7 @@ pub(super) fn tick_and_render_combat_arena_3d(
     );
     super::camera_wiring::sync_player_pose_and_visibility(state);
     skinning::evaluate_cutscene_actors_skinning(state);
-    let active_enemy_snapshot = skinning::evaluate_enemy_skinning(state, alpha);
+    let skinned_enemies = skinning::evaluate_enemy_skinning(state, alpha);
     state
         .campaign_npcs
         .evaluate_skinning(dt.as_secs_f32(), is_paused);
@@ -63,5 +63,5 @@ pub(super) fn tick_and_render_combat_arena_3d(
     update_atmosphere_fog_uniforms(state, alpha);
 
     // 5. Submit 3D map, skeletal meshes (plus full-body planar mirror reflections in RestroomStart), and optional collision wireframe overlay
-    scene::submit_scene_draw(state, is_in_game, player_pos, active_enemy_snapshot);
+    scene::submit_scene_draw(state, is_in_game, player_pos, &skinned_enemies);
 }

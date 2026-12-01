@@ -21,9 +21,10 @@ use crate::world::{resolve_active_room_pickups_into, OutdoorTileStreamer};
 
 use super::connect::{step_connect_pipeline, ConnectRequest, ConnectStepOutcome};
 use super::cutscene_handoff::{
-    apply_post_cutscene_handoff, apply_post_demo_stage_flags_with_rng,
-    build_fmv_trigger_from_chain, ending_stage_for_demo_no, pre_demo_fmv_for_demo_no,
-    tick_demo_stage_hooks, DramaDemoTrigger, FmvTrigger, AUTO_STAGE_DEMO_RULES,
+    apply_post_cutscene_handoff, apply_post_demo_stage_effects,
+    apply_post_demo_stage_flags_with_rng, build_fmv_trigger_from_chain, ending_stage_for_demo_no,
+    pre_demo_fmv_for_demo_no, tick_demo_stage_hooks, DramaDemoTrigger, FmvTrigger,
+    AUTO_STAGE_DEMO_RULES,
 };
 use super::gameplay::{
     run_active_gameplay, run_prologue, sync_outdoor_streaming, GameplayStepOutcome,
@@ -409,6 +410,7 @@ impl CampaignOrchestrator {
                         &mut sim.scenario.flags,
                         &mut self.rng,
                     );
+                    apply_post_demo_stage_effects(demo_no, sim, effects);
                     if let Some(ending_stage) = ending_stage_for_demo_no(demo_no) {
                         self.trigger_ending(ending_stage);
                     } else {
@@ -463,6 +465,7 @@ impl CampaignOrchestrator {
                                 &mut sim.scenario.flags,
                                 &mut self.rng,
                             );
+                            apply_post_demo_stage_effects(demo_no, sim, effects);
                             if let Some(ending_stage) = ending_stage_for_demo_no(demo_no) {
                                 self.trigger_ending(ending_stage);
                             } else {

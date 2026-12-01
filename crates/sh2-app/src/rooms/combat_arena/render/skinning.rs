@@ -8,14 +8,36 @@ use sh2_assets::formats::anm::{
 };
 use sh2_ui::menu::TestRoomKind;
 
-pub(super) type EnemySkinSnapshot = (
-    u32,
-    sh2_core::ai::creatures::EnemySpecies,
-    glam::Vec3,
-    f32,
-    bool,
-    (Option<(u32, u32, f32)>, (u32, u32, f32), f32),
-);
+/// Skinned enemy draw payload produced by [`evaluate_enemy_skinning`] for both `CombatArena`
+/// and `Campaign` modes (`AGENTS.md` §1).
+pub(super) struct SkinnedEnemyDraw {
+    pub enemy_id: u32,
+    pub species: sh2_core::ai::creatures::EnemySpecies,
+    pub skin_matrices: Vec<[[f32; 4]; 4]>,
+}
+
+/// Maps an [`sh2_core::ai::creatures::EnemySpecies`] to its [`sh2_core::combat::BestiaryId`]
+/// so campaign `Enemy_List` instance IDs (e.g. `id = 4` for Stage 5 First Lying Figure)
+/// never collide with bestiary slot indices when resolving grapple height anchors.
+#[inline]
+const fn bestiary_id_for_species(
+    species: sh2_core::ai::creatures::EnemySpecies,
+) -> Option<sh2_core::combat::BestiaryId> {
+    use sh2_core::ai::creatures::EnemySpecies;
+    use sh2_core::combat::BestiaryId;
+    match species {
+        EnemySpecies::LyingFigure => Some(BestiaryId::LyingFigure),
+        EnemySpecies::Mannequin => Some(BestiaryId::Mannequin),
+        EnemySpecies::Nurse => Some(BestiaryId::BubbleHeadNurse),
+        EnemySpecies::Creeper => Some(BestiaryId::Creeper),
+        EnemySpecies::PyramidHead | EnemySpecies::TwinPyramidHead => Some(BestiaryId::PyramidHead),
+        EnemySpecies::AbstractDaddy => Some(BestiaryId::AbstractDaddy),
+        EnemySpecies::FleshLips => Some(BestiaryId::FleshLips),
+        EnemySpecies::Mandarin => Some(BestiaryId::Mandarin),
+        EnemySpecies::MaryBoss => Some(BestiaryId::MaryBoss),
+        EnemySpecies::Eddie | EnemySpecies::RoomInsect => None,
+    }
+}
 
 /// Mirror reflection plane coordinate along X in `er01.map` (`PlayerSetReverseMode` at `0x24c190`: `mirror_mode = 0`, `wall_pos = -20000.0`).
 const ER01_MIRROR_WALL_X: f32 = -20000.0;
@@ -65,23 +87,23 @@ pub(super) fn evaluate_player_skinning(
     player_yaw: f32,
 ) {
     state.combat_arena.player_bone_pose = sh2_core::combat::PlayerCombatBonePose::default();
-    let grappling_enemy_id =
-        if !state.active_maria && state.active_test_room == TestRoomKind::CombatArena {
-            state
-                .combat_arena
-                .grappling_enemy_idx
-                .and_then(|idx| state.combat_arena.ai.enemies.get(idx))
-                .map(|e| e.id())
-        } else {
-            None
-        };
+    let combat_active_room = state.active_test_room == TestRoomKind::CombatArena
+        || state.campaign_orchestrator.is_some();
+    let grappling_enemy_id = if !state.active_maria && combat_active_room {
+        state
+            .combat_arena
+            .grappling_enemy_idx
+            .and_then(|idx| state.combat_arena.ai.enemies.get(idx))
+            .map(|e| e.id())
+    } else {
+        None
+    };
 
-    let active_grapple_anm_overlay =
-        if !state.active_maria && state.active_test_room == TestRoomKind::CombatArena {
-            state.combat_arena.active_grapple_james_anm_overlay()
-        } else {
-            None
-        };
+    let active_grapple_anm_overlay = if !state.active_maria && combat_active_room {
+        state.combat_arena.active_grapple_james_anm_overlay()
+    } else {
+        None
+    };
     if let Some(rel_path) = active_grapple_anm_overlay {
         let _ = state.ensure_james_anm_path(rel_path);
     }
@@ -578,48 +600,89 @@ pub(super) fn evaluate_cutscene_actors_skinning(state: &mut AppState) {
     }
 }
 
-pub(super) fn evaluate_enemy_skinning(
-    state: &mut AppState,
-    alpha: f32,
-) -> Option<EnemySkinSnapshot> {
-    let active_enemy_snapshot = if state.active_test_room == TestRoomKind::CombatArena
-        && !state.combat_arena.ai.enemies.is_empty()
-    {
+pub(super) fn evaluate_enemy_skinning(state: &mut AppState, alpha: f32) -> Vec<SkinnedEnemyDraw> {
+    let is_combat_arena = state.active_test_room == TestRoomKind::CombatArena;
+    let is_campaign = state.campaign_orchestrator.is_some();
+    if (!is_combat_arena && !is_campaign) || state.combat_arena.ai.enemies.is_empty() {
+        return Vec::new();
+    }
+
+    // Collect enemy pose snapshots before borrowing `enemy_assets` mutably.
+    let player_pos = state.sim_core.scenario.player_position;
+    let is_outdoor = state.combat_arena.ai.is_outdoor;
+    /// Outdoor sleep/draw cull radius squared (`15000.0 mm`, `enCheckSleepIn` `SLUS_202.28`
+    /// `0x00142950`, `Enemy/en_common.c:1093-1095`, gated on `BgIsOut(0) != 0`).
+    const CAMPAIGN_OUTDOOR_DRAW_CULL_SQ_MM2: f32 = 15_000.0 * 15_000.0;
+    /// Exact `sh2chara` sub-character pool capacity (`0x20` = `32`, `SLUS_202.28`
+    /// `shCharacterInitSubCharacter` `0x0011dbe0`, `Chacter/m3_sc.c:714-721`).
+    const SH2CHARA_SUB_POOL_MAX: usize = 0x20;
+
+    let snapshots: Vec<_> = if is_combat_arena {
         let active_idx = state.combat_enemy_idx % state.combat_arena.ai.enemies.len();
         let enemy = &state.combat_arena.ai.enemies[active_idx];
         let (enemy_pos, enemy_yaw) = enemy.interpolated_pose(alpha);
-        Some((
+        vec![(
             enemy.id(),
             enemy.species(),
             enemy_pos,
             enemy_yaw,
             enemy.is_grappling_player,
             enemy.anim().evaluate_blended_cursor_at_alpha(alpha),
-        ))
+        )]
     } else {
-        None
+        state
+            .combat_arena
+            .ai
+            .enemies
+            .iter()
+            .filter(|enemy| {
+                if enemy.is_sleeping {
+                    return false;
+                }
+                if is_outdoor {
+                    let d = enemy.position() - player_pos;
+                    if d.x * d.x + d.z * d.z > CAMPAIGN_OUTDOOR_DRAW_CULL_SQ_MM2 {
+                        return false;
+                    }
+                }
+                true
+            })
+            .take(SH2CHARA_SUB_POOL_MAX)
+            .map(|enemy| {
+                let (enemy_pos, enemy_yaw) = enemy.interpolated_pose(alpha);
+                (
+                    enemy.id(),
+                    enemy.species(),
+                    enemy_pos,
+                    enemy_yaw,
+                    enemy.is_grappling_player,
+                    enemy.anim().evaluate_blended_cursor_at_alpha(alpha),
+                )
+            })
+            .collect()
     };
 
-    if let Some((
+    let mut out = Vec::with_capacity(snapshots.len());
+    for (
         enemy_id,
         enemy_species,
         enemy_pos,
         enemy_yaw,
         is_grappling,
         (prev_cursor, cur_cursor, blend),
-    )) = active_enemy_snapshot
+    ) in snapshots
     {
         if let Some(ea) = state.ensure_enemy_asset_for_species_mut(enemy_species, false) {
             let frame_count = ea.anm.frames.len();
             if frame_count > 0 {
                 let f0 = (cur_cursor.0 as usize) % frame_count;
                 let f1 = (cur_cursor.1 as usize) % frame_count;
-                let alpha = cur_cursor.2;
+                let frame_alpha = cur_cursor.2;
 
                 interpolate_frames_into(
                     &ea.anm.frames[f0],
                     &ea.anm.frames[f1],
-                    alpha,
+                    frame_alpha,
                     &mut ea.frame_scratch_a,
                 );
 
@@ -650,7 +713,7 @@ pub(super) fn evaluate_enemy_skinning(
                 );
 
                 let (es, ec_yaw) = enemy_yaw.sin_cos();
-                let y_offset = sh2_core::combat::BestiaryId::from_raw(enemy_id)
+                let y_offset = bestiary_id_for_species(enemy_species)
                     .map(|species| {
                         let anchor = sh2_core::combat::GrappleAnchor::for_species(species);
                         if is_grappling {
@@ -679,9 +742,15 @@ pub(super) fn evaluate_enemy_skinning(
                         }
                     }
                 }
+
+                out.push(SkinnedEnemyDraw {
+                    enemy_id,
+                    species: enemy_species,
+                    skin_matrices: ea.skin_scratch.clone(),
+                });
             }
         }
     }
 
-    active_enemy_snapshot
+    out
 }

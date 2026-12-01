@@ -14,6 +14,9 @@ use crate::ai::AiSubsystem;
 /// and inventory (`sh2-core::events`, `sh2-core::campaign`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct AiBossEvents {
+    /// Stage 5 Vachss Rd tunnel First Lying Figure (`sub_type = 0x10`) defeated (`enSCUCtrlDamage`
+    /// `SLUS_202.28` `0x00162bf0:1247`: `_DAT_01126434 |= 0x200` -> `flag(41)`).
+    pub first_tunnel_scu_defeated: bool,
     /// Pyramid Head 1st encounter retreated down flooded stairwell (`enREDCtrlBattleEnd` `0x0015eeb0`).
     pub ph_battle_end_complete: bool,
     /// Last Flesh Lips defeated (`enIKECtrlDead` `0x001522b0`).
@@ -82,6 +85,10 @@ impl AiSubsystem {
         let mut events = AiBossEvents::default();
         for enemy in &mut self.enemies {
             match &mut enemy.controller {
+                ActiveEnemy::LyingFigure(e) if e.first_tunnel_defeated_event => {
+                    events.first_tunnel_scu_defeated = true;
+                    e.first_tunnel_defeated_event = false;
+                }
                 ActiveEnemy::PyramidHead(e) if e.battle_end_complete => {
                     events.ph_battle_end_complete = true;
                 }

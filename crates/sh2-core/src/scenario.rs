@@ -229,6 +229,14 @@ impl ScenarioState {
     /// into stage `EventFlags` and `Inventory` (e.g. PH stairwell siren clear + water drain,
     /// Dual PH Rust-Colored & Scarlet Eggs).
     pub fn apply_boss_events(&mut self, events: &crate::ai::AiBossEvents) {
+        if events.first_tunnel_scu_defeated && !self.boss_events.first_tunnel_scu_defeated {
+            // `enSCUCtrlDamage` (`SLUS_202.28` `0x00162bf0:1247`): `_DAT_01126434 |= 0x200` -> `flag(41)`.
+            self.flags
+                .set(crate::events::STG5_FLAG_FIRST_SCU_DEFEATED, true);
+            self.event_flags
+                .insert(crate::events::STG5_FLAG_FIRST_SCU_DEFEATED as u32);
+            self.boss_events.first_tunnel_scu_defeated = true;
+        }
         if events.ph_battle_end_complete && !self.boss_events.ph_battle_end_complete {
             crate::events::stages_act1::act1_apply_ph_battle_end(&mut self.flags);
             self.event_flags.insert(148);

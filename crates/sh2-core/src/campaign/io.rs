@@ -1,6 +1,7 @@
 //! Per-frame input & side-effect command types exchanged between `sh2-core::campaign` and the
 //! thin `sh2-app` runtime shell (`AGENTS.md` §1).
 
+use crate::combat::WeaponGrip;
 use crate::events::engine::EventPositionalSound;
 use crate::world::{ActiveRoomPickup, TileStreamingPlan};
 
@@ -9,6 +10,23 @@ use super::npc_spawns::CampaignNpcSpawn;
 use super::stage_loader::RoomLoadManifest;
 use super::stage_props::CampaignStagePropSpawn;
 use super::state::OverlayMenuKind;
+
+/// Scripted mid-room enemy spawn emitted by a stage `ev_prog` / post-demo hook (`CharaWorkCreate`
+/// / `sh2pc.exe` `FUN_0048f890`, e.g. Stage 5 `ev_prog[5]` `0x0059d939` spawning the hostile First
+/// Lying Figure `id=4, sub_type=0x10` in Vachss Rd tunnel `cb54`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ScriptedEnemySpawn {
+    /// Team Silent creature kind ID (`0x0200` Lying Figure, etc.).
+    pub kind: i16,
+    /// Per-stage enemy instance ID (replaces any existing enemy with the same ID).
+    pub id: i16,
+    /// World position `[x, y, z]` in PS2 millimeters.
+    pub position_mm: [f32; 3],
+    /// Exact facing yaw in radians.
+    pub yaw_rad: f32,
+    /// Retail `sub_type` (`*(i32*)(chara + 0x100)`, e.g. `0x10` for the first Lying Figure).
+    pub sub_type: i16,
+}
 
 /// 3D / managed positional stage ambient or horror sound effect (`SeCallPos` `0x00192270` /
 /// `sh2pc.exe` `0x00516e90`, `SePosMove` `0x00515910`, `SePosSet` `0x00515740`).
@@ -131,6 +149,12 @@ pub struct CampaignEffects {
     /// `0x001cafe0` / `ConnectCharaWorkAdminIn` `0x001cb8c0`, e.g. Stage 4 `0x055d` `mal.mdl`
     /// stacked log pile, `0x0746` `x_wp_csaw.mdl` NG+ chainsaw, `0x0300`/`0x0303` cars).
     pub active_stage_props: Vec<CampaignStagePropSpawn>,
+    /// Optional weapon grip to auto-equip on the active player combat controller
+    /// (e.g. Stage 5 `ev_prog[5]` `0x0059d8c2`: `mov byte ptr [0x01f7a809], 0x0d` Wooden Plank).
+    pub equip_weapon: Option<WeaponGrip>,
+    /// Scripted enemy spawns/replacements to apply immediately into `AiSubsystem`
+    /// (e.g. Stage 5 `ev_prog[5]` `0x0059d939` `FUN_0048f890(0x200, 4, ..., 0x10)`).
+    pub scripted_enemy_spawns: Vec<ScriptedEnemySpawn>,
     /// `true` when gameplay simulation ticks (`SimulationCore::update`) are permitted this frame.
     pub allow_gameplay_sim: bool,
 }

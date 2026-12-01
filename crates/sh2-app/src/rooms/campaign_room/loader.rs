@@ -123,10 +123,12 @@ pub(crate) fn load_manifest_into_app_state(
 
     let ai_diff = state.sim_core.scenario.action_difficulty.into();
     state.combat_arena.ai.is_outdoor = manifest.is_outdoor;
-    state
-        .combat_arena
-        .ai
-        .spawn_from_manifest(&manifest.enemy_spawns, ai_diff);
+    state.combat_arena.ai.spawn_from_manifest_with_flags(
+        &manifest.enemy_spawns,
+        ai_diff,
+        manifest.stage_id,
+        &state.sim_core.scenario.flags,
+    );
 
     // Lazy-load ONLY the enemy species spawned in this room and evict unused species from
     // previous stages (`SH2-181`).

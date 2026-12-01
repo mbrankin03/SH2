@@ -280,6 +280,27 @@ impl CampaignRoomController {
             active_tex_quality,
         );
 
+        // Apply post-cutscene weapon auto-equip (e.g. Stage 5 `ev_prog[5]` `0x0059d8c2`:
+        // `mov byte ptr [0x01f7a809], 0x0d` auto-equips Wooden Plank).
+        if let Some(grip) = effects.equip_weapon {
+            state.combat_arena.player.weapon = grip;
+            let _ = state.ensure_james_weapon_asset_mut(grip);
+            let _ =
+                state.ensure_james_anm_path(sh2_core::animation::james_weapon_anm_rel_path(grip));
+        }
+
+        // Apply scripted mid-room enemy spawns/replacements (e.g. Stage 5 `ev_prog[5]` `0x0059d939`
+        // `FUN_0048f890(0x200, 4, 0, 0x8e6c28, 0x8e6c38, 0x10)` First Lying Figure).
+        for spawn in &effects.scripted_enemy_spawns {
+            state.combat_arena.ai.apply_scripted_enemy_spawn(spawn);
+            if let Some((species, _)) = sh2_core::ai::spawn::EnemySpawnVariant::from_kind_and_status(
+                spawn.kind,
+                spawn.sub_type,
+            ) {
+                let _ = state.ensure_enemy_asset_for_species_mut(species, false);
+            }
+        }
+
         // Dispatch 2D looping ambient SEs, live volume updates, stops, 2D one-shots, and 3D positional SFX.
         crate::audio_dispatch::dispatch_campaign_stage_audio(state, &effects);
 

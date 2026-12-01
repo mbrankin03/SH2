@@ -187,8 +187,26 @@ pub const SUBTITLES_HAKA_AGL_I: &[SubtitleWindow] = &[
     SubtitleWindow::new(1, 150, 195),
 ];
 
-/// `demo_no == 6` (`saisho` - Radio & First Lying Figure Encounter)
+/// `demo_no == 6` (`saisho_c.dds` - Tunnel Radio & First Lying Figure Encounter, `sh2pc.exe` `0x008e6bf0`, `adr_msg == 0`).
 pub const SUBTITLES_FIRST_BATTLE: &[SubtitleWindow] = &[];
+
+/// `demo_no == 7` (`saisho_d.dds` - Post-Battle Radio Examination, `sh2pc.exe` `0x008e6c5c`, `adr_msg_time` `0x008e6c50`, `msg_start = 8`).
+pub const SUBTITLES_FIRST_BATTLE_AFTER: &[SubtitleWindow] = &[
+    SubtitleWindow::new(0, 27, 219),
+    SubtitleWindow::new(1, 219, 303),
+];
+
+/// `demo_no == 8` (`saisho.dds` - Tunnel Exit Cutscene, `sh2pc.exe` `0x008e6cc0`, `adr_msg_time` `0x008e6c9c`, `msg_start = 10`).
+pub const SUBTITLES_FIRST_BATTLE_EXIT: &[SubtitleWindow] = &[
+    SubtitleWindow::new(0, 120, 168),
+    SubtitleWindow::new(1, 318, 396),
+    SubtitleWindow::new(2, 396, 570),
+    SubtitleWindow::new(3, 570, 633),
+    SubtitleWindow::new(4, 633, 753),
+    SubtitleWindow::new(5, 753, 786),
+    SubtitleWindow::new(6, 786, 828),
+    SubtitleWindow::new(7, 873, 1026),
+];
 
 /// `demo_no == 9` (`kagikeri` - Wood Side Apartments Laura Kicks the Key)
 pub const SUBTITLES_KAGIKERI: &[SubtitleWindow] = &[
@@ -889,11 +907,12 @@ pub const DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &[
         offset_z: 0.0,
         sequence_chain: &[],
     },
+    // `sh2pc.exe` `stg_town_east.c` `ev_prog[5]` (`0x0059d850`), `DramaDemoPlayInfo` `0x008e6bf0`:
     DramaDemoPlayInfo {
         demo_no: 6,
         id: "first_battle",
-        title: "Tunnel: Radio & First Lying Figure (saisho)",
-        dds_path: "data/demo/saisho/saisho.dds",
+        title: "Tunnel: Radio & First Lying Figure (saisho_c)",
+        dds_path: "data/demo/saisho/saisho_c.dds",
         stage_map_path: "bg/cb/cb54.map",
         stage_name: "cb54",
         mes_path: "data/etc/message/stage_town_east_msg_e.mes",
@@ -901,6 +920,42 @@ pub const DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &[
         subtitle_windows: SUBTITLES_FIRST_BATTLE,
         stream_no: 60110,
         stream_start: 14,
+        anm_frame_offset: 0,
+        offset_x: 0.0,
+        offset_z: 0.0,
+        sequence_chain: &[],
+    },
+    // `sh2pc.exe` `stg_town_east.c` `ev_prog[6]` (`0x0059da00`), `DramaDemoPlayInfo` `0x008e6c5c`:
+    DramaDemoPlayInfo {
+        demo_no: 7,
+        id: "first_battle_after",
+        title: "Tunnel: Post-Battle Radio (saisho_d)",
+        dds_path: "data/demo/saisho/saisho_d.dds",
+        stage_map_path: "bg/cb/cb54.map",
+        stage_name: "cb54",
+        mes_path: "data/etc/message/stage_town_east_msg_e.mes",
+        msg_start: 8,
+        subtitle_windows: SUBTITLES_FIRST_BATTLE_AFTER,
+        stream_no: 60111,
+        stream_start: 0,
+        anm_frame_offset: 0,
+        offset_x: 0.0,
+        offset_z: 0.0,
+        sequence_chain: &[],
+    },
+    // `sh2pc.exe` `stg_town_east.c` `ev_prog[7]` (`0x0059db70`), `DramaDemoPlayInfo` `0x008e6cc0`:
+    DramaDemoPlayInfo {
+        demo_no: 8,
+        id: "first_battle_exit",
+        title: "Tunnel: Climb Out After First Battle (saisho)",
+        dds_path: "data/demo/saisho/saisho.dds",
+        stage_map_path: "bg/cb/cb54.map",
+        stage_name: "cb54",
+        mes_path: "data/etc/message/stage_town_east_msg_e.mes",
+        msg_start: 10,
+        subtitle_windows: SUBTITLES_FIRST_BATTLE_EXIT,
+        stream_no: 60112,
+        stream_start: 12,
         anm_frame_offset: 0,
         offset_x: 0.0,
         offset_z: 0.0,

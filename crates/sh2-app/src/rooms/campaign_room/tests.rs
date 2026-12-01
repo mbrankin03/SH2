@@ -1799,3 +1799,307 @@ fn test_sh2_200_layer4_forest_log_pile_and_chainsaw_offscreen_png() {
         .expect("save sh2_200_forest_log_pile_ng_plus.png");
     }
 }
+
+/// Layer 4 visual parity test (`SH2-214`): renders Stage 5 Vachss Road tunnel (`cb54.map`)
+/// immediately after `ev_prog[5]` (`saisho_c.dds`, `0x0059d850`) with James holding the
+/// auto-equipped Wooden Plank (`wp_kakuzai.mdl` on bone `35`) and the spawned First Lying Figure
+/// (`scu.mdl`, `id=4, sub_type=0x10`) at exact `sh2pc.exe` coordinates (`0x008e6c18`, `0x008e6c28`).
+#[test]
+fn test_sh2_214_vachss_tunnel_james_plank_and_first_scu_visual_render() {
+    use crate::assets::{
+        load_character_asset, load_map_for_quality_from_roots, EnemyAssetCache, EnemyAssetSlot,
+        MapTierAssets,
+    };
+    use sh2_assets::formats::anm::{
+        compute_skin_matrices_with_inv_into, evaluate_pose_into, interpolate_frames_into,
+    };
+    use sh2_assets::AssetPathResolver;
+    use sh2_core::config::WorldTextureQuality;
+    use sh2_core::events::{
+        STG5_FIRST_BATTLE_POST_PLAYER_POS, STG5_FIRST_BATTLE_POST_PLAYER_YAW,
+        STG5_FIRST_SCU_SPAWN_POS, STG5_FIRST_SCU_SPAWN_YAW,
+    };
+    use sh2_renderer::{MapDrawItem, RenderContext, RendererConfig};
+
+    let resolver = AssetPathResolver::resolve();
+    if !resolver.data_dir.join("bg/cb/cb54.map").exists()
+        || !resolver.data_dir.join("chr/scu/scu.mdl").exists()
+        || !resolver.data_dir.join("chr/wp/wp_kakuzai.mdl").exists()
+    {
+        eprintln!(
+            "[SH2-214] Skipping visual test: retail cb54/scu/wp_kakuzai assets not available"
+        );
+        return;
+    }
+
+    let Some(ctx) = RenderContext::new_headless(RendererConfig {
+        width: 640,
+        height: 360,
+        enable_hdr: true,
+        enable_fog: true,
+        enable_post: true,
+    }) else {
+        eprintln!("[SH2-214] Skipping headless GPU test (no adapter)");
+        return;
+    };
+
+    let map =
+        load_map_for_quality_from_roots("bg/cb/cb54.map", "cb54", WorldTextureQuality::OriginalPs2)
+            .expect("load cb54.map");
+    let map_assets = MapTierAssets::from_map(&ctx, map);
+
+    let mut james = load_character_asset(
+        &ctx,
+        "James",
+        &["data/chr/jms/hhh_jms.mdl", "data/chr/jms/hll_jms.mdl"],
+        &["data/chr/jms/jms_wpkaku.anm", "data/chr/jms/p_hhh_jms.anm"],
+        WorldTextureQuality::OriginalPs2,
+    )
+    .expect("load James hhh_jms.mdl");
+    let plank = load_character_asset(
+        &ctx,
+        "WoodenPlank",
+        &["data/chr/wp/wp_kakuzai.mdl"],
+        &[],
+        WorldTextureQuality::OriginalPs2,
+    )
+    .expect("load Wooden Plank wp_kakuzai.mdl");
+    let mut enemy_cache = EnemyAssetCache::new();
+    enemy_cache.preload_for_slots(
+        &ctx,
+        &[EnemyAssetSlot::Scu],
+        WorldTextureQuality::OriginalPs2,
+    );
+    let scu = enemy_cache
+        .get_mut(EnemyAssetSlot::Scu)
+        .expect("load Lying Figure scu.mdl");
+
+    // Retail Vachss Rd tunnel camera (`cb54.cam` #0: `(47250.0, -1400.0, 53250.0)`) looking down
+    // the tunnel toward the Lying Figure `(47239.11, 0, 51215.22)` and James `(47408.53, 0, 49275.65)`.
+    let eye = glam::Vec3::new(47_250.0, -1_400.0, 53_250.0);
+    let target = glam::Vec3::new(47_320.0, -900.0, 50_250.0);
+    let view = glam::Mat4::look_at_rh(eye, target, glam::Vec3::NEG_Y);
+    let (proj, inv_proj) = ctx.perspective_projection(50.0_f32.to_radians(), 100.0, 30_000.0);
+    ctx.update_camera(proj * view, inv_proj, eye);
+
+    if let Some(env) = sh2_core::lighting::lookup_draw_env("CB", 54) {
+        ctx.set_room_clear_color(false, None);
+        let mut light_pool = sh2_renderer::light::CharacterLightPool::new();
+        let light = sh2_renderer::light::build_cutscene_light_uniforms(
+            &mut light_pool,
+            &sh2_renderer::light::CutsceneLightInput {
+                draw_env: Some(env),
+                demo_lights: &[],
+                ambient_tint: [1.0, 1.0, 1.0, 1.0],
+                base_amb_scale: 1.5,
+                is_dark_room: false,
+                cam_eye: eye,
+                actor_pos: target,
+                flashlight_suppressed: true,
+            },
+        );
+        ctx.update_spotlight(&light);
+    }
+
+    let fog_eval = sh2_core::fog::evaluate_room_fog_with_fixes(
+        &sh2_core::fog::RoomFogContext {
+            room_id: sh2_core::fog::R_TOWN_EAST_ID,
+            ..Default::default()
+        },
+        false,
+    );
+    let fog_u = sh2_renderer::fog::FogUniforms::from_room_evaluation(
+        &fog_eval,
+        sh2_core::config::FogQuality::ClassicPs2,
+        false,
+    );
+    ctx.update_fog(&fog_u);
+
+    let readback_ldr = |ctx: &RenderContext| -> Vec<u8> {
+        let w = ctx.config.width;
+        let h = ctx.config.height;
+        let unpadded = w * 4;
+        let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+        let padded = unpadded.div_ceil(align) * align;
+        let staging = ctx.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("SH2-214 Readback Buffer"),
+            size: u64::from(padded) * u64::from(h),
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut enc = ctx
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("SH2-214 Readback Encoder"),
+            });
+        enc.copy_texture_to_buffer(
+            wgpu::ImageCopyTexture {
+                texture: &ctx.ldr_output_texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::ImageCopyBuffer {
+                buffer: &staging,
+                layout: wgpu::ImageDataLayout {
+                    offset: 0,
+                    bytes_per_row: Some(padded),
+                    rows_per_image: Some(h),
+                },
+            },
+            wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
+        );
+        ctx.queue.submit(std::iter::once(enc.finish()));
+        let slice = staging.slice(..);
+        let (tx, rx) = std::sync::mpsc::channel();
+        slice.map_async(wgpu::MapMode::Read, move |res| {
+            let _ = tx.send(res);
+        });
+        ctx.device.poll(wgpu::Maintain::Wait);
+        rx.recv().expect("map channel").expect("map ok");
+        let data = slice.get_mapped_range();
+        let mut out = Vec::with_capacity((w * h * 4) as usize);
+        for row in 0..h {
+            let start = (row * padded) as usize;
+            out.extend_from_slice(&data[start..start + unpadded as usize]);
+        }
+        drop(data);
+        staging.unmap();
+        out
+    };
+
+    let mul_world = |world: [[f32; 4]; 4], mats: &mut [[[f32; 4]; 4]]| {
+        for m in mats {
+            let orig = *m;
+            for r in 0..4 {
+                for c in 0..4 {
+                    m[r][c] = world[r][0] * orig[0][c]
+                        + world[r][1] * orig[1][c]
+                        + world[r][2] * orig[2][c]
+                        + world[r][3] * orig[3][c];
+                }
+            }
+        }
+    };
+
+    // Skin James at `STG5_FIRST_BATTLE_POST_PLAYER_POS` (`0x008e6c18`) + Wooden Plank on bone 35.
+    interpolate_frames_into(
+        &james.anm.frames[0],
+        &james.anm.frames[0],
+        0.0,
+        &mut james.frame_scratch_a,
+    );
+    evaluate_pose_into(
+        &james.model.parents,
+        &james.bind_locals,
+        &james.frame_scratch_a,
+        &mut james.pose_scratch,
+    );
+    let mut james_skin = Vec::new();
+    compute_skin_matrices_with_inv_into(
+        &james.pose_scratch,
+        &james.model.inv_initial_matrices,
+        &mut james_skin,
+    );
+    let (js, jc) = STG5_FIRST_BATTLE_POST_PLAYER_YAW.sin_cos();
+    let j_world = [
+        [jc, 0.0, js, STG5_FIRST_BATTLE_POST_PLAYER_POS[0]],
+        [0.0, 1.0, 0.0, STG5_FIRST_BATTLE_POST_PLAYER_POS[1]],
+        [-js, 0.0, jc, STG5_FIRST_BATTLE_POST_PLAYER_POS[2]],
+        [0.0, 0.0, 0.0, 1.0],
+    ];
+    mul_world(j_world, &mut james_skin);
+
+    // Attach Wooden Plank to right-hand bone `35` (`0x23`).
+    let hand_pose = james.pose_scratch[35.min(james.pose_scratch.len().saturating_sub(1))];
+    let mut hand_world = [[0.0_f32; 4]; 4];
+    for r in 0..4 {
+        for c in 0..4 {
+            hand_world[r][c] = j_world[r][0] * hand_pose[0][c]
+                + j_world[r][1] * hand_pose[1][c]
+                + j_world[r][2] * hand_pose[2][c]
+                + j_world[r][3] * hand_pose[3][c];
+        }
+    }
+    let plank_skin = vec![hand_world; plank.model.bone_count.max(1)];
+
+    // Skin First Lying Figure at `STG5_FIRST_SCU_SPAWN_POS` (`0x008e6c28`) yaw `-2.7488914`.
+    interpolate_frames_into(
+        &scu.anm.frames[0],
+        &scu.anm.frames[0],
+        0.0,
+        &mut scu.frame_scratch_a,
+    );
+    evaluate_pose_into(
+        &scu.model.parents,
+        &scu.bind_locals,
+        &scu.frame_scratch_a,
+        &mut scu.pose_scratch,
+    );
+    compute_skin_matrices_with_inv_into(
+        &scu.pose_scratch,
+        &scu.model.inv_initial_matrices,
+        &mut scu.skin_scratch,
+    );
+    let (ss, sc) = STG5_FIRST_SCU_SPAWN_YAW.sin_cos();
+    let s_world = [
+        [sc, 0.0, ss, STG5_FIRST_SCU_SPAWN_POS[0]],
+        [0.0, 1.0, 0.0, STG5_FIRST_SCU_SPAWN_POS[1]],
+        [-ss, 0.0, sc, STG5_FIRST_SCU_SPAWN_POS[2]],
+        [0.0, 0.0, 0.0, 1.0],
+    ];
+    mul_world(s_world, &mut scu.skin_scratch);
+
+    let map_item = [MapDrawItem::new(
+        map_assets.gpu_map.as_ref(),
+        Some(&map_assets.texture_bind_groups),
+    )];
+
+    // 1. Empty tunnel baseline.
+    ctx.render_scene_multi_map(&map_item, &[]);
+    let empty_tunnel = readback_ldr(&ctx);
+
+    // 2. Tunnel with James + Wooden Plank + First Lying Figure.
+    let draw_items = [
+        (
+            &james.gpu_mesh,
+            james_skin.as_slice(),
+            Some(james.texture_bind_groups.as_slice()),
+        ),
+        (
+            &plank.gpu_mesh,
+            plank_skin.as_slice(),
+            Some(plank.texture_bind_groups.as_slice()),
+        ),
+        (
+            &scu.gpu_mesh,
+            scu.skin_scratch.as_slice(),
+            Some(scu.texture_bind_groups.as_slice()),
+        ),
+    ];
+    ctx.render_scene_multi_map(&map_item, &draw_items);
+    let with_encounter = readback_ldr(&ctx);
+
+    let changed_pixels = empty_tunnel
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(with_encounter.as_chunks::<4>().0.iter())
+        .filter(|(a, b)| {
+            a[0].abs_diff(b[0]) > 4 || a[1].abs_diff(b[1]) > 4 || a[2].abs_diff(b[2]) > 4
+        })
+        .count();
+    assert!(
+        changed_pixels > 2_000,
+        "James + Wooden Plank + First Lying Figure must render visibly in cb54 tunnel (changed_pixels={changed_pixels})"
+    );
+
+    if let Ok(out_path) = std::env::var("SH2_214_PREVIEW_OUT") {
+        image::save_buffer(out_path, &with_encounter, 640, 360, image::ColorType::Rgba8)
+            .expect("save SH2-214 preview PNG");
+    }
+}

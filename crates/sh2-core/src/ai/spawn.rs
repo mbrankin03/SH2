@@ -108,12 +108,13 @@ impl AiSubsystem {
 
         let enemy = match species {
             EnemySpecies::LyingFigure => {
-                ActiveEnemy::LyingFigure(LyingFigureController::new_for_stage(
+                ActiveEnemy::LyingFigure(LyingFigureController::new_for_stage_with_subtype(
                     id,
                     position,
                     yaw,
                     self.difficulty,
                     self.stage_place,
+                    variant.sub_type,
                 ))
             }
             EnemySpecies::Mannequin => {
@@ -193,6 +194,99 @@ impl AiSubsystem {
             .push(EnemyActor::new(enemy).with_sub_type(sub_type));
     }
 
+    /// Applies a scripted mid-room enemy spawn/replacement emitted by a stage `ev_prog`
+    /// (`CharaWorkCreate` / `sh2pc.exe` `FUN_0048f890`), removing any prior instance with the
+    /// same `(species, id)` (`FUN_0053a700(0, kind, id)` at `0x0048f890`).
+    pub fn apply_scripted_enemy_spawn(&mut self, spawn: &crate::campaign::ScriptedEnemySpawn) {
+        let Some((species, variant)) =
+            EnemySpawnVariant::from_kind_and_status(spawn.kind, spawn.sub_type)
+        else {
+            return;
+        };
+        let id = u32::try_from(spawn.id.max(0)).unwrap_or(0);
+        self.enemies
+            .retain(|e| !(e.species() == species && e.id() == id));
+        let pos = Vec3::from_array(spawn.position_mm);
+        self.spawn_enemy_with_variant(species, id, pos, spawn.yaw_rad, variant);
+    }
+
+    /// Evaluates `CharaAdminEnemyEntryCondition` (`SLUS_202.28` `Event/chara_admin.c` `0x001cc8b0`)
+    /// for an `Enemy_List` entry against `difficulty` and `flags`.
+    #[must_use]
+    pub fn enemy_entry_condition_met(
+        condition: u16,
+        difficulty: DifficultyLevel,
+        flags: &crate::events::EventFlags,
+    ) -> bool {
+        // Difficulty exclusion bits (`0x001cc8b0`: Easy=bit 0, Normal=bit 1, Hard=bit 2).
+        match difficulty {
+            DifficultyLevel::Easy if (condition & 1) != 0 => return false,
+            DifficultyLevel::Normal if (condition & 2) != 0 => return false,
+            DifficultyLevel::Hard if (condition & 4) != 0 => return false,
+            _ => {}
+        }
+        // Story-flag condition selector (`condition & 0xffc0`, `0x001cc8b0:847..934`).
+        match condition & 0xffc0 {
+            // `0x0040` (`0x001cc8b0:930..933`): Daytime Town East street enemies spawn only
+            // after Vachss Rd tunnel exit (`flag(43)`) and before Night Town East (`!flag(251)`).
+            0x0040 => flags.get(crate::events::STG5_FLAG_TUNNEL_EXIT_DONE) && !flags.get(251),
+            // `0x0380` (`ACT1_TOWN_EAST_ENEMY_LIST[58..=91]`): Night Town East enemies (`flag(251)`).
+            0x0380 => flags.get(251),
+            _ => true,
+        }
+    }
+
+    /// Populate enemies from a [`crate::campaign::RoomLoadManifest`] `enemy_spawns` list
+    /// (`connectRoomInit` `0x0020be10` / `ConnectCharaWorkAdminIn` `0x001cb8c0`), applying
+    /// `CharaAdminEnemyEntryCondition` (`0x001cc8b0`) and Stage 5 First Lying Figure state.
+    pub fn spawn_from_manifest_with_flags(
+        &mut self,
+        spawns: &[crate::campaign::CampaignEnemySpawn],
+        difficulty: DifficultyLevel,
+        stage_id: u16,
+        flags: &crate::events::EventFlags,
+    ) {
+        self.clear_enemies();
+        self.difficulty = difficulty;
+        for spawn in spawns {
+            if !Self::enemy_entry_condition_met(spawn.condition, difficulty, flags) {
+                continue;
+            }
+            // Stage 5 (`stg_town_east.c`) First Lying Figure (`id == 4`, `sub_type == 0x0f`):
+            // - After `flag(41)` (defeated), do not respawn.
+            // - After `flag(40)` (`ev_prog[5]` completed) and before `flag(41)`, spawn the hostile
+            //   `sub_type == 0x10` instance at `STG5_FIRST_SCU_SPAWN_POS` (`0x008e6c28`).
+            if stage_id == 5
+                && spawn.kind == crate::events::STG5_FIRST_SCU_KIND
+                && spawn.id == crate::events::STG5_FIRST_SCU_ID
+                && spawn.status == crate::events::STG5_PRE_DEMO_SCU_SUBTYPE
+            {
+                if flags.get(crate::events::STG5_FLAG_FIRST_SCU_DEFEATED) {
+                    continue;
+                }
+                if flags.get(crate::events::STG5_FLAG_FIRST_BATTLE_STARTED) {
+                    self.apply_scripted_enemy_spawn(&crate::campaign::ScriptedEnemySpawn {
+                        kind: crate::events::STG5_FIRST_SCU_KIND,
+                        id: crate::events::STG5_FIRST_SCU_ID,
+                        position_mm: crate::events::STG5_FIRST_SCU_SPAWN_POS,
+                        yaw_rad: crate::events::STG5_FIRST_SCU_SPAWN_YAW,
+                        sub_type: crate::events::STG5_FIRST_SCU_SUBTYPE,
+                    });
+                    continue;
+                }
+            }
+            if let Some((species, variant)) =
+                EnemySpawnVariant::from_kind_and_status(spawn.kind, spawn.status)
+            {
+                // `ConnectCharaWorkAdminIn` (`0x001cb8c0:497`): `rot_y = (float)(short)rot_y_raw / 4096.0` (Q12 radians).
+                let yaw = f32::from(spawn.rot_y_raw) / 4096.0;
+                let pos = Vec3::from_array(spawn.position_mm);
+                let id = u32::try_from(spawn.id.max(0)).unwrap_or(0);
+                self.spawn_enemy_with_variant(species, id, pos, yaw, variant);
+            }
+        }
+    }
+
     /// Populate enemies from a [`crate::campaign::RoomLoadManifest`] `enemy_spawns` list
     /// (`connectRoomInit` `0x0020be10` / `enInitData`).
     pub fn spawn_from_manifest(
@@ -206,7 +300,7 @@ impl AiSubsystem {
             if let Some((species, variant)) =
                 EnemySpawnVariant::from_kind_and_status(spawn.kind, spawn.status)
             {
-                let yaw = (f32::from(spawn.rot_y_raw) / 4096.0) * std::f32::consts::TAU;
+                let yaw = f32::from(spawn.rot_y_raw) / 4096.0;
                 let pos = Vec3::from_array(spawn.position_mm);
                 let id = u32::try_from(spawn.id.max(0)).unwrap_or(0);
                 self.spawn_enemy_with_variant(species, id, pos, yaw, variant);

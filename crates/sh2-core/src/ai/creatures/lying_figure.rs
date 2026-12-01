@@ -112,6 +112,15 @@ pub struct LyingFigureController {
     pub path_state: EnemyPathState,
     /// Last tribe alert target received via `enCommunicateTribe` (`0x00146e40`).
     pub tribe_alert_target: Option<Vec3>,
+    /// `true` when spawned with `sub_type == 0x0f` (`15`, `enSCUInit` `SLUS_202.28` `en_scu.c:150`):
+    /// non-hostile cutscene actor (`enSCUCtrlEvent`, HP `1.0`) replaced by `ev_prog[5]`.
+    pub is_event_actor: bool,
+    /// `true` when spawned with `sub_type == 0x10` (`16`, `enSCUInit` `SLUS_202.28` `en_scu.c:156`):
+    /// Stage 5 Vachss Rd tunnel First Lying Figure (`*(work + 5) = 0x20`, `0.8x` HP/Endurance).
+    pub is_first_tunnel_scu: bool,
+    /// One-shot signal emitted when [`Self::is_first_tunnel_scu`] dies (`enSCUCtrlDamage`
+    /// `SLUS_202.28` `0x00162bf0:1242-1251`: `_DAT_01126434 |= 0x200` -> `flag(41)`).
+    pub first_tunnel_defeated_event: bool,
     pub sensory: SensoryProfile,
     pub anim: CreatureAnimationController,
 }
@@ -134,12 +143,38 @@ impl LyingFigureController {
         difficulty: DifficultyLevel,
         place: StagePlace,
     ) -> Self {
+        Self::new_for_stage_with_subtype(id, position, yaw, difficulty, place, 0)
+    }
+
+    /// Create a Lying Figure applying `enSCUInit` (`SLUS_202.28` `0x001603b0`, `en_scu.c:102..165`)
+    /// `sub_type` scaling and special behavior flags:
+    /// - `sub_type == 0x0f` (`15`): passive `enSCUCtrlEvent` actor (`HP = 1.0, END = 1.0`).
+    /// - `sub_type == 0x10` (`16`): Vachss Rd First Lying Figure (`*(work + 5) = 0x20`, `0.8x` HP/END).
+    pub fn new_for_stage_with_subtype(
+        id: u32,
+        position: Vec3,
+        yaw: f32,
+        difficulty: DifficultyLevel,
+        place: StagePlace,
+        sub_type: i16,
+    ) -> Self {
         const SCU_HP: [f32; 4] = [120.0, 400.0, 700.0, 1500.0];
         const SCU_END: [f32; 4] = [10.0, 190.0, 285.0, 380.0];
         const SCU_REC: [f32; 4] = [0.0, 10.0, 30.0, 60.0];
         let idx = difficulty.as_index();
-        let (hp, end) =
+        let (base_hp, base_end) =
             apply_stage_hp_multipliers(EnemySpecies::LyingFigure, SCU_HP[idx], SCU_END[idx], place);
+
+        let is_event_actor = sub_type == 0x0f;
+        let is_first_tunnel_scu = sub_type == 0x10;
+        let (hp, end) = match sub_type {
+            1 => (base_hp * 1.2, base_end * 1.2),
+            2 => (base_hp * 0.5, base_end * 0.5),
+            3 | 4 => (base_hp * 0.3, base_end * 0.3),
+            0x0f => (1.0, 1.0),
+            0x10 => (base_hp * 0.8, base_end * 0.8),
+            _ => (base_hp, base_end),
+        };
 
         Self {
             id,
@@ -161,6 +196,9 @@ impl LyingFigureController {
             confuse_timer_ticks: 0.0,
             path_state: EnemyPathState::new(yaw),
             tribe_alert_target: None,
+            is_event_actor,
+            is_first_tunnel_scu,
+            first_tunnel_defeated_event: false,
             sensory: SensoryProfile::lying_figure(),
             anim: CreatureAnimationController::new_lying_figure(),
         }
@@ -216,7 +254,7 @@ impl LyingFigureController {
         path_sway_sample: f32,
         dt: f32,
     ) {
-        if self.state == ScuState::Dying {
+        if self.state == ScuState::Dying || self.is_event_actor {
             return;
         }
 
@@ -229,6 +267,9 @@ impl LyingFigureController {
         // Death check
         if self.stats.health <= 0.0 {
             self.state = ScuState::Dying;
+            if self.is_first_tunnel_scu {
+                self.first_tunnel_defeated_event = true;
+            }
             return;
         }
 
@@ -240,6 +281,9 @@ impl LyingFigureController {
                     self.stats.health = 0.0;
                     self.stats.endurance = 0.0;
                     self.state = ScuState::Dying;
+                    if self.is_first_tunnel_scu {
+                        self.first_tunnel_defeated_event = true;
+                    }
                     return;
                 }
                 self.stats.health = (self.stats.health + 50.0).min(self.stats.max_health);
@@ -578,9 +622,15 @@ impl LyingFigureController {
 
     /// Apply damage to Lying Figure.
     pub fn receive_hit(&mut self, ap: f32, sp: f32, roll: f32) {
+        if self.is_event_actor {
+            return;
+        }
         let knocked_down = self.stats.take_damage(ap, sp, roll);
         if self.stats.health <= 0.0 {
             self.state = ScuState::Dying;
+            if self.is_first_tunnel_scu {
+                self.first_tunnel_defeated_event = true;
+            }
         } else if knocked_down {
             self.state = ScuState::Down;
             self.is_crawling = false;

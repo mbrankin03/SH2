@@ -924,6 +924,9 @@ pub(super) fn tick_bespoke(
             );
             true
         }
+        // Stage 5 #5..=#7 (`stg_town_east.c`, `sh2pc.exe` `0x0059d850`, `0x0059da00`, `0x0059db70`):
+        // Vachss Rd tunnel first-encounter sequence (`saisho_c`, `saisho_d`, `saisho`).
+        (5, 5..=7) => super::super::runner_stage5::tick_stage5_tunnel_prog(p, flags, out),
         // Stage 14 #4 (`stg_town_west.c`, `sh2pc.exe` `0x00592550`): Blocked Town West boundary.
         // Locks player (`0x5389c0`), stands (`0x53b160(0x65)`), shows message `90` (`0x5a`),
         // smoothly turns around & walks `+500.0 mm` along Z (`0x0062d230` via `0x53b3c0`), unlocks.

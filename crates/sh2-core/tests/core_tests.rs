@@ -34,6 +34,7 @@ mod core_suite {
     mod sh2_186_forest_vertical_slice_test;
     mod sh2_189_progression_block_turnaround_test;
     mod sh2_195_fmv_wiring_test;
+    mod sh2_214_stage5_vachss_tunnel_test;
     mod sh2_216_weapon_enemy_anim_parity_test;
     mod sh2_83_combat_cutscene_head_tracking;
     mod sh2_91_fullscreen_images_parity;

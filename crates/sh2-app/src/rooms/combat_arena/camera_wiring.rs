@@ -17,7 +17,8 @@ pub(crate) fn sync_host_input_and_handoffs(state: &mut AppState) {
         .drama_demo_session
         .as_ref()
         .is_some_and(|s| s.player.locks_gameplay_input());
-    let combat_locked = state.active_test_room == TestRoomKind::CombatArena
+    let combat_locked = (state.active_test_room == TestRoomKind::CombatArena
+        || state.campaign_orchestrator.is_some())
         && state.combat_arena.player.mode != sh2_core::combat::CombatMode::Free;
 
     let (move_x, move_y) = if cutscene_locked || combat_locked {

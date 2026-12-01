@@ -181,6 +181,12 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
     let mut sim_core = SimulationCore::new(ScenarioKind::LetterFromSilentHeaven);
     sim_core.collision = find_cld_file_for_room(initial_room);
     sim_core.input.set_control_scheme(ControlScheme::Tank);
+    if initial_room == TestRoomKind::CombatArena {
+        crate::rooms::combat_arena::populate_combat_arena_inventory(
+            &mut sim_core.scenario.inventory_mgr,
+        );
+        sim_core.scenario.sync_legacy_views();
+    }
     if initial_room != TestRoomKind::RestroomStart {
         sim_core.scenario.acquire_flashlight(true);
     }

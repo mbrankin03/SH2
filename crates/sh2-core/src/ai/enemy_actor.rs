@@ -653,16 +653,41 @@ impl EnemyActor {
         let is_instant_death_finish =
             was_downed && ((31..=40).contains(&atk.id) || atk.ap >= 9999.0);
         let rel_angle = relative_hit_angle_rad(attack_dir_xz, self.yaw());
-        let dead = self.stats().health <= 0.0 || is_instant_death_finish;
-        if dead {
+        let hp_depleted = self.stats().health <= 0.0 || is_instant_death_finish;
+        // `SLUS_202.28` `enSCUCtrlDamage` (`0x00162bf0`, `en_scu.c:1241-1255`),
+        // `enMKNCtrlDamage` (`0x001558a0`, `en_mkn.c:1147-1193`), and
+        // `enNSECtrlDamage` (`0x00158750`, `en_nse.c:559-601`):
+        // Standing regular enemies (`LyingFigure`, `Mannequin`, `Nurse`) always fall into `Down`
+        // (writhing on the floor, stompable) when `health <= 0.0` instead of dying upright.
+        // They only transition to `Dying` when already `Down` (`was_downed`) and hit with
+        // `health <= 0.0` (e.g., Stomp/Kick finisher `31..=40` or ground shot/strike), or on
+        // `Beginner` down-timer expiry.
+        let requires_down_before_death = matches!(
+            species,
+            EnemySpecies::LyingFigure | EnemySpecies::Mannequin | EnemySpecies::Nurse
+        );
+        if hp_depleted && (was_downed || !requires_down_before_death) {
             self.stats_mut().health = 0.0;
             self.stats_mut().endurance = 0.0;
+            self.stats_mut().down_timer = 0.0;
             let reaction = if was_downed {
                 EnemyReactionKind::Death
             } else {
                 EnemyReactionKind::KnockdownFall
             };
             self.apply_post_damage_state_with_reaction(true, true, reaction, atk.id, rel_angle);
+        } else if hp_depleted {
+            self.stats_mut().health = 0.0;
+            self.stats_mut().endurance = 0.0;
+            let down_secs = self.down_time_seconds(difficulty);
+            self.stats_mut().down_timer = down_secs;
+            self.apply_post_damage_state_with_reaction(
+                false,
+                true,
+                EnemyReactionKind::KnockdownFall,
+                atk.id,
+                rel_angle,
+            );
         } else if was_downed {
             self.apply_post_damage_state_with_reaction(
                 false,

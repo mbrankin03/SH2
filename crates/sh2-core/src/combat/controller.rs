@@ -745,6 +745,62 @@ impl CombatController {
         match self.mode {
             CombatMode::Free => {
                 self.handgun_rapid_chained = false;
+                // `PlayerCheckAttack` (`SLUS_202.28` `0x0021c920` L393–400, 603–623):
+                // When a downed enemy is nearby (`_DAT_003c83fc != 0`), Kick/Stomp dispatches
+                // directly from `Free` stance without requiring `ready_held` (`0x10000000` is
+                // only required for normal weapon attacks on L401).
+                if has_downed_enemy_nearby {
+                    if self.combat_input_mode == CombatInputMode::NativeZeroLatency
+                        && (input.native_light_pressed || input.native_heavy_pressed)
+                    {
+                        self.charge_timer = -1.0;
+                        self.start_stomp(input.native_heavy_pressed);
+                        return;
+                    }
+                    if action_pressed {
+                        let pressure_threshold =
+                            if self.combat_input_mode == CombatInputMode::NativeZeroLatency {
+                                (self.r2_heavy_pressure_threshold * 255.0)
+                                    .round()
+                                    .clamp(1.0, 255.0) as u8
+                            } else {
+                                PS2_PRESSURE_HEAVY_THRESHOLD
+                            };
+                        let pressure_is_heavy =
+                            input.attack_pressure.map(|p| p >= pressure_threshold);
+                        if let Some(is_heavy) = pressure_is_heavy {
+                            if self.combat_input_mode != CombatInputMode::Sh2eeTapHold {
+                                self.charge_timer = -1.0;
+                                self.start_stomp(is_heavy);
+                                return;
+                            }
+                        }
+                        if self.enable_hold_to_stomp
+                            && self.combat_input_mode != CombatInputMode::Ps2Pressure
+                        {
+                            self.charge_timer = 0.0;
+                            self.charge_is_stomp = true;
+                            return;
+                        } else {
+                            self.charge_timer = -1.0;
+                            self.start_stomp(pressure_is_heavy.unwrap_or(true));
+                            return;
+                        }
+                    } else if self.charge_timer >= 0.0 {
+                        self.charge_timer += dt;
+                        let threshold_reached = self.charge_timer >= HOLD_TIMER_THRESHOLD;
+                        let button_released = !action_held;
+                        if threshold_reached || button_released {
+                            let is_hold = threshold_reached || action_held;
+                            self.charge_timer = -1.0;
+                            self.start_stomp(is_hold);
+                        }
+                        return;
+                    }
+                } else {
+                    self.charge_timer = -1.0;
+                }
+
                 if ready_held {
                     if self.weapon == WeaponGrip::None {
                         self.mode = CombatMode::Ready;

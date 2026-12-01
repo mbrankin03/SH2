@@ -293,14 +293,10 @@ impl LyingFigureController {
         }
         self.state_timer += dt;
 
-        // Death check
-        if self.stats.health <= 0.0 {
-            self.state = ScuState::Dying;
-            self.sub_state = 0;
-            return;
-        }
-
-        // Downed recovery check (`enSCUCtrlDown` `SLUS 0x00163010` / `sh2pc 0x004c6d90`)
+        // Downed recovery check (`enSCUCtrlDown` `SLUS 0x00163010` / `sh2pc 0x004c6d90`).
+        // Evaluated before the standing `health <= 0.0` check so a standing knockdown at 0 HP
+        // (`enSCUCtrlDamage` `0x00162bf0`, `en_scu.c:1241-1255`) stays `Down` (writhing/stompable)
+        // until finished by a ground hit/stomp or `Beginner` down-timer expiry.
         if self.state == ScuState::Down {
             if self.sub_state == 2 {
                 // Case 2 (`en_scu.c:1486-1500`): playing get-up clip `0x16 + lie_dir` with `no_damage`.
@@ -362,6 +358,13 @@ impl LyingFigureController {
                     );
                 }
             }
+            return;
+        }
+
+        // Death check
+        if self.stats.health <= 0.0 {
+            self.state = ScuState::Dying;
+            self.sub_state = 0;
             return;
         }
 

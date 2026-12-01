@@ -496,4 +496,152 @@ mod tests {
         ctrl.weapon = WeaponGrip::Chainsaw;
         assert!(ctrl.locks_locomotion());
     }
+
+    #[test]
+    fn test_standing_scu_mkn_nse_zero_hp_enters_down_and_free_mode_stomp_finishes() {
+        use crate::ai::creatures::lying_figure::LyingFigureController;
+        use crate::ai::creatures::mannequin::MannequinController;
+        use crate::ai::creatures::nurse::NurseController;
+        use crate::ai::creatures::EnemySpecies;
+        use crate::ai::sensory::{DifficultyLevel, PerceivableTarget, RoomLighting};
+        use crate::ai::{ActiveEnemy, EnemyActor};
+
+        let species_cases: [(&str, ActiveEnemy); 3] = [
+            (
+                "LyingFigure",
+                ActiveEnemy::LyingFigure(LyingFigureController::new(
+                    1,
+                    Vec3::new(0.0, 0.0, 500.0),
+                    0.0,
+                    DifficultyLevel::Normal,
+                )),
+            ),
+            (
+                "Mannequin",
+                ActiveEnemy::Mannequin(MannequinController::new(
+                    2,
+                    Vec3::new(0.0, 0.0, 500.0),
+                    0.0,
+                    DifficultyLevel::Normal,
+                )),
+            ),
+            (
+                "Nurse",
+                ActiveEnemy::Nurse(NurseController::new(
+                    3,
+                    Vec3::new(0.0, 0.0, 500.0),
+                    0.0,
+                    DifficultyLevel::Normal,
+                )),
+            ),
+        ];
+
+        // Overkill standing hit (2000 AP) must drop SCU/MKN/NSE to 0 HP and into `Down`
+        // (writhing, stompable, `!is_dead()`), NOT straight to `Dying` (`SLUS_202.28`
+        // `en_scu.c:1241-1255`, `en_mkn.c:1147-1193`, `en_nse.c:559-601`).
+        let lethal_standing_hit = AttackSpec {
+            ap: 2000.0,
+            ..ATK_SHOTGUN
+        };
+
+        for (label, controller) in species_cases {
+            let mut enemy = EnemyActor::new(controller);
+            assert!(matches!(
+                enemy.species(),
+                EnemySpecies::LyingFigure | EnemySpecies::Mannequin | EnemySpecies::Nurse
+            ));
+            assert!(!enemy.is_downed());
+            assert!(!enemy.is_dead());
+
+            let _ = enemy.receive_hit_with_overflow_and_rng(
+                &lethal_standing_hit,
+                [0.0, 1.0],
+                DifficultyLevel::Normal,
+                0.5,
+            );
+
+            assert!(
+                enemy.is_downed(),
+                "{label} dropping to 0 HP while standing must enter Down"
+            );
+            assert!(
+                !enemy.is_dead(),
+                "{label} dropping to 0 HP while standing must NOT die immediately"
+            );
+            assert_eq!(enemy.stats().health, 0.0);
+            assert!(
+                enemy.stats().down_timer > 0.0,
+                "{label} must have an active down_timer while writhing"
+            );
+
+            // Stepping AI while Down at 0 HP must keep it Down (not prematurely flip to Dying).
+            let target = PerceivableTarget {
+                position: Vec3::ZERO,
+                yaw: 0.0,
+                is_flashlight_on: true,
+                is_running: false,
+                is_alive: true,
+            };
+            enemy.controller.update(
+                &target,
+                RoomLighting::Lit,
+                DifficultyLevel::Normal,
+                1.0 / 60.0,
+            );
+            assert!(
+                enemy.is_downed() && !enemy.is_dead(),
+                "{label} must remain Down & stompable across ticks while down_timer > 0"
+            );
+
+            // `PlayerCheckAttack` (`SLUS_202.28` `0x0021c920` L393-400, 603-623):
+            // Dispatch Stomp/Kick directly from `CombatMode::Free` WITHOUT holding Ready!
+            let mut player = CombatController::new(false, false);
+            player.weapon = WeaponGrip::WoodenPlank;
+            player.enable_hold_to_stomp = false;
+            assert_eq!(player.mode, CombatMode::Free);
+
+            player.handle_combat_inputs(false, true, true, true, 1.0 / 60.0);
+            assert_eq!(
+                player.mode,
+                CombatMode::Stomp,
+                "{label}: Free-mode attack near downed enemy must dispatch Stomp without Ready"
+            );
+            let stomp_atk = player
+                .active_attack
+                .expect("stomp attack spec must be active");
+            assert!(
+                (31..=40).contains(&stomp_atk.id),
+                "expected retail finish kick/stomp attack ID 31..=40, got {}",
+                stomp_atk.id
+            );
+
+            // Landing the stomp finishes the downed enemy into `Dying` (`is_dead()`).
+            let _ = enemy.receive_hit_with_overflow_and_rng(
+                &stomp_atk,
+                [0.0, 1.0],
+                DifficultyLevel::Normal,
+                0.5,
+            );
+            assert!(
+                enemy.is_dead(),
+                "{label} must transition to Dying/dead when stomped while Down"
+            );
+        }
+
+        // Verify `CombatMode::Free` clears `charge_timer = -1.0` if `has_downed_enemy_nearby`
+        // becomes `false` mid-charge.
+        let mut player = CombatController::new(false, false);
+        player.weapon = WeaponGrip::WoodenPlank;
+        player.enable_hold_to_stomp = true;
+        player.handle_combat_inputs(false, true, true, true, 1.0 / 60.0);
+        assert_eq!(player.mode, CombatMode::Free);
+        assert!(player.charge_timer >= 0.0);
+
+        player.handle_combat_inputs(false, false, true, false, 1.0 / 60.0);
+        assert_eq!(player.mode, CombatMode::Free);
+        assert_eq!(
+            player.charge_timer, -1.0,
+            "charge_timer must reset to -1.0 when downed enemy leaves range in Free mode"
+        );
+    }
 }

@@ -761,3 +761,38 @@ fn test_retail_james_split_body_pose_strafe_while_aiming_handgun() {
         }
     }
 }
+
+#[test]
+fn test_combat_arena_inventory_contains_all_8_james_weapons_and_ammo() {
+    use sh2_core::combat::CombatController;
+    use sh2_core::inventory::InventoryManager;
+
+    let mut inv = InventoryManager::new();
+    super::populate_combat_arena_inventory(&mut inv);
+
+    let expected_weapons = [
+        (13u8, WeaponGrip::WoodenPlank),
+        (14, WeaponGrip::SteelPipe),
+        (4, WeaponGrip::Handgun),
+        (6, WeaponGrip::Shotgun),
+        (8, WeaponGrip::HuntingRifle),
+        (15, WeaponGrip::GreatKnife),
+        (16, WeaponGrip::Chainsaw),
+        (12, WeaponGrip::HyperSpray),
+    ];
+    for (id, grip) in expected_weapons {
+        assert!(
+            inv.has_item(id),
+            "Combat Arena inventory must contain weapon item ID {id} ({grip:?})"
+        );
+        assert_eq!(CombatController::weapon_grip_from_item_id(id), Some(grip));
+    }
+
+    for (ammo_id, min_qty) in [(5u8, 50u16), (7, 30), (9, 20)] {
+        assert!(
+            inv.count(ammo_id) >= min_qty,
+            "Combat Arena inventory must contain >= {min_qty} rounds of ammo ID {ammo_id}, got {}",
+            inv.count(ammo_id)
+        );
+    }
+}

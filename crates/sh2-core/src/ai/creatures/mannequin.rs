@@ -269,13 +269,10 @@ impl MannequinController {
         self.stats.update(dt);
         self.state_timer += dt;
 
-        if self.stats.health <= 0.0 {
-            self.state = MknState::Dying;
-            self.sub_state = 0;
-            return;
-        }
-
-        // Downed recovery check (`enMKNCtrlDown` `SLUS 0x00155e70`)
+        // Downed recovery check (`enMKNCtrlDown` `SLUS 0x00155e70`).
+        // Evaluated before the standing `health <= 0.0` check so a standing knockdown at 0 HP
+        // (`enMKNCtrlDamage` `0x001558a0`, `en_mkn.c:1147-1193`) stays `Down` (writhing/stompable)
+        // until finished by a ground hit/stomp or `Beginner` down-timer expiry.
         if self.state == MknState::Down {
             if self.sub_state == 2 {
                 // Case 2: playing get-up clip `0x16 + lie_dir` with `no_damage`.
@@ -310,6 +307,12 @@ impl MannequinController {
                     None,
                 );
             }
+            return;
+        }
+
+        if self.stats.health <= 0.0 {
+            self.state = MknState::Dying;
+            self.sub_state = 0;
             return;
         }
 

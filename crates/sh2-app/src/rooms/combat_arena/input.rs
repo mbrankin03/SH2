@@ -162,7 +162,7 @@ pub(super) fn handle_combat_arena_key_input(
         KeyCode::F1 if pressed && !is_campaign => {
             state.debug_camera_hud = !state.debug_camera_hud;
         }
-        // Authentic Combat controls (Space to Attack, R to Ready; 1..6 debug weapon shortcuts in Test Rooms only)
+        // Authentic Combat controls (Space to Attack, R to Ready; 1..8 debug weapon shortcuts in Test Rooms only)
         KeyCode::KeyR => {
             state.key_ready_held = pressed;
         }
@@ -178,6 +178,8 @@ pub(super) fn handle_combat_arena_key_input(
         | KeyCode::Digit4
         | KeyCode::Digit5
         | KeyCode::Digit6
+        | KeyCode::Digit7
+        | KeyCode::Digit8
             if pressed && !is_campaign =>
         {
             equip_weapon_shortcut(state, key_code);
@@ -313,6 +315,8 @@ fn equip_weapon_shortcut(state: &mut AppState, key_code: KeyCode) {
             (p.loaded_rounds[2], p.spare_rounds[2]) = (4, 20);
         }
         KeyCode::Digit6 => p.weapon = WeaponGrip::GreatKnife,
+        KeyCode::Digit7 => p.weapon = WeaponGrip::Chainsaw,
+        KeyCode::Digit8 => p.weapon = WeaponGrip::HyperSpray,
         _ => {}
     }
     p.clear_active_combat_action();

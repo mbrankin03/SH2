@@ -28,6 +28,15 @@ pub(super) fn step_simulation_and_audio(
     {
         let triggered_sfx = step_combat_arena_ticks(state, ticks_processed, combat_pad_edges);
         sync_combat_player_animation_and_sfx(state, &triggered_sfx);
+        if state.upper_body_split_active {
+            for _ in 0..ticks_processed {
+                state
+                    .upper_body_animation
+                    .update(Duration::from_nanos(16_666_667));
+            }
+        }
+    } else if state.upper_body_split_active && ticks_processed > 0 {
+        state.upper_body_split_active = false;
     }
 
     if is_in_game {
@@ -366,6 +375,7 @@ fn sync_combat_player_animation_and_sfx(state: &mut AppState, triggered_sfx: &[u
 
     match mode {
         sh2_core::combat::CombatMode::Held => {
+            state.upper_body_split_active = false;
             state.sim_core.animation_locked = true;
             let stage_anm_available = match state.combat_arena.active_grapple_james_anm_overlay() {
                 None => true,
@@ -404,6 +414,7 @@ fn sync_combat_player_animation_and_sfx(state: &mut AppState, triggered_sfx: &[u
                 .transition_to(sh2_core::animation::AnimationStateKind::Held, struggle_clip);
         }
         sh2_core::combat::CombatMode::Free => {
+            state.upper_body_split_active = false;
             state.sim_core.animation_locked = false;
         }
         _ => {
@@ -425,23 +436,57 @@ fn sync_combat_player_animation_and_sfx(state: &mut AppState, triggered_sfx: &[u
                         cmd.blend_mode = sh2_core::animation::BlendMode::Cut;
                     }
                 }
-                state.sim_core.animation_locked = true;
-                if !state.active_maria {
+                let use_split_body = !state.active_maria
+                    && sh2_core::animation::combat_mode_uses_split_body(weapon, mode, is_heavy);
+                if use_split_body {
+                    // 1:1 PS2 split-body (`SLUS_202.28` `shCharacterPlayingExecAnimeOne` `0x0011e290`):
+                    // keep `sim_core.animation` unlocked so James's legs continue walking/strafing
+                    // while `upper_body_animation` drives the 26 upper-body weapon bones.
+                    state.sim_core.animation_locked = false;
                     let _ = state.ensure_james_anm_path(cmd.anm_rel_path);
-                }
-                if restarted_same_action {
-                    state.sim_core.animation.force_transition_to_with_mode(
-                        cmd.state,
-                        cmd.clip,
-                        cmd.blend_mode,
-                    );
+                    if !state.upper_body_split_active {
+                        state.upper_body_animation = state.sim_core.animation.clone();
+                        state.upper_body_animation.force_transition_to_with_mode(
+                            cmd.state,
+                            cmd.clip,
+                            cmd.blend_mode,
+                        );
+                    } else if restarted_same_action {
+                        state.upper_body_animation.force_transition_to_with_mode(
+                            cmd.state,
+                            cmd.clip,
+                            cmd.blend_mode,
+                        );
+                    } else {
+                        state.upper_body_animation.transition_to_with_mode(
+                            cmd.state,
+                            cmd.clip,
+                            cmd.blend_mode,
+                        );
+                    }
+                    state.upper_body_split_active = true;
                 } else {
-                    state.sim_core.animation.transition_to_with_mode(
-                        cmd.state,
-                        cmd.clip,
-                        cmd.blend_mode,
-                    );
+                    state.upper_body_split_active = false;
+                    state.sim_core.animation_locked = true;
+                    if !state.active_maria {
+                        let _ = state.ensure_james_anm_path(cmd.anm_rel_path);
+                    }
+                    if restarted_same_action {
+                        state.sim_core.animation.force_transition_to_with_mode(
+                            cmd.state,
+                            cmd.clip,
+                            cmd.blend_mode,
+                        );
+                    } else {
+                        state.sim_core.animation.transition_to_with_mode(
+                            cmd.state,
+                            cmd.clip,
+                            cmd.blend_mode,
+                        );
+                    }
                 }
+            } else {
+                state.upper_body_split_active = false;
             }
         }
     }

@@ -369,6 +369,7 @@ fn cycle_and_teleport_active_enemy(state: &mut AppState) {
     state.combat_arena.grapple_session = None;
     state.combat_arena.grappling_enemy_idx = None;
     state.sim_core.animation_locked = false;
+    state.upper_body_split_active = false;
 
     tracing::info!(
         "[Combat] Cycled to Enemy #{}: {} (teleported to X:{:.1} Z:{:.1})",

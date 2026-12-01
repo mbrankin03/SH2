@@ -642,3 +642,122 @@ fn test_retail_weapon_bone_ray_parity() {
         "Handgun SHOT f=772 muzzle ray must point straight +Z, got {e_dir:?}"
     );
 }
+
+#[test]
+fn test_retail_james_split_body_pose_strafe_while_aiming_handgun() {
+    use crate::assets::load_anm_file;
+    use sh2_assets::formats::anm::{
+        compute_bind_locals, evaluate_pose_into, evaluate_split_body_pose_into,
+    };
+    use sh2_assets::formats::mdls::parse_mdl;
+    use sh2_assets::AssetPathResolver;
+    use sh2_core::animation::{
+        is_james_lower_body_bone, james_weapon_asset_spec, HandgunClips, JamesBasicClips,
+        JAMES_SKELETON_BONE_COUNT,
+    };
+    use sh2_core::combat::WeaponGrip;
+
+    let resolver = AssetPathResolver::resolve();
+    if !resolver.data_dir.join("chr/jms/lll_jms.mdl").exists() {
+        return;
+    }
+
+    let jms_bytes =
+        std::fs::read(resolver.data_dir.join("chr/jms/lll_jms.mdl")).expect("read lll_jms.mdl");
+    let jms_mdl = parse_mdl(&jms_bytes).expect("parse lll_jms.mdl");
+    assert_eq!(jms_mdl.bone_count, JAMES_SKELETON_BONE_COUNT);
+    assert_eq!(jms_mdl.parents[0], 255);
+    assert_eq!(jms_mdl.parents[1], 255);
+    let jms_bind = compute_bind_locals(&jms_mdl.parents, &jms_mdl.initial_matrices);
+
+    let hg_spec = james_weapon_asset_spec(WeaponGrip::Handgun).expect("handgun spec");
+    let hg_anm = load_anm_file(
+        hg_spec.james_anm_rel_path,
+        jms_mdl.bone_count,
+        &jms_mdl.parents,
+    )
+    .expect("load jms_wphand.anm");
+
+    let strafe_frame_idx = (JamesBasicClips::STRAFE_LEFT_WALK.start_frame + 6) as usize;
+    let ready_frame_idx = HandgunClips::READY_HOLD.start_frame as usize;
+    assert!(ready_frame_idx < hg_anm.frames.len());
+
+    let mut pose_strafe = Vec::new();
+    let mut pose_ready = Vec::new();
+    let mut pose_split = Vec::new();
+    evaluate_pose_into(
+        &jms_mdl.parents,
+        &jms_bind,
+        &hg_anm.frames[strafe_frame_idx],
+        &mut pose_strafe,
+    );
+    evaluate_pose_into(
+        &jms_mdl.parents,
+        &jms_bind,
+        &hg_anm.frames[ready_frame_idx],
+        &mut pose_ready,
+    );
+    evaluate_split_body_pose_into(
+        &jms_mdl.parents,
+        &jms_bind,
+        &hg_anm.frames[strafe_frame_idx],
+        &hg_anm.frames[ready_frame_idx],
+        is_james_lower_body_bone,
+        &mut pose_split,
+    );
+
+    // 1. All pure lower-body leg chain bones (`[1, 4, 5, 6, 7, 13, 14, 25, 26, 29, 30]`)
+    //    must match the live strafe pose identically.
+    for &leg_bone in &[1usize, 4, 5, 6, 7, 13, 14, 25, 26, 29, 30] {
+        for r in 0..4 {
+            for c in 0..4 {
+                assert!(
+                    (pose_split[leg_bone][r][c] - pose_strafe[leg_bone][r][c]).abs() < 1e-4,
+                    "lower-body bone {leg_bone} [{r}][{c}] mismatch: split={} strafe={}",
+                    pose_split[leg_bone][r][c],
+                    pose_strafe[leg_bone][r][c]
+                );
+            }
+        }
+    }
+
+    // 2. Verify legs actually moved relative to static READY_HOLD (`741`).
+    let foot_split = glam::Vec3::new(
+        pose_split[29][0][3],
+        pose_split[29][1][3],
+        pose_split[29][2][3],
+    );
+    let foot_ready = glam::Vec3::new(
+        pose_ready[29][0][3],
+        pose_ready[29][1][3],
+        pose_ready[29][2][3],
+    );
+    assert!(
+        foot_split.distance(foot_ready) > 30.0,
+        "left foot (bone 29) should move during STRAFE_LEFT_WALK vs READY_HOLD, dist={}",
+        foot_split.distance(foot_ready)
+    );
+
+    // 3. Zero waist disconnect (`shCharacterAnimeReconstruct` `0x00100b10` `param_3 != 0`):
+    //    upper root bone 0 must inherit lower pelvis root bone 1's translation.
+    for axis in 0..3 {
+        assert!(
+            (pose_split[0][axis][3] - pose_split[1][axis][3]).abs() < 1e-4,
+            "waist root bone 0 translation[{axis}] must match pelvis bone 1: {} vs {}",
+            pose_split[0][axis][3],
+            pose_split[1][axis][3]
+        );
+    }
+
+    // 4. Right-hand weapon bone `35` retains exact `READY_HOLD` aiming orientation.
+    for r in 0..3 {
+        for c in 0..3 {
+            assert!(
+                (pose_split[35][r][c] - pose_ready[35][r][c]).abs() < 1e-4,
+                "right-hand bone 35 rot[{r}][{c}] must match READY_HOLD: split={} ready={}",
+                pose_split[35][r][c],
+                pose_ready[35][r][c]
+            );
+        }
+    }
+}

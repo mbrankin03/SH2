@@ -10,6 +10,7 @@ pub mod clip;
 pub mod foot_ik;
 pub mod gait_sync;
 pub mod head_tracking;
+pub mod split_body;
 pub mod tables;
 pub mod weapon_tables;
 
@@ -34,6 +35,10 @@ pub use head_tracking::{
     LOOK_ITEM_MAX_DY_MM, LOOK_ITEM_MIN_DY_MM, MARIA_HEAD_BONE_INDEX, MARIA_NECK_BONE_INDEX,
     NECK_CRANIAL_SHARE, NECK_PITCH_MAX_RAD, NECK_PITCH_MIN_RAD, NECK_TURN_SPEED,
     NECK_UPPER_SPINE_SHARE, NECK_YAW_MAX_RAD, NECK_YAW_MIN_RAD,
+};
+pub use split_body::{
+    combat_mode_uses_split_body, is_james_lower_body_bone, JAMES_LOWER_BODY_BONES,
+    JAMES_SKELETON_BONE_COUNT, JAMES_UPPER_BODY_BONES,
 };
 pub use tables::{
     CharacterLocomotionClips, JamesBasicClips, JamesStageClips, MariaLocomotionClips,

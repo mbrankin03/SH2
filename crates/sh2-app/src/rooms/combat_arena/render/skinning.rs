@@ -4,7 +4,7 @@
 use crate::state::AppState;
 use sh2_assets::formats::anm::{
     blend_frame_in_place, compute_skin_matrices_with_inv_into, evaluate_pose_into,
-    interpolate_frames_into,
+    evaluate_split_body_pose_into, interpolate_frames_into, AnimationFile, AnimationFrame,
 };
 use sh2_ui::menu::TestRoomKind;
 
@@ -29,6 +29,31 @@ fn reflect_skin_matrix_across_x(m: [[f32; 4]; 4], wall_x: f32) -> [[f32; 4]; 4] 
     refl[0][2] = -m[0][2];
     refl[0][3] = 2.0 * wall_x - m[0][3];
     refl
+}
+
+/// Samples and optionally crossfades a `(prev_cursor, cur_cursor, blend)` tuple from `anm` into
+/// `out_a` using `scratch_b` without heap allocation.
+#[inline]
+fn sample_blended_frame_into(
+    anm: &AnimationFile,
+    prev_cursor: Option<(u32, u32, f32)>,
+    cur_cursor: (u32, u32, f32),
+    blend: f32,
+    out_a: &mut AnimationFrame,
+    scratch_b: &mut AnimationFrame,
+) {
+    let frame_count = anm.frames.len();
+    let f0 = (cur_cursor.0 as usize) % frame_count;
+    let f1 = (cur_cursor.1 as usize) % frame_count;
+    interpolate_frames_into(&anm.frames[f0], &anm.frames[f1], cur_cursor.2, out_a);
+    if let Some(prev) = prev_cursor {
+        if blend < 1.0 {
+            let pf0 = (prev.0 as usize) % frame_count;
+            let pf1 = (prev.1 as usize) % frame_count;
+            interpolate_frames_into(&anm.frames[pf0], &anm.frames[pf1], prev.2, scratch_b);
+            blend_frame_in_place(scratch_b, blend, out_a);
+        }
+    }
 }
 
 pub(super) fn evaluate_player_skinning(
@@ -99,27 +124,29 @@ pub(super) fn evaluate_player_skinning(
 
         let frame_count = active_anm.frames.len();
         if frame_count > 0 {
-            let f0 = (cur_cursor.0 as usize) % frame_count;
-            let f1 = (cur_cursor.1 as usize) % frame_count;
-            interpolate_frames_into(
-                &active_anm.frames[f0],
-                &active_anm.frames[f1],
-                cur_cursor.2,
+            sample_blended_frame_into(
+                active_anm,
+                prev_cursor,
+                cur_cursor,
+                blend,
                 &mut c.frame_scratch_a,
+                &mut c.frame_scratch_b,
             );
-
-            if let Some(prev) = prev_cursor {
-                if blend < 1.0 {
-                    let pf0 = (prev.0 as usize) % frame_count;
-                    let pf1 = (prev.1 as usize) % frame_count;
-                    interpolate_frames_into(
-                        &active_anm.frames[pf0],
-                        &active_anm.frames[pf1],
-                        prev.2,
-                        &mut c.frame_scratch_b,
-                    );
-                    blend_frame_in_place(&c.frame_scratch_b, blend, &mut c.frame_scratch_a);
-                }
+            let use_split_body = state.upper_body_split_active
+                && !state.active_maria
+                && active_grapple_anm_overlay.is_none();
+            if use_split_body {
+                let (u_prev, u_cur, u_blend) = state
+                    .upper_body_animation
+                    .evaluate_blended_cursor_at_alpha(alpha);
+                sample_blended_frame_into(
+                    active_anm,
+                    u_prev,
+                    u_cur,
+                    u_blend,
+                    &mut state.upper_frame_scratch_a,
+                    &mut state.upper_frame_scratch_b,
+                );
             }
 
             let secondary_physics_enabled = state
@@ -216,12 +243,23 @@ pub(super) fn evaluate_player_skinning(
                     );
                 }
             }
-            evaluate_pose_into(
-                &c.model.parents,
-                &c.bind_locals,
-                &c.frame_scratch_a,
-                &mut c.pose_scratch,
-            );
+            if use_split_body {
+                evaluate_split_body_pose_into(
+                    &c.model.parents,
+                    &c.bind_locals,
+                    &c.frame_scratch_a,
+                    &state.upper_frame_scratch_a,
+                    sh2_core::animation::is_james_lower_body_bone,
+                    &mut c.pose_scratch,
+                );
+            } else {
+                evaluate_pose_into(
+                    &c.model.parents,
+                    &c.bind_locals,
+                    &c.frame_scratch_a,
+                    &mut c.pose_scratch,
+                );
+            }
             let (neck_bone, head_bone) = if state.active_maria {
                 (
                     sh2_core::animation::MARIA_NECK_BONE_INDEX,

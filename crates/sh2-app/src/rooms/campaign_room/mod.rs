@@ -289,7 +289,15 @@ impl CampaignRoomController {
                 state.ensure_james_anm_path(sh2_core::animation::james_weapon_anm_rel_path(grip));
         }
 
-        // Apply scripted mid-room enemy spawns/replacements (e.g. Stage 5 `ev_prog[5]` `0x0059d939`
+        // Apply scripted mid-room enemy despawns (`shCharacter_Manage_Delete` `0x001c6610` /
+        // `sh2pc.exe` `FUN_0053a700`, e.g. Stage 5 `ev_prog[3]` step `0x0d` `0x0059d69b`:
+        // `FUN_0053a700(0, 0x200, 0)`).
+        for despawn in &effects.scripted_enemy_despawns {
+            state.combat_arena.ai.apply_scripted_enemy_despawn(despawn);
+        }
+
+        // Apply scripted mid-room enemy spawns/replacements (e.g. Stage 5 `ev_prog[3]` `0x0059d4e3`
+        // `FUN_0048f810(0x200, 0, 0x8e6bb0, &zero, 0x11)` and `ev_prog[5]` `0x0059d939`
         // `FUN_0048f890(0x200, 4, 0, 0x8e6c28, 0x8e6c38, 0x10)` First Lying Figure).
         for spawn in &effects.scripted_enemy_spawns {
             state.combat_arena.ai.apply_scripted_enemy_spawn(spawn);

@@ -410,6 +410,14 @@ impl CampaignOrchestrator {
                             .context()
                             .is_some_and(|p| p.stage == 5 && p.prog_no == 3)
                     {
+                        // `sh2pc.exe` `0x0059d694..0x0059d69b` (step `0x0d`): despawn the
+                        // transient Lying Figure (`FUN_0053a700(0, 0x200, 0)`) spawned at step `0x1e`.
+                        effects
+                            .scripted_enemy_despawns
+                            .push(super::io::ScriptedEnemyDespawn {
+                                kind: crate::events::STG5_BLOOD_TRAIL_SCU_KIND,
+                                id: crate::events::STG5_BLOOD_TRAIL_SCU_ID,
+                            });
                         sim.scenario
                             .flags
                             .set(crate::events::STG5_FLAG_BLOOD_TRAIL_SEEN, true);

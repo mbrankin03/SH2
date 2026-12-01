@@ -8,6 +8,7 @@
 
 use super::stage_programs::ProgTickOut;
 use super::{CameraOverrideCommand, EventFlags, ProgContext, PROG_KEY_B};
+use crate::campaign::{ScriptedEnemyDespawn, ScriptedEnemySpawn};
 use crate::types::EventCamSetData;
 
 /// `DramaDemo` number `42` (`0x2a`, `machi.dds`, `sh2pc.exe` `0x008e6b58` / `0x007dc538` ->
@@ -82,6 +83,31 @@ pub const STG5_SHADOW_MSG_CLEAR_SECS: f32 = 1.8;
 /// `0x0059d673`).
 pub const STG5_SHADOW_MSG_HOLD_SECS: f32 = 2.0;
 
+/// Transient Lying Figure creature kind (`0x0200` `scu`) spawned at `ev_prog[3]` step `0x1e`
+/// (`sh2pc.exe` `0x0059d4b8`: `push 0x200` -> `CharaWorkCreate` `0x0048f810` / `SLUS_202.28`
+/// `Event/chara_admin.c` `0x001cc350`) and despawned at step `0x0d` (`sh2pc.exe` `0x0059d695`:
+/// `push 0x200` -> `shCharacter_Manage_Delete` `0x0053a700` / `SLUS_202.28`
+/// `Chacter/sh2_character_manage.c` `0x001c6610`).
+pub const STG5_BLOOD_TRAIL_SCU_KIND: i16 = 0x0200;
+
+/// Transient Lying Figure per-stage instance ID (`0`, `sh2pc.exe` `0x0059d4b7` & `0x0059d694`:
+/// `push esi` where `esi = 0` from `xor esi, esi` at `0x0059d324`).
+pub const STG5_BLOOD_TRAIL_SCU_ID: i16 = 0;
+
+/// Transient Lying Figure `sub_type` (`0x11` = `17`, `sh2pc.exe` `0x0059d4ab`: `push 0x11`;
+/// `SLUS_202.28` `Enemy/en_scu.c` `enSCUInitData` `0x001603b0` `case 0x11`:
+/// `*(work + 5) = 0x21`, `*(work + 2) = 4` `enSCUCtrlEvent` passive silhouette).
+pub const STG5_BLOOD_TRAIL_SCU_SUBTYPE: i16 = 0x11;
+
+/// Transient Lying Figure spawn position `[x, y, z]` in PS2 mm at `ev_prog[3]` step `0x1e`
+/// (`sh2pc.exe` `0x008e6bb0`: `0x4504d000, 0x00000000, 0xc6fc5800` = `[2125.0, 0.0, -32300.0]`,
+/// pushed at `0x0059d4b2`).
+pub const STG5_BLOOD_TRAIL_SCU_POS: [f32; 3] = [2125.0, 0.0, -32_300.0];
+
+/// Transient Lying Figure spawn yaw in radians (`0.0`, `sh2pc.exe` `0x0059d4c3..0x0059d4e2`:
+/// stack-allocated rotation vec4 zeroed to `[0.0, 0.0, 0.0, 0.0]`).
+pub const STG5_BLOOD_TRAIL_SCU_YAW: f32 = 0.0;
+
 /// Builds the 1:1 `EventCamSetData` for `ev_prog[3]` (`sh2pc.exe` `0x0059d3a8..0x0059d3bc`).
 #[must_use]
 pub const fn stg5_blood_trail_camera_data() -> EventCamSetData {
@@ -130,6 +156,12 @@ pub(crate) fn tick_stage5_blood_trail_prog(
 ) {
     let skip_pressed = (down & PROG_KEY_B) != 0;
     let finish_step_0d = |p: &mut ProgContext, out: &mut ProgTickOut| {
+        // `sh2pc.exe` `0x0059d694..0x0059d69b`: `FUN_0053a700(0, 0x200, 0)`
+        // (`SLUS_202.28` `shCharacter_Manage_Delete` `0x001c6610`).
+        out.scripted_enemy_despawns.push(ScriptedEnemyDespawn {
+            kind: STG5_BLOOD_TRAIL_SCU_KIND,
+            id: STG5_BLOOD_TRAIL_SCU_ID,
+        });
         out.active_message_id = None;
         out.player_teleport = Some((
             STG5_BLOOD_TRAIL_POST_PLAYER_POS,
@@ -185,6 +217,15 @@ pub(crate) fn tick_stage5_blood_trail_prog(
                 p.sub = 1;
             }
             if p.timer >= STG5_BLOOD_MSG_HOLD_SECS {
+                // `sh2pc.exe` `0x0059d4ab..0x0059d4e3`: `FUN_0048f810(0x200, 0, 0x8e6bb0, &zero_rot, 0x11)`
+                // (`SLUS_202.28` `CharaWorkCreate` `0x001cc350`, `enSCUInitData` `case 0x11` `0x001603b0`).
+                out.scripted_enemy_spawns.push(ScriptedEnemySpawn {
+                    kind: STG5_BLOOD_TRAIL_SCU_KIND,
+                    id: STG5_BLOOD_TRAIL_SCU_ID,
+                    position_mm: STG5_BLOOD_TRAIL_SCU_POS,
+                    yaw_rad: STG5_BLOOD_TRAIL_SCU_YAW,
+                    sub_type: STG5_BLOOD_TRAIL_SCU_SUBTYPE,
+                });
                 out.active_message_id = None;
                 out.camera_override = Some(CameraOverrideCommand::Release);
                 out.requested_demo = Some(STG5_BLOOD_TRAIL_DEMO_NO);

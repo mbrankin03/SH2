@@ -193,6 +193,12 @@ pub(crate) fn run_active_gameplay(
             effects
                 .stop_sound_effects
                 .extend_from_slice(scen.prog_runner.stop_sound_effects());
+            effects
+                .scripted_enemy_spawns
+                .extend_from_slice(scen.prog_runner.scripted_enemy_spawns());
+            effects
+                .scripted_enemy_despawns
+                .extend_from_slice(scen.prog_runner.scripted_enemy_despawns());
             for &(se_id, pos) in scen.prog_runner.positional_sound_effects() {
                 effects
                     .positional_sounds

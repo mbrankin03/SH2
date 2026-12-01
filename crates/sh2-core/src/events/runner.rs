@@ -90,6 +90,14 @@ pub struct StageProgramRunner {
     /// Scripted camera lock/release command (`vcSetEventCamParamRefView` `0x0051d280` /
     /// `vcReturnPreAutoCamWork` `0x0051d520`), e.g. Stage 5 `ev_prog[3]` (`0x0059d3bc`).
     pending_camera_override: Option<super::CameraOverrideCommand>,
+    /// Scripted event-actor spawns queued during the current frame (`CharaWorkCreate`
+    /// `SLUS_202.28` `0x001cc350` / `sh2pc.exe` `FUN_0048f810`, e.g. Stage 5 `ev_prog[3]`
+    /// `0x0059d4e3`).
+    scripted_enemy_spawns: Vec<crate::campaign::ScriptedEnemySpawn>,
+    /// Scripted event-actor despawns queued during the current frame (`shCharacter_Manage_Delete`
+    /// `SLUS_202.28` `0x001c6610` / `sh2pc.exe` `FUN_0053a700`, e.g. Stage 5 `ev_prog[3]`
+    /// `0x0059d69b`).
+    scripted_enemy_despawns: Vec<crate::campaign::ScriptedEnemyDespawn>,
     /// Latched `PlayerEventMoveIsEnd()` (`0x00283ed0` / `0x0053b6d0`) completion signal delivered
     /// by the campaign/simulation loop so boundary turn-back programs unlock James only after he
     /// has finished turning around and stepping back.
@@ -116,6 +124,8 @@ impl StageProgramRunner {
         self.pending_player_teleport = None;
         self.pending_event_move_target = None;
         self.pending_camera_override = None;
+        self.scripted_enemy_spawns.clear();
+        self.scripted_enemy_despawns.clear();
         self.event_move_finished = false;
     }
 
@@ -130,6 +140,8 @@ impl StageProgramRunner {
         self.pending_player_teleport = None;
         self.pending_event_move_target = None;
         self.pending_camera_override = None;
+        self.scripted_enemy_spawns.clear();
+        self.scripted_enemy_despawns.clear();
         self.event_move_finished = false;
         overlay.set_picture(None, flags);
     }
@@ -225,6 +237,18 @@ impl StageProgramRunner {
         self.pending_camera_override.take()
     }
 
+    /// Returns scripted event-actor spawns emitted during the last `tick` (`CharaWorkCreate`
+    /// `0x001cc350` / `sh2pc.exe` `FUN_0048f810`).
+    pub fn scripted_enemy_spawns(&self) -> &[crate::campaign::ScriptedEnemySpawn] {
+        &self.scripted_enemy_spawns
+    }
+
+    /// Returns scripted event-actor despawns emitted during the last `tick`
+    /// (`shCharacter_Manage_Delete` `0x001c6610` / `sh2pc.exe` `FUN_0053a700`).
+    pub fn scripted_enemy_despawns(&self) -> &[crate::campaign::ScriptedEnemyDespawn] {
+        &self.scripted_enemy_despawns
+    }
+
     /// Notifies the active stage program that `PlayerEventMoveIsEnd()` (`0x00283ed0` / `0x0053b6d0`)
     /// has completed so boundary turn-back programs can unlock James (`JmsEventMode(jms, 0)`) and finish.
     pub fn notify_event_move_finished(&mut self) {
@@ -295,6 +319,8 @@ impl StageProgramRunner {
         self.sound_effects.clear();
         self.stop_sound_effects.clear();
         self.positional_sound_effects.clear();
+        self.scripted_enemy_spawns.clear();
+        self.scripted_enemy_despawns.clear();
         let Some(mut p) = self.active.take() else {
             return false;
         };
@@ -345,6 +371,9 @@ impl StageProgramRunner {
         if let Some(cam_cmd) = out.camera_override {
             self.pending_camera_override = Some(cam_cmd);
         }
+        self.scripted_enemy_spawns.extend(out.scripted_enemy_spawns);
+        self.scripted_enemy_despawns
+            .extend(out.scripted_enemy_despawns);
         if let Some(ending_bit) = out.triggered_ending {
             self.triggered_ending = Some(ending_bit);
         }

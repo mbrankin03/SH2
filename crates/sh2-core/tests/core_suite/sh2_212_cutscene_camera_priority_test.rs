@@ -10,15 +10,22 @@
 
 use glam::Vec3;
 use sh2_assets::parse_demo_dds;
-use sh2_core::campaign::{CampaignOrchestrator, CampaignPhase, CampaignTickInput};
+use sh2_core::ai::creatures::EnemySpecies;
+use sh2_core::ai::{ActiveEnemy, AiSubsystem};
+use sh2_core::campaign::{
+    CampaignOrchestrator, CampaignPhase, CampaignTickInput, ScriptedEnemyDespawn,
+    ScriptedEnemySpawn,
+};
 use sh2_core::config::OutdoorStreamingMode;
 use sh2_core::cutscene::{find_drama_demo_by_id, find_drama_demo_by_no, DramaDemoPlayer};
 use sh2_core::events::{
     STG5_BLOOD_TRAIL_CAM_EYE, STG5_BLOOD_TRAIL_CAM_WATCH, STG5_BLOOD_TRAIL_DEMO_NO,
-    STG5_BLOOD_TRAIL_POST_PLAYER_POS, STG5_BLOOD_TRAIL_POST_PLAYER_YAW,
-    STG5_BLOOD_TRAIL_START_PLAYER_POS, STG5_BLOOD_TRAIL_START_PLAYER_YAW,
-    STG5_BLOOD_TRAIL_WALK_TARGET_POS, STG5_FLAG_BLOOD_TRAIL_SEEN, STG5_MSG_BLOOD_MARKS,
-    STG5_MSG_THAT_SHADOW,
+    STG5_BLOOD_TRAIL_POST_PLAYER_POS, STG5_BLOOD_TRAIL_POST_PLAYER_YAW, STG5_BLOOD_TRAIL_SCU_ID,
+    STG5_BLOOD_TRAIL_SCU_KIND, STG5_BLOOD_TRAIL_SCU_POS, STG5_BLOOD_TRAIL_SCU_SUBTYPE,
+    STG5_BLOOD_TRAIL_SCU_YAW, STG5_BLOOD_TRAIL_START_PLAYER_POS, STG5_BLOOD_TRAIL_START_PLAYER_YAW,
+    STG5_BLOOD_TRAIL_WALK_TARGET_POS, STG5_FIRST_SCU_ID, STG5_FIRST_SCU_KIND,
+    STG5_FIRST_SCU_SPAWN_POS, STG5_FIRST_SCU_SPAWN_YAW, STG5_FIRST_SCU_SUBTYPE,
+    STG5_FLAG_BLOOD_TRAIL_SEEN, STG5_MSG_BLOOD_MARKS, STG5_MSG_THAT_SHADOW,
 };
 use sh2_core::modern_camera::{
     ExternalCameraHandoff, GameplayCameraMode, PlayerMeshVisibility, FIRST_PERSON_NEAR_CLIP_UNITS,
@@ -155,6 +162,19 @@ fn test_sh2_212_stage5_cb05_blood_trail_cutscene_plays_end_to_end_in_all_camera_
             if let Some(demo) = eff.start_drama_demo {
                 assert_eq!(demo.demo_no, STG5_BLOOD_TRAIL_DEMO_NO);
                 assert_eq!(demo.demo_id, Some("machi"));
+                // `sh2pc.exe` `0x0059d4ab..0x0059d4e3`: step `0x1e` spawns the transient Lying
+                // Figure (`kind=0x200, id=0, pos=[2125.0, 0.0, -32300.0], yaw=0.0, sub_type=0x11`).
+                assert_eq!(
+                    eff.scripted_enemy_spawns,
+                    vec![ScriptedEnemySpawn {
+                        kind: STG5_BLOOD_TRAIL_SCU_KIND,
+                        id: STG5_BLOOD_TRAIL_SCU_ID,
+                        position_mm: STG5_BLOOD_TRAIL_SCU_POS,
+                        yaw_rad: STG5_BLOOD_TRAIL_SCU_YAW,
+                        sub_type: STG5_BLOOD_TRAIL_SCU_SUBTYPE,
+                    }],
+                    "{mode:?}: step 0x1e must emit transient Lying Figure spawn (0x0059d4e3)"
+                );
                 launched_machi = true;
                 break;
             }
@@ -203,10 +223,17 @@ fn test_sh2_212_stage5_cb05_blood_trail_cutscene_plays_end_to_end_in_all_camera_
         assert!(matches!(orch.phase, CampaignPhase::ActiveGameplay));
 
         let mut saw_shadow_msg = false;
+        let mut saw_scu_despawn = false;
         for _ in 0..200 {
             let eff = orch.step(&mut sim, &inp, DT_60HZ);
             if eff.stage_message == Some(STG5_MSG_THAT_SHADOW as u16) {
                 saw_shadow_msg = true;
+            }
+            if eff.scripted_enemy_despawns.contains(&ScriptedEnemyDespawn {
+                kind: STG5_BLOOD_TRAIL_SCU_KIND,
+                id: STG5_BLOOD_TRAIL_SCU_ID,
+            }) {
+                saw_scu_despawn = true;
             }
             if sim.scenario.flags.get(STG5_FLAG_BLOOD_TRAIL_SEEN) {
                 break;
@@ -215,6 +242,10 @@ fn test_sh2_212_stage5_cb05_blood_trail_cutscene_plays_end_to_end_in_all_camera_
         assert!(
             saw_shadow_msg,
             "{mode:?}: must display msg[29] ('That shadow just now...') after machi.dds"
+        );
+        assert!(
+            saw_scu_despawn,
+            "{mode:?}: step 0x0d must emit transient Lying Figure despawn FUN_0053a700(0, 0x200, 0)"
         );
         assert!(
             sim.scenario.flags.get(STG5_FLAG_BLOOD_TRAIL_SEEN),
@@ -276,6 +307,14 @@ fn test_sh2_212_skipping_machi_drama_demo_cleanly_finishes_ev_prog3_and_restores
     let eff = orch.step(&mut sim, &skip_inp, DT_60HZ);
     assert!(matches!(orch.phase, CampaignPhase::ActiveGameplay));
     assert!(eff.allow_gameplay_sim);
+    assert_eq!(
+        eff.scripted_enemy_despawns,
+        vec![ScriptedEnemyDespawn {
+            kind: STG5_BLOOD_TRAIL_SCU_KIND,
+            id: STG5_BLOOD_TRAIL_SCU_ID,
+        }],
+        "Skipping machi.dds must execute step 0x0d despawn FUN_0053a700(0, 0x200, 0)"
+    );
     assert!(!orch.player_locked);
     assert!(!sim.scenario.prog_runner.is_running());
     assert!(sim.scenario.flags.get(STG5_FLAG_BLOOD_TRAIL_SEEN));
@@ -289,4 +328,58 @@ fn test_sh2_212_skipping_machi_drama_demo_cleanly_finishes_ev_prog3_and_restores
             .length()
             < 1e-2
     );
+}
+
+#[test]
+fn test_sh2_212_transient_lying_figure_spawn_and_despawn_in_ai_subsystem() {
+    let mut ai = AiSubsystem::default();
+
+    // Seed an unrelated Stage 5 Lying Figure (`id=4`, Vachss Rd tunnel) to verify despawn targets
+    // only `(kind=0x200, id=0)` (`shCharacter_Manage_Delete(0, 0x200, 0)` `0x001c6610` / `0x0053a700`).
+    ai.apply_scripted_enemy_spawn(&ScriptedEnemySpawn {
+        kind: STG5_FIRST_SCU_KIND,
+        id: STG5_FIRST_SCU_ID,
+        position_mm: STG5_FIRST_SCU_SPAWN_POS,
+        yaw_rad: STG5_FIRST_SCU_SPAWN_YAW,
+        sub_type: STG5_FIRST_SCU_SUBTYPE,
+    });
+
+    // Spawn the transient `ev_prog[3]` step `0x1e` Lying Figure (`0x0059d4e3`).
+    ai.apply_scripted_enemy_spawn(&ScriptedEnemySpawn {
+        kind: STG5_BLOOD_TRAIL_SCU_KIND,
+        id: STG5_BLOOD_TRAIL_SCU_ID,
+        position_mm: STG5_BLOOD_TRAIL_SCU_POS,
+        yaw_rad: STG5_BLOOD_TRAIL_SCU_YAW,
+        sub_type: STG5_BLOOD_TRAIL_SCU_SUBTYPE,
+    });
+    assert_eq!(ai.enemies.len(), 2);
+
+    let transient = ai
+        .enemies
+        .iter()
+        .find(|e| e.species() == EnemySpecies::LyingFigure && e.id() == 0)
+        .expect("transient Lying Figure (id=0) must be spawned");
+    assert_eq!(transient.sub_type, STG5_BLOOD_TRAIL_SCU_SUBTYPE as u8);
+    assert!(
+        (transient.position() - Vec3::from_array(STG5_BLOOD_TRAIL_SCU_POS)).length() < 1e-3,
+        "transient Lying Figure position must match 0x008e6bb0 [2125.0, 0.0, -32300.0]"
+    );
+    match &transient.controller {
+        ActiveEnemy::LyingFigure(scu) => {
+            assert!(
+                scu.is_event_actor,
+                "sub_type=0x11 must initialize as passive enSCUCtrlEvent actor (en_scu.c:160)"
+            );
+            assert!((scu.yaw - STG5_BLOOD_TRAIL_SCU_YAW).abs() < 1e-6);
+        }
+        other => panic!("expected LyingFigure controller, got {other:?}"),
+    }
+
+    // Despawn at step `0x0d` (`0x0059d69b`: `FUN_0053a700(0, 0x200, 0)`).
+    ai.apply_scripted_enemy_despawn(&ScriptedEnemyDespawn {
+        kind: STG5_BLOOD_TRAIL_SCU_KIND,
+        id: STG5_BLOOD_TRAIL_SCU_ID,
+    });
+    assert_eq!(ai.enemies.len(), 1);
+    assert_eq!(ai.enemies[0].id(), STG5_FIRST_SCU_ID as u32);
 }

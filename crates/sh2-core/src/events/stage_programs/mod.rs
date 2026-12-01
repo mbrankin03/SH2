@@ -72,6 +72,8 @@ pub(crate) struct ProgTickOut {
     pub player_teleport: Option<([f32; 3], f32)>,
     pub event_move_target: Option<[f32; 3]>,
     pub camera_override: Option<super::CameraOverrideCommand>,
+    pub scripted_enemy_spawns: Vec<crate::campaign::ScriptedEnemySpawn>,
+    pub scripted_enemy_despawns: Vec<crate::campaign::ScriptedEnemyDespawn>,
     pub triggered_ending: Option<u8>,
     pub evaluated_main_ending: Option<MainEndingKind>,
 }

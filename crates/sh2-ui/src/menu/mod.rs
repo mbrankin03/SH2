@@ -6,10 +6,12 @@
 //!   Extra Riddle unlock logic (`sh2pc.exe` `0x0048aa20`).
 //! - [`state`]: [`TitleStateMachine`] (`Event/title.c` `0x001c0b00..0x001c4740`).
 //! - [`render`]: 4:3-scaled virtual 512×448 title, scenario, side-by-side difficulty, and credits rendering.
+//! - [`test_rooms`]: Test Rooms selection layout, hit-testing, and rendering (`SH2-215`).
 
 pub mod boot;
 pub mod render;
 pub mod state;
+pub mod test_rooms;
 pub mod types;
 
 pub use boot::{
@@ -18,12 +20,17 @@ pub use boot::{
 };
 pub use render::{
     draw_difficulty_selection, draw_pc_mouse_cursor, draw_pulsing_title_logo_for_bg,
-    draw_pulsing_title_logo_with_style, draw_scenario_selection, draw_test_rooms_screen,
-    draw_title_screen,
+    draw_pulsing_title_logo_with_style, draw_scenario_selection, draw_title_screen,
 };
 pub use state::{
     TitleStateMachine, ACTION_DIFFICULTY_ROWS, RIDDLE_DIFFICULTY_ROWS, TITLE_ATTRACT_TIMEOUT_SECS,
     TITLE_CONFIRM_BLINK_RAD_PER_30HZ, TITLE_FADE_DURATION_SECS, TITLE_IDLE_PULSE_RAD_PER_30HZ,
+};
+pub use test_rooms::{
+    centered_ps2_to_test_rooms_virtual, draw_test_rooms_screen, hit_test_test_rooms,
+    hit_test_test_rooms_virtual, test_rooms_header_next_rect, test_rooms_header_prev_rect,
+    test_rooms_row_rect, test_rooms_row_step_y, window_to_test_rooms_virtual, TestRoomsHitRect,
+    TestRoomsHitTarget, TEST_ROOMS_VIRTUAL_H, TEST_ROOMS_VIRTUAL_W,
 };
 pub use types::{
     resolve_effective_riddle, LaunchTarget, MainMenuOption, MenuNavAction, MenuSoundCue,

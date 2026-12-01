@@ -260,8 +260,9 @@ fn sh2_119_headless_visual_verification_rain_glass_and_4layer_lens_flare() {
         .map(|s| GpuRainSegment::from_segment(s, alpha))
         .collect();
 
-    // 1a. Vanilla PS2 mode (`enable_enhanced_rain = false`)
-    let vanilla_rain_u = RainUniforms::new(cam_pos, Vec3::Z, true, false);
+    // 1a. Vanilla PS2 mode (`enable_enhanced_rain = false`, exact 1-pixel GS LINE width)
+    let vanilla_rain_u =
+        RainUniforms::new_with_viewport(cam_pos, Vec3::Z, true, false, width as f32, height as f32);
     ctx.update_rain_particles(&vanilla_rain_u, &gpu_rain);
     let px_rain_vanilla = render_once(&ctx);
     maybe_save_png(
@@ -277,7 +278,8 @@ fn sh2_119_headless_visual_verification_rain_glass_and_4layer_lens_flare() {
     );
 
     // 1b. Enhanced SH2:EE mode (`enable_enhanced_rain = true`, 45-deg flashlight cone)
-    let sh2ee_rain_u = RainUniforms::new(cam_pos, Vec3::Z, true, true);
+    let sh2ee_rain_u =
+        RainUniforms::new_with_viewport(cam_pos, Vec3::Z, true, true, width as f32, height as f32);
     ctx.update_rain_particles(&sh2ee_rain_u, &gpu_rain);
     let px_rain_sh2ee = render_once(&ctx);
     maybe_save_png(

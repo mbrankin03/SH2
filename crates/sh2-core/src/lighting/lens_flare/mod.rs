@@ -1,185 +1,21 @@
 //! Full 1:1 4-layer PS2 Lens Flare projector (`Lens/lens_flare.c` `0x00187020..0x00187af0`,
 //! `Lens/kari_lf_draw.c` `0x00184710..0x00186fd0`).
-//!
-//! Uses the exact LUTs and sprite tables extracted from `SLUS_202.28` targeting
-//! `data/pic/effect/lens_flare.tbn2` (`128x128`):
-//! - 3-LUT target rate (`rate_tbl_2` `0x002b63c0`, `dist_tbl_7` `0x002b63d0`, `angle_tbl_7` `0x002b63f0`)
-//! - Layer 1: 3 core glow sprites (`UV[0]`, `UV[1]`, `128 - sqrt(z * 1.5)`)
-//! - Layer 2: 4 primary starburst rays (`0x002ae2a0`) + 12 twinkling secondary rays (`0x002ae2b0`)
-//! - Layer 3: 6 axis ghost sprites (`0x002ae1c0`, `0x002ae1e0`, `0x002ae200`, `0x002ae230`)
-//! - Layer 4: 2 final center overlays (`160 - sqrt(2 * z)` white + `10 px` purple `(64, 24, 94)`)
+
+pub mod tables;
 
 use crate::collision::{CollisionWorld, EyeRayMode};
 use glam::{Mat4, Vec2, Vec3, Vec4};
-use std::f32::consts::{FRAC_PI_2, FRAC_PI_3, PI};
+use std::f32::consts::FRAC_PI_3;
 
-/// Number of legacy 7-sprite halo entries (`0x0018519c`).
-pub const LENS_FLARE_SPRITE_COUNT: usize = 7;
-
-/// Total quads emitted by the full 4-layer PS2 lens flare when `rate > 0.001`:
-/// 3 (Layer 1) + 4 (Layer 2 primary) + 12 (Layer 2 secondary) + 6 (Layer 3 ghosts) + 2 (Layer 4) = 27.
-pub const LENS_FLARE_4LAYER_QUAD_COUNT: usize = 27;
-
-/// PS2 half-screen horizontal resolution (`512 / 2 = 256.0` px) for converting pixel offsets to NDC.
-pub const PS2_LENS_FLARE_HALF_WIDTH_PX: f32 = 256.0;
-
-/// PS2 half-screen vertical resolution (`448 / 2 = 224.0` px) used to normalize `0x002ae1e0`
-/// pixel radii into NDC half-heights.
-pub const PS2_LENS_FLARE_HALF_HEIGHT_PX: f32 = 224.0;
-
-/// PS2 NTSC pixel aspect multiplier (`512.0 / 448.0`) from `kari_lf_draw.c` (`0x00184bf0`).
-pub const PS2_LENS_FLARE_Y_ASPECT: f32 = 512.0 / 448.0;
-
-/// Minimum view-to-light angle (`1.3613569` rad = `78°`, `0x3fae40f1`) for `shLensFlareSetLightSeed`
-/// (`0x00187180` line 120) and `angle_tbl_7` (`0x00187500` line 177).
-pub const LENS_FLARE_ANGLE_MIN_RAD: f32 = 1.361_356_9;
-
-/// Maximum view-to-light angle (`2.9147` rad = `167°`, `0x403a8a72`) for `angle_tbl_7` (`0x00187500`).
-pub const LENS_FLARE_ANGLE_MAX_RAD: f32 = 2.914_7;
-
-/// Minimum distance (`204.8` mm, `0x434ccccd`) for `dist_tbl_7` (`0x00187500` line 175).
-pub const LENS_FLARE_DIST_MIN_MM: f32 = 204.8;
-
-/// Maximum distance (`3328.0` mm, `0x45500000`) for `dist_tbl_7` (`0x00187500` line 175).
-pub const LENS_FLARE_DIST_MAX_MM: f32 = 3328.0;
-
-/// Maximum target rate clamp (`2.0`) in `shLensFlareMakeEffectTargetRate` (`0x00187500` line 179).
-pub const LENS_FLARE_MAX_TARGET_RATE: f32 = 2.0;
-
-/// Brightness/time rate LUT (`rate_tbl_2` @ `SLUS_202.28` `0x002b63c0`).
-pub const LENS_FLARE_RATE_TBL: [f32; 2] = [0.0, 1.0];
-
-/// Distance attenuation LUT (`dist_tbl_7` @ `SLUS_202.28` `0x002b63d0`).
-pub const LENS_FLARE_DIST_TBL: [f32; 7] = [4.0, 1.3, 0.9, 0.7, 0.5, 0.35, 0.2];
-
-/// Angle attenuation LUT (`angle_tbl_7` @ `SLUS_202.28` `0x002b63f0`).
-pub const LENS_FLARE_ANGLE_TBL: [f32; 7] = [0.15, 0.2, 0.25, 0.3, 0.35, 0.5, 1.3];
-
-/// Exact 4 primary starburst ray base angles (`ang_dat_1030` @ `SLUS_202.28` `0x002ae2a0`).
-pub const LENS_FLARE_PRIMARY_RAY_ANGLES: [f32; 4] = [-PI, -FRAC_PI_2, 0.0, FRAC_PI_2];
-
-/// Exact 12 secondary twinkling starburst ray base angles (`ang_dat_1042` @ `SLUS_202.28` `0x002ae2b0`).
-pub const LENS_FLARE_SECONDARY_RAY_ANGLES: [f32; 12] = [
-    -2.932_153_2,
-    -2.268_928,
-    -FRAC_PI_3,
-    -0.872_664_6,
-    -0.261_799_4,
-    0.349_065_9,
-    0.698_131_7,
-    1.221_730_6,
-    2.129_301_8,
-    2.565_634_3,
-    2.879_793_4,
-    0.0,
-];
-
-/// Layer 3 ghost axis positions (`_969` @ `SLUS_202.28` `0x002ae1c0`).
-pub const LENS_FLARE_GHOST_POS: [f32; 6] = [0.4, 0.2, -0.3, -0.7, -1.4, -2.2];
-
-/// Layer 3 ghost radii in PS2 pixels (`_970` @ `SLUS_202.28` `0x002ae1e0`).
-pub const LENS_FLARE_GHOST_RADIUS_PX: [f32; 6] = [12.0, 10.0, 28.0, 20.0, 20.0, 58.0];
-
-/// Layer 3 ghost texture atlas indices (`_971` @ `SLUS_202.28` `0x002ae200`).
-pub const LENS_FLARE_GHOST_TEXIDX: [usize; 6] = [3, 2, 2, 3, 2, 3];
-
-/// Layer 3 ghost RGB tints (`_973` @ `SLUS_202.28` `0x002ae230`).
-pub const LENS_FLARE_GHOST_RGB_U8: [[u8; 3]; 6] = [
-    [72, 48, 72],
-    [40, 44, 44],
-    [40, 46, 40],
-    [36, 36, 36],
-    [40, 40, 32],
-    [64, 48, 40],
-];
-
-/// Exact atlas UV rectangles `[u_min, v_min, u_max, v_max]` from `_968` (`SLUS_202.28` `0x002ae0e0`)
-/// in `lens_flare.tbn2` (`128×128`):
-/// - `[0]`: core glow `(0.0, 0.0)..(0.5, 0.5)`
-/// - `[1]`: secondary glow `(0.5, 0.0)..(1.0, 0.5)`
-/// - `[2]`: ghost ring A `(0.25, 0.5)..(0.625, 1.0)`
-/// - `[3]`: ghost ring B `(0.625, 0.5)..(1.0, 1.0)`
-/// - `[4]`: starburst ray `(7/128, 71/128)..(0.25, 1.0)`
-pub const LENS_FLARE_ATLAS_UVS: [[f32; 4]; 5] = [
-    [0.0, 0.0, 0.5, 0.5],
-    [0.5, 0.0, 1.0, 0.5],
-    [0.25, 0.5, 0.625, 1.0],
-    [0.625, 0.5, 1.0, 1.0],
-    [7.0 / 128.0, 71.0 / 128.0, 0.25, 1.0],
-];
-
-/// Static UV rectangle, axis position, pixel radius, and RGB base tint for one of the 7 halo
-/// sprites in `lens_flare.tbn2` (`SLUS_202.28` `0x002ae0e0`, `0x002ae1c0`, `0x002ae1e0`, `0x002ae230`).
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct LensFlareSpriteSpec {
-    /// Minimum `(u, v)` in `lens_flare.tbn2` (`0x002ae0e0`).
-    pub uv_min: [f32; 2],
-    /// Maximum `(u, v)` in `lens_flare.tbn2` (`0x002ae0e0`).
-    pub uv_max: [f32; 2],
-    /// Base PS2 RGB tint (`0..255` from `0x002ae230`, normalized to `0.0..1.0`).
-    pub color_rgb: [f32; 3],
-    /// Axis multiplier from `SLUS_202.28` `0x002ae1c0` (`[0.4, 0.2, -0.3, -0.7, -1.4, -2.2, -2.5]`).
-    pub axis_t: f32,
-    /// Sprite radius in PS2 screen pixels from `SLUS_202.28` `0x002ae1e0` (`[12, 10, 28, 20, 20, 58, 50]`).
-    pub radius_px: f32,
-}
-
-/// Exact 7-sprite `lens_flare.tbn2` table extracted verbatim from `SLUS_202.28`:
-/// - UVs @ `0x002ae0e0` (7 × 32 bytes)
-/// - `axis_t` @ `0x002ae1c0` (`[0.4, 0.2, -0.3, -0.7, -1.4, -2.2, -2.5]`)
-/// - `radius_px` @ `0x002ae1e0` (`[12.0, 10.0, 28.0, 20.0, 20.0, 58.0, 50.0]`)
-/// - RGB @ `0x002ae230` (7 × 16 bytes)
-pub const LENS_FLARE_SPRITES: [LensFlareSpriteSpec; LENS_FLARE_SPRITE_COUNT] = [
-    LensFlareSpriteSpec {
-        uv_min: [0.0, 0.0],
-        uv_max: [0.5, 0.5],
-        color_rgb: [72.0 / 255.0, 48.0 / 255.0, 72.0 / 255.0],
-        axis_t: 0.4,
-        radius_px: 12.0,
-    },
-    LensFlareSpriteSpec {
-        uv_min: [0.5, 0.0],
-        uv_max: [1.0, 0.5],
-        color_rgb: [40.0 / 255.0, 44.0 / 255.0, 44.0 / 255.0],
-        axis_t: 0.2,
-        radius_px: 10.0,
-    },
-    LensFlareSpriteSpec {
-        uv_min: [0.25, 0.5],
-        uv_max: [0.625, 1.0],
-        color_rgb: [40.0 / 255.0, 46.0 / 255.0, 40.0 / 255.0],
-        axis_t: -0.3,
-        radius_px: 28.0,
-    },
-    LensFlareSpriteSpec {
-        uv_min: [0.625, 0.5],
-        uv_max: [1.0, 1.0],
-        color_rgb: [36.0 / 255.0, 36.0 / 255.0, 36.0 / 255.0],
-        axis_t: -0.7,
-        radius_px: 20.0,
-    },
-    LensFlareSpriteSpec {
-        uv_min: [7.0 / 128.0, 71.0 / 128.0],
-        uv_max: [0.25, 1.0],
-        color_rgb: [40.0 / 255.0, 40.0 / 255.0, 32.0 / 255.0],
-        axis_t: -1.4,
-        radius_px: 20.0,
-    },
-    LensFlareSpriteSpec {
-        uv_min: [7.0 / 128.0, 71.0 / 128.0],
-        uv_max: [0.25, 1.0],
-        color_rgb: [64.0 / 255.0, 48.0 / 255.0, 40.0 / 255.0],
-        axis_t: -2.2,
-        radius_px: 58.0,
-    },
-    LensFlareSpriteSpec {
-        uv_min: [0.0, 0.5],
-        uv_max: [0.25, 1.0],
-        color_rgb: [128.0 / 255.0, 128.0 / 255.0, 128.0 / 255.0],
-        axis_t: -2.5,
-        radius_px: 50.0,
-    },
-];
+pub use tables::{
+    LensFlareSpriteSpec, LENS_FLARE_4LAYER_QUAD_COUNT, LENS_FLARE_ANGLE_MAX_RAD,
+    LENS_FLARE_ANGLE_MIN_RAD, LENS_FLARE_ANGLE_TBL, LENS_FLARE_ATLAS_UVS, LENS_FLARE_DIST_MAX_MM,
+    LENS_FLARE_DIST_MIN_MM, LENS_FLARE_DIST_TBL, LENS_FLARE_GHOST_POS, LENS_FLARE_GHOST_RADIUS_PX,
+    LENS_FLARE_GHOST_RGB_U8, LENS_FLARE_GHOST_TEXIDX, LENS_FLARE_MAX_TARGET_RATE,
+    LENS_FLARE_PRIMARY_RAY_ANGLES, LENS_FLARE_RATE_TBL, LENS_FLARE_SECONDARY_RAY_ANGLES,
+    LENS_FLARE_SPRITES, LENS_FLARE_SPRITE_COUNT, PS2_LENS_FLARE_HALF_HEIGHT_PX,
+    PS2_LENS_FLARE_HALF_WIDTH_PX, PS2_LENS_FLARE_Y_ASPECT,
+};
 
 /// World-space street/tunnel light emitter that produces a lens flare.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -209,9 +45,6 @@ pub struct Ps2DirectionalLensFlareInput {
 }
 
 /// Evaluated screen-space flare quad ready for additive GPU rendering.
-///
-/// Supports both axis-aligned sprites (`corners_ndc` computed from `ndc_center ± ndc_half_size`)
-/// and arbitrary 4-corner rotated quads (Layer 2's 16 starburst rays in `kari_shLensFlareEffect_Draw`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LensFlareQuad {
     /// Center position in Normalized Device Coordinates (`-1..1`).
@@ -244,7 +77,6 @@ impl LensFlareQuad {
         Self {
             ndc_center,
             ndc_half_size,
-            // NDC +Y is up, texture V=0 is top -> top corners are cy + hh, bottom corners cy - hh
             corners_ndc: [
                 [cx - hw, cy + hh],
                 [cx + hw, cy + hh],
@@ -350,9 +182,6 @@ pub fn sh_lens_flare_make_screen_angle(light_pos_view: Vec3, light_dir_view: Vec
 
 /// Deterministic `.cld` raycast occlusion check replacing PS2 GS depth-buffer readback
 /// (`shLensFlareLightCenterIsVisible` `0x00187090`) with zero GPU pipeline stall.
-///
-/// Returns `true` when the line-of-sight segment from `cam_pos` to `light_pos` is unoccluded
-/// by `.cld` walls, floors, ceilings, or BG columns (`EyeRayMode::Thru`).
 #[must_use]
 pub fn is_lens_flare_center_visible(
     cam_pos: Vec3,
@@ -370,8 +199,6 @@ pub fn is_lens_flare_center_visible(
 /// Evaluates the full 1:1 4-layer PS2 lens flare (`kari_shLensFlareEffect_Draw` `0x00185140`,
 /// `shLensFlareDrawCommon` `0x00184bf0`) for a directional flashlight / spotlight emitter,
 /// writing up to [`LENS_FLARE_4LAYER_QUAD_COUNT`] (27) quads into `out`.
-///
-/// `smoothed_rate` is the output of `LensFlareSmoother::step_dt` (`0.0..=2.0`).
 #[allow(clippy::too_many_arguments)]
 pub fn evaluate_ps2_lens_flare_4layer_into(
     input: &Ps2DirectionalLensFlareInput,
@@ -418,7 +245,6 @@ pub fn evaluate_ps2_lens_flare_4layer_into(
     let view_z = pos_view.z.abs().max(1.0);
     let (roll_ang, view_ang) = sh_lens_flare_make_screen_angle(pos_view, dir_view);
 
-    // Convert PS2 pixel offsets to NDC respecting viewport aspect ratio (`512x448` -> NDC)
     let px_to_ndc_y = 1.0 / PS2_LENS_FLARE_HALF_HEIGHT_PX;
     let px_to_ndc_x = px_to_ndc_y / aspect;
     let tint = input.color;
@@ -432,7 +258,6 @@ pub fn evaluate_ps2_lens_flare_4layer_into(
         ]
     };
 
-    // Base core radius: `128.0 - sqrt(z * 1.5)` (`kari_shLensFlareEffect_Draw` line 431)
     let core_r_px = (128.0 - (view_z * 1.5).sqrt()).max(0.0);
     let (sin_roll, cos_roll) = roll_ang.sin_cos();
     let sin_view = view_ang.sin();
@@ -440,12 +265,12 @@ pub fn evaluate_ps2_lens_flare_4layer_into(
 
     // --- Layer 1: 3 Core Glow Sprites (`0x00185140` lines 441-552) ---
     if input.brightness_norm >= 0.002 {
-        // 1a. Outer warm core (`UV[0]`)
+        // 1a. Outer warm core (`UV[0]`, `oy1` scaled by `512/448` per lines 466, 470)
         let c1_scale = (smoothed_rate + 3.0) * 0.25;
         let c1_rgb = rgb_norm(c1_scale * 40.0, c1_scale * 40.0, c1_scale * 38.0);
         let r1 = core_r_px * (smoothed_rate + 2.0) * 0.25;
         let ox1 = sc_roll * 5.0 * px_to_ndc_x;
-        let oy1 = -(sin_view * sin_roll * 5.0) * px_to_ndc_y;
+        let oy1 = -(sin_view * sin_roll * 5.0 * PS2_LENS_FLARE_Y_ASPECT) * px_to_ndc_y;
         out.push(LensFlareQuad::axis_aligned(
             [ndc.x + ox1, ndc.y + oy1],
             [r1 * px_to_ndc_x, r1 * PS2_LENS_FLARE_Y_ASPECT * px_to_ndc_y],
@@ -463,11 +288,11 @@ pub fn evaluate_ps2_lens_flare_4layer_into(
             rgb_norm(32.0, 32.0, 32.0),
         ));
 
-        // 1c. Secondary directional glow (`UV[1]`)
+        // 1c. Secondary directional glow (`UV[1]`, `oy3` scaled by `512/448` per lines 542, 546)
         let c3_scale = (smoothed_rate * 2.0).min(1.0);
         let r3 = core_r_px * 0.5 * ((smoothed_rate + 3.0) * 0.25) * 2.0;
         let ox3 = sc_roll * 9.0 * px_to_ndc_x;
-        let oy3 = -(sin_view * sin_roll * 9.0) * px_to_ndc_y;
+        let oy3 = -(sin_view * sin_roll * 9.0 * PS2_LENS_FLARE_Y_ASPECT) * px_to_ndc_y;
         out.push(LensFlareQuad::axis_aligned(
             [ndc.x + ox3, ndc.y + oy3],
             [r3 * px_to_ndc_x, r3 * PS2_LENS_FLARE_Y_ASPECT * px_to_ndc_y],
@@ -484,7 +309,6 @@ pub fn evaluate_ps2_lens_flare_4layer_into(
     // --- Layer 2: 4 Primary + 12 Secondary Rotated Starburst Rays (`0x00185140` lines 553-668) ---
     let sx_px = (ndc.x + 1.0) * PS2_LENS_FLARE_HALF_WIDTH_PX;
     let sy_px = (1.0 - ndc.y) * PS2_LENS_FLARE_HALF_HEIGHT_PX;
-    // Local ray corners (`lines 554-561`): (-0.061*s, -0.03*s) .. (0.939*s, 0.97*s)
     let local_ray: [[f32; 2]; 4] = [
         [-core_r_px * 0.061, -core_r_px * 0.03],
         [core_r_px - core_r_px * 0.061, -core_r_px * 0.03],
@@ -499,7 +323,6 @@ pub fn evaluate_ps2_lens_flare_4layer_into(
         for (i, &[lx, ly]) in local_ray.iter().enumerate() {
             let rx = lx * c - ly * s;
             let ry = ly * c + lx * s;
-            // PS2 screen Y is down -> negate ry for NDC +Y up
             corners[i] = [
                 ndc.x + rx * px_to_ndc_x,
                 ndc.y - (ry * PS2_LENS_FLARE_Y_ASPECT) * px_to_ndc_y,
@@ -514,7 +337,6 @@ pub fn evaluate_ps2_lens_flare_4layer_into(
     };
 
     let base_ray_rot = -view_ang * 0.5 + (sx_px + sy_px) * 0.006_136 + FRAC_PI_3;
-    // 2a. 4 primary starburst rays (`ang_dat_1030` @ `0x002ae2a0`)
     let primary_col = rgb_norm(
         smoothed_rate * 28.0,
         smoothed_rate * 28.0,
@@ -524,7 +346,6 @@ pub fn evaluate_ps2_lens_flare_4layer_into(
         emit_ray(base_ray_rot + ang_off, primary_col, out);
     }
 
-    // 2b. 12 secondary twinkling starburst rays (`ang_dat_1042` @ `0x002ae2b0`)
     let twinkle_phase = view_z * 0.006_136 + (sx_px + sy_px) * 0.024_544;
     for &ang_off in &LENS_FLARE_SECONDARY_RAY_ANGLES {
         let a = base_ray_rot + ang_off;
@@ -559,7 +380,6 @@ pub fn evaluate_ps2_lens_flare_4layer_into(
     }
 
     // --- Layer 4: 2 Final Center Overlays (`0x00185140` lines 676-730) ---
-    // 4a. White center halo (`160 - sqrt(2 * z)`, RGB `rate * 32`)
     let r_overlay = (160.0 - (view_z * 2.0).sqrt()).max(0.0);
     out.push(LensFlareQuad::axis_aligned(
         [ndc.x, ndc.y],
@@ -576,7 +396,6 @@ pub fn evaluate_ps2_lens_flare_4layer_into(
         ),
     ));
 
-    // 4b. Purple center hotspot (`10.0 px`, `10 * 512/448`, RGB `rate * (64, 24, 94)`)
     out.push(LensFlareQuad::axis_aligned(
         [ndc.x, ndc.y],
         [
@@ -609,8 +428,6 @@ pub fn evaluate_ps2_lens_flare_4layer(
 
 /// Evaluates all visible [`LensFlareSource`] emitters against the active camera and writes
 /// 7 screen-space [`LensFlareQuad`]s per visible light into `out` (`shLensFlareExec` @ `0x00187af0`).
-///
-/// Reusing `out` across frames avoids per-frame heap allocations.
 pub fn evaluate_lens_flares_into(
     sources: &[LensFlareSource],
     view_proj: Mat4,
@@ -635,7 +452,6 @@ pub fn evaluate_lens_flares_into(
             continue;
         }
         let ndc = Vec2::new(clip.x / clip.w, clip.y / clip.w);
-        // Cull flares far outside the viewport (`shLensFlareLightCenterIsVisible` @ 0x00187090)
         if ndc.x.abs() > 1.25 || ndc.y.abs() > 1.25 {
             continue;
         }
@@ -719,7 +535,6 @@ mod tests {
 
     #[test]
     fn oresen_hokan_and_target_rate_match_slus_001873c0_and_00187500() {
-        // Boundary clamps on `dist_tbl_7` (`0x002b63d0`)
         assert!(
             (sh_lens_flare_oresen_hokan(100.0, 204.8, 3328.0, &LENS_FLARE_DIST_TBL) - 4.0).abs()
                 < 1e-6
@@ -728,15 +543,12 @@ mod tests {
             (sh_lens_flare_oresen_hokan(5000.0, 204.8, 3328.0, &LENS_FLARE_DIST_TBL) - 0.2).abs()
                 < 1e-6
         );
-        // Exact midpoint of first interval `[204.8, 725.3333]`: (4.0 + 1.3) * 0.5 = 2.65
         let mid_01 = 204.8 + (3328.0 - 204.8) / 12.0;
         assert!(
             (sh_lens_flare_oresen_hokan(mid_01, 204.8, 3328.0, &LENS_FLARE_DIST_TBL) - 2.65).abs()
                 < 1e-5
         );
-        // Target rate clamp at `2.0` (`4.0 * 1.3 * 1.0 = 5.2 -> 2.0`)
         assert!((sh_lens_flare_make_effect_target_rate(1.0, 204.8, 2.9147) - 2.0).abs() < 1e-6);
-        // Far & glancing: `0.2 * 0.15 * 1.0 = 0.03`
         assert!(
             (sh_lens_flare_make_effect_target_rate(1.0, 3328.0, 1.3613569) - 0.03).abs() < 1e-6
         );
@@ -754,12 +566,10 @@ mod tests {
         };
         let quads = evaluate_ps2_lens_flare_4layer(&input, view, proj, 16.0 / 9.0, 1.0);
         assert_eq!(quads.len(), LENS_FLARE_4LAYER_QUAD_COUNT);
-        // Layer 4 purple hotspot (last quad) has exact `(64, 24, 94) / 255` ratio
         let purple = quads.last().unwrap();
         assert!((purple.color_rgba[0] - 64.0 / 255.0).abs() < 1e-5);
         assert!((purple.color_rgba[1] - 24.0 / 255.0).abs() < 1e-5);
         assert!((purple.color_rgba[2] - 94.0 / 255.0).abs() < 1e-5);
-        // Deterministic `.cld` check without world returns visible
         assert!(is_lens_flare_center_visible(
             Vec3::ZERO,
             input.light_pos_world,

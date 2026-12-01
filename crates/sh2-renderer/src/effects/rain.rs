@@ -1,13 +1,14 @@
 //! PS2 Rain Streaks (`Effect/ef_rain.c`) & SH2:EE 4-Triangle Tapered Teardrop Pipeline
 //! (`Silent-Hill-2-Enhancements/Patches/RainParticles.cpp`) (`SH2-119`).
 //!
-//! - **Vanilla PS2 mode (`enable_enhanced_rain == false`):** renders thin vertical gradient streaks
-//!   (`efRainDropDrawLINE` `0x0022cce0`, top RGB `0x40`, bottom RGB `0x80`, PS2 spotlight/ambient alpha)
-//!   plus 4-line ground splash sprays (`efRainDropInitSpray` `0x0022ca80`).
+//! - **Vanilla PS2 mode (`enable_enhanced_rain == false`):** renders exact 1-pixel screen-space
+//!   vertical gradient streaks (matching PS2 GS `LINE` primitive `PRIM = 0x69` in
+//!   `efRainDropDrawLINE` `0x0022cce0`, top RGB `0x40`, bottom RGB `0x80`, PS2 spotlight/ambient
+//!   alpha) plus 4-line ground splash sprays (`efRainDropInitSpray` `0x0022ca80`).
 //! - **Enhanced SH2:EE mode (`enable_enhanced_rain == true`):** renders falling raindrops using the
 //!   exact 6-vertex, 4-triangle tapered teardrop mesh from `RainParticles.cpp` (`halfWidth = 1.0`,
 //!   `halfHeight = 50.0` mm) with `45°` (`cos(45°) = 0.70710677`) flashlight cone illumination in the
-//!   vertex shader, while ground splash sprays continue to render as thin streaks.
+//!   vertex shader, while ground splash sprays continue to render as 1-pixel streaks.
 
 use bytemuck::{Pod, Zeroable};
 use glam::Vec3;
@@ -20,7 +21,13 @@ use sh2_core::effects::{
 /// Accommodates `MAX_RAIN_DROPS (240) * 4 = 960` worst-case splash rays.
 pub const MAX_GPU_RAIN_SEGMENTS: usize = 1024;
 
-/// Uniform parameters for [`RainParticlePipeline`] (`48` bytes, 16-byte aligned).
+/// Default PS2 NTSC framebuffer width (`512.0` px) for 1-pixel GS `LINE` (`PRIM = 0x69`) projection.
+pub const PS2_RAIN_DEFAULT_VIEWPORT_W: f32 = 512.0;
+
+/// Default PS2 NTSC framebuffer height (`448.0` px) for 1-pixel GS `LINE` (`PRIM = 0x69`) projection.
+pub const PS2_RAIN_DEFAULT_VIEWPORT_H: f32 = 448.0;
+
+/// Uniform parameters for [`RainParticlePipeline`] (`64` bytes, 16-byte aligned).
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Pod, Zeroable)]
 pub struct RainUniforms {
@@ -29,27 +36,41 @@ pub struct RainUniforms {
     pub james_pos_flash_active: [f32; 4],
     /// Normalized horizontal flashlight direction `(dx, 0, dz)` + `w = enhanced_mode` (`1.0` SH2:EE, `0.0` PS2).
     pub flash_dir_mode: [f32; 4],
-    /// `[half_width_mm (1.0), half_height_mm (50.0), cos_45 (0.70710677), vanilla_half_width_mm (1.5)]`.
+    /// `[half_width_mm (1.0), half_height_mm (50.0), cos_45 (0.70710677), 0.0]` (`RainParticles.cpp`).
     pub params: [f32; 4],
+    /// `[viewport_w_px, viewport_h_px, 1.0 / viewport_w_px, 1.0 / viewport_h_px]` for exact
+    /// 1-pixel screen-space GS `LINE` (`PRIM = 0x69`, `efRainDropDrawLINE` `0x0022cce0`) width.
+    pub viewport_px: [f32; 4],
 }
 
 impl Default for RainUniforms {
     fn default() -> Self {
-        Self::new(Vec3::ZERO, Vec3::Z, false, false)
+        Self::new_with_viewport(
+            Vec3::ZERO,
+            Vec3::Z,
+            false,
+            false,
+            PS2_RAIN_DEFAULT_VIEWPORT_W,
+            PS2_RAIN_DEFAULT_VIEWPORT_H,
+        )
     }
 }
 
 impl RainUniforms {
-    /// Builds [`RainUniforms`] from James's world position, flashlight direction/state, and
-    /// `VideoOptions::enable_enhanced_rain`.
+    /// Builds [`RainUniforms`] with explicit framebuffer dimensions `(viewport_w_px, viewport_h_px)`
+    /// for exact 1-pixel GS `LINE` (`PRIM = 0x69`) width in Vanilla PS2 mode.
     #[must_use]
-    pub fn new(
+    pub fn new_with_viewport(
         james_pos: Vec3,
         flashlight_dir: Vec3,
         flashlight_active: bool,
         enable_enhanced_rain: bool,
+        viewport_w_px: f32,
+        viewport_h_px: f32,
     ) -> Self {
         let dir_xz = Vec3::new(flashlight_dir.x, 0.0, flashlight_dir.z).normalize_or_zero();
+        let vw = viewport_w_px.max(1.0);
+        let vh = viewport_h_px.max(1.0);
         Self {
             james_pos_flash_active: [
                 james_pos.x,
@@ -67,9 +88,28 @@ impl RainUniforms {
                 RAIN_SH2EE_HALF_WIDTH_MM,
                 RAIN_SH2EE_HALF_HEIGHT_MM,
                 RAIN_SH2EE_FLASHLIGHT_COS_45,
-                1.5,
+                0.0,
             ],
+            viewport_px: [vw, vh, 1.0 / vw, 1.0 / vh],
         }
+    }
+
+    /// Convenience constructor using PS2 NTSC `512×448` default viewport dimensions.
+    #[must_use]
+    pub fn new(
+        james_pos: Vec3,
+        flashlight_dir: Vec3,
+        flashlight_active: bool,
+        enable_enhanced_rain: bool,
+    ) -> Self {
+        Self::new_with_viewport(
+            james_pos,
+            flashlight_dir,
+            flashlight_active,
+            enable_enhanced_rain,
+            PS2_RAIN_DEFAULT_VIEWPORT_W,
+            PS2_RAIN_DEFAULT_VIEWPORT_H,
+        )
     }
 }
 
@@ -116,8 +156,9 @@ pub struct RainParticlePipeline {
 }
 
 impl RainParticlePipeline {
-    /// WGSL shader implementing both Vanilla PS2 gradient streaks (`efRainDropDrawLINE` `0x0022cce0`)
-    /// and SH2:EE 4-triangle tapered teardrops + `45°` flashlight cone (`RainParticles.cpp`).
+    /// WGSL shader implementing both Vanilla PS2 1-pixel gradient streaks (`efRainDropDrawLINE`
+    /// `0x0022cce0`, GS `PRIM = 0x69`) and SH2:EE 4-triangle tapered teardrops + `45°` flashlight
+    /// cone (`RainParticles.cpp`).
     pub const WGSL_SHADER: &'static str = r#"
 struct CameraUniforms {
     view_proj: mat4x4<f32>,
@@ -130,6 +171,7 @@ struct RainUniforms {
     james_pos_flash_active: vec4<f32>,
     flash_dir_mode: vec4<f32>,
     params: vec4<f32>,
+    viewport_px: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> camera: CameraUniforms;
@@ -164,7 +206,7 @@ fn vs_main(@builtin(vertex_index) vid: u32, inst: InstanceInput) -> VertexOutput
 
     let enhanced_teardrop = (rain.flash_dir_mode.w > 0.5) && !is_spray;
 
-    var world_pos = center;
+    var out: VertexOutput;
     var v_rgb = bot_rgb;
     var v_alpha = base_alpha;
 
@@ -186,7 +228,7 @@ fn vs_main(@builtin(vertex_index) vid: u32, inst: InstanceInput) -> VertexOutput
         );
         let off = offsets[vid];
         let world_up = vec3<f32>(0.0, -1.0, 0.0);
-        world_pos = center
+        let world_pos = center
             + cam_right * (off.x * rain.params.x)
             + world_up * (off.y * rain.params.y);
         v_rgb = mix(bot_rgb, top_rgb, is_top[vid]);
@@ -203,31 +245,41 @@ fn vs_main(@builtin(vertex_index) vid: u32, inst: InstanceInput) -> VertexOutput
         let in_cone = select(0.0, 1.0, cone_dot >= rain.params.z);
         let lit_alpha = in_cone * rain.james_pos_flash_active.w;
         v_alpha = max(base_alpha, lit_alpha);
+        out.clip_position = camera.view_proj * vec4<f32>(world_pos, 1.0);
     } else {
-        // Vanilla PS2 gradient streak (`efRainDropDrawLINE` 0x0022cce0) or 4-line ground spray:
-        // First 6 vertices form a thin camera-facing ribbon along start -> end; remaining 6 degenerate.
+        // Vanilla PS2 1-pixel gradient streak (`efRainDropDrawLINE` 0x0022cce0, GS PRIM=0x69)
+        // or 4-line ground splash spray (`efRainDropInitSpray` 0x0022ca80).
         if (vid < 6u) {
-            let seg_dir = end_pos - start_pos;
-            let seg_len = length(seg_dir);
-            let tangent = select(vec3<f32>(0.0, 1.0, 0.0), seg_dir / seg_len, seg_len > 1e-4);
-            let raw_side = cross(tangent, to_cam);
-            let side_len = length(raw_side);
-            let side = select(cam_right, raw_side / side_len, side_len > 1e-4);
-            let hw = rain.params.w;
+            let clip_a = camera.view_proj * vec4<f32>(start_pos, 1.0);
+            let clip_b = camera.view_proj * vec4<f32>(end_pos, 1.0);
+            let ndc_a = clip_a.xy / max(abs(clip_a.w), 1e-4);
+            let ndc_b = clip_b.xy / max(abs(clip_b.w), 1e-4);
+            let screen_dir = (ndc_b - ndc_a) * rain.viewport_px.xy;
+            let s_len = length(screen_dir);
+            let perp_px = select(
+                vec2<f32>(1.0, 0.0),
+                vec2<f32>(-screen_dir.y, screen_dir.x) / s_len,
+                s_len > 1e-4,
+            );
+            // Exact 1-pixel total width -> ±1.0 in NDC*viewport = ±(1.0 / viewport) in NDC (0.5 px each side * 2 NDC/viewport)
+            let half_ndc = perp_px * rain.viewport_px.zw;
 
             var side_sign = array<f32, 6>(-1.0, 1.0, 1.0, -1.0, 1.0, -1.0);
             var end_t = array<f32, 6>(0.0, 0.0, 1.0, 0.0, 1.0, 1.0);
             let t = end_t[vid];
-            world_pos = mix(start_pos, end_pos, t) + side * (side_sign[vid] * hw);
+            var clip_pos = mix(clip_a, clip_b, t);
+            clip_pos = vec4<f32>(
+                clip_pos.xy + half_ndc * (side_sign[vid] * clip_pos.w),
+                clip_pos.zw,
+            );
+            out.clip_position = clip_pos;
             v_rgb = mix(top_rgb, bot_rgb, t);
         } else {
-            world_pos = start_pos;
+            out.clip_position = vec4<f32>(0.0, 0.0, 2.0, 1.0);
             v_alpha = 0.0;
         }
     }
 
-    var out: VertexOutput;
-    out.clip_position = camera.view_proj * vec4<f32>(world_pos, 1.0);
     out.color = vec4<f32>(v_rgb, v_alpha);
     return out;
 }
@@ -354,7 +406,7 @@ mod tests {
 
     #[test]
     fn rain_uniforms_and_instance_layouts_are_16_byte_aligned() {
-        assert_eq!(std::mem::size_of::<RainUniforms>(), 48);
+        assert_eq!(std::mem::size_of::<RainUniforms>(), 64);
         assert_eq!(std::mem::size_of::<GpuRainSegment>(), 48);
     }
 

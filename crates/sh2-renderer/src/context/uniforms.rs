@@ -494,6 +494,14 @@ impl RenderContext {
         }
     }
 
+    /// Removes only `slot` from the active alpha-blended [`effects::BillboardFxPipeline`] draw
+    /// list without clobbering other active `.tbn2` slots (e.g. smoke/water/fire).
+    pub fn clear_billboard_fx_alpha_slot(&self, slot: effects::FxTextureSlot) {
+        if let Ok(mut guard) = self.billboard_fx_batches.lock() {
+            guard.alpha.retain(|r| r.slot != slot);
+        }
+    }
+
     /// Uploads per-frame rain uniforms (Vanilla PS2 vs SH2:EE teardrop mode, James position &
     /// flashlight direction) and rain streak/splash instances for [`effects::RainParticlePipeline`]
     /// (`SH2-119`).

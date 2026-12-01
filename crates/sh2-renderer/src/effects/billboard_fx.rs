@@ -199,18 +199,20 @@ impl GpuFxQuad {
         let up = rot * local_y;
         let world_normal = (rot * g.shape.local_normal()).normalize_or_zero();
         let rgba = eval_glass_piece_rgba(light_dir, view_dir, world_normal);
-        // `SpecularRGBA_Calculator`: base `(0,0,0,128)` + spec `(128,128,128,128)` in PS2 `0..128`
-        // (brightening texture modulate from dark translucent glass to bright specular flash).
-        let base_vis = 0.35;
-        let spec_add = (rgba[0] / 128.0).clamp(0.0, 1.0);
-        let rgb = (base_vis + spec_add * 0.65).clamp(0.0, 1.0);
-        let alpha = (rgba[3] / 256.0).clamp(0.5, 1.0);
+        // `HH_Class_Prefix_GlassPiece_00` (`0x00259220`) binds `TEX0` via `sh2gfw_Get_RegTEX0(..., 1)`
+        // (`0x0026b000`, `TFX=0 MODULATE`, `TCC=1 RGBA`) and `ALPHA_1 = 0x8000000044` (standard alpha).
+        // Under PS2 GS `MODULATE` (`(T * F) >> 7`), neutral-white is `128.0` (`0x80`).
         Self {
             pos_mode: [g.pos.x, g.pos.y, g.pos.z, 1.0],
             basis_x: [right.x, right.y, right.z, 0.0],
             basis_y: [up.x, up.y, up.z, 0.0],
             uv_rect: g.uv_rect,
-            color_alpha: [rgb, rgb, (rgb * 1.05).min(1.0), alpha],
+            color_alpha: [
+                (rgba[0] / 128.0).clamp(0.0, 1.0),
+                (rgba[1] / 128.0).clamp(0.0, 1.0),
+                (rgba[2] / 128.0).clamp(0.0, 1.0),
+                (rgba[3] / 128.0).clamp(0.0, 1.0),
+            ],
         }
     }
 
@@ -221,7 +223,8 @@ impl GpuFxQuad {
     }
 
     /// Converts a [`BrokenGlassParticle`] (`Effect/ef_broken_glass.c` `0x0013a8f0..0x0013bc80`)
-    /// into a tumbling 3D shard quad (`glas03.tbn2`) shaded by `CalcLightParam` (`0x0013bac0`).
+    /// into a tumbling 3D shard quad (`glas03.tbn2`) shaded by `CalcLightParam` (`0x0013bac0`,
+    /// PS2 GS `MODULATE` neutral-white `0x80 = 128.0`).
     #[must_use]
     pub fn from_broken_glass_particle(p: &BrokenGlassParticle, dir_angle: Vec3) -> Self {
         let dir_rot = Mat3::from_rotation_y(dir_angle.y) * Mat3::from_rotation_x(dir_angle.x);
@@ -231,17 +234,17 @@ impl GpuFxQuad {
         let rot = dir_rot * shard_rot;
         let half_w = 0.5 * ((p.local_corners[1][0] - p.local_corners[0][0]).abs());
         let half_h = 0.5 * ((p.local_corners[2][1] - p.local_corners[0][1]).abs());
-        let right = rot * Vec3::new(half_w.max(2.0), 0.0, 0.0);
-        let up = rot * Vec3::new(0.0, half_h.max(2.0), 0.0);
+        let right = rot * Vec3::new(half_w, 0.0, 0.0);
+        let up = rot * Vec3::new(0.0, half_h, 0.0);
         Self {
             pos_mode: [p.world_pos.x, p.world_pos.y, p.world_pos.z, 1.0],
             basis_x: [right.x, right.y, right.z, 0.0],
             basis_y: [up.x, up.y, up.z, 0.0],
             uv_rect: p.uv_rect,
             color_alpha: [
-                f32::from(p.rgba_u8[0]) / 255.0,
-                f32::from(p.rgba_u8[1]) / 255.0,
-                f32::from(p.rgba_u8[2]) / 255.0,
+                (f32::from(p.rgba_u8[0]) / 128.0).clamp(0.0, 1.0),
+                (f32::from(p.rgba_u8[1]) / 128.0).clamp(0.0, 1.0),
+                (f32::from(p.rgba_u8[2]) / 128.0).clamp(0.0, 1.0),
                 (f32::from(p.rgba_u8[3]) / 128.0).clamp(0.0, 1.0),
             ],
         }

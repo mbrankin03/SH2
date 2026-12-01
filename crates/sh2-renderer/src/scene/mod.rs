@@ -215,9 +215,15 @@ impl RenderContext {
 
         // Snapshot the active `.map` `geo_id` visibility filter and main-camera frustum once per frame.
         let vis_filter = self.map_visibility_filter();
-        let main_frustum = self.last_camera_uniforms.lock().ok().and_then(|cam| {
-            Frustum::from_view_proj(glam::Mat4::from_cols_array_2d(&cam.view_proj))
-        });
+        let main_view_proj = self
+            .last_camera_uniforms
+            .lock()
+            .ok()
+            .map(|cam| glam::Mat4::from_cols_array_2d(&cam.view_proj));
+        let main_frustum = main_view_proj.and_then(Frustum::from_view_proj);
+        if let Some(ref vp) = main_view_proj {
+            self.prepare_skeletal_transparent_sort(skeletal_meshes, vp);
+        }
 
         // 0. Spotlight Shadow Depth Passes:
         //    0a. 512x512 volumetric god-ray occlusion shadow map (`SH2-32`)

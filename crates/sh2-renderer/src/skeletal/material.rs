@@ -458,9 +458,10 @@ mod tests {
             assert!(!(in_core && in_fringe));
         }
 
-        // Verify WGSL shader uses the exact PS2 alpha-test constants rather than uncited `0.90`.
+        // Verify WGSL shader uses the exact PS2 alpha-test constant (`alpha_u8 > 0`, `SH2-206`)
+        // without the obsolete `254.5 / 255.0` core/fringe split or uncited `0.90`.
         assert!(super::super::shader::WGSL_SKINNING_SHADER.contains("PS2_ALPHA_TEST_THRESHOLD"));
-        assert!(super::super::shader::WGSL_SKINNING_SHADER.contains("PS2_ALPHA_OPAQUE_THRESHOLD"));
+        assert!(!super::super::shader::WGSL_SKINNING_SHADER.contains("PS2_ALPHA_OPAQUE_THRESHOLD"));
         assert!(!super::super::shader::WGSL_SKINNING_SHADER.contains("tex_color.a < 0.90"));
         assert!(!super::super::shader::WGSL_SKINNING_SHADER.contains("tex_color.a >= 0.90"));
     }

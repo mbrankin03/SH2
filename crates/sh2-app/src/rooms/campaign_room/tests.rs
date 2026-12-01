@@ -2753,3 +2753,77 @@ fn test_sh2_210_paper_map_close_restores_active_gameplay_phase() {
         CampaignPhase::OverlayMenu(OverlayMenuKind::Inventory)
     );
 }
+
+/// Layer 3 regression test (`SH2-210`): when `open_map_direct` rejects (`TooDark` / `NoMapOwned`)
+/// while `orch.phase == CampaignPhase::OverlayMenu(OverlayMenuKind::Map)`,
+/// `restore_gameplay_phase_on_map_reject` restores [`CampaignPhase::ActiveGameplay`] without
+/// starting a fade-in (since no map overlay ever opened) and preserves unrelated overlay phases.
+#[test]
+fn test_sh2_210_map_open_reject_restores_active_gameplay_phase() {
+    use crate::ingame_menus::restore_gameplay_phase_on_map_reject;
+    use sh2_core::campaign::{CampaignOrchestrator, CampaignPhase, OverlayMenuKind};
+    use sh2_core::config::OutdoorStreamingMode;
+
+    let mut orch = CampaignOrchestrator::from_saved_stage(
+        5,
+        None,
+        [0.0, 0.0, 0.0],
+        0.0,
+        OutdoorStreamingMode::ClassicPs2LoadBg2x2,
+        false,
+    );
+    // Clear initial stage-entry fade so we can assert reject does not trigger a fade-in.
+    orch.fade = sh2_core::campaign::ScreenFadeState::new_clear();
+    orch.phase = CampaignPhase::OverlayMenu(OverlayMenuKind::Map);
+    restore_gameplay_phase_on_map_reject(&mut orch);
+    assert_eq!(orch.phase, CampaignPhase::ActiveGameplay);
+    assert!(
+        orch.fade.black_alpha() < 0.01,
+        "rejected Map open must not trigger a black fade-in (got alpha={})",
+        orch.fade.black_alpha()
+    );
+
+    // Unrelated overlay phases (e.g. Inventory) must not be clobbered.
+    orch.phase = CampaignPhase::OverlayMenu(OverlayMenuKind::Inventory);
+    restore_gameplay_phase_on_map_reject(&mut orch);
+    assert_eq!(
+        orch.phase,
+        CampaignPhase::OverlayMenu(OverlayMenuKind::Inventory)
+    );
+}
+
+/// Layer 3 regression test (`SH2-210`): closing a directly-opened Memo Reader
+/// (`CampaignPhase::OverlayMenu(OverlayMenuKind::Memo)`) restores [`CampaignPhase::ActiveGameplay`]
+/// and starts the return-to-gameplay fade-in, while leaving unrelated overlay phases untouched.
+#[test]
+fn test_sh2_210_direct_memo_close_restores_active_gameplay_phase() {
+    use crate::ingame_menus::restore_gameplay_phase_on_memo_close;
+    use sh2_core::campaign::{CampaignOrchestrator, CampaignPhase, OverlayMenuKind};
+    use sh2_core::config::OutdoorStreamingMode;
+
+    let mut orch = CampaignOrchestrator::from_saved_stage(
+        5,
+        None,
+        [0.0, 0.0, 0.0],
+        0.0,
+        OutdoorStreamingMode::ClassicPs2LoadBg2x2,
+        false,
+    );
+    orch.fade = sh2_core::campaign::ScreenFadeState::new_clear();
+    orch.phase = CampaignPhase::OverlayMenu(OverlayMenuKind::Memo);
+    restore_gameplay_phase_on_memo_close(&mut orch);
+    assert_eq!(orch.phase, CampaignPhase::ActiveGameplay);
+    assert!(
+        orch.fade.black_alpha() > 0.9,
+        "closing a directly-opened Memo must initiate fade-in from black (got alpha={})",
+        orch.fade.black_alpha()
+    );
+
+    // Unrelated overlay phases (e.g. Inventory) must not be clobbered.
+    orch.phase = CampaignPhase::OverlayMenu(OverlayMenuKind::Inventory);
+    restore_gameplay_phase_on_memo_close(&mut orch);
+    assert_eq!(
+        orch.phase,
+        CampaignPhase::OverlayMenu(OverlayMenuKind::Inventory)
+    );
+}

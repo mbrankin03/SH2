@@ -174,7 +174,7 @@ pub(crate) fn apply_inventory_action(state: &mut AppState, action: InventoryActi
             }
         }
         InventoryAction::OpenMap => open_map_direct(state, true),
-        InventoryAction::OpenMemo => open_memo_reader(state),
+        InventoryAction::OpenMemo => open_memo_reader(state, true),
         InventoryAction::OpenOptions => {
             state.ingame_menus.inventory.close();
             let fresh_devices = sh2_audio::AudioEngine::enumerate_output_devices();

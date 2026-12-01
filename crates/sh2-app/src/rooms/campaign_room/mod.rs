@@ -772,7 +772,7 @@ impl RoomController for CampaignRoomController {
             }
             Some(CampaignPhase::OverlayMenu(OverlayMenuKind::Memo)) => {
                 if !state.ingame_menus.memo_reader.is_open {
-                    crate::ingame_menus::open_memo_reader(state);
+                    crate::ingame_menus::open_memo_reader(state, false);
                 }
             }
             Some(CampaignPhase::EndingCredits {

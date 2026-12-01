@@ -1,12 +1,13 @@
 //! Mouse hit-testing and scroll wheel input for [`SaveLoadScreen`].
 
+use super::canvas::McCanvas;
 use super::state::{SaveLoadAction, SaveLoadScreen, SaveLoadStep, YesNoChoice, MC_VISIBLE_ROWS};
 use crate::menu::MenuNavAction;
 
 impl SaveLoadScreen {
-    /// Maps full-viewport window pixel coordinates `(mouse_x, mouse_y)` into the `512 × 448`
-    /// top-left coordinate space used by [`super::render::draw_save_load_screen`]
-    /// (`Ps2Canvas::from_viewport`).
+    /// Maps full-viewport window pixel coordinates `(mouse_x, mouse_y)` into the `512 × 512`
+    /// coordinate space used by `MC/mc_menu.c` and [`super::render::draw_save_load_screen`]
+    /// by inverting [`McCanvas::from_viewport_f32`].
     fn window_to_save_load_virtual(
         mouse_x: f32,
         mouse_y: f32,
@@ -16,12 +17,13 @@ impl SaveLoadScreen {
         if win_w <= 0.0 || win_h <= 0.0 {
             return None;
         }
-        let vx = mouse_x * 512.0 / win_w;
-        let vy = mouse_y * 480.0 / win_h - 16.0;
-        Some((vx, vy))
+        let canvas = McCanvas::from_viewport_f32(win_w, win_h);
+        Some(canvas.window_to_virtual(mouse_x, mouse_y))
     }
 
     fn hit_test_visible_row(&self, vx: f32, vy: f32) -> Option<usize> {
+        // Exact `mcDrawSlot` (`SLUS_202.28` `0x00245e30`, `MC/mc_menu.c:1392, 1441-1446`):
+        // `x = 0x24 (36)..0x1dc (476)`, `y = 0x96 (150) + vis * 0x28 (40)`, height `0x27 (39)` px.
         if !(36.0..=476.0).contains(&vx) {
             return None;
         }
@@ -31,8 +33,6 @@ impl SaveLoadScreen {
             if row_idx >= total_rows {
                 break;
             }
-            // Exact `mcDrawSlot` (`SLUS_202.28` `0x00245e30`, `MC/mc_menu.c:1392, 1441-1446`):
-            // `y = 0x96 (150) + vis * 0x28 (40)`, height `0x7bd - 0x796 = 39` px.
             let y0 = 150.0 + (vis as f32) * 40.0;
             if vy >= y0 && vy <= y0 + 39.0 {
                 return Some(row_idx);
@@ -41,13 +41,21 @@ impl SaveLoadScreen {
         None
     }
 
-    fn hit_test_yes_no(vx: f32, vy: f32) -> Option<YesNoChoice> {
-        if !(432.0..=472.0).contains(&vy) {
+    /// Hit-tests the `80 × 32` Yes/No selection boxes from `mcDrawStatus` (`0x00246c30:1753-1779`)
+    /// / `sh2pc.exe` `FUN_00450e70` (`Yes` centered at `200`, `No` centered at `312`;
+    /// `yes_no_y = 458` (`0x1ca`) for `ConfirmDelete`, `448` (`0x1c0`) for `ConfirmOverwrite`).
+    fn hit_test_yes_no(&self, vx: f32, vy: f32) -> Option<YesNoChoice> {
+        let yes_no_y = if self.step == SaveLoadStep::ConfirmDelete {
+            458.0
+        } else {
+            448.0
+        };
+        if !(yes_no_y - 14.0..=yes_no_y + 18.0).contains(&vy) {
             return None;
         }
-        if (156.0..=244.0).contains(&vx) {
+        if (160.0..=240.0).contains(&vx) {
             Some(YesNoChoice::Yes)
-        } else if (268.0..=356.0).contains(&vx) {
+        } else if (272.0..=352.0).contains(&vx) {
             Some(YesNoChoice::No)
         } else {
             None
@@ -77,7 +85,7 @@ impl SaveLoadScreen {
                 false
             }
             SaveLoadStep::ConfirmOverwrite | SaveLoadStep::ConfirmDelete => {
-                if let Some(choice) = Self::hit_test_yes_no(vx, vy) {
+                if let Some(choice) = self.hit_test_yes_no(vx, vy) {
                     if choice != self.yes_no {
                         self.yes_no = choice;
                         return true;
@@ -104,13 +112,14 @@ impl SaveLoadScreen {
         };
         match self.step {
             SaveLoadStep::SelectSlot => {
-                // Memory Card 1 (`x=0x8b=139`) / Memory Card 2 (`x=0x175=373`) tabs at `y=68`
-                if !self.config.unlimited_slots && (54.0..=94.0).contains(&vy) {
-                    if (56.0..=222.0).contains(&vx) && self.active_card != 0 {
+                // `mcDrawFrame` (`0x00245770`): tabs span `y = 60..100` (`0x3c..0x64`),
+                // Card 1 `x = 21..256` (label at `139`), Card 2 `x = 256..491` (label at `373`).
+                if !self.config.unlimited_slots && (60.0..=100.0).contains(&vy) {
+                    if (21.0..=256.0).contains(&vx) && self.active_card != 0 {
                         self.switch_card(0);
                         return (true, SaveLoadAction::None);
                     }
-                    if (290.0..=456.0).contains(&vx) && self.active_card != 1 {
+                    if (256.0..=491.0).contains(&vx) && self.active_card != 1 {
                         self.switch_card(1);
                         return (true, SaveLoadAction::None);
                     }
@@ -122,7 +131,7 @@ impl SaveLoadScreen {
                 (false, SaveLoadAction::None)
             }
             SaveLoadStep::ConfirmOverwrite | SaveLoadStep::ConfirmDelete => {
-                if let Some(choice) = Self::hit_test_yes_no(vx, vy) {
+                if let Some(choice) = self.hit_test_yes_no(vx, vy) {
                     self.yes_no = choice;
                     return (true, self.handle_nav(MenuNavAction::Confirm));
                 }
@@ -155,6 +164,7 @@ impl SaveLoadScreen {
 
 #[cfg(test)]
 mod tests {
+    use super::super::canvas::McCanvas;
     use super::super::state::*;
     use sh2_core::campaign::{
         CampaignSaveSnapshot, SaveSlotEntry, SaveSlotKind, SAVE_FORMAT_VERSION,
@@ -164,7 +174,8 @@ mod tests {
     use sh2_core::scenario::ScenarioKind;
 
     fn sl_virtual_to_win(vx: f32, vy: f32, win_w: f32, win_h: f32) -> (f32, f32) {
-        (vx * win_w / 512.0, (vy + 16.0) * win_h / 480.0)
+        let c = McCanvas::from_viewport_f32(win_w, win_h);
+        (c.x(vx), c.y(vy))
     }
 
     fn sample_slot(card_index: usize, file_index: usize) -> SaveSlotEntry {
@@ -199,81 +210,96 @@ mod tests {
     }
 
     #[test]
-    fn test_save_load_mouse_move_click_tabs_yes_no_and_wheel() {
-        let cfg = SaveLoadConfig {
-            unlimited_slots: false,
-            ..SaveLoadConfig::default()
-        };
-        let mut screen = SaveLoadScreen::new(
-            SaveLoadMode::Save,
-            ScenarioKind::LetterFromSilentHeaven,
-            cfg,
-        );
-        screen.set_slots(vec![
-            sample_slot(0, 0),
-            sample_slot(0, 1),
-            sample_slot(0, 2),
-        ]);
+    fn test_save_load_mouse_move_click_tabs_yes_no_and_wheel_all_resolutions() {
+        let resolutions = [
+            (640.0, 480.0),
+            (1280.0, 720.0),
+            (1920.0, 1080.0),
+            (3840.0, 2160.0),
+            (1920.0, 1200.0),
+            (2560.0, 1080.0),
+            (720.0, 1280.0),
+        ];
 
-        // Widescreen (1920x1080): hover visible row 2 (slot 1, since row 0 is "New Save" in Save mode)
-        let row2_vy = 148.0 + 2.0 * 38.0 + 14.0;
-        let (rx, ry) = sl_virtual_to_win(256.0, row2_vy, 1920.0, 1080.0);
-        assert!(screen.handle_mouse_move(rx, ry, 1920.0, 1080.0));
-        assert_eq!(screen.cursor_row, 2);
+        for &(win_w, win_h) in &resolutions {
+            let cfg = SaveLoadConfig {
+                unlimited_slots: false,
+                ..SaveLoadConfig::default()
+            };
+            let mut screen = SaveLoadScreen::new(
+                SaveLoadMode::Save,
+                ScenarioKind::LetterFromSilentHeaven,
+                cfg,
+            );
+            screen.set_slots(vec![
+                sample_slot(0, 0),
+                sample_slot(0, 1),
+                sample_slot(0, 2),
+            ]);
 
-        // Mouse wheel scrolls down and up cleanly
-        assert!(screen.handle_mouse_wheel(1));
-        assert_eq!(screen.cursor_row, 3);
-        assert!(screen.handle_mouse_wheel(-2));
-        assert_eq!(screen.cursor_row, 1);
-        assert!(!screen.handle_mouse_wheel(0));
+            // Hover visible row 2 (`y = 150 + 2 * 40 + 19.5 = 249.5`)
+            let row2_vy = 150.0 + 2.0 * 40.0 + 19.5;
+            let (rx, ry) = sl_virtual_to_win(256.0, row2_vy, win_w, win_h);
+            assert!(
+                screen.handle_mouse_move(rx, ry, win_w, win_h),
+                "{win_w}x{win_h}"
+            );
+            assert_eq!(screen.cursor_row, 2);
 
-        // Click Memory Card 2 tab (vx=373, vy=70) -> switches active_card to 1
-        let (mc2_x, mc2_y) = sl_virtual_to_win(373.0, 70.0, 1920.0, 1080.0);
-        assert_eq!(
-            screen.handle_mouse_click(mc2_x, mc2_y, 1920.0, 1080.0),
-            (true, SaveLoadAction::None)
-        );
-        assert_eq!(screen.active_card, 1);
+            // Mouse wheel scrolls down and up cleanly
+            assert!(screen.handle_mouse_wheel(1));
+            assert_eq!(screen.cursor_row, 3);
+            assert!(screen.handle_mouse_wheel(-2));
+            assert_eq!(screen.cursor_row, 1);
+            assert!(!screen.handle_mouse_wheel(0));
 
-        // Click Memory Card 1 tab (vx=139, vy=70) -> switches back to 0
-        let (mc1_x, mc1_y) = sl_virtual_to_win(139.0, 70.0, 1920.0, 1080.0);
-        assert_eq!(
-            screen.handle_mouse_click(mc1_x, mc1_y, 1920.0, 1080.0),
-            (true, SaveLoadAction::None)
-        );
-        assert_eq!(screen.active_card, 0);
+            // Click Memory Card 2 tab (vx=373, vy=80) -> switches active_card to 1
+            let (mc2_x, mc2_y) = sl_virtual_to_win(373.0, 80.0, win_w, win_h);
+            assert_eq!(
+                screen.handle_mouse_click(mc2_x, mc2_y, win_w, win_h),
+                (true, SaveLoadAction::None)
+            );
+            assert_eq!(screen.active_card, 1);
 
-        // Portrait (< 4:3) window (600x1000): click occupied slot row 1 -> enters ConfirmOverwrite
-        let row1_vy = 148.0 + 38.0 + 14.0;
-        let (sx, sy) = sl_virtual_to_win(256.0, row1_vy, 600.0, 1000.0);
-        let (changed, action) = screen.handle_mouse_click(sx, sy, 600.0, 1000.0);
-        assert!(changed);
-        assert_eq!(action, SaveLoadAction::None);
-        assert_eq!(screen.step, SaveLoadStep::ConfirmOverwrite);
-        assert_eq!(screen.yes_no, YesNoChoice::No);
+            // Click Memory Card 1 tab (vx=139, vy=80) -> switches back to 0
+            let (mc1_x, mc1_y) = sl_virtual_to_win(139.0, 80.0, win_w, win_h);
+            assert_eq!(
+                screen.handle_mouse_click(mc1_x, mc1_y, win_w, win_h),
+                (true, SaveLoadAction::None)
+            );
+            assert_eq!(screen.active_card, 0);
 
-        // Hover and click "Yes" in ConfirmOverwrite -> emits WriteSlot for card 0, file 1
-        let (yx, yy) = sl_virtual_to_win(200.0, 450.0, 600.0, 1000.0);
-        assert!(screen.handle_mouse_move(yx, yy, 600.0, 1000.0));
-        assert_eq!(screen.yes_no, YesNoChoice::Yes);
-        let (changed, action) = screen.handle_mouse_click(yx, yy, 600.0, 1000.0);
-        assert!(changed);
-        assert_eq!(
-            action,
-            SaveLoadAction::WriteSlot {
-                card_index: 0,
-                file_index: 1,
-                kind: SaveSlotKind::Manual,
-            }
-        );
+            // Click occupied slot row 1 (`y = 150 + 40 + 19.5 = 209.5`) -> enters ConfirmOverwrite
+            let row1_vy = 150.0 + 40.0 + 19.5;
+            let (sx, sy) = sl_virtual_to_win(256.0, row1_vy, win_w, win_h);
+            let (changed, action) = screen.handle_mouse_click(sx, sy, win_w, win_h);
+            assert!(changed);
+            assert_eq!(action, SaveLoadAction::None);
+            assert_eq!(screen.step, SaveLoadStep::ConfirmOverwrite);
+            assert_eq!(screen.yes_no, YesNoChoice::No);
 
-        // Wheel ignored outside SelectSlot; click on SaveDone dismisses back to SelectSlot
-        screen.step = SaveLoadStep::SaveDone;
-        assert!(!screen.handle_mouse_wheel(1));
-        let (dismissed, action) = screen.handle_mouse_click(yx, yy, 600.0, 1000.0);
-        assert!(dismissed);
-        assert_eq!(action, SaveLoadAction::None);
-        assert_eq!(screen.step, SaveLoadStep::SelectSlot);
+            // Hover and click "Yes" in ConfirmOverwrite (vx=200, vy=448) -> emits WriteSlot
+            let (yx, yy) = sl_virtual_to_win(200.0, 448.0, win_w, win_h);
+            assert!(screen.handle_mouse_move(yx, yy, win_w, win_h));
+            assert_eq!(screen.yes_no, YesNoChoice::Yes);
+            let (changed, action) = screen.handle_mouse_click(yx, yy, win_w, win_h);
+            assert!(changed);
+            assert_eq!(
+                action,
+                SaveLoadAction::WriteSlot {
+                    card_index: 0,
+                    file_index: 1,
+                    kind: SaveSlotKind::Manual,
+                }
+            );
+
+            // Wheel ignored outside SelectSlot; click on SaveDone dismisses back to SelectSlot
+            screen.step = SaveLoadStep::SaveDone;
+            assert!(!screen.handle_mouse_wheel(1));
+            let (dismissed, action) = screen.handle_mouse_click(yx, yy, win_w, win_h);
+            assert!(dismissed);
+            assert_eq!(action, SaveLoadAction::None);
+            assert_eq!(screen.step, SaveLoadStep::SelectSlot);
+        }
     }
 }

@@ -423,6 +423,46 @@ impl AtlasFont {
         }
     }
 
+    /// Blits a cached solid-color glyph mask at signed `(x, y)` coordinates, cleanly clipping
+    /// against `[0, rast.width) × [0, rast.height)` so large scrolling glyphs (e.g. `mcDrawBGWord`
+    /// `0x00247630` / `mcPutBigFont` `0x00245620`) never wrap or clamp when partially off-screen.
+    fn blit_cached_mask_solid_signed(
+        mask: &CachedGlyphMask,
+        rast: &mut TextRasterizer,
+        x: i32,
+        y: i32,
+        color: [u8; 4],
+    ) {
+        if mask.width == 0 || mask.height == 0 || color[3] == 0 {
+            return;
+        }
+        let rw = rast.width as i32;
+        let rh = rast.height as i32;
+        let mw = mask.width as i32;
+        let mh = mask.height as i32;
+        if x >= rw || y >= rh || x + mw <= 0 || y + mh <= 0 {
+            return;
+        }
+        let src_x0 = (-x).max(0) as usize;
+        let src_y0 = (-y).max(0) as usize;
+        let dst_x0 = x.max(0) as usize;
+        let dst_y0 = y.max(0) as usize;
+        let draw_w = ((x + mw).min(rw) - x.max(0)) as usize;
+        let draw_h = ((y + mh).min(rh) - y.max(0)) as usize;
+        let stride = rast.width * 4;
+        for row in 0..draw_h {
+            let src_off = (src_y0 + row) * mask.width + src_x0;
+            let src_row = &mask.coverage[src_off..src_off + draw_w];
+            let dst_y = dst_y0 + row;
+            let dst_row = &mut rast.pixels[dst_y * stride..(dst_y + 1) * stride];
+            for (col, &cov) in src_row.iter().enumerate() {
+                if cov != 0 {
+                    Self::blend_fixed_row(dst_row, dst_x0 + col, color, cov);
+                }
+            }
+        }
+    }
+
     fn blit_cached_mask_gradient(
         mask: &CachedGlyphMask,
         rast: &mut TextRasterizer,
@@ -524,6 +564,39 @@ impl AtlasFont {
         let w = self.text_width_aspect(text, px_height, x_scale);
         let x = center_x.saturating_sub(w / 2);
         self.draw_line_styled_aspect(rast, text, (x, y), px_height, x_scale, style, shadow);
+    }
+
+    /// Draws a solid-color string horizontally centered at signed `center_x` with top edge at
+    /// signed `y`, cleanly clipping any off-screen glyphs against the rasterizer bounds.
+    ///
+    /// Used by `mcDrawBGWord` (`SLUS_202.28` `0x00247630`) / `mcPutBigFont` (`0x00245620`) where
+    /// `180px` tall scrolling location watermarks extend beyond both horizontal and vertical edges.
+    pub fn draw_line_centered_signed_aspect(
+        &self,
+        rast: &mut TextRasterizer,
+        text: &str,
+        pos: (i32, i32),
+        px_height: usize,
+        x_scale: f32,
+        color: [u8; 4],
+    ) {
+        let (center_x, y) = pos;
+        let px_height = px_height.max(4);
+        let x_scale = x_scale.max(0.25);
+        if y >= rast.height as i32 || y + (px_height as i32) <= 0 || color[3] == 0 {
+            return;
+        }
+        let total_w = self.text_width_aspect(text, px_height, x_scale) as i32;
+        let mut cx = (center_x - total_w / 2) as f32;
+        for ch in text.chars() {
+            if ch != ' ' {
+                if let Some(id) = self.glyph_index(ch) {
+                    let mask = self.cached_mask(id, px_height, x_scale);
+                    Self::blit_cached_mask_solid_signed(&mask, rast, cx.round() as i32, y, color);
+                }
+            }
+            cx += (self.advance(ch) as f32 * px_height as f32 / CELL_H as f32) * x_scale;
+        }
     }
 
     /// Draws one line of text with its top-left at `pos`; optional drop shadow like the menus.

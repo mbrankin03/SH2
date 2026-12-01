@@ -32,7 +32,8 @@ pub use mesh::{
 };
 pub use pipeline::{SkeletalPassStage, SkeletalPipeline};
 pub use socket::{
-    compute_attachment_skin_matrix, enemy_sockets_for, evaluate_socket_world,
+    compute_attachment_skin_matrix, compute_weapon_skin_matrices_from_hand_pose_into,
+    compute_weapon_skin_matrices_into, enemy_sockets_for, evaluate_socket_world,
     set_enemy_weapon_visible, EnemyModelKey, EnemyModelSpec, EvaluatedSocket, SkeletalSocketKind,
     WeaponSocketSpec, ENEMY_MODEL_SPECS,
 };

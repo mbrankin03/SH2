@@ -18,7 +18,10 @@ use crate::ai::creatures::mary::BosState;
 use crate::ai::creatures::nurse::NseState;
 use crate::ai::creatures::pyramid_head::RedState;
 use crate::ai::creatures::twin_pyramid_head::OniState;
-use crate::ai::creatures::{CreatureStats, EnemySize, EnemySpecies};
+use crate::ai::creatures::{
+    relative_hit_angle_rad, resolve_enemy_reaction_clip, CreatureStats, EnemyReactionKind,
+    EnemySize, EnemySpecies,
+};
 use crate::ai::ActiveEnemy;
 use crate::combat::attack_list::{AttackSpec, HyperSprayColor};
 use crate::combat::enemy_attack::EnemyAttackWork;
@@ -46,6 +49,8 @@ pub struct EnemyActor {
     pub sub_type: u8,
     /// Per-attack hit-check state (`shBattleAttackHitCheckInit` `0x00123130`).
     pub attack_work: EnemyAttackWork,
+    /// Lying orientation when knocked down (`0` = face-down, `1` = face-up; `enGetLieDirection` `0x00146160`).
+    pub lie_dir: u8,
     /// Animation controller for species that do not store one directly on their inner controller.
     fallback_anim: CreatureAnimationController,
 }
@@ -79,6 +84,7 @@ impl EnemyActor {
             is_sleeping: false,
             sub_type: 0,
             attack_work: EnemyAttackWork::default(),
+            lie_dir: 0,
             fallback_anim,
         }
     }
@@ -400,11 +406,37 @@ impl EnemyActor {
         }
     }
 
-    /// Advance fallback skeletal animation for controllers without an embedded `anim` field.
+    /// Advance fallback skeletal animation for controllers without an embedded `anim` field,
+    /// and promote completed knockdown-fall clips into looping floor-writhe (`en*CtrlDown` `0x18+lie_dir`)
+    /// while downed (`SH2-216`).
     pub fn tick_fallback_anim(&mut self, dt: f32) {
         if self.controller.anim().is_none() {
             let yaw = self.yaw();
             self.fallback_anim.update(dt, yaw);
+        }
+        if self.is_downed() && !self.is_dead() {
+            let species = self.species();
+            let lie_dir = self.lie_dir;
+            let anim = self.anim_mut();
+            if anim.state() == CreatureAnimStateKind::Knockdown
+                && !anim.current_clip().looping
+                && anim.is_clip_finished()
+            {
+                let (writhe_clip, _) = resolve_enemy_reaction_clip(
+                    species,
+                    EnemyReactionKind::FloorWrithe,
+                    0,
+                    0.0,
+                    lie_dir,
+                );
+                anim.transition_to(
+                    CreatureAnimStateKind::Knockdown,
+                    writhe_clip,
+                    0.0,
+                    None,
+                    None,
+                );
+            }
         }
     }
 
@@ -460,19 +492,43 @@ impl EnemyActor {
         // (`0x1f..=0x28`, shifted +6 from proto `0x19..=0x22`) finish downed enemies immediately.
         let is_instant_death_finish =
             was_downed && ((31..=40).contains(&atk.id) || atk.ap >= 9999.0);
+        let rel_angle = relative_hit_angle_rad(attack_dir_xz, self.yaw());
         let dead = self.stats().health <= 0.0 || is_instant_death_finish;
         if dead {
             self.stats_mut().health = 0.0;
             self.stats_mut().endurance = 0.0;
-            self.apply_post_damage_state(true, true);
+            let reaction = if was_downed {
+                EnemyReactionKind::Death
+            } else {
+                EnemyReactionKind::KnockdownFall
+            };
+            self.apply_post_damage_state_with_reaction(true, true, reaction, atk.id, rel_angle);
         } else if was_downed {
-            self.apply_post_damage_state(false, true);
+            self.apply_post_damage_state_with_reaction(
+                false,
+                true,
+                EnemyReactionKind::DownedHit,
+                atk.id,
+                rel_angle,
+            );
         } else if self.stats().endurance <= 0.0 {
             self.stats_mut().down_timer = 10.0;
-            self.apply_post_damage_state(false, true);
+            self.apply_post_damage_state_with_reaction(
+                false,
+                true,
+                EnemyReactionKind::KnockdownFall,
+                atk.id,
+                rel_angle,
+            );
         } else {
             self.stats_mut().flinch_timer = 0.5;
-            self.apply_post_damage_state(false, false);
+            self.apply_post_damage_state_with_reaction(
+                false,
+                false,
+                EnemyReactionKind::Flinch,
+                atk.id,
+                rel_angle,
+            );
         }
         twin_overflow
     }
@@ -580,6 +636,27 @@ impl EnemyActor {
 
     /// Synchronize inner controller FSM state after taking damage/knockdown/death.
     fn apply_post_damage_state(&mut self, dead: bool, downed: bool) {
+        let reaction = if dead {
+            EnemyReactionKind::Death
+        } else if downed {
+            EnemyReactionKind::KnockdownFall
+        } else {
+            EnemyReactionKind::Flinch
+        };
+        self.apply_post_damage_state_with_reaction(dead, downed, reaction, 1, 0.0);
+    }
+
+    /// Synchronize inner controller FSM state AND restart the exact directional
+    /// `SLUS_202.28` / `sh2pc.exe` reaction animation clip (`enGetDamageMotion` `0x00145c40` /
+    /// `enGetDownMotion` `0x00145f00` / `en*AnimeReset`) across all 12 enemy species (`SH2-216`).
+    fn apply_post_damage_state_with_reaction(
+        &mut self,
+        dead: bool,
+        downed: bool,
+        reaction: EnemyReactionKind,
+        retail_attack_id: u32,
+        rel_angle_rad: f32,
+    ) {
         match &mut self.controller {
             ActiveEnemy::LyingFigure(e) => {
                 e.state = if dead {
@@ -589,7 +666,6 @@ impl EnemyActor {
                 } else {
                     ScuState::Damage
                 };
-                e.anim.sync_lying_figure(e.state);
             }
             ActiveEnemy::Mannequin(e) => {
                 e.state = if dead {
@@ -599,7 +675,6 @@ impl EnemyActor {
                 } else {
                     MknState::Damage
                 };
-                e.anim.sync_mannequin(e.state, e.is_kick_next);
             }
             ActiveEnemy::Nurse(e) => {
                 e.state = if dead {
@@ -609,7 +684,6 @@ impl EnemyActor {
                 } else {
                     NseState::Damage
                 };
-                e.anim.sync_nurse(e.state);
             }
             ActiveEnemy::Creeper(e) => {
                 if dead {
@@ -671,16 +745,25 @@ impl EnemyActor {
             ActiveEnemy::RoomInsect(_) => {}
         }
 
-        if self.controller.anim().is_none() && (dead || downed) {
-            let clip = self.fallback_anim.current_clip();
-            self.fallback_anim.transition_to(
-                CreatureAnimStateKind::Knockdown,
-                clip,
-                0.0,
-                None,
-                None,
-            );
-        }
+        let species = self.species();
+        let (clip, next_lie_dir) = resolve_enemy_reaction_clip(
+            species,
+            reaction,
+            retail_attack_id,
+            rel_angle_rad,
+            self.lie_dir,
+        );
+        self.lie_dir = next_lie_dir;
+        let target_anim_state = match reaction {
+            EnemyReactionKind::Flinch => CreatureAnimStateKind::Flinch,
+            EnemyReactionKind::KnockdownFall
+            | EnemyReactionKind::FloorWrithe
+            | EnemyReactionKind::DownedHit
+            | EnemyReactionKind::Death => CreatureAnimStateKind::Knockdown,
+            EnemyReactionKind::Recovery => CreatureAnimStateKind::Recovery,
+        };
+        self.anim_mut()
+            .restart_transition_to(target_anim_state, clip, 0.0, None, None);
     }
 
     /// Force an enemy into attacking or non-attacking state (used by grapple sessions & tests).

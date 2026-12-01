@@ -293,7 +293,20 @@ fn step_combat_arena_ticks(state: &mut AppState, ticks_processed: u32) {
 }
 
 fn sync_combat_player_animation_and_sfx(state: &mut AppState) {
-    match state.combat_arena.player.mode {
+    let player = &state.combat_arena.player;
+    let mode = player.mode;
+    let weapon = player.weapon;
+    let active_attack_id = player.active_attack.map(|a| a.id);
+    let is_heavy = player.is_heavy_attack;
+    let shoulder_side = player.shoulder_side;
+    let cur_anim_frame = player.anim_frame;
+    let key = (weapon, mode, active_attack_id, shoulder_side);
+    let restarted_same_action = state.last_combat_anim_key == Some(key)
+        && cur_anim_frame + 1e-3 < state.last_combat_anim_frame;
+    state.last_combat_anim_key = Some(key);
+    state.last_combat_anim_frame = cur_anim_frame;
+
+    match mode {
         sh2_core::combat::CombatMode::Held => {
             state.sim_core.animation_locked = true;
             let stage_anm_available = match state.combat_arena.active_grapple_james_anm_overlay() {
@@ -332,41 +345,36 @@ fn sync_combat_player_animation_and_sfx(state: &mut AppState) {
                 .animation
                 .transition_to(sh2_core::animation::AnimationStateKind::Held, struggle_clip);
         }
-        sh2_core::combat::CombatMode::Hurt => {
-            state.sim_core.animation_locked = true;
-            state.sim_core.animation.transition_to(
-                sh2_core::animation::AnimationStateKind::Damage,
-                sh2_core::animation::JamesBasicClips::HURT,
-            );
-        }
-        sh2_core::combat::CombatMode::Dying | sh2_core::combat::CombatMode::Dead => {
-            state.sim_core.animation_locked = true;
-            state.sim_core.animation.transition_to(
-                sh2_core::animation::AnimationStateKind::Fall,
-                sh2_core::animation::JamesBasicClips::FALL,
-            );
-        }
-        sh2_core::combat::CombatMode::Ready | sh2_core::combat::CombatMode::Raise => {
-            state.sim_core.animation_locked = true;
-            state.sim_core.animation.transition_to(
-                sh2_core::animation::AnimationStateKind::Aim,
-                sh2_core::animation::JamesBasicClips::AIM,
-            );
-        }
-        sh2_core::combat::CombatMode::Swing
-        | sh2_core::combat::CombatMode::Shot
-        | sh2_core::combat::CombatMode::Recover
-        | sh2_core::combat::CombatMode::Stomp => {
-            state.sim_core.animation_locked = true;
-            state.sim_core.animation.transition_to(
-                sh2_core::animation::AnimationStateKind::Attack,
-                sh2_core::animation::JamesBasicClips::ATTACK,
-            );
-        }
-        sh2_core::combat::CombatMode::Free | sh2_core::combat::CombatMode::Lower => {
+        sh2_core::combat::CombatMode::Free => {
             state.sim_core.animation_locked = false;
         }
-        _ => {}
+        _ => {
+            if let Some(cmd) = sh2_core::animation::resolve_player_combat_anim(
+                weapon,
+                mode,
+                active_attack_id,
+                is_heavy,
+                shoulder_side,
+            ) {
+                state.sim_core.animation_locked = true;
+                if !state.active_maria {
+                    let _ = state.ensure_james_anm_path(cmd.anm_rel_path);
+                }
+                if restarted_same_action {
+                    state.sim_core.animation.force_transition_to_with_mode(
+                        cmd.state,
+                        cmd.clip,
+                        cmd.blend_mode,
+                    );
+                } else {
+                    state.sim_core.animation.transition_to_with_mode(
+                        cmd.state,
+                        cmd.clip,
+                        cmd.blend_mode,
+                    );
+                }
+            }
+        }
     }
 
     if let Some(sfx_id) = state.combat_arena.player.pending_sfx.take() {

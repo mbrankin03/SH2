@@ -45,7 +45,7 @@ use crate::animation::{AnimationClip, BlendedFrameCursor, FrameCursor};
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
-/// Clip definitions for Lying Figure (`chr/scu`, 30 bones, 0x893130).
+/// Clip definitions for Lying Figure (`chr/scu`, 30 bones, `EnSCUAnime` `0x002aaba0` / `scu_anim` `0x0038c8d0`).
 pub struct LyingFigureAnimClips;
 
 impl LyingFigureAnimClips {
@@ -53,9 +53,16 @@ impl LyingFigureAnimClips {
     pub const WALK: AnimationClip = AnimationClip::new(15, 45, 30.0, true);
     pub const PRONE_CRAWL: AnimationClip = AnimationClip::new(46, 62, 30.0, true);
     pub const ACID_SPRAY: AnimationClip = AnimationClip::new(77, 100, 30.0, false);
+    /// `slot 0x05` (`aid 5007`): light hit flinch (`101..=120`, 30 fps).
     pub const FLINCH: AnimationClip = AnimationClip::new(101, 120, 30.0, false);
-    pub const KNOCKDOWN: AnimationClip = AnimationClip::new(315, 500, 30.0, false);
-    pub const RECOVERY: AnimationClip = AnimationClip::new(501, 583, 30.0, false);
+    /// `slot 0x0e` (`aid 5015`): knockdown collapse fall (`315..=337`, 30 fps).
+    pub const KNOCKDOWN: AnimationClip = AnimationClip::new(315, 337, 30.0, false);
+    /// `slot 0x18` (`aid 5028`): downed floor-writhe loop face-down (`675..=689`, 30 fps).
+    pub const WRITHING: AnimationClip = AnimationClip::new(675, 689, 30.0, true);
+    /// `slot 0x16` (`aid 5024`): recovery get-up face-down (`537..=583`, 30 fps).
+    pub const RECOVERY: AnimationClip = AnimationClip::new(537, 583, 30.0, false);
+    /// `slot 0x1a` (`aid 5033`): static dead / downed-hit pose face-down (`367..=367`, 30 fps).
+    pub const DEAD: AnimationClip = AnimationClip::new(367, 367, 30.0, false);
 
     /// Authentic root motion per frame in units along local forward (+Z in model space).
     pub const WALK_ROOT_MOTION_PER_FRAME: f32 = 13.4;
@@ -68,7 +75,7 @@ impl LyingFigureAnimClips {
     pub const ACID_SPRAY_DAMAGE_FRAME_END: u32 = 94;
 }
 
-/// Clip definitions for Mannequin (`chr/mkn`, 17 bones, 0x893070).
+/// Clip definitions for Mannequin (`chr/mkn`, 17 bones, `EnMKNAnime` `0x002aa400` / `mkn_anim` `0x0038ae70`).
 pub struct MannequinAnimClips;
 
 impl MannequinAnimClips {
@@ -76,9 +83,16 @@ impl MannequinAnimClips {
     pub const WALK: AnimationClip = AnimationClip::new(24, 54, 30.0, true);
     pub const ARM_SWING: AnimationClip = AnimationClip::new(55, 89, 30.0, false);
     pub const KICK: AnimationClip = AnimationClip::new(90, 124, 30.0, false);
-    pub const FLINCH: AnimationClip = AnimationClip::new(125, 155, 30.0, false);
-    pub const KNOCKDOWN: AnimationClip = AnimationClip::new(324, 470, 30.0, false);
-    pub const WRITHING: AnimationClip = AnimationClip::new(646, 677, 30.0, true);
+    /// `slot 0x05` (`aid 5105`): light hit flinch (`125..=142`, 30 fps).
+    pub const FLINCH: AnimationClip = AnimationClip::new(125, 142, 30.0, false);
+    /// `slot 0x0e` (`aid 5113`): knockdown collapse fall (`324..=339`, speed `1500` = `21.97 fps`).
+    pub const KNOCKDOWN: AnimationClip = AnimationClip::from_ps2_speed(324, 339, 1500, false);
+    /// `slot 0x18` (`aid 5126`): downed floor-writhe loop (`662..=677`, 30 fps).
+    pub const WRITHING: AnimationClip = AnimationClip::new(662, 677, 30.0, true);
+    /// `slot 0x16` (`aid 5122`): recovery get-up (`515..=564`, 30 fps).
+    pub const RECOVERY: AnimationClip = AnimationClip::new(515, 564, 30.0, false);
+    /// `slot 0x1a` (`aid 5134`): static dead / downed-hit pose (`371..=371`, 30 fps).
+    pub const DEAD: AnimationClip = AnimationClip::new(371, 371, 30.0, false);
 
     /// Authentic root motion per frame: 19.2 units/frame (576 units/s at 30 fps).
     pub const WALK_ROOT_MOTION_PER_FRAME: f32 = 19.2;
@@ -90,22 +104,33 @@ impl MannequinAnimClips {
     pub const KICK_HIT_END: u32 = 112;
 }
 
-/// Clip definitions for Bubble Head Nurse (`chr/nse`, 30 bones).
+/// Clip definitions for Bubble Head Nurse (`chr/nse`, 30 bones, `EnNSEAnime` `0x002aa610` / `nse_anim` `0x003965b0`).
 pub struct NurseAnimClips;
 
 impl NurseAnimClips {
-    pub const STAND: AnimationClip = AnimationClip::new(0, 17, 15.0, true);
-    pub const TWITCH_WALK: AnimationClip = AnimationClip::new(18, 48, 30.0, true);
-    pub const PIPE_SWING: AnimationClip = AnimationClip::new(62, 98, 30.0, false);
-    pub const FLINCH: AnimationClip = AnimationClip::new(99, 125, 30.0, false);
-    pub const KNOCKDOWN: AnimationClip = AnimationClip::new(210, 310, 30.0, false);
+    /// `slot 0x00` (`aid 5501`): standing idle (`0..=16`, 15 fps).
+    pub const STAND: AnimationClip = AnimationClip::new(0, 16, 15.0, true);
+    /// `slot 0x01` (`aid 5502`): twitch walk (`17..=50`, 30 fps).
+    pub const TWITCH_WALK: AnimationClip = AnimationClip::new(17, 50, 30.0, true);
+    /// `slot 0x03` (`aid 5503`): pipe swing attack (`51..=82`, 30 fps).
+    pub const PIPE_SWING: AnimationClip = AnimationClip::new(51, 82, 30.0, false);
+    /// `slot 0x05` (`aid 5505`): light hit flinch (`117..=135`, 30 fps).
+    pub const FLINCH: AnimationClip = AnimationClip::new(117, 135, 30.0, false);
+    /// `slot 0x0e` (`aid 5513`): knockdown collapse fall (`347..=367`, 30 fps).
+    pub const KNOCKDOWN: AnimationClip = AnimationClip::new(347, 367, 30.0, false);
+    /// `slot 0x18` (`aid 5524`): downed floor-writhe loop (`643..=657`, 30 fps).
+    pub const WRITHING: AnimationClip = AnimationClip::new(643, 657, 30.0, true);
+    /// `slot 0x16` (`aid 5522`): recovery get-up (`593..=631`, 30 fps).
+    pub const RECOVERY: AnimationClip = AnimationClip::new(593, 631, 30.0, false);
+    /// `slot 0x1a` (`aid 5526`): static dead / downed-hit pose (`418..=418`, 30 fps).
+    pub const DEAD: AnimationClip = AnimationClip::new(418, 418, 30.0, false);
 
     /// Authentic root motion per frame average for twitch walk: 16.0 units/frame (480 units/s).
     pub const WALK_ROOT_MOTION_PER_FRAME: f32 = 16.0;
 
-    /// Keyframe range for pipe swing attack strike.
-    pub const PIPE_SWING_HIT_START: u32 = 74;
-    pub const PIPE_SWING_HIT_END: u32 = 86;
+    /// Keyframe range for pipe swing attack strike (`slot 0x03`, frames `51..=82`).
+    pub const PIPE_SWING_HIT_START: u32 = 62;
+    pub const PIPE_SWING_HIT_END: u32 = 74;
 }
 
 /// Clip definitions for Maria companion (`chr/mar`, 36 bones, `lll_mar.anm`).
@@ -438,7 +463,26 @@ impl CreatureAnimationController {
         if self.state_kind == new_state && self.current_clip == new_clip {
             return;
         }
+        self.restart_transition_to(
+            new_state,
+            new_clip,
+            root_motion_per_frame,
+            hit_window,
+            particle_window,
+        );
+    }
 
+    /// Force-restarts an animation state and clip from frame 0 even if `(new_state, new_clip)`
+    /// matches the current state (`enSCUAnimeReset` `0x00164240`, `enMKNAnimeReset` `0x00156ee0`,
+    /// `enNSEAnimeReset` `0x001597a0`).
+    pub fn restart_transition_to(
+        &mut self,
+        new_state: CreatureAnimStateKind,
+        new_clip: AnimationClip,
+        root_motion_per_frame: f32,
+        hit_window: Option<(u32, u32)>,
+        particle_window: Option<(u32, u32)>,
+    ) {
         self.previous_state = Some((self.state_kind, self.current_clip, self.clip_time));
         self.state_kind = new_state;
         self.current_clip = new_clip;
@@ -654,31 +698,37 @@ impl CreatureAnimationController {
                 );
             }
             ScuState::Damage => {
-                self.transition_to(
-                    CreatureAnimStateKind::Flinch,
-                    LyingFigureAnimClips::FLINCH,
-                    0.0,
-                    None,
-                    None,
-                );
+                if self.state_kind != CreatureAnimStateKind::Flinch {
+                    self.transition_to(
+                        CreatureAnimStateKind::Flinch,
+                        LyingFigureAnimClips::FLINCH,
+                        0.0,
+                        None,
+                        None,
+                    );
+                }
             }
             ScuState::Down => {
-                self.transition_to(
-                    CreatureAnimStateKind::Knockdown,
-                    LyingFigureAnimClips::KNOCKDOWN,
-                    0.0,
-                    None,
-                    None,
-                );
+                if self.state_kind != CreatureAnimStateKind::Knockdown {
+                    self.transition_to(
+                        CreatureAnimStateKind::Knockdown,
+                        LyingFigureAnimClips::KNOCKDOWN,
+                        0.0,
+                        None,
+                        None,
+                    );
+                }
             }
             ScuState::Dying => {
-                self.transition_to(
-                    CreatureAnimStateKind::Knockdown,
-                    LyingFigureAnimClips::KNOCKDOWN,
-                    0.0,
-                    None,
-                    None,
-                );
+                if self.state_kind != CreatureAnimStateKind::Knockdown {
+                    self.transition_to(
+                        CreatureAnimStateKind::Knockdown,
+                        LyingFigureAnimClips::DEAD,
+                        0.0,
+                        None,
+                        None,
+                    );
+                }
             }
             ScuState::Ambush | ScuState::WaitCar | ScuState::Confuse => {
                 self.transition_to(
@@ -739,31 +789,37 @@ impl CreatureAnimationController {
                 }
             }
             MknState::Damage => {
-                self.transition_to(
-                    CreatureAnimStateKind::Flinch,
-                    MannequinAnimClips::FLINCH,
-                    0.0,
-                    None,
-                    None,
-                );
+                if self.state_kind != CreatureAnimStateKind::Flinch {
+                    self.transition_to(
+                        CreatureAnimStateKind::Flinch,
+                        MannequinAnimClips::FLINCH,
+                        0.0,
+                        None,
+                        None,
+                    );
+                }
             }
             MknState::Down => {
-                self.transition_to(
-                    CreatureAnimStateKind::Knockdown,
-                    MannequinAnimClips::KNOCKDOWN,
-                    0.0,
-                    None,
-                    None,
-                );
+                if self.state_kind != CreatureAnimStateKind::Knockdown {
+                    self.transition_to(
+                        CreatureAnimStateKind::Knockdown,
+                        MannequinAnimClips::KNOCKDOWN,
+                        0.0,
+                        None,
+                        None,
+                    );
+                }
             }
             MknState::Dying => {
-                self.transition_to(
-                    CreatureAnimStateKind::Knockdown,
-                    MannequinAnimClips::KNOCKDOWN,
-                    0.0,
-                    None,
-                    None,
-                );
+                if self.state_kind != CreatureAnimStateKind::Knockdown {
+                    self.transition_to(
+                        CreatureAnimStateKind::Knockdown,
+                        MannequinAnimClips::DEAD,
+                        0.0,
+                        None,
+                        None,
+                    );
+                }
             }
             MknState::Event | MknState::Fall | MknState::Fall2 | MknState::Confuse => {
                 self.transition_to(
@@ -802,22 +858,37 @@ impl CreatureAnimationController {
                 );
             }
             NseState::Damage => {
-                self.transition_to(
-                    CreatureAnimStateKind::Flinch,
-                    NurseAnimClips::FLINCH,
-                    0.0,
-                    None,
-                    None,
-                );
+                if self.state_kind != CreatureAnimStateKind::Flinch {
+                    self.transition_to(
+                        CreatureAnimStateKind::Flinch,
+                        NurseAnimClips::FLINCH,
+                        0.0,
+                        None,
+                        None,
+                    );
+                }
             }
-            NseState::Down | NseState::Dying => {
-                self.transition_to(
-                    CreatureAnimStateKind::Knockdown,
-                    NurseAnimClips::KNOCKDOWN,
-                    0.0,
-                    None,
-                    None,
-                );
+            NseState::Down => {
+                if self.state_kind != CreatureAnimStateKind::Knockdown {
+                    self.transition_to(
+                        CreatureAnimStateKind::Knockdown,
+                        NurseAnimClips::KNOCKDOWN,
+                        0.0,
+                        None,
+                        None,
+                    );
+                }
+            }
+            NseState::Dying => {
+                if self.state_kind != CreatureAnimStateKind::Knockdown {
+                    self.transition_to(
+                        CreatureAnimStateKind::Knockdown,
+                        NurseAnimClips::DEAD,
+                        0.0,
+                        None,
+                        None,
+                    );
+                }
             }
             NseState::Confuse => {
                 self.transition_to(
@@ -1027,7 +1098,7 @@ mod tests {
         let (prev, cur, blend) = anim.evaluate_blended_cursor();
         assert!(prev.is_some());
         assert_eq!(blend, 0.0);
-        assert_eq!(cur.0, 18); // Start frame of nurse walk
+        assert_eq!(cur.0, 17); // Start frame of nurse walk (EnNSEAnime slot 0x01 / nse_anim aid 5502: 17..=50)
 
         // Step halfway (75ms of 150ms)
         anim.update(0.075, 0.0);

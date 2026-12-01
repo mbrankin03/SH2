@@ -17,6 +17,8 @@ pub(crate) mod story_overlay;
 pub(crate) mod story_progression_3d;
 #[cfg(feature = "dev-tools")]
 pub(crate) mod story_stage_loader;
+#[cfg(test)]
+mod tests;
 
 use std::time::Duration;
 use winit::keyboard::KeyCode;

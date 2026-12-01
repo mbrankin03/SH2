@@ -170,6 +170,19 @@ pub(super) fn submit_scene_draw(
             }
         }
 
+        // Submit James's equipped hand-bone weapon `.mdl` (`wp_*.mdl` attached to bone `0x23` = `35`).
+        if !state.active_maria {
+            if let Some(wp) = state.james_weapon_asset(state.combat_arena.player.weapon) {
+                if !wp.skin_scratch.is_empty() {
+                    gameplay_draw.push((
+                        &wp.gpu_mesh,
+                        wp.skin_scratch.as_slice(),
+                        Some(wp.texture_bind_groups.as_slice()),
+                    ));
+                }
+            }
+        }
+
         if let Some((enemy_id, enemy_species, _, _, _, _)) = active_enemy_snapshot {
             if let Some(ea) = state
                 .enemy_asset_for_species(enemy_species, false)

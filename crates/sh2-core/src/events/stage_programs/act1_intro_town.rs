@@ -400,7 +400,7 @@ pub const ACT1_INTRO_TOWN_SPECS: &[StaticProgSpec] = &[
         stage: 5,
         prog_no: 3,
         va: 0x0059d320,
-        demo_no: Some(5),
+        demo_no: Some(42),
         msg_id: None,
         se_ids: &[],
         flags_set: &[],
@@ -849,6 +849,7 @@ use super::{tick_boundary_walkback_prog, ProgTickOut};
 pub(super) fn tick_bespoke(
     p: &mut ProgContext,
     down: u32,
+    dt: f32,
     event_move_finished: bool,
     flags: &mut EventFlags,
     out: &mut ProgTickOut,
@@ -907,6 +908,19 @@ pub(super) fn tick_bespoke(
                 }
                 _ => out.finished = true,
             }
+            true
+        }
+        // Stage 5 #3 (`stg_town_east.c`, `sh2pc.exe` `0x0059d320`): Town East `cb05` blood-trail
+        // & Lying Figure silhouette sighting (`vcSetEventCamParamRefView`, `PlayerEventMove`,
+        // `msg 28`, `machi.dds` `demo_no = 42`, `msg 29`, `SH2-212`).
+        (5, 3) => {
+            super::super::runner_stage5::tick_stage5_blood_trail_prog(
+                p,
+                down,
+                dt,
+                event_move_finished,
+                out,
+            );
             true
         }
         // Stage 5 #4 (`stg_town_east.c`, `sh2pc.exe` `0x0059d720`): Blocked Town East boundary.

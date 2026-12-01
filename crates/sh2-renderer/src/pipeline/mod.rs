@@ -65,7 +65,9 @@ pub struct MapBatchRenderState {
     pub cull_mode: Option<wgpu::Face>,
     /// Front-face winding (`FrontFace::Ccw`, matching `D3DCULL_CW` in `sh2pc.exe`).
     pub front_face: wgpu::FrontFace,
-    /// Whether depth writes are enabled (`true` for `Opaque` & `Decal`, `false` for `Transparent`).
+    /// Whether depth writes are enabled (`true` across `Opaque`, `Decal`, and `Transparent`:
+    /// `SLUS_202.28` `shGs_InitDefaultRegsEnv` `0x001909e0` `ZBUF_1 = 0x3a0001c0` `ZMSK = 0`;
+    /// `sh2pc.exe` `FUN_005b4cc0` `0x005b4cc0` & `0x005b1694` `D3DRS_ZWRITEENABLE (0x0e) = 1`).
     pub depth_write_enabled: bool,
     /// Whether alpha blending is enabled (`false` for `Opaque`, `true` for `Decal`/`Transparent`).
     pub alpha_blending: bool,
@@ -119,7 +121,16 @@ pub const fn map_batch_render_state(
         BatchGroup::Transparent => MapBatchRenderState {
             cull_mode: Some(wgpu::Face::Back),
             front_face: wgpu::FrontFace::Ccw,
-            depth_write_enabled: false,
+            // 1:1 `sh2pc.exe` `FUN_005b4cc0` (`0x005b4cc0`, `sh2pc_005b0000.c:2325-2391`):
+            // `D3DRS_ZWRITEENABLE (0x0e) = 1` with `D3DCMP_LESSEQUAL (0x17 = 4)` stays enabled
+            // across BOTH `iVar2 == 0` (`Opaque`) and `iVar2 == 1` (`Transparent`) `.map` passes
+            // (paired with `SLUS_202.28` `shGs_InitDefaultRegsEnv` `0x001909e0` `ZBUF_1 = 0x3a0001c0`
+            // `ZMSK = 0` + `TEST_1 = 0x5000d` `ATST = GREATER, AREF = 0`). Outdoor road-edge
+            // transition / curb-seam floor strips (e.g. `cb57.map` `mat[2] tid=2792`, `cb52.map`
+            // `mat[5] tid=2768`) live exclusively in `BatchGroup::Transparent` with no opaque
+            // floor beneath them; writing depth prevents post-geometry fog from seeing far-plane
+            // `depth == 1.0` and painting flat-gray fog holes over the floor (`SH2-209`).
+            depth_write_enabled: true,
             alpha_blending: true,
             alpha_test_threshold: MAP_ALPHA_TEST_THRESHOLD,
             // 1:1 `sh2pc.exe` `FUN_005b4cc0` (`0x005b4cc0`): `Transparent` (`iVar2 == 1`) shares
@@ -143,7 +154,7 @@ pub struct GeometryPipeline {
     pub water_reflected_pipeline: wgpu::RenderPipeline,
     /// Coplanar decal pipeline (`ALPHA_BLENDING`, `depth_write_enabled: true`, constant negative depth bias).
     pub decal_pipeline: wgpu::RenderPipeline,
-    /// Semi-transparent glass/water/foliage fringe pipeline (`ALPHA_BLENDING`, `depth_write_enabled: false`).
+    /// Semi-transparent glass/water/foliage/road-seam pipeline (`ALPHA_BLENDING`, `depth_write_enabled: true`).
     pub transparent_pipeline: wgpu::RenderPipeline,
     pub bind_group_layout: wgpu::BindGroupLayout,
     pub texture_bind_group_layout: wgpu::BindGroupLayout,

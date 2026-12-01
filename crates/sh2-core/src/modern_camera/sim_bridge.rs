@@ -33,9 +33,12 @@ impl SimulationCore {
         }
 
         let mode = self.modern_camera.active_mode;
-        let body_locked_strafe = mode == GameplayCameraMode::FirstPerson
-            || (mode == GameplayCameraMode::OverTheShoulder
-                && self.input.state.ready_weapon_pressed);
+        let external_or_event_locked =
+            self.modern_camera.handoff.locks_camera_controls() || self.event_move.is_active();
+        let body_locked_strafe = !external_or_event_locked
+            && (mode == GameplayCameraMode::FirstPerson
+                || (mode == GameplayCameraMode::OverTheShoulder
+                    && self.input.state.ready_weapon_pressed));
 
         let lx = self.input.state.left_stick_x;
         let ly = self.input.state.left_stick_y;
@@ -162,12 +165,16 @@ impl SimulationCore {
             &self.collision,
             &self.timing,
         );
-        if mode == GameplayCameraMode::FirstPerson {
+        let external_or_event_locked =
+            self.modern_camera.handoff.locks_camera_controls() || self.event_move.is_active();
+        if mode == GameplayCameraMode::FirstPerson && !external_or_event_locked {
             // The FP body always faces the view (including mid quick-turn and after diagonal strafe
-            // pre-alignment), matching the camera rig's model-space anchor placement.
+            // pre-alignment), matching the camera rig's model-space anchor placement. Never overwrite
+            // `player_yaw` while a cutscene, scripted event camera, or `PlayerEventMove` owns the
+            // player transform (`SH2-212`).
             self.scenario.player_yaw = self.modern_camera.first_person.look_yaw;
         }
-        if mode.is_modern() {
+        if mode.is_modern() && !external_or_event_locked {
             self.flashlight_sweep.curr_origin = frame.flashlight_origin;
             self.flashlight_sweep.curr_orientation =
                 beam_quat_from_direction(frame.flashlight_dir, self.scenario.player_yaw);
@@ -229,6 +236,46 @@ impl SimulationCore {
     /// Synchronizes scripted `.dds` cutscene camera blending/lock (`SH2-63` / `SH2-93`).
     pub fn sync_cutscene_handoff(&mut self, demo_player: Option<&DramaDemoPlayer>) {
         self.modern_camera.sync_cutscene(demo_player);
+    }
+
+    /// Synchronizes scripted stage / `.mes` event camera overrides (`vcSetEventCamParamRefView`
+    /// `0x0019db10` / `0x0051d280`, `vcReturnPreAutoCamWork` `0x00195ea0` / `0x0051d520`,
+    /// `SH2-212`).
+    ///
+    /// On release (`active_shot == None`), re-seeds `OverTheShoulder` and `FirstPerson` to the
+    /// player's current post-cutscene `(position, yaw)` before restoring gameplay control so the
+    /// active modern camera cleanly resumes without snapping to a stale pre-cutscene look angle.
+    pub fn sync_scripted_event_camera(
+        &mut self,
+        active_shot: Option<(CameraSnapshot, bool)>,
+        hard_restore: bool,
+    ) {
+        let exiting_scripted = active_shot.is_none()
+            && matches!(
+                self.modern_camera.handoff,
+                ExternalCameraHandoff::ScriptedEventLocked { .. }
+            );
+        if exiting_scripted {
+            let pos = self.scenario.player_position;
+            let yaw = self.scenario.player_yaw;
+            if hard_restore {
+                self.camera.reset_to_player(pos, yaw);
+                self.camera.prev_snapshot = self.camera.curr_snapshot;
+                self.modern_camera.reset_to_player(
+                    self.scenario.character,
+                    pos,
+                    yaw,
+                    &self.camera.curr_snapshot,
+                );
+                return;
+            }
+            self.modern_camera.ots.reset_to_player(pos, yaw);
+            self.modern_camera
+                .first_person
+                .reset_to_player(self.scenario.character, pos, yaw);
+        }
+        self.modern_camera
+            .sync_scripted_event(active_shot, hard_restore);
     }
 
     /// Synchronizes 2D interactive puzzle/memo cutaway camera lock (`SH2-15` / `SH2-93`).

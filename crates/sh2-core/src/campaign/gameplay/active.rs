@@ -8,7 +8,7 @@ use crate::campaign::state::{
     CutawayFadeState, OverlayMenuKind, ScreenFadeState, PS2_DEFAULT_FADE_SPEED, SE_GAME_OVER,
 };
 use crate::cutscene::find_drama_demo_by_no;
-use crate::event_camera::PostSequenceRestorePolicy;
+use crate::event_camera::{EventCameraSystem, PostSequenceRestorePolicy};
 use crate::events::engine::EventEngine;
 use crate::events::triggers::EventEvalInput;
 use crate::events::{
@@ -25,6 +25,7 @@ use glam::Vec3;
 pub(crate) fn run_active_gameplay(
     sim: &mut SimulationCore,
     event_engine: &mut EventEngine,
+    event_camera: &mut EventCameraSystem,
     outdoor_streamer: &mut OutdoorTileStreamer,
     fade: &mut ScreenFadeState,
     cutaway_fade: &mut CutawayFadeState,
@@ -162,6 +163,9 @@ pub(crate) fn run_active_gameplay(
         let (
             still_running,
             walkback_delta,
+            player_teleport,
+            event_move_target,
+            camera_override,
             requested_demo,
             requested_demo_id,
             requested_demo_post_pose,
@@ -189,6 +193,12 @@ pub(crate) fn run_active_gameplay(
             effects
                 .stop_sound_effects
                 .extend_from_slice(scen.prog_runner.stop_sound_effects());
+            effects
+                .scripted_enemy_spawns
+                .extend_from_slice(scen.prog_runner.scripted_enemy_spawns());
+            effects
+                .scripted_enemy_despawns
+                .extend_from_slice(scen.prog_runner.scripted_enemy_despawns());
             for &(se_id, pos) in scen.prog_runner.positional_sound_effects() {
                 effects
                     .positional_sounds
@@ -209,6 +219,9 @@ pub(crate) fn run_active_gameplay(
             (
                 still_running,
                 scen.prog_runner.take_walkback_delta(),
+                scen.prog_runner.take_player_teleport(),
+                scen.prog_runner.take_event_move_target(),
+                scen.prog_runner.take_camera_override(),
                 scen.prog_runner.take_requested_demo(),
                 scen.prog_runner.take_requested_demo_id(),
                 scen.prog_runner.take_requested_demo_post_pose(),
@@ -252,7 +265,20 @@ pub(crate) fn run_active_gameplay(
                 };
             }
         }
-        if let Some(delta) = walkback_delta {
+        if let Some((tp_pos, tp_yaw)) = player_teleport {
+            sim.snap_player_transform(Vec3::from_array(tp_pos), tp_yaw);
+        }
+        if let Some(cmd) = camera_override {
+            let pos = sim.scenario.player_position;
+            let yaw = sim.scenario.player_yaw;
+            event_camera.apply_stage_override(cmd, &mut sim.camera, pos, yaw);
+        }
+        if let Some(target_pos) = event_move_target {
+            sim.start_event_move(Vec3::from_array(target_pos));
+            if sim.step_event_move(dt_sec) {
+                sim.scenario.prog_runner.notify_event_move_finished();
+            }
+        } else if let Some(delta) = walkback_delta {
             let target = sim.scenario.player_position + Vec3::from_array(delta);
             sim.start_event_move(target);
             // `sh2pc.exe` `0x5a0d5d` / `0x5a0e8c` / `0x59d7cc`: Step `0x1b` falls straight

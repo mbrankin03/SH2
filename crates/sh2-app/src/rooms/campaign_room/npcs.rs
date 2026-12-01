@@ -41,12 +41,15 @@ impl CampaignNpcAssetCache {
 
     /// Synchronizes active NPC spawns from `sh2-core`, lazy-loading any newly required NPC
     /// `.mdl` + `p_*.anm` asset and evicting unused NPCs when leaving a stage (`SH2-181`).
+    ///
+    /// Returns `true` iff at least one `Entry::Vacant` synchronously loaded an NPC asset from
+    /// disk so the caller can reset `last_frame` (`shSetDFZero`, `SLUS_202.28` `0x00220220`).
     pub fn sync_active_npcs(
         &mut self,
         ctx: &RenderContext,
         spawns: &[CampaignNpcSpawn],
         quality: WorldTextureQuality,
-    ) {
+    ) -> bool {
         if self.active_npcs != spawns {
             self.active_npcs.clear();
             self.active_npcs.extend_from_slice(spawns);
@@ -61,6 +64,7 @@ impl CampaignNpcAssetCache {
         self.anim_clocks
             .retain(|kind, _| self.active_npcs.iter().any(|n| n.kind == *kind));
 
+        let mut loaded_any = false;
         for npc in &self.active_npcs {
             match self.assets.entry((npc.kind, npc.anm_rel_path)) {
                 std::collections::hash_map::Entry::Occupied(mut occ) => {
@@ -77,6 +81,7 @@ impl CampaignNpcAssetCache {
                         quality,
                     );
                     if loaded.is_some() {
+                        loaded_any = true;
                         tracing::info!(
                             "[Campaign NPC] Loaded {} ({} + {}) at {:?} yaw={:.3} anim={:#06x}",
                             npc.kind.display_name(),
@@ -91,6 +96,17 @@ impl CampaignNpcAssetCache {
                 }
             }
         }
+        loaded_any
+    }
+
+    #[cfg(test)]
+    pub(crate) fn resident_asset_count(&self) -> usize {
+        self.assets.len()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn anim_clock(&self, kind: CampaignNpcKind) -> Option<(u16, f32)> {
+        self.anim_clocks.get(&kind).copied()
     }
 
     /// Resets per-NPC animation clocks to frame 0 of their active clip (`shCharacterHumanAGLAnimeSetP`

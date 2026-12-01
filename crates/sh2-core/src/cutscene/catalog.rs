@@ -907,6 +907,26 @@ pub const DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &[
         offset_z: 0.0,
         sequence_chain: &[],
     },
+    // `sh2pc.exe` `stg_town_east.c` `ev_prog[3]` (`0x0059d320`), `DramaDemoPlayInfo` `0x008e6b58`
+    // (`demo_no = 0x2a = 42`, preloaded via `0x007dc538` -> `0x0065c8a8` `"data/demo/machi/machi.dds"`
+    // in `0x0059e0a2`): Town East `cb05` blood-trail / Lying Figure silhouette sighting.
+    DramaDemoPlayInfo {
+        demo_no: 42,
+        id: "machi",
+        title: "Town East: Blood Trail & Lying Figure Sighting (machi)",
+        dds_path: "data/demo/machi/machi.dds",
+        stage_map_path: "bg/cb/cb05.map",
+        stage_name: "cb05",
+        mes_path: "data/etc/message/stage_town_east_msg_e.mes",
+        msg_start: 0,
+        subtitle_windows: &[],
+        stream_no: 0,
+        stream_start: 0,
+        anm_frame_offset: 0,
+        offset_x: 0.0,
+        offset_z: 0.0,
+        sequence_chain: &[],
+    },
     // `sh2pc.exe` `stg_town_east.c` `ev_prog[5]` (`0x0059d850`), `DramaDemoPlayInfo` `0x008e6bf0`:
     DramaDemoPlayInfo {
         demo_no: 6,

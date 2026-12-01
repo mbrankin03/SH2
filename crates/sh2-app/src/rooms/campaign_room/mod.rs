@@ -27,6 +27,32 @@ use sh2_core::cutscene::{DramaDemoStep, DRAMA_DEMO_CATALOG};
 use sh2_ui::menu::TitlePhase;
 use sh2_ui::LoadingScreen;
 
+/// Advances [`CampaignOrchestrator`] by one frame only when `!is_paused`, returning
+/// `Some(CampaignEffects)` when stepped and `None` while any overlay/pause menu is open.
+///
+/// Matches `SLUS_202.28` `PlayableMain` (`0x0020b3c0`, `gamemain.c:462-636`), `ChizuMain`
+/// (`0x001c6b90`, `Event/chizu.c:23-165`), `PauseDisp` (`0x00298bb0`, `pause.c:89-217`), and
+/// retail `sh2pc.exe` `FUN_0049e2e0` (`0x0049e2e0`) / `FUN_00401700` (`0x00401700`): opening
+/// or closing Map (`M`), Pause, Inventory, Memo, Save/Load, or Options never evicts or reloads
+/// resident 3D stage/NPC/prop models (`SH2-210`).
+pub(crate) fn step_campaign_orchestrator_if_unpaused(
+    orch: &mut CampaignOrchestrator,
+    sim_core: &mut sh2_core::SimulationCore,
+    tick_input: &sh2_core::campaign::CampaignTickInput,
+    campaign_dt_sec: f32,
+    streaming_mode: sh2_core::config::OutdoorStreamingMode,
+    delayed_fade_in: bool,
+    is_paused: bool,
+) -> Option<CampaignEffects> {
+    orch.outdoor_streamer.set_mode(streaming_mode);
+    orch.delayed_fade_in_fix = delayed_fade_in;
+    if is_paused {
+        None
+    } else {
+        Some(orch.step(sim_core, tick_input, campaign_dt_sec))
+    }
+}
+
 /// Routes a rising-edge Confirm (`KeyE` / `Enter` / `Space` / gamepad `South`) or Cancel
 /// (`Backspace` / gamepad `East`) input through [`messages::CampaignMessageState`] and into
 /// [`sh2_core::campaign::CampaignTickInput`], matching PS2 `EventCheck` (`0x001a7ed0`) and
@@ -262,19 +288,21 @@ impl CampaignRoomController {
         let _ = effects.bgm_stage_id;
 
         // Sync live campaign NPCs (`EvRoomInit` `CharaSet` `0x0048f810`, e.g. Angela `0x0107`
-        // in Stage 4 Graveyard `SH2-198`) into the GPU asset cache.
+        // in Stage 4 Graveyard `SH2-198`) and `Model_List` 3D props (`ConnectCharaWorkAdminOut`
+        // `0x001cafe0`) into the GPU asset cache. Record any synchronous first-time disk loads in
+        // `performed_sync_load` so `shSetDFZero` (`SLUS_202.28` `0x00220220`) resets `last_frame`.
         let active_tex_quality = state
             .menu_ctrl
             .options_menu
             .draft_config
             .video
             .texture_quality;
-        state.campaign_npcs.sync_active_npcs(
+        performed_sync_load |= state.campaign_npcs.sync_active_npcs(
             &state.render_ctx,
             &effects.active_npcs,
             active_tex_quality,
         );
-        state.campaign_stage_props.sync_active_props(
+        performed_sync_load |= state.campaign_stage_props.sync_active_props(
             &state.render_ctx,
             &effects.active_stage_props,
             active_tex_quality,
@@ -289,7 +317,15 @@ impl CampaignRoomController {
                 state.ensure_james_anm_path(sh2_core::animation::james_weapon_anm_rel_path(grip));
         }
 
-        // Apply scripted mid-room enemy spawns/replacements (e.g. Stage 5 `ev_prog[5]` `0x0059d939`
+        // Apply scripted mid-room enemy despawns (`shCharacter_Manage_Delete` `0x001c6610` /
+        // `sh2pc.exe` `FUN_0053a700`, e.g. Stage 5 `ev_prog[3]` step `0x0d` `0x0059d69b`:
+        // `FUN_0053a700(0, 0x200, 0)`).
+        for despawn in &effects.scripted_enemy_despawns {
+            state.combat_arena.ai.apply_scripted_enemy_despawn(despawn);
+        }
+
+        // Apply scripted mid-room enemy spawns/replacements (e.g. Stage 5 `ev_prog[3]` `0x0059d4e3`
+        // `FUN_0048f810(0x200, 0, 0x8e6bb0, &zero, 0x11)` and `ev_prog[5]` `0x0059d939`
         // `FUN_0048f890(0x200, 4, 0, 0x8e6c28, 0x8e6c38, 0x10)` First Lying Figure).
         for spawn in &effects.scripted_enemy_spawns {
             state.combat_arena.ai.apply_scripted_enemy_spawn(spawn);
@@ -646,18 +682,29 @@ impl RoomController for CampaignRoomController {
         // Clamp single-frame campaign delta to PS2 `shSetDF(2)` (`2.0 / 60.0` s, `SLUS_202.28`
         // `0x00220170`) so any OS/load hiccup cannot consume an entire fade ramp in one tick.
         let campaign_dt_sec = dt_sec.min(2.0 / 60.0);
+        // Only step `CampaignOrchestrator` and apply its `CampaignEffects` when `!is_paused`.
+        // In `SLUS_202.28` `PlayableMain` (`0x0020b3c0`, `gamemain.c:462-636`), `ChizuMain`
+        // (`0x001c6b90`, `Event/chizu.c:23-165`), `PauseDisp` (`0x00298bb0`, `pause.c:89-217`),
+        // and retail `sh2pc.exe` `FUN_0049e2e0` (`0x0049e2e0`) / `FUN_00401700` (`0x00401700`),
+        // opening or closing Map (`M`), Pause, Inventory, Memo, Save/Load, or Options never
+        // evicts or reloads resident 3D stage/NPC/prop models. Applying a default (empty)
+        // `CampaignEffects` while `is_paused` would evict every resident NPC (wiping
+        // `anim_clocks`) and every `Model_List` prop, stalling on the first unpaused frame
+        // (`SH2-210`).
         let effects = if let Some(mut orch) = state.campaign_orchestrator.take() {
-            orch.outdoor_streamer.set_mode(streaming_mode);
-            orch.delayed_fade_in_fix = delayed_fade_in;
-            let eff = if is_paused {
-                CampaignEffects::default()
-            } else {
-                orch.step(&mut state.sim_core, &tick_input, campaign_dt_sec)
-            };
+            let eff = step_campaign_orchestrator_if_unpaused(
+                &mut orch,
+                &mut state.sim_core,
+                &tick_input,
+                campaign_dt_sec,
+                streaming_mode,
+                delayed_fade_in,
+                is_paused,
+            );
             state.campaign_orchestrator = Some(orch);
             eff
         } else {
-            CampaignEffects::default()
+            None
         };
 
         let is_fmv_now = matches!(
@@ -680,8 +727,14 @@ impl RoomController for CampaignRoomController {
             stop_active_fmv_session_with_bgm_policy(state, false);
         }
 
-        let allow_sim = effects.allow_gameplay_sim;
-        let performed_sync_load = Self::apply_effects(state, effects);
+        let (allow_sim, performed_sync_load) = match effects {
+            Some(effects) => {
+                let allow = effects.allow_gameplay_sim;
+                let synced = Self::apply_effects(state, effects);
+                (allow, synced)
+            }
+            None => (false, false),
+        };
 
         // Drain completed background outdoor `.map` + `.cld` tile loads (`SH2-183`).
         const MAX_OUTDOOR_UPLOADS_PER_FRAME: usize = 2;
@@ -727,7 +780,7 @@ impl RoomController for CampaignRoomController {
             }
             Some(CampaignPhase::OverlayMenu(OverlayMenuKind::Memo)) => {
                 if !state.ingame_menus.memo_reader.is_open {
-                    crate::ingame_menus::open_memo_reader(state);
+                    crate::ingame_menus::open_memo_reader(state, false);
                 }
             }
             Some(CampaignPhase::EndingCredits {

@@ -142,8 +142,10 @@ pub struct LyingFigureController {
     pub path_state: EnemyPathState,
     /// Last tribe alert target received via `enCommunicateTribe` (`0x00146e40`).
     pub tribe_alert_target: Option<Vec3>,
-    /// `true` when spawned with `sub_type == 0x0f` (`15`, `enSCUInitData` `SLUS_202.28` `0x001603b0`, `en_scu.c:150`):
-    /// non-hostile cutscene actor (`enSCUCtrlEvent`, HP `1.0`) replaced by `ev_prog[5]`.
+    /// `true` when spawned with `sub_type == 0x0f` (`15`, `enSCUInitData` `SLUS_202.28` `0x001603b0`,
+    /// `en_scu.c:150`) or `sub_type == 0x11` (`17`, `en_scu.c:160`, `*(work + 5) = 0x21`,
+    /// `*(work + 2) = 4` `enSCUCtrlEvent` — Stage 5 `ev_prog[3]` `0x0059d4e3` `cb05` blood-trail
+    /// transient silhouette): non-hostile cutscene actor (`enSCUCtrlEvent`).
     pub is_event_actor: bool,
     /// `true` when spawned with `sub_type == 0x10` (`16`, `enSCUInitData` `SLUS_202.28` `0x001603b0`, `en_scu.c:156`):
     /// Stage 5 Vachss Rd tunnel First Lying Figure (`*(work + 5) = 0x20`, `0.8x` HP/Endurance).
@@ -184,6 +186,8 @@ impl LyingFigureController {
     /// `sub_type` scaling and special behavior flags:
     /// - `sub_type == 0x0f` (`15`): passive `enSCUCtrlEvent` actor (`HP = 1.0, END = 1.0`).
     /// - `sub_type == 0x10` (`16`): Vachss Rd First Lying Figure (`*(work + 5) = 0x20`, `0.8x` HP/END).
+    /// - `sub_type == 0x11` (`17`): passive `enSCUCtrlEvent` silhouette (`*(work + 5) = 0x21`,
+    ///   `*(work + 2) = 4`, Stage 5 `ev_prog[3]` `0x0059d4e3`).
     pub fn new_for_stage_with_subtype(
         id: u32,
         position: Vec3,
@@ -199,7 +203,7 @@ impl LyingFigureController {
         let (base_hp, base_end) =
             apply_stage_hp_multipliers(EnemySpecies::LyingFigure, SCU_HP[idx], SCU_END[idx], place);
 
-        let is_event_actor = sub_type == 0x0f;
+        let is_event_actor = matches!(sub_type, 0x0f | 0x11);
         let is_first_tunnel_scu = sub_type == 0x10;
         let (hp, end) = match sub_type {
             1 => (base_hp * 1.2, base_end * 1.2),

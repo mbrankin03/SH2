@@ -534,6 +534,169 @@ pub(crate) fn update_atmosphere_fog_uniforms(state: &mut AppState, alpha: f32) {
     } else {
         state.render_ctx.disable_forest_water();
     }
+
+    // Step & upload `Effect/ef_rain.c` rain particles + SH2:EE teardrops (`SH2-119`)
+    let flashlight_on = state.sim_core.scenario.is_flashlight_active();
+    let enable_enhanced_rain = state
+        .menu_ctrl
+        .options_menu
+        .draft_config
+        .video
+        .enable_enhanced_rain;
+    let cam_forward =
+        glam::Vec3::new(-view_mat.x_axis.z, 0.0, -view_mat.z_axis.z).normalize_or_zero();
+    let cam_yaw = cam_forward.x.atan2(cam_forward.z);
+    if !state.rain_system.drops.is_empty() {
+        let floor_y = state
+            .sim_core
+            .collision
+            .sample_floor_surface(
+                player_pos.x,
+                player_pos.z,
+                player_pos.y - 300.0,
+                2000.0,
+                1.0,
+            )
+            .map_or(player_pos.y, |s| s.height_y);
+        state
+            .rain_system
+            .step_with_yaw(cam_eye, cam_yaw, floor_y, fog_dt, &mut state.fx_rng);
+        state
+            .rain_system
+            .collect_segments_into(&mut state.rain_segment_scratch);
+        let rain_alpha = sh2_core::effects::compute_ps2_rain_alpha(flashlight_on, 0.5, 1.0, 48.0);
+        state.gpu_rain_scratch.clear();
+        for seg in &state.rain_segment_scratch {
+            state
+                .gpu_rain_scratch
+                .push(sh2_renderer::effects::GpuRainSegment::from_segment(
+                    seg, rain_alpha,
+                ));
+        }
+        let flash_dir = glam::Vec3::new(player_yaw.sin(), 0.0, player_yaw.cos());
+        let rain_uniforms = sh2_renderer::effects::RainUniforms::new(
+            player_pos,
+            flash_dir,
+            flashlight_on,
+            enable_enhanced_rain,
+        );
+        state
+            .render_ctx
+            .update_rain_particles(&rain_uniforms, &state.gpu_rain_scratch);
+    } else {
+        state
+            .render_ctx
+            .update_rain_particles(&sh2_renderer::effects::RainUniforms::default(), &[]);
+    }
+
+    // Step & upload `ef_broken_glass.c` + `hh_class_glass_piece_00.c` glass shards (`SH2-119`)
+    if !state.glass_system.bursts.is_empty()
+        || !state.glass_system.shards.is_empty()
+        || !state.glass_system.window_bursts.is_empty()
+    {
+        let floor_y = state
+            .sim_core
+            .collision
+            .sample_floor_surface(
+                player_pos.x,
+                player_pos.z,
+                player_pos.y - 300.0,
+                2000.0,
+                1.0,
+            )
+            .map_or(player_pos.y, |s| s.height_y);
+        state.glass_system.step(fog_dt, floor_y, &mut state.fx_rng);
+        state.glass_quad_scratch.clear();
+        let view_dir = (cam_eye - player_pos).normalize_or_zero();
+        let light_dir = glam::Vec3::new(0.0, -1.0, 0.0);
+        for shard in &state.glass_system.shards {
+            state
+                .glass_quad_scratch
+                .push(sh2_renderer::effects::GpuFxQuad::from_glass_shard_lit(
+                    shard, light_dir, view_dir,
+                ));
+        }
+        for wb in &state.glass_system.window_bursts {
+            for p in &wb.particles {
+                state.glass_quad_scratch.push(
+                    sh2_renderer::effects::GpuFxQuad::from_broken_glass_particle(p, wb.dir_angle),
+                );
+            }
+        }
+        state.render_ctx.update_billboard_fx_batches(
+            &[],
+            &[(
+                sh2_renderer::effects::FxTextureSlot::Glass,
+                &state.glass_quad_scratch,
+            )],
+        );
+    }
+
+    // Evaluate 1:1 4-layer flashlight lens flare with deterministic `.cld` raycast occlusion (`SH2-119`)
+    let lens_flare_enabled = state.menu_ctrl.options_menu.draft_config.video.lens_flare;
+    if lens_flare_enabled && flashlight_on && !in_drama_demo {
+        let flash_pos = player_pos + glam::Vec3::new(0.0, -1200.0, 0.0);
+        let flash_dir = glam::Vec3::new(player_yaw.sin(), 0.0, player_yaw.cos());
+        let visible = sh2_core::lighting::is_lens_flare_center_visible(
+            cam_eye,
+            flash_pos,
+            Some(&state.sim_core.collision),
+        );
+        let pos_view = (view_mat * flash_pos.extend(1.0)).truncate();
+        let dir_view = (view_mat * flash_dir.extend(0.0)).truncate();
+        let (_roll_ang, view_ang) =
+            sh2_core::lighting::sh_lens_flare_make_screen_angle(pos_view, dir_view);
+        let target_rate = if view_ang >= sh2_core::lighting::LENS_FLARE_ANGLE_MIN_RAD {
+            sh2_core::lighting::sh_lens_flare_make_effect_target_rate(
+                1.0,
+                pos_view.z.abs(),
+                view_ang,
+            )
+        } else {
+            0.0
+        };
+        let aspect = (state.render_ctx.config.width.max(1) as f32)
+            / (state.render_ctx.config.height.max(1) as f32);
+        let proj_mat = glam::Mat4::perspective_rh(
+            state.sim_core.active_fov_y(alpha),
+            aspect,
+            state.sim_core.active_near_clip(alpha).max(1.0),
+            40_000.0,
+        );
+        let rate = state.render_ctx.step_lens_flare_smoother_dt(
+            visible && target_rate > 0.0,
+            target_rate,
+            true,
+            fog_dt,
+        );
+        if rate > 0.001 {
+            let input = sh2_core::lighting::Ps2DirectionalLensFlareInput {
+                light_pos_world: flash_pos,
+                light_dir_world: flash_dir,
+                color: glam::Vec3::ONE,
+                brightness_norm: 1.0,
+            };
+            sh2_core::lighting::evaluate_ps2_lens_flare_4layer_into(
+                &input,
+                view_mat,
+                proj_mat,
+                aspect,
+                rate,
+                &mut state.lens_flare_scratch,
+            );
+            state.gpu_lens_flare_scratch.clear();
+            for q in &state.lens_flare_scratch {
+                state.gpu_lens_flare_scratch.push((*q).into());
+            }
+            state
+                .render_ctx
+                .update_lens_flares(&state.gpu_lens_flare_scratch);
+        } else {
+            state.render_ctx.update_lens_flares(&[]);
+        }
+    } else {
+        state.render_ctx.update_lens_flares(&[]);
+    }
 }
 
 /// Uploads per-frame post-processing uniforms (DoF, film grain, brightness, tonemapping) to GPU.

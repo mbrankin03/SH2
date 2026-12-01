@@ -130,6 +130,8 @@ impl RenderContext {
             effects::DustParticlePipeline::new(&device, Self::HDR_FORMAT, Self::DEPTH_FORMAT);
         let billboard_fx_pipeline =
             effects::BillboardFxPipeline::new(&device, Self::HDR_FORMAT, Self::DEPTH_FORMAT);
+        let rain_pipeline =
+            effects::RainParticlePipeline::new(&device, Self::HDR_FORMAT, Self::DEPTH_FORMAT);
         let blood_pipeline =
             effects::BloodEffectPipeline::new(&device, Self::HDR_FORMAT, Self::DEPTH_FORMAT);
         let post_pipeline = post::PostProcessPipeline::new(&device, &queue);
@@ -245,6 +247,21 @@ impl RenderContext {
                 wgpu::BindGroupEntry {
                     binding: 2,
                     resource: wgpu::BindingResource::Sampler(&textures.fog_noise_sampler),
+                },
+            ],
+        });
+
+        let rain_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("Rain Particle Bind Group"),
+            layout: &rain_pipeline.bind_group_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: buffers.camera_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: buffers.rain_uniform_buffer.as_entire_binding(),
                 },
             ],
         });
@@ -628,6 +645,7 @@ impl RenderContext {
             mirror_pipeline,
             dust_pipeline,
             billboard_fx_pipeline,
+            rain_pipeline,
             blood_pipeline,
             post_pipeline,
             camera_buffer: buffers.camera_buffer,
@@ -644,6 +662,8 @@ impl RenderContext {
             dust_buffer: buffers.dust_buffer,
             billboard_fx_additive_buffer: buffers.billboard_fx_additive_buffer,
             billboard_fx_alpha_buffer: buffers.billboard_fx_alpha_buffer,
+            rain_uniform_buffer: buffers.rain_uniform_buffer,
+            rain_instance_buffer: buffers.rain_instance_buffer,
             blood_buffer: buffers.blood_buffer,
             fog_buffer: buffers.fog_buffer,
             fog_particle_buffer: buffers.fog_particle_buffer,
@@ -682,6 +702,7 @@ impl RenderContext {
             spray_mist_bind_group,
             dust_bind_group,
             billboard_fx_bind_groups,
+            rain_bind_group,
             blood_bind_group,
             fog_particle_bind_group,
             screen_fog_bind_group,
@@ -704,6 +725,7 @@ impl RenderContext {
             spray_mist_particle_count: std::sync::atomic::AtomicU32::new(0),
             dust_particle_count: std::sync::atomic::AtomicU32::new(0),
             billboard_fx_batches: std::sync::Mutex::new(effects::FxDrawBatches::default()),
+            rain_segment_count: std::sync::atomic::AtomicU32::new(0),
             blood_quad_count: std::sync::atomic::AtomicU32::new(0),
             blood_subtractive_mode: std::sync::atomic::AtomicBool::new(true),
             pcss_enabled: std::sync::atomic::AtomicBool::new(false),

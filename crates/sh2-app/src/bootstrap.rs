@@ -280,6 +280,43 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
         );
     }
 
+    // Upload authentic retail `data/pic/effect/glas03.tbn2` (`512x512`) to Billboard FX Glass slot (`SH2-119`)
+    if let Ok(glas_tex) = tex_loader.load_texture_for_quality(
+        "pic/effect/glas03.tbn2",
+        startup_prefer_sh2ee,
+        startup_apply_4k,
+    ) {
+        render_ctx.upload_billboard_fx_texture(
+            sh2_renderer::effects::FxTextureSlot::Glass,
+            &glas_tex.rgba,
+            glas_tex.width as u32,
+            glas_tex.height as u32,
+        );
+        tracing::info!(
+            "Uploaded glas03.tbn2 ({}x{}) to Billboard FX Glass slot.",
+            glas_tex.width,
+            glas_tex.height
+        );
+    }
+
+    // Upload authentic retail `data/pic/effect/lens_flare.tbn2` (`128x128`) to Lens Flare pipeline (`SH2-119`)
+    if let Ok(flare_tex) = tex_loader.load_texture_for_quality(
+        "pic/effect/lens_flare.tbn2",
+        startup_prefer_sh2ee,
+        startup_apply_4k,
+    ) {
+        render_ctx.upload_lens_flare_texture(
+            &flare_tex.rgba,
+            flare_tex.width as u32,
+            flare_tex.height as u32,
+        );
+        tracing::info!(
+            "Uploaded lens_flare.tbn2 ({}x{}) to Lens Flare pipeline.",
+            flare_tex.width,
+            flare_tex.height
+        );
+    }
+
     let initial_uniforms = [1.0f32, 1.0, 1.0, 1.0, 0.0, 0.0, 1.0, 1.0];
     let menu_uniform_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("Menu Blit Uniform Buffer"),
@@ -825,6 +862,16 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
         dust_particle_scratch: Vec::with_capacity(sh2_renderer::effects::MAX_GPU_DUST_PARTICLES),
         dust_spotlight: sh2_core::lighting::DustSpotlightParams::default(),
         blood_system: sh2_core::effects::BloodEffectSystem::new(),
+        rain_system: sh2_core::effects::RainDropSystem::default(),
+        glass_system: sh2_core::effects::GlassBreakSystem::default(),
+        fx_rng: sh2_core::effects::FxRng::new(0x5348_3201),
+        rain_segment_scratch: Vec::with_capacity(sh2_renderer::effects::MAX_GPU_RAIN_SEGMENTS),
+        gpu_rain_scratch: Vec::with_capacity(sh2_renderer::effects::MAX_GPU_RAIN_SEGMENTS),
+        glass_quad_scratch: Vec::with_capacity(sh2_core::effects::BROKEN_GLASS_PARTICLE_COUNT),
+        lens_flare_scratch: Vec::with_capacity(sh2_core::lighting::LENS_FLARE_4LAYER_QUAD_COUNT),
+        gpu_lens_flare_scratch: Vec::with_capacity(
+            sh2_core::lighting::LENS_FLARE_4LAYER_QUAD_COUNT,
+        ),
         forest_water_sim: sh2_core::effects::ForestPondWaterSim::new(),
         blood_item_scratch: Vec::with_capacity(sh2_renderer::effects::MAX_GPU_BLOOD_QUADS),
         blood_quad_scratch: Vec::with_capacity(sh2_renderer::effects::MAX_GPU_BLOOD_QUADS),

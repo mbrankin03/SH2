@@ -175,6 +175,17 @@ pub(crate) struct AppState {
     pub dust_particle_scratch: Vec<sh2_renderer::effects::GpuDustParticle>,
     pub dust_spotlight: sh2_core::lighting::DustSpotlightParams,
     pub blood_system: sh2_core::effects::BloodEffectSystem,
+    /// PS2 rain streak & ground splash simulation (`Effect/ef_rain.c`, `SH2-119`).
+    pub rain_system: sh2_core::effects::RainDropSystem,
+    /// Shattering glass simulation (`ef_broken_glass.c` + `hh_class_glass_piece_00.c`, `SH2-119`).
+    pub glass_system: sh2_core::effects::GlassBreakSystem,
+    /// Deterministic PRNG for rain and broken glass particle updates (`SH2-119`).
+    pub fx_rng: sh2_core::effects::FxRng,
+    pub rain_segment_scratch: Vec<sh2_core::effects::RainSegment>,
+    pub gpu_rain_scratch: Vec<sh2_renderer::effects::GpuRainSegment>,
+    pub glass_quad_scratch: Vec<sh2_renderer::effects::GpuFxQuad>,
+    pub lens_flare_scratch: Vec<sh2_core::lighting::LensFlareQuad>,
+    pub gpu_lens_flare_scratch: Vec<sh2_renderer::effects::GpuLensFlareQuad>,
     /// Stage 4 Forest / Cemetery pond water surface simulation (`HH_Class_Water_90` `0x00297ce0`, `SH2-199`).
     pub forest_water_sim: sh2_core::effects::ForestPondWaterSim,
     pub blood_item_scratch: Vec<sh2_core::effects::BloodQuadRenderItem>,

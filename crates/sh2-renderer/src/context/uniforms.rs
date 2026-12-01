@@ -169,6 +169,21 @@ impl RenderContext {
         rate
     }
 
+    /// Advances the internal [`effects::LensFlareSmoother`] by `dt_secs` and returns the smoothed
+    /// rate without mutating quad geometry (used by the 1:1 4-layer PS2 lens flare evaluator).
+    pub fn step_lens_flare_smoother_dt(
+        &self,
+        center_visible: bool,
+        target_rate: f32,
+        camera_is_smooth: bool,
+        dt_secs: f32,
+    ) -> f32 {
+        self.lens_flare_smoother
+            .lock()
+            .map(|mut s| s.step_dt(center_visible, target_rate, camera_is_smooth, dt_secs))
+            .unwrap_or(0.0)
+    }
+
     /// Framerate-independent variant of [`Self::update_lens_flares_smoothed`] for 60/120/240/unlimited Hz
     /// rendering (`LensFlareSmoother::step_dt`).
     pub fn update_lens_flares_smoothed_dt(
@@ -477,6 +492,28 @@ impl RenderContext {
             guard.additive = add_ranges;
             guard.alpha = alpha_ranges;
         }
+    }
+
+    /// Uploads per-frame rain uniforms (Vanilla PS2 vs SH2:EE teardrop mode, James position &
+    /// flashlight direction) and rain streak/splash instances for [`effects::RainParticlePipeline`]
+    /// (`SH2-119`).
+    pub fn update_rain_particles(
+        &self,
+        uniforms: &effects::RainUniforms,
+        segments: &[effects::GpuRainSegment],
+    ) {
+        self.queue
+            .write_buffer(&self.rain_uniform_buffer, 0, bytemuck::bytes_of(uniforms));
+        let count = segments.len().min(effects::MAX_GPU_RAIN_SEGMENTS);
+        if count > 0 {
+            self.queue.write_buffer(
+                &self.rain_instance_buffer,
+                0,
+                bytemuck::cast_slice(&segments[..count]),
+            );
+        }
+        self.rain_segment_count
+            .store(count as u32, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// Uploads a decoded retail `.tbn2` RGBA texture into `slot` for [`effects::BillboardFxPipeline`].

@@ -677,7 +677,15 @@ mod tests {
         menu.navigate_vertical(1); // Advanced Options
         assert!(menu.enter_submenu());
         assert_eq!(menu.active_tab, OptionsTab::Video);
-        assert_eq!(menu.item_count(), 21);
+        assert_eq!(menu.item_count(), 22);
+
+        // Verify Rain Particles toggle (index 21, `SH2-119`)
+        menu.selected_index = 21;
+        assert!(!menu.draft_config.video.enable_enhanced_rain);
+        menu.adjust_value(1);
+        assert!(menu.draft_config.video.enable_enhanced_rain);
+        menu.adjust_value(-1);
+        assert!(!menu.draft_config.video.enable_enhanced_rain);
 
         // Verify Cutaway & Puzzle Quality 3-tier selector (index 18) and Aspect Scaling (index 19)
         menu.selected_index = 18;

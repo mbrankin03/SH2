@@ -3,8 +3,9 @@
 use bytemuck::{Pod, Zeroable};
 use sh2_core::lighting::LensFlareQuad;
 
-/// Maximum simultaneous lens flare quads in the reusable GPU vertex buffer (`16 lights * 7 sprites = 112`).
-pub const MAX_GPU_LENS_FLARE_QUADS: usize = 128;
+/// Maximum simultaneous lens flare quads in the reusable GPU vertex buffer (`256` supports
+/// multiple full 27-quad 4-layer PS2 flares simultaneously).
+pub const MAX_GPU_LENS_FLARE_QUADS: usize = 256;
 
 /// Exponential visibility smoothing rate (`0.3`) from `SLUS_202.28` `kari_shLensFlareDraw`
 /// (`0x00184ef0`, `Lens/kari_lf_draw.c` line 236: `rate += delta * 0.3`).
@@ -138,35 +139,72 @@ impl LensFlareSmoother {
 pub fn apply_ps2_lens_flare_smoothing(quads: &mut [GpuLensFlareQuad], rate: f32) {
     let size_mul = LensFlareSmoother::size_scale(rate);
     for q in quads {
-        let half_w = q.rect[2] * size_mul;
-        q.rect[2] = half_w;
-        q.rect[3] = half_w * PS2_LENS_FLARE_Y_ASPECT;
+        let cx = 0.25 * (q.corners_top[0] + q.corners_top[2] + q.corners_bot[0] + q.corners_bot[2]);
+        let cy = 0.25 * (q.corners_top[1] + q.corners_top[3] + q.corners_bot[1] + q.corners_bot[3]);
+        let half_w = 0.5 * (q.corners_top[2] - q.corners_top[0]).abs() * size_mul;
+        let half_h = half_w * PS2_LENS_FLARE_Y_ASPECT;
+        q.corners_top = [cx - half_w, cy + half_h, cx + half_w, cy + half_h];
+        q.corners_bot = [cx - half_w, cy - half_h, cx + half_w, cy - half_h];
         q.color[0] = (q.color[0] * rate).clamp(0.0, 1.0);
         q.color[1] = (q.color[1] * rate).clamp(0.0, 1.0);
         q.color[2] = (q.color[2] * rate).clamp(0.0, 1.0);
     }
 }
 
-/// Instanced GPU quad record for [`LensFlarePipeline`] (`48` bytes, 16-byte aligned).
+/// Instanced GPU quad record for [`LensFlarePipeline`] (`64` bytes, 16-byte aligned).
+///
+/// Supports arbitrary 4-corner rotated quads (Layer 2's 16 starburst rays in
+/// `kari_shLensFlareEffect_Draw` `0x00185140`) as well as axis-aligned sprites.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Pod, Zeroable)]
 pub struct GpuLensFlareQuad {
-    /// `(ndc_cx, ndc_cy, ndc_half_w, ndc_half_h)`.
-    pub rect: [f32; 4],
+    /// Top-left and top-right NDC corners `[tl_x, tl_y, tr_x, tr_y]`.
+    pub corners_top: [f32; 4],
+    /// Bottom-left and bottom-right NDC corners `[bl_x, bl_y, br_x, br_y]`.
+    pub corners_bot: [f32; 4],
     /// `(u_min, v_min, u_max, v_max)` in `lens_flare.tbn2`.
     pub uv_rect: [f32; 4],
     /// Additive linear RGBA tint.
     pub color: [f32; 4],
 }
 
+impl GpuLensFlareQuad {
+    /// Constructs an axis-aligned [`GpuLensFlareQuad`] from `[cx, cy, half_w, half_h]`.
+    #[must_use]
+    pub fn from_rect(rect: [f32; 4], uv_rect: [f32; 4], color: [f32; 4]) -> Self {
+        let [cx, cy, hw, hh] = rect;
+        Self {
+            corners_top: [cx - hw, cy + hh, cx + hw, cy + hh],
+            corners_bot: [cx - hw, cy - hh, cx + hw, cy - hh],
+            uv_rect,
+            color,
+        }
+    }
+
+    /// Returns the axis-aligned half-extents `[half_w, half_h]` of this quad in NDC.
+    #[must_use]
+    pub fn half_extents(&self) -> [f32; 2] {
+        [
+            0.5 * (self.corners_top[2] - self.corners_top[0]).abs(),
+            0.5 * (self.corners_top[1] - self.corners_bot[1]).abs(),
+        ]
+    }
+}
+
 impl From<LensFlareQuad> for GpuLensFlareQuad {
     fn from(q: LensFlareQuad) -> Self {
         Self {
-            rect: [
-                q.ndc_center[0],
-                q.ndc_center[1],
-                q.ndc_half_size[0],
-                q.ndc_half_size[1],
+            corners_top: [
+                q.corners_ndc[0][0],
+                q.corners_ndc[0][1],
+                q.corners_ndc[1][0],
+                q.corners_ndc[1][1],
+            ],
+            corners_bot: [
+                q.corners_ndc[2][0],
+                q.corners_ndc[2][1],
+                q.corners_ndc[3][0],
+                q.corners_ndc[3][1],
             ],
             uv_rect: [q.uv_min[0], q.uv_min[1], q.uv_max[0], q.uv_max[1]],
             color: q.color_rgba,
@@ -174,7 +212,7 @@ impl From<LensFlareQuad> for GpuLensFlareQuad {
     }
 }
 
-/// Additive-blended screen-space pipeline for 7-sprite `lens_flare.tbn2` halo flares.
+/// Additive-blended screen-space pipeline for 4-layer `lens_flare.tbn2` halo & starburst flares.
 pub struct LensFlarePipeline {
     pub pipeline: wgpu::RenderPipeline,
     pub texture_bind_group_layout: wgpu::BindGroupLayout,
@@ -186,9 +224,10 @@ impl LensFlarePipeline {
 @group(0) @binding(1) var flare_sampler: sampler;
 
 struct InstanceInput {
-    @location(0) rect: vec4<f32>,
-    @location(1) uv_rect: vec4<f32>,
-    @location(2) color: vec4<f32>,
+    @location(0) corners_top: vec4<f32>,
+    @location(1) corners_bot: vec4<f32>,
+    @location(2) uv_rect: vec4<f32>,
+    @location(3) color: vec4<f32>,
 };
 
 struct VertexOutput {
@@ -199,14 +238,12 @@ struct VertexOutput {
 
 @vertex
 fn vs_main(@builtin(vertex_index) vid: u32, inst: InstanceInput) -> VertexOutput {
-    var corners = array<vec2<f32>, 6>(
-        vec2<f32>(-1.0, -1.0),
-        vec2<f32>( 1.0, -1.0),
-        vec2<f32>( 1.0,  1.0),
-        vec2<f32>(-1.0, -1.0),
-        vec2<f32>( 1.0,  1.0),
-        vec2<f32>(-1.0,  1.0),
-    );
+    let tl = inst.corners_top.xy;
+    let tr = inst.corners_top.zw;
+    let bl = inst.corners_bot.xy;
+    let br = inst.corners_bot.zw;
+
+    var positions = array<vec2<f32>, 6>(bl, br, tr, bl, tr, tl);
     var uvs = array<vec2<f32>, 6>(
         vec2<f32>(0.0, 1.0),
         vec2<f32>(1.0, 1.0),
@@ -215,9 +252,8 @@ fn vs_main(@builtin(vertex_index) vid: u32, inst: InstanceInput) -> VertexOutput
         vec2<f32>(1.0, 0.0),
         vec2<f32>(0.0, 0.0),
     );
-    let c = corners[vid];
+    let pos = positions[vid];
     let t = uvs[vid];
-    let pos = inst.rect.xy + c * inst.rect.zw;
     let uv = mix(inst.uv_rect.xy, inst.uv_rect.zw, t);
 
     var out: VertexOutput;
@@ -289,6 +325,11 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
                 wgpu::VertexAttribute {
                     offset: 32,
                     shader_location: 2,
+                    format: wgpu::VertexFormat::Float32x4,
+                },
+                wgpu::VertexAttribute {
+                    offset: 48,
+                    shader_location: 3,
                     format: wgpu::VertexFormat::Float32x4,
                 },
             ],

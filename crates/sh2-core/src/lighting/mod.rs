@@ -57,6 +57,15 @@ pub use hyper_spray::{
     MAX_SPRAY_PARTICLES, SPRAY_Y_ADJUST_60HZ,
 };
 pub use lens_flare::{
-    evaluate_lens_flares, evaluate_lens_flares_into, LensFlareQuad, LensFlareSource,
-    LensFlareSpriteSpec, LENS_FLARE_SPRITES, LENS_FLARE_SPRITE_COUNT,
+    evaluate_lens_flares, evaluate_lens_flares_into, evaluate_ps2_lens_flare_4layer,
+    evaluate_ps2_lens_flare_4layer_into, is_lens_flare_center_visible,
+    sh_lens_flare_make_effect_target_rate, sh_lens_flare_make_screen_angle,
+    sh_lens_flare_oresen_hokan, LensFlareQuad, LensFlareSource, LensFlareSpriteSpec,
+    Ps2DirectionalLensFlareInput, LENS_FLARE_4LAYER_QUAD_COUNT, LENS_FLARE_ANGLE_MAX_RAD,
+    LENS_FLARE_ANGLE_MIN_RAD, LENS_FLARE_ANGLE_TBL, LENS_FLARE_ATLAS_UVS, LENS_FLARE_DIST_MAX_MM,
+    LENS_FLARE_DIST_MIN_MM, LENS_FLARE_DIST_TBL, LENS_FLARE_GHOST_POS, LENS_FLARE_GHOST_RADIUS_PX,
+    LENS_FLARE_GHOST_RGB_U8, LENS_FLARE_GHOST_TEXIDX, LENS_FLARE_MAX_TARGET_RATE,
+    LENS_FLARE_PRIMARY_RAY_ANGLES, LENS_FLARE_RATE_TBL, LENS_FLARE_SECONDARY_RAY_ANGLES,
+    LENS_FLARE_SPRITES, LENS_FLARE_SPRITE_COUNT, PS2_LENS_FLARE_HALF_HEIGHT_PX,
+    PS2_LENS_FLARE_HALF_WIDTH_PX,
 };

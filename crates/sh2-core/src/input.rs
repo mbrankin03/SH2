@@ -98,7 +98,11 @@ pub struct GamepadInputState {
     pub right_stick_y: f32,
     /// Run button held or stick magnitude exceeding run threshold.
     pub is_running: bool,
-    /// Action / Inspect / Attack button held.
+    /// Action / Inspect / Attack button rising-edge trigger this tick (`PlayerCheckKeyInputTrgAttack`,
+    /// `SLUS_202.28` `0x001068d0` — single-tick pulse, not held).
+    pub action_triggered: bool,
+    /// Action / Inspect / Attack button currently held (`PlayerCheckKeyInputPrsAttack`,
+    /// `SLUS_202.28` `0x00106840`).
     pub action_pressed: bool,
     /// Cancel / Walk modifier button held.
     pub cancel_pressed: bool,
@@ -162,7 +166,9 @@ pub struct GamepadSnapshot {
     pub raw_right_stick_y: f32,
     /// Analog `R2` / Right Trigger 2 pressure (`0.0..=1.0`, `SH2-83`).
     pub r2_analog_pressure: f32,
-    /// Action / Inspect / Attack button currently held (`South`).
+    /// Action / Inspect / Attack button rising-edge press (`South`, `PlayerCheckKeyInputTrgAttack` `0x001068d0`).
+    pub action_triggered: bool,
+    /// Action / Inspect / Attack button currently held (`South`, `PlayerCheckKeyInputPrsAttack` `0x00106840`).
     pub action_pressed: bool,
     /// Cancel / Walk modifier button currently held (`East`).
     pub cancel_pressed: bool,
@@ -214,6 +220,7 @@ pub struct InputManager {
     pending_native_light_attack: bool,
     pending_native_heavy_attack: bool,
     pending_guard_pressed: bool,
+    pending_action_triggered: bool,
     pending_mouse_look: [f32; 2],
     pending_gyro_look: [f32; 2],
     host_active: bool,
@@ -242,6 +249,7 @@ impl InputManager {
             pending_native_light_attack: false,
             pending_native_heavy_attack: false,
             pending_guard_pressed: false,
+            pending_action_triggered: false,
             pending_mouse_look: [0.0; 2],
             pending_gyro_look: [0.0; 2],
             host_active: false,
@@ -374,6 +382,9 @@ impl InputManager {
         if snapshot.guard_pressed {
             self.pending_guard_pressed = true;
         }
+        if snapshot.action_triggered {
+            self.pending_action_triggered = true;
+        }
         self.gamepad_ready = snapshot.ready_weapon_pressed;
         self.host_gamepad = snapshot;
         self.host_gamepad_active = true;
@@ -393,6 +404,7 @@ impl InputManager {
         self.state.camera_mode_cycle_pressed = std::mem::take(&mut self.pending_camera_cycle);
         self.state.shoulder_swap_pressed = std::mem::take(&mut self.pending_shoulder_swap);
         self.state.guard_pressed = std::mem::take(&mut self.pending_guard_pressed);
+        self.state.action_triggered = std::mem::take(&mut self.pending_action_triggered);
         self.state.mouse_look_delta_x = std::mem::take(&mut self.pending_mouse_look[0]);
         self.state.mouse_look_delta_y = std::mem::take(&mut self.pending_mouse_look[1]);
         self.state.gyro_look_delta_yaw = std::mem::take(&mut self.pending_gyro_look[0]);

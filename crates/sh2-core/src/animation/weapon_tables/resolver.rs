@@ -15,8 +15,9 @@ use super::{
 };
 use crate::combat::{
     CombatMode, WeaponGrip, ATK_CHAINSAW_THRUST, ATK_GREAT_KNIFE_OVERHEAD_1,
-    ATK_GREAT_KNIFE_OVERHEAD_2, ATK_GREAT_KNIFE_SWING_2, ATK_HYPER_SPRAY_2, ATK_PIPE_COMBO,
-    ATK_PIPE_LUNGE, ATK_PIPE_OVERHEAD, ATK_PIPE_SWING, ATK_PLANK_COMBO, ATK_PLANK_HEAVY,
+    ATK_GREAT_KNIFE_OVERHEAD_2, ATK_GREAT_KNIFE_SWING_2, ATK_HANDGUN_STANDING, ATK_HYPER_SPRAY_2,
+    ATK_MARIA_REVOLVER_1, ATK_PIPE_COMBO, ATK_PIPE_LUNGE, ATK_PIPE_OVERHEAD, ATK_PIPE_SWING,
+    ATK_PLANK_COMBO, ATK_PLANK_HEAVY,
 };
 
 /// Returns the [`WeaponAssetSpec`] for an equipped James weapon, or `None` for unarmed/Maria grips.
@@ -401,7 +402,16 @@ const fn melee_recover_clip_for(weapon: WeaponGrip, left_side: bool) -> Animatio
 
 const fn shot_clip_for(weapon: WeaponGrip, active_attack_id: Option<u32>) -> AnimationClip {
     match weapon {
-        WeaponGrip::Handgun | WeaponGrip::MariaRevolver => HandgunClips::SHOT,
+        WeaponGrip::Handgun | WeaponGrip::MariaRevolver => {
+            if matches!(
+                active_attack_id,
+                Some(id) if id == ATK_HANDGUN_STANDING.id || id == ATK_MARIA_REVOLVER_1.id
+            ) {
+                HandgunClips::SHOT_ALT
+            } else {
+                HandgunClips::SHOT
+            }
+        }
         WeaponGrip::Shotgun => ShotgunClips::SHOT,
         WeaponGrip::HuntingRifle => HuntingRifleClips::SHOT,
         WeaponGrip::HyperSpray => {

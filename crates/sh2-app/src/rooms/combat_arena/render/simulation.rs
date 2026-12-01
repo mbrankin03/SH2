@@ -186,7 +186,7 @@ fn step_combat_arena_ticks(state: &mut AppState, ticks_processed: u32) {
     let tick_dt = 1.0 / 60.0;
     let ready_held = state.key_ready_held || state.sim_core.input.state.ready_weapon_pressed;
     let atk_held = state.key_attack_held || state.sim_core.input.state.action_pressed;
-    let mut atk_pressed = state.key_attack_pressed || state.sim_core.input.state.action_pressed;
+    let mut atk_pressed = state.key_attack_pressed || state.sim_core.input.state.action_triggered;
     state.key_attack_pressed = false;
     let (mut guard_pressed, guard_held) = resolve_guard_inputs(
         state.key_guard_pressed,
@@ -201,14 +201,20 @@ fn step_combat_arena_ticks(state: &mut AppState, ticks_processed: u32) {
     sync_pocket_radio_inputs(state, false);
     for _ in 0..ticks_processed {
         state.combat_arena.player_position = state.sim_core.scenario.player_position;
-        if state.sim_core.active_camera_mode().is_modern() && ready_held {
+        let is_modern_cam = state.sim_core.active_camera_mode().is_modern();
+        state.combat_arena.free_aim_mode = is_modern_cam;
+        if is_modern_cam && ready_held {
             let (_aim_origin, aim_dir) = state.sim_core.active_aim_ray();
+            let norm_dir = aim_dir.normalize_or_zero();
+            state.combat_arena.aim_dir_override =
+                (norm_dir.length_squared() > 1e-6).then_some(norm_dir);
             if aim_dir.x.abs() + aim_dir.z.abs() > 1e-4 {
                 state.combat_arena.player_yaw = aim_dir.x.atan2(aim_dir.z);
             } else {
                 state.combat_arena.player_yaw = state.sim_core.scenario.player_yaw;
             }
         } else {
+            state.combat_arena.aim_dir_override = None;
             state.combat_arena.player_yaw = state.sim_core.scenario.player_yaw;
         }
 
@@ -245,6 +251,7 @@ fn step_combat_arena_ticks(state: &mut AppState, ticks_processed: u32) {
             native_heavy_pressed: state.sim_core.input.state.native_heavy_attack_pressed,
             guard_pressed,
             guard_held,
+            difficulty: state.combat_arena.ai.difficulty.as_index() as u8,
         };
 
         let prev_enemy_states: Vec<(f32, bool)> = state
@@ -286,7 +293,9 @@ fn step_combat_arena_ticks(state: &mut AppState, ticks_processed: u32) {
         guard_pressed = false;
 
         state.sim_core.scenario.player_position = state.combat_arena.player_position;
-        if state.combat_arena.player.mode == sh2_core::combat::CombatMode::Held {
+        if state.combat_arena.player.mode == sh2_core::combat::CombatMode::Held
+            || (!state.combat_arena.free_aim_mode && state.combat_arena.locked_target_idx.is_some())
+        {
             state.sim_core.scenario.player_yaw = state.combat_arena.player_yaw;
         }
     }

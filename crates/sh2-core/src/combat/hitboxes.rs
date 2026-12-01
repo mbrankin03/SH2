@@ -318,8 +318,30 @@ impl CombatHitbox {
         !(has_neg && has_pos)
     }
 
-    /// Test if a ray (e.g. gunshot or spray ray) intersects this cylinder between `min_dist` and `max_dist`.
-    /// Returns distance `t` along ray direction if hit occurs.
+    /// Test if a 3D segment `[a, b]` intersects this capped vertical cylinder
+    /// (`clCheckSubLineToColumnPlus`, `SLUS_202.28` `0x00131a10`).
+    ///
+    /// Returns normalized contact parameter `t` in `[0.0, 1.0]` along `a -> b`.
+    pub fn intersects_segment_3d(&self, a: Vec3, b: Vec3) -> Option<f32> {
+        let cyl_y_top = self.top_y.min(self.bottom_y);
+        let cyl_y_bottom = self.top_y.max(self.bottom_y);
+        crate::collision::cl_check_sub_line_to_column_plus(
+            a,
+            b,
+            self.center_x,
+            self.center_z,
+            cyl_y_top,
+            cyl_y_bottom,
+            self.radius,
+        )
+        .map(|(t, _)| t)
+    }
+
+    /// Test if a 3D ray (e.g. gunshot or spray ray) intersects this capped vertical cylinder
+    /// between `min_dist` and `max_dist`, matching `clCheckSubLineToColumnPlus` (`0x00131a10`).
+    ///
+    /// Handles full 3D pitch (including near-vertical rays and top/bottom cap entry) with exact
+    /// `[top_y, bottom_y]` bounds (no unverified Y margin). Returns distance `t` along `dir`.
     pub fn intersects_ray(
         &self,
         origin: Vec3,
@@ -327,43 +349,13 @@ impl CombatHitbox {
         min_dist: f32,
         max_dist: f32,
     ) -> Option<f32> {
-        let hx = dir.x;
-        let hz = dir.z;
-        let h2 = hx * hx + hz * hz;
-        if h2 < 1e-6 {
+        let span = max_dist - min_dist;
+        if span <= 0.0 {
             return None;
         }
-
-        let wx = self.center_x - origin.x;
-        let wz = self.center_z - origin.z;
-        let t = (wx * hx + wz * hz) / h2;
-
-        let px = origin.x + hx * t - self.center_x;
-        let pz = origin.z + hz * t - self.center_z;
-        let miss2 = px * px + pz * pz;
-
-        if miss2 > self.radius * self.radius {
-            return None;
-        }
-
-        let back = ((self.radius * self.radius - miss2) / h2).sqrt();
-        let t_exit = t + back;
-        if t_exit < min_dist {
-            return None;
-        }
-        let t_enter = (t - back).max(min_dist);
-
-        if t_enter > max_dist {
-            return None;
-        }
-
-        let y_at_hit = origin.y + dir.y * t_enter;
-        let cyl_y_min = self.top_y.min(self.bottom_y);
-        let cyl_y_max = self.top_y.max(self.bottom_y);
-        if y_at_hit < cyl_y_min - 50.0 || y_at_hit > cyl_y_max + 50.0 {
-            return None;
-        }
-
-        Some(t_enter)
+        let seg_start = origin + dir * min_dist;
+        let seg_end = origin + dir * max_dist;
+        let t_norm = self.intersects_segment_3d(seg_start, seg_end)?;
+        Some(min_dist + t_norm * span)
     }
 }

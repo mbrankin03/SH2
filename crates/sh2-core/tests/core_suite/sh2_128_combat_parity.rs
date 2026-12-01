@@ -178,11 +178,14 @@ fn sh2_attack_list_matches_retail_sh2pc_exe_binary_if_present() {
 fn weapon_sfx_and_per_gun_dry_fire_parity() {
     let dt = 1.0 / 60.0;
 
-    // 1. Handgun shot = 11028 (0x2b14), dry-fire = 11030 (0x2b16)
+    // 1. Handgun shot = 11028 (0x2b14) on `first_hit_frame`, dry-fire = 11030 (0x2b16)
     let mut ctrl = CombatController::new(false, false);
     ctrl.equip_weapon(WeaponGrip::Handgun);
     ctrl.mode = CombatMode::Ready;
     ctrl.handle_combat_inputs(true, true, true, false, dt);
+    assert_eq!(ctrl.pending_sfx, None);
+    ctrl.anim_frame = ctrl.active_attack.unwrap().first_hit_frame as f32;
+    ctrl.handle_combat_inputs(true, false, false, false, dt);
     assert_eq!(ctrl.pending_sfx, Some(SE_HANDGUN_SHOT));
 
     ctrl.mode = CombatMode::Ready;
@@ -191,10 +194,13 @@ fn weapon_sfx_and_per_gun_dry_fire_parity() {
     ctrl.handle_combat_inputs(true, true, true, false, dt);
     assert_eq!(ctrl.pending_sfx, Some(SE_HANDGUN_DRY_FIRE));
 
-    // 2. Shotgun shot = 11051 (0x2b2b), dry-fire = 11052 (0x2b2c)
+    // 2. Shotgun shot = 11051 (0x2b2b) on `first_hit_frame`, dry-fire = 11052 (0x2b2c)
     ctrl.equip_weapon(WeaponGrip::Shotgun);
     ctrl.mode = CombatMode::Ready;
     ctrl.handle_combat_inputs(true, true, true, false, dt);
+    assert_eq!(ctrl.pending_sfx, None);
+    ctrl.anim_frame = ctrl.active_attack.unwrap().first_hit_frame as f32;
+    ctrl.handle_combat_inputs(true, false, false, false, dt);
     assert_eq!(ctrl.pending_sfx, Some(SE_SHOTGUN_SHOT));
 
     ctrl.mode = CombatMode::Ready;
@@ -203,10 +209,13 @@ fn weapon_sfx_and_per_gun_dry_fire_parity() {
     ctrl.handle_combat_inputs(true, true, true, false, dt);
     assert_eq!(ctrl.pending_sfx, Some(SE_SHOTGUN_DRY_FIRE));
 
-    // 3. Hunting Rifle shot = 11048 (0x2b28), dry-fire = 11049 (0x2b29)
+    // 3. Hunting Rifle shot = 11048 (0x2b28) on `first_hit_frame`, dry-fire = 11049 (0x2b29)
     ctrl.equip_weapon(WeaponGrip::HuntingRifle);
     ctrl.mode = CombatMode::Ready;
     ctrl.handle_combat_inputs(true, true, true, false, dt);
+    assert_eq!(ctrl.pending_sfx, None);
+    ctrl.anim_frame = ctrl.active_attack.unwrap().first_hit_frame as f32;
+    ctrl.handle_combat_inputs(true, false, false, false, dt);
     assert_eq!(ctrl.pending_sfx, Some(SE_RIFLE_SHOT));
 
     ctrl.mode = CombatMode::Ready;
@@ -215,11 +224,16 @@ fn weapon_sfx_and_per_gun_dry_fire_parity() {
     ctrl.handle_combat_inputs(true, true, true, false, dt);
     assert_eq!(ctrl.pending_sfx, Some(SE_RIFLE_DRY_FIRE));
 
-    // 4. Maria Revolver shot = 11028, dry-fire = 11030
+    // 4. Maria Revolver shot = 11028 on `first_hit_frame` (first shot = ID 25, chained = ID 26), dry-fire = 11030
     ctrl.equip_weapon(WeaponGrip::MariaRevolver);
     ctrl.mode = CombatMode::Ready;
     ctrl.handle_combat_inputs(true, true, true, false, dt);
+    assert_eq!(ctrl.active_attack.unwrap().id, ATK_MARIA_REVOLVER_1.id);
+    ctrl.anim_frame = ctrl.active_attack.unwrap().first_hit_frame as f32;
+    ctrl.handle_combat_inputs(true, false, false, false, dt);
     assert_eq!(ctrl.pending_sfx, Some(SE_HANDGUN_SHOT));
+    ctrl.mode = CombatMode::Ready;
+    ctrl.handle_combat_inputs(true, true, true, false, dt);
     assert_eq!(ctrl.active_attack.unwrap().id, ATK_MARIA_REVOLVER_2.id);
 
     ctrl.mode = CombatMode::Ready;

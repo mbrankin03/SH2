@@ -45,6 +45,14 @@ pub const SE_PIPE_OR_FINISH: u32 = 11040;
 pub const SE_MELEE_SWISH: u32 = 11027;
 /// Firearm reload click SFX (`11029`).
 pub const SE_FIREARM_RELOAD: u32 = 11029;
+/// Wooden Plank wall-rebound clank SFX (`0x2b18` = `11032`, `m3_play.c:1421`).
+pub const SE_PLANK_WALL_HIT: u32 = 11032;
+/// Great Knife wall-rebound clank SFX (`0x2b1d` = `11037`, `m3_play.c:1387`).
+pub const SE_GREAT_KNIFE_WALL_HIT: u32 = 11037;
+/// Steel Pipe wall-rebound clank SFX (`0x2b20` = `11040`, `m3_play.c:1418`).
+pub const SE_PIPE_WALL_HIT: u32 = 11040;
+/// Chainsaw wall-rebound clank SFX (`0x2b30` = `11056`, `m3_play.c:1383`).
+pub const SE_CHAINSAW_WALL_HIT: u32 = 11056;
 
 /// Weapon grip classification matching PS2/PC `gWeaponHandGrip` (`sh2pc.exe` `0x0088d2f0`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]

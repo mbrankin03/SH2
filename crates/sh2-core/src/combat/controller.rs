@@ -19,13 +19,15 @@
 use super::attack_list::{
     AttackSpec, HyperSprayColor, WeaponGrip, ATK_CHAINSAW_LIGHT, ATK_CHAINSAW_THRUST,
     ATK_GREAT_KNIFE_OVERHEAD_1, ATK_GREAT_KNIFE_OVERHEAD_2, ATK_GREAT_KNIFE_SWING_1,
-    ATK_GREAT_KNIFE_SWING_2, ATK_HANDGUN, ATK_HUNTING_RIFLE, ATK_HYPER_SPRAY_1, ATK_HYPER_SPRAY_2,
-    ATK_KICKS, ATK_MARIA_CLEAVER_COMBO, ATK_MARIA_CLEAVER_HEAVY, ATK_MARIA_CLEAVER_LIGHT,
-    ATK_MARIA_REVOLVER_1, ATK_MARIA_REVOLVER_2, ATK_PIPE_COMBO, ATK_PIPE_LUNGE, ATK_PIPE_OVERHEAD,
-    ATK_PIPE_SWING, ATK_PLANK_COMBO, ATK_PLANK_HEAVY, ATK_PLANK_LIGHT, ATK_SHOTGUN, ATK_STOMPS,
-    SE_CHAINSAW_ATTACK, SE_FIREARM_RELOAD, SE_HANDGUN_SHOT, SE_HYPER_SPRAY_SHOT, SE_MELEE_SWISH,
-    SE_PIPE_OR_FINISH, SE_RIFLE_SHOT, SE_SHOTGUN_SHOT,
+    ATK_GREAT_KNIFE_SWING_2, ATK_HANDGUN, ATK_HANDGUN_STANDING, ATK_HUNTING_RIFLE,
+    ATK_HYPER_SPRAY_1, ATK_HYPER_SPRAY_2, ATK_KICKS, ATK_MARIA_CLEAVER_COMBO,
+    ATK_MARIA_CLEAVER_HEAVY, ATK_MARIA_CLEAVER_LIGHT, ATK_MARIA_REVOLVER_1, ATK_MARIA_REVOLVER_2,
+    ATK_PIPE_COMBO, ATK_PIPE_LUNGE, ATK_PIPE_OVERHEAD, ATK_PIPE_SWING, ATK_PLANK_COMBO,
+    ATK_PLANK_HEAVY, ATK_PLANK_LIGHT, ATK_SHOTGUN, ATK_STOMPS, SE_CHAINSAW_ATTACK,
+    SE_FIREARM_RELOAD, SE_HANDGUN_SHOT, SE_HYPER_SPRAY_SHOT, SE_MELEE_SWISH, SE_PIPE_OR_FINISH,
+    SE_RIFLE_SHOT, SE_SHOTGUN_SHOT,
 };
+use super::combo_gate::{request_next_attack_is_ok, resolve_combat_clip_timing};
 use super::hitboxes::{
     HYPER_SPRAY_INITIAL_SHAKES, HYPER_SPRAY_MAX_CHARGE_SECS, SHOTGUN_PELLET_COUNT,
 };
@@ -86,6 +88,9 @@ pub struct CombatInputSnapshot {
     pub guard_pressed: bool,
     /// Guard/Block button currently held (`shPadPress` in `PlayerChectGuardSuccess` `0x001101d0`).
     pub guard_held: bool,
+    /// Active battle difficulty (`0` = Beginner, `1` = Easy, `2` = Normal, `3` = Hard;
+    /// `DAT_01dbbff4` in `sh2pc.exe` `FUN_005343a0` `0x005343a0` for Hard Steel Pipe running override).
+    pub difficulty: u8,
 }
 
 /// Player combat state machine and inventory ammunition tracking.
@@ -115,6 +120,18 @@ pub struct CombatController {
     pub charge_is_stomp: bool,
     /// Buffered attack chain / combo request.
     pub combo_requested: bool,
+    /// Whether Handgun / Maria Revolver is already in rapid-chain stance (`DAT_003c840f` in
+    /// `PlayerCheckAttack` `0x0021c920` L410–418): first shot uses `ID 1`/`25` (`first_hit_frame = 15`),
+    /// follow-up shots while aiming use `ID 2`/`26` (`first_hit_frame = 2`).
+    pub handgun_rapid_chained: bool,
+    /// Whether the active firearm shot has discharged its round, muzzle flash, and SFX on
+    /// `first_hit_frame` (`*(u32 *)(chara + 0x140)` in `shBattleAttackByHumanGunshotTypeA/B` `0x00120cf0`).
+    pub shot_discharged: bool,
+    /// Cooldown timer (seconds) gating Hyper Spray hiss SFX (`_DAT_003c8374 = 0.7` in
+    /// `shBattleAttackByHumanFog` `0x00121a40` L906–909).
+    pub hyper_spray_sfx_cooldown: f32,
+    /// Last active attack ID (preserved into `CombatMode::Rebound` for `request_next_attack_is_ok`).
+    pub last_attack_id: Option<u32>,
     /// Rounds currently loaded in firearms `[Handgun, Shotgun, Rifle, MariaRevolver]`.
     pub loaded_rounds: [u32; 4],
     /// Spare inventory rounds `[Handgun, Shotgun, Rifle, MariaRevolver]`.
@@ -207,6 +224,10 @@ impl CombatController {
             charge_timer: -1.0,
             charge_is_stomp: false,
             combo_requested: false,
+            handgun_rapid_chained: false,
+            shot_discharged: false,
+            hyper_spray_sfx_cooldown: 0.0,
+            last_attack_id: None,
             loaded_rounds: [10, 6, 4, 10],
             spare_rounds: [30, 18, 12, 30],
             reload_transfer_frame: 21.0,
@@ -360,6 +381,38 @@ impl CombatController {
             self.active_attack = None;
             self.anim_ended = false;
             self.charge_timer = -1.0;
+            self.handgun_rapid_chained = false;
+            self.shot_discharged = false;
+            self.combo_requested = false;
+        }
+    }
+
+    /// Applies exact `_AnimeInfo` `(clip_length, anim_speed)` timing from
+    /// [`resolve_combat_clip_timing`] for the current `(weapon, mode, active_attack, is_heavy, shoulder_side)`.
+    fn apply_clip_timing(&mut self) {
+        let (len, speed) = resolve_combat_clip_timing(
+            self.weapon,
+            self.mode,
+            self.active_attack.map(|a| a.id),
+            self.is_heavy_attack,
+            self.shoulder_side,
+        );
+        self.clip_length = len;
+        self.anim_speed = speed;
+    }
+
+    /// Transitions into `CombatMode::Rebound` on melee wall hit or Plank/Pipe standing-enemy hit
+    /// (`Chacter/m3_play.c:1348-1429`).
+    pub fn trigger_rebound(&mut self, wall_sfx: Option<u32>) {
+        self.last_attack_id = self.active_attack.map(|a| a.id);
+        self.mode = CombatMode::Rebound;
+        self.active_attack = None;
+        self.anim_frame = 0.0;
+        self.anim_ended = false;
+        self.combo_requested = false;
+        self.apply_clip_timing();
+        if let Some(sfx) = wall_sfx {
+            self.pending_sfx = Some(sfx);
         }
     }
 
@@ -455,7 +508,8 @@ impl CombatController {
         if self.health <= 0.0 {
             self.mode = CombatMode::Dying;
             self.anim_frame = 0.0;
-            self.clip_length = 25.0;
+            self.anim_ended = false;
+            self.apply_clip_timing();
             self.pending_sfx = Some(11024);
         }
     }
@@ -470,7 +524,8 @@ impl CombatController {
         self.health = -1.0;
         self.mode = CombatMode::Dying;
         self.anim_frame = 0.0;
-        self.clip_length = 25.0;
+        self.anim_ended = false;
+        self.apply_clip_timing();
         self.pending_sfx = Some(11024);
     }
 
@@ -490,7 +545,8 @@ impl CombatController {
         if self.health <= 0.0 {
             self.mode = CombatMode::Dying;
             self.anim_frame = 0.0;
-            self.clip_length = 25.0;
+            self.anim_ended = false;
+            self.apply_clip_timing();
             self.pending_sfx = Some(11024);
             return;
         }
@@ -502,7 +558,8 @@ impl CombatController {
 
         self.mode = CombatMode::Hurt;
         self.anim_frame = 0.0;
-        self.clip_length = 18.0;
+        self.anim_ended = false;
+        self.apply_clip_timing();
         self.pending_sfx = Some(11020 + (self.health as u32 % 4));
     }
 
@@ -599,6 +656,9 @@ impl CombatController {
         if self.muzzle_flash_timer > 0.0 {
             self.muzzle_flash_timer = (self.muzzle_flash_timer - dt).max(0.0);
         }
+        if self.hyper_spray_sfx_cooldown > 0.0 {
+            self.hyper_spray_sfx_cooldown = (self.hyper_spray_sfx_cooldown - dt).max(0.0);
+        }
 
         // Advance animation frame if in active combat clip
         if self.mode != CombatMode::Free
@@ -614,23 +674,25 @@ impl CombatController {
 
         match self.mode {
             CombatMode::Free => {
+                self.handgun_rapid_chained = false;
                 if ready_held {
                     if self.weapon == WeaponGrip::None {
                         self.mode = CombatMode::Ready;
                     } else {
                         self.mode = CombatMode::Raise;
                         self.anim_frame = 0.0;
-                        self.clip_length = 12.0;
                         self.anim_ended = false;
+                        self.apply_clip_timing();
                     }
                 }
             }
             CombatMode::Raise => {
                 if !ready_held {
+                    self.handgun_rapid_chained = false;
                     self.mode = CombatMode::Lower;
                     self.anim_frame = 0.0;
-                    self.clip_length = 12.0;
                     self.anim_ended = false;
+                    self.apply_clip_timing();
                 } else if self.anim_ended {
                     self.mode = CombatMode::Ready;
                 }
@@ -638,13 +700,14 @@ impl CombatController {
             CombatMode::Ready => {
                 if !ready_held {
                     self.charge_timer = -1.0;
+                    self.handgun_rapid_chained = false;
                     if self.weapon == WeaponGrip::None {
                         self.mode = CombatMode::Free;
                     } else {
                         self.mode = CombatMode::Lower;
                         self.anim_frame = 0.0;
-                        self.clip_length = 12.0;
                         self.anim_ended = false;
+                        self.apply_clip_timing();
                     }
                     return;
                 }
@@ -654,14 +717,8 @@ impl CombatController {
                     && (input.native_light_pressed || input.native_heavy_pressed)
                 {
                     let want_heavy = input.native_heavy_pressed;
-                    let can_stomp = self.weapon == WeaponGrip::None
-                        || self.weapon.is_firearm()
-                        || self.weapon == WeaponGrip::HyperSpray
-                        || self.weapon == WeaponGrip::SteelPipe
-                        || self.weapon == WeaponGrip::GreatKnife
-                        || self.weapon == WeaponGrip::Chainsaw;
-
-                    if can_stomp && has_downed_enemy_nearby {
+                    // `PlayerCheckAttack` (`0x0021c920` L393-400, 603-623) allows Kick/Stomp with ALL weapons.
+                    if has_downed_enemy_nearby {
                         self.start_stomp(want_heavy);
                         return;
                     } else if self.weapon.is_melee() {
@@ -670,19 +727,17 @@ impl CombatController {
                                 self.weapon,
                                 WeaponGrip::WoodenPlank | WeaponGrip::MariaChineseCleaver
                             );
-                        self.start_melee_attack(want_heavy && !force_light, false);
+                        self.start_melee_attack(
+                            want_heavy && !force_light,
+                            false,
+                            input.is_running,
+                            input.difficulty,
+                        );
                         return;
                     }
                 }
 
                 if action_pressed {
-                    let can_stomp = self.weapon == WeaponGrip::None
-                        || self.weapon.is_firearm()
-                        || self.weapon == WeaponGrip::HyperSpray
-                        || self.weapon == WeaponGrip::SteelPipe
-                        || self.weapon == WeaponGrip::GreatKnife
-                        || self.weapon == WeaponGrip::Chainsaw;
-
                     // Pressure threshold check (`sh2pc.exe` `0x005343a0` / `0x005345c0`: `0xC0 < pressure`)
                     let pressure_threshold =
                         if self.combat_input_mode == CombatInputMode::NativeZeroLatency {
@@ -694,7 +749,9 @@ impl CombatController {
                         };
                     let pressure_is_heavy = input.attack_pressure.map(|p| p >= pressure_threshold);
 
-                    if can_stomp && has_downed_enemy_nearby {
+                    // `PlayerCheckAttack` (`0x0021c920` L393-400, 603-623): downed enemy nearby
+                    // (`_DAT_003c83fc != 0`) triggers Kick/Stomp regardless of equipped weapon.
+                    if has_downed_enemy_nearby {
                         if let Some(is_heavy) = pressure_is_heavy {
                             if self.combat_input_mode != CombatInputMode::Sh2eeTapHold {
                                 self.start_stomp(is_heavy);
@@ -722,20 +779,32 @@ impl CombatController {
                                 WeaponGrip::WoodenPlank | WeaponGrip::MariaChineseCleaver
                             );
                         if force_light {
-                            self.start_melee_attack(false, false);
-                        } else if has_downed_enemy_nearby && self.weapon == WeaponGrip::WoodenPlank
-                        {
-                            self.start_melee_attack(true, false);
+                            self.start_melee_attack(
+                                false,
+                                false,
+                                input.is_running,
+                                input.difficulty,
+                            );
                         } else if let Some(is_heavy) = pressure_is_heavy {
                             if self.combat_input_mode != CombatInputMode::Sh2eeTapHold {
-                                self.start_melee_attack(is_heavy, false);
+                                self.start_melee_attack(
+                                    is_heavy,
+                                    false,
+                                    input.is_running,
+                                    input.difficulty,
+                                );
                                 return;
                             }
                             if self.enable_swap_light_heavy {
                                 self.charge_timer = 0.0;
                                 self.charge_is_stomp = false;
                             } else {
-                                self.start_melee_attack(is_heavy, false);
+                                self.start_melee_attack(
+                                    is_heavy,
+                                    false,
+                                    input.is_running,
+                                    input.difficulty,
+                                );
                             }
                         } else if self.enable_swap_light_heavy
                             && self.combat_input_mode != CombatInputMode::Ps2Pressure
@@ -743,7 +812,12 @@ impl CombatController {
                             self.charge_timer = 0.0;
                             self.charge_is_stomp = false;
                         } else {
-                            self.start_melee_attack(true, false);
+                            self.start_melee_attack(
+                                true,
+                                false,
+                                input.is_running,
+                                input.difficulty,
+                            );
                         }
                     } else if self.weapon.is_firearm() {
                         if self.loaded_ammo() > 0 {
@@ -771,35 +845,60 @@ impl CombatController {
                                     self.weapon,
                                     WeaponGrip::WoodenPlank | WeaponGrip::MariaChineseCleaver
                                 );
-                            self.start_melee_attack(is_hold && !force_light, false);
+                            self.start_melee_attack(
+                                is_hold && !force_light,
+                                false,
+                                input.is_running,
+                                input.difficulty,
+                            );
                         }
                     }
                 }
             }
             CombatMode::Swing => {
-                if action_pressed {
-                    self.combo_requested = true;
+                // `upper_attack` (`0x0021ef50` L1355-1361): gate combo request on
+                // `shBattleRequestNextAttackIsOk` (`0x001231a0` / `0x00544e70`).
+                if action_pressed && !self.combo_requested {
+                    if let Some(atk) = self.active_attack {
+                        if request_next_attack_is_ok(atk.id, self.anim_frame as u16, false) {
+                            self.combo_requested = true;
+                        }
+                    }
                 }
                 if self.anim_ended {
                     self.active_attack = None;
                     if self.combo_requested && ready_held {
                         self.combo_requested = false;
                         self.shoulder_side ^= 1;
-                        self.start_melee_attack(false, true);
-                    } else {
+                        self.start_melee_attack(false, true, input.is_running, input.difficulty);
+                    } else if matches!(
+                        self.weapon,
+                        WeaponGrip::WoodenPlank
+                            | WeaponGrip::SteelPipe
+                            | WeaponGrip::MariaChineseCleaver
+                    ) {
+                        self.combo_requested = false;
                         self.mode = CombatMode::Recover;
                         self.anim_frame = 0.0;
-                        self.clip_length = 10.0;
                         self.anim_ended = false;
+                        self.apply_clip_timing();
+                    } else {
+                        // Great Knife & Chainsaw have no Recover clip; alternate Great Knife
+                        // shoulder stance (`upper_attack` `0x0021ef50` L1384-1391).
+                        self.combo_requested = false;
+                        if self.weapon == WeaponGrip::GreatKnife {
+                            self.shoulder_side ^= 1;
+                        }
+                        self.mode = if ready_held {
+                            CombatMode::Ready
+                        } else {
+                            CombatMode::Free
+                        };
                     }
                 }
             }
             CombatMode::Recover => {
-                if action_pressed && ready_held {
-                    self.shoulder_side ^= 1;
-                    self.start_melee_attack(false, true);
-                    return;
-                }
+                // Authentic follow-through recovery (`upper_attack` `0x0021ef50`): no frame-0 cancel.
                 if self.anim_ended {
                     self.shoulder_side ^= 1;
                     self.mode = if ready_held {
@@ -809,10 +908,40 @@ impl CombatController {
                     };
                 }
             }
+            CombatMode::Rebound => {
+                // `shBattleRequestNextAttackIsOk` (`0x001231a0` L1610 / `0x00544e70` L3546):
+                // Plank/Pipe/Cleaver light attacks may buffer a combo while rebounding (`speed < 0`).
+                if action_pressed && ready_held && !self.combo_requested {
+                    if let Some(prev_id) = self.last_attack_id {
+                        if request_next_attack_is_ok(prev_id, self.anim_frame as u16, true) {
+                            self.combo_requested = true;
+                        }
+                    }
+                }
+                if self.anim_ended {
+                    if self.combo_requested && ready_held {
+                        self.combo_requested = false;
+                        self.shoulder_side ^= 1;
+                        self.start_melee_attack(false, true, input.is_running, input.difficulty);
+                    } else {
+                        self.combo_requested = false;
+                        self.mode = if ready_held {
+                            CombatMode::Ready
+                        } else {
+                            CombatMode::Free
+                        };
+                    }
+                }
+            }
             CombatMode::Shot => {
                 if self.weapon == WeaponGrip::HyperSpray {
-                    // Drain Hyper Spray charge by dt (`shBattleAttackByHumanFog` `0x00121a40` line 913)
+                    // Drain Hyper Spray charge by dt (`shBattleAttackByHumanFog` `0x00121a40` L913)
                     self.hyper_spray_charge = (self.hyper_spray_charge - dt).max(0.0);
+                    // Emit Hyper Spray SFX with `0.7s` cooldown (`_DAT_003c8374`, `0x00121a40` L906-909)
+                    if self.hyper_spray_charge > 0.0 && self.hyper_spray_sfx_cooldown <= 0.0 {
+                        self.hyper_spray_sfx_cooldown = 0.7;
+                        self.pending_sfx = Some(SE_HYPER_SPRAY_SHOT);
+                    }
                     if self.anim_ended {
                         if action_held && ready_held && self.hyper_spray_charge > 0.0 {
                             self.start_hyper_spray(true);
@@ -825,16 +954,49 @@ impl CombatController {
                             };
                         }
                     }
-                } else if self.anim_ended {
-                    self.active_attack = None;
-                    self.mode = if ready_held {
-                        CombatMode::Ready
-                    } else {
-                        CombatMode::Free
-                    };
+                } else {
+                    // Firearm discharge occurs on `first_hit_frame` (`shBattleAttackByHumanGunshotTypeA/B`
+                    // `0x00120cf0` L439-469 / `0x00120f30` L541-593), NOT frame 0.
+                    if let Some(atk) = self.active_attack {
+                        if !self.shot_discharged && self.anim_frame >= atk.first_hit_frame as f32 {
+                            self.shot_discharged = true;
+                            self.consume_ammo();
+                            self.muzzle_flash_timer = 0.06;
+                            self.pending_sfx = Some(match self.weapon {
+                                WeaponGrip::Handgun | WeaponGrip::MariaRevolver => SE_HANDGUN_SHOT,
+                                WeaponGrip::Shotgun => SE_SHOTGUN_SHOT,
+                                WeaponGrip::HuntingRifle => SE_RIFLE_SHOT,
+                                _ => SE_HANDGUN_SHOT,
+                            });
+                        }
+                        // Queue follow-up shot only inside `shBattleRequestNextAttackIsOk` (`0x00544e70`).
+                        if action_pressed
+                            && ready_held
+                            && !self.combo_requested
+                            && self.loaded_ammo() > 0
+                            && request_next_attack_is_ok(atk.id, self.anim_frame as u16, false)
+                        {
+                            self.combo_requested = true;
+                        }
+                    }
+                    if self.anim_ended {
+                        self.active_attack = None;
+                        if self.combo_requested && ready_held && self.loaded_ammo() > 0 {
+                            self.combo_requested = false;
+                            self.start_firearm_shot();
+                        } else {
+                            self.combo_requested = false;
+                            self.mode = if ready_held {
+                                CombatMode::Ready
+                            } else {
+                                CombatMode::Free
+                            };
+                        }
+                    }
                 }
             }
             CombatMode::Reload => {
+                self.handgun_rapid_chained = false;
                 if !self.reload_transferred && self.anim_frame >= self.reload_transfer_frame {
                     self.reload_transferred = true;
                     self.execute_reload();
@@ -849,6 +1011,7 @@ impl CombatController {
                 }
             }
             CombatMode::Stomp => {
+                self.handgun_rapid_chained = false;
                 if self.anim_ended {
                     self.active_attack = None;
                     self.mode = if ready_held {
@@ -858,7 +1021,7 @@ impl CombatController {
                     };
                 }
             }
-            CombatMode::Lower | CombatMode::Rebound | CombatMode::Hurt => {
+            CombatMode::Lower | CombatMode::Hurt => {
                 if self.anim_ended {
                     self.mode = CombatMode::Free;
                 }
@@ -881,9 +1044,10 @@ impl CombatController {
         self.mode = CombatMode::Swing;
         self.anim_frame = 0.0;
         self.anim_ended = false;
+        self.combo_requested = false;
         self.is_heavy_attack = false;
         self.active_attack = Some(ATK_PIPE_LUNGE);
-        self.clip_length = 22.0;
+        self.apply_clip_timing();
         self.pending_sfx = Some(SE_PIPE_OR_FINISH);
     }
 
@@ -892,91 +1056,90 @@ impl CombatController {
         self.mode = CombatMode::Stomp;
         self.anim_frame = 0.0;
         self.anim_ended = false;
+        self.combo_requested = false;
+        self.handgun_rapid_chained = false;
         self.is_heavy_attack = is_stomp;
 
         if is_stomp {
             self.active_attack = Some(ATK_STOMPS[kick_idx]);
-            self.clip_length = 18.0;
-            self.pending_sfx = Some(SE_PIPE_OR_FINISH);
         } else {
             self.active_attack = Some(ATK_KICKS[kick_idx]);
-            self.clip_length = 20.0;
-            self.pending_sfx = Some(SE_PIPE_OR_FINISH);
         }
+        self.apply_clip_timing();
+        self.pending_sfx = Some(SE_PIPE_OR_FINISH);
     }
 
-    fn start_melee_attack(&mut self, is_heavy: bool, is_combo: bool) {
+    fn start_melee_attack(
+        &mut self,
+        is_heavy: bool,
+        is_combo: bool,
+        is_running: bool,
+        difficulty: u8,
+    ) {
         self.mode = CombatMode::Swing;
         self.anim_frame = 0.0;
         self.anim_ended = false;
+        self.combo_requested = false;
         self.is_heavy_attack = is_heavy;
 
         match self.weapon {
             WeaponGrip::WoodenPlank => {
                 if is_heavy {
                     self.active_attack = Some(ATK_PLANK_HEAVY);
-                    self.clip_length = 28.0;
                 } else if is_combo {
                     self.active_attack = Some(ATK_PLANK_COMBO);
-                    self.clip_length = 18.0;
                 } else {
                     self.active_attack = Some(ATK_PLANK_LIGHT);
-                    self.clip_length = 22.0;
                 }
                 self.pending_sfx = Some(SE_MELEE_SWISH);
             }
             WeaponGrip::SteelPipe => {
-                // `PlayerRequestAttack` (0x00110530 case 6) + `PlayerCheckAttack` (0x0021c920 lines 518-536):
-                // - Stationary light tap -> Pipe Lunge (ID 18)
-                // - Heavy hold -> Overhead swing (ID 17)
-                // - Combo follow-up -> Pipe Swing / Combo (ID 15 / 16)
-                if is_heavy {
-                    self.active_attack = Some(ATK_PIPE_OVERHEAD);
-                    self.clip_length = 34.0;
-                } else if is_combo {
+                // `sh2pc.exe` `FUN_005343a0` (`0x005343a0` L1755-1762) + `PlayerCheckAttack` (`0x0021c920` L518-536):
+                // - Hard (`difficulty >= 3`) + running -> Swing (`15`/`16`, request code `3`)
+                // - Combo follow-up -> Swing / Combo (`15`/`16`)
+                // - Heavy hold -> Overhead swing (`17`, request code `4`)
+                // - Stationary light tap -> Pipe Lunge (`18`, request code `5`)
+                if is_combo || (is_running && difficulty >= 3) {
+                    self.is_heavy_attack = false;
                     self.active_attack = Some(if self.shoulder_side == 0 {
                         ATK_PIPE_SWING
                     } else {
                         ATK_PIPE_COMBO
                     });
-                    self.clip_length = 18.0;
+                } else if is_heavy {
+                    self.active_attack = Some(ATK_PIPE_OVERHEAD);
                 } else {
                     self.active_attack = Some(ATK_PIPE_LUNGE);
-                    self.clip_length = 22.0;
                 }
                 self.pending_sfx = Some(SE_MELEE_SWISH);
             }
             WeaponGrip::GreatKnife => {
-                // `PlayerCheckAttack` (0x0021c920 case 8 lines 569-588):
-                // - Horizontal swing 1/2: IDs 19/20 (600 AP, 0..725 mm, multi-hit)
-                // - Overhead chop 1/2: IDs 21/22 (1000 AP, 0..725 mm, multi-hit)
+                // `PlayerCheckAttack` (`0x0021c920` case 8 L569-588):
+                // Uses `DAT_003c840f` (`self.shoulder_side`) to alternate `19/20` (horizontal)
+                // and `21/22` (overhead).
                 if is_heavy {
-                    self.active_attack = Some(if is_combo {
-                        ATK_GREAT_KNIFE_OVERHEAD_2
-                    } else {
+                    self.active_attack = Some(if (self.shoulder_side & 1) == 0 {
                         ATK_GREAT_KNIFE_OVERHEAD_1
-                    });
-                    self.clip_length = 36.0;
-                } else {
-                    self.active_attack = Some(if is_combo {
-                        ATK_GREAT_KNIFE_SWING_2
                     } else {
-                        ATK_GREAT_KNIFE_SWING_1
+                        ATK_GREAT_KNIFE_OVERHEAD_2
                     });
-                    self.clip_length = 28.0;
+                } else {
+                    self.active_attack = Some(if (self.shoulder_side & 1) == 0 {
+                        ATK_GREAT_KNIFE_SWING_1
+                    } else {
+                        ATK_GREAT_KNIFE_SWING_2
+                    });
                 }
                 self.pending_sfx = Some(SE_MELEE_SWISH);
             }
             WeaponGrip::Chainsaw => {
-                // `PlayerCheckAttack` (0x0021c920 case 7 lines 546-554):
+                // `PlayerCheckAttack` (`0x0021c920` case 7 L546-554):
                 // - Light swing: ID 23 (250 AP, 0..525 mm, frames 12..=27, multi-hit)
                 // - Heavy thrust: ID 24 (300 AP, 0..525 mm, frames 6..=13, multi-hit)
                 if is_heavy {
                     self.active_attack = Some(ATK_CHAINSAW_THRUST);
-                    self.clip_length = 26.0;
                 } else {
                     self.active_attack = Some(ATK_CHAINSAW_LIGHT);
-                    self.clip_length = 34.0;
                 }
                 self.pending_sfx = Some(SE_CHAINSAW_ATTACK);
             }
@@ -985,103 +1148,105 @@ impl CombatController {
                 // - Light: ID 28 (60 AP), Combo: ID 29 (35 AP), Heavy: ID 30 (60 AP)
                 if is_heavy {
                     self.active_attack = Some(ATK_MARIA_CLEAVER_HEAVY);
-                    self.clip_length = 24.0;
                 } else if is_combo {
                     self.active_attack = Some(ATK_MARIA_CLEAVER_COMBO);
-                    self.clip_length = 16.0;
                 } else {
                     self.active_attack = Some(ATK_MARIA_CLEAVER_LIGHT);
-                    self.clip_length = 20.0;
                 }
                 self.pending_sfx = Some(SE_MELEE_SWISH);
             }
             _ => {
                 self.active_attack = Some(ATK_PLANK_LIGHT);
-                self.clip_length = 22.0;
                 self.pending_sfx = Some(SE_MELEE_SWISH);
             }
         }
+        self.apply_clip_timing();
     }
 
     fn start_hyper_spray(&mut self, is_sustained: bool) {
         self.mode = CombatMode::Shot;
         self.anim_frame = 0.0;
         self.anim_ended = false;
+        self.combo_requested = false;
         self.active_attack = Some(if is_sustained {
             ATK_HYPER_SPRAY_2
         } else {
             ATK_HYPER_SPRAY_1
         });
-        self.clip_length = if is_sustained { 20.0 } else { 26.0 };
-        self.pending_sfx = Some(SE_HYPER_SPRAY_SHOT);
+        self.apply_clip_timing();
+        if self.hyper_spray_sfx_cooldown <= 0.0 {
+            self.hyper_spray_sfx_cooldown = 0.7;
+            self.pending_sfx = Some(SE_HYPER_SPRAY_SHOT);
+        }
     }
 
     fn start_firearm_shot(&mut self) {
-        if !self.consume_ammo() {
+        if self.loaded_ammo() == 0 {
             return;
         }
 
         self.mode = CombatMode::Shot;
         self.anim_frame = 0.0;
         self.anim_ended = false;
-        self.muzzle_flash_timer = 0.06;
+        self.combo_requested = false;
+        self.shot_discharged = false;
 
         match self.weapon {
             WeaponGrip::Handgun => {
-                self.active_attack = Some(ATK_HANDGUN);
-                self.clip_length = 15.0;
-                self.pending_sfx = Some(SE_HANDGUN_SHOT);
+                // `PlayerCheckAttack` (`0x0021c920` L410-418): first standing shot is `ID 1`
+                // (`first_hit_frame = 15`), chained/subsequent shots while aiming are `ID 2`
+                // (`first_hit_frame = 2`).
+                self.active_attack = Some(if self.handgun_rapid_chained {
+                    ATK_HANDGUN
+                } else {
+                    ATK_HANDGUN_STANDING
+                });
+                self.handgun_rapid_chained = true;
             }
             WeaponGrip::MariaRevolver => {
-                self.active_attack = Some(if self.shoulder_side == 0 {
+                self.active_attack = Some(if self.handgun_rapid_chained {
                     ATK_MARIA_REVOLVER_2
                 } else {
                     ATK_MARIA_REVOLVER_1
                 });
-                self.clip_length = 15.0;
-                self.pending_sfx = Some(SE_HANDGUN_SHOT);
+                self.handgun_rapid_chained = true;
             }
             WeaponGrip::Shotgun => {
                 self.active_attack = Some(ATK_SHOTGUN);
-                self.clip_length = 50.0;
-                self.pending_sfx = Some(SE_SHOTGUN_SHOT);
             }
             WeaponGrip::HuntingRifle => {
                 self.active_attack = Some(ATK_HUNTING_RIFLE);
-                self.clip_length = 30.0;
-                self.pending_sfx = Some(SE_RIFLE_SHOT);
             }
             _ => {}
         }
+        self.apply_clip_timing();
     }
 
     fn start_reload(&mut self) {
         self.mode = CombatMode::Reload;
         self.anim_frame = 0.0;
         self.anim_ended = false;
+        self.combo_requested = false;
+        self.handgun_rapid_chained = false;
         self.reload_transferred = false;
 
         match self.weapon {
             WeaponGrip::Handgun | WeaponGrip::MariaRevolver => {
-                self.clip_length = 40.0;
                 self.reload_transfer_frame = 21.0;
             }
             WeaponGrip::Shotgun => {
-                self.clip_length = 40.0;
                 self.reload_transfer_frame = 12.0;
             }
             WeaponGrip::HuntingRifle => {
-                self.clip_length = 40.0;
                 self.reload_transfer_frame = 17.0;
             }
             WeaponGrip::HyperSpray => {
-                // `sh2_attack_list[10]` standing shake clip (frames 0..30); recharge transfer occurs
-                // at frame `7` (`0x1fe` standing shake; `3` for moving `0x1ff`) in `upper_attack`
-                // (`SLUS_202.28` `0x0021ef50` / `sh2pc.exe` `sh2pc_00540000.c` `case '\x04'`).
-                self.clip_length = 30.0;
+                // `sh2_attack_list[10]` standing shake clip; recharge transfer occurs
+                // at frame `7` (`0x1fe` standing shake) in `upper_attack` (`0x0021ef50` L1399).
                 self.reload_transfer_frame = 7.0;
             }
             _ => {}
         }
+        self.apply_clip_timing();
     }
 }

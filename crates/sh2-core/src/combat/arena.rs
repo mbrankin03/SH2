@@ -11,20 +11,27 @@
 //! - **`shBattleGetTargetEnemy` (`0x00124390`), `shBattleChangeTargetEnemy` (`0x001244d0`),
 //!   `shBattleGetNearDeadlyTargetEnemy` (`0x00124800`, `600.0` mm LOS-gated stomp).**
 
-use super::attack_list::{get_attack_spec, AttackDispatchKind, AttackSpec};
+use super::attack_list::{
+    get_attack_spec, AttackDispatchKind, AttackSpec, WeaponGrip, SE_CHAINSAW_WALL_HIT,
+    SE_GREAT_KNIFE_WALL_HIT, SE_PIPE_WALL_HIT, SE_PLANK_WALL_HIT,
+};
 use super::controller::{CombatController, CombatMode};
 use super::enemy_attack::{dispatch_enemy_attack_ex, EnemyAttackGuardInput};
 use super::grapple::GrappleSession;
 use super::hitboxes::{
     generate_hyper_spray_rays, generate_shotgun_cone_rays, hyper_spray_effective_range, CombatRng,
-    SweptBladeQuad,
 };
 use super::targeting::{
     aim_turn_toward_target, cycle_auto_aim_target, find_near_deadly_target, select_auto_aim_target,
     TargetCandidate, STOMP_TARGET_MAX_DIST_MM,
 };
+use super::weapon_ray::{
+    generate_sword_sweep_rays, james_foot_ray, james_weapon_end_ray, james_weapon_start_ray,
+    PlayerCombatBonePose,
+};
 use crate::ai::creatures::EnemySpecies;
 use crate::ai::AiSubsystem;
+use crate::collision::{CollisionWorld, EyeRayMode};
 use glam::Vec3;
 
 /// Complete combat arena controller managing player, unified [`AiSubsystem`], hit resolution,
@@ -41,6 +48,14 @@ pub struct CombatArena {
     pub last_multi_hit_frame: Option<u8>,
     /// Previous frame melee weapon tip in world mm (`chara + 0x150` / `sh2pc +0x128` in `0x00121370`).
     pub prev_blade_tip: Option<Vec3>,
+    /// Evaluated world-space weapon & foot bone transforms from `sh2-app`'s skeletal skinning pass
+    /// (`shGetJamesWeaponPos` `0x00120220`, `shGetJamesFootPos` `0x00110b60`).
+    pub player_bone_pose: PlayerCombatBonePose,
+    /// Optional 3D unit aim direction override (including vertical pitch) used in modern OTS/FPS
+    /// free-aim camera modes. When `None`, horizontal `player_yaw` (or bone direction) is used.
+    pub aim_dir_override: Option<Vec3>,
+    /// When `true` (modern OTS/FPS free-aim camera), PS2 auto-aim target lock & turning are disabled.
+    pub free_aim_mode: bool,
     /// Deterministic PRNG for 3D cone Shotgun pellet spread (`0x00120f30`).
     pub rng: CombatRng,
     /// Currently locked auto-aim target index (`_DAT_003c83c4` in `PlayerGetTarget` `0x0010ffa0`).
@@ -129,6 +144,9 @@ impl CombatArena {
             attack_hit_registered: false,
             last_multi_hit_frame: None,
             prev_blade_tip: None,
+            player_bone_pose: PlayerCombatBonePose::default(),
+            aim_dir_override: None,
+            free_aim_mode: false,
             rng: CombatRng::default(),
             locked_target_idx: None,
             grappling_enemy_idx: None,
@@ -199,11 +217,148 @@ impl CombatArena {
     /// Check if any enemy is currently downed within `600.0` mm (`shBattleGetNearDeadlyTargetEnemy`
     /// `0x00124800`) assuming unobstructed arena LOS (zero heap allocations per tick).
     pub fn has_downed_enemy_at_feet(&self) -> bool {
-        self.ai.enemies.iter().any(|e| {
-            e.is_downed()
-                && !e.is_dead()
-                && (e.position() - self.player_position).length() <= STOMP_TARGET_MAX_DIST_MM
+        self.has_downed_enemy_at_feet_with_collision(None)
+    }
+
+    /// Check if any enemy is currently downed within `600.0` mm with `.cld` wall LOS validation
+    /// (`shBattleGetNearDeadlyTargetEnemy` `0x00124800` -> `clCheckHitEyes`).
+    pub fn has_downed_enemy_at_feet_with_collision(
+        &self,
+        collision: Option<&CollisionWorld>,
+    ) -> bool {
+        let p_eye = self.player_position + Vec3::new(0.0, -1000.0, 0.0);
+        self.find_stomp_target_with_los(|enemy_pos| {
+            Self::has_clear_los(p_eye, enemy_pos + Vec3::new(0.0, -300.0, 0.0), collision)
         })
+        .is_some()
+    }
+
+    /// Returns `true` if the segment `[from, to]` is unobstructed by `.cld` `Thru`-filtered geometry
+    /// (`clCheckHitEyeVector`, `SLUS_202.28` `0x00139420`).
+    #[inline]
+    fn has_clear_los(from: Vec3, to: Vec3, collision: Option<&CollisionWorld>) -> bool {
+        let Some(world) = collision else {
+            return true;
+        };
+        world
+            .check_hit_eyes(from, to, EyeRayMode::Thru, None, &[])
+            .is_none()
+    }
+
+    /// Clamps a ray `[origin + dir * min_range, origin + dir * max_range]` to the nearest `.cld`
+    /// wall hit (`clCheckHitGunWeapon` -> `clCheckHitEyeVector` `0x00136570`).
+    #[inline]
+    fn clamp_ray_to_walls(
+        origin: Vec3,
+        dir: Vec3,
+        min_range: f32,
+        max_range: f32,
+        collision: Option<&CollisionWorld>,
+    ) -> f32 {
+        let Some(world) = collision else {
+            return max_range;
+        };
+        let span = max_range - min_range;
+        if span <= 0.0 {
+            return max_range;
+        }
+        let seg_start = origin + dir * min_range;
+        let seg_end = origin + dir * max_range;
+        if let Some(hit) = world.check_hit_eyes(seg_start, seg_end, EyeRayMode::Thru, None, &[]) {
+            (min_range + hit.t * span).clamp(min_range, max_range)
+        } else {
+            max_range
+        }
+    }
+
+    /// Updates runtime auto-aim target lock & yaw turning (`upper_hold` `0x0021e120` L1034,
+    /// `upper_attack` `0x0021ef50` L1343, `lower_kick` `0x0021f480` L1461) when not in modern
+    /// free-aim camera mode.
+    fn step_runtime_auto_aim(
+        &mut self,
+        collision: Option<&CollisionWorld>,
+        isolated_idx: Option<usize>,
+        dt: f32,
+    ) {
+        if self.free_aim_mode {
+            self.locked_target_idx = None;
+            return;
+        }
+        let p_eye = self.player_position + Vec3::new(0.0, -1000.0, 0.0);
+        match self.player.mode {
+            CombatMode::Stomp => {
+                // `lower_kick` (`0x0021f480` L1461): turn toward the downed stomp target.
+                let stomp_target = if let Some(only) = isolated_idx {
+                    self.ai
+                        .enemies
+                        .get(only)
+                        .filter(|e| e.is_downed() && !e.is_dead())
+                        .map(|_| only)
+                } else {
+                    self.find_stomp_target_with_los(|enemy_pos| {
+                        Self::has_clear_los(
+                            p_eye,
+                            enemy_pos + Vec3::new(0.0, -300.0, 0.0),
+                            collision,
+                        )
+                    })
+                };
+                if stomp_target.is_some() {
+                    self.locked_target_idx = stomp_target;
+                    self.step_auto_aim_turn(dt);
+                }
+            }
+            CombatMode::Raise | CombatMode::Ready | CombatMode::Swing | CombatMode::Shot => {
+                let max_range = if let Some(atk) = self.player.active_attack {
+                    atk.max_range.max(3000.0)
+                } else if self.player.weapon.is_firearm() {
+                    10000.0
+                } else {
+                    3000.0
+                };
+                let needs_acquire = match self.locked_target_idx {
+                    None => true,
+                    Some(idx) => {
+                        isolated_idx.is_some_and(|only| only != idx)
+                            || self.ai.enemies.get(idx).is_none_or(|e| e.is_dead())
+                    }
+                };
+                if needs_acquire {
+                    if let Some(only) = isolated_idx {
+                        if let Some(e) = self.ai.enemies.get(only) {
+                            let dist = (e.position() - self.player_position).length();
+                            if !e.is_dead()
+                                && dist <= max_range
+                                && Self::has_clear_los(
+                                    p_eye,
+                                    e.position() + Vec3::new(0.0, -900.0, 0.0),
+                                    collision,
+                                )
+                            {
+                                self.locked_target_idx = Some(only);
+                            }
+                        }
+                    } else {
+                        self.acquire_auto_aim_target(max_range, |enemy_pos| {
+                            Self::has_clear_los(
+                                p_eye,
+                                enemy_pos + Vec3::new(0.0, -900.0, 0.0),
+                                collision,
+                            )
+                        });
+                    }
+                }
+                self.step_auto_aim_turn(dt);
+            }
+            CombatMode::Free
+            | CombatMode::Lower
+            | CombatMode::Hurt
+            | CombatMode::Dying
+            | CombatMode::Dead => {
+                self.locked_target_idx = None;
+            }
+            CombatMode::Recover | CombatMode::Rebound | CombatMode::Reload | CombatMode::Held => {}
+        }
     }
 
     /// Acquire the primary auto-aim target (`shBattleGetTargetEnemy`, `0x00124390`).
@@ -376,10 +531,12 @@ impl CombatArena {
         collision: Option<&crate::collision::CollisionWorld>,
         dt: f32,
     ) {
-        input.has_downed_enemy_nearby = self.has_downed_enemy_at_feet();
+        input.has_downed_enemy_nearby = self.has_downed_enemy_at_feet_with_collision(collision);
+        input.difficulty = self.ai.difficulty.as_index() as u8;
         self.player.handle_combat_inputs_ex(input, dt);
+        self.step_runtime_auto_aim(collision, None, dt);
 
-        self.step_active_attack_hits(None);
+        self.step_active_attack_hits(None, collision);
 
         let is_in_grapple = self.grapple_session.is_some() || self.player.mode == CombatMode::Held;
         self.ai.update_filtered_with_collision(
@@ -443,10 +600,12 @@ impl CombatArena {
                 && !e.is_dead()
                 && (e.position() - self.player_position).length() <= STOMP_TARGET_MAX_DIST_MM
         };
+        input.difficulty = self.ai.difficulty.as_index() as u8;
 
         self.player.handle_combat_inputs_ex(input, dt);
+        self.step_runtime_auto_aim(None, Some(isolated_idx), dt);
 
-        self.step_active_attack_hits(Some(isolated_idx));
+        self.step_active_attack_hits(Some(isolated_idx), None);
 
         let is_in_grapple = self.grapple_session.is_some() || self.player.mode == CombatMode::Held;
         self.ai.update_filtered(
@@ -534,7 +693,24 @@ impl CombatArena {
         }
     }
 
-    fn step_active_attack_hits(&mut self, isolated_idx: Option<usize>) {
+    /// Returns the active 3D aim direction: `aim_dir_override` (normalized, including OTS/FPS pitch)
+    /// when set, otherwise horizontal `player_yaw` forward vector.
+    #[inline]
+    fn effective_aim_dir(&self) -> Vec3 {
+        if let Some(dir) = self.aim_dir_override {
+            let n = dir.normalize_or_zero();
+            if n.length_squared() > 1e-6 {
+                return n;
+            }
+        }
+        Vec3::new(self.player_yaw.sin(), 0.0, self.player_yaw.cos())
+    }
+
+    fn step_active_attack_hits(
+        &mut self,
+        isolated_idx: Option<usize>,
+        collision: Option<&CollisionWorld>,
+    ) {
         let Some(atk) = self.player.active_attack else {
             self.attack_hit_registered = false;
             self.last_multi_hit_frame = None;
@@ -548,14 +724,76 @@ impl CombatArena {
         let hit_frame = self.player.anim_frame as u8;
         let in_window = hit_frame >= atk.first_hit_frame && hit_frame <= atk.last_hit_frame;
 
-        if atk.is_multi_hit() {
-            if in_window && self.last_multi_hit_frame != Some(hit_frame) {
-                self.last_multi_hit_frame = Some(hit_frame);
-                self.resolve_attack_hits(&atk, isolated_idx);
+        match atk.dispatch_kind() {
+            AttackDispatchKind::HumanFog => {
+                // `shBattleAttackByHumanFog` (`0x00121a40`): evaluates on every active spray tick.
+                if self.player.hyper_spray_charge > 0.0 {
+                    self.resolve_attack_hits(&atk, hit_frame, isolated_idx, collision);
+                }
             }
-        } else if !self.attack_hit_registered && in_window {
-            self.attack_hit_registered = true;
-            self.resolve_attack_hits(&atk, isolated_idx);
+            AttackDispatchKind::GunshotTypeA | AttackDispatchKind::GunshotTypeB => {
+                // `shBattleAttackByHumanGunshotTypeA/B` (`0x00120cf0` L456): locks on first active frame.
+                if !self.attack_hit_registered && in_window {
+                    self.attack_hit_registered = true;
+                    self.resolve_attack_hits(&atk, hit_frame, isolated_idx, collision);
+                }
+            }
+            AttackDispatchKind::HumanFight => {
+                // `shBattleAttackByHumanFightType` (`0x00121370` L644-704):
+                // Always compute and seed `prev_blade_tip` on EVERY tick (even before `first_hit_frame`),
+                // and only set `attack_hit_registered = true` when a hit or rebound actually lands
+                // (`shBattleGetResult` `0x001233a0` L1689, 1703).
+                let aim_dir = self.effective_aim_dir();
+                let (origin, dir) =
+                    james_weapon_start_ray(&self.player_bone_pose, self.player_position, aim_dir);
+                let curr_base = origin + dir * atk.min_range;
+                let curr_tip = origin + dir * atk.max_range;
+
+                if in_window {
+                    if atk.is_multi_hit() {
+                        if self.last_multi_hit_frame != Some(hit_frame) {
+                            self.last_multi_hit_frame = Some(hit_frame);
+                            let _ = self.resolve_melee_sweep(
+                                &atk,
+                                curr_base,
+                                curr_tip,
+                                hit_frame,
+                                isolated_idx,
+                                collision,
+                            );
+                        }
+                    } else if !self.attack_hit_registered {
+                        let landed = self.resolve_melee_sweep(
+                            &atk,
+                            curr_base,
+                            curr_tip,
+                            hit_frame,
+                            isolated_idx,
+                            collision,
+                        );
+                        if landed {
+                            self.attack_hit_registered = true;
+                        }
+                    }
+                }
+                self.prev_blade_tip = Some(curr_tip);
+            }
+            AttackDispatchKind::HumanFinish => {
+                // `shBattleAttackByHumanFinish` (`0x00121f40` L967-1001):
+                // Always seed `prev_blade_tip` from foot bone when available; only lock on actual hit.
+                let is_tramp = self.player.is_heavy_attack;
+                let foot_ray = james_foot_ray(&self.player_bone_pose, is_tramp);
+                if !self.attack_hit_registered && in_window {
+                    let landed = self.resolve_finish_hit(&atk, foot_ray, isolated_idx, collision);
+                    if landed {
+                        self.attack_hit_registered = true;
+                    }
+                }
+                if let Some((f_origin, f_dir)) = foot_ray {
+                    self.prev_blade_tip = Some(f_origin + f_dir * atk.max_range);
+                }
+            }
+            AttackDispatchKind::None | AttackDispatchKind::Enemy => {}
         }
     }
 
@@ -682,34 +920,75 @@ impl CombatArena {
         }
     }
 
-    /// Test active player attack collision against enemies in [`AiSubsystem`]
-    /// (`shBattleExecAttackQueue` `0x00123760`).
-    fn resolve_attack_hits(&mut self, atk: &AttackSpec, isolated_idx: Option<usize>) {
-        let forward = Vec3::new(self.player_yaw.sin(), 0.0, self.player_yaw.cos());
-        let dir_xz = [forward.x, forward.z];
+    /// Test active player firearm / Hyper Spray attack collision against enemies and `.cld` walls
+    /// (`shBattleExecAttackQueue` `0x00123760`, `clCheckHitGunWeaponThrust` `0x00137c40`,
+    /// `shBattleAttackByHumanFog` `0x00121a40`).
+    fn resolve_attack_hits(
+        &mut self,
+        atk: &AttackSpec,
+        _hit_frame: u8,
+        isolated_idx: Option<usize>,
+        collision: Option<&CollisionWorld>,
+    ) {
+        let aim_dir = self.effective_aim_dir();
+        let (muzzle, ray_base_dir) = james_weapon_end_ray(
+            self.player.weapon,
+            &self.player_bone_pose,
+            self.player_position,
+            aim_dir,
+            self.aim_dir_override.is_some(),
+        );
+        let dir_xz = [ray_base_dir.x, ray_base_dir.z];
 
         match atk.dispatch_kind() {
             AttackDispatchKind::GunshotTypeA => {
-                let muzzle = self.player_position + Vec3::new(0.0, -1100.0, 0.0) + forward * 200.0;
-                if let Some(hit_idx) = self.find_closest_ray_hit(
+                let eff_max = Self::clamp_ray_to_walls(
                     muzzle,
-                    forward,
+                    ray_base_dir,
                     atk.min_range,
                     atk.max_range,
+                    collision,
+                );
+                if atk.kind == 7 {
+                    // `clCheckHitGunWeaponThrust` (`0x00137c40`): Hunting Rifle pierces all enemies
+                    // along the ray up to the nearest `.cld` wall.
+                    let mut hit_indices = [usize::MAX; 32];
+                    let hit_count = self.find_all_ray_hits(
+                        muzzle,
+                        ray_base_dir,
+                        atk.min_range,
+                        eff_max,
+                        isolated_idx,
+                        &mut hit_indices,
+                    );
+                    for &hit_idx in &hit_indices[..hit_count] {
+                        self.ai.apply_hit_to_enemy(hit_idx, atk, dir_xz);
+                    }
+                } else if let Some(hit_idx) = self.find_closest_ray_hit(
+                    muzzle,
+                    ray_base_dir,
+                    atk.min_range,
+                    eff_max,
                     isolated_idx,
                 ) {
                     self.ai.apply_hit_to_enemy(hit_idx, atk, dir_xz);
                 }
             }
             AttackDispatchKind::GunshotTypeB => {
-                let muzzle = self.player_position + Vec3::new(0.0, -1100.0, 0.0) + forward * 200.0;
-                let rays = generate_shotgun_cone_rays(forward, &mut self.rng);
+                let rays = generate_shotgun_cone_rays(ray_base_dir, &mut self.rng);
                 for pellet_dir in rays {
-                    if let Some(hit_idx) = self.find_closest_ray_hit(
+                    let eff_max = Self::clamp_ray_to_walls(
                         muzzle,
                         pellet_dir,
                         atk.min_range,
                         atk.max_range,
+                        collision,
+                    );
+                    if let Some(hit_idx) = self.find_closest_ray_hit(
+                        muzzle,
+                        pellet_dir,
+                        atk.min_range,
+                        eff_max,
                         isolated_idx,
                     ) {
                         self.ai
@@ -718,25 +997,40 @@ impl CombatArena {
                 }
             }
             AttackDispatchKind::HumanFog => {
-                let (min_r, max_r) = hyper_spray_effective_range(
+                let (min_r, base_max_r) = hyper_spray_effective_range(
                     self.player.hyper_spray_charge,
                     atk.min_range,
                     atk.max_range,
                 );
-                if max_r <= 0.0 {
+                if base_max_r <= 0.0 {
                     return;
                 }
-                let muzzle = self.player_position + Vec3::new(0.0, -1100.0, 0.0) + forward * 200.0;
-                let rays = generate_hyper_spray_rays(forward);
+                let rays = generate_hyper_spray_rays(ray_base_dir);
                 let color = self.player.hyper_spray_color;
                 self.scratch_spray_hit_mask.clear();
                 self.scratch_spray_hit_mask
                     .resize(self.ai.enemies.len(), false);
 
-                for ray_dir in rays {
-                    if let Some(hit_idx) =
-                        self.find_closest_ray_hit(muzzle, ray_dir, min_r, max_r, isolated_idx)
-                    {
+                let mut hit_indices = [usize::MAX; 32];
+                for (ray_idx, ray_dir) in rays.into_iter().enumerate() {
+                    // `shBattleAttackByHumanFog` (`0x00121a40` L863-864):
+                    // After ray 0, `_max_range_1171` increments by `+150.0` mm for rays `1..5`.
+                    let ray_max_r = if ray_idx == 0 {
+                        base_max_r
+                    } else {
+                        base_max_r + 150.0
+                    };
+                    let eff_max =
+                        Self::clamp_ray_to_walls(muzzle, ray_dir, min_r, ray_max_r, collision);
+                    let hit_count = self.find_all_ray_hits(
+                        muzzle,
+                        ray_dir,
+                        min_r,
+                        eff_max,
+                        isolated_idx,
+                        &mut hit_indices,
+                    );
+                    for &hit_idx in &hit_indices[..hit_count] {
                         if !self.scratch_spray_hit_mask[hit_idx] {
                             self.scratch_spray_hit_mask[hit_idx] = true;
                             self.ai.apply_hyper_spray_hit_to_enemy(hit_idx, atk, color);
@@ -744,56 +1038,244 @@ impl CombatArena {
                     }
                 }
             }
-            AttackDispatchKind::HumanFight => {
-                let weapon_origin =
-                    self.player_position + Vec3::new(0.0, -1000.0, 0.0) + forward * 200.0;
-                let quad = SweptBladeQuad::new(
-                    weapon_origin,
-                    forward,
-                    atk.min_range,
-                    atk.max_range,
-                    self.prev_blade_tip,
-                );
-                self.prev_blade_tip = Some(quad.curr_tip);
-
-                for idx in 0..self.ai.enemies.len() {
-                    if isolated_idx.is_some_and(|only| only != idx) {
-                        continue;
-                    }
-                    let hit = {
-                        let enemy = &self.ai.enemies[idx];
-                        !enemy.is_dead() && enemy.hitbox().intersects_swept_quad(&quad)
-                    };
-                    if hit {
-                        self.ai.apply_hit_to_enemy(idx, atk, dir_xz);
-                    }
-                }
-            }
-            AttackDispatchKind::HumanFinish => {
-                let feet_check = self.player_position + forward * 250.0;
-                for idx in 0..self.ai.enemies.len() {
-                    if isolated_idx.is_some_and(|only| only != idx) {
-                        continue;
-                    }
-                    let hit = {
-                        let enemy = &self.ai.enemies[idx];
-                        if !enemy.is_downed() || enemy.is_dead() {
-                            false
-                        } else {
-                            let pos = enemy.position();
-                            let dist = (Vec3::new(pos.x, 0.0, pos.z) - feet_check).length();
-                            let reach =
-                                enemy.size().battle_radius(enemy.species(), true) + atk.max_range;
-                            dist <= reach
-                        }
-                    };
-                    if hit {
-                        self.ai.apply_hit_to_enemy(idx, atk, dir_xz);
-                    }
-                }
-            }
-            AttackDispatchKind::None | AttackDispatchKind::Enemy => {}
+            AttackDispatchKind::HumanFight
+            | AttackDispatchKind::HumanFinish
+            | AttackDispatchKind::None
+            | AttackDispatchKind::Enemy => {}
         }
+    }
+
+    /// Evaluates the 5-ray `clswPerc` (`0x002a9980`) melee sword sweep (`clCheckHitSwordWeapon`
+    /// `0x001363f0` / `clCheckHitSwordWeaponThrust` `0x001377c0`) against `.cld` walls and enemy
+    /// cylinders, triggering `CombatMode::Rebound` per `Chacter/m3_play.c:1348-1429`.
+    ///
+    /// Returns `true` if any enemy hit or wall rebound occurred on this tick.
+    fn resolve_melee_sweep(
+        &mut self,
+        atk: &AttackSpec,
+        curr_base: Vec3,
+        curr_tip: Vec3,
+        hit_frame: u8,
+        isolated_idx: Option<usize>,
+        collision: Option<&CollisionWorld>,
+    ) -> bool {
+        let prev_tip = self.prev_blade_tip.unwrap_or(curr_tip);
+        let rays = generate_sword_sweep_rays(curr_base, curr_tip, curr_base, prev_tip);
+        let aim_dir = self.effective_aim_dir();
+        let dir_xz = [aim_dir.x, aim_dir.z];
+        let is_thrust = atk.kind == 6; // Great Knife / Chainsaw (`clCheckHitSwordWeaponThrust`)
+        let is_last_hit_frame = hit_frame == atk.last_hit_frame; // `DAT_003c8208` (`0x00121370` L682)
+
+        let mut hit_any_enemy = false;
+        let mut hit_standing_enemy = false;
+        let mut hit_wall = false;
+        let mut hit_mask = [false; 32];
+
+        for (seg_start, seg_end) in rays {
+            let wall_t = collision
+                .and_then(|w| w.check_hit_eyes(seg_start, seg_end, EyeRayMode::NoThru, None, &[]))
+                .map(|h| h.t);
+
+            let mut ray_hit_enemy = false;
+            let mut closest_enemy: Option<(usize, f32)> = None;
+
+            for (idx, enemy) in self.ai.enemies.iter().enumerate() {
+                if isolated_idx.is_some_and(|only| only != idx) || enemy.is_dead() {
+                    continue;
+                }
+                if let Some(t) = enemy.hitbox().intersects_segment_3d(seg_start, seg_end) {
+                    if wall_t.is_some_and(|wt| wt < t) {
+                        continue;
+                    }
+                    if is_thrust {
+                        if idx < hit_mask.len() && !hit_mask[idx] {
+                            hit_mask[idx] = true;
+                            ray_hit_enemy = true;
+                        }
+                    } else if closest_enemy.is_none_or(|(_, bt)| t < bt) {
+                        closest_enemy = Some((idx, t));
+                    }
+                }
+            }
+
+            if !is_thrust {
+                if let Some((idx, _)) = closest_enemy {
+                    if idx < hit_mask.len() && !hit_mask[idx] {
+                        hit_mask[idx] = true;
+                        ray_hit_enemy = true;
+                    }
+                }
+            }
+
+            if ray_hit_enemy {
+                hit_any_enemy = true;
+                if !is_thrust {
+                    // `clCheckHitSwordWeapon` (`0x001363f0` L1704) stops on first hit ray.
+                    break;
+                }
+            } else if wall_t.is_some() {
+                hit_wall = true;
+                if !is_thrust {
+                    break;
+                }
+            }
+        }
+
+        for (idx, &was_hit) in hit_mask.iter().enumerate() {
+            if was_hit && idx < self.ai.enemies.len() {
+                if !self.ai.enemies[idx].is_downed() {
+                    hit_standing_enemy = true;
+                }
+                self.ai.apply_hit_to_enemy(idx, atk, dir_xz);
+            }
+        }
+
+        // Authentic melee rebound (`Chacter/m3_play.c:1348-1429`):
+        // Only active on Normal (`2`) or Hard (`3`) (`DAT_0122b384 == 2 || 3`).
+        let diff = self.ai.difficulty.as_index();
+        if diff >= 2 {
+            match self.player.weapon {
+                WeaponGrip::WoodenPlank | WeaponGrip::SteelPipe => {
+                    if hit_standing_enemy {
+                        // Plank/Pipe rebound on standing enemy hit (`(enemy.flags & 4) == 0`, Normal/Hard).
+                        self.player.trigger_rebound(None);
+                    } else if hit_wall && !is_last_hit_frame && diff >= 3 {
+                        let sfx = if self.player.weapon == WeaponGrip::SteelPipe {
+                            SE_PIPE_WALL_HIT
+                        } else {
+                            SE_PLANK_WALL_HIT
+                        };
+                        self.player.trigger_rebound(Some(sfx));
+                    }
+                }
+                WeaponGrip::Chainsaw | WeaponGrip::GreatKnife
+                    if hit_wall && !is_last_hit_frame && diff >= 3 =>
+                {
+                    let sfx = if self.player.weapon == WeaponGrip::Chainsaw {
+                        SE_CHAINSAW_WALL_HIT
+                    } else {
+                        SE_GREAT_KNIFE_WALL_HIT
+                    };
+                    self.player.trigger_rebound(Some(sfx));
+                }
+                _ => {}
+            }
+        }
+
+        hit_any_enemy || (hit_wall && !is_last_hit_frame)
+    }
+
+    /// Evaluates `shBattleAttackByHumanFinish` (`0x00121f40`) using `shGetJamesFootPos` (`0x00110b60`)
+    /// 5-ray `clswPerc` sweep when foot bones are evaluated, or an elevated-floor-safe XZ + vertical
+    /// tolerance check when running headless (fixing the `pos.y = 0.0` bug on elevated floors).
+    ///
+    /// Returns `true` if a downed enemy was struck.
+    fn resolve_finish_hit(
+        &mut self,
+        atk: &AttackSpec,
+        foot_ray: Option<(Vec3, Vec3)>,
+        isolated_idx: Option<usize>,
+        collision: Option<&CollisionWorld>,
+    ) -> bool {
+        let forward = Vec3::new(self.player_yaw.sin(), 0.0, self.player_yaw.cos());
+        let dir_xz = [forward.x, forward.z];
+        let mut hit_any = false;
+
+        if let Some((f_origin, f_dir)) = foot_ray {
+            let curr_base = f_origin + f_dir * atk.min_range;
+            let curr_tip = f_origin + f_dir * atk.max_range;
+            let prev_tip = self.prev_blade_tip.unwrap_or(curr_tip);
+            let rays = generate_sword_sweep_rays(curr_base, curr_tip, curr_base, prev_tip);
+
+            for idx in 0..self.ai.enemies.len() {
+                if isolated_idx.is_some_and(|only| only != idx) {
+                    continue;
+                }
+                let hit = {
+                    let enemy = &self.ai.enemies[idx];
+                    if !enemy.is_downed() || enemy.is_dead() {
+                        false
+                    } else {
+                        let hb = enemy.hitbox();
+                        rays.iter().any(|&(s, e)| {
+                            let wall_t = collision
+                                .and_then(|w| w.check_hit_eyes(s, e, EyeRayMode::NoThru, None, &[]))
+                                .map(|h| h.t);
+                            hb.intersects_segment_3d(s, e)
+                                .is_some_and(|t| wall_t.is_none_or(|wt| t <= wt))
+                        })
+                    }
+                };
+                if hit {
+                    self.ai.apply_hit_to_enemy(idx, atk, dir_xz);
+                    hit_any = true;
+                }
+            }
+            return hit_any;
+        }
+
+        // Headless fallback (no evaluated foot bones): compare XZ distance + vertical tolerance
+        // preserving both `player_position.y` and `enemy.position().y` on elevated/basement floors.
+        let feet_x = self.player_position.x + forward.x * 250.0;
+        let feet_z = self.player_position.z + forward.z * 250.0;
+        let player_y = self.player_position.y;
+        let p_eye = self.player_position + Vec3::new(0.0, -1000.0, 0.0);
+
+        for idx in 0..self.ai.enemies.len() {
+            if isolated_idx.is_some_and(|only| only != idx) {
+                continue;
+            }
+            let hit = {
+                let enemy = &self.ai.enemies[idx];
+                if !enemy.is_downed() || enemy.is_dead() {
+                    false
+                } else {
+                    let pos = enemy.position();
+                    let dx = pos.x - feet_x;
+                    let dz = pos.z - feet_z;
+                    let dist_xz = (dx * dx + dz * dz).sqrt();
+                    let dy = (pos.y - player_y).abs();
+                    let reach = enemy.size().battle_radius(enemy.species(), true) + atk.max_range;
+                    dist_xz <= reach
+                        && dy <= 400.0
+                        && Self::has_clear_los(p_eye, pos + Vec3::new(0.0, -300.0, 0.0), collision)
+                }
+            };
+            if hit {
+                self.ai.apply_hit_to_enemy(idx, atk, dir_xz);
+                hit_any = true;
+            }
+        }
+        hit_any
+    }
+
+    fn find_all_ray_hits(
+        &self,
+        origin: Vec3,
+        dir: Vec3,
+        min_range: f32,
+        max_range: f32,
+        isolated_idx: Option<usize>,
+        out: &mut [usize],
+    ) -> usize {
+        let mut count = 0usize;
+        for (idx, enemy) in self.ai.enemies.iter().enumerate() {
+            if count >= out.len() {
+                break;
+            }
+            if isolated_idx.is_some_and(|only| only != idx) || enemy.is_dead() {
+                continue;
+            }
+            if enemy
+                .hitbox()
+                .intersects_ray(origin, dir, min_range, max_range)
+                .is_some()
+            {
+                out[count] = idx;
+                count += 1;
+            }
+        }
+        count
     }
 
     fn find_closest_ray_hit(

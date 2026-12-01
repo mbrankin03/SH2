@@ -19,11 +19,13 @@
 
 pub mod arena;
 pub mod attack_list;
+pub mod combo_gate;
 pub mod controller;
 pub mod enemy_attack;
 pub mod grapple;
 pub mod hitboxes;
 pub mod targeting;
+pub mod weapon_ray;
 
 pub use arena::CombatArena;
 pub use attack_list::{
@@ -34,10 +36,12 @@ pub use attack_list::{
     ATK_MARIA_CLEAVER_COMBO, ATK_MARIA_CLEAVER_HEAVY, ATK_MARIA_CLEAVER_LIGHT,
     ATK_MARIA_REVOLVER_1, ATK_MARIA_REVOLVER_2, ATK_PIPE_COMBO, ATK_PIPE_LUNGE, ATK_PIPE_OVERHEAD,
     ATK_PIPE_SWING, ATK_PLANK_COMBO, ATK_PLANK_HEAVY, ATK_PLANK_LIGHT, ATK_SHOTGUN, ATK_STOMPS,
-    SE_CHAINSAW_ATTACK, SE_FIREARM_RELOAD, SE_HANDGUN_DRY_FIRE, SE_HANDGUN_SHOT,
-    SE_HYPER_SPRAY_SHOT, SE_MELEE_SWISH, SE_PIPE_OR_FINISH, SE_PLANK_SWING, SE_RIFLE_DRY_FIRE,
-    SE_RIFLE_SHOT, SE_SHOTGUN_DRY_FIRE, SE_SHOTGUN_SHOT, SH2_ATTACK_LIST,
+    SE_CHAINSAW_ATTACK, SE_CHAINSAW_WALL_HIT, SE_FIREARM_RELOAD, SE_GREAT_KNIFE_WALL_HIT,
+    SE_HANDGUN_DRY_FIRE, SE_HANDGUN_SHOT, SE_HYPER_SPRAY_SHOT, SE_MELEE_SWISH, SE_PIPE_OR_FINISH,
+    SE_PIPE_WALL_HIT, SE_PLANK_SWING, SE_PLANK_WALL_HIT, SE_RIFLE_DRY_FIRE, SE_RIFLE_SHOT,
+    SE_SHOTGUN_DRY_FIRE, SE_SHOTGUN_SHOT, SH2_ATTACK_LIST,
 };
+pub use combo_gate::{request_next_attack_is_ok, resolve_combat_clip_timing};
 pub use controller::{
     CombatController, CombatInputSnapshot, CombatMode, HOLD_TIMER_THRESHOLD,
     PS2_PRESSURE_HEAVY_THRESHOLD,
@@ -64,6 +68,11 @@ pub use targeting::{
     is_guardable_attack, select_auto_aim_target, wrap_angle_pi, GuardState, TargetCandidate,
     AUTO_AIM_ANGLE_DIVISOR, AUTO_AIM_TURN_SPEED, GUARD_MIN_FACING_DELTA_RAD, MAX_TARGET_SLOTS,
     STOMP_TARGET_MAX_DIST_MM,
+};
+pub use weapon_ray::{
+    generate_sword_sweep_rays, james_foot_ray, james_weapon_end_ray, james_weapon_start_ray,
+    weapon_local_dir_890, PlayerCombatBonePose, CLSW_PERC, JAMES_KICK_BONE_INDEX,
+    JAMES_KICK_LOCAL_DIR, JAMES_TRAMP_BONE_INDEX, JAMES_TRAMP_LOCAL_DIR,
 };
 
 #[cfg(test)]
@@ -166,15 +175,22 @@ mod tests {
         assert_eq!(arena.ai.enemies[0].stats().health, 700.0);
 
         // 1. Ready handgun and fire raycast at Lying Figure in front (Z=1500)
+        // First standing shot is `ATK_HANDGUN_STANDING` (ID 1, `first_hit_frame = 15`);
+        // ammo/muzzle-flash/SFX fire on `first_hit_frame` (`0x00120cf0` L439-469).
         arena.player.equip_weapon(WeaponGrip::Handgun);
         arena.player.mode = CombatMode::Ready;
 
         arena.tick(true, true, true, dt);
         assert_eq!(arena.player.mode, CombatMode::Shot);
-        assert_eq!(arena.player.pending_sfx, Some(SE_HANDGUN_SHOT));
+        assert_eq!(
+            arena.player.active_attack.unwrap().id,
+            ATK_HANDGUN_STANDING.id
+        );
+        assert_eq!(arena.player.pending_sfx, None);
 
-        arena.player.anim_frame = 2.0;
+        arena.player.anim_frame = 15.0;
         arena.tick(true, false, false, dt);
+        assert_eq!(arena.player.pending_sfx, Some(SE_HANDGUN_SHOT));
         assert_eq!(arena.ai.enemies[0].stats().health, 580.0);
 
         arena.player.anim_ended = true;

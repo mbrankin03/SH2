@@ -203,10 +203,16 @@ pub(super) fn evaluate_player_skinning(
                 state
                     .look_candidates_scratch
                     .extend(state.combat_arena.ai.enemies.iter().map(|enemy| {
+                        let mut pos = enemy.position();
+                        // Exact `enSetHitColumn` (`0x001440c0`) `*(enemy + 0xa4)` eye/target Y offset.
+                        pos.y += sh2_core::animation::enemy_look_target_y_offset_mm(
+                            enemy.species(),
+                            enemy.is_downed(),
+                        );
                         sh2_core::LookTargetCandidate {
                             kind: sh2_core::LookTargetKind::Enemy,
                             prop_kind: 0x0200,
-                            position: enemy.position(),
+                            position: pos,
                             is_combat_target: state.combat_arena.player.mode
                                 == sh2_core::CombatMode::Ready
                                 && !enemy.is_dead(),
@@ -215,28 +221,61 @@ pub(super) fn evaluate_player_skinning(
                     }));
                 if let Some(ref orch) = state.campaign_orchestrator {
                     if let Some(ref manifest) = orch.active_manifest {
-                        for pickup in &manifest.room_pickups {
-                            if !state.sim_core.scenario.flags.get(pickup.flag_id as usize) {
-                                state
-                                    .look_candidates_scratch
-                                    .push(sh2_core::LookTargetCandidate {
-                                        kind: sh2_core::LookTargetKind::ItemOrProp,
-                                        prop_kind: 0x0700,
-                                        position: glam::Vec3::from_array(pickup.position_mm),
-                                        is_combat_target: false,
-                                        is_active: true,
-                                    });
-                            }
+                        // Exact `ConnectCharaWorkAdminIn` (`0x001cb8c0`) + `EventItemConditionCheck`
+                        // (`0x001ab1a0`) + `StayObjectFunction` (`0x00102eb0`, `y - 150.0`).
+                        let active_pickups = sh2_core::world::resolve_active_room_pickups(
+                            &manifest.room_pickups,
+                            &state.sim_core.scenario.flags,
+                            state.sim_core.scenario.action_difficulty,
+                            manifest.is_outdoor,
+                            auth_player_pos.to_array(),
+                        );
+                        for active in active_pickups {
+                            state
+                                .look_candidates_scratch
+                                .push(sh2_core::LookTargetCandidate {
+                                    kind: sh2_core::LookTargetKind::ItemOrProp,
+                                    prop_kind: active.chr_id as i16,
+                                    position: glam::Vec3::new(
+                                        active.position_mm[0],
+                                        active.stay_state.shadow_y_mm,
+                                        active.position_mm[2],
+                                    ),
+                                    is_combat_target: false,
+                                    is_active: true,
+                                });
                         }
                     }
                 }
 
-                let chosen_target = sh2_core::animation::select_head_look_target(
-                    auth_player_pos,
+                let look_ctx = sh2_core::animation::PlayerLookContext {
+                    position: auth_player_pos,
+                    eye_position: eye_pos,
+                    yaw_rad: auth_player_yaw,
+                    search_area: sh2_core::animation::PlayerSearchArea::for_state(
+                        state.sim_core.scenario.has_flag(251),
+                        state.sim_core.scenario.is_flashlight_active(),
+                        state.sim_core.scenario.action_difficulty,
+                    ),
+                };
+                let chosen_target = sh2_core::animation::select_head_look_target_with_los(
+                    look_ctx,
                     &state.look_candidates_scratch,
-                    sh2_core::animation::DEFAULT_LOOK_SEARCH_RADIUS_MM,
                     &state.sim_core.scenario.flags,
                     enable_sh2ee_world_fixes,
+                    |from, to| {
+                        state
+                            .sim_core
+                            .collision
+                            .check_hit_eyes(
+                                from,
+                                to,
+                                sh2_core::collision::EyeRayMode::Thru,
+                                None,
+                                &[],
+                            )
+                            .is_none()
+                    },
                 );
                 let is_cutscene = state
                     .drama_demo_session

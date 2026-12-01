@@ -30,11 +30,14 @@ pub use gait_sync::{
     MAX_BACK_LINEAR_SPEED, MAX_WALK_LINEAR_SPEED,
 };
 pub use head_tracking::{
-    compute_desired_neck_angles, select_head_look_target, HeadLookTracker, LookTargetCandidate,
-    LookTargetKind, DEFAULT_LOOK_SEARCH_RADIUS_MM, JAMES_HEAD_BONE_INDEX, JAMES_NECK_BONE_INDEX,
-    LOOK_ITEM_MAX_DY_MM, LOOK_ITEM_MIN_DY_MM, MARIA_HEAD_BONE_INDEX, MARIA_NECK_BONE_INDEX,
-    NECK_CRANIAL_SHARE, NECK_PITCH_MAX_RAD, NECK_PITCH_MIN_RAD, NECK_TURN_SPEED,
-    NECK_UPPER_SPINE_SHARE, NECK_YAW_MAX_RAD, NECK_YAW_MIN_RAD,
+    compute_desired_neck_angles, enemy_look_target_y_offset_mm, select_head_look_target,
+    select_head_look_target_with_los, HeadLookTracker, LookTargetCandidate, LookTargetKind,
+    PlayerLookContext, PlayerSearchArea, DEFAULT_LOOK_SEARCH_RADIUS_MM, JAMES_HEAD_BONE_INDEX,
+    JAMES_NECK_BONE_INDEX, LOOK_ITEM_MAX_DY_MM, LOOK_ITEM_MIN_DY_MM, MARIA_HEAD_BONE_INDEX,
+    MARIA_NECK_BONE_INDEX, MAX_LOOK_TARGET_CANDIDATES, NECK_CRANIAL_SHARE, NECK_PITCH_MAX_RAD,
+    NECK_PITCH_MIN_RAD, NECK_TURN_SPEED, NECK_UPPER_SPINE_SHARE, NECK_YAW_MAX_RAD,
+    NECK_YAW_MIN_RAD, PLAYER_FEEL_OFFSET_TABLE, PLAYER_FEEL_RADIUS_TABLE, PLAYER_LOOK_OFFSET_TABLE,
+    PLAYER_LOOK_RADIUS_TABLE, SEARCH_AREA_UNIT_MM,
 };
 pub use split_body::{
     combat_mode_uses_split_body, is_james_lower_body_bone, JAMES_LOWER_BODY_BONES,

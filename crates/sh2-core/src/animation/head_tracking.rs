@@ -18,6 +18,8 @@
 use glam::{Quat, Vec3};
 use sh2_assets::formats::anm::{mat4_inverse, mat4_mul, quat_to_matrix};
 
+use crate::ai::creatures::EnemySpecies;
+use crate::config::ActionDifficulty;
 use crate::events::{
     act1_should_james_look_at_prop, Act1VanillaFixesConfig, EventFlags, ACT1_PROP_KIND_TEDDY_BEAR,
 };
@@ -37,12 +39,169 @@ pub const NECK_UPPER_SPINE_SHARE: f32 = 0.2;
 /// Remaining fraction of neck rotation applied to the cranial head bone (`0.8 = 1.0 - 0.2`).
 pub const NECK_CRANIAL_SHARE: f32 = 1.0 - NECK_UPPER_SPINE_SHARE;
 
-/// Minimum vertical delta (`-600.0` mm) for `0x700` item/prop look targets (`sh2pc.exe` `FUN_005424a0` `0x005424a0`).
+/// Minimum vertical delta (`-600.0` mm) relative to `player_eye_pos.y` (`*(player + 0xa4)`) for
+/// `0x700` item/prop look targets (`SLUS_202.28` `shBattleCheckTargetMyArea` `0x00123b20` /
+/// `sh2pc.exe` `FUN_005424a0` `0x005424a0`).
 pub const LOOK_ITEM_MIN_DY_MM: f32 = -600.0;
-/// Maximum vertical delta (`+1000.0` mm) for `0x700` item/prop look targets (`sh2pc.exe` `FUN_005424a0` `0x005424a0`).
+/// Maximum vertical delta (`+1000.0` mm) relative to `player_eye_pos.y` (`*(player + 0xa4)`) for
+/// `0x700` item/prop look targets (`SLUS_202.28` `shBattleCheckTargetMyArea` `0x00123b20` /
+/// `sh2pc.exe` `FUN_005424a0` `0x005424a0`).
 pub const LOOK_ITEM_MAX_DY_MM: f32 = 1000.0;
 /// Default search-area look radius (`2000.0` mm) when `PlayerSetSearchArea` (`0x00108390`) is active.
 pub const DEFAULT_LOOK_SEARCH_RADIUS_MM: f32 = 2000.0;
+/// Scale factor (`500.0` mm per search-area unit) applied in `shBattleSetLookArea` (`0x00124de0`)
+/// and `shBattleSetFeelArea` (`0x00124e10`, `Chacter/sh_character_status.c:566-583`).
+pub const SEARCH_AREA_UNIT_MM: f32 = 500.0;
+/// Maximum number of look/battle targets collected per frame (`_rest_tgt = 0x14` = `20`,
+/// `SLUS_202.28` `shBattleCheckTargetChara` `0x00123f70` / `sh2pc.exe` `FUN_005426b0` `0x005426b0`).
+pub const MAX_LOOK_TARGET_CANDIDATES: usize = 0x14;
+
+/// Forward look-sphere offset table (`_1378` at `SLUS_202.28` `0x002a8c70`, `PlayerSetSearchArea`
+/// `0x00108390`, `Chacter/m3_play.c:1232-1305`), indexed by `[lighting_regime][action_difficulty]`
+/// and scaled by [`SEARCH_AREA_UNIT_MM`] (`500.0` mm).
+///
+/// Regimes: `0` = Daytime (`sh2gfw_Get_NightOrDay() == 0`), `1` = Night + Flashlight ON,
+/// `2` = Night + Flashlight OFF. Columns: `0..=4` (`DAT_0122b384`: Beginner, Easy, Normal, Hard, Extra).
+pub const PLAYER_LOOK_OFFSET_TABLE: [[f32; 5]; 3] = [
+    [7.0, 7.0, 6.0, 4.5, 4.0],
+    [5.0, 5.0, 3.8, 3.0, 2.8],
+    [3.0, 3.0, 1.8, 1.5, 1.3],
+];
+/// Forward look-sphere radius table (`_1379` at `SLUS_202.28` `0x002a8cb0`, `PlayerSetSearchArea`
+/// `0x00108390`), scaled by [`SEARCH_AREA_UNIT_MM`] (`500.0` mm).
+pub const PLAYER_LOOK_RADIUS_TABLE: [[f32; 5]; 3] = [
+    [7.0, 7.0, 6.0, 4.5, 4.0],
+    [5.0, 5.0, 3.8, 3.0, 2.8],
+    [3.0, 3.0, 1.8, 1.5, 1.3],
+];
+/// Near feel-sphere forward offset table (`_1380` at `SLUS_202.28` `0x002a8cf0`, `PlayerSetSearchArea`
+/// `0x00108390`), scaled by [`SEARCH_AREA_UNIT_MM`] (`500.0` mm).
+pub const PLAYER_FEEL_OFFSET_TABLE: [[f32; 5]; 3] = [
+    [0.5, 0.5, 0.5, 0.5, 0.5],
+    [0.3, 0.3, 0.3, 0.3, 0.3],
+    [0.1, 0.1, 0.1, 0.1, 0.1],
+];
+/// Near feel-sphere radius table (`_1381` at `SLUS_202.28` `0x002a8d30`, `PlayerSetSearchArea`
+/// `0x00108390`), scaled by [`SEARCH_AREA_UNIT_MM`] (`500.0` mm).
+pub const PLAYER_FEEL_RADIUS_TABLE: [[f32; 5]; 3] = [
+    [6.5, 6.5, 5.0, 3.0, 2.5],
+    [4.5, 4.5, 3.8, 3.3, 2.8],
+    [3.0, 3.0, 2.3, 2.0, 1.5],
+];
+
+/// Evaluated player look & feel search spheres (`SLUS_202.28` `PlayerSetSearchArea` `0x00108390`,
+/// `shBattleSetLookArea` `0x00124de0`, `shBattleSetFeelArea` `0x00124e10`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PlayerSearchArea {
+    /// Forward look-sphere center offset along player facing in mm (`*(player + 0x174)`).
+    pub look_offset_mm: f32,
+    /// Forward look-sphere radius in mm (`*(player + 0x178)`).
+    pub look_radius_mm: f32,
+    /// Near feel-sphere center offset along player facing in mm (`*(player + 0x17c)`).
+    pub feel_offset_mm: f32,
+    /// Near feel-sphere radius in mm (`*(player + 0x180)`).
+    pub feel_radius_mm: f32,
+    /// Whether the player's vision is lit (`SCLightOnNowSwitch`, `(*(player + 4) & 0x200) != 0`:
+    /// daytime or flashlight ON). When `false`, `0x700` item look targets are suppressed
+    /// (`shBattleCheckTargetMyArea` `0x00123b20`, `Chacter/sh_character_status.c:115-118`).
+    pub light_on: bool,
+}
+
+impl Default for PlayerSearchArea {
+    fn default() -> Self {
+        Self::for_state(false, true, ActionDifficulty::Normal)
+    }
+}
+
+impl PlayerSearchArea {
+    /// Computes exact PS2 look & feel sphere parameters for `(is_night, flashlight_on, difficulty)`
+    /// (`SLUS_202.28` `PlayerSetSearchArea` `0x00108390`, `Chacter/m3_play.c:1288-1308`).
+    #[must_use]
+    pub const fn for_state(
+        is_night: bool,
+        flashlight_on: bool,
+        difficulty: ActionDifficulty,
+    ) -> Self {
+        let regime = if !is_night {
+            0
+        } else if flashlight_on {
+            1
+        } else {
+            2
+        };
+        let col = difficulty.to_retail_code() as usize;
+        let col = if col < 5 { col } else { 4 };
+        Self {
+            look_offset_mm: PLAYER_LOOK_OFFSET_TABLE[regime][col] * SEARCH_AREA_UNIT_MM,
+            look_radius_mm: PLAYER_LOOK_RADIUS_TABLE[regime][col] * SEARCH_AREA_UNIT_MM,
+            feel_offset_mm: PLAYER_FEEL_OFFSET_TABLE[regime][col] * SEARCH_AREA_UNIT_MM,
+            feel_radius_mm: PLAYER_FEEL_RADIUS_TABLE[regime][col] * SEARCH_AREA_UNIT_MM,
+            light_on: !is_night || flashlight_on,
+        }
+    }
+}
+
+/// Returns the exact PS2 vertical eye/look-target offset (`*(chara + 0xa4) - *(chara + 0x24)`)
+/// in SH2 mm (`+Y` down) for an enemy species (`SLUS_202.28` `enSetHitColumn` `0x001440c0`,
+/// `Enemy/en_common.c:2260-2261,2291-2292` and per-enemy `enSetSize` `0x001426e0` calls).
+#[must_use]
+pub const fn enemy_look_target_y_offset_mm(species: EnemySpecies, is_downed: bool) -> f32 {
+    match species {
+        // `en_scu.c:99` (`0x443b8000` = `750.0` standing) / `en_scu.c:824` (`0x43480000` = `200.0` crawling)
+        EnemySpecies::LyingFigure => {
+            if is_downed {
+                -200.0
+            } else {
+                -750.0
+            }
+        }
+        // `en_mkn.c:92` (`0x443b8000` = `750.0` standing) / `en_mkn.c:112` (`0x43480000` = `200.0` downed)
+        EnemySpecies::Mannequin => {
+            if is_downed {
+                -200.0
+            } else {
+                -750.0
+            }
+        }
+        // `en_nse.c:66` (`0x443b8000` = `750.0` standing) / `en_nse.c:94` (`0x43480000` = `200.0` downed)
+        EnemySpecies::Nurse => {
+            if is_downed {
+                -200.0
+            } else {
+                -750.0
+            }
+        }
+        // `en_tyu.c:100` (`0x42c80000` = `100.0`)
+        EnemySpecies::Creeper => -100.0,
+        // `en_red.c:66` / `en_oni.c:75` (`0x44548000` = `850.0`)
+        EnemySpecies::PyramidHead | EnemySpecies::TwinPyramidHead => -850.0,
+        // `en_pap.c:106` (`0x44228000` = `650.0` standing) / `en_pap.c:88` (`0x42fa0000` = `125.0` downed)
+        EnemySpecies::AbstractDaddy => {
+            if is_downed {
+                -125.0
+            } else {
+                -650.0
+            }
+        }
+        // `en_ike.c:64,67` (`0x44160000` = `600.0`, flag `0x40` ceiling-hanging => `+600.0`)
+        EnemySpecies::FleshLips => 600.0,
+        // `en_arm.c:53,57` (`0x44160000` = `600.0`, flag `0x40` grate-hanging => `+600.0`)
+        EnemySpecies::Mandarin => 600.0,
+        // `en_edb.c:101` (`0x443b8000` = `750.0`)
+        EnemySpecies::Eddie => -750.0,
+        // `en_bos.c:49` (`0xc3160000` = `-150.0` -> `y - (-150.0) = y + 150.0` flying) /
+        // `en_bos.c:60` (`0x437a0000` = `250.0` -> `y - 250.0` downed/floor)
+        EnemySpecies::MaryBoss => {
+            if is_downed {
+                -250.0
+            } else {
+                150.0
+            }
+        }
+        // `en_insect.c:49` (`0.0`)
+        EnemySpecies::RoomInsect => 0.0,
+    }
+}
 
 /// James's neck/upper-spine bone index (`lll_jms.mdl` / `hll_jms.mdl` / `hhh_jms.mdl`, `body_region.rs`).
 pub const JAMES_NECK_BONE_INDEX: usize = 8;
@@ -146,8 +305,9 @@ impl HeadLookTracker {
     }
 
     /// Applies the 20% neck / 80% head rotational split (`m3_play.c:1578-1579`) to row-major local
-    /// bone matrices `locals` in-place without transposing or rotating local translation (`M_new[0..3][0..3] = M[0..3][0..3] * R_delta`,
-    /// matching `shCharacterAnimePartsControl` `0x00100a40`, `Chacter/anime.c:415-429`).
+    /// bone matrices `locals` in-place without transposing or rotating local translation
+    /// (`M_new[0..3][0..3] = R_delta * M[0..3][0..3]`, matching `shCharacterAnimePartsControl`
+    /// `0x00100a40`, `Chacter/anime.c:415-429`: `sceVu0MulMatrix(param_2 + 0x10, auStack_90, param_2 + 0x10)`).
     pub fn apply_to_locals(
         &self,
         locals: &mut [[[f32; 4]; 4]],
@@ -235,32 +395,84 @@ pub fn compute_desired_neck_angles(
     (pitch, yaw)
 }
 
-/// Selects the highest-priority look target from `candidates` (`sh2pc.exe` `FUN_005424a0` / `FUN_005426b0`
-/// + `Patches/TeddyBearLookFix.cpp` `0x00542769`).
+/// Player spatial pose and active search-area spheres for [`select_head_look_target_with_los`]
+/// (`SLUS_202.28` `shBattleCheckTargetChara` `0x00123f70`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PlayerLookContext {
+    /// Player world feet position in SH2 mm (`*(player + 0x20..0x28)`).
+    pub position: Vec3,
+    /// Player world eye position in SH2 mm (`*(player + 0xa4)`).
+    pub eye_position: Vec3,
+    /// Player facing yaw in radians (`*(player + 0x34)`, `0` = `+Z`).
+    pub yaw_rad: f32,
+    /// Active look & feel sphere parameters (`PlayerSetSearchArea` `0x00108390`).
+    pub search_area: PlayerSearchArea,
+}
+
+/// Selects the highest-priority visible look target from `candidates` using exact PS2/PC
+/// forward-offset look & feel spheres (`SLUS_202.28` `PlayerSetSearchArea` `0x00108390`,
+/// `shBattleCheckTargetMyArea` `0x00123b20`, `shBattleCheckTargetChara` `0x00123f70`,
+/// `shBattleGetTargetChara` `0x00124660`; `sh2pc.exe` `FUN_005424a0` / `FUN_005426b0` /
+/// `FUN_00542c10` + `Patches/TeddyBearLookFix.cpp` `0x00542769`).
 ///
-/// Priority:
-/// 1. Active combat/aim target (`is_combat_target`, `_DAT_003c83c4` in `PlayerCheckNeckAngle`).
-/// 2. Nearest valid candidate within `max_radius_mm` passing `0x700` Y-band (`[-600, +1000]` mm)
-///    and `TeddyBearLookFix` (`0x0727` skipped when `fixes.teddy_bear_look_fix && flag(0xAA)`).
+/// - Look sphere center: `ctx.position.xz + forward * look_offset_mm`, `y = ctx.eye_position.y`
+///   (`*(player + 0xa4)`).
+/// - Feel sphere center: `ctx.position.xz + forward * feel_offset_mm`, `y = ctx.eye_position.y`.
+/// - `ItemOrProp` / `Door` targets require `ctx.search_area.light_on` (`(*(player + 4) & 0x200) != 0`)
+///   and `cand.position.y - ctx.eye_position.y` within `[-600.0, +1000.0]` mm.
+/// - `Npc` targets (`kind >> 8 == 1`) only accept the forward look sphere (`feel` cleared).
+/// - Up to [`MAX_LOOK_TARGET_CANDIDATES`] (`0x14`) accepted candidates are sorted by Euclidean
+///   distance from `ctx.position` (with `is_combat_target` prioritized first per `_DAT_003c83c4`),
+///   then filtered by `has_line_of_sight(ctx.eye_position, cand.position)` (`clCheckHitEyes`
+///   `0x00138ea0`, `EyeRayMode::Thru`) so occluded targets behind walls/fences are skipped.
 #[must_use]
-pub fn select_head_look_target(
-    player_pos: Vec3,
+pub fn select_head_look_target_with_los<F>(
+    ctx: PlayerLookContext,
     candidates: &[LookTargetCandidate],
-    max_radius_mm: f32,
     flags: &EventFlags,
     enable_sh2ee_world_fixes: bool,
-) -> Option<LookTargetCandidate> {
+    mut has_line_of_sight: F,
+) -> Option<LookTargetCandidate>
+where
+    F: FnMut(Vec3, Vec3) -> bool,
+{
     let fixes = if enable_sh2ee_world_fixes {
         Act1VanillaFixesConfig::enhanced()
     } else {
         Act1VanillaFixesConfig::vanilla_ps2()
     };
 
-    let max_dist_sq = max_radius_mm * max_radius_mm;
-    let mut best_combat: Option<(f32, LookTargetCandidate)> = None;
-    let mut best_general: Option<(f32, LookTargetCandidate)> = None;
+    let (sin_y, cos_y) = ctx.yaw_rad.sin_cos();
+    let look_center = Vec3::new(
+        ctx.position.x + ctx.search_area.look_offset_mm * sin_y,
+        ctx.eye_position.y,
+        ctx.position.z + ctx.search_area.look_offset_mm * cos_y,
+    );
+    let feel_center = Vec3::new(
+        ctx.position.x + ctx.search_area.feel_offset_mm * sin_y,
+        ctx.eye_position.y,
+        ctx.position.z + ctx.search_area.feel_offset_mm * cos_y,
+    );
+    let look_r_sq = ctx.search_area.look_radius_mm * ctx.search_area.look_radius_mm;
+    let feel_r_sq = ctx.search_area.feel_radius_mm * ctx.search_area.feel_radius_mm;
+
+    let mut accepted: [(f32, LookTargetCandidate); MAX_LOOK_TARGET_CANDIDATES] = [(
+        f32::INFINITY,
+        LookTargetCandidate {
+            kind: LookTargetKind::ItemOrProp,
+            prop_kind: 0,
+            position: Vec3::ZERO,
+            is_combat_target: false,
+            is_active: false,
+        },
+    );
+        MAX_LOOK_TARGET_CANDIDATES];
+    let mut count = 0usize;
 
     for &cand in candidates {
+        if count >= MAX_LOOK_TARGET_CANDIDATES {
+            break;
+        }
         if !cand.is_active {
             continue;
         }
@@ -269,26 +481,71 @@ pub fn select_head_look_target(
         {
             continue;
         }
-        if cand.kind == LookTargetKind::ItemOrProp {
-            let dy = cand.position.y - player_pos.y;
-            if !(LOOK_ITEM_MIN_DY_MM..=LOOK_ITEM_MAX_DY_MM).contains(&dy) {
-                continue;
+
+        let in_look = look_center.distance_squared(cand.position) <= look_r_sq;
+        let in_feel = feel_center.distance_squared(cand.position) <= feel_r_sq;
+
+        let in_area = match cand.kind {
+            LookTargetKind::Npc => in_look,
+            LookTargetKind::Enemy => in_look || in_feel,
+            LookTargetKind::ItemOrProp | LookTargetKind::Door => {
+                if !ctx.search_area.light_on {
+                    false
+                } else {
+                    let dy = cand.position.y - ctx.eye_position.y;
+                    (LOOK_ITEM_MIN_DY_MM..=LOOK_ITEM_MAX_DY_MM).contains(&dy)
+                        && (in_look || in_feel)
+                }
             }
-        }
-        let dist_sq = cand.position.distance_squared(player_pos);
-        if dist_sq > max_dist_sq {
+        };
+        if !in_area {
             continue;
         }
-        if cand.is_combat_target {
-            if best_combat.is_none_or(|(d, _)| dist_sq < d) {
-                best_combat = Some((dist_sq, cand));
-            }
-        } else if best_general.is_none_or(|(d, _)| dist_sq < d) {
-            best_general = Some((dist_sq, cand));
-        }
+
+        let dist_sq = cand.position.distance_squared(ctx.position);
+        accepted[count] = (dist_sq, cand);
+        count += 1;
     }
 
-    best_combat.or(best_general).map(|(_, c)| c)
+    let slice = &mut accepted[..count];
+    slice.sort_by(|(da, ca), (db, cb)| {
+        cb.is_combat_target
+            .cmp(&ca.is_combat_target)
+            .then_with(|| da.total_cmp(db))
+    });
+
+    slice
+        .iter()
+        .map(|&(_, cand)| cand)
+        .find(|&cand| has_line_of_sight(ctx.eye_position, cand.position))
+}
+
+/// Convenience wrapper over [`select_head_look_target_with_los`] with a symmetric `max_radius_mm`
+/// search sphere and unconstrained line of sight (for unit tests and callers without a collision
+/// world).
+#[must_use]
+pub fn select_head_look_target(
+    player_pos: Vec3,
+    candidates: &[LookTargetCandidate],
+    max_radius_mm: f32,
+    flags: &EventFlags,
+    enable_sh2ee_world_fixes: bool,
+) -> Option<LookTargetCandidate> {
+    let ctx = PlayerLookContext {
+        position: player_pos,
+        eye_position: player_pos,
+        yaw_rad: 0.0,
+        search_area: PlayerSearchArea {
+            look_offset_mm: 0.0,
+            look_radius_mm: max_radius_mm,
+            feel_offset_mm: 0.0,
+            feel_radius_mm: max_radius_mm,
+            light_on: true,
+        },
+    };
+    select_head_look_target_with_los(ctx, candidates, flags, enable_sh2ee_world_fixes, |_, _| {
+        true
+    })
 }
 
 fn close_to_angle_target(
@@ -319,17 +576,22 @@ fn wrap_angle_pi(mut a: f32) -> f32 {
     a
 }
 
-/// Composes a row-major 3x3 rotation `rot_3x3` into the upper-left 3x3 block of `mat`
-/// (`M_new[0..3][0..3] = M[0..3][0..3] * rot_3x3`), preserving translation `M[0..3][3]` verbatim
-/// (`shCharacterAnimePartsControl` `0x00100a40`, `Chacter/anime.c:415-429`).
+/// Pre-multiplies a row-major 3x3 rotation `rot_3x3` into the upper-left 3x3 block of `mat`
+/// (`M_new[0..3][0..3] = rot_3x3 * M[0..3][0..3]`), preserving translation `M[0..3][3]` verbatim
+/// (`SLUS_202.28` `shCharacterAnimePartsControl` `0x00100a40`, `Chacter/anime.c:415-429`:
+/// `sceVu0MulMatrix(param_2 + 0x10, auStack_90, param_2 + 0x10)`).
+///
+/// Pre-multiplication applies the rotation in model space rather than bone-local space (in retail
+/// `lll_jms.mdl` / `hhh_jms.mdl` bones 8 & 15 and `lll_mar.mdl` bones 6 & 9, bone-local axes are
+/// rotated 90 degrees around Z relative to model space).
 #[inline]
 fn compose_row_major_rot3(mat: &mut [[f32; 4]; 4], rot_3x3: [[f32; 3]; 3]) {
     let orig = *mat;
     for r in 0..3 {
         for c in 0..3 {
-            mat[r][c] = orig[r][0] * rot_3x3[0][c]
-                + orig[r][1] * rot_3x3[1][c]
-                + orig[r][2] * rot_3x3[2][c];
+            mat[r][c] = rot_3x3[r][0] * orig[0][c]
+                + rot_3x3[r][1] * orig[1][c]
+                + rot_3x3[r][2] * orig[2][c];
         }
     }
 }

@@ -34,10 +34,11 @@ pub mod world;
 
 // Re-exports for convenience
 pub use animation::{
-    AnimationClip, AnimationStateKind, BlendMode, CharacterAnimationController,
-    CharacterLocomotionClips, FootGroundSample, FootIkRigSpec, FootIkSolver, HeadLookTracker,
-    JamesBasicClips, JamesStageClips, LegChainSpec, LocomotionAnimCommand, LocomotionAnimationSync,
-    LookTargetCandidate, LookTargetKind, MariaLocomotionClips,
+    enemy_look_target_y_offset_mm, select_head_look_target_with_los, AnimationClip,
+    AnimationStateKind, BlendMode, CharacterAnimationController, CharacterLocomotionClips,
+    FootGroundSample, FootIkRigSpec, FootIkSolver, HeadLookTracker, JamesBasicClips,
+    JamesStageClips, LegChainSpec, LocomotionAnimCommand, LocomotionAnimationSync,
+    LookTargetCandidate, LookTargetKind, MariaLocomotionClips, PlayerLookContext, PlayerSearchArea,
 };
 pub use camera::{CameraMovementType, CameraSnapshot, CameraSourceKind, Ps2CameraController};
 pub use campaign::{

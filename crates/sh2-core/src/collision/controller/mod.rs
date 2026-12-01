@@ -22,7 +22,7 @@ pub use types::{CollisionConfig, CollisionSector, CollisionWorld, FloorSample, S
 
 use super::character::{CharacterCylinder, CharacterId};
 use super::probes::PLAYER_HEIGHT_RAY_DOWN_NORMAL;
-use super::raycast::{AcousticOcclusionHit, EyeRayHit};
+use super::raycast::{AcousticOcclusionHit, EyeRayHit, EyeRayMode};
 use super::solver::{
     cl_collect_chara_all, sh_atan2, CharaCollectEntry, WallCollectContext, CL_NO_MOVE_ANGLE,
 };
@@ -87,6 +87,17 @@ impl CollisionController {
     /// casts a segment against dynamic floors and static `.cld` floors, skipping `material == 12`.
     pub fn check_hit_eyes_only_floor(&self, origin: Vec3, target: Vec3) -> Option<EyeRayHit> {
         self.world.check_hit_eyes_only_floor(origin, target)
+    }
+
+    /// Exact 1:1 `clCheckHitEyes` (`SLUS_202.28` `0x00138ea0`):
+    /// casts a line-of-sight segment from `origin` to `target` against BG/dynamic walls & floors.
+    pub fn check_hit_eyes(
+        &self,
+        origin: Vec3,
+        target: Vec3,
+        mode: EyeRayMode,
+    ) -> Option<EyeRayHit> {
+        self.world.check_hit_eyes(origin, target, mode, None, &[])
     }
 
     /// Exact 1:1 `clCollectCharaALL` (`SLUS_202.28` `0x00132e20` / `sh2pc.exe` `0x00526280`):

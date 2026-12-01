@@ -210,6 +210,22 @@ impl AiSubsystem {
         self.spawn_enemy_with_variant(species, id, pos, spawn.yaw_rad, variant);
     }
 
+    /// Applies a scripted mid-room enemy despawn emitted by a stage `ev_prog`
+    /// (`shCharacter_Manage_Delete` `SLUS_202.28` `Chacter/sh2_character_manage.c` `0x001c6610` /
+    /// `sh2pc.exe` `FUN_0053a700(0, kind, id)` `0x0053a700`), removing any active enemy matching
+    /// `(kind, id)` (e.g. Stage 5 `ev_prog[3]` step `0x0d` `0x0059d69b`: `FUN_0053a700(0, 0x200, 0)`).
+    pub fn apply_scripted_enemy_despawn(
+        &mut self,
+        despawn: &crate::campaign::ScriptedEnemyDespawn,
+    ) {
+        let Some((species, _)) = EnemySpawnVariant::from_kind_and_status(despawn.kind, 0) else {
+            return;
+        };
+        let id = u32::try_from(despawn.id.max(0)).unwrap_or(0);
+        self.enemies
+            .retain(|e| !(e.species() == species && e.id() == id));
+    }
+
     /// Evaluates `CharaAdminEnemyEntryCondition` (`SLUS_202.28` `Event/chara_admin.c` `0x001cc8b0`,
     /// retail PC `sh2pc.exe` `FUN_0048f100`) for an `Enemy_List` entry against `difficulty` and `flags`.
     #[must_use]

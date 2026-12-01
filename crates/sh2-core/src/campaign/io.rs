@@ -12,8 +12,9 @@ use super::stage_props::CampaignStagePropSpawn;
 use super::state::OverlayMenuKind;
 
 /// Scripted mid-room enemy spawn emitted by a stage `ev_prog` / post-demo hook (`CharaWorkCreate`
-/// / `sh2pc.exe` `FUN_0048f890`, e.g. Stage 5 `ev_prog[5]` `0x0059d939` spawning the hostile First
-/// Lying Figure `id=4, sub_type=0x10` in Vachss Rd tunnel `cb54`).
+/// `SLUS_202.28` `Event/chara_admin.c` `0x001cc350` / `sh2pc.exe` `FUN_0048f810` & `FUN_0048f890`,
+/// e.g. Stage 5 `ev_prog[3]` `0x0059d4e3` transient silhouette `id=0, sub_type=0x11` and
+/// `ev_prog[5]` `0x0059d939` hostile First Lying Figure `id=4, sub_type=0x10`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ScriptedEnemySpawn {
     /// Team Silent creature kind ID (`0x0200` Lying Figure, etc.).
@@ -24,8 +25,21 @@ pub struct ScriptedEnemySpawn {
     pub position_mm: [f32; 3],
     /// Exact facing yaw in radians.
     pub yaw_rad: f32,
-    /// Retail `sub_type` (`*(i32*)(chara + 0x100)`, e.g. `0x10` for the first Lying Figure).
+    /// Retail `sub_type` (`*(i32*)(chara + 0x100)`, e.g. `0x10` for the first Lying Figure,
+    /// `0x11` for the transient `cb05` blood-trail silhouette).
     pub sub_type: i16,
+}
+
+/// Scripted mid-room enemy despawn emitted by a stage `ev_prog` (`shCharacter_Manage_Delete`
+/// `SLUS_202.28` `Chacter/sh2_character_manage.c` `0x001c6610` / `sh2pc.exe` `FUN_0053a700`
+/// `0x0053a700`, e.g. Stage 5 `ev_prog[3]` step `0x0d` `0x0059d69b`:
+/// `FUN_0053a700(0, 0x200, 0)`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ScriptedEnemyDespawn {
+    /// Team Silent creature kind ID (`*(i16*)(chara + 0x10)`, e.g. `0x0200` Lying Figure).
+    pub kind: i16,
+    /// Per-stage enemy instance ID (`*(i16*)(chara + 0x12)`, e.g. `0` for transient `ev_prog[3]` SCU).
+    pub id: i16,
 }
 
 /// 3D / managed positional stage ambient or horror sound effect (`SeCallPos` `0x00192270` /
@@ -153,8 +167,13 @@ pub struct CampaignEffects {
     /// (e.g. Stage 5 `ev_prog[5]` `0x0059d8c2`: `mov byte ptr [0x01f7a809], 0x0d` Wooden Plank).
     pub equip_weapon: Option<WeaponGrip>,
     /// Scripted enemy spawns/replacements to apply immediately into `AiSubsystem`
-    /// (e.g. Stage 5 `ev_prog[5]` `0x0059d939` `FUN_0048f890(0x200, 4, ..., 0x10)`).
+    /// (e.g. Stage 5 `ev_prog[3]` `0x0059d4e3` `FUN_0048f810(0x200, 0, ..., 0x11)` and
+    /// `ev_prog[5]` `0x0059d939` `FUN_0048f890(0x200, 4, ..., 0x10)`).
     pub scripted_enemy_spawns: Vec<ScriptedEnemySpawn>,
+    /// Scripted enemy despawns to apply immediately into `AiSubsystem`
+    /// (`shCharacter_Manage_Delete` `0x001c6610` / `sh2pc.exe` `FUN_0053a700`, e.g. Stage 5
+    /// `ev_prog[3]` step `0x0d` `0x0059d69b`: `FUN_0053a700(0, 0x200, 0)`).
+    pub scripted_enemy_despawns: Vec<ScriptedEnemyDespawn>,
     /// `true` when gameplay simulation ticks (`SimulationCore::update`) are permitted this frame.
     pub allow_gameplay_sim: bool,
 }

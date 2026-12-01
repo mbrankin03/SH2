@@ -167,6 +167,17 @@ pub enum ExternalCameraHandoff {
         /// Current `.dds` cutscene snapshot.
         current: CutsceneCameraSnapshot,
     },
+    /// Locked onto a scripted stage / `.mes` event camera override (`vcSetEventCamParamRefView`
+    /// `SLUS_202.28` `0x0019db10` / `sh2pc.exe` `0x0051d280`, `vcUserCamTarget` `0x00195ca0`,
+    /// `vcUserWatchTarget` `0x00195bd0`), unconditionally taking camera priority over
+    /// `OverTheShoulder` and `FirstPerson` until `vcReturnPreAutoCamWork` (`0x00195ea0` /
+    /// `0x0051d520`) restores automatic gameplay camera control (`SH2-212`).
+    ScriptedEventLocked {
+        /// Active scripted camera snapshot driven by `EventCameraSystem` / `Ps2CameraController`.
+        current: CameraSnapshot,
+        /// `true` on warp-cut frames (`VC_WARP_CAM_F | VC_WARP_WATCH_F`) to suppress sub-frame smear.
+        is_hard_cut: bool,
+    },
     /// Locked during a 2D interactive puzzle/memo cutaway (`CutawayOverlayEngine` `SH2-15`).
     CutawayPuzzleLocked {
         /// Gameplay snapshot frozen when the cutaway opened.
@@ -222,6 +233,7 @@ impl ExternalCameraHandoff {
             self,
             Self::BlendingIntoCutscene { .. }
                 | Self::CutsceneLocked { .. }
+                | Self::ScriptedEventLocked { .. }
                 | Self::CutawayPuzzleLocked { .. }
         )
     }
@@ -260,6 +272,10 @@ impl ExternalCameraHandoff {
             Self::CutsceneLocked { current } => {
                 (snapshot_from_cutscene(&current), true, current.is_hard_cut)
             }
+            Self::ScriptedEventLocked {
+                current,
+                is_hard_cut,
+            } => (current, true, is_hard_cut),
             Self::CutawayPuzzleLocked { held_snapshot, .. } => (held_snapshot, true, false),
             Self::BlendingOutOfExternal {
                 from_snapshot,
@@ -299,6 +315,7 @@ impl ExternalCameraHandoff {
                 match *self {
                     Self::GameplayActive
                     | Self::BlendingOutOfExternal { .. }
+                    | Self::ScriptedEventLocked { .. }
                     | Self::CutawayPuzzleLocked { .. } => {
                         if cs.is_hard_cut || blend_ticks == 0 {
                             *self = Self::CutsceneLocked { current: cs };
@@ -347,6 +364,45 @@ impl ExternalCameraHandoff {
         }
     }
 
+    /// Synchronizes handoff state with an active scripted stage / `.mes` event camera override
+    /// (`vcSetEventCamParamRefView` `0x0019db10` / `0x0051d280`, `vcReturnPreAutoCamWork`
+    /// `0x00195ea0` / `0x0051d520`, `SH2-212`).
+    ///
+    /// `.dds` `DramaDemo` cutscenes retain strictly higher priority than `ScriptedEventLocked`.
+    pub fn sync_scripted_event(
+        &mut self,
+        active_shot: Option<(CameraSnapshot, bool)>,
+        blend_ticks: u16,
+    ) {
+        if matches!(
+            *self,
+            Self::BlendingIntoCutscene { .. } | Self::CutsceneLocked { .. }
+        ) {
+            return;
+        }
+        match active_shot {
+            Some((current, is_hard_cut)) => {
+                *self = Self::ScriptedEventLocked {
+                    current,
+                    is_hard_cut,
+                };
+            }
+            None => {
+                if let Self::ScriptedEventLocked { current, .. } = *self {
+                    if blend_ticks == 0 {
+                        *self = Self::GameplayActive;
+                    } else {
+                        *self = Self::BlendingOutOfExternal {
+                            from_snapshot: current,
+                            elapsed_ticks: 0,
+                            duration_ticks: blend_ticks,
+                        };
+                    }
+                }
+            }
+        }
+    }
+
     /// Synchronizes handoff state with [`CutawayOverlayEngine`] (`SH2-15`).
     pub fn sync_cutaway(
         &mut self,
@@ -358,7 +414,9 @@ impl ExternalCameraHandoff {
         if kind != OverlayKind::None {
             if !matches!(
                 *self,
-                Self::BlendingIntoCutscene { .. } | Self::CutsceneLocked { .. }
+                Self::BlendingIntoCutscene { .. }
+                    | Self::CutsceneLocked { .. }
+                    | Self::ScriptedEventLocked { .. }
             ) {
                 let held = match *self {
                     Self::CutawayPuzzleLocked { held_snapshot, .. } => held_snapshot,

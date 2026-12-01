@@ -400,6 +400,33 @@ impl CampaignOrchestrator {
             } => {
                 tick_demo_stage_hooks(demo_no, input.drama_demo_frame, &mut sim.scenario.flags);
                 if input.cancel_pressed {
+                    // `sh2pc.exe` `0x0059d52b..0x0059d53f -> 0x0059d419 -> step 0x0d`: skipping
+                    // `machi.dds` (`demo_no == 42`) aborts the remaining `ev_prog[3]` post-demo
+                    // message beat (`step 0x1f..0x20`) and immediately sets `flag(39)`.
+                    if demo_no == crate::events::STG5_BLOOD_TRAIL_DEMO_NO
+                        && sim
+                            .scenario
+                            .prog_runner
+                            .context()
+                            .is_some_and(|p| p.stage == 5 && p.prog_no == 3)
+                    {
+                        // `sh2pc.exe` `0x0059d694..0x0059d69b` (step `0x0d`): despawn the
+                        // transient Lying Figure (`FUN_0053a700(0, 0x200, 0)`) spawned at step `0x1e`.
+                        effects
+                            .scripted_enemy_despawns
+                            .push(super::io::ScriptedEnemyDespawn {
+                                kind: crate::events::STG5_BLOOD_TRAIL_SCU_KIND,
+                                id: crate::events::STG5_BLOOD_TRAIL_SCU_ID,
+                            });
+                        sim.scenario
+                            .flags
+                            .set(crate::events::STG5_FLAG_BLOOD_TRAIL_SEEN, true);
+                        let flags_ref = &sim.scenario.flags;
+                        sim.scenario
+                            .prog_runner
+                            .abort(&mut sim.scenario.cutaway_overlay, flags_ref);
+                        self.event_engine.finish_active_program();
+                    }
                     for rule in AUTO_STAGE_DEMO_RULES {
                         if rule.demo_no == demo_no {
                             sim.scenario.flags.set(rule.completion_flag, true);
@@ -746,6 +773,7 @@ impl CampaignOrchestrator {
         let outcome = run_active_gameplay(
             sim,
             &mut self.event_engine,
+            &mut self.event_camera,
             &mut self.outdoor_streamer,
             &mut self.fade,
             &mut self.cutaway_fade,
@@ -766,7 +794,7 @@ impl CampaignOrchestrator {
                 numeric_room =
                     crate::fog::room_id_from_stage_code(&sim.scenario.current_room) as u16;
             }
-            self.stage_audio.tick_all_time(
+            let hook_cam_override = self.stage_audio.tick_all_time(
                 sim.scenario.current_stage,
                 numeric_room,
                 sim.scenario.player_position.to_array(),
@@ -780,6 +808,27 @@ impl CampaignOrchestrator {
                 &mut self.rng,
                 effects,
             );
+            if let Some(cmd) = hook_cam_override {
+                let pos = sim.scenario.player_position;
+                let yaw = sim.scenario.player_yaw;
+                self.event_camera
+                    .apply_stage_override(cmd, &mut sim.camera, pos, yaw);
+            }
+            // Step active scripted event camera overrides (`vcSetEventCamParamRefView` `0x0019db10`
+            // / `0x0051d280`) and unconditionally lock `ModernCameraRig` (Classic, OTS, or FPS) onto
+            // the scripted shot until `vcReturnPreAutoCamWork` (`0x00195ea0` / `0x0051d520`)
+            // restores gameplay camera control (`SH2-212`).
+            if self.event_camera.script_camera.is_overriding() {
+                let is_warp = (self.event_camera.script_camera.vc_flags
+                    & crate::event_camera::VC_ALL_WARP_FLAGS)
+                    != 0;
+                self.event_camera
+                    .script_camera
+                    .apply_tick(&mut sim.camera, dt_sec);
+                sim.sync_scripted_event_camera(Some((sim.camera.curr_snapshot, is_warp)), false);
+            } else {
+                sim.sync_scripted_event_camera(None, true);
+            }
         }
         effects.fade_alpha = self.fade.black_alpha();
         match outcome {

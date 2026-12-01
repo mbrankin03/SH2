@@ -16,7 +16,11 @@ pub(crate) fn sync_host_input_and_handoffs(state: &mut AppState) {
     let cutscene_locked = state
         .drama_demo_session
         .as_ref()
-        .is_some_and(|s| s.player.locks_gameplay_input());
+        .is_some_and(|s| s.player.locks_gameplay_input())
+        || state
+            .campaign_orchestrator
+            .as_ref()
+            .is_some_and(|o| o.player_locked || o.event_camera.script_camera.is_overriding());
     let combat_active = state.active_test_room == TestRoomKind::CombatArena
         || state.campaign_orchestrator.is_some();
     let combat_locked = combat_active && state.combat_arena.player.locks_locomotion();
@@ -141,10 +145,11 @@ pub(crate) fn update_camera_uniforms(
 ) {
     let (view, fov, cam_pos, near_clip) = match cutscene_camera_override {
         Some(cs_cam)
-            if matches!(
-                state.sim_core.modern_camera.handoff,
-                ExternalCameraHandoff::CutsceneLocked { .. }
-            ) =>
+            if state.campaign_orchestrator.is_some()
+                || matches!(
+                    state.sim_core.modern_camera.handoff,
+                    ExternalCameraHandoff::CutsceneLocked { .. }
+                ) =>
         {
             (
                 cs_cam.view_matrix(),

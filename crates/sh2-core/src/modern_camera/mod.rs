@@ -256,6 +256,50 @@ impl ModernCameraRig {
             self.curr_frame.snapshot,
             self.handoff_blend_ticks,
         );
+        if let ExternalCameraHandoff::CutsceneLocked { current } = self.handoff {
+            let snap = snapshot_from_cutscene(&current);
+            self.curr_frame.snapshot = snap;
+            self.curr_frame.near_clip = STANDARD_NEAR_CLIP_UNITS;
+            self.curr_frame.player_visibility = PlayerMeshVisibility::FullBody;
+            self.curr_frame.reticle = OtsReticleState::Hidden;
+            if current.is_hard_cut {
+                self.prev_frame = self.curr_frame;
+            }
+        }
+    }
+
+    /// Updates scripted stage / `.mes` event camera handoff (`vcSetEventCamParamRefView`
+    /// `SLUS_202.28` `0x0019db10` / `sh2pc.exe` `0x0051d280`, `SH2-212`) so non-`.dds` scripted
+    /// cutscenes unconditionally override `OverTheShoulder` and `FirstPerson` and cleanly restore
+    /// `active_mode` on `vcReturnPreAutoCamWork` (`0x00195ea0` / `0x0051d520`).
+    pub fn sync_scripted_event(
+        &mut self,
+        active_shot: Option<(CameraSnapshot, bool)>,
+        hard_restore: bool,
+    ) {
+        let was_scripted = matches!(
+            self.handoff,
+            ExternalCameraHandoff::ScriptedEventLocked { .. }
+        );
+        let blend_ticks = if hard_restore {
+            0
+        } else {
+            self.handoff_blend_ticks
+        };
+        self.handoff.sync_scripted_event(active_shot, blend_ticks);
+        if let ExternalCameraHandoff::ScriptedEventLocked {
+            current,
+            is_hard_cut,
+        } = self.handoff
+        {
+            self.curr_frame.snapshot = current;
+            self.curr_frame.near_clip = STANDARD_NEAR_CLIP_UNITS;
+            self.curr_frame.player_visibility = PlayerMeshVisibility::FullBody;
+            self.curr_frame.reticle = OtsReticleState::Hidden;
+            if is_hard_cut || !was_scripted {
+                self.prev_frame = self.curr_frame;
+            }
+        }
     }
 
     /// Updates 2D puzzle/memo cutaway handoff (`SH2-15`) and smoothly blends back on overlay close.
@@ -331,6 +375,7 @@ impl ModernCameraRig {
                 self.handoff,
                 ExternalCameraHandoff::BlendingIntoCutscene { .. }
                     | ExternalCameraHandoff::CutsceneLocked { .. }
+                    | ExternalCameraHandoff::ScriptedEventLocked { .. }
             ) {
                 near_clip = STANDARD_NEAR_CLIP_UNITS;
             }
@@ -340,6 +385,7 @@ impl ModernCameraRig {
             self.handoff,
             ExternalCameraHandoff::BlendingIntoCutscene { .. }
                 | ExternalCameraHandoff::CutsceneLocked { .. }
+                | ExternalCameraHandoff::ScriptedEventLocked { .. }
         ) {
             PlayerMeshVisibility::FullBody
         } else if self.active_mode == GameplayCameraMode::FirstPerson

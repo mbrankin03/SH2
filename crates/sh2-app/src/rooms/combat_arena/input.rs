@@ -231,7 +231,17 @@ fn handle_cutscene_locked_input(
     if pressed {
         match key_code {
             KeyCode::Escape | KeyCode::Backspace | KeyCode::Enter if !repeat => {
-                skip_active_drama_demo(state);
+                if is_campaign {
+                    // Route campaign cutscene skip through `CampaignOrchestrator` so
+                    // `apply_post_demo_stage_flags_with_rng` and exact `sh2pc.exe`
+                    // `CharaSetPos` (`post_pos`/`post_yaw`) execute atomically (`SH2-207`).
+                    state.campaign_pending_input.cancel_pressed = true;
+                    if let Some(ref mut eng) = state.audio_engine {
+                        eng.stop_voice(Duration::from_millis(40));
+                    }
+                } else {
+                    skip_active_drama_demo(state);
+                }
             }
             KeyCode::KeyG if !repeat && !is_campaign => {
                 skip_active_drama_demo(state);

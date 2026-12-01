@@ -460,10 +460,14 @@ pub(super) fn evaluate_player_skinning(
 }
 
 pub(super) fn evaluate_cutscene_actors_skinning(state: &mut AppState) {
+    let campaign_in_demo = matches!(
+        state.campaign_orchestrator.as_ref().map(|o| &o.phase),
+        Some(sh2_core::campaign::CampaignPhase::DramaDemo { .. })
+    );
     let Some(ref mut session) = state.drama_demo_session else {
         return;
     };
-    if !session.player.locks_gameplay_input() {
+    if !session.player.locks_gameplay_input() && !campaign_in_demo {
         return;
     }
     let build_mirror = state.active_test_room == TestRoomKind::RestroomStart

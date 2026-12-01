@@ -652,6 +652,11 @@ impl RoomController for CampaignRoomController {
         );
         if (in_drama_demo && !now_in_drama_demo) || (was_fmv && !is_fmv_now && !now_in_drama_demo) {
             state.drama_demo_session = None;
+            if in_drama_demo && !now_in_drama_demo {
+                // Re-anchor NPC gameplay idle clips on cutscene exit (`sh2pc.exe` `0x005a07d9`,
+                // `0x0059f516`, `0x0059f636`: `shCharacterHumanAGLAnimeSetP(angela, 0x0f3e)`).
+                state.campaign_npcs.reset_anim_clocks();
+            }
             if let Some(ref mut eng) = state.audio_engine {
                 eng.stop_voice(Duration::from_millis(50));
             }

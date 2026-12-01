@@ -382,7 +382,7 @@ pub fn resolve_enemy_reaction_clip(
                 | EnemyReactionKind::FloorWrithe
                 | EnemyReactionKind::DownedHit
                 | EnemyReactionKind::Death => AnimationClip::from_ps2_speed(494, 516, 2048, false),
-                EnemyReactionKind::Recovery => AnimationClip::from_ps2_speed(0, 22, 1024, true),
+                EnemyReactionKind::Recovery => AnimationClip::from_ps2_speed(0, 22, 2048, true),
             };
             (clip, lie)
         }
@@ -403,7 +403,7 @@ pub fn resolve_enemy_reaction_clip(
                 | EnemyReactionKind::FloorWrithe
                 | EnemyReactionKind::DownedHit
                 | EnemyReactionKind::Death => AnimationClip::from_ps2_speed(273, 338, 2048, false),
-                EnemyReactionKind::Recovery => AnimationClip::from_ps2_speed(0, 48, 1024, true),
+                EnemyReactionKind::Recovery => AnimationClip::from_ps2_speed(0, 48, 2048, true),
             };
             (clip, lie)
         }
@@ -426,7 +426,7 @@ pub fn resolve_enemy_reaction_clip(
                 EnemyReactionKind::FloorWrithe | EnemyReactionKind::DownedHit => {
                     AnimationClip::from_ps2_speed(197, 227, 2048, true)
                 }
-                EnemyReactionKind::Recovery => AnimationClip::from_ps2_speed(0, 58, 1024, true),
+                EnemyReactionKind::Recovery => AnimationClip::from_ps2_speed(0, 58, 2048, true),
             };
             (clip, lie)
         }
@@ -437,7 +437,7 @@ pub fn resolve_enemy_reaction_clip(
                 EnemyReactionKind::Flinch | EnemyReactionKind::DownedHit => {
                     AnimationClip::from_ps2_speed(245, 255, 2048, false)
                 }
-                _ => AnimationClip::from_ps2_speed(306, 323, 1024, true),
+                _ => AnimationClip::from_ps2_speed(306, 323, 2048, true),
             };
             (clip, lie)
         }
@@ -453,7 +453,7 @@ pub fn resolve_enemy_reaction_clip(
                 EnemyReactionKind::FloorWrithe
                 | EnemyReactionKind::DownedHit
                 | EnemyReactionKind::Death => AnimationClip::from_ps2_speed(358, 359, 2048, false),
-                EnemyReactionKind::Recovery => AnimationClip::from_ps2_speed(0, 17, 1024, true),
+                EnemyReactionKind::Recovery => AnimationClip::from_ps2_speed(0, 17, 2048, true),
             };
             (clip, lie)
         }

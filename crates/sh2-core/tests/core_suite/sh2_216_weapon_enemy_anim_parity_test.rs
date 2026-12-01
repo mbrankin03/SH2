@@ -364,6 +364,37 @@ fn test_sh2_216_enemy_damage_down_stomp_death_reaction_sync() {
     assert!(pap.is_dead());
     assert_eq!(pap.anim().state(), CreatureAnimStateKind::Knockdown);
     assert_eq!(pap.anim().current_clip().start_frame, 344); // slot 0x10 (5716: 344..=364)
+
+    // 3. Verify exact `_AnimeInfo` speed = 2048 (30.0 fps) for boss/creature stand/recovery clips
+    //    (`ike_anim` 5601 @ 0x0038aac0, `arm_anim` 5251 @ 0x00399080, `bos_anim` 5801 @ 0x00396d20,
+    //    `red_anim` 5310 @ 0x0038c5f0, `oni_anim` 5401 @ 0x00396ea0).
+    let speed_cases = [
+        (EnemySpecies::FleshLips, EnemyReactionKind::Recovery, 0, 22),
+        (EnemySpecies::Mandarin, EnemyReactionKind::Recovery, 0, 48),
+        (EnemySpecies::MaryBoss, EnemyReactionKind::Recovery, 0, 58),
+        (
+            EnemySpecies::PyramidHead,
+            EnemyReactionKind::Recovery,
+            306,
+            323,
+        ),
+        (
+            EnemySpecies::TwinPyramidHead,
+            EnemyReactionKind::Recovery,
+            0,
+            17,
+        ),
+    ];
+    for (species, kind, exp_start, exp_end) in speed_cases {
+        let (clip, _) = resolve_enemy_reaction_clip(species, kind, ATK_HANDGUN.id, 0.0, 0);
+        assert_eq!(clip.start_frame, exp_start, "{species:?} start_frame");
+        assert_eq!(clip.end_frame, exp_end, "{species:?} end_frame");
+        assert!(
+            (clip.fps - 30.0).abs() < 1e-4,
+            "{species:?} {kind:?} expected 30.0 fps (PS2 speed 2048), got {}",
+            clip.fps
+        );
+    }
 }
 
 #[test]

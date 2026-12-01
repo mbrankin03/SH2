@@ -1146,10 +1146,12 @@ fn test_sh2_198_stage4_angela_npc_spawning_and_graveyard_talk_interaction() {
     );
 }
 
-/// SH2-198 Layer 4: Renders real retail Toluca Graveyard (`bg/ca/ca11.map`) with real retail
-/// Angela (`data/chr/agl/agl.mdl` + `data/chr/agl/p_agl.anm`) spawned via `CampaignNpcAssetCache`
-/// at `STG4_ANGELA_POS_AFTER_DEMO` (`anim_id = 0x0f3e`), verifying Angela is visibly rendered
-/// against the empty graveyard baseline and optionally writing a PNG snapshot to `SH2_PREVIEW_OUT`.
+/// SH2-198 / SH2-207 Layer 4: Renders real retail Toluca Graveyard (`bg/ca/ca11.map`) with real
+/// retail Angela (`data/chr/agl/agl.mdl` + Stage 4 `EvRoomInit` `0x008e77d4`
+/// `data/demo/haka_agl/agl.anm`) spawned via `CampaignNpcAssetCache` at
+/// `STG4_ANGELA_POS_AFTER_DEMO` (`anim_id = 0x0f3e`, frames `64..=155`), verifying Angela is
+/// visibly rendered upright against the gravestone and optionally writing a PNG snapshot to
+/// `SH2_PREVIEW_OUT`.
 #[test]
 fn test_sh2_198_layer4_angela_rendered_in_toluca_graveyard_offscreen_png() {
     use super::npcs::CampaignNpcAssetCache;
@@ -1161,7 +1163,7 @@ fn test_sh2_198_layer4_angela_rendered_in_toluca_graveyard_offscreen_png() {
     let resolver = AssetPathResolver::resolve();
     if !resolver.data_dir.join("bg/ca/ca11.map").exists()
         || !resolver.data_dir.join("chr/agl/agl.mdl").exists()
-        || !resolver.data_dir.join("chr/agl/p_agl.anm").exists()
+        || !resolver.data_dir.join("demo/haka_agl/agl.anm").exists()
     {
         return;
     }
@@ -2102,4 +2104,117 @@ fn test_sh2_214_vachss_tunnel_james_plank_and_first_scu_visual_render() {
         image::save_buffer(out_path, &with_encounter, 640, 360, image::ColorType::Rgba8)
             .expect("save SH2-214 preview PNG");
     }
+}
+
+/// SH2-207 retail-asset verification: confirms `data/demo/haka_agl/agl.anm` (`EvRoomInit`
+/// `0x0059fb60`, file list `0x008e77d4`) contains Angela's exact Stage 4 graveyard idle clips
+/// `0x0f3d` (`0..=63`) and `0x0f3e` (`64..=155`) with seamless looping root transforms, distinct
+/// from `data/chr/agl/p_agl.anm` (where frame `64` is Blue Creek Mirror Room `0x0f3f`).
+#[test]
+fn test_sh2_207_stage4_angela_haka_agl_anm_clips_loop_cleanly_on_retail_assets() {
+    use sh2_assets::formats::anm::parse_anm;
+    use sh2_assets::formats::mdls::parse_mdl;
+    use sh2_core::campaign::STG4_ANGELA_ANM_REL_PATH;
+
+    let resolver = AssetPathResolver::resolve();
+    let mdl_path = resolver.game_root.join("data/chr/agl/agl.mdl");
+    let haka_anm_path = resolver.game_root.join(STG4_ANGELA_ANM_REL_PATH);
+    let pagl_anm_path = resolver.game_root.join("data/chr/agl/p_agl.anm");
+    if !mdl_path.exists() || !haka_anm_path.exists() || !pagl_anm_path.exists() {
+        return;
+    }
+
+    let mdl = parse_mdl(&std::fs::read(&mdl_path).expect("read agl.mdl")).expect("parse agl.mdl");
+    let haka_anm = parse_anm(
+        &std::fs::read(&haka_anm_path).expect("read haka_agl/agl.anm"),
+        mdl.bone_count,
+        &mdl.parents,
+    )
+    .expect("parse data/demo/haka_agl/agl.anm");
+    let pagl_anm = parse_anm(
+        &std::fs::read(&pagl_anm_path).expect("read p_agl.anm"),
+        mdl.bone_count,
+        &mdl.parents,
+    )
+    .expect("parse data/chr/agl/p_agl.anm");
+
+    // Stage 4 `haka_agl/agl.anm` holds 156 playing frames (`0..=63` for `0x0f3d`, `64..=155` for
+    // `0x0f3e`) plus the `haka_agl` / `haka_agl_h` / `haka_agl_i` drama tracks.
+    assert!(
+        haka_anm.frames.len() >= 156,
+        "haka_agl/agl.anm must contain at least 156 playing frames, got {}",
+        haka_anm.frames.len()
+    );
+
+    let root_trans = |anm: &sh2_assets::formats::anm::AnimationFile, idx: usize| -> [f32; 3] {
+        anm.frames[idx].bones[0]
+            .as_ref()
+            .and_then(|b| b.translation)
+            .expect("bone 0 must carry root translation")
+    };
+
+    // `0x0f3d` (`0..=63`) and `0x0f3e` (`64..=155`) in `haka_agl/agl.anm` must loop seamlessly
+    // (start frame == end frame root translation within 1 mm).
+    let t0 = root_trans(&haka_anm, 0);
+    let t63 = root_trans(&haka_anm, 63);
+    for axis in 0..3 {
+        assert!(
+            (t0[axis] - t63[axis]).abs() < 1.0,
+            "0x0f3d loop mismatch on axis {axis}: frame 0={t0:?}, frame 63={t63:?}"
+        );
+    }
+
+    let t64 = root_trans(&haka_anm, 64);
+    let t155 = root_trans(&haka_anm, 155);
+    for axis in 0..3 {
+        assert!(
+            (t64[axis] - t155[axis]).abs() < 1.0,
+            "0x0f3e loop mismatch on axis {axis}: frame 64={t64:?}, frame 155={t155:?}"
+        );
+    }
+
+    // By contrast, `p_agl.anm` frame `64..=155` crosses from `0x0f3f` (Mirror Room curled pose)
+    // into `0x0f40` (burning staircase), so frames `64` and `155` do NOT loop cleanly (`> 5 mm`),
+    // and the evaluated 75-bone skeleton at frame `64` differs drastically from `haka_agl/agl.anm`.
+    let p64 = root_trans(&pagl_anm, 64);
+    let p155 = root_trans(&pagl_anm, 155);
+    let p_jump = (p64[0] - p155[0])
+        .abs()
+        .max((p64[1] - p155[1]).abs())
+        .max((p64[2] - p155[2]).abs());
+    assert!(
+        p_jump > 5.0,
+        "p_agl.anm frame 64 vs 155 should show cross-clip discontinuity (jump={p_jump})"
+    );
+
+    let bind_locals =
+        sh2_assets::formats::anm::compute_bind_locals(&mdl.parents, &mdl.initial_matrices);
+    let mut haka_pose = Vec::new();
+    let mut pagl_pose = Vec::new();
+    sh2_assets::formats::anm::evaluate_pose_into(
+        &mdl.parents,
+        &bind_locals,
+        &haka_anm.frames[64],
+        &mut haka_pose,
+    );
+    sh2_assets::formats::anm::evaluate_pose_into(
+        &mdl.parents,
+        &bind_locals,
+        &pagl_anm.frames[64],
+        &mut pagl_pose,
+    );
+    let max_bone_delta = haka_pose
+        .iter()
+        .zip(pagl_pose.iter())
+        .map(|(a, b)| {
+            (a[0][3] - b[0][3])
+                .abs()
+                .max((a[1][3] - b[1][3]).abs())
+                .max((a[2][3] - b[2][3]).abs())
+        })
+        .fold(0.0f32, f32::max);
+    assert!(
+        max_bone_delta > 200.0,
+        "haka_agl/agl.anm frame 64 (0x0f3e upright) must differ substantially from p_agl.anm frame 64 (0x0f3f curled), max_bone_delta={max_bone_delta}"
+    );
 }

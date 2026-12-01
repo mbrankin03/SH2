@@ -460,6 +460,15 @@ impl CreatureStats {
         self.take_damage_directed(ap, sp, [0.0, 0.0], random_roll)
     }
 
+    /// Authentic PS2 probabilistic knockdown check (`enSCUCtrlDamage` `0x00162bf0`,
+    /// `enMKNCtrlDamage` `0x001558a0`, `enNSECtrlDamage` `0x00158750`):
+    /// `endurance <= 0.0 || (endurance < 100.0 && random_roll > endurance * 0.002 + 0.8)`.
+    #[inline]
+    pub fn should_knockdown(&self, random_roll: f32) -> bool {
+        self.endurance <= 0.0
+            || (self.endurance < 100.0 && random_roll > self.endurance * 0.002 + 0.8)
+    }
+
     /// Directed variant of [`Self::take_damage`] recording knockback direction for `enSetHitBack`.
     pub fn take_damage_directed(
         &mut self,
@@ -477,9 +486,9 @@ impl CreatureStats {
             return true;
         }
 
-        // PS2 knockdown check: endurance == 0 or roll exceeds endurance * 0.002 + 0.8
-        let knockdown_threshold = self.endurance * 0.002 + 0.8;
-        if self.endurance <= 0.0 || random_roll > knockdown_threshold {
+        // PS2 knockdown check: `endurance <= 0.0 || (endurance < 100.0 && roll > endurance * 0.002 + 0.8)`
+        // (`enSCUCtrlDamage` `0x00162bf0`, `enMKNCtrlDamage` `0x001558a0`, `enNSECtrlDamage` `0x00158750`).
+        if self.should_knockdown(random_roll) {
             self.down_timer = 8.0;
             true
         } else {

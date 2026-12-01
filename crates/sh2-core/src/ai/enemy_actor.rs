@@ -19,9 +19,10 @@ use crate::ai::creatures::nurse::NseState;
 use crate::ai::creatures::pyramid_head::RedState;
 use crate::ai::creatures::twin_pyramid_head::OniState;
 use crate::ai::creatures::{
-    relative_hit_angle_rad, resolve_enemy_reaction_clip, CreatureStats, EnemyReactionKind,
-    EnemySize, EnemySpecies,
+    normalize_attack_id_for_reaction, relative_hit_angle_rad, resolve_enemy_reaction_clip,
+    CreatureStats, EnemyReactionKind, EnemySize, EnemySpecies,
 };
+use crate::ai::sensory::DifficultyLevel;
 use crate::ai::ActiveEnemy;
 use crate::combat::attack_list::{AttackSpec, HyperSprayColor};
 use crate::combat::enemy_attack::EnemyAttackWork;
@@ -260,16 +261,30 @@ impl EnemyActor {
 
     /// Active weapon-hit cylinder (`enSetHitColumn` `0x001440c0` + `EnBattleCollisionRate` `0x002a9bf0`).
     ///
-    /// Note: For gun/melee raycasts against standing upright humanoids, we extend cylinder height
-    /// to `2.0 * size.height` (matching James's chest/head ray height `-1000..-1100` mm when `enSetSize`
-    /// stores half-height `800..900` mm).
+    /// - Hanging / hovering species follow `enSetHitColumn` (`SLUS_202.28` `0x001440c0` lines 2253–2293):
+    ///   - `FleshLips` (`flag & 0x40`, type `0x07`): `[pos.y, pos.y + height]`
+    ///   - `Mandarin` (`flag & 0x40`, type `0x0a`): `[pos.y + 500.0, pos.y + height + 500.0]`
+    ///   - Hovering `MaryBoss` (type `0x0b`, `state < Dead`): `[pos.y - height + 400.0, pos.y + 400.0]`
+    /// - Standing upright humanoids extend cylinder height to `2.0 * size.height` (matching James's
+    ///   chest/head ray height `-1000..-1100` mm when `enSetSize` stores half-height `800..900` mm).
     pub fn hitbox(&self) -> CombatHitbox {
         let sz = self.size();
+        let pos = self.position();
         let radius = sz.battle_radius(self.species(), self.is_downed());
         if self.is_downed() {
-            CombatHitbox::new_downed(self.position(), radius, sz.height)
-        } else {
-            CombatHitbox::new_standing(self.position(), radius, sz.height * 2.0)
+            return CombatHitbox::new_downed(pos, radius, sz.height);
+        }
+        match &self.controller {
+            ActiveEnemy::FleshLips(_) => {
+                CombatHitbox::new_y_range(pos, radius, pos.y, pos.y + sz.height)
+            }
+            ActiveEnemy::Mandarin(_) => {
+                CombatHitbox::new_y_range(pos, radius, pos.y + 500.0, pos.y + sz.height + 500.0)
+            }
+            ActiveEnemy::MaryBoss(e) if e.state != BosState::Dead => {
+                CombatHitbox::new_y_range(pos, radius, pos.y - sz.height + 400.0, pos.y + 400.0)
+            }
+            _ => CombatHitbox::new_standing(pos, radius, sz.height * 2.0),
         }
     }
 
@@ -284,14 +299,18 @@ impl EnemyActor {
     }
 
     /// True when this enemy is currently in an attacking/grappling FSM state.
+    ///
+    /// Regular enemies (`SCU`, `MKN`, `NSE`) only dispatch active attack checks in `sub_state == 1`
+    /// (`enSCUCtrlAttack` `0x00162910`, `enMKNCtrlAttack` `0x00155620`, `enNSECtrlAttack` `0x001583a0`
+    /// lines 458–488), preventing phantom hits during hesitation (`sub_state == 2`).
     pub fn is_attacking(&self) -> bool {
         if self.is_grappling_player {
             return true;
         }
         match &self.controller {
-            ActiveEnemy::LyingFigure(e) => e.state == ScuState::Attack,
-            ActiveEnemy::Mannequin(e) => e.state == MknState::Attack,
-            ActiveEnemy::Nurse(e) => e.state == NseState::Attack,
+            ActiveEnemy::LyingFigure(e) => e.state == ScuState::Attack && e.sub_state == 1,
+            ActiveEnemy::Mannequin(e) => e.state == MknState::Attack && e.sub_state == 1,
+            ActiveEnemy::Nurse(e) => e.state == NseState::Attack && e.sub_state == 1,
             ActiveEnemy::Creeper(e) => e.state == TyuState::Attack,
             ActiveEnemy::PyramidHead(e) => matches!(e.state, RedState::Attack | RedState::Grab),
             ActiveEnemy::AbstractDaddy(e) => e.state == PapState::Attack,
@@ -310,6 +329,31 @@ impl EnemyActor {
             ActiveEnemy::MaryBoss(e) => matches!(e.state, BosState::Attack | BosState::Attack2),
             ActiveEnemy::RoomInsect(e) => e.state == InsectState::Attack,
         }
+    }
+
+    /// Returns a monotonic token identifying the current active attack swing (or `None` when not
+    /// actively swinging), used by [`crate::ai::AiSubsystem`] to detect swing initiations and call
+    /// `enAttackStart` (`0x00142830`) -> `shBattleAttackHitCheckInit` (`0x00123130`).
+    pub(crate) fn attack_swing_token(&self) -> Option<(u32, u8, u8)> {
+        if !self.is_attacking() || self.is_dead() {
+            return None;
+        }
+        let atk_id = self.active_attack_id()?;
+        let (sub, extra) = match &self.controller {
+            ActiveEnemy::LyingFigure(e) => (e.sub_state, 0),
+            ActiveEnemy::Mannequin(e) => (e.sub_state, u8::from(e.is_kick_next)),
+            ActiveEnemy::Nurse(e) => (e.sub_state, e.attack_combo_count),
+            ActiveEnemy::Creeper(e) => (e.sub_state as u8, 0),
+            ActiveEnemy::PyramidHead(e) => (e.sub_state, 0),
+            ActiveEnemy::AbstractDaddy(e) => (e.sub_state, 0),
+            ActiveEnemy::FleshLips(e) => (e.sub_state, 0),
+            ActiveEnemy::Mandarin(e) => (e.sub_state, e.active_hand.unwrap_or(0)),
+            ActiveEnemy::Eddie(e) => (e.sub_state, e.ammo),
+            ActiveEnemy::TwinPyramidHead(e) => (e.sub_state, e.spin_loops_remaining),
+            ActiveEnemy::MaryBoss(e) => (e.sub_state, 0),
+            ActiveEnemy::RoomInsect(_) => (0, 0),
+        };
+        Some((atk_id, sub, extra))
     }
 
     /// True when this enemy is actively pursuing or fighting the player.
@@ -406,12 +450,60 @@ impl EnemyActor {
         }
     }
 
-    /// Advance fallback skeletal animation for controllers without an embedded `anim` field,
-    /// and promote completed knockdown-fall clips into looping floor-writhe (`en*CtrlDown` `0x18+lie_dir`)
-    /// while downed (`SH2-216`).
+    /// Feed per-tick skeletal root-motion displacement (`fallback_anim.root_motion_delta().length()`,
+    /// scaled by `anim_speed_q12 / 4096.0`) into `root_motion_mm` for bosses driven by skeletal
+    /// locomotion (`AbstractDaddy`, `Mandarin`, `TwinPyramidHead`; `enMoveExec` `SLUS_202.28` `0x00143aa0`).
+    pub fn feed_boss_root_motion(&mut self) {
+        let base_mm = self.fallback_anim.root_motion_delta().length();
+        match &mut self.controller {
+            ActiveEnemy::AbstractDaddy(e) => {
+                let scale = (f32::from(e.anim_speed_q12) / 4096.0).max(0.0);
+                e.root_motion_mm = base_mm * scale;
+            }
+            ActiveEnemy::Mandarin(e) => {
+                let scale = (f32::from(e.anim_speed_q12) / 4096.0).max(0.0);
+                e.root_motion_mm = base_mm * scale;
+            }
+            ActiveEnemy::TwinPyramidHead(e) => {
+                let scale = (f32::from(e.anim_speed_q12) / 4096.0).max(0.0);
+                e.root_motion_mm = base_mm * scale;
+            }
+            _ => {}
+        }
+    }
+
+    /// Synchronize `fallback_anim` state/clip from `self.controller` without advancing time.
+    fn sync_fallback_anim_only(&mut self) {
+        match &self.controller {
+            ActiveEnemy::AbstractDaddy(e) => self.fallback_anim.sync_abstract_daddy(e),
+            ActiveEnemy::Mandarin(e) => self.fallback_anim.sync_mandarin(e),
+            ActiveEnemy::FleshLips(e) => self.fallback_anim.sync_flesh_lips(e),
+            ActiveEnemy::PyramidHead(e) => self.fallback_anim.sync_pyramid_head_controller(e),
+            ActiveEnemy::TwinPyramidHead(e) => self.fallback_anim.sync_twin_pyramid_head(e),
+            ActiveEnemy::MaryBoss(e) => self.fallback_anim.sync_mary_boss(e),
+            ActiveEnemy::Eddie(e) => self.fallback_anim.sync_eddie(e),
+            _ => {}
+        }
+    }
+
+    /// Reset per-swing hit-check state (`enAttackStart` `0x00142830` ->
+    /// `shBattleAttackHitCheckInit` `0x00123130`) and restart fallback attack clips on swing start.
+    pub fn on_attack_swing_start(&mut self) {
+        self.attack_work.init();
+        if self.controller.anim().is_none() {
+            self.sync_fallback_anim_only();
+            self.fallback_anim.restart_current_clip();
+        }
+    }
+
+    /// Synchronize and advance fallback skeletal animation for controllers without an embedded
+    /// `anim` field (`AbstractDaddy`, `Mandarin`, `FleshLips`, `PyramidHead`, `TwinPyramidHead`,
+    /// `MaryBoss`, `Eddie`), and promote completed knockdown-fall clips into looping floor-writhe
+    /// (`en*CtrlDown` `0x18+lie_dir`) while downed (`SH2-216`).
     pub fn tick_fallback_anim(&mut self, dt: f32) {
         if self.controller.anim().is_none() {
             let yaw = self.yaw();
+            self.sync_fallback_anim_only();
             self.fallback_anim.update(dt, yaw);
         }
         if self.is_downed() && !self.is_dead() {
@@ -450,6 +542,32 @@ impl EnemyActor {
         }
     }
 
+    /// Authentic `SLUS_202.28` `en*SetDownTime` knockdown duration in seconds for this species &
+    /// difficulty (`SCU` `0x002ab268`, `MKN` `0x002aa5f8`, `NSE` `0x002aa798`, `PAP` `0x002aa978`).
+    pub fn down_time_seconds(&self, difficulty: DifficultyLevel) -> f32 {
+        let idx = difficulty.as_index();
+        let ticks: i32 = match &self.controller {
+            ActiveEnemy::LyingFigure(_) => {
+                i32::from(crate::ai::creatures::lying_figure::SCU_DOWN_TIME_TICKS[idx])
+            }
+            ActiveEnemy::Mannequin(_) => {
+                i32::from(crate::ai::creatures::mannequin::MKN_DOWN_TIME_TICKS[idx])
+            }
+            ActiveEnemy::Nurse(_) => {
+                i32::from(crate::ai::creatures::nurse::NSE_DOWN_TIME_TICKS[idx])
+            }
+            ActiveEnemy::AbstractDaddy(e) => {
+                if e.is_boss {
+                    crate::ai::creatures::abstract_daddy::PAP_BOSS_DOWN_TICKS[idx]
+                } else {
+                    crate::ai::creatures::abstract_daddy::PAP_REGULAR_DOWN_TICKS[idx]
+                }
+            }
+            _ => 600,
+        };
+        ticks as f32 / 60.0
+    }
+
     /// Apply a player weapon hit using authentic `enCheckDamage` (`0x001423a0`) +
     /// `enReduceHP` (`0x00142200`) + `enSetHitBack` (`0x00142630`).
     pub fn receive_hit(&mut self, atk: &AttackSpec, attack_dir_xz: [f32; 2]) {
@@ -459,10 +577,26 @@ impl EnemyActor {
     /// Apply a player weapon hit and return `(twin_id, overflow_damage)` when a
     /// [`ActiveEnemy::TwinPyramidHead`] overflows HP below `0.0` (`enONISetDamage` `0x0022b370` /
     /// `sh2pc 0x004bc8b0`: `(-next_hp) * 0.75` transferred to partner).
+    ///
+    /// Uses `DifficultyLevel::Normal` and a deterministic mid-range roll (`0.5`); prefer
+    /// [`Self::receive_hit_with_overflow_and_rng`] when difficulty and RNG state are available.
     pub fn receive_hit_with_overflow(
         &mut self,
         atk: &AttackSpec,
         attack_dir_xz: [f32; 2],
+    ) -> Option<(u32, f32)> {
+        self.receive_hit_with_overflow_and_rng(atk, attack_dir_xz, DifficultyLevel::Normal, 0.5)
+    }
+
+    /// Apply a player weapon hit with explicit difficulty (for exact `SetDownTime` tables) and
+    /// deterministic RNG roll (`0.0..1.0` for `endurance < 100.0` probabilistic knockdown in
+    /// `en{SCU,MKN,NSE}CtrlDamage` `0x00162bf0`, `0x001558a0`, `0x00158750`).
+    pub fn receive_hit_with_overflow_and_rng(
+        &mut self,
+        atk: &AttackSpec,
+        attack_dir_xz: [f32; 2],
+        difficulty: DifficultyLevel,
+        knockdown_roll: f32,
     ) -> Option<(u32, f32)> {
         if self.is_dead()
             || matches!(&self.controller, ActiveEnemy::LyingFigure(e) if e.is_event_actor)
@@ -474,6 +608,20 @@ impl EnemyActor {
         let scaled_ap =
             self.stats_mut()
                 .check_damage(species, atk.id as u16, atk.ap, was_downed, None)?;
+        let proto_atk = normalize_attack_id_for_reaction(atk.id);
+
+        // `enPAPCtrlRush` (`SLUS_202.28` `0x0015ae80` lines 540–551):
+        // Light hits (`1 | 2`, Handgun) during Rush deal `0.4×` damage without interrupting Rush
+        // unless HP reaches `0.0`.
+        if let ActiveEnemy::AbstractDaddy(e) = &mut self.controller {
+            if e.state == PapState::Rush && matches!(proto_atk, 1 | 2) {
+                e.last_damage_kind = proto_atk;
+                e.stats.reduce_hp(scaled_ap * 0.4);
+                if e.stats.health > 0.0 {
+                    return None;
+                }
+            }
+        }
 
         let twin_overflow = match &self.controller {
             ActiveEnemy::TwinPyramidHead(t) => {
@@ -485,9 +633,21 @@ impl EnemyActor {
         };
 
         self.attack_work.init();
-        self.stats_mut().reduce_hp(scaled_ap);
+        // Avoid double-applying HP reduction if Abstract Daddy Rush already reduced HP to `0.0`.
+        let rush_lethal = matches!(
+            &self.controller,
+            ActiveEnemy::AbstractDaddy(e) if e.state == PapState::Rush && e.stats.health <= 0.0
+        );
+        if !rush_lethal {
+            self.stats_mut().reduce_hp(scaled_ap);
+        }
         if atk.sp > 0.0 {
             self.stats_mut().set_hit_back(attack_dir_xz, atk.sp);
+        }
+        // `enGetDamageMotion` (`0x00145c40` L3183–3224) & `enGetDownMotion` (`0x00145f00` L3250–3254):
+        // Pipe Stab (`0x12`) and Chainsaw (`0x17`/`0x18`) zero `work+0x50` (`hitback_speed`).
+        if matches!(proto_atk, 0x12 | 0x17 | 0x18) {
+            self.stats_mut().hitback_speed = 0.0;
         }
 
         // `enCheckInstantDeath` (`sh2pc.exe` `0x004a6330`): retail finish kicks/stomps `31..=40`
@@ -495,16 +655,41 @@ impl EnemyActor {
         let is_instant_death_finish =
             was_downed && ((31..=40).contains(&atk.id) || atk.ap >= 9999.0);
         let rel_angle = relative_hit_angle_rad(attack_dir_xz, self.yaw());
-        let dead = self.stats().health <= 0.0 || is_instant_death_finish;
-        if dead {
+        let hp_depleted = self.stats().health <= 0.0 || is_instant_death_finish;
+        // `SLUS_202.28` `enSCUCtrlDamage` (`0x00162bf0`, `en_scu.c:1241-1255`),
+        // `enMKNCtrlDamage` (`0x001558a0`, `en_mkn.c:1147-1193`), and
+        // `enNSECtrlDamage` (`0x00158750`, `en_nse.c:559-601`):
+        // Standing regular enemies (`LyingFigure`, `Mannequin`, `Nurse`) always fall into `Down`
+        // (writhing on the floor, stompable) when `health <= 0.0` instead of dying upright.
+        // They only transition to `Dying` when already `Down` (`was_downed`) and hit with
+        // `health <= 0.0` (e.g., Stomp/Kick finisher `31..=40` or ground shot/strike), or on
+        // `Beginner` down-timer expiry.
+        let requires_down_before_death = matches!(
+            species,
+            EnemySpecies::LyingFigure | EnemySpecies::Mannequin | EnemySpecies::Nurse
+        );
+        if hp_depleted && (was_downed || !requires_down_before_death) {
             self.stats_mut().health = 0.0;
             self.stats_mut().endurance = 0.0;
+            self.stats_mut().down_timer = 0.0;
             let reaction = if was_downed {
                 EnemyReactionKind::Death
             } else {
                 EnemyReactionKind::KnockdownFall
             };
             self.apply_post_damage_state_with_reaction(true, true, reaction, atk.id, rel_angle);
+        } else if hp_depleted {
+            self.stats_mut().health = 0.0;
+            self.stats_mut().endurance = 0.0;
+            let down_secs = self.down_time_seconds(difficulty);
+            self.stats_mut().down_timer = down_secs;
+            self.apply_post_damage_state_with_reaction(
+                false,
+                true,
+                EnemyReactionKind::KnockdownFall,
+                atk.id,
+                rel_angle,
+            );
         } else if was_downed {
             self.apply_post_damage_state_with_reaction(
                 false,
@@ -513,8 +698,9 @@ impl EnemyActor {
                 atk.id,
                 rel_angle,
             );
-        } else if self.stats().endurance <= 0.0 {
-            self.stats_mut().down_timer = 10.0;
+        } else if self.stats().should_knockdown(knockdown_roll) {
+            let down_secs = self.down_time_seconds(difficulty);
+            self.stats_mut().down_timer = down_secs;
             self.apply_post_damage_state_with_reaction(
                 false,
                 true,
@@ -659,97 +845,6 @@ impl EnemyActor {
         retail_attack_id: u32,
         rel_angle_rad: f32,
     ) {
-        match &mut self.controller {
-            ActiveEnemy::LyingFigure(e) => {
-                e.state = if dead {
-                    if e.is_first_tunnel_scu {
-                        e.first_tunnel_defeated_event = true;
-                    }
-                    ScuState::Dying
-                } else if downed {
-                    ScuState::Down
-                } else {
-                    ScuState::Damage
-                };
-            }
-            ActiveEnemy::Mannequin(e) => {
-                e.state = if dead {
-                    MknState::Dying
-                } else if downed {
-                    MknState::Down
-                } else {
-                    MknState::Damage
-                };
-            }
-            ActiveEnemy::Nurse(e) => {
-                e.state = if dead {
-                    NseState::Dying
-                } else if downed {
-                    NseState::Down
-                } else {
-                    NseState::Damage
-                };
-            }
-            ActiveEnemy::Creeper(e) => {
-                if dead {
-                    e.state = TyuState::Dead;
-                } else {
-                    e.state = TyuState::Down;
-                    e.sub_state = 1;
-                    e.timer_ticks = crate::ai::creatures::creeper::TYU_STOP_TIME_TICKS
-                        [e.difficulty.as_index()] as f32;
-                }
-            }
-            ActiveEnemy::AbstractDaddy(e) => {
-                e.state = if dead {
-                    PapState::Dying
-                } else if downed {
-                    PapState::Down
-                } else {
-                    PapState::Damage
-                };
-            }
-            ActiveEnemy::FleshLips(e) => {
-                if dead {
-                    e.state = IkeState::Dead;
-                }
-            }
-            ActiveEnemy::Mandarin(e) => {
-                e.state = if dead {
-                    ArmState::Dead
-                } else {
-                    ArmState::Damage
-                };
-            }
-            ActiveEnemy::Eddie(e) => {
-                e.state = if dead {
-                    EdbState::Dead
-                } else {
-                    EdbState::Damage
-                };
-            }
-            ActiveEnemy::MaryBoss(e) => {
-                if dead {
-                    e.state = BosState::Dead;
-                }
-            }
-            ActiveEnemy::TwinPyramidHead(e) => {
-                e.state = if dead {
-                    OniState::Dead
-                } else {
-                    OniState::Damage
-                };
-            }
-            ActiveEnemy::PyramidHead(e) => {
-                if dead && e.is_boss_encounter && e.state != RedState::Leave {
-                    e.state = RedState::Leave;
-                    e.sub_state = 0;
-                    e.active_attack_id = None;
-                }
-            }
-            ActiveEnemy::RoomInsect(_) => {}
-        }
-
         let species = self.species();
         let (clip, next_lie_dir) = resolve_enemy_reaction_clip(
             species,
@@ -759,6 +854,8 @@ impl EnemyActor {
             self.lie_dir,
         );
         self.lie_dir = next_lie_dir;
+        self.on_damage_applied(dead, downed, retail_attack_id, next_lie_dir);
+
         let target_anim_state = match reaction {
             EnemyReactionKind::Flinch => CreatureAnimStateKind::Flinch,
             EnemyReactionKind::KnockdownFall
@@ -771,6 +868,140 @@ impl EnemyActor {
             .restart_transition_to(target_anim_state, clip, 0.0, None, None);
     }
 
+    /// Per-species post-damage state hook (`en{SCU,MKN,NSE,PAP,ARM,EDB,ONI}CtrlDamage`,
+    /// `enPAPCtrlDown` `0x0015baf0`, `en_scu.c:1287-1288`).
+    fn on_damage_applied(
+        &mut self,
+        dead: bool,
+        downed: bool,
+        retail_attack_id: u32,
+        next_lie_dir: u8,
+    ) {
+        let proto_atk = normalize_attack_id_for_reaction(retail_attack_id);
+        match &mut self.controller {
+            ActiveEnemy::LyingFigure(e) => {
+                e.state = if dead {
+                    if e.is_first_tunnel_scu {
+                        e.first_tunnel_defeated_event = true;
+                    }
+                    ScuState::Dying
+                } else if downed {
+                    ScuState::Down
+                } else {
+                    ScuState::Damage
+                };
+                e.sub_state = 0;
+                e.is_crawling = false;
+                e.lie_face_up = next_lie_dir == 1;
+            }
+            ActiveEnemy::Mannequin(e) => {
+                e.state = if dead {
+                    MknState::Dying
+                } else if downed {
+                    MknState::Down
+                } else {
+                    MknState::Damage
+                };
+                e.sub_state = 0;
+                e.lie_face_up = next_lie_dir == 1;
+            }
+            ActiveEnemy::Nurse(e) => {
+                e.state = if dead {
+                    NseState::Dying
+                } else if downed {
+                    NseState::Down
+                } else {
+                    NseState::Damage
+                };
+                e.sub_state = 0;
+                e.lie_face_up = next_lie_dir == 1;
+            }
+            ActiveEnemy::Creeper(e) => {
+                if dead {
+                    e.state = TyuState::Dead;
+                    e.sub_state = 0;
+                } else {
+                    e.state = TyuState::Down;
+                    e.sub_state = 1;
+                    e.timer_ticks = crate::ai::creatures::creeper::TYU_STOP_TIME_TICKS
+                        [e.difficulty.as_index()] as f32;
+                }
+            }
+            ActiveEnemy::AbstractDaddy(e) => {
+                e.last_damage_kind = proto_atk;
+                e.sub_state = 0;
+                e.anim_finished = false;
+                e.active_attack_id = None;
+                e.state = if dead {
+                    if e.is_boss {
+                        // `enPAPCtrlDown` (`0x0015baf0` L922-926): Labyrinth boss enters
+                        // `LastMove` so `boss_defeated_event` fires when death clip completes.
+                        PapState::LastMove
+                    } else {
+                        PapState::Dying
+                    }
+                } else if downed {
+                    PapState::Down
+                } else {
+                    PapState::Damage
+                };
+            }
+            ActiveEnemy::FleshLips(e) => {
+                if dead {
+                    e.state = IkeState::Dead;
+                    e.sub_state = 0;
+                    e.active_attack_id = None;
+                }
+            }
+            ActiveEnemy::Mandarin(e) => {
+                e.state = if dead {
+                    ArmState::Dead
+                } else {
+                    ArmState::Damage
+                };
+                e.sub_state = 0;
+                e.anim_finished = false;
+                e.active_attack_id = None;
+                e.active_hand = None;
+            }
+            ActiveEnemy::Eddie(e) => {
+                e.state = if dead {
+                    EdbState::Dead
+                } else {
+                    EdbState::Damage
+                };
+                e.sub_state = 0;
+                e.anim_finished = false;
+                e.active_attack_id = None;
+            }
+            ActiveEnemy::MaryBoss(e) => {
+                if dead {
+                    e.state = BosState::Dead;
+                    e.sub_state = 0;
+                    e.active_attack_id = None;
+                }
+            }
+            ActiveEnemy::TwinPyramidHead(e) => {
+                e.state = if dead {
+                    OniState::Dead
+                } else {
+                    OniState::Damage
+                };
+                e.sub_state = 0;
+                e.anim_finished = false;
+                e.active_attack_id = None;
+            }
+            ActiveEnemy::PyramidHead(e) => {
+                if dead && e.is_boss_encounter && e.state != RedState::Leave {
+                    e.state = RedState::Leave;
+                    e.sub_state = 0;
+                    e.active_attack_id = None;
+                }
+            }
+            ActiveEnemy::RoomInsect(_) => {}
+        }
+    }
+
     /// Force an enemy into attacking or non-attacking state (used by grapple sessions & tests).
     pub fn set_attacking(&mut self, attacking: bool) {
         if !attacking {
@@ -780,22 +1011,28 @@ impl EnemyActor {
         match &mut self.controller {
             ActiveEnemy::LyingFigure(e) => {
                 e.state = if attacking {
+                    e.sub_state = 1;
                     ScuState::Attack
                 } else {
+                    e.sub_state = 0;
                     ScuState::Chase
                 };
             }
             ActiveEnemy::Mannequin(e) => {
                 e.state = if attacking {
+                    e.sub_state = 1;
                     MknState::Attack
                 } else {
+                    e.sub_state = 0;
                     MknState::Chase
                 };
             }
             ActiveEnemy::Nurse(e) => {
                 e.state = if attacking {
+                    e.sub_state = 1;
                     NseState::Attack
                 } else {
+                    e.sub_state = 0;
                     NseState::Chase
                 };
             }
@@ -865,6 +1102,7 @@ impl EnemyActor {
     /// Force an enemy into its active aggro/chase state (used by CombatArena TAB target cycling).
     pub fn force_aggro(&mut self) {
         self.stats_mut().flinch_timer = 0.0;
+        self.stats_mut().no_damage = false;
         self.set_attacking(false);
     }
 

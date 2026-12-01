@@ -166,11 +166,16 @@ impl ActiveEnemy {
     }
 
     /// Return true when the entity is dead (or Pyramid Head 1st encounter retreated).
+    ///
+    /// For `LyingFigure`, `Mannequin`, and `Nurse`, `SLUS_202.28` (`en_scu.c:1241-1255`,
+    /// `en_mkn.c:1147-1193`, `en_nse.c:559-601`) keeps a standing enemy that hits `0.0 HP`
+    /// alive in `Down` (writhing/stompable) until a ground finisher or `Beginner` down-timer
+    /// expiry transitions it to `Dying`.
     pub fn is_dead(&self) -> bool {
         match self {
-            Self::LyingFigure(e) => e.stats.health <= 0.0,
-            Self::Mannequin(e) => e.stats.health <= 0.0,
-            Self::Nurse(e) => e.stats.health <= 0.0,
+            Self::LyingFigure(e) => e.state == crate::ai::creatures::lying_figure::ScuState::Dying,
+            Self::Mannequin(e) => e.state == crate::ai::creatures::mannequin::MknState::Dying,
+            Self::Nurse(e) => e.state == crate::ai::creatures::nurse::NseState::Dying,
             Self::Creeper(e) => e.stats.health <= 0.0,
             Self::PyramidHead(e) => e.battle_end_complete,
             Self::AbstractDaddy(e) => e.stats.health <= 0.0,
@@ -186,9 +191,21 @@ impl ActiveEnemy {
     /// Return true when the entity is currently knocked down.
     pub fn is_downed(&self) -> bool {
         match self {
-            Self::LyingFigure(e) => e.stats.down_timer > 0.0,
-            Self::Mannequin(e) => e.stats.down_timer > 0.0,
-            Self::Nurse(e) => e.stats.down_timer > 0.0,
+            Self::LyingFigure(e) => {
+                e.state == crate::ai::creatures::lying_figure::ScuState::Down
+                    || (e.state != crate::ai::creatures::lying_figure::ScuState::Dying
+                        && e.stats.down_timer > 0.0)
+            }
+            Self::Mannequin(e) => {
+                e.state == crate::ai::creatures::mannequin::MknState::Down
+                    || (e.state != crate::ai::creatures::mannequin::MknState::Dying
+                        && e.stats.down_timer > 0.0)
+            }
+            Self::Nurse(e) => {
+                e.state == crate::ai::creatures::nurse::NseState::Down
+                    || (e.state != crate::ai::creatures::nurse::NseState::Dying
+                        && e.stats.down_timer > 0.0)
+            }
             Self::AbstractDaddy(e) => {
                 e.state == crate::ai::creatures::abstract_daddy::PapState::Down
             }

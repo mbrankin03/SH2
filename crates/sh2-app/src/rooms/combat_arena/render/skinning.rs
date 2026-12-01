@@ -4,7 +4,7 @@
 use crate::state::AppState;
 use sh2_assets::formats::anm::{
     blend_frame_in_place, compute_skin_matrices_with_inv_into, evaluate_pose_into,
-    interpolate_frames_into,
+    evaluate_split_body_pose_into, interpolate_frames_into, AnimationFile, AnimationFrame,
 };
 use sh2_ui::menu::TestRoomKind;
 
@@ -53,6 +53,31 @@ fn reflect_skin_matrix_across_x(m: [[f32; 4]; 4], wall_x: f32) -> [[f32; 4]; 4] 
     refl
 }
 
+/// Samples and optionally crossfades a `(prev_cursor, cur_cursor, blend)` tuple from `anm` into
+/// `out_a` using `scratch_b` without heap allocation.
+#[inline]
+fn sample_blended_frame_into(
+    anm: &AnimationFile,
+    prev_cursor: Option<(u32, u32, f32)>,
+    cur_cursor: (u32, u32, f32),
+    blend: f32,
+    out_a: &mut AnimationFrame,
+    scratch_b: &mut AnimationFrame,
+) {
+    let frame_count = anm.frames.len();
+    let f0 = (cur_cursor.0 as usize) % frame_count;
+    let f1 = (cur_cursor.1 as usize) % frame_count;
+    interpolate_frames_into(&anm.frames[f0], &anm.frames[f1], cur_cursor.2, out_a);
+    if let Some(prev) = prev_cursor {
+        if blend < 1.0 {
+            let pf0 = (prev.0 as usize) % frame_count;
+            let pf1 = (prev.1 as usize) % frame_count;
+            interpolate_frames_into(&anm.frames[pf0], &anm.frames[pf1], prev.2, scratch_b);
+            blend_frame_in_place(scratch_b, blend, out_a);
+        }
+    }
+}
+
 pub(super) fn evaluate_player_skinning(
     state: &mut AppState,
     alpha: f32,
@@ -61,6 +86,7 @@ pub(super) fn evaluate_player_skinning(
     player_pos: glam::Vec3,
     player_yaw: f32,
 ) {
+    state.combat_arena.player_bone_pose = sh2_core::combat::PlayerCombatBonePose::default();
     let combat_active_room = state.active_test_room == TestRoomKind::CombatArena
         || state.campaign_orchestrator.is_some();
     let grappling_enemy_id = if !state.active_maria && combat_active_room {
@@ -120,27 +146,29 @@ pub(super) fn evaluate_player_skinning(
 
         let frame_count = active_anm.frames.len();
         if frame_count > 0 {
-            let f0 = (cur_cursor.0 as usize) % frame_count;
-            let f1 = (cur_cursor.1 as usize) % frame_count;
-            interpolate_frames_into(
-                &active_anm.frames[f0],
-                &active_anm.frames[f1],
-                cur_cursor.2,
+            sample_blended_frame_into(
+                active_anm,
+                prev_cursor,
+                cur_cursor,
+                blend,
                 &mut c.frame_scratch_a,
+                &mut c.frame_scratch_b,
             );
-
-            if let Some(prev) = prev_cursor {
-                if blend < 1.0 {
-                    let pf0 = (prev.0 as usize) % frame_count;
-                    let pf1 = (prev.1 as usize) % frame_count;
-                    interpolate_frames_into(
-                        &active_anm.frames[pf0],
-                        &active_anm.frames[pf1],
-                        prev.2,
-                        &mut c.frame_scratch_b,
-                    );
-                    blend_frame_in_place(&c.frame_scratch_b, blend, &mut c.frame_scratch_a);
-                }
+            let use_split_body = state.upper_body_split_active
+                && !state.active_maria
+                && active_grapple_anm_overlay.is_none();
+            if use_split_body {
+                let (u_prev, u_cur, u_blend) = state
+                    .upper_body_animation
+                    .evaluate_blended_cursor_at_alpha(alpha);
+                sample_blended_frame_into(
+                    active_anm,
+                    u_prev,
+                    u_cur,
+                    u_blend,
+                    &mut state.upper_frame_scratch_a,
+                    &mut state.upper_frame_scratch_b,
+                );
             }
 
             let secondary_physics_enabled = state
@@ -237,12 +265,23 @@ pub(super) fn evaluate_player_skinning(
                     );
                 }
             }
-            evaluate_pose_into(
-                &c.model.parents,
-                &c.bind_locals,
-                &c.frame_scratch_a,
-                &mut c.pose_scratch,
-            );
+            if use_split_body {
+                evaluate_split_body_pose_into(
+                    &c.model.parents,
+                    &c.bind_locals,
+                    &c.frame_scratch_a,
+                    &state.upper_frame_scratch_a,
+                    sh2_core::animation::is_james_lower_body_bone,
+                    &mut c.pose_scratch,
+                );
+            } else {
+                evaluate_pose_into(
+                    &c.model.parents,
+                    &c.bind_locals,
+                    &c.frame_scratch_a,
+                    &mut c.pose_scratch,
+                );
+            }
             let (neck_bone, head_bone) = if state.active_maria {
                 (
                     sh2_core::animation::MARIA_NECK_BONE_INDEX,
@@ -349,12 +388,47 @@ pub(super) fn evaluate_player_skinning(
                 if let Some(&hand_pose) = c.pose_scratch.get(right_hand_socket.bone_index) {
                     weapon_attach_world = Some((world_mat, hand_pose));
                 }
+
+                // Extract Kick (`0x1e` = 30) and Tramp/Stomp (`0x1a` = 26) world bone transforms
+                // for `shGetJamesFootPos` (`SLUS_202.28` `0x00110b60`).
+                let extract_world_pose = |bone_idx: usize| -> Option<(glam::Vec3, [[f32; 3]; 3])> {
+                    let local = c.pose_scratch.get(bone_idx)?;
+                    let mut m = [[0.0f32; 4]; 4];
+                    for r in 0..4 {
+                        for col in 0..4 {
+                            m[r][col] = world_mat[r][0] * local[0][col]
+                                + world_mat[r][1] * local[1][col]
+                                + world_mat[r][2] * local[2][col]
+                                + world_mat[r][3] * local[3][col];
+                        }
+                    }
+                    let pos = glam::Vec3::new(m[0][3], m[1][3], m[2][3]);
+                    let rot = [
+                        [m[0][0], m[0][1], m[0][2]],
+                        [m[1][0], m[1][1], m[1][2]],
+                        [m[2][0], m[2][1], m[2][2]],
+                    ];
+                    Some((pos, rot))
+                };
+                if let Some((pos, rot)) =
+                    extract_world_pose(sh2_core::combat::JAMES_KICK_BONE_INDEX)
+                {
+                    state.combat_arena.player_bone_pose.kick_bone_pos = Some(pos);
+                    state.combat_arena.player_bone_pose.kick_bone_rot = Some(rot);
+                }
+                if let Some((pos, rot)) =
+                    extract_world_pose(sh2_core::combat::JAMES_TRAMP_BONE_INDEX)
+                {
+                    state.combat_arena.player_bone_pose.tramp_bone_pos = Some(pos);
+                    state.combat_arena.player_bone_pose.tramp_bone_rot = Some(rot);
+                }
             }
         }
     }
 
     // Attach James's equipped external weapon `.mdl` (`wp_*.mdl`) to right-hand bone `0x23` (`35`)
-    // matching `SLUS_202.28` `Chacter/m3_wep.c` `shUpdateWeaponMatrixAfterAnime` (`0x00120120`).
+    // matching `SLUS_202.28` `Chacter/m3_wep.c` `shUpdateWeaponMatrixAfterAnime` (`0x00120120`),
+    // and publish evaluated weapon bone 0 & bone 1 world transforms for `shGetJamesWeaponPos` (`0x00120220`).
     if !state.active_maria {
         if let Some((world_mat, hand_pose)) = weapon_attach_world {
             if let Some(wp) = state.ensure_james_weapon_asset_mut(equipped_weapon) {
@@ -368,16 +442,54 @@ pub(super) fn evaluate_player_skinning(
                     &socket,
                     &mut wp.skin_scratch,
                 );
+
+                let mul4 = |a: [[f32; 4]; 4], b: [[f32; 4]; 4]| -> [[f32; 4]; 4] {
+                    let mut out = [[0.0f32; 4]; 4];
+                    for r in 0..4 {
+                        for col in 0..4 {
+                            out[r][col] = a[r][0] * b[0][col]
+                                + a[r][1] * b[1][col]
+                                + a[r][2] * b[2][col]
+                                + a[r][3] * b[3][col];
+                        }
+                    }
+                    out
+                };
+                let bone0_world = mul4(world_mat, hand_pose);
+                let bone1_world = if wp.bind_locals.len() >= 2 {
+                    mul4(bone0_world, wp.bind_locals[1])
+                } else {
+                    bone0_world
+                };
+                state.combat_arena.player_bone_pose.weapon_bone0_pos = Some(glam::Vec3::new(
+                    bone0_world[0][3],
+                    bone0_world[1][3],
+                    bone0_world[2][3],
+                ));
+                state.combat_arena.player_bone_pose.weapon_bone1_pos = Some(glam::Vec3::new(
+                    bone1_world[0][3],
+                    bone1_world[1][3],
+                    bone1_world[2][3],
+                ));
+                state.combat_arena.player_bone_pose.weapon_bone1_rot = Some([
+                    [bone1_world[0][0], bone1_world[0][1], bone1_world[0][2]],
+                    [bone1_world[1][0], bone1_world[1][1], bone1_world[1][2]],
+                    [bone1_world[2][0], bone1_world[2][1], bone1_world[2][2]],
+                ]);
             }
         }
     }
 }
 
 pub(super) fn evaluate_cutscene_actors_skinning(state: &mut AppState) {
+    let campaign_in_demo = matches!(
+        state.campaign_orchestrator.as_ref().map(|o| &o.phase),
+        Some(sh2_core::campaign::CampaignPhase::DramaDemo { .. })
+    );
     let Some(ref mut session) = state.drama_demo_session else {
         return;
     };
-    if !session.player.locks_gameplay_input() {
+    if !session.player.locks_gameplay_input() && !campaign_in_demo {
         return;
     }
     let build_mirror = state.active_test_room == TestRoomKind::RestroomStart

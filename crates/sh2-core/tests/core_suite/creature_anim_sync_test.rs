@@ -119,10 +119,12 @@ fn test_lying_figure_fsm_to_skeletal_sync() {
     scu.state_timer = 0.0;
     scu.update(&target, RoomLighting::Lit, DifficultyLevel::Normal, 0.016);
     assert_eq!(scu.anim.state(), CreatureAnimStateKind::AttackPrimary);
-    assert_eq!(scu.anim.current_clip(), LyingFigureAnimClips::ACID_SPRAY);
+    let mut expected_acid = LyingFigureAnimClips::ACID_SPRAY;
+    expected_acid.fps *= 0.6; // `enSCUGetAttackSpeed` (`0x00164a60`) Normal full HP = 0.6x (18.0 fps)
+    assert_eq!(scu.anim.current_clip(), expected_acid);
 
-    // Advance 0.3s -> should hit particle/hit windows
-    scu.anim.update(0.3, 0.0);
+    // Advance 0.5s at 18.0 fps (~9 frames -> frame 86) -> inside particle/hit windows (84..=94)
+    scu.anim.update(0.5, 0.0);
     assert!(scu.anim.is_in_hit_window() || scu.anim.is_in_particle_window());
 
     // Take damage -> Flinch

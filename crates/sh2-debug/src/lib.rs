@@ -23,8 +23,8 @@ pub use playtest_overlay::{
 pub use subclips::{sub_clips_for_anm, ViewerSubClip};
 pub use visualizer::{
     build_chara_collision_debug_lines, build_collision_debug_lines,
-    build_collision_debug_lines_iter, build_skeleton_debug_lines, build_wireframe_lines,
-    DebugLineVertex,
+    build_collision_debug_lines_iter, build_debug_segment_lines, build_hitbox_cylinder_debug_lines,
+    build_skeleton_debug_lines, build_wireframe_lines, DebugLineVertex,
 };
 
 #[derive(Debug, Default)]

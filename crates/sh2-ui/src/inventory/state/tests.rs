@@ -467,3 +467,66 @@ fn test_sh2_166_three_item_combine_toluca_prison_hatch() {
         }
     );
 }
+
+#[test]
+fn test_inventory_mouse_carousel_scroll_wide_command_hitbox_and_empty_row_guard() {
+    let mut inv = InventoryManager::new();
+    inv.give_raw(4, 1); // Handgun (idx 0)
+    inv.give_raw(6, 1); // Shotgun (idx 1)
+    inv.give_raw(14, 1); // Steel Pipe (idx 2, 2-command melee: [Equip, Examine])
+
+    let snap = InventoryPlayerSnapshot::default();
+    let mut screen = InventoryScreen::new();
+    screen.open(&inv);
+    screen.screen_fade_alpha = 0.0;
+    assert_eq!(screen.selected_item_id(), Some(4));
+
+    // 4:3 viewport (640x480): `ps2_x = mouse_x / sx`, `ps2_y = mouse_y - 16.0`
+    let sx = 640.0 / 512.0;
+
+    // Clicking right of center reticle (`x = 360 > 311`) scrolls carousel Right -> Shotgun (6)
+    let (cue, act) = screen.handle_mouse_click(360.0 * sx, 224.0 + 16.0, 640.0, 480.0, &inv, &snap);
+    assert_eq!(cue, MenuSoundCue::CursorMove);
+    assert_eq!(act, InventoryAction::None);
+    assert_eq!(screen.focus, InventoryFocus::Carousel);
+    assert_eq!(screen.selected_item_id(), Some(6));
+
+    // Mouse wheel down (`steps > 0`) scrolls carousel Right -> Steel Pipe (14)
+    let (w_cue, w_act) = screen.handle_mouse_wheel(1, &inv, &snap);
+    assert_eq!(w_cue, MenuSoundCue::CursorMove);
+    assert_eq!(w_act, InventoryAction::None);
+    assert_eq!(screen.selected_item_id(), Some(14));
+
+    // Clicking left of center reticle (`x = 120 < 201`) scrolls carousel Left -> Shotgun (6)
+    let (l_cue, _) = screen.handle_mouse_click(120.0 * sx, 224.0 + 16.0, 640.0, 480.0, &inv, &snap);
+    assert_eq!(l_cue, MenuSoundCue::CursorMove);
+    assert_eq!(screen.selected_item_id(), Some(6));
+
+    // Mouse wheel down back to Steel Pipe (14), then click center reticle (`x = 256`) -> CommandWindow
+    screen.handle_mouse_wheel(1, &inv, &snap);
+    assert_eq!(screen.selected_item_id(), Some(14));
+    let (c_cue, c_act) =
+        screen.handle_mouse_click(256.0 * sx, 224.0 + 16.0, 640.0, 480.0, &inv, &snap);
+    assert_eq!(c_cue, MenuSoundCue::Confirm);
+    assert_eq!(c_act, InventoryAction::None);
+    assert_eq!(screen.focus, InventoryFocus::CommandWindow);
+    assert_eq!(
+        screen.active_commands,
+        vec![ItemCommand::Equip, ItemCommand::Look]
+    );
+
+    // Clicking empty 3rd row (`y = 128`) on a 2-command melee weapon must NOT confirm a stale command
+    let (empty_cue, empty_act) =
+        screen.handle_mouse_click(400.0 * sx, 128.0 + 16.0, 640.0, 480.0, &inv, &snap);
+    assert_eq!(empty_cue, MenuSoundCue::None);
+    assert_eq!(empty_act, InventoryAction::None);
+    assert_eq!(screen.focus, InventoryFocus::CommandWindow);
+
+    // Clicking right side of the rendered Command column (`x = 460`, inside `346..=486`) on row 0
+    // confirms `EquipWeapon(14)` instead of cancelling!
+    let (eq_cue, eq_act) =
+        screen.handle_mouse_click(460.0 * sx, 75.0 + 16.0, 640.0, 480.0, &inv, &snap);
+    assert_eq!(eq_cue, MenuSoundCue::Confirm);
+    assert_eq!(eq_act, InventoryAction::EquipWeapon(14));
+    assert_eq!(screen.focus, InventoryFocus::Carousel);
+}

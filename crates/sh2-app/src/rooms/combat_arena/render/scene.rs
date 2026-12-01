@@ -91,8 +91,13 @@ pub(super) fn submit_scene_draw(
         return;
     }
 
+    let campaign_in_demo = matches!(
+        state.campaign_orchestrator.as_ref().map(|o| &o.phase),
+        Some(sh2_core::campaign::CampaignPhase::DramaDemo { .. })
+    );
     let cutscene_active = state.drama_demo_session.as_ref().is_some_and(|s| {
-        s.player.locks_gameplay_input() && s.actor_assets.iter().any(|a| a.is_some())
+        (s.player.locks_gameplay_input() || campaign_in_demo)
+            && s.actor_assets.iter().any(|a| a.is_some())
     });
 
     // Update mirror spec & map geo visibility overrides BEFORE borrowing `state` for skeletal draws.
@@ -100,7 +105,7 @@ pub(super) fn submit_scene_draw(
         let active_room_name = state
             .drama_demo_session
             .as_ref()
-            .filter(|s| s.player.locks_gameplay_input())
+            .filter(|s| s.player.locks_gameplay_input() || campaign_in_demo)
             .map(|s| s.player.info.stage_name)
             .unwrap_or(state.sim_core.scenario.current_room.as_str());
         let mirror_id = if state.active_test_room == TestRoomKind::RestroomStart
@@ -215,7 +220,7 @@ pub(super) fn submit_scene_draw(
     let (active_gpu_map, active_map_tex_bgs) = state
         .drama_demo_session
         .as_ref()
-        .filter(|s| s.player.locks_gameplay_input())
+        .filter(|s| s.player.locks_gameplay_input() || campaign_in_demo)
         .and_then(|s| {
             s.stage_gpu_map
                 .as_deref()
@@ -226,7 +231,7 @@ pub(super) fn submit_scene_draw(
     let cutscene_stage_name = state
         .drama_demo_session
         .as_ref()
-        .filter(|s| s.player.locks_gameplay_input())
+        .filter(|s| s.player.locks_gameplay_input() || campaign_in_demo)
         .map(|s| s.player.info.stage_name);
     let use_outdoor_pool = should_use_outdoor_tile_pool(
         cutscene_active,
@@ -287,20 +292,9 @@ pub(super) fn submit_scene_draw(
         debug_lines.extend(chara_lines);
 
         if state.active_test_room == TestRoomKind::CombatArena
-            && !state.combat_arena.ai.enemies.is_empty()
+            || state.active_map_source == crate::state::ActiveMapSource::Campaign
         {
-            let active_idx = state.combat_enemy_idx % state.combat_arena.ai.enemies.len();
-            let e = &state.combat_arena.ai.enemies[active_idx];
-            let sz = e.size();
-            let pos = e.position();
-            let enemy_lines = sh2_debug::build_chara_collision_debug_lines(
-                [pos.x, pos.y, pos.z],
-                sz.radius,
-                sz.height * 2.0,
-                16,
-                [1.0, 0.2, 0.8, 1.0],
-            );
-            debug_lines.extend(enemy_lines);
+            append_combat_hitbox_debug_lines(state, &mut debug_lines);
         }
 
         if let Some(ref mut encoder) = frame_encoder {
@@ -343,6 +337,145 @@ pub(super) fn submit_scene_draw(
 
     state.frame_encoder = frame_encoder;
     crate::rooms::sh2ee_glb_hooks::render_room_glb_replacements(state, 1.0 / 60.0);
+}
+
+/// Appends real-time 3D combat debug hitboxes (`F2` `debug_collision_overlay`, matching
+/// `SLPM_123.45` `clDbgDrawCharaColiPoly` `0x00143000` & `clDbgDrawHitPolygon` `0x00143440`):
+/// exact enemy `CombatHitbox` cylinders, James's live weapon bone ray + reach preview, and
+/// decaying player hit/miss & enemy attack segments.
+#[cfg(feature = "dev-tools")]
+fn append_combat_hitbox_debug_lines(
+    state: &AppState,
+    debug_lines: &mut Vec<sh2_debug::DebugLineVertex>,
+) {
+    use sh2_core::combat::{
+        james_weapon_end_ray, CombatDebugSegmentKind, WeaponGrip, ATK_CHAINSAW_LIGHT,
+        ATK_GREAT_KNIFE_SWING_1, ATK_MARIA_CLEAVER_LIGHT, ATK_PIPE_SWING, ATK_PLANK_LIGHT,
+    };
+
+    const STANDING_COLOR: [f32; 4] = [1.0, 0.2, 0.8, 1.0]; // Magenta
+    const DOWNED_COLOR: [f32; 4] = [1.0, 0.7, 0.1, 1.0]; // Amber
+    const WEAPON_BONE_COLOR: [f32; 4] = [0.0, 0.95, 1.0, 1.0]; // Cyan
+    const WEAPON_REACH_COLOR: [f32; 4] = [1.0, 1.0, 0.1, 1.0]; // Yellow
+    const PLAYER_HIT_COLOR: [f32; 4] = [0.1, 1.0, 0.2, 1.0]; // Bright Green
+    const PLAYER_MISS_COLOR: [f32; 4] = [1.0, 0.35, 0.05, 1.0]; // Bright Orange-Red
+    const ENEMY_ATTACK_COLOR: [f32; 4] = [1.0, 0.05, 0.05, 1.0]; // Bright Red
+
+    // 1. Exact enemy `CombatHitbox` cylinders (all living/downed in Campaign; active enemy in Arena).
+    let enemies = &state.combat_arena.ai.enemies;
+    if !enemies.is_empty() {
+        let draw_enemy = |e: &sh2_core::ai::EnemyActor,
+                          out: &mut Vec<sh2_debug::DebugLineVertex>| {
+            if e.is_dead() {
+                return;
+            }
+            let hb = e.hitbox();
+            let color = if hb.is_downed {
+                DOWNED_COLOR
+            } else {
+                STANDING_COLOR
+            };
+            sh2_debug::build_hitbox_cylinder_debug_lines(
+                hb.center_x,
+                hb.center_z,
+                hb.top_y,
+                hb.bottom_y,
+                hb.radius,
+                16,
+                color,
+                out,
+            );
+        };
+        if state.active_map_source == crate::state::ActiveMapSource::Campaign {
+            for e in enemies {
+                draw_enemy(e, debug_lines);
+            }
+        } else {
+            let active_idx = state.combat_enemy_idx % enemies.len();
+            draw_enemy(&enemies[active_idx], debug_lines);
+        }
+    }
+
+    // 2. Live weapon bone ray (`bone0 -> bone1` Cyan) + reach preview (`curr_base -> curr_tip` Yellow).
+    let pose = &state.combat_arena.player_bone_pose;
+    if let (Some(b0), Some(b1)) = (pose.weapon_bone0_pos, pose.weapon_bone1_pos) {
+        sh2_debug::build_debug_segment_lines(b0.into(), b1.into(), WEAPON_BONE_COLOR, debug_lines);
+        let weapon = state.combat_arena.player.weapon;
+        if weapon.is_firearm() {
+            let aim_dir = state.combat_arena.aim_dir_override.unwrap_or_else(|| {
+                glam::Vec3::new(
+                    state.combat_arena.player_yaw.sin(),
+                    0.0,
+                    state.combat_arena.player_yaw.cos(),
+                )
+            });
+            let (origin, dir) = james_weapon_end_ray(
+                weapon,
+                pose,
+                state.combat_arena.player_position,
+                aim_dir,
+                state.combat_arena.aim_dir_override.is_some(),
+            );
+            let preview_len = state
+                .combat_arena
+                .player
+                .active_attack
+                .map_or(1500.0, |a| a.max_range.min(3000.0));
+            sh2_debug::build_debug_segment_lines(
+                origin.into(),
+                (origin + dir * preview_len).into(),
+                WEAPON_REACH_COLOR,
+                debug_lines,
+            );
+        } else {
+            let dir = (b1 - b0).normalize_or_zero();
+            if dir.length_squared() > 1e-6 {
+                let (min_r, max_r) = state
+                    .combat_arena
+                    .player
+                    .active_attack
+                    .map(|a| (a.min_range, a.max_range))
+                    .unwrap_or_else(|| match weapon {
+                        WeaponGrip::WoodenPlank => {
+                            (ATK_PLANK_LIGHT.min_range, ATK_PLANK_LIGHT.max_range)
+                        }
+                        WeaponGrip::SteelPipe => {
+                            (ATK_PIPE_SWING.min_range, ATK_PIPE_SWING.max_range)
+                        }
+                        WeaponGrip::Chainsaw => {
+                            (ATK_CHAINSAW_LIGHT.min_range, ATK_CHAINSAW_LIGHT.max_range)
+                        }
+                        WeaponGrip::GreatKnife => (
+                            ATK_GREAT_KNIFE_SWING_1.min_range,
+                            ATK_GREAT_KNIFE_SWING_1.max_range,
+                        ),
+                        WeaponGrip::MariaChineseCleaver => (
+                            ATK_MARIA_CLEAVER_LIGHT.min_range,
+                            ATK_MARIA_CLEAVER_LIGHT.max_range,
+                        ),
+                        _ => (0.0, (b1 - b0).length()),
+                    });
+                let curr_base = b0 + dir * min_r;
+                let curr_tip = b0 + dir * max_r;
+                sh2_debug::build_debug_segment_lines(
+                    curr_base.into(),
+                    curr_tip.into(),
+                    WEAPON_REACH_COLOR,
+                    debug_lines,
+                );
+            }
+        }
+    }
+
+    // 3. Active decaying combat hit/miss/enemy attack segments.
+    for seg in &state.combat_arena.debug_hit_segments {
+        let color = match seg.kind {
+            CombatDebugSegmentKind::PlayerHit => PLAYER_HIT_COLOR,
+            CombatDebugSegmentKind::PlayerMiss => PLAYER_MISS_COLOR,
+            CombatDebugSegmentKind::EnemyAttack => ENEMY_ATTACK_COLOR,
+        };
+        sh2_debug::build_debug_segment_lines(seg.start.into(), seg.end.into(), color, debug_lines);
+    }
 }
 
 /// Returns `true` when the active 3D scene should render all resident tiles from

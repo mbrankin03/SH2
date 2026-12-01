@@ -18,9 +18,11 @@ use sh2_renderer::RenderContext;
 pub(crate) struct CampaignNpcAssetCache {
     /// Active NPC spawns synchronized from `CampaignEffects::active_npcs`.
     pub active_npcs: Vec<CampaignNpcSpawn>,
-    /// Lazy-loaded `.mdl`/`.anm` GPU assets keyed by [`CampaignNpcKind`].
+    /// Lazy-loaded `.mdl`/`.anm` GPU assets keyed by `(CampaignNpcKind, anm_rel_path)` so
+    /// stage-specific `.anm` files (`EvRoomInit` `0x008e77d4` -> `data/demo/haka_agl/agl.anm`)
+    /// reload cleanly when transitioning between stages.
     /// `None` caches a missing-file probe so absent optional assets are not re-probed every frame.
-    assets: HashMap<CampaignNpcKind, Option<CharacterAsset>>,
+    assets: HashMap<(CampaignNpcKind, &'static str), Option<CharacterAsset>>,
     /// Per-NPC `(last_anim_id, elapsed_secs)` animation clock so switching `anim_id` resets to
     /// frame 0 (preventing one-shot clips like `0x0f41` from clamping to their end frame).
     anim_clocks: HashMap<CampaignNpcKind, (u16, f32)>,
@@ -51,13 +53,16 @@ impl CampaignNpcAssetCache {
         }
 
         // Evict NPC assets and animation clocks no longer referenced by the active room/stage.
-        self.assets
-            .retain(|kind, _| self.active_npcs.iter().any(|n| n.kind == *kind));
+        self.assets.retain(|&(kind, anm_path), _| {
+            self.active_npcs
+                .iter()
+                .any(|n| n.kind == kind && n.anm_rel_path == anm_path)
+        });
         self.anim_clocks
             .retain(|kind, _| self.active_npcs.iter().any(|n| n.kind == *kind));
 
         for npc in &self.active_npcs {
-            match self.assets.entry(npc.kind) {
+            match self.assets.entry((npc.kind, npc.anm_rel_path)) {
                 std::collections::hash_map::Entry::Occupied(mut occ) => {
                     if let Some(asset) = occ.get_mut() {
                         asset.reload_textures_for_quality(ctx, quality);
@@ -68,7 +73,7 @@ impl CampaignNpcAssetCache {
                         ctx,
                         npc.kind.display_name(),
                         &[npc.kind.mdl_rel_path()],
-                        &[npc.kind.anm_rel_path()],
+                        &[npc.anm_rel_path],
                         quality,
                     );
                     if loaded.is_some() {
@@ -76,7 +81,7 @@ impl CampaignNpcAssetCache {
                             "[Campaign NPC] Loaded {} ({} + {}) at {:?} yaw={:.3} anim={:#06x}",
                             npc.kind.display_name(),
                             npc.kind.mdl_rel_path(),
-                            npc.kind.anm_rel_path(),
+                            npc.anm_rel_path,
                             npc.position_mm,
                             npc.yaw_rad,
                             npc.anim_id,
@@ -86,6 +91,12 @@ impl CampaignNpcAssetCache {
                 }
             }
         }
+    }
+
+    /// Resets per-NPC animation clocks to frame 0 of their active clip (`shCharacterHumanAGLAnimeSetP`
+    /// re-invoked at `sh2pc.exe` `0x005a07d9`, `0x0059f516`, `0x0059f636` on cutscene exit).
+    pub fn reset_anim_clocks(&mut self) {
+        self.anim_clocks.clear();
     }
 
     /// Reloads active NPC textures when `WorldTextureQuality` changes in Options (`SH2-181`).
@@ -124,7 +135,7 @@ impl CampaignNpcAssetCache {
             }
             let elapsed_secs = clock.1;
 
-            let Some(Some(asset)) = self.assets.get_mut(&npc.kind) else {
+            let Some(Some(asset)) = self.assets.get_mut(&(npc.kind, npc.anm_rel_path)) else {
                 continue;
             };
             let frame_count = asset.anm.frames.len();
@@ -175,7 +186,7 @@ impl CampaignNpcAssetCache {
     /// Collects skinned GPU draw items for all currently active campaign NPCs.
     pub fn collect_draw_items<'a>(&'a self, out: &mut Vec<sh2_renderer::SkeletalDrawItem<'a>>) {
         for npc in &self.active_npcs {
-            if let Some(Some(asset)) = self.assets.get(&npc.kind) {
+            if let Some(Some(asset)) = self.assets.get(&(npc.kind, npc.anm_rel_path)) {
                 if !asset.skin_scratch.is_empty() {
                     out.push((
                         &asset.gpu_mesh,

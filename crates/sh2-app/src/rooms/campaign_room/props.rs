@@ -39,12 +39,15 @@ impl CampaignStagePropCache {
     /// Synchronizes active stage props from `sh2-core`, lazy-loading any newly required `.mdl`
     /// asset and evicting unused props when leaving a stage or after a flag hides a prop
     /// (e.g. picking up the NG+ chainsaw `0x0746` sets `flag(38)`).
+    ///
+    /// Returns `true` iff at least one `Entry::Vacant` synchronously loaded a prop `.mdl` asset
+    /// from disk so the caller can reset `last_frame` (`shSetDFZero`, `SLUS_202.28` `0x00220220`).
     pub fn sync_active_props(
         &mut self,
         ctx: &RenderContext,
         spawns: &[CampaignStagePropSpawn],
         quality: WorldTextureQuality,
-    ) {
+    ) -> bool {
         if self.active_props != spawns {
             self.active_props.clear();
             self.active_props.extend_from_slice(spawns);
@@ -57,6 +60,7 @@ impl CampaignStagePropCache {
                 .any(|p| p.kind == kind && p.instance_id == instance_id)
         });
 
+        let mut loaded_any = false;
         for prop in &self.active_props {
             let key = (prop.kind, prop.instance_id);
             match self.assets.entry(key) {
@@ -74,6 +78,7 @@ impl CampaignStagePropCache {
                         quality,
                     );
                     if loaded.is_some() {
+                        loaded_any = true;
                         tracing::info!(
                             "[Campaign Prop] Loaded kind={:#06x} id={} ({}) at {:?} rot={:?}",
                             prop.kind,
@@ -87,6 +92,12 @@ impl CampaignStagePropCache {
                 }
             }
         }
+        loaded_any
+    }
+
+    #[cfg(test)]
+    pub(crate) fn resident_asset_count(&self) -> usize {
+        self.assets.len()
     }
 
     /// Reloads active stage-prop textures when `WorldTextureQuality` changes in Options (`SH2-181`).

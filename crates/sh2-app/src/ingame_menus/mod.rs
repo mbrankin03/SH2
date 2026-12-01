@@ -53,6 +53,9 @@ pub(crate) struct InGameMenuState {
     pub map_viewer: PaperMapViewer,
     /// Collected Memo list & multi-page reader (`memo.c`).
     pub memo_reader: MemoReader,
+    /// True when the Memo Reader was opened via the Inventory `MEMO` button (so closing it
+    /// returns to Inventory rather than directly to [`CampaignPhase::ActiveGameplay`]).
+    pub memo_opened_from_inventory: bool,
     /// Held directional keys `[Up, Down, Left, Right]` for continuous `307.2/384.0` px/s map panning.
     pub held_map_pan: [bool; 4],
     /// True when Options was opened via the Inventory `OPTION` corner button.
@@ -112,6 +115,7 @@ impl InGameMenuState {
         self.inventory.close();
         self.map_viewer.close();
         self.memo_reader.close();
+        self.memo_opened_from_inventory = false;
         self.held_map_pan = [false; 4];
         self.options_from_inventory = false;
         self.options_closing_to_inventory = false;
@@ -246,6 +250,8 @@ pub(crate) fn open_map_direct(state: &mut AppState, from_inventory: bool) {
                     .ingame_menus
                     .inventory
                     .show_toast("It's too dark to read the map here.");
+            } else if let Some(ref mut orch) = state.campaign_orchestrator {
+                restore_gameplay_phase_on_map_reject(orch);
             }
             tracing::info!("Map blocked (EventExecChizuFail): too dark without flashlight.");
         }
@@ -268,6 +274,8 @@ pub(crate) fn open_map_direct(state: &mut AppState, from_inventory: bool) {
                         .ingame_menus
                         .inventory
                         .show_toast("You don't have a map for this area.");
+                } else if let Some(ref mut orch) = state.campaign_orchestrator {
+                    restore_gameplay_phase_on_map_reject(orch);
                 }
             }
         }
@@ -303,8 +311,62 @@ fn open_map_sheet(
     play_map_paper_sfx(state);
 }
 
-pub(crate) fn open_memo_reader(state: &mut AppState) {
+/// Restores [`CampaignPhase::ActiveGameplay`] when a direct Paper Map open request is rejected
+/// (`MapReadCheck::TooDark` / `MapReadCheck::NoMapOwned`), without starting a fade since no map
+/// overlay was actually opened (`SLUS_202.28` `ChizuMain` `0x001c6b90` / `EventExecChizuFail`).
+pub(crate) fn restore_gameplay_phase_on_map_reject(
+    orch: &mut sh2_core::campaign::CampaignOrchestrator,
+) {
+    if matches!(
+        orch.phase,
+        sh2_core::campaign::CampaignPhase::OverlayMenu(sh2_core::campaign::OverlayMenuKind::Map)
+    ) {
+        orch.phase = sh2_core::campaign::CampaignPhase::ActiveGameplay;
+    }
+}
+
+/// Restores [`CampaignPhase::ActiveGameplay`] and starts the return-to-gameplay fade-in when
+/// closing the Paper Map directly back to gameplay (not returning to Inventory), matching
+/// `SLUS_202.28` `ChizuMain` `case 9` (`0x001c6b90`, `Event/chizu.c:150-161`) and retail
+/// `sh2pc.exe` `FUN_0049e2e0` `case 10` (`0x0049e2e0`).
+pub(crate) fn restore_gameplay_phase_on_map_close(
+    orch: &mut sh2_core::campaign::CampaignOrchestrator,
+) {
+    if matches!(
+        orch.phase,
+        sh2_core::campaign::CampaignPhase::OverlayMenu(sh2_core::campaign::OverlayMenuKind::Map)
+    ) {
+        orch.phase = sh2_core::campaign::CampaignPhase::ActiveGameplay;
+    }
+    // `gamemain.c:448` (`ScreenEffectFadeStart(0x3f99999a, 4)`): fade gameplay back in
+    orch.fade.start_fade_in(
+        sh2_core::campaign::PS2_DEFAULT_FADE_SPEED,
+        orch.delayed_fade_in_fix,
+    );
+}
+
+/// Restores [`CampaignPhase::ActiveGameplay`] and starts the return-to-gameplay fade-in when
+/// closing a directly-opened Memo Reader (not returning to Inventory), mirroring
+/// [`restore_gameplay_phase_on_map_close`] (`SLUS_202.28` `Event/memo.c` / `gamemain.c:448`).
+pub(crate) fn restore_gameplay_phase_on_memo_close(
+    orch: &mut sh2_core::campaign::CampaignOrchestrator,
+) {
+    if matches!(
+        orch.phase,
+        sh2_core::campaign::CampaignPhase::OverlayMenu(sh2_core::campaign::OverlayMenuKind::Memo)
+    ) {
+        orch.phase = sh2_core::campaign::CampaignPhase::ActiveGameplay;
+    }
+    // `gamemain.c:448` (`ScreenEffectFadeStart(0x3f99999a, 4)`): fade gameplay back in
+    orch.fade.start_fade_in(
+        sh2_core::campaign::PS2_DEFAULT_FADE_SPEED,
+        orch.delayed_fade_in_fix,
+    );
+}
+
+pub(crate) fn open_memo_reader(state: &mut AppState, from_inventory: bool) {
     state.ingame_menus.inventory.close();
+    state.ingame_menus.memo_opened_from_inventory = from_inventory;
     ensure_memo_assets_loaded(state, DEFAULT_MEMO_BACKDROP_TEX, None);
     state
         .ingame_menus
@@ -363,11 +425,7 @@ pub(crate) fn handle_key_input(state: &mut AppState, key_code: KeyCode, pressed:
                             .inventory
                             .open(&state.sim_core.scenario.inventory_mgr);
                     } else if let Some(ref mut orch) = state.campaign_orchestrator {
-                        // `gamemain.c:448` (`ScreenEffectFadeStart(0x3f99999a, 4)`): fade gameplay back in
-                        orch.fade.start_fade_in(
-                            sh2_core::campaign::PS2_DEFAULT_FADE_SPEED,
-                            orch.delayed_fade_in_fix,
-                        );
+                        restore_gameplay_phase_on_map_close(orch);
                     }
                 }
                 PaperMapAction::None => {}
@@ -390,10 +448,16 @@ pub(crate) fn handle_key_input(state: &mut AppState, key_code: KeyCode, pressed:
                     layer_path,
                 } => ensure_memo_assets_loaded(state, backdrop_path, layer_path),
                 MemoAction::Close => {
-                    state
-                        .ingame_menus
-                        .inventory
-                        .open(&state.sim_core.scenario.inventory_mgr);
+                    let return_to_inv = state.ingame_menus.memo_opened_from_inventory;
+                    state.ingame_menus.memo_opened_from_inventory = false;
+                    if return_to_inv {
+                        state
+                            .ingame_menus
+                            .inventory
+                            .open(&state.sim_core.scenario.inventory_mgr);
+                    } else if let Some(ref mut orch) = state.campaign_orchestrator {
+                        restore_gameplay_phase_on_memo_close(orch);
+                    }
                 }
                 MemoAction::None => {}
             }

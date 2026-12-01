@@ -128,6 +128,10 @@ pub struct CombatController {
     pub anim_ended: bool,
     /// Active attack specification being executed.
     pub active_attack: Option<AttackSpec>,
+    /// Monotonic counter incremented on every new attack start (`shBattleAttackHitCheckInit`
+    /// `0x00123370`, `PlayerCheckAttack` `0x0021c920` L402) so chained `Shot -> Shot` and
+    /// `Swing -> Swing` combos always reset hit registration cleanly.
+    pub attack_sequence: u32,
     /// Whether the active attack was a heavy strike.
     pub is_heavy_attack: bool,
     /// Whether attack button is currently being charged for tap vs hold choice.
@@ -246,6 +250,7 @@ impl CombatController {
             anim_speed: 2048.0,
             anim_ended: false,
             active_attack: None,
+            attack_sequence: 0,
             is_heavy_attack: false,
             charge_timer: -1.0,
             charge_is_stomp: false,
@@ -1270,6 +1275,7 @@ impl CombatController {
             return;
         }
         self.mode = CombatMode::Swing;
+        self.attack_sequence = self.attack_sequence.wrapping_add(1);
         self.anim_frame = 0.0;
         self.anim_ended = false;
         self.combo_requested = false;
@@ -1282,6 +1288,7 @@ impl CombatController {
     fn start_stomp(&mut self, is_stomp: bool) {
         let kick_idx = self.weapon.kick_type();
         self.mode = CombatMode::Stomp;
+        self.attack_sequence = self.attack_sequence.wrapping_add(1);
         self.anim_frame = 0.0;
         self.anim_ended = false;
         self.combo_requested = false;
@@ -1305,6 +1312,7 @@ impl CombatController {
         difficulty: u8,
     ) {
         self.mode = CombatMode::Swing;
+        self.attack_sequence = self.attack_sequence.wrapping_add(1);
         self.anim_frame = 0.0;
         self.anim_ended = false;
         self.combo_requested = false;
@@ -1393,6 +1401,7 @@ impl CombatController {
 
     fn start_hyper_spray(&mut self, is_sustained: bool) {
         self.mode = CombatMode::Shot;
+        self.attack_sequence = self.attack_sequence.wrapping_add(1);
         self.anim_frame = 0.0;
         self.anim_ended = false;
         self.combo_requested = false;
@@ -1419,6 +1428,7 @@ impl CombatController {
         }
 
         self.mode = CombatMode::Shot;
+        self.attack_sequence = self.attack_sequence.wrapping_add(1);
         self.anim_frame = 0.0;
         self.anim_ended = false;
         self.combo_requested = false;

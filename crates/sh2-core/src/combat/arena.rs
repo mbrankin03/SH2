@@ -48,6 +48,10 @@ pub struct CombatArena {
     pub player_position: Vec3,
     pub player_yaw: f32,
     pub attack_hit_registered: bool,
+    /// Last `CombatController::attack_sequence` observed by [`Self::step_active_attack_hits`]
+    /// so chained `Shot -> Shot` and `Swing -> Swing` attacks reset hit registration cleanly
+    /// (`shBattleAttackHitCheckInit` `0x00123370`).
+    last_attack_sequence: u32,
     /// Last 30 Hz animation frame evaluated for multi-hit attacks (Great Knife, Chainsaw, Cleaver).
     pub last_multi_hit_frame: Option<u8>,
     /// Previous frame melee weapon tip in world mm (`chara + 0x150` / `sh2pc +0x128` in `0x00121370`).
@@ -154,6 +158,7 @@ impl CombatArena {
             player_position: Vec3::ZERO,
             player_yaw: 0.0,
             attack_hit_registered: false,
+            last_attack_sequence: 0,
             last_multi_hit_frame: None,
             prev_blade_tip: None,
             player_bone_pose: PlayerCombatBonePose::default(),
@@ -780,6 +785,15 @@ impl CombatArena {
             return;
         };
 
+        // Reset per-attack hit state whenever a new chained attack begins (`Shot -> Shot` rapid
+        // Handgun fire or `Swing -> Swing` melee combo) (`shBattleAttackHitCheckInit` `0x00123370`).
+        if self.last_attack_sequence != self.player.attack_sequence {
+            self.last_attack_sequence = self.player.attack_sequence;
+            self.attack_hit_registered = false;
+            self.last_multi_hit_frame = None;
+            self.prev_blade_tip = None;
+        }
+
         let hit_frame = self.player.anim_frame as u8;
         let in_window = hit_frame >= atk.first_hit_frame && hit_frame <= atk.last_hit_frame;
 
@@ -990,13 +1004,41 @@ impl CombatArena {
         collision: Option<&CollisionWorld>,
     ) {
         let aim_dir = self.effective_aim_dir();
-        let (muzzle, ray_base_dir) = james_weapon_end_ray(
+        let (muzzle, mut ray_base_dir) = james_weapon_end_ray(
             self.player.weapon,
             &self.player_bone_pose,
             self.player_position,
             aim_dir,
             self.aim_dir_override.is_some(),
         );
+        // Classic PS2 auto-aim vertical pitch (`PlayerCheckUpperAngle`, `Chacter/m3_play.c`):
+        // when locked onto a living target in non-free-aim mode, pitch the firearm/spray ray
+        // vertically toward the target's hitbox vertical midpoint (so downed/crawling enemies
+        // are hit cleanly instead of shooting over them) while preserving horizontal barrel yaw.
+        if !self.free_aim_mode && self.aim_dir_override.is_none() {
+            if let Some(target_idx) = self.locked_target_idx {
+                if let Some(target) = self.ai.enemies.get(target_idx) {
+                    if !target.is_dead() {
+                        let hb = target.hitbox();
+                        let target_y = 0.5 * (hb.top_y + hb.bottom_y);
+                        let horiz_dist = (hb.center_x - muzzle.x)
+                            .hypot(hb.center_z - muzzle.z)
+                            .max(1.0);
+                        let dy = target_y - muzzle.y;
+                        let horiz_len = ray_base_dir.x.hypot(ray_base_dir.z);
+                        if horiz_len > 1e-4 {
+                            let hx = ray_base_dir.x / horiz_len;
+                            let hz = ray_base_dir.z / horiz_len;
+                            let pitched = Vec3::new(hx * horiz_dist, dy, hz * horiz_dist);
+                            let n = pitched.normalize_or_zero();
+                            if n.length_squared() > 1e-6 {
+                                ray_base_dir = n;
+                            }
+                        }
+                    }
+                }
+            }
+        }
         let dir_xz = [ray_base_dir.x, ray_base_dir.z];
 
         match atk.dispatch_kind() {

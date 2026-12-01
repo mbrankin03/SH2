@@ -784,4 +784,61 @@ mod tests {
         assert!(is_continuous_weapon_sfx(SE_HYPER_SPRAY_SHOT));
         assert!(!is_continuous_weapon_sfx(SE_HANDGUN_SHOT));
     }
+
+    #[test]
+    fn test_chained_handgun_shots_reset_hit_and_pitch_aims_at_downed_enemy() {
+        let dt = 1.0 / 60.0;
+
+        // 1. Chained rapid-fire Handgun (`ID 1` -> `ID 2` -> `ID 2` without leaving `CombatMode::Shot`):
+        //    every chained shot must reset `attack_hit_registered` and damage the enemy.
+        let mut arena = CombatArena::new();
+        arena.player.equip_weapon(WeaponGrip::Handgun);
+        arena.player.mode = CombatMode::Ready;
+        arena.player_position = Vec3::ZERO;
+        arena.player_yaw = 0.0;
+        arena.ai.enemies[0].snap_pose(Vec3::new(0.0, 0.0, 2000.0), std::f32::consts::PI);
+        let initial_hp = arena.ai.enemies[0].controller.health();
+
+        // Fire Shot 1 (`ID 1`), then press fire periodically to hit the `24..=27` / `11..=14`
+        // combo windows and chain Shot 2 & Shot 3 directly in `CombatMode::Shot`.
+        arena.tick_isolated(true, true, true, dt, 0);
+        for tick in 0..200 {
+            let press = tick > 15 && tick % 5 == 0;
+            arena.tick_isolated(true, press, true, dt, 0);
+            if arena.player.loaded_ammo() <= 7 {
+                break;
+            }
+        }
+        let shots_fired = 10 - arena.player.loaded_ammo();
+        assert!(
+            shots_fired >= 2,
+            "expected at least 2 chained handgun shots, got {shots_fired}"
+        );
+        let total_dmg = initial_hp - arena.ai.enemies[0].controller.health();
+        assert!(
+            total_dmg >= 199.0,
+            "chained Handgun shots must all land (expected >= 200 dmg across {shots_fired} shots, got {total_dmg})"
+        );
+
+        // 2. Classic PS2 Rail vertical pitch aiming: standing James (`muzzle.y = -1100`) must hit
+        //    a downed Lying Figure (`top_y = -400..0`) at Z = 2000 mm when locked on.
+        let mut arena2 = CombatArena::new();
+        arena2.free_aim_mode = false;
+        arena2.player.equip_weapon(WeaponGrip::Handgun);
+        arena2.player.mode = CombatMode::Ready;
+        arena2.player_position = Vec3::ZERO;
+        arena2.player_yaw = 0.0;
+        arena2.ai.enemies[0].snap_pose(Vec3::new(0.0, 0.0, 2000.0), 0.0);
+        arena2.ai.enemies[0].force_downed(10.0);
+        let downed_hp_before = arena2.ai.enemies[0].controller.health();
+
+        arena2.tick_isolated(true, true, true, dt, 0);
+        for _ in 0..45 {
+            arena2.tick_isolated(true, false, false, dt, 0);
+        }
+        assert!(
+            arena2.ai.enemies[0].controller.health() < downed_hp_before,
+            "locked-on Handgun shot must pitch downward to hit downed enemy (hp stayed at {downed_hp_before})"
+        );
+    }
 }

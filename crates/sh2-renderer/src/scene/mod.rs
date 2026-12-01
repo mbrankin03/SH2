@@ -301,6 +301,11 @@ impl RenderContext {
             shadow_before_character,
         );
 
+        // 1.2. Dedicated Water Surface Pass when depth-fog compute pass is disabled (`SH2-104`).
+        if !self.config.enable_fog {
+            self.encode_water_surface_pass(encoder, &self.hdr_color_texture, &self.hdr_color_view);
+        }
+
         // 1.5. PS2 / SH2:EE Two-Pass Stencil Shadow Volume + 4-Pass Soft Blur (`0x001767e0`, `0x00175f90`)
         if stencil_active {
             if self

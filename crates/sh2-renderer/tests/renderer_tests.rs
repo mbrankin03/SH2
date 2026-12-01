@@ -11,6 +11,7 @@ mod renderer_suite {
     mod render_tests;
     mod sh2_100_fx_test;
     mod sh2_101_mirror_test;
+    mod sh2_104_water_enhancement_test;
     mod sh2_106_glb_render_test;
     mod sh2_119_rain_glass_flare_test;
     mod sh2_120_maria_hair_test;

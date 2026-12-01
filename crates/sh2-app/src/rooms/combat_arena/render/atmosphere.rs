@@ -495,12 +495,34 @@ pub(crate) fn update_atmosphere_fog_uniforms(state: &mut AppState, alpha: f32) {
             .map_or(sh2_core::effects::FOREST_WATER_DEFAULT_SPOTLIGHT_RGB, |e| {
                 e.flashlight_color
             });
-        let enable_reflections = state
-            .menu_ctrl
-            .options_menu
-            .draft_config
-            .video
-            .enable_water_reflections;
+        let video_cfg = &state.menu_ctrl.options_menu.draft_config.video;
+        let water_quality = video_cfg.water_quality;
+        let enable_reflections = video_cfg.enable_water_reflections;
+        let timer_ms = (state.fog_uniforms.time as f64 * 1000.0) as i64;
+        let profile =
+            sh2_core::effects::water_room_profile(sh2_core::effects::ROOM_FOREST_CEMETERY, 0);
+        let (dudv_scale, dudv_spec_scale, spec_mult, spec_uv_mult, shore_mm) = match profile {
+            Some(p) => (
+                p.dudv_scale,
+                p.dudv_spec_scale,
+                p.spec_mult,
+                p.spec_uv_mult,
+                p.shoreline_depth_mm,
+            ),
+            None => (
+                0.005,
+                0.04,
+                0.1,
+                0.85,
+                sh2_core::effects::WATER_SHORELINE_DEPTH_EXTERIOR_MM,
+            ),
+        };
+        let base_uv_off = sh2_core::effects::water_base_uv_offset(
+            sh2_core::effects::ROOM_FOREST_CEMETERY,
+            0,
+            timer_ms,
+            [0.0, 0.0],
+        );
         let uniforms = sh2_renderer::water::ForestWaterUniforms {
             light_rgba: [
                 spotlight_rgb[0] * sh2_core::effects::FOREST_WATER_LIGHT_BASE_RGB[0],
@@ -523,6 +545,19 @@ pub(crate) fn update_atmosphere_fog_uniforms(state: &mut AppState, alpha: f32) {
                 effective_fog.fog_far,
                 if enable_reflections { 1.0 } else { 0.0 },
                 0.75,
+            ],
+            enhance_params: [
+                water_quality.shader_mode(),
+                sh2_core::effects::water_dudv_uv_addition(timer_ms),
+                dudv_scale,
+                dudv_spec_scale,
+            ],
+            caustics_and_shore: [spec_mult, spec_uv_mult, shore_mm, 0.0],
+            base_uv_offset: [
+                base_uv_off[0],
+                base_uv_off[1],
+                sh2_core::effects::WATER_WORLD_SCALE,
+                0.0,
             ],
             ..sh2_renderer::water::ForestWaterUniforms::default()
         };

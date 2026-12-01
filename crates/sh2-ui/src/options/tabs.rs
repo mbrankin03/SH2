@@ -10,7 +10,7 @@ impl OptionsMenu {
     pub fn item_count(&self) -> usize {
         match self.active_tab {
             OptionsTab::Root => 11,
-            OptionsTab::Video => 22,
+            OptionsTab::Video => 23,
             OptionsTab::Audio => {
                 if self.audio_pack_status.both_detected() {
                     12
@@ -242,7 +242,8 @@ impl OptionsMenu {
                 Cow::Borrowed(v.cutaway_aspect_mode.label()),
             )),
             20 => Some(("FMV Cutscene Source", Cow::Borrowed(v.fmv_source.label()))),
-            21 => Some((
+            21 => Some(("Water Quality", Cow::Borrowed(v.water_quality.label()))),
+            22 => Some((
                 "Rain Particles",
                 Cow::Borrowed(if v.enable_enhanced_rain {
                     "Enhanced (SH2:EE Teardrops)"
@@ -787,7 +788,14 @@ impl OptionsMenu {
                     v.fmv_source.prev()
                 };
             }
-            21 => v.enable_enhanced_rain = !v.enable_enhanced_rain,
+            21 => {
+                v.water_quality = if forward {
+                    v.water_quality.next()
+                } else {
+                    v.water_quality.prev()
+                };
+            }
+            22 => v.enable_enhanced_rain = !v.enable_enhanced_rain,
             _ => return Some(OptionsSoundCue::None),
         }
         None

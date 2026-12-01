@@ -28,8 +28,8 @@ pub use game::{
 pub use mods::{ModEntryConfig, ModsConfig};
 pub use video::{
     CutawayQuality, FmvCutsceneSource, FogQuality, FrameRateCap, InternalResolution,
-    LightingProfile, OutdoorStreamingMode, ShadowQualityMode, VideoOptions, WindowDisplayMode,
-    WorldTextureQuality,
+    LightingProfile, OutdoorStreamingMode, ShadowQualityMode, VideoOptions, WaterQualityMode,
+    WindowDisplayMode, WorldTextureQuality,
 };
 
 /// Complete game configuration structure.
@@ -60,6 +60,7 @@ impl AppConfig {
                 self.video.lighting_profile = LightingProfile::Ps2Authentic;
                 self.video.outdoor_streaming_mode = OutdoorStreamingMode::ClassicPs2LoadBg2x2;
                 self.video.aces_tonemapping = false;
+                self.video.water_quality = WaterQualityMode::ClassicPs2;
                 self.video.enable_water_reflections = false;
                 self.video.enable_oar_ripples = false;
                 self.video.enable_fire_heat_haze = false;
@@ -102,6 +103,7 @@ impl AppConfig {
                 self.video.lighting_profile = LightingProfile::EnhancedEdition;
                 self.video.outdoor_streaming_mode = OutdoorStreamingMode::ClassicPs2LoadBg2x2;
                 self.video.aces_tonemapping = false;
+                self.video.water_quality = WaterQualityMode::EnhancedEdition;
                 self.video.enable_water_reflections = false;
                 self.video.enable_oar_ripples = false;
                 self.video.enable_fire_heat_haze = false;
@@ -143,6 +145,7 @@ impl AppConfig {
                 self.video.lighting_profile = LightingProfile::NativeEnhanced;
                 self.video.outdoor_streaming_mode = OutdoorStreamingMode::NativeWholeTown;
                 self.video.aces_tonemapping = true;
+                self.video.water_quality = WaterQualityMode::NativeEnhanced;
                 self.video.enable_water_reflections = true;
                 self.video.enable_oar_ripples = true;
                 self.video.enable_fire_heat_haze = true;
@@ -190,6 +193,7 @@ impl AppConfig {
             && self.video.lighting_profile == LightingProfile::Ps2Authentic
             && self.video.outdoor_streaming_mode == OutdoorStreamingMode::ClassicPs2LoadBg2x2
             && !self.video.aces_tonemapping
+            && self.video.water_quality == WaterQualityMode::ClassicPs2
             && !self.video.enable_water_reflections
             && !self.video.enable_oar_ripples
             && !self.video.enable_fire_heat_haze
@@ -227,6 +231,7 @@ impl AppConfig {
             && self.video.lighting_profile == LightingProfile::EnhancedEdition
             && self.video.outdoor_streaming_mode == OutdoorStreamingMode::ClassicPs2LoadBg2x2
             && !self.video.aces_tonemapping
+            && self.video.water_quality == WaterQualityMode::EnhancedEdition
             && !self.video.enable_water_reflections
             && !self.video.enable_oar_ripples
             && !self.video.enable_fire_heat_haze
@@ -264,6 +269,7 @@ impl AppConfig {
             && self.video.lighting_profile == LightingProfile::NativeEnhanced
             && self.video.outdoor_streaming_mode == OutdoorStreamingMode::NativeWholeTown
             && self.video.aces_tonemapping
+            && self.video.water_quality == WaterQualityMode::NativeEnhanced
             && self.video.enable_water_reflections
             && self.video.enable_oar_ripples
             && self.video.enable_fire_heat_haze

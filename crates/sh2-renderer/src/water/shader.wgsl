@@ -1,14 +1,19 @@
-// Toluca Lake water surface shader (`SH2-80`).
+// Toluca Lake water surface shader (`SH2-80`, `SH2-104`).
 //
 // Strictly separated modes:
-// - `enable_water_reflections == 0.0` & `enable_oar_ripples == 0.0` (Strict 1:1 Vanilla PS2):
-//   Uses `WaterGridSim` (`hh_class_water_00.c` `Object_Motion_00` `0x0025ba70`, 48x48 grid @ 500 mm)
-//   finite-difference heights & normals + `Specular_Calculator` (`0x0025bb80`, cos_cutoff = 0.939692) + fog.
-// - `enable_water_reflections > 0.5` / `enable_oar_ripples > 0.5` (Native-Upgrade):
-//   Samples planar `reflection_tex` perturbed by `WaterGridSim` + oar ripple normals and Fresnel blend.
+// - `enhance_params.x == 0.0` (`ClassicPs2`), `enable_water_reflections == 0.0`, `enable_oar_ripples == 0.0`:
+//   Strict 1:1 Vanilla PS2 `WaterGridSim` (`hh_class_water_00.c` `Object_Motion_00` `0x0025ba70`,
+//   48x48 grid @ 500 mm) finite-difference heights & normals + `Specular_Calculator` (`0x0025bb80`,
+//   cos_cutoff = 0.939692) + fog.
+// - `enhance_params.x >= 0.5` (`EnhancedEdition`):
+//   SH2:EE `WaterEnhancement.cpp` DuDv screen refraction + scrolling caustics (`dudv_scale = 0.005`,
+//   `spec_mult = 0.07`, `spec_uv_mult = 1.0`, `kWorldScale = 1/3000`).
+// - `enhance_params.x >= 1.5` (`NativeEnhanced`):
+//   SH2:EE DuDv + caustics + native depth-buffer shoreline blending (`400.0` mm) + planar reflections / oar ripples.
 
 struct WaterUniforms {
     view_proj: mat4x4<f32>,
+    inv_proj: mat4x4<f32>,
     cam_pos: vec4<f32>,
     light_dir: vec4<f32>,
     water_tint: vec4<f32>,
@@ -17,6 +22,12 @@ struct WaterUniforms {
     params: vec4<f32>,
     /// x = fog_start, y = fog_end, z = reflection_strength, w = specular_strength
     fog_and_spec: vec4<f32>,
+    /// x = water_quality_mode (0/1/2), y = dudv_uv_add, z = dudv_scale (`0.005`), w = dudv_spec_scale (`0.04`)
+    enhance_params: vec4<f32>,
+    /// x = spec_mult (`0.07`), y = spec_uv_mult (`1.0`), z = shoreline_depth_mm (`400.0`), w = unused
+    caustics_and_shore: vec4<f32>,
+    /// xy = `GetBaseUVOffset`, z = `kWorldScale` (`1.0/3000.0`), w = unused
+    base_uv_offset: vec4<f32>,
 };
 
 struct OarRipple {
@@ -35,6 +46,11 @@ struct RippleBuffer {
 @group(0) @binding(2) var reflection_tex: texture_2d<f32>;
 @group(0) @binding(3) var reflection_samp: sampler;
 @group(0) @binding(4) var<storage, read> grid_heights: array<f32, 2304>;
+@group(0) @binding(5) var refraction_tex: texture_2d<f32>;
+@group(0) @binding(6) var dudv_tex: texture_2d<f32>;
+@group(0) @binding(7) var caustics_tex: texture_2d<f32>;
+@group(0) @binding(8) var depth_tex: texture_depth_2d;
+@group(0) @binding(9) var wrap_samp: sampler;
 
 struct VertexInput {
     @location(0) position: vec3<f32>,
@@ -46,12 +62,19 @@ struct VertexOutput {
     @builtin(position) clip_pos: vec4<f32>,
     @location(0) world_pos: vec3<f32>,
     @location(1) normal: vec3<f32>,
+    @location(2) clip_ndc: vec4<f32>,
+    @location(3) lake_uv: vec2<f32>,
 };
 
 fn sample_grid_height(gx: u32, gz: u32) -> f32 {
     let cx = min(gx, 47u);
     let cz = min(gz, 47u);
     return grid_heights[cx + cz * 48u];
+}
+
+fn linearize_view_z(ndc_xy: vec2<f32>, ndc_z: f32) -> f32 {
+    let vp = u_water.inv_proj * vec4<f32>(ndc_xy, ndc_z, 1.0);
+    return abs(vp.z / max(abs(vp.w), 1e-6));
 }
 
 @vertex
@@ -67,9 +90,12 @@ fn vs_main(in: VertexInput) -> VertexOutput {
 
     // `hh_class_water_00.c` `Object_Draw` (`0x0025bd00`): 500.0 mm grid spacing
     let world = vec3<f32>(in.position.x, u_water.params.x + h, in.position.z);
+    let clip = u_water.view_proj * vec4<f32>(world, 1.0);
     out.world_pos = world;
     out.normal = normalize(vec3<f32>(h_l - h_r, 1000.0, h_d - h_u));
-    out.clip_pos = u_water.view_proj * vec4<f32>(world, 1.0);
+    out.clip_pos = clip;
+    out.clip_ndc = clip;
+    out.lake_uv = world.xz * u_water.base_uv_offset.z + u_water.base_uv_offset.xy;
     return out;
 }
 
@@ -113,6 +139,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let dist = length(view_vec);
     let view_dir = normalize(view_vec);
     let light_dir = normalize(u_water.light_dir.xyz);
+    let mode = u_water.enhance_params.x;
 
     var normal = normalize(in.normal);
     if (u_water.params.w > 0.5) {
@@ -121,8 +148,45 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     }
 
     var color = u_water.water_tint.rgb;
+    var out_alpha = u_water.water_tint.a;
     let spec = ps2_specular(view_dir, light_dir, normal) * u_water.fog_and_spec.w;
     color = color + vec3<f32>(spec, spec, spec);
+
+    // SH2:EE `WaterEnhancement.cpp` DuDv refraction + scrolling caustics (`mode >= 1.0`).
+    if (mode >= 0.5 && abs(in.clip_ndc.w) > 1e-4) {
+        let ndc_xy = in.clip_ndc.xy / in.clip_ndc.w;
+        let screen_uv = vec2<f32>(ndc_xy.x * 0.5 + 0.5, 0.5 - ndc_xy.y * 0.5);
+
+        let dudv_uv = in.lake_uv + vec2<f32>(u_water.enhance_params.y, u_water.enhance_params.y);
+        let dudv_raw = textureSample(dudv_tex, wrap_samp, dudv_uv).rg;
+        let dudv_bx2 = dudv_raw * 2.0 - vec2<f32>(1.0, 1.0);
+        let dudv_offset = dudv_bx2 * u_water.enhance_params.z;
+
+        let refr_uv = clamp(screen_uv + dudv_offset, vec2<f32>(0.002, 0.002), vec2<f32>(0.998, 0.998));
+        let refr_rgb = textureSample(refraction_tex, reflection_samp, refr_uv).rgb;
+
+        let caustics_uv = in.lake_uv * u_water.caustics_and_shore.y + dudv_bx2 * u_water.enhance_params.w;
+        let caustics_rgb = textureSample(caustics_tex, wrap_samp, caustics_uv).rgb;
+
+        color = mix(refr_rgb, color, clamp(u_water.water_tint.a, 0.0, 1.0));
+        color = color + caustics_rgb * u_water.caustics_and_shore.x;
+        out_alpha = 1.0;
+
+        // NativeEnhanced (`mode >= 1.5`): depth-buffer shoreline blending (`400.0` mm exterior).
+        if (mode >= 1.5) {
+            let depth_dims = textureDimensions(depth_tex);
+            let px = clamp(
+                vec2<i32>(in.clip_pos.xy),
+                vec2<i32>(0, 0),
+                vec2<i32>(i32(depth_dims.x) - 1, i32(depth_dims.y) - 1),
+            );
+            let scene_ndc_z = textureLoad(depth_tex, px, 0);
+            let scene_lin_z = linearize_view_z(ndc_xy, scene_ndc_z);
+            let water_lin_z = linearize_view_z(ndc_xy, in.clip_pos.z);
+            let shore_depth = max(u_water.caustics_and_shore.z, 1.0);
+            out_alpha = smoothstep(0.0, shore_depth, max(scene_lin_z - water_lin_z, 0.0));
+        }
+    }
 
     if (u_water.params.z > 0.5) {
         let ndc = in.clip_pos.xy / vec2<f32>(textureDimensions(reflection_tex));
@@ -138,9 +202,6 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     }
 
     var final_rgb = color;
-    // Single-pass water distance fog (`scene/mod.rs` draws Toluca Lake water post-depth-fog when
-    // `enable_fog` is active, so inline fog never double-fogs with `FogComputePipeline`).
-    // Callers can also disable inline fog explicitly by setting `fog_color.a == 0.0` or `fog_end <= fog_start`.
     if (u_water.fog_color.a > 0.001 && u_water.fog_and_spec.y > u_water.fog_and_spec.x) {
         let fog_start = u_water.fog_and_spec.x;
         let fog_end = u_water.fog_and_spec.y;
@@ -148,5 +209,5 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
             * clamp(u_water.fog_color.a, 0.0, 1.0);
         final_rgb = mix(color, u_water.fog_color.rgb, fog_t);
     }
-    return vec4<f32>(final_rgb, u_water.water_tint.a);
+    return vec4<f32>(final_rgb, out_alpha);
 }

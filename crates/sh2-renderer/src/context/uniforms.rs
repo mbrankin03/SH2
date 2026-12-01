@@ -599,6 +599,7 @@ impl RenderContext {
     ) {
         if let Ok(cam) = self.last_camera_uniforms.lock() {
             uniforms.view_proj = cam.view_proj;
+            uniforms.inv_proj = cam.inv_proj;
             uniforms.cam_pos = cam.cam_pos;
         }
         uniforms.params[2] = if enable_reflections { 1.0 } else { 0.0 };
@@ -620,6 +621,52 @@ impl RenderContext {
     pub fn disable_forest_water(&self) {
         self.forest_water_enabled
             .store(false, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Enables and uploads Flooded Hotel Basement / indoor water uniforms (`HH_Class_Water_10..15`,
+    /// `SH2-104`), populating `view_proj`, `inv_proj`, and camera position from `last_camera_uniforms`.
+    pub fn update_indoor_water(&self, mut uniforms: crate::water::IndoorWaterUniforms) {
+        if let Ok(cam) = self.last_camera_uniforms.lock() {
+            uniforms.view_proj = cam.view_proj;
+            uniforms.inv_proj = cam.inv_proj;
+            uniforms.cam_pos_and_flash[0] = cam.cam_pos[0];
+            uniforms.cam_pos_and_flash[1] = cam.cam_pos[1];
+            uniforms.cam_pos_and_flash[2] = cam.cam_pos[2];
+        }
+        self.indoor_water_pipeline
+            .update_uniforms(&self.queue, &uniforms);
+        self.indoor_water_enabled
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Disables the Flooded Hotel Basement / indoor water pass.
+    pub fn disable_indoor_water(&self) {
+        self.indoor_water_enabled
+            .store(false, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Uploads a decoded retail `water02.tbn2` (or `water01.tbn2`) RGBA8 texture to the indoor water pipeline.
+    pub fn upload_indoor_water_base_texture(&mut self, width: u32, height: u32, rgba: &[u8]) {
+        self.indoor_water_pipeline.upload_base_texture(
+            &self.device,
+            &self.queue,
+            width,
+            height,
+            rgba,
+            &self.water_refraction_view,
+            &self.depth_view,
+            &self.water_utility_textures,
+        );
+    }
+
+    /// Rebuilds the indoor water GPU mesh for `spec` (`HH_Class_Water_10..15`).
+    pub fn set_indoor_water_room_mesh(
+        &mut self,
+        spec: &sh2_core::effects::IndoorWaterRoomSpec,
+        z_uv_stretch: f32,
+    ) {
+        self.indoor_water_pipeline
+            .set_room_mesh(&self.device, spec, z_uv_stretch);
     }
 
     /// Compiles a ModelFile into a GpuSkeletalMesh.

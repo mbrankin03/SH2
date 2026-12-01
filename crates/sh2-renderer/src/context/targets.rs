@@ -16,6 +16,7 @@ impl RenderContext {
         (wgpu::Texture, wgpu::TextureView),
         (wgpu::Texture, wgpu::TextureView),
         (wgpu::Texture, wgpu::TextureView),
+        (wgpu::Texture, wgpu::TextureView),
     ) {
         let extent = wgpu::Extent3d {
             width: width.max(1),
@@ -42,7 +43,9 @@ impl RenderContext {
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: Self::HDR_FORMAT,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
         let hdr_color_view = hdr_color_texture.create_view(&wgpu::TextureViewDescriptor::default());
@@ -56,7 +59,8 @@ impl RenderContext {
             format: Self::HDR_FORMAT,
             usage: wgpu::TextureUsages::STORAGE_BINDING
                 | wgpu::TextureUsages::TEXTURE_BINDING
-                | wgpu::TextureUsages::RENDER_ATTACHMENT,
+                | wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
         let fog_color_view = fog_color_texture.create_view(&wgpu::TextureViewDescriptor::default());
@@ -90,12 +94,26 @@ impl RenderContext {
         let prev_frame_view =
             prev_frame_texture.create_view(&wgpu::TextureViewDescriptor::default());
 
+        let water_refraction_texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("SH2:EE Water DuDv Refraction Scene Copy Texture"),
+            size: extent,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: Self::HDR_FORMAT,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let water_refraction_view =
+            water_refraction_texture.create_view(&wgpu::TextureViewDescriptor::default());
+
         (
             (depth_texture, depth_view),
             (hdr_color_texture, hdr_color_view),
             (fog_color_texture, fog_color_view),
             (ldr_output_texture, ldr_output_view),
             (prev_frame_texture, prev_frame_view),
+            (water_refraction_texture, water_refraction_view),
         )
     }
 
@@ -259,6 +277,7 @@ impl RenderContext {
             (fog_color_texture, fog_color_view),
             (ldr_output_texture, ldr_output_view),
             (prev_frame_texture, prev_frame_view),
+            (water_refraction_texture, water_refraction_view),
         ) = Self::create_offscreen_targets(&self.device, width, height);
 
         self.depth_texture = depth_texture;
@@ -271,6 +290,28 @@ impl RenderContext {
         self.ldr_output_view = ldr_output_view;
         self.prev_frame_texture = prev_frame_texture;
         self.prev_frame_view = prev_frame_view;
+        self.water_refraction_texture = water_refraction_texture;
+        self.water_refraction_view = water_refraction_view;
+
+        self.water_pipeline.rebuild_bind_group(
+            &self.device,
+            &self.water_refraction_view,
+            &self.depth_view,
+            &self.water_utility_textures,
+        );
+        self.forest_water_pipeline.rebuild_bind_group(
+            &self.device,
+            &self.water_pipeline.reflection_view,
+            &self.water_refraction_view,
+            &self.depth_view,
+            &self.water_utility_textures,
+        );
+        self.indoor_water_pipeline.rebuild_bind_group(
+            &self.device,
+            &self.water_refraction_view,
+            &self.depth_view,
+            &self.water_utility_textures,
+        );
 
         let stencil_depth_texture = self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("PS2 Stencil Shadow Depth24PlusStencil8 Texture"),

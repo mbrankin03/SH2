@@ -439,6 +439,82 @@ impl OutdoorStreamingMode {
     }
 }
 
+/// Water surface rendering quality mode (`SH2-104`).
+///
+/// Controls whether water surfaces use strict 1:1 Vanilla PS2 rendering, SH2:EE
+/// `WaterEnhancement.cpp` DuDv refraction + scrolling caustics + `HotelWater.cpp`
+/// flashlight-off overrides, or Native Enhanced depth-buffer shoreline blending.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum WaterQualityMode {
+    /// Strict 1:1 Vanilla PS2 water (untextured Gouraud pond/lake, `water02.tbn2` Hotel basement
+    /// with PS2 flashlight cone & `Specular_Calculator`, zero DuDv/caustics/shoreline alteration).
+    #[default]
+    ClassicPs2,
+    /// SH2:EE `WaterEnhancement.cpp` DuDv refraction + caustics + `HotelWater.cpp` flashlight-off
+    /// visibility/specular overrides.
+    EnhancedEdition,
+    /// SH2:EE DuDv + caustics + `HotelWater.cpp` + native depth-buffer shoreline blending
+    /// (`400.0` mm exterior / `150.0` mm indoor) and planar reflections / oar ripples.
+    NativeEnhanced,
+}
+
+impl WaterQualityMode {
+    /// User-facing label for the Video Options menu.
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::ClassicPs2 => "Classic PS2 (1:1 Original)",
+            Self::EnhancedEdition => "SH2:EE (DuDv + Caustics)",
+            Self::NativeEnhanced => "Native Enhanced (Shoreline)",
+        }
+    }
+
+    /// Returns `true` when SH2:EE DuDv refraction & scrolling caustics are active.
+    #[must_use]
+    pub const fn uses_dudv_refraction(self) -> bool {
+        matches!(self, Self::EnhancedEdition | Self::NativeEnhanced)
+    }
+
+    /// Returns `true` when `HotelWater.cpp` flashlight-off RGB/specular overrides are active.
+    #[must_use]
+    pub const fn uses_hotel_water_fixes(self) -> bool {
+        matches!(self, Self::EnhancedEdition | Self::NativeEnhanced)
+    }
+
+    /// Returns `true` when native depth-buffer shoreline alpha blending is active.
+    #[must_use]
+    pub const fn uses_shoreline_blending(self) -> bool {
+        matches!(self, Self::NativeEnhanced)
+    }
+
+    /// Returns the numeric shader mode (`0.0` = `ClassicPs2`, `1.0` = `EnhancedEdition`, `2.0` = `NativeEnhanced`).
+    #[must_use]
+    pub const fn shader_mode(self) -> f32 {
+        match self {
+            Self::ClassicPs2 => 0.0,
+            Self::EnhancedEdition => 1.0,
+            Self::NativeEnhanced => 2.0,
+        }
+    }
+
+    /// Cycles to the next water quality mode.
+    pub const fn next(self) -> Self {
+        match self {
+            Self::ClassicPs2 => Self::EnhancedEdition,
+            Self::EnhancedEdition => Self::NativeEnhanced,
+            Self::NativeEnhanced => Self::ClassicPs2,
+        }
+    }
+
+    /// Cycles to the previous water quality mode.
+    pub const fn prev(self) -> Self {
+        match self {
+            Self::ClassicPs2 => Self::NativeEnhanced,
+            Self::EnhancedEdition => Self::ClassicPs2,
+            Self::NativeEnhanced => Self::EnhancedEdition,
+        }
+    }
+}
+
 /// FMV cutscene video source preference (`SH2-90`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum FmvCutsceneSource {
@@ -524,6 +600,9 @@ pub struct VideoOptions {
     /// Modern ACES filmic tonemapping (`native-upgrade`, `SH2-136`). Disabled in strict 1:1 Vanilla PS2 mode.
     #[serde(default)]
     pub aces_tonemapping: bool,
+    /// Water surface quality mode (`ClassicPs2` / `EnhancedEdition` / `NativeEnhanced`, `SH2-104`).
+    #[serde(default)]
+    pub water_quality: WaterQualityMode,
     /// Real-time planar water reflections on Toluca Lake (`native-upgrade`, `SH2-80`). Disabled in strict 1:1 Vanilla PS2 mode.
     #[serde(default)]
     pub enable_water_reflections: bool,
@@ -573,6 +652,7 @@ impl Default for VideoOptions {
             lighting_profile: LightingProfile::default(),
             outdoor_streaming_mode: OutdoorStreamingMode::default(),
             aces_tonemapping: false,
+            water_quality: WaterQualityMode::default(),
             enable_water_reflections: false,
             enable_oar_ripples: false,
             enable_fire_heat_haze: false,

@@ -1033,7 +1033,7 @@ fn render_title_menu_overlay(
 
         state.present_inventory_overlay_in_viewport(encoder, surface_view, ui_vp, needs_redraw);
         let fade = state.menu_ctrl.title_sm.fade_alpha.clamp(0.0, 1.0);
-        if fade < 0.999 && phase != TitlePhase::TransitionToGame {
+        if fade < 0.999 && (phase != TitlePhase::TransitionToGame || is_new_game_fade_out) {
             let scrim_alpha = ((1.0 - fade) * 255.0).round() as u8;
             if scrim_alpha > 0 {
                 state.draw_fullscreen_dim_scrim(encoder, surface_view, scrim_alpha);

@@ -83,6 +83,116 @@ pub fn evaluate_pose_into(
     }
 }
 
+/// Zero-allocation split-body pose evaluation matching `SLUS_202.28`
+/// `shCharacterPlayingExecAnimeOne` (`0x0011e290`, `Chacter/m3_sc.c:926-935`) and
+/// `shCharacterAnimeReconstruct` (`0x00100b10`, `Chacter/anime.c:543-552`).
+///
+/// For each bone `i`:
+/// - Samples local rotation/translation from `lower_frame` when `is_lower_bone(i)` is `true`,
+///   or from `upper_frame` otherwise.
+/// - On dual-root skeletons (`parents[0] == 255 && parents[1] == 255`, e.g. `lll_jms.mdl` where
+///   bone `0` is the upper-body waist root and bone `1` is the lower-body pelvis root), bone `0`
+///   copies its translation `(tx, ty, tz)` from bone `1`'s resolved lower-body translation
+///   (`shCharacterAnimeReconstruct` `0x00100b10` `param_3 != 0`: `bone[0].trans = bone[1].trans`),
+///   preserving walk/strafe pelvis bobbing with zero waist disconnect.
+/// - Runs a single hierarchical forward-kinematics pass (`parent * local`) into `out_world`.
+pub fn evaluate_split_body_pose_into<F>(
+    parents: &[u8],
+    bind_locals: &[[[f32; 4]; 4]],
+    lower_frame: &AnimationFrame,
+    upper_frame: &AnimationFrame,
+    is_lower_bone: F,
+    out_world: &mut Vec<[[f32; 4]; 4]>,
+) where
+    F: Fn(usize) -> bool,
+{
+    let n = parents.len().min(bind_locals.len());
+    out_world.clear();
+    if out_world.capacity() < n {
+        out_world.reserve(n);
+    }
+
+    let dual_pelvis_root = n > 1 && parents[0] == 255 && parents[1] == 255;
+    let lower_pelvis_trans = if dual_pelvis_root {
+        lower_frame
+            .bones
+            .get(1)
+            .and_then(|b| b.as_ref())
+            .and_then(|b| b.translation)
+            .unwrap_or([
+                bind_locals[1][0][3],
+                bind_locals[1][1][3],
+                bind_locals[1][2][3],
+            ])
+    } else {
+        [0.0; 3]
+    };
+
+    for i in 0..n {
+        let mut loc = bind_locals[i];
+        let src_frame = if is_lower_bone(i) {
+            lower_frame
+        } else {
+            upper_frame
+        };
+        if let Some(Some(ref bone)) = src_frame.bones.get(i) {
+            if let Some(rot) = bone.rotation {
+                let rot_m = euler_to_matrix(rot);
+                // Assign upper-left 3x3 rotation
+                #[allow(clippy::needless_range_loop)]
+                for r in 0..3 {
+                    for c in 0..3 {
+                        loc[r][c] = rot_m[r][c];
+                    }
+                }
+            }
+            if let Some(trans) = bone.translation {
+                loc[0][3] = trans[0];
+                loc[1][3] = trans[1];
+                loc[2][3] = trans[2];
+            }
+        }
+        if i == 0 && dual_pelvis_root && !is_lower_bone(0) {
+            loc[0][3] = lower_pelvis_trans[0];
+            loc[1][3] = lower_pelvis_trans[1];
+            loc[2][3] = lower_pelvis_trans[2];
+        }
+
+        let p = parents[i];
+        if p == 255 || (p as usize) >= n {
+            out_world.push(loc);
+        } else {
+            let parent_m = out_world[p as usize];
+            out_world.push(mat4_mul(parent_m, loc));
+        }
+    }
+}
+
+/// Evaluates world/model-space transform matrices for a split-body pose combining lower-body
+/// locomotion and upper-body combat frames (`SLUS_202.28` `0x0011e290` / `0x00100b10`).
+pub fn evaluate_split_body_pose<F>(
+    parents: &[u8],
+    bind_locals: &[[[f32; 4]; 4]],
+    lower_frame: &AnimationFrame,
+    upper_frame: &AnimationFrame,
+    is_lower_bone: F,
+) -> Vec<[[f32; 4]; 4]>
+where
+    F: Fn(usize) -> bool,
+{
+    let n = parents.len().min(bind_locals.len());
+    let mut world = Vec::with_capacity(n);
+    evaluate_split_body_pose_into(
+        parents,
+        bind_locals,
+        lower_frame,
+        upper_frame,
+        is_lower_bone,
+        &mut world,
+    );
+    world
+}
+
 /// Computes final skinning matrices ($M_{skin} = M_{world} \cdot M_{initial}^{-1}$) for each bone.
 pub fn compute_skin_matrices(
     world_matrices: &[[[f32; 4]; 4]],

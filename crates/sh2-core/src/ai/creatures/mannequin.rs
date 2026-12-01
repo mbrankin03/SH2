@@ -14,7 +14,10 @@
 //! - Walk root motion: 19.2 units per frame (`0x893070` anime 1, 30 fps = 576 units/s).
 //! - Normal health: 490 HP (70% of Lying Figure).
 
-use crate::ai::creatures::anim::CreatureAnimationController;
+use crate::ai::creatures::anim::{
+    CreatureAnimStateKind, CreatureAnimationController, MannequinAnimClips,
+};
+use crate::ai::creatures::reaction_tables::mkn_clip_for_slot;
 use crate::ai::creatures::{apply_stage_hp_multipliers, CreatureStats, EnemySpecies, StagePlace};
 use crate::ai::pathfinding::{
     check_path_ray_with_source, EnemyPathState, PathEnemyType, RoomForbiddenAreas,
@@ -36,6 +39,17 @@ pub const MKN_ATTACK_PROBABILITY: [f32; 4] = [0.02, 0.5, 0.8, 0.9];
 /// Authentic `SLUS_202.28` `enMKNGetRepertAttackProbability` (`0x00157410`, `0x2aa5a0`).
 pub const MKN_REPEAT_ATTACK_PROBABILITY: [f32; 4] = [0.0, 0.0, 0.2, 0.6];
 
+/// Authentic `SLUS_202.28` `enMKNGetAttackSpeed` (`0x00157460`, table `0x002aa5c0`)
+/// attack animation speed multipliers `[Beginner, Easy, Normal, Hard]`.
+///
+/// Applied in `enMKNGetAttackSpeed` (`en_mkn.c:1932`) as
+/// `MKN_ATTACK_SPEED_SCALE[diff] * (hp_rate / 400.0 + 0.75)`.
+pub const MKN_ATTACK_SPEED_SCALE: [f32; 4] = [0.5, 0.8, 1.0, 1.2];
+
+/// Authentic `SLUS_202.28` `EnMKNAnime[2]` (`mkn_anim[1]` @ `0x0038ae70`, `aid 5101`: 24 frames at 30 fps)
+/// hesitation clip duration in seconds (`24.0 / 30.0 = 0.80s`).
+pub const MKN_HESITATION_DURATION_SECS: f32 = 24.0 / 30.0;
+
 /// Authentic `SLUS_202.28` `enMKNGetRotSpeed` (`0x00157500`, `0x2aa5e0`) turn scale × `0.05235988` rad/tick.
 pub const MKN_ROT_SPEED_SCALE: [f32; 4] = [0.5, 0.8, 1.0, 1.2];
 
@@ -44,6 +58,10 @@ pub const MKN_ROT_BASE_RAD_PER_TICK: f32 = 0.052_359_88;
 
 /// Leash return timer in 60 Hz ticks (`enSetTimer(param_1, 300)`, `enMKNCtrlWander` `0x00154a10:824`).
 pub const MKN_WANDER_RETURN_TICKS: f32 = 300.0;
+
+/// Authentic `SLUS_202.28` `enMKNSetDownTime` (`0x00157560`, table `0x002aa5f8`, 5 × `i16`)
+/// knockdown durations in 60 Hz ticks `[Beginner, Easy, Normal, Hard, Extra]`.
+pub const MKN_DOWN_TIME_TICKS: [i16; 5] = [900, 500, 400, 300, 240];
 
 /// Authentic Mannequin state enum (`0x4c3790`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
@@ -77,6 +95,12 @@ pub struct MannequinController {
     pub alert_timer: f32,
     pub state_timer: f32,
     pub is_kick_next: bool,
+    /// `false` = face-down (`lie_dir == 0`), `true` = face-up (`lie_dir == 1`; `enGetLieDirection` `0x00146160`).
+    pub lie_face_up: bool,
+    /// Deterministic roll `[0.0, 1.0)` for `enMKNCtrlAttack` (`0x00155620`) commit vs hesitation.
+    pub attack_roll: f32,
+    /// Deterministic roll `[0.0, 1.0)` for `enMKNCtrlAttack` (`0x00155620`) repeat-attack check.
+    pub repeat_attack_roll: f32,
     /// Set by `enEventDriven(2)` to wake a mannequin in [`MknState::Event`] (`enMKNCtrlMannequin2` `0x00153e40`).
     pub event_triggered: bool,
     /// Set by animation driver when current clip finishes (`*(i32*)(work + 0x14) == -1`).
@@ -145,6 +169,9 @@ impl MannequinController {
             alert_timer: 0.0,
             state_timer: 0.0,
             is_kick_next: false,
+            lie_face_up: false,
+            attack_roll: 0.0,
+            repeat_attack_roll: 0.5,
             event_triggered: false,
             anim_finished: false,
             vel_y: 0.0,
@@ -205,6 +232,36 @@ impl MannequinController {
         path_sway_sample: f32,
         dt: f32,
     ) {
+        self.step_fsm(
+            target,
+            lighting,
+            difficulty,
+            wall_source,
+            forbidden,
+            tribe_alert_pos,
+            path_sway_sample,
+            dt,
+        );
+
+        // `enExecTask` (`0x001413f0`) + `enMKNAnimeExec`: unconditionally synchronize and advance
+        // skeletal animation every tick across all states (including `Damage`, `Down`, `Dying`).
+        self.anim
+            .sync_mannequin_with_sub(self.state, self.sub_state, self.is_kick_next);
+        self.anim.update(dt, self.yaw);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn step_fsm(
+        &mut self,
+        target: &PerceivableTarget,
+        lighting: RoomLighting,
+        difficulty: DifficultyLevel,
+        wall_source: AiWallSource<'_>,
+        forbidden: Option<&RoomForbiddenAreas>,
+        tribe_alert_pos: Option<Vec3>,
+        path_sway_sample: f32,
+        dt: f32,
+    ) {
         if self.state == MknState::Dying {
             return;
         }
@@ -212,21 +269,66 @@ impl MannequinController {
         self.stats.update(dt);
         self.state_timer += dt;
 
-        if self.stats.health <= 0.0 {
-            self.state = MknState::Dying;
-            return;
-        }
-
+        // Downed recovery check (`enMKNCtrlDown` `SLUS 0x00155e70`).
+        // Evaluated before the standing `health <= 0.0` check so a standing knockdown at 0 HP
+        // (`enMKNCtrlDamage` `0x001558a0`, `en_mkn.c:1147-1193`) stays `Down` (writhing/stompable)
+        // until finished by a ground hit/stomp or `Beginner` down-timer expiry.
         if self.state == MknState::Down {
-            if self.stats.down_timer <= 0.0 {
-                self.state = MknState::Chase;
+            if self.sub_state == 2 {
+                // Case 2: playing get-up clip `0x16 + lie_dir` with `no_damage`.
+                if self.anim.state() == CreatureAnimStateKind::Recovery
+                    && self.anim.is_clip_finished()
+                {
+                    self.stats.no_damage = false;
+                    self.state = MknState::Precaution;
+                    self.sub_state = 0;
+                    self.state_timer = 0.0;
+                }
+            } else if self.stats.down_timer <= 0.0 {
+                if difficulty == DifficultyLevel::Beginner {
+                    // Beginner mode dies when down timer expires (`enMKNCtrlDown` `0x00155e70` L1350-1356).
+                    self.stats.health = 0.0;
+                    self.stats.endurance = 0.0;
+                    self.state = MknState::Dying;
+                    self.sub_state = 0;
+                    return;
+                }
+                // `enAddHP(50.0)` (`0x00142290`, `en_mkn.c:1364`): restores HP and resets endurance.
+                self.stats.add_hp(50.0);
+                self.stats.no_damage = true;
+                self.sub_state = 2;
                 self.state_timer = 0.0;
+                let getup_clip = mkn_clip_for_slot(0x16 + u8::from(self.lie_face_up));
+                self.anim.restart_transition_to(
+                    CreatureAnimStateKind::Recovery,
+                    getup_clip,
+                    0.0,
+                    None,
+                    None,
+                );
             }
             return;
         }
 
-        if self.stats.flinch_timer > 0.0 {
+        if self.stats.health <= 0.0 {
+            self.state = MknState::Dying;
+            self.sub_state = 0;
+            return;
+        }
+
+        // Damage flinch check (`enMKNCtrlDamage` `0x001558a0` L1159):
+        // Exits when flinch clip finishes AND `hitback_speed == 0.0` -> `Precaution`.
+        if self.state == MknState::Damage || self.stats.flinch_timer > 0.0 {
             self.state = MknState::Damage;
+            if self.anim.state() == CreatureAnimStateKind::Flinch
+                && self.anim.is_clip_finished()
+                && self.stats.hitback_speed == 0.0
+            {
+                self.stats.flinch_timer = 0.0;
+                self.state = MknState::Precaution;
+                self.sub_state = 0;
+                self.state_timer = 0.0;
+            }
             return;
         }
 
@@ -363,14 +465,16 @@ impl MannequinController {
                     };
                 self.turn_towards(steer_dir, rot_speed_rad_s * dt);
 
-                if dist <= self.sensory.attack_ranges[diff_idx] {
-                    let diff = (normalize_angle(target_dir - self.yaw)).abs();
-                    if diff <= self.sensory.attack_half_angles[diff_idx] {
-                        self.state = MknState::Attack;
-                        self.sub_state = 0;
-                        self.state_timer = 0.0;
-                        return;
-                    }
+                let angle_diff = (normalize_angle(target_dir - self.yaw)).abs();
+                if notice == SensoryNotice::InAttackRange
+                    || (wall_source.is_empty()
+                        && dist <= self.sensory.attack_ranges[diff_idx]
+                        && angle_diff <= self.sensory.attack_half_angles[diff_idx])
+                {
+                    self.state = MknState::Attack;
+                    self.sub_state = 0;
+                    self.state_timer = 0.0;
+                    return;
                 }
 
                 // HP-scaled walk speed (`enMKNGetWalkSpeed` `0x00157290` × `enCalcSpeedRate`)
@@ -439,18 +543,92 @@ impl MannequinController {
             }
 
             MknState::Attack => {
-                // Attack animation duration ~1.0s
-                if self.state_timer >= 1.0 {
-                    self.is_kick_next = !self.is_kick_next; // Alternate arm swing and kick
-                    self.state = MknState::Chase;
-                    self.state_timer = 0.0;
+                // `enMKNCtrlAttack` (`SLUS_202.28` `0x00155620` lines 1064-1122):
+                // - `sub_state == 0`: roll against `MKN_ATTACK_PROBABILITY[mode]` (`0x2aa580`).
+                //   Commit -> restart `ARM_SWING`/`KICK` (`sub_state = 1`); else hesitate (`sub_state = 2`).
+                // - `sub_state == 1`: wait for `.anm` completion; flip `is_kick_next`; repeat if
+                //   `roll < MKN_REPEAT_ATTACK_PROBABILITY[mode]` && in attack range, else `Chase`.
+                // - `sub_state == 2`: hesitation (`STAY`) before re-evaluating range.
+                self.turn_towards(target_dir, rot_speed_rad_s * dt);
+                let in_range = notice == SensoryNotice::InAttackRange
+                    || (wall_source.is_empty()
+                        && dist <= self.sensory.attack_ranges[diff_idx]
+                        && normalize_angle(target_dir - self.yaw).abs()
+                            <= self.sensory.attack_half_angles[diff_idx]);
+                match self.sub_state {
+                    0 => {
+                        if self.attack_roll < MKN_ATTACK_PROBABILITY[diff_idx] {
+                            let atk_speed = self.attack_speed_scale(difficulty);
+                            if self.is_kick_next {
+                                let mut clip = MannequinAnimClips::KICK;
+                                clip.fps *= atk_speed;
+                                self.anim.restart_transition_to(
+                                    CreatureAnimStateKind::AttackSecondary,
+                                    clip,
+                                    0.0,
+                                    Some((
+                                        MannequinAnimClips::KICK_HIT_START,
+                                        MannequinAnimClips::KICK_HIT_END,
+                                    )),
+                                    None,
+                                );
+                            } else {
+                                let mut clip = MannequinAnimClips::ARM_SWING;
+                                clip.fps *= atk_speed;
+                                self.anim.restart_transition_to(
+                                    CreatureAnimStateKind::AttackPrimary,
+                                    clip,
+                                    0.0,
+                                    Some((
+                                        MannequinAnimClips::ARM_SWING_HIT_START,
+                                        MannequinAnimClips::ARM_SWING_HIT_END,
+                                    )),
+                                    None,
+                                );
+                            }
+                            self.sub_state = 1;
+                            self.state_timer = 0.0;
+                        } else {
+                            self.sub_state = 2;
+                            self.state_timer = 0.0;
+                        }
+                    }
+                    1 => {
+                        let is_attack_clip = matches!(
+                            self.anim.state(),
+                            CreatureAnimStateKind::AttackPrimary
+                                | CreatureAnimStateKind::AttackSecondary
+                        );
+                        if is_attack_clip && self.anim.is_clip_finished() {
+                            self.is_kick_next = !self.is_kick_next;
+                            if self.repeat_attack_roll < MKN_REPEAT_ATTACK_PROBABILITY[diff_idx]
+                                && in_range
+                            {
+                                self.sub_state = 0;
+                                self.state_timer = 0.0;
+                            } else {
+                                self.state = MknState::Chase;
+                                self.sub_state = 0;
+                                self.state_timer = 0.0;
+                            }
+                        }
+                    }
+                    _ => {
+                        if self.state_timer >= MKN_HESITATION_DURATION_SECS {
+                            if in_range {
+                                self.sub_state = 0;
+                                self.state_timer = 0.0;
+                            } else {
+                                self.state = MknState::Chase;
+                                self.sub_state = 0;
+                                self.state_timer = 0.0;
+                            }
+                        }
+                    }
                 }
             }
 
-            MknState::Damage if self.stats.flinch_timer <= 0.0 => {
-                self.state = MknState::Chase;
-                self.state_timer = 0.0;
-            }
+            MknState::Damage => {}
 
             MknState::Event => {
                 // `enMKNCtrlMannequin2` (`SLUS 0x00153e40`): lies still until `enEventDriven(2)` triggers stand-up.
@@ -601,12 +779,14 @@ impl MannequinController {
                 }
             }
 
-            MknState::Damage | MknState::Down | MknState::Dying => {}
+            MknState::Down | MknState::Dying => {}
         }
+    }
 
-        // Synchronize and advance skeletal animation controller
-        self.anim.sync_mannequin(self.state, self.is_kick_next);
-        self.anim.update(dt, self.yaw);
+    /// Authentic `enMKNGetAttackSpeed` (`SLUS_202.28` `0x00157460`, `en_mkn.c:1932`) playback speed scale.
+    #[inline]
+    pub fn attack_speed_scale(&self, difficulty: DifficultyLevel) -> f32 {
+        MKN_ATTACK_SPEED_SCALE[difficulty.as_index()] * (self.stats.hp_rate / 400.0 + 0.75)
     }
 
     fn turn_towards(&mut self, desired_yaw: f32, max_step: f32) {
@@ -797,6 +977,38 @@ mod tests {
         assert_eq!(
             fix_rotating_mannequin_glitch(0x15, true, 0x206, true),
             0x207
+        );
+    }
+
+    #[test]
+    fn test_mannequin_chase_wall_los_gates_attack() {
+        use sh2_assets::formats::cld::WallSegment;
+
+        let mut mkn = MannequinController::new(11, Vec3::ZERO, 0.0, DifficultyLevel::Normal);
+        mkn.state = MknState::Chase;
+        let wall = [WallSegment {
+            start: [-1000.0, 350.0],
+            end: [1000.0, 350.0],
+            y_top: -2000.0,
+            y_bottom: 200.0,
+            group: 1,
+            material: 0,
+        }];
+        let target = PerceivableTarget::new(Vec3::new(0.0, 0.0, 600.0), 0.0, true, false);
+        mkn.update_with_wall_source(
+            &target,
+            RoomLighting::Lit,
+            DifficultyLevel::Normal,
+            AiWallSource::Slice(&wall),
+            None,
+            None,
+            0.0,
+            1.0 / 60.0,
+        );
+        assert_ne!(
+            mkn.state,
+            MknState::Attack,
+            "Mannequin must not transition Chase -> Attack through a blocking wall"
         );
     }
 }

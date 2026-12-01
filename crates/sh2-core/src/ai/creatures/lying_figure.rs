@@ -17,7 +17,10 @@
 //! - Crawl gliding speed: 1,500 units/s.
 //! - Acid spray reach: 1,200 units (Normal difficulty).
 
-use crate::ai::creatures::anim::CreatureAnimationController;
+use crate::ai::creatures::anim::{
+    CreatureAnimStateKind, CreatureAnimationController, LyingFigureAnimClips,
+};
+use crate::ai::creatures::reaction_tables::scu_clip_for_slot;
 use crate::ai::creatures::{apply_stage_hp_multipliers, CreatureStats, EnemySpecies, StagePlace};
 use crate::ai::pathfinding::{
     check_path_ray_with_source, EnemyPathState, PathEnemyType, RoomForbiddenAreas,
@@ -66,6 +69,29 @@ pub const SCU_ATTACK_PROBABILITY: [f32; 4] = [0.2, 0.5, 0.7, 0.8];
 /// Authentic `SLUS_202.28` `enSCUGetRepertAttackProbability` (`0x00164a10`, `0x2ab1d0`).
 pub const SCU_REPEAT_ATTACK_PROBABILITY: [f32; 4] = [0.0, 0.0, 0.2, 0.5];
 
+/// Authentic `SLUS_202.28` `enSCUGetAttackSpeed` (`0x00164a60`, table `0x002ab1f0`)
+/// attack animation speed multipliers `[Beginner, Easy, Normal, Hard]`.
+///
+/// Applied in `enSCUGetAttackSpeed` (`en_scu.c:2131`) as
+/// `SCU_ATTACK_SPEED_SCALE[diff] * (hp_rate / 400.0 + 0.75)`.
+pub const SCU_ATTACK_SPEED_SCALE: [f32; 4] = [0.5, 0.5, 0.6, 0.8];
+
+/// Authentic `SLUS_202.28` `EnSCUAnime[2]` (`scu_anim[1]` @ `0x0038c8d0`, `aid 5001`: 15 frames at 30 fps)
+/// hesitation clip duration in seconds (`15.0 / 30.0 = 0.50s`).
+pub const SCU_HESITATION_DURATION_SECS: f32 = 15.0 / 30.0;
+
+/// Authentic `SLUS_202.28` `enSCUSetDownTime` (`0x00164c20`, table `0x002ab268`, 5 × `i16`)
+/// knockdown durations in 60 Hz ticks `[Beginner, Easy, Normal, Hard, Extra]`.
+pub const SCU_DOWN_TIME_TICKS: [i16; 5] = [900, 400, 300, 240, 180];
+
+/// Authentic `SLUS_202.28` `enSCUGetCrawlSpeed` (`0x00164740`, table `0x002ab130`, 5 × `f32`)
+/// crawl speed multipliers `[Beginner, Easy, Normal, Hard, Extra]`.
+pub const SCU_CRAWL_SPEED_SCALE: [f32; 5] = [1.0, 1.5, 2.0, 2.0, 2.0];
+
+/// Authentic `SLUS_202.28` `EnSCUAnime[1]` (`scu_anim[2]` `aid 5002`: frames `15..=45`, 31 frames @ 30 fps)
+/// walk cycle length used for the `enSCUCtrlChase` (`0x00161190`, `en_scu.c:588, 596`) `loop_count >= 1` gate.
+pub const SCU_WALK_CYCLE_FRAMES: f32 = 31.0;
+
 /// Leash return timer in 60 Hz ticks (`enSetTimer(param_1, 300)`, `enSCUCtrlWander` `0x001609d0:457`).
 pub const SCU_WANDER_RETURN_TICKS: f32 = 300.0;
 
@@ -104,6 +130,10 @@ pub struct LyingFigureController {
     pub under_vehicle_collision_bit: bool,
     /// Deterministic roll in `[0.0, 1.0)` used for the 80/20 crawl-vs-stand check (`enSCUCtrlDown` `0x00163010`).
     pub recovery_roll: f32,
+    /// Deterministic roll `[0.0, 1.0)` for `enSCUCtrlAttack` (`0x00162910`) commit vs hesitation.
+    pub attack_roll: f32,
+    /// Deterministic roll `[0.0, 1.0)` for `enSCUCtrlAttack` (`0x00162910`) repeat-attack check.
+    pub repeat_attack_roll: f32,
     /// Active ambush entry when in [`ScuState::Ambush`] (`work+0xc0` in `enSCUCtrlAmbush` `0x00161600`).
     pub active_ambush: Option<ScuAmbushEntry>,
     /// Confuse countdown timer in 60 Hz ticks (`600 - 90 * mode`, `enSCUCtrlConfuse` `0x00162ee0`).
@@ -112,6 +142,10 @@ pub struct LyingFigureController {
     pub path_state: EnemyPathState,
     /// Last tribe alert target received via `enCommunicateTribe` (`0x00146e40`).
     pub tribe_alert_target: Option<Vec3>,
+    /// True once at least one full 31-frame walk cycle (`EnSCUAnime[1]`) has completed in
+    /// [`ScuState::Chase`], matching `*(char *)(work + 0xb) != 0` in `enSCUCtrlChase`
+    /// (`SLUS_202.28` `0x00161190`, `en_scu.c:588, 595-597`).
+    pub walk_loop_completed: bool,
     pub sensory: SensoryProfile,
     pub anim: CreatureAnimationController,
 }
@@ -157,10 +191,13 @@ impl LyingFigureController {
             overhead_blocked: false,
             under_vehicle_collision_bit: false,
             recovery_roll: 0.5,
+            attack_roll: 0.0,
+            repeat_attack_roll: 0.5,
             active_ambush: None,
             confuse_timer_ticks: 0.0,
             path_state: EnemyPathState::new(yaw),
             tribe_alert_target: None,
+            walk_loop_completed: false,
             sensory: SensoryProfile::lying_figure(),
             anim: CreatureAnimationController::new_lying_figure(),
         }
@@ -216,6 +253,36 @@ impl LyingFigureController {
         path_sway_sample: f32,
         dt: f32,
     ) {
+        self.step_fsm(
+            target,
+            lighting,
+            difficulty,
+            wall_source,
+            forbidden,
+            tribe_alert_pos,
+            path_sway_sample,
+            dt,
+        );
+
+        // `enExecTask` (`0x001413f0`) + `enSCUAnimeExec`: unconditionally synchronize and advance
+        // skeletal animation every tick across all states (including `Damage`, `Down`, `Dying`).
+        self.anim
+            .sync_lying_figure_with_sub(self.state, self.sub_state);
+        self.anim.update(dt, self.yaw);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn step_fsm(
+        &mut self,
+        target: &PerceivableTarget,
+        lighting: RoomLighting,
+        difficulty: DifficultyLevel,
+        wall_source: AiWallSource<'_>,
+        forbidden: Option<&RoomForbiddenAreas>,
+        tribe_alert_pos: Option<Vec3>,
+        path_sway_sample: f32,
+        dt: f32,
+    ) {
         if self.state == ScuState::Dying {
             return;
         }
@@ -226,23 +293,47 @@ impl LyingFigureController {
         }
         self.state_timer += dt;
 
-        // Death check
-        if self.stats.health <= 0.0 {
-            self.state = ScuState::Dying;
-            return;
-        }
-
-        // Downed recovery check (`enSCUCtrlDown` `SLUS 0x00163010` / `sh2pc 0x004c6d90`)
+        // Downed recovery check (`enSCUCtrlDown` `SLUS 0x00163010` / `sh2pc 0x004c6d90`).
+        // Evaluated before the standing `health <= 0.0` check so a standing knockdown at 0 HP
+        // (`enSCUCtrlDamage` `0x00162bf0`, `en_scu.c:1241-1255`) stays `Down` (writhing/stompable)
+        // until finished by a ground hit/stomp or `Beginner` down-timer expiry.
         if self.state == ScuState::Down {
-            if self.stats.down_timer <= 0.0 {
+            if self.sub_state == 2 {
+                // Case 2 (`en_scu.c:1486-1500`): playing get-up clip `0x16 + lie_dir` with `no_damage`.
+                if self.anim.state() == CreatureAnimStateKind::Recovery
+                    && self.anim.is_clip_finished()
+                {
+                    self.stats.no_damage = false;
+                    let (notice, _) = evaluate_sensory_with_wall_source(
+                        &self.sensory,
+                        self.position,
+                        self.yaw,
+                        self.alert_timer,
+                        target,
+                        lighting,
+                        difficulty,
+                        wall_source,
+                        0.0,
+                    );
+                    self.state = if notice == SensoryNotice::None {
+                        ScuState::Precaution
+                    } else {
+                        ScuState::Chase
+                    };
+                    self.sub_state = 0;
+                    self.state_timer = 0.0;
+                }
+            } else if self.stats.down_timer <= 0.0 {
                 if difficulty == DifficultyLevel::Beginner {
-                    // Beginner mode dies when down timer expires (`enSCUCtrlDown` `0x00163010`).
+                    // Beginner mode dies when down timer expires (`enSCUCtrlDown` `0x00163010` L1455-1462).
                     self.stats.health = 0.0;
                     self.stats.endurance = 0.0;
                     self.state = ScuState::Dying;
+                    self.sub_state = 0;
                     return;
                 }
-                self.stats.health = (self.stats.health + 50.0).min(self.stats.max_health);
+                // `enAddHP(50.0)` (`0x00142290`, `en_scu.c:1464`): restores HP and resets endurance.
+                self.stats.add_hp(50.0);
                 // 80% crawl (`SCU_CRAWL_PROBABILITY = 0.8` `0x002ab280`) when face-down, or forced crawl if overhead blocked (`enSCUCheckUpper` `0x00164070`).
                 let should_crawl = (!self.lie_face_up
                     && self.recovery_roll < SCU_CRAWL_PROBABILITY)
@@ -250,19 +341,46 @@ impl LyingFigureController {
                 if should_crawl {
                     self.is_crawling = true;
                     self.state = ScuState::Crawl;
+                    self.sub_state = 0;
+                    self.state_timer = 0.0;
                 } else {
                     self.is_crawling = false;
-                    self.state = ScuState::Precaution;
+                    self.stats.no_damage = true;
+                    self.sub_state = 2;
+                    self.state_timer = 0.0;
+                    let getup_clip = scu_clip_for_slot(0x16 + u8::from(self.lie_face_up));
+                    self.anim.restart_transition_to(
+                        CreatureAnimStateKind::Recovery,
+                        getup_clip,
+                        0.0,
+                        None,
+                        None,
+                    );
                 }
-                self.sub_state = 0;
-                self.state_timer = 0.0;
             }
             return;
         }
 
-        // Damage flinch check
-        if self.stats.flinch_timer > 0.0 {
+        // Death check
+        if self.stats.health <= 0.0 {
+            self.state = ScuState::Dying;
+            self.sub_state = 0;
+            return;
+        }
+
+        // Damage flinch check (`enSCUCtrlDamage` `0x00162bf0` L1259):
+        // Exits when flinch clip finishes AND `hitback_speed == 0.0` -> `Precaution`.
+        if self.state == ScuState::Damage || self.stats.flinch_timer > 0.0 {
             self.state = ScuState::Damage;
+            if self.anim.state() == CreatureAnimStateKind::Flinch
+                && self.anim.is_clip_finished()
+                && self.stats.hitback_speed == 0.0
+            {
+                self.stats.flinch_timer = 0.0;
+                self.state = ScuState::Precaution;
+                self.sub_state = 0;
+                self.state_timer = 0.0;
+            }
             return;
         }
 
@@ -371,7 +489,20 @@ impl LyingFigureController {
             }
 
             ScuState::Chase => {
-                // `enSCUCtrlChase` (`SLUS_202.28` `0x00161190` lines 566-613)
+                // `enSCUCtrlChase` (`SLUS_202.28` `0x00161190` lines 566-613):
+                // `sub_state == 0` starts `EnSCUAnime[1]` (31-frame walk loop @ 30 fps) and clears
+                // `*(char *)(work + 0xb)` (`walk_loop_completed`). Both `Chase -> Attack` (`L588`)
+                // and `Chase -> Backward` (`L595-597`) require `walk_loop_completed == true`.
+                if self.sub_state == 0 {
+                    self.walk_loop_completed = false;
+                    self.sub_state = 1;
+                }
+                let walk_scale = scu_walk_speed_scale(difficulty, self.stats.hp_rate);
+                let walk_cycle_secs = SCU_WALK_CYCLE_FRAMES / (30.0 * walk_scale.max(0.01));
+                if self.state_timer >= walk_cycle_secs {
+                    self.walk_loop_completed = true;
+                }
+
                 let steer_dir =
                     if !wall_source.is_empty() || forbidden.is_some_and(|f| !f.rects.is_empty()) {
                         let ticks = (dt * 60.0).round().max(1.0) as i16;
@@ -390,31 +521,38 @@ impl LyingFigureController {
                     };
                 self.turn_towards(steer_dir, rot_speed_rad_s * dt);
 
-                // Backward retreat if player is too close (`dist < 750.0`, non-Beginner, `en_scu.c:596`)
-                if dist < 750.0 && difficulty != DifficultyLevel::Beginner {
+                // `enSCUCtrlChase` (`SLUS_202.28` `0x00161190`, `en_scu.c:588-600`):
+                // Check `Chase -> Attack` FIRST (`lVar1 == 2 && *(char *)(work + 0xb) != 0`),
+                // then `Chase -> Backward` in the `else if` branch (`dist < 750.0 &&
+                // *(char *)(work + 0xb) != 0 && difficulty != Beginner`).
+                let angle_diff = (normalize_angle(target_dir - self.yaw)).abs();
+                if self.walk_loop_completed
+                    && (notice == SensoryNotice::InAttackRange
+                        || (wall_source.is_empty()
+                            && dist <= self.sensory.attack_ranges[diff_idx]
+                            && angle_diff <= self.sensory.attack_half_angles[diff_idx]))
+                {
+                    self.state = ScuState::Attack;
+                    self.sub_state = 0;
+                    self.state_timer = 0.0;
+                    return;
+                }
+
+                if self.walk_loop_completed
+                    && dist < 750.0
+                    && difficulty != DifficultyLevel::Beginner
+                {
                     self.state = ScuState::Backward;
                     self.sub_state = 0;
                     self.state_timer = 0.0;
                     return;
                 }
 
-                // Spitting range check (`enSCUGetAttackRange` `0x00164860`, `enSCUGetAttackAngle` `0x001648e0`)
-                if dist <= self.sensory.attack_ranges[diff_idx] && self.attack_cooldown <= 0.0 {
-                    let angle_diff = (normalize_angle(target_dir - self.yaw)).abs();
-                    if angle_diff <= self.sensory.attack_half_angles[diff_idx] {
-                        self.state = ScuState::Attack;
-                        self.sub_state = 0;
-                        self.state_timer = 0.0;
-                        return;
-                    }
-                }
-
                 // HP-scaled walk speed (`enSCUGetWalkSpeed` `0x001646a0`)
                 let speed_rate = normalize_angle(target_dir - self.yaw)
                     .cos()
                     .clamp(0.25, 1.0);
-                let walk_speed =
-                    402.0 * scu_walk_speed_scale(difficulty, self.stats.hp_rate) * speed_rate;
+                let walk_speed = 402.0 * walk_scale * speed_rate;
                 self.position.x += self.yaw.sin() * walk_speed * dt;
                 self.position.z += self.yaw.cos() * walk_speed * dt;
 
@@ -445,39 +583,119 @@ impl LyingFigureController {
             }
 
             ScuState::Crawl => {
-                // High speed gliding dash (1500 units/s)
-                self.turn_towards(target_dir, 4.0 * dt);
-                self.position.x += self.yaw.sin() * 1500.0 * dt;
-                self.position.z += self.yaw.cos() * 1500.0 * dt;
+                // `enSCUCtrlCrawl` (`SLUS_202.28` `0x00161c20` lines 913-975) +
+                // `enSCUGetCrawlSpeed` (`0x00164740`, table `0x002ab130`):
+                // `1500.0 * SCU_CRAWL_SPEED_SCALE[mode] * (hp_rate / 400.0 + 0.75)` mm/s.
+                // Crawl timer is centered at `180` ticks (`3.0` s) and never resets on proximity;
+                // on expiry: Beginner dies (`en_scu.c:957-964`), other modes call `enAddHP(10.0)`
+                // (`0x41200000`) and play get-up clip `0x16` with `no_damage` (`en_scu.c:966-973`).
+                let crawl_speed =
+                    1500.0 * SCU_CRAWL_SPEED_SCALE[diff_idx] * (self.stats.hp_rate / 400.0 + 0.75);
+                self.turn_towards(target_dir, rot_speed_rad_s * dt);
+                self.position.x += self.yaw.sin() * crawl_speed * dt;
+                self.position.z += self.yaw.cos() * crawl_speed * dt;
 
-                // Crawl strike at player legs
-                if dist <= 300.0 {
-                    self.state_timer = 0.0;
-                    // Grab damage
-                }
-
-                if self.state_timer > 5.0 {
+                if self.state_timer >= 180.0 / 60.0 {
                     self.is_crawling = false;
-                    self.state = ScuState::Chase;
-                    self.state_timer = 0.0;
+                    if difficulty == DifficultyLevel::Beginner {
+                        self.stats.health = 0.0;
+                        self.stats.endurance = 0.0;
+                        self.state = ScuState::Dying;
+                        self.sub_state = 0;
+                        self.state_timer = 0.0;
+                    } else {
+                        self.stats.add_hp(10.0);
+                        self.stats.no_damage = true;
+                        self.state = ScuState::Down;
+                        self.sub_state = 2;
+                        self.state_timer = 0.0;
+                        let getup_clip = scu_clip_for_slot(0x16);
+                        self.anim.restart_transition_to(
+                            CreatureAnimStateKind::Recovery,
+                            getup_clip,
+                            0.0,
+                            None,
+                            None,
+                        );
+                    }
                 }
             }
 
             ScuState::Attack => {
-                // Acid spray duration: 1.2 seconds
-                if self.state_timer >= 1.2 {
-                    self.attack_cooldown = 2.0;
-                    self.state = ScuState::Chase;
-                    self.state_timer = 0.0;
+                // `enSCUCtrlAttack` (`SLUS_202.28` `0x00162910` lines 1158-1208):
+                // - `sub_state == 0`: roll against `SCU_ATTACK_PROBABILITY[mode]` (`0x2ab1b0`).
+                //   Commit -> restart `ACID_SPRAY` (`sub_state = 1`); else hesitate (`sub_state = 2`).
+                // - `sub_state == 1`: aim at player (`enSCUGetAimingSpeed`), wait for `.anm` end;
+                //   on finish, repeat if `roll < SCU_REPEAT_ATTACK_PROBABILITY[mode]` && still in
+                //   attack range, else retreat `Backward` when `dist < 750.0` (non-Beginner) or `Chase`.
+                // - `sub_state == 2`: hesitation (`STAND`) before re-evaluating range.
+                match self.sub_state {
+                    0 => {
+                        if self.attack_roll < SCU_ATTACK_PROBABILITY[diff_idx] {
+                            let mut clip = LyingFigureAnimClips::ACID_SPRAY;
+                            clip.fps *= self.attack_speed_scale(difficulty);
+                            self.anim.restart_transition_to(
+                                CreatureAnimStateKind::AttackPrimary,
+                                clip,
+                                0.0,
+                                Some((
+                                    LyingFigureAnimClips::ACID_SPRAY_DAMAGE_FRAME_START,
+                                    LyingFigureAnimClips::ACID_SPRAY_DAMAGE_FRAME_END,
+                                )),
+                                Some((
+                                    LyingFigureAnimClips::ACID_SPRAY_SPAWN_FRAME_START,
+                                    LyingFigureAnimClips::ACID_SPRAY_SPAWN_FRAME_END,
+                                )),
+                            );
+                            self.sub_state = 1;
+                            self.state_timer = 0.0;
+                        } else {
+                            self.sub_state = 2;
+                            self.state_timer = 0.0;
+                        }
+                    }
+                    1 => {
+                        self.turn_towards(target_dir, rot_speed_rad_s * dt);
+                        if self.anim.state() == CreatureAnimStateKind::AttackPrimary
+                            && self.anim.is_clip_finished()
+                        {
+                            let in_range = notice == SensoryNotice::InAttackRange
+                                || (wall_source.is_empty()
+                                    && dist <= self.sensory.attack_ranges[diff_idx]
+                                    && normalize_angle(target_dir - self.yaw).abs()
+                                        <= self.sensory.attack_half_angles[diff_idx]);
+                            if self.repeat_attack_roll < SCU_REPEAT_ATTACK_PROBABILITY[diff_idx]
+                                && in_range
+                            {
+                                self.sub_state = 0;
+                                self.state_timer = 0.0;
+                            } else if dist < 750.0 && difficulty != DifficultyLevel::Beginner {
+                                self.state = ScuState::Backward;
+                                self.sub_state = 0;
+                                self.state_timer = 0.0;
+                            } else {
+                                self.state = ScuState::Chase;
+                                self.sub_state = 0;
+                                self.state_timer = 0.0;
+                            }
+                        }
+                    }
+                    _ => {
+                        if self.state_timer >= SCU_HESITATION_DURATION_SECS {
+                            if notice == SensoryNotice::InAttackRange {
+                                self.sub_state = 0;
+                                self.state_timer = 0.0;
+                            } else {
+                                self.state = ScuState::Chase;
+                                self.sub_state = 0;
+                                self.state_timer = 0.0;
+                            }
+                        }
+                    }
                 }
             }
 
-            ScuState::Damage => {
-                if self.stats.flinch_timer <= 0.0 {
-                    self.state = ScuState::Chase;
-                    self.state_timer = 0.0;
-                }
-            }
+            ScuState::Damage => {}
 
             ScuState::Ambush => {
                 // `enSCUCtrlAmbush` (`SLUS 0x00161600` / `sh2pc 0x004c57f0`).
@@ -553,10 +771,12 @@ impl LyingFigureController {
 
             ScuState::Down | ScuState::Dying => {}
         }
+    }
 
-        // Synchronize and update skeletal animation controller with root motion displacement
-        self.anim.sync_lying_figure(self.state);
-        self.anim.update(dt, self.yaw);
+    /// Authentic `enSCUGetAttackSpeed` (`SLUS_202.28` `0x00164a60`, `en_scu.c:2131`) playback speed scale.
+    #[inline]
+    pub fn attack_speed_scale(&self, difficulty: DifficultyLevel) -> f32 {
+        SCU_ATTACK_SPEED_SCALE[difficulty.as_index()] * (self.stats.hp_rate / 400.0 + 0.75)
     }
 
     /// Places this Lying Figure into [`ScuState::WaitCar`] (`Enemy_List` `status == 0x18`),
@@ -641,13 +861,36 @@ mod tests {
         );
         assert_eq!(scu.state, ScuState::Crawl);
 
-        // 80/20 crawl recovery: roll 0.85 (>= 0.8) stands up into Precaution; roll 0.5 (< 0.8) crawls.
+        // 80/20 crawl recovery: roll 0.85 (>= 0.8) enters get-up (`sub_state = 2`, `no_damage = true`)
+        // and transitions to `Precaution` once the get-up clip (`0x16`) completes (`enSCUCtrlDown` `0x00163010`).
         scu.state = ScuState::Down;
+        scu.sub_state = 1;
         scu.stats.down_timer = 0.0;
         scu.recovery_roll = 0.85;
         scu.overhead_blocked = false;
-        scu.update(&far, RoomLighting::Lit, DifficultyLevel::Normal, 1.0 / 60.0);
+        let far_behind = PerceivableTarget::new(Vec3::new(0.0, 0.0, -2500.0), 0.0, false, false);
+        scu.update(
+            &far_behind,
+            RoomLighting::Lit,
+            DifficultyLevel::Normal,
+            1.0 / 60.0,
+        );
+        assert_eq!(scu.state, ScuState::Down);
+        assert_eq!(scu.sub_state, 2);
+        assert!(scu.stats.no_damage);
+        for _ in 0..100 {
+            scu.update(
+                &far_behind,
+                RoomLighting::Lit,
+                DifficultyLevel::Normal,
+                1.0 / 60.0,
+            );
+            if scu.state != ScuState::Down {
+                break;
+            }
+        }
         assert_eq!(scu.state, ScuState::Precaution);
+        assert!(!scu.stats.no_damage);
 
         // Confuse expires after 600 - 90*2 = 420 ticks -> Precaution (tested with unseen target
         // outside Lit sight range so Precaution does not immediately transition to Chase).
@@ -663,5 +906,155 @@ mod tests {
             );
         }
         assert_eq!(scu.state, ScuState::Precaution);
+    }
+
+    #[test]
+    fn test_lying_figure_chase_wall_los_gates_attack_and_crawl_exits_close_range() {
+        use sh2_assets::formats::cld::WallSegment;
+
+        // 1. `.cld` wall between Lying Figure and James blocks `Chase -> Attack` even inside range.
+        let mut scu = LyingFigureController::new(3, Vec3::ZERO, 0.0, DifficultyLevel::Normal);
+        scu.state = ScuState::Chase;
+        let wall = [WallSegment {
+            start: [-1000.0, 500.0],
+            end: [1000.0, 500.0],
+            y_top: -2000.0,
+            y_bottom: 200.0,
+            group: 1,
+            material: 0,
+        }];
+        let target = PerceivableTarget::new(Vec3::new(0.0, 0.0, 900.0), 0.0, true, false);
+        scu.update_with_wall_source(
+            &target,
+            RoomLighting::Lit,
+            DifficultyLevel::Normal,
+            AiWallSource::Slice(&wall),
+            None,
+            None,
+            0.0,
+            1.0 / 60.0,
+        );
+        assert_ne!(
+            scu.state,
+            ScuState::Attack,
+            "Lying Figure must not transition Chase -> Attack through a blocking wall"
+        );
+
+        // 2. `ScuState::Crawl` exits cleanly even when James stands within 300.0 mm (`enSCUCtrlCrawl` `0x00161c20`).
+        let mut crawler = LyingFigureController::new(4, Vec3::ZERO, 0.0, DifficultyLevel::Normal);
+        crawler.state = ScuState::Crawl;
+        crawler.is_crawling = true;
+        crawler.state_timer = 0.0;
+        let close_target = PerceivableTarget::new(Vec3::new(0.0, 0.0, 150.0), 0.0, true, false);
+        for _ in 0..200 {
+            crawler.update(
+                &close_target,
+                RoomLighting::Lit,
+                DifficultyLevel::Normal,
+                1.0 / 60.0,
+            );
+            if crawler.state != ScuState::Crawl {
+                break;
+            }
+        }
+        assert_eq!(crawler.state, ScuState::Down);
+        assert_eq!(crawler.sub_state, 2);
+        assert!(!crawler.is_crawling);
+        assert!(crawler.stats.no_damage);
+    }
+
+    #[test]
+    fn test_lying_figure_chase_requires_full_walk_cycle_before_backward_or_attack() {
+        // `enSCUCtrlChase` (`SLUS_202.28` `0x00161190`, `en_scu.c:588, 595-597`):
+        // Both `Chase -> Attack` and `Chase -> Backward` are gated on `*(char *)(work + 0xb) != 0`
+        // (1 full 31-frame walk cycle = `31 / (30 * walk_scale)` seconds).
+        let mut scu = LyingFigureController::new(5, Vec3::ZERO, 0.0, DifficultyLevel::Normal);
+        scu.state = ScuState::Chase;
+        scu.sub_state = 0;
+        scu.state_timer = 0.0;
+
+        // Player stands right inside Wooden Plank reach (`600 mm < 750 mm` Backward threshold),
+        // with LOS occluded (`notice != InAttackRange`) so `enSCUCtrlChase` (`en_scu.c:595-597`)
+        // takes the `else if` Backward branch once `walk_loop_completed` becomes true.
+        let close_target = PerceivableTarget::new(Vec3::new(0.0, 0.0, 600.0), PI, false, false);
+        let wall = [WallSegment {
+            start: [-1000.0, 550.0],
+            end: [1000.0, 550.0],
+            y_top: -2000.0,
+            y_bottom: 200.0,
+            group: 1,
+            material: 0,
+        }];
+
+        // First 0.5s (< ~1.033s full walk cycle on Normal at 100% HP): MUST stay in Chase
+        // rather than snapping immediately into Backward or Attack on frame 0.
+        for _ in 0..30 {
+            scu.update_with_wall_source(
+                &close_target,
+                RoomLighting::Lit,
+                DifficultyLevel::Normal,
+                AiWallSource::Slice(&wall),
+                None,
+                None,
+                0.0,
+                1.0 / 60.0,
+            );
+            assert_eq!(
+                scu.state,
+                ScuState::Chase,
+                "Lying Figure must complete 1 walk cycle before Backward/Attack"
+            );
+            assert!(!scu.walk_loop_completed);
+        }
+
+        // Advance past the 31-frame walk cycle (`~1.033s`): now `walk_loop_completed` flips true
+        // and Lying Figure transitions to `Backward` (since `dist < 750.0` on Normal).
+        for _ in 0..40 {
+            scu.update_with_wall_source(
+                &close_target,
+                RoomLighting::Lit,
+                DifficultyLevel::Normal,
+                AiWallSource::Slice(&wall),
+                None,
+                None,
+                0.0,
+                1.0 / 60.0,
+            );
+            if scu.state != ScuState::Chase {
+                break;
+            }
+        }
+        assert!(scu.walk_loop_completed);
+        assert_eq!(scu.state, ScuState::Backward);
+
+        // Same gate for `Chase -> Attack` at spit range (`1350 mm` -> after 1 walk cycle ~415 mm
+        // forward, `dist ~935 mm`, inside Normal `1200 mm` attack range and outside `750 mm` Backward).
+        let mut spitter = LyingFigureController::new(6, Vec3::ZERO, 0.0, DifficultyLevel::Normal);
+        spitter.state = ScuState::Chase;
+        spitter.sub_state = 0;
+        spitter.state_timer = 0.0;
+        let spit_target = PerceivableTarget::new(Vec3::new(0.0, 0.0, 1350.0), PI, false, false);
+        spitter.update(
+            &spit_target,
+            RoomLighting::Lit,
+            DifficultyLevel::Normal,
+            1.0 / 60.0,
+        );
+        assert_eq!(spitter.state, ScuState::Chase);
+        assert!(!spitter.walk_loop_completed);
+
+        for _ in 0..70 {
+            spitter.update(
+                &spit_target,
+                RoomLighting::Lit,
+                DifficultyLevel::Normal,
+                1.0 / 60.0,
+            );
+            if spitter.state != ScuState::Chase {
+                break;
+            }
+        }
+        assert!(spitter.walk_loop_completed);
+        assert_eq!(spitter.state, ScuState::Attack);
     }
 }

@@ -205,11 +205,12 @@ impl BootSequenceState {
         self.stage == BootLogoStage::Complete
     }
 
-    /// Handles a skip button press (`sh2pc.exe` `0x00405e80` fast skip vs PS2 `logo.c`).
+    /// Handles a skip button press or click (`sh2pc.exe` `0x00405e80` vs PS2 `logo.c`).
     ///
-    /// In `RetailPc` mode, matches `0x00405e80`: during `FadeIn`/`FadeOut` snaps fade immediately;
-    /// during `Hold` triggers `0.5s` fast fade-out. In `Ps2Original` mode, returns `false` unless
-    /// `allow_ps2_skip` is set.
+    /// In `RetailPc` mode (or when `allow_ps2_skip` is set in `Ps2Original` mode), immediately
+    /// advances past the current splash logo on a single press/click so players do not need
+    /// multiple clicks per logo. In strict `Ps2Original` mode (`allow_ps2_skip == false`),
+    /// returns `false`.
     pub fn handle_skip(&mut self, allow_ps2_skip: bool) -> bool {
         if self.stage == BootLogoStage::Complete {
             return false;
@@ -217,29 +218,8 @@ impl BootSequenceState {
         if self.profile == BootProfile::Ps2Original && !allow_ps2_skip {
             return false;
         }
-        match self.stage {
-            BootLogoStage::FadeIn => {
-                self.stage = BootLogoStage::Hold;
-                self.stage_timer = 0.0;
-                self.alpha = 1.0;
-                true
-            }
-            BootLogoStage::Hold => {
-                self.stage = BootLogoStage::FadeOut;
-                self.stage_timer = 0.0;
-                self.active_fade_out_secs = if self.profile == BootProfile::RetailPc {
-                    PC_LOGO_SKIP_FADE_SECS
-                } else {
-                    PS2_LOGO_FADE_SECS
-                };
-                true
-            }
-            BootLogoStage::FadeOut => {
-                self.advance_to_next_logo();
-                true
-            }
-            BootLogoStage::Complete => false,
-        }
+        self.advance_to_next_logo();
+        true
     }
 
     fn advance_to_next_logo(&mut self) {

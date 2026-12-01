@@ -77,7 +77,7 @@ fn headless_boot_to_forest_and_save_load_roundtrip() {
     assert_eq!(controller.title_sm.phase, TitlePhase::SplashIntro);
 
     controller.tick(1.0);
-    for _ in 0..5 {
+    for _ in 0..2 {
         controller.handle_nav(MenuNavAction::Confirm);
     }
     assert_eq!(controller.title_sm.phase, TitlePhase::TitleLogo);

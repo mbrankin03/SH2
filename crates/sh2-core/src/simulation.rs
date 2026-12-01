@@ -295,6 +295,26 @@ impl SimulationCore {
         self.flashlight_sweep.reset(position, yaw);
     }
 
+    /// Resets playable character locomotion velocity, state, and skeletal animation to `Idle`
+    /// (`sh2pc.exe` `0x005395a0` called on cutscene exit at `0x005a078a`, `0x0059f4da`, `0x0059f5fa`).
+    pub fn reset_locomotion_to_idle(&mut self) {
+        self.locomotion.speed_mps = 0.0;
+        self.locomotion.state = LocomotionState::Stand;
+        self.locomotion.direction_offset = 0.0;
+        self.last_locomotion = LocomotionOutput {
+            delta_position: Vec3::ZERO,
+            turn_speed_rad_per_sec: 0.0,
+            state: LocomotionState::Stand,
+            linear_speed: 0.0,
+            footstep_triggered: false,
+            footstep_volume: 0.5,
+        };
+        if !self.animation_locked {
+            self.animation
+                .transition_to(AnimationStateKind::Idle, self.locomotion_clips.idle);
+        }
+    }
+
     /// Starts a 1:1 PS2/PC `PlayerEventMove` (`0x00283d10` / `0x0053b3c0`) auto-turn and walk-back
     /// sequence toward `target_pos` (in PS2 mm), zeroing normal locomotion velocity so James pivots
     /// cleanly from rest (`PlayerEventAnimeSet(0x65)`) instead of carrying prior sprint momentum.

@@ -31,14 +31,14 @@ fn test_sh2_18_full_menu_and_options_flow() {
     controller.tick(1.0);
     assert!(controller.title_sm.splash_timer >= 1.0);
 
-    // Default boot profile is RetailPc (`sh2pc.exe` `0x00405e80`); `tick(1.0)` finished logo 0
-    // FadeIn -> Hold, so 5 Confirm presses finish both logos and reach `TitleLogo`.
+    // Default boot profile is RetailPc (`sh2pc.exe` `0x00405e80`); each Confirm skips 1 logo
+    // immediately, so 2 Confirm presses finish both logos and reach `TitleLogo`.
     assert_eq!(
         controller.title_sm.boot_sequence.profile,
         sh2_ui::menu::BootProfile::RetailPc
     );
     let mut cue = MenuSoundCue::None;
-    for _ in 0..5 {
+    for _ in 0..2 {
         cue = controller.handle_nav(MenuNavAction::Confirm);
     }
     assert_eq!(cue, MenuSoundCue::Confirm);

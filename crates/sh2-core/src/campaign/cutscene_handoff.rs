@@ -406,7 +406,10 @@ pub fn apply_post_cutscene_handoff(
     let target_pos = post_pos.map_or(sim.scenario.player_position, Vec3::from_array);
     let target_yaw = post_yaw.unwrap_or(sim.scenario.player_yaw);
 
-    // 1. `shCharacterSetPosAfterDemo` (`0x0011f770`): snap player + prev_player + flashlight sweep.
+    // 1. Reset locomotion velocity & animation to Stand (`sh2pc.exe` `0x005395a0`, called at
+    //    `0x005a078a`, `0x0059f4da`, `0x0059f5fa`) and `shCharacterSetPosAfterDemo` (`0x0011f770`
+    //    / `0x005396c0`): snap player + prev_player + flashlight sweep.
+    sim.reset_locomotion_to_idle();
     sim.snap_player_transform(target_pos, target_yaw);
 
     // 2. Exit cutscene handoff cleanly and assert `VC_ALL_WARP_FLAGS` (`VC_RD_WARP_IN_F` semantics)

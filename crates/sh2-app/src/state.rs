@@ -134,6 +134,16 @@ pub(crate) struct AppState {
     )>,
     /// Previous `CombatController::anim_frame` to detect consecutive attack/shot restarts (`SH2-216`).
     pub last_combat_anim_frame: f32,
+    /// Upper-body combat animation channel (`SLUS_202.28` `shCharacterPlayingExecAnimeOne`
+    /// `0x0011e290`, `+0x1f0`) evaluated onto James's 26 upper-body bones (`sh_PJMS_SetUntouchUnder`
+    /// `0x00103c10`) while `sim_core.animation` drives his 15 lower-body locomotion bones.
+    pub upper_body_animation: sh2_core::animation::CharacterAnimationController,
+    /// `true` when James is in a mobile armed combat state (`Raise`/`Ready`/`Lower`, mobile `Shot`,
+    /// or light melee `Swing`) using split-body skeletal evaluation.
+    pub upper_body_split_active: bool,
+    /// Zero-allocation frame interpolation scratch buffers for `upper_body_animation`.
+    pub upper_frame_scratch_a: sh2_assets::formats::anm::AnimationFrame,
+    pub upper_frame_scratch_b: sh2_assets::formats::anm::AnimationFrame,
     pub active_maria: bool,
     pub active_test_room: TestRoomKind,
     /// Active session launch target (`Campaign` vs `TestRoom`, `SH2-112`).

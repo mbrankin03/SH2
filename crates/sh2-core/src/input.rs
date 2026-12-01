@@ -98,7 +98,11 @@ pub struct GamepadInputState {
     pub right_stick_y: f32,
     /// Run button held or stick magnitude exceeding run threshold.
     pub is_running: bool,
-    /// Action / Inspect / Attack button held.
+    /// Action / Inspect / Attack button rising-edge trigger this tick (`PlayerCheckKeyInputTrgAttack`,
+    /// `SLUS_202.28` `0x001068d0` — single-tick pulse, not held).
+    pub action_triggered: bool,
+    /// Action / Inspect / Attack button currently held (`PlayerCheckKeyInputPrsAttack`,
+    /// `SLUS_202.28` `0x00106840`).
     pub action_pressed: bool,
     /// Cancel / Walk modifier button held.
     pub cancel_pressed: bool,
@@ -162,12 +166,12 @@ pub struct GamepadSnapshot {
     pub raw_right_stick_y: f32,
     /// Analog `R2` / Right Trigger 2 pressure (`0.0..=1.0`, `SH2-83`).
     pub r2_analog_pressure: f32,
-    /// Action / Inspect / Attack button currently held (`South`).
-    pub action_pressed: bool,
-    /// Action / Inspect / Confirm button rising-edge press (`South`, `SLUS_202.28`
-    /// `PlayerEventButtonCheck` `0x00283760` in `Chacter/m3_play_event.c`, called from
-    /// `EventCheck` `0x001a7ed0` in `Event/event.c`).
+    /// Action / Inspect / Confirm / Attack button rising-edge press (`South`, `SLUS_202.28`
+    /// `PlayerCheckKeyInputTrgAttack` `0x001068d0` and `PlayerEventButtonCheck` `0x00283760`
+    /// in `Chacter/m3_play_event.c`, called from `EventCheck` `0x001a7ed0` in `Event/event.c`).
     pub action_triggered: bool,
+    /// Action / Inspect / Attack button currently held (`South`, `PlayerCheckKeyInputPrsAttack` `0x00106840`).
+    pub action_pressed: bool,
     /// Cancel / Walk modifier button currently held (`East`).
     pub cancel_pressed: bool,
     /// Cancel button rising-edge press (`East`).
@@ -207,6 +211,21 @@ pub fn filter_deadzone(val: f32, deadzone: f32) -> f32 {
     }
 }
 
+/// Latched rising-edge combat triggers accumulated across all 60 Hz ticks processed since the
+/// last combat consumer drain (prevents `ticks_processed >= 2` catch-up frames from dropping
+/// single-tick gamepad combat presses).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct CombatEdgeTriggers {
+    /// Action / Attack button rising-edge trigger (`action_triggered`).
+    pub action_triggered: bool,
+    /// Run / Guard button rising-edge trigger (`guard_pressed`).
+    pub guard_pressed: bool,
+    /// Native zero-latency Light Attack rising-edge trigger (`native_light_attack_pressed`).
+    pub native_light_attack_pressed: bool,
+    /// Native zero-latency Heavy Attack rising-edge trigger (`native_heavy_attack_pressed`).
+    pub native_heavy_attack_pressed: bool,
+}
+
 /// Backend-agnostic input manager that merges host keyboard/mouse/gamepad snapshots into [`GamepadInputState`].
 pub struct InputManager {
     pub config: ControllerConfig,
@@ -220,6 +239,8 @@ pub struct InputManager {
     pending_native_light_attack: bool,
     pending_native_heavy_attack: bool,
     pending_guard_pressed: bool,
+    pending_action_triggered: bool,
+    latched_combat_edges: CombatEdgeTriggers,
     pending_mouse_look: [f32; 2],
     pending_gyro_look: [f32; 2],
     host_active: bool,
@@ -231,6 +252,9 @@ pub struct InputManager {
     host_gamepad: GamepadSnapshot,
     host_r2_pressure: f32,
     gamepad_ready: bool,
+    /// Forces `state.is_running = false` across both keyboard and gamepad inputs
+    /// (e.g. `SLUS_202.28` `Chacter/m3_play.c:554-559`: `DAT_003c8408 == 8` Great Knife disables running).
+    run_disabled: bool,
 }
 
 impl InputManager {
@@ -248,6 +272,8 @@ impl InputManager {
             pending_native_light_attack: false,
             pending_native_heavy_attack: false,
             pending_guard_pressed: false,
+            pending_action_triggered: false,
+            latched_combat_edges: CombatEdgeTriggers::default(),
             pending_mouse_look: [0.0; 2],
             pending_gyro_look: [0.0; 2],
             host_active: false,
@@ -259,7 +285,23 @@ impl InputManager {
             host_gamepad: GamepadSnapshot::default(),
             host_r2_pressure: 0.0,
             gamepad_ready: false,
+            run_disabled: false,
         }
+    }
+
+    /// Enables or disables running across both keyboard and gamepad inputs
+    /// (`SLUS_202.28` `Chacter/m3_play.c:554-559`: Great Knife `DAT_003c8408 == 8` forces `DAT_003c820d = 0`).
+    pub fn set_run_disabled(&mut self, disabled: bool) {
+        self.run_disabled = disabled;
+        if disabled {
+            self.state.is_running = false;
+        }
+    }
+
+    /// Drains and clears all rising-edge combat triggers accumulated across 60 Hz `update()` ticks
+    /// since the previous drain.
+    pub fn take_combat_edge_triggers(&mut self) -> CombatEdgeTriggers {
+        std::mem::take(&mut self.latched_combat_edges)
     }
 
     /// Queues a single-tick `R3` camera mode cycle trigger for the next 60 Hz `update()` (`SH2-93`).
@@ -380,6 +422,9 @@ impl InputManager {
         if snapshot.guard_pressed {
             self.pending_guard_pressed = true;
         }
+        if snapshot.action_triggered {
+            self.pending_action_triggered = true;
+        }
         self.gamepad_ready = snapshot.ready_weapon_pressed;
         self.host_gamepad = snapshot;
         self.host_gamepad_active = true;
@@ -399,6 +444,13 @@ impl InputManager {
         self.state.camera_mode_cycle_pressed = std::mem::take(&mut self.pending_camera_cycle);
         self.state.shoulder_swap_pressed = std::mem::take(&mut self.pending_shoulder_swap);
         self.state.guard_pressed = std::mem::take(&mut self.pending_guard_pressed);
+        self.state.action_triggered = std::mem::take(&mut self.pending_action_triggered);
+        self.latched_combat_edges.action_triggered |= self.state.action_triggered;
+        self.latched_combat_edges.guard_pressed |= self.state.guard_pressed;
+        self.latched_combat_edges.native_light_attack_pressed |=
+            self.state.native_light_attack_pressed;
+        self.latched_combat_edges.native_heavy_attack_pressed |=
+            self.state.native_heavy_attack_pressed;
         self.state.mouse_look_delta_x = std::mem::take(&mut self.pending_mouse_look[0]);
         self.state.mouse_look_delta_y = std::mem::take(&mut self.pending_mouse_look[1]);
         self.state.gyro_look_delta_yaw = std::mem::take(&mut self.pending_gyro_look[0]);
@@ -467,14 +519,16 @@ impl InputManager {
             self.state.left_stick_y = (pad_ly + self.host_move[1]).clamp(-1.0, 1.0);
             self.state.right_stick_x = (pad_rx + self.host_look[0]).clamp(-1.0, 1.0);
             self.state.right_stick_y = (pad_ry + self.host_look[1]).clamp(-1.0, 1.0);
-            self.state.is_running = pad_running || self.host_run;
+            self.state.is_running = !self.run_disabled && (pad_running || self.host_run);
             self.state.ready_weapon_pressed = self.gamepad_ready || self.host_ready;
         } else if has_gamepad_axes {
             self.state.left_stick_x = pad_lx;
             self.state.left_stick_y = pad_ly;
             self.state.right_stick_x = pad_rx;
             self.state.right_stick_y = pad_ry;
-            self.state.is_running = pad_running;
+            self.state.is_running = !self.run_disabled && pad_running;
+        } else if self.run_disabled {
+            self.state.is_running = false;
         }
     }
 }
@@ -615,5 +669,68 @@ mod tests {
         assert!(!mgr.state.guard_pressed);
         assert!(mgr.state.guard_held);
         assert_eq!(mgr.state.pending_speaker_cue, None);
+    }
+
+    #[test]
+    fn test_multi_tick_preserves_gamepad_combat_edge_triggers() {
+        let mut mgr = InputManager::new(ControllerConfig::default());
+        mgr.set_host_gamepad_state(GamepadSnapshot {
+            connected: true,
+            action_triggered: true,
+            action_pressed: true,
+            guard_pressed: true,
+            guard_held: true,
+            ..Default::default()
+        });
+        mgr.press_native_light_attack();
+        mgr.press_native_heavy_attack();
+
+        // Simulate a 2-tick catch-up frame (`ticks_processed == 2`):
+        // tick 0 consumes pending_* into state.*; tick 1 overwrites state.* with false.
+        mgr.update();
+        assert!(mgr.state.action_triggered);
+        assert!(mgr.state.guard_pressed);
+        assert!(mgr.state.native_light_attack_pressed);
+        assert!(mgr.state.native_heavy_attack_pressed);
+
+        mgr.update();
+        assert!(!mgr.state.action_triggered);
+        assert!(!mgr.state.guard_pressed);
+        assert!(!mgr.state.native_light_attack_pressed);
+        assert!(!mgr.state.native_heavy_attack_pressed);
+
+        // Latched combat edge triggers must preserve all 4 rising edges until drained!
+        let edges = mgr.take_combat_edge_triggers();
+        assert!(edges.action_triggered);
+        assert!(edges.guard_pressed);
+        assert!(edges.native_light_attack_pressed);
+        assert!(edges.native_heavy_attack_pressed);
+
+        // Second drain is clean.
+        assert_eq!(
+            mgr.take_combat_edge_triggers(),
+            CombatEdgeTriggers::default()
+        );
+    }
+
+    #[test]
+    fn test_run_disabled_blocks_keyboard_and_gamepad_running() {
+        let mut mgr = InputManager::new(ControllerConfig::default());
+        mgr.set_run_disabled(true);
+        mgr.set_host_keyboard_state(0.0, 1.0, 0.0, 0.0, true, false);
+        mgr.set_host_gamepad_state(GamepadSnapshot {
+            connected: true,
+            raw_left_stick_y: 0.95,
+            ..Default::default()
+        });
+        mgr.update();
+        assert!(!mgr.state.is_running, "run_disabled must block running");
+
+        mgr.set_run_disabled(false);
+        mgr.update();
+        assert!(
+            mgr.state.is_running,
+            "clearing run_disabled must restore running"
+        );
     }
 }

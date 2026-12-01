@@ -173,6 +173,7 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
     let mut combat_arena = sh2_core::combat::CombatArena::new();
     // Only pre-equip the Wooden Plank inside the CombatArena test room; Campaign starts unarmed.
     combat_arena.player.weapon = if initial_room == TestRoomKind::CombatArena {
+        combat_arena.player.hyper_spray_color = sh2_core::combat::HyperSprayColor::Green;
         sh2_core::combat::WeaponGrip::WoodenPlank
     } else {
         sh2_core::combat::WeaponGrip::None
@@ -181,6 +182,12 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
     let mut sim_core = SimulationCore::new(ScenarioKind::LetterFromSilentHeaven);
     sim_core.collision = find_cld_file_for_room(initial_room);
     sim_core.input.set_control_scheme(ControlScheme::Tank);
+    if initial_room == TestRoomKind::CombatArena {
+        crate::rooms::combat_arena::populate_combat_arena_inventory(
+            &mut sim_core.scenario.inventory_mgr,
+        );
+        sim_core.scenario.sync_legacy_views();
+    }
     if initial_room != TestRoomKind::RestroomStart {
         sim_core.scenario.acquire_flashlight(true);
     }
@@ -790,6 +797,10 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
         weapon_assets: std::collections::HashMap::new(),
         last_combat_anim_key: None,
         last_combat_anim_frame: 0.0,
+        upper_body_animation: sh2_core::animation::CharacterAnimationController::default(),
+        upper_body_split_active: false,
+        upper_frame_scratch_a: sh2_assets::formats::anm::AnimationFrame { bones: Vec::new() },
+        upper_frame_scratch_b: sh2_assets::formats::anm::AnimationFrame { bones: Vec::new() },
         active_maria: false,
         active_test_room: initial_room,
         active_launch_target: sh2_ui::menu::LaunchTarget::TestRoom(initial_room),

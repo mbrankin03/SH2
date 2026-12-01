@@ -10,6 +10,7 @@ pub mod clip;
 pub mod foot_ik;
 pub mod gait_sync;
 pub mod head_tracking;
+pub mod split_body;
 pub mod tables;
 pub mod weapon_tables;
 
@@ -35,13 +36,18 @@ pub use head_tracking::{
     NECK_CRANIAL_SHARE, NECK_PITCH_MAX_RAD, NECK_PITCH_MIN_RAD, NECK_TURN_SPEED,
     NECK_UPPER_SPINE_SHARE, NECK_YAW_MAX_RAD, NECK_YAW_MIN_RAD,
 };
+pub use split_body::{
+    combat_mode_uses_split_body, is_james_lower_body_bone, JAMES_LOWER_BODY_BONES,
+    JAMES_SKELETON_BONE_COUNT, JAMES_UPPER_BODY_BONES,
+};
 pub use tables::{
     CharacterLocomotionClips, JamesBasicClips, JamesStageClips, MariaLocomotionClips,
 };
 pub use weapon_tables::{
-    james_weapon_anm_rel_path, james_weapon_asset_spec, resolve_player_combat_anim, ChainsawClips,
-    GreatKnifeClips, HandgunClips, HuntingRifleClips, HyperSprayClips, PlayerCombatAnimCommand,
-    ShotgunClips, SteelPipeClips, WeaponAssetSpec, WoodenPlankClips, JAMES_WEAPON_ASSET_SPECS,
+    james_weapon_anm_rel_path, james_weapon_asset_spec, melee_rebound_clip_for,
+    resolve_player_combat_anim, resolve_rebound_clip_from_impact, ChainsawClips, GreatKnifeClips,
+    HandgunClips, HuntingRifleClips, HyperSprayClips, PlayerCombatAnimCommand, ShotgunClips,
+    SteelPipeClips, WeaponAssetSpec, WoodenPlankClips, JAMES_WEAPON_ASSET_SPECS,
     MODE6_WEAPON_BLEND_DURATION_SECS,
 };
 

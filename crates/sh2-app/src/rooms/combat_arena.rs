@@ -26,6 +26,43 @@ use winit::keyboard::KeyCode;
 use crate::rooms::RoomController;
 use crate::state::AppState;
 
+/// All 8 James Sunderland weapon item IDs (`ITEM_CATALOG`, `sh2pc.exe` `0x00892640`)
+/// populated in the Combat Arena test room inventory.
+pub(crate) const COMBAT_ARENA_WEAPON_IDS: [u8; 8] = [
+    13, // Wooden Plank
+    14, // Steel Pipe
+    4,  // Handgun
+    6,  // Shotgun
+    8,  // Hunting Rifle
+    15, // Great Knife
+    16, // Chainsaw
+    12, // Hyper Spray
+];
+
+/// Firearm ammunition `(item_id, quantity)` populated in the Combat Arena test room inventory
+/// (`ITEM_CATALOG`, `sh2pc.exe` `0x00892640`).
+pub(crate) const COMBAT_ARENA_AMMO_ITEMS: [(u8, u16); 3] = [
+    (5, 50), // Handgun Bullets
+    (7, 30), // Shotgun Shells
+    (9, 20), // Rifle Shells
+];
+
+/// Populates `inv` with all 8 James weapons and firearm ammunition so any weapon can be
+/// equipped immediately from the Inventory menu (`I`) in [`sh2_ui::menu::TestRoomKind::CombatArena`].
+pub(crate) fn populate_combat_arena_inventory(inv: &mut sh2_core::inventory::InventoryManager) {
+    for id in COMBAT_ARENA_WEAPON_IDS {
+        if !inv.has_item(id) {
+            inv.give_raw(id, 1);
+        }
+    }
+    for (ammo_id, min_qty) in COMBAT_ARENA_AMMO_ITEMS {
+        let cur = inv.count(ammo_id);
+        if cur < min_qty {
+            inv.give_raw(ammo_id, i32::from(min_qty - cur));
+        }
+    }
+}
+
 pub(crate) struct CombatArenaRoomController;
 
 impl RoomController for CombatArenaRoomController {

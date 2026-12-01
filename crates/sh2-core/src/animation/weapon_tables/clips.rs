@@ -104,6 +104,12 @@ impl WoodenPlankClips {
     pub const REBOUND_R: AnimationClip = AnimationClip::from_ps2_speed(815, 831, -1024, false);
     /// `id=366` (`0x16e`): Wall-bounce rebound left (`781..=797`, speed `-1024` = `-15.0 fps`).
     pub const REBOUND_L: AnimationClip = AnimationClip::from_ps2_speed(781, 797, -1024, false);
+    /// `id=380` (`0x17c`): Heavy overhead smash rebound right (`876..=903`, speed `-1024` = `-15.0 fps`).
+    pub const REBOUND_HEAVY_R: AnimationClip =
+        AnimationClip::from_ps2_speed(876, 903, -1024, false);
+    /// `id=376` (`0x178`): Heavy overhead smash rebound left (`846..=873`, speed `-1024` = `-15.0 fps`).
+    pub const REBOUND_HEAVY_L: AnimationClip =
+        AnimationClip::from_ps2_speed(846, 873, -1024, false);
 }
 
 /// Steel Pipe clips (`pjames_pi_anim` @ `SLUS_202.28` `0x0038b7e0` / `sh2pc.exe` `0x238150`).
@@ -145,6 +151,16 @@ impl SteelPipeClips {
     pub const REBOUND_R: AnimationClip = AnimationClip::from_ps2_speed(813, 830, -768, false);
     /// `id=412` (`0x19c`): Wall-bounce rebound left (`778..=795`, speed `-768` = `-11.25 fps`).
     pub const REBOUND_L: AnimationClip = AnimationClip::from_ps2_speed(778, 795, -768, false);
+    /// `id=426` (`0x1aa`): Heavy overhead smash rebound right (`877..=911`, speed `-1536` = `-22.5 fps`).
+    pub const REBOUND_OVERHEAD_R: AnimationClip =
+        AnimationClip::from_ps2_speed(877, 911, -1536, false);
+    /// `id=422` (`0x1a6`): Heavy overhead smash rebound left (`842..=876`, speed `-1536` = `-22.5 fps`).
+    pub const REBOUND_OVERHEAD_L: AnimationClip =
+        AnimationClip::from_ps2_speed(842, 876, -1536, false);
+    /// `id=432` (`0x1b0`): Forward lunge thrust rebound right (`942..=971`, speed `-896` = `-13.125 fps`).
+    pub const REBOUND_LUNGE_R: AnimationClip = AnimationClip::from_ps2_speed(942, 971, -896, false);
+    /// `id=430` (`0x1ae`): Forward lunge thrust rebound left (`912..=941`, speed `-896` = `-13.125 fps`).
+    pub const REBOUND_LUNGE_L: AnimationClip = AnimationClip::from_ps2_speed(912, 941, -896, false);
 }
 
 /// Great Knife clips (`pjames_na_anim` @ `SLUS_202.28` `0x0038b970` / `sh2pc.exe` `0x2382e0`).
@@ -174,6 +190,12 @@ impl GreatKnifeClips {
     pub const REBOUND_R: AnimationClip = AnimationClip::from_ps2_speed(829, 863, -768, false);
     /// `id=460` (`0x1cc`): Wall-bounce rebound left (`794..=828`, speed `-768` = `-11.25 fps`).
     pub const REBOUND_L: AnimationClip = AnimationClip::from_ps2_speed(794, 828, -768, false);
+    /// `id=466` (`0x1d2`): Overhead execution chop rebound right (`904..=943`, speed `-768` = `-11.25 fps`).
+    pub const REBOUND_OVERHEAD_R: AnimationClip =
+        AnimationClip::from_ps2_speed(904, 943, -768, false);
+    /// `id=464` (`0x1d0`): Overhead execution chop rebound left (`864..=903`, speed `-768` = `-11.25 fps`).
+    pub const REBOUND_OVERHEAD_L: AnimationClip =
+        AnimationClip::from_ps2_speed(864, 903, -768, false);
 }
 
 /// Chainsaw clips (`pjames_cs_anim` @ `SLUS_202.28` `0x0038ba40` / `sh2pc.exe` `0x2383b0`).
@@ -203,4 +225,10 @@ impl ChainsawClips {
     pub const REBOUND_R: AnimationClip = AnimationClip::from_ps2_speed(892, 941, -1536, false);
     /// `id=566` (`0x236`): Wall-bounce rebound left (`842..=891`, speed `-1536` = `-22.5 fps`).
     pub const REBOUND_L: AnimationClip = AnimationClip::from_ps2_speed(842, 891, -1536, false);
+    /// `id=572` (`0x23c`): Forward saw thrust rebound right (`967..=991`, speed `-1536` = `-22.5 fps`).
+    pub const REBOUND_THRUST_R: AnimationClip =
+        AnimationClip::from_ps2_speed(967, 991, -1536, false);
+    /// `id=570` (`0x23a`): Forward saw thrust rebound left (`942..=966`, speed `-1536` = `-22.5 fps`).
+    pub const REBOUND_THRUST_L: AnimationClip =
+        AnimationClip::from_ps2_speed(942, 966, -1536, false);
 }

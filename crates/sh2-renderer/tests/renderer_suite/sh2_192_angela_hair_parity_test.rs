@@ -195,8 +195,8 @@ fn count_dark_pixels_in_rect(
 #[test]
 fn sh2_192_wgsl_shader_wires_post_fog_transparent_fringe_entry_point() {
     assert!(
-        SkeletalPipeline::WGSL_SKINNING_SHADER.contains("fn fs_transparent_fringe_fogged"),
-        "Skeletal WGSL shader must expose `fs_transparent_fringe_fogged` for post-depth-fog hair fringe"
+        SkeletalPipeline::WGSL_SKINNING_SHADER.contains("fn fs_transparent_sorted_fogged"),
+        "Skeletal WGSL shader must expose `fs_transparent_sorted_fogged` for post-depth-fog sorted hair"
     );
     assert!(
         SkeletalPipeline::WGSL_SKINNING_SHADER.contains("struct SkeletalFogUniforms"),

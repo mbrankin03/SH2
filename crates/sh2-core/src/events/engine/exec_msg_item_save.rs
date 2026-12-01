@@ -9,9 +9,18 @@ use super::super::triggers::event_exec_sub_flag_set;
 use super::super::EventFlags;
 use super::{EventEngineEffects, EventStepState, PlayerAnimSignal};
 
-/// Executes one frame of `EventExecMessage` (`SLUS_202.28` `0x001a9cc0`).
+/// Executes one frame of `EventExecMessage` (`SLUS_202.28` `0x001a9cc0`, `sh2pc.exe` `FUN_0048bb90`
+/// `0x0048bb90`).
 ///
-/// Returns `true` when the message has been dismissed (`message_dismissed` or `state.ev_cancel`).
+/// On `ev_e_step == 0`, emits the stage message (`fontMessageNum` `0x001b9ba0` / `FUN_00480800`),
+/// applies `result_flag` and `EventExecSubFlagSet` (`0x001a9a90`), locks player control
+/// (`SCNowPlayableEventSwitch(_sh2jms, 1)`), advances `ev_e_step = 2`, and returns `false`
+/// (matching PS2/PC where `fontMessage` `0x001b9bd0` -> `fontNextMessage` `0x001b9cb0` leaves
+/// `fontGetStatus()` `0x001b9e30` / `FUN_0047ed70` at `-1` on the trigger frame).
+///
+/// On subsequent frames (`ev_e_step != 0`), returns `true` once `message_dismissed`
+/// (`fontGetStatus() == -2`) or `state.ev_cancel` is set, clearing the message (`fontClear`)
+/// and unlocking player control (`SCNowPlayableEventSwitch(_sh2jms, 0)`).
 pub fn event_exec_message(
     entry: &EventListEntry,
     state: &mut EventStepState,
@@ -28,6 +37,7 @@ pub fn event_exec_message(
         event_exec_sub_flag_set(entry, flags);
         effects.player_lock_change = Some(true);
         state.set_e_step(2);
+        return false;
     }
 
     if message_dismissed || state.ev_cancel {
@@ -171,7 +181,12 @@ pub fn event_exec_save(
     }
 }
 
-/// Executes one frame of `EventExecChizuFail` (`SLUS_202.28` `0x001aae40`) or `EventExecItemUseFail`.
+/// Executes one frame of `EventExecChizuFail` (`SLUS_202.28` `0x001aae40`, `sh2pc.exe`
+/// `FUN_0048c420` `0x0048c420`) or `EventExecItemUseFail` (`sh2pc.exe` `FUN_0048c4a0` `0x0048c4a0`).
+///
+/// Returns `false` on the initial trigger frame (`ev_e_step == 0`) because `fontMessageNum`
+/// (`0x001b9ba0`) leaves `fontGetStatus()` (`0x001b9e30` / `FUN_0047ed70`) at `-1` until a
+/// subsequent frame dismisses the message.
 pub fn event_exec_common_fail_message(
     common_msg_id: u16,
     state: &mut EventStepState,
@@ -182,6 +197,7 @@ pub fn event_exec_common_fail_message(
         effects.common_message = Some(common_msg_id);
         effects.player_lock_change = Some(true);
         state.set_e_step(2);
+        return false;
     }
 
     if message_dismissed || state.ev_cancel {

@@ -383,7 +383,7 @@ impl GlbGpuModel {
         alpha_pass: bool,
     ) {
         let stage = if alpha_pass {
-            SkeletalPassStage::TransparentFringe
+            SkeletalPassStage::TransparentSorted
         } else {
             SkeletalPassStage::Opaque
         };

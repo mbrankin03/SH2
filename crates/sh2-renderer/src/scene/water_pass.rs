@@ -70,6 +70,9 @@ impl RenderContext {
             0,
             bytemuck::bytes_of(&refl_uniforms),
         );
+        if !skeletal_meshes.is_empty() {
+            self.prepare_skeletal_reflection_transparent_sort(skeletal_meshes, &refl_vp);
+        }
 
         let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("Water Planar Reflection Pass"),

@@ -4,7 +4,7 @@ use crate::light::{
     CharacterLightPool, CharacterLightType, SpotlightUniforms, CHARACTER_POOL_LINEAR_SCALE,
     MODEL3_LIGHT_ENV_RADIUS_MM,
 };
-use crate::skeletal::SkeletalPassStage;
+use crate::skeletal::{SkeletalPassStage, SortedTransparentRun, TransparentSortSlot};
 use crate::{RenderContext, SkeletalDrawItem};
 
 /// Evaluates `Model3UpdateLightEnv` (`SLUS_202.28` `0x00128e00`) for a single skeletal character
@@ -127,26 +127,73 @@ impl RenderContext {
             .store(count, std::sync::atomic::Ordering::Relaxed);
     }
 
+    /// Runs the 1:1 PS2/PC 4096-bucket back-to-front Ordering Table sort (`SLUS_202.28`
+    /// `Model3DrawVu0Parts` `0x0012bd50` / `SortTriangleNormal` `0x0012a790`; `sh2pc.exe`
+    /// `FUN_005041c0` `0x005041c0` + `FUN_00504310` `0x00504310`) for every skeletal mesh's
+    /// transparent hair/eyelash triangles against `view_proj` and uploads the sorted GPU index
+    /// buffers prior to pass encoding (`SH2-206`).
+    pub(super) fn prepare_skeletal_transparent_sort(
+        &self,
+        skeletal_meshes: &[SkeletalDrawItem<'_>],
+        view_proj: &glam::Mat4,
+    ) {
+        for (i, (mesh, matrices, _)) in skeletal_meshes.iter().enumerate() {
+            let is_mirror_duplicate = skeletal_meshes[..i]
+                .iter()
+                .any(|(prev_mesh, _, _)| std::ptr::eq(*prev_mesh, *mesh));
+            let slot = if is_mirror_duplicate {
+                TransparentSortSlot::MirrorDuplicate
+            } else {
+                TransparentSortSlot::Primary
+            };
+            mesh.sort_and_upload_transparent_indices(
+                &self.queue,
+                matrices,
+                view_proj,
+                slot,
+                is_mirror_duplicate,
+            );
+        }
+    }
+
+    /// Runs the 1:1 4096-bucket back-to-front Ordering Table sort against a planar mirror or water
+    /// reflection camera `refl_vp` (`force_full_body = true`), uploading into each mesh's dedicated
+    /// [`TransparentSortSlot::Reflection`] buffer so the main-camera sorted index buffer is never
+    /// clobbered within the same `CommandEncoder` (`SH2-206`).
+    pub(super) fn prepare_skeletal_reflection_transparent_sort(
+        &self,
+        skeletal_meshes: &[SkeletalDrawItem<'_>],
+        refl_vp: &glam::Mat4,
+    ) {
+        for (mesh, matrices, _) in skeletal_meshes {
+            mesh.sort_and_upload_transparent_indices(
+                &self.queue,
+                matrices,
+                refl_vp,
+                TransparentSortSlot::Reflection,
+                true,
+            );
+        }
+    }
+
     pub(super) fn draw_skeletal_meshes<'a>(
         &'a self,
         rpass: &mut wgpu::RenderPass<'a>,
         skeletal_meshes: &'a [SkeletalDrawItem<'a>],
     ) {
-        // When screen-space `FogComputePipeline` is enabled, defer `TransparentFringe`
-        // (`depth_write_enabled: false`) until immediately after `FogComputePipeline` in
-        // `dispatch_compute_passes` (`SH2-192`), so semi-transparent hair tips (e.g. Angela's
-        // `agl.mdl` `tprim[0..3]` in `haka_agl.dds`) are fogged at their own `view_z` instead
-        // of inheriting far skybox/background depth (`depth == 1.0`) and being erased by fog.
+        // When screen-space `FogComputePipeline` is enabled, Pass 1 draws `Opaque` skeletal
+        // submeshes only; ALL transparent `tprim` hair/eyelash triangles (`alpha_u8 >= 1`) render
+        // together in a single 4096-bucket back-to-front sorted post-depth-fog pass
+        // (`TransparentSortedFogged`, `depth_write_enabled: true`) immediately after
+        // `FogComputePipeline` and BEFORE `FogParticlePipeline` + `ScreenFogPipeline`
+        // (`SLUS_202.28` `0x0012bd50` / `0x002a9580`, `sh2pc.exe` `0x00503800` / `0x005041c0` /
+        // `0x00504310`, `SH2-192`, `SH2-206`).
         let stages: &[SkeletalPassStage] = if self.config.enable_fog {
-            &[
-                SkeletalPassStage::Opaque,
-                SkeletalPassStage::TransparentCore,
-            ]
+            &[SkeletalPassStage::Opaque]
         } else {
             &[
                 SkeletalPassStage::Opaque,
-                SkeletalPassStage::TransparentCore,
-                SkeletalPassStage::TransparentFringe,
+                SkeletalPassStage::TransparentSorted,
             ]
         };
         self.draw_skeletal_meshes_stages(
@@ -160,7 +207,7 @@ impl RenderContext {
     }
 
     /// Returns `true` when at least one active skeletal primitive requires the post-depth-fog
-    /// [`SkeletalPassStage::TransparentFringeFogged`] pass (`SH2-192`).
+    /// [`SkeletalPassStage::TransparentSortedFogged`] pass (`SH2-192`, `SH2-206`).
     pub(super) fn has_transparent_skeletal_primitives(
         &self,
         skeletal_meshes: &[SkeletalDrawItem<'_>],
@@ -177,10 +224,11 @@ impl RenderContext {
         })
     }
 
-    /// Draws semi-transparent skeletal hair/eyelash fringe (`1 <= alpha_u8 <= 254`) into
-    /// `fog_color_view` immediately after `FogComputePipeline`, evaluating depth fog in-shader at
-    /// each fragment's own `view_z` (`SH2-192`).
-    pub(super) fn draw_skeletal_transparent_fringe_post_fog<'a>(
+    /// Draws all 4096-bucket back-to-front sorted skeletal transparent hair/eyelash triangles
+    /// (`alpha_u8 >= 1`, `depth_write_enabled: true`) into `fog_color_view` immediately after
+    /// `FogComputePipeline` and BEFORE `FogParticlePipeline`, evaluating depth fog in-shader at
+    /// each fragment's own `view_z` (`SH2-192`, `SH2-206`).
+    pub(super) fn draw_skeletal_transparent_post_fog<'a>(
         &'a self,
         rpass: &mut wgpu::RenderPass<'a>,
         skeletal_meshes: &'a [SkeletalDrawItem<'a>],
@@ -191,7 +239,7 @@ impl RenderContext {
             &self.geometry_bind_group,
             false,
             true,
-            &[SkeletalPassStage::TransparentFringeFogged],
+            &[SkeletalPassStage::TransparentSortedFogged],
         );
     }
 
@@ -215,8 +263,7 @@ impl RenderContext {
             use_per_char_light_slots,
             &[
                 SkeletalPassStage::Opaque,
-                SkeletalPassStage::TransparentCore,
-                SkeletalPassStage::TransparentFringe,
+                SkeletalPassStage::TransparentSorted,
             ],
         );
     }
@@ -230,6 +277,7 @@ impl RenderContext {
         use_per_char_light_slots: bool,
         stages: &[SkeletalPassStage],
     ) {
+        let mut sorted_runs: Vec<SortedTransparentRun> = Vec::new();
         for &stage in stages {
             let want_transparent = stage != SkeletalPassStage::Opaque;
             let has_any = skeletal_meshes.iter().enumerate().any(|(i, (mesh, _, _))| {
@@ -274,9 +322,64 @@ impl RenderContext {
                 };
                 rpass.set_bind_group(1, bone_bg, &[]);
                 rpass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
-                rpass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
 
                 let mut current_tex: Option<u16> = None;
+                let use_flipped_cull = is_mirror_duplicate ^ invert_winding;
+
+                if want_transparent {
+                    let sort_slot = if invert_winding {
+                        TransparentSortSlot::Reflection
+                    } else if is_mirror_duplicate {
+                        TransparentSortSlot::MirrorDuplicate
+                    } else {
+                        TransparentSortSlot::Primary
+                    };
+                    let sorted_buf = mesh.sorted_transparent_index_buffer(sort_slot);
+                    mesh.copy_sorted_transparent_runs(sort_slot, &mut sorted_runs);
+                    if let (Some(tbuf), false) = (sorted_buf, sorted_runs.is_empty()) {
+                        rpass.set_index_buffer(tbuf.slice(..), wgpu::IndexFormat::Uint32);
+                        for run in &sorted_runs {
+                            let Some(prim) = mesh.primitives.get(run.prim_idx as usize) else {
+                                continue;
+                            };
+                            let pkey = (prim.backface_culling, use_flipped_cull);
+                            if active_pipeline_key != Some(pkey) {
+                                rpass.set_pipeline(self.skeletal_pipeline.select_pipeline(
+                                    stage,
+                                    prim.backface_culling,
+                                    use_flipped_cull,
+                                ));
+                                active_pipeline_key = Some(pkey);
+                            }
+
+                            let tex_idx = prim.texture_index;
+                            if current_tex != Some(tex_idx) {
+                                let bg = match texture_groups {
+                                    Some(groups) if (tex_idx as usize) < groups.len() => {
+                                        &groups[tex_idx as usize]
+                                    }
+                                    _ => &self.default_texture_bind_group,
+                                };
+                                rpass.set_bind_group(2, &**bg, &[]);
+                                current_tex = Some(tex_idx);
+                            }
+
+                            rpass.set_bind_group(
+                                3,
+                                &mesh.material_bind_group,
+                                &[prim.material_dynamic_offset],
+                            );
+                            rpass.draw_indexed(
+                                run.first_index..(run.first_index + run.index_count),
+                                0,
+                                0..1,
+                            );
+                        }
+                        continue;
+                    }
+                }
+
+                rpass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
                 for prim in &mesh.primitives {
                     if prim.is_transparent != want_transparent {
                         continue;
@@ -285,7 +388,6 @@ impl RenderContext {
                         mesh.player_visibility,
                         is_mirror_duplicate || invert_winding,
                     ) {
-                        let use_flipped_cull = is_mirror_duplicate ^ invert_winding;
                         let pkey = (prim.backface_culling, use_flipped_cull);
                         if active_pipeline_key != Some(pkey) {
                             rpass.set_pipeline(self.skeletal_pipeline.select_pipeline(

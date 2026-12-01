@@ -28,6 +28,7 @@ mod renderer_suite {
     mod sh2_194_depth_fog_clamp_far_clip_test;
     mod sh2_196_graveyard_haka_agl_tiles_test;
     mod sh2_197_angela_hair_parity_test;
+    mod sh2_206_skeletal_hair_parity_test;
     mod sh2_32_volumetric_fog_test;
     mod sh2_33_darkness_modulation_test;
     mod sh2_35_enemy_models_test;

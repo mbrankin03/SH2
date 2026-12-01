@@ -315,3 +315,164 @@ fn event_check_flag_condition_polarity_matches_ps2_and_pc_binaries() {
     event_exec_sub_flag_set(&clear_on_exec, &mut flags);
     assert!(!flags.get(42));
 }
+
+/// Regression test (`SH2-213`): `EventExecMessage` (`SLUS_202.28` `0x001a9cc0` / `sh2pc.exe`
+/// `0x0048bb90`), `EventExecDoor` (`0x001a9f20` / `0x0048bd10`), and `EventExecChizuFail` /
+/// `EventExecItemUseFail` (`0x001aae40` / `0x0048c420` / `0x0048c4a0`) must NEVER self-dismiss on
+/// their initial trigger frame (`ev_e_step == 0`), even if a caller passes `message_dismissed = true`.
+#[test]
+fn sh2_213_event_exec_message_door_and_common_fail_do_not_self_dismiss_on_trigger_frame() {
+    let mut ev_pos = Vec::new();
+    ev_pos.extend_from_slice(&0.0f32.to_le_bytes());
+    ev_pos.extend_from_slice(&0x0000u16.to_le_bytes()); // y = 0.0
+    ev_pos.extend_from_slice(&200.0f32.to_le_bytes());
+
+    let msg_entry = EventListEntry {
+        flag: 0,
+        cond: 2 << 28,          // Action + Point (shape 0) at offset 0
+        rslt0: 6 << 28,         // EventResultKind::Message
+        rslt1: (5 << 14) | 600, // stage msg 5, result flag 600
+    };
+    let door_entry = EventListEntry {
+        flag: 0,
+        cond: 2 << 28,             // Action + Point (shape 0) at offset 0
+        rslt0: 7 << 28,            // EventResultKind::DoorLocked
+        rslt1: (0xff << 14) | 601, // common msg 5 ("It's locked."), result flag 601
+    };
+
+    let trigger_input = EventEvalInput {
+        player_pos: [0.0, 0.0, 0.0],
+        player_rot_y: 0.0,
+        action_pressed: true,
+        ..EventEvalInput::default()
+    };
+    let idle_input = EventEvalInput {
+        player_pos: [0.0, 0.0, 0.0],
+        player_rot_y: 0.0,
+        action_pressed: false,
+        ..EventEvalInput::default()
+    };
+
+    // 1. EventExecMessage: trigger frame with `message_dismissed = true` must stay open & locked.
+    let mut engine = EventEngine::new();
+    let mut flags = EventFlags::new();
+    let mut inv = InventoryManager::new();
+    let fx0 = engine.tick_standard(
+        &[msg_entry],
+        &[],
+        &ev_pos,
+        5,
+        &trigger_input,
+        true,
+        false,
+        false,
+        false,
+        &mut flags,
+        &mut inv,
+    );
+    assert_eq!(fx0.stage_message, Some(5));
+    assert!(!fx0.clear_message);
+    assert_eq!(fx0.player_lock_change, Some(true));
+    assert_eq!(engine.step_state.ev_m_step, EventExecMode::Message);
+    assert_eq!(engine.step_state.ev_e_step, 2);
+    assert!(flags.get(600));
+
+    // Subsequent frame with `message_dismissed = true` clears message & unlocks player.
+    let fx1 = engine.tick_standard(
+        &[msg_entry],
+        &[],
+        &ev_pos,
+        5,
+        &idle_input,
+        true,
+        false,
+        false,
+        false,
+        &mut flags,
+        &mut inv,
+    );
+    assert!(fx1.clear_message);
+    assert_eq!(fx1.player_lock_change, Some(false));
+    assert_eq!(engine.step_state.ev_m_step, EventExecMode::Idle);
+
+    // 2. EventExecDoor: trigger frame with `message_dismissed = true` must stay open & locked.
+    let mut door_engine = EventEngine::new();
+    let dfx0 = door_engine.tick_standard(
+        &[door_entry],
+        &[],
+        &ev_pos,
+        5,
+        &trigger_input,
+        true,
+        false,
+        false,
+        false,
+        &mut flags,
+        &mut inv,
+    );
+    assert_eq!(dfx0.common_message, Some(5));
+    assert!(!dfx0.clear_message);
+    assert_eq!(dfx0.player_lock_change, Some(true));
+    assert_eq!(door_engine.step_state.ev_m_step, EventExecMode::Door);
+    assert_eq!(door_engine.step_state.ev_e_step, 2);
+    assert!(flags.get(601));
+
+    let dfx1 = door_engine.tick_standard(
+        &[door_entry],
+        &[],
+        &ev_pos,
+        5,
+        &idle_input,
+        true,
+        false,
+        false,
+        false,
+        &mut flags,
+        &mut inv,
+    );
+    assert!(dfx1.clear_message);
+    assert_eq!(dfx1.player_lock_change, Some(false));
+    assert_eq!(door_engine.step_state.ev_m_step, EventExecMode::Idle);
+
+    // 3. EventExecItemUseFail (`event_exec_common_fail_message`): trigger frame must stay open.
+    let mut fail_engine = EventEngine::new();
+    let use_item_input = EventEvalInput {
+        used_item_id: Some(7),
+        ..EventEvalInput::default()
+    };
+    let ffx0 = fail_engine.tick_standard(
+        &[],
+        &[],
+        &[],
+        5,
+        &use_item_input,
+        true,
+        false,
+        false,
+        false,
+        &mut flags,
+        &mut inv,
+    );
+    assert_eq!(ffx0.common_message, Some(1));
+    assert!(!ffx0.clear_message);
+    assert_eq!(ffx0.player_lock_change, Some(true));
+    assert_eq!(fail_engine.step_state.ev_m_step, EventExecMode::ItemUseFail);
+    assert_eq!(fail_engine.step_state.ev_e_step, 2);
+
+    let ffx1 = fail_engine.tick_standard(
+        &[],
+        &[],
+        &[],
+        5,
+        &idle_input,
+        true,
+        false,
+        false,
+        false,
+        &mut flags,
+        &mut inv,
+    );
+    assert!(ffx1.clear_message);
+    assert_eq!(ffx1.player_lock_change, Some(false));
+    assert_eq!(fail_engine.step_state.ev_m_step, EventExecMode::Idle);
+}

@@ -166,12 +166,16 @@ pub struct GamepadSnapshot {
     pub raw_right_stick_y: f32,
     /// Analog `R2` / Right Trigger 2 pressure (`0.0..=1.0`, `SH2-83`).
     pub r2_analog_pressure: f32,
-    /// Action / Inspect / Attack button rising-edge press (`South`, `PlayerCheckKeyInputTrgAttack` `0x001068d0`).
+    /// Action / Inspect / Confirm / Attack button rising-edge press (`South`, `SLUS_202.28`
+    /// `PlayerCheckKeyInputTrgAttack` `0x001068d0` and `PlayerEventButtonCheck` `0x00283760`
+    /// in `Chacter/m3_play_event.c`, called from `EventCheck` `0x001a7ed0` in `Event/event.c`).
     pub action_triggered: bool,
     /// Action / Inspect / Attack button currently held (`South`, `PlayerCheckKeyInputPrsAttack` `0x00106840`).
     pub action_pressed: bool,
     /// Cancel / Walk modifier button currently held (`East`).
     pub cancel_pressed: bool,
+    /// Cancel button rising-edge press (`East`).
+    pub cancel_triggered: bool,
     /// Ready weapon / Aim button currently held (`RightTrigger2`).
     pub ready_weapon_pressed: bool,
     /// Strafe left button currently held (`LeftTrigger`).

@@ -24,11 +24,14 @@ pub fn event_exec_flag(entry: &EventListEntry, flags: &mut EventFlags) -> bool {
     true
 }
 
-/// Executes one frame of `EventExecDoor` (`SLUS_202.28` `0x001a9f20`).
+/// Executes one frame of `EventExecDoor` (`SLUS_202.28` `0x001a9f20`, `sh2pc.exe` `FUN_0048bd10`
+/// `0x0048bd10`).
 ///
 /// Handles locked (`rslt == 7`), broken (`rslt == 8`), and unlocked (`rslt == 9`) doors,
 /// playing the 3D positional door sound at `ev_pos` (`pos.y -= 500.0`) and showing the
-/// appropriate common or stage message.
+/// appropriate common or stage message. Returns `false` on the initial trigger frame
+/// (`ev_e_step == 0`) because `fontMessageNum` (`0x001b9ba0`) leaves `fontGetStatus()`
+/// (`0x001b9e30` / `FUN_0047ed70`) at `-1` until dismissed on a subsequent frame.
 pub fn event_exec_door(
     entry: &EventListEntry,
     ev_pos: &[u8],
@@ -88,6 +91,7 @@ pub fn event_exec_door(
         event_exec_sub_flag_set(entry, flags);
         effects.player_lock_change = Some(true);
         state.set_e_step(2);
+        return false;
     }
 
     if message_dismissed || state.ev_cancel {

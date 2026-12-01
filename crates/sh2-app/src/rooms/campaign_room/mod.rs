@@ -27,6 +27,72 @@ use sh2_core::cutscene::{DramaDemoStep, DRAMA_DEMO_CATALOG};
 use sh2_ui::menu::TitlePhase;
 use sh2_ui::LoadingScreen;
 
+/// Routes a rising-edge Confirm (`KeyE` / `Enter` / `Space` / gamepad `South`) or Cancel
+/// (`Backspace` / gamepad `East`) input through [`messages::CampaignMessageState`] and into
+/// [`sh2_core::campaign::CampaignTickInput`], matching PS2 `EventCheck` (`0x001a7ed0`) and
+/// `EventExecMessage` (`0x001a9cc0`) / `fontNextMessage` (`0x001b9cb0`) / `fontGetStatus`
+/// (`0x001b9e30`).
+///
+/// Returns `true` when the input was consumed by an active standalone message or FMV skip
+/// (preventing the same press from leaking into `action_pressed` or combat input).
+pub(crate) fn apply_campaign_confirm_or_cancel(
+    campaign_messages: &mut messages::CampaignMessageState,
+    pending: &mut sh2_core::campaign::CampaignTickInput,
+    in_fmv: bool,
+    confirm_edge: bool,
+    cancel_edge: bool,
+) -> bool {
+    if !confirm_edge && !cancel_edge {
+        return false;
+    }
+    if in_fmv {
+        pending.cancel_pressed = true;
+        return true;
+    }
+    match campaign_messages.handle_dismiss_input() {
+        messages::MessageInputOutcome::AdvancedPage => true,
+        messages::MessageInputOutcome::Dismissed => {
+            pending.message_dismissed = true;
+            true
+        }
+        messages::MessageInputOutcome::NotActive => {
+            if confirm_edge {
+                pending.action_pressed = true;
+                pending.confirm_terminal_exit = true;
+            }
+            if cancel_edge {
+                pending.cancel_pressed = true;
+            }
+            false
+        }
+    }
+}
+
+/// Applies a polled [`sh2_core::GamepadSnapshot`] to Campaign Confirm/Cancel input and suppresses
+/// consumed action/cancel buttons from leaking into `CombatArenaRoomController` on the same frame
+/// (e.g., when dismissing a message unlocks the player on that tick, `SH2-213`).
+pub(crate) fn apply_campaign_gamepad_snapshot(
+    campaign_messages: &mut messages::CampaignMessageState,
+    pending: &mut sh2_core::campaign::CampaignTickInput,
+    in_fmv: bool,
+    gp: &mut sh2_core::GamepadSnapshot,
+) -> bool {
+    let consumed = apply_campaign_confirm_or_cancel(
+        campaign_messages,
+        pending,
+        in_fmv,
+        gp.action_triggered,
+        gp.cancel_triggered,
+    );
+    if consumed {
+        gp.action_pressed = false;
+        gp.action_triggered = false;
+        gp.cancel_pressed = false;
+        gp.cancel_triggered = false;
+    }
+    consumed
+}
+
 /// Thin [`RoomController`] bridging [`CampaignOrchestrator`] to `wgpu`, audio, FMV, and UI.
 pub(crate) struct CampaignRoomController;
 
@@ -401,26 +467,28 @@ impl RoomController for CampaignRoomController {
         }
 
         if pressed && !repeat {
-            if matches!(
-                key_code,
-                KeyCode::KeyE | KeyCode::Enter | KeyCode::Space | KeyCode::Backspace
-            ) && state.campaign_messages.handle_dismiss_input()
-            {
-                state.campaign_pending_input.message_dismissed = true;
-                return;
-            }
             match key_code {
                 KeyCode::KeyE | KeyCode::Enter | KeyCode::Space => {
-                    state.campaign_pending_input.action_pressed = true;
-                    state.campaign_pending_input.message_dismissed = true;
-                    state.campaign_pending_input.confirm_terminal_exit = true;
-                    if cutaway_or_prog_active || key_code != KeyCode::Space {
+                    let consumed = apply_campaign_confirm_or_cancel(
+                        &mut state.campaign_messages,
+                        &mut state.campaign_pending_input,
+                        false,
+                        true,
+                        false,
+                    );
+                    if consumed || cutaway_or_prog_active || key_code != KeyCode::Space {
                         return;
                     }
                 }
                 KeyCode::Backspace => {
-                    state.campaign_pending_input.cancel_pressed = true;
-                    if cutaway_or_prog_active {
+                    let consumed = apply_campaign_confirm_or_cancel(
+                        &mut state.campaign_messages,
+                        &mut state.campaign_pending_input,
+                        false,
+                        false,
+                        true,
+                    );
+                    if consumed || cutaway_or_prog_active {
                         return;
                     }
                 }
@@ -474,6 +542,25 @@ impl RoomController for CampaignRoomController {
             .draft_config
             .game
             .enable_delayed_fade_in;
+
+        // Poll gamepad once per frame for Campaign Confirm/Cancel edges (`SH2-213`) and cache the
+        // snapshot for `CombatArenaRoomController` (`camera_wiring.rs`) to avoid double-draining `gilrs`.
+        let in_fmv_for_pad = state
+            .campaign_orchestrator
+            .as_ref()
+            .is_some_and(|o| matches!(o.phase, CampaignPhase::FmvPlayback { .. }));
+        if !is_paused {
+            let mut gp = state.gamepad.poll();
+            apply_campaign_gamepad_snapshot(
+                &mut state.campaign_messages,
+                &mut state.campaign_pending_input,
+                in_fmv_for_pad,
+                &mut gp,
+            );
+            state.frame_gamepad_snapshot = Some(gp);
+        } else {
+            state.frame_gamepad_snapshot = None;
+        }
 
         // Preserve queued inputs (such as `item_use_id` from Inventory `Use`/`Combine`) while
         // `is_paused` is true during the 0.5s Inventory fade-out so they are not dropped before
@@ -710,6 +797,10 @@ impl RoomController for CampaignRoomController {
                 is_in_game,
             );
         }
+
+        // Always discard any unconsumed per-frame gamepad snapshot (e.g., during FMV, locked
+        // message frames, overlays, or transitions) so stale input never leaks into a later frame.
+        state.frame_gamepad_snapshot = None;
     }
 
     fn render_hud(

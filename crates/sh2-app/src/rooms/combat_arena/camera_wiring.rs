@@ -53,7 +53,10 @@ pub(crate) fn sync_host_input_and_handoffs(state: &mut AppState) {
         state.key_run_held && !cutscene_locked && !combat_locked && !run_disabled,
         state.key_ready_held && !cutscene_locked,
     );
-    let mut gamepad_snapshot = state.gamepad.poll();
+    let mut gamepad_snapshot = state
+        .frame_gamepad_snapshot
+        .take()
+        .unwrap_or_else(|| state.gamepad.poll());
     if cutscene_locked || combat_locked {
         gamepad_snapshot.raw_left_stick_x = 0.0;
         gamepad_snapshot.raw_left_stick_y = 0.0;

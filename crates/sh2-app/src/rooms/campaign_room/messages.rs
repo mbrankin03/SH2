@@ -19,6 +19,19 @@ pub(crate) const COMMON_MES_REL_PATH: &str = "etc/message/common_msg_e.mes";
 /// `0x001b73a0`, table `@1369` at `0x002baec0`: PS2 GS `0x808080` = unity `1.0` white).
 pub(crate) const CAMPAIGN_SUBTITLE_RGBA: [u8; 4] = sh2_ui::atlas_font::PS2_SUBTITLE_COLOR_WHITE;
 
+/// Outcome of routing a Confirm/Cancel input to [`CampaignMessageState::handle_dismiss_input`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum MessageInputOutcome {
+    /// No standalone (non-`ev_prog`) message was active; caller should handle normal interaction.
+    NotActive,
+    /// A multi-page message advanced to the next page and remains visible; `EventEngine` must NOT
+    /// receive `message_dismissed = true` yet (`fontNextMessage` `0x001b9cb0`).
+    AdvancedPage,
+    /// The final page was confirmed and cleared; caller must signal `message_dismissed = true`
+    /// (`fontGetStatus() == -2`, `0x001b9e30`).
+    Dismissed,
+}
+
 /// Origin of an active campaign event message (`EventMainStandard` `0x001a7b50`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum CampaignMessageSource {
@@ -190,25 +203,27 @@ impl CampaignMessageState {
         });
     }
 
-    /// Handles a confirm/dismiss keypress (`KeyE` / `Enter` / `Space` / `Backspace`) for a
-    /// standalone (non-`ev_prog`) message.
+    /// Handles a confirm/dismiss keypress (`KeyE` / `Enter` / `Space` / `Backspace` or gamepad
+    /// `South` / `East`) for a standalone (non-`ev_prog`) message.
     ///
-    /// Advances to the next page when multi-page, or clears the message on the final page.
-    /// Returns `true` when the keypress was consumed by an active standalone message.
-    pub fn handle_dismiss_input(&mut self) -> bool {
+    /// Advances to the next page when multi-page ([`MessageInputOutcome::AdvancedPage`]), or clears
+    /// the message on the final page ([`MessageInputOutcome::Dismissed`], matching PS2
+    /// `fontNextMessage` `0x001b9cb0` -> `fontGetStatus() == -2` `0x001b9e30`).
+    pub fn handle_dismiss_input(&mut self) -> MessageInputOutcome {
         let Some(ref mut cur) = self.active else {
-            return false;
+            return MessageInputOutcome::NotActive;
         };
         if cur.driven_by_program {
             // `StageProgramRunner` owns its own message lifecycle via `PROG_KEY_A` / `clear_message`.
-            return false;
+            return MessageInputOutcome::NotActive;
         }
         if cur.page_idx + 1 < cur.pages.len() {
             cur.page_idx += 1;
+            MessageInputOutcome::AdvancedPage
         } else {
             self.active = None;
+            MessageInputOutcome::Dismissed
         }
-        true
     }
 
     /// Resolves decoded pages and colored spans for `(source, msg_id)` from the cached tables.

@@ -785,6 +785,7 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
         loading_screen_test: rooms::loading_screen_room::LoadingScreenTestState::default(),
         sim_core,
         gamepad: GilrsGamepadPoller::new(),
+        frame_gamepad_snapshot: None,
         gpu_map,
         map_texture_bind_groups,
         outdoor_tile_pool,

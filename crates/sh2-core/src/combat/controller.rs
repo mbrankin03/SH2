@@ -598,8 +598,12 @@ impl CombatController {
         self.pending_sfx = Some(11024);
     }
 
-    /// Player receives attack damage from enemy.
-    pub fn apply_damage(&mut self, ap: f32, is_fog_spray: bool) {
+    /// Player receives unguarded enemy attack damage (`PlayerCheckDamage`, `SLUS_202.28` `0x00108560`,
+    /// `Chacter/m3_play.c:1449-1467` & `Chacter/m3_play_2d.c:1359-1368`).
+    ///
+    /// On PS2, any unguarded nonzero enemy damage (including Lying Figure `0x24` acid spray) sets
+    /// `0x2000000` -> `lower_st_set(0x19)` (`CombatMode::Hurt`) unless fatal (`Dying`).
+    pub fn apply_damage(&mut self, ap: f32, _is_fog_spray: bool) {
         if self.god_mode
             || self.invulnerability_timer > 0.0
             || self.mode == CombatMode::Dead
@@ -618,16 +622,6 @@ impl CombatController {
             self.anim_ended = false;
             self.apply_clip_timing();
             self.pending_sfx = Some(11024);
-            return;
-        }
-
-        if is_fog_spray
-            && matches!(
-                self.mode,
-                CombatMode::Ready | CombatMode::Raise | CombatMode::Swing
-            )
-        {
-            self.pending_sfx = Some(11020);
             return;
         }
 
@@ -1337,7 +1331,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_fog_spray_does_not_interrupt_melee_swing() {
+    fn test_fog_spray_flinches_player_1_to_1_per_player_check_damage() {
         let mut ctrl = CombatController::new(false, false);
         ctrl.weapon = WeaponGrip::WoodenPlank;
         ctrl.mode = CombatMode::Swing;
@@ -1345,9 +1339,9 @@ mod tests {
         let initial_hp = ctrl.health;
 
         ctrl.apply_damage(10.0, true);
-        assert_eq!(ctrl.mode, CombatMode::Swing);
-        assert!(ctrl.active_attack.is_some());
+        assert_eq!(ctrl.mode, CombatMode::Hurt);
+        assert!(ctrl.active_attack.is_none());
         assert!((ctrl.health - (initial_hp - 10.0)).abs() < 1e-4);
-        assert_eq!(ctrl.pending_sfx, Some(11020));
+        assert!(ctrl.pending_sfx.is_some());
     }
 }

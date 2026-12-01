@@ -243,153 +243,161 @@ fn test_sh2_18_full_menu_and_options_flow() {
     debug_controller.options_menu.selected_index = 7; // Test Rooms (row index 7 now that Delayed Fade-In is row 6)
 
     let cue = debug_controller.handle_nav(MenuNavAction::Confirm);
-    assert_eq!(cue, MenuSoundCue::Confirm);
-    assert_eq!(debug_controller.title_sm.phase, TitlePhase::TestRoomsSelect);
+    #[cfg(feature = "dev-tools")]
+    {
+        assert_eq!(cue, MenuSoundCue::Confirm);
+        assert_eq!(debug_controller.title_sm.phase, TitlePhase::TestRoomsSelect);
 
-    // Select Toluca Lake Observation Deck
-    assert_eq!(
-        sh2_ui::menu::TestRoomKind::ALL[debug_controller.title_sm.test_room_index],
-        sh2_ui::menu::TestRoomKind::ObservationDeck
-    );
+        // Select Toluca Lake Observation Deck
+        assert_eq!(
+            sh2_ui::menu::TestRoomKind::ALL[debug_controller.title_sm.test_room_index],
+            sh2_ui::menu::TestRoomKind::ObservationDeck
+        );
 
-    // Navigate up to wrap to the last entry ("Story Stages, Riddles & Endings (SH2-65)"),
-    // then up through "STAGE EVENTS & HORROR TRIGGERS ROOM" (SH2-47),
-    // "PUZZLE LOGIC & CUTAWAY OVERLAYS ROOM" (SH2-15),
-    // "INVENTORY & 3D/2D ITEM INSPECT ROOM" (SH2-15),
-    // "SURFACE FOOTSTEP & 3D SFX ROOM" (SH2-61), "AUDIO & AIX MIXING DEBUG ROOM" (SH2-60),
-    // "GRAPPLE ANIMATION ROOM" (SH2-57), "COMBAT & WEAPON TESTING ARENA" (SH2-13),
-    // and "LOADING SCREEN PREVIEW" (SH2-44)
-    let cue = debug_controller.handle_nav(MenuNavAction::Up);
-    assert_eq!(cue, MenuSoundCue::CursorMove);
-    assert_eq!(
-        sh2_ui::menu::TestRoomKind::ALL[debug_controller.title_sm.test_room_index],
-        sh2_ui::menu::TestRoomKind::StoryStagesAndEndingsRoom
-    );
-    assert_eq!(
-        sh2_ui::menu::TestRoomKind::ALL[debug_controller.title_sm.test_room_index].label(),
-        "Story Stages, Riddles & Endings (SH2-65)"
-    );
+        // Navigate up to wrap to the last entry ("Story Stages, Riddles & Endings (SH2-65)"),
+        // then up through "STAGE EVENTS & HORROR TRIGGERS ROOM" (SH2-47),
+        // "PUZZLE LOGIC & CUTAWAY OVERLAYS ROOM" (SH2-15),
+        // "INVENTORY & 3D/2D ITEM INSPECT ROOM" (SH2-15),
+        // "SURFACE FOOTSTEP & 3D SFX ROOM" (SH2-61), "AUDIO & AIX MIXING DEBUG ROOM" (SH2-60),
+        // "GRAPPLE ANIMATION ROOM" (SH2-57), "COMBAT & WEAPON TESTING ARENA" (SH2-13),
+        // and "LOADING SCREEN PREVIEW" (SH2-44)
+        let cue = debug_controller.handle_nav(MenuNavAction::Up);
+        assert_eq!(cue, MenuSoundCue::CursorMove);
+        assert_eq!(
+            sh2_ui::menu::TestRoomKind::ALL[debug_controller.title_sm.test_room_index],
+            sh2_ui::menu::TestRoomKind::StoryStagesAndEndingsRoom
+        );
+        assert_eq!(
+            sh2_ui::menu::TestRoomKind::ALL[debug_controller.title_sm.test_room_index].label(),
+            "Story Stages, Riddles & Endings (SH2-65)"
+        );
 
-    let cue = debug_controller.handle_nav(MenuNavAction::Up);
-    assert_eq!(cue, MenuSoundCue::CursorMove);
-    assert_eq!(
-        sh2_ui::menu::TestRoomKind::ALL[debug_controller.title_sm.test_room_index],
-        sh2_ui::menu::TestRoomKind::HorrorTriggersRoom
-    );
-    assert_eq!(
-        sh2_ui::menu::TestRoomKind::ALL[debug_controller.title_sm.test_room_index].label(),
-        "Stage Events & Horror Triggers Room"
-    );
+        let cue = debug_controller.handle_nav(MenuNavAction::Up);
+        assert_eq!(cue, MenuSoundCue::CursorMove);
+        assert_eq!(
+            sh2_ui::menu::TestRoomKind::ALL[debug_controller.title_sm.test_room_index],
+            sh2_ui::menu::TestRoomKind::HorrorTriggersRoom
+        );
+        assert_eq!(
+            sh2_ui::menu::TestRoomKind::ALL[debug_controller.title_sm.test_room_index].label(),
+            "Stage Events & Horror Triggers Room"
+        );
 
-    let cue = debug_controller.handle_nav(MenuNavAction::Up);
-    assert_eq!(cue, MenuSoundCue::CursorMove);
-    assert_eq!(
-        sh2_ui::menu::TestRoomKind::ALL[debug_controller.title_sm.test_room_index],
-        sh2_ui::menu::TestRoomKind::PuzzleAndCutawayRoom
-    );
-    assert_eq!(
-        sh2_ui::menu::TestRoomKind::ALL[debug_controller.title_sm.test_room_index].label(),
-        "Puzzle Logic & Cutaway Overlays Room"
-    );
+        let cue = debug_controller.handle_nav(MenuNavAction::Up);
+        assert_eq!(cue, MenuSoundCue::CursorMove);
+        assert_eq!(
+            sh2_ui::menu::TestRoomKind::ALL[debug_controller.title_sm.test_room_index],
+            sh2_ui::menu::TestRoomKind::PuzzleAndCutawayRoom
+        );
+        assert_eq!(
+            sh2_ui::menu::TestRoomKind::ALL[debug_controller.title_sm.test_room_index].label(),
+            "Puzzle Logic & Cutaway Overlays Room"
+        );
 
-    let cue = debug_controller.handle_nav(MenuNavAction::Up);
-    assert_eq!(cue, MenuSoundCue::CursorMove);
-    assert_eq!(
-        sh2_ui::menu::TestRoomKind::ALL[debug_controller.title_sm.test_room_index],
-        sh2_ui::menu::TestRoomKind::InventoryAndItemsRoom
-    );
-    assert_eq!(
-        sh2_ui::menu::TestRoomKind::ALL[debug_controller.title_sm.test_room_index].label(),
-        "Inventory & 3D/2D Item Inspect Room"
-    );
+        let cue = debug_controller.handle_nav(MenuNavAction::Up);
+        assert_eq!(cue, MenuSoundCue::CursorMove);
+        assert_eq!(
+            sh2_ui::menu::TestRoomKind::ALL[debug_controller.title_sm.test_room_index],
+            sh2_ui::menu::TestRoomKind::InventoryAndItemsRoom
+        );
+        assert_eq!(
+            sh2_ui::menu::TestRoomKind::ALL[debug_controller.title_sm.test_room_index].label(),
+            "Inventory & 3D/2D Item Inspect Room"
+        );
 
-    let cue = debug_controller.handle_nav(MenuNavAction::Up);
-    assert_eq!(cue, MenuSoundCue::CursorMove);
-    assert_eq!(
-        sh2_ui::menu::TestRoomKind::ALL[debug_controller.title_sm.test_room_index],
-        sh2_ui::menu::TestRoomKind::SurfaceSfxTestRoom
-    );
-    assert_eq!(
-        sh2_ui::menu::TestRoomKind::ALL[debug_controller.title_sm.test_room_index].label(),
-        "Surface Footstep & 3D SFX Room"
-    );
+        let cue = debug_controller.handle_nav(MenuNavAction::Up);
+        assert_eq!(cue, MenuSoundCue::CursorMove);
+        assert_eq!(
+            sh2_ui::menu::TestRoomKind::ALL[debug_controller.title_sm.test_room_index],
+            sh2_ui::menu::TestRoomKind::SurfaceSfxTestRoom
+        );
+        assert_eq!(
+            sh2_ui::menu::TestRoomKind::ALL[debug_controller.title_sm.test_room_index].label(),
+            "Surface Footstep & 3D SFX Room"
+        );
 
-    let cue = debug_controller.handle_nav(MenuNavAction::Up);
-    assert_eq!(cue, MenuSoundCue::CursorMove);
-    assert_eq!(
-        sh2_ui::menu::TestRoomKind::ALL[debug_controller.title_sm.test_room_index],
-        sh2_ui::menu::TestRoomKind::AudioDebugRoom
-    );
-    assert_eq!(
-        sh2_ui::menu::TestRoomKind::ALL[debug_controller.title_sm.test_room_index].label(),
-        "Audio & AIX Mixing Debug Room"
-    );
+        let cue = debug_controller.handle_nav(MenuNavAction::Up);
+        assert_eq!(cue, MenuSoundCue::CursorMove);
+        assert_eq!(
+            sh2_ui::menu::TestRoomKind::ALL[debug_controller.title_sm.test_room_index],
+            sh2_ui::menu::TestRoomKind::AudioDebugRoom
+        );
+        assert_eq!(
+            sh2_ui::menu::TestRoomKind::ALL[debug_controller.title_sm.test_room_index].label(),
+            "Audio & AIX Mixing Debug Room"
+        );
 
-    let cue = debug_controller.handle_nav(MenuNavAction::Up);
-    assert_eq!(cue, MenuSoundCue::CursorMove);
-    assert_eq!(
-        sh2_ui::menu::TestRoomKind::ALL[debug_controller.title_sm.test_room_index],
-        sh2_ui::menu::TestRoomKind::GrappleAnimationRoom
-    );
-    assert_eq!(
-        sh2_ui::menu::TestRoomKind::ALL[debug_controller.title_sm.test_room_index].label(),
-        "Grapple Animation Room"
-    );
+        let cue = debug_controller.handle_nav(MenuNavAction::Up);
+        assert_eq!(cue, MenuSoundCue::CursorMove);
+        assert_eq!(
+            sh2_ui::menu::TestRoomKind::ALL[debug_controller.title_sm.test_room_index],
+            sh2_ui::menu::TestRoomKind::GrappleAnimationRoom
+        );
+        assert_eq!(
+            sh2_ui::menu::TestRoomKind::ALL[debug_controller.title_sm.test_room_index].label(),
+            "Grapple Animation Room"
+        );
 
-    let cue = debug_controller.handle_nav(MenuNavAction::Up);
-    assert_eq!(cue, MenuSoundCue::CursorMove);
-    assert_eq!(
-        sh2_ui::menu::TestRoomKind::ALL[debug_controller.title_sm.test_room_index],
-        sh2_ui::menu::TestRoomKind::CombatArena
-    );
-    assert_eq!(
-        sh2_ui::menu::TestRoomKind::ALL[debug_controller.title_sm.test_room_index].label(),
-        "Combat & Weapon Testing Arena"
-    );
+        let cue = debug_controller.handle_nav(MenuNavAction::Up);
+        assert_eq!(cue, MenuSoundCue::CursorMove);
+        assert_eq!(
+            sh2_ui::menu::TestRoomKind::ALL[debug_controller.title_sm.test_room_index],
+            sh2_ui::menu::TestRoomKind::CombatArena
+        );
+        assert_eq!(
+            sh2_ui::menu::TestRoomKind::ALL[debug_controller.title_sm.test_room_index].label(),
+            "Combat & Weapon Testing Arena"
+        );
 
-    let cue = debug_controller.handle_nav(MenuNavAction::Up);
-    assert_eq!(cue, MenuSoundCue::CursorMove);
-    assert_eq!(
-        sh2_ui::menu::TestRoomKind::ALL[debug_controller.title_sm.test_room_index],
-        sh2_ui::menu::TestRoomKind::LoadingScreenTest
-    );
-    assert_eq!(
-        sh2_ui::menu::TestRoomKind::ALL[debug_controller.title_sm.test_room_index].label(),
-        "Loading Screen Preview"
-    );
+        let cue = debug_controller.handle_nav(MenuNavAction::Up);
+        assert_eq!(cue, MenuSoundCue::CursorMove);
+        assert_eq!(
+            sh2_ui::menu::TestRoomKind::ALL[debug_controller.title_sm.test_room_index],
+            sh2_ui::menu::TestRoomKind::LoadingScreenTest
+        );
+        assert_eq!(
+            sh2_ui::menu::TestRoomKind::ALL[debug_controller.title_sm.test_room_index].label(),
+            "Loading Screen Preview"
+        );
 
-    let cue = debug_controller.handle_nav(MenuNavAction::Up);
-    assert_eq!(cue, MenuSoundCue::CursorMove);
-    assert_eq!(
-        sh2_ui::menu::TestRoomKind::ALL[debug_controller.title_sm.test_room_index],
-        sh2_ui::menu::TestRoomKind::FmvCutsceneViewer
-    );
-    assert_eq!(
-        sh2_ui::menu::TestRoomKind::ALL[debug_controller.title_sm.test_room_index].label(),
-        "FMV Cutscene Player"
-    );
+        let cue = debug_controller.handle_nav(MenuNavAction::Up);
+        assert_eq!(cue, MenuSoundCue::CursorMove);
+        assert_eq!(
+            sh2_ui::menu::TestRoomKind::ALL[debug_controller.title_sm.test_room_index],
+            sh2_ui::menu::TestRoomKind::FmvCutsceneViewer
+        );
+        assert_eq!(
+            sh2_ui::menu::TestRoomKind::ALL[debug_controller.title_sm.test_room_index].label(),
+            "FMV Cutscene Player"
+        );
 
-    let cue = debug_controller.handle_nav(MenuNavAction::Up);
-    assert_eq!(cue, MenuSoundCue::CursorMove);
-    assert_eq!(
-        sh2_ui::menu::TestRoomKind::ALL[debug_controller.title_sm.test_room_index],
-        sh2_ui::menu::TestRoomKind::ModelAndTextureViewer
-    );
-    assert_eq!(
-        sh2_ui::menu::TestRoomKind::ALL[debug_controller.title_sm.test_room_index].label(),
-        "Model & Texture Viewer"
-    );
+        let cue = debug_controller.handle_nav(MenuNavAction::Up);
+        assert_eq!(cue, MenuSoundCue::CursorMove);
+        assert_eq!(
+            sh2_ui::menu::TestRoomKind::ALL[debug_controller.title_sm.test_room_index],
+            sh2_ui::menu::TestRoomKind::ModelAndTextureViewer
+        );
+        assert_eq!(
+            sh2_ui::menu::TestRoomKind::ALL[debug_controller.title_sm.test_room_index].label(),
+            "Model & Texture Viewer"
+        );
 
-    let cue = debug_controller.handle_nav(MenuNavAction::Confirm);
-    assert_eq!(cue, MenuSoundCue::GameStartTransition);
-    assert_eq!(
-        debug_controller.title_sm.phase,
-        TitlePhase::TransitionToGame
-    );
-    assert_eq!(
-        debug_controller.title_sm.selected_test_room,
-        sh2_ui::menu::TestRoomKind::ModelAndTextureViewer
-    );
+        let cue = debug_controller.handle_nav(MenuNavAction::Confirm);
+        assert_eq!(cue, MenuSoundCue::GameStartTransition);
+        assert_eq!(
+            debug_controller.title_sm.phase,
+            TitlePhase::TransitionToGame
+        );
+        assert_eq!(
+            debug_controller.title_sm.selected_test_room,
+            sh2_ui::menu::TestRoomKind::ModelAndTextureViewer
+        );
+    }
+    #[cfg(not(feature = "dev-tools"))]
+    {
+        assert_eq!(cue, MenuSoundCue::Cancel);
+        assert_eq!(debug_controller.title_sm.phase, TitlePhase::OptionsMenu);
+    }
 
     // 6. Verify launching the FMV Cutscene Viewer directly from Options -> Video tab (SH2-10)
     let mut fmv_opt_controller = AppMenuController::new(&config_path);
@@ -398,15 +406,23 @@ fn test_sh2_18_full_menu_and_options_flow() {
     // Video tab is index 0; World & Character Textures is row 9 (SH2-92); FMV Cutscene Viewer is row index 10
     fmv_opt_controller.options_menu.selected_index = 10;
     let cue = fmv_opt_controller.handle_nav(MenuNavAction::Confirm);
-    assert_eq!(cue, MenuSoundCue::GameStartTransition);
-    assert_eq!(
-        fmv_opt_controller.title_sm.phase,
-        TitlePhase::TransitionToGame
-    );
-    assert_eq!(
-        fmv_opt_controller.title_sm.selected_test_room,
-        sh2_ui::menu::TestRoomKind::FmvCutsceneViewer
-    );
+    #[cfg(feature = "dev-tools")]
+    {
+        assert_eq!(cue, MenuSoundCue::GameStartTransition);
+        assert_eq!(
+            fmv_opt_controller.title_sm.phase,
+            TitlePhase::TransitionToGame
+        );
+        assert_eq!(
+            fmv_opt_controller.title_sm.selected_test_room,
+            sh2_ui::menu::TestRoomKind::FmvCutsceneViewer
+        );
+    }
+    #[cfg(not(feature = "dev-tools"))]
+    {
+        assert_eq!(cue, MenuSoundCue::Cancel);
+        assert_eq!(fmv_opt_controller.title_sm.phase, TitlePhase::OptionsMenu);
+    }
 
     // 7. Verify In-Game Pause Menu Integration (SH2-45)
     let mut in_game_controller = AppMenuController::new(&config_path);

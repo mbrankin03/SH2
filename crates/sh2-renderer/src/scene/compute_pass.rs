@@ -65,17 +65,19 @@ impl RenderContext {
                 }
             }
 
-            // Render semi-transparent skeletal hair/eyelash fringe (`1 <= alpha_u8 <= 254`,
-            // `depth_write_enabled: false`) AFTER `FogComputePipeline` (and after distant Toluca
-            // Lake water) with in-shader depth fog at each hair fragment's own `view_z`
-            // (`SLUS_202.28` `Model3DrawVu0Parts` `0x0012bd50`, `SortEnvPrim` `0x00128550`,
-            // `sh2pc.exe` `FUN_00503800` `0x00503800` `D3DRS_FOGENABLE = 1`), preventing
-            // screen-space depth fog from overwriting hair tips over far backgrounds (`SH2-192`).
+            // Render ALL 4096-bucket back-to-front sorted skeletal transparent hair/eyelash
+            // triangles (`alpha_u8 >= 1`, `depth_write_enabled: true`) AFTER `FogComputePipeline`
+            // (and Toluca Lake water) and BEFORE `FogParticlePipeline` + `ScreenFogPipeline` with
+            // in-shader depth fog at each hair fragment's own `view_z` (`SLUS_202.28`
+            // `Model3DrawVu0Parts` `0x0012bd50`, `SortTriangleNormal` `0x0012a790`, `SortEnvPrim`
+            // `0x00128550` / `0x002a9580`; `sh2pc.exe` `FUN_00503800` `0x00503800`, `FUN_005041c0`,
+            // `FUN_00504310`), so hair layers composite back-to-front cleanly, 3D fog billboards
+            // behind hair are depth-occluded, and no `a == 255` vs `a <= 254` fog seam occurs (`SH2-206`).
             if !skeletal_meshes.is_empty()
                 && self.has_transparent_skeletal_primitives(skeletal_meshes)
             {
                 let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: Some("Skeletal Transparent Fringe Post-Depth-Fog Pass"),
+                    label: Some("Skeletal Transparent Sorted Post-Depth-Fog Pass"),
                     color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                         view: &self.fog_color_view,
                         resolve_target: None,
@@ -95,7 +97,7 @@ impl RenderContext {
                     timestamp_writes: None,
                     occlusion_query_set: None,
                 });
-                self.draw_skeletal_transparent_fringe_post_fog(&mut rpass, skeletal_meshes);
+                self.draw_skeletal_transparent_post_fog(&mut rpass, skeletal_meshes);
             }
 
             // Render localized 3D proximity fog particle billboards (`fogMakePacket` `0x0016bb70`,

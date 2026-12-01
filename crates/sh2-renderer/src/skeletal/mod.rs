@@ -9,6 +9,7 @@ mod pipeline;
 mod shader;
 pub mod socket;
 pub mod specular;
+pub mod transparent_sort;
 
 pub use body_region::{
     classify_primitive_body_region, cranial_bone_mask, dominant_vertex_bone,
@@ -42,4 +43,9 @@ pub use specular::{
     generate_specular_sphere_map_rgba, ENVIRON_PACKET_RGB_U8, GS_ALPHA_1_SPECULAR_DAY,
     GS_ALPHA_1_SPECULAR_NIGHT, SPECULAR_SPHERE_MAP_ALPHA_U8, SPECULAR_SPHERE_MAP_DIM,
     SPECULAR_SPHERE_MAP_EXPONENT,
+};
+pub use transparent_sort::{
+    quantize_ndc_z_to_ot_bucket, sort_transparent_triangles, SortedTransparentRun,
+    TransparentSortData, TransparentSortScratch, TransparentSortTriangle, TransparentSortVertex,
+    TRANSPARENT_OT_BUCKETS, TRANSPARENT_OT_MAX_BUCKET,
 };

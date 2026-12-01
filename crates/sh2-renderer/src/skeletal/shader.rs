@@ -122,21 +122,19 @@ fn vs_main(in: VertexInput) -> VertexOutput {
     return out;
 }
 
-// Exact 8-bit UNORM midpoints matching `SLUS_202.28` `InitEnv1` (`0x002a9780`, `TEST_1 = 0x5000d`:
-// `ATE=1, ATST=6 (GREATER), AREF=0`) and `sh2pc.exe` `FUN_00503800` (`D3DCMP_GREATER, AREF=0`):
-// - `PS2_ALPHA_TEST_THRESHOLD`: discards `alpha_u8 == 0` (`< 0.5 / 255.0`), passes `alpha_u8 >= 1`.
-// - `PS2_ALPHA_OPAQUE_THRESHOLD`: partitions fully opaque texels (`alpha_u8 == 255`) into
-//   depth-writing `pass_mode == 1u` and translucent texels (`1 <= alpha_u8 <= 254`) into
-//   depth-read-only alpha-blended `pass_mode == 2u`.
+// Exact 8-bit UNORM midpoint matching `SLUS_202.28` `InitEnv1` (`0x002a9780`, `TEST_1 = 0x5000d`:
+// `ATE=1, ATST=6 (GREATER), AREF=0`) and `sh2pc.exe` `FUN_00503800` (`0x00503800`:
+// `D3DRS_ALPHATESTENABLE = 1`, `D3DRS_ALPHAFUNC = D3DCMP_GREATER (5)`, `D3DRS_ALPHAREF = 0`):
+// discards `alpha_u8 == 0` (`< 0.5 / 255.0`), passes all `alpha_u8 >= 1` in a single
+// 4096-bucket back-to-front sorted pass with `depth_write_enabled = true` (`SH2-206`).
 const PS2_ALPHA_TEST_THRESHOLD: f32 = 0.5 / 255.0;
-const PS2_ALPHA_OPAQUE_THRESHOLD: f32 = 254.5 / 255.0;
 
 // Evaluates exact PS2/PC depth fog (`SLUS_202.28` `sh2gfw_Set_DepthFog` `0x00175df0`,
 // `sh2_Model_MakeMatrixParams` `0x001281d0`, `MakeCalcPartPacket` `0x0012a130`;
 // `sh2pc.exe` `FUN_00458b80` `0x00458b80`, `FUN_00503800` `0x00503800` `D3DRS_FOGENABLE = 1`)
-// at a transparent fragment's own `view_z` for post-depth-fog `TransparentFringeFogged`
-// (`pass_mode == 3u`), clamping to `[0.0, 1.0]` identically to `FogComputePipeline::eval_depth_curve`
-// (`SH2-194`, `SH2-197`) so distant hair fringe fades cleanly into fog instead of capping at `fog_max`.
+// at a transparent fragment's own `view_z` for post-depth-fog `TransparentSortedFogged`
+// (`pass_mode == 2u`), clamping to `[0.0, 1.0]` identically to `FogComputePipeline::eval_depth_curve`
+// (`SH2-194`, `SH2-197`, `SH2-206`).
 fn apply_skeletal_depth_fog(rgb: vec3<f32>, view_z: f32, env_tint_rgb: vec3<f32>) -> vec3<f32> {
     let effective_density = clamp(fog.density * fog.fog_color.a, 0.0, 2.0);
     if effective_density <= 1e-4 {
@@ -200,9 +198,8 @@ fn perturb_skeletal_normal_cotangent(
 
 // `pass_mode`:
 // 0u = Opaque pass (`is_transparent == false`; `sh2pc.exe` `0x00500008` `ALPHATESTENABLE = 0`)
-// 1u = Transparent hair/fringe opaque core pass (`alpha_u8 == 255`, writes depth)
-// 2u = Transparent hair/fringe translucent pass (`1 <= alpha_u8 <= 254`, reads depth)
-// 3u = Post-depth-fog transparent fringe pass (`1 <= alpha_u8 <= 254`, in-shader depth fog)
+// 1u = Single-pass 4096-bucket back-to-front sorted transparent pass (`alpha_u8 >= 1`, writes depth)
+// 2u = Post-depth-fog single-pass sorted transparent pass (`alpha_u8 >= 1`, writes depth, in-shader depth fog)
 fn shade_skeletal_fragment(in: VertexOutput, pass_mode: u32) -> vec4<f32> {
     // Sample diffuse + optional PBR normal/roughness and screen-space derivatives unconditionally
     // in uniform control flow before any early returns so derivative evaluation satisfies strict WGSL uniformity.
@@ -242,16 +239,12 @@ fn shade_skeletal_fragment(in: VertexOutput, pass_mode: u32) -> vec4<f32> {
     //   (`sh2pc.exe` `0x00500008` `ALPHATESTENABLE = 0`), as genuine cutout `prim` cards (`lll_jms`,
     //   `lll_mar`, `lxx_mar` hair) are promoted to `pass_mode == 1u / 2u` at mesh compilation time.
     // - `pass_mode == 1u / 2u`: transparent `tprim` and promoted cutout hair submeshes enforce exact
-    //   1:1 PS2 GS `TEST_1 = 0x5000d` (`ATST=GREATER, AREF=0` -> `alpha_u8 > 0`, `SLUS_202.28`
-    //   `InitEnv1` `0x0012c6d0` / `0x002a9780` & `sh2pc.exe` `FUN_00503800` `0x00503800`), partitioning
-    //   `alpha_u8 == 255` into depth-writing core (`1u`) and `1 <= alpha_u8 <= 254` into
-    //   depth-read-only alpha-blended fringe (`2u`).
-    if pass_mode == 1u {
-        if tex_color.a < PS2_ALPHA_OPAQUE_THRESHOLD {
-            discard;
-        }
-    } else if pass_mode == 2u || pass_mode == 3u {
-        if tex_color.a < PS2_ALPHA_TEST_THRESHOLD || tex_color.a >= PS2_ALPHA_OPAQUE_THRESHOLD {
+    //   1:1 `sh2pc.exe` `FUN_00503800` (`0x00503800`: `D3DRS_ALPHATESTENABLE = 1`,
+    //   `D3DRS_ALPHAFUNC = D3DCMP_GREATER (5)`, `D3DRS_ALPHAREF = 0`, `D3DRS_ZWRITEENABLE = 1`)
+    //   and `SLUS_202.28` `SortEnvPrim` (`0x00128550` / `envpacketdata$970` `0x002a9580`:
+    //   `ZBUF_1.ZMSK = 0`, `ALPHA_1 = 0x44`) in a single 4096-bucket back-to-front sorted pass (`SH2-206`).
+    if pass_mode != 0u {
+        if tex_color.a < PS2_ALPHA_TEST_THRESHOLD {
             discard;
         }
     }
@@ -357,10 +350,10 @@ fn shade_skeletal_fragment(in: VertexOutput, pass_mode: u32) -> vec4<f32> {
 
     // Material Type 1 (`SLUS_202.28` `DrawPart1` `0x12d934` / `MakeCalcPartPacket` `0x0012a130` /
     // `sh2pc.exe` `0x501586` & `FUN_00503800` `0x00503800`): unlit full-bright, still subject to
-    // depth fog in `pass_mode == 3u` (`TransparentFringeFogged`).
+    // depth fog in `pass_mode == 2u` (`TransparentSortedFogged`).
     if mat_type == 1u {
         var unlit_rgb = in.color.rgb * tex_color.rgb;
-        if pass_mode == 3u && shade_mode == 0 {
+        if pass_mode == 2u && shade_mode == 0 {
             unlit_rgb = apply_skeletal_depth_fog(unlit_rgb, in.view_z, env_tint_rgb);
         }
         return vec4<f32>(unlit_rgb, out_alpha);
@@ -472,13 +465,13 @@ fn shade_skeletal_fragment(in: VertexOutput, pass_mode: u32) -> vec4<f32> {
         final_rgb = final_rgb + active_spec * gloss_mask;
     }
 
-    // Post-depth-fog `TransparentFringeFogged` (`pass_mode == 3u`, `SH2-192`):
+    // Post-depth-fog `TransparentSortedFogged` (`pass_mode == 2u`, `SH2-192`, `SH2-206`):
     // Matches `SLUS_202.28` `Model3DrawVu0Parts` (`0x0012bd50`) + `SortEnvPrim` (`0x00128550`) +
     // `sh2_Model_MakeMatrixParams` (`0x001281d0`) + `sh2gfw_Set_DepthFog` (`0x00175df0`) and
     // `sh2pc.exe` `FUN_00503800` (`0x00503800` `D3DRS_FOGENABLE = 1`): evaluate depth fog at the
-    // hair fragment's own `view_z` before alpha-blending over the already-fogged background, so
-    // `depth_write_enabled: false` hair cards never inherit far-skybox/background depth fog.
-    if pass_mode == 3u && shade_mode == 0 {
+    // hair fragment's own `view_z` before alpha-blending over the already-fogged background in
+    // 4096-bucket back-to-front order with `depth_write_enabled = true`.
+    if pass_mode == 2u && shade_mode == 0 {
         final_rgb = apply_skeletal_depth_fog(final_rgb, in.view_z, env_tint_rgb);
     }
 
@@ -491,18 +484,13 @@ fn fs_opaque(in: VertexOutput) -> @location(0) vec4<f32> {
 }
 
 @fragment
-fn fs_transparent_core(in: VertexOutput) -> @location(0) vec4<f32> {
+fn fs_transparent_sorted(in: VertexOutput) -> @location(0) vec4<f32> {
     return shade_skeletal_fragment(in, 1u);
 }
 
 @fragment
-fn fs_transparent_fringe(in: VertexOutput) -> @location(0) vec4<f32> {
+fn fs_transparent_sorted_fogged(in: VertexOutput) -> @location(0) vec4<f32> {
     return shade_skeletal_fragment(in, 2u);
-}
-
-@fragment
-fn fs_transparent_fringe_fogged(in: VertexOutput) -> @location(0) vec4<f32> {
-    return shade_skeletal_fragment(in, 3u);
 }
 "#;
 

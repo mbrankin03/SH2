@@ -123,8 +123,7 @@ impl RenderContext {
     ) {
         let stages = [
             SkeletalPassStage::Opaque,
-            SkeletalPassStage::TransparentCore,
-            SkeletalPassStage::TransparentFringe,
+            SkeletalPassStage::TransparentSorted,
         ];
         for stage in stages {
             let want_transparent = stage != SkeletalPassStage::Opaque;

@@ -1,7 +1,9 @@
 //! GPU-resident skeletal mesh buffers, bone skinning uniforms, and sub-primitive draw batches (`SH2-37`).
 
+use std::collections::HashMap;
 use std::num::NonZeroU64;
 use std::ops::Range;
+use std::sync::Mutex;
 
 use bytemuck::{Pod, Zeroable};
 use sh2_assets::formats::mdls::ModelFile;
@@ -13,6 +15,9 @@ use super::cutout::{decode_model_textures_for_inspection, is_opaque_cutout_primi
 use super::material::{
     is_default_active_pose, pack_aligned_material_buffer, PoseVariantPreset,
     SkeletalMaterialUniforms,
+};
+use super::transparent_sort::{
+    sort_transparent_triangles, SortedTransparentRun, TransparentSortData, TransparentSortScratch,
 };
 
 /// Maximum number of bones supported in a single skeletal mesh uniform buffer.
@@ -170,10 +175,25 @@ impl GpuSkeletalPrimitive {
     }
 }
 
+/// Per-mesh CPU state for 4096-bucket back-to-front transparent triangle sorting (`SH2-206`).
+struct MeshTransparentSortState {
+    data: TransparentSortData,
+    primary_scratch: TransparentSortScratch,
+    mirror_scratch: TransparentSortScratch,
+    active_prims_scratch: Vec<bool>,
+}
+
 /// GPU-resident skeletal character mesh containing vertex, index, bone, and material uniform buffers.
 pub struct GpuSkeletalMesh {
     pub vertex_buffer: wgpu::Buffer,
     pub index_buffer: wgpu::Buffer,
+    /// Dynamic GPU index buffer holding per-frame 4096-bucket far-to-near sorted transparent
+    /// triangle indices (`SLUS_202.28` `0x0012a790` / `sh2pc.exe` `0x005041c0`, `SH2-206`).
+    pub transparent_index_buffer: Option<wgpu::Buffer>,
+    /// Secondary dynamic sorted transparent index buffer for planar mirror duplicates sharing this
+    /// mesh in the same frame.
+    pub mirror_transparent_index_buffer: Option<wgpu::Buffer>,
+    transparent_sort: Mutex<MeshTransparentSortState>,
     pub bone_buffer: wgpu::Buffer,
     pub bone_bind_group: wgpu::BindGroup,
     /// Secondary bone uniform buffer & bind group used when rendering a planar mirror reflection
@@ -231,6 +251,8 @@ impl GpuSkeletalMesh {
         let mut indices: Vec<u32> = Vec::new();
         let mut prim_batches = Vec::with_capacity(model.primitives.len());
         let cranial_mask = cranial_bone_mask(model);
+        let mut transparent_sort_data = TransparentSortData::default();
+        let mut gpu_to_sort_map: HashMap<u32, u16> = HashMap::new();
 
         for (k, pr) in model.primitives.iter().enumerate() {
             let tris = model.primitive_triangles(k);
@@ -243,15 +265,38 @@ impl GpuSkeletalMesh {
             let index_count = (indices.len() as u32) - first_index;
 
             let is_active = is_default_active_pose(model, pr.pose_index);
-            let uses_two_pass_alpha =
+            let uses_transparent_ot =
                 pr.is_transparent || is_opaque_cutout_primitive(model, k, &decoded_textures);
+
+            if uses_transparent_ot {
+                if let Ok(prim_u16) = u16::try_from(k) {
+                    transparent_sort_data.push_primitive_triangles(
+                        prim_u16,
+                        &body_tris,
+                        false,
+                        &model.vertices.positions,
+                        &model.vertices.bone_indices,
+                        &model.vertices.weights,
+                        &mut gpu_to_sort_map,
+                    );
+                    transparent_sort_data.push_primitive_triangles(
+                        prim_u16,
+                        &cranial_tris,
+                        true,
+                        &model.vertices.positions,
+                        &model.vertices.bone_indices,
+                        &model.vertices.weights,
+                        &mut gpu_to_sort_map,
+                    );
+                }
+            }
 
             prim_batches.push(GpuSkeletalPrimitive {
                 first_index,
                 index_count,
                 body_index_count,
                 texture_index: pr.texture_index,
-                is_transparent: uses_two_pass_alpha,
+                is_transparent: uses_transparent_ot,
                 backface_culling: pr.backface_culling != 0,
                 material_type: pr.material_type,
                 pose_index: pr.pose_index,
@@ -259,6 +304,27 @@ impl GpuSkeletalMesh {
                 material_dynamic_offset: material_offsets.get(k).copied().unwrap_or(0),
             });
         }
+
+        let (transparent_index_buffer, mirror_transparent_index_buffer) =
+            if !transparent_sort_data.is_empty() {
+                let byte_size =
+                    (transparent_sort_data.max_index_count() * std::mem::size_of::<u32>()) as u64;
+                let primary_buf = device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("Skeletal Transparent Sorted Index Buffer"),
+                    size: byte_size,
+                    usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                });
+                let mirror_buf = device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("Skeletal Mirror Transparent Sorted Index Buffer"),
+                    size: byte_size,
+                    usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                });
+                (Some(primary_buf), Some(mirror_buf))
+            } else {
+                (None, None)
+            };
 
         let vertex_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("Skeletal Mesh Vertex Buffer"),
@@ -329,6 +395,14 @@ impl GpuSkeletalMesh {
         Self {
             vertex_buffer,
             index_buffer,
+            transparent_index_buffer,
+            mirror_transparent_index_buffer,
+            transparent_sort: Mutex::new(MeshTransparentSortState {
+                data: transparent_sort_data,
+                primary_scratch: TransparentSortScratch::default(),
+                mirror_scratch: TransparentSortScratch::default(),
+                active_prims_scratch: Vec::new(),
+            }),
             bone_buffer,
             bone_bind_group,
             mirror_bone_buffer,
@@ -409,6 +483,79 @@ impl GpuSkeletalMesh {
             0,
             bytemuck::cast_slice(scratch_vertices.as_slice()),
         );
+        if let Ok(mut sort_state) = self.transparent_sort.lock() {
+            sort_state.data.update_morphed_positions(morphed_positions);
+        }
+    }
+
+    /// Runs the 1:1 PS2/PC 4096-bucket back-to-front Ordering Table sort (`SLUS_202.28`
+    /// `0x0012a790` / `sh2pc.exe` `0x005041c0` + `0x00504310`) over all active transparent
+    /// triangles and uploads the sorted GPU index buffer for either the primary character or its
+    /// planar mirror duplicate (`SH2-206`).
+    pub fn sort_and_upload_transparent_indices(
+        &self,
+        queue: &wgpu::Queue,
+        skin_matrices: &[[[f32; 4]; 4]],
+        view_proj: &glam::Mat4,
+        is_mirror_duplicate: bool,
+        force_full_body: bool,
+    ) {
+        let target_buf = if is_mirror_duplicate {
+            self.mirror_transparent_index_buffer.as_ref()
+        } else {
+            self.transparent_index_buffer.as_ref()
+        };
+        let Some(buf) = target_buf else {
+            return;
+        };
+        let Ok(mut state) = self.transparent_sort.lock() else {
+            return;
+        };
+        if state.data.is_empty() {
+            return;
+        }
+        let MeshTransparentSortState {
+            ref data,
+            ref mut primary_scratch,
+            ref mut mirror_scratch,
+            ref mut active_prims_scratch,
+        } = *state;
+        active_prims_scratch.clear();
+        active_prims_scratch.extend(self.primitives.iter().map(|p| p.is_active));
+        let scratch = if is_mirror_duplicate {
+            mirror_scratch
+        } else {
+            primary_scratch
+        };
+        sort_transparent_triangles(
+            data,
+            skin_matrices,
+            view_proj,
+            active_prims_scratch,
+            self.player_visibility,
+            force_full_body,
+            scratch,
+        );
+        if !scratch.sorted_indices.is_empty() {
+            queue.write_buffer(buf, 0, bytemuck::cast_slice(&scratch.sorted_indices));
+        }
+    }
+
+    /// Copies the latest back-to-front sorted draw runs into `out_runs` for zero-lock pass encoding.
+    pub fn copy_sorted_transparent_runs(
+        &self,
+        is_mirror_duplicate: bool,
+        out_runs: &mut Vec<SortedTransparentRun>,
+    ) {
+        out_runs.clear();
+        if let Ok(state) = self.transparent_sort.lock() {
+            let scratch = if is_mirror_duplicate {
+                &state.mirror_scratch
+            } else {
+                &state.primary_scratch
+            };
+            out_runs.extend_from_slice(&scratch.sorted_runs);
+        }
     }
 
     /// Applies a complete [`PoseVariantPreset`], enabling all primitives whose `pose_index`

@@ -4,6 +4,8 @@
 // - `SLUS_202.28` `Effect2/hh_class_water_10..15.c` `Object_Draw` (`0x0025efb0`, `0x002601f0`,
 //   `0x002616b0`, `0x00262ba0`, `0x00263df0`, `0x00265190`) and `Specular_Calculator`
 //   (`0x00260080`, `cos_beta_min = 0.991444`).
+// - `SLUS_202.28` `Effect2/hh_class_wrapper.c` `HH_ClassWrapper_SpotLight_ColorRatio_Calculator`
+//   (`0x00269840`, lines 536-547).
 // - `Silent-Hill-2-Enhancements/Patches/WaterEnhancement.cpp` (`g_WaterVSBytecode`, `g_WaterPSBytecode`).
 // - `Silent-Hill-2-Enhancements/Patches/HotelWater.cpp` (`RunHotelWater`).
 //
@@ -20,10 +22,10 @@ struct IndoorWaterUniforms {
     inv_proj: mat4x4<f32>,
     /// xyz = camera eye world position in PS2 mm, w = flashlight_enabled (0.0 or 1.0).
     cam_pos_and_flash: vec4<f32>,
-    /// xyz = flashlight / spotlight world position in PS2 mm, w = outer cone cos angle.
+    /// xyz = flashlight / spotlight world position in PS2 mm, w = outer cone cos angle (`param_1`).
     spot_pos_and_cos: vec4<f32>,
-    /// xyz = normalized spotlight direction, w = inner cone cos angle.
-    spot_dir_and_inner: vec4<f32>,
+    /// xyz = normalized spotlight direction, w = spotlight max range in PS2 mm (`param_2`).
+    spot_dir_and_range: vec4<f32>,
     /// rgb = `spotlight_rgb * Light_Base(16.0)` in PS2 0..255 units, a = `light_alpha` (`128.0`).
     light_rgba: vec4<f32>,
     /// rgb = `ambient_rgb * Amb_Base(64.0)` in PS2 0..255 units, a = `amb_alpha` (`32.0` or `128.0`).
@@ -88,19 +90,21 @@ fn vs_main(in: VertexInput) -> VertexOutput {
     let world = vec3<f32>(in.position.x, in.position.y + in.wave_height_mm, in.position.z);
     let clip = u_water.view_proj * vec4<f32>(world, 1.0);
 
-    // PS2 `Object_Draw` (`0x002601f0` lines 262-278): spotlight cone evaluation.
+    // Exact `SLUS_202.28` `HH_ClassWrapper_SpotLight_ColorRatio_Calculator` (`0x00269840`, lines 536-547):
+    // `if (dist <= spot_range && cone_cos > outer_cos) { ratio = (1 - dist/spot_range) * ((cone_cos - outer_cos) / (1 - outer_cos)); }`
     var spot_ratio = 0.0;
-    if (u_water.cam_pos_and_flash.w > 0.5) {
+    let spot_range = u_water.spot_dir_and_range.w;
+    if (u_water.cam_pos_and_flash.w > 0.5 && spot_range > 0.0) {
         let to_vert = world - u_water.spot_pos_and_cos.xyz;
         let dist = length(to_vert);
-        if (dist > 1.0) {
+        if (dist <= spot_range && dist > 1e-4) {
             let dir = to_vert / dist;
-            let cone_cos = dot(dir, normalize(u_water.spot_dir_and_inner.xyz));
+            let cone_cos = dot(dir, normalize(u_water.spot_dir_and_range.xyz));
             let outer_cos = u_water.spot_pos_and_cos.w;
-            let inner_cos = max(u_water.spot_dir_and_inner.w, outer_cos + 0.001);
-            let angular = clamp((cone_cos - outer_cos) / (inner_cos - outer_cos), 0.0, 1.0);
-            let atten = clamp(1.0 - dist / 8000.0, 0.0, 1.0);
-            spot_ratio = angular * atten;
+            if (cone_cos > outer_cos) {
+                let denom = max(1.0 - outer_cos, 1e-4);
+                spot_ratio = clamp((1.0 - dist / spot_range) * ((cone_cos - outer_cos) / denom), 0.0, 1.0);
+            }
         }
     }
 
@@ -115,7 +119,7 @@ fn vs_main(in: VertexInput) -> VertexOutput {
         rgba_255 = clamp(lit, vec4<f32>(0.0), vec4<f32>(255.0));
         if (abs(in.wave_height_mm) > 0.001) {
             let view_dir = normalize(u_water.cam_pos_and_flash.xyz - world);
-            let light_dir = normalize(u_water.spot_dir_and_inner.xyz);
+            let light_dir = normalize(u_water.spot_dir_and_range.xyz);
             let spec_ratio = ps2_indoor_specular(view_dir, light_dir, vec3<f32>(0.0, -1.0, 0.0));
             rgba_255 = clamp(rgba_255 + u_water.specular_rgba * spec_ratio, vec4<f32>(0.0), vec4<f32>(255.0));
         }

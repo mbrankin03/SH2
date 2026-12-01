@@ -270,7 +270,8 @@ fn sh2_104_headless_visual_verification_graveyard_hotel_and_lake() {
         (WaterQualityMode::NativeEnhanced, "native"),
     ] {
         // Test flashlight-off visibility so `HotelWater.cpp` (`100` vs PS2 `19`) + DuDv + caustics + shoreline shine.
-        let uniforms = IndoorWaterUniforms::for_room(bar_spec, mode, timer_ms, false);
+        let uniforms =
+            IndoorWaterUniforms::for_room(bar_spec, mode, timer_ms, false, [1.0; 3], [1.0; 3]);
         ctx.update_indoor_water(uniforms);
         ctx.render_scene(Some(&hotel_bed_gpu), None, &[]);
         let rgba = readback_ldr_rgba(&ctx, 480, 360);

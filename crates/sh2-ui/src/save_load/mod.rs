@@ -12,10 +12,13 @@
 //!   - `FUN_0044b3e0` (`0x0044b3e0`): loads `data/menu/mc/savebg.tbn2` (Main) or `savebg2.tbn2` (BfW).
 //!   - `FUN_0044b520` (`0x0044b520`): `"%4d:%02d"` clamped to `599999` seconds.
 
+pub mod canvas;
 mod input;
 pub mod render;
+mod render_sections;
 pub mod state;
 
+pub use canvas::McCanvas;
 pub use render::{
     draw_save_load_screen, SAVEBG2_TBN2_PATH, SAVEBG_TBN2_PATH, TAG_CURVE_1, TAG_CURVE_2,
 };

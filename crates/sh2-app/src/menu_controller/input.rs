@@ -43,6 +43,15 @@ impl AppMenuController {
                 return MenuSoundCue::CursorMove;
             }
             MenuSoundCue::None
+        } else if self.title_sm.phase == TitlePhase::TestRoomsSelect {
+            if self
+                .title_sm
+                .handle_test_rooms_mouse_move(mouse_x, mouse_y, win_w, win_h)
+            {
+                self.revision = self.revision.wrapping_add(1);
+                return MenuSoundCue::CursorMove;
+            }
+            MenuSoundCue::None
         } else if self
             .title_sm
             .handle_mouse_move(ps2_x - 256.0, ps2_y - 224.0)
@@ -90,6 +99,14 @@ impl AppMenuController {
                 };
             }
             MenuSoundCue::None
+        } else if self.title_sm.phase == TitlePhase::TestRoomsSelect {
+            let cue = self
+                .title_sm
+                .handle_test_rooms_mouse_click(mouse_x, mouse_y, win_w, win_h);
+            if cue != MenuSoundCue::None {
+                self.revision = self.revision.wrapping_add(1);
+            }
+            cue
         } else {
             self.title_sm
                 .handle_mouse_move(ps2_x - 256.0, ps2_y - 224.0);
@@ -151,7 +168,8 @@ impl AppMenuController {
         (sound, action)
     }
 
-    /// Routes mouse scroll wheel (`steps > 0` = scroll down, `steps < 0` = scroll up) inside the Options menu.
+    /// Routes mouse scroll wheel (`steps > 0` = scroll down, `steps < 0` = scroll up) inside
+    /// the Options and Test Rooms menus.
     pub fn handle_mouse_wheel(
         &mut self,
         steps: i32,
@@ -159,6 +177,22 @@ impl AppMenuController {
         win_w: f32,
         win_h: f32,
     ) -> MenuSoundCue {
+        if !self.in_game_active && self.title_sm.phase == TitlePhase::TestRoomsSelect && steps != 0
+        {
+            let nav = if steps > 0 {
+                MenuNavAction::Down
+            } else {
+                MenuNavAction::Up
+            };
+            let mut last_cue = MenuSoundCue::None;
+            for _ in 0..steps.unsigned_abs().min(5) {
+                last_cue = self.title_sm.handle_input(nav);
+            }
+            if last_cue != MenuSoundCue::None {
+                self.revision = self.revision.wrapping_add(1);
+            }
+            return last_cue;
+        }
         let in_options = (!self.in_game_active && self.title_sm.phase == TitlePhase::OptionsMenu)
             || (self.in_game_active
                 && self.pause_menu.is_open

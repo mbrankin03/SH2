@@ -323,3 +323,102 @@ fn test_new_game_skips_loading_screen_straight_to_black_and_fmv() {
 
     let _ = std::fs::remove_file(&cfg_path);
 }
+
+#[test]
+fn test_sh2_215_test_rooms_mouse_hover_click_wheel_and_cancel() {
+    use sh2_ui::menu::{
+        test_rooms_header_next_rect, test_rooms_header_prev_rect, test_rooms_row_rect,
+        TestRoomKind, TEST_ROOMS_VIRTUAL_H, TEST_ROOMS_VIRTUAL_W,
+    };
+
+    let temp_dir = std::env::temp_dir();
+    let cfg_path = temp_dir.join("test_sh2_215_test_rooms_mouse.json");
+    let _ = std::fs::remove_file(&cfg_path);
+
+    let to_window = |vx: f32, vy: f32, win_w: f32, win_h: f32| -> (f32, f32) {
+        let (ox, oy, cw, ch) = sh2_ui::inventory::ps2_ui_canvas_rect(win_w, win_h);
+        (
+            ox + vx * cw / TEST_ROOMS_VIRTUAL_W,
+            oy + vy * ch / TEST_ROOMS_VIRTUAL_H,
+        )
+    };
+
+    let mut ctrl = AppMenuController::new(&cfg_path);
+    ctrl.title_sm
+        .show_phase_immediately(TitlePhase::TestRoomsSelect);
+    let rev0 = ctrl.revision;
+
+    // 1. 16:9 viewport (1920x1080): hover row 5 (ModelAndTextureViewer)
+    let (r5_vx, r5_vy) = test_rooms_row_rect(5).unwrap().center();
+    let (mx, my) = to_window(r5_vx, r5_vy, 1920.0, 1080.0);
+    assert_eq!(
+        ctrl.handle_mouse_move(mx, my, 1920.0, 1080.0),
+        MenuSoundCue::CursorMove
+    );
+    assert_eq!(ctrl.title_sm.test_room_index, 5);
+    assert!(ctrl.revision > rev0);
+
+    // Re-hovering the same row emits None
+    assert_eq!(
+        ctrl.handle_mouse_move(mx, my, 1920.0, 1080.0),
+        MenuSoundCue::None
+    );
+
+    // 2. Click `<` and `>` header arrows on 4:3 HiDPI viewport (1280x960)
+    let (prev_vx, prev_vy) = test_rooms_header_prev_rect().center();
+    let (pmx, pmy) = to_window(prev_vx, prev_vy, 1280.0, 960.0);
+    assert_eq!(
+        ctrl.handle_mouse_click(pmx, pmy, 1280.0, 960.0),
+        MenuSoundCue::CursorMove
+    );
+    assert_eq!(ctrl.title_sm.test_room_index, 4);
+    assert_eq!(ctrl.title_sm.phase, TitlePhase::TestRoomsSelect);
+
+    let (next_vx, next_vy) = test_rooms_header_next_rect().center();
+    let (nmx, nmy) = to_window(next_vx, next_vy, 1280.0, 960.0);
+    assert_eq!(
+        ctrl.handle_mouse_click(nmx, nmy, 1280.0, 960.0),
+        MenuSoundCue::CursorMove
+    );
+    assert_eq!(ctrl.title_sm.test_room_index, 5);
+
+    // 3. Mouse wheel down advances selection
+    assert_eq!(
+        ctrl.handle_mouse_wheel(1, None, 1920.0, 1080.0),
+        MenuSoundCue::CursorMove
+    );
+    assert_eq!(ctrl.title_sm.test_room_index, 6);
+
+    // 4. Clicking pillarbox margin is a no-op (does NOT launch a room)
+    assert_eq!(
+        ctrl.handle_mouse_click(12.0, 540.0, 1920.0, 1080.0),
+        MenuSoundCue::None
+    );
+    assert_eq!(ctrl.title_sm.phase, TitlePhase::TestRoomsSelect);
+
+    // 5. Left-click row 10 (AudioDebugRoom) launches it
+    let (r10_vx, r10_vy) = test_rooms_row_rect(10).unwrap().center();
+    let (mx10, my10) = to_window(r10_vx, r10_vy, 1920.0, 1080.0);
+    assert_eq!(
+        ctrl.handle_mouse_click(mx10, my10, 1920.0, 1080.0),
+        MenuSoundCue::GameStartTransition
+    );
+    assert_eq!(ctrl.title_sm.test_room_index, 10);
+    assert_eq!(
+        ctrl.title_sm.selected_test_room,
+        TestRoomKind::AudioDebugRoom
+    );
+    assert_eq!(
+        ctrl.title_sm.launch_target,
+        LaunchTarget::TestRoom(TestRoomKind::AudioDebugRoom)
+    );
+    assert_eq!(ctrl.title_sm.phase, TitlePhase::TransitionToGame);
+
+    // 6. Right-click / Back (Cancel) returns to MainMenu
+    ctrl.title_sm
+        .show_phase_immediately(TitlePhase::TestRoomsSelect);
+    assert_eq!(ctrl.handle_nav(MenuNavAction::Cancel), MenuSoundCue::Cancel);
+    assert_eq!(ctrl.title_sm.phase, TitlePhase::MainMenu);
+
+    let _ = std::fs::remove_file(&cfg_path);
+}

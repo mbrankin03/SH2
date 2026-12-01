@@ -6,7 +6,8 @@
 //!   pillarboxed viewport inside any target [`TextRasterizer`] resolution.
 
 use super::state::{TitleStateMachine, ACTION_DIFFICULTY_ROWS, RIDDLE_DIFFICULTY_ROWS};
-use super::types::{MainMenuOption, TestRoomKind, TitlePhase};
+pub use super::test_rooms::draw_test_rooms_screen;
+use super::types::{MainMenuOption, TitlePhase};
 use crate::atlas_font::{AtlasFont, Sh2TextColor};
 use crate::button_atlas::{AuthenticButtonSprite, ButtonSpriteSheet};
 use crate::font::TextRasterizer;
@@ -15,17 +16,17 @@ use sh2_core::scenario::ScenarioKind;
 /// Virtual 4:3 viewport projection mapping centered PS2 512×448 coordinates (`[-256..+256]`,
 /// `[-224..+224]`) into pixel coordinates inside `rast`.
 #[derive(Debug, Clone, Copy)]
-struct Viewport43 {
-    center_x: f32,
-    center_y: f32,
-    scale_x: f32,
-    scale_y: f32,
-    x_offset: f32,
-    base_w: f32,
+pub(super) struct Viewport43 {
+    pub(super) center_x: f32,
+    pub(super) center_y: f32,
+    pub(super) scale_x: f32,
+    pub(super) scale_y: f32,
+    pub(super) x_offset: f32,
+    pub(super) base_w: f32,
 }
 
 impl Viewport43 {
-    fn from_rasterizer(rast: &TextRasterizer) -> Self {
+    pub(super) fn from_rasterizer(rast: &TextRasterizer) -> Self {
         let w = rast.width as f32;
         let h = rast.height as f32;
         let target_4_3_w = h * (4.0 / 3.0);
@@ -799,120 +800,6 @@ pub fn draw_difficulty_selection(
             true,
         );
     }
-}
-
-/// Draws the test room selection stage list onto `rast` styled identically to `look_board` (`0x002171a0`).
-pub fn draw_test_rooms_screen(sm: &TitleStateMachine, font: &AtlasFont, rast: &mut TextRasterizer) {
-    let vp = Viewport43::from_rasterizer(rast);
-    let scale_x = vp.base_w / 640.0;
-    let scale_y = rast.height as f32 / 480.0;
-
-    let map_pts = |pts: &[(f32, f32)]| -> Vec<(i32, i32)> {
-        pts.iter()
-            .map(|(x, y)| {
-                (
-                    (vp.x_offset + x * scale_x).round() as i32,
-                    (y * scale_y).round() as i32,
-                )
-            })
-            .collect()
-    };
-
-    let panel_pts = map_pts(&[
-        (48.0, 64.0),
-        (593.0, 64.0),
-        (604.0, 76.0),
-        (604.0, 407.0),
-        (36.0, 407.0),
-        (36.0, 76.0),
-    ]);
-    let box_pts = map_pts(&[
-        (36.0, 414.0),
-        (604.0, 414.0),
-        (604.0, 436.0),
-        (580.0, 461.0),
-        (60.0, 461.0),
-        (36.0, 436.0),
-    ]);
-    let outline_pts = map_pts(&[
-        (55.0, 58.0),
-        (586.0, 58.0),
-        (612.0, 83.0),
-        (612.0, 440.0),
-        (586.0, 467.0),
-        (55.0, 467.0),
-        (30.0, 440.0),
-        (30.0, 83.0),
-    ]);
-
-    // `look_board` (`0x002171a0`): fill `0x20808080`, border `0x30d06060` (ABGR -> RGBA).
-    let fill_color = [0x80, 0x80, 0x80, 0x40];
-    let border_color = [0x60, 0x60, 0xd0, 0x60];
-
-    crate::options::draw_polygon(rast, &panel_pts, Some(fill_color), Some(border_color));
-    crate::options::draw_polygon(rast, &box_pts, Some(fill_color), Some(border_color));
-    crate::options::draw_polygon(rast, &outline_pts, None, Some(border_color));
-
-    let title_x = rast.width / 2;
-    let title_y = (28.0 * scale_y).round() as usize;
-
-    font.draw_line_centered(
-        rast,
-        "<   T E S T   R O O M S   >",
-        (title_x, title_y),
-        (22.0 * scale_y).round() as usize,
-        Sh2TextColor::White,
-        true,
-    );
-
-    let count = TestRoomKind::ALL.len();
-    let start_y = 80.0;
-    let end_y = 384.0;
-    let step_y = if count > 1 {
-        ((end_y - start_y) / (count - 1) as f32).min(38.0) * scale_y
-    } else {
-        38.0 * scale_y
-    };
-    let base_y = start_y * scale_y;
-    let center_panel_x = (vp.x_offset + 320.0 * scale_x).round() as usize;
-    let font_size = (14.0 * scale_y).round().max(10.0) as usize;
-
-    for (idx, room) in TestRoomKind::ALL.iter().enumerate() {
-        let y = (base_y + idx as f32 * step_y).round() as usize;
-        let is_selected = idx == sm.test_room_index;
-        let style = if is_selected {
-            Sh2TextColor::White
-        } else {
-            Sh2TextColor::SilverUnselected
-        };
-        let label = room.label();
-        if is_selected {
-            font.draw_line_centered(
-                rast,
-                label,
-                (center_panel_x.saturating_sub(2), y.saturating_sub(2)),
-                font_size,
-                Sh2TextColor::White,
-                false,
-            );
-        }
-        font.draw_line_centered(rast, label, (center_panel_x, y), font_size, style, true);
-    }
-
-    let help_x = (vp.x_offset + 90.0 * scale_x).round() as usize;
-    let help_y = (436.0 * scale_y).round() as usize;
-    let selected_room = TestRoomKind::ALL
-        .get(sm.test_room_index)
-        .copied()
-        .unwrap_or_default();
-    font.draw_line_styled(
-        rast,
-        selected_room.description(),
-        (help_x, help_y),
-        font_size,
-        Sh2TextColor::White,
-        true,
-    );
 }
 
 /// Draws the retail PC (`sh2pc.exe` / SH2:EE) white pointer arrow cursor with a crisp black outline

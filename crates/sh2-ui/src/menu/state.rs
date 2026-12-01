@@ -663,8 +663,87 @@ impl TitleStateMachine {
                 }
                 false
             }
+            TitlePhase::TestRoomsSelect => {
+                let (vx, vy) = super::test_rooms::centered_ps2_to_test_rooms_virtual(cx, cy);
+                if let Some(super::test_rooms::TestRoomsHitTarget::Row(idx)) =
+                    super::test_rooms::hit_test_test_rooms_virtual(vx, vy)
+                {
+                    if self.test_room_index != idx {
+                        self.test_room_index = idx;
+                        self.pending_audio_cue = MenuSoundCue::CursorMove;
+                        return true;
+                    }
+                }
+                false
+            }
             _ => false,
         }
+    }
+
+    /// Updates Test Rooms hover selection from physical window coordinates `(mouse_x, mouse_y)`
+    /// in a `win_w × win_h` viewport (`SH2-215`).
+    ///
+    /// Returns `true` if `test_room_index` changed (and sets `pending_audio_cue` to
+    /// [`MenuSoundCue::CursorMove`]).
+    pub fn handle_test_rooms_mouse_move(
+        &mut self,
+        mouse_x: f32,
+        mouse_y: f32,
+        win_w: f32,
+        win_h: f32,
+    ) -> bool {
+        if self.phase != TitlePhase::TestRoomsSelect || self.is_fading_out {
+            return false;
+        }
+        if let Some(super::test_rooms::TestRoomsHitTarget::Row(idx)) =
+            super::test_rooms::hit_test_test_rooms(mouse_x, mouse_y, win_w, win_h)
+        {
+            if self.test_room_index != idx {
+                self.test_room_index = idx;
+                self.pending_audio_cue = MenuSoundCue::CursorMove;
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Handles a left mouse click on the Test Rooms screen in physical window coordinates
+    /// `(mouse_x, mouse_y)` (`SH2-215`):
+    /// - Clicking a [`TestRoomKind`] row selects and launches that room ([`MenuSoundCue::GameStartTransition`]).
+    /// - Clicking the `<` / `>` header arrows steps the active selection up/down ([`MenuSoundCue::CursorMove`]).
+    /// - Clicking empty space or margins is a no-op ([`MenuSoundCue::None`]).
+    pub fn handle_test_rooms_mouse_click(
+        &mut self,
+        mouse_x: f32,
+        mouse_y: f32,
+        win_w: f32,
+        win_h: f32,
+    ) -> MenuSoundCue {
+        if self.phase != TitlePhase::TestRoomsSelect || self.is_fading_out {
+            return MenuSoundCue::None;
+        }
+        match super::test_rooms::hit_test_test_rooms(mouse_x, mouse_y, win_w, win_h) {
+            Some(super::test_rooms::TestRoomsHitTarget::Row(idx)) => {
+                self.test_room_index = idx;
+                self.handle_input(MenuNavAction::Confirm)
+            }
+            Some(super::test_rooms::TestRoomsHitTarget::HeaderPrev) => {
+                self.handle_input(MenuNavAction::Up)
+            }
+            Some(super::test_rooms::TestRoomsHitTarget::HeaderNext) => {
+                self.handle_input(MenuNavAction::Down)
+            }
+            None => MenuSoundCue::None,
+        }
+    }
+
+    /// Handles a right-click / mouse Back button press on the Test Rooms screen (`SH2-215`),
+    /// returning to the previous menu ([`TitlePhase::MainMenu`]).
+    pub fn handle_test_rooms_right_click(&mut self) -> MenuSoundCue {
+        if self.phase != TitlePhase::TestRoomsSelect || self.is_fading_out {
+            return MenuSoundCue::None;
+        }
+        self.handle_input(MenuNavAction::Cancel)
     }
 
     fn on_fade_out_complete(&mut self) {

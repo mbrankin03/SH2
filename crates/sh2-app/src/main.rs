@@ -130,14 +130,20 @@ impl ApplicationHandler for SilentHillApp {
                     }
                     let vw = state.surface_config.width.max(1) as f32;
                     let vh = state.surface_config.height.max(1) as f32;
-                    let sound = if button == winit::event::MouseButton::Right {
-                        state.menu_ctrl.handle_nav(MenuNavAction::Cancel)
-                    } else if let Some((mx, my)) = state.last_cursor_pos {
-                        state
-                            .menu_ctrl
-                            .handle_mouse_click(mx as f32, my as f32, vw, vh)
-                    } else {
-                        state.menu_ctrl.handle_nav(MenuNavAction::Confirm)
+                    let sound = match button {
+                        winit::event::MouseButton::Right | winit::event::MouseButton::Back => {
+                            state.menu_ctrl.handle_nav(MenuNavAction::Cancel)
+                        }
+                        winit::event::MouseButton::Left => {
+                            if let Some((mx, my)) = state.last_cursor_pos {
+                                state
+                                    .menu_ctrl
+                                    .handle_mouse_click(mx as f32, my as f32, vw, vh)
+                            } else {
+                                state.menu_ctrl.handle_nav(MenuNavAction::Confirm)
+                            }
+                        }
+                        _ => sh2_ui::menu::MenuSoundCue::None,
                     };
                     emit_menu_sound(state, sound, "Menu");
                     if state.menu_ctrl.title_sm.exit_requested {

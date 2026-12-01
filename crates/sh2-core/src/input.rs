@@ -164,7 +164,9 @@ pub struct GamepadSnapshot {
     pub r2_analog_pressure: f32,
     /// Action / Inspect / Attack button currently held (`South`).
     pub action_pressed: bool,
-    /// Action / Inspect / Confirm button rising-edge press (`South`, `PlayerEventButtonCheck` `0x001a7ed0`).
+    /// Action / Inspect / Confirm button rising-edge press (`South`, `SLUS_202.28`
+    /// `PlayerEventButtonCheck` `0x00283760` in `Chacter/m3_play_event.c`, called from
+    /// `EventCheck` `0x001a7ed0` in `Event/event.c`).
     pub action_triggered: bool,
     /// Cancel / Walk modifier button currently held (`East`).
     pub cancel_pressed: bool,

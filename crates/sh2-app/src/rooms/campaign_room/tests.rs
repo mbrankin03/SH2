@@ -4,7 +4,6 @@
 use crate::rooms::cutaway_cache::CutawayLruCache;
 use std::path::PathBuf;
 
-use super::apply_campaign_confirm_or_cancel;
 use super::cutaway::{
     compute_cutaway_draw_rect, has_baked_ps2_letterbox_bars, render_cutaway_frame_into_rasterizer,
     CutawayCompositor, PS2_CUTAWAY_LETTERBOX_HEIGHT_RATIO,
@@ -13,6 +12,7 @@ use super::messages::{
     draw_campaign_message, draw_campaign_message_spans, load_mes_table, stage_mes_rel_path,
     CampaignMessageSource, CampaignMessageState, MessageInputOutcome, COMMON_MES_REL_PATH,
 };
+use super::{apply_campaign_confirm_or_cancel, apply_campaign_gamepad_snapshot};
 use crate::rooms::cutaway_blit::blit_cutaway_into_rasterizer;
 use sh2_assets::formats::mes::{DialogueMessage, MessageTable};
 use sh2_assets::{AssetPathResolver, CutawayTextureAsset, DecodedTexture};
@@ -2102,23 +2102,36 @@ fn test_sh2_213_gamepad_confirm_edge_triggers_and_dismisses_campaign_message() {
     assert!(!pending.message_dismissed);
     assert_eq!(hud.active_page_text(), Some("A sign reads: Silent Hill."));
 
-    // 3. Release South, then press South again -> rising edge dismisses message.
+    // 3. Release South, then press South again -> rising edge dismisses message AND suppresses
+    //    `action_pressed` / `action_triggered` / `cancel_*` on the cached snapshot so dismissing
+    //    a message never leaks an unintended attack into `CombatArenaRoomController`.
     let mut snap_rel = sh2_core::GamepadSnapshot::default();
     apply_gilrs_button(&mut held, &mut snap_rel, Button::South, false);
     assert!(!snap_rel.action_triggered);
 
-    let mut snap2 = sh2_core::GamepadSnapshot::default();
+    let mut snap2 = sh2_core::GamepadSnapshot {
+        ready_weapon_pressed: true,
+        cancel_pressed: true,
+        ..Default::default()
+    };
     apply_gilrs_button(&mut held, &mut snap2, Button::South, true);
+    assert!(snap2.action_pressed);
     assert!(snap2.action_triggered);
-    let consumed2 = apply_campaign_confirm_or_cancel(
-        &mut hud,
-        &mut pending,
-        false,
-        snap2.action_triggered,
-        snap2.cancel_triggered,
-    );
+    let consumed2 = apply_campaign_gamepad_snapshot(&mut hud, &mut pending, false, &mut snap2);
     assert!(consumed2);
     assert!(!pending.action_pressed);
     assert!(pending.message_dismissed);
     assert_eq!(hud.active_page_text(), None);
+    assert!(
+        !snap2.action_pressed && !snap2.action_triggered,
+        "Consumed gamepad Confirm must be cleared from frame_gamepad_snapshot"
+    );
+    assert!(
+        !snap2.cancel_pressed && !snap2.cancel_triggered,
+        "Consumed gamepad Cancel must be cleared from frame_gamepad_snapshot"
+    );
+    assert!(
+        snap2.ready_weapon_pressed,
+        "Unrelated gamepad state must remain untouched when suppressing consumed Confirm"
+    );
 }

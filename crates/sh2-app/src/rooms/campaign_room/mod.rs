@@ -68,6 +68,31 @@ pub(crate) fn apply_campaign_confirm_or_cancel(
     }
 }
 
+/// Applies a polled [`sh2_core::GamepadSnapshot`] to Campaign Confirm/Cancel input and suppresses
+/// consumed action/cancel buttons from leaking into `CombatArenaRoomController` on the same frame
+/// (e.g., when dismissing a message unlocks the player on that tick, `SH2-213`).
+pub(crate) fn apply_campaign_gamepad_snapshot(
+    campaign_messages: &mut messages::CampaignMessageState,
+    pending: &mut sh2_core::campaign::CampaignTickInput,
+    in_fmv: bool,
+    gp: &mut sh2_core::GamepadSnapshot,
+) -> bool {
+    let consumed = apply_campaign_confirm_or_cancel(
+        campaign_messages,
+        pending,
+        in_fmv,
+        gp.action_triggered,
+        gp.cancel_triggered,
+    );
+    if consumed {
+        gp.action_pressed = false;
+        gp.action_triggered = false;
+        gp.cancel_pressed = false;
+        gp.cancel_triggered = false;
+    }
+    consumed
+}
+
 /// Thin [`RoomController`] bridging [`CampaignOrchestrator`] to `wgpu`, audio, FMV, and UI.
 pub(crate) struct CampaignRoomController;
 
@@ -525,13 +550,12 @@ impl RoomController for CampaignRoomController {
             .as_ref()
             .is_some_and(|o| matches!(o.phase, CampaignPhase::FmvPlayback { .. }));
         if !is_paused {
-            let gp = state.gamepad.poll();
-            apply_campaign_confirm_or_cancel(
+            let mut gp = state.gamepad.poll();
+            apply_campaign_gamepad_snapshot(
                 &mut state.campaign_messages,
                 &mut state.campaign_pending_input,
                 in_fmv_for_pad,
-                gp.action_triggered,
-                gp.cancel_triggered,
+                &mut gp,
             );
             state.frame_gamepad_snapshot = Some(gp);
         } else {
@@ -768,6 +792,10 @@ impl RoomController for CampaignRoomController {
                 is_in_game,
             );
         }
+
+        // Always discard any unconsumed per-frame gamepad snapshot (e.g., during FMV, locked
+        // message frames, overlays, or transitions) so stale input never leaks into a later frame.
+        state.frame_gamepad_snapshot = None;
     }
 
     fn render_hud(

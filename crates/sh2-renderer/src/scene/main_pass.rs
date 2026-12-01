@@ -250,6 +250,20 @@ impl RenderContext {
             }
         }
 
+        // 1d-6b. Render `Effect/ef_rain.c` PS2 rain streaks / SH2:EE 4-triangle teardrops (`SH2-119`)
+        let rain_count = self
+            .rain_segment_count
+            .load(std::sync::atomic::Ordering::Relaxed);
+        if rain_count > 0 {
+            let byte_len = (rain_count as usize
+                * std::mem::size_of::<crate::effects::GpuRainSegment>())
+                as wgpu::BufferAddress;
+            rpass.set_pipeline(&self.rain_pipeline.pipeline);
+            rpass.set_bind_group(0, &self.rain_bind_group, &[]);
+            rpass.set_vertex_buffer(0, self.rain_instance_buffer.slice(0..byte_len));
+            rpass.draw(0..12, 0..rain_count);
+        }
+
         // 1d-7. Render `Effect2/hh_class_blood_*.c` subtractive blood pools, footprints, & sprays (`SH2-79`)
         let blood_count = self
             .blood_quad_count

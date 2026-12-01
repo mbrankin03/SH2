@@ -569,6 +569,17 @@ pub(crate) fn update_atmosphere_fog_uniforms(state: &mut AppState, alpha: f32) {
     } else {
         state.render_ctx.disable_forest_water();
     }
+
+    super::weather_fx::update_weather_and_lens_flare(
+        state,
+        alpha,
+        fog_dt,
+        cam_eye,
+        view_mat,
+        effective_fog.fog_far.max(1000.0),
+        effective_fog.fog_color[2],
+        in_drama_demo,
+    );
 }
 
 /// Uploads per-frame post-processing uniforms (DoF, film grain, brightness, tonemapping) to GPU.

@@ -615,6 +615,12 @@ pub struct VideoOptions {
     /// Dynamic micro-point-light flash on metallic bullet impact sparks (`native-upgrade`, `SH2-100`). Disabled in strict 1:1 Vanilla PS2 mode.
     #[serde(default)]
     pub enable_spark_flash_lights: bool,
+    /// SH2:EE 4-triangle tapered raindrop teardrops (`RainParticles.cpp`, `halfWidth = 1.0`,
+    /// `halfHeight = 50.0` mm) with `45°` flashlight cone illumination (`SH2-119`).
+    /// When `false` (`Ps2Authentic`), renders 1:1 PS2 thin vertical gradient streaks
+    /// (`Effect/ef_rain.c` `efRainDropDrawLINE` `0x0022cce0`).
+    #[serde(default)]
+    pub enable_enhanced_rain: bool,
     /// Use SH2:EE title screen (`SILENT HILL 2 / ENHANCED EDITION`) when `true`, or original PS2 (`SILENT HILL 2`) when `false`.
     #[serde(default = "default_true")]
     pub enable_enhanced_title_screen: bool,
@@ -651,6 +657,7 @@ impl Default for VideoOptions {
             enable_oar_ripples: false,
             enable_fire_heat_haze: false,
             enable_spark_flash_lights: false,
+            enable_enhanced_rain: false,
             enable_enhanced_title_screen: true,
             fmv_source: FmvCutsceneSource::default(),
         }

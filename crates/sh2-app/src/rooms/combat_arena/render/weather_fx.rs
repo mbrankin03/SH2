@@ -1,0 +1,270 @@
+//! Thin per-frame GPU dispatch for PS2 rain particles (`Effect/ef_rain.c`), shattering glass
+//! (`ef_broken_glass.c` + `hh_class_glass_piece_00.c`), and 4-layer flashlight lens flares
+//! (`Lens/lens_flare.c` + `kari_lf_draw.c`) (`SH2-119`).
+
+use crate::state::AppState;
+use glam::{Mat4, Vec3};
+use sh2_core::effects::compute_ps2_rain_alpha;
+use sh2_core::lighting::{
+    evaluate_ps2_lens_flare_4layer_into, is_lens_flare_center_visible,
+    sh_lens_flare_make_effect_target_rate, sh_lens_flare_make_screen_angle, spotlight_color_ratio,
+    Ps2DirectionalLensFlareInput, LENS_FLARE_ANGLE_MIN_RAD,
+};
+use sh2_renderer::effects::{FxTextureSlot, GpuFxQuad, GpuRainSegment, RainUniforms};
+
+/// Steps and uploads rain particles, shattering glass shards, and the 4-layer flashlight lens
+/// flare for the current frame (`SH2-119`).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn update_weather_and_lens_flare(
+    state: &mut AppState,
+    alpha: f32,
+    dt_secs: f32,
+    cam_eye: Vec3,
+    view_mat: Mat4,
+    far_clip_mm: f32,
+    ambient_b: f32,
+    in_drama_demo: bool,
+) {
+    let player_pos = state.sim_core.scenario.player_position;
+    let player_yaw = state.sim_core.scenario.player_yaw;
+    let flashlight_on = state.sim_core.scenario.is_flashlight_active();
+    let vw = state.render_ctx.config.width.max(1) as f32;
+    let vh = state.render_ctx.config.height.max(1) as f32;
+    let aspect = vw / vh;
+
+    update_rain(
+        state,
+        dt_secs,
+        cam_eye,
+        view_mat,
+        player_pos,
+        player_yaw,
+        flashlight_on,
+        far_clip_mm,
+        ambient_b,
+        vw,
+        vh,
+    );
+    update_broken_glass(state, dt_secs, cam_eye, player_pos);
+    update_flashlight_lens_flare(
+        state,
+        alpha,
+        dt_secs,
+        cam_eye,
+        view_mat,
+        aspect,
+        far_clip_mm,
+        flashlight_on,
+        in_drama_demo,
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+fn update_rain(
+    state: &mut AppState,
+    dt_secs: f32,
+    cam_eye: Vec3,
+    view_mat: Mat4,
+    player_pos: Vec3,
+    player_yaw: f32,
+    flashlight_on: bool,
+    far_clip_mm: f32,
+    ambient_b: f32,
+    vw: f32,
+    vh: f32,
+) {
+    if state.rain_system.drops.is_empty() {
+        state
+            .render_ctx
+            .update_rain_particles(&RainUniforms::default(), &[]);
+        return;
+    }
+
+    let enable_enhanced_rain = state
+        .menu_ctrl
+        .options_menu
+        .draft_config
+        .video
+        .enable_enhanced_rain;
+    let cam_forward = Vec3::new(-view_mat.x_axis.z, 0.0, -view_mat.z_axis.z).normalize_or_zero();
+    let cam_yaw = cam_forward.x.atan2(cam_forward.z);
+    let floor_y = state
+        .sim_core
+        .collision
+        .sample_floor_surface(
+            player_pos.x,
+            player_pos.z,
+            player_pos.y - 300.0,
+            2000.0,
+            1.0,
+        )
+        .map_or(player_pos.y, |s| s.height_y);
+
+    state
+        .rain_system
+        .step_with_yaw(cam_eye, cam_yaw, floor_y, dt_secs, &mut state.fx_rng);
+    state
+        .rain_system
+        .collect_segments_into(&mut state.rain_segment_scratch);
+
+    // Per-drop alpha (`efRainDropDrawLINE` `0x0022cce0` lines 334-357):
+    // spotlight ratio via `HH_ClassWrapper_SpotLight_ColorRatio_Calculator` (`0x00269840`)
+    // when active, or per-drop depth weight + room ambient blue when inactive.
+    let inv_far = 1.0 / far_clip_mm.max(1.0);
+    let spot = state.dust_spotlight;
+    state.gpu_rain_scratch.clear();
+    for seg in &state.rain_segment_scratch {
+        let drop_alpha = if flashlight_on && spot.enabled {
+            let spot_ratio = spotlight_color_ratio(&spot, seg.start);
+            compute_ps2_rain_alpha(true, spot_ratio, ambient_b, 0.0)
+        } else {
+            let dist = (seg.start - cam_eye).length();
+            let depth_weight_64 = (1.0 - dist * inv_far).clamp(0.0, 1.0) * 64.0;
+            compute_ps2_rain_alpha(false, 0.0, ambient_b, depth_weight_64)
+        };
+        state
+            .gpu_rain_scratch
+            .push(GpuRainSegment::from_segment(seg, drop_alpha));
+    }
+
+    let flash_dir = if spot.enabled && spot.direction.length_squared() > 1e-4 {
+        spot.direction
+    } else {
+        Vec3::new(player_yaw.sin(), 0.0, player_yaw.cos())
+    };
+    let rain_uniforms = RainUniforms::new_with_viewport(
+        player_pos,
+        flash_dir,
+        flashlight_on,
+        enable_enhanced_rain,
+        vw,
+        vh,
+    );
+    state
+        .render_ctx
+        .update_rain_particles(&rain_uniforms, &state.gpu_rain_scratch);
+}
+
+fn update_broken_glass(state: &mut AppState, dt_secs: f32, cam_eye: Vec3, player_pos: Vec3) {
+    if state.glass_system.is_empty() {
+        state
+            .render_ctx
+            .clear_billboard_fx_alpha_slot(FxTextureSlot::Glass);
+        return;
+    }
+
+    let floor_y = state
+        .sim_core
+        .collision
+        .sample_floor_surface(
+            player_pos.x,
+            player_pos.z,
+            player_pos.y - 300.0,
+            2000.0,
+            1.0,
+        )
+        .map_or(player_pos.y, |s| s.height_y);
+    state.glass_system.step(dt_secs, floor_y, &mut state.fx_rng);
+
+    if state.glass_system.is_empty() {
+        state
+            .render_ctx
+            .clear_billboard_fx_alpha_slot(FxTextureSlot::Glass);
+        return;
+    }
+
+    state.glass_quad_scratch.clear();
+    let view_dir = (cam_eye - player_pos).normalize_or_zero();
+    let light_dir =
+        if state.dust_spotlight.enabled && state.dust_spotlight.direction.length_squared() > 1e-4 {
+            -state.dust_spotlight.direction.normalize()
+        } else {
+            Vec3::new(0.0, -1.0, 0.0)
+        };
+    for shard in &state.glass_system.shards {
+        state
+            .glass_quad_scratch
+            .push(GpuFxQuad::from_glass_shard_lit(shard, light_dir, view_dir));
+    }
+    for wb in &state.glass_system.window_bursts {
+        for p in &wb.particles {
+            state
+                .glass_quad_scratch
+                .push(GpuFxQuad::from_broken_glass_particle(p, wb.dir_angle));
+        }
+    }
+    state
+        .render_ctx
+        .update_billboard_fx_batches(&[], &[(FxTextureSlot::Glass, &state.glass_quad_scratch)]);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn update_flashlight_lens_flare(
+    state: &mut AppState,
+    alpha: f32,
+    dt_secs: f32,
+    cam_eye: Vec3,
+    view_mat: Mat4,
+    aspect: f32,
+    far_clip_mm: f32,
+    flashlight_on: bool,
+    in_drama_demo: bool,
+) {
+    let lens_flare_enabled = state.menu_ctrl.options_menu.draft_config.video.lens_flare;
+    // `shLensFlareCameraIsSmooth` (`0x00187070` line 42): `(_demo_status & 1) == 0`
+    let camera_is_smooth = !in_drama_demo;
+    let spot = state.dust_spotlight;
+    if !lens_flare_enabled || !flashlight_on || !spot.enabled || !camera_is_smooth {
+        let _ = state
+            .render_ctx
+            .step_lens_flare_smoother_dt(false, 0.0, camera_is_smooth, dt_secs);
+        state.render_ctx.update_lens_flares(&[]);
+        return;
+    }
+
+    let flash_pos = spot.position_mm;
+    let flash_dir = spot.direction.normalize_or_zero();
+    let visible = is_lens_flare_center_visible(cam_eye, flash_pos, Some(&state.sim_core.collision));
+    let pos_view = (view_mat * flash_pos.extend(1.0)).truncate();
+    let dir_view = (view_mat * flash_dir.extend(0.0)).truncate();
+    let (_roll_ang, view_ang) = sh_lens_flare_make_screen_angle(pos_view, dir_view);
+    let target_rate = if view_ang >= LENS_FLARE_ANGLE_MIN_RAD {
+        sh_lens_flare_make_effect_target_rate(1.0, pos_view.z.abs(), view_ang)
+    } else {
+        0.0
+    };
+    let rate = state.render_ctx.step_lens_flare_smoother_dt(
+        visible && target_rate > 0.0,
+        target_rate,
+        camera_is_smooth,
+        dt_secs,
+    );
+    if rate > 0.001 {
+        let proj_mat = state
+            .sim_core
+            .active_projection_matrix(alpha, aspect, far_clip_mm);
+        let input = Ps2DirectionalLensFlareInput {
+            light_pos_world: flash_pos,
+            light_dir_world: flash_dir,
+            color: Vec3::ONE,
+            brightness_norm: 1.0,
+        };
+        evaluate_ps2_lens_flare_4layer_into(
+            &input,
+            view_mat,
+            proj_mat,
+            aspect,
+            rate,
+            &mut state.lens_flare_scratch,
+        );
+        state.gpu_lens_flare_scratch.clear();
+        for q in &state.lens_flare_scratch {
+            state.gpu_lens_flare_scratch.push((*q).into());
+        }
+        state
+            .render_ctx
+            .update_lens_flares(&state.gpu_lens_flare_scratch);
+    } else {
+        state.render_ctx.update_lens_flares(&[]);
+    }
+}

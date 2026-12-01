@@ -65,6 +65,7 @@ impl AppConfig {
                 self.video.enable_oar_ripples = false;
                 self.video.enable_fire_heat_haze = false;
                 self.video.enable_spark_flash_lights = false;
+                self.video.enable_enhanced_rain = false;
                 self.video.fmv_source = FmvCutsceneSource::VanillaPc;
                 self.video.grain_intensity = 100;
                 self.audio.spatial_audio_mode = SpatialAudioMode::ClassicPs2Stereo;
@@ -107,6 +108,7 @@ impl AppConfig {
                 self.video.enable_oar_ripples = false;
                 self.video.enable_fire_heat_haze = false;
                 self.video.enable_spark_flash_lights = false;
+                self.video.enable_enhanced_rain = true;
                 self.video.fmv_source = FmvCutsceneSource::Enhanced1080p60;
                 self.audio.spatial_audio_mode = SpatialAudioMode::ClassicPs2Stereo;
                 self.audio.enable_acoustic_occlusion = false;
@@ -148,6 +150,7 @@ impl AppConfig {
                 self.video.enable_oar_ripples = true;
                 self.video.enable_fire_heat_haze = true;
                 self.video.enable_spark_flash_lights = true;
+                self.video.enable_enhanced_rain = true;
                 self.video.fmv_source = FmvCutsceneSource::Auto;
                 self.audio.spatial_audio_mode = SpatialAudioMode::BinauralHrtf;
                 self.audio.enable_acoustic_occlusion = true;
@@ -195,6 +198,7 @@ impl AppConfig {
             && !self.video.enable_oar_ripples
             && !self.video.enable_fire_heat_haze
             && !self.video.enable_spark_flash_lights
+            && !self.video.enable_enhanced_rain
             && self.video.fmv_source == FmvCutsceneSource::VanillaPc
             && self.audio.spatial_audio_mode == SpatialAudioMode::ClassicPs2Stereo
             && !self.audio.enable_acoustic_occlusion
@@ -232,6 +236,7 @@ impl AppConfig {
             && !self.video.enable_oar_ripples
             && !self.video.enable_fire_heat_haze
             && !self.video.enable_spark_flash_lights
+            && self.video.enable_enhanced_rain
             && self.video.fmv_source == FmvCutsceneSource::Enhanced1080p60
             && self.audio.spatial_audio_mode == SpatialAudioMode::ClassicPs2Stereo
             && !self.audio.enable_acoustic_occlusion
@@ -269,6 +274,7 @@ impl AppConfig {
             && self.video.enable_oar_ripples
             && self.video.enable_fire_heat_haze
             && self.video.enable_spark_flash_lights
+            && self.video.enable_enhanced_rain
             && self.video.fmv_source == FmvCutsceneSource::Auto
             && self.audio.spatial_audio_mode == SpatialAudioMode::BinauralHrtf
             && self.audio.enable_acoustic_occlusion

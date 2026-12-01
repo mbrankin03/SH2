@@ -11,6 +11,7 @@
 //!   `hh_class_glass_piece_00.c`).
 
 pub mod blood;
+pub mod broken_glass;
 pub mod combat_fx;
 pub mod fire_smoke;
 pub mod forest_water;
@@ -23,11 +24,22 @@ pub use blood::{
     ImpactKind, MAX_BLOODY_STEPS, MAX_BLOOD_DROPS, MAX_BLOOD_FOOTMARKS, MAX_BLOOD_POOLS,
     MAX_BLOOD_STAINS, SH2EE_BLOOD_SIZE_SCALE,
 };
+pub use broken_glass::{
+    eval_glass_piece_rgba, eval_glass_piece_specular, BrokenGlassBurst, BrokenGlassParticle,
+    GlassBreakPhenomenon, GlassBreakSystem, GlassPieceShape, GlassShard,
+    BROKEN_GLASS_BASE_HALF_SIZE_MM, BROKEN_GLASS_BASE_RGBA_U8, BROKEN_GLASS_FLASH_ALPHA_ADD,
+    BROKEN_GLASS_FLASH_RGB_ADD, BROKEN_GLASS_FLASH_WINDOW_RAD, BROKEN_GLASS_PARTICLE_COUNT,
+    BROKEN_GLASS_PHASE1_GRAVITY_MM_S2, BROKEN_GLASS_PHASE2_GRAVITY_MM_S2,
+    BROKEN_GLASS_TUMBLE_X_RAD_S, BROKEN_GLASS_TUMBLE_Y_RAD_S, GLASS_BOUNCE_ELASTIC,
+    GLASS_BOUNCE_FRICTION, GLASS_BURST_DURATION_S, GLASS_CONE_HALF_ANGLE_RAD, GLASS_GRAVITY_MM_S2,
+    GLASS_MAX_SHARDS_PER_BURST, GLASS_PIECE_BASE_RGBA, GLASS_PIECE_HALF_SIZE_MM,
+    GLASS_PIECE_SPECULAR_RGBA, GLASS_PIECE_STQ_UVS, GLASS_SETTLE_DPOS_SQ_MM2,
+    GLASS_SPAWN_INTERVAL_S, GLASS_SPECULAR_COS_MIN, GLASS_UV_STEP, MAX_ACTIVE_WINDOW_BURSTS,
+    MAX_GLASS_BURSTS, MAX_GLASS_SHARDS,
+};
 pub use combat_fx::{
-    GlassBreakPhenomenon, GlassBreakSystem, GlassShard, ImpactSpark, ImpactSparkSystem,
-    ShellCasing, ShellCasingSystem, ShellWeaponKind, SparkFlashLight, GLASS_GRAVITY_MM_S2,
-    GLASS_MAX_SHARDS_PER_BURST, GLASS_SPECULAR_COS_MIN, GLASS_UV_STEP, MAX_GLASS_BURSTS,
-    MAX_GLASS_SHARDS,
+    ImpactSpark, ImpactSparkSystem, ShellCasing, ShellCasingSystem, ShellWeaponKind,
+    SparkFlashLight,
 };
 pub use fire_smoke::{
     FireEmber, FirePhenomenon, FlameClassKind, FlameEmitter, FlameInitParams, FlameParticle,
@@ -61,10 +73,14 @@ pub use indoor_water::{
     WATER_WORLD_SCALE,
 };
 pub use water_rain::{
-    RainDrop, RainDropSystem, WaterGrid2D, WaterPoolRipple, WaterPoolSystem, WaterSplashDroplet,
-    WaterSplashSystem, WaveElement, MAX_RAIN_DROPS, RAIN_DROPS_PER_TASK, RAIN_FALL_SPEED_MM_S,
-    RAIN_STREAK_LEN_MM, WATER_POOL_MOTION_INFO, WATER_POOL_RGBA_END, WATER_POOL_RGBA_START,
-    WATER_POOL_SCALE_END, WATER_POOL_UV_GRID,
+    compute_ps2_rain_alpha, RainDrop, RainDropSystem, RainSegment, WaterGrid2D, WaterPoolRipple,
+    WaterPoolSystem, WaterSplashDroplet, WaterSplashSystem, WaveElement, MAX_RAIN_DROPS,
+    RAIN_DESPAWN_BELOW_CAM_MM, RAIN_DROPS_PER_TASK, RAIN_FALL_SPEED_MM_S, RAIN_PS2_BOTTOM_RGB_U8,
+    RAIN_PS2_SPOTLIGHT_BASE_BIAS, RAIN_PS2_SPOTLIGHT_MAX_ALPHA_U8, RAIN_PS2_TOP_RGB_U8,
+    RAIN_SH2EE_FLASHLIGHT_COS_45, RAIN_SH2EE_HALF_HEIGHT_MM, RAIN_SH2EE_HALF_WIDTH_MM,
+    RAIN_SPAWN_FORWARD_MM, RAIN_SPAWN_Y_OFFSET_MM, RAIN_SPRAY_XZ_SPREAD_MM, RAIN_SPRAY_Y_OFFSET_MM,
+    RAIN_STREAK_LEN_MM, RAIN_VOLUME_XZ_MM, RAIN_VOLUME_Y_MM, WATER_POOL_MOTION_INFO,
+    WATER_POOL_RGBA_END, WATER_POOL_RGBA_START, WATER_POOL_SCALE_END, WATER_POOL_UV_GRID,
 };
 
 /// Deterministic LCG PRNG matching Team Silent's `shRandI` / `shRandF` usage for particle spawning.

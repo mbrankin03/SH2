@@ -6,6 +6,7 @@ pub mod billboard_fx;
 pub mod blood;
 pub mod dust;
 pub mod lens_flare;
+pub mod rain;
 pub mod spray_mist;
 
 pub use billboard_fx::{
@@ -20,4 +21,5 @@ pub use lens_flare::{
     LensFlarePipeline, LensFlareSmoother, MAX_GPU_LENS_FLARE_QUADS, PS2_LENS_FLARE_FLICKER_FRAMES,
     PS2_LENS_FLARE_SMOOTH_RATE, PS2_LENS_FLARE_Y_ASPECT,
 };
+pub use rain::{GpuRainSegment, RainParticlePipeline, RainUniforms, MAX_GPU_RAIN_SEGMENTS};
 pub use spray_mist::{GpuSprayParticle, SprayMistPipeline, MAX_GPU_SPRAY_PARTICLES};

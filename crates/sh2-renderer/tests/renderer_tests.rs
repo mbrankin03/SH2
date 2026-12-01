@@ -13,6 +13,7 @@ mod renderer_suite {
     mod sh2_101_mirror_test;
     mod sh2_104_water_enhancement_test;
     mod sh2_106_glb_render_test;
+    mod sh2_119_rain_glass_flare_test;
     mod sh2_120_maria_hair_test;
     mod sh2_121_ob01_map_materials_test;
     mod sh2_122_map_curb_culling_test;

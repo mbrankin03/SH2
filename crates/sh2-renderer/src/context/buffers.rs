@@ -21,6 +21,8 @@ pub(super) struct InitialBuffers {
     pub dust_buffer: wgpu::Buffer,
     pub billboard_fx_additive_buffer: wgpu::Buffer,
     pub billboard_fx_alpha_buffer: wgpu::Buffer,
+    pub rain_uniform_buffer: wgpu::Buffer,
+    pub rain_instance_buffer: wgpu::Buffer,
     pub blood_buffer: wgpu::Buffer,
     pub fog_buffer: wgpu::Buffer,
     pub fog_particle_buffer: wgpu::Buffer,
@@ -144,6 +146,21 @@ pub(super) fn create_initial_buffers(device: &wgpu::Device) -> InitialBuffers {
         mapped_at_creation: false,
     });
 
+    let rain_uniforms = effects::RainUniforms::default();
+    let rain_uniform_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("Rain Particle Uniform Buffer"),
+        contents: bytemuck::bytes_of(&rain_uniforms),
+        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+    });
+
+    let rain_instance_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("Rain Particle Instance Buffer"),
+        size: (effects::MAX_GPU_RAIN_SEGMENTS * std::mem::size_of::<effects::GpuRainSegment>())
+            as wgpu::BufferAddress,
+        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+
     let blood_buffer = device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("Effect2 Blood Quad Instance Buffer"),
         size: (effects::MAX_GPU_BLOOD_QUADS * std::mem::size_of::<effects::GpuBloodQuad>())
@@ -201,6 +218,8 @@ pub(super) fn create_initial_buffers(device: &wgpu::Device) -> InitialBuffers {
         dust_buffer,
         billboard_fx_additive_buffer,
         billboard_fx_alpha_buffer,
+        rain_uniform_buffer,
+        rain_instance_buffer,
         blood_buffer,
         fog_buffer,
         fog_particle_buffer,

@@ -444,6 +444,18 @@ impl SimulationCore {
         self.modern_camera.interpolated_near_clip(alpha)
     }
 
+    /// Evaluates the active sub-frame right-handed perspective projection matrix using
+    /// [`Self::active_fov_y`] and [`Self::active_near_clip`] (`SH2-119`).
+    #[inline]
+    pub fn active_projection_matrix(&self, alpha: f32, aspect: f32, far_clip_mm: f32) -> Mat4 {
+        Mat4::perspective_rh(
+            self.active_fov_y(alpha),
+            aspect.max(0.1),
+            self.active_near_clip(alpha).max(1.0),
+            far_clip_mm.max(100.0),
+        )
+    }
+
     /// Returns the active ranged weapon aiming `(origin, unit_direction)` in SH2 world space (`SH2-93`).
     #[inline]
     pub fn active_aim_ray(&self) -> (Vec3, Vec3) {

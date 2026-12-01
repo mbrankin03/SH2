@@ -4,10 +4,11 @@
 //! - Brass shell casings (`ef_cartridge.c`), metallic impact sparks (`spark.tbn2`), glass shards (`glas03.tbn2`)
 
 use bytemuck::{Pod, Zeroable};
-use glam::Vec3;
+use glam::{Mat3, Vec3};
 use sh2_core::effects::{
-    FireEmber, FlameParticle, GlassShard, ImpactSpark, RainDrop, ShellCasing, SmokeParticle,
-    WaterPoolRipple, FLAME_UV_QUADRANTS, RAIN_STREAK_LEN_MM, WATER_POOL_UV_GRID,
+    eval_glass_piece_rgba, BrokenGlassParticle, FireEmber, FlameParticle, GlassPieceShape,
+    GlassShard, ImpactSpark, RainDrop, ShellCasing, SmokeParticle, WaterPoolRipple,
+    FLAME_UV_QUADRANTS, GLASS_PIECE_HALF_SIZE_MM, RAIN_STREAK_LEN_MM, WATER_POOL_UV_GRID,
 };
 
 /// Maximum simultaneous `SH2-100` FX quads (additive + alpha) in the reusable GPU buffer.
@@ -175,21 +176,77 @@ impl GpuFxQuad {
         }
     }
 
-    /// Converts a [`GlassShard`] (`hh_class_glass_piece_00.c`) into a tumbling translucent quad (`glas03.tbn2`).
+    /// Converts a [`GlassShard`] (`hh_class_glass_piece_00.c` `0x00258be0`) into a tumbling
+    /// `±20.0 mm` dual-shape (`XY`/`XZ`) quad (`glas03.tbn2`) shaded by `SpecularRGBA_Calculator`
+    /// (`0x002591b0`).
     #[must_use]
-    pub fn from_glass_shard(g: &GlassShard) -> Self {
-        let rx = g.spin_x * g.age;
-        let ry = g.spin_y * g.age;
-        let (sx, cx) = rx.sin_cos();
-        let (sy, cy) = ry.sin_cos();
-        let right = Vec3::new(cy * 26.0, 0.0, -sy * 26.0);
-        let up = Vec3::new(sy * sx * 26.0, cx * 26.0, cy * sx * 26.0);
+    pub fn from_glass_shard_lit(g: &GlassShard, light_dir: Vec3, view_dir: Vec3) -> Self {
+        let t = g.age + g.total_spin_time;
+        let rx = g.spin_x * t;
+        let ry = g.spin_y * t;
+        let rot = Mat3::from_rotation_y(ry) * Mat3::from_rotation_x(rx);
+        let (local_x, local_y) = match g.shape {
+            GlassPieceShape::Xy => (
+                Vec3::new(GLASS_PIECE_HALF_SIZE_MM, 0.0, 0.0),
+                Vec3::new(0.0, GLASS_PIECE_HALF_SIZE_MM, 0.0),
+            ),
+            GlassPieceShape::Xz => (
+                Vec3::new(GLASS_PIECE_HALF_SIZE_MM, 0.0, 0.0),
+                Vec3::new(0.0, 0.0, GLASS_PIECE_HALF_SIZE_MM),
+            ),
+        };
+        let right = rot * local_x;
+        let up = rot * local_y;
+        let world_normal = (rot * g.shape.local_normal()).normalize_or_zero();
+        let rgba = eval_glass_piece_rgba(light_dir, view_dir, world_normal);
+        // `HH_Class_Prefix_GlassPiece_00` (`0x00259220`) binds `TEX0` via `sh2gfw_Get_RegTEX0(..., 1)`
+        // (`0x0026b000`, `TFX=0 MODULATE`, `TCC=1 RGBA`) and `ALPHA_1 = 0x8000000044` (standard alpha).
+        // Under PS2 GS `MODULATE` (`(T * F) >> 7`), neutral-white is `128.0` (`0x80`).
         Self {
             pos_mode: [g.pos.x, g.pos.y, g.pos.z, 1.0],
             basis_x: [right.x, right.y, right.z, 0.0],
             basis_y: [up.x, up.y, up.z, 0.0],
             uv_rect: g.uv_rect,
-            color_alpha: [0.85, 0.92, 1.0, 0.72],
+            color_alpha: [
+                (rgba[0] / 128.0).clamp(0.0, 1.0),
+                (rgba[1] / 128.0).clamp(0.0, 1.0),
+                (rgba[2] / 128.0).clamp(0.0, 1.0),
+                (rgba[3] / 128.0).clamp(0.0, 1.0),
+            ],
+        }
+    }
+
+    /// Converts a [`GlassShard`] (`hh_class_glass_piece_00.c`) using default overhead lighting.
+    #[must_use]
+    pub fn from_glass_shard(g: &GlassShard) -> Self {
+        Self::from_glass_shard_lit(g, Vec3::new(0.0, -1.0, 0.0), Vec3::new(0.0, 0.0, 1.0))
+    }
+
+    /// Converts a [`BrokenGlassParticle`] (`Effect/ef_broken_glass.c` `0x0013a8f0..0x0013bc80`)
+    /// into a tumbling 3D shard quad (`glas03.tbn2`) shaded by `CalcLightParam` (`0x0013bac0`,
+    /// PS2 GS `MODULATE` neutral-white `0x80 = 128.0`).
+    #[must_use]
+    pub fn from_broken_glass_particle(p: &BrokenGlassParticle, dir_angle: Vec3) -> Self {
+        let dir_rot = Mat3::from_rotation_y(dir_angle.y) * Mat3::from_rotation_x(dir_angle.x);
+        let shard_rot = Mat3::from_rotation_z(p.rot_rad.z)
+            * Mat3::from_rotation_y(p.rot_rad.y)
+            * Mat3::from_rotation_x(p.rot_rad.x);
+        let rot = dir_rot * shard_rot;
+        let half_w = 0.5 * ((p.local_corners[1][0] - p.local_corners[0][0]).abs());
+        let half_h = 0.5 * ((p.local_corners[2][1] - p.local_corners[0][1]).abs());
+        let right = rot * Vec3::new(half_w, 0.0, 0.0);
+        let up = rot * Vec3::new(0.0, half_h, 0.0);
+        Self {
+            pos_mode: [p.world_pos.x, p.world_pos.y, p.world_pos.z, 1.0],
+            basis_x: [right.x, right.y, right.z, 0.0],
+            basis_y: [up.x, up.y, up.z, 0.0],
+            uv_rect: p.uv_rect,
+            color_alpha: [
+                (f32::from(p.rgba_u8[0]) / 128.0).clamp(0.0, 1.0),
+                (f32::from(p.rgba_u8[1]) / 128.0).clamp(0.0, 1.0),
+                (f32::from(p.rgba_u8[2]) / 128.0).clamp(0.0, 1.0),
+                (f32::from(p.rgba_u8[3]) / 128.0).clamp(0.0, 1.0),
+            ],
         }
     }
 }

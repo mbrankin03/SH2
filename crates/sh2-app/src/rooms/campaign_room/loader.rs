@@ -170,6 +170,8 @@ pub(crate) fn load_manifest_into_app_state(
     state
         .blood_system
         .on_room_change(&prev_room_id, &manifest.room_id, persistent_blood);
+    state.rain_system.clear();
+    state.glass_system.clear();
     seeded_outdoor_block
 }
 

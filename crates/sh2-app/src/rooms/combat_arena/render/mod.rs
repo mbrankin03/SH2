@@ -6,6 +6,7 @@ mod cutscene;
 mod scene;
 mod simulation;
 mod skinning;
+mod weather_fx;
 
 use std::time::Duration;
 

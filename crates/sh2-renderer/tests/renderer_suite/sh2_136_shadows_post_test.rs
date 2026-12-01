@@ -94,13 +94,14 @@ fn test_sh2_136_soft_stencil_blur_self_shadow_exclusion_clear_color_and_post_pip
         rate = smoother.step(true, 1.0, true);
     }
     assert!(rate > 0.7 && rate < 1.0);
-    let mut quads = vec![GpuLensFlareQuad {
-        rect: [0.1, 0.2, 0.05, 0.05],
-        uv_rect: [0.0, 0.0, 0.5, 0.5],
-        color: [0.8, 0.8, 0.8, 1.0],
-    }];
+    let mut quads = vec![GpuLensFlareQuad::from_rect(
+        [0.1, 0.2, 0.05, 0.05],
+        [0.0, 0.0, 0.5, 0.5],
+        [0.8, 0.8, 0.8, 1.0],
+    )];
     apply_ps2_lens_flare_smoothing(&mut quads, rate);
-    assert!((quads[0].rect[3] - quads[0].rect[2] * (512.0 / 448.0)).abs() < 1e-6);
+    let [hw, hh] = quads[0].half_extents();
+    assert!((hh - hw * (512.0 / 448.0)).abs() < 1e-6);
 
     // 3. Headless GPU verification: soft stencil blur (both GS modes), dynamic clear color,
     //    and Vanilla PS2 (ACES off) + Native Enhanced (ACES on) post-process passes.

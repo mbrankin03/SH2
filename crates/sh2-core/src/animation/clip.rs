@@ -154,11 +154,21 @@ impl AnimationClip {
     }
 
     /// Total duration in seconds of one playback cycle at base `fps`.
+    ///
+    /// Supports negative `fps` (reverse playback from `end_frame` down to `start_frame`,
+    /// used in PS2/PC `_AnimeInfo` tables for weapon lowering and melee wall-rebound clips).
     pub fn duration_seconds(&self) -> f32 {
-        if self.fps > 0.0 {
-            self.frame_count() as f32 / self.fps
+        let abs_fps = self.fps.abs();
+        if abs_fps > 0.0 {
+            self.frame_count() as f32 / abs_fps
         } else {
             0.0
         }
+    }
+
+    /// Returns `true` if this clip plays in reverse (`fps < 0.0`, i.e. negative PS2 `_AnimeInfo` speed).
+    #[inline]
+    pub const fn is_reverse(&self) -> bool {
+        self.fps < 0.0
     }
 }

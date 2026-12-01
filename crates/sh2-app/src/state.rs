@@ -118,8 +118,19 @@ pub(crate) struct AppState {
     pub loaded_texture_quality: sh2_core::config::WorldTextureQuality,
     pub character: Option<CharacterAsset>,
     pub maria: Option<CharacterAsset>,
-    /// On-demand cache of James stage `.anm` files (`None` = attempted and missing on disk, `SH2-181`).
+    /// On-demand cache of James stage & weapon `.anm` files (`None` = attempted and missing on disk, `SH2-181`, `SH2-216`).
     pub james_anm_cache: HashMap<&'static str, Option<AnimationFile>>,
+    /// On-demand cache of James's equipped external weapon `.mdl` meshes (`data/chr/wp/wp_*.mdl`, `SH2-216`).
+    pub weapon_assets: HashMap<sh2_core::combat::WeaponGrip, Option<CharacterAsset>>,
+    /// Previous combat animation key `(weapon, mode, attack_id, shoulder_side)` for restart detection (`SH2-216`).
+    pub last_combat_anim_key: Option<(
+        sh2_core::combat::WeaponGrip,
+        sh2_core::combat::CombatMode,
+        Option<u32>,
+        usize,
+    )>,
+    /// Previous `CombatController::anim_frame` to detect consecutive attack/shot restarts (`SH2-216`).
+    pub last_combat_anim_frame: f32,
     pub active_maria: bool,
     pub active_test_room: TestRoomKind,
     /// Active session launch target (`Campaign` vs `TestRoom`, `SH2-112`).
@@ -276,6 +287,34 @@ impl AppState {
         self.james_anm_cache
             .get(rel_path)
             .and_then(|opt| opt.as_ref())
+    }
+
+    /// Lazy-loads James's equipped weapon `.mdl` (`data/chr/wp/wp_*.mdl`) into
+    /// [`Self::weapon_assets`] and returns a mutable reference (`SH2-216`).
+    pub fn ensure_james_weapon_asset_mut(
+        &mut self,
+        weapon: sh2_core::combat::WeaponGrip,
+    ) -> Option<&mut CharacterAsset> {
+        let spec = sh2_core::animation::james_weapon_asset_spec(weapon)?;
+        if !self.weapon_assets.contains_key(&weapon) {
+            let loaded = crate::assets::load_character_asset(
+                &self.render_ctx,
+                spec.weapon_mdl_rel_path,
+                &[spec.weapon_mdl_rel_path],
+                &[],
+                self.loaded_texture_quality,
+            );
+            self.weapon_assets.insert(weapon, loaded);
+        }
+        self.weapon_assets.get_mut(&weapon).and_then(Option::as_mut)
+    }
+
+    /// Returns an immutable reference to a loaded James weapon `.mdl` if resident (`SH2-216`).
+    pub fn james_weapon_asset(
+        &self,
+        weapon: sh2_core::combat::WeaponGrip,
+    ) -> Option<&CharacterAsset> {
+        self.weapon_assets.get(&weapon).and_then(Option::as_ref)
     }
 
     /// Lazy-loads a James stage `.anm` entry from a [`JamesAnmSource`] (`dev-tools`).

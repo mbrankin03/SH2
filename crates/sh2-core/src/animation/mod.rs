@@ -11,6 +11,7 @@ pub mod foot_ik;
 pub mod gait_sync;
 pub mod head_tracking;
 pub mod tables;
+pub mod weapon_tables;
 
 pub use clip::{
     ps2_speed_to_fps, AnimationClip, AnimationStateKind, BlendMode, BlendedFrameCursor,
@@ -36,6 +37,12 @@ pub use head_tracking::{
 };
 pub use tables::{
     CharacterLocomotionClips, JamesBasicClips, JamesStageClips, MariaLocomotionClips,
+};
+pub use weapon_tables::{
+    james_weapon_anm_rel_path, james_weapon_asset_spec, resolve_player_combat_anim, ChainsawClips,
+    GreatKnifeClips, HandgunClips, HuntingRifleClips, HyperSprayClips, PlayerCombatAnimCommand,
+    ShotgunClips, SteelPipeClips, WeaponAssetSpec, WoodenPlankClips, JAMES_WEAPON_ASSET_SPECS,
+    MODE6_WEAPON_BLEND_DURATION_SECS,
 };
 
 use std::time::Duration;
@@ -128,9 +135,10 @@ impl CharacterAnimationController {
     /// Current relative frame offset (`0.0 .. frame_count`) within the active clip.
     #[inline]
     pub fn relative_frame_offset(&self) -> f32 {
-        if self.current_clip.fps > 0.0 {
+        let abs_fps = self.current_clip.fps.abs();
+        if abs_fps > 0.0 {
             let total = self.current_clip.frame_count() as f32;
-            let raw = self.clip_time * self.current_clip.fps;
+            let raw = self.clip_time * abs_fps;
             if self.current_clip.looping && total > 0.0 {
                 raw.rem_euclid(total)
             } else {
@@ -182,7 +190,18 @@ impl CharacterAnimationController {
         if self.current_state == new_state && self.current_clip == new_clip {
             return;
         }
+        self.force_transition_to_with_mode(new_state, new_clip, blend_mode);
+    }
 
+    /// Transitions to `new_state` and `new_clip`, restarting playback from frame 0 even when
+    /// `new_state` and `new_clip` match the currently active clip (used for consecutive attacks
+    /// and damage flinches).
+    pub fn force_transition_to_with_mode(
+        &mut self,
+        new_state: AnimationStateKind,
+        new_clip: AnimationClip,
+        blend_mode: BlendMode,
+    ) {
         let old_state = self.current_state;
         let old_clip = self.current_clip;
         let old_time = self.clip_time;
@@ -307,17 +326,44 @@ impl CharacterAnimationController {
     }
 
     /// Computes sampling cursor for a given clip and playback time.
+    ///
+    /// When `clip.fps < 0.0` (negative PS2 `_AnimeInfo` speed such as weapon Lower or melee
+    /// wall-bounce rebound), playback runs in reverse from `end_frame` down to `start_frame`.
     fn calc_cursor(clip: &AnimationClip, time: f32) -> FrameCursor {
         let total_frames = clip.frame_count();
-        if total_frames <= 1 || clip.fps <= 0.0 {
-            return (clip.start_frame, clip.start_frame, 0.0);
+        let abs_fps = clip.fps.abs();
+        if total_frames <= 1 || abs_fps <= 0.0 {
+            let f = if clip.is_reverse() {
+                clip.end_frame
+            } else {
+                clip.start_frame
+            };
+            return (f, f, 0.0);
         }
 
-        let raw_frame = time * clip.fps;
+        let raw_frame = (time * abs_fps).max(0.0);
         let frame_offset = raw_frame.floor() as u32;
         let alpha = raw_frame - raw_frame.floor();
 
-        if clip.looping {
+        if clip.is_reverse() {
+            if clip.looping {
+                let off0 = frame_offset % total_frames;
+                let off1 = (frame_offset + 1) % total_frames;
+                let f0 = clip.end_frame - off0;
+                let f1 = clip.end_frame - off1;
+                (f0, f1, alpha)
+            } else {
+                let f0 = clip
+                    .end_frame
+                    .saturating_sub(frame_offset)
+                    .max(clip.start_frame);
+                let f1 = clip
+                    .end_frame
+                    .saturating_sub(frame_offset + 1)
+                    .max(clip.start_frame);
+                (f0, f1, alpha)
+            }
+        } else if clip.looping {
             let f0 = clip.start_frame + (frame_offset % total_frames);
             let f1 = clip.start_frame + ((frame_offset + 1) % total_frames);
             (f0, f1, alpha)

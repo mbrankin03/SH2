@@ -59,6 +59,14 @@ pub(super) fn evaluate_player_skinning(
     if let Some(rel_path) = active_grapple_anm_overlay {
         let _ = state.ensure_james_anm_path(rel_path);
     }
+    let equipped_weapon = state.combat_arena.player.weapon;
+    let active_weapon_anm_rel = if !state.active_maria && active_grapple_anm_overlay.is_none() {
+        let weapon_anm_path = sh2_core::animation::james_weapon_anm_rel_path(equipped_weapon);
+        let _ = state.ensure_james_anm_path(weapon_anm_path);
+        Some(weapon_anm_path)
+    } else {
+        None
+    };
     let has_apart_stair_anm = grappling_enemy_id == Some(4)
         && state
             .ensure_james_anm_path("chr/james/jms_apart_stair.anm")
@@ -74,6 +82,8 @@ pub(super) fn evaluate_player_skinning(
     };
 
     state.skin_matrices_scratch.clear();
+    type Mat4Row = [[f32; 4]; 4];
+    let mut weapon_attach_world: Option<(Mat4Row, Mat4Row)> = None;
     if let Some(ref mut c) = active_char {
         let (prev_cursor, cur_cursor, blend) = state
             .sim_core
@@ -81,6 +91,7 @@ pub(super) fn evaluate_player_skinning(
             .evaluate_blended_cursor_at_alpha(alpha);
 
         let active_anm = active_grapple_anm_overlay
+            .or(active_weapon_anm_rel)
             .and_then(|rel| state.james_anm_cache.get(rel))
             .and_then(|opt| opt.as_ref())
             .unwrap_or(&c.anm);
@@ -308,6 +319,37 @@ pub(super) fn evaluate_player_skinning(
                         .mirror_skin_matrices_scratch
                         .push(reflect_skin_matrix_across_x(combined, ER01_MIRROR_WALL_X));
                 }
+            }
+
+            if !state.active_maria {
+                let right_hand_socket =
+                    sh2_renderer::skeletal::SkeletalSocketKind::JamesRightHand.spec();
+                if let Some(&hand_pose) = c.pose_scratch.get(right_hand_socket.bone_index) {
+                    weapon_attach_world = Some((world_mat, hand_pose));
+                }
+            }
+        }
+    }
+
+    // Attach James's equipped external weapon `.mdl` (`wp_*.mdl`) to right-hand bone `0x23` (`35`)
+    // matching `SLUS_202.28` `Chacter/m3_wep.c` `shUpdateWeaponMatrixAfterAnime` (`0x00120120`).
+    if !state.active_maria {
+        if let Some((world_mat, hand_pose)) = weapon_attach_world {
+            if let Some(wp) = state.ensure_james_weapon_asset_mut(equipped_weapon) {
+                let socket = sh2_renderer::skeletal::SkeletalSocketKind::JamesRightHand.spec();
+                // Pass single-element slice at bone 0 offset via local_origin-preserving helper
+                // using a 36-element or direct root pose slice:
+                let mut pose_ref = [[[0.0; 4]; 4]; 36];
+                pose_ref[socket.bone_index] = hand_pose;
+                sh2_renderer::skeletal::compute_weapon_skin_matrices_into(
+                    world_mat,
+                    &pose_ref,
+                    &wp.model.parents,
+                    &wp.bind_locals,
+                    &wp.model.inv_initial_matrices,
+                    &socket,
+                    &mut wp.skin_scratch,
+                );
             }
         }
     }

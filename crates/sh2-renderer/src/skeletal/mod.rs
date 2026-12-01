@@ -32,9 +32,9 @@ pub use mesh::{
 };
 pub use pipeline::{SkeletalPassStage, SkeletalPipeline};
 pub use socket::{
-    compute_attachment_skin_matrix, enemy_sockets_for, evaluate_socket_world,
-    set_enemy_weapon_visible, EnemyModelKey, EnemyModelSpec, EvaluatedSocket, SkeletalSocketKind,
-    WeaponSocketSpec, ENEMY_MODEL_SPECS,
+    compute_attachment_skin_matrix, compute_weapon_skin_matrices_into, enemy_sockets_for,
+    evaluate_socket_world, set_enemy_weapon_visible, EnemyModelKey, EnemyModelSpec,
+    EvaluatedSocket, SkeletalSocketKind, WeaponSocketSpec, ENEMY_MODEL_SPECS,
 };
 pub use specular::{
     composite_gs_specular, compute_sphere_map_uv, environ_packet_alpha,

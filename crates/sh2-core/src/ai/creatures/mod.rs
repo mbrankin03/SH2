@@ -22,12 +22,18 @@ pub mod mannequin;
 pub mod mary;
 pub mod nurse;
 pub mod pyramid_head;
+pub mod reaction_tables;
 pub mod twin_pyramid_head;
 
 pub use common::{
     apply_stage_hp_multipliers, en_check_sleep_in, en_check_sleep_out, CreatureStats, EnemySize,
     StagePlace, TribeAlert, TribeCommunicationBus, EN_SLEEP_IN_DIST_MM, EN_SLEEP_OUT_DIST_MM,
     MAX_TRIBE_COMM_SLOTS,
+};
+pub use reaction_tables::{
+    en_get_damage_motion_slot, en_get_down_motion_slot, en_get_lie_direction,
+    normalize_attack_id_for_reaction, relative_hit_angle_rad, resolve_enemy_reaction_clip,
+    EnemyReactionKind,
 };
 
 use glam::Vec3;

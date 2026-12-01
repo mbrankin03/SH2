@@ -271,15 +271,6 @@ pub(crate) fn apply_inventory_action(state: &mut AppState, action: InventoryActi
                         .ingame_menus
                         .inventory
                         .refresh_owned_items(&state.sim_core.scenario.inventory_mgr);
-                    state
-                        .ingame_menus
-                        .inventory
-                        .show_toast(format!("Reloaded {} rounds.", loaded));
-                } else {
-                    state
-                        .ingame_menus
-                        .inventory
-                        .show_toast("Magazine is already full.");
                 }
             }
         }

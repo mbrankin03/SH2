@@ -330,18 +330,21 @@ fn draw_equipped_weapon_panel(
     }
 
     // `font_print` (`0x001d4c00` lines 2482–2493) + `stock_line(width, 1)` (`0x001da170`):
-    // bare magazine count flanked by two 2px `0xffa0a0a0` bars (`0x1f` / `0x2d`).
+    // bare magazine count in `FontSize[0]` (`28.0 * c.sy`, `x_scale = c.sx / c.sy`) flanked by
+    // two 2px `0xffa0a0a0` bars (`0x1f` / `0x2d`).
     if let Some(loaded) = snapshot.equipped_magazine_rounds {
         let width_512 = stock_line_width_for_count(loaded);
         let (mid_x, mid_y) = draw_stock_line(rasterizer, c, width_512, true);
-        let font_sm = ((15.0 * c.sy).round() as usize).clamp(10, 24);
+        let count_px = ((28.0 * c.sy).round() as usize).max(12);
+        let x_scale = c.sx / c.sy;
         let mut num_buf = [0u8; 16];
         let num_str = fmt_u32_stack(loaded, &mut num_buf);
-        font.draw_line_centered(
+        font.draw_line_centered_aspect(
             rasterizer,
             num_str,
-            (c.xi(mid_x), c.yi(mid_y).saturating_sub(font_sm / 2)),
-            font_sm,
+            (c.xi(mid_x), c.yi(mid_y).saturating_sub(count_px / 2)),
+            count_px,
+            x_scale,
             Sh2TextColor::White,
             true,
         );
@@ -560,24 +563,25 @@ fn draw_carousel_arc(
         }
 
         // `stock_line` (`0x001da170`) & `font_print` (`0x001d4c00` lines 2444–2481):
-        // bare number flanked by two 2px `0xffa0a0a0` bars, or Flashlight/Radio `"ON"`/`"OFF"` badge.
+        // bare number in `FontSize[0]` (`28.0 * c.sy`, `x_scale = c.sx / c.sy`) flanked by two
+        // 2px `0xffa0a0a0` bars, or Flashlight/Radio `"ON"`/`"OFF"` badge.
         if ofs == 0 {
+            let count_px = ((28.0 * c.sy).round() as usize).max(12);
+            let x_scale = c.sx / c.sy;
             if item_id == ITEM_ID_FLASHLIGHT || item_id == ITEM_ID_RADIO {
                 let is_on = if item_id == ITEM_ID_FLASHLIGHT {
                     snapshot.flashlight_on
                 } else {
                     snapshot.radio_on
                 };
-                let (_mid_x, mid_y) =
-                    draw_stock_line(rasterizer, c, STOCK_LINE_WIDTH_ON_OFF, false);
-                // `font_print` (`0x001d4c00` lines 2463–2480): `"ON"` at `x = 264`, `"OFF"` at `x = 261`,
-                // vertically centered on the `stock_line` (`y = 274..276`) bar midpoint `mid_y`.
-                let (label, text_x_512) = if is_on { ("ON", 264.0) } else { ("OFF", 261.0) };
-                font.draw_line_styled(
+                let (mid_x, mid_y) = draw_stock_line(rasterizer, c, STOCK_LINE_WIDTH_ON_OFF, false);
+                let label = if is_on { "ON" } else { "OFF" };
+                font.draw_line_centered_aspect(
                     rasterizer,
                     label,
-                    (c.xi(text_x_512), c.yi(mid_y).saturating_sub(font_px / 2)),
-                    font_px,
+                    (c.xi(mid_x), c.yi(mid_y).saturating_sub(count_px / 2)),
+                    count_px,
+                    x_scale,
                     Sh2TextColor::White,
                     true,
                 );
@@ -588,11 +592,12 @@ fn draw_carousel_arc(
                     let (mid_x, mid_y) = draw_stock_line(rasterizer, c, width_512, false);
                     let mut count_buf = [0u8; 16];
                     let count_str = fmt_u32_stack(count as u32, &mut count_buf);
-                    font.draw_line_centered(
+                    font.draw_line_centered_aspect(
                         rasterizer,
                         count_str,
-                        (c.xi(mid_x), c.yi(mid_y).saturating_sub(font_px / 2)),
-                        font_px,
+                        (c.xi(mid_x), c.yi(mid_y).saturating_sub(count_px / 2)),
+                        count_px,
+                        x_scale,
                         Sh2TextColor::White,
                         true,
                     );
@@ -1020,6 +1025,31 @@ mod tests {
             draw_inventory_screen(&scr, &inv_mary, &snap_mary, None, None, font, &mut big);
             let _ = image::save_buffer(
                 format!("{out_dir}/inv_letter_examine.png"),
+                &big.pixels,
+                1024,
+                768,
+                image::ColorType::Rgba8,
+            );
+
+            // Ammo counter parity snapshot: Handgun equipped (10) + Handgun bullets selected (50)
+            let mut inv_ammo = InventoryManager::new();
+            inv_ammo.give_raw(4, 1);
+            inv_ammo.give_raw(5, 50);
+            let mut scr_ammo = InventoryScreen::new();
+            scr_ammo.open(&inv_ammo);
+            scr_ammo.screen_fade_alpha = 0.0;
+            scr_ammo.selected_index = 1; // Handgun bullets (50)
+            let snap_ammo = InventoryPlayerSnapshot {
+                equipped_weapon_item_id: Some(4),
+                equipped_magazine_rounds: Some(10),
+                equipped_magazine_capacity: Some(10),
+                equipped_reserve_ammo: Some(50),
+                ..Default::default()
+            };
+            big.fill_rect(0, 0, 1024, 768, [0, 0, 0, 255]);
+            draw_inventory_screen(&scr_ammo, &inv_ammo, &snap_ammo, None, None, font, &mut big);
+            let _ = image::save_buffer(
+                format!("{out_dir}/inv_ammo_counter.png"),
                 &big.pixels,
                 1024,
                 768,

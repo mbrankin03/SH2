@@ -303,6 +303,26 @@ fn open_map_sheet(
     play_map_paper_sfx(state);
 }
 
+/// Restores [`CampaignPhase::ActiveGameplay`] and starts the return-to-gameplay fade-in when
+/// closing the Paper Map directly back to gameplay (not returning to Inventory), matching
+/// `SLUS_202.28` `ChizuMain` `case 9` (`0x001c6b90`, `Event/chizu.c:150-161`) and retail
+/// `sh2pc.exe` `FUN_0049e2e0` `case 10` (`0x0049e2e0`).
+pub(crate) fn restore_gameplay_phase_on_map_close(
+    orch: &mut sh2_core::campaign::CampaignOrchestrator,
+) {
+    if matches!(
+        orch.phase,
+        sh2_core::campaign::CampaignPhase::OverlayMenu(sh2_core::campaign::OverlayMenuKind::Map)
+    ) {
+        orch.phase = sh2_core::campaign::CampaignPhase::ActiveGameplay;
+    }
+    // `gamemain.c:448` (`ScreenEffectFadeStart(0x3f99999a, 4)`): fade gameplay back in
+    orch.fade.start_fade_in(
+        sh2_core::campaign::PS2_DEFAULT_FADE_SPEED,
+        orch.delayed_fade_in_fix,
+    );
+}
+
 pub(crate) fn open_memo_reader(state: &mut AppState) {
     state.ingame_menus.inventory.close();
     ensure_memo_assets_loaded(state, DEFAULT_MEMO_BACKDROP_TEX, None);
@@ -363,11 +383,7 @@ pub(crate) fn handle_key_input(state: &mut AppState, key_code: KeyCode, pressed:
                             .inventory
                             .open(&state.sim_core.scenario.inventory_mgr);
                     } else if let Some(ref mut orch) = state.campaign_orchestrator {
-                        // `gamemain.c:448` (`ScreenEffectFadeStart(0x3f99999a, 4)`): fade gameplay back in
-                        orch.fade.start_fade_in(
-                            sh2_core::campaign::PS2_DEFAULT_FADE_SPEED,
-                            orch.delayed_fade_in_fix,
-                        );
+                        restore_gameplay_phase_on_map_close(orch);
                     }
                 }
                 PaperMapAction::None => {}

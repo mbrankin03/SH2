@@ -2554,3 +2554,202 @@ fn test_sh2_207_stage4_angela_haka_agl_anm_clips_loop_cleanly_on_retail_assets()
         "haka_agl/agl.anm frame 64 (0x0f3e upright) must differ substantially from p_agl.anm frame 64 (0x0f3f curled), max_bone_delta={max_bone_delta}"
     );
 }
+
+/// Layer 3 regression test (`SH2-210`): pausing or opening any overlay menu (Pause, Map `M`,
+/// Inventory, Memo, Save/Load, Options) must skip `CampaignOrchestrator::step` and `apply_effects`
+/// so resident NPCs (plus `anim_clocks`) and all 75 Stage 5 Town East `Model_List` 3D props
+/// remain resident with zero evictions, and unpausing/closing Map triggers zero `Entry::Vacant`
+/// disk reloads (`SLUS_202.28` `PlayableMain` `0x0020b3c0`, `ChizuMain` `0x001c6b90`, `PauseDisp`
+/// `0x00298bb0`; retail `sh2pc.exe` `FUN_0049e2e0` / `FUN_00401700`).
+#[test]
+fn test_sh2_210_pause_and_map_close_preserve_resident_npcs_and_town_east_props() {
+    use super::npcs::CampaignNpcAssetCache;
+    use super::props::CampaignStagePropCache;
+    use super::step_campaign_orchestrator_if_unpaused;
+    use sh2_core::campaign::{
+        evaluate_stage_model_props, evaluate_stage_room_npcs, CampaignNpcKind,
+        CampaignOrchestrator, CampaignPhase, CampaignTickInput,
+    };
+    use sh2_core::config::{OutdoorStreamingMode, WorldTextureQuality};
+    use sh2_core::events::{EventFlags, STG4_FLAG_ANGELA_MET};
+    use sh2_core::SimulationCore;
+    use sh2_renderer::{RenderContext, RendererConfig};
+
+    let resolver = AssetPathResolver::resolve();
+    if !resolver.game_root.join("data/chr/agl/agl.mdl").exists()
+        || !resolver
+            .game_root
+            .join("data/chr/item/x_wp_csaw.mdl")
+            .exists()
+    {
+        return;
+    }
+
+    let Some(ctx) = RenderContext::new_headless(RendererConfig {
+        width: 64,
+        height: 64,
+        ..Default::default()
+    }) else {
+        return;
+    };
+
+    // 1. Seed Angela NPC (`0x0107`, Stage 4) and advance her animation clock to 1.25 s.
+    let mut stg4_flags = EventFlags::new();
+    stg4_flags.set(STG4_FLAG_ANGELA_MET, true);
+    let angela_spawns = evaluate_stage_room_npcs(4, &stg4_flags);
+    assert_eq!(angela_spawns.len(), 1);
+
+    let mut npc_cache = CampaignNpcAssetCache::new();
+    assert!(
+        npc_cache.sync_active_npcs(&ctx, &angela_spawns, WorldTextureQuality::OriginalPs2),
+        "first NPC sync must report performed_sync_load == true"
+    );
+    assert_eq!(npc_cache.resident_asset_count(), 1);
+    npc_cache.evaluate_skinning(1.25, false);
+    let clock_before_pause = npc_cache
+        .anim_clock(CampaignNpcKind::Angela)
+        .expect("Angela anim_clock must be initialized");
+    assert!((clock_before_pause.1 - 1.25).abs() < 1e-5);
+    assert!(
+        !npc_cache.sync_active_npcs(&ctx, &angela_spawns, WorldTextureQuality::OriginalPs2),
+        "steady-state NPC sync must report performed_sync_load == false"
+    );
+
+    // 2. Seed all active Stage 5 Town East `Model_List` 3D props (72 active on fresh first
+    //    playthrough out of 75 total `stage_town_east` `Model_List` entries).
+    let stg5_flags = EventFlags::new();
+    let town_east_props = evaluate_stage_model_props(5, &stg5_flags);
+    let expected_prop_count = town_east_props.len();
+    assert_eq!(
+        expected_prop_count, 72,
+        "Stage 5 Town East first-playthrough must expose 72 active Model_List props"
+    );
+    let mut prop_cache = CampaignStagePropCache::new();
+    assert!(
+        prop_cache.sync_active_props(&ctx, &town_east_props, WorldTextureQuality::OriginalPs2),
+        "first Town East prop sync must report performed_sync_load == true"
+    );
+    assert_eq!(prop_cache.resident_asset_count(), expected_prop_count);
+    assert!(
+        !prop_cache.sync_active_props(&ctx, &town_east_props, WorldTextureQuality::OriginalPs2),
+        "steady-state Town East prop sync must report performed_sync_load == false"
+    );
+
+    // 3. Simulate opening Pause / Map (`M`) / Inventory (`is_paused = true`) for several frames:
+    //    `step_campaign_orchestrator_if_unpaused` must return `None` so `apply_effects` is NOT
+    //    invoked with empty `CampaignEffects::default()`.
+    let mut orch = CampaignOrchestrator::from_saved_stage(
+        5,
+        None,
+        [0.0, 0.0, 0.0],
+        0.0,
+        OutdoorStreamingMode::ClassicPs2LoadBg2x2,
+        false,
+    );
+    orch.phase = CampaignPhase::ActiveGameplay;
+    let mut sim_core = SimulationCore::new(sh2_core::ScenarioKind::LetterFromSilentHeaven);
+    sim_core.scenario.current_stage = 5;
+    let tick_input = CampaignTickInput::default();
+
+    for _ in 0..10 {
+        let paused_effects = step_campaign_orchestrator_if_unpaused(
+            &mut orch,
+            &mut sim_core,
+            &tick_input,
+            1.0 / 60.0,
+            OutdoorStreamingMode::ClassicPs2LoadBg2x2,
+            false,
+            true,
+        );
+        assert!(
+            paused_effects.is_none(),
+            "while paused / overlay open, orchestrator must not emit effects to apply"
+        );
+        npc_cache.evaluate_skinning(1.0 / 60.0, true);
+    }
+
+    // Zero evictions and preserved animation clock while paused.
+    assert_eq!(npc_cache.resident_asset_count(), 1);
+    assert_eq!(
+        npc_cache.anim_clock(CampaignNpcKind::Angela),
+        Some(clock_before_pause),
+        "NPC anim_clock must neither be wiped nor advance while paused"
+    );
+    assert_eq!(prop_cache.resident_asset_count(), expected_prop_count);
+
+    // 4. Simulate unpausing / closing Map (`is_paused = false`):
+    //    orchestrator resumes stepping, and syncing caches triggers zero `Entry::Vacant` reloads.
+    let unpaused_effects = step_campaign_orchestrator_if_unpaused(
+        &mut orch,
+        &mut sim_core,
+        &tick_input,
+        1.0 / 60.0,
+        OutdoorStreamingMode::ClassicPs2LoadBg2x2,
+        false,
+        false,
+    )
+    .expect("first unpaused frame must step CampaignOrchestrator");
+    assert_eq!(
+        unpaused_effects.active_stage_props.len(),
+        expected_prop_count
+    );
+
+    let npc_reloaded =
+        npc_cache.sync_active_npcs(&ctx, &angela_spawns, WorldTextureQuality::OriginalPs2);
+    let props_reloaded = prop_cache.sync_active_props(
+        &ctx,
+        &unpaused_effects.active_stage_props,
+        WorldTextureQuality::OriginalPs2,
+    );
+    assert!(
+        !npc_reloaded,
+        "unpausing / closing Map must not reload resident NPCs"
+    );
+    assert!(
+        !props_reloaded,
+        "unpausing / closing Map must not reload any resident Town East props"
+    );
+    assert_eq!(npc_cache.resident_asset_count(), 1);
+    assert_eq!(prop_cache.resident_asset_count(), expected_prop_count);
+    assert_eq!(
+        npc_cache.anim_clock(CampaignNpcKind::Angela),
+        Some(clock_before_pause),
+        "NPC anim_clock must remain intact on the first unpaused frame"
+    );
+}
+
+/// Layer 3 regression test (`SH2-210`): `PaperMapAction::Close` restores
+/// [`CampaignPhase::ActiveGameplay`] from [`CampaignPhase::OverlayMenu(OverlayMenuKind::Map)`]
+/// and starts the return-to-gameplay fade-in (`SLUS_202.28` `ChizuMain` `case 9` `0x001c6b90`,
+/// `Event/chizu.c:150-161`; retail `sh2pc.exe` `FUN_0049e2e0` `case 10` `0x0049e2e0`).
+#[test]
+fn test_sh2_210_paper_map_close_restores_active_gameplay_phase() {
+    use crate::ingame_menus::restore_gameplay_phase_on_map_close;
+    use sh2_core::campaign::{CampaignOrchestrator, CampaignPhase, OverlayMenuKind};
+    use sh2_core::config::OutdoorStreamingMode;
+
+    let mut orch = CampaignOrchestrator::from_saved_stage(
+        5,
+        None,
+        [0.0, 0.0, 0.0],
+        0.0,
+        OutdoorStreamingMode::ClassicPs2LoadBg2x2,
+        false,
+    );
+    orch.phase = CampaignPhase::OverlayMenu(OverlayMenuKind::Map);
+    restore_gameplay_phase_on_map_close(&mut orch);
+    assert_eq!(orch.phase, CampaignPhase::ActiveGameplay);
+    assert!(
+        orch.fade.black_alpha() > 0.9,
+        "closing Map must initiate fade-in from black (got alpha={})",
+        orch.fade.black_alpha()
+    );
+
+    // Unrelated overlay phases (e.g. Inventory) must not be clobbered.
+    orch.phase = CampaignPhase::OverlayMenu(OverlayMenuKind::Inventory);
+    restore_gameplay_phase_on_map_close(&mut orch);
+    assert_eq!(
+        orch.phase,
+        CampaignPhase::OverlayMenu(OverlayMenuKind::Inventory)
+    );
+}

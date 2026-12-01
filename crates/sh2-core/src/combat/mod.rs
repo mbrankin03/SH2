@@ -21,6 +21,7 @@ pub mod arena;
 pub mod attack_list;
 pub mod combo_gate;
 pub mod controller;
+pub mod debug_hitboxes;
 pub mod enemy_attack;
 pub mod grapple;
 pub mod hitboxes;
@@ -45,6 +46,10 @@ pub use combo_gate::{request_next_attack_is_ok, resolve_combat_clip_timing};
 pub use controller::{
     CombatController, CombatInputSnapshot, CombatMode, HOLD_TIMER_THRESHOLD,
     PS2_PRESSURE_HEAVY_THRESHOLD,
+};
+pub use debug_hitboxes::{
+    CombatDebugSegment, CombatDebugSegmentKind, COMBAT_DEBUG_SEGMENT_CAPACITY,
+    DEFAULT_COMBAT_DEBUG_SEGMENT_TTL_SECS,
 };
 pub use enemy_attack::{
     dispatch_enemy_attack, dispatch_enemy_attack_ex, enemy_fog_range_at_frame,

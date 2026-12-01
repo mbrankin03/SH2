@@ -517,3 +517,128 @@ fn test_sh2_216_layer4_combat_arena_weapons_and_enemy_reactions_offscreen_png() 
 
     assert!(count_diff_pixels(&img_nse_flinch, &img_nse_down) > 200);
 }
+
+#[test]
+fn test_retail_weapon_bone_ray_parity() {
+    use sh2_assets::formats::anm::{compute_bind_locals, mat4_mul, AnimationFrame};
+    use sh2_assets::parse_mdl;
+    use sh2_core::combat::{
+        james_weapon_end_ray, james_weapon_start_ray, PlayerCombatBonePose, ATK_PLANK_LIGHT,
+    };
+
+    let resolver = AssetPathResolver::resolve();
+    let base = resolver.game_root;
+    if !resolver.data_dir.join("chr/jms/lll_jms.mdl").exists() {
+        return;
+    }
+
+    let jms_bytes =
+        std::fs::read(resolver.data_dir.join("chr/jms/lll_jms.mdl")).expect("read lll_jms.mdl");
+    let jms_mdl = parse_mdl(&jms_bytes).expect("parse lll_jms.mdl");
+    let jms_bind = compute_bind_locals(&jms_mdl.parents, &jms_mdl.initial_matrices);
+
+    // Verify retail 2-bone weapon hierarchy (`parents = [255, 0]`) and rigid bone-1 lengths.
+    for (weapon, expected_len_mm) in [
+        (WeaponGrip::WoodenPlank, 339.3_f32),
+        (WeaponGrip::SteelPipe, 499.0_f32),
+        (WeaponGrip::Handgun, 138.1_f32),
+    ] {
+        let spec = james_weapon_asset_spec(weapon).expect("spec");
+        let wp_bytes = std::fs::read(base.join(spec.weapon_mdl_rel_path)).expect("read wp mdl");
+        let wp_mdl = parse_mdl(&wp_bytes).expect("parse wp mdl");
+        let wp_bind = compute_bind_locals(&wp_mdl.parents, &wp_mdl.initial_matrices);
+        assert_eq!(wp_mdl.bone_count, 2);
+        assert_eq!(wp_mdl.parents, vec![255, 0]);
+        let t = glam::Vec3::new(wp_bind[1][0][3], wp_bind[1][1][3], wp_bind[1][2][3]);
+        assert!(
+            (t.length() - expected_len_mm).abs() < 1.0,
+            "{weapon:?} bone 1 length mismatch: got {}, expected ~{expected_len_mm}",
+            t.length()
+        );
+    }
+
+    let world_mat = [
+        [1.0, 0.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0, 0.0],
+        [0.0, 0.0, 1.0, 0.0],
+        [0.0, 0.0, 0.0, 1.0],
+    ];
+    let mut interp = AnimationFrame { bones: Vec::new() };
+    let mut pose = Vec::new();
+
+    // WoodenPlank LIGHT_SWING_R mid-swing active frame 824 (local frame 14): sweeps forward along +Z.
+    let plank_spec = james_weapon_asset_spec(WeaponGrip::WoodenPlank).expect("plank spec");
+    let wp_anm = load_anm_file(
+        plank_spec.james_anm_rel_path,
+        jms_mdl.bone_count,
+        &jms_mdl.parents,
+    )
+    .expect("load jms_wpkaku.anm");
+    let wp_bytes = std::fs::read(base.join(plank_spec.weapon_mdl_rel_path)).expect("read plank");
+    let wp_mdl = parse_mdl(&wp_bytes).expect("parse plank");
+    let wp_bind = compute_bind_locals(&wp_mdl.parents, &wp_mdl.initial_matrices);
+    let f824 = 824usize.min(wp_anm.frames.len() - 1);
+    interpolate_frames_into(&wp_anm.frames[f824], &wp_anm.frames[f824], 0.0, &mut interp);
+    evaluate_pose_into(&jms_mdl.parents, &jms_bind, &interp, &mut pose);
+    let bone0_world = mat4_mul(world_mat, pose[35]);
+    let bone1_world = mat4_mul(bone0_world, wp_bind[1]);
+    let b0 = glam::Vec3::new(bone0_world[0][3], bone0_world[1][3], bone0_world[2][3]);
+    let b1 = glam::Vec3::new(bone1_world[0][3], bone1_world[1][3], bone1_world[2][3]);
+    let bone_pose = PlayerCombatBonePose {
+        weapon_bone0_pos: Some(b0),
+        weapon_bone1_pos: Some(b1),
+        ..Default::default()
+    };
+    let (s_orig, s_dir) = james_weapon_start_ray(&bone_pose, glam::Vec3::ZERO, glam::Vec3::Z);
+    assert_eq!(s_orig, b0);
+    assert!(
+        s_dir.z > 0.9,
+        "Plank LIGHT_SWING_R f=824 must sweep forward +Z, got {s_dir:?}"
+    );
+    let curr_tip = s_orig + s_dir * ATK_PLANK_LIGHT.max_range;
+    assert!(
+        curr_tip.z > 600.0,
+        "Plank tip at f=824 must reach >600 mm forward, got {curr_tip:?}"
+    );
+
+    // Handgun SHOT frame 772: muzzle ray (`_890[Handgun] = (500, 0, 0)`) points dead straight +Z.
+    let hg_spec = james_weapon_asset_spec(WeaponGrip::Handgun).expect("hg spec");
+    let hg_anm = load_anm_file(
+        hg_spec.james_anm_rel_path,
+        jms_mdl.bone_count,
+        &jms_mdl.parents,
+    )
+    .expect("load jms_wphand.anm");
+    let hg_bytes = std::fs::read(base.join(hg_spec.weapon_mdl_rel_path)).expect("read hg");
+    let hg_mdl = parse_mdl(&hg_bytes).expect("parse hg");
+    let hg_bind = compute_bind_locals(&hg_mdl.parents, &hg_mdl.initial_matrices);
+    let f772 = 772usize.min(hg_anm.frames.len() - 1);
+    interpolate_frames_into(&hg_anm.frames[f772], &hg_anm.frames[f772], 0.0, &mut interp);
+    evaluate_pose_into(&jms_mdl.parents, &jms_bind, &interp, &mut pose);
+    let bone0_world = mat4_mul(world_mat, pose[35]);
+    let bone1_world = mat4_mul(bone0_world, hg_bind[1]);
+    let b0 = glam::Vec3::new(bone0_world[0][3], bone0_world[1][3], bone0_world[2][3]);
+    let b1 = glam::Vec3::new(bone1_world[0][3], bone1_world[1][3], bone1_world[2][3]);
+    let bone_pose = PlayerCombatBonePose {
+        weapon_bone0_pos: Some(b0),
+        weapon_bone1_pos: Some(b1),
+        weapon_bone1_rot: Some([
+            [bone1_world[0][0], bone1_world[0][1], bone1_world[0][2]],
+            [bone1_world[1][0], bone1_world[1][1], bone1_world[1][2]],
+            [bone1_world[2][0], bone1_world[2][1], bone1_world[2][2]],
+        ]),
+        ..Default::default()
+    };
+    let (e_orig, e_dir) = james_weapon_end_ray(
+        WeaponGrip::Handgun,
+        &bone_pose,
+        glam::Vec3::ZERO,
+        glam::Vec3::Z,
+        false,
+    );
+    assert_eq!(e_orig, b1);
+    assert!(
+        e_dir.z > 0.99,
+        "Handgun SHOT f=772 muzzle ray must point straight +Z, got {e_dir:?}"
+    );
+}

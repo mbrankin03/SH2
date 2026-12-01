@@ -16,6 +16,10 @@ use super::attack_list::{
     SE_GREAT_KNIFE_WALL_HIT, SE_PIPE_WALL_HIT, SE_PLANK_WALL_HIT,
 };
 use super::controller::{CombatController, CombatMode};
+use super::debug_hitboxes::{
+    push_debug_segment, tick_debug_segments, CombatDebugSegment, CombatDebugSegmentKind,
+    COMBAT_DEBUG_SEGMENT_CAPACITY,
+};
 use super::enemy_attack::{dispatch_enemy_attack_ex, EnemyAttackGuardInput};
 use super::grapple::GrappleSession;
 use super::hitboxes::{
@@ -78,6 +82,9 @@ pub struct CombatArena {
     scratch_spray_hit_mask: Vec<bool>,
     /// Reusable scratch buffer for auto-aim target candidates (zero heap allocation per tick).
     scratch_target_candidates: Vec<TargetCandidate>,
+    /// Active decaying 3D combat hit/miss/enemy attack segments for the `F2` debug hitbox overlay
+    /// (`SLPM_123.45` `clDbgDrawHitPolygon` `0x00143440`).
+    pub debug_hit_segments: Vec<CombatDebugSegment>,
 }
 
 impl Default for CombatArena {
@@ -161,6 +168,7 @@ impl CombatArena {
             flashlight_on: true,
             scratch_spray_hit_mask: Vec::with_capacity(32),
             scratch_target_candidates: Vec::with_capacity(32),
+            debug_hit_segments: Vec::with_capacity(COMBAT_DEBUG_SEGMENT_CAPACITY),
         }
     }
 
@@ -537,6 +545,7 @@ impl CombatArena {
         collision: Option<&crate::collision::CollisionWorld>,
         dt: f32,
     ) {
+        tick_debug_segments(&mut self.debug_hit_segments, dt);
         input.has_downed_enemy_nearby = self.has_downed_enemy_at_feet_with_collision(collision);
         input.difficulty = self.ai.difficulty.as_index() as u8;
         self.player.handle_combat_inputs_ex(input, dt);
@@ -595,6 +604,7 @@ impl CombatArena {
         dt: f32,
         active_enemy_idx: usize,
     ) {
+        tick_debug_segments(&mut self.debug_hit_segments, dt);
         if self.ai.enemies.is_empty() {
             return;
         }
@@ -665,6 +675,15 @@ impl CombatArena {
         let e_pos = enemy.position();
         let e_yaw = enemy.yaw();
         let anim_frame = (enemy.anim().clip_time() * enemy.anim().current_clip().fps) as u8;
+
+        let e_origin = e_pos + Vec3::new(0.0, -900.0, 0.0);
+        let e_fwd = Vec3::new(e_yaw.sin(), 0.0, e_yaw.cos());
+        push_debug_segment(
+            &mut self.debug_hit_segments,
+            e_origin,
+            e_origin + e_fwd * atk.max_range,
+            CombatDebugSegmentKind::EnemyAttack,
+        );
 
         let outcome = dispatch_enemy_attack_ex(
             species,
@@ -968,6 +987,7 @@ impl CombatArena {
                     atk.max_range,
                     collision,
                 );
+                let mut hit_any = false;
                 if atk.kind == 7 {
                     // `clCheckHitGunWeaponThrust` (`0x00137c40`): Hunting Rifle pierces all enemies
                     // along the ray up to the nearest `.cld` wall.
@@ -980,6 +1000,7 @@ impl CombatArena {
                         isolated_idx,
                         &mut hit_indices,
                     );
+                    hit_any = hit_count > 0;
                     for &hit_idx in &hit_indices[..hit_count] {
                         self.ai.apply_hit_to_enemy(hit_idx, atk, dir_xz);
                     }
@@ -990,8 +1011,19 @@ impl CombatArena {
                     eff_max,
                     isolated_idx,
                 ) {
+                    hit_any = true;
                     self.ai.apply_hit_to_enemy(hit_idx, atk, dir_xz);
                 }
+                push_debug_segment(
+                    &mut self.debug_hit_segments,
+                    muzzle + ray_base_dir * atk.min_range,
+                    muzzle + ray_base_dir * eff_max,
+                    if hit_any {
+                        CombatDebugSegmentKind::PlayerHit
+                    } else {
+                        CombatDebugSegmentKind::PlayerMiss
+                    },
+                );
             }
             AttackDispatchKind::GunshotTypeB => {
                 let rays = generate_shotgun_cone_rays(ray_base_dir, &mut self.rng);
@@ -1003,7 +1035,7 @@ impl CombatArena {
                         atk.max_range,
                         collision,
                     );
-                    if let Some(hit_idx) = self.find_closest_ray_hit(
+                    let hit_any = if let Some(hit_idx) = self.find_closest_ray_hit(
                         muzzle,
                         pellet_dir,
                         atk.min_range,
@@ -1012,7 +1044,20 @@ impl CombatArena {
                     ) {
                         self.ai
                             .apply_hit_to_enemy(hit_idx, atk, [pellet_dir.x, pellet_dir.z]);
-                    }
+                        true
+                    } else {
+                        false
+                    };
+                    push_debug_segment(
+                        &mut self.debug_hit_segments,
+                        muzzle + pellet_dir * atk.min_range,
+                        muzzle + pellet_dir * eff_max,
+                        if hit_any {
+                            CombatDebugSegmentKind::PlayerHit
+                        } else {
+                            CombatDebugSegmentKind::PlayerMiss
+                        },
+                    );
                 }
             }
             AttackDispatchKind::HumanFog => {
@@ -1048,6 +1093,16 @@ impl CombatArena {
                         eff_max,
                         isolated_idx,
                         &mut hit_indices,
+                    );
+                    push_debug_segment(
+                        &mut self.debug_hit_segments,
+                        muzzle + ray_dir * min_r,
+                        muzzle + ray_dir * eff_max,
+                        if hit_count > 0 {
+                            CombatDebugSegmentKind::PlayerHit
+                        } else {
+                            CombatDebugSegmentKind::PlayerMiss
+                        },
                     );
                     for &hit_idx in &hit_indices[..hit_count] {
                         if !self.scratch_spray_hit_mask[hit_idx] {
@@ -1140,6 +1195,15 @@ impl CombatArena {
             }
         }
 
+        let seg_kind = if hit_any_enemy {
+            CombatDebugSegmentKind::PlayerHit
+        } else {
+            CombatDebugSegmentKind::PlayerMiss
+        };
+        for (seg_start, seg_end) in rays {
+            push_debug_segment(&mut self.debug_hit_segments, seg_start, seg_end, seg_kind);
+        }
+
         for (idx, &was_hit) in hit_mask.iter().enumerate() {
             if was_hit && idx < self.ai.enemies.len() {
                 if !self.ai.enemies[idx].is_downed() {
@@ -1230,6 +1294,14 @@ impl CombatArena {
                     hit_any = true;
                 }
             }
+            let seg_kind = if hit_any {
+                CombatDebugSegmentKind::PlayerHit
+            } else {
+                CombatDebugSegmentKind::PlayerMiss
+            };
+            for (s, e) in rays {
+                push_debug_segment(&mut self.debug_hit_segments, s, e, seg_kind);
+            }
             return hit_any;
         }
 
@@ -1265,6 +1337,25 @@ impl CombatArena {
                 hit_any = true;
             }
         }
+        let seg_kind = if hit_any {
+            CombatDebugSegmentKind::PlayerHit
+        } else {
+            CombatDebugSegmentKind::PlayerMiss
+        };
+        let half = atk.max_range.max(150.0);
+        let center = Vec3::new(feet_x, player_y - 150.0, feet_z);
+        push_debug_segment(
+            &mut self.debug_hit_segments,
+            center - Vec3::new(half, 0.0, 0.0),
+            center + Vec3::new(half, 0.0, 0.0),
+            seg_kind,
+        );
+        push_debug_segment(
+            &mut self.debug_hit_segments,
+            center - Vec3::new(0.0, 0.0, half),
+            center + Vec3::new(0.0, 0.0, half),
+            seg_kind,
+        );
         hit_any
     }
 

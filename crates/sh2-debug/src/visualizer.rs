@@ -323,3 +323,176 @@ pub fn build_chara_collision_debug_lines(
 
     lines
 }
+
+/// Generates debug wireframe lines for a `CombatHitbox` vertical cylinder at exact world
+/// `(center_x, center_z, top_y, bottom_y, radius)` coordinates (`SLPM_123.45`
+/// `clDbgDrawCharaColiPoly` `0x00143000`).
+///
+/// Handles standing, downed, and ceiling-hanging (e.g., Flesh Lips / Mandarin) hitboxes directly
+/// without assuming `bottom_y == feet` or `top_y == feet - height`.
+#[allow(clippy::too_many_arguments)]
+pub fn build_hitbox_cylinder_debug_lines(
+    center_x: f32,
+    center_z: f32,
+    top_y: f32,
+    bottom_y: f32,
+    radius: f32,
+    segments: usize,
+    color: [f32; 4],
+    out: &mut Vec<DebugLineVertex>,
+) {
+    let segs = segments.max(8);
+    out.reserve(segs * 4 + 8);
+    let pillar_stride = (segs / 4).max(1);
+
+    for i in 0..segs {
+        let theta0 = (i as f32) * std::f32::consts::TAU / (segs as f32);
+        let theta1 = ((i + 1) as f32) * std::f32::consts::TAU / (segs as f32);
+
+        let cos0 = theta0.cos() * radius;
+        let sin0 = theta0.sin() * radius;
+        let cos1 = theta1.cos() * radius;
+        let sin1 = theta1.sin() * radius;
+
+        // Bottom ring
+        out.push(DebugLineVertex::new(
+            [center_x + cos0, bottom_y, center_z + sin0],
+            color,
+        ));
+        out.push(DebugLineVertex::new(
+            [center_x + cos1, bottom_y, center_z + sin1],
+            color,
+        ));
+
+        // Top ring
+        out.push(DebugLineVertex::new(
+            [center_x + cos0, top_y, center_z + sin0],
+            color,
+        ));
+        out.push(DebugLineVertex::new(
+            [center_x + cos1, top_y, center_z + sin1],
+            color,
+        ));
+
+        // 4 cardinal vertical pillars
+        if i % pillar_stride == 0 {
+            out.push(DebugLineVertex::new(
+                [center_x + cos0, bottom_y, center_z + sin0],
+                color,
+            ));
+            out.push(DebugLineVertex::new(
+                [center_x + cos0, top_y, center_z + sin0],
+                color,
+            ));
+        }
+    }
+}
+
+/// Generates debug wireframe lines for a 3D world-space combat ray/sweep segment (`SLPM_123.45`
+/// `clDbgDrawHitPolygon` `0x00143440`), appending a small 3D cross at `start` (`25.0` mm half-arm)
+/// and a larger 3D cross at `end` (`45.0` mm half-arm) so origin vs. tip is visually distinct.
+pub fn build_debug_segment_lines(
+    start: [f32; 3],
+    end: [f32; 3],
+    color: [f32; 4],
+    out: &mut Vec<DebugLineVertex>,
+) {
+    out.reserve(14);
+    // Main segment
+    out.push(DebugLineVertex::new(start, color));
+    out.push(DebugLineVertex::new(end, color));
+
+    // Origin cross (smaller: 25 mm)
+    let r_start = 25.0;
+    out.push(DebugLineVertex::new(
+        [start[0] - r_start, start[1], start[2]],
+        color,
+    ));
+    out.push(DebugLineVertex::new(
+        [start[0] + r_start, start[1], start[2]],
+        color,
+    ));
+    out.push(DebugLineVertex::new(
+        [start[0], start[1] - r_start, start[2]],
+        color,
+    ));
+    out.push(DebugLineVertex::new(
+        [start[0], start[1] + r_start, start[2]],
+        color,
+    ));
+    out.push(DebugLineVertex::new(
+        [start[0], start[1], start[2] - r_start],
+        color,
+    ));
+    out.push(DebugLineVertex::new(
+        [start[0], start[1], start[2] + r_start],
+        color,
+    ));
+
+    // Tip cross (larger: 45 mm)
+    let r_end = 45.0;
+    out.push(DebugLineVertex::new(
+        [end[0] - r_end, end[1], end[2]],
+        color,
+    ));
+    out.push(DebugLineVertex::new(
+        [end[0] + r_end, end[1], end[2]],
+        color,
+    ));
+    out.push(DebugLineVertex::new(
+        [end[0], end[1] - r_end, end[2]],
+        color,
+    ));
+    out.push(DebugLineVertex::new(
+        [end[0], end[1] + r_end, end[2]],
+        color,
+    ));
+    out.push(DebugLineVertex::new(
+        [end[0], end[1], end[2] - r_end],
+        color,
+    ));
+    out.push(DebugLineVertex::new(
+        [end[0], end[1], end[2] + r_end],
+        color,
+    ));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_hitbox_cylinder_debug_lines_exact_y_bounds() {
+        let mut out = Vec::new();
+        build_hitbox_cylinder_debug_lines(
+            100.0,
+            200.0,
+            -1700.0,
+            -200.0,
+            300.0,
+            16,
+            [1.0, 0.2, 0.8, 1.0],
+            &mut out,
+        );
+        // 16 bottom edges (32) + 16 top edges (32) + 4 vertical pillars (8) = 72 vertices
+        assert_eq!(out.len(), 72);
+        assert!(out
+            .iter()
+            .all(|v| (v.position[1] - (-1700.0)).abs() < 1e-3
+                || (v.position[1] - (-200.0)).abs() < 1e-3));
+    }
+
+    #[test]
+    fn test_debug_segment_lines_emits_segment_and_endpoint_crosses() {
+        let mut out = Vec::new();
+        build_debug_segment_lines(
+            [0.0, -900.0, 0.0],
+            [0.0, -900.0, 500.0],
+            [0.1, 1.0, 0.2, 1.0],
+            &mut out,
+        );
+        assert_eq!(out.len(), 14);
+        assert_eq!(out[0].position, [0.0, -900.0, 0.0]);
+        assert_eq!(out[1].position, [0.0, -900.0, 500.0]);
+    }
+}

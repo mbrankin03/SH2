@@ -68,7 +68,9 @@ pub(crate) fn spawn_texture_reload(
                     }
                 })
         }
-        ActiveMapSource::TestRoom(_) | ActiveMapSource::StoryCheckpoint(_) => None,
+        ActiveMapSource::TestRoom(_) => None,
+        #[cfg(feature = "dev-tools")]
+        ActiveMapSource::StoryCheckpoint(_) => None,
     };
 
     let character_task = state.character.as_ref().and_then(|c| {

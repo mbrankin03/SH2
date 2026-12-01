@@ -54,6 +54,11 @@ pub const MAP_ALPHA_TEST_THRESHOLD: f32 = 0.5 / 255.0;
 ///   (`FUN_005b4cc0` `0x005b4cc0` & `SLUS_202.28` `shGs_InitDefaultRegsEnv` `0x001909e0`).
 /// - `MapMaterial.mode` (`FUN_005b2d40` `0x005b2d40` / `DAT_008f0338`) selects lighting/specular
 ///   shader mode only and never overrides `D3DRS_CULLMODE` or `D3DRS_ALPHATESTENABLE`.
+/// - `D3DRS_ZBIAS (0x2f)`: `FUN_005b4cc0` (`0x005b4cc0`) sets `D3DRS_ZBIAS = 1` (baseline) for
+///   both `Opaque` (`iVar2 == 0`) and `Transparent` (`iVar2 == 1`); `LAB_005b1694` (`0x005b1694`,
+///   `sh2pc_005a0000.c:7567-7568`) sets `D3DRS_ZBIAS = (&DAT_006bce50)[DAT_00a333c4 * 4]` (`2` or
+///   `4` from table `0x006bce48`) for `Decal`. D3D8 `D3DRS_ZBIAS` is a pure integer constant depth
+///   offset with zero slope scale (`slope_scale: 0.0`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MapBatchRenderState {
     /// Hardware primitive cull mode (`Some(Face::Back)` = `D3DCULL_CW` with `FrontFace::Ccw`).
@@ -68,6 +73,8 @@ pub struct MapBatchRenderState {
     pub alpha_blending: bool,
     /// Quantized alpha-test discard threshold (`MAP_ALPHA_TEST_THRESHOLD` = `0.5 / 255.0`).
     pub alpha_test_threshold: f32,
+    /// Hardware depth bias matching `sh2pc.exe` `D3DRS_ZBIAS (0x2f)` (`FUN_005b4cc0` / `LAB_005b1694`).
+    pub depth_bias: wgpu::DepthBiasState,
 }
 
 /// Returns the 1:1 `sh2pc.exe` / `SLUS_202.28` hardware render state for `group`.
@@ -83,6 +90,12 @@ pub const fn map_batch_render_state(
             depth_write_enabled: true,
             alpha_blending: false,
             alpha_test_threshold: MAP_ALPHA_TEST_THRESHOLD,
+            // 1:1 `sh2pc.exe` `FUN_005b4cc0` (`0x005b4cc0`): `D3DRS_ZBIAS (0x2f) = 1` (baseline).
+            depth_bias: wgpu::DepthBiasState {
+                constant: 0,
+                slope_scale: 0.0,
+                clamp: 0.0,
+            },
         },
         BatchGroup::Decal => MapBatchRenderState {
             cull_mode: Some(wgpu::Face::Back),
@@ -94,6 +107,16 @@ pub const fn map_batch_render_state(
             depth_write_enabled: true,
             alpha_blending: true,
             alpha_test_threshold: MAP_ALPHA_TEST_THRESHOLD,
+            // 1:1 `sh2pc.exe` `LAB_005b1694` (`0x005b1694`, `sh2pc_005a0000.c:7567-7568`):
+            // `D3DRS_ZBIAS (0x2f) = (&DAT_006bce50)[idx * 4]` (`2` or `4`, table `0x006bce48`).
+            // D3D8 `D3DRS_ZBIAS` is a pure constant integer offset with zero slope scale; a
+            // non-zero `slope_scale` pulls recessed drop-shadow decals in front of raised floor
+            // props (e.g. `ca25.map` tunnel newspapers) at grazing camera angles (`SH2-208`).
+            depth_bias: wgpu::DepthBiasState {
+                constant: -2,
+                slope_scale: 0.0,
+                clamp: 0.0,
+            },
         },
         BatchGroup::Transparent => MapBatchRenderState {
             cull_mode: Some(wgpu::Face::Back),
@@ -110,6 +133,13 @@ pub const fn map_batch_render_state(
             depth_write_enabled: true,
             alpha_blending: true,
             alpha_test_threshold: MAP_ALPHA_TEST_THRESHOLD,
+            // 1:1 `sh2pc.exe` `FUN_005b4cc0` (`0x005b4cc0`): `Transparent` (`iVar2 == 1`) shares
+            // `D3DRS_ZBIAS (0x2f) = 1` with `Opaque` (`iVar2 == 0`), so relative bias is `0`.
+            depth_bias: wgpu::DepthBiasState {
+                constant: 0,
+                slope_scale: 0.0,
+                clamp: 0.0,
+            },
         },
     }
 }
@@ -122,7 +152,7 @@ pub struct GeometryPipeline {
     /// Planar water reflection opaque pipeline (`FrontFace::Cw`, `Depth32Float`, no stencil) for
     /// negative-determinant `mirrored_reflection_view_proj` (`SH2-80` / `SH2-168`).
     pub water_reflected_pipeline: wgpu::RenderPipeline,
-    /// Coplanar decal pipeline (`ALPHA_BLENDING`, `depth_write_enabled: true`, negative depth bias).
+    /// Coplanar decal pipeline (`ALPHA_BLENDING`, `depth_write_enabled: true`, constant negative depth bias).
     pub decal_pipeline: wgpu::RenderPipeline,
     /// Semi-transparent glass/water/foliage/road-seam pipeline (`ALPHA_BLENDING`, `depth_write_enabled: true`).
     pub transparent_pipeline: wgpu::RenderPipeline,
@@ -299,17 +329,30 @@ impl GeometryPipeline {
         }];
 
         let opaque_state = map_batch_render_state(sh2_assets::formats::map::BatchGroup::Opaque);
-        // Hardware backface culling matching `sh2pc.exe` `D3DRS_CULLMODE (0x16) = 2 (D3DCULL_CW)`
-        // inherited by `FUN_005b4cc0` (`0x005b4cc0`) and restored for decals (`0x005b1694`).
-        let primitive_state = wgpu::PrimitiveState {
+        let decal_state = map_batch_render_state(sh2_assets::formats::map::BatchGroup::Decal);
+        let transparent_state =
+            map_batch_render_state(sh2_assets::formats::map::BatchGroup::Transparent);
+
+        let primitive_for = |state: MapBatchRenderState| wgpu::PrimitiveState {
             topology: wgpu::PrimitiveTopology::TriangleList,
             strip_index_format: None,
-            front_face: opaque_state.front_face,
-            cull_mode: opaque_state.cull_mode,
+            front_face: state.front_face,
+            cull_mode: state.cull_mode,
             polygon_mode: wgpu::PolygonMode::Fill,
             unclipped_depth: false,
             conservative: false,
         };
+        let blend_for = |state: MapBatchRenderState| {
+            if state.alpha_blending {
+                wgpu::BlendState::ALPHA_BLENDING
+            } else {
+                wgpu::BlendState::REPLACE
+            }
+        };
+
+        // Hardware backface culling matching `sh2pc.exe` `D3DRS_CULLMODE (0x16) = 2 (D3DCULL_CW)`
+        // inherited by `FUN_005b4cc0` (`0x005b4cc0`) and restored for decals (`0x005b1694`).
+        let primitive_state = primitive_for(opaque_state);
 
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("Geometry Opaque & Cutout Render Pipeline"),
@@ -325,18 +368,18 @@ impl GeometryPipeline {
                 entry_point: Some("fs_opaque"),
                 targets: &[Some(wgpu::ColorTargetState {
                     format: color_format,
-                    blend: Some(wgpu::BlendState::REPLACE),
+                    blend: Some(blend_for(opaque_state)),
                     write_mask: wgpu::ColorWrites::ALL,
                 })],
                 compilation_options: Default::default(),
             }),
-            primitive: primitive_state,
+            primitive: primitive_for(opaque_state),
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: depth_format,
-                depth_write_enabled: true,
+                depth_write_enabled: opaque_state.depth_write_enabled,
                 depth_compare: wgpu::CompareFunction::LessEqual,
                 stencil: wgpu::StencilState::default(),
-                bias: wgpu::DepthBiasState::default(),
+                bias: opaque_state.depth_bias,
             }),
             multisample: wgpu::MultisampleState::default(),
             multiview: None,
@@ -357,33 +400,24 @@ impl GeometryPipeline {
                 entry_point: Some("fs_main"),
                 targets: &[Some(wgpu::ColorTargetState {
                     format: color_format,
-                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    blend: Some(blend_for(decal_state)),
                     write_mask: wgpu::ColorWrites::ALL,
                 })],
                 compilation_options: Default::default(),
             }),
-            primitive: primitive_state,
+            primitive: primitive_for(decal_state),
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: depth_format,
-                depth_write_enabled: map_batch_render_state(
-                    sh2_assets::formats::map::BatchGroup::Decal,
-                )
-                .depth_write_enabled,
+                depth_write_enabled: decal_state.depth_write_enabled,
                 depth_compare: wgpu::CompareFunction::LessEqual,
                 stencil: wgpu::StencilState::default(),
-                bias: wgpu::DepthBiasState {
-                    constant: -2,
-                    slope_scale: -2.0,
-                    clamp: 0.0,
-                },
+                bias: decal_state.depth_bias,
             }),
             multisample: wgpu::MultisampleState::default(),
             multiview: None,
             cache: None,
         });
 
-        let transparent_state =
-            map_batch_render_state(sh2_assets::formats::map::BatchGroup::Transparent);
         let transparent_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("Geometry Transparent Render Pipeline"),
             layout: Some(&pipeline_layout),
@@ -398,22 +432,18 @@ impl GeometryPipeline {
                 entry_point: Some("fs_main"),
                 targets: &[Some(wgpu::ColorTargetState {
                     format: color_format,
-                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    blend: Some(blend_for(transparent_state)),
                     write_mask: wgpu::ColorWrites::ALL,
                 })],
                 compilation_options: Default::default(),
             }),
-            primitive: primitive_state,
+            primitive: primitive_for(transparent_state),
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: depth_format,
                 depth_write_enabled: transparent_state.depth_write_enabled,
                 depth_compare: wgpu::CompareFunction::LessEqual,
                 stencil: wgpu::StencilState::default(),
-                bias: wgpu::DepthBiasState {
-                    constant: -1,
-                    slope_scale: -1.0,
-                    clamp: 0.0,
-                },
+                bias: transparent_state.depth_bias,
             }),
             multisample: wgpu::MultisampleState::default(),
             multiview: None,

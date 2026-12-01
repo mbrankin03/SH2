@@ -29,6 +29,7 @@ mod renderer_suite {
     mod sh2_196_graveyard_haka_agl_tiles_test;
     mod sh2_197_angela_hair_parity_test;
     mod sh2_206_skeletal_hair_parity_test;
+    mod sh2_208_ca25_newspaper_depth_bias_test;
     mod sh2_209_town_east_floor_hole_test;
     mod sh2_32_volumetric_fog_test;
     mod sh2_33_darkness_modulation_test;

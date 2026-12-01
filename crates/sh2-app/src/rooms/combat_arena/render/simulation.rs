@@ -494,10 +494,51 @@ fn sync_combat_player_animation_and_sfx(state: &mut AppState, triggered_sfx: &[u
     let mut residual = Vec::new();
     drain_tick_combat_sfx(&mut state.combat_arena, &mut residual);
     for &sfx_id in triggered_sfx.iter().chain(residual.iter()) {
+        // Continuous `voice.afs` weapon loops (`0x2b24` Chainsaw start/idle, `0x2b25` Chainsaw rev,
+        // `0x2b27` Hyper Spray hiss) are managed with tracked stop handles below (`m3_play_efect.c:976-1009`).
+        if sh2_core::combat::is_continuous_weapon_sfx(sfx_id) {
+            continue;
+        }
         if let (Some(eng), Some(bank)) = (state.audio_engine.as_mut(), state.audio_bank.as_mut()) {
             let _ = bank.play_se_id_mut(eng, sfx_id, 0.95);
         }
         tracing::info!("[Combat SFX] Triggered sound effect ID: {}", sfx_id);
+    }
+    sync_continuous_weapon_sfx(state, false);
+}
+
+/// Starts, volume-modulates, or stops the tracked looping `voice.afs` weapon SFX streams
+/// (`0x2b24` Chainsaw start/idle, `0x2b25` Chainsaw attack rev, `0x2b27` Hyper Spray hiss)
+/// matching `SLUS_202.28` `Chacter/m3_play_efect.c:976-1009` and `m3_play.c:2636, 2966`.
+pub(super) fn sync_continuous_weapon_sfx(state: &mut AppState, paused: bool) {
+    let desired = if paused {
+        sh2_core::combat::ContinuousWeaponSfxState::default()
+    } else {
+        state.combat_arena.player.continuous_weapon_sfx()
+    };
+    let (Some(eng), Some(bank)) = (state.audio_engine.as_mut(), state.audio_bank.as_mut()) else {
+        return;
+    };
+    for (se_id, vol_opt) in [
+        (
+            sh2_core::combat::SE_CHAINSAW_IDLE_START,
+            desired.chainsaw_idle_vol,
+        ),
+        (
+            sh2_core::combat::SE_CHAINSAW_ATTACK_REV,
+            desired.chainsaw_attack_vol,
+        ),
+        (
+            sh2_core::combat::SE_HYPER_SPRAY_SHOT,
+            desired.hyper_spray_vol,
+        ),
+    ] {
+        if let Some(vol) = vol_opt {
+            let _ = bank.play_looping_se_id(eng, se_id, vol);
+            bank.set_looping_se_volume(eng, se_id, vol);
+        } else {
+            bank.stop_looping_se_id(se_id);
+        }
     }
 }
 

@@ -96,6 +96,19 @@ pub struct CombatInputSnapshot {
     pub difficulty: u8,
 }
 
+/// Desired linear volumes (`Some(vol)` = play/update tracked loop, `None` = `shSdSeStop`)
+/// for the three PS2 `voice.afs` continuous weapon SFX streams (`SLUS_202.28`
+/// `Chacter/m3_play_efect.c:976-1009`, `Chacter/m3_play.c:2636, 2966`).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct ContinuousWeaponSfxState {
+    /// `0x2b24` (`voice.afs[17]`): Chainsaw start + idle engine loop (`0.7`).
+    pub chainsaw_idle_vol: Option<f32>,
+    /// `0x2b25` (`voice.afs[16]`): Chainsaw attack rev loop (`0.7`).
+    pub chainsaw_attack_vol: Option<f32>,
+    /// `0x2b27` (`voice.afs[37]`): Hyper Spray aerosol hiss (`0.5`, tapering below `10.0 s`).
+    pub hyper_spray_vol: Option<f32>,
+}
+
 /// Player combat state machine and inventory ammunition tracking.
 #[derive(Debug, Clone)]
 pub struct CombatController {
@@ -437,6 +450,51 @@ impl CombatController {
     #[inline]
     pub const fn prevents_running(&self) -> bool {
         matches!(self.weapon, WeaponGrip::GreatKnife)
+    }
+
+    /// Evaluates the 1:1 PS2 continuous `voice.afs` weapon loop volumes (`Some(vol)` = active,
+    /// `None` = `shSdSeStop`) for Chainsaw (`0x2b24` start/idle, `0x2b25` attack rev) and
+    /// Hyper Spray (`0x2b27` aerosol hiss) (`SLUS_202.28` `Chacter/m3_play_efect.c:976-1009`,
+    /// `Chacter/m3_play.c:2636, 2966`).
+    #[must_use]
+    pub fn continuous_weapon_sfx(&self) -> ContinuousWeaponSfxState {
+        let chainsaw_idle_vol = if self.weapon == WeaponGrip::Chainsaw
+            && matches!(
+                self.mode,
+                CombatMode::Raise
+                    | CombatMode::Ready
+                    | CombatMode::Swing
+                    | CombatMode::Rebound
+                    | CombatMode::Recover
+            ) {
+            Some(0.7)
+        } else {
+            None
+        };
+        let chainsaw_attack_vol =
+            if self.weapon == WeaponGrip::Chainsaw && self.mode == CombatMode::Swing {
+                Some(0.7)
+            } else {
+                None
+            };
+        let hyper_spray_vol = if self.weapon == WeaponGrip::HyperSpray
+            && self.mode == CombatMode::Shot
+            && self.hyper_spray_charge > 0.0
+        {
+            let vol = if self.hyper_spray_charge < 10.0 {
+                self.hyper_spray_charge * 0.5 * 0.1
+            } else {
+                0.5
+            };
+            Some(vol)
+        } else {
+            None
+        };
+        ContinuousWeaponSfxState {
+            chainsaw_idle_vol,
+            chainsaw_attack_vol,
+            hyper_spray_vol,
+        }
     }
 
     /// Equip specified weapon during active gameplay (blocked only while grappled, dying, or dead).

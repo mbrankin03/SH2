@@ -30,22 +30,23 @@ pub mod weapon_ray;
 
 pub use arena::CombatArena;
 pub use attack_list::{
-    get_attack_spec, AttackDispatchKind, AttackSpec, HyperSprayColor, WeaponGrip,
-    ATK_CHAINSAW_LIGHT, ATK_CHAINSAW_THRUST, ATK_GREAT_KNIFE_OVERHEAD_1,
+    get_attack_spec, is_continuous_weapon_sfx, AttackDispatchKind, AttackSpec, HyperSprayColor,
+    WeaponGrip, ATK_CHAINSAW_LIGHT, ATK_CHAINSAW_THRUST, ATK_GREAT_KNIFE_OVERHEAD_1,
     ATK_GREAT_KNIFE_OVERHEAD_2, ATK_GREAT_KNIFE_SWING_1, ATK_GREAT_KNIFE_SWING_2, ATK_HANDGUN,
     ATK_HANDGUN_STANDING, ATK_HUNTING_RIFLE, ATK_HYPER_SPRAY_1, ATK_HYPER_SPRAY_2, ATK_KICKS,
     ATK_MARIA_CLEAVER_COMBO, ATK_MARIA_CLEAVER_HEAVY, ATK_MARIA_CLEAVER_LIGHT,
     ATK_MARIA_REVOLVER_1, ATK_MARIA_REVOLVER_2, ATK_PIPE_COMBO, ATK_PIPE_LUNGE, ATK_PIPE_OVERHEAD,
     ATK_PIPE_SWING, ATK_PLANK_COMBO, ATK_PLANK_HEAVY, ATK_PLANK_LIGHT, ATK_SHOTGUN, ATK_STOMPS,
-    SE_CHAINSAW_ATTACK, SE_CHAINSAW_WALL_HIT, SE_FIREARM_RELOAD, SE_GREAT_KNIFE_WALL_HIT,
-    SE_HANDGUN_DRY_FIRE, SE_HANDGUN_SHOT, SE_HYPER_SPRAY_SHOT, SE_MELEE_SWISH, SE_PIPE_OR_FINISH,
-    SE_PIPE_WALL_HIT, SE_PLANK_SWING, SE_PLANK_WALL_HIT, SE_RIFLE_DRY_FIRE, SE_RIFLE_SHOT,
-    SE_SHOTGUN_DRY_FIRE, SE_SHOTGUN_SHOT, SH2_ATTACK_LIST,
+    SE_CHAINSAW_ATTACK, SE_CHAINSAW_ATTACK_REV, SE_CHAINSAW_IDLE_START, SE_CHAINSAW_WALL_HIT,
+    SE_FIREARM_RELOAD, SE_GREAT_KNIFE_WALL_HIT, SE_HANDGUN_DRY_FIRE, SE_HANDGUN_SHOT,
+    SE_HYPER_SPRAY_SHOT, SE_MELEE_SWISH, SE_PIPE_OR_FINISH, SE_PIPE_WALL_HIT, SE_PLANK_SWING,
+    SE_PLANK_WALL_HIT, SE_RIFLE_DRY_FIRE, SE_RIFLE_SHOT, SE_SHOTGUN_DRY_FIRE, SE_SHOTGUN_SHOT,
+    SH2_ATTACK_LIST,
 };
 pub use combo_gate::{request_next_attack_is_ok, resolve_combat_clip_timing};
 pub use controller::{
-    CombatController, CombatInputSnapshot, CombatMode, HOLD_TIMER_THRESHOLD,
-    PS2_PRESSURE_HEAVY_THRESHOLD,
+    CombatController, CombatInputSnapshot, CombatMode, ContinuousWeaponSfxState,
+    HOLD_TIMER_THRESHOLD, PS2_PRESSURE_HEAVY_THRESHOLD,
 };
 pub use debug_hitboxes::{
     CombatDebugSegment, CombatDebugSegmentKind, COMBAT_DEBUG_SEGMENT_CAPACITY,
@@ -741,5 +742,46 @@ mod tests {
         assert!(!ctrl.hyper_spray_sfx_played);
         ctrl.handle_combat_inputs(true, true, true, false, dt);
         assert_eq!(ctrl.pending_sfx.take(), Some(SE_HYPER_SPRAY_SHOT));
+    }
+
+    #[test]
+    fn test_continuous_weapon_sfx_matches_slus_m3_play_efect() {
+        let mut ctrl = CombatController::new(false, false);
+
+        // Chainsaw: Free/Lower -> stopped; Raise/Ready -> 0x2b24 idle (0.7); Swing -> 0x2b24 + 0x2b25 (0.7)
+        ctrl.weapon = WeaponGrip::Chainsaw;
+        ctrl.mode = CombatMode::Free;
+        assert_eq!(
+            ctrl.continuous_weapon_sfx(),
+            ContinuousWeaponSfxState::default()
+        );
+        ctrl.mode = CombatMode::Raise;
+        assert_eq!(ctrl.continuous_weapon_sfx().chainsaw_idle_vol, Some(0.7));
+        assert_eq!(ctrl.continuous_weapon_sfx().chainsaw_attack_vol, None);
+        ctrl.mode = CombatMode::Swing;
+        assert_eq!(ctrl.continuous_weapon_sfx().chainsaw_idle_vol, Some(0.7));
+        assert_eq!(ctrl.continuous_weapon_sfx().chainsaw_attack_vol, Some(0.7));
+        ctrl.mode = CombatMode::Rebound;
+        assert_eq!(ctrl.continuous_weapon_sfx().chainsaw_idle_vol, Some(0.7));
+        assert_eq!(ctrl.continuous_weapon_sfx().chainsaw_attack_vol, None);
+        ctrl.mode = CombatMode::Lower;
+        assert_eq!(ctrl.continuous_weapon_sfx().chainsaw_idle_vol, None);
+
+        // Hyper Spray: Ready -> None; Shot full charge -> 0.5; Shot 5s -> 0.25; Shot 0s -> None
+        ctrl.weapon = WeaponGrip::HyperSpray;
+        ctrl.mode = CombatMode::Ready;
+        assert_eq!(ctrl.continuous_weapon_sfx().hyper_spray_vol, None);
+        ctrl.mode = CombatMode::Shot;
+        ctrl.hyper_spray_charge = 15.0;
+        assert_eq!(ctrl.continuous_weapon_sfx().hyper_spray_vol, Some(0.5));
+        ctrl.hyper_spray_charge = 5.0;
+        assert_eq!(ctrl.continuous_weapon_sfx().hyper_spray_vol, Some(0.25));
+        ctrl.hyper_spray_charge = 0.0;
+        assert_eq!(ctrl.continuous_weapon_sfx().hyper_spray_vol, None);
+
+        assert!(is_continuous_weapon_sfx(SE_CHAINSAW_IDLE_START));
+        assert!(is_continuous_weapon_sfx(SE_CHAINSAW_ATTACK_REV));
+        assert!(is_continuous_weapon_sfx(SE_HYPER_SPRAY_SHOT));
+        assert!(!is_continuous_weapon_sfx(SE_HANDGUN_SHOT));
     }
 }

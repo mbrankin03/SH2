@@ -129,7 +129,7 @@ pub struct CombatController {
     /// Active attack specification being executed.
     pub active_attack: Option<AttackSpec>,
     /// Monotonic counter incremented on every new attack start (`shBattleAttackHitCheckInit`
-    /// `0x00123370`, `PlayerCheckAttack` `0x0021c920` L402) so chained `Shot -> Shot` and
+    /// `0x00123130`, `PlayerCheckAttack` `0x0021c920` L402) so chained `Shot -> Shot` and
     /// `Swing -> Swing` combos always reset hit registration cleanly.
     pub attack_sequence: u32,
     /// Whether the active attack was a heavy strike.

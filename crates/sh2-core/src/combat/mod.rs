@@ -840,5 +840,41 @@ mod tests {
             arena2.ai.enemies[0].controller.health() < downed_hp_before,
             "locked-on Handgun shot must pitch downward to hit downed enemy (hp stayed at {downed_hp_before})"
         );
+
+        // 3. `PlayerCheckBothArmsAngle` (`0x00109260` L1618-1628) pitch clamp:
+        //    even when standing directly over a downed enemy, Hunting Rifle ray pitch must not
+        //    exceed `±0.8` rad (and Handgun must not exceed `±1.0` rad).
+        let mut arena3 = CombatArena::new();
+        arena3.free_aim_mode = false;
+        arena3.player.equip_weapon(WeaponGrip::HuntingRifle);
+        arena3.player.mode = CombatMode::Ready;
+        arena3.player_position = Vec3::ZERO;
+        arena3.player_yaw = 0.0;
+        // Just outside the 600 mm stomp radius: `dy = 900 mm`, `horiz_dist = 450 mm` -> unclamped
+        // pitch `atan2(900, 450) ≈ 1.107 rad > 0.8 rad`, which must clamp to `0.8 rad`.
+        arena3.ai.enemies[0].snap_pose(Vec3::new(0.0, 0.0, 650.0), 0.0);
+        arena3.ai.enemies[0].force_downed(10.0);
+        arena3.locked_target_idx = Some(0);
+        arena3.debug_hit_segments.clear();
+        let mut rifle_dir = None;
+        arena3.tick_isolated(true, true, true, dt, 0);
+        for _ in 0..45 {
+            if let Some(seg) = arena3.debug_hit_segments.iter().find(|s| {
+                matches!(
+                    s.kind,
+                    CombatDebugSegmentKind::PlayerHit | CombatDebugSegmentKind::PlayerMiss
+                )
+            }) {
+                rifle_dir = Some((seg.end - seg.start).normalize());
+                break;
+            }
+            arena3.tick_isolated(true, false, false, dt, 0);
+        }
+        let dir = rifle_dir.expect("expected Rifle debug ray segment");
+        let pitch_rad = dir.y.asin().abs();
+        assert!(
+            pitch_rad <= 0.8 + 1e-3,
+            "Hunting Rifle pitch must clamp to <= 0.8 rad (`0x00109260`), got {pitch_rad:.4}"
+        );
     }
 }

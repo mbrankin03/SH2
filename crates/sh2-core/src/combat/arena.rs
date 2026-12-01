@@ -50,7 +50,7 @@ pub struct CombatArena {
     pub attack_hit_registered: bool,
     /// Last `CombatController::attack_sequence` observed by [`Self::step_active_attack_hits`]
     /// so chained `Shot -> Shot` and `Swing -> Swing` attacks reset hit registration cleanly
-    /// (`shBattleAttackHitCheckInit` `0x00123370`).
+    /// (`shBattleAttackHitCheckInit` `0x00123130`).
     last_attack_sequence: u32,
     /// Last 30 Hz animation frame evaluated for multi-hit attacks (Great Knife, Chainsaw, Cleaver).
     pub last_multi_hit_frame: Option<u8>,
@@ -786,7 +786,7 @@ impl CombatArena {
         };
 
         // Reset per-attack hit state whenever a new chained attack begins (`Shot -> Shot` rapid
-        // Handgun fire or `Swing -> Swing` melee combo) (`shBattleAttackHitCheckInit` `0x00123370`).
+        // Handgun fire or `Swing -> Swing` melee combo) (`shBattleAttackHitCheckInit` `0x00123130`).
         if self.last_attack_sequence != self.player.attack_sequence {
             self.last_attack_sequence = self.player.attack_sequence;
             self.attack_hit_registered = false;
@@ -1011,10 +1011,11 @@ impl CombatArena {
             aim_dir,
             self.aim_dir_override.is_some(),
         );
-        // Classic PS2 auto-aim vertical pitch (`PlayerCheckUpperAngle`, `Chacter/m3_play.c`):
-        // when locked onto a living target in non-free-aim mode, pitch the firearm/spray ray
-        // vertically toward the target's hitbox vertical midpoint (so downed/crawling enemies
-        // are hit cleanly instead of shooting over them) while preserving horizontal barrel yaw.
+        // Classic PS2 auto-aim vertical pitch (`PlayerCheckBothArmsAngle`, `SLUS_202.28` `0x00109260`,
+        // `Chacter/m3_play.c:1584-1641`): when locked onto a living target in non-free-aim mode,
+        // pitch the firearm/spray ray vertically toward the target's hitbox midpoint, clamped to
+        // `±0.8` rad (`0x3f4ccccd`) for Hunting Rifle (`DAT_003c8408 == 3`) and `±1.0` rad
+        // (`0x3f800000`) for Handgun/Shotgun/Hyper Spray, while preserving horizontal barrel yaw.
         if !self.free_aim_mode && self.aim_dir_override.is_none() {
             if let Some(target_idx) = self.locked_target_idx {
                 if let Some(target) = self.ai.enemies.get(target_idx) {
@@ -1025,15 +1026,18 @@ impl CombatArena {
                             .hypot(hb.center_z - muzzle.z)
                             .max(1.0);
                         let dy = target_y - muzzle.y;
+                        let max_pitch = if self.player.weapon == WeaponGrip::HuntingRifle {
+                            0.8_f32
+                        } else {
+                            1.0_f32
+                        };
+                        let pitch = dy.atan2(horiz_dist).clamp(-max_pitch, max_pitch);
                         let horiz_len = ray_base_dir.x.hypot(ray_base_dir.z);
                         if horiz_len > 1e-4 {
                             let hx = ray_base_dir.x / horiz_len;
                             let hz = ray_base_dir.z / horiz_len;
-                            let pitched = Vec3::new(hx * horiz_dist, dy, hz * horiz_dist);
-                            let n = pitched.normalize_or_zero();
-                            if n.length_squared() > 1e-6 {
-                                ray_base_dir = n;
-                            }
+                            let cos_p = pitch.cos();
+                            ray_base_dir = Vec3::new(hx * cos_p, pitch.sin(), hz * cos_p);
                         }
                     }
                 }

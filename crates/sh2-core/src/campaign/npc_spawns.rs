@@ -219,6 +219,11 @@ pub struct CampaignNpcSpawn {
     pub kind: CampaignNpcKind,
     /// Original Team Silent `chara_kind` ID (e.g. `0x0107` for Angela).
     pub chara_kind: u16,
+    /// Stage-specific `.anm` relative path loaded into the character's animation slot by
+    /// `EvRoomInit` (`shCharacterGetAnimeAdrForPlay` `SLUS_202.28` `0x0011d640` / `sh2pc.exe`
+    /// `0x00537c40` returns the same per-stage animation buffer `*(chara + 700)` as drama tracks,
+    /// e.g. Stage 4 `0x008e77d4` -> `0x007b4228` `"data/demo/haka_agl/agl.anm"`).
+    pub anm_rel_path: &'static str,
     /// Active gameplay animation ID (e.g. `0x0f3d` before `haka_agl`, `0x0f3e` after `haka_agl`).
     pub anim_id: u16,
     /// Exact 1:1 `shAnimeInfo` clip parameters for `anim_id`.
@@ -228,6 +233,14 @@ pub struct CampaignNpcSpawn {
     /// Facing yaw in radians (PS2 right-handed Y-down convention).
     pub yaw_rad: f32,
 }
+
+/// Stage 4 Toluca Graveyard Angela `.anm` path (`sh2pc.exe` `EvRoomInit` `0x0059fb60`,
+/// file list `0x008e77d4` entry `[7]` -> `0x007b4228` -> `0x00699ee8`).
+///
+/// Frames `0..=63` are `0x0f3d` (pre-`haka_agl` idle) and frames `64..=155` are `0x0f3e`
+/// (post-`haka_agl` gravestone idle), followed at byte offset `148512` (`frame 156`,
+/// `dangela_anime_adr_list[9]` `0x008bb8e8`) by the `haka_agl` drama cutscene tracks.
+pub const STG4_ANGELA_ANM_REL_PATH: &str = "data/demo/haka_agl/agl.anm";
 
 /// Evaluates all live campaign NPC spawns for `(stage_id, flags)` into `out` (`EvRoomInit`
 /// `0x0048f810` + post-cutscene `CharaSetPos` updates such as `stg_forest.c` `0x0059fb60` /
@@ -245,6 +258,7 @@ pub fn evaluate_stage_room_npcs_into(
             out.push(CampaignNpcSpawn {
                 kind: CampaignNpcKind::Angela,
                 chara_kind: agl.chara_kind,
+                anm_rel_path: STG4_ANGELA_ANM_REL_PATH,
                 anim_id: agl.anim_id,
                 anim_clip: npc_anim_clip_for_id(CampaignNpcKind::Angela, agl.anim_id),
                 position_mm: agl.position_mm,
@@ -275,11 +289,13 @@ mod tests {
     fn stage4_angela_npc_spawns_before_and_after_haka_agl_and_hides_on_leave_ending() {
         let mut flags = EventFlags::new();
 
-        // Before `haka_agl` (`flag(36) == false`): Angela at BEFORE_DEMO with `0x0f3d` (`0..=63`).
+        // Before `haka_agl` (`flag(36) == false`): Angela at BEFORE_DEMO with `0x0f3d` (`0..=63`)
+        // from Stage 4's `EvRoomInit` (`0x008e77d4`) `data/demo/haka_agl/agl.anm`.
         let before = evaluate_stage_room_npcs(4, &flags);
         assert_eq!(before.len(), 1);
         assert_eq!(before[0].kind, CampaignNpcKind::Angela);
         assert_eq!(before[0].chara_kind, STG4_CHARA_ANGELA);
+        assert_eq!(before[0].anm_rel_path, STG4_ANGELA_ANM_REL_PATH);
         assert_eq!(before[0].anim_id, STG4_ANGELA_ANIM_BEFORE_DEMO);
         assert_eq!(before[0].position_mm, STG4_ANGELA_POS_BEFORE_DEMO);
         assert_eq!(before[0].yaw_rad, STG4_ANGELA_YAW);
@@ -292,6 +308,7 @@ mod tests {
         flags.set(STG4_FLAG_ANGELA_MET, true);
         let after = evaluate_stage_room_npcs(4, &flags);
         assert_eq!(after.len(), 1);
+        assert_eq!(after[0].anm_rel_path, STG4_ANGELA_ANM_REL_PATH);
         assert_eq!(after[0].anim_id, STG4_ANGELA_ANIM_AFTER_DEMO);
         assert_eq!(after[0].position_mm, STG4_ANGELA_POS_AFTER_DEMO);
         assert_eq!(after[0].anim_clip.start_frame, 64);

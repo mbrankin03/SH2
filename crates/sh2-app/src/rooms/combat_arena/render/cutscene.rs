@@ -14,6 +14,7 @@ pub(super) fn step_cutscene_player(
     let mut cutscene_camera_override = None;
 
     if !is_paused {
+        let is_campaign = state.campaign_orchestrator.is_some();
         let subs_enabled = state.menu_ctrl.options_menu.draft_config.game.subtitles;
         let voice_pos_secs = state
             .audio_engine
@@ -65,7 +66,17 @@ pub(super) fn step_cutscene_player(
                 state.sim_core.snap_player_transform(actor_pos, actor_yaw);
             }
             if !session.player.locks_gameplay_input() {
-                finished_handoff = session.player.player_handoff_transform();
+                if is_campaign {
+                    // In unified Campaign mode, `CampaignOrchestrator` owns the atomic
+                    // post-cutscene handoff (`flag(36)`/`flag(37)`, exact `CharaSetPos`
+                    // `post_pos`/`post_yaw`, NPC pose/clock reset, and clearing
+                    // `drama_demo_session`). Hold the final cutscene frame & camera for this
+                    // single terminal tick so there is zero 1-frame flash of pre-handoff
+                    // gameplay state (`SH2-207`).
+                    cutscene_camera_override = Some(session.player.camera);
+                } else {
+                    finished_handoff = session.player.player_handoff_transform();
+                }
             } else {
                 cutscene_camera_override = Some(session.player.camera);
             }
@@ -148,10 +159,11 @@ pub(super) fn step_cutscene_player(
             } else {
                 state.drama_demo_session = None;
             }
-        } else if state
-            .drama_demo_session
-            .as_ref()
-            .is_some_and(|s| !s.player.locks_gameplay_input())
+        } else if !is_campaign
+            && state
+                .drama_demo_session
+                .as_ref()
+                .is_some_and(|s| !s.player.locks_gameplay_input())
         {
             state.drama_demo_session = None;
             state.sim_core.sync_cutscene_handoff(None);

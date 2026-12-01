@@ -33,7 +33,7 @@ pub use indoor_rooms::resolve_indoor_room_id;
 pub use io::{CampaignEffects, CampaignTickInput, StagePositionalSound};
 pub use npc_spawns::{
     evaluate_stage_room_npcs, evaluate_stage_room_npcs_into, npc_anim_clip_for_id, CampaignNpcKind,
-    CampaignNpcSpawn, NpcAnimClip,
+    CampaignNpcSpawn, NpcAnimClip, STG4_ANGELA_ANM_REL_PATH,
 };
 pub use orchestrator::CampaignOrchestrator;
 pub use save::{

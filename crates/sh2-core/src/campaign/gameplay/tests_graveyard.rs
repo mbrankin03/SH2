@@ -383,3 +383,169 @@ fn sh2_196_stage4_graveyard_cutscenes_stream_and_retain_all_four_corner_tiles() 
         }
     }
 }
+
+/// Regression test for `SH2-207`: verifies full Stage 4 Graveyard handoff from
+/// `hakaba.bik` -> `haka_agl` (`ev_prog[2]` `0x005a0570`) -> interacting with Angela into
+/// `"It sure is quiet"` (`ev_prog[3]` `0x0059f4a0`, `haka_agl_h.dds`) and return to gameplay:
+/// - Angela spawns with Stage 4's `data/demo/haka_agl/agl.anm` (`EvRoomInit` `0x008e77d4`),
+///   `0x0f3d` before `flag(36)` and `0x0f3e` at `STG4_ANGELA_POS_AFTER_DEMO` after `flag(36)`.
+/// - Exiting `haka_agl` and `haka_agl_h` resets James's locomotion velocity & skeletal animation
+///   to `Stand`/`Idle` (`sh2pc.exe` `0x005395a0`), snaps James to exact `CharaSetPos` coordinates
+///   (`0x008e76b4` / `0x008e7700`), warps camera (`prev_snapshot == curr_snapshot`), and keeps
+///   Angela present at the gravestone (`0x0f3e`) until Leave Ending (`flag(512)`).
+#[test]
+fn sh2_207_stage4_graveyard_handoff_resets_locomotion_camera_and_angela_state() {
+    use crate::animation::AnimationStateKind;
+    use crate::campaign::{CampaignNpcKind, STG4_ANGELA_ANM_REL_PATH};
+    use crate::events::{
+        STG4_ANGELA_ANIM_AFTER_DEMO, STG4_ANGELA_ANIM_BEFORE_DEMO, STG4_ANGELA_POS_AFTER_DEMO,
+        STG4_ANGELA_POS_BEFORE_DEMO, STG4_ANGELA_YAW, STG4_FLAG_ANGELA_MET,
+        STG4_FLAG_ANGELA_TALK_VARIANT, STG4_FLAG_LEAVE_ENDING_REQ, STG4_JAMES_DEMO3_YAW,
+        STG4_JAMES_POST_DEMO3_POS, STG4_JAMES_POST_PROG3_POS, STG4_JAMES_POST_PROG3_YAW,
+    };
+    use crate::locomotion::LocomotionState;
+
+    let mut sim = SimulationCore::new(ScenarioKind::LetterFromSilentHeaven);
+    sim.scenario.current_stage = 4;
+    sim.scenario.current_room = "ca14".to_string();
+    // Simulate James sprinting into the graveyard trigger so leftover locomotion must be cleared.
+    sim.locomotion.speed_mps = 3.2;
+    sim.locomotion.state = LocomotionState::Run1;
+    sim.animation
+        .transition_to(AnimationStateKind::Run, sim.locomotion_clips.run);
+
+    let mut orch = CampaignOrchestrator::from_saved_stage(
+        4,
+        Some("ca14".to_string()),
+        [0.0, 2500.0, -1500.0],
+        0.0,
+        OutdoorStreamingMode::default(),
+        false,
+    );
+    orch.phase = CampaignPhase::ActiveGameplay;
+    orch.fade = ScreenFadeState::default();
+    orch.player_locked = false;
+
+    // 1. Pre-`haka_agl` Angela spawn uses `data/demo/haka_agl/agl.anm` (`0x0f3d`).
+    let idle = CampaignTickInput::default();
+    let eff_pre = orch.step(&mut sim, &idle, 1.0 / 60.0);
+    assert_eq!(eff_pre.active_npcs.len(), 1);
+    assert_eq!(eff_pre.active_npcs[0].kind, CampaignNpcKind::Angela);
+    assert_eq!(
+        eff_pre.active_npcs[0].anm_rel_path,
+        STG4_ANGELA_ANM_REL_PATH
+    );
+    assert_eq!(eff_pre.active_npcs[0].anim_id, STG4_ANGELA_ANIM_BEFORE_DEMO);
+    assert_eq!(
+        eff_pre.active_npcs[0].position_mm,
+        STG4_ANGELA_POS_BEFORE_DEMO
+    );
+
+    // 2. Start `ev_prog[2]` -> `hakaba.bik` -> `haka_agl` -> finish naturally.
+    sim.scenario
+        .prog_runner
+        .start(4, 2, STG4_FLAG_ANGELA_MET as u16);
+    let eff_fmv = orch.step(&mut sim, &idle, 1.0 / 60.0);
+    assert_eq!(
+        eff_fmv.start_fmv.as_ref().map(|f| f.movie_id),
+        Some("hakaba")
+    );
+
+    let eff_demo = orch.step(
+        &mut sim,
+        &CampaignTickInput {
+            fmv_finished: true,
+            ..CampaignTickInput::default()
+        },
+        1.0 / 60.0,
+    );
+    assert_eq!(
+        eff_demo.start_drama_demo.as_ref().and_then(|d| d.demo_id),
+        Some("haka_agl")
+    );
+
+    let eff_after_haka = orch.step(
+        &mut sim,
+        &CampaignTickInput {
+            drama_demo_finished: true,
+            ..CampaignTickInput::default()
+        },
+        1.0 / 60.0,
+    );
+    assert!(matches!(orch.phase, CampaignPhase::ActiveGameplay));
+    assert!(sim.scenario.flags.get(STG4_FLAG_ANGELA_MET));
+    assert_eq!(
+        sim.scenario.player_position.to_array(),
+        STG4_JAMES_POST_DEMO3_POS
+    );
+    assert!((sim.scenario.player_yaw - STG4_JAMES_DEMO3_YAW).abs() < 1e-5);
+    assert_eq!(sim.locomotion.state, LocomotionState::Stand);
+    assert_eq!(sim.locomotion.speed_mps, 0.0);
+    assert_eq!(sim.animation.state(), AnimationStateKind::Idle);
+    assert_eq!(sim.camera.prev_snapshot.eye, sim.camera.curr_snapshot.eye);
+    assert_eq!(eff_after_haka.active_npcs.len(), 1);
+    assert_eq!(
+        eff_after_haka.active_npcs[0].anm_rel_path,
+        STG4_ANGELA_ANM_REL_PATH
+    );
+    assert_eq!(
+        eff_after_haka.active_npcs[0].anim_id,
+        STG4_ANGELA_ANIM_AFTER_DEMO
+    );
+    assert_eq!(
+        eff_after_haka.active_npcs[0].position_mm,
+        STG4_ANGELA_POS_AFTER_DEMO
+    );
+    assert_eq!(eff_after_haka.active_npcs[0].yaw_rad, STG4_ANGELA_YAW);
+
+    // 3. Force `flag(37) = true` so interacting with Angela triggers `ev_prog[3]` (`haka_agl_h`
+    //    "It sure is quiet"), simulate James walking into interaction, and verify clean handoff.
+    sim.scenario.flags.set(STG4_FLAG_ANGELA_TALK_VARIANT, true);
+    sim.locomotion.speed_mps = 1.6;
+    sim.locomotion.state = LocomotionState::Walk;
+    sim.animation
+        .transition_to(AnimationStateKind::Walk, sim.locomotion_clips.walk);
+    sim.scenario.prog_runner.start(4, 3, 0);
+
+    let eff_quiet_start = orch.step(&mut sim, &idle, 1.0 / 60.0);
+    assert_eq!(
+        eff_quiet_start
+            .start_drama_demo
+            .as_ref()
+            .and_then(|d| d.demo_id),
+        Some("haka_agl_h")
+    );
+
+    let eff_quiet_done = orch.step(
+        &mut sim,
+        &CampaignTickInput {
+            drama_demo_finished: true,
+            ..CampaignTickInput::default()
+        },
+        1.0 / 60.0,
+    );
+    assert!(matches!(orch.phase, CampaignPhase::ActiveGameplay));
+    assert_eq!(
+        sim.scenario.player_position.to_array(),
+        STG4_JAMES_POST_PROG3_POS
+    );
+    assert!((sim.scenario.player_yaw - STG4_JAMES_POST_PROG3_YAW).abs() < 1e-5);
+    assert_eq!(sim.locomotion.state, LocomotionState::Stand);
+    assert_eq!(sim.locomotion.speed_mps, 0.0);
+    assert_eq!(sim.animation.state(), AnimationStateKind::Idle);
+    assert_eq!(sim.camera.prev_snapshot.eye, sim.camera.curr_snapshot.eye);
+    // Angela remains at gravestone (`0x0f3e`) after "It sure is quiet" until Leave Ending `flag(512)`.
+    assert_eq!(eff_quiet_done.active_npcs.len(), 1);
+    assert_eq!(
+        eff_quiet_done.active_npcs[0].anim_id,
+        STG4_ANGELA_ANIM_AFTER_DEMO
+    );
+    assert_eq!(
+        eff_quiet_done.active_npcs[0].position_mm,
+        STG4_ANGELA_POS_AFTER_DEMO
+    );
+
+    sim.scenario.flags.set(STG4_FLAG_LEAVE_ENDING_REQ, true);
+    let eff_leave = orch.step(&mut sim, &idle, 1.0 / 60.0);
+    assert!(eff_leave.active_npcs.is_empty());
+}

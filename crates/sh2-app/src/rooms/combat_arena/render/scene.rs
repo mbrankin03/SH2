@@ -91,8 +91,13 @@ pub(super) fn submit_scene_draw(
         return;
     }
 
+    let campaign_in_demo = matches!(
+        state.campaign_orchestrator.as_ref().map(|o| &o.phase),
+        Some(sh2_core::campaign::CampaignPhase::DramaDemo { .. })
+    );
     let cutscene_active = state.drama_demo_session.as_ref().is_some_and(|s| {
-        s.player.locks_gameplay_input() && s.actor_assets.iter().any(|a| a.is_some())
+        (s.player.locks_gameplay_input() || campaign_in_demo)
+            && s.actor_assets.iter().any(|a| a.is_some())
     });
 
     // Update mirror spec & map geo visibility overrides BEFORE borrowing `state` for skeletal draws.
@@ -100,7 +105,7 @@ pub(super) fn submit_scene_draw(
         let active_room_name = state
             .drama_demo_session
             .as_ref()
-            .filter(|s| s.player.locks_gameplay_input())
+            .filter(|s| s.player.locks_gameplay_input() || campaign_in_demo)
             .map(|s| s.player.info.stage_name)
             .unwrap_or(state.sim_core.scenario.current_room.as_str());
         let mirror_id = if state.active_test_room == TestRoomKind::RestroomStart
@@ -215,7 +220,7 @@ pub(super) fn submit_scene_draw(
     let (active_gpu_map, active_map_tex_bgs) = state
         .drama_demo_session
         .as_ref()
-        .filter(|s| s.player.locks_gameplay_input())
+        .filter(|s| s.player.locks_gameplay_input() || campaign_in_demo)
         .and_then(|s| {
             s.stage_gpu_map
                 .as_deref()
@@ -226,7 +231,7 @@ pub(super) fn submit_scene_draw(
     let cutscene_stage_name = state
         .drama_demo_session
         .as_ref()
-        .filter(|s| s.player.locks_gameplay_input())
+        .filter(|s| s.player.locks_gameplay_input() || campaign_in_demo)
         .map(|s| s.player.info.stage_name);
     let use_outdoor_pool = should_use_outdoor_tile_pool(
         cutscene_active,

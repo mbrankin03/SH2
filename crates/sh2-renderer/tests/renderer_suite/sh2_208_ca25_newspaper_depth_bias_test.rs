@@ -12,7 +12,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use sh2_assets::formats::map::BatchGroup;
+use sh2_assets::formats::map::{BatchGroup, MapFile};
 use sh2_assets::AssetPathResolver;
 use sh2_core::config::{FogQuality, LightingProfile, OutdoorStreamingMode, WorldTextureQuality};
 use sh2_core::fog::{
@@ -24,7 +24,9 @@ use sh2_renderer::fog::{
     FogUniforms, ScreenFogState, ScreenFogStepInput, PS2_DEFAULT_FOG_WIND_VEC,
     PS2_FOG_DEFAULT_COLOR_ALPHA_U8,
 };
-use sh2_renderer::light::{build_cutscene_light_uniforms, CharacterLightPool, CutsceneLightInput};
+use sh2_renderer::light::{
+    build_cutscene_light_uniforms, CharacterLightPool, CutsceneLightInput, SpotlightUniforms,
+};
 use sh2_renderer::pipeline::map_batch_render_state;
 use sh2_renderer::{GpuOutdoorTilePool, RenderContext, RendererConfig};
 
@@ -103,6 +105,110 @@ fn write_ppm_rgb(path: &Path, w: u32, h: u32, rgba: &[u8]) {
         buf.extend_from_slice(&px[..3]);
     }
     std::fs::write(path, buf).expect("write ppm");
+}
+
+/// Projects all triangles of `ca25.map` batches matching `target_tex_id`, `target_group`, and
+/// vertex Y-elevation range (`y_min..=y_max`, PS2 Y-down mm) into `width x height` pixel
+/// coordinates using `vp`, returning the deduplicated list of covered `(x, y)` pixels.
+fn project_map_texture_pixels(
+    map: &MapFile,
+    target_tex_id: u16,
+    target_group: BatchGroup,
+    y_range: std::ops::RangeInclusive<f32>,
+    vp: glam::Mat4,
+    width: u32,
+    height: u32,
+) -> Vec<(usize, usize)> {
+    let mut covered = vec![false; (width * height) as usize];
+    let wf = width as f32;
+    let hf = height as f32;
+
+    let to_screen = |p: [f32; 3]| -> Option<glam::Vec2> {
+        let clip = vp * glam::Vec4::new(p[0], p[1], p[2], 1.0);
+        if clip.w <= 1e-4 {
+            return None;
+        }
+        let ndc = clip.truncate() / clip.w;
+        if !(0.0..=1.0).contains(&ndc.z) {
+            return None;
+        }
+        Some(glam::Vec2::new(
+            (ndc.x * 0.5 + 0.5) * wf,
+            (0.5 - ndc.y * 0.5) * hf,
+        ))
+    };
+
+    let edge = |a: glam::Vec2, b: glam::Vec2, p: glam::Vec2| -> f32 {
+        (p.x - a.x) * (b.y - a.y) - (p.y - a.y) * (b.x - a.x)
+    };
+
+    for batch in &map.batches {
+        if batch.group != target_group {
+            continue;
+        }
+        let Some(mat) = map.materials.get(batch.material_index) else {
+            continue;
+        };
+        if mat.texture_id != target_tex_id {
+            continue;
+        }
+        for tri in batch.indices.as_chunks::<3>().0 {
+            let p0 = batch.positions[tri[0] as usize];
+            let p1 = batch.positions[tri[1] as usize];
+            let p2 = batch.positions[tri[2] as usize];
+            if !y_range.contains(&p0[1]) || !y_range.contains(&p1[1]) || !y_range.contains(&p2[1]) {
+                continue;
+            }
+            let Some(a) = to_screen(p0) else {
+                continue;
+            };
+            let Some(b) = to_screen(p1) else {
+                continue;
+            };
+            let Some(c) = to_screen(p2) else {
+                continue;
+            };
+            let area = edge(a, b, c);
+            if area.abs() < 1e-4 {
+                continue;
+            }
+            let min_x = a.x.min(b.x).min(c.x).floor().max(0.0) as usize;
+            let max_x = a.x.max(b.x).max(c.x).ceil().min(wf - 1.0) as usize;
+            let min_y = a.y.min(b.y).min(c.y).floor().max(0.0) as usize;
+            let max_y = a.y.max(b.y).max(c.y).ceil().min(hf - 1.0) as usize;
+            for y in min_y..=max_y {
+                for x in min_x..=max_x {
+                    let p = glam::Vec2::new(x as f32 + 0.5, y as f32 + 0.5);
+                    let w0 = edge(b, c, p);
+                    let w1 = edge(c, a, p);
+                    let w2 = edge(a, b, p);
+                    let inside = if area > 0.0 {
+                        w0 >= 0.0 && w1 >= 0.0 && w2 >= 0.0
+                    } else {
+                        w0 <= 0.0 && w1 <= 0.0 && w2 <= 0.0
+                    };
+                    if inside {
+                        covered[y * width as usize + x] = true;
+                    }
+                }
+            }
+        }
+    }
+
+    let mut out = Vec::new();
+    for y in 0..height as usize {
+        for x in 0..width as usize {
+            if covered[y * width as usize + x] {
+                out.push((x, y));
+            }
+        }
+    }
+    out
+}
+
+fn pixel_luma(rgba: &[u8], width: usize, x: usize, y: usize) -> u16 {
+    let i = (y * width + x) * 4;
+    (u16::from(rgba[i]) + u16::from(rgba[i + 1]) + u16::from(rgba[i + 2])) / 3
 }
 
 fn wait_until_resident(
@@ -221,7 +327,7 @@ fn sh2_208_ca25_tunnel_newspaper_no_shimmer_or_two_tone_bleed() {
         return;
     }
 
-    let Some(ctx) = RenderContext::new_headless(RendererConfig {
+    let Some(mut ctx) = RenderContext::new_headless(RendererConfig {
         width: 640,
         height: 360,
         enable_fog: true,
@@ -230,6 +336,10 @@ fn sh2_208_ca25_tunnel_newspaper_no_shimmer_or_two_tone_bleed() {
     }) else {
         return;
     };
+
+    let ca25_bytes =
+        std::fs::read(resolver.data_dir.join("bg/ca/ca25.map")).expect("read ca25.map");
+    let ca25_map = MapFile::parse(&ca25_bytes).expect("parse ca25.map");
 
     let out_dir = std::env::var("SH2_PREVIEW_OUT").ok().map(PathBuf::from);
     if let Some(ref d) = out_dir {
@@ -330,6 +440,23 @@ fn sh2_208_ca25_tunnel_newspaper_no_shimmer_or_two_tone_bleed() {
         let mut fog_u = FogUniforms::from_room_evaluation(&fog_eval, fog_quality, false);
         fog_u.screen_fog_uv = screen_state.to_gpu_vec4(&screen_eval);
         ctx.update_fog(&fog_u);
+        ctx.config.enable_fog = true;
+
+        // Project exact `ca25.map` `tex=2475` (`Opaque` newspaper at `Y = -20..-15 mm`) pixels
+        // for the baseline grazing view.
+        let paper_pixels = project_map_texture_pixels(
+            &ca25_map,
+            2475,
+            BatchGroup::Opaque,
+            -25.0..=-12.0,
+            proj * base_view,
+            640,
+            360,
+        );
+        assert!(
+            !paper_pixels.is_empty(),
+            "SH2-208 ({mode_name}): ca25.map tex=2475 newspaper must project onto 640x360"
+        );
 
         // Render baseline camera shot + two small camera offsets to detect Z-fighting shimmer.
         let offsets = [
@@ -358,29 +485,105 @@ fn sh2_208_ca25_tunnel_newspaper_no_shimmer_or_two_tone_bleed() {
             frames.push(rgba);
         }
 
-        // Newspaper cluster ROI (`x=250..400, y=145..215` at 640x360): verify zero Z-fighting
-        // shimmer across small camera offsets and uniform shading without two-tone split.
-        let mut roi_shimmer_pixels = 0usize;
+        // 1. Tight `.fcl #1` fogged stability check across small camera offsets in both the
+        //    tunnel-floor/newspaper ROI (`x=250..400, y=145..215`) and the exact projected
+        //    `tex=2475` (`Y = -20..-15 mm`) newspaper pixels. Under dark `.fcl #1` fog at
+        //    4,468 mm (mean luma ~45–46), max per-pixel delta is 1; assert `<= 3`.
         let base = &frames[0];
+        let mut fog_roi_max_diff = 0u16;
+        let mut fog_paper_max_diff = 0u16;
         for other in &frames[1..] {
             for y in 145usize..215usize {
                 for x in 250usize..400usize {
-                    let i = (y * 640 + x) * 4;
-                    let l0 =
-                        (u16::from(base[i]) + u16::from(base[i + 1]) + u16::from(base[i + 2])) / 3;
-                    let l1 =
-                        (u16::from(other[i]) + u16::from(other[i + 1]) + u16::from(other[i + 2]))
-                            / 3;
-                    if l0.abs_diff(l1) > 12 {
-                        roi_shimmer_pixels += 1;
-                    }
+                    let d = pixel_luma(base, 640, x, y).abs_diff(pixel_luma(other, 640, x, y));
+                    fog_roi_max_diff = fog_roi_max_diff.max(d);
                 }
+            }
+            for &(x, y) in &paper_pixels {
+                let d = pixel_luma(base, 640, x, y).abs_diff(pixel_luma(other, 640, x, y));
+                fog_paper_max_diff = fog_paper_max_diff.max(d);
             }
         }
         assert!(
-            roi_shimmer_pixels < 20,
-            "SH2-208 ({mode_name}): newspaper ROI must not shimmer across small camera offsets \
-             (got {roi_shimmer_pixels} high-delta pixels)"
+            fog_roi_max_diff <= 3,
+            "SH2-208 ({mode_name}): fogged tunnel-floor/newspaper ROI must remain stable across \
+             small camera offsets (max per-pixel luma diff={fog_roi_max_diff}, limit=3)"
+        );
+        assert!(
+            fog_paper_max_diff <= 3,
+            "SH2-208 ({mode_name}): fogged tex=2475 newspaper pixels must remain stable across \
+             small camera offsets (max per-pixel luma diff={fog_paper_max_diff}, limit=3)"
+        );
+
+        // 2. Direct un-fogged, bright-lit pass from the exact same grazing camera
+        //    `CA25_TUNNEL_CAM_EYE` so that any `tex=2388` drop-shadow decal bleed (`Y = -15..-10 mm`)
+        //    over the opaque `tex=2475` newspaper (`Y = -20..-15 mm`) is exposed at full contrast
+        //    instead of being compressed by dark `.fcl #1` fog.
+        //    Empirically measured on retail `ca25.map` (`paper_px = 3,427`):
+        //    - Fixed (`slope_scale: 0.0`):  mean=69.6/69.8, p50=71, dark(<40)=2.6–2.8%, bright(>=80)=23.3–23.6%
+        //    - Buggy (`slope_scale: -2.0`): mean=47.4/47.6, p50=46, dark(<40)=23.5–25.1%, bright(>=80)=3.6%
+        ctx.config.enable_fog = false;
+        let bright_light = SpotlightUniforms {
+            position: [
+                CA25_TUNNEL_CAM_EYE.x,
+                CA25_TUNNEL_CAM_EYE.y,
+                CA25_TUNNEL_CAM_EYE.z,
+                0.0,
+            ],
+            color_outer: [0.0, 0.0, 0.0, 0.0],
+            ambient_tint: [1.0, 1.0, 1.0, 1.0],
+            map_ambient_c19: [1.0, 1.0, 1.0, 1.0],
+            map_base_color_c20: [1.4, 1.4, 1.4, 0.0],
+            map_base_ambient_c21: [1.0, 1.0, 1.0, 0.0],
+            map_vertex_ambient_c22: [1.0, 1.0, 1.0, 0.0],
+            ..Default::default()
+        };
+        ctx.update_spotlight(&bright_light);
+        ctx.update_camera(proj * base_view, inv_proj, CA25_TUNNEL_CAM_EYE);
+        ctx.render_scene_multi_map(&draw_items, &[]);
+        let unfogged = readback_ldr_rgba8(&ctx);
+        if let Some(ref d) = out_dir {
+            write_ppm_rgb(
+                &d.join(format!("sh2_208_ca25_unfogged_{mode_name}.ppm")),
+                640,
+                360,
+                &unfogged,
+            );
+        }
+
+        let mut unfogged_lumas: Vec<u16> = paper_pixels
+            .iter()
+            .map(|&(x, y)| pixel_luma(&unfogged, 640, x, y))
+            .collect();
+        unfogged_lumas.sort_unstable();
+        let count = unfogged_lumas.len();
+        let unfogged_mean =
+            unfogged_lumas.iter().map(|&v| f64::from(v)).sum::<f64>() / count as f64;
+        let unfogged_p50 = unfogged_lumas[count / 2];
+        let unfogged_dark_lt40 = unfogged_lumas.iter().filter(|&&v| v < 40).count();
+        let unfogged_bright_ge80 = unfogged_lumas.iter().filter(|&&v| v >= 80).count();
+        let dark_pct = (unfogged_dark_lt40 * 100) / count;
+        let bright_pct = (unfogged_bright_ge80 * 100) / count;
+
+        assert!(
+            unfogged_mean >= 62.0,
+            "SH2-208 ({mode_name}): un-fogged tex=2475 newspaper mean luma must stay bright \
+             without tex=2388 drop-shadow bleed (got {unfogged_mean:.2}, expected >= 62.0)"
+        );
+        assert!(
+            unfogged_p50 >= 64,
+            "SH2-208 ({mode_name}): un-fogged tex=2475 newspaper median luma must stay bright \
+             without tex=2388 drop-shadow bleed (got {unfogged_p50}, expected >= 64)"
+        );
+        assert!(
+            dark_pct < 8,
+            "SH2-208 ({mode_name}): un-fogged tex=2475 newspaper must not be darkened by \
+             recessed tex=2388 drop-shadow bleed (dark<40: {unfogged_dark_lt40}/{count} = {dark_pct}%, expected < 8%)"
+        );
+        assert!(
+            bright_pct >= 18,
+            "SH2-208 ({mode_name}): un-fogged tex=2475 newspaper must retain bright paper \
+             highlights (bright>=80: {unfogged_bright_ge80}/{count} = {bright_pct}%, expected >= 18%)"
         );
     }
 }

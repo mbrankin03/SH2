@@ -251,8 +251,13 @@ pub(super) fn evaluate_player_skinning(
                 let look_ctx = sh2_core::animation::PlayerLookContext {
                     position: auth_player_pos,
                     eye_position: eye_pos,
+                    body_center_y_mm:
+                        sh2_core::animation::PlayerLookContext::body_center_y_from_feet(
+                            auth_player_pos.y,
+                        ),
                     yaw_rad: auth_player_yaw,
-                    search_area: sh2_core::animation::PlayerSearchArea::for_state(
+                    search_area: sh2_core::animation::PlayerSearchArea::for_player(
+                        state.active_maria,
                         state.sim_core.scenario.has_flag(251),
                         state.sim_core.scenario.is_flashlight_active(),
                         state.sim_core.scenario.action_difficulty,

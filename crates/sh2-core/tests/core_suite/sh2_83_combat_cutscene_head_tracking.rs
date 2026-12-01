@@ -467,6 +467,7 @@ fn test_search_area_eye_y_band_forward_sphere_and_los_occlusion() {
     let look_ctx = PlayerLookContext {
         position: player_pos,
         eye_position: player_eye,
+        body_center_y_mm: PlayerLookContext::body_center_y_from_feet(player_pos.y),
         yaw_rad: 0.0,
         search_area: day_normal,
     };
@@ -611,6 +612,7 @@ fn test_stage5_cb33_does_not_lock_onto_unspawned_pickups_or_pitch_up() {
     let look_ctx = PlayerLookContext {
         position: player_pos,
         eye_position: player_eye,
+        body_center_y_mm: PlayerLookContext::body_center_y_from_feet(player_pos.y),
         yaw_rad: player_yaw,
         search_area: PlayerSearchArea::for_state(false, false, ActionDifficulty::Normal),
     };
@@ -630,5 +632,79 @@ fn test_stage5_cb33_does_not_lock_onto_unspawned_pickups_or_pitch_up() {
         tracker.pitch_rad <= 0.0,
         "James must not pitch UP at nothing in Stage 5 cb33 (pitch_rad = {}, chosen = {chosen:?})",
         tracker.pitch_rad
+    );
+}
+
+#[test]
+fn test_bfaw_maria_search_area_row_and_feel_center_body_midpoint_y() {
+    // 1. Born From a Wish playable Maria (`chr_id == 0x10e`, `sh2pc.exe` `FUN_0052f670` `0x0052f670`):
+    //    - Daytime uses row 0 (`[7.0, 7.0, 6.0, 4.5, 4.0] * 500.0`), `light_on == true`.
+    let maria_day = PlayerSearchArea::for_maria(false, ActionDifficulty::Normal);
+    assert_eq!(maria_day.look_offset_mm, 3000.0);
+    assert_eq!(maria_day.look_radius_mm, 3000.0);
+    assert_eq!(maria_day.feel_offset_mm, 250.0);
+    assert_eq!(maria_day.feel_radius_mm, 2500.0);
+    assert!(maria_day.light_on);
+
+    //    - Nighttime uses row 3 (`look = [6.0, 6.0, 5.0, 4.0, 3.0] * 500.0`,
+    //      `feel_offset = 0.5 * 500.0`, `feel_radius = [5.0, 5.0, 4.0, 3.0, 2.0] * 500.0`),
+    //      and `light_on` remains `true` unconditionally (`0x0052f9d2`).
+    let maria_night_expected = [
+        (ActionDifficulty::Beginner, 3000.0, 250.0, 2500.0),
+        (ActionDifficulty::Easy, 3000.0, 250.0, 2500.0),
+        (ActionDifficulty::Normal, 2500.0, 250.0, 2000.0),
+        (ActionDifficulty::Hard, 2000.0, 250.0, 1500.0),
+    ];
+    for (diff, look, feel_off, feel_rad) in maria_night_expected {
+        let area = PlayerSearchArea::for_player(true, true, false, diff);
+        assert_eq!(area.look_offset_mm, look);
+        assert_eq!(area.look_radius_mm, look);
+        assert_eq!(area.feel_offset_mm, feel_off);
+        assert_eq!(area.feel_radius_mm, feel_rad);
+        assert!(area.light_on);
+    }
+    // Column 4 (Extra difficulty slot in `sh2pc.exe` `FUN_0052f670` row 3):
+    assert_eq!(sh2_core::animation::PLAYER_LOOK_OFFSET_TABLE[3][4], 3.0);
+    assert_eq!(sh2_core::animation::PLAYER_LOOK_RADIUS_TABLE[3][4], 3.0);
+    assert_eq!(sh2_core::animation::PLAYER_FEEL_OFFSET_TABLE[3][4], 0.5);
+    assert_eq!(sh2_core::animation::PLAYER_FEEL_RADIUS_TABLE[3][4], 2.0);
+
+    // 2. `feel_center.y` uses `*(player + 0xa8)` = `((feet_y - 50) + (feet_y - 850)) * 0.5`
+    //    (`SLUS_202.28` `PlayerSetHitColumn` `0x00108260` + `shBattleCheckTargetChara` `0x00123f70`).
+    assert_eq!(PlayerLookContext::body_center_y_from_feet(0.0), -450.0);
+    assert_eq!(PlayerLookContext::body_center_y_from_feet(1200.0), 750.0);
+
+    let flags = EventFlags::default();
+    let player_pos = Vec3::ZERO;
+    let player_eye = Vec3::new(0.0, CharacterHeadRigSpec::JAMES.fallback_model_eye.y, 0.0);
+    // Night + Flashlight OFF on Hard: `feel_offset = 50`, `feel_radius = 1000`,
+    // `look_offset = 750`, `look_radius = 750`.
+    let night_dark_hard = PlayerSearchArea::for_state(true, false, ActionDifficulty::Hard);
+    let look_ctx = PlayerLookContext {
+        position: player_pos,
+        eye_position: player_eye,
+        body_center_y_mm: PlayerLookContext::body_center_y_from_feet(player_pos.y),
+        yaw_rad: 0.0,
+        search_area: night_dark_hard,
+    };
+
+    // Place a crawling enemy behind the player at `(0, -50, -800)`:
+    // - `look_center` = `(0, -844.6, 750)` -> dist ~ 1742 > 750 (NOT in look sphere).
+    // - `feel_center` with `body_center_y_mm = -450` = `(0, -450, 50)`:
+    //   dist = sqrt(400^2 + 850^2) = 939.4 <= 1000.0 (IN feel sphere!).
+    // - If `feel_center.y` erroneously used `eye_position.y = -844.6`:
+    //   dist = sqrt(794.6^2 + 850^2) = 1163.6 > 1000.0 (would be MISSED!).
+    let low_enemy_behind = LookTargetCandidate {
+        kind: LookTargetKind::Enemy,
+        prop_kind: 0x0200,
+        position: Vec3::new(0.0, -50.0, -800.0),
+        is_combat_target: false,
+        is_active: true,
+    };
+    let chosen =
+        select_head_look_target_with_los(look_ctx, &[low_enemy_behind], &flags, true, |_, _| true);
+    assert!(
+        chosen.is_some(),
+        "low enemy inside feel sphere centered at body midpoint *(player + 0xa8) = -450 must be detected"
     );
 }

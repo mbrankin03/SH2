@@ -164,8 +164,12 @@ pub struct GamepadSnapshot {
     pub r2_analog_pressure: f32,
     /// Action / Inspect / Attack button currently held (`South`).
     pub action_pressed: bool,
+    /// Action / Inspect / Confirm button rising-edge press (`South`, `PlayerEventButtonCheck` `0x001a7ed0`).
+    pub action_triggered: bool,
     /// Cancel / Walk modifier button currently held (`East`).
     pub cancel_pressed: bool,
+    /// Cancel button rising-edge press (`East`).
+    pub cancel_triggered: bool,
     /// Ready weapon / Aim button currently held (`RightTrigger2`).
     pub ready_weapon_pressed: bool,
     /// Strafe left button currently held (`LeftTrigger`).

@@ -108,6 +108,9 @@ pub(crate) struct AppState {
     pub loading_screen_test: LoadingScreenTestState,
     pub sim_core: SimulationCore,
     pub gamepad: GilrsGamepadPoller,
+    /// Per-frame cached [`sh2_core::GamepadSnapshot`] polled by `CampaignRoomController` and
+    /// handed to `CombatArenaRoomController` without double-draining `gilrs` (`SH2-213`).
+    pub frame_gamepad_snapshot: Option<sh2_core::GamepadSnapshot>,
     pub gpu_map: Arc<GpuMap>,
     pub map_texture_bind_groups: Vec<Arc<wgpu::BindGroup>>,
     /// Multi-tile outdoor `.map` + `.cld` background streaming pool (`SH2-183`).

@@ -50,7 +50,10 @@ pub(crate) fn sync_host_input_and_handoffs(state: &mut AppState) {
         state.key_run_held && !cutscene_locked,
         state.key_ready_held && !cutscene_locked,
     );
-    let gamepad_snapshot = state.gamepad.poll();
+    let gamepad_snapshot = state
+        .frame_gamepad_snapshot
+        .take()
+        .unwrap_or_else(|| state.gamepad.poll());
     state
         .sim_core
         .input

@@ -50,10 +50,16 @@ pub fn apply_gilrs_button(
 ) {
     match (button, pressed) {
         (Button::South, _) => {
+            if pressed && !held.action_pressed {
+                snapshot.action_triggered = true;
+            }
             held.action_pressed = pressed;
             snapshot.action_pressed = pressed;
         }
         (Button::East, _) => {
+            if pressed && !held.cancel_pressed {
+                snapshot.cancel_triggered = true;
+            }
             held.cancel_pressed = pressed;
             snapshot.cancel_pressed = pressed;
         }
@@ -184,7 +190,9 @@ mod tests {
         }
 
         assert!(snap.action_pressed);
+        assert!(snap.action_triggered);
         assert!(snap.cancel_pressed);
+        assert!(snap.cancel_triggered);
         assert!(snap.guard_pressed);
         assert!(snap.guard_held);
         assert!(snap.ready_weapon_pressed);
@@ -196,6 +204,15 @@ mod tests {
         assert!(snap.quick_turn_pressed);
         assert!(snap.camera_mode_cycle_pressed);
         assert!(snap.shoulder_swap_pressed);
+
+        // Repeat press while already held must NOT re-fire rising-edge triggers.
+        let mut repeat_snap = GamepadSnapshot::default();
+        apply_gilrs_button(&mut held, &mut repeat_snap, Button::South, true);
+        apply_gilrs_button(&mut held, &mut repeat_snap, Button::East, true);
+        assert!(repeat_snap.action_pressed);
+        assert!(!repeat_snap.action_triggered);
+        assert!(repeat_snap.cancel_pressed);
+        assert!(!repeat_snap.cancel_triggered);
 
         for button in [
             Button::South,

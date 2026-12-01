@@ -694,6 +694,15 @@ fn render_title_menu_overlay(
             .or(state.splash_title_bg.as_ref())
     };
     let has_active_title_bg = active_title_bg.is_some();
+    let is_new_game_fade_out = phase == TitlePhase::TransitionToGame
+        && state.loading_screen.is_none()
+        && matches!(
+            state.menu_ctrl.title_sm.launch_target,
+            sh2_ui::menu::LaunchTarget::Campaign {
+                is_continue: false,
+                ..
+            }
+        );
     let bg_to_draw = match phase {
         TitlePhase::SplashIntro => state
             .menu_ctrl
@@ -709,12 +718,10 @@ fn render_title_menu_overlay(
                 };
                 state.boot_logo_bgs[idx].as_ref()
             }),
-        TitlePhase::OptionsMenu
-        | TitlePhase::LoadMenu
-        | TitlePhase::TestRoomsSelect
-        | TitlePhase::TransitionToGame => {
+        TitlePhase::OptionsMenu | TitlePhase::LoadMenu | TitlePhase::TestRoomsSelect => {
             None // Authentic PS2 draws over pure black backdrop
         }
+        TitlePhase::TransitionToGame if !is_new_game_fade_out => None,
         _ => active_title_bg.or(state.splash_konami_bg.as_ref()),
     };
 
@@ -976,13 +983,30 @@ fn render_title_menu_overlay(
                         ls.use_hd_footmark = use_hd_footmark;
                         ls.use_4k_footmark = use_4k_footmark;
                         ls.render(font, &mut state.inventory_rasterizer);
-                    } else if !matches!(
-                        state.menu_ctrl.title_sm.launch_target,
-                        sh2_ui::menu::LaunchTarget::Campaign {
-                            is_continue: false,
-                            ..
+                    } else if is_new_game_fade_out {
+                        // Retail PS2 `titleFadeOutNewGame` (`SLUS_202.28` `0x001c2ec0`,
+                        // `Event/title.c:943-960`): keep drawing `titleDrawTitle()` +
+                        // `titleDrawSubMenu()` while `fade_alpha` ramps smoothly to 0.0 over 2.0s.
+                        if has_active_title_bg && enhanced_title {
+                            if let Some(ref atlas) = state.button_sprites {
+                                sh2_ui::menu::draw_pulsing_title_logo_with_style(
+                                    &state.menu_ctrl.title_sm,
+                                    atlas,
+                                    &mut state.inventory_rasterizer,
+                                    (u0, v0, u1, v1),
+                                    bg_vp,
+                                    ui_vp,
+                                    true,
+                                );
+                            }
                         }
-                    ) {
+                        sh2_ui::draw_difficulty_selection(
+                            &state.menu_ctrl.title_sm,
+                            state.button_sprites.as_ref(),
+                            font,
+                            &mut state.inventory_rasterizer,
+                        );
+                    } else {
                         let label = state.menu_ctrl.title_sm.selected_test_room.label();
                         let center_x = state.inventory_rasterizer.width / 2;
                         let center_y = (state.inventory_rasterizer.height * 7) / 10;

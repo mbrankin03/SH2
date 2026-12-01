@@ -308,6 +308,7 @@ fn test_new_game_skips_loading_screen_straight_to_black_and_fmv() {
         .debug
         .min_loading_screen_seconds = 3;
     controller.title_sm.phase = TitlePhase::TransitionToGame;
+    controller.title_sm.fade_alpha = 1.0;
     controller.title_sm.launch_target = LaunchTarget::Campaign {
         scenario: sh2_core::ScenarioKind::LetterFromSilentHeaven,
         is_continue: false,
@@ -321,6 +322,45 @@ fn test_new_game_skips_loading_screen_straight_to_black_and_fmv() {
         loading_screen.is_none(),
         "New Game must go straight to black screen + opening FMV with no loading screen"
     );
+
+    let _ = std::fs::remove_file(&cfg_path);
+}
+
+#[test]
+fn test_sh2_219_new_game_fades_out_2s_before_entering_game() {
+    let temp_dir = std::env::temp_dir();
+    let cfg_path = temp_dir.join("test_sh2_new_game_fadeout_2s_config.json");
+    let _ = std::fs::remove_file(&cfg_path);
+
+    let mut controller = AppMenuController::new(&cfg_path);
+    controller
+        .options_menu
+        .draft_config
+        .debug
+        .instant_room_transitions = false;
+    controller.title_sm.phase = TitlePhase::TransitionToGame;
+    controller.title_sm.fade_alpha = 1.0;
+    controller.title_sm.launch_target = LaunchTarget::Campaign {
+        scenario: sh2_core::ScenarioKind::LetterFromSilentHeaven,
+        is_continue: false,
+    };
+    controller.title_sm.start_fade_out();
+
+    let mut loading_screen: Option<LoadingScreen> = None;
+    // After 1.0s (half of `TITLE_FADE_DURATION_SECS = 2.0` from `titleFadeOutNewGame` 0x001c2ec0),
+    // the difficulty screen must still be fading out with no loading screen.
+    let mid = controller.tick_with_loading(&mut loading_screen, 1.0);
+    assert!(!mid.entered_game);
+    assert!(!controller.in_game_active);
+    assert!(loading_screen.is_none());
+    assert!(controller.title_sm.fade_alpha > 0.4 && controller.title_sm.fade_alpha < 0.6);
+
+    // After the remaining 1.0s, fade completes and transitions straight into gameplay/FMV.
+    let end = controller.tick_with_loading(&mut loading_screen, 1.05);
+    assert!(end.entered_game);
+    assert!(controller.in_game_active);
+    assert!(loading_screen.is_none());
+    assert_eq!(controller.title_sm.fade_alpha, 0.0);
 
     let _ = std::fs::remove_file(&cfg_path);
 }

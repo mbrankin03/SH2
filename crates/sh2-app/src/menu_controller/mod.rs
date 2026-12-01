@@ -236,10 +236,31 @@ impl AppMenuController {
             }
         );
 
-        // Retail SH2 / SH2:EE goes straight from New Game -> black screen -> opening FMV
-        // without showing the `NOW LOADING...` footstep screen (`SH2-150`).
-        if instant || is_new_game_campaign {
+        // Retail PS2/PC `titleFadeOutNewGame` (`SLUS_202.28` `0x001c2ec0`, `Event/title.c:935-980`):
+        // New Game fades the title + difficulty submenu smoothly to black over `2.0f` seconds
+        // (`ScreenEffectFadeStart(0x40000000, 2)`) and then enters gameplay / opening FMV directly
+        // without showing the `NOW LOADING...` footstep screen (`SH2-150`, `SH2-219`).
+        if instant {
             *loading_screen = None;
+            self.complete_game_transition();
+            return LoadingTransitionStep {
+                needs_room_preload: false,
+                footstep_spawned: None,
+                entered_game: self.in_game_active,
+            };
+        }
+        if is_new_game_campaign {
+            *loading_screen = None;
+            if self.title_sm.is_fading_out && self.title_sm.fade_alpha > 0.0 {
+                self.title_sm.tick(dt);
+                if self.title_sm.fade_alpha > 0.0 {
+                    return LoadingTransitionStep {
+                        needs_room_preload: false,
+                        footstep_spawned: None,
+                        entered_game: false,
+                    };
+                }
+            }
             self.complete_game_transition();
             return LoadingTransitionStep {
                 needs_room_preload: false,

@@ -923,4 +923,39 @@ mod tests {
         bleed_transparent_cutout_rgb(&mut actual, w, h);
         assert_eq!(actual, reference);
     }
+
+    #[test]
+    fn parse_dds_precompressed_extracts_dxt1_and_dx10_bc7_mips() {
+        let rgba = [180u8, 90, 45, 255].repeat(8 * 8);
+        let dds_bytes = encode_dds_rgba(&rgba, 8, 8);
+        let parsed = parse_dds_precompressed(&dds_bytes).expect("DXT1 DDS should parse");
+        assert_eq!((parsed.width, parsed.height), (8, 8));
+        assert_eq!(parsed.format, DdsBcFormat::Bc1);
+        assert_eq!(parsed.mip_levels.len(), 1);
+
+        // Construct a minimal 2-mip DX10 BC7 DDS (8x8 -> 4x4)
+        let mut dx10 = vec![0u8; 148 + (2 * 2 * 16) + 16];
+        dx10[0..4].copy_from_slice(b"DDS ");
+        dx10[4..8].copy_from_slice(&124u32.to_le_bytes());
+        dx10[12..16].copy_from_slice(&8u32.to_le_bytes());
+        dx10[16..20].copy_from_slice(&8u32.to_le_bytes());
+        dx10[28..32].copy_from_slice(&2u32.to_le_bytes());
+        dx10[84..88].copy_from_slice(b"DX10");
+        dx10[128..132].copy_from_slice(&98u32.to_le_bytes()); // DXGI_FORMAT_BC7_UNORM
+        let bc7 = parse_dds_precompressed(&dx10).expect("DX10 BC7 DDS should parse");
+        assert_eq!(bc7.format, DdsBcFormat::Bc7);
+        assert_eq!(bc7.mip_levels.len(), 2);
+        assert_eq!((bc7.mip_levels[0].0, bc7.mip_levels[0].1), (8, 8));
+        assert_eq!((bc7.mip_levels[1].0, bc7.mip_levels[1].1), (4, 4));
+    }
+
+    #[test]
+    fn is_opaque_bc1_blocks_distinguishes_opaque_from_punchthrough() {
+        // c0 = 0xFFFF > c1 = 0x0000 => 4-color opaque mode
+        let opaque_block = [0xFF, 0xFF, 0x00, 0x00, 0, 0, 0, 0];
+        assert!(is_opaque_bc1_blocks(&opaque_block));
+        // c0 = 0x0000 <= c1 = 0xFFFF => 3-color + transparent punchthrough mode
+        let punchthrough_block = [0x00, 0x00, 0xFF, 0xFF, 0, 0, 0, 0];
+        assert!(!is_opaque_bc1_blocks(&punchthrough_block));
+    }
 }

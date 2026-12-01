@@ -6,10 +6,25 @@ use sh2_core::campaign::CampaignNpcKind;
 use sh2_core::config::WorldTextureQuality;
 
 use crate::assets::{
-    load_map_for_quality_from_roots, prepare_character_texture_reload_cpu, CharacterTextureSource,
-    EnemyAssetSlot, PreparedCharacterTextureSlot, PreparedMapAssets,
+    find_map_file_for_room_for_quality, load_map_for_quality_from_roots,
+    prepare_character_texture_reload_cpu, CharacterTextureSource, EnemyAssetSlot,
+    PreparedCharacterTextureSlot, PreparedMapAssets,
 };
 use crate::state::{ActiveMapSource, AppState};
+
+enum MapReloadSpec {
+    Campaign {
+        map_rel_path: String,
+        room_id: String,
+    },
+    TestRoom(sh2_ui::menu::TestRoomKind),
+    #[cfg(feature = "dev-tools")]
+    StoryCheckpoint {
+        map_rel_path: &'static str,
+        room_id: &'static str,
+        fallback_room: sh2_ui::menu::TestRoomKind,
+    },
+}
 
 /// Snapshot of a single character/entity texture source to reload on a background thread.
 struct ReloadCharTask<K> {
@@ -21,6 +36,12 @@ struct ReloadCharTask<K> {
 /// Pure-CPU prepared texture reload bundle ready for fast main-thread GPU bind-group swap (`SH2-219`).
 pub(crate) struct PreparedTextureReload {
     pub quality: WorldTextureQuality,
+    /// Snapshot of `state.active_map_source` when spawned, preventing stale overwrites after transitions.
+    pub expected_map_source: ActiveMapSource,
+    /// Snapshot of `campaign_loaded_room` ID when spawned, preventing stale overwrites across room loads.
+    pub expected_campaign_room_id: Option<String>,
+    /// Snapshot of `drama_demo_session.catalog_index` when spawned, preventing stale overwrites.
+    pub expected_drama_catalog_index: Option<usize>,
     pub indoor_map: Option<PreparedMapAssets>,
     pub character: Option<Vec<PreparedCharacterTextureSlot>>,
     pub maria: Option<Vec<PreparedCharacterTextureSlot>>,
@@ -52,8 +73,14 @@ pub(crate) fn spawn_texture_reload(
     quality: WorldTextureQuality,
 ) -> PendingTextureReload {
     let supports_bc = state.render_ctx.supports_bc_compression();
+    let expected_map_source = state.active_map_source;
+    let expected_campaign_room_id = state
+        .campaign_loaded_room
+        .as_ref()
+        .map(|(m, _)| m.room_id.clone());
+    let expected_drama_catalog_index = state.drama_demo_session.as_ref().map(|s| s.catalog_index);
 
-    let indoor_map_spec: Option<(String, String)> = match state.active_map_source {
+    let map_reload_spec: Option<MapReloadSpec> = match state.active_map_source {
         ActiveMapSource::Campaign => {
             state
                 .campaign_loaded_room
@@ -62,15 +89,26 @@ pub(crate) fn spawn_texture_reload(
                     if *loaded_q != quality
                         && (!manifest.is_outdoor || state.outdoor_tile_pool.resident_count() == 0)
                     {
-                        Some((manifest.map_rel_path.clone(), manifest.room_id.clone()))
+                        Some(MapReloadSpec::Campaign {
+                            map_rel_path: manifest.map_rel_path.clone(),
+                            room_id: manifest.room_id.clone(),
+                        })
                     } else {
                         None
                     }
                 })
         }
-        ActiveMapSource::TestRoom(_) => None,
+        ActiveMapSource::TestRoom(room) => Some(MapReloadSpec::TestRoom(room)),
         #[cfg(feature = "dev-tools")]
-        ActiveMapSource::StoryCheckpoint(_) => None,
+        ActiveMapSource::StoryCheckpoint(cp_idx) => {
+            let cp = &crate::rooms::combat_arena::story_progression_3d::STORY_3D_CHECKPOINTS[cp_idx
+                % crate::rooms::combat_arena::story_progression_3d::STORY_3D_CHECKPOINT_COUNT];
+            Some(MapReloadSpec::StoryCheckpoint {
+                map_rel_path: cp.map_rel_path,
+                room_id: cp.room_id,
+                fallback_room: cp.target_room,
+            })
+        }
     };
 
     let character_task = state.character.as_ref().and_then(|c| {
@@ -161,9 +199,28 @@ pub(crate) fn spawn_texture_reload(
     let _ = std::thread::Builder::new()
         .name("sh2-tex-quality-reload".to_string())
         .spawn(move || {
-            let indoor_map = indoor_map_spec.and_then(|(path, room_id)| {
-                load_map_for_quality_from_roots(&path, &room_id, quality)
-                    .map(|m| PreparedMapAssets::prepare_cpu(m, quality, supports_bc))
+            let indoor_map = map_reload_spec.and_then(|spec| match spec {
+                MapReloadSpec::Campaign {
+                    map_rel_path,
+                    room_id,
+                } => load_map_for_quality_from_roots(&map_rel_path, &room_id, quality)
+                    .map(|m| PreparedMapAssets::prepare_cpu(m, quality, supports_bc)),
+                MapReloadSpec::TestRoom(room) => {
+                    let (map, _, _, _) = find_map_file_for_room_for_quality(room, quality);
+                    Some(PreparedMapAssets::prepare_cpu(map, quality, supports_bc))
+                }
+                #[cfg(feature = "dev-tools")]
+                MapReloadSpec::StoryCheckpoint {
+                    map_rel_path,
+                    room_id,
+                    fallback_room,
+                } => {
+                    let map = load_map_for_quality_from_roots(map_rel_path, room_id, quality)
+                        .unwrap_or_else(|| {
+                            find_map_file_for_room_for_quality(fallback_room, quality).0
+                        });
+                    Some(PreparedMapAssets::prepare_cpu(map, quality, supports_bc))
+                }
             });
             let character = character_task.map(|t| {
                 prepare_character_texture_reload_cpu(t.name, &t.source, quality, supports_bc)
@@ -226,6 +283,9 @@ pub(crate) fn spawn_texture_reload(
 
             let _ = tx.send(PreparedTextureReload {
                 quality,
+                expected_map_source,
+                expected_campaign_room_id,
+                expected_drama_catalog_index,
                 indoor_map,
                 character,
                 maria,
@@ -244,16 +304,31 @@ pub(crate) fn spawn_texture_reload(
     }
 }
 
-/// Applies a completed [`PreparedTextureReload`] to [`AppState`] on the main thread (`SH2-219`).
+/// Applies a completed [`PreparedTextureReload`] to [`AppState`] on the main thread, verifying
+/// snapshot identity before mutating room or cutscene GPU assets so stale completions from
+/// superseded transitions cannot overwrite newly loaded rooms/cutscenes (`SH2-219`).
 pub(crate) fn apply_prepared_texture_reload(state: &mut AppState, prepared: PreparedTextureReload) {
     let quality = prepared.quality;
 
-    if let Some(prep_map) = prepared.indoor_map {
-        let assets = prep_map.upload_to_gpu(&state.render_ctx);
-        state.gpu_map = assets.gpu_map;
-        state.map_texture_bind_groups = assets.texture_bind_groups;
-        if let Some((_, ref mut loaded_q)) = state.campaign_loaded_room {
-            *loaded_q = quality;
+    let map_still_matches = state.active_map_source == prepared.expected_map_source
+        && match state.active_map_source {
+            ActiveMapSource::Campaign => {
+                state
+                    .campaign_loaded_room
+                    .as_ref()
+                    .map(|(m, _)| m.room_id.as_str())
+                    == prepared.expected_campaign_room_id.as_deref()
+            }
+            _ => true,
+        };
+    if map_still_matches {
+        if let Some(prep_map) = prepared.indoor_map {
+            let assets = prep_map.upload_to_gpu(&state.render_ctx);
+            state.gpu_map = assets.gpu_map;
+            state.map_texture_bind_groups = assets.texture_bind_groups;
+            if let Some((_, ref mut loaded_q)) = state.campaign_loaded_room {
+                *loaded_q = quality;
+            }
         }
     }
 
@@ -282,17 +357,19 @@ pub(crate) fn apply_prepared_texture_reload(state: &mut AppState, prepared: Prep
             .apply_prepared_texture_reload(&state.render_ctx, slot, quality, &slots);
     }
     if let Some(ref mut session) = state.drama_demo_session {
-        for (idx, slots) in prepared.drama_actors {
-            if let Some(Some(actor)) = session.actor_assets.get_mut(idx) {
-                actor.apply_prepared_textures(&state.render_ctx, quality, &slots);
+        if Some(session.catalog_index) == prepared.expected_drama_catalog_index {
+            for (idx, slots) in prepared.drama_actors {
+                if let Some(Some(actor)) = session.actor_assets.get_mut(idx) {
+                    actor.apply_prepared_textures(&state.render_ctx, quality, &slots);
+                }
             }
+            if let Some(prep_map) = prepared.drama_stage_map {
+                let assets = prep_map.upload_to_gpu(&state.render_ctx);
+                session.stage_gpu_map = Some(assets.gpu_map);
+                session.stage_texture_bind_groups = Some(assets.texture_bind_groups);
+            }
+            session.loaded_quality = quality;
         }
-        if let Some(prep_map) = prepared.drama_stage_map {
-            let assets = prep_map.upload_to_gpu(&state.render_ctx);
-            session.stage_gpu_map = Some(assets.gpu_map);
-            session.stage_texture_bind_groups = Some(assets.texture_bind_groups);
-        }
-        session.loaded_quality = quality;
     }
 
     state.loaded_texture_quality = quality;

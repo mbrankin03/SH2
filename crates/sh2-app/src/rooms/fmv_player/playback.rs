@@ -47,8 +47,11 @@ pub(crate) fn fade_out_fmv_audio(state: &mut AppState, duration: Duration) {
     }
 }
 
-/// Stops any active FMV session and its `.bik`/`.mp4` audio, optionally stopping FMV-started BGM.
+/// Stops any active FMV session (or in-flight async FMV open) and its `.bik`/`.mp4` audio,
+/// optionally stopping FMV-started BGM.
 pub(crate) fn stop_active_fmv_session_with_bgm_policy(state: &mut AppState, stop_bgm: bool) {
+    // Cancel any in-flight background FMV open so a skipped FMV cannot finalize later (`SH2-219`).
+    state.async_loader.pending_fmv = None;
     let had_fmv_bgm = state
         .fmv_session
         .take()

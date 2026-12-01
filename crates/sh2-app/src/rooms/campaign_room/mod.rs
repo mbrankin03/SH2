@@ -142,6 +142,7 @@ impl CampaignRoomController {
             .game
             .enable_delayed_fade_in;
 
+        state.async_loader.cancel_all();
         state.drama_demo_session = None;
         state.fmv_session = None;
         state.campaign_credits_seq = None;
@@ -243,7 +244,7 @@ impl CampaignRoomController {
             // Offload heavy `.map` / 4K texture / `.cld` / enemy CPU preparation to a background
             // worker thread so `RedrawRequested` keeps pumping events without OS ANR freezes
             // (`SH2-219`, Bug #10).
-            let active_tex_quality = state.loaded_texture_quality;
+            let active_tex_quality = state.target_texture_quality();
             let supports_bc = state.render_ctx.supports_bc_compression();
             let ai_diff = state.sim_core.scenario.action_difficulty.into();
             let mut needed_slots = Vec::new();
@@ -315,12 +316,7 @@ impl CampaignRoomController {
         // in Stage 4 Graveyard `SH2-198`) and `Model_List` 3D props (`ConnectCharaWorkAdminOut`
         // `0x001cafe0`) into the GPU asset cache. Record any synchronous first-time disk loads in
         // `performed_sync_load` so `shSetDFZero` (`SLUS_202.28` `0x00220220`) resets `last_frame`.
-        let active_tex_quality = state
-            .menu_ctrl
-            .options_menu
-            .draft_config
-            .video
-            .texture_quality;
+        let active_tex_quality = state.target_texture_quality();
         performed_sync_load |= state.campaign_npcs.sync_active_npcs(
             &state.render_ctx,
             &effects.active_npcs,
@@ -382,34 +378,20 @@ impl CampaignRoomController {
                 if !already_preloaded {
                     // If a background FMV `post_demo` preload for this exact cutscene is already
                     // in-flight, promote it to foreground instead of spawning a duplicate load.
-                    if let Some(ref mut pending) = state.async_loader.pending_cutscene {
-                        if pending.catalog_index == catalog_idx {
-                            pending.is_background_preload = false;
-                        } else {
-                            let tex_quality = state.loaded_texture_quality;
-                            let info = DRAMA_DEMO_CATALOG[catalog_idx % DRAMA_DEMO_CATALOG.len()];
-                            let skip_stage_map =
-                                crate::async_loader::find_resident_cutscene_stage_map(
-                                    state,
-                                    info.stage_map_path,
-                                    tex_quality,
-                                )
-                                .is_some();
-                            let gen = state.async_loader.next_generation();
-                            state.async_loader.pending_cutscene =
-                                Some(crate::async_loader::spawn_drama_demo_load(
-                                    gen,
-                                    catalog_idx,
-                                    false,
-                                    tex_quality,
-                                    state.bgm_manager.audio_pack_source,
-                                    state.render_ctx.supports_bc_compression(),
-                                    skip_stage_map,
-                                    false,
-                                ));
-                        }
-                    } else {
-                        let tex_quality = state.loaded_texture_quality;
+                    let already_in_flight = state
+                        .async_loader
+                        .pending_cutscene
+                        .as_mut()
+                        .is_some_and(|pending| {
+                            if pending.catalog_index == catalog_idx {
+                                pending.is_background_preload = false;
+                                true
+                            } else {
+                                false
+                            }
+                        });
+                    if !already_in_flight {
+                        let tex_quality = state.target_texture_quality();
                         let info = DRAMA_DEMO_CATALOG[catalog_idx % DRAMA_DEMO_CATALOG.len()];
                         let skip_stage_map = crate::async_loader::find_resident_cutscene_stage_map(
                             state,
@@ -484,7 +466,7 @@ impl CampaignRoomController {
                         .as_ref()
                         .is_some_and(|p| p.catalog_index == catalog_idx);
                     if !already_preloaded && !already_pending {
-                        let tex_quality = state.loaded_texture_quality;
+                        let tex_quality = state.target_texture_quality();
                         let info = DRAMA_DEMO_CATALOG[catalog_idx % DRAMA_DEMO_CATALOG.len()];
                         let skip_stage_map = crate::async_loader::find_resident_cutscene_stage_map(
                             state,
@@ -861,6 +843,7 @@ impl RoomController for CampaignRoomController {
             Some(CampaignPhase::DramaDemo { .. })
         );
         if (in_drama_demo && !now_in_drama_demo) || (was_fmv && !is_fmv_now && !now_in_drama_demo) {
+            state.async_loader.pending_cutscene = None;
             state.drama_demo_session = None;
             if in_drama_demo && !now_in_drama_demo {
                 // Re-anchor NPC gameplay idle clips on cutscene exit (`sh2pc.exe` `0x005a07d9`,

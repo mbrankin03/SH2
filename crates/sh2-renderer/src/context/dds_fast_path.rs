@@ -26,6 +26,9 @@ pub fn prepare_precompressed_dds_cpu(
     is_normal_roughness: bool,
     supports_bc: bool,
 ) -> Option<PreparedGpuTexture> {
+    if dds.mip_levels.is_empty() {
+        return None;
+    }
     let w0 = dds.width.max(1);
     let h0 = dds.height.max(1);
     let can_use_bc =
@@ -288,5 +291,50 @@ mod tests {
             prepared.mip_levels[0].2, bc3,
             "Level 0 BC3 bytes must pass through untouched without CPU re-encoding"
         );
+    }
+
+    #[test]
+    fn empty_mip_levels_returns_none_without_panicking() {
+        let dds = PrecompressedDds {
+            width: 16,
+            height: 16,
+            format: DdsBcFormat::Bc7,
+            mip_levels: Vec::new(),
+        };
+        assert!(prepare_precompressed_dds_cpu(dds, false, true).is_none());
+    }
+
+    #[test]
+    fn precompressed_dds_falls_back_to_rgba_when_bc_unsupported() {
+        let rgba = [200u8, 100, 50, 255].repeat(16 * 16);
+        let bc1 = encode_dxt_rgba(&rgba, 16, 16, 1);
+        let dds = PrecompressedDds {
+            width: 16,
+            height: 16,
+            format: DdsBcFormat::Bc1,
+            mip_levels: vec![(16, 16, bc1)],
+        };
+        let prepared = prepare_precompressed_dds_cpu(dds, false, false)
+            .expect("RGBA fallback when !supports_bc");
+        assert_eq!(prepared.format, wgpu::TextureFormat::Rgba8Unorm);
+        assert!(!prepared.is_bc);
+    }
+
+    #[test]
+    fn map_texture_cutout_preserves_bilinear_1x_and_native_single_mip() {
+        let mut rgba = [120u8, 180, 90, 255].repeat(16 * 16);
+        rgba[3] = 0; // cutout transparent pixel
+        let bc3 = encode_dxt_rgba(&rgba, 16, 16, 5);
+        let map_tex = MapTexture {
+            id: 4656,
+            width: 16,
+            height: 16,
+            kind: MapTexture::KIND_DXT5,
+            data: bc3.clone(),
+        };
+        let prepared = prepare_map_texture_from_map_tex(map_tex, true).expect("BC3 native cutout");
+        assert!(prepared.use_bilinear_1x);
+        assert_eq!(prepared.mip_levels.len(), 1);
+        assert_eq!(prepared.mip_levels[0].2, bc3);
     }
 }

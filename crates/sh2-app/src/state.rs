@@ -499,6 +499,7 @@ impl AppState {
     /// Exits the current in-game test room and returns to `target_phase` (e.g. `TitlePhase::TestRoomsSelect`)
     /// with full menu opacity, resetting held input keys and stopping room-specific audio streams.
     pub fn exit_room_to_menu(&mut self, target_phase: sh2_ui::menu::TitlePhase) {
+        self.async_loader.cancel_all();
         self.clear_held_gameplay_keys();
         self.ingame_menus.close_all();
         #[cfg(feature = "dev-tools")]
@@ -775,17 +776,23 @@ impl AppState {
         self.loaded_texture_quality = quality;
     }
 
+    /// Returns the committed target [`sh2_core::config::WorldTextureQuality`], accounting for
+    /// any in-flight async texture reload so new rooms/cutscenes/NPCs never load at a stale tier
+    /// (`SH2-219`).
+    #[must_use]
+    pub fn target_texture_quality(&self) -> sh2_core::config::WorldTextureQuality {
+        self.async_loader
+            .pending_texture_reload
+            .as_ref()
+            .map(|p| p.quality)
+            .unwrap_or(self.loaded_texture_quality)
+    }
+
     /// Kicks off a non-blocking background texture-quality reload when the user explicitly
     /// commits Options changes (`Apply`), avoiding main-thread ANR stalls (`SH2-219`, Bug #24).
     pub fn apply_texture_quality_async(&mut self, quality: sh2_core::config::WorldTextureQuality) {
         self.sync_outdoor_texture_quality(quality);
-        if self.loaded_texture_quality == quality
-            && self
-                .async_loader
-                .pending_texture_reload
-                .as_ref()
-                .is_none_or(|p| p.quality == quality)
-        {
+        if self.target_texture_quality() == quality {
             return;
         }
         let gen = self.async_loader.next_generation();
@@ -813,6 +820,12 @@ impl AppState {
                         "[AsyncLoader] Room load worker gen={} disconnected unexpectedly",
                         pending.generation
                     );
+                    if let Some(ref mut ls) = self.loading_screen {
+                        ls.mark_completed();
+                    }
+                    if let Some(ref mut orch) = self.campaign_orchestrator {
+                        orch.notify_room_assets_loaded();
+                    }
                 }
             }
         }

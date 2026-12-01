@@ -37,7 +37,10 @@ fn sh2_122_map_batch_render_state_matches_sh2pc_and_slus() {
     let transparent = map_batch_render_state(BatchGroup::Transparent);
     assert_eq!(transparent.front_face, wgpu::FrontFace::Ccw);
     assert_eq!(transparent.cull_mode, Some(wgpu::Face::Back));
-    assert!(!transparent.depth_write_enabled);
+    // 1:1 `sh2pc.exe` `FUN_005b4cc0` (`0x005b4cc0`, `sh2pc_005b0000.c:2327`):
+    // `D3DRS_ZWRITEENABLE (0x0e) = 1` remains enabled for both Opaque (`iVar2 == 0`) and
+    // Transparent (`iVar2 == 1`) `.map` passes (`SH2-209`).
+    assert!(transparent.depth_write_enabled);
     assert!(transparent.alpha_blending);
     assert!((transparent.alpha_test_threshold - MAP_ALPHA_TEST_THRESHOLD).abs() < 1e-7);
 

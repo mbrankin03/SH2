@@ -316,7 +316,26 @@ fn equip_weapon_shortcut(state: &mut AppState, key_code: KeyCode) {
         }
         KeyCode::Digit6 => p.weapon = WeaponGrip::GreatKnife,
         KeyCode::Digit7 => p.weapon = WeaponGrip::Chainsaw,
-        KeyCode::Digit8 => p.weapon = WeaponGrip::HyperSpray,
+        KeyCode::Digit8 => {
+            if p.weapon == WeaponGrip::HyperSpray {
+                p.hyper_spray_color = match p.hyper_spray_color {
+                    sh2_core::combat::HyperSprayColor::Green => {
+                        sh2_core::combat::HyperSprayColor::Yellow
+                    }
+                    sh2_core::combat::HyperSprayColor::Yellow => {
+                        sh2_core::combat::HyperSprayColor::White
+                    }
+                    sh2_core::combat::HyperSprayColor::White => {
+                        sh2_core::combat::HyperSprayColor::Purple
+                    }
+                    sh2_core::combat::HyperSprayColor::Purple => {
+                        sh2_core::combat::HyperSprayColor::Green
+                    }
+                };
+            } else {
+                p.weapon = WeaponGrip::HyperSpray;
+            }
+        }
         _ => {}
     }
     p.clear_active_combat_action();

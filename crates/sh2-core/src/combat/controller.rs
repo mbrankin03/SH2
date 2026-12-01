@@ -133,6 +133,10 @@ pub struct CombatController {
     /// Cooldown timer (seconds) gating Hyper Spray hiss SFX (`_DAT_003c8374 = 0.7` in
     /// `shBattleAttackByHumanFog` `0x00121a40` L906–909).
     pub hyper_spray_sfx_cooldown: f32,
+    /// One-shot per-burst Hyper Spray SFX latch (`*(char *)(chara + 0x184)` in
+    /// `SLUS_202.28` `shBattleAttackByHumanFog` `0x00121a40` L828, L905–911): set when
+    /// `0x2b27` (`splay_at_48`, 3.5 s) starts and cleared only when the spray burst ends.
+    pub hyper_spray_sfx_played: bool,
     /// Last active attack ID (preserved into `CombatMode::Rebound` for `request_next_attack_is_ok`).
     pub last_attack_id: Option<u32>,
     /// Impact-clamped reverse rebound clip active during `CombatMode::Rebound`
@@ -236,6 +240,7 @@ impl CombatController {
             handgun_rapid_chained: false,
             shot_discharged: false,
             hyper_spray_sfx_cooldown: 0.0,
+            hyper_spray_sfx_played: false,
             last_attack_id: None,
             rebound_clip: None,
             rebound_source_attack_id: None,
@@ -387,6 +392,7 @@ impl CombatController {
         self.charge_timer = -1.0;
         self.handgun_rapid_chained = false;
         self.shot_discharged = false;
+        self.hyper_spray_sfx_played = false;
         self.rebound_clip = None;
         self.rebound_source_attack_id = None;
     }
@@ -423,6 +429,14 @@ impl CombatController {
             }
             CombatMode::Free | CombatMode::Raise | CombatMode::Ready | CombatMode::Lower => false,
         }
+    }
+
+    /// Returns `true` when the equipped weapon hard-disables running/dashing
+    /// (`SLUS_202.28` `Chacter/m3_play.c:554-559`: `if (DAT_003c8408 == '\b') { DAT_003c820d = 0; }`,
+    /// where `8` = `WeaponGrip::GreatKnife`).
+    #[inline]
+    pub const fn prevents_running(&self) -> bool {
+        matches!(self.weapon, WeaponGrip::GreatKnife)
     }
 
     /// Equip specified weapon during active gameplay (blocked only while grappled, dying, or dead).
@@ -1091,18 +1105,17 @@ impl CombatController {
             }
             CombatMode::Shot => {
                 if self.weapon == WeaponGrip::HyperSpray {
-                    // Drain Hyper Spray charge by dt (`shBattleAttackByHumanFog` `0x00121a40` L913)
+                    // Drain Hyper Spray charge by dt (`shBattleAttackByHumanFog` `0x00121a40` L913).
+                    // SFX `0x2b27` (`voice.afs[37]`, 3.5 s) is gated once per burst by
+                    // `hyper_spray_sfx_played` (`*(char *)(chara + 0x184)` L905-911), reset on
+                    // spray release (`param_2 == 10 || 11` L827-828) — NOT re-fired every 0.7 s.
                     self.hyper_spray_charge = (self.hyper_spray_charge - dt).max(0.0);
-                    // Emit Hyper Spray SFX with `0.7s` cooldown (`_DAT_003c8374`, `0x00121a40` L906-909)
-                    if self.hyper_spray_charge > 0.0 && self.hyper_spray_sfx_cooldown <= 0.0 {
-                        self.hyper_spray_sfx_cooldown = 0.7;
-                        self.pending_sfx = Some(SE_HYPER_SPRAY_SHOT);
-                    }
                     if self.anim_ended {
                         if action_held && ready_held && self.hyper_spray_charge > 0.0 {
                             self.start_hyper_spray(true);
                         } else {
                             self.active_attack = None;
+                            self.hyper_spray_sfx_played = false;
                             self.mode = if ready_held {
                                 CombatMode::Ready
                             } else {
@@ -1331,9 +1344,14 @@ impl CombatController {
             ATK_HYPER_SPRAY_1
         });
         self.apply_clip_timing();
-        if self.hyper_spray_sfx_cooldown <= 0.0 {
-            self.hyper_spray_sfx_cooldown = 0.7;
-            self.pending_sfx = Some(SE_HYPER_SPRAY_SHOT);
+        // `SLUS_202.28` `shBattleAttackByHumanFog` (`0x00121a40` L905-911): one-shot per burst
+        // (`*(char *)(chara + 0x184)`) with `0.7 s` tap-debounce (`_DAT_003c8374`).
+        if !self.hyper_spray_sfx_played {
+            if self.hyper_spray_sfx_cooldown <= 0.0 {
+                self.hyper_spray_sfx_cooldown = 0.7;
+                self.pending_sfx = Some(SE_HYPER_SPRAY_SHOT);
+            }
+            self.hyper_spray_sfx_played = true;
         }
     }
 

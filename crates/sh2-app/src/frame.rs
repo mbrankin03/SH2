@@ -415,6 +415,7 @@ fn load_test_room_into_state(state: &mut AppState, new_room: TestRoomKind) {
     if new_room == TestRoomKind::CombatArena {
         state.combat_arena = sh2_core::combat::CombatArena::new();
         state.combat_arena.player.weapon = sh2_core::combat::WeaponGrip::WoodenPlank;
+        state.combat_arena.player.hyper_spray_color = sh2_core::combat::HyperSprayColor::Green;
         crate::rooms::combat_arena::populate_combat_arena_inventory(
             &mut state.sim_core.scenario.inventory_mgr,
         );

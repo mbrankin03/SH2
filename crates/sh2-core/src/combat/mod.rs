@@ -684,4 +684,62 @@ mod tests {
             assert_eq!(ctrl.mode, blocked_mode);
         }
     }
+
+    #[test]
+    fn test_hyper_spray_sfx_one_shot_latch_and_great_knife_run_lock() {
+        let mut ctrl = CombatController::new(false, false);
+
+        // `SLUS_202.28` `m3_play.c:554-559`: ONLY Great Knife (`DAT_003c8408 == 8`) disables running
+        for weapon in [
+            WeaponGrip::None,
+            WeaponGrip::Handgun,
+            WeaponGrip::Shotgun,
+            WeaponGrip::HuntingRifle,
+            WeaponGrip::HyperSpray,
+            WeaponGrip::WoodenPlank,
+            WeaponGrip::SteelPipe,
+            WeaponGrip::Chainsaw,
+            WeaponGrip::MariaRevolver,
+            WeaponGrip::MariaChineseCleaver,
+        ] {
+            ctrl.weapon = weapon;
+            assert!(
+                !ctrl.prevents_running(),
+                "{weapon:?} must NOT disable running"
+            );
+        }
+        ctrl.weapon = WeaponGrip::GreatKnife;
+        assert!(ctrl.prevents_running(), "GreatKnife must disable running");
+
+        // `SLUS_202.28` `shBattleAttackByHumanFog` (`0x00121a40` L827-828, L905-911):
+        // Hyper Spray `0x2b27` (`11047`) fires ONCE per continuous spray burst (not every 0.7 s).
+        ctrl.weapon = WeaponGrip::HyperSpray;
+        ctrl.mode = CombatMode::Ready;
+        let dt = 1.0 / 60.0;
+        let mut sfx_fires = 0u32;
+        ctrl.handle_combat_inputs(true, true, true, false, dt);
+        if ctrl.pending_sfx.take() == Some(SE_HYPER_SPRAY_SHOT) {
+            sfx_fires += 1;
+        }
+        for _ in 0..90 {
+            // 1.5 seconds of continuous held spray
+            ctrl.handle_combat_inputs(true, false, true, false, dt);
+            if ctrl.pending_sfx.take() == Some(SE_HYPER_SPRAY_SHOT) {
+                sfx_fires += 1;
+            }
+        }
+        assert_eq!(
+            sfx_fires, 1,
+            "continuous 1.5s Hyper Spray burst must emit 0x2b27 ONCE, not repeat every 0.7s"
+        );
+
+        // Release spray until back in Ready (clears `hyper_spray_sfx_played`), then start new burst
+        for _ in 0..60 {
+            ctrl.handle_combat_inputs(true, false, false, false, dt);
+        }
+        assert_eq!(ctrl.mode, CombatMode::Ready);
+        assert!(!ctrl.hyper_spray_sfx_played);
+        ctrl.handle_combat_inputs(true, true, true, false, dt);
+        assert_eq!(ctrl.pending_sfx.take(), Some(SE_HYPER_SPRAY_SHOT));
+    }
 }

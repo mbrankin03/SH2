@@ -173,6 +173,7 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
     let mut combat_arena = sh2_core::combat::CombatArena::new();
     // Only pre-equip the Wooden Plank inside the CombatArena test room; Campaign starts unarmed.
     combat_arena.player.weapon = if initial_room == TestRoomKind::CombatArena {
+        combat_arena.player.hyper_spray_color = sh2_core::combat::HyperSprayColor::Green;
         sh2_core::combat::WeaponGrip::WoodenPlank
     } else {
         sh2_core::combat::WeaponGrip::None

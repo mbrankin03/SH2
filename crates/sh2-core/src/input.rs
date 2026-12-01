@@ -248,6 +248,9 @@ pub struct InputManager {
     host_gamepad: GamepadSnapshot,
     host_r2_pressure: f32,
     gamepad_ready: bool,
+    /// Forces `state.is_running = false` across both keyboard and gamepad inputs
+    /// (e.g. `SLUS_202.28` `Chacter/m3_play.c:554-559`: `DAT_003c8408 == 8` Great Knife disables running).
+    run_disabled: bool,
 }
 
 impl InputManager {
@@ -278,6 +281,16 @@ impl InputManager {
             host_gamepad: GamepadSnapshot::default(),
             host_r2_pressure: 0.0,
             gamepad_ready: false,
+            run_disabled: false,
+        }
+    }
+
+    /// Enables or disables running across both keyboard and gamepad inputs
+    /// (`SLUS_202.28` `Chacter/m3_play.c:554-559`: Great Knife `DAT_003c8408 == 8` forces `DAT_003c820d = 0`).
+    pub fn set_run_disabled(&mut self, disabled: bool) {
+        self.run_disabled = disabled;
+        if disabled {
+            self.state.is_running = false;
         }
     }
 
@@ -502,14 +515,16 @@ impl InputManager {
             self.state.left_stick_y = (pad_ly + self.host_move[1]).clamp(-1.0, 1.0);
             self.state.right_stick_x = (pad_rx + self.host_look[0]).clamp(-1.0, 1.0);
             self.state.right_stick_y = (pad_ry + self.host_look[1]).clamp(-1.0, 1.0);
-            self.state.is_running = pad_running || self.host_run;
+            self.state.is_running = !self.run_disabled && (pad_running || self.host_run);
             self.state.ready_weapon_pressed = self.gamepad_ready || self.host_ready;
         } else if has_gamepad_axes {
             self.state.left_stick_x = pad_lx;
             self.state.left_stick_y = pad_ly;
             self.state.right_stick_x = pad_rx;
             self.state.right_stick_y = pad_ry;
-            self.state.is_running = pad_running;
+            self.state.is_running = !self.run_disabled && pad_running;
+        } else if self.run_disabled {
+            self.state.is_running = false;
         }
     }
 }
@@ -691,6 +706,27 @@ mod tests {
         assert_eq!(
             mgr.take_combat_edge_triggers(),
             CombatEdgeTriggers::default()
+        );
+    }
+
+    #[test]
+    fn test_run_disabled_blocks_keyboard_and_gamepad_running() {
+        let mut mgr = InputManager::new(ControllerConfig::default());
+        mgr.set_run_disabled(true);
+        mgr.set_host_keyboard_state(0.0, 1.0, 0.0, 0.0, true, false);
+        mgr.set_host_gamepad_state(GamepadSnapshot {
+            connected: true,
+            raw_left_stick_y: 0.95,
+            ..Default::default()
+        });
+        mgr.update();
+        assert!(!mgr.state.is_running, "run_disabled must block running");
+
+        mgr.set_run_disabled(false);
+        mgr.update();
+        assert!(
+            mgr.state.is_running,
+            "clearing run_disabled must restore running"
         );
     }
 }

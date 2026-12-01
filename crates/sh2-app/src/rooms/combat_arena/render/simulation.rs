@@ -494,8 +494,8 @@ fn sync_combat_player_animation_and_sfx(state: &mut AppState, triggered_sfx: &[u
     let mut residual = Vec::new();
     drain_tick_combat_sfx(&mut state.combat_arena, &mut residual);
     for &sfx_id in triggered_sfx.iter().chain(residual.iter()) {
-        if let (Some(eng), Some(bank)) = (state.audio_engine.as_mut(), state.audio_bank.as_ref()) {
-            let _ = bank.play_se_id(eng, sfx_id, 0.95);
+        if let (Some(eng), Some(bank)) = (state.audio_engine.as_mut(), state.audio_bank.as_mut()) {
+            let _ = bank.play_se_id_mut(eng, sfx_id, 0.95);
         }
         tracing::info!("[Combat SFX] Triggered sound effect ID: {}", sfx_id);
     }

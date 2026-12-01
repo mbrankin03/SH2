@@ -238,15 +238,6 @@ pub(crate) fn apply_inventory_action(state: &mut AppState, action: InventoryActi
                     state.upper_body_split_active = false;
                     state.combat_arena.prev_blade_tip = None;
                     state.combat_arena.attack_hit_registered = false;
-                    state
-                        .ingame_menus
-                        .inventory
-                        .show_toast(format!("Equipped {:?}.", grip));
-                } else {
-                    state
-                        .ingame_menus
-                        .inventory
-                        .show_toast("Cannot change weapon right now.");
                 }
             }
         }
@@ -260,15 +251,6 @@ pub(crate) fn apply_inventory_action(state: &mut AppState, action: InventoryActi
                 state.upper_body_split_active = false;
                 state.combat_arena.prev_blade_tip = None;
                 state.combat_arena.attack_hit_registered = false;
-                state
-                    .ingame_menus
-                    .inventory
-                    .show_toast("Unequipped weapon.");
-            } else {
-                state
-                    .ingame_menus
-                    .inventory
-                    .show_toast("Cannot change weapon right now.");
             }
         }
         InventoryAction::ReloadFirearm {

@@ -68,34 +68,29 @@ impl CampaignNpcAssetCache {
 
         let mut loaded_any = false;
         for npc in &self.active_npcs {
-            match self.assets.entry((npc.kind, npc.anm_rel_path)) {
-                std::collections::hash_map::Entry::Occupied(mut occ) => {
-                    if let Some(asset) = occ.get_mut() {
-                        asset.reload_textures_for_quality(ctx, quality);
-                    }
-                }
-                std::collections::hash_map::Entry::Vacant(vac) => {
-                    let loaded = load_character_asset(
-                        ctx,
+            if let std::collections::hash_map::Entry::Vacant(vac) =
+                self.assets.entry((npc.kind, npc.anm_rel_path))
+            {
+                let loaded = load_character_asset(
+                    ctx,
+                    npc.kind.display_name(),
+                    &[npc.kind.mdl_rel_path()],
+                    &[npc.anm_rel_path],
+                    quality,
+                );
+                if loaded.is_some() {
+                    loaded_any = true;
+                    tracing::info!(
+                        "[Campaign NPC] Loaded {} ({} + {}) at {:?} yaw={:.3} anim={:#06x}",
                         npc.kind.display_name(),
-                        &[npc.kind.mdl_rel_path()],
-                        &[npc.anm_rel_path],
-                        quality,
+                        npc.kind.mdl_rel_path(),
+                        npc.anm_rel_path,
+                        npc.position_mm,
+                        npc.yaw_rad,
+                        npc.anim_id,
                     );
-                    if loaded.is_some() {
-                        loaded_any = true;
-                        tracing::info!(
-                            "[Campaign NPC] Loaded {} ({} + {}) at {:?} yaw={:.3} anim={:#06x}",
-                            npc.kind.display_name(),
-                            npc.kind.mdl_rel_path(),
-                            npc.anm_rel_path,
-                            npc.position_mm,
-                            npc.yaw_rad,
-                            npc.anim_id,
-                        );
-                    }
-                    vac.insert(loaded);
                 }
+                vac.insert(loaded);
             }
         }
         loaded_any

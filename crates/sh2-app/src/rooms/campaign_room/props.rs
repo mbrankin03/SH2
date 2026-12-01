@@ -65,33 +65,26 @@ impl CampaignStagePropCache {
         let mut loaded_any = false;
         for prop in &self.active_props {
             let key = (prop.kind, prop.instance_id);
-            match self.assets.entry(key) {
-                std::collections::hash_map::Entry::Occupied(mut occ) => {
-                    if let Some(asset) = occ.get_mut() {
-                        asset.reload_textures_for_quality(ctx, quality);
-                    }
-                }
-                std::collections::hash_map::Entry::Vacant(vac) => {
-                    let loaded = load_character_asset(
-                        ctx,
+            if let std::collections::hash_map::Entry::Vacant(vac) = self.assets.entry(key) {
+                let loaded = load_character_asset(
+                    ctx,
+                    prop.mdl_rel_path,
+                    &[prop.mdl_rel_path],
+                    &[],
+                    quality,
+                );
+                if loaded.is_some() {
+                    loaded_any = true;
+                    tracing::info!(
+                        "[Campaign Prop] Loaded kind={:#06x} id={} ({}) at {:?} rot={:?}",
+                        prop.kind,
+                        prop.instance_id,
                         prop.mdl_rel_path,
-                        &[prop.mdl_rel_path],
-                        &[],
-                        quality,
+                        prop.position_mm,
+                        prop.rotation_rad,
                     );
-                    if loaded.is_some() {
-                        loaded_any = true;
-                        tracing::info!(
-                            "[Campaign Prop] Loaded kind={:#06x} id={} ({}) at {:?} rot={:?}",
-                            prop.kind,
-                            prop.instance_id,
-                            prop.mdl_rel_path,
-                            prop.position_mm,
-                            prop.rotation_rad,
-                        );
-                    }
-                    vac.insert(loaded);
                 }
+                vac.insert(loaded);
             }
         }
         loaded_any

@@ -20,7 +20,8 @@ pub(crate) use cutscene::{
 pub(crate) use fmv::{finalize_fmv_open, spawn_fmv_open, PendingFmvOpen};
 pub(crate) use room::{apply_prepared_room_load, spawn_room_load, PendingRoomLoad};
 pub(crate) use texture_reload::{
-    apply_prepared_texture_reload, spawn_texture_reload, PendingTextureReload,
+    spawn_texture_reload, step_prepared_texture_reload_upload, PendingTextureReload,
+    PreparedTextureReload,
 };
 
 /// Coordinates all in-flight background asset preparation jobs owned by [`crate::state::AppState`].
@@ -33,8 +34,10 @@ pub(crate) struct AsyncLoadCoordinator {
     pub pending_cutscene: Option<PendingDramaDemoLoad>,
     /// In-flight FMV `ffprobe`/`ffmpeg` cold-start & frame-0 decode (`Bug #2`).
     pub pending_fmv: Option<PendingFmvOpen>,
-    /// In-flight Options texture-quality reload (`Bug #24`).
+    /// In-flight Options texture-quality CPU reload (`Bug #24`).
     pub pending_texture_reload: Option<PendingTextureReload>,
+    /// Completed CPU-prepared texture reload awaiting frame-budgeted incremental GPU upload (`SH2-219`).
+    pub pending_texture_upload: Option<PreparedTextureReload>,
 }
 
 impl AsyncLoadCoordinator {
@@ -66,6 +69,7 @@ impl AsyncLoadCoordinator {
         self.pending_cutscene = None;
         self.pending_fmv = None;
         self.pending_texture_reload = None;
+        self.pending_texture_upload = None;
     }
 }
 

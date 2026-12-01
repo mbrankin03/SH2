@@ -767,8 +767,9 @@ impl RoomController for CampaignRoomController {
             None => (false, false),
         };
 
-        // Drain completed background outdoor `.map` + `.cld` tile loads (`SH2-183`).
-        const MAX_OUTDOOR_UPLOADS_PER_FRAME: usize = 2;
+        // Drain completed background outdoor `.map` + `.cld` tile loads (`SH2-183`, `SH2-219`).
+        // Limit to 1 tile upload per frame so 4K tile swaps never spike frame time.
+        const MAX_OUTDOOR_UPLOADS_PER_FRAME: usize = 1;
         let uploaded_blocks = state
             .outdoor_tile_pool
             .poll_uploads(&state.render_ctx, MAX_OUTDOOR_UPLOADS_PER_FRAME);

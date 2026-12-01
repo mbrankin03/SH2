@@ -304,77 +304,112 @@ pub(crate) fn spawn_texture_reload(
     }
 }
 
-/// Applies a completed [`PreparedTextureReload`] to [`AppState`] on the main thread, verifying
-/// snapshot identity before mutating room or cutscene GPU assets so stale completions from
-/// superseded transitions cannot overwrite newly loaded rooms/cutscenes (`SH2-219`).
-pub(crate) fn apply_prepared_texture_reload(state: &mut AppState, prepared: PreparedTextureReload) {
+/// Incrementally uploads at most ONE prepared asset group per frame (`indoor_map`, `character`,
+/// `maria`, 1 NPC, 1 prop, 1 enemy, 1 cutscene actor, or `drama_stage_map`) so switching to 4K
+/// textures never causes a single-frame GPU upload hitch (`SH2-219`, Bug #24).
+///
+/// Returns `true` when all prepared textures have been uploaded and `state.loaded_texture_quality`
+/// has been updated.
+pub(crate) fn step_prepared_texture_reload_upload(
+    state: &mut AppState,
+    prepared: &mut PreparedTextureReload,
+) -> bool {
     let quality = prepared.quality;
 
-    let map_still_matches = state.active_map_source == prepared.expected_map_source
-        && match state.active_map_source {
-            ActiveMapSource::Campaign => {
-                state
-                    .campaign_loaded_room
-                    .as_ref()
-                    .map(|(m, _)| m.room_id.as_str())
-                    == prepared.expected_campaign_room_id.as_deref()
-            }
-            _ => true,
-        };
-    if map_still_matches {
-        if let Some(prep_map) = prepared.indoor_map {
+    if let Some(prep_map) = prepared.indoor_map.take() {
+        let map_still_matches = state.active_map_source == prepared.expected_map_source
+            && match state.active_map_source {
+                ActiveMapSource::Campaign => {
+                    state
+                        .campaign_loaded_room
+                        .as_ref()
+                        .map(|(m, _)| m.room_id.as_str())
+                        == prepared.expected_campaign_room_id.as_deref()
+                }
+                _ => true,
+            };
+        if map_still_matches {
             let assets = prep_map.upload_to_gpu(&state.render_ctx);
             state.gpu_map = assets.gpu_map;
             state.map_texture_bind_groups = assets.texture_bind_groups;
             if let Some((_, ref mut loaded_q)) = state.campaign_loaded_room {
                 *loaded_q = quality;
             }
+            return false;
         }
     }
 
-    if let (Some(ref mut asset), Some(slots)) = (&mut state.character, prepared.character) {
-        asset.apply_prepared_textures(&state.render_ctx, quality, &slots);
+    if let Some(slots) = prepared.character.take() {
+        if let Some(ref mut asset) = state.character {
+            asset.apply_prepared_textures(&state.render_ctx, quality, &slots);
+            return false;
+        }
     }
-    if let (Some(ref mut asset), Some(slots)) = (&mut state.maria, prepared.maria) {
-        asset.apply_prepared_textures(&state.render_ctx, quality, &slots);
+
+    if let Some(slots) = prepared.maria.take() {
+        if let Some(ref mut asset) = state.maria {
+            asset.apply_prepared_textures(&state.render_ctx, quality, &slots);
+            return false;
+        }
     }
-    for (key, slots) in prepared.npcs {
+
+    if let Some((key, slots)) = prepared.npcs.pop() {
         state
             .campaign_npcs
             .apply_prepared_texture_reload(&state.render_ctx, key, quality, &slots);
+        return false;
     }
-    for (key, slots) in prepared.props {
+
+    if let Some((key, slots)) = prepared.props.pop() {
         state.campaign_stage_props.apply_prepared_texture_reload(
             &state.render_ctx,
             key,
             quality,
             &slots,
         );
+        return false;
     }
-    for (slot, slots) in prepared.enemies {
+
+    if let Some((slot, slots)) = prepared.enemies.pop() {
         state
             .enemy_assets
             .apply_prepared_texture_reload(&state.render_ctx, slot, quality, &slots);
+        return false;
     }
-    if let Some(ref mut session) = state.drama_demo_session {
-        if Some(session.catalog_index) == prepared.expected_drama_catalog_index {
-            for (idx, slots) in prepared.drama_actors {
+
+    if let Some((idx, slots)) = prepared.drama_actors.pop() {
+        if let Some(ref mut session) = state.drama_demo_session {
+            if Some(session.catalog_index) == prepared.expected_drama_catalog_index {
                 if let Some(Some(actor)) = session.actor_assets.get_mut(idx) {
                     actor.apply_prepared_textures(&state.render_ctx, quality, &slots);
+                    return false;
                 }
             }
-            if let Some(prep_map) = prepared.drama_stage_map {
+        }
+    }
+
+    if let Some(prep_map) = prepared.drama_stage_map.take() {
+        if let Some(ref mut session) = state.drama_demo_session {
+            if Some(session.catalog_index) == prepared.expected_drama_catalog_index {
                 let assets = prep_map.upload_to_gpu(&state.render_ctx);
                 session.stage_gpu_map = Some(assets.gpu_map);
                 session.stage_texture_bind_groups = Some(assets.texture_bind_groups);
+                session.loaded_quality = quality;
+                return false;
             }
+        }
+    }
+
+    if let Some(ref mut session) = state.drama_demo_session {
+        if Some(session.catalog_index) == prepared.expected_drama_catalog_index {
             session.loaded_quality = quality;
         }
     }
 
     state.loaded_texture_quality = quality;
     tracing::info!(
-        "[Options] Completed async texture quality reload (tier={:?})",
+        "[Options] Completed incremental async texture quality reload (tier={:?})",
         quality
     );
+    true
 }

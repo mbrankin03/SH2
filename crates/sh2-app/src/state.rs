@@ -785,6 +785,12 @@ impl AppState {
             .pending_texture_reload
             .as_ref()
             .map(|p| p.quality)
+            .or_else(|| {
+                self.async_loader
+                    .pending_texture_upload
+                    .as_ref()
+                    .map(|p| p.quality)
+            })
             .unwrap_or(self.loaded_texture_quality)
     }
 
@@ -795,6 +801,7 @@ impl AppState {
         if self.target_texture_quality() == quality {
             return;
         }
+        self.async_loader.pending_texture_upload = None;
         let gen = self.async_loader.next_generation();
         let pending = crate::async_loader::spawn_texture_reload(self, gen, quality);
         self.async_loader.pending_texture_reload = Some(pending);
@@ -897,10 +904,10 @@ impl AppState {
             match pending.rx.try_recv() {
                 Ok(prepared) => {
                     tracing::debug!(
-                        "[AsyncLoader] Applying texture reload gen={}",
+                        "[AsyncLoader] Queuing incremental texture upload gen={}",
                         pending.generation
                     );
-                    crate::async_loader::apply_prepared_texture_reload(self, prepared);
+                    self.async_loader.pending_texture_upload = Some(prepared);
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty) => {
                     self.async_loader.pending_texture_reload = Some(pending);
@@ -911,6 +918,14 @@ impl AppState {
                         pending.generation
                     );
                 }
+            }
+        }
+
+        if let Some(mut prepared) = self.async_loader.pending_texture_upload.take() {
+            let done =
+                crate::async_loader::step_prepared_texture_reload_upload(self, &mut prepared);
+            if !done {
+                self.async_loader.pending_texture_upload = Some(prepared);
             }
         }
     }

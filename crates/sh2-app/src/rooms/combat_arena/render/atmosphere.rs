@@ -144,10 +144,12 @@ pub(crate) fn update_atmosphere_fog_uniforms(
     let mut fog_dt = (det_fog_time - state.last_fog_time).clamp(0.0, 0.1);
     state.last_fog_time = det_fog_time;
 
-    // In `SLUS_202.28` `fogMain` (`0x0016cb40`), outdoor fog continues drifting during locked
-    // stage event programs (e.g. Stage 5 `cb05` `ev_prog[3]` where `allow_gameplay_sim == false`
-    // pauses `sim_core.tick_counter`), freezing only when an explicit Pause/Inventory/Map/Memo
-    // menu is open (`SH2-227`).
+    // In `SLUS_202.28` `sh2gfw_fogtest_calcmain` (`0x0016e760`, `Fog/sh2gfw_fogtest_main.c:71-72`)
+    // -> `fogMoveParticle` (`0x0016a540`, `Fog/fog.c`) / `fogMoveParticle2` (`0x00274f30`,
+    // `Fog/fog_blow.c`), outdoor fog continues drifting during locked stage event programs (e.g.
+    // Stage 5 `cb05` `ev_prog[3]` where `allow_gameplay_sim == false` pauses
+    // `sim_core.tick_counter`), freezing only when an explicit Pause/Inventory/Map/Memo menu is
+    // open (`SH2-227`).
     let menu_paused = state.menu_ctrl.pause_menu.is_open
         || state.ingame_menus.is_any_open()
         || matches!(

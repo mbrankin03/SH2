@@ -115,7 +115,7 @@ pub const fn map_batch_render_state(
             // On `Depth32Float`, `1` ULP at `z ~ 1.0` is `2^-24` (~`5.96e-8`), far finer than
             // D3D8 `D24S8` ZBIAS steps; `constant: -32` (`-1.91e-6` NDC Z) clears coplanar
             // `f32` wall/poster ULP jitter in `ca23`/`ca25` (both PS2 Rail and FPS `near=8 mm`)
-            // while staying >20x smaller than the `5 mm` `ca25` newspaper-to-shadow gap (`SH2-223`).
+            // while staying strictly below the `38`-ULP `5 mm` `ca25` newspaper-to-shadow gap (`SH2-223`).
             depth_bias: wgpu::DepthBiasState {
                 constant: -32,
                 slope_scale: 0.0,

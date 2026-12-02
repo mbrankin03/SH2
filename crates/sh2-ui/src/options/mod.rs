@@ -677,7 +677,15 @@ mod tests {
         menu.navigate_vertical(1); // Advanced Options
         assert!(menu.enter_submenu());
         assert_eq!(menu.active_tab, OptionsTab::Video);
-        assert_eq!(menu.item_count(), 23);
+        assert_eq!(menu.item_count(), 24);
+
+        // Verify Forward Fog Drift toggle (index 23, `SH2-229`: default OFF for strict 1:1 PS2)
+        menu.selected_index = 23;
+        assert!(!menu.draft_config.video.enable_forward_fog_parallax);
+        menu.adjust_value(1);
+        assert!(menu.draft_config.video.enable_forward_fog_parallax);
+        menu.adjust_value(-1);
+        assert!(!menu.draft_config.video.enable_forward_fog_parallax);
 
         // Verify Water Quality 3-tier selector (index 21, `SH2-104`) and Rain Particles toggle (index 22, `SH2-119`)
         menu.selected_index = 21;

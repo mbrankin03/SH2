@@ -26,6 +26,12 @@ pub const PS2_DEFAULT_FOG_WIND_VEC: Vec3 = Vec3::new(PS2_FOG_WIND_DEFAULT_SPEED,
 /// Default PS2 `fogSetColor` alpha byte (`0x80` = `128`) set by `fogInit` (`SLUS_202.28` `0x001687d0`).
 pub const PS2_FOG_DEFAULT_COLOR_ALPHA_U8: u8 = 0x80;
 
+/// Default PS2/PC projection focal length passed to `fogSetProjection(_VbScreenInfo)`
+/// (`SLUS_202.28` `0x0016c530`, `Fog/sh2gfw_fogtest_main.c:53`, `_DAT_00581514`;
+/// `sh2pc.exe` `FUN_004875f0(DAT_01f80fc0)` `0x004875f0`, `sh2pc_00480000.c:5560-5562`, `_DAT_01f7a684`).
+/// Used as the exact divisor in `0.1 / projection` inside `fog_view_screen_fog` (`0x0016c1c0`).
+pub const PS2_FOG_DEFAULT_PROJECTION: f32 = 512.0;
+
 /// 1:1 screen-space fog UV accumulator (`_DAT_00581500`, `_DAT_00581504` in `Fog/fog.c`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ScreenFogState {
@@ -72,14 +78,35 @@ pub struct ScreenFogStepInput {
 }
 
 impl ScreenFogState {
-    /// Steps one frame of `fog_view_screen_fog` (`0x0016c1c0`).
+    /// Steps one frame of strict 1:1 `fog_view_screen_fog` (`0x0016c1c0` / `FUN_00487210`).
     pub fn step(&mut self, input: &ScreenFogStepInput) -> ScreenFogEvaluation {
+        self.step_with_options(input, false)
+    }
+
+    /// Steps one frame of `fog_view_screen_fog` (`0x0016c1c0` / `FUN_00487210`), with an optional
+    /// `forward_z_parallax` native enhancement (`VideoOptions::enable_forward_fog_parallax`,
+    /// default `false` for strict 1:1 PS2).
+    ///
+    /// - Strict 1:1 PS2 (`forward_z_parallax == false`): couples only `view_delta.xy`
+    ///   (`u -= view_delta.x * 0.25`, `v -= view_delta.y * 0.25`, `Fog/fog.c:2691-2692`).
+    /// - Opt-in `forward_z_parallax == true`: adds subtle forward-motion `view_delta.z` mist drift
+    ///   (`u += view_delta.z * 0.125`, `v -= view_delta.z * 0.0625`) so walking straight forward
+    ///   never leaves the 2D screen-fog layer static (`SH2-229`).
+    pub fn step_with_options(
+        &mut self,
+        input: &ScreenFogStepInput,
+        forward_z_parallax: bool,
+    ) -> ScreenFogEvaluation {
         let cam_term = input.cam_delta * (SCREEN_FOG_CAM_SCALE / input.area_size.max(1.0));
         let wind_term = input.wind_vec * (input.dt_scale * SCREEN_FOG_WIND_SCALE);
         let view_delta = input.world_view_rot * (cam_term + wind_term);
 
         self.u -= view_delta.x * SCREEN_FOG_UV_SCROLL_SCALE;
         self.v -= view_delta.y * SCREEN_FOG_UV_SCROLL_SCALE;
+        if forward_z_parallax {
+            self.u += view_delta.z * (SCREEN_FOG_UV_SCROLL_SCALE * 0.5);
+            self.v -= view_delta.z * (SCREEN_FOG_UV_SCROLL_SCALE * 0.25);
+        }
         // Wrap to [0.0, 1.0) matching `x - floor(x)` in `0x0016c1c0` lines 2693-2694
         self.u = self.u.rem_euclid(1.0);
         self.v = self.v.rem_euclid(1.0);
@@ -208,11 +235,11 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let screen_uv_window = fog.screen_fog_uv.xy + (in.uv - vec2<f32>(0.5)) * (half_span * 2.0);
     let screen_fog_texel = textureSampleLevel(fog_noise_tex, fog_noise_sampler, screen_uv_window, 0.0).r;
     let screen_fog_rgb = vec3<f32>(screen_fog_texel);
-    let screen_blend = select(
-        clamp(screen_fog_alpha * screen_fog_texel, 0.0, 1.0),
-        clamp(screen_fog_alpha, 0.0, 1.0),
-        is_classic_ps2,
-    );
+    // Exact `sh2pc.exe` `FUN_00486fc0` (`0x00486fc0`, `sh2pc_00480000.c:4288-4290`,
+    // `D3DTSS_ALPHAOP = D3DTOP_MODULATE(TEXTURE, DIFFUSE)`) & PS2 GS CLUT alpha modulation
+    // (`fog_set_defpacket` `0x00168880`): modulate vertex alpha by `fog.tex` texel so the
+    // fullscreen mist quad never renders as a flat opaque 2D screen sheet (`SH2-229`).
+    let screen_blend = clamp(screen_fog_alpha * screen_fog_texel, 0.0, 1.0);
     return vec4<f32>(screen_fog_rgb, screen_blend);
 }
 "#;
@@ -349,5 +376,30 @@ mod tests {
             st.u
         );
         assert!((st.v - 0.5).abs() < 1e-6);
+    }
+
+    #[test]
+    fn test_screen_fog_strict_ps2_vs_forward_z_parallax_option() {
+        // Pure forward camera motion (`view_delta = (0, 0, -50)` with `prev_cam - curr_cam`):
+        // - Strict 1:1 PS2 (`forward_z_parallax = false`) keeps `u`/`v` unchanged when wind == 0.
+        // - Opt-in `forward_z_parallax = true` drifts `u`/`v` smoothly with forward motion.
+        let input = ScreenFogStepInput {
+            cam_delta: Vec3::new(0.0, 0.0, -50.0),
+            area_size: PS2_FOG_DEFAULT_PROJECTION,
+            wind_vec: Vec3::ZERO,
+            dt_scale: 1.0,
+            world_view_rot: Mat3::IDENTITY,
+            fog_color_a: PS2_FOG_DEFAULT_COLOR_ALPHA_U8,
+            fog_alpha_param: 0x10,
+        };
+        let mut ps2 = ScreenFogState { u: 0.5, v: 0.5 };
+        ps2.step_with_options(&input, false);
+        assert!((ps2.u - 0.5).abs() < 1e-6);
+        assert!((ps2.v - 0.5).abs() < 1e-6);
+
+        let mut enhanced = ScreenFogState { u: 0.5, v: 0.5 };
+        enhanced.step_with_options(&input, true);
+        assert!((enhanced.u - 0.5).abs() > 1e-4);
+        assert!((enhanced.v - 0.5).abs() > 1e-4);
     }
 }

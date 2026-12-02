@@ -326,7 +326,13 @@ pub(crate) fn update_atmosphere_fog_uniforms(
         } else if cam_dist > sh2_core::fog::PS2_DEFAULT_FOG_VOLUME_HALF_EXTENT_MM {
             let projected = cam_eye
                 + (cam_to_player / cam_dist) * sh2_core::fog::PS2_DEFAULT_FOG_VOLUME_HALF_EXTENT_MM;
-            [projected.x, projected.y, projected.z]
+            // Exact `fogSetLocalPosV` (`0x0016c6d0`, `Fog/fog.c:2980-2982`): when `subdiv != 0` and
+            // `!floor_follow` (e.g. `cbGB.fcl` `env[0]` `y_fix = -100 mm`, `subdiv = 1`), pin
+            // `anchor_y` to `y_fix` so the bottom slab edge stays flush with `floor_y` and receives
+            // the full 300 mm floor fade instead of floating mid-air and creating a sharp horizontal
+            // cutoff band (`cb64`, `SH2-229`).
+            let anchor_y = fixed_y_mm.unwrap_or(projected.y);
+            [projected.x, anchor_y, projected.z]
         } else {
             let anchor_y = fixed_y_mm.unwrap_or(player_pos.y);
             [player_pos.x, anchor_y, player_pos.z]
@@ -378,17 +384,27 @@ pub(crate) fn update_atmosphere_fog_uniforms(
     let vol_drift = state.fog_particles.volumetric_wind_drift();
     effective_fog.wind_vec = [vol_drift[0], vol_drift[1], 0.0, 1.0];
 
-    let cam_delta = cam_eye - state.last_screen_fog_cam;
+    // Exact 1:1 `fog_view_screen_fog` (`SLUS_202.28` `0x0016c1c0`, `Fog/fog.c:2638,2666-2671`;
+    // `sh2pc.exe` `FUN_00487210` `0x00487210`, `sh2pc_00480000.c:4334-4336`):
+    // - displacement is `prev_cam - curr_cam` (clamped on large camera-cut teleports > 5000 mm),
+    // - divisor is `_DAT_00581514` (`fogSetProjection(_VbScreenInfo)` `0x0016c530` ≈ `512.0`),
+    //   NOT `FogEnv.area` (`_DAT_00581508`), restoring 1:1 camera-coupled mist parallax (`SH2-229`).
+    let raw_prev_minus_curr = state.last_screen_fog_cam - cam_eye;
+    let cam_delta = if raw_prev_minus_curr.length_squared() > 5_000.0 * 5_000.0 {
+        glam::Vec3::ZERO
+    } else {
+        raw_prev_minus_curr
+    };
     state.last_screen_fog_cam = cam_eye;
+    let _ = active_area_mm;
     if effective_fog.layer2_params[3] > 0.5 && effective_fog.density > 0.0 {
         let fog_color_a = (effective_fog.fog_color[3] * f32::from(PS2_FOG_DEFAULT_COLOR_ALPHA_U8))
             .round()
             .clamp(0.0, 255.0) as u8;
-        let screen_eval = state
-            .screen_fog_state
-            .step(&sh2_renderer::fog::ScreenFogStepInput {
+        let screen_eval = state.screen_fog_state.step_with_options(
+            &sh2_renderer::fog::ScreenFogStepInput {
                 cam_delta,
-                area_size: active_area_mm,
+                area_size: sh2_renderer::fog::PS2_FOG_DEFAULT_PROJECTION,
                 wind_vec: glam::Vec3::from_array(live_wind),
                 // Exact `fog_view_screen_fog` (`0x0016c1c0`): unscaled `dt_scale = fog_dt * 60.0`
                 // (`FogSpeedFix` ONLY modifies `fog_part_grid` repulsion, NEVER screen fog!).
@@ -396,7 +412,9 @@ pub(crate) fn update_atmosphere_fog_uniforms(
                 world_view_rot: glam::Mat3::from_mat4(view_mat),
                 fog_color_a,
                 fog_alpha_param: active_alpha_u8,
-            });
+            },
+            video.enable_forward_fog_parallax,
+        );
         effective_fog.screen_fog_uv = state.screen_fog_state.to_gpu_vec4(&screen_eval);
     } else {
         effective_fog.screen_fog_uv[3] = 0.0;

@@ -13,8 +13,8 @@ use std::path::Path;
 
 use sh2_assets::{parse_cam, parse_cld, parse_map, AssetPathResolver, CldFile};
 use sh2_core::campaign::{
-    collect_stage_key_items, resolve_canonical_stage_entry_pose, resolve_stage_manifest,
-    CampaignOrchestrator, CampaignTickInput,
+    collect_stage_key_items, resolve_canonical_stage_entry_pose, resolve_room_id_for_stage_pos,
+    resolve_stage_manifest, CampaignOrchestrator, CampaignTickInput,
 };
 use sh2_core::config::OutdoorStreamingMode;
 use sh2_core::simulation::SimulationCore;
@@ -87,7 +87,8 @@ pub fn run_all_58_stages_smoke_sweep(out_dir: &Path) -> Result<StageSweepSummary
 
     for stage_id in 1..=58u16 {
         let (spawn_pos, spawn_yaw) = resolve_canonical_stage_entry_pose(stage_id);
-        let manifest = resolve_stage_manifest(stage_id, None, false, false);
+        let resolved_room = resolve_room_id_for_stage_pos(stage_id, spawn_pos);
+        let manifest = resolve_stage_manifest(stage_id, resolved_room.as_deref(), false, false);
         let key_items = collect_stage_key_items(stage_id);
         let mut notes = Vec::new();
 

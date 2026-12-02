@@ -2,7 +2,9 @@
 
 use glam::Vec3;
 
-use sh2_core::campaign::{collect_stage_key_items, resolve_canonical_stage_entry_pose};
+use sh2_core::campaign::{
+    collect_stage_key_items, resolve_canonical_stage_entry_pose, resolve_room_id_for_stage_pos,
+};
 use sh2_core::room_loader::stage_room_descriptor;
 use sh2_core::scenario::ScenarioKind;
 use sh2_debug::{
@@ -236,6 +238,7 @@ pub(crate) fn warp_to_stage_raw(
 ) {
     let stage_id = stage_id.clamp(1, 58);
     let room_id = room_override
+        .or_else(|| resolve_room_id_for_stage_pos(stage_id, pos))
         .or_else(|| stage_room_descriptor(stage_id).map(|d| d.default_room_id.to_string()))
         .unwrap_or_else(|| "er01".to_string());
 

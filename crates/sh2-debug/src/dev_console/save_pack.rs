@@ -6,7 +6,8 @@
 use std::path::Path;
 
 use sh2_core::campaign::{
-    CampaignSaveSnapshot, SaveSlotKind, SaveSlotRepository, SAVE_FORMAT_VERSION,
+    resolve_room_id_for_stage_pos, CampaignSaveSnapshot, SaveSlotKind, SaveSlotRepository,
+    SAVE_FORMAT_VERSION,
 };
 use sh2_core::config::{ActionDifficulty, RiddleDifficulty};
 use sh2_core::events::EventFlags;
@@ -31,6 +32,7 @@ pub fn generate_checkpoint_save_pack(save_dir: &Path) -> Result<usize, String> {
         let room_id = cp
             .room_override
             .map(str::to_string)
+            .or_else(|| resolve_room_id_for_stage_pos(cp.stage_id, pos))
             .or_else(|| stage_room_descriptor(cp.stage_id).map(|d| d.default_room_id.to_string()))
             .unwrap_or_else(|| "er01".to_string());
         let mut flags = EventFlags::new();

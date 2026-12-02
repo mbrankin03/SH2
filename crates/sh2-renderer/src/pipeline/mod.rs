@@ -160,8 +160,16 @@ pub struct GeometryPipeline {
     pub water_reflected_pipeline: wgpu::RenderPipeline,
     /// Coplanar decal pipeline (`ALPHA_BLENDING`, `depth_write_enabled: true`, constant negative depth bias).
     pub decal_pipeline: wgpu::RenderPipeline,
+    /// Post-depth-fog coplanar decal / chain-link fence pipeline (`fs_transparent_fogged`, `Decal`
+    /// depth bias `-32`) drawn onto `fog_color_view` after `FogComputePipeline` so semi-transparent
+    /// `BatchGroup::Decal` fences (`cb64` `batch[8]/[11]`) and foliage composite over already-fogged
+    /// opaque backgrounds (`SH2-229`).
+    pub decal_fogged_pipeline: wgpu::RenderPipeline,
     /// Semi-transparent glass/water/foliage/road-seam pipeline (`ALPHA_BLENDING`, `depth_write_enabled: true`).
     pub transparent_pipeline: wgpu::RenderPipeline,
+    /// Post-depth-fog semi-transparent pipeline (`fs_transparent_fogged`) drawn onto `fog_color_view`
+    /// after `FogComputePipeline` so background geometry behind fences/foliage is already fogged (`SH2-229`).
+    pub transparent_fogged_pipeline: wgpu::RenderPipeline,
     pub bind_group_layout: wgpu::BindGroupLayout,
     pub texture_bind_group_layout: wgpu::BindGroupLayout,
 }
@@ -424,6 +432,39 @@ impl GeometryPipeline {
             cache: None,
         });
 
+        let decal_fogged_pipeline =
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("Geometry Coplanar Decal Post-Fog Render Pipeline"),
+                layout: Some(&pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vs_main"),
+                    buffers: &vertex_buffer_layout,
+                    compilation_options: Default::default(),
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some("fs_transparent_fogged"),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: color_format,
+                        blend: Some(blend_for(decal_state)),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                    compilation_options: Default::default(),
+                }),
+                primitive: primitive_for(decal_state),
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: depth_format,
+                    depth_write_enabled: decal_state.depth_write_enabled,
+                    depth_compare: wgpu::CompareFunction::LessEqual,
+                    stencil: wgpu::StencilState::default(),
+                    bias: decal_state.depth_bias,
+                }),
+                multisample: wgpu::MultisampleState::default(),
+                multiview: None,
+                cache: None,
+            });
+
         let transparent_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("Geometry Transparent Render Pipeline"),
             layout: Some(&pipeline_layout),
@@ -455,6 +496,39 @@ impl GeometryPipeline {
             multiview: None,
             cache: None,
         });
+
+        let transparent_fogged_pipeline =
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("Geometry Transparent Post-Depth-Fog Pipeline"),
+                layout: Some(&pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vs_main"),
+                    buffers: &vertex_buffer_layout,
+                    compilation_options: Default::default(),
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some("fs_transparent_fogged"),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: color_format,
+                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                    compilation_options: Default::default(),
+                }),
+                primitive: primitive_state,
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: depth_format,
+                    depth_write_enabled: transparent_state.depth_write_enabled,
+                    depth_compare: wgpu::CompareFunction::LessEqual,
+                    stencil: wgpu::StencilState::default(),
+                    bias: transparent_state.depth_bias,
+                }),
+                multisample: wgpu::MultisampleState::default(),
+                multiview: None,
+                cache: None,
+            });
 
         let stencil_equal_keep = wgpu::StencilFaceState {
             compare: wgpu::CompareFunction::Equal,
@@ -540,7 +614,9 @@ impl GeometryPipeline {
             mirror_reflected_pipeline,
             water_reflected_pipeline,
             decal_pipeline,
+            decal_fogged_pipeline,
             transparent_pipeline,
+            transparent_fogged_pipeline,
             bind_group_layout,
             texture_bind_group_layout,
         }

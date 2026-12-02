@@ -1,14 +1,22 @@
 //! Post-geometry compute passes: Volumetric Fog, post-depth-fog Toluca Lake water & 3D fog
 //! particles, ACES/PS2 Post-Processing, and `prev_frame_texture` feedback copy.
 
-use crate::{RenderContext, SkeletalDrawItem};
+use sh2_assets::formats::map::BatchGroup;
+use sh2_core::events::stageparts::MapPartVisibilityFilter;
+
+use crate::frustum::Frustum;
+use crate::{MapDrawItem, RenderContext, SkeletalDrawItem};
 
 impl RenderContext {
-    /// Dispatches the Volumetric Fog and ACES/PS2 Post-Processing compute passes.
+    /// Dispatches the Volumetric Fog, post-fog map Transparent pass, water, skeletal hair,
+    /// 3D fog particles, screen fog, and ACES/PS2 Post-Processing compute passes.
     pub(super) fn dispatch_compute_passes(
         &self,
         encoder: &mut wgpu::CommandEncoder,
+        maps: &[MapDrawItem<'_>],
         skeletal_meshes: &[SkeletalDrawItem<'_>],
+        vis_filter: Option<&MapPartVisibilityFilter>,
+        main_frustum: Option<&Frustum>,
     ) {
         let workgroups_x = self.config.width.div_ceil(16);
         let workgroups_y = self.config.height.div_ceil(16);
@@ -22,6 +30,61 @@ impl RenderContext {
                 cpass.set_pipeline(&self.fog_pipeline.pipeline);
                 cpass.set_bind_group(0, &self.fog_bind_group, &[]);
                 cpass.dispatch_workgroups(workgroups_x, workgroups_y, 1);
+            }
+
+            // Render static level `BatchGroup::Transparent` batches (chain-link fences, foliage,
+            // road-edge strips) onto `fog_color_view` AFTER `FogComputePipeline` with in-shader
+            // PS2 depth fog (`fs_transparent_fogged`) and depth-write enabled (`sh2pc.exe`
+            // `FUN_005b4cc0` `0x005b4cc0`, `D3DRS_FOGENABLE = 1`, `D3DRS_ZWRITEENABLE = 1`).
+            // Compositing over already-fogged opaque background eliminates dark ghost silhouettes
+            // on `cb64` chain-link fences and `ca12` foliage (`SH2-229`) while keeping `cb57`
+            // road strips fogged at their own `view_z` (`SH2-209`).
+            if !maps.is_empty() {
+                let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("Map Transparent Post-Depth-Fog Pass"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &self.fog_color_view,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Load,
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                        view: &self.depth_view,
+                        depth_ops: Some(wgpu::Operations {
+                            load: wgpu::LoadOp::Load,
+                            store: wgpu::StoreOp::Store,
+                        }),
+                        stencil_ops: None,
+                    }),
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                });
+                for item in maps {
+                    self.draw_map_batches_for_group_with_camera(
+                        &mut rpass,
+                        item.gpu_map,
+                        item.texture_bind_groups,
+                        BatchGroup::Decal,
+                        &self.geometry_pipeline.decal_fogged_pipeline,
+                        &self.geometry_bind_group,
+                        vis_filter,
+                        main_frustum,
+                    );
+                }
+                for item in maps {
+                    self.draw_map_batches_for_group_with_camera(
+                        &mut rpass,
+                        item.gpu_map,
+                        item.texture_bind_groups,
+                        BatchGroup::Transparent,
+                        &self.geometry_pipeline.transparent_fogged_pipeline,
+                        &self.geometry_bind_group,
+                        vis_filter,
+                        main_frustum,
+                    );
+                }
             }
 
             // Render Toluca Lake, Forest Pond, and Flooded Hotel Basement water surfaces (`SH2-80`,

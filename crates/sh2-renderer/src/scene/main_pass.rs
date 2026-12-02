@@ -111,18 +111,24 @@ impl RenderContext {
             self.draw_skeletal_meshes(&mut rpass, skeletal_meshes);
         }
 
-        // 1c. Render static level Coplanar Decals across all resident maps
-        for item in maps {
-            self.draw_map_batches_for_group_with_camera(
-                &mut rpass,
-                item.gpu_map,
-                item.texture_bind_groups,
-                BatchGroup::Decal,
-                &self.geometry_pipeline.decal_pipeline,
-                &self.geometry_bind_group,
-                vis_filter,
-                main_frustum,
-            );
+        // 1c. Render static level Coplanar Decals in Pass 1 ONLY when depth fog is disabled;
+        // when `enable_fog` is active, `BatchGroup::Decal` runs immediately AFTER `FogComputePipeline`
+        // onto `fog_color_view` with in-shader depth fog (`decal_fogged_pipeline`, `SH2-229`) so
+        // alpha-blended `Decal` chain-link fences (`cb64` `batch[8]/[11]`) and foliage composite
+        // over already-fogged opaque backgrounds.
+        if !self.config.enable_fog {
+            for item in maps {
+                self.draw_map_batches_for_group_with_camera(
+                    &mut rpass,
+                    item.gpu_map,
+                    item.texture_bind_groups,
+                    BatchGroup::Decal,
+                    &self.geometry_pipeline.decal_pipeline,
+                    &self.geometry_bind_group,
+                    vis_filter,
+                    main_frustum,
+                );
+            }
         }
 
         // 1c-2. Optional `glas03.tbn2` dirty mirror glass overlay when explicitly enabled.
@@ -142,18 +148,23 @@ impl RenderContext {
             rpass.draw_indexed(0..6, 0, 0..1);
         }
 
-        // 1d. Render static level semi-transparent batches across all resident maps
-        for item in maps {
-            self.draw_map_batches_for_group_with_camera(
-                &mut rpass,
-                item.gpu_map,
-                item.texture_bind_groups,
-                BatchGroup::Transparent,
-                &self.geometry_pipeline.transparent_pipeline,
-                &self.geometry_bind_group,
-                vis_filter,
-                main_frustum,
-            );
+        // 1d. Render static level semi-transparent batches in Pass 1 ONLY when depth fog is
+        // disabled; when `enable_fog` is active, `BatchGroup::Transparent` runs immediately
+        // AFTER `FogComputePipeline` onto `fog_color_view` with in-shader depth fog (`SH2-229`)
+        // so distant opaque walls/grass behind chain-link fences & foliage are already fogged.
+        if !self.config.enable_fog {
+            for item in maps {
+                self.draw_map_batches_for_group_with_camera(
+                    &mut rpass,
+                    item.gpu_map,
+                    item.texture_bind_groups,
+                    BatchGroup::Transparent,
+                    &self.geometry_pipeline.transparent_pipeline,
+                    &self.geometry_bind_group,
+                    vis_filter,
+                    main_frustum,
+                );
+            }
         }
 
         // 1d-1. Water surfaces (Toluca Lake, Forest Pond, Flooded Hotel Basement) are drawn in

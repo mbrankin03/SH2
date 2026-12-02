@@ -404,6 +404,41 @@ fn sh2_229_repro_ca12_and_cb64_fog_cutoffs() {
             "SH2-229 {} horizon Vanilla vs ModernVolumetric mean_diff={mean_diff:.2} must be < 12.0",
             sc.name
         );
+
+        if sc.name == "cb64_fence" {
+            // Post-depth-fog Decal/Transparent regression guard:
+            // Semi-transparent chain-link fence wires (cb64.map BatchGroup::Decal, tex=2501)
+            // must blend over already-fogged distant wall/grass identically to open sky,
+            // preventing the sharp L-shaped dark-wire cutoff along the background silhouette.
+            let sample_region = |rgba: &[u8], x0: usize, x1: usize, y0: usize, y1: usize| {
+                let mut lumas = Vec::with_capacity((x1 - x0) * (y1 - y0));
+                for y in y0..y1 {
+                    for x in x0..x1 {
+                        let b = (y * 640 + x) * 4;
+                        let luma = 0.299 * f32::from(rgba[b])
+                            + 0.587 * f32::from(rgba[b + 1])
+                            + 0.114 * f32::from(rgba[b + 2]);
+                        lumas.push(luma);
+                    }
+                }
+                lumas.sort_by(f32::total_cmp);
+                let p5 = lumas[lumas.len() * 5 / 100];
+                let mean = lumas.iter().sum::<f32>() / lumas.len() as f32;
+                (p5, mean)
+            };
+            for (label, rgba) in [("vanilla", &vanilla_rgba), ("volumetric", &volumetric_rgba)] {
+                let (lower_p5, lower_mean) = sample_region(rgba, 200, 260, 120, 165);
+                let (_upper_p5, upper_mean) = sample_region(rgba, 240, 300, 50, 95);
+                assert!(
+                    lower_p5 >= 10.0,
+                    "SH2-229 cb64_fence [{label}] wire luma over distant wall/grass p5={lower_p5:.1} dropped below 10.0 (pre-fog Decal alpha-blend cutoff regression)"
+                );
+                assert!(
+                    (upper_mean - lower_mean).abs() < 6.0,
+                    "SH2-229 cb64_fence [{label}] sky-vs-wall fence mean gap too large: upper={upper_mean:.1}, lower={lower_mean:.1}"
+                );
+            }
+        }
     }
 }
 

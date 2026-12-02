@@ -583,6 +583,10 @@ fn fmv_overlay_gameover_and_ending_credits_lifecycle() {
     );
     assert_eq!(orch.phase, CampaignPhase::ActiveGameplay);
     assert!(orch.player_locked);
+    assert!(
+        eff_dying.allow_gameplay_sim,
+        "3D sim must stay unpaused while CombatMode::Dying plays DEATH_COLLAPSE"
+    );
     assert!(eff_dying.sound_effects.is_empty());
 
     let eff_dead = orch.step(&mut sim, &CampaignTickInput::default(), 0.016);

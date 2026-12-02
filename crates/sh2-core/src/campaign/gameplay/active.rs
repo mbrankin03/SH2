@@ -91,6 +91,9 @@ pub(crate) fn run_active_gameplay(
     if sim.scenario.health <= 0.0 {
         *player_locked = true;
         if input.player_death_anim_in_progress {
+            // Keep 3D simulation & combat animation stepping so `CombatMode::Dying` advances
+            // `DEATH_COLLAPSE` to `CombatMode::Dead` (`PlayerEventDeadAnimeFinish` `0x00283820`).
+            effects.allow_gameplay_sim = true;
             return GameplayStepOutcome::Continue;
         }
         fade.start_fade_out(PS2_DEFAULT_FADE_SPEED);

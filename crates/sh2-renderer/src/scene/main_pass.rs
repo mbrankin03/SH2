@@ -180,19 +180,11 @@ impl RenderContext {
         // `dispatch_compute_passes` matching `sh2pc.exe` `FUN_00486fc0` `0x00486fc0`
         // `D3DRS_FOGENABLE = 0` so dark depth-fog `FOGCOL` never darkens bright mist sprites.)
 
-        // 1d-4. Render Hyper Spray / Lying Figure 3D mist billboards (`enEfctDrawSpray`, `SH2-81`)
-        let spray_count = self
-            .spray_mist_particle_count
-            .load(std::sync::atomic::Ordering::Relaxed);
-        if spray_count > 0 {
-            let byte_len = (spray_count as usize
-                * std::mem::size_of::<crate::effects::GpuSprayParticle>())
-                as wgpu::BufferAddress;
-            rpass.set_pipeline(&self.spray_mist_pipeline.pipeline);
-            rpass.set_bind_group(0, &self.spray_mist_bind_group, &[]);
-            rpass.set_vertex_buffer(0, self.spray_mist_buffer.slice(0..byte_len));
-            rpass.draw(0..6, 0..spray_count);
-        }
+        // 1d-4. (Hyper Spray & Lying Figure acid-spit 3D mist billboards `enEfctDrawPoisonFog`
+        // `0x0014efa0` / `enEfctDrawSpray` `0x00150000` / `sh2pc.exe` `FUN_004a4190` are rendered
+        // AFTER `ShadowBeforeCharacter` deferred characters and AFTER `FogComputePipeline` in
+        // `dispatch_compute_passes` so characters never overwrite active spit clouds and distant
+        // wall depth never fog-washes near-camera acid spray, `SH2-228`.)
 
         // 1d-5. Render `Effect2/hh_class_dust_00.c` airborne dust motes (`SH2-98`)
         let dust_count = self

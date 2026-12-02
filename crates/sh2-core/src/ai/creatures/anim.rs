@@ -770,7 +770,23 @@ impl CreatureAnimationController {
                     );
                 }
             }
-            ScuState::Ambush | ScuState::WaitCar | ScuState::Confuse => {
+            ScuState::WaitCar => {
+                // `enSCUCtrlWaitCar` (`SLUS_202.28` `0x00161b20`, `en_scu.c:825`):
+                // `enSCUAnimeSet(param_1, 0x18)` plays the prone face-down loop (`WRITHING`,
+                // frames `675..=689`) while hiding underneath a parked vehicle (`SH2-228`).
+                if self.state_kind != CreatureAnimStateKind::Knockdown
+                    || self.current_clip != LyingFigureAnimClips::WRITHING
+                {
+                    self.transition_to(
+                        CreatureAnimStateKind::Knockdown,
+                        LyingFigureAnimClips::WRITHING,
+                        0.0,
+                        None,
+                        None,
+                    );
+                }
+            }
+            ScuState::Ambush | ScuState::Confuse => {
                 self.transition_to(
                     CreatureAnimStateKind::Idle,
                     LyingFigureAnimClips::STAND,

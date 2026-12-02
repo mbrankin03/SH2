@@ -64,6 +64,12 @@ impl RenderContext {
                 self.draw_skeletal_transparent_post_fog(&mut rpass, skeletal_meshes);
             }
 
+            // Render Lying Figure acid-spit & Hyper Spray 3D mist billboards (`enEfctDrawPoisonFog`
+            // `0x0014efa0`, `enEfctDrawSpray` `0x00150000`, `sh2pc.exe` `FUN_004a4190` `0x004a4190`)
+            // AFTER `ShadowBeforeCharacter` deferred characters and AFTER `FogComputePipeline` with
+            // depth testing against the final scene depth buffer (`SH2-228`).
+            self.encode_spray_mist_pass(encoder, &self.fog_color_view);
+
             // Render localized 3D proximity fog particle billboards (`fogMakePacket` `0x0016bb70`,
             // `sh2pc.exe` `FUN_00486fc0` `0x00486fc0` `sh2pc_00480000.c:4277,4307`:
             // `D3DRS_FOGENABLE (0x1c) = 0`) AFTER depth fog so dark `FOGCOL` never darkens them.
@@ -122,6 +128,10 @@ impl RenderContext {
                 rpass.set_bind_group(0, &self.screen_fog_bind_group, &[]);
                 rpass.draw(0..3, 0..1);
             }
+        } else {
+            // Even when `FogComputePipeline` is disabled, draw spray/acid-spit billboards AFTER
+            // `ShadowBeforeCharacter` deferred characters so characters never overwrite them (`SH2-228`).
+            self.encode_spray_mist_pass(encoder, &self.hdr_color_view);
         }
 
         if self.config.enable_post {
@@ -181,5 +191,49 @@ impl RenderContext {
                     .store(false, std::sync::atomic::Ordering::Relaxed);
             }
         }
+    }
+
+    /// Encodes the depth-tested Hyper Spray & Lying Figure acid-spit billboard pass
+    /// (`enEfctDrawPoisonFog` `0x0014efa0`, `enEfctDrawSpray` `0x00150000`, `sh2pc.exe`
+    /// `FUN_004a4190` `0x004a4190`) into `color_view` against the final scene depth buffer (`SH2-228`).
+    fn encode_spray_mist_pass(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        color_view: &wgpu::TextureView,
+    ) {
+        let spray_count = self
+            .spray_mist_particle_count
+            .load(std::sync::atomic::Ordering::Relaxed);
+        if spray_count == 0 {
+            return;
+        }
+        let byte_len = (spray_count as usize
+            * std::mem::size_of::<crate::effects::GpuSprayParticle>())
+            as wgpu::BufferAddress;
+        let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("Spray / Acid Spit Post-Character Mist Pass"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: color_view,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: &self.depth_view,
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                }),
+                stencil_ops: None,
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+        });
+        rpass.set_pipeline(&self.spray_mist_pipeline.pipeline);
+        rpass.set_bind_group(0, &self.spray_mist_bind_group, &[]);
+        rpass.set_vertex_buffer(0, self.spray_mist_buffer.slice(0..byte_len));
+        rpass.draw(0..6, 0..spray_count);
     }
 }

@@ -142,8 +142,10 @@ impl RenderContext {
             }
             let mut active_cull: Option<bool> = None;
             rpass.set_bind_group(0, &self.mirror_geometry_bind_group, &[]);
-            for (mesh, _matrices, texture_groups) in skeletal_meshes {
-                rpass.set_bind_group(1, &mesh.bone_bind_group, &[]);
+            for (i, (mesh, matrices, texture_groups)) in skeletal_meshes.iter().enumerate() {
+                let is_reflected = super::skeletal_pass::is_reflected_skin_matrices(matrices);
+                let bone_bg = self.skeletal_bone_bind_group(i, mesh, is_reflected);
+                rpass.set_bind_group(1, bone_bg, &[]);
                 rpass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
                 let mut current_tex: Option<u16> = None;
 

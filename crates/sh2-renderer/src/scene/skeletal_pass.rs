@@ -4,8 +4,36 @@ use crate::light::{
     CharacterLightPool, CharacterLightType, SpotlightUniforms, CHARACTER_POOL_LINEAR_SCALE,
     MODEL3_LIGHT_ENV_RADIUS_MM,
 };
-use crate::skeletal::{SkeletalPassStage, SortedTransparentRun, TransparentSortSlot};
+use crate::skeletal::{
+    GpuSkeletalMesh, SkeletalPassStage, SkeletonBoneUniforms, SortedTransparentRun,
+    TransparentSortSlot,
+};
 use crate::{RenderContext, SkeletalDrawItem};
+
+/// Returns `true` when the first bone's 3x3 linear basis has a negative determinant
+/// (e.g. a planar mirror reflection across `X = -20000.0` in `er01.map`), which flips
+/// triangle winding and requires front-face culling (`CullFront`).
+///
+/// Replaces the legacy pointer-equality `is_mirror_duplicate` heuristic (`SH2-228`), which
+/// misclassified 2nd+ enemies sharing the same `GpuSkeletalMesh` (e.g. multiple Lying Figures
+/// in Stage 5 Town East) as mirror reflections and rendered them inside-out.
+#[must_use]
+pub(crate) fn is_reflected_skin_matrices(matrices: &[[[f32; 4]; 4]]) -> bool {
+    let Some(m) = matrices.first() else {
+        return false;
+    };
+    let a = m[0][0];
+    let b = m[0][1];
+    let c = m[0][2];
+    let d = m[1][0];
+    let e = m[1][1];
+    let f = m[1][2];
+    let g = m[2][0];
+    let h = m[2][1];
+    let i = m[2][2];
+    let det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
+    det < 0.0
+}
 
 /// Evaluates `Model3UpdateLightEnv` (`SLUS_202.28` `0x00128e00`) for a single skeletal character
 /// against `base_pool`, returning per-character [`SpotlightUniforms`] without double-counting
@@ -127,6 +155,40 @@ impl RenderContext {
             .store(count, std::sync::atomic::Ordering::Relaxed);
     }
 
+    /// Uploads each skeletal draw item's skinning matrices into its dedicated per-slot bone
+    /// uniform buffer (`SH2-228`) so multiple concurrent enemies/props sharing one
+    /// `GpuSkeletalMesh` never overwrite each other's GPU matrices.
+    pub(super) fn upload_skeletal_bone_slots(&self, skeletal_meshes: &[SkeletalDrawItem<'_>]) {
+        for (i, (mesh, matrices, _)) in skeletal_meshes.iter().enumerate() {
+            if let Some(buf) = self.skeletal_bone_buffers.get(i) {
+                let uniforms = SkeletonBoneUniforms::from_matrices(matrices);
+                self.queue
+                    .write_buffer(buf, 0, bytemuck::bytes_of(&uniforms));
+            } else if is_reflected_skin_matrices(matrices) {
+                mesh.update_mirror_bone_matrices(&self.queue, matrices);
+            } else {
+                mesh.update_bone_matrices(&self.queue, matrices);
+            }
+        }
+    }
+
+    /// Selects the per-slot bone bind group for draw item `idx`, falling back to `mesh`'s
+    /// internal buffers when `idx >= MAX_SKELETAL_BONE_SLOTS`.
+    pub(super) fn skeletal_bone_bind_group<'a>(
+        &'a self,
+        idx: usize,
+        mesh: &'a GpuSkeletalMesh,
+        is_reflected: bool,
+    ) -> &'a wgpu::BindGroup {
+        if let Some(bg) = self.skeletal_bone_bind_groups.get(idx) {
+            bg
+        } else if is_reflected {
+            &mesh.mirror_bone_bind_group
+        } else {
+            &mesh.bone_bind_group
+        }
+    }
+
     /// Runs the 1:1 PS2/PC 4096-bucket back-to-front Ordering Table sort (`SLUS_202.28`
     /// `Model3DrawVu0Parts` `0x0012bd50` / `SortTriangleNormal` `0x0012a790`; `sh2pc.exe`
     /// `FUN_005041c0` `0x005041c0` + `FUN_00504310` `0x00504310`) for every skeletal mesh's
@@ -137,11 +199,9 @@ impl RenderContext {
         skeletal_meshes: &[SkeletalDrawItem<'_>],
         view_proj: &glam::Mat4,
     ) {
-        for (i, (mesh, matrices, _)) in skeletal_meshes.iter().enumerate() {
-            let is_mirror_duplicate = skeletal_meshes[..i]
-                .iter()
-                .any(|(prev_mesh, _, _)| std::ptr::eq(*prev_mesh, *mesh));
-            let slot = if is_mirror_duplicate {
+        for (mesh, matrices, _) in skeletal_meshes {
+            let is_reflected = is_reflected_skin_matrices(matrices);
+            let slot = if is_reflected {
                 TransparentSortSlot::MirrorDuplicate
             } else {
                 TransparentSortSlot::Primary
@@ -151,7 +211,7 @@ impl RenderContext {
                 matrices,
                 view_proj,
                 slot,
-                is_mirror_duplicate,
+                is_reflected,
             );
         }
     }
@@ -213,14 +273,10 @@ impl RenderContext {
         &self,
         skeletal_meshes: &[SkeletalDrawItem<'_>],
     ) -> bool {
-        skeletal_meshes.iter().enumerate().any(|(i, (mesh, _, _))| {
-            let is_mirror_duplicate = skeletal_meshes[..i]
-                .iter()
-                .any(|(prev_mesh, _, _)| std::ptr::eq(*prev_mesh, *mesh));
+        skeletal_meshes.iter().any(|(mesh, matrices, _)| {
+            let is_reflected = is_reflected_skin_matrices(matrices);
             mesh.primitives.iter().any(|p| {
-                p.is_transparent
-                    && p.draw_range(mesh.player_visibility, is_mirror_duplicate)
-                        .is_some()
+                p.is_transparent && p.draw_range(mesh.player_visibility, is_reflected).is_some()
             })
         })
     }
@@ -285,17 +341,12 @@ impl RenderContext {
         let mut sorted_runs: Vec<SortedTransparentRun> = Vec::new();
         for &stage in stages {
             let want_transparent = stage != SkeletalPassStage::Opaque;
-            let has_any = skeletal_meshes.iter().enumerate().any(|(i, (mesh, _, _))| {
-                let is_mirror_duplicate = skeletal_meshes[..i]
-                    .iter()
-                    .any(|(prev_mesh, _, _)| std::ptr::eq(*prev_mesh, *mesh));
+            let has_any = skeletal_meshes.iter().any(|(mesh, matrices, _)| {
+                let is_reflected = is_reflected_skin_matrices(matrices);
                 mesh.primitives.iter().any(|p| {
                     p.is_transparent == want_transparent
-                        && p.draw_range(
-                            mesh.player_visibility,
-                            is_mirror_duplicate || invert_winding,
-                        )
-                        .is_some()
+                        && p.draw_range(mesh.player_visibility, is_reflected || invert_winding)
+                            .is_some()
                 })
             });
             if !has_any {
@@ -311,30 +362,24 @@ impl RenderContext {
             let mut active_pipeline_key: Option<(bool, bool)> = None;
             rpass.set_bind_group(0, common_bind_group, &[]);
 
-            for (i, (mesh, _matrices, texture_groups)) in skeletal_meshes.iter().enumerate() {
+            for (i, (mesh, matrices, texture_groups)) in skeletal_meshes.iter().enumerate() {
                 if i < active_light_slots {
                     rpass.set_bind_group(0, &self.skeletal_light_bind_groups[i], &[]);
                 } else {
                     rpass.set_bind_group(0, common_bind_group, &[]);
                 }
-                let is_mirror_duplicate = skeletal_meshes[..i]
-                    .iter()
-                    .any(|(prev_mesh, _, _)| std::ptr::eq(*prev_mesh, *mesh));
-                let bone_bg = if is_mirror_duplicate {
-                    &mesh.mirror_bone_bind_group
-                } else {
-                    &mesh.bone_bind_group
-                };
+                let is_reflected = is_reflected_skin_matrices(matrices);
+                let bone_bg = self.skeletal_bone_bind_group(i, mesh, is_reflected);
                 rpass.set_bind_group(1, bone_bg, &[]);
                 rpass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
 
                 let mut current_tex: Option<u16> = None;
-                let use_flipped_cull = is_mirror_duplicate ^ invert_winding;
+                let use_flipped_cull = is_reflected ^ invert_winding;
 
                 if want_transparent {
                     let sort_slot = if invert_winding {
                         TransparentSortSlot::Reflection
-                    } else if is_mirror_duplicate {
+                    } else if is_reflected {
                         TransparentSortSlot::MirrorDuplicate
                     } else {
                         TransparentSortSlot::Primary
@@ -389,10 +434,9 @@ impl RenderContext {
                     if prim.is_transparent != want_transparent {
                         continue;
                     }
-                    if let Some(range) = prim.draw_range(
-                        mesh.player_visibility,
-                        is_mirror_duplicate || invert_winding,
-                    ) {
+                    if let Some(range) =
+                        prim.draw_range(mesh.player_visibility, is_reflected || invert_winding)
+                    {
                         let pkey = (prim.backface_culling, use_flipped_cull);
                         if active_pipeline_key != Some(pkey) {
                             rpass.set_pipeline(self.skeletal_pipeline.select_pipeline(
@@ -467,5 +511,31 @@ mod tests {
         assert_eq!(u1.parallel_dirs[1][3], 0.0);
         assert_eq!(u1.parallel_dirs[2][3], 0.0);
         assert_eq!(u1.parallel_colors, [[0.0; 4]; 3]);
+    }
+
+    #[test]
+    fn reflected_skin_matrices_detects_negative_determinant_without_pointer_aliasing() {
+        let identity = [glam::Mat4::IDENTITY.to_cols_array_2d()];
+        assert!(
+            !is_reflected_skin_matrices(&identity),
+            "identity/standard enemy matrices must NOT flip backface culling"
+        );
+
+        let rotated_translated =
+            [
+                (glam::Mat4::from_translation(glam::Vec3::new(-47_725.0, 0.0, 1295.0))
+                    * glam::Mat4::from_rotation_y(1.23))
+                .to_cols_array_2d(),
+            ];
+        assert!(
+            !is_reflected_skin_matrices(&rotated_translated),
+            "standard rotated/translated Lying Figure must NOT flip backface culling"
+        );
+
+        let mirror_x = [glam::Mat4::from_scale(glam::Vec3::new(-1.0, 1.0, 1.0)).to_cols_array_2d()];
+        assert!(
+            is_reflected_skin_matrices(&mirror_x),
+            "negative-determinant planar mirror reflection MUST flip backface culling"
+        );
     }
 }

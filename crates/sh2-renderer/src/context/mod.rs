@@ -182,6 +182,11 @@ pub struct RenderContext {
     pub(crate) skeletal_light_buffers: Vec<wgpu::Buffer>,
     pub(crate) skeletal_light_bind_groups: Vec<wgpu::BindGroup>,
     pub(crate) skeletal_light_active_slots: std::sync::atomic::AtomicUsize,
+    /// Per-draw-item skeletal bone matrix buffers and bind groups (`SH2-228`) so multiple
+    /// concurrent enemies/props sharing one `GpuSkeletalMesh` (e.g. multiple Lying Figures
+    /// in Stage 5 Town East) never clobber each other's bone buffers or mirror-cull state.
+    pub(crate) skeletal_bone_buffers: Vec<wgpu::Buffer>,
+    pub(crate) skeletal_bone_bind_groups: Vec<wgpu::BindGroup>,
     pub(crate) last_spotlight_uniforms: std::sync::Mutex<crate::light::SpotlightUniforms>,
     /// Optional gameplay `(CharacterLightPool, is_night, is_cutscene)` evaluated per skeletal mesh.
     pub(crate) gameplay_char_light_pool:
@@ -276,4 +281,6 @@ impl RenderContext {
     pub const MAX_DEBUG_LINE_VERTICES: usize = 65_536;
     /// Maximum number of per-character `Model3UpdateLightEnv` (`0x00128e00`) light uniform slots.
     pub const MAX_SKELETAL_LIGHT_SLOTS: usize = 16;
+    /// Maximum number of per-draw-item skeletal bone uniform slots (`SH2-228`, 64 × 8 KB = 512 KB).
+    pub const MAX_SKELETAL_BONE_SLOTS: usize = 64;
 }

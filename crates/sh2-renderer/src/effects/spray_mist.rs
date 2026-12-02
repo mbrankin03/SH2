@@ -7,7 +7,7 @@ use sh2_core::lighting::SprayParticle;
 /// Maximum simultaneous spray mist billboard instances in the reusable GPU buffer.
 pub const MAX_GPU_SPRAY_PARTICLES: usize = sh2_core::lighting::MAX_SPRAY_PARTICLES;
 
-/// Instanced 3D billboard record for [`SprayMistPipeline`] (`32` bytes, 16-byte aligned).
+/// Instanced 3D billboard record for [`SprayMistPipeline`] (`48` bytes, 16-byte aligned).
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Pod, Zeroable)]
 pub struct GpuSprayParticle {
@@ -15,6 +15,9 @@ pub struct GpuSprayParticle {
     pub pos_radius: [f32; 4],
     /// Linear RGBA color (reflecting the 4 Hyper Spray tiers + dark-world modulation) and alpha.
     pub color_rgba: [f32; 4],
+    /// Random UV center `(u0, v0)` (`enEfctSetPoisonFog` `0x0014e9b0:355-358`), UV disc radius
+    /// (`0.25` poison fog `0x0014efa0:582-585`, `0.125` Hyper Spray `0x00150000:1132-1134`), pad.
+    pub uv_params: [f32; 4],
 }
 
 impl From<&SprayParticle> for GpuSprayParticle {
@@ -22,6 +25,7 @@ impl From<&SprayParticle> for GpuSprayParticle {
         Self {
             pos_radius: [p.position.x, p.position.y, p.position.z, p.radius_mm],
             color_rgba: [p.color_rgb[0], p.color_rgb[1], p.color_rgb[2], p.alpha],
+            uv_params: [p.uv_origin[0], p.uv_origin[1], p.uv_radius, 0.0],
         }
     }
 }
@@ -48,12 +52,14 @@ struct CameraUniforms {
 struct InstanceInput {
     @location(0) pos_radius: vec4<f32>,
     @location(1) color_rgba: vec4<f32>,
+    @location(2) uv_params: vec4<f32>,
 };
 
 struct VertexOutput {
     @builtin(position) clip_position: vec4<f32>,
     @location(0) uv: vec2<f32>,
     @location(1) color: vec4<f32>,
+    @location(2) local_xy: vec2<f32>,
 };
 
 @vertex
@@ -83,15 +89,19 @@ fn vs_main(@builtin(vertex_index) vid: u32, inst: InstanceInput) -> VertexOutput
 
     var out: VertexOutput;
     out.clip_position = camera.view_proj * vec4<f32>(world_pos, 1.0);
-    out.uv = c * 0.5 + vec2<f32>(0.5, 0.5);
+    // Exact 1:1 `enEfctDrawPoisonFog` (`0x0014efa0:582-585`) / `enEfctDrawSpray` (`0x00150000:1132-1134`):
+    // sample a tiled sub-disc of radius `uv_params.z` (`0.25` / `0.125`) around random `(u0, v0)`.
+    let uv_r = select(0.25, inst.uv_params.z, inst.uv_params.z > 0.001);
+    out.uv = inst.uv_params.xy + c * uv_r;
     out.color = inst.color_rgba;
+    out.local_xy = c;
     return out;
 }
 
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let tex = textureSample(mist_tex, mist_sampler, in.uv);
-    let dist = length(in.uv * 2.0 - vec2<f32>(1.0, 1.0));
+    let dist = length(in.local_xy);
     // Exact 1:1 `enEfctDrawSpray` (`SLUS_202.28` `0x00150000` lines 1094-1158) 16-segment triangle fan:
     // center vertex carries full alpha `uVar9`, perimeter ring vertices omit alpha (`0x00`), producing
     // linear GS Gouraud radial falloff `clamp(1.0 - dist, 0.0, 1.0)`.
@@ -168,6 +178,11 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
                 wgpu::VertexAttribute {
                     offset: 16,
                     shader_location: 1,
+                    format: wgpu::VertexFormat::Float32x4,
+                },
+                wgpu::VertexAttribute {
+                    offset: 32,
+                    shader_location: 2,
                     format: wgpu::VertexFormat::Float32x4,
                 },
             ],

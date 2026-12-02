@@ -199,18 +199,10 @@ impl RenderContext {
             None
         };
 
-        // Upload skeletal bone matrices up-front so BOTH the PCSS spotlight shadow pass and main scene pass
-        // observe the exact posed character skeletons for self-shadowing (`SH2-81`).
-        for (i, (mesh, matrices, _)) in skeletal_meshes.iter().enumerate() {
-            let is_mirror_duplicate = skeletal_meshes[..i]
-                .iter()
-                .any(|(prev_mesh, _, _)| std::ptr::eq(*prev_mesh, *mesh));
-            if is_mirror_duplicate {
-                mesh.update_mirror_bone_matrices(&self.queue, matrices);
-            } else {
-                mesh.update_bone_matrices(&self.queue, matrices);
-            }
-        }
+        // Upload skeletal bone matrices up-front into per-draw-item GPU slots (`SH2-228`) so
+        // BOTH the PCSS spotlight shadow pass and main scene pass observe exact posed skeletons
+        // without clobbering when multiple enemies share one `GpuSkeletalMesh` (`SH2-81`).
+        self.upload_skeletal_bone_slots(skeletal_meshes);
         self.prepare_skeletal_light_slots(skeletal_meshes);
 
         // Snapshot the active `.map` `geo_id` visibility filter and main-camera frustum once per frame.
@@ -259,6 +251,7 @@ impl RenderContext {
                 &self.pcss_shadow_bind_group,
                 maps,
                 skeletal_meshes,
+                &self.skeletal_bone_bind_groups,
                 vis_filter.as_ref(),
                 pcss_frustum.as_ref(),
             );

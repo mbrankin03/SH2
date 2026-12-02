@@ -448,6 +448,28 @@ impl RenderContext {
             skeletal_light_bind_groups.push(bg);
         }
 
+        let mut skeletal_bone_buffers = Vec::with_capacity(Self::MAX_SKELETAL_BONE_SLOTS);
+        let mut skeletal_bone_bind_groups = Vec::with_capacity(Self::MAX_SKELETAL_BONE_SLOTS);
+        for slot in 0..Self::MAX_SKELETAL_BONE_SLOTS {
+            let buf = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some(&format!("Skeletal Bone Pool Slot {slot} Buffer")),
+                size: std::mem::size_of::<crate::skeletal::SkeletonBoneUniforms>()
+                    as wgpu::BufferAddress,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some(&format!("Skeletal Bone Pool Slot {slot} Bind Group")),
+                layout: &skeletal_pipeline.bone_bind_group_layout,
+                entries: &[wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: buf.as_entire_binding(),
+                }],
+            });
+            skeletal_bone_buffers.push(buf);
+            skeletal_bone_bind_groups.push(bg);
+        }
+
         let (fog_bind_group, post_bind_group_fog, post_bind_group_direct) =
             Self::create_compute_bind_groups(
                 &device,
@@ -743,6 +765,8 @@ impl RenderContext {
             skeletal_light_buffers,
             skeletal_light_bind_groups,
             skeletal_light_active_slots: std::sync::atomic::AtomicUsize::new(0),
+            skeletal_bone_buffers,
+            skeletal_bone_bind_groups,
             last_spotlight_uniforms: std::sync::Mutex::new(
                 crate::light::SpotlightUniforms::default(),
             ),

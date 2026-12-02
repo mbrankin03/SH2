@@ -44,6 +44,15 @@ pub const POISON_FOG_MAX_ALPHA: f32 = 32.0 / 128.0;
 /// `Enemy/en_effect.c` `enEfctDrawPoisonFog` `0x0014efa0` line 532).
 pub const POISON_FOG_RADIUS_SCALE: f32 = 0.25;
 
+/// Lying Figure poison-fog UV disc radius around random `(u0, v0)` (`SLUS_202.28`
+/// `Enemy/en_effect.c` `enEfctDrawPoisonFog` `0x0014efa0` lines 582–585; `sh2pc.exe`
+/// `FUN_004a4190` `0x004a4190` lines 2794–2795: `sintable * 0.25`).
+pub const POISON_FOG_UV_RADIUS: f32 = 0.25;
+
+/// Player Hyper Spray UV disc radius around random `(u0, v0)` (`SLUS_202.28`
+/// `Enemy/en_effect.c` `enEfctDrawSpray` `0x00150000` lines 1132–1134: `sintable * 0.125`).
+pub const HYPER_SPRAY_UV_RADIUS: f32 = 0.125;
+
 /// SH2:EE 60 Hz spray speed factors (`Patches/SprayEffect.cpp:23-28`).
 pub const HYPER_SPRAY_SPEED_FACTOR_0_1: f32 = 0.15;
 pub const HYPER_SPRAY_SPEED_FACTOR_2: f32 = 0.25;
@@ -133,6 +142,11 @@ pub struct SprayParticle {
     pub color_rgb: [f32; 3],
     /// Current alpha opacity (`0.0..=1.0`).
     pub alpha: f32,
+    /// Random UV center `[u0, v0]` in `[0.0, 1.0)` (`enEfctSetPoisonFog` `0x0014e9b0` lines 355–358).
+    pub uv_origin: [f32; 2],
+    /// UV disc sampling radius (`0.25` for poison fog `0x0014efa0:582-585`, `0.125` for Hyper Spray
+    /// `0x00150000:1132-1134`).
+    pub uv_radius: f32,
     /// True for player Hyper Spray; false for Lying Figure acid mist.
     pub is_hyper_spray: bool,
 }
@@ -237,6 +251,7 @@ impl HyperSprayEmitter {
 
         let lifetime_secs = (HYPER_SPRAY_LIFETIME_30HZ * 1.2) / 30.0; // 0.6 + 0.3 + 0.3 = 1.2x
         let rotation = self.next_unit() * std::f32::consts::TAU;
+        let uv_origin = [self.next_unit(), self.next_unit()];
         self.particles.push(SprayParticle {
             position: origin,
             velocity,
@@ -246,6 +261,8 @@ impl HyperSprayEmitter {
             lifetime_secs,
             color_rgb: rgb,
             alpha: 0.85,
+            uv_origin,
+            uv_radius: HYPER_SPRAY_UV_RADIUS,
             is_hyper_spray: true,
         });
     }
@@ -295,6 +312,7 @@ impl HyperSprayEmitter {
             + POISON_FOG_PHASE2_TICKS_30HZ;
         let lifetime_secs = total_ticks_30hz / 30.0;
         let rotation = self.next_unit() * std::f32::consts::TAU;
+        let uv_origin = [self.next_unit(), self.next_unit()];
         self.particles.push(SprayParticle {
             position: origin,
             velocity: vel_with_jitter,
@@ -304,6 +322,8 @@ impl HyperSprayEmitter {
             lifetime_secs,
             color_rgb: [shade, shade, shade],
             alpha: 0.0,
+            uv_origin,
+            uv_radius: POISON_FOG_UV_RADIUS,
             is_hyper_spray: false,
         });
     }

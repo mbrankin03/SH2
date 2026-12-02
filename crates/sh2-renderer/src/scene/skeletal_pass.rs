@@ -366,7 +366,7 @@ impl RenderContext {
 
                             rpass.set_bind_group(
                                 3,
-                                &mesh.material_bind_group,
+                                &*mesh.material_bind_group,
                                 &[prim.material_dynamic_offset],
                             );
                             rpass.draw_indexed(
@@ -412,7 +412,7 @@ impl RenderContext {
 
                         rpass.set_bind_group(
                             3,
-                            &mesh.material_bind_group,
+                            &*mesh.material_bind_group,
                             &[prim.material_dynamic_offset],
                         );
                         rpass.draw_indexed(range, 0, 0..1);

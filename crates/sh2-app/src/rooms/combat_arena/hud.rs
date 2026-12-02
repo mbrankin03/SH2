@@ -5,14 +5,21 @@ use sh2_core::modern_camera::{GameplayCameraMode, OtsReticleState};
 use sh2_core::DRAMA_DEMO_CATALOG;
 use sh2_ui::menu::TestRoomKind;
 
+fn ensure_hud_begun(hud_begun: &mut bool, state: &mut AppState) {
+    if !*hud_begun {
+        state.begin_hud_overlay();
+        *hud_begun = true;
+    }
+}
+
 pub(super) fn render_combat_arena_hud(
     state: &mut AppState,
     encoder: &mut wgpu::CommandEncoder,
     surface_view: &wgpu::TextureView,
 ) {
-    state.begin_hud_overlay();
+    let mut hud_begun = false;
 
-    render_subtle_aim_reticle(state);
+    render_subtle_aim_reticle(state, &mut hud_begun);
 
     let yellow = [245, 210, 65, 255];
     let cyan = [105, 215, 235, 255];
@@ -33,6 +40,7 @@ pub(super) fn render_combat_arena_hud(
     let story_modal_open = false;
 
     if !is_campaign && state.debug_camera_hud && !story_modal_open && !cutscene_locked {
+        ensure_hud_begun(&mut hud_begun, state);
         render_camera_and_player_telemetry(state, yellow, green, cyan, white, muted);
 
         if state.active_test_room == TestRoomKind::CombatArena {
@@ -42,33 +50,57 @@ pub(super) fn render_combat_arena_hud(
 
     let active_cutscene_subtitle =
         if state.drama_demo_session.is_some() || (!is_campaign && state.debug_camera_hud) {
-            render_cutscene_borders_and_telemetry(state, is_campaign, yellow, cyan, muted)
+            render_cutscene_borders_and_telemetry(
+                state,
+                is_campaign,
+                yellow,
+                cyan,
+                muted,
+                &mut hud_begun,
+            )
         } else {
             None
         };
 
     #[cfg(feature = "dev-tools")]
-    super::story_overlay::render_3d_story_overlay(state);
+    if !is_campaign {
+        ensure_hud_begun(&mut hud_begun, state);
+        super::story_overlay::render_3d_story_overlay(state);
+    }
 
-    state.finish_hud_overlay(encoder, surface_view);
+    // Skip the 3.69 MB `1280x720` HUD texture upload and full-screen alpha blit pass entirely
+    // when nothing was drawn onto `menu_rasterizer` (`SH2-225`).
+    if hud_begun {
+        state.finish_hud_overlay(encoder, surface_view);
+    }
 
     // Render 3D cutscene subtitles onto the high-resolution `1920x1440` 4:3 PS2 UI rasterizer
-    // (`SH2-163`) and blit into `ps2_ui_viewport()` for crisp native-grade rendering with zero
-    // horizontal stretching on widescreen/4K monitors.
+    // (`SH2-163`), caching by `(sub_text, rasterizer_dims)` via `inventory_overlay_fingerprint`
+    // so identical subtitle frames reuse the already-uploaded 11.06 MB GPU texture (`SH2-225`).
     if let Some(sub_text) = active_cutscene_subtitle {
-        state.inventory_rasterizer.clear();
-        sh2_ui::atlas_font::draw_subtitle_ps2(
-            &mut state.inventory_rasterizer,
-            None,
-            &sub_text,
-            sh2_ui::atlas_font::PS2_SUBTITLE_COLOR_WHITE,
-        );
+        let mut fp_hash = sh2_ui::UiFingerprintHasher::with_tag(0x5355_4254_4954_4C45);
+        fp_hash.write_str(&sub_text);
+        fp_hash.write_usize(state.inventory_rasterizer.width);
+        fp_hash.write_usize(state.inventory_rasterizer.height);
+        let fp = fp_hash.finish();
+
+        let needs_redraw = state.inventory_overlay_fingerprint != Some(fp);
+        if needs_redraw {
+            state.inventory_rasterizer.clear();
+            sh2_ui::atlas_font::draw_subtitle_ps2(
+                &mut state.inventory_rasterizer,
+                None,
+                &sub_text,
+                sh2_ui::atlas_font::PS2_SUBTITLE_COLOR_WHITE,
+            );
+            state.inventory_overlay_fingerprint = Some(fp);
+        }
         let vp = state.ps2_ui_viewport();
-        state.finish_inventory_overlay_in_viewport(encoder, surface_view, vp);
+        state.present_inventory_overlay_in_viewport(encoder, surface_view, vp, needs_redraw);
     }
 }
 
-fn render_subtle_aim_reticle(state: &mut AppState) {
+fn render_subtle_aim_reticle(state: &mut AppState, hud_begun: &mut bool) {
     let OtsReticleState::SubtleDot { opacity, spread } = state.sim_core.active_reticle_state()
     else {
         return;
@@ -77,6 +109,7 @@ fn render_subtle_aim_reticle(state: &mut AppState) {
     if alpha == 0 {
         return;
     }
+    ensure_hud_begun(hud_begun, state);
     let (cx, cy) = (
         state.menu_rasterizer.width / 2,
         state.menu_rasterizer.height / 2,
@@ -377,16 +410,27 @@ fn render_cutscene_borders_and_telemetry(
     yellow: [u8; 4],
     cyan: [u8; 4],
     muted: [u8; 4],
+    hud_begun: &mut bool,
 ) -> Option<String> {
-    if let Some(ref session) = state.drama_demo_session {
+    let border_bars_opt = state.drama_demo_session.as_ref().map(|session| {
         let p = &session.player;
         // Render authentic 4:3 pillarbox / letterbox borders (`DisableCutsceneBorders` & `SetBlackPillarBoxes`, `SH2-77`)
-        let border_bars = sh2_core::CutsceneBorderBars::evaluate(
+        sh2_core::CutsceneBorderBars::evaluate(
             state.menu_rasterizer.width as f32,
             state.menu_rasterizer.height as f32,
             p.widescreen_mode,
             p.border_mode,
-        );
+        )
+    });
+    if let Some(border_bars) = border_bars_opt {
+        let has_bars = border_bars
+            .letterbox_bars
+            .iter()
+            .chain(border_bars.pillarbox_bars.iter())
+            .any(|b| b.is_non_empty());
+        if has_bars || !is_campaign {
+            ensure_hud_begun(hud_begun, state);
+        }
         for bar in border_bars
             .letterbox_bars
             .iter()
@@ -402,6 +446,9 @@ fn render_cutscene_borders_and_telemetry(
                 );
             }
         }
+
+        let session = state.drama_demo_session.as_ref()?;
+        let p = &session.player;
 
         // Suppress all debug telemetry during Campaign cutscenes (`SH2-163`).
         if !is_campaign {
@@ -470,6 +517,7 @@ fn render_cutscene_borders_and_telemetry(
         #[cfg(not(feature = "dev-tools"))]
         let story_modal_open = false;
         if !is_campaign && !story_modal_open {
+            ensure_hud_begun(hud_begun, state);
             let demo_entry =
                 &DRAMA_DEMO_CATALOG[state.selected_drama_demo_idx % DRAMA_DEMO_CATALOG.len()];
             state.menu_rasterizer.draw_text(

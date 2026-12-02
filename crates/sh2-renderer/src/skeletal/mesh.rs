@@ -200,8 +200,8 @@ struct MeshTransparentSortState {
 
 /// GPU-resident skeletal character mesh containing vertex, index, bone, and material uniform buffers.
 pub struct GpuSkeletalMesh {
-    pub vertex_buffer: wgpu::Buffer,
-    pub index_buffer: wgpu::Buffer,
+    pub vertex_buffer: std::sync::Arc<wgpu::Buffer>,
+    pub index_buffer: std::sync::Arc<wgpu::Buffer>,
     /// Dynamic GPU index buffer holding per-frame 4096-bucket far-to-near sorted transparent
     /// triangle indices (`SLUS_202.28` `0x0012a790` / `sh2pc.exe` `0x005041c0`, `SH2-206`).
     pub transparent_index_buffer: Option<wgpu::Buffer>,
@@ -220,9 +220,9 @@ pub struct GpuSkeletalMesh {
     pub mirror_bone_buffer: wgpu::Buffer,
     pub mirror_bone_bind_group: wgpu::BindGroup,
     /// Aligned dynamic uniform buffer holding [`SkeletalMaterialUniforms`] for every primitive.
-    pub material_buffer: wgpu::Buffer,
+    pub material_buffer: std::sync::Arc<wgpu::Buffer>,
     /// Dynamic-offset bind group (`@group(3)`) bound per primitive via `material_dynamic_offset`.
-    pub material_bind_group: wgpu::BindGroup,
+    pub material_bind_group: std::sync::Arc<wgpu::BindGroup>,
     pub primitives: Vec<GpuSkeletalPrimitive>,
     pub total_indices: u32,
     /// Foreground submesh visibility directive (`FullBody` vs `HideHeadOnly` in First-Person) (`SH2-93`).
@@ -421,8 +421,8 @@ impl GpuSkeletalMesh {
         let total_indices = indices.len() as u32;
 
         Self {
-            vertex_buffer,
-            index_buffer,
+            vertex_buffer: std::sync::Arc::new(vertex_buffer),
+            index_buffer: std::sync::Arc::new(index_buffer),
             transparent_index_buffer,
             mirror_transparent_index_buffer,
             reflection_transparent_index_buffer,
@@ -437,11 +437,117 @@ impl GpuSkeletalMesh {
             bone_bind_group,
             mirror_bone_buffer,
             mirror_bone_bind_group,
-            material_buffer,
-            material_bind_group,
+            material_buffer: std::sync::Arc::new(material_buffer),
+            material_bind_group: std::sync::Arc::new(material_bind_group),
             primitives: prim_batches,
             total_indices,
             player_visibility: PlayerMeshVisibility::FullBody,
+        }
+    }
+
+    /// Creates a lightweight per-instance [`GpuSkeletalMesh`] handle sharing this mesh's static
+    /// vertex, index, and material GPU buffers (`wgpu` `Arc`-backed handles) while allocating
+    /// independent per-instance bone-matrix uniform buffers (`SH2-225`).
+    ///
+    /// Because each returned instance has a distinct memory address and its own `bone_buffer`,
+    /// multiple instances of the same `.mdl` (e.g., parked cars in Town East) render at
+    /// independent transforms without duplicating mesh/texture VRAM or triggering `skeletal_pass`'s
+    /// `std::ptr::eq` planar-mirror duplicate detection.
+    #[must_use]
+    pub fn clone_instance(
+        &self,
+        device: &wgpu::Device,
+        bone_layout: &wgpu::BindGroupLayout,
+    ) -> Self {
+        let bone_uniforms = SkeletonBoneUniforms::default();
+        let bone_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("Skeletal Mesh Instance Bone Uniform Buffer"),
+            contents: bytemuck::bytes_of(&bone_uniforms),
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        });
+        let bone_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("Skeletal Mesh Instance Bone Bind Group"),
+            layout: bone_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: bone_buffer.as_entire_binding(),
+            }],
+        });
+
+        let mirror_bone_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("Skeletal Mesh Instance Mirror Bone Uniform Buffer"),
+            contents: bytemuck::bytes_of(&bone_uniforms),
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        });
+        let mirror_bone_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("Skeletal Mesh Instance Mirror Bone Bind Group"),
+            layout: bone_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: mirror_bone_buffer.as_entire_binding(),
+            }],
+        });
+
+        let (
+            transparent_index_buffer,
+            mirror_transparent_index_buffer,
+            reflection_transparent_index_buffer,
+            transparent_sort_data,
+        ) = {
+            let sort_data = self
+                .transparent_sort
+                .lock()
+                .map(|g| g.data.clone())
+                .unwrap_or_default();
+            let (t_buf, m_buf, r_buf) = if let Some(ref existing) = self.transparent_index_buffer {
+                let byte_size = existing.size();
+                let primary_buf = device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("Skeletal Instance Transparent Sorted Index Buffer"),
+                    size: byte_size,
+                    usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                });
+                let mirror_buf = device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("Skeletal Instance Mirror Transparent Sorted Index Buffer"),
+                    size: byte_size,
+                    usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                });
+                let reflection_buf = device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("Skeletal Instance Reflection Transparent Sorted Index Buffer"),
+                    size: byte_size,
+                    usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                });
+                (Some(primary_buf), Some(mirror_buf), Some(reflection_buf))
+            } else {
+                (None, None, None)
+            };
+            (t_buf, m_buf, r_buf, sort_data)
+        };
+
+        Self {
+            vertex_buffer: std::sync::Arc::clone(&self.vertex_buffer),
+            index_buffer: std::sync::Arc::clone(&self.index_buffer),
+            transparent_index_buffer,
+            mirror_transparent_index_buffer,
+            reflection_transparent_index_buffer,
+            transparent_sort: Mutex::new(MeshTransparentSortState {
+                data: transparent_sort_data,
+                primary_scratch: TransparentSortScratch::default(),
+                mirror_scratch: TransparentSortScratch::default(),
+                reflection_scratch: TransparentSortScratch::default(),
+                active_prims_scratch: Vec::new(),
+            }),
+            bone_buffer,
+            bone_bind_group,
+            mirror_bone_buffer,
+            mirror_bone_bind_group,
+            material_buffer: std::sync::Arc::clone(&self.material_buffer),
+            material_bind_group: std::sync::Arc::clone(&self.material_bind_group),
+            primitives: self.primitives.clone(),
+            total_indices: self.total_indices,
+            player_visibility: self.player_visibility,
         }
     }
 

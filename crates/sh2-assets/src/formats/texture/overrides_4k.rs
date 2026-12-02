@@ -118,8 +118,11 @@ impl TextureLoader {
     }
 
     /// Resolves a pre-compressed 4K `.dds` world `.map` texture override (`map/<tex_id>.dds`)
-    /// without decoding it to RGBA8 (`SH2-219`).
+    /// without decoding it to RGBA8 (`SH2-219`), honoring `exclude_map_tids` (`SH2-225`).
     pub fn load_4k_map_texture_dds(&self, tex_id: u32) -> Option<PrecompressedDds> {
+        if self.exclude_map_tids.contains(&tex_id) {
+            return None;
+        }
         self.load_4k_override_dds_from_sub("map", tex_id)
     }
 
@@ -145,8 +148,12 @@ impl TextureLoader {
         self.load_4k_override_dds_from_sub("normal", tex_id)
     }
 
-    /// Resolves and decodes a 4K AI upscaled world `.map` texture override (`map/<tex_id>.dds` or `.png`), if available.
+    /// Resolves and decodes a 4K AI upscaled world `.map` texture override (`map/<tex_id>.dds` or `.png`),
+    /// honoring `exclude_map_tids` (`SH2-225`).
     pub fn load_4k_map_texture_override(&self, tex_id: u32) -> Option<DecodedTexture> {
+        if self.exclude_map_tids.contains(&tex_id) {
+            return None;
+        }
         self.load_4k_override_from_sub("map", tex_id)
     }
 
@@ -367,11 +374,17 @@ impl TextureLoader {
 
         let mut overridden_count = 0usize;
 
-        // Collect all texture IDs referenced by materials or already embedded in the map
-        let mut candidate_tids: Vec<u32> = target_map.textures.keys().copied().collect();
+        // Collect all texture IDs referenced by materials or already embedded in the map,
+        // skipping any `tex_id` listed in `exclude_map_tids` (`SH2-225`).
+        let mut candidate_tids: Vec<u32> = target_map
+            .textures
+            .keys()
+            .copied()
+            .filter(|tid| !self.exclude_map_tids.contains(tid))
+            .collect();
         for mat in &target_map.materials {
             let tid = mat.texture_id as u32;
-            if tid != 0 && !candidate_tids.contains(&tid) {
+            if tid != 0 && !self.exclude_map_tids.contains(&tid) && !candidate_tids.contains(&tid) {
                 candidate_tids.push(tid);
             }
         }
@@ -567,5 +580,81 @@ impl TextureLoader {
                 }
             }
         }
+    }
+}
+
+/// Parses an optional newline-separated `exclude_map_tids.txt` denylist inside the 4K pack
+/// directory (`#` comments and blank lines ignored), returning the set of `.map` `tex_id`s that
+/// should skip 4K AI overrides (both albedo and paired 4K normal maps) and keep their
+/// original/SH2:EE surface (`SH2-225`).
+///
+/// Note: `tools/texture_pipeline/text_textures_manifest.json` lists textures that have already
+/// been cleanly re-upscaled with non-AI `Lanczos4 + Bounded CAS` and packaged inside the 4K ZIPs.
+/// `exclude_map_tids.txt` is an independent, optional runtime escape hatch for quickly bypassing
+/// newly spotted 4K overrides during playtesting without repackaging the ZIPs.
+pub(super) fn load_exclude_map_tids_from_dir(
+    ai_4k_dir: Option<&Path>,
+) -> std::collections::HashSet<u32> {
+    let mut out = std::collections::HashSet::new();
+    let Some(root) = ai_4k_dir else {
+        return out;
+    };
+    let dir = if root.is_file() {
+        root.parent().unwrap_or(root)
+    } else {
+        root
+    };
+    let path = dir.join("exclude_map_tids.txt");
+    let Ok(contents) = fs::read_to_string(&path) else {
+        return out;
+    };
+    for line in contents.lines() {
+        let trimmed = line.split('#').next().unwrap_or("").trim();
+        if let Ok(tid) = trimmed.parse::<u32>() {
+            out.insert(tid);
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod exclude_tid_tests {
+    use super::*;
+
+    #[test]
+    fn with_excluded_4k_map_tids_tracks_denylisted_ids() {
+        let loader = TextureLoader::with_4k_dir("/nonexistent/data", None::<&str>, None::<&str>)
+            .with_excluded_4k_map_tids([2492, 2493]);
+        assert!(loader.is_4k_map_tid_excluded(2492));
+        assert!(loader.is_4k_map_tid_excluded(2493));
+        assert!(!loader.is_4k_map_tid_excluded(2494));
+    }
+
+    #[test]
+    fn load_exclude_map_tids_from_dir_parses_comments_and_short_circuits_loaders() {
+        let tmp_dir =
+            std::env::temp_dir().join(format!("sh2_225_exclude_tids_test_{}", std::process::id()));
+        let _ = fs::create_dir_all(&tmp_dir);
+        let file_path = tmp_dir.join("exclude_map_tids.txt");
+        fs::write(
+            &file_path,
+            "# Full line comment\n\n  2492  # ca28 newspaper\n2493\nnot_a_number\n-5\n",
+        )
+        .expect("write exclude_map_tids.txt");
+
+        let parsed = load_exclude_map_tids_from_dir(Some(&tmp_dir));
+        assert!(parsed.contains(&2492));
+        assert!(parsed.contains(&2493));
+        assert_eq!(parsed.len(), 2);
+
+        let map_dir = tmp_dir.join("map");
+        let _ = fs::create_dir_all(&map_dir);
+        fs::write(map_dir.join("2493.dds"), b"DDS ").expect("write dummy dds");
+        let loader = TextureLoader::with_4k_dir(&tmp_dir, None::<&str>, Some(&tmp_dir));
+        assert!(loader.is_4k_map_tid_excluded(2493));
+        assert!(loader.load_4k_map_texture_dds(2493).is_none());
+        assert!(loader.load_4k_map_texture_override(2493).is_none());
+
+        let _ = fs::remove_dir_all(&tmp_dir);
     }
 }

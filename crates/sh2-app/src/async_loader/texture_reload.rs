@@ -49,7 +49,7 @@ pub(crate) struct PreparedTextureReload {
         (CampaignNpcKind, &'static str),
         Vec<PreparedCharacterTextureSlot>,
     )>,
-    pub props: Vec<((u16, i16), Vec<PreparedCharacterTextureSlot>)>,
+    pub props: Vec<(u16, Vec<PreparedCharacterTextureSlot>)>,
     pub enemies: Vec<(EnemyAssetSlot, Vec<PreparedCharacterTextureSlot>)>,
     pub drama_actors: Vec<(usize, Vec<PreparedCharacterTextureSlot>)>,
     pub drama_stage_map: Option<PreparedMapAssets>,
@@ -147,7 +147,7 @@ pub(crate) fn spawn_texture_reload(
         .map(|(key, name, source)| ReloadCharTask { key, name, source })
         .collect();
 
-    let prop_tasks: Vec<ReloadCharTask<(u16, i16)>> = state
+    let prop_tasks: Vec<ReloadCharTask<u16>> = state
         .campaign_stage_props
         .loaded_texture_sources_needing_quality(quality)
         .into_iter()

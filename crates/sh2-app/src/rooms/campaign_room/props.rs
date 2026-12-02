@@ -14,18 +14,30 @@ use sh2_core::campaign::CampaignStagePropSpawn;
 use sh2_core::config::WorldTextureQuality;
 use sh2_renderer::RenderContext;
 
-/// Unique per-stage prop instance key `(chara_kind, instance_id)` so multiple instances of the
-/// same `.mdl` (e.g. parked cars `0x0300` IDs `0, 1, 2` in Town East) each own an independent
-/// [`sh2_renderer::GpuSkeletalMesh`] bone-matrix uniform buffer.
+/// Unique per-stage prop instance key `(chara_kind, instance_id)` for lightweight per-instance
+/// bone buffers & transforms while heavy `.mdl` geometry and 4K/PBR textures are shared once per
+/// `chara_kind` (`SH2-225`).
 type PropInstanceKey = (u16, i16);
 
+/// Lightweight per-instance transform state sharing geometry & 4K textures from `shared_assets`.
+struct PropInstanceState {
+    gpu_mesh: sh2_renderer::GpuSkeletalMesh,
+    skin_scratch: Vec<[[f32; 4]; 4]>,
+}
+
 /// Lazy-loaded GPU asset cache & static world-space transform driver for active `Model_List` props.
+///
+/// Shares parsed `.mdl` geometry buffers and 4K/PBR texture bind groups once per `chara_kind`
+/// while allocating only lightweight per-instance bone uniform buffers via
+/// [`sh2_renderer::GpuSkeletalMesh::clone_instance`] (`SH2-225`).
 pub(crate) struct CampaignStagePropCache {
     /// Active stage prop spawns synchronized from `CampaignEffects::active_stage_props`.
     pub active_props: Vec<CampaignStagePropSpawn>,
-    /// Lazy-loaded `.mdl` GPU assets keyed by `(chara_kind, instance_id)`.
+    /// Shared `.mdl` GPU assets (vertex/index buffers + 4K/PBR textures) keyed by `chara_kind`.
     /// `None` caches a missing-file probe so absent optional assets are not re-probed every frame.
-    assets: HashMap<PropInstanceKey, Option<CharacterAsset>>,
+    shared_assets: HashMap<u16, Option<CharacterAsset>>,
+    /// Per-instance lightweight `GpuSkeletalMesh` handles (independent bone buffers) + transforms.
+    instances: HashMap<PropInstanceKey, PropInstanceState>,
 }
 
 impl CampaignStagePropCache {
@@ -34,15 +46,16 @@ impl CampaignStagePropCache {
     pub fn new() -> Self {
         Self {
             active_props: Vec::new(),
-            assets: HashMap::new(),
+            shared_assets: HashMap::new(),
+            instances: HashMap::new(),
         }
     }
 
-    /// Synchronizes active stage props from `sh2-core`, lazy-loading any newly required `.mdl`
-    /// asset and evicting unused props when leaving a stage or after a flag hides a prop
-    /// (e.g. picking up the NG+ chainsaw `0x0746` sets `flag(38)`).
+    /// Synchronizes active stage props from `sh2-core`, lazy-loading any newly required `chara_kind`
+    /// `.mdl` asset once and evicting unused kinds/instances when leaving a stage or after a flag
+    /// hides a prop (e.g. picking up the NG+ chainsaw `0x0746` sets `flag(38)`).
     ///
-    /// Returns `true` iff at least one `Entry::Vacant` synchronously loaded a prop `.mdl` asset
+    /// Returns `true` iff at least one `chara_kind` synchronously loaded a prop `.mdl` asset
     /// from disk so the caller can reset `last_frame` (`shSetDFZero`, `SLUS_202.28` `0x00220220`).
     pub fn sync_active_props(
         &mut self,
@@ -55,17 +68,20 @@ impl CampaignStagePropCache {
             self.active_props.extend_from_slice(spawns);
         }
 
-        // Evict prop assets no longer referenced by the active stage/flag state.
-        self.assets.retain(|&(kind, instance_id), _| {
+        // Evict per-instance handles and shared kind assets no longer referenced by the stage.
+        self.instances.retain(|&(kind, instance_id), _| {
             self.active_props
                 .iter()
                 .any(|p| p.kind == kind && p.instance_id == instance_id)
         });
+        self.shared_assets
+            .retain(|&kind, _| self.active_props.iter().any(|p| p.kind == kind));
 
         let mut loaded_any = false;
         for prop in &self.active_props {
-            let key = (prop.kind, prop.instance_id);
-            if let std::collections::hash_map::Entry::Vacant(vac) = self.assets.entry(key) {
+            if let std::collections::hash_map::Entry::Vacant(vac) =
+                self.shared_assets.entry(prop.kind)
+            {
                 let loaded = load_character_asset(
                     ctx,
                     prop.mdl_rel_path,
@@ -76,23 +92,40 @@ impl CampaignStagePropCache {
                 if loaded.is_some() {
                     loaded_any = true;
                     tracing::info!(
-                        "[Campaign Prop] Loaded kind={:#06x} id={} ({}) at {:?} rot={:?}",
+                        "[Campaign Prop] Loaded shared kind={:#06x} ({})",
                         prop.kind,
-                        prop.instance_id,
                         prop.mdl_rel_path,
-                        prop.position_mm,
-                        prop.rotation_rad,
                     );
                 }
                 vac.insert(loaded);
+            }
+
+            let inst_key = (prop.kind, prop.instance_id);
+            if let std::collections::hash_map::Entry::Vacant(vac) = self.instances.entry(inst_key) {
+                if let Some(Some(shared)) = self.shared_assets.get(&prop.kind) {
+                    let gpu_mesh = shared
+                        .gpu_mesh
+                        .clone_instance(&ctx.device, &ctx.skeletal_pipeline.bone_bind_group_layout);
+                    vac.insert(PropInstanceState {
+                        gpu_mesh,
+                        skin_scratch: Vec::new(),
+                    });
+                }
             }
         }
         loaded_any
     }
 
+    /// Number of unique shared `chara_kind` assets resident in VRAM (deduplicated across instances).
     #[cfg(test)]
     pub(crate) fn resident_asset_count(&self) -> usize {
-        self.assets.len()
+        self.shared_assets.len()
+    }
+
+    /// Number of active per-instance lightweight bone-buffer handles resident.
+    #[cfg(test)]
+    pub(crate) fn resident_instance_count(&self) -> usize {
+        self.instances.len()
     }
 
     /// Reloads active stage-prop textures when `WorldTextureQuality` changes in Options (`SH2-181`).
@@ -101,25 +134,25 @@ impl CampaignStagePropCache {
         ctx: &RenderContext,
         quality: WorldTextureQuality,
     ) {
-        for asset in self.assets.values_mut().flatten() {
+        for asset in self.shared_assets.values_mut().flatten() {
             asset.reload_textures_for_quality(ctx, quality);
         }
     }
 
-    /// Snapshots resident stage-prop texture sources needing reload for `quality` (`SH2-219`).
+    /// Snapshots resident stage-prop texture sources needing reload for `quality` (`SH2-219`, `SH2-225`).
     pub fn loaded_texture_sources_needing_quality(
         &self,
         quality: WorldTextureQuality,
-    ) -> Vec<((u16, i16), &'static str, CharacterTextureSource)> {
-        self.assets
+    ) -> Vec<(u16, &'static str, CharacterTextureSource)> {
+        self.shared_assets
             .iter()
-            .filter_map(|(&key, opt)| {
+            .filter_map(|(&kind, opt)| {
                 let asset = opt.as_ref()?;
                 if asset.loaded_texture_quality != quality {
                     asset
                         .texture_source
                         .as_ref()
-                        .map(|src| (key, asset.name, src.clone()))
+                        .map(|src| (kind, asset.name, src.clone()))
                 } else {
                     None
                 }
@@ -127,15 +160,15 @@ impl CampaignStagePropCache {
             .collect()
     }
 
-    /// Applies CPU-prepared texture slots to a resident stage prop on the main thread (`SH2-219`).
+    /// Applies CPU-prepared texture slots to a resident shared stage prop on the main thread (`SH2-219`, `SH2-225`).
     pub fn apply_prepared_texture_reload(
         &mut self,
         ctx: &RenderContext,
-        key: (u16, i16),
+        kind: u16,
         quality: WorldTextureQuality,
         slots: &[PreparedCharacterTextureSlot],
     ) {
-        if let Some(Some(asset)) = self.assets.get_mut(&key) {
+        if let Some(Some(asset)) = self.shared_assets.get_mut(&kind) {
             asset.apply_prepared_textures(ctx, quality, slots);
         }
     }
@@ -143,7 +176,8 @@ impl CampaignStagePropCache {
     /// Clears active props and evicts all resident prop GPU assets (e.g. returning to Title).
     pub fn clear(&mut self) {
         self.active_props.clear();
-        self.assets.clear();
+        self.instances.clear();
+        self.shared_assets.clear();
     }
 
     /// Writes world-space bind-pose skinning matrices into each active prop's `skin_scratch`
@@ -155,25 +189,31 @@ impl CampaignStagePropCache {
             return;
         }
         for prop in &self.active_props {
-            let Some(Some(asset)) = self.assets.get_mut(&(prop.kind, prop.instance_id)) else {
+            let Some(Some(shared)) = self.shared_assets.get(&prop.kind) else {
                 continue;
             };
-            let bone_count = asset.model.bone_count.max(1);
+            let Some(inst) = self.instances.get_mut(&(prop.kind, prop.instance_id)) else {
+                continue;
+            };
+            let bone_count = shared.model.bone_count.max(1);
             let world_mat = build_prop_world_matrix(prop.position_mm, prop.rotation_rad);
-            asset.skin_scratch.clear();
-            asset.skin_scratch.resize(bone_count, world_mat);
+            inst.skin_scratch.clear();
+            inst.skin_scratch.resize(bone_count, world_mat);
         }
     }
 
     /// Collects static-skinned GPU draw items for all currently active campaign stage props.
     pub fn collect_draw_items<'a>(&'a self, out: &mut Vec<sh2_renderer::SkeletalDrawItem<'a>>) {
         for prop in &self.active_props {
-            if let Some(Some(asset)) = self.assets.get(&(prop.kind, prop.instance_id)) {
-                if !asset.skin_scratch.is_empty() {
+            if let (Some(Some(shared)), Some(inst)) = (
+                self.shared_assets.get(&prop.kind),
+                self.instances.get(&(prop.kind, prop.instance_id)),
+            ) {
+                if !inst.skin_scratch.is_empty() {
                     out.push((
-                        &asset.gpu_mesh,
-                        asset.skin_scratch.as_slice(),
-                        Some(asset.texture_bind_groups.as_slice()),
+                        &inst.gpu_mesh,
+                        inst.skin_scratch.as_slice(),
+                        Some(shared.texture_bind_groups.as_slice()),
                     ));
                 }
             }

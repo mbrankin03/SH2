@@ -433,14 +433,60 @@ impl RenderContext {
         }
     }
 
+    /// Clears the per-frame `post_updated_this_frame` marker at the start of each frame (`SH2-225`).
+    pub fn begin_frame_post_tracking(&self) {
+        self.post_updated_this_frame
+            .store(false, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Returns `true` if [`Self::update_post`] has already been called during the current frame.
+    #[must_use]
+    pub fn was_post_updated_this_frame(&self) -> bool {
+        self.post_updated_this_frame
+            .load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Returns `true` iff `prev_frame_texture` currently holds a valid captured frame (`SH2-225`).
+    #[must_use]
+    pub fn is_prev_frame_valid(&self) -> bool {
+        self.prev_frame_valid
+            .load(std::sync::atomic::Ordering::Relaxed)
+    }
+
     /// Update post-processing uniforms buffer and, when PS2 LCG film grain is active,
     /// step and upload the bit-exact `128x128` `R8Unorm` PS2 noise texture (`0x00177c50`)
     /// on the authentic 30 Hz PS2 cadence (framerate-independent at 120/240/unlimited Hz).
     pub fn update_post(&self, uniforms: &post::PostUniforms) {
+        self.post_updated_this_frame
+            .store(true, std::sync::atomic::Ordering::Relaxed);
         let retain_frozen = (uniforms.flags & post::POST_FLAG_FILTER_RETAIN) != 0;
-        self.filter_retain_frozen
-            .store(retain_frozen, std::sync::atomic::Ordering::Relaxed);
-        let gpu_uniforms = post::PostUniformsGpu::from_uniforms(uniforms);
+        let was_retain_frozen = self
+            .filter_retain_frozen
+            .swap(retain_frozen, std::sync::atomic::Ordering::Relaxed);
+        let motion_blur_active = uniforms.motion_blur_strength > 0.001;
+        self.prev_frame_motion_blur_active
+            .store(motion_blur_active, std::sync::atomic::Ordering::Relaxed);
+        let prev_valid = self
+            .prev_frame_valid
+            .load(std::sync::atomic::Ordering::Relaxed);
+        if retain_frozen && (!was_retain_frozen || !prev_valid) {
+            self.prev_frame_retain_capture_pending
+                .store(true, std::sync::atomic::Ordering::Relaxed);
+        } else if !retain_frozen {
+            self.prev_frame_retain_capture_pending
+                .store(false, std::sync::atomic::Ordering::Relaxed);
+        }
+
+        // When `prev_frame_texture` does not yet hold a fresh frame (e.g. first frame after idle
+        // copy skip or swapchain resize), suppress reading `prev_frame_in` in `shader.wgsl` for
+        // this capture frame so `ldr_output_texture` renders the live scene before
+        // `compute_pass.rs` copies it into `prev_frame_texture` (`SH2-225`).
+        let mut effective_uniforms = *uniforms;
+        if !prev_valid {
+            effective_uniforms.flags &= !post::POST_FLAG_FILTER_RETAIN;
+            effective_uniforms.motion_blur_strength = 0.0;
+        }
+        let gpu_uniforms = post::PostUniformsGpu::from_uniforms(&effective_uniforms);
         self.queue
             .write_buffer(&self.post_buffer, 0, bytemuck::bytes_of(&gpu_uniforms));
         if !retain_frozen

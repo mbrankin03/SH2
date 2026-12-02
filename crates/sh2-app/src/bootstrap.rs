@@ -104,7 +104,7 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
         format: surface_format,
         width: size.width.max(1),
         height: size.height.max(1),
-        present_mode: surface_caps.present_modes[0],
+        present_mode: crate::menu_events::present_mode_for_vsync(startup_config.video.vsync),
         alpha_mode: surface_caps.alpha_modes[0],
         view_formats: vec![],
         desired_maximum_frame_latency: 2,
@@ -948,6 +948,8 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
         playtest_overlay_surface: None,
         #[cfg(feature = "dev-tools")]
         active_fog_telemetry: crate::playtest_hud::ActiveFogTelemetry::default(),
+        #[cfg(feature = "dev-tools")]
+        frame_phase_telemetry: crate::playtest_hud::FramePhaseTelemetry::default(),
         skin_matrices_scratch: Vec::with_capacity(128),
         mirror_skin_matrices_scratch: Vec::with_capacity(128),
         look_candidates_scratch: Vec::with_capacity(16),

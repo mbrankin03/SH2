@@ -476,7 +476,9 @@ fn prepare_map_textures_cpu(
                     if let Some(diffuse) =
                         sh2_renderer::prepare_map_texture_from_map_tex(tex, supports_bc)
                     {
-                        let normal = pbr_loader_ref.and_then(|tl| {
+                        let normal = pbr_loader_ref
+                            .filter(|tl| !tl.is_4k_map_tid_excluded(tex_id))
+                            .and_then(|tl| {
                             tl.load_4k_normal_dds_for_mode(tex_id, prefer_neural)
                                 .and_then(|dds| {
                                     sh2_renderer::prepare_precompressed_dds_cpu(

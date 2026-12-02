@@ -651,3 +651,85 @@ fn test_sh2_37_bestiary_materials_hair_and_specular_pipeline() {
         let _ = ctx.device.poll(wgpu::Maintain::wait());
     }
 }
+
+#[test]
+fn test_sh2_225_prev_frame_copy_skip_and_capture_transitions() {
+    use sh2_renderer::{post, RenderContext, RendererConfig};
+
+    let config = RendererConfig {
+        width: 64,
+        height: 64,
+        enable_hdr: true,
+        enable_fog: false,
+        enable_post: true,
+    };
+    let Some(mut ctx) = RenderContext::new_headless(config) else {
+        return;
+    };
+
+    // 1. Normal idle frame (no motion blur, no filter retain): skips prev_frame copy.
+    ctx.update_post(&post::PostUniforms {
+        frame_count: 1,
+        motion_blur_strength: 0.0,
+        flags: 0,
+        ..post::PostUniforms::default()
+    });
+    ctx.render_scene(None, None, &[]);
+    assert!(
+        !ctx.is_prev_frame_valid(),
+        "idle frames must skip prev_frame_texture copy"
+    );
+
+    // 2. Transition into `POST_FLAG_FILTER_RETAIN` (`false -> true`): captures live frame once.
+    ctx.update_post(&post::PostUniforms {
+        frame_count: 2,
+        motion_blur_strength: 0.0,
+        flags: post::POST_FLAG_FILTER_RETAIN,
+        ..post::PostUniforms::default()
+    });
+    ctx.render_scene(None, None, &[]);
+    assert!(
+        ctx.is_prev_frame_valid(),
+        "first POST_FLAG_FILTER_RETAIN frame must capture live output into prev_frame_texture"
+    );
+
+    // 3. Subsequent retained frame keeps `prev_frame_valid == true` without overwriting it.
+    ctx.update_post(&post::PostUniforms {
+        frame_count: 3,
+        motion_blur_strength: 0.0,
+        flags: post::POST_FLAG_FILTER_RETAIN,
+        ..post::PostUniforms::default()
+    });
+    ctx.render_scene(None, None, &[]);
+    assert!(ctx.is_prev_frame_valid());
+
+    // 4. Resize invalidates `prev_frame_valid` so the next frame re-captures cleanly.
+    ctx.resize(96, 96);
+    assert!(
+        !ctx.is_prev_frame_valid(),
+        "resize must invalidate prev_frame_valid"
+    );
+
+    // 5. Transition into `motion_blur_strength > 0.001` captures a valid frame immediately.
+    ctx.update_post(&post::PostUniforms {
+        frame_count: 4,
+        motion_blur_strength: 0.5,
+        flags: 0,
+        ..post::PostUniforms::default()
+    });
+    ctx.render_scene(None, None, &[]);
+    assert!(
+        ctx.is_prev_frame_valid(),
+        "active motion blur must copy ldr_output_texture into prev_frame_texture"
+    );
+
+    // 6. Disabling motion blur skips the copy again and invalidates stale prev_frame_texture.
+    ctx.update_post(&post::PostUniforms {
+        frame_count: 5,
+        motion_blur_strength: 0.0,
+        flags: 0,
+        ..post::PostUniforms::default()
+    });
+    ctx.render_scene(None, None, &[]);
+    assert!(!ctx.is_prev_frame_valid());
+}

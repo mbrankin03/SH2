@@ -189,6 +189,20 @@ pub struct RenderContext {
     /// True while `POST_FLAG_FILTER_RETAIN` (`sh2gfw_Filter_Retain` `0x00179b10`) is active,
     /// freezing `prev_frame_texture` updates until pause-retain is released.
     pub(crate) filter_retain_frozen: std::sync::atomic::AtomicBool,
+    /// True while temporal motion blur (`sh2gfw_Filter_Blur` / `motion_blur_strength > 0.001`)
+    /// requires copying `ldr_output_texture` into `prev_frame_texture` each frame (`SH2-225`).
+    pub(crate) prev_frame_motion_blur_active: std::sync::atomic::AtomicBool,
+    /// One-shot capture flag set when `POST_FLAG_FILTER_RETAIN` transitions `false -> true` so
+    /// the paused/frozen frame is captured into `prev_frame_texture` even when per-frame copies
+    /// are skipped (`SH2-225`).
+    pub(crate) prev_frame_retain_capture_pending: std::sync::atomic::AtomicBool,
+    /// True iff `prev_frame_texture` currently holds a valid, up-to-date captured frame (reset to
+    /// `false` on resize or whenever per-frame copies are skipped so `shader.wgsl` never reads a
+    /// black or stale frame on the first active blur/retain frame; `SH2-225`).
+    pub(crate) prev_frame_valid: std::sync::atomic::AtomicBool,
+    /// Tracks whether `update_post` already ran for the current frame so `frame.rs` does not
+    /// redundantly re-upload post uniforms after `combat_arena` already updated them pre-encode.
+    pub(crate) post_updated_this_frame: std::sync::atomic::AtomicBool,
 
     pub fog_particle_count: std::sync::atomic::AtomicU32,
     /// Whether `fog_view_screen_fog` (`screen_fog_uv.w > 0.001`) is active for the current frame (`SH2-197`).

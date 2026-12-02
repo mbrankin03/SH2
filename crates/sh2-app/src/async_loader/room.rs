@@ -192,11 +192,18 @@ pub(crate) fn apply_prepared_room_load(
             let _ = state
                 .outdoor_tile_pool
                 .set_texture_quality(active_tex_quality);
+            // Transfer ownership of the starting outdoor tile into `outdoor_tile_pool` and
+            // release `AppState`'s strong refs so its VRAM is freed once evicted (`SH2-225`).
+            let tile_gpu_map = std::mem::replace(
+                &mut state.gpu_map,
+                std::sync::Arc::new(sh2_renderer::GpuMap::empty()),
+            );
+            let tile_bind_groups = std::mem::take(&mut state.map_texture_bind_groups);
             state.outdoor_tile_pool.seed_tile(
                 area,
                 block_no,
-                std::sync::Arc::clone(&state.gpu_map),
-                state.map_texture_bind_groups.clone(),
+                tile_gpu_map,
+                tile_bind_groups,
                 tile_cld,
             );
             Some((area, block_no))

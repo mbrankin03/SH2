@@ -83,8 +83,11 @@ pub(crate) fn find_resident_cutscene_stage_map(
     }
 
     // 2. Check currently loaded indoor campaign room (e.g. `bg/er/er01.map`, `bg/ob/ob01.map`).
+    //    Outdoor stages transfer ownership of their initial tile to `outdoor_tile_pool` and
+    //    replace `state.gpu_map` with `GpuMap::empty()` (`SH2-225`), so never reuse `state.gpu_map`
+    //    for outdoor manifests or empty placeholders.
     if let Some((ref manifest, loaded_q)) = state.campaign_loaded_room {
-        if loaded_q == quality {
+        if loaded_q == quality && !manifest.is_outdoor && !state.gpu_map.batches.is_empty() {
             let loaded_norm = manifest
                 .map_rel_path
                 .replace('\\', "/")

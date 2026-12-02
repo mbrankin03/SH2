@@ -487,7 +487,7 @@ fn process_load_job(job: LoadJob) -> LoadedTile {
             let (wrap_u, wrap_v) = map_file.texture_uv_wrap_axes(tid);
             if let Some(tex) = map_file.textures.remove(&tid) {
                 if let Some(prepared) = prepare_map_texture_from_map_tex(tex, job.supports_bc) {
-                    let normal_prepared = if use_pbr {
+                    let normal_prepared = if use_pbr && !loader.is_4k_map_tid_excluded(tid) {
                         loader
                             .load_4k_normal_dds_for_mode(tid, prefer_neural)
                             .and_then(|dds| {

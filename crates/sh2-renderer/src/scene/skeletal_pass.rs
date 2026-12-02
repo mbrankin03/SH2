@@ -10,6 +10,57 @@ use crate::skeletal::{
 };
 use crate::{RenderContext, SkeletalDrawItem};
 
+/// Per-frame CPU scratch & per-draw-item sorted run tables backing `RenderContext`'s shared
+/// transparent skeletal index buffers (`SH2-228`).
+///
+/// Indexing sorted runs by draw-item position `i` rather than per-mesh `TransparentSortSlot`
+/// guarantees that multiple concurrent non-reflected instances sharing one `GpuSkeletalMesh`
+/// (with `is_transparent == true` submeshes) each receive their own back-to-front sorted index
+/// range without clobbering `TransparentSortSlot::Primary`.
+#[derive(Debug, Default)]
+pub(crate) struct SkeletalTransparentSortPool {
+    main_indices: Vec<u32>,
+    main_item_runs: Vec<Vec<SortedTransparentRun>>,
+    reflection_indices: Vec<u32>,
+    reflection_item_runs: Vec<Vec<SortedTransparentRun>>,
+}
+
+impl SkeletalTransparentSortPool {
+    fn prepare_pass(
+        indices: &mut Vec<u32>,
+        item_runs: &mut Vec<Vec<SortedTransparentRun>>,
+        skeletal_meshes: &[SkeletalDrawItem<'_>],
+        view_proj: &glam::Mat4,
+        force_all_full_body: bool,
+        max_indices: usize,
+    ) -> bool {
+        indices.clear();
+        if item_runs.len() < skeletal_meshes.len() {
+            item_runs.resize_with(skeletal_meshes.len(), Vec::new);
+        }
+        for runs in item_runs.iter_mut() {
+            runs.clear();
+        }
+        for (i, (mesh, matrices, _)) in skeletal_meshes.iter().enumerate() {
+            let force_full = force_all_full_body || is_reflected_skin_matrices(matrices);
+            let prev_len = indices.len();
+            if mesh.sort_transparent_into(
+                matrices,
+                view_proj,
+                force_full,
+                indices,
+                &mut item_runs[i],
+            ) && indices.len() > max_indices
+            {
+                // Exceeded shared pool capacity; truncate this item so caller falls back to per-mesh buffer.
+                indices.truncate(prev_len);
+                item_runs[i].clear();
+            }
+        }
+        !indices.is_empty()
+    }
+}
+
 /// Returns `true` when the first bone's 3x3 linear basis has a negative determinant
 /// (e.g. a planar mirror reflection across `X = -20000.0` in `er01.map`), which flips
 /// triangle winding and requires front-face culling (`CullFront`).
@@ -191,49 +242,92 @@ impl RenderContext {
 
     /// Runs the 1:1 PS2/PC 4096-bucket back-to-front Ordering Table sort (`SLUS_202.28`
     /// `Model3DrawVu0Parts` `0x0012bd50` / `SortTriangleNormal` `0x0012a790`; `sh2pc.exe`
-    /// `FUN_005041c0` `0x005041c0` + `FUN_00504310` `0x00504310`) for every skeletal mesh's
-    /// transparent hair/eyelash triangles against `view_proj` and uploads the sorted GPU index
-    /// buffers prior to pass encoding (`SH2-206`).
+    /// `FUN_005041c0` `0x005041c0` + `FUN_00504310` `0x00504310`) for every skeletal draw item's
+    /// transparent hair/eyelash triangles against `view_proj` into the per-draw-item GPU index
+    /// pool (`SH2-206`, `SH2-228`).
     pub(super) fn prepare_skeletal_transparent_sort(
         &self,
         skeletal_meshes: &[SkeletalDrawItem<'_>],
         view_proj: &glam::Mat4,
     ) {
-        for (mesh, matrices, _) in skeletal_meshes {
-            let is_reflected = is_reflected_skin_matrices(matrices);
-            let slot = if is_reflected {
-                TransparentSortSlot::MirrorDuplicate
-            } else {
-                TransparentSortSlot::Primary
-            };
-            mesh.sort_and_upload_transparent_indices(
-                &self.queue,
-                matrices,
+        if let Ok(mut pool) = self.skeletal_transparent_sort_pool.lock() {
+            let SkeletalTransparentSortPool {
+                ref mut main_indices,
+                ref mut main_item_runs,
+                ..
+            } = *pool;
+            if SkeletalTransparentSortPool::prepare_pass(
+                main_indices,
+                main_item_runs,
+                skeletal_meshes,
                 view_proj,
-                slot,
-                is_reflected,
-            );
+                false,
+                Self::MAX_SKELETAL_TRANSPARENT_INDICES,
+            ) {
+                self.queue.write_buffer(
+                    &self.skeletal_transparent_index_buffer,
+                    0,
+                    bytemuck::cast_slice(main_indices),
+                );
+            }
         }
     }
 
     /// Runs the 1:1 4096-bucket back-to-front Ordering Table sort against a planar mirror or water
-    /// reflection camera `refl_vp` (`force_full_body = true`), uploading into each mesh's dedicated
-    /// [`TransparentSortSlot::Reflection`] buffer so the main-camera sorted index buffer is never
-    /// clobbered within the same `CommandEncoder` (`SH2-206`).
+    /// reflection camera `refl_vp` (`force_full_body = true`), uploading into the per-draw-item
+    /// reflection GPU index pool so neither main-camera nor sibling-instance sorted ranges are
+    /// clobbered within the same `CommandEncoder` (`SH2-206`, `SH2-228`).
     pub(super) fn prepare_skeletal_reflection_transparent_sort(
         &self,
         skeletal_meshes: &[SkeletalDrawItem<'_>],
         refl_vp: &glam::Mat4,
     ) {
-        for (mesh, matrices, _) in skeletal_meshes {
-            mesh.sort_and_upload_transparent_indices(
-                &self.queue,
-                matrices,
+        if let Ok(mut pool) = self.skeletal_transparent_sort_pool.lock() {
+            let SkeletalTransparentSortPool {
+                ref mut reflection_indices,
+                ref mut reflection_item_runs,
+                ..
+            } = *pool;
+            if SkeletalTransparentSortPool::prepare_pass(
+                reflection_indices,
+                reflection_item_runs,
+                skeletal_meshes,
                 refl_vp,
-                TransparentSortSlot::Reflection,
                 true,
-            );
+                Self::MAX_SKELETAL_TRANSPARENT_INDICES,
+            ) {
+                self.queue.write_buffer(
+                    &self.skeletal_reflection_transparent_index_buffer,
+                    0,
+                    bytemuck::cast_slice(reflection_indices),
+                );
+            }
         }
+    }
+
+    /// Copies the latest back-to-front sorted runs for draw item `idx` from the per-frame pool.
+    pub(super) fn copy_pooled_transparent_runs(
+        &self,
+        idx: usize,
+        reflection: bool,
+        out_runs: &mut Vec<SortedTransparentRun>,
+    ) -> bool {
+        out_runs.clear();
+        let Ok(pool) = self.skeletal_transparent_sort_pool.lock() else {
+            return false;
+        };
+        let table = if reflection {
+            &pool.reflection_item_runs
+        } else {
+            &pool.main_item_runs
+        };
+        if let Some(runs) = table.get(idx) {
+            if !runs.is_empty() {
+                out_runs.extend_from_slice(runs);
+                return true;
+            }
+        }
+        false
     }
 
     pub(super) fn draw_skeletal_meshes<'a>(
@@ -377,15 +471,25 @@ impl RenderContext {
                 let use_flipped_cull = is_reflected ^ invert_winding;
 
                 if want_transparent {
-                    let sort_slot = if invert_winding {
-                        TransparentSortSlot::Reflection
-                    } else if is_reflected {
-                        TransparentSortSlot::MirrorDuplicate
+                    let pooled_buf = if invert_winding {
+                        &self.skeletal_reflection_transparent_index_buffer
                     } else {
-                        TransparentSortSlot::Primary
+                        &self.skeletal_transparent_index_buffer
                     };
-                    let sorted_buf = mesh.sorted_transparent_index_buffer(sort_slot);
-                    mesh.copy_sorted_transparent_runs(sort_slot, &mut sorted_runs);
+                    let sorted_buf =
+                        if self.copy_pooled_transparent_runs(i, invert_winding, &mut sorted_runs) {
+                            Some(pooled_buf)
+                        } else {
+                            let sort_slot = if invert_winding {
+                                TransparentSortSlot::Reflection
+                            } else if is_reflected {
+                                TransparentSortSlot::MirrorDuplicate
+                            } else {
+                                TransparentSortSlot::Primary
+                            };
+                            mesh.copy_sorted_transparent_runs(sort_slot, &mut sorted_runs);
+                            mesh.sorted_transparent_index_buffer(sort_slot)
+                        };
                     if let (Some(tbuf), false) = (sorted_buf, sorted_runs.is_empty()) {
                         rpass.set_index_buffer(tbuf.slice(..), wgpu::IndexFormat::Uint32);
                         for run in &sorted_runs {
@@ -537,5 +641,104 @@ mod tests {
             is_reflected_skin_matrices(&mirror_x),
             "negative-determinant planar mirror reflection MUST flip backface culling"
         );
+    }
+
+    #[test]
+    fn transparent_sort_pool_isolates_multiple_non_reflected_instances_of_same_mesh() {
+        use sh2_assets::formats::mdls::{ModelFile, ModelPrimitive, ModelVertices};
+        use std::collections::HashMap;
+
+        let Some(ctx) = RenderContext::new_headless(crate::RendererConfig {
+            width: 64,
+            height: 64,
+            ..Default::default()
+        }) else {
+            return;
+        };
+
+        // Synthetic 1-bone model with 1 transparent primitive (`is_transparent = true`, 2 triangles).
+        let id_mat = glam::Mat4::IDENTITY.to_cols_array_2d();
+        let model = ModelFile {
+            bone_count: 1,
+            parents: vec![255],
+            initial_matrices: vec![id_mat],
+            inv_initial_matrices: vec![id_mat],
+            pairs: vec![],
+            primitives: vec![ModelPrimitive {
+                bone_indices: vec![0],
+                pair_indices: vec![],
+                texture_index: 0,
+                start: 0,
+                length: 4,
+                pose_index: 0,
+                material_type: 2,
+                backface_culling: 0,
+                diffuse: [1.0; 3],
+                ambient: [1.0; 3],
+                specular: [0.0; 3],
+                specular_scale: 0.0,
+                envmap_coeff: 0,
+                is_transparent: true,
+            }],
+            strip_indices: vec![0, 1, 2, 3],
+            vertices: ModelVertices {
+                positions: vec![
+                    [0.0, 0.0, 0.0],
+                    [100.0, 0.0, 0.0],
+                    [0.0, 100.0, 0.0],
+                    [100.0, 100.0, 200.0],
+                ],
+                normals: vec![[0.0, 0.0, 1.0]; 4],
+                uvs: vec![[0.5, 0.5]; 4],
+                bone_indices: vec![[0, 0, 0, 0]; 4],
+                weights: vec![[1.0, 0.0, 0.0, 0.0]; 4],
+            },
+            textures: HashMap::new(),
+            clusters: vec![],
+        };
+
+        let gpu_mesh = GpuSkeletalMesh::from_model(
+            &ctx.device,
+            &ctx.skeletal_pipeline.bone_bind_group_layout,
+            &ctx.skeletal_pipeline.material_bind_group_layout,
+            &model,
+        );
+
+        let mat_a = [
+            glam::Mat4::from_translation(glam::Vec3::new(-500.0, 0.0, 0.0))
+                .transpose()
+                .to_cols_array_2d(),
+        ];
+        let mat_b = [
+            glam::Mat4::from_translation(glam::Vec3::new(500.0, 0.0, 0.0))
+                .transpose()
+                .to_cols_array_2d(),
+        ];
+        let draw_items: [SkeletalDrawItem<'_>; 2] =
+            [(&gpu_mesh, &mat_a, None), (&gpu_mesh, &mat_b, None)];
+
+        let view = glam::Mat4::look_at_lh(
+            glam::Vec3::new(0.0, 0.0, -2000.0),
+            glam::Vec3::ZERO,
+            glam::Vec3::new(0.0, -1.0, 0.0),
+        );
+        let proj = glam::Mat4::perspective_lh(45.0_f32.to_radians(), 1.0, 10.0, 20_000.0);
+        let vp = proj * view;
+
+        ctx.prepare_skeletal_transparent_sort(&draw_items, &vp);
+
+        let mut runs_0 = Vec::new();
+        let mut runs_1 = Vec::new();
+        assert!(ctx.copy_pooled_transparent_runs(0, false, &mut runs_0));
+        assert!(ctx.copy_pooled_transparent_runs(1, false, &mut runs_1));
+        assert_eq!(runs_0.len(), 1);
+        assert_eq!(runs_1.len(), 1);
+        assert_eq!(runs_0[0].first_index, 0);
+        assert_eq!(runs_0[0].index_count, 6);
+        assert_eq!(
+            runs_1[0].first_index, 6,
+            "second non-reflected instance must occupy a disjoint index range without clobbering instance 0"
+        );
+        assert_eq!(runs_1[0].index_count, 6);
     }
 }

@@ -5,7 +5,7 @@
 mod compute_pass;
 mod main_pass;
 mod mirror_pass;
-mod skeletal_pass;
+pub(crate) mod skeletal_pass;
 mod water_pass;
 
 use std::sync::Arc;

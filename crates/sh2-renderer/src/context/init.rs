@@ -470,6 +470,22 @@ impl RenderContext {
             skeletal_bone_bind_groups.push(bg);
         }
 
+        let transparent_idx_bytes =
+            (Self::MAX_SKELETAL_TRANSPARENT_INDICES * std::mem::size_of::<u32>()) as u64;
+        let skeletal_transparent_index_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("Skeletal Per-Frame Sorted Transparent Index Buffer"),
+            size: transparent_idx_bytes,
+            usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let skeletal_reflection_transparent_index_buffer =
+            device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("Skeletal Per-Frame Reflection Sorted Transparent Index Buffer"),
+                size: transparent_idx_bytes,
+                usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+
         let (fog_bind_group, post_bind_group_fog, post_bind_group_direct) =
             Self::create_compute_bind_groups(
                 &device,
@@ -767,6 +783,11 @@ impl RenderContext {
             skeletal_light_active_slots: std::sync::atomic::AtomicUsize::new(0),
             skeletal_bone_buffers,
             skeletal_bone_bind_groups,
+            skeletal_transparent_index_buffer,
+            skeletal_reflection_transparent_index_buffer,
+            skeletal_transparent_sort_pool: std::sync::Mutex::new(
+                crate::scene::skeletal_pass::SkeletalTransparentSortPool::default(),
+            ),
             last_spotlight_uniforms: std::sync::Mutex::new(
                 crate::light::SpotlightUniforms::default(),
             ),

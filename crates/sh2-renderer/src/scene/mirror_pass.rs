@@ -150,12 +150,16 @@ impl RenderContext {
                 let mut current_tex: Option<u16> = None;
 
                 if want_transparent {
-                    let sorted_buf =
-                        mesh.sorted_transparent_index_buffer(TransparentSortSlot::Reflection);
-                    mesh.copy_sorted_transparent_runs(
-                        TransparentSortSlot::Reflection,
-                        &mut sorted_runs,
-                    );
+                    let sorted_buf = if self.copy_pooled_transparent_runs(i, true, &mut sorted_runs)
+                    {
+                        Some(&self.skeletal_reflection_transparent_index_buffer)
+                    } else {
+                        mesh.copy_sorted_transparent_runs(
+                            TransparentSortSlot::Reflection,
+                            &mut sorted_runs,
+                        );
+                        mesh.sorted_transparent_index_buffer(TransparentSortSlot::Reflection)
+                    };
                     if let (Some(tbuf), false) = (sorted_buf, sorted_runs.is_empty()) {
                         rpass.set_index_buffer(tbuf.slice(..), wgpu::IndexFormat::Uint32);
                         for run in &sorted_runs {

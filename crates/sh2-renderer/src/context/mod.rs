@@ -187,6 +187,13 @@ pub struct RenderContext {
     /// in Stage 5 Town East) never clobber each other's bone buffers or mirror-cull state.
     pub(crate) skeletal_bone_buffers: Vec<wgpu::Buffer>,
     pub(crate) skeletal_bone_bind_groups: Vec<wgpu::BindGroup>,
+    /// Per-frame shared GPU index buffers and per-draw-item sorted run tables for back-to-front
+    /// transparent skeletal Ordering Table sorting (`SH2-228`), preventing clobbering when
+    /// multiple concurrent non-reflected instances share one `GpuSkeletalMesh`.
+    pub(crate) skeletal_transparent_index_buffer: wgpu::Buffer,
+    pub(crate) skeletal_reflection_transparent_index_buffer: wgpu::Buffer,
+    pub(crate) skeletal_transparent_sort_pool:
+        std::sync::Mutex<crate::scene::skeletal_pass::SkeletalTransparentSortPool>,
     pub(crate) last_spotlight_uniforms: std::sync::Mutex<crate::light::SpotlightUniforms>,
     /// Optional gameplay `(CharacterLightPool, is_night, is_cutscene)` evaluated per skeletal mesh.
     pub(crate) gameplay_char_light_pool:
@@ -283,4 +290,7 @@ impl RenderContext {
     pub const MAX_SKELETAL_LIGHT_SLOTS: usize = 16;
     /// Maximum number of per-draw-item skeletal bone uniform slots (`SH2-228`, 64 × 8 KB = 512 KB).
     pub const MAX_SKELETAL_BONE_SLOTS: usize = 64;
+    /// Maximum sorted transparent skeletal indices per pass in the shared per-frame pool (`SH2-228`,
+    /// 65,536 × 4 B = 256 KB = 21,845 transparent triangles per pass).
+    pub const MAX_SKELETAL_TRANSPARENT_INDICES: usize = 65_536;
 }

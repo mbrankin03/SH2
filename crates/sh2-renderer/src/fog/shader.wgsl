@@ -272,9 +272,18 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
 
             // Mean-preserving 3D mist density modulation around 1.0 using `fog.tex` and
             // `fog_transparency_layer2 / 255.0` (`112/255`, `FogFix.cpp` / `Settings.h:184`).
+            // Taper modulation amplitude by `(1.0 - f1)` as depth approaches `fog_far` so
+            // transmittance monotonically saturates to `0.0` (`fog_factor -> 1.0`), eliminating
+            // the hard cutoff seam at 2-tile outdoor edges (e.g. `cb62`/`cb64`) against sky
+            // `depth == 1.0` (`SH2-223`).
             let sample_uv = sample_world.xz * noise_freq + wind_drift;
             let local_n = textureSampleLevel(fog_noise_tex, fog_noise_sampler, sample_uv, 0.0).r;
-            let noise_mod = select(1.0, 1.0 + (local_n - 0.5) * fog.layer_transparencies.y, outdoor_enabled);
+            let far_taper = 1.0 - f1;
+            let noise_mod = select(
+                1.0,
+                1.0 + (local_n - 0.5) * fog.layer_transparencies.y * far_taper,
+                outdoor_enabled,
+            );
             let step_tau = d_tau * noise_mod;
 
             // Flashlight volumetric inscattering / shadow-tested god rays weighted by physical `step_tau`.

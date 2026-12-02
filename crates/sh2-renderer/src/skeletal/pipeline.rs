@@ -14,25 +14,22 @@ pub enum SkeletalPassStage {
     /// Opaque submeshes (`is_transparent == false`): depth-write enabled, `BlendState::REPLACE`,
     /// no alpha test (`sh2pc.exe` `0x00500008` `D3DRS_ALPHATESTENABLE = 0`).
     Opaque,
-    /// Single-pass 4096-bucket back-to-front sorted transparent hair/eyelash pass
-    /// (`is_transparent == true`, `alpha_u8 >= 1`, `SH2-206`): depth-write enabled (`LessEqual`),
-    /// `BlendState::ALPHA_BLENDING`, matching `SLUS_202.28` `SortEnvPrim` (`0x00128550` /
-    /// `envpacketdata$970` `0x002a9580`: `ZBUF_1.ZMSK = 0`, `ALPHA_1 = 0x44`) and `sh2pc.exe`
-    /// `FUN_00503800` (`0x00503800`: `D3DRS_ZWRITEENABLE = 1`, `D3DRS_ALPHATESTENABLE = 1`,
-    /// `D3DRS_ALPHAFUNC = D3DCMP_GREATER (5)`, `D3DRS_ALPHAREF = 0`, `SRCALPHA / INVSRCALPHA`).
-    /// Used when depth fog is disabled and inside planar mirror / water reflections.
+    /// Core pass of the two-pass 4096-bucket back-to-front sorted transparent hair/eyelash render
+    /// (`is_transparent == true`, `alpha >= 0.5`, `depth_write_enabled: true`, `SH2-206`, `SH2-223`).
     TransparentSorted,
-    /// Post-depth-fog single-pass 4096-bucket back-to-front sorted transparent hair/eyelash pass
-    /// (`is_transparent == true`, `alpha_u8 >= 1`, `SH2-192`, `SH2-206`): rendered immediately
-    /// after `FogComputePipeline` (and Toluca Lake water) and BEFORE `FogParticlePipeline` +
-    /// `ScreenFogPipeline` into `fog_color_view` with `depth_write_enabled: true` (`LessEqual`),
-    /// `BlendState::ALPHA_BLENDING`, and in-shader depth fog evaluated at each hair fragment's own
-    /// `view_z` (`SLUS_202.28` `Model3DrawVu0Parts` `0x0012bd50`, `SortEnvPrim` `0x00128550`,
-    /// `sh2_Model_MakeMatrixParams` `0x001281d0`, `sh2gfw_Set_DepthFog` `0x00175df0`; `sh2pc.exe`
-    /// `FUN_00503800` `0x00503800` `D3DRS_FOGENABLE = 1`, `FUN_005041c0` / `FUN_00504310`).
-    /// Writing depth for all `alpha_u8 >= 1` hair texels ensures 3D proximity fog billboards
-    /// behind the character are depth-occluded and eliminates the `a == 255` vs `a <= 254` seam.
+    /// Fringe pass of the two-pass 4096-bucket back-to-front sorted transparent hair/eyelash render
+    /// (`is_transparent == true`, `0.5/255 <= alpha < 0.5`, `depth_write_enabled: false`, `SH2-223`):
+    /// blends outer low-alpha hair fringes without writing Z so they never Z-cull denser hair cards
+    /// behind them.
+    TransparentSortedFringe,
+    /// Post-depth-fog core pass of the two-pass 4096-bucket back-to-front sorted transparent
+    /// hair/eyelash render (`is_transparent == true`, `alpha >= 0.5`, `depth_write_enabled: true`,
+    /// in-shader depth fog, `SH2-192`, `SH2-206`, `SH2-223`).
     TransparentSortedFogged,
+    /// Post-depth-fog fringe pass of the two-pass 4096-bucket back-to-front sorted transparent
+    /// hair/eyelash render (`is_transparent == true`, `0.5/255 <= alpha < 0.5`,
+    /// `depth_write_enabled: false`, in-shader depth fog, `SH2-223`).
+    TransparentSortedFoggedFringe,
 }
 
 /// Rendering pipeline collection for skeletal character meshes with GPU Linear Blend Skinning (LBS).
@@ -45,11 +42,16 @@ pub struct SkeletalPipeline {
     opaque_pipelines: [wgpu::RenderPipeline; 3],
     /// `[DoubleSided, CullBack, CullFront]` pipelines for [`SkeletalPassStage::TransparentSorted`].
     transparent_sorted_pipelines: [wgpu::RenderPipeline; 3],
+    /// `[DoubleSided, CullBack, CullFront]` pipelines for [`SkeletalPassStage::TransparentSortedFringe`].
+    transparent_sorted_fringe_pipelines: [wgpu::RenderPipeline; 3],
     /// `[DoubleSided, CullBack, CullFront]` pipelines for [`SkeletalPassStage::TransparentSortedFogged`].
     transparent_sorted_fogged_pipelines: [wgpu::RenderPipeline; 3],
+    /// `[DoubleSided, CullBack, CullFront]` pipelines for [`SkeletalPassStage::TransparentSortedFoggedFringe`].
+    transparent_sorted_fogged_fringe_pipelines: [wgpu::RenderPipeline; 3],
     /// Stenciled planar mirror `[DoubleSided, CullBack]` pipelines (`FrontFace::Cw`, `Depth24PlusStencil8`, `stencil == 1`).
     mirror_opaque_pipelines: [wgpu::RenderPipeline; 2],
     mirror_transparent_sorted_pipelines: [wgpu::RenderPipeline; 2],
+    mirror_transparent_sorted_fringe_pipelines: [wgpu::RenderPipeline; 2],
 }
 
 impl SkeletalPipeline {
@@ -174,16 +176,28 @@ impl SkeletalPipeline {
         let opaque_pipelines =
             build_cull_triplet("Opaque", "fs_opaque", wgpu::BlendState::REPLACE, true);
         let transparent_sorted_pipelines = build_cull_triplet(
-            "Transparent Sorted",
+            "Transparent Sorted Core",
             "fs_transparent_sorted",
             wgpu::BlendState::ALPHA_BLENDING,
             true,
         );
+        let transparent_sorted_fringe_pipelines = build_cull_triplet(
+            "Transparent Sorted Fringe",
+            "fs_transparent_sorted_fringe",
+            wgpu::BlendState::ALPHA_BLENDING,
+            false,
+        );
         let transparent_sorted_fogged_pipelines = build_cull_triplet(
-            "Transparent Sorted Fogged",
+            "Transparent Sorted Fogged Core",
             "fs_transparent_sorted_fogged",
             wgpu::BlendState::ALPHA_BLENDING,
             true,
+        );
+        let transparent_sorted_fogged_fringe_pipelines = build_cull_triplet(
+            "Transparent Sorted Fogged Fringe",
+            "fs_transparent_sorted_fogged_fringe",
+            wgpu::BlendState::ALPHA_BLENDING,
+            false,
         );
 
         let stencil_equal_keep = wgpu::StencilFaceState {
@@ -250,10 +264,16 @@ impl SkeletalPipeline {
         let mirror_opaque_pipelines =
             build_mirror_pair("Opaque", "fs_opaque", wgpu::BlendState::REPLACE, true);
         let mirror_transparent_sorted_pipelines = build_mirror_pair(
-            "Transparent Sorted",
+            "Transparent Sorted Core",
             "fs_transparent_sorted",
             wgpu::BlendState::ALPHA_BLENDING,
             true,
+        );
+        let mirror_transparent_sorted_fringe_pipelines = build_mirror_pair(
+            "Transparent Sorted Fringe",
+            "fs_transparent_sorted_fringe",
+            wgpu::BlendState::ALPHA_BLENDING,
+            false,
         );
 
         Self {
@@ -261,9 +281,12 @@ impl SkeletalPipeline {
             material_bind_group_layout,
             opaque_pipelines,
             transparent_sorted_pipelines,
+            transparent_sorted_fringe_pipelines,
             transparent_sorted_fogged_pipelines,
+            transparent_sorted_fogged_fringe_pipelines,
             mirror_opaque_pipelines,
             mirror_transparent_sorted_pipelines,
+            mirror_transparent_sorted_fringe_pipelines,
         }
     }
 
@@ -279,6 +302,10 @@ impl SkeletalPipeline {
             SkeletalPassStage::Opaque => &self.mirror_opaque_pipelines[slot],
             SkeletalPassStage::TransparentSorted | SkeletalPassStage::TransparentSortedFogged => {
                 &self.mirror_transparent_sorted_pipelines[slot]
+            }
+            SkeletalPassStage::TransparentSortedFringe
+            | SkeletalPassStage::TransparentSortedFoggedFringe => {
+                &self.mirror_transparent_sorted_fringe_pipelines[slot]
             }
         }
     }
@@ -301,8 +328,14 @@ impl SkeletalPipeline {
         match stage {
             SkeletalPassStage::Opaque => &self.opaque_pipelines[cull_slot],
             SkeletalPassStage::TransparentSorted => &self.transparent_sorted_pipelines[cull_slot],
+            SkeletalPassStage::TransparentSortedFringe => {
+                &self.transparent_sorted_fringe_pipelines[cull_slot]
+            }
             SkeletalPassStage::TransparentSortedFogged => {
                 &self.transparent_sorted_fogged_pipelines[cull_slot]
+            }
+            SkeletalPassStage::TransparentSortedFoggedFringe => {
+                &self.transparent_sorted_fogged_fringe_pipelines[cull_slot]
             }
         }
     }

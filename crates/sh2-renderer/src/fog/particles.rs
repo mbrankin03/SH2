@@ -38,11 +38,29 @@ struct CameraUniforms {
     inv_proj: mat4x4<f32>,
     cam_pos: vec4<f32>,
     inv_view_proj: mat4x4<f32>,
+    clip_plane: vec4<f32>,
+};
+
+struct FogUniforms {
+    fog_color: vec4<f32>,
+    fog_near: f32,
+    fog_far: f32,
+    density: f32,
+    time: f32,
+    step_count: u32,
+    curve_type: u32,
+    speed_mult: f32,
+    ambient_fog_coupling: f32,
+    layer1_uv_scale: vec4<f32>,
+    layer2_params: vec4<f32>,
+    layer_transparencies: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> camera: CameraUniforms;
 @group(0) @binding(1) var fog_tex: texture_2d<f32>;
 @group(0) @binding(2) var fog_sampler: sampler;
+@group(0) @binding(3) var depth_tex: texture_2d<f32>;
+@group(0) @binding(4) var<uniform> fog: FogUniforms;
 
 struct InstanceInput {
     @location(0) world_pos_radius: vec4<f32>,
@@ -54,6 +72,7 @@ struct VertexOutput {
     @location(0) local_pos: vec2<f32>,
     @location(1) uv: vec2<f32>,
     @location(2) color_alpha: vec4<f32>,
+    @location(3) view_z_radius: vec2<f32>,
 };
 
 @vertex
@@ -99,6 +118,7 @@ fn vs_main(
     out.local_pos = corner;
     out.uv = uv_center + corner * uv_half_span;
     out.color_alpha = vec4<f32>(inst.color_alpha.rgb, inst.color_alpha.a * near_fade);
+    out.view_z_radius = vec2<f32>(out.clip_pos.w, radius);
     return out;
 }
 
@@ -110,11 +130,34 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     }
     let radial = 1.0 - r2;
     let texel = textureSample(fog_tex, fog_sampler, in.uv);
+
+    // Depth test against scene `depth_tex` (exact `Less` parity with hardware depth compare),
+    // plus physical soft-particle depth fade over the particle's own radius in `ModernVolumetric`
+    // mode (`fog.layer_transparencies.z > 0.5`) so 300 mm mist billboards never leave hard
+    // intersection seams against fences/alleys (`cb64`, `SH2-223`). Strict `ClassicPs2` Vanilla
+    // mode keeps `soft_fade = 1.0`.
+    let dims = textureDimensions(depth_tex);
+    let px = clamp(vec2<i32>(in.clip_pos.xy), vec2<i32>(0), vec2<i32>(dims) - vec2<i32>(1));
+    let depth_val = textureLoad(depth_tex, px, 0).r;
+    if (in.clip_pos.z >= depth_val) {
+        discard;
+    }
+    var soft_fade: f32 = 1.0;
+    if (fog.layer_transparencies.z > 0.5 && depth_val < 0.99999) {
+        let uv = (vec2<f32>(px) + 0.5) / vec2<f32>(dims);
+        let clip_pos = vec4<f32>(uv.x * 2.0 - 1.0, (1.0 - uv.y) * 2.0 - 1.0, depth_val, 1.0);
+        let view_pos_h = camera.inv_proj * clip_pos;
+        let scene_view_z = abs(view_pos_h.z / max(1e-5, abs(view_pos_h.w)));
+        let frag_view_z = in.view_z_radius.x;
+        let fade_range = max(in.view_z_radius.y, 1.0);
+        soft_fade = clamp((scene_view_z - frag_view_z) / fade_range, 0.0, 1.0);
+    }
+
     // Exact `sh2pc.exe` `FUN_00486fc0` (`0x00486fc0`, `sh2pc_00480000.c:4285-4290`):
     // `D3DTSS_COLOROP = D3DTOP_MODULATE2X (5)` with `diffuse.rgb = 0x80/255` -> `texel.rgb * in.color_alpha.rgb`
     // (preserving `fog.tex`'s ~0.51 soft-gray mist tone instead of pure white),
     // and `D3DTSS_ALPHAOP = D3DTOP_MODULATE (4)` with `D3DBLEND_SRCALPHA` (`48/255` on `ob01`).
-    let alpha = radial * texel.r * in.color_alpha.a;
+    let alpha = radial * texel.r * in.color_alpha.a * soft_fade;
     if (alpha < 0.003) {
         discard;
     }
@@ -127,7 +170,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     pub fn new(
         device: &wgpu::Device,
         color_format: wgpu::TextureFormat,
-        depth_format: wgpu::TextureFormat,
+        _depth_format: wgpu::TextureFormat,
     ) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Fog Particle Billboard Shader"),
@@ -139,7 +182,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
             entries: &[
                 wgpu::BindGroupLayoutEntry {
                     binding: 0,
-                    visibility: wgpu::ShaderStages::VERTEX,
+                    visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
                     ty: wgpu::BindingType::Buffer {
                         ty: wgpu::BufferBindingType::Uniform,
                         has_dynamic_offset: false,
@@ -161,6 +204,26 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
                     binding: 2,
                     visibility: wgpu::ShaderStages::FRAGMENT,
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 3,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 4,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
                     count: None,
                 },
             ],
@@ -217,13 +280,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
                 unclipped_depth: false,
                 conservative: false,
             },
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: depth_format,
-                depth_write_enabled: false,
-                depth_compare: wgpu::CompareFunction::Less,
-                stencil: wgpu::StencilState::default(),
-                bias: wgpu::DepthBiasState::default(),
-            }),
+            depth_stencil: None,
             multisample: wgpu::MultisampleState::default(),
             multiview: None,
             cache: None,

@@ -551,7 +551,12 @@ pub(super) fn evaluate_cutscene_actors_skinning(state: &mut AppState) {
         enable_cutscene_unequip,
         true,
     );
-    let scene_frame = session.player.scene_frame.max(0.0);
+    // Clamp to `[0, max_scene_frame]` (`total_frames - 1`) so sub-frame interpolation on the final
+    // tick never blends across into a concatenated next cutscene clip in `.anm`/`.cls` (`SH2-223`).
+    let scene_frame = session
+        .player
+        .scene_frame
+        .clamp(0.0, session.player.max_scene_frame());
     for (idx, (actor, asset_opt)) in session
         .player
         .actors

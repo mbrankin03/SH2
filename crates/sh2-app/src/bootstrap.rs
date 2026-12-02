@@ -146,12 +146,15 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
     let blitter = SurfaceBlitter::new(&device, surface_format);
     let blit_bind_group = blitter.create_bind_group(&device, &render_ctx.ldr_output_view);
 
-    // Load James Sunderland character model & base animation at the single active texture tier.
-    // Stage-specific `james_anm_cache` `.anm` files are lazy-loaded on demand (`SH2-181`).
+    // Load James Sunderland retail gameplay model (`SLUS_202.28` `CharaDataLoadStage` `0x00235fe0`,
+    // `Event/chara_data_load.c:203-210`: 41-bone `hll_jms.mdl` when `_stage+0x28 == 1`, `lll_jms.mdl`
+    // otherwise; cutscene-only 71-bone `hhh_jms.mdl` is never used in gameplay and lacks the
+    // `pose_index 3..=13` weapon-grip hand submeshes required by `PlayerCheckModelParts` `0x001098d0`,
+    // `SH2-223`). Stage-specific `james_anm_cache` `.anm` files are lazy-loaded on demand (`SH2-181`).
     let character = load_character_asset(
         &render_ctx,
         "James Sunderland",
-        &["data/chr/jms/hhh_jms.mdl", "data/chr/jms/hll_jms.mdl"],
+        &["data/chr/jms/hll_jms.mdl", "data/chr/jms/lll_jms.mdl"],
         &["data/chr/jms/jms_basic1.anm"],
         initial_tex_quality,
     );

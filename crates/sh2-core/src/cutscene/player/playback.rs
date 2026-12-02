@@ -150,6 +150,19 @@ impl DramaDemoPlayer {
         self.evaluator.script.header.total_frames.max(1) as u16
     }
 
+    /// Maximum valid 0-based `.dds`/`.anm`/`.cls` frame index (`total_frames - 1`).
+    ///
+    /// In `SLUS_202.28` `DdsPlay` (`0x001b1980`, `Event/demoview.c:573-582`), playback renders
+    /// frames `0 .. total_demo_frame - 1` and exits as soon as `_demo_frame >= _total_demo_frame`.
+    /// Clamping end-of-track holds and skips to `total_frames - 1` prevents concatenated `.anm`
+    /// files (e.g. `haka_agl/agl.anm`, where `3284 + 156 = 3440` is frame 0 of `haka_agl_h`,
+    /// `sh2pc.exe` `dangela_anime_adr_list[14]` `0x0dba`) from snapping into the next cutscene's
+    /// starting pose (`SH2-223`).
+    #[inline]
+    pub fn max_scene_frame(&self) -> f32 {
+        self.total_frames().saturating_sub(1) as f32
+    }
+
     /// Triggers an immediate cutscene skip (`Start` / `Esc` button), matching `DramaDemoSkipLast`
     /// (`0x1b1be0` PS2 / `0x4a09f0` PC): fast-forwards all `.dds` records to `0xFFFF`, stops voice
     /// streaming (`SeCall(0x3F4)`), clears subtitles, and positions actors at their final coordinates (`CharaSetPos`).
@@ -159,7 +172,7 @@ impl DramaDemoPlayer {
         }
         self.evaluator.skip_to_last();
         let total_f = self.total_frames() as f32;
-        self.scene_frame = total_f;
+        self.scene_frame = self.max_scene_frame();
         self.msg_frame = total_f;
         self.active_subtitle_msg_id = None;
         if self.voice_started {
@@ -301,7 +314,7 @@ impl DramaDemoPlayer {
             .fold(0.0f32, f32::max);
 
         if self.scene_frame >= total_f {
-            self.scene_frame = total_f;
+            self.scene_frame = self.max_scene_frame();
             // In cutscenes where the voiceover outlasts the `.dds` camera track (e.g. Mary's letter
             // narration at the end of `tenbou`, where `.dds` ends at frame 1927 while `voice.afs[118]`
             // and subtitles continue up to frame 3954), hold the final `.dds` frame until the voice
@@ -315,9 +328,10 @@ impl DramaDemoPlayer {
             }
         }
 
+        let eval_frame = self.scene_frame.min(self.max_scene_frame());
         let (mut sampled, _triggers) =
             self.evaluator
-                .sample_at(self.scene_frame, self.info.offset_x, self.info.offset_z);
+                .sample_at(eval_frame, self.info.offset_x, self.info.offset_z);
 
         // Apply `demo_no == 6` (`first_battle`) Lying Figure reveal lighting override (`0x4a1670`)
         if self.info.demo_no == 6 && self.scene_frame >= 1599.0 && self.scene_frame < 2365.0 {
@@ -349,7 +363,7 @@ impl DramaDemoPlayer {
 
     /// Scrubs directly to `target_frame` (for interactive inspection in the debug viewer).
     pub fn seek_to_frame(&mut self, target_frame: f32, subtitles_enabled: bool) {
-        let clamped = target_frame.clamp(0.0, self.total_frames() as f32);
+        let clamped = target_frame.clamp(0.0, self.max_scene_frame());
         self.scene_frame = clamped;
         self.msg_frame = clamped;
         self.step = DramaDemoStep::Playing;

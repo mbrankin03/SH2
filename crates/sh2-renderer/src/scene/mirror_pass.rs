@@ -127,6 +127,7 @@ impl RenderContext {
         let stages = [
             SkeletalPassStage::Opaque,
             SkeletalPassStage::TransparentSorted,
+            SkeletalPassStage::TransparentSortedFringe,
         ];
         let mut sorted_runs: Vec<SortedTransparentRun> = Vec::new();
         for stage in stages {

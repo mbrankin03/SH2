@@ -244,8 +244,19 @@ fn shade_skeletal_fragment(in: VertexOutput, pass_mode: u32) -> vec4<f32> {
     //   `D3DRS_ALPHAFUNC = D3DCMP_GREATER (5)`, `D3DRS_ALPHAREF = 0`, `D3DRS_ZWRITEENABLE = 1`)
     //   and `SLUS_202.28` `SortEnvPrim` (`0x00128550` / `envpacketdata$970` `0x002a9580`:
     //   `ZBUF_1.ZMSK = 0`, `ALPHA_1 = 0x44`) in a single 4096-bucket back-to-front sorted pass (`SH2-206`).
-    if pass_mode != 0u {
-        if tex_color.a < PS2_ALPHA_TEST_THRESHOLD {
+    // Two-pass 4096-bucket back-to-front sorted hair alpha partitioning (`SH2-206`, `SH2-223`):
+    // - `pass_mode == 1u / 2u` (Core, `depth_write_enabled = true`): keeps dense hair strands
+    //   (`tex_color.a >= 0.5`, PS2 GS `AREF = 0x80` midpoint) and writes their Z so background
+    //   depth fog and 3D fog particles never bleed through hair.
+    // - `pass_mode == 3u / 4u` (Fringe, `depth_write_enabled = false`): keeps outer wispy hair
+    //   fringes (`PS2_ALPHA_TEST_THRESHOLD <= tex_color.a < 0.5`) without writing Z so translucent
+    //   fringe triangles never hardware Z-cull denser hair cards behind them.
+    if pass_mode == 1u || pass_mode == 2u {
+        if tex_color.a < 0.5 {
+            discard;
+        }
+    } else if pass_mode == 3u || pass_mode == 4u {
+        if tex_color.a < PS2_ALPHA_TEST_THRESHOLD || tex_color.a >= 0.5 {
             discard;
         }
     }
@@ -472,7 +483,7 @@ fn shade_skeletal_fragment(in: VertexOutput, pass_mode: u32) -> vec4<f32> {
     // `sh2pc.exe` `FUN_00503800` (`0x00503800` `D3DRS_FOGENABLE = 1`): evaluate depth fog at the
     // hair fragment's own `view_z` before alpha-blending over the already-fogged background in
     // 4096-bucket back-to-front order with `depth_write_enabled = true`.
-    if pass_mode == 2u && shade_mode == 0 {
+    if (pass_mode == 2u || pass_mode == 4u) && shade_mode == 0 {
         final_rgb = apply_skeletal_depth_fog(final_rgb, in.view_z, env_tint_rgb);
     }
 
@@ -492,6 +503,16 @@ fn fs_transparent_sorted(in: VertexOutput) -> @location(0) vec4<f32> {
 @fragment
 fn fs_transparent_sorted_fogged(in: VertexOutput) -> @location(0) vec4<f32> {
     return shade_skeletal_fragment(in, 2u);
+}
+
+@fragment
+fn fs_transparent_sorted_fringe(in: VertexOutput) -> @location(0) vec4<f32> {
+    return shade_skeletal_fragment(in, 3u);
+}
+
+@fragment
+fn fs_transparent_sorted_fogged_fringe(in: VertexOutput) -> @location(0) vec4<f32> {
+    return shade_skeletal_fragment(in, 4u);
 }
 "#;
 

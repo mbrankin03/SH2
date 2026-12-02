@@ -566,12 +566,49 @@ fn fmv_overlay_gameover_and_ending_credits_lifecycle() {
     );
     assert!(eff_exit.return_to_title);
 
-    // 4. GameOver when health <= 0.0 emits SE_GAME_OVER (0x3f4).
+    // 4. 2-stage death flow (`SLUS_202.28` `EventMain` `0x001a785c`, `SH2-226`):
+    //    - While `player_death_anim_in_progress == true` (`PlayerEventJamesDeadly`), player is
+    //      locked in `ActiveGameplay` so the death collapse animation plays out.
+    //    - Once `player_death_anim_in_progress == false` (`PlayerEventDeadAnimeFinish`),
+    //      `SE_GAME_OVER` (`0x3f4`) fires and `GameOverFadeOut` fades to black before `GameOver`.
     orch.phase = CampaignPhase::ActiveGameplay;
     sim.scenario.health = 0.0;
+    let eff_dying = orch.step(
+        &mut sim,
+        &CampaignTickInput {
+            player_death_anim_in_progress: true,
+            ..Default::default()
+        },
+        0.016,
+    );
+    assert_eq!(orch.phase, CampaignPhase::ActiveGameplay);
+    assert!(orch.player_locked);
+    assert!(eff_dying.sound_effects.is_empty());
+
     let eff_dead = orch.step(&mut sim, &CampaignTickInput::default(), 0.016);
-    assert_eq!(orch.phase, CampaignPhase::GameOver);
+    assert_eq!(orch.phase, CampaignPhase::GameOverFadeOut);
     assert!(eff_dead.sound_effects.contains(&SE_GAME_OVER));
+    assert!(eff_dead.allow_gameplay_sim);
+
+    // Step fade-out to completion -> enters `CampaignPhase::GameOver`.
+    for _ in 0..80 {
+        if orch.phase == CampaignPhase::GameOver {
+            break;
+        }
+        orch.step(&mut sim, &CampaignTickInput::default(), 1.0 / 60.0);
+    }
+    assert_eq!(orch.phase, CampaignPhase::GameOver);
+
+    // Natural `GameOverScreen` completion (`gameover_finished == true`) returns to Title.
+    let eff_go_done = orch.step(
+        &mut sim,
+        &CampaignTickInput {
+            gameover_finished: true,
+            ..Default::default()
+        },
+        0.016,
+    );
+    assert!(eff_go_done.return_to_title);
 }
 
 #[test]

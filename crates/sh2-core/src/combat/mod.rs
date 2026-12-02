@@ -877,4 +877,46 @@ mod tests {
             "Hunting Rifle pitch must clamp to <= 0.8 rad (`0x00109260`), got {pitch_rad:.4}"
         );
     }
+
+    #[test]
+    fn test_sh2_226_death_collapse_anim_and_session_reset_clears_dead_state() {
+        use crate::animation::{resolve_player_combat_anim, AnimationStateKind, JamesStageClips};
+
+        // 1. `CombatMode::Dying` & `CombatMode::Dead` resolve to `pjames_stage_anim[4]`
+        //    (`aid=20010`, frames `80..=109` @ `11.25 fps` in `jms_stg_town_east.anm`).
+        for mode in [CombatMode::Dying, CombatMode::Dead] {
+            let cmd = resolve_player_combat_anim(WeaponGrip::WoodenPlank, mode, None, false, 0)
+                .expect("Dying/Dead must resolve to a death collapse animation");
+            assert_eq!(cmd.state, AnimationStateKind::Fall);
+            assert_eq!(cmd.clip, JamesStageClips::DEATH_COLLAPSE);
+            assert_eq!(
+                cmd.anm_rel_path,
+                JamesStageClips::DEATH_COLLAPSE_ANM_REL_PATH
+            );
+        }
+
+        // 2. Lethal damage transitions `Free -> Dying -> Dead`, and `reset_for_session` cleanly
+        //    restores saved HP and clears `CombatMode::Dead` / enemies / locks (`SH2-226` #15).
+        let mut arena = CombatArena::new();
+        arena.player.apply_damage(150.0, false);
+        assert_eq!(arena.player.health, 0.0);
+        assert_eq!(arena.player.mode, CombatMode::Dying);
+
+        for _ in 0..240 {
+            arena.tick_isolated(false, false, false, 1.0 / 60.0, 0);
+            if arena.player.mode == CombatMode::Dead {
+                break;
+            }
+        }
+        assert_eq!(arena.player.mode, CombatMode::Dead);
+
+        arena.locked_target_idx = Some(0);
+        arena.reset_for_session(72.5, 100.0);
+        assert_eq!(arena.player.mode, CombatMode::Free);
+        assert_eq!(arena.player.health, 72.5);
+        assert_eq!(arena.player.max_health, 100.0);
+        assert!(arena.locked_target_idx.is_none());
+        assert!(arena.grapple_session.is_none());
+        assert!(arena.ai.enemies.is_empty());
+    }
 }

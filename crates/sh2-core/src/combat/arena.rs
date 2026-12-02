@@ -177,6 +177,39 @@ impl CombatArena {
         }
     }
 
+    /// Resets live player combat/grapple/targeting/enemy state for a fresh campaign session or
+    /// save-slot hydration (`SH2-226`).
+    ///
+    /// Restores player HP/max HP from the authoritative [`crate::scenario::ScenarioState`]
+    /// snapshot, forces [`CombatMode::Free`], clears stale death/hurt/grapple/recovery timers,
+    /// and clears active AI enemies so the stage loader respawns them cleanly.
+    pub fn reset_for_session(&mut self, hp: f32, max_hp: f32) {
+        let clamped_max = max_hp.max(1.0);
+        let clamped_hp = hp.clamp(0.0, clamped_max);
+        self.player.clear_active_combat_action();
+        self.player.max_health = clamped_max;
+        self.player.health = clamped_hp;
+        self.player.health_recovery_pool = 0.0;
+        self.player.mode = CombatMode::Free;
+        self.player.anim_frame = 0.0;
+        self.player.anim_ended = false;
+        self.player.invulnerability_timer = 0.0;
+        self.player.struggle_meter = 0.0;
+        self.player.low_health_pulse = 0.0;
+        self.player.pending_sfx = None;
+        self.player.rebound_clip = None;
+        self.player.rebound_source_attack_id = None;
+        self.prev_blade_tip = None;
+        self.attack_hit_registered = false;
+        self.last_multi_hit_frame = None;
+        self.aim_dir_override = None;
+        self.locked_target_idx = None;
+        self.grappling_enemy_idx = None;
+        self.grapple_session = None;
+        self.pending_enemy_sfx = None;
+        self.ai.enemies.clear();
+    }
+
     fn fill_target_candidates(&mut self) {
         self.scratch_target_candidates.clear();
         for (index, e) in self.ai.enemies.iter().enumerate() {

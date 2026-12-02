@@ -88,6 +88,13 @@ pub struct CampaignTickInput {
     pub fmv_finished: bool,
     /// Set to `true` when the player confirmed exit from `GameOver` or `EndingCredits`.
     pub confirm_terminal_exit: bool,
+    /// Set to `true` while James's death collapse animation is still playing (`DAT_003c8410 == 1`,
+    /// `CombatMode::Dying`), so `EventMain` (`0x001a785c`) locks input/menus and waits for
+    /// `PlayerEventDeadAnimeFinish` (`0x00283820`, `DAT_003c8410 == 2`) before fading to Game Over.
+    pub player_death_anim_in_progress: bool,
+    /// Set to `true` once `GameOverScreen` (`GameoverMain` `0x001c4c70` / `draw_opd_wowk_main`
+    /// `0x001c4de0`) reaches `GameOverPhase::Done` and should return to the Title Screen.
+    pub gameover_finished: bool,
     /// Optional item ID actively used from inventory this frame (`used_item_id`).
     pub item_use_id: u8,
     /// Prefer SH2:EE `.cam`/asset overrides (`true` by default).

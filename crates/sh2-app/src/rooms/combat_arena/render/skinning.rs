@@ -104,11 +104,23 @@ pub(super) fn evaluate_player_skinning(
     } else {
         None
     };
-    if let Some(rel_path) = active_grapple_anm_overlay {
+    let active_death_anm_overlay = if !state.active_maria
+        && combat_active_room
+        && active_grapple_anm_overlay.is_none()
+        && matches!(
+            state.combat_arena.player.mode,
+            sh2_core::combat::CombatMode::Dying | sh2_core::combat::CombatMode::Dead
+        ) {
+        Some(sh2_core::animation::JamesStageClips::DEATH_COLLAPSE_ANM_REL_PATH)
+    } else {
+        None
+    };
+    let active_stage_anm_overlay = active_grapple_anm_overlay.or(active_death_anm_overlay);
+    if let Some(rel_path) = active_stage_anm_overlay {
         let _ = state.ensure_james_anm_path(rel_path);
     }
     let equipped_weapon = state.combat_arena.player.weapon;
-    let active_weapon_anm_rel = if !state.active_maria && active_grapple_anm_overlay.is_none() {
+    let active_weapon_anm_rel = if !state.active_maria && active_stage_anm_overlay.is_none() {
         let weapon_anm_path = sh2_core::animation::james_weapon_anm_rel_path(equipped_weapon);
         let _ = state.ensure_james_anm_path(weapon_anm_path);
         Some(weapon_anm_path)
@@ -138,7 +150,7 @@ pub(super) fn evaluate_player_skinning(
             .animation
             .evaluate_blended_cursor_at_alpha(alpha);
 
-        let active_anm = active_grapple_anm_overlay
+        let active_anm = active_stage_anm_overlay
             .or(active_weapon_anm_rel)
             .and_then(|rel| state.james_anm_cache.get(rel))
             .and_then(|opt| opt.as_ref())

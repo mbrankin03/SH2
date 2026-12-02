@@ -81,9 +81,18 @@ pub(crate) fn run_active_gameplay(
         );
     }
 
-    // 1. Check `PlayerEventJamesDeadly` (`0x001a78a8`) -> `GameoverMain` (`0x001c4c70`)
+    // 1. Check `PlayerEventJamesDeadly` (`0x00283840`, `Event/event.c:258`) and
+    //    `PlayerEventDeadAnimeFinish` (`0x00283820`, `Event/event.c:312-325`):
+    //    - While `DAT_003c8410 == 1` (`player_death_anim_in_progress`), lock player input and
+    //      suppress menus/events while the death collapse animation plays.
+    //    - Once `DAT_003c8410 == 2` (`!player_death_anim_in_progress`), start the PS2 fade-out
+    //      (`ScreenEffectFadeStart(1.0, 1)`), clear messages (`fontClear()`), play `SE_GAME_OVER`
+    //      (`shSdCall(0x3f4)`), and enter `GameOverFadeOut` -> `GameOver`.
     if sim.scenario.health <= 0.0 {
         *player_locked = true;
+        if input.player_death_anim_in_progress {
+            return GameplayStepOutcome::Continue;
+        }
         fade.start_fade_out(PS2_DEFAULT_FADE_SPEED);
         effects.sound_effects.push(SE_GAME_OVER);
         effects.clear_message = true;

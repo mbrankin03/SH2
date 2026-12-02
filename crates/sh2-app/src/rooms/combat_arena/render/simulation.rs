@@ -113,6 +113,7 @@ fn sync_pocket_radio_inputs(state: &mut AppState, is_paused: bool) {
                     | sh2_core::campaign::CampaignPhase::OverlayMenu(
                         sh2_core::campaign::OverlayMenuKind::Save
                     )
+                    | sh2_core::campaign::CampaignPhase::GameOverFadeOut
                     | sh2_core::campaign::CampaignPhase::GameOver
                     | sh2_core::campaign::CampaignPhase::EndingCredits { .. }
             )
@@ -373,6 +374,11 @@ fn step_combat_arena_ticks(
                 Some(&state.sim_core.collision),
                 tick_dt,
             );
+            // Keep `ScenarioState` HP in lockstep with live `CombatController` HP (`SH2-226`) so
+            // `CampaignOrchestrator`, Inventory Status `look_hp`, Red Cross HUD, BGM situation,
+            // Save snapshots, and `[F3]` Playtest telemetry all observe real combat damage/healing.
+            state.sim_core.scenario.health = state.combat_arena.player.health;
+            state.sim_core.scenario.max_health = state.combat_arena.player.max_health;
             let boss_events = state.combat_arena.ai.consume_boss_events();
             state.sim_core.scenario.apply_boss_events(&boss_events);
         } else {

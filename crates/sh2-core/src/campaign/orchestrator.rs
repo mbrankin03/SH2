@@ -385,8 +385,16 @@ impl CampaignOrchestrator {
                     self.phase = CampaignPhase::ActiveGameplay;
                 }
             }
+            CampaignPhase::GameOverFadeOut => {
+                self.player_locked = true;
+                effects.allow_gameplay_sim = true;
+                effects.fade_alpha = self.fade.black_alpha();
+                if self.fade.is_fully_black() {
+                    self.phase = CampaignPhase::GameOver;
+                }
+            }
             CampaignPhase::GameOver => {
-                if input.confirm_terminal_exit || input.action_pressed {
+                if input.gameover_finished || input.confirm_terminal_exit || input.action_pressed {
                     effects.return_to_title = true;
                 }
             }
@@ -844,7 +852,8 @@ impl CampaignOrchestrator {
         match outcome {
             GameplayStepOutcome::Continue => {}
             GameplayStepOutcome::EnterGameOver => {
-                self.phase = CampaignPhase::GameOver;
+                self.phase = CampaignPhase::GameOverFadeOut;
+                effects.allow_gameplay_sim = true;
             }
             GameplayStepOutcome::OpenOverlay(kind) => {
                 self.active_save_point_name_id = None;

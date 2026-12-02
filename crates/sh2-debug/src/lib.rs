@@ -24,8 +24,8 @@ pub use model_viewer::{
 };
 pub use playtest_overlay::{
     PlaytestCameraMode, PlaytestFramePhasesMs, PlaytestLineTone, PlaytestOverlayLine,
-    PlaytestOverlaySnapshot, PlaytestOverlayState, PLAYTEST_MAX_DISPLAYED_SE_IDS,
-    PLAYTEST_MAX_DISPLAYED_TILES,
+    PlaytestOverlaySnapshot, PlaytestOverlayState, PlaytestPlayerLifeState,
+    PLAYTEST_MAX_DISPLAYED_SE_IDS, PLAYTEST_MAX_DISPLAYED_TILES,
 };
 pub use subclips::{sub_clips_for_anm, ViewerSubClip};
 pub use visualizer::{

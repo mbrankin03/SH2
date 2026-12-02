@@ -6,7 +6,6 @@ use crate::light::{
 };
 use crate::skeletal::{
     GpuSkeletalMesh, SkeletalPassStage, SkeletonBoneUniforms, SortedTransparentRun,
-    TransparentSortSlot,
 };
 use crate::{RenderContext, SkeletalDrawItem};
 
@@ -52,7 +51,7 @@ impl SkeletalTransparentSortPool {
                 &mut item_runs[i],
             ) && indices.len() > max_indices
             {
-                // Exceeded shared pool capacity; truncate this item so caller falls back to per-mesh buffer.
+                // Exceeded shared pool capacity; truncate this item so draw falls through cleanly to `mesh.index_buffer`.
                 indices.truncate(prev_len);
                 item_runs[i].clear();
             }
@@ -476,22 +475,8 @@ impl RenderContext {
                     } else {
                         &self.skeletal_transparent_index_buffer
                     };
-                    let sorted_buf =
-                        if self.copy_pooled_transparent_runs(i, invert_winding, &mut sorted_runs) {
-                            Some(pooled_buf)
-                        } else {
-                            let sort_slot = if invert_winding {
-                                TransparentSortSlot::Reflection
-                            } else if is_reflected {
-                                TransparentSortSlot::MirrorDuplicate
-                            } else {
-                                TransparentSortSlot::Primary
-                            };
-                            mesh.copy_sorted_transparent_runs(sort_slot, &mut sorted_runs);
-                            mesh.sorted_transparent_index_buffer(sort_slot)
-                        };
-                    if let (Some(tbuf), false) = (sorted_buf, sorted_runs.is_empty()) {
-                        rpass.set_index_buffer(tbuf.slice(..), wgpu::IndexFormat::Uint32);
+                    if self.copy_pooled_transparent_runs(i, invert_winding, &mut sorted_runs) {
+                        rpass.set_index_buffer(pooled_buf.slice(..), wgpu::IndexFormat::Uint32);
                         for run in &sorted_runs {
                             let Some(prim) = mesh.primitives.get(run.prim_idx as usize) else {
                                 continue;

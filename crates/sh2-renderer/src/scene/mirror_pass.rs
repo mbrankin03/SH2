@@ -9,7 +9,7 @@ use sh2_core::events::stageparts::MapPartVisibilityFilter;
 use crate::frustum::Frustum;
 use crate::gpu_map::GpuMap;
 use crate::mirror::PlanarMirrorSpec;
-use crate::skeletal::{SkeletalPassStage, SortedTransparentRun, TransparentSortSlot};
+use crate::skeletal::{SkeletalPassStage, SortedTransparentRun};
 use crate::{RenderContext, SkeletalDrawItem};
 
 impl RenderContext {
@@ -149,54 +149,46 @@ impl RenderContext {
                 rpass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
                 let mut current_tex: Option<u16> = None;
 
-                if want_transparent {
-                    let sorted_buf = if self.copy_pooled_transparent_runs(i, true, &mut sorted_runs)
-                    {
-                        Some(&self.skeletal_reflection_transparent_index_buffer)
-                    } else {
-                        mesh.copy_sorted_transparent_runs(
-                            TransparentSortSlot::Reflection,
-                            &mut sorted_runs,
-                        );
-                        mesh.sorted_transparent_index_buffer(TransparentSortSlot::Reflection)
-                    };
-                    if let (Some(tbuf), false) = (sorted_buf, sorted_runs.is_empty()) {
-                        rpass.set_index_buffer(tbuf.slice(..), wgpu::IndexFormat::Uint32);
-                        for run in &sorted_runs {
-                            let Some(prim) = mesh.primitives.get(run.prim_idx as usize) else {
-                                continue;
-                            };
-                            if active_cull != Some(prim.backface_culling) {
-                                rpass.set_pipeline(
-                                    self.skeletal_pipeline
-                                        .select_mirror_pipeline(stage, prim.backface_culling),
-                                );
-                                active_cull = Some(prim.backface_culling);
-                            }
-                            let tex_idx = prim.texture_index;
-                            if current_tex != Some(tex_idx) {
-                                let bg = match texture_groups {
-                                    Some(groups) if (tex_idx as usize) < groups.len() => {
-                                        &groups[tex_idx as usize]
-                                    }
-                                    _ => &self.default_texture_bind_group,
-                                };
-                                rpass.set_bind_group(2, &**bg, &[]);
-                                current_tex = Some(tex_idx);
-                            }
-                            rpass.set_bind_group(
-                                3,
-                                &*mesh.material_bind_group,
-                                &[prim.material_dynamic_offset],
+                if want_transparent && self.copy_pooled_transparent_runs(i, true, &mut sorted_runs)
+                {
+                    rpass.set_index_buffer(
+                        self.skeletal_reflection_transparent_index_buffer.slice(..),
+                        wgpu::IndexFormat::Uint32,
+                    );
+                    for run in &sorted_runs {
+                        let Some(prim) = mesh.primitives.get(run.prim_idx as usize) else {
+                            continue;
+                        };
+                        if active_cull != Some(prim.backface_culling) {
+                            rpass.set_pipeline(
+                                self.skeletal_pipeline
+                                    .select_mirror_pipeline(stage, prim.backface_culling),
                             );
-                            rpass.draw_indexed(
-                                run.first_index..(run.first_index + run.index_count),
-                                0,
-                                0..1,
-                            );
+                            active_cull = Some(prim.backface_culling);
                         }
-                        continue;
+                        let tex_idx = prim.texture_index;
+                        if current_tex != Some(tex_idx) {
+                            let bg = match texture_groups {
+                                Some(groups) if (tex_idx as usize) < groups.len() => {
+                                    &groups[tex_idx as usize]
+                                }
+                                _ => &self.default_texture_bind_group,
+                            };
+                            rpass.set_bind_group(2, &**bg, &[]);
+                            current_tex = Some(tex_idx);
+                        }
+                        rpass.set_bind_group(
+                            3,
+                            &*mesh.material_bind_group,
+                            &[prim.material_dynamic_offset],
+                        );
+                        rpass.draw_indexed(
+                            run.first_index..(run.first_index + run.index_count),
+                            0,
+                            0..1,
+                        );
                     }
+                    continue;
                 }
 
                 rpass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint32);

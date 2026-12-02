@@ -38,9 +38,37 @@ pub(crate) struct FramePhaseTelemetry {
     pub hud_ui_ms: f32,
     pub submit_present_ms: f32,
     initialized: bool,
+    frame_start: Option<Instant>,
+    encode_3d_start: Option<Instant>,
 }
 
 impl FramePhaseTelemetry {
+    /// Marks the start of a new frame's simulation phase (`SH2-225`).
+    pub(crate) fn begin_frame(&mut self, now: Instant) {
+        self.frame_start = Some(now);
+        self.encode_3d_start = None;
+    }
+
+    /// Marks the boundary between CPU simulation/skinning and 3D uniform/render-pass encoding.
+    pub(crate) fn mark_encode_3d_start(&mut self) {
+        self.encode_3d_start = Some(Instant::now());
+    }
+
+    /// Computes `(sim_ms, encode_3d_ms)` up to `encode_end`, falling back to `fallback_split`
+    /// for rooms that do not explicitly invoke [`Self::mark_encode_3d_start`].
+    #[must_use]
+    pub(crate) fn elapsed_sim_and_encode_ms(
+        &self,
+        fallback_split: Instant,
+        encode_end: Instant,
+    ) -> (f32, f32) {
+        let start = self.frame_start.unwrap_or(fallback_split);
+        let split = self.encode_3d_start.unwrap_or(fallback_split);
+        let sim_ms = split.saturating_duration_since(start).as_secs_f32() * 1000.0;
+        let encode_3d_ms = encode_end.saturating_duration_since(split).as_secs_f32() * 1000.0;
+        (sim_ms, encode_3d_ms)
+    }
+
     /// Updates the EMA-smoothed phase timings with a single frame's measurements (ms).
     pub(crate) fn record_sample(
         &mut self,
@@ -349,4 +377,53 @@ pub(crate) fn render_playtest_overlay_if_enabled(
         wgpu::LoadOp::Load,
         (vp_x, vp_y, vp_w, vp_h),
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{present_mode_label, FramePhaseTelemetry, PHASE_EMA_ALPHA};
+
+    #[test]
+    fn frame_phase_telemetry_initializes_then_smooths_with_ema() {
+        let mut tel = FramePhaseTelemetry::default();
+        tel.record_sample(1.0, 2.0, 0.5, 0.25);
+        let first = tel.snapshot();
+        assert!((first.sim_ms - 1.0).abs() < 1e-6);
+        assert!((first.encode_3d_ms - 2.0).abs() < 1e-6);
+        assert!((first.hud_ui_ms - 0.5).abs() < 1e-6);
+        assert!((first.submit_present_ms - 0.25).abs() < 1e-6);
+
+        tel.record_sample(11.0, 12.0, 10.5, 10.25);
+        let second = tel.snapshot();
+        let expected_sim = 1.0 * (1.0 - PHASE_EMA_ALPHA) + 11.0 * PHASE_EMA_ALPHA;
+        let expected_enc = 2.0 * (1.0 - PHASE_EMA_ALPHA) + 12.0 * PHASE_EMA_ALPHA;
+        let expected_hud = 0.5 * (1.0 - PHASE_EMA_ALPHA) + 10.5 * PHASE_EMA_ALPHA;
+        let expected_pres = 0.25 * (1.0 - PHASE_EMA_ALPHA) + 10.25 * PHASE_EMA_ALPHA;
+        assert!((second.sim_ms - expected_sim).abs() < 1e-5);
+        assert!((second.encode_3d_ms - expected_enc).abs() < 1e-5);
+        assert!((second.hud_ui_ms - expected_hud).abs() < 1e-5);
+        assert!((second.submit_present_ms - expected_pres).abs() < 1e-5);
+    }
+
+    #[test]
+    fn present_mode_label_covers_all_modes() {
+        assert_eq!(
+            present_mode_label(wgpu::PresentMode::AutoVsync),
+            "AutoVsync"
+        );
+        assert_eq!(
+            present_mode_label(wgpu::PresentMode::AutoNoVsync),
+            "AutoNoVsync"
+        );
+        assert_eq!(present_mode_label(wgpu::PresentMode::Fifo), "Fifo");
+        assert_eq!(
+            present_mode_label(wgpu::PresentMode::FifoRelaxed),
+            "FifoRelaxed"
+        );
+        assert_eq!(
+            present_mode_label(wgpu::PresentMode::Immediate),
+            "Immediate"
+        );
+        assert_eq!(present_mode_label(wgpu::PresentMode::Mailbox), "Mailbox");
+    }
 }

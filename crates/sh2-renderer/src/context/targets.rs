@@ -290,6 +290,8 @@ impl RenderContext {
         self.ldr_output_view = ldr_output_view;
         self.prev_frame_texture = prev_frame_texture;
         self.prev_frame_view = prev_frame_view;
+        self.prev_frame_valid
+            .store(false, std::sync::atomic::Ordering::Relaxed);
         self.water_refraction_texture = water_refraction_texture;
         self.water_refraction_view = water_refraction_view;
 

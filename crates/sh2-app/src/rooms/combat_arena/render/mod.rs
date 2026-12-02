@@ -58,10 +58,23 @@ pub(super) fn tick_and_render_combat_arena_3d(
         .evaluate_skinning(dt.as_secs_f32(), is_paused);
     state.campaign_stage_props.evaluate_transforms();
 
-    // 4. Upload active camera (PS2 Rail / OTS / First-Person / Cutscene), look-coupled flashlight, & fog
+    #[cfg(feature = "dev-tools")]
+    state.frame_phase_telemetry.mark_encode_3d_start();
+
+    // 4. Upload active camera (PS2 Rail / OTS / First-Person / Cutscene), look-coupled flashlight,
+    //    fog, and post-processing uniforms BEFORE `submit_scene_draw` so `dispatch_compute_passes`
+    //    sees Frame N's exact `POST_FLAG_FILTER_RETAIN` / `motion_blur_strength` state (`SH2-225`).
     super::camera_wiring::update_camera_uniforms(state, alpha, cutscene_camera_override);
     super::camera_wiring::update_spotlight_uniforms(state, alpha);
     update_atmosphere_fog_uniforms(state, alpha);
+    let grain_intensity = (state
+        .menu_ctrl
+        .options_menu
+        .draft_config
+        .video
+        .grain_intensity as f32)
+        / 100.0;
+    update_post_process_uniforms(state, grain_intensity, false, false);
 
     // 5. Submit 3D map, skeletal meshes (plus full-body planar mirror reflections in RestroomStart), and optional collision wireframe overlay
     scene::submit_scene_draw(state, is_in_game, player_pos, &skinned_enemies);

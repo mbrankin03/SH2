@@ -21,6 +21,9 @@ pub(crate) fn redraw_frame(state: &mut AppState) {
     let dt = now.duration_since(state.last_frame);
     state.last_frame = now;
     state.frame_pacer.begin_frame(now);
+    state.render_ctx.begin_frame_post_tracking();
+    #[cfg(feature = "dev-tools")]
+    state.frame_phase_telemetry.begin_frame(now);
 
     // 1. Check and apply committed options configuration, and poll non-blocking background loaders (`SH2-219`)
     apply_pending_engine_config(state);
@@ -98,10 +101,7 @@ pub(crate) fn redraw_frame(state: &mut AppState) {
 
     // 6. Dispatch 3D scene or video pass into a single unified per-frame CommandEncoder (`SH2-182`)
     #[cfg(feature = "dev-tools")]
-    let (t_encode_3d_start, sim_ms) = {
-        let t = Instant::now();
-        (t, t.duration_since(now).as_secs_f32() * 1000.0)
-    };
+    let t_dispatch_start = Instant::now();
     state.frame_encoder = Some(state.render_ctx.device.create_command_encoder(
         &wgpu::CommandEncoderDescriptor {
             label: Some("Unified Frame Command Encoder"),
@@ -159,17 +159,22 @@ pub(crate) fn redraw_frame(state: &mut AppState) {
         );
     }
 
-    // 7. Update post-processing uniforms (fog uniforms are updated pre-render inside `tick_and_render_combat_arena_3d`)
-    rooms::combat_arena::render::update_post_process_uniforms(
-        state,
-        grain_intensity,
-        is_viewer,
-        is_grapple_room,
-    );
+    // 7. Update post-processing uniforms for rooms that did not already upload them pre-encode
+    //    (`combat_arena` updates post uniforms right before `submit_scene_draw`, `SH2-225`).
+    if !state.render_ctx.was_post_updated_this_frame() {
+        rooms::combat_arena::render::update_post_process_uniforms(
+            state,
+            grain_intensity,
+            is_viewer,
+            is_grapple_room,
+        );
+    }
 
     // 8. Present to window surface swapchain
     #[cfg(feature = "dev-tools")]
-    let encode_3d_ms = t_encode_3d_start.elapsed().as_secs_f32() * 1000.0;
+    let (sim_ms, encode_3d_ms) = state
+        .frame_phase_telemetry
+        .elapsed_sim_and_encode_ms(t_dispatch_start, Instant::now());
     let present_timings = present_to_surface(state, is_in_game);
     #[cfg(feature = "dev-tools")]
     if let Some((hud_ui_ms, submit_present_ms)) = present_timings {
@@ -573,6 +578,7 @@ fn load_test_room_into_state(state: &mut AppState, new_room: TestRoomKind) {
 }
 
 fn present_to_surface(state: &mut AppState, is_in_game: bool) -> Option<(f32, f32)> {
+    #[cfg(feature = "dev-tools")]
     let t_acquire_start = Instant::now();
     let surface_texture = match state.surface.get_current_texture() {
         Ok(frame) => frame,
@@ -589,8 +595,11 @@ fn present_to_surface(state: &mut AppState, is_in_game: bool) -> Option<(f32, f3
             return None;
         }
     };
-    let t_hud_start = Instant::now();
-    let acquire_ms = t_hud_start.duration_since(t_acquire_start).as_secs_f32() * 1000.0;
+    #[cfg(feature = "dev-tools")]
+    let (t_hud_start, acquire_ms) = {
+        let t = Instant::now();
+        (t, t.duration_since(t_acquire_start).as_secs_f32() * 1000.0)
+    };
 
     let surface_view = surface_texture
         .texture
@@ -736,15 +745,25 @@ fn present_to_surface(state: &mut AppState, is_in_game: bool) -> Option<(f32, f3
         render_title_menu_overlay(state, &mut encoder, &surface_view);
     }
 
-    let t_submit_start = Instant::now();
-    let hud_ui_ms = t_submit_start.duration_since(t_hud_start).as_secs_f32() * 1000.0;
+    #[cfg(feature = "dev-tools")]
+    let (t_submit_start, hud_ui_ms) = {
+        let t = Instant::now();
+        (t, t.duration_since(t_hud_start).as_secs_f32() * 1000.0)
+    };
     state
         .render_ctx
         .queue
         .submit(std::iter::once(encoder.finish()));
     surface_texture.present();
-    let submit_present_ms = acquire_ms + t_submit_start.elapsed().as_secs_f32() * 1000.0;
-    Some((hud_ui_ms, submit_present_ms))
+    #[cfg(feature = "dev-tools")]
+    {
+        let submit_present_ms = acquire_ms + t_submit_start.elapsed().as_secs_f32() * 1000.0;
+        Some((hud_ui_ms, submit_present_ms))
+    }
+    #[cfg(not(feature = "dev-tools"))]
+    {
+        Some((0.0, 0.0))
+    }
 }
 
 fn render_title_menu_overlay(

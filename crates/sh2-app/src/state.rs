@@ -680,6 +680,7 @@ impl AppState {
 
     /// Uploads the dedicated 4:3 (`1920x1440`) PS2 UI rasterizer buffer and blits it into
     /// `viewport` (`ps2_ui_canvas_rect`) with 1:1 square pixels and zero horizontal font squish.
+    #[cfg(feature = "dev-tools")]
     pub fn finish_inventory_overlay_in_viewport(
         &mut self,
         encoder: &mut wgpu::CommandEncoder,

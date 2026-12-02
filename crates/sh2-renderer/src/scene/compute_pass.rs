@@ -181,6 +181,11 @@ impl RenderContext {
                         depth_or_array_layers: 1,
                     },
                 );
+                self.prev_frame_valid
+                    .store(true, std::sync::atomic::Ordering::Relaxed);
+            } else if !retain_frozen {
+                self.prev_frame_valid
+                    .store(false, std::sync::atomic::Ordering::Relaxed);
             }
         }
     }

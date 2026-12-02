@@ -551,7 +551,8 @@ impl AiSubsystem {
         }
         let camera_pos = self.radio_camera_pos.unwrap_or(player_pos);
         let wvs_matrix = self.radio_wvs_matrix.unwrap_or(glam::Mat4::IDENTITY);
-        self.radio_output = self.radio_evaluator.evaluate_enemies(
+        // Retail `sh2pc.exe` `FUN_0048c710` (`0x0048c710`) per-species radii, threat gating & Modes 0/1/2.
+        self.radio_output = self.radio_evaluator.evaluate_enemies_retail_pc(
             radio_enabled,
             camera_pos,
             player_pos,

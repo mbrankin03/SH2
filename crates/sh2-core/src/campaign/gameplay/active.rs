@@ -359,6 +359,9 @@ pub(crate) fn run_active_gameplay(
         effects.clear_message = ev_effects.clear_message;
         effects.sound_effects.extend(ev_effects.sound_effects);
         effects
+            .stop_sound_effects
+            .extend(ev_effects.stop_sound_effects);
+        effects
             .positional_sounds
             .extend(ev_effects.positional_sounds);
 

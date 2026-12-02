@@ -31,11 +31,11 @@ use super::{wav_entry_to_frames_48k, AudioEngine, AudioError, LoopRegionSamples}
 pub const RADIO_STATIC_SDDATA_INDICES: [usize; 4] = [360, 361, 362, 363];
 
 /// Converts `shSdRadio` (`0x00291420`) driver `(volume, pan)` bytes (`0..=127`, `64` = center)
-/// to normalized `(linear_gain, kira_pan_01)` in `[0.0, 1.0]`.
+/// to normalized `(linear_gain, kira_pan_01)` in `[0.0, 1.0]` (`driver_pan = 64` -> exact `0.5`).
 #[inline]
 pub fn radio_driver_to_volume_pan(driver_vol: u8, driver_pan: u8) -> (f32, f32) {
     let gain = (f32::from(driver_vol.min(127)) / 127.0).clamp(0.0, 1.0);
-    let pan_01 = (f32::from(driver_pan.min(127)) / 127.0).clamp(0.0, 1.0);
+    let pan_01 = (f32::from(driver_pan.min(127)) / 128.0).clamp(0.0, 1.0);
     (gain, pan_01)
 }
 
@@ -104,18 +104,21 @@ impl AudioEngine {
 
     /// Updates the 4 active Pocket Radio static tracks with `shSdRadio` (`0x00291420` / `FUN_005186d0`)
     /// driver volumes (`0..=127`) and pans (`0..=127`, `64` = center).
+    ///
+    /// Note: All 4 tracks are already routed to `self.sfx_track` (which applies
+    /// `sfx_volume * master_volume`), so per-handle amplitude uses `gain` directly without
+    /// multiplying by `sfx_volume * master_volume` a second time.
     pub fn update_radio_tracks(&mut self, driver_volumes: [u8; 4], driver_pans: [u8; 4]) {
         let tween = Tween {
             duration: Duration::from_millis(16),
             easing: Easing::Linear,
             ..Default::default()
         };
-        let scale = (self.sfx_volume * self.master_volume) as f64;
         for (idx, slot) in self.active_radio_tracks.iter_mut().enumerate() {
             if let Some(ref mut handle) = slot {
                 let (gain, pan_01) =
                     radio_driver_to_volume_pan(driver_volumes[idx], driver_pans[idx]);
-                handle.set_volume(Volume::Amplitude(gain as f64 * scale), tween);
+                handle.set_volume(Volume::Amplitude(gain as f64), tween);
                 handle.set_panning(pan_01 as f64, tween);
             }
         }

@@ -164,7 +164,7 @@ fn test_sh2_167_pocket_radio_driver_mapping_and_retail_sddata() {
     assert_eq!(RADIO_STATIC_SDDATA_INDICES, [360, 361, 362, 363]);
     let (gain_max, pan_center) = radio_driver_to_volume_pan(127, 64);
     assert!((gain_max - 1.0).abs() < 1e-6);
-    assert!((pan_center - (64.0 / 127.0)).abs() < 1e-6);
+    assert!((pan_center - 0.5).abs() < 1e-6);
     let (gain_zero, pan_left) = radio_driver_to_volume_pan(0, 0);
     assert_eq!(gain_zero, 0.0);
     assert_eq!(pan_left, 0.0);

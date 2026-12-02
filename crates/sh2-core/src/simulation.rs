@@ -22,6 +22,18 @@ use crate::timing::{
     lerp_angle_shortest, FlashlightSweepState, RowboatController, TimingConstants,
 };
 
+/// James exhausted / heavy breathing SE ID (`SLUS_202.28` `PlayerCheckSoundUpper` `0x00284fd0`
+/// `Chacter/m3_play_efect.c:627-629`, `sh2pc.exe` `FUN_0054a1d0` `sh2pc_00540000.c:6296-6298`).
+pub const SE_JAMES_TIRED_BREATH: u32 = 0x2B09;
+
+/// Playback volume for [`SE_JAMES_TIRED_BREATH`] (`0.3` in `SLUS_202.28` `m3_play_efect.c:790`
+/// and `sh2pc.exe` `sh2pc_00540000.c:6474`).
+pub const JAMES_TIRED_BREATH_VOLUME: f32 = 0.3;
+
+/// Relative animation frame threshold within `TIRED_1` (`>= 1`) at which [`SE_JAMES_TIRED_BREATH`]
+/// fires once per loop wrap (`SLUS_202.28` `m3_play_efect.c:789,956-975`, `sh2pc.exe` `6503,6648-6664`).
+pub const JAMES_TIRED_BREATH_TRIGGER_FRAME: i32 = 1;
+
 /// Unified Silent Hill 2 simulation core.
 pub struct SimulationCore {
     /// Fixed-step decoupled simulation clock.
@@ -69,6 +81,11 @@ pub struct SimulationCore {
     pub footstep_triggered_since_last_poll: bool,
     /// Separate footstep trigger consumed by `BloodEffectSystem` (`BloodStick00`) so audio SFX never steals it.
     pub blood_footstep_triggered: bool,
+    /// Whether James exhausted breathing (`SE_JAMES_TIRED_BREATH` `0x2B09`, vol `0.3`) triggered
+    /// during the most recent `update()` call (`PlayerCheckSoundUpper` `0x00284fd0` / `FUN_0054a1d0`).
+    pub tired_breath_triggered_since_last_poll: bool,
+    /// Edge-trigger latch (`DAT_003c836c` / `DAT_01fb806c`) ensuring `0x2B09` fires once per `TIRED_1` loop.
+    tired_breath_latch: bool,
     /// When true, locomotion state changes do not overwrite the active animation clip.
     pub animation_locked: bool,
 }
@@ -134,6 +151,8 @@ impl SimulationCore {
             active_floor_material: SurfaceMaterial::Concrete,
             footstep_triggered_since_last_poll: false,
             blood_footstep_triggered: false,
+            tired_breath_triggered_since_last_poll: false,
+            tired_breath_latch: false,
             animation_locked: false,
         }
     }
@@ -292,6 +311,8 @@ impl SimulationCore {
         self.scenario.player_yaw = yaw;
         self.prev_player_position = position;
         self.prev_player_yaw = yaw;
+        self.tired_breath_triggered_since_last_poll = false;
+        self.tired_breath_latch = false;
         self.flashlight_sweep.reset(position, yaw);
     }
 
@@ -301,6 +322,8 @@ impl SimulationCore {
         self.locomotion.speed_mps = 0.0;
         self.locomotion.state = LocomotionState::Stand;
         self.locomotion.direction_offset = 0.0;
+        self.tired_breath_triggered_since_last_poll = false;
+        self.tired_breath_latch = false;
         self.last_locomotion = LocomotionOutput {
             delta_position: Vec3::ZERO,
             turn_speed_rad_per_sec: 0.0,
@@ -496,6 +519,21 @@ impl SimulationCore {
 
         // Fixed tick dt is 1/60s (approx 16.666 ms)
         self.animation.update(Duration::from_nanos(16_666_667));
+
+        // 3b-ii. James exhausted heavy breathing (`PlayerCheckSoundUpper` `0x00284fd0` /
+        // `sh2pc.exe` `FUN_0054a1d0`: SE `0x2B09` at volume `0.3` once per `TIRED_1` loop wrap
+        // when relative frame >= `1`).
+        if self.animation.state() == AnimationStateKind::Tired {
+            let rel_frame = self.animation.relative_frame_offset().floor() as i32;
+            if rel_frame < JAMES_TIRED_BREATH_TRIGGER_FRAME {
+                self.tired_breath_latch = false;
+            } else if !self.tired_breath_latch {
+                self.tired_breath_triggered_since_last_poll = true;
+                self.tired_breath_latch = true;
+            }
+        } else {
+            self.tired_breath_latch = false;
+        }
 
         // 3c. Step pocket flashlight sweep at 60 Hz
         self.flashlight_sweep.tick(
@@ -728,5 +766,28 @@ mod tests {
                 Some(CamSourceKind::Sh2eeOverride)
             );
         }
+    }
+
+    #[test]
+    fn test_sh2_222_james_tired_breath_triggers_once_per_loop_wrap() {
+        let mut sim = SimulationCore::new(ScenarioKind::LetterFromSilentHeaven);
+        // Lock animation into `Tired` (`TIRED_1`: frames 281..=300, 20 frames @ 15 fps = 1.333 s / 80 ticks).
+        sim.animation_locked = true;
+        sim.animation
+            .transition_to(AnimationStateKind::Tired, sim.locomotion_clips.tired);
+
+        // Run 240 ticks (4.0 seconds = 3 full 1.333s loops of `TIRED_1`).
+        let mut breath_count = 0usize;
+        for _ in 0..240 {
+            sim.tick();
+            if sim.tired_breath_triggered_since_last_poll {
+                sim.tired_breath_triggered_since_last_poll = false;
+                breath_count += 1;
+            }
+        }
+        assert_eq!(
+            breath_count, 3,
+            "SE 0x2B09 must fire exactly once per TIRED_1 loop wrap (at rel_frame >= 1)"
+        );
     }
 }

@@ -102,7 +102,7 @@ fn event_engine_state_machine_executes_flag_message_door_move_item_and_save() {
     assert_eq!(door_effects.player_lock_change, Some(true));
     assert_eq!(door_effects.common_message, Some(5));
     assert_eq!(door_effects.positional_sounds.len(), 1);
-    assert_eq!(door_effects.positional_sounds[0].se_id, 11002);
+    assert_eq!(door_effects.positional_sounds[0].se_id, 19003); // retail sh2pc.exe door_se[1].lock
     assert!((door_effects.positional_sounds[0].pos[0] - 0.0).abs() < 1e-3);
     assert!((door_effects.positional_sounds[0].pos[1] - (-500.0)).abs() < 1e-3);
     assert!((door_effects.positional_sounds[0].pos[2] - 500.0).abs() < 1e-3);

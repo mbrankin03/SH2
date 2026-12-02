@@ -928,6 +928,7 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
         char_light_pool: sh2_renderer::light::CharacterLightPool::new(),
         last_fog_time: 0.0,
         last_fog_blow_tick: 0,
+        fog_event_clock_accum_secs: 0.0,
         last_dust_tick: 0,
         last_blood_tick: 0,
         last_forest_water_tick: 0,

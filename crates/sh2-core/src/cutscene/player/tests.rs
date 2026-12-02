@@ -152,15 +152,72 @@ fn test_sh2_223_haka_agl_end_of_track_clamps_to_total_minus_one() {
     player.seek_to_frame(4000.0, false);
     assert_eq!(player.scene_frame, 3283.0);
 
-    // 2. End-of-track voiceover hold clamps `scene_frame` to `3283.0`, not `3284.0`.
+    // 2. End-of-track completion clamps `scene_frame` to `3283.0` (`total_frames - 1`) and
+    // finishes immediately per `SLUS_202.28` `DdsPlay` (`0x001b1980`) / `sh2pc.exe` `FUN_004a13c0`
+    // (`0x004a13c0`), even when `voice_pos_secs` still reports trailing audio (`SH2-223`, `SH2-227`).
     player.voice_preload_requested = true;
     player.voice_started = true;
     player.tick_with_voice_buffer_sync(1.0, false, Some(200.0), DemoVoiceBufferState::Playing);
     assert_eq!(player.scene_frame, 3283.0);
-    assert_eq!(player.step, DramaDemoStep::Playing);
+    assert_eq!(player.step, DramaDemoStep::Finished);
 
-    // 3. `skip()` / natural completion also holds `scene_frame == 3283.0`.
+    // 3. `skip()` on an already-finished session keeps `scene_frame == 3283.0`.
     player.skip();
     assert_eq!(player.step, DramaDemoStep::Finished);
     assert_eq!(player.scene_frame, 3283.0);
+}
+
+#[test]
+fn test_sh2_227_cutscene_exits_immediately_at_total_frames_except_tenbou() {
+    // Standard cutscenes (`haka_agl` #3, `first_battle` #6, `first_battle_after` #7,
+    // `first_battle_exit` #8) must finish immediately at `scene_frame >= total_frames`
+    // without hanging on trailing voice audio (`DdsPlay` `0x001b1980` / `0x004a13c0`).
+    for &(demo_id, total_frames) in &[
+        ("haka_agl", 3284u32),
+        ("first_battle", 1434u32),
+        ("first_battle_after", 343u32),
+        ("first_battle_exit", 1102u32),
+    ] {
+        let info = crate::cutscene::catalog::find_drama_demo_by_id(demo_id)
+            .unwrap_or_else(|| panic!("{demo_id} must exist in catalog"));
+        let mut player = DramaDemoPlayer::new(*info, minimal_demo_script(total_frames), false);
+        player.voice_preload_requested = true;
+        player.voice_started = true;
+        player.scene_frame = (total_frames - 1) as f32;
+        player.msg_frame = (total_frames - 1) as f32;
+
+        // Advance past `total_frames` while `voice_pos_secs` is still `Some(...)`: must exit now.
+        player.tick_with_voice_buffer_sync(
+            2.0 / 30.0,
+            true,
+            Some((total_frames as f32) / 30.0 + 1.0),
+            DemoVoiceBufferState::Playing,
+        );
+        assert_eq!(
+            player.step,
+            DramaDemoStep::Finished,
+            "{demo_id} must exit immediately at total_frames={total_frames} without hanging on voice"
+        );
+        assert_eq!(player.scene_frame, (total_frames - 1) as f32);
+    }
+
+    // Exception: `tenbou` (`demo_no == 2`, 1927 frames) must hold on frame `1926` while Mary's
+    // letter narration (`voice.afs[118]` / `SUBTITLES_TENBOU` up to frame `3954`) is active,
+    // and finish once narration completes.
+    let tenbou_info = crate::cutscene::catalog::find_drama_demo_by_id("tenbou")
+        .expect("tenbou must exist in catalog");
+    let mut tenbou = DramaDemoPlayer::new(*tenbou_info, minimal_demo_script(1927), false);
+    tenbou.voice_preload_requested = true;
+    tenbou.voice_started = true;
+    tenbou.scene_frame = 1926.5;
+    tenbou.msg_frame = 1926.5;
+    tenbou.tick_with_voice_buffer_sync(1.0 / 30.0, true, Some(50.0), DemoVoiceBufferState::Playing);
+    assert_eq!(tenbou.step, DramaDemoStep::Playing);
+    assert_eq!(tenbou.scene_frame, 1926.0);
+
+    // Once narration ends past `last_subtitle_end` (3954) with `voice_pos_secs == None`, it finishes.
+    tenbou.msg_frame = 3960.0;
+    tenbou.tick_with_voice_buffer_sync(1.5 / 30.0, true, None, DemoVoiceBufferState::Idle);
+    assert_eq!(tenbou.step, DramaDemoStep::Finished);
+    assert_eq!(tenbou.scene_frame, 1926.0);
 }

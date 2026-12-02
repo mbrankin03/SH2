@@ -130,16 +130,47 @@ fn fcl_env_to_runtime_params(
     }
 }
 
-pub(crate) fn update_atmosphere_fog_uniforms(state: &mut AppState, alpha: f32) {
+pub(crate) fn update_atmosphere_fog_uniforms(
+    state: &mut AppState,
+    alpha: f32,
+    dt: std::time::Duration,
+) {
     let det_fog_time = state.sim_core.deterministic_fog_time(alpha);
     let curr_sim_tick = state.sim_core.tick_counter;
-    let blow_frame_steps = curr_sim_tick
+    let mut blow_frame_steps = curr_sim_tick
         .saturating_sub(state.last_fog_blow_tick)
         .min(6) as i32;
     state.last_fog_blow_tick = curr_sim_tick;
-    let fog_dt = (det_fog_time - state.last_fog_time).clamp(0.0, 0.1);
+    let mut fog_dt = (det_fog_time - state.last_fog_time).clamp(0.0, 0.1);
     state.last_fog_time = det_fog_time;
-    state.fog_uniforms.time = det_fog_time;
+
+    // In `SLUS_202.28` `sh2gfw_fogtest_calcmain` (`0x0016e760`, `Fog/sh2gfw_fogtest_main.c:71-72`)
+    // -> `fogMoveParticle` (`0x0016a540`, `Fog/fog.c`) / `fogMoveParticle2` (`0x00274f30`,
+    // `Fog/fog_blow.c`), outdoor fog continues drifting during locked stage event programs (e.g.
+    // Stage 5 `cb05` `ev_prog[3]` where `allow_gameplay_sim == false` pauses
+    // `sim_core.tick_counter`), freezing only when an explicit Pause/Inventory/Map/Memo menu is
+    // open (`SH2-227`).
+    let menu_paused = state.menu_ctrl.pause_menu.is_open
+        || state.ingame_menus.is_any_open()
+        || matches!(
+            state.campaign_orchestrator.as_ref().map(|o| &o.phase),
+            Some(sh2_core::campaign::CampaignPhase::OverlayMenu(_))
+        );
+    if fog_dt <= 1e-6 && !menu_paused {
+        let fallback_dt = dt.as_secs_f32().clamp(0.0, 0.1);
+        if fallback_dt > 0.0 {
+            fog_dt = fallback_dt;
+            state.fog_event_clock_accum_secs += fallback_dt;
+            let extra_ticks = (state.fog_event_clock_accum_secs * 60.0).floor() as i32;
+            if extra_ticks > 0 {
+                state.fog_event_clock_accum_secs -= (extra_ticks as f32) / 60.0;
+                blow_frame_steps = (blow_frame_steps + extra_ticks).min(6);
+            }
+        }
+    } else {
+        state.fog_event_clock_accum_secs = 0.0;
+    }
+    state.fog_uniforms.time += fog_dt;
 
     // Step 1:1 `fog_view_screen_fog` (`SLUS_202.28` `0x0016c1c0`) camera/view lookup
     let (cam_eye, view_mat) = state

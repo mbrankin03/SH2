@@ -198,6 +198,7 @@ pub(crate) struct AppState {
     pub char_light_pool: sh2_renderer::light::CharacterLightPool,
     pub last_fog_time: f32,
     pub last_fog_blow_tick: u64,
+    pub fog_event_clock_accum_secs: f32,
     pub last_dust_tick: u64,
     pub last_blood_tick: u64,
     pub last_forest_water_tick: u64,

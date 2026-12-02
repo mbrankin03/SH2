@@ -612,8 +612,11 @@ impl RoomController for CampaignRoomController {
             .as_ref()
             .is_some_and(|o| matches!(o.phase, CampaignPhase::FmvPlayback { .. }));
         if in_fmv {
-            if pressed
-                && !repeat
+            if !pressed {
+                // Never swallow key-release events while an FMV is playing; otherwise releasing
+                // `W`/`A`/`S`/`D` during the movie leaves `state.key_forward` latched on exit (`SH2-227`).
+                CombatArenaRoomController::handle_key_input(state, key_code, false, repeat);
+            } else if !repeat
                 && matches!(
                     key_code,
                     KeyCode::Escape
@@ -647,6 +650,10 @@ impl RoomController for CampaignRoomController {
                     state.campaign_pending_input.prog_dir_held |= dir_bit;
                 } else {
                     state.campaign_pending_input.prog_dir_held &= !dir_bit;
+                    // Always clear the corresponding held locomotion key on release so releasing
+                    // `W`/`A`/`S`/`D` during an event program (e.g. Stage 5 `cb05` `ev_prog[3]`)
+                    // never leaves James walking autonomously when control returns (`SH2-227`).
+                    CombatArenaRoomController::handle_key_input(state, key_code, false, repeat);
                 }
                 return;
             }
@@ -801,6 +808,10 @@ impl RoomController for CampaignRoomController {
         // while `CombatMode::Dying` is playing, hold off Game Over fade-out until collapse finishes.
         tick_input.player_death_anim_in_progress =
             state.combat_arena.player.mode == sh2_core::combat::CombatMode::Dying;
+        let was_player_locked = state
+            .campaign_orchestrator
+            .as_ref()
+            .is_some_and(|o| o.player_locked);
         let was_game_over = matches!(
             state.campaign_orchestrator.as_ref().map(|o| &o.phase),
             Some(CampaignPhase::GameOver)
@@ -977,6 +988,20 @@ impl RoomController for CampaignRoomController {
             state.campaign_orchestrator.as_ref().map(|o| &o.phase),
             Some(CampaignPhase::DramaDemo { .. })
         );
+        let now_player_locked = state
+            .campaign_orchestrator
+            .as_ref()
+            .is_some_and(|o| o.player_locked);
+        if in_drama_demo != now_in_drama_demo
+            || was_fmv != is_fmv_now
+            || was_player_locked != now_player_locked
+        {
+            // Match `sh2pc.exe` `FUN_005389c0` / `FUN_0053b4a0` (`0x0059d6c0..0x0059d6c8`):
+            // reset latched movement/action keys whenever entering or exiting a cutscene, FMV,
+            // or locked stage event program so stale pre-cutscene input never drives James
+            // autonomously once gameplay resumes (`SH2-227`).
+            state.clear_held_gameplay_keys();
+        }
         if (in_drama_demo && !now_in_drama_demo) || (was_fmv && !is_fmv_now && !now_in_drama_demo) {
             state.async_loader.pending_cutscene = None;
             state.drama_demo_session = None;

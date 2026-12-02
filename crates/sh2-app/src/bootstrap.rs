@@ -997,6 +997,8 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
         #[cfg(feature = "dev-tools")]
         dev_console: sh2_debug::DevConsoleState::new(initial_dev_console),
         #[cfg(feature = "dev-tools")]
+        cli_force_dev_console: cli.enable_dev_console,
+        #[cfg(feature = "dev-tools")]
         dev_console_surface: None,
         #[cfg(feature = "dev-tools")]
         active_fog_telemetry: crate::playtest_hud::ActiveFogTelemetry::default(),

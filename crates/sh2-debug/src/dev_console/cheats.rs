@@ -19,6 +19,10 @@ pub struct DevCheatsState {
     pub speed_multiplier: f32,
     /// Free-cam controller used when `noclip` is active.
     pub free_cam: FreeCam,
+    /// Dedicated held state for Noclip vertical ascent (`Q` key).
+    pub noclip_ascend: bool,
+    /// Dedicated held state for Noclip vertical descent (`E` key).
+    pub noclip_descend: bool,
 }
 
 impl Default for DevCheatsState {
@@ -28,6 +32,8 @@ impl Default for DevCheatsState {
             god_mode: false,
             speed_multiplier: 1.0,
             free_cam: FreeCam::default(),
+            noclip_ascend: false,
+            noclip_descend: false,
         }
     }
 }
@@ -62,6 +68,8 @@ impl DevCheatsState {
         self.noclip = false;
         self.god_mode = false;
         self.speed_multiplier = 1.0;
+        self.noclip_ascend = false;
+        self.noclip_descend = false;
     }
 
     /// Returns `true` if any cheat modifier is currently active.

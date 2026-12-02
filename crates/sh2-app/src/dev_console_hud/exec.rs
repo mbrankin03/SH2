@@ -1,0 +1,336 @@
+//! Developer Console command execution, checkpoint/stage warping, and live cheat tick hooks.
+
+use glam::Vec3;
+
+use sh2_core::campaign::{collect_stage_key_items, resolve_canonical_stage_entry_pose};
+use sh2_core::room_loader::stage_room_descriptor;
+use sh2_core::scenario::ScenarioKind;
+use sh2_debug::{
+    find_checkpoint, generate_checkpoint_save_pack, CheckpointPreset, DevCommand, DevConsoleTab,
+};
+
+use crate::state::AppState;
+
+/// Executes a parsed [`DevCommand`] against live [`AppState`].
+pub(crate) fn execute_dev_command(state: &mut AppState, cmd: DevCommand) {
+    match cmd {
+        DevCommand::Help => {
+            state.dev_console.set_tab(DevConsoleTab::Commands);
+            state.dev_console.push_log(
+                "Commands: cp <name>, warp <1..58> [x y z], room <code>, keys, give <id> [qty], flag <id> [0|1], noclip, god, speed <1|2|4>, skip, heal, savepack",
+            );
+        }
+        DevCommand::Clear => {
+            state.dev_console.output_log.clear();
+            state.dev_console.mark_dirty();
+        }
+        DevCommand::Checkpoint(query) => {
+            let Some(cp) = find_checkpoint(&query) else {
+                state
+                    .dev_console
+                    .push_log(format!("ERR: Unknown checkpoint '{query}'. See Tab 1."));
+                return;
+            };
+            warp_to_checkpoint(state, cp);
+            close_console_after_warp(state);
+            state.dev_console.push_log(format!(
+                "Warped to checkpoint '{}' (Stage {})",
+                cp.id, cp.stage_id
+            ));
+        }
+        DevCommand::WarpStage {
+            stage_id,
+            pos_override,
+        } => {
+            let (default_pos, default_yaw) = resolve_canonical_stage_entry_pose(stage_id);
+            let pos = pos_override.unwrap_or(default_pos);
+            let scenario = if stage_id >= 53 {
+                ScenarioKind::BornFromAWish
+            } else {
+                ScenarioKind::LetterFromSilentHeaven
+            };
+            warp_to_stage_raw(state, stage_id, None, pos, default_yaw, scenario);
+            close_console_after_warp(state);
+            let name = stage_room_descriptor(stage_id)
+                .map(|d| d.stage_name)
+                .unwrap_or("Unknown");
+            state.dev_console.push_log(format!(
+                "Warped to Stage {stage_id} ({name}) at [{:.0}, {:.0}, {:.0}]",
+                pos[0], pos[1], pos[2]
+            ));
+        }
+        DevCommand::LoadRoom(room_code) => {
+            let stage_id = state.sim_core.scenario.current_stage.clamp(1, 58);
+            let pos = state.sim_core.scenario.player_position.to_array();
+            let yaw = state.sim_core.scenario.player_yaw;
+            let scenario = if stage_id >= 53 {
+                ScenarioKind::BornFromAWish
+            } else {
+                ScenarioKind::LetterFromSilentHeaven
+            };
+            warp_to_stage_raw(state, stage_id, Some(room_code.clone()), pos, yaw, scenario);
+            close_console_after_warp(state);
+            state
+                .dev_console
+                .push_log(format!("Loaded room '{room_code}' in Stage {stage_id}"));
+        }
+        DevCommand::Noclip(explicit) => {
+            let next = explicit.unwrap_or(!state.dev_console.cheats.noclip);
+            state.dev_console.cheats.noclip = next;
+            state.dev_console.cheats.noclip_ascend = false;
+            state.dev_console.cheats.noclip_descend = false;
+            if next {
+                state.dev_console.cheats.free_cam.position =
+                    state.sim_core.scenario.player_position;
+                state.dev_console.cheats.free_cam.yaw = state.sim_core.scenario.player_yaw;
+                state.dev_console.cheats.free_cam.speed = 4_000.0;
+            }
+            state.dev_console.push_log(format!(
+                "Noclip [F4]: {}",
+                if next {
+                    "ON (WASD + Q/E + Shift)"
+                } else {
+                    "OFF"
+                }
+            ));
+        }
+        DevCommand::GodMode(explicit) => {
+            let next = explicit.unwrap_or(!state.dev_console.cheats.god_mode);
+            state.dev_console.cheats.god_mode = next;
+            if next {
+                state.sim_core.scenario.health = state.sim_core.scenario.max_health;
+            }
+            state.dev_console.push_log(format!(
+                "God Mode [F6]: {}",
+                if next { "ON" } else { "OFF" }
+            ));
+        }
+        DevCommand::Speed(explicit) => {
+            let mult = match explicit {
+                Some(m) => state.dev_console.cheats.set_speed_multiplier(m),
+                None => state.dev_console.cheats.cycle_speed_multiplier(),
+            };
+            state
+                .dev_console
+                .push_log(format!("Move Speed [F7]: {mult:.1}x"));
+        }
+        DevCommand::GiveStageKeys => {
+            let stage_id = state.sim_core.scenario.current_stage.clamp(1, 58);
+            let keys = collect_stage_key_items(stage_id);
+            for &item_id in &keys {
+                if !state.sim_core.scenario.inventory_mgr.has_item(item_id) {
+                    state.sim_core.scenario.inventory_mgr.give_raw(item_id, 1);
+                }
+            }
+            state.dev_console.push_log(format!(
+                "Stage Keys [F8]: granted {} retail Event_List key item(s) for Stage {stage_id} ({keys:?})",
+                keys.len()
+            ));
+        }
+        DevCommand::GiveItem { item_id, quantity } => {
+            state
+                .sim_core
+                .scenario
+                .inventory_mgr
+                .give_raw(item_id, i32::from(quantity));
+            state
+                .dev_console
+                .push_log(format!("Granted item ID {item_id} x{quantity}"));
+        }
+        DevCommand::Flag { flag_id, value } => {
+            if let Some(v) = value {
+                state.sim_core.scenario.flags.set(flag_id, v);
+                state
+                    .dev_console
+                    .push_log(format!("Flag {flag_id} set to {}", u8::from(v)));
+            } else {
+                let cur = state.sim_core.scenario.flags.get(flag_id);
+                state
+                    .dev_console
+                    .push_log(format!("Flag {flag_id} = {}", u8::from(cur)));
+            }
+        }
+        DevCommand::SkipCutscene => {
+            state.campaign_pending_input.cancel_pressed = true;
+            state.async_loader.pending_fmv = None;
+            state.async_loader.pending_cutscene = None;
+            if state.fmv_session.is_some() {
+                crate::rooms::fmv_player::stop_active_fmv_session(state);
+            }
+            if state.drama_demo_session.is_some() {
+                state.drama_demo_session = None;
+            }
+            state
+                .dev_console
+                .push_log("Skip Cutscene/FMV [F9] requested.");
+        }
+        DevCommand::Heal => {
+            state.sim_core.scenario.health = state.sim_core.scenario.max_health;
+            state
+                .dev_console
+                .push_log("Restored player health to 100%.");
+        }
+        DevCommand::GenerateSavePack => {
+            let save_dir = state.menu_ctrl.save_dir.clone();
+            match generate_checkpoint_save_pack(&save_dir) {
+                Ok(count) => {
+                    let cfg = state.menu_ctrl.options_menu.original_config.clone();
+                    state.menu_ctrl.refresh_save_dir(&cfg);
+                    state.dev_console.push_log(format!(
+                        "Wrote {count} checkpoint saves to {}",
+                        save_dir.display()
+                    ));
+                }
+                Err(err) => state.dev_console.push_log(format!("ERR: {err}")),
+            }
+        }
+    }
+}
+
+fn close_console_after_warp(state: &mut AppState) {
+    state.dev_console.is_open = false;
+    state.dev_console_surface = None;
+    state.clear_held_gameplay_keys();
+    state.sync_cursor_grab_for_camera();
+}
+
+/// Warps the live campaign session directly to a curated [`CheckpointPreset`].
+pub(crate) fn warp_to_checkpoint(state: &mut AppState, cp: &CheckpointPreset) {
+    for &flag_id in cp.preset_flags {
+        state.sim_core.scenario.flags.set(flag_id, true);
+    }
+    for &(item_id, qty) in cp.starter_items {
+        if !state.sim_core.scenario.inventory_mgr.has_item(item_id) {
+            state
+                .sim_core
+                .scenario
+                .inventory_mgr
+                .give_raw(item_id, i32::from(qty));
+        }
+    }
+    state.sim_core.scenario.health = state.sim_core.scenario.max_health;
+    let (pos, yaw) = cp.resolve_spawn_pose();
+    let scenario = if cp.stage_id >= 53 {
+        ScenarioKind::BornFromAWish
+    } else {
+        ScenarioKind::LetterFromSilentHeaven
+    };
+    warp_to_stage_raw(
+        state,
+        cp.stage_id,
+        cp.room_override.map(str::to_string),
+        pos,
+        yaw,
+        scenario,
+    );
+}
+
+/// Warps the live application into `stage_id` via `CampaignRoomController::start_session(state, true)`.
+pub(crate) fn warp_to_stage_raw(
+    state: &mut AppState,
+    stage_id: u16,
+    room_override: Option<String>,
+    pos: [f32; 3],
+    yaw: f32,
+    scenario: ScenarioKind,
+) {
+    let stage_id = stage_id.clamp(1, 58);
+    let room_id = room_override
+        .or_else(|| stage_room_descriptor(stage_id).map(|d| d.default_room_id.to_string()))
+        .unwrap_or_else(|| "er01".to_string());
+
+    state.sim_core.scenario.current_stage = stage_id;
+    state.sim_core.scenario.current_room = room_id;
+    state
+        .sim_core
+        .snap_player_transform(Vec3::from_array(pos), yaw);
+
+    state.menu_ctrl.title_sm.selected_scenario = scenario;
+    state.menu_ctrl.pause_menu.is_open = false;
+    state.ingame_menus.close_all();
+
+    let target = sh2_ui::menu::LaunchTarget::Campaign {
+        scenario,
+        is_continue: true,
+    };
+    state.menu_ctrl.title_sm.launch_target = target;
+    state.active_launch_target = target;
+    state.menu_ctrl.in_game_active = true;
+
+    if let Some(ref mut engine) = state.audio_engine {
+        engine.set_bgm_paused(false);
+    }
+    if let Some(ref mut bank) = state.audio_bank {
+        bank.set_spatial_handles_paused(false);
+    }
+
+    crate::rooms::campaign_room::CampaignRoomController::start_session(state, true);
+    state.menu_ctrl.revision = state.menu_ctrl.revision.wrapping_add(1);
+}
+
+/// Applies active playtest cheats (God Mode, Noclip free-fly, Speed Multiplier) on the current tick.
+pub(crate) fn apply_dev_cheats_tick(state: &mut AppState, prev_pos: Vec3, dt_sec: f32) {
+    if !state.dev_console.enabled || !state.dev_console.cheats.any_active() {
+        return;
+    }
+
+    if state.dev_console.cheats.god_mode {
+        state.sim_core.scenario.health = state.sim_core.scenario.max_health;
+    }
+
+    if state.dev_console.cheats.noclip && !state.dev_console.is_open {
+        let base_speed = state.dev_console.cheats.free_cam.speed.max(4_000.0);
+        let speed_mm_per_sec = base_speed * state.dev_console.cheats.speed_multiplier;
+        let boost = if state.key_run_held { 2.5 } else { 1.0 };
+        let step = speed_mm_per_sec * boost * dt_sec.clamp(0.0, 0.1);
+        let yaw = state.sim_core.scenario.player_yaw;
+        let forward = Vec3::new(yaw.sin(), 0.0, yaw.cos());
+        let right = Vec3::new(yaw.cos(), 0.0, -yaw.sin());
+        let mut delta = Vec3::ZERO;
+        if state.key_forward {
+            delta += forward;
+        }
+        if state.key_backward {
+            delta -= forward;
+        }
+        if state.key_right {
+            delta += right;
+        }
+        if state.key_left {
+            delta -= right;
+        }
+        if state.dev_console.cheats.noclip_ascend {
+            delta.y -= 1.0; // PS2 Y-down world: negative Y moves upward
+        }
+        if state.dev_console.cheats.noclip_descend {
+            delta.y += 1.0;
+        }
+        let next_pos = if delta.length_squared() > 0.0 {
+            state.dev_console.cheats.free_cam.position + delta.normalize() * step
+        } else {
+            state.dev_console.cheats.free_cam.position
+        };
+        state.dev_console.cheats.free_cam.position = next_pos;
+        state.dev_console.cheats.free_cam.yaw = yaw;
+        state.sim_core.snap_player_transform(next_pos, yaw);
+        return;
+    }
+
+    let mult = state.dev_console.cheats.speed_multiplier;
+    if mult > 1.05 {
+        let cur_pos = state.sim_core.scenario.player_position;
+        let disp = cur_pos - prev_pos;
+        let horiz = Vec3::new(disp.x, 0.0, disp.z);
+        if horiz.length_squared() > 1e-4 && horiz.length() < 400.0 {
+            let desired = cur_pos + horiz * (mult - 1.0);
+            // Resolve boosted displacement through `.cld` collision so 2x/4x never clips walls.
+            let collided = state.sim_core.collision.resolve_character_movement(
+                cur_pos,
+                desired,
+                &state.sim_core.collision_config,
+            );
+            let yaw = state.sim_core.scenario.player_yaw;
+            state.sim_core.snap_player_transform(collided, yaw);
+        }
+    }
+}

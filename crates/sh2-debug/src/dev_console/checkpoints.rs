@@ -28,11 +28,17 @@ const ITEM_RADIO: u8 = 19;
 const ITEM_PHOTO_OF_MARY: u8 = 20;
 const ITEM_LETTER_FROM_MARY: u8 = 21;
 
-/// Verified `EventFlags` IDs (`crates/sh2-core/src/campaign/cutscene_handoff.rs`).
-/// Flag `32` (`0x20`): Stage 2 `first_toilet` intro completed.
+/// Verified `EventFlags` IDs (`crates/sh2-core/src/campaign/cutscene_handoff.rs`):
+/// - Flag `32` (`0x20`): Stage 2 `first_toilet` intro completed.
+/// - Flag `33` (`0x21`): Stage 3 `tenbou` intro completed.
+/// - Flag `517` (`0x205`): `tenbou` BGM switch (`sh2pc.exe` `0x005a0936`).
+/// - Flag `1504` (`0x5e0`): `tenbou` post-demo flag A (`sh2pc.exe` `0x005a08b9`).
+/// - Flag `1553` (`0x611`): `tenbou` post-demo flag B (`sh2pc.exe` `0x005a08c2`).
 const FLAG_INTRO_TOILET_DONE: usize = 0x0020;
-/// Flag `33` (`0x21`): Stage 3 `tenbou` intro completed.
 const FLAG_INTRO_TENBOU_DONE: usize = 0x0021;
+const FLAG_TENBOU_BGM_SWITCH: usize = 517;
+const FLAG_TENBOU_POST_A: usize = 1504;
+const FLAG_TENBOU_POST_B: usize = 1553;
 
 /// A curated playtest checkpoint preset selectable from the Dev Console GUI, `--checkpoint`,
 /// or generated into save slots via `savepack`.
@@ -130,7 +136,13 @@ const GEAR_MARIA_BFAW: &[(u8, u16)] = &[
     (ITEM_FIRST_AID_KIT, 1),
 ];
 
-const FLAGS_POST_INTRO: &[usize] = &[FLAG_INTRO_TOILET_DONE, FLAG_INTRO_TENBOU_DONE];
+const FLAGS_POST_INTRO: &[usize] = &[
+    FLAG_INTRO_TOILET_DONE,
+    FLAG_INTRO_TENBOU_DONE,
+    FLAG_TENBOU_BGM_SWITCH,
+    FLAG_TENBOU_POST_A,
+    FLAG_TENBOU_POST_B,
+];
 
 /// Curated playtest checkpoints covering the entire Silent Hill 2 campaign + Born From a Wish.
 pub const PLAYTEST_CHECKPOINTS: &[CheckpointPreset] = &[

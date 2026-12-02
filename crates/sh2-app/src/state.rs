@@ -278,6 +278,9 @@ pub(crate) struct AppState {
     /// Interactive Developer Console GUI state & playtest cheats (`Options -> Debug` or `--dev`).
     #[cfg(feature = "dev-tools")]
     pub dev_console: sh2_debug::DevConsoleState,
+    /// Preserves CLI `--dev` / `--checkpoint` / `--stage` override across unrelated Options saves.
+    #[cfg(feature = "dev-tools")]
+    pub cli_force_dev_console: bool,
     /// Lazy GPU surface for the Developer Console GUI (`None` while closed).
     #[cfg(feature = "dev-tools")]
     pub dev_console_surface: Option<crate::dev_console_hud::DevConsoleSurface>,
@@ -506,9 +509,14 @@ impl AppState {
             .drama_demo_session
             .as_ref()
             .is_some_and(|s| s.player.locks_gameplay_input());
+        #[cfg(feature = "dev-tools")]
+        let dev_console_open = self.dev_console.is_open;
+        #[cfg(not(feature = "dev-tools"))]
+        let dev_console_open = false;
         let want_grab = self.window_focused
             && self.menu_ctrl.in_game_active
             && !self.menu_ctrl.pause_menu.is_open
+            && !dev_console_open
             && self.is_3d_gameplay_room()
             && !cutscene_locked
             && self.sim_core.active_camera_mode().is_modern()

@@ -2,16 +2,19 @@
 //!
 //! Enables automated regression testing across any chapter (`Stages 1..=58`) without manual
 //! playtesting:
-//! - **Input-trace replay** (`ReplayRecording`): replays recorded per-tick inputs against
-//!   `CampaignOrchestrator` + `SimulationCore` and verifies final stage, room, flags, and finite
-//!   player/camera transforms.
-//! - **Waypoint script replay** (`WaypointGoal`): drives James deterministically toward 3D world
-//!   waypoints, presses Action on arrival, and asserts reachability or expected stage transitions.
+//! - **Input-trace replay** (`ReplayRecording`): feeds recorded per-tick host inputs into
+//!   `SimulationCore::input` and ticks the authentic 60 Hz `SimulationCore::tick()` locomotion +
+//!   `.cld` `CollisionWorld::resolve_character_movement` solver alongside `CampaignOrchestrator`.
+//! - **Waypoint script replay** (`WaypointGoal`): steers James deterministically toward 3D world
+//!   waypoints using `SimulationCore::tick()` (preserving 1:1 PS2 movement speeds and `.cld` wall
+//!   collision — never teleporting through walls), presses Action on arrival, and asserts
+//!   reachability or expected stage transitions.
 
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
 use crate::config::OutdoorStreamingMode;
+use crate::input::ControlScheme;
 use crate::simulation::SimulationCore;
 
 use super::io::CampaignTickInput;
@@ -19,12 +22,19 @@ use super::orchestrator::CampaignOrchestrator;
 use super::stage_entry::resolve_canonical_stage_entry_pose;
 use super::state::CampaignPhase;
 
+/// Fixed 60 Hz simulation timestep matching `SimulationCore::tick()` (`1.0 / 60.0` s).
+const REPLAY_FIXED_DT_SEC: f32 = 1.0 / 60.0;
+
+/// Heading alignment threshold (radians) below which waypoint steering walks/runs forward while
+/// refining yaw through `SimulationCore::tick()`.
+const WAYPOINT_FORWARD_ALIGN_RAD: f32 = 0.35;
+
 /// Single deterministic 60 Hz input sample stored in a [`ReplayRecording`].
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 pub struct ReplayInputFrame {
-    /// Forward/backward movement axis (`-1.0..=1.0`).
+    /// Forward/backward movement axis (`-1.0..=1.0`, forwarded to `set_host_keyboard_state` `move_y`).
     pub forward: f32,
-    /// Left/right turn/strafe axis (`-1.0..=1.0`).
+    /// Left/right turn/strafe axis (`-1.0..=1.0`, forwarded to `set_host_keyboard_state` `move_x`).
     pub turn: f32,
     /// Run modifier held.
     pub run: bool,
@@ -164,7 +174,8 @@ pub struct CampaignReplayRunner;
 
 impl CampaignReplayRunner {
     /// Executes a [`ReplayRecording`] headlessly at fixed 60 Hz against `sim` and a fresh
-    /// [`CampaignOrchestrator`].
+    /// [`CampaignOrchestrator`], driving movement strictly through `SimulationCore::tick()`
+    /// (authentic PS2 locomotion + `.cld` collision pushback).
     pub fn run_input_trace(recording: &ReplayRecording, sim: &mut SimulationCore) -> ReplayOutcome {
         let (canonical_pos, canonical_yaw) =
             resolve_canonical_stage_entry_pose(recording.start_stage_id);
@@ -189,11 +200,12 @@ impl CampaignReplayRunner {
 
         let mut rooms_loaded = 0usize;
         let mut all_finite = true;
-        let dt = 1.0 / 60.0;
+        sim.input.set_control_scheme(ControlScheme::Tank);
+        sim.input.clear_host_keyboard_state();
 
         // Drain initial `connectMain` loading steps before feeding recorded gameplay frames.
         for _ in 0..16 {
-            let eff = orch.step(sim, &CampaignTickInput::default(), dt);
+            let eff = orch.step(sim, &CampaignTickInput::default(), REPLAY_FIXED_DT_SEC);
             if eff.load_room.is_some() {
                 rooms_loaded += 1;
                 orch.notify_room_assets_loaded();
@@ -204,18 +216,15 @@ impl CampaignReplayRunner {
         }
 
         for frame in &recording.frames {
-            if frame.forward.abs() > 0.01 || frame.turn.abs() > 0.01 {
-                let yaw = sim.scenario.player_yaw + frame.turn * 2.2 * dt;
-                let speed = if frame.run { 2_200.0 } else { 1_100.0 };
-                let step_mm = frame.forward * speed * dt;
-                let cur = sim.scenario.player_position;
-                let next = Vec3::new(
-                    cur.x + yaw.sin() * step_mm,
-                    cur.y,
-                    cur.z + yaw.cos() * step_mm,
-                );
-                sim.snap_player_transform(next, yaw);
-            }
+            sim.input.set_host_keyboard_state(
+                frame.turn,
+                frame.forward,
+                0.0,
+                0.0,
+                frame.run,
+                false,
+            );
+            sim.tick();
 
             let eff = orch.step(
                 sim,
@@ -225,7 +234,7 @@ impl CampaignReplayRunner {
                     item_use_id: frame.used_item_id.unwrap_or(0),
                     ..Default::default()
                 },
-                dt,
+                REPLAY_FIXED_DT_SEC,
             );
             if eff.load_room.is_some() {
                 rooms_loaded += 1;
@@ -233,10 +242,13 @@ impl CampaignReplayRunner {
             }
 
             let p = sim.scenario.player_position;
-            if !p.x.is_finite() || !p.y.is_finite() || !p.z.is_finite() {
+            let cam = sim.camera.curr_snapshot.eye;
+            if !p.is_finite() || !cam.is_finite() || !sim.scenario.player_yaw.is_finite() {
                 all_finite = false;
             }
         }
+
+        sim.input.clear_host_keyboard_state();
 
         ReplayOutcome {
             ticks_executed: recording.frames.len(),
@@ -250,7 +262,8 @@ impl CampaignReplayRunner {
     }
 
     /// Drives the player deterministically through a sequence of [`WaypointGoal`] positions
-    /// starting at `stage_id`.
+    /// starting at `stage_id` using authentic `SimulationCore::tick()` tank controls and `.cld`
+    /// wall collision (never bypassing collision).
     pub fn run_waypoint_script(
         stage_id: u16,
         start_pos_mm: Option<[f32; 3]>,
@@ -269,9 +282,11 @@ impl CampaignReplayRunner {
             false,
         );
 
-        let dt = 1.0 / 60.0;
+        sim.input.set_control_scheme(ControlScheme::Tank);
+        sim.input.clear_host_keyboard_state();
+
         for _ in 0..16 {
-            let eff = orch.step(sim, &CampaignTickInput::default(), dt);
+            let eff = orch.step(sim, &CampaignTickInput::default(), REPLAY_FIXED_DT_SEC);
             if eff.load_room.is_some() {
                 orch.notify_room_assets_loaded();
             }
@@ -295,13 +310,15 @@ impl CampaignReplayRunner {
                 let dist = to_target.length();
                 if dist <= wp.tolerance_mm {
                     arrived = true;
+                    sim.input.clear_host_keyboard_state();
+                    sim.tick();
                     let eff = orch.step(
                         sim,
                         &CampaignTickInput {
                             action_pressed: wp.press_action_on_arrival,
                             ..Default::default()
                         },
-                        dt,
+                        REPLAY_FIXED_DT_SEC,
                     );
                     if eff.load_room.is_some() {
                         orch.notify_room_assets_loaded();
@@ -309,13 +326,29 @@ impl CampaignReplayRunner {
                     break;
                 }
 
-                let dir = to_target / dist;
-                let yaw = dir.x.atan2(dir.z);
-                let step = (2_200.0 * dt).min(dist);
-                let next = Vec3::new(cur.x + dir.x * step, cur.y, cur.z + dir.z * step);
-                sim.snap_player_transform(next, yaw);
+                // Steer via authentic tank controls (`LocomotionController::update` inside `sim.tick()`).
+                let desired_yaw = to_target.x.atan2(to_target.z);
+                let yaw_err = wrap_angle_rad(desired_yaw - sim.scenario.player_yaw);
+                // Tank `move_x`: positive turns `+yaw` (`LocomotionController::update` `turn_dir`).
+                let turn_axis = (yaw_err / 0.25).clamp(-1.0, 1.0);
+                let forward_axis = if yaw_err.abs() <= WAYPOINT_FORWARD_ALIGN_RAD {
+                    1.0
+                } else {
+                    0.0
+                };
+                let run_held = forward_axis > 0.0 && dist > wp.tolerance_mm * 2.0;
 
-                let eff = orch.step(sim, &CampaignTickInput::default(), dt);
+                sim.input.set_host_keyboard_state(
+                    turn_axis,
+                    forward_axis,
+                    0.0,
+                    0.0,
+                    run_held,
+                    false,
+                );
+                sim.tick();
+
+                let eff = orch.step(sim, &CampaignTickInput::default(), REPLAY_FIXED_DT_SEC);
                 if eff.load_room.is_some() {
                     orch.notify_room_assets_loaded();
                 }
@@ -330,9 +363,8 @@ impl CampaignReplayRunner {
             }
 
             if let Some(expected_stage) = wp.expected_stage_after {
-                // Drain any pending door transition triggered by the waypoint.
                 for _ in 0..16 {
-                    let eff = orch.step(sim, &CampaignTickInput::default(), dt);
+                    let eff = orch.step(sim, &CampaignTickInput::default(), REPLAY_FIXED_DT_SEC);
                     if eff.load_room.is_some() {
                         orch.notify_room_assets_loaded();
                     }
@@ -352,6 +384,8 @@ impl CampaignReplayRunner {
             reached += 1;
         }
 
+        sim.input.clear_host_keyboard_state();
+
         WaypointOutcome {
             waypoints_reached: reached,
             total_waypoints: waypoints.len(),
@@ -363,9 +397,22 @@ impl CampaignReplayRunner {
     }
 }
 
+#[inline]
+fn wrap_angle_rad(mut angle: f32) -> f32 {
+    while angle > std::f32::consts::PI {
+        angle -= std::f32::consts::TAU;
+    }
+    while angle < -std::f32::consts::PI {
+        angle += std::f32::consts::TAU;
+    }
+    angle
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::scenario::ScenarioKind;
+    use sh2_assets::CldFile;
 
     #[test]
     fn replay_recording_roundtrips_json_and_advances_deterministically() {
@@ -382,8 +429,8 @@ mod tests {
         let json = serde_json::to_string(&recording).expect("serialize replay");
         let decoded: ReplayRecording = serde_json::from_str(&json).expect("deserialize replay");
 
-        let mut sim_a = SimulationCore::new(crate::scenario::ScenarioKind::LetterFromSilentHeaven);
-        let mut sim_b = SimulationCore::new(crate::scenario::ScenarioKind::LetterFromSilentHeaven);
+        let mut sim_a = SimulationCore::new(ScenarioKind::LetterFromSilentHeaven);
+        let mut sim_b = SimulationCore::new(ScenarioKind::LetterFromSilentHeaven);
         let out_a = CampaignReplayRunner::run_input_trace(&decoded, &mut sim_a);
         let out_b = CampaignReplayRunner::run_input_trace(&decoded, &mut sim_b);
 
@@ -392,36 +439,69 @@ mod tests {
         assert_eq!(out_a.final_stage_id, 18);
         assert_eq!(out_a.ticks_executed, 30);
         assert!(out_a.rooms_loaded >= 1);
+        let moved = (Vec3::from_array(out_a.final_pos_mm) - Vec3::from_array(pos)).length();
+        assert!(
+            moved > 100.0,
+            "Authentic SimulationCore::tick() should advance James forward (moved={moved:.1} mm)"
+        );
     }
 
     #[test]
-    fn waypoint_script_reaches_targets_across_late_game_stage() {
+    fn waypoint_script_steers_via_simulation_tick_and_respects_cld_walls() {
         let (start, _) = resolve_canonical_stage_entry_pose(40); // Lakeview Hotel 1F
-        let wp1 = [start[0] + 500.0, start[1], start[2]];
-        let wp2 = [start[0] + 500.0, start[1], start[2] + 500.0];
+        let wp1 = [start[0] + 600.0, start[1], start[2]];
+        let wp2 = [start[0] + 600.0, start[1], start[2] + 600.0];
         let script = vec![
             WaypointGoal {
                 label: "Hotel Lobby East".to_string(),
                 target_pos_mm: wp1,
-                tolerance_mm: 50.0,
+                tolerance_mm: 120.0,
                 press_action_on_arrival: false,
-                max_ticks: 120,
+                max_ticks: 240,
                 expected_stage_after: Some(40),
             },
             WaypointGoal {
                 label: "Hotel Lobby North".to_string(),
                 target_pos_mm: wp2,
-                tolerance_mm: 50.0,
+                tolerance_mm: 120.0,
                 press_action_on_arrival: true,
-                max_ticks: 120,
+                max_ticks: 240,
                 expected_stage_after: Some(40),
             },
         ];
 
-        let mut sim = SimulationCore::new(crate::scenario::ScenarioKind::LetterFromSilentHeaven);
+        let mut sim = SimulationCore::new(ScenarioKind::LetterFromSilentHeaven);
         let outcome = CampaignReplayRunner::run_waypoint_script(40, Some(start), &script, &mut sim);
         assert_eq!(outcome.failure_reason, None);
         assert_eq!(outcome.waypoints_reached, 2);
         assert_eq!(outcome.final_stage_id, 40);
+
+        // Verify .cld wall collision actually blocks a waypoint placed outside a synthetic room.
+        let mut walled_sim = SimulationCore::new(ScenarioKind::LetterFromSilentHeaven);
+        let cld = CldFile::create_synthetic_room(2_000.0, 2_000.0, 2_500.0, 0.0, 0.0);
+        walled_sim.collision = crate::collision::CollisionWorld::from_cld(&cld);
+        let blocked_script = vec![WaypointGoal {
+            label: "Beyond Room Wall".to_string(),
+            target_pos_mm: [4_000.0, 0.0, 0.0],
+            tolerance_mm: 100.0,
+            press_action_on_arrival: false,
+            max_ticks: 180,
+            expected_stage_after: None,
+        }];
+        let blocked = CampaignReplayRunner::run_waypoint_script(
+            40,
+            Some([0.0, 0.0, 0.0]),
+            &blocked_script,
+            &mut walled_sim,
+        );
+        assert!(
+            blocked.failure_reason.is_some(),
+            "CLD wall must block waypoint replay from walking through solid walls"
+        );
+        assert!(
+            blocked.final_pos_mm[0] < 1_500.0,
+            "Player must stay bounded inside room wall, got x={}",
+            blocked.final_pos_mm[0]
+        );
     }
 }

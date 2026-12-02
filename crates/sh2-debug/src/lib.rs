@@ -10,9 +10,9 @@ pub mod subclips;
 pub mod visualizer;
 
 pub use dev_console::{
-    find_checkpoint, parse_dev_command, CheckpointPreset, DevCheatsState, DevCommand,
-    DevConsoleState, DevConsoleTab, COMMAND_HELP, DEV_SPEED_MULTIPLIERS, HOTKEY_HELP,
-    PLAYTEST_CHECKPOINTS,
+    find_checkpoint, generate_checkpoint_save_pack, parse_dev_command, CheckpointPreset,
+    DevCheatsState, DevCommand, DevConsoleState, DevConsoleTab, COMMAND_HELP,
+    DEV_SPEED_MULTIPLIERS, HOTKEY_HELP, PLAYTEST_CHECKPOINTS,
 };
 pub use fmv_viewer::{
     FmvAspectMode, FmvCatalogEntry, FmvCategory, FmvVideoSource, FmvViewerState, FMV_CATALOG,

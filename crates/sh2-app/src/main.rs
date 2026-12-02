@@ -492,7 +492,7 @@ fn main() {
         let cfg_path = std::path::Path::new("config.json");
         let cfg = sh2_core::config::AppConfig::load_from_file(cfg_path);
         let save_dir = sh2_app::save_paths::resolve_save_dir(cfg_path, &cfg);
-        match dev_console_hud::generate_checkpoint_save_pack(&save_dir) {
+        match sh2_debug::generate_checkpoint_save_pack(&save_dir) {
             Ok(count) => {
                 println!(
                     "Generated {count} Silent Hill 2 playtest checkpoint saves in {}",

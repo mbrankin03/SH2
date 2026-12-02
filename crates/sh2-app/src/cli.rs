@@ -13,11 +13,11 @@ pub struct CliArgs {
     pub enable_dev_console: bool,
     /// Boots directly into a retail campaign stage (`1..=58`) via `CampaignOrchestrator::from_saved_stage`.
     pub initial_stage_id: Option<u16>,
-    /// Boots directly into a named playtest checkpoint preset (e.g. `apartments-woodside`, `hospital-normal`, `hotel-normal`).
+    /// Boots directly into a named playtest checkpoint preset (e.g. `woodside-1f`, `hospital-1f`, `hotel-1f`).
     pub initial_checkpoint: Option<String>,
     /// Writes the curated multi-chapter playtest save-slot pack into the save directory and exits.
     pub generate_save_pack: bool,
-    /// Runs the automated 58-stage headless smoke & visual sweep, writing PNGs + `index.html` into the target directory.
+    /// Runs the automated 58-stage headless smoke & SVG floorplan sweep, writing `report.json` + `index.html` into the target directory.
     pub smoke_sweep_out_dir: Option<String>,
 }
 

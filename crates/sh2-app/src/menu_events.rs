@@ -401,8 +401,9 @@ pub(crate) fn apply_pending_engine_config(state: &mut AppState) {
         if !cfg.debug.show_playtest_overlay {
             state.playtest_overlay_surface = None;
         }
-        state.dev_console.set_enabled(cfg.debug.enable_dev_console);
-        if !cfg.debug.enable_dev_console {
+        let dev_enabled = cfg.debug.enable_dev_console || state.cli_force_dev_console;
+        state.dev_console.set_enabled(dev_enabled);
+        if !dev_enabled {
             state.dev_console_surface = None;
         }
     }

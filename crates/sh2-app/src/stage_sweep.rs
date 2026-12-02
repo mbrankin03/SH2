@@ -42,9 +42,17 @@ pub struct StageSweepEntry {
 }
 
 impl StageSweepEntry {
+    /// Returns `true` when simulation transforms stayed finite and all required retail assets
+    /// loaded cleanly. Stage `38` (`Toluca Lake` rowboat, `bg/qt/qt01`) has no `.cld` file on the
+    /// retail disc (open-water boat physics in `sh2_core::boat::physics`).
     #[must_use]
     pub fn passed(&self) -> bool {
-        self.sim_transforms_finite && self.map_loaded
+        let cld_ok = self.cld_loaded || self.stage_id == 38;
+        self.sim_transforms_finite
+            && self.map_loaded
+            && self.map_vertex_count > 0
+            && cld_ok
+            && self.cam_loaded
     }
 }
 
@@ -354,9 +362,9 @@ mod tests {
             summary.entries.iter().all(|e| e.sim_transforms_finite),
             "All 58 stages must produce finite simulation transforms"
         );
-        assert!(
-            summary.passed_count >= 50,
-            "Expected >= 50 retail stages to load cleanly, got {}/58",
+        assert_eq!(
+            summary.passed_count, 58,
+            "Expected all 58 retail stages to load cleanly, got {}/58",
             summary.passed_count
         );
         assert!(out_dir.join("index.html").exists());

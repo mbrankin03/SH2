@@ -506,3 +506,49 @@ fn sh2_223_fps_constrain_eye_enforces_standoff_when_wall_lies_just_past_desired_
         cfg.first_person_eye_standoff_units
     );
 }
+
+#[test]
+fn sh2_223_fps_constrain_eye_resolves_90_degree_corner_standoff() {
+    use sh2_assets::formats::cld::{CldFile, WallSegment};
+
+    // Two perpendicular walls meeting at `(100.0, 100.0)`: player at `(40.0, 40.0)`,
+    // `desired_eye` at `(90.0, -840.0, 90.0)` (10 units short of BOTH walls).
+    let cld = CldFile {
+        walls: vec![
+            WallSegment {
+                start: [-500.0, 100.0],
+                end: [100.0, 100.0],
+                y_top: -2000.0,
+                y_bottom: 0.0,
+                group: 1,
+                material: 0,
+            },
+            WallSegment {
+                start: [100.0, -500.0],
+                end: [100.0, 100.0],
+                y_top: -2000.0,
+                y_bottom: 0.0,
+                group: 1,
+                material: 0,
+            },
+        ],
+        ..CldFile::default()
+    };
+    let collision = CollisionWorld::from_cld(&cld);
+    let cfg = SpringArmConfig::default();
+
+    let constrained = constrain_eye_in_room(
+        Vec3::new(40.0, 0.0, 40.0),
+        Vec3::new(90.0, -840.0, 90.0),
+        &collision,
+        &cfg,
+    );
+    let dist_x = 100.0 - constrained.x;
+    let dist_z = 100.0 - constrained.z;
+    assert!(
+        dist_x >= cfg.first_person_eye_standoff_units - 1e-3
+            && dist_z >= cfg.first_person_eye_standoff_units - 1e-3,
+        "FPS eye in 90-deg corner must maintain >= {} standoff from both walls (dx={dist_x:.2}, dz={dist_z:.2})",
+        cfg.first_person_eye_standoff_units
+    );
+}

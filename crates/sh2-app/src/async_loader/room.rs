@@ -142,6 +142,7 @@ pub(crate) fn apply_prepared_room_load(
 
     if u32::from(manifest.stage_id) != state.bgm_manager.stage_id {
         state.se_pool.reset();
+        state.sync_james_stage_gameplay_model(manifest.stage_id);
     }
 
     if let Some(prep_map) = prepared.prepared_map {

@@ -28,6 +28,28 @@ pub enum ScenarioKind {
     BornFromAWish,
 }
 
+/// Returns the authentic starting maximum HP for `(scenario, action_difficulty)`:
+/// - James (`SLUS_202.28` `shCharacterPlayerWorkInitAtGameStart` `0x0010fcf0`, `Chacter/m3_play.c:4860-4867`;
+///   `sh2pc.exe` `FUN_00533e80` `0x00533e80`): `200.0` on `Beginner` or `Easy`, `100.0` on `Normal` or `Hard`.
+/// - Maria (`SLUS_202.28` `shCharacterMariaWorkInitAtGameStart` `0x002205b0`, `Chacter/m3_maria.c:138-145`):
+///   `160.0` on `Beginner` or `Easy`, `80.0` on `Normal` or `Hard`.
+#[must_use]
+pub const fn player_base_max_hp(
+    scenario: ScenarioKind,
+    action_difficulty: ActionDifficulty,
+) -> f32 {
+    let is_easy_tier = matches!(
+        action_difficulty,
+        ActionDifficulty::Beginner | ActionDifficulty::Easy
+    );
+    match (scenario, is_easy_tier) {
+        (ScenarioKind::LetterFromSilentHeaven, true) => 200.0,
+        (ScenarioKind::LetterFromSilentHeaven, false) => 100.0,
+        (ScenarioKind::BornFromAWish, true) => 160.0,
+        (ScenarioKind::BornFromAWish, false) => 80.0,
+    }
+}
+
 /// Character persona currently controlled.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PlayableCharacter {

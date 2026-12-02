@@ -203,18 +203,27 @@ impl PlaytestOverlaySnapshot {
         }
     }
 
-    /// Returns the `SLUS_202.28` `look_hp` (`0x001d9a3c`) health status tier label
-    /// (`Fine` >= 50%, `Caution` > 20%, `Danger` > 0%, `Dead` <= 0%).
+    /// Returns the health status tier label matching `SLUS_202.28` `look_hp` (`0x001d9660`,
+    /// `Item/otn_itemmain.c:3233-3415`: `0.50` red-shift boundary) and `sh2-ui`'s
+    /// `ECG_CRITICAL_DANGER_RATIO` (`0.25`): `Fine` >= 50%, `Caution` > 25%, `Danger` > 0%,
+    /// `Dead` <= 0% or non-finite.
     #[must_use]
     pub fn player_health_tier_label(&self) -> &'static str {
-        if self.player_hp <= 0.0 || self.player_life_state != PlaytestPlayerLifeState::Alive {
+        if !self.player_hp.is_finite()
+            || self.player_hp <= 0.0
+            || self.player_life_state != PlaytestPlayerLifeState::Alive
+        {
             return "Dead";
         }
-        let max_hp = self.player_max_hp.max(1.0);
+        let max_hp = if self.player_max_hp.is_finite() && self.player_max_hp > 0.0 {
+            self.player_max_hp
+        } else {
+            100.0
+        };
         let ratio = (self.player_hp / max_hp).clamp(0.0, 1.0);
         if ratio >= 0.50 {
             "Fine"
-        } else if ratio > 0.20 {
+        } else if ratio > 0.25 {
             "Caution"
         } else {
             "Danger"
@@ -588,11 +597,23 @@ mod tests {
     #[test]
     fn formats_player_hp_tiers_and_death_states() {
         let mut snap = sample_forest_snapshot();
+        snap.player_hp = 50.0;
+        assert_eq!(snap.format_lines()[4].text, "HP: 50.0/100.0 (Fine | Alive)");
+
         snap.player_hp = 45.0;
         assert_eq!(
             snap.format_lines()[4].text,
             "HP: 45.0/100.0 (Caution | Alive)"
         );
+
+        snap.player_hp = 25.0;
+        assert_eq!(
+            snap.format_lines()[4].text,
+            "HP: 25.0/100.0 (Danger | Alive)"
+        );
+
+        snap.player_hp = f32::NAN;
+        assert_eq!(snap.format_lines()[4].text, "HP: 0.0/100.0 (Dead | Alive)");
 
         snap.player_hp = 0.0;
         snap.player_life_state = PlaytestPlayerLifeState::Dying;

@@ -200,22 +200,40 @@ impl CampaignRoomController {
         state.campaign_pickups.clear();
 
         // Initialize or restore live combat/animation/UI state so loading a save or starting a new
-        // game after dying never inherits `CombatMode::Dead`, `0 HP`, or `animation_locked` (`SH2-226`).
-        if !is_continue {
-            let is_maria = scenario == sh2_core::scenario::ScenarioKind::BornFromAWish;
-            let is_easy = action_diff == sh2_core::config::ActionDifficulty::Easy;
-            let base_max_hp = match (is_maria, is_easy) {
-                (false, true) => 200.0,
-                (false, false) => 100.0,
-                (true, true) => 160.0,
-                (true, false) => 80.0,
-            };
+        // game after dying never inherits `CombatMode::Dead`, `0 HP`, `animation_locked`, or a
+        // stale weapon from a prior session (`SH2-226`).
+        let initial_weapon = if !is_continue {
+            let base_max_hp = sh2_core::scenario::player_base_max_hp(scenario, action_diff);
             state.sim_core.scenario.max_health = base_max_hp;
             state.sim_core.scenario.health = base_max_hp;
-        }
+            sh2_core::combat::WeaponGrip::None
+        } else {
+            let max_hp = if state.sim_core.scenario.max_health.is_finite()
+                && state.sim_core.scenario.max_health > 0.0
+            {
+                state.sim_core.scenario.max_health
+            } else {
+                sh2_core::scenario::player_base_max_hp(scenario, action_diff)
+            };
+            state.sim_core.scenario.max_health = max_hp;
+            if !state.sim_core.scenario.health.is_finite() || state.sim_core.scenario.health <= 0.0
+            {
+                state.sim_core.scenario.health = max_hp;
+            }
+            let current_weapon = state.combat_arena.player.weapon;
+            let still_owned =
+                sh2_core::combat::CombatController::weapon_grip_to_item_id(current_weapon)
+                    .is_some_and(|id| state.sim_core.scenario.inventory_mgr.has_item(id));
+            if still_owned {
+                current_weapon
+            } else {
+                sh2_core::combat::WeaponGrip::None
+            }
+        };
         state.combat_arena.reset_for_session(
             state.sim_core.scenario.health,
             state.sim_core.scenario.max_health,
+            initial_weapon,
         );
         state.sim_core.animation_locked = false;
         state.upper_body_split_active = false;
@@ -884,6 +902,15 @@ impl RoomController for CampaignRoomController {
             Some(CampaignPhase::GameOver) => {
                 if !was_game_over {
                     state.ingame_menus.gameover = sh2_ui::GameOverScreen::new();
+                    // `sh2pc.exe` `FUN_00497ad0` (`0x00497ad0`, `0x3f4` + `0xeaef`):
+                    // silence active stage BGM and looping/spatial SEs when entering Game Over.
+                    state.bgm_manager.stop_all(state.audio_engine.as_mut());
+                    state.se_pool.reset();
+                    state.standalone_stage_audio.reset();
+                    if let Some(ref mut bank) = state.audio_bank {
+                        bank.stop_all_looping_se();
+                        bank.stop_all_spatial_handles();
+                    }
                 }
                 state.ingame_menus.gameover.tick(dt_sec);
             }

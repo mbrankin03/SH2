@@ -219,7 +219,7 @@ pub enum CampaignPhase {
     /// `PlayableMain` steps `5..=9` & `15`: In-game overlay screen (Map, Inventory, Options,
     /// Memo, Save, or Pause).
     OverlayMenu(OverlayMenuKind),
-    /// `EventMain` (`0x001a785c`, `Event/event.c:312-325`): `PlayerEventDeadAnimeFinish`
+    /// `EventMain` (`0x001a7810`, `Event/event.c:312-325`): `PlayerEventDeadAnimeFinish`
     /// (`0x00283820`) completed; fading the 3D world to black (`ScreenEffectFadeStart(1.0, 1)`)
     /// before entering `GameoverMain` (`0x001c4c70`).
     GameOverFadeOut,

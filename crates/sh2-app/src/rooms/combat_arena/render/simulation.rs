@@ -504,6 +504,14 @@ fn sync_combat_player_animation_and_sfx(state: &mut AppState, triggered_sfx: &[u
                 is_heavy,
                 shoulder_side,
             ) {
+                if state.active_maria
+                    && matches!(
+                        mode,
+                        sh2_core::combat::CombatMode::Dying | sh2_core::combat::CombatMode::Dead
+                    )
+                {
+                    cmd.clip = sh2_core::animation::MariaLocomotionClips::FALL;
+                }
                 if mode == sh2_core::combat::CombatMode::Rebound {
                     if let Some(clip) = rebound_clip {
                         cmd.clip = clip;

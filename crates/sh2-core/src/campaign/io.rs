@@ -89,7 +89,7 @@ pub struct CampaignTickInput {
     /// Set to `true` when the player confirmed exit from `GameOver` or `EndingCredits`.
     pub confirm_terminal_exit: bool,
     /// Set to `true` while James's death collapse animation is still playing (`DAT_003c8410 == 1`,
-    /// `CombatMode::Dying`), so `EventMain` (`0x001a785c`) locks input/menus and waits for
+    /// `CombatMode::Dying`), so `EventMain` (`0x001a7810`) locks input/menus and waits for
     /// `PlayerEventDeadAnimeFinish` (`0x00283820`, `DAT_003c8410 == 2`) before fading to Game Over.
     pub player_death_anim_in_progress: bool,
     /// Set to `true` once `GameOverScreen` (`GameoverMain` `0x001c4c70` / `draw_opd_wowk_main`

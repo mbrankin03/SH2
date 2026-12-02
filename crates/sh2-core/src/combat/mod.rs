@@ -911,12 +911,72 @@ mod tests {
         assert_eq!(arena.player.mode, CombatMode::Dead);
 
         arena.locked_target_idx = Some(0);
-        arena.reset_for_session(72.5, 100.0);
+        arena.player.weapon = WeaponGrip::WoodenPlank;
+        arena.reset_for_session(72.5, 100.0, WeaponGrip::None);
         assert_eq!(arena.player.mode, CombatMode::Free);
         assert_eq!(arena.player.health, 72.5);
         assert_eq!(arena.player.max_health, 100.0);
+        assert_eq!(arena.player.weapon, WeaponGrip::None);
         assert!(arena.locked_target_idx.is_none());
         assert!(arena.grapple_session.is_none());
         assert!(arena.ai.enemies.is_empty());
+
+        // 3. Corrupt/0-HP save hydration guards against spawning dead on tick 1 (`SH2-226`).
+        arena.reset_for_session(0.0, 100.0, WeaponGrip::None);
+        assert_eq!(arena.player.health, 100.0);
+        assert_eq!(arena.player.mode, CombatMode::Free);
+
+        // 4. `player_base_max_hp` parity (`SLUS_202.28` `0x0010fcf0` / `0x002205b0` / `0x00533e80`):
+        //    Beginner & Easy = 200 (James) / 160 (Maria); Normal & Hard = 100 / 80.
+        use crate::config::ActionDifficulty;
+        use crate::scenario::{player_base_max_hp, ScenarioKind};
+        assert_eq!(
+            player_base_max_hp(
+                ScenarioKind::LetterFromSilentHeaven,
+                ActionDifficulty::Beginner
+            ),
+            200.0
+        );
+        assert_eq!(
+            player_base_max_hp(ScenarioKind::LetterFromSilentHeaven, ActionDifficulty::Easy),
+            200.0
+        );
+        assert_eq!(
+            player_base_max_hp(
+                ScenarioKind::LetterFromSilentHeaven,
+                ActionDifficulty::Normal
+            ),
+            100.0
+        );
+        assert_eq!(
+            player_base_max_hp(ScenarioKind::LetterFromSilentHeaven, ActionDifficulty::Hard),
+            100.0
+        );
+        assert_eq!(
+            player_base_max_hp(ScenarioKind::BornFromAWish, ActionDifficulty::Beginner),
+            160.0
+        );
+        assert_eq!(
+            player_base_max_hp(ScenarioKind::BornFromAWish, ActionDifficulty::Easy),
+            160.0
+        );
+        assert_eq!(
+            player_base_max_hp(ScenarioKind::BornFromAWish, ActionDifficulty::Normal),
+            80.0
+        );
+        assert_eq!(
+            player_base_max_hp(ScenarioKind::BornFromAWish, ActionDifficulty::Hard),
+            80.0
+        );
+
+        // 5. Grapple death (`CombatMode::Held -> Dying`) resets `anim_ended = false` and applies
+        //    death collapse clip timing rather than skipping straight to `Dead`.
+        let mut grapple_arena = CombatArena::new();
+        grapple_arena.player.health = 5.0;
+        grapple_arena.player.anim_ended = true;
+        grapple_arena.player.enter_dying();
+        assert_eq!(grapple_arena.player.mode, CombatMode::Dying);
+        assert!(!grapple_arena.player.anim_ended);
+        assert_eq!(grapple_arena.player.clip_length, 30.0);
     }
 }

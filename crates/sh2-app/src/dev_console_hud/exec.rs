@@ -104,6 +104,13 @@ pub(crate) fn execute_dev_command(state: &mut AppState, cmd: DevCommand) {
                 state.sim_core.scenario.health = state.sim_core.scenario.max_health;
                 state.combat_arena.player.health = state.sim_core.scenario.health;
                 state.combat_arena.player.max_health = state.sim_core.scenario.max_health;
+                if matches!(
+                    state.combat_arena.player.mode,
+                    sh2_core::combat::CombatMode::Dying | sh2_core::combat::CombatMode::Dead
+                ) {
+                    state.combat_arena.player.mode = sh2_core::combat::CombatMode::Free;
+                    state.sim_core.animation_locked = false;
+                }
             }
             state.dev_console.push_log(format!(
                 "God Mode [F6]: {}",

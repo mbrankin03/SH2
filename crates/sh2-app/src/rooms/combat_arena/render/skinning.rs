@@ -168,7 +168,7 @@ pub(super) fn evaluate_player_skinning(
             );
             let use_split_body = state.upper_body_split_active
                 && !state.active_maria
-                && active_grapple_anm_overlay.is_none();
+                && active_stage_anm_overlay.is_none();
             if use_split_body {
                 let (u_prev, u_cur, u_blend) = state
                     .upper_body_animation

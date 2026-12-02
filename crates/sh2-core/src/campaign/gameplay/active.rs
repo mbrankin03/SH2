@@ -81,7 +81,7 @@ pub(crate) fn run_active_gameplay(
         );
     }
 
-    // 1. Check `PlayerEventJamesDeadly` (`0x00283840`, `Event/event.c:258`) and
+    // 1. Check `PlayerEventJamesDeadly` (`0x00283840`, `EventMain` `0x001a7810`, `Event/event.c:258`) and
     //    `PlayerEventDeadAnimeFinish` (`0x00283820`, `Event/event.c:312-325`):
     //    - While `DAT_003c8410 == 1` (`player_death_anim_in_progress`), lock player input and
     //      suppress menus/events while the death collapse animation plays.

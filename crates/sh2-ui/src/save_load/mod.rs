@@ -14,16 +14,22 @@
 
 pub mod canvas;
 mod input;
+pub mod messages;
 pub mod render;
 mod render_slots;
 mod render_status;
 pub mod state;
 
 pub use canvas::McCanvas;
+pub use messages::{
+    resolve_save_location_msg_id, retail_mc_message_fallback, save_point_location_name,
+    MC_MSG_GAME_RESULT_ID, MC_MSG_GAME_RESULT_SENTINEL, MC_MSG_QUICK_SAVE_ID, MC_MSG_REL_PATH,
+    MC_MSG_SAVED_GAMES_TAB_ID, MC_MSG_SAVE_FILES_HEADER_ID, MC_MSG_STAGE_BASE_OFFSET,
+};
 pub use render::{
     draw_save_load_screen, SAVEBG2_TBN2_PATH, SAVEBG_TBN2_PATH, TAG_CURVE_1, TAG_CURVE_2,
 };
 pub use state::{
-    mc_get_blink_alpha, save_point_location_name, SaveAddInfoMode, SaveLoadAction, SaveLoadConfig,
-    SaveLoadMode, SaveLoadScreen, SaveLoadStep, YesNoChoice, MC_VISIBLE_ROWS,
+    mc_get_blink_alpha, SaveAddInfoMode, SaveLoadAction, SaveLoadConfig, SaveLoadMode,
+    SaveLoadScreen, SaveLoadStep, YesNoChoice, MC_VISIBLE_ROWS,
 };

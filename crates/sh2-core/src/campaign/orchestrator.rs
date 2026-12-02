@@ -74,6 +74,11 @@ pub struct CampaignOrchestrator {
     pub triggered_demos: HashSet<u32>,
     /// `true` while `EventEngine` or a cutscene locks player locomotion.
     pub player_locked: bool,
+    /// Active Red Square save point location ID (`m_card_x_msg_e.mes` index) set when entering
+    /// [`OverlayMenuKind::Save`] from a world save point (`SLUS_202.28` `SetSavePointName`
+    /// `0x002479d0`, `MC/savedata.c:17-22`; `sh2pc.exe` `FUN_00454f70` `0x00454f70`).
+    /// `None` for Pause-menu Save Anywhere (which resolves to `stage_id + 0x9D`).
+    pub active_save_point_name_id: Option<u8>,
     /// Reusable cached stage `Item_List` converted for `EventEngine::tick_standard` (zero alloc per tick).
     scratch_stage_items: Vec<ItemListEntry>,
     /// Stage ID currently cached in [`Self::scratch_stage_items`].
@@ -136,6 +141,7 @@ impl CampaignOrchestrator {
             active_manifest: None,
             triggered_demos: HashSet::new(),
             player_locked: true,
+            active_save_point_name_id: None,
             scratch_stage_items: Vec::new(),
             cached_stage_items_id: None,
         }
@@ -178,6 +184,7 @@ impl CampaignOrchestrator {
             active_manifest: None,
             triggered_demos: HashSet::new(),
             player_locked: true,
+            active_save_point_name_id: None,
             scratch_stage_items: Vec::new(),
             cached_stage_items_id: None,
         }
@@ -372,6 +379,9 @@ impl CampaignOrchestrator {
                     self.phase = CampaignPhase::ActiveGameplay;
                     self.step_active_gameplay(sim, input, dt_sec, effects);
                 } else if input.overlay_toggle == Some(kind) || input.cancel_pressed {
+                    if kind == super::state::OverlayMenuKind::Save {
+                        self.active_save_point_name_id = None;
+                    }
                     self.phase = CampaignPhase::ActiveGameplay;
                 }
             }
@@ -837,7 +847,12 @@ impl CampaignOrchestrator {
                 self.phase = CampaignPhase::GameOver;
             }
             GameplayStepOutcome::OpenOverlay(kind) => {
+                self.active_save_point_name_id = None;
                 self.phase = CampaignPhase::OverlayMenu(kind);
+            }
+            GameplayStepOutcome::OpenSavePoint(save_point_name_id) => {
+                self.active_save_point_name_id = Some(save_point_name_id);
+                self.phase = CampaignPhase::OverlayMenu(super::state::OverlayMenuKind::Save);
             }
             GameplayStepOutcome::RequestTransition {
                 current_stage,

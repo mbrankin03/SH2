@@ -669,6 +669,8 @@ fn test_stage4_retail_end_to_end_progression_and_assets() {
         orch.phase,
         CampaignPhase::OverlayMenu(OverlayMenuKind::Save)
     ));
+    // `SH2-224`: Red Square Well Save Point propagates `save_point_name_id == 2` (`"Forest"`).
+    assert_eq!(orch.active_save_point_name_id, Some(2));
     // Close Save Menu
     let _ = orch.step(
         &mut sim,
@@ -679,6 +681,7 @@ fn test_stage4_retail_end_to_end_progression_and_assets() {
         1.0 / 60.0,
     );
     assert!(matches!(orch.phase, CampaignPhase::ActiveGameplay));
+    assert_eq!(orch.active_save_point_name_id, None);
 
     // Trigger Angela Graveyard Cutscene (`ev_prog[2]` `0x005a0570` -> `hakaba.bik` `0x005a0638`
     // -> `demo_no = 3`, real `haka_agl.dds`, `SH2-195`).

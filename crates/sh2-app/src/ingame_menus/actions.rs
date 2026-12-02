@@ -191,28 +191,11 @@ pub(crate) fn apply_inventory_action(state: &mut AppState, action: InventoryActi
             state.ingame_menus.options_fade_alpha = 1.0;
         }
         InventoryAction::UseHealing(item_id) => {
-            let hp = state.sim_core.scenario.health;
-            let max_hp = state.sim_core.scenario.max_health;
-            if let Some(res) = state
-                .sim_core
-                .scenario
-                .inventory_mgr
-                .use_healing_item(item_id, hp, max_hp)
-            {
-                // `sh2pc.exe` `ItemMedicineUse` (`0x0049ecf5`): record excess overheal ratio
-                // for `EvProgEndingJudge` (`0x00576490`) Leave vs In Water scoring.
-                state.sim_core.scenario.ending_tracker.overheal_ratio_sum += res.overheal_fraction;
-                state.sim_core.scenario.health = res.new_hp;
-                state.sim_core.scenario.sync_legacy_views();
-                state
-                    .ingame_menus
-                    .inventory
-                    .refresh_owned_items(&state.sim_core.scenario.inventory_mgr);
-                state.ingame_menus.inventory.show_toast(format!(
-                    "Recovered health ({:.0}/{:.0}).",
-                    res.new_hp, max_hp
-                ));
-            }
+            dispatch_use_healing(
+                item_id,
+                &mut state.sim_core.scenario,
+                &mut state.ingame_menus.inventory,
+            );
         }
         InventoryAction::ExamineItem(item_id) => {
             // `sh2pc.exe` `otn_itemmain` (`0x00471ca6..0x0047219b`): examining Photo of Mary (`20`),
@@ -275,20 +258,10 @@ pub(crate) fn apply_inventory_action(state: &mut AppState, action: InventoryActi
             }
         }
         InventoryAction::ToggleFlashlight => {
-            let active = state.sim_core.scenario.toggle_flashlight();
-            state.ingame_menus.inventory.show_toast(if active {
-                "Flashlight switched ON."
-            } else {
-                "Flashlight switched OFF."
-            });
+            dispatch_toggle_flashlight(&mut state.sim_core.scenario);
         }
         InventoryAction::ToggleRadio => {
-            let active = state.sim_core.scenario.toggle_radio();
-            state.ingame_menus.inventory.show_toast(if active {
-                "Radio switched ON."
-            } else {
-                "Radio switched OFF."
-            });
+            dispatch_toggle_radio(&mut state.sim_core.scenario);
         }
         InventoryAction::SetRadioVolume(vol) => {
             let clamped = vol.min(15);
@@ -330,6 +303,34 @@ pub(crate) fn apply_inventory_action(state: &mut AppState, action: InventoryActi
             );
         }
     }
+}
+
+/// Dispatches `InventoryAction::UseHealing` (`SLUS_202.28` `otn_itemmain.c:768-777`,
+/// `sh2pc.exe` `ItemMedicineUse` `0x0049ecf5`): restores HP, records overheal ratio, and
+/// refreshes inventory without emitting any non-retail text toast.
+pub(crate) fn dispatch_use_healing(
+    item_id: u8,
+    scenario: &mut sh2_core::scenario::ScenarioState,
+    inventory_screen: &mut sh2_ui::inventory::InventoryScreen,
+) {
+    let hp = scenario.health;
+    let max_hp = scenario.max_health;
+    if let Some(res) = scenario.inventory_mgr.use_healing_item(item_id, hp, max_hp) {
+        scenario.ending_tracker.overheal_ratio_sum += res.overheal_fraction;
+        scenario.health = res.new_hp;
+        scenario.sync_legacy_views();
+        inventory_screen.refresh_owned_items(&scenario.inventory_mgr);
+    }
+}
+
+/// Dispatches `InventoryAction::ToggleFlashlight` (`SLUS_202.28` `otn_itemmain.c`: no text toast).
+pub(crate) fn dispatch_toggle_flashlight(scenario: &mut sh2_core::scenario::ScenarioState) -> bool {
+    scenario.toggle_flashlight()
+}
+
+/// Dispatches `InventoryAction::ToggleRadio` (`SLUS_202.28` `otn_itemmain.c`: no text toast).
+pub(crate) fn dispatch_toggle_radio(scenario: &mut sh2_core::scenario::ScenarioState) -> bool {
+    scenario.toggle_radio()
 }
 
 /// Dispatches `InventoryAction::UseKeyOrPuzzleItem` (`SLUS_202.28` `event_item_use` `0x001d3840`,
@@ -376,7 +377,6 @@ pub(crate) fn dispatch_combined_items(
         scenario.sync_legacy_views();
         inventory_screen.refresh_owned_items(&scenario.inventory_mgr);
     }
-    inventory_screen.show_toast(format!("Combined items ready (combo #{result_id})."));
 }
 
 fn mod_aware_loader(state: &AppState) -> TextureLoader {
@@ -673,5 +673,51 @@ mod tests {
         assert_eq!(scenario.inventory_mgr.count(63), 0);
         assert_eq!(scenario.inventory_mgr.count(64), 0);
         assert_eq!(scenario.inventory_mgr.count(96), 1);
+    }
+
+    #[test]
+    fn test_sh2_224_no_green_toasts_on_heal_flashlight_radio_combine() {
+        let mut scenario = ScenarioState::new(ScenarioKind::LetterFromSilentHeaven);
+        scenario.health = 50.0;
+        scenario.max_health = 100.0;
+        // Health Drink (item ID 1)
+        scenario.inventory_mgr.give_raw(1, 1);
+        // Flashlight (item ID 12) and Radio (item ID 13)
+        scenario.inventory_mgr.give_raw(12, 1);
+        scenario.inventory_mgr.give_raw(13, 1);
+        // Combine parts (62, 63, 64 -> 96)
+        scenario.inventory_mgr.item_get_now(62);
+        scenario.inventory_mgr.item_get_now(63);
+        scenario.inventory_mgr.item_get_now(64);
+
+        let mut inv_screen = InventoryScreen::new();
+        inv_screen.is_open = true;
+
+        // 1. UseHealing must restore HP and emit zero toast (`SLUS_202.28` `otn_itemmain.c:768-777`)
+        dispatch_use_healing(1, &mut scenario, &mut inv_screen);
+        assert!(scenario.health > 50.0);
+        assert_eq!(inv_screen.status_toast, None);
+
+        // 2. ToggleFlashlight must emit zero toast
+        let _ = dispatch_toggle_flashlight(&mut scenario);
+        assert_eq!(inv_screen.status_toast, None);
+
+        // 3. ToggleRadio must emit zero toast
+        let _ = dispatch_toggle_radio(&mut scenario);
+        assert_eq!(inv_screen.status_toast, None);
+
+        // 4. CombinedItems must emit zero toast
+        let mut pending = CampaignTickInput::default();
+        dispatch_combined_items(
+            64,
+            62,
+            Some(63),
+            96,
+            true,
+            &mut scenario,
+            &mut pending,
+            &mut inv_screen,
+        );
+        assert_eq!(inv_screen.status_toast, None);
     }
 }

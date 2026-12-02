@@ -817,6 +817,14 @@ impl RoomController for CampaignRoomController {
                 );
             }
             Some(CampaignPhase::OverlayMenu(OverlayMenuKind::Save)) => {
+                if state.ingame_menus.save_load.is_none() {
+                    state.clear_held_gameplay_keys();
+                    state.ingame_menus.save_load =
+                        Some(crate::ingame_menus::build_save_load_screen(
+                            state,
+                            sh2_ui::SaveLoadMode::Save,
+                        ));
+                }
                 if let Some(ref mut sl) = state.ingame_menus.save_load {
                     sl.tick(dt_sec);
                 }
@@ -970,18 +978,11 @@ impl RoomController for CampaignRoomController {
                 let scenario = state.menu_ctrl.title_sm.selected_scenario;
                 crate::ingame_menus::ensure_savebg_loaded(state, scenario);
                 if state.ingame_menus.save_load.is_none() {
-                    let g = &state.menu_ctrl.options_menu.original_config.game;
-                    let cfg = sh2_ui::SaveLoadConfig {
-                        unlimited_slots: g.enable_unlimited_save_slots,
-                        quicksave_autosave: g.enable_quicksave_autosave,
-                        save_thumbnails: g.enable_save_thumbnails,
-                    };
-                    let mut sl =
-                        sh2_ui::SaveLoadScreen::new(sh2_ui::SaveLoadMode::Save, scenario, cfg);
-                    let repo =
-                        sh2_core::campaign::SaveSlotRepository::new(&state.menu_ctrl.save_dir);
-                    sl.set_slots(repo.scan_slots(cfg.unlimited_slots, cfg.quicksave_autosave));
-                    state.ingame_menus.save_load = Some(sl);
+                    state.ingame_menus.save_load =
+                        Some(crate::ingame_menus::build_save_load_screen(
+                            state,
+                            sh2_ui::SaveLoadMode::Save,
+                        ));
                 }
                 state.begin_hud_overlay();
                 let bg = state

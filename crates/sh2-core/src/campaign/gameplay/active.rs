@@ -5,7 +5,7 @@ use crate::campaign::cutscene_handoff::{DramaDemoTrigger, AUTO_STAGE_DEMO_RULES}
 use crate::campaign::io::{CampaignEffects, CampaignTickInput};
 use crate::campaign::room_name;
 use crate::campaign::state::{
-    CutawayFadeState, OverlayMenuKind, ScreenFadeState, PS2_DEFAULT_FADE_SPEED, SE_GAME_OVER,
+    CutawayFadeState, ScreenFadeState, PS2_DEFAULT_FADE_SPEED, SE_GAME_OVER,
 };
 use crate::cutscene::find_drama_demo_by_no;
 use crate::event_camera::{EventCameraSystem, PostSequenceRestorePolicy};
@@ -315,8 +315,8 @@ pub(crate) fn run_active_gameplay(
                 restore_policy: PostSequenceRestorePolicy::ReevaluateAtPlayerPose,
             });
         }
-        if open_save_point_id.is_some() {
-            return GameplayStepOutcome::OpenOverlay(OverlayMenuKind::Save);
+        if let Some(save_point_id) = open_save_point_id {
+            return GameplayStepOutcome::OpenSavePoint(u8::try_from(save_point_id).unwrap_or(0));
         }
         if let Some(ending_bit) = ending_bit {
             let target_ending_stage = match ending_bit {
@@ -371,8 +371,8 @@ pub(crate) fn run_active_gameplay(
             *player_locked = sim.scenario.prog_runner.is_player_locked();
         }
 
-        if ev_effects.save_point_name_id.is_some() {
-            return GameplayStepOutcome::OpenOverlay(OverlayMenuKind::Save);
+        if let Some(save_point_id) = ev_effects.save_point_name_id {
+            return GameplayStepOutcome::OpenSavePoint(save_point_id);
         }
 
         if let Some(cmd) = ev_effects.stage_transition {

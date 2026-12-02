@@ -281,6 +281,71 @@ fn sh2_220_stage5_ev_prog_11_corpse_memos_and_flag_cleanup() {
     ));
     assert!(!flags.get(51), "ev_prog[11] cleanup must clear flag(51)");
     assert!(flags.get(50));
+
+    // Second branch (`!flag(51)`, `flag(53)` set, none of flags 52/54/56/58/610 set):
+    // shows intro `0x1b`, then memo `0x15`, then clears `flag(53)`.
+    flags.set(53, true);
+    runner.start(5, 11, 52);
+    assert!(runner.tick(
+        0,
+        0,
+        1.0 / 60.0,
+        &mut flags,
+        &mut puzzle,
+        &mut inv,
+        &mut overlay,
+        RiddleDifficulty::Normal,
+    ));
+    assert_eq!(runner.active_message_id(), Some(0x1b));
+    assert!(runner.tick(
+        PROG_KEY_A,
+        0,
+        1.0 / 60.0,
+        &mut flags,
+        &mut puzzle,
+        &mut inv,
+        &mut overlay,
+        RiddleDifficulty::Normal,
+    ));
+    assert_eq!(runner.active_message_id(), Some(0x15));
+    assert!(!runner.tick(
+        PROG_KEY_A,
+        0,
+        1.0 / 60.0,
+        &mut flags,
+        &mut puzzle,
+        &mut inv,
+        &mut overlay,
+        RiddleDifficulty::Normal,
+    ));
+    assert!(!flags.get(53), "ev_prog[11] cleanup must clear flag(53)");
+    assert!(flags.get(52));
+
+    // Repeat-read branch (`!flag(51)`, `flag(52)` already set): skips `0x1b` and shows `0x15` directly.
+    flags.set(53, true);
+    runner.start(5, 11, 52);
+    assert!(runner.tick(
+        0,
+        0,
+        1.0 / 60.0,
+        &mut flags,
+        &mut puzzle,
+        &mut inv,
+        &mut overlay,
+        RiddleDifficulty::Normal,
+    ));
+    assert_eq!(runner.active_message_id(), Some(0x15));
+    assert!(!runner.tick(
+        PROG_KEY_A,
+        0,
+        1.0 / 60.0,
+        &mut flags,
+        &mut puzzle,
+        &mut inv,
+        &mut overlay,
+        RiddleDifficulty::Normal,
+    ));
+    assert!(!flags.get(53));
 }
 
 #[test]
@@ -414,4 +479,63 @@ fn sh2_220_poison_fog_three_phase_kinematics_and_lying_figure_spit_emission() {
         max_particles > 0,
         "Lying Figure acid spit must spawn poison-fog puffs during frames 84..=92"
     );
+}
+
+#[test]
+fn sh2_220_concurrent_lying_figures_spit_without_parity_starvation() {
+    let mut emitter = HyperSprayEmitter::new();
+    // Even tick (initial parity == true): BOTH concurrent Lying Figures emit on the same 60 Hz frame.
+    emitter.spawn_poison_fog(Vec3::ZERO, Vec3::new(0.0, 0.0, 1250.0), false, true, true);
+    emitter.spawn_poison_fog(
+        Vec3::new(500.0, 0.0, 0.0),
+        Vec3::new(0.0, 0.0, 1250.0),
+        false,
+        true,
+        true,
+    );
+    assert_eq!(
+        emitter.particles().len(),
+        2,
+        "both concurrent Lying Figures must emit on an enabled 30 Hz parity tick"
+    );
+
+    // Advance one 60 Hz tick -> flips parity to false; both skip cleanly on the odd tick.
+    emitter.update(1.0 / 60.0);
+    emitter.spawn_poison_fog(Vec3::ZERO, Vec3::new(0.0, 0.0, 1250.0), false, true, true);
+    emitter.spawn_poison_fog(
+        Vec3::new(500.0, 0.0, 0.0),
+        Vec3::new(0.0, 0.0, 1250.0),
+        false,
+        true,
+        true,
+    );
+    assert_eq!(emitter.particles().len(), 2);
+
+    // Advance next 60 Hz tick -> flips parity back to true; both emit again.
+    emitter.update(1.0 / 60.0);
+    emitter.spawn_poison_fog(Vec3::ZERO, Vec3::new(0.0, 0.0, 1250.0), false, true, true);
+    emitter.spawn_poison_fog(
+        Vec3::new(500.0, 0.0, 0.0),
+        Vec3::new(0.0, 0.0, 1250.0),
+        false,
+        true,
+        true,
+    );
+    assert_eq!(emitter.particles().len(), 4);
+}
+
+#[test]
+fn sh2_220_retail_poison_tbn2_decodes_cleanly() {
+    let Some(data_dir) = retail_data_dir() else {
+        return;
+    };
+    for rel in ["pic/effect/poison.tbn2", "etc/effect/poison.tbn2"] {
+        let path = data_dir.join(rel);
+        let bytes =
+            std::fs::read(&path).unwrap_or_else(|e| panic!("failed to read retail {rel}: {e}"));
+        let decoded = sh2_assets::decode_texture_bytes(&bytes, &path)
+            .unwrap_or_else(|e| panic!("failed to decode retail {rel}: {e}"));
+        assert!(decoded.width > 0 && decoded.height > 0);
+        assert_eq!(decoded.rgba.len(), decoded.width * decoded.height * 4);
+    }
 }

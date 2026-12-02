@@ -291,6 +291,9 @@ impl AiSubsystem {
         stage_id: u16,
         flags: &crate::events::EventFlags,
     ) -> Vec<EnemySpecies> {
+        if self.spawned_manifest_indices.len() == spawns.len() {
+            return Vec::new();
+        }
         let mut newly_spawned_species = Vec::new();
         for (manifest_idx, spawn) in spawns.iter().enumerate() {
             if self.spawned_manifest_indices.contains(&manifest_idx) {

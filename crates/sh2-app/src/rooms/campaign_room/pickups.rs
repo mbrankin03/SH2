@@ -8,7 +8,9 @@
 
 use std::collections::HashMap;
 
-use crate::assets::{load_character_asset, CharacterAsset};
+use crate::assets::{
+    load_character_asset, CharacterAsset, CharacterTextureSource, PreparedCharacterTextureSlot,
+};
 use sh2_core::config::WorldTextureQuality;
 use sh2_core::world::ActiveRoomPickup;
 use sh2_renderer::RenderContext;
@@ -108,6 +110,18 @@ impl CampaignPickupCache {
         loaded_any
     }
 
+    /// Number of unique shared `chr_id` pickup assets resident in VRAM (deduplicated across instances).
+    #[cfg(test)]
+    pub(crate) fn resident_asset_count(&self) -> usize {
+        self.shared_assets.len()
+    }
+
+    /// Number of active per-instance lightweight bone-buffer handles resident.
+    #[cfg(test)]
+    pub(crate) fn resident_instance_count(&self) -> usize {
+        self.instances.len()
+    }
+
     /// Reloads active pickup textures when `WorldTextureQuality` changes in Options.
     pub fn reload_textures_for_quality(
         &mut self,
@@ -116,6 +130,40 @@ impl CampaignPickupCache {
     ) {
         for asset in self.shared_assets.values_mut().flatten() {
             asset.reload_textures_for_quality(ctx, quality);
+        }
+    }
+
+    /// Snapshots resident pickup texture sources needing reload for `quality` (`SH2-219`, `SH2-220`).
+    pub fn loaded_texture_sources_needing_quality(
+        &self,
+        quality: WorldTextureQuality,
+    ) -> Vec<(u16, &'static str, CharacterTextureSource)> {
+        self.shared_assets
+            .iter()
+            .filter_map(|(&chr_id, opt)| {
+                let asset = opt.as_ref()?;
+                if asset.loaded_texture_quality != quality {
+                    asset
+                        .texture_source
+                        .as_ref()
+                        .map(|src| (chr_id, asset.name, src.clone()))
+                } else {
+                    None
+                }
+            })
+            .collect()
+    }
+
+    /// Applies CPU-prepared texture slots to a resident shared pickup on the main thread (`SH2-219`, `SH2-220`).
+    pub fn apply_prepared_texture_reload(
+        &mut self,
+        ctx: &RenderContext,
+        chr_id: u16,
+        quality: WorldTextureQuality,
+        slots: &[PreparedCharacterTextureSlot],
+    ) {
+        if let Some(Some(asset)) = self.shared_assets.get_mut(&chr_id) {
+            asset.apply_prepared_textures(ctx, quality, slots);
         }
     }
 
@@ -128,6 +176,10 @@ impl CampaignPickupCache {
 
     /// Writes world-space bind-pose skinning matrices into each active pickup's `skin_scratch`
     /// buffer (`StayObjectFunction` `0x00102eb0` -> `shCharacterWorldScreenObjectSetNew` `0x00103450`).
+    ///
+    /// Reuses [`build_prop_world_matrix`] (`getRmat` `0x00103350`, `Chacter/item_screen_obj.c:170-189`)
+    /// so `Item_List` pickups stay automatically aligned with `Model_List` props when `SH2-221`
+    /// adds the `Ry(PI)` base rotation (`DAT_002a7b54 = PI`) to `build_prop_world_matrix`.
     pub fn evaluate_transforms(&mut self) {
         if self.active_pickups.is_empty() {
             return;

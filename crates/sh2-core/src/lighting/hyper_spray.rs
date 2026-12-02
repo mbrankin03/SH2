@@ -158,6 +158,9 @@ pub struct HyperSprayEmitter {
     particles: Vec<SprayParticle>,
     rng_state: u32,
     spawn_frame_parity: bool,
+    /// Per-tick 60 Hz -> 30 Hz gate flipped once in [`Self::update`] so multiple concurrent
+    /// Lying Figures spitting on the same tick all emit or skip together without starving each other.
+    poison_fog_tick_parity: bool,
 }
 
 impl Default for HyperSprayEmitter {
@@ -174,6 +177,7 @@ impl HyperSprayEmitter {
             particles: Vec::with_capacity(MAX_SPRAY_PARTICLES),
             rng_state: 0x51A7_2001,
             spawn_frame_parity: false,
+            poison_fog_tick_parity: true,
         }
     }
 
@@ -260,11 +264,8 @@ impl HyperSprayEmitter {
         flashlight_on: bool,
         rate_limit_60hz: bool,
     ) {
-        if rate_limit_60hz {
-            self.spawn_frame_parity = !self.spawn_frame_parity;
-            if !self.spawn_frame_parity && !self.particles.is_empty() {
-                return;
-            }
+        if rate_limit_60hz && !self.poison_fog_tick_parity {
+            return;
         }
         if self.particles.len() >= MAX_SPRAY_PARTICLES {
             self.particles.remove(0);
@@ -310,6 +311,7 @@ impl HyperSprayEmitter {
     /// Advances all active spray particles by `dt_seconds` (`enEfctMoveSpray` @ `0x0014fcb0`,
     /// `enEfctMovePoisonFog` @ `0x0014eb70`, `sh2pc.exe` `0x4a3f60`, SH2:EE `SprayEffect.cpp`).
     pub fn update(&mut self, dt_seconds: f32) {
+        self.poison_fog_tick_parity = !self.poison_fog_tick_parity;
         let dt = dt_seconds.max(0.0);
         let ticks_60hz = dt * 60.0;
         let t0_dur = POISON_FOG_PHASE0_TICKS_30HZ / 30.0;

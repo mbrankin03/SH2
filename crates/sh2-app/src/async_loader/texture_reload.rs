@@ -50,6 +50,7 @@ pub(crate) struct PreparedTextureReload {
         Vec<PreparedCharacterTextureSlot>,
     )>,
     pub props: Vec<(u16, Vec<PreparedCharacterTextureSlot>)>,
+    pub pickups: Vec<(u16, Vec<PreparedCharacterTextureSlot>)>,
     pub enemies: Vec<(EnemyAssetSlot, Vec<PreparedCharacterTextureSlot>)>,
     pub drama_actors: Vec<(usize, Vec<PreparedCharacterTextureSlot>)>,
     pub drama_stage_map: Option<PreparedMapAssets>,
@@ -154,6 +155,13 @@ pub(crate) fn spawn_texture_reload(
         .map(|(key, name, source)| ReloadCharTask { key, name, source })
         .collect();
 
+    let pickup_tasks: Vec<ReloadCharTask<u16>> = state
+        .campaign_pickups
+        .loaded_texture_sources_needing_quality(quality)
+        .into_iter()
+        .map(|(key, name, source)| ReloadCharTask { key, name, source })
+        .collect();
+
     let enemy_tasks: Vec<ReloadCharTask<EnemyAssetSlot>> = state
         .enemy_assets
         .loaded_texture_sources_needing_quality(quality)
@@ -252,6 +260,18 @@ pub(crate) fn spawn_texture_reload(
                     (t.key, slots)
                 })
                 .collect();
+            let pickups = pickup_tasks
+                .into_iter()
+                .map(|t| {
+                    let slots = prepare_character_texture_reload_cpu(
+                        t.name,
+                        &t.source,
+                        quality,
+                        supports_bc,
+                    );
+                    (t.key, slots)
+                })
+                .collect();
             let enemies = enemy_tasks
                 .into_iter()
                 .map(|t| {
@@ -291,6 +311,7 @@ pub(crate) fn spawn_texture_reload(
                 maria,
                 npcs,
                 props,
+                pickups,
                 enemies,
                 drama_actors,
                 drama_stage_map,
@@ -362,6 +383,16 @@ pub(crate) fn step_prepared_texture_reload_upload(
 
     if let Some((key, slots)) = prepared.props.pop() {
         state.campaign_stage_props.apply_prepared_texture_reload(
+            &state.render_ctx,
+            key,
+            quality,
+            &slots,
+        );
+        return false;
+    }
+
+    if let Some((key, slots)) = prepared.pickups.pop() {
+        state.campaign_pickups.apply_prepared_texture_reload(
             &state.render_ctx,
             key,
             quality,

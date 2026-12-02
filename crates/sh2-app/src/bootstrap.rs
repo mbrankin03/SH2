@@ -280,23 +280,41 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
         );
     }
 
-    // Upload authentic retail `data/pic/effect/poison.tex` (`enEfctSetPoisonTex` `0x0014f400`)
-    // to the Lying Figure acid-spit / Hyper Spray billboard mist pipeline (`SH2-220`).
-    if let Ok(poison_tex) = tex_loader.load_texture_for_quality(
-        "pic/effect/poison.tex",
-        startup_prefer_sh2ee,
-        startup_apply_4k,
-    ) {
-        render_ctx.upload_spray_mist_texture(
-            &poison_tex.rgba,
-            poison_tex.width as u32,
-            poison_tex.height as u32,
-        );
-        tracing::info!(
-            "Uploaded poison.tex ({}x{}) to SprayMistPipeline.",
-            poison_tex.width,
-            poison_tex.height
-        );
+    // Upload authentic retail `data/pic/effect/poison.tbn2` (fallback `data/etc/effect/poison.tbn2`,
+    // `sh2pc.exe` `0x00690d0c` / `0x00692f74`, `enEfctSetPoisonTex` `0x0014f400`) to the Lying Figure
+    // acid-spit / Hyper Spray billboard mist pipeline (`SH2-220`).
+    let poison_tex_res = tex_loader
+        .load_texture_for_quality(
+            "pic/effect/poison.tbn2",
+            startup_prefer_sh2ee,
+            startup_apply_4k,
+        )
+        .or_else(|_| {
+            tex_loader.load_texture_for_quality(
+                "etc/effect/poison.tbn2",
+                startup_prefer_sh2ee,
+                startup_apply_4k,
+            )
+        });
+    match poison_tex_res {
+        Ok(poison_tex) => {
+            render_ctx.upload_spray_mist_texture(
+                &poison_tex.rgba,
+                poison_tex.width as u32,
+                poison_tex.height as u32,
+            );
+            tracing::info!(
+                "Uploaded poison.tbn2 ({}x{}) to SprayMistPipeline.",
+                poison_tex.width,
+                poison_tex.height
+            );
+        }
+        Err(err) => {
+            tracing::warn!(
+                "Failed to load retail poison.tbn2 for SprayMistPipeline (using fallback): {}",
+                err
+            );
+        }
     }
 
     // Upload authentic retail `data/pic/effect/glas03.tbn2` (`512x512`) to Billboard FX Glass slot (`SH2-119`)

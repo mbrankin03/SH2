@@ -60,16 +60,26 @@ pub(super) fn tick_and_render_combat_arena_3d(
     state.campaign_pickups.evaluate_transforms();
 
     // Upload active Lying Figure acid-spit & Hyper Spray mist billboards (`enEfctDrawPoisonFog`
-    // `0x0014efa0` / `enEfctDrawSpray` `0x00150000`, `SH2-220`).
+    // `0x0014efa0` / `enEfctDrawSpray` `0x00150000`, `SH2-220`) using a zero-alloc stack buffer.
     let spray_particles = state.combat_arena.ai.spray_emitter.particles();
-    if spray_particles.is_empty() {
+    let spray_count = spray_particles
+        .len()
+        .min(sh2_renderer::effects::MAX_GPU_SPRAY_PARTICLES);
+    if spray_count == 0 {
         state.render_ctx.update_spray_particles(&[]);
     } else {
-        let gpu_spray: Vec<sh2_renderer::effects::GpuSprayParticle> = spray_particles
-            .iter()
-            .map(sh2_renderer::effects::GpuSprayParticle::from)
-            .collect();
-        state.render_ctx.update_spray_particles(&gpu_spray);
+        let mut gpu_spray: [sh2_renderer::effects::GpuSprayParticle;
+            sh2_renderer::effects::MAX_GPU_SPRAY_PARTICLES] =
+            [bytemuck::Zeroable::zeroed(); sh2_renderer::effects::MAX_GPU_SPRAY_PARTICLES];
+        for (dst, src) in gpu_spray[..spray_count]
+            .iter_mut()
+            .zip(&spray_particles[..spray_count])
+        {
+            *dst = sh2_renderer::effects::GpuSprayParticle::from(src);
+        }
+        state
+            .render_ctx
+            .update_spray_particles(&gpu_spray[..spray_count]);
     }
 
     #[cfg(feature = "dev-tools")]

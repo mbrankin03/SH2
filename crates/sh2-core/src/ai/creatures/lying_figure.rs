@@ -77,8 +77,18 @@ pub const SCU_REPEAT_ATTACK_PROBABILITY: [f32; 4] = [0.0, 0.0, 0.2, 0.5];
 pub const SCU_ATTACK_SPEED_SCALE: [f32; 4] = [0.5, 0.5, 0.6, 0.8];
 
 /// Authentic `SLUS_202.28` `EnSCUAnime[2]` (`scu_anim[1]` @ `0x0038c8d0`, `aid 5001`: 15 frames at 30 fps)
-/// hesitation clip duration in seconds (`15.0 / 30.0 = 0.50s`).
+/// single-loop hesitation clip duration in seconds (`15.0 / 30.0 = 0.50s`).
 pub const SCU_HESITATION_DURATION_SECS: f32 = 15.0 / 30.0;
+
+/// Computes the exact `SLUS_202.28` `enSCUSetMoveCount` (`0x00164cd0`, `en_scu.c:2250-2253`)
+/// hesitation duration in seconds: `enSetAnimeCount((int)(6.0 - mode * 0.2) << 11)` loops of
+/// `EnSCUAnime[2]` (`SCU_HESITATION_DURATION_SECS = 0.50s`).
+#[must_use]
+pub fn scu_hesitation_duration_secs(difficulty: DifficultyLevel) -> f32 {
+    let mode = difficulty.as_index() as f32;
+    let loops = (6.0 - mode * 0.2).floor().max(1.0);
+    loops * SCU_HESITATION_DURATION_SECS
+}
 
 /// Authentic `SLUS_202.28` `enSCUSetDownTime` (`0x00164c20`, table `0x002ab268`, 5 × `i16`)
 /// knockdown durations in 60 Hz ticks `[Beginner, Easy, Normal, Hard, Extra]`.
@@ -729,8 +739,12 @@ impl LyingFigureController {
                         }
                     }
                     _ => {
-                        if self.state_timer >= SCU_HESITATION_DURATION_SECS {
-                            if notice == SensoryNotice::InAttackRange {
+                        // `enSCUCtrlAttack` (`SLUS_202.28` `0x00162910`, `en_scu.c:1139-1156`):
+                        // wait for `enSCUSetMoveCount` (`0x00164cd0`) Stand loops to complete, then
+                        // only re-roll Attack immediately when `dist < 750.0` mm; otherwise return
+                        // to `Chase` (requiring a full 31-frame walk cycle before attacking again).
+                        if self.state_timer >= scu_hesitation_duration_secs(difficulty) {
+                            if dist < 750.0 {
                                 self.sub_state = 0;
                                 self.state_timer = 0.0;
                             } else {

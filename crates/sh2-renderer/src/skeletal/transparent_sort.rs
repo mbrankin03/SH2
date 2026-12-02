@@ -171,13 +171,13 @@ impl TransparentSortData {
 /// sorting.
 #[derive(Debug)]
 pub struct TransparentSortScratch {
+    /// Per-vertex linear view-space depth (`clip.w`) prior to per-mesh 4096-bucket normalization.
+    vertex_depths: Vec<f32>,
     /// Per-vertex quantized depth buckets (`0..=0xfff`), matching `sh2pc.exe` `DAT_00a541ec`.
     vertex_buckets: Vec<u16>,
-    /// Per-bucket singly-linked list head (`0..4096`), matching `sh2pc.exe` `DAT_00a3fdc0`.
+    /// Per-bucket singly-linked list head (`0..4096`), matching `sh2pc.exe` `DAT_00a3fdc0` (LIFO
+    /// head-insertion per `FUN_005041c0` `0x005041c0:2672-2673`).
     bucket_heads: Box<[u32; TRANSPARENT_OT_BUCKETS]>,
-    /// Per-bucket singly-linked list tail so triangles within the same depth bucket keep
-    /// deterministic original order.
-    bucket_tails: Box<[u32; TRANSPARENT_OT_BUCKETS]>,
     /// Next-triangle link per triangle index.
     tri_next: Vec<u32>,
     /// Latest back-to-front sorted GPU index stream uploaded to `transparent_index_buffer`.
@@ -189,9 +189,9 @@ pub struct TransparentSortScratch {
 impl Default for TransparentSortScratch {
     fn default() -> Self {
         Self {
+            vertex_depths: Vec::new(),
             vertex_buckets: Vec::new(),
             bucket_heads: Box::new([OT_LIST_EMPTY; TRANSPARENT_OT_BUCKETS]),
-            bucket_tails: Box::new([OT_LIST_EMPTY; TRANSPARENT_OT_BUCKETS]),
             tri_next: Vec::new(),
             sorted_indices: Vec::new(),
             sorted_runs: Vec::new(),
@@ -270,22 +270,58 @@ pub fn sort_transparent_triangles(
         return;
     }
 
-    // 1. Skin and quantize every unique transparent vertex once (`sh2pc.exe` `FUN_00504630` ->
-    //    `DAT_00a541ec`).
+    // 1. Skin every unique transparent vertex once (`sh2pc.exe` `FUN_00504630` -> `DAT_00a541ec`)
+    //    and quantize linear view-space depth (`clip_w`) across this mesh's `[min_w, max_w]` span
+    //    onto all 4096 OT buckets (`0..=0xfff`). Linear per-mesh normalization preserves strict
+    //    monotonicity with perspective `ndc_z` while preventing cutscene distances (`1500–2500 mm`)
+    //    from crushing a character's ~200 mm head into ~6–8 buckets (`SH2-223`).
+    scratch.vertex_depths.clear();
+    scratch.vertex_depths.reserve(data.vertices.len());
     scratch.vertex_buckets.clear();
     scratch.vertex_buckets.reserve(data.vertices.len());
     let cols = view_proj.to_cols_array_2d();
+    let mut min_w = f32::INFINITY;
+    let mut max_w = f32::NEG_INFINITY;
     for v in &data.vertices {
         let wp = skin_vertex_position(v.position, v.bone_indices, v.weights, skin_matrices);
-        let clip_z = cols[0][2] * wp[0] + cols[1][2] * wp[1] + cols[2][2] * wp[2] + cols[3][2];
         let clip_w = cols[0][3] * wp[0] + cols[1][3] * wp[1] + cols[2][3] * wp[2] + cols[3][3];
-        scratch
-            .vertex_buckets
-            .push(quantize_ndc_z_to_ot_bucket(clip_z, clip_w));
+        scratch.vertex_depths.push(clip_w);
+        if clip_w.is_finite() && clip_w > 1e-6 {
+            min_w = min_w.min(clip_w);
+            max_w = max_w.max(clip_w);
+        }
+    }
+    let w_span = max_w - min_w;
+    if w_span.is_finite() && w_span > 1e-4 {
+        let inv_span = (TRANSPARENT_OT_BUCKETS as f32) / w_span;
+        for &clip_w in &scratch.vertex_depths {
+            if !clip_w.is_finite() || clip_w <= 1e-6 {
+                scratch.vertex_buckets.push(0);
+            } else {
+                let scaled = ((clip_w - min_w) * inv_span).floor();
+                let b = if scaled <= 0.0 {
+                    0
+                } else if scaled >= (TRANSPARENT_OT_MAX_BUCKET as f32) {
+                    TRANSPARENT_OT_MAX_BUCKET as u16
+                } else {
+                    scaled as u16
+                };
+                scratch.vertex_buckets.push(b);
+            }
+        }
+    } else {
+        for (vi, v) in data.vertices.iter().enumerate() {
+            let wp = skin_vertex_position(v.position, v.bone_indices, v.weights, skin_matrices);
+            let clip_z = cols[0][2] * wp[0] + cols[1][2] * wp[1] + cols[2][2] * wp[2] + cols[3][2];
+            scratch.vertex_buckets.push(quantize_ndc_z_to_ot_bucket(
+                clip_z,
+                scratch.vertex_depths[vi],
+            ));
+        }
     }
 
-    // 2. Bucket every active triangle by `max(b0, b1, b2)` (farthest vertex in forward-Z,
-    //    `sh2pc.exe` `FUN_005041c0` `0x005041c0:2661-2679`).
+    // 2. Bucket every active triangle by `max(b0, b1, b2)` (farthest vertex in forward-Z) using
+    //    exact `sh2pc.exe` `FUN_005041c0` (`0x005041c0:2672-2673`) LIFO head-insertion (`SH2-223`).
     scratch.tri_next.clear();
     scratch.tri_next.resize(data.triangles.len(), OT_LIST_EMPTY);
     let hide_cranial = !force_full_body && visibility == PlayerMeshVisibility::HideHeadOnly;
@@ -310,14 +346,8 @@ pub fn sort_transparent_triangles(
         let bucket = b0.max(b1).max(b2) as usize;
 
         let ti_u32 = ti as u32;
-        if scratch.bucket_heads[bucket] == OT_LIST_EMPTY {
-            scratch.bucket_heads[bucket] = ti_u32;
-            scratch.bucket_tails[bucket] = ti_u32;
-        } else {
-            let tail = scratch.bucket_tails[bucket] as usize;
-            scratch.tri_next[tail] = ti_u32;
-            scratch.bucket_tails[bucket] = ti_u32;
-        }
+        scratch.tri_next[ti] = scratch.bucket_heads[bucket];
+        scratch.bucket_heads[bucket] = ti_u32;
         if bucket < min_bucket {
             min_bucket = bucket;
         }
@@ -341,7 +371,6 @@ pub fn sort_transparent_triangles(
             continue;
         }
         scratch.bucket_heads[bucket] = OT_LIST_EMPTY;
-        scratch.bucket_tails[bucket] = OT_LIST_EMPTY;
 
         while cursor != OT_LIST_EMPTY {
             let tri = &data.triangles[cursor as usize];
@@ -535,5 +564,71 @@ mod tests {
             &mut scratch,
         );
         assert_eq!(scratch.sorted_indices, vec![3, 4, 5, 0, 1, 2]);
+    }
+
+    #[test]
+    fn sh2_223_sorts_lifo_in_colliding_bucket_and_resolves_cutscene_head_depth() {
+        // Cutscene camera looking down -Z (`near = 25 mm`, `far = 45000 mm`) at a 200 mm head
+        // around 2000 mm distance: perspective `ndc_z * 4096` would crush 1995 mm vs 2005 mm into
+        // the SAME bucket, whereas per-mesh linear `clip_w` bucketing separates them cleanly.
+        let view = glam::Mat4::look_at_rh(glam::Vec3::ZERO, glam::Vec3::NEG_Z, glam::Vec3::Y);
+        let proj = glam::Mat4::perspective_rh(45.0f32.to_radians(), 1.0, 25.0, 45_000.0);
+        let vp = proj * view;
+
+        let positions = [
+            // tri 0 (near, z = -1900)
+            [-10.0, 0.0, -1900.0],
+            [10.0, 0.0, -1900.0],
+            [0.0, 10.0, -1900.0],
+            // tri 1 (mid-near, z = -1995)
+            [-10.0, 0.0, -1995.0],
+            [10.0, 0.0, -1995.0],
+            [0.0, 10.0, -1995.0],
+            // tri 2 (mid-far, z = -2005)
+            [-10.0, 0.0, -2005.0],
+            [10.0, 0.0, -2005.0],
+            [0.0, 10.0, -2005.0],
+            // tri 3 (far A, z = -2100) and tri 4 (far B, exact same z = -2100 -> LIFO tie-break)
+            [-10.0, 0.0, -2100.0],
+            [10.0, 0.0, -2100.0],
+            [0.0, 10.0, -2100.0],
+            [-12.0, 0.0, -2100.0],
+            [12.0, 0.0, -2100.0],
+            [0.0, 12.0, -2100.0],
+        ];
+        let bones = [[0u16; 4]; 15];
+        let weights = [[1.0, 0.0, 0.0, 0.0]; 15];
+
+        let mut data = TransparentSortData::default();
+        let mut map = HashMap::new();
+        data.push_primitive_triangles(
+            0,
+            &[[0, 1, 2], [3, 4, 5], [6, 7, 8], [9, 10, 11], [12, 13, 14]],
+            false,
+            &positions,
+            &bones,
+            &weights,
+            &mut map,
+        );
+
+        let mut scratch = TransparentSortScratch::default();
+        sort_transparent_triangles(
+            &data,
+            &identity_skin(),
+            &vp,
+            &[true],
+            PlayerMeshVisibility::FullBody,
+            false,
+            &mut scratch,
+        );
+
+        // Exact expected order:
+        // - Far bucket (-2100): LIFO head-insertion (`FUN_005041c0`) emits tri 4 [12,13,14] before tri 3 [9,10,11]
+        // - Mid-far (-2005): tri 2 [6,7,8] strictly before mid-near (-1995) tri 1 [3,4,5]
+        // - Near (-1900): tri 0 [0,1,2] last
+        assert_eq!(
+            scratch.sorted_indices,
+            vec![12, 13, 14, 9, 10, 11, 6, 7, 8, 3, 4, 5, 0, 1, 2]
+        );
     }
 }

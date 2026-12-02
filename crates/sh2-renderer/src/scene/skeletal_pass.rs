@@ -194,6 +194,7 @@ impl RenderContext {
             &[
                 SkeletalPassStage::Opaque,
                 SkeletalPassStage::TransparentSorted,
+                SkeletalPassStage::TransparentSortedFringe,
             ]
         };
         self.draw_skeletal_meshes_stages(
@@ -239,7 +240,10 @@ impl RenderContext {
             &self.geometry_bind_group,
             false,
             true,
-            &[SkeletalPassStage::TransparentSortedFogged],
+            &[
+                SkeletalPassStage::TransparentSortedFogged,
+                SkeletalPassStage::TransparentSortedFoggedFringe,
+            ],
         );
     }
 
@@ -264,6 +268,7 @@ impl RenderContext {
             &[
                 SkeletalPassStage::Opaque,
                 SkeletalPassStage::TransparentSorted,
+                SkeletalPassStage::TransparentSortedFringe,
             ],
         );
     }

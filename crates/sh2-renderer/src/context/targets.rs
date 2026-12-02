@@ -391,6 +391,33 @@ impl RenderContext {
                 &self.prev_frame_view,
             );
 
+        self.fog_particle_bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("Fog Particle Bind Group"),
+            layout: &self.fog_particle_pipeline.bind_group_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: self.camera_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&self.fog_noise_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::Sampler(&self.fog_noise_sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::TextureView(&self.depth_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: self.fog_buffer.as_entire_binding(),
+                },
+            ],
+        });
+
         self.fog_bind_group = fog_bind_group;
         self.post_bind_group_fog = post_bind_group_fog;
         self.post_bind_group_direct = post_bind_group_direct;

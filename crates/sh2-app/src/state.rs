@@ -320,6 +320,43 @@ impl AppState {
             .and_then(|opt| opt.as_ref())
     }
 
+    /// Ensures James's gameplay `.mdl` matches `stage_id` (`hll_jms.mdl` vs `lll_jms.mdl` in
+    /// strict Vanilla PS2 mode per `SLUS_202.28` `CharaDataLoadStage` `0x00235fe0` and `sh2pc.exe`
+    /// `FUN_00494ec0` `0x00494ec0` `_stage+0x28`, `SH2-223`).
+    pub(crate) fn sync_james_stage_gameplay_model(&mut self, stage_id: u16) {
+        let strict_vanilla = self
+            .menu_ctrl
+            .options_menu
+            .draft_config
+            .detect_enhanced_preset()
+            == sh2_core::config::EnhancedPreset::Ps2Authentic;
+        let desired_path =
+            sh2_core::animation::stage_james_gameplay_model_path(stage_id, strict_vanilla);
+        let already_loaded = self
+            .character
+            .as_ref()
+            .and_then(|c| c.texture_source.as_ref())
+            .is_some_and(|src| src.mdl_rel_path.eq_ignore_ascii_case(desired_path));
+        if already_loaded {
+            return;
+        }
+        let quality = self.target_texture_quality();
+        if let Some(loaded) = crate::assets::load_character_asset(
+            &self.render_ctx,
+            "James Sunderland",
+            &[
+                desired_path,
+                "data/chr/jms/hll_jms.mdl",
+                "data/chr/jms/lll_jms.mdl",
+            ],
+            &["data/chr/jms/jms_basic1.anm"],
+            quality,
+        ) {
+            self.character = Some(loaded);
+            self.james_anm_cache.clear();
+        }
+    }
+
     /// Lazy-loads James's equipped weapon `.mdl` (`data/chr/wp/wp_*.mdl`) into
     /// [`Self::weapon_assets`] and returns a mutable reference (`SH2-216`).
     pub fn ensure_james_weapon_asset_mut(

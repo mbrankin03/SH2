@@ -136,3 +136,31 @@ fn test_drama_demo_fade_ps2_q12_letterbox_geometry() {
     // `Check_Filter_Soft() != 0` -> DramaDemoFade skips drawing bars
     assert!(player.ps2_letterbox_geometry(true).is_none());
 }
+
+#[test]
+fn test_sh2_223_haka_agl_end_of_track_clamps_to_total_minus_one() {
+    let info = crate::cutscene::catalog::find_drama_demo_by_id("haka_agl")
+        .expect("haka_agl must exist in catalog");
+    // `haka_agl.dds` has 3284 frames (`0..=3283`); Angela's `anm_frame_offset = 156`, so
+    // frame `3283 + 156 = 3439` is the final frame of `haka_agl`, while `3284 + 156 = 3440`
+    // is frame 0 of `haka_agl_h` (`sh2pc.exe` `dangela_anime_adr_list[14]` `0x0dba`).
+    let mut player = DramaDemoPlayer::new(*info, minimal_demo_script(3284), false);
+    assert_eq!(player.total_frames(), 3284);
+    assert_eq!(player.max_scene_frame(), 3283.0);
+
+    // 1. `seek_to_frame` clamps past-end values to `total_frames - 1`.
+    player.seek_to_frame(4000.0, false);
+    assert_eq!(player.scene_frame, 3283.0);
+
+    // 2. End-of-track voiceover hold clamps `scene_frame` to `3283.0`, not `3284.0`.
+    player.voice_preload_requested = true;
+    player.voice_started = true;
+    player.tick_with_voice_buffer_sync(1.0, false, Some(200.0), DemoVoiceBufferState::Playing);
+    assert_eq!(player.scene_frame, 3283.0);
+    assert_eq!(player.step, DramaDemoStep::Playing);
+
+    // 3. `skip()` / natural completion also holds `scene_frame == 3283.0`.
+    player.skip();
+    assert_eq!(player.step, DramaDemoStep::Finished);
+    assert_eq!(player.scene_frame, 3283.0);
+}

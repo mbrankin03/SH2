@@ -376,6 +376,14 @@ impl RenderContext {
                     binding: 2,
                     resource: wgpu::BindingResource::Sampler(&self.fog_noise_sampler),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::TextureView(&self.depth_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: self.fog_buffer.as_entire_binding(),
+                },
             ],
         });
 

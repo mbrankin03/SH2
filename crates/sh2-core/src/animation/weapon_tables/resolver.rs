@@ -36,6 +36,32 @@ pub const fn james_weapon_asset_spec(weapon: WeaponGrip) -> Option<&'static Weap
     }
 }
 
+/// Returns the retail gameplay James `.mdl` relative path for `stage_id` (`SH2-223`).
+///
+/// Matches `SLUS_202.28` `CharaDataLoadStage` (`0x00235fe0`, `Event/chara_data_load.c:203-210`)
+/// and `sh2pc.exe` `FUN_00494ec0` (`0x00494ec0`) + `0x00491720`:
+/// - Cutscene-only 71-bone `hhh_jms.mdl` is **never** loaded during gameplay (it lacks the
+///   `pose_index 3..=13` weapon-grip hand submeshes used by `PlayerCheckModelParts` `0x001098d0`).
+/// - In strict 1:1 Vanilla PS2 mode (`strict_vanilla == true`), stages whose `Stage_Data + 0x28`
+///   equals `0` (`3, 4, 5, 13, 14, 16, 38, 53..=58` — outdoor / open-world stages) load 41-bone
+///   `data/chr/jms/lll_jms.mdl` (`0x100`), while all indoor stages (`+0x28 == 1`) load 41-bone
+///   `data/chr/jms/hll_jms.mdl` (`0x101`).
+/// - When `strict_vanilla == false`, all gameplay stages use 41-bone `data/chr/jms/hll_jms.mdl`
+///   (high-LOD head + full `PlayerCheckModelParts` weapon-grip hands).
+#[must_use]
+pub const fn stage_james_gameplay_model_path(stage_id: u16, strict_vanilla: bool) -> &'static str {
+    if strict_vanilla
+        && matches!(
+            stage_id,
+            3 | 4 | 5 | 13 | 14 | 16 | 38 | 53 | 54 | 55 | 56 | 57 | 58
+        )
+    {
+        "data/chr/jms/lll_jms.mdl"
+    } else {
+        "data/chr/jms/hll_jms.mdl"
+    }
+}
+
 /// Returns the canonical 1024-frame James `.anm` relative path for `weapon`
 /// (`data/chr/jms/jms_wpnone.anm` when unarmed).
 #[must_use]

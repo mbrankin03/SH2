@@ -112,8 +112,12 @@ pub const fn map_batch_render_state(
             // D3D8 `D3DRS_ZBIAS` is a pure constant integer offset with zero slope scale; a
             // non-zero `slope_scale` pulls recessed drop-shadow decals in front of raised floor
             // props (e.g. `ca25.map` tunnel newspapers) at grazing camera angles (`SH2-208`).
+            // On `Depth32Float`, `1` ULP at `z ~ 1.0` is `2^-24` (~`5.96e-8`), far finer than
+            // D3D8 `D24S8` ZBIAS steps; `constant: -32` (`-1.91e-6` NDC Z) clears coplanar
+            // `f32` wall/poster ULP jitter in `ca23`/`ca25` (both PS2 Rail and FPS `near=8 mm`)
+            // while staying >20x smaller than the `5 mm` `ca25` newspaper-to-shadow gap (`SH2-223`).
             depth_bias: wgpu::DepthBiasState {
-                constant: -2,
+                constant: -32,
                 slope_scale: 0.0,
                 clamp: 0.0,
             },
@@ -133,10 +137,12 @@ pub const fn map_batch_render_state(
             depth_write_enabled: true,
             alpha_blending: true,
             alpha_test_threshold: MAP_ALPHA_TEST_THRESHOLD,
-            // 1:1 `sh2pc.exe` `FUN_005b4cc0` (`0x005b4cc0`): `Transparent` (`iVar2 == 1`) shares
-            // `D3DRS_ZBIAS (0x2f) = 1` with `Opaque` (`iVar2 == 0`), so relative bias is `0`.
+            // Pure constant half-step (`-16` `Depth32Float` ULPs = `-9.54e-7` NDC Z, zero slope
+            // scale) keeps coplanar `BatchGroup::Transparent` corridor overlays (e.g. `ca25.map`
+            // `batch[5] tid=2476`) ahead of `Opaque` walls (`0`) while preserving `Decal` (`-32`)
+            // priority on top and keeping `5 mm` `ca25` raised newspapers cleanly ahead (`SH2-223`).
             depth_bias: wgpu::DepthBiasState {
-                constant: 0,
+                constant: -16,
                 slope_scale: 0.0,
                 clamp: 0.0,
             },

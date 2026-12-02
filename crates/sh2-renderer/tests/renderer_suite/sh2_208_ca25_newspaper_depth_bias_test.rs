@@ -244,13 +244,16 @@ fn sh2_208_depth_bias_matches_sh2pc_d3drs_zbias() {
     assert_eq!(opaque.depth_bias.clamp, 0.0);
 
     // `sh2pc.exe` `LAB_005b1694` (`0x005b1694`): `D3DRS_ZBIAS (0x2f) = (&DAT_006bce50)[idx * 4]`
-    // (`2` or `4`, table `0x006bce48`), pure constant integer offset with zero slope scale.
-    assert_eq!(decal.depth_bias.constant, -2);
+    // (`2` or `4`, table `0x006bce48`), pure constant integer offset with zero slope scale,
+    // calibrated to `Depth32Float` ULPs (`-32`) so coplanar `ca23`/`ca25` decals never Z-fight
+    // in FPS (`near=8 mm`) while staying >20x smaller than the `5 mm` `ca25` newspaper gap (`SH2-223`).
+    assert_eq!(decal.depth_bias.constant, -32);
     assert_eq!(decal.depth_bias.slope_scale, 0.0);
     assert_eq!(decal.depth_bias.clamp, 0.0);
 
-    // `sh2pc.exe` `FUN_005b4cc0` (`0x005b4cc0`): shares `D3DRS_ZBIAS (0x2f) = 1` with `Opaque`.
-    assert_eq!(transparent.depth_bias.constant, 0);
+    // Pure constant half-step (`-16` `Depth32Float` ULPs, zero slope scale) keeps coplanar
+    // `BatchGroup::Transparent` wall overlays ahead of `Opaque` while preserving `Decal` priority (`SH2-223`).
+    assert_eq!(transparent.depth_bias.constant, -16);
     assert_eq!(transparent.depth_bias.slope_scale, 0.0);
     assert_eq!(transparent.depth_bias.clamp, 0.0);
 }

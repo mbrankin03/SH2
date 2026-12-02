@@ -305,6 +305,67 @@ pub fn solve_ots_spring_arm(
     (safe_pivot, eye)
 }
 
+/// Pushes a First-Person eye position away from any nearby `.cld` wall within `standoff_units`
+/// in the `XZ` plane, preventing thin walls/fences situated just *past* `desired_eye` (which a
+/// short `core_anchor -> desired_eye` ray misses) from intersecting the FPS near-clip frustum
+/// (`SH2-223`).
+fn push_eye_outside_wall_standoff(
+    mut eye: Vec3,
+    core_anchor: Vec3,
+    collision: &CollisionWorld,
+    standoff_units: f32,
+    y_pad: f32,
+) -> Vec3 {
+    if standoff_units <= 0.0 {
+        return eye;
+    }
+    // 3 relaxation passes resolve 2-wall corners cleanly without overshoot.
+    for _ in 0..3 {
+        let mut moved = false;
+        for w in collision.all_walls() {
+            if eye.y < w.y_top - y_pad || eye.y > w.y_bottom + y_pad {
+                continue;
+            }
+            let a = Vec2::new(w.start[0], w.start[1]);
+            let b = Vec2::new(w.end[0], w.end[1]);
+            let p = Vec2::new(eye.x, eye.z);
+            let ab = b - a;
+            let len_sq = ab.length_squared();
+            let closest = if len_sq <= 1e-6 {
+                a
+            } else {
+                let t = ((p - a).dot(ab) / len_sq).clamp(0.0, 1.0);
+                a + ab * t
+            };
+            let diff = p - closest;
+            let dist = diff.length();
+            if dist < standoff_units {
+                let push_dir = if dist > 1e-4 {
+                    diff / dist
+                } else {
+                    let to_core = Vec2::new(core_anchor.x, core_anchor.z) - closest;
+                    let core_len = to_core.length();
+                    if core_len > 1e-4 {
+                        to_core / core_len
+                    } else if len_sq > 1e-6 {
+                        Vec2::new(-ab.y, ab.x) / len_sq.sqrt()
+                    } else {
+                        continue;
+                    }
+                };
+                let push = standoff_units - dist;
+                eye.x += push_dir.x * push;
+                eye.z += push_dir.y * push;
+                moved = true;
+            }
+        }
+        if !moved {
+            break;
+        }
+    }
+    eye
+}
+
 /// Constrains a First-Person eye position inside the active room's `.cld` walls, ceilings, and floors.
 pub fn constrain_eye_in_room(
     player_position: Vec3,
@@ -313,12 +374,20 @@ pub fn constrain_eye_in_room(
     config: &SpringArmConfig,
 ) -> Vec3 {
     let core_anchor = Vec3::new(player_position.x, desired_eye.y, player_position.z);
+    let fp_probe_radius = config.probe_radius_units * 0.6;
     let (mut eye, _) = sweep_ray_against_cld(
         core_anchor,
         desired_eye,
         collision,
         config.first_person_eye_standoff_units,
-        config.probe_radius_units * 0.6,
+        fp_probe_radius,
+    );
+    eye = push_eye_outside_wall_standoff(
+        eye,
+        core_anchor,
+        collision,
+        config.first_person_eye_standoff_units,
+        fp_probe_radius * 0.5,
     );
 
     if let Some(cy) = sample_local_ceiling_y(

@@ -30,18 +30,19 @@ pub mod weapon_ray;
 
 pub use arena::CombatArena;
 pub use attack_list::{
-    get_attack_spec, is_continuous_weapon_sfx, AttackDispatchKind, AttackSpec, HyperSprayColor,
-    WeaponGrip, ATK_CHAINSAW_LIGHT, ATK_CHAINSAW_THRUST, ATK_GREAT_KNIFE_OVERHEAD_1,
-    ATK_GREAT_KNIFE_OVERHEAD_2, ATK_GREAT_KNIFE_SWING_1, ATK_GREAT_KNIFE_SWING_2, ATK_HANDGUN,
-    ATK_HANDGUN_STANDING, ATK_HUNTING_RIFLE, ATK_HYPER_SPRAY_1, ATK_HYPER_SPRAY_2, ATK_KICKS,
-    ATK_MARIA_CLEAVER_COMBO, ATK_MARIA_CLEAVER_HEAVY, ATK_MARIA_CLEAVER_LIGHT,
-    ATK_MARIA_REVOLVER_1, ATK_MARIA_REVOLVER_2, ATK_PIPE_COMBO, ATK_PIPE_LUNGE, ATK_PIPE_OVERHEAD,
-    ATK_PIPE_SWING, ATK_PLANK_COMBO, ATK_PLANK_HEAVY, ATK_PLANK_LIGHT, ATK_SHOTGUN, ATK_STOMPS,
-    SE_CHAINSAW_ATTACK, SE_CHAINSAW_ATTACK_REV, SE_CHAINSAW_IDLE_START, SE_CHAINSAW_WALL_HIT,
+    get_attack_spec, is_continuous_weapon_sfx, resolve_enemy_hit_sfx, AttackDispatchKind,
+    AttackSpec, HyperSprayColor, WeaponGrip, ATK_CHAINSAW_LIGHT, ATK_CHAINSAW_THRUST,
+    ATK_GREAT_KNIFE_OVERHEAD_1, ATK_GREAT_KNIFE_OVERHEAD_2, ATK_GREAT_KNIFE_SWING_1,
+    ATK_GREAT_KNIFE_SWING_2, ATK_HANDGUN, ATK_HANDGUN_STANDING, ATK_HUNTING_RIFLE,
+    ATK_HYPER_SPRAY_1, ATK_HYPER_SPRAY_2, ATK_KICKS, ATK_MARIA_CLEAVER_COMBO,
+    ATK_MARIA_CLEAVER_HEAVY, ATK_MARIA_CLEAVER_LIGHT, ATK_MARIA_REVOLVER_1, ATK_MARIA_REVOLVER_2,
+    ATK_PIPE_COMBO, ATK_PIPE_LUNGE, ATK_PIPE_OVERHEAD, ATK_PIPE_SWING, ATK_PLANK_COMBO,
+    ATK_PLANK_HEAVY, ATK_PLANK_LIGHT, ATK_SHOTGUN, ATK_STOMPS, SE_CHAINSAW_ATTACK,
+    SE_CHAINSAW_ATTACK_REV, SE_CHAINSAW_ENEMY_HIT, SE_CHAINSAW_IDLE_START, SE_CHAINSAW_WALL_HIT,
     SE_FIREARM_RELOAD, SE_GREAT_KNIFE_WALL_HIT, SE_HANDGUN_DRY_FIRE, SE_HANDGUN_SHOT,
     SE_HYPER_SPRAY_SHOT, SE_MELEE_SWISH, SE_PIPE_OR_FINISH, SE_PIPE_WALL_HIT, SE_PLANK_SWING,
     SE_PLANK_WALL_HIT, SE_RIFLE_DRY_FIRE, SE_RIFLE_SHOT, SE_SHOTGUN_DRY_FIRE, SE_SHOTGUN_SHOT,
-    SH2_ATTACK_LIST,
+    SE_STOMP_ENEMY_HIT, SH2_ATTACK_LIST,
 };
 pub use combo_gate::{request_next_attack_is_ok, resolve_combat_clip_timing};
 pub use controller::{
@@ -978,5 +979,88 @@ mod tests {
         assert_eq!(grapple_arena.player.mode, CombatMode::Dying);
         assert!(!grapple_arena.player.anim_ended);
         assert_eq!(grapple_arena.player.clip_length, 30.0);
+
+        // 6. `shBattleSetSoundDamage` (`SLUS_202.28` `0x001207c0`) enemy-hit impact SFX parity.
+        use crate::ai::creatures::EnemySpecies;
+        assert_eq!(
+            resolve_enemy_hit_sfx(
+                EnemySpecies::LyingFigure,
+                WeaponGrip::WoodenPlank,
+                false,
+                false,
+                0
+            ),
+            Some((0x2eef, 1.0))
+        );
+        assert_eq!(
+            resolve_enemy_hit_sfx(
+                EnemySpecies::LyingFigure,
+                WeaponGrip::WoodenPlank,
+                false,
+                false,
+                3
+            ),
+            Some((0x2ef2, 1.0))
+        );
+        assert_eq!(
+            resolve_enemy_hit_sfx(
+                EnemySpecies::LyingFigure,
+                WeaponGrip::WoodenPlank,
+                true,
+                false,
+                0
+            ),
+            Some((SE_STOMP_ENEMY_HIT, 0.8))
+        );
+        assert_eq!(
+            resolve_enemy_hit_sfx(
+                EnemySpecies::Mannequin,
+                WeaponGrip::Chainsaw,
+                false,
+                false,
+                0
+            ),
+            Some((SE_CHAINSAW_ENEMY_HIT, 0.8))
+        );
+        assert_eq!(
+            resolve_enemy_hit_sfx(
+                EnemySpecies::LyingFigure,
+                WeaponGrip::HyperSpray,
+                false,
+                false,
+                0
+            ),
+            None
+        );
+        assert_eq!(
+            resolve_enemy_hit_sfx(
+                EnemySpecies::PyramidHead,
+                WeaponGrip::SteelPipe,
+                false,
+                false,
+                0
+            ),
+            Some((0x3eef, 1.0))
+        );
+        assert_eq!(
+            resolve_enemy_hit_sfx(
+                EnemySpecies::PyramidHead,
+                WeaponGrip::WoodenPlank,
+                false,
+                false,
+                0
+            ),
+            Some((0x3ef0, 1.0))
+        );
+        assert_eq!(
+            resolve_enemy_hit_sfx(
+                EnemySpecies::LyingFigure,
+                WeaponGrip::WoodenPlank,
+                false,
+                true,
+                0
+            ),
+            None
+        );
     }
 }

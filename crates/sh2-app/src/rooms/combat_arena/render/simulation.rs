@@ -388,15 +388,30 @@ fn step_combat_arena_ticks(
         }
         drain_tick_combat_sfx(&mut state.combat_arena, &mut triggered_sfx);
 
-        // Dispatch `Effect2` hit splashes & dying blood pools (`enDyingExec` -> `enEfctBloodPool`)
+        // Dispatch `Effect2` hit splashes, `shBattleSetSoundDamage` (`0x001207c0`) impact SFX,
+        // and dying blood pools (`enDyingExec` -> `enEfctBloodPool`).
+        let is_stomp_mode = state.combat_arena.player.mode == sh2_core::combat::CombatMode::Stomp;
+        let active_weapon = state.combat_arena.player.weapon;
+        let hit_rand_seed = state.combat_arena.player.attack_sequence;
         for (idx, enemy) in state.combat_arena.ai.enemies.iter().enumerate() {
             if let Some(&(prev_hp, prev_dead)) = prev_enemy_states.get(idx) {
-                if enemy.controller.health() < prev_hp - 0.01 {
+                let damaged = enemy.controller.health() < prev_hp - 0.01;
+                let just_killed = !prev_dead && enemy.is_dead();
+                if damaged || (just_killed && is_stomp_mode) {
                     let hit_pos = enemy.position() + glam::Vec3::new(0.0, -700.0, 0.0);
                     let hit_dir = enemy.position() - state.combat_arena.player_position;
                     state.blood_system.post_hit_splash(hit_pos, hit_dir);
+                    if let Some((se_id, _vol)) = sh2_core::combat::resolve_enemy_hit_sfx(
+                        enemy.species(),
+                        active_weapon,
+                        is_stomp_mode,
+                        prev_dead,
+                        hit_rand_seed.wrapping_add(idx as u32),
+                    ) {
+                        triggered_sfx.push(se_id);
+                    }
                 }
-                if !prev_dead && enemy.is_dead() {
+                if just_killed {
                     state.blood_system.post_enemy_death_pool(enemy.position());
                 }
             }

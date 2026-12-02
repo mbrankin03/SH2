@@ -78,6 +78,9 @@ pub struct EventStepState {
     pub ev_prog_flag_set: bool,
     /// `ev_work_no` (`0x01126380`): Active `Event_List` index (`0..0x400`) or `Item_List` index (`>= 0x400`).
     pub ev_work_no: Option<usize>,
+    /// `ev_open_se` (`sh2pc.exe` `FUN_0048dd70:8609-8611`): Door-open sound effect ID stopped via
+    /// `SeStop` (`FUN_00515f10`) right before `ev_close_se` plays in step 3.
+    pub ev_open_se: i16,
     /// `ev_close_se` (`0x01126340`): Door-close sound effect ID played after a `Move` fade-in.
     pub ev_close_se: i16,
     /// `se_pos` (`0x01126350`): 3D world position for door open/close sound effects.
@@ -111,6 +114,7 @@ impl EventStepState {
             ev_cancel: false,
             ev_prog_flag_set: true,
             ev_work_no: None,
+            ev_open_se: 0,
             ev_close_se: 0,
             se_pos: [0.0, 0.0, 0.0],
             result_move_pos: [0.0, 0.0, 0.0],
@@ -192,6 +196,8 @@ pub struct EventEngineEffects {
     pub clear_message: bool,
     /// Non-positional 2D sound effects triggered via `SeCall`.
     pub sound_effects: Vec<u32>,
+    /// Sound effect IDs explicitly stopped via `SeStop` (`FUN_00515f10`, e.g. `door_se.open` on step 3).
+    pub stop_sound_effects: Vec<u32>,
     /// 3D positional sound effects triggered via `SeCallPos`.
     pub positional_sounds: Vec<EventPositionalSound>,
     /// Screen fade command (`ScreenEffectFadeStart(kind, 0.0)`), if any.

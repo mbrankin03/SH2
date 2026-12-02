@@ -675,8 +675,9 @@ fn cross_stage_move_and_move_plus_program_succeed_with_empty_destination_ev_list
         &mut flags,
         &mut inv,
     );
+    assert_eq!(fx3.stop_sound_effects, vec![19000]); // SeStop(door_se[1].open) per FUN_0048dd70:8609
     assert_eq!(fx3.positional_sounds.len(), 1);
-    assert_eq!(fx3.positional_sounds[0].se_id, 11001); // door_se[1].close
+    assert_eq!(fx3.positional_sounds[0].se_id, 19001); // retail sh2pc.exe door_se[1].close
     assert!((fx3.positional_sounds[0].pos[0] - 500.0).abs() < 1e-3);
     assert_eq!(fx3.active_prog_index, Some(4));
     assert_eq!(fx3.active_prog_completion_flag, 333);

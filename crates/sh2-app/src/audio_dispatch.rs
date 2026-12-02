@@ -235,12 +235,24 @@ pub(crate) fn dispatch_campaign_stage_audio(
     state: &mut AppState,
     effects: &sh2_core::campaign::CampaignEffects,
 ) {
-    // 1. Clear all previous stage/room ambient SEs on transition (`EvStageInit` / `EvRoomInit`).
+    // 1. Clear all previous stage/room managed ambient SEs on transition (`EvStageInit` / `EvRoomInit`).
+    //    Only stop managed `se_pool` 2D/3D slots and looping SEs — do NOT call
+    //    `stop_all_spatial_handles()`, so one-shot `door_se.open` SFX (`flags = 0`) survive fast
+    //    same-stage transitions until `EventExecMove` step 3 explicitly stops them (`FUN_0048dd70:8609`).
     if effects.stop_all_stage_ambient_se {
+        let mut ambient_ids = Vec::new();
+        for slot in state.se_pool.slots_2d.iter().flatten() {
+            ambient_ids.push(slot.se_id);
+        }
+        for ch in state.se_pool.channels_3d.iter().flatten() {
+            ambient_ids.push(ch.se_id);
+        }
         state.se_pool.reset();
         if let Some(ref mut bank) = state.audio_bank {
             bank.stop_all_looping_se();
-            bank.stop_all_spatial_handles();
+            for se_id in ambient_ids {
+                bank.stop_spatial_se(se_id);
+            }
         }
     }
 
@@ -328,11 +340,13 @@ pub(crate) fn dispatch_campaign_stage_audio(
         for ps in &effects.positional_sounds {
             if ps.se_id != 0 {
                 let pos = glam::Vec3::from_array(ps.pos);
+                // Retail `sh2pc.exe` `EventExecDoor` (`FUN_0048bd10`) & `EventExecMove` (`FUN_0048dd70`)
+                // invoke `SeCallPos` (`FUN_00516e90`) with `flags = 0` (one-shot 2D positional).
                 state.se_pool.call_pos(
                     ps.volume,
                     u32::from(ps.se_id as u16),
                     Some(pos),
-                    sh2_audio::SE_FLAG_PRIO_1,
+                    0,
                     &se_listener,
                     &mut pool_actions,
                 );

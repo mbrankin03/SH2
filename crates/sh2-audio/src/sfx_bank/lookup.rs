@@ -112,3 +112,43 @@ pub const SE_ID_TO_VOICE_AFS_INDEX: [(u16, u8); 32] = [
     (0x427C, 43),
     (0x3E80, 44),
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_sh2_222_every_retail_door_se_id_resolves_in_sddata_or_voice_afs() {
+        let mut unique_ids = std::collections::BTreeSet::new();
+        for (idx, entry) in sh2_core::types::DOOR_SE_TABLE.iter().enumerate() {
+            for (field, raw_id) in [
+                ("open", entry.open),
+                ("close", entry.close),
+                ("lock", entry.lock),
+                ("unlock", entry.unlock),
+                ("broken", entry.broken),
+            ] {
+                if raw_id == 0 {
+                    continue;
+                }
+                let se_id = u32::from(raw_id as u16);
+                unique_ids.insert(se_id);
+                let resolved = resolve_se_id_to_sddata_index(se_id).is_some()
+                    || resolve_se_id_to_voice_afs_index(se_id).is_some();
+                assert!(
+                    resolved,
+                    "DOOR_SE_TABLE[{idx}].{field} ({se_id} / 0x{se_id:04X}) failed to resolve in sddata/voice.afs"
+                );
+            }
+        }
+        assert_eq!(unique_ids.len(), 48);
+    }
+
+    #[test]
+    fn test_sh2_222_james_tired_breath_se_resolves_to_sddata_123() {
+        assert_eq!(
+            resolve_se_id_to_sddata_index(sh2_core::simulation::SE_JAMES_TIRED_BREATH),
+            Some(123)
+        );
+    }
+}

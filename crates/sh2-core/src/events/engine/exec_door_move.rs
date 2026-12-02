@@ -119,6 +119,14 @@ pub fn is_connected_stage_pair(stage_a: u8, stage_b: u8) -> bool {
 /// `EventExecMode::Program` for `MovePlusProgram` (`rslt == 5`) using the latched program metadata
 /// without requiring the old stage's `ev_list`.
 pub fn event_exec_move_step3(state: &mut EventStepState, effects: &mut EventEngineEffects) -> bool {
+    // Retail `sh2pc.exe` `FUN_0048dd70` (`0x0048df82`, `sh2pc_00480000.c:8609-8615`):
+    // stop `door_se.open` (`FUN_00515f10`) before playing `door_se.close` (`FUN_00516e90`).
+    if state.ev_open_se != 0 {
+        effects
+            .stop_sound_effects
+            .push(u32::from(state.ev_open_se as u16));
+        state.ev_open_se = 0;
+    }
     if state.ev_close_se != 0 {
         effects.positional_sounds.push(EventPositionalSound {
             se_id: state.ev_close_se,
@@ -189,6 +197,7 @@ pub fn event_exec_move(
                     channel: 0,
                 });
             }
+            state.ev_open_se = door_se.open;
             state.ev_close_se = door_se.close;
 
             // Destination-side door close sound position

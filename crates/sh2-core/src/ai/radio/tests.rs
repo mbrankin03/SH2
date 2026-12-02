@@ -313,3 +313,69 @@ fn test_sh2pc_retail_radio_tables_threat_gating_and_geometric_decay() {
     );
     assert!(out_three.track_volumes[3] > 0.5);
 }
+
+#[test]
+fn test_sh2_222_stage5_radio_modes_world_source_and_forced_first_enemy() {
+    use crate::events::{
+        EventFlags, STG5_FLAG_FIRST_BATTLE_STARTED, STG5_FLAG_FIRST_SCU_DEFEATED,
+        STG5_FLAG_TUNNEL_EXIT_DONE,
+    };
+
+    let mut flags = EventFlags::new();
+    // 1. Before first battle in Stage 5 -> WorldSource at exact sh2pc.exe 0x0059e0cf coordinates.
+    assert_eq!(
+        resolve_stage_radio_mode(5, |id| flags.get(id)),
+        RadioMode::WorldSource {
+            position: STG5_TUNNEL_RADIO_POS_MM,
+        }
+    );
+    // 2. During first battle (flag 40 set, flag 41 clear) -> ForcedFirstEnemy (`0x0059d9b0`).
+    flags.set(STG5_FLAG_FIRST_BATTLE_STARTED, true);
+    assert_eq!(
+        resolve_stage_radio_mode(5, |id| flags.get(id)),
+        RadioMode::ForcedFirstEnemy
+    );
+    // 3. After defeating first Lying Figure (flag 41 set) -> Normal (`0x0059dabc`).
+    flags.set(STG5_FLAG_FIRST_SCU_DEFEATED, true);
+    assert_eq!(
+        resolve_stage_radio_mode(5, |id| flags.get(id)),
+        RadioMode::Normal
+    );
+    // 4. After tunnel exit (flag 43 set) or in other stages -> Normal.
+    flags.set(STG5_FLAG_TUNNEL_EXIT_DONE, true);
+    assert_eq!(
+        resolve_stage_radio_mode(5, |id| flags.get(id)),
+        RadioMode::Normal
+    );
+    assert_eq!(resolve_stage_radio_mode(4, |_| false), RadioMode::Normal);
+
+    // Retail Mode 1 (`WorldSource`) plays tracks 0..2 at full attenuation near the tunnel radio.
+    let mut radio = RadioNoiseEvaluator {
+        mode: RadioMode::WorldSource {
+            position: STG5_TUNNEL_RADIO_POS_MM,
+        },
+        ..Default::default()
+    };
+    let near_radio = Vec3::from_array(STG5_TUNNEL_RADIO_POS_MM);
+    let out_m1 =
+        radio.evaluate_enemies_retail_pc(true, near_radio, near_radio, Mat4::IDENTITY, &[], 3.0);
+    assert!(out_m1.is_active);
+    assert!(out_m1.driver_volumes[0] > 90);
+    assert!(out_m1.driver_volumes[1] > 90);
+    assert_eq!(out_m1.driver_volumes[2], 0);
+    assert_eq!(out_m1.driver_volumes[3], 0);
+
+    // Retail Mode 2 (`ForcedFirstEnemy`) ramps tracks 0..2 to 0.4 (`50/127`).
+    let mut radio_m2 = RadioNoiseEvaluator {
+        mode: RadioMode::ForcedFirstEnemy,
+        ..Default::default()
+    };
+    let out_m2 =
+        radio_m2.evaluate_enemies_retail_pc(true, Vec3::ZERO, Vec3::ZERO, Mat4::IDENTITY, &[], 3.0);
+    assert!(out_m2.is_active);
+    assert!((out_m2.track_volumes[0] - SH2PC_RADIO_MODE2_TARGET_VOL).abs() < 1e-5);
+    assert!((out_m2.track_volumes[1] - SH2PC_RADIO_MODE2_TARGET_VOL).abs() < 1e-5);
+    assert_eq!(out_m2.driver_volumes[2], 0);
+    assert_eq!(out_m2.driver_volumes[3], 0);
+    assert_eq!(out_m2.driver_pans[0], 64);
+}

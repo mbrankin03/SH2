@@ -110,8 +110,12 @@ fn ps2_event_struct_sizes_and_bitfields_match_rosetta_stone() {
     assert_eq!(EventShapeKind::Triangle.byte_len(), 18);
     assert_eq!(EventShapeKind::Quad.byte_len(), 22);
 
-    assert_eq!(DOOR_SE_TABLE[1].open, 11000);
-    assert_eq!(DOOR_SE_TABLE[1].lock, 11002);
+    assert_eq!(DOOR_SE_TABLE.len(), 25);
+    assert_eq!(DOOR_SE_TABLE[1].open, 19000);
+    assert_eq!(DOOR_SE_TABLE[1].lock, 19003);
+    assert_eq!(DOOR_SE_TABLE[9].open, 11062);
+    assert_eq!(DOOR_SE_TABLE[14].open, 16500);
+    assert_eq!(DOOR_SE_TABLE[16].open, 10052);
     assert_eq!(ITEM_KIND_TABLE[0].item_id, 0);
     assert_eq!(ITEM_KIND_TABLE[1].item_id, 5);
     assert_eq!(ITEM_KIND_TABLE[1].chr_id, 0x0703);

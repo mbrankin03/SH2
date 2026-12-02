@@ -82,11 +82,51 @@ fn sync_pocket_radio_inputs(state: &mut AppState, is_paused: bool) {
     let wvs_matrix = state.sim_core.active_ps2_wvs_matrix(1.0);
     let ducking_state = resolve_radio_ducking_state(state, is_paused);
     let radio_volume = state.ingame_menus.inventory.radio_volume;
+
+    // Resolve Stage 5 `WorldSource` (`0x0059e0c5`) & `ForcedFirstEnemy` (`0x0059d9b0`) radio modes.
+    let radio_mode = if state.campaign_orchestrator.is_some() {
+        sh2_core::ai::radio::resolve_stage_radio_mode(state.sim_core.scenario.current_stage, |id| {
+            state.sim_core.scenario.has_flag(id as u32)
+        })
+    } else {
+        sh2_core::ai::radio::RadioMode::Normal
+    };
+    state.combat_arena.ai.radio_evaluator.mode = radio_mode;
+
+    // Retail `sh2pc.exe` `RadioNoise` (`FUN_0048c710` `sh2pc_00480000.c:7703-7717`):
+    // Mute radio outside active gameplay and during DramaDemo / DoorTransition / FMV / Save / Loading.
+    let in_muted_phase = state
+        .drama_demo_session
+        .as_ref()
+        .is_some_and(|s| s.player.step != sh2_core::cutscene::DramaDemoStep::Finished)
+        || matches!(
+            state.campaign_orchestrator.as_ref().map(|o| &o.phase),
+            Some(
+                sh2_core::campaign::CampaignPhase::Prologue { .. }
+                    | sh2_core::campaign::CampaignPhase::RoomLoading { .. }
+                    | sh2_core::campaign::CampaignPhase::DramaDemo { .. }
+                    | sh2_core::campaign::CampaignPhase::DoorTransition { .. }
+                    | sh2_core::campaign::CampaignPhase::FmvPlayback { .. }
+                    | sh2_core::campaign::CampaignPhase::OverlayMenu(
+                        sh2_core::campaign::OverlayMenuKind::Save
+                    )
+                    | sh2_core::campaign::CampaignPhase::GameOver
+                    | sh2_core::campaign::CampaignPhase::EndingCredits { .. }
+            )
+        );
+
     let radio_active_room = state.active_test_room == TestRoomKind::CombatArena
         || state.campaign_orchestrator.is_some();
-    let radio_enabled = radio_active_room
-        && (state.active_test_room == TestRoomKind::CombatArena
-            || state.sim_core.scenario.radio_on);
+    // Mode 1 (`WorldSource`) and Mode 2 (`ForcedFirstEnemy`) play before James owns the Pocket Radio
+    // (`FUN_0048c710:7705-7706`: `DAT_01f7a7e0 & 0x80000` is only required when `radio_mode == 0`).
+    let radio_allowed_by_mode = match radio_mode {
+        sh2_core::ai::radio::RadioMode::Normal => {
+            state.active_test_room == TestRoomKind::CombatArena || state.sim_core.scenario.radio_on
+        }
+        sh2_core::ai::radio::RadioMode::WorldSource { .. }
+        | sh2_core::ai::radio::RadioMode::ForcedFirstEnemy => true,
+    };
+    let radio_enabled = radio_active_room && !in_muted_phase && radio_allowed_by_mode;
     state.combat_arena.radio_enabled = radio_enabled;
     state
         .combat_arena
@@ -175,6 +215,20 @@ fn update_listener_acoustics_and_footsteps(state: &mut AppState) {
             state
                 .dust_system
                 .spawn_raise_dust(spawn_pos, impact_vel, p_pos.y);
+        }
+    }
+    if state.sim_core.tired_breath_triggered_since_last_poll {
+        state.sim_core.tired_breath_triggered_since_last_poll = false;
+        if !state.active_maria {
+            if let (Some(eng), Some(bank)) =
+                (state.audio_engine.as_mut(), state.audio_bank.as_ref())
+            {
+                let _ = bank.play_se_id(
+                    eng,
+                    sh2_core::simulation::SE_JAMES_TIRED_BREATH,
+                    sh2_core::simulation::JAMES_TIRED_BREATH_VOLUME,
+                );
+            }
         }
     }
 }

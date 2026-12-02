@@ -54,7 +54,7 @@ pub use stage_loader::{
 };
 pub use stage_props::{
     evaluate_stage_model_props, evaluate_stage_model_props_into, model_list_entry_visible,
-    stage_prop_mdl_rel_path, CampaignStagePropSpawn,
+    prop_uses_world_screen_ry_pi, stage_prop_mdl_rel_path, CampaignStagePropSpawn,
 };
 pub use state::{
     CampaignPhase, ConnectStep, FadeDirection, FmvExitState, OverlayMenuKind, RoomLoadTarget,

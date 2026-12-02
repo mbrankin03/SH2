@@ -326,6 +326,18 @@ fn offscreen_footprint_orientation_and_chirality_visual() {
 
     // 2. Walking +X (yaw = +PI/2): screen-right = +X (toes), screen-top = +Z (left foot), screen-bottom = -Z (right foot).
     let rgba_yaw90 = render_pair(std::f32::consts::FRAC_PI_2);
+    let top_half_yaw90 = count_rect(&rgba_yaw90, 0, 0, 320, 160);
+    let bottom_half_yaw90 = count_rect(&rgba_yaw90, 0, 160, 320, 320);
+    assert!(
+        top_half_yaw90 > 200 && bottom_half_yaw90 > 200,
+        "Expected left ({top_half_yaw90}) and right ({bottom_half_yaw90}) yaw=90 footprints on opposite sides of center"
+    );
+    let right_toes_yaw90 = count_rect(&rgba_yaw90, 185, 160, 270, 300);
+    let right_heel_yaw90 = count_rect(&rgba_yaw90, 100, 160, 180, 300);
+    assert!(
+        right_toes_yaw90 > right_heel_yaw90,
+        "yaw=90 toes (+X, right band: {right_toes_yaw90}) must have wider/denser pixels than heel (-X: {right_heel_yaw90})"
+    );
 
     if let Ok(out_dir) = std::env::var("SH2_PREVIEW_OUT") {
         let dir = PathBuf::from(out_dir);

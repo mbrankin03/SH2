@@ -243,6 +243,25 @@ pub const fn stage_prop_mdl_rel_path(chara_kind: u16) -> Option<&'static str> {
     }
 }
 
+/// Returns `true` iff `chara_kind` routes through `shCharacterWorldScreenObjectSetNew`
+/// (`SLUS_202.28` `0x00103450` / `sh2pc.exe` `FUN_00554ac0` `0x00554ac0`), which invokes
+/// `getRmat` (`0x00103350` / `FUN_00554a60` `0x00554a60`) to bake model-local `Ry(π)` into
+/// every bone (`0x03xx`, `0x05xx`, `0x07xx`, and `0x04xx` except `{0x0421, 0x0443, 0x0444, 0x0460}`).
+///
+/// Matches `SLUS_202.28` `shCharacterSetHandler` (`0x0011dca0`, `Chacter/m3_sc.c:813-834`)
+/// and `sh2pc.exe` `FUN_005380a0` (`0x005380a0`, `sh2pc_00530000.c:4187-4216`):
+/// - `0x0421` (`b_nik.mdl`) -> `ObjectNIKFunction` (`0x00221c50` / `FUN_005556a0`)
+/// - `0x0443` / `0x0444` / `0x0460` -> `RObjectFunction` (`0x001042f0` / `FUN_0053be40`)
+/// - `0x06xx` -> `ItemScreenItemFunction` (`0x00102fd0` / `FUN_00554bd0`)
+#[must_use]
+pub const fn prop_uses_world_screen_ry_pi(chara_kind: u16) -> bool {
+    match chara_kind >> 8 {
+        3 | 5 | 7 => true,
+        4 => !matches!(chara_kind, 0x0421 | 0x0443 | 0x0444 | 0x0460),
+        _ => false,
+    }
+}
+
 /// Evaluates the 1:1 PS2/PC flag visibility predicate for a single [`ModelListEntry`].
 ///
 /// Exact port of `SLUS_202.28` `ConnectCharaWorkAdminOut` (`0x001cb2e8..0x001cb310`,
@@ -371,6 +390,29 @@ mod tests {
                     "Stage {stage_id} Model_List kind {kind:#06x} missing from sh2pc.exe 0x0088a910 table"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn prop_uses_world_screen_ry_pi_matches_sh_character_set_handler_exclusions() {
+        // Categories routed through shCharacterWorldScreenObjectSetNew (0x00103450 / FUN_00554ac0).
+        for included in [
+            0x0300, 0x030e, 0x0405, 0x0431, 0x0525, 0x055d, 0x0722, 0x0746,
+        ] {
+            assert!(
+                prop_uses_world_screen_ry_pi(included),
+                "kind {included:#06x} should apply Ry(PI)"
+            );
+        }
+
+        // Explicitly excluded kinds/categories in m3_sc.c:813-834 & FUN_005380a0.
+        for excluded in [
+            0x0421, 0x0443, 0x0444, 0x0460, 0x0600, 0x0605, 0x0100, 0x0200, 0x0802,
+        ] {
+            assert!(
+                !prop_uses_world_screen_ry_pi(excluded),
+                "kind {excluded:#06x} must NOT apply Ry(PI)"
+            );
         }
     }
 }

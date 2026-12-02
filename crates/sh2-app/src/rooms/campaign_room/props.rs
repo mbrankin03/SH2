@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use crate::assets::{
     load_character_asset, CharacterAsset, CharacterTextureSource, PreparedCharacterTextureSlot,
 };
-use sh2_core::campaign::CampaignStagePropSpawn;
+use sh2_core::campaign::{prop_uses_world_screen_ry_pi, CampaignStagePropSpawn};
 use sh2_core::config::WorldTextureQuality;
 use sh2_renderer::RenderContext;
 
@@ -196,7 +196,7 @@ impl CampaignStagePropCache {
                 continue;
             };
             let bone_count = shared.model.bone_count.max(1);
-            let world_mat = build_prop_world_matrix(prop.position_mm, prop.rotation_rad);
+            let world_mat = build_prop_world_matrix(prop.kind, prop.position_mm, prop.rotation_rad);
             inst.skin_scratch.clear();
             inst.skin_scratch.resize(bone_count, world_mat);
         }
@@ -221,22 +221,30 @@ impl CampaignStagePropCache {
     }
 }
 
-/// Builds the row-major 4x4 world matrix `T(pos) * Rx(rx) * Ry(ry) * Rz(rz) * Ry(PI)` for static
-/// `Model_List` props (`0x03xx`/`0x04xx`/`0x05xx`/`0x07xx`).
+/// Builds the row-major 4x4 world matrix `T(pos) * Rx(rx) * Ry(ry) * Rz(rz) [* Ry(PI)]` for
+/// campaign `Model_List` props, gating `Ry(PI)` via [`prop_uses_world_screen_ry_pi`].
 ///
-/// Matches PS2 `SLUS_202.28` `Chacter/m3_sc.c:813-834` routing `StayObjectFunction` (`0x00102eb0`),
-/// `ObjectFunction` (`0x00103f50`), and `WorldScreenItemFunction` (`0x001030c0`) through
-/// `shCharacterWorldScreenObjectSetNew` (`0x00103450`, `Chacter/item_screen_obj.c:218-277` /
-/// `sh2pc.exe` `FUN_00554ac0` `0x00554ac0`), which invokes `getRmat` (`0x00103350` / `sh2pc.exe`
-/// `FUN_00554a60` `0x00554a60`, loading `[0.0, 3.1415927 (0x40490fdb), 0.0]` from
-/// `0x002a7b50..0x002a7b58`) to bake `Ry(PI)` into every bone before world `T(pos) * R(rot)`
-/// (`SCSetRot` `0x0011d400` + `UpdateMatrix` `0x0011d200` / `sh2pc.exe` `FUN_00537a10` `0x00537a10` +
-/// `FUN_005374e0` `0x005374e0`). Since vertices are in bind-pose space, `(M_world * Ry(PI) * M_init)
-/// * M_init^{-1}` reduces to `T(pos) * R(rot) * Ry(PI)`.
+/// Matches PS2 `SLUS_202.28` `Chacter/m3_sc.c:813-834` (`shCharacterSetHandler` `0x0011dca0`) &
+/// `sh2pc.exe` `FUN_005380a0` (`0x005380a0`), which route `0x03xx`/`0x05xx` (`StayObjectFunction`
+/// `0x00102eb0`), `0x07xx` (`WorldScreenItemFunction` `0x001030c0`), and `0x04xx` excluding
+/// `{0x0421, 0x0443, 0x0444, 0x0460}` (`ObjectFunction` `0x00103f50`) through
+/// `shCharacterWorldScreenObjectSetNew` (`0x00103450` / `sh2pc.exe` `FUN_00554ac0` `0x00554ac0`),
+/// invoking `getRmat` (`0x00103350` / `FUN_00554a60` `0x00554a60`, loading `[0.0, 3.1415927
+/// (0x40490fdb), 0.0]` from `0x002a7b50..0x002a7b58`) to bake `Ry(PI)` into every bone before
+/// world `T(pos) * R(rot)` (`SCSetRot` `0x0011d400` + `UpdateMatrix` `0x0011d200` / `sh2pc.exe`
+/// `FUN_00537a10` `0x00537a10` + `FUN_005374e0` `0x005374e0`). Excluded kinds (`0x0421`
+/// `ObjectNIKFunction` `0x00221c50`, `0x0443`/`0x0444`/`0x0460` `RObjectFunction` `0x001042f0`,
+/// `0x06xx` `ItemScreenItemFunction` `0x00102fd0`) receive `T(pos) * R(rot)` without `Ry(PI)`.
 #[must_use]
-pub(crate) fn build_prop_world_matrix(pos_mm: [f32; 3], rot_rad: [f32; 3]) -> [[f32; 4]; 4] {
-    let rot = glam::Mat4::from_euler(glam::EulerRot::XYZ, rot_rad[0], rot_rad[1], rot_rad[2])
-        * glam::Mat4::from_rotation_y(std::f32::consts::PI);
+pub(crate) fn build_prop_world_matrix(
+    kind: u16,
+    pos_mm: [f32; 3],
+    rot_rad: [f32; 3],
+) -> [[f32; 4]; 4] {
+    let mut rot = glam::Mat4::from_euler(glam::EulerRot::XYZ, rot_rad[0], rot_rad[1], rot_rad[2]);
+    if prop_uses_world_screen_ry_pi(kind) {
+        rot *= glam::Mat4::from_rotation_y(std::f32::consts::PI);
+    }
     let m = glam::Mat4::from_translation(glam::Vec3::from_array(pos_mm)) * rot;
     let c = m.to_cols_array_2d();
     // Convert column-major `glam::Mat4` to row-major `[[f32; 4]; 4]` expected by `GpuSkeletalMesh`.
@@ -264,7 +272,7 @@ mod tests {
     fn build_prop_world_matrix_identity_rot_bakes_model_local_ry_pi() {
         // Matches cb54 tunnel corpse (0x0525 b_dha.mdl) with zero ModelListEntry::rot.
         let pos = [47_681.957, 0.0, 50_945.906];
-        let m = build_prop_world_matrix(pos, [0.0, 0.0, 0.0]);
+        let m = build_prop_world_matrix(0x0525, pos, [0.0, 0.0, 0.0]);
 
         let origin = transform_point(&m, [0.0, 0.0, 0.0]);
         assert!((origin - glam::Vec3::from_array(pos)).length() < 1e-3);
@@ -284,7 +292,7 @@ mod tests {
     fn build_prop_world_matrix_applies_ry_pi_in_model_local_space_before_world_rot() {
         let pos = [-34_398.34, -0.068_545, 38_713.68];
         let rot_rad = [0.35, -0.7, 0.25];
-        let m = build_prop_world_matrix(pos, rot_rad);
+        let m = build_prop_world_matrix(0x030e, pos, rot_rad);
 
         let r_world =
             glam::Mat4::from_euler(glam::EulerRot::XYZ, rot_rad[0], rot_rad[1], rot_rad[2]);
@@ -312,5 +320,19 @@ mod tests {
         assert!(
             (expected.transform_point3(probe) - wrong_order.transform_point3(probe)).length() > 1.0
         );
+    }
+
+    #[test]
+    fn build_prop_world_matrix_omits_ry_pi_for_excluded_handler_kinds() {
+        let pos = [100.0, 200.0, 300.0];
+        for excluded_kind in [0x0421, 0x0443, 0x0444, 0x0460, 0x0601] {
+            let m = build_prop_world_matrix(excluded_kind, pos, [0.0, 0.0, 0.0]);
+            let origin = transform_point(&m, [0.0, 0.0, 0.0]);
+            let plus_z = transform_point(&m, [0.0, 0.0, 100.0]) - origin;
+            assert!(
+                (plus_z - glam::Vec3::new(0.0, 0.0, 100.0)).length() < 1e-4,
+                "excluded kind {excluded_kind:#06x} must preserve +Z without Ry(PI)"
+            );
+        }
     }
 }

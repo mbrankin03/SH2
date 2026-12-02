@@ -210,7 +210,8 @@ fn test_sh2_221_layer4_cb54_and_cb18_corpse_orientation_offscreen_png() {
 
     // Verify matrix helper emits valid finite values for both corpse spawns.
     let dhv_prop = props.iter().find(|p| p.kind == 0x030e).expect("dhv prop");
-    let dhv_mat = build_prop_world_matrix(dhv_prop.position_mm, dhv_prop.rotation_rad);
+    let dhv_mat =
+        build_prop_world_matrix(dhv_prop.kind, dhv_prop.position_mm, dhv_prop.rotation_rad);
     assert!(dhv_mat.iter().flatten().all(|v| v.is_finite()));
 
     if let Ok(out_dir) = std::env::var("SH2_PREVIEW_OUT") {

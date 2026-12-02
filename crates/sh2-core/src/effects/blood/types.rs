@@ -68,7 +68,7 @@ pub struct ImpactDescriptor {
     pub position_mm: Vec3,
     pub velocity_mm_s: Vec3,
     pub yaw_rad: f32,
-    /// Sub-mode (`0` = mist/right foot, `1` = falling drop/left foot).
+    /// Sub-mode (`0` = mist/left foot, `1` = falling drop/right foot).
     pub mode: u8,
 }
 

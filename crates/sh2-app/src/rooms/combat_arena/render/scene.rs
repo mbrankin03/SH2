@@ -154,6 +154,26 @@ pub(super) fn submit_scene_draw(
                     }
                 }
             }
+            // Camera-only `.dds` cutscenes with zero `.dds` actors (e.g. Stage 5 `cb05`
+            // `machi.dds` `demo_no == 42`, `sh2pc.exe` `0x0059d4b8`: spawns transient Lying Figure
+            // `0x0200` `sub_type = 0x11` via `CharaWorkCreate`) render live gameplay enemies under
+            // the cutscene camera so the silhouette visibly walks into the fog (`SH2-227`).
+            if session.player.actors.is_empty() {
+                for skinned in skinned_enemies {
+                    if let Some(ea) = state
+                        .enemy_asset_for_species(skinned.species, false)
+                        .or_else(|| state.enemy_asset(skinned.enemy_id))
+                    {
+                        if !skinned.skin_matrices.is_empty() {
+                            cutscene_draw.push((
+                                &ea.gpu_mesh,
+                                skinned.skin_matrices.as_slice(),
+                                Some(ea.texture_bind_groups.as_slice()),
+                            ));
+                        }
+                    }
+                }
+            }
         }
     } else {
         gameplay_draw.reserve(

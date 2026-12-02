@@ -90,7 +90,7 @@ pub(super) fn tick_and_render_combat_arena_3d(
     //    sees Frame N's exact `POST_FLAG_FILTER_RETAIN` / `motion_blur_strength` state (`SH2-225`).
     super::camera_wiring::update_camera_uniforms(state, alpha, cutscene_camera_override);
     super::camera_wiring::update_spotlight_uniforms(state, alpha);
-    update_atmosphere_fog_uniforms(state, alpha);
+    update_atmosphere_fog_uniforms(state, alpha, dt);
     let grain_intensity = (state
         .menu_ctrl
         .options_menu

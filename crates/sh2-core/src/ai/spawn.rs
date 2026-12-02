@@ -71,6 +71,8 @@ impl AiSubsystem {
     pub fn clear_enemies(&mut self) {
         self.enemies.clear();
         self.tribe_bus.clear();
+        self.spawned_manifest_indices.clear();
+        self.spray_emitter.clear();
     }
 
     /// Spawn an enemy into the active world with authentic `enSetHP` (`0x001420c0`) stage scaling.
@@ -270,10 +272,34 @@ impl AiSubsystem {
     ) {
         self.clear_enemies();
         self.difficulty = difficulty;
-        for spawn in spawns {
+        let _ = self.sync_manifest_spawns_with_flags(spawns, difficulty, stage_id, flags);
+    }
+
+    /// Incrementally spawns any manifest enemies whose `Enemy_List::condition` flags have become
+    /// satisfied since the room/stage was loaded (`SLUS_202.28` `ConnectCharaWorkAdminOut`
+    /// `0x001cafe0` / `sh2pc.exe` `0x0059dbf3..0x0059dc02`, e.g. Stage 5 `flag(43)` unlocking the
+    /// 57 daytime Town East street enemies after exiting the Vachss Rd tunnel).
+    ///
+    /// Already-spawned or intentionally skipped manifest indices are tracked in
+    /// `spawned_manifest_indices` so defeated enemies never respawn and live enemies are never
+    /// duplicated. Returns the unique [`EnemySpecies`] newly spawned on this call so the caller
+    /// can preload their GPU assets.
+    pub fn sync_manifest_spawns_with_flags(
+        &mut self,
+        spawns: &[crate::campaign::CampaignEnemySpawn],
+        difficulty: DifficultyLevel,
+        stage_id: u16,
+        flags: &crate::events::EventFlags,
+    ) -> Vec<EnemySpecies> {
+        let mut newly_spawned_species = Vec::new();
+        for (manifest_idx, spawn) in spawns.iter().enumerate() {
+            if self.spawned_manifest_indices.contains(&manifest_idx) {
+                continue;
+            }
             if !Self::enemy_entry_condition_met(spawn.condition, difficulty, flags) {
                 continue;
             }
+            self.spawned_manifest_indices.insert(manifest_idx);
             // Stage 5 (`stg_town_east.c`) First Lying Figure (`id == 4`, `sub_type == 0x0f`):
             // - After `flag(41)` (defeated), do not respawn.
             // - After `flag(40)` (`ev_prog[5]` completed) and before `flag(41)`, spawn the hostile
@@ -294,6 +320,9 @@ impl AiSubsystem {
                         yaw_rad: crate::events::STG5_FIRST_SCU_SPAWN_YAW,
                         sub_type: crate::events::STG5_FIRST_SCU_SUBTYPE,
                     });
+                    if !newly_spawned_species.contains(&EnemySpecies::LyingFigure) {
+                        newly_spawned_species.push(EnemySpecies::LyingFigure);
+                    }
                     continue;
                 }
             }
@@ -305,8 +334,12 @@ impl AiSubsystem {
                 let pos = Vec3::from_array(spawn.position_mm);
                 let id = u32::try_from(spawn.id.max(0)).unwrap_or(0);
                 self.spawn_enemy_with_variant(species, id, pos, yaw, variant);
+                if !newly_spawned_species.contains(&species) {
+                    newly_spawned_species.push(species);
+                }
             }
         }
+        newly_spawned_species
     }
 
     /// Populate enemies from a [`crate::campaign::RoomLoadManifest`] `enemy_spawns` list

@@ -103,6 +103,26 @@ pub(super) fn build_cutscene_actors(
                 || clean_actor.eq_ignore_ascii_case("i_letter_pos"))
         {
             226u16
+        } else if info.dds_path.ends_with("saisho_c.dds")
+            && (clean_actor.eq_ignore_ascii_case("hhh_jms_pos")
+                || clean_actor.eq_ignore_ascii_case("i_kakuzai_pos")
+                || clean_actor.eq_ignore_ascii_case("scu_pos"))
+        {
+            // In `data/demo/saisho/` (`sh2pc.exe` `0x0059e03e..0x0059e07f`), `hhh_jms.anm`,
+            // `hhh_jms.cls`, `i_kakuzai.anm`, and `scu.anm` concatenate `saisho.dds` (1434 frames)
+            // followed by `saisho_c.dds` (343 frames).
+            1434u16
+        } else if info.dds_path.ends_with("saisho_d.dds") {
+            // In `data/demo/saisho/`, `hhh_jms.anm` + `hhh_jms.cls` concatenate `saisho` (1434) +
+            // `saisho_c` (343) + `saisho_d` (1102), while `i_radio.anm` is absent from `saisho_c`
+            // and concatenates `saisho` (1434) + `saisho_d` (1102).
+            if clean_actor.eq_ignore_ascii_case("hhh_jms_pos") {
+                1777u16
+            } else if clean_actor.eq_ignore_ascii_case("i_radio_pos") {
+                1434u16
+            } else {
+                0u16
+            }
         } else if info.dds_path.contains("/sankaku1/")
             && clean_actor.eq_ignore_ascii_case("mkn_2_pos")
         {

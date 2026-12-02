@@ -280,6 +280,25 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
         );
     }
 
+    // Upload authentic retail `data/pic/effect/poison.tex` (`enEfctSetPoisonTex` `0x0014f400`)
+    // to the Lying Figure acid-spit / Hyper Spray billboard mist pipeline (`SH2-220`).
+    if let Ok(poison_tex) = tex_loader.load_texture_for_quality(
+        "pic/effect/poison.tex",
+        startup_prefer_sh2ee,
+        startup_apply_4k,
+    ) {
+        render_ctx.upload_spray_mist_texture(
+            &poison_tex.rgba,
+            poison_tex.width as u32,
+            poison_tex.height as u32,
+        );
+        tracing::info!(
+            "Uploaded poison.tex ({}x{}) to SprayMistPipeline.",
+            poison_tex.width,
+            poison_tex.height
+        );
+    }
+
     // Upload authentic retail `data/pic/effect/glas03.tbn2` (`512x512`) to Billboard FX Glass slot (`SH2-119`)
     if let Ok(glas_tex) = tex_loader.load_texture_for_quality(
         "pic/effect/glas03.tbn2",
@@ -848,6 +867,7 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
         campaign_messages: Default::default(),
         campaign_npcs: crate::rooms::campaign_room::npcs::CampaignNpcAssetCache::new(),
         campaign_stage_props: crate::rooms::campaign_room::props::CampaignStagePropCache::new(),
+        campaign_pickups: crate::rooms::campaign_room::pickups::CampaignPickupCache::new(),
         fog_uniforms,
         fog_particles: sh2_core::fog::FogParticleVolume::new(
             sh2_core::fog::PS2_DEFAULT_FOG_PARTICLE_COUNT,

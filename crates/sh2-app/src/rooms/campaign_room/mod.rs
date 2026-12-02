@@ -7,6 +7,7 @@ pub(crate) mod cutaway;
 pub(crate) mod loader;
 pub(crate) mod messages;
 pub(crate) mod npcs;
+pub(crate) mod pickups;
 pub(crate) mod props;
 #[cfg(test)]
 mod tests;
@@ -194,6 +195,7 @@ impl CampaignRoomController {
         state.campaign_messages.reset();
         state.campaign_npcs.clear();
         state.campaign_stage_props.clear();
+        state.campaign_pickups.clear();
         state
             .sim_core
             .scenario
@@ -337,6 +339,28 @@ impl CampaignRoomController {
             &effects.active_stage_props,
             active_tex_quality,
         );
+        performed_sync_load |= state.campaign_pickups.sync_active_pickups(
+            &state.render_ctx,
+            &effects.active_room_pickups,
+            active_tex_quality,
+        );
+
+        // Re-evaluate flag-gated manifest enemy spawns mid-stage (`ConnectCharaWorkAdminOut`
+        // `0x001cafe0` / `sh2pc.exe` `0x0059dbf3..0x0059dc02`, e.g. Stage 5 `flag(43)` unlocking
+        // the 57 daytime Town East street enemies after exiting the Vachss Rd tunnel).
+        if let Some((manifest, _)) = state.campaign_loaded_room.as_ref() {
+            let ai_diff = state.sim_core.scenario.action_difficulty.into();
+            let newly_spawned = state.combat_arena.ai.sync_manifest_spawns_with_flags(
+                &manifest.enemy_spawns,
+                ai_diff,
+                manifest.stage_id,
+                &state.sim_core.scenario.flags,
+            );
+            for species in newly_spawned {
+                let _ = state.ensure_enemy_asset_for_species_mut(species, false);
+                performed_sync_load = true;
+            }
+        }
 
         // Apply post-cutscene weapon auto-equip (e.g. Stage 5 `ev_prog[5]` `0x0059d8c2`:
         // `mov byte ptr [0x01f7a809], 0x0d` auto-equips Wooden Plank).

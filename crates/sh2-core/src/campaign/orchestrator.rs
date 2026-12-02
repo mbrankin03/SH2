@@ -75,7 +75,7 @@ pub struct CampaignOrchestrator {
     /// `true` while `EventEngine` or a cutscene locks player locomotion.
     pub player_locked: bool,
     /// Active Red Square save point location ID (`m_card_x_msg_e.mes` index) set when entering
-    /// [`OverlayMenuKind::Save`] from a world save point (`SLUS_202.28` `SetSavePointName`
+    /// [`super::state::OverlayMenuKind::Save`] from a world save point (`SLUS_202.28` `SetSavePointName`
     /// `0x002479d0`, `MC/savedata.c:17-22`; `sh2pc.exe` `FUN_00454f70` `0x00454f70`).
     /// `None` for Pause-menu Save Anywhere (which resolves to `stage_id + 0x9D`).
     pub active_save_point_name_id: Option<u8>,

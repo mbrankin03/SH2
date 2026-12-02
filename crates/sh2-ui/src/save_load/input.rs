@@ -97,7 +97,7 @@ impl SaveLoadScreen {
         }
     }
 
-    /// Handles left-click on Memory Card tabs, slot rows, Yes/No prompts, or status banners.
+    /// Handles left-click on slot rows, Yes/No prompts, or status banners.
     /// Returns `(ui_changed, action)`.
     pub fn handle_mouse_click(
         &mut self,
@@ -112,18 +112,6 @@ impl SaveLoadScreen {
         };
         match self.step {
             SaveLoadStep::SelectSlot => {
-                // `mcDrawFrame` (`0x00245770`): tabs span `y = 60..100` (`0x3c..0x64`),
-                // Card 1 `x = 21..256` (label at `139`), Card 2 `x = 256..491` (label at `373`).
-                if !self.config.unlimited_slots && (60.0..=100.0).contains(&vy) {
-                    if (21.0..=256.0).contains(&vx) && self.active_card != 0 {
-                        self.switch_card(0);
-                        return (true, SaveLoadAction::None);
-                    }
-                    if (256.0..=491.0).contains(&vx) && self.active_card != 1 {
-                        self.switch_card(1);
-                        return (true, SaveLoadAction::None);
-                    }
-                }
                 if let Some(row_idx) = self.hit_test_visible_row(vx, vy) {
                     self.cursor_row = row_idx;
                     return (true, self.handle_nav(MenuNavAction::Confirm));
@@ -253,19 +241,18 @@ mod tests {
             assert_eq!(screen.cursor_row, 1);
             assert!(!screen.handle_mouse_wheel(0));
 
-            // Click Memory Card 2 tab (vx=373, vy=80) -> switches active_card to 1
+            // PC layout has a single folder tab — clicking tab coordinates does not switch cards
             let (mc2_x, mc2_y) = sl_virtual_to_win(373.0, 80.0, win_w, win_h);
             assert_eq!(
                 screen.handle_mouse_click(mc2_x, mc2_y, win_w, win_h),
-                (true, SaveLoadAction::None)
+                (false, SaveLoadAction::None)
             );
-            assert_eq!(screen.active_card, 1);
+            assert_eq!(screen.active_card, 0);
 
-            // Click Memory Card 1 tab (vx=139, vy=80) -> switches back to 0
             let (mc1_x, mc1_y) = sl_virtual_to_win(139.0, 80.0, win_w, win_h);
             assert_eq!(
                 screen.handle_mouse_click(mc1_x, mc1_y, win_w, win_h),
-                (true, SaveLoadAction::None)
+                (false, SaveLoadAction::None)
             );
             assert_eq!(screen.active_card, 0);
 

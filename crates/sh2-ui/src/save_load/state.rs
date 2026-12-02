@@ -1,9 +1,11 @@
 //! State machine for `mcSaveMenu` (`0x00242c70`), `mcLoadMenu` (`0x00243e20`), and `mcSelectData` (`0x00244a50`).
 
+use super::messages::{
+    save_point_location_name, MC_MSG_SAVED_GAMES_TAB_ID, MC_MSG_SAVE_FILES_HEADER_ID,
+};
 use crate::menu::MenuNavAction;
 use sh2_core::campaign::{
     SaveSlotEntry, SaveSlotKind, MAX_DISPLAY_PLAY_TIME_SECS, PS2_MAX_FILES_PER_CARD,
-    PS2_MEMORY_CARD_COUNT,
 };
 use sh2_core::scenario::ScenarioKind;
 
@@ -126,6 +128,9 @@ pub struct SaveLoadScreen {
     pub status_message: Option<String>,
     /// Loaded slot entries for the active card/view.
     pub slots: Vec<SaveSlotEntry>,
+    /// Parsed `etc/message/m_card_x_msg_e.mes` strings (retail PC or SH2:EE override) for
+    /// 1:1 save location names, tab label (`0x67`), and header (`0x9A`).
+    pub mc_messages: Option<Vec<String>>,
 }
 
 impl SaveLoadScreen {
@@ -147,7 +152,48 @@ impl SaveLoadScreen {
             status_timer_frames: 0,
             status_message: None,
             slots: Vec::new(),
+            mc_messages: None,
         }
+    }
+
+    /// Attaches parsed `etc/message/m_card_x_msg_e.mes` message strings to this screen.
+    pub fn set_mc_messages(&mut self, messages: Vec<String>) {
+        self.mc_messages = Some(messages);
+    }
+
+    /// Returns the single PC folder tab label (`m_card_x_msg_e.mes[0x67]`:
+    /// `"Saved Games"` in retail PC, `"Save Folder"` in SH2:EE).
+    #[must_use]
+    pub fn folder_tab_label(&self) -> &str {
+        self.mc_messages
+            .as_deref()
+            .and_then(|m| m.get(MC_MSG_SAVED_GAMES_TAB_ID))
+            .map(String::as_str)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("Saved Games")
+    }
+
+    /// Returns the retail PC save list header (`m_card_x_msg_e.mes[0x9A]`:
+    /// `"SILENT HILL 2 Save Files"`, `sh2pc.exe` `FUN_00453550:2346`).
+    #[must_use]
+    pub fn save_files_header(&self) -> &str {
+        self.mc_messages
+            .as_deref()
+            .and_then(|m| m.get(MC_MSG_SAVE_FILES_HEADER_ID))
+            .map(String::as_str)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("SILENT HILL 2 Save Files")
+    }
+
+    /// Resolves the authentic retail location name for `entry` (`sh2pc.exe` `FUN_00454f70` / `FUN_00453550`).
+    #[must_use]
+    pub fn slot_location_name(&self, entry: &SaveSlotEntry) -> &str {
+        save_point_location_name(
+            entry.snapshot.save_point_name_id,
+            entry.snapshot.stage_id,
+            entry.kind,
+            self.mc_messages.as_deref(),
+        )
     }
 
     /// Updates the slot list and clamps cursor/scroll bounds.
@@ -234,17 +280,6 @@ impl SaveLoadScreen {
                     self.step = SaveLoadStep::SelectSlot;
                 }
             }
-        }
-    }
-
-    /// Switches memory card slot (`Slot 1` <-> `Slot 2`, `mcSelectData` `0x00244a50`).
-    pub fn switch_card(&mut self, card: usize) {
-        if !self.config.unlimited_slots && card < PS2_MEMORY_CARD_COUNT && card != self.active_card
-        {
-            self.active_card = card;
-            self.cursor_row = 0;
-            self.scroll_top = 0;
-            self.scroll_anim = 0.0;
         }
     }
 
@@ -373,14 +408,7 @@ impl SaveLoadScreen {
                         }
                         SaveLoadAction::None
                     }
-                    MenuNavAction::Left => {
-                        self.switch_card(0);
-                        SaveLoadAction::None
-                    }
-                    MenuNavAction::Right => {
-                        self.switch_card(1);
-                        SaveLoadAction::None
-                    }
+                    MenuNavAction::Left | MenuNavAction::Right => SaveLoadAction::None,
                     MenuNavAction::Cancel => SaveLoadAction::Close,
                     MenuNavAction::Confirm => self.confirm_selected_slot(),
                 }
@@ -452,30 +480,4 @@ pub fn mc_get_blink_alpha(blink_phase: f32) -> i32 {
 pub fn format_mc_time(secs: f64) -> String {
     let total = (secs.max(0.0) as u32).min(MAX_DISPLAY_PLAY_TIME_SECS);
     format!("{:4}:{:02}", total / 60, total % 60)
-}
-
-/// Maps `save_point_name_id` (`SetSavePointName` `0x002479d0`) to an authentic location label.
-#[must_use]
-pub fn save_point_location_name(id: u16, room_id: &str) -> &'static str {
-    match id {
-        1 => "Observation Deck",
-        2 => "Wood Side Apartments 1F",
-        3 => "Wood Side Apartments 2F",
-        4 => "Blue Creek Apartments 1F",
-        5 => "Pete's Bowl-O-Rama",
-        6 => "Brookhaven Hospital 1F",
-        7 => "Brookhaven Hospital 2F",
-        8 => "Brookhaven Hospital 3F",
-        9 => "Historical Society",
-        10 => "Toluca Prison",
-        11 => "Labyrinth",
-        12 => "Lakeview Hotel 1F",
-        13 => "Lakeview Hotel 2F",
-        14 => "Lakeview Hotel 3F",
-        _ => match room_id {
-            "er01" => "Restroom",
-            "ob01" => "Observation Deck",
-            _ => "Silent Hill",
-        },
-    }
 }

@@ -10,9 +10,7 @@ use std::fmt::Write as _;
 
 use super::canvas::{gs_channel_to_u8, McCanvas};
 use super::render_status::draw_warning;
-use super::state::{
-    format_mc_time, save_point_location_name, SaveAddInfoMode, SaveLoadScreen, MC_VISIBLE_ROWS,
-};
+use super::state::{format_mc_time, SaveAddInfoMode, SaveLoadScreen, MC_VISIBLE_ROWS};
 use crate::atlas_font::{AtlasFont, Sh2TextColor};
 use crate::font::TextRasterizer;
 use sh2_core::campaign::SaveSlotKind;
@@ -72,12 +70,9 @@ pub(super) fn draw_slots(
         return;
     }
 
-    // `"File N"` header at `(36, 110)` (`0x24, 0x6e`, `MC/mc_menu.c:1348, 1379`).
-    let header = if screen.config.unlimited_slots {
-        "SILENT HILL 2 Save Files"
-    } else {
-        "File 1"
-    };
+    // Retail PC list header (`m_card_x_msg_e.mes[0x9A]` = `"SILENT HILL 2 Save Files"`)
+    // at `(36, 110)` (`0x24, 0x6e`, `sh2pc.exe` `FUN_00453550:2346`).
+    let header = screen.save_files_header();
     font.draw_line_styled_aspect(
         rasterizer,
         header,
@@ -110,17 +105,9 @@ pub(super) fn draw_slots(
             let label: &str = if entry.is_corrupted {
                 "Corrupted Data"
             } else {
-                let base = save_point_location_name(
-                    entry.snapshot.save_point_name_id,
-                    &entry.snapshot.room_id,
-                );
+                let base = screen.slot_location_name(entry);
                 match entry.kind {
-                    SaveSlotKind::Manual => base,
-                    SaveSlotKind::Quicksave => {
-                        scratch.clear();
-                        let _ = write!(scratch, "[QS] {base}");
-                        scratch.as_str()
-                    }
+                    SaveSlotKind::Manual | SaveSlotKind::Quicksave => base,
                     SaveSlotKind::Autosave => {
                         scratch.clear();
                         let _ = write!(scratch, "[AUTO] {base}");

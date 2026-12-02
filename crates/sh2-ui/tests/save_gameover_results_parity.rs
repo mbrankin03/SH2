@@ -367,17 +367,27 @@ fn test_retail_assets_and_layer4_png_snapshots() {
     let _ = std::fs::remove_dir_all(&repo_dir);
 
     let out_dir = std::env::var("SH2_PREVIEW_OUT").ok();
+    if let Some(ref dir) = out_dir {
+        let _ = std::fs::create_dir_all(dir);
+    }
 
-    // 1. Save/Load screen (Vanilla PS2 mode)
+    // 1. Save/Load screen (Retail PC layout with retail `m_card_x_msg_e.mes`)
     let mut sl = SaveLoadScreen::new(
         SaveLoadMode::Save,
         ScenarioKind::LetterFromSilentHeaven,
         SaveLoadConfig::default(),
     );
+    if let Ok(bytes) = std::fs::read(resolver.data_dir.join(sh2_ui::save_load::MC_MSG_REL_PATH)) {
+        if let Ok(table) = parse_mes(&bytes) {
+            sl.set_mc_messages(table.messages.into_iter().map(|m| m.text).collect());
+        }
+    }
+    let mut save_anywhere_entry = sample_entry(0, 2, 0, 9100.0, false);
+    save_anywhere_entry.snapshot.stage_id = 3; // Observation Deck (stage 3 + 157 = 160)
     sl.set_slots(vec![
         sample_entry(0, 0, 2, 1845.0, false),
         sample_entry(0, 1, 6, 4210.0, false),
-        sample_entry(0, 2, 12, 9100.0, false),
+        save_anywhere_entry,
     ]);
     let mut rast_sl = TextRasterizer::new(960, 720);
     draw_save_load_screen(

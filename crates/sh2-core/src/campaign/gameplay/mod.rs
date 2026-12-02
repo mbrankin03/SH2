@@ -39,6 +39,9 @@ pub(crate) enum GameplayStepOutcome {
     EnterGameOver,
     /// Player opened an overlay menu (`Map`, `Inventory`, `Options`, `Memo`, `Pause`).
     OpenOverlay(OverlayMenuKind),
+    /// Red Square save point opened the Save screen with its `m_card_x_msg_e.mes` location ID
+    /// (`SLUS_202.28` `SetSavePointName` `0x002479d0`, `MC/savedata.c:17-22`).
+    OpenSavePoint(u8),
     /// `EventExecMove` (`0x001aa670`) requested a door/room/stage transition.
     RequestTransition {
         current_stage: u16,

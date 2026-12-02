@@ -6,13 +6,54 @@ use super::actions::ensure_savebg_loaded;
 use super::key_to_nav;
 use crate::menu_events::emit_menu_sound;
 use crate::state::AppState;
+use sh2_assets::formats::mes::parse_mes;
+use sh2_assets::AssetPathResolver;
 use sh2_ui::menu::MenuSoundCue;
+use sh2_ui::save_load::{MC_MSG_QUICK_SAVE_ID, MC_MSG_REL_PATH};
 
-/// Opens the multi-slot `SaveLoadScreen` (`MC/mc_menu.c`) in `mode` (`Save` or `Load`).
-pub(crate) fn open_save_load(state: &mut AppState, mode: sh2_ui::SaveLoadMode) {
-    state.clear_held_gameplay_keys();
+/// Lazily loads `etc/message/m_card_x_msg_e.mes` (honoring `sh2e/` override when
+/// `enable_sh2ee_world_fixes` is enabled) and caches the parsed message strings.
+fn ensure_mc_messages_loaded(state: &mut AppState) -> Option<Vec<String>> {
+    let prefer_sh2ee = state
+        .menu_ctrl
+        .options_menu
+        .original_config
+        .game
+        .enable_sh2ee_world_fixes;
+    if let Some((cached_sh2ee, ref strings)) = state.ingame_menus.cached_mc_messages {
+        if cached_sh2ee == prefer_sh2ee {
+            return Some(strings.clone());
+        }
+    }
+    let resolver = AssetPathResolver::resolve();
+    let mut candidates = Vec::with_capacity(2);
+    if prefer_sh2ee {
+        if let Some(ref sh2e) = resolver.sh2e_dir {
+            candidates.push(sh2e.join(MC_MSG_REL_PATH));
+        }
+    }
+    candidates.push(resolver.data_dir.join(MC_MSG_REL_PATH));
+    for path in candidates {
+        if let Ok(bytes) = std::fs::read(&path) {
+            if let Ok(table) = parse_mes(&bytes) {
+                let strings: Vec<String> = table.messages.into_iter().map(|m| m.text).collect();
+                state.ingame_menus.cached_mc_messages = Some((prefer_sh2ee, strings.clone()));
+                return Some(strings);
+            }
+        }
+    }
+    None
+}
+
+/// Constructs a populated [`sh2_ui::SaveLoadScreen`] with retail `savebg`, `m_card_x_msg_e.mes`,
+/// and scanned save slots (shared by Pause/Title `open_save_load` and Red Square save points).
+pub(crate) fn build_save_load_screen(
+    state: &mut AppState,
+    mode: sh2_ui::SaveLoadMode,
+) -> sh2_ui::SaveLoadScreen {
     let scenario = state.menu_ctrl.title_sm.selected_scenario;
     ensure_savebg_loaded(state, scenario);
+    let mc_messages = ensure_mc_messages_loaded(state);
     let g = &state.menu_ctrl.options_menu.original_config.game;
     let cfg = sh2_ui::SaveLoadConfig {
         unlimited_slots: g.enable_unlimited_save_slots,
@@ -20,8 +61,22 @@ pub(crate) fn open_save_load(state: &mut AppState, mode: sh2_ui::SaveLoadMode) {
         save_thumbnails: g.enable_save_thumbnails,
     };
     let mut sl = sh2_ui::SaveLoadScreen::new(mode, scenario, cfg);
+    if let Some(messages) = mc_messages {
+        sl.set_mc_messages(messages);
+    }
     let repo = sh2_core::campaign::SaveSlotRepository::new(&state.menu_ctrl.save_dir);
     sl.set_slots(repo.scan_slots(cfg.unlimited_slots, cfg.quicksave_autosave));
+    sl
+}
+
+/// Opens the multi-slot `SaveLoadScreen` (`MC/mc_menu.c`) in `mode` (`Save` or `Load`)
+/// from the Pause Menu or Title Screen (Save Anywhere -> `save_point_name_id = 0`).
+pub(crate) fn open_save_load(state: &mut AppState, mode: sh2_ui::SaveLoadMode) {
+    state.clear_held_gameplay_keys();
+    if let Some(ref mut orch) = state.campaign_orchestrator {
+        orch.active_save_point_name_id = None;
+    }
+    let sl = build_save_load_screen(state, mode);
     state.ingame_menus.save_load = Some(sl);
     emit_menu_sound(state, MenuSoundCue::Confirm, "SaveLoad");
 }
@@ -30,6 +85,7 @@ fn build_campaign_save_snapshot(
     state: &AppState,
     save_dir: &std::path::Path,
     prev_count: u32,
+    kind: sh2_core::campaign::SaveSlotKind,
 ) -> sh2_core::campaign::CampaignSaveSnapshot {
     let clear_profile = sh2_core::campaign::ClearDataProfile::load_from_dir(save_dir);
     let play_time_secs = state
@@ -38,6 +94,17 @@ fn build_campaign_save_snapshot(
         .map_or(state.menu_ctrl.pause_menu.play_time_secs, |o| {
             o.play_time_secs
         });
+    // `sh2pc.exe` `FUN_00454f70` (`0x00454f70`): `0xD8` for Quick Save, active Red Square ID
+    // if triggered by a world save point, else `0` (Save Anywhere -> `stage_id + 0x9D`).
+    let save_point_name_id = if kind == sh2_core::campaign::SaveSlotKind::Quicksave {
+        MC_MSG_QUICK_SAVE_ID as u16
+    } else {
+        state
+            .campaign_orchestrator
+            .as_ref()
+            .and_then(|o| o.active_save_point_name_id)
+            .map_or(0, u16::from)
+    };
     sh2_core::campaign::CampaignSaveSnapshot {
         scenario: state.menu_ctrl.title_sm.selected_scenario,
         stage_id: state.sim_core.scenario.current_stage.max(2),
@@ -49,7 +116,7 @@ fn build_campaign_save_snapshot(
         play_time_secs,
         save_count: prev_count.saturating_add(1),
         save_version: sh2_core::campaign::SAVE_FORMAT_VERSION,
-        save_point_name_id: 0,
+        save_point_name_id,
         secondary_timer_secs: 0.0,
         player_hp: state.sim_core.scenario.health,
         player_max_hp: state.sim_core.scenario.max_health,
@@ -124,18 +191,6 @@ pub(super) fn handle_save_load_key(state: &mut AppState, key_code: KeyCode) {
         KeyCode::Tab => {
             if let Some(ref mut sl) = state.ingame_menus.save_load {
                 sl.cycle_add_info();
-            }
-            return;
-        }
-        KeyCode::KeyQ => {
-            if let Some(ref mut sl) = state.ingame_menus.save_load {
-                sl.switch_card(0);
-            }
-            return;
-        }
-        KeyCode::KeyE => {
-            if let Some(ref mut sl) = state.ingame_menus.save_load {
-                sl.switch_card(1);
             }
             return;
         }
@@ -230,7 +285,7 @@ fn apply_save_load_action(state: &mut AppState, action: sh2_ui::SaveLoadAction) 
                         .map(|s| s.snapshot.save_count)
                 })
                 .unwrap_or(0);
-            let snapshot = build_campaign_save_snapshot(state, &save_dir, prev_count);
+            let snapshot = build_campaign_save_snapshot(state, &save_dir, prev_count, kind);
             if repo
                 .write_slot(card_index, file_index, kind, &snapshot)
                 .is_ok()
@@ -301,6 +356,7 @@ fn apply_save_load_action(state: &mut AppState, action: sh2_ui::SaveLoadAction) 
                         sh2_core::campaign::OverlayMenuKind::Save
                     )
                 ) {
+                    orch.active_save_point_name_id = None;
                     orch.phase = sh2_core::campaign::CampaignPhase::ActiveGameplay;
                 }
             }

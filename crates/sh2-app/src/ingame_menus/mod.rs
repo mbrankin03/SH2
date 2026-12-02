@@ -18,7 +18,7 @@ use actions::{
     ensure_examine_tex_loaded, ensure_item_atlas_loaded, ensure_map_sheet_loaded,
     ensure_memo_assets_loaded, handle_options_from_inventory_key,
 };
-pub(crate) use save_load::open_save_load;
+pub(crate) use save_load::{build_save_load_screen, open_save_load};
 use save_load::{
     handle_save_load_key, handle_save_load_mouse_click, handle_save_load_mouse_move,
     handle_save_load_mouse_wheel, handle_save_load_right_click,
@@ -97,6 +97,8 @@ pub(crate) struct InGameMenuState {
     pub(crate) cached_red_cross_tex: Option<(usize, usize, Vec<u8>)>,
     pub(crate) savebg_tex_loaded: Option<sh2_core::scenario::ScenarioKind>,
     pub(crate) cached_savebg_tex: Option<(usize, usize, Vec<u8>)>,
+    /// Cached parsed `etc/message/m_card_x_msg_e.mes` strings keyed by `enable_sh2ee_world_fixes`.
+    pub(crate) cached_mc_messages: Option<(bool, Vec<String>)>,
 }
 
 impl InGameMenuState {

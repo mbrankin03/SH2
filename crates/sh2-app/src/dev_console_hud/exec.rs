@@ -99,8 +99,18 @@ pub(crate) fn execute_dev_command(state: &mut AppState, cmd: DevCommand) {
         DevCommand::GodMode(explicit) => {
             let next = explicit.unwrap_or(!state.dev_console.cheats.god_mode);
             state.dev_console.cheats.god_mode = next;
+            state.combat_arena.player.god_mode = next;
             if next {
                 state.sim_core.scenario.health = state.sim_core.scenario.max_health;
+                state.combat_arena.player.health = state.sim_core.scenario.health;
+                state.combat_arena.player.max_health = state.sim_core.scenario.max_health;
+                if matches!(
+                    state.combat_arena.player.mode,
+                    sh2_core::combat::CombatMode::Dying | sh2_core::combat::CombatMode::Dead
+                ) {
+                    state.combat_arena.player.mode = sh2_core::combat::CombatMode::Free;
+                    state.sim_core.animation_locked = false;
+                }
             }
             state.dev_console.push_log(format!(
                 "God Mode [F6]: {}",
@@ -168,6 +178,15 @@ pub(crate) fn execute_dev_command(state: &mut AppState, cmd: DevCommand) {
         }
         DevCommand::Heal => {
             state.sim_core.scenario.health = state.sim_core.scenario.max_health;
+            state.combat_arena.player.health = state.sim_core.scenario.health;
+            state.combat_arena.player.max_health = state.sim_core.scenario.max_health;
+            if matches!(
+                state.combat_arena.player.mode,
+                sh2_core::combat::CombatMode::Dying | sh2_core::combat::CombatMode::Dead
+            ) {
+                state.combat_arena.player.mode = sh2_core::combat::CombatMode::Free;
+                state.sim_core.animation_locked = false;
+            }
             state
                 .dev_console
                 .push_log("Restored player health to 100%.");
@@ -279,6 +298,8 @@ pub(crate) fn apply_dev_cheats_tick(state: &mut AppState, prev_pos: Vec3, dt_sec
 
     if state.dev_console.cheats.god_mode {
         state.sim_core.scenario.health = state.sim_core.scenario.max_health;
+        state.combat_arena.player.god_mode = true;
+        state.combat_arena.player.health = state.sim_core.scenario.health;
     }
 
     if state.dev_console.cheats.noclip && !state.dev_console.is_open {

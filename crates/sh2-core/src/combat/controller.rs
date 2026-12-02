@@ -662,6 +662,18 @@ impl CombatController {
         }
     }
 
+    /// Transitions the player into [`CombatMode::Dying`] (`SLUS_202.28` `Chacter/m3_play.c:1453-1455`
+    /// `DAT_003c8410 = 1`), clearing active actions, resetting `anim_ended = false`, applying the
+    /// death collapse clip timing, and queueing the death vocal SFX (`11024`).
+    pub fn enter_dying(&mut self) {
+        self.clear_active_combat_action();
+        self.mode = CombatMode::Dying;
+        self.anim_frame = 0.0;
+        self.anim_ended = false;
+        self.apply_clip_timing();
+        self.pending_sfx = Some(11024);
+    }
+
     /// Apply 10% Guard chip damage when `PlayerChectGuardSuccess` succeeds
     /// (`SLUS_202.28` `Chacter/m3_play.c:1440-1448`: `hp -= incoming * 0.1`, sets guard-recoil
     /// flag `0x200000` without entering full `CombatMode::Hurt` unless fatal).
@@ -676,12 +688,7 @@ impl CombatController {
         self.health = (self.health - chip_ap).max(0.0);
         self.invulnerability_timer = 1.0;
         if self.health <= 0.0 {
-            self.clear_active_combat_action();
-            self.mode = CombatMode::Dying;
-            self.anim_frame = 0.0;
-            self.anim_ended = false;
-            self.apply_clip_timing();
-            self.pending_sfx = Some(11024);
+            self.enter_dying();
         }
     }
 
@@ -692,13 +699,8 @@ impl CombatController {
         if self.god_mode || self.mode == CombatMode::Dead || self.mode == CombatMode::Dying {
             return;
         }
-        self.clear_active_combat_action();
         self.health = -1.0;
-        self.mode = CombatMode::Dying;
-        self.anim_frame = 0.0;
-        self.anim_ended = false;
-        self.apply_clip_timing();
-        self.pending_sfx = Some(11024);
+        self.enter_dying();
     }
 
     /// Player receives unguarded enemy attack damage (`PlayerCheckDamage`, `SLUS_202.28` `0x00108560`,
@@ -719,12 +721,7 @@ impl CombatController {
         self.invulnerability_timer = 1.0;
 
         if self.health <= 0.0 {
-            self.clear_active_combat_action();
-            self.mode = CombatMode::Dying;
-            self.anim_frame = 0.0;
-            self.anim_ended = false;
-            self.apply_clip_timing();
-            self.pending_sfx = Some(11024);
+            self.enter_dying();
             return;
         }
 

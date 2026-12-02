@@ -50,6 +50,34 @@ pub const ECG_GS_ALPHA: u8 = 0xa0;
 /// drawn over the Status 3D snapshot at `hp == max_hp`: `D3DCOLOR 0x1680FF80` -> `RGBA(128, 255, 128, 22)`.
 /// (Prototype-vs-retail drift: `SLUS_202.28` `0x001d9afc` omitted this green tint at 100% HP.)
 pub const STATUS_FINE_OVERLAY_RGBA: [u8; 4] = [0x80, 0xff, 0x80, 0x16];
+/// Retail PC `sh2pc.exe` `look_hp` (`0x0046f150`, `0x0069f390 = 0.7f`): HP ratio below which the
+/// crimson (`0x00B00000`) status overlay begins ramping in.
+pub const STATUS_PC_RED_START_RATIO: f32 = 0.7;
+/// Retail PC `sh2pc.exe` `look_hp` (`0x0046f16b`, `0x0069f38c = 0.6f`): denominator `(0.7 - 0.1)`
+/// normalizing the crimson overlay ramp between 70% and 10% HP.
+pub const STATUS_PC_RED_RAMP_SPAN: f32 = 0.6;
+/// Retail PC `sh2pc.exe` `look_hp` (`0x0046f11a`, `0x0069e7e8 = 0.1f`): HP ratio below which the
+/// crimson overlay reaches peak alpha (`64.0 * pulse_brightness`).
+pub const STATUS_PC_RED_PEAK_RATIO: f32 = 0.1;
+/// Retail PC `sh2pc.exe` `look_hp` (`0x0046f134`, `0x0069f394 = 64.0f`): maximum alpha for the
+/// `0x00B00000` crimson status overlay.
+pub const STATUS_PC_RED_MAX_ALPHA: f32 = 64.0;
+/// Retail PC `sh2pc.exe` `look_hp` (`0x0046f144`, `or $0xb00000, %edi`): crimson overlay RGB.
+pub const STATUS_PC_RED_RGB: [u8; 3] = [0xb0, 0x00, 0x00];
+
+/// A single 2px-tall textured VHS glitch strip inside the `140x105` Status snapshot rect
+/// (`SLUS_202.28` `look_hp` `0x001d9c10..0x001da160`, `sh2pc.exe` `0x0046f210..0x0046f400`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StatusGlitchStrip {
+    /// Horizontal offset from `STATUS_SNAPSHOT_X_512` in `512`-wide logical pixels (`0..140`).
+    pub x_off_512: f32,
+    /// Vertical offset from `STATUS_SNAPSHOT_Y_448 + 16` in `480`-tall logical pixels (`0..105`).
+    pub y_off_448: f32,
+    /// Strip width in `512`-wide logical pixels (`1..=140 - x_off_512`).
+    pub width_512: f32,
+    /// Strip height in `480`-tall logical pixels (always `2.0`).
+    pub height_448: f32,
+}
 
 /// Top-left `Status` 3D snapshot X in `512x448` PS2 logical space (`256 + (-230) = 26`,
 /// `SLUS_202.28` `look_hp` `0x001d9b6c`, `addiu $4, $zero, -0xe6`).
@@ -102,8 +130,11 @@ pub struct HealthEcgState {
     pub pulse_timer: f32,
     /// Current pulse brightness multiplier (`0.4..=1.0`, `0x116e610`).
     pub pulse_brightness: f32,
-    /// Deterministic static noise frame counter for `Danger` pulse interference.
+    /// Deterministic static noise frame counter for `look_hp` (`_DAT_0116e664`, stepped at 30 Hz).
     pub static_frame: u32,
+    /// 30 Hz frame accumulator so `static_frame` advances at authentic PS2/PC cadence regardless
+    /// of display refresh rate (60/120/240 Hz).
+    pub static_accum: f32,
 }
 
 impl Default for HealthEcgState {
@@ -120,6 +151,7 @@ impl HealthEcgState {
             pulse_timer: 0.0,
             pulse_brightness: 1.0,
             static_frame: 0,
+            static_accum: 0.0,
         }
     }
 
@@ -156,8 +188,15 @@ impl HealthEcgState {
             self.pulse_brightness = 1.0;
         }
 
+        // Advance `_DAT_0116e664` (`static_frame`) at authentic PS2/PC 30 Hz cadence rather than
+        // display refresh rate (e.g. 240 Hz) so VHS scanline strips don't flicker 8x too fast.
         let glitch_iters = Self::glitch_scanline_iterations(hp, max_hp);
-        self.static_frame = self.static_frame.wrapping_add(glitch_iters.max(1));
+        self.static_accum += dt;
+        let step_30hz = 1.0 / ECG_FRAME_RATE_SCALE;
+        while self.static_accum >= step_30hz {
+            self.static_accum -= step_30hz;
+            self.static_frame = self.static_frame.wrapping_add(glitch_iters.max(1));
+        }
     }
 
     /// Returns the exact `SLUS_202.28` `look_hp` (`0x001d9c10`) glitch scanline loop iteration
@@ -221,9 +260,52 @@ impl HealthEcgState {
         )
     }
 
-    /// Renders the `SLUS_202.28` / `sh2pc.exe` `look_hp` (`0x001d9a3c..0x001d9b50` / `sh2pc_00460000.c:7505-7599`)
-    /// health tint wash over the live frozen 3D snapshot cutout inside the `512x480` rasterizer canvas
-    /// (which is blitted into `ps2_ui_canvas_rect` by `sh2-app`), with **no ECG waveform line and no status text**.
+    /// Computes the exact `SLUS_202.28` (`0x001d9c10..0x001da160`) / `sh2pc.exe`
+    /// (`0x0046f210..0x0046f400`) 2px-tall textured VHS glitch strips inside the `140x105` Status
+    /// snapshot rect.
+    ///
+    /// On PS2 and retail PC, these strips are **textured slices of the captured 3D framebuffer**
+    /// shifted vertically by `+2px` (never untextured solid grey rectangles), so the GPU blitter
+    /// renders them directly onto the 3D snapshot viewport via scissor rects.
+    pub fn glitch_strips(&self, hp: f32, max_hp: f32) -> Vec<StatusGlitchStrip> {
+        let iters = Self::glitch_scanline_iterations(hp, max_hp);
+        let mut strips = Vec::with_capacity(iters as usize);
+        for i in 0..iters {
+            let mut rng = self.static_frame.wrapping_add(i);
+            let x_off = (Self::lcg_rand(&mut rng) % 0x8c) as f32;
+            let y_off = (Self::lcg_rand(&mut rng) % 0x69) as f32;
+            let mut strip_w_512 = (Self::lcg_rand(&mut rng) % 0x69) as f32;
+            let prob = Self::lcg_rand(&mut rng) % 6;
+            if prob < 1 {
+                if x_off + strip_w_512 > STATUS_SNAPSHOT_W_512 {
+                    strip_w_512 = STATUS_SNAPSHOT_W_512 - x_off;
+                }
+                if strip_w_512 > 0.0 {
+                    strips.push(StatusGlitchStrip {
+                        x_off_512: x_off,
+                        y_off_448: y_off,
+                        width_512: strip_w_512,
+                        height_448: 2.0,
+                    });
+                }
+            }
+        }
+        strips
+    }
+
+    /// Renders the exact retail PC `sh2pc.exe` `look_hp` (`0x0046ee66..0x0046f196`,
+    /// `sh2pc_00460000.c:7505-7673`) base brightness dim and second-pass health color overlay over
+    /// the live frozen 3D snapshot cutout inside the `512x480` rasterizer canvas:
+    /// - Base snapshot brightness modulation: `160.0 * pulse_brightness / 255.0`.
+    /// - `hp >= max_hp` (`100%`): `0x1680FF80` -> `RGBA(128, 255, 128, 22)` fine green wash.
+    /// - `0.7 * max_hp <= hp < max_hp`: `0x00FF0000` (`A = 0`, transparent — no color tint).
+    /// - `0.1 * max_hp <= hp < 0.7 * max_hp`: `RGBA(176, 0, 0, alpha)` where
+    ///   `alpha = ((0.7 - ratio) / 0.6) * pulse_brightness * 64.0`.
+    /// - `hp < 0.1 * max_hp`: `RGBA(176, 0, 0, pulse_brightness * 64.0)`.
+    ///
+    /// Textured 2px VHS glitch strips (`0x001d9c10` / `0x0046f210`) are returned by
+    /// [`Self::glitch_strips`] and blitted from the 3D snapshot texture on the GPU rather than
+    /// painted as solid opaque bars.
     pub fn draw_snapshot_tint(&self, hp: f32, max_hp: f32, rasterizer: &mut TextRasterizer) {
         let sx = rasterizer.width as f32 / 512.0;
         let sy = rasterizer.height as f32 / 480.0;
@@ -237,54 +319,37 @@ impl HealthEcgState {
         } else {
             0.0
         };
-        let color = self.status_color_rgba(hp, max_hp);
-        if ratio >= 1.0 {
-            // Retail PC `sh2pc.exe` `look_hp` (`sh2pc_00460000.c:7505-7599`):
-            // 1. Base snapshot brightness is modulated by `ECG_BASE_COLOR_INTENSITY / 255.0` (`160/255`)
-            //    -> darken overlay alpha `255 - 160 = 95` (`0x5f`).
-            // 2. Second overlay quad (`0x1680FF80` -> `RGBA(128, 255, 128, 22)`) adds the green health tint.
-            let base_dim_a = (255.0 - ECG_BASE_COLOR_INTENSITY).round().clamp(0.0, 255.0) as u8;
-            rasterizer.fill_rect(x0, y0, w, h, [0, 0, 0, base_dim_a]);
-            rasterizer.fill_rect(x0, y0, w, h, STATUS_FINE_OVERLAY_RGBA);
-        } else if ratio >= ECG_DANGER_COLOR_RATIO {
-            // `look_hp` (`0x001d9afc`): neutral `R=G=B=160*pulse` modulation over the 3D snapshot.
-            let dim_a = (255.0 - ECG_BASE_COLOR_INTENSITY * self.pulse_brightness)
-                .round()
-                .clamp(0.0, 255.0) as u8;
-            if dim_a > 0 {
-                rasterizer.fill_rect(x0, y0, w, h, [0, 0, 0, dim_a]);
-            }
-        } else {
-            // `look_hp` (`0x001d9a90`): red shift factor `1.0 - 2.0 * ratio`, scaled by `ECG_GS_ALPHA`.
-            let red_shift = (1.0 - 2.0 * ratio).clamp(0.0, 1.0);
-            let tint_a = (red_shift * ECG_GS_ALPHA as f32).round() as u8;
-            if tint_a > 0 {
-                rasterizer.fill_rect(x0, y0, w, h, [color[0], color[1], color[2], tint_a]);
-            }
+        let dim_a = (255.0 - ECG_BASE_COLOR_INTENSITY * self.pulse_brightness)
+            .round()
+            .clamp(0.0, 255.0) as u8;
+        if dim_a > 0 {
+            rasterizer.fill_rect(x0, y0, w, h, [0, 0, 0, dim_a]);
         }
 
-        // `look_hp` (`0x001d9c10..0x001da160`, `sh2pc 0x0046f3c0`): draw `10 - 10*(hp/max)`
-        // randomized 2px-tall glitch scanlines whenever `hp < max_hp`.
-        let iters = Self::glitch_scanline_iterations(hp, max_hp);
-        let strip_h = (2.0 * sy).round().max(1.0) as usize;
-        for i in 0..iters {
-            let mut rng = self.static_frame.wrapping_add(i);
-            let x_off = (Self::lcg_rand(&mut rng) % 0x8c) as f32;
-            let y_off = (Self::lcg_rand(&mut rng) % 0x69) as f32;
-            let mut strip_w_512 = (Self::lcg_rand(&mut rng) % 0x69) as f32;
-            let prob = Self::lcg_rand(&mut rng) % 6;
-            if prob < 1 {
-                if x_off + strip_w_512 > STATUS_SNAPSHOT_W_512 {
-                    strip_w_512 = STATUS_SNAPSHOT_W_512 - x_off;
-                }
-                if strip_w_512 > 0.0 {
-                    // Retail PC `sh2pc.exe` `look_hp` (`sh2pc_00460000.c:7524-7810`): include `+ 16.0`
-                    // overscan Y offset matching line 231 so glitch scanlines stay inside `[y0..y0+h]`.
-                    let gx = ((STATUS_SNAPSHOT_X_512 + x_off) * sx).round() as usize;
-                    let gy = ((STATUS_SNAPSHOT_Y_448 + 16.0 + y_off) * sy).round() as usize;
-                    let gw = (strip_w_512 * sx).round().max(1.0) as usize;
-                    rasterizer.fill_rect(gx, gy, gw, strip_h, color);
-                }
+        if ratio >= 1.0 {
+            rasterizer.fill_rect(x0, y0, w, h, STATUS_FINE_OVERLAY_RGBA);
+        } else if ratio < STATUS_PC_RED_START_RATIO {
+            let red_factor = if ratio < STATUS_PC_RED_PEAK_RATIO {
+                1.0
+            } else {
+                ((STATUS_PC_RED_START_RATIO - ratio) / STATUS_PC_RED_RAMP_SPAN).clamp(0.0, 1.0)
+            };
+            let tint_a = (red_factor * self.pulse_brightness * STATUS_PC_RED_MAX_ALPHA)
+                .round()
+                .clamp(0.0, 255.0) as u8;
+            if tint_a > 0 {
+                rasterizer.fill_rect(
+                    x0,
+                    y0,
+                    w,
+                    h,
+                    [
+                        STATUS_PC_RED_RGB[0],
+                        STATUS_PC_RED_RGB[1],
+                        STATUS_PC_RED_RGB[2],
+                        tint_a,
+                    ],
+                );
             }
         }
     }
@@ -338,18 +403,24 @@ mod tests {
         let outside = &rast.pixels[(10 * 512 + 10) * 4..][..4];
         assert_eq!(outside, &[0, 0, 0, 0]);
 
-        // Run a few frames at 60% HP (neutral tint, pulse=1.0 -> dim_a=0, only glitch scanlines draw)
+        // At 79% HP (`0.7 <= ratio < 1.0`), retail `sh2pc.exe` (`0x0046f191`: `0x00FF0000`, A=0)
+        // draws ONLY the neutral base dim (`R=G=B=0, A=95`), with zero solid grey glitch bars.
+        rast.clear();
+        ecg.draw_snapshot_tint(79.0, 100.0, &mut rast);
+        let px_79 = &rast.pixels[(100 * 512 + 80) * 4..][..4];
+        assert_eq!(px_79, &[0, 0, 0, 95]);
+
+        // At 60% HP (`ratio < 0.7`), retail `sh2pc.exe` (`0x0046f150`) blends `0x00B00000` crimson
+        // and `glitch_strips` emits textured 2px strip coordinates within `[0..140) x [0..105)`.
         let mut drew_glitch = false;
         for frame in 0..32u32 {
-            rast.clear();
             ecg.static_frame = frame;
-            ecg.draw_snapshot_tint(60.0, 100.0, &mut rast);
-            if rast.pixels.iter().any(|&b| b != 0) {
+            if !ecg.glitch_strips(60.0, 100.0).is_empty() {
                 drew_glitch = true;
                 break;
             }
         }
-        assert!(drew_glitch, "expected 2px glitch scanlines at 60% HP");
+        assert!(drew_glitch, "expected 2px glitch strips at 60% HP");
     }
 
     #[test]
@@ -357,33 +428,42 @@ mod tests {
         // Retail PC `sh2pc.exe` `look_hp` (`sh2pc_00460000.c:7524-7810`, `7693-7740`):
         // on a `512x480` canvas, Status snapshot occupies `x in [26..166)` and
         // `y in [49 + 16 .. 49 + 16 + 105) = [65..170)`, and 2px glitch strips have
-        // `y_off = rand() % 0x69` (`0..=104`) -> max top `65 + 104 = 169`, max bottom `169 + 2 = 171`
-        // (written pixel rows `65..171`, never leaking above `y = 65` or past `y = 170`).
+        // `x_off + width <= 140` and `y_off in [0..105)`.
         let mut ecg = HealthEcgState::new();
         ecg.pulse_brightness = 1.0;
         let mut rast = TextRasterizer::new(512, 480);
-        let mut saw_glitch = false;
+        let mut saw_crimson = false;
+        let mut saw_strip = false;
         for frame in 0..64u32 {
             rast.clear();
             ecg.static_frame = frame;
-            // 60% HP: neutral tint (`dim_a = 95`) inside `[26..166) x [65..170)` plus 2px glitch strips.
             ecg.draw_snapshot_tint(60.0, 100.0, &mut rast);
             for y in 0..480usize {
                 for x in 0..512usize {
                     let px = &rast.pixels[(y * 512 + x) * 4..][..4];
                     if px[3] > 0 {
                         assert!(
-                            (26..166).contains(&x) && (65..171).contains(&y),
-                            "pixel ({x}, {y}) leaked outside Status snapshot/glitch rect [26..166) x [65..171)"
+                            (26..166).contains(&x) && (65..170).contains(&y),
+                            "pixel ({x}, {y}) leaked outside Status snapshot rect [26..166) x [65..170)"
                         );
                         if px[0] > 0 {
-                            saw_glitch = true;
+                            saw_crimson = true;
                         }
                     }
                 }
             }
+            for s in ecg.glitch_strips(60.0, 100.0) {
+                saw_strip = true;
+                assert!(s.x_off_512 >= 0.0 && s.x_off_512 + s.width_512 <= STATUS_SNAPSHOT_W_512);
+                assert!(s.y_off_448 >= 0.0 && s.y_off_448 < STATUS_SNAPSHOT_H_448);
+                assert_eq!(s.height_448, 2.0);
+            }
         }
-        assert!(saw_glitch, "expected glitch scanline pixels at 60% HP");
+        assert!(
+            saw_crimson,
+            "expected crimson 0x00B00000 overlay tint at 60% HP"
+        );
+        assert!(saw_strip, "expected textured glitch strips at 60% HP");
     }
 }
 

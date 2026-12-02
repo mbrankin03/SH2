@@ -105,12 +105,28 @@ impl ApplicationHandler for SilentHillApp {
                         && state.menu_ctrl.in_game_active
                         && state.is_3d_gameplay_room()
                     {
+                        // `SLUS_202.28` `EventMain` (`0x001a7810`, `Event/event.c:258-302`):
+                        // suppress Inventory and Map hotkeys while player is dying/dead or in
+                        // Game Over fade/screen so players cannot heal out of death (`SH2-226`).
+                        let death_or_gameover_locked = matches!(
+                            state.combat_arena.player.mode,
+                            sh2_core::combat::CombatMode::Dying
+                                | sh2_core::combat::CombatMode::Dead
+                        ) || matches!(
+                            state.campaign_orchestrator.as_ref().map(|o| &o.phase),
+                            Some(
+                                sh2_core::campaign::CampaignPhase::GameOverFadeOut
+                                    | sh2_core::campaign::CampaignPhase::GameOver
+                            )
+                        );
                         match key_code {
-                            winit::keyboard::KeyCode::Tab | winit::keyboard::KeyCode::KeyI => {
+                            winit::keyboard::KeyCode::Tab | winit::keyboard::KeyCode::KeyI
+                                if !death_or_gameover_locked =>
+                            {
                                 ingame_menus::open_inventory(state);
                                 return;
                             }
-                            winit::keyboard::KeyCode::KeyM => {
+                            winit::keyboard::KeyCode::KeyM if !death_or_gameover_locked => {
                                 ingame_menus::open_map_direct(state, false);
                                 return;
                             }

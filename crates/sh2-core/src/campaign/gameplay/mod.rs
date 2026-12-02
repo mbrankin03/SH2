@@ -70,6 +70,9 @@ pub(crate) fn run_prologue(
     sim.select_scenario(scenario);
     sim.scenario.action_difficulty = action_difficulty;
     sim.scenario.riddle_difficulty = riddle_difficulty;
+    let base_max_hp = crate::scenario::player_base_max_hp(scenario, action_difficulty);
+    sim.scenario.max_health = base_max_hp;
+    sim.scenario.health = base_max_hp;
     sim.scenario.ending_tracker = crate::endings::EndingPointTracker::default();
     match scenario {
         ScenarioKind::LetterFromSilentHeaven => {

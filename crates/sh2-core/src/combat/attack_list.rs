@@ -67,6 +67,64 @@ pub const SE_GREAT_KNIFE_WALL_HIT: u32 = 11037;
 pub const SE_PIPE_WALL_HIT: u32 = 11040;
 /// Chainsaw wall-rebound clank SFX (`0x2b30` = `11056`, `m3_play.c:1383`).
 pub const SE_CHAINSAW_WALL_HIT: u32 = 11056;
+/// Chainsaw enemy-hit flesh impact SFX (`0x2b26` = `11046`, `shBattleSetSoundDamage` `0x001207c0` L123).
+pub const SE_CHAINSAW_ENEMY_HIT: u32 = 0x2b26;
+/// Stomp / kick finishing blow enemy-hit impact SFX (`0x2b19` = `11033`, `shBattleSetSoundDamage` `0x001207c0` L130).
+pub const SE_STOMP_ENEMY_HIT: u32 = 0x2b19;
+
+/// Resolves the exact `SLUS_202.28` `shBattleSetSoundDamage` (`0x001207c0`,
+/// `Chacter/sh_character_battle.c:100-250`) enemy-hit impact `(se_id, volume)` when the player
+/// damages or finishes an enemy.
+///
+/// - Hyper Spray (`cVar1 == 8 || 9`): silent (`None`).
+/// - Chainsaw (`cVar1 == 0x17 || 0x18`): `0x2b26` @ `0.8`.
+/// - Stomp / Kick (`cVar1 == 0x19..=0x22`): `0x2b19` @ `0.8`.
+/// - Otherwise (when `!enemy_was_dead`): per-species impact bank (`0x2eef..` Lying Figure,
+///   `0x30d5..` Mannequin, `0x2fb0..` Creeper, `0x4845..` Flesh Lips, `0x477d..` Abstract Daddy,
+///   `0x471b..` Eddie, `0x49aa..` Mary Boss, `0x2f51..` Nurse, `0x3eee..` Pyramid Head,
+///   `0x2fde..` Mandarin).
+#[must_use]
+pub const fn resolve_enemy_hit_sfx(
+    species: crate::ai::creatures::EnemySpecies,
+    weapon: WeaponGrip,
+    is_stomp: bool,
+    enemy_was_dead: bool,
+    rand_val: u32,
+) -> Option<(u32, f32)> {
+    use crate::ai::creatures::EnemySpecies;
+
+    if matches!(weapon, WeaponGrip::HyperSpray) {
+        return None;
+    }
+    if matches!(weapon, WeaponGrip::Chainsaw) {
+        return Some((SE_CHAINSAW_ENEMY_HIT, 0.8));
+    }
+    if is_stomp {
+        return Some((SE_STOMP_ENEMY_HIT, 0.8));
+    }
+    if enemy_was_dead {
+        return None;
+    }
+
+    match species {
+        EnemySpecies::LyingFigure => Some((0x2eef + (rand_val & 3), 1.0)),
+        EnemySpecies::Mannequin => Some((0x30d5 + (rand_val & 3), 1.0)),
+        EnemySpecies::Creeper => Some((0x2fb0 + (rand_val % 6), 0.5)),
+        EnemySpecies::FleshLips => Some((0x4845 + (rand_val % 3), 1.0)),
+        EnemySpecies::AbstractDaddy => Some((0x477d + (rand_val & 3), 0.8)),
+        EnemySpecies::Eddie => Some((0x471b + (rand_val & 3), 1.0)),
+        EnemySpecies::MaryBoss => Some((0x49aa + (rand_val & 3), 0.8)),
+        EnemySpecies::Nurse => Some((0x2f51 + (rand_val & 3), 1.0)),
+        EnemySpecies::PyramidHead | EnemySpecies::TwinPyramidHead => match weapon {
+            WeaponGrip::SteelPipe => Some((0x3eef, 1.0)),
+            WeaponGrip::WoodenPlank => Some((0x3ef0, 1.0)),
+            WeaponGrip::Handgun => Some((0x3eee, 1.0)),
+            _ => Some((0x3ef2 + (rand_val & 3), 0.8)),
+        },
+        EnemySpecies::Mandarin => Some((0x2fde + (rand_val & 3), 1.0)),
+        EnemySpecies::RoomInsect => None,
+    }
+}
 
 /// Weapon grip classification matching PS2/PC `gWeaponHandGrip` (`sh2pc.exe` `0x0088d2f0`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]

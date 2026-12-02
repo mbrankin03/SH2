@@ -145,6 +145,17 @@ impl JamesBasicClips {
 pub struct JamesStageClips;
 
 impl JamesStageClips {
+    /// Canonical stage `.anm` overlay containing James's universal 41-bone death collapse
+    /// clips (`SLUS_202.28` `pjames_stage_anim` @ `0x0034f2a0`, `aid=20007..20028`).
+    pub const DEATH_COLLAPSE_ANM_REL_PATH: &'static str = "data/chr/jms/jms_stg_town_east.anm";
+
+    /// Authentic PS2/PC James death collapse clip (`SLUS_202.28` `pjames_stage_anim[4]`
+    /// @ `0x0034f2d0`, `aid=20010`, `start=1104..=1133` -> frames `80..=109` in
+    /// `jms_stg_town_east.anm`, `len=30`, speed `768` = `11.25 fps`, non-looping; selected by
+    /// `PlayerDamageMotionNo` `0x00107510` table `@1218` `0x002a8a80` for Lying Figure `0x24`/`0x25`
+    /// fatal hits).
+    pub const DEATH_COLLAPSE: AnimationClip = AnimationClip::from_ps2_speed(80, 109, 768, false);
+
     /// Authentic Flesh Lips overhead ceiling choke struggle loop (`aid=20039`)
     /// (loaded from `jms_stg_hospital_1fw_b.anm` frames `245..=268` @ 30fps, looping).
     pub const FLESH_LIPS_CHOKE_LOOP: AnimationClip = AnimationClip::new(245, 268, 30.0, true);

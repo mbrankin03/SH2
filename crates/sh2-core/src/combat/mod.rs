@@ -30,18 +30,19 @@ pub mod weapon_ray;
 
 pub use arena::CombatArena;
 pub use attack_list::{
-    get_attack_spec, is_continuous_weapon_sfx, AttackDispatchKind, AttackSpec, HyperSprayColor,
-    WeaponGrip, ATK_CHAINSAW_LIGHT, ATK_CHAINSAW_THRUST, ATK_GREAT_KNIFE_OVERHEAD_1,
-    ATK_GREAT_KNIFE_OVERHEAD_2, ATK_GREAT_KNIFE_SWING_1, ATK_GREAT_KNIFE_SWING_2, ATK_HANDGUN,
-    ATK_HANDGUN_STANDING, ATK_HUNTING_RIFLE, ATK_HYPER_SPRAY_1, ATK_HYPER_SPRAY_2, ATK_KICKS,
-    ATK_MARIA_CLEAVER_COMBO, ATK_MARIA_CLEAVER_HEAVY, ATK_MARIA_CLEAVER_LIGHT,
-    ATK_MARIA_REVOLVER_1, ATK_MARIA_REVOLVER_2, ATK_PIPE_COMBO, ATK_PIPE_LUNGE, ATK_PIPE_OVERHEAD,
-    ATK_PIPE_SWING, ATK_PLANK_COMBO, ATK_PLANK_HEAVY, ATK_PLANK_LIGHT, ATK_SHOTGUN, ATK_STOMPS,
-    SE_CHAINSAW_ATTACK, SE_CHAINSAW_ATTACK_REV, SE_CHAINSAW_IDLE_START, SE_CHAINSAW_WALL_HIT,
+    get_attack_spec, is_continuous_weapon_sfx, resolve_enemy_hit_sfx, AttackDispatchKind,
+    AttackSpec, HyperSprayColor, WeaponGrip, ATK_CHAINSAW_LIGHT, ATK_CHAINSAW_THRUST,
+    ATK_GREAT_KNIFE_OVERHEAD_1, ATK_GREAT_KNIFE_OVERHEAD_2, ATK_GREAT_KNIFE_SWING_1,
+    ATK_GREAT_KNIFE_SWING_2, ATK_HANDGUN, ATK_HANDGUN_STANDING, ATK_HUNTING_RIFLE,
+    ATK_HYPER_SPRAY_1, ATK_HYPER_SPRAY_2, ATK_KICKS, ATK_MARIA_CLEAVER_COMBO,
+    ATK_MARIA_CLEAVER_HEAVY, ATK_MARIA_CLEAVER_LIGHT, ATK_MARIA_REVOLVER_1, ATK_MARIA_REVOLVER_2,
+    ATK_PIPE_COMBO, ATK_PIPE_LUNGE, ATK_PIPE_OVERHEAD, ATK_PIPE_SWING, ATK_PLANK_COMBO,
+    ATK_PLANK_HEAVY, ATK_PLANK_LIGHT, ATK_SHOTGUN, ATK_STOMPS, SE_CHAINSAW_ATTACK,
+    SE_CHAINSAW_ATTACK_REV, SE_CHAINSAW_ENEMY_HIT, SE_CHAINSAW_IDLE_START, SE_CHAINSAW_WALL_HIT,
     SE_FIREARM_RELOAD, SE_GREAT_KNIFE_WALL_HIT, SE_HANDGUN_DRY_FIRE, SE_HANDGUN_SHOT,
     SE_HYPER_SPRAY_SHOT, SE_MELEE_SWISH, SE_PIPE_OR_FINISH, SE_PIPE_WALL_HIT, SE_PLANK_SWING,
     SE_PLANK_WALL_HIT, SE_RIFLE_DRY_FIRE, SE_RIFLE_SHOT, SE_SHOTGUN_DRY_FIRE, SE_SHOTGUN_SHOT,
-    SH2_ATTACK_LIST,
+    SE_STOMP_ENEMY_HIT, SH2_ATTACK_LIST,
 };
 pub use combo_gate::{request_next_attack_is_ok, resolve_combat_clip_timing};
 pub use controller::{
@@ -875,6 +876,191 @@ mod tests {
         assert!(
             pitch_rad <= 0.8 + 1e-3,
             "Hunting Rifle pitch must clamp to <= 0.8 rad (`0x00109260`), got {pitch_rad:.4}"
+        );
+    }
+
+    #[test]
+    fn test_sh2_226_death_collapse_anim_and_session_reset_clears_dead_state() {
+        use crate::animation::{resolve_player_combat_anim, AnimationStateKind, JamesStageClips};
+
+        // 1. `CombatMode::Dying` & `CombatMode::Dead` resolve to `pjames_stage_anim[4]`
+        //    (`aid=20010`, frames `80..=109` @ `11.25 fps` in `jms_stg_town_east.anm`).
+        for mode in [CombatMode::Dying, CombatMode::Dead] {
+            let cmd = resolve_player_combat_anim(WeaponGrip::WoodenPlank, mode, None, false, 0)
+                .expect("Dying/Dead must resolve to a death collapse animation");
+            assert_eq!(cmd.state, AnimationStateKind::Fall);
+            assert_eq!(cmd.clip, JamesStageClips::DEATH_COLLAPSE);
+            assert_eq!(
+                cmd.anm_rel_path,
+                JamesStageClips::DEATH_COLLAPSE_ANM_REL_PATH
+            );
+        }
+
+        // 2. Lethal damage transitions `Free -> Dying -> Dead`, and `reset_for_session` cleanly
+        //    restores saved HP and clears `CombatMode::Dead` / enemies / locks (`SH2-226` #15).
+        let mut arena = CombatArena::new();
+        arena.player.apply_damage(150.0, false);
+        assert_eq!(arena.player.health, 0.0);
+        assert_eq!(arena.player.mode, CombatMode::Dying);
+
+        for _ in 0..240 {
+            arena.tick_isolated(false, false, false, 1.0 / 60.0, 0);
+            if arena.player.mode == CombatMode::Dead {
+                break;
+            }
+        }
+        assert_eq!(arena.player.mode, CombatMode::Dead);
+
+        arena.locked_target_idx = Some(0);
+        arena.player.weapon = WeaponGrip::WoodenPlank;
+        arena.reset_for_session(72.5, 100.0, WeaponGrip::None);
+        assert_eq!(arena.player.mode, CombatMode::Free);
+        assert_eq!(arena.player.health, 72.5);
+        assert_eq!(arena.player.max_health, 100.0);
+        assert_eq!(arena.player.weapon, WeaponGrip::None);
+        assert!(arena.locked_target_idx.is_none());
+        assert!(arena.grapple_session.is_none());
+        assert!(arena.ai.enemies.is_empty());
+
+        // 3. Corrupt/0-HP save hydration guards against spawning dead on tick 1 (`SH2-226`).
+        arena.reset_for_session(0.0, 100.0, WeaponGrip::None);
+        assert_eq!(arena.player.health, 100.0);
+        assert_eq!(arena.player.mode, CombatMode::Free);
+
+        // 4. `player_base_max_hp` parity (`SLUS_202.28` `0x0010fcf0` / `0x002205b0` / `0x00533e80`):
+        //    Beginner & Easy = 200 (James) / 160 (Maria); Normal & Hard = 100 / 80.
+        use crate::config::ActionDifficulty;
+        use crate::scenario::{player_base_max_hp, ScenarioKind};
+        assert_eq!(
+            player_base_max_hp(
+                ScenarioKind::LetterFromSilentHeaven,
+                ActionDifficulty::Beginner
+            ),
+            200.0
+        );
+        assert_eq!(
+            player_base_max_hp(ScenarioKind::LetterFromSilentHeaven, ActionDifficulty::Easy),
+            200.0
+        );
+        assert_eq!(
+            player_base_max_hp(
+                ScenarioKind::LetterFromSilentHeaven,
+                ActionDifficulty::Normal
+            ),
+            100.0
+        );
+        assert_eq!(
+            player_base_max_hp(ScenarioKind::LetterFromSilentHeaven, ActionDifficulty::Hard),
+            100.0
+        );
+        assert_eq!(
+            player_base_max_hp(ScenarioKind::BornFromAWish, ActionDifficulty::Beginner),
+            160.0
+        );
+        assert_eq!(
+            player_base_max_hp(ScenarioKind::BornFromAWish, ActionDifficulty::Easy),
+            160.0
+        );
+        assert_eq!(
+            player_base_max_hp(ScenarioKind::BornFromAWish, ActionDifficulty::Normal),
+            80.0
+        );
+        assert_eq!(
+            player_base_max_hp(ScenarioKind::BornFromAWish, ActionDifficulty::Hard),
+            80.0
+        );
+
+        // 5. Grapple death (`CombatMode::Held -> Dying`) resets `anim_ended = false` and applies
+        //    death collapse clip timing rather than skipping straight to `Dead`.
+        let mut grapple_arena = CombatArena::new();
+        grapple_arena.player.health = 5.0;
+        grapple_arena.player.anim_ended = true;
+        grapple_arena.player.enter_dying();
+        assert_eq!(grapple_arena.player.mode, CombatMode::Dying);
+        assert!(!grapple_arena.player.anim_ended);
+        assert_eq!(grapple_arena.player.clip_length, 30.0);
+
+        // 6. `shBattleSetSoundDamage` (`SLUS_202.28` `0x001207c0`) enemy-hit impact SFX parity.
+        use crate::ai::creatures::EnemySpecies;
+        assert_eq!(
+            resolve_enemy_hit_sfx(
+                EnemySpecies::LyingFigure,
+                WeaponGrip::WoodenPlank,
+                false,
+                false,
+                0
+            ),
+            Some((0x2eef, 1.0))
+        );
+        assert_eq!(
+            resolve_enemy_hit_sfx(
+                EnemySpecies::LyingFigure,
+                WeaponGrip::WoodenPlank,
+                false,
+                false,
+                3
+            ),
+            Some((0x2ef2, 1.0))
+        );
+        assert_eq!(
+            resolve_enemy_hit_sfx(
+                EnemySpecies::LyingFigure,
+                WeaponGrip::WoodenPlank,
+                true,
+                false,
+                0
+            ),
+            Some((SE_STOMP_ENEMY_HIT, 0.8))
+        );
+        assert_eq!(
+            resolve_enemy_hit_sfx(
+                EnemySpecies::Mannequin,
+                WeaponGrip::Chainsaw,
+                false,
+                false,
+                0
+            ),
+            Some((SE_CHAINSAW_ENEMY_HIT, 0.8))
+        );
+        assert_eq!(
+            resolve_enemy_hit_sfx(
+                EnemySpecies::LyingFigure,
+                WeaponGrip::HyperSpray,
+                false,
+                false,
+                0
+            ),
+            None
+        );
+        assert_eq!(
+            resolve_enemy_hit_sfx(
+                EnemySpecies::PyramidHead,
+                WeaponGrip::SteelPipe,
+                false,
+                false,
+                0
+            ),
+            Some((0x3eef, 1.0))
+        );
+        assert_eq!(
+            resolve_enemy_hit_sfx(
+                EnemySpecies::PyramidHead,
+                WeaponGrip::WoodenPlank,
+                false,
+                false,
+                0
+            ),
+            Some((0x3ef0, 1.0))
+        );
+        assert_eq!(
+            resolve_enemy_hit_sfx(
+                EnemySpecies::LyingFigure,
+                WeaponGrip::WoodenPlank,
+                false,
+                true,
+                0
+            ),
+            None
         );
     }
 }

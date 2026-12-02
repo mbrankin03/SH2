@@ -9,7 +9,9 @@ use std::time::{Duration, Instant};
 use crate::state::AppState;
 use sh2_core::modern_camera::GameplayCameraMode;
 use sh2_core::room_loader::stage_room_descriptor;
-use sh2_debug::{PlaytestCameraMode, PlaytestFramePhasesMs, PlaytestOverlaySnapshot};
+use sh2_debug::{
+    PlaytestCameraMode, PlaytestFramePhasesMs, PlaytestOverlaySnapshot, PlaytestPlayerLifeState,
+};
 use sh2_ui::TextRasterizer;
 
 /// Minimum interval between Playtest Debug Overlay CPU re-rasterization + GPU texture uploads
@@ -265,6 +267,34 @@ pub(crate) fn build_playtest_snapshot(state: &AppState) -> PlaytestOverlaySnapsh
     playing_se.sort_unstable();
     playing_se.dedup();
 
+    let (player_hp, player_max_hp, player_life_state) = if state.active_test_room
+        == sh2_ui::menu::TestRoomKind::CombatArena
+        || state.campaign_orchestrator.is_some()
+    {
+        let life = match state.combat_arena.player.mode {
+            sh2_core::combat::CombatMode::Dying => PlaytestPlayerLifeState::Dying,
+            sh2_core::combat::CombatMode::Dead => PlaytestPlayerLifeState::Dead,
+            _ if state.combat_arena.player.health <= 0.0 => PlaytestPlayerLifeState::Dead,
+            _ => PlaytestPlayerLifeState::Alive,
+        };
+        (
+            state.combat_arena.player.health,
+            state.combat_arena.player.max_health,
+            life,
+        )
+    } else {
+        let life = if state.sim_core.scenario.health <= 0.0 {
+            PlaytestPlayerLifeState::Dead
+        } else {
+            PlaytestPlayerLifeState::Alive
+        };
+        (
+            state.sim_core.scenario.health,
+            state.sim_core.scenario.max_health,
+            life,
+        )
+    };
+
     PlaytestOverlaySnapshot {
         stage_id,
         stage_name,
@@ -273,6 +303,9 @@ pub(crate) fn build_playtest_snapshot(state: &AppState) -> PlaytestOverlaySnapsh
         player_pos_mm: [p_pos.x, p_pos.y, p_pos.z],
         player_yaw_deg: p_yaw_deg,
         floor_material,
+        player_hp,
+        player_max_hp,
+        player_life_state,
         camera_eye_mm: [camera_eye.x, camera_eye.y, camera_eye.z],
         camera_mode,
         cam_slot_index: state.sim_core.camera.active_road_index,

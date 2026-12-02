@@ -325,6 +325,61 @@ impl SurfaceBlitter {
         }
     }
 
+    /// Blits the LDR texture into `viewport` and then overlays optional 2px-tall vertically
+    /// shifted textured glitch strips (`SLUS_202.28` `look_hp` `0x001d9c10..0x001da160`,
+    /// `sh2pc.exe` `0x0046f210..0x0046f400`) in the same render pass using scissor rects.
+    pub fn render_ldr_with_bind_group_in_viewport_with_strips(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        bind_group: &wgpu::BindGroup,
+        dst: (&wgpu::TextureView, (u32, u32)),
+        load_op: wgpu::LoadOp<wgpu::Color>,
+        viewport: (f32, f32, f32, f32),
+        strips: &[(u32, u32, u32, u32)],
+    ) {
+        let (dst_view, dst_size) = dst;
+        let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("Surface LDR Viewport Blit Pass"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: dst_view,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: load_op,
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+        });
+
+        let (vx, vy, vw, vh) = viewport;
+        if vw > 0.0 && vh > 0.0 {
+            rpass.set_viewport(vx, vy, vw, vh, 0.0, 1.0);
+            rpass.set_pipeline(&self.ldr_pipeline);
+            rpass.set_bind_group(0, bind_group, &[]);
+            rpass.draw(0..3, 0..1);
+
+            let (dst_w, dst_h) = dst_size;
+            for &(sx, sy, sw, sh) in strips {
+                if sw == 0 || sh == 0 || sx >= dst_w || sy >= dst_h {
+                    continue;
+                }
+                let clamped_w = sw.min(dst_w - sx);
+                let clamped_h = sh.min(dst_h - sy);
+                if clamped_w == 0 || clamped_h == 0 {
+                    continue;
+                }
+                // Shift viewport up by `clamped_h` (2 logical px) to replicate `look_hp`'s
+                // `+2px` V-offset textured slice (`otn_itemmain.c:3391`, `sh2pc_00460000.c:7718`).
+                let shifted_y = (vy - clamped_h as f32).max(0.0);
+                rpass.set_viewport(vx, shifted_y, vw, vh, 0.0, 1.0);
+                rpass.set_scissor_rect(sx, sy, clamped_w, clamped_h);
+                rpass.draw(0..3, 0..1);
+            }
+        }
+    }
+
     /// Convenience render method that generates a bind group on demand.
     pub fn render(
         &self,

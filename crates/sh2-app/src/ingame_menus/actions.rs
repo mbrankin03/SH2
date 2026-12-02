@@ -196,6 +196,11 @@ pub(crate) fn apply_inventory_action(state: &mut AppState, action: InventoryActi
                 &mut state.sim_core.scenario,
                 &mut state.ingame_menus.inventory,
             );
+            // Mirror restored HP back into live `CombatController` and clear any stale
+            // gradual recovery pool so instant inventory healing cannot double-heal (`SH2-226`).
+            state.combat_arena.player.health = state.sim_core.scenario.health;
+            state.combat_arena.player.max_health = state.sim_core.scenario.max_health;
+            state.combat_arena.player.health_recovery_pool = 0.0;
         }
         InventoryAction::ExamineItem(item_id) => {
             // `sh2pc.exe` `otn_itemmain` (`0x00471ca6..0x0047219b`): examining Photo of Mary (`20`),

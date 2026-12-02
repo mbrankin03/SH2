@@ -84,7 +84,11 @@ pub fn resolve_player_combat_anim(
     is_heavy: bool,
     shoulder_side: usize,
 ) -> Option<PlayerCombatAnimCommand> {
-    let anm_rel_path = james_weapon_anm_rel_path(weapon);
+    let anm_rel_path = if matches!(mode, CombatMode::Dying | CombatMode::Dead) {
+        crate::animation::JamesStageClips::DEATH_COLLAPSE_ANM_REL_PATH
+    } else {
+        james_weapon_anm_rel_path(weapon)
+    };
     let left_side = (shoulder_side & 1) != 0;
     let mode4 = BlendMode::PoseCrossfade {
         duration_secs: MODE4_POSE_BLEND_DURATION_SECS,
@@ -149,9 +153,11 @@ pub fn resolve_player_combat_anim(
             JamesBasicClips::STRUGGLE_TORSO,
             mode4,
         ),
-        CombatMode::Dying | CombatMode::Dead => {
-            (AnimationStateKind::Fall, JamesBasicClips::FALL, mode4)
-        }
+        CombatMode::Dying | CombatMode::Dead => (
+            AnimationStateKind::Fall,
+            crate::animation::JamesStageClips::DEATH_COLLAPSE,
+            mode4,
+        ),
     };
 
     Some(PlayerCombatAnimCommand {

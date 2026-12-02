@@ -114,6 +114,30 @@ pub struct PlaytestFramePhasesMs {
     pub submit_present_ms: f32,
 }
 
+/// Compact player life-state label displayed in the `[F3]` Playtest Debug Overlay (`SH2-226`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PlaytestPlayerLifeState {
+    /// Player is alive and controllable.
+    #[default]
+    Alive,
+    /// Player reached `0 HP` and is playing the death collapse animation (`DAT_003c8410 == 1`).
+    Dying,
+    /// Player death animation finished (`DAT_003c8410 == 2`).
+    Dead,
+}
+
+impl PlaytestPlayerLifeState {
+    /// Returns a compact pure-ASCII label for the `[F3]` HUD.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Alive => "Alive",
+            Self::Dying => "Dying",
+            Self::Dead => "Dead",
+        }
+    }
+}
+
 /// Immutable per-frame telemetry snapshot consumed by the Playtest Debug Overlay renderer.
 ///
 /// All world coordinates and fog distances are in canonical **PS2 millimeters (mm)**, yaw is in
@@ -135,6 +159,12 @@ pub struct PlaytestOverlaySnapshot {
     pub player_yaw_deg: f32,
     /// Active `.cld` floor [`SurfaceMaterial`] directly beneath the player.
     pub floor_material: SurfaceMaterial,
+    /// Current live player HP (`SLUS_202.28` `shBattleGetJamesHP` `0x001239e0`).
+    pub player_hp: f32,
+    /// Maximum player HP (`100.0` Normal/Hard James, `200.0` Easy James, `80.0`/`160.0` Maria).
+    pub player_max_hp: f32,
+    /// Live player life state (`Alive`, `Dying`, `Dead`).
+    pub player_life_state: PlaytestPlayerLifeState,
     /// Active camera eye world position `[X, Y, Z]` in PS2 millimeters (mm).
     pub camera_eye_mm: [f32; 3],
     /// Active camera mode (PS2 Rail / OTS / FPS / Cutscene).
@@ -173,13 +203,40 @@ impl PlaytestOverlaySnapshot {
         }
     }
 
+    /// Returns the health status tier label matching `SLUS_202.28` `look_hp` (`0x001d9660`,
+    /// `Item/otn_itemmain.c:3233-3415`: `0.50` red-shift boundary) and `sh2-ui`'s
+    /// `ECG_CRITICAL_DANGER_RATIO` (`0.25`): `Fine` >= 50%, `Caution` > 25%, `Danger` > 0%,
+    /// `Dead` <= 0% or non-finite.
+    #[must_use]
+    pub fn player_health_tier_label(&self) -> &'static str {
+        if !self.player_hp.is_finite()
+            || self.player_hp <= 0.0
+            || self.player_life_state != PlaytestPlayerLifeState::Alive
+        {
+            return "Dead";
+        }
+        let max_hp = if self.player_max_hp.is_finite() && self.player_max_hp > 0.0 {
+            self.player_max_hp
+        } else {
+            100.0
+        };
+        let ratio = (self.player_hp / max_hp).clamp(0.0, 1.0);
+        if ratio >= 0.50 {
+            "Fine"
+        } else if ratio > 0.25 {
+            "Caution"
+        } else {
+            "Danger"
+        }
+    }
+
     /// Formats this snapshot into compact, pure-ASCII lines for corner HUD rendering.
     ///
     /// Guarantees every character is printable ASCII (`0x20..=0x7E`) so `sh2-ui`'s 8x8 bitmap
     /// rasterizer never drops glyphs.
     #[must_use]
     pub fn format_lines(&self) -> Vec<PlaytestOverlayLine> {
-        let mut lines = Vec::with_capacity(8);
+        let mut lines = Vec::with_capacity(9);
 
         let frame_ms = if self.frame_time_ms.is_finite() && self.frame_time_ms >= 0.0 {
             self.frame_time_ms
@@ -235,6 +292,25 @@ impl PlaytestOverlaySnapshot {
                 "PLR: ({px:.1}, {py:.1}, {pz:.1}) mm | YAW: {:.1} deg | MAT: {}",
                 self.player_yaw_deg,
                 self.floor_material.label()
+            ),
+        });
+
+        let hp = if self.player_hp.is_finite() {
+            self.player_hp.max(0.0)
+        } else {
+            0.0
+        };
+        let max_hp = if self.player_max_hp.is_finite() && self.player_max_hp > 0.0 {
+            self.player_max_hp
+        } else {
+            100.0
+        };
+        lines.push(PlaytestOverlayLine {
+            tone: PlaytestLineTone::Player,
+            text: format!(
+                "HP: {hp:.1}/{max_hp:.1} ({} | {})",
+                self.player_health_tier_label(),
+                self.player_life_state.label()
             ),
         });
 
@@ -358,6 +434,9 @@ mod tests {
             player_pos_mm: [-1234.5, 0.0, 5678.9],
             player_yaw_deg: 90.0,
             floor_material: SurfaceMaterial::Gravel,
+            player_hp: 100.0,
+            player_max_hp: 100.0,
+            player_life_state: PlaytestPlayerLifeState::Alive,
             camera_eye_mm: [-1500.2, -1800.0, 6200.4],
             camera_mode: PlaytestCameraMode::Ps2Rail,
             cam_slot_index: Some(12),
@@ -401,7 +480,7 @@ mod tests {
         assert!((snap.fps() - 60.0).abs() < 0.1);
 
         let lines = snap.format_lines();
-        assert_eq!(lines.len(), 8);
+        assert_eq!(lines.len(), 9);
         assert!(lines[0].text.contains("PLAYTEST DEBUG [F3]"));
         assert!(lines[0].text.contains("FPS:  60.0 (16.7ms)"));
         assert_eq!(
@@ -416,17 +495,18 @@ mod tests {
                 SurfaceMaterial::Gravel.label()
             )
         );
+        assert_eq!(lines[4].text, "HP: 100.0/100.0 (Fine | Alive)");
         assert_eq!(
-            lines[4].text,
+            lines[5].text,
             "CAM: (-1500.2, -1800.0, 6200.4) | PS2 Rail | .cam #12"
         );
-        assert_eq!(lines[5].text, "FOG: .fcl #2 | Near: 19000  Far: 33000 mm");
+        assert_eq!(lines[6].text, "FOG: .fcl #2 | Near: 19000  Far: 33000 mm");
         assert_eq!(
-            lines[6].text,
+            lines[7].text,
             "AUD: BGM p04 bgm_101.aix | SE: 0x3E80, 0x4268"
         );
         assert_eq!(
-            lines[7].text,
+            lines[8].text,
             "PERF: sim 0.42 | 3D 1.15 | HUD 0.08 | pres 0.25 ms | AutoNoVsync"
         );
 
@@ -450,6 +530,9 @@ mod tests {
             player_pos_mm: [-200.0, -50.5, -1800.0],
             player_yaw_deg: -135.5,
             floor_material: SurfaceMaterial::Concrete,
+            player_hp: 15.0,
+            player_max_hp: 100.0,
+            player_life_state: PlaytestPlayerLifeState::Alive,
             camera_eye_mm: [-420.0, -1450.0, -2950.0],
             camera_mode: PlaytestCameraMode::Cutscene,
             cam_slot_index: None,
@@ -470,9 +553,10 @@ mod tests {
         assert!(lines[3].text.contains("(-200.0, -50.5, -1800.0) mm"));
         assert!(lines[3].text.contains("YAW: -135.5 deg"));
         assert!(lines[3].text.contains("MAT: Concrete"));
-        assert!(lines[4].text.contains("Cutscene | .cam None"));
-        assert!(lines[5].text.contains("FOG: .fcl None"));
-        assert_eq!(lines[6].text, "AUD: BGM p00 None | SE: None");
+        assert_eq!(lines[4].text, "HP: 15.0/100.0 (Danger | Alive)");
+        assert!(lines[5].text.contains("Cutscene | .cam None"));
+        assert!(lines[6].text.contains("FOG: .fcl None"));
+        assert_eq!(lines[7].text, "AUD: BGM p00 None | SE: None");
     }
 
     #[test]
@@ -487,9 +571,9 @@ mod tests {
             lines[2].text,
             "TILES (9): ca01, ca02, ca03, ca04, ca05, ca06, +3"
         );
-        assert!(lines[4].text.contains("OTS (Right)"));
+        assert!(lines[5].text.contains("OTS (Right)"));
         assert_eq!(
-            lines[6].text,
+            lines[7].text,
             "AUD: BGM p04 bgm_101.aix | SE: 0x3E80, 0x4268, 0x4269, 0x44C6, 0x465A, +2"
         );
     }
@@ -507,6 +591,35 @@ mod tests {
         let lines = snap.format_lines();
         assert!(lines[0].text.contains("FPS:   0.0 ( 0.0ms)"));
         assert_eq!(lines[1].text, "STG: Synthetic Fog Runway | ROOM: none");
-        assert!(lines[4].text.contains("| FPS |"));
+        assert!(lines[5].text.contains("| FPS |"));
+    }
+
+    #[test]
+    fn formats_player_hp_tiers_and_death_states() {
+        let mut snap = sample_forest_snapshot();
+        snap.player_hp = 50.0;
+        assert_eq!(snap.format_lines()[4].text, "HP: 50.0/100.0 (Fine | Alive)");
+
+        snap.player_hp = 45.0;
+        assert_eq!(
+            snap.format_lines()[4].text,
+            "HP: 45.0/100.0 (Caution | Alive)"
+        );
+
+        snap.player_hp = 25.0;
+        assert_eq!(
+            snap.format_lines()[4].text,
+            "HP: 25.0/100.0 (Danger | Alive)"
+        );
+
+        snap.player_hp = f32::NAN;
+        assert_eq!(snap.format_lines()[4].text, "HP: 0.0/100.0 (Dead | Alive)");
+
+        snap.player_hp = 0.0;
+        snap.player_life_state = PlaytestPlayerLifeState::Dying;
+        assert_eq!(snap.format_lines()[4].text, "HP: 0.0/100.0 (Dead | Dying)");
+
+        snap.player_life_state = PlaytestPlayerLifeState::Dead;
+        assert_eq!(snap.format_lines()[4].text, "HP: 0.0/100.0 (Dead | Dead)");
     }
 }

@@ -195,13 +195,14 @@ impl GrappleSession {
                 }
                 player.struggle_meter = self.struggle_gauge;
 
-                // Apply authentic PS2 gripping damage over time
-                player.health = (player.health - self.spec.hold_dps * dt).max(0.0);
+                // Apply authentic PS2 gripping damage over time (respecting `god_mode`)
+                if !player.god_mode {
+                    player.health = (player.health - self.spec.hold_dps * dt).max(0.0);
+                }
 
                 if player.health <= 0.0 {
-                    player.mode = CombatMode::Dying;
-                    player.anim_frame = 0.0;
                     self.terminate(player, Some(enemy));
+                    player.enter_dying();
                     return;
                 }
 

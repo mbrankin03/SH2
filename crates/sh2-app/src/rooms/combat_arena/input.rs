@@ -41,6 +41,21 @@ pub(super) fn handle_combat_arena_key_input(
 
     match key_code {
         KeyCode::Escape | KeyCode::Backspace if pressed => {
+            // `SLUS_202.28` `EventMain` (`0x001a7810`, `Event/event.c:258-302`): suppress Pause
+            // menu during player death collapse, Game Over fade-out, or Game Over screen (`SH2-226`).
+            let death_or_gameover_locked = matches!(
+                state.combat_arena.player.mode,
+                sh2_core::combat::CombatMode::Dying | sh2_core::combat::CombatMode::Dead
+            ) || matches!(
+                state.campaign_orchestrator.as_ref().map(|o| &o.phase),
+                Some(
+                    sh2_core::campaign::CampaignPhase::GameOverFadeOut
+                        | sh2_core::campaign::CampaignPhase::GameOver
+                )
+            );
+            if death_or_gameover_locked {
+                return;
+            }
             state.clear_held_gameplay_keys();
             let stage_name = state.active_test_room.label();
             let can_save = state.menu_ctrl.options_menu.draft_config.game.save_anywhere;

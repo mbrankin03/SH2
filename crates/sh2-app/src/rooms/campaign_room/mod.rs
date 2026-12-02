@@ -198,6 +198,51 @@ impl CampaignRoomController {
         state.campaign_npcs.clear();
         state.campaign_stage_props.clear();
         state.campaign_pickups.clear();
+
+        // Initialize or restore live combat/animation/UI state so loading a save or starting a new
+        // game after dying never inherits `CombatMode::Dead`, `0 HP`, `animation_locked`, or a
+        // stale weapon from a prior session (`SH2-226`).
+        let initial_weapon = if !is_continue {
+            let base_max_hp = sh2_core::scenario::player_base_max_hp(scenario, action_diff);
+            state.sim_core.scenario.max_health = base_max_hp;
+            state.sim_core.scenario.health = base_max_hp;
+            sh2_core::combat::WeaponGrip::None
+        } else {
+            let max_hp = if state.sim_core.scenario.max_health.is_finite()
+                && state.sim_core.scenario.max_health > 0.0
+            {
+                state.sim_core.scenario.max_health
+            } else {
+                sh2_core::scenario::player_base_max_hp(scenario, action_diff)
+            };
+            state.sim_core.scenario.max_health = max_hp;
+            if !state.sim_core.scenario.health.is_finite() || state.sim_core.scenario.health <= 0.0
+            {
+                state.sim_core.scenario.health = max_hp;
+            }
+            let current_weapon = state.combat_arena.player.weapon;
+            let still_owned =
+                sh2_core::combat::CombatController::weapon_grip_to_item_id(current_weapon)
+                    .is_some_and(|id| state.sim_core.scenario.inventory_mgr.has_item(id));
+            if still_owned {
+                current_weapon
+            } else {
+                sh2_core::combat::WeaponGrip::None
+            }
+        };
+        state.combat_arena.reset_for_session(
+            state.sim_core.scenario.health,
+            state.sim_core.scenario.max_health,
+            initial_weapon,
+        );
+        state.sim_core.animation_locked = false;
+        state.upper_body_split_active = false;
+        state.last_combat_anim_key = None;
+        state.last_combat_anim_frame = 0.0;
+        state.ingame_menus.gameover = sh2_ui::GameOverScreen::new();
+        state.ingame_menus.red_cross = sh2_ui::inventory::RedCrossIconState::new();
+        state.clear_held_gameplay_keys();
+
         state
             .sim_core
             .scenario
@@ -752,6 +797,28 @@ impl RoomController for CampaignRoomController {
             && state.async_loader.pending_fmv.is_none()
             && was_fmv_playing;
         tick_input.active_stage_se_ids = crate::audio_dispatch::collect_active_stage_se_ids(state);
+        // `SLUS_202.28` `PlayerEventDeadAnimeFinish` (`0x00283820`, `DAT_003c8410 == 2`):
+        // while `CombatMode::Dying` is playing, hold off Game Over fade-out until collapse finishes.
+        tick_input.player_death_anim_in_progress =
+            state.combat_arena.player.mode == sh2_core::combat::CombatMode::Dying;
+        let was_game_over = matches!(
+            state.campaign_orchestrator.as_ref().map(|o| &o.phase),
+            Some(CampaignPhase::GameOver)
+        );
+        if was_game_over {
+            // Confirm/Cancel during Game Over skips into smooth fade-out (`sh2pc.exe` `FUN_00497ad0`)
+            // rather than hard-cutting straight to Title before `GameOverScreen` finishes fading.
+            if tick_input.confirm_terminal_exit
+                || tick_input.action_pressed
+                || tick_input.cancel_pressed
+            {
+                state.ingame_menus.gameover.request_skip();
+                tick_input.confirm_terminal_exit = false;
+                tick_input.action_pressed = false;
+                tick_input.cancel_pressed = false;
+            }
+            tick_input.gameover_finished = state.ingame_menus.gameover.is_done();
+        }
 
         if let Some(ref mut ls) = state.loading_screen {
             ls.tick(dt_sec);
@@ -833,6 +900,18 @@ impl RoomController for CampaignRoomController {
 
         match state.campaign_orchestrator.as_ref().map(|o| &o.phase) {
             Some(CampaignPhase::GameOver) => {
+                if !was_game_over {
+                    state.ingame_menus.gameover = sh2_ui::GameOverScreen::new();
+                    // `sh2pc.exe` `FUN_00497ad0` (`0x00497ad0`, `0x3f4` + `0xeaef`):
+                    // silence active stage BGM and looping/spatial SEs when entering Game Over.
+                    state.bgm_manager.stop_all(state.audio_engine.as_mut());
+                    state.se_pool.reset();
+                    state.standalone_stage_audio.reset();
+                    if let Some(ref mut bank) = state.audio_bank {
+                        bank.stop_all_looping_se();
+                        bank.stop_all_spatial_handles();
+                    }
+                }
                 state.ingame_menus.gameover.tick(dt_sec);
             }
             Some(CampaignPhase::ActiveGameplay) => {

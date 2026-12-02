@@ -177,6 +177,63 @@ impl CombatArena {
         }
     }
 
+    /// Resets live player combat/grapple/targeting/enemy state for a fresh campaign session or
+    /// save-slot hydration (`SH2-226`).
+    ///
+    /// Restores player HP/max HP from the authoritative [`crate::scenario::ScenarioState`]
+    /// snapshot (guarding corrupt/0-HP saves to `max_hp`), forces [`CombatMode::Free`], resets
+    /// weapon/guard/spray/recovery/grapple timers, and clears active AI enemies so the stage
+    /// loader respawns them cleanly.
+    pub fn reset_for_session(&mut self, hp: f32, max_hp: f32, weapon: WeaponGrip) {
+        let clamped_max = if max_hp.is_finite() && max_hp > 0.0 {
+            max_hp
+        } else {
+            100.0
+        };
+        let clamped_hp = if hp.is_finite() && hp > 0.0 {
+            hp.clamp(0.0, clamped_max)
+        } else {
+            clamped_max
+        };
+        self.player.clear_active_combat_action();
+        self.player.weapon = weapon;
+        self.player.shoulder_side = 0;
+        self.player.max_health = clamped_max;
+        self.player.health = clamped_hp;
+        self.player.health_recovery_pool = 0.0;
+        self.player.mode = CombatMode::Free;
+        self.player.anim_frame = 0.0;
+        self.player.anim_ended = false;
+        self.player.charge_timer = -1.0;
+        self.player.charge_is_stomp = false;
+        self.player.combo_requested = false;
+        self.player.handgun_rapid_chained = false;
+        self.player.shot_discharged = false;
+        self.player.hyper_spray_sfx_cooldown = 0.0;
+        self.player.hyper_spray_sfx_played = false;
+        self.player.hyper_spray_charge = super::HYPER_SPRAY_MAX_CHARGE_SECS;
+        self.player.hyper_spray_shakes = super::HYPER_SPRAY_INITIAL_SHAKES;
+        self.player.guard_state = super::targeting::GuardState::default();
+        self.player.last_guard_triggered = false;
+        self.player.last_guard_held = false;
+        self.player.invulnerability_timer = 0.0;
+        self.player.struggle_meter = 0.0;
+        self.player.low_health_pulse = 1.0;
+        self.player.muzzle_flash_timer = 0.0;
+        self.player.pending_sfx = None;
+        self.player.rebound_clip = None;
+        self.player.rebound_source_attack_id = None;
+        self.prev_blade_tip = None;
+        self.attack_hit_registered = false;
+        self.last_multi_hit_frame = None;
+        self.aim_dir_override = None;
+        self.locked_target_idx = None;
+        self.grappling_enemy_idx = None;
+        self.grapple_session = None;
+        self.pending_enemy_sfx = None;
+        self.ai.enemies.clear();
+    }
+
     fn fill_target_candidates(&mut self) {
         self.scratch_target_candidates.clear();
         for (index, e) in self.ai.enemies.iter().enumerate() {

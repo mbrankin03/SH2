@@ -640,17 +640,39 @@ fn present_to_surface(state: &mut AppState, is_in_game: bool) -> Option<(f32, f3
                     occlusion_query_set: None,
                 });
             } else {
-                let vp = sh2_ui::inventory::HealthEcgState::snapshot_viewport_rect(
-                    state.surface_config.width as f32,
-                    state.surface_config.height as f32,
-                );
-                state.blitter.render_ldr_with_bind_group_in_viewport(
-                    &mut encoder,
-                    &state.blit_bind_group,
-                    &surface_view,
-                    wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                    vp,
-                );
+                let sw = state.surface_config.width;
+                let sh = state.surface_config.height;
+                let vp =
+                    sh2_ui::inventory::HealthEcgState::snapshot_viewport_rect(sw as f32, sh as f32);
+                let hp = state.sim_core.scenario.health;
+                let max_hp = state.sim_core.scenario.max_health;
+                let sx = vp.2 / sh2_ui::inventory::health_ecg::STATUS_SNAPSHOT_W_512;
+                let sy = vp.3 / sh2_ui::inventory::health_ecg::STATUS_SNAPSHOT_H_448;
+                let strips: Vec<(u32, u32, u32, u32)> = state
+                    .ingame_menus
+                    .inventory
+                    .health_ecg
+                    .glitch_strips(hp, max_hp)
+                    .into_iter()
+                    .map(|s| {
+                        (
+                            (vp.0 + s.x_off_512 * sx).round().max(0.0) as u32,
+                            (vp.1 + s.y_off_448 * sy).round().max(0.0) as u32,
+                            (s.width_512 * sx).round().max(1.0) as u32,
+                            (s.height_448 * sy).round().max(1.0) as u32,
+                        )
+                    })
+                    .collect();
+                state
+                    .blitter
+                    .render_ldr_with_bind_group_in_viewport_with_strips(
+                        &mut encoder,
+                        &state.blit_bind_group,
+                        (&surface_view, (sw, sh)),
+                        wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        vp,
+                        &strips,
+                    );
             }
         } else {
             state.blitter.render_ldr_with_bind_group(

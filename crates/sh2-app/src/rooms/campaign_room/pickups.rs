@@ -11,11 +11,10 @@ use std::collections::HashMap;
 use crate::assets::{
     load_character_asset, CharacterAsset, CharacterTextureSource, PreparedCharacterTextureSlot,
 };
+use sh2_core::campaign::build_prop_world_matrix;
 use sh2_core::config::WorldTextureQuality;
 use sh2_core::world::ActiveRoomPickup;
 use sh2_renderer::RenderContext;
-
-use super::props::build_prop_world_matrix;
 
 /// Unique per-pickup instance key `(chr_id, flag_id)` for lightweight per-instance bone buffers
 /// while heavy `.mdl` geometry and 4K/PBR textures are shared once per `chr_id`.
@@ -192,8 +191,11 @@ impl CampaignPickupCache {
                 continue;
             };
             let bone_count = shared.model.bone_count.max(1);
-            let world_mat =
-                build_prop_world_matrix(pickup.position_mm, [0.0, pickup.rot_y_rad, 0.0]);
+            let world_mat = build_prop_world_matrix(
+                pickup.chr_id,
+                pickup.position_mm,
+                [0.0, pickup.rot_y_rad, 0.0],
+            );
             inst.skin_scratch.clear();
             inst.skin_scratch.resize(bone_count, world_mat);
         }

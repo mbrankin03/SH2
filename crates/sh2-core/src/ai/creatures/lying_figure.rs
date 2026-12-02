@@ -157,6 +157,11 @@ pub struct LyingFigureController {
     /// `*(work + 2) = 4` `enSCUCtrlEvent` — Stage 5 `ev_prog[3]` `0x0059d4e3` `cb05` blood-trail
     /// transient silhouette): non-hostile cutscene actor (`enSCUCtrlEvent`).
     pub is_event_actor: bool,
+    /// `true` when spawned with `sub_type == 0x11` (`17`, `enSCUInitData` `SLUS_202.28` `0x001603b0`,
+    /// `en_scu.c:101, 160-163`): keeps `EnSCUAnime[1]` (Walk) and advances forward along `yaw` via
+    /// `enSCUCtrlEvent` (`0x00160980`) -> `enSCUAnimeExec` (`0x001642f0`) -> `enSetTransWalk` +
+    /// `enMoveExec` (`402.0 mm/s`, Stage 5 `cb05` fog silhouette walk-away, `SH2-227`).
+    pub is_event_walk_actor: bool,
     /// `true` when spawned with `sub_type == 0x10` (`16`, `enSCUInitData` `SLUS_202.28` `0x001603b0`, `en_scu.c:156`):
     /// Stage 5 Vachss Rd tunnel First Lying Figure (`*(work + 5) = 0x20`, `0.8x` HP/Endurance).
     pub is_first_tunnel_scu: bool,
@@ -214,6 +219,7 @@ impl LyingFigureController {
             apply_stage_hp_multipliers(EnemySpecies::LyingFigure, SCU_HP[idx], SCU_END[idx], place);
 
         let is_event_actor = matches!(sub_type, 0x0f | 0x11);
+        let is_event_walk_actor = sub_type == 0x11;
         let is_first_tunnel_scu = sub_type == 0x10;
         let (hp, end) = match sub_type {
             1 => (base_hp * 1.2, base_end * 1.2),
@@ -247,6 +253,7 @@ impl LyingFigureController {
             path_state: EnemyPathState::new(yaw),
             tribe_alert_target: None,
             is_event_actor,
+            is_event_walk_actor,
             is_first_tunnel_scu,
             first_tunnel_defeated_event: false,
             walk_loop_completed: false,
@@ -335,7 +342,20 @@ impl LyingFigureController {
         path_sway_sample: f32,
         dt: f32,
     ) {
-        if self.state == ScuState::Dying || self.is_event_actor {
+        if self.state == ScuState::Dying {
+            return;
+        }
+        if self.is_event_actor {
+            // `SLUS_202.28` `enSCUCtrlEvent` (`0x00160980`, `en_scu.c:290-296`) ->
+            // `enSCUAnimeExec` (`0x001642f0`) + `enMoveExec`:
+            // `sub_type == 0x11` (`*(work + 5) = 0x21`, Stage 5 `cb05` blood-trail silhouette)
+            // keeps `EnSCUAnime[1]` (Walk) and translates forward along `yaw` via `enSetTransWalk`
+            // (`402.0 mm/s` base walk speed, `SH2-227`). `sub_type == 0x0f` stays stationary (`0x1f`).
+            if self.is_event_walk_actor {
+                let walk_speed = 402.0;
+                self.position.x += self.yaw.sin() * walk_speed * dt;
+                self.position.z += self.yaw.cos() * walk_speed * dt;
+            }
             return;
         }
 
@@ -1124,5 +1144,60 @@ mod tests {
         }
         assert!(spitter.walk_loop_completed);
         assert_eq!(spitter.state, ScuState::Attack);
+    }
+
+    #[test]
+    fn test_sh2_227_cb05_event_subtype_0x11_walks_forward_into_fog() {
+        // `SLUS_202.28` `enSCUInitData` `case 0x11` (`0x001603b0`, `en_scu.c:101, 160-163`) +
+        // `enSCUCtrlEvent` (`0x00160980`): Stage 5 `cb05` blood-trail transient Lying Figure
+        // keeps `EnSCUAnime[1]` (Walk) and shambling forward along `yaw = 0.0` (`+Z`) at `402.0 mm/s`.
+        let spawn = Vec3::new(2125.0, 0.0, -32_300.0);
+        let mut walker = LyingFigureController::new_for_stage_with_subtype(
+            0,
+            spawn,
+            0.0,
+            DifficultyLevel::Normal,
+            StagePlace::Default,
+            0x11,
+        );
+        assert!(walker.is_event_actor);
+        assert!(walker.is_event_walk_actor);
+
+        let target = PerceivableTarget::new(Vec3::new(3175.0, 0.0, -38_702.0), 0.0, false, false);
+        for _ in 0..60 {
+            walker.update(
+                &target,
+                RoomLighting::Lit,
+                DifficultyLevel::Normal,
+                1.0 / 60.0,
+            );
+        }
+        assert!(
+            (walker.position.z - (spawn.z + 402.0)).abs() < 1.0,
+            "sub_type 0x11 must advance +402 mm along +Z in 1.0s, got {:?}",
+            walker.position
+        );
+        assert_eq!(walker.state, ScuState::Wander);
+
+        // `sub_type == 0x0f` (pre-battle tunnel pose `0x1f`) must stay stationary.
+        let mut stationary = LyingFigureController::new_for_stage_with_subtype(
+            1,
+            spawn,
+            0.0,
+            DifficultyLevel::Normal,
+            StagePlace::Default,
+            0x0f,
+        );
+        assert!(stationary.is_event_actor);
+        assert!(!stationary.is_event_walk_actor);
+        for _ in 0..60 {
+            stationary.update(
+                &target,
+                RoomLighting::Lit,
+                DifficultyLevel::Normal,
+                1.0 / 60.0,
+            );
+        }
+        assert_eq!(stationary.position, spawn);
     }
 }

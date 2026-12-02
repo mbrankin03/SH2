@@ -185,6 +185,7 @@ pub(crate) fn run_active_gameplay(
             ending_bit,
         ) = {
             let scen = &mut sim.scenario;
+            let prev_prog_msg = scen.prog_runner.active_message_id();
             let still_running = scen.prog_runner.tick_with_campaign(
                 down,
                 held,
@@ -221,11 +222,17 @@ pub(crate) fn run_active_gameplay(
                         channel: 0,
                     });
             }
+            let requested_demo = scen.prog_runner.take_requested_demo();
             if let Some(msg_id) = scen.prog_runner.active_message_id() {
                 if msg_id >= 0 {
                     effects.stage_message = Some(msg_id as u16);
                 }
-            } else if !still_running {
+            } else if !still_running || prev_prog_msg.is_some() || requested_demo.is_some() {
+                // Match `sh2pc.exe` `0x0059d446 -> 0x47eee0` (`fontClear()`): clear an active
+                // stage-program subtitle as soon as the program drops `active_message_id` from
+                // `Some(_)` to `None` mid-program (e.g. Stage 5 `ev_prog[3]` clearing *"Are these
+                // marks... blood!?"* at `2.2 s` before launching `machi.dds`), not only when the
+                // program finishes (`SH2-227`).
                 effects.clear_message = true;
             }
             (
@@ -234,7 +241,7 @@ pub(crate) fn run_active_gameplay(
                 scen.prog_runner.take_player_teleport(),
                 scen.prog_runner.take_event_move_target(),
                 scen.prog_runner.take_camera_override(),
-                scen.prog_runner.take_requested_demo(),
+                requested_demo,
                 scen.prog_runner.take_requested_demo_id(),
                 scen.prog_runner.take_requested_demo_post_pose(),
                 scen.prog_runner.take_open_save_point_id(),

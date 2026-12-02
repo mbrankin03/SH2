@@ -315,13 +315,18 @@ impl DramaDemoPlayer {
 
         if self.scene_frame >= total_f {
             self.scene_frame = self.max_scene_frame();
-            // In cutscenes where the voiceover outlasts the `.dds` camera track (e.g. Mary's letter
-            // narration at the end of `tenbou`, where `.dds` ends at frame 1927 while `voice.afs[118]`
-            // and subtitles continue up to frame 3954), hold the final `.dds` frame until the voice
-            // stream finishes!
-            let voice_still_active = voice_pos_secs.is_some()
-                || (self.voice_started && self.msg_frame < last_subtitle_end);
-            if !voice_still_active {
+            // `SLUS_202.28` `DdsPlay` (`0x001b1980`, `Event/demoview.c:580-582`) and retail
+            // `sh2pc.exe` `FUN_004a13c0` (`0x004a13c0`, `sh2pc_004a0000.c:1377-1379`) return `1`
+            // (finished) immediately once `_demo_frame >= _total_demo_frame`, without holding on
+            // trailing audio silence (`SH2-227`).
+            //
+            // Exception: `demo_no == 2` (`tenbou` Observation Deck), where Mary's letter narration
+            // (`voice.afs[118]` and `SUBTITLES_TENBOU` up to frame `3954`) intentionally outlasts
+            // `tenbou.dds` (`1927` frames; handled in retail via `SubtitlesManager` `0x001b3500`).
+            let hold_for_extended_narration = self.info.demo_no == 2
+                && (voice_pos_secs.is_some()
+                    || (self.voice_started && self.msg_frame < last_subtitle_end));
+            if !hold_for_extended_narration {
                 self.skip();
                 self.last_df_hook = df_hook;
                 return df_hook;

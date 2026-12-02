@@ -539,3 +539,67 @@ fn sh2_220_retail_poison_tbn2_decodes_cleanly() {
         assert_eq!(decoded.rgba.len(), decoded.width * decoded.height * 4);
     }
 }
+
+#[test]
+fn sh2_227_cb05_ev_prog3_clears_blood_subtitle_before_machi_dds() {
+    use sh2_core::campaign::{CampaignOrchestrator, CampaignPhase, CampaignTickInput};
+    use sh2_core::config::OutdoorStreamingMode;
+    use sh2_core::events::{
+        STG5_BLOOD_MSG_CLEAR_SECS, STG5_BLOOD_TRAIL_DEMO_NO, STG5_BLOOD_TRAIL_WALK_TARGET_POS,
+        STG5_MSG_BLOOD_MARKS,
+    };
+
+    let mut sim = SimulationCore::new(ScenarioKind::LetterFromSilentHeaven);
+    sim.scenario.current_stage = 5;
+    sim.scenario.current_room = "cb05".to_string();
+    let mut orch = CampaignOrchestrator::from_saved_stage(
+        5,
+        Some("cb05".to_string()),
+        STG5_BLOOD_TRAIL_WALK_TARGET_POS,
+        0.0,
+        OutdoorStreamingMode::ClassicPs2LoadBg2x2,
+        false,
+    );
+    orch.phase = CampaignPhase::ActiveGameplay;
+    orch.player_locked = false;
+
+    // Start Stage 5 `ev_prog[3]` (`cb05` blood-trail / first Lying Figure sighting).
+    sim.scenario.prog_runner.start(5, 3, 0);
+    let idle = CampaignTickInput::default();
+
+    // Advance through step `0x00` -> `0x1b` walk-in until `msg[28]` (*"Are these marks... blood!?"*) appears.
+    let mut saw_blood_msg = false;
+    for _ in 0..300 {
+        let eff = orch.step(&mut sim, &idle, 1.0 / 60.0);
+        if eff.stage_message == Some(STG5_MSG_BLOOD_MARKS as u16) {
+            saw_blood_msg = true;
+            break;
+        }
+    }
+    assert!(saw_blood_msg, "ev_prog[3] must show msg[28] after walk-in");
+
+    // Step across `STG5_BLOOD_MSG_CLEAR_SECS` (2.2s): `effects.clear_message` MUST fire while
+    // `ev_prog[3]` is still running, before `machi.dds` (`demo_no = 42`) launches at `2.3s`.
+    let mut cleared_before_demo = false;
+    let mut launched_machi = false;
+    let ticks = ((STG5_BLOOD_MSG_CLEAR_SECS + 0.3) * 60.0).ceil() as usize;
+    for _ in 0..ticks {
+        let eff = orch.step(&mut sim, &idle, 1.0 / 60.0);
+        if eff.clear_message {
+            cleared_before_demo = true;
+        }
+        if eff
+            .start_drama_demo
+            .as_ref()
+            .is_some_and(|d| d.demo_no == STG5_BLOOD_TRAIL_DEMO_NO)
+        {
+            launched_machi = true;
+            break;
+        }
+    }
+    assert!(
+        cleared_before_demo,
+        "ev_prog[3] must emit effects.clear_message at 2.2s so msg[28] never sticks across machi.dds"
+    );
+    assert!(launched_machi, "ev_prog[3] must launch machi.dds at 2.3s");
+}

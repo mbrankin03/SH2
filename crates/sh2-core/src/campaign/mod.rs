@@ -15,6 +15,7 @@ pub mod indoor_rooms;
 pub mod io;
 pub mod npc_spawns;
 pub mod orchestrator;
+pub mod prop_transform;
 pub mod retail_events;
 pub mod room_name;
 pub mod save;
@@ -39,6 +40,7 @@ pub use npc_spawns::{
     CampaignNpcSpawn, NpcAnimClip, STG4_ANGELA_ANM_REL_PATH,
 };
 pub use orchestrator::CampaignOrchestrator;
+pub use prop_transform::{build_prop_world_matrix, prop_uses_world_screen_ry_pi};
 pub use save::{
     validate_save_data, CampaignSaveSnapshot, ClearDataProfile, SaveSlotEntry, SaveSlotKind,
     SaveSlotRepository, SaveValidationError, AUTOSAVE_FILENAME, BINARY_SAVE_MAGIC,

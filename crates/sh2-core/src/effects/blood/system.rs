@@ -526,7 +526,10 @@ impl BloodEffectSystem {
             self.bloody_steps_remaining -= 1;
             let side = self.next_foot_side & 1;
             self.next_foot_side = side ^ 1;
-            let sign = if side == 0 { 1.0 } else { -1.0 };
+            // `SLUS_202.28` `shJamesEffectFoot` (`0x002842f0`, `Chacter/m3_play_efect.c:86-96`):
+            // `side=0` queries left ankle/toe bones `0x19`/`0x1d` (`-right_vec`, `u=[0.125, 0.25]`),
+            // `side=1` queries right ankle/toe bones `0x1a`/`0x1e` (`+right_vec`, `u=[0.0, 0.125]`).
+            let sign = if side == 0 { -1.0 } else { 1.0 };
             let right_vec = Vec3::new(player_yaw.cos(), 0.0, -player_yaw.sin());
             let foot_xz = player_pos_mm + right_vec * (sign * BLOOD_FOOTMARK_STANCE_OFFSET_MM);
             let floor_y = floor_y_at_xz(foot_xz);

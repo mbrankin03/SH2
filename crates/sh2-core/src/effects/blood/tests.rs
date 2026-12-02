@@ -168,3 +168,65 @@ fn room_transition_respects_vanilla_blood_clear_vs_persistent_decals() {
     assert_eq!(sys.active_counts().1, 0);
     let _ = persistent_cfg;
 }
+
+#[test]
+fn bloody_footprint_chirality_matches_sh_james_effect_foot() {
+    let cfg = BloodSystemConfig::default();
+
+    for yaw in [0.0_f32, std::f32::consts::FRAC_PI_2] {
+        let mut sys = BloodEffectSystem::new();
+        sys.post_impact(ImpactDescriptor {
+            kind: ImpactKind::ExpandingPool,
+            position_mm: Vec3::ZERO,
+            velocity_mm_s: Vec3::ZERO,
+            yaw_rad: 0.0,
+            mode: 0,
+        });
+        for _ in 0..480 {
+            sys.step(
+                BLOOD_DT_30HZ,
+                |_| 0.0,
+                Vec3::new(5000.0, 0.0, 5000.0),
+                yaw,
+                false,
+                cfg,
+            );
+        }
+
+        // Step inside the pool to charge BloodStick00, then take two footsteps outside the pool.
+        sys.step(BLOOD_DT_30HZ, |_| 0.0, Vec3::ZERO, yaw, false, cfg);
+        assert_eq!(sys.bloody_steps_remaining(), MAX_BLOODY_STEPS);
+
+        let walk_center_0 = Vec3::new(2000.0, 0.0, 2000.0);
+        let walk_center_1 = Vec3::new(2500.0, 0.0, 2500.0);
+        sys.step(BLOOD_DT_30HZ, |_| 0.0, walk_center_0, yaw, true, cfg);
+        sys.step(BLOOD_DT_30HZ, |_| 0.0, walk_center_1, yaw, true, cfg);
+
+        let mut items = Vec::new();
+        sys.build_render_items(cfg, &mut items);
+        let footprints: Vec<_> = items
+            .iter()
+            .filter(|it| {
+                (it.half_extents_mm[0] - BLOOD_FOOTMARK_HALF_WIDTH_MM).abs() < 1e-3
+                    && (it.half_extents_mm[1] - BLOOD_FOOTMARK_HALF_LENGTH_MM).abs() < 1e-3
+            })
+            .collect();
+        assert_eq!(footprints.len(), 2);
+
+        let right_vec = Vec3::new(yaw.cos(), 0.0, -yaw.sin());
+        let expected_left_pos = walk_center_0 - right_vec * BLOOD_FOOTMARK_STANCE_OFFSET_MM;
+        let expected_right_pos = walk_center_1 + right_vec * BLOOD_FOOTMARK_STANCE_OFFSET_MM;
+
+        // First footprint (`side=0`): left shoe at `-right_vec`, `u = [0.125, 0.25]`.
+        assert!((footprints[0].position_mm - expected_left_pos).length() < 1e-3);
+        assert!((footprints[0].uv_rect[0] - 0.125).abs() < 1e-6);
+        assert!((footprints[0].uv_rect[2] - 0.25).abs() < 1e-6);
+        assert!((footprints[0].yaw_rad - yaw).abs() < 1e-6);
+
+        // Second footprint (`side=1`): right shoe at `+right_vec`, `u = [0.0, 0.125]`.
+        assert!((footprints[1].position_mm - expected_right_pos).length() < 1e-3);
+        assert!((footprints[1].uv_rect[0] - 0.0).abs() < 1e-6);
+        assert!((footprints[1].uv_rect[2] - 0.125).abs() < 1e-6);
+        assert!((footprints[1].yaw_rad - yaw).abs() < 1e-6);
+    }
+}

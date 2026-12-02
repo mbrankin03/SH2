@@ -9,6 +9,8 @@ pub(crate) mod messages;
 pub(crate) mod npcs;
 pub(crate) mod props;
 #[cfg(test)]
+mod props_visual_tests;
+#[cfg(test)]
 mod tests;
 
 use std::time::Duration;

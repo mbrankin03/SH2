@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use crate::assets::{
     load_character_asset, CharacterAsset, CharacterTextureSource, PreparedCharacterTextureSlot,
 };
-use sh2_core::campaign::CampaignStagePropSpawn;
+use sh2_core::campaign::{build_prop_world_matrix, CampaignStagePropSpawn};
 use sh2_core::config::WorldTextureQuality;
 use sh2_renderer::RenderContext;
 
@@ -181,9 +181,9 @@ impl CampaignStagePropCache {
     }
 
     /// Writes world-space bind-pose skinning matrices into each active prop's `skin_scratch`
-    /// buffer using the exact PS2 `shRotMatrixZ` -> `shRotMatrixY` -> `shRotMatrixX` Euler order
-    /// (`SLUS_202.28` `Chacter/item_screen_obj.c:187-189`, `shCharacterWorldScreenObjectSetNew`
-    /// `0x00103450`).
+    /// buffer using the exact PS2/PC `T(pos) * R(rot) * Ry(PI)` transform (`SLUS_202.28`
+    /// `shCharacterWorldScreenObjectSetNew` `0x00103450`, `getRmat` `0x00103350`, `UpdateMatrix`
+    /// `0x0011d200`; `sh2pc.exe` `FUN_00554ac0` `0x00554ac0`, `FUN_00554a60` `0x00554a60`).
     pub fn evaluate_transforms(&mut self) {
         if self.active_props.is_empty() {
             return;
@@ -196,7 +196,7 @@ impl CampaignStagePropCache {
                 continue;
             };
             let bone_count = shared.model.bone_count.max(1);
-            let world_mat = build_prop_world_matrix(prop.position_mm, prop.rotation_rad);
+            let world_mat = build_prop_world_matrix(prop.kind, prop.position_mm, prop.rotation_rad);
             inst.skin_scratch.clear();
             inst.skin_scratch.resize(bone_count, world_mat);
         }
@@ -219,21 +219,4 @@ impl CampaignStagePropCache {
             }
         }
     }
-}
-
-/// Builds the row-major 4x4 world matrix `T(pos) * Rx(rx) * Ry(ry) * Rz(rz)` matching PS2
-/// `SLUS_202.28` `getRmat` (`Chacter/item_screen_obj.c:187-189`: `shRotMatrixZ`, `shRotMatrixY`,
-/// `shRotMatrixX`) and `shCharacterWorldScreenObjectSetNew` (`0x00103450`).
-#[must_use]
-pub(crate) fn build_prop_world_matrix(pos_mm: [f32; 3], rot_rad: [f32; 3]) -> [[f32; 4]; 4] {
-    let rot = glam::Mat4::from_euler(glam::EulerRot::XYZ, rot_rad[0], rot_rad[1], rot_rad[2]);
-    let m = glam::Mat4::from_translation(glam::Vec3::from_array(pos_mm)) * rot;
-    let c = m.to_cols_array_2d();
-    // Convert column-major `glam::Mat4` to row-major `[[f32; 4]; 4]` expected by `GpuSkeletalMesh`.
-    [
-        [c[0][0], c[1][0], c[2][0], c[3][0]],
-        [c[0][1], c[1][1], c[2][1], c[3][1]],
-        [c[0][2], c[1][2], c[2][2], c[3][2]],
-        [c[0][3], c[1][3], c[2][3], c[3][3]],
-    ]
 }

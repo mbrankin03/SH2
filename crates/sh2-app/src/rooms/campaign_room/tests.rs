@@ -2849,3 +2849,64 @@ fn test_sh2_210_direct_memo_close_restores_active_gameplay_phase() {
         CampaignPhase::OverlayMenu(OverlayMenuKind::Inventory)
     );
 }
+
+/// Layer 3 VRAM-deduplication & async texture reload test (`SH2-220`): multiple `ActiveRoomPickup`
+/// instances sharing the same `chr_id` must share a single resident `CharacterAsset` in VRAM,
+/// report a single unique texture-reload task for Options quality switches, and evict cleanly.
+#[test]
+fn test_sh2_220_campaign_pickup_cache_shares_vram_across_instances() {
+    use super::pickups::CampaignPickupCache;
+    use sh2_core::config::WorldTextureQuality;
+    use sh2_core::world::{ActiveRoomPickup, StayObjectState};
+
+    let Some(ctx) = sh2_renderer::RenderContext::new_headless(sh2_renderer::RendererConfig {
+        width: 64,
+        height: 64,
+        ..Default::default()
+    }) else {
+        return;
+    };
+    let make_drink = |flag_id: u16, x: f32| ActiveRoomPickup {
+        chr_id: 0x0701,
+        flag_id,
+        asset_rel_path: "chr/item/x_drink.mdl",
+        position_mm: [x, 0.0, 0.0],
+        rot_y_rad: 0.0,
+        stay_state: StayObjectState::default(),
+    };
+    let two_drinks = [make_drink(100, 0.0), make_drink(101, 500.0)];
+
+    let mut cache = CampaignPickupCache::new();
+    let loaded = cache.sync_active_pickups(&ctx, &two_drinks, WorldTextureQuality::OriginalPs2);
+    if !loaded {
+        // Retail `chr/item/x_drink.mdl` not present in this environment.
+        return;
+    }
+    assert_eq!(
+        cache.resident_asset_count(),
+        1,
+        "two Health Drink pickups must share one resident CharacterAsset in VRAM"
+    );
+    assert_eq!(
+        cache.resident_instance_count(),
+        2,
+        "each uncollected pickup must have its own lightweight bone-buffer instance"
+    );
+    assert_eq!(
+        cache
+            .loaded_texture_sources_needing_quality(WorldTextureQuality::Ai4kMaster)
+            .len(),
+        1,
+        "async texture reload must deduplicate shared pickup chr_id"
+    );
+
+    // Collecting one pickup evicts only its instance while keeping the shared asset resident.
+    assert!(!cache.sync_active_pickups(&ctx, &two_drinks[..1], WorldTextureQuality::OriginalPs2));
+    assert_eq!(cache.resident_asset_count(), 1);
+    assert_eq!(cache.resident_instance_count(), 1);
+
+    // Collecting the final pickup evicts both the instance and the shared asset.
+    assert!(!cache.sync_active_pickups(&ctx, &[], WorldTextureQuality::OriginalPs2));
+    assert_eq!(cache.resident_asset_count(), 0);
+    assert_eq!(cache.resident_instance_count(), 0);
+}

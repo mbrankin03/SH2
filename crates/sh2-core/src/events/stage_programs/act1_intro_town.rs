@@ -840,18 +840,23 @@ pub const ACT1_INTRO_TOWN_SPECS: &[StaticProgSpec] = &[
     },
 ];
 
+use crate::cutaway::CutawayOverlayEngine;
+use crate::inventory::InventoryManager;
 use crate::locomotion::BOUNDARY_WALKBACK_DISTANCE_MM;
 
 use super::super::{EventFlags, ProgContext, PROG_KEY_A, PROG_KEY_B};
 use super::{tick_boundary_walkback_prog, ProgTickOut};
 
 /// Bespoke interactive handlers for Act 1 Intro & Town stages (`Stages 1, 2, 4, 5, 14`).
+#[allow(clippy::too_many_arguments)]
 pub(super) fn tick_bespoke(
     p: &mut ProgContext,
     down: u32,
     dt: f32,
     event_move_finished: bool,
     flags: &mut EventFlags,
+    inventory: &mut InventoryManager,
+    overlay: &mut CutawayOverlayEngine,
     out: &mut ProgTickOut,
 ) -> bool {
     match (p.stage, p.prog_no) {
@@ -939,8 +944,14 @@ pub(super) fn tick_bespoke(
             true
         }
         // Stage 5 #5..=#7 (`stg_town_east.c`, `sh2pc.exe` `0x0059d850`, `0x0059da00`, `0x0059db70`):
-        // Vachss Rd tunnel first-encounter sequence (`saisho_c`, `saisho_d`, `saisho`).
+        // Vachss Rd tunnel first-encounter sequence (`saisho`, `saisho_c`, `saisho_d`).
         (5, 5..=7) => super::super::runner_stage5::tick_stage5_tunnel_prog(p, flags, out),
+        // Stage 5 #8..=#11 (`stg_town_east.c`, `sh2pc.exe` `0x0059dc80`, `0x0059dcd0`,
+        // `0x0059dcf0`, `0x0059dd10`): Swamp Monument cutaway, Apartment Gate Key pickup,
+        // Wood Side Apartments gate unlock, and Town East corpse memos.
+        (5, 8..=11) => super::super::runner_stage5_town::tick_stage5_town_prog(
+            p, down, flags, inventory, overlay, out,
+        ),
         // Stage 14 #4 (`stg_town_west.c`, `sh2pc.exe` `0x00592550`): Blocked Town West boundary.
         // Locks player (`0x5389c0`), stands (`0x53b160(0x65)`), shows message `90` (`0x5a`),
         // smoothly turns around & walks `+500.0 mm` along Z (`0x0062d230` via `0x53b3c0`), unlocks.

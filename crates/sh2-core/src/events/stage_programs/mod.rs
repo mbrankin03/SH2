@@ -278,9 +278,16 @@ pub(crate) fn dispatch_stage_program(
 
     // Check bespoke interactive / puzzle / ending handlers first.
     let handled = match p.stage {
-        1 | 2 | 4 | 5 | 14 => {
-            act1_intro_town::tick_bespoke(p, down, dt, event_move_finished, flags, &mut out)
-        }
+        1 | 2 | 4 | 5 | 14 => act1_intro_town::tick_bespoke(
+            p,
+            down,
+            dt,
+            event_move_finished,
+            flags,
+            inventory,
+            overlay,
+            &mut out,
+        ),
         6..=13 => act1_apartments::tick_bespoke(
             p, down, held, dt, flags, puzzle, inventory, overlay, &mut out,
         ),

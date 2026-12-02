@@ -68,6 +68,14 @@ pub struct AiSubsystem {
     pub tribe_bus: TribeCommunicationBus,
     /// Active room forbidden areas & flags (`enRoomForbiddenArea` `0x00147000` / `sh2pc 0x004a84a0`).
     pub forbidden_areas: RoomForbiddenAreas,
+    /// Active 3D spray mist pool for Lying Figure acid spit (`enEfctSetPoisonFog` `0x0014e9b0`)
+    /// and player Hyper Spray (`enEfctSetSpray` `0x0014fa70`).
+    pub spray_emitter: crate::lighting::HyperSprayEmitter,
+    /// Manifest indices already evaluated & spawned (or intentionally skipped as defeated) for the
+    /// currently loaded room/stage so [`Self::sync_manifest_spawns_with_flags`] can dynamically
+    /// spawn newly flag-unlocked enemies mid-stage (`ConnectCharaWorkAdminOut` `0x001cafe0`, e.g.
+    /// Stage 5 `flag(43)` unlocking Town East street enemies) without duplicating or respawning.
+    pub(crate) spawned_manifest_indices: std::collections::HashSet<usize>,
     /// True when the player has 0 firearm ammo (`enCheckPlayerBulletEmpty` for Mary Boss pity timer).
     pub player_ammo_empty: bool,
     /// True while the player is actively firing Hyper Spray (`enCheckPlayerSprayNow` for Moth Swarm escape).
@@ -104,6 +112,8 @@ impl Default for AiSubsystem {
             is_outdoor: false,
             tribe_bus: TribeCommunicationBus::default(),
             forbidden_areas: RoomForbiddenAreas::default(),
+            spray_emitter: crate::lighting::HyperSprayEmitter::new(),
+            spawned_manifest_indices: std::collections::HashSet::new(),
             player_ammo_empty: false,
             player_spraying: false,
             player_radius_mm: 200.0,
@@ -463,12 +473,42 @@ impl AiSubsystem {
             // Post tribe communication alerts on aggro/wake transitions
             // (`enSetCommunication` `SLUS 0x00146d80`: SCU `en_scu.c:572` 4000mm/120t,
             // MKN `en_mkn.c:344,382` 1000mm/2t, TYU `en_tyu.c:821` 5000mm/300t).
+            let dark_world = matches!(self.lighting, RoomLighting::NightLightOff);
+            let is_outdoor = self.is_outdoor;
+            let enemy_alive = !enemy.is_dead();
             match &enemy.controller {
-                ActiveEnemy::LyingFigure(e)
-                    if e.state == ScuState::Chase && prev_scu_state != Some(ScuState::Chase) =>
-                {
-                    self.scratch_pending_tribe_posts
-                        .push((4000.0, 1, 1, e.position, 120));
+                ActiveEnemy::LyingFigure(e) => {
+                    if e.state == ScuState::Chase && prev_scu_state != Some(ScuState::Chase) {
+                        self.scratch_pending_tribe_posts
+                            .push((4000.0, 1, 1, e.position, 120));
+                    }
+                    if enemy_alive
+                        && e.state == ScuState::Attack
+                        && e.sub_state == 1
+                        && e.anim.is_in_particle_window()
+                    {
+                        // `SLUS_202.28` `Enemy/en_scu.c` `enSCUAnimeExec` `0x001642f0` lines 1885–1904:
+                        let origin = Vec3::new(
+                            e.position.x,
+                            e.position.y + crate::lighting::POISON_FOG_ORIGIN_Y_OFFSET_MM,
+                            e.position.z,
+                        );
+                        let reach = if is_outdoor {
+                            crate::lighting::POISON_FOG_REACH_OUTDOOR_MM
+                        } else {
+                            crate::lighting::POISON_FOG_REACH_INDOOR_MM
+                        };
+                        let (sy, cy) = e.yaw.sin_cos();
+                        let aim_vel =
+                            Vec3::new(sy * reach, (player_pos.y - e.position.y) * 0.5, cy * reach);
+                        self.spray_emitter.spawn_poison_fog(
+                            origin,
+                            aim_vel,
+                            dark_world,
+                            is_flashlight_on,
+                            true,
+                        );
+                    }
                 }
                 ActiveEnemy::Mannequin(e)
                     if prev_mkn_state == Some(MknState::Stay) && e.state != MknState::Stay =>
@@ -521,6 +561,10 @@ impl AiSubsystem {
                 self.spawn_enemy(EnemySpecies::RoomInsect, id, spawn_pos, spawn_yaw);
             }
         }
+
+        // Advance active Lying Figure poison-fog & Hyper Spray mist particles (`enEfctMovePoisonFog`
+        // `0x0014eb70` / `enEfctMoveSpray` `0x0014fcb0`).
+        self.spray_emitter.update(dt);
 
         // 3. Update Pocket Radio proximity static (`RadioNoise` `0x001ab300` & `enSetRadioVolume` `0x00143890`)
         self.step_radio_only(radio_enabled, player_pos, dt);

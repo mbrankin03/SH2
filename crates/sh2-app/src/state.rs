@@ -165,6 +165,8 @@ pub(crate) struct AppState {
     pub campaign_npcs: crate::rooms::campaign_room::npcs::CampaignNpcAssetCache,
     /// Lazy-loaded GPU asset cache & world-transform driver for `Model_List` stage props (`SH2-200`).
     pub campaign_stage_props: crate::rooms::campaign_room::props::CampaignStagePropCache,
+    /// Lazy-loaded GPU asset cache & world-transform driver for `Item_List` 3D pickups (`SH2-220`).
+    pub campaign_pickups: crate::rooms::campaign_room::pickups::CampaignPickupCache,
     pub fog_uniforms: sh2_renderer::fog::FogUniforms,
     pub fog_particles: sh2_core::fog::FogParticleVolume,
     /// Cached active stage `.fcl` fog collision & area environment file (`fogSetAreaEnvironment` `0x0016e4a0`).
@@ -517,6 +519,7 @@ impl AppState {
         self.campaign_messages.reset();
         self.campaign_npcs.clear();
         self.campaign_stage_props.clear();
+        self.campaign_pickups.clear();
         self.enemy_assets.evict_all();
         self.bgm_manager.stop_all(self.audio_engine.as_mut());
         self.se_pool.reset();
@@ -763,6 +766,8 @@ impl AppState {
         self.campaign_npcs
             .reload_textures_for_quality(&self.render_ctx, quality);
         self.campaign_stage_props
+            .reload_textures_for_quality(&self.render_ctx, quality);
+        self.campaign_pickups
             .reload_textures_for_quality(&self.render_ctx, quality);
         #[cfg(feature = "dev-tools")]
         if let Some(ref mut asset) = self.viewer_asset {

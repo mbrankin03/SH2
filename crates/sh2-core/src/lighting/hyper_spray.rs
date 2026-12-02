@@ -10,6 +10,40 @@ pub const MAX_SPRAY_PARTICLES: usize = 128;
 /// Authentic PS2 Hyper Spray lifetime in 30 Hz frames (`0x00121e44`: `addiu $7, $zero, 0x0c` = 12 frames = 0.40 s).
 pub const HYPER_SPRAY_LIFETIME_30HZ: f32 = 12.0;
 
+/// Lying Figure (`scu`) acid-spit vertical origin offset in PS2 mm (Y-down; `SLUS_202.28`
+/// `Enemy/en_scu.c` `enSCUAnimeExec` `0x001642f0` line 1891: `pos.y - 700.0`).
+pub const POISON_FOG_ORIGIN_Y_OFFSET_MM: f32 = -700.0;
+
+/// Lying Figure (`scu`) indoor acid-spit reach distance in PS2 mm (`SLUS_202.28`
+/// `Enemy/en_scu.c` `enSCUAnimeExec` `0x001642f0` line 1894: `0x449c4000` = `1250.0`).
+pub const POISON_FOG_REACH_INDOOR_MM: f32 = 1250.0;
+
+/// Lying Figure (`scu`) outdoor acid-spit reach distance in PS2 mm (`SLUS_202.28`
+/// `Enemy/en_scu.c` `enSCUAnimeExec` `0x001642f0` line 1897: `0x451c4000` = `2500.0`).
+pub const POISON_FOG_REACH_OUTDOOR_MM: f32 = 2500.0;
+
+/// Lying Figure (`scu`) poison-fog per-axis velocity jitter amplitude in PS2 mm (`SLUS_202.28`
+/// `Enemy/en_effect.c` `enEfctSetPoisonFog` `0x0014e9b0` lines 336–341: `shSway1f(-100.0, 10.0)`).
+pub const POISON_FOG_JITTER_MM: f32 = 100.0;
+
+/// Lying Figure poison-fog phase durations in 30 Hz ticks (`SLUS_202.28` `Enemy/en_effect.c`
+/// `enEfctMovePoisonFog` `0x0014eb70` lines 398–480: `enCalcTimer(6)`, `enCalcTimer(6)`, `enCalcTimer(10)`).
+pub const POISON_FOG_PHASE0_TICKS_30HZ: f32 = 6.0;
+pub const POISON_FOG_PHASE1_TICKS_30HZ: f32 = 6.0;
+pub const POISON_FOG_PHASE2_TICKS_30HZ: f32 = 10.0;
+
+/// Lying Figure poison-fog downward gravity in PS2 mm/s during phases 1 & 2 (`SLUS_202.28`
+/// `Enemy/en_effect.c` `enEfctMovePoisonFog` `0x0014eb70` lines 412, 444: `+ shGetDT() * 100.0`).
+pub const POISON_FOG_GRAVITY_MM_S: f32 = 100.0;
+
+/// Lying Figure poison-fog peak alpha (`0x20 / 0x80` = `32.0 / 128.0` = `0.25`, `SLUS_202.28`
+/// `Enemy/en_effect.c` `enEfctMovePoisonFog` `0x0014eb70` lines 418, 450, 474).
+pub const POISON_FOG_MAX_ALPHA: f32 = 32.0 / 128.0;
+
+/// Lying Figure poison-fog billboard world radius scale (`total_len * 0.25 * scale`, `SLUS_202.28`
+/// `Enemy/en_effect.c` `enEfctDrawPoisonFog` `0x0014efa0` line 532).
+pub const POISON_FOG_RADIUS_SCALE: f32 = 0.25;
+
 /// SH2:EE 60 Hz spray speed factors (`Patches/SprayEffect.cpp:23-28`).
 pub const HYPER_SPRAY_SPEED_FACTOR_0_1: f32 = 0.15;
 pub const HYPER_SPRAY_SPEED_FACTOR_2: f32 = 0.25;
@@ -124,6 +158,9 @@ pub struct HyperSprayEmitter {
     particles: Vec<SprayParticle>,
     rng_state: u32,
     spawn_frame_parity: bool,
+    /// Per-tick 60 Hz -> 30 Hz gate flipped once in [`Self::update`] so multiple concurrent
+    /// Lying Figures spitting on the same tick all emit or skip together without starving each other.
+    poison_fog_tick_parity: bool,
 }
 
 impl Default for HyperSprayEmitter {
@@ -140,6 +177,7 @@ impl HyperSprayEmitter {
             particles: Vec::with_capacity(MAX_SPRAY_PARTICLES),
             rng_state: 0x51A7_2001,
             spawn_frame_parity: false,
+            poison_fog_tick_parity: true,
         }
     }
 
@@ -212,25 +250,127 @@ impl HyperSprayEmitter {
         });
     }
 
+    /// Spawns a Lying Figure (`scu`) acid-spit poison-fog puff (`SLUS_202.28` `Enemy/en_effect.c`
+    /// `enEfctSetPoisonFog` `0x0014e9b0` & `Enemy/en_scu.c` `enSCUAnimeExec` `0x001642f0`).
+    ///
+    /// Adds `shSway1f(-100.0, 10.0)` jitter per axis to `aim_vel`, preserves the resulting
+    /// `total_len` in `velocity` (`dir * total_len`), and applies the exact PS2 dark-world RGB
+    /// modulation (`0x808080` lit world, `0x303030` dark+flashlight, `0x181818` dark unlit).
+    pub fn spawn_poison_fog(
+        &mut self,
+        origin: Vec3,
+        aim_vel: Vec3,
+        dark_world: bool,
+        flashlight_on: bool,
+        rate_limit_60hz: bool,
+    ) {
+        if rate_limit_60hz && !self.poison_fog_tick_parity {
+            return;
+        }
+        if self.particles.len() >= MAX_SPRAY_PARTICLES {
+            self.particles.remove(0);
+        }
+
+        // `enEfctSetPoisonFog` (`0x0014e9b0` lines 336–341): `shSway1f(-100.0, 10.0)` per axis.
+        let jitter = Vec3::new(
+            self.next_signed() * POISON_FOG_JITTER_MM,
+            self.next_signed() * POISON_FOG_JITTER_MM,
+            self.next_signed() * POISON_FOG_JITTER_MM,
+        );
+        let vel_with_jitter = aim_vel + jitter;
+        // `enEfctSetPoisonFog` (`0x0014e9b0` lines 359–371):
+        // Normal world: `0x808080` (PS2 GS neutral 1.0); Dark world: `0x303030` (`48/128`) with
+        // flashlight or `0x181818` (`24/128`) without flashlight.
+        let shade = if dark_world {
+            if flashlight_on {
+                48.0 / 128.0
+            } else {
+                24.0 / 128.0
+            }
+        } else {
+            1.0
+        };
+        let total_ticks_30hz = POISON_FOG_PHASE0_TICKS_30HZ
+            + POISON_FOG_PHASE1_TICKS_30HZ
+            + POISON_FOG_PHASE2_TICKS_30HZ;
+        let lifetime_secs = total_ticks_30hz / 30.0;
+        let rotation = self.next_unit() * std::f32::consts::TAU;
+        self.particles.push(SprayParticle {
+            position: origin,
+            velocity: vel_with_jitter,
+            radius_mm: 0.0,
+            rotation,
+            age_secs: 0.0,
+            lifetime_secs,
+            color_rgb: [shade, shade, shade],
+            alpha: 0.0,
+            is_hyper_spray: false,
+        });
+    }
+
     /// Advances all active spray particles by `dt_seconds` (`enEfctMoveSpray` @ `0x0014fcb0`,
-    /// `sh2pc.exe` `0x4a3f60`, SH2:EE `SprayEffect.cpp`).
+    /// `enEfctMovePoisonFog` @ `0x0014eb70`, `sh2pc.exe` `0x4a3f60`, SH2:EE `SprayEffect.cpp`).
     pub fn update(&mut self, dt_seconds: f32) {
+        self.poison_fog_tick_parity = !self.poison_fog_tick_parity;
         let dt = dt_seconds.max(0.0);
         let ticks_60hz = dt * 60.0;
+        let t0_dur = POISON_FOG_PHASE0_TICKS_30HZ / 30.0;
+        let t1_dur = POISON_FOG_PHASE1_TICKS_30HZ / 30.0;
+        let t2_dur = POISON_FOG_PHASE2_TICKS_30HZ / 30.0;
 
         self.particles.retain_mut(|p| {
             p.age_secs += dt;
             if p.age_secs >= p.lifetime_secs {
                 return false;
             }
-            let speed_factor = match (p.is_hyper_spray, p.phase()) {
-                (true, SprayParticlePhase::Expand | SprayParticlePhase::Linger) => {
+            if !p.is_hyper_spray {
+                // Exact 1:1 `enEfctMovePoisonFog` (`SLUS_202.28` `0x0014eb70` lines 397–484)
+                // + `enEfctDrawPoisonFog` (`0x0014efa0` line 532):
+                let total_len = p.velocity.length();
+                let dir = if total_len > 1e-4 {
+                    p.velocity / total_len
+                } else {
+                    Vec3::ZERO
+                };
+                let (speed_per_sec, apply_gravity, scale, alpha) = if p.age_secs < t0_dur {
+                    let frac = (p.age_secs / t0_dur).clamp(0.0, 1.0);
+                    (
+                        (total_len * 0.2) / t0_dur,
+                        false,
+                        frac * 0.5,
+                        frac * POISON_FOG_MAX_ALPHA,
+                    )
+                } else if p.age_secs < t0_dur + t1_dur {
+                    let frac = ((p.age_secs - t0_dur) / t1_dur).clamp(0.0, 1.0);
+                    (
+                        (total_len * 0.25) / t1_dur,
+                        true,
+                        frac * 0.5 + 0.5,
+                        POISON_FOG_MAX_ALPHA,
+                    )
+                } else {
+                    let frac = ((p.age_secs - t0_dur - t1_dur) / t2_dur).clamp(0.0, 1.0);
+                    (
+                        (total_len * 0.3) / t2_dur,
+                        true,
+                        frac * 0.2 + 1.0,
+                        (1.0 - frac) * POISON_FOG_MAX_ALPHA,
+                    )
+                };
+                p.position += dir * (speed_per_sec * dt);
+                if apply_gravity {
+                    p.position.y += POISON_FOG_GRAVITY_MM_S * dt;
+                }
+                p.radius_mm = total_len * POISON_FOG_RADIUS_SCALE * scale;
+                p.alpha = alpha;
+                return true;
+            }
+
+            let speed_factor = match p.phase() {
+                SprayParticlePhase::Expand | SprayParticlePhase::Linger => {
                     HYPER_SPRAY_SPEED_FACTOR_0_1
                 }
-                (true, SprayParticlePhase::Dissipate) => HYPER_SPRAY_SPEED_FACTOR_2,
-                (false, SprayParticlePhase::Expand) => LYING_FIGURE_SPEED_FACTOR_0,
-                (false, SprayParticlePhase::Linger) => LYING_FIGURE_SPEED_FACTOR_1,
-                (false, SprayParticlePhase::Dissipate) => LYING_FIGURE_SPEED_FACTOR_2,
+                SprayParticlePhase::Dissipate => HYPER_SPRAY_SPEED_FACTOR_2,
             };
 
             p.position += p.velocity * (speed_factor * ticks_60hz);

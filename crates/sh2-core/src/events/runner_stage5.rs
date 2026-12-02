@@ -285,15 +285,15 @@ pub(crate) fn tick_stage5_blood_trail_prog(
     }
 }
 
-/// `DramaDemo` number `6` (`saisho_c.dds`, `sh2pc.exe` `0x008e6bf0` / `ev_prog[5]` `0x0059d850`):
+/// `DramaDemo` number `6` (`saisho.dds`, `sh2pc.exe` `0x008e6bf0` / `ev_prog[5]` `0x0059d850`):
 /// James crawls under the Vachss Rd shutter, finds the Radio & Wooden Plank, and spots the first Lying Figure.
 pub const STG5_FIRST_BATTLE_DEMO_NO: u32 = 6;
 
-/// `DramaDemo` number `7` (`saisho_d.dds`, `sh2pc.exe` `0x008e6c5c` / `ev_prog[6]` `0x0059da00`):
+/// `DramaDemo` number `7` (`saisho_c.dds`, `sh2pc.exe` `0x008e6c5c` / `ev_prog[6]` `0x0059da00`):
 /// Post-battle Radio examination cutscene triggered automatically once `flag(41)` is set.
 pub const STG5_FIRST_BATTLE_AFTER_DEMO_NO: u32 = 7;
 
-/// `DramaDemo` number `8` (`saisho.dds`, `sh2pc.exe` `0x008e6cc0` / `ev_prog[7]` `0x0059db70`):
+/// `DramaDemo` number `8` (`saisho_d.dds`, `sh2pc.exe` `0x008e6cc0` / `ev_prog[7]` `0x0059db70`):
 /// James climbs back out from under the Vachss Rd tunnel shutter after defeating the first Lying Figure.
 pub const STG5_FIRST_BATTLE_EXIT_DEMO_NO: u32 = 8;
 

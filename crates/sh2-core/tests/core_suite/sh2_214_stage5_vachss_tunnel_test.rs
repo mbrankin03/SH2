@@ -72,18 +72,18 @@ fn boot_stage5_cb54() -> (
 #[test]
 fn sh2_214_drama_demo_catalog_maps_saisho_trilogy_1to1() {
     let d6 = find_drama_demo_by_no(STG5_FIRST_BATTLE_DEMO_NO as u16).expect("demo_no 6");
-    assert_eq!(d6.dds_path, "data/demo/saisho/saisho_c.dds");
+    assert_eq!(d6.dds_path, "data/demo/saisho/saisho.dds");
     assert_eq!(d6.stream_no, 60110);
     assert_eq!(d6.stream_start, 14);
 
     let d7 = find_drama_demo_by_no(STG5_FIRST_BATTLE_AFTER_DEMO_NO as u16).expect("demo_no 7");
-    assert_eq!(d7.dds_path, "data/demo/saisho/saisho_d.dds");
+    assert_eq!(d7.dds_path, "data/demo/saisho/saisho_c.dds");
     assert_eq!(d7.stream_no, 60111);
     assert_eq!(d7.msg_start, 8);
     assert_eq!(d7.subtitle_windows.len(), 2);
 
     let d8 = find_drama_demo_by_no(STG5_FIRST_BATTLE_EXIT_DEMO_NO as u16).expect("demo_no 8");
-    assert_eq!(d8.dds_path, "data/demo/saisho/saisho.dds");
+    assert_eq!(d8.dds_path, "data/demo/saisho/saisho_d.dds");
     assert_eq!(d8.stream_no, 60112);
     assert_eq!(d8.stream_start, 12);
     assert_eq!(d8.msg_start, 10);

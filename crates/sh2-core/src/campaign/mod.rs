@@ -16,10 +16,12 @@ pub mod io;
 pub mod npc_spawns;
 pub mod orchestrator;
 pub mod prop_transform;
+pub mod replay;
 pub mod retail_events;
 pub mod room_name;
 pub mod save;
 pub mod stage_audio;
+pub mod stage_entry;
 pub mod stage_hooks;
 pub mod stage_loader;
 pub mod stage_props;
@@ -41,6 +43,10 @@ pub use npc_spawns::{
 };
 pub use orchestrator::CampaignOrchestrator;
 pub use prop_transform::{build_prop_world_matrix, prop_uses_world_screen_ry_pi};
+pub use replay::{
+    CampaignReplayRecorder, CampaignReplayRunner, ReplayInputFrame, ReplayOutcome, ReplayRecording,
+    WaypointGoal, WaypointOutcome,
+};
 pub use save::{
     validate_save_data, CampaignSaveSnapshot, ClearDataProfile, SaveSlotEntry, SaveSlotKind,
     SaveSlotRepository, SaveValidationError, AUTOSAVE_FILENAME, BINARY_SAVE_MAGIC,
@@ -49,6 +55,9 @@ pub use save::{
     SAVE_FORMAT_VERSION,
 };
 pub use stage_audio::StageAudioCoordinator;
+pub use stage_entry::{
+    collect_stage_key_items, resolve_canonical_stage_entry_pose, stage_events_and_ev_pos,
+};
 pub use stage_loader::{
     resolve_outdoor_area_block, resolve_outdoor_room_id, resolve_room_id_for_stage_pos,
     resolve_stage_manifest, room_area_dir, room_id_matches_outdoor_block, CampaignEnemySpawn,

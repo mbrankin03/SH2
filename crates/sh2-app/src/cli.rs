@@ -9,6 +9,16 @@ pub struct CliArgs {
     pub initial_viewer_model: Option<String>,
     pub initial_fmv_movie: Option<String>,
     pub verify_fmv_pack: bool,
+    /// Enables the interactive Developer Console GUI (`` ` ``) and playtest hotkeys (`F4`/`F6`/`F7`/`F8`/`F9`).
+    pub enable_dev_console: bool,
+    /// Boots directly into a retail campaign stage (`1..=58`) via `CampaignOrchestrator::from_saved_stage`.
+    pub initial_stage_id: Option<u16>,
+    /// Boots directly into a named playtest checkpoint preset (e.g. `woodside-1f`, `hospital-1f`, `hotel-1f`).
+    pub initial_checkpoint: Option<String>,
+    /// Writes the curated multi-chapter playtest save-slot pack into the save directory and exits.
+    pub generate_save_pack: bool,
+    /// Runs the automated 58-stage headless smoke & SVG floorplan sweep, writing `report.json` + `index.html` into the target directory.
+    pub smoke_sweep_out_dir: Option<String>,
 }
 
 impl CliArgs {
@@ -24,12 +34,68 @@ impl CliArgs {
         let mut initial_viewer_model = None;
         let mut initial_fmv_movie = None;
         let mut verify_fmv_pack = false;
+        let mut enable_dev_console = false;
+        let mut initial_stage_id = None;
+        let mut initial_checkpoint = None;
+        let mut generate_save_pack = false;
+        let mut smoke_sweep_out_dir = None;
 
         let mut i = 1;
         while i < args.len() {
             let arg = args[i].as_ref();
             if arg == "--verify-fmv-pack" {
                 verify_fmv_pack = true;
+            } else if arg == "--dev" || arg == "--dev-console" {
+                enable_dev_console = true;
+            } else if arg == "--generate-save-pack" {
+                generate_save_pack = true;
+            } else if arg == "--smoke-sweep-all-stages" {
+                let dir = if i + 1 < args.len() && !args[i + 1].as_ref().starts_with("--") {
+                    i += 1;
+                    args[i].as_ref().to_string()
+                } else {
+                    "target/stage_sweep".to_string()
+                };
+                smoke_sweep_out_dir = Some(dir);
+            } else if let Some(dir) = arg.strip_prefix("--smoke-sweep-all-stages=") {
+                smoke_sweep_out_dir = Some(if dir.is_empty() {
+                    "target/stage_sweep".to_string()
+                } else {
+                    dir.to_string()
+                });
+            } else if arg == "--stage"
+                && i + 1 < args.len()
+                && !args[i + 1].as_ref().starts_with("--")
+            {
+                if let Ok(id) = args[i + 1].as_ref().parse::<u16>() {
+                    if (1..=58).contains(&id) {
+                        initial_stage_id = Some(id);
+                        enable_dev_console = true;
+                    }
+                }
+                i += 1;
+            } else if let Some(stage_str) = arg.strip_prefix("--stage=") {
+                if let Ok(id) = stage_str.parse::<u16>() {
+                    if (1..=58).contains(&id) {
+                        initial_stage_id = Some(id);
+                        enable_dev_console = true;
+                    }
+                }
+            } else if (arg == "--checkpoint" || arg == "--cp")
+                && i + 1 < args.len()
+                && !args[i + 1].as_ref().starts_with("--")
+            {
+                initial_checkpoint = Some(args[i + 1].as_ref().to_string());
+                enable_dev_console = true;
+                i += 1;
+            } else if let Some(cp_str) = arg
+                .strip_prefix("--checkpoint=")
+                .or_else(|| arg.strip_prefix("--cp="))
+            {
+                if !cp_str.is_empty() {
+                    initial_checkpoint = Some(cp_str.to_string());
+                    enable_dev_console = true;
+                }
             } else if arg == "--test-fog" {
                 initial_fog_debug = true;
                 if initial_test_room.is_none() {
@@ -112,6 +178,11 @@ impl CliArgs {
             initial_viewer_model,
             initial_fmv_movie,
             verify_fmv_pack,
+            enable_dev_console,
+            initial_stage_id,
+            initial_checkpoint,
+            generate_save_pack,
+            smoke_sweep_out_dir,
         }
     }
 

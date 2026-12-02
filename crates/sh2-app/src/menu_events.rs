@@ -392,7 +392,7 @@ pub(crate) fn apply_pending_engine_config(state: &mut AppState) {
     state.sim_core.apply_control_options(&cfg.controls);
     state.sync_cursor_grab_for_camera();
 
-    // 4. Playtest Debug Overlay visibility sync (`SH2-201`)
+    // 4. Playtest Debug Overlay & Developer Console visibility sync (`SH2-201`)
     #[cfg(feature = "dev-tools")]
     {
         state
@@ -400,6 +400,11 @@ pub(crate) fn apply_pending_engine_config(state: &mut AppState) {
             .set_enabled(cfg.debug.show_playtest_overlay);
         if !cfg.debug.show_playtest_overlay {
             state.playtest_overlay_surface = None;
+        }
+        let dev_enabled = cfg.debug.enable_dev_console || state.cli_force_dev_console;
+        state.dev_console.set_enabled(dev_enabled);
+        if !dev_enabled {
+            state.dev_console_surface = None;
         }
     }
     tracing::info!(

@@ -806,6 +806,13 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
         .original_config
         .debug
         .show_playtest_overlay;
+    #[cfg(feature = "dev-tools")]
+    let initial_dev_console = menu_ctrl
+        .options_menu
+        .original_config
+        .debug
+        .enable_dev_console
+        || cli.enable_dev_console;
     let resolver = sh2_assets::AssetPathResolver::resolve();
     let outdoor_tile_pool = sh2_renderer::GpuOutdoorTilePool::with_roots(
         resolver.data_dir.clone(),
@@ -988,6 +995,12 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
         #[cfg(feature = "dev-tools")]
         playtest_overlay_surface: None,
         #[cfg(feature = "dev-tools")]
+        dev_console: sh2_debug::DevConsoleState::new(initial_dev_console),
+        #[cfg(feature = "dev-tools")]
+        cli_force_dev_console: cli.enable_dev_console,
+        #[cfg(feature = "dev-tools")]
+        dev_console_surface: None,
+        #[cfg(feature = "dev-tools")]
         active_fog_telemetry: crate::playtest_hud::ActiveFogTelemetry::default(),
         #[cfg(feature = "dev-tools")]
         frame_phase_telemetry: crate::playtest_hud::FramePhaseTelemetry::default(),
@@ -1006,5 +1019,22 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
         sh2ee_mon_glb: None,
     };
     state.apply_texture_quality(configured_tex_quality);
+    #[cfg(feature = "dev-tools")]
+    {
+        if let Some(ref cp_query) = cli.initial_checkpoint {
+            crate::dev_console_hud::execute_dev_command(
+                &mut state,
+                sh2_debug::DevCommand::Checkpoint(cp_query.clone()),
+            );
+        } else if let Some(stage_id) = cli.initial_stage_id {
+            crate::dev_console_hud::execute_dev_command(
+                &mut state,
+                sh2_debug::DevCommand::WarpStage {
+                    stage_id,
+                    pos_override: None,
+                },
+            );
+        }
+    }
     state
 }

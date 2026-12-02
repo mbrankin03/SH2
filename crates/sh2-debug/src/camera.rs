@@ -14,8 +14,8 @@
 use glam::Vec3;
 use sh2_core::modern_camera::ExternalCameraHandoff;
 
-/// Free-flying debug camera state (currently unwired in `sh2-app` / `sh2-core`).
-#[derive(Debug, Default)]
+/// Free-flying debug camera state used by Developer Console Noclip (`F4`).
+#[derive(Debug, Clone, Default)]
 pub struct FreeCam {
     /// World position $(X, Y, Z)$.
     pub position: Vec3,

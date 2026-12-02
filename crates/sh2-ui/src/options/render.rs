@@ -510,6 +510,9 @@ pub(crate) fn option_help_text(tab: OptionsTab, name: &str) -> &'static str {
         (OptionsTab::Debug, "Playtest Debug Overlay") => {
             "Toggle compact playtest telemetry HUD (F3): stage, coords, camera, fog, audio, FPS"
         }
+        (OptionsTab::Debug, "Developer Console & Cheats") => {
+            "Enable Dev Console GUI (`), checkpoint warper, & hotkeys (F4 Noclip, F6 God, F7 Speed, F8 Keys, F9 Skip)"
+        }
 
         _ => "Adjust option settings",
     }

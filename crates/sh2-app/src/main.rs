@@ -6,12 +6,16 @@ mod async_loader;
 mod audio_dispatch;
 mod bootstrap;
 mod cli;
+#[cfg(feature = "dev-tools")]
+mod dev_console_hud;
 mod frame;
 mod ingame_menus;
 mod menu_events;
 #[cfg(feature = "dev-tools")]
 mod playtest_hud;
 mod rooms;
+#[cfg(feature = "dev-tools")]
+mod stage_sweep;
 mod state;
 
 use winit::application::ApplicationHandler;
@@ -56,8 +60,22 @@ impl ApplicationHandler for SilentHillApp {
             WindowEvent::KeyboardInput {
                 event: key_event, ..
             } => {
+                #[cfg(feature = "dev-tools")]
+                if dev_console_hud::handle_dev_console_key_event(state, &key_event) {
+                    return;
+                }
                 if let winit::keyboard::PhysicalKey::Code(key_code) = key_event.physical_key {
                     let pressed = key_event.state == winit::event::ElementState::Pressed;
+
+                    #[cfg(feature = "dev-tools")]
+                    if dev_console_hud::handle_global_dev_hotkeys(
+                        state,
+                        key_code,
+                        pressed,
+                        key_event.repeat,
+                    ) {
+                        return;
+                    }
 
                     if !state.menu_ctrl.in_game_active {
                         if state.ingame_menus.save_load.is_some() {
@@ -464,6 +482,40 @@ fn main() {
             }
             Err(err) => {
                 eprintln!("Failed to verify FMV pack at {}: {err}", dir.display());
+                std::process::exit(1);
+            }
+        }
+    }
+
+    #[cfg(feature = "dev-tools")]
+    if cli_args.generate_save_pack {
+        let cfg_path = std::path::Path::new("config.json");
+        let cfg = sh2_core::config::AppConfig::load_from_file(cfg_path);
+        let save_dir = sh2_app::save_paths::resolve_save_dir(cfg_path, &cfg);
+        match sh2_debug::generate_checkpoint_save_pack(&save_dir) {
+            Ok(count) => {
+                println!(
+                    "Generated {count} Silent Hill 2 playtest checkpoint saves in {}",
+                    save_dir.display()
+                );
+                std::process::exit(0);
+            }
+            Err(err) => {
+                eprintln!("Failed to generate checkpoint save pack: {err}");
+                std::process::exit(1);
+            }
+        }
+    }
+
+    #[cfg(feature = "dev-tools")]
+    if let Some(ref out_dir) = cli_args.smoke_sweep_out_dir {
+        match stage_sweep::run_all_58_stages_smoke_sweep(std::path::Path::new(out_dir)) {
+            Ok(summary) => {
+                println!("{summary}");
+                std::process::exit(if summary.failed_count == 0 { 0 } else { 1 });
+            }
+            Err(err) => {
+                eprintln!("58-stage smoke sweep failed: {err}");
                 std::process::exit(1);
             }
         }

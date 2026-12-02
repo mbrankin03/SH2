@@ -1,6 +1,7 @@
 //! sh2-debug: Developer tools, free-cam noclip, room warper, hitbox visualizer, 3D Model Viewer, and FMV Cutscene Player.
 
 pub mod camera;
+pub mod dev_console;
 pub mod fmv_viewer;
 pub mod grapple_viewer;
 pub mod model_viewer;
@@ -8,6 +9,11 @@ pub mod playtest_overlay;
 pub mod subclips;
 pub mod visualizer;
 
+pub use dev_console::{
+    find_checkpoint, generate_checkpoint_save_pack, parse_dev_command, CheckpointPreset,
+    DevCheatsState, DevCommand, DevConsoleState, DevConsoleTab, COMMAND_HELP,
+    DEV_SPEED_MULTIPLIERS, HOTKEY_HELP, PLAYTEST_CHECKPOINTS,
+};
 pub use fmv_viewer::{
     FmvAspectMode, FmvCatalogEntry, FmvCategory, FmvVideoSource, FmvViewerState, FMV_CATALOG,
 };

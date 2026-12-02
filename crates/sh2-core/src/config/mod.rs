@@ -91,6 +91,7 @@ impl AppConfig {
                 self.game.enable_cutscene_unequip = false;
                 self.game.enable_foot_ik = false;
                 self.game.enable_persistent_blood_decals = false;
+                self.debug.enable_dev_console = false;
             }
             EnhancedPreset::Sh2ee => {
                 self.video.texture_quality = WorldTextureQuality::Sh2eeHd;
@@ -133,6 +134,7 @@ impl AppConfig {
                 self.game.enable_cutscene_unequip = true;
                 self.game.enable_foot_ik = false;
                 self.game.enable_persistent_blood_decals = false;
+                self.debug.enable_dev_console = false;
             }
             EnhancedPreset::NativeEnhanced => {
                 self.video.texture_quality = WorldTextureQuality::Ai4kMaster;

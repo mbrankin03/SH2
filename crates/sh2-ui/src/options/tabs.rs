@@ -28,7 +28,7 @@ impl OptionsMenu {
                 }
             }
             OptionsTab::Mods => self.mods.len().max(1),
-            OptionsTab::Debug => 7,
+            OptionsTab::Debug => 8,
         }
     }
 
@@ -623,6 +623,14 @@ impl OptionsMenu {
                     "OFF (F3)"
                 }),
             )),
+            7 => Some((
+                "Developer Console & Cheats",
+                Cow::Borrowed(if d.enable_dev_console {
+                    "ON (` / F4-F9)"
+                } else {
+                    "OFF"
+                }),
+            )),
             _ => None,
         }
     }
@@ -1144,6 +1152,7 @@ impl OptionsMenu {
             4 => return Some(OptionsSoundCue::LaunchTestRooms),
             5 => d.show_collision_wireframe = !d.show_collision_wireframe,
             6 => d.show_playtest_overlay = !d.show_playtest_overlay,
+            7 => d.enable_dev_console = !d.enable_dev_console,
             _ => return Some(OptionsSoundCue::None),
         }
         None

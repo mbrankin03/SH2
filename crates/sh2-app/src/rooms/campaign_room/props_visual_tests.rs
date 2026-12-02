@@ -2,10 +2,10 @@
 //! - Bug #17: Stage 5 Vachss Rd tunnel corpse (`cb54`, `0x0525` `b_dha.mdl`)
 //! - Bug #25: Stage 5 Martin St Apartment Gate Key corpse (`cb18`, `0x030e` `dhv.mdl`)
 
-use super::props::{build_prop_world_matrix, CampaignStagePropCache};
+use super::props::CampaignStagePropCache;
 use crate::assets::{load_map_for_quality_from_roots, MapTierAssets};
 use sh2_assets::AssetPathResolver;
-use sh2_core::campaign::evaluate_stage_model_props;
+use sh2_core::campaign::{build_prop_world_matrix, evaluate_stage_model_props};
 use sh2_core::config::WorldTextureQuality;
 use sh2_core::events::EventFlags;
 use sh2_renderer::{MapDrawItem, RenderContext, RendererConfig};
@@ -89,6 +89,9 @@ fn setup_town_east_scene(ctx: &RenderContext, eye: glam::Vec3, target: glam::Vec
             },
         );
         if room_no == 54 {
+            // Test-only lighting aid: headless room capture spawns `cb54` without James's runtime
+            // `FlashlightController`, and `cb54`'s unlit tunnel `DrawEnv` leaves `b_dha.mdl` too
+            // dark in shadows to visually audit limb orientation without a camera-aimed beam.
             let dir = (target - eye).normalize();
             light.position = [eye.x, eye.y, eye.z, 1.0];
             light.direction_inner = [dir.x, dir.y, dir.z, 0.90];
@@ -110,6 +113,45 @@ fn setup_town_east_scene(ctx: &RenderContext, eye: glam::Vec3, target: glam::Vec
         false,
     );
     ctx.update_fog(&fog_u);
+}
+
+fn render_and_assert_corpse_room(
+    ctx: &RenderContext,
+    room_no: u16,
+    eye: glam::Vec3,
+    target: glam::Vec3,
+    quality: WorldTextureQuality,
+    draw_items: &[sh2_renderer::SkeletalDrawItem<'_>],
+) -> Vec<u8> {
+    let map_name = format!("cb{room_no}");
+    let map_rel = format!("bg/cb/{map_name}.map");
+    let map = load_map_for_quality_from_roots(&map_rel, &map_name, quality).expect("load map");
+    let map_assets = MapTierAssets::from_map(ctx, map);
+    let map_items = [MapDrawItem::new(
+        map_assets.gpu_map.as_ref(),
+        Some(&map_assets.texture_bind_groups),
+    )];
+    setup_town_east_scene(ctx, eye, target, room_no);
+
+    ctx.render_scene_multi_map(&map_items, draw_items);
+    let with_corpse = readback_ldr(ctx);
+    ctx.render_scene_multi_map(&map_items, &[]);
+    let empty = readback_ldr(ctx);
+
+    let diff = with_corpse
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(empty.as_chunks::<4>().0.iter())
+        .filter(|(a, b)| {
+            a[0].abs_diff(b[0]) > 4 || a[1].abs_diff(b[1]) > 4 || a[2].abs_diff(b[2]) > 4
+        })
+        .count();
+    assert!(
+        diff > 1_000,
+        "{map_name} corpse must render visibly with Ry(PI) matrix under {quality:?} (diff={diff})"
+    );
+    with_corpse
 }
 
 #[test]
@@ -141,71 +183,52 @@ fn test_sh2_221_layer4_cb54_and_cb18_corpse_orientation_offscreen_png() {
     prop_cache.evaluate_transforms();
 
     // 1. Bug #17: cb54 tunnel corpse (0x0525 b_dha.mdl) at (47681.96, 0.0, 50945.91).
-    let cb54 =
-        load_map_for_quality_from_roots("bg/cb/cb54.map", "cb54", WorldTextureQuality::OriginalPs2)
-            .expect("load cb54.map");
-    let cb54_assets = MapTierAssets::from_map(&ctx, cb54);
-    let cb54_items = [MapDrawItem::new(
-        cb54_assets.gpu_map.as_ref(),
-        Some(&cb54_assets.texture_bind_groups),
-    )];
-
     let cb54_corpse_pos = glam::Vec3::new(47_681.957, -150.0, 50_945.906);
     let cb54_eye = glam::Vec3::new(47_200.0, -1_250.0, 52_600.0);
-    setup_town_east_scene(&ctx, cb54_eye, cb54_corpse_pos, 54);
+    // 2. Bug #25: cb18 Martin St corpse (0x030e dhv.mdl) at (-34398.34, -0.07, 38713.68).
+    let cb18_corpse_pos = glam::Vec3::new(-34_398.34, -150.0, 38_713.68);
+    let cb18_eye = glam::Vec3::new(-33_300.0, -1_100.0, 37_200.0);
 
     let mut draw_items = Vec::new();
     prop_cache.collect_draw_items(&mut draw_items);
-    ctx.render_scene_multi_map(&cb54_items, &draw_items);
-    let cb54_with_corpse = readback_ldr(&ctx);
-
-    ctx.render_scene_multi_map(&cb54_items, &[]);
-    let cb54_empty = readback_ldr(&ctx);
-    let cb54_diff = cb54_with_corpse
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .zip(cb54_empty.as_chunks::<4>().0.iter())
-        .filter(|(a, b)| {
-            a[0].abs_diff(b[0]) > 4 || a[1].abs_diff(b[1]) > 4 || a[2].abs_diff(b[2]) > 4
-        })
-        .count();
-    assert!(
-        cb54_diff > 1_000,
-        "cb54 b_dha.mdl corpse must render visibly with Ry(PI) matrix (diff={cb54_diff})"
+    let cb54_ps2 = render_and_assert_corpse_room(
+        &ctx,
+        54,
+        cb54_eye,
+        cb54_corpse_pos,
+        WorldTextureQuality::OriginalPs2,
+        &draw_items,
     );
+    let cb18_ps2 = render_and_assert_corpse_room(
+        &ctx,
+        18,
+        cb18_eye,
+        cb18_corpse_pos,
+        WorldTextureQuality::OriginalPs2,
+        &draw_items,
+    );
+    drop(draw_items);
 
-    // 2. Bug #25: cb18 Martin St corpse (0x030e dhv.mdl) at (-34398.34, -0.07, 38713.68).
-    let cb18 =
-        load_map_for_quality_from_roots("bg/cb/cb18.map", "cb18", WorldTextureQuality::OriginalPs2)
-            .expect("load cb18.map");
-    let cb18_assets = MapTierAssets::from_map(&ctx, cb18);
-    let cb18_items = [MapDrawItem::new(
-        cb18_assets.gpu_map.as_ref(),
-        Some(&cb18_assets.texture_bind_groups),
-    )];
-
-    let cb18_corpse_pos = glam::Vec3::new(-34_398.34, -150.0, 38_713.68);
-    let cb18_eye = glam::Vec3::new(-33_300.0, -1_100.0, 37_200.0);
-    setup_town_east_scene(&ctx, cb18_eye, cb18_corpse_pos, 18);
-
-    ctx.render_scene_multi_map(&cb18_items, &draw_items);
-    let cb18_with_corpse = readback_ldr(&ctx);
-
-    ctx.render_scene_multi_map(&cb18_items, &[]);
-    let cb18_empty = readback_ldr(&ctx);
-    let cb18_diff = cb18_with_corpse
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .zip(cb18_empty.as_chunks::<4>().0.iter())
-        .filter(|(a, b)| {
-            a[0].abs_diff(b[0]) > 4 || a[1].abs_diff(b[1]) > 4 || a[2].abs_diff(b[2]) > 4
-        })
-        .count();
-    assert!(
-        cb18_diff > 1_000,
-        "cb18 dhv.mdl corpse must render visibly with Ry(PI) matrix (diff={cb18_diff})"
+    // Also verify 4K/PBR texture reload preserves identical Ry(PI) transforms & visibility.
+    prop_cache.reload_textures_for_quality(&ctx, WorldTextureQuality::Ai4kNeuralPbr);
+    prop_cache.evaluate_transforms();
+    let mut draw_items_4k = Vec::new();
+    prop_cache.collect_draw_items(&mut draw_items_4k);
+    let cb54_4k = render_and_assert_corpse_room(
+        &ctx,
+        54,
+        cb54_eye,
+        cb54_corpse_pos,
+        WorldTextureQuality::Ai4kNeuralPbr,
+        &draw_items_4k,
+    );
+    let cb18_4k = render_and_assert_corpse_room(
+        &ctx,
+        18,
+        cb18_eye,
+        cb18_corpse_pos,
+        WorldTextureQuality::Ai4kNeuralPbr,
+        &draw_items_4k,
     );
 
     // Verify matrix helper emits valid finite values for both corpse spawns.
@@ -217,21 +240,14 @@ fn test_sh2_221_layer4_cb54_and_cb18_corpse_orientation_offscreen_png() {
     if let Ok(out_dir) = std::env::var("SH2_PREVIEW_OUT") {
         let dir = std::path::Path::new(&out_dir);
         let _ = std::fs::create_dir_all(dir);
-        image::save_buffer(
-            dir.join("sh2_221_cb54_corpse_b_dha.png"),
-            &cb54_with_corpse,
-            640,
-            360,
-            image::ColorType::Rgba8,
-        )
-        .expect("save sh2_221_cb54_corpse_b_dha.png");
-        image::save_buffer(
-            dir.join("sh2_221_cb18_corpse_dhv.png"),
-            &cb18_with_corpse,
-            640,
-            360,
-            image::ColorType::Rgba8,
-        )
-        .expect("save sh2_221_cb18_corpse_dhv.png");
+        for (name, buf) in [
+            ("sh2_221_cb54_corpse_b_dha.png", &cb54_ps2),
+            ("sh2_221_cb18_corpse_dhv.png", &cb18_ps2),
+            ("sh2_221_cb54_corpse_b_dha_4k.png", &cb54_4k),
+            ("sh2_221_cb18_corpse_dhv_4k.png", &cb18_4k),
+        ] {
+            image::save_buffer(dir.join(name), buf, 640, 360, image::ColorType::Rgba8)
+                .expect("save corpse preview png");
+        }
     }
 }

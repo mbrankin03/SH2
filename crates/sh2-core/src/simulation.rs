@@ -311,6 +311,8 @@ impl SimulationCore {
         self.scenario.player_yaw = yaw;
         self.prev_player_position = position;
         self.prev_player_yaw = yaw;
+        self.tired_breath_triggered_since_last_poll = false;
+        self.tired_breath_latch = false;
         self.flashlight_sweep.reset(position, yaw);
     }
 
@@ -320,6 +322,8 @@ impl SimulationCore {
         self.locomotion.speed_mps = 0.0;
         self.locomotion.state = LocomotionState::Stand;
         self.locomotion.direction_offset = 0.0;
+        self.tired_breath_triggered_since_last_poll = false;
+        self.tired_breath_latch = false;
         self.last_locomotion = LocomotionOutput {
             delta_position: Vec3::ZERO,
             turn_speed_rad_per_sec: 0.0,

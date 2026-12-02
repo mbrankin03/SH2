@@ -723,7 +723,7 @@ fn campaign_door_transition_preserves_event_engine_close_sfx_and_move_plus_progr
     // Simulate EventEngine having just executed step 0 of a MovePlusProgram door transition.
     orch.event_engine.step_state.ev_m_step = EventExecMode::MoveThenProgram;
     orch.event_engine.step_state.ev_e_step = 3;
-    orch.event_engine.step_state.ev_close_se = 11001;
+    orch.event_engine.step_state.ev_close_se = 19001;
     orch.event_engine.step_state.se_pos = [500.0, -500.0, 600.0];
     orch.event_engine.step_state.pending_move_prog_index = 4;
     orch.event_engine.step_state.pending_move_prog_flag = 333;
@@ -756,7 +756,7 @@ fn campaign_door_transition_preserves_event_engine_close_sfx_and_move_plus_progr
         if eff
             .positional_sounds
             .iter()
-            .any(|s| s.se_id == 11001 && (s.pos[0] - 500.0).abs() < 1e-3)
+            .any(|s| s.se_id == 19001 && (s.pos[0] - 500.0).abs() < 1e-3)
         {
             saw_close_sfx = true;
         }

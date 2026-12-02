@@ -92,14 +92,14 @@ pub(crate) const HORROR_SCENARIOS: &[HorrorScenarioSpec] = &[
         controls_hint: "[Space] Trigger Staircase Ambient (0x9C73) | [K] Trigger Room 0x5C Horror Cue (0x4982 / voice.afs[42], Flag 551)",
     },
     HorrorScenarioSpec {
-        title: "8. Core EventEngine Sandbox: ev_pos Shapes (Line=2, Point=0, Quad=13) & 22-Entry DOOR_SE_TABLE",
+        title: "8. Core EventEngine Sandbox: ev_pos Shapes (Line=2, Point=0, Quad=13) & 25-Entry DOOR_SE_TABLE",
         stage_id: None,
         room_id: 0x01,
         stage_anchor: [0.0, 0.0, 0.0],
         initial_local_pos: [0.0, 0.0, 1850.0],
         initial_yaw: 0.0,
         default_emitter_pos: [0.0, 0.0, 2_200.0],
-        controls_hint: "[E / Space] Action on North Door (Line=2) or West Point (Point=0) | [K] Toggle Key Item #1 | [T] Cycle Door Sound (0..21)",
+        controls_hint: "[E / Space] Action on North Door (Line=2) or West Point (Point=0) | [K] Toggle Key Item #1 | [T] Cycle Door Sound (0..24)",
     },
 ];
 
@@ -123,7 +123,7 @@ pub(crate) struct HorrorTriggersRoomState {
     pub last_se_vol: f32,
     /// Queued one-shot action button press (`[E]` / `[Enter]`) for `EventEngine::tick_standard`.
     pub pending_action_down: bool,
-    /// Door sound table index (`0..22`) for Scenario 8 (`DOOR_SE_TABLE`).
+    /// Door sound table index (`0..25`) for Scenario 8 (`DOOR_SE_TABLE`).
     pub door_se_idx: usize,
     /// Whether the player currently holds Key Item #1 in Scenario 8.
     pub sandbox_has_key: bool,

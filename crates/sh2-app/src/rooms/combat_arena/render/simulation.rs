@@ -94,7 +94,10 @@ fn sync_pocket_radio_inputs(state: &mut AppState, is_paused: bool) {
     state.combat_arena.ai.radio_evaluator.mode = radio_mode;
 
     // Retail `sh2pc.exe` `RadioNoise` (`FUN_0048c710` `sh2pc_00480000.c:7703-7717`):
-    // Mute radio outside active gameplay and during DramaDemo / DoorTransition / FMV / Save / Loading.
+    // Mute radio outside active gameplay (`DAT_00932174 != 0xd`) and during DramaDemo / FMV / Save
+    // / Loading (`DAT_00932178` in `{7, 9, 11, 12}`). `DoorTransition` is also defensively muted so
+    // static never bleeds across fade-out (retail `EventExecMove` uses submode `1` and clears room
+    // enemies on reload).
     let in_muted_phase = state
         .drama_demo_session
         .as_ref()
@@ -117,14 +120,16 @@ fn sync_pocket_radio_inputs(state: &mut AppState, is_paused: bool) {
 
     let radio_active_room = state.active_test_room == TestRoomKind::CombatArena
         || state.campaign_orchestrator.is_some();
-    // Mode 1 (`WorldSource`) and Mode 2 (`ForcedFirstEnemy`) play before James owns the Pocket Radio
-    // (`FUN_0048c710:7705-7706`: `DAT_01f7a7e0 & 0x80000` is only required when `radio_mode == 0`).
+    // Mode 1 (`WorldSource`) plays before James owns the Pocket Radio (`FUN_0048c710:7705-7706`:
+    // `DAT_01f7a7e0 & 0x80000` is only required when `radio_mode == 0`). In Mode 2
+    // (`ForcedFirstEnemy`), James already has the radio (`cutscene_handoff.rs` sets `radio_on = true`),
+    // so respecting `radio_on` lets the player mute Mode 2 via Inventory (`FUN_0048c710:7705`).
     let radio_allowed_by_mode = match radio_mode {
         sh2_core::ai::radio::RadioMode::Normal => {
             state.active_test_room == TestRoomKind::CombatArena || state.sim_core.scenario.radio_on
         }
-        sh2_core::ai::radio::RadioMode::WorldSource { .. }
-        | sh2_core::ai::radio::RadioMode::ForcedFirstEnemy => true,
+        sh2_core::ai::radio::RadioMode::WorldSource { .. } => true,
+        sh2_core::ai::radio::RadioMode::ForcedFirstEnemy => state.sim_core.scenario.radio_on,
     };
     let radio_enabled = radio_active_room && !in_muted_phase && radio_allowed_by_mode;
     state.combat_arena.radio_enabled = radio_enabled;
@@ -220,15 +225,24 @@ fn update_listener_acoustics_and_footsteps(state: &mut AppState) {
     if state.sim_core.tired_breath_triggered_since_last_poll {
         state.sim_core.tired_breath_triggered_since_last_poll = false;
         if !state.active_maria {
-            if let (Some(eng), Some(bank)) =
-                (state.audio_engine.as_mut(), state.audio_bank.as_ref())
-            {
-                let _ = bank.play_se_id(
-                    eng,
-                    sh2_core::simulation::SE_JAMES_TIRED_BREATH,
-                    sh2_core::simulation::JAMES_TIRED_BREATH_VOLUME,
-                );
-            }
+            // Retail `SLUS_202.28` `shJamesSoundOn` (`0x00284380`) & `sh2pc.exe` `FUN_0054a1d0:6658`:
+            // `SeCallPos(0x2B09, 0.3, &james.pos, 0)` (camera-distance attenuated & screen-space panned).
+            let se_listener = sh2_audio::SeListenerContext {
+                camera_pos: state.sim_core.active_camera_eye(1.0),
+                player_pos: p_pos,
+                wvs_matrix: state.sim_core.active_ps2_wvs_matrix(1.0),
+                room_id: state.bgm_manager.room_id as u16,
+            };
+            let mut pool_actions = Vec::new();
+            state.se_pool.call_pos(
+                sh2_core::simulation::JAMES_TIRED_BREATH_VOLUME,
+                sh2_core::simulation::SE_JAMES_TIRED_BREATH,
+                Some(p_pos),
+                0,
+                &se_listener,
+                &mut pool_actions,
+            );
+            crate::audio_dispatch::dispatch_se_pool_actions(state, &pool_actions);
         }
     }
 }

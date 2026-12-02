@@ -31,11 +31,11 @@ use super::{wav_entry_to_frames_48k, AudioEngine, AudioError, LoopRegionSamples}
 pub const RADIO_STATIC_SDDATA_INDICES: [usize; 4] = [360, 361, 362, 363];
 
 /// Converts `shSdRadio` (`0x00291420`) driver `(volume, pan)` bytes (`0..=127`, `64` = center)
-/// to normalized `(linear_gain, kira_pan_01)` in `[0.0, 1.0]`.
+/// to normalized `(linear_gain, kira_pan_01)` in `[0.0, 1.0]` (`driver_pan = 64` -> exact `0.5`).
 #[inline]
 pub fn radio_driver_to_volume_pan(driver_vol: u8, driver_pan: u8) -> (f32, f32) {
     let gain = (f32::from(driver_vol.min(127)) / 127.0).clamp(0.0, 1.0);
-    let pan_01 = (f32::from(driver_pan.min(127)) / 127.0).clamp(0.0, 1.0);
+    let pan_01 = (f32::from(driver_pan.min(127)) / 128.0).clamp(0.0, 1.0);
     (gain, pan_01)
 }
 

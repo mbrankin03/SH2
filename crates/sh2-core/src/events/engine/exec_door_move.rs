@@ -134,6 +134,7 @@ pub fn event_exec_move_step3(state: &mut EventStepState, effects: &mut EventEngi
             pos: state.se_pos,
             channel: 0,
         });
+        state.ev_close_se = 0;
     }
     effects.player_lock_change = Some(false);
     effects.fade_command = Some(4);

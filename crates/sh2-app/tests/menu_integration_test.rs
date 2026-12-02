@@ -491,7 +491,31 @@ fn test_options_debug_tab_and_loading_screen_selection() {
     controller.options_menu.active_tab = OptionsTab::Debug;
     controller.options_menu.selected_index = 0;
     assert_eq!(controller.options_menu.active_tab, OptionsTab::Debug);
-    assert_eq!(controller.options_menu.item_count(), 7);
+    assert_eq!(controller.options_menu.item_count(), 8);
+
+    // Row 7: Developer Console & Cheats defaults to OFF (vanilla untouched) and toggles cleanly
+    assert!(
+        !controller
+            .options_menu
+            .draft_config
+            .debug
+            .enable_dev_console
+    );
+    let (dc_label, dc_val) = controller.options_menu.item_display(7).unwrap();
+    assert_eq!(dc_label, "Developer Console & Cheats");
+    assert_eq!(dc_val, "OFF");
+    controller.options_menu.selected_index = 7;
+    controller.handle_nav(MenuNavAction::Right);
+    assert!(
+        controller
+            .options_menu
+            .draft_config
+            .debug
+            .enable_dev_console
+    );
+    let (_, dc_val_on) = controller.options_menu.item_display(7).unwrap();
+    assert_eq!(dc_val_on, "ON (` / F4-F9)");
+    controller.options_menu.selected_index = 0;
 
     // Row 6: Playtest Debug Overlay defaults to OFF (vanilla untouched) and toggles cleanly
     assert!(

@@ -482,6 +482,11 @@ pub struct DebugOptions {
     /// Render compact Playtest Debug Overlay corner HUD (`F3` hotkey; off by default so vanilla presentation is untouched).
     #[serde(default)]
     pub show_playtest_overlay: bool,
+    /// Enable the interactive Developer Console GUI (`` ` ``) and playtest hotkeys
+    /// (`F4` Noclip, `F6` God Mode, `F7` Speed, `F8` Stage Keys, `F9` Skip Cutscene/FMV).
+    /// Off by default so strict 1:1 Vanilla PS2 play is completely untouched (`AGENTS.md` §3.4).
+    #[serde(default)]
+    pub enable_dev_console: bool,
 }
 
 impl Default for DebugOptions {
@@ -493,6 +498,7 @@ impl Default for DebugOptions {
             show_collision_wireframe: false,
             show_camera_debug: false,
             show_playtest_overlay: false,
+            enable_dev_console: false,
         }
     }
 }

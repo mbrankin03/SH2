@@ -154,9 +154,15 @@ pub(crate) fn redraw_frame(state: &mut AppState) {
             state.menu_ctrl.title_sm.start_fade_in();
         }
     } else {
+        #[cfg(feature = "dev-tools")]
+        let prev_player_pos = state.sim_core.scenario.player_position;
         rooms::dispatch_tick_and_render_3d(
             state, dt, dt_sec, aspect, grain_pct, is_paused, is_in_game,
         );
+        #[cfg(feature = "dev-tools")]
+        if is_in_game && !is_paused {
+            crate::dev_console_hud::apply_dev_cheats_tick(state, prev_player_pos, dt_sec);
+        }
     }
 
     // 7. Update post-processing uniforms for rooms that did not already upload them pre-encode
@@ -744,6 +750,9 @@ fn present_to_surface(state: &mut AppState, is_in_game: bool) -> Option<(f32, f3
     } else {
         render_title_menu_overlay(state, &mut encoder, &surface_view);
     }
+
+    #[cfg(feature = "dev-tools")]
+    crate::dev_console_hud::render_dev_console_if_open(state, &mut encoder, &surface_view);
 
     #[cfg(feature = "dev-tools")]
     let (t_submit_start, hud_ui_ms) = {

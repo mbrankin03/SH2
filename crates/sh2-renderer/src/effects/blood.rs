@@ -7,6 +7,22 @@ use sh2_core::effects::{BloodQuadKind, BloodQuadRenderItem};
 /// Maximum simultaneous blood quads (billboards + floor decals) in the reusable GPU buffer.
 pub const MAX_GPU_BLOOD_QUADS: usize = 512;
 
+/// Maps a normalized blood quad corner `corner = [cx, cy]` in `[-1.0, 1.0]`
+/// (`cx = ±1` -> local `±X`; `cy = +1` -> local `+Z` toes / billboard top, `cy = -1` -> `-Z` heel)
+/// to atlas coordinates `[u, v]` inside `uv_rect = [u_min, v_min, u_max, v_max]`.
+///
+/// Matches `BloodEffectPipeline::WGSL_SHADER` and `SLUS_202.28` `_vertex_info_list`
+/// (`0x0036e620`) + `_square_0x_stq_list` (`0x0036e4c0..0x0036e5b0`).
+#[must_use]
+pub fn blood_quad_corner_uv(corner: [f32; 2], uv_rect: [f32; 4]) -> [f32; 2] {
+    let tx = corner[0] * 0.5 + 0.5;
+    let ty = 0.5 - corner[1] * 0.5;
+    [
+        uv_rect[0] + (uv_rect[2] - uv_rect[0]) * tx,
+        uv_rect[1] + (uv_rect[3] - uv_rect[1]) * ty,
+    ]
+}
+
 /// Instanced blood quad record for [`BloodEffectPipeline`] (`64` bytes, 16-byte aligned).
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Pod, Zeroable)]
@@ -146,8 +162,11 @@ fn vs_main(@builtin(vertex_index) vid: u32, inst: InstanceInput) -> VertexOutput
         world_pos = vec3<f32>(center.x + rx, center.y - 2.0, center.z + rz);
     }
 
+    // `SLUS_202.28` `_vertex_info_list` (`0x0036e620`) + `_square_0x_stq_list` (`0x0036e4c0..0x0036e5b0`):
+    // `c.x = ±1` -> `u_min`/`u_max`; `c.y = +1` (+Z forward toes / billboard top) -> `v_min`,
+    // `c.y = -1` (-Z heel / billboard bottom) -> `v_max`.
     let u = mix(inst.uv_rect.x, inst.uv_rect.z, c.x * 0.5 + 0.5);
-    let v = mix(inst.uv_rect.y, inst.uv_rect.w, c.y * 0.5 + 0.5);
+    let v = mix(inst.uv_rect.y, inst.uv_rect.w, 0.5 - c.y * 0.5);
 
     var out: VertexOutput;
     out.clip_position = camera.view_proj * vec4<f32>(world_pos, 1.0);
@@ -335,6 +354,37 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
             subtractive_pipeline,
             alpha_pipeline,
             bind_group_layout,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sh2_core::effects::blood::BLOOD_FOOTMARK_UV_RECTS;
+
+    #[test]
+    fn blood_quad_corner_uv_matches_slus_vertex_info_and_stq_tables() {
+        // Verify WGSL shader uses the same V-flip formula (`0.5 - c.y * 0.5`) as the pure helper.
+        assert!(
+            BloodEffectPipeline::WGSL_SHADER
+                .contains("let v = mix(inst.uv_rect.y, inst.uv_rect.w, 0.5 - c.y * 0.5);"),
+            "WGSL_SHADER must match blood_quad_corner_uv V-flip mapping"
+        );
+
+        // SLUS_202.28 _vertex_info_list (0x0036e620) + _square_0x_stq_list (0x0036e4c0..0x0036e5b0):
+        //   v0 (-110, 0, +120) -> corner (-1, +1) (+Z toes) -> (u_min, v_min)
+        //   v1 (-110, 0, -120) -> corner (-1, -1) (-Z heel) -> (u_min, v_max)
+        //   v2 (+110, 0, +120) -> corner (+1, +1) (+Z toes) -> (u_max, v_min)
+        //   v3 (+110, 0, -120) -> corner (+1, -1) (-Z heel) -> (u_max, v_max)
+        for side_rects in &BLOOD_FOOTMARK_UV_RECTS {
+            for &uv_rect in side_rects {
+                let [u_min, v_min, u_max, v_max] = uv_rect;
+                assert_eq!(blood_quad_corner_uv([-1.0, 1.0], uv_rect), [u_min, v_min]);
+                assert_eq!(blood_quad_corner_uv([-1.0, -1.0], uv_rect), [u_min, v_max]);
+                assert_eq!(blood_quad_corner_uv([1.0, 1.0], uv_rect), [u_max, v_min]);
+                assert_eq!(blood_quad_corner_uv([1.0, -1.0], uv_rect), [u_max, v_max]);
+            }
         }
     }
 }

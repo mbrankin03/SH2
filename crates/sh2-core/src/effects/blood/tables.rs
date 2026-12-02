@@ -232,8 +232,9 @@ pub const BLOOD_FOOTMARK_FADE_PER_30HZ: f32 = 0.01;
 /// Base GS alpha (`_square_00_rgba` @ `0x0036e5e0`: `128.0`).
 pub const BLOOD_FOOTMARK_BASE_ALPHA_GS: f32 = 128.0;
 
-/// UV rects `[u_min, v_min, u_max, v_max]` for left/right footprints (`_square_0x_stq_list` @ `0x0036e4c0..0x0036e5b0`).
-/// Index `[side (0=right, 1=left)][variant (0..2)]`.
+/// UV rects `[u_min, v_min, u_max, v_max]` for left/right footprints (`_square_0x_stq_list` @ `0x0036e4c0..0x0036e5b0`,
+/// `shJamesEffectFoot` `0x002842f0`, `Chacter/m3_play_efect.c:86-96`).
+/// Index `[side (0=left, 1=right)][variant (0..2)]`.
 pub const BLOOD_FOOTMARK_UV_RECTS: [[[f32; 4]; 2]; 2] = [
     [[0.125, 0.75, 0.25, 0.875], [0.125, 0.875, 0.25, 1.0]],
     [[0.0, 0.75, 0.125, 0.875], [0.0, 0.875, 0.125, 1.0]],

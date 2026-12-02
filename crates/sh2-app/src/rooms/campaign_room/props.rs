@@ -181,9 +181,9 @@ impl CampaignStagePropCache {
     }
 
     /// Writes world-space bind-pose skinning matrices into each active prop's `skin_scratch`
-    /// buffer using the exact PS2 `shRotMatrixZ` -> `shRotMatrixY` -> `shRotMatrixX` Euler order
-    /// (`SLUS_202.28` `Chacter/item_screen_obj.c:187-189`, `shCharacterWorldScreenObjectSetNew`
-    /// `0x00103450`).
+    /// buffer using the exact PS2/PC `T(pos) * R(rot) * Ry(PI)` transform (`SLUS_202.28`
+    /// `shCharacterWorldScreenObjectSetNew` `0x00103450`, `getRmat` `0x00103350`, `UpdateMatrix`
+    /// `0x0011d200`; `sh2pc.exe` `FUN_00554ac0` `0x00554ac0`, `FUN_00554a60` `0x00554a60`).
     pub fn evaluate_transforms(&mut self) {
         if self.active_props.is_empty() {
             return;
@@ -221,12 +221,22 @@ impl CampaignStagePropCache {
     }
 }
 
-/// Builds the row-major 4x4 world matrix `T(pos) * Rx(rx) * Ry(ry) * Rz(rz)` matching PS2
-/// `SLUS_202.28` `getRmat` (`Chacter/item_screen_obj.c:187-189`: `shRotMatrixZ`, `shRotMatrixY`,
-/// `shRotMatrixX`) and `shCharacterWorldScreenObjectSetNew` (`0x00103450`).
+/// Builds the row-major 4x4 world matrix `T(pos) * Rx(rx) * Ry(ry) * Rz(rz) * Ry(PI)` for static
+/// `Model_List` props (`0x03xx`/`0x04xx`/`0x05xx`/`0x07xx`).
+///
+/// Matches PS2 `SLUS_202.28` `Chacter/m3_sc.c:813-834` routing `StayObjectFunction` (`0x00102eb0`),
+/// `ObjectFunction` (`0x00103f50`), and `WorldScreenItemFunction` (`0x001030c0`) through
+/// `shCharacterWorldScreenObjectSetNew` (`0x00103450`, `Chacter/item_screen_obj.c:218-277` /
+/// `sh2pc.exe` `FUN_00554ac0` `0x00554ac0`), which invokes `getRmat` (`0x00103350` / `sh2pc.exe`
+/// `FUN_00554a60` `0x00554a60`, loading `[0.0, 3.1415927 (0x40490fdb), 0.0]` from
+/// `0x002a7b50..0x002a7b58`) to bake `Ry(PI)` into every bone before world `T(pos) * R(rot)`
+/// (`SCSetRot` `0x0011d400` + `UpdateMatrix` `0x0011d200` / `sh2pc.exe` `FUN_00537a10` `0x00537a10` +
+/// `FUN_005374e0` `0x005374e0`). Since vertices are in bind-pose space, `(M_world * Ry(PI) * M_init)
+/// * M_init^{-1}` reduces to `T(pos) * R(rot) * Ry(PI)`.
 #[must_use]
 pub(crate) fn build_prop_world_matrix(pos_mm: [f32; 3], rot_rad: [f32; 3]) -> [[f32; 4]; 4] {
-    let rot = glam::Mat4::from_euler(glam::EulerRot::XYZ, rot_rad[0], rot_rad[1], rot_rad[2]);
+    let rot = glam::Mat4::from_euler(glam::EulerRot::XYZ, rot_rad[0], rot_rad[1], rot_rad[2])
+        * glam::Mat4::from_rotation_y(std::f32::consts::PI);
     let m = glam::Mat4::from_translation(glam::Vec3::from_array(pos_mm)) * rot;
     let c = m.to_cols_array_2d();
     // Convert column-major `glam::Mat4` to row-major `[[f32; 4]; 4]` expected by `GpuSkeletalMesh`.
@@ -236,4 +246,71 @@ pub(crate) fn build_prop_world_matrix(pos_mm: [f32; 3], rot_rad: [f32; 3]) -> [[
         [c[0][2], c[1][2], c[2][2], c[3][2]],
         [c[0][3], c[1][3], c[2][3], c[3][3]],
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn transform_point(m: &[[f32; 4]; 4], p: [f32; 3]) -> glam::Vec3 {
+        glam::Vec3::new(
+            m[0][0] * p[0] + m[0][1] * p[1] + m[0][2] * p[2] + m[0][3],
+            m[1][0] * p[0] + m[1][1] * p[1] + m[1][2] * p[2] + m[1][3],
+            m[2][0] * p[0] + m[2][1] * p[1] + m[2][2] * p[2] + m[2][3],
+        )
+    }
+
+    #[test]
+    fn build_prop_world_matrix_identity_rot_bakes_model_local_ry_pi() {
+        // Matches cb54 tunnel corpse (0x0525 b_dha.mdl) with zero ModelListEntry::rot.
+        let pos = [47_681.957, 0.0, 50_945.906];
+        let m = build_prop_world_matrix(pos, [0.0, 0.0, 0.0]);
+
+        let origin = transform_point(&m, [0.0, 0.0, 0.0]);
+        assert!((origin - glam::Vec3::from_array(pos)).length() < 1e-3);
+
+        // Model-local +Z -> world -Z, +X -> world -X, +Y -> world +Y.
+        let plus_z = transform_point(&m, [0.0, 0.0, 100.0]) - origin;
+        assert!((plus_z - glam::Vec3::new(0.0, 0.0, -100.0)).length() < 1e-4);
+
+        let plus_x = transform_point(&m, [100.0, 0.0, 0.0]) - origin;
+        assert!((plus_x - glam::Vec3::new(-100.0, 0.0, 0.0)).length() < 1e-4);
+
+        let plus_y = transform_point(&m, [0.0, 100.0, 0.0]) - origin;
+        assert!((plus_y - glam::Vec3::new(0.0, 100.0, 0.0)).length() < 1e-4);
+    }
+
+    #[test]
+    fn build_prop_world_matrix_applies_ry_pi_in_model_local_space_before_world_rot() {
+        let pos = [-34_398.34, -0.068_545, 38_713.68];
+        let rot_rad = [0.35, -0.7, 0.25];
+        let m = build_prop_world_matrix(pos, rot_rad);
+
+        let r_world =
+            glam::Mat4::from_euler(glam::EulerRot::XYZ, rot_rad[0], rot_rad[1], rot_rad[2]);
+        let r_pi = glam::Mat4::from_rotation_y(std::f32::consts::PI);
+        let expected = glam::Mat4::from_translation(glam::Vec3::from_array(pos)) * r_world * r_pi;
+        let wrong_order =
+            glam::Mat4::from_translation(glam::Vec3::from_array(pos)) * r_pi * r_world;
+
+        for v in [
+            glam::Vec3::new(100.0, 0.0, 0.0),
+            glam::Vec3::new(0.0, 100.0, 0.0),
+            glam::Vec3::new(0.0, 0.0, 100.0),
+            glam::Vec3::new(12.0, -45.0, 80.0),
+        ] {
+            let actual_pt = transform_point(&m, v.to_array());
+            let expected_pt = expected.transform_point3(v);
+            assert!(
+                (actual_pt - expected_pt).length() < 1e-3,
+                "Expected T(pos)*R(rot)*Ry(PI)*{v:?} = {expected_pt:?}, got {actual_pt:?}"
+            );
+        }
+
+        // Verify right-multiplication vs left-multiplication is distinct under non-zero X/Z Euler angles.
+        let probe = glam::Vec3::new(100.0, 100.0, 100.0);
+        assert!(
+            (expected.transform_point3(probe) - wrong_order.transform_point3(probe)).length() > 1.0
+        );
+    }
 }

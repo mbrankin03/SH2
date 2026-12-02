@@ -13,7 +13,7 @@ pub use billboard_fx::{
     BillboardFxPipeline, FxDrawBatches, FxDrawRange, FxTextureSlot, GpuFxQuad,
     FX_TEXTURE_SLOT_COUNT, MAX_GPU_FX_QUADS,
 };
-pub use blood::{BloodEffectPipeline, GpuBloodQuad, MAX_GPU_BLOOD_QUADS};
+pub use blood::{blood_quad_corner_uv, BloodEffectPipeline, GpuBloodQuad, MAX_GPU_BLOOD_QUADS};
 pub use dust::{DustParticlePipeline, GpuDustParticle, MAX_GPU_DUST_PARTICLES};
 
 pub use lens_flare::{

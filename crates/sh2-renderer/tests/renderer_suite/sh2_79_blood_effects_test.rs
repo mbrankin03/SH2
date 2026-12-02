@@ -196,3 +196,155 @@ fn offscreen_subtractive_blood_pools_and_footprints_render() {
         "Expected subtractive crimson blood pixels, found {red_dominant_pixels}"
     );
 }
+
+#[test]
+fn offscreen_footprint_orientation_and_chirality_visual() {
+    let Some(mut ctx) = RenderContext::new_headless(RendererConfig {
+        width: 320,
+        height: 320,
+        enable_hdr: true,
+        enable_fog: false,
+        enable_post: true,
+    }) else {
+        eprintln!("Skipping headless GPU blood footprint test: no wgpu adapter available");
+        return;
+    };
+
+    let data_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../Silent-Hill-2-Restless-Dreams_Win_EN_Full-Rip/Silent Hill 2/data");
+    let blood_path = data_dir.join("pic/effect/bloodtex0.tbn2");
+    if !blood_path.is_file() {
+        eprintln!("Skipping retail bloodtex0.tbn2 footprint visual test: asset missing");
+        return;
+    }
+    let bytes = std::fs::read(&blood_path).expect("read bloodtex0.tbn2");
+    let decoded = decode_texture_bytes(&bytes, &blood_path).expect("decode bloodtex0.tbn2");
+    ctx.upload_blood_texture(&decoded.rgba, decoded.width as u32, decoded.height as u32);
+
+    let map = build_bright_floor_map();
+    let gpu_map = GpuMap::from_map(&ctx.device, &map);
+
+    // Overhead camera: looking straight down (+Y) with screen-up = +Z, screen-right = +X.
+    let eye = Vec3::new(0.0, -700.0, 0.0);
+    let target = Vec3::new(0.0, 0.0, 0.0);
+    let view = glam::Mat4::look_at_rh(eye, target, Vec3::Z);
+    let (proj, inv_proj) = ctx.perspective_projection(45.0_f32.to_radians(), 25.0, 20000.0);
+    ctx.update_camera(proj * view, inv_proj, eye);
+
+    ctx.update_spotlight(&SpotlightUniforms {
+        position: [0.0, -1500.0, 0.0, 1.0],
+        direction_inner: [0.0, 1.0, 0.0, 0.99],
+        color_outer: [1.0, 1.0, 1.0, 0.25],
+        ..Default::default()
+    });
+
+    // Helper: render two footprints driven by BloodEffectSystem walking along `yaw`.
+    let render_pair = |yaw: f32| -> Vec<u8> {
+        let mut sys = BloodEffectSystem::new();
+        let blood_cfg = BloodSystemConfig {
+            blood_color: BloodColor::Normal,
+            ..Default::default()
+        };
+        sys.post_impact(ImpactDescriptor {
+            kind: ImpactKind::ExpandingPool,
+            position_mm: Vec3::new(5000.0, 0.0, 5000.0),
+            velocity_mm_s: Vec3::ZERO,
+            yaw_rad: 0.0,
+            mode: 0,
+        });
+        for _ in 0..480 {
+            sys.step(
+                BLOOD_DT_30HZ,
+                |_| 0.0,
+                Vec3::new(0.0, 0.0, 0.0),
+                yaw,
+                false,
+                blood_cfg,
+            );
+        }
+        // Step into the pool at (5000, 0, 5000), then step twice around the origin.
+        sys.step(
+            BLOOD_DT_30HZ,
+            |_| 0.0,
+            Vec3::new(5000.0, 0.0, 5000.0),
+            yaw,
+            false,
+            blood_cfg,
+        );
+        let fwd = Vec3::new(yaw.sin(), 0.0, yaw.cos());
+        sys.step(BLOOD_DT_30HZ, |_| 0.0, -fwd * 60.0, yaw, true, blood_cfg);
+        sys.step(BLOOD_DT_30HZ, |_| 0.0, fwd * 60.0, yaw, true, blood_cfg);
+
+        // Keep only the two footprints (clear pools so overhead origin frame shows just the pair).
+        let mut items = Vec::new();
+        sys.build_render_items(blood_cfg, &mut items);
+        let footprints: Vec<_> = items
+            .into_iter()
+            .filter(|it| (it.half_extents_mm[0] - 110.0).abs() < 1e-3)
+            .collect();
+        assert_eq!(footprints.len(), 2);
+
+        let quads: Vec<GpuBloodQuad> = footprints
+            .iter()
+            .map(GpuBloodQuad::from_render_item)
+            .collect();
+        ctx.update_blood_quads(&quads, true);
+        ctx.render_gpu_map(&gpu_map);
+        readback_ldr_rgba(&ctx)
+    };
+
+    // 1. Walking +Z (yaw = 0): screen-top = +Z (toes), screen-left = -X (left foot), screen-right = +X (right foot).
+    let rgba_yaw0 = render_pair(0.0);
+    let is_blood = |px: &[u8]| px[0] > px[1].saturating_add(15) && px[0] > px[2].saturating_add(15);
+    let count_rect = |rgba: &[u8], x0: usize, y0: usize, x1: usize, y1: usize| -> usize {
+        let mut n = 0usize;
+        for y in y0..y1 {
+            for x in x0..x1 {
+                let i = (y * 320 + x) * 4;
+                if is_blood(&rgba[i..i + 4]) {
+                    n += 1;
+                }
+            }
+        }
+        n
+    };
+    let left_half = count_rect(&rgba_yaw0, 0, 0, 160, 320);
+    let right_half = count_rect(&rgba_yaw0, 160, 0, 320, 320);
+    assert!(
+        left_half > 200 && right_half > 200,
+        "Expected left ({left_half}) and right ({right_half}) footprints on opposite sides of center"
+    );
+
+    // For right foot (`fwd * 60` -> shifted slightly up in +Z, top toes near y < 140, heel near y > 160):
+    // Forefoot/toes contain substantially more painted pixels than the smaller heel oval.
+    let right_toes_band = count_rect(&rgba_yaw0, 160, 60, 300, 150);
+    let right_heel_band = count_rect(&rgba_yaw0, 160, 155, 300, 240);
+    assert!(
+        right_toes_band > right_heel_band,
+        "Toes (+Z, upper half: {right_toes_band}) must have wider/denser footprint pixels than heel (-Z: {right_heel_band})"
+    );
+
+    // 2. Walking +X (yaw = +PI/2): screen-right = +X (toes), screen-top = +Z (left foot), screen-bottom = -Z (right foot).
+    let rgba_yaw90 = render_pair(std::f32::consts::FRAC_PI_2);
+
+    if let Ok(out_dir) = std::env::var("SH2_PREVIEW_OUT") {
+        let dir = PathBuf::from(out_dir);
+        let _ = std::fs::create_dir_all(&dir);
+        image::save_buffer(
+            dir.join("sh2_221_footprints_yaw0.png"),
+            &rgba_yaw0,
+            320,
+            320,
+            image::ColorType::Rgba8,
+        )
+        .expect("save sh2_221_footprints_yaw0.png");
+        image::save_buffer(
+            dir.join("sh2_221_footprints_yaw90.png"),
+            &rgba_yaw90,
+            320,
+            320,
+            image::ColorType::Rgba8,
+        )
+        .expect("save sh2_221_footprints_yaw90.png");
+    }
+}

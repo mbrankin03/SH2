@@ -2866,8 +2866,12 @@ fn test_sh2_220_campaign_pickup_cache_shares_vram_across_instances() {
     }) else {
         return;
     };
+    let resolver = sh2_assets::AssetPathResolver::resolve();
+    if !resolver.data_dir.join("chr/item/x_drink.mdl").exists() {
+        return;
+    }
     let make_drink = |flag_id: u16, x: f32| ActiveRoomPickup {
-        chr_id: 0x0701,
+        chr_id: 0x0700,
         flag_id,
         asset_rel_path: "chr/item/x_drink.mdl",
         position_mm: [x, 0.0, 0.0],
@@ -2878,10 +2882,18 @@ fn test_sh2_220_campaign_pickup_cache_shares_vram_across_instances() {
 
     let mut cache = CampaignPickupCache::new();
     let loaded = cache.sync_active_pickups(&ctx, &two_drinks, WorldTextureQuality::OriginalPs2);
-    if !loaded {
-        // Retail `chr/item/x_drink.mdl` not present in this environment.
-        return;
-    }
+    assert!(
+        loaded,
+        "CampaignPickupCache must load retail data/chr/item/x_drink.mdl when present on disk (SH2-228)"
+    );
+    cache.evaluate_transforms();
+    let mut draw_items = Vec::new();
+    cache.collect_draw_items(&mut draw_items);
+    assert_eq!(
+        draw_items.len(),
+        2,
+        "two active Health Drink pickups must emit 2 visible SkeletalDrawItems"
+    );
     assert_eq!(
         cache.resident_asset_count(),
         1,
@@ -2909,4 +2921,274 @@ fn test_sh2_220_campaign_pickup_cache_shares_vram_across_instances() {
     assert!(!cache.sync_active_pickups(&ctx, &[], WorldTextureQuality::OriginalPs2));
     assert_eq!(cache.resident_asset_count(), 0);
     assert_eq!(cache.resident_instance_count(), 0);
+}
+
+#[test]
+fn sh2_228_visual_two_lying_figures_acid_spit_and_health_drink_render_cleanly() {
+    use super::pickups::CampaignPickupCache;
+    use sh2_core::config::WorldTextureQuality;
+    use sh2_core::lighting::HyperSprayEmitter;
+    use sh2_core::world::{ActiveRoomPickup, StayObjectState};
+    use sh2_renderer::{
+        effects::GpuSprayParticle, fog::FogUniforms, RenderContext, RendererConfig,
+        SkeletalDrawItem,
+    };
+
+    let resolver = sh2_assets::AssetPathResolver::resolve();
+    if !resolver.data_dir.join("chr/scu/scu.mdl").exists()
+        || !resolver.data_dir.join("chr/item/x_drink.mdl").exists()
+        || !resolver.data_dir.join("pic/effect/poison.tbn2").exists()
+    {
+        return;
+    }
+
+    let Some(mut ctx) = RenderContext::new_headless(RendererConfig {
+        width: 320,
+        height: 240,
+        enable_fog: true,
+        enable_post: true,
+        ..Default::default()
+    }) else {
+        return;
+    };
+
+    let readback_ldr = |ctx: &RenderContext| -> Vec<u8> {
+        let (w, h) = (320u32, 240u32);
+        let unpadded = w * 4;
+        let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+        let padded = unpadded.div_ceil(align) * align;
+        let staging = ctx.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("SH2-228 Readback"),
+            size: u64::from(padded * h),
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut enc = ctx
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("SH2-228 Readback Encoder"),
+            });
+        enc.copy_texture_to_buffer(
+            wgpu::ImageCopyTexture {
+                texture: &ctx.ldr_output_texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::ImageCopyBuffer {
+                buffer: &staging,
+                layout: wgpu::ImageDataLayout {
+                    offset: 0,
+                    bytes_per_row: Some(padded),
+                    rows_per_image: Some(h),
+                },
+            },
+            wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
+        );
+        ctx.queue.submit(std::iter::once(enc.finish()));
+        let slice = staging.slice(..);
+        let (tx, rx) = std::sync::mpsc::channel();
+        slice.map_async(wgpu::MapMode::Read, move |res| {
+            let _ = tx.send(res);
+        });
+        ctx.device.poll(wgpu::Maintain::Wait);
+        rx.recv().expect("map channel").expect("map ok");
+        let data = slice.get_mapped_range();
+        let mut out = Vec::with_capacity((w * h * 4) as usize);
+        for row in 0..h {
+            let start = (row * padded) as usize;
+            out.extend_from_slice(&data[start..start + unpadded as usize]);
+        }
+        drop(data);
+        staging.unmap();
+        out
+    };
+
+    // Upload retail `poison.tbn2` just like `bootstrap.rs`.
+    let poison_bytes =
+        std::fs::read(resolver.data_dir.join("pic/effect/poison.tbn2")).expect("read poison.tbn2");
+    let poison_texs = sh2_assets::formats::texture::parse_texture_container(&poison_bytes, 0)
+        .expect("parse poison.tbn2");
+    let poison_rgba = poison_texs[0].to_rgba().expect("decode poison.tbn2");
+    ctx.upload_spray_mist_texture(
+        &poison_rgba,
+        poison_texs[0].width as u32,
+        poison_texs[0].height as u32,
+    );
+
+    let scu = crate::assets::load_character_asset(
+        &ctx,
+        "LyingFigure",
+        &["data/chr/scu/scu.mdl"],
+        &["data/chr/scu/scu.anm"],
+        WorldTextureQuality::OriginalPs2,
+    )
+    .expect("load scu.mdl");
+
+    // 1. Two concurrent Lying Figures sharing the SAME `&scu.gpu_mesh` pointer (`SH2-228` #12).
+    let bone_count = scu.model.bone_count.max(1);
+    let make_row_major = |m: glam::Mat4| -> [[f32; 4]; 4] {
+        let c = m.to_cols_array_2d();
+        [
+            [c[0][0], c[1][0], c[2][0], c[3][0]],
+            [c[0][1], c[1][1], c[2][1], c[3][1]],
+            [c[0][2], c[1][2], c[2][2], c[3][2]],
+            [c[0][3], c[1][3], c[2][3], c[3][3]],
+        ]
+    };
+    let left_mats = vec![
+        make_row_major(glam::Mat4::from_translation(glam::Vec3::new(
+            -900.0, 0.0, 0.0,
+        )));
+        bone_count
+    ];
+    let right_mats = vec![
+        make_row_major(glam::Mat4::from_translation(glam::Vec3::new(
+            900.0, 0.0, 0.0,
+        )));
+        bone_count
+    ];
+
+    let eye = glam::Vec3::new(0.0, -900.0, 3200.0);
+    let target = glam::Vec3::new(0.0, -800.0, 0.0);
+    let view = glam::Mat4::look_at_lh(eye, target, glam::Vec3::new(0.0, -1.0, 0.0));
+    let proj = glam::Mat4::perspective_lh(45.0_f32.to_radians(), 320.0 / 240.0, 50.0, 50_000.0);
+    let vp = proj * view;
+    ctx.update_camera(vp, proj.inverse(), eye);
+    ctx.update_fog(&FogUniforms {
+        fog_color: [0.22, 0.24, 0.26, 1.0],
+        fog_near: 3000.0,
+        fog_far: 8000.0,
+        density: 1.0,
+        ..Default::default()
+    });
+
+    let two_scus: [SkeletalDrawItem<'_>; 2] = [
+        (
+            &scu.gpu_mesh,
+            left_mats.as_slice(),
+            Some(scu.texture_bind_groups.as_slice()),
+        ),
+        (
+            &scu.gpu_mesh,
+            right_mats.as_slice(),
+            Some(scu.texture_bind_groups.as_slice()),
+        ),
+    ];
+
+    ctx.update_spray_particles(&[]);
+    ctx.render_scene_multi_map(&[], &two_scus);
+    let img_no_spit = readback_ldr(&ctx);
+
+    // Verify BOTH halves of the frame have substantial non-background pixels (both Lying Figures
+    // rendered at their own distinct X coordinates without bone clobbering or inside-out culling).
+    let count_fg = |rgba: &[u8], x0: usize, x1: usize| -> usize {
+        let mut count = 0usize;
+        for y in 40..220 {
+            for x in x0..x1 {
+                let p = (y * 320 + x) * 4;
+                // Distinct from flat grey fog background
+                if rgba[p] > 10 || rgba[p + 1] > 10 || rgba[p + 2] > 10 {
+                    let dr = (rgba[p] as i32 - rgba[0] as i32).abs();
+                    let dg = (rgba[p + 1] as i32 - rgba[1] as i32).abs();
+                    let db = (rgba[p + 2] as i32 - rgba[2] as i32).abs();
+                    if dr + dg + db > 18 {
+                        count += 1;
+                    }
+                }
+            }
+        }
+        count
+    };
+    let left_px = count_fg(&img_no_spit, 0, 160);
+    let right_px = count_fg(&img_no_spit, 160, 320);
+    assert!(
+        left_px > 400 && right_px > 400,
+        "Both concurrent Lying Figures must render distinctly (left={left_px}, right={right_px})"
+    );
+    let ratio = (left_px.min(right_px) as f32) / (left_px.max(right_px) as f32);
+    assert!(
+        ratio > 0.75,
+        "Second Lying Figure must have symmetric solid silhouette coverage (not inside-out): left={left_px}, right={right_px}, ratio={ratio:.2}"
+    );
+
+    // 2. Spawn Lying Figure acid-spit poison-fog cloud in front of the Lying Figures with
+    //    `shadow_before_character = true` + `enable_fog = true` (`SH2-228` #8).
+    let mut emitter = HyperSprayEmitter::new();
+    for _ in 0..8 {
+        emitter.spawn_poison_fog(
+            glam::Vec3::new(0.0, -700.0, 200.0),
+            glam::Vec3::new(0.0, 0.0, 2500.0),
+            false,
+            true,
+            false,
+        );
+        emitter.update(1.0 / 30.0);
+    }
+    let gpu_spray: Vec<GpuSprayParticle> = emitter.particles().iter().map(Into::into).collect();
+    assert!(!gpu_spray.is_empty());
+    ctx.update_spray_particles(&gpu_spray);
+    ctx.render_scene_multi_map(&[], &two_scus);
+    let img_with_spit = readback_ldr(&ctx);
+
+    let mut spit_diff_pixels = 0usize;
+    for (a, b) in img_no_spit
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(img_with_spit.as_chunks::<4>().0.iter())
+    {
+        let diff = (a[0] as i32 - b[0] as i32).abs()
+            + (a[1] as i32 - b[1] as i32).abs()
+            + (a[2] as i32 - b[2] as i32).abs();
+        if diff > 6 {
+            spit_diff_pixels += 1;
+        }
+    }
+    assert!(
+        spit_diff_pixels > 200,
+        "Acid spit poison-fog billboards must visibly composite post-character & post-fog (changed_px={spit_diff_pixels})"
+    );
+
+    // 3. Health Drink pickup (`0x0700` `x_drink.mdl`) loaded via `CampaignPickupCache` (`SH2-228` #10).
+    let mut pickup_cache = CampaignPickupCache::new();
+    let drink = [ActiveRoomPickup {
+        chr_id: 0x0700,
+        flag_id: 0x0381,
+        asset_rel_path: "chr/item/x_drink.mdl",
+        position_mm: [0.0, -600.0, 2200.0],
+        rot_y_rad: 0.0,
+        stay_state: StayObjectState::default(),
+    }];
+    assert!(pickup_cache.sync_active_pickups(&ctx, &drink, WorldTextureQuality::OriginalPs2));
+    pickup_cache.evaluate_transforms();
+    let mut drink_draw = Vec::new();
+    pickup_cache.collect_draw_items(&mut drink_draw);
+    assert_eq!(drink_draw.len(), 1);
+    ctx.update_spray_particles(&[]);
+    ctx.render_scene_multi_map(&[], &drink_draw);
+    let img_drink = readback_ldr(&ctx);
+    let drink_px = count_fg(&img_drink, 0, 320);
+    assert!(
+        drink_px > 20,
+        "Health Drink x_drink.mdl must render visible pixels in-world (drink_px={drink_px})"
+    );
+
+    if let Ok(out_dir) = std::env::var("SH2_228_VERIFY_OUT") {
+        let out_path = std::path::PathBuf::from(out_dir);
+        let _ = std::fs::create_dir_all(&out_path);
+        for (name, buf) in [
+            ("two_scu_no_spit.png", &img_no_spit),
+            ("two_scu_with_spit.png", &img_with_spit),
+            ("health_drink.png", &img_drink),
+        ] {
+            if let Some(img) = image::RgbaImage::from_raw(320, 240, buf.clone()) {
+                let _ = img.save(out_path.join(name));
+            }
+        }
+    }
 }

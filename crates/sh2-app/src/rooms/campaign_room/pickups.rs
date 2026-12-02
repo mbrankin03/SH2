@@ -75,10 +75,18 @@ impl CampaignPickupCache {
             if let std::collections::hash_map::Entry::Vacant(vac) =
                 self.shared_assets.entry(pickup.chr_id)
             {
+                // `pickup_model_rel_path` (`sh2-core::types::event::tables`) returns paths relative
+                // to `data/` (e.g. `"chr/item/x_drink.mdl"`), whereas `load_character_asset` joins
+                // against `game_root` (`Silent Hill 2/`). Prepend `"data/"` when absent (`SH2-228`).
+                let data_prefixed = if pickup.asset_rel_path.starts_with("data/") {
+                    pickup.asset_rel_path.to_string()
+                } else {
+                    format!("data/{}", pickup.asset_rel_path)
+                };
                 let loaded = load_character_asset(
                     ctx,
                     pickup.asset_rel_path,
-                    &[pickup.asset_rel_path],
+                    &[data_prefixed.as_str(), pickup.asset_rel_path],
                     &[],
                     quality,
                 );
@@ -87,7 +95,13 @@ impl CampaignPickupCache {
                     tracing::info!(
                         "[Campaign Pickup] Loaded shared chr_id={:#06x} ({})",
                         pickup.chr_id,
-                        pickup.asset_rel_path,
+                        data_prefixed,
+                    );
+                } else {
+                    tracing::warn!(
+                        "[Campaign Pickup] Failed to load chr_id={:#06x} ({})",
+                        pickup.chr_id,
+                        data_prefixed,
                     );
                 }
                 vac.insert(loaded);

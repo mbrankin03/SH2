@@ -383,6 +383,7 @@ fn vs_main(in: VertexInput) -> @builtin(position) vec4<f32> {
         shadow_bind_group: &wgpu::BindGroup,
         maps: &[crate::MapDrawItem<'_>],
         skeletal_meshes: &[SkeletalDrawItem],
+        skeletal_bone_bind_groups: &[wgpu::BindGroup],
         vis_filter: Option<&sh2_core::events::stageparts::MapPartVisibilityFilter>,
         frustum: Option<&crate::Frustum>,
     ) {
@@ -441,8 +442,11 @@ fn vs_main(in: VertexInput) -> @builtin(position) vec4<f32> {
         if !skeletal_meshes.is_empty() {
             rpass.set_pipeline(&self.skeletal_pipeline);
             rpass.set_bind_group(0, shadow_bind_group, &[]);
-            for (mesh, _, _) in skeletal_meshes {
-                rpass.set_bind_group(1, &mesh.bone_bind_group, &[]);
+            for (i, (mesh, _, _)) in skeletal_meshes.iter().enumerate() {
+                let bone_bg = skeletal_bone_bind_groups
+                    .get(i)
+                    .unwrap_or(&mesh.bone_bind_group);
+                rpass.set_bind_group(1, bone_bg, &[]);
                 rpass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
                 rpass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
                 for prim in &mesh.primitives {
@@ -483,6 +487,7 @@ fn vs_main(in: VertexInput) -> @builtin(position) vec4<f32> {
             shadow_bind_group,
             maps,
             skeletal_meshes,
+            &[],
             vis_filter,
             frustum,
         );

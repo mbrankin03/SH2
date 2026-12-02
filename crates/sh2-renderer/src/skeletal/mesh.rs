@@ -685,6 +685,63 @@ impl GpuSkeletalMesh {
         }
     }
 
+    /// Sorts all active transparent triangles of `self` against `view_proj`, appending GPU indices
+    /// into `out_indices` and writing `base_offset`-shifted [`SortedTransparentRun`]s into `out_runs`.
+    ///
+    /// Returns `true` if `self` has transparent sort data and produced at least one sorted index.
+    /// Used by `RenderContext`'s per-draw-item transparent sort pool (`SH2-228`) so multiple
+    /// concurrent non-reflected instances sharing one `GpuSkeletalMesh` never clobber each other's
+    /// back-to-front Ordering Table runs.
+    pub fn sort_transparent_into(
+        &self,
+        skin_matrices: &[[[f32; 4]; 4]],
+        view_proj: &glam::Mat4,
+        force_full_body: bool,
+        out_indices: &mut Vec<u32>,
+        out_runs: &mut Vec<SortedTransparentRun>,
+    ) -> bool {
+        out_runs.clear();
+        let Ok(mut state) = self.transparent_sort.lock() else {
+            return false;
+        };
+        if state.data.is_empty() {
+            return false;
+        }
+        let MeshTransparentSortState {
+            ref data,
+            ref mut primary_scratch,
+            ref mut active_prims_scratch,
+            ..
+        } = *state;
+        active_prims_scratch.clear();
+        active_prims_scratch.extend(self.primitives.iter().map(|p| p.is_active));
+        sort_transparent_triangles(
+            data,
+            skin_matrices,
+            view_proj,
+            active_prims_scratch,
+            self.player_visibility,
+            force_full_body,
+            primary_scratch,
+        );
+        if primary_scratch.sorted_indices.is_empty() {
+            return false;
+        }
+        let base_offset = out_indices.len() as u32;
+        out_indices.extend_from_slice(&primary_scratch.sorted_indices);
+        out_runs.extend(
+            primary_scratch
+                .sorted_runs
+                .iter()
+                .map(|run| SortedTransparentRun {
+                    prim_idx: run.prim_idx,
+                    first_index: base_offset + run.first_index,
+                    index_count: run.index_count,
+                }),
+        );
+        true
+    }
+
     /// Copies the latest back-to-front sorted draw runs for `slot` into `out_runs` for zero-lock
     /// pass encoding.
     pub fn copy_sorted_transparent_runs(

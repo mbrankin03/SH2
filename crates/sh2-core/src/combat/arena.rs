@@ -33,8 +33,9 @@ use super::weapon_ray::{
     generate_sword_sweep_rays, james_foot_ray, james_weapon_end_ray, james_weapon_start_ray,
     PlayerCombatBonePose,
 };
+use crate::ai::creatures::lying_figure::ScuState;
 use crate::ai::creatures::EnemySpecies;
-use crate::ai::AiSubsystem;
+use crate::ai::{ActiveEnemy, AiSubsystem};
 use crate::collision::{CollisionWorld, EyeRayMode};
 use glam::Vec3;
 
@@ -932,7 +933,13 @@ impl CombatArena {
             return;
         }
         let enemy = &mut self.ai.enemies[idx];
-        if enemy.is_dead() || enemy.is_downed() {
+        if enemy.is_dead()
+            || enemy.is_downed()
+            || matches!(
+                enemy.controller,
+                ActiveEnemy::LyingFigure(ref e) if e.state == ScuState::WaitCar
+            )
+        {
             return;
         }
         if matches!(
@@ -992,6 +999,10 @@ impl CombatArena {
             if self.ai.enemies[i].is_dead()
                 || self.ai.enemies[i].is_downed()
                 || matches!(
+                    self.ai.enemies[i].controller,
+                    ActiveEnemy::LyingFigure(ref e) if e.state == ScuState::WaitCar
+                )
+                || matches!(
                     self.ai.enemies[i].species(),
                     EnemySpecies::Creeper
                         | EnemySpecies::FleshLips
@@ -1006,6 +1017,10 @@ impl CombatArena {
             for j in (i + 1)..enemy_count {
                 if self.ai.enemies[j].is_dead()
                     || self.ai.enemies[j].is_downed()
+                    || matches!(
+                        self.ai.enemies[j].controller,
+                        ActiveEnemy::LyingFigure(ref e) if e.state == ScuState::WaitCar
+                    )
                     || matches!(
                         self.ai.enemies[j].species(),
                         EnemySpecies::Creeper

@@ -199,6 +199,11 @@ impl LyingFigureController {
 
     /// Create a Lying Figure applying `enSCUInitData` (`SLUS_202.28` `0x001603b0`, `en_scu.c:102..165`)
     /// `sub_type` scaling and special behavior flags:
+    /// - `sub_type == 3 | 4`: starts downed/prone (`state = 10` `Down`, `0.3x` HP/END, `en_scu.c:112-120`).
+    /// - `sub_type == 5 | 0xd | 0xe`: starts dead corpse (`state = 11` `Dying`, `HP = 0`, `en_scu.c:121-149`).
+    /// - `sub_type == 7`: starts crawling (`work+5 |= 0x10`, `state = 6` `Crawl`, `en_scu.c:126-131`).
+    /// - `sub_type == 8`: hides prone under a parked vehicle (`work+5 |= 8`, `state = 5` `WaitCar`,
+    ///   `en_scu.c:132-137` -> `enSCUCtrlWaitCar` `0x00161b20`).
     /// - `sub_type == 0x0f` (`15`): passive `enSCUCtrlEvent` actor (`HP = 1.0, END = 1.0`).
     /// - `sub_type == 0x10` (`16`): Vachss Rd First Lying Figure (`*(work + 5) = 0x20`, `0.8x` HP/END).
     /// - `sub_type == 0x11` (`17`): passive `enSCUCtrlEvent` silhouette (`*(work + 5) = 0x21`,
@@ -225,26 +230,35 @@ impl LyingFigureController {
             1 => (base_hp * 1.2, base_end * 1.2),
             2 => (base_hp * 0.5, base_end * 0.5),
             3 | 4 => (base_hp * 0.3, base_end * 0.3),
+            5 | 0xd | 0xe => (0.0, 0.0),
             0x0f => (1.0, 1.0),
             0x10 => (base_hp * 0.8, base_end * 0.8),
             _ => (base_hp, base_end),
         };
+        let (initial_state, initial_sub_state, is_crawling, overhead_blocked, under_vehicle_col) =
+            match sub_type {
+                3 | 4 => (ScuState::Down, 1, false, false, false),
+                5 | 0xd | 0xe => (ScuState::Dying, 0, false, false, false),
+                7 => (ScuState::Crawl, 0, true, false, false),
+                8 => (ScuState::WaitCar, 0, false, true, true),
+                _ => (ScuState::Wander, 0, false, false, false),
+            };
 
-        Self {
+        let mut ctrl = Self {
             id,
             position,
             origin_pos: position,
             yaw,
-            state: ScuState::Wander,
-            sub_state: 0,
+            state: initial_state,
+            sub_state: initial_sub_state,
             stats: CreatureStats::new(hp, end, SCU_REC[idx]),
             alert_timer: 0.0,
             state_timer: 0.0,
             attack_cooldown: 0.0,
-            is_crawling: false,
+            is_crawling,
             lie_face_up: false,
-            overhead_blocked: false,
-            under_vehicle_collision_bit: false,
+            overhead_blocked,
+            under_vehicle_collision_bit: under_vehicle_col,
             recovery_roll: 0.5,
             attack_roll: 0.0,
             repeat_attack_roll: 0.5,
@@ -259,7 +273,10 @@ impl LyingFigureController {
             walk_loop_completed: false,
             sensory: SensoryProfile::lying_figure(),
             anim: CreatureAnimationController::new_lying_figure(),
-        }
+        };
+        ctrl.anim
+            .sync_lying_figure_with_sub(ctrl.state, ctrl.sub_state);
+        ctrl
     }
 
     /// Update Lying Figure state machine and movement (open-arena convenience wrapper).
@@ -675,6 +692,7 @@ impl LyingFigureController {
 
                 if self.state_timer >= 180.0 / 60.0 {
                     self.is_crawling = false;
+                    self.overhead_blocked = false;
                     if difficulty == DifficultyLevel::Beginner {
                         self.stats.health = 0.0;
                         self.stats.endurance = 0.0;
@@ -861,7 +879,8 @@ impl LyingFigureController {
         SCU_ATTACK_SPEED_SCALE[difficulty.as_index()] * (self.stats.hp_rate / 400.0 + 0.75)
     }
 
-    /// Places this Lying Figure into [`ScuState::WaitCar`] (`Enemy_List` `status == 0x18`),
+    /// Places this Lying Figure into [`ScuState::WaitCar`] (`Enemy_List` `sub_type == 8`,
+    /// `enSCUInitData` `0x001603b0:132-137` -> `enSCUCtrlWaitCar` `0x00161b20`),
     /// applying `Patches/CreatureVehicleSpawn.cpp` (`0x004c5c42`) when `enable_sh2ee_world_fixes` is `true`.
     pub fn spawn_under_car(&mut self, enable_sh2ee_world_fixes: bool) {
         self.state = ScuState::WaitCar;
@@ -869,6 +888,8 @@ impl LyingFigureController {
         self.state_timer = 0.0;
         self.overhead_blocked = true;
         self.under_vehicle_collision_bit = !enable_sh2ee_world_fixes;
+        self.anim
+            .sync_lying_figure_with_sub(self.state, self.sub_state);
     }
 
     /// Turn smoothly towards desired direction.
@@ -1199,5 +1220,72 @@ mod tests {
             );
         }
         assert_eq!(stationary.position, spawn);
+    }
+
+    #[test]
+    fn test_sub_type_8_spawns_prone_wait_car_and_crawls_out_on_approach() {
+        // Stage 5 cb18/sb18 van Lying Figure (`id 264`, `sub_type == 8`, `enSCUInitData` `0x001603b0:132-137`)
+        let van_pos = Vec3::new(-32_000.0, 0.0, 33_500.0);
+        let mut scu = LyingFigureController::new_for_stage_with_subtype(
+            264,
+            van_pos,
+            std::f32::consts::PI,
+            DifficultyLevel::Normal,
+            StagePlace::Default,
+            8,
+        );
+        assert_eq!(scu.state, ScuState::WaitCar);
+        assert!(scu.overhead_blocked);
+        assert!(scu.under_vehicle_collision_bit);
+        assert_eq!(
+            scu.anim.current_clip(),
+            LyingFigureAnimClips::WRITHING,
+            "WaitCar must play prone WRITHING clip (slot 0x18, enSCUCtrlWaitCar 0x00161b20:825), not STAND"
+        );
+
+        // Far player (2500 mm away >= 2000 mm trigger) -> stays WaitCar & stationary
+        let far_target =
+            PerceivableTarget::new(van_pos + Vec3::new(0.0, 0.0, -2500.0), 0.0, false, false);
+        for _ in 0..30 {
+            scu.update(
+                &far_target,
+                RoomLighting::Lit,
+                DifficultyLevel::Normal,
+                1.0 / 60.0,
+            );
+        }
+        assert_eq!(scu.state, ScuState::WaitCar);
+        assert_eq!(scu.position, van_pos);
+        assert_eq!(scu.anim.current_clip(), LyingFigureAnimClips::WRITHING);
+
+        // Player enters < 2000 mm -> transitions to Crawl (PRONE_CRAWL) and crawls toward player
+        let near_target =
+            PerceivableTarget::new(van_pos + Vec3::new(1500.0, 0.0, 0.0), 0.0, false, false);
+        scu.update(
+            &near_target,
+            RoomLighting::Lit,
+            DifficultyLevel::Normal,
+            1.0 / 60.0,
+        );
+        assert_eq!(scu.state, ScuState::Crawl);
+        assert!(scu.is_crawling);
+        assert!(!scu.under_vehicle_collision_bit);
+        assert_eq!(scu.anim.current_clip(), LyingFigureAnimClips::PRONE_CRAWL);
+
+        // `sub_type == 7` spawns crawling (`enSCUInitData:126-131`)
+        let crawler = LyingFigureController::new_for_stage_with_subtype(
+            276,
+            Vec3::ZERO,
+            0.0,
+            DifficultyLevel::Normal,
+            StagePlace::Default,
+            7,
+        );
+        assert_eq!(crawler.state, ScuState::Crawl);
+        assert!(crawler.is_crawling);
+        assert_eq!(
+            crawler.anim.current_clip(),
+            LyingFigureAnimClips::PRONE_CRAWL
+        );
     }
 }

@@ -1,0 +1,10 @@
+//! Deterministic unit, retail-asset, and headless visual preview tests for unified Campaign
+//! `.mes` event messages, 2D cutaway overlays, Stage 4/5 visual parity, and menu/pickup caches.
+
+mod angela_graveyard;
+mod cutaways;
+mod harness;
+mod menus_and_pickups;
+mod messages_e2e;
+mod stage4_visuals;
+mod stage5_visuals;

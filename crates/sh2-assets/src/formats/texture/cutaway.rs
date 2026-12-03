@@ -215,7 +215,7 @@ impl TextureLoader {
             }
         }
 
-        if tier == CutawayPackTier::Ai4kMaster {
+        if tier == CutawayPackTier::Ai4kMaster && !Self::is_4k_relative_override_excluded(&rel) {
             let resolved_4k_root = pack_4k_dir
                 .map(PathBuf::from)
                 .or_else(|| {

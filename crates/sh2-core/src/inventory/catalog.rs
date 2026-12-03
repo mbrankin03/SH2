@@ -327,7 +327,8 @@ pub const ITEM_CATALOG: [ItemMetadata; CATALOG_ITEM_COUNT] = [
         examine_text: Some("In my restless dreams, \nI see that town.\nSilent Hill.\x0cYou promised you'd take me\nthere again someday.\nBut you never did.\x0cWell, I'm alone there now...\nIn our \"special place...\"\x0cWaiting for you..."),
         category: ItemCategory::KeyItem,
         model_path: None,
-        inspect_texture_path: Some("pic/item/p_letterm.tex"),
+        // Retail `sh2pc.exe` (`sh2pc_00470000.c:1581`, `PTR_s_data_pic_etc_p_letterm_tex_007ba7a8`).
+        inspect_texture_path: Some("pic/etc/p_letterm.tex"),
         base_pickup_amount: 1,
     },
     ItemMetadata {
@@ -338,7 +339,8 @@ pub const ITEM_CATALOG: [ItemMetadata; CATALOG_ITEM_COUNT] = [
         examine_text: Some("My dearest Laura, \nI'm leaving this letter with Rachel\nto give to you after I'm gone.\x0cI'm far away now. \nIn a quiet, beautiful place.\x0cPlease forgive me for not saying\ngoodbye before I left.\x0cBe well, Laura.\x0cDon't be too hard on the sisters.\x0cAnd Laura, about James...\nI know you hate him because you\nthink he isn't nice to me, but please\ngive him a chance.\x0cIt's true he may be a little surly\nsometimes, and he doesn't laugh\nmuch. But underneath he's really\na sweet person.\x0cLaura...\nI love you like my very own\ndaughter.\x0cIf things had worked out\ndifferently, I was hoping to\nadopt you.\x0cHappy 8th birthday, Laura.\x0cYour friend forever,\nMary"),
         category: ItemCategory::KeyItem,
         model_path: None,
-        inspect_texture_path: Some("pic/item/p_laura_letter.tex"),
+        // Retail `sh2pc.exe` (`sh2pc_00470000.c:1598`, `PTR_s_data_pic_etc_p_laura_letter_tex_007ba798`).
+        inspect_texture_path: Some("pic/etc/p_laura_letter.tex"),
         base_pickup_amount: 1,
     },
     ItemMetadata {
@@ -910,7 +912,8 @@ pub const ITEM_CATALOG: [ItemMetadata; CATALOG_ITEM_COUNT] = [
         examine_text: Some("The name comes from the legend\nof the people whose land was\nstolen from them.\x0cThey called this place \"The Place\nof the Silent Spirits.\" By \"Spirits,\"\nthey meant not only their dead\nrelatives, but also the spirits that\nthey believed inhabited the trees,\nrocks and water around them.\x0cAccording to legend, this was\nwhere the holiest ceremonies\ntook place.\x0cBut it was not the ancestors of\nthose who now live in this town\nthat first stole the land from these\npeople. There were others who\ncame before.\x0cIn those days, this town went by\nanother name. But that name is\nnow hopelessly lost in the veils\nof time.\x0cAll we know is that there was\nanother name, and that for some\nreason the town was once\nabandoned by its residents."),
         category: ItemCategory::SecretItem,
         model_path: Some("data/chr/item/x_lostmemory.mdl"),
-        inspect_texture_path: Some("pic/item/p_lostmemory.tex"),
+        // Retail `sh2pc.exe` (`sh2pc_00470000.c:1606`, `PTR_s_data_pic_out_p_lostmemory_tex_007dcc98`).
+        inspect_texture_path: Some("pic/out/p_lostmemory.tex"),
         base_pickup_amount: 1,
     },
     ItemMetadata {
@@ -921,7 +924,8 @@ pub const ITEM_CATALOG: [ItemMetadata; CATALOG_ITEM_COUNT] = [
         examine_text: Some("Speak.\nI am the Crimson One.\x0cThe lies and the mist are\nnot they but I.\nYou all know that I am One.\nYes, and the One is I.\x0cBelievers hearken to me!\nTwenty score men and\nseven thousand beasts.\nHeed my words and speaketh them\nto all, that they shall ever be\nobeyed even under the light of\nthe proud and merciless sun.\x0cI shall bring down bitter vengeance\nupon thee and thou shalt suffer\nmy eternal wrath.\x0cThe beauty of the withering flower\nand the last struggles of the dying\nman, they are my blessings.\x0cThou shalt ever call upon me and\nall that is me in the place that is\nsilent.\x0cOh, proud fragrance of life which\nflies towards the heart. Oh Cup\nwhich brims with the whitest of\nwine, it is in thee that all begins."),
         category: ItemCategory::SecretItem,
         model_path: Some("data/chr/item/x_redrelig.mdl"),
-        inspect_texture_path: Some("pic/item/p_redreling.tex"),
+        // Retail `sh2pc.exe` (`sh2pc_00470000.c:1614`, `PTR_s_data_pic_htl_p_redreling_tex_007d1118`).
+        inspect_texture_path: Some("pic/htl/p_redreling.tex"),
         base_pickup_amount: 1,
     },
     ItemMetadata {

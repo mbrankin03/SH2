@@ -40,12 +40,26 @@ fn test_full_85_item_catalog_and_metadata() {
     assert_eq!(mary_letter.name, "Letter from Mary");
     assert_eq!(
         mary_letter.inspect_texture_path,
-        Some("pic/item/p_letterm.tex")
+        Some("pic/etc/p_letterm.tex")
     );
     assert!(mary_letter
         .examine_text
         .unwrap()
         .contains("In my restless dreams"));
+
+    // Retail `sh2pc.exe` (`sh2pc_00470000.c:1598-1616`) canonical examine still paths (`SH2-230`)
+    assert_eq!(
+        item_metadata(22).unwrap().inspect_texture_path,
+        Some("pic/etc/p_laura_letter.tex")
+    );
+    assert_eq!(
+        item_metadata(74).unwrap().inspect_texture_path,
+        Some("pic/out/p_lostmemory.tex")
+    );
+    assert_eq!(
+        item_metadata(75).unwrap().inspect_texture_path,
+        Some("pic/htl/p_redreling.tex")
+    );
 
     let white_board = item_metadata(79).unwrap();
     assert_eq!(white_board.name, "White Board");

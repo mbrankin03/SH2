@@ -184,7 +184,9 @@ fn sh2_233_stage5_machi_and_menus_keep_props_and_pickups_resident_until_stage_ch
         eff_gameplay.active_stage_props.len()
     );
 
-    // 4. Cross-stage DoorTransition (stage 5 -> stage 6 Wood Side) evicts Stage 5 props & pickups.
+    // 4. Cross-stage DoorTransition (stage 5 -> stage 6 Wood Side) keeps source-stage props &
+    //    pickups visible during the fade-out to black (`fade_out_complete == false`), then evicts
+    //    them cleanly once opaque black (`fade_out_complete == true`).
     orch.phase = CampaignPhase::DoorTransition {
         command: StageTransitionCommand {
             dest_stage: 6,
@@ -197,6 +199,33 @@ fn sh2_233_stage5_machi_and_menus_keep_props_and_pickups_resident_until_stage_ch
         resolved_room: "ap01".to_string(),
         connect_step: ConnectStep::StageOverlay,
         fade_out_complete: false,
+        assets_ready: false,
+        loading_screen_active: false,
+    };
+    let eff_cross_fading = orch.step(&mut sim, &idle, 1.0 / 60.0);
+    assert_eq!(
+        eff_cross_fading.active_stage_props.len(),
+        eff_gameplay.active_stage_props.len(),
+        "Props must not pop out before a cross-stage door fade-out reaches black"
+    );
+    assert_eq!(
+        eff_cross_fading.active_room_pickups.len(),
+        eff_gameplay.active_room_pickups.len(),
+        "Pickups must not pop out before a cross-stage door fade-out reaches black"
+    );
+
+    orch.phase = CampaignPhase::DoorTransition {
+        command: StageTransitionCommand {
+            dest_stage: 6,
+            stage_change_mode: 0,
+            is_connected_stage: false,
+            observation_mode: false,
+            dest_pos: [0.0, 0.0, 0.0],
+            dest_rot_y: 0.0,
+        },
+        resolved_room: "ap01".to_string(),
+        connect_step: ConnectStep::StageOverlay,
+        fade_out_complete: true,
         assets_ready: false,
         loading_screen_active: false,
     };

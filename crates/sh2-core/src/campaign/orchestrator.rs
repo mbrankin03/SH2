@@ -762,8 +762,13 @@ impl CampaignOrchestrator {
             | CampaignPhase::DramaDemo { .. }
             | CampaignPhase::FmvPlayback { .. }
             | CampaignPhase::GameOverFadeOut => true,
-            CampaignPhase::DoorTransition { ref command, .. } => {
-                command.dest_stage == 0
+            CampaignPhase::DoorTransition {
+                ref command,
+                fade_out_complete,
+                ..
+            } => {
+                !fade_out_complete
+                    || command.dest_stage == 0
                     || u16::from(command.dest_stage) == sim.scenario.current_stage
             }
             CampaignPhase::RoomLoading { ref target, .. } => {

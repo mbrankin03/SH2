@@ -1,0 +1,379 @@
+//! Simulation engine orchestrating fixed 60 Hz ticks, timing constants, camera, scenario, and input.
+
+mod event_and_stage;
+#[cfg(test)]
+mod tests;
+
+use glam::Vec3;
+use std::time::Duration;
+
+use crate::animation::{
+    AnimationStateKind, CharacterAnimationController, CharacterLocomotionClips,
+    LocomotionAnimationSync, PlayerEventAnimState,
+};
+use crate::camera::Ps2CameraController;
+use crate::clock::EngineClock;
+use crate::collision::{CollisionConfig, CollisionWorld, SurfaceMaterial};
+use crate::input::{HapticFeedback, InputManager};
+use crate::locomotion::{
+    LocomotionOutput, LocomotionState, PlayerEventMoveController, PlayerLocomotionController,
+};
+use crate::modern_camera::{GameplayCameraMode, ModernCameraRig};
+use crate::scenario::{ScenarioKind, ScenarioState};
+use crate::timing::{
+    lerp_angle_shortest, FlashlightSweepState, RowboatController, TimingConstants,
+};
+
+/// James exhausted / heavy breathing SE ID (`SLUS_202.28` `PlayerCheckSoundUpper` `0x00284fd0`
+/// `Chacter/m3_play_efect.c:627-629`, `sh2pc.exe` `FUN_0054a1d0` `sh2pc_00540000.c:6296-6298`).
+pub const SE_JAMES_TIRED_BREATH: u32 = 0x2B09;
+
+/// Playback volume for [`SE_JAMES_TIRED_BREATH`] (`0.3` in `SLUS_202.28` `m3_play_efect.c:790`
+/// and `sh2pc.exe` `sh2pc_00540000.c:6474`).
+pub const JAMES_TIRED_BREATH_VOLUME: f32 = 0.3;
+
+/// Relative animation frame threshold within `TIRED_1` (`>= 1`) at which [`SE_JAMES_TIRED_BREATH`]
+/// fires once per loop wrap (`SLUS_202.28` `m3_play_efect.c:789,956-975`, `sh2pc.exe` `6503,6648-6664`).
+pub const JAMES_TIRED_BREATH_TRIGGER_FRAME: i32 = 1;
+
+/// Unified Silent Hill 2 simulation core.
+pub struct SimulationCore {
+    /// Fixed-step decoupled simulation clock.
+    pub clock: EngineClock,
+    /// Authentic PS2 camera controller.
+    pub camera: Ps2CameraController,
+    /// Toggleable Over-the-Shoulder 3D & First-Person camera orchestrator (`SH2-93`).
+    pub modern_camera: ModernCameraRig,
+    /// Active look sensitivity multiplier applied to OTS and First-Person cameras (`SH2-93`).
+    pub stick_sensitivity: f32,
+    /// Active scenario state (James / Maria).
+    pub scenario: ScenarioState,
+    /// Previous 60 Hz tick player world position for sub-frame rendering interpolation.
+    pub prev_player_position: Vec3,
+    /// Previous 60 Hz tick player yaw angle in radians for sub-frame rendering interpolation.
+    pub prev_player_yaw: f32,
+    /// Deterministic 60 Hz pocket flashlight sweep and toggle state.
+    pub flashlight_sweep: FlashlightSweepState,
+    /// Deterministic 60 Hz Toluca Lake rowboat state.
+    pub rowboat: RowboatController,
+    /// Controller and gamepad manager.
+    pub input: InputManager,
+    /// Collision detection and response environment.
+    pub collision: CollisionWorld,
+    /// Collision kinematics tuning parameters.
+    pub collision_config: CollisionConfig,
+    /// Authentic 1:1 PS2/PC player locomotion and turning controller.
+    pub locomotion: PlayerLocomotionController,
+    /// Authentic 1:1 PS2/PC `PlayerEventMove` (`0x00283d10` / `0x0053b3c0`) scripted auto-turn
+    /// and walk-back controller used by progression-blocking stage programs.
+    pub event_move: PlayerEventMoveController,
+    /// Character skeletal animation controller.
+    pub animation: CharacterAnimationController,
+    /// Active character locomotion clips.
+    pub locomotion_clips: CharacterLocomotionClips,
+    /// 60 FPS timing constants.
+    pub timing: TimingConstants,
+    /// Cumulative simulation ticks elapsed.
+    pub tick_counter: u64,
+    /// Last tick's locomotion output.
+    pub last_locomotion: LocomotionOutput,
+    /// Active surface material sampled from the `.cld` floor triangle beneath the player's feet (`SH2-61`).
+    pub active_floor_material: SurfaceMaterial,
+    /// Whether at least one footstep was triggered during the most recent `update()` call (across any 60 Hz sub-ticks).
+    pub footstep_triggered_since_last_poll: bool,
+    /// Separate footstep trigger consumed by `BloodEffectSystem` (`BloodStick00`) so audio SFX never steals it.
+    pub blood_footstep_triggered: bool,
+    /// Whether James exhausted breathing (`SE_JAMES_TIRED_BREATH` `0x2B09`, vol `0.3`) triggered
+    /// during the most recent `update()` call (`PlayerCheckSoundUpper` `0x00284fd0` / `FUN_0054a1d0`).
+    pub tired_breath_triggered_since_last_poll: bool,
+    /// Edge-trigger latch (`DAT_003c836c` / `DAT_01fb806c`) ensuring `0x2B09` fires once per `TIRED_1` loop.
+    tired_breath_latch: bool,
+    /// When true, locomotion state changes do not overwrite the active animation clip.
+    pub animation_locked: bool,
+    /// Active scripted player event animation override (`PlayerEventAnimeSet` `0x00283950`,
+    /// `EventExecItem` `0x001aa260` / `EvSubItemGetAndAnim` `0x001ac470`).
+    pub event_anim: PlayerEventAnimState,
+}
+
+impl Default for SimulationCore {
+    fn default() -> Self {
+        Self::new(ScenarioKind::LetterFromSilentHeaven)
+    }
+}
+
+impl SimulationCore {
+    /// Create a new simulation core configured for 60 Hz fixed logic rate.
+    pub fn new(scenario_kind: ScenarioKind) -> Self {
+        let scenario = ScenarioState::new(scenario_kind);
+        let init_pos = scenario.player_position;
+        let init_yaw = scenario.player_yaw;
+        let mut camera = Ps2CameraController::new();
+        camera.load_room_cam(&scenario.current_room, true);
+        camera.reset_to_player(init_pos, init_yaw);
+        let mut modern_camera = ModernCameraRig::new();
+        modern_camera.reset_to_player(
+            scenario.character,
+            init_pos,
+            init_yaw,
+            &camera.curr_snapshot,
+        );
+
+        let locomotion_clips = match scenario.character {
+            crate::scenario::PlayableCharacter::James => CharacterLocomotionClips::JAMES,
+            crate::scenario::PlayableCharacter::Maria => CharacterLocomotionClips::MARIA,
+        };
+
+        Self {
+            clock: EngineClock::new(60),
+            camera,
+            modern_camera,
+            stick_sensitivity: 1.0,
+            scenario,
+            prev_player_position: init_pos,
+            prev_player_yaw: init_yaw,
+            flashlight_sweep: FlashlightSweepState::new(init_pos, init_yaw),
+            rowboat: RowboatController::new(init_pos, init_yaw),
+            input: InputManager::new(Default::default()),
+            collision: CollisionWorld::new(),
+            collision_config: CollisionConfig::default(),
+            locomotion: PlayerLocomotionController::new(),
+            event_move: PlayerEventMoveController::new(),
+            animation: CharacterAnimationController::new(
+                AnimationStateKind::Idle,
+                locomotion_clips.idle,
+            ),
+            locomotion_clips,
+            timing: TimingConstants::default(),
+            tick_counter: 0,
+            last_locomotion: LocomotionOutput {
+                delta_position: Vec3::ZERO,
+                turn_speed_rad_per_sec: 0.0,
+                state: LocomotionState::Stand,
+                linear_speed: 0.0,
+                footstep_triggered: false,
+                footstep_volume: 0.5,
+            },
+            active_floor_material: SurfaceMaterial::Concrete,
+            footstep_triggered_since_last_poll: false,
+            blood_footstep_triggered: false,
+            tired_breath_triggered_since_last_poll: false,
+            tired_breath_latch: false,
+            animation_locked: false,
+            event_anim: PlayerEventAnimState::None,
+        }
+    }
+
+    /// Set or update the active character's locomotion clip configuration.
+    pub fn set_locomotion_clips(&mut self, clips: CharacterLocomotionClips) {
+        self.locomotion_clips = clips;
+        self.animation
+            .transition_to(AnimationStateKind::Idle, clips.idle);
+    }
+
+    /// Change or restart game scenario.
+    pub fn select_scenario(&mut self, scenario_kind: ScenarioKind) {
+        self.scenario = ScenarioState::new(scenario_kind);
+        self.snap_player_transform(self.scenario.player_position, self.scenario.player_yaw);
+        self.camera.load_room_cam(&self.scenario.current_room, true);
+        self.camera
+            .reset_to_player(self.scenario.player_position, self.scenario.player_yaw);
+        self.modern_camera.reset_to_player(
+            self.scenario.character,
+            self.scenario.player_position,
+            self.scenario.player_yaw,
+            &self.camera.curr_snapshot,
+        );
+    }
+
+    /// Advance real delta time and consume all ready 60 Hz simulation ticks.
+    ///
+    /// Returns the number of fixed ticks processed.
+    pub fn update(&mut self, delta_time: Duration) -> u32 {
+        self.clock.advance(delta_time);
+        let mut ticks_processed = 0;
+
+        while self.clock.step() {
+            self.tick();
+            ticks_processed += 1;
+        }
+
+        ticks_processed
+    }
+
+    /// Execute a single fixed 60 Hz simulation tick.
+    pub fn tick(&mut self) {
+        self.tick_counter += 1;
+        self.prev_player_position = self.scenario.player_position;
+        self.prev_player_yaw = self.scenario.player_yaw;
+
+        // 1. Poll and update gamepad state
+        self.input.update();
+
+        // 2. Handle flashlight toggle (`LightSpotOnOffCheck` @ `SLUS_202.28` `0x001aad70`)
+        if self.input.state.light_toggle_pressed {
+            let _ = self.scenario.toggle_flashlight();
+        }
+
+        // 3. Update character position and turning via authentic PS2 locomotion controller + SH2-93 camera bridge
+        let dt = 1.0 / 60.0;
+        let (locomotion_in, is_tank) = self.prepare_locomotion_for_camera();
+
+        let out =
+            self.locomotion
+                .update(&locomotion_in, &mut self.scenario.player_yaw, dt, is_tank);
+
+        // Apply locomotion delta with collision wall pushback and floor sampling
+        let desired_pos = self.scenario.player_position + out.delta_position;
+        self.scenario.player_position = self.collision.resolve_character_movement(
+            self.scenario.player_position,
+            desired_pos,
+            &self.collision_config,
+        );
+        if let Some(sample) = self.collision.sample_floor_surface(
+            self.scenario.player_position.x,
+            self.scenario.player_position.z,
+            self.scenario.player_position.y,
+            self.collision_config.max_step_up,
+            crate::collision::PLAYER_HEIGHT_RAY_DOWN_NORMAL,
+        ) {
+            self.active_floor_material = sample.surface;
+        }
+        if out.footstep_triggered {
+            self.footstep_triggered_since_last_poll = true;
+            self.blood_footstep_triggered = true;
+        }
+        let delta_mm = (self.scenario.player_position - self.prev_player_position).length();
+        let is_running = matches!(
+            out.state,
+            LocomotionState::Run1
+                | LocomotionState::Run2
+                | LocomotionState::Run3
+                | LocomotionState::StrafeLeftRun
+                | LocomotionState::StrafeRightRun
+        );
+        self.scenario
+            .playing_info
+            .record_move_distance(delta_mm, is_running);
+        if self.scenario.current_stage == 38 {
+            self.scenario.playing_info.boat_clear_time += dt;
+        }
+        self.last_locomotion = out;
+
+        // 3b. Synchronize character animation playback rate and gait phase with locomotion output (SH2-26 / 0x531a00)
+        if !self.animation_locked {
+            let cmd = LocomotionAnimationSync::resolve(
+                self.animation.state(),
+                &out,
+                &self.locomotion_clips,
+            );
+            self.animation.apply_locomotion_command(cmd);
+        } else {
+            self.animation.set_playback_rate_scale(1.0);
+        }
+
+        // Fixed tick dt is 1/60s (approx 16.666 ms)
+        self.animation.update(Duration::from_nanos(16_666_667));
+
+        // 3b-ii. James exhausted heavy breathing (`PlayerCheckSoundUpper` `0x00284fd0` /
+        // `sh2pc.exe` `FUN_0054a1d0`: SE `0x2B09` at volume `0.3` once per `TIRED_1` loop wrap
+        // when relative frame >= `1`).
+        if self.animation.state() == AnimationStateKind::Tired {
+            let rel_frame = self.animation.relative_frame_offset().floor() as i32;
+            if rel_frame < JAMES_TIRED_BREATH_TRIGGER_FRAME {
+                self.tired_breath_latch = false;
+            } else if !self.tired_breath_latch {
+                self.tired_breath_triggered_since_last_poll = true;
+                self.tired_breath_latch = true;
+            }
+        } else {
+            self.tired_breath_latch = false;
+        }
+
+        // 3c. Step pocket flashlight sweep at 60 Hz
+        self.flashlight_sweep.tick(
+            self.scenario.player_position,
+            self.scenario.player_yaw,
+            false,
+            &self.timing,
+        );
+
+        // 4. Update authentic PS2 camera with raycast wall clamping (clCheckHitEyes)
+        let active_cam_mode = self.modern_camera.active_mode;
+        let ps2_rx = if active_cam_mode == GameplayCameraMode::ClassicPs2Rail {
+            self.input.state.right_stick_x
+        } else {
+            0.0
+        };
+        let ps2_ry = if active_cam_mode == GameplayCameraMode::ClassicPs2Rail {
+            self.input.state.right_stick_y
+        } else {
+            0.0
+        };
+        self.camera.tick(
+            self.scenario.player_position,
+            self.scenario.player_yaw,
+            ps2_rx,
+            ps2_ry,
+        );
+
+        // `SLUS_202.28` `vcMoveAndSetCamera` (`0x0019df50`) and all `vc*` camera functions make
+        // zero `cl*` / `clCheckHitEyes` collision calls — authored `.cam` `lim_rd` rail volumes
+        // already guarantee valid camera placement (clamping an authored rail against `.cld`
+        // walls yanks alcove/doorway shots like `er01.cam` Record #1 onto James's body). Only
+        // apply `.cld` ray clamping to the synthetic fallback chase camera when no `.cam` file
+        // is loaded.
+        if self.camera.cam_file.is_none() {
+            let eye_target = self.scenario.player_position + Vec3::new(0.0, -1200.0, 0.0);
+            let filter = crate::collision::RaycastFilter::default();
+            self.camera.curr_snapshot.eye =
+                self.collision
+                    .clamp_camera(eye_target, self.camera.curr_snapshot.eye, &filter);
+        }
+
+        // 4b. Step Over-the-Shoulder 3D / First-Person rig, .cld spring-arm, and look-coupled aiming (`SH2-93`)
+        self.step_modern_camera_after_ps2_rail(&out);
+
+        // 5. DualSense health heartbeat haptics
+        if self.scenario.health <= 25.0 {
+            // Pulsate heartbeat through DualSense voice-coil haptics every 40 ticks (~0.66s)
+            if self.tick_counter.is_multiple_of(40) {
+                self.input.trigger_haptics(HapticFeedback {
+                    heavy_rumble: 0.2,
+                    light_rumble: 0.0,
+                    heartbeat_pulse: 1.0,
+                    duration_ticks: 12,
+                });
+            }
+        }
+    }
+
+    /// Sub-frame alpha factor (0.0 .. 1.0) for smooth rendering interpolation.
+    #[inline]
+    pub fn interpolation_alpha(&self) -> f32 {
+        self.clock.alpha()
+    }
+
+    /// Evaluates the sub-frame interpolated player `(position, yaw)` between the previous and
+    /// current 60 Hz simulation ticks for 120–240 Hz+ rendering.
+    #[inline]
+    pub fn interpolated_player_pose(&self, alpha: f32) -> (Vec3, f32) {
+        let t = alpha.clamp(0.0, 1.0);
+        let pos = self
+            .prev_player_position
+            .lerp(self.scenario.player_position, t);
+        let yaw = lerp_angle_shortest(self.prev_player_yaw, self.scenario.player_yaw, t);
+        (pos, yaw)
+    }
+
+    /// Evaluates the sub-frame Slerp-interpolated pocket flashlight `(origin, unit_direction)`.
+    #[inline]
+    pub fn interpolated_flashlight_ray(&self, alpha: f32) -> (Vec3, Vec3) {
+        self.flashlight_sweep.interpolated_ray(alpha)
+    }
+
+    /// Evaluates deterministic fog flow time in seconds from elapsed 60 Hz ticks and sub-frame `alpha`.
+    #[inline]
+    pub fn deterministic_fog_time(&self, alpha: f32) -> f32 {
+        self.timing.deterministic_fog_time(self.tick_counter, alpha)
+    }
+}

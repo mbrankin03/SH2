@@ -1,0 +1,185 @@
+use super::{
+    check_hit_eyes, is_lit_by_flashlight, normalize_angle, DifficultyLevel, PerceivableTarget,
+    RoomLighting, SensoryNotice, SensoryProfile,
+};
+use crate::collision::CollisionWorld;
+use glam::Vec3;
+use sh2_assets::formats::cld::WallSegment;
+
+/// Evaluates sensory contact of an enemy observing a target (`en*CanSeePlayer` + `en*GetFeelRange`),
+/// without `.cld` wall occlusion (for unit tests or open arenas).
+#[allow(clippy::too_many_arguments)]
+pub fn evaluate_sensory(
+    profile: &SensoryProfile,
+    enemy_pos: Vec3,
+    enemy_yaw: f32,
+    alert_timer: f32,
+    target: &PerceivableTarget,
+    lighting: RoomLighting,
+    difficulty: DifficultyLevel,
+    dt: f32,
+) -> (SensoryNotice, f32) {
+    evaluate_sensory_with_los(
+        profile,
+        enemy_pos,
+        enemy_yaw,
+        alert_timer,
+        target,
+        lighting,
+        difficulty,
+        &[],
+        dt,
+    )
+}
+
+/// Wall obstacle source for AI LOS (`enCheckHitEyes` `0x00145540`) and pathfinding (`enSetPath`).
+///
+/// Uses `SpatialGrid`-accelerated [`CollisionWorld::check_ai_los`] when a [`CollisionWorld`] is
+/// available, falling back to a flat [`WallSegment`] slice for unit tests.
+#[derive(Debug, Clone, Copy)]
+pub enum AiWallSource<'a> {
+    /// Flat wall slice (linear scan with `intersect_segment_xz_t`).
+    Slice(&'a [WallSegment]),
+    /// Full [`CollisionWorld`] using per-sector `SpatialGrid` cell traversal.
+    World(&'a CollisionWorld),
+}
+
+impl AiWallSource<'_> {
+    /// Returns `true` when there are no static, extra, or dynamic walls to test.
+    #[inline]
+    pub fn is_empty(self) -> bool {
+        match self {
+            Self::Slice(w) => w.is_empty(),
+            Self::World(c) => {
+                c.walls.is_empty() && c.extra_walls.is_empty() && c.dynamic_walls.is_empty()
+            }
+        }
+    }
+
+    /// Evaluates `enCheckHitEyes` (`0x00145540`) against this wall source.
+    #[inline]
+    pub fn check_hit_eyes(self, eye_from: Vec3, eye_to: Vec3) -> f32 {
+        match self {
+            Self::Slice(w) => check_hit_eyes(eye_from, eye_to, w),
+            Self::World(c) => c.check_ai_los(eye_from, eye_to),
+        }
+    }
+}
+
+/// Evaluates sensory contact with full `.cld` wall LOS occlusion (`enCheckHitEyes2` `0x00145770`),
+/// 4-state `enGetWorldCondition` (`0x00141ca0`), Nurse dual attack cones (`enNSECanSeePlayer`
+/// `0x00159400`), and exact difficulty-indexed `en*GetFeelRange` hearing (no `* 1.5` run hack).
+#[allow(clippy::too_many_arguments)]
+pub fn evaluate_sensory_with_los(
+    profile: &SensoryProfile,
+    enemy_pos: Vec3,
+    enemy_yaw: f32,
+    alert_timer: f32,
+    target: &PerceivableTarget,
+    lighting: RoomLighting,
+    difficulty: DifficultyLevel,
+    walls: &[WallSegment],
+    dt: f32,
+) -> (SensoryNotice, f32) {
+    evaluate_sensory_with_wall_source(
+        profile,
+        enemy_pos,
+        enemy_yaw,
+        alert_timer,
+        target,
+        lighting,
+        difficulty,
+        AiWallSource::Slice(walls),
+        dt,
+    )
+}
+
+/// Evaluates sensory contact using [`AiWallSource`] (`SpatialGrid`-accelerated when backed by a
+/// [`CollisionWorld`]).
+#[allow(clippy::too_many_arguments)]
+pub fn evaluate_sensory_with_wall_source(
+    profile: &SensoryProfile,
+    enemy_pos: Vec3,
+    enemy_yaw: f32,
+    mut alert_timer: f32,
+    target: &PerceivableTarget,
+    lighting: RoomLighting,
+    difficulty: DifficultyLevel,
+    wall_source: AiWallSource<'_>,
+    dt: f32,
+) -> (SensoryNotice, f32) {
+    if !target.is_alive {
+        return (SensoryNotice::None, 0.0);
+    }
+
+    let dx = target.position.x - enemy_pos.x;
+    let dz = target.position.z - enemy_pos.z;
+    let dist = (dx * dx + dz * dz).sqrt();
+
+    let angle_to_target = dx.atan2(dz);
+    let facing_diff = (normalize_angle(angle_to_target - enemy_yaw)).abs();
+
+    let is_lit = is_lit_by_flashlight(
+        enemy_pos,
+        target.position,
+        target.yaw,
+        target.is_flashlight_on,
+    );
+
+    if is_lit {
+        alert_timer = (alert_timer + dt).min(3.0);
+    } else {
+        alert_timer = (alert_timer - dt).max(0.0);
+    }
+
+    let los_occluded =
+        !wall_source.is_empty() && wall_source.check_hit_eyes(enemy_pos, target.position) >= 0.0;
+    if los_occluded {
+        // Behind a wall: only alerted if illuminated by flashlight at night (`en*CanSeePlayer`
+        // `if (lVar2 >= 2 && enCheckSeeLight()) return 1`) or within auditory feel range.
+        if lighting.is_night() && is_lit {
+            return (SensoryNotice::VisualContact, alert_timer);
+        }
+        let hear_range = profile.feel_range(difficulty, lighting);
+        if dist <= hear_range {
+            return (SensoryNotice::AuditoryContact, alert_timer);
+        }
+        return (SensoryNotice::None, alert_timer);
+    }
+
+    let diff_idx = difficulty.as_index();
+    let sight_max = profile.sight_range(lighting);
+    let hear_range = profile.feel_range(difficulty, lighting);
+
+    // 1. Optional long narrow lunge cone (e.g. Nurse 1500mm @ 5° in `enNSECanSeePlayer` `0x00159400`;
+    //    disabled in `NightLightOff`).
+    if let Some((lunge_dist, lunge_angle)) = profile.lunge_cone {
+        if !lighting.is_dark_no_light() && dist < lunge_dist && facing_diff < lunge_angle {
+            return (SensoryNotice::InLungeRange, alert_timer);
+        }
+    }
+
+    // 2. Primary close-combat attack cone (`en*CanSeePlayer` code `2`).
+    if dist < profile.attack_ranges[diff_idx] && facing_diff < profile.attack_half_angles[diff_idx]
+    {
+        return (SensoryNotice::InAttackRange, alert_timer);
+    }
+
+    // 3. Visual contact within lighting-dependent sight range & FOV cone (or flashlight alert).
+    if dist <= sight_max
+        && (facing_diff <= profile.view_half_angle || (lighting.is_night() && is_lit))
+    {
+        return (SensoryNotice::VisualContact, alert_timer);
+    }
+
+    // 4. Difficulty-indexed omnidirectional feel/hearing range (`en*GetFeelRange`, no `* 1.5` run hack).
+    if dist <= hear_range {
+        return (SensoryNotice::AuditoryContact, alert_timer);
+    }
+
+    (SensoryNotice::None, alert_timer)
+}
+
+// ============================================================================
+// HP- & Endurance-Scaled Walk/Move Speed Formulas (`SLUS_202.28` Enemy/en_*.c)
+// ============================================================================

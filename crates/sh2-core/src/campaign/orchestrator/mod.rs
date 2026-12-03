@@ -1,0 +1,321 @@
+//! Unified start-to-credits Campaign Game Loop orchestrator (`gamemain.c` / `PlayableMain`
+//! `0x0020b3c0` / `connectMain` `0x0020bf80` / `EventMain` `0x001a7810`).
+//!
+//! Coordinates `SimulationCore`, `EventEngine`, `EventCameraSystem`, `OutdoorTileStreamer`,
+//! `ScreenFadeState`, and `RoomLoadManifest` generation without any `wgpu`/`winit`/`kira`
+//! dependencies (`AGENTS.md` §1).
+
+mod cutscene_steps;
+mod step_loop;
+
+use std::collections::HashSet;
+
+use crate::config::{ActionDifficulty, OutdoorStreamingMode, RiddleDifficulty};
+use crate::event_camera::EventCameraSystem;
+use crate::events::engine::{EventEngine, StageTransitionCommand};
+use crate::events::horror_triggers::StageEventDispatcher;
+use crate::events::{is_connected_stage_pair, ClearData, Sh2Rng};
+use crate::scenario::ScenarioKind;
+use crate::simulation::SimulationCore;
+use crate::types::ItemListEntry;
+use crate::world::OutdoorTileStreamer;
+
+use super::cutscene_handoff::{
+    pre_demo_fmv_for_demo_no, DramaDemoTrigger, FmvTrigger, AUTO_STAGE_DEMO_RULES,
+};
+use super::io::{CampaignEffects, CampaignTickInput};
+use super::stage_audio::StageAudioCoordinator;
+use super::stage_loader::{
+    resolve_room_id_for_stage_pos, resolve_stage_manifest, RoomLoadManifest,
+};
+use super::state::{
+    CampaignPhase, ConnectStep, CutawayFadeState, FmvExitState, RoomLoadTarget, ScreenFadeState,
+    PS2_DEFAULT_FADE_SPEED,
+};
+
+/// Unified start-to-credits Campaign Game Loop orchestrator (`gamemain.c` / `PlayableMain`
+/// `0x0020b3c0` / `connectMain` `0x0020bf80`).
+#[derive(Debug)]
+pub struct CampaignOrchestrator {
+    /// Current typed lifecycle phase (`Prologue` .. `EndingCredits`).
+    pub phase: CampaignPhase,
+    /// `EventMainStandard` (`0x001a7b50`) trigger & action executor.
+    pub event_engine: EventEngine,
+    /// Ambient stage/room horror triggers (`Stage_Data::stage_init_fn` / `room_init_fn`).
+    pub horror_triggers: StageEventDispatcher,
+    /// Unified runtime stage ambient & horror SFX coordinator (`EvSoundCallAfterLoad` / `EvAllTime`).
+    pub stage_audio: StageAudioCoordinator,
+    /// Campaign RNG used by `connectRoomInit` hooks (`0x005859a0`, `0x005972d0`, `0x0057a240`).
+    pub rng: Sh2Rng,
+    /// Cutscene & scripted event camera authority (`EventCameraSystem`).
+    pub event_camera: EventCameraSystem,
+    /// Outdoor `LoadBg` multi-tile streaming planner (`loadbg_all.c`).
+    pub outdoor_streamer: OutdoorTileStreamer,
+    /// Deterministic screen fade ramp (`ScreenEffectManager` `0x0020df30`).
+    pub fade: ScreenFadeState,
+    /// Cutaway still fade-out / fade-in transition state (`EvSubPictureDisplay` `0x001aca00`).
+    pub cutaway_fade: CutawayFadeState,
+    /// Toggleable SH2:EE `DelayedFadeIn.cpp` (`-0.133334f` black hold) vs 1:1 vanilla PS2 fade-in.
+    pub delayed_fade_in_fix: bool,
+    /// Cumulative campaign play time in seconds (`GameTimerCountUp` `0x002902d0`).
+    pub play_time_secs: f64,
+    /// Most recently loaded stage/room manifest.
+    pub active_manifest: Option<RoomLoadManifest>,
+    /// Set of `demo_no` cutscenes already triggered during this session.
+    pub triggered_demos: HashSet<u32>,
+    /// `true` while `EventEngine` or a cutscene locks player locomotion.
+    pub player_locked: bool,
+    /// Active Red Square save point location ID (`m_card_x_msg_e.mes` index) set when entering
+    /// [`super::state::OverlayMenuKind::Save`] from a world save point (`SLUS_202.28` `SetSavePointName`
+    /// `0x002479d0`, `MC/savedata.c:17-22`; `sh2pc.exe` `FUN_00454f70` `0x00454f70`).
+    /// `None` for Pause-menu Save Anywhere (which resolves to `stage_id + 0x9D`).
+    pub active_save_point_name_id: Option<u8>,
+    /// Reusable cached stage `Item_List` converted for `EventEngine::tick_standard` (zero alloc per tick).
+    pub(super) scratch_stage_items: Vec<ItemListEntry>,
+    /// Stage ID currently cached in [`Self::scratch_stage_items`].
+    pub(super) cached_stage_items_id: Option<u16>,
+}
+
+impl CampaignOrchestrator {
+    /// Starts a fresh New Game campaign session (`PlayableMain` step `0` `0x0020b414`),
+    /// entering [`CampaignPhase::Prologue`] with immediate black screen (`ScreenEffectFadeStart(2)`).
+    #[must_use]
+    pub fn new_game(
+        scenario: ScenarioKind,
+        action_difficulty: ActionDifficulty,
+        riddle_difficulty: RiddleDifficulty,
+        streaming_mode: OutdoorStreamingMode,
+        delayed_fade_in_fix: bool,
+    ) -> Self {
+        Self::new_game_with_clear_data(
+            scenario,
+            action_difficulty,
+            riddle_difficulty,
+            ClearData::default(),
+            0x2001_0924,
+            streaming_mode,
+            delayed_fade_in_fix,
+        )
+    }
+
+    /// Starts a fresh New Game campaign session with explicit persistent NG+ [`ClearData`]
+    /// (`0x01dbbf80..0x01dbbf85`) and a caller-supplied non-hardcoded `rng_seed` for `FlagInit`.
+    #[must_use]
+    pub fn new_game_with_clear_data(
+        scenario: ScenarioKind,
+        action_difficulty: ActionDifficulty,
+        riddle_difficulty: RiddleDifficulty,
+        clear_data: ClearData,
+        rng_seed: u32,
+        streaming_mode: OutdoorStreamingMode,
+        delayed_fade_in_fix: bool,
+    ) -> Self {
+        let seed = if rng_seed == 0 { 1 } else { rng_seed };
+        Self {
+            phase: CampaignPhase::Prologue {
+                scenario,
+                action_difficulty,
+                riddle_difficulty,
+                clear_data,
+                rng_seed: seed,
+            },
+            event_engine: EventEngine::new(),
+            horror_triggers: StageEventDispatcher::new(),
+            stage_audio: StageAudioCoordinator::new(),
+            rng: Sh2Rng::new(seed),
+            event_camera: EventCameraSystem::new(),
+            outdoor_streamer: OutdoorTileStreamer::new(streaming_mode),
+            fade: ScreenFadeState::new_black(),
+            cutaway_fade: CutawayFadeState::Idle,
+            delayed_fade_in_fix,
+            play_time_secs: 0.0,
+            active_manifest: None,
+            triggered_demos: HashSet::new(),
+            player_locked: true,
+            active_save_point_name_id: None,
+            scratch_stage_items: Vec::new(),
+            cached_stage_items_id: None,
+        }
+    }
+
+    /// Starts a campaign session from an existing stage/room/pose (e.g. `Continue` / Save Load),
+    /// entering [`CampaignPhase::RoomLoading`] directly at `connectMain` step `0`.
+    #[must_use]
+    pub fn from_saved_stage(
+        stage_id: u16,
+        room_override: Option<String>,
+        spawn_pos: [f32; 3],
+        spawn_yaw: f32,
+        streaming_mode: OutdoorStreamingMode,
+        delayed_fade_in_fix: bool,
+    ) -> Self {
+        Self {
+            phase: CampaignPhase::RoomLoading {
+                target: RoomLoadTarget {
+                    stage_id,
+                    room_override,
+                    spawn_pos,
+                    spawn_yaw,
+                    is_connected_stage: false,
+                    show_loading_screen: true,
+                },
+                connect_step: ConnectStep::StageOverlay,
+                assets_ready: false,
+            },
+            event_engine: EventEngine::new(),
+            horror_triggers: StageEventDispatcher::new(),
+            stage_audio: StageAudioCoordinator::new(),
+            rng: Sh2Rng::new(0x2001_0924),
+            event_camera: EventCameraSystem::new(),
+            outdoor_streamer: OutdoorTileStreamer::new(streaming_mode),
+            fade: ScreenFadeState::new_black(),
+            cutaway_fade: CutawayFadeState::Idle,
+            delayed_fade_in_fix,
+            play_time_secs: 0.0,
+            active_manifest: None,
+            triggered_demos: HashSet::new(),
+            player_locked: true,
+            active_save_point_name_id: None,
+            scratch_stage_items: Vec::new(),
+            cached_stage_items_id: None,
+        }
+    }
+
+    /// Notifies the orchestrator that the thin `sh2-app` shell has finished loading the room's
+    /// `.map`, `.cld`, GPU textures, and audio banks (`lisSync` / `fsSync` `0x0020c154`).
+    pub fn notify_room_assets_loaded(&mut self) {
+        match &mut self.phase {
+            CampaignPhase::RoomLoading { assets_ready, .. }
+            | CampaignPhase::DoorTransition { assets_ready, .. } => {
+                *assets_ready = true;
+            }
+            _ => {}
+        }
+    }
+
+    /// Initiates a scripted or door-triggered stage/room transition (`EventExecMove` `0x001aa670`).
+    pub fn request_transition(
+        &mut self,
+        current_stage: u16,
+        mut cmd: StageTransitionCommand,
+        room_override: Option<String>,
+    ) {
+        let target_stage = if cmd.dest_stage != 0 {
+            cmd.dest_stage as u16
+        } else {
+            current_stage
+        };
+        if cmd.dest_stage != 0 {
+            cmd.is_connected_stage = is_connected_stage_pair(current_stage as u8, cmd.dest_stage);
+        }
+        let resolved_room = room_override
+            .is_none()
+            .then(|| resolve_room_id_for_stage_pos(target_stage, cmd.dest_pos))
+            .flatten();
+        let effective_room = room_override.as_deref().or(resolved_room.as_deref());
+        let manifest =
+            resolve_stage_manifest(target_stage, effective_room, cmd.is_connected_stage, false);
+        self.fade.start_fade_out(PS2_DEFAULT_FADE_SPEED);
+        self.player_locked = true;
+        self.phase = CampaignPhase::DoorTransition {
+            command: cmd,
+            resolved_room: manifest.room_id,
+            connect_step: ConnectStep::StageOverlay,
+            fade_out_complete: self.fade.is_fully_black(),
+            assets_ready: false,
+            loading_screen_active: false,
+        };
+    }
+
+    /// Explicitly triggers a `.dds` real-time 3D cutscene (`DramaDemoMain` `0x001b0f00`).
+    ///
+    /// Checks [`pre_demo_fmv_for_demo_no`] (`sh2pc.exe` `EvSubMovieReady` `0x004a2fc0` preceding
+    /// `EvSubDemo` `0x004a2110`) so FMV-first cutscenes (`toilet` -> `1`, `hakaba` -> `3`,
+    /// `gero` -> `13`, `knife` -> `18`, `deai` -> `21`, `saikai` -> `45`) play their leading
+    /// `.bik` FMV first and hand off into the preloaded `.dds` cutscene on natural EOF.
+    pub fn start_drama_demo(&mut self, trigger: DramaDemoTrigger, effects: &mut CampaignEffects) {
+        if let Some(pre_fmv) = pre_demo_fmv_for_demo_no(trigger.demo_no) {
+            let post_pos = trigger.post_pos;
+            let post_yaw = trigger.post_yaw;
+            let completion_flag = AUTO_STAGE_DEMO_RULES
+                .iter()
+                .find(|r| r.demo_no == trigger.demo_no)
+                .map(|r| r.completion_flag);
+            self.start_fmv(
+                FmvTrigger {
+                    movie_id: pre_fmv.movie_id,
+                    post_stage: None,
+                    post_pos,
+                    post_yaw,
+                    post_demo: Some(Box::new(trigger)),
+                    post_fmv: None,
+                    audio_track: None,
+                    post_ending_stage: None,
+                    completion_flag,
+                    chain_cursor: 0,
+                },
+                effects,
+            );
+            return;
+        }
+        self.start_drama_demo_at_cursor(trigger, 0, effects);
+    }
+
+    pub(super) fn start_drama_demo_at_cursor(
+        &mut self,
+        trigger: DramaDemoTrigger,
+        chain_cursor: usize,
+        effects: &mut CampaignEffects,
+    ) {
+        self.triggered_demos.insert(trigger.demo_no);
+        self.player_locked = true;
+        self.phase = CampaignPhase::DramaDemo {
+            demo_no: trigger.demo_no,
+            post_pos: trigger.post_pos,
+            post_yaw: trigger.post_yaw,
+            restore_policy: trigger.restore_policy,
+            chain_cursor,
+        };
+        effects.start_drama_demo = Some(trigger);
+    }
+
+    /// Explicitly triggers a pre-rendered `.bik` FMV (`PlayableMain` steps `13..=14`).
+    pub fn start_fmv(&mut self, trigger: FmvTrigger, effects: &mut CampaignEffects) {
+        self.player_locked = true;
+        self.phase = CampaignPhase::FmvPlayback {
+            movie_id: trigger.movie_id,
+            post_stage: trigger.post_stage,
+            post_pos: trigger.post_pos,
+            post_yaw: trigger.post_yaw,
+            post_demo: trigger.post_demo.clone(),
+            post_fmv: trigger.post_fmv.clone(),
+            post_ending_stage: trigger.post_ending_stage,
+            completion_flag: trigger.completion_flag,
+            chain_cursor: trigger.chain_cursor,
+            exit_state: FmvExitState::Playing,
+        };
+        effects.start_fmv = Some(trigger);
+    }
+
+    /// Transitions into `EndingCredits` (`GameendMain` `0x001c4830` -> `ResultMain` `0x00293e40`).
+    pub fn trigger_ending(&mut self, ending_stage: u16) {
+        self.player_locked = true;
+        self.fade.start_fade_in(PS2_DEFAULT_FADE_SPEED, false);
+        self.phase = CampaignPhase::EndingCredits {
+            ending_stage,
+            showing_results: false,
+        };
+    }
+
+    /// Advances the unified campaign loop by one frame (`PlayableMain` `0x0020b3c0`).
+    pub fn step(
+        &mut self,
+        sim: &mut SimulationCore,
+        input: &CampaignTickInput,
+        dt_sec: f32,
+    ) -> CampaignEffects {
+        let mut effects = CampaignEffects::default();
+        self.step_into(sim, input, dt_sec, &mut effects);
+        effects
+    }
+}

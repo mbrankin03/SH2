@@ -161,7 +161,8 @@ fn golden_reflected_camera_uniforms_and_clip_plane() {
         Vec3::new(-20_000.0, -800.0, 20_450.0),
         Vec3::new(0.0, -1.0, 0.0),
     );
-    let proj = Mat4::perspective_rh(45.0_f32.to_radians(), 16.0 / 9.0, 50.0, 50_000.0);
+    let proj =
+        sh2_renderer::perspective_rh_reverse_z(45.0_f32.to_radians(), 16.0 / 9.0, 50.0, 50_000.0);
     let vp = proj * view;
     let main_cam = CameraUniforms {
         view_proj: vp.to_cols_array_2d(),
@@ -185,14 +186,15 @@ fn golden_reflected_camera_uniforms_and_clip_plane() {
 
 #[test]
 fn golden_oblique_near_plane_projection_clips_mirror_plane() {
-    let proj = Mat4::perspective_rh(45.0_f32.to_radians(), 16.0 / 9.0, 50.0, 50_000.0);
+    let proj =
+        sh2_renderer::perspective_rh_reverse_z(45.0_f32.to_radians(), 16.0 / 9.0, 50.0, 50_000.0);
     let clip_view = Vec4::new(0.0, 0.0, -1.0, -500.0);
     let ob = oblique_near_plane_projection(proj, clip_view);
     let p_on_plane = ob * Vec4::new(0.0, 0.0, -500.0, 1.0);
     let z_ndc = p_on_plane.z / p_on_plane.w;
     assert!(
-        z_ndc.abs() < 1e-4,
-        "z_ndc on mirror plane should be ~0, got {z_ndc}"
+        (z_ndc - 1.0).abs() < 1e-4,
+        "Reverse-Z z_ndc on mirror plane should be ~1.0, got {z_ndc}"
     );
 }
 
@@ -337,7 +339,8 @@ fn headless_render_er01_restroom_mirror_with_james_and_flashlight() {
     let eye = Vec3::new(-18_950.0, -1350.0, 20_650.0);
     let target = Vec3::new(-20_000.0, -1100.0, 20_450.0);
     let view = Mat4::look_at_rh(eye, target, Vec3::new(0.0, -1.0, 0.0));
-    let proj = Mat4::perspective_rh(45.0_f32.to_radians(), 16.0 / 9.0, 20.0, 50_000.0);
+    let proj =
+        sh2_renderer::perspective_rh_reverse_z(45.0_f32.to_radians(), 16.0 / 9.0, 20.0, 50_000.0);
     ctx.update_camera(proj * view, proj.inverse(), eye);
 
     // Live flashlight on James's chest pointing West (-X) toward the mirror + room fill!
@@ -408,7 +411,8 @@ fn headless_render_ap84_blue_creek_109_mirror() {
     let eye = Vec3::new(60_000.0, -900.0, -98_800.0);
     let target = Vec3::new(59_900.0, -650.0, -99_995.0);
     let view = Mat4::look_at_rh(eye, target, Vec3::new(0.0, -1.0, 0.0));
-    let proj = Mat4::perspective_rh(45.0_f32.to_radians(), 16.0 / 9.0, 20.0, 50_000.0);
+    let proj =
+        sh2_renderer::perspective_rh_reverse_z(45.0_f32.to_radians(), 16.0 / 9.0, 20.0, 50_000.0);
     ctx.update_camera(proj * view, proj.inverse(), eye);
 
     let mut spot = SpotlightUniforms {
@@ -544,7 +548,8 @@ fn headless_render_er01_sh2ee_camera_has_intact_concrete_wall_and_zero_clear_sea
     let eye = Vec3::new(-18_684.0, -1003.0, 20_361.0);
     let target = Vec3::new(-20_036.3, -342.7, 20_513.5);
     let view = Mat4::look_at_rh(eye, target, Vec3::new(0.0, -1.0, 0.0));
-    let proj = Mat4::perspective_rh(33.0_f32.to_radians(), 16.0 / 9.0, 25.0, 50_000.0);
+    let proj =
+        sh2_renderer::perspective_rh_reverse_z(33.0_f32.to_radians(), 16.0 / 9.0, 25.0, 50_000.0);
     ctx.update_camera(proj * view, proj.inverse(), eye);
 
     // Authentic `er01` `DrawEnvData` lighting (`SLUS_202.28` `ER_DrawEnvData`)

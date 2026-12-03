@@ -230,8 +230,12 @@ fn first_toilet_frame_102_james_receives_er01_draw_env_lighting() {
         mirror_skin.push(reflect_skin_matrix_across_x(*m_skin, ER01_MIRROR_WALL_X));
     }
 
-    let proj =
-        glam::Mat4::perspective_rh(player.camera.fov_y_radians, 640.0 / 360.0, 20.0, 50_000.0);
+    let proj = sh2_renderer::perspective_rh_reverse_z(
+        player.camera.fov_y_radians,
+        640.0 / 360.0,
+        20.0,
+        50_000.0,
+    );
     let view = player.camera.view_matrix();
     ctx.update_camera(proj * view, proj.inverse(), player.camera.eye);
 

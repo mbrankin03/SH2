@@ -370,7 +370,12 @@ fn sh2_197_angela_bangs_closeup_and_midfar_fog_parity_vanilla_and_enhanced() {
         );
         let eye = bangs_center + dir * dist_mm;
         let view = glam::Mat4::look_at_rh(eye, bangs_center, glam::Vec3::new(0.0, -1.0, 0.0));
-        let proj = glam::Mat4::perspective_rh(30.0f32.to_radians(), 640.0 / 360.0, 20.0, 50_000.0);
+        let proj = sh2_renderer::perspective_rh_reverse_z(
+            30.0f32.to_radians(),
+            640.0 / 360.0,
+            20.0,
+            50_000.0,
+        );
         ctx.update_camera(proj * view, proj.inverse(), eye);
 
         let mut pool = CharacterLightPool::new();

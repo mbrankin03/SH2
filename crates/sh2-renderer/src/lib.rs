@@ -24,7 +24,7 @@ mod shader_validation_tests;
 
 pub use blitter::SurfaceBlitter;
 pub use context::{
-    generate_normal_roughness_mipmap_chain_rgba, prepare_map_texture_cpu,
+    generate_normal_roughness_mipmap_chain_rgba, perspective_rh_reverse_z, prepare_map_texture_cpu,
     prepare_map_texture_cpu_owned, prepare_map_texture_from_map_tex, prepare_mipmapped_texture_cpu,
     prepare_mipmapped_texture_cpu_owned, prepare_normal_roughness_texture_cpu,
     prepare_normal_roughness_texture_cpu_owned, prepare_precompressed_dds_cpu, PreparedGpuTexture,

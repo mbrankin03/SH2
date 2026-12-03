@@ -81,7 +81,7 @@ fn ps2_indoor_specular(view_dir: vec3<f32>, light_dir: vec3<f32>, normal: vec3<f
 
 fn linearize_view_z(ndc_xy: vec2<f32>, ndc_z: f32) -> f32 {
     let vp = u_water.inv_proj * vec4<f32>(ndc_xy, ndc_z, 1.0);
-    return abs(vp.z / max(abs(vp.w), 1e-6));
+    return abs(vp.z / max(abs(vp.w), 1e-7));
 }
 
 @vertex

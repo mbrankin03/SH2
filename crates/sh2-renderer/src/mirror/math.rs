@@ -296,24 +296,28 @@ pub fn reflected_camera_uniforms(
 ///
 /// `clip_plane_view` must be in view space with the normal pointing toward the camera/kept side.
 #[must_use]
+/// Modifies `proj` so that its Reverse-Z near plane (`z_ndc = 1.0`, `z_clip = w_clip`)
+/// coincides with `clip_plane_view` (`A x + B y + C z + D = 0` in view space) (`SH2-101`, `SH2-234`).
 pub fn oblique_near_plane_projection(proj: Mat4, clip_plane_view: Vec4) -> Mat4 {
     let mut m = proj;
+    // Under Reverse-Z `[0, 1]`, map the far-plane corner aligned with the clip plane normal (`z_ndc = 0.0`).
     let q = m.inverse()
         * Vec4::new(
             clip_plane_view.x.signum(),
             clip_plane_view.y.signum(),
-            1.0,
+            0.0,
             1.0,
         );
     let denom = clip_plane_view.dot(q);
     if denom.abs() < 1e-6 {
         return proj;
     }
-    // For wgpu [0, 1] depth, row 2 (z_ndc = 0 at near plane) is scaled to match the clip plane.
+    // Since z_ndc = (row2 · v) / (row3 · v), setting row2 = row3 - c makes
+    // z_ndc = 1.0 - (clip_plane_view · v) / (denom * (row3 · v)), which equals 1.0 on the plane.
     let c = clip_plane_view * (1.0 / denom);
-    m.x_axis.z = c.x;
-    m.y_axis.z = c.y;
-    m.z_axis.z = c.z;
-    m.w_axis.z = c.w;
+    m.x_axis.z = m.x_axis.w - c.x;
+    m.y_axis.z = m.y_axis.w - c.y;
+    m.z_axis.z = m.z_axis.w - c.z;
+    m.w_axis.z = m.w_axis.w - c.w;
     m
 }

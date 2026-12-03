@@ -159,7 +159,7 @@ fn sh2_149_clamped_sampler_eliminates_uv_wrap_hairline_on_cutout_quad() {
 
     let eye = glam::Vec3::new(0.0, 0.0, 2.2);
     let view = glam::Mat4::look_at_rh(eye, glam::Vec3::ZERO, glam::Vec3::Y);
-    let proj = glam::Mat4::perspective_rh(60.0f32.to_radians(), 1.0, 0.1, 100.0);
+    let proj = sh2_renderer::perspective_rh_reverse_z(60.0f32.to_radians(), 1.0, 0.1, 100.0);
     ctx.update_camera(proj * view, proj.inverse(), eye);
     ctx.update_spotlight(&SpotlightUniforms {
         position: [0.0, 0.0, 2.2, 1.0],

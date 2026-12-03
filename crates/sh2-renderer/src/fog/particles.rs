@@ -143,15 +143,15 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let dims = textureDimensions(depth_tex);
     let px = clamp(vec2<i32>(in.clip_pos.xy), vec2<i32>(0), vec2<i32>(dims) - vec2<i32>(1));
     let depth_val = textureLoad(depth_tex, px, 0).r;
-    if (in.clip_pos.z >= depth_val) {
+    if (in.clip_pos.z <= depth_val) {
         discard;
     }
     var soft_fade: f32 = 1.0;
-    if (fog.layer_transparencies.z > 0.5 && depth_val < 0.99999) {
+    if (fog.layer_transparencies.z > 0.5 && depth_val > 1e-7) {
         let uv = (vec2<f32>(px) + 0.5) / vec2<f32>(dims);
         let clip_pos = vec4<f32>(uv.x * 2.0 - 1.0, (1.0 - uv.y) * 2.0 - 1.0, depth_val, 1.0);
         let view_pos_h = camera.inv_proj * clip_pos;
-        let scene_view_z = abs(view_pos_h.z / max(1e-5, abs(view_pos_h.w)));
+        let scene_view_z = abs(view_pos_h.z / max(1e-7, abs(view_pos_h.w)));
         let frag_view_z = in.view_z_radius.x;
         let fade_range = max(in.view_z_radius.y, 1.0);
         soft_fade = clamp((scene_view_z - frag_view_z) / fade_range, 0.0, 1.0);

@@ -3055,8 +3055,13 @@ fn sh2_228_visual_two_lying_figures_acid_spit_and_health_drink_render_cleanly() 
 
     let eye = glam::Vec3::new(0.0, -900.0, 3200.0);
     let target = glam::Vec3::new(0.0, -800.0, 0.0);
-    let view = glam::Mat4::look_at_lh(eye, target, glam::Vec3::new(0.0, -1.0, 0.0));
-    let proj = glam::Mat4::perspective_lh(45.0_f32.to_radians(), 320.0 / 240.0, 50.0, 50_000.0);
+    let view = glam::Mat4::look_at_rh(eye, target, glam::Vec3::new(0.0, -1.0, 0.0));
+    let proj = sh2_renderer::perspective_rh_reverse_z(
+        45.0_f32.to_radians(),
+        320.0 / 240.0,
+        50.0,
+        50_000.0,
+    );
     let vp = proj * view;
     ctx.update_camera(vp, proj.inverse(), eye);
     ctx.update_fog(&FogUniforms {

@@ -242,7 +242,8 @@ fn sh2_183_multi_map_render_eliminates_void_gap_across_ca11_ca12_seam() {
     let cam_eye = glam::Vec3::new(10_000.0, seam_y - 1_600.0, -16_500.0);
     let cam_target = glam::Vec3::new(10_000.0, seam_y - 1_200.0, -28_000.0);
     let aspect = 640.0 / 360.0;
-    let proj = glam::Mat4::perspective_rh(45.0_f32.to_radians(), aspect, 50.0, 120_000.0);
+    let proj =
+        sh2_renderer::perspective_rh_reverse_z(45.0_f32.to_radians(), aspect, 50.0, 120_000.0);
     let view = glam::Mat4::look_at_rh(cam_eye, cam_target, glam::Vec3::NEG_Y);
     ctx.update_camera(proj * view, proj.inverse(), cam_eye);
 

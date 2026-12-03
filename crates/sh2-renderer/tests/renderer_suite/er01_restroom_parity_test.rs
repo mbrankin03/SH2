@@ -194,7 +194,12 @@ fn er01_gameplay_mirror_and_room_lighting_match_sh2pc_draw_env() {
     let cam_eye = glam::Vec3::new(-18100.0, -1450.0, 18900.0);
     let cam_target = glam::Vec3::new(-20000.0, -1250.0, 19850.0);
     let view = glam::Mat4::look_at_rh(cam_eye, cam_target, glam::Vec3::NEG_Y);
-    let proj = glam::Mat4::perspective_rh(46.0_f32.to_radians(), 640.0 / 360.0, 25.0, 50_000.0);
+    let proj = sh2_renderer::perspective_rh_reverse_z(
+        46.0_f32.to_radians(),
+        640.0 / 360.0,
+        25.0,
+        50_000.0,
+    );
     ctx.update_camera(proj * view, proj.inverse(), cam_eye);
 
     let spot = build_cutscene_light_uniforms(

@@ -301,7 +301,7 @@ impl RoomController for ModelViewerRoomController {
         }
 
         let view = state.model_viewer.camera.view_matrix();
-        let proj = glam::Mat4::perspective_rh(
+        let proj = sh2_renderer::perspective_rh_reverse_z(
             state.model_viewer.camera.fov_y,
             aspect,
             super::DEFAULT_CAMERA_Z_NEAR,

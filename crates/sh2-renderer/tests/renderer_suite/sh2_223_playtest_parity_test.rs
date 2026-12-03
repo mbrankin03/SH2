@@ -129,13 +129,15 @@ fn sh2_223_depth_bias_clears_fps_coplanar_jitter_and_preserves_ca25_newspapers()
     assert_eq!(opaque.slope_scale, 0.0);
     assert_eq!(transparent.slope_scale, 0.0);
     assert_eq!(decal.slope_scale, 0.0);
-    assert!(decal.constant < transparent.constant);
-    assert!(transparent.constant < opaque.constant);
+    // Reverse-Z (`GreaterEqual`): positive constant pulls closer to camera (`decal > transparent > opaque`).
+    assert!(decal.constant > transparent.constant);
+    assert!(transparent.constant > opaque.constant);
 
     let eye = glam::Vec3::new(-143_370.1, -1_387.5, -16_069.0);
     let target = glam::Vec3::new(-146_500.0, -20.0, -18_950.0);
     let view = glam::Mat4::look_at_rh(eye, target, glam::Vec3::NEG_Y);
-    let proj_fps = glam::Mat4::perspective_rh(60.0_f32.to_radians(), 16.0 / 9.0, 8.0, 45_000.0);
+    let proj_fps =
+        sh2_renderer::perspective_rh_reverse_z(60.0_f32.to_radians(), 16.0 / 9.0, 8.0, 45_000.0);
     let vp = proj_fps * view;
 
     let project_z = |p: glam::Vec3| -> f32 {
@@ -147,8 +149,8 @@ fn sh2_223_depth_bias_clears_fps_coplanar_jitter_and_preserves_ca25_newspapers()
     let ulp = f32::from_bits(z_shadow.to_bits() + 1) - z_shadow;
     let biased_shadow = z_shadow + (decal.constant as f32) * ulp;
     assert!(
-        z_paper < biased_shadow,
-        "5 mm raised newspaper must stay ahead of biased Decal shadow in FPS mode \
+        z_paper > biased_shadow,
+        "5 mm raised newspaper must stay ahead (higher Reverse-Z) of biased Decal shadow in FPS mode \
          (z_paper={z_paper:.8}, biased_shadow={biased_shadow:.8})"
     );
 }

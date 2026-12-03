@@ -189,8 +189,12 @@ fn playtest_overlay_visual_parity_dark_indoor_er01_and_bright_fog_ob01() {
     let er01_eye = glam::Vec3::new(-18100.0, -1450.0, 18900.0);
     let er01_target = glam::Vec3::new(-20000.0, -1250.0, 19850.0);
     let er01_view = glam::Mat4::look_at_rh(er01_eye, er01_target, glam::Vec3::NEG_Y);
-    let er01_proj =
-        glam::Mat4::perspective_rh(46.0_f32.to_radians(), w as f32 / h as f32, 25.0, 50_000.0);
+    let er01_proj = sh2_renderer::perspective_rh_reverse_z(
+        46.0_f32.to_radians(),
+        w as f32 / h as f32,
+        25.0,
+        50_000.0,
+    );
     ctx_er01.update_camera(er01_proj * er01_view, er01_proj.inverse(), er01_eye);
     let er01_env = lookup_draw_env("ER", 1).expect("er01 draw env");
     let mut er01_pool = CharacterLightPool::new();
@@ -273,8 +277,12 @@ fn playtest_overlay_visual_parity_dark_indoor_er01_and_bright_fog_ob01() {
     let ob01_eye = glam::Vec3::new(-18800.0, -1700.0, 17500.0);
     let ob01_target = glam::Vec3::new(-18800.0, -900.0, -15000.0);
     let ob01_view = glam::Mat4::look_at_rh(ob01_eye, ob01_target, glam::Vec3::NEG_Y);
-    let ob01_proj =
-        glam::Mat4::perspective_rh(46.0_f32.to_radians(), w as f32 / h as f32, 25.0, 150_000.0);
+    let ob01_proj = sh2_renderer::perspective_rh_reverse_z(
+        46.0_f32.to_radians(),
+        w as f32 / h as f32,
+        25.0,
+        150_000.0,
+    );
     ctx_ob01.update_camera(ob01_proj * ob01_view, ob01_proj.inverse(), ob01_eye);
 
     let ob_eval = evaluate_room_fog_with_fixes(

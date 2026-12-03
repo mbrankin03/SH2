@@ -184,7 +184,7 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
     let clip_pos = vec4<f32>(uv.x * 2.0 - 1.0, (1.0 - uv.y) * 2.0 - 1.0, depth_val, 1.0);
 
     let view_pos_h = camera.inv_proj * clip_pos;
-    let view_pos = view_pos_h.xyz / max(1e-5, abs(view_pos_h.w));
+    let view_pos = view_pos_h.xyz / max(1e-7, abs(view_pos_h.w));
     let view_z = abs(view_pos.z);
     let view_dist = length(view_pos);
 
@@ -302,7 +302,7 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
     // All `.map` batches (`stride == 0x14..0x24`, including `ob01.map` Toluca Lake & hills)
     // receive depth fog per `sh2pc.exe` `VS[1..4]` (`0x008ef700..0x008ef940` `oFog.x`)
     // and `FUN_005b4cc0` (`0x005b4cc0`, `D3DRS_FOGENABLE = 1`).
-    if (depth_val >= 0.99999 && effective_density > 0.5 && outdoor_enabled) {
+    if (depth_val <= 1e-7 && effective_density > 0.5 && outdoor_enabled) {
         fog_factor = 1.0;
     }
 

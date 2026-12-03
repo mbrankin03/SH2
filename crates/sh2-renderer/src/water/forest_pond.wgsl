@@ -75,7 +75,7 @@ fn sample_height(gx: u32, gz: u32) -> f32 {
 
 fn linearize_view_z(ndc_xy: vec2<f32>, ndc_z: f32) -> f32 {
     let vp = u_water.inv_proj * vec4<f32>(ndc_xy, ndc_z, 1.0);
-    return abs(vp.z / max(abs(vp.w), 1e-6));
+    return abs(vp.z / max(abs(vp.w), 1e-7));
 }
 
 @vertex

@@ -375,7 +375,8 @@ fn sh2_120_render_maria_hair_vanilla_vs_4k_headless() {
         let eye = glam::Vec3::new(110.0, head_y, 380.0);
         let target = glam::Vec3::new(0.0, head_y, 0.0);
         let view = glam::Mat4::look_at_rh(eye, target, glam::Vec3::new(0.0, -1.0, 0.0));
-        let proj = glam::Mat4::perspective_rh(38.0_f32.to_radians(), 1.0, 10.0, 50_000.0);
+        let proj =
+            sh2_renderer::perspective_rh_reverse_z(38.0_f32.to_radians(), 1.0, 10.0, 50_000.0);
         ctx.update_camera_with_mode(proj * view, proj.inverse(), eye, 3.0);
         ctx.update_spotlight(&SpotlightUniforms {
             position: [eye.x, eye.y, eye.z, 1.0],

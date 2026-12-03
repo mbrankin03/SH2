@@ -112,7 +112,7 @@ mod tests {
     use crate::water::mirrored_reflection_view_proj;
 
     fn test_perspective_vp() -> Mat4 {
-        let proj = Mat4::perspective_rh(std::f32::consts::FRAC_PI_2, 1.0, 10.0, 100.0);
+        let proj = crate::perspective_rh_reverse_z(std::f32::consts::FRAC_PI_2, 1.0, 10.0, 100.0);
         // Camera at origin looking down -Z (standard RH), Y-up.
         let view = Mat4::look_at_rh(Vec3::ZERO, Vec3::NEG_Z, Vec3::Y);
         proj * view
@@ -183,7 +183,12 @@ mod tests {
         // Camera in er01 restroom looking toward the mirror at X = -20000.0
         let cam_pos = Vec3::new(-18500.0, -1200.0, 20450.0);
         let look_at = Vec3::new(-20000.0, -1200.0, 20450.0);
-        let proj = Mat4::perspective_rh(std::f32::consts::FRAC_PI_3, 4.0 / 3.0, 25.0, 150_000.0);
+        let proj = crate::perspective_rh_reverse_z(
+            std::f32::consts::FRAC_PI_3,
+            4.0 / 3.0,
+            25.0,
+            150_000.0,
+        );
         let view = Mat4::look_at_rh(cam_pos, look_at, Vec3::NEG_Y);
         let main_vp = proj * view;
 
@@ -209,7 +214,12 @@ mod tests {
         let plane_y = 500.0; // PS2 Y-down water surface
         let cam_pos = Vec3::new(0.0, -500.0, 0.0); // 1000 mm above water
         let look_at = Vec3::new(0.0, 0.0, 2000.0);
-        let proj = Mat4::perspective_rh(std::f32::consts::FRAC_PI_3, 16.0 / 9.0, 25.0, 100_000.0);
+        let proj = crate::perspective_rh_reverse_z(
+            std::f32::consts::FRAC_PI_3,
+            16.0 / 9.0,
+            25.0,
+            100_000.0,
+        );
         let view = Mat4::look_at_rh(cam_pos, look_at, Vec3::NEG_Y);
         let main_vp = proj * view;
 
@@ -224,7 +234,7 @@ mod tests {
 
     #[test]
     fn oblique_near_plane_frustum_culls_behind_clip_plane() {
-        let proj = Mat4::perspective_rh(std::f32::consts::FRAC_PI_2, 1.0, 10.0, 200.0);
+        let proj = crate::perspective_rh_reverse_z(std::f32::consts::FRAC_PI_2, 1.0, 10.0, 200.0);
         let view = Mat4::look_at_rh(Vec3::ZERO, Vec3::NEG_Z, Vec3::Y);
         // Clip plane at z = -40 in view space, normal pointing toward -Z (kept side z <= -40).
         let oblique_proj = oblique_near_plane_projection(proj, Vec4::new(0.0, 0.0, -1.0, -40.0));

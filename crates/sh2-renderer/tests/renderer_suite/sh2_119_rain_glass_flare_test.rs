@@ -225,9 +225,9 @@ fn sh2_119_headless_visual_verification_rain_glass_and_4layer_lens_flare() {
     // PS2 Y-down camera looking along +Z
     let cam_pos = Vec3::new(0.0, -900.0, -1400.0);
     let view = Mat4::look_at_rh(cam_pos, Vec3::new(0.0, -700.0, 400.0), Vec3::NEG_Y);
-    let proj = Mat4::perspective_rh(55f32.to_radians(), aspect, 50.0, 20_000.0);
+    let proj = sh2_renderer::perspective_rh_reverse_z(55f32.to_radians(), aspect, 50.0, 20_000.0);
     let view_proj = proj * view;
-    ctx.update_camera(view_proj, proj, cam_pos);
+    ctx.update_camera(view_proj, proj.inverse(), cam_pos);
     ctx.clear_color_rgba.store(
         u32::from_le_bytes([12, 16, 24, 255]),
         std::sync::atomic::Ordering::Relaxed,

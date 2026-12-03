@@ -373,7 +373,8 @@ fn retail_headless_vanilla_ps2_pipeline_smoke_test() {
         let map = sh2_assets::formats::map::MapFile::parse(&bytes)
             .expect("retail er01.map should parse cleanly");
         let gpu_map = sh2_renderer::GpuMap::from_map(&ctx.device, &map);
-        let proj = glam::Mat4::perspective_rh(60.0_f32.to_radians(), 1.0, 50.0, 50_000.0);
+        let proj =
+            sh2_renderer::perspective_rh_reverse_z(60.0_f32.to_radians(), 1.0, 50.0, 50_000.0);
         let view = glam::Mat4::look_at_rh(
             glam::Vec3::new(0.0, -1200.0, 1500.0),
             glam::Vec3::new(0.0, -1000.0, 0.0),

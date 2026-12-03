@@ -99,8 +99,12 @@ mod renderer_tests {
         let target = glam::Vec3::ZERO;
         let up = glam::Vec3::Y;
         let view = glam::Mat4::look_at_rh(eye, target, up);
-        let proj =
-            glam::Mat4::perspective_rh(std::f32::consts::FRAC_PI_4, 320.0 / 240.0, 0.1, 100.0);
+        let proj = sh2_renderer::perspective_rh_reverse_z(
+            std::f32::consts::FRAC_PI_4,
+            320.0 / 240.0,
+            0.1,
+            100.0,
+        );
         let view_proj = proj * view;
         let inv_proj = proj.inverse();
 
@@ -548,7 +552,12 @@ fn test_sh2_37_bestiary_materials_hair_and_specular_pipeline() {
         glam::Vec3::new(0.0, -850.0, 0.0),
         glam::Vec3::new(0.0, -1.0, 0.0),
     );
-    let proj = glam::Mat4::perspective_rh(42.0_f32.to_radians(), 320.0 / 240.0, 10.0, 50_000.0);
+    let proj = sh2_renderer::perspective_rh_reverse_z(
+        42.0_f32.to_radians(),
+        320.0 / 240.0,
+        10.0,
+        50_000.0,
+    );
     ctx.update_camera_with_mode(proj * view, proj.inverse(), eye, 0.0);
     ctx.update_spotlight(&light::SpotlightUniforms {
         position: [eye.x, eye.y, eye.z, 1.0],

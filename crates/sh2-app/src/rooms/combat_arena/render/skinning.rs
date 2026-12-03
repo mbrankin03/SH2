@@ -115,7 +115,14 @@ pub(super) fn evaluate_player_skinning(
     } else {
         None
     };
-    let active_stage_anm_overlay = active_grapple_anm_overlay.or(active_death_anm_overlay);
+    let active_pickup_anm_overlay = if !state.active_maria {
+        state.sim_core.active_event_anim_overlay_path()
+    } else {
+        None
+    };
+    let active_stage_anm_overlay = active_grapple_anm_overlay
+        .or(active_death_anm_overlay)
+        .or(active_pickup_anm_overlay);
     if let Some(rel_path) = active_stage_anm_overlay {
         let _ = state.ensure_james_anm_path(rel_path);
     }

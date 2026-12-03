@@ -9,7 +9,7 @@ use crate::campaign::state::{
 };
 use crate::cutscene::find_drama_demo_by_no;
 use crate::event_camera::{EventCameraSystem, PostSequenceRestorePolicy};
-use crate::events::engine::EventEngine;
+use crate::events::engine::{EventEngine, PlayerAnimSignal};
 use crate::events::triggers::EventEvalInput;
 use crate::events::{
     PROG_KEY_A, PROG_KEY_B, PROG_KEY_DOWN, PROG_KEY_LEFT, PROG_KEY_RIGHT, PROG_KEY_UP,
@@ -350,6 +350,12 @@ pub(crate) fn run_active_gameplay(
             return GameplayStepOutcome::TriggerEnding(target_ending_stage);
         }
     } else {
+        // Step any active scripted player event animation (`EventExecItem` `0x001aa260` crouch
+        // pickup `0x4e21` / stand pickup `0x0065`) BEFORE evaluating `EventMainStandard` so
+        // `PlayerEventAnimeSuccessFrame` (`0x002838c0`) and `shCharacterAnimeIsEnd` advance
+        // cleanly even while `*player_locked == true` (`allow_gameplay_sim == false`).
+        sim.step_event_anim(dt_sec);
+
         let eval_input = EventEvalInput {
             player_pos: sim.scenario.player_position.to_array(),
             player_rot_y: sim.scenario.player_yaw,
@@ -370,8 +376,19 @@ pub(crate) fn run_active_gameplay(
             &eval_input,
             input,
         );
+        if let Some(anim_id) = ev_effects.player_pickup_anim {
+            sim.start_event_anim(anim_id);
+        }
+        match ev_effects.player_anim_signal {
+            Some(PlayerAnimSignal::Pause) => sim.pause_event_anim(),
+            Some(PlayerAnimSignal::Restart) => sim.restart_event_anim(),
+            None => {}
+        }
         if let Some(lock) = ev_effects.player_lock_change {
             *player_locked = lock;
+            if !lock {
+                sim.clear_event_anim();
+            }
         }
         effects.common_message = ev_effects.common_message;
         effects.stage_message = ev_effects.stage_message;

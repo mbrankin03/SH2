@@ -171,6 +171,8 @@ pub(super) fn tick_stage_events(
     eval_input: &EventEvalInput,
     input: &CampaignTickInput,
 ) -> EventEngineEffects {
+    let anim_success_frame = sim.is_event_anim_at_success_frame();
+    let anim_ended = sim.is_event_anim_finished();
     if stage_id <= 27 {
         if let Some(act1) = act1_stage_descriptor(stage_id as u8) {
             if *cached_stage_items_id != Some(stage_id) {
@@ -186,6 +188,8 @@ pub(super) fn tick_stage_events(
                 stage_id as u8,
                 eval_input,
                 input.message_dismissed,
+                anim_success_frame,
+                anim_ended,
                 &mut sim.scenario.flags,
                 &mut sim.scenario.inventory_mgr,
             );
@@ -205,6 +209,8 @@ pub(super) fn tick_stage_events(
             stage_id as u8,
             eval_input,
             input.message_dismissed,
+            anim_success_frame,
+            anim_ended,
             &mut sim.scenario.flags,
             &mut sim.scenario.inventory_mgr,
         );

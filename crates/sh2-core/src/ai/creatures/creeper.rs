@@ -128,6 +128,14 @@ impl CreeperController {
             1 | 3 => TyuState::OnWall,
             _ => TyuState::Straight,
         };
+        let anim = if subtype == 5 {
+            // `enTYUInitData` (`0x00165000` L82-85): `subtype == 5` enters `Dead` immediately
+            // without calling `enTYUAnimeSet(work, 1)`, staying paused on frame `0`.
+            CreatureAnimationController::new_creeper_dead()
+        } else {
+            // `enTYUInitData` (`0x00165000` L103): `enTYUAnimeSet(work, 1)` (`SCUTTLE` `5202`).
+            CreatureAnimationController::new_creeper()
+        };
         Self {
             id,
             position,
@@ -141,7 +149,7 @@ impl CreeperController {
             difficulty,
             stats: CreatureStats::new(TYU_HP[idx], TYU_ENDURANCE[idx], 0.0),
             speed: TYU_SPEED_SCALE[idx] * TYU_BASE_SPEED_MM_S,
-            anim: CreatureAnimationController::new_creeper(),
+            anim,
         }
     }
 
@@ -193,24 +201,23 @@ impl CreeperController {
         match self.state {
             TyuState::Straight => {
                 // `enTYUCtrlStraight` (`0x001653f0`)
-                if let Some(gather) = self.gather_target {
-                    let _ = gather;
+                if self.gather_target.is_some() {
                     self.state = TyuState::Gathering;
                     self.sub_state = 0;
-                    return;
-                }
-                self.position.x += self.yaw.sin() * self.speed * dt;
-                self.position.z += self.yaw.cos() * self.speed * dt;
-                match self.can_see_player(target) {
-                    2 => {
-                        self.state = TyuState::Attack;
-                        self.sub_state = 0;
+                } else {
+                    self.position.x += self.yaw.sin() * self.speed * dt;
+                    self.position.z += self.yaw.cos() * self.speed * dt;
+                    match self.can_see_player(target) {
+                        2 => {
+                            self.state = TyuState::Attack;
+                            self.sub_state = 0;
+                        }
+                        1 => {
+                            self.state = TyuState::Chase;
+                            self.sub_state = 0;
+                        }
+                        _ => {}
                     }
-                    1 => {
-                        self.state = TyuState::Chase;
-                        self.sub_state = 0;
-                    }
-                    _ => {}
                 }
             }
 
@@ -360,6 +367,26 @@ impl CreeperController {
             }
 
             TyuState::Dead => {}
+        }
+
+        // `enTYUCtrlAutomatic` (`SLUS_202.28` `0x00165220` L165) calls `enTYUAnimeExec(work)`
+        // (`0x00167bc0`) every tick. `enTYUCtrlDown` (`0x00166330` L875) pauses animation via
+        // `enAnimePause` on grounded entry (`sub_state >= 0`) and restarts on recovery (`L845`),
+        // while continuing to play during wall/ceiling falls (`sub_state < 0`). `enTYUCtrlDead`
+        // (`0x00166870` L942) pauses via `enAnimePause`.
+        let anim_active = match self.state {
+            TyuState::Straight
+            | TyuState::Chase
+            | TyuState::Gathering
+            | TyuState::Escape
+            | TyuState::OnWall
+            | TyuState::OnCeiling
+            | TyuState::Attack => true,
+            TyuState::Down => self.sub_state < 0,
+            TyuState::Dead => false,
+        };
+        if anim_active {
+            self.anim.update(dt, self.yaw);
         }
     }
 

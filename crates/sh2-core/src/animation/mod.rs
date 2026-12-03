@@ -16,8 +16,8 @@ pub mod weapon_tables;
 
 pub use clip::{
     ps2_speed_to_fps, AnimationClip, AnimationStateKind, BlendMode, BlendedFrameCursor,
-    FrameCursor, MODE10_GAIT_SYNC_BLEND_DURATION_SECS, MODE4_POSE_BLEND_DURATION_SECS,
-    PS2_BASE_FPS, PS2_SPEED_UNIT_30FPS,
+    FrameCursor, PlayerEventAnimState, MODE10_GAIT_SYNC_BLEND_DURATION_SECS,
+    MODE4_POSE_BLEND_DURATION_SECS, PS2_BASE_FPS, PS2_SPEED_UNIT_30FPS,
 };
 pub use foot_ik::{
     clamped_normal_alignment, model_to_world_pos, probe_foot_ground, solve_two_bone_ik_angles,
@@ -166,6 +166,18 @@ impl CharacterAnimationController {
         self.previous_state
             .as_ref()
             .is_some_and(|prev| prev.gait_phase_sync)
+    }
+
+    /// Returns `true` when a non-looping clip has reached the end of its duration
+    /// (`shCharacterAnimeIsEnd` in `SLUS_202.28` `EventExecItem` `0x001aa260` case `5`
+    /// and `EvSubItemGetAndAnim` `0x001ac470` step `8`).
+    #[inline]
+    pub fn is_clip_finished(&self) -> bool {
+        if self.current_clip.looping {
+            return false;
+        }
+        let clip_dur = self.current_clip.duration_seconds();
+        clip_dur <= 0.0 || self.clip_time >= clip_dur
     }
 
     /// Sets the dynamic playback rate multiplier (`>= 0.0`).

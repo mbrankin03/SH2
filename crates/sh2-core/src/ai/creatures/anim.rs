@@ -254,12 +254,22 @@ impl MandarinAnimClips {
     pub const ATTACK_HIT_END: u32 = 96;
 }
 
-/// Clip definitions for Creeper cockroach swarm (`chr/tyu`, 22 bones, `tyu.anm`, 8 frames).
+/// Clip definitions for Creeper cockroach swarm (`chr/tyu`, 22 bones, `tyu.anm`, 8 frames;
+/// `SLUS_202.28` `EnTYUAnime` `0x002ab298` & `tyu_anim` `0x00396cf0`, identical in retail PC
+/// `sh2pc.exe` `0x006b21d4` / `0x006eacc8`).
 pub struct CreeperAnimClips;
 
 impl CreeperAnimClips {
-    pub const SCUTTLE: AnimationClip = AnimationClip::new(0, 7, 30.0, true);
-    pub const BITE: AnimationClip = AnimationClip::new(0, 7, 30.0, false);
+    /// Slot `0` (`aid 5201` / `0x1451`): static 1-frame pose (`0..=0`, speed `2048` = `30.0 fps`,
+    /// non-looping; `SLUS_202.28` `tyu_anim[0]` `0x00396cf0` / `sh2pc.exe` `0x006eacc8`).
+    /// Used when `enTYUInitData` (`0x00165000` L82-85) spawns `subtype == 5` (`Dead`) without
+    /// calling `enTYUAnimeSet(work, 1)`.
+    pub const IDLE: AnimationClip = AnimationClip::from_ps2_speed(0, 0, 2048, false);
+    /// Slot `1` (`aid 5202` / `0x1452`): 8-frame scuttle loop (`0..=7`, speed `2048` = `30.0 fps`,
+    /// looping; `SLUS_202.28` `tyu_anim[1]` `0x00396cfc` / `sh2pc.exe` `0x006eacd4`).
+    pub const SCUTTLE: AnimationClip = AnimationClip::from_ps2_speed(0, 7, 2048, true);
+    /// Non-looping 8-frame bite clip alias (`0..=7`, speed `2048` = `30.0 fps`).
+    pub const BITE: AnimationClip = AnimationClip::from_ps2_speed(0, 7, 2048, false);
 
     pub const SCUTTLE_ROOT_MOTION_PER_FRAME: f32 = 40.0; // 1200 units/s
 }
@@ -414,13 +424,19 @@ impl CreatureAnimationController {
         )
     }
 
-    /// Factory for Creeper controller.
+    /// Factory for Creeper controller (`enTYUInitData` `0x00165000` L103: `enTYUAnimeSet(work, 1)`).
     pub fn new_creeper() -> Self {
         Self::new(
             CreatureAnimStateKind::Locomotion,
             CreeperAnimClips::SCUTTLE,
             CreeperAnimClips::SCUTTLE_ROOT_MOTION_PER_FRAME,
         )
+    }
+
+    /// Factory for a dead-spawned Creeper (`enTYUInitData` `0x00165000` L82-85, `subtype == 5`):
+    /// stays paused on slot `0` (`aid 5201`, frame `0..=0`) without calling `enTYUAnimeSet(work, 1)`.
+    pub fn new_creeper_dead() -> Self {
+        Self::new(CreatureAnimStateKind::Idle, CreeperAnimClips::IDLE, 0.0)
     }
 
     /// Factory for Mary Boss controller.

@@ -33,6 +33,10 @@ pub const COMMAND_HELP: &[(&str, &str)] = &[
     ("heal", "Restore James/Maria HP to 100%"),
     ("savepack", "Write all 24 checkpoints into save slots"),
     (
+        "report [note]",
+        "Save playtest bug bundle or open modal (F10)",
+    ),
+    (
         "clear / help",
         "Clear console output or reprint command list",
     ),
@@ -47,6 +51,7 @@ pub const HOTKEY_HELP: &[(&str, &str)] = &[
     ("F7", "Cycle Movement Speed (1x -> 2x -> 4x)"),
     ("F8", "Give All Stage Keys (retail Event_List items)"),
     ("F9", "Skip Active Cutscene / FMV"),
+    ("F10", "Playtest Bug Reporter (screenshot + note)"),
 ];
 
 /// Parsed developer console command executed by `sh2-app`.
@@ -75,6 +80,7 @@ pub enum DevCommand {
     SkipCutscene,
     Heal,
     GenerateSavePack,
+    Report(Option<String>),
 }
 
 fn parse_opt_bool(arg: Option<&str>) -> Result<Option<bool>, String> {
@@ -175,6 +181,13 @@ pub fn parse_dev_command(line: &str) -> Result<DevCommand, String> {
         "skip" | "skip-cutscene" => Ok(DevCommand::SkipCutscene),
         "heal" | "fullhp" => Ok(DevCommand::Heal),
         "savepack" | "save-pack" => Ok(DevCommand::GenerateSavePack),
+        "report" | "bug" | "note" => {
+            if parts.len() >= 2 {
+                Ok(DevCommand::Report(Some(parts[1..].join(" "))))
+            } else {
+                Ok(DevCommand::Report(None))
+            }
+        }
         _ => Err(format!(
             "Unknown command '{cmd}'. Type 'help' for command list."
         )),
@@ -217,6 +230,14 @@ mod tests {
         assert_eq!(
             parse_dev_command("keys").unwrap(),
             DevCommand::GiveStageKeys
+        );
+        assert_eq!(
+            parse_dev_command("report").unwrap(),
+            DevCommand::Report(None)
+        );
+        assert_eq!(
+            parse_dev_command("report fog cutoff near van").unwrap(),
+            DevCommand::Report(Some("fog cutoff near van".to_string()))
         );
         assert_eq!(
             parse_dev_command("give 5 30").unwrap(),

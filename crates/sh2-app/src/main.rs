@@ -5,6 +5,8 @@ mod assets;
 mod async_loader;
 mod audio_dispatch;
 mod bootstrap;
+#[cfg(feature = "dev-tools")]
+mod bug_reporter_hud;
 mod cli;
 #[cfg(feature = "dev-tools")]
 mod dev_console_hud;
@@ -61,11 +63,25 @@ impl ApplicationHandler for SilentHillApp {
                 event: key_event, ..
             } => {
                 #[cfg(feature = "dev-tools")]
+                if bug_reporter_hud::handle_bug_reporter_key_event(state, &key_event) {
+                    return;
+                }
+                #[cfg(feature = "dev-tools")]
                 if dev_console_hud::handle_dev_console_key_event(state, &key_event) {
                     return;
                 }
                 if let winit::keyboard::PhysicalKey::Code(key_code) = key_event.physical_key {
                     let pressed = key_event.state == winit::event::ElementState::Pressed;
+
+                    #[cfg(feature = "dev-tools")]
+                    if bug_reporter_hud::handle_bug_reporter_global_hotkey(
+                        state,
+                        key_code,
+                        pressed,
+                        key_event.repeat,
+                    ) {
+                        return;
+                    }
 
                     #[cfg(feature = "dev-tools")]
                     if dev_console_hud::handle_global_dev_hotkeys(
@@ -142,11 +158,25 @@ impl ApplicationHandler for SilentHillApp {
                     rooms::dispatch_key_input(state, key_code, pressed, key_event.repeat);
                 }
             }
+            WindowEvent::ModifiersChanged(modifiers) => {
+                #[cfg(feature = "dev-tools")]
+                {
+                    state.bug_reporter_hud.modifiers = modifiers.state();
+                }
+                #[cfg(not(feature = "dev-tools"))]
+                let _ = modifiers;
+            }
             WindowEvent::MouseInput {
                 state: element_state,
                 button,
                 ..
             } => {
+                #[cfg(feature = "dev-tools")]
+                if state.bug_reporter.is_open {
+                    let pressed = element_state == winit::event::ElementState::Pressed;
+                    bug_reporter_hud::handle_bug_reporter_mouse_click(state, button, pressed);
+                    return;
+                }
                 let pressed = element_state == winit::event::ElementState::Pressed;
                 if button == winit::event::MouseButton::Left {
                     state.mouse_left_pressed = pressed;
@@ -275,6 +305,11 @@ impl ApplicationHandler for SilentHillApp {
                 }
             }
             WindowEvent::CursorMoved { position, .. } => {
+                #[cfg(feature = "dev-tools")]
+                if state.bug_reporter.is_open {
+                    state.last_cursor_pos = Some((position.x, position.y));
+                    return;
+                }
                 let vw = state.surface_config.width.max(1) as f32;
                 let vh = state.surface_config.height.max(1) as f32;
                 if !state.menu_ctrl.in_game_active && state.ingame_menus.save_load.is_some() {
@@ -315,6 +350,10 @@ impl ApplicationHandler for SilentHillApp {
                 state.last_cursor_pos = Some((position.x, position.y));
             }
             WindowEvent::MouseWheel { delta, .. } => {
+                #[cfg(feature = "dev-tools")]
+                if state.bug_reporter.is_open {
+                    return;
+                }
                 let raw_lines = match delta {
                     winit::event::MouseScrollDelta::LineDelta(_, y) => y,
                     winit::event::MouseScrollDelta::PixelDelta(pos) => (pos.y as f32) / 36.0,
@@ -384,6 +423,10 @@ impl ApplicationHandler for SilentHillApp {
                 state.window_focused = focused;
                 if !focused {
                     state.clear_held_gameplay_keys();
+                    #[cfg(feature = "dev-tools")]
+                    {
+                        state.bug_reporter_hud.modifiers = winit::keyboard::ModifiersState::empty();
+                    }
                 }
                 state.sync_cursor_grab_for_camera();
                 let mute_in_bg = state
@@ -444,10 +487,15 @@ impl ApplicationHandler for SilentHillApp {
             return;
         };
         if let winit::event::DeviceEvent::MouseMotion { delta: (dx, dy) } = event {
+            #[cfg(feature = "dev-tools")]
+            let reporter_open = state.bug_reporter.is_open;
+            #[cfg(not(feature = "dev-tools"))]
+            let reporter_open = false;
             if state.window_focused
                 && state.menu_ctrl.in_game_active
                 && !state.menu_ctrl.pause_menu.is_open
                 && !state.ingame_menus.is_any_open()
+                && !reporter_open
                 && state.is_3d_gameplay_room()
             {
                 state
@@ -470,6 +518,12 @@ impl ApplicationHandler for SilentHillApp {
 }
 
 fn main() {
+    #[cfg(feature = "dev-tools")]
+    {
+        bug_reporter_hud::init_tracing_with_ring_buffer();
+        bug_reporter_hud::install_crash_panic_hook();
+    }
+    #[cfg(not(feature = "dev-tools"))]
     tracing_subscriber::fmt::init();
     tracing::info!(
         "Starting Silent Hill 2 Open Port Interactive Playable Test with Skeletal Mesh Runtime..."

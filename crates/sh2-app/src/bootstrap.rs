@@ -99,8 +99,13 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
         .find(|f| f.is_srgb())
         .unwrap_or(surface_caps.formats[0]);
 
+    let surface_usage = if surface_caps.usages.contains(wgpu::TextureUsages::COPY_SRC) {
+        wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC
+    } else {
+        wgpu::TextureUsages::RENDER_ATTACHMENT
+    };
     let surface_config = wgpu::SurfaceConfiguration {
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        usage: surface_usage,
         format: surface_format,
         width: size.width.max(1),
         height: size.height.max(1),
@@ -1005,6 +1010,10 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
         active_fog_telemetry: crate::playtest_hud::ActiveFogTelemetry::default(),
         #[cfg(feature = "dev-tools")]
         frame_phase_telemetry: crate::playtest_hud::FramePhaseTelemetry::default(),
+        #[cfg(feature = "dev-tools")]
+        bug_reporter: sh2_debug::BugReporterModalState::new(),
+        #[cfg(feature = "dev-tools")]
+        bug_reporter_hud: crate::bug_reporter_hud::BugReporterHudState::default(),
         skin_matrices_scratch: Vec::with_capacity(128),
         mirror_skin_matrices_scratch: Vec::with_capacity(128),
         look_candidates_scratch: Vec::with_capacity(16),

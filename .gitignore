@@ -36,4 +36,5 @@ mods/
 .claudeignore
 CLAUDE.md
 config.json
+reports/
 

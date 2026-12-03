@@ -205,6 +205,9 @@ pub(crate) fn execute_dev_command(state: &mut AppState, cmd: DevCommand) {
                 Err(err) => state.dev_console.push_log(format!("ERR: {err}")),
             }
         }
+        DevCommand::Report(note) => {
+            crate::bug_reporter_hud::handle_dev_console_report_command(state, note);
+        }
     }
 }
 

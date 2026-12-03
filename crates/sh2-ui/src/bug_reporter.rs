@@ -7,16 +7,16 @@ use sh2_debug::{BugReportCategory, BugReporterModalState, BUG_REPORT_MAX_NOTE_LE
 
 use crate::font::TextRasterizer;
 
-/// Logical pixel width of the Playtest Bug Reporter modal surface.
+/// Logical pixel width of the Playtest Bug Reporter modal surface (native-upgrade dev overlay).
 pub const BUG_REPORTER_WIDTH: usize = 760;
 
-/// Logical pixel height of the Playtest Bug Reporter modal surface.
+/// Logical pixel height of the Playtest Bug Reporter modal surface (native-upgrade dev overlay).
 pub const BUG_REPORTER_HEIGHT: usize = 264;
 
-/// Logical pixel width of the transient post-save toast banner.
+/// Logical pixel width of the transient post-save toast banner (native-upgrade dev overlay).
 pub const BUG_TOAST_WIDTH: usize = 560;
 
-/// Logical pixel height of the transient post-save toast banner.
+/// Logical pixel height of the transient post-save toast banner (native-upgrade dev overlay).
 pub const BUG_TOAST_HEIGHT: usize = 36;
 
 const BG_COLOR: [u8; 4] = [11, 14, 20, 238];

@@ -24,7 +24,7 @@ use super::telemetry::{
 pub const DEFAULT_REPORTS_DIR: &str = "reports";
 
 /// Maximum ASCII length of the note slug appended to a playtest `report_id` / folder name.
-const MAX_NOTE_SLUG_LEN: usize = 48;
+pub const MAX_NOTE_SLUG_LEN: usize = 48;
 
 /// Optional environment variable overriding [`DEFAULT_REPORTS_DIR`].
 pub const SH2_REPORTS_DIR_ENV: &str = "SH2_REPORTS_DIR";

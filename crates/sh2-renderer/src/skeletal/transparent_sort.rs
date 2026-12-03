@@ -199,11 +199,12 @@ impl Default for TransparentSortScratch {
     }
 }
 
-/// Quantizes a clip-space `(z, w)` pair into an exact 4096-bucket Ordering Table key (`0..=0xfff`),
+/// Quantizes a clip-space `(z, w)` pair into a 4096-bucket Ordering Table key (`0..=0xfff`),
 /// matching `sh2pc.exe` `FUN_00504e00` (`0x00504e00:3099-3106`, `clip_z * 4096.0 / clip_w`) and
 /// `SLUS_202.28` `SortTriangleNormal` (`0x0012a790`, 4096 buckets).
 ///
-/// Higher bucket indices correspond to farther vertices in forward-Z `[0.0, 1.0]` NDC depth.
+/// Maps `[0.0, 1.0]` NDC depth to `[0, 4095]`. Under Reverse-Z (`near -> 1.0`, `far -> 0.0`),
+/// [`quantize_reverse_z_to_far_ot_bucket`] inverts this key so higher indices stay farther.
 #[inline]
 pub fn quantize_ndc_z_to_ot_bucket(clip_z: f32, clip_w: f32) -> u16 {
     if clip_w <= 1e-6 {
@@ -219,6 +220,13 @@ pub fn quantize_ndc_z_to_ot_bucket(clip_z: f32, clip_w: f32) -> u16 {
     } else {
         scaled as u16
     }
+}
+
+/// Converts a Reverse-Z clip-space `(z, w)` pair (`near -> 1.0`, `far -> 0.0`) into a far-to-near
+/// 4096-bucket OT key (`0` nearest .. `4095` farthest) for the coplanar `w_span <= 1e-4` fallback.
+#[inline]
+pub fn quantize_reverse_z_to_far_ot_bucket(clip_z: f32, clip_w: f32) -> u16 {
+    (TRANSPARENT_OT_MAX_BUCKET as u16).saturating_sub(quantize_ndc_z_to_ot_bucket(clip_z, clip_w))
 }
 
 /// Evaluates 4-bone Linear Blend Skinning for a single bind-space vertex against row-major
@@ -313,10 +321,12 @@ pub fn sort_transparent_triangles(
         for (vi, v) in data.vertices.iter().enumerate() {
             let wp = skin_vertex_position(v.position, v.bone_indices, v.weights, skin_matrices);
             let clip_z = cols[0][2] * wp[0] + cols[1][2] * wp[1] + cols[2][2] * wp[2] + cols[3][2];
-            scratch.vertex_buckets.push(quantize_ndc_z_to_ot_bucket(
-                clip_z,
-                scratch.vertex_depths[vi],
-            ));
+            scratch
+                .vertex_buckets
+                .push(quantize_reverse_z_to_far_ot_bucket(
+                    clip_z,
+                    scratch.vertex_depths[vi],
+                ));
         }
     }
 
@@ -421,6 +431,14 @@ mod tests {
         assert_eq!(quantize_ndc_z_to_ot_bucket(1.0, 1.0), 4095);
         assert_eq!(quantize_ndc_z_to_ot_bucket(1.5, 1.0), 4095);
         assert_eq!(quantize_ndc_z_to_ot_bucket(0.5, -1.0), 0);
+
+        // Reverse-Z maps near (`ndc_z = 1.0`) -> bucket `0` and far (`ndc_z = 0.0`) -> bucket `4095`.
+        assert_eq!(quantize_reverse_z_to_far_ot_bucket(1.0, 1.0), 0);
+        assert_eq!(quantize_reverse_z_to_far_ot_bucket(0.0, 1.0), 4095);
+        assert!(
+            quantize_reverse_z_to_far_ot_bucket(0.2, 1.0)
+                > quantize_reverse_z_to_far_ot_bucket(0.8, 1.0)
+        );
     }
 
     #[test]

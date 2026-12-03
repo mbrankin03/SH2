@@ -158,10 +158,10 @@ pub struct GeometryPipeline {
     /// Planar water reflection opaque pipeline (`FrontFace::Cw`, `Depth32Float`, no stencil) for
     /// negative-determinant `mirrored_reflection_view_proj` (`SH2-80` / `SH2-168`).
     pub water_reflected_pipeline: wgpu::RenderPipeline,
-    /// Coplanar decal pipeline (`ALPHA_BLENDING`, `depth_write_enabled: true`, constant negative depth bias).
+    /// Coplanar decal pipeline (`ALPHA_BLENDING`, `depth_write_enabled: true`, constant positive Reverse-Z depth bias).
     pub decal_pipeline: wgpu::RenderPipeline,
     /// Post-depth-fog coplanar decal / chain-link fence pipeline (`fs_transparent_fogged`, `Decal`
-    /// depth bias `-32`) drawn onto `fog_color_view` after `FogComputePipeline` so semi-transparent
+    /// depth bias `+32` in Reverse-Z) drawn onto `fog_color_view` after `FogComputePipeline` so semi-transparent
     /// `BatchGroup::Decal` fences (`cb64` `batch[8]/[11]`) and foliage composite over already-fogged
     /// opaque backgrounds (`SH2-229`).
     pub decal_fogged_pipeline: wgpu::RenderPipeline,

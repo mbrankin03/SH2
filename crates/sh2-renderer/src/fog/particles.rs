@@ -106,7 +106,7 @@ fn vs_main(
 
     let world_vertex = center + (right * corner.x + up * corner.y) * radius;
 
-    // Exact `sh2pc.exe` `FUN_00488a00` (`sh2pc_00480000.c:5775-5782`) billboard UV sub-patch:
+    // Exact `sh2pc.exe` `FUN_004896e0` (`0x004896e0` / `0x00488a00`, `sh2pc_00480000.c:5775-5782`) billboard UV sub-patch:
     // each particle owns a wrapped `[0, 1)` center in `fog.tex` and spans `±0.048828125`
     // (`12.5 / 256.0`), sampling a smooth zoomed-in cloud patch rather than the full 256x256 sheet.
     let uv_half_span: f32 = 0.048828125;
@@ -115,7 +115,7 @@ fn vs_main(
 
     var out: VertexOutput;
     out.clip_pos = camera.view_proj * vec4<f32>(world_vertex, 1.0);
-    // Exact 1:1 `sh2pc.exe` `FUN_00488a00` (`sh2pc_00480000.c:5606,5682-5683,5715-5717`) /
+    // Exact 1:1 `sh2pc.exe` `FUN_004896e0` (`0x004896e0`, `sh2pc_00480000.c:5606,5682-5683,5715-5717`) /
     // `SLUS_202.28` `fogMakePacket` (`0x0016bb70`, `Fog/fog.c:2335-2349`) near-plane fade:
     // `scaled_z = view_z * 1.4`; fade linearly from `64.0` to `64.0 + 512.0` (`* 0.001953125`),
     // preserving authentic near-field 3D mist billboards (`0.4 m..1.5 m`) as James walks forward (`SH2-229`).
@@ -126,6 +126,29 @@ fn vs_main(
     out.color_alpha = vec4<f32>(inst.color_alpha.rgb, inst.color_alpha.a * near_fade);
     out.view_z_radius = vec2<f32>(out.clip_pos.w, radius);
     return out;
+}
+
+// Evaluates PS2/PC depth-fog saturation (`SLUS_202.28` `sh2gfw_Set_DepthFog` @ `0x00175df0`,
+// `sh2pc.exe` `FUN_00458b80` @ `0x00458b80`) directly from `(fog.fog_near, fog.fog_far)` and
+// `fog.depth_fog_params.zw` (`fog_min`, `fog_max`) in lockstep with `fog/shader.wgsl`, so live
+// uniform tweaks remain synchronized without re-uploading derived coefficients.
+fn eval_depth_curve(dist_mm: f32) -> f32 {
+    let fog_min = min(fog.depth_fog_params.z, fog.depth_fog_params.w);
+    let fog_max = max(fog.depth_fog_params.z, fog.depth_fog_params.w);
+    let span = max(1e-4, fog.fog_far - fog.fog_near);
+    if (fog.curve_type == 0u && fog.fog_near > 1e-4 && fog.fog_far > fog.fog_near + 1e-4) {
+        let persp_fa = (fog.fog_far * fog.fog_near * (fog_min - fog_max)) / span;
+        let persp_fb = (fog.fog_far * fog_max - fog.fog_near * fog_min) / span;
+        let hyp = persp_fa / max(dist_mm, 1e-4) + persp_fb;
+        return clamp(hyp, 0.0, 1.0);
+    }
+    let linear_t = clamp((dist_mm - fog.fog_near) / span, 0.0, 1.0);
+    if (fog.curve_type == 1u) {
+        return clamp(mix(fog_min, fog_max, 1.0 - exp(-3.0 * linear_t)), 0.0, 1.0);
+    } else if (fog.curve_type == 2u) {
+        return clamp(mix(fog_min, fog_max, 1.0 - exp(-4.0 * linear_t * linear_t)), 0.0, 1.0);
+    }
+    return clamp(mix(fog_min, fog_max, linear_t), 0.0, 1.0);
 }
 
 @fragment
@@ -171,30 +194,16 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     // (preserving `fog.tex`'s ~0.48 soft-gray mist tone instead of pure white),
     // and `D3DTSS_ALPHAOP = D3DTOP_MODULATE (4)` with `D3DBLEND_SRCALPHA`.
     // Blend particle mist toward `fog.fog_color.rgb` using the active `sh2gfw_Set_DepthFog`
-    // (`0x00175df0`) saturation behind the fragment (`bg_fog`) and at the fragment (`fg_fog`),
+    // (`0x00175df0`) saturation behind the fragment (`bg_curve`) and at the fragment (`frag_curve`),
     // so mist silhouetted against already-saturated horizon fog (`FOGCOL`) never forms a
     // glowing bright slab or sharp `ca12`/`cb64` clipping edge (`SH2-229`, `SH2-234`).
+    // (Note: omits `SpotlightUniforms` bind group; outdoor stages use `ambient_tint = [1, 1, 1]`.)
     var rgb = in.color_alpha.rgb * texel.rgb;
     let effective_density = clamp(fog.density * fog.fog_color.a, 0.0, 2.0);
     if (fog.fog_far > fog.fog_near + 1.0 && effective_density > 0.001) {
-        let frag_curve = clamp(
-            fog.depth_fog_params.x / max(in.view_z_radius.x, 1.0) + fog.depth_fog_params.y,
-            0.0,
-            1.0,
-        );
-        let bg_curve = select(
-            clamp(fog.depth_fog_params.x / max(scene_view_z, 1.0) + fog.depth_fog_params.y, 0.0, 1.0),
-            1.0,
-            is_sky,
-        );
-        let curve_mix = max(frag_curve, bg_curve);
-        let linear_mix = select(
-            clamp((max(in.view_z_radius.x, scene_view_z) - fog.fog_near) / (fog.fog_far - fog.fog_near), 0.0, 1.0),
-            1.0,
-            is_sky,
-        );
-        let raw_mix = select(linear_mix, curve_mix, fog.curve_type == 0u);
-        let far_blend = clamp(raw_mix * effective_density, 0.0, 1.0);
+        let frag_curve = eval_depth_curve(in.view_z_radius.x);
+        let bg_curve = select(eval_depth_curve(scene_view_z), 1.0, is_sky);
+        let far_blend = clamp(max(frag_curve, bg_curve) * effective_density, 0.0, 1.0);
         rgb = mix(rgb, fog.fog_color.rgb, far_blend);
     }
     let alpha = radial * texel.r * in.color_alpha.a * soft_fade;
@@ -357,6 +366,11 @@ mod tests {
         assert!(
             !src.contains("if (fog.layer_transparencies.z > 0.5 && depth_val > 1e-7)"),
             "soft_fade must NOT be gated off in FogQuality::ClassicPs2 (SH2-234)"
+        );
+        assert!(
+            src.contains("fn eval_depth_curve(dist_mm: f32) -> f32")
+                && src.contains("let persp_fa = (fog.fog_far * fog.fog_near * (fog_min - fog_max)) / span;"),
+            "particles.rs must recompute sh2gfw_Set_DepthFog curve in-shader from fog_near/fog_far in lockstep with fog/shader.wgsl"
         );
         assert!(
             !src.contains("if (fog.layer_transparencies.z > 0.5 && fog.fog_far"),

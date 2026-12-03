@@ -148,7 +148,7 @@ impl FirstPersonCameraRig {
         Self {
             config,
             head_bob_mode: HeadBobMode::Enabled,
-            reticle_mode: ReticleMode::AimOnly,
+            reticle_mode: ReticleMode::default(),
             look_yaw: 0.0,
             look_pitch: 0.0,
             bob_phase: 0.0,

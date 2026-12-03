@@ -297,8 +297,11 @@ impl InventoryScreen {
         }
         match meta.category {
             ItemCategory::Consumable => {
+                // Exact 1:1 `sh2pc.exe` `FUN_0046a110` (`0x0046a110`, `command_kind`, items `1..=3`
+                // -> command group `2`) & `SLUS_202.28` `command_main` `case 2` (`0x001cf9e0`,
+                // `otn_itemmain.c:768-790`): consumables (Health Drink, First-Aid Kit, Ampoule)
+                // expose `Use` only (no `Examine`).
                 cmds.push(ItemCommand::Use);
-                cmds.push(ItemCommand::Look);
             }
             ItemCategory::Ammunition => {
                 if let Some(firearm_id) = firearm_for_ammo(item_id) {

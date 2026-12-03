@@ -105,6 +105,10 @@ fn test_ots_orbit_shoulder_swap_weapon_aim_and_flashlight_convergence() {
     rig.active_mode = GameplayCameraMode::OverTheShoulder;
     rig.reset_to_player(PlayableCharacter::James, Vec3::ZERO, 0.0, &rail);
 
+    // Default `ReticleMode::Off` (`SH2-236`) keeps reticle hidden even while aiming
+    assert_eq!(rig.ots.reticle_mode, ReticleMode::Off);
+    rig.ots.reticle_mode = ReticleMode::AimOnly;
+
     let mut inp = default_tick_input(Vec3::ZERO, 0.0);
     let base = rig.tick(&inp, &rail, &collision, &timing);
     // Right shoulder at yaw = 0 places camera at +X > 0 and behind player (Z < 0)

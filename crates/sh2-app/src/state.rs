@@ -509,35 +509,47 @@ impl AppState {
         }
     }
 
+    /// Returns whether the host OS mouse cursor should be visible (`SH2-236`).
+    ///
+    /// Menus render their own software cursor (`sh2_ui::menu::draw_pc_mouse_cursor`) and all
+    /// gameplay modes (Classic PS2 Rail, OTS, FPS, cutscenes, FMVs) hide the OS cursor while the
+    /// window is focused, so the host cursor is shown only when unfocused or when an OS-cursor
+    /// overlay (Dev Console or Bug Reporter) is open.
+    #[inline]
+    pub(crate) const fn should_show_os_cursor(
+        window_focused: bool,
+        dev_console_open: bool,
+        bug_reporter_open: bool,
+    ) -> bool {
+        !window_focused || dev_console_open || bug_reporter_open
+    }
+
     /// Synchronizes Wayland/X11 relative cursor grab and cursor visibility when `OverTheShoulder`
-    /// or `FirstPerson` camera mode is active in gameplay (`SH2-93`).
+    /// or `FirstPerson` camera mode is active in gameplay (`SH2-93`, `SH2-236`).
     pub fn sync_cursor_grab_for_camera(&mut self) {
         let cutscene_locked = self
             .drama_demo_session
             .as_ref()
             .is_some_and(|s| s.player.locks_gameplay_input());
         #[cfg(feature = "dev-tools")]
-        let dev_console_open = self.dev_console.is_open || self.bug_reporter.is_open;
+        let (dev_console_open, bug_reporter_open) =
+            (self.dev_console.is_open, self.bug_reporter.is_open);
         #[cfg(not(feature = "dev-tools"))]
-        let dev_console_open = false;
+        let (dev_console_open, bug_reporter_open) = (false, false);
+        let overlay_open = dev_console_open || bug_reporter_open;
+        let show_os_cursor =
+            Self::should_show_os_cursor(self.window_focused, dev_console_open, bug_reporter_open);
         let want_grab = self.window_focused
             && self.menu_ctrl.in_game_active
             && !self.menu_ctrl.pause_menu.is_open
-            && !dev_console_open
+            && !overlay_open
             && self.is_3d_gameplay_room()
             && !cutscene_locked
             && self.sim_core.active_camera_mode().is_modern()
             && !self.ingame_menus.is_any_open()
             && !self.sim_core.modern_camera.handoff.locks_camera_controls();
 
-        #[cfg(feature = "dev-tools")]
-        let bug_reporter_open = self.bug_reporter.is_open;
-        #[cfg(not(feature = "dev-tools"))]
-        let bug_reporter_open = false;
-        let in_pc_menu = !self.menu_ctrl.in_game_active
-            || self.menu_ctrl.pause_menu.is_open
-            || self.ingame_menus.is_any_open();
-        self.set_cursor_visible_if_changed((!want_grab && !in_pc_menu) || bug_reporter_open);
+        self.set_cursor_visible_if_changed(show_os_cursor);
         if want_grab == self.cursor_grabbed_for_camera {
             return;
         }
@@ -558,7 +570,6 @@ impl AppState {
             let _ = self
                 .window
                 .set_cursor_grab(winit::window::CursorGrabMode::None);
-            self.set_cursor_visible_if_changed(!in_pc_menu);
             self.cursor_grabbed_for_camera = false;
         }
     }
@@ -1151,5 +1162,19 @@ impl AppState {
             | TestRoomKind::StoryStagesAndEndingsRoom => 0,
         };
         (stage_id, flags)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::AppState;
+
+    #[test]
+    fn test_sh2_236_should_show_os_cursor_only_for_dev_overlays() {
+        assert!(!AppState::should_show_os_cursor(true, false, false));
+        assert!(AppState::should_show_os_cursor(false, false, false));
+        assert!(AppState::should_show_os_cursor(true, true, false));
+        assert!(AppState::should_show_os_cursor(true, false, true));
+        assert!(AppState::should_show_os_cursor(true, true, true));
     }
 }

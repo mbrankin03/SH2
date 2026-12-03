@@ -424,6 +424,9 @@ pub(crate) fn option_help_text(tab: OptionsTab, name: &str) -> &'static str {
         (OptionsTab::Game, "Walk/Run Control") => {
             "Default movement speed: Normal (Walk), Reverse (Run), or Analog (PS2/PC Extra Options)"
         }
+        (OptionsTab::Game, "Low-Health Red Cross") => {
+            "Show pulsing bottom-right Red Cross icon when HP is low (PC) or hide (PS2 1:1)"
+        }
         (OptionsTab::Game, "Audio Options") => {
             "Configure 3D spatial audio, wall occlusion, and output device"
         }

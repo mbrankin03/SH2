@@ -92,6 +92,7 @@ impl AppConfig {
                 self.game.enable_cutscene_unequip = false;
                 self.game.enable_foot_ik = false;
                 self.game.enable_persistent_blood_decals = false;
+                self.game.show_low_health_cross = false;
                 self.debug.enable_dev_console = false;
             }
             EnhancedPreset::Sh2ee => {
@@ -136,6 +137,7 @@ impl AppConfig {
                 self.game.enable_cutscene_unequip = true;
                 self.game.enable_foot_ik = false;
                 self.game.enable_persistent_blood_decals = false;
+                self.game.show_low_health_cross = true;
                 self.debug.enable_dev_console = false;
             }
             EnhancedPreset::NativeEnhanced => {
@@ -180,6 +182,7 @@ impl AppConfig {
                 self.game.enable_cutscene_unequip = true;
                 self.game.enable_foot_ik = true;
                 self.game.enable_persistent_blood_decals = true;
+                self.game.show_low_health_cross = true;
             }
             EnhancedPreset::Custom => {}
         }
@@ -222,7 +225,8 @@ impl AppConfig {
             && !self.game.enable_free_item_orbit
             && !self.game.enable_cutscene_unequip
             && !self.game.enable_foot_ik
-            && !self.game.enable_persistent_blood_decals;
+            && !self.game.enable_persistent_blood_decals
+            && !self.game.show_low_health_cross;
         if is_ps2 {
             return EnhancedPreset::Ps2Authentic;
         }
@@ -261,7 +265,8 @@ impl AppConfig {
             && !self.game.enable_free_item_orbit
             && self.game.enable_cutscene_unequip
             && !self.game.enable_foot_ik
-            && !self.game.enable_persistent_blood_decals;
+            && !self.game.enable_persistent_blood_decals
+            && self.game.show_low_health_cross;
         if is_sh2ee {
             return EnhancedPreset::Sh2ee;
         }
@@ -300,7 +305,8 @@ impl AppConfig {
             && self.game.enable_free_item_orbit
             && self.game.enable_cutscene_unequip
             && self.game.enable_foot_ik
-            && self.game.enable_persistent_blood_decals;
+            && self.game.enable_persistent_blood_decals
+            && self.game.show_low_health_cross;
         if is_native {
             return EnhancedPreset::NativeEnhanced;
         }

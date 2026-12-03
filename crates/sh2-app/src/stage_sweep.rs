@@ -43,11 +43,11 @@ pub struct StageSweepEntry {
 
 impl StageSweepEntry {
     /// Returns `true` when simulation transforms stayed finite and all required retail assets
-    /// loaded cleanly. Stage `38` (`Toluca Lake` rowboat, `bg/qt/qt01`) has no `.cld` file on the
-    /// retail disc (open-water boat physics in `sh2_core::boat::physics`).
+    /// loaded cleanly. Stage `52` (`stg_end_dog`, `bg/qp/qp05`) is a non-playable ending cutscene
+    /// room and has no `.cld` file on the retail disc.
     #[must_use]
     pub fn passed(&self) -> bool {
-        let cld_ok = self.cld_loaded || self.stage_id == 38;
+        let cld_ok = self.cld_loaded || self.stage_id == 52;
         self.sim_transforms_finite
             && self.map_loaded
             && self.map_vertex_count > 0

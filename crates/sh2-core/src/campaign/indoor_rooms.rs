@@ -16,7 +16,31 @@ use sh2_assets::AssetPathResolver;
 use crate::room_loader::stage_room_descriptor;
 use crate::world::outdoor_grid::OutdoorArea;
 
+use super::room_name::stage_glb_crd;
 use super::stage_loader::room_area_dir;
+
+/// Maps an indoor `Stage_Data::glb_crd` (`+0x24`, `5..=16`) to its canonical `data/` area
+/// directory (`SLUS_202.28` `Event/stg_name.c` `RoomName` `0x001af0f0` / `BlockNumber` `0x001b09f0`).
+///
+/// Returns `None` for outdoor areas (`1..=4`) or `glb_crd = 6` (`RoomNameExtra`, which spans
+/// `er` and `ob` and therefore defers to `stage_room_descriptor`).
+#[must_use]
+pub const fn indoor_area_dir_from_glb_crd(glb_crd: i32) -> Option<&'static str> {
+    match glb_crd {
+        5 => Some("bg/ob"),
+        7 => Some("bg/bw"),
+        8 => Some("bg/th"),
+        9 => Some("bg/ap"),
+        10 => Some("bg/hp"),
+        11 => Some("bg/ps"),
+        12 => Some("bg/rr"),
+        13 => Some("bg/ru"),
+        14 => Some("bg/qp"),
+        15 => Some("bg/mr"),
+        16 => Some("bg2/ma"),
+        _ => None,
+    }
+}
 
 /// Cached 2D XZ bounding box and 3D floor triangles for one retail indoor room `.cld`.
 struct IndoorRoomFootprint {
@@ -96,11 +120,16 @@ fn load_area_footprints(area_dir: &str) -> Vec<IndoorRoomFootprint> {
 /// assets are unavailable.
 #[must_use]
 pub fn resolve_indoor_room_id(stage_id: u16, pos: [f32; 3]) -> Option<String> {
-    if OutdoorArea::from_stage_id(stage_id).is_some() {
+    let glb_crd = stage_glb_crd(stage_id);
+    if OutdoorArea::from_glb_crd(glb_crd).is_some() {
         return None;
     }
-    let desc = stage_room_descriptor(stage_id)?;
-    let area_dir = room_area_dir(desc.default_room_id);
+    let area_dir = if let Some(dir) = indoor_area_dir_from_glb_crd(glb_crd) {
+        dir.to_string()
+    } else {
+        let desc = stage_room_descriptor(stage_id)?;
+        room_area_dir(desc.default_room_id)
+    };
 
     let cache = INDOOR_AREA_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
     let mut guard = cache.lock().ok()?;

@@ -198,30 +198,42 @@ pub const QT_OUTDOOR_BLOCKS: &[(i16, i16, u16)] = &[(0, 0, 1)];
 /// Outdoor area identifier corresponding to PS2 `BgIsOut` (`0x001b0cd0`) areas.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum OutdoorArea {
-    /// Forest Trail & Graveyard (`ca`, `Stage 4`).
+    /// Forest Trail & Graveyard (`ca`, `glb_crd = 1`: `Stage 4`).
     Ca,
-    /// Silent Hill Town East (`cb`, `Stage 5`).
+    /// Silent Hill Town East & Wood Side Courtyard (`cb`, `glb_crd = 2`: `Stage 5`, `Stage 13`).
     Cb,
-    /// Silent Hill Town West & Rosewater Park (`cc`, `Stage 14` & `Stage 54` BFW Town).
+    /// Silent Hill Town West, Heaven's Night Alley & Rosewater Park (`cc`, `glb_crd = 3`:
+    /// `Stage 14`, `Stage 16`, `Stage 54`).
     Cc,
-    /// Silent Hill Town Dark (`cd`, `Stage 29`).
+    /// Toluca Lake & Hotel Pier (`cd`, `glb_crd = 4`: `Stage 38`).
     Cd,
-    /// Toluca Lake (`qt`, `Stage 38`).
+    /// Legacy Toluca Lake boat tile (`qt`, cutscene/standalone preview only).
     Qt,
 }
 
 impl OutdoorArea {
-    /// Resolves an outdoor area from a retail `stage_id`, returning `None` for indoor stages.
+    /// Resolves an outdoor area directly from `Stage_Data::glb_crd` (`+0x24`, `1..=16`),
+    /// matching `SLUS_202.28` `BgIsOut` (`0x001b0cd0`, `0 < glb_crd < 5`) and `BlockNumber`
+    /// (`0x001b09f0`: `1 => block_a (ca)`, `2 => block_b (cb)`, `3 => block_c (cc)`,
+    /// `4 => block_d (cd)`).
+    #[inline]
     #[must_use]
-    pub const fn from_stage_id(stage_id: u16) -> Option<Self> {
-        match stage_id {
-            4 => Some(Self::Ca),
-            5 => Some(Self::Cb),
-            13 | 14 | 54 => Some(Self::Cc),
-            29 => Some(Self::Cd),
-            38 => Some(Self::Qt),
+    pub const fn from_glb_crd(glb_crd: i32) -> Option<Self> {
+        match glb_crd {
+            1 => Some(Self::Ca),
+            2 => Some(Self::Cb),
+            3 => Some(Self::Cc),
+            4 => Some(Self::Cd),
             _ => None,
         }
+    }
+
+    /// Resolves an outdoor area from a retail `stage_id` (`1..=58`) via `Stage_Data::glb_crd`
+    /// (`sh2pc.exe` `FUN_00494ec0` `0x00494ec0`, `SLUS_202.28` `BgIsOut` `0x001b0cd0`),
+    /// returning `None` for indoor stages.
+    #[must_use]
+    pub fn from_stage_id(stage_id: u16) -> Option<Self> {
+        Self::from_glb_crd(crate::campaign::room_name::stage_glb_crd(stage_id))
     }
 
     /// Two-letter directory prefix under `data/bg/` (e.g. `"ca"`, `"cb"`, `"cc"`, `"cd"`, `"qt"`).

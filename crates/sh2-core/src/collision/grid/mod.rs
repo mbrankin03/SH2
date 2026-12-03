@@ -61,7 +61,7 @@ pub struct SpatialGrid {
     pub side_wall_cells: [Vec<usize>; 16],
     /// Raw static BG column (`cld`) indices per cell (`clofs[16]`).
     pub column_cells: [Vec<usize>; 16],
-    /// Derived 2D [`WallSegment`] indices per cell (`walls`) for AI LOS and acoustic raycasts.
+    /// Derived 2D [`sh2_assets::formats::cld::WallSegment`] indices per cell (`walls`) for AI LOS and acoustic raycasts.
     pub wall_segment_cells: [Vec<usize>; 16],
 }
 

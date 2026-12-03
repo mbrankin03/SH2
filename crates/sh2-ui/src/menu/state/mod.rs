@@ -37,7 +37,7 @@ pub const ACTION_DIFFICULTY_ROWS: [ActionDifficulty; 4] = [
 
 /// Ordered visible Riddle difficulty rows matching `SLUS_202.28` `titleGetRiddleLevelFromCursor`
 /// (`0x001c2e30`) & `sh2pc.exe` (`0x00495bf0`: cursor 1 = Hard, 2 = Normal, 3 = Easy).
-/// Extra Riddle is unlocked silently on New Game start via [`resolve_effective_riddle`] (`0x0048aa20`).
+/// Extra Riddle is unlocked silently on New Game start via [`super::types::resolve_effective_riddle`] (`0x0048aa20`).
 pub const RIDDLE_DIFFICULTY_ROWS: [RiddleDifficulty; 3] = [
     RiddleDifficulty::Hard,
     RiddleDifficulty::Normal,

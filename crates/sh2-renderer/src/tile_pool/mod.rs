@@ -1,7 +1,7 @@
 //! Background-streamed multi-tile outdoor `.map` + `.cld` GPU residency pool (`SH2-78`, `SH2-183`).
 //!
 //! Executes [`sh2_core::world::TileStreamingPlan`] (`loadbg_2x2` parity, `5x5` grid, or
-//! Whole-Town GPU residency) by loading `.map` tiles via [`TextureLoader`] (merging shared
+//! Whole-Town GPU residency) by loading `.map` tiles via [`sh2_assets::TextureLoader`] (merging shared
 //! `<area>.map` textures, `sh2e/` HD maps, and 4K AI overrides), preparing CPU mipmaps/BC
 //! textures, and parsing `.cld` collision tiles on background worker threads, then uploading
 //! completed [`GpuMap`] buffers and per-tile texture bind groups on the render thread without

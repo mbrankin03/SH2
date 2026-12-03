@@ -114,7 +114,7 @@ impl SkeletonBoneUniforms {
 /// draw the leading `body_index_count` indices and skip only the head/face/hair (`SH2-93`).
 #[derive(Debug, Clone)]
 pub struct GpuSkeletalPrimitive {
-    /// Starting index in [`GpuSkeletalMesh::index_buffer`].
+    /// Starting index in [`super::GpuSkeletalMesh::index_buffer`].
     pub first_index: u32,
     /// Total triangle index count (`body_index_count + cranial_index_count`).
     pub index_count: u32,
@@ -132,7 +132,7 @@ pub struct GpuSkeletalPrimitive {
     pub pose_index: u8,
     /// Whether this primitive is currently active and should be drawn.
     pub is_active: bool,
-    /// Dynamic byte offset into [`GpuSkeletalMesh::material_buffer`] for `@group(3) @binding(0)`.
+    /// Dynamic byte offset into [`super::GpuSkeletalMesh::material_buffer`] for `@group(3) @binding(0)`.
     pub material_dynamic_offset: u32,
 }
 
@@ -165,7 +165,7 @@ impl GpuSkeletalPrimitive {
 pub enum TransparentSortSlot {
     /// Main-camera primary character draw.
     Primary,
-    /// Main-camera planar mirror duplicate sharing the same [`GpuSkeletalMesh`].
+    /// Main-camera planar mirror duplicate sharing the same [`super::GpuSkeletalMesh`].
     MirrorDuplicate,
     /// Stenciled planar mirror (`mirror_pass.rs`) or planar water reflection (`water_pass.rs`)
     /// sorted against `refl_vp` with `force_full_body = true`.

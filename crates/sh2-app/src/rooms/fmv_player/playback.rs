@@ -79,7 +79,8 @@ pub(crate) fn tick_and_render_fmv_frame(
 ) -> bool {
     let mut finished_eof = false;
     #[cfg(feature = "dev-tools")]
-    let is_paused = state.fmv_viewer.is_paused || state.fmv_playback.is_paused;
+    let is_paused =
+        state.fmv_viewer.is_paused || state.fmv_playback.is_paused || state.bug_reporter.is_open;
     #[cfg(not(feature = "dev-tools"))]
     let is_paused = state.fmv_playback.is_paused;
 

@@ -22,7 +22,10 @@ use crate::state::AppState;
 use self::capture::{encode_frame_png, CapturedFrame};
 use self::render::{BugReporterModalSurface, BugReporterToastSurface};
 
-pub(crate) use self::input::{handle_bug_reporter_global_hotkey, handle_bug_reporter_key_event};
+pub(crate) use self::input::{
+    handle_bug_reporter_global_hotkey, handle_bug_reporter_key_event,
+    handle_bug_reporter_mouse_click,
+};
 pub(crate) use self::render::render_bug_reporter_if_active;
 pub(crate) use self::tracing_layer::{init_tracing_with_ring_buffer, install_crash_panic_hook};
 

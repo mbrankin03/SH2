@@ -25,6 +25,7 @@ pub mod subtitle;
 pub use atlas_font::{AtlasFont, Sh2TextColor};
 pub use bug_reporter::{
     draw_bug_reporter_modal, draw_bug_reporter_modal_with_thumbnail, draw_bug_reporter_toast,
+    hit_test_bug_reporter_modal, modal_viewport_rect, window_to_modal_coords, BugReporterHitTarget,
     BUG_REPORTER_HEIGHT, BUG_REPORTER_WIDTH, BUG_TOAST_HEIGHT, BUG_TOAST_WIDTH,
 };
 pub use button_atlas::{AuthenticButtonSprite, ButtonSpriteSheet};

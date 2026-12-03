@@ -2,8 +2,8 @@
 //! modal and post-save confirmation toast.
 
 use sh2_ui::{
-    draw_bug_reporter_modal_with_thumbnail, draw_bug_reporter_toast, TextRasterizer,
-    BUG_REPORTER_HEIGHT, BUG_REPORTER_WIDTH, BUG_TOAST_HEIGHT, BUG_TOAST_WIDTH,
+    draw_bug_reporter_modal_with_thumbnail, draw_bug_reporter_toast, modal_viewport_rect,
+    TextRasterizer, BUG_REPORTER_HEIGHT, BUG_REPORTER_WIDTH, BUG_TOAST_HEIGHT, BUG_TOAST_WIDTH,
 };
 
 use crate::state::AppState;
@@ -162,19 +162,13 @@ pub(crate) fn render_bug_reporter_if_active(
         }
 
         if let Some(ref surf) = state.bug_reporter_hud.modal_surface {
-            let scale = ((win_w * 0.85) / (surf.width as f32))
-                .min((win_h * 0.65) / (surf.height as f32))
-                .clamp(0.6, 1.35);
-            let draw_w = (surf.width as f32 * scale).min(win_w);
-            let draw_h = (surf.height as f32 * scale).min(win_h);
-            let vx = ((win_w - draw_w) * 0.5).max(0.0);
-            let vy = ((win_h - draw_h) * 0.5).max(0.0);
+            let vp = modal_viewport_rect(win_w, win_h);
             state.blitter.render_ldr_with_bind_group_in_viewport(
                 encoder,
                 &surf.bind_group,
                 surface_view,
                 wgpu::LoadOp::Load,
-                (vx, vy, draw_w, draw_h),
+                vp,
             );
         }
     }

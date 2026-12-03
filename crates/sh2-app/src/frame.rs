@@ -62,12 +62,10 @@ pub(crate) fn redraw_frame(state: &mut AppState) {
     let is_grapple_room =
         is_in_game && state.active_test_room == TestRoomKind::GrappleAnimationRoom;
     let is_loading_test = is_in_game && state.active_test_room == TestRoomKind::LoadingScreenTest;
-    let is_paused = is_in_game
-        && (state.menu_ctrl.pause_menu.is_open
-            || state.ingame_menus.is_any_open()
-            || bug_reporter_open);
+    let is_paused = bug_reporter_open
+        || (is_in_game && (state.menu_ctrl.pause_menu.is_open || state.ingame_menus.is_any_open()));
 
-    if is_in_game && state.ingame_menus.is_any_open() {
+    if !bug_reporter_open && is_in_game && state.ingame_menus.is_any_open() {
         let snapshot = crate::ingame_menus::build_player_snapshot(state);
         let (deferred_action, return_to_inventory) =
             state.ingame_menus.tick(dt.as_secs_f32(), &snapshot);
@@ -171,8 +169,19 @@ pub(crate) fn redraw_frame(state: &mut AppState) {
     } else {
         #[cfg(feature = "dev-tools")]
         let prev_player_pos = state.sim_core.scenario.player_position;
+        let effective_dt = if bug_reporter_open {
+            std::time::Duration::ZERO
+        } else {
+            dt
+        };
         rooms::dispatch_tick_and_render_3d(
-            state, dt, dt_sec, aspect, grain_pct, is_paused, is_in_game,
+            state,
+            effective_dt,
+            dt_sec,
+            aspect,
+            grain_pct,
+            is_paused,
+            is_in_game,
         );
         #[cfg(feature = "dev-tools")]
         if is_in_game && !is_paused {

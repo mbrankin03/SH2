@@ -173,6 +173,8 @@ impl ApplicationHandler for SilentHillApp {
             } => {
                 #[cfg(feature = "dev-tools")]
                 if state.bug_reporter.is_open {
+                    let pressed = element_state == winit::event::ElementState::Pressed;
+                    bug_reporter_hud::handle_bug_reporter_mouse_click(state, button, pressed);
                     return;
                 }
                 let pressed = element_state == winit::event::ElementState::Pressed;

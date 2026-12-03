@@ -530,10 +530,14 @@ impl AppState {
             && !self.ingame_menus.is_any_open()
             && !self.sim_core.modern_camera.handoff.locks_camera_controls();
 
+        #[cfg(feature = "dev-tools")]
+        let bug_reporter_open = self.bug_reporter.is_open;
+        #[cfg(not(feature = "dev-tools"))]
+        let bug_reporter_open = false;
         let in_pc_menu = !self.menu_ctrl.in_game_active
             || self.menu_ctrl.pause_menu.is_open
             || self.ingame_menus.is_any_open();
-        self.set_cursor_visible_if_changed(!want_grab && !in_pc_menu);
+        self.set_cursor_visible_if_changed((!want_grab && !in_pc_menu) || bug_reporter_open);
         if want_grab == self.cursor_grabbed_for_camera {
             return;
         }

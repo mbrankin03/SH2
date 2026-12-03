@@ -35,8 +35,10 @@ pub const BUG_REPORT_TOAST_DURATION_SECS: f32 = 3.5;
 pub struct BugReporterModalState {
     /// Whether the note input modal is currently open (pausing gameplay simulation).
     pub is_open: bool,
-    /// Current user-typed note text.
+    /// Current user-typed note text (pure printable ASCII).
     pub note_buffer: String,
+    /// Caret insertion index inside [`Self::note_buffer`] (`0..=note_buffer.len()`).
+    pub cursor_pos: usize,
     /// Selected subsystem category tag (cycled via `Tab`).
     pub category: BugReportCategory,
     /// Monotonic revision counter incremented on any visual state change to avoid idle redraws.
@@ -73,6 +75,7 @@ impl BugReporterModalState {
         Self {
             is_open: false,
             note_buffer: String::new(),
+            cursor_pos: 0,
             category: BugReportCategory::Rendering,
             dirty_revision: 0,
             pending_screenshot: false,
@@ -95,6 +98,7 @@ impl BugReporterModalState {
     pub fn open(&mut self, telemetry: BugReportTelemetry) {
         self.is_open = true;
         self.note_buffer.clear();
+        self.cursor_pos = 0;
         self.pending_screenshot = true;
         self.screenshot_dimensions = None;
         self.telemetry_preview = Some(telemetry);
@@ -106,6 +110,7 @@ impl BugReporterModalState {
         self.is_open = false;
         self.pending_screenshot = false;
         self.note_buffer.clear();
+        self.cursor_pos = 0;
         self.screenshot_dimensions = None;
         self.telemetry_preview = None;
         self.mark_dirty();
@@ -118,20 +123,88 @@ impl BugReporterModalState {
         self.mark_dirty();
     }
 
-    /// Appends a printable ASCII character to the note buffer (clamped to [`BUG_REPORT_MAX_NOTE_LEN`]).
+    /// Inserts a printable ASCII character at [`Self::cursor_pos`] (clamped to
+    /// [`BUG_REPORT_MAX_NOTE_LEN`]).
     pub fn push_char(&mut self, ch: char) {
         if !ch.is_ascii() || ch.is_ascii_control() {
             return;
         }
         if self.note_buffer.len() < BUG_REPORT_MAX_NOTE_LEN {
-            self.note_buffer.push(ch);
+            let pos = self.cursor_pos.min(self.note_buffer.len());
+            self.note_buffer.insert(pos, ch);
+            self.cursor_pos = pos + 1;
             self.mark_dirty();
         }
     }
 
-    /// Removes the last character from the note buffer.
+    /// Removes the character immediately before [`Self::cursor_pos`].
     pub fn backspace(&mut self) {
-        if self.note_buffer.pop().is_some() {
+        let pos = self.cursor_pos.min(self.note_buffer.len());
+        if pos > 0 {
+            self.note_buffer.remove(pos - 1);
+            self.cursor_pos = pos - 1;
+            self.mark_dirty();
+        }
+    }
+
+    /// Removes the character at [`Self::cursor_pos`] (`Delete` key).
+    pub fn delete_forward(&mut self) {
+        let pos = self.cursor_pos.min(self.note_buffer.len());
+        if pos < self.note_buffer.len() {
+            self.note_buffer.remove(pos);
+            self.cursor_pos = pos;
+            self.mark_dirty();
+        }
+    }
+
+    /// Moves [`Self::cursor_pos`] one character left.
+    pub fn move_cursor_left(&mut self) {
+        let pos = self.cursor_pos.min(self.note_buffer.len());
+        if pos > 0 {
+            self.cursor_pos = pos - 1;
+            self.mark_dirty();
+        }
+    }
+
+    /// Moves [`Self::cursor_pos`] one character right.
+    pub fn move_cursor_right(&mut self) {
+        let pos = self.cursor_pos.min(self.note_buffer.len());
+        if pos < self.note_buffer.len() {
+            self.cursor_pos = pos + 1;
+            self.mark_dirty();
+        }
+    }
+
+    /// Moves [`Self::cursor_pos`] to the start of the note (`Home` key).
+    pub fn move_cursor_home(&mut self) {
+        if self.cursor_pos != 0 {
+            self.cursor_pos = 0;
+            self.mark_dirty();
+        }
+    }
+
+    /// Moves [`Self::cursor_pos`] to the end of the note (`End` key).
+    pub fn move_cursor_end(&mut self) {
+        let end = self.note_buffer.len();
+        if self.cursor_pos != end {
+            self.cursor_pos = end;
+            self.mark_dirty();
+        }
+    }
+
+    /// Sets [`Self::cursor_pos`] directly (e.g., from a mouse click), clamping to valid bounds.
+    pub fn set_cursor_pos(&mut self, pos: usize) {
+        let clamped = pos.min(self.note_buffer.len());
+        if self.cursor_pos != clamped {
+            self.cursor_pos = clamped;
+            self.mark_dirty();
+        }
+    }
+
+    /// Selects a specific subsystem category (e.g., from clicking a category pill).
+    pub fn set_category(&mut self, category: BugReportCategory) {
+        if self.category != category {
+            self.category = category;
             self.mark_dirty();
         }
     }
@@ -151,6 +224,7 @@ impl BugReporterModalState {
         self.is_open = false;
         self.pending_screenshot = false;
         self.note_buffer.clear();
+        self.cursor_pos = 0;
         self.screenshot_dimensions = None;
         self.telemetry_preview = None;
         self.session_report_count = self.session_report_count.saturating_add(1);
@@ -217,6 +291,22 @@ mod tests {
 
         state.backspace();
         assert_eq!(state.note_buffer, "Fog sea");
+        assert_eq!(state.cursor_pos, 7);
+
+        // Move cursor to start and insert prefix, then test Delete/Arrow/set_cursor_pos
+        state.move_cursor_home();
+        assert_eq!(state.cursor_pos, 0);
+        state.push_char('!');
+        assert_eq!(state.note_buffer, "!Fog sea");
+        assert_eq!(state.cursor_pos, 1);
+        state.move_cursor_left();
+        state.delete_forward();
+        assert_eq!(state.note_buffer, "Fog sea");
+        state.set_cursor_pos(3);
+        state.push_char('_');
+        assert_eq!(state.note_buffer, "Fog_ sea");
+        state.move_cursor_end();
+        assert_eq!(state.cursor_pos, 8);
 
         state.cycle_category(true);
         assert_eq!(state.category, BugReportCategory::Camera);

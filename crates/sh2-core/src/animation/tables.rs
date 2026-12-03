@@ -145,9 +145,46 @@ impl JamesBasicClips {
 pub struct JamesStageClips;
 
 impl JamesStageClips {
+    /// Canonical universal stage `.anm` overlay containing James's common stage event clips
+    /// (`0x4e21` crouch item pickup at frames `0..=19` and universal 41-bone death collapse
+    /// clips `aid=20007..20028`; `SLUS_202.28` `pjames_stage_anim` @ `0x0034f2a0`,
+    /// `PlayerGetStageAnime` `0x00109f30`).
+    pub const STAGE_COMMON_ANM_REL_PATH: &'static str = "data/chr/jms/jms_stg_town_east.anm";
+
     /// Canonical stage `.anm` overlay containing James's universal 41-bone death collapse
     /// clips (`SLUS_202.28` `pjames_stage_anim` @ `0x0034f2a0`, `aid=20007..20028`).
-    pub const DEATH_COLLAPSE_ANM_REL_PATH: &'static str = "data/chr/jms/jms_stg_town_east.anm";
+    pub const DEATH_COLLAPSE_ANM_REL_PATH: &'static str = Self::STAGE_COMMON_ANM_REL_PATH;
+
+    /// PS2/PC `PlayerEventAnimeSet` (`0x00283950`) animation ID for crouching item pickup
+    /// (`EventExecItem` `SLUS_202.28` `0x001aa260` / `EvSubItemGetAndAnim` `0x001ac470`,
+    /// `aid = 20001`).
+    pub const ITEM_PICKUP_CROUCH_ANIM_ID: u16 = 0x4e21;
+
+    /// PS2/PC `PlayerEventAnimeSet` (`0x00283950`) animation ID for standing item pickup
+    /// (`EventExecItem` `SLUS_202.28` `0x001aa260` / `EvSubItemGetAndAnim` `0x001ac470`,
+    /// `aid = 101`, `JamesBasicClips::IDLE`).
+    pub const ITEM_PICKUP_STAND_ANIM_ID: u16 = 0x0065;
+
+    /// Authentic PS2/PC James crouching item pickup clip (`aid = 20001` / `0x4e21`):
+    /// frames `0..=19` (`len = 20`), speed `1024` (`15.0 fps`), non-looping (`b9 = 4`),
+    /// stored in [`Self::STAGE_COMMON_ANM_REL_PATH`] (`SLUS_202.28` `pjames_stage_anim[0]`
+    /// @ `0x0034f2a0`; retail PC `sh2pc.exe` `0x007afc68`, `0x007b0978`, `0x007b1690`,
+    /// `0x007f4030`, `0x0088a5e0`).
+    pub const ITEM_PICKUP_CROUCH: AnimationClip = AnimationClip::from_ps2_speed(0, 19, 1024, false);
+
+    /// Retail PC (`sh2pc.exe`) `PlayerEventAnimeSuccessFrame` (`b11`) threshold for
+    /// [`Self::ITEM_PICKUP_CROUCH`] (`0x4e21`): frame `9` (`sh2pc.exe` `0x007afc68`,
+    /// `0x007b0978`, `0x007b1690`, `0x007f4030`, `0x0088a5e0`).
+    ///
+    /// **Prototype vs. Retail PC Drift:** `SLUS_202.28` (`0x0034f2a0`) used `b11 = 10`
+    /// ([`Self::ITEM_PICKUP_CROUCH_SUCCESS_FRAME_PROTO`]); retail PC `sh2pc.exe` tightened
+    /// the crouch-pause frame to `9`.
+    pub const ITEM_PICKUP_CROUCH_SUCCESS_FRAME_PC: u32 = 9;
+
+    /// PS2 Jul 13, 2001 prototype (`SLUS_202.28` `pjames_stage_anim[0]` @ `0x0034f2a0`)
+    /// `PlayerEventAnimeSuccessFrame` (`b11`) threshold for [`Self::ITEM_PICKUP_CROUCH`]:
+    /// frame `10`.
+    pub const ITEM_PICKUP_CROUCH_SUCCESS_FRAME_PROTO: u32 = 10;
 
     /// Authentic PS2/PC James death collapse clip (`SLUS_202.28` `pjames_stage_anim[4]`
     /// @ `0x0034f2d0`, `aid=20010`, `start=1104..=1133` -> frames `80..=109` in

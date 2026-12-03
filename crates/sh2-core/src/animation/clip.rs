@@ -74,6 +74,25 @@ pub enum AnimationStateKind {
     Fall,
     /// Head-on sprint recoil against a wall (`Clips 128..130`, `lower_wall_f_3d` `0x0011a170`).
     WallF,
+    /// Scripted stage event action (`PlayerEventAnimeSet` `0x00283950`, e.g. `0x4e21` crouch item pickup).
+    EventAction,
+}
+
+/// Active scripted player event animation override (`PlayerEventAnimeSet` `SLUS_202.28`
+/// `0x00283950`, `shCharacterAnimePause` / `shCharacterAnimeRestart` in `EventExecItem`
+/// `0x001aa260` and `EvSubItemGetAndAnim` `0x001ac470`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PlayerEventAnimState {
+    /// No event animation override active; normal locomotion / combat animation drives James.
+    #[default]
+    None,
+    /// Playing a scripted event animation (`0x4e21` crouch pickup or `0x0065` stand pickup).
+    Playing {
+        /// PS2/PC `PlayerEventAnimeSet` animation ID (`0x4e21` = crouch pickup, `0x0065` = stand).
+        anim_id: u16,
+        /// `true` while frozen by `shCharacterAnimePause` (`EventExecItem` case `4` -> `1`/`2`).
+        paused: bool,
+    },
 }
 
 /// Tuple representing an animation cursor: `(frame_0, frame_1, alpha)`.

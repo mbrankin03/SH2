@@ -415,6 +415,14 @@ pub(crate) fn run_active_gameplay(
     //    `effects.load_room` sync reload (`SH2-183`).
     sync_outdoor_streaming(sim, outdoor_streamer, input.prefer_sh2ee, effects);
 
+    // While gameplay controls are locked by a stage event message (outside an active
+    // `PlayerEventMove`), transition locomotion to `Stand`/`Idle` and keep `sim.animation`
+    // advancing so James never freezes mid-stride (`SLUS_202.28` `PlayableMain` `0x0020b3c0`,
+    // `SH2-233`).
+    if *player_locked && !sim.event_move.is_active() {
+        sim.tick_locked_event_idle(dt_sec);
+    }
+
     effects.allow_gameplay_sim = !*player_locked;
     GameplayStepOutcome::Continue
 }

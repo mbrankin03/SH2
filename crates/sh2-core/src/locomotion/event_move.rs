@@ -223,6 +223,16 @@ impl PlayerEventMoveController {
         self.target_pos
     }
 
+    /// Returns `true` when `PlayerEventMove` is active, has reached `EventMoveState::Stand`
+    /// (`DAT_003c7f5a == 0`), and has decelerated to zero speed (`speed_mps <= 0.0`), awaiting
+    /// only the `Walk -> Stand` crossfade completion (`l_anime_flg_on(2) == 0` in `SLUS_202.28`
+    /// `PlayerEventMoveIsEnd` `0x00283ed0`).
+    #[inline]
+    #[must_use]
+    pub fn is_stopped_in_stand(&self) -> bool {
+        self.active && self.state == EventMoveState::Stand && self.speed_mps <= 0.0
+    }
+
     /// Advances `PlayerEventMove` by `dt` seconds, smoothly rotating `*current_yaw` toward
     /// `target_pos` via `close_to_angle_target` and returning a [`LocomotionOutput`] suitable for
     /// collision resolution and `LocomotionAnimationSync`.
@@ -233,6 +243,22 @@ impl PlayerEventMoveController {
         in_water: bool,
         floor_normal: Vec3,
         dt: f32,
+    ) -> LocomotionOutput {
+        self.step_with_anim_ready(current_pos, current_yaw, in_water, floor_normal, dt, true)
+    }
+
+    /// Advances `PlayerEventMove` by `dt` seconds with explicit `anim_blend_finished` gating for
+    /// `PlayerEventMoveIsEnd` (`SLUS_202.28` `0x00283ed0`, `Chacter/m3_play_event.c:311-315`):
+    /// only invokes `PlayerEventMoveCancel` (`0x00283f50`) once `state == Stand`, `speed_mps <= 0`,
+    /// and the outgoing `Walk -> Stand` animation crossfade has finished (`l_anime_flg_on(2) == 0`).
+    pub fn step_with_anim_ready(
+        &mut self,
+        current_pos: Vec3,
+        current_yaw: &mut f32,
+        in_water: bool,
+        floor_normal: Vec3,
+        dt: f32,
+        anim_blend_finished: bool,
     ) -> LocomotionOutput {
         if !self.active || dt <= 0.0 {
             return LocomotionOutput {
@@ -354,9 +380,10 @@ impl PlayerEventMoveController {
             self.footstep_phase = 0.0;
         }
 
-        // `PlayerEventMoveIsEnd` (`0x00283ed0` / `0x0053b6d0`): once in `Stand` and speed reaches
-        // zero, invoke `PlayerEventMoveCancel` (`0x00283f50` / `0x0053b4a0`).
-        if self.state == EventMoveState::Stand && self.speed_mps <= 0.0 {
+        // `PlayerEventMoveIsEnd` (`0x00283ed0` / `0x0053b6d0`): once in `Stand`, speed reaches
+        // zero, and the `Walk -> Stand` animation crossfade finishes (`l_anime_flg_on(2) == 0`),
+        // invoke `PlayerEventMoveCancel` (`0x00283f50` / `0x0053b4a0`).
+        if self.state == EventMoveState::Stand && self.speed_mps <= 0.0 && anim_blend_finished {
             self.cancel();
         }
 

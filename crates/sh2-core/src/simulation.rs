@@ -357,12 +357,13 @@ impl SimulationCore {
             return true;
         }
         let dt = dt_sec.max(0.0);
-        let out = self.event_move.step(
+        let out = self.event_move.step_with_anim_ready(
             self.scenario.player_position,
             &mut self.scenario.player_yaw,
             false,
             Vec3::new(0.0, -1.0, 0.0),
             dt,
+            false,
         );
 
         let desired_pos = self.scenario.player_position + out.delta_position;
@@ -428,7 +429,50 @@ impl SimulationCore {
             self.step_modern_camera_after_ps2_rail(&out);
         }
 
-        self.event_move.is_end()
+        // `SLUS_202.28` `PlayerEventMoveIsEnd` (`0x00283ed0`, `Chacter/m3_play_event.c:311-315`):
+        // only complete `PlayerEventMove` once `state == Stand`, speed reaches zero, AND the
+        // `Walk -> Idle` crossfade has finished (`l_anime_flg_on(2) == 0`), preventing James from
+        // freezing mid-stride when the event program advances into a locked message beat (`SH2-233`).
+        let anim_at_idle_rest = self.animation_locked
+            || (self.animation.state() == AnimationStateKind::Idle
+                && !self.animation.is_transitioning());
+        if self.event_move.is_stopped_in_stand() && anim_at_idle_rest {
+            self.event_move.cancel();
+        }
+
+        !self.event_move.is_active()
+    }
+
+    /// Halts player locomotion to `Stand` and keeps James's `Idle` animation (and any outgoing
+    /// `Walk/Run -> Idle` crossfade) advancing while gameplay input is locked during a stage event
+    /// message (`SLUS_202.28` `PlayableMain` `0x0020b3c0` / `sh2pc.exe` `0x00538920`, `SH2-233`).
+    pub fn tick_locked_event_idle(&mut self, dt_sec: f32) {
+        self.locomotion.speed_mps = 0.0;
+        self.locomotion.state = LocomotionState::Stand;
+        self.locomotion.direction_offset = 0.0;
+        self.last_locomotion = LocomotionOutput {
+            delta_position: Vec3::ZERO,
+            turn_speed_rad_per_sec: 0.0,
+            state: LocomotionState::Stand,
+            linear_speed: 0.0,
+            footstep_triggered: false,
+            footstep_volume: 0.5,
+        };
+        self.prev_player_position = self.scenario.player_position;
+        self.prev_player_yaw = self.scenario.player_yaw;
+        if !self.animation_locked && self.animation.state() != AnimationStateKind::Idle {
+            self.animation.transition_to_with_mode(
+                AnimationStateKind::Idle,
+                self.locomotion_clips.idle,
+                crate::animation::BlendMode::PoseCrossfade {
+                    duration_secs: crate::animation::MODE4_POSE_BLEND_DURATION_SECS,
+                },
+            );
+        }
+        let dt = dt_sec.max(0.0);
+        if dt > 0.0 {
+            self.animation.update(Duration::from_secs_f32(dt));
+        }
     }
 
     /// Advance real delta time and consume all ready 60 Hz simulation ticks.

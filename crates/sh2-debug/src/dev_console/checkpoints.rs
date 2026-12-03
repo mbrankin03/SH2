@@ -301,7 +301,7 @@ pub const PLAYTEST_CHECKPOINTS: &[CheckpointPreset] = &[
     },
     CheckpointPreset {
         id: "toluca-lake",
-        label: "18. Toluca Lake Rowboat (qt01)",
+        label: "18. Toluca Lake Rowboat (cd01)",
         chapter: "Act 2",
         stage_id: 38,
         room_override: None,

@@ -182,7 +182,8 @@ pub const CC_OUTDOOR_BLOCKS: &[(i16, i16, u16)] = &[
     (-12, 5, 72),
 ];
 
-/// Silent Hill Town Dark (`cd`, `Stage 29`) outdoor `(gx, gz, block_no)` table (`SLUS_202.28` `0x002ba060`).
+/// Toluca Lake & Hotel Pier (`cd`, `Stage 38`, `glb_crd = 4`) outdoor `(gx, gz, block_no)` table
+/// (`SLUS_202.28` `0x002ba060`).
 pub const CD_OUTDOOR_BLOCKS: &[(i16, i16, u16)] = &[
     (0, -1, 4),
     (-1, 0, 2),
@@ -192,7 +193,7 @@ pub const CD_OUTDOOR_BLOCKS: &[(i16, i16, u16)] = &[
     (-3, -4, 11),
 ];
 
-/// Toluca Lake (`qt`, `Stage 38`) outdoor `(gx, gz, block_no)` table.
+/// Legacy Toluca Lake boat tile (`qt`, `FilesBgStageList[15]` `0x00340180`, cutscene/preview only).
 pub const QT_OUTDOOR_BLOCKS: &[(i16, i16, u16)] = &[(0, 0, 1)];
 
 /// Outdoor area identifier corresponding to PS2 `BgIsOut` (`0x001b0cd0`) areas.

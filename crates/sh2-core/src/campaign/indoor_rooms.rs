@@ -20,14 +20,20 @@ use super::room_name::stage_glb_crd;
 use super::stage_loader::room_area_dir;
 
 /// Maps an indoor `Stage_Data::glb_crd` (`+0x24`, `5..=16`) to its canonical `data/` area
-/// directory (`SLUS_202.28` `Event/stg_name.c` `RoomName` `0x001af0f0` / `BlockNumber` `0x001b09f0`).
+/// directory matching `SLUS_202.28` `FilesBgStageList` (`0x003401e0`) and `Event/stg_name.c`
+/// `RoomName` (`0x001af0f0`) / `BlockNumber` (`0x001b09f0`):
+/// - `5` -> `FilesBgStage_ob` (`bg/ob`)
+/// - `6` -> `FilesBgStage_er` (`bg/er`, `RoomNameExtra` `0x001af2b0`: `er01/er05/er09/er13`)
+/// - `7..=14` -> `bw`, `th`, `ap`, `hp`, `ps`, `rr`, `ru`, `qp`
+/// - `15` -> `FilesBgStage_qt` (`0x00340180`, `bg/qt`, `sh2pc.exe` `0x0064f2f0`)
+/// - `16` -> `bg2/ma` (*Born from a Wish* Baldwin Mansion)
 ///
-/// Returns `None` for outdoor areas (`1..=4`) or `glb_crd = 6` (`RoomNameExtra`, which spans
-/// `er` and `ob` and therefore defers to `stage_room_descriptor`).
+/// Returns `None` for outdoor areas (`1..=4`) or out-of-range values.
 #[must_use]
 pub const fn indoor_area_dir_from_glb_crd(glb_crd: i32) -> Option<&'static str> {
     match glb_crd {
         5 => Some("bg/ob"),
+        6 => Some("bg/er"),
         7 => Some("bg/bw"),
         8 => Some("bg/th"),
         9 => Some("bg/ap"),
@@ -36,7 +42,7 @@ pub const fn indoor_area_dir_from_glb_crd(glb_crd: i32) -> Option<&'static str> 
         12 => Some("bg/rr"),
         13 => Some("bg/ru"),
         14 => Some("bg/qp"),
-        15 => Some("bg/mr"),
+        15 => Some("bg/qt"),
         16 => Some("bg2/ma"),
         _ => None,
     }
@@ -116,8 +122,8 @@ fn load_area_footprints(area_dir: &str) -> Vec<IndoorRoomFootprint> {
 /// `stage_id` (`1..=58`).
 ///
 /// Returns `None` for outdoor stages (`OutdoorArea::from_stage_id(stage_id).is_some()`),
-/// stages without `.cld` floor files (e.g. Stage 38 `qt01` Toluca Lake Boat), or when retail
-/// assets are unavailable.
+/// stages without `.cld` floor files (e.g. Stage 52 `qp05` Dog Ending cutscene room), or when
+/// retail assets are unavailable.
 #[must_use]
 pub fn resolve_indoor_room_id(stage_id: u16, pos: [f32; 3]) -> Option<String> {
     let glb_crd = stage_glb_crd(stage_id);

@@ -125,8 +125,8 @@ fn audit_all_58_stages_retail_move_transitions() {
                 no_cam_record += 1;
             }
 
-            // Stage 38 (`qt01`, Toluca Lake Boat) is open water and has no `.cld` floor file.
-            if target_stage == 38 {
+            // Stage 52 (`qp05`, Dog Ending cutscene room) has no `.cld` file on the retail disc.
+            if target_stage == 52 {
                 continue;
             }
 
@@ -253,7 +253,8 @@ fn test_sh2_232_stage5_cb46_gate_to_stage13_courtyard_to_stage6_woodside_1f() {
         s13_spawn
     );
 
-    // 5. Verify Stage 13 pool courtyard (Old Man Coin / Baby Carriage area) also resolves inside `cb`.
+    // 5. Verify Stage 13 pool courtyard (`ACT1_APART_OUT_MODEL_LIST[0]` `bab.mdl` Baby Carriage
+    //    at `sh2pc.exe` `0x008de8d8`: `[87000.0, 591.0353, -71274.836]`) resolves inside `cb`.
     assert_eq!(
         resolve_room_id_for_stage_pos(13, [87_000.0, 0.0, -71_274.0]).as_deref(),
         Some("cb67")

@@ -461,17 +461,16 @@ mod tests {
                     "Outdoor Stage {stage_id} (glb_crd={glb_crd}) default_room_id={} has wrong area dir",
                     desc.default_room_id
                 );
-            } else if let Some(expected_dir) = indoor_area_dir_from_glb_crd(glb_crd) {
+            } else {
+                let expected_dir = indoor_area_dir_from_glb_crd(glb_crd).unwrap_or_else(|| {
+                    panic!(
+                        "Indoor Stage {stage_id} has unmapped glb_crd={glb_crd} in FilesBgStageList"
+                    )
+                });
                 assert_eq!(
                     actual_dir, expected_dir,
                     "Indoor Stage {stage_id} (glb_crd={glb_crd}) default_room_id={} has wrong area dir",
                     desc.default_room_id
-                );
-            } else {
-                // `glb_crd = 6` (`RoomNameExtra`) spans `er` (restroom) and `ob` (observation deck).
-                assert!(
-                    actual_dir == "bg/er" || actual_dir == "bg/ob",
-                    "Extra Stage {stage_id} (glb_crd={glb_crd}) unexpected area dir {actual_dir}"
                 );
             }
         }

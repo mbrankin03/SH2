@@ -662,65 +662,63 @@ impl CampaignOrchestrator {
             CampaignPhase::DoorTransition {
                 fade_out_complete, ..
             } => {
-                if !*fade_out_complete {
-                    if !self.fade.is_fully_black() {
-                        effects.fade_alpha = self.fade.black_alpha();
-                        return;
-                    }
+                if !*fade_out_complete && self.fade.is_fully_black() {
                     *fade_out_complete = true;
                 }
-                if let CampaignPhase::DoorTransition {
-                    command,
-                    resolved_room,
-                    connect_step,
-                    fade_out_complete,
-                    assets_ready,
-                    loading_screen_active,
-                } = std::mem::replace(&mut self.phase, CampaignPhase::ActiveGameplay)
-                {
-                    let target_stage = if command.dest_stage != 0 {
-                        command.dest_stage as u16
-                    } else {
-                        sim.scenario.current_stage
-                    };
-                    let is_inter_stage =
-                        command.dest_stage != 0 && target_stage != sim.scenario.current_stage;
-                    let req = ConnectRequest {
-                        target_stage,
-                        room_override: Some(&resolved_room),
-                        spawn_pos: command.dest_pos,
-                        spawn_yaw: command.dest_rot_y,
-                        is_connected_stage: command.is_connected_stage,
-                        show_loading_screen: is_inter_stage,
-                        door_command: Some(command),
-                        prefer_sh2ee: input.prefer_sh2ee,
-                    };
-                    let outcome = step_connect_pipeline(
-                        sim,
-                        &mut self.event_engine,
-                        &mut self.horror_triggers,
-                        &mut self.stage_audio,
-                        &mut self.rng,
-                        &mut self.fade,
-                        &mut self.active_manifest,
-                        &self.triggered_demos,
-                        self.delayed_fade_in_fix,
+                if *fade_out_complete {
+                    if let CampaignPhase::DoorTransition {
+                        command,
+                        resolved_room,
                         connect_step,
+                        fade_out_complete,
                         assets_ready,
                         loading_screen_active,
-                        &req,
-                        effects,
-                    );
-                    self.finish_connect_outcome(outcome, effects, |next_step, ls_active| {
-                        CampaignPhase::DoorTransition {
-                            command,
-                            resolved_room,
-                            connect_step: next_step,
-                            fade_out_complete,
+                    } = std::mem::replace(&mut self.phase, CampaignPhase::ActiveGameplay)
+                    {
+                        let target_stage = if command.dest_stage != 0 {
+                            command.dest_stage as u16
+                        } else {
+                            sim.scenario.current_stage
+                        };
+                        let is_inter_stage =
+                            command.dest_stage != 0 && target_stage != sim.scenario.current_stage;
+                        let req = ConnectRequest {
+                            target_stage,
+                            room_override: Some(&resolved_room),
+                            spawn_pos: command.dest_pos,
+                            spawn_yaw: command.dest_rot_y,
+                            is_connected_stage: command.is_connected_stage,
+                            show_loading_screen: is_inter_stage,
+                            door_command: Some(command),
+                            prefer_sh2ee: input.prefer_sh2ee,
+                        };
+                        let outcome = step_connect_pipeline(
+                            sim,
+                            &mut self.event_engine,
+                            &mut self.horror_triggers,
+                            &mut self.stage_audio,
+                            &mut self.rng,
+                            &mut self.fade,
+                            &mut self.active_manifest,
+                            &self.triggered_demos,
+                            self.delayed_fade_in_fix,
+                            connect_step,
                             assets_ready,
-                            loading_screen_active: ls_active,
-                        }
-                    });
+                            loading_screen_active,
+                            &req,
+                            effects,
+                        );
+                        self.finish_connect_outcome(outcome, effects, |next_step, ls_active| {
+                            CampaignPhase::DoorTransition {
+                                command,
+                                resolved_room,
+                                connect_step: next_step,
+                                fade_out_complete,
+                                assets_ready,
+                                loading_screen_active: ls_active,
+                            }
+                        });
+                    }
                 }
             }
         }
@@ -752,10 +750,34 @@ impl CampaignOrchestrator {
             ));
         }
 
-        if matches!(
-            self.phase,
-            CampaignPhase::ActiveGameplay | CampaignPhase::OverlayMenu(_)
-        ) {
+        // Keep stage-resident NPCs (`EvRoomInit` `CharaSet` `0x0048f810`), `Model_List` props
+        // (`ConnectCharaWorkAdminOut` `0x001cafe0`), and uncollected room pickups resident across
+        // in-stage `DramaDemo`, `FmvPlayback`, `OverlayMenu`, `GameOverFadeOut`, and same-stage
+        // `DoorTransition` / `RoomLoading` (`SLUS_202.28` `PlayableMain` `0x0020b3c0`). Evicting
+        // them on cutscene/menu entry forced a 1–2 s synchronous main-thread disk reload of 4K PBR
+        // models right on the final cutscene frame (`SH2-233`).
+        let keep_stage_assets_resident = match self.phase {
+            CampaignPhase::ActiveGameplay
+            | CampaignPhase::OverlayMenu(_)
+            | CampaignPhase::DramaDemo { .. }
+            | CampaignPhase::FmvPlayback { .. }
+            | CampaignPhase::GameOverFadeOut => true,
+            CampaignPhase::DoorTransition { ref command, .. } => {
+                command.dest_stage == 0
+                    || u16::from(command.dest_stage) == sim.scenario.current_stage
+            }
+            CampaignPhase::RoomLoading { ref target, .. } => {
+                target.stage_id == sim.scenario.current_stage
+                    && self
+                        .active_manifest
+                        .as_ref()
+                        .is_some_and(|m| m.stage_id == target.stage_id)
+            }
+            CampaignPhase::Prologue { .. }
+            | CampaignPhase::GameOver
+            | CampaignPhase::EndingCredits { .. } => false,
+        };
+        if keep_stage_assets_resident {
             evaluate_stage_room_npcs_into(
                 sim.scenario.current_stage,
                 &sim.scenario.flags,
@@ -766,6 +788,18 @@ impl CampaignOrchestrator {
                 &sim.scenario.flags,
                 &mut effects.active_stage_props,
             );
+            if let Some(ref manifest) = self.active_manifest {
+                if manifest.stage_id == sim.scenario.current_stage {
+                    resolve_active_room_pickups_into(
+                        &manifest.room_pickups,
+                        &sim.scenario.flags,
+                        sim.scenario.action_difficulty,
+                        manifest.is_outdoor,
+                        sim.scenario.player_position.to_array(),
+                        &mut effects.active_room_pickups,
+                    );
+                }
+            }
         }
 
         effects.fade_alpha = self.fade.black_alpha();
@@ -778,16 +812,6 @@ impl CampaignOrchestrator {
         dt_sec: f32,
         effects: &mut CampaignEffects,
     ) {
-        if let Some(ref manifest) = self.active_manifest {
-            resolve_active_room_pickups_into(
-                &manifest.room_pickups,
-                &sim.scenario.flags,
-                sim.scenario.action_difficulty,
-                manifest.is_outdoor,
-                sim.scenario.player_position.to_array(),
-                &mut effects.active_room_pickups,
-            );
-        }
         let outcome = run_active_gameplay(
             sim,
             &mut self.event_engine,

@@ -160,6 +160,13 @@ impl CharacterAnimationController {
         }
     }
 
+    /// Whether a pose/gait crossfade transition is currently active (`SLUS_202.28`
+    /// `l_anime_flg_on(2)` checked by `PlayerEventMoveIsEnd` at `0x00283ed0`).
+    #[inline]
+    pub fn is_transitioning(&self) -> bool {
+        self.previous_state.is_some()
+    }
+
     /// Whether the active crossfade is currently using PS2 Mode 10 gait phase synchronization.
     #[inline]
     pub fn is_gait_phase_synced_blend(&self) -> bool {

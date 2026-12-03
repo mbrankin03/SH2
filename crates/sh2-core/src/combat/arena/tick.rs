@@ -1,0 +1,370 @@
+use super::*;
+
+impl CombatArena {
+    /// Execute simulation tick (60 Hz) routing all enemies through [`AiSubsystem`].
+    pub fn tick(&mut self, ready_held: bool, action_pressed: bool, action_held: bool, dt: f32) {
+        self.tick_with_collision(ready_held, action_pressed, action_held, None, dt);
+    }
+
+    /// Execute simulation tick (60 Hz) with optional `.cld` [`crate::collision::CollisionWorld`]
+    /// floor probing for Mandarin grating checks.
+    pub fn tick_with_collision(
+        &mut self,
+        ready_held: bool,
+        action_pressed: bool,
+        action_held: bool,
+        collision: Option<&crate::collision::CollisionWorld>,
+        dt: f32,
+    ) {
+        self.tick_with_collision_input(
+            crate::combat::CombatInputSnapshot {
+                ready_held,
+                action_pressed,
+                action_held,
+                ..Default::default()
+            },
+            collision,
+            dt,
+        );
+    }
+
+    /// Execute simulation tick (60 Hz) with full [`crate::combat::CombatInputSnapshot`]
+    /// (PS2 pressure, `R2` analog trigger, native split bindings, running override) and optional
+    /// `.cld` collision probing (`SH2-83`).
+    pub fn tick_with_collision_input(
+        &mut self,
+        mut input: crate::combat::CombatInputSnapshot,
+        collision: Option<&crate::collision::CollisionWorld>,
+        dt: f32,
+    ) {
+        tick_debug_segments(&mut self.debug_hit_segments, dt);
+        input.has_downed_enemy_nearby = self.has_downed_enemy_at_feet_with_collision(collision);
+        input.difficulty = self.ai.difficulty.as_index() as u8;
+        self.player.handle_combat_inputs_ex(input, dt);
+        self.step_runtime_auto_aim(collision, None, dt);
+
+        self.step_active_attack_hits(None, collision);
+
+        let is_in_grapple = self.grapple_session.is_some() || self.player.mode == CombatMode::Held;
+        self.ai.update_filtered_with_collision(
+            self.player_position,
+            self.player_yaw,
+            self.flashlight_on,
+            input.is_running,
+            self.radio_enabled,
+            None,
+            collision,
+            dt,
+        );
+
+        for idx in 0..self.ai.enemies.len() {
+            if !is_in_grapple {
+                self.check_enemy_grapple_initiation(idx);
+            }
+            self.step_enemy_attack_dispatch(idx);
+        }
+
+        self.process_grapple_lifecycle(dt);
+        self.resolve_character_separations();
+    }
+
+    /// Execute simulation tick isolating updates to only one active enemy index.
+    pub fn tick_isolated(
+        &mut self,
+        ready_held: bool,
+        action_pressed: bool,
+        action_held: bool,
+        dt: f32,
+        active_enemy_idx: usize,
+    ) {
+        self.tick_isolated_input(
+            crate::combat::CombatInputSnapshot {
+                ready_held,
+                action_pressed,
+                action_held,
+                ..Default::default()
+            },
+            dt,
+            active_enemy_idx,
+        );
+    }
+
+    /// Execute isolated-enemy simulation tick with full [`crate::combat::CombatInputSnapshot`] (`SH2-83`).
+    pub fn tick_isolated_input(
+        &mut self,
+        mut input: crate::combat::CombatInputSnapshot,
+        dt: f32,
+        active_enemy_idx: usize,
+    ) {
+        tick_debug_segments(&mut self.debug_hit_segments, dt);
+        if self.ai.enemies.is_empty() {
+            return;
+        }
+        let isolated_idx = active_enemy_idx % self.ai.enemies.len();
+
+        input.has_downed_enemy_nearby = {
+            let e = &self.ai.enemies[isolated_idx];
+            e.is_downed()
+                && !e.is_dead()
+                && (e.position() - self.player_position).length() <= STOMP_TARGET_MAX_DIST_MM
+        };
+        input.difficulty = self.ai.difficulty.as_index() as u8;
+
+        self.player.handle_combat_inputs_ex(input, dt);
+        self.step_runtime_auto_aim(None, Some(isolated_idx), dt);
+
+        self.step_active_attack_hits(Some(isolated_idx), None);
+
+        let is_in_grapple = self.grapple_session.is_some() || self.player.mode == CombatMode::Held;
+        self.ai.update_filtered(
+            self.player_position,
+            self.player_yaw,
+            self.flashlight_on,
+            input.is_running,
+            self.radio_enabled,
+            Some(isolated_idx),
+            dt,
+        );
+
+        if !is_in_grapple {
+            self.check_enemy_grapple_initiation(isolated_idx);
+        }
+        self.step_enemy_attack_dispatch(isolated_idx);
+
+        self.process_grapple_lifecycle(dt);
+        self.resolve_single_enemy_player_separation(isolated_idx);
+    }
+
+    /// Dispatch an active enemy attack against James via `shBattleAttackByEnemy{Slash,Strike,Fog,Hug,Needle,Shot}`
+    /// (`SLUS_202.28` `0x00122310..0x00122eb0`).
+    fn step_enemy_attack_dispatch(&mut self, enemy_idx: usize) {
+        if self.player.god_mode
+            || self.player.mode == CombatMode::Held
+            || self.player.mode == CombatMode::Dying
+            || self.player.mode == CombatMode::Dead
+            || self.player.invulnerability_timer > 0.0
+        {
+            return;
+        }
+
+        let Some(atk_id) = self.ai.enemies[enemy_idx].active_attack_id() else {
+            return;
+        };
+        let Some(atk) = get_attack_spec(atk_id as usize) else {
+            return;
+        };
+
+        let is_outdoor = self.ai.is_outdoor;
+        let difficulty = self.ai.difficulty.as_index() as u8;
+        let guard_input = EnemyAttackGuardInput {
+            guard_triggered: self.player.last_guard_triggered,
+            guard_held: self.player.last_guard_held,
+            player_can_guard: self.player.can_guard(),
+        };
+        let rng_bits = self.rng.next_u32();
+        let enemy = &mut self.ai.enemies[enemy_idx];
+        let species = enemy.species();
+        let e_pos = enemy.position();
+        let e_yaw = enemy.yaw();
+        let anim_frame = (enemy.anim().clip_time() * enemy.anim().current_clip().fps) as u8;
+
+        let e_origin = e_pos + Vec3::new(0.0, -900.0, 0.0);
+        let e_fwd = Vec3::new(e_yaw.sin(), 0.0, e_yaw.cos());
+        if atk.kind == 4 {
+            // `shBattleAttackByEnemyFog` (`SLUS_202.28` `0x00122950`): 5-ray expanding acid cone
+            // (`3.6 * 500 = 1800 mm` outdoor, `1.8 * 500 = 900 mm` indoor).
+            let max_fog_range = if is_outdoor { 1800.0 } else { 900.0 };
+            let live_range =
+                crate::combat::enemy_attack::enemy_fog_range_at_frame(atk, anim_frame, is_outdoor);
+            let fog_range = if live_range > 0.0 {
+                live_range
+            } else {
+                max_fog_range
+            };
+            for ray_dir in generate_hyper_spray_rays(e_fwd) {
+                push_debug_segment(
+                    &mut self.debug_hit_segments,
+                    e_origin,
+                    e_origin + ray_dir * fog_range,
+                    CombatDebugSegmentKind::EnemyAttack,
+                );
+            }
+        } else {
+            push_debug_segment(
+                &mut self.debug_hit_segments,
+                e_origin,
+                e_origin + e_fwd * atk.max_range,
+                CombatDebugSegmentKind::EnemyAttack,
+            );
+        }
+
+        let outcome = dispatch_enemy_attack_ex(
+            species,
+            atk,
+            &mut enemy.attack_work,
+            anim_frame,
+            e_pos,
+            e_yaw,
+            self.player_position,
+            self.player_yaw,
+            &mut self.player.guard_state,
+            guard_input,
+            difficulty,
+            is_outdoor,
+            rng_bits,
+        );
+
+        if let Some(sfx) = outcome.sfx_id {
+            self.pending_enemy_sfx = Some(sfx);
+        }
+
+        if outcome.hit_player {
+            if outcome.is_hug {
+                self.check_enemy_grapple_initiation(enemy_idx);
+            } else if outcome.instant_kill {
+                self.player.apply_instant_kill();
+            } else if outcome.guarded {
+                self.player.apply_guard_chip_damage(outcome.damage_ap);
+            } else if outcome.damage_ap > 0.0 {
+                self.player.apply_damage(outcome.damage_ap, outcome.is_fog);
+            }
+        }
+    }
+
+    fn resolve_single_enemy_player_separation(&mut self, idx: usize) {
+        if self.player.mode == CombatMode::Held {
+            return;
+        }
+        let enemy = &mut self.ai.enemies[idx];
+        if enemy.is_dead()
+            || enemy.is_downed()
+            || matches!(
+                enemy.controller,
+                ActiveEnemy::LyingFigure(ref e) if e.state == ScuState::WaitCar
+            )
+        {
+            return;
+        }
+        if matches!(
+            enemy.species(),
+            EnemySpecies::Creeper
+                | EnemySpecies::FleshLips
+                | EnemySpecies::Mandarin
+                | EnemySpecies::MaryBoss
+                | EnemySpecies::RoomInsect
+        ) {
+            return;
+        }
+
+        let e_pos = enemy.position();
+        let dx = self.player_position.x - e_pos.x;
+        let dz = self.player_position.z - e_pos.z;
+        let dist_sq = dx * dx + dz * dz;
+
+        // Authentic `enSetSize` (`0x001426e0`) body radius + James collision radius (200mm)
+        let enemy_col_radius = enemy.size().radius;
+        let min_dist = self.ai.player_radius_mm + enemy_col_radius;
+
+        if dist_sq < min_dist * min_dist {
+            let dist = dist_sq.sqrt();
+            let (nx, nz) = if dist > 1e-4 {
+                (dx / dist, dz / dist)
+            } else {
+                (1.0, 0.0)
+            };
+            let penetration = min_dist - dist;
+            let (push_player, push_enemy) = match enemy.species() {
+                EnemySpecies::PyramidHead
+                | EnemySpecies::TwinPyramidHead
+                | EnemySpecies::AbstractDaddy => (penetration, 0.0),
+                _ => (penetration * 0.6, penetration * 0.4),
+            };
+
+            self.player_position.x += nx * push_player;
+            self.player_position.z += nz * push_player;
+            enemy.set_position(Vec3::new(
+                e_pos.x - nx * push_enemy,
+                e_pos.y,
+                e_pos.z - nz * push_enemy,
+            ));
+        }
+    }
+
+    /// Resolve mutual character-to-enemy and enemy-to-enemy cylinder collision separations
+    /// using authentic `enSetSize` (`0x001426e0`) radii.
+    pub fn resolve_character_separations(&mut self) {
+        for idx in 0..self.ai.enemies.len() {
+            self.resolve_single_enemy_player_separation(idx);
+        }
+
+        let enemy_count = self.ai.enemies.len();
+        for i in 0..enemy_count {
+            if self.ai.enemies[i].is_dead()
+                || self.ai.enemies[i].is_downed()
+                || matches!(
+                    self.ai.enemies[i].controller,
+                    ActiveEnemy::LyingFigure(ref e) if e.state == ScuState::WaitCar
+                )
+                || matches!(
+                    self.ai.enemies[i].species(),
+                    EnemySpecies::Creeper
+                        | EnemySpecies::FleshLips
+                        | EnemySpecies::Mandarin
+                        | EnemySpecies::MaryBoss
+                        | EnemySpecies::RoomInsect
+                )
+            {
+                continue;
+            }
+
+            for j in (i + 1)..enemy_count {
+                if self.ai.enemies[j].is_dead()
+                    || self.ai.enemies[j].is_downed()
+                    || matches!(
+                        self.ai.enemies[j].controller,
+                        ActiveEnemy::LyingFigure(ref e) if e.state == ScuState::WaitCar
+                    )
+                    || matches!(
+                        self.ai.enemies[j].species(),
+                        EnemySpecies::Creeper
+                            | EnemySpecies::FleshLips
+                            | EnemySpecies::Mandarin
+                            | EnemySpecies::MaryBoss
+                            | EnemySpecies::RoomInsect
+                    )
+                {
+                    continue;
+                }
+
+                let pi = self.ai.enemies[i].position();
+                let pj = self.ai.enemies[j].position();
+                let dx = pi.x - pj.x;
+                let dz = pi.z - pj.z;
+                let dist_sq = dx * dx + dz * dz;
+
+                let min_dist = self.ai.enemies[i].size().radius + self.ai.enemies[j].size().radius;
+
+                if dist_sq < min_dist * min_dist {
+                    let dist = dist_sq.sqrt();
+                    let (nx, nz) = if dist > 1e-4 {
+                        (dx / dist, dz / dist)
+                    } else {
+                        (1.0, 0.0)
+                    };
+                    let half_pen = (min_dist - dist) * 0.5;
+
+                    self.ai.enemies[i].set_position(Vec3::new(
+                        pi.x + nx * half_pen,
+                        pi.y,
+                        pi.z + nz * half_pen,
+                    ));
+                    self.ai.enemies[j].set_position(Vec3::new(
+                        pj.x - nx * half_pen,
+                        pj.y,
+                        pj.z - nz * half_pen,
+                    ));
+                }
+            }
+        }
+    }
+}

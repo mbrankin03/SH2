@@ -26,13 +26,14 @@ use sh2_renderer::{GpuMap, RenderContext, RendererConfig};
 
 fn find_retail_root() -> Option<PathBuf> {
     let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    let candidates = [
-        manifest_dir
-            .join("../../Silent-Hill-2-Restless-Dreams_Win_EN_Full-Rip/Silent Hill 2"),
-        PathBuf::from(
-            "/home/matthewb/Documents/SH2-Port/Silent-Hill-2-Restless-Dreams_Win_EN_Full-Rip/Silent Hill 2",
-        ),
+    let mut candidates = vec![
+        manifest_dir.join("../../Silent-Hill-2-Restless-Dreams_Win_EN_Full-Rip/Silent Hill 2")
     ];
+    if let Some(dir) = std::env::var_os("SH2_RETAIL_DATA_DIR") {
+        let base = PathBuf::from(dir);
+        candidates.push(base.join("Silent Hill 2"));
+        candidates.push(base);
+    }
     candidates
         .into_iter()
         .find(|p| p.join("data/pic/effect/water02.tbn2").is_file())

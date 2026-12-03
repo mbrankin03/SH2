@@ -1,6 +1,10 @@
 //! Atmospheric fog uniforms, UV-scrolling screen fog (`fog_view_screen_fog`), 3D proximity fog
 //! sprites, and steam-vent (`fog_blow`) particle updates.
 
+mod effects;
+
+pub(crate) use effects::update_post_process_uniforms;
+
 use crate::state::AppState;
 use sh2_core::config::VideoOptions;
 use sh2_core::fog::{
@@ -454,254 +458,15 @@ pub(crate) fn update_atmosphere_fog_uniforms(
         .render_ctx
         .update_fog_particles(&state.fog_particle_scratch);
 
-    // Step `Effect2/hh_class_dust_00.c` (`0x00257f30`) airborne dust motes on fixed 60 Hz ticks
-    // and evaluate `HH_ClassWrapper_SpotLight_ColorRatio_Calculator` (`0x00269840`).
-    let dust_steps = curr_sim_tick.saturating_sub(state.last_dust_tick).min(6) as u32;
-    state.last_dust_tick = curr_sim_tick;
-    for _ in 0..dust_steps {
-        state.dust_system.tick(sh2_core::lighting::DUST_DT_60HZ);
-    }
-    state.dust_particle_scratch.clear();
-    for mote in &state.dust_system.motes {
-        state
-            .dust_particle_scratch
-            .push(sh2_renderer::effects::GpuDustParticle::from_mote(
-                mote,
-                &state.dust_spotlight,
-            ));
-    }
-    state
-        .render_ctx
-        .update_dust_particles(&state.dust_particle_scratch);
-
-    // Step `Effect2/hh_class_blood_*.c` Impact Queue Blood System (`SH2-79`)
-    let blood_steps = curr_sim_tick.saturating_sub(state.last_blood_tick).min(6) as u32;
-    state.last_blood_tick = curr_sim_tick;
-    let blood_cfg = sh2_core::effects::BloodSystemConfig {
-        blood_color: state.menu_ctrl.options_menu.draft_config.game.blood_color,
-        blood_size_scale: sh2_core::effects::SH2EE_BLOOD_SIZE_SCALE,
-        persistent_room_decals: state
-            .menu_ctrl
-            .options_menu
-            .draft_config
-            .game
-            .enable_persistent_blood_decals,
-        non_subtractive_fallback: false,
-    };
-    let footstep_now = state.sim_core.blood_footstep_triggered;
-    state.sim_core.blood_footstep_triggered = false;
-    let player_pos = state.sim_core.scenario.player_position;
-    let player_yaw = state.sim_core.scenario.player_yaw;
-    let collision = &state.sim_core.collision;
-    for step_idx in 0..blood_steps {
-        state.blood_system.step(
-            sh2_core::effects::blood::BLOOD_DT_60HZ,
-            |pos| {
-                collision
-                    .sample_floor_surface(pos.x, pos.z, pos.y - 300.0, 2000.0, 1.0)
-                    .map_or(player_pos.y, |s| s.height_y)
-            },
-            player_pos,
-            player_yaw,
-            footstep_now && step_idx == 0,
-            blood_cfg,
-        );
-    }
-    state
-        .blood_system
-        .build_render_items(blood_cfg, &mut state.blood_item_scratch);
-    state.blood_quad_scratch.clear();
-    for item in &state.blood_item_scratch {
-        state
-            .blood_quad_scratch
-            .push(sh2_renderer::effects::GpuBloodQuad::from_render_item(item));
-    }
-    state.render_ctx.update_blood_quads(
-        &state.blood_quad_scratch,
-        !blood_cfg.non_subtractive_fallback,
-    );
-
-    // Step & upload Stage 4 Forest / Cemetery pond water (`HH_Class_Water_90` `0x00297ce0`, `SH2-199`).
-    let in_drama_demo = state
-        .drama_demo_session
-        .as_ref()
-        .is_some_and(|s| s.player.locks_gameplay_input());
-    let forest_water_visible = sh2_core::effects::ForestPondWaterSim::is_visible(
-        ps2_room_id,
-        [player_pos.x, player_pos.z],
-        in_drama_demo,
-        false,
-    );
-    let forest_water_steps = curr_sim_tick
-        .saturating_sub(state.last_forest_water_tick)
-        .min(6) as u32;
-    state.last_forest_water_tick = curr_sim_tick;
-    if forest_water_visible {
-        for _ in 0..forest_water_steps {
-            state.forest_water_sim.step(1.0 / 60.0);
-        }
-        let spotlight_rgb = sh2_core::lighting::lookup_draw_env("CA", 13)
-            .map_or(sh2_core::effects::FOREST_WATER_DEFAULT_SPOTLIGHT_RGB, |e| {
-                e.flashlight_color
-            });
-        let video_cfg = &state.menu_ctrl.options_menu.draft_config.video;
-        let water_quality = video_cfg.water_quality;
-        let enable_reflections = video_cfg.enable_water_reflections;
-        let timer_ms = (state.fog_uniforms.time as f64 * 1000.0) as i64;
-        let profile =
-            sh2_core::effects::water_room_profile(sh2_core::effects::ROOM_FOREST_CEMETERY, 0);
-        let (dudv_scale, dudv_spec_scale, spec_mult, spec_uv_mult, shore_mm) = match profile {
-            Some(p) => (
-                p.dudv_scale,
-                p.dudv_spec_scale,
-                p.spec_mult,
-                p.spec_uv_mult,
-                p.shoreline_depth_mm,
-            ),
-            None => (
-                0.005,
-                0.04,
-                0.1,
-                0.85,
-                sh2_core::effects::WATER_SHORELINE_DEPTH_EXTERIOR_MM,
-            ),
-        };
-        let base_uv_off = sh2_core::effects::water_base_uv_offset(
-            sh2_core::effects::ROOM_FOREST_CEMETERY,
-            0,
-            timer_ms,
-            [0.0, 0.0],
-        );
-        let uniforms = sh2_renderer::water::ForestWaterUniforms {
-            light_rgba: [
-                spotlight_rgb[0] * sh2_core::effects::FOREST_WATER_LIGHT_BASE_RGB[0],
-                spotlight_rgb[1] * sh2_core::effects::FOREST_WATER_LIGHT_BASE_RGB[1],
-                spotlight_rgb[2] * sh2_core::effects::FOREST_WATER_LIGHT_BASE_RGB[2],
-                sh2_core::effects::FOREST_WATER_LIGHT_ALPHA,
-            ],
-            fog_color: [
-                effective_fog.fog_color[0],
-                effective_fog.fog_color[1],
-                effective_fog.fog_color[2],
-                if effective_fog.density > 0.0 {
-                    effective_fog.fog_color[3]
-                } else {
-                    0.0
-                },
-            ],
-            params: [
-                effective_fog.fog_near,
-                effective_fog.fog_far,
-                if enable_reflections { 1.0 } else { 0.0 },
-                0.75,
-            ],
-            enhance_params: [
-                water_quality.shader_mode(),
-                sh2_core::effects::water_dudv_uv_addition(timer_ms),
-                dudv_scale,
-                dudv_spec_scale,
-            ],
-            caustics_and_shore: [spec_mult, spec_uv_mult, shore_mm, 0.0],
-            base_uv_offset: [
-                base_uv_off[0],
-                base_uv_off[1],
-                sh2_core::effects::WATER_WORLD_SCALE,
-                0.0,
-            ],
-            ..sh2_renderer::water::ForestWaterUniforms::default()
-        };
-        state.render_ctx.update_forest_water(
-            uniforms,
-            state.forest_water_sim.heights_mm(),
-            enable_reflections,
-        );
-    } else {
-        state.render_ctx.disable_forest_water();
-    }
-
-    super::weather_fx::update_weather_and_lens_flare(
+    effects::update_world_effects(
         state,
         alpha,
         fog_dt,
+        ps2_room_id,
         cam_eye,
         view_mat,
-        effective_fog.fog_far.max(1000.0),
-        effective_fog.fog_color[2],
-        in_drama_demo,
+        &effective_fog,
     );
-}
-
-/// Uploads per-frame post-processing uniforms (DoF, film grain, brightness, tonemapping) to GPU.
-pub(crate) fn update_post_process_uniforms(
-    state: &mut AppState,
-    grain_intensity: f32,
-    is_viewer: bool,
-    is_grapple_room: bool,
-) {
-    let det_fog_time = state.fog_uniforms.time;
-    let video = &state.menu_ctrl.options_menu.draft_config.video;
-    let dof_enabled = video.depth_of_field;
-    let (dof_tap_offset_px, dof_strength, dof_focus_params, motion_blur_strength) =
-        if is_viewer || is_grapple_room {
-            ([1.0 / 3.0, 2.0 / 3.0], 0.0, [0.0; 4], 0.0)
-        } else if let Some(session) = state
-            .drama_demo_session
-            .as_ref()
-            .filter(|s| s.player.locks_gameplay_input())
-        {
-            let fx = &session.player.special_fx;
-            if dof_enabled {
-                (
-                    fx.dof_tap_offset_px,
-                    fx.dof_strength,
-                    [
-                        fx.dof_focus_dist_mm,
-                        fx.dof_near_strength,
-                        fx.dof_far_strength,
-                        fx.dof_step_ps2_px,
-                    ],
-                    fx.motion_blur_strength,
-                )
-            } else {
-                (
-                    [1.0 / 3.0, 2.0 / 3.0],
-                    0.0,
-                    [0.0; 4],
-                    fx.motion_blur_strength,
-                )
-            }
-        } else {
-            ([1.0 / 3.0, 2.0 / 3.0], 0.0, [0.0; 4], 0.0)
-        };
-
-    let brightness_level = state
-        .menu_ctrl
-        .options_menu
-        .draft_config
-        .game
-        .brightness_level;
-    let mut post_flags = sh2_renderer::post::POST_FLAG_PS2_LCG_NOISE;
-    if video.aces_tonemapping {
-        post_flags |= sh2_renderer::post::POST_FLAG_ACES_TONEMAP;
-    }
-    if video.texture_quality != sh2_core::config::WorldTextureQuality::OriginalPs2 {
-        post_flags |= sh2_renderer::post::POST_FLAG_SH2EE_NOISE;
-    }
-
-    state
-        .render_ctx
-        .update_post(&sh2_renderer::post::PostUniforms {
-            time: det_fog_time,
-            grain_intensity,
-            exposure: sh2_renderer::post::ps2_brightness_scale(brightness_level),
-            frame_count: state.frame_counter,
-            dof_tap_offset_px,
-            dof_strength,
-            motion_blur_strength,
-            flags: post_flags,
-            dof_focus_params,
-            ..sh2_renderer::post::PostUniforms::default()
-        });
 }
 
 #[cfg(test)]

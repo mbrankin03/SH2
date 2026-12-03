@@ -1,0 +1,261 @@
+use std::borrow::Cow;
+
+use super::super::OptionsMenu;
+
+impl OptionsMenu {
+    pub(super) fn game_item_display(
+        &self,
+        index: usize,
+    ) -> Option<(&'static str, Cow<'static, str>)> {
+        let g = &self.draft_config.game;
+        match index {
+            0 => Some((
+                "Action Difficulty",
+                Cow::Borrowed(g.action_difficulty.label()),
+            )),
+            1 => Some((
+                "Riddle Difficulty",
+                Cow::Borrowed(g.riddle_difficulty.label()),
+            )),
+            2 => Some((
+                "Subtitles",
+                Cow::Borrowed(if g.subtitles { "ON" } else { "OFF" }),
+            )),
+            3 => Some(("Language", Cow::Borrowed(g.language.label()))),
+            4 => Some((
+                "Bullet Multiplier",
+                Cow::Borrowed(g.bullet_multiplier.label()),
+            )),
+            5 => Some((
+                "Save Anywhere",
+                Cow::Borrowed(if g.save_anywhere {
+                    "ENABLED (PC)"
+                } else {
+                    "DISABLED (PS2)"
+                }),
+            )),
+            6 => Some((
+                "Delayed Fade-In (SH2:EE)",
+                Cow::Borrowed(if g.enable_delayed_fade_in {
+                    "ON (SH2:EE)"
+                } else {
+                    "OFF (PS2 1:1)"
+                }),
+            )),
+            7 => Some(("Test Rooms", Cow::Borrowed("[Press Enter to Select]"))),
+            8 => Some((
+                "Auto Load",
+                Cow::Borrowed(if g.auto_load { "ON" } else { "OFF" }),
+            )),
+            9 => Some(("Blood Color", Cow::Borrowed(g.blood_color.label()))),
+            10 => Some(("View Control", Cow::Borrowed(g.view_control.label()))),
+            11 => Some(("Retreat Turn", Cow::Borrowed(g.retreat_turn.label()))),
+            12 => Some((
+                "Walk/Run Control",
+                Cow::Borrowed(g.walk_run_control.label()),
+            )),
+            13 => Some((
+                "Low-Health Red Cross",
+                Cow::Borrowed(if g.show_low_health_cross {
+                    "ON (PC)"
+                } else {
+                    "OFF (PS2)"
+                }),
+            )),
+            _ => None,
+        }
+    }
+
+    pub(super) fn enhanced_item_display(
+        &self,
+        index: usize,
+    ) -> Option<(&'static str, Cow<'static, str>)> {
+        let v = &self.draft_config.video;
+        let a = &self.draft_config.audio;
+        let c = &self.draft_config.controls;
+        match index {
+            0 => Some((
+                "Version Preset",
+                Cow::Borrowed(self.draft_config.detect_enhanced_preset().label()),
+            )),
+            1 => Some(("Textures", Cow::Borrowed(v.texture_quality.label()))),
+            2 => Some(("Fog Engine", Cow::Borrowed(v.fog_quality.label()))),
+            3 => Some((
+                "Volumetric Lighting",
+                Cow::Borrowed(if v.volumetric_light { "ON" } else { "OFF" }),
+            )),
+            4 => Some(("Shadow Mode", Cow::Borrowed(v.shadow_quality.label()))),
+            5 => Some((
+                "Lighting Profile",
+                Cow::Borrowed(v.lighting_profile.label()),
+            )),
+            6 => Some((
+                "3D Spatial Audio",
+                Cow::Borrowed(a.spatial_audio_mode.label()),
+            )),
+            7 => Some((
+                "Wall Occlusion",
+                Cow::Borrowed(if a.enable_acoustic_occlusion {
+                    "ON (.cld Raycast)"
+                } else {
+                    "OFF (Original PS2)"
+                }),
+            )),
+            8 => Some((
+                "Restored Cut Audio",
+                Cow::Borrowed(if a.enable_restored_cut_audio {
+                    "ON (Restored)"
+                } else {
+                    "OFF (Vanilla)"
+                }),
+            )),
+            9 => Some(("Camera Mode", Cow::Borrowed(c.default_camera_mode.label()))),
+            10 => Some((
+                "Secondary Cloth Physics",
+                Cow::Borrowed(if self.draft_config.game.enable_secondary_physics {
+                    "ON (Native)"
+                } else {
+                    "OFF (Original PS2)"
+                }),
+            )),
+            11 => Some((
+                "ACES Tonemapping",
+                Cow::Borrowed(if v.aces_tonemapping {
+                    "ON (Filmic HDR)"
+                } else {
+                    "OFF (PS2 Linear)"
+                }),
+            )),
+            12 => Some((
+                "Dynamic Room Acoustics",
+                Cow::Borrowed(if a.enable_dynamic_room_acoustics {
+                    "ON (.cam Reverb)"
+                } else {
+                    "OFF (Original PS2)"
+                }),
+            )),
+            13 => Some((
+                "Unlimited Save Slots",
+                Cow::Borrowed(if self.draft_config.game.enable_unlimited_save_slots {
+                    "ON (Native + Export)"
+                } else {
+                    "OFF (PS2 2x15)"
+                }),
+            )),
+            14 => Some((
+                "Quicksave & Autosave",
+                Cow::Borrowed(if self.draft_config.game.enable_quicksave_autosave {
+                    "ON (Native)"
+                } else {
+                    "OFF (Manual Only)"
+                }),
+            )),
+            15 => Some((
+                "Save Thumbnails",
+                Cow::Borrowed(if self.draft_config.game.enable_save_thumbnails {
+                    "ON (3D + Tracker)"
+                } else {
+                    "OFF (Original PS2)"
+                }),
+            )),
+            16 => Some((
+                "Free 3D Item Orbit",
+                Cow::Borrowed(if self.draft_config.game.enable_free_item_orbit {
+                    "ON (Orbit + Zoom)"
+                } else {
+                    "OFF (Original PS2)"
+                }),
+            )),
+            17 => Some((
+                "Cutscene Unequip",
+                Cow::Borrowed(if self.draft_config.game.enable_cutscene_unequip {
+                    "ON (Hide Weapon)"
+                } else {
+                    "OFF (Original PS2)"
+                }),
+            )),
+            18 => Some((
+                "Foot IK (Stairs)",
+                Cow::Borrowed(if self.draft_config.game.enable_foot_ik {
+                    "ON (Native)"
+                } else {
+                    "OFF (Original PS2)"
+                }),
+            )),
+            19 => Some((
+                "Persistent Blood Decals",
+                Cow::Borrowed(if self.draft_config.game.enable_persistent_blood_decals {
+                    "ON (Coagulate)"
+                } else {
+                    "OFF (PS2 Clear)"
+                }),
+            )),
+            20 if self.audio_pack_status.both_detected() => {
+                Some(("Audio Pack", Cow::Borrowed(a.audio_pack_source.label())))
+            }
+            _ => None,
+        }
+    }
+
+    pub(super) fn debug_item_display(
+        &self,
+        index: usize,
+    ) -> Option<(&'static str, Cow<'static, str>)> {
+        let d = &self.draft_config.debug;
+        match index {
+            0 => Some((
+                "Instant Room Cuts",
+                Cow::Borrowed(if d.instant_room_transitions {
+                    "ON (Fast / Skip)"
+                } else {
+                    "OFF (Authentic)"
+                }),
+            )),
+            1 => Some((
+                "Min Loading Display",
+                Cow::Owned(format!("{} seconds", d.min_loading_screen_seconds)),
+            )),
+            2 => Some((
+                "Prompt To Continue",
+                Cow::Borrowed(if d.require_press_to_continue {
+                    "ENABLED (Press Key)"
+                } else {
+                    "AUTO (Fade In)"
+                }),
+            )),
+            3 => Some((
+                "Loading Screen Preview",
+                Cow::Borrowed("[Press Enter to Test]"),
+            )),
+            4 => Some((
+                "Test Rooms Launcher",
+                Cow::Borrowed("[Press Enter to Open]"),
+            )),
+            5 => Some((
+                "Collision Wireframe",
+                Cow::Borrowed(if d.show_collision_wireframe {
+                    "VISIBLE"
+                } else {
+                    "HIDDEN"
+                }),
+            )),
+            6 => Some((
+                "Playtest Debug Overlay",
+                Cow::Borrowed(if d.show_playtest_overlay {
+                    "ON (F3)"
+                } else {
+                    "OFF (F3)"
+                }),
+            )),
+            7 => Some((
+                "Developer Console & Cheats",
+                Cow::Borrowed(if d.enable_dev_console {
+                    "ON (` / F4-F9)"
+                } else {
+                    "OFF"
+                }),
+            )),
+            _ => None,
+        }
+    }
+}

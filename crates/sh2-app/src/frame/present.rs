@@ -1,0 +1,270 @@
+//! Swapchain acquisition, 3D blit, HUD/overlay composition, and frame presentation.
+
+#[cfg(feature = "dev-tools")]
+use std::time::Instant;
+
+use crate::rooms;
+use crate::state::AppState;
+use sh2_ui::pause::PauseSubPhase;
+
+use super::title_overlay::render_title_menu_overlay;
+
+pub(super) fn present_to_surface(state: &mut AppState, is_in_game: bool) -> Option<(f32, f32)> {
+    #[cfg(feature = "dev-tools")]
+    let t_acquire_start = Instant::now();
+    let surface_texture = match state.surface.get_current_texture() {
+        Ok(frame) => frame,
+        Err(wgpu::SurfaceError::Outdated) => {
+            state.frame_encoder = None;
+            state
+                .surface
+                .configure(&state.render_ctx.device, &state.surface_config);
+            return None;
+        }
+        Err(e) => {
+            state.frame_encoder = None;
+            tracing::error!("Surface error: {:?}", e);
+            return None;
+        }
+    };
+    #[cfg(feature = "dev-tools")]
+    let (t_hud_start, acquire_ms) = {
+        let t = Instant::now();
+        (t, t.duration_since(t_acquire_start).as_secs_f32() * 1000.0)
+    };
+
+    let surface_view = surface_texture
+        .texture
+        .create_view(&wgpu::TextureViewDescriptor::default());
+    let mut encoder = state.frame_encoder.take().unwrap_or_else(|| {
+        state
+            .render_ctx
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("Surface Present Encoder"),
+            })
+    });
+
+    if is_in_game {
+        // 1:1 PS2 Status/Inventory (`look_hp` @ `0x001d9660`): pure black screen with the live
+        // frozen 3D gameplay snapshot blitted strictly into the top-left `Status` box (omitted
+        // during full-screen `ExamineOverlay` so nothing bleeds behind the examined item).
+        if state.ingame_menus.inventory.is_open && !state.menu_ctrl.pause_menu.is_open {
+            if state.ingame_menus.inventory.is_fullscreen_examine() {
+                let _clear = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("Inventory Examine Clear Pass"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &surface_view,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                });
+            } else {
+                let sw = state.surface_config.width;
+                let sh = state.surface_config.height;
+                let vp =
+                    sh2_ui::inventory::HealthEcgState::snapshot_viewport_rect(sw as f32, sh as f32);
+                let hp = state.sim_core.scenario.health;
+                let max_hp = state.sim_core.scenario.max_health;
+                let sx = vp.2 / sh2_ui::inventory::health_ecg::STATUS_SNAPSHOT_W_512;
+                let sy = vp.3 / sh2_ui::inventory::health_ecg::STATUS_SNAPSHOT_H_448;
+                let strips: Vec<(u32, u32, u32, u32)> = state
+                    .ingame_menus
+                    .inventory
+                    .health_ecg
+                    .glitch_strips(hp, max_hp)
+                    .into_iter()
+                    .map(|s| {
+                        (
+                            (vp.0 + s.x_off_512 * sx).round().max(0.0) as u32,
+                            (vp.1 + s.y_off_448 * sy).round().max(0.0) as u32,
+                            (s.width_512 * sx).round().max(1.0) as u32,
+                            (s.height_448 * sy).round().max(1.0) as u32,
+                        )
+                    })
+                    .collect();
+                state
+                    .blitter
+                    .render_ldr_with_bind_group_in_viewport_with_strips(
+                        &mut encoder,
+                        &state.blit_bind_group,
+                        (&surface_view, (sw, sh)),
+                        wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        vp,
+                        &strips,
+                    );
+            }
+        } else {
+            state.blitter.render_ldr_with_bind_group(
+                &mut encoder,
+                &state.blit_bind_group,
+                &surface_view,
+            );
+        }
+
+        // Render room-specific 2D HUD overlay (suppressed while single-screen menus or pause are open)
+        if !state.ingame_menus.is_any_open() && !state.menu_ctrl.pause_menu.is_open {
+            rooms::dispatch_render_hud(state, &mut encoder, &surface_view);
+            #[cfg(feature = "dev-tools")]
+            crate::playtest_hud::render_playtest_overlay_if_enabled(
+                state,
+                &mut encoder,
+                &surface_view,
+            );
+        }
+
+        // If single-screen Status/Inventory, Paper Map, or Memo Reader is active, render it
+        if state.ingame_menus.is_any_open() && !state.menu_ctrl.pause_menu.is_open {
+            crate::ingame_menus::render_overlay(state, &mut encoder, &surface_view);
+        }
+
+        // If in-game pause menu is active, dim the full widescreen window edge-to-edge, then
+        // render the crisp 1920x1440 4:3 Pause/Options UI centered on top with 1:1 square pixels.
+        if state.menu_ctrl.pause_menu.is_open {
+            state.draw_fullscreen_dim_scrim(&mut encoder, &surface_view, 96);
+            let vp = state.ps2_ui_viewport();
+            let rast_vp = (
+                state.inventory_rasterizer.width,
+                state.inventory_rasterizer.height,
+            );
+            let mut fp_hash = sh2_ui::UiFingerprintHasher::with_tag(0x5041_5553_455F_5752);
+            let screen_fp = if state.menu_ctrl.pause_menu.sub_phase == PauseSubPhase::InOptionsMenu
+            {
+                sh2_ui::options_render_fingerprint(&state.menu_ctrl.options_menu, rast_vp)
+            } else {
+                sh2_ui::pause_render_fingerprint(&state.menu_ctrl.pause_menu, false, rast_vp)
+            };
+            fp_hash.write_u64(screen_fp);
+            fp_hash.write_f32(vp.0);
+            fp_hash.write_f32(vp.1);
+            fp_hash.write_f32(vp.2);
+            fp_hash.write_f32(vp.3);
+            fp_hash.write_opt_cursor(state.last_cursor_pos);
+            let fp = fp_hash.finish();
+
+            let needs_redraw = state.inventory_overlay_fingerprint != Some(fp);
+            if needs_redraw {
+                state.inventory_rasterizer.clear();
+                let font = sh2_ui::AtlasFont::shared(None);
+
+                if state.menu_ctrl.pause_menu.sub_phase == PauseSubPhase::InOptionsMenu {
+                    sh2_ui::draw_options_screen(
+                        &state.menu_ctrl.options_menu,
+                        font,
+                        &mut state.inventory_rasterizer,
+                    );
+                } else {
+                    sh2_ui::pause::draw_pause_screen_with_scrim(
+                        &state.menu_ctrl.pause_menu,
+                        font,
+                        &mut state.inventory_rasterizer,
+                        false,
+                    );
+                }
+
+                if let Some((mx, my)) = state.last_cursor_pos {
+                    let norm_x = (mx as f32 - vp.0) / vp.2.max(1.0);
+                    let norm_y = (my as f32 - vp.1) / vp.3.max(1.0);
+                    sh2_ui::menu::draw_pc_mouse_cursor(
+                        &mut state.inventory_rasterizer,
+                        norm_x,
+                        norm_y,
+                    );
+                }
+                state.inventory_overlay_fingerprint = Some(fp);
+            }
+            state.present_inventory_overlay_in_viewport(
+                &mut encoder,
+                &surface_view,
+                vp,
+                needs_redraw,
+            );
+        }
+    } else if state.menu_ctrl.title_sm.attract_movie_requested
+        && !state.menu_ctrl.title_sm.is_fading_out
+        && state.fmv_session.is_some()
+    {
+        state.blitter.render_ldr_with_bind_group(
+            &mut encoder,
+            &state.blit_bind_group,
+            &surface_view,
+        );
+    } else {
+        render_title_menu_overlay(state, &mut encoder, &surface_view);
+    }
+
+    #[cfg(feature = "dev-tools")]
+    crate::dev_console_hud::render_dev_console_if_open(state, &mut encoder, &surface_view);
+
+    #[cfg(feature = "dev-tools")]
+    let pending_bug_screenshot = if state.bug_reporter.pending_screenshot {
+        let capture = if state
+            .surface_config
+            .usage
+            .contains(wgpu::TextureUsages::COPY_SRC)
+        {
+            crate::bug_reporter_hud::capture::encode_texture_capture(
+                &state.render_ctx.device,
+                &mut encoder,
+                &surface_texture.texture,
+                surface_texture.texture.width(),
+                surface_texture.texture.height(),
+                surface_texture.texture.format(),
+            )
+        } else {
+            None
+        };
+        if capture.is_none() {
+            state.bug_reporter.pending_screenshot = false;
+            state.bug_reporter.mark_dirty();
+        }
+        capture
+    } else {
+        None
+    };
+
+    #[cfg(feature = "dev-tools")]
+    crate::bug_reporter_hud::render_bug_reporter_if_active(state, &mut encoder, &surface_view);
+
+    #[cfg(feature = "dev-tools")]
+    let (t_submit_start, hud_ui_ms) = {
+        let t = Instant::now();
+        (t, t.duration_since(t_hud_start).as_secs_f32() * 1000.0)
+    };
+    state
+        .render_ctx
+        .queue
+        .submit(std::iter::once(encoder.finish()));
+
+    #[cfg(feature = "dev-tools")]
+    if let Some(pending) = pending_bug_screenshot {
+        if let Some(frame) = crate::bug_reporter_hud::capture::finish_texture_capture(
+            &state.render_ctx.device,
+            pending,
+        ) {
+            let (w, h) = (frame.width, frame.height);
+            state.bug_reporter_hud.captured_frame = Some(frame);
+            state.bug_reporter.set_screenshot_ready(w, h);
+        } else {
+            state.bug_reporter.pending_screenshot = false;
+            state.bug_reporter.mark_dirty();
+        }
+    }
+
+    surface_texture.present();
+    #[cfg(feature = "dev-tools")]
+    {
+        let submit_present_ms = acquire_ms + t_submit_start.elapsed().as_secs_f32() * 1000.0;
+        Some((hud_ui_ms, submit_present_ms))
+    }
+    #[cfg(not(feature = "dev-tools"))]
+    {
+        Some((0.0, 0.0))
+    }
+}

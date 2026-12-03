@@ -1,0 +1,299 @@
+use sh2_assets::formats::mdls::ModelFile;
+
+use crate::{effects, post, GpuSkeletalMesh};
+
+use super::super::RenderContext;
+
+impl RenderContext {
+    /// Clears the per-frame `post_updated_this_frame` marker at the start of each frame (`SH2-225`).
+    pub fn begin_frame_post_tracking(&self) {
+        self.post_updated_this_frame
+            .store(false, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Returns `true` if [`Self::update_post`] has already been called during the current frame.
+    #[must_use]
+    pub fn was_post_updated_this_frame(&self) -> bool {
+        self.post_updated_this_frame
+            .load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Returns `true` iff `prev_frame_texture` currently holds a valid captured frame (`SH2-225`).
+    #[must_use]
+    pub fn is_prev_frame_valid(&self) -> bool {
+        self.prev_frame_valid
+            .load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Update post-processing uniforms buffer and, when PS2 LCG film grain is active,
+    /// step and upload the bit-exact `128x128` `R8Unorm` PS2 noise texture (`0x00177c50`)
+    /// on the authentic 30 Hz PS2 cadence (framerate-independent at 120/240/unlimited Hz).
+    pub fn update_post(&self, uniforms: &post::PostUniforms) {
+        self.post_updated_this_frame
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+        let retain_frozen = (uniforms.flags & post::POST_FLAG_FILTER_RETAIN) != 0;
+        let was_retain_frozen = self
+            .filter_retain_frozen
+            .swap(retain_frozen, std::sync::atomic::Ordering::Relaxed);
+        let motion_blur_active = uniforms.motion_blur_strength > 0.001;
+        self.prev_frame_motion_blur_active
+            .store(motion_blur_active, std::sync::atomic::Ordering::Relaxed);
+        let prev_valid = self
+            .prev_frame_valid
+            .load(std::sync::atomic::Ordering::Relaxed);
+        if retain_frozen && (!was_retain_frozen || !prev_valid) {
+            self.prev_frame_retain_capture_pending
+                .store(true, std::sync::atomic::Ordering::Relaxed);
+        } else if !retain_frozen {
+            self.prev_frame_retain_capture_pending
+                .store(false, std::sync::atomic::Ordering::Relaxed);
+        }
+
+        // When `prev_frame_texture` does not yet hold a fresh frame (e.g. first frame after idle
+        // copy skip or swapchain resize), suppress reading `prev_frame_in` in `shader.wgsl` for
+        // this capture frame so `ldr_output_texture` renders the live scene before
+        // `compute_pass.rs` copies it into `prev_frame_texture` (`SH2-225`).
+        let mut effective_uniforms = *uniforms;
+        if !prev_valid {
+            effective_uniforms.flags &= !post::POST_FLAG_FILTER_RETAIN;
+            effective_uniforms.motion_blur_strength = 0.0;
+        }
+        let gpu_uniforms = post::PostUniformsGpu::from_uniforms(&effective_uniforms);
+        self.queue
+            .write_buffer(&self.post_buffer, 0, bytemuck::bytes_of(&gpu_uniforms));
+        if !retain_frozen
+            && (uniforms.flags & post::POST_FLAG_PS2_LCG_NOISE) != 0
+            && uniforms.grain_intensity > 0.001
+        {
+            self.post_pipeline
+                .step_ps2_noise_at_time(&self.queue, uniforms.time);
+        }
+    }
+
+    /// Uploads `SH2-100` additive and alpha-blended 3D FX batches keyed by [`effects::FxTextureSlot`],
+    /// enabling multiple distinct `.tbn2` effect sheets (fire, smoke, water, splash, spark, glass)
+    /// to render in the same frame.
+    pub fn update_billboard_fx_batches(
+        &self,
+        additive_batches: &[(effects::FxTextureSlot, &[effects::GpuFxQuad])],
+        alpha_batches: &[(effects::FxTextureSlot, &[effects::GpuFxQuad])],
+    ) {
+        let pack = |batches: &[(effects::FxTextureSlot, &[effects::GpuFxQuad])],
+                    buf: &wgpu::Buffer|
+         -> Vec<effects::FxDrawRange> {
+            let mut staged = Vec::new();
+            let mut ranges = Vec::with_capacity(batches.len());
+            for &(slot, quads) in batches {
+                let remaining = effects::MAX_GPU_FX_QUADS.saturating_sub(staged.len());
+                let count = quads.len().min(remaining);
+                if count == 0 {
+                    continue;
+                }
+                let start = staged.len() as u32;
+                staged.extend_from_slice(&quads[..count]);
+                ranges.push(effects::FxDrawRange {
+                    slot,
+                    start,
+                    count: count as u32,
+                });
+            }
+            if !staged.is_empty() {
+                self.queue
+                    .write_buffer(buf, 0, bytemuck::cast_slice(&staged));
+            }
+            ranges
+        };
+
+        let add_ranges = pack(additive_batches, &self.billboard_fx_additive_buffer);
+        let alpha_ranges = pack(alpha_batches, &self.billboard_fx_alpha_buffer);
+        if let Ok(mut guard) = self.billboard_fx_batches.lock() {
+            guard.additive = add_ranges;
+            guard.alpha = alpha_ranges;
+        }
+    }
+
+    /// Removes only `slot` from the active alpha-blended [`effects::BillboardFxPipeline`] draw
+    /// list without clobbering other active `.tbn2` slots (e.g. smoke/water/fire).
+    pub fn clear_billboard_fx_alpha_slot(&self, slot: effects::FxTextureSlot) {
+        if let Ok(mut guard) = self.billboard_fx_batches.lock() {
+            guard.alpha.retain(|r| r.slot != slot);
+        }
+    }
+
+    /// Uploads per-frame rain uniforms (Vanilla PS2 vs SH2:EE teardrop mode, James position &
+    /// flashlight direction) and rain streak/splash instances for [`effects::RainParticlePipeline`]
+    /// (`SH2-119`).
+    pub fn update_rain_particles(
+        &self,
+        uniforms: &effects::RainUniforms,
+        segments: &[effects::GpuRainSegment],
+    ) {
+        self.queue
+            .write_buffer(&self.rain_uniform_buffer, 0, bytemuck::bytes_of(uniforms));
+        let count = segments.len().min(effects::MAX_GPU_RAIN_SEGMENTS);
+        if count > 0 {
+            self.queue.write_buffer(
+                &self.rain_instance_buffer,
+                0,
+                bytemuck::cast_slice(&segments[..count]),
+            );
+        }
+        self.rain_segment_count
+            .store(count as u32, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Uploads a decoded retail `.tbn2` RGBA texture into `slot` for [`effects::BillboardFxPipeline`].
+    pub fn upload_billboard_fx_texture(
+        &mut self,
+        slot: effects::FxTextureSlot,
+        rgba: &[u8],
+        width: u32,
+        height: u32,
+    ) {
+        let w = width.max(1);
+        let h = height.max(1);
+        let tex = self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some(&format!("Billboard FX Retail Texture ({slot:?})")),
+            size: wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        self.queue.write_texture(
+            wgpu::ImageCopyTexture {
+                texture: &tex,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            &rgba[..(w * h * 4) as usize],
+            wgpu::ImageDataLayout {
+                offset: 0,
+                bytes_per_row: Some(w * 4),
+                rows_per_image: Some(h),
+            },
+            wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
+        );
+        let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
+        self.billboard_fx_bind_groups[slot as usize] =
+            self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some(&format!("Billboard FX Bind Group ({slot:?})")),
+                layout: &self.billboard_fx_pipeline.bind_group_layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: self.camera_buffer.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::TextureView(&view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: wgpu::BindingResource::Sampler(&self.fog_noise_sampler),
+                    },
+                ],
+            });
+    }
+
+    /// Enables and uploads Stage 4 Forest Pond water uniforms and heightfield (`HH_Class_Water_90`
+    /// `0x00297230`, `SH2-199`), populating `view_proj` and `cam_pos` from `last_camera_uniforms`.
+    pub fn update_forest_water(
+        &self,
+        mut uniforms: crate::water::ForestWaterUniforms,
+        heights_mm: &[f32],
+        enable_reflections: bool,
+    ) {
+        if let Ok(cam) = self.last_camera_uniforms.lock() {
+            uniforms.view_proj = cam.view_proj;
+            uniforms.inv_proj = cam.inv_proj;
+            uniforms.cam_pos = cam.cam_pos;
+        }
+        uniforms.params[2] = if enable_reflections { 1.0 } else { 0.0 };
+        self.forest_water_pipeline
+            .update_uniforms(&self.queue, &uniforms);
+        self.forest_water_pipeline
+            .update_heights(&self.queue, heights_mm);
+        self.water_plane_height_mm.store(
+            uniforms.origin_spacing[1].to_bits(),
+            std::sync::atomic::Ordering::Relaxed,
+        );
+        self.forest_water_enabled
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+        self.water_reflection_pass_enabled
+            .store(enable_reflections, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Disables the Stage 4 Forest Pond water pass when outside `R_FOREST_CEMETERY` or culled.
+    pub fn disable_forest_water(&self) {
+        self.forest_water_enabled
+            .store(false, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Enables and uploads Flooded Hotel Basement / indoor water uniforms (`HH_Class_Water_10..15`,
+    /// `SH2-104`), populating `view_proj`, `inv_proj`, and camera position from `last_camera_uniforms`.
+    pub fn update_indoor_water(&self, mut uniforms: crate::water::IndoorWaterUniforms) {
+        if let Ok(cam) = self.last_camera_uniforms.lock() {
+            uniforms.view_proj = cam.view_proj;
+            uniforms.inv_proj = cam.inv_proj;
+            uniforms.cam_pos_and_flash[0] = cam.cam_pos[0];
+            uniforms.cam_pos_and_flash[1] = cam.cam_pos[1];
+            uniforms.cam_pos_and_flash[2] = cam.cam_pos[2];
+        }
+        self.indoor_water_pipeline
+            .update_uniforms(&self.queue, &uniforms);
+        self.indoor_water_enabled
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Disables the Flooded Hotel Basement / indoor water pass.
+    pub fn disable_indoor_water(&self) {
+        self.indoor_water_enabled
+            .store(false, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Uploads a decoded retail `water02.tbn2` (or `water01.tbn2`) RGBA8 texture to the indoor water pipeline.
+    pub fn upload_indoor_water_base_texture(&mut self, width: u32, height: u32, rgba: &[u8]) {
+        self.indoor_water_pipeline.upload_base_texture(
+            &self.device,
+            &self.queue,
+            width,
+            height,
+            rgba,
+            &self.water_refraction_view,
+            &self.depth_view,
+            &self.water_utility_textures,
+        );
+    }
+
+    /// Rebuilds the indoor water GPU mesh for `spec` (`HH_Class_Water_10..15`).
+    pub fn set_indoor_water_room_mesh(
+        &mut self,
+        spec: &sh2_core::effects::IndoorWaterRoomSpec,
+        z_uv_stretch: f32,
+    ) {
+        self.indoor_water_pipeline
+            .set_room_mesh(&self.device, spec, z_uv_stretch);
+    }
+
+    /// Compiles a ModelFile into a GpuSkeletalMesh.
+    pub fn compile_skeletal_mesh(&self, model: &ModelFile) -> GpuSkeletalMesh {
+        GpuSkeletalMesh::from_model(
+            &self.device,
+            &self.skeletal_pipeline.bone_bind_group_layout,
+            &self.skeletal_pipeline.material_bind_group_layout,
+            model,
+        )
+    }
+}

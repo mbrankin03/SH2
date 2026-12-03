@@ -1,0 +1,331 @@
+//! Shared desktop application runtime state (`AppState`).
+
+mod assets_cache;
+mod hud_and_cursor;
+mod texture_and_audio;
+
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::Instant;
+use winit::window::Window;
+
+use crate::assets::{ActiveDramaDemoSession, CharacterAsset, EnemyAssetCache};
+#[cfg(feature = "dev-tools")]
+use crate::rooms::audio_room::AudioDebugState;
+use crate::rooms::fmv_player::{ActiveFmvSession, FmvPlaybackState};
+#[cfg(feature = "dev-tools")]
+use crate::rooms::horror_triggers_room::HorrorTriggersRoomState;
+#[cfg(feature = "dev-tools")]
+use crate::rooms::inventory_room::InventoryDebugRoomState;
+#[cfg(feature = "dev-tools")]
+use crate::rooms::loading_screen_room::LoadingScreenTestState;
+#[cfg(feature = "dev-tools")]
+use crate::rooms::puzzle_cutaway_room::PuzzleCutawayRoomState;
+#[cfg(feature = "dev-tools")]
+use crate::rooms::story_progression_room::StoryProgressionRoomState;
+#[cfg(feature = "dev-tools")]
+use crate::rooms::surface_sfx_room::SurfaceSfxRoomState;
+use sh2_app::gamepad::GilrsGamepadPoller;
+use sh2_app::AppMenuController;
+use sh2_assets::formats::anm::AnimationFile;
+use sh2_audio::{AudioEngine, BgmManager, MenuAudioBank, SePoolManager};
+use sh2_core::campaign::{CampaignOrchestrator, CampaignTickInput};
+use sh2_core::{FramePacer, SimulationCore};
+#[cfg(feature = "dev-tools")]
+use sh2_debug::{FmvVideoSource, FmvViewerState, GrappleViewerState, ModelViewerState};
+use sh2_renderer::{FmvVideoPipeline, GpuMap, RenderContext, SurfaceBlitter};
+use sh2_ui::menu::{LaunchTarget, TestRoomKind};
+use sh2_ui::{ButtonSpriteSheet, LoadingScreen, TextRasterizer};
+
+/// Identifies which map source is currently resident in `AppState::gpu_map` so
+/// [`AppState::apply_texture_quality`] can reload ONLY the active tier on demand (`SH2-181`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ActiveMapSource {
+    TestRoom(TestRoomKind),
+    #[cfg(feature = "dev-tools")]
+    StoryCheckpoint(usize),
+    Campaign,
+}
+
+pub(crate) struct AppState {
+    pub window: Arc<Window>,
+    pub surface: wgpu::Surface<'static>,
+    pub surface_config: wgpu::SurfaceConfiguration,
+    pub render_ctx: RenderContext,
+    pub blitter: SurfaceBlitter,
+    pub blit_bind_group: wgpu::BindGroup,
+    pub splash_konami_bg: Option<Arc<wgpu::BindGroup>>,
+    pub splash_title_bg: Option<Arc<wgpu::BindGroup>>,
+    pub splash_title_bg_original: Option<Arc<wgpu::BindGroup>>,
+    /// Boot sequence logo textures `[CesaWarning, SceWarning, KonamiLogo, SplashLogo]`.
+    pub boot_logo_bgs: [Option<Arc<wgpu::BindGroup>>; 4],
+    pub menu_uniform_buffer: wgpu::Buffer,
+    pub title_bg_uniform_buffer: wgpu::Buffer,
+    /// Double-buffered uniform slots for the 1x1 GPU dim scrim so multiple scrims within the same
+    /// `CommandEncoder` (e.g. `ExitConfirm` backdrop + title fade) never clobber each other (`SH2-175`).
+    pub dim_scrim_uniform_buffers: [wgpu::Buffer; 2],
+    /// Pre-bound 1x1 black GPU texture + uniform buffer slots for zero-CPU dim scrims (`SH2-175`).
+    pub dim_scrim_bind_groups: [wgpu::BindGroup; 2],
+    /// Next dim scrim uniform slot (`0` or `1`) for [`Self::draw_fullscreen_dim_scrim`] (`SH2-175`).
+    pub dim_scrim_slot: usize,
+    pub menu_text_texture: wgpu::Texture,
+    pub menu_text_bind_group: wgpu::BindGroup,
+    pub inventory_rasterizer: TextRasterizer,
+    pub inventory_texture: wgpu::Texture,
+    pub inventory_bind_group: wgpu::BindGroup,
+    /// Last rasterized & uploaded 64-bit state fingerprint for `inventory_rasterizer` (`SH2-177`).
+    /// When the next frame's fingerprint matches, clear + rasterize + 11.06 MB `write_texture` are skipped.
+    pub inventory_overlay_fingerprint: Option<u64>,
+    pub menu_rasterizer: TextRasterizer,
+    /// Last rasterized & uploaded 64-bit state fingerprint for `menu_rasterizer` (`SH2-177`).
+    pub menu_overlay_fingerprint: Option<u64>,
+    pub button_sprites: Option<ButtonSpriteSheet>,
+    pub audio_bank: Option<MenuAudioBank>,
+    pub audio_engine: Option<AudioEngine>,
+    pub bgm_manager: BgmManager,
+    pub se_pool: SePoolManager,
+    /// Stage ambient/horror SFX coordinator for non-campaign direct stage / checkpoint rooms (`ca11`).
+    pub standalone_stage_audio: sh2_core::campaign::StageAudioCoordinator,
+    /// Environmental horror trigger state for non-campaign direct stage / checkpoint rooms.
+    pub standalone_horror_triggers: sh2_core::events::horror_triggers::StageEventDispatcher,
+    /// Deterministic RNG for `standalone_stage_audio` / `standalone_horror_triggers`.
+    pub standalone_stage_rng: sh2_core::events::Sh2Rng,
+    pub bgm_stage_override: Option<u32>,
+    #[cfg(feature = "dev-tools")]
+    pub audio_debug: AudioDebugState,
+    #[cfg(feature = "dev-tools")]
+    pub surface_sfx_room: SurfaceSfxRoomState,
+    #[cfg(feature = "dev-tools")]
+    pub inventory_room: InventoryDebugRoomState,
+    #[cfg(feature = "dev-tools")]
+    pub puzzle_cutaway_room: PuzzleCutawayRoomState,
+    #[cfg(feature = "dev-tools")]
+    pub horror_triggers_room: HorrorTriggersRoomState,
+    #[cfg(feature = "dev-tools")]
+    pub story_progression_room: StoryProgressionRoomState,
+    #[cfg(feature = "dev-tools")]
+    pub loading_screen_test: LoadingScreenTestState,
+    pub sim_core: SimulationCore,
+    pub gamepad: GilrsGamepadPoller,
+    /// Per-frame cached [`sh2_core::GamepadSnapshot`] polled by `CampaignRoomController` and
+    /// handed to `CombatArenaRoomController` without double-draining `gilrs` (`SH2-213`).
+    pub frame_gamepad_snapshot: Option<sh2_core::GamepadSnapshot>,
+    pub gpu_map: Arc<GpuMap>,
+    pub map_texture_bind_groups: Vec<Arc<wgpu::BindGroup>>,
+    /// Multi-tile outdoor `.map` + `.cld` background streaming pool (`SH2-183`).
+    pub outdoor_tile_pool: sh2_renderer::GpuOutdoorTilePool,
+    /// Tracks which map source is currently loaded in `gpu_map` / `map_texture_bind_groups` (`SH2-181`).
+    pub active_map_source: ActiveMapSource,
+    /// Active [`sh2_core::config::WorldTextureQuality`] tier currently resident in VRAM (`SH2-181`).
+    pub loaded_texture_quality: sh2_core::config::WorldTextureQuality,
+    /// Non-blocking background asset preparation coordinator (`SH2-219`).
+    pub async_loader: crate::async_loader::AsyncLoadCoordinator,
+    pub character: Option<CharacterAsset>,
+    pub maria: Option<CharacterAsset>,
+    /// On-demand cache of James stage & weapon `.anm` files (`None` = attempted and missing on disk, `SH2-181`, `SH2-216`).
+    pub james_anm_cache: HashMap<&'static str, Option<AnimationFile>>,
+    /// On-demand cache of James's equipped external weapon `.mdl` meshes (`data/chr/wp/wp_*.mdl`, `SH2-216`).
+    pub weapon_assets: HashMap<sh2_core::combat::WeaponGrip, Option<CharacterAsset>>,
+    /// Previous combat animation key `(weapon, mode, attack_id, shoulder_side)` for restart detection (`SH2-216`).
+    pub last_combat_anim_key: Option<(
+        sh2_core::combat::WeaponGrip,
+        sh2_core::combat::CombatMode,
+        Option<u32>,
+        usize,
+    )>,
+    /// Previous `CombatController::anim_frame` to detect consecutive attack/shot restarts (`SH2-216`).
+    pub last_combat_anim_frame: f32,
+    /// Upper-body combat animation channel (`SLUS_202.28` `shCharacterPlayingExecAnimeOne`
+    /// `0x0011e290`, `+0x1f0`) evaluated onto James's 26 upper-body bones (`sh_PJMS_SetUntouchUnder`
+    /// `0x00103c10`) while `sim_core.animation` drives his 15 lower-body locomotion bones.
+    pub upper_body_animation: sh2_core::animation::CharacterAnimationController,
+    /// `true` when James is in a mobile armed combat state (`Raise`/`Ready`/`Lower`, mobile `Shot`,
+    /// or light melee `Swing`) using split-body skeletal evaluation.
+    pub upper_body_split_active: bool,
+    /// Zero-allocation frame interpolation scratch buffers for `upper_body_animation`.
+    pub upper_frame_scratch_a: sh2_assets::formats::anm::AnimationFrame,
+    pub upper_frame_scratch_b: sh2_assets::formats::anm::AnimationFrame,
+    pub active_maria: bool,
+    pub active_test_room: TestRoomKind,
+    /// Active session launch target (`Campaign` vs `TestRoom`, `SH2-112`).
+    pub active_launch_target: LaunchTarget,
+    /// Unified Campaign Game Loop orchestrator when `active_launch_target` is `LaunchTarget::Campaign`.
+    pub campaign_orchestrator: Option<CampaignOrchestrator>,
+    /// Active campaign room manifest + loaded texture tier for on-demand reload when Options change.
+    pub campaign_loaded_room: Option<(
+        sh2_core::campaign::RoomLoadManifest,
+        sh2_core::config::WorldTextureQuality,
+    )>,
+    /// Per-frame campaign input latch consumed by `CampaignRoomController`.
+    pub campaign_pending_input: CampaignTickInput,
+    /// Cached retail `.mes` tables and active event message HUD state for Campaign mode (`SH2-157`).
+    pub campaign_messages: crate::rooms::campaign_room::messages::CampaignMessageState,
+    /// Lazy-loaded GPU asset cache & skeletal pose driver for live campaign NPCs (`SH2-198`).
+    pub campaign_npcs: crate::rooms::campaign_room::npcs::CampaignNpcAssetCache,
+    /// Lazy-loaded GPU asset cache & world-transform driver for `Model_List` stage props (`SH2-200`).
+    pub campaign_stage_props: crate::rooms::campaign_room::props::CampaignStagePropCache,
+    /// Lazy-loaded GPU asset cache & world-transform driver for `Item_List` 3D pickups (`SH2-220`).
+    pub campaign_pickups: crate::rooms::campaign_room::pickups::CampaignPickupCache,
+    pub fog_uniforms: sh2_renderer::fog::FogUniforms,
+    pub fog_particles: sh2_core::fog::FogParticleVolume,
+    /// Cached active stage `.fcl` fog collision & area environment file (`fogSetAreaEnvironment` `0x0016e4a0`).
+    pub cached_stage_fcl: Option<(String, Option<sh2_assets::FclFile>)>,
+    pub fog_particle_scratch: Vec<sh2_renderer::fog::GpuFogParticle>,
+    pub screen_fog_state: sh2_renderer::fog::ScreenFogState,
+    pub last_screen_fog_cam: glam::Vec3,
+    pub fog_blow_system: sh2_renderer::fog::FogBlowSystem,
+    pub dust_system: sh2_core::lighting::DustSystem,
+    pub dust_particle_scratch: Vec<sh2_renderer::effects::GpuDustParticle>,
+    pub dust_spotlight: sh2_core::lighting::DustSpotlightParams,
+    pub blood_system: sh2_core::effects::BloodEffectSystem,
+    /// PS2 rain streak & ground splash simulation (`Effect/ef_rain.c`, `SH2-119`).
+    pub rain_system: sh2_core::effects::RainDropSystem,
+    /// Shattering glass simulation (`ef_broken_glass.c` + `hh_class_glass_piece_00.c`, `SH2-119`).
+    pub glass_system: sh2_core::effects::GlassBreakSystem,
+    /// Deterministic PRNG for rain and broken glass particle updates (`SH2-119`).
+    pub fx_rng: sh2_core::effects::FxRng,
+    pub rain_segment_scratch: Vec<sh2_core::effects::RainSegment>,
+    pub gpu_rain_scratch: Vec<sh2_renderer::effects::GpuRainSegment>,
+    pub glass_quad_scratch: Vec<sh2_renderer::effects::GpuFxQuad>,
+    pub lens_flare_scratch: Vec<sh2_core::lighting::LensFlareQuad>,
+    pub gpu_lens_flare_scratch: Vec<sh2_renderer::effects::GpuLensFlareQuad>,
+    /// Stage 4 Forest / Cemetery pond water surface simulation (`HH_Class_Water_90` `0x00297ce0`, `SH2-199`).
+    pub forest_water_sim: sh2_core::effects::ForestPondWaterSim,
+    pub blood_item_scratch: Vec<sh2_core::effects::BloodQuadRenderItem>,
+    pub blood_quad_scratch: Vec<sh2_renderer::effects::GpuBloodQuad>,
+    pub jms_spot_man: sh2_renderer::light::JmsSpotManager,
+    pub char_light_pool: sh2_renderer::light::CharacterLightPool,
+    pub last_fog_time: f32,
+    pub last_fog_blow_tick: u64,
+    pub fog_event_clock_accum_secs: f32,
+    pub last_dust_tick: u64,
+    pub last_blood_tick: u64,
+    pub last_forest_water_tick: u64,
+    pub menu_ctrl: AppMenuController,
+    pub ingame_menus: crate::ingame_menus::InGameMenuState,
+    /// Active campaign ending credits sequence (`EndingCreditsSequence`).
+    pub campaign_credits_seq: Option<sh2_ui::credits::EndingCreditsSequence>,
+    pub combat_arena: sh2_core::combat::CombatArena,
+    /// Lazy-loaded enemy/boss models & animations evicted on stage transitions (`SH2-181`).
+    pub enemy_assets: EnemyAssetCache,
+    pub key_ready_held: bool,
+    pub key_attack_pressed: bool,
+    pub key_attack_held: bool,
+    /// Rising-edge trigger for the Run / Guard key (`ShiftLeft`/`ShiftRight`; `_DAT_0116db3c` in
+    /// `SLUS_202.28` `PlayerChectGuardSuccess` `0x001101d0`, `DAT_00932ca4` in `sh2pc.exe` `0x00534210`).
+    pub key_guard_pressed: bool,
+    pub combat_enemy_idx: usize,
+    pub struggle_button_press_count: u32,
+    #[cfg(feature = "dev-tools")]
+    pub model_viewer: ModelViewerState,
+    #[cfg(feature = "dev-tools")]
+    pub grapple_viewer: GrappleViewerState,
+    #[cfg(feature = "dev-tools")]
+    pub viewer_asset: Option<CharacterAsset>,
+    #[cfg(feature = "dev-tools")]
+    pub loaded_viewer_model_idx: usize,
+    #[cfg(feature = "dev-tools")]
+    pub loaded_viewer_anm_idx: usize,
+    pub fmv_pipeline: FmvVideoPipeline,
+    pub fmv_playback: FmvPlaybackState,
+    #[cfg(feature = "dev-tools")]
+    pub fmv_viewer: FmvViewerState,
+    pub fmv_session: Option<ActiveFmvSession>,
+    #[cfg(feature = "dev-tools")]
+    pub loaded_fmv_movie_idx: usize,
+    #[cfg(feature = "dev-tools")]
+    pub loaded_fmv_source: FmvVideoSource,
+    pub drama_demo_session: Option<ActiveDramaDemoSession>,
+    pub selected_drama_demo_idx: usize,
+    pub mouse_left_pressed: bool,
+    pub mouse_right_pressed: bool,
+    pub last_cursor_pos: Option<(f64, f64)>,
+    pub key_forward: bool,
+    pub key_backward: bool,
+    pub key_left: bool,
+    pub key_right: bool,
+    pub key_run_held: bool,
+    pub key_look_up: bool,
+    pub key_look_down: bool,
+    pub key_look_left: bool,
+    pub key_look_right: bool,
+    pub key_zoom_in: bool,
+    pub key_zoom_out: bool,
+    pub key_pan_up: bool,
+    pub key_pan_down: bool,
+    pub window_focused: bool,
+    pub cursor_grabbed_for_camera: bool,
+    /// Last cursor visibility passed to `window.set_cursor_visible` so Wayland/X11 is only
+    /// notified on actual state transitions (`SH2-175`).
+    pub last_cursor_visible: Option<bool>,
+    /// Native-resolution CPU/GPU cutaway surface allocated on demand while a cutaway is active
+    /// and dropped (`None`) when cutaways close or rooms transition (`SH2-175`).
+    pub native_cutaway_surface: Option<crate::rooms::campaign_room::cutaway::NativeCutawaySurface>,
+    /// Bounded LRU cache of decoded cutaway `.tex` assets shared by Campaign mode (`SH2-175`).
+    pub cutaway_cache: crate::rooms::cutaway_cache::CutawayLruCache,
+    pub last_menu_state_log: String,
+    pub last_menu_revision: u64,
+    pub active_audio_device: Option<String>,
+    pub loading_screen: Option<LoadingScreen>,
+    pub debug_collision_overlay: bool,
+    pub debug_camera_hud: bool,
+    /// Toggleable Playtest Debug Overlay visibility (`F3` + Options, off by default; `SH2-201`).
+    #[cfg(feature = "dev-tools")]
+    pub playtest_overlay: sh2_debug::PlaytestOverlayState,
+    /// Lazy GPU surface for the Playtest Debug Overlay (`None` while disabled).
+    #[cfg(feature = "dev-tools")]
+    pub playtest_overlay_surface: Option<crate::playtest_hud::PlaytestOverlaySurface>,
+    /// Interactive Developer Console GUI state & playtest cheats (`Options -> Debug` or `--dev`).
+    #[cfg(feature = "dev-tools")]
+    pub dev_console: sh2_debug::DevConsoleState,
+    /// Preserves CLI `--dev` / `--checkpoint` / `--stage` override across unrelated Options saves.
+    #[cfg(feature = "dev-tools")]
+    pub cli_force_dev_console: bool,
+    /// Lazy GPU surface for the Developer Console GUI (`None` while closed).
+    #[cfg(feature = "dev-tools")]
+    pub dev_console_surface: Option<crate::dev_console_hud::DevConsoleSurface>,
+    /// Live `.fcl` `FogEnv` zone index and effective depth-fog near/far recorded per frame.
+    #[cfg(feature = "dev-tools")]
+    pub active_fog_telemetry: crate::playtest_hud::ActiveFogTelemetry,
+    /// EMA-smoothed per-phase frame-time breakdown (`sim`, `3D encode`, `HUD/UI`, `submit+present`) (`SH2-225`).
+    #[cfg(feature = "dev-tools")]
+    pub frame_phase_telemetry: crate::playtest_hud::FramePhaseTelemetry,
+    /// Interactive Playtest Bug Reporter modal & toast state (`F10` / `F8` when Dev Mode off; `SH2-43`).
+    #[cfg(feature = "dev-tools")]
+    pub bug_reporter: sh2_debug::BugReporterModalState,
+    /// Lazy GPU surfaces and captured screenshot buffer for the Playtest Bug Reporter (`SH2-43`).
+    #[cfg(feature = "dev-tools")]
+    pub bug_reporter_hud: crate::bug_reporter_hud::BugReporterHudState,
+    pub skin_matrices_scratch: Vec<[[f32; 4]; 4]>,
+    pub mirror_skin_matrices_scratch: Vec<[[f32; 4]; 4]>,
+    /// Reusable per-frame scratch list for head-tracking look targets (`SH2-182`).
+    pub look_candidates_scratch: Vec<sh2_core::LookTargetCandidate>,
+    /// Dirty-check key `(cutscene_active, stage_id, room_id, flags_hash)` for
+    /// `sync_map_geo_visibility_overrides` (`SH2-182`).
+    pub last_map_geo_vis_key: Option<(bool, Option<u8>, u8, u64)>,
+    /// Unified per-frame `CommandEncoder` shared between 3D scene/GLB passes and swapchain
+    /// presentation so the entire frame submits in a single `queue.submit()` (`SH2-182`).
+    pub frame_encoder: Option<wgpu::CommandEncoder>,
+    pub frame_pacer: FramePacer,
+    pub last_frame: Instant,
+    pub frame_counter: u32,
+    pub sim_time: f32,
+    pub cockroach_swarm: sh2_core::CockroachSwarmState,
+    pub dog_room_levers: sh2_core::DogRoomLeversState,
+    pub sh2ee_ty3_glb: Option<sh2_renderer::GlbGpuModel>,
+    pub sh2ee_mon_glb: Option<sh2_renderer::GlbGpuModel>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::AppState;
+
+    #[test]
+    fn test_sh2_236_should_show_os_cursor_only_for_dev_overlays() {
+        assert!(!AppState::should_show_os_cursor(true, false, false));
+        assert!(AppState::should_show_os_cursor(false, false, false));
+        assert!(AppState::should_show_os_cursor(true, true, false));
+        assert!(AppState::should_show_os_cursor(true, false, true));
+        assert!(AppState::should_show_os_cursor(true, true, true));
+    }
+}

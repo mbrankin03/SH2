@@ -18,7 +18,9 @@ mod playtest_hud;
 mod rooms;
 #[cfg(feature = "dev-tools")]
 mod stage_sweep;
+mod startup;
 mod state;
+mod window_input;
 
 use winit::application::ApplicationHandler;
 use winit::event::WindowEvent;
@@ -28,11 +30,8 @@ use winit::window::WindowId;
 use crate::bootstrap::bootstrap_app_state;
 use crate::cli::CliArgs;
 use crate::frame::redraw_frame;
-use crate::menu_events::{
-    emit_menu_sound, handle_pause_menu_key_input, handle_title_menu_key_input,
-};
+use crate::menu_events::{handle_pause_menu_key_input, handle_title_menu_key_input};
 use crate::state::AppState;
-use sh2_ui::menu::{MenuNavAction, TestRoomKind};
 
 #[derive(Default)]
 struct SilentHillApp {
@@ -171,249 +170,13 @@ impl ApplicationHandler for SilentHillApp {
                 button,
                 ..
             } => {
-                #[cfg(feature = "dev-tools")]
-                if state.bug_reporter.is_open {
-                    let pressed = element_state == winit::event::ElementState::Pressed;
-                    bug_reporter_hud::handle_bug_reporter_mouse_click(state, button, pressed);
-                    return;
-                }
-                let pressed = element_state == winit::event::ElementState::Pressed;
-                if button == winit::event::MouseButton::Left {
-                    state.mouse_left_pressed = pressed;
-                } else if button == winit::event::MouseButton::Right {
-                    state.mouse_right_pressed = pressed;
-                }
-
-                if pressed && !state.menu_ctrl.in_game_active {
-                    // Left/right click cancels Title Screen attract-mode `open.bik` (`MoviePlayOPMovie` `0x00287910`)
-                    if state.menu_ctrl.title_sm.attract_movie_requested
-                        && state.fmv_session.is_some()
-                        && matches!(
-                            button,
-                            winit::event::MouseButton::Left | winit::event::MouseButton::Right
-                        )
-                    {
-                        crate::rooms::fmv_player::stop_active_fmv_session(state);
-                        state.menu_ctrl.title_sm.attract_movie_requested = false;
-                        state.menu_ctrl.title_sm.phase = sh2_ui::menu::TitlePhase::TitleLogo;
-                        state.menu_ctrl.title_sm.start_fade_in();
-                        return;
-                    }
-
-                    // Left click confirms/skips the loading screen when active
-                    if state.menu_ctrl.title_sm.phase == sh2_ui::menu::TitlePhase::TransitionToGame
-                        && button == winit::event::MouseButton::Left
-                    {
-                        if let Some(ref mut ls) = state.loading_screen {
-                            if ls.handle_confirm() {
-                                tracing::info!("Loading Screen: Player clicked continue.");
-                                if let Some(ref mut engine) = state.audio_engine {
-                                    let _ = sh2_audio::play_menu_sound(
-                                        engine,
-                                        state.audio_bank.as_ref(),
-                                        sh2_audio::SoundCueKind::Confirm,
-                                    );
-                                }
-                            }
-                            return;
-                        }
-                    }
-
-                    if state.ingame_menus.save_load.is_some() {
-                        if button == winit::event::MouseButton::Right {
-                            ingame_menus::handle_mouse_right_click(state);
-                        } else if let Some((mx, my)) = state.last_cursor_pos {
-                            ingame_menus::handle_mouse_click(state, mx as f32, my as f32);
-                        }
-                        return;
-                    }
-                    let vw = state.surface_config.width.max(1) as f32;
-                    let vh = state.surface_config.height.max(1) as f32;
-                    let sound = match button {
-                        winit::event::MouseButton::Right | winit::event::MouseButton::Back => {
-                            state.menu_ctrl.handle_nav(MenuNavAction::Cancel)
-                        }
-                        winit::event::MouseButton::Left => {
-                            if let Some((mx, my)) = state.last_cursor_pos {
-                                state
-                                    .menu_ctrl
-                                    .handle_mouse_click(mx as f32, my as f32, vw, vh)
-                            } else {
-                                state.menu_ctrl.handle_nav(MenuNavAction::Confirm)
-                            }
-                        }
-                        _ => sh2_ui::menu::MenuSoundCue::None,
-                    };
-                    emit_menu_sound(state, sound, "Menu");
-                    if state.menu_ctrl.title_sm.exit_requested {
-                        tracing::info!("Main Menu: Exit confirmed via mouse, closing application.");
-                        event_loop.exit();
-                    }
-                } else if pressed
-                    && state.menu_ctrl.in_game_active
-                    && state.menu_ctrl.pause_menu.is_open
-                {
-                    if button == winit::event::MouseButton::Right {
-                        menu_events::handle_pause_menu_right_click(state);
-                    } else if button == winit::event::MouseButton::Left {
-                        if let Some((mx, my)) = state.last_cursor_pos {
-                            menu_events::handle_pause_menu_mouse_click(state, mx as f32, my as f32);
-                        }
-                    }
-                } else if pressed
-                    && state.menu_ctrl.in_game_active
-                    && state.ingame_menus.is_any_open()
-                {
-                    if button == winit::event::MouseButton::Right {
-                        if state.ingame_menus.options_from_inventory {
-                            ingame_menus::handle_key_input(
-                                state,
-                                winit::keyboard::KeyCode::Escape,
-                                true,
-                            );
-                        } else if state.ingame_menus.save_load.is_some()
-                            || state.ingame_menus.inventory.is_open
-                        {
-                            ingame_menus::handle_mouse_right_click(state);
-                        }
-                    } else if button == winit::event::MouseButton::Left {
-                        if let Some((mx, my)) = state.last_cursor_pos {
-                            ingame_menus::handle_mouse_click(state, mx as f32, my as f32);
-                        }
-                    }
-                } else if state.menu_ctrl.in_game_active
-                    && !state.menu_ctrl.pause_menu.is_open
-                    && !state.ingame_menus.is_any_open()
-                    && state.is_3d_gameplay_room()
-                {
-                    let combat_active = state.active_test_room == TestRoomKind::CombatArena
-                        || state.campaign_orchestrator.is_some();
-                    if button == winit::event::MouseButton::Right {
-                        state.key_ready_held = pressed;
-                    } else if button == winit::event::MouseButton::Left && combat_active {
-                        if pressed && !state.key_attack_held {
-                            state.key_attack_pressed = true;
-                        }
-                        state.key_attack_held = pressed;
-                    }
-                    if pressed
-                        && combat_active
-                        && state.combat_arena.player.mode == sh2_core::combat::CombatMode::Held
-                    {
-                        state.struggle_button_press_count += 1;
-                    }
-                }
+                window_input::handle_mouse_input(state, event_loop, element_state, button);
             }
             WindowEvent::CursorMoved { position, .. } => {
-                #[cfg(feature = "dev-tools")]
-                if state.bug_reporter.is_open {
-                    state.last_cursor_pos = Some((position.x, position.y));
-                    return;
-                }
-                let vw = state.surface_config.width.max(1) as f32;
-                let vh = state.surface_config.height.max(1) as f32;
-                if !state.menu_ctrl.in_game_active && state.ingame_menus.save_load.is_some() {
-                    ingame_menus::handle_mouse_move(state, position.x as f32, position.y as f32);
-                } else if !state.menu_ctrl.in_game_active || state.menu_ctrl.pause_menu.is_open {
-                    let cue = state.menu_ctrl.handle_mouse_move(
-                        position.x as f32,
-                        position.y as f32,
-                        vw,
-                        vh,
-                    );
-                    if cue != sh2_ui::menu::MenuSoundCue::None {
-                        emit_menu_sound(state, cue, "MenuHover");
-                    }
-                } else if state.menu_ctrl.in_game_active && state.ingame_menus.is_any_open() {
-                    ingame_menus::handle_mouse_move(state, position.x as f32, position.y as f32);
-                }
-                #[cfg(feature = "dev-tools")]
-                if let Some((last_x, last_y)) = state.last_cursor_pos {
-                    let dx = (position.x - last_x) as f32;
-                    let dy = (position.y - last_y) as f32;
-                    if state.menu_ctrl.in_game_active {
-                        if state.active_test_room == TestRoomKind::ModelAndTextureViewer {
-                            if state.mouse_left_pressed {
-                                state.model_viewer.camera.orbit(-dx * 0.007, dy * 0.007);
-                            } else if state.mouse_right_pressed {
-                                state.model_viewer.camera.pan(-dx * 2.0, dy * 2.0);
-                            }
-                        } else if state.active_test_room == TestRoomKind::GrappleAnimationRoom {
-                            if state.mouse_left_pressed {
-                                state.grapple_viewer.camera.orbit(-dx * 0.007, dy * 0.007);
-                            } else if state.mouse_right_pressed {
-                                state.grapple_viewer.camera.pan(-dx * 2.0, dy * 2.0);
-                            }
-                        }
-                    }
-                }
-                state.last_cursor_pos = Some((position.x, position.y));
+                window_input::handle_cursor_moved(state, position);
             }
             WindowEvent::MouseWheel { delta, .. } => {
-                #[cfg(feature = "dev-tools")]
-                if state.bug_reporter.is_open {
-                    return;
-                }
-                let raw_lines = match delta {
-                    winit::event::MouseScrollDelta::LineDelta(_, y) => y,
-                    winit::event::MouseScrollDelta::PixelDelta(pos) => (pos.y as f32) / 36.0,
-                };
-                if !state.menu_ctrl.in_game_active
-                    || (state.menu_ctrl.pause_menu.is_open
-                        && state.menu_ctrl.pause_menu.sub_phase
-                            == sh2_ui::pause::PauseSubPhase::InOptionsMenu)
-                    || state.ingame_menus.options_from_inventory
-                    || state.ingame_menus.save_load.is_some()
-                    || state.ingame_menus.inventory.is_open
-                {
-                    let steps = if raw_lines.abs() >= 0.1 {
-                        let s = (-raw_lines).round() as i32;
-                        if s == 0 {
-                            if raw_lines > 0.0 {
-                                -1
-                            } else {
-                                1
-                            }
-                        } else {
-                            s
-                        }
-                    } else {
-                        0
-                    };
-                    if steps != 0 {
-                        if state.ingame_menus.options_from_inventory
-                            || state.ingame_menus.save_load.is_some()
-                            || state.ingame_menus.inventory.is_open
-                        {
-                            ingame_menus::handle_mouse_wheel(state, steps);
-                        } else {
-                            let vw = state.surface_config.width.max(1) as f32;
-                            let vh = state.surface_config.height.max(1) as f32;
-                            let cue = state.menu_ctrl.handle_mouse_wheel(
-                                steps,
-                                state.last_cursor_pos,
-                                vw,
-                                vh,
-                            );
-                            if cue != sh2_ui::menu::MenuSoundCue::None {
-                                emit_menu_sound(state, cue, "MenuScroll");
-                            }
-                        }
-                    }
-                } else if state.menu_ctrl.in_game_active {
-                    #[cfg(feature = "dev-tools")]
-                    {
-                        let scroll = match delta {
-                            winit::event::MouseScrollDelta::LineDelta(_, y) => y * 150.0,
-                            winit::event::MouseScrollDelta::PixelDelta(pos) => pos.y as f32 * 1.5,
-                        };
-                        if state.active_test_room == TestRoomKind::ModelAndTextureViewer {
-                            state.model_viewer.camera.zoom(-scroll);
-                        } else if state.active_test_room == TestRoomKind::GrappleAnimationRoom {
-                            state.grapple_viewer.camera.zoom(-scroll);
-                        }
-                    }
-                }
+                window_input::handle_mouse_wheel(state, delta);
             }
             WindowEvent::CloseRequested => {
                 tracing::info!("Close requested, shutting down...");
@@ -518,78 +281,10 @@ impl ApplicationHandler for SilentHillApp {
 }
 
 fn main() {
-    #[cfg(feature = "dev-tools")]
-    {
-        bug_reporter_hud::init_tracing_with_ring_buffer();
-        bug_reporter_hud::install_crash_panic_hook();
-    }
-    #[cfg(not(feature = "dev-tools"))]
-    tracing_subscriber::fmt::init();
-    tracing::info!(
-        "Starting Silent Hill 2 Open Port Interactive Playable Test with Skeletal Mesh Runtime..."
-    );
+    startup::init_tracing_and_panic_hook();
 
     let cli_args = CliArgs::parse_from_env();
-    if cli_args.verify_fmv_pack {
-        let resolver = sh2_assets::AssetPathResolver::resolve();
-        let Some(dir) = resolver.resolve_4k_vsr_fmv_dir() else {
-            eprintln!("4K VSR FMV pack directory not found. Set SH2_VSR_DIR or place files in mods/4k_vsr_fmvs/ or sh2e/movie_4k/.");
-            std::process::exit(1);
-        };
-        match sh2_assets::verify_fmv_pack(&dir) {
-            Ok(report) => {
-                println!(
-                    "SH2 4K VSR FMV Pack v{} ({}): {}/{} verified",
-                    report.version,
-                    dir.display(),
-                    report.verified,
-                    report.total
-                );
-                for (name, status) in &report.results {
-                    println!("  {name:<28} {status:?}");
-                }
-                std::process::exit(if report.all_verified() { 0 } else { 1 });
-            }
-            Err(err) => {
-                eprintln!("Failed to verify FMV pack at {}: {err}", dir.display());
-                std::process::exit(1);
-            }
-        }
-    }
-
-    #[cfg(feature = "dev-tools")]
-    if cli_args.generate_save_pack {
-        let cfg_path = std::path::Path::new("config.json");
-        let cfg = sh2_core::config::AppConfig::load_from_file(cfg_path);
-        let save_dir = sh2_app::save_paths::resolve_save_dir(cfg_path, &cfg);
-        match sh2_debug::generate_checkpoint_save_pack(&save_dir) {
-            Ok(count) => {
-                println!(
-                    "Generated {count} Silent Hill 2 playtest checkpoint saves in {}",
-                    save_dir.display()
-                );
-                std::process::exit(0);
-            }
-            Err(err) => {
-                eprintln!("Failed to generate checkpoint save pack: {err}");
-                std::process::exit(1);
-            }
-        }
-    }
-
-    #[cfg(feature = "dev-tools")]
-    if let Some(ref out_dir) = cli_args.smoke_sweep_out_dir {
-        match stage_sweep::run_all_58_stages_smoke_sweep(std::path::Path::new(out_dir)) {
-            Ok(summary) => {
-                println!("{summary}");
-                std::process::exit(if summary.failed_count == 0 { 0 } else { 1 });
-            }
-            Err(err) => {
-                eprintln!("58-stage smoke sweep failed: {err}");
-                std::process::exit(1);
-            }
-        }
-    }
+    startup::handle_cli_early_exit_commands(&cli_args);
 
     let event_loop = EventLoop::new().expect("Failed to create winit event loop");
     event_loop.set_control_flow(ControlFlow::Poll);

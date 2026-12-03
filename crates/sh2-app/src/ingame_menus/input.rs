@@ -1,0 +1,284 @@
+//! Keyboard and mouse input handlers for single-screen in-game menus.
+
+use winit::keyboard::KeyCode;
+
+use crate::menu_events::emit_menu_sound;
+use crate::state::AppState;
+use sh2_ui::map::PaperMapAction;
+use sh2_ui::memo::MemoAction;
+use sh2_ui::menu::{MenuNavAction, MenuSoundCue};
+
+use super::actions::{
+    self, apply_inventory_action, build_player_snapshot, handle_options_from_inventory_key,
+};
+use super::assets::{ensure_map_sheet_loaded, ensure_memo_assets_loaded};
+use super::save_load::{
+    handle_save_load_key, handle_save_load_mouse_click, handle_save_load_mouse_move,
+    handle_save_load_mouse_wheel, handle_save_load_right_click,
+};
+use super::{
+    open_map_direct, play_map_paper_sfx, restore_gameplay_phase_on_map_close,
+    restore_gameplay_phase_on_memo_close,
+};
+
+/// Handles keyboard input while any single-screen in-game menu is open.
+pub(crate) fn handle_key_input(state: &mut AppState, key_code: KeyCode, pressed: bool) {
+    // Track held directional keys for continuous paper map panning (`ChizuControl` 307.2/384.0 px/s)
+    if state.ingame_menus.map_viewer.is_open {
+        match key_code {
+            KeyCode::KeyW | KeyCode::ArrowUp => state.ingame_menus.held_map_pan[0] = pressed,
+            KeyCode::KeyS | KeyCode::ArrowDown => state.ingame_menus.held_map_pan[1] = pressed,
+            KeyCode::KeyA | KeyCode::ArrowLeft => state.ingame_menus.held_map_pan[2] = pressed,
+            KeyCode::KeyD | KeyCode::ArrowRight => state.ingame_menus.held_map_pan[3] = pressed,
+            _ => {}
+        }
+    }
+
+    if !pressed {
+        return;
+    }
+
+    if state.ingame_menus.options_from_inventory {
+        handle_options_from_inventory_key(state, key_code);
+        return;
+    }
+
+    if state.ingame_menus.save_load.is_some() {
+        handle_save_load_key(state, key_code);
+        return;
+    }
+
+    if state.ingame_menus.map_viewer.is_open {
+        let nav = key_to_nav(key_code, true, false);
+        if let Some(nav) = nav {
+            let return_to_inv = state.ingame_menus.map_viewer.opened_from_inventory;
+            let (cue, action) = state
+                .ingame_menus
+                .map_viewer
+                .handle_nav(nav, &state.sim_core.scenario.flags);
+            emit_menu_sound(state, cue, "Map");
+            match action {
+                PaperMapAction::MapSheetChanged(new_id) => {
+                    ensure_map_sheet_loaded(state, new_id);
+                    play_map_paper_sfx(state);
+                }
+                PaperMapAction::Close => {
+                    state.ingame_menus.held_map_pan = [false; 4];
+                    if return_to_inv {
+                        state
+                            .ingame_menus
+                            .inventory
+                            .open(&state.sim_core.scenario.inventory_mgr);
+                    } else if let Some(ref mut orch) = state.campaign_orchestrator {
+                        restore_gameplay_phase_on_map_close(orch);
+                    }
+                }
+                PaperMapAction::None => {}
+            }
+        }
+        return;
+    }
+
+    if state.ingame_menus.memo_reader.is_open {
+        if let Some(nav) = key_to_nav(key_code, false, false) {
+            let (cue, action) = state.ingame_menus.memo_reader.handle_nav(
+                nav,
+                &state.sim_core.scenario.flags,
+                state.ingame_menus.memo_messages.as_ref(),
+            );
+            emit_menu_sound(state, cue, "Memo");
+            match action {
+                MemoAction::TexturesChanged {
+                    backdrop_path,
+                    layer_path,
+                } => ensure_memo_assets_loaded(state, backdrop_path, layer_path),
+                MemoAction::Close => {
+                    let return_to_inv = state.ingame_menus.memo_opened_from_inventory;
+                    state.ingame_menus.memo_opened_from_inventory = false;
+                    if return_to_inv {
+                        state
+                            .ingame_menus
+                            .inventory
+                            .open(&state.sim_core.scenario.inventory_mgr);
+                    } else if let Some(ref mut orch) = state.campaign_orchestrator {
+                        restore_gameplay_phase_on_memo_close(orch);
+                    }
+                }
+                MemoAction::None => {}
+            }
+        }
+        return;
+    }
+
+    if state.ingame_menus.inventory.is_open {
+        if key_code == KeyCode::KeyM {
+            open_map_direct(state, true);
+            return;
+        }
+        if let Some(nav) = key_to_nav(key_code, false, true) {
+            let snapshot = build_player_snapshot(state);
+            let (cue, action) = state.ingame_menus.inventory.handle_nav(
+                nav,
+                &state.sim_core.scenario.inventory_mgr,
+                &snapshot,
+            );
+            emit_menu_sound(state, cue, "Inventory");
+            apply_inventory_action(state, action);
+        }
+    }
+}
+
+pub(super) fn key_to_nav(
+    key_code: KeyCode,
+    close_on_m: bool,
+    close_on_inv: bool,
+) -> Option<MenuNavAction> {
+    match key_code {
+        KeyCode::KeyW | KeyCode::ArrowUp => Some(MenuNavAction::Up),
+        KeyCode::KeyS | KeyCode::ArrowDown => Some(MenuNavAction::Down),
+        KeyCode::KeyA | KeyCode::ArrowLeft => Some(MenuNavAction::Left),
+        KeyCode::KeyD | KeyCode::ArrowRight => Some(MenuNavAction::Right),
+        KeyCode::Enter | KeyCode::NumpadEnter | KeyCode::Space => Some(MenuNavAction::Confirm),
+        KeyCode::Escape | KeyCode::Backspace => Some(MenuNavAction::Cancel),
+        KeyCode::KeyM if close_on_m => Some(MenuNavAction::Cancel),
+        KeyCode::Tab | KeyCode::KeyI if close_on_inv => Some(MenuNavAction::Cancel),
+        _ => None,
+    }
+}
+
+/// Routes mouse cursor movement when Inventory or Inventory->Options is open (`CommandWindowMouseFix.cpp`).
+pub(crate) fn handle_mouse_move(state: &mut AppState, mouse_x: f32, mouse_y: f32) {
+    let vw = state.surface_config.width.max(1) as f32;
+    let vh = state.surface_config.height.max(1) as f32;
+    if state.ingame_menus.options_from_inventory && !state.ingame_menus.options_closing_to_inventory
+    {
+        let (ox, oy, cw, ch) = sh2_ui::inventory::ps2_ui_canvas_rect(vw, vh);
+        if cw > 0.0 && ch > 0.0 {
+            let ps2_x = (mouse_x - ox) * 512.0 / cw;
+            let ps2_y = (mouse_y - oy) * 448.0 / ch;
+            if state.menu_ctrl.options_menu.handle_mouse_move(ps2_x, ps2_y) {
+                state.menu_ctrl.revision = state.menu_ctrl.revision.wrapping_add(1);
+                emit_menu_sound(state, MenuSoundCue::CursorMove, "Inventory Options");
+            }
+        }
+        return;
+    }
+    if state.ingame_menus.save_load.is_some() {
+        handle_save_load_mouse_move(state, mouse_x, mouse_y, vw, vh);
+        return;
+    }
+    if state.ingame_menus.inventory.is_open {
+        state
+            .ingame_menus
+            .inventory
+            .handle_mouse_move(mouse_x, mouse_y, vw, vh);
+    }
+}
+
+/// Routes left mouse click when Inventory, Inventory->Options, or Save/Load is open.
+pub(crate) fn handle_mouse_click(state: &mut AppState, mouse_x: f32, mouse_y: f32) {
+    let vw = state.surface_config.width.max(1) as f32;
+    let vh = state.surface_config.height.max(1) as f32;
+    if state.ingame_menus.options_from_inventory && !state.ingame_menus.options_closing_to_inventory
+    {
+        let (ox, oy, cw, ch) = sh2_ui::inventory::ps2_ui_canvas_rect(vw, vh);
+        if cw > 0.0 && ch > 0.0 {
+            let ps2_x = (mouse_x - ox) * 512.0 / cw;
+            let ps2_y = (mouse_y - oy) * 448.0 / ch;
+            if let Some(cue) = state
+                .menu_ctrl
+                .options_menu
+                .handle_mouse_click(ps2_x, ps2_y)
+            {
+                let (saved_cfg, _) = state.menu_ctrl.options_menu.commit_changes();
+                state.menu_ctrl.config_applied_pending = Some(saved_cfg.clone());
+                let _ = saved_cfg.save_to_file(&state.menu_ctrl.config_path);
+                crate::menu_events::sync_audio_config(state, &saved_cfg);
+                if cue == sh2_ui::options::OptionsSoundCue::ValueChange {
+                    actions::play_options_volume_or_cursor_sfx(state);
+                } else {
+                    emit_menu_sound(state, MenuSoundCue::Confirm, "Inventory Options");
+                }
+            }
+        }
+        return;
+    }
+    if state.ingame_menus.save_load.is_some() {
+        handle_save_load_mouse_click(state, mouse_x, mouse_y, vw, vh);
+        return;
+    }
+    if state.ingame_menus.inventory.is_open {
+        let snapshot = build_player_snapshot(state);
+        let (cue, action) = state.ingame_menus.inventory.handle_mouse_click(
+            mouse_x,
+            mouse_y,
+            vw,
+            vh,
+            &state.sim_core.scenario.inventory_mgr,
+            &snapshot,
+        );
+        emit_menu_sound(state, cue, "Inventory");
+        apply_inventory_action(state, action);
+    }
+}
+
+/// Routes right mouse click (Cancel / Back) when Save/Load or Inventory is open.
+pub(crate) fn handle_mouse_right_click(state: &mut AppState) {
+    if state.ingame_menus.save_load.is_some() {
+        handle_save_load_right_click(state);
+        return;
+    }
+    if state.ingame_menus.inventory.is_open {
+        let snapshot = build_player_snapshot(state);
+        let (cue, action) = state.ingame_menus.inventory.handle_nav(
+            MenuNavAction::Cancel,
+            &state.sim_core.scenario.inventory_mgr,
+            &snapshot,
+        );
+        emit_menu_sound(state, cue, "Inventory");
+        apply_inventory_action(state, action);
+    }
+}
+
+/// Routes mouse scroll wheel when Inventory, Inventory->Options, or Save/Load is open.
+pub(crate) fn handle_mouse_wheel(state: &mut AppState, steps: i32) {
+    if steps == 0 {
+        return;
+    }
+    if state.ingame_menus.save_load.is_some() {
+        handle_save_load_mouse_wheel(state, steps);
+        return;
+    }
+    if !state.ingame_menus.options_from_inventory || state.ingame_menus.options_closing_to_inventory
+    {
+        if state.ingame_menus.inventory.is_open {
+            let snapshot = build_player_snapshot(state);
+            let (cue, action) = state.ingame_menus.inventory.handle_mouse_wheel(
+                steps,
+                &state.sim_core.scenario.inventory_mgr,
+                &snapshot,
+            );
+            emit_menu_sound(state, cue, "Inventory");
+            apply_inventory_action(state, action);
+        }
+        return;
+    }
+    let vw = state.surface_config.width.max(1) as f32;
+    let vh = state.surface_config.height.max(1) as f32;
+    let hover_ps2 = state.last_cursor_pos.and_then(|(mx, my)| {
+        let (ox, oy, cw, ch) = sh2_ui::inventory::ps2_ui_canvas_rect(vw, vh);
+        if cw > 0.0 && ch > 0.0 {
+            Some(((mx as f32 - ox) * 512.0 / cw, (my as f32 - oy) * 448.0 / ch))
+        } else {
+            None
+        }
+    });
+    let cue = state
+        .menu_ctrl
+        .options_menu
+        .handle_mouse_wheel(steps, hover_ps2);
+    if cue != sh2_ui::options::OptionsSoundCue::None {
+        state.menu_ctrl.revision = state.menu_ctrl.revision.wrapping_add(1);
+        emit_menu_sound(state, MenuSoundCue::CursorMove, "Inventory Options");
+    }
+}

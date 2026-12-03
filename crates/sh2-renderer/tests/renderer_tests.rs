@@ -7,6 +7,7 @@ mod renderer_suite {
     mod cutscene_first_toilet_lighting_test;
     mod er01_restroom_parity_test;
     mod first_person_body_view_test;
+    pub mod harness;
     mod ob01_observation_deck_parity_test;
     mod render_tests;
     mod sh2_100_fx_test;

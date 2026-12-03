@@ -103,8 +103,6 @@ fn vs_main(
     let up = cross(to_cam, right);
 
     let world_vertex = center + (right * corner.x + up * corner.y) * radius;
-    // Fade smoothly as particles approach the camera lens so billboards never clip or pop
-    let near_fade = clamp((to_cam_len - 350.0) / 1100.0, 0.0, 1.0);
 
     // Exact `sh2pc.exe` `FUN_00488a00` (`sh2pc_00480000.c:5775-5782`) billboard UV sub-patch:
     // each particle owns a wrapped `[0, 1)` center in `fog.tex` and spans `±0.048828125`
@@ -115,6 +113,12 @@ fn vs_main(
 
     var out: VertexOutput;
     out.clip_pos = camera.view_proj * vec4<f32>(world_vertex, 1.0);
+    // Exact 1:1 `sh2pc.exe` `FUN_00488a00` (`sh2pc_00480000.c:5606,5682-5683,5715-5717`) /
+    // `SLUS_202.28` `fogMakePacket` (`0x0016bb70`, `Fog/fog.c:2335-2349`) near-plane fade:
+    // `scaled_z = view_z * 1.4`; fade linearly from `64.0` to `64.0 + 512.0` (`* 0.001953125`),
+    // preserving authentic near-field 3D mist billboards (`0.4 m..1.5 m`) as James walks forward (`SH2-229`).
+    let scaled_z = out.clip_pos.w * 1.4;
+    let near_fade = clamp((scaled_z - 64.0) * 0.001953125, 0.0, 1.0);
     out.local_pos = corner;
     out.uv = uv_center + corner * uv_half_span;
     out.color_alpha = vec4<f32>(inst.color_alpha.rgb, inst.color_alpha.a * near_fade);
@@ -157,11 +161,23 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     // `D3DTSS_COLOROP = D3DTOP_MODULATE2X (5)` with `diffuse.rgb = 0x80/255` -> `texel.rgb * in.color_alpha.rgb`
     // (preserving `fog.tex`'s ~0.51 soft-gray mist tone instead of pure white),
     // and `D3DTSS_ALPHAOP = D3DTOP_MODULATE (4)` with `D3DBLEND_SRCALPHA` (`48/255` on `ob01`).
+    // In `ModernVolumetric` mode (`fog.layer_transparencies.z > 0.5`), smoothly tint distant
+    // mist billboards toward `fog.fog_color.rgb` across `[fog_near, fog_far]` so 400-500 particle
+    // slabs never form a sharp bright-vs-dark horizon band against open sky (`ca12`/`cb64`, `SH2-229`).
+    var rgb = in.color_alpha.rgb * texel.rgb;
+    if (fog.layer_transparencies.z > 0.5 && fog.fog_far > fog.fog_near + 1.0) {
+        let far_blend = clamp(
+            (in.view_z_radius.x - fog.fog_near) / (fog.fog_far - fog.fog_near),
+            0.0,
+            1.0,
+        );
+        rgb = mix(rgb, fog.fog_color.rgb, far_blend);
+    }
     let alpha = radial * texel.r * in.color_alpha.a * soft_fade;
     if (alpha < 0.003) {
         discard;
     }
-    return vec4<f32>(in.color_alpha.rgb * texel.rgb, alpha);
+    return vec4<f32>(rgb, alpha);
 }
 "#;
 

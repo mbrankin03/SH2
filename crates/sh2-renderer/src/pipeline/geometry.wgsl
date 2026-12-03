@@ -27,12 +27,32 @@ struct SpotlightUniforms {
     char_global_ambient: vec4<f32>,
 };
 
+struct MapFogUniforms {
+    fog_color: vec4<f32>,
+    fog_near: f32,
+    fog_far: f32,
+    density: f32,
+    time: f32,
+    step_count: u32,
+    curve_type: u32,
+    speed_mult: f32,
+    ambient_fog_coupling: f32,
+    layer1_uv_scale: vec4<f32>,
+    layer2_params: vec4<f32>,
+    layer_transparencies: vec4<f32>,
+    shadow_view_proj: mat4x4<f32>,
+    depth_fog_params: vec4<f32>,
+    screen_fog_uv: vec4<f32>,
+    wind_vec: vec4<f32>,
+};
+
 @group(0) @binding(0) var<uniform> camera: CameraUniforms;
 @group(0) @binding(1) var<uniform> spotlight: SpotlightUniforms;
 @group(0) @binding(2) var<uniform> pcss_u: PcssShadowUniforms;
 @group(0) @binding(3) var pcss_shadow_map: texture_depth_2d;
 @group(0) @binding(4) var specular_sphere_tex: texture_2d<f32>;
 @group(0) @binding(5) var specular_sphere_sampler: sampler;
+@group(0) @binding(6) var<uniform> fog: MapFogUniforms;
 
 @group(1) @binding(0) var diffuse_texture: texture_2d<f32>;
 @group(1) @binding(1) var diffuse_sampler: sampler;
@@ -280,4 +300,44 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
 fn fs_opaque(in: VertexOutput) -> @location(0) vec4<f32> {
     let shaded = shade_geometry_fragment(in);
     return vec4<f32>(shaded.rgb, 1.0);
+}
+
+// Post-depth-fog `BatchGroup::Transparent` entry point (`sh2pc.exe` `FUN_005b4cc0` `0x005b4cc0`,
+// `iVar2 == 1` Transparent pass with `D3DRS_FOGENABLE (0x1c) = 1` & `VS[1..4]` `oFog.x`,
+// `SLUS_202.28` `sh2gfw_Set_DepthFog` `0x00175df0`). Drawing semi-transparent fences/foliage
+// onto `fog_color_view` AFTER `FogComputePipeline` ensures distant opaque geometry behind
+// semi-transparent wire/leaf fringe pixels (`alpha ∈ (0, 1)`) is already fogged before blending,
+// eliminating dark silhouette ghost cutoffs on `cb64` chain-link fences and `ca12` foliage (`SH2-229`).
+@fragment
+fn fs_transparent_fogged(in: VertexOutput) -> @location(0) vec4<f32> {
+    let shaded = shade_geometry_fragment(in);
+    let view_z = 1.0 / max(in.clip_position.w, 1e-6);
+    let fog_min = min(fog.depth_fog_params.z, fog.depth_fog_params.w);
+    let fog_max = max(fog.depth_fog_params.z, fog.depth_fog_params.w);
+    let span = max(1e-4, fog.fog_far - fog.fog_near);
+    var base_curve: f32;
+    if (fog.curve_type == 0u && fog.fog_near > 1e-4 && fog.fog_far > fog.fog_near + 1e-4) {
+        let persp_fa = (fog.fog_far * fog.fog_near * (fog_min - fog_max)) / span;
+        let persp_fb = (fog.fog_far * fog_max - fog.fog_near * fog_min) / span;
+        base_curve = clamp(persp_fa / max(view_z, 1e-4) + persp_fb, 0.0, 1.0);
+    } else {
+        let linear_t = clamp((view_z - fog.fog_near) / span, 0.0, 1.0);
+        if (fog.curve_type == 1u) {
+            base_curve = clamp(mix(fog_min, fog_max, 1.0 - exp(-3.0 * linear_t)), 0.0, 1.0);
+        } else if (fog.curve_type == 2u) {
+            base_curve = clamp(mix(fog_min, fog_max, 1.0 - exp(-4.0 * linear_t * linear_t)), 0.0, 1.0);
+        } else {
+            base_curve = clamp(mix(fog_min, fog_max, linear_t), 0.0, 1.0);
+        }
+    }
+    let effective_density = clamp(fog.density * fog.fog_color.a, 0.0, 2.0);
+    let fog_factor = clamp(base_curve * effective_density, 0.0, 1.0);
+    let env_tint = select(vec3<f32>(1.0), spotlight.ambient_tint.xyz, spotlight.ambient_tint.w > 0.001);
+    let coupled_fog_rgb = mix(
+        fog.fog_color.rgb,
+        fog.fog_color.rgb * env_tint,
+        clamp(fog.ambient_fog_coupling, 0.0, 1.0),
+    );
+    let fogged_rgb = mix(shaded.rgb, coupled_fog_rgb, fog_factor);
+    return vec4<f32>(fogged_rgb, shaded.a);
 }

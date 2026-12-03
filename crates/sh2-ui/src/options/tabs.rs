@@ -10,7 +10,7 @@ impl OptionsMenu {
     pub fn item_count(&self) -> usize {
         match self.active_tab {
             OptionsTab::Root => 11,
-            OptionsTab::Video => 23,
+            OptionsTab::Video => 24,
             OptionsTab::Audio => {
                 if self.audio_pack_status.both_detected() {
                     12
@@ -249,6 +249,14 @@ impl OptionsMenu {
                     "Enhanced (SH2:EE Teardrops)"
                 } else {
                     "Original (PS2 Streaks)"
+                }),
+            )),
+            23 => Some((
+                "Forward Fog Drift",
+                Cow::Borrowed(if v.enable_forward_fog_parallax {
+                    "ON (Native Parallax)"
+                } else {
+                    "OFF (PS2 1:1)"
                 }),
             )),
             _ => None,
@@ -804,6 +812,7 @@ impl OptionsMenu {
                 };
             }
             22 => v.enable_enhanced_rain = !v.enable_enhanced_rain,
+            23 => v.enable_forward_fog_parallax = !v.enable_forward_fog_parallax,
             _ => return Some(OptionsSoundCue::None),
         }
         None

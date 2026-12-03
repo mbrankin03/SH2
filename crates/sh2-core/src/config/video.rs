@@ -624,6 +624,11 @@ pub struct VideoOptions {
     /// Use SH2:EE title screen (`SILENT HILL 2 / ENHANCED EDITION`) when `true`, or original PS2 (`SILENT HILL 2`) when `false`.
     #[serde(default = "default_true")]
     pub enable_enhanced_title_screen: bool,
+    /// Opt-in forward-Z camera-movement UV drift on the 2D screen-fog overlay (`SH2-229`).
+    /// When `false` (default, strict 1:1 PS2 `fog_view_screen_fog` `0x0016c1c0`), screen-fog UV
+    /// scrolling couples strictly to view-space `X`/`Y` displacement and wind.
+    #[serde(default)]
+    pub enable_forward_fog_parallax: bool,
     /// FMV cutscene video source preference (`SH2-90`).
     #[serde(default)]
     pub fmv_source: FmvCutsceneSource,
@@ -658,6 +663,7 @@ impl Default for VideoOptions {
             enable_fire_heat_haze: false,
             enable_spark_flash_lights: false,
             enable_enhanced_rain: false,
+            enable_forward_fog_parallax: false,
             enable_enhanced_title_screen: true,
             fmv_source: FmvCutsceneSource::default(),
         }

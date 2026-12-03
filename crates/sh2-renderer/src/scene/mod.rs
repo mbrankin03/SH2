@@ -394,7 +394,13 @@ impl RenderContext {
             rpass.draw(0..6, 0..flare_count);
         }
 
-        // 2. Volumetric Fog & Post-Processing Compute Passes
-        self.dispatch_compute_passes(encoder, skeletal_meshes);
+        // 2. Volumetric Fog, Post-Fog Transparent & Post-Processing Compute Passes
+        self.dispatch_compute_passes(
+            encoder,
+            maps,
+            skeletal_meshes,
+            vis_filter.as_ref(),
+            main_frustum.as_ref(),
+        );
     }
 }

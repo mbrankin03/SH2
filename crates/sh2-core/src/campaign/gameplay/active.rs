@@ -433,10 +433,13 @@ pub(crate) fn run_active_gameplay(
     sync_outdoor_streaming(sim, outdoor_streamer, input.prefer_sh2ee, effects);
 
     // While gameplay controls are locked by a stage event message (outside an active
-    // `PlayerEventMove`), transition locomotion to `Stand`/`Idle` and keep `sim.animation`
-    // advancing so James never freezes mid-stride (`SLUS_202.28` `PlayableMain` `0x0020b3c0`,
-    // `SH2-233`).
-    if *player_locked && !sim.event_move.is_active() {
+    // `PlayerEventMove` or scripted `PlayerEventAnimState` override already stepped at line 357),
+    // transition locomotion to `Stand`/`Idle` and keep `sim.animation` advancing so James never
+    // freezes mid-stride (`SLUS_202.28` `PlayableMain` `0x0020b3c0`, `SH2-233` / `SH2-235`).
+    if *player_locked
+        && !sim.event_move.is_active()
+        && sim.event_anim == crate::animation::PlayerEventAnimState::None
+    {
         sim.tick_locked_event_idle(dt_sec);
     }
 

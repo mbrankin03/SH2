@@ -148,25 +148,27 @@ pub fn write_bug_report_bundle(
         source,
     })?;
 
-    // 3. note.txt
+    // 3. screenshot.jpg (JPEG) or screenshot.png (PNG) — detected from magic bytes
+    let screenshot_filename = screenshot_png.map(detect_screenshot_filename);
+    let screenshot_path =
+        if let (Some(img_bytes), Some(filename)) = (screenshot_png, screenshot_filename) {
+            let path = bundle_dir.join(filename);
+            fs::write(&path, img_bytes).map_err(|source| BugReportError::Io {
+                path: path.clone(),
+                source,
+            })?;
+            Some(path)
+        } else {
+            None
+        };
+
+    // 4. note.txt
     let note_path = bundle_dir.join("note.txt");
-    let note_body = format_note_txt(&final_telemetry, screenshot_png.is_some());
+    let note_body = format_note_txt(&final_telemetry, screenshot_filename);
     fs::write(&note_path, note_body).map_err(|source| BugReportError::Io {
         path: note_path.clone(),
         source,
     })?;
-
-    // 4. screenshot.png (optional)
-    let screenshot_path = if let Some(png_bytes) = screenshot_png {
-        let path = bundle_dir.join("screenshot.png");
-        fs::write(&path, png_bytes).map_err(|source| BugReportError::Io {
-            path: path.clone(),
-            source,
-        })?;
-        Some(path)
-    } else {
-        None
-    };
 
     // 5. Append to daily playtest_notes.md
     let session_log_path = day_dir.join("playtest_notes.md");
@@ -174,7 +176,7 @@ pub fn write_bug_report_bundle(
         &session_log_path,
         &date_folder,
         &final_telemetry,
-        screenshot_path.is_some(),
+        screenshot_filename,
     )?;
 
     Ok(SavedBugReport {
@@ -308,7 +310,15 @@ pub fn slugify_note_key(note: &str) -> String {
     slug
 }
 
-fn format_note_txt(telemetry: &BugReportTelemetry, has_screenshot: bool) -> String {
+fn detect_screenshot_filename(bytes: &[u8]) -> &'static str {
+    if bytes.starts_with(&[0xFF, 0xD8]) {
+        "screenshot.jpg"
+    } else {
+        "screenshot.png"
+    }
+}
+
+fn format_note_txt(telemetry: &BugReportTelemetry, screenshot_filename: Option<&str>) -> String {
     let note_display = if telemetry.note.trim().is_empty() {
         "(no comment entered)"
     } else {
@@ -332,7 +342,7 @@ fn format_note_txt(telemetry: &BugReportTelemetry, has_screenshot: bool) -> Stri
         telemetry.present_mode,
         telemetry.gpu_adapter,
         telemetry.wgpu_backend,
-        if has_screenshot { "screenshot.png" } else { "none" },
+        screenshot_filename.unwrap_or("none"),
         note_display,
     );
     if let Some(ref panic_msg) = telemetry.panic_message {
@@ -348,7 +358,7 @@ fn append_session_markdown(
     session_log_path: &Path,
     date_folder: &str,
     telemetry: &BugReportTelemetry,
-    has_screenshot: bool,
+    screenshot_filename: Option<&str>,
 ) -> Result<(), BugReportError> {
     let needs_header = !session_log_path.exists();
     let mut file = OpenOptions::new()
@@ -374,8 +384,8 @@ fn append_session_markdown(
     } else {
         telemetry.note.trim()
     };
-    let screenshot_link = if has_screenshot {
-        format!(" | [screenshot]({}/screenshot.png)", telemetry.report_id)
+    let screenshot_link = if let Some(filename) = screenshot_filename {
+        format!(" | [screenshot]({}/{filename})", telemetry.report_id)
     } else {
         String::new()
     };
@@ -555,5 +565,32 @@ mod tests {
         );
         assert!(long.len() <= MAX_NOTE_SLUG_LEN);
         assert!(!long.ends_with('_'));
+    }
+
+    #[test]
+    fn write_bundle_saves_jpeg_bytes_as_screenshot_jpg() {
+        let tmp =
+            std::env::temp_dir().join(format!("sh2_bug_report_jpg_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+
+        let telemetry = BugReportTelemetry {
+            report_id: "note_20261203_182000".to_string(),
+            timestamp_utc: "2026-12-03T18:20:00Z".to_string(),
+            note: "JPEG test".to_string(),
+            ..BugReportTelemetry::default()
+        };
+        let fake_jpg = b"\xFF\xD8\xFF\xE0fakejpeg";
+        let saved = write_bug_report_bundle(&tmp, &telemetry, &[], Some(fake_jpg))
+            .expect("jpeg bundle write should succeed");
+        let shot = saved.screenshot_path.expect("screenshot path expected");
+        assert_eq!(
+            shot.file_name().and_then(|n| n.to_str()),
+            Some("screenshot.jpg")
+        );
+        assert!(shot.exists());
+        let md = fs::read_to_string(&saved.session_log_path).expect("read md");
+        assert!(md.contains("screenshot.jpg"));
+
+        let _ = fs::remove_dir_all(&tmp);
     }
 }

@@ -278,8 +278,8 @@ fn draw_telemetry_panel(
         t.fcl_env_zone, t.fog_near_mm, t.fog_far_mm
     );
     let shot_txt = match state.screenshot_dimensions {
-        Some((sw, sh)) => format!("Shot:  PNG {sw}x{sh} captured"),
-        None if state.pending_screenshot => "Shot:  Capturing PNG...".to_string(),
+        Some((sw, sh)) => format!("Shot:  JPG {sw}x{sh} captured"),
+        None if state.pending_screenshot => "Shot:  Capturing frame...".to_string(),
         None => "Shot:  Unavailable".to_string(),
     };
 

@@ -229,10 +229,15 @@ impl BugReporterModalState {
         self.telemetry_preview = None;
         self.session_report_count = self.session_report_count.saturating_add(1);
         self.last_saved_dir = Some(saved.bundle_dir.clone());
-        let shot = if saved.screenshot_path.is_some() {
-            "+PNG"
-        } else {
-            "no-PNG"
+        let shot = match saved
+            .screenshot_path
+            .as_ref()
+            .and_then(|p| p.extension())
+            .and_then(|e| e.to_str())
+        {
+            Some("jpg" | "jpeg") => "+JPG",
+            Some(_) => "+PNG",
+            None => "no-IMG",
         };
         self.set_toast(
             format!(

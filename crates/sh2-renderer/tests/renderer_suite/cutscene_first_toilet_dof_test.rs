@@ -260,7 +260,7 @@ fn first_toilet_dof_dual_plane_separation_and_exit_cleanup() {
             mirror_skin.push(reflect_skin_matrix_across_x(*m_skin, ER01_MIRROR_WALL_X));
         }
 
-        let proj = glam::Mat4::perspective_rh(
+        let proj = sh2_renderer::perspective_rh_reverse_z(
             player.camera.fov_y_radians,
             w as f32 / h as f32,
             25.0,

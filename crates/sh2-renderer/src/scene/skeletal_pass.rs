@@ -702,12 +702,12 @@ mod tests {
         let draw_items: [SkeletalDrawItem<'_>; 2] =
             [(&gpu_mesh, &mat_a, None), (&gpu_mesh, &mat_b, None)];
 
-        let view = glam::Mat4::look_at_lh(
-            glam::Vec3::new(0.0, 0.0, -2000.0),
+        let view = glam::Mat4::look_at_rh(
+            glam::Vec3::new(0.0, 0.0, 2000.0),
             glam::Vec3::ZERO,
             glam::Vec3::new(0.0, -1.0, 0.0),
         );
-        let proj = glam::Mat4::perspective_lh(45.0_f32.to_radians(), 1.0, 10.0, 20_000.0);
+        let proj = crate::perspective_rh_reverse_z(45.0_f32.to_radians(), 1.0, 10.0, 20_000.0);
         let vp = proj * view;
 
         ctx.prepare_skeletal_transparent_sort(&draw_items, &vp);

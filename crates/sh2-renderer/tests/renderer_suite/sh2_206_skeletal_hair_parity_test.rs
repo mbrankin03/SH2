@@ -395,8 +395,12 @@ fn sh2_206_haka_agl_cam2_shots_occlude_3d_fog_particles_and_solidify_hair_vanill
 
         for (mode_tag, enhanced) in [("vanilla", false), ("4k", true)] {
             let view = glam::Mat4::look_at_rh(eye, target, glam::Vec3::new(0.0, -1.0, 0.0));
-            let proj =
-                glam::Mat4::perspective_rh(30.0f32.to_radians(), 640.0 / 360.0, 20.0, 50_000.0);
+            let proj = sh2_renderer::perspective_rh_reverse_z(
+                30.0f32.to_radians(),
+                640.0 / 360.0,
+                20.0,
+                50_000.0,
+            );
             ctx.update_camera(proj * view, proj.inverse(), eye);
 
             let mut pool = CharacterLightPool::new();
@@ -551,7 +555,8 @@ fn sh2_206_james_and_maria_hair_occlude_3d_fog_particles_vanilla_and_4k() {
 
         for (mode_tag, enhanced) in [("vanilla", false), ("4k", true)] {
             let view = glam::Mat4::look_at_rh(eye, hair_center, glam::Vec3::new(0.0, -1.0, 0.0));
-            let proj = glam::Mat4::perspective_rh(34.0f32.to_radians(), 1.0, 20.0, 50_000.0);
+            let proj =
+                sh2_renderer::perspective_rh_reverse_z(34.0f32.to_radians(), 1.0, 20.0, 50_000.0);
             ctx.update_camera(proj * view, proj.inverse(), eye);
 
             let mut pool = CharacterLightPool::new();

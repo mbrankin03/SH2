@@ -475,7 +475,12 @@ fn ob01_gameplay_and_tenbou_cutscene_visual_lighting_fog_parity() {
         let _ = std::fs::create_dir_all(dir);
     }
 
-    let proj = glam::Mat4::perspective_rh(46.0_f32.to_radians(), 640.0 / 360.0, 50.0, 120_000.0);
+    let proj = sh2_renderer::perspective_rh_reverse_z(
+        46.0_f32.to_radians(),
+        640.0 / 360.0,
+        50.0,
+        120_000.0,
+    );
     let mut pool = CharacterLightPool::new();
     let tiers: [(&str, &GpuMap, &[Arc<wgpu::BindGroup>], bool); 2] = [
         ("vanilla", &vanilla_gpu, &vanilla_bgs, false),
@@ -619,8 +624,12 @@ fn ob01_gameplay_and_tenbou_cutscene_visual_lighting_fog_parity() {
             ctx.update_shadow_volumes(&[], &drop_verts, 0x50 as f32 / 255.0);
         }
 
-        let cut_proj =
-            glam::Mat4::perspective_rh(player.camera.fov_y_radians, 640.0 / 360.0, 50.0, 120_000.0);
+        let cut_proj = sh2_renderer::perspective_rh_reverse_z(
+            player.camera.fov_y_radians,
+            640.0 / 360.0,
+            50.0,
+            120_000.0,
+        );
         let cut_view = player.camera.view_matrix();
         ctx.update_camera(cut_proj * cut_view, cut_proj.inverse(), player.camera.eye);
 

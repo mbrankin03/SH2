@@ -84,7 +84,7 @@ fn sh2_122_grazing_normal_front_facing_quad_is_not_discarded_and_backface_is_cul
     let eye = glam::Vec3::new(0.0, 0.0, 500.0);
     let target = glam::Vec3::new(0.0, 0.0, 0.0);
     let view = glam::Mat4::look_at_rh(eye, target, glam::Vec3::new(0.0, -1.0, 0.0));
-    let proj = glam::Mat4::perspective_rh(45.0_f32.to_radians(), 1.0, 10.0, 5000.0);
+    let proj = sh2_renderer::perspective_rh_reverse_z(45.0_f32.to_radians(), 1.0, 10.0, 5000.0);
     ctx.update_camera_with_mode(proj * view, proj.inverse(), eye, 0.0);
     ctx.update_spotlight(&SpotlightUniforms {
         position: [eye.x, eye.y, eye.z, 1.0],
@@ -201,7 +201,12 @@ fn sh2_122_ob01_sidewalk_curb_has_zero_see_through_holes() {
     let eye = glam::Vec3::new(7898.0, -520.0, -1963.0);
     let target = glam::Vec3::new(7017.0, -45.0, -1800.0);
     let view = glam::Mat4::look_at_rh(eye, target, glam::Vec3::new(0.0, -1.0, 0.0));
-    let proj = glam::Mat4::perspective_rh(45.0_f32.to_radians(), 512.0 / 384.0, 10.0, 70_000.0);
+    let proj = sh2_renderer::perspective_rh_reverse_z(
+        45.0_f32.to_radians(),
+        512.0 / 384.0,
+        10.0,
+        70_000.0,
+    );
     ctx.update_camera_with_mode(proj * view, proj.inverse(), eye, 0.0);
     ctx.update_spotlight(&SpotlightUniforms {
         position: [eye.x, eye.y, eye.z, 1.0],

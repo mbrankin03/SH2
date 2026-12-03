@@ -407,7 +407,7 @@ impl RoomController for InventoryRoomController {
         let eye_pos = glam::Vec3::new(-140.0, -220.0, dist);
         let target = glam::Vec3::new(-140.0, -140.0, 0.0);
         let view = glam::Mat4::look_at_rh(eye_pos, target, glam::Vec3::new(0.0, -1.0, 0.0));
-        let proj = glam::Mat4::perspective_rh(
+        let proj = sh2_renderer::perspective_rh_reverse_z(
             40.0f32.to_radians(),
             aspect,
             super::DEFAULT_CAMERA_Z_NEAR,

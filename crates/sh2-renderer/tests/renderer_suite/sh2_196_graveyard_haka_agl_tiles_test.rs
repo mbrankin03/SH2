@@ -245,7 +245,12 @@ fn sh2_196_haka_agl_multi_tile_render_eliminates_graveyard_void_wedge() {
         player.seek_to_frame(frame, false);
         let cam = &player.camera;
         let view = cam.view_matrix();
-        let proj = glam::Mat4::perspective_rh(cam.fov_y_radians, 640.0 / 360.0, 20.0, 50_000.0);
+        let proj = sh2_renderer::perspective_rh_reverse_z(
+            cam.fov_y_radians,
+            640.0 / 360.0,
+            20.0,
+            50_000.0,
+        );
         ctx.update_camera(proj * view, proj.inverse(), cam.eye);
 
         ctx.render_scene_multi_map(&single_item, &[]);

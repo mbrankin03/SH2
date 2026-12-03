@@ -225,7 +225,12 @@ fn ob01_car_seat_map_geo_id_0x0201_toggles_with_flag_24_and_renders_before_after
     // through the open driver-side door (`-Y` is up in PS2 world space).
     let cam_eye = target + glam::Vec3::new(-420.0, -480.0, 520.0);
     let view = glam::Mat4::look_at_rh(cam_eye, target, glam::Vec3::NEG_Y);
-    let proj = glam::Mat4::perspective_rh(42.0_f32.to_radians(), 640.0 / 360.0, 25.0, 50_000.0);
+    let proj = sh2_renderer::perspective_rh_reverse_z(
+        42.0_f32.to_radians(),
+        640.0 / 360.0,
+        25.0,
+        50_000.0,
+    );
     ctx.update_camera(proj * view, proj.inverse(), cam_eye);
 
     let ob01_env = sh2_core::lighting::lookup_draw_env("OB", 1);

@@ -168,7 +168,7 @@ fn sh2_121_untextured_material_color_modulates_rendered_pixels() {
 
     let eye = glam::Vec3::new(0.0, 0.0, 3.0);
     let view = glam::Mat4::look_at_rh(eye, glam::Vec3::ZERO, glam::Vec3::Y);
-    let proj = glam::Mat4::perspective_rh(60.0f32.to_radians(), 1.0, 0.1, 100.0);
+    let proj = sh2_renderer::perspective_rh_reverse_z(60.0f32.to_radians(), 1.0, 0.1, 100.0);
     ctx.update_camera(proj * view, proj.inverse(), eye);
     ctx.update_spotlight(&SpotlightUniforms {
         position: [0.0, 0.0, 3.0, 1.0],
@@ -325,7 +325,12 @@ fn sh2_121_retail_ob01_vanilla_vs_sh2e_material_bounds_and_render() {
     let car_center = (min_p + max_p) * 0.5;
     let cam_eye = car_center + glam::Vec3::new(-1600.0, -700.0, 1800.0);
     let view = glam::Mat4::look_at_rh(cam_eye, car_center, glam::Vec3::NEG_Y);
-    let proj = glam::Mat4::perspective_rh(50.0f32.to_radians(), 640.0 / 480.0, 50.0, 200_000.0);
+    let proj = sh2_renderer::perspective_rh_reverse_z(
+        50.0f32.to_radians(),
+        640.0 / 480.0,
+        50.0,
+        200_000.0,
+    );
     ctx.update_camera(proj * view, proj.inverse(), cam_eye);
     ctx.update_spotlight(&SpotlightUniforms {
         position: [cam_eye.x, cam_eye.y, cam_eye.z, 1.0],

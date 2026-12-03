@@ -54,6 +54,8 @@ struct FogUniforms {
     layer1_uv_scale: vec4<f32>,
     layer2_params: vec4<f32>,
     layer_transparencies: vec4<f32>,
+    shadow_view_proj: mat4x4<f32>,
+    depth_fog_params: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> camera: CameraUniforms;
@@ -104,7 +106,7 @@ fn vs_main(
 
     let world_vertex = center + (right * corner.x + up * corner.y) * radius;
 
-    // Exact `sh2pc.exe` `FUN_00488a00` (`sh2pc_00480000.c:5775-5782`) billboard UV sub-patch:
+    // Exact `sh2pc.exe` `FUN_004896e0` (`0x004896e0` / `0x00488a00`, `sh2pc_00480000.c:5775-5782`) billboard UV sub-patch:
     // each particle owns a wrapped `[0, 1)` center in `fog.tex` and spans `±0.048828125`
     // (`12.5 / 256.0`), sampling a smooth zoomed-in cloud patch rather than the full 256x256 sheet.
     let uv_half_span: f32 = 0.048828125;
@@ -113,7 +115,7 @@ fn vs_main(
 
     var out: VertexOutput;
     out.clip_pos = camera.view_proj * vec4<f32>(world_vertex, 1.0);
-    // Exact 1:1 `sh2pc.exe` `FUN_00488a00` (`sh2pc_00480000.c:5606,5682-5683,5715-5717`) /
+    // Exact 1:1 `sh2pc.exe` `FUN_004896e0` (`0x004896e0`, `sh2pc_00480000.c:5606,5682-5683,5715-5717`) /
     // `SLUS_202.28` `fogMakePacket` (`0x0016bb70`, `Fog/fog.c:2335-2349`) near-plane fade:
     // `scaled_z = view_z * 1.4`; fade linearly from `64.0` to `64.0 + 512.0` (`* 0.001953125`),
     // preserving authentic near-field 3D mist billboards (`0.4 m..1.5 m`) as James walks forward (`SH2-229`).
@@ -126,6 +128,29 @@ fn vs_main(
     return out;
 }
 
+// Evaluates PS2/PC depth-fog saturation (`SLUS_202.28` `sh2gfw_Set_DepthFog` @ `0x00175df0`,
+// `sh2pc.exe` `FUN_00458b80` @ `0x00458b80`) directly from `(fog.fog_near, fog.fog_far)` and
+// `fog.depth_fog_params.zw` (`fog_min`, `fog_max`) in lockstep with `fog/shader.wgsl`, so live
+// uniform tweaks remain synchronized without re-uploading derived coefficients.
+fn eval_depth_curve(dist_mm: f32) -> f32 {
+    let fog_min = min(fog.depth_fog_params.z, fog.depth_fog_params.w);
+    let fog_max = max(fog.depth_fog_params.z, fog.depth_fog_params.w);
+    let span = max(1e-4, fog.fog_far - fog.fog_near);
+    if (fog.curve_type == 0u && fog.fog_near > 1e-4 && fog.fog_far > fog.fog_near + 1e-4) {
+        let persp_fa = (fog.fog_far * fog.fog_near * (fog_min - fog_max)) / span;
+        let persp_fb = (fog.fog_far * fog_max - fog.fog_near * fog_min) / span;
+        let hyp = persp_fa / max(dist_mm, 1e-4) + persp_fb;
+        return clamp(hyp, 0.0, 1.0);
+    }
+    let linear_t = clamp((dist_mm - fog.fog_near) / span, 0.0, 1.0);
+    if (fog.curve_type == 1u) {
+        return clamp(mix(fog_min, fog_max, 1.0 - exp(-3.0 * linear_t)), 0.0, 1.0);
+    } else if (fog.curve_type == 2u) {
+        return clamp(mix(fog_min, fog_max, 1.0 - exp(-4.0 * linear_t * linear_t)), 0.0, 1.0);
+    }
+    return clamp(mix(fog_min, fog_max, linear_t), 0.0, 1.0);
+}
+
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let r2 = dot(in.local_pos, in.local_pos);
@@ -135,23 +160,30 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let radial = 1.0 - r2;
     let texel = textureSample(fog_tex, fog_sampler, in.uv);
 
-    // Depth test against scene `depth_tex` (exact `Less` parity with hardware depth compare),
-    // plus physical soft-particle depth fade over the particle's own radius in `ModernVolumetric`
-    // mode (`fog.layer_transparencies.z > 0.5`) so 300 mm mist billboards never leave hard
-    // intersection seams against fences/alleys (`cb64`, `SH2-223`). Strict `ClassicPs2` Vanilla
-    // mode keeps `soft_fade = 1.0`.
+    // Exact Reverse-Z depth occlusion against `depth_tex` (`in.clip_pos.z <= depth_val` discards
+    // occluded fragments behind geometry such as hair/walls/fences, preserving `SH2-206`),
+    // plus soft-particle intersection fade over `fade_range = in.view_z_radius.y` (`FogEnv.size`
+    // from retail `.fcl +0x04`) and background depth-fog matching (`sh2gfw_Set_DepthFog`
+    // `0x00175df0` `depth_fog_params` = `[persp_fa, persp_fb, fog_min, fog_max]`) in BOTH
+    // `ClassicPs2` and `ModernVolumetric`.
+    // Without these on `ClassicPs2`, 300 mm billboards in `ca12` (`caGB.fcl env[7]`, `500` sprites
+    // in a `+/-1500 mm` cube at `view_z = 500..3500 mm`, `subdiv = 0`) hard-slice through the well,
+    // gazebo posts, roof, and fence rails and remain ~1.7x-3.6x brighter (`fog.tex` ~`0.48..1.00`)
+    // than `0x46` `FOGCOL` (`0.2745`) when silhouetted against saturated horizon/trees (`SH2-234`).
     let dims = textureDimensions(depth_tex);
     let px = clamp(vec2<i32>(in.clip_pos.xy), vec2<i32>(0), vec2<i32>(dims) - vec2<i32>(1));
     let depth_val = textureLoad(depth_tex, px, 0).r;
-    if (in.clip_pos.z >= depth_val) {
+    if (in.clip_pos.z <= depth_val) {
         discard;
     }
     var soft_fade: f32 = 1.0;
-    if (fog.layer_transparencies.z > 0.5 && depth_val < 0.99999) {
+    let is_sky = depth_val <= 1e-7;
+    var scene_view_z: f32 = fog.fog_far;
+    if (!is_sky) {
         let uv = (vec2<f32>(px) + 0.5) / vec2<f32>(dims);
         let clip_pos = vec4<f32>(uv.x * 2.0 - 1.0, (1.0 - uv.y) * 2.0 - 1.0, depth_val, 1.0);
         let view_pos_h = camera.inv_proj * clip_pos;
-        let scene_view_z = abs(view_pos_h.z / max(1e-5, abs(view_pos_h.w)));
+        scene_view_z = abs(view_pos_h.z / max(1e-7, abs(view_pos_h.w)));
         let frag_view_z = in.view_z_radius.x;
         let fade_range = max(in.view_z_radius.y, 1.0);
         soft_fade = clamp((scene_view_z - frag_view_z) / fade_range, 0.0, 1.0);
@@ -159,18 +191,19 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
 
     // Exact `sh2pc.exe` `FUN_00486fc0` (`0x00486fc0`, `sh2pc_00480000.c:4285-4290`):
     // `D3DTSS_COLOROP = D3DTOP_MODULATE2X (5)` with `diffuse.rgb = 0x80/255` -> `texel.rgb * in.color_alpha.rgb`
-    // (preserving `fog.tex`'s ~0.51 soft-gray mist tone instead of pure white),
-    // and `D3DTSS_ALPHAOP = D3DTOP_MODULATE (4)` with `D3DBLEND_SRCALPHA` (`48/255` on `ob01`).
-    // In `ModernVolumetric` mode (`fog.layer_transparencies.z > 0.5`), smoothly tint distant
-    // mist billboards toward `fog.fog_color.rgb` across `[fog_near, fog_far]` so 400-500 particle
-    // slabs never form a sharp bright-vs-dark horizon band against open sky (`ca12`/`cb64`, `SH2-229`).
+    // (preserving `fog.tex`'s ~0.48 soft-gray mist tone instead of pure white),
+    // and `D3DTSS_ALPHAOP = D3DTOP_MODULATE (4)` with `D3DBLEND_SRCALPHA`.
+    // Blend particle mist toward `fog.fog_color.rgb` using the active `sh2gfw_Set_DepthFog`
+    // (`0x00175df0`) saturation behind the fragment (`bg_curve`) and at the fragment (`frag_curve`),
+    // so mist silhouetted against already-saturated horizon fog (`FOGCOL`) never forms a
+    // glowing bright slab or sharp `ca12`/`cb64` clipping edge (`SH2-229`, `SH2-234`).
+    // (Note: omits `SpotlightUniforms` bind group; outdoor stages use `ambient_tint = [1, 1, 1]`.)
     var rgb = in.color_alpha.rgb * texel.rgb;
-    if (fog.layer_transparencies.z > 0.5 && fog.fog_far > fog.fog_near + 1.0) {
-        let far_blend = clamp(
-            (in.view_z_radius.x - fog.fog_near) / (fog.fog_far - fog.fog_near),
-            0.0,
-            1.0,
-        );
+    let effective_density = clamp(fog.density * fog.fog_color.a, 0.0, 2.0);
+    if (fog.fog_far > fog.fog_near + 1.0 && effective_density > 0.001) {
+        let frag_curve = eval_depth_curve(in.view_z_radius.x);
+        let bg_curve = select(eval_depth_curve(scene_view_z), 1.0, is_sky);
+        let far_blend = clamp(max(frag_curve, bg_curve) * effective_density, 0.0, 1.0);
         rgb = mix(rgb, fog.fog_color.rgb, far_blend);
     }
     let alpha = radial * texel.r * in.color_alpha.a * soft_fade;
@@ -317,5 +350,31 @@ mod tests {
     fn gpu_fog_particle_layout() {
         assert_eq!(std::mem::size_of::<GpuFogParticle>(), 32);
         assert_eq!(std::mem::align_of::<GpuFogParticle>(), 4);
+    }
+
+    #[test]
+    fn particle_shader_applies_soft_fade_and_depth_fog_horizon_blend_in_classic_and_modern() {
+        let src = FogParticlePipeline::WGSL_PARTICLE_SHADER;
+        assert!(
+            src.contains("depth_fog_params: vec4<f32>"),
+            "FogUniforms in particles.rs must bind sh2gfw_Set_DepthFog depth_fog_params"
+        );
+        assert!(
+            src.contains("if (in.clip_pos.z <= depth_val) {\n        discard;\n    }"),
+            "Reverse-Z hardware depth discard must protect occluded fragments (SH2-206)"
+        );
+        assert!(
+            !src.contains("if (fog.layer_transparencies.z > 0.5 && depth_val > 1e-7)"),
+            "soft_fade must NOT be gated off in FogQuality::ClassicPs2 (SH2-234)"
+        );
+        assert!(
+            src.contains("fn eval_depth_curve(dist_mm: f32) -> f32")
+                && src.contains("let persp_fa = (fog.fog_far * fog.fog_near * (fog_min - fog_max)) / span;"),
+            "particles.rs must recompute sh2gfw_Set_DepthFog curve in-shader from fog_near/fog_far in lockstep with fog/shader.wgsl"
+        );
+        assert!(
+            !src.contains("if (fog.layer_transparencies.z > 0.5 && fog.fog_far"),
+            "horizon far_blend must apply in both ClassicPs2 and ModernVolumetric (SH2-234)"
+        );
     }
 }

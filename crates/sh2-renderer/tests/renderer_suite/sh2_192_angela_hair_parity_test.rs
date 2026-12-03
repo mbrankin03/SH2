@@ -369,8 +369,12 @@ fn sh2_192_angela_haka_agl_hair_fringe_survives_outdoor_fog_vanilla_and_enhanced
     );
     ctx.update_spotlight(&spot);
 
-    let proj =
-        glam::Mat4::perspective_rh(player.camera.fov_y_radians, 640.0 / 360.0, 20.0, 50_000.0);
+    let proj = sh2_renderer::perspective_rh_reverse_z(
+        player.camera.fov_y_radians,
+        640.0 / 360.0,
+        20.0,
+        50_000.0,
+    );
     let view = player.camera.view_matrix();
     ctx.update_camera(proj * view, proj.inverse(), player.camera.eye);
 
@@ -528,7 +532,12 @@ fn sh2_192_maria_transparent_hair_survives_outdoor_fog() {
     let fog_u = FogUniforms::from_room_evaluation(&ca_eval, FogQuality::ClassicPs2, false);
     ctx.update_fog(&fog_u);
 
-    let proj = glam::Mat4::perspective_rh(40.0_f32.to_radians(), 640.0 / 360.0, 20.0, 50_000.0);
+    let proj = sh2_renderer::perspective_rh_reverse_z(
+        40.0_f32.to_radians(),
+        640.0 / 360.0,
+        20.0,
+        50_000.0,
+    );
     let view = glam::Mat4::look_at_rh(eye, target, glam::Vec3::new(0.0, -1.0, 0.0));
     ctx.update_camera(proj * view, proj.inverse(), eye);
 

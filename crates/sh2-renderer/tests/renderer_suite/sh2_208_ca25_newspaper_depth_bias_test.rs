@@ -245,15 +245,15 @@ fn sh2_208_depth_bias_matches_sh2pc_d3drs_zbias() {
 
     // `sh2pc.exe` `LAB_005b1694` (`0x005b1694`): `D3DRS_ZBIAS (0x2f) = (&DAT_006bce50)[idx * 4]`
     // (`2` or `4`, table `0x006bce48`), pure constant integer offset with zero slope scale,
-    // calibrated to `Depth32Float` ULPs (`-32`) so coplanar `ca23`/`ca25` decals never Z-fight
-    // in FPS (`near=8 mm`) while staying >20x smaller than the `5 mm` `ca25` newspaper gap (`SH2-223`).
-    assert_eq!(decal.depth_bias.constant, -32);
+    // calibrated under Reverse-Z `Depth32Float` (`+32` ULPs) so coplanar `ca23`/`ca25` decals never
+    // Z-fight in FPS (`near=8 mm`) while staying >20x smaller than the `5 mm` `ca25` newspaper gap (`SH2-223`, `SH2-234`).
+    assert_eq!(decal.depth_bias.constant, 32);
     assert_eq!(decal.depth_bias.slope_scale, 0.0);
     assert_eq!(decal.depth_bias.clamp, 0.0);
 
-    // Pure constant half-step (`-16` `Depth32Float` ULPs, zero slope scale) keeps coplanar
-    // `BatchGroup::Transparent` wall overlays ahead of `Opaque` while preserving `Decal` priority (`SH2-223`).
-    assert_eq!(transparent.depth_bias.constant, -16);
+    // Pure constant half-step (`+16` Reverse-Z `Depth32Float` ULPs, zero slope scale) keeps coplanar
+    // `BatchGroup::Transparent` wall overlays ahead of `Opaque` while preserving `Decal` priority (`SH2-223`, `SH2-234`).
+    assert_eq!(transparent.depth_bias.constant, 16);
     assert_eq!(transparent.depth_bias.slope_scale, 0.0);
     assert_eq!(transparent.depth_bias.clamp, 0.0);
 }
@@ -270,7 +270,12 @@ fn sh2_208_grazing_angle_depth_separation_golden_vector() {
         CA25_NEWSPAPER_TARGET,
         glam::Vec3::NEG_Y,
     );
-    let proj = glam::Mat4::perspective_rh(45.0_f32.to_radians(), 640.0 / 360.0, 100.0, 45_000.0);
+    let proj = sh2_renderer::perspective_rh_reverse_z(
+        45.0_f32.to_radians(),
+        640.0 / 360.0,
+        100.0,
+        45_000.0,
+    );
     let vp = proj * view;
 
     let project_ndc_z = |p: glam::Vec3| -> f32 {
@@ -280,11 +285,12 @@ fn sh2_208_grazing_angle_depth_separation_golden_vector() {
 
     // Retail `ca25.map` geometry: `tex=2475` newspaper (`Opaque`) at `Y = -20 mm` vs
     // `tex=2388` drop-shadow (`Decal`) `5 mm` below at `Y = -15 mm` (PS2 Y-down).
+    // Under Reverse-Z (`GreaterEqual`), closer fragments have larger NDC depth.
     let z_paper = project_ndc_z(CA25_NEWSPAPER_TARGET);
     let z_shadow = project_ndc_z(CA25_NEWSPAPER_TARGET + glam::Vec3::new(0.0, 5.0, 0.0));
     assert!(
-        z_paper < z_shadow,
-        "paper must be closer than recessed shadow plane: z_paper={z_paper}, z_shadow={z_shadow}"
+        z_paper > z_shadow,
+        "paper must be closer (larger Reverse-Z) than recessed shadow plane: z_paper={z_paper}, z_shadow={z_shadow}"
     );
 
     // Minimum representable `Depth32Float` ULP step at `z_shadow` (wgpu `constant` bias unit).
@@ -301,17 +307,17 @@ fn sh2_208_grazing_angle_depth_separation_golden_vector() {
     let biased_shadow_z =
         z_shadow + (decal_bias.constant as f32) * r + decal_bias.slope_scale * dz_per_px;
     assert!(
-        z_paper < biased_shadow_z,
+        z_paper > biased_shadow_z,
         "with sh2pc.exe zero slope_scale, decal shadow must remain strictly behind newspaper \
          (z_paper={z_paper:.8}, biased_shadow_z={biased_shadow_z:.8}, dz_per_px={dz_per_px:.8})"
     );
 
-    // Confirm the legacy `slope_scale = -2.0` inverted depth (`buggy_biased_z < z_paper`) at this
-    // grazing angle, pulling the recessed drop-shadow decal in front of the newspaper surface.
-    let buggy_biased_z = z_shadow + (-2.0) * r + (-2.0) * dz_per_px;
+    // Confirm a non-zero slope scale (`+2.0` under Reverse-Z) would invert depth (`buggy_biased_z > z_paper`)
+    // at this grazing angle, pulling the recessed drop-shadow decal in front of the newspaper surface.
+    let buggy_biased_z = z_shadow + 2.0 * r + 2.0 * dz_per_px;
     assert!(
-        buggy_biased_z < z_paper,
-        "legacy slope_scale=-2.0 inverted depth at ca25 grazing angle \
+        buggy_biased_z > z_paper,
+        "non-zero slope_scale=2.0 inverts depth at ca25 grazing angle \
          (buggy_biased_z={buggy_biased_z:.8} vs z_paper={z_paper:.8})"
     );
 }

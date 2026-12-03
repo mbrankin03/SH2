@@ -112,12 +112,12 @@ pub const fn map_batch_render_state(
             // D3D8 `D3DRS_ZBIAS` is a pure constant integer offset with zero slope scale; a
             // non-zero `slope_scale` pulls recessed drop-shadow decals in front of raised floor
             // props (e.g. `ca25.map` tunnel newspapers) at grazing camera angles (`SH2-208`).
-            // On `Depth32Float`, `1` ULP at `z ~ 1.0` is `2^-24` (~`5.96e-8`), far finer than
-            // D3D8 `D24S8` ZBIAS steps; `constant: -32` (`-1.91e-6` NDC Z) clears coplanar
-            // `f32` wall/poster ULP jitter in `ca23`/`ca25` (both PS2 Rail and FPS `near=8 mm`)
-            // while staying strictly below the `38`-ULP `5 mm` `ca25` newspaper-to-shadow gap (`SH2-223`).
+            // Under Reverse-Z (`Depth32Float`, `near=1.0 -> far=0.0`, `GreaterEqual`), positive
+            // ULP bias pulls fragments toward the camera; `constant: 32` clears coplanar `f32`
+            // wall/poster ULP jitter in `ca23`/`ca25` while staying orders of magnitude smaller
+            // than the `5 mm` `ca25` newspaper-to-shadow gap (>2,800 ULPs at 5.5–11 m, `SH2-234`).
             depth_bias: wgpu::DepthBiasState {
-                constant: -32,
+                constant: 32,
                 slope_scale: 0.0,
                 clamp: 0.0,
             },
@@ -137,12 +137,12 @@ pub const fn map_batch_render_state(
             depth_write_enabled: true,
             alpha_blending: true,
             alpha_test_threshold: MAP_ALPHA_TEST_THRESHOLD,
-            // Pure constant half-step (`-16` `Depth32Float` ULPs = `-9.54e-7` NDC Z, zero slope
-            // scale) keeps coplanar `BatchGroup::Transparent` corridor overlays (e.g. `ca25.map`
-            // `batch[5] tid=2476`) ahead of `Opaque` walls (`0`) while preserving `Decal` (`-32`)
-            // priority on top and keeping `5 mm` `ca25` raised newspapers cleanly ahead (`SH2-223`).
+            // Pure constant half-step (`+16` Reverse-Z `Depth32Float` ULPs, zero slope scale) keeps
+            // coplanar `BatchGroup::Transparent` corridor overlays (e.g. `ca25.map` `batch[5] tid=2476`)
+            // ahead of `Opaque` walls (`0`) while preserving `Decal` (`+32`) priority on top and keeping
+            // `5 mm` `ca25` raised newspapers cleanly ahead (`SH2-223`, `SH2-234`).
             depth_bias: wgpu::DepthBiasState {
-                constant: -16,
+                constant: 16,
                 slope_scale: 0.0,
                 clamp: 0.0,
             },
@@ -158,10 +158,10 @@ pub struct GeometryPipeline {
     /// Planar water reflection opaque pipeline (`FrontFace::Cw`, `Depth32Float`, no stencil) for
     /// negative-determinant `mirrored_reflection_view_proj` (`SH2-80` / `SH2-168`).
     pub water_reflected_pipeline: wgpu::RenderPipeline,
-    /// Coplanar decal pipeline (`ALPHA_BLENDING`, `depth_write_enabled: true`, constant negative depth bias).
+    /// Coplanar decal pipeline (`ALPHA_BLENDING`, `depth_write_enabled: true`, constant positive Reverse-Z depth bias).
     pub decal_pipeline: wgpu::RenderPipeline,
     /// Post-depth-fog coplanar decal / chain-link fence pipeline (`fs_transparent_fogged`, `Decal`
-    /// depth bias `-32`) drawn onto `fog_color_view` after `FogComputePipeline` so semi-transparent
+    /// depth bias `+32` in Reverse-Z) drawn onto `fog_color_view` after `FogComputePipeline` so semi-transparent
     /// `BatchGroup::Decal` fences (`cb64` `batch[8]/[11]`) and foliage composite over already-fogged
     /// opaque backgrounds (`SH2-229`).
     pub decal_fogged_pipeline: wgpu::RenderPipeline,
@@ -391,7 +391,7 @@ impl GeometryPipeline {
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: depth_format,
                 depth_write_enabled: opaque_state.depth_write_enabled,
-                depth_compare: wgpu::CompareFunction::LessEqual,
+                depth_compare: wgpu::CompareFunction::GreaterEqual,
                 stencil: wgpu::StencilState::default(),
                 bias: opaque_state.depth_bias,
             }),
@@ -423,7 +423,7 @@ impl GeometryPipeline {
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: depth_format,
                 depth_write_enabled: decal_state.depth_write_enabled,
-                depth_compare: wgpu::CompareFunction::LessEqual,
+                depth_compare: wgpu::CompareFunction::GreaterEqual,
                 stencil: wgpu::StencilState::default(),
                 bias: decal_state.depth_bias,
             }),
@@ -456,7 +456,7 @@ impl GeometryPipeline {
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: depth_format,
                     depth_write_enabled: decal_state.depth_write_enabled,
-                    depth_compare: wgpu::CompareFunction::LessEqual,
+                    depth_compare: wgpu::CompareFunction::GreaterEqual,
                     stencil: wgpu::StencilState::default(),
                     bias: decal_state.depth_bias,
                 }),
@@ -488,7 +488,7 @@ impl GeometryPipeline {
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: depth_format,
                 depth_write_enabled: transparent_state.depth_write_enabled,
-                depth_compare: wgpu::CompareFunction::LessEqual,
+                depth_compare: wgpu::CompareFunction::GreaterEqual,
                 stencil: wgpu::StencilState::default(),
                 bias: transparent_state.depth_bias,
             }),
@@ -521,7 +521,7 @@ impl GeometryPipeline {
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: depth_format,
                     depth_write_enabled: transparent_state.depth_write_enabled,
-                    depth_compare: wgpu::CompareFunction::LessEqual,
+                    depth_compare: wgpu::CompareFunction::GreaterEqual,
                     stencil: wgpu::StencilState::default(),
                     bias: transparent_state.depth_bias,
                 }),
@@ -562,7 +562,7 @@ impl GeometryPipeline {
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: crate::shadow::StencilShadowPipeline::STENCIL_FORMAT,
                     depth_write_enabled: true,
-                    depth_compare: wgpu::CompareFunction::LessEqual,
+                    depth_compare: wgpu::CompareFunction::GreaterEqual,
                     stencil: wgpu::StencilState {
                         front: stencil_equal_keep,
                         back: stencil_equal_keep,
@@ -600,7 +600,7 @@ impl GeometryPipeline {
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: depth_format,
                     depth_write_enabled: true,
-                    depth_compare: wgpu::CompareFunction::LessEqual,
+                    depth_compare: wgpu::CompareFunction::GreaterEqual,
                     stencil: wgpu::StencilState::default(),
                     bias: wgpu::DepthBiasState::default(),
                 }),

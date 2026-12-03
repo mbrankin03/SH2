@@ -177,7 +177,12 @@ fn sh2_104_headless_visual_verification_graveyard_hotel_and_lake() {
     let pond_eye = Vec3::new(-9_150.0, 1_100.0, 1_200.0);
     let pond_target = Vec3::new(-9_150.0, 3_500.0, 7_050.0);
     let pond_view = Mat4::look_at_rh(pond_eye, pond_target, Vec3::NEG_Y);
-    let pond_proj = Mat4::perspective_rh(48.0f32.to_radians(), 480.0 / 360.0, 100.0, 80_000.0);
+    let pond_proj = sh2_renderer::perspective_rh_reverse_z(
+        48.0f32.to_radians(),
+        480.0 / 360.0,
+        100.0,
+        80_000.0,
+    );
     ctx.update_camera(pond_proj * pond_view, pond_proj.inverse(), pond_eye);
     ctx.lake_water_enabled
         .store(false, std::sync::atomic::Ordering::Relaxed);
@@ -260,7 +265,8 @@ fn sh2_104_headless_visual_verification_graveyard_hotel_and_lake() {
     );
     let hotel_target = Vec3::new(bar_cx, bar_area.origin_mm[1], bar_cz + 500.0);
     let hotel_view = Mat4::look_at_rh(hotel_eye, hotel_target, Vec3::NEG_Y);
-    let hotel_proj = Mat4::perspective_rh(50.0f32.to_radians(), 480.0 / 360.0, 50.0, 30_000.0);
+    let hotel_proj =
+        sh2_renderer::perspective_rh_reverse_z(50.0f32.to_radians(), 480.0 / 360.0, 50.0, 30_000.0);
     ctx.update_camera(hotel_proj * hotel_view, hotel_proj.inverse(), hotel_eye);
 
     let mut hotel_frames = Vec::new();
@@ -315,7 +321,12 @@ fn sh2_104_headless_visual_verification_graveyard_hotel_and_lake() {
     let lake_eye = Vec3::new(0.0, 5_100.0, -7_000.0);
     let lake_target = Vec3::new(0.0, 3_690.0, 0.0);
     let lake_view = Mat4::look_at_rh(lake_eye, lake_target, Vec3::Y);
-    let lake_proj = Mat4::perspective_rh(45.0f32.to_radians(), 480.0 / 360.0, 100.0, 200_000.0);
+    let lake_proj = sh2_renderer::perspective_rh_reverse_z(
+        45.0f32.to_radians(),
+        480.0 / 360.0,
+        100.0,
+        200_000.0,
+    );
     let lake_vp = lake_proj * lake_view;
     ctx.update_camera(lake_vp, lake_proj.inverse(), lake_eye);
     ctx.lake_water_enabled

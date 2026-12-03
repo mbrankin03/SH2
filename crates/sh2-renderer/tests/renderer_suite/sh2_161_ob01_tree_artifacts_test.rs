@@ -208,7 +208,7 @@ fn sh2_161_ob01_toluca_lake_pine_tree_zero_neon_green_and_hairline_artifacts() {
     let cam_eye = glam::Vec3::new(19600.0, -1550.0, -3200.0);
     let cam_target = glam::Vec3::new(20150.0, -1200.0, 1200.0);
     let view = glam::Mat4::look_at_rh(cam_eye, cam_target, glam::Vec3::NEG_Y);
-    let proj = glam::Mat4::perspective_rh(42.0_f32.to_radians(), 1.0, 50.0, 120_000.0);
+    let proj = sh2_renderer::perspective_rh_reverse_z(42.0_f32.to_radians(), 1.0, 50.0, 120_000.0);
     ctx.update_camera(proj * view, proj.inverse(), cam_eye);
 
     let ob_env = lookup_draw_env("OB", 0).expect("OB_DrawEnvData");
@@ -359,7 +359,7 @@ fn sh2_161_single_level_bilinear_eliminates_zero_gutter_atlas_seam_bleed() {
     // Place camera at Z=5.5 so the 351-texel region spans ~40px (dv/dy ~ 8.8 -> mip ~3.1).
     let eye = glam::Vec3::new(0.0, 0.0, 5.5);
     let view = glam::Mat4::look_at_rh(eye, glam::Vec3::ZERO, glam::Vec3::Y);
-    let proj = glam::Mat4::perspective_rh(60.0f32.to_radians(), 1.0, 0.1, 100.0);
+    let proj = sh2_renderer::perspective_rh_reverse_z(60.0f32.to_radians(), 1.0, 0.1, 100.0);
     ctx.update_camera(proj * view, proj.inverse(), eye);
     ctx.update_spotlight(&SpotlightUniforms {
         position: [0.0, 0.0, 5.5, 1.0],

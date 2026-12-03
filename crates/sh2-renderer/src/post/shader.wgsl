@@ -97,7 +97,7 @@ fn reconstruct_view_z(coords: vec2<i32>, dims: vec2<u32>) -> f32 {
     let uv_px = (vec2<f32>(coords) + vec2<f32>(0.5, 0.5)) / max(vec2<f32>(dims), vec2<f32>(1.0, 1.0));
     let clip_pos = vec4<f32>(uv_px.x * 2.0 - 1.0, (1.0 - uv_px.y) * 2.0 - 1.0, depth_val, 1.0);
     let view_pos_h = camera.inv_proj * clip_pos;
-    return abs(view_pos_h.z / max(1e-5, abs(view_pos_h.w)));
+    return abs(view_pos_h.z / max(1e-7, abs(view_pos_h.w)));
 }
 
 @compute @workgroup_size(16, 16)

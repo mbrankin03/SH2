@@ -169,7 +169,7 @@ fn fs_darken() -> @location(0) vec4<f32> {
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: Self::STENCIL_FORMAT,
                     depth_write_enabled: true,
-                    depth_compare: wgpu::CompareFunction::Less,
+                    depth_compare: wgpu::CompareFunction::Greater,
                     stencil: wgpu::StencilState::default(),
                     bias: wgpu::DepthBiasState::default(),
                 }),
@@ -199,7 +199,7 @@ fn fs_darken() -> @location(0) vec4<f32> {
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: Self::STENCIL_FORMAT,
                     depth_write_enabled: false,
-                    depth_compare: wgpu::CompareFunction::Less,
+                    depth_compare: wgpu::CompareFunction::Greater,
                     stencil: wgpu::StencilState {
                         front: wgpu::StencilFaceState {
                             compare: wgpu::CompareFunction::Always,
@@ -302,11 +302,11 @@ fn fs_darken() -> @location(0) vec4<f32> {
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: scene_depth_format,
                 depth_write_enabled: false,
-                depth_compare: wgpu::CompareFunction::LessEqual,
+                depth_compare: wgpu::CompareFunction::GreaterEqual,
                 stencil: wgpu::StencilState::default(),
                 bias: wgpu::DepthBiasState {
-                    constant: -2,
-                    slope_scale: -1.0,
+                    constant: 2,
+                    slope_scale: 1.0,
                     clamp: 0.0,
                 },
             }),
@@ -388,7 +388,7 @@ fn fs_darken() -> @location(0) vec4<f32> {
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                     view: stencil_depth_view,
                     depth_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(1.0),
+                        load: wgpu::LoadOp::Clear(0.0),
                         store: wgpu::StoreOp::Store,
                     }),
                     stencil_ops: Some(wgpu::Operations {
@@ -578,7 +578,7 @@ fn fs_darken() -> @location(0) vec4<f32> {
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                     view: stencil_depth_view,
                     depth_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(1.0),
+                        load: wgpu::LoadOp::Clear(0.0),
                         store: wgpu::StoreOp::Store,
                     }),
                     stencil_ops: Some(wgpu::Operations {

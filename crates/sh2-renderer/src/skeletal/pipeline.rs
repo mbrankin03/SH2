@@ -162,7 +162,7 @@ impl SkeletalPipeline {
                     depth_stencil: Some(wgpu::DepthStencilState {
                         format: depth_format,
                         depth_write_enabled,
-                        depth_compare: wgpu::CompareFunction::LessEqual,
+                        depth_compare: wgpu::CompareFunction::GreaterEqual,
                         stencil: wgpu::StencilState::default(),
                         bias: wgpu::DepthBiasState::default(),
                     }),
@@ -245,7 +245,7 @@ impl SkeletalPipeline {
                     depth_stencil: Some(wgpu::DepthStencilState {
                         format: crate::shadow::StencilShadowPipeline::STENCIL_FORMAT,
                         depth_write_enabled,
-                        depth_compare: wgpu::CompareFunction::LessEqual,
+                        depth_compare: wgpu::CompareFunction::GreaterEqual,
                         stencil: wgpu::StencilState {
                             front: stencil_equal_keep,
                             back: stencil_equal_keep,

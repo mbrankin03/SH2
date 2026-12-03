@@ -6,6 +6,31 @@ use crate::{effects, fog, light, pipeline, post, shadow, GpuSkeletalMesh};
 
 use super::RenderContext;
 
+/// Builds a right-handed Reverse-Z `[0, 1]` perspective projection matrix for `wgpu` `Depth32Float`.
+///
+/// Maps `z_view = -z_near` to `z_ndc = 1.0` and `z_view = -z_far` to `z_ndc = 0.0` so floating-point
+/// mantissa precision stays concentrated across mid/far room distances (`SH2-234`, preventing
+/// sub-millimeter z-fighting in coplanar `ca25` tunnel batches at FPS `near = 8.0 mm`, `far = 11000.0 mm`).
+#[inline]
+pub fn perspective_rh_reverse_z(
+    fov_y_radians: f32,
+    aspect_ratio: f32,
+    z_near: f32,
+    z_far: f32,
+) -> glam::Mat4 {
+    let (sin_fov, cos_fov) = (0.5 * fov_y_radians).sin_cos();
+    debug_assert!(z_near > 0.0 && z_far > z_near && sin_fov > 0.0 && aspect_ratio > 0.0);
+    let h = cos_fov / sin_fov;
+    let w = h / aspect_ratio;
+    let inv_range = 1.0 / (z_far - z_near);
+    glam::Mat4::from_cols(
+        glam::Vec4::new(w, 0.0, 0.0, 0.0),
+        glam::Vec4::new(0.0, h, 0.0, 0.0),
+        glam::Vec4::new(0.0, 0.0, z_near * inv_range, -1.0),
+        glam::Vec4::new(0.0, 0.0, z_near * z_far * inv_range, 0.0),
+    )
+}
+
 impl RenderContext {
     pub fn update_camera(&self, view_proj: glam::Mat4, inv_proj: glam::Mat4, cam_pos: glam::Vec3) {
         self.update_camera_with_mode(view_proj, inv_proj, cam_pos, 0.0);
@@ -204,8 +229,9 @@ impl RenderContext {
         rate
     }
 
-    /// Builds a right-handed `Depth32Float` perspective `(proj, inv_proj)` pair honoring a custom
-    /// `near_clip` in SH2 world units (e.g. `8.0` in First-Person vs `25.0` in Third-Person/Rail) (`SH2-93`).
+    /// Builds a right-handed `Depth32Float` Reverse-Z perspective `(proj, inv_proj)` pair honoring a
+    /// custom `near_clip` in SH2 world units (e.g. `8.0` in First-Person vs `25.0` in Third-Person/Rail)
+    /// (`SH2-93`, `SH2-234`), mapping `z_view = -near -> z_ndc = 1.0` and `z_view = -far -> z_ndc = 0.0`.
     #[inline]
     pub fn perspective_projection(
         &self,
@@ -216,7 +242,7 @@ impl RenderContext {
         let aspect = (self.config.width.max(1) as f32) / (self.config.height.max(1) as f32);
         let z_near = near_clip.max(1.0);
         let z_far = far_clip.max(z_near + 100.0);
-        let proj = glam::Mat4::perspective_rh(fov_y_radians, aspect, z_near, z_far);
+        let proj = perspective_rh_reverse_z(fov_y_radians, aspect, z_near, z_far);
         (proj, proj.inverse())
     }
 
@@ -731,5 +757,75 @@ impl RenderContext {
             &self.skeletal_pipeline.material_bind_group_layout,
             model,
         )
+    }
+}
+
+#[cfg(test)]
+mod reverse_z_tests {
+    use super::perspective_rh_reverse_z;
+
+    #[test]
+    fn reverse_z_projection_maps_near_to_one_far_to_zero_and_recovers_view_z() {
+        let near = 8.0_f32;
+        let far = 11_000.0_f32;
+        let proj = perspective_rh_reverse_z(75.0_f32.to_radians(), 16.0 / 9.0, near, far);
+        let inv_proj = proj.inverse();
+
+        let clip_near = proj * glam::Vec4::new(0.0, 0.0, -near, 1.0);
+        let ndc_near = clip_near.z / clip_near.w;
+        assert!(
+            (ndc_near - 1.0).abs() < 1e-6,
+            "near plane must map to 1.0 in Reverse-Z, got {ndc_near}"
+        );
+
+        let clip_far = proj * glam::Vec4::new(0.0, 0.0, -far, 1.0);
+        let ndc_far = clip_far.z / clip_far.w;
+        assert!(
+            ndc_far.abs() < 1e-6,
+            "far plane must map to 0.0 in Reverse-Z, got {ndc_far}"
+        );
+
+        for &d in &[8.0_f32, 25.0, 500.0, 2_800.0, 5_500.0, 11_000.0] {
+            let clip = proj * glam::Vec4::new(0.0, 0.0, -d, 1.0);
+            let ndc_z = clip.z / clip.w;
+            let rec_h = inv_proj * glam::Vec4::new(0.0, 0.0, ndc_z, 1.0);
+            let rec_z = (rec_h.z / rec_h.w).abs();
+            assert!(
+                (rec_z - d).abs() < 0.05,
+                "inv_proj must reconstruct view depth {d} mm from Reverse-Z ndc={ndc_z}, got {rec_z}"
+            );
+        }
+    }
+
+    #[test]
+    fn reverse_z_projection_preserves_high_ulp_density_at_ca25_distances() {
+        let near = 8.0_f32;
+        let far = 11_000.0_f32;
+        let rev = perspective_rh_reverse_z(75.0_f32.to_radians(), 16.0 / 9.0, near, far);
+        let std_z = glam::Mat4::perspective_rh(75.0_f32.to_radians(), 16.0 / 9.0, near, far);
+
+        let project_ndc_z = |m: glam::Mat4, d: f32| -> f32 {
+            let c = m * glam::Vec4::new(0.0, 0.0, -d, 1.0);
+            c.z / c.w
+        };
+
+        for d in [2_800.0_f32, 5_500.0_f32] {
+            let rz0 = project_ndc_z(rev, d);
+            let rz1 = project_ndc_z(rev, d + 1.0);
+            let rev_ulps_per_mm = (rz0.to_bits() as i64 - rz1.to_bits() as i64).abs();
+
+            let sz0 = project_ndc_z(std_z, d);
+            let sz1 = project_ndc_z(std_z, d + 1.0);
+            let std_ulps_per_mm = (sz0.to_bits() as i64 - sz1.to_bits() as i64).abs();
+
+            assert!(
+                rev_ulps_per_mm > 4_000,
+                "Reverse-Z at d={d} mm must have >4000 ULPs/mm, got {rev_ulps_per_mm} (vs std-Z {std_ulps_per_mm})"
+            );
+            assert!(
+                rev_ulps_per_mm > std_ulps_per_mm * 200,
+                "Reverse-Z must beat std-Z by >200x at d={d} mm (rev={rev_ulps_per_mm}, std={std_ulps_per_mm})"
+            );
+        }
     }
 }

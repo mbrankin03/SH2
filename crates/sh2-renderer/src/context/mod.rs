@@ -19,6 +19,7 @@ pub use textures::{
     prepare_mipmapped_texture_cpu_owned, prepare_normal_roughness_texture_cpu,
     prepare_normal_roughness_texture_cpu_owned, PreparedGpuTexture,
 };
+pub use uniforms::perspective_rh_reverse_z;
 
 #[derive(Debug, Clone, Copy)]
 pub struct RendererConfig {

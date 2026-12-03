@@ -40,7 +40,12 @@ fn headless_lake_water_vanilla_ps2_vs_native_reflection() {
     let eye = Vec3::new(0.0, 4800.0, -6000.0);
     let target = Vec3::new(0.0, 3690.0, 0.0);
     let view = Mat4::look_at_rh(eye, target, Vec3::Y);
-    let proj = Mat4::perspective_rh(45.0f32.to_radians(), 320.0 / 240.0, 100.0, 200_000.0);
+    let proj = sh2_renderer::perspective_rh_reverse_z(
+        45.0f32.to_radians(),
+        320.0 / 240.0,
+        100.0,
+        200_000.0,
+    );
     let vp = proj * view;
 
     ctx.update_camera(vp, proj.inverse(), eye);

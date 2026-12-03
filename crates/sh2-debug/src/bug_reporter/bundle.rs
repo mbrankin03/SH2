@@ -23,6 +23,9 @@ use super::telemetry::{
 /// Default relative directory where local playtest & crash bundles are stored.
 pub const DEFAULT_REPORTS_DIR: &str = "reports";
 
+/// Maximum ASCII length of the note slug appended to a playtest `report_id` / folder name.
+const MAX_NOTE_SLUG_LEN: usize = 48;
+
 /// Optional environment variable overriding [`DEFAULT_REPORTS_DIR`].
 pub const SH2_REPORTS_DIR_ENV: &str = "SH2_REPORTS_DIR";
 
@@ -95,7 +98,7 @@ pub fn write_bug_report_bundle(
         source,
     })?;
 
-    let base_id = if telemetry.report_id.trim().is_empty() {
+    let mut base_id = if telemetry.report_id.trim().is_empty() {
         let prefix = match telemetry.kind {
             BugReportKind::PlaytestNote => "note",
             BugReportKind::Crash => "crash",
@@ -104,6 +107,16 @@ pub fn write_bug_report_bundle(
     } else {
         sanitize_id(&telemetry.report_id)
     };
+
+    if telemetry.kind == BugReportKind::PlaytestNote {
+        let slug = slugify_note_key(&telemetry.note);
+        if !slug.is_empty() {
+            let suffix = format!("_{slug}");
+            if !base_id.ends_with(&suffix) {
+                base_id.push_str(&suffix);
+            }
+        }
+    }
 
     let (report_id, bundle_dir) = allocate_unique_bundle_dir(&day_dir, &base_id)?;
 
@@ -268,6 +281,33 @@ fn sanitize_id(raw: &str) -> String {
     }
 }
 
+/// Converts a tester note into a lowercase, filesystem-safe ASCII key slug (capped at
+/// [`MAX_NOTE_SLUG_LEN`] chars, collapsing punctuation/whitespace runs into single `_`).
+#[must_use]
+pub fn slugify_note_key(note: &str) -> String {
+    let mut slug = String::new();
+    let mut prev_sep = true;
+    for ch in note.chars() {
+        if ch.is_ascii_alphanumeric() {
+            if slug.len() >= MAX_NOTE_SLUG_LEN {
+                break;
+            }
+            slug.push(ch.to_ascii_lowercase());
+            prev_sep = false;
+        } else if !prev_sep {
+            if slug.len() >= MAX_NOTE_SLUG_LEN {
+                break;
+            }
+            slug.push('_');
+            prev_sep = true;
+        }
+    }
+    while slug.ends_with('_') {
+        slug.pop();
+    }
+    slug
+}
+
 fn format_note_txt(telemetry: &BugReportTelemetry, has_screenshot: bool) -> String {
     let note_display = if telemetry.note.trim().is_empty() {
         "(no comment entered)"
@@ -400,6 +440,10 @@ mod tests {
 
         let saved1 = write_bug_report_bundle(&tmp, &telemetry, &logs, Some(fake_png))
             .expect("first bundle write should succeed");
+        assert_eq!(
+            saved1.report_id,
+            "note_20261203_170000_fog_cuts_off_behind_van_in_ca12"
+        );
         assert!(saved1.telemetry_path.exists());
         assert!(saved1.logs_path.exists());
         assert!(saved1.note_path.exists());
@@ -409,13 +453,18 @@ mod tests {
         // Same report_id collision in the same second should auto-suffix `_01`.
         let saved2 = write_bug_report_bundle(&tmp, &telemetry, &logs, None)
             .expect("second bundle write should succeed with unique suffix");
-        assert_eq!(saved2.report_id, "note_20261203_170000_01");
+        assert_eq!(
+            saved2.report_id,
+            "note_20261203_170000_fog_cuts_off_behind_van_in_ca12_01"
+        );
         assert!(saved2.screenshot_path.is_none());
 
         let md = fs::read_to_string(&saved1.session_log_path).expect("read session md");
         assert!(md.contains("Fog cuts off behind van in ca12"));
-        assert!(md.contains("note_20261203_170000/screenshot.png"));
-        assert!(md.contains("note_20261203_170000_01/telemetry.json"));
+        assert!(md.contains("note_20261203_170000_fog_cuts_off_behind_van_in_ca12/screenshot.png"));
+        assert!(
+            md.contains("note_20261203_170000_fog_cuts_off_behind_van_in_ca12_01/telemetry.json")
+        );
 
         let parsed: BugReportTelemetry = serde_json::from_str(
             &fs::read_to_string(&saved1.telemetry_path).expect("read telemetry json"),
@@ -491,5 +540,20 @@ mod tests {
         );
 
         let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn slugify_note_key_sanitizes_punctuation_traversal_and_caps_length() {
+        assert_eq!(
+            slugify_note_key("Fog cuts off behind van!"),
+            "fog_cuts_off_behind_van"
+        );
+        assert_eq!(slugify_note_key("   "), "");
+        assert_eq!(slugify_note_key("../../etc/passwd"), "etc_passwd");
+        let long = slugify_note_key(
+            "This is a very long playtest note describing a complex rendering artifact near Neely's Bar",
+        );
+        assert!(long.len() <= MAX_NOTE_SLUG_LEN);
+        assert!(!long.ends_with('_'));
     }
 }

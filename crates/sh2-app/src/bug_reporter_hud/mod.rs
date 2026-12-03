@@ -19,7 +19,7 @@ use sh2_debug::{
 
 use crate::state::AppState;
 
-use self::capture::{encode_frame_png, CapturedFrame};
+use self::capture::{encode_frame_jpeg, CapturedFrame, BUG_REPORT_JPEG_QUALITY};
 use self::render::{BugReporterModalSurface, BugReporterToastSurface};
 
 pub(crate) use self::input::{
@@ -157,21 +157,23 @@ pub(crate) fn submit_active_bug_report(state: &mut AppState) {
     telemetry.category = category;
     telemetry.note = note;
 
-    let png_bytes = state
+    let img_bytes = state
         .bug_reporter_hud
         .captured_frame
         .as_ref()
-        .and_then(|frame| match encode_frame_png(frame) {
-            Ok(bytes) => Some(bytes),
-            Err(err) => {
-                tracing::warn!("[SH2-43 BugReporter] PNG encode failed: {err}");
-                None
-            }
-        });
+        .and_then(
+            |frame| match encode_frame_jpeg(frame, BUG_REPORT_JPEG_QUALITY) {
+                Ok(bytes) => Some(bytes),
+                Err(err) => {
+                    tracing::warn!("[SH2-43 BugReporter] JPEG encode failed: {err}");
+                    None
+                }
+            },
+        );
 
     let logs = recent_log_lines(LOG_RING_BUFFER_CAPACITY);
     let reports_root = resolve_reports_root();
-    match write_bug_report_bundle(&reports_root, &telemetry, &logs, png_bytes.as_deref()) {
+    match write_bug_report_bundle(&reports_root, &telemetry, &logs, img_bytes.as_deref()) {
         Ok(saved) => {
             tracing::info!(
                 "[SH2-43 BugReporter] Saved playtest bundle to {}",

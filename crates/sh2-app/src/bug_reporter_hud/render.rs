@@ -2,8 +2,8 @@
 //! modal and post-save confirmation toast.
 
 use sh2_ui::{
-    draw_bug_reporter_modal, draw_bug_reporter_toast, TextRasterizer, BUG_REPORTER_HEIGHT,
-    BUG_REPORTER_WIDTH, BUG_TOAST_HEIGHT, BUG_TOAST_WIDTH,
+    draw_bug_reporter_modal_with_thumbnail, draw_bug_reporter_toast, TextRasterizer,
+    BUG_REPORTER_HEIGHT, BUG_REPORTER_WIDTH, BUG_TOAST_HEIGHT, BUG_TOAST_WIDTH,
 };
 
 use crate::state::AppState;
@@ -138,9 +138,18 @@ pub(crate) fn render_bug_reporter_if_active(
             state.bug_reporter_hud.modal_surface = Some(BugReporterModalSurface::new(state));
         }
         let rev = state.bug_reporter.dirty_revision;
+        let thumb = state
+            .bug_reporter_hud
+            .captured_frame
+            .as_ref()
+            .map(|f| (f.rgba.as_slice(), f.width, f.height));
         if let Some(ref mut surf) = state.bug_reporter_hud.modal_surface {
             if surf.last_revision != rev {
-                draw_bug_reporter_modal(&state.bug_reporter, &mut surf.rasterizer);
+                draw_bug_reporter_modal_with_thumbnail(
+                    &state.bug_reporter,
+                    thumb,
+                    &mut surf.rasterizer,
+                );
                 upload_rgba(
                     &state.render_ctx.queue,
                     &surf.texture,

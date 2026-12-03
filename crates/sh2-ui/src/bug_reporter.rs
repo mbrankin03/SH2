@@ -11,7 +11,13 @@ use crate::font::TextRasterizer;
 pub const BUG_REPORTER_WIDTH: usize = 760;
 
 /// Logical pixel height of the Playtest Bug Reporter modal surface (native-upgrade dev overlay).
-pub const BUG_REPORTER_HEIGHT: usize = 264;
+pub const BUG_REPORTER_HEIGHT: usize = 308;
+
+/// Inner width of the 16:9 screenshot thumbnail preview box (native-upgrade dev overlay).
+const THUMB_INNER_W: usize = 160;
+
+/// Inner height of the 16:9 screenshot thumbnail preview box (native-upgrade dev overlay).
+const THUMB_INNER_H: usize = 90;
 
 /// Logical pixel width of the transient post-save toast banner (native-upgrade dev overlay).
 pub const BUG_TOAST_WIDTH: usize = 560;
@@ -37,11 +43,22 @@ const TEXT_CYAN: [u8; 4] = [120, 224, 240, 255];
 const TEXT_GREEN: [u8; 4] = [126, 232, 148, 255];
 
 /// Renders the interactive Playtest Bug Reporter modal into `rasterizer` (expected size
-/// `BUG_REPORTER_WIDTH` x `BUG_REPORTER_HEIGHT`).
+/// `BUG_REPORTER_WIDTH` x `BUG_REPORTER_HEIGHT`) without a screenshot thumbnail.
 pub fn draw_bug_reporter_modal(state: &BugReporterModalState, rasterizer: &mut TextRasterizer) {
+    draw_bug_reporter_modal_with_thumbnail(state, None, rasterizer);
+}
+
+/// Renders the interactive Playtest Bug Reporter modal into `rasterizer` (expected size
+/// `BUG_REPORTER_WIDTH` x `BUG_REPORTER_HEIGHT`), optionally blitting a downsampled preview of
+/// the captured RGBA8 screenshot (`(rgba_bytes, width, height)`) into the top-right preview box.
+pub fn draw_bug_reporter_modal_with_thumbnail(
+    state: &BugReporterModalState,
+    thumbnail: Option<(&[u8], u32, u32)>,
+    rasterizer: &mut TextRasterizer,
+) {
     let w = rasterizer.width;
     let h = rasterizer.height;
-    if w < 320 || h < 180 {
+    if w < 320 || h < 220 {
         return;
     }
 
@@ -69,34 +86,130 @@ pub fn draw_bug_reporter_modal(state: &BugReporterModalState, rasterizer: &mut T
         TEXT_CYAN,
     );
 
-    // Telemetry summary strip
+    // Telemetry summary (left) + Screenshot thumbnail preview (right)
     let info_y = header_h + 10;
-    fill_rect(rasterizer, 12, info_y, w - 24, 46, PANEL_INNER_BG);
-    stroke_rect(rasterizer, 12, info_y, w - 24, 46, [64, 82, 104, 190]);
+    let info_h = 98;
+    let thumb_box_w = THUMB_INNER_W + 4;
+    let thumb_box_x = w.saturating_sub(thumb_box_w + 12);
+    let info_w = thumb_box_x.saturating_sub(20);
 
-    let (loc_line, meta_line) = if let Some(ref t) = state.telemetry_preview {
-        let loc = truncate_ascii(&t.compact_location_summary(), 88);
-        let shot_txt = match state.screenshot_dimensions {
-            Some((sw, sh)) => format!("PNG {sw}x{sh}"),
-            None if state.pending_screenshot => "Capturing PNG...".to_string(),
-            None => "No PNG".to_string(),
+    fill_rect(rasterizer, 12, info_y, info_w, info_h, PANEL_INNER_BG);
+    stroke_rect(rasterizer, 12, info_y, info_w, info_h, [64, 82, 104, 190]);
+
+    let max_info_chars = info_w.saturating_sub(16) / 8;
+    if let Some(ref t) = state.telemetry_preview {
+        let stage_line = match t.stage_id {
+            Some(id) => format!("Stage: STG {id} {} ({})", t.stage_name, t.room_id),
+            None if !t.room_id.is_empty() => format!("Room:  {} ({})", t.stage_name, t.room_id),
+            None => format!("Mode:  {}", t.active_test_room),
         };
-        let meta = format!(
-            "Fog: zone={:?} near={:.0} far={:.0} | {:.0} FPS | Shot: {}",
-            t.fcl_env_zone, t.fog_near_mm, t.fog_far_mm, t.fps, shot_txt
+        let pos_line = format!(
+            "Pos:   XYZ({:.0}, {:.0}, {:.0}) | Yaw {:.0}deg",
+            t.player_pos_mm[0], t.player_pos_mm[1], t.player_pos_mm[2], t.player_yaw_deg
         );
-        (loc, truncate_ascii(&meta, 88))
+        let cam_line = format!(
+            "Cam:   {} ({}) | {:.0} FPS",
+            t.camera_mode,
+            t.camera_cam_slot
+                .map_or_else(|| "-".to_string(), |s| format!("#{s}")),
+            t.fps
+        );
+        let fog_line = format!(
+            "Fog:   zone={:?} near={:.0}mm far={:.0}mm",
+            t.fcl_env_zone, t.fog_near_mm, t.fog_far_mm
+        );
+        let shot_txt = match state.screenshot_dimensions {
+            Some((sw, sh)) => format!("Shot:  PNG {sw}x{sh} captured"),
+            None if state.pending_screenshot => "Shot:  Capturing PNG...".to_string(),
+            None => "Shot:  Unavailable".to_string(),
+        };
+        draw_shadow_text(
+            rasterizer,
+            20,
+            info_y + 8,
+            &truncate_ascii(&stage_line, max_info_chars),
+            TEXT_WHITE,
+        );
+        draw_shadow_text(
+            rasterizer,
+            20,
+            info_y + 26,
+            &truncate_ascii(&pos_line, max_info_chars),
+            TEXT_WHITE,
+        );
+        draw_shadow_text(
+            rasterizer,
+            20,
+            info_y + 44,
+            &truncate_ascii(&cam_line, max_info_chars),
+            TEXT_CYAN,
+        );
+        draw_shadow_text(
+            rasterizer,
+            20,
+            info_y + 62,
+            &truncate_ascii(&fog_line, max_info_chars),
+            TEXT_MUTED,
+        );
+        draw_shadow_text(
+            rasterizer,
+            20,
+            info_y + 80,
+            &truncate_ascii(&shot_txt, max_info_chars),
+            TEXT_GREEN,
+        );
     } else {
-        (
-            "Location: (telemetry unavailable)".to_string(),
-            "Shot: pending".to_string(),
-        )
-    };
-    draw_shadow_text(rasterizer, 20, info_y + 9, &loc_line, TEXT_WHITE);
-    draw_shadow_text(rasterizer, 20, info_y + 27, &meta_line, TEXT_GREEN);
+        draw_shadow_text(
+            rasterizer,
+            20,
+            info_y + 12,
+            "Location: (telemetry unavailable)",
+            TEXT_MUTED,
+        );
+    }
+
+    // Thumbnail preview frame
+    fill_rect(
+        rasterizer,
+        thumb_box_x,
+        info_y,
+        thumb_box_w,
+        info_h,
+        INPUT_BG,
+    );
+    stroke_rect(
+        rasterizer,
+        thumb_box_x,
+        info_y,
+        thumb_box_w,
+        info_h,
+        INNER_BORDER,
+    );
+    let inner_x = thumb_box_x + 2;
+    let inner_y = info_y + (info_h.saturating_sub(THUMB_INNER_H)) / 2;
+    if let Some((rgba, src_w, src_h)) = thumbnail {
+        blit_thumbnail_letterboxed(
+            rasterizer,
+            rgba,
+            src_w,
+            src_h,
+            inner_x,
+            inner_y,
+            THUMB_INNER_W,
+            THUMB_INNER_H,
+        );
+    } else {
+        draw_shadow_text(
+            rasterizer,
+            thumb_box_x + 42,
+            info_y + info_h / 2 - 4,
+            "NO PREVIEW",
+            TEXT_MUTED,
+        );
+    }
 
     // Category pill strip
-    let cat_y = info_y + 56;
+    let cat_y = info_y + info_h + 10;
     draw_shadow_text(rasterizer, 14, cat_y + 5, "CATEGORY [TAB]:", TEXT_MUTED);
     let mut px = 142;
     for cat in BugReportCategory::PLAYTEST_CYCLE {
@@ -280,6 +393,54 @@ fn stroke_rect(
     fill_rect(rasterizer, x + w - 1, y, 1, h, rgba);
 }
 
+#[allow(clippy::too_many_arguments)]
+fn blit_thumbnail_letterboxed(
+    rasterizer: &mut TextRasterizer,
+    src_rgba: &[u8],
+    src_w: u32,
+    src_h: u32,
+    dst_x: usize,
+    dst_y: usize,
+    dst_w: usize,
+    dst_h: usize,
+) {
+    let sw = src_w as usize;
+    let sh = src_h as usize;
+    if sw == 0 || sh == 0 || dst_w == 0 || dst_h == 0 || src_rgba.len() < sw * sh * 4 {
+        return;
+    }
+
+    // Preserve source aspect ratio inside (dst_w x dst_h) with clean letterboxing.
+    let scale = (dst_w as f32 / sw as f32).min(dst_h as f32 / sh as f32);
+    let fit_w = ((sw as f32 * scale).round() as usize).clamp(1, dst_w);
+    let fit_h = ((sh as f32 * scale).round() as usize).clamp(1, dst_h);
+    let ox = dst_x + (dst_w - fit_w) / 2;
+    let oy = dst_y + (dst_h - fit_h) / 2;
+
+    for py in 0..fit_h {
+        let sy = (py * sh + sh / 2) / fit_h;
+        let sy = sy.min(sh - 1);
+        let out_y = oy + py;
+        if out_y >= rasterizer.height {
+            break;
+        }
+        for px in 0..fit_w {
+            let sx = (px * sw + sw / 2) / fit_w;
+            let sx = sx.min(sw - 1);
+            let out_x = ox + px;
+            if out_x >= rasterizer.width {
+                break;
+            }
+            let src_idx = (sy * sw + sx) * 4;
+            let dst_idx = (out_y * rasterizer.width + out_x) * 4;
+            rasterizer.pixels[dst_idx] = src_rgba[src_idx];
+            rasterizer.pixels[dst_idx + 1] = src_rgba[src_idx + 1];
+            rasterizer.pixels[dst_idx + 2] = src_rgba[src_idx + 2];
+            rasterizer.pixels[dst_idx + 3] = 255;
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -308,8 +469,33 @@ mod tests {
             state.push_char(ch);
         }
 
+        // Synthetic 320x180 foggy street preview frame for thumbnail verification.
+        let (tw, th) = (320u32, 180u32);
+        let mut thumb_rgba = vec![0u8; (tw * th * 4) as usize];
+        for y in 0..th {
+            for x in 0..tw {
+                let idx = ((y * tw + x) * 4) as usize;
+                let horizon = y < th / 2;
+                let fog = ((y as f32 / th as f32) * 90.0) as u8;
+                let road = !horizon && x > 95 && x < 225;
+                let px = if horizon {
+                    [
+                        110u8.saturating_add(fog / 2),
+                        118u8.saturating_add(fog / 2),
+                        124u8.saturating_add(fog / 2),
+                        255,
+                    ]
+                } else if road {
+                    [58, 62, 66, 255]
+                } else {
+                    [44, 54, 46, 255]
+                };
+                thumb_rgba[idx..idx + 4].copy_from_slice(&px);
+            }
+        }
+
         let mut modal_ras = TextRasterizer::new(BUG_REPORTER_WIDTH, BUG_REPORTER_HEIGHT);
-        draw_bug_reporter_modal(&state, &mut modal_ras);
+        draw_bug_reporter_modal_with_thumbnail(&state, Some((&thumb_rgba, tw, th)), &mut modal_ras);
         let non_zero_modal = modal_ras
             .pixels
             .as_chunks::<4>()

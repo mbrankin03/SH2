@@ -228,6 +228,33 @@ impl TextureLoader {
         }
     }
 
+    /// Normalized relative texture keys excluded from 4K AI (`realesr-general-wdn-x4v3`) overrides
+    /// (`SH2-230`).
+    ///
+    /// These 8 paths are unused 512×512 retail `data/pic/` duplicate stills that have no SH2:EE
+    /// 2048×2048 counterpart at the duplicate path (SH2:EE ships its hand-remastered HD versions
+    /// at the canonical `sh2pc.exe` paths `pic/etc/p_letterm.tex`, `pic/etc/p_letterm_w.tex`,
+    /// `pic/etc/p_laura_letter.tex`, `pic/etc/p_memo.tex`, `pic/out/p_lostmemory.tex`, and
+    /// `pic/htl/p_redreling.tex`, per `sh2pc_00470000.c:1573-1616`). Excluding them here ensures
+    /// even older `sh2_4k_textures.zip` archives never serve distorted 512→2048 AI handwriting.
+    pub const EXCLUDED_4K_RELATIVE_KEYS: &'static [&'static str] = &[
+        "pic/item/p_letterm",
+        "pic/item/p_letterm_w",
+        "pic/item/p_laura_letter",
+        "pic/item/p_memo",
+        "pic/item/p_lostmemory",
+        "pic/item/p_redreling",
+        "pic/etc/p_lostmemory",
+        "pic/etc/p_redreling",
+    ];
+
+    /// Returns `true` when `relative_path` matches a low-res duplicate still excluded from 4K AI
+    /// overrides (`SH2-230`), forcing clean fallback to SH2:EE / original retail textures.
+    pub fn is_4k_relative_override_excluded(relative_path: impl AsRef<Path>) -> bool {
+        let key = Self::normalize_4k_relative_key(relative_path);
+        Self::EXCLUDED_4K_RELATIVE_KEYS.contains(&key.as_str())
+    }
+
     /// Resolves and decodes a 4K AI upscaled non-`.map`/non-`.mdl` texture override
     /// (`effect/`, `pic/`, `menu/`, `ps2/`) from `mods/sh2_4k_textures/` or `sh2_4k_textures.zip`.
     pub fn load_4k_relative_texture_override(
@@ -236,7 +263,7 @@ impl TextureLoader {
     ) -> Option<DecodedTexture> {
         let root = self.ai_4k_dir.as_ref()?;
         let rel_key = Self::normalize_4k_relative_key(relative_path);
-        if rel_key.is_empty() {
+        if rel_key.is_empty() || Self::EXCLUDED_4K_RELATIVE_KEYS.contains(&rel_key.as_str()) {
             return None;
         }
 

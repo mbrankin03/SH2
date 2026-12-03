@@ -5,8 +5,8 @@
 //! - Original texel UV normalization and 4:3 / widescreen viewport aspect correction.
 
 use sh2_assets::{
-    decode_texture_bytes, probe_tex_dimensions, AssetPathResolver, CutawayTextureAsset,
-    DecodedTexture, TextureLoader, TEX_MAGIC_BYTES,
+    decode_texture_bytes, probe_tex_dimensions, AssetPathResolver, CutawayPackTier,
+    CutawayTextureAsset, DecodedTexture, TextureLoader, TEX_MAGIC_BYTES,
 };
 use std::path::Path;
 
@@ -227,4 +227,92 @@ fn test_retail_cutaway_and_special_format_textures_when_present() {
             assert_eq!(hd.original_height, orig.original_height);
         }
     }
+}
+
+#[test]
+fn test_sh2_230_excluded_4k_duplicate_letter_and_book_stills() {
+    for excluded in [
+        "pic/item/p_letterm.tex",
+        "data/pic/item/p_letterm.tex",
+        "pic/item/p_letterm_w.dds",
+        "pic/item/p_laura_letter.tex",
+        "pic/item/p_memo.tex",
+        "pic/item/p_lostmemory.tex",
+        "pic/item/p_redreling.tex",
+        "pic/etc/p_lostmemory.tex",
+        "pic/etc/p_redreling.tex",
+    ] {
+        assert!(
+            TextureLoader::is_4k_relative_override_excluded(excluded),
+            "Expected {excluded} to be excluded from 4K AI overrides"
+        );
+    }
+
+    // Canonical retail `sh2pc.exe` paths (`sh2pc_00470000.c:1573-1616`) have 2048x2048 SH2:EE
+    // masters and clean 4096x4096 2x upscales, so they remain enabled.
+    for canonical in [
+        "pic/etc/p_letterm.tex",
+        "pic/etc/p_letterm_w.tex",
+        "pic/etc/p_laura_letter.tex",
+        "pic/etc/p_memo.tex",
+        "pic/out/p_lostmemory.tex",
+        "pic/htl/p_redreling.tex",
+    ] {
+        assert!(
+            !TextureLoader::is_4k_relative_override_excluded(canonical),
+            "Expected canonical path {canonical} to remain allowed"
+        );
+    }
+}
+
+#[test]
+fn test_sh2_230_retail_canonical_letter_stills_and_duplicate_fallback() {
+    let resolver = AssetPathResolver::resolve();
+    if !resolver.has_ps2_pic_pack() {
+        return;
+    }
+    let loader = TextureLoader::new(&resolver.data_dir, resolver.sh2e_dir.as_ref());
+
+    // Canonical retail `sh2pc.exe` examine paths resolve to 2048x2048 SH2:EE HD (and >=2048 in 4K)
+    for canonical in [
+        "pic/etc/p_letterm.tex",
+        "pic/etc/p_laura_letter.tex",
+        "pic/out/p_lostmemory.tex",
+        "pic/htl/p_redreling.tex",
+    ] {
+        let orig = loader
+            .load_cutaway_texture_with_tier(canonical, CutawayPackTier::OriginalPs2, None)
+            .unwrap_or_else(|e| panic!("Failed to decode Vanilla {canonical}: {e}"));
+        assert_eq!((orig.texture.width, orig.texture.height), (512, 512));
+
+        if resolver.has_sh2ee_pic_pack() {
+            let hd = loader
+                .load_cutaway_texture_with_tier(canonical, CutawayPackTier::Sh2eeHd, None)
+                .unwrap_or_else(|e| panic!("Failed to decode SH2:EE {canonical}: {e}"));
+            assert!(
+                hd.texture.width >= 2048 && hd.texture.height >= 2048,
+                "Expected SH2:EE HD >= 2048x2048 for {canonical}, got {}x{}",
+                hd.texture.width,
+                hd.texture.height
+            );
+            assert_eq!((hd.original_width, hd.original_height), (512, 512));
+        }
+
+        let ai4k = loader
+            .load_cutaway_texture_with_tier(canonical, CutawayPackTier::Ai4kMaster, None)
+            .unwrap_or_else(|e| panic!("Failed to decode Ai4kMaster {canonical}: {e}"));
+        assert_eq!((ai4k.original_width, ai4k.original_height), (512, 512));
+        if resolver.has_sh2ee_pic_pack() {
+            assert!(ai4k.texture.width >= 2048 && ai4k.texture.height >= 2048);
+        }
+    }
+
+    // Even if `pic/item/p_letterm.tex` is requested in `Ai4kMaster` mode, the exclusion guard
+    // guarantees fallback to the original 512x512 retail texture (never a 2048x2048 512->2048 WDN
+    // override from a legacy pack or zip).
+    let dup = loader
+        .load_cutaway_texture_with_tier("pic/item/p_letterm.tex", CutawayPackTier::Ai4kMaster, None)
+        .expect("Fallback to data/pic/item/p_letterm.tex must succeed");
+    assert_eq!((dup.texture.width, dup.texture.height), (512, 512));
+    assert!(!dup.is_sh2ee_hd);
 }

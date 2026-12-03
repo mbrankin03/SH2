@@ -1,0 +1,90 @@
+//! Keyboard routing for the `SH2-43` Playtest Bug Reporter modal & global hotkey (`F10` / `F8`).
+
+use winit::event::{ElementState, KeyEvent};
+use winit::keyboard::{KeyCode, PhysicalKey};
+
+use crate::state::AppState;
+
+use super::{cancel_bug_reporter_modal, open_bug_reporter_modal, submit_active_bug_report};
+
+/// Handles global hotkey triggers for the Playtest Bug Reporter.
+///
+/// - `F10` always opens the bug reporter (works in gameplay, cutscenes, menus, and Dev Mode).
+/// - `F8` also opens the bug reporter when Dev Mode is **disabled** (preserving `F8` Stage Keys
+///   while Dev Mode is active).
+pub(crate) fn handle_bug_reporter_global_hotkey(
+    state: &mut AppState,
+    key_code: KeyCode,
+    pressed: bool,
+    repeat: bool,
+) -> bool {
+    if !pressed || repeat {
+        return false;
+    }
+
+    let trigger = match key_code {
+        KeyCode::F10 => true,
+        KeyCode::F8 => !state.dev_console.enabled,
+        _ => false,
+    };
+
+    if !trigger {
+        return false;
+    }
+
+    if state.bug_reporter.is_open {
+        cancel_bug_reporter_modal(state);
+    } else {
+        open_bug_reporter_modal(state);
+    }
+    true
+}
+
+/// Handles all keyboard events while the Playtest Bug Reporter modal is open.
+///
+/// Returns `true` when the modal is open and consumed the event (blocking gameplay/menu input).
+pub(crate) fn handle_bug_reporter_key_event(state: &mut AppState, key_event: &KeyEvent) -> bool {
+    if let PhysicalKey::Code(KeyCode::ShiftLeft | KeyCode::ShiftRight) = key_event.physical_key {
+        state.bug_reporter_hud.shift_held = key_event.state == ElementState::Pressed;
+    }
+
+    if !state.bug_reporter.is_open {
+        return false;
+    }
+
+    let pressed = key_event.state == ElementState::Pressed;
+    if !pressed {
+        return true;
+    }
+
+    if let PhysicalKey::Code(code) = key_event.physical_key {
+        match code {
+            KeyCode::Escape | KeyCode::F10 => {
+                cancel_bug_reporter_modal(state);
+                return true;
+            }
+            KeyCode::Tab => {
+                let forward = !state.bug_reporter_hud.shift_held;
+                state.bug_reporter.cycle_category(forward);
+                return true;
+            }
+            KeyCode::Backspace => {
+                state.bug_reporter.backspace();
+                return true;
+            }
+            KeyCode::Enter | KeyCode::NumpadEnter => {
+                submit_active_bug_report(state);
+                return true;
+            }
+            _ => {}
+        }
+    }
+
+    if let Some(ref text) = key_event.text {
+        for ch in text.chars() {
+            state.bug_reporter.push_char(ch);
+        }
+    }
+
+    true
+}

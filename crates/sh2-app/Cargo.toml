@@ -34,12 +34,10 @@ tracing-subscriber = { workspace = true }
 thiserror = { workspace = true }
 bytemuck = { workspace = true }
 gilrs = { workspace = true }
+image = { version = "0.25.10", default-features = false, features = ["png"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
 android-activity = { version = "0.6", features = ["native-activity"] }
-
-[dev-dependencies]
-image = { version = "0.25.10", default-features = false, features = ["png"] }
 
 [lints]
 workspace = true

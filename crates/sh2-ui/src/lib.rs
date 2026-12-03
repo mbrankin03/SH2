@@ -1,6 +1,7 @@
 //! sh2-ui: Dual-screen companion UI, dynamic map (Maps 1-36), quick-slots, touch dev console.
 
 pub mod atlas_font;
+pub mod bug_reporter;
 pub mod button_atlas;
 pub mod credits;
 pub mod dev_console;
@@ -22,6 +23,10 @@ pub mod save_load;
 pub mod subtitle;
 
 pub use atlas_font::{AtlasFont, Sh2TextColor};
+pub use bug_reporter::{
+    draw_bug_reporter_modal, draw_bug_reporter_toast, BUG_REPORTER_HEIGHT, BUG_REPORTER_WIDTH,
+    BUG_TOAST_HEIGHT, BUG_TOAST_WIDTH,
+};
 pub use button_atlas::{AuthenticButtonSprite, ButtonSpriteSheet};
 pub use credits::{
     CreditsSequencePhase, EndingCreditsSequence, CREDITS_BIK_DURATION_SECS, END_BIK_DURATION_SECS,

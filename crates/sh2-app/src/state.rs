@@ -291,6 +291,12 @@ pub(crate) struct AppState {
     /// EMA-smoothed per-phase frame-time breakdown (`sim`, `3D encode`, `HUD/UI`, `submit+present`) (`SH2-225`).
     #[cfg(feature = "dev-tools")]
     pub frame_phase_telemetry: crate::playtest_hud::FramePhaseTelemetry,
+    /// Interactive Playtest Bug Reporter modal & toast state (`F10` / `F8` when Dev Mode off; `SH2-43`).
+    #[cfg(feature = "dev-tools")]
+    pub bug_reporter: sh2_debug::BugReporterModalState,
+    /// Lazy GPU surfaces and captured screenshot buffer for the Playtest Bug Reporter (`SH2-43`).
+    #[cfg(feature = "dev-tools")]
+    pub bug_reporter_hud: crate::bug_reporter_hud::BugReporterHudState,
     pub skin_matrices_scratch: Vec<[[f32; 4]; 4]>,
     pub mirror_skin_matrices_scratch: Vec<[[f32; 4]; 4]>,
     /// Reusable per-frame scratch list for head-tracking look targets (`SH2-182`).
@@ -511,7 +517,7 @@ impl AppState {
             .as_ref()
             .is_some_and(|s| s.player.locks_gameplay_input());
         #[cfg(feature = "dev-tools")]
-        let dev_console_open = self.dev_console.is_open;
+        let dev_console_open = self.dev_console.is_open || self.bug_reporter.is_open;
         #[cfg(not(feature = "dev-tools"))]
         let dev_console_open = false;
         let want_grab = self.window_focused

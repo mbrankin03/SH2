@@ -44,13 +44,25 @@ pub(crate) fn redraw_frame(state: &mut AppState) {
         state.last_menu_state_log = current_text;
     }
 
+    #[cfg(feature = "dev-tools")]
+    {
+        state.bug_reporter.tick_toast(dt.as_secs_f32());
+        crate::bug_reporter_hud::maybe_refresh_crash_telemetry_cache(state);
+    }
+
     let is_in_game = state.menu_ctrl.in_game_active;
     let is_viewer = is_in_game && state.active_test_room == TestRoomKind::ModelAndTextureViewer;
     let is_grapple_room =
         is_in_game && state.active_test_room == TestRoomKind::GrappleAnimationRoom;
     let is_loading_test = is_in_game && state.active_test_room == TestRoomKind::LoadingScreenTest;
-    let is_paused =
-        is_in_game && (state.menu_ctrl.pause_menu.is_open || state.ingame_menus.is_any_open());
+    #[cfg(feature = "dev-tools")]
+    let bug_reporter_open = state.bug_reporter.is_open;
+    #[cfg(not(feature = "dev-tools"))]
+    let bug_reporter_open = false;
+    let is_paused = is_in_game
+        && (state.menu_ctrl.pause_menu.is_open
+            || state.ingame_menus.is_any_open()
+            || bug_reporter_open);
 
     if is_in_game && state.ingame_menus.is_any_open() {
         let snapshot = crate::ingame_menus::build_player_snapshot(state);
@@ -777,6 +789,33 @@ fn present_to_surface(state: &mut AppState, is_in_game: bool) -> Option<(f32, f3
     crate::dev_console_hud::render_dev_console_if_open(state, &mut encoder, &surface_view);
 
     #[cfg(feature = "dev-tools")]
+    let pending_bug_screenshot = if state.bug_reporter.pending_screenshot {
+        if state
+            .surface_config
+            .usage
+            .contains(wgpu::TextureUsages::COPY_SRC)
+        {
+            crate::bug_reporter_hud::capture::encode_texture_capture(
+                &state.render_ctx.device,
+                &mut encoder,
+                &surface_texture.texture,
+                state.surface_config.width,
+                state.surface_config.height,
+                state.surface_config.format,
+            )
+        } else {
+            state.bug_reporter.pending_screenshot = false;
+            state.bug_reporter.mark_dirty();
+            None
+        }
+    } else {
+        None
+    };
+
+    #[cfg(feature = "dev-tools")]
+    crate::bug_reporter_hud::render_bug_reporter_if_active(state, &mut encoder, &surface_view);
+
+    #[cfg(feature = "dev-tools")]
     let (t_submit_start, hud_ui_ms) = {
         let t = Instant::now();
         (t, t.duration_since(t_hud_start).as_secs_f32() * 1000.0)
@@ -785,6 +824,22 @@ fn present_to_surface(state: &mut AppState, is_in_game: bool) -> Option<(f32, f3
         .render_ctx
         .queue
         .submit(std::iter::once(encoder.finish()));
+
+    #[cfg(feature = "dev-tools")]
+    if let Some(pending) = pending_bug_screenshot {
+        if let Some(frame) = crate::bug_reporter_hud::capture::finish_texture_capture(
+            &state.render_ctx.device,
+            pending,
+        ) {
+            let (w, h) = (frame.width, frame.height);
+            state.bug_reporter_hud.captured_frame = Some(frame);
+            state.bug_reporter.set_screenshot_ready(w, h);
+        } else {
+            state.bug_reporter.pending_screenshot = false;
+            state.bug_reporter.mark_dirty();
+        }
+    }
+
     surface_texture.present();
     #[cfg(feature = "dev-tools")]
     {

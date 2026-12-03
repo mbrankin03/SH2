@@ -5,6 +5,8 @@ mod assets;
 mod async_loader;
 mod audio_dispatch;
 mod bootstrap;
+#[cfg(feature = "dev-tools")]
+mod bug_reporter_hud;
 mod cli;
 #[cfg(feature = "dev-tools")]
 mod dev_console_hud;
@@ -61,11 +63,25 @@ impl ApplicationHandler for SilentHillApp {
                 event: key_event, ..
             } => {
                 #[cfg(feature = "dev-tools")]
+                if bug_reporter_hud::handle_bug_reporter_key_event(state, &key_event) {
+                    return;
+                }
+                #[cfg(feature = "dev-tools")]
                 if dev_console_hud::handle_dev_console_key_event(state, &key_event) {
                     return;
                 }
                 if let winit::keyboard::PhysicalKey::Code(key_code) = key_event.physical_key {
                     let pressed = key_event.state == winit::event::ElementState::Pressed;
+
+                    #[cfg(feature = "dev-tools")]
+                    if bug_reporter_hud::handle_bug_reporter_global_hotkey(
+                        state,
+                        key_code,
+                        pressed,
+                        key_event.repeat,
+                    ) {
+                        return;
+                    }
 
                     #[cfg(feature = "dev-tools")]
                     if dev_console_hud::handle_global_dev_hotkeys(
@@ -470,6 +486,12 @@ impl ApplicationHandler for SilentHillApp {
 }
 
 fn main() {
+    #[cfg(feature = "dev-tools")]
+    {
+        bug_reporter_hud::init_tracing_with_ring_buffer();
+        bug_reporter_hud::install_crash_panic_hook();
+    }
+    #[cfg(not(feature = "dev-tools"))]
     tracing_subscriber::fmt::init();
     tracing::info!(
         "Starting Silent Hill 2 Open Port Interactive Playable Test with Skeletal Mesh Runtime..."

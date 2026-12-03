@@ -11,11 +11,12 @@ pub mod subclips;
 pub mod visualizer;
 
 pub use bug_reporter::{
-    cached_crash_telemetry, recent_log_lines, record_log_line, update_cached_crash_telemetry,
+    cached_crash_telemetry, recent_log_lines, record_log_line, resolve_reports_root,
+    try_cached_crash_telemetry, try_recent_log_lines, update_cached_crash_telemetry,
     write_bug_report_bundle, write_crash_report_bundle, BugReportCategory, BugReportError,
     BugReportKind, BugReportTelemetry, BugReporterModalState, LogRingBuffer, SavedBugReport,
     UtcTimestamp, BUG_REPORT_MAX_NOTE_LEN, BUG_REPORT_TOAST_DURATION_SECS, DEFAULT_REPORTS_DIR,
-    LOG_RING_BUFFER_CAPACITY,
+    LOG_RING_BUFFER_CAPACITY, SH2_REPORTS_DIR_ENV,
 };
 
 pub use dev_console::{

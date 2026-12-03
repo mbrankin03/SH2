@@ -1,7 +1,7 @@
 //! `tracing_subscriber` ring-buffer layer and unhandled panic crash hook (`SH2-43`).
 
 use std::fmt::Write as _;
-use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use tracing::field::{Field, Visit};
 use tracing::{Event, Subscriber};
@@ -10,7 +10,7 @@ use tracing_subscriber::layer::{Context, SubscriberExt};
 use tracing_subscriber::util::SubscriberInitExt;
 use tracing_subscriber::Layer;
 
-use sh2_debug::{record_log_line, write_crash_report_bundle, UtcTimestamp, DEFAULT_REPORTS_DIR};
+use sh2_debug::{record_log_line, resolve_reports_root, write_crash_report_bundle, UtcTimestamp};
 
 /// `tracing_subscriber::Layer` that mirrors every log event into `sh2_debug`'s bounded
 /// in-memory ring buffer so bug and crash bundles include the last 200 engine log lines.
@@ -87,37 +87,51 @@ pub(crate) fn init_tracing_with_ring_buffer() {
         .try_init();
 }
 
+static IN_CRASH_HOOK: AtomicBool = AtomicBool::new(false);
+
 /// Installs a `std::panic::set_hook` wrapper that dumps a local crash bundle under `reports/`
 /// (containing cached telemetry, recent log lines, and panic message/location) before invoking
 /// the previous panic hook.
+///
+/// Guarded against re-entrancy and wrapped in `catch_unwind` so `prev_hook(panic_info)` always
+/// executes even if writing the crash bundle fails or panics.
 pub(crate) fn install_crash_panic_hook() {
     let prev_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |panic_info| {
-        let payload = if let Some(s) = panic_info.payload().downcast_ref::<&str>() {
-            (*s).to_string()
-        } else if let Some(s) = panic_info.payload().downcast_ref::<String>() {
-            s.clone()
-        } else {
-            "non-string panic payload".to_string()
-        };
-        let location = panic_info
-            .location()
-            .map(|loc| format!("{}:{}:{}", loc.file(), loc.line(), loc.column()));
+        if !IN_CRASH_HOOK.swap(true, Ordering::SeqCst) {
+            let payload = if let Some(s) = panic_info.payload().downcast_ref::<&str>() {
+                (*s).to_string()
+            } else if let Some(s) = panic_info.payload().downcast_ref::<String>() {
+                s.clone()
+            } else {
+                "non-string panic payload".to_string()
+            };
+            let location = panic_info
+                .location()
+                .map(|loc| format!("{}:{}:{}", loc.file(), loc.line(), loc.column()));
 
-        match write_crash_report_bundle(
-            Path::new(DEFAULT_REPORTS_DIR),
-            &payload,
-            location.as_deref(),
-        ) {
-            Ok(saved) => {
-                eprintln!(
-                    "\n[SH2-43 CRASH REPORTER] Saved crash diagnostic bundle to: {}\n",
-                    saved.bundle_dir.display()
-                );
+            let dump_result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let root = resolve_reports_root();
+                write_crash_report_bundle(&root, &payload, location.as_deref())
+            }));
+
+            match dump_result {
+                Ok(Ok(saved)) => {
+                    eprintln!(
+                        "\n[SH2-43 CRASH REPORTER] Saved crash diagnostic bundle to: {}\n",
+                        saved.bundle_dir.display()
+                    );
+                }
+                Ok(Err(err)) => {
+                    eprintln!("\n[SH2-43 CRASH REPORTER] Failed to write crash bundle: {err}\n");
+                }
+                Err(_) => {
+                    eprintln!(
+                        "\n[SH2-43 CRASH REPORTER] Crash bundle writer panicked; skipping.\n"
+                    );
+                }
             }
-            Err(err) => {
-                eprintln!("\n[SH2-43 CRASH REPORTER] Failed to write crash bundle: {err}\n");
-            }
+            IN_CRASH_HOOK.store(false, Ordering::SeqCst);
         }
 
         prev_hook(panic_info);

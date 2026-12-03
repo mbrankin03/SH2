@@ -189,11 +189,13 @@ pub(crate) fn render_bug_reporter_if_active(
             }
         }
         if let Some(ref surf) = state.bug_reporter_hud.toast_surface {
-            let margin = 16.0;
-            let draw_w = (surf.width as f32).min(win_w - margin * 2.0).max(1.0);
-            let draw_h = surf.height as f32;
-            let vx = (win_w - draw_w - margin).max(0.0);
-            let vy = (win_h - draw_h - margin).max(0.0);
+            let margin = 16.0_f32.min(win_w * 0.25).min(win_h * 0.25);
+            let max_w = (win_w - margin * 2.0).max(1.0).min(win_w);
+            let max_h = (win_h - margin * 2.0).max(1.0).min(win_h);
+            let draw_w = (surf.width as f32).min(max_w).max(1.0);
+            let draw_h = (surf.height as f32).min(max_h).max(1.0);
+            let vx = (win_w - draw_w - margin).clamp(0.0, (win_w - draw_w).max(0.0));
+            let vy = (win_h - draw_h - margin).clamp(0.0, (win_h - draw_h).max(0.0));
             state.blitter.render_ldr_with_bind_group_in_viewport(
                 encoder,
                 &surf.bind_group,

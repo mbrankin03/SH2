@@ -15,13 +15,30 @@ use std::path::{Path, PathBuf};
 
 use thiserror::Error;
 
-use super::log_buffer::{recent_log_lines, LOG_RING_BUFFER_CAPACITY};
+use super::log_buffer::{try_recent_log_lines, LOG_RING_BUFFER_CAPACITY};
 use super::telemetry::{
-    cached_crash_telemetry, BugReportCategory, BugReportKind, BugReportTelemetry, UtcTimestamp,
+    try_cached_crash_telemetry, BugReportCategory, BugReportKind, BugReportTelemetry, UtcTimestamp,
 };
 
 /// Default relative directory where local playtest & crash bundles are stored.
 pub const DEFAULT_REPORTS_DIR: &str = "reports";
+
+/// Optional environment variable overriding [`DEFAULT_REPORTS_DIR`].
+pub const SH2_REPORTS_DIR_ENV: &str = "SH2_REPORTS_DIR";
+
+/// Resolves the root directory for local bug and crash bundles, honoring `SH2_REPORTS_DIR` if
+/// set and non-empty, otherwise falling back to [`DEFAULT_REPORTS_DIR`] (relative to CWD,
+/// consistent with `config.json`).
+#[must_use]
+pub fn resolve_reports_root() -> PathBuf {
+    if let Ok(raw) = std::env::var(SH2_REPORTS_DIR_ENV) {
+        let trimmed = raw.trim();
+        if !trimmed.is_empty() {
+            return PathBuf::from(trimmed);
+        }
+    }
+    PathBuf::from(DEFAULT_REPORTS_DIR)
+}
 
 /// Errors produced when writing a local bug or crash report bundle.
 #[derive(Debug, Error)]
@@ -68,11 +85,9 @@ pub fn write_bug_report_bundle(
     screenshot_png: Option<&[u8]>,
 ) -> Result<SavedBugReport, BugReportError> {
     let now = UtcTimestamp::now();
-    let date_folder = if telemetry.timestamp_utc.len() >= 10 {
-        telemetry.timestamp_utc[..10].to_string()
-    } else {
-        now.date_folder()
-    };
+    let date_folder = parse_valid_date_folder(&telemetry.timestamp_utc)
+        .map(ToString::to_string)
+        .unwrap_or_else(|| now.date_folder());
 
     let day_dir = reports_root.join(&date_folder);
     fs::create_dir_all(&day_dir).map_err(|source| BugReportError::Io {
@@ -168,7 +183,7 @@ pub fn write_crash_report_bundle(
     panic_location: Option<&str>,
 ) -> Result<SavedBugReport, BugReportError> {
     let now = UtcTimestamp::now();
-    let mut telemetry = cached_crash_telemetry().unwrap_or_default();
+    let mut telemetry = try_cached_crash_telemetry().unwrap_or_default();
     telemetry.report_id = format!("crash_{}", now.compact());
     telemetry.timestamp_utc = now.iso8601();
     telemetry.kind = BugReportKind::Crash;
@@ -177,8 +192,32 @@ pub fn write_crash_report_bundle(
     telemetry.panic_message = Some(panic_message.to_string());
     telemetry.panic_location = panic_location.map(ToString::to_string);
 
-    let logs = recent_log_lines(LOG_RING_BUFFER_CAPACITY);
+    let logs = try_recent_log_lines(LOG_RING_BUFFER_CAPACITY);
     write_bug_report_bundle(reports_root, &telemetry, &logs, None)
+}
+
+/// Validates that `timestamp_utc` starts with a strict ASCII `YYYY-MM-DD` prefix so slicing
+/// never panics on multi-byte UTF-8 boundaries or allows path traversal (`../`).
+fn parse_valid_date_folder(timestamp_utc: &str) -> Option<&str> {
+    let b = timestamp_utc.as_bytes();
+    if b.len() < 10 {
+        return None;
+    }
+    let valid = b[0].is_ascii_digit()
+        && b[1].is_ascii_digit()
+        && b[2].is_ascii_digit()
+        && b[3].is_ascii_digit()
+        && b[4] == b'-'
+        && b[5].is_ascii_digit()
+        && b[6].is_ascii_digit()
+        && b[7] == b'-'
+        && b[8].is_ascii_digit()
+        && b[9].is_ascii_digit();
+    if valid {
+        timestamp_utc.get(..10)
+    } else {
+        None
+    }
 }
 
 fn allocate_unique_bundle_dir(
@@ -380,6 +419,64 @@ mod tests {
         .expect("telemetry.json must deserialize cleanly");
         assert_eq!(parsed.room_id, "ca12");
         assert_eq!(parsed.stage_id, Some(12));
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn malformed_and_non_ascii_timestamp_falls_back_safely_without_traversal() {
+        let tmp =
+            std::env::temp_dir().join(format!("sh2_bug_report_bad_ts_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+
+        for bad_ts in ["../../evil/path", "éééééééééééé", "2026/12/03", "short"] {
+            let telemetry = BugReportTelemetry {
+                report_id: "note_bad_ts".to_string(),
+                timestamp_utc: bad_ts.to_string(),
+                ..BugReportTelemetry::default()
+            };
+            let saved = write_bug_report_bundle(&tmp, &telemetry, &[], None)
+                .expect("malformed timestamp should fall back to current UTC date");
+            assert!(saved.bundle_dir.starts_with(&tmp));
+            assert!(saved.telemetry_path.exists());
+        }
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn write_crash_report_bundle_persists_panic_payload_and_location() {
+        let tmp =
+            std::env::temp_dir().join(format!("sh2_crash_report_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+
+        let saved = write_crash_report_bundle(
+            &tmp,
+            "simulated index out of bounds",
+            Some("crates/sh2-core/src/lib.rs:42:9"),
+        )
+        .expect("crash report bundle should write cleanly");
+
+        assert!(saved.report_id.starts_with("crash_"));
+        assert!(saved.telemetry_path.exists());
+        assert!(saved.logs_path.exists());
+        assert!(saved.note_path.exists());
+        assert!(saved.screenshot_path.is_none());
+
+        let parsed: BugReportTelemetry = serde_json::from_str(
+            &fs::read_to_string(&saved.telemetry_path).expect("read crash telemetry"),
+        )
+        .expect("crash telemetry must deserialize");
+        assert_eq!(parsed.kind, BugReportKind::Crash);
+        assert_eq!(parsed.category, BugReportCategory::Crash);
+        assert_eq!(
+            parsed.panic_message.as_deref(),
+            Some("simulated index out of bounds")
+        );
+        assert_eq!(
+            parsed.panic_location.as_deref(),
+            Some("crates/sh2-core/src/lib.rs:42:9")
+        );
 
         let _ = fs::remove_dir_all(&tmp);
     }

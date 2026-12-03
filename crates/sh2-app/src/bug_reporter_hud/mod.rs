@@ -9,13 +9,12 @@ pub(crate) mod input;
 pub(crate) mod render;
 pub(crate) mod tracing_layer;
 
-use std::path::Path;
 use std::time::{Duration, Instant};
 
 use sh2_debug::{
-    recent_log_lines, update_cached_crash_telemetry, write_bug_report_bundle, BugReportCategory,
-    BugReportKind, BugReportTelemetry, UtcTimestamp, BUG_REPORT_TOAST_DURATION_SECS,
-    DEFAULT_REPORTS_DIR, LOG_RING_BUFFER_CAPACITY,
+    recent_log_lines, resolve_reports_root, update_cached_crash_telemetry, write_bug_report_bundle,
+    BugReportCategory, BugReportKind, BugReportTelemetry, UtcTimestamp,
+    BUG_REPORT_TOAST_DURATION_SECS, LOG_RING_BUFFER_CAPACITY,
 };
 
 use crate::state::AppState;
@@ -37,7 +36,7 @@ pub(crate) struct BugReporterHudState {
     pub toast_surface: Option<BugReporterToastSurface>,
     pub captured_frame: Option<CapturedFrame>,
     pub last_crash_cache_update: Option<Instant>,
-    pub shift_held: bool,
+    pub modifiers: winit::keyboard::ModifiersState,
 }
 
 /// Collects a full [`BugReportTelemetry`] snapshot from live [`AppState`].
@@ -167,12 +166,8 @@ pub(crate) fn submit_active_bug_report(state: &mut AppState) {
         });
 
     let logs = recent_log_lines(LOG_RING_BUFFER_CAPACITY);
-    match write_bug_report_bundle(
-        Path::new(DEFAULT_REPORTS_DIR),
-        &telemetry,
-        &logs,
-        png_bytes.as_deref(),
-    ) {
+    let reports_root = resolve_reports_root();
+    match write_bug_report_bundle(&reports_root, &telemetry, &logs, png_bytes.as_deref()) {
         Ok(saved) => {
             tracing::info!(
                 "[SH2-43 BugReporter] Saved playtest bundle to {}",
@@ -213,7 +208,8 @@ pub(crate) fn handle_dev_console_report_command(state: &mut AppState, inline_not
         note,
     );
     let logs = recent_log_lines(LOG_RING_BUFFER_CAPACITY);
-    match write_bug_report_bundle(Path::new(DEFAULT_REPORTS_DIR), &telemetry, &logs, None) {
+    let reports_root = resolve_reports_root();
+    match write_bug_report_bundle(&reports_root, &telemetry, &logs, None) {
         Ok(saved) => {
             state.bug_reporter.finish_saved(&saved);
             state.dev_console.push_log(format!(

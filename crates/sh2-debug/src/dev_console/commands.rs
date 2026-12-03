@@ -232,6 +232,14 @@ mod tests {
             DevCommand::GiveStageKeys
         );
         assert_eq!(
+            parse_dev_command("report").unwrap(),
+            DevCommand::Report(None)
+        );
+        assert_eq!(
+            parse_dev_command("report fog cutoff near van").unwrap(),
+            DevCommand::Report(Some("fog cutoff near van".to_string()))
+        );
+        assert_eq!(
             parse_dev_command("give 5 30").unwrap(),
             DevCommand::GiveItem {
                 item_id: 5,

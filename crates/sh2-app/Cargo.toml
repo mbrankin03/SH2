@@ -15,7 +15,7 @@ path = "src/main.rs"
 
 [features]
 default = ["dev-tools"]
-dev-tools = ["dep:sh2-debug"]
+dev-tools = ["dep:sh2-debug", "dep:image"]
 
 [dependencies]
 sh2-core = { workspace = true }
@@ -34,10 +34,13 @@ tracing-subscriber = { workspace = true }
 thiserror = { workspace = true }
 bytemuck = { workspace = true }
 gilrs = { workspace = true }
-image = { version = "0.25.10", default-features = false, features = ["png"] }
+image = { version = "0.25.10", default-features = false, features = ["png"], optional = true }
 
 [target.'cfg(target_os = "android")'.dependencies]
 android-activity = { version = "0.6", features = ["native-activity"] }
+
+[dev-dependencies]
+image = { version = "0.25.10", default-features = false, features = ["png"] }
 
 [lints]
 workspace = true

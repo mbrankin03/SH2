@@ -29,8 +29,15 @@ pub(crate) fn redraw_frame(state: &mut AppState) {
     apply_pending_engine_config(state);
     state.poll_async_loaders();
 
-    // 2. Advance menu transitions and loading screen fade state
-    tick_menu_and_loading_screen(state, dt.as_secs_f32());
+    #[cfg(feature = "dev-tools")]
+    let bug_reporter_open = state.bug_reporter.is_open;
+    #[cfg(not(feature = "dev-tools"))]
+    let bug_reporter_open = false;
+
+    // 2. Advance menu transitions and loading screen fade state (paused while Bug Reporter is open)
+    if !bug_reporter_open {
+        tick_menu_and_loading_screen(state, dt.as_secs_f32());
+    }
 
     // 3. Synchronize active test room, model viewer selection, FMV stream, and camera cursor grab
     sync_active_room_and_viewers(state);
@@ -55,10 +62,6 @@ pub(crate) fn redraw_frame(state: &mut AppState) {
     let is_grapple_room =
         is_in_game && state.active_test_room == TestRoomKind::GrappleAnimationRoom;
     let is_loading_test = is_in_game && state.active_test_room == TestRoomKind::LoadingScreenTest;
-    #[cfg(feature = "dev-tools")]
-    let bug_reporter_open = state.bug_reporter.is_open;
-    #[cfg(not(feature = "dev-tools"))]
-    let bug_reporter_open = false;
     let is_paused = is_in_game
         && (state.menu_ctrl.pause_menu.is_open
             || state.ingame_menus.is_any_open()
@@ -790,7 +793,7 @@ fn present_to_surface(state: &mut AppState, is_in_game: bool) -> Option<(f32, f3
 
     #[cfg(feature = "dev-tools")]
     let pending_bug_screenshot = if state.bug_reporter.pending_screenshot {
-        if state
+        let capture = if state
             .surface_config
             .usage
             .contains(wgpu::TextureUsages::COPY_SRC)
@@ -799,15 +802,18 @@ fn present_to_surface(state: &mut AppState, is_in_game: bool) -> Option<(f32, f3
                 &state.render_ctx.device,
                 &mut encoder,
                 &surface_texture.texture,
-                state.surface_config.width,
-                state.surface_config.height,
-                state.surface_config.format,
+                surface_texture.texture.width(),
+                surface_texture.texture.height(),
+                surface_texture.texture.format(),
             )
         } else {
+            None
+        };
+        if capture.is_none() {
             state.bug_reporter.pending_screenshot = false;
             state.bug_reporter.mark_dirty();
-            None
         }
+        capture
     } else {
         None
     };

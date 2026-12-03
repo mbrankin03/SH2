@@ -12,13 +12,16 @@ pub mod telemetry;
 use std::path::PathBuf;
 
 pub use bundle::{
-    write_bug_report_bundle, write_crash_report_bundle, BugReportError, SavedBugReport,
-    DEFAULT_REPORTS_DIR,
+    resolve_reports_root, write_bug_report_bundle, write_crash_report_bundle, BugReportError,
+    SavedBugReport, DEFAULT_REPORTS_DIR, SH2_REPORTS_DIR_ENV,
 };
-pub use log_buffer::{recent_log_lines, record_log_line, LogRingBuffer, LOG_RING_BUFFER_CAPACITY};
+pub use log_buffer::{
+    recent_log_lines, record_log_line, try_recent_log_lines, LogRingBuffer,
+    LOG_RING_BUFFER_CAPACITY,
+};
 pub use telemetry::{
-    cached_crash_telemetry, update_cached_crash_telemetry, BugReportCategory, BugReportKind,
-    BugReportTelemetry, UtcTimestamp,
+    cached_crash_telemetry, try_cached_crash_telemetry, update_cached_crash_telemetry,
+    BugReportCategory, BugReportKind, BugReportTelemetry, UtcTimestamp,
 };
 
 /// Maximum printable ASCII characters accepted in the 1-line playtest note input box.

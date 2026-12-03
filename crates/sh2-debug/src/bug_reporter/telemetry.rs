@@ -404,6 +404,19 @@ pub fn cached_crash_telemetry() -> Option<BugReportTelemetry> {
     guard.clone()
 }
 
+/// Non-blocking variant of [`cached_crash_telemetry`] for use inside `std::panic::set_hook`.
+///
+/// Uses `try_lock()` so panicking while the same thread already holds the cache mutex returns
+/// `None` instead of self-deadlocking.
+#[must_use]
+pub fn try_cached_crash_telemetry() -> Option<BugReportTelemetry> {
+    match crash_telemetry_slot().try_lock() {
+        Ok(guard) => guard.clone(),
+        Err(std::sync::TryLockError::Poisoned(poisoned)) => poisoned.into_inner().clone(),
+        Err(std::sync::TryLockError::WouldBlock) => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -44,10 +44,6 @@ pub(crate) fn handle_bug_reporter_global_hotkey(
 ///
 /// Returns `true` when the modal is open and consumed the event (blocking gameplay/menu input).
 pub(crate) fn handle_bug_reporter_key_event(state: &mut AppState, key_event: &KeyEvent) -> bool {
-    if let PhysicalKey::Code(KeyCode::ShiftLeft | KeyCode::ShiftRight) = key_event.physical_key {
-        state.bug_reporter_hud.shift_held = key_event.state == ElementState::Pressed;
-    }
-
     if !state.bug_reporter.is_open {
         return false;
     }
@@ -63,8 +59,12 @@ pub(crate) fn handle_bug_reporter_key_event(state: &mut AppState, key_event: &Ke
                 cancel_bug_reporter_modal(state);
                 return true;
             }
+            KeyCode::F8 if !state.dev_console.enabled => {
+                cancel_bug_reporter_modal(state);
+                return true;
+            }
             KeyCode::Tab => {
-                let forward = !state.bug_reporter_hud.shift_held;
+                let forward = !state.bug_reporter_hud.modifiers.shift_key();
                 state.bug_reporter.cycle_category(forward);
                 return true;
             }
@@ -80,9 +80,12 @@ pub(crate) fn handle_bug_reporter_key_event(state: &mut AppState, key_event: &Ke
         }
     }
 
-    if let Some(ref text) = key_event.text {
-        for ch in text.chars() {
-            state.bug_reporter.push_char(ch);
+    let mods = state.bug_reporter_hud.modifiers;
+    if !mods.control_key() && !mods.alt_key() && !mods.super_key() {
+        if let Some(ref text) = key_event.text {
+            for ch in text.chars() {
+                state.bug_reporter.push_char(ch);
+            }
         }
     }
 

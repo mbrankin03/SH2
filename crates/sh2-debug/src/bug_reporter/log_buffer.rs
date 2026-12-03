@@ -110,6 +110,19 @@ pub fn recent_log_lines(max_lines: usize) -> Vec<String> {
     guard.recent(max_lines)
 }
 
+/// Non-blocking variant of [`recent_log_lines`] for use inside `std::panic::set_hook`.
+///
+/// Uses `try_lock()` so panicking while the same thread already holds the ring-buffer mutex
+/// returns an empty vector instead of self-deadlocking.
+#[must_use]
+pub fn try_recent_log_lines(max_lines: usize) -> Vec<String> {
+    match global_ring().try_lock() {
+        Ok(guard) => guard.recent(max_lines),
+        Err(std::sync::TryLockError::Poisoned(poisoned)) => poisoned.into_inner().recent(max_lines),
+        Err(std::sync::TryLockError::WouldBlock) => Vec::new(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

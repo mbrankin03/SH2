@@ -70,15 +70,15 @@ impl OtsShoulderSide {
     }
 }
 
-/// User preference for the subtle Over-the-Shoulder / First-Person aiming reticle (`SH2-93`).
+/// User preference for the subtle Over-the-Shoulder / First-Person aiming reticle (`SH2-93`, `SH2-236`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum ReticleMode {
     /// Subtle convergence dot appears only while holding Ready Weapon (`R2`).
-    #[default]
     AimOnly,
     /// Faint diegetic center dot remains visible during modern camera exploration and aiming.
     AlwaysSubtle,
-    /// Laser-free / reticle-free framing (relying purely on flashlight beam convergence).
+    /// Laser-free / reticle-free framing (default; relying purely on flashlight beam convergence).
+    #[default]
     Off,
 }
 
@@ -241,7 +241,7 @@ impl OtsCameraRig {
         Self {
             config,
             shoulder_side: OtsShoulderSide::Right,
-            reticle_mode: ReticleMode::AimOnly,
+            reticle_mode: ReticleMode::default(),
             aim_phase: OtsAimPhase::Exploration,
             orbit_yaw: 0.0,
             orbit_pitch: 0.06,

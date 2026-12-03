@@ -1233,7 +1233,13 @@ impl RoomController for CampaignRoomController {
             _ => {}
         }
 
-        let show_red_cross = matches!(phase_snapshot, CampaignPhase::ActiveGameplay)
+        let show_red_cross = state
+            .menu_ctrl
+            .options_menu
+            .draft_config
+            .game
+            .show_low_health_cross
+            && matches!(phase_snapshot, CampaignPhase::ActiveGameplay)
             && state.ingame_menus.red_cross.alpha_u8() > 0;
         let has_cutaway = cutaway::has_active_cutaway(state);
         if !has_cutaway {

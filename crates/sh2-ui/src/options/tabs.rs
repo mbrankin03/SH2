@@ -19,7 +19,7 @@ impl OptionsMenu {
                 }
             }
             OptionsTab::Controls => 17,
-            OptionsTab::Game => 13,
+            OptionsTab::Game => 14,
             OptionsTab::Enhanced => {
                 if self.audio_pack_status.both_detected() {
                     21
@@ -451,6 +451,14 @@ impl OptionsMenu {
             12 => Some((
                 "Walk/Run Control",
                 Cow::Borrowed(g.walk_run_control.label()),
+            )),
+            13 => Some((
+                "Low-Health Red Cross",
+                Cow::Borrowed(if g.show_low_health_cross {
+                    "ON (PC)"
+                } else {
+                    "OFF (PS2)"
+                }),
             )),
             _ => None,
         }
@@ -1142,6 +1150,7 @@ impl OptionsMenu {
                     g.walk_run_control.prev()
                 };
             }
+            13 => g.show_low_health_cross = !g.show_low_health_cross,
             _ => return Some(OptionsSoundCue::None),
         }
         None

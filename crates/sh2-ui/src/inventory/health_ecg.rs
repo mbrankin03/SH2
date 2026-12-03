@@ -298,7 +298,11 @@ impl HealthEcgState {
     /// the live frozen 3D snapshot cutout inside the `512x480` rasterizer canvas:
     /// - Base snapshot brightness modulation: `160.0 * pulse_brightness / 255.0`.
     /// - `hp >= max_hp` (`100%`): `0x1680FF80` -> `RGBA(128, 255, 128, 22)` fine green wash.
-    /// - `0.7 * max_hp <= hp < max_hp`: `0x00FF0000` (`A = 0`, transparent — no color tint).
+    /// - `0.7 * max_hp <= hp < max_hp`: `0x00FF0000` (`A = 0`, transparent — no color tint, e.g.
+    ///   `97/100` HP intentionally has no green wash per retail `sh2pc.exe` `0x0046f0e0`,
+    ///   `if (fVar20 != fVar1) fVar19 = 0x00FF0000`).
+    /// - Prototype drift: `SLUS_202.28` `look_hp` (`0x001d9660`, `Item/otn_itemmain.c:3308-3322`)
+    ///   has no green tint at any HP (`hp >= max_hp * 0.5` uses neutral grey `pulse * 160`).
     /// - `0.1 * max_hp <= hp < 0.7 * max_hp`: `RGBA(176, 0, 0, alpha)` where
     ///   `alpha = ((0.7 - ratio) / 0.6) * pulse_brightness * 64.0`.
     /// - `hp < 0.1 * max_hp`: `RGBA(176, 0, 0, pulse_brightness * 64.0)`.
@@ -464,6 +468,31 @@ mod tests {
             "expected crimson 0x00B00000 overlay tint at 60% HP"
         );
         assert!(saw_strip, "expected textured glitch strips at 60% HP");
+    }
+
+    #[test]
+    fn test_sh2_236_look_hp_97_hp_untinted_and_100_hp_green_wash_parity() {
+        // Retail `sh2pc.exe` `look_hp` (`0x0046f0e0`, `sh2pc_00460000.c:7595-7598`):
+        // only exact `100%` (`hp == max_hp`) applies `0x1680FF80` green wash; `70% <= hp < 100%`
+        // (e.g. `97/100` HP) uses `0x00FF0000` (`A = 0`, untinted).
+        let mut ecg = HealthEcgState::new();
+        ecg.pulse_brightness = 1.0;
+
+        let mut rast_97 = TextRasterizer::new(512, 480);
+        ecg.draw_snapshot_tint(97.0, 100.0, &mut rast_97);
+        let px_97 = &rast_97.pixels[(100 * 512 + 80) * 4..][..4];
+        assert_eq!(px_97[0], 0, "97/100 HP must have no R tint");
+        assert_eq!(px_97[1], 0, "97/100 HP must have no G tint");
+        assert_eq!(px_97[2], 0, "97/100 HP must have no B tint");
+
+        let mut rast_100 = TextRasterizer::new(512, 480);
+        ecg.draw_snapshot_tint(100.0, 100.0, &mut rast_100);
+        let px_100 = &rast_100.pixels[(100 * 512 + 80) * 4..][..4];
+        assert!(
+            px_100[1] > px_100[0] && px_100[1] > px_100[2],
+            "100/100 HP must apply green wash 0x1680FF80, got {:?}",
+            px_100
+        );
     }
 }
 

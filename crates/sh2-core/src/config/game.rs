@@ -460,6 +460,11 @@ pub struct GameOptions {
     /// coagulation darkening, vs strict 1:1 PS2 `blood_clear()` on room exit (`false`).
     #[serde(default)]
     pub enable_persistent_blood_decals: bool,
+    /// Retail PC low-health bottom-right Red Cross warning icon (`sh2pc.exe` `FUN_00476280`
+    /// `0x00476280` & `FUN_004f66d0` `0x004f66d0`, `pic/etc/RedCrossIcon.png`, `SH2-236`).
+    /// Absent on PS2 (`SLUS_202.28`), so defaults to `false` for strict 1:1 Vanilla PS2 parity.
+    #[serde(default)]
+    pub show_low_health_cross: bool,
     /// Optional custom save directory override (`SH2-143`). When `None`, `sh2-app` resolves
     /// `~/Documents/Silent Hill 2/saves` (or Android app files dir), unless `SH2_SAVE_DIR` is set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -528,6 +533,7 @@ impl Default for GameOptions {
             enable_cutscene_unequip: true,
             enable_foot_ik: false,
             enable_persistent_blood_decals: false,
+            show_low_health_cross: false,
             save_dir_override: None,
         }
     }

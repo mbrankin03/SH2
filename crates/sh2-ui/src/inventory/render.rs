@@ -708,12 +708,42 @@ fn draw_bottom_nav_bar(
     }
 }
 
+/// Computes an aspect-preserving destination rect `(dx0, dy0, dx1, dy1)` inside the inline
+/// Examine popup `(x0, y0, w, h)` for `itemmenu2.tex` atlas fallback sprites (`SH2-236`).
+///
+/// Uses [`Ps2Canvas::width_for_height`] so non-square atlas cells (e.g., Health Drink `59x128`,
+/// `0.461:1`) keep their exact physical aspect ratio on 4:3 viewports instead of stretching across
+/// the full `200x200` PS2-space popup (`~1.25:1` physical in `512x480` -> `4:3`).
+pub(crate) fn compute_inline_examine_atlas_rect(
+    x0: usize,
+    y0: usize,
+    w: usize,
+    h: usize,
+    sprite_aspect: f32,
+    c: Ps2Canvas,
+) -> (f32, f32, f32, f32) {
+    let box_w = w.max(1) as f32;
+    let box_h = h.max(1) as f32;
+    let desired_w = c.width_for_height(box_h, sprite_aspect.max(1e-3));
+    let (draw_w, draw_h) = if desired_w <= box_w {
+        (desired_w, box_h)
+    } else {
+        let scale = box_w / desired_w;
+        (box_w, (box_h * scale).max(1.0))
+    };
+    let dx0 = x0 as f32 + (box_w - draw_w) * 0.5;
+    let dy0 = y0 as f32 + (box_h - draw_h) * 0.5;
+    (dx0, dy0, dx0 + draw_w, dy0 + draw_h)
+}
+
 /// Renders the inline `200x200` framed Examine popup over the Inventory screen
 /// (`sh2pc.exe` `FUN_0046af30` `case 0xc` & `case 0xd`, `SLUS_202.28` `examine2_main` `0x001d4040`).
 ///
-/// Stretches `examine_tex_rgba` directly to the animated 4-edge quad `screen.examine_popup_rect`
-/// (`PictureDraw` `otn_itemmain.c:1826-1839`) so dismissing (`case 0xd`) collapses vertically into
-/// the 4 px horizontal slit `(201, 172)..(311, 176)` like a 3D vertical card flip.
+/// Stretches dedicated `examine_tex_rgba` (`pic/item/x_*.tex`) directly to the animated 4-edge
+/// quad `screen.examine_popup_rect` (`PictureDraw` `otn_itemmain.c:1826-1839`) so dismissing
+/// (`case 0xd`) collapses vertically into the 4 px horizontal slit `(201, 172)..(311, 176)` like
+/// a 3D vertical card flip. When falling back to `item_atlas_rgba` (`itemmenu2.tex`), preserves
+/// the sprite cell's native aspect ratio inside the popup box (`SH2-236`).
 fn draw_inline_examine_popup(
     screen: &InventoryScreen,
     item_atlas_rgba: Option<(&[u8], usize, usize)>,
@@ -742,14 +772,8 @@ fn draw_inline_examine_popup(
         screen.selected_item_id().and_then(item_icon_rect),
     ) {
         let (u0, v0, u1, v1) = rect.normalized_uv();
-        rasterizer.blit_rgba_subrect_scaled(
-            (x0 as f32, y0 as f32, (x0 + w) as f32, (y0 + h) as f32),
-            (u0, v0, u1, v1),
-            atlas,
-            aw,
-            ah,
-            1.0,
-        );
+        let dst = compute_inline_examine_atlas_rect(x0, y0, w, h, rect.aspect(), c);
+        rasterizer.blit_rgba_subrect_scaled(dst, (u0, v0, u1, v1), atlas, aw, ah, 1.0);
     }
 
     // `examine2_main` (`SLUS_202.28` `0x001d4040`, `otn_itemmain.c:1857-1970`, `lcolor = 45` at `0x003400c8`):
@@ -1050,6 +1074,97 @@ mod tests {
             draw_inventory_screen(&scr_ammo, &inv_ammo, &snap_ammo, None, None, font, &mut big);
             let _ = image::save_buffer(
                 format!("{out_dir}/inv_ammo_counter.png"),
+                &big.pixels,
+                1024,
+                768,
+                image::ColorType::Rgba8,
+            );
+        }
+    }
+
+    #[test]
+    fn test_sh2_236_inline_examine_atlas_aspect_and_consumable_use_only() {
+        // 1. Consumables (`1..=3`) expose `Use` only per `SLUS_202.28` `command_main` `0x001cf9e0`
+        // `case 2` & `sh2pc.exe` `FUN_0046a110` `0x0046a110` `case 2`.
+        let mut inv = InventoryManager::new();
+        inv.give_raw(1, 2); // Health drink(s)
+        inv.give_raw(2, 1); // First-aid kit(s)
+        inv.give_raw(3, 1); // Ampoule(s)
+        let snap = InventoryPlayerSnapshot::default();
+        let screen = InventoryScreen::new();
+        for id in [1u8, 2, 3] {
+            assert_eq!(
+                screen.commands_for_item(id, &inv, &snap),
+                vec![crate::inventory::ItemCommand::Use],
+                "consumable item {id} must expose Use only (1:1 PS2/PC parity)"
+            );
+        }
+
+        // 2. `compute_inline_examine_atlas_rect` preserves native physical aspect ratio on 4:3
+        // (`Ps2Canvas::from_viewport(1024, 768)`) so tall sprites like Health Drink (`59x128`,
+        // `0.461:1`) are never stretched to the `200x200` PS2-space popup (`~1.25:1` on 4:3).
+        let c = Ps2Canvas::from_viewport(1024, 768);
+        let drink_rect = item_icon_rect(1).expect("Health drink atlas rect");
+        let x0 = c.xi(156.0);
+        let y0 = c.yi(74.0);
+        let w = c.xi(356.0) - x0;
+        let h = c.yi(274.0) - y0;
+        let (dx0, dy0, dx1, dy1) =
+            compute_inline_examine_atlas_rect(x0, y0, w, h, drink_rect.aspect(), c);
+        let draw_w = dx1 - dx0;
+        let draw_h = dy1 - dy0;
+        // On a 1024x768 (4:3) canvas, texture pixels are square, so `draw_w / draw_h == aspect`.
+        assert!(
+            ((draw_w / draw_h) - drink_rect.aspect()).abs() < 0.01,
+            "expected aspect {:.3}, got {:.3} (draw_w={draw_w}, draw_h={draw_h})",
+            drink_rect.aspect(),
+            draw_w / draw_h
+        );
+        assert!(dx0 > x0 as f32 && dx1 < (x0 + w) as f32);
+
+        // 3. Optional Layer 4 PNG visual proof when `SH2_PREVIEW_OUT` is set.
+        if let Ok(out_dir) = std::env::var("SH2_PREVIEW_OUT") {
+            let _ = std::fs::create_dir_all(&out_dir);
+            let font = AtlasFont::shared(None);
+            let resolver = sh2_assets::AssetPathResolver::resolve();
+            let loader =
+                sh2_assets::TextureLoader::new(&resolver.data_dir, resolver.sh2e_dir.as_deref());
+            let atlas = loader
+                .load_texture("pic/etc/itemmenu2.tex")
+                .ok()
+                .map(|t| (t.rgba, t.width, t.height));
+            let atlas_ref = atlas.as_ref().map(|(r, w, h)| (r.as_slice(), *w, *h));
+
+            // (a) Health Drink command window (`Use` only) at 97/100 HP
+            let mut scr = InventoryScreen::new();
+            scr.open(&inv);
+            scr.screen_fade_alpha = 0.0;
+            scr.focus = InventoryFocus::CommandWindow;
+            scr.active_commands = scr.commands_for_item(1, &inv, &snap);
+            let snap_97 = InventoryPlayerSnapshot {
+                hp: 97.0,
+                max_hp: 100.0,
+                ..Default::default()
+            };
+            let mut big = TextRasterizer::new(1024, 768);
+            big.fill_rect(0, 0, 1024, 768, [0, 0, 0, 255]);
+            draw_inventory_screen(&scr, &inv, &snap_97, atlas_ref, None, font, &mut big);
+            let _ = image::save_buffer(
+                format!("{out_dir}/sh2_236_health_drink_use_only.png"),
+                &big.pixels,
+                1024,
+                768,
+                image::ColorType::Rgba8,
+            );
+
+            // (b) Inline Examine popup with non-square atlas fallback (`itemmenu2.tex` Health Drink)
+            scr.focus = InventoryFocus::ExamineOverlay;
+            scr.examine_phase = ExaminePhase::InlinePopup;
+            scr.examine_popup_rect = [156.0, 74.0, 356.0, 274.0];
+            big.fill_rect(0, 0, 1024, 768, [0, 0, 0, 255]);
+            draw_inventory_screen(&scr, &inv, &snap, atlas_ref, None, font, &mut big);
+            let _ = image::save_buffer(
+                format!("{out_dir}/sh2_236_inline_examine_aspect_fixed.png"),
                 &big.pixels,
                 1024,
                 768,

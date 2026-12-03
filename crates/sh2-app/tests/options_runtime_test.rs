@@ -346,8 +346,13 @@ fn test_sh2_93_options_controls_sync_and_live_camera_wiring() {
     // Row 7: OTS Shoulder -> Left Shoulder
     controller.options_menu.selected_index = 7;
     controller.handle_nav(MenuNavAction::Right);
-    // Row 8: Aiming Reticle -> Subtle Always
+    // Row 8: Aiming Reticle -> defaults to Off (`SH2-236`), `Right` x2 -> AimOnly -> Subtle Always
+    assert_eq!(
+        controller.options_menu.draft_config.controls.ots_reticle,
+        ReticleMode::Off
+    );
     controller.options_menu.selected_index = 8;
+    controller.handle_nav(MenuNavAction::Right);
     controller.handle_nav(MenuNavAction::Right);
     // Row 9: First-Person FOV -> 85° (`Right` x2 from 75°)
     controller.options_menu.selected_index = 9;
@@ -600,6 +605,115 @@ fn test_sh2_136_aces_tonemapping_options_toggle_and_persistence() {
     );
     controller.handle_nav(MenuNavAction::Left);
     assert!(!controller.options_menu.draft_config.video.aces_tonemapping);
+
+    let _ = fs::remove_dir_all(&test_dir);
+}
+
+#[test]
+fn test_sh2_236_low_health_red_cross_toggle_presets_and_persistence() {
+    use sh2_core::config::EnhancedPreset;
+
+    let test_dir = std::env::temp_dir().join("sh2_236_red_cross_options_test");
+    let _ = fs::remove_dir_all(&test_dir);
+    fs::create_dir_all(&test_dir).unwrap();
+    let config_path = test_dir.join("sh2_config.json");
+    let mut controller = AppMenuController::new(&config_path);
+
+    // Default is false (strict 1:1 PS2 parity)
+    assert!(
+        !controller
+            .options_menu
+            .draft_config
+            .game
+            .show_low_health_cross
+    );
+
+    // Enhanced presets: Ps2Authentic = false, Sh2ee = true, NativeEnhanced = true
+    controller
+        .options_menu
+        .draft_config
+        .apply_enhanced_preset(EnhancedPreset::Ps2Authentic);
+    assert!(
+        !controller
+            .options_menu
+            .draft_config
+            .game
+            .show_low_health_cross
+    );
+    assert_eq!(
+        controller
+            .options_menu
+            .draft_config
+            .detect_enhanced_preset(),
+        EnhancedPreset::Ps2Authentic
+    );
+
+    controller
+        .options_menu
+        .draft_config
+        .apply_enhanced_preset(EnhancedPreset::Sh2ee);
+    assert!(
+        controller
+            .options_menu
+            .draft_config
+            .game
+            .show_low_health_cross
+    );
+    assert_eq!(
+        controller
+            .options_menu
+            .draft_config
+            .detect_enhanced_preset(),
+        EnhancedPreset::Sh2ee
+    );
+
+    controller
+        .options_menu
+        .draft_config
+        .apply_enhanced_preset(EnhancedPreset::NativeEnhanced);
+    assert!(
+        controller
+            .options_menu
+            .draft_config
+            .game
+            .show_low_health_cross
+    );
+    assert_eq!(
+        controller
+            .options_menu
+            .draft_config
+            .detect_enhanced_preset(),
+        EnhancedPreset::NativeEnhanced
+    );
+
+    // Open Game tab and toggle row 13 ("Low-Health Red Cross")
+    controller.title_sm.phase = TitlePhase::OptionsMenu;
+    controller.options_menu.active_tab = OptionsTab::Game;
+    controller.options_menu.selected_index = 13;
+    let (label, val) = controller.options_menu.item_display(13).unwrap();
+    assert_eq!(label, "Low-Health Red Cross");
+    assert_eq!(val, "ON (PC)");
+
+    controller.handle_nav(MenuNavAction::Right);
+    assert!(
+        !controller
+            .options_menu
+            .draft_config
+            .game
+            .show_low_health_cross
+    );
+    assert_eq!(
+        controller.options_menu.item_display(13).unwrap().1,
+        "OFF (PS2)"
+    );
+
+    // Confirm persists to disk and reloads cleanly
+    assert_eq!(
+        controller.handle_nav(MenuNavAction::Confirm),
+        MenuSoundCue::Confirm
+    );
+    let reloaded = AppConfig::load_from_file(&config_path);
+    assert!(!reloaded.game.show_low_health_cross);
 
     let _ = fs::remove_dir_all(&test_dir);
 }

@@ -25,11 +25,12 @@ pub struct StageRoomDescriptor {
 #[must_use]
 pub const fn stage_room_descriptor(stage_id: u16) -> Option<StageRoomDescriptor> {
     match stage_id {
+        // Stage 1 (`stg_tgs_trial`, `sh2pc.exe` `0x008eebd0`, `glb_crd = 10` = `hp`).
         1 => Some(StageRoomDescriptor {
             stage_id: 1,
-            stage_name: "Observation Deck (Prologue)",
-            default_room_id: "ob01",
-            default_cam_rel_path: "bg/ob/ob01.cam",
+            stage_name: "Brookhaven Hospital (TGS Trial)",
+            default_room_id: "hp01",
+            default_cam_rel_path: "bg/hp/hp01.cam",
         }),
         2 => Some(StageRoomDescriptor {
             stage_id: 2,
@@ -97,11 +98,13 @@ pub const fn stage_room_descriptor(stage_id: u16) -> Option<StageRoomDescriptor>
             default_room_id: "ap108",
             default_cam_rel_path: "bg/ap/ap108.cam",
         }),
+        // Stage 13 (`stg_apart_out`, `sh2pc.exe` `0x008de9c8`, `glb_crd = 2` = `cb`).
+        // Stage 5 `ev[14]` (`cb46` gate) enters at `(-107358.1, 4035.6)` -> `cb46`.
         13 => Some(StageRoomDescriptor {
             stage_id: 13,
-            stage_name: "Blue Creek Apartments Exit",
-            default_room_id: "cc04",
-            default_cam_rel_path: "bg/cc/cc04.cam",
+            stage_name: "Wood Side Apartments Courtyard",
+            default_room_id: "cb46",
+            default_cam_rel_path: "bg/cb/cb46.cam",
         }),
         14 => Some(StageRoomDescriptor {
             stage_id: 14,
@@ -115,11 +118,13 @@ pub const fn stage_room_descriptor(stage_id: u16) -> Option<StageRoomDescriptor>
             default_room_id: "bw01",
             default_cam_rel_path: "bg/bw/bw01.cam",
         }),
+        // Stage 16 (`stg_to_heaven`, `sh2pc.exe` `0x008da6b0`, `glb_crd = 3` = `cc`).
+        // Stage 14 `ev[11]` enters at `(-98875.0, 42068.2)` -> `cc50`.
         16 => Some(StageRoomDescriptor {
             stage_id: 16,
             stage_name: "Heaven's Night Alley",
-            default_room_id: "th01",
-            default_cam_rel_path: "bg/th/th01.cam",
+            default_room_id: "cc50",
+            default_cam_rel_path: "bg/cc/cc50.cam",
         }),
         17 => Some(StageRoomDescriptor {
             stage_id: 17,
@@ -187,17 +192,21 @@ pub const fn stage_room_descriptor(stage_id: u16) -> Option<StageRoomDescriptor>
             default_room_id: "hp218",
             default_cam_rel_path: "bg/hp/hp218.cam",
         }),
+        // Stage 28 (`stg_society`, `sh2pc.exe` `0x008d4950`, `glb_crd = 11` = `ps`).
+        // Stage 14 `ev[39]` enters at `(-20683.7, 22488.5)` -> `RoomName 0x5c` -> `room_to_block` `ps01`.
         28 => Some(StageRoomDescriptor {
             stage_id: 28,
-            stage_name: "Brookhaven Basement Chase",
-            default_room_id: "hp234",
-            default_cam_rel_path: "bg/hp/hp234.cam",
+            stage_name: "Silent Hill Historical Society",
+            default_room_id: "ps01",
+            default_cam_rel_path: "bg/ps/ps01.cam",
         }),
+        // Stage 29 (`stg_delusion_2`, `sh2pc.exe` `0x008d4648`, `glb_crd = 11` = `ps`).
+        // Stage 28 `ev[16]` enters at `(-30251.0, 59217.4)` -> `RoomName 0x5e` -> `room_to_block` `ps13`.
         29 => Some(StageRoomDescriptor {
             stage_id: 29,
-            stage_name: "Silent Hill Town Dark",
-            default_room_id: "cd01",
-            default_cam_rel_path: "bg/cd/cd01.cam",
+            stage_name: "Historical Society Underground",
+            default_room_id: "ps13",
+            default_cam_rel_path: "bg/ps/ps13.cam",
         }),
         30 => Some(StageRoomDescriptor {
             stage_id: 30,
@@ -247,11 +256,13 @@ pub const fn stage_room_descriptor(stage_id: u16) -> Option<StageRoomDescriptor>
             default_room_id: "ps189",
             default_cam_rel_path: "bg/ps/ps189.cam",
         }),
+        // Stage 38 (`stg_lake`, `sh2pc.exe` `0x008cc948`, `glb_crd = 4` = `cd`).
+        // Stage 37 `ev[6]` enters at `(-12901.0, -117517.5)` -> `cd01` (`CD_OUTDOOR_BLOCKS`).
         38 => Some(StageRoomDescriptor {
             stage_id: 38,
             stage_name: "Toluca Lake",
-            default_room_id: "qt01",
-            default_cam_rel_path: "bg/qt/qt01.cam",
+            default_room_id: "cd01",
+            default_cam_rel_path: "bg/cd/cd01.cam",
         }),
         39 => Some(StageRoomDescriptor {
             stage_id: 39,
@@ -277,11 +288,13 @@ pub const fn stage_room_descriptor(stage_id: u16) -> Option<StageRoomDescriptor>
             default_room_id: "rr91",
             default_cam_rel_path: "bg/rr/rr91.cam",
         }),
+        // Stage 43 (`stg_hotel_bf_b`, `sh2pc.exe` `0x008c8c20`, `glb_crd = 13` = `ru`).
+        // Stage 44 `ev[32]` enters at `(-101189.9, -20090.0)` -> `RoomName 0xab` -> `room_to_block` `ru09`.
         43 => Some(StageRoomDescriptor {
             stage_id: 43,
-            stage_name: "Lakeview Hotel Basement",
-            default_room_id: "rr21",
-            default_cam_rel_path: "bg/rr/rr21.cam",
+            stage_name: "Lakeview Hotel Basement (Otherworld)",
+            default_room_id: "ru09",
+            default_cam_rel_path: "bg/ru/ru09.cam",
         }),
         44 => Some(StageRoomDescriptor {
             stage_id: 44,
@@ -301,11 +314,19 @@ pub const fn stage_room_descriptor(stage_id: u16) -> Option<StageRoomDescriptor>
             default_room_id: "ru53",
             default_cam_rel_path: "bg/ru/ru53.cam",
         }),
-        47..=52 => Some(StageRoomDescriptor {
+        47..=51 => Some(StageRoomDescriptor {
             stage_id,
             stage_name: "Lakeview Hotel Final Boss",
             default_room_id: "ru73",
             default_cam_rel_path: "bg/ru/ru73.cam",
+        }),
+        // Stage 52 (`stg_end_dog`, `sh2pc.exe` `0x008c5f48`, `glb_crd = 14` = `qp`).
+        // Stage 46 `ev[7]` enters at `(9800.0, 8500.0)` -> `RoomName 0xbd` -> `room_to_block` `qp05`.
+        52 => Some(StageRoomDescriptor {
+            stage_id: 52,
+            stage_name: "Observation Room (Dog Ending)",
+            default_room_id: "qp05",
+            default_cam_rel_path: "bg/qp/qp05.cam",
         }),
         53 => Some(StageRoomDescriptor {
             stage_id: 53,
@@ -313,11 +334,13 @@ pub const fn stage_room_descriptor(stage_id: u16) -> Option<StageRoomDescriptor>
             default_room_id: "th09",
             default_cam_rel_path: "bg/th/th09.cam",
         }),
+        // Stage 54 (`stg_wish_end`, `sh2pc.exe` `0x008c5970`, `glb_crd = 3` = `cc`).
+        // Stage 53 `ev[3]` enters at `(-90045.5, 32975.0)` -> `cc51` (`CC_OUTDOOR_BLOCKS`).
         54 => Some(StageRoomDescriptor {
             stage_id: 54,
-            stage_name: "Ernest Study End",
-            default_room_id: "ma69",
-            default_cam_rel_path: "bg2/ma/ma69.cam",
+            stage_name: "Silent Hill Town West (Born from a Wish)",
+            default_room_id: "cc51",
+            default_cam_rel_path: "bg/cc/cc51.cam",
         }),
         55 => Some(StageRoomDescriptor {
             stage_id: 55,
@@ -331,17 +354,21 @@ pub const fn stage_room_descriptor(stage_id: u16) -> Option<StageRoomDescriptor>
             default_room_id: "ma61",
             default_cam_rel_path: "bg2/ma/ma61.cam",
         }),
+        // Stage 57 (`stg_wish_bf`, `sh2pc.exe` `0x008c2978`, `glb_crd = 16` = `ma`).
+        // Stage 55 `ev[37]` enters at `(22740.5, -100260.0)` -> `RoomName 0xd2` -> `room_to_block` `ma65`.
         57 => Some(StageRoomDescriptor {
             stage_id: 57,
-            stage_name: "Blue Creek Transition",
-            default_room_id: "ap64",
-            default_cam_rel_path: "bg/ap/ap64.cam",
+            stage_name: "Baldwin Mansion Basement",
+            default_room_id: "ma65",
+            default_cam_rel_path: "bg2/ma/ma65.cam",
         }),
+        // Stage 58 (`stg_wish_ap`, `sh2pc.exe` `0x008c2460`, `glb_crd = 9` = `ap`).
+        // Stage 57 `ev[14]` enters at `(138400.0, -20150.6)` -> `RoomName 0x20` -> `room_to_block` `ap108`.
         58 => Some(StageRoomDescriptor {
             stage_id: 58,
-            stage_name: "Baldwin Mansion Attic",
-            default_room_id: "ma85",
-            default_cam_rel_path: "bg2/ma/ma85.cam",
+            stage_name: "Blue Creek Apartments (Born from a Wish)",
+            default_room_id: "ap108",
+            default_cam_rel_path: "bg/ap/ap108.cam",
         }),
         _ => None,
     }
@@ -404,6 +431,48 @@ mod tests {
             assert_eq!(loaded.room_id, desc.default_room_id);
             assert_eq!(loaded.relative_path, desc.default_cam_rel_path);
             assert!(!loaded.cam_file.records.is_empty());
+        }
+    }
+
+    #[test]
+    fn test_all_58_stages_match_retail_glb_crd_and_outdoor_area() {
+        use crate::campaign::indoor_rooms::indoor_area_dir_from_glb_crd;
+        use crate::campaign::room_name::stage_glb_crd;
+        use crate::campaign::stage_loader::room_area_dir;
+        use crate::world::outdoor_grid::OutdoorArea;
+
+        for stage_id in 1..=58u16 {
+            let glb_crd = stage_glb_crd(stage_id);
+            let desc = stage_room_descriptor(stage_id)
+                .unwrap_or_else(|| panic!("Stage {stage_id} missing StageRoomDescriptor"));
+
+            let expected_outdoor = OutdoorArea::from_glb_crd(glb_crd);
+            assert_eq!(
+                OutdoorArea::from_stage_id(stage_id),
+                expected_outdoor,
+                "Stage {stage_id} (glb_crd={glb_crd}) OutdoorArea mismatch"
+            );
+
+            let actual_dir = room_area_dir(desc.default_room_id);
+            if let Some(area) = expected_outdoor {
+                let expected_dir = format!("bg/{}", area.prefix());
+                assert_eq!(
+                    actual_dir, expected_dir,
+                    "Outdoor Stage {stage_id} (glb_crd={glb_crd}) default_room_id={} has wrong area dir",
+                    desc.default_room_id
+                );
+            } else {
+                let expected_dir = indoor_area_dir_from_glb_crd(glb_crd).unwrap_or_else(|| {
+                    panic!(
+                        "Indoor Stage {stage_id} has unmapped glb_crd={glb_crd} in FilesBgStageList"
+                    )
+                });
+                assert_eq!(
+                    actual_dir, expected_dir,
+                    "Indoor Stage {stage_id} (glb_crd={glb_crd}) default_room_id={} has wrong area dir",
+                    desc.default_room_id
+                );
+            }
         }
     }
 }

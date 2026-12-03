@@ -6,6 +6,7 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
+use sh2_core::config::AppConfig;
 
 use crate::playtest_overlay::PlaytestOverlaySnapshot;
 
@@ -189,6 +190,10 @@ pub struct BugReportTelemetry {
     pub arch: String,
     /// Current window / swapchain dimensions in pixels (`[width, height]`).
     pub window_size: [u32; 2],
+    /// Active engine & game options (`video`, `audio`, `controls`, `game`, `debug`, `mods`)
+    /// enabled at the moment the report was captured.
+    #[serde(default)]
+    pub options: AppConfig,
     /// Panic payload message (populated only for `BugReportKind::Crash`).
     pub panic_message: Option<String>,
     /// Panic source file/line/column (populated only for `BugReportKind::Crash`).
@@ -235,6 +240,7 @@ impl Default for BugReportTelemetry {
             os: std::env::consts::OS.to_string(),
             arch: std::env::consts::ARCH.to_string(),
             window_size: [0, 0],
+            options: AppConfig::default(),
             panic_message: None,
             panic_location: None,
         }

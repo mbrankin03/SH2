@@ -375,6 +375,9 @@ mod tests {
         let tmp = std::env::temp_dir().join(format!("sh2_bug_report_test_{}", std::process::id()));
         let _ = fs::remove_dir_all(&tmp);
 
+        let mut options = sh2_core::config::AppConfig::default();
+        options.video.fog_quality = sh2_core::config::FogQuality::ClassicPs2;
+        options.video.texture_quality = sh2_core::config::WorldTextureQuality::OriginalPs2;
         let telemetry = BugReportTelemetry {
             report_id: "note_20261203_170000".to_string(),
             timestamp_utc: "2026-12-03T17:00:00Z".to_string(),
@@ -388,6 +391,7 @@ mod tests {
             player_yaw_deg: 90.0,
             fps: 60.0,
             frame_time_ms: 16.6,
+            options,
             ..BugReportTelemetry::default()
         };
 
@@ -419,6 +423,14 @@ mod tests {
         .expect("telemetry.json must deserialize cleanly");
         assert_eq!(parsed.room_id, "ca12");
         assert_eq!(parsed.stage_id, Some(12));
+        assert_eq!(
+            parsed.options.video.fog_quality,
+            sh2_core::config::FogQuality::ClassicPs2
+        );
+        assert_eq!(
+            parsed.options.video.texture_quality,
+            sh2_core::config::WorldTextureQuality::OriginalPs2
+        );
 
         let _ = fs::remove_dir_all(&tmp);
     }

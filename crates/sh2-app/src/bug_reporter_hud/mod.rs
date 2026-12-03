@@ -88,6 +88,7 @@ pub(crate) fn build_bug_report_telemetry(
     telemetry.gpu_adapter = adapter_info.name;
     telemetry.wgpu_backend = format!("{:?}", adapter_info.backend);
     telemetry.window_size = [state.surface_config.width, state.surface_config.height];
+    telemetry.options = state.menu_ctrl.options_menu.draft_config.clone();
 
     telemetry
 }

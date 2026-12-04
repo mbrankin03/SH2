@@ -93,15 +93,25 @@ impl NurseAnimClips {
     pub const LUNGE_SWING_HIT_END: u32 = 99;
 }
 
-/// Clip definitions for Maria companion (`chr/mar`, 36 bones, `lll_mar.anm`).
+/// Clip definitions for Maria companion (`chr/mar`, 36 bones, `lll_mar.anm`,
+/// `SLUS_202.28` `pmaria_anim` `0x00397090` / `MariaCheckAnime` `0x00227600`).
 pub struct MariaAnimClips;
 
 impl MariaAnimClips {
-    pub const STAND: AnimationClip = AnimationClip::new(0, 29, 15.0, true);
-    pub const WALK: AnimationClip = AnimationClip::new(30, 60, 30.0, true);
-    pub const RUN: AnimationClip = AnimationClip::new(61, 85, 30.0, true);
-    pub const COWER_PANIC: AnimationClip = AnimationClip::new(86, 120, 20.0, true);
-    pub const FLINCH_DOWNED: AnimationClip = AnimationClip::new(121, 165, 30.0, false);
+    /// `pmaria_anim[1]` (`0x0039709c`, `id = 0x0b`): Stand (`0..=9`, `speed = 384`, loop).
+    pub const STAND: AnimationClip = AnimationClip::from_ps2_speed(0, 9, 384, true);
+    /// `pmaria_anim[2]` (`0x003970a8`, `id = 0x0c`): Walk (`10..=33`, `speed = 1536`, loop).
+    pub const WALK: AnimationClip = AnimationClip::from_ps2_speed(10, 33, 1536, true);
+    /// `pmaria_anim[3]` (`0x003970b4`, `id = 0x0d`): Run (`34..=57`, `speed = 1792`, loop).
+    pub const RUN: AnimationClip = AnimationClip::from_ps2_speed(34, 57, 1792, true);
+    /// `pmaria_anim[4]` (`0x003970c0`, `id = 0x0e`): Tired (`58..=77`, `speed = 1024`, loop).
+    pub const TIRED: AnimationClip = AnimationClip::from_ps2_speed(58, 77, 1024, true);
+    /// `pmaria_anim[5]` (`0x003970cc`, `id = 0x0f`): Afraid / Panic (`78..=108`, `speed = 512`, one-shot).
+    pub const COWER_PANIC: AnimationClip = AnimationClip::from_ps2_speed(78, 108, 512, false);
+    /// `pmaria_anim[10]` (`0x00397108`, `id = 0x14`): Front damage flinch (`204..=218`, `speed = 1024`, one-shot).
+    pub const FLINCH_DOWNED: AnimationClip = AnimationClip::from_ps2_speed(204, 218, 1024, false);
+    /// `pmaria_anim[14]` (`0x00397138`, `id = 0x18`): Heavy damage / downed (`264..=293`, `speed = 512`, one-shot).
+    pub const DOWNED_HEAVY: AnimationClip = AnimationClip::from_ps2_speed(264, 293, 512, false);
 
     pub const WALK_ROOT_MOTION_PER_FRAME: f32 = 10.0; // 300 units/s
     pub const RUN_ROOT_MOTION_PER_FRAME: f32 = 20.0; // 600 units/s

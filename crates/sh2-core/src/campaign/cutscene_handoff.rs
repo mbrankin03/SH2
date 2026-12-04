@@ -367,6 +367,33 @@ pub fn apply_post_demo_stage_effects(
                 yaw_rad: crate::events::STG5_FIRST_SCU_SPAWN_YAW,
                 sub_type: crate::events::STG5_FIRST_SCU_SUBTYPE,
             });
+    } else if demo_no == 76 && sim.scenario.current_stage == super::boat_state::STAGE_LAKE_ID {
+        // Stage 38 `ev_prog[1]` (`sh2pc.exe` `0x0057db50` step `0xd`): after boarding demo `76`,
+        // set `flag(379)` + `flag(654)` and snap James & rowboat onto Toluca Lake (`0x008cc9b8`).
+        sim.scenario
+            .flags
+            .set(super::boat_state::FLAG_LAKE_BOARDED_BOAT, true);
+        sim.scenario
+            .flags
+            .set(crate::boat::FLAG_ENTERED_ROWBOAT, true);
+        let pos = Vec3::from_array(super::boat_state::LAKE_BOAT_ROW_START_POS_MM);
+        let yaw = super::boat_state::LAKE_BOAT_ROW_START_YAW_RAD;
+        sim.snap_player_transform(pos, yaw);
+        sim.rowboat = crate::boat::RowboatController::new(pos, yaw);
+    } else if demo_no == 77 && sim.scenario.current_stage == super::boat_state::STAGE_LAKE_ID {
+        // Stage 38 `ev_prog[2]` (`sh2pc.exe` `0x0057dc70` step `0xd`): after hotel dock demo `77`,
+        // set `flag(381)`, disembark James onto Hotel dock (`0x008cca1c`), park boat (`0x008cca0c`).
+        sim.scenario
+            .flags
+            .set(super::boat_state::FLAG_LAKE_ARRIVED_HOTEL, true);
+        let james_pos = Vec3::from_array(super::boat_state::LAKE_JAMES_HOTEL_DISEMBARK_POS_MM);
+        let james_yaw = super::boat_state::LAKE_JAMES_HOTEL_DISEMBARK_YAW_RAD;
+        sim.snap_player_transform(james_pos, james_yaw);
+        let boat_pos = Vec3::from_array(super::boat_state::LAKE_BOAT_HOTEL_PARKED_POS_MM);
+        sim.rowboat = crate::boat::RowboatController::new(
+            boat_pos,
+            super::boat_state::LAKE_BOAT_HOTEL_PARKED_YAW_RAD,
+        );
     }
 }
 

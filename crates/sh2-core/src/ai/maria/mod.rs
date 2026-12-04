@@ -1,0 +1,380 @@
+//! Maria companion following logic and companion safety states — 1:1 `SLUS_202.28` `Chacter/m3_maria_sub.c`.
+//!
+//! # Ground Truth (`SLUS_202.28` `Chacter/m3_maria_sub.c`):
+//! - 7 main states (`MariaUpdateStatusExecPhase1` `0x00226e40` / `func_list_main`):
+//!   `0 = Stand` (`mar_main_stand` `0x00224b40`), `1 = CloseTo` (`mar_main_close_to` `0x00224bd0`),
+//!   `2 = Alert` (`mar_main_alert` `0x00224cf0`), `3 = Discover` (`mar_main_discover` `0x00224d60`),
+//!   `4 = Recover` (`mar_main_recover` `0x00224d70`), `5 = Boredom` (`mar_main_boredom` `0x00224e00`),
+//!   `6 = Damaged` (`mar_main_damaged` `0x00224e90`).
+//! - 9 sub-states (`mar_sub_*` `0x00224ef0..0x00225690`):
+//!   `0 = Stand`, `1 = Relax`, `2 = RelaxOff`, `3 = Afraid`, `4 = Tired`,
+//!   `5 = OneStep`, `6 = Walk`, `7 = Run`, `8 = Damage`.
+//! - Exact follow distance thresholds (`mar_main_close_to` `0x00224bd0` & `MariaUpdateStatusExecPhase1` `0x00226e40`):
+//!   - `> 1000.0` mm (or LOS blocked): `CloseTo` -> `Walk`
+//!   - `>= 2000.0` mm: `CloseTo` -> `Run`
+//!   - `< 1000.0` mm (with LOS): `Stand`
+//! - Exact speeds (`mar_sub_walk` `0x002253b0`, `mar_sub_run` `0x00225540`, `MariaSpeedDownToStand` `0x00223e30`):
+//!   - Walk speed factor `1.4` (`+2.0*dt` accel / `-4.0*dt` decel), Run speed factor `3.5` (`+3.0*dt` accel),
+//!     deceleration to stand `-10.0*dt` from `Run` else `-8.0*dt`.
+//! - Exact timers: `6.0s` idle -> `Boredom`/`Alert`, `10.0s` relax cycle (`mar_sub_relax` `0x00224f70`),
+//!   `> 399` fatigue ticks -> `Recover`/`Tired` (`MariaUpdateStatusExecPhase1` `0x00226e40:1913`),
+//!   `2.0s` invulnerability after damage (`mar_muteki_set` `0x002249c0`), `+1.0 HP/s` passive recovery
+//!   (`MariaCheckDamage` `0x002270d0:2051`), `0.1x` friendly fire (`MariaCheckDamage` `0x002270d0:2026`).
+//! - Room-connect spawn (`MariaInitOnConnect` `SLUS_202.28` `0x00227e30`):
+//!   places Maria `500.0 mm` from James along James's yaw (`x + sin(yaw)*500`, `y`, `z + cos(yaw)*500`)
+//!   with collision cylinder radius `150.0 mm` (`_DAT_011b6ddc = 0x43160000`).
+//! - Health (`shCharacterMariaWorkInitAtGameStart` `SLUS_202.28` `0x002205b0`):
+//!   `160.0` HP (Beginner / Easy), `80.0` HP (Normal / Hard).
+
+mod update;
+
+#[cfg(test)]
+mod tests;
+
+use crate::ai::creatures::anim::CreatureAnimationController;
+use crate::ai::sensory::{normalize_angle, DifficultyLevel};
+use crate::combat::hitboxes::CombatHitbox;
+use crate::timing::lerp_angle_shortest;
+use glam::Vec3;
+use serde::{Deserialize, Serialize};
+use std::collections::VecDeque;
+use std::f32::consts::PI;
+
+/// Exact `mar_main_close_to` (`0x00224bd0:685`) / `MariaUpdateStatusExecPhase1` (`0x00226e40:1909`) walk/stop threshold (mm).
+pub const MARIA_WALK_DISTANCE_MM: f32 = 1000.0;
+
+/// Exact `mar_main_close_to` (`0x00224bd0:683`) run threshold (mm).
+pub const MARIA_RUN_DISTANCE_MM: f32 = 2000.0;
+
+/// Exact `MariaUpdateStatusExecPhase1` (`0x00226e40:1917,1926`) idle threshold for `Alert` / `Boredom` (seconds).
+pub const MARIA_IDLE_THRESHOLD_SECS: f32 = 6.0;
+
+/// Exact `mar_sub_relax` (`0x00224f70:853`) relax cycle duration (seconds).
+pub const MARIA_RELAX_CYCLE_SECS: f32 = 10.0;
+
+/// Exact `MariaUpdateStatusExecPhase1` (`0x00226e40:1913`) fatigue tick threshold (`399 < fatigue` -> `Recover`).
+pub const MARIA_FATIGUE_TRIGGER_TICKS: i32 = 400;
+
+/// Exact `mar_muteki_set` (`0x002249c0:600`) post-damage invulnerability timer (`0x40000000 = 2.0` seconds).
+pub const MARIA_INVULN_SECS: f32 = 2.0;
+
+/// Exact `mar_sub_walk` (`0x002253b0:971`) max walk speed parameter (`1.4` -> `1400.0` mm/s).
+pub const MARIA_WALK_SPEED_PARAM: f32 = 1.4;
+
+/// Exact `mar_sub_run` (`0x00225540:1019`) max run speed parameter (`3.5` -> `3500.0` mm/s).
+pub const MARIA_RUN_SPEED_PARAM: f32 = 3.5;
+
+/// Exact `MariaInitOnConnect` (`SLUS_202.28` `0x00227e30:2370-2373`) room-transition offset from James (mm).
+pub const MARIA_CONNECT_OFFSET_MM: f32 = 500.0;
+
+/// Exact `MariaInitOnConnect` (`SLUS_202.28` `0x00227e30:2386`) standard collision cylinder radius (`0x43160000 = 150.0` mm).
+pub const MARIA_COL_RADIUS_MM: f32 = 150.0;
+
+/// Exact `MariaSetColumn_CloseToTarget` (`SLUS_202.28` `0x00226680:1705,1713`) cylinder vertical span (`-50.0` to `-850.0` mm, full body height `1600.0` mm).
+pub const MARIA_HITBOX_HEIGHT_MM: f32 = 1600.0;
+
+/// Authentic Maria starting/max HP (`shCharacterMariaWorkInitAtGameStart`, `SLUS_202.28` `0x002205b0`).
+pub const fn maria_max_hp_for_difficulty(difficulty: DifficultyLevel) -> f32 {
+    match difficulty {
+        DifficultyLevel::Beginner | DifficultyLevel::Easy => 160.0,
+        DifficultyLevel::Normal | DifficultyLevel::Hard => 80.0,
+    }
+}
+
+/// Authentic 7 main states (`MariaUpdateStatusExecPhase1` `SLUS_202.28` `0x00226e40` / `func_list_main`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+pub enum MariaMainState {
+    #[default]
+    Stand = 0,
+    CloseTo = 1,
+    Alert = 2,
+    Discover = 3,
+    Recover = 4,
+    Boredom = 5,
+    Damaged = 6,
+}
+
+/// Authentic 9 sub-states (`mar_sub_*` `SLUS_202.28` `0x00224ef0..0x00225690`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+pub enum MariaSubState {
+    #[default]
+    Stand = 0,
+    Relax = 1,
+    RelaxOff = 2,
+    Afraid = 3,
+    Tired = 4,
+    OneStep = 5,
+    Walk = 6,
+    Run = 7,
+    Damage = 8,
+}
+
+/// High-level companion animation/behavior state (mapped directly from [`MariaSubState`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+pub enum MariaState {
+    #[default]
+    Stand,
+    Walk,
+    Run,
+    Panic,
+    Downed,
+    Dead,
+}
+
+/// History breadcrumb point recorded from James' trajectory (`MariaSetStraightRoot` `0x00225bb0`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BreadcrumbPoint {
+    pub position: Vec3,
+    pub yaw: f32,
+}
+
+/// Maria companion controller (`Chacter/m3_maria_sub.c`).
+#[derive(Debug, Clone)]
+pub struct MariaCompanionController {
+    /// Whether Maria is actively following James in the current scenario/room (flag 15 / `0x8000`).
+    pub is_present: bool,
+    /// Previous 60 Hz tick position in PS2 mm (for sub-frame render interpolation).
+    pub prev_position: Vec3,
+    pub position: Vec3,
+    /// Previous 60 Hz tick yaw in radians (for sub-frame render interpolation).
+    pub prev_yaw: f32,
+    pub yaw: f32,
+    pub health: f32,
+    pub max_health: f32,
+    /// High-level animation state derived from [`Self::sub_state`].
+    pub state: MariaState,
+    /// Authentic 7-state main FSM (`DAT_011b6be8`, `0x00226e40`).
+    pub main_state: MariaMainState,
+    /// Authentic 9-state sub FSM (`DAT_011b6bea`, `0x00224ef0..0x00225690`).
+    pub sub_state: MariaSubState,
+    /// Relax animation phase (`DAT_011b6e34`: `0`, `1`, `2`, `mar_sub_relax` `0x00224f70`).
+    pub relax_phase: u8,
+    /// Current locomotion speed parameter (`*(f32*)(work + 0xac)`: `0.0..=3.5`).
+    pub speed_param: f32,
+    /// Idle timer (`_DAT_011b6e10`, seconds; `>= 6.0` triggers `Alert` or `Boredom`).
+    pub idle_timer: f32,
+    /// Move timer (`_DAT_011b6e14`, seconds).
+    pub move_timer: f32,
+    /// Relax timer (`_DAT_011b6e1c`, seconds; `>= 10.0` triggers relax phase 2).
+    pub relax_timer: f32,
+    /// Post-damage invulnerability timer (`_DAT_011b6e18`, `2.0s` in `mar_muteki_set` `0x002249c0`).
+    pub invuln_timer: f32,
+    /// Fatigue tick counter (`_DAT_011b6e2c`, `> 399` triggers `Recover`/`Tired`).
+    pub fatigue_ticks: i32,
+    /// Maximum fatigue capacity (`_DAT_011b6e30`, default `600`).
+    pub max_fatigue_ticks: i32,
+    /// Whether Maria has direct line-of-sight to James (`DAT_011b6e3c`).
+    pub has_los_to_james: bool,
+    /// `true` when James bumped into Maria on the most recent physics tick (`MariaTouchJamesCheck` `0x00226190`).
+    pub bumped_this_tick: bool,
+    /// FIFO breadcrumb ring of James's recent positions (`O(1)` pop_front/push_back).
+    pub trail: VecDeque<BreadcrumbPoint>,
+    pub distance_to_james: f32,
+    /// Stop/walk threshold (`1000.0` mm, `mar_main_close_to` `0x00224bd0:685`).
+    pub stop_distance: f32,
+    /// Walk threshold (`1000.0` mm, `mar_main_close_to` `0x00224bd0:685`).
+    pub walk_distance: f32,
+    /// Run threshold (`2000.0` mm, `mar_main_close_to` `0x00224bd0:683`).
+    pub run_distance: f32,
+    /// Panic/Alert enemy proximity threshold (`1500.0` mm).
+    pub panic_distance: f32,
+    pub panic_timer: f32,
+    pub anim: CreatureAnimationController,
+}
+
+impl Default for MariaCompanionController {
+    fn default() -> Self {
+        Self::new(DifficultyLevel::Normal)
+    }
+}
+
+impl MariaCompanionController {
+    /// Create Maria companion controller initialized for `difficulty`
+    /// (`shCharacterMariaWorkInitAtGameStart` `0x002205b0`: `160.0` Beginner/Easy, `80.0` Normal/Hard).
+    pub fn new(difficulty: DifficultyLevel) -> Self {
+        let hp = maria_max_hp_for_difficulty(difficulty);
+        Self {
+            is_present: false,
+            prev_position: Vec3::ZERO,
+            position: Vec3::ZERO,
+            prev_yaw: 0.0,
+            yaw: 0.0,
+            health: hp,
+            max_health: hp,
+            state: MariaState::Stand,
+            main_state: MariaMainState::Stand,
+            sub_state: MariaSubState::Stand,
+            relax_phase: 0,
+            speed_param: 0.0,
+            idle_timer: 0.0,
+            move_timer: 0.0,
+            relax_timer: 0.0,
+            invuln_timer: 0.0,
+            fatigue_ticks: 0,
+            max_fatigue_ticks: 600,
+            has_los_to_james: true,
+            bumped_this_tick: false,
+            trail: VecDeque::with_capacity(64),
+            distance_to_james: 0.0,
+            stop_distance: MARIA_WALK_DISTANCE_MM,
+            walk_distance: MARIA_WALK_DISTANCE_MM,
+            run_distance: MARIA_RUN_DISTANCE_MM,
+            panic_distance: 1500.0,
+            panic_timer: 0.0,
+            anim: CreatureAnimationController::new_maria(),
+        }
+    }
+
+    /// Spawns Maria at an explicit world pose `(spawn_pos, spawn_yaw)`.
+    pub fn spawn(&mut self, spawn_pos: Vec3, spawn_yaw: f32) {
+        self.is_present = true;
+        self.prev_position = spawn_pos;
+        self.position = spawn_pos;
+        self.prev_yaw = spawn_yaw;
+        self.yaw = spawn_yaw;
+        self.state = MariaState::Stand;
+        self.main_state = MariaMainState::Stand;
+        self.sub_state = MariaSubState::Stand;
+        self.speed_param = 0.0;
+        self.bumped_this_tick = false;
+        self.trail.clear();
+    }
+
+    /// Places and resets Maria on room/stage connect (`MariaInitOnConnect` `SLUS_202.28` `0x00227e30`).
+    ///
+    /// Computes the default fallback placement `500.0 mm` along James's yaw
+    /// (`x + sin(yaw) * 500.0`, `y`, `z + cos(yaw) * 500.0`) and resets locomotion/timers while
+    /// preserving Maria's persistent HP across room transitions.
+    ///
+    /// Note: `SLUS_202.28` line 2374 has a prototype typo (`_sh2jms + 0x24 + PI` using Y instead of
+    /// yaw `+0x34`); retail PC faces James (`normalize_angle(james_yaw + PI)`).
+    pub fn teleport_on_room_connect(&mut self, james_pos: Vec3, james_yaw: f32) {
+        let (sy, cy) = james_yaw.sin_cos();
+        let pos = Vec3::new(
+            james_pos.x + sy * MARIA_CONNECT_OFFSET_MM,
+            james_pos.y,
+            james_pos.z + cy * MARIA_CONNECT_OFFSET_MM,
+        );
+        let yaw = normalize_angle(james_yaw + PI);
+        self.is_present = true;
+        self.prev_position = pos;
+        self.position = pos;
+        self.prev_yaw = yaw;
+        self.yaw = yaw;
+        self.state = MariaState::Stand;
+        self.main_state = MariaMainState::Stand;
+        self.sub_state = MariaSubState::Stand;
+        self.relax_phase = 0;
+        self.speed_param = 0.0;
+        self.idle_timer = 0.0;
+        self.move_timer = 0.0;
+        self.relax_timer = 0.0;
+        self.invuln_timer = 0.0;
+        self.fatigue_ticks = 0;
+        self.has_los_to_james = true;
+        self.bumped_this_tick = false;
+        self.distance_to_james = MARIA_CONNECT_OFFSET_MM;
+        self.panic_timer = 0.0;
+        self.trail.clear();
+        self.anim.sync_maria(self.state);
+    }
+
+    /// Resets Maria to despawned default state (e.g. when `flag(15)` clears or returning to Title).
+    pub fn reset(&mut self) {
+        self.is_present = false;
+        self.health = self.max_health;
+        self.state = MariaState::Stand;
+        self.main_state = MariaMainState::Stand;
+        self.sub_state = MariaSubState::Stand;
+        self.relax_phase = 0;
+        self.speed_param = 0.0;
+        self.idle_timer = 0.0;
+        self.move_timer = 0.0;
+        self.relax_timer = 0.0;
+        self.invuln_timer = 0.0;
+        self.fatigue_ticks = 0;
+        self.bumped_this_tick = false;
+        self.trail.clear();
+        self.distance_to_james = 0.0;
+        self.panic_timer = 0.0;
+    }
+
+    /// Returns `true` when Maria is present and dead (`PlayerEventMariaDeadly` `SLUS_202.28` `0x00283880`).
+    #[must_use]
+    pub fn is_dead(&self) -> bool {
+        self.is_present && (self.state == MariaState::Dead || self.health <= 0.0)
+    }
+
+    /// Evaluates sub-frame interpolated `(position, yaw)` for rendering at `alpha` in `[0.0, 1.0]`.
+    #[must_use]
+    pub fn interpolated_pose(&self, alpha: f32) -> (Vec3, f32) {
+        let t = alpha.clamp(0.0, 1.0);
+        (
+            self.prev_position.lerp(self.position, t),
+            lerp_angle_shortest(self.prev_yaw, self.yaw, t),
+        )
+    }
+
+    /// Returns Maria's combat cylinder hitbox (`MariaInitOnConnect` `0x00227e30`: `radius = 150.0` mm).
+    #[must_use]
+    pub fn hitbox(&self) -> CombatHitbox {
+        CombatHitbox::new_standing(self.position, MARIA_COL_RADIUS_MM, MARIA_HITBOX_HEIGHT_MM)
+    }
+
+    /// Appends a James breadcrumb if James moved `>= 200.0 mm` from the last recorded point.
+    pub fn record_breadcrumb(&mut self, player_pos: Vec3, player_yaw: f32) {
+        if let Some(last) = self.trail.back() {
+            let dx = player_pos.x - last.position.x;
+            let dz = player_pos.z - last.position.z;
+            if dx * dx + dz * dz < 200.0 * 200.0 {
+                return;
+            }
+        }
+        if self.trail.len() >= 64 {
+            self.trail.pop_front();
+        }
+        self.trail.push_back(BreadcrumbPoint {
+            position: player_pos,
+            yaw: player_yaw,
+        });
+    }
+
+    /// Apply damage to Maria (`MariaCheckDamage` `SLUS_202.28` `0x002270d0`: `0.1x` friendly fire,
+    /// `mar_muteki_set` `2.0s` invulnerability).
+    pub fn receive_damage(&mut self, damage: f32, is_player_friendly_fire: bool) {
+        if !self.is_present || self.state == MariaState::Dead || self.invuln_timer > 0.0 {
+            return;
+        }
+        let effective_dmg = if is_player_friendly_fire {
+            damage * 0.1
+        } else {
+            damage
+        };
+        self.health = (self.health - effective_dmg).max(0.0);
+        if self.health <= 0.0 {
+            self.state = MariaState::Dead;
+            self.main_state = MariaMainState::Damaged;
+            self.sub_state = MariaSubState::Damage;
+        } else {
+            self.main_state = MariaMainState::Damaged;
+            self.sub_state = MariaSubState::Damage;
+            self.invuln_timer = MARIA_INVULN_SECS;
+            self.state = MariaState::Downed;
+        }
+        self.anim.sync_maria(self.state);
+    }
+
+    /// Target arbitration check (`0x542ad0`).
+    pub fn should_enemy_target_maria(&self, enemy_pos: Vec3, player_pos: Vec3) -> bool {
+        if !self.is_present || self.state == MariaState::Dead || self.state == MariaState::Downed {
+            return false;
+        }
+        let m_dx = self.position.x - enemy_pos.x;
+        let m_dz = self.position.z - enemy_pos.z;
+        let m_dist_sq = m_dx * m_dx + m_dz * m_dz;
+        let p_dx = player_pos.x - enemy_pos.x;
+        let p_dz = player_pos.z - enemy_pos.z;
+        let p_dist_sq = p_dx * p_dx + p_dz * p_dz;
+        m_dist_sq < p_dist_sq
+    }
+}

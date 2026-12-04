@@ -3,6 +3,7 @@
 //! All lifecycle state transitions, `connectMain` staging, `EventMainStandard` evaluation,
 //! cutscene handoffs, and outdoor `LoadBg` planning live in `sh2_core::campaign::CampaignOrchestrator`.
 
+pub(crate) mod boat;
 pub(crate) mod cutaway;
 mod effects;
 mod hud;

@@ -122,6 +122,16 @@ pub(crate) struct AppState {
     pub async_loader: crate::async_loader::AsyncLoadCoordinator,
     pub character: Option<CharacterAsset>,
     pub maria: Option<CharacterAsset>,
+    /// Lazy-loaded live Maria companion asset (`0x0105`, `data/chr/mar/lll_mar.mdl` + `lll_mar.anm`).
+    pub companion_maria: Option<CharacterAsset>,
+    /// Lazy-loaded Stage 38 Toluca Lake rowboat asset (`0x010b`, `data/chr/boat/boat.mdl` + `boat.anm`).
+    pub campaign_boat_asset: Option<CharacterAsset>,
+    /// Latest Stage 38 rowboat render/lifecycle state emitted by `CampaignOrchestrator`.
+    pub campaign_boat_render: Option<sh2_core::campaign::CampaignBoatRenderState>,
+    /// Parked idle animation clock for `boat_anim[4]` (`450..=473`).
+    pub campaign_boat_parked_clock: f32,
+    /// Fixed 60 Hz accumulator for Stage 38 `RowboatController::tick_full`.
+    pub campaign_boat_accum_secs: f32,
     /// On-demand cache of James stage & weapon `.anm` files (`None` = attempted and missing on disk, `SH2-181`, `SH2-216`).
     pub james_anm_cache: HashMap<&'static str, Option<AnimationFile>>,
     /// On-demand cache of James's equipped external weapon `.mdl` meshes (`data/chr/wp/wp_*.mdl`, `SH2-216`).

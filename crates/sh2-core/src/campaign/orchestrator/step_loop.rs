@@ -51,6 +51,8 @@ impl CampaignOrchestrator {
         effects.active_room_pickups.clear();
         effects.active_npcs.clear();
         effects.active_stage_props.clear();
+        effects.maria_connect_sync = None;
+        effects.boat_state = None;
         effects.allow_gameplay_sim = false;
 
         match &mut self.phase {
@@ -329,6 +331,55 @@ impl CampaignOrchestrator {
                     );
                 }
             }
+            // Stage 38 Toluca Lake rowboat render/lifecycle sync (`sh2pc.exe` `0x0057e5d0`/`0x0057db50`/`0x0057dc70`).
+            let boat_phase = super::super::boat_state::CampaignBoatTracker::evaluate_phase(
+                sim.scenario.current_stage,
+                &sim.scenario.flags,
+            );
+            match boat_phase {
+                super::super::boat_state::CampaignBoatPhase::Inactive => {
+                    self.boat_tracker.reset();
+                }
+                super::super::boat_state::CampaignBoatPhase::ParkedAtPier => {
+                    self.boat_tracker.rowing_initialized = false;
+                    effects.boat_state = Some(super::super::boat_state::CampaignBoatRenderState {
+                        phase: boat_phase,
+                        position_mm: super::super::boat_state::LAKE_BOAT_PIER_PARKED_POS_MM,
+                        yaw_rad: super::super::boat_state::LAKE_BOAT_PIER_PARKED_YAW_RAD,
+                        pitch_rad: 0.0,
+                        roll_rad: 0.0,
+                    });
+                }
+                super::super::boat_state::CampaignBoatPhase::Rowing => {
+                    if !self.boat_tracker.rowing_initialized {
+                        self.boat_tracker.rowing_initialized = true;
+                        let start_pos = glam::Vec3::from_array(
+                            super::super::boat_state::LAKE_BOAT_ROW_START_POS_MM,
+                        );
+                        let start_yaw = super::super::boat_state::LAKE_BOAT_ROW_START_YAW_RAD;
+                        if sim.rowboat.position == glam::Vec3::ZERO {
+                            sim.rowboat = crate::boat::RowboatController::new(start_pos, start_yaw);
+                        }
+                    }
+                    effects.boat_state = Some(super::super::boat_state::CampaignBoatRenderState {
+                        phase: boat_phase,
+                        position_mm: sim.rowboat.position.to_array(),
+                        yaw_rad: sim.rowboat.yaw,
+                        pitch_rad: sim.rowboat.pitch,
+                        roll_rad: sim.rowboat.roll,
+                    });
+                }
+                super::super::boat_state::CampaignBoatPhase::ParkedAtHotelDock => {
+                    self.boat_tracker.rowing_initialized = false;
+                    effects.boat_state = Some(super::super::boat_state::CampaignBoatRenderState {
+                        phase: boat_phase,
+                        position_mm: super::super::boat_state::LAKE_BOAT_HOTEL_PARKED_POS_MM,
+                        yaw_rad: super::super::boat_state::LAKE_BOAT_HOTEL_PARKED_YAW_RAD,
+                        pitch_rad: 0.0,
+                        roll_rad: 0.0,
+                    });
+                }
+            }
         }
 
         effects.fade_alpha = self.fade.black_alpha();
@@ -384,6 +435,16 @@ impl CampaignOrchestrator {
                 let yaw = sim.scenario.player_yaw;
                 self.event_camera
                     .apply_stage_override(cmd, &mut sim.camera, pos, yaw);
+            }
+            if let Some(lake_cam_cmd) = self.boat_tracker.tick_hotel_pier_camera(
+                sim.scenario.current_stage,
+                sim.scenario.player_position.to_array(),
+                &sim.scenario.flags,
+            ) {
+                let pos = sim.scenario.player_position;
+                let yaw = sim.scenario.player_yaw;
+                self.event_camera
+                    .apply_stage_override(lake_cam_cmd, &mut sim.camera, pos, yaw);
             }
             // Step active scripted event camera overrides (`vcSetEventCamParamRefView` `0x0019db10`
             // / `0x0051d280`) and unconditionally lock `ModernCameraRig` (Classic, OTS, or FPS) onto

@@ -4,7 +4,8 @@
 mod actors;
 
 pub(super) use actors::{
-    evaluate_cutscene_actors_skinning, evaluate_enemy_skinning, SkinnedEnemyDraw,
+    evaluate_companion_maria_skinning, evaluate_cutscene_actors_skinning, evaluate_enemy_skinning,
+    SkinnedEnemyDraw,
 };
 
 use crate::state::AppState;

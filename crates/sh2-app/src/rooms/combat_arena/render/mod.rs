@@ -52,6 +52,13 @@ pub(super) fn tick_and_render_combat_arena_3d(
     );
     super::camera_wiring::sync_player_pose_and_visibility(state);
     skinning::evaluate_cutscene_actors_skinning(state);
+    skinning::evaluate_companion_maria_skinning(state, alpha);
+    crate::rooms::campaign_room::boat::evaluate_campaign_boat_skinning(
+        state,
+        alpha,
+        dt.as_secs_f32(),
+        is_paused,
+    );
     let skinned_enemies = skinning::evaluate_enemy_skinning(state, alpha);
     state
         .campaign_npcs

@@ -8,6 +8,7 @@
 //! - [`orchestrator`]: Deterministic [`CampaignOrchestrator`] driving `SimulationCore`, `EventEngine`,
 //!   and `OutdoorTileStreamer` while emitting typed [`CampaignEffects`] for `sh2-app`.
 
+pub mod boat_state;
 pub(crate) mod connect;
 pub mod cutscene_handoff;
 pub(crate) mod gameplay;
@@ -29,6 +30,14 @@ pub mod stage_props;
 pub mod stage_runtime;
 pub mod state;
 
+pub use boat_state::{
+    boat_anim_frame_range, CampaignBoatPhase, CampaignBoatRenderState, CampaignBoatTracker,
+    BOAT_ANM_REL_PATH, BOAT_MDL_REL_PATH, FLAG_LAKE_ARRIVED_HOTEL, FLAG_LAKE_BOARDED_BOAT,
+    FLAG_LAKE_CAMERA_DONE, JAMES_BOAT_ANM_REL_PATH, LAKE_BOAT_HOTEL_PARKED_POS_MM,
+    LAKE_BOAT_HOTEL_PARKED_YAW_RAD, LAKE_BOAT_PIER_PARKED_POS_MM, LAKE_BOAT_PIER_PARKED_YAW_RAD,
+    LAKE_BOAT_ROW_START_POS_MM, LAKE_BOAT_ROW_START_YAW_RAD, LAKE_JAMES_HOTEL_DISEMBARK_POS_MM,
+    LAKE_JAMES_HOTEL_DISEMBARK_YAW_RAD, STAGE_LAKE_ID,
+};
 pub use cutscene_handoff::{
     apply_post_cutscene_handoff, build_fmv_trigger_from_chain, end_bik_audio_track_for_demo_no,
     ending_stage_for_demo_no, evaluate_auto_stage_demo, pre_demo_fmv_for_demo_no, AutoDemoRule,
@@ -40,7 +49,7 @@ pub use golden_path::{
 };
 pub use indoor_rooms::resolve_indoor_room_id;
 pub use io::{
-    CampaignEffects, CampaignTickInput, ScriptedEnemyDespawn, ScriptedEnemySpawn,
+    CampaignEffects, CampaignTickInput, MariaConnectSync, ScriptedEnemyDespawn, ScriptedEnemySpawn,
     StagePositionalSound,
 };
 pub use npc_spawns::{

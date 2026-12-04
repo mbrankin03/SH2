@@ -151,6 +151,7 @@ impl AppState {
         self.campaign_orchestrator = None;
         self.campaign_loaded_room = None;
         self.campaign_pending_input = CampaignTickInput::default();
+        self.campaign_gamepad_stick_mask = 0;
         self.campaign_messages.reset();
         self.campaign_npcs.clear();
         self.campaign_stage_props.clear();

@@ -229,6 +229,38 @@ impl CombatArena {
                 self.player.apply_damage(outcome.damage_ap, outcome.is_fog);
             }
         }
+
+        // Dispatch active enemy attacks against companion Maria (`MariaCheckDamage` `SLUS_202.28` `0x002270d0`).
+        if self.ai.maria.is_present && !self.ai.maria.is_dead() && self.ai.maria.invuln_timer <= 0.0
+        {
+            let mut maria_work = crate::combat::enemy_attack::EnemyAttackWork::default();
+            let mut maria_guard = crate::combat::GuardState::default();
+            let maria_outcome = dispatch_enemy_attack_ex(
+                species,
+                atk,
+                &mut maria_work,
+                anim_frame,
+                e_pos,
+                e_yaw,
+                self.ai.maria.position,
+                self.ai.maria.yaw,
+                &mut maria_guard,
+                EnemyAttackGuardInput::default(),
+                difficulty,
+                is_outdoor,
+                rng_bits,
+            );
+            if maria_outcome.hit_player {
+                let dmg = if maria_outcome.instant_kill {
+                    self.ai.maria.max_health
+                } else {
+                    maria_outcome.damage_ap.max(atk.ap)
+                };
+                if dmg > 0.0 {
+                    self.ai.maria.receive_damage(dmg, false);
+                }
+            }
+        }
     }
 
     fn resolve_single_enemy_player_separation(&mut self, idx: usize) {
@@ -295,6 +327,27 @@ impl CombatArena {
     pub fn resolve_character_separations(&mut self) {
         for idx in 0..self.ai.enemies.len() {
             self.resolve_single_enemy_player_separation(idx);
+        }
+
+        // James-to-Maria cylinder separation & bump detection (`MariaTouchJamesCheck` `0x00226190`,
+        // `MariaInitOnConnect` `0x00227e30`: `MARIA_COL_RADIUS_MM = 150.0`).
+        if self.ai.maria.is_present && !self.ai.maria.is_dead() {
+            let dx = self.ai.maria.position.x - self.player_position.x;
+            let dz = self.ai.maria.position.z - self.player_position.z;
+            let dist_sq = dx * dx + dz * dz;
+            let min_dist = self.ai.player_radius_mm + crate::ai::maria::MARIA_COL_RADIUS_MM;
+            if dist_sq < min_dist * min_dist {
+                let dist = dist_sq.sqrt();
+                let (nx, nz) = if dist > 1e-4 {
+                    (dx / dist, dz / dist)
+                } else {
+                    (1.0, 0.0)
+                };
+                let penetration = min_dist - dist;
+                self.ai.maria.position.x += nx * penetration;
+                self.ai.maria.position.z += nz * penetration;
+                self.ai.maria.bumped_this_tick = true;
+            }
         }
 
         let enemy_count = self.ai.enemies.len();

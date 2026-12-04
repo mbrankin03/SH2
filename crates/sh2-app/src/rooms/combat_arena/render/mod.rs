@@ -43,16 +43,25 @@ pub(super) fn tick_and_render_combat_arena_3d(
     // 3. Sample player, cutscene actor, & enemy skeletal animations at sub-frame alpha,
     //    then feed animated `.mdl` head-bone pose & submesh visibility into `sim_core` / `gpu_mesh`
     let (player_pos, player_yaw) = state.sim_core.interpolated_player_pose(alpha);
-    skinning::evaluate_player_skinning(
-        state,
-        alpha,
-        is_paused,
-        ticks_processed,
-        player_pos,
-        player_yaw,
-    );
+    if !crate::rooms::campaign_room::boat::evaluate_seated_james_boat_skinning(state, alpha) {
+        skinning::evaluate_player_skinning(
+            state,
+            alpha,
+            is_paused,
+            ticks_processed,
+            player_pos,
+            player_yaw,
+        );
+    }
     super::camera_wiring::sync_player_pose_and_visibility(state);
     skinning::evaluate_cutscene_actors_skinning(state);
+    skinning::evaluate_companion_maria_skinning(state, alpha);
+    crate::rooms::campaign_room::boat::evaluate_campaign_boat_skinning(
+        state,
+        alpha,
+        dt.as_secs_f32(),
+        is_paused,
+    );
     let skinned_enemies = skinning::evaluate_enemy_skinning(state, alpha);
     state
         .campaign_npcs

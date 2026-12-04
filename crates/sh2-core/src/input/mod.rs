@@ -198,6 +198,10 @@ pub struct GamepadSnapshot {
     pub guard_pressed: bool,
     /// Run / Guard button currently held (`West`, PS2 Type 2 Square `0x8000` / `_DAT_0116db3c`).
     pub guard_held: bool,
+    /// D-pad directional held bitmask using [`crate::events::PROG_KEY_UP`]/`DOWN`/`LEFT`/`RIGHT` (`SH2-254`).
+    pub dpad_held_mask: u32,
+    /// D-pad directional rising-edge bitmask using [`crate::events::PROG_KEY_UP`]/`DOWN`/`LEFT`/`RIGHT` (`SH2-254`).
+    pub dpad_triggered_mask: u32,
 }
 
 /// Applies symmetric radial-axis deadzone filtering with linear rescaling to `[-1.0, 1.0]`.

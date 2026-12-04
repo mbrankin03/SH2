@@ -95,6 +95,25 @@ impl CombatArena {
             }
         }
 
+        // Player melee friendly fire against companion Maria (`MariaCheckDamage` `SLUS_202.28`
+        // `0x002270d0:2026`: `0.1x` damage multiplier for player attacks `8..=24`).
+        if isolated_idx.is_none() && self.ai.maria.is_present && !self.ai.maria.is_dead() {
+            let maria_hb = self.ai.maria.hitbox();
+            let hit_maria = rays.iter().any(|&(seg_start, seg_end)| {
+                let wall_t = collision
+                    .and_then(|w| {
+                        w.check_hit_eyes(seg_start, seg_end, EyeRayMode::NoThru, None, &[])
+                    })
+                    .map(|h| h.t);
+                maria_hb
+                    .intersects_segment_3d(seg_start, seg_end)
+                    .is_some_and(|t| wall_t.is_none_or(|wt| t <= wt))
+            });
+            if hit_maria {
+                self.ai.maria.receive_damage(atk.ap, true);
+            }
+        }
+
         // Authentic melee rebound (`Chacter/m3_play.c:1348-1429`):
         // Only active on Normal (`2`) or Hard (`3`) (`DAT_0122b384 == 2 || 3`).
         let diff = self.ai.difficulty.as_index();

@@ -22,6 +22,7 @@ use crate::simulation::SimulationCore;
 use crate::types::ItemListEntry;
 use crate::world::OutdoorTileStreamer;
 
+use super::boat_state::CampaignBoatTracker;
 use super::cutscene_handoff::{
     pre_demo_fmv_for_demo_no, DramaDemoTrigger, FmvTrigger, AUTO_STAGE_DEMO_RULES,
 };
@@ -80,6 +81,8 @@ pub struct CampaignOrchestrator {
     pub(super) scratch_stage_items: Vec<ItemListEntry>,
     /// Stage ID currently cached in [`Self::scratch_stage_items`].
     pub(super) cached_stage_items_id: Option<u16>,
+    /// Stage 38 Toluca Lake rowboat lifecycle & `EvAllTime` (`0x0057e690`) camera tracker.
+    pub boat_tracker: CampaignBoatTracker,
 }
 
 impl CampaignOrchestrator {
@@ -143,6 +146,7 @@ impl CampaignOrchestrator {
             active_save_point_name_id: None,
             scratch_stage_items: Vec::new(),
             cached_stage_items_id: None,
+            boat_tracker: CampaignBoatTracker::default(),
         }
     }
 
@@ -188,6 +192,7 @@ impl CampaignOrchestrator {
             active_save_point_name_id: None,
             scratch_stage_items: Vec::new(),
             cached_stage_items_id: None,
+            boat_tracker: CampaignBoatTracker::default(),
         }
     }
 

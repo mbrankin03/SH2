@@ -168,6 +168,9 @@ pub(crate) struct AppState {
     )>,
     /// Per-frame campaign input latch consumed by `CampaignRoomController`.
     pub campaign_pending_input: CampaignTickInput,
+    /// Previous-frame gamepad left-stick directional bitmask (`PROG_KEY_*`) for rising-edge
+    /// detection during active interactive puzzles/elevators (`SH2-254`).
+    pub campaign_gamepad_stick_mask: u32,
     /// Cached retail `.mes` tables and active event message HUD state for Campaign mode (`SH2-157`).
     pub campaign_messages: crate::rooms::campaign_room::messages::CampaignMessageState,
     /// Lazy-loaded GPU asset cache & skeletal pose driver for live campaign NPCs (`SH2-198`).

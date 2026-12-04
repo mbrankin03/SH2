@@ -17,7 +17,21 @@ pub mod act2_hotel;
 pub mod act2_labyrinth_lake;
 pub mod act2_society_prison;
 pub mod bfw;
+pub mod elevator;
 pub mod endings;
+pub mod puzzles_act1;
+pub mod puzzles_act2;
+pub mod static_runner;
+#[cfg(test)]
+mod tests_puzzles_elevator;
+
+pub use elevator::{
+    build_active_puzzle_hud, elevator_cutaway_picture, elevator_dest_stage_flag,
+    elevator_floor_mask, ActivePuzzleHudSnapshot, ELEVATOR_TRAVEL_DURATION_SECS,
+    FLAG_ELEVATOR_DEST_1F, FLAG_ELEVATOR_DEST_2F, FLAG_ELEVATOR_DEST_3F, SE_ELEVATOR_ARRIVAL_CHIME,
+    SE_ELEVATOR_BUTTON_PRESS, SE_ELEVATOR_MOTOR_LOOP,
+};
+pub use static_runner::{retail_item_to_chara, RETAIL_ITEM_TO_CHARA};
 
 use crate::config::RiddleDifficulty;
 use crate::cutaway::CutawayOverlayEngine;
@@ -27,9 +41,36 @@ use crate::world::MultiFloorElevatorPanel;
 
 use super::{EventFlags, ProgContext, PuzzleState, PROG_KEY_A, PROG_KEY_B};
 
+/// Binary-verified `EvSubItemGet` (`sh2pc.exe` `0x004a23a0`) or `EvSubItemGetAndAnim`
+/// (`sh2pc.exe` `0x004a2440`) descriptor embedded in [`StaticProgSpec`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StaticItemGetSpec {
+    /// Retail PC item ID passed to `ItemGet` (`0x0049e7a0`).
+    pub item_id: u8,
+    /// `true` for `EvSubItemGetAndAnim` (`0x004a2440`: crouch `0x4e21` / stand `0x0065` anim +
+    /// player lock); `false` for `EvSubItemGet` (`0x004a23a0`).
+    pub and_anim: bool,
+}
+
+/// Binary-verified `EvSubItemUse0` (`sh2pc.exe` `0x004a33b0`) descriptor embedded in
+/// [`StaticProgSpec`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StaticItemUseSpec {
+    /// Retail PC item ID consumed via `ItemUse` (`0x0049e970`).
+    pub item_id: u8,
+    /// Sound effect ID (`0` = none), played before or after message dismiss per `ItemUseSeTiming`
+    /// (`SLUS_202.28` `0x001ac310` / `sh2pc.exe` `0x004a33b0`, delayed for retail Prison Tablets
+    /// `0x3b..=0x3d`).
+    pub se_id: i16,
+    /// Whether player movement is locked (`param_6 != 0` in `EvSubItemUse0`).
+    pub lock_player: bool,
+}
+
 /// Binary-verified descriptor for a standard `sh2pc.exe` `ev_prog` coroutine (`event_sub.c`
 /// patterns: `EvSubDemo` `0x4a2110`, `EvSubMessage` `0x4a22d0`, `EvSubQuestion` `0x4a2330`,
-/// `EvSubPictureMessage` `0x4a3600`, `SeCall` `0x515580`, `ClearDataRecordEnding` `0x48d330`).
+/// `EvSubItemGet` `0x4a23a0`, `EvSubItemGetAndAnim` `0x4a2440`, `EvSubItemUse0` `0x4a33b0`,
+/// `EvSubPictureDisplay` `0x4a3600`, `EvSubMapGet` `0x4a3800`, `SeCall` `0x515580`,
+/// `ClearDataRecordEnding` `0x48d330`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StaticProgSpec {
     /// Retail stage number (`1..=58`).
@@ -40,7 +81,8 @@ pub struct StaticProgSpec {
     pub va: u32,
     /// Optional `DramaDemo` number (`0x4a2110` / `0x1f7a7c4`) requested by this program.
     pub demo_no: Option<u32>,
-    /// Optional stage `.mes` message ID (`0x4a22d0` / `0x4a2330` / `0x4a3600`).
+    /// Optional stage `.mes` message ID (`0x4a22d0` / `0x4a2330` / `0x4a23a0` / `0x4a2440` /
+    /// `0x4a33b0` / `0x4a3600` / `0x4a3800`).
     pub msg_id: Option<i32>,
     /// Sound effect IDs triggered via `SeCall` (`0x515580`) / `shSdCall` (`0x515110`).
     pub se_ids: &'static [u32],
@@ -54,6 +96,54 @@ pub struct StaticProgSpec {
     pub clears_flag_set: bool,
     /// `true` when the program locks player movement (`JmsEventMode` `0x5389c0`).
     pub locks_player: bool,
+    /// Optional `EvSubItemGet` (`0x004a23a0`) / `EvSubItemGetAndAnim` (`0x004a2440`) descriptor.
+    pub item_get: Option<StaticItemGetSpec>,
+    /// Optional `EvSubItemUse0` (`0x004a33b0`) descriptor.
+    pub item_use: Option<StaticItemUseSpec>,
+    /// Optional cutaway picture key (`"<dir>_<stem>"`) for `EvSubPictureDisplay` (`0x004a3600`)
+    /// or `EvSubMapGet` (`0x004a3800`).
+    pub cutaway_pic: Option<&'static str>,
+    /// `true` when `cutaway_pic` is driven by retail PC `EvSubMapGet` (`0x004a3800`), which plays
+    /// map-rustle `SE_ID_MAP_GET` (`0x2b17`) on A/B confirm.
+    pub is_map_get: bool,
+    /// Optional write to `item.light_switch` (`sh2pc.exe` `0x01f7a806`: `Some(true)` turns the
+    /// pocket flashlight ON, e.g. Room 205 Flashlight Stage 7 #14 `0x0059b2f0`; `Some(false)` turns
+    /// it OFF).
+    pub enable_flashlight: Option<bool>,
+    /// Optional enemy wake signal `(kind, arg)` emitted via `FUN_004a8be0(kind, arg)` (e.g.,
+    /// `Some((2, 1))` waking the dormant Room 205 Mannequin in Stage 7 #14 `0x0059b2f0`).
+    pub enemy_wake_kind: Option<(u8, u8)>,
+    /// Prerequisite flags that must all be set for `cond_flags_set` to be raised on completion
+    /// (e.g., `&[66, 67]` in Stage 7 #14 `0x0059b30f`).
+    pub cond_flags_all: &'static [u16],
+    /// Event flags raised on completion when every flag in `cond_flags_all` is set (e.g., `&[68]`
+    /// in Stage 7 #14 `0x0059b31c`).
+    pub cond_flags_set: &'static [u16],
+}
+
+impl StaticProgSpec {
+    /// Default empty [`StaticProgSpec`] for concise `const` table initialization (`..StaticProgSpec::BASE`).
+    pub const BASE: Self = Self {
+        stage: 0,
+        prog_no: 0,
+        va: 0,
+        demo_no: None,
+        msg_id: None,
+        se_ids: &[],
+        flags_set: &[],
+        flags_clr: &[],
+        ending_bit: None,
+        clears_flag_set: false,
+        locks_player: false,
+        item_get: None,
+        item_use: None,
+        cutaway_pic: None,
+        is_map_get: false,
+        enable_flashlight: None,
+        enemy_wake_kind: None,
+        cond_flags_all: &[],
+        cond_flags_set: &[],
+    };
 }
 
 /// Per-frame output returned by [`dispatch_stage_program`].
@@ -76,6 +166,14 @@ pub(crate) struct ProgTickOut {
     pub scripted_enemy_despawns: Vec<crate::campaign::ScriptedEnemyDespawn>,
     pub triggered_ending: Option<u8>,
     pub evaluated_main_ending: Option<MainEndingKind>,
+    /// Flashlight switch write (`sh2pc.exe` `0x01f7a806`: `Some(true)` -> ON, `Some(false)` -> OFF).
+    pub enable_flashlight: Option<bool>,
+    /// Player pickup animation ID (`0x4e21` crouch / `0x0065` stand) emitted by `EvSubItemGetAndAnim`.
+    pub player_pickup_anim: Option<u16>,
+    /// World pickup sub-character ID (`item_to_chara[id]` at `0x0088fa58`) deleted on item pickup.
+    pub deleted_item_model: Option<i32>,
+    /// Enemy wake command `(kind, arg)` emitted by `FUN_004a8be0(kind, arg)`.
+    pub enemy_wake_kind: Option<(u8, u8)>,
 }
 
 /// Looks up the binary-verified [`StaticProgSpec`] for `(stage, prog_no)` across all 58 stages.
@@ -95,62 +193,6 @@ pub fn find_static_prog_spec(stage: u8, prog_no: u8) -> Option<&'static StaticPr
     slice
         .iter()
         .find(|s| s.stage == stage && s.prog_no == prog_no)
-}
-
-/// Executes a [`StaticProgSpec`] coroutine using Team Silent's standard `event_sub.c` step flow.
-pub(crate) fn tick_static_prog_spec(
-    spec: &StaticProgSpec,
-    p: &mut ProgContext,
-    down: u32,
-    flags: &mut EventFlags,
-    out: &mut ProgTickOut,
-) {
-    match p.step {
-        0 => {
-            if spec.locks_player || spec.msg_id.is_some() || spec.demo_no.is_some() {
-                p.locked = true;
-            }
-            if spec.clears_flag_set {
-                p.flag_set = false;
-            }
-            for &se in spec.se_ids {
-                out.sound_effects.push(se);
-            }
-            for &f in spec.flags_set {
-                flags.set(usize::from(f), true);
-            }
-            for &f in spec.flags_clr {
-                flags.set(usize::from(f), false);
-            }
-            if let Some(demo_no) = spec.demo_no {
-                out.requested_demo = Some(demo_no);
-            }
-            if let Some(ending_bit) = spec.ending_bit {
-                out.triggered_ending = Some(ending_bit);
-            }
-            if let Some(msg_id) = spec.msg_id {
-                out.active_message_id = Some(msg_id);
-                p.step = 1;
-                out.finished = false;
-            } else {
-                p.locked = false;
-                out.finished = true;
-            }
-        }
-        1 => {
-            if (down & (PROG_KEY_A | PROG_KEY_B)) != 0 {
-                out.active_message_id = None;
-                p.locked = false;
-                out.finished = true;
-            } else {
-                out.finished = false;
-            }
-        }
-        _ => {
-            p.locked = false;
-            out.finished = true;
-        }
-    }
 }
 
 /// Executes a 1:1 retail progression-blocking boundary turn-back coroutine (`0x005a0cb0`,
@@ -226,6 +268,7 @@ pub(crate) fn dispatch_stage_program(
     playing_info: Option<&PlayingInfo>,
     ending_tracker: Option<&EndingPointTracker>,
     active_elevator: Option<&mut Option<MultiFloorElevatorPanel>>,
+    enable_sh2ee_world_fixes: bool,
 ) -> ProgTickOut {
     let mut out = ProgTickOut {
         active_message_id,
@@ -289,28 +332,40 @@ pub(crate) fn dispatch_stage_program(
             &mut out,
         ),
         6..=13 => act1_apartments::tick_bespoke(
-            p, down, held, dt, flags, puzzle, inventory, overlay, &mut out,
+            p, down, held, dt, flags, puzzle, inventory, overlay, riddle, &mut out,
         ),
         15..=27 => act1_bowling_hospital::tick_bespoke(
             p,
             down,
+            dt,
             flags,
+            puzzle,
             inventory,
             overlay,
+            riddle,
             active_elevator,
+            enable_sh2ee_world_fixes,
             &mut out,
         ),
-        28..=33 => act2_society_prison::tick_bespoke(p, down, flags, puzzle, overlay, &mut out),
-        34..=38 => act2_labyrinth_lake::tick_bespoke(p, down, flags, puzzle, overlay, &mut out),
+        28..=33 => {
+            act2_society_prison::tick_bespoke(p, down, flags, puzzle, inventory, overlay, &mut out)
+        }
+        34..=38 => {
+            act2_labyrinth_lake::tick_bespoke(p, down, flags, puzzle, overlay, riddle, &mut out)
+        }
         39..=47 => act2_hotel::tick_bespoke(
             p,
             down,
+            dt,
             flags,
+            puzzle,
             inventory,
+            overlay,
             riddle,
             playing_info,
             ending_tracker,
             active_elevator,
+            enable_sh2ee_world_fixes,
             &mut out,
         ),
         48..=52 => endings::tick_bespoke(p, down, flags, &mut out),
@@ -323,7 +378,7 @@ pub(crate) fn dispatch_stage_program(
     }
 
     if let Some(spec) = find_static_prog_spec(p.stage, p.prog_no) {
-        tick_static_prog_spec(spec, p, down, flags, &mut out);
+        static_runner::tick_static_prog_spec(spec, p, down, flags, inventory, overlay, &mut out);
         return out;
     }
 

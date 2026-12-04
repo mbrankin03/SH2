@@ -231,9 +231,9 @@ pub(crate) fn trigger_scenario_quick_step(state: &mut AppState) {
             let p_loc = state.sim_core.scenario.player_position;
             state.horror_triggers_room.stage_anchor_override =
                 Some([-99_400.0 - p_loc.x, 0.0, 25_200.0 - p_loc.z]);
-            state.sim_core.scenario.prog_runner.start(7, 1, 71);
+            state.sim_core.scenario.prog_runner.start(7, 13, 71);
             state.horror_triggers_room.last_event_log =
-                "Started StageProgramRunner (7, 1) EvProgAnyoneCry -> SE 0x9C49 Scream + 2.0s Message!"
+                "Started StageProgramRunner (7, 13) EvProgAnyoneCry -> SE 0x9C49 Scream + 2.0s Message!"
                     .to_string();
         }
         6 => {
@@ -294,9 +294,9 @@ pub(crate) fn trigger_scenario_secondary_action(state: &mut AppState) {
             state.horror_triggers_room.stage_anchor_override =
                 Some([-99_000.0 - p_loc.x, 0.0, 14_600.0 - p_loc.z]);
             state.sim_core.scenario.flags.set(69, false);
-            state.sim_core.scenario.prog_runner.start(7, 17, 91);
+            state.sim_core.scenario.prog_runner.start(7, 20, 91);
             state.horror_triggers_room.last_event_log =
-                "Started StageProgramRunner (7, 17) EvProgMonkeyKick206 -> SE 0x9C47 Room 206 Kick!"
+                "Started StageProgramRunner (7, 20) EvProgMonkeyKick206 -> SE 0x9C47 Room 206 Kick!"
                     .to_string();
         }
         6 => {

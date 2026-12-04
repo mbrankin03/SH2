@@ -13,7 +13,8 @@ use sh2_core::campaign::{CampaignPhase, OverlayMenuKind};
 use sh2_core::cutscene::DramaDemoStep;
 
 use super::{
-    apply_campaign_gamepad_snapshot, step_campaign_orchestrator_if_unpaused, CampaignRoomController,
+    apply_campaign_gamepad_directions, apply_campaign_gamepad_snapshot, cutaway,
+    step_campaign_orchestrator_if_unpaused, CampaignRoomController,
 };
 
 pub(super) fn tick_and_render_3d(
@@ -50,18 +51,29 @@ pub(super) fn tick_and_render_3d(
         .campaign_orchestrator
         .as_ref()
         .is_some_and(|o| matches!(o.phase, CampaignPhase::FmvPlayback { .. }));
-    if !is_paused {
+    let gp_prog_dir_held = if !is_paused {
         let mut gp = state.gamepad.poll();
+        let prog_or_elevator_active = cutaway::has_active_cutaway(state)
+            || state.sim_core.scenario.prog_runner.is_running()
+            || state.sim_core.scenario.active_elevator.is_some();
         apply_campaign_gamepad_snapshot(
             &mut state.campaign_messages,
             &mut state.campaign_pending_input,
             in_fmv_for_pad,
             &mut gp,
         );
+        let dir_held = apply_campaign_gamepad_directions(
+            &mut state.campaign_pending_input,
+            &mut state.campaign_gamepad_stick_mask,
+            prog_or_elevator_active,
+            &mut gp,
+        );
         state.frame_gamepad_snapshot = Some(gp);
+        dir_held
     } else {
         state.frame_gamepad_snapshot = None;
-    }
+        0
+    };
 
     // Preserve queued inputs (such as `item_use_id` from Inventory `Use`/`Combine`) while
     // `is_paused` is true during the 0.5s Inventory fade-out so they are not dropped before
@@ -71,8 +83,9 @@ pub(super) fn tick_and_render_3d(
         sh2_core::campaign::CampaignTickInput::default()
     } else {
         let held_dir = state.campaign_pending_input.prog_dir_held;
-        let input = std::mem::take(&mut state.campaign_pending_input);
+        let mut input = std::mem::take(&mut state.campaign_pending_input);
         state.campaign_pending_input.prog_dir_held = held_dir;
+        input.prog_dir_held |= gp_prog_dir_held;
         input
     };
     tick_input.prefer_sh2ee = state

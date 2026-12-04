@@ -177,6 +177,10 @@ pub(crate) struct AppState {
     pub campaign_npcs: crate::rooms::campaign_room::npcs::CampaignNpcAssetCache,
     /// Lazy-loaded GPU asset cache & world-transform driver for `Model_List` stage props (`SH2-200`).
     pub campaign_stage_props: crate::rooms::campaign_room::props::CampaignStagePropCache,
+    /// Lazy-loaded GPU asset cache & per-bone driver for animated `stagemdl.c` props (`SH2-247`).
+    pub campaign_stage_models: crate::rooms::campaign_room::stage_models::CampaignStageModelCache,
+    /// Active dynamic `DrawEnvData` BG fake spotlight from `CampaignEffects` (`SH2-247`).
+    pub campaign_room_fake_spot: Option<sh2_core::lighting::DrawEnvBgSpotlight>,
     /// Lazy-loaded GPU asset cache & world-transform driver for `Item_List` 3D pickups (`SH2-220`).
     pub campaign_pickups: crate::rooms::campaign_room::pickups::CampaignPickupCache,
     pub fog_uniforms: sh2_renderer::fog::FogUniforms,

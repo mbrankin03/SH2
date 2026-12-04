@@ -82,6 +82,8 @@ impl AppState {
             .reload_textures_for_quality(&self.render_ctx, quality);
         self.campaign_stage_props
             .reload_textures_for_quality(&self.render_ctx, quality);
+        self.campaign_stage_models
+            .reload_textures_for_quality(&self.render_ctx, quality);
         self.campaign_pickups
             .reload_textures_for_quality(&self.render_ctx, quality);
         #[cfg(feature = "dev-tools")]

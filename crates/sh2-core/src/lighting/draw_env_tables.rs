@@ -8,7 +8,9 @@
 
 use std::sync::LazyLock;
 
-use super::draw_env::{DrawEnvData, DrawEnvDirectionalLight, DrawEnvPointLight};
+use super::draw_env::{
+    DrawEnvBgSpotlight, DrawEnvData, DrawEnvDirectionalLight, DrawEnvPointLight,
+};
 
 /// Stage table entry binding a 2-letter PS2 stage code to its `SLUS_202.28` `DrawEnvData` slice.
 #[derive(Debug, Clone, Copy)]
@@ -21,8 +23,9 @@ pub struct StageDrawEnvTable {
     pub entries: &'static [DrawEnvData],
 }
 
-/// Byte size of one packed little-endian `DrawEnvData` record in [`DRAW_ENV_TABLES_BIN`].
-const DRAW_ENV_RECORD_BYTES: usize = 356;
+/// Byte size of one packed little-endian `DrawEnvData` record in [`DRAW_ENV_TABLES_BIN`]
+/// (356-byte base record + 64-byte verbatim `SLUS_202.28` BG spotlight block at `+0xb0 + pt * 0x30`).
+const DRAW_ENV_RECORD_BYTES: usize = 420;
 
 /// Total number of `DrawEnvData` records across all 14 stages in `SLUS_202.28`.
 const DRAW_ENV_TOTAL_RECORDS: usize = 97;
@@ -85,13 +88,17 @@ fn read_vec3_le(bytes: &[u8], offset: usize) -> [f32; 3] {
     ]
 }
 
-/// Decodes one 356-byte packed little-endian `DrawEnvData` record.
+/// Decodes one 420-byte packed little-endian `DrawEnvData` record.
 fn decode_draw_env_record(chunk: &[u8; DRAW_ENV_RECORD_BYTES]) -> DrawEnvData {
     let room_no = read_u16_le(chunk, 0);
     let stage_id = read_u16_le(chunk, 2);
     let flags = read_u32_le(chunk, 4);
+    // Packed offset 8 stores `SLUS_202.28` `+0x07` (`point_light_count`);
+    // packed offset 9 stores `SLUS_202.28` `+0x09` (`shadow_darkness`);
+    // packed offset 10 stores `SLUS_202.28` `+0x08` (`bg_spot_mode`: `0x00`/`0x01`/`0xff`).
     let point_light_count = chunk[8];
     let shadow_darkness = chunk[9];
+    let bg_spot_mode = chunk[10];
     let clear_color_rgb = [chunk[10], chunk[11], chunk[12]];
     // bytes 13..16 are reserved zero alignment padding
 
@@ -135,11 +142,49 @@ fn decode_draw_env_record(chunk: &[u8; DRAW_ENV_RECORD_BYTES]) -> DrawEnvData {
     let vertex_ambient = read_vec3_le(chunk, 340);
     let vertex_ambient_w = read_f32_le(chunk, 352);
 
+    // offset 356..420: verbatim 64-byte `SLUS_202.28` BG spotlight (`+0xb0 + point_light_count * 0x30`)
+    // when `(bg_spot_mode == 0x00 && point_light_count == 0)` or `bg_spot_mode == 0x01`.
+    let bg_spotlight = if (bg_spot_mode == 0x00 && point_light_count == 0) || bg_spot_mode == 0x01 {
+        let color = read_vec3_le(chunk, 356);
+        let inner_dist = read_f32_le(chunk, 368);
+        let cos_outer = read_f32_le(chunk, 372);
+        let near_dist = read_f32_le(chunk, 380);
+        let far_dist = read_f32_le(chunk, 384);
+        let position = read_vec3_le(chunk, 388);
+        let raw_dir = read_vec3_le(chunk, 404);
+        // `SetupDrawEnvData` (`0x00251370:326-328`) normalizes direction when `bg_spot_mode == 1`.
+        let len =
+            (raw_dir[0] * raw_dir[0] + raw_dir[1] * raw_dir[1] + raw_dir[2] * raw_dir[2]).sqrt();
+        let direction = if len > 1e-4 {
+            [raw_dir[0] / len, raw_dir[1] / len, raw_dir[2] / len]
+        } else {
+            raw_dir
+        };
+        if far_dist > 1.0
+            && (color[0].abs() > 1e-4 || color[1].abs() > 1e-4 || color[2].abs() > 1e-4)
+        {
+            Some(DrawEnvBgSpotlight {
+                color,
+                inner_dist,
+                cos_outer,
+                near_dist,
+                far_dist,
+                position,
+                direction,
+            })
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+
     DrawEnvData {
         room_no,
         stage_id,
         flags,
         point_light_count,
+        bg_spot_mode,
         shadow_darkness,
         clear_color_rgb,
         directional_lights,
@@ -155,6 +200,7 @@ fn decode_draw_env_record(chunk: &[u8; DRAW_ENV_RECORD_BYTES]) -> DrawEnvData {
         fog_max,
         fog_min,
         point_lights,
+        bg_spotlight,
         ambient,
         ambient_scale,
         base_ambient,
@@ -201,8 +247,8 @@ pub fn stage_draw_env_data(stage_code: &str) -> Option<&'static [DrawEnvData]> {
 mod tests {
     use super::*;
 
-    fn encode_draw_env_record(e: &DrawEnvData) -> [u8; DRAW_ENV_RECORD_BYTES] {
-        let mut out = Vec::with_capacity(DRAW_ENV_RECORD_BYTES);
+    fn encode_draw_env_base_record(e: &DrawEnvData) -> [u8; 356] {
+        let mut out = Vec::with_capacity(356);
         out.extend_from_slice(&e.room_no.to_le_bytes());
         out.extend_from_slice(&e.stage_id.to_le_bytes());
         out.extend_from_slice(&e.flags.to_le_bytes());
@@ -325,16 +371,40 @@ mod tests {
         assert_eq!(th_last.ambient, [0.15, 0.15, 0.15]);
         assert_eq!(th_last.vertex_ambient_w, 127.0);
 
-        // Bit-for-bit FNV-1a-64 checksum across all 97 decoded records matching original Rust table
+        // Bit-for-bit FNV-1a-64 checksum across all 97 decoded base records matching original Rust table
         let mut h: u64 = 0xCBF2_9CE4_8422_2325;
         for table in ALL_STAGE_DRAW_ENV_TABLES.iter() {
             for entry in table.entries {
-                for b in encode_draw_env_record(entry) {
+                for b in encode_draw_env_base_record(entry) {
                     h ^= u64::from(b);
                     h = h.wrapping_mul(0x0000_0100_0000_01B3);
                 }
             }
         }
         assert_eq!(h, 0x9D3C_FB2B_61AA_F679);
+
+        // Room 205 (`AP[3]`, `ap30`, `SLUS_202.28` `0x003641d0 + 3 * 0x1f0`) BG spotlight parity.
+        let ap30 = &stage_draw_env_data("AP").expect("AP")[3];
+        assert_eq!(ap30.room_no, 30);
+        assert_eq!(ap30.point_light_count, 0);
+        assert_eq!(ap30.bg_spot_mode, 0x00);
+        let spot = ap30.bg_spotlight.expect("ap30 BG spotlight");
+        assert_eq!(spot.color, [7.0, 7.0, 7.0]);
+        assert_eq!(spot.inner_dist, 1500.0);
+        assert!((spot.cos_outer - 0.642).abs() < 1e-4);
+        assert_eq!(spot.near_dist, 1500.0);
+        assert_eq!(spot.far_dist, 5000.0);
+        assert_eq!(spot.position, [-20_000.0, -720.0, 20_000.0]);
+        assert!((spot.direction[1] - 0.1788).abs() < 1e-3);
+        assert!((spot.direction[2] - 0.9839).abs() < 1e-3);
+
+        // Permanent BG spotlights in `ru05` (`0xd0005`) and `ru09` (`0xd0009`).
+        let ru = stage_draw_env_data("RU").expect("RU");
+        assert_eq!(ru[0].room_no, 5);
+        assert_eq!(ru[0].bg_spot_mode, 0x00);
+        assert!(ru[0].bg_spotlight.is_some());
+        assert_eq!(ru[1].room_no, 9);
+        assert_eq!(ru[1].bg_spot_mode, 0x00);
+        assert!(ru[1].bg_spotlight.is_some());
     }
 }

@@ -14,6 +14,8 @@ use crate::config::{ActionDifficulty, OutdoorStreamingMode, RiddleDifficulty};
 use crate::event_camera::EventCameraSystem;
 use crate::events::engine::{EventEngine, StageTransitionCommand};
 use crate::events::horror_triggers::StageEventDispatcher;
+use crate::events::stagemdl::StageModelManager;
+use crate::events::stageparts::StagePartsState;
 use crate::events::{is_connected_stage_pair, ClearData, Sh2Rng};
 use crate::scenario::ScenarioKind;
 use crate::simulation::SimulationCore;
@@ -46,6 +48,10 @@ pub struct CampaignOrchestrator {
     pub horror_triggers: StageEventDispatcher,
     /// Unified runtime stage ambient & horror SFX coordinator (`EvSoundCallAfterLoad` / `EvAllTime`).
     pub stage_audio: StageAudioCoordinator,
+    /// Persistent state for dynamic map part switches (`stageparts.c`: traffic lights + story toggles).
+    pub stage_parts: StagePartsState,
+    /// Animated stage-placed `.mdl` prop controller (`stagemdl.c`: Music Box, Cube, Elevator, Coin, Maria S3).
+    pub stage_models: StageModelManager,
     /// Campaign RNG used by `connectRoomInit` hooks (`0x005859a0`, `0x005972d0`, `0x0057a240`).
     pub rng: Sh2Rng,
     /// Cutscene & scripted event camera authority (`EventCameraSystem`).
@@ -125,6 +131,8 @@ impl CampaignOrchestrator {
             event_engine: EventEngine::new(),
             horror_triggers: StageEventDispatcher::new(),
             stage_audio: StageAudioCoordinator::new(),
+            stage_parts: StagePartsState::new(seed),
+            stage_models: StageModelManager::new(),
             rng: Sh2Rng::new(seed),
             event_camera: EventCameraSystem::new(),
             outdoor_streamer: OutdoorTileStreamer::new(streaming_mode),
@@ -169,6 +177,8 @@ impl CampaignOrchestrator {
             event_engine: EventEngine::new(),
             horror_triggers: StageEventDispatcher::new(),
             stage_audio: StageAudioCoordinator::new(),
+            stage_parts: StagePartsState::default(),
+            stage_models: StageModelManager::new(),
             rng: Sh2Rng::new(0x2001_0924),
             event_camera: EventCameraSystem::new(),
             outdoor_streamer: OutdoorTileStreamer::new(streaming_mode),

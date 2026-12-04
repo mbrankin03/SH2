@@ -42,6 +42,7 @@ mod core_suite {
     mod sh2_220_stage5_progression_and_acid_spit_test;
     mod sh2_235_creeper_and_pickup_anim_test;
     mod sh2_245_static_prog_spec;
+    mod sh2_247_stage_runtime_golden_path_test;
     mod sh2_83_combat_cutscene_head_tracking;
     mod sh2_91_fullscreen_images_parity;
     mod stage_horror_triggers_test;

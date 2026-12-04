@@ -172,6 +172,20 @@ pub(crate) fn update_spotlight_uniforms(state: &mut AppState, alpha: f32) {
                     .char_light_pool
                     .set_reflection(7, light_dir, refl_color);
             }
+            // Resolve active `DrawEnvData` BG fake spotlight (`sh2gde_CheckSpot_JmsOrBG`
+            // `0x00175700`, `sh2pc.exe` `0x0059bae0` Room 205 `ap30` glowing dress beam before
+            // flashlight pickup + permanent `ru05`/`ru09` spotlights `0x0047c910`).
+            let active_bg_spot = if state.campaign_orchestrator.is_some() {
+                state.campaign_room_fake_spot
+            } else {
+                sh2_core::campaign::evaluate_room_fake_spot(
+                    state.sim_core.scenario.current_stage,
+                    room_code,
+                    room_num,
+                    has_flashlight,
+                )
+            };
+
             if spot_active {
                 state.char_light_pool.set_spot(
                     8,
@@ -183,6 +197,16 @@ pub(crate) fn update_spotlight_uniforms(state: &mut AppState, alpha: f32) {
                         sh2_renderer::light::PS2_DEFAULT_FLASHLIGHT_NEAR_MM,
                         sh2_renderer::light::PS2_DEFAULT_FLASHLIGHT_FAR_MM,
                     ),
+                );
+            } else if let Some(bg) = active_bg_spot {
+                state.char_light_pool.set_spot(
+                    8,
+                    glam::Vec3::from_array(bg.position),
+                    glam::Vec3::from_array(bg.direction),
+                    glam::Vec3::from_array(bg.color)
+                        * sh2_core::lighting::PS2_FLASHLIGHT_COLOR_SCALE,
+                    bg.cos_outer.clamp(0.45, 0.96),
+                    (bg.near_dist, bg.far_dist),
                 );
             }
             let cam_eye = state.sim_core.active_camera_eye(alpha);
@@ -374,6 +398,47 @@ pub(crate) fn update_spotlight_uniforms(state: &mut AppState, alpha: f32) {
                 u.set_parallel_lights(&aux_parallels);
                 u.set_demo_point_lights(&extra_points);
                 u.set_gun_and_dark_trim(gun_light, dark_trim, false);
+                u.set_reflection(
+                    refl_dir.to_array(),
+                    state.char_light_pool.reflection_brightness(),
+                    state.char_light_pool.reflection_color().to_array(),
+                    env_alpha_u8,
+                );
+                u
+            } else if let Some(bg) = active_bg_spot {
+                // Dark room, James's Flashlight OFF, BG fake spotlight ON (`sh2gde_CheckSpot_JmsOrBG`
+                // `0x00175700`, `sh2pc.exe` `0x0059bae0` Room 205 `ap30` glowing dress beam at
+                // `[-20000, -720, 20000]` mm + permanent `ru05`/`ru09` spotlights `0x0047c910`).
+                let scale = sh2_core::lighting::PS2_FLASHLIGHT_COLOR_SCALE;
+                let bg_outer = bg.cos_outer.clamp(0.45, 0.96);
+                let bg_inner = (bg_outer + 0.12).min(0.98);
+                let mut u = SpotlightUniforms {
+                    position: [bg.position[0], bg.position[1], bg.position[2], 1.0],
+                    direction_inner: [bg.direction[0], bg.direction[1], bg.direction[2], bg_inner],
+                    color_outer: [
+                        bg.color[0] * scale,
+                        bg.color[1] * scale,
+                        bg.color[2] * scale,
+                        bg_outer,
+                    ],
+                    ambient_tint: [
+                        ambient_tint[0],
+                        ambient_tint[1],
+                        ambient_tint[2],
+                        modulated_ambient,
+                    ],
+                    fill_and_range: [
+                        darkness.camera_fill_k,
+                        bg.far_dist,
+                        darkness.flash_level,
+                        0.0,
+                    ],
+                    ..Default::default()
+                };
+                u.set_parallel_lights(&aux_parallels);
+                u.set_demo_point_lights(&extra_points);
+                u.set_ps2_falloff(bg.near_dist, bg.far_dist, false);
+                u.set_gun_and_dark_trim(gun_light, dark_trim, true);
                 u.set_reflection(
                     refl_dir.to_array(),
                     state.char_light_pool.reflection_brightness(),

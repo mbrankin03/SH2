@@ -14,6 +14,7 @@ pub(crate) mod pickups;
 pub(crate) mod props;
 #[cfg(test)]
 mod props_visual_tests;
+pub(crate) mod stage_models;
 #[cfg(test)]
 mod tests;
 mod tick;
@@ -236,6 +237,8 @@ impl CampaignRoomController {
         state.campaign_messages.reset();
         state.campaign_npcs.clear();
         state.campaign_stage_props.clear();
+        state.campaign_stage_models.clear();
+        state.campaign_room_fake_spot = None;
         state.campaign_pickups.clear();
 
         // Initialize or restore live combat/animation/UI state so loading a save or starting a new

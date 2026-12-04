@@ -12,6 +12,7 @@ pub mod boat_state;
 pub(crate) mod connect;
 pub mod cutscene_handoff;
 pub(crate) mod gameplay;
+pub mod golden_path;
 pub mod indoor_rooms;
 pub mod io;
 pub mod npc_spawns;
@@ -26,6 +27,7 @@ pub mod stage_entry;
 pub mod stage_hooks;
 pub mod stage_loader;
 pub mod stage_props;
+pub mod stage_runtime;
 pub mod state;
 
 pub use boat_state::{
@@ -40,6 +42,10 @@ pub use cutscene_handoff::{
     apply_post_cutscene_handoff, build_fmv_trigger_from_chain, end_bik_audio_track_for_demo_no,
     ending_stage_for_demo_no, evaluate_auto_stage_demo, pre_demo_fmv_for_demo_no, AutoDemoRule,
     DramaDemoTrigger, FmvTrigger, PreDemoFmvRule, AUTO_STAGE_DEMO_RULES, PRE_DEMO_FMV_RULES,
+};
+pub use golden_path::{
+    GoldenPathAction, GoldenPathAssertion, GoldenPathError, GoldenPathReport, GoldenPathRunner,
+    GOLDEN_PATH_DT_60HZ,
 };
 pub use indoor_rooms::resolve_indoor_room_id;
 pub use io::{
@@ -75,6 +81,9 @@ pub use stage_loader::{
 pub use stage_props::{
     evaluate_stage_model_props, evaluate_stage_model_props_into, model_list_entry_visible,
     stage_prop_mdl_rel_path, CampaignStagePropSpawn,
+};
+pub use stage_runtime::{
+    apply_collision_wall_commands, evaluate_room_fake_spot, tick_stage_runtime,
 };
 pub use state::{
     CampaignPhase, ConnectStep, FadeDirection, FmvExitState, OverlayMenuKind, RoomLoadTarget,

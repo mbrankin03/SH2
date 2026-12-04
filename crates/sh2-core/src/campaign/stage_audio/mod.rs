@@ -195,8 +195,8 @@ impl StageAudioCoordinator {
                     flags: SE_FLAG_NO_DISTANCE_MANAGED_2D,
                 });
             }
-            // Stage 39 (`stg_hotel_1f_f.c` `0x0057d8e0`): Room `0xa7` & `0xa9` ambient `0x44c6`.
-            39 => {
+            // Stage 40 (`stg_hotel_1f_f.c` `0x0057d8e0`, `Hotel1fNormal`): Room `0xa7` & `0xa9` ambient `0x44c6`.
+            40 => {
                 if room_id == 0xa7 {
                     effects.stage_positional_sounds.push(StagePositionalSound {
                         se_id: SE_HOTEL_1F_AMBIENT,
@@ -222,12 +222,11 @@ impl StageAudioCoordinator {
         }
     }
 
-    /// Evaluates per-frame `EvAllTimeFunc` ambient & horror SFX for the active stage and room.
-    ///
-    /// Automatically initializes the stage via [`Self::on_stage_or_room_enter`] if `(stage_id,
-    /// room_id)` changed (e.g. direct test-room / stage-select entry into Stage 4 `ca11`).
+    /// Evaluates per-frame `EvAllTimeFunc` ambient & horror SFX for the active stage and room,
+    /// returning the full [`StageAllTimeOutcome`] (camera override, dynamic collision commands,
+    /// and `.map` model state overrides) so none of `StageEventDispatcher`'s outputs are dropped.
     #[allow(clippy::too_many_arguments)]
-    pub fn tick_all_time(
+    pub fn tick_all_time_full(
         &mut self,
         stage_id: u16,
         room_id: u16,
@@ -241,14 +240,14 @@ impl StageAudioCoordinator {
         horror_triggers: &mut StageEventDispatcher,
         rng: &mut Sh2Rng,
         effects: &mut CampaignEffects,
-    ) -> Option<crate::events::CameraOverrideCommand> {
-        let mut camera_override = None;
+    ) -> StageAllTimeOutcome {
+        let mut outcome = StageAllTimeOutcome::default();
         if self.active_stage_id != Some(stage_id) || self.active_room_id != Some(room_id) {
             self.on_stage_or_room_enter(stage_id, room_id, flags, horror_triggers, rng, effects);
         }
 
         if dt <= 0.0 {
-            return None;
+            return outcome;
         }
 
         match stage_id {
@@ -315,15 +314,62 @@ impl StageAudioCoordinator {
                     };
                     let out = horror_triggers.on_all_time(&ctx, flags, rng);
                     emit_spatial_sound_commands(&out.sounds, effects);
-                    if out.camera_override.is_some() {
-                        camera_override = out.camera_override;
-                    }
+                    outcome.camera_override = out.camera_override;
+                    outcome.collision_commands = out.collision_commands;
+                    outcome.model_states = out.model_states;
                 }
             }
             _ => {}
         }
-        camera_override
+        outcome
     }
+
+    /// Evaluates per-frame `EvAllTimeFunc` ambient & horror SFX for the active stage and room.
+    ///
+    /// Convenience wrapper over [`Self::tick_all_time_full`] returning only `camera_override`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn tick_all_time(
+        &mut self,
+        stage_id: u16,
+        room_id: u16,
+        player_pos: [f32; 3],
+        player_yaw: f32,
+        player_speed: f32,
+        dt: f32,
+        demo_active: bool,
+        active_sounds: &[u32],
+        flags: &mut EventFlags,
+        horror_triggers: &mut StageEventDispatcher,
+        rng: &mut Sh2Rng,
+        effects: &mut CampaignEffects,
+    ) -> Option<crate::events::CameraOverrideCommand> {
+        self.tick_all_time_full(
+            stage_id,
+            room_id,
+            player_pos,
+            player_yaw,
+            player_speed,
+            dt,
+            demo_active,
+            active_sounds,
+            flags,
+            horror_triggers,
+            rng,
+            effects,
+        )
+        .camera_override
+    }
+}
+
+/// Non-audio per-frame side-effect commands returned by [`StageAudioCoordinator::tick_all_time_full`].
+#[derive(Debug, Clone, Default)]
+pub struct StageAllTimeOutcome {
+    /// Optional scripted camera lock/release (`Event_CamSet` / `vcReleaseLockCam`).
+    pub camera_override: Option<crate::events::CameraOverrideCommand>,
+    /// Dynamic collision wall/floor activation commands (`clChangeActWall` / `clChangeActFloor`).
+    pub collision_commands: Vec<crate::events::horror_triggers::CollisionWallCommand>,
+    /// Stage `.map` model state overrides (`EvDispControlModelEntry` `0x004a2f10`).
+    pub model_states: Vec<crate::events::horror_triggers::ModelStateCommand>,
 }
 
 /// Translates [`SpatialSoundCommand`]s from [`StageEventDispatcher`] into [`CampaignEffects`].

@@ -310,6 +310,9 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
         campaign_messages: Default::default(),
         campaign_npcs: crate::rooms::campaign_room::npcs::CampaignNpcAssetCache::new(),
         campaign_stage_props: crate::rooms::campaign_room::props::CampaignStagePropCache::new(),
+        campaign_stage_models:
+            crate::rooms::campaign_room::stage_models::CampaignStageModelCache::new(),
+        campaign_room_fake_spot: None,
         campaign_pickups: crate::rooms::campaign_room::pickups::CampaignPickupCache::new(),
         fog_uniforms,
         fog_particles: sh2_core::fog::FogParticleVolume::new(

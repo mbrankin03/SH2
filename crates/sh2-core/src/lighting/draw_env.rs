@@ -48,6 +48,33 @@ impl DrawEnvPointLight {
     }
 }
 
+/// Background / fake spotlight embedded in `DrawEnvData` (`+0xb0..+0xef`, 64 bytes) when
+/// `bg_spot_mode` (`+0x08`) != `0xff` (`SLUS_202.28` `sh2gde_CheckSpot_JmsOrBG` `0x00175700`,
+/// `sh2gde_Get_BGSpotPos` `0x00175750` `+0xd0`, `sh2gde_Get_BGSpotDir` `0x00175780` `+0xe0`,
+/// `SetupDrawEnvData` `0x00251370:324-330`, `AP_DrawEnvData[3]` `0x003641d0 + 3 * 0x1f0`).
+///
+/// Used for Wood Side Room 205 (`ap30`) glowing flashlight on Mary's dress (`[-20000, -720, 20000]`),
+/// toggled off once Flashlight (`item 18`) is acquired (`sh2pc.exe` `0x0059bae0` / `0x0047c8f0` /
+/// `0x0047c910`), as well as permanent BG spotlights in Lakeview Hotel `ru05` (`0xd0005`) and `ru09`
+/// (`0xd0009`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DrawEnvBgSpotlight {
+    /// Linear RGB spotlight color (`+0xb0..+0xbb`, e.g. `[7.0, 7.0, 7.0]` in `ap30`).
+    pub color: [f32; 3],
+    /// Inner cone / intensity parameter (`+0xbc`, e.g. `1500.0` in `ap30`).
+    pub inner_dist: f32,
+    /// Outer cone cosine (`+0xc0`, e.g. `0.642` in `ap30`).
+    pub cos_outer: f32,
+    /// Near attenuation distance in PS2 mm (`+0xc8`, e.g. `1500.0` in `ap30`).
+    pub near_dist: f32,
+    /// Far attenuation cutoff distance in PS2 mm (`+0xcc`, e.g. `5000.0` in `ap30`).
+    pub far_dist: f32,
+    /// World-space spotlight origin in PS2 mm (`+0xd0..+0xdb`, `sh2gde_Get_BGSpotPos`).
+    pub position: [f32; 3],
+    /// Normalized world-space spotlight direction (`+0xe0..+0xeb`, `sh2gde_Get_BGSpotDir`).
+    pub direction: [f32; 3],
+}
+
 /// Authentic PS2 `DrawEnvData` (`0x1f0` = 496 bytes in `SLUS_202.28` `GFW/sh2_DrawEnvData.c`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DrawEnvData {
@@ -59,10 +86,14 @@ pub struct DrawEnvData {
     pub flags: u32,
     /// Number of populated room point lights in [`Self::point_lights`] (`+0x07`, `0..=5`).
     pub point_light_count: u8,
+    /// Background / fake spotlight mode byte (`+0x08`, `sh2gde_CheckSpot_JmsOrBG` `0x00175700`,
+    /// `sh2gde_SetSpot_JmsOrBG` `0x00175eb0`): `0x00` = BG spotlight slot 0 active (e.g. `ap30`,
+    /// `ru05`, `ru09`), `0x01` = directional BG spotlight, `0xff` = disabled / James flashlight.
+    pub bg_spot_mode: u8,
     /// Room shadow darkness byte (`+0x09`; `0` triggers floor drop-shadow flattening instead of
     /// spotlight stencil shadow volumes, `sh2pc.exe` `0x5a7c90`).
     pub shadow_darkness: u8,
-    /// Framebuffer clear color RGB (`+0x08..+0x0b`).
+    /// Framebuffer clear color RGB (`+0x08..+0x0b` legacy packed slice).
     pub clear_color_rgb: [u8; 3],
     /// 3 directional lights (`+0x10..+0x6f`).
     pub directional_lights: [DrawEnvDirectionalLight; 3],
@@ -92,6 +123,8 @@ pub struct DrawEnvData {
     pub fog_min: f32,
     /// Up to 5 room-local point/fake lights (`+0xb0, +0xe0, +0x110, +0x140, +0x170`, stride `0x30` = 48 bytes).
     pub point_lights: [DrawEnvPointLight; 5],
+    /// Optional 64-byte BG spotlight (`+0xb0 + point_light_count * 0x30`) when `bg_spot_mode != 0xff`.
+    pub bg_spotlight: Option<DrawEnvBgSpotlight>,
     /// Room ambient color RGB (`+0x1b0..+0x1bb`, e.g. `0.9` in OB, `0.65` in ER, `0.15` in AP).
     pub ambient: [f32; 3],
     /// Ambient scale / fog parameter (`+0x1bc`).

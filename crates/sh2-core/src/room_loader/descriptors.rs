@@ -36,30 +36,30 @@ pub const fn stage_room_descriptor(stage_id: u16) -> Option<StageRoomDescriptor>
             "hp01",
             "bg/hp/hp01.cam",
         ),
-        // Stage 2: `stg_toilet` (`sh2pc 0x008ee400`, `glb_crd = 5` `er`).
+        // Stage 2: `stg_toilet` (`sh2pc 0x008e7e80`, `glb_crd = 5` `er`).
         2 => desc(2, "Opening Restroom", "er01", "bg/er/er01.cam"),
-        // Stage 3: `stg_ovservation` (`sh2pc 0x008ee0c8`, `glb_crd = 6` `ob`).
+        // Stage 3: `stg_ovservation` (`sh2pc 0x008e7a48`, `glb_crd = 6` `ob`).
         3 => desc(3, "Observation Deck", "ob01", "bg/ob/ob01.cam"),
-        // Stage 4: `stg_forest` (`sh2pc 0x008e7588`, `glb_crd = 1` `ca`, outdoor).
+        // Stage 4: `stg_forest` (`sh2pc 0x008e7538`, `glb_crd = 1` `ca`, outdoor).
         4 => desc(4, "Forest Trail & Graveyard", "ca11", "bg/ca/ca11.cam"),
-        // Stage 5: `stg_town_east` (`sh2pc 0x008e6e28`, `glb_crd = 2` `cb`, outdoor).
+        // Stage 5: `stg_town_east` (`sh2pc 0x008e6ae0`, `glb_crd = 2` `cb`, outdoor).
         5 => desc(5, "Silent Hill Town East", "cb54", "bg/cb/cb54.cam"),
-        // Stage 6: `stg_apart_e1f` (`sh2pc 0x008e5d58`, `glb_crd = 9` `ap`, lobby entry `ap06`).
+        // Stage 6: `stg_apart_e1f` (`sh2pc 0x008e3900`, `glb_crd = 9` `ap`, lobby entry `ap06`).
         6 => desc(6, "Wood Side Apartments 1F", "ap06", "bg/ap/ap06.cam"),
-        // Stage 7: `stg_apart_e2f` (`sh2pc 0x008e48c8`, `glb_crd = 9` `ap`).
+        // Stage 7: `stg_apart_e2f` (`sh2pc 0x008e2d88`, `glb_crd = 9` `ap`).
         7 => desc(7, "Wood Side Apartments 2F", "ap34", "bg/ap/ap34.cam"),
-        // Stage 8: `stg_apart_e3fw` (`sh2pc 0x008e2db0`, `glb_crd = 9` `ap`).
+        // Stage 8: `stg_apart_e3fw` (`sh2pc 0x008e14d8`, `glb_crd = 9` `ap`).
         8 => desc(
             8,
             "Wood Side Apartments 3F West",
             "ap104",
             "bg/ap/ap104.cam",
         ),
-        // Stage 9: `stg_apart_e3fe` (`sh2pc 0x008e2380`, `glb_crd = 9` `ap`).
+        // Stage 9: `stg_apart_e3fe` (`sh2pc 0x008e0df0`, `glb_crd = 9` `ap`).
         9 => desc(9, "Wood Side Apartments 3F East", "ap18", "bg/ap/ap18.cam"),
-        // Stage 10: `stg_apart_w1f` (`sh2pc 0x008e1640`, `glb_crd = 9` `ap`).
+        // Stage 10: `stg_apart_w1f` (`sh2pc 0x008e0428`, `glb_crd = 9` `ap`).
         10 => desc(10, "Blue Creek Apartments 1F", "ap84", "bg/ap/ap84.cam"),
-        // Stage 11: `stg_apart_w2f` (`sh2pc 0x008e01a0`, `glb_crd = 9` `ap`, entry `ap96`).
+        // Stage 11: `stg_apart_w2f` (`sh2pc 0x008dfa38`, `glb_crd = 9` `ap`, entry `ap96`).
         11 => desc(11, "Blue Creek Apartments 2F", "ap96", "bg/ap/ap96.cam"),
         // Stage 12: `stg_apart_stair` (`sh2pc 0x008df238`, `glb_crd = 9` `ap`, shared Wood Side `ap22` + Blue Creek `ap108`).
         12 => desc(
@@ -75,26 +75,26 @@ pub const fn stage_room_descriptor(stage_id: u16) -> Option<StageRoomDescriptor>
             "cb46",
             "bg/cb/cb46.cam",
         ),
-        // Stage 14: `stg_town_west` (`sh2pc 0x008de538`, `glb_crd = 3` `cc`, outdoor).
+        // Stage 14: `stg_town_west` (`sh2pc 0x008ddc20`, `glb_crd = 3` `cc`, outdoor).
         14 => desc(
             14,
             "Silent Hill Town West & Rosewater Park",
             "cc11",
             "bg/cc/cc11.cam",
         ),
-        // Stage 15: `stg_bowling` (`sh2pc 0x008da970`, `glb_crd = 7` `bw`).
+        // Stage 15: `stg_bowling` (`sh2pc 0x008dabb8`, `glb_crd = 7` `bw`).
         15 => desc(15, "Pete's Bowl-O-Rama", "bw01", "bg/bw/bw01.cam"),
         // Stage 16: `stg_to_heaven` (`sh2pc 0x008da6b0`, `glb_crd = 3` `cc`, outdoor).
         16 => desc(16, "Heaven's Night Alley", "cc50", "bg/cc/cc50.cam"),
-        // Stage 17: `stg_heaven_night` (`sh2pc 0x008da410`, `glb_crd = 8` `th`, entry `th01`).
+        // Stage 17: `stg_heaven_night` (`sh2pc 0x008da568`, `glb_crd = 8` `th`, entry `th01`).
         17 => desc(17, "Heaven's Night Interior", "th01", "bg/th/th01.cam"),
-        // Stage 18: `stg_hospital_1f_f` (`sh2pc 0x008d9e70`, `glb_crd = 10` `hp`).
+        // Stage 18: `stg_hospital_1f_f` (`sh2pc 0x008da078`, `glb_crd = 10` `hp`).
         18 => desc(18, "Brookhaven Hospital 1F", "hp01", "bg/hp/hp01.cam"),
-        // Stage 19: `stg_hospital_2f_f` (`sh2pc 0x008d8c28`, `glb_crd = 10` `hp`, entry `hp73`).
+        // Stage 19: `stg_hospital_2f_f` (`sh2pc 0x008d94b0`, `glb_crd = 10` `hp`, entry `hp73`).
         19 => desc(19, "Brookhaven Hospital 2F", "hp73", "bg/hp/hp73.cam"),
-        // Stage 20: `stg_hospital_3f_f` (`sh2pc 0x008d7d60`, `glb_crd = 10` `hp`, entry `hp105`).
+        // Stage 20: `stg_hospital_3f_f` (`sh2pc 0x008d85b8`, `glb_crd = 10` `hp`, entry `hp105`).
         20 => desc(20, "Brookhaven Hospital 3F", "hp105", "bg/hp/hp105.cam"),
-        // Stage 21: `stg_hospital_rf_f` (`sh2pc 0x008d73d8`, `glb_crd = 10` `hp`, entry `hp21`).
+        // Stage 21: `stg_hospital_rf_f` (`sh2pc 0x008d7b00`, `glb_crd = 10` `hp`, entry `hp21`).
         21 => desc(
             21,
             "Brookhaven Hospital Roof & Stairwell",

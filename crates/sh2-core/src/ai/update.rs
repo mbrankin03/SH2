@@ -428,4 +428,20 @@ impl AiSubsystem {
         // 3. Update Pocket Radio proximity static (`RadioNoise` `0x001ab300` & `enSetRadioVolume` `0x00143890`)
         self.step_radio_only(radio_enabled, player_pos, dt);
     }
+
+    /// Applies an event-script enemy wake / substate signal (`sh2pc.exe` `FUN_004a8be0(kind, arg)`).
+    ///
+    /// - `kind == 4` (`0x004a8cc9`, Stage 27 `stg_hospital_pass` `#2..=#5`): writes chase speed
+    ///   tier `arg` (`0..=3`) to `PyramidHeadController::sub_state` on every active Pyramid Head.
+    pub fn apply_enemy_wake_kind(&mut self, (kind, arg): (u8, u8)) {
+        if kind == 4 {
+            for enemy in &mut self.enemies {
+                match &mut enemy.controller {
+                    ActiveEnemy::PyramidHead(ph) => ph.sub_state = arg,
+                    ActiveEnemy::TwinPyramidHead(oni) => oni.sub_state = arg,
+                    _ => {}
+                }
+            }
+        }
+    }
 }

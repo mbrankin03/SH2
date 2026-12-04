@@ -116,6 +116,8 @@ pub struct StageProgramRunner {
     /// Enemy wake command `(kind, arg)` emitted by `FUN_004a8be0(kind, arg)` (e.g. `(2, 1)` waking
     /// the dormant Room 205 Mannequin in Stage 7 #14 `0x0059b2f0`).
     pending_enemy_wake_kind: Option<(u8, u8)>,
+    /// Stage 21 `#3` (`EvProgTriheadOnRoof` `0x0058cad0`): pending roof push HP drop.
+    pending_apply_roof_ph_push: bool,
 }
 
 impl StageProgramRunner {
@@ -145,6 +147,7 @@ impl StageProgramRunner {
         self.pending_player_pickup_anim = None;
         self.pending_deleted_item_model = None;
         self.pending_enemy_wake_kind = None;
+        self.pending_apply_roof_ph_push = false;
     }
 
     /// Aborts any running stage program and hides any active cutaway still.
@@ -165,6 +168,7 @@ impl StageProgramRunner {
         self.pending_player_pickup_anim = None;
         self.pending_deleted_item_model = None;
         self.pending_enemy_wake_kind = None;
+        self.pending_apply_roof_ph_push = false;
         overlay.set_picture(None, flags);
     }
 
@@ -296,6 +300,11 @@ impl StageProgramRunner {
     /// Consumes and returns any enemy wake command `(kind, arg)` (`FUN_004a8be0`).
     pub fn take_enemy_wake_kind(&mut self) -> Option<(u8, u8)> {
         self.pending_enemy_wake_kind.take()
+    }
+
+    /// Consumes and returns whether Stage 21 `#3` (`EvProgTriheadOnRoof`) requested the roof push HP drop.
+    pub fn take_apply_roof_ph_push(&mut self) -> bool {
+        std::mem::take(&mut self.pending_apply_roof_ph_push)
     }
 
     /// Returns scripted event-actor spawns emitted during the last `tick` (`CharaWorkCreate`
@@ -460,6 +469,9 @@ impl StageProgramRunner {
         }
         if let Some(wake) = out.enemy_wake_kind {
             self.pending_enemy_wake_kind = Some(wake);
+        }
+        if out.apply_roof_ph_push {
+            self.pending_apply_roof_ph_push = true;
         }
 
         if out.finished {

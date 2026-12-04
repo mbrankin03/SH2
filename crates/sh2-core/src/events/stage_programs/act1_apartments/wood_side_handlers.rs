@@ -80,16 +80,21 @@ pub(super) fn tick_wood_side_bespoke(
             out.finished = true;
             true
         }
-        // Stage 7 #5 (`0x0059c2e0`): Room 208 use Clock Key (`item 28`, `SE 0x3e82`/`0x3e83`) + open clock face.
+        // Stage 7 #5 (`0x0059c2e0`): Room 208 use Clock Key (`item 28`) + open clock face.
+        // - `0x0059c32a`: tests `flag(81)` (`0x1f7a9e8 & 0x20000`, `FLAG_APART_CLOCK_SOLVED`);
+        //   when unset, plays `SE 0x3e82` (`0x0059c37f`) and runs `EvSubItemUse0(0x1c = 28, msg 22, SE 0x3e81)`
+        //   (`0x0059c3ae..0x0059c3b7`) before opening the clock hands cutaway (`apt_clock_open`).
         (7, 5) => {
             match p.step {
                 0 => {
                     p.locked = true;
                     flags.set(77, true);
-                    if !flags.get(71) && inventory.has_item(ACT1_ITEM_CLOCK_KEY) {
-                        inventory.item_lose(ACT1_ITEM_CLOCK_KEY);
-                        flags.set(71, true);
+                    if !flags.get(FLAG_APART_CLOCK_SOLVED) {
                         out.sound_effects.push(0x3e82);
+                        if inventory.has_item(ACT1_ITEM_CLOCK_KEY) {
+                            inventory.item_lose(ACT1_ITEM_CLOCK_KEY);
+                            out.sound_effects.push(0x3e81);
+                        }
                     } else {
                         out.sound_effects.push(0x3e83);
                     }

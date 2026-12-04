@@ -261,7 +261,6 @@ pub const WOOD_SIDE_SPECS: &[StaticProgSpec] = &[
         prog_no: 3,
         va: 0x005992d0,
         msg_id: Some(2),
-        flags_set: &[1656],
         locks_player: true,
         item_get: Some(StaticItemGetSpec {
             item_id: 30,

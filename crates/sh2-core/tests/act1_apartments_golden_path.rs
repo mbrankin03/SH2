@@ -22,16 +22,15 @@ use sh2_core::cutscene::find_drama_demo_by_no;
 use sh2_core::events::horror_triggers::{StageEventDispatcher, StageHookContext};
 use sh2_core::events::stage_programs::find_static_prog_spec;
 use sh2_core::events::stages_act1::{
-    act1_eval_alltime_and_room, act1_interact_toilet_wallet, act1_rotate_safe_dial,
-    Act1SafeDialDirection, Act1StageId, Act1VanillaFixesConfig, ACT1_FLAG_BUTTERFLY_HOLE_TAKEN,
-    ACT1_FLAG_CANNED_JUICE_DROPPED, ACT1_FLAG_COIN_DESK_SOLVED, ACT1_FLAG_OLD_MAN_COIN_SUB,
-    ACT1_FLAG_OLD_MAN_COIN_TAKEN, ACT1_FLAG_SAFE_UNLOCKED, ACT1_FLAG_WALLET_PULLED_FROM_TOILET,
-    ACT1_ITEM_CANNED_JUICE, ACT1_ITEM_CLOCK_KEY, ACT1_ITEM_COIN_OLD_MAN, ACT1_ITEM_COIN_PRISONER,
-    ACT1_ITEM_COIN_SNAKE, ACT1_ITEM_COURTYARD_KEY, ACT1_ITEM_FIRE_ESCAPE_KEY,
-    ACT1_ITEM_LYNE_HOUSE_KEY,
+    act1_eval_alltime_and_room, act1_read_safe_dial_pos, Act1StageId, Act1VanillaFixesConfig,
+    ACT1_FLAG_BUTTERFLY_HOLE_TAKEN, ACT1_FLAG_CANNED_JUICE_DROPPED, ACT1_FLAG_COIN_DESK_SOLVED,
+    ACT1_FLAG_OLD_MAN_COIN_SUB, ACT1_FLAG_OLD_MAN_COIN_TAKEN, ACT1_FLAG_SAFE_UNLOCKED,
+    ACT1_FLAG_WALLET_PULLED_FROM_TOILET, ACT1_ITEM_CANNED_JUICE, ACT1_ITEM_CLOCK_KEY,
+    ACT1_ITEM_COIN_OLD_MAN, ACT1_ITEM_COIN_PRISONER, ACT1_ITEM_COIN_SNAKE, ACT1_ITEM_COURTYARD_KEY,
+    ACT1_ITEM_FIRE_ESCAPE_KEY, ACT1_ITEM_LYNE_HOUSE_KEY,
 };
 use sh2_core::events::{
-    EventFlags, PuzzleState, StageId, StageProgramRunner, PROG_KEY_A, PROG_KEY_DOWN,
+    EventFlags, PuzzleState, StageId, StageProgramRunner, PROG_KEY_A, PROG_KEY_DOWN, PROG_KEY_LEFT,
     PROG_KEY_RIGHT, PZ_CLOCK, PZ_SAFE_CODE, PZ_SAFE_PROG,
 };
 use sh2_core::input::GamepadInputState;
@@ -349,34 +348,41 @@ fn act1_apartments_golden_path_all_four_riddle_difficulties() {
         h.run(10, 6, &[PROG_KEY_A, PROG_KEY_A]);
         assert!(h.inv.has_item(ACT1_ITEM_LYNE_HOUSE_KEY));
 
-        // 11. Stage 11 Blue Creek 2F: Room 203 Toilet Wallet & Safe Dial (`0x00596fd0`).
-        let wallet = act1_interact_toilet_wallet(true, riddle, &h.puzzle, &mut h.flags);
-        assert!(wallet.wallet_retrieved && wallet.memo_text.is_some());
+        // 11. Stage 11 Blue Creek 2F: Room 203 Toilet Wallet (`#5` -> `demo 17`) & Safe Dial (`#7` `0x00597930`).
+        h.run(11, 5, &[0, PROG_KEY_A, PROG_KEY_A]);
         assert!(h.flags.get(ACT1_FLAG_WALLET_PULLED_FROM_TOILET));
+        assert_eq!(h.prog.take_requested_demo(), Some(17));
         let code = [
             h.puzzle.raw()[PZ_SAFE_CODE],
             h.puzzle.raw()[PZ_SAFE_CODE + 1],
             h.puzzle.raw()[PZ_SAFE_CODE + 2],
             h.puzzle.raw()[PZ_SAFE_CODE + 3],
         ];
-        for (idx, dir) in [
-            Act1SafeDialDirection::Right,
-            Act1SafeDialDirection::Right,
-            Act1SafeDialDirection::Left,
-            Act1SafeDialDirection::Right,
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            for _ in 0..25 {
-                if act1_rotate_safe_dial(dir, &mut h.puzzle, &mut h.flags).dial_pos == code[idx] {
-                    break;
-                }
-            }
+        // Build exact dial rotation input sequence for `(11, 7)` (`tick_safe_dial`):
+        // Right -> code[0], Right -> code[1], Left -> code[2], Right -> code[3], then Confirm (A).
+        let mut safe_inputs = vec![0]; // step 0 -> 1
+        let mut cur = act1_read_safe_dial_pos(&h.flags);
+        for (idx, is_right) in [true, true, false, true].into_iter().enumerate() {
+            let target = code[idx];
+            let steps = if is_right {
+                (cur + 20 - target) % 20
+            } else {
+                (target + 20 - cur) % 20
+            };
+            let steps = if steps == 0 { 20 } else { steps };
+            let key = if is_right {
+                PROG_KEY_RIGHT
+            } else {
+                PROG_KEY_LEFT
+            };
+            safe_inputs.extend(std::iter::repeat_n(key, usize::from(steps)));
+            cur = target;
         }
+        safe_inputs.push(PROG_KEY_A);
+        h.run(11, 7, &safe_inputs);
         assert!(h.flags.get(ACT1_FLAG_SAFE_UNLOCKED));
 
-        // 12. Stage 12 Blue Creek Stairwell PH Boss (`#5` -> `demo 19` + spawns, `#7` retreat).
+        // 12. Stage 12 Blue Creek Stairwell PH Boss (`#5` -> `demo 19` + spawns, `#7` retreat -> `flags 147, 148`).
         h.run(12, 5, &[]);
         assert_eq!(h.prog.take_requested_demo(), Some(19));
         let spawns = h.prog.scripted_enemy_spawns();
@@ -385,17 +391,48 @@ fn act1_apartments_golden_path_all_four_riddle_difficulties() {
         assert_eq!((spawns[1].kind, spawns[1].sub_type), (0x0200, 13));
 
         h.run(12, 7, &[]);
-        assert!(h.flags.get(148) && h.flags.get(149));
+        assert!(h.flags.get(147) && h.flags.get(148));
+        assert!(
+            !h.flags.get(149),
+            "flag(149) is set by Room 0x21 all-time hook, not S12 #7"
+        );
         assert_eq!(h.prog.scripted_enemy_despawns().len(), 1);
+        // Verify Room 0x21 all-time hook (`0x005964d7..0x005964f4`) raises `flag(149)` on `flag(148)`.
+        let mut disp = StageEventDispatcher::default();
+        let mut rng = Sh2Rng::new(1);
+        let ctx_stair = StageHookContext {
+            stage: StageId::ApartStair,
+            room_id: 0x21,
+            dt: 1.0 / 60.0,
+            player_pos: [0.0; 3],
+            player_rot_y: 0.0,
+            active_sounds: [0; 4],
+        };
+        let _ = disp.on_all_time(&ctx_stair, &mut h.flags, &mut rng);
+        assert!(h.flags.get(149));
 
-        // 13. Transition to Stage 14 (Town West) via `GoldenPathRunner` with zero softlocks.
+        // 13. Verify Act 1A `woodside-1f` savepack checkpoint (`ap22`, Stage 12) + transition to Stage 14 (Town West).
+        let mut gp_ws1f = GoldenPathRunner::from_checkpoint(
+            resolver.clone(),
+            12,
+            Some("ap22".to_string()),
+            [-100_000.0, 0.0, -59_000.0],
+            0.0,
+            &[],
+            &[],
+        );
+        gp_ws1f
+            .drive_connect(60)
+            .expect("Act 1A woodside-1f savepack checkpoint (ap22) must connect cleanly");
+        assert_eq!(gp_ws1f.sim.scenario.current_stage, 12);
+
         let mut gp_west = GoldenPathRunner::from_checkpoint(
             resolver.clone(),
             14,
             None,
             [0.0, 0.0, 0.0],
             0.0,
-            &[25, 26, 68, 95, 96, 142, 148, 149],
+            &[25, 26, 68, 95, 96, 142, 147, 148, 149],
             &[(4, 1), (18, 1)],
         );
         gp_west

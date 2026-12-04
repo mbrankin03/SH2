@@ -175,6 +175,9 @@ pub(super) fn tick_blue_creek_bespoke(
             true
         }
         // Stage 12 #7 (`0x00596310`): Blue Creek Stairwell post-boss PH retreat & water drain.
+        // Retail `0x005963d5` sets `flag(147)` (`0x1f7a9f0 |= 0x80000`) and `0x0059634a` sets
+        // `flag(148)` (`0x1f7a9f0 |= 0x100000`). `flag(149)` is raised separately by the Room
+        // `0x21` all-time hook (`0x005964d7..0x005964f4`) when `flag(148) && !flag(149)`.
         (12, 7) => {
             out.scripted_enemy_despawns.push(ScriptedEnemyDespawn {
                 kind: 0x0208,
@@ -183,8 +186,8 @@ pub(super) fn tick_blue_creek_bespoke(
             out.sound_effects.push(0x4a4f);
             out.sound_effects.push(0x3e95);
             out.stop_sound_effects.push(SE_STAIR_WATER_DRAIN);
+            flags.set(147, true);
             flags.set(148, true);
-            flags.set(149, true);
             out.finished = true;
             true
         }
@@ -250,9 +253,8 @@ pub(super) fn tick_blue_creek_bespoke(
             }
             true
         }
-        // Stage 13 #5 (`0x00595d80`): Courtyard Fire-Escape jump direct (`demo 16` `jump1`).
+        // Stage 13 #5 (`0x00595d80..0x00595e79`): Courtyard Fire-Escape jump direct (`demo 16` `jump1`).
         (13, 5) => {
-            flags.set(87, false);
             out.requested_demo = Some(16);
             out.finished = true;
             true

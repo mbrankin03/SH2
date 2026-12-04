@@ -175,14 +175,15 @@ fn sh2_248_render_apartments_visual_proof_frames() {
     let mut pool = CharacterLightPool::new();
     let ap_env_default = lookup_draw_env("AP", 16);
 
-    // 1. `ap22` — Wood Side 1F Lobby (corkboard Apartment Map `model_id 0x19` visible).
+    // 1. `ap22` — Wood Side 1F Lobby ground floor looking toward corkboard wall (`model_id 0x19`).
     let (ap22_map, ap22_bgs) = upload_map(&ctx, &loader, "bg/ap/ap22.map", "ap22");
     let ap22_c = cld_floor_center(&root, "data/bg/ap/ap22.cld");
-    let ap22_eye = ap22_c + glam::Vec3::new(1400.0, -1550.0, 1400.0);
-    let ap22_tgt = ap22_c + glam::Vec3::new(-600.0, -1100.0, -400.0);
+    // Ground-floor lobby interior (`ap22.cld` X=[-101667..-98333], Y=[-3600..0], Z=[-23240..-16745]).
+    let ap22_eye = glam::Vec3::new(ap22_c.x + 800.0, -1350.0, ap22_c.z - 1600.0);
+    let ap22_tgt = glam::Vec3::new(ap22_c.x - 1600.0, -1300.0, ap22_c.z - 2200.0);
     let ap22_view = glam::Mat4::look_at_rh(ap22_eye, ap22_tgt, glam::Vec3::NEG_Y);
     ctx.update_camera(proj * ap22_view, proj.inverse(), ap22_eye);
-    let spot = build_cutscene_light_uniforms(
+    let mut spot = build_cutscene_light_uniforms(
         &mut pool,
         &CutsceneLightInput {
             draw_env: ap_env_default,
@@ -194,6 +195,15 @@ fn sh2_248_render_apartments_visual_proof_frames() {
             actor_pos: ap22_tgt,
             flashlight_suppressed: false,
         },
+    );
+    apply_spot(
+        &mut spot,
+        ap22_eye,
+        ap22_tgt,
+        [1.3, 1.25, 1.15],
+        0.88,
+        0.55,
+        8500.0,
     );
     ctx.update_spotlight(&spot);
     ctx.render_scene(Some(&ap22_map), Some(&ap22_bgs), &[]);
@@ -349,8 +359,9 @@ fn sh2_248_render_apartments_visual_proof_frames() {
         );
     }
 
-    // 5. `ap108` — Blue Creek Apartments Stairwell with Boss Pyramid Head (`sh2pc.exe` `0x008df310`).
-    let (ap108_map, ap108_bgs) = upload_map(&ctx, &loader, "bg/ap/ap108.map", "ap108");
+    // 5. `ap88` — Blue Creek Apartments Stairwell with Boss Pyramid Head (`sh2pc.exe` `0x008df310`).
+    // Verified via `ap_boss.dds` & `ap88.cld` (`X=[98370..101642], Y=[-1705..-4], Z=[-101830..-98570]`).
+    let (ap88_map, ap88_bgs) = upload_map(&ctx, &loader, "bg/ap/ap88.map", "ap88");
     let boss_pos = glam::Vec3::new(99_846.15, -2_202.74, -100_531.95);
     let (boss_mesh, boss_skin, boss_bgs) = load_character(
         &ctx,
@@ -360,12 +371,13 @@ fn sh2_248_render_apartments_visual_proof_frames() {
         boss_pos,
         -1.374_44,
     );
-    let ap108_eye = boss_pos + glam::Vec3::new(-2200.0, -1500.0, 2200.0);
-    let ap108_tgt = boss_pos + glam::Vec3::new(0.0, -1100.0, 0.0);
+    // Camera placed cleanly inside `ap88` upper landing looking down at Boss PH & flooded stairwell.
+    let ap88_eye = glam::Vec3::new(101_100.0, -3_200.0, -99_000.0);
+    let ap88_tgt = boss_pos + glam::Vec3::new(0.0, -900.0, 0.0);
     ctx.update_camera(
-        proj * glam::Mat4::look_at_rh(ap108_eye, ap108_tgt, glam::Vec3::NEG_Y),
+        proj * glam::Mat4::look_at_rh(ap88_eye, ap88_tgt, glam::Vec3::NEG_Y),
         proj.inverse(),
-        ap108_eye,
+        ap88_eye,
     );
     let mut spot_boss = build_cutscene_light_uniforms(
         &mut pool,
@@ -375,34 +387,34 @@ fn sh2_248_render_apartments_visual_proof_frames() {
             ambient_tint: [1.0; 4],
             base_amb_scale: 1.0,
             is_dark_room: false,
-            cam_eye: ap108_eye,
+            cam_eye: ap88_eye,
             actor_pos: boss_pos,
             flashlight_suppressed: false,
         },
     );
     apply_spot(
         &mut spot_boss,
-        ap108_eye,
-        ap108_tgt,
+        ap88_eye,
+        ap88_tgt,
         [1.4, 1.35, 1.2],
-        0.88,
-        0.55,
+        0.85,
+        0.45,
         8500.0,
     );
     ctx.update_spotlight(&spot_boss);
     let boss_draw = [(&boss_mesh, boss_skin.as_slice(), Some(boss_bgs.as_slice()))];
-    ctx.render_scene(Some(&ap108_map), Some(&ap108_bgs), &boss_draw);
-    let ap108_rgba = readback_ldr_rgba8(&ctx);
+    ctx.render_scene(Some(&ap88_map), Some(&ap88_bgs), &boss_draw);
+    let ap88_rgba = readback_ldr_rgba8(&ctx);
     assert!(
-        mean_luma(&ap108_rgba) > 4.0,
-        "ap108 stairwell must render visibly"
+        mean_luma(&ap88_rgba) > 4.0,
+        "ap88 stairwell must render visibly"
     );
     if let Some(ref dir) = out_dir {
         save_png_rgba(
             &dir.join("sh2_248_ap108_blue_creek_stairwell.png"),
             640,
             360,
-            &ap108_rgba,
+            &ap88_rgba,
         );
     }
 }

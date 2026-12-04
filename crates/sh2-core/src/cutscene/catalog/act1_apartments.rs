@@ -128,13 +128,14 @@ pub(super) const DEMOS: &[DramaDemoPlayInfo] = &[
         sequence_chain: &[],
     },
     // `sh2pc.exe` Stage 7 `#12` (`0x0059b130`), `DramaDemoPlayInfo` `0x008e31d4` (`stream_no = 0xeaa5`):
+    // Verified via `dust.dds` camera `[-102242.84, -575.21, 9828.47]` -> `ap50`.
     DramaDemoPlayInfo {
         demo_no: 10,
         id: "dust",
         title: "Wood Side Apt 2F: Trash Chute Clear (dust)",
         dds_path: "data/demo/dust/dust.dds",
-        stage_map_path: "bg/ap/ap34.map",
-        stage_name: "ap34",
+        stage_map_path: "bg/ap/ap50.map",
+        stage_name: "ap50",
         mes_path: "data/etc/message/stage_apart_e2f_msg_e.mes",
         msg_start: 25,
         subtitle_windows: SUBTITLES_DUST,
@@ -146,6 +147,7 @@ pub(super) const DEMOS: &[DramaDemoPlayInfo] = &[
         sequence_chain: &[],
     },
     // `sh2pc.exe` Stage 7 `#8`/`#9` (`0x0059a860`/`0x0059abb0`), `DramaDemoPlayInfo` `0x008e3054` (`stream_no = 0xea65`):
+    // Verified via `ana.dds` camera `[-22169.13, -859.16, 58643.71]` -> `ap34`.
     DramaDemoPlayInfo {
         demo_no: 11,
         id: "ana",
@@ -165,13 +167,14 @@ pub(super) const DEMOS: &[DramaDemoPlayInfo] = &[
     },
     // `sh2pc.exe` Stage 7 `#5`/`#6` (`0x0059c2e0`/`0x0059a4e0`), `DramaDemoPlayInfo` `0x008e2f84`
     // (`0x007b9268` -> `0x00692924` `"data/demo/tokei_0b/clock_push.dds"`):
+    // Verified via `clock_push.dds` camera `[-58507.0, -102.87, 21697.53]` -> `ap42`.
     DramaDemoPlayInfo {
         demo_no: 12,
         id: "tokei",
         title: "Wood Side Apt Room 208: Push Grandfather Clock (tokei)",
         dds_path: "data/demo/tokei_0b/clock_push.dds",
-        stage_map_path: "bg/ap/ap34.map",
-        stage_name: "ap34",
+        stage_map_path: "bg/ap/ap42.map",
+        stage_name: "ap42",
         mes_path: "data/etc/message/stage_apart_e2f_msg_e.mes",
         msg_start: 0,
         subtitle_windows: &[],
@@ -219,13 +222,14 @@ pub(super) const DEMOS: &[DramaDemoPlayInfo] = &[
         sequence_chain: &[],
     },
     // `sh2pc.exe` Stage 7 `#11` (`0x0059b010`), `DramaDemoPlayInfo` `0x008e3154` (`stream_no = 0xea67`):
+    // Verified via `kanzume.dds` camera `[-59738.5, -203.55, -20550.95]` -> `ap10`.
     DramaDemoPlayInfo {
         demo_no: 15,
         id: "kanzume",
         title: "Wood Side Apt 2F: Drop Canned Juice Down Chute (kanzume)",
         dds_path: "data/demo/kanzume/kanzume.dds",
-        stage_map_path: "bg/ap/ap34.map",
-        stage_name: "ap34",
+        stage_map_path: "bg/ap/ap10.map",
+        stage_name: "ap10",
         mes_path: "data/etc/message/stage_apart_e2f_msg_e.mes",
         msg_start: 0,
         subtitle_windows: &[],
@@ -291,13 +295,14 @@ pub(super) const DEMOS: &[DramaDemoPlayInfo] = &[
         sequence_chain: &[],
     },
     // `sh2pc.exe` Stage 12 `#5` (`0x00596050`), `DramaDemoPlayInfo` `0x008df294` (`stream_no = 0xeae3`):
+    // Verified via `ap_boss.dds` camera `[99925.4, -2426.69, -100795.08]` -> `ap88`.
     DramaDemoPlayInfo {
         demo_no: 19,
         id: "ap_boss",
         title: "Blue Creek Stairwell: Pyramid Head Boss Intro (ap_boss)",
         dds_path: "data/demo/ap_boss/ap_boss.dds",
-        stage_map_path: "bg/ap/ap108.map",
-        stage_name: "ap108",
+        stage_map_path: "bg/ap/ap88.map",
+        stage_name: "ap88",
         mes_path: "data/etc/message/stage_apart_stair_msg_e.mes",
         msg_start: 0,
         subtitle_windows: &[],

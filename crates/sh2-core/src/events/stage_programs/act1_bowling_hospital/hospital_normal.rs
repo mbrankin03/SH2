@@ -1,10 +1,10 @@
-//! Act 1 Brookhaven Hospital Normal (`Stages 18..=22`) `ev_prog` table.
+//! Act 1 Brookhaven Hospital Normal (`Stages 18..=21`) `ev_prog` table.
 //! All `va`, `demo_no`, `msg_id`, `se_ids`, `flags_set`, `flags_clr`, and `ending_bit`
 //! fields are extracted 1:1 from retail `sh2pc.exe` `Stage_Data::ev_prog`.
 
 use super::super::{StaticItemGetSpec, StaticItemUseSpec, StaticProgSpec};
 
-/// Binary-verified `sh2pc.exe` `ev_prog` descriptors for Act 1 Brookhaven Hospital Normal (`Stages 18..=22`).
+/// Binary-verified `sh2pc.exe` `ev_prog` descriptors for Act 1 Brookhaven Hospital Normal (`Stages 18..=21`).
 pub const HOSPITAL_NORMAL_SPECS: &[StaticProgSpec] = &[
     StaticProgSpec {
         stage: 18,
@@ -299,44 +299,6 @@ pub const HOSPITAL_NORMAL_SPECS: &[StaticProgSpec] = &[
         prog_no: 6,
         va: 0x0058cff0,
         msg_id: Some(4),
-        locks_player: true,
-        ..StaticProgSpec::BASE
-    },
-    StaticProgSpec {
-        stage: 22,
-        prog_no: 1,
-        va: 0x0058b4a0,
-        demo_no: Some(40),
-        ..StaticProgSpec::BASE
-    },
-    StaticProgSpec {
-        stage: 22,
-        prog_no: 2,
-        va: 0x0058b580,
-        demo_no: Some(41),
-        se_ids: &[0x2716],
-        ..StaticProgSpec::BASE
-    },
-    StaticProgSpec {
-        stage: 22,
-        prog_no: 3,
-        va: 0x0058b740,
-        demo_no: Some(42),
-        ..StaticProgSpec::BASE
-    },
-    StaticProgSpec {
-        stage: 22,
-        prog_no: 4,
-        va: 0x0058b8b0,
-        demo_no: Some(43),
-        flags_set: &[214],
-        ..StaticProgSpec::BASE
-    },
-    StaticProgSpec {
-        stage: 22,
-        prog_no: 5,
-        va: 0x0058c2e0,
-        se_ids: &[0xeafb],
         locks_player: true,
         ..StaticProgSpec::BASE
     },

@@ -4,6 +4,7 @@
 
 mod intro;
 mod town;
+mod town_west_bespoke;
 
 pub use intro::INTRO_SPECS;
 pub use town::TOWN_SPECS;
@@ -132,21 +133,15 @@ pub(super) fn tick_bespoke(
         (5, 8..=11) => super::super::runner_stage5_town::tick_stage5_town_prog(
             p, down, flags, inventory, overlay, out,
         ),
-        // Stage 14 #4 (`stg_town_west.c`, `sh2pc.exe` `0x00592550`): Blocked Town West boundary.
-        // Locks player (`0x5389c0`), stands (`0x53b160(0x65)`), shows message `90` (`0x5a`),
-        // smoothly turns around & walks `+500.0 mm` along Z (`0x0062d230` via `0x53b3c0`), unlocks.
-        (14, 4) => {
-            tick_boundary_walkback_prog(
-                p,
-                down,
-                90,
-                [0.0, 0.0, BOUNDARY_WALKBACK_DISTANCE_MM],
-                false,
-                event_move_finished,
-                out,
-            );
-            true
-        }
+        // Stage 14 (`stg_town_west.c`): Town West & Rosewater Park bespoke handlers (`#4, #7, #15, #17`).
+        (14, _) => town_west_bespoke::tick_town_west_bespoke(
+            p,
+            down,
+            event_move_finished,
+            flags,
+            inventory,
+            out,
+        ),
         _ => false,
     }
 }

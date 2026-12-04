@@ -728,7 +728,7 @@ const SEQ_LEAVE_ENDING: &[CutsceneSequenceStep] = &[
 /// Note: retail `0x00584df0` interleaves three frame-ranged sub-segments of `demo_no = 56`
 /// (`0x008d35f4` -> `korosu_a.bik` -> `0x008d361c` at `0x00584f87` -> `korosu_b.bik` ->
 /// `0x008d3644` at `0x0058504e`).
-const SEQ_EDI_KOROSU: &[CutsceneSequenceStep] = &[
+pub(super) const SEQ_EDI_KOROSU: &[CutsceneSequenceStep] = &[
     CutsceneSequenceStep::InEngineDemo { demo_no: 56 },
     CutsceneSequenceStep::FmvMovie {
         movie_id: "korosu_a",
@@ -739,7 +739,7 @@ const SEQ_EDI_KOROSU: &[CutsceneSequenceStep] = &[
 ];
 /// Labyrinth Cell Maria behind bars (`sh2pc.exe` `0x00582580`, `demo_no = 63` -> `64`):
 /// `rouya` (`63`, `0x005825fa`) -> `rouya.bik` (`0x0058260d`) -> `demo_no = 64` (`0x005826c8`).
-const SEQ_ROUYA: &[CutsceneSequenceStep] = &[
+pub(super) const SEQ_ROUYA: &[CutsceneSequenceStep] = &[
     CutsceneSequenceStep::InEngineDemo { demo_no: 63 },
     CutsceneSequenceStep::FmvMovie { movie_id: "rouya" },
     CutsceneSequenceStep::InEngineDemo { demo_no: 64 },
@@ -781,7 +781,7 @@ const SEQ_IN_WATER_ENDING: &[CutsceneSequenceStep] = &[
 ];
 /// Rebirth Ending (`sh2pc.exe` `0x0057ddc0`, `demo_no = 97`):
 /// `end.bik` (track `1`, `0x0057de96`) -> `credits.bik` (`0x0057def9`).
-const SEQ_REBIRTH_ENDING: &[CutsceneSequenceStep] = &[
+pub(super) const SEQ_REBIRTH_ENDING: &[CutsceneSequenceStep] = &[
     CutsceneSequenceStep::InEngineDemo { demo_no: 97 },
     CutsceneSequenceStep::FmvMovie { movie_id: "end" },
     CutsceneSequenceStep::FmvMovie {
@@ -1360,12 +1360,17 @@ pub const DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &[
     },
 ];
 
-/// Finds a cutscene descriptor in [`DRAMA_DEMO_CATALOG`] by `demo_no`.
+/// Finds a cutscene descriptor in [`DRAMA_DEMO_CATALOG`] (or Act 2A
+/// [`super::catalog_act2a::ACT2A_DRAMA_DEMO_CATALOG`]) by `demo_no`.
 pub fn find_drama_demo_by_no(demo_no: u16) -> Option<&'static DramaDemoPlayInfo> {
-    DRAMA_DEMO_CATALOG.iter().find(|d| d.demo_no == demo_no)
+    DRAMA_DEMO_CATALOG
+        .iter()
+        .chain(super::catalog_act2a::ACT2A_DRAMA_DEMO_CATALOG.iter())
+        .find(|d| d.demo_no == demo_no)
 }
 
-/// Finds a cutscene descriptor in [`DRAMA_DEMO_CATALOG`] by short ID (e.g. `"tenbou"`, `"haka_agl"`,
+/// Finds a cutscene descriptor in [`DRAMA_DEMO_CATALOG`] (or Act 2A
+/// [`super::catalog_act2a::ACT2A_DRAMA_DEMO_CATALOG`]) by short ID (e.g. `"tenbou"`, `"haka_agl"`,
 /// `"sankaku1"` / `"wp_closet"`, `"papa_agl"` / `"ug_angela"`).
 pub fn find_drama_demo_by_id(id: &str) -> Option<&'static DramaDemoPlayInfo> {
     let normalized = match id.trim() {
@@ -1375,6 +1380,7 @@ pub fn find_drama_demo_by_id(id: &str) -> Option<&'static DramaDemoPlayInfo> {
     };
     DRAMA_DEMO_CATALOG
         .iter()
+        .chain(super::catalog_act2a::ACT2A_DRAMA_DEMO_CATALOG.iter())
         .find(|d| d.id.eq_ignore_ascii_case(normalized))
 }
 

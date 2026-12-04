@@ -1,0 +1,278 @@
+//! Per-tick Maria companion FSM execution, `.cld` wall sliding, and floor Y probing
+//! (`MariaUpdateStatusInitial` `0x00226cd0`, `MariaSetHeight` `0x00226760`, `MariaSetHitColumn` `0x00226910`).
+
+use crate::ai::sensory::normalize_angle;
+use crate::collision::{CollisionConfig, CollisionWorld};
+use glam::Vec3;
+
+use super::{
+    MariaCompanionController, MariaMainState, MariaState, MariaSubState, MARIA_COL_RADIUS_MM,
+    MARIA_FATIGUE_TRIGGER_TICKS, MARIA_IDLE_THRESHOLD_SECS, MARIA_RELAX_CYCLE_SECS,
+    MARIA_RUN_SPEED_PARAM, MARIA_WALK_SPEED_PARAM,
+};
+
+impl MariaCompanionController {
+    /// Smooth yaw convergence (`MariaBodyAngleCloseToTarget` `0x00223cb0`: `dt * 15.0 * (diff / 3.0915928)`).
+    fn turn_towards_maria(&mut self, target_yaw: f32, dt: f32) {
+        let diff = normalize_angle(self.yaw - target_yaw);
+        let step = dt * 15.0 * (diff / 3.091_592_8);
+        if (diff >= 0.0 && diff - step <= 0.0) || (diff < 0.0 && diff - step >= 0.0) {
+            self.yaw = target_yaw;
+        } else {
+            self.yaw = normalize_angle(self.yaw - step);
+        }
+    }
+
+    /// Decelerates `speed_param` to `0.0` (`MariaSpeedDownToStand` `0x00223e30`).
+    fn speed_down_to_stand(&mut self, dt: f32) {
+        let rate = if self.sub_state == MariaSubState::Run {
+            10.0
+        } else {
+            8.0
+        };
+        self.speed_param = (self.speed_param - dt * rate).max(0.0);
+    }
+
+    /// Maps `(main_state, sub_state)` to [`MariaState`] for skeletal animation sync.
+    fn sync_high_level_state(&mut self) {
+        if self.health <= 0.0 {
+            self.state = MariaState::Dead;
+            return;
+        }
+        self.state = match self.sub_state {
+            MariaSubState::Damage => MariaState::Downed,
+            MariaSubState::Afraid => MariaState::Panic,
+            MariaSubState::Run => MariaState::Run,
+            MariaSubState::Walk => MariaState::Walk,
+            MariaSubState::Stand
+            | MariaSubState::Relax
+            | MariaSubState::RelaxOff
+            | MariaSubState::Tired
+            | MariaSubState::OneStep => MariaState::Stand,
+        };
+    }
+
+    /// Update Maria's 7-main / 9-sub FSM without `.cld` collision (`MariaUpdateStatusInitial` `0x00226cd0`).
+    pub fn update(
+        &mut self,
+        player_pos: Vec3,
+        player_yaw: f32,
+        hostile_enemy_positions: &[Vec3],
+        dt: f32,
+    ) {
+        self.update_with_collision(player_pos, player_yaw, hostile_enemy_positions, None, dt);
+    }
+
+    /// Update Maria's 7-main / 9-sub FSM with optional `.cld` [`CollisionWorld`] wall sliding
+    /// (`MariaSetHitColumn` `0x00226910`) and floor height probing (`MariaSetHeight` `0x00226760`).
+    pub fn update_with_collision(
+        &mut self,
+        player_pos: Vec3,
+        player_yaw: f32,
+        hostile_enemy_positions: &[Vec3],
+        collision: Option<&CollisionWorld>,
+        dt: f32,
+    ) {
+        self.bumped_this_tick = false;
+        if !self.is_present || self.state == MariaState::Dead {
+            return;
+        }
+        self.prev_position = self.position;
+        self.prev_yaw = self.yaw;
+
+        let dt_ticks = (dt * 60.0).round().max(1.0) as i32;
+        if self.invuln_timer > 0.0 {
+            self.invuln_timer = (self.invuln_timer - dt).max(0.0);
+        }
+        // Passive health regeneration (`MariaCheckDamage` `0x002270d0:2051`: `hp += _dtf`)
+        self.health = (self.health + dt).min(self.max_health);
+
+        let dx = player_pos.x - self.position.x;
+        let dz = player_pos.z - self.position.z;
+        self.distance_to_james = (dx * dx + dz * dz).sqrt();
+
+        let mut nearest_enemy_dist_sq = f32::MAX;
+        for &ep in hostile_enemy_positions {
+            let edx = ep.x - self.position.x;
+            let edz = ep.z - self.position.z;
+            let d2 = edx * edx + edz * edz;
+            if d2 < nearest_enemy_dist_sq {
+                nearest_enemy_dist_sq = d2;
+            }
+        }
+        let enemy_nearby = nearest_enemy_dist_sq.sqrt() < self.panic_distance;
+
+        if enemy_nearby {
+            self.panic_timer = 2.0;
+        } else if self.panic_timer > 0.0 {
+            self.panic_timer = (self.panic_timer - dt).max(0.0);
+        }
+
+        // Phase 1: Select Main State (`MariaUpdateStatusExecPhase1` `0x00226e40`)
+        if self.main_state == MariaMainState::Damaged {
+            if self.invuln_timer <= 0.0 {
+                self.main_state = MariaMainState::Stand;
+                self.sub_state = MariaSubState::Stand;
+            }
+        } else if enemy_nearby || self.panic_timer > 0.0 {
+            self.main_state = MariaMainState::Alert;
+        } else if self.distance_to_james > self.walk_distance || !self.has_los_to_james {
+            self.main_state = MariaMainState::CloseTo;
+        } else if self.fatigue_ticks >= MARIA_FATIGUE_TRIGGER_TICKS {
+            self.main_state = MariaMainState::Recover;
+        } else if self.idle_timer >= MARIA_IDLE_THRESHOLD_SECS {
+            self.main_state = MariaMainState::Boredom;
+        } else {
+            self.main_state = MariaMainState::Stand;
+        }
+
+        // Phase 2: Resolve Sub State (`mar_main_*` `0x00224b40..0x00224e90`)
+        match self.main_state {
+            MariaMainState::Stand => {
+                if self.sub_state == MariaSubState::Relax {
+                    self.sub_state = MariaSubState::RelaxOff;
+                } else {
+                    self.sub_state = MariaSubState::Stand;
+                }
+            }
+            MariaMainState::CloseTo => {
+                if self.sub_state == MariaSubState::Relax {
+                    self.sub_state = MariaSubState::RelaxOff;
+                } else if self.distance_to_james >= self.run_distance {
+                    self.sub_state = MariaSubState::Run;
+                } else if self.distance_to_james >= self.walk_distance || !self.has_los_to_james {
+                    self.sub_state = MariaSubState::Walk;
+                } else {
+                    self.sub_state = MariaSubState::Stand;
+                }
+            }
+            MariaMainState::Alert => self.sub_state = MariaSubState::Afraid,
+            MariaMainState::Discover => self.sub_state = MariaSubState::Stand,
+            MariaMainState::Recover => self.sub_state = MariaSubState::Tired,
+            MariaMainState::Boredom => self.sub_state = MariaSubState::Relax,
+            MariaMainState::Damaged => self.sub_state = MariaSubState::Damage,
+        }
+
+        // Sub-state execution (`mar_sub_*` `0x00224ef0..0x00225690`)
+        self.record_breadcrumb(player_pos, player_yaw);
+        let target_goal = if let Some(&first) = self.trail.front() {
+            let tdx = first.position.x - self.position.x;
+            let tdz = first.position.z - self.position.z;
+            if tdx * tdx + tdz * tdz < 300.0 * 300.0 {
+                self.trail.pop_front();
+            }
+            first.position
+        } else {
+            player_pos
+        };
+
+        let mut desired_pos = self.position;
+        match self.sub_state {
+            MariaSubState::Stand | MariaSubState::RelaxOff | MariaSubState::OneStep => {
+                self.idle_timer += dt;
+                self.move_timer = 0.0;
+                self.relax_timer = 0.0;
+                self.fatigue_ticks = (self.fatigue_ticks - dt_ticks).max(0);
+                self.speed_down_to_stand(dt);
+                self.turn_towards_maria(dx.atan2(dz), dt);
+            }
+            MariaSubState::Relax => {
+                self.idle_timer += dt;
+                self.relax_timer += dt;
+                self.fatigue_ticks = (self.fatigue_ticks - dt_ticks).max(0);
+                self.speed_down_to_stand(dt);
+                if self.relax_phase == 1 && self.relax_timer >= MARIA_RELAX_CYCLE_SECS {
+                    self.relax_phase = 2;
+                    self.relax_timer = 0.0;
+                } else if self.relax_phase == 0 {
+                    self.relax_phase = 1;
+                }
+            }
+            MariaSubState::Afraid => {
+                self.idle_timer += dt;
+                self.fatigue_ticks = (self.fatigue_ticks - dt_ticks).max(0);
+                self.speed_down_to_stand(dt);
+                self.turn_towards_maria(dx.atan2(dz), dt);
+            }
+            MariaSubState::Tired => {
+                self.idle_timer += dt;
+                self.fatigue_ticks = (self.fatigue_ticks - dt_ticks).max(0);
+                self.speed_down_to_stand(dt);
+                if self.fatigue_ticks < self.max_fatigue_ticks / 2 {
+                    self.main_state = MariaMainState::Stand;
+                    self.sub_state = MariaSubState::Stand;
+                }
+            }
+            MariaSubState::Walk => {
+                self.idle_timer = 0.0;
+                self.move_timer += dt;
+                if self.speed_param > MARIA_WALK_SPEED_PARAM {
+                    self.speed_param = (self.speed_param - dt * 4.0).max(MARIA_WALK_SPEED_PARAM);
+                } else {
+                    self.speed_param = (self.speed_param + dt * 2.0).min(MARIA_WALK_SPEED_PARAM);
+                }
+                let gdx = target_goal.x - self.position.x;
+                let gdz = target_goal.z - self.position.z;
+                let gdist = (gdx * gdx + gdz * gdz).sqrt();
+                if gdist > 1.0 {
+                    self.turn_towards_maria(gdx.atan2(gdz), dt);
+                    let step = (MARIA_WALK_SPEED_PARAM * 1000.0) * dt;
+                    if step >= gdist {
+                        desired_pos = target_goal;
+                    } else {
+                        desired_pos.x += (gdx / gdist) * step;
+                        desired_pos.z += (gdz / gdist) * step;
+                    }
+                }
+            }
+            MariaSubState::Run => {
+                self.idle_timer = 0.0;
+                self.move_timer += dt;
+                self.fatigue_ticks = (self.fatigue_ticks + dt_ticks).min(self.max_fatigue_ticks);
+                self.speed_param = (self.speed_param + dt * 3.0).min(MARIA_RUN_SPEED_PARAM);
+                let gdx = target_goal.x - self.position.x;
+                let gdz = target_goal.z - self.position.z;
+                let gdist = (gdx * gdx + gdz * gdz).sqrt();
+                if gdist > 1.0 {
+                    self.turn_towards_maria(gdx.atan2(gdz), dt);
+                    let step = (MARIA_RUN_SPEED_PARAM * 1000.0) * dt;
+                    if step >= gdist {
+                        desired_pos = target_goal;
+                    } else {
+                        desired_pos.x += (gdx / gdist) * step;
+                        desired_pos.z += (gdz / gdist) * step;
+                    }
+                }
+            }
+            MariaSubState::Damage => {
+                self.speed_down_to_stand(dt);
+            }
+        }
+
+        // Apply `.cld` wall sliding (`MariaSetHitColumn` `0x00226910`) & floor Y probing (`MariaSetHeight` `0x00226760`).
+        if let Some(world) = collision {
+            let col_cfg = CollisionConfig {
+                radius: MARIA_COL_RADIUS_MM,
+                ..CollisionConfig::default()
+            };
+            desired_pos = world.resolve_character_movement(self.position, desired_pos, &col_cfg);
+            // `MariaSetHeight` (`SLUS_202.28` `0x00226760`) -> `clCheckHitEyesOnlyFloor`:
+            // probe floor using the same `max_step_up` (`250.0`) & `PLAYER_HEIGHT_RAY_DOWN_NORMAL`
+            // (`1000.0`) bounds as `SimulationCore::step_fixed` (`simulation/mod.rs:236-237`).
+            if let Some(floor_hit) = world.sample_floor_surface(
+                desired_pos.x,
+                desired_pos.z,
+                desired_pos.y,
+                col_cfg.max_step_up,
+                crate::collision::PLAYER_HEIGHT_RAY_DOWN_NORMAL,
+            ) {
+                desired_pos.y = floor_hit.height_y;
+            }
+        }
+        self.position = desired_pos;
+
+        self.sync_high_level_state();
+        self.anim.sync_maria(self.state);
+        self.anim.update(dt, self.yaw);
+    }
+}

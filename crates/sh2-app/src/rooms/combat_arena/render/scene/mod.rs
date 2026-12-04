@@ -1,6 +1,12 @@
 //! 3D scene draw submission: skeletal meshes, planar mirror reflections, active GPU map selection,
 //! and optional collision wireframe overlay.
 
+#[cfg(feature = "dev-tools")]
+mod debug_lines;
+
+#[cfg(feature = "dev-tools")]
+use debug_lines::append_combat_hitbox_debug_lines;
+
 use super::skinning::SkinnedEnemyDraw;
 use crate::state::AppState;
 use sh2_core::events::stages_act1::{
@@ -127,8 +133,8 @@ pub(super) fn submit_scene_draw(
 
     let mut frame_encoder = state.frame_encoder.take();
 
-    // Collect skeletal draw items (player, active enemy, and live campaign NPCs such as Angela
-    // `0x0107` in Stage 4 Graveyard `SH2-198`; or multi-actor cutscene cast).
+    // Collect skeletal draw items (player, companion Maria, Toluca Lake boat, active enemies, and
+    // live campaign NPCs/props/pickups; or multi-actor cutscene cast).
     let mut gameplay_draw: Vec<sh2_renderer::SkeletalDrawItem<'_>> = Vec::new();
     let mut cutscene_draw: Vec<sh2_renderer::SkeletalDrawItem<'_>> = Vec::new();
 
@@ -154,10 +160,6 @@ pub(super) fn submit_scene_draw(
                     }
                 }
             }
-            // Camera-only `.dds` cutscenes with zero `.dds` actors (e.g. Stage 5 `cb05`
-            // `machi.dds` `demo_no == 42`, `sh2pc.exe` `0x0059d4b8`: spawns transient Lying Figure
-            // `0x0200` `sub_type = 0x11` via `CharaWorkCreate`) render live gameplay enemies under
-            // the cutscene camera so the silhouette visibly walks into the fog (`SH2-227`).
             if session.player.actors.is_empty() {
                 for skinned in skinned_enemies {
                     if let Some(ea) = state
@@ -177,7 +179,7 @@ pub(super) fn submit_scene_draw(
         }
     } else {
         gameplay_draw.reserve(
-            2 + state.campaign_npcs.active_npcs.len()
+            4 + state.campaign_npcs.active_npcs.len()
                 + state.campaign_stage_props.active_props.len()
                 + state.campaign_pickups.active_pickups.len(),
         );
@@ -193,6 +195,32 @@ pub(super) fn submit_scene_draw(
                     state.skin_matrices_scratch.as_slice(),
                     Some(c.texture_bind_groups.as_slice()),
                 ));
+            }
+        }
+
+        // Submit live Maria companion (`0x0105`, `lll_mar.mdl`) when accompanying James (`flag(15)`).
+        if !state.active_maria && state.combat_arena.ai.maria.is_present {
+            if let Some(ref mar) = state.companion_maria {
+                if !mar.skin_scratch.is_empty() {
+                    gameplay_draw.push((
+                        &mar.gpu_mesh,
+                        mar.skin_scratch.as_slice(),
+                        Some(mar.texture_bind_groups.as_slice()),
+                    ));
+                }
+            }
+        }
+
+        // Submit Stage 38 Toluca Lake rowboat (`0x010b`, `boat.mdl`) when active.
+        if state.campaign_boat_render.is_some() {
+            if let Some(ref boat) = state.campaign_boat_asset {
+                if !boat.skin_scratch.is_empty() {
+                    gameplay_draw.push((
+                        &boat.gpu_mesh,
+                        boat.skin_scratch.as_slice(),
+                        Some(boat.texture_bind_groups.as_slice()),
+                    ));
+                }
             }
         }
 
@@ -363,152 +391,8 @@ pub(super) fn submit_scene_draw(
     crate::rooms::sh2ee_glb_hooks::render_room_glb_replacements(state, 1.0 / 60.0);
 }
 
-/// Appends real-time 3D combat debug hitboxes (`F2` `debug_collision_overlay`, matching
-/// `SLPM_123.45` `clDbgDrawCharaColiPoly` `0x00143000` & `clDbgDrawHitPolygon` `0x00143440`):
-/// exact enemy `CombatHitbox` cylinders, James's live weapon bone ray + reach preview, and
-/// decaying player hit/miss & enemy attack segments.
-#[cfg(feature = "dev-tools")]
-fn append_combat_hitbox_debug_lines(
-    state: &AppState,
-    debug_lines: &mut Vec<sh2_debug::DebugLineVertex>,
-) {
-    use sh2_core::combat::{
-        james_weapon_end_ray, CombatDebugSegmentKind, WeaponGrip, ATK_CHAINSAW_LIGHT,
-        ATK_GREAT_KNIFE_SWING_1, ATK_MARIA_CLEAVER_LIGHT, ATK_PIPE_SWING, ATK_PLANK_LIGHT,
-    };
-
-    const STANDING_COLOR: [f32; 4] = [1.0, 0.2, 0.8, 1.0]; // Magenta
-    const DOWNED_COLOR: [f32; 4] = [1.0, 0.7, 0.1, 1.0]; // Amber
-    const WEAPON_BONE_COLOR: [f32; 4] = [0.0, 0.95, 1.0, 1.0]; // Cyan
-    const WEAPON_REACH_COLOR: [f32; 4] = [1.0, 1.0, 0.1, 1.0]; // Yellow
-    const PLAYER_HIT_COLOR: [f32; 4] = [0.1, 1.0, 0.2, 1.0]; // Bright Green
-    const PLAYER_MISS_COLOR: [f32; 4] = [1.0, 0.35, 0.05, 1.0]; // Bright Orange-Red
-    const ENEMY_ATTACK_COLOR: [f32; 4] = [1.0, 0.05, 0.05, 1.0]; // Bright Red
-
-    // 1. Exact enemy `CombatHitbox` cylinders (all living/downed in Campaign; active enemy in Arena).
-    let enemies = &state.combat_arena.ai.enemies;
-    if !enemies.is_empty() {
-        let draw_enemy = |e: &sh2_core::ai::EnemyActor,
-                          out: &mut Vec<sh2_debug::DebugLineVertex>| {
-            if e.is_dead() {
-                return;
-            }
-            let hb = e.hitbox();
-            let color = if hb.is_downed {
-                DOWNED_COLOR
-            } else {
-                STANDING_COLOR
-            };
-            sh2_debug::build_hitbox_cylinder_debug_lines(
-                hb.center_x,
-                hb.center_z,
-                hb.top_y,
-                hb.bottom_y,
-                hb.radius,
-                16,
-                color,
-                out,
-            );
-        };
-        if state.active_map_source == crate::state::ActiveMapSource::Campaign {
-            for e in enemies {
-                draw_enemy(e, debug_lines);
-            }
-        } else {
-            let active_idx = state.combat_enemy_idx % enemies.len();
-            draw_enemy(&enemies[active_idx], debug_lines);
-        }
-    }
-
-    // 2. Live weapon bone ray (`bone0 -> bone1` Cyan) + reach preview (`curr_base -> curr_tip` Yellow).
-    let pose = &state.combat_arena.player_bone_pose;
-    if let (Some(b0), Some(b1)) = (pose.weapon_bone0_pos, pose.weapon_bone1_pos) {
-        sh2_debug::build_debug_segment_lines(b0.into(), b1.into(), WEAPON_BONE_COLOR, debug_lines);
-        let weapon = state.combat_arena.player.weapon;
-        if weapon.is_firearm() {
-            let aim_dir = state.combat_arena.aim_dir_override.unwrap_or_else(|| {
-                glam::Vec3::new(
-                    state.combat_arena.player_yaw.sin(),
-                    0.0,
-                    state.combat_arena.player_yaw.cos(),
-                )
-            });
-            let (origin, dir) = james_weapon_end_ray(
-                weapon,
-                pose,
-                state.combat_arena.player_position,
-                aim_dir,
-                state.combat_arena.aim_dir_override.is_some(),
-            );
-            let preview_len = state
-                .combat_arena
-                .player
-                .active_attack
-                .map_or(1500.0, |a| a.max_range.min(3000.0));
-            sh2_debug::build_debug_segment_lines(
-                origin.into(),
-                (origin + dir * preview_len).into(),
-                WEAPON_REACH_COLOR,
-                debug_lines,
-            );
-        } else {
-            let dir = (b1 - b0).normalize_or_zero();
-            if dir.length_squared() > 1e-6 {
-                let (min_r, max_r) = state
-                    .combat_arena
-                    .player
-                    .active_attack
-                    .map(|a| (a.min_range, a.max_range))
-                    .unwrap_or_else(|| match weapon {
-                        WeaponGrip::WoodenPlank => {
-                            (ATK_PLANK_LIGHT.min_range, ATK_PLANK_LIGHT.max_range)
-                        }
-                        WeaponGrip::SteelPipe => {
-                            (ATK_PIPE_SWING.min_range, ATK_PIPE_SWING.max_range)
-                        }
-                        WeaponGrip::Chainsaw => {
-                            (ATK_CHAINSAW_LIGHT.min_range, ATK_CHAINSAW_LIGHT.max_range)
-                        }
-                        WeaponGrip::GreatKnife => (
-                            ATK_GREAT_KNIFE_SWING_1.min_range,
-                            ATK_GREAT_KNIFE_SWING_1.max_range,
-                        ),
-                        WeaponGrip::MariaChineseCleaver => (
-                            ATK_MARIA_CLEAVER_LIGHT.min_range,
-                            ATK_MARIA_CLEAVER_LIGHT.max_range,
-                        ),
-                        _ => (0.0, (b1 - b0).length()),
-                    });
-                let curr_base = b0 + dir * min_r;
-                let curr_tip = b0 + dir * max_r;
-                sh2_debug::build_debug_segment_lines(
-                    curr_base.into(),
-                    curr_tip.into(),
-                    WEAPON_REACH_COLOR,
-                    debug_lines,
-                );
-            }
-        }
-    }
-
-    // 3. Active decaying combat hit/miss/enemy attack segments.
-    for seg in &state.combat_arena.debug_hit_segments {
-        let color = match seg.kind {
-            CombatDebugSegmentKind::PlayerHit => PLAYER_HIT_COLOR,
-            CombatDebugSegmentKind::PlayerMiss => PLAYER_MISS_COLOR,
-            CombatDebugSegmentKind::EnemyAttack => ENEMY_ATTACK_COLOR,
-        };
-        sh2_debug::build_debug_segment_lines(seg.start.into(), seg.end.into(), color, debug_lines);
-    }
-}
-
 /// Returns `true` when the active 3D scene should render all resident tiles from
 /// [`sh2_renderer::GpuOutdoorTilePool`] instead of a single fallback `.map`.
-///
-/// Matches PS2 `SLUS_202.28` `PlayableMain` (`0x0020b3c0` case `4`) + `draw_main` where
-/// outdoor `DramaDemo` cutscenes (e.g. Stage 4 Graveyard `haka_agl` / `haka_agl_h` /
-/// `haka_agl_i` at the 4-tile corner `(0, 0)` of `ca10`/`ca11`/`ca13`/`ca14`) render the
-/// live multi-tile `LoadBg` outdoor pool rather than a single hardcoded `.map` (`SH2-196`).
 fn should_use_outdoor_tile_pool(
     cutscene_active: bool,
     cutscene_stage_name: Option<&str>,
@@ -540,8 +424,6 @@ mod tests {
 
     #[test]
     fn sh2_196_outdoor_tile_pool_stays_enabled_during_matching_campaign_drama_demo() {
-        // Stage 4 Graveyard (`haka_agl` / `haka_agl_h` / `haka_agl_i`, stage_name = "ca11")
-        // with `OutdoorArea::Ca` tiles resident must render the full multi-tile pool.
         assert!(should_use_outdoor_tile_pool(
             true,
             Some("ca11"),
@@ -549,7 +431,6 @@ mod tests {
             Some(OutdoorArea::Ca),
             4,
         ));
-        // Stage 5 Town East (`first_battle`, stage_name = "cb54") with `OutdoorArea::Cb` resident.
         assert!(should_use_outdoor_tile_pool(
             true,
             Some("cb54"),
@@ -557,7 +438,6 @@ mod tests {
             Some(OutdoorArea::Cb),
             4,
         ));
-        // Indoor cutscene (`er01` / `ob01`) or mismatched area must NOT use the outdoor pool.
         assert!(!should_use_outdoor_tile_pool(
             true,
             Some("er01"),
@@ -572,7 +452,6 @@ mod tests {
             Some(OutdoorArea::Cb),
             4,
         ));
-        // Empty pool or non-Campaign source must fall back to single map.
         assert!(!should_use_outdoor_tile_pool(
             true,
             Some("ca11"),
@@ -587,7 +466,6 @@ mod tests {
             Some(OutdoorArea::Ca),
             4,
         ));
-        // Normal Campaign outdoor gameplay continues to use the pool.
         assert!(should_use_outdoor_tile_pool(
             false,
             None,

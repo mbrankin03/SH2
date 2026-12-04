@@ -5,11 +5,22 @@ use crate::combat::WeaponGrip;
 use crate::events::engine::EventPositionalSound;
 use crate::world::{ActiveRoomPickup, TileStreamingPlan};
 
+use super::boat_state::CampaignBoatRenderState;
 use super::cutscene_handoff::{DramaDemoTrigger, FmvTrigger};
 use super::npc_spawns::CampaignNpcSpawn;
 use super::stage_loader::RoomLoadManifest;
 use super::stage_props::CampaignStagePropSpawn;
 use super::state::OverlayMenuKind;
+
+/// Room-connect companion synchronization command (`MariaInitOnConnect` `SLUS_202.28` `0x00227e30`,
+/// `ConnectCharaWorkAdminOut/In` `0x001cafe0`/`0x001cb8c0`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum MariaConnectSync {
+    /// Spawn or teleport companion Maria `500.0 mm` from James along `james_yaw` when `flag(15)` is set.
+    SpawnOrTeleport { james_pos: [f32; 3], james_yaw: f32 },
+    /// Despawn companion Maria when `flag(15)` is cleared or during Born From a Wish.
+    Despawn,
+}
 
 /// Scripted mid-room enemy spawn emitted by a stage `ev_prog` / post-demo hook (`CharaWorkCreate`
 /// `SLUS_202.28` `Event/chara_admin.c` `0x001cc350` / `sh2pc.exe` `FUN_0048f810` & `FUN_0048f890`,
@@ -107,6 +118,9 @@ pub struct CampaignTickInput {
     pub maria_distance_mm: Option<f32>,
     /// `true` when James bumped/shoved Maria on this tick (`0x0048ed72`).
     pub maria_bumped: bool,
+    /// `true` when companion Maria died (`PlayerEventMariaDeadly` `SLUS_202.28` `0x00283880`,
+    /// `Event/event.c:258`), triggering `GameOverFadeOut` + `SE_GAME_OVER` (`0x3f4`).
+    pub maria_dead: bool,
     /// Currently playing stage ambient / horror SE IDs reported by `sh2-app` for `SeCheck`
     /// (`sh2pc.exe` `0x00515890`) queries in `ForestAmbientState` and `StageEventDispatcher`.
     pub active_stage_se_ids: Vec<u32>,
@@ -181,6 +195,10 @@ pub struct CampaignEffects {
     /// (`shCharacter_Manage_Delete` `0x001c6610` / `sh2pc.exe` `FUN_0053a700`, e.g. Stage 5
     /// `ev_prog[3]` step `0x0d` `0x0059d69b`: `FUN_0053a700(0, 0x200, 0)`).
     pub scripted_enemy_despawns: Vec<ScriptedEnemyDespawn>,
+    /// Room-connect Maria companion spawn/teleport/despawn command (`MariaInitOnConnect` `0x00227e30`).
+    pub maria_connect_sync: Option<MariaConnectSync>,
+    /// Active Stage 38 Toluca Lake rowboat render/lifecycle state (`sh2pc.exe` `0x0057e5d0`/`0x0057db50`/`0x0057dc70`).
+    pub boat_state: Option<CampaignBoatRenderState>,
     /// World pickup sub-character ID (`item_to_chara[id]` at `sh2pc.exe` `0x0088fa58`) deleted by
     /// `EvSubItemGet` (`0x004a23a0`) / `EvSubItemGetAndAnim` (`0x004a2440`).
     pub deleted_item_model: Option<i32>,

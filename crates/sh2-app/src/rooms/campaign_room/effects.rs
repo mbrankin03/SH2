@@ -149,6 +149,56 @@ impl CampaignRoomController {
             active_tex_quality,
         );
 
+        // Sync live Maria companion (`MariaInitOnConnect` `SLUS_202.28` `0x00227e30`, `flag(15)`).
+        if let Some(sync_cmd) = effects.maria_connect_sync {
+            match sync_cmd {
+                sh2_core::campaign::MariaConnectSync::SpawnOrTeleport {
+                    james_pos,
+                    james_yaw,
+                } => {
+                    state
+                        .combat_arena
+                        .ai
+                        .maria
+                        .teleport_on_room_connect(glam::Vec3::from_array(james_pos), james_yaw);
+                }
+                sh2_core::campaign::MariaConnectSync::Despawn => {
+                    state.combat_arena.ai.maria.reset();
+                }
+            }
+        } else {
+            let is_main = state.sim_core.scenario.scenario
+                == sh2_core::scenario::ScenarioKind::LetterFromSilentHeaven;
+            let should_follow = is_main && state.sim_core.scenario.flags.get(15);
+            if should_follow && !state.combat_arena.ai.maria.is_present {
+                state.combat_arena.ai.maria.teleport_on_room_connect(
+                    state.sim_core.scenario.player_position,
+                    state.sim_core.scenario.player_yaw,
+                );
+            } else if !should_follow && state.combat_arena.ai.maria.is_present {
+                state.combat_arena.ai.maria.reset();
+            }
+        }
+        if !state.active_maria
+            && state.combat_arena.ai.maria.is_present
+            && state.companion_maria.is_none()
+        {
+            state.companion_maria = crate::assets::load_character_asset(
+                &state.render_ctx,
+                "Maria Companion",
+                &["data/chr/mar/lll_mar.mdl", "data/chr/mar/hhh_mar.mdl"],
+                &["data/chr/mar/lll_mar.anm", "data/chr/mar/p_hhh_mar.anm"],
+                active_tex_quality,
+            );
+            performed_sync_load = true;
+        }
+
+        // Sync Stage 38 Toluca Lake rowboat render state & lazy-load `boat.mdl` + `boat.anm`.
+        state.campaign_boat_render = effects.boat_state;
+        if effects.boat_state.is_some() {
+            performed_sync_load |= super::boat::ensure_campaign_boat_assets_loaded(state);
+        }
+
         // Re-evaluate flag-gated manifest enemy spawns mid-stage (`ConnectCharaWorkAdminOut`
         // `0x001cafe0` / `sh2pc.exe` `0x0059dbf3..0x0059dc02`, e.g. Stage 5 `flag(43)` unlocking
         // the 57 daytime Town East street enemies after exiting the Vachss Rd tunnel).
@@ -349,6 +399,8 @@ impl CampaignRoomController {
             state.campaign_messages.reset();
             state.campaign_npcs.clear();
             state.campaign_stage_props.clear();
+            state.combat_arena.ai.maria.reset();
+            state.campaign_boat_render = None;
             state.exit_room_to_menu(TitlePhase::MainMenu);
         }
 

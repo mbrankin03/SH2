@@ -118,6 +118,19 @@ pub(crate) fn step_connect_pipeline(
         },
         ConnectStep::PlacePlayer => {
             sim.snap_player_transform(Vec3::from_array(req.spawn_pos), req.spawn_yaw);
+            // `MariaInitOnConnect` (`SLUS_202.28` `0x00227e30`, `ConnectCharaWorkAdminIn` `0x001cb8c0`):
+            // when `flag(15)` (`ACT1_FLAG_MARIA_ACCOMPANYING`) is active in the main scenario, place
+            // companion Maria `500.0 mm` from James on every stage/room transition; otherwise despawn.
+            let is_main_scenario =
+                sim.scenario.scenario == crate::scenario::ScenarioKind::LetterFromSilentHeaven;
+            if is_main_scenario && sim.scenario.flags.get(15) {
+                effects.maria_connect_sync = Some(super::io::MariaConnectSync::SpawnOrTeleport {
+                    james_pos: req.spawn_pos,
+                    james_yaw: req.spawn_yaw,
+                });
+            } else {
+                effects.maria_connect_sync = Some(super::io::MariaConnectSync::Despawn);
+            }
             ConnectStepOutcome::Continue {
                 next_step: ConnectStep::RoomInit,
                 loading_screen_active,

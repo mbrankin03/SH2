@@ -69,9 +69,14 @@ impl AiSubsystem {
             }
         }
 
-        // 1. Update Maria companion
-        self.maria
-            .update(player_pos, player_yaw, &self.scratch_hostile_positions, dt);
+        // 1. Update Maria companion (`MariaSetHeight` `0x00226760` + `MariaSetHitColumn` `0x00226910`)
+        self.maria.update_with_collision(
+            player_pos,
+            player_yaw,
+            &self.scratch_hostile_positions,
+            collision,
+            dt,
+        );
 
         // 2. Target arbitration and enemy updates (`0x542ad0`)
         let player_target =

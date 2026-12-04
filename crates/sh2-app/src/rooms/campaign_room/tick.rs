@@ -137,6 +137,12 @@ pub(super) fn tick_and_render_3d(
     // while `CombatMode::Dying` is playing, hold off Game Over fade-out until collapse finishes.
     tick_input.player_death_anim_in_progress =
         state.combat_arena.player.mode == sh2_core::combat::CombatMode::Dying;
+    // Live Maria companion telemetry (`sh2pc.exe` `0x0048ed1e..0x0048ed8c` & `PlayerEventMariaDeadly` `0x00283880`).
+    if state.combat_arena.ai.maria.is_present && !state.active_maria {
+        tick_input.maria_distance_mm = Some(state.combat_arena.ai.maria.distance_to_james);
+        tick_input.maria_bumped = state.combat_arena.ai.maria.bumped_this_tick;
+        tick_input.maria_dead = state.combat_arena.ai.maria.is_dead();
+    }
     let was_player_locked = state
         .campaign_orchestrator
         .as_ref()
@@ -371,18 +377,27 @@ pub(super) fn tick_and_render_3d(
         // cleanly black while pumping `winit` events.
         clear_ldr_output_black(state);
     } else {
-        // During `DramaDemo`, keep `is_paused` false (unless user opened Pause Menu) so
-        // `step_cutscene_player` advances the `.dds` cutscene while `locks_gameplay_input()`
-        // suppresses player locomotion.
-        let render_paused = if now_in_drama_demo {
-            is_paused
-        } else {
-            is_paused || !allow_sim || state.async_loader.is_blocking_gameplay()
-        };
+        let is_rowing_boat = !now_in_drama_demo
+            && sh2_core::campaign::CampaignBoatTracker::is_rowing_active(
+                state.sim_core.scenario.current_stage,
+                &state.sim_core.scenario.flags,
+            );
         let (render_dt, render_dt_sec) = if performed_sync_load {
             (Duration::ZERO, 0.0)
         } else {
             (dt, campaign_dt_sec)
+        };
+        if is_rowing_boat && !is_paused && allow_sim && !state.async_loader.is_blocking_gameplay() {
+            super::boat::step_campaign_boat(state, render_dt, is_in_game);
+        }
+        // During `DramaDemo`, keep `is_paused` false (unless user opened Pause Menu) so
+        // `step_cutscene_player` advances the `.dds` cutscene while `locks_gameplay_input()`
+        // suppresses player locomotion. While rowing on Stage 38 Toluca Lake, bypass walking
+        // locomotion (`render_paused = true`) so `RowboatController` owns James's pose.
+        let render_paused = if now_in_drama_demo {
+            is_paused
+        } else {
+            is_paused || !allow_sim || is_rowing_boat || state.async_loader.is_blocking_gameplay()
         };
         CombatArenaRoomController::tick_and_render_3d(
             state,

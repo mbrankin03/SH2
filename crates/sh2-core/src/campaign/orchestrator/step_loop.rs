@@ -13,6 +13,7 @@ use super::super::io::{CampaignEffects, CampaignTickInput};
 use super::super::npc_spawns::evaluate_stage_room_npcs_into;
 use super::super::room_name::room_name_for_stage_pos;
 use super::super::stage_props::evaluate_stage_model_props_into;
+use super::super::stage_runtime::tick_stage_runtime;
 use super::super::state::{CampaignPhase, ConnectStep, OverlayMenuKind};
 use super::CampaignOrchestrator;
 
@@ -51,6 +52,9 @@ impl CampaignOrchestrator {
         effects.active_room_pickups.clear();
         effects.active_npcs.clear();
         effects.active_stage_props.clear();
+        effects.map_visibility_filter = None;
+        effects.active_stage_models.clear();
+        effects.room_fake_spot = None;
         effects.allow_gameplay_sim = false;
 
         match &mut self.phase {
@@ -365,7 +369,7 @@ impl CampaignOrchestrator {
                 numeric_room =
                     crate::fog::room_id_from_stage_code(&sim.scenario.current_room) as u16;
             }
-            let hook_cam_override = self.stage_audio.tick_all_time(
+            let stage_all_time = self.stage_audio.tick_all_time_full(
                 sim.scenario.current_stage,
                 numeric_room,
                 sim.scenario.player_position.to_array(),
@@ -379,7 +383,19 @@ impl CampaignOrchestrator {
                 &mut self.rng,
                 effects,
             );
-            if let Some(cmd) = hook_cam_override {
+            tick_stage_runtime(
+                sim,
+                &mut self.stage_parts,
+                &mut self.stage_models,
+                sim.scenario.current_stage,
+                numeric_room,
+                dt_sec,
+                input.enable_sh2ee_world_fixes,
+                &stage_all_time.model_states,
+                &stage_all_time.collision_commands,
+                effects,
+            );
+            if let Some(cmd) = stage_all_time.camera_override {
                 let pos = sim.scenario.player_position;
                 let yaw = sim.scenario.player_yaw;
                 self.event_camera

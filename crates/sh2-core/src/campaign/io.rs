@@ -3,6 +3,9 @@
 
 use crate::combat::WeaponGrip;
 use crate::events::engine::EventPositionalSound;
+use crate::events::stagemdl::StageModelInstance;
+use crate::events::stageparts::MapPartVisibilityFilter;
+use crate::lighting::DrawEnvBgSpotlight;
 use crate::world::{ActiveRoomPickup, TileStreamingPlan};
 
 use super::cutscene_handoff::{DramaDemoTrigger, FmvTrigger};
@@ -181,6 +184,17 @@ pub struct CampaignEffects {
     /// (`shCharacter_Manage_Delete` `0x001c6610` / `sh2pc.exe` `FUN_0053a700`, e.g. Stage 5
     /// `ev_prog[3]` step `0x0d` `0x0059d69b`: `FUN_0053a700(0, 0x200, 0)`).
     pub scripted_enemy_despawns: Vec<ScriptedEnemyDespawn>,
+    /// Unified per-frame `.map` sub-mesh visibility filter merged from `stageparts_tick`,
+    /// Act 1 `door_overrides`, and `horror_triggers` `model_states` (`EvDispControlModelExec`
+    /// `0x001ad5e0` / `sh2pc.exe` `0x004a2f60` / `SetDispOnOffMask` `0x005b4760`).
+    pub map_visibility_filter: Option<MapPartVisibilityFilter>,
+    /// Active animated stage-placed `.mdl` props (`stagemdl.c`: Hotel Music Box, Labyrinth Cube,
+    /// Labyrinth Elevator Gate, Old Man Coin, Maria Resting S3) with per-bone transform overrides.
+    pub active_stage_models: Vec<StageModelInstance>,
+    /// Active dynamic `DrawEnvData` background / fake spotlight (`sh2gde_CheckSpot_JmsOrBG`
+    /// `0x00175700`, `sh2pc.exe` `0x0059bae0` Room 205 `ap30` glowing dress beam + permanent
+    /// `ru05`/`ru09` spotlights `0x0047c910`).
+    pub room_fake_spot: Option<DrawEnvBgSpotlight>,
     /// `true` when gameplay simulation ticks (`SimulationCore::update`) are permitted this frame.
     pub allow_gameplay_sim: bool,
 }

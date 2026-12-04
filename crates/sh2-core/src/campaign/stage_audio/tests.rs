@@ -311,7 +311,7 @@ fn apartments_society_prison_and_gamewide_stages_trigger_cleanly() {
     }));
 
     let mut eff = CampaignEffects::default();
-    coord.on_stage_or_room_enter(39, 0xa7, &mut flags, &mut horror, &mut rng, &mut eff);
+    coord.on_stage_or_room_enter(40, 0xa7, &mut flags, &mut horror, &mut rng, &mut eff);
     assert!(eff
         .stage_positional_sounds
         .iter()

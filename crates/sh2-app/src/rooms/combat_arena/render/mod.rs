@@ -6,6 +6,7 @@ mod cutscene;
 mod scene;
 mod simulation;
 mod skinning;
+mod visibility;
 mod weather_fx;
 
 use std::time::Duration;
@@ -57,6 +58,7 @@ pub(super) fn tick_and_render_combat_arena_3d(
         .campaign_npcs
         .evaluate_skinning(dt.as_secs_f32(), is_paused);
     state.campaign_stage_props.evaluate_transforms();
+    state.campaign_stage_models.evaluate_transforms();
     state.campaign_pickups.evaluate_transforms();
 
     // Upload active Lying Figure acid-spit & Hyper Spray mist billboards (`enEfctDrawPoisonFog`

@@ -2,84 +2,9 @@
 //! and optional collision wireframe overlay.
 
 use super::skinning::SkinnedEnemyDraw;
+use super::visibility::sync_map_geo_visibility_overrides;
 use crate::state::AppState;
-use sh2_core::events::stages_act1::{
-    act1_eval_alltime_and_room, Act1StageId, Act1VanillaFixesConfig,
-};
 use sh2_ui::menu::TestRoomKind;
-
-/// Fast FNV-1a 64-bit hash over the 2048-byte `EventFlags` bitset (`SH2-182`).
-#[inline]
-fn event_flags_fingerprint(flags: &sh2_core::EventFlags) -> u64 {
-    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    let (chunks, _) = flags.as_bytes().as_chunks::<8>();
-    for chunk in chunks {
-        h ^= u64::from_le_bytes(*chunk);
-        h = h.wrapping_mul(0x0100_0000_01b3);
-    }
-    h
-}
-
-/// Syncs Act 1 `EvRoomInit` / `EvAllTimeFunc` `.map` `geo_id` display-control overrides
-/// (`Act1LifecycleSnapshot::door_overrides`, e.g. `stg_ovservation.c` `0x005a1350` hiding
-/// group `0x03` in `ob01.map` once `flag(24)` is set) to [`sh2_renderer::RenderContext`].
-///
-/// Guarded by a dirty key `(cutscene_active, stage, room_id, flags_hash)` so unchanged frames
-/// skip cloning `EventFlags`, evaluating lifecycle hooks, and reallocating filter maps (`SH2-182`).
-fn sync_map_geo_visibility_overrides(
-    state: &mut AppState,
-    active_room_name: &str,
-    cutscene_active: bool,
-    player_pos: glam::Vec3,
-) {
-    let act1_stage = if cutscene_active {
-        None
-    } else if state.active_test_room == TestRoomKind::ObservationDeck
-        || active_room_name.eq_ignore_ascii_case("ob01")
-    {
-        Some(Act1StageId::Observation)
-    } else {
-        Act1StageId::from_raw(state.sim_core.scenario.current_stage as u8)
-    };
-    let room_id = sh2_renderer::GpuMap::parse_base_room_id_from_map_name(active_room_name) as u8;
-    let flags_hash = if act1_stage.is_some() {
-        event_flags_fingerprint(&state.sim_core.scenario.flags)
-    } else {
-        0
-    };
-    let key = (
-        cutscene_active,
-        act1_stage.map(|s| s as u8),
-        room_id,
-        flags_hash,
-    );
-    if state.last_map_geo_vis_key == Some(key) {
-        return;
-    }
-    state.last_map_geo_vis_key = Some(key);
-
-    let Some(stage) = act1_stage else {
-        state.render_ctx.set_map_visibility_filter(None);
-        return;
-    };
-
-    // Clone flags so render-phase lifecycle evaluation never mutates gameplay progression state.
-    let mut flags_snapshot = state.sim_core.scenario.flags.clone();
-    let snap = act1_eval_alltime_and_room(
-        stage,
-        room_id,
-        [player_pos.x, player_pos.y, player_pos.z],
-        0,
-        state.sim_core.scenario.flashlight_on,
-        state.sim_core.scenario.flashlight_on,
-        Act1VanillaFixesConfig::default(),
-        &mut flags_snapshot,
-        &state.sim_core.scenario.puzzle_state,
-    );
-    state
-        .render_ctx
-        .set_map_geo_overrides(stage as u16, &snap.door_overrides);
-}
 
 pub(super) fn submit_scene_draw(
     state: &mut AppState,
@@ -228,6 +153,9 @@ pub(super) fn submit_scene_draw(
             state.campaign_npcs.collect_draw_items(&mut gameplay_draw);
             state
                 .campaign_stage_props
+                .collect_draw_items(&mut gameplay_draw);
+            state
+                .campaign_stage_models
                 .collect_draw_items(&mut gameplay_draw);
             state
                 .campaign_pickups

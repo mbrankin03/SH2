@@ -277,9 +277,11 @@ impl StageEventDispatcher {
         out: &mut StageHookOutput,
     ) {
         match ctx.room_id {
-            // 0x59bae1..0x59bc41: Room 0x17
+            // `sh2pc.exe` `0x0059bae1..0x0059bb22`: Room `0x17` (`ap30` Room 205).
+            // `0x0059bb00`: `mov eax, ds:0x1f7a9e0` (flag word 0 = flags `0..31`),
+            // `test al, al; js` (bit 7 = flag `7`) / `test ah, 0x3; jne` (bits 8..9 = flags `8`, `9`).
             0x17 => {
-                let visible = flags.get(39) || flags.get(40) || flags.get(41);
+                let visible = flags.get(7) || flags.get(8) || flags.get(9);
                 out.model_states.push(ModelStateCommand {
                     model_id: 0x20,
                     state: if visible { 0 } else { -1 },

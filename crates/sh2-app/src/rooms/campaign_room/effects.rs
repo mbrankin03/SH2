@@ -143,11 +143,22 @@ impl CampaignRoomController {
             &effects.active_stage_props,
             active_tex_quality,
         );
+        performed_sync_load |= state.campaign_stage_models.sync_active_models(
+            &state.render_ctx,
+            &effects.active_stage_models,
+            active_tex_quality,
+        );
         performed_sync_load |= state.campaign_pickups.sync_active_pickups(
             &state.render_ctx,
             &effects.active_room_pickups,
             active_tex_quality,
         );
+        // Apply unified per-frame `.map` display-control visibility filter (`stageparts` +
+        // Act 1 `door_overrides` + `horror_triggers` `model_states`) and dynamic room fake-spot.
+        state
+            .render_ctx
+            .set_map_visibility_filter(effects.map_visibility_filter.clone());
+        state.campaign_room_fake_spot = effects.room_fake_spot;
 
         // Re-evaluate flag-gated manifest enemy spawns mid-stage (`ConnectCharaWorkAdminOut`
         // `0x001cafe0` / `sh2pc.exe` `0x0059dbf3..0x0059dc02`, e.g. Stage 5 `flag(43)` unlocking
@@ -349,6 +360,8 @@ impl CampaignRoomController {
             state.campaign_messages.reset();
             state.campaign_npcs.clear();
             state.campaign_stage_props.clear();
+            state.campaign_stage_models.clear();
+            state.campaign_room_fake_spot = None;
             state.exit_room_to_menu(TitlePhase::MainMenu);
         }
 

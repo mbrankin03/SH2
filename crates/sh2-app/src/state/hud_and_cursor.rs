@@ -154,6 +154,8 @@ impl AppState {
         self.campaign_messages.reset();
         self.campaign_npcs.clear();
         self.campaign_stage_props.clear();
+        self.campaign_stage_models.clear();
+        self.campaign_room_fake_spot = None;
         self.campaign_pickups.clear();
         self.enemy_assets.evict_all();
         self.bgm_manager.stop_all(self.audio_engine.as_mut());

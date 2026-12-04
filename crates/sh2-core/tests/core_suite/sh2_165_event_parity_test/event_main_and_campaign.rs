@@ -165,14 +165,14 @@ fn event_main_standard_16_iter_chain_message_flag_and_move_plus_program() {
 
 #[test]
 fn room208_clock_flag_aligned_to_81_and_campaign_forwards_prog_dir_keys() {
-    // 1. Solving Stage 7 prog #6 sets FLAG_APART_CLOCK_SOLVED (81), unlocking PushableObjectKind
+    // 1. Solving Stage 7 prog #5 (`sh2pc.exe` `0x0059c2e0`, open clock hands) sets FLAG_APART_CLOCK_SOLVED (81), unlocking PushableObjectKind
     let mut flags = EventFlags::new();
     let mut puzzle = sh2_core::events::PuzzleState::new();
     puzzle.write_u16(PZ_CLOCK, 0x8980); // 9:10 = solved
     let mut inv = InventoryManager::new();
     let mut overlay = sh2_core::cutaway::CutawayOverlayEngine::new();
     let mut runner = StageProgramRunner::new();
-    runner.start(7, 6, 0);
+    runner.start(7, 5, 0);
     assert!(runner.tick(
         0,
         0,
@@ -214,7 +214,7 @@ fn room208_clock_flag_aligned_to_81_and_campaign_forwards_prog_dir_keys() {
     orch.fade = ScreenFadeState::default();
     orch.player_locked = false;
 
-    sim.scenario.prog_runner.start(7, 6, 0);
+    sim.scenario.prog_runner.start(7, 5, 0);
     // Tick 0 enters step 1 (sets picture -> starts fade-out-to-cutaway; fast-forward fade)
     for _ in 0..130 {
         let _ = orch.step(&mut sim, &CampaignTickInput::default(), 1.0 / 60.0);

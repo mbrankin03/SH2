@@ -235,6 +235,9 @@ impl GoldenPathRunner {
         for spawn in &effects.scripted_enemy_spawns {
             self.ai.apply_scripted_enemy_spawn(spawn);
         }
+        if let Some((kind, arg)) = effects.enemy_wake_kind {
+            self.ai.apply_enemy_wake_kind(kind, arg);
+        }
         if effects.allow_gameplay_sim {
             self.sim.input.state = *move_input;
             let _ = self

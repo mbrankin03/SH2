@@ -117,7 +117,7 @@ pub(crate) fn render_horror_room_hud(
             f.get(553)
         ),
         5 => format!(
-            "WOOD SIDE 2F: EvProgAnyoneCry (7,1) / EvProgMonkeyKick206 (7,17) | Flag 69 (Flashlight)={} Flag 70 (TV Static)={} | prog_runner={}",
+            "WOOD SIDE 2F: EvProgAnyoneCry (7,13) / EvProgMonkeyKick206 (7,20) | Flag 69 (Flashlight)={} Flag 70 (TV Static)={} | prog_runner={}",
             f.get(69),
             f.get(70),
             state.sim_core.scenario.prog_runner.is_running()

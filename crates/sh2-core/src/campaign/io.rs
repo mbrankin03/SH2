@@ -181,6 +181,12 @@ pub struct CampaignEffects {
     /// (`shCharacter_Manage_Delete` `0x001c6610` / `sh2pc.exe` `FUN_0053a700`, e.g. Stage 5
     /// `ev_prog[3]` step `0x0d` `0x0059d69b`: `FUN_0053a700(0, 0x200, 0)`).
     pub scripted_enemy_despawns: Vec<ScriptedEnemyDespawn>,
+    /// World pickup sub-character ID (`item_to_chara[id]` at `sh2pc.exe` `0x0088fa58`) deleted by
+    /// `EvSubItemGet` (`0x004a23a0`) / `EvSubItemGetAndAnim` (`0x004a2440`).
+    pub deleted_item_model: Option<i32>,
+    /// Scripted enemy wake command `(kind, arg)` emitted by `FUN_004a8be0(kind, arg)` (e.g.
+    /// `Some((2, 1))` waking the dormant Room 205 Mannequin in Stage 7 #14 `0x0059b2f0`).
+    pub enemy_wake_kind: Option<(u8, u8)>,
     /// `true` when gameplay simulation ticks (`SimulationCore::update`) are permitted this frame.
     pub allow_gameplay_sim: bool,
 }

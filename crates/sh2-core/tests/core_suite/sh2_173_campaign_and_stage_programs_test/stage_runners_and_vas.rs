@@ -9,7 +9,8 @@ fn pushables_and_multi_floor_elevator_panel_work_through_stage_runner() {
     let mut overlay = CutawayOverlayEngine::new();
     let mut elevator = None;
 
-    // 1. Stage 7 #7 Grandfather Clock push (`0x0059a840`) requires flag 81 -> sets flag 82 & SE `0x4a51`
+    // 1. Stage 7 #7 (`0x0059a840`) is `EvSubItemUse0(0x1e Fire Escape Key, 0x18, 0x4a51, ..., 1)`.
+    inv.item_get_now(0x1e);
     runner.start(7, 7, 0);
     runner.tick(
         0,
@@ -21,22 +22,17 @@ fn pushables_and_multi_floor_elevator_panel_work_through_stage_runner() {
         &mut overlay,
         RiddleDifficulty::Normal,
     );
-    assert!(!flags.get(FLAG_APART_CLOCK_PUSHED));
-
-    flags.set(FLAG_APART_CLOCK_SOLVED, true);
-    runner.start(7, 7, 0);
-    runner.tick(
-        0,
-        0,
-        0.016,
-        &mut flags,
-        &mut puzzle,
-        &mut inv,
-        &mut overlay,
-        RiddleDifficulty::Normal,
-    );
-    assert!(flags.get(FLAG_APART_CLOCK_PUSHED));
+    assert!(!inv.has_item(0x1e));
+    assert_eq!(runner.active_message_id(), Some(0x18));
     assert_eq!(runner.sound_effects(), &[0x4a51]);
+    runner.abort(&mut overlay, &flags);
+
+    // Grandfather Clock push requires flag 81 -> sets flag 82.
+    assert!(!sh2_core::PushableObjectKind::Apart208GrandfatherClock.trigger_push(&mut flags));
+    assert!(!flags.get(FLAG_APART_CLOCK_PUSHED));
+    flags.set(FLAG_APART_CLOCK_SOLVED, true);
+    assert!(sh2_core::PushableObjectKind::Apart208GrandfatherClock.trigger_push(&mut flags));
+    assert!(flags.get(FLAG_APART_CLOCK_PUSHED));
 
     // 2. Stage 26 #2 Hospital B1 Storeroom Shelf push (`0x00588220` / `0x00588370`) sets flag 223,
     //    while Stage 24 #2 (`0x0058aa50`) does NOT set flag 223.

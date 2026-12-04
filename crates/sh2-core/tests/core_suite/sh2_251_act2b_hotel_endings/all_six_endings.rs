@@ -237,6 +237,11 @@ fn all_six_main_endings_reach_ending_credits_with_zero_softlocks() {
             showing_results: false,
         }
     );
+    // `sh2pc.exe` `0x00578ee2..0x00578ef3`: `EvProgUfoMado` sets retail `flag 727` (`0x01f7aa38 |= 0x800000`).
+    assert!(
+        sim.scenario.flags.get(727),
+        "UFO ending must set retail flag 727"
+    );
 }
 
 #[test]

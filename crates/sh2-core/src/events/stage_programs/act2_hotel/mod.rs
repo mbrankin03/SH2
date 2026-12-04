@@ -9,6 +9,7 @@ mod prog_otherworld;
 
 pub use hotel_normal::HOTEL_NORMAL_SPECS;
 pub use hotel_otherworld::HOTEL_OTHERWORLD_SPECS;
+pub use prog_otherworld::{FIRE_WALL_ATTACK_KIND, FIRE_WALL_DAMAGE_HP_RATIO};
 
 use crate::config::RiddleDifficulty;
 use crate::cutaway::CutawayOverlayEngine;

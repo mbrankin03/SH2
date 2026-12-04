@@ -62,24 +62,24 @@ fn render_act2b_room(
         })
         .collect();
 
-    // Place camera inside the room's AABB at eye height looking diagonally across the interior.
+    // Place camera near room center looking slightly downward across the interior architecture.
     let (bmin, bmax) = map_aabb(&map);
     let center = (bmin + bmax) * 0.5;
     let extent = bmax - bmin;
     let eye = glam::Vec3::new(
-        center.x - extent.x * 0.22,
-        bmax.y - (extent.y * 0.35).min(1700.0),
-        center.z - extent.z * 0.22,
+        center.x - extent.x * 0.08,
+        bmax.y - (extent.y * 0.42).min(2000.0),
+        center.z - extent.z * 0.08,
     );
     let target = glam::Vec3::new(
-        center.x + extent.x * 0.12,
-        bmax.y - (extent.y * 0.28).min(1400.0),
-        center.z + extent.z * 0.12,
+        center.x + extent.x * 0.18,
+        bmax.y - (extent.y * 0.22).min(1100.0),
+        center.z + extent.z * 0.18,
     );
 
     let view = glam::Mat4::look_at_rh(eye, target, glam::Vec3::NEG_Y);
     let proj = sh2_renderer::perspective_rh_reverse_z(
-        52.0_f32.to_radians(),
+        58.0_f32.to_radians(),
         640.0 / 360.0,
         25.0,
         120_000.0,

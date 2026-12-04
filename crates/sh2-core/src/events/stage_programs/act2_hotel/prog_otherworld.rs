@@ -7,8 +7,13 @@
 //! - Stage 44 `#5` (`0x005768c0`): `EvProgEggHoleOnDoor` (mount eggs `72`/`73`, `SE 0x44c7`/`0x4a3c`).
 //! - Stage 44 `#6` (`0x00576490`): `EvProgEndingJudge` (sets `618`=Leave, `619`=Maria, `620`=In Water, `621`=Rebirth).
 //! - Stage 45 `#1` (`0x005759b0`): Reading Room headphones (`EvProgNotifyDeath`, `demo 86`, `flag 500`).
+//!   Note: Stage 45 `#2` (`0x00575aa0`) is `EvSubItemGet(75)` (Book: "Crimson Ceremony", handled
+//!   by `HOTEL_OTHERWORLD_SPECS`), while Rooms 202/219 non-Euclidean corridor teleport
+//!   (`is_hotel_2f_teleport_corridor_room` / `HOTEL_2F_OTHERWORLD_TELEPORT_MASK`, `sh2pc.exe`
+//!   `0x00575dd2`) is driven by Stage 45's `EvAllTime` / `Event_List` door transitions rather than `ev_prog[2]`.
 //! - Stage 46 `#1` (`0x00575910`): 3F Observation Room Dog Key (`EvProgUseDogKey`, `item 25`, `flag 516`, `SE 0x4270`).
-//! - Stage 47 `#2` (`0x00575580`): Angela Fire Staircase flame-wall pushback.
+//! - Stage 47 `#2` (`0x00575580`): Angela Fire Staircase flame-wall hit (`0x008c6ed0` = `(0, 0, -250.0)` mm
+//!   knockback + `0x0069f3d4 = 0.05f * max_hp` fire damage, attack kind `0x3e` via `0x00545330`).
 
 use crate::cutaway::CutawayOverlayEngine;
 use crate::endings::{
@@ -31,8 +36,14 @@ const SE_DOG_KEY_DOOR: u32 = 0x4270;
 /// Flooded Basement Elevator power/arrival flags (`sh2pc.exe` `0x005777f3` & `0x00577c2c`).
 const FLAG_HOTEL_BF_B_ELEVATOR_ACTIVE: usize = 478;
 const FLAG_HOTEL_BF_B_ELEVATOR_DONE: usize = 479;
-/// Angela Fire Staircase flame-wall pushback distance in PS2 mm (`sh2pc.exe` `0x00575580`).
-const FIRE_WALL_PUSHBACK_MM: f32 = 500.0;
+/// Angela Fire Staircase flame-wall knockback vector Z magnitude in PS2 mm
+/// (`sh2pc.exe` `0x0057558b`: `push $0x8c6ed0`, where `*(f32[4]*)0x008c6ed0 == [0.0, 0.0, -250.0, 0.0]`).
+const FIRE_WALL_PUSHBACK_MM: f32 = 250.0;
+/// Angela Fire Staircase flame-wall HP damage fraction (`sh2pc.exe` `0x00575590`: `fmuls 0x69f3d4` = `0.05f`
+/// times `player->max_hp` at `+0x140`, passed with attack kind `0x3e` to `0x00545330`).
+pub const FIRE_WALL_DAMAGE_HP_RATIO: f32 = 0.05;
+/// Angela Fire Staircase flame-wall attack kind (`sh2pc.exe` `0x0057559a`: `push $0x3e; call 0x545330`).
+pub const FIRE_WALL_ATTACK_KIND: u8 = 0x3e;
 
 /// Dispatches bespoke Lakeview Hotel Otherworld (`Stages 43..=47`) `ev_prog` coroutines.
 #[allow(clippy::too_many_arguments)]
@@ -94,17 +105,28 @@ pub(super) fn tick_otherworld(
             true
         }
         // Stage 44 #5 (`0x005768c0`): `EvProgEggHoleOnDoor` — mount Rust-Colored (`72`) & Scarlet (`73`) Eggs.
+        // Match `p.completion_flag` (`498` -> Scarlet Egg `73`, `497` -> Rust Egg `72`) so using
+        // Scarlet Egg while carrying both eggs consumes `73` + sets `498` without double-setting `497`.
         (44, 5) => {
             p.locked = true;
             let left_occupied =
                 flags.get(FLAG_EGG_RUST_PLACED_LEFT) || flags.get(FLAG_EGG_SCARLET_PLACED_LEFT);
-            let egg_id = if inventory.has_item(ITEM_RUST_COLORED_EGG) {
-                Some(ITEM_RUST_COLORED_EGG)
-            } else if inventory.has_item(ITEM_SCARLET_EGG) {
-                Some(ITEM_SCARLET_EGG)
-            } else {
-                None
+            let preferred_egg = match usize::from(p.completion_flag) {
+                crate::events::stages_act2::FLAG_SCARLET_EGG_INSERTED => Some(ITEM_SCARLET_EGG),
+                crate::events::stages_act2::FLAG_RUST_EGG_INSERTED => Some(ITEM_RUST_COLORED_EGG),
+                _ => None,
             };
+            let egg_id = preferred_egg
+                .filter(|&id| inventory.has_item(id))
+                .or_else(|| {
+                    if inventory.has_item(ITEM_RUST_COLORED_EGG) {
+                        Some(ITEM_RUST_COLORED_EGG)
+                    } else if inventory.has_item(ITEM_SCARLET_EGG) {
+                        Some(ITEM_SCARLET_EGG)
+                    } else {
+                        None
+                    }
+                });
             if let Some(id) = egg_id {
                 if let Some((_both_placed, se_id)) =
                     apply_otherworld_hotel_egg(id, left_occupied, flags, inventory)

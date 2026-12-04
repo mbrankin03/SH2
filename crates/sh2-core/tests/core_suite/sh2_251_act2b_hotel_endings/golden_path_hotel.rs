@@ -78,10 +78,11 @@ fn hotel_normal_bar_music_box_elevator_briefcase_and_vcr_golden_path() {
     run_prog_ticks(&mut sim, 39, 6, 387, &[0]);
     assert!(sim.scenario.flags.get(FLAG_BAR_DOOR_UNLOCKED));
 
-    // 2. Stage 40 #11: Restaurant Laura cutscene -> Letter from Laura (item 22) + flags 528, 636.
+    // 2. Stage 40 #11: Restaurant Laura cutscene -> Letter from Laura (item 22) + flags 528, 636, 383.
     run_prog_ticks(&mut sim, 40, 11, 0, &[0]);
     assert!(sim.scenario.flags.get(528));
     assert!(sim.scenario.flags.get(636));
+    assert!(sim.scenario.flags.get(383));
     assert!(sim.scenario.inventory_mgr.has_item(22));
     assert_eq!(sim.scenario.prog_runner.take_requested_demo(), Some(78));
 
@@ -273,7 +274,67 @@ fn hotel_normal_bar_music_box_elevator_briefcase_and_vcr_golden_path() {
 
 #[test]
 fn hotel_otherworld_twin_ph_eggs_corridor_headphones_dog_key_and_fire_wall() {
-    let (mut sim, orch) = make_stage_orch(44, "ru33");
+    // 0. Stage 43 #1: Flooded Basement Employee Elevator sets flags 478, 22 (2F), and 479.
+    {
+        let (mut sim43, _orch43) = make_stage_orch(43, "ru09");
+        let scen = &mut sim43.scenario;
+        // Empty inventory so HotelEmployee weight sensor (`try_board_employee_elevator`) passes.
+        scen.inventory_mgr = sh2_core::inventory::InventoryManager::new();
+        scen.prog_runner.start(43, 1, 0);
+        // Step 0 opens panel (`HotelEmployee`: [3F, 2F, 1F, B1]); move down once to 2F (`flag 22`).
+        let _ = scen.prog_runner.tick_with_campaign(
+            0,
+            0,
+            DT_60HZ,
+            &mut scen.flags,
+            &mut scen.puzzle_state,
+            &mut scen.inventory_mgr,
+            &mut scen.cutaway_overlay,
+            scen.riddle_difficulty,
+            None,
+            None,
+            Some(&mut scen.active_elevator),
+        );
+        assert!(scen.flags.get(478));
+        // Move cursor from 3F (0) to 2F (1) and confirm destination (`flag 22`), then tick 3.0s ride.
+        let _ = scen.prog_runner.tick_with_campaign(
+            PROG_KEY_DOWN | PROG_KEY_A,
+            PROG_KEY_DOWN | PROG_KEY_A,
+            DT_60HZ,
+            &mut scen.flags,
+            &mut scen.puzzle_state,
+            &mut scen.inventory_mgr,
+            &mut scen.cutaway_overlay,
+            scen.riddle_difficulty,
+            None,
+            None,
+            Some(&mut scen.active_elevator),
+        );
+        for _ in 0..200 {
+            if !scen.prog_runner.tick_with_campaign(
+                0,
+                0,
+                DT_60HZ,
+                &mut scen.flags,
+                &mut scen.puzzle_state,
+                &mut scen.inventory_mgr,
+                &mut scen.cutaway_overlay,
+                scen.riddle_difficulty,
+                None,
+                None,
+                Some(&mut scen.active_elevator),
+            ) {
+                break;
+            }
+        }
+        assert!(scen.flags.get(22), "Stage 43 #1 must set 2F dest flag 22");
+        assert!(
+            scen.flags.get(479),
+            "Stage 43 #1 must set completion flag 479"
+        );
+    }
+
+    let (mut sim, mut orch) = make_stage_orch(44, "ru33");
 
     // 1. Twin PH suicide sets flag 483 and does NOT prematurely grant Rust/Scarlet Eggs.
     sim.scenario.apply_boss_events(&AiBossEvents {
@@ -290,27 +351,39 @@ fn hotel_otherworld_twin_ph_eggs_corridor_headphones_dog_key_and_fire_wall() {
     assert!(sim.scenario.inventory_mgr.has_item(ITEM_RUST_COLORED_EGG));
     assert!(sim.scenario.inventory_mgr.has_item(ITEM_SCARLET_EGG));
 
-    // 3. Stage 44 #5 mounts both eggs onto the two corridor doors.
-    run_prog_ticks(&mut sim, 44, 5, 0, &[0]);
-    assert!(sim.scenario.flags.get(FLAG_RUST_EGG_INSERTED));
-    assert!(!sim.scenario.flags.get(FLAG_SCARLET_EGG_INSERTED));
-    run_prog_ticks(&mut sim, 44, 5, 0, &[0]);
+    // 3. Stage 44 #5 regression test: using Scarlet Egg (`completion_flag = 498`) while carrying
+    //    BOTH eggs must consume Scarlet (73) and set 498 ONLY (keeping Rust 72 & 497 unset).
+    run_prog_ticks(&mut sim, 44, 5, FLAG_SCARLET_EGG_INSERTED as u16, &[0]);
     assert!(sim.scenario.flags.get(FLAG_SCARLET_EGG_INSERTED));
-    assert!(!sim.scenario.inventory_mgr.has_item(ITEM_RUST_COLORED_EGG));
+    assert!(!sim.scenario.flags.get(FLAG_RUST_EGG_INSERTED));
     assert!(!sim.scenario.inventory_mgr.has_item(ITEM_SCARLET_EGG));
+    assert!(sim.scenario.inventory_mgr.has_item(ITEM_RUST_COLORED_EGG));
 
-    // 4. Stage 44 Room 0xba: Mary corridor monologue ticks in ActiveGameplay -> sets flag 501.
-    sim.scenario.set_current_room("ru66"); // fallback overridden via direct tracker check
-    assert_eq!(ROOM_HOTEL_CORRIDOR_MONOLOGUE, 0xba);
+    // Mounting the second egg (`completion_flag = 497`) consumes Rust (72) and unlocks door.
+    run_prog_ticks(&mut sim, 44, 5, FLAG_RUST_EGG_INSERTED as u16, &[0]);
+    assert!(sim.scenario.flags.get(FLAG_RUST_EGG_INSERTED));
+    assert!(!sim.scenario.inventory_mgr.has_item(ITEM_RUST_COLORED_EGG));
+
+    // 4. Stage 44 Room 0xba: drive Mary corridor monologue end-to-end via `orch.step`
+    //    (`room_name_for_stage_pos(44, [40_000.0, 0.0, 0.0]) == 0xba`, `ending_hooks.rs`).
+    //    Set `flag 484` (post-Twin PH cutscene done) so `Stage 44` stays in `ActiveGameplay`.
+    sim.scenario.flags.set(484, true);
+    sim.snap_player_transform(glam::Vec3::new(40_000.0, 0.0, 0.0), 0.0);
+    assert_eq!(
+        sh2_core::campaign::room_name::room_name_for_stage_pos(44, [40_000.0, 0.0, 0.0]),
+        ROOM_HOTEL_CORRIDOR_MONOLOGUE
+    );
     for _ in 0..320 {
-        if sim
-            .scenario
-            .ending_tracker
-            .tick_mary_corridor_monologue(ROOM_HOTEL_CORRIDOR_MONOLOGUE, 1.0)
-        {
-            sim.scenario
-                .flags
-                .set(FLAG_MARY_HALLWAY_MONOLOGUE_COMPLETE, true);
+        let input = if matches!(orch.phase, CampaignPhase::DramaDemo { .. }) {
+            CampaignTickInput {
+                drama_demo_finished: true,
+                ..Default::default()
+            }
+        } else {
+            CampaignTickInput::default()
+        };
+        let _ = orch.step(&mut sim, &input, 1.0);
+        if sim.scenario.flags.get(FLAG_MARY_HALLWAY_MONOLOGUE_COMPLETE) {
             break;
         }
     }
@@ -340,11 +413,11 @@ fn hotel_otherworld_twin_ph_eggs_corridor_headphones_dog_key_and_fire_wall() {
     assert!(sim.scenario.flags.get(FLAG_DOG_KEY_DOOR_UNLOCKED));
     assert!(!sim.scenario.inventory_mgr.has_item(ITEM_DOG_KEY));
 
-    // 8. Stage 47 #2 Angela Fire Staircase flame-wall emits walkback delta without softlocking.
+    // 8. Stage 47 #2 Angela Fire Staircase flame-wall emits exact retail -250.0 mm knockback (`0x008c6ed0`).
     run_prog_ticks(&mut sim, 47, 2, 0, &[0]);
     assert_eq!(
         sim.scenario.prog_runner.take_walkback_delta(),
-        Some([0.0, 0.0, -500.0])
+        Some([0.0, 0.0, -250.0])
     );
     assert_eq!(orch.phase, CampaignPhase::ActiveGameplay);
 }

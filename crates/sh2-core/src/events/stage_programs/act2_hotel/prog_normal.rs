@@ -31,6 +31,10 @@ use super::super::{elevator, puzzles_act2, ProgTickOut};
 
 /// Letter from Laura item ID (`sh2pc.exe` `0x0057bfd1`: `push $0x16; call 0x49e7a0`).
 const ITEM_LETTER_FROM_LAURA: u8 = 22;
+/// Restaurant Laura cutscene completion flag (`sh2pc.exe` `0x0057bfd6`: `0x01f7aa0c |= 0x80000000` -> `flag 383`).
+const FLAG_LAURA_RESTAURANT_LETTER: usize = 383;
+/// UFO Ending current-run event flag (`sh2pc.exe` `0x00578ee2..0x00578ef3`: `0x01f7aa38 |= 0x800000` -> `flag 727`).
+const FLAG_ENDING_UFO_COMPLETE: usize = 727;
 /// Bar Venus Tears can-opening SFX (`sh2pc.exe` `0x0057d4ed`: `SeCallPos(0x44c5)`).
 const SE_BAR_CAN_OPEN: u32 = 0x44c5;
 /// Bar Venus Tears lightbulb socket SFX (`sh2pc.exe` `0x0057d880`: `19905` = `0x4dc1`).
@@ -117,11 +121,12 @@ pub(super) fn tick_normal(
             );
             true
         }
-        // Stage 40 #11 (`0x0057bce0`): Restaurant Laura cutscene (`demo 78`, `flags 528, 636`, `ItemGet(22)`).
+        // Stage 40 #11 (`0x0057bce0`): Restaurant Laura cutscene (`demo 78`, `flags 528, 636, 383`, `ItemGet(22)`).
         (40, 11) => {
             p.locked = true;
             flags.set(636, true);
             flags.set(528, true);
+            flags.set(FLAG_LAURA_RESTAURANT_LETTER, true);
             out.requested_demo = Some(78);
             out.active_message_id = Some(46);
             if !inventory.has_item(ITEM_LETTER_FROM_LAURA) {
@@ -223,9 +228,9 @@ pub(super) fn tick_normal(
             );
             true
         }
-        // Stage 42 #5 (`0x00578c30`): Room 312 Window UFO Ending (`EvProgUfoMado`, `0x20`).
+        // Stage 42 #5 (`0x00578c30`): Room 312 Window UFO Ending (`EvProgUfoMado`, `0x20`, `flag 727`).
         (42, 5) => {
-            tick_ufo_mado(p, down, dt, ufo_slideshow, out);
+            tick_ufo_mado(p, down, dt, flags, ufo_slideshow, out);
             true
         }
         _ => false,
@@ -233,12 +238,14 @@ pub(super) fn tick_normal(
 }
 
 /// Stage 42 `#5` (`EvProgUfoMado`, `sh2pc.exe` `0x00578c30..0x00578f63`):
-/// Plays the 35-slide Director's Cut UFO comic & silent-film staff credits (`UfoSlideShowPlayer`)
-/// and records `ClearData::ENDING_UFO` (`0x20` at `0x00578ed6`).
+/// Plays the 35-slide Director's Cut UFO comic & silent-film staff credits (`UfoSlideShowPlayer`),
+/// records `ClearData::ENDING_UFO` (`0x20` at `0x00578ed6`), and sets retail `flag 727`
+/// (`0x01f7aa38 |= 0x800000` at `0x00578ee2..0x00578ef3`).
 fn tick_ufo_mado(
     p: &mut ProgContext,
     down: u32,
     dt: f32,
+    flags: &mut EventFlags,
     ufo_slideshow: &mut Option<UfoSlideShowPlayer>,
     out: &mut ProgTickOut,
 ) {
@@ -260,6 +267,7 @@ fn tick_ufo_mado(
                 if player.finished {
                     *ufo_slideshow = None;
                     out.active_message_id = None;
+                    flags.set(FLAG_ENDING_UFO_COMPLETE, true);
                     out.triggered_ending = Some(0x20);
                     p.locked = false;
                     out.finished = true;
@@ -267,6 +275,7 @@ fn tick_ufo_mado(
                     out.finished = false;
                 }
             } else {
+                flags.set(FLAG_ENDING_UFO_COMPLETE, true);
                 out.triggered_ending = Some(0x20);
                 p.locked = false;
                 out.finished = true;

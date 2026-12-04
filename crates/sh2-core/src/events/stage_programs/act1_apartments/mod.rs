@@ -23,7 +23,7 @@ pub fn specs_for_stage(stage: u8) -> &'static [StaticProgSpec] {
 use crate::config::RiddleDifficulty;
 use crate::cutaway::CutawayOverlayEngine;
 use crate::inventory::InventoryManager;
-use crate::world::{PushableObjectKind, FLAG_APART_CLOCK_SOLVED};
+use crate::world::FLAG_APART_CLOCK_SOLVED;
 
 use super::super::{
     is_clock_solved, step_clock_needles, EventFlags, ProgContext, PuzzleState, PROG_KEY_A,
@@ -46,8 +46,8 @@ pub(super) fn tick_bespoke(
     out: &mut ProgTickOut,
 ) -> bool {
     match (p.stage, p.prog_no) {
-        // Stage 7 #1: Wood Side E 2F scream jumpscare (`EvProgAnyoneCry`, `0x0059b1f0`)
-        (7, 1) => {
+        // Stage 7 #13: Wood Side E 2F scream jumpscare (`EvProgAnyoneCry`, `0x0059b1f0`)
+        (7, 13) => {
             match p.sub {
                 0 => {
                     p.locked = true;
@@ -142,20 +142,8 @@ pub(super) fn tick_bespoke(
             }
             true
         }
-        // Stage 7 #7: Push Room 208 Grandfather Clock (`sh2pc.exe` `0x0059a840`, SE `0x4a51` at `0x0059a849`)
-        (7, 7) => {
-            p.locked = true;
-            if PushableObjectKind::Apart208GrandfatherClock.trigger_push(flags) {
-                out.sound_effects.push(0x4a51);
-            } else {
-                p.flag_set = false;
-            }
-            p.locked = false;
-            out.finished = true;
-            true
-        }
-        // Stage 7 #17: Wood Side E 2F Room 206 thud (`EvProgMonkeyKick206`, `0x0059b980`)
-        (7, 17) => {
+        // Stage 7 #20: Wood Side E 2F Room 206 thud (`EvProgMonkeyKick206`, `0x0059b980`)
+        (7, 20) => {
             if !flags.get(69) {
                 out.sound_effects.push(0x9c47);
             }

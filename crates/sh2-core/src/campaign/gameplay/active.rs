@@ -183,6 +183,7 @@ pub(crate) fn run_active_gameplay(
             requested_demo_post_pose,
             open_save_point_id,
             ending_bit,
+            player_pickup_anim,
         ) = {
             let scen = &mut sim.scenario;
             let prev_prog_msg = scen.prog_runner.active_message_id();
@@ -202,6 +203,21 @@ pub(crate) fn run_active_gameplay(
                 Some(&mut scen.active_elevator),
             );
             *player_locked = still_running && scen.prog_runner.is_player_locked();
+            if let Some(turn_on) = scen.prog_runner.take_enable_flashlight() {
+                if turn_on {
+                    scen.acquire_flashlight(true);
+                } else {
+                    scen.flashlight_on = false;
+                }
+            }
+            if let Some(chr_id) = scen.prog_runner.take_deleted_item_model() {
+                effects.deleted_item_model = Some(chr_id);
+            }
+            if let Some(wake) = scen.prog_runner.take_enemy_wake_kind() {
+                effects.enemy_wake_kind = Some(wake);
+            }
+            scen.sync_legacy_views();
+            let player_pickup_anim = scen.prog_runner.take_player_pickup_anim();
             effects
                 .sound_effects
                 .extend_from_slice(scen.prog_runner.sound_effects());
@@ -248,8 +264,12 @@ pub(crate) fn run_active_gameplay(
                 scen.prog_runner.take_requested_demo_post_pose(),
                 scen.prog_runner.take_open_save_point_id(),
                 scen.prog_runner.take_triggered_ending(),
+                player_pickup_anim,
             )
         };
+        if let Some(anim_id) = player_pickup_anim {
+            sim.start_event_anim(anim_id);
+        }
         let next_cutaway = sim
             .scenario
             .cutaway_overlay

@@ -11,7 +11,7 @@ use crate::state::AppState;
 use sh2_assets::formats::anm::{
     compute_skin_matrices_with_inv_into, evaluate_pose_into, interpolate_frames_into,
 };
-use sh2_core::boat::{RowboatControlMode, RowboatInput};
+use sh2_core::boat::{sync_james_to_boat_pose, RowboatControlMode, RowboatInput};
 use sh2_core::campaign::{
     boat_anim_frame_range, CampaignBoatPhase, BOAT_ANM_REL_PATH, BOAT_MDL_REL_PATH,
     JAMES_BOAT_ANM_REL_PATH,
@@ -32,12 +32,7 @@ pub(crate) fn ensure_campaign_boat_assets_loaded(state: &mut AppState) -> bool {
         );
         loaded = true;
     }
-    if state
-        .ensure_james_anm_path(JAMES_BOAT_ANM_REL_PATH)
-        .is_some()
-    {
-        // Cached in `state.james_anm_cache`.
-    }
+    let _ = state.ensure_james_anm_path(JAMES_BOAT_ANM_REL_PATH);
     loaded
 }
 
@@ -99,7 +94,10 @@ fn build_rowboat_input(state: &AppState) -> RowboatInput {
         control_mode,
         enable_analog_trigger_rowing: ctrl_cfg.enable_analog_trigger_rowing,
         full_power_mode: true,
-        current_boat_anim_id: 0x20,
+        // `sh2pc.exe` `0x0053f8de` (`shCharacterAnimeFrameGet(_sh2bot)` `0x005398c0`):
+        // feeds the live integer oar frame index into `0x0053eb10` (`0x11..=0x4f` thrust window)
+        // and `0x0053f770` (`0x28..=0x2a` neutral idle oar stop exclusion).
+        current_boat_anim_id: state.sim_core.rowboat.oar_anim_frame.floor() as i16,
     }
 }
 
@@ -134,7 +132,7 @@ pub(crate) fn step_campaign_boat(state: &mut AppState, dt: Duration, is_in_game:
                 (state.audio_bank.as_ref(), state.audio_engine.as_mut())
             {
                 for ev in &tick_out.oar_events {
-                    let _ = bank.play_se_id(engine, ev.sfx_id, ev.intensity.clamp(0.25, 1.0));
+                    let _ = bank.play_se_id(engine, ev.sfx_id, ev.intensity.clamp(0.0, 1.0));
                 }
             }
         }
@@ -236,4 +234,102 @@ pub(crate) fn evaluate_campaign_boat_skinning(
             }
         }
     }
+}
+
+/// Evaluates seated rowing James skeletal skinning (`data/chr/jms/jms_boat.anm`, 450 frames =
+/// 3 × 150 matching `BoatPlayerCheckAnime` `SLUS_202.28` `0x0010ec40` `0x4e24`/`0x4e25`/`0x4e26`)
+/// synchronized to `sim_core.rowboat` (`BoatPlayerCheckControl` `0x0026be30` +
+/// `shUpdateBoatJamesPosAfterAnime` `0x0026ee10`), applying `(position, yaw, pitch, roll)` from
+/// [`sh2_core::boat::BoatJamesSyncPose`].
+///
+/// Returns `true` when Stage 38 rowing owns James's skinning so standard standing locomotion
+/// skinning is bypassed.
+pub(crate) fn evaluate_seated_james_boat_skinning(state: &mut AppState, alpha: f32) -> bool {
+    if state.active_maria
+        || !state
+            .campaign_boat_render
+            .is_some_and(|b| b.phase == CampaignBoatPhase::Rowing)
+    {
+        return false;
+    }
+    let _ = state.ensure_james_anm_path(JAMES_BOAT_ANM_REL_PATH);
+    let Some(jms_boat_anm) = state
+        .james_anm_cache
+        .get(JAMES_BOAT_ANM_REL_PATH)
+        .and_then(|opt| opt.as_ref())
+    else {
+        return false;
+    };
+    let frame_count = jms_boat_anm.frames.len();
+    if frame_count == 0 {
+        return false;
+    }
+    let Some(ref mut c) = state.character else {
+        return false;
+    };
+
+    let (boat_pos, boat_yaw, oar_frame) = state.sim_core.rowboat.interpolated_pose(alpha);
+    let james_sync = sync_james_to_boat_pose(
+        boat_pos,
+        boat_yaw,
+        state.sim_core.rowboat.pitch,
+        state.sim_core.rowboat.roll,
+        oar_frame,
+        state.sim_core.rowboat.anim_speed_q12,
+    );
+    let (start, end) = boat_anim_frame_range(Some(state.sim_core.rowboat.row_mode));
+    let span = (end - start + 1) as f32;
+    let anim_frame = start as f32 + james_sync.anim_frame.rem_euclid(span);
+    let f0 = (anim_frame.floor() as usize) % frame_count;
+    let f1 = (f0 + 1) % frame_count;
+    let frac = anim_frame.fract();
+
+    interpolate_frames_into(
+        &jms_boat_anm.frames[f0],
+        &jms_boat_anm.frames[f1],
+        frac,
+        &mut c.frame_scratch_a,
+    );
+    evaluate_pose_into(
+        &c.model.parents,
+        &c.bind_locals,
+        &c.frame_scratch_a,
+        &mut c.pose_scratch,
+    );
+    compute_skin_matrices_with_inv_into(
+        &c.pose_scratch,
+        &c.model.inv_initial_matrices,
+        &mut c.skin_scratch,
+    );
+
+    // `BoatPlayerCheckControl` (`SLUS_202.28` `0x0026be30:96-105`): apply boat pitch, roll, yaw,
+    // and world translation onto seated James.
+    let rot = glam::Mat3::from_euler(
+        glam::EulerRot::YXZ,
+        james_sync.yaw,
+        james_sync.pitch,
+        james_sync.roll,
+    );
+    let cols = rot.to_cols_array_2d();
+    let world_mat = [
+        [cols[0][0], cols[1][0], cols[2][0], james_sync.position.x],
+        [cols[0][1], cols[1][1], cols[2][1], james_sync.position.y],
+        [cols[0][2], cols[1][2], cols[2][2], james_sync.position.z],
+        [0.0, 0.0, 0.0, 1.0],
+    ];
+    state.skin_matrices_scratch.clear();
+    state.skin_matrices_scratch.reserve(c.skin_scratch.len());
+    for orig in &c.skin_scratch {
+        let mut out = [[0.0f32; 4]; 4];
+        for r in 0..4 {
+            for col in 0..4 {
+                out[r][col] = world_mat[r][0] * orig[0][col]
+                    + world_mat[r][1] * orig[1][col]
+                    + world_mat[r][2] * orig[2][col]
+                    + world_mat[r][3] * orig[3][col];
+            }
+        }
+        state.skin_matrices_scratch.push(out);
+    }
+    true
 }

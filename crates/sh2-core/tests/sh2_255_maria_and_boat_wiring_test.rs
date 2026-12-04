@@ -428,7 +428,7 @@ fn sh2_255_retail_maria_and_boat_assets_match_binary_anim_tables() {
     );
     assert!(left_end < boat_anm.frames.len() as u32);
 
-    // 3. Seated rowing James (`jms_boat.anm`)
+    // 3. Seated rowing James (`jms_boat.anm`: 450 frames = 3 × 150 matching `BoatPlayerCheckAnime` `0x0010ec40`)
     let jms_mdl = parse_mdl(&fs::read(root.join("data/chr/jms/hhh_jms.mdl")).unwrap()).unwrap();
     let jms_boat_anm = parse_anm(
         &fs::read(root.join(JAMES_BOAT_ANM_REL_PATH)).unwrap(),
@@ -436,5 +436,6 @@ fn sh2_255_retail_maria_and_boat_assets_match_binary_anim_tables() {
         &jms_mdl.parents,
     )
     .unwrap();
-    assert!(!jms_boat_anm.frames.is_empty());
+    assert_eq!(jms_boat_anm.frames.len(), 450);
+    assert!(left_end < jms_boat_anm.frames.len() as u32);
 }

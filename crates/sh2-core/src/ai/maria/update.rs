@@ -256,12 +256,15 @@ impl MariaCompanionController {
                 ..CollisionConfig::default()
             };
             desired_pos = world.resolve_character_movement(self.position, desired_pos, &col_cfg);
+            // `MariaSetHeight` (`SLUS_202.28` `0x00226760`) -> `clCheckHitEyesOnlyFloor`:
+            // probe floor using the same `max_step_up` (`250.0`) & `PLAYER_HEIGHT_RAY_DOWN_NORMAL`
+            // (`1000.0`) bounds as `SimulationCore::step_fixed` (`simulation/mod.rs:236-237`).
             if let Some(floor_hit) = world.sample_floor_surface(
                 desired_pos.x,
                 desired_pos.z,
                 desired_pos.y,
-                400.0,
-                1200.0,
+                col_cfg.max_step_up,
+                crate::collision::PLAYER_HEIGHT_RAY_DOWN_NORMAL,
             ) {
                 desired_pos.y = floor_hit.height_y;
             }

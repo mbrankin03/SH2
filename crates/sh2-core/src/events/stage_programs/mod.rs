@@ -17,9 +17,20 @@ pub mod act2_hotel;
 pub mod act2_labyrinth_lake;
 pub mod act2_society_prison;
 pub mod bfw;
+pub mod elevator;
 pub mod endings;
+pub mod puzzles_act1;
+pub mod puzzles_act2;
 pub mod static_runner;
+#[cfg(test)]
+mod tests_puzzles_elevator;
 
+pub use elevator::{
+    build_active_puzzle_hud, elevator_cutaway_picture, elevator_dest_stage_flag,
+    elevator_floor_mask, ActivePuzzleHudSnapshot, ELEVATOR_TRAVEL_DURATION_SECS,
+    FLAG_ELEVATOR_DEST_1F, FLAG_ELEVATOR_DEST_2F, FLAG_ELEVATOR_DEST_3F, SE_ELEVATOR_ARRIVAL_CHIME,
+    SE_ELEVATOR_BUTTON_PRESS, SE_ELEVATOR_MOTOR_LOOP,
+};
 pub use static_runner::{retail_item_to_chara, RETAIL_ITEM_TO_CHARA};
 
 use crate::config::RiddleDifficulty;
@@ -257,6 +268,7 @@ pub(crate) fn dispatch_stage_program(
     playing_info: Option<&PlayingInfo>,
     ending_tracker: Option<&EndingPointTracker>,
     active_elevator: Option<&mut Option<MultiFloorElevatorPanel>>,
+    enable_sh2ee_world_fixes: bool,
 ) -> ProgTickOut {
     let mut out = ProgTickOut {
         active_message_id,
@@ -320,28 +332,40 @@ pub(crate) fn dispatch_stage_program(
             &mut out,
         ),
         6..=13 => act1_apartments::tick_bespoke(
-            p, down, held, dt, flags, puzzle, inventory, overlay, &mut out,
+            p, down, held, dt, flags, puzzle, inventory, overlay, riddle, &mut out,
         ),
         15..=27 => act1_bowling_hospital::tick_bespoke(
             p,
             down,
+            dt,
             flags,
+            puzzle,
             inventory,
             overlay,
+            riddle,
             active_elevator,
+            enable_sh2ee_world_fixes,
             &mut out,
         ),
-        28..=33 => act2_society_prison::tick_bespoke(p, down, flags, puzzle, overlay, &mut out),
-        34..=38 => act2_labyrinth_lake::tick_bespoke(p, down, flags, puzzle, overlay, &mut out),
+        28..=33 => {
+            act2_society_prison::tick_bespoke(p, down, flags, puzzle, inventory, overlay, &mut out)
+        }
+        34..=38 => {
+            act2_labyrinth_lake::tick_bespoke(p, down, flags, puzzle, overlay, riddle, &mut out)
+        }
         39..=47 => act2_hotel::tick_bespoke(
             p,
             down,
+            dt,
             flags,
+            puzzle,
             inventory,
+            overlay,
             riddle,
             playing_info,
             ending_tracker,
             active_elevator,
+            enable_sh2ee_world_fixes,
             &mut out,
         ),
         48..=52 => endings::tick_bespoke(p, down, flags, &mut out),

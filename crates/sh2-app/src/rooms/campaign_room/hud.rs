@@ -189,7 +189,20 @@ pub(super) fn render_hud(
         .active_page_spans()
         .map(<[(u8, String)]>::to_vec);
 
-    if fade_alpha <= 0.005 && !show_red_cross && !has_cutaway && active_msg.is_none() {
+    let active_elevator = state.sim_core.scenario.active_elevator.clone();
+    let active_puzzle_hud = state.sim_core.scenario.prog_runner.active_puzzle_hud(
+        &state.sim_core.scenario.flags,
+        &state.sim_core.scenario.puzzle_state,
+        &state.sim_core.scenario.inventory_mgr,
+    );
+    let has_interactive_overlay = active_elevator.is_some() || active_puzzle_hud.is_some();
+
+    if fade_alpha <= 0.005
+        && !show_red_cross
+        && !has_cutaway
+        && !has_interactive_overlay
+        && active_msg.is_none()
+    {
         CombatArenaRoomController::render_hud(state, encoder, surface_view);
         return;
     }
@@ -198,8 +211,10 @@ pub(super) fn render_hud(
         cutaway::render_campaign_cutaway_native(state, encoder, surface_view);
     }
 
-    let needs_hud_pass =
-        (show_red_cross && !has_cutaway) || active_msg.is_some() || fade_alpha > 0.005;
+    let needs_hud_pass = (show_red_cross && !has_cutaway)
+        || has_interactive_overlay
+        || active_msg.is_some()
+        || fade_alpha > 0.005;
     if needs_hud_pass {
         if show_red_cross && !has_cutaway {
             crate::ingame_menus::ensure_red_cross_tex_loaded(state);
@@ -215,6 +230,11 @@ pub(super) fn render_hud(
                 .ingame_menus
                 .red_cross
                 .draw(rc_tex, &mut state.menu_rasterizer);
+        }
+        if let Some(ref panel) = active_elevator {
+            sh2_ui::draw_elevator_panel_hud(panel, font, &mut state.menu_rasterizer);
+        } else if let Some(ref puzzle_hud) = active_puzzle_hud {
+            sh2_ui::draw_puzzle_hud(puzzle_hud, font, &mut state.menu_rasterizer);
         }
         if let Some(ref text) = active_msg {
             // Exact 1:1 `EvSubPictureFilter` (`0x001acdf0`) + `EvSubPictureEnd` (`0x001ace70`,

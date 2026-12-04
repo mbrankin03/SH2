@@ -62,8 +62,8 @@ fn pushables_and_multi_floor_elevator_panel_work_through_stage_runner() {
     );
     assert!(flags.get(FLAG_HOSPITAL_B1_SHELF_PUSHED));
 
-    // 3. Stage 20 #9 Brookhaven Hospital Normal Elevator panel (`0x0058ea25` -> `FUN_004a2a50`)
-    runner.start(20, 9, 0);
+    // 3. Stage 21 #1 Brookhaven Hospital Normal Elevator panel (`0x0058d2b0` / `0x0058c650`)
+    runner.start(21, 1, 0);
     let running = runner.tick_with_campaign(
         0,
         0,
@@ -98,8 +98,8 @@ fn pushables_and_multi_floor_elevator_panel_work_through_stage_runner() {
     assert!(running);
     assert_eq!(elevator.as_ref().map(|e| e.cursor_index), Some(1));
     let running = runner.tick_with_campaign(
-        PROG_KEY_A,
-        PROG_KEY_A,
+        PROG_KEY_B,
+        PROG_KEY_B,
         0.016,
         &mut flags,
         &mut puzzle,
@@ -113,15 +113,13 @@ fn pushables_and_multi_floor_elevator_panel_work_through_stage_runner() {
     assert!(!running);
     assert!(elevator.is_none());
 
-    // 4. All verified `sh2pc.exe` `FUN_004a2a50` MultiFloorElevatorPanel `(stage, prog_no)` entries
+    // 4. All verified `sh2pc.exe` MultiFloorElevatorPanel `(stage, prog_no)` entries (`SH2-254`:
+    //    `(20, 9)` Louise Box, `(20, 11)` Wing Keypad, `(25, 3)` Quiz Chest, `(41, 10)` Briefcase
+    //    are interactive puzzles calling `FUN_004a2a50` `EvSubPictureCursor`, not elevators).
     for &(stage, prog_no, expected_kind) in &[
-        (20u8, 9u8, ElevatorKind::HospitalNormal),
-        (20, 11, ElevatorKind::HospitalNormal),
-        (21, 1, ElevatorKind::HospitalNormal),
-        (25, 3, ElevatorKind::HospitalOtherworld),
+        (21u8, 1u8, ElevatorKind::HospitalNormal),
         (26, 5, ElevatorKind::HospitalOtherworld),
         (41, 4, ElevatorKind::HotelEmployee),
-        (41, 10, ElevatorKind::HotelEmployee),
         (43, 1, ElevatorKind::HotelEmployee),
     ] {
         elevator = None;

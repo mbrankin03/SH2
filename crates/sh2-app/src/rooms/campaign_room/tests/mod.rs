@@ -6,5 +6,6 @@ mod cutaways;
 mod harness;
 mod menus_and_pickups;
 mod messages_e2e;
+mod puzzles_and_elevator;
 mod stage4_visuals;
 mod stage5_visuals;

@@ -20,6 +20,7 @@ pub fn specs_for_stage(stage: u8) -> &'static [StaticProgSpec] {
     }
 }
 
+use crate::config::RiddleDifficulty;
 use crate::cutaway::CutawayOverlayEngine;
 use crate::inventory::InventoryManager;
 use crate::world::FLAG_APART_CLOCK_SOLVED;
@@ -28,7 +29,7 @@ use super::super::{
     is_clock_solved, step_clock_needles, EventFlags, ProgContext, PuzzleState, PROG_KEY_A,
     PROG_KEY_B,
 };
-use super::ProgTickOut;
+use super::{puzzles_act1, ProgTickOut};
 
 /// Bespoke interactive handlers for Act 1 Apartments (`Stages 6..=13`).
 #[allow(clippy::too_many_arguments)]
@@ -41,6 +42,7 @@ pub(super) fn tick_bespoke(
     puzzle: &mut PuzzleState,
     inventory: &mut InventoryManager,
     overlay: &mut CutawayOverlayEngine,
+    riddle: RiddleDifficulty,
     out: &mut ProgTickOut,
 ) -> bool {
     match (p.stage, p.prog_no) {
@@ -146,6 +148,16 @@ pub(super) fn tick_bespoke(
                 out.sound_effects.push(0x9c47);
             }
             out.finished = true;
+            true
+        }
+        // Stage 10 #2: Blue Creek Room 105 5-Hole Coin Desk (`0x00598a60` / `0x00597cd0`)
+        (10, 2) => {
+            puzzles_act1::tick_coin_desk(p, down, flags, inventory, overlay, riddle, out);
+            true
+        }
+        // Stage 11 #7: Blue Creek Room 203 Safe Dial (`0x00597930` / `0x005971a0`)
+        (11, 7) => {
+            puzzles_act1::tick_safe_dial(p, down, flags, puzzle, inventory, overlay, out);
             true
         }
         _ => false,

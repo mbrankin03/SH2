@@ -253,19 +253,33 @@ pub const ACT2_LABYRINTH_LAKE_SPECS: &[StaticProgSpec] = &[
     },
 ];
 
+use crate::config::RiddleDifficulty;
 use crate::cutaway::CutawayOverlayEngine;
 
 use super::super::{EventFlags, ProgContext, PuzzleState};
-use super::ProgTickOut;
+use super::{puzzles_act2, ProgTickOut};
 
 /// Bespoke interactive handlers for Act 2 Labyrinth, Eddie Boss & Toluca Lake (`Stages 34..=38`).
 pub(super) fn tick_bespoke(
-    _p: &mut ProgContext,
-    _down: u32,
-    _flags: &mut EventFlags,
-    _puzzle: &mut PuzzleState,
+    p: &mut ProgContext,
+    down: u32,
+    flags: &mut EventFlags,
+    puzzle: &mut PuzzleState,
     _overlay: &mut CutawayOverlayEngine,
-    _out: &mut ProgTickOut,
+    riddle: RiddleDifficulty,
+    out: &mut ProgTickOut,
 ) -> bool {
-    false
+    match (p.stage, p.prog_no) {
+        // Stage 34 #3: Labyrinth Rotating Face Cube (`sh2pc.exe` `0x00581c50`)
+        (34, 3) => {
+            puzzles_act2::tick_labyrinth_cube(p, down, flags, out);
+            true
+        }
+        // Stage 36 #1..#3: Labyrinth 6 Hanged Men (`0x0057f560`, `0x0057f780`, `0x0057fab0`)
+        (36, 1..=3) => {
+            puzzles_act2::tick_labyrinth_hangman(p, down, flags, puzzle, riddle, out);
+            true
+        }
+        _ => false,
+    }
 }

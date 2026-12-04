@@ -102,6 +102,9 @@ pub struct StageProgramRunner {
     /// by the campaign/simulation loop so boundary turn-back programs unlock James only after he
     /// has finished turning around and stepping back.
     event_move_finished: bool,
+    /// Whether SH2:EE world/puzzle fixes (e.g. `ElevatorCursorColorFix`, `MusicBoxVolume`,
+    /// `VHSAudio`) are enabled (`AppConfig::game.enable_sh2ee_world_fixes`).
+    enable_sh2ee_world_fixes: bool,
     /// Flashlight switch write (`sh2pc.exe` `0x01f7a806`: `Some(true)` -> ON, `Some(false)` -> OFF),
     /// e.g. Room 205 Flashlight (`Stage 7 #14`, `0x0059b2f0`).
     pending_enable_flashlight: Option<bool>,
@@ -173,6 +176,25 @@ impl StageProgramRunner {
     /// Returns `true` if the player is locked (`JmsEventMode(jms, 1)`) by the active program.
     pub fn is_player_locked(&self) -> bool {
         self.active.as_ref().is_some_and(|p| p.locked)
+    }
+
+    /// Configures whether SH2:EE world/puzzle fixes (`ElevatorCursorColorFix`, `MusicBoxVolume`,
+    /// `VHSAudio`) are enabled when stage programs run (`SH2-254`).
+    pub fn set_sh2ee_world_fixes(&mut self, enabled: bool) {
+        self.enable_sh2ee_world_fixes = enabled;
+    }
+
+    /// Returns a read-only [`super::stage_programs::ActivePuzzleHudSnapshot`] when an interactive
+    /// puzzle stage program is currently active (`SH2-254`).
+    #[must_use]
+    pub fn active_puzzle_hud(
+        &self,
+        flags: &EventFlags,
+        puzzle: &PuzzleState,
+        inventory: &InventoryManager,
+    ) -> Option<super::stage_programs::ActivePuzzleHudSnapshot> {
+        let p = self.active.as_ref()?;
+        super::stage_programs::build_active_puzzle_hud(p, flags, puzzle, inventory)
     }
 
     /// Returns a reference to the active `ProgContext`, if any.
@@ -365,22 +387,30 @@ impl StageProgramRunner {
         };
 
         let event_move_finished = std::mem::take(&mut self.event_move_finished);
-        let out = super::stage_programs::dispatch_stage_program(
-            &mut p,
-            down,
-            held,
-            dt,
-            self.active_message_id,
-            event_move_finished,
-            flags,
-            puzzle,
-            inventory,
-            overlay,
-            riddle,
-            playing_info,
-            ending_tracker,
-            active_elevator,
-        );
+        let (out, floor_mask) = {
+            let mut active_elevator = active_elevator;
+            let out = super::stage_programs::dispatch_stage_program(
+                &mut p,
+                down,
+                held,
+                dt,
+                self.active_message_id,
+                event_move_finished,
+                flags,
+                puzzle,
+                inventory,
+                overlay,
+                riddle,
+                playing_info,
+                ending_tracker,
+                active_elevator.as_deref_mut(),
+                self.enable_sh2ee_world_fixes,
+            );
+            let floor_mask = super::stage_programs::elevator_floor_mask(
+                active_elevator.and_then(|slot| slot.as_ref()),
+            );
+            (out, floor_mask)
+        };
         self.active_message_id = out.active_message_id;
         self.sound_effects.extend(out.sound_effects);
         self.stop_sound_effects.extend(out.stop_sound_effects);
@@ -438,7 +468,7 @@ impl StageProgramRunner {
             }
             false
         } else {
-            overlay.evaluate_frame(flags, puzzle, riddle_level_index(riddle), 0);
+            overlay.evaluate_frame(flags, puzzle, riddle_level_index(riddle), floor_mask);
             self.active = Some(p);
             true
         }

@@ -187,6 +187,8 @@ pub(crate) fn run_active_gameplay(
         ) = {
             let scen = &mut sim.scenario;
             let prev_prog_msg = scen.prog_runner.active_message_id();
+            scen.prog_runner
+                .set_sh2ee_world_fixes(input.enable_sh2ee_world_fixes);
             let still_running = scen.prog_runner.tick_with_campaign(
                 down,
                 held,

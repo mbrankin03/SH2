@@ -295,18 +295,32 @@ pub const ACT2_SOCIETY_PRISON_SPECS: &[StaticProgSpec] = &[
 ];
 
 use crate::cutaway::CutawayOverlayEngine;
+use crate::inventory::InventoryManager;
 
 use super::super::{EventFlags, ProgContext, PuzzleState};
-use super::ProgTickOut;
+use super::{puzzles_act2, ProgTickOut};
 
 /// Bespoke interactive handlers for Act 2 Society, Delusion & Toluca Prison (`Stages 28..=33`).
 pub(super) fn tick_bespoke(
-    _p: &mut ProgContext,
-    _down: u32,
-    _flags: &mut EventFlags,
-    _puzzle: &mut PuzzleState,
-    _overlay: &mut CutawayOverlayEngine,
-    _out: &mut ProgTickOut,
+    p: &mut ProgContext,
+    down: u32,
+    flags: &mut EventFlags,
+    puzzle: &mut PuzzleState,
+    inventory: &mut InventoryManager,
+    overlay: &mut CutawayOverlayEngine,
+    out: &mut ProgTickOut,
 ) -> bool {
-    false
+    match (p.stage, p.prog_no) {
+        // Stage 30 #4: Delusion 3 Roach Room 3x3 Keypad (`sh2pc.exe` `0x005872a0` / `0x00586910`)
+        (30, 4) => {
+            puzzles_act2::tick_roach_keypad(p, down, flags, puzzle, out);
+            true
+        }
+        // Stage 32 #4: Toluca Prison Yard 3-Tablet Gallows (`sh2pc.exe` `0x005847b0`)
+        (32, 4) => {
+            puzzles_act2::tick_prison_gallows(p, down, flags, inventory, overlay, out);
+            true
+        }
+        _ => false,
+    }
 }

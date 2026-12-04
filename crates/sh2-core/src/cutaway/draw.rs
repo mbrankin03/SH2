@@ -382,19 +382,28 @@ impl CutawayOverlayEngine {
 
     // ---------------------------------------------------------------- Baldwin tombstone (`sh2pc.exe` `0x00571d80`)
     pub(super) fn draw_tombstone(&mut self, flags: &EventFlags) {
-        let mut pts = [(0.0f32, 0.0f32); 4];
-        for (i, pt) in pts.iter_mut().enumerate() {
-            let p_ofs = (16 + i * 2) * 2;
-            pt.0 = (read_i16(&OV_TEIEN, p_ofs) as f32) * 0.0625;
-            pt.1 = (read_i16(&OV_TEIEN, p_ofs + 2) as f32) * 0.0625;
-        }
-        // Flag 704 (`0x01f7aa38` bit 0): gravestone cavity unlocked (cover removed).
+        // `OV_TEIEN` (`0x008c4650`, 48 bytes) exact binary layout from `sh2pc.exe` `0x00571d80`:
+        // - `0..24`:  Board 0 (White), 1 (Black), 2 (Red) UVs `(u0,v0,u1,v1)` in 12.4 (`>> 4`).
+        // - `24..32`: Keyhole cover UV `(u0,v0,u1,v1)` (`0x008c4668`, `>> 4`).
+        // - `32..40`: Board slot screen rect `(x0,y0,x1,y1)` (`0x008c4670`, `* 0.0625`).
+        // - `40..48`: Keyhole cover screen rect `(x0,y0,x1,y1)` (`0x008c4678`, `* 0.0625`).
+        let bx0 = (read_i16(&OV_TEIEN, 32) as f32) * 0.0625;
+        let by0 = (read_i16(&OV_TEIEN, 34) as f32) * 0.0625;
+        let bx1 = (read_i16(&OV_TEIEN, 36) as f32) * 0.0625;
+        let by1 = (read_i16(&OV_TEIEN, 38) as f32) * 0.0625;
+        let board_pts = [(bx0, by0), (bx1, by0), (bx1, by1), (bx0, by1)];
+
+        // Flag 704 (`0x01f7aa38` bit 0): gravestone cavity unlocked (keyhole cover removed).
         if !flags.get(704) {
-            let u0 = (read_i16(&OV_TEIEN, 0) >> 4) as f32;
-            let v0 = (read_i16(&OV_TEIEN, 2) >> 4) as f32;
-            let u1 = (read_i16(&OV_TEIEN, 4) >> 4) as f32;
-            let v1 = (read_i16(&OV_TEIEN, 6) >> 4) as f32;
-            self.emit_quad("add/teien2", pts, u0, v0, u1, v1, 1.0);
+            let cx0 = (read_i16(&OV_TEIEN, 40) as f32) * 0.0625;
+            let cy0 = (read_i16(&OV_TEIEN, 42) as f32) * 0.0625;
+            let cx1 = (read_i16(&OV_TEIEN, 44) as f32) * 0.0625;
+            let cy1 = (read_i16(&OV_TEIEN, 46) as f32) * 0.0625;
+            let u0 = (read_i16(&OV_TEIEN, 24) >> 4) as f32;
+            let v0 = (read_i16(&OV_TEIEN, 26) >> 4) as f32;
+            let u1 = (read_i16(&OV_TEIEN, 28) >> 4) as f32;
+            let v1 = (read_i16(&OV_TEIEN, 30) >> 4) as f32;
+            self.emit_rect("add/teien2", cx0, cy0, cx1, cy1, u0, v0, u1, v1, 1.0);
         }
         // Authentic `sh2pc.exe` `0x00571d80` LIFO layer draw from `0x01f7aa34` (flags `672..=703`):
         // - White (`b=0`): layer bits `7..=9` (`679..=681`), rot bits `10..=13` (`682..=685`).
@@ -417,9 +426,9 @@ impl CutawayOverlayEngine {
                 };
                 let mut rpts = [(0.0f32, 0.0f32); 4];
                 for k in 0..4 {
-                    rpts[k] = pts[(k + rot) & 3];
+                    rpts[k] = board_pts[(k + rot) & 3];
                 }
-                let uv_ofs = (1 + b) * 8;
+                let uv_ofs = b * 8;
                 let u0 = (read_i16(&OV_TEIEN, uv_ofs) >> 4) as f32;
                 let v0 = (read_i16(&OV_TEIEN, uv_ofs + 2) >> 4) as f32;
                 let u1 = (read_i16(&OV_TEIEN, uv_ofs + 4) >> 4) as f32;

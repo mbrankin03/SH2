@@ -1,8 +1,8 @@
 //! Layer 4 offscreen visual proof test for *Born from a Wish* (`Stages 53..=58`, Jira `SH2-252`).
 //!
 //! Renders real retail BFaW rooms (`th09`, `ma01`, `ma61`, `ma65`, `ap108`) with playable Maria
-//! (`data/chr2/mar/hhh_mar.mdl` + `xmar_wpnone.anm`) and decodes the real retail Gravestone
-//! cutaway (`data/pic/add/p_teien.tex` + `teien2.tex`) driven by `WishGravestonePuzzle`.
+//! (`data/chr2/mar/lxx_mar.mdl` + `xmar_wpnone.anm`) and composites the real retail Gravestone
+//! cutaway (`data/pic/add/p_teien.tex` + `add/teien2.tex`) driven by `WishGravestonePuzzle`.
 //! Writes PNG snapshots when `SH2_PREVIEW_OUT` is set.
 
 use std::path::{Path, PathBuf};
@@ -39,6 +39,7 @@ fn render_bfw_room_snapshot(
     map_rel: &str,
     cam_rel: &str,
     stage_name: &str,
+    skip_cam_matches: usize,
     maria_mesh: &GpuSkeletalMesh,
     maria_bgs: &[Arc<wgpu::BindGroup>],
     maria_base_skin: &[[[f32; 4]; 4]],
@@ -86,25 +87,28 @@ fn render_bfw_room_snapshot(
     let cam_bytes = std::fs::read(root.join("data").join(cam_rel))
         .unwrap_or_else(|e| panic!("read {cam_rel}: {e}"));
     let cam_file = parse_cam(&cam_bytes).unwrap_or_else(|e| panic!("parse {cam_rel}: {e}"));
+    let in_bounds = |r: &sh2_assets::formats::cam::RoadRecord| {
+        let sx = 0.5 * (r.lim_sw.x0 + r.lim_sw.x2);
+        let sz = 0.5 * (r.lim_sw.z0 + r.lim_sw.z2);
+        let rx = 0.5 * (r.lim_rd.x0 + r.lim_rd.x2);
+        let rz = 0.5 * (r.lim_rd.z0 + r.lim_rd.z2);
+        let sw_span = (r.lim_sw.x0 - r.lim_sw.x2).hypot(r.lim_sw.z0 - r.lim_sw.z2);
+        sw_span > 500.0
+            && sx >= min_x
+            && sx <= max_x
+            && sz >= min_z
+            && sz <= max_z
+            && rx >= min_x
+            && rx <= max_x
+            && rz >= min_z
+            && rz <= max_z
+    };
     let first_cam = cam_file
         .records
         .iter()
-        .find(|r| {
-            let sx = 0.5 * (r.lim_sw.x0 + r.lim_sw.x2);
-            let sz = 0.5 * (r.lim_sw.z0 + r.lim_sw.z2);
-            let rx = 0.5 * (r.lim_rd.x0 + r.lim_rd.x2);
-            let rz = 0.5 * (r.lim_rd.z0 + r.lim_rd.z2);
-            let sw_span = (r.lim_sw.x0 - r.lim_sw.x2).hypot(r.lim_sw.z0 - r.lim_sw.z2);
-            sw_span > 500.0
-                && sx >= min_x
-                && sx <= max_x
-                && sz >= min_z
-                && sz <= max_z
-                && rx >= min_x
-                && rx <= max_x
-                && rz >= min_z
-                && rz <= max_z
-        })
+        .filter(|r| in_bounds(r))
+        .nth(skip_cam_matches)
+        .or_else(|| cam_file.records.iter().find(|r| in_bounds(r)))
         .unwrap_or(&cam_file.records[0]);
     let sw = &first_cam.lim_sw;
     let rd = &first_cam.lim_rd;
@@ -121,21 +125,21 @@ fn render_bfw_room_snapshot(
     );
     let horiz_dist = (cam_eye.x - maria_pos.x).hypot(cam_eye.z - maria_pos.z);
     if horiz_dist < 600.0 || horiz_dist > 5500.0 {
-        let dx = if maria_pos.x - min_x > max_x - maria_pos.x {
-            -1400.0
+        let sw_min_x = sw.x0.min(sw.x2);
+        let sw_max_x = sw.x0.max(sw.x2);
+        let sw_min_z = sw.z0.min(sw.z2);
+        let sw_max_z = sw.z0.max(sw.z2);
+        let cx = if (sw_max_x - sw_min_x) >= (sw_max_z - sw_min_z) {
+            (maria_pos.x + 1100.0).min(sw_max_x - 150.0)
         } else {
-            1400.0
+            maria_pos.x
         };
-        let dz = if maria_pos.z - min_z > max_z - maria_pos.z {
-            -1200.0
+        let cz = if (sw_max_z - sw_min_z) > (sw_max_x - sw_min_x) {
+            (maria_pos.z + 1100.0).min(sw_max_z - 150.0)
         } else {
-            1200.0
+            maria_pos.z
         };
-        cam_eye = glam::Vec3::new(
-            (maria_pos.x + dx).clamp(min_x + 300.0, max_x - 300.0),
-            (floor_y - 1400.0).max(min_y + 200.0),
-            (maria_pos.z + dz).clamp(min_z + 300.0, max_z - 300.0),
-        );
+        cam_eye = glam::Vec3::new(cx, (floor_y - 1400.0).max(min_y + 200.0), cz);
     }
     let cam_target = maria_pos + glam::Vec3::new(0.0, -950.0, 0.0);
 
@@ -213,13 +217,13 @@ fn sh2_252_bfw_rooms_and_gravestone_cutaway_visual_proof() {
     tids.sort_unstable();
     for tid in tids {
         let tex = &model.textures[&tid];
-        let rgba = tex.to_rgba().expect("decode hhh_mar tex");
+        let rgba = tex.to_rgba().expect("decode lxx_mar tex");
         let slot = maria_bgs.len() as u16;
         maria_bgs.push(ctx.create_texture_bind_group(
             tex.width as u32,
             tex.height as u32,
             &rgba,
-            Some(&format!("hhh_mar_{tid}")),
+            Some(&format!("lxx_mar_{tid}")),
         ));
         tid_to_slot.insert(tid, slot);
     }
@@ -246,34 +250,39 @@ fn sh2_252_bfw_rooms_and_gravestone_cutaway_visual_proof() {
             "bg/th/th09.map",
             "bg/th/th09.cam",
             "th09",
+            0usize,
             "bfw_th09_heavens_night.png",
         ),
         (
             "bg2/ma/ma01.map",
             "bg2/ma/ma01.cam",
             "ma01",
+            0usize,
             "bfw_ma01_mansion_1f.png",
         ),
         (
             "bg2/ma/ma61.map",
             "bg2/ma/ma61.cam",
             "ma61",
+            0usize,
             "bfw_ma61_mansion_2f.png",
         ),
         (
             "bg2/ma/ma65.map",
             "bg2/ma/ma65.cam",
             "ma65",
+            0usize,
             "bfw_ma65_mansion_bf.png",
         ),
         (
             "bg/ap/ap108.map",
             "bg/ap/ap108.cam",
             "ap108",
+            0usize,
             "bfw_ap108_blue_creek.png",
         ),
     ];
-    for (map_rel, cam_rel, stage_name, filename) in rooms {
+    for (map_rel, cam_rel, stage_name, skip_cam_matches, filename) in rooms {
         let out_path = out_dir.as_ref().map(|d| d.join(filename));
         let luma = render_bfw_room_snapshot(
             &ctx,
@@ -282,6 +291,7 @@ fn sh2_252_bfw_rooms_and_gravestone_cutaway_visual_proof() {
             map_rel,
             cam_rel,
             stage_name,
+            skip_cam_matches,
             &maria_mesh,
             &maria_bgs,
             &base_skin,
@@ -327,14 +337,85 @@ fn sh2_252_bfw_rooms_and_gravestone_cutaway_visual_proof() {
     );
 
     if let Some(dir) = out_dir {
-        let tex = loader
+        let mut bg = loader
             .load_texture("pic/add/p_teien.tex")
             .expect("decode pic/add/p_teien.tex");
+        let sheet = loader
+            .load_texture("pic/add/teien2.tex")
+            .expect("decode pic/add/teien2.tex");
+        composite_overlay_quads(
+            &mut bg.rgba,
+            bg.width,
+            bg.height,
+            &sheet.rgba,
+            sheet.width,
+            sheet.height,
+            sprites,
+        );
         save_png_rgba(
             &dir.join("bfw_gravestone_cutaway.png"),
-            tex.width as u32,
-            tex.height as u32,
-            &tex.rgba,
+            bg.width as u32,
+            bg.height as u32,
+            &bg.rgba,
         );
+    }
+}
+
+/// Software-composites `CutawayOverlayEngine` quads (`-256..256` PC sprite space) over the
+/// decoded cutaway backdrop RGBA buffer with alpha blending.
+fn composite_overlay_quads(
+    dst: &mut [u8],
+    dst_w: usize,
+    dst_h: usize,
+    src: &[u8],
+    src_w: usize,
+    src_h: usize,
+    quads: &[sh2_core::cutaway::OverlaySpriteQuad],
+) {
+    let tri_edge = |ax: f32, ay: f32, bx: f32, by: f32, px: f32, py: f32| {
+        (px - ax) * (by - ay) - (py - ay) * (bx - ax)
+    };
+    for q in quads {
+        let tris = q.to_viewport_triangles(0.0, 0.0, dst_w as f32, dst_h as f32);
+        for t in tris.as_chunks::<3>().0 {
+            let (x0, y0, u0, v0) = t[0];
+            let (x1, y1, u1, v1) = t[1];
+            let (x2, y2, u2, v2) = t[2];
+            let area = tri_edge(x0, y0, x1, y1, x2, y2);
+            if area.abs() < 1e-4 {
+                continue;
+            }
+            let min_x = x0.min(x1).min(x2).floor().max(0.0) as usize;
+            let max_x = (x0.max(x1).max(x2).ceil() as usize).min(dst_w.saturating_sub(1));
+            let min_y = y0.min(y1).min(y2).floor().max(0.0) as usize;
+            let max_y = (y0.max(y1).max(y2).ceil() as usize).min(dst_h.saturating_sub(1));
+            for py in min_y..=max_y {
+                for px in min_x..=max_x {
+                    let fx = px as f32 + 0.5;
+                    let fy = py as f32 + 0.5;
+                    let w0 = tri_edge(x1, y1, x2, y2, fx, fy) / area;
+                    let w1 = tri_edge(x2, y2, x0, y0, fx, fy) / area;
+                    let w2 = 1.0 - w0 - w1;
+                    if w0 < -1e-4 || w1 < -1e-4 || w2 < -1e-4 {
+                        continue;
+                    }
+                    let u = (w0 * u0 + w1 * u1 + w2 * u2).clamp(0.0, 1.0);
+                    let v = (w0 * v0 + w1 * v1 + w2 * v2).clamp(0.0, 1.0);
+                    let sx = ((u * (src_w as f32 - 1.0)).round() as usize).min(src_w - 1);
+                    let sy = ((v * (src_h as f32 - 1.0)).round() as usize).min(src_h - 1);
+                    let si = (sy * src_w + sx) * 4;
+                    let sa = (src[si + 3] as f32 / 255.0) * q.alpha;
+                    if sa <= 0.01 {
+                        continue;
+                    }
+                    let di = (py * dst_w + px) * 4;
+                    for c in 0..3 {
+                        let out = src[si + c] as f32 * sa + dst[di + c] as f32 * (1.0 - sa);
+                        dst[di + c] = out.round().clamp(0.0, 255.0) as u8;
+                    }
+                    dst[di + 3] = 255;
+                }
+            }
+        }
     }
 }

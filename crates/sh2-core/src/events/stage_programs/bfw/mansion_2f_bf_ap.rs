@@ -207,9 +207,10 @@ pub(super) fn tick(
             out.finished = true;
             true
         }
-        // Stage 56 #12 (`0x005716b0`): Ernest offscreen voice `0xeaf2`.
+        // Stage 56 #12 (`0x005716b0`): Ernest offscreen voice `0xeaf2` + msg `56` (`0x38`).
         (56, 12) => {
             out.sound_effects.push(VOICE_WISH_ERNEST_2);
+            out.active_message_id = Some(56);
             out.finished = true;
             true
         }

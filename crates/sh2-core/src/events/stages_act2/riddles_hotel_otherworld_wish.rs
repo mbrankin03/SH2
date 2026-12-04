@@ -324,8 +324,13 @@ impl WishGravestonePuzzle {
     }
 
     fn sync_word_flags(&self, flags: &mut EventFlags) {
-        for bit in 0..32 {
-            flags.set(FLAG_WISH_GRAVESTONE_WORD_BASE + bit, false);
+        // Clear ONLY the 21 gravestone bits (`7..=13`, `16..=22`, `25..=31`) inside the
+        // `0x01f7aa34` word (`672..=703`), preserving sibling Stage 55 flags such as
+        // `674` (S55 `#2` chimney) and `675` (S55 `#3` wall crack).
+        for range in [7..=13, 16..=22, 25..=31] {
+            for bit in range {
+                flags.set(FLAG_WISH_GRAVESTONE_WORD_BASE + bit, false);
+            }
         }
         for (layer, slot) in self.stack[..self.len].iter().enumerate() {
             if let Some((board, rot)) = *slot {

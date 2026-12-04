@@ -427,13 +427,15 @@ pub(super) fn evaluate_player_skinning(
                 }
             }
 
-            if !state.active_maria {
-                let right_hand_socket =
-                    sh2_renderer::skeletal::SkeletalSocketKind::JamesRightHand.spec();
-                if let Some(&hand_pose) = c.pose_scratch.get(right_hand_socket.bone_index) {
-                    weapon_attach_world = Some((world_mat, hand_pose));
-                }
+            // Extract right-hand weapon socket (bone `0x23` = `35`) for both James (`lll_jms.mdl`)
+            // and playable Maria (`lxx_mar.mdl`, 36 bones, right hand = bone `35`).
+            let right_hand_socket =
+                sh2_renderer::skeletal::SkeletalSocketKind::JamesRightHand.spec();
+            if let Some(&hand_pose) = c.pose_scratch.get(right_hand_socket.bone_index) {
+                weapon_attach_world = Some((world_mat, hand_pose));
+            }
 
+            if !state.active_maria {
                 // Extract Kick (`0x1e` = 30) and Tramp/Stomp (`0x1a` = 26) world bone transforms
                 // for `shGetJamesFootPos` (`SLUS_202.28` `0x00110b60`).
                 let extract_world_pose = |bone_idx: usize| -> Option<(glam::Vec3, [[f32; 3]; 3])> {

@@ -165,19 +165,11 @@ pub fn eval_room_init_hook(
                 set_flag_mask(flags, 2240, 0x0000_01c0);
             }
         }
-        // `sh2pc.exe` `0x005743f0` (`stage_wish_heaven` `room_init_fn`)
-        // Room `0x0d` (`th09`): sets door `1` lock state from `flag 669` (`0x1f7aa30 >> 29 & 1`).
-        53 if room_id == 0x0d => {
-            let _ = flags.get(669);
-        }
-        // `sh2pc.exe` `0x00571860` (`stage_wish_2f` `room_init_fn`)
+        // `sh2pc.exe` `0x00571860` (`stage_wish_2f` `room_init_fn`).
+        // Note: Stages 53 (`0x005743f0`) & 58 (`0x00570d30`) emit door-lock overrides via
+        // `wish_room_init_door_override` rather than mutating `EventFlags`.
         56 if flags.get(711) => {
             flags.set(710, false);
-        }
-        // `sh2pc.exe` `0x00570d30` (`stage_wish_apart` `room_init_fn`)
-        // Rooms `0x22` (door `0x4e` = 1), `0x27` (door `0x43` = 1), `0x20` (door `0x6e` from `flag 26`).
-        58 if room_id == 0x20 => {
-            let _ = flags.get(26);
         }
         _ => {}
     }

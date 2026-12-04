@@ -158,8 +158,10 @@ fn bfw_golden_path_stage_53_to_58_to_ending() {
     assert_eq!(state.prog_runner.positional_sound_effects()[0].0, 0x428e);
     let ses = run_to_completion(&mut state, 56, 11, 0);
     assert!(ses.contains(&0xeaf1));
-    let ses = run_to_completion(&mut state, 56, 12, 0);
-    assert!(ses.contains(&0xeaf2));
+    state.prog_runner.start(56, 12, 0);
+    assert!(!tick_prog(&mut state, 0, 0.016));
+    assert!(state.prog_runner.sound_effects().contains(&0xeaf2));
+    assert_eq!(state.prog_runner.active_message_id(), Some(56));
     let ses = run_to_completion(&mut state, 56, 13, 0);
     assert!(ses.contains(&0x03f4));
     assert!(ses.contains(&0xeaf3));
@@ -185,6 +187,10 @@ fn bfw_golden_path_stage_53_to_58_to_ending() {
         .contains(&SE_GRAVESTONE_SOLVED));
     assert!(state.flags.get(FLAG_WISH_GRAVESTONE_SOLVED)); // flag 704
     assert!(state.inventory_mgr.has_item(ITEM_ACACIA_KEY)); // item 82
+    assert!(
+        state.flags.get(674) && state.flags.get(675),
+        "Gravestone word sync must preserve sibling Stage 55 flags 674 (#2) and 675 (#3)"
+    );
 
     // 6. Return to Stage 56: Acacia Key door (`0x4a3b`), Matches, Attic Candle (`0x4293`, `flag 710`), Birthday Card (`84`)
     assert!(state.progress_wish_stage(56).is_ok());

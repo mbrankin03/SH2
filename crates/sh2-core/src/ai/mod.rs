@@ -185,4 +185,26 @@ impl AiSubsystem {
             dt,
         );
     }
+
+    /// Applies an event-triggered enemy wake command (`sh2pc.exe` `FUN_004a8be0(kind, arg)`).
+    ///
+    /// - `(2, 1)` (`Stage 7 #14` `0x0059b2f0` Room 205 Flashlight pickup): wakes dormant
+    ///   Mannequins (`MknState::Stay` / `MknState::Event`) into active pursuit (`MknState::Chase`)
+    ///   and clears sleep.
+    pub fn apply_enemy_wake_kind(&mut self, kind: u8, arg: u8) {
+        if kind == 2 && arg != 0 {
+            for actor in &mut self.enemies {
+                if let ActiveEnemy::Mannequin(mkn) = &mut actor.controller {
+                    if matches!(
+                        mkn.state,
+                        creatures::mannequin::MknState::Stay
+                            | creatures::mannequin::MknState::Event
+                    ) {
+                        mkn.state = creatures::mannequin::MknState::Chase;
+                        actor.is_sleeping = false;
+                    }
+                }
+            }
+        }
+    }
 }

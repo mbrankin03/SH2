@@ -274,6 +274,9 @@ impl CampaignRoomController {
         // Apply scripted mid-room enemy spawns/replacements (e.g. Stage 5 `ev_prog[3]` `0x0059d4e3`
         // `FUN_0048f810(0x200, 0, 0x8e6bb0, &zero, 0x11)` and `ev_prog[5]` `0x0059d939`
         // `FUN_0048f890(0x200, 4, 0, 0x8e6c28, 0x8e6c38, 0x10)` First Lying Figure).
+        if let Some((kind, arg)) = effects.enemy_wake_kind {
+            state.combat_arena.ai.apply_enemy_wake_kind(kind, arg);
+        }
         for spawn in &effects.scripted_enemy_spawns {
             state.combat_arena.ai.apply_scripted_enemy_spawn(spawn);
             if let Some((species, _)) = sh2_core::ai::spawn::EnemySpawnVariant::from_kind_and_status(

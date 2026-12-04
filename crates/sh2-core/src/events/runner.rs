@@ -102,6 +102,17 @@ pub struct StageProgramRunner {
     /// by the campaign/simulation loop so boundary turn-back programs unlock James only after he
     /// has finished turning around and stepping back.
     event_move_finished: bool,
+    /// Flashlight switch write (`sh2pc.exe` `0x01f7a806`: `Some(true)` -> ON, `Some(false)` -> OFF),
+    /// e.g. Room 205 Flashlight (`Stage 7 #14`, `0x0059b2f0`).
+    pending_enable_flashlight: Option<bool>,
+    /// Player event pickup animation ID (`0x4e21` crouch / `0x0065` stand) emitted by
+    /// `EvSubItemGetAndAnim` (`0x004a2440`).
+    pending_player_pickup_anim: Option<u16>,
+    /// World pickup sub-character ID (`item_to_chara[id]` at `0x0088fa58`) deleted on item pickup.
+    pending_deleted_item_model: Option<i32>,
+    /// Enemy wake command `(kind, arg)` emitted by `FUN_004a8be0(kind, arg)` (e.g. `(2, 1)` waking
+    /// the dormant Room 205 Mannequin in Stage 7 #14 `0x0059b2f0`).
+    pending_enemy_wake_kind: Option<(u8, u8)>,
 }
 
 impl StageProgramRunner {
@@ -127,6 +138,10 @@ impl StageProgramRunner {
         self.scripted_enemy_spawns.clear();
         self.scripted_enemy_despawns.clear();
         self.event_move_finished = false;
+        self.pending_enable_flashlight = None;
+        self.pending_player_pickup_anim = None;
+        self.pending_deleted_item_model = None;
+        self.pending_enemy_wake_kind = None;
     }
 
     /// Aborts any running stage program and hides any active cutaway still.
@@ -143,6 +158,10 @@ impl StageProgramRunner {
         self.scripted_enemy_spawns.clear();
         self.scripted_enemy_despawns.clear();
         self.event_move_finished = false;
+        self.pending_enable_flashlight = None;
+        self.pending_player_pickup_anim = None;
+        self.pending_deleted_item_model = None;
+        self.pending_enemy_wake_kind = None;
         overlay.set_picture(None, flags);
     }
 
@@ -235,6 +254,26 @@ impl StageProgramRunner {
     /// Consumes and returns any scripted camera override command (`0x0051d280` / `0x0051d520`).
     pub fn take_camera_override(&mut self) -> Option<super::CameraOverrideCommand> {
         self.pending_camera_override.take()
+    }
+
+    /// Consumes and returns any flashlight switch write (`sh2pc.exe` `0x01f7a806`).
+    pub fn take_enable_flashlight(&mut self) -> Option<bool> {
+        self.pending_enable_flashlight.take()
+    }
+
+    /// Consumes and returns any player event pickup animation ID (`0x4e21` / `0x0065`).
+    pub fn take_player_pickup_anim(&mut self) -> Option<u16> {
+        self.pending_player_pickup_anim.take()
+    }
+
+    /// Consumes and returns any deleted world pickup sub-character ID (`item_to_chara[id]`).
+    pub fn take_deleted_item_model(&mut self) -> Option<i32> {
+        self.pending_deleted_item_model.take()
+    }
+
+    /// Consumes and returns any enemy wake command `(kind, arg)` (`FUN_004a8be0`).
+    pub fn take_enemy_wake_kind(&mut self) -> Option<(u8, u8)> {
+        self.pending_enemy_wake_kind.take()
     }
 
     /// Returns scripted event-actor spawns emitted during the last `tick` (`CharaWorkCreate`
@@ -379,6 +418,18 @@ impl StageProgramRunner {
         }
         if let Some(main_ending) = out.evaluated_main_ending {
             self.evaluated_main_ending = Some(main_ending);
+        }
+        if let Some(on) = out.enable_flashlight {
+            self.pending_enable_flashlight = Some(on);
+        }
+        if let Some(anim) = out.player_pickup_anim {
+            self.pending_player_pickup_anim = Some(anim);
+        }
+        if let Some(chr_id) = out.deleted_item_model {
+            self.pending_deleted_item_model = Some(chr_id);
+        }
+        if let Some(wake) = out.enemy_wake_kind {
+            self.pending_enemy_wake_kind = Some(wake);
         }
 
         if out.finished {

@@ -11,6 +11,10 @@ use super::picture_draw::{
     PictureFlags, PictureLoadImageCommand, PictureUv,
 };
 
+/// Map rustle sound effect ID played on A/B confirm in retail PC `EvSubMapGet`
+/// (`sh2pc.exe` `0x004a3800`: `FUN_00515580(0x2b17, 0x3f800000, 0)`).
+pub const SE_ID_MAP_GET: u32 = 0x2b17;
+
 /// Background dimming filter ramp speed in units/second (`4.0` in `EvSubPictureEnd`
 /// `SLUS_202.28` `0x001ace70` and `sh2pc.exe` `0x004a2880`).
 pub const EV_FILTER_RATE_PER_SEC: f32 = 4.0;
@@ -364,15 +368,24 @@ pub fn ev_sub_picture_display(
     }
 }
 
-/// `EvSubMapGet` (`SLUS_202.28` `0x001accc0`) — thin alias directly forwarding to
-/// [`ev_sub_picture_display`].
+/// `EvSubMapGet` (`SLUS_202.28` `0x001accc0`, `sh2pc.exe` `0x004a3800`).
+///
+/// Prototype-vs-retail drift: `SLUS_202.28` `0x001accc0` is a 32-byte tail-call directly to
+/// `EvSubPictureDisplay`, whereas retail PC `sh2pc.exe` `0x004a3800` (466 bytes) additionally
+/// plays the map-rustle SFX [`SE_ID_MAP_GET`] (`0x2b17`, `FUN_00515580(0x2b17, 1.0, 0)`) when
+/// transitioning from step `2` -> step `3` on confirm/cancel press.
 pub fn ev_sub_map_get(
     input: &EvSubPictureDisplayInput,
     state: &mut EventStepState,
     pic: &mut EvSubPictureState,
     effects: &mut EventEngineEffects,
 ) -> bool {
-    ev_sub_picture_display(input, state, pic, effects)
+    let was_step_2 = state.ev_s_step == 2;
+    let done = ev_sub_picture_display(input, state, pic, effects);
+    if was_step_2 && state.ev_s_step == 3 {
+        effects.sound_effects.push(SE_ID_MAP_GET);
+    }
+    done
 }
 
 /// Updates the interactive cutaway cursor and emits its sprite draw command

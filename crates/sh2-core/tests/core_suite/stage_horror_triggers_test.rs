@@ -383,7 +383,7 @@ fn wood_side_apartments_footsteps_anyone_cry_monkey_kick_and_society_staircase()
     let mut puzzle = PuzzleState::new();
     let mut inv = InventoryManager::new();
     let mut overlay = CutawayOverlayEngine::new();
-    runner.start(7, 1, 66);
+    runner.start(7, 13, 66);
     assert!(runner.tick(
         0,
         0,

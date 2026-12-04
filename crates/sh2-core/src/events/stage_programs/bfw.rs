@@ -401,10 +401,8 @@ pub const BFW_SPECS: &[StaticProgSpec] = &[
 use crate::cutaway::CutawayOverlayEngine;
 use crate::inventory::InventoryManager;
 
-use super::super::{
-    evaluate_baldwin_tombstone_boards, EventFlags, ProgContext, PROG_KEY_A, PROG_KEY_B,
-};
-use super::ProgTickOut;
+use super::super::{EventFlags, ProgContext, PROG_KEY_A, PROG_KEY_B};
+use super::{puzzles_act2, ProgTickOut};
 
 /// Bespoke interactive handlers for *Born from a Wish* (`Stages 53..=58`).
 pub(super) fn tick_bespoke(
@@ -475,29 +473,9 @@ pub(super) fn tick_bespoke(
             out.finished = true;
             true
         }
-        // Stage 55 #6: Baldwin Mansion garden tombstone board puzzle (`s55_board_puzzle`)
+        // Stage 55 #6: Baldwin Mansion garden tombstone board puzzle (`s55_board_puzzle`, `0x00572d40`)
         (55, 6) => {
-            match p.step {
-                0 => {
-                    p.locked = true;
-                    overlay.set_picture(Some("add_p_teien"), flags);
-                    p.step = 1;
-                    out.finished = false;
-                }
-                1 => {
-                    if (down & (PROG_KEY_A | PROG_KEY_B)) != 0 {
-                        overlay.set_picture(None, flags);
-                        if !evaluate_baldwin_tombstone_boards(flags, inventory) {
-                            p.flag_set = false;
-                        }
-                        p.locked = false;
-                        out.finished = true;
-                    } else {
-                        out.finished = false;
-                    }
-                }
-                _ => out.finished = true,
-            }
+            puzzles_act2::tick_baldwin_tombstone(p, down, flags, inventory, overlay, out);
             true
         }
         // Stage 55 #8: Give Birthday card to Ernest (`s55_ernest_card`)

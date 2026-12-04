@@ -22,7 +22,7 @@ use sh2_core::events::horror_triggers::StageEventDispatcher;
 use sh2_core::events::stage_programs::endings::DOG_ENDING_DEMO_NO;
 use sh2_core::events::stage_programs::find_static_prog_spec;
 use sh2_core::events::{
-    ClearData, EventFlags, PuzzleState, Sh2Rng, StageProgramRunner, PROG_KEY_A, PROG_KEY_DOWN,
+    ClearData, EventFlags, PuzzleState, Sh2Rng, StageProgramRunner, PROG_KEY_B, PROG_KEY_DOWN,
 };
 use sh2_core::inventory::InventoryManager;
 use sh2_core::scenario::ScenarioKind;

@@ -117,6 +117,40 @@ pub(crate) fn apply_campaign_gamepad_snapshot(
     consumed
 }
 
+/// Forwards gamepad D-pad and left-stick directional input into `pending.prog_dir_down` while an
+/// interactive cutaway, stage program, or elevator panel is active (`SH2-254`), returning the
+/// current frame's gamepad directional held mask (`PROG_KEY_*`) so `tick.rs` can OR it into
+/// `tick_input.prog_dir_held` without latching released gamepad axes into keyboard held state.
+///
+/// Analog deadzone threshold `0.5` matches `sh2pc.exe` `FUN_004a2a50` (`0x004a2b7c`).
+pub(crate) fn apply_campaign_gamepad_directions(
+    pending: &mut sh2_core::campaign::CampaignTickInput,
+    prog_or_elevator_active: bool,
+    gp: &mut sh2_core::GamepadSnapshot,
+) -> u32 {
+    if !prog_or_elevator_active {
+        return 0;
+    }
+    const STICK_THRESHOLD: f32 = 0.5;
+    let mut stick_mask = 0u32;
+    if gp.raw_left_stick_y > STICK_THRESHOLD {
+        stick_mask |= sh2_core::events::PROG_KEY_UP;
+    } else if gp.raw_left_stick_y < -STICK_THRESHOLD {
+        stick_mask |= sh2_core::events::PROG_KEY_DOWN;
+    }
+    if gp.raw_left_stick_x < -STICK_THRESHOLD {
+        stick_mask |= sh2_core::events::PROG_KEY_LEFT;
+    } else if gp.raw_left_stick_x > STICK_THRESHOLD {
+        stick_mask |= sh2_core::events::PROG_KEY_RIGHT;
+    }
+    let combined_held = gp.dpad_held_mask | stick_mask;
+    pending.prog_dir_down |= gp.dpad_triggered_mask | (stick_mask & !pending.prog_dir_held);
+    gp.quick_turn_pressed = false;
+    gp.raw_left_stick_x = 0.0;
+    gp.raw_left_stick_y = 0.0;
+    combined_held
+}
+
 /// Thin [`RoomController`] bridging [`CampaignOrchestrator`] to `wgpu`, audio, FMV, and UI.
 pub(crate) struct CampaignRoomController;
 
@@ -277,8 +311,9 @@ impl RoomController for CampaignRoomController {
             return;
         }
 
-        let cutaway_or_prog_active =
-            cutaway::has_active_cutaway(state) || state.sim_core.scenario.prog_runner.is_running();
+        let cutaway_or_prog_active = cutaway::has_active_cutaway(state)
+            || state.sim_core.scenario.prog_runner.is_running()
+            || state.sim_core.scenario.active_elevator.is_some();
 
         if cutaway_or_prog_active {
             let dir_bit = match key_code {

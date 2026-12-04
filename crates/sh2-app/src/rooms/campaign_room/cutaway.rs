@@ -243,8 +243,11 @@ pub(crate) fn render_campaign_cutaway_native(
         return;
     };
 
-    // Ensure `frame_sprites` are up-to-date for the current flags/puzzle/alpha state.
+    // Ensure `frame_sprites` are up-to-date for the current flags/puzzle/alpha/elevator state.
     let riddle_idx = riddle_level_index(state.sim_core.scenario.riddle_difficulty);
+    let floor_mask = sh2_core::events::stage_programs::elevator_floor_mask(
+        state.sim_core.scenario.active_elevator.as_ref(),
+    );
     let quads = state
         .sim_core
         .scenario
@@ -253,7 +256,7 @@ pub(crate) fn render_campaign_cutaway_native(
             &state.sim_core.scenario.flags,
             &state.sim_core.scenario.puzzle_state,
             riddle_idx,
-            0,
+            floor_mask,
         )
         .to_vec();
 

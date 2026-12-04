@@ -79,7 +79,8 @@ pub use stage_loader::{
     CampaignPickupSpawn, RoomLoadManifest,
 };
 pub use stage_props::{
-    evaluate_stage_model_props, evaluate_stage_model_props_into, model_list_entry_visible,
+    evaluate_stage_model_props, evaluate_stage_model_props_for_room_into,
+    evaluate_stage_model_props_into, model_list_entry_visible, stage_model_list,
     stage_prop_mdl_rel_path, CampaignStagePropSpawn,
 };
 pub use stage_runtime::{

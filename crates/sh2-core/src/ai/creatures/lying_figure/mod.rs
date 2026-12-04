@@ -205,7 +205,9 @@ impl LyingFigureController {
     /// `sub_type` scaling and special behavior flags:
     /// - `sub_type == 3 | 4`: starts downed/prone (`state = 10` `Down`, `0.3x` HP/END, `en_scu.c:112-120`).
     /// - `sub_type == 5 | 0xd | 0xe`: starts dead corpse (`state = 11` `Dying`, `HP = 0`, `en_scu.c:121-149`).
-    /// - `sub_type == 7`: starts crawling (`work+5 |= 0x10`, `state = 6` `Crawl`, `en_scu.c:126-131`).
+    /// - `sub_type == 6`: Prison South standing variant (`sh2pc.exe` `0x004c4e1a`: clears `work+4` bit 1, `1.0x` HP/END).
+    /// - `sub_type == 7 | 0x12`: starts crawling (`en_scu.c:126-131` / `sh2pc.exe` `0x004c4d38`:
+    ///   `0x12` = Stage 54 BFaW sets `work+4 |= 0x20` and falls through into `7` `ScuState::Crawl`).
     /// - `sub_type == 8`: hides prone under a parked vehicle (`work+5 |= 8`, `state = 5` `WaitCar`,
     ///   `en_scu.c:132-137` -> `enSCUCtrlWaitCar` `0x00161b20`).
     /// - `sub_type == 0x0f` (`15`): passive `enSCUCtrlEvent` actor (`HP = 1.0, END = 1.0`).
@@ -243,7 +245,7 @@ impl LyingFigureController {
             match sub_type {
                 3 | 4 => (ScuState::Down, 1, false, false, false),
                 5 | 0xd | 0xe => (ScuState::Dying, 0, false, false, false),
-                7 => (ScuState::Crawl, 0, true, false, false),
+                7 | 0x12 => (ScuState::Crawl, 0, true, false, false),
                 8 => (ScuState::WaitCar, 0, false, true, true),
                 _ => (ScuState::Wander, 0, false, false, false),
             };

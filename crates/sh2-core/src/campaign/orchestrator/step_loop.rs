@@ -12,7 +12,7 @@ use super::super::gameplay::{
 use super::super::io::{CampaignEffects, CampaignTickInput};
 use super::super::npc_spawns::evaluate_stage_room_npcs_into;
 use super::super::room_name::room_name_for_stage_pos;
-use super::super::stage_props::evaluate_stage_model_props_into;
+use super::super::stage_props::evaluate_stage_model_props_for_room_into;
 use super::super::stage_runtime::tick_stage_runtime;
 use super::super::state::{CampaignPhase, ConnectStep, OverlayMenuKind};
 use super::CampaignOrchestrator;
@@ -318,9 +318,22 @@ impl CampaignOrchestrator {
                 &sim.scenario.flags,
                 &mut effects.active_npcs,
             );
-            evaluate_stage_model_props_into(
+            let current_room_name = if crate::world::outdoor_grid::OutdoorArea::from_stage_id(
+                sim.scenario.current_stage,
+            )
+            .is_none()
+            {
+                Some(room_name_for_stage_pos(
+                    sim.scenario.current_stage,
+                    sim.scenario.player_position.to_array(),
+                ))
+            } else {
+                None
+            };
+            evaluate_stage_model_props_for_room_into(
                 sim.scenario.current_stage,
                 &sim.scenario.flags,
+                current_room_name,
                 &mut effects.active_stage_props,
             );
             if let Some(ref manifest) = self.active_manifest {

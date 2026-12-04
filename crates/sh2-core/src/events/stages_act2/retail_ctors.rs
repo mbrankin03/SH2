@@ -4,7 +4,29 @@
 use super::{RetailEnemySpawn, RetailItemSpawn};
 use crate::events::triggers::EventEvalInput;
 use crate::inventory::InventoryManager;
-use crate::types::{EventListEntry, StageDataHeader};
+use crate::types::{EventListEntry, ModelListEntry, StageDataHeader};
+
+pub(crate) const fn mdl(
+    kind: i16,
+    id: i16,
+    flag_off: i16,
+    flag_on: i16,
+    pos: [f32; 4],
+    rot: [f32; 4],
+) -> ModelListEntry {
+    let id_bytes = id.to_le_bytes();
+    ModelListEntry {
+        kind,
+        room: id_bytes[0],
+        state: id_bytes[1] as i8,
+        flag_0: flag_off,
+        flag_1: flag_on,
+        pos,
+        rot,
+        mark: 0,
+        reserve: 0,
+    }
+}
 
 pub(crate) const fn ev(flag: u32, cond: u32, rslt0: u32, rslt1: u32) -> EventListEntry {
     EventListEntry {

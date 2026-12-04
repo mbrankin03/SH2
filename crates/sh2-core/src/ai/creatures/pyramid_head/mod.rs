@@ -74,6 +74,9 @@ pub struct PyramidHeadController {
     pub stats: CreatureStats,
     /// True for Blue Creek Apartments boss encounter (`sub_type == 6` / `work+0x05 == 2`, `enREDInitData` `0x0015d410`).
     pub is_boss_encounter: bool,
+    /// True for passive event actor (`sub_type == 0x0c | 0x0f`, `enREDInitData` `0x0015d410:71-82`:
+    /// `*(work + 2) = 4` `enREDCtrlEvent`, e.g. Stage 7 `ap50` motionless behind bars, `HP = 1_000_000.0`).
+    pub is_event_actor: bool,
     /// Stairwell survival countdown in 60 Hz ticks (`work+0xa4` in `enREDCtrlAutomatic` `0x0015d6d0`).
     pub stairwell_timer_ticks: f32,
     /// Set by animation driver when current clip finishes (`*(i32*)(work + 0x14) == -1`).
@@ -137,6 +140,7 @@ impl PyramidHeadController {
             sub_state: 0,
             stats: CreatureStats::new(hp, end, 0.0),
             is_boss_encounter,
+            is_event_actor: false,
             stairwell_timer_ticks,
             anim_finished: false,
             state_timer: 0.0,
@@ -148,6 +152,29 @@ impl PyramidHeadController {
             path_state: EnemyPathState::new(yaw),
             sensory: SensoryProfile::pyramid_head(),
         }
+    }
+
+    /// Create Pyramid Head (`RED`, `0x208`) with explicit `enREDInitData` (`SLUS_202.28` `0x0015d410:70-115`)
+    /// `sub_type`:
+    /// - `0x0c` (`12`, Stage 7 `ap50` behind bars) & `0x0f` (`15`): passive `enREDCtrlEvent`
+    ///   (`is_event_actor = true`, `state = RedState::Stand`, `HP = 1_000_000.0`, `END = 1_000_000.0`).
+    /// - `6`: Blue Creek stairwell boss encounter (`is_boss_encounter = true`).
+    /// - Other: invincible roaming wanderer (`HP = 1_000_000.0`).
+    pub fn new_with_subtype(
+        id: u32,
+        position: Vec3,
+        yaw: f32,
+        difficulty: DifficultyLevel,
+        sub_type: i16,
+    ) -> Self {
+        if matches!(sub_type, 0x0c | 0x0f) {
+            let mut ctrl = Self::new_with_difficulty(id, position, yaw, difficulty, false);
+            ctrl.is_event_actor = true;
+            ctrl.state = RedState::Stand;
+            ctrl.stats = CreatureStats::new(1_000_000.0, 1_000_000.0, 0.0);
+            return ctrl;
+        }
+        Self::new_with_difficulty(id, position, yaw, difficulty, sub_type == 6)
     }
 
     pub fn update(

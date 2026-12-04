@@ -103,7 +103,7 @@ fn sh2_249_stage22_flesh_lips_spawn_and_boss_clear_to_otherworld() {
     assert!(scen.flags.get(210));
     assert!(scen.boss_events.flesh_lips_battle_cleared);
 
-    // Stage 22 #3 (`demo 42` with explicit `go_to_ura_a` ID) -> #4 (`demo 43`, sets `flag 214`).
+    // Stage 22 #3 (`demo 42` with explicit `go_to_ura_a` ID, despawns 3 Flesh Lips, sets flags 213/215, clears 521) -> #4 (`demo 43`, sets `flag 214`).
     runner.start(22, 3, 211);
     assert!(!tick_prog(
         &mut runner,
@@ -117,6 +117,16 @@ fn sh2_249_stage22_flesh_lips_spawn_and_boss_clear_to_otherworld() {
     ));
     assert_eq!(runner.take_requested_demo(), Some(42));
     assert_eq!(runner.take_requested_demo_id(), Some("go_to_ura_a"));
+    assert!(scen.flags.get(213));
+    assert!(scen.flags.get(215));
+    assert!(!scen.flags.get(521));
+    let despawns = runner.scripted_enemy_despawns();
+    assert_eq!(despawns.len(), 3, "Stage 22 #3 must despawn 3 Flesh Lips");
+    for d in despawns {
+        assert_eq!(d.kind, CHARA_KIND_FLESH_LIPS);
+        ai.apply_scripted_enemy_despawn(d);
+    }
+    assert!(ai.enemies.is_empty());
 
     runner.start(22, 4, 212);
     assert!(!tick_prog(

@@ -177,7 +177,10 @@ pub(super) fn tick_normal_bespoke(
             out,
         ),
         // Stage 21 #3 (`0x0058cad0`): Roof Pyramid Head ambush (`EvProgTriheadOnRoof`, `demo_no = 35`).
-        // Applies HP drop via `out.apply_roof_ph_push`, clears `flag(200)`, sets `flag(203)`.
+        // In `sh2pc.exe`, step `0x0d` (`0x0058caee`) applies the `0.7`/`0.05` HP drop immediately after
+        // `demo_no = 35` (`kanaami.dds`) finishes; emitting `out.apply_roof_ph_push = true` here
+        // ensures the exact `act1_apply_roof_pyramid_head_push` formula always applies even if the
+        // player skips `kanaami.dds`, while clearing `flag(200)` and setting `flag(203)`.
         (21, 3) => {
             p.locked = true;
             flags.set(ACT1_FLAG_ROOF_DOOR_LOCKED_BEHIND, false);

@@ -18,7 +18,7 @@
 
 use std::f32::consts::{FRAC_PI_2, PI};
 
-use crate::campaign::ScriptedEnemySpawn;
+use crate::campaign::{ScriptedEnemyDespawn, ScriptedEnemySpawn};
 use crate::cutaway::CutawayOverlayEngine;
 use crate::events::stages_act1::{
     act1_complete_hospital_pass_escape, act1_interact_hospital_refrigerator,
@@ -106,10 +106,20 @@ pub(super) fn tick_otherworld_bespoke(
             true
         }
         // Stage 22 #3 (`0x0058b740`): Flesh Lips outro -> Otherworld transition Part 1 (`go_to_ura_a.dds`).
-        // Explicitly provides `requested_demo_id = Some("go_to_ura_a")` to disambiguate `demo_no = 42`
-        // from Stage 5's `machi.dds`.
+        // Despawns all 3 Flesh Lips (`0x0203`, IDs `0x0a/0x0b/0x0c`), raises `flag(213)` & `flag(215)`,
+        // clears boss-active `flag(521)`, and explicitly provides `requested_demo_id = Some("go_to_ura_a")`
+        // to disambiguate `demo_no = 42` from Stage 5's `machi.dds`.
         (22, 3) => {
             p.locked = true;
+            for id in [0x0a, 0x0b, 0x0c] {
+                out.scripted_enemy_despawns.push(ScriptedEnemyDespawn {
+                    kind: CHARA_KIND_FLESH_LIPS,
+                    id,
+                });
+            }
+            flags.set(213, true);
+            flags.set(215, true);
+            flags.set(521, false);
             out.requested_demo = Some(42);
             out.requested_demo_id = Some("go_to_ura_a");
             p.locked = false;
@@ -207,6 +217,11 @@ pub(super) fn tick_otherworld_bespoke(
             true
         }
         // Stage 27 #2..=#5 (`0x00587c10..0x00587d00`): `EnSubState(4, 0..=3)` PH chase speed tier.
+        // In `sh2pc.exe`, each trigger box fires once James enters the corridor zone and checks PH's
+        // world position (`0x0209`) against `0x729168` (`-258800.0`), `0x72916c` (`-257600.0`),
+        // `0x729170` (`19200.0`), `0x6b9a14` (`-256000.0`), `0x6b9a10` (`-255200.0`), and `0x729174`
+        // (`-252400.0`) (exact pure predicate in `act1_eval_hospital_pass_ph_speed_tier`) before
+        // calling `FUN_004a8be0(4, zone)`.
         (27, 2..=5) => {
             let zone = p.prog_no - 2;
             out.enemy_wake_kind = Some((4, zone));
@@ -292,7 +307,9 @@ fn tick_refrigerator(
 
 /// Stage 26 `#5` (`sh2pc.exe` `0x00588c90`): Otherworld Elevator Panel + Trick-or-Treat Radio Quiz
 /// (`0x00588ff0..0x005893ba`: `from_basement && flag(15) && !flag(232)` -> stream `0xeacb`,
-/// 42 subtitle windows `32..=73`, sets `flag(232)` before floor transition).
+/// 42 subtitle windows `32..=73` at `0x008d5618`, sets `flag(232)` at `0x00589389` before floor
+/// transition; note `0x005892b9` also preloads/fires `demo_no = 46` `quiz.dds` for the radio quiz
+/// camera beat, registered in `cutscene/catalog_act1b.rs`).
 #[allow(clippy::too_many_arguments)]
 fn tick_otherworld_elevator_with_quiz(
     p: &mut ProgContext,

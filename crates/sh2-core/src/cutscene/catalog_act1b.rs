@@ -1,17 +1,6 @@
 //! Act 1B (`Stages 14..=27`) in-engine 3D cutscene catalog (`SH2-249`).
-//!
 //! Extracted 1:1 from retail PC `sh2pc.exe` `DramaDemoPlayInfo` structs (`0x008d4c28..0x008de2ac`)
-//! and file-list `.dds` references (`0x00587be0..0x005952e0`):
-//! - Stage 14 (`stg_town_west`): `demo_no` `23, 24, 27, 28, 32, 52, 92` (`20, 21, 22` in `catalog.rs`)
-//! - Stage 16 (`stg_to_heaven`): `demo_no` `29, 30, 31` (`25, 26` in `catalog.rs`)
-//! - Stage 18 (`stg_hospital_1f_f`): `demo_no` `38, 39`
-//! - Stage 20 (`stg_hospital_3f_f`): `demo_no` `34, 36, 37`
-//! - Stage 21 (`stg_hospital_rf_f`): `demo_no` `35`
-//! - Stage 22 (`stg_hospital_1fw_b`): `demo_no` `40, 41, 42 (go_to_ura_a), 43`
-//! - Stage 23 (`stg_hospital_1fe_b`): `demo_no` `50, 51`
-//! - Stage 24 (`stg_hospital_2f_b`): `demo_no` `47`
-//! - Stage 26 (`stg_hospital_bf_b`): `demo_no` `44, 46` (`45` in `catalog.rs`)
-//! - Stage 27 (`stg_hospital_pass`): `demo_no` `48, 49`
+//! and file-list `.dds` references (`0x00587be0..0x005952e0`): Stages 14, 16, 18, 20–24, 26–27.
 
 use super::catalog::{CutsceneSequenceStep, DramaDemoPlayInfo};
 
@@ -532,4 +521,70 @@ pub fn find_act1b_drama_demo_for_stage(
             .find(|d| d.id == "go_to_ura_a");
     }
     None
+}
+
+/// Total number of entries across [`super::catalog::DRAMA_DEMO_CATALOG`] and
+/// [`DRAMA_DEMO_CATALOG_ACT1B`].
+#[must_use]
+pub const fn drama_demo_catalog_len() -> usize {
+    super::catalog::DRAMA_DEMO_CATALOG.len() + DRAMA_DEMO_CATALOG_ACT1B.len()
+}
+
+/// Returns the unified catalog entry at `index` (`0..drama_demo_catalog_len()`).
+#[must_use]
+pub fn drama_demo_catalog_get(index: usize) -> Option<&'static DramaDemoPlayInfo> {
+    let base_len = super::catalog::DRAMA_DEMO_CATALOG.len();
+    if index < base_len {
+        super::catalog::DRAMA_DEMO_CATALOG.get(index)
+    } else {
+        DRAMA_DEMO_CATALOG_ACT1B.get(index - base_len)
+    }
+}
+
+/// Returns the unified catalog index matching short `id` (case-insensitive), searching
+/// `DRAMA_DEMO_CATALOG` first and then `DRAMA_DEMO_CATALOG_ACT1B`.
+#[must_use]
+pub fn drama_demo_catalog_position_by_id(id: &str) -> Option<usize> {
+    let base = super::catalog::DRAMA_DEMO_CATALOG;
+    base.iter()
+        .position(|d| d.id.eq_ignore_ascii_case(id))
+        .or_else(|| {
+            DRAMA_DEMO_CATALOG_ACT1B
+                .iter()
+                .position(|d| d.id.eq_ignore_ascii_case(id))
+                .map(|idx| base.len() + idx)
+        })
+}
+
+/// Stage-aware unified catalog index lookup resolving cross-act `demo_no` reuse
+/// (Stage 22 `demo_no == 42` -> `"go_to_ura_a"` vs. Stage 5 `demo_no == 42` -> `"machi"`).
+#[must_use]
+pub fn drama_demo_catalog_position_for_stage(stage: u16, demo_no: u16) -> Option<usize> {
+    let base = super::catalog::DRAMA_DEMO_CATALOG;
+    if stage == 22 && demo_no == 42 {
+        return DRAMA_DEMO_CATALOG_ACT1B
+            .iter()
+            .position(|d| d.id == "go_to_ura_a")
+            .map(|idx| base.len() + idx);
+    }
+    base.iter().position(|d| d.demo_no == demo_no).or_else(|| {
+        DRAMA_DEMO_CATALOG_ACT1B
+            .iter()
+            .position(|d| d.demo_no == demo_no)
+            .map(|idx| base.len() + idx)
+    })
+}
+
+/// Stage-aware hybrid cutscene sequence chain lookup (`SH2-249`).
+///
+/// Disambiguates `demo_no == 42`: Stage 22 (`stg_hospital_1fw_b`) returns [`SEQ_GO_TO_URA`]
+/// (`[42, 43]`), whereas Stage 5 (`stg_town_east` `machi.dds`) returns `&[]`.
+#[must_use]
+pub fn sequence_chain_for_stage_demo(stage: u16, demo_no: u16) -> &'static [CutsceneSequenceStep] {
+    if let Some(info) = find_act1b_drama_demo_for_stage(stage, demo_no) {
+        if !info.sequence_chain.is_empty() {
+            return info.sequence_chain;
+        }
+    }
+    super::catalog::sequence_chain_for_demo_no(demo_no)
 }

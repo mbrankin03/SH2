@@ -153,12 +153,12 @@ fn prepare_drama_demo_cpu(
     supports_bc: bool,
     skip_stage_map_load: bool,
 ) -> Option<PreparedDramaDemo> {
-    let catalog = sh2_core::DRAMA_DEMO_CATALOG;
-    if catalog.is_empty() {
+    let total = sh2_core::drama_demo_catalog_len();
+    if total == 0 {
         return None;
     }
-    let idx = catalog_index % catalog.len();
-    let info = catalog[idx];
+    let idx = catalog_index % total;
+    let info = *sh2_core::drama_demo_catalog_get(idx)?;
 
     let resolver = sh2_assets::AssetPathResolver::resolve();
     let base_roots = [

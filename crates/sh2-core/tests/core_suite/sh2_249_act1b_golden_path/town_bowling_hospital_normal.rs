@@ -9,7 +9,10 @@ use sh2_core::campaign::{
 };
 use sh2_core::config::{OutdoorStreamingMode, RiddleDifficulty};
 use sh2_core::cutaway::CutawayOverlayEngine;
-use sh2_core::cutscene::{find_drama_demo_by_no, find_drama_demo_for_stage};
+use sh2_core::cutscene::{
+    drama_demo_catalog_get, drama_demo_catalog_position_for_stage, find_drama_demo_by_no,
+    find_drama_demo_for_stage, sequence_chain_for_stage_demo, SEQ_GO_TO_URA,
+};
 use sh2_core::events::horror_triggers::StageEventDispatcher;
 use sh2_core::events::stages_act1::{
     act1_hospital_wing_keypad_goal, ACT1_COMBO_HAIR_AND_NEEDLE, ACT1_FLAG_CARBON_PAPER_HARD_READ,
@@ -82,7 +85,7 @@ fn sh2_249_all_29_act1b_cutscenes_registered_and_stage22_demo42_disambiguated() 
         }
     }
 
-    // Disambiguation of demo_no 42: Stage 5 -> `machi.dds`, Stage 22 -> `go_to_ura_a.dds`.
+    // Disambiguation of demo_no 42: Stage 5 -> `machi.dds` (&[]), Stage 22 -> `go_to_ura_a.dds` (SEQ_GO_TO_URA).
     assert_eq!(
         find_drama_demo_for_stage(5, 42).map(|d| d.id),
         Some("machi")
@@ -90,6 +93,17 @@ fn sh2_249_all_29_act1b_cutscenes_registered_and_stage22_demo42_disambiguated() 
     let ura = find_drama_demo_for_stage(22, 42).expect("Stage 22 demo 42 must resolve");
     assert_eq!(ura.id, "go_to_ura_a");
     assert_eq!(ura.dds_path, "data/demo/go_to_ura/go_to_ura_a.dds");
+
+    let s5_idx = drama_demo_catalog_position_for_stage(5, 42).expect("Stage 5 demo 42 index");
+    let s22_idx = drama_demo_catalog_position_for_stage(22, 42).expect("Stage 22 demo 42 index");
+    assert_ne!(s5_idx, s22_idx);
+    assert_eq!(drama_demo_catalog_get(s5_idx).map(|d| d.id), Some("machi"));
+    assert_eq!(
+        drama_demo_catalog_get(s22_idx).map(|d| d.id),
+        Some("go_to_ura_a")
+    );
+    assert!(sequence_chain_for_stage_demo(5, 42).is_empty());
+    assert_eq!(sequence_chain_for_stage_demo(22, 42), SEQ_GO_TO_URA);
 }
 
 #[test]

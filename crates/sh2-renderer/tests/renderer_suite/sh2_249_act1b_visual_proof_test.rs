@@ -65,36 +65,44 @@ fn render_act1b_room(
     }
     let center = (min_v + max_v) * 0.5;
 
-    // Prefer the first authentic retail `.cam` slot's eye/target when present; fall back to room interior.
-    let (cam_eye, cam_target) = std::fs::read(root.join("data").join(cam_rel))
-        .ok()
-        .and_then(|bytes| parse_cam(&bytes).ok())
-        .and_then(|cam| {
-            cam.records.first().map(|e| {
-                let target = glam::Vec3::new(
-                    (e.lim_sw.x0 + e.lim_sw.x1) * 0.5,
-                    -1_200.0,
-                    (e.lim_sw.z0 + e.lim_sw.z1) * 0.5,
-                );
-                let eye = glam::Vec3::new(
-                    (e.lim_rd.x0 + e.lim_rd.x1) * 0.5,
-                    ((e.lim_rd.min_hy + e.lim_rd.max_hy) * 0.5).clamp(-2_600.0, -900.0),
-                    (e.lim_rd.z0 + e.lim_rd.z1) * 0.5,
-                );
-                let eye = if eye.distance(target) < 300.0 {
-                    target + glam::Vec3::new(2_400.0, -400.0, 2_400.0)
-                } else {
-                    eye
-                };
-                (eye, target)
+    // Prefer the first authentic retail `.cam` slot's eye/target for indoor rooms; for outdoor
+    // `cc07`, place a street-level camera looking across the Rosewater Park promenade & buildings.
+    let (cam_eye, cam_target) = if room_code == "cc07" {
+        (
+            glam::Vec3::new(max_v.x - 3_200.0, -1_750.0, max_v.z - 3_200.0),
+            glam::Vec3::new(center.x + 1_500.0, -1_250.0, center.z + 1_500.0),
+        )
+    } else {
+        std::fs::read(root.join("data").join(cam_rel))
+            .ok()
+            .and_then(|bytes| parse_cam(&bytes).ok())
+            .and_then(|cam| {
+                cam.records.first().map(|e| {
+                    let target = glam::Vec3::new(
+                        (e.lim_sw.x0 + e.lim_sw.x1) * 0.5,
+                        -1_200.0,
+                        (e.lim_sw.z0 + e.lim_sw.z1) * 0.5,
+                    );
+                    let eye = glam::Vec3::new(
+                        (e.lim_rd.x0 + e.lim_rd.x1) * 0.5,
+                        ((e.lim_rd.min_hy + e.lim_rd.max_hy) * 0.5).clamp(-2_600.0, -900.0),
+                        (e.lim_rd.z0 + e.lim_rd.z1) * 0.5,
+                    );
+                    let eye = if eye.distance(target) < 300.0 {
+                        target + glam::Vec3::new(2_400.0, -400.0, 2_400.0)
+                    } else {
+                        eye
+                    };
+                    (eye, target)
+                })
             })
-        })
-        .unwrap_or_else(|| {
-            (
-                glam::Vec3::new(center.x + 2_200.0, -1_500.0, center.z + 2_200.0),
-                glam::Vec3::new(center.x, -1_100.0, center.z),
-            )
-        });
+            .unwrap_or_else(|| {
+                (
+                    glam::Vec3::new(center.x + 2_200.0, -1_500.0, center.z + 2_200.0),
+                    glam::Vec3::new(center.x, -1_100.0, center.z),
+                )
+            })
+    };
 
     ctx.set_room_clear_color(is_dark, None);
     let view = glam::Mat4::look_at_rh(cam_eye, cam_target, glam::Vec3::NEG_Y);
@@ -175,15 +183,7 @@ fn sh2_249_act1b_rooms_render_offscreen_visual_proof() {
 
     for (filename, map_rel, cam_rel, code, area, room_no, is_dark) in rooms {
         let rgba = render_act1b_room(
-            &ctx,
-            loader_ref(&loader),
-            &root,
-            map_rel,
-            cam_rel,
-            code,
-            area,
-            room_no,
-            is_dark,
+            &ctx, &loader, &root, map_rel, cam_rel, code, area, room_no, is_dark,
         );
         let luma = mean_luma(&rgba);
         assert!(
@@ -194,8 +194,4 @@ fn sh2_249_act1b_rooms_render_offscreen_visual_proof() {
             save_png_rgba(&dir.join(filename), 640, 360, &rgba);
         }
     }
-}
-
-fn loader_ref(loader: &TextureLoader) -> &TextureLoader {
-    loader
 }

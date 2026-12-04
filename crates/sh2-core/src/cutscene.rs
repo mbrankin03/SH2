@@ -38,6 +38,11 @@ pub use catalog::{
     SUBTITLES_PAPA_AGL, SUBTITLES_PIANO_LAU, SUBTITLES_PIANO_LAU_E, SUBTITLES_RADIO_GERO,
     SUBTITLES_SANKAKU1, SUBTITLES_TENBOU, SUBTITLES_TOMATTA, SUBTITLES_VTR,
 };
+pub use catalog_act1b::{
+    drama_demo_catalog_get, drama_demo_catalog_len, drama_demo_catalog_position_by_id,
+    drama_demo_catalog_position_for_stage, sequence_chain_for_stage_demo, DRAMA_DEMO_CATALOG_ACT1B,
+    SEQ_GO_TO_URA, SEQ_MAR_DEAD,
+};
 pub use culling::{
     camera_basis_vectors, is_sphere_inside_4x3_frustum, should_cull_parked_offscreen_actor,
     ActorBoundingSphere, DEFAULT_BOSS_BOUNDING_RADIUS, DEFAULT_HUMANOID_BOUNDING_RADIUS,

@@ -3,6 +3,10 @@
 //!
 //! All flag mutations, room IDs, and RNG thresholds are verified 1:1 from `sh2pc.exe`
 //! (`Stage_Data::stage_init_fn` and `Stage_Data::room_init_fn` tables).
+//!
+//! Note: per-frame Act 1 `EvAllTimeFunc` / `EvSoundCallAfterLoad` / room door overrides
+//! (`act1_eval_alltime_and_room`, covering Stages 14–27) are already evaluated live on every
+//! active gameplay tick in [`crate::campaign::stage_runtime`] (`SH2-247`).
 
 use crate::events::horror_triggers::StageEventDispatcher;
 use crate::events::stages_act1::{act1_eval_stage_init, Act1StageId};

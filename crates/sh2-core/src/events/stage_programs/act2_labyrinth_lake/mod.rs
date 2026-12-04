@@ -40,8 +40,8 @@ pub(super) fn tick_bespoke(
     match p.stage {
         34..=36 => labyrinth::tick_bespoke(p, down, flags, puzzle, inventory, riddle, out),
         37..=38 => {
-            let _ = (down, flags, puzzle, inventory, overlay, riddle);
-            eddie_lake::tick_bespoke(p, out)
+            let _ = (down, puzzle, inventory, overlay, riddle);
+            eddie_lake::tick_bespoke(p, flags, out)
         }
         _ => false,
     }

@@ -120,7 +120,7 @@ fn render_act2a_room(
     ctx.lake_water_enabled
         .store(is_outdoor, std::sync::atomic::Ordering::Relaxed);
     if is_outdoor {
-        let mut uniforms = sh2_renderer::water::WaterUniforms {
+        let uniforms = sh2_renderer::water::WaterUniforms {
             view_proj: vp.to_cols_array_2d(),
             cam_pos: [eye.x, eye.y, eye.z, 1.0],
             params: [3_690.0, 0.0, 0.0, 0.0],
@@ -128,7 +128,6 @@ fn render_act2a_room(
         };
         let ripples = sh2_renderer::water::WaterRippleBuffer::default();
         ctx.water_pipeline.update(&ctx.queue, &uniforms, &ripples);
-        let _ = &mut uniforms;
     }
 
     ctx.render_scene(Some(&gpu_map), Some(&tex_bgs), &[]);

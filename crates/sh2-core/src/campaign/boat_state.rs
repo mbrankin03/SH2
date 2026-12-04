@@ -8,7 +8,7 @@
 //!   parked boat (`0x10b`, anim `0x36` = `54`, `boat_anim[4]` frames `450..=473`) at
 //!   `(-5768.15, 174.62, -99725.3)` (`0x008ccb44`), yaw `+PI/2` (`0x3fc90fdb`).
 //! - `ev_prog[1]` (`0x0057db50`, `EV[2]`, `demo_no = 76`, `flag_set = 379`): sets `flag(654)`
-//!   (`0x1f7aa30 |= 0x4000`, `FLAG_ENTERED_ROWBOAT`) on entry; on demo completion snaps both James
+//!   (`0x1f7aa30 |= 0x4000`, `FLAG_LAKE_BOARDING_STARTED`) on entry; on demo completion snaps both James
 //!   and the boat to `(-14970.1, 3592.5, -98254.0)` (`0x008cc9b8` / `0x008cc9c8`), yaw `-PI/2`
 //!   (`0xbfc90fdb`), and sets James seated-boat flag `0x20000`.
 //! - `ev_prog[2]` (`0x0057dc70`, `EV[3]`, `demo_no = 77`, `flag_set = 381`): on demo completion
@@ -23,7 +23,7 @@
 
 use std::f32::consts::{FRAC_PI_2, PI};
 
-use crate::boat::{BoatRowMode, FLAG_ENTERED_ROWBOAT};
+use crate::boat::BoatRowMode;
 use crate::events::horror_triggers::CameraOverrideCommand;
 use crate::events::EventFlags;
 use crate::types::EventCamSetData;
@@ -153,10 +153,7 @@ impl CampaignBoatTracker {
         }
         if flags.get(FLAG_LAKE_ARRIVED_HOTEL) {
             CampaignBoatPhase::ParkedAtHotelDock
-        } else if flags.get(FLAG_LAKE_BOARDED_BOAT)
-            || flags.get(FLAG_ENTERED_ROWBOAT)
-            || flags.get(FLAG_LAKE_BOARDING_STARTED)
-        {
+        } else if flags.get(FLAG_LAKE_BOARDED_BOAT) || flags.get(FLAG_LAKE_BOARDING_STARTED) {
             CampaignBoatPhase::Rowing
         } else {
             CampaignBoatPhase::ParkedAtPier
@@ -247,7 +244,7 @@ mod tests {
             CampaignBoatPhase::ParkedAtPier
         );
 
-        flags.set(FLAG_ENTERED_ROWBOAT, true);
+        flags.set(FLAG_LAKE_BOARDING_STARTED, true);
         assert_eq!(
             CampaignBoatTracker::evaluate_phase(STAGE_LAKE_ID, &flags),
             CampaignBoatPhase::Rowing

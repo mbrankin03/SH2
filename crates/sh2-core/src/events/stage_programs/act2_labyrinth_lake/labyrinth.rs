@@ -18,9 +18,9 @@ pub const ABSTRACT_DADDY_POST_INTRO_JAMES_POSE: ([f32; 3], f32) =
     ([20_071.975, 0.0, 59_529.0], 0.579_536);
 
 /// Stage 35 `#3` (`sh2pc.exe` `0x00580e21..0x00580e3a`): Abstract Daddy (`0x204`, `sub_type 0x0d`,
-/// `id 0`) spawn pose (`0x008d0378`, yaw `-PI/4` at `0x008d0388`).
+/// `id 0`) spawn pose (`0x008d0378`, yaw `-PI/4` at `0x008d038c`, `rot + 0x04`).
 pub const ABSTRACT_DADDY_SPAWN_POS_MM: [f32; 3] = [20_191.404, 0.0, 61_010.0];
-/// Stage 35 `#3` (`sh2pc.exe` `0x008d0388`): Abstract Daddy initial facing yaw (`-PI/4`).
+/// Stage 35 `#3` (`sh2pc.exe` `0x008d038c`, `rot + 0x04`): Abstract Daddy initial facing yaw (`-PI/4`).
 pub const ABSTRACT_DADDY_SPAWN_YAW_RAD: f32 = -std::f32::consts::FRAC_PI_4;
 
 /// Stage 35 `#4` (`sh2pc.exe` `0x00580f1f..0x00580f2a`): James post-`demo 68` (`papa_agl`) pose

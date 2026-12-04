@@ -234,12 +234,12 @@ fn seq_leave_ending_demo_and_fmv_transition_to_ending_credits() {
     );
     let _ = drive_connect_to_completion(&mut orch, &mut sim, 1.0 / 60.0);
 
-    // 1. Natural `SEQ_LEAVE_ENDING` flow: demo 88 -> FmvMovie("end", track 3) -> FmvMovie("credits") -> EndingCredits(48).
+    // 1. Natural `SEQ_LEAVE_EPILOGUE` flow: demo 90 -> FmvMovie("end", track 3) -> FmvMovie("credits") -> EndingCredits(48).
     let mut eff = Default::default();
     orch.start_drama_demo(
         sh2_core::campaign::DramaDemoTrigger {
-            demo_no: 88,
-            demo_id: Some("mry_yarinaoshi_a"),
+            demo_no: 90,
+            demo_id: Some("mry_yarinaoshi_i"),
             post_pos: None,
             post_yaw: None,
             restore_policy:
@@ -295,11 +295,11 @@ fn seq_leave_ending_demo_and_fmv_transition_to_ending_credits() {
         }
     );
 
-    // 2. Skipping demo 88 directly also enters EndingCredits(48).
+    // 2. Skipping demo 90 directly also enters EndingCredits(48).
     orch.start_drama_demo(
         sh2_core::campaign::DramaDemoTrigger {
-            demo_no: 88,
-            demo_id: Some("mry_yarinaoshi_a"),
+            demo_no: 90,
+            demo_id: Some("mry_yarinaoshi_i"),
             post_pos: None,
             post_yaw: None,
             restore_policy:

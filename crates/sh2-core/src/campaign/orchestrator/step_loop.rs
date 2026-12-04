@@ -542,9 +542,6 @@ impl CampaignOrchestrator {
             ConnectStepOutcome::StartFmv(fmv) => {
                 self.start_fmv(fmv, effects);
             }
-            ConnectStepOutcome::StartEnding(stage) => {
-                self.trigger_ending(stage);
-            }
             ConnectStepOutcome::EnterGameplay => {
                 self.player_locked = false;
                 self.phase = CampaignPhase::ActiveGameplay;

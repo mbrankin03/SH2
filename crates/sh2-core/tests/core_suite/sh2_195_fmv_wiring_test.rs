@@ -343,12 +343,12 @@ fn all_six_ending_fmv_and_credits_chains_select_exact_tracks() {
 
 #[test]
 fn ending_fmv_skip_advances_to_credits_and_credits_skip_enters_ending_credits() {
-    let (mut sim, mut orch) = make_active_orch(48, "ru73");
+    let (mut sim, mut orch) = make_active_orch(4, "ca11");
     let mut eff = Default::default();
     orch.start_drama_demo(
         DramaDemoTrigger {
-            demo_no: 88,
-            demo_id: Some("mry_yarinaoshi_a"),
+            demo_no: 90,
+            demo_id: Some("mry_yarinaoshi_i"),
             post_pos: None,
             post_yaw: None,
             restore_policy: PostSequenceRestorePolicy::ReevaluateAtPlayerPose,
@@ -356,7 +356,7 @@ fn ending_fmv_skip_advances_to_credits_and_credits_skip_enters_ending_credits() 
         &mut eff,
     );
 
-    // Finish demo 88 -> enters `end.bik` (track 3).
+    // Finish demo 90 -> enters `end.bik` (track 3).
     let eff = orch.step(
         &mut sim,
         &CampaignTickInput {

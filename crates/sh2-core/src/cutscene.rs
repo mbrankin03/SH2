@@ -8,6 +8,7 @@
 mod anim_info;
 mod atmosphere;
 mod catalog;
+mod catalog_act2a;
 mod culling;
 mod dog_room;
 mod piston_kinematics;
@@ -37,6 +38,7 @@ pub use catalog::{
     SUBTITLES_PIANO_LAU_E, SUBTITLES_RADIO_GERO, SUBTITLES_SANKAKU1, SUBTITLES_TENBOU,
     SUBTITLES_TOMATTA, SUBTITLES_VTR,
 };
+pub use catalog_act2a::ACT2A_DRAMA_DEMO_CATALOG;
 pub use culling::{
     camera_basis_vectors, is_sphere_inside_4x3_frustum, should_cull_parked_offscreen_actor,
     ActorBoundingSphere, DEFAULT_BOSS_BOUNDING_RADIUS, DEFAULT_HUMANOID_BOUNDING_RADIUS,

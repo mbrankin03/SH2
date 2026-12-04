@@ -3,6 +3,7 @@
 //! per-file compilation and linking overhead across CI and local runs.
 
 mod core_suite {
+    mod act2a_golden_path_test;
     mod combat_phase1_parity_test;
     mod combat_phase2_enemy_parity_test;
     mod creature_anim_sync_test;

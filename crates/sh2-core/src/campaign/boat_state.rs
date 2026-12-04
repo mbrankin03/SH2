@@ -34,6 +34,10 @@ pub const STAGE_LAKE_ID: u16 = 38;
 /// Event flag `379` (`0x017b`, word 11 bit 27 `0x08000000`): James has boarded the rowboat (`EV[2]`).
 pub const FLAG_LAKE_BOARDED_BOAT: usize = 379;
 
+/// Event flag `654` (`0x028e`, word 20 bit 14 `0x01f7aa30 |= 0x4000`): set on `ev_prog[1]`
+/// (`0x0057db50`) entry when James boards the rowboat.
+pub const FLAG_LAKE_BOARDING_STARTED: usize = 654;
+
 /// Event flag `381` (`0x017d`, word 11 bit 29 `0x20000000`): James arrived at the Hotel dock (`EV[3]`).
 pub const FLAG_LAKE_ARRIVED_HOTEL: usize = 381;
 
@@ -149,7 +153,10 @@ impl CampaignBoatTracker {
         }
         if flags.get(FLAG_LAKE_ARRIVED_HOTEL) {
             CampaignBoatPhase::ParkedAtHotelDock
-        } else if flags.get(FLAG_LAKE_BOARDED_BOAT) || flags.get(FLAG_ENTERED_ROWBOAT) {
+        } else if flags.get(FLAG_LAKE_BOARDED_BOAT)
+            || flags.get(FLAG_ENTERED_ROWBOAT)
+            || flags.get(FLAG_LAKE_BOARDING_STARTED)
+        {
             CampaignBoatPhase::Rowing
         } else {
             CampaignBoatPhase::ParkedAtPier

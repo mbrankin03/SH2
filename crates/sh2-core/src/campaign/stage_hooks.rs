@@ -21,6 +21,8 @@ use crate::StageId;
 /// - Stage 15 (`Bowling`, `0x00591bd0`): clears `flag 15` (`0x1f7a9e0 &= 0xffff7fff`, Maria waits outside).
 /// - Stage 41 (`Hotel2fF`, `0x0057a170`): marks Hotel 2F luggage/briefcase init flag `405` (`0x1f7aa10 |= 0x200000`).
 /// - Stage 49 (`EndMaria`, `0x00440ee0`): sets `flag 45` (`0x1f7a9e4 |= 0x2000`) and `flag 168` (`0x1f7a9f4 |= 0x100`).
+/// - Stage 53 (`WishHeaven`, `0x005743d0`): checks `flag 668` (`0x1f7aa30 & 0x10000000`, BFaW intro
+///   watched) to gate the initial fade-in lock (`0x01f80bd0 = 1`).
 pub fn eval_stage_init_hook(
     stage_id: u16,
     flags: &mut EventFlags,
@@ -97,7 +99,11 @@ pub fn eval_stage_init_hook(
 /// - Stage 43 (`HotelBfB`, `0x00577430`): in Room `0xb8`, sets map bits `0x02f80400` in word `0x1f7aaf4`.
 /// - Stage 44 (`Hotel1fB`, `0x00576790`): in Room `0xae` sets `0xfdfc0000` in `0x1f7aaf8` & bit 0 in
 ///   `0x1f7aafc`; in Room `0xad` sets `0x1c0` in `0x1f7aaf8`.
+/// - Stage 53 (`WishHeaven`, `0x005743f0`): in Room `0x0d` (`th09`), doorset `1` tracks `flag 669`
+///   (`0x1f7aa30 & 0x20000000` — Heaven's Night ready / Chinese Cleaver gate).
 /// - Stage 56 (`Wish2f`, `0x00571860`): if `flag(711)` (`0x1f7aa38 & 0x80`), clears `flag 710` (`&= ~0x40`).
+/// - Stage 58 (`WishApart`, `0x00570d30`): unlocks door `0x4e` in Room `0x22`, door `0x43` in Room `0x27`,
+///   and gates door `0x6e` in Room `0x20` on `flag 26` (`0x1f7a9e0 & 0x04000000`).
 pub fn eval_room_init_hook(
     stage_id: u16,
     room_id: u16,
@@ -159,11 +165,34 @@ pub fn eval_room_init_hook(
                 set_flag_mask(flags, 2240, 0x0000_01c0);
             }
         }
-        // `sh2pc.exe` `0x00571860` (`stage_wish_2f` `room_init_fn`)
+        // `sh2pc.exe` `0x00571860` (`stage_wish_2f` `room_init_fn`).
+        // Note: Stages 53 (`0x005743f0`) & 58 (`0x00570d30`) emit door-lock overrides via
+        // `wish_room_init_door_override` rather than mutating `EventFlags`.
         56 if flags.get(711) => {
             flags.set(710, false);
         }
         _ => {}
+    }
+}
+
+/// Evaluates door-state overrides emitted by `room_init_fn` for *Born from a Wish* Stages `53`
+/// (`0x005743f0`) and `58` (`0x00570d30`), returning `Some((door_id, state))` when a room rule fires.
+#[must_use]
+pub fn wish_room_init_door_override(
+    stage_id: u16,
+    room_id: u16,
+    flags: &EventFlags,
+) -> Option<(u16, i32)> {
+    match (stage_id, room_id) {
+        // `0x005743f0`: Room `0x0d` (`th09`) -> `DoorSet(1, (flag_669) as i32)`
+        (53, 0x0d) => Some((1, i32::from(flags.get(669)))),
+        // `0x00570d43`: Room `0x22` -> `DoorSet(0x4e, 1)`
+        (58, 0x22) => Some((0x4e, 1)),
+        // `0x00570d4e`: Room `0x27` -> `DoorSet(0x43, 1)`
+        (58, 0x27) => Some((0x43, 1)),
+        // `0x00570d5e`: Room `0x20` -> `DoorSet(0x6e, if flag_26 { -1 } else { 0 })`
+        (58, 0x20) => Some((0x6e, if flags.get(26) { -1 } else { 0 })),
+        _ => None,
     }
 }
 

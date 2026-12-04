@@ -192,6 +192,49 @@ impl WishGravestonePuzzle {
         }
     }
 
+    /// Reconstructs the LIFO board stack from the 32-bit gravestone word at `sh2pc.exe`
+    /// `0x01f7aa34` (flags `672..=703`, `0x00571d80` / `0x00572d40`).
+    #[must_use]
+    pub fn from_flags(flags: &EventFlags) -> Self {
+        let mut out = Self::new();
+        let boards = [
+            (GravestoneBoard::White, 7usize, 10usize),
+            (GravestoneBoard::Black, 16usize, 19usize),
+            (GravestoneBoard::Red, 25usize, 28usize),
+        ];
+        for layer in 0..3usize {
+            for &(board, layer_base, rot_base) in &boards {
+                if flags.get(FLAG_WISH_GRAVESTONE_WORD_BASE + layer_base + layer) {
+                    let rot = if flags.get(FLAG_WISH_GRAVESTONE_WORD_BASE + rot_base + 1) {
+                        BoardRotation::Right90
+                    } else if flags.get(FLAG_WISH_GRAVESTONE_WORD_BASE + rot_base + 2) {
+                        BoardRotation::Deg180
+                    } else if flags.get(FLAG_WISH_GRAVESTONE_WORD_BASE + rot_base + 3) {
+                        BoardRotation::Left90
+                    } else {
+                        BoardRotation::Deg0
+                    };
+                    out.stack[out.len] = Some((board, rot));
+                    out.len += 1;
+                    break;
+                }
+            }
+        }
+        out
+    }
+
+    /// Number of boards currently placed in the cavity (`0..=3`).
+    #[must_use]
+    pub const fn len(&self) -> usize {
+        self.len
+    }
+
+    /// Returns `true` when no boards are placed in the cavity.
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
     /// Places `board` at `rotation` (`0x00572def..0x00573080`), consuming `board.item_id()`.
     /// When all 3 boards are inserted and satisfy any of the 4 rotationally-equivalent solutions
     /// (`Black == White` and `Red == Left90` relative to `Black`, `0x0057328e..0x005732d7`),
@@ -281,8 +324,13 @@ impl WishGravestonePuzzle {
     }
 
     fn sync_word_flags(&self, flags: &mut EventFlags) {
-        for bit in 0..32 {
-            flags.set(FLAG_WISH_GRAVESTONE_WORD_BASE + bit, false);
+        // Clear ONLY the 21 gravestone bits (`7..=13`, `16..=22`, `25..=31`) inside the
+        // `0x01f7aa34` word (`672..=703`), preserving sibling Stage 55 flags such as
+        // `674` (S55 `#2` chimney) and `675` (S55 `#3` wall crack).
+        for range in [7..=13, 16..=22, 25..=31] {
+            for bit in range {
+                flags.set(FLAG_WISH_GRAVESTONE_WORD_BASE + bit, false);
+            }
         }
         for (layer, slot) in self.stack[..self.len].iter().enumerate() {
             if let Some((board, rot)) = *slot {

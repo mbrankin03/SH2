@@ -260,8 +260,13 @@ impl CampaignRoomController {
         if let Some(grip) = effects.equip_weapon {
             state.combat_arena.player.weapon = grip;
             let _ = state.ensure_james_weapon_asset_mut(grip);
-            let _ =
-                state.ensure_james_anm_path(sh2_core::animation::james_weapon_anm_rel_path(grip));
+            if state.active_maria {
+                let _ = state
+                    .ensure_maria_anm_path(sh2_core::animation::maria_weapon_anm_rel_path(grip));
+            } else {
+                let _ = state
+                    .ensure_james_anm_path(sh2_core::animation::james_weapon_anm_rel_path(grip));
+            }
         }
 
         // Apply scripted mid-room enemy despawns (`shCharacter_Manage_Delete` `0x001c6610` /

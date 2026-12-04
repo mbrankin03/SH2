@@ -73,11 +73,18 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
     );
     let james_anm_cache = std::collections::HashMap::new();
 
-    // Load Maria character model & animations at the single active texture tier.
+    // Load playable Maria gameplay model (`data/chr2/mar/lxx_mar.mdl` `0x10e` — matches gameplay
+    // skeleton bone count of `xmar_wp{none,colt,knif}.anm`, whereas 73-bone `hhh_mar.mdl` `0x106`
+    // is the cutscene model) & base unarmed `.anm` (`data/chr2/mar/xmar_wpnone.anm`).
     let maria = load_character_asset(
         &render_ctx,
         "Maria",
-        &["data/chr/mar/lll_mar.mdl", "data/chr/mar/hhh_mar.mdl"],
+        &[
+            "data/chr2/mar/lxx_mar.mdl",
+            "data/chr/mar/lll_mar.mdl",
+            "data/chr2/mar/hhh_mar.mdl",
+            "data/chr/mar/hhh_mar.mdl",
+        ],
         &["data/chr2/mar/xmar_wpnone.anm", "data/chr/mar/lll_mar.anm"],
         initial_tex_quality,
     );

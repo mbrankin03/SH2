@@ -21,8 +21,8 @@ use crate::events::stages_act2::{
     ITEM_TABLET_SEDUCTRESS,
 };
 use crate::events::{
-    evaluate_baldwin_tombstone_boards, place_baldwin_board, EventFlags, ProgContext, PuzzleState,
-    Sh2Rng, PROG_KEY_A, PROG_KEY_B, PROG_KEY_DOWN, PROG_KEY_LEFT, PROG_KEY_RIGHT, PROG_KEY_UP,
+    EventFlags, ProgContext, PuzzleState, Sh2Rng, PROG_KEY_A, PROG_KEY_B, PROG_KEY_DOWN,
+    PROG_KEY_LEFT, PROG_KEY_RIGHT, PROG_KEY_UP,
 };
 use crate::inventory::InventoryManager;
 
@@ -504,69 +504,6 @@ pub(crate) fn tick_room312_vcr(
                 p.locked = false;
                 out.finished = true;
                 return;
-            }
-            out.finished = false;
-        }
-        _ => {
-            overlay.set_picture(None, flags);
-            p.locked = false;
-            out.finished = true;
-        }
-    }
-}
-
-/// Stage 55 `#6`: *Born from a Wish* Baldwin Mansion Garden Tombstone (`sh2pc.exe` `0x00572d40` / `0x005722b0`).
-///
-/// - `work[0]`: selected board (`0` = White `79`, `1` = Black `80`, `2` = Red `81`).
-/// - `work[1]`: pending 90-degree rotation (`0..=3`).
-pub(crate) fn tick_baldwin_tombstone(
-    p: &mut ProgContext,
-    down: u32,
-    flags: &mut EventFlags,
-    inventory: &mut InventoryManager,
-    overlay: &mut CutawayOverlayEngine,
-    out: &mut ProgTickOut,
-) {
-    const BOARDS: [u8; 3] = [79, 80, 81];
-    match p.step {
-        0 => {
-            p.locked = true;
-            p.work = [0, 0, 0, 0];
-            overlay.set_picture(Some("add_p_teien"), flags);
-            p.step = 1;
-            out.finished = false;
-        }
-        1 => {
-            if (down & PROG_KEY_B) != 0 {
-                overlay.set_picture(None, flags);
-                p.flag_set = false;
-                p.locked = false;
-                out.finished = true;
-                return;
-            }
-            if (down & PROG_KEY_LEFT) != 0 {
-                p.work[0] = (p.work[0] + 2) % 3;
-            } else if (down & PROG_KEY_RIGHT) != 0 {
-                p.work[0] = (p.work[0] + 1) % 3;
-            }
-            if (down & PROG_KEY_UP) != 0 {
-                p.work[1] = (p.work[1] + 1) & 3;
-            } else if (down & PROG_KEY_DOWN) != 0 {
-                p.work[1] = (p.work[1] + 3) & 3;
-            }
-            if (down & PROG_KEY_A) != 0 {
-                let board_id = BOARDS[p.work[0].clamp(0, 2) as usize];
-                let rot = (p.work[1] & 3) as u8;
-                let _ = place_baldwin_board(flags, inventory, board_id, rot);
-                if flags.get(691) && flags.get(692) && flags.get(693) {
-                    let solved = evaluate_baldwin_tombstone_boards(flags, inventory);
-                    if solved {
-                        overlay.set_picture(None, flags);
-                        p.locked = false;
-                        out.finished = true;
-                        return;
-                    }
-                }
             }
             out.finished = false;
         }

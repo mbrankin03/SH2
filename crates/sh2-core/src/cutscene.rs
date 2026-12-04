@@ -8,6 +8,7 @@
 mod anim_info;
 mod atmosphere;
 mod catalog;
+mod catalog_bfw;
 mod culling;
 mod dog_room;
 mod piston_kinematics;
@@ -36,6 +37,11 @@ pub use catalog::{
     SUBTITLES_MAR_SAIKAI, SUBTITLES_MRY_YARINAOSHI_A, SUBTITLES_PAPA_AGL, SUBTITLES_PIANO_LAU,
     SUBTITLES_PIANO_LAU_E, SUBTITLES_RADIO_GERO, SUBTITLES_SANKAKU1, SUBTITLES_TENBOU,
     SUBTITLES_TOMATTA, SUBTITLES_VTR,
+};
+pub use catalog_bfw::{
+    BFW_DRAMA_DEMO_CATALOG, SEQ_BFW_NAGERU_ENDING, SUBTITLES_BFW_GEKI, SUBTITLES_BFW_HENJEE,
+    SUBTITLES_BFW_INAI, SUBTITLES_BFW_NAGERU, SUBTITLES_BFW_NO_ANSWER, SUBTITLES_BFW_WHAT_AMY,
+    SUBTITLES_BFW_WHAT_AMY_ATO,
 };
 pub use culling::{
     camera_basis_vectors, is_sphere_inside_4x3_frustum, should_cull_parked_offscreen_actor,

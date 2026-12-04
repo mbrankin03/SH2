@@ -1341,40 +1341,29 @@ pub const DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &[
         offset_z: 0.0,
         sequence_chain: &[],
     },
-    DramaDemoPlayInfo {
-        demo_no: 102,
-        id: "gekijou_a",
-        title: "Born from a Wish: Baldwin Mansion (what_amy)",
-        dds_path: "data/demo2/what_amy/what_amy.dds",
-        stage_map_path: "bg/th/th01.map",
-        stage_name: "th01",
-        mes_path: "data/etc/message/stage_x_mansion_1f_msg_e.mes",
-        msg_start: 0,
-        subtitle_windows: SUBTITLES_GEKIJOU_A,
-        stream_no: 60157,
-        stream_start: 40,
-        anm_frame_offset: 0,
-        offset_x: 0.0,
-        offset_z: 0.0,
-        sequence_chain: &[],
-    },
 ];
 
-/// Finds a cutscene descriptor in [`DRAMA_DEMO_CATALOG`] by `demo_no`.
+/// Finds a cutscene descriptor in [`DRAMA_DEMO_CATALOG`] or [`super::catalog_bfw::BFW_DRAMA_DEMO_CATALOG`] by `demo_no`.
 pub fn find_drama_demo_by_no(demo_no: u16) -> Option<&'static DramaDemoPlayInfo> {
-    DRAMA_DEMO_CATALOG.iter().find(|d| d.demo_no == demo_no)
+    DRAMA_DEMO_CATALOG
+        .iter()
+        .chain(super::catalog_bfw::BFW_DRAMA_DEMO_CATALOG.iter())
+        .find(|d| d.demo_no == demo_no)
 }
 
-/// Finds a cutscene descriptor in [`DRAMA_DEMO_CATALOG`] by short ID (e.g. `"tenbou"`, `"haka_agl"`,
-/// `"sankaku1"` / `"wp_closet"`, `"papa_agl"` / `"ug_angela"`).
+/// Finds a cutscene descriptor in [`DRAMA_DEMO_CATALOG`] or [`super::catalog_bfw::BFW_DRAMA_DEMO_CATALOG`]
+/// by short ID (e.g. `"tenbou"`, `"haka_agl"`, `"sankaku1"` / `"wp_closet"`, `"papa_agl"` / `"ug_angela"`,
+/// `"geki"`, `"henjee"`, `"what_amy"`, `"inai"`, `"nageru"`).
 pub fn find_drama_demo_by_id(id: &str) -> Option<&'static DramaDemoPlayInfo> {
     let normalized = match id.trim() {
         s if s.eq_ignore_ascii_case("wp_closet") => "sankaku1",
         s if s.eq_ignore_ascii_case("ug_angela") => "papa_agl",
+        s if s.eq_ignore_ascii_case("gekijou_a") => "what_amy",
         other => other,
     };
     DRAMA_DEMO_CATALOG
         .iter()
+        .chain(super::catalog_bfw::BFW_DRAMA_DEMO_CATALOG.iter())
         .find(|d| d.id.eq_ignore_ascii_case(normalized))
 }
 

@@ -369,7 +369,7 @@ pub(crate) fn dispatch_stage_program(
             &mut out,
         ),
         48..=52 => endings::tick_bespoke(p, down, flags, &mut out),
-        53..=58 => bfw::tick_bespoke(p, down, flags, inventory, overlay, &mut out),
+        53..=58 => bfw::tick_bespoke(p, down, dt, flags, inventory, overlay, &mut out),
         _ => false,
     };
 

@@ -103,10 +103,16 @@ pub(super) fn evaluate_player_skinning(
         let _ = state.ensure_james_anm_path(rel_path);
     }
     let equipped_weapon = state.combat_arena.player.weapon;
-    let active_weapon_anm_rel = if !state.active_maria && active_stage_anm_overlay.is_none() {
-        let weapon_anm_path = sh2_core::animation::james_weapon_anm_rel_path(equipped_weapon);
-        let _ = state.ensure_james_anm_path(weapon_anm_path);
-        Some(weapon_anm_path)
+    let active_weapon_anm_rel = if active_stage_anm_overlay.is_none() {
+        if state.active_maria {
+            let weapon_anm_path = sh2_core::animation::maria_weapon_anm_rel_path(equipped_weapon);
+            let _ = state.ensure_maria_anm_path(weapon_anm_path);
+            Some(weapon_anm_path)
+        } else {
+            let weapon_anm_path = sh2_core::animation::james_weapon_anm_rel_path(equipped_weapon);
+            let _ = state.ensure_james_anm_path(weapon_anm_path);
+            Some(weapon_anm_path)
+        }
     } else {
         None
     };
@@ -465,57 +471,56 @@ pub(super) fn evaluate_player_skinning(
         }
     }
 
-    // Attach James's equipped external weapon `.mdl` (`wp_*.mdl`) to right-hand bone `0x23` (`35`)
+    // Attach the active player's equipped external weapon `.mdl` (`wp_*.mdl` for James or
+    // `data/chr2/wp/{wp_colt,wp_chinanife}.mdl` for Maria) to right-hand bone `0x23` (`35`)
     // matching `SLUS_202.28` `Chacter/m3_wep.c` `shUpdateWeaponMatrixAfterAnime` (`0x00120120`),
     // and publish evaluated weapon bone 0 & bone 1 world transforms for `shGetJamesWeaponPos` (`0x00120220`).
-    if !state.active_maria {
-        if let Some((world_mat, hand_pose)) = weapon_attach_world {
-            if let Some(wp) = state.ensure_james_weapon_asset_mut(equipped_weapon) {
-                let socket = sh2_renderer::skeletal::SkeletalSocketKind::JamesRightHand.spec();
-                sh2_renderer::skeletal::compute_weapon_skin_matrices_from_hand_pose_into(
-                    world_mat,
-                    &hand_pose,
-                    &wp.model.parents,
-                    &wp.bind_locals,
-                    &wp.model.inv_initial_matrices,
-                    &socket,
-                    &mut wp.skin_scratch,
-                );
+    if let Some((world_mat, hand_pose)) = weapon_attach_world {
+        if let Some(wp) = state.ensure_james_weapon_asset_mut(equipped_weapon) {
+            let socket = sh2_renderer::skeletal::SkeletalSocketKind::JamesRightHand.spec();
+            sh2_renderer::skeletal::compute_weapon_skin_matrices_from_hand_pose_into(
+                world_mat,
+                &hand_pose,
+                &wp.model.parents,
+                &wp.bind_locals,
+                &wp.model.inv_initial_matrices,
+                &socket,
+                &mut wp.skin_scratch,
+            );
 
-                let mul4 = |a: [[f32; 4]; 4], b: [[f32; 4]; 4]| -> [[f32; 4]; 4] {
-                    let mut out = [[0.0f32; 4]; 4];
-                    for r in 0..4 {
-                        for col in 0..4 {
-                            out[r][col] = a[r][0] * b[0][col]
-                                + a[r][1] * b[1][col]
-                                + a[r][2] * b[2][col]
-                                + a[r][3] * b[3][col];
-                        }
+            let mul4 = |a: [[f32; 4]; 4], b: [[f32; 4]; 4]| -> [[f32; 4]; 4] {
+                let mut out = [[0.0f32; 4]; 4];
+                for r in 0..4 {
+                    for col in 0..4 {
+                        out[r][col] = a[r][0] * b[0][col]
+                            + a[r][1] * b[1][col]
+                            + a[r][2] * b[2][col]
+                            + a[r][3] * b[3][col];
                     }
-                    out
-                };
-                let bone0_world = mul4(world_mat, hand_pose);
-                let bone1_world = if wp.bind_locals.len() >= 2 {
-                    mul4(bone0_world, wp.bind_locals[1])
-                } else {
-                    bone0_world
-                };
-                state.combat_arena.player_bone_pose.weapon_bone0_pos = Some(glam::Vec3::new(
-                    bone0_world[0][3],
-                    bone0_world[1][3],
-                    bone0_world[2][3],
-                ));
-                state.combat_arena.player_bone_pose.weapon_bone1_pos = Some(glam::Vec3::new(
-                    bone1_world[0][3],
-                    bone1_world[1][3],
-                    bone1_world[2][3],
-                ));
-                state.combat_arena.player_bone_pose.weapon_bone1_rot = Some([
-                    [bone1_world[0][0], bone1_world[0][1], bone1_world[0][2]],
-                    [bone1_world[1][0], bone1_world[1][1], bone1_world[1][2]],
-                    [bone1_world[2][0], bone1_world[2][1], bone1_world[2][2]],
-                ]);
-            }
+                }
+                out
+            };
+            let bone0_world = mul4(world_mat, hand_pose);
+            let bone1_world = if wp.bind_locals.len() >= 2 {
+                mul4(bone0_world, wp.bind_locals[1])
+            } else {
+                bone0_world
+            };
+            state.combat_arena.player_bone_pose.weapon_bone0_pos = Some(glam::Vec3::new(
+                bone0_world[0][3],
+                bone0_world[1][3],
+                bone0_world[2][3],
+            ));
+            state.combat_arena.player_bone_pose.weapon_bone1_pos = Some(glam::Vec3::new(
+                bone1_world[0][3],
+                bone1_world[1][3],
+                bone1_world[2][3],
+            ));
+            state.combat_arena.player_bone_pose.weapon_bone1_rot = Some([
+                [bone1_world[0][0], bone1_world[0][1], bone1_world[0][2]],
+                [bone1_world[1][0], bone1_world[1][1], bone1_world[1][2]],
+                [bone1_world[2][0], bone1_world[2][1], bone1_world[2][2]],
+            ]);
         }
     }
 }

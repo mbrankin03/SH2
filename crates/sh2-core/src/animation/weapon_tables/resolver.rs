@@ -10,7 +10,7 @@ use super::clips::{
     SteelPipeClips, WoodenPlankClips,
 };
 use super::{
-    PlayerCombatAnimCommand, WeaponAssetSpec, JAMES_WEAPON_ASSET_SPECS,
+    PlayerCombatAnimCommand, WeaponAssetSpec, JAMES_WEAPON_ASSET_SPECS, MARIA_WEAPON_ASSET_SPECS,
     MODE6_WEAPON_BLEND_DURATION_SECS,
 };
 use crate::combat::{
@@ -59,6 +59,36 @@ pub const fn stage_james_gameplay_model_path(stage_id: u16, strict_vanilla: bool
         "data/chr/jms/lll_jms.mdl"
     } else {
         "data/chr/jms/hll_jms.mdl"
+    }
+}
+
+/// Returns the [`WeaponAssetSpec`] for an equipped *Born from a Wish* Maria weapon, or `None`.
+#[must_use]
+pub const fn maria_weapon_asset_spec(weapon: WeaponGrip) -> Option<&'static WeaponAssetSpec> {
+    match weapon {
+        WeaponGrip::MariaRevolver => Some(&MARIA_WEAPON_ASSET_SPECS[0]),
+        WeaponGrip::MariaChineseCleaver => Some(&MARIA_WEAPON_ASSET_SPECS[1]),
+        _ => None,
+    }
+}
+
+/// Returns the [`WeaponAssetSpec`] for any equipped player weapon (James or Maria).
+#[must_use]
+pub const fn player_weapon_asset_spec(weapon: WeaponGrip) -> Option<&'static WeaponAssetSpec> {
+    if let Some(spec) = james_weapon_asset_spec(weapon) {
+        Some(spec)
+    } else {
+        maria_weapon_asset_spec(weapon)
+    }
+}
+
+/// Returns the canonical Maria `.anm` relative path for `weapon`
+/// (`data/chr2/mar/xmar_wpnone.anm` when unarmed).
+#[must_use]
+pub const fn maria_weapon_anm_rel_path(weapon: WeaponGrip) -> &'static str {
+    match maria_weapon_asset_spec(weapon) {
+        Some(spec) => spec.james_anm_rel_path,
+        None => "data/chr2/mar/xmar_wpnone.anm",
     }
 }
 

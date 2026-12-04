@@ -454,9 +454,12 @@ impl ScenarioState {
                 Vec3::new(59622.3, 0.0, 20308.75),
                 -1.5707964,
             ),
-            54 => {
-                self.transition_stage(54, "Ernest Study End", Vec3::new(32100.0, 0.0, 15400.0), PI)
-            }
+            54 => self.transition_stage(
+                54,
+                "Town West / Rosewater Park",
+                Vec3::new(32100.0, 0.0, 15400.0),
+                PI,
+            ),
             55 => self.transition_stage(
                 55,
                 "Baldwin Mansion 1F",
@@ -465,20 +468,20 @@ impl ScenarioState {
             ),
             56 => self.transition_stage(
                 56,
-                "Baldwin Mansion 2F",
+                "Baldwin Mansion 2F / Attic",
                 Vec3::new(24500.0, -3200.0, 12000.0),
                 0.0,
             ),
             57 => self.transition_stage(
                 57,
-                "Blue Creek Transition",
+                "Baldwin Mansion Basement",
                 Vec3::new(18000.0, 0.0, 8500.0),
                 1.5707964,
             ),
             58 => self.transition_stage(
                 58,
-                "Baldwin Mansion Attic",
-                Vec3::new(24500.0, -6400.0, 12000.0),
+                "Blue Creek Apartments",
+                Vec3::new(24500.0, 0.0, 12000.0),
                 0.0,
             ),
             _ => return Err("Invalid stage ID for Born from a Wish (valid: 53-58)"),

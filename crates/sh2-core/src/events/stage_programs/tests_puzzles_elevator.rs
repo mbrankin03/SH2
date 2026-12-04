@@ -424,19 +424,20 @@ fn act2_and_bfw_bespoke_puzzles_solve_via_live_stage_program_input() {
     assert!(h.flags.get(FLAG_ROOM312_VCR_WATCHED));
     assert!(h.runner.sound_effects().contains(&SE_VCR_INSERT));
 
-    // 7. Stage 55 #6 BFW Baldwin Tombstone (White rot 0, Black rot 0, Red rot 1)
+    // 7. Stage 55 #6 BFW Baldwin Tombstone (`sh2pc.exe` `0x0057328e` Case 0: White=Deg0, Black=Deg0, Red=Left90)
     for id in [79u8, 80, 81] {
         h.inv.item_get_now(id);
     }
     h.runner.start(55, 6, 0);
     h.step(0, 0.016);
     assert_eq!(h.overlay.active_picture(), Some("add_p_teien"));
-    h.step(PROG_KEY_A, 0.016);
+    h.step(PROG_KEY_A, 0.016); // White @ Deg0
     h.step(PROG_KEY_RIGHT, 0.016);
-    h.step(PROG_KEY_A, 0.016);
-    h.step(PROG_KEY_RIGHT | PROG_KEY_UP, 0.016);
+    h.step(PROG_KEY_A, 0.016); // Black @ Deg0
+    h.step(PROG_KEY_RIGHT | PROG_KEY_DOWN, 0.016); // Red @ Left90 (rot 3)
     assert!(!h.step(PROG_KEY_A, 0.016));
     assert!(h.flags.get(704));
+    assert!(h.inv.has_item(82));
 }
 
 #[test]

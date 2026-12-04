@@ -2,16 +2,15 @@
 //! Inventory, Stage Event Engine (`ev_prog`), Puzzle Logic & Pre-rendered Cutaway Subsystem.
 
 use sh2_core::{
-    combine_items, evaluate_baldwin_tombstone_boards, format_carbon_box_code,
-    format_wallet_safe_code, init_new_game, init_new_game_wish, is_clock_solved,
-    is_coin_desk_solved, item_metadata, original_sheet_dimensions, place_baldwin_board,
-    place_coin_in_desk, step_clock_needles, step_safe_dial, try_open_safe, use_key_on_hospital_box,
-    verify_hospital_box_keypad, verify_hospital_box_wheels, verify_hospital_corridor_keypad,
-    ActionDifficulty, ClearData, EventFlags, InventoryManager, ItemCategory, MessageInsertState,
-    OverlayKind, PuzzleState, RiddleDifficulty, ScenarioKind, ScenarioState, Sh2Rng,
-    StageProgramRunner, AMPOULE_STAMINA_DURATION_SECS, CATALOG_ITEM_COUNT, EV_MAX_FLAGS,
-    ITEM_CATALOG, ITEM_COMBOS, MAX_ITEM_STACK, PROG_KEY_A, PROG_KEY_LEFT, PZ_BOX_CODE, PZ_CLOCK,
-    PZ_SAFE_CODE, PZ_SAFE_PROG, PZ_WHEEL, PZ_WHEEL_GOAL,
+    combine_items, format_carbon_box_code, format_wallet_safe_code, init_new_game,
+    init_new_game_wish, is_clock_solved, is_coin_desk_solved, item_metadata,
+    original_sheet_dimensions, place_coin_in_desk, step_clock_needles, step_safe_dial,
+    try_open_safe, use_key_on_hospital_box, verify_hospital_box_keypad, verify_hospital_box_wheels,
+    verify_hospital_corridor_keypad, ActionDifficulty, ClearData, EventFlags, InventoryManager,
+    ItemCategory, MessageInsertState, OverlayKind, PuzzleState, RiddleDifficulty, ScenarioKind,
+    ScenarioState, Sh2Rng, StageProgramRunner, AMPOULE_STAMINA_DURATION_SECS, CATALOG_ITEM_COUNT,
+    EV_MAX_FLAGS, ITEM_CATALOG, ITEM_COMBOS, MAX_ITEM_STACK, PROG_KEY_A, PROG_KEY_LEFT,
+    PZ_BOX_CODE, PZ_CLOCK, PZ_SAFE_CODE, PZ_SAFE_PROG, PZ_WHEEL, PZ_WHEEL_GOAL,
 };
 
 #[test]
@@ -442,14 +441,22 @@ fn test_hospital_and_born_from_a_wish_puzzles() {
     assert!(flags.get(199));
     assert!(inv.has_item(53)); // Piece of hair
 
-    // 3. Born from a Wish Baldwin Mansion Tombstone Board Puzzle
-    inv.item_get_now(79); // White Board
-    inv.item_get_now(80); // Black Board
-    inv.item_get_now(81); // Red Board
-    assert!(place_baldwin_board(&mut flags, &mut inv, 79, 2)); // White: rot 2 (even -> valid)
-    assert!(place_baldwin_board(&mut flags, &mut inv, 80, 0)); // Black: rot 0 (valid)
-    assert!(place_baldwin_board(&mut flags, &mut inv, 81, 1)); // Red: rot 1 (valid)
-    assert!(evaluate_baldwin_tombstone_boards(&mut flags, &mut inv));
+    // 3. Born from a Wish Baldwin Mansion Tombstone Board Puzzle (`sh2pc.exe` `0x00572d40`)
+    use sh2_core::events::stages_act2::{
+        BoardRotation as BR, GravestoneBoard as GB, WishGravestonePuzzle,
+        SE_GRAVESTONE_PLACE_BOARD, SE_GRAVESTONE_SOLVED,
+    };
+    for id in [79u8, 80, 81] {
+        inv.item_get_now(id);
+    }
+    let mut grave = WishGravestonePuzzle::new();
+    for (b, r, exp) in [
+        (GB::White, BR::Deg0, (false, SE_GRAVESTONE_PLACE_BOARD)),
+        (GB::Black, BR::Deg0, (false, SE_GRAVESTONE_PLACE_BOARD)),
+        (GB::Red, BR::Left90, (true, SE_GRAVESTONE_SOLVED)),
+    ] {
+        assert_eq!(grave.place_board(b, r, &mut flags, &mut inv), Some(exp));
+    }
     assert!(flags.get(704));
     assert!(inv.has_item(82)); // Acacia key awarded
 }

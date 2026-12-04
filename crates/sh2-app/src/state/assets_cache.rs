@@ -63,13 +63,28 @@ impl AppState {
         }
     }
 
-    /// Lazy-loads James's equipped weapon `.mdl` (`data/chr/wp/wp_*.mdl`) into
-    /// [`Self::weapon_assets`] and returns a mutable reference (`SH2-216`).
+    /// Lazy-loads a *Born from a Wish* Maria weapon `.anm` (`data/chr2/mar/xmar_wp{none,colt,knif}.anm`)
+    /// into [`Self::james_anm_cache`] using Maria's loaded skeleton.
+    pub fn ensure_maria_anm_path(&mut self, rel_path: &'static str) -> Option<&AnimationFile> {
+        if !self.james_anm_cache.contains_key(rel_path) {
+            let loaded = self
+                .maria
+                .as_ref()
+                .and_then(|c| load_anm_file(rel_path, c.model.bone_count, &c.model.parents));
+            self.james_anm_cache.insert(rel_path, loaded);
+        }
+        self.james_anm_cache
+            .get(rel_path)
+            .and_then(|opt| opt.as_ref())
+    }
+
+    /// Lazy-loads James's or Maria's equipped weapon `.mdl` (`data/chr/wp/wp_*.mdl` or
+    /// `data/chr2/wp/{wp_colt,wp_chinanife}.mdl`) into [`Self::weapon_assets`] (`SH2-216`, `SH2-252`).
     pub fn ensure_james_weapon_asset_mut(
         &mut self,
         weapon: sh2_core::combat::WeaponGrip,
     ) -> Option<&mut CharacterAsset> {
-        let spec = sh2_core::animation::james_weapon_asset_spec(weapon)?;
+        let spec = sh2_core::animation::player_weapon_asset_spec(weapon)?;
         if !self.weapon_assets.contains_key(&weapon) {
             let loaded = crate::assets::load_character_asset(
                 &self.render_ctx,

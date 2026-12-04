@@ -2,6 +2,7 @@
 //! new-game prologue (`PlayableMain` step `0` `0x0020b414`) handlers for [`CampaignOrchestrator`].
 
 mod active;
+mod ending_hooks;
 
 #[cfg(test)]
 mod tests;

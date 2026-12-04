@@ -1,0 +1,182 @@
+//! Lakeview Hotel Otherworld (`Stages 43..=47`) bespoke `ev_prog` coroutine handlers (`SH2-251`).
+//!
+//! Verified 1:1 against retail PC `sh2pc.exe` `Stage_Data::ev_prog`:
+//! - Stage 43 `#1` (`0x00577620`): Flooded Basement Employee Elevator panel (`flags 478, 479, 22`).
+//! - Stage 44 `#3` (`0x005761a0`): Twin PH Rust-Colored Egg pickup (`item 72`, `msg 43`).
+//! - Stage 44 `#4` (`0x00576270`): Twin PH Scarlet Egg pickup (`item 73`, `msg 43`).
+//! - Stage 44 `#5` (`0x005768c0`): `EvProgEggHoleOnDoor` (mount eggs `72`/`73`, `SE 0x44c7`/`0x4a3c`).
+//! - Stage 44 `#6` (`0x00576490`): `EvProgEndingJudge` (sets `618`=Leave, `619`=Maria, `620`=In Water, `621`=Rebirth).
+//! - Stage 45 `#1` (`0x005759b0`): Reading Room headphones (`EvProgNotifyDeath`, `demo 86`, `flag 500`).
+//! - Stage 46 `#1` (`0x00575910`): 3F Observation Room Dog Key (`EvProgUseDogKey`, `item 25`, `flag 516`, `SE 0x4270`).
+//! - Stage 47 `#2` (`0x00575580`): Angela Fire Staircase flame-wall pushback.
+
+use crate::cutaway::CutawayOverlayEngine;
+use crate::endings::{
+    EndingEvalFlags, EndingPointTracker, MainEndingKind, PlayingInfo, FLAG_ENDING_IN_WATER,
+    FLAG_ENDING_LEAVE, FLAG_ENDING_MARIA, FLAG_ENDING_REBIRTH, REBIRTH_RITUAL_ITEM_IDS,
+};
+use crate::events::stages_act2::{
+    apply_hotel_dog_key, apply_otherworld_hotel_egg, trigger_reading_room_headphones,
+    FLAG_EGG_RUST_PLACED_LEFT, FLAG_EGG_SCARLET_PLACED_LEFT, ITEM_RUST_COLORED_EGG,
+    ITEM_SCARLET_EGG,
+};
+use crate::events::{EventFlags, ProgContext};
+use crate::inventory::InventoryManager;
+use crate::world::{ElevatorFloor, ElevatorKind, MultiFloorElevatorPanel};
+
+use super::super::{elevator, ProgTickOut};
+
+/// Dog Key door unlock SFX (`sh2pc.exe` `0x00575922`: `0x4270` = `17008`).
+const SE_DOG_KEY_DOOR: u32 = 0x4270;
+/// Flooded Basement Elevator power/arrival flags (`sh2pc.exe` `0x005777f3` & `0x00577c2c`).
+const FLAG_HOTEL_BF_B_ELEVATOR_ACTIVE: usize = 478;
+const FLAG_HOTEL_BF_B_ELEVATOR_DONE: usize = 479;
+/// Angela Fire Staircase flame-wall pushback distance in PS2 mm (`sh2pc.exe` `0x00575580`).
+const FIRE_WALL_PUSHBACK_MM: f32 = 500.0;
+
+/// Dispatches bespoke Lakeview Hotel Otherworld (`Stages 43..=47`) `ev_prog` coroutines.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn tick_otherworld(
+    p: &mut ProgContext,
+    down: u32,
+    dt: f32,
+    flags: &mut EventFlags,
+    inventory: &mut InventoryManager,
+    overlay: &mut CutawayOverlayEngine,
+    playing_info: Option<&PlayingInfo>,
+    ending_tracker: Option<&EndingPointTracker>,
+    active_elevator: Option<&mut Option<MultiFloorElevatorPanel>>,
+    enable_sh2ee_world_fixes: bool,
+    out: &mut ProgTickOut,
+) -> bool {
+    match (p.stage, p.prog_no) {
+        // Stage 43 #1 (`0x00577620`): Flooded Basement Employee Elevator panel.
+        (43, 1) => {
+            flags.set(FLAG_HOTEL_BF_B_ELEVATOR_ACTIVE, true);
+            let handled = elevator::tick_elevator_panel_prog(
+                p,
+                down,
+                dt,
+                ElevatorKind::HotelEmployee,
+                ElevatorFloor::Basement1,
+                enable_sh2ee_world_fixes,
+                flags,
+                inventory,
+                overlay,
+                active_elevator,
+                out,
+            );
+            if out.finished && p.flag_set {
+                flags.set(FLAG_HOTEL_BF_B_ELEVATOR_DONE, true);
+            }
+            handled
+        }
+        // Stage 44 #3 (`0x005761a0`): Twin PH Rust-Colored Egg (`72`) pickup (`EvSubItemGet(0x48, 4)`).
+        (44, 3) => {
+            p.locked = true;
+            if !inventory.has_item(ITEM_RUST_COLORED_EGG) {
+                inventory.give_raw(ITEM_RUST_COLORED_EGG, 1);
+            }
+            out.active_message_id = Some(43);
+            p.locked = false;
+            out.finished = true;
+            true
+        }
+        // Stage 44 #4 (`0x00576270`): Twin PH Scarlet Egg (`73`) pickup (`EvSubItemGet(0x49, 5)`).
+        (44, 4) => {
+            p.locked = true;
+            if !inventory.has_item(ITEM_SCARLET_EGG) {
+                inventory.give_raw(ITEM_SCARLET_EGG, 1);
+            }
+            out.active_message_id = Some(43);
+            p.locked = false;
+            out.finished = true;
+            true
+        }
+        // Stage 44 #5 (`0x005768c0`): `EvProgEggHoleOnDoor` — mount Rust-Colored (`72`) & Scarlet (`73`) Eggs.
+        (44, 5) => {
+            p.locked = true;
+            let left_occupied =
+                flags.get(FLAG_EGG_RUST_PLACED_LEFT) || flags.get(FLAG_EGG_SCARLET_PLACED_LEFT);
+            let egg_id = if inventory.has_item(ITEM_RUST_COLORED_EGG) {
+                Some(ITEM_RUST_COLORED_EGG)
+            } else if inventory.has_item(ITEM_SCARLET_EGG) {
+                Some(ITEM_SCARLET_EGG)
+            } else {
+                None
+            };
+            if let Some(id) = egg_id {
+                if let Some((_both_placed, se_id)) =
+                    apply_otherworld_hotel_egg(id, left_occupied, flags, inventory)
+                {
+                    out.sound_effects.push(se_id);
+                    out.active_message_id = Some(1);
+                } else {
+                    p.flag_set = false;
+                }
+            } else {
+                out.active_message_id = Some(1);
+                p.flag_set = false;
+            }
+            p.locked = false;
+            out.finished = true;
+            true
+        }
+        // Stage 44 #6 (`0x00576490..0x0057672a`): `EvProgEndingJudge`.
+        // Sets ending-selection flag (`618`=Leave, `619`=Maria, `620`=In Water, `621`=Rebirth)
+        // WITHOUT triggering `EndingCredits` directly (the rooftop final boss runs after this).
+        (44, 6) => {
+            if let (Some(info), Some(tracker)) = (playing_info, ending_tracker) {
+                let rebirth_count = REBIRTH_RITUAL_ITEM_IDS
+                    .iter()
+                    .filter(|&&id| inventory.has_item(id))
+                    .count() as u8;
+                let eval_flags = EndingEvalFlags::from_event_flags(flags, rebirth_count);
+                let report = tracker.evaluate(info, eval_flags);
+                out.evaluated_main_ending = Some(report.selected_ending);
+                let ending_flag = match report.selected_ending {
+                    MainEndingKind::Leave => FLAG_ENDING_LEAVE,
+                    MainEndingKind::Maria => FLAG_ENDING_MARIA,
+                    MainEndingKind::InWater => FLAG_ENDING_IN_WATER,
+                    MainEndingKind::Rebirth => FLAG_ENDING_REBIRTH,
+                };
+                flags.set(ending_flag, true);
+            }
+            out.finished = true;
+            true
+        }
+        // Stage 45 #1 (`0x005759b0`): Reading Room headphones (`EvProgNotifyDeath`, `demo 86`, `flag 500`).
+        (45, 1) => {
+            p.locked = true;
+            if trigger_reading_room_headphones(flags) {
+                out.requested_demo = Some(86);
+            } else {
+                p.flag_set = false;
+            }
+            p.locked = false;
+            out.finished = true;
+            true
+        }
+        // Stage 46 #1 (`0x00575910`): 3F Observation Room Dog Key (`EvProgUseDogKey`, `item 25`, `flag 516`).
+        (46, 1) => {
+            p.locked = true;
+            if apply_hotel_dog_key(flags, inventory) {
+                out.sound_effects.push(SE_DOG_KEY_DOOR);
+                out.active_message_id = Some(3);
+            } else {
+                p.flag_set = false;
+            }
+            p.locked = false;
+            out.finished = true;
+            true
+        }
+        // Stage 47 #2 (`0x00575580`): Angela Fire Staircase flame-wall pushback.
+        (47, 2) => {
+            p.flag_set = false;
+            out.walkback_delta = Some([0.0, 0.0, -FIRE_WALL_PUSHBACK_MM]);
+            out.finished = true;
+            true
+        }
+        _ => false,
+    }
+}

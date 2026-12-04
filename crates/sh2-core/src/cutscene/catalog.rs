@@ -714,15 +714,6 @@ const SEQ_VTR: &[CutsceneSequenceStep] = &[
     CutsceneSequenceStep::FmvMovie { movie_id: "murder" },
     CutsceneSequenceStep::InEngineDemo { demo_no: 82 },
 ];
-/// Leave Ending (`stg_forest.c` `0x0059f6e0`, `EvSubMovieReady` `0x0059f956` `ending.sfd` ->
-/// `end.bik` track `3` + `0x0059f9a8` `credits.sfd` -> `credits.bik`).
-const SEQ_LEAVE_ENDING: &[CutsceneSequenceStep] = &[
-    CutsceneSequenceStep::InEngineDemo { demo_no: 88 },
-    CutsceneSequenceStep::FmvMovie { movie_id: "end" },
-    CutsceneSequenceStep::FmvMovie {
-        movie_id: "credits",
-    },
-];
 /// Toluca Prison / Labyrinth Eddie kill (`sh2pc.exe` `0x00584df0`, `demo_no = 56`):
 /// `edi_korosu` (`0x008d35f4`) -> `korosu_a.bik` (`0x00584f0d`) -> `korosu_b.bik` (`0x00584fda`).
 /// Note: retail `0x00584df0` interleaves three frame-ranged sub-segments of `demo_no = 56`
@@ -755,13 +746,6 @@ const SEQ_LEAVE_ENDING_90: &[CutsceneSequenceStep] = &[
 ];
 /// Maria Ending (`sh2pc.exe` `0x005a11b7` `end_mria.sfd` -> `end.bik` track `0`,
 /// `0x005a1216` `credits.sfd` -> `credits.bik`).
-const SEQ_MARIA_ENDING_91: &[CutsceneSequenceStep] = &[
-    CutsceneSequenceStep::InEngineDemo { demo_no: 91 },
-    CutsceneSequenceStep::FmvMovie { movie_id: "end" },
-    CutsceneSequenceStep::FmvMovie {
-        movie_id: "credits",
-    },
-];
 const SEQ_MARIA_ENDING_93: &[CutsceneSequenceStep] = &[
     CutsceneSequenceStep::InEngineDemo { demo_no: 93 },
     CutsceneSequenceStep::FmvMovie { movie_id: "end" },
@@ -1322,7 +1306,7 @@ pub const DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &[
         anm_frame_offset: 0,
         offset_x: 0.0,
         offset_z: 0.0,
-        sequence_chain: SEQ_LEAVE_ENDING,
+        sequence_chain: &[],
     },
     DramaDemoPlayInfo {
         demo_no: 96,
@@ -1360,13 +1344,16 @@ pub const DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &[
     },
 ];
 
-/// Finds a cutscene descriptor in [`DRAMA_DEMO_CATALOG`] by `demo_no`.
+/// Finds a cutscene descriptor in [`DRAMA_DEMO_CATALOG`] or [`super::catalog_act2b::ACT2B_DRAMA_DEMO_CATALOG`] by `demo_no`.
 pub fn find_drama_demo_by_no(demo_no: u16) -> Option<&'static DramaDemoPlayInfo> {
-    DRAMA_DEMO_CATALOG.iter().find(|d| d.demo_no == demo_no)
+    DRAMA_DEMO_CATALOG
+        .iter()
+        .chain(super::catalog_act2b::ACT2B_DRAMA_DEMO_CATALOG.iter())
+        .find(|d| d.demo_no == demo_no)
 }
 
-/// Finds a cutscene descriptor in [`DRAMA_DEMO_CATALOG`] by short ID (e.g. `"tenbou"`, `"haka_agl"`,
-/// `"sankaku1"` / `"wp_closet"`, `"papa_agl"` / `"ug_angela"`).
+/// Finds a cutscene descriptor in [`DRAMA_DEMO_CATALOG`] or [`super::catalog_act2b::ACT2B_DRAMA_DEMO_CATALOG`] by short ID
+/// (e.g. `"tenbou"`, `"haka_agl"`, `"sankaku1"` / `"wp_closet"`, `"papa_agl"` / `"ug_angela"`).
 pub fn find_drama_demo_by_id(id: &str) -> Option<&'static DramaDemoPlayInfo> {
     let normalized = match id.trim() {
         s if s.eq_ignore_ascii_case("wp_closet") => "sankaku1",
@@ -1375,12 +1362,13 @@ pub fn find_drama_demo_by_id(id: &str) -> Option<&'static DramaDemoPlayInfo> {
     };
     DRAMA_DEMO_CATALOG
         .iter()
+        .chain(super::catalog_act2b::ACT2B_DRAMA_DEMO_CATALOG.iter())
         .find(|d| d.id.eq_ignore_ascii_case(normalized))
 }
 
 /// Returns the 1:1 retail `CutsceneSequenceStep` chain for any `demo_no` (checking
-/// `DRAMA_DEMO_CATALOG` first and falling back to retail FMV-chained demos not yet in the
-/// curated 3D catalog: `56` `edi_korosu`, `63` `rouya`, and ending demos `90`/`91`/`93`/`95`/`97`/`98`/`105`).
+/// `DRAMA_DEMO_CATALOG` + `ACT2B_DRAMA_DEMO_CATALOG` first and falling back to retail FMV-chained demos
+/// not yet in the curated 3D catalog: `56` `edi_korosu`, `63` `rouya`, and `105` *Born from a Wish*).
 #[must_use]
 pub fn sequence_chain_for_demo_no(demo_no: u16) -> &'static [CutsceneSequenceStep] {
     if let Some(info) = find_drama_demo_by_no(demo_no) {
@@ -1392,7 +1380,6 @@ pub fn sequence_chain_for_demo_no(demo_no: u16) -> &'static [CutsceneSequenceSte
         56 => SEQ_EDI_KOROSU,
         63 => SEQ_ROUYA,
         90 => SEQ_LEAVE_ENDING_90,
-        91 => SEQ_MARIA_ENDING_91,
         93 => SEQ_MARIA_ENDING_93,
         95 => SEQ_IN_WATER_ENDING,
         97 => SEQ_REBIRTH_ENDING,

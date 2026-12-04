@@ -46,8 +46,6 @@ pub(crate) enum ConnectStepOutcome {
     StartDemo(DramaDemoTrigger),
     /// `connectMain` step `7` completed; transition into an automatic stage-entry FMV (e.g. `toilet.bik`).
     StartFmv(FmvTrigger),
-    /// `connectMain` step `7` completed on an ending stage (`48..=52`); start `EndingCredits`.
-    StartEnding(u16),
     /// `connectMain` step `7` completed; enter `ActiveGameplay`.
     EnterGameplay,
 }
@@ -230,9 +228,11 @@ pub(crate) fn step_connect_pipeline(
                 evaluate_auto_stage_demo(req.target_stage, &sim.scenario.flags, triggered_demos)
             {
                 ConnectStepOutcome::StartDemo(demo)
-            } else if (48..=52).contains(&req.target_stage) {
-                ConnectStepOutcome::StartEnding(req.target_stage)
             } else {
+                // Stages `48..=52` (`stage_end_recovery/maria/suicide/rebirth/dog`) enter
+                // `ActiveGameplay` so `EventMainStandard` runs the rooftop climb, pre-boss
+                // `DramaDemo`, Mary/Maria Final Boss (`flags 506/508`), post-boss epilogue,
+                // or Dog Room lever (`Stage 52 #1`, `0x00574430`) before `EndingCredits`.
                 ConnectStepOutcome::EnterGameplay
             }
         }

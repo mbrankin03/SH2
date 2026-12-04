@@ -278,19 +278,22 @@ impl ScenarioState {
             self.boss_events.eddie_room2_dead = true;
         }
         if events.twin_ph_suicide_ready && !self.boss_events.twin_ph_suicide_ready {
-            // `EvProgEggHoleOnDoor` (`0x005768c0`): Rust-colored egg (`72`) & Scarlet egg (`73`).
-            if !self.inventory_mgr.has_item(72) {
-                self.add_item(72, "Rust-colored egg", 1);
-            }
-            if !self.inventory_mgr.has_item(73) {
-                self.add_item(73, "Scarlet egg", 1);
-            }
+            // `SLUS_202.28` `enONICtrlSuicide` (`Enemy/en_oni.c:1146`): `_DAT_0112646c |= 0x8` ->
+            // `flag(483)` (`0x1e3`). Rust-colored & Scarlet Eggs (`72`/`73`) are picked up via
+            // Stage 44 `#3`/`#4` (`0x005761a0`/`0x00576270`), not auto-granted here.
+            self.set_flag(483);
             self.boss_events.twin_ph_suicide_ready = true;
         }
-        if events.mary_phase1_cleared {
+        if events.mary_phase1_cleared && !self.boss_events.mary_phase1_cleared {
+            // `SLUS_202.28` `enBOSCtrlDead` Phase 1 (`Enemy/en_bos.c:600, 632`):
+            // `_DAT_0112646c |= 0x4000000` -> `flag(506)` (`0x1fa`, triggers `STAGE_END_*_EV[7]` demo `87`).
+            self.set_flag(506);
             self.boss_events.mary_phase1_cleared = true;
         }
-        if events.mary_ending_triggered {
+        if events.mary_ending_triggered && !self.boss_events.mary_ending_triggered {
+            // `SLUS_202.28` `enBOSCtrlDead` Phase 2 (`Enemy/en_bos.c:576`):
+            // `_DAT_0112646c |= 0x10000000` -> `flag(508)` (`0x1fc`, triggers `STAGE_END_*_EV[8]` epilogue).
+            self.set_flag(508);
             self.boss_events.mary_ending_triggered = true;
         }
     }

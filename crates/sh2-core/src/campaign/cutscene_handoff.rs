@@ -131,27 +131,30 @@ pub fn pre_demo_fmv_for_demo_no(demo_no: u32) -> Option<&'static PreDemoFmvRule>
     PRE_DEMO_FMV_RULES.iter().find(|r| r.demo_no == demo_no)
 }
 
-/// Returns the retail `end.bik` muxed Bink audio track index for an ending `demo_no`
-/// (`sh2pc.exe` `FUN_0043d5b0` `0x0043d754..0x0043d809`: `0` = Maria, `1` = Rebirth,
-/// `2` = In Water, `3` = Leave).
+/// Returns the retail `end.bik` muxed Bink audio track index for a terminal epilogue `demo_no`
+/// (`sh2pc.exe` `FUN_0043d5b0` `0x0043d754..0x0043d809`: `0` = Maria `93`, `1` = Rebirth `97`,
+/// `2` = In Water `95`, `3` = Leave `90`).
+///
+/// Pre-boss rooftop demos (`88` Leave, `91` Maria, `94` In Water, `96` Rebirth) intentionally
+/// return `None` so they resume `ActiveGameplay` for the Mary/Maria Final Boss fight.
 #[must_use]
 pub const fn end_bik_audio_track_for_demo_no(demo_no: u32) -> Option<usize> {
     match demo_no {
-        88 | 90 => Some(3),
-        91 | 93 => Some(0),
+        90 => Some(3),
+        93 => Some(0),
         95 => Some(2),
         97 => Some(1),
         _ => None,
     }
 }
 
-/// Maps an ending `demo_no` (`88`, `90`, `91`, `93`, `95`, `97`, `98`, `105`) to its
-/// `EndingCredits` stage ID (`48..=52`, `54`).
+/// Maps a terminal epilogue `demo_no` (`90` Leave, `93` Maria, `95` In Water, `97` Rebirth,
+/// `98` Dog, `105` Born from a Wish) to its `EndingCredits` stage ID (`48..=52`, `54`).
 #[must_use]
 pub const fn ending_stage_for_demo_no(demo_no: u32) -> Option<u16> {
     match demo_no {
-        88 | 90 => Some(48),
-        91 | 93 => Some(49),
+        90 => Some(48),
+        93 => Some(49),
         95 => Some(50),
         97 => Some(51),
         98 => Some(52),

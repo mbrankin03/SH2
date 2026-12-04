@@ -125,6 +125,8 @@ mod tests {
         assert_eq!(find_checkpoint("prison").map(|c| c.stage_id), Some(31));
         assert_eq!(find_checkpoint("hotel-1f").map(|c| c.stage_id), Some(40));
         assert_eq!(find_checkpoint("hotel-312").map(|c| c.stage_id), Some(42));
+        assert_eq!(find_checkpoint("hotel-ow").map(|c| c.stage_id), Some(44));
+        assert_eq!(find_checkpoint("final-boss").map(|c| c.stage_id), Some(48));
         assert_eq!(find_checkpoint("HOSPITAL-OW").map(|c| c.stage_id), Some(22));
         assert_eq!(find_checkpoint("1").map(|c| c.id), Some("restroom"));
 

@@ -268,6 +268,8 @@ pub(crate) fn dispatch_stage_program(
     playing_info: Option<&PlayingInfo>,
     ending_tracker: Option<&EndingPointTracker>,
     active_elevator: Option<&mut Option<MultiFloorElevatorPanel>>,
+    hotel_cupboard: &mut super::stages_act2::ElevatorCupboardState,
+    ufo_slideshow: &mut Option<crate::endings::UfoSlideShowPlayer>,
     enable_sh2ee_world_fixes: bool,
 ) -> ProgTickOut {
     let mut out = ProgTickOut {
@@ -293,6 +295,7 @@ pub(crate) fn dispatch_stage_program(
         }
         out.requested_demo = s3.requested_demo;
         out.walkback_delta = s3.walkback_delta;
+        out.triggered_ending = s3.triggered_ending;
         return out;
     }
 
@@ -365,6 +368,8 @@ pub(crate) fn dispatch_stage_program(
             playing_info,
             ending_tracker,
             active_elevator,
+            hotel_cupboard,
+            ufo_slideshow,
             enable_sh2ee_world_fixes,
             &mut out,
         ),

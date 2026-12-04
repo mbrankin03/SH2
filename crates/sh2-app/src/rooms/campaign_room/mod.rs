@@ -122,29 +122,38 @@ pub(crate) fn apply_campaign_gamepad_snapshot(
 /// current frame's gamepad directional held mask (`PROG_KEY_*`) so `tick.rs` can OR it into
 /// `tick_input.prog_dir_held` without latching released gamepad axes into keyboard held state.
 ///
-/// Analog deadzone threshold `0.5` matches `sh2pc.exe` `FUN_004a2a50` (`0x004a2b7c`).
+/// Tracks `prev_stick_mask` across frames so holding the left stick fires a single rising-edge
+/// `prog_dir_down` on initial deflection rather than repeating every frame.
+///
+/// Analog deadzone threshold `27.0 / 128.0` (`≈ 0.2109`) matches `sh2pc.exe` `FUN_004a2a50`
+/// (`0x004a2b7c..0x004a2bd4`, raw axis `0..=255` centered at `128` with neutral band `0x65..0x9b`
+/// = `101..155`).
 pub(crate) fn apply_campaign_gamepad_directions(
     pending: &mut sh2_core::campaign::CampaignTickInput,
+    prev_stick_mask: &mut u32,
     prog_or_elevator_active: bool,
     gp: &mut sh2_core::GamepadSnapshot,
 ) -> u32 {
     if !prog_or_elevator_active {
+        *prev_stick_mask = 0;
         return 0;
     }
-    const STICK_THRESHOLD: f32 = 0.5;
+    const STICK_DEADZONE: f32 = 27.0 / 128.0;
     let mut stick_mask = 0u32;
-    if gp.raw_left_stick_y > STICK_THRESHOLD {
+    if gp.raw_left_stick_y > STICK_DEADZONE {
         stick_mask |= sh2_core::events::PROG_KEY_UP;
-    } else if gp.raw_left_stick_y < -STICK_THRESHOLD {
+    } else if gp.raw_left_stick_y < -STICK_DEADZONE {
         stick_mask |= sh2_core::events::PROG_KEY_DOWN;
     }
-    if gp.raw_left_stick_x < -STICK_THRESHOLD {
+    if gp.raw_left_stick_x < -STICK_DEADZONE {
         stick_mask |= sh2_core::events::PROG_KEY_LEFT;
-    } else if gp.raw_left_stick_x > STICK_THRESHOLD {
+    } else if gp.raw_left_stick_x > STICK_DEADZONE {
         stick_mask |= sh2_core::events::PROG_KEY_RIGHT;
     }
+    let stick_edges = stick_mask & !*prev_stick_mask;
+    *prev_stick_mask = stick_mask;
     let combined_held = gp.dpad_held_mask | stick_mask;
-    pending.prog_dir_down |= gp.dpad_triggered_mask | (stick_mask & !pending.prog_dir_held);
+    pending.prog_dir_down |= gp.dpad_triggered_mask | stick_edges;
     gp.quick_turn_pressed = false;
     gp.raw_left_stick_x = 0.0;
     gp.raw_left_stick_y = 0.0;

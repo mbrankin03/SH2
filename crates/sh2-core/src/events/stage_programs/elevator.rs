@@ -275,20 +275,33 @@ pub(crate) fn tick_elevator_panel_prog(
                     panel.move_cursor(1);
                 }
                 if (down & PROG_KEY_A) != 0 {
+                    let prev_floor = panel.current_floor;
                     match panel.press_selected_floor(flags, inventory) {
                         Err(se_id) => {
                             out.sound_effects.push(se_id);
                         }
                         Ok(dest) => {
                             out.sound_effects.push(SE_ELEVATOR_BUTTON_PRESS);
-                            if let Some(flag_id) = elevator_dest_stage_flag(dest) {
-                                flags.set(flag_id, true);
-                            }
-                            out.sound_effects.push(SE_ELEVATOR_MOTOR_LOOP);
+                            // `SLUS_202.28` `EvProgElevatorButton` (`0x0024ab80`): selecting the
+                            // current floor (or a floor with no `StageChange` trigger flag such as
+                            // `Roof`/`Basement1`) exits immediately (`_ev_p_step = 0xd`) without
+                            // starting the 3.0s motor hum (`0x4a43`) or arrival chime (`0x4a44`).
+                            let dest_flag = (dest != prev_floor)
+                                .then(|| elevator_dest_stage_flag(dest))
+                                .flatten();
                             overlay.set_picture(None, flags);
                             *slot = None;
-                            p.timer = 0.0;
-                            p.step = 2;
+                            if let Some(flag_id) = dest_flag {
+                                flags.set(flag_id, true);
+                                out.sound_effects.push(SE_ELEVATOR_MOTOR_LOOP);
+                                p.timer = 0.0;
+                                p.step = 2;
+                            } else {
+                                p.flag_set = false;
+                                p.locked = false;
+                                out.finished = true;
+                                return true;
+                            }
                         }
                     }
                 }

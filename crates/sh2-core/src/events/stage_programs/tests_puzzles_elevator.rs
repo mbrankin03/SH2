@@ -129,6 +129,34 @@ fn hospital_normal_elevator_full_flow_sets_flag_and_triggers_retail_stage_change
 }
 
 #[test]
+fn elevator_selecting_current_or_unflagged_floor_exits_without_phantom_ride() {
+    let mut h = TestHarness::new();
+    // Stage 21 #1 starts at `current_floor = Roof` with `cursor_index = 0` (`Roof`, no flag).
+    // Pressing Confirm immediately must emit button click `0x4a49` and exit immediately
+    // (`SLUS_202.28` `0x0024ab80` `_ev_p_step = 0xd`) without `0x4a43` motor hum or 3.0s wait.
+    h.runner.start(21, 1, 0);
+    assert!(h.step(0, 0.016));
+    assert!(!h.step(PROG_KEY_A, 0.016));
+    assert!(h.elevator.is_none());
+    assert!(h.runner.sound_effects().contains(&SE_ELEVATOR_BUTTON_PRESS));
+    assert!(!h.runner.sound_effects().contains(&SE_ELEVATOR_MOTOR_LOOP));
+    assert!(!h.flags.get(FLAG_ELEVATOR_DEST_1F));
+    assert!(!h.flags.get(FLAG_ELEVATOR_DEST_2F));
+    assert!(!h.flags.get(FLAG_ELEVATOR_DEST_3F));
+
+    // Stage 41 #4 starts at `current_floor = Floor2`. Moving cursor to `Floor2` (index 1) and
+    // confirming must also exit immediately without setting flag 22 or starting the 3.0s ride.
+    h.runner.start(41, 4, 0);
+    assert!(h.step(0, 0.016));
+    assert!(h.step(PROG_KEY_DOWN, 0.016)); // index 1 = Floor2 == current_floor
+    assert!(!h.step(PROG_KEY_A, 0.016));
+    assert!(h.elevator.is_none());
+    assert!(h.runner.sound_effects().contains(&SE_ELEVATOR_BUTTON_PRESS));
+    assert!(!h.runner.sound_effects().contains(&SE_ELEVATOR_MOTOR_LOOP));
+    assert!(!h.flags.get(FLAG_ELEVATOR_DEST_2F));
+}
+
+#[test]
 fn hospital_otherworld_elevator_sets_flag_21_and_transitions_to_stage_22() {
     let mut h = TestHarness::new();
     // Stage 26 #5: Hospital Otherworld Elevator (floors: 3F=0, 2F=1, 1F=2, B1=3)
@@ -325,6 +353,7 @@ fn act2_and_bfw_bespoke_puzzles_solve_via_live_stage_program_input() {
     // 2. Stage 32 #4 Prison Gallows 3 Tablets (give one at a time to exercise cursor + 3-step mount)
     h.runner.start(32, 4, 0);
     h.step(0, 0.016);
+    assert_eq!(h.overlay.active_picture(), Some("dls_p_tablet"));
     h.inv.item_get_now(ITEM_TABLET_OPPRESSOR);
     assert!(h.step(PROG_KEY_A, 0.016));
     h.inv.item_get_now(ITEM_TABLET_GLUTTONOUS_PIG);
@@ -429,7 +458,9 @@ fn retail_cutaway_assets_for_puzzles_and_elevators_exist_on_disk() {
         "htl/p_trank.tex",
         "htl/p_video.tex",
         "htl/p_htl_elevator.tex",
-        "dls/p_manacles_on.tex",
+        "htl/p_htl_elevator_2.tex",
+        "dls/p_tablet.tex",
+        "dls/p_tablet_plate.tex",
         "add/p_teien.tex",
     ] {
         let path = root.join(rel);

@@ -64,6 +64,7 @@ pub(super) fn tick_and_render_3d(
         );
         let dir_held = apply_campaign_gamepad_directions(
             &mut state.campaign_pending_input,
+            &mut state.campaign_gamepad_stick_mask,
             prog_or_elevator_active,
             &mut gp,
         );

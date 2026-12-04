@@ -123,7 +123,7 @@ pub(crate) fn tick_prison_gallows(
         0 => {
             p.locked = true;
             p.work = [0, 0, 0, 0];
-            overlay.set_picture(Some("dls_p_manacles_on"), flags);
+            overlay.set_picture(Some("dls_p_tablet"), flags);
             p.step = 1;
             out.finished = false;
         }

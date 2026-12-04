@@ -15,6 +15,13 @@ impl PyramidHeadController {
         self.stats.update(dt);
         self.state_timer += dt;
 
+        // `enREDInitData` (`SLUS_202.28` `0x0015d410:71-82`): `sub_type == 0x0c | 0x0f` dispatches
+        // `enREDCtrlEvent` (motionless behind bars in Stage 7 `ap50`), never chasing or attacking.
+        if self.is_event_actor {
+            self.active_attack_id = None;
+            return;
+        }
+
         // `enREDCtrlAutomatic` (`SLUS_202.28` `0x0015d6d0`):
         // When `variant == 2` (`is_boss_encounter`) and `state != Leave` (`7`), decrement `work+0xa4`
         // by `shGetDF()` (`dt * 60.0`); on expiry (`< 1`), transition to `Leave` and scale max HP by `1.5`.

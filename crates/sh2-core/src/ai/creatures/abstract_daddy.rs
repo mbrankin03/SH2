@@ -84,6 +84,8 @@ pub struct AbstractDaddyController {
     pub yaw: f32,
     /// `true` for the Labyrinth Boss (`spawn_kind == 6`), `false` for Hotel corridor encounters.
     pub is_boss: bool,
+    /// `true` for passive `enPAPCtrlEvent` (`sub_type == 0x0d`, Stage 35 Angela room, `NoDamage`).
+    pub is_event_actor: bool,
     pub state: PapState,
     pub sub_state: u8,
     pub stats: CreatureStats,
@@ -136,6 +138,7 @@ impl AbstractDaddyController {
             position,
             yaw: normalize_angle(yaw),
             is_boss,
+            is_event_actor: false,
             state: initial_state,
             sub_state: 0,
             stats: CreatureStats::new(hp, end, PAP_AUTO_RECOVERY[idx]),
@@ -151,6 +154,32 @@ impl AbstractDaddyController {
             last_damage_kind: 0,
             wander_target: position + Vec3::new(yaw.sin() * 1500.0, 0.0, yaw.cos() * 1500.0),
         }
+    }
+
+    /// Construct with explicit `enPAPInitData` (`SLUS 0x0015a060:78-115`) `sub_type`:
+    /// `5` = corpse (`Dying`, `HP = 0`), `0x0d` = Angela room `enPAPCtrlEvent` (`NoDamage`,
+    /// `radius = 300.0`), `6` = Labyrinth boss, other = Hotel regular.
+    pub fn new_with_subtype(
+        id: u32,
+        position: Vec3,
+        yaw: f32,
+        sub_type: i16,
+        difficulty: DifficultyLevel,
+    ) -> Self {
+        let mut ctrl = Self::new(id, position, yaw, sub_type == 6, difficulty);
+        match sub_type {
+            5 => {
+                ctrl.state = PapState::Dying;
+                ctrl.stats = CreatureStats::new(0.0, 0.0, 0.0);
+            }
+            0x0d => {
+                ctrl.is_event_actor = true;
+                ctrl.state = PapState::Wander;
+                ctrl.radius_mm = 300.0;
+            }
+            _ => {}
+        }
+        ctrl
     }
 
     /// Compute authentic walk speed scale (`enPAPGetWalkSpeed` `SLUS 0x0015cc70`).
@@ -197,7 +226,7 @@ impl AbstractDaddyController {
         difficulty: DifficultyLevel,
         dt: f32,
     ) {
-        if self.state == PapState::Dying {
+        if self.state == PapState::Dying || self.is_event_actor {
             return;
         }
 
@@ -414,7 +443,7 @@ impl AbstractDaddyController {
         spray_power: u8,
         random_roll: f32,
     ) {
-        if self.state == PapState::Dying || self.is_hugging_player {
+        if self.state == PapState::Dying || self.is_hugging_player || self.is_event_actor {
             return;
         }
         self.last_damage_kind = damage_kind;

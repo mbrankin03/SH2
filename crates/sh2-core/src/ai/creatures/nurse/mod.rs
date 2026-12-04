@@ -125,24 +125,55 @@ impl NurseController {
         is_dark_variant: bool,
         place: StagePlace,
     ) -> Self {
+        Self::new_for_stage_with_subtype(id, position, yaw, difficulty, is_dark_variant, place, 0)
+    }
+
+    /// Create a Bubble Head Nurse with explicit `enNSEInitData` (`SLUS_202.28` `0x001577b0:68-100`)
+    /// `sub_type` (`1 => 1.2x`, `2 => 0.5x`, `3|4 => 0.3x + Down`, `5 => Dying/0.0`) and optional
+    /// `0x20b` dark-nurse `1.2x` multiplier.
+    pub fn new_for_stage_with_subtype(
+        id: u32,
+        position: Vec3,
+        yaw: f32,
+        difficulty: DifficultyLevel,
+        is_dark_variant: bool,
+        place: StagePlace,
+        sub_type: i16,
+    ) -> Self {
         const NSE_HP: [f32; 4] = [400.0, 500.0, 800.0, 1500.0];
         const NSE_END: [f32; 4] = [10.0, 190.0, 285.0, 380.0];
         const NSE_REC: [f32; 4] = [0.0, 10.0, 30.0, 60.0];
         let idx = difficulty.as_index();
-        let mult = if is_dark_variant { 1.2 } else { 1.0 };
-        let (hp, end) = apply_stage_hp_multipliers(
-            EnemySpecies::Nurse,
-            NSE_HP[idx] * mult,
-            NSE_END[idx] * mult,
-            place,
-        );
+        let sub_mult = match sub_type {
+            1 => 1.2,
+            2 => 0.5,
+            3 | 4 => 0.3,
+            5 => 0.0,
+            _ => 1.0,
+        };
+        let mult = sub_mult * if is_dark_variant { 1.2 } else { 1.0 };
+        let (hp, end) = if sub_type == 5 {
+            (0.0, 0.0)
+        } else {
+            apply_stage_hp_multipliers(
+                EnemySpecies::Nurse,
+                NSE_HP[idx] * mult,
+                NSE_END[idx] * mult,
+                place,
+            )
+        };
+        let initial_state = match sub_type {
+            3 | 4 => NseState::Down,
+            5 => NseState::Dying,
+            _ => NseState::Wander,
+        };
 
         Self {
             id,
             position,
             origin_pos: position,
             yaw,
-            state: NseState::Wander,
+            state: initial_state,
             stats: CreatureStats::new(hp, end, NSE_REC[idx]),
             alert_timer: 0.0,
             state_timer: 0.0,

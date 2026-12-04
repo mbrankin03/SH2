@@ -39,6 +39,7 @@ fn test_sh2_167_ai_radio_subtype_ducking_volume_and_wvs() {
         EnemySpawnVariant {
             sub_type: 6,
             is_dark_nurse: false,
+            ..Default::default()
         },
     );
     let cam_pos = Vec3::new(0.0, -1600.0, -2000.0);

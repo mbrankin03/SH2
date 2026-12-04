@@ -171,6 +171,7 @@ fn test_spawn_variants_and_manifest_spawning() {
         EnemySpawnVariant {
             is_dark_nurse: false,
             sub_type: 0,
+            ..Default::default()
         },
     );
     assert!((ai.enemies[5].stats().max_health - 1_000_000.0).abs() < 1e-3);

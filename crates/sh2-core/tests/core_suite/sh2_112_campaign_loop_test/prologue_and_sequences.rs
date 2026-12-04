@@ -87,7 +87,7 @@ fn born_from_a_wish_starts_in_heavens_night_as_maria() {
     assert!(saw_load_room);
     assert_eq!(loaded_stage, Some(WISH_SCENARIO_START_STAGE));
     assert_eq!(sim.scenario.character, PlayableCharacter::Maria);
-    assert_eq!(sim.scenario.current_room, "th09");
+    assert_eq!(sim.scenario.current_room, "th01");
     assert_eq!(orch.phase, CampaignPhase::ActiveGameplay);
 }
 

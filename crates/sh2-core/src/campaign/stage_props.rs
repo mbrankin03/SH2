@@ -12,9 +12,12 @@
 //! Pure data and deterministic evaluation with zero `wgpu`, `winit`, or audio dependencies
 //! (`AGENTS.md` §1).
 
+use crate::campaign::room_name::room_name_for_stage_pos;
 use crate::events::stages_act1::act1_stage_descriptor;
+use crate::events::stages_act2::act2_stage_model_list;
 use crate::events::EventFlags;
 use crate::types::ModelListEntry;
+use crate::world::outdoor_grid::OutdoorArea;
 
 /// Live campaign `Model_List` (`Stage_Data::mdl_list`) prop descriptor emitted by
 /// [`CampaignOrchestrator`](super::CampaignOrchestrator) for `sh2-app` to load and render
@@ -257,28 +260,56 @@ pub fn model_list_entry_visible(entry: &ModelListEntry, flags: &EventFlags) -> b
     hide_clear && show_set
 }
 
-/// Evaluates all visible `Stage_Data::mdl_list` props for `(stage_id, flags)` into `out`.
+/// Returns the static `Stage_Data::mdl_list` slice for any retail stage (`1..=58`, `SH2-246`).
+#[must_use]
+pub fn stage_model_list(stage_id: u16) -> &'static [ModelListEntry] {
+    if stage_id <= 27 {
+        match act1_stage_descriptor(stage_id as u8) {
+            Some(desc) => desc.model_list,
+            None => &[],
+        }
+    } else {
+        act2_stage_model_list(stage_id)
+    }
+}
+
+/// Evaluates all visible `Stage_Data::mdl_list` props for `(stage_id, flags, current_room_name)`
+/// across all 58 retail stages (`1..=58`) into `out` (`SH2-246`).
 ///
 /// Matches `SLUS_202.28` `ConnectCharaWorkAdminOut` (`0x001cafe0`) & `ConnectCharaWorkAdminIn`
-/// (`0x001cb8c0`), filtering each stage's `Model_List` by [`model_list_entry_visible`] and
-/// resolving its retail `.mdl` path via [`stage_prop_mdl_rel_path`] (`sh2pc.exe` `0x0088a910`).
-pub fn evaluate_stage_model_props_into(
+/// (`0x001cb8c0:415-432`):
+/// - Filters each entry by [`model_list_entry_visible`] (`flag_0` hide / `flag_1` show).
+/// - For indoor stages (`OutdoorArea::from_stage_id(stage_id).is_none()`), when
+///   `current_room_name` is `Some(room_id)` with `room_id != 0`, enforces
+///   `RoomName(entry.pos[0], entry.pos[2]) == room_id` (`ConnectCharaWorkAdminIn` `0x001cb8c0:422`).
+/// - Resolves each entry's retail `.mdl` path via [`stage_prop_mdl_rel_path`] (`sh2pc.exe` `0x0088a910`).
+pub fn evaluate_stage_model_props_for_room_into(
     stage_id: u16,
     flags: &EventFlags,
+    current_room_name: Option<u16>,
     out: &mut Vec<CampaignStagePropSpawn>,
 ) {
     out.clear();
-    let Some(stage_u8) = u8::try_from(stage_id).ok() else {
+    let entries = stage_model_list(stage_id);
+    if entries.is_empty() {
         return;
-    };
-    let Some(desc) = act1_stage_descriptor(stage_u8) else {
-        return;
+    }
+    let indoor_room_filter = if OutdoorArea::from_stage_id(stage_id).is_none() {
+        current_room_name.filter(|&r| r != 0)
+    } else {
+        None
     };
 
-    for (idx, entry) in desc.model_list.iter().enumerate() {
+    for (idx, entry) in entries.iter().enumerate() {
         let kind = entry.kind as u16;
         if kind == 0 || !model_list_entry_visible(entry, flags) {
             continue;
+        }
+        let pos = [entry.pos[0], entry.pos[1], entry.pos[2]];
+        if let Some(target_room) = indoor_room_filter {
+            if room_name_for_stage_pos(stage_id, pos) != target_room {
+                continue;
+            }
         }
         let Some(mdl_rel_path) = stage_prop_mdl_rel_path(kind) else {
             continue;
@@ -291,10 +322,20 @@ pub fn evaluate_stage_model_props_into(
             kind,
             instance_id,
             mdl_rel_path,
-            position_mm: [entry.pos[0], entry.pos[1], entry.pos[2]],
+            position_mm: pos,
             rotation_rad: [entry.rot[0], entry.rot[1], entry.rot[2]],
         });
     }
+}
+
+/// Evaluates all visible `Stage_Data::mdl_list` props for `(stage_id, flags)` without room
+/// filtering into `out`.
+pub fn evaluate_stage_model_props_into(
+    stage_id: u16,
+    flags: &EventFlags,
+    out: &mut Vec<CampaignStagePropSpawn>,
+) {
+    evaluate_stage_model_props_for_room_into(stage_id, flags, None, out);
 }
 
 /// Convenience wrapper returning a `Vec<CampaignStagePropSpawn>` for `(stage_id, flags)`.

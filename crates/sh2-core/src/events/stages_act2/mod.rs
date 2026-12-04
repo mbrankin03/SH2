@@ -17,10 +17,12 @@ pub mod riddles_hotel_lobby_bar;
 pub mod riddles_hotel_otherworld_wish;
 pub mod riddles_labyrinth;
 pub mod riddles_prison;
+pub mod tables_delusion_labyrinth_models;
 pub mod tables_endings;
 pub mod tables_hospital_night;
 pub mod tables_hotel_2f_3f;
 pub mod tables_hotel_bf_1f;
+pub mod tables_hotel_models;
 pub mod tables_hotel_otherworld_a;
 pub mod tables_hotel_otherworld_b;
 pub mod tables_labyrinth_n_lake;
@@ -30,6 +32,8 @@ pub mod tables_prison_s_bf;
 pub mod tables_society_delusion;
 pub mod tables_wish_a;
 pub mod tables_wish_b;
+pub mod tables_wish_mansion_models;
+pub mod tables_wish_town_models;
 pub mod wish_gravestone_render;
 
 pub use retail_ctors::*;
@@ -39,10 +43,12 @@ pub use riddles_hotel_lobby_bar::*;
 pub use riddles_hotel_otherworld_wish::*;
 pub use riddles_labyrinth::*;
 pub use riddles_prison::*;
+pub use tables_delusion_labyrinth_models::*;
 pub use tables_endings::*;
 pub use tables_hospital_night::*;
 pub use tables_hotel_2f_3f::*;
 pub use tables_hotel_bf_1f::*;
+pub use tables_hotel_models::*;
 pub use tables_hotel_otherworld_a::*;
 pub use tables_hotel_otherworld_b::*;
 pub use tables_labyrinth_n_lake::*;
@@ -52,13 +58,15 @@ pub use tables_prison_s_bf::*;
 pub use tables_society_delusion::*;
 pub use tables_wish_a::*;
 pub use tables_wish_b::*;
+pub use tables_wish_mansion_models::*;
+pub use tables_wish_town_models::*;
 pub use wish_gravestone_render::*;
 
 use crate::events::triggers::EventEvalInput;
 use crate::inventory::InventoryManager;
-use crate::types::{EventListEntry, ItemListEntry, StageDataHeader};
+use crate::types::{EventListEntry, ItemListEntry, ModelListEntry, StageDataHeader};
 
-pub(crate) use retail_ctors::{en, ev, gi, hdr};
+pub(crate) use retail_ctors::{en, ev, gi, hdr, mdl};
 
 /// Canonical stage IDs ported in `SH2-114` (`StgOverlayGetStageData` `SLUS_202.28` `0x00228670`
 /// and `sh2pc.exe` `0x00495048`).
@@ -307,6 +315,48 @@ impl StageTableAct2 {
             .collect();
         out.push(ItemListEntry::SENTINEL);
         out
+    }
+
+    /// Returns the static retail `Model_List` (`Stage_Data + 0x10`) prop slice for this stage
+    /// (`SH2-246`, extracted 1:1 from `sh2pc.exe`).
+    #[inline]
+    #[must_use]
+    pub const fn model_list(&self) -> &'static [ModelListEntry] {
+        act2_stage_model_list(self.stage_id)
+    }
+}
+
+/// Returns the retail `Model_List` (`Stage_Data + 0x10`) prop entries for Act 2 and *Born from a
+/// Wish* stages (`28..=58`), extracted 1:1 from `sh2pc.exe` (`0x00495048`, 193 entries across 24
+/// non-empty stages, `SH2-246`).
+#[must_use]
+pub const fn act2_stage_model_list(stage_id: u16) -> &'static [ModelListEntry] {
+    match stage_id {
+        28 => ACT2_SOCIETY_MODEL_LIST,
+        30 => ACT2_DELUSION_3_MODEL_LIST,
+        31 => ACT2_PRISON_N_MODEL_LIST,
+        32 => ACT2_PRISON_S_MODEL_LIST,
+        33 => ACT2_PRISON_BF_MODEL_LIST,
+        34 => ACT2_LABYRINTH_W_MODEL_LIST,
+        35 => ACT2_LABYRINTH_E_MODEL_LIST,
+        36 => ACT2_LABYRINTH_N_MODEL_LIST,
+        37 => ACT2_EDDIE_BOSS_MODEL_LIST,
+        38 => ACT2_LAKE_MODEL_LIST,
+        39 => ACT2_HOTEL_BF_F_MODEL_LIST,
+        40 => ACT2_HOTEL_1F_F_MODEL_LIST,
+        41 => ACT2_HOTEL_2F_F_MODEL_LIST,
+        42 => ACT2_HOTEL_3F_F_MODEL_LIST,
+        43 => ACT2_HOTEL_BF_B_MODEL_LIST,
+        44 => ACT2_HOTEL_1F_B_MODEL_LIST,
+        45 => ACT2_HOTEL_2F_B_MODEL_LIST,
+        47 => ACT2_HOTEL_FIRE_MODEL_LIST,
+        53 => ACT2_WISH_HEAVEN_MODEL_LIST,
+        54 => ACT2_WISH_END_MODEL_LIST,
+        55 => ACT2_WISH_1F_MODEL_LIST,
+        56 => ACT2_WISH_2F_MODEL_LIST,
+        57 => ACT2_WISH_BF_MODEL_LIST,
+        58 => ACT2_WISH_AP_MODEL_LIST,
+        _ => &[],
     }
 }
 

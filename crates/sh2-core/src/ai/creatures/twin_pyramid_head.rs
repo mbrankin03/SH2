@@ -92,6 +92,8 @@ pub struct TwinPyramidHeadController {
     pub twin_idx: usize,
     /// `0` = normal, `1` = berserk/labyrinth, `2` = twin boss (`work+0x05`).
     pub variant: u8,
+    /// `true` for passive `enONICtrlEvent` (`sub_type == 0x0f`, `enONIInitData` `0x00228b00:100-108`).
+    pub is_event_actor: bool,
     pub state: OniState,
     pub sub_state: u8,
     pub stats: CreatureStats,
@@ -130,6 +132,7 @@ impl TwinPyramidHeadController {
             yaw: normalize_angle(yaw),
             twin_idx: twin_idx.min(1),
             variant: 2,
+            is_event_actor: false,
             state: OniState::Chase,
             sub_state: 0,
             stats: CreatureStats::new(ONI_HP_PC[idx], ONI_ENDURANCE_PC[idx], 200.0),
@@ -144,6 +147,42 @@ impl TwinPyramidHeadController {
             active_attack_id: None,
             suicide_cutscene_ready: false,
         }
+    }
+
+    /// Construct with explicit `enONIInitData` (`SLUS 0x00228b00:76-115`) `sub_type`:
+    /// `0x0d` = dead/downed (`OniState::Dead`, `HP = 0`), `6` = Twin boss (`variant = 2`),
+    /// `0x0f` = passive event (`is_event_actor = true`, `HP = 1_000_000.0`), other (`0`) =
+    /// invincible Labyrinth roaming (`variant = 0`, `OniState::Wander`, `HP = 1_000_000.0`).
+    pub fn new_with_subtype(
+        id: u32,
+        position: Vec3,
+        yaw: f32,
+        twin_idx: usize,
+        sub_type: i16,
+        difficulty: DifficultyLevel,
+    ) -> Self {
+        let mut ctrl = Self::new(id, position, yaw, twin_idx, difficulty);
+        let idx = difficulty.as_index();
+        match sub_type {
+            6 => {}
+            0x0d => {
+                ctrl.variant = 0;
+                ctrl.state = OniState::Dead;
+                ctrl.stats = CreatureStats::new(0.0, ONI_ENDURANCE_PC[idx], 0.0);
+            }
+            0x0f => {
+                ctrl.variant = 0;
+                ctrl.is_event_actor = true;
+                ctrl.state = OniState::Wander;
+                ctrl.stats = CreatureStats::new(1_000_000.0, ONI_ENDURANCE_PC[idx], 200.0);
+            }
+            _ => {
+                ctrl.variant = 0;
+                ctrl.state = OniState::Wander;
+                ctrl.stats = CreatureStats::new(1_000_000.0, ONI_ENDURANCE_PC[idx], 200.0);
+            }
+        }
+        ctrl
     }
 
     /// Snapshot this twin's state for its partner.
@@ -203,7 +242,7 @@ impl TwinPyramidHeadController {
         difficulty: DifficultyLevel,
         dt: f32,
     ) {
-        if self.state == OniState::Dead {
+        if self.state == OniState::Dead || self.is_event_actor {
             return;
         }
 

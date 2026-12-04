@@ -221,12 +221,27 @@ pub(crate) fn apply_prepared_room_load(
     state.active_maria = state.sim_core.scenario.character == PlayableCharacter::Maria;
 
     let ai_diff = state.sim_core.scenario.action_difficulty.into();
-    state.combat_arena.ai.is_outdoor = manifest.is_outdoor;
-    state.combat_arena.ai.spawn_from_manifest_with_flags(
-        &manifest.enemy_spawns,
+    let player_pos = state.sim_core.scenario.player_position;
+    let room_name = if manifest.is_outdoor {
+        0
+    } else {
+        sh2_core::campaign::room_name::room_name_for_stage_pos(
+            manifest.stage_id,
+            player_pos.to_array(),
+        )
+    };
+    let spawn_ctx = sh2_core::ai::spawn::EnemySpawnConditionContext::from_flags(
         ai_diff,
-        manifest.stage_id,
         &state.sim_core.scenario.flags,
+    )
+    .with_player_x(player_pos.x)
+    .with_room_name(room_name)
+    .with_inventory(&state.sim_core.scenario.inventory_mgr);
+    state.combat_arena.ai.is_outdoor = manifest.is_outdoor;
+    state.combat_arena.ai.spawn_from_manifest_with_context(
+        &manifest.enemy_spawns,
+        manifest.stage_id,
+        &spawn_ctx,
     );
 
     state

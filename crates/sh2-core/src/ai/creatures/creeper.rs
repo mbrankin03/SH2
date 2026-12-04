@@ -163,6 +163,31 @@ impl CreeperController {
         Self::new_with_subtype(id, position, yaw, difficulty, 0)
     }
 
+    /// Create a Creeper for retail `Enemy_List::kind` (`0x202` `enTYUInitData` `0x00165000`,
+    /// `0x20c` `enTY2InitData` `0x00167ee0` with `HP/END = 1.0`, `0x20d` `enTY3InitData`
+    /// `0x001683e0` with `HP/END = 8.0`) and `subtype`.
+    pub fn new_for_kind_and_subtype(
+        id: u32,
+        position: Vec3,
+        yaw: f32,
+        difficulty: DifficultyLevel,
+        kind: i16,
+        subtype: u8,
+    ) -> Self {
+        let mut ctrl = Self::new_with_subtype(id, position, yaw, difficulty, subtype);
+        match kind {
+            0x020c => {
+                let hp = if subtype == 5 { 0.0 } else { 1.0 };
+                ctrl.stats = CreatureStats::new(hp, hp, 0.0);
+            }
+            0x020d => {
+                ctrl.stats = CreatureStats::new(8.0, 8.0, 0.0);
+            }
+            _ => {}
+        }
+        ctrl
+    }
+
     /// Evaluates `enTYUCanSeePlayer` (`SLUS_202.28` `0x001679c0` lines 1561-1600):
     /// - `0`: not detected (always `0` on Beginner `mode == 0`)
     /// - `1`: within `TYU_SEE_RANGE_MM[mode]` -> `Chase`

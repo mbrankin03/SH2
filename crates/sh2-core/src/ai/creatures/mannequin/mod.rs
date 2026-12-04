@@ -152,22 +152,40 @@ impl MannequinController {
             1 => 1.2,
             2 => 0.5,
             3 | 4 => 0.3,
+            5 | 13 | 14 => 0.0,
             9 => 0.7,
             _ => 1.0,
         };
-        let (hp, end) = apply_stage_hp_multipliers(
-            EnemySpecies::Mannequin,
-            MKN_HP[idx] * mult,
-            MKN_END[idx] * mult,
-            place,
-        );
+        let (hp, end) = if matches!(subtype, 5 | 13 | 14) {
+            (0.0, 0.0)
+        } else {
+            apply_stage_hp_multipliers(
+                EnemySpecies::Mannequin,
+                MKN_HP[idx] * mult,
+                MKN_END[idx] * mult,
+                place,
+            )
+        };
+        // `enMKNInitData` (`SLUS_202.28` `0x00153410:95-155`):
+        // - `3 | 4`: `Down` (prone, `0.3x`)
+        // - `5 | 13 | 14`: `Dying` (corpse, `HP = 0`)
+        // - `9`: `Event` (`enMKNCtrlMannequin2`, Stage 7 Rm 205 dormant until flashlight pickup)
+        // - `10`: `Fall` (`WaitFall` ambush), `11`: `Fall2` (`WaitJump` ambush)
+        let initial_state = match subtype {
+            3 | 4 => MknState::Down,
+            5 | 13 | 14 => MknState::Dying,
+            9 => MknState::Event,
+            10 => MknState::Fall,
+            11 => MknState::Fall2,
+            _ => MknState::Stay,
+        };
 
         Self {
             id,
             position,
             origin_pos: position,
             yaw,
-            state: MknState::Stay, // Default dormant/freeze in dark
+            state: initial_state,
             sub_state: 0,
             stats: CreatureStats::new(hp, end, MKN_REC[idx]),
             alert_timer: 0.0,

@@ -62,13 +62,26 @@ impl CampaignRoomController {
             if state.async_loader.pending_room.is_none() {
                 let supports_bc = state.render_ctx.supports_bc_compression();
                 let ai_diff = state.sim_core.scenario.action_difficulty.into();
+                let player_pos = state.sim_core.scenario.player_position;
+                let room_name = if manifest.is_outdoor {
+                    0
+                } else {
+                    sh2_core::campaign::room_name::room_name_for_stage_pos(
+                        manifest.stage_id,
+                        player_pos.to_array(),
+                    )
+                };
+                let spawn_ctx = sh2_core::ai::spawn::EnemySpawnConditionContext::from_flags(
+                    ai_diff,
+                    &state.sim_core.scenario.flags,
+                )
+                .with_player_x(player_pos.x)
+                .with_room_name(room_name)
+                .with_inventory(&state.sim_core.scenario.inventory_mgr);
                 let mut needed_slots = Vec::new();
                 for spawn in &manifest.enemy_spawns {
-                    if !sh2_core::ai::AiSubsystem::enemy_entry_condition_met(
-                        spawn.condition,
-                        ai_diff,
-                        &state.sim_core.scenario.flags,
-                    ) {
+                    if !sh2_core::ai::spawn::enemy_entry_check(manifest.stage_id, spawn, &spawn_ctx)
+                    {
                         continue;
                     }
                     if let Some((species, _)) =
@@ -154,11 +167,26 @@ impl CampaignRoomController {
         // the 57 daytime Town East street enemies after exiting the Vachss Rd tunnel).
         if let Some((manifest, _)) = state.campaign_loaded_room.as_ref() {
             let ai_diff = state.sim_core.scenario.action_difficulty.into();
-            let newly_spawned = state.combat_arena.ai.sync_manifest_spawns_with_flags(
-                &manifest.enemy_spawns,
+            let player_pos = state.sim_core.scenario.player_position;
+            let room_name = if manifest.is_outdoor {
+                0
+            } else {
+                sh2_core::campaign::room_name::room_name_for_stage_pos(
+                    manifest.stage_id,
+                    player_pos.to_array(),
+                )
+            };
+            let spawn_ctx = sh2_core::ai::spawn::EnemySpawnConditionContext::from_flags(
                 ai_diff,
-                manifest.stage_id,
                 &state.sim_core.scenario.flags,
+            )
+            .with_player_x(player_pos.x)
+            .with_room_name(room_name)
+            .with_inventory(&state.sim_core.scenario.inventory_mgr);
+            let newly_spawned = state.combat_arena.ai.sync_manifest_spawns_with_context(
+                &manifest.enemy_spawns,
+                manifest.stage_id,
+                &spawn_ctx,
             );
             for species in newly_spawned {
                 let _ = state.ensure_enemy_asset_for_species_mut(species, false);

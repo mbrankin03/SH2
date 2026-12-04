@@ -81,16 +81,18 @@ pub(crate) fn run_active_gameplay(
         );
     }
 
-    // 1. Check `PlayerEventJamesDeadly` (`0x00283840`, `EventMain` `0x001a7810`, `Event/event.c:258`) and
-    //    `PlayerEventDeadAnimeFinish` (`0x00283820`, `Event/event.c:312-325`):
+    // 1. Check `PlayerEventJamesDeadly` (`0x00283840`), `PlayerEventMariaDeadly` (`0x00283880`,
+    //    `Event/event.c:258`), and `PlayerEventDeadAnimeFinish` (`0x00283820`, `Event/event.c:312-325`):
     //    - While `DAT_003c8410 == 1` (`player_death_anim_in_progress`), lock player input and
     //      suppress menus/events while the death collapse animation plays.
-    //    - Once `DAT_003c8410 == 2` (`!player_death_anim_in_progress`), start the PS2 fade-out
+    //    - Once `DAT_003c8410 == 2` (`!player_death_anim_in_progress`), or immediately when
+    //      companion Maria dies (`flag(15) && input.maria_dead`), start the PS2 fade-out
     //      (`ScreenEffectFadeStart(1.0, 1)`), clear messages (`fontClear()`), play `SE_GAME_OVER`
     //      (`shSdCall(0x3f4)`), and enter `GameOverFadeOut` -> `GameOver`.
-    if sim.scenario.health <= 0.0 {
+    let maria_fatal = sim.scenario.flags.get(15) && input.maria_dead;
+    if sim.scenario.health <= 0.0 || maria_fatal {
         *player_locked = true;
-        if input.player_death_anim_in_progress {
+        if !maria_fatal && input.player_death_anim_in_progress {
             // Keep 3D simulation & combat animation stepping so `CombatMode::Dying` advances
             // `DEATH_COLLAPSE` to `CombatMode::Dead` (`PlayerEventDeadAnimeFinish` `0x00283820`).
             effects.allow_gameplay_sim = true;
@@ -183,9 +185,12 @@ pub(crate) fn run_active_gameplay(
             requested_demo_post_pose,
             open_save_point_id,
             ending_bit,
+            player_pickup_anim,
         ) = {
             let scen = &mut sim.scenario;
             let prev_prog_msg = scen.prog_runner.active_message_id();
+            scen.prog_runner
+                .set_sh2ee_world_fixes(input.enable_sh2ee_world_fixes);
             let still_running = scen.prog_runner.tick_with_campaign(
                 down,
                 held,
@@ -200,6 +205,21 @@ pub(crate) fn run_active_gameplay(
                 Some(&mut scen.active_elevator),
             );
             *player_locked = still_running && scen.prog_runner.is_player_locked();
+            if let Some(turn_on) = scen.prog_runner.take_enable_flashlight() {
+                if turn_on {
+                    scen.acquire_flashlight(true);
+                } else {
+                    scen.flashlight_on = false;
+                }
+            }
+            if let Some(chr_id) = scen.prog_runner.take_deleted_item_model() {
+                effects.deleted_item_model = Some(chr_id);
+            }
+            if let Some(wake) = scen.prog_runner.take_enemy_wake_kind() {
+                effects.enemy_wake_kind = Some(wake);
+            }
+            scen.sync_legacy_views();
+            let player_pickup_anim = scen.prog_runner.take_player_pickup_anim();
             effects
                 .sound_effects
                 .extend_from_slice(scen.prog_runner.sound_effects());
@@ -246,8 +266,12 @@ pub(crate) fn run_active_gameplay(
                 scen.prog_runner.take_requested_demo_post_pose(),
                 scen.prog_runner.take_open_save_point_id(),
                 scen.prog_runner.take_triggered_ending(),
+                player_pickup_anim,
             )
         };
+        if let Some(anim_id) = player_pickup_anim {
+            sim.start_event_anim(anim_id);
+        }
         let next_cutaway = sim
             .scenario
             .cutaway_overlay

@@ -40,13 +40,13 @@ fn connect_stage_and_room_init_hooks_match_sh2pc_disassembly() {
     eval_room_init_hook(34, 0x89, &mut flags, &mut horror, &mut rng);
     assert!(flags.get(328));
 
-    // Stage 40 Hotel 2F (`0x0057a170`): sets flag 405
-    eval_stage_init_hook(40, &mut flags, &mut horror);
+    // Stage 41 Hotel 2F (`0x0057a170`): sets flag 405
+    eval_stage_init_hook(41, &mut flags, &mut horror);
     assert!(flags.get(405));
 
-    // Stage 41 Hotel 3F (`0x00578730`): Room 0xa2 clears flag 527
+    // Stage 42 Hotel 3F (`0x00578730`): Room 0xa2 clears flag 527
     flags.set(527, true);
-    eval_room_init_hook(41, 0xa2, &mut flags, &mut horror, &mut rng);
+    eval_room_init_hook(42, 0xa2, &mut flags, &mut horror, &mut rng);
     assert!(!flags.get(527));
 
     // Stage 49 EndMaria (`0x00440ee0`): sets flags 45 & 168

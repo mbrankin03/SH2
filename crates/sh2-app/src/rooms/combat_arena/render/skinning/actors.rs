@@ -318,3 +318,83 @@ pub(crate) fn evaluate_enemy_skinning(state: &mut AppState, alpha: f32) -> Vec<S
 
     out
 }
+
+/// Evaluates skeletal skinning matrices for live companion Maria (`0x0105`, `lll_mar.mdl` +
+/// `lll_mar.anm`, `pmaria_anim` `SLUS_202.28` `0x00397090`) into `state.companion_maria.skin_scratch`.
+pub(crate) fn evaluate_companion_maria_skinning(state: &mut AppState, alpha: f32) {
+    if state.active_maria || !state.combat_arena.ai.maria.is_present {
+        if let Some(ref mut mar) = state.companion_maria {
+            mar.skin_scratch.clear();
+        }
+        return;
+    }
+    let Some(ref mut mar_asset) = state.companion_maria else {
+        return;
+    };
+    let frame_count = mar_asset.anm.frames.len();
+    if frame_count == 0 {
+        return;
+    }
+    let (maria_pos, maria_yaw) = state.combat_arena.ai.maria.interpolated_pose(alpha);
+    let (prev_cursor, cur_cursor, blend) = state
+        .combat_arena
+        .ai
+        .maria
+        .anim
+        .evaluate_blended_cursor_at_alpha(alpha);
+    let f0 = (cur_cursor.0 as usize) % frame_count;
+    let f1 = (cur_cursor.1 as usize) % frame_count;
+    interpolate_frames_into(
+        &mar_asset.anm.frames[f0],
+        &mar_asset.anm.frames[f1],
+        cur_cursor.2,
+        &mut mar_asset.frame_scratch_a,
+    );
+    if let Some(prev) = prev_cursor {
+        if blend < 1.0 {
+            let pf0 = (prev.0 as usize) % frame_count;
+            let pf1 = (prev.1 as usize) % frame_count;
+            interpolate_frames_into(
+                &mar_asset.anm.frames[pf0],
+                &mar_asset.anm.frames[pf1],
+                prev.2,
+                &mut mar_asset.frame_scratch_b,
+            );
+            blend_frame_in_place(
+                &mar_asset.frame_scratch_b,
+                blend,
+                &mut mar_asset.frame_scratch_a,
+            );
+        }
+    }
+    evaluate_pose_into(
+        &mar_asset.model.parents,
+        &mar_asset.bind_locals,
+        &mar_asset.frame_scratch_a,
+        &mut mar_asset.pose_scratch,
+    );
+    compute_skin_matrices_with_inv_into(
+        &mar_asset.pose_scratch,
+        &mar_asset.model.inv_initial_matrices,
+        &mut mar_asset.skin_scratch,
+    );
+
+    let (ms, mc) = maria_yaw.sin_cos();
+    let world_mat = [
+        [mc, 0.0, ms, maria_pos.x],
+        [0.0, 1.0, 0.0, maria_pos.y],
+        [-ms, 0.0, mc, maria_pos.z],
+        [0.0, 0.0, 0.0, 1.0],
+    ];
+    for m_skin in &mut mar_asset.skin_scratch {
+        let orig = *m_skin;
+        for r in 0..4 {
+            for col in 0..4 {
+                m_skin[r][col] = world_mat[r][0] * orig[0][col]
+                    + world_mat[r][1] * orig[1][col]
+                    + world_mat[r][2] * orig[2][col]
+                    + world_mat[r][3] * orig[3][col];
+            }
+        }
+    }
+}

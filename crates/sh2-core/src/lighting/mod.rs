@@ -25,9 +25,9 @@ pub use darkness::{
 };
 pub use draw_env::{
     env_flash_off_level, lookup_draw_env, lookup_draw_env_for_time, resolve_room_far_clip_mm,
-    DrawEnvData, DrawEnvDirectionalLight, DrawEnvPointLight, DRAW_ENV_ROOM_DAYTIME_WILDCARD,
-    DRAW_ENV_ROOM_WILDCARD, ENV_FLASH_OFF_POST_PICKUP, ENV_FLASH_OFF_PRE_PICKUP,
-    FLAG_WOODSIDE_FLASHLIGHT_PICKUP,
+    DrawEnvBgSpotlight, DrawEnvData, DrawEnvDirectionalLight, DrawEnvPointLight,
+    DRAW_ENV_ROOM_DAYTIME_WILDCARD, DRAW_ENV_ROOM_WILDCARD, ENV_FLASH_OFF_POST_PICKUP,
+    ENV_FLASH_OFF_PRE_PICKUP, FLAG_WOODSIDE_FLASHLIGHT_PICKUP,
 };
 pub use draw_env_tables::{StageDrawEnvTable, ALL_STAGE_DRAW_ENV_TABLES};
 pub use dust::{

@@ -19,7 +19,7 @@ use crate::StageId;
 /// - Stage 14 (`TownWest`, `0x00593af0`): syncs cross-town map flags `1497->1534`, `1496->1533`, `1526->1494`
 ///   and re-joins Maria (`flag 15`) when Rosewater Park met (`flag 152`) outside Bowling/post-Hospital.
 /// - Stage 15 (`Bowling`, `0x00591bd0`): clears `flag 15` (`0x1f7a9e0 &= 0xffff7fff`, Maria waits outside).
-/// - Stage 40 (`Hotel2fF`, `0x0057a170`): marks Hotel 2F luggage/briefcase init flag `405` (`0x1f7aa10 |= 0x200000`).
+/// - Stage 41 (`Hotel2fF`, `0x0057a170`): marks Hotel 2F luggage/briefcase init flag `405` (`0x1f7aa10 |= 0x200000`).
 /// - Stage 49 (`EndMaria`, `0x00440ee0`): sets `flag 45` (`0x1f7a9e4 |= 0x2000`) and `flag 168` (`0x1f7a9f4 |= 0x100`).
 pub fn eval_stage_init_hook(
     stage_id: u16,
@@ -64,8 +64,8 @@ pub fn eval_stage_init_hook(
                 flags.set(1494, true);
             }
         }
-        // `sh2pc.exe` `0x0057a170` (`stg_hotel_2f_f` `stage_init_fn`)
-        40 if !flags.get(405) => {
+        // `sh2pc.exe` `0x0057a170` (`stg_hotel_2f_f` `stage_init_fn`, Stage 41 `Hotel2fNormal`)
+        41 if !flags.get(405) => {
             // `0x57a176` / `0x57a231`: initialize once gated by `0x1f7aa10 & 0x200000` (`flag 405`).
             flags.set(405, true);
         }
@@ -92,8 +92,8 @@ pub fn eval_stage_init_hook(
 /// - Stage 20 (`Hospital3fF`, `0x0058edc0`): in Room `0x41`, clears `flag 15` (Maria), sets `flag 188`
 ///   (`0x1f7a9f4 |= 0x10000000`), and if `flag(186)` sets `flag 629` (`0x1f7aa2c |= 0x200000`).
 /// - Stage 34 (`LabyrinthW`, `0x00582a00`): in Room `0x89`, if `flag(327) && !flag(368)` sets `flag 328`.
-/// - Stage 40 (`Hotel2fF`, `0x0057a240`): in Room `0x9f`, 1-in-4 chance (`rng & 3 == 0`) sets `flag 541`.
-/// - Stage 41 (`Hotel3fF`, `0x00578730`): in Room `0xa2`, clears `flag 527` (`0x1f7aa20 &= 0xffff7fff`).
+/// - Stage 41 (`Hotel2fF`, `0x0057a240`): in Room `0x9f`, 1-in-4 chance (`rng & 3 == 0`) sets `flag 541`.
+/// - Stage 42 (`Hotel3fF`, `0x00578730`): in Room `0xa2`, clears `flag 527` (`0x1f7aa20 &= 0xffff7fff`).
 /// - Stage 43 (`HotelBfB`, `0x00577430`): in Room `0xb8`, sets map bits `0x02f80400` in word `0x1f7aaf4`.
 /// - Stage 44 (`Hotel1fB`, `0x00576790`): in Room `0xae` sets `0xfdfc0000` in `0x1f7aaf8` & bit 0 in
 ///   `0x1f7aafc`; in Room `0xad` sets `0x1c0` in `0x1f7aaf8`.
@@ -138,12 +138,12 @@ pub fn eval_room_init_hook(
         34 if room_id == 0x89 && flags.get(327) && !flags.get(368) => {
             flags.set(328, true);
         }
-        // `sh2pc.exe` `0x0057a240` (`stage_hotel_2f_f` `room_init_fn`)
-        40 if room_id == 0x9f && (rng.next_i32() & 3) == 0 => {
+        // `sh2pc.exe` `0x0057a240` (`stage_hotel_2f_f` `room_init_fn`, Stage 41 `Hotel2fNormal`)
+        41 if room_id == 0x9f && (rng.next_i32() & 3) == 0 => {
             flags.set(541, true);
         }
-        // `sh2pc.exe` `0x00578730` (`stage_hotel_3f_f` `room_init_fn`)
-        41 if room_id == 0xa2 => {
+        // `sh2pc.exe` `0x00578730` (`stage_hotel_3f_f` `room_init_fn`, Stage 42 `Hotel3fNormal`)
+        42 if room_id == 0xa2 => {
             flags.set(527, false);
         }
         // `sh2pc.exe` `0x00577430` (`stage_hotel_bf_b` `room_init_fn`)

@@ -5,6 +5,10 @@
 //! Pure data and deterministic evaluation with zero `wgpu`, `winit`, or audio dependencies
 //! (`AGENTS.md` §1).
 
+use crate::events::stagemdl::{
+    FLAG_MARIA_RESTING_ROOM_S3, MARIA_ROOM_S3_ANIM_ID, MARIA_ROOM_S3_POS_MM, MARIA_ROOM_S3_YAW_RAD,
+    MODEL_KIND_MARIA_RESTING,
+};
 use crate::events::{stage4_eval_room_init_angela, EventFlags, STG4_CHARA_ANGELA};
 
 /// Playable-world non-combatant NPC character archetype (`SLUS_202.28` `Chacter/m3_*.c`).
@@ -265,6 +269,18 @@ pub fn evaluate_stage_room_npcs_into(
                 yaw_rad: agl.yaw_rad,
             });
         }
+    } else if stage_id == 20 && flags.get(FLAG_MARIA_RESTING_ROOM_S3) {
+        // Stage 20 (`stg_hospital_3f_f.c`, `sh2pc.exe` `0x0058ee0f`): Maria resting on bed in
+        // Brookhaven Hospital Room S3 (`0x0106`, `flag(186)`, `anim_id = 0x0d49`).
+        out.push(CampaignNpcSpawn {
+            kind: CampaignNpcKind::Maria,
+            chara_kind: MODEL_KIND_MARIA_RESTING,
+            anm_rel_path: CampaignNpcKind::Maria.anm_rel_path(),
+            anim_id: MARIA_ROOM_S3_ANIM_ID,
+            anim_clip: npc_anim_clip_for_id(CampaignNpcKind::Maria, MARIA_ROOM_S3_ANIM_ID),
+            position_mm: MARIA_ROOM_S3_POS_MM,
+            yaw_rad: MARIA_ROOM_S3_YAW_RAD,
+        });
     }
 }
 

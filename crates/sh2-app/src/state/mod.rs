@@ -122,6 +122,16 @@ pub(crate) struct AppState {
     pub async_loader: crate::async_loader::AsyncLoadCoordinator,
     pub character: Option<CharacterAsset>,
     pub maria: Option<CharacterAsset>,
+    /// Lazy-loaded live Maria companion asset (`0x0105`, `data/chr/mar/lll_mar.mdl` + `lll_mar.anm`).
+    pub companion_maria: Option<CharacterAsset>,
+    /// Lazy-loaded Stage 38 Toluca Lake rowboat asset (`0x010b`, `data/chr/boat/boat.mdl` + `boat.anm`).
+    pub campaign_boat_asset: Option<CharacterAsset>,
+    /// Latest Stage 38 rowboat render/lifecycle state emitted by `CampaignOrchestrator`.
+    pub campaign_boat_render: Option<sh2_core::campaign::CampaignBoatRenderState>,
+    /// Parked idle animation clock for `boat_anim[4]` (`450..=473`).
+    pub campaign_boat_parked_clock: f32,
+    /// Fixed 60 Hz accumulator for Stage 38 `RowboatController::tick_full`.
+    pub campaign_boat_accum_secs: f32,
     /// On-demand cache of James stage & weapon `.anm` files (`None` = attempted and missing on disk, `SH2-181`, `SH2-216`).
     pub james_anm_cache: HashMap<&'static str, Option<AnimationFile>>,
     /// On-demand cache of James's equipped external weapon `.mdl` meshes (`data/chr/wp/wp_*.mdl`, `SH2-216`).
@@ -158,12 +168,19 @@ pub(crate) struct AppState {
     )>,
     /// Per-frame campaign input latch consumed by `CampaignRoomController`.
     pub campaign_pending_input: CampaignTickInput,
+    /// Previous-frame gamepad left-stick directional bitmask (`PROG_KEY_*`) for rising-edge
+    /// detection during active interactive puzzles/elevators (`SH2-254`).
+    pub campaign_gamepad_stick_mask: u32,
     /// Cached retail `.mes` tables and active event message HUD state for Campaign mode (`SH2-157`).
     pub campaign_messages: crate::rooms::campaign_room::messages::CampaignMessageState,
     /// Lazy-loaded GPU asset cache & skeletal pose driver for live campaign NPCs (`SH2-198`).
     pub campaign_npcs: crate::rooms::campaign_room::npcs::CampaignNpcAssetCache,
     /// Lazy-loaded GPU asset cache & world-transform driver for `Model_List` stage props (`SH2-200`).
     pub campaign_stage_props: crate::rooms::campaign_room::props::CampaignStagePropCache,
+    /// Lazy-loaded GPU asset cache & per-bone driver for animated `stagemdl.c` props (`SH2-247`).
+    pub campaign_stage_models: crate::rooms::campaign_room::stage_models::CampaignStageModelCache,
+    /// Active dynamic `DrawEnvData` BG fake spotlight from `CampaignEffects` (`SH2-247`).
+    pub campaign_room_fake_spot: Option<sh2_core::lighting::DrawEnvBgSpotlight>,
     /// Lazy-loaded GPU asset cache & world-transform driver for `Item_List` 3D pickups (`SH2-220`).
     pub campaign_pickups: crate::rooms::campaign_room::pickups::CampaignPickupCache,
     pub fog_uniforms: sh2_renderer::fog::FogUniforms,

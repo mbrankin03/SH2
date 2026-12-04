@@ -215,6 +215,20 @@ impl CombatArena {
                     hit_any = true;
                     self.ai.apply_hit_to_enemy(hit_idx, atk, dir_xz);
                 }
+                // Player firearm friendly fire against companion Maria (`MariaCheckDamage` `0x002270d0`: `0.1x`).
+                if isolated_idx.is_none()
+                    && self.ai.maria.is_present
+                    && !self.ai.maria.is_dead()
+                    && self
+                        .ai
+                        .maria
+                        .hitbox()
+                        .intersects_ray(muzzle, ray_base_dir, atk.min_range, eff_max)
+                        .is_some()
+                {
+                    hit_any = true;
+                    self.ai.maria.receive_damage(atk.ap, true);
+                }
                 push_debug_segment(
                     &mut self.debug_hit_segments,
                     muzzle + ray_base_dir * atk.min_range,
@@ -245,6 +259,18 @@ impl CombatArena {
                     ) {
                         self.ai
                             .apply_hit_to_enemy(hit_idx, atk, [pellet_dir.x, pellet_dir.z]);
+                        true
+                    } else if isolated_idx.is_none()
+                        && self.ai.maria.is_present
+                        && !self.ai.maria.is_dead()
+                        && self
+                            .ai
+                            .maria
+                            .hitbox()
+                            .intersects_ray(muzzle, pellet_dir, atk.min_range, eff_max)
+                            .is_some()
+                    {
+                        self.ai.maria.receive_damage(atk.ap, true);
                         true
                     } else {
                         false

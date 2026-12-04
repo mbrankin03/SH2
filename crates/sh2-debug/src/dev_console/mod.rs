@@ -9,9 +9,13 @@ pub mod commands;
 pub mod save_pack;
 
 pub use cheats::{DevCheatsState, DEV_SPEED_MULTIPLIERS};
-pub use checkpoints::{find_checkpoint, CheckpointPreset, PLAYTEST_CHECKPOINTS};
+pub use checkpoints::{
+    find_checkpoint, CheckpointPreset, ACT_START_CHECKPOINT_IDS, PLAYTEST_CHECKPOINTS,
+};
 pub use commands::{parse_dev_command, DevCommand, COMMAND_HELP, HOTKEY_HELP};
-pub use save_pack::generate_checkpoint_save_pack;
+pub use save_pack::{
+    build_checkpoint_save_snapshot, generate_act_start_save_pack, generate_checkpoint_save_pack,
+};
 
 /// Active tab inside the Developer Console GUI (`[Tab]` or `1`/`2`/`3` when input is empty).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

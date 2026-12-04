@@ -13,6 +13,7 @@ use super::super::io::{CampaignEffects, CampaignTickInput};
 use super::super::npc_spawns::evaluate_stage_room_npcs_into;
 use super::super::room_name::room_name_for_stage_pos;
 use super::super::stage_props::evaluate_stage_model_props_for_room_into;
+use super::super::stage_runtime::tick_stage_runtime;
 use super::super::state::{CampaignPhase, ConnectStep, OverlayMenuKind};
 use super::CampaignOrchestrator;
 
@@ -51,6 +52,11 @@ impl CampaignOrchestrator {
         effects.active_room_pickups.clear();
         effects.active_npcs.clear();
         effects.active_stage_props.clear();
+        effects.map_visibility_filter = None;
+        effects.active_stage_models.clear();
+        effects.room_fake_spot = None;
+        effects.maria_connect_sync = None;
+        effects.boat_state = None;
         effects.allow_gameplay_sim = false;
 
         match &mut self.phase {
@@ -342,6 +348,55 @@ impl CampaignOrchestrator {
                     );
                 }
             }
+            // Stage 38 Toluca Lake rowboat render/lifecycle sync (`sh2pc.exe` `0x0057e5d0`/`0x0057db50`/`0x0057dc70`).
+            let boat_phase = super::super::boat_state::CampaignBoatTracker::evaluate_phase(
+                sim.scenario.current_stage,
+                &sim.scenario.flags,
+            );
+            match boat_phase {
+                super::super::boat_state::CampaignBoatPhase::Inactive => {
+                    self.boat_tracker.reset();
+                }
+                super::super::boat_state::CampaignBoatPhase::ParkedAtPier => {
+                    self.boat_tracker.rowing_initialized = false;
+                    effects.boat_state = Some(super::super::boat_state::CampaignBoatRenderState {
+                        phase: boat_phase,
+                        position_mm: super::super::boat_state::LAKE_BOAT_PIER_PARKED_POS_MM,
+                        yaw_rad: super::super::boat_state::LAKE_BOAT_PIER_PARKED_YAW_RAD,
+                        pitch_rad: 0.0,
+                        roll_rad: 0.0,
+                    });
+                }
+                super::super::boat_state::CampaignBoatPhase::Rowing => {
+                    if !self.boat_tracker.rowing_initialized {
+                        self.boat_tracker.rowing_initialized = true;
+                        let start_pos = glam::Vec3::from_array(
+                            super::super::boat_state::LAKE_BOAT_ROW_START_POS_MM,
+                        );
+                        let start_yaw = super::super::boat_state::LAKE_BOAT_ROW_START_YAW_RAD;
+                        if sim.rowboat.position == glam::Vec3::ZERO {
+                            sim.rowboat = crate::boat::RowboatController::new(start_pos, start_yaw);
+                        }
+                    }
+                    effects.boat_state = Some(super::super::boat_state::CampaignBoatRenderState {
+                        phase: boat_phase,
+                        position_mm: sim.rowboat.position.to_array(),
+                        yaw_rad: sim.rowboat.yaw,
+                        pitch_rad: sim.rowboat.pitch,
+                        roll_rad: sim.rowboat.roll,
+                    });
+                }
+                super::super::boat_state::CampaignBoatPhase::ParkedAtHotelDock => {
+                    self.boat_tracker.rowing_initialized = false;
+                    effects.boat_state = Some(super::super::boat_state::CampaignBoatRenderState {
+                        phase: boat_phase,
+                        position_mm: super::super::boat_state::LAKE_BOAT_HOTEL_PARKED_POS_MM,
+                        yaw_rad: super::super::boat_state::LAKE_BOAT_HOTEL_PARKED_YAW_RAD,
+                        pitch_rad: 0.0,
+                        roll_rad: 0.0,
+                    });
+                }
+            }
         }
 
         effects.fade_alpha = self.fade.black_alpha();
@@ -378,7 +433,7 @@ impl CampaignOrchestrator {
                 numeric_room =
                     crate::fog::room_id_from_stage_code(&sim.scenario.current_room) as u16;
             }
-            let hook_cam_override = self.stage_audio.tick_all_time(
+            let stage_all_time = self.stage_audio.tick_all_time_full(
                 sim.scenario.current_stage,
                 numeric_room,
                 sim.scenario.player_position.to_array(),
@@ -392,11 +447,33 @@ impl CampaignOrchestrator {
                 &mut self.rng,
                 effects,
             );
-            if let Some(cmd) = hook_cam_override {
+            tick_stage_runtime(
+                sim,
+                &mut self.stage_parts,
+                &mut self.stage_models,
+                sim.scenario.current_stage,
+                numeric_room,
+                dt_sec,
+                input.enable_sh2ee_world_fixes,
+                &stage_all_time.model_states,
+                &stage_all_time.collision_commands,
+                effects,
+            );
+            if let Some(cmd) = stage_all_time.camera_override {
                 let pos = sim.scenario.player_position;
                 let yaw = sim.scenario.player_yaw;
                 self.event_camera
                     .apply_stage_override(cmd, &mut sim.camera, pos, yaw);
+            }
+            if let Some(lake_cam_cmd) = self.boat_tracker.tick_hotel_pier_camera(
+                sim.scenario.current_stage,
+                sim.scenario.player_position.to_array(),
+                &sim.scenario.flags,
+            ) {
+                let pos = sim.scenario.player_position;
+                let yaw = sim.scenario.player_yaw;
+                self.event_camera
+                    .apply_stage_override(lake_cam_cmd, &mut sim.camera, pos, yaw);
             }
             // Step active scripted event camera overrides (`vcSetEventCamParamRefView` `0x0019db10`
             // / `0x0051d280`) and unconditionally lock `ModernCameraRig` (Classic, OTS, or FPS) onto

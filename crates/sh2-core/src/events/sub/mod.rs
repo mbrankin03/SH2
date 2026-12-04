@@ -25,7 +25,7 @@ pub use picture::{
     ev_sub_picture_layer, ev_sub_picture_start, CursorBounds, CursorInput, CursorTintMode,
     EvSubPictureDisplayInput, EvSubPictureState, CURSOR_DEADZONE_HIGH, CURSOR_DEADZONE_LOW,
     CURSOR_SPEED_X_PX_PER_SEC, CURSOR_SPEED_Y_PX_PER_SEC, EV_FILTER_ALPHA_SCALE,
-    EV_FILTER_RATE_PER_SEC,
+    EV_FILTER_RATE_PER_SEC, SE_ID_MAP_GET,
 };
 pub use picture_draw::{
     picture_draw, picture_load_image, PictureAlphaBlend, PictureDrawCommand, PictureDrawParams,

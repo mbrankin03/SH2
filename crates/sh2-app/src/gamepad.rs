@@ -21,6 +21,8 @@ pub struct HeldGamepadButtons {
     pub strafe_right: bool,
     /// Run / Guard button (`West`, PS2 Type 2 Square `0x8000` / `_DAT_0116db3c`).
     pub guard_held: bool,
+    /// D-pad directional held bitmask (`PROG_KEY_UP/DOWN/LEFT/RIGHT`, `SH2-254`).
+    pub dpad_held_mask: u32,
 }
 
 /// Translates a single `gilrs` [`EventType`] into held-button state and edge-triggered
@@ -83,8 +85,54 @@ pub fn apply_gilrs_button(
         (Button::Start, true) => {
             snapshot.inventory_pressed = true;
         }
-        (Button::DPadDown, true) => {
-            snapshot.quick_turn_pressed = true;
+        (Button::DPadUp, _) => {
+            let bit = sh2_core::events::PROG_KEY_UP;
+            if pressed && (held.dpad_held_mask & bit) == 0 {
+                snapshot.dpad_triggered_mask |= bit;
+            }
+            if pressed {
+                held.dpad_held_mask |= bit;
+            } else {
+                held.dpad_held_mask &= !bit;
+            }
+            snapshot.dpad_held_mask = held.dpad_held_mask;
+        }
+        (Button::DPadDown, _) => {
+            let bit = sh2_core::events::PROG_KEY_DOWN;
+            if pressed {
+                snapshot.quick_turn_pressed = true;
+                if (held.dpad_held_mask & bit) == 0 {
+                    snapshot.dpad_triggered_mask |= bit;
+                }
+                held.dpad_held_mask |= bit;
+            } else {
+                held.dpad_held_mask &= !bit;
+            }
+            snapshot.dpad_held_mask = held.dpad_held_mask;
+        }
+        (Button::DPadLeft, _) => {
+            let bit = sh2_core::events::PROG_KEY_LEFT;
+            if pressed && (held.dpad_held_mask & bit) == 0 {
+                snapshot.dpad_triggered_mask |= bit;
+            }
+            if pressed {
+                held.dpad_held_mask |= bit;
+            } else {
+                held.dpad_held_mask &= !bit;
+            }
+            snapshot.dpad_held_mask = held.dpad_held_mask;
+        }
+        (Button::DPadRight, _) => {
+            let bit = sh2_core::events::PROG_KEY_RIGHT;
+            if pressed && (held.dpad_held_mask & bit) == 0 {
+                snapshot.dpad_triggered_mask |= bit;
+            }
+            if pressed {
+                held.dpad_held_mask |= bit;
+            } else {
+                held.dpad_held_mask &= !bit;
+            }
+            snapshot.dpad_held_mask = held.dpad_held_mask;
         }
         (Button::LeftTrigger, _) => {
             held.strafe_left = pressed;
@@ -136,6 +184,7 @@ impl GilrsGamepadPoller {
             strafe_left: self.held.strafe_left,
             strafe_right: self.held.strafe_right,
             guard_held: self.held.guard_held,
+            dpad_held_mask: self.held.dpad_held_mask,
             ..Default::default()
         };
 

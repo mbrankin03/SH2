@@ -70,6 +70,15 @@ pub struct ControllerConfig {
     pub dualsense_speaker_enabled: bool,
     /// Enable voice-coil tactile feedback.
     pub dualsense_haptics_enabled: bool,
+    /// Walk/Run button semantics (`SLUS_202.28` `Chacter/m3_play.c` `PlayerCheckKeyInputDash`
+    /// `0x00106c60`, `DAT_0122b392`: `Normal` = hold Run, `Reverse` = run default / hold Walk).
+    pub walk_run_control: crate::config::WalkRunControlMode,
+    /// Search-view / camera look inversion (`SLUS_202.28` `Chacter/m3_play.c`
+    /// `PlayerSearchVIewButtonCheck` `0x00110e10`, `DAT_0122b390`).
+    pub view_control: crate::config::ViewControlMode,
+    /// Tank backward turning polarity (`SLUS_202.28` `Chacter/m3_play_3d.c` `lower_back_3d`
+    /// `0x00116c70`, `DAT_0122b391`).
+    pub retreat_turn: crate::config::RetreatTurnMode,
 }
 
 impl Default for ControllerConfig {
@@ -81,6 +90,9 @@ impl Default for ControllerConfig {
             vibration_intensity: 1.0,
             dualsense_speaker_enabled: true,
             dualsense_haptics_enabled: true,
+            walk_run_control: crate::config::WalkRunControlMode::Normal,
+            view_control: crate::config::ViewControlMode::Normal,
+            retreat_turn: crate::config::RetreatTurnMode::Normal,
         }
     }
 }
@@ -144,6 +156,10 @@ pub struct GamepadInputState {
     /// Run / Guard button currently held (`_DAT_0116db3c` `shPadPress` in
     /// `PlayerChectGuardSuccess` `0x001101d0` / `DAT_00932ca4` in `sh2pc.exe` `0x00534210`).
     pub guard_held: bool,
+    /// Effective Search View active state evaluated via `SLUS_202.28` `Chacter/m3_play.c`
+    /// `PlayerSearchVIewButtonCheck` (`0x00110e10`, `DAT_0122b390`): `Normal` = held (`L2`),
+    /// `Reverse` = active when `L2` is released (`SH2-253`).
+    pub search_view_active: bool,
     /// Active controller speaker cue.
     pub pending_speaker_cue: Option<ControllerSpeakerCue>,
     /// Active haptic feedback command.
@@ -198,6 +214,8 @@ pub struct GamepadSnapshot {
     pub guard_pressed: bool,
     /// Run / Guard button currently held (`West`, PS2 Type 2 Square `0x8000` / `_DAT_0116db3c`).
     pub guard_held: bool,
+    /// Search View button currently held (`LeftTrigger2`, PS2 Type 1/2 L2 `0x40000` / `DAT_003c8213`).
+    pub search_view_pressed: bool,
     /// D-pad directional held bitmask using [`crate::events::PROG_KEY_UP`]/`DOWN`/`LEFT`/`RIGHT` (`SH2-254`).
     pub dpad_held_mask: u32,
     /// D-pad directional rising-edge bitmask using [`crate::events::PROG_KEY_UP`]/`DOWN`/`LEFT`/`RIGHT` (`SH2-254`).
@@ -518,19 +536,48 @@ impl InputManager {
 
         self.state.r2_analog_pressure = pad_r2.max(self.host_r2_pressure);
 
+        // `SLUS_202.28` `PlayerSearchVIewButtonCheck` (`0x00110e10`, `DAT_0122b390`):
+        // `Normal` (0): Search View active while L2 (`search_view_pressed`) is held.
+        // `Reverse` (1): Search View active while L2 (`search_view_pressed`) is released (`== 0`).
+        let raw_search = self.host_gamepad_active && self.host_gamepad.search_view_pressed;
+        self.state.search_view_active = match self.config.view_control {
+            crate::config::ViewControlMode::Normal => raw_search,
+            crate::config::ViewControlMode::Reverse => !raw_search,
+        };
+
+        let run_btn = (self.host_active && self.host_run)
+            || (self.host_gamepad_active && self.host_gamepad.guard_held);
         if self.host_active {
             self.state.left_stick_x = (pad_lx + self.host_move[0]).clamp(-1.0, 1.0);
             self.state.left_stick_y = (pad_ly + self.host_move[1]).clamp(-1.0, 1.0);
             self.state.right_stick_x = (pad_rx + self.host_look[0]).clamp(-1.0, 1.0);
             self.state.right_stick_y = (pad_ry + self.host_look[1]).clamp(-1.0, 1.0);
-            self.state.is_running = !self.run_disabled && (pad_running || self.host_run);
+            // `SLUS_202.28` `PlayerCheckKeyInputDash` (`0x00106c60`, `DAT_0122b392`):
+            // `Normal` = run while Run/Square held; `Reverse` = XOR 1 (auto-run, hold Run to walk);
+            // `Analog` (`sh2pc.exe` `0x01dbc002 == 2`) = stick magnitude >= `run_threshold` or keyboard Run.
+            let effective_run = match self.config.walk_run_control {
+                crate::config::WalkRunControlMode::Normal => run_btn,
+                crate::config::WalkRunControlMode::Reverse => !run_btn,
+                crate::config::WalkRunControlMode::Analog => {
+                    let mag = (self.state.left_stick_x * self.state.left_stick_x
+                        + self.state.left_stick_y * self.state.left_stick_y)
+                        .sqrt();
+                    mag >= self.config.run_threshold || self.host_run
+                }
+            };
+            self.state.is_running = !self.run_disabled && effective_run;
             self.state.ready_weapon_pressed = self.gamepad_ready || self.host_ready;
         } else if has_gamepad_axes {
             self.state.left_stick_x = pad_lx;
             self.state.left_stick_y = pad_ly;
             self.state.right_stick_x = pad_rx;
             self.state.right_stick_y = pad_ry;
-            self.state.is_running = !self.run_disabled && pad_running;
+            let effective_run = match self.config.walk_run_control {
+                crate::config::WalkRunControlMode::Normal => run_btn,
+                crate::config::WalkRunControlMode::Reverse => !run_btn,
+                crate::config::WalkRunControlMode::Analog => pad_running,
+            };
+            self.state.is_running = !self.run_disabled && effective_run;
         } else if self.run_disabled {
             self.state.is_running = false;
         }

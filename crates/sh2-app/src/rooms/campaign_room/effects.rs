@@ -21,19 +21,19 @@ impl CampaignRoomController {
             let min_dur = state
                 .menu_ctrl
                 .options_menu
-                .draft_config
+                .original_config
                 .debug
                 .min_loading_screen_seconds as f32;
             let require_press = state
                 .menu_ctrl
                 .options_menu
-                .draft_config
+                .original_config
                 .debug
                 .require_press_to_continue;
             if !state
                 .menu_ctrl
                 .options_menu
-                .draft_config
+                .original_config
                 .debug
                 .instant_room_transitions
             {
@@ -44,7 +44,7 @@ impl CampaignRoomController {
         let prefer_sh2ee = state
             .menu_ctrl
             .options_menu
-            .draft_config
+            .original_config
             .video
             .texture_quality
             != sh2_core::config::WorldTextureQuality::OriginalPs2;
@@ -133,9 +133,11 @@ impl CampaignRoomController {
 
         let stage_id = state.sim_core.scenario.current_stage;
         let prog_running = state.sim_core.scenario.prog_runner.is_running();
-        state.campaign_messages.apply_effects(
+        let language = state.menu_ctrl.committed_config().game.language;
+        state.campaign_messages.apply_effects_with_language(
             stage_id,
             prefer_sh2ee,
+            language,
             effects.stage_message,
             effects.common_message,
             effects.clear_message,

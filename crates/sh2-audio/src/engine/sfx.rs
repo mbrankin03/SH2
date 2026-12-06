@@ -219,6 +219,7 @@ impl AudioEngine {
         stereo_pan: f32,
         looping: bool,
     ) -> Result<StaticSoundHandle, AudioError> {
+        let pan_01 = self.effective_pan_01(stereo_pan);
         let manager = self
             .manager
             .as_mut()
@@ -231,7 +232,6 @@ impl AudioEngine {
         self.output_ringbuffer
             .push_frames(&prepared.frames[..prepared.frames.len().min(512)]);
 
-        let pan_01 = ((stereo_pan.clamp(-1.0, 1.0) + 1.0) * 0.5) as f64;
         let mut settings = StaticSoundSettings::new()
             .output_destination(sfx_track)
             .volume(Volume::Amplitude(
@@ -282,7 +282,7 @@ impl AudioEngine {
             ..Default::default()
         };
         let target_vol = (volume.max(0.0) * self.sfx_volume * self.master_volume) as f64;
-        let pan_01 = ((stereo_pan.clamp(-1.0, 1.0) + 1.0) * 0.5) as f64;
+        let pan_01 = self.effective_pan_01(stereo_pan);
         handle.set_volume(Volume::Amplitude(target_vol), tween);
         handle.set_panning(pan_01, tween);
     }

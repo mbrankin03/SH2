@@ -38,7 +38,7 @@ pub(crate) fn ensure_campaign_boat_assets_loaded(state: &mut AppState) -> bool {
 
 /// Builds a [`RowboatInput`] from host keyboard + cached `gilrs` gamepad snapshot + Options config.
 fn build_rowboat_input(state: &AppState) -> RowboatInput {
-    let ctrl_cfg = &state.menu_ctrl.options_menu.draft_config.controls;
+    let ctrl_cfg = &state.menu_ctrl.options_menu.original_config.controls;
     let control_mode = if ctrl_cfg.tank_controls {
         RowboatControlMode::DualStick3D
     } else {
@@ -110,7 +110,7 @@ pub(crate) fn step_campaign_boat(state: &mut AppState, dt: Duration, is_in_game:
     let enable_sh2ee_anim_fix = state
         .menu_ctrl
         .options_menu
-        .draft_config
+        .original_config
         .game
         .enable_sh2ee_world_fixes;
 

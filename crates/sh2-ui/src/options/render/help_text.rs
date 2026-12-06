@@ -24,9 +24,11 @@ pub(crate) fn option_help_text(tab: OptionsTab, name: &str) -> &'static str {
         (OptionsTab::Video, "Title Screen Style") => {
             "Switch between SH2:EE title logo and original SILENT HILL 2 splash screen"
         }
-        (OptionsTab::Video, "Resolution") => "Internal rendering resolution for 3D world",
+        (OptionsTab::Video, "Resolution") => {
+            "Internal rendering resolution for 3D world [Applies on Save]"
+        }
         (OptionsTab::Video, "Display Mode") => {
-            "Display window mode (Windowed, Borderless, Fullscreen)"
+            "Display window mode (Windowed, Borderless, Fullscreen) [Applies on Save]"
         }
         (OptionsTab::Video, "V-Sync") => "Synchronize frame rate with display refresh rate",
         (OptionsTab::Video, "Frame Rate Cap") => "Maximum frame rate limit for game simulation",
@@ -40,7 +42,7 @@ pub(crate) fn option_help_text(tab: OptionsTab, name: &str) -> &'static str {
             "Cinematic camera focal blur and distance depth of field"
         }
         (OptionsTab::Video, "World & Character Textures") => {
-            "4-tier world (.map) & character (.mdl) textures (4K Neural PBR / 4K Sobel / SH2:EE / PS2)"
+            "4-tier world & character textures (4K Neural / 4K Sobel / SH2:EE / PS2) [Applies on Save]"
         }
         (OptionsTab::Video, "FMV Cutscene Viewer") => {
             "Launch the interactive 1080p60 cutscene theater"

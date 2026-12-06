@@ -105,7 +105,7 @@ pub(super) fn tick_and_render_combat_arena_3d(
     let grain_intensity = (state
         .menu_ctrl
         .options_menu
-        .draft_config
+        .original_config
         .video
         .grain_intensity as f32)
         / 100.0;

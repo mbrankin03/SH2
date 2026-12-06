@@ -57,6 +57,9 @@ pub struct LocomotionInput {
     /// `0x00107aa0`: `fall_velocity += 9.8 * dt * dt`). Integrated into `delta_position.y` as
     /// `fall_velocity * 500.0` (`PlayerUpdatePosition3D` `0x0011c340`, `m3_play_3d.c:3038,3044`).
     pub fall_velocity: f32,
+    /// When `true`, reverses horizontal tank turning while walking backward (`SLUS_202.28`
+    /// `Chacter/m3_play_3d.c` `lower_back_3d` `0x00116c70`, `DAT_0122b391` Retreat Turn = Reverse).
+    pub retreat_turn_reverse: bool,
 }
 
 impl Default for LocomotionInput {
@@ -85,6 +88,7 @@ impl Default for LocomotionInput {
             trigger_fall: false,
             lower_anim_finished: false,
             fall_velocity: 0.0,
+            retreat_turn_reverse: false,
         }
     }
 }

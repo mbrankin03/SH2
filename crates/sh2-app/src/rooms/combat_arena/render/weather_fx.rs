@@ -83,7 +83,7 @@ fn update_rain(
     let enable_enhanced_rain = state
         .menu_ctrl
         .options_menu
-        .draft_config
+        .original_config
         .video
         .enable_enhanced_rain;
     let cam_forward = Vec3::new(-view_mat.x_axis.z, 0.0, -view_mat.z_axis.z).normalize_or_zero();
@@ -210,7 +210,12 @@ fn update_flashlight_lens_flare(
     flashlight_on: bool,
     in_drama_demo: bool,
 ) {
-    let lens_flare_enabled = state.menu_ctrl.options_menu.draft_config.video.lens_flare;
+    let lens_flare_enabled = state
+        .menu_ctrl
+        .options_menu
+        .original_config
+        .video
+        .lens_flare;
     // `shLensFlareCameraIsSmooth` (`0x00187070` line 42): `(_demo_status & 1) == 0`
     let camera_is_smooth = !in_drama_demo;
     let spot = state.dust_spotlight;

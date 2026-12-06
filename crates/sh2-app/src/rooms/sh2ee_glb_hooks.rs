@@ -36,7 +36,7 @@ pub(crate) fn preload_room_glb_models(
     let enable_fixes = state
         .menu_ctrl
         .options_menu
-        .draft_config
+        .original_config
         .game
         .enable_sh2ee_world_fixes;
     if !enable_fixes {
@@ -69,7 +69,7 @@ pub(crate) fn render_room_glb_replacements(state: &mut AppState, dt_sec: f32) {
     let enable_fixes = state
         .menu_ctrl
         .options_menu
-        .draft_config
+        .original_config
         .game
         .enable_sh2ee_world_fixes;
     if !enable_fixes {

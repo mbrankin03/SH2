@@ -94,6 +94,7 @@ pub struct AudioEngine {
     pub(super) current_preset: EnvironmentalPreset,
     pub(super) current_acoustics: RoomAcousticsProfile,
     pub(super) spatial_audio_mode: SpatialAudioMode,
+    pub(super) speaker_config: sh2_core::config::SpeakerConfiguration,
     pub(super) binaural_hrtf_flag: Arc<AtomicBool>,
     pub(super) acoustic_occlusion_enabled: bool,
     pub(super) occlusion_enabled_flag: Arc<AtomicBool>,
@@ -223,6 +224,7 @@ impl AudioEngine {
             current_preset: EnvironmentalPreset::Off,
             current_acoustics: RoomAcousticsProfile::from_preset(EnvironmentalPreset::Off),
             spatial_audio_mode: SpatialAudioMode::ClassicPs2Stereo,
+            speaker_config: sh2_core::config::SpeakerConfiguration::Stereo,
             binaural_hrtf_flag: Arc::new(AtomicBool::new(false)),
             acoustic_occlusion_enabled: false,
             occlusion_enabled_flag: Arc::new(AtomicBool::new(false)),
@@ -337,8 +339,35 @@ impl AudioEngine {
     /// atomically switching all currently playing 3D SFX voices without heap allocation (`SH2-84`).
     pub fn set_spatial_audio_mode(&mut self, mode: SpatialAudioMode) {
         self.spatial_audio_mode = mode;
-        self.binaural_hrtf_flag
-            .store(mode.is_binaural_hrtf(), Ordering::Relaxed);
+        let allow_hrtf = mode.is_binaural_hrtf() && !self.speaker_config.is_monaural();
+        self.binaural_hrtf_flag.store(allow_hrtf, Ordering::Relaxed);
+    }
+
+    /// Sets the active speaker output configuration (`SLUS_202.28` `SetGameEnvironment` `0x00247f40`,
+    /// `Sd3dSteMono` `0x00191850`, `SH2-253`). When `Monaural`, collapses stereo panning to center
+    /// (`0.5`) and disables Binaural HRTF processing.
+    pub fn set_speaker_config(&mut self, config: sh2_core::config::SpeakerConfiguration) {
+        self.speaker_config = config;
+        let allow_hrtf = self.spatial_audio_mode.is_binaural_hrtf() && !config.is_monaural();
+        self.binaural_hrtf_flag.store(allow_hrtf, Ordering::Relaxed);
+    }
+
+    /// Returns the active [`sh2_core::config::SpeakerConfiguration`].
+    #[must_use]
+    pub fn speaker_config(&self) -> sh2_core::config::SpeakerConfiguration {
+        self.speaker_config
+    }
+
+    /// Converts signed PS2 stereo pan (`-1.0..=1.0`) to Kira panning (`0.0..=1.0`), collapsing to
+    /// center (`0.5`) when `speaker_config == Monaural` (`SLUS_202.28` `Sd3dPlay` `0x00191ac0`,
+    /// `sd_3d_move` `0x00191cc0`: `_se_stemono == 0` forces pan to `0`).
+    #[must_use]
+    pub fn effective_pan_01(&self, stereo_pan: f32) -> f64 {
+        if self.speaker_config.is_monaural() {
+            0.5
+        } else {
+            ((stereo_pan.clamp(-1.0, 1.0) + 1.0) * 0.5) as f64
+        }
     }
 
     /// Returns the active 3D SFX [`SpatialAudioMode`] (`SH2-84`).

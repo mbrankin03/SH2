@@ -257,7 +257,7 @@ fn render_camera_and_player_telemetry(
     let tex_quality = state
         .menu_ctrl
         .options_menu
-        .draft_config
+        .original_config
         .video
         .texture_quality;
     let tex_color = match tex_quality {

@@ -99,7 +99,7 @@ pub(crate) fn sync_player_pose_and_visibility(state: &mut AppState) {
     let enable_cutscene_unequip = state
         .menu_ctrl
         .options_menu
-        .draft_config
+        .original_config
         .game
         .enable_cutscene_unequip;
     let right_hand_pose = sh2_core::effective_right_hand_pose(
@@ -189,7 +189,7 @@ pub(crate) fn update_camera_uniforms(
     let enable_sh2ee_world_fixes = state
         .menu_ctrl
         .options_menu
-        .draft_config
+        .original_config
         .game
         .enable_sh2ee_world_fixes;
     let far_clip = sh2_core::lighting::resolve_room_far_clip_mm(

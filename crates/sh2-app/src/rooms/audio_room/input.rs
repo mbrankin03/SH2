@@ -263,7 +263,7 @@ impl AudioDebugRoomController {
                 state
                     .menu_ctrl
                     .options_menu
-                    .draft_config
+                    .original_config
                     .audio
                     .enable_restored_cut_audio = next_val;
                 state.fmv_viewer.enable_restored_cut_audio = next_val;

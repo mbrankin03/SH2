@@ -116,10 +116,15 @@ impl AudioEngine {
         };
         for (idx, slot) in self.active_radio_tracks.iter_mut().enumerate() {
             if let Some(ref mut handle) = slot {
-                let (gain, pan_01) =
+                let (gain, raw_pan_01) =
                     radio_driver_to_volume_pan(driver_volumes[idx], driver_pans[idx]);
+                let pan_01 = if self.speaker_config.is_monaural() {
+                    0.5
+                } else {
+                    raw_pan_01 as f64
+                };
                 handle.set_volume(Volume::Amplitude(gain as f64), tween);
-                handle.set_panning(pan_01 as f64, tween);
+                handle.set_panning(pan_01, tween);
             }
         }
     }

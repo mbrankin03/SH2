@@ -411,6 +411,10 @@ mod tests {
 
         assert_eq!(
             cfg.audio.speaker_config.next(),
+            SpeakerConfiguration::Monaural
+        );
+        assert_eq!(
+            SpeakerConfiguration::Monaural.next(),
             SpeakerConfiguration::Headphones
         );
         assert_eq!(cfg.controls.glyph_style.next(), ButtonGlyphStyle::Xbox);

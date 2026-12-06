@@ -3,11 +3,13 @@
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
-/// Speaker output configuration.
+/// Speaker output configuration (`SLUS_202.28` `MC/savedata.c` `SetGameEnvironment` `0x00247f40`,
+/// `sd_call.c` `Sd3dSteMono` `0x00191850`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum SpeakerConfiguration {
     #[default]
     Stereo,
+    Monaural,
     Headphones,
     Surround51,
 }
@@ -17,15 +19,23 @@ impl SpeakerConfiguration {
     pub fn label(&self) -> &'static str {
         match self {
             Self::Stereo => "Stereo 2.0",
+            Self::Monaural => "Monaural (Mono)",
             Self::Headphones => "Headphones (Binaural)",
             Self::Surround51 => "Surround 5.1",
         }
     }
 
+    /// Returns `true` when Monaural downmix mode is active (`Sd3dSteMono(0)` `0x00191850`).
+    #[inline]
+    pub const fn is_monaural(self) -> bool {
+        matches!(self, Self::Monaural)
+    }
+
     /// Next output config.
     pub fn next(&self) -> Self {
         match self {
-            Self::Stereo => Self::Headphones,
+            Self::Stereo => Self::Monaural,
+            Self::Monaural => Self::Headphones,
             Self::Headphones => Self::Surround51,
             Self::Surround51 => Self::Stereo,
         }
@@ -35,7 +45,8 @@ impl SpeakerConfiguration {
     pub fn prev(&self) -> Self {
         match self {
             Self::Stereo => Self::Surround51,
-            Self::Headphones => Self::Stereo,
+            Self::Monaural => Self::Stereo,
+            Self::Headphones => Self::Monaural,
             Self::Surround51 => Self::Headphones,
         }
     }

@@ -4,7 +4,113 @@
 //! [`sh2_core::GamepadSnapshot`] values consumed by `sh2-core`.
 
 use gilrs::{Axis, Button, Event, EventType, GamepadId, Gilrs};
+use sh2_core::config::Ps2ControllerBindings;
 use sh2_core::GamepadSnapshot;
+
+/// Maps a hardware `gilrs::Button` to its 1:1 PS2 DualShock 2 normalized pad bitmask
+/// (`SLUS_202.28` `Multi_thr/pad/keydata.c` `shSysKeyNormalize` `0x001be820`,
+/// `SH2_common/pad.c` `shPadSet` `0x001c5450`, and `Item/otn_option.c` `key_type1/2/3` `0x00213610..0x00213750`).
+#[must_use]
+pub const fn gilrs_button_to_ps2_bit(button: Button) -> u32 {
+    match button {
+        Button::LeftThumb => 0x0001,      // L3
+        Button::RightThumb => 0x0002,     // R3
+        Button::Start => 0x0004,          // Start
+        Button::Select => 0x0008,         // Select
+        Button::North => 0x1000,          // Triangle
+        Button::East => 0x2000,           // Circle
+        Button::South => 0x4000,          // Cross
+        Button::West => 0x8000,           // Square
+        Button::LeftTrigger => 0x10000,   // L1
+        Button::RightTrigger => 0x20000,  // R1
+        Button::LeftTrigger2 => 0x40000,  // L2
+        Button::RightTrigger2 => 0x80000, // R2
+        _ => 0,
+    }
+}
+
+/// Applies a pressed or released `gilrs` [`Button`] using the user's configured
+/// [`Ps2ControllerBindings`] (`SLUS_202.28` `config_main` `0x00213a50`, `SH2-253`).
+pub fn apply_gilrs_button_with_bindings(
+    held: &mut HeldGamepadButtons,
+    snapshot: &mut GamepadSnapshot,
+    button: Button,
+    pressed: bool,
+    bindings: &Ps2ControllerBindings,
+) {
+    // D-pad directions always map directly (non-remappable on PS2).
+    if matches!(
+        button,
+        Button::DPadUp | Button::DPadDown | Button::DPadLeft | Button::DPadRight
+    ) {
+        apply_gilrs_button(held, snapshot, button, pressed);
+        return;
+    }
+
+    let bit = gilrs_button_to_ps2_bit(button);
+    if bit == 0 {
+        return;
+    }
+
+    let acts = &bindings.actions;
+    // [0=Enter, 1=Cancel, 2=Skip, 3=StepRight, 4=StepLeft, 5=Action, 6=RunGuard, 7=Light, 8=Item, 9=SearchView, 10=Aim, 11=Map, 12=Pause]
+    if ((acts[5] | acts[0]) & bit) != 0 {
+        if pressed && !held.action_pressed {
+            snapshot.action_triggered = true;
+        }
+        held.action_pressed = pressed;
+        snapshot.action_pressed = pressed;
+    }
+    if (acts[1] & bit) != 0 {
+        if pressed && !held.cancel_pressed {
+            snapshot.cancel_triggered = true;
+        }
+        held.cancel_pressed = pressed;
+        snapshot.cancel_pressed = pressed;
+    }
+    if (acts[6] & bit) != 0 {
+        if pressed && !held.guard_held {
+            snapshot.guard_pressed = true;
+        }
+        held.guard_held = pressed;
+        snapshot.guard_held = pressed;
+    }
+    if (acts[9] & bit) != 0 {
+        held.search_view_pressed = pressed;
+        snapshot.search_view_pressed = pressed;
+    }
+    if (acts[10] & bit) != 0 {
+        held.ready_weapon_pressed = pressed;
+        snapshot.ready_weapon_pressed = pressed;
+    }
+    if (acts[3] & bit) != 0 {
+        held.strafe_right = pressed;
+        snapshot.strafe_right = pressed;
+    }
+    if (acts[4] & bit) != 0 {
+        held.strafe_left = pressed;
+        snapshot.strafe_left = pressed;
+    }
+    if pressed {
+        if (acts[7] & bit) != 0 {
+            snapshot.light_toggle_pressed = true;
+        }
+        if (acts[11] & bit) != 0 {
+            snapshot.map_pressed = true;
+        }
+        if (acts[8] & bit) != 0 {
+            snapshot.inventory_pressed = true;
+        }
+        // Native modern camera shortcuts on R3 (0x0002) / L3 (0x0001) when unbound by PS2 actions.
+        let claimed_mask = acts.iter().fold(0u32, |acc, &m| acc | m);
+        if button == Button::RightThumb && (claimed_mask & 0x0002) == 0 {
+            snapshot.camera_mode_cycle_pressed = true;
+        }
+        if button == Button::LeftThumb && (claimed_mask & 0x0001) == 0 {
+            snapshot.shoulder_swap_pressed = true;
+        }
+    }
+}
 
 /// Tracked held-button state across `gilrs` event polls.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -21,6 +127,8 @@ pub struct HeldGamepadButtons {
     pub strafe_right: bool,
     /// Run / Guard button (`West`, PS2 Type 2 Square `0x8000` / `_DAT_0116db3c`).
     pub guard_held: bool,
+    /// Search View button (`LeftTrigger2`, PS2 Type 1/2 L2 `0x40000` / `DAT_003c8213`).
+    pub search_view_pressed: bool,
     /// D-pad directional held bitmask (`PROG_KEY_UP/DOWN/LEFT/RIGHT`, `SH2-254`).
     pub dpad_held_mask: u32,
 }
@@ -157,6 +265,7 @@ pub struct GilrsGamepadPoller {
     gilrs: Option<Gilrs>,
     active_gamepad: Option<GamepadId>,
     held: HeldGamepadButtons,
+    bindings: Ps2ControllerBindings,
 }
 
 impl Default for GilrsGamepadPoller {
@@ -172,7 +281,19 @@ impl GilrsGamepadPoller {
             gilrs: Gilrs::new().ok(),
             active_gamepad: None,
             held: HeldGamepadButtons::default(),
+            bindings: Ps2ControllerBindings::default(),
         }
+    }
+
+    /// Updates the active PS2 controller preset & custom button bindings (`SH2-253`).
+    pub fn set_bindings(&mut self, bindings: Ps2ControllerBindings) {
+        self.bindings = bindings;
+    }
+
+    /// Returns the active [`Ps2ControllerBindings`].
+    #[must_use]
+    pub fn bindings(&self) -> &Ps2ControllerBindings {
+        &self.bindings
     }
 
     /// Drains pending `gilrs` events and samples the active gamepad's raw analog axes.
@@ -184,6 +305,7 @@ impl GilrsGamepadPoller {
             strafe_left: self.held.strafe_left,
             strafe_right: self.held.strafe_right,
             guard_held: self.held.guard_held,
+            search_view_pressed: self.held.search_view_pressed,
             dpad_held_mask: self.held.dpad_held_mask,
             ..Default::default()
         };
@@ -191,7 +313,27 @@ impl GilrsGamepadPoller {
         if let Some(ref mut gilrs) = self.gilrs {
             while let Some(Event { id, event, .. }) = gilrs.next_event() {
                 self.active_gamepad = Some(id);
-                apply_gilrs_event(&mut self.held, &mut snapshot, &event);
+                match event {
+                    EventType::ButtonPressed(button, _) => {
+                        apply_gilrs_button_with_bindings(
+                            &mut self.held,
+                            &mut snapshot,
+                            button,
+                            true,
+                            &self.bindings,
+                        );
+                    }
+                    EventType::ButtonReleased(button, _) => {
+                        apply_gilrs_button_with_bindings(
+                            &mut self.held,
+                            &mut snapshot,
+                            button,
+                            false,
+                            &self.bindings,
+                        );
+                    }
+                    _ => {}
+                }
             }
 
             if let Some(id) = self.active_gamepad {

@@ -231,6 +231,9 @@ impl ApplicationHandler for SilentHillApp {
                         &state.render_ctx.device,
                         &state.render_ctx.ldr_output_view,
                     );
+                    let aspect = new_size.width as f32 / new_size.height as f32;
+                    let controls_cfg = state.menu_ctrl.committed_config().controls.clone();
+                    state.sim_core.set_viewport_aspect(aspect, &controls_cfg);
                 }
             }
             WindowEvent::RedrawRequested => {

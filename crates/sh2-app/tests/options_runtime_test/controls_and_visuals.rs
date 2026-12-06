@@ -157,12 +157,15 @@ fn test_sh2_84_binaural_hrtf_options_toggle_and_persistence() {
         controller.options_menu.item_display(6).unwrap().1,
         "Binaural HRTF (3D Headphones)"
     );
+    assert!(
+        controller.config_applied_pending.is_none(),
+        "Audio tab live preview must NOT trigger full engine config apply (SH2-253)"
+    );
     assert_eq!(
         controller
-            .config_applied_pending
+            .audio_preview_pending
             .as_ref()
             .unwrap()
-            .audio
             .spatial_audio_mode,
         SpatialAudioMode::BinauralHrtf
     );
@@ -192,11 +195,14 @@ fn test_sh2_84_binaural_hrtf_options_toggle_and_persistence() {
         "ON (.cld Raycast)"
     );
     assert!(
+        controller.config_applied_pending.is_none(),
+        "Audio tab live preview must NOT trigger full engine config apply (SH2-253)"
+    );
+    assert!(
         controller
-            .config_applied_pending
+            .audio_preview_pending
             .as_ref()
             .unwrap()
-            .audio
             .enable_acoustic_occlusion
     );
 

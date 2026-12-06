@@ -33,7 +33,7 @@ impl AppState {
         let strict_vanilla = self
             .menu_ctrl
             .options_menu
-            .draft_config
+            .original_config
             .detect_enhanced_preset()
             == sh2_core::config::EnhancedPreset::Ps2Authentic;
         let desired_path =

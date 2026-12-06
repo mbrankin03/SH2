@@ -282,15 +282,32 @@ impl InventoryManager {
         self.counts[item_id as usize] = (cur + delta).clamp(0, MAX_ITEM_STACK as i32) as u16;
     }
 
-    /// Computes the pickup quantity for `item_id` (`0x49e310`), applying the `Bullet Adjust`
-    /// multiplier (`1..=3`) to ammunition items (`5, 7, 9, 11`).
+    /// Sets the `Bullet Adjust` ammo pickup multiplier (`SLUS_202.28` `Event/item.c` `ItemGet`
+    /// `0x001ad8d0`, `DAT_0122b395` / `sh2pc.exe` `0x49e310`, `SH2-253`).
+    ///
+    /// Encoding: `0` = `0.5x` (`BulletMultiplier::Half`), `1..=3` = `1x..=3x`.
+    pub fn set_bullet_multiplier(&mut self, mult: crate::config::BulletMultiplier) {
+        self.bullet_adjust = match mult {
+            crate::config::BulletMultiplier::Half => 0,
+            crate::config::BulletMultiplier::One => 1,
+            crate::config::BulletMultiplier::Two => 2,
+            crate::config::BulletMultiplier::Three => 3,
+        };
+    }
+
+    /// Computes the pickup quantity for `item_id` (`SLUS_202.28` `ItemGet` `0x001ad8d0` / `0x49e310`),
+    /// applying the `Bullet Adjust` multiplier (`0.5x` / `1x..=3x`) to ammunition items (`5, 7, 9, 11`).
     pub fn pickup_amount_for(&self, item_id: u8) -> u16 {
         let Some(meta) = item_metadata(item_id) else {
             return 1;
         };
         if meta.is_ammo() {
-            meta.base_pickup_amount
-                .saturating_mul(self.bullet_adjust as u16)
+            if self.bullet_adjust == 0 {
+                (meta.base_pickup_amount / 2).max(1)
+            } else {
+                meta.base_pickup_amount
+                    .saturating_mul(self.bullet_adjust as u16)
+            }
         } else {
             meta.base_pickup_amount
         }

@@ -8,6 +8,9 @@ impl OptionsMenu {
     /// Updates `selected_index` when hovering over visible rows in `512×448` options space (`[0..512] × [0..448]`).
     /// Returns `true` if `selected_index` changed.
     pub fn handle_mouse_move(&mut self, ps2_x: f32, ps2_y: f32) -> bool {
+        if self.sub_screen == OptionsSubScreen::UnsavedChangesPrompt {
+            return self.handle_unsaved_prompt_mouse_move(ps2_x, ps2_y);
+        }
         if self.sub_screen != OptionsSubScreen::None || !(28.0..=484.0).contains(&ps2_x) {
             return false;
         }
@@ -257,6 +260,7 @@ impl OptionsMenu {
                     Some(OptionsSoundCue::None)
                 }
             }
+            OptionsSubScreen::UnsavedChangesPrompt => None,
         }
     }
 
@@ -289,6 +293,9 @@ impl OptionsMenu {
                     self.config_row = (self.config_row + 1) % 14;
                 }
                 return OptionsSoundCue::CursorMove;
+            }
+            OptionsSubScreen::UnsavedChangesPrompt => {
+                return self.navigate_unsaved_prompt(delta);
             }
             OptionsSubScreen::None => {}
         }
@@ -366,6 +373,9 @@ impl OptionsMenu {
                     }
                     Some(OptionsSoundCue::None)
                 }
+            }
+            OptionsSubScreen::UnsavedChangesPrompt => {
+                Some(self.navigate_unsaved_prompt(if forward { 1 } else { -1 }))
             }
         }
     }

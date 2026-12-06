@@ -179,7 +179,7 @@ pub(crate) fn toggle_playtest_overlay(state: &mut AppState) {
     state
         .menu_ctrl
         .options_menu
-        .draft_config
+        .original_config
         .debug
         .show_playtest_overlay = enabled;
     state

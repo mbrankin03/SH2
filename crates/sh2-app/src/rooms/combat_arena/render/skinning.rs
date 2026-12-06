@@ -175,13 +175,13 @@ pub(super) fn evaluate_player_skinning(
             let secondary_physics_enabled = state
                 .menu_ctrl
                 .options_menu
-                .draft_config
+                .original_config
                 .game
                 .enable_secondary_physics;
             let foot_ik_enabled = state
                 .menu_ctrl
                 .options_menu
-                .draft_config
+                .original_config
                 .game
                 .enable_foot_ik;
             if !is_paused && ticks_processed > 0 {
@@ -197,7 +197,7 @@ pub(super) fn evaluate_player_skinning(
                 let enable_sh2ee_world_fixes = state
                     .menu_ctrl
                     .options_menu
-                    .draft_config
+                    .original_config
                     .game
                     .enable_sh2ee_world_fixes;
                 state.look_candidates_scratch.clear();

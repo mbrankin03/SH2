@@ -97,7 +97,7 @@ pub(crate) fn redraw_frame(state: &mut AppState) {
     let grain_pct = state
         .menu_ctrl
         .options_menu
-        .draft_config
+        .original_config
         .video
         .grain_intensity;
     let grain_intensity = if is_viewer || is_grapple_room || is_loading_test {
@@ -111,7 +111,7 @@ pub(crate) fn redraw_frame(state: &mut AppState) {
     let shadow_quality = state
         .menu_ctrl
         .options_menu
-        .draft_config
+        .original_config
         .video
         .shadow_quality;
     state.render_ctx.set_soft_shadow_blur_enabled(

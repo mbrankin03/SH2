@@ -35,13 +35,13 @@ pub(super) fn tick_and_render_3d(
     let streaming_mode = state
         .menu_ctrl
         .options_menu
-        .draft_config
+        .original_config
         .video
         .outdoor_streaming_mode;
     let delayed_fade_in = state
         .menu_ctrl
         .options_menu
-        .draft_config
+        .original_config
         .game
         .enable_delayed_fade_in;
 
@@ -91,14 +91,14 @@ pub(super) fn tick_and_render_3d(
     tick_input.prefer_sh2ee = state
         .menu_ctrl
         .options_menu
-        .draft_config
+        .original_config
         .video
         .texture_quality
         != sh2_core::config::WorldTextureQuality::OriginalPs2;
     tick_input.enable_sh2ee_world_fixes = state
         .menu_ctrl
         .options_menu
-        .draft_config
+        .original_config
         .game
         .enable_sh2ee_world_fixes;
     let in_drama_demo = matches!(

@@ -168,7 +168,7 @@ pub(super) fn render_hud(
     let tex_quality = state
         .menu_ctrl
         .options_menu
-        .draft_config
+        .original_config
         .video
         .texture_quality;
     state.menu_rasterizer.draw_text(

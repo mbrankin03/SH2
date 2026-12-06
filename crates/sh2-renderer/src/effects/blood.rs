@@ -11,7 +11,7 @@ pub const MAX_GPU_BLOOD_QUADS: usize = 512;
 /// `FUN_00458b80` (`0x00458b80`) visibility multiplier (`1.0 - fog_raw * density`) applied by
 /// `Effect2/hh_class_blood_*.c` `Object_Draw` (`0x00253eb0`, `0x00254ea0`, `0x00255c20`).
 ///
-/// Mirrors [`BloodEffectPipeline::WGSL_SHADER`] for deterministic CPU unit testing (`SH2-243`).
+/// Mirrors `BloodEffectPipeline::WGSL_SHADER` for deterministic CPU unit testing (`SH2-243`).
 #[must_use]
 pub fn blood_depth_fog_visibility(
     z_mm: f32,

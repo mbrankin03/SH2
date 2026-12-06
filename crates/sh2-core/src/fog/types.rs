@@ -124,6 +124,9 @@ pub struct RoomFogContext {
     pub flashlight_on: bool,
     /// Whether ultrawide / Observation Deck extended particle range is enabled (`ObservationDeckFogFix.cpp`).
     pub extended_observation_deck_range: bool,
+    /// Whether the world is in Nighttime state (`flag(251)`, `(_DAT_0112644c >> 0x1b) & 1`,
+    /// `SLUS_202.28` `Set_DrawEnvData` `0x00251060` / `Spack_All_Draw` `0x001a0630`).
+    pub is_night_time_of_day: bool,
 }
 
 impl Default for RoomFogContext {
@@ -134,6 +137,7 @@ impl Default for RoomFogContext {
             camera_pos_y_mm: 0.0,
             flashlight_on: false,
             extended_observation_deck_range: true,
+            is_night_time_of_day: false,
         }
     }
 }

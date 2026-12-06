@@ -463,3 +463,37 @@ fn sh2_238_evaluate_stage_fog_gives_pitch_black_indoor_darkness_game_wide() {
         );
     }
 }
+
+#[test]
+fn sh2_238_nighttime_town_disables_outdoor_fog_and_uses_black_darkness() {
+    for town_room in ["cb54", "cc01"] {
+        let day_eval = evaluate_stage_fog_with_fixes(
+            town_room,
+            &RoomFogContext {
+                room_id: room_id_from_stage_code(town_room),
+                is_night_time_of_day: false,
+                ..Default::default()
+            },
+            true,
+        );
+        assert!(day_eval.outdoor_layers_enabled);
+        assert!(day_eval.particle_count > 0);
+        assert!(day_eval.fog_color[0] > 0.2);
+
+        let night_eval = evaluate_stage_fog_with_fixes(
+            town_room,
+            &RoomFogContext {
+                room_id: room_id_from_stage_code(town_room),
+                is_night_time_of_day: true,
+                ..Default::default()
+            },
+            true,
+        );
+        assert!(
+            !night_eval.outdoor_layers_enabled,
+            "Nighttime {town_room} (flag 251) must disable outdoor fog layers per Spack_All_Draw"
+        );
+        assert_eq!(night_eval.particle_count, 0);
+        assert_eq!(night_eval.fog_color, [0.0, 0.0, 0.0, 1.0]);
+    }
+}

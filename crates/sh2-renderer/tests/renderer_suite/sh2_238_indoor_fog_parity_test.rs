@@ -6,7 +6,6 @@
 //!   Enhanced (`ModernVolumetric`, `Ai4kMaster`, `EnhancedEdition`) modes.
 
 use std::path::PathBuf;
-use std::sync::Arc;
 
 use sh2_assets::{AssetPathResolver, TextureLoader};
 use sh2_core::config::{FogQuality, LightingProfile};
@@ -14,11 +13,9 @@ use sh2_core::fog::{evaluate_stage_fog_with_fixes, room_id_from_stage_code, Room
 use sh2_core::lighting::{apply_draw_env_fixes, lookup_draw_env, resolve_room_far_clip_mm};
 use sh2_renderer::fog::FogUniforms;
 use sh2_renderer::light::{build_cutscene_light_uniforms, CharacterLightPool, CutsceneLightInput};
-use sh2_renderer::{
-    prepare_map_texture_from_map_tex, GpuMap, MapDrawItem, RenderContext, RendererConfig,
-};
+use sh2_renderer::{MapDrawItem, RenderContext, RendererConfig};
 
-use super::harness::{readback_ldr_rgba8, save_png_rgba};
+use super::harness::{readback_ldr_rgba8, save_png_rgba, upload_map_for_tier};
 
 struct IndoorShotSpec<'a> {
     label: &'a str,
@@ -33,44 +30,6 @@ struct IndoorShotSpec<'a> {
     /// Optional center-hallway far-end box `(x0, x1, y0, y1)` in 640×360 pixels that must stay
     /// pitch-black (no grey `0x46` rectangle).
     dark_far_end_box: Option<(usize, usize, usize, usize)>,
-}
-
-fn upload_map_for_tier(
-    ctx: &RenderContext,
-    loader: &TextureLoader,
-    map_rel: &str,
-    room: &str,
-    enhanced_4k: bool,
-) -> (GpuMap, Vec<Arc<wgpu::BindGroup>>) {
-    let map = loader
-        .load_map_for_enhancement(map_rel, room, enhanced_4k, enhanced_4k)
-        .expect("load map");
-    let gpu_map = GpuMap::from_map(&ctx.device, &map);
-    let supports_bc = ctx.supports_bc_compression();
-    let mut tex_bgs = Vec::with_capacity(map.materials.len());
-    for (idx, mat) in map.materials.iter().enumerate() {
-        let bg = if let Some(tex) = map.textures.get(&u32::from(mat.texture_id)) {
-            if let Some(prepared) = prepare_map_texture_from_map_tex(tex.clone(), supports_bc) {
-                ctx.upload_prepared_texture_bind_group(
-                    &prepared,
-                    Some(&format!("{room}_mat_{idx}")),
-                )
-            } else if let Ok(rgba) = tex.to_rgba() {
-                ctx.create_texture_bind_group(
-                    tex.width as u32,
-                    tex.height as u32,
-                    &rgba,
-                    Some(&format!("{room}_mat_{idx}")),
-                )
-            } else {
-                Arc::clone(&ctx.default_texture_bind_group)
-            }
-        } else {
-            Arc::clone(&ctx.default_texture_bind_group)
-        };
-        tex_bgs.push(bg);
-    }
-    (gpu_map, tex_bgs)
 }
 
 fn mean_and_max_luma(

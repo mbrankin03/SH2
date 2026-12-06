@@ -12,12 +12,15 @@ fn blue_creek_209_updates_fog_near_and_depth_coeffs_per_frame() {
     let base = FogUniforms::default();
     let video = VideoOptions::default();
 
-    let (off_fog, off_eval) =
-        evaluate_effective_room_fog(&base, "ap28", room_id, 0.0, -500.0, false, &video, true);
-    let (on_fog, _on_eval) =
-        evaluate_effective_room_fog(&base, "ap28", room_id, 0.0, -500.0, true, &video, true);
-    let (vanilla_on_fog, _vanilla_eval) =
-        evaluate_effective_room_fog(&base, "ap28", room_id, 0.0, -500.0, true, &video, false);
+    let (off_fog, off_eval) = evaluate_effective_room_fog(
+        &base, "ap28", room_id, 0.0, -500.0, false, false, &video, true,
+    );
+    let (on_fog, _on_eval) = evaluate_effective_room_fog(
+        &base, "ap28", room_id, 0.0, -500.0, true, false, &video, true,
+    );
+    let (vanilla_on_fog, _vanilla_eval) = evaluate_effective_room_fog(
+        &base, "ap28", room_id, 0.0, -500.0, true, false, &video, false,
+    );
 
     assert!(!off_eval.outdoor_layers_enabled);
     assert_eq!(off_fog.layer2_params[3], 0.0);
@@ -33,10 +36,12 @@ fn final_boss_arena_updates_fog_uniforms_above_camera_y_threshold() {
     let base = FogUniforms::default();
     let video = VideoOptions::default();
 
-    let (lower_fog, lower_eval) =
-        evaluate_effective_room_fog(&base, "ru73", room_id, 0.0, -12000.0, true, &video, true);
-    let (upper_fog, upper_eval) =
-        evaluate_effective_room_fog(&base, "ru73", room_id, 0.0, -16000.0, true, &video, true);
+    let (lower_fog, lower_eval) = evaluate_effective_room_fog(
+        &base, "ru73", room_id, 0.0, -12000.0, true, false, &video, true,
+    );
+    let (upper_fog, upper_eval) = evaluate_effective_room_fog(
+        &base, "ru73", room_id, 0.0, -16000.0, true, false, &video, true,
+    );
 
     assert!(!lower_eval.final_boss_upper_override);
     assert!(upper_eval.final_boss_upper_override);
@@ -63,6 +68,7 @@ fn eddie_meat_locker_rooms_resolve_and_reach_fog_blow_system() {
             0.0,
             -500.0,
             true,
+            false,
             &VideoOptions::default(),
             true,
         );
@@ -104,6 +110,7 @@ fn sh2_238_indoor_rooms_never_inherit_observation_deck_grey_fog_or_fcl() {
             room_id,
             0.0,
             -800.0,
+            false,
             false,
             &video,
             true,

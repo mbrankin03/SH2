@@ -9,7 +9,6 @@
 //! 3. All 4 `BloodColor` modes (`Normal`, `Green`, `Violet`, `Black`) + `non_subtractive_fallback`.
 
 use std::path::PathBuf;
-use std::sync::Arc;
 
 use glam::Vec3;
 use sh2_assets::formats::texture::TextureLoader;
@@ -21,56 +20,15 @@ use sh2_core::lighting::lookup_draw_env;
 use sh2_renderer::effects::GpuBloodQuad;
 use sh2_renderer::fog::FogUniforms;
 use sh2_renderer::light::{build_cutscene_light_uniforms, CharacterLightPool, CutsceneLightInput};
-use sh2_renderer::{prepare_map_texture_from_map_tex, GpuMap, RenderContext, RendererConfig};
+use sh2_renderer::{GpuMap, RenderContext, RendererConfig};
 
-use super::harness::{mean_luma, readback_ldr_rgba8, save_png_rgba};
+use super::harness::{mean_luma, readback_ldr_rgba8, save_png_rgba, upload_map_for_tier};
 
 const PREVIEW_W: u32 = 960;
 const PREVIEW_H: u32 = 540;
 
 fn preview_out_dir() -> Option<PathBuf> {
     std::env::var_os("SH2_PREVIEW_OUT").map(PathBuf::from)
-}
-
-fn upload_map_for_tier(
-    ctx: &RenderContext,
-    loader: &TextureLoader,
-    map_rel: &str,
-    room: &str,
-    enhanced_4k: bool,
-) -> (GpuMap, Vec<Arc<wgpu::BindGroup>>) {
-    let map = loader
-        .load_map_for_enhancement(map_rel, room, enhanced_4k, enhanced_4k)
-        .expect("load map");
-    let gpu_map = GpuMap::from_map(&ctx.device, &map);
-    let supports_bc = ctx
-        .device
-        .features()
-        .contains(wgpu::Features::TEXTURE_COMPRESSION_BC);
-    let mut tex_bgs = Vec::with_capacity(map.materials.len());
-    for (idx, mat) in map.materials.iter().enumerate() {
-        let bg = if let Some(tex) = map.textures.get(&u32::from(mat.texture_id)) {
-            if let Some(prepared) = prepare_map_texture_from_map_tex(tex.clone(), supports_bc) {
-                ctx.upload_prepared_texture_bind_group(
-                    &prepared,
-                    Some(&format!("{room}_mat_{idx}")),
-                )
-            } else if let Ok(rgba) = tex.to_rgba() {
-                ctx.create_texture_bind_group(
-                    tex.width as u32,
-                    tex.height as u32,
-                    &rgba,
-                    Some(&format!("{room}_mat_{idx}")),
-                )
-            } else {
-                Arc::clone(&ctx.default_texture_bind_group)
-            }
-        } else {
-            Arc::clone(&ctx.default_texture_bind_group)
-        };
-        tex_bgs.push(bg);
-    }
-    (gpu_map, tex_bgs)
 }
 
 fn save_if_requested(name: &str, rgba: &[u8]) {

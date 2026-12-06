@@ -49,6 +49,7 @@ pub(crate) fn evaluate_effective_room_fog(
     player_pos_y_mm: f32,
     camera_pos_y_mm: f32,
     flashlight_on: bool,
+    is_night_time_of_day: bool,
     video: &VideoOptions,
     enable_sh2ee_world_fixes: bool,
 ) -> (FogUniforms, RoomFogEvaluation) {
@@ -60,6 +61,7 @@ pub(crate) fn evaluate_effective_room_fog(
             camera_pos_y_mm,
             flashlight_on,
             extended_observation_deck_range: enable_sh2ee_world_fixes,
+            is_night_time_of_day,
         },
         enable_sh2ee_world_fixes,
     );
@@ -217,6 +219,7 @@ pub(crate) fn update_atmosphere_fog_uniforms(
         .original_config
         .game
         .enable_sh2ee_world_fixes;
+    let is_night_time_of_day = state.sim_core.scenario.has_flag(251);
     let (mut effective_fog, room_eval) = evaluate_effective_room_fog(
         &state.fog_uniforms,
         &state.sim_core.scenario.current_room,
@@ -224,6 +227,7 @@ pub(crate) fn update_atmosphere_fog_uniforms(
         player_pos.y,
         cam_eye.y,
         state.sim_core.scenario.is_flashlight_active(),
+        is_night_time_of_day,
         video,
         enable_sh2ee_world_fixes,
     );

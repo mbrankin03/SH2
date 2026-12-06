@@ -292,6 +292,7 @@ fn playtest_overlay_visual_parity_dark_indoor_er01_and_bright_fog_ob01() {
             camera_pos_y_mm: ob01_eye.y,
             flashlight_on: false,
             extended_observation_deck_range: true,
+            is_night_time_of_day: false,
         },
         true,
     );

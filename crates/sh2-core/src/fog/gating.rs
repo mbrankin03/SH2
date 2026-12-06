@@ -2,7 +2,7 @@
 //! `sh2pc.exe` `FUN_004763c0` `0x004763c0`, `Spack_All_Draw` `0x001a0630`) and per-room
 //! `DrawEnvData` fog resolution (`SetupDrawEnvData` `0x00251370`) (`SH2-238`).
 
-use crate::lighting::{lookup_draw_env, DrawEnvData};
+use crate::lighting::{lookup_draw_env_for_time, DrawEnvData};
 
 use super::constants::{
     PS2_DAYTIME_DEFAULT_FOG_COLOR_F32, R_APT_E_COURTYARD_ID, R_APT_W_RM_208_209_ID,
@@ -206,28 +206,34 @@ pub fn evaluate_stage_fog_with_fixes(
     let draw_env = trimmed
         .get(..2)
         .zip(trimmed.get(2..).and_then(|s| s.parse::<u16>().ok()))
-        .and_then(|(prefix, room_no)| lookup_draw_env(prefix, room_no));
+        .and_then(|(prefix, room_no)| {
+            lookup_draw_env_for_time(prefix, room_no, ctx.is_night_time_of_day)
+        });
 
     let is_dark_room = if let Some(env) = draw_env {
         env.ambient[0].max(env.ambient[1]).max(env.ambient[2]) < 0.45
+    } else if ctx.is_night_time_of_day {
+        true
     } else {
         !is_bg_out_stage_code(trimmed)
             && !trimmed.eq_ignore_ascii_case("ob01")
             && !trimmed.eq_ignore_ascii_case("er01")
     };
 
-    let is_generic_room = !matches!(
-        ctx.room_id,
-        R_OBSV_DECK_ID
-            | R_FOREST_CEMETERY_ID
-            | R_TOWN_EAST_ID
-            | R_TOWN_WEST_ID
-            | R_APT_E_COURTYARD_ID
-            | R_APT_W_RM_208_209_ID
-            | R_FINAL_BOSS_RM_ID
-            | R_RESTROOM_START_ID
-            | R_HTL_RM_312_ID
-    );
+    let is_nighttime_outdoor = ctx.is_night_time_of_day && is_bg_out_stage_code(trimmed);
+    let is_generic_room = is_nighttime_outdoor
+        || !matches!(
+            ctx.room_id,
+            R_OBSV_DECK_ID
+                | R_FOREST_CEMETERY_ID
+                | R_TOWN_EAST_ID
+                | R_TOWN_WEST_ID
+                | R_APT_E_COURTYARD_ID
+                | R_APT_W_RM_208_209_ID
+                | R_FINAL_BOSS_RM_ID
+                | R_RESTROOM_START_ID
+                | R_HTL_RM_312_ID
+        );
 
     apply_stage_draw_env_fog(&mut eval, trimmed, draw_env, is_dark_room, is_generic_room);
     eval

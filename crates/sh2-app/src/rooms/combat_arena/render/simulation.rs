@@ -113,8 +113,10 @@ fn step_combat_arena_ticks(
         state.combat_arena.player_position = state.sim_core.scenario.player_position;
         state.combat_arena.flashlight_on = state.sim_core.scenario.flashlight_on;
         let is_modern_cam = state.sim_core.active_camera_mode().is_modern();
+        let is_ready_armed =
+            ready_held && state.combat_arena.player.weapon != sh2_core::combat::WeaponGrip::None;
         state.combat_arena.free_aim_mode = is_modern_cam;
-        if is_modern_cam && ready_held {
+        if is_modern_cam && is_ready_armed {
             let (_aim_origin, aim_dir) = state.sim_core.active_aim_ray();
             let norm_dir = aim_dir.normalize_or_zero();
             state.combat_arena.aim_dir_override =
@@ -229,7 +231,7 @@ fn step_combat_arena_ticks(
         state.sim_core.scenario.player_position = state.combat_arena.player_position;
         let mode = state.combat_arena.player.mode;
         let sync_free_aim_yaw = state.combat_arena.free_aim_mode
-            && (ready_held
+            && (is_ready_armed
                 || matches!(
                     mode,
                     sh2_core::combat::CombatMode::Swing
@@ -389,6 +391,7 @@ fn sync_combat_player_animation_and_sfx(state: &mut AppState, triggered_sfx: &[u
                 }
             } else {
                 state.upper_body_split_active = false;
+                state.sim_core.animation_locked = false;
             }
         }
     }

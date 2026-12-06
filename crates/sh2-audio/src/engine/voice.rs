@@ -57,6 +57,7 @@ impl AudioEngine {
             .play(sound_data)
             .map_err(|e| AudioError::PlaybackError(e.to_string()))?;
         self.active_voice_handle = Some(handle);
+        self.voice_paused = false;
 
         self.active_dialogue = Some(ActiveDialogue {
             message,
@@ -107,6 +108,7 @@ impl AudioEngine {
             .play(sound_data)
             .map_err(|e| AudioError::PlaybackError(e.to_string()))?;
         self.active_voice_handle = Some(handle);
+        self.voice_paused = false;
         Ok(())
     }
 
@@ -119,26 +121,75 @@ impl AudioEngine {
                 ..Default::default()
             });
         }
+        self.voice_paused = false;
         self.active_dialogue = None;
     }
 
-    /// Returns whether a voice stream is currently active on the voice track.
-    pub fn is_voice_playing(&self) -> bool {
-        self.active_voice_handle
-            .as_ref()
-            .is_some_and(|h| h.state() == kira::sound::PlaybackState::Playing)
+    /// Idempotently pauses the active cutscene/dialogue voice stream (e.g., when Bug Reporter,
+    /// Dev Console, or Pause Menu opens during a `DramaDemo` cutscene, `SH2-242`).
+    pub fn pause_voice(&mut self) {
+        if let Some(ref mut handle) = self.active_voice_handle {
+            if !self.voice_paused
+                && !matches!(
+                    handle.state(),
+                    kira::sound::PlaybackState::Stopped | kira::sound::PlaybackState::Stopping
+                )
+            {
+                handle.pause(Tween::default());
+                self.voice_paused = true;
+            }
+        }
     }
 
-    /// Returns the current playback position in seconds of the active cutscene voice stream, if playing (`SH2-63`).
+    /// Idempotently resumes a paused cutscene/dialogue voice stream from its exact paused timestamp
+    /// (`SH2-242`).
+    pub fn resume_voice(&mut self) {
+        if let Some(ref mut handle) = self.active_voice_handle {
+            if self.voice_paused {
+                handle.resume(Tween::default());
+                self.voice_paused = false;
+            }
+        } else {
+            self.voice_paused = false;
+        }
+    }
+
+    /// Returns whether an active voice stream is currently paused (`SH2-242`).
+    pub fn is_voice_paused(&self) -> bool {
+        self.active_voice_handle.is_some() && self.voice_paused
+    }
+
+    /// Returns whether a voice stream is currently actively playing (and not paused).
+    pub fn is_voice_playing(&self) -> bool {
+        !self.voice_paused
+            && self
+                .active_voice_handle
+                .as_ref()
+                .is_some_and(|h| h.state() == kira::sound::PlaybackState::Playing)
+    }
+
+    /// Returns the current playback position in seconds of the active cutscene voice stream, if
+    /// playing and not paused (`SH2-63`, `SH2-242`).
     pub fn voice_playback_position_secs(&self) -> Option<f32> {
+        if self.voice_paused {
+            return None;
+        }
         self.active_voice_handle
             .as_ref()
-            .filter(|h| h.state() == kira::sound::PlaybackState::Playing)
+            .filter(|h| {
+                !matches!(
+                    h.state(),
+                    kira::sound::PlaybackState::Stopped | kira::sound::PlaybackState::Stopping
+                )
+            })
             .map(|h| h.position() as f32)
     }
 
-    /// Per-frame update step: advances active dialogue subtitle triggers.
+    /// Per-frame update step: advances active dialogue subtitle triggers while voice is unpaused.
     pub fn update(&mut self, dt: Duration) {
+        if self.is_voice_paused() {
+            return;
+        }
         if let Some(ref mut dialogue) = self.active_dialogue {
             dialogue.update(dt);
         }

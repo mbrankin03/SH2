@@ -115,19 +115,21 @@ impl CombatController {
                     self.charge_timer = -1.0;
                 }
 
-                if ready_held {
-                    if self.weapon == WeaponGrip::None {
-                        self.mode = CombatMode::Ready;
-                    } else {
-                        self.mode = CombatMode::Raise;
-                        self.anim_frame = 0.0;
-                        self.anim_ended = false;
-                        self.apply_clip_timing();
-                    }
+                // `PlayerCheckAttack` (`SLUS_202.28` `0x0021c920`, `Chacter/m3_play_common.c:393-401`):
+                // Weapon ready/attack (`0x10000000`) requires an equipped weapon (`DAT_003c840c != '\0'`).
+                // Unarmed `ready_held` stays in `CombatMode::Free` (downed stomp/kick dispatches above).
+                if ready_held && self.weapon != WeaponGrip::None {
+                    self.mode = CombatMode::Raise;
+                    self.anim_frame = 0.0;
+                    self.anim_ended = false;
+                    self.apply_clip_timing();
                 }
             }
             CombatMode::Raise => {
-                if !ready_held {
+                if self.weapon == WeaponGrip::None {
+                    self.handgun_rapid_chained = false;
+                    self.mode = CombatMode::Free;
+                } else if !ready_held {
                     self.handgun_rapid_chained = false;
                     self.mode = CombatMode::Lower;
                     self.anim_frame = 0.0;
@@ -138,17 +140,19 @@ impl CombatController {
                 }
             }
             CombatMode::Ready => {
+                if self.weapon == WeaponGrip::None {
+                    self.charge_timer = -1.0;
+                    self.handgun_rapid_chained = false;
+                    self.mode = CombatMode::Free;
+                    return;
+                }
                 if !ready_held {
                     self.charge_timer = -1.0;
                     self.handgun_rapid_chained = false;
-                    if self.weapon == WeaponGrip::None {
-                        self.mode = CombatMode::Free;
-                    } else {
-                        self.mode = CombatMode::Lower;
-                        self.anim_frame = 0.0;
-                        self.anim_ended = false;
-                        self.apply_clip_timing();
-                    }
+                    self.mode = CombatMode::Lower;
+                    self.anim_frame = 0.0;
+                    self.anim_ended = false;
+                    self.apply_clip_timing();
                     return;
                 }
 
@@ -457,7 +461,7 @@ impl CombatController {
                 self.handgun_rapid_chained = false;
                 if self.anim_ended {
                     self.active_attack = None;
-                    self.mode = if ready_held {
+                    self.mode = if ready_held && self.weapon != WeaponGrip::None {
                         CombatMode::Ready
                     } else {
                         CombatMode::Free

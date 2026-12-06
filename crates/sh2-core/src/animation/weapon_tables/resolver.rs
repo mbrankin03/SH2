@@ -105,7 +105,10 @@ pub const fn james_weapon_anm_rel_path(weapon: WeaponGrip) -> &'static str {
 /// Pure 1:1 resolver mapping `(weapon, mode, active_attack_id, is_heavy, shoulder_side)` to the
 /// exact `SLUS_202.28` `PlayerCheckAnimeUpper` (`0x00109f90`) clip, blend mode, and `.anm` file.
 ///
-/// Returns `None` when `mode == CombatMode::Free` (normal locomotion controls animation).
+/// Returns `None` when `mode == CombatMode::Free` (normal locomotion controls animation) or when
+/// `weapon == WeaponGrip::None` in `Raise | Ready | Lower` (`PlayerCheckAttack` `SLUS_202.28`
+/// `0x0021c920`, `Chacter/m3_play_common.c:393-401`: weapon ready requires `DAT_003c840c != '\0'`,
+/// so unarmed ready must never lock `sim_core.animation_locked` onto `JamesBasicClips::IDLE`).
 #[must_use]
 pub fn resolve_player_combat_anim(
     weapon: WeaponGrip,
@@ -129,6 +132,9 @@ pub fn resolve_player_combat_anim(
 
     let (state, clip, blend_mode) = match mode {
         CombatMode::Free => return None,
+        CombatMode::Raise | CombatMode::Ready | CombatMode::Lower if weapon == WeaponGrip::None => {
+            return None;
+        }
         CombatMode::Raise => (
             AnimationStateKind::Aim,
             raise_clip_for(weapon, left_side),

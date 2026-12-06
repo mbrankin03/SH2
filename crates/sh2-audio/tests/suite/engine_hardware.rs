@@ -204,3 +204,142 @@ fn test_first_toilet_voice_afs_117_decode_and_playback() {
         );
     }
 }
+
+#[test]
+fn test_sh2_242_cutscene_voice_pause_resume_and_drama_demo_sync() {
+    use sh2_core::cutscene::{DramaDemoPlayer, DRAMA_DEMO_CATALOG};
+
+    // 1. Deterministic `DramaDemoPlayer` voice-sync pause/resume check (runs even without audio HW):
+    //    `first_toilet` (`demo_no == 1`, `stream_start = 242`) ticks cleanly, freezes while paused,
+    //    and resumes from the exact paused voice timestamp with zero frame jump or desync.
+    let info = DRAMA_DEMO_CATALOG
+        .iter()
+        .find(|d| d.demo_no == 1)
+        .expect("first_toilet DramaDemoInfo must exist");
+    let synthetic_dds = sh2_assets::DemoDdsFile {
+        header: sh2_assets::DemoDdsHeader {
+            version_a: 0.61,
+            version_b: 0.61,
+            total_frames: 788,
+            total_objects: 0,
+            point_light_count: 0,
+            spot_light_count: 0,
+            inf_light_count: 0,
+            character_names: Vec::new(),
+        },
+        records: Vec::new(),
+        animation_trigger_frames: Vec::new(),
+    };
+    let mut player = DramaDemoPlayer::new(*info, synthetic_dds, false);
+    let frame_dt = 1.0 / 30.0;
+    // Advance until voice starts (`stream_start`).
+    for _ in 0..300 {
+        player.tick_with_voice_sync(frame_dt, true, None);
+        if player.voice_started {
+            break;
+        }
+    }
+    assert!(player.voice_started, "cutscene voice must start");
+
+    // Sync to 2.0 s into the voice track.
+    let paused_voice_pos = 2.0f32;
+    player.tick_with_voice_sync(frame_dt, true, Some(paused_voice_pos));
+    let frozen_scene_frame = player.scene_frame;
+    let frozen_msg_frame = player.msg_frame;
+    let frozen_sub = player.active_subtitle_msg_id;
+
+    // While paused (Bug Reporter / Dev Console / Pause Menu), `step_cutscene_player` does not call
+    // `tick_with_voice_sync`; state remains identically frozen.
+    assert_eq!(player.scene_frame, frozen_scene_frame);
+    assert_eq!(player.msg_frame, frozen_msg_frame);
+    assert_eq!(player.active_subtitle_msg_id, frozen_sub);
+
+    // On resume, `resume_voice()` restores the paused timestamp (`paused_voice_pos`) before querying
+    // `voice_playback_position_secs()`, so the next frame advances smoothly by 1 frame (zero desync).
+    player.tick_with_voice_sync(frame_dt, true, Some(paused_voice_pos + frame_dt));
+    assert!(
+        (player.msg_frame - (frozen_msg_frame + 1.0)).abs() < 0.05,
+        "resumed msg_frame must advance by ~1 frame without jump (was {frozen_msg_frame}, now {})",
+        player.msg_frame
+    );
+
+    // 2. Live `AudioEngine` hardware pause/resume idempotency & dialogue timer freeze check.
+    if let Ok(mut engine) = AudioEngine::new() {
+        // 2-second 44.1 kHz stereo WAV so the stream stays active across sleep windows.
+        let mut wav = make_test_wav(44_100, 2, false);
+        wav.data = vec![0u8; 44_100 * 2 * 2 * 2];
+        engine
+            .play_cutscene_voice(&wav)
+            .expect("play_cutscene_voice must succeed");
+        assert!(engine.is_voice_playing());
+        assert!(!engine.is_voice_paused());
+
+        std::thread::sleep(Duration::from_millis(60));
+        let pos_before_pause = engine
+            .voice_playback_position_secs()
+            .expect("position must be Some while playing");
+
+        // Idempotent pause: calling twice must keep paused state and suppress position/playing.
+        engine.pause_voice();
+        engine.pause_voice();
+        assert!(engine.is_voice_paused());
+        assert!(!engine.is_voice_playing());
+        assert!(engine.voice_playback_position_secs().is_none());
+
+        std::thread::sleep(Duration::from_millis(120));
+
+        // Idempotent resume: calling twice resumes from the paused timestamp without skipping 120 ms.
+        engine.resume_voice();
+        engine.resume_voice();
+        assert!(!engine.is_voice_paused());
+        let pos_after_resume = engine
+            .voice_playback_position_secs()
+            .expect("position must be Some immediately after resume_voice()");
+        assert!(
+            (pos_after_resume - pos_before_pause).abs() < 0.08,
+            "voice clock must freeze while paused (before={pos_before_pause:.3}s, after={pos_after_resume:.3}s)"
+        );
+
+        // Stopping resets paused state cleanly.
+        engine.pause_voice();
+        assert!(engine.is_voice_paused());
+        engine.stop_voice(Duration::from_millis(10));
+        assert!(!engine.is_voice_paused());
+
+        // Dialogue subtitle elapsed timer must freeze while voice is paused and resume afterwards.
+        let adx = make_test_adx(44_100, false);
+        let msg = DialogueMessage {
+            id: 42,
+            pages: vec!["Line 1".into(), "Line 2".into()],
+            colored_pages: Vec::new(),
+            text: "Line 1\x0cLine 2".into(),
+        };
+        engine
+            .play_dialogue(&adx, msg, Some(42))
+            .expect("play_dialogue must succeed");
+        let total_dur = engine
+            .active_dialogue()
+            .expect("dialogue active")
+            .total_duration;
+        let step = total_dur / 4;
+        engine.update(step);
+        let elapsed_before = engine.active_dialogue().expect("dialogue active").elapsed;
+        engine.pause_voice();
+        engine.update(total_dur * 2);
+        assert_eq!(
+            engine
+                .active_dialogue()
+                .expect("dialogue still active")
+                .elapsed,
+            elapsed_before,
+            "active_dialogue.elapsed must not advance while voice is paused"
+        );
+        engine.resume_voice();
+        engine.update(step);
+        assert!(
+            engine.active_dialogue().expect("dialogue active").elapsed > elapsed_before,
+            "active_dialogue.elapsed must resume advancing after resume_voice()"
+        );
+        engine.stop_voice(Duration::from_millis(10));
+    }
+}

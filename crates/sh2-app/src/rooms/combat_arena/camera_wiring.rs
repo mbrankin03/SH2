@@ -28,6 +28,10 @@ pub(crate) fn sync_host_input_and_handoffs(state: &mut AppState) {
         || state.campaign_orchestrator.is_some();
     let combat_locked = combat_active && state.combat_arena.player.locks_locomotion();
     let run_disabled = combat_active && state.combat_arena.player.prevents_running();
+    // `PlayerCheckAttack` (`SLUS_202.28` `0x0021c920`): weapon ready requires an equipped weapon
+    // (`DAT_003c840c != '\0'`), so unarmed Ready must not lock OTS/FPS aiming or zoom-aim (`SH2-242`).
+    let can_ready_weapon =
+        !combat_active || state.combat_arena.player.weapon != sh2_core::combat::WeaponGrip::None;
 
     let (move_x, move_y) = if cutscene_locked || combat_locked {
         (0.0, 0.0)
@@ -58,12 +62,15 @@ pub(crate) fn sync_host_input_and_handoffs(state: &mut AppState) {
         look_x,
         look_y,
         state.key_run_held && !cutscene_locked && !combat_locked && !run_disabled,
-        state.key_ready_held && !cutscene_locked,
+        state.key_ready_held && !cutscene_locked && can_ready_weapon,
     );
     let mut gamepad_snapshot = state
         .frame_gamepad_snapshot
         .take()
         .unwrap_or_else(|| state.gamepad.poll());
+    if !can_ready_weapon {
+        gamepad_snapshot.ready_weapon_pressed = false;
+    }
     if cutscene_locked || combat_locked {
         gamepad_snapshot.raw_left_stick_x = 0.0;
         gamepad_snapshot.raw_left_stick_y = 0.0;

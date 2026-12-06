@@ -304,14 +304,8 @@ impl SimulationCore {
         } else {
             0.0
         };
-        let view_sign = if self.input.config.view_control == crate::config::ViewControlMode::Reverse
-        {
-            -1.0_f32
-        } else {
-            1.0_f32
-        };
         let ps2_ry = if active_cam_mode == GameplayCameraMode::ClassicPs2Rail {
-            self.input.state.right_stick_y * view_sign
+            self.input.state.right_stick_y
         } else {
             0.0
         };

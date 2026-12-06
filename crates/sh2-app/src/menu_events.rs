@@ -424,10 +424,10 @@ pub(crate) fn apply_pending_engine_config(state: &mut AppState) {
         .set_bindings(cfg.controls.ps2_bindings.clone());
     state.sync_cursor_grab_for_camera();
 
-    // 4. Playtest Debug Overlay & Developer Console visibility sync (`SH2-201`)
+    // 4. Collision wireframe (`SH2-253`), Playtest Debug Overlay & Developer Console visibility sync (`SH2-201`)
+    state.debug_collision_overlay = cfg.debug.show_collision_wireframe;
     #[cfg(feature = "dev-tools")]
     {
-        state.debug_collision_overlay = cfg.debug.show_collision_wireframe;
         state
             .playtest_overlay
             .set_enabled(cfg.debug.show_playtest_overlay);

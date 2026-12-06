@@ -208,20 +208,53 @@ fn test_sh2_253_all_twelve_newly_wired_options_runtime_behavior() {
         "A"
     );
 
-    // 3. controls.ps2_bindings (Type 1 vs Type 2 vs custom remapping)
+    // 3. controls.ps2_bindings (Type 1 vs Type 2 vs Type 3 with exact `shSysKeyNormalize` 0x001be820 bits)
     let type1 = Ps2ControllerBindings::from_preset(ControllerPreset::Type1);
     let type2 = Ps2ControllerBindings::from_preset(ControllerPreset::Type2);
+    let type3 = Ps2ControllerBindings::from_preset(ControllerPreset::Type3);
     let mut held1 = HeldGamepadButtons::default();
     let mut snap1 = GamepadSnapshot::default();
-    // In Type 1, Circle (`Button::East` = 0x2000) is Action; in Type 2, Cross (`Button::South` = 0x4000) is Action.
+    // Type 1: Circle (`East` 0x2000) = Action, R2 (`RightTrigger2` 0x80000) = Aim, L2 (`LeftTrigger2` 0x40000) = Search View,
+    // L1 (`LeftTrigger` 0x10000) = Strafe Left, R1 (`RightTrigger` 0x20000) = Strafe Right, Start/Select = Inventory, Triangle = Map.
     apply_gilrs_button_with_bindings(&mut held1, &mut snap1, Button::East, true, &type1);
+    apply_gilrs_button_with_bindings(&mut held1, &mut snap1, Button::RightTrigger2, true, &type1);
+    apply_gilrs_button_with_bindings(&mut held1, &mut snap1, Button::LeftTrigger2, true, &type1);
+    apply_gilrs_button_with_bindings(&mut held1, &mut snap1, Button::LeftTrigger, true, &type1);
+    apply_gilrs_button_with_bindings(&mut held1, &mut snap1, Button::RightTrigger, true, &type1);
+    apply_gilrs_button_with_bindings(&mut held1, &mut snap1, Button::Start, true, &type1);
+    apply_gilrs_button_with_bindings(&mut held1, &mut snap1, Button::North, true, &type1);
+    apply_gilrs_button_with_bindings(&mut held1, &mut snap1, Button::RightThumb, true, &type1);
+    apply_gilrs_button_with_bindings(&mut held1, &mut snap1, Button::LeftThumb, true, &type1);
     assert!(snap1.action_triggered && snap1.action_pressed);
+    assert!(snap1.ready_weapon_pressed, "Type 1 R2 must ready weapon");
+    assert!(snap1.search_view_pressed, "Type 1 L2 must hold search view");
+    assert!(
+        snap1.strafe_left && snap1.strafe_right,
+        "Type 1 L1/R1 must strafe"
+    );
+    assert!(snap1.inventory_pressed, "Type 1 Start must open inventory");
+    assert!(snap1.map_pressed, "Type 1 Triangle must open map");
+    assert!(snap1.camera_mode_cycle_pressed && snap1.shoulder_swap_pressed);
 
     let mut held2 = HeldGamepadButtons::default();
     let mut snap2 = GamepadSnapshot::default();
     apply_gilrs_button_with_bindings(&mut held2, &mut snap2, Button::East, true, &type2);
+    apply_gilrs_button_with_bindings(&mut held2, &mut snap2, Button::Select, true, &type2);
     assert!(!snap2.action_triggered);
     assert!(snap2.light_toggle_pressed, "Type 2 maps Circle to Light");
+    assert!(
+        snap2.inventory_pressed,
+        "Type 2 maps Select to Item/Inventory"
+    );
+
+    let mut held3 = HeldGamepadButtons::default();
+    let mut snap3 = GamepadSnapshot::default();
+    apply_gilrs_button_with_bindings(&mut held3, &mut snap3, Button::RightTrigger, true, &type3);
+    apply_gilrs_button_with_bindings(&mut held3, &mut snap3, Button::LeftTrigger, true, &type3);
+    apply_gilrs_button_with_bindings(&mut held3, &mut snap3, Button::Select, true, &type3);
+    assert!(snap3.ready_weapon_pressed, "Type 3 R1 must ready weapon");
+    assert!(snap3.search_view_pressed, "Type 3 L1 must hold search view");
+    assert!(snap3.map_pressed, "Type 3 Select must open map");
 
     // 4 & 5. controls.widescreen_rail_clearance & controls.intra_room_warp_policy
     let mut sim = SimulationCore::new(sh2_core::ScenarioKind::LetterFromSilentHeaven);
@@ -281,6 +314,26 @@ fn test_sh2_253_all_twelve_newly_wired_options_runtime_behavior() {
     cfg.game.view_control = ViewControlMode::Reverse;
     sim.apply_game_options(&cfg.game);
     assert_eq!(sim.input.config.view_control, ViewControlMode::Reverse);
+    sim.input.set_host_gamepad_state(GamepadSnapshot {
+        connected: true,
+        search_view_pressed: false,
+        ..Default::default()
+    });
+    sim.input.update();
+    assert!(
+        sim.input.state.search_view_active,
+        "Reverse view_control activates Search View when L2 is released (0x00110e10)"
+    );
+    sim.input.set_host_gamepad_state(GamepadSnapshot {
+        connected: true,
+        search_view_pressed: true,
+        ..Default::default()
+    });
+    sim.input.update();
+    assert!(
+        !sim.input.state.search_view_active,
+        "Reverse view_control deactivates Search View when L2 is pressed (0x00110e10)"
+    );
 
     // 10. game.retreat_turn (`lower_back_3d` 0x00116c70, DAT_0122b391)
     cfg.game.retreat_turn = RetreatTurnMode::Reverse;

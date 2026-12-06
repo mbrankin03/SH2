@@ -51,7 +51,10 @@ fn test_filter_deadzone_and_run_threshold() {
     let mid = filter_deadzone(0.575, 0.15);
     assert!((mid - 0.5).abs() < 1e-6);
 
-    let mut mgr = InputManager::new(ControllerConfig::default());
+    let mut mgr = InputManager::new(ControllerConfig {
+        walk_run_control: crate::config::WalkRunControlMode::Analog,
+        ..Default::default()
+    });
     mgr.set_host_gamepad_state(GamepadSnapshot {
         connected: true,
         raw_left_stick_x: 0.10,
@@ -74,7 +77,10 @@ fn test_filter_deadzone_and_run_threshold() {
 
 #[test]
 fn test_gamepad_snapshot_buttons_and_keyboard_merge() {
-    let mut mgr = InputManager::new(ControllerConfig::default());
+    let mut mgr = InputManager::new(ControllerConfig {
+        walk_run_control: crate::config::WalkRunControlMode::Analog,
+        ..Default::default()
+    });
     mgr.set_host_keyboard_state(0.5, 0.0, 0.0, 0.0, false, true);
     mgr.set_host_gamepad_state(GamepadSnapshot {
         connected: true,
@@ -136,7 +142,10 @@ fn test_gamepad_snapshot_buttons_and_keyboard_merge() {
 
 #[test]
 fn test_multi_tick_preserves_gamepad_combat_edge_triggers() {
-    let mut mgr = InputManager::new(ControllerConfig::default());
+    let mut mgr = InputManager::new(ControllerConfig {
+        walk_run_control: crate::config::WalkRunControlMode::Analog,
+        ..Default::default()
+    });
     mgr.set_host_gamepad_state(GamepadSnapshot {
         connected: true,
         action_triggered: true,
@@ -178,7 +187,10 @@ fn test_multi_tick_preserves_gamepad_combat_edge_triggers() {
 
 #[test]
 fn test_run_disabled_blocks_keyboard_and_gamepad_running() {
-    let mut mgr = InputManager::new(ControllerConfig::default());
+    let mut mgr = InputManager::new(ControllerConfig {
+        walk_run_control: crate::config::WalkRunControlMode::Analog,
+        ..Default::default()
+    });
     mgr.set_run_disabled(true);
     mgr.set_host_keyboard_state(0.0, 1.0, 0.0, 0.0, true, false);
     mgr.set_host_gamepad_state(GamepadSnapshot {
@@ -195,4 +207,125 @@ fn test_run_disabled_blocks_keyboard_and_gamepad_running() {
         mgr.state.is_running,
         "clearing run_disabled must restore running"
     );
+}
+
+#[test]
+fn test_sh2_253_walk_run_control_modes_on_gamepad_full_stick_deflection() {
+    use crate::config::WalkRunControlMode;
+
+    // 1. Normal (`PlayerCheckKeyInputDash` 0x00106c60, DAT_0122b392 == 0):
+    // Full stick deflection without Run/Square (`guard_held = false`) MUST walk, NOT run.
+    let mut mgr = InputManager::new(ControllerConfig {
+        walk_run_control: WalkRunControlMode::Normal,
+        ..Default::default()
+    });
+    mgr.set_host_gamepad_state(GamepadSnapshot {
+        connected: true,
+        raw_left_stick_y: 1.0,
+        guard_held: false,
+        ..Default::default()
+    });
+    mgr.update();
+    assert!(
+        !mgr.state.is_running,
+        "Normal mode must not run on full stick deflection without guard_held"
+    );
+
+    mgr.set_host_gamepad_state(GamepadSnapshot {
+        connected: true,
+        raw_left_stick_y: 1.0,
+        guard_held: true,
+        ..Default::default()
+    });
+    mgr.update();
+    assert!(
+        mgr.state.is_running,
+        "Normal mode must run when guard_held (Run/Square) is held"
+    );
+
+    // 2. Reverse (`PlayerCheckKeyInputDash` 0x00106c60, DAT_0122b392 == 1):
+    // Auto-runs when `guard_held = false`, walks when `guard_held = true` (independent of stick magnitude!).
+    mgr.config.walk_run_control = WalkRunControlMode::Reverse;
+    mgr.set_host_gamepad_state(GamepadSnapshot {
+        connected: true,
+        raw_left_stick_y: 1.0,
+        guard_held: false,
+        ..Default::default()
+    });
+    mgr.update();
+    assert!(
+        mgr.state.is_running,
+        "Reverse mode must auto-run at full stick deflection when guard_held is false"
+    );
+
+    mgr.set_host_gamepad_state(GamepadSnapshot {
+        connected: true,
+        raw_left_stick_y: 1.0,
+        guard_held: true,
+        ..Default::default()
+    });
+    mgr.update();
+    assert!(
+        !mgr.state.is_running,
+        "Reverse mode must walk when guard_held (Run/Square) is held"
+    );
+
+    // 3. Analog (`sh2pc.exe` 0x01dbc002 == 2): stick magnitude >= run_threshold runs even with guard_held = false.
+    mgr.config.walk_run_control = WalkRunControlMode::Analog;
+    mgr.set_host_gamepad_state(GamepadSnapshot {
+        connected: true,
+        raw_left_stick_y: 1.0,
+        guard_held: false,
+        ..Default::default()
+    });
+    mgr.update();
+    assert!(
+        mgr.state.is_running,
+        "Analog mode must run at full stick deflection"
+    );
+}
+
+#[test]
+fn test_sh2_253_view_control_search_view_l2_hold_polarity() {
+    use crate::config::ViewControlMode;
+
+    // `SLUS_202.28` `PlayerSearchVIewButtonCheck` (`0x00110e10`, `DAT_0122b390`):
+    // Normal: Search View active iff L2 (`search_view_pressed`) is held.
+    let mut mgr = InputManager::new(ControllerConfig {
+        view_control: ViewControlMode::Normal,
+        ..Default::default()
+    });
+    mgr.set_host_gamepad_state(GamepadSnapshot {
+        connected: true,
+        search_view_pressed: false,
+        ..Default::default()
+    });
+    mgr.update();
+    assert!(!mgr.state.search_view_active);
+
+    mgr.set_host_gamepad_state(GamepadSnapshot {
+        connected: true,
+        search_view_pressed: true,
+        ..Default::default()
+    });
+    mgr.update();
+    assert!(mgr.state.search_view_active);
+
+    // Reverse: Search View active when L2 (`search_view_pressed`) is released (`== 0`), inactive when held.
+    mgr.config.view_control = ViewControlMode::Reverse;
+    mgr.set_host_gamepad_state(GamepadSnapshot {
+        connected: true,
+        search_view_pressed: false,
+        ..Default::default()
+    });
+    mgr.update();
+    assert!(mgr.state.search_view_active);
+
+    mgr.set_host_gamepad_state(GamepadSnapshot {
+        connected: true,
+        search_view_pressed: true,
+        ..Default::default()
+    });
+    mgr.update();
+    assert!(!mgr.state.search_view_active);
 }

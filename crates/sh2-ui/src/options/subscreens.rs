@@ -192,50 +192,51 @@ pub const fn glyph_prompt_labels(
     }
 }
 
-/// Formats a PS2 pad bitmask (`key_type1/2/3` `0x00213610..0x00213750`) for the active
-/// [`ButtonGlyphStyle`] directly into `out` with zero intermediate `Vec` allocation (`SH2-253`).
+/// Formats a PS2 pad bitmask (`key_type1/2/3` `0x00213610..0x00213750`, normalized via
+/// `shSysKeyNormalize` `0x001be820` & `shPadSet` `0x001c5450`) for the active [`ButtonGlyphStyle`]
+/// directly into `out` with zero intermediate `Vec` allocation (`SH2-253`).
 fn format_ps2_button_mask_into_for_style(mask: u32, style: ButtonGlyphStyle, out: &mut String) {
     const PS_BITS: [(u32, &str); 12] = [
         (0x8000, "SQ"),
         (0x2000, "CI"),
         (0x1000, "TR"),
         (0x4000, "CR"),
-        (0x0002, "R2"),
-        (0x0001, "L2"),
-        (0x0004, "L1"),
-        (0x0008, "R1"),
-        (0x10000, "SEL"),
-        (0x40000, "R3"),
-        (0x80000, "START"),
-        (0x20000, "L3"),
+        (0x0002, "R3"),
+        (0x0001, "L3"),
+        (0x0004, "START"),
+        (0x0008, "SEL"),
+        (0x10000, "L1"),
+        (0x40000, "L2"),
+        (0x80000, "R2"),
+        (0x20000, "R1"),
     ];
     const XBOX_BITS: [(u32, &str); 12] = [
         (0x8000, "X"),
         (0x2000, "B"),
         (0x1000, "Y"),
         (0x4000, "A"),
-        (0x0002, "RT"),
-        (0x0001, "LT"),
-        (0x0004, "LB"),
-        (0x0008, "RB"),
-        (0x10000, "VIEW"),
-        (0x40000, "RS"),
-        (0x80000, "MENU"),
-        (0x20000, "LS"),
+        (0x0002, "RS"),
+        (0x0001, "LS"),
+        (0x0004, "MENU"),
+        (0x0008, "VIEW"),
+        (0x10000, "LB"),
+        (0x40000, "LT"),
+        (0x80000, "RT"),
+        (0x20000, "RB"),
     ];
     const HANDHELD_BITS: [(u32, &str); 12] = [
         (0x8000, "X"),
         (0x2000, "B"),
         (0x1000, "Y"),
         (0x4000, "A"),
-        (0x0002, "R2"),
-        (0x0001, "L2"),
-        (0x0004, "L1"),
-        (0x0008, "R1"),
-        (0x10000, "SEL"),
-        (0x40000, "R3"),
-        (0x80000, "START"),
-        (0x20000, "L3"),
+        (0x0002, "R3"),
+        (0x0001, "L3"),
+        (0x0004, "START"),
+        (0x0008, "SEL"),
+        (0x10000, "L1"),
+        (0x40000, "L2"),
+        (0x80000, "R2"),
+        (0x20000, "R1"),
     ];
     let bits = match style {
         ButtonGlyphStyle::PlayStation => &PS_BITS,
@@ -271,20 +272,20 @@ pub fn format_ps2_button_mask(mask: u32) -> String {
     format_ps2_button_mask_for_style(mask, ButtonGlyphStyle::PlayStation)
 }
 
-/// Ordered PS2 remappable button bits (`config_main` `0x00213a50`).
+/// Ordered PS2 remappable button bits (`config_main` `0x00213a50`, `shSysKeyNormalize` `0x001be820`).
 pub const PS2_REMAPPABLE_BUTTON_BITS: [u32; 12] = [
     0x8000,  // Square
     0x2000,  // Circle
     0x1000,  // Triangle
     0x4000,  // Cross
-    0x0002,  // R2
-    0x0001,  // L2
-    0x0004,  // L1
-    0x0008,  // R1
-    0x10000, // Select
-    0x40000, // R3
-    0x80000, // Start
-    0x20000, // L3
+    0x0002,  // R3
+    0x0001,  // L3
+    0x0004,  // Start
+    0x0008,  // Select
+    0x10000, // L1
+    0x40000, // L2
+    0x80000, // R2
+    0x20000, // R1
 ];
 
 /// Exact 1:1 port of `SLUS_202.28` `key_conf` (`Item/otn_option.c` `0x002137f0` lines 920-933):

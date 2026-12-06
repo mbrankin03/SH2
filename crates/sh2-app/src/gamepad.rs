@@ -7,23 +7,24 @@ use gilrs::{Axis, Button, Event, EventType, GamepadId, Gilrs};
 use sh2_core::config::Ps2ControllerBindings;
 use sh2_core::GamepadSnapshot;
 
-/// Maps a hardware `gilrs::Button` to its 1:1 PS2 DualShock 2 pad bitmask
-/// (`SLUS_202.28` `Item/otn_option.c` `key_type1/2/3` `0x00213610..0x00213750`).
+/// Maps a hardware `gilrs::Button` to its 1:1 PS2 DualShock 2 normalized pad bitmask
+/// (`SLUS_202.28` `Multi_thr/pad/keydata.c` `shSysKeyNormalize` `0x001be820`,
+/// `SH2_common/pad.c` `shPadSet` `0x001c5450`, and `Item/otn_option.c` `key_type1/2/3` `0x00213610..0x00213750`).
 #[must_use]
 pub const fn gilrs_button_to_ps2_bit(button: Button) -> u32 {
     match button {
-        Button::West => 0x8000,          // Square
-        Button::East => 0x2000,          // Circle
-        Button::North => 0x1000,         // Triangle
-        Button::South => 0x4000,         // Cross
-        Button::RightTrigger2 => 0x0002, // R2
-        Button::LeftTrigger2 => 0x0001,  // L2
-        Button::LeftTrigger => 0x0004,   // L1
-        Button::RightTrigger => 0x0008,  // R1
-        Button::Select => 0x10000,       // Select
-        Button::RightThumb => 0x40000,   // R3
-        Button::Start => 0x80000,        // Start
-        Button::LeftThumb => 0x20000,    // L3
+        Button::LeftThumb => 0x0001,      // L3
+        Button::RightThumb => 0x0002,     // R3
+        Button::Start => 0x0004,          // Start
+        Button::Select => 0x0008,         // Select
+        Button::North => 0x1000,          // Triangle
+        Button::East => 0x2000,           // Circle
+        Button::South => 0x4000,          // Cross
+        Button::West => 0x8000,           // Square
+        Button::LeftTrigger => 0x10000,   // L1
+        Button::RightTrigger => 0x20000,  // R1
+        Button::LeftTrigger2 => 0x40000,  // L2
+        Button::RightTrigger2 => 0x80000, // R2
         _ => 0,
     }
 }
@@ -74,6 +75,10 @@ pub fn apply_gilrs_button_with_bindings(
         held.guard_held = pressed;
         snapshot.guard_held = pressed;
     }
+    if (acts[9] & bit) != 0 {
+        held.search_view_pressed = pressed;
+        snapshot.search_view_pressed = pressed;
+    }
     if (acts[10] & bit) != 0 {
         held.ready_weapon_pressed = pressed;
         snapshot.ready_weapon_pressed = pressed;
@@ -96,10 +101,12 @@ pub fn apply_gilrs_button_with_bindings(
         if (acts[8] & bit) != 0 {
             snapshot.inventory_pressed = true;
         }
-        if button == Button::RightThumb && (acts[9] & bit) == 0 && (acts[4] & bit) == 0 {
+        // Native modern camera shortcuts on R3 (0x0002) / L3 (0x0001) when unbound by PS2 actions.
+        let claimed_mask = acts.iter().fold(0u32, |acc, &m| acc | m);
+        if button == Button::RightThumb && (claimed_mask & 0x0002) == 0 {
             snapshot.camera_mode_cycle_pressed = true;
         }
-        if button == Button::LeftThumb && (acts[3] & bit) == 0 && (acts[10] & bit) == 0 {
+        if button == Button::LeftThumb && (claimed_mask & 0x0001) == 0 {
             snapshot.shoulder_swap_pressed = true;
         }
     }
@@ -120,6 +127,8 @@ pub struct HeldGamepadButtons {
     pub strafe_right: bool,
     /// Run / Guard button (`West`, PS2 Type 2 Square `0x8000` / `_DAT_0116db3c`).
     pub guard_held: bool,
+    /// Search View button (`LeftTrigger2`, PS2 Type 1/2 L2 `0x40000` / `DAT_003c8213`).
+    pub search_view_pressed: bool,
     /// D-pad directional held bitmask (`PROG_KEY_UP/DOWN/LEFT/RIGHT`, `SH2-254`).
     pub dpad_held_mask: u32,
 }
@@ -296,6 +305,7 @@ impl GilrsGamepadPoller {
             strafe_left: self.held.strafe_left,
             strafe_right: self.held.strafe_right,
             guard_held: self.held.guard_held,
+            search_view_pressed: self.held.search_view_pressed,
             dpad_held_mask: self.held.dpad_held_mask,
             ..Default::default()
         };

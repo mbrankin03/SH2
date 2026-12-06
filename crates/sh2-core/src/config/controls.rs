@@ -133,54 +133,58 @@ impl ControllerPreset {
         }
     }
 
-    /// Returns the 13 action bitmasks from `key_type1/2/3` (`SLUS_202.28` `0x00213610..0x00213750`):
-    /// `[Enter, Cancel, Skip, StepRight, StepLeft, Action, RunGuard, Light, Item, SearchView, Aim, Map, Pause]`.
+    /// Returns the 13 action bitmasks from `key_type1/2/3` (`SLUS_202.28` `0x00213610..0x00213750`),
+    /// using normalized pad bits from `shSysKeyNormalize` (`0x001be820`) / `shPadSet` (`0x001c5450`):
+    /// `0x0001=L3, 0x0002=R3, 0x0004=START, 0x0008=SELECT, 0x1000=TR, 0x2000=CI, 0x4000=CR,
+    /// 0x8000=SQ, 0x10000=L1, 0x20000=R1, 0x40000=L2, 0x80000=R2`.
+    ///
+    /// Order: `[Enter, Cancel, Skip, StepRight, StepLeft, Action, RunGuard, Light, Item, SearchView, Aim, Map, Pause]`.
     #[must_use]
     pub const fn bindings(self) -> [u32; 13] {
         match self {
             Self::Type1 => [
                 0x2000,  // Enter (Circle)
                 0x4000,  // Cancel (Cross)
-                0x0004,  // Skip (L1)
-                0x20000, // Step right (L3)
-                0x10000, // Step left (Select)
+                0x0004,  // Skip (Start)
+                0x20000, // Step right (R1)
+                0x10000, // Step left (L1)
                 0x2000,  // Action (Circle)
                 0x4000,  // Run/Guard (Cross)
                 0x8000,  // Light (Square)
-                0x000c,  // Item (L1 + R1)
-                0x40000, // Search View (R3)
-                0x80000, // Aim (Start)
+                0x000c,  // Item (Start + Select)
+                0x40000, // Search View (L2)
+                0x80000, // Aim (R2)
                 0x1000,  // Map (Triangle)
                 0x0000,  // Pause
             ],
             Self::Type2 => [
                 0x4000,  // Enter (Cross)
                 0x8000,  // Cancel (Square)
-                0x0004,  // Skip (L1)
-                0x20000, // Step right (L3)
-                0x10000, // Step left (Select)
+                0x0004,  // Skip (Start)
+                0x20000, // Step right (R1)
+                0x10000, // Step left (L1)
                 0x4000,  // Action (Cross)
                 0x8000,  // Run/Guard (Square)
                 0x2000,  // Light (Circle)
-                0x000c,  // Item (L1 + R1)
-                0x40000, // Search View (R3)
-                0x80000, // Aim (Start)
+                0x000c,  // Item (Start + Select)
+                0x40000, // Search View (L2)
+                0x80000, // Aim (R2)
                 0x1000,  // Map (Triangle)
                 0x0000,  // Pause
             ],
             Self::Type3 => [
-                0xa004,  // Enter (Square + Circle + L1)
+                0xa004,  // Enter (Square + Circle + Start)
                 0x4000,  // Cancel (Cross)
-                0x0004,  // Skip (L1)
-                0x80000, // Step right (Start)
-                0x40000, // Step left (R3)
+                0x0004,  // Skip (Start)
+                0x80000, // Step right (R2)
+                0x40000, // Step left (L2)
                 0xa000,  // Action (Square + Circle)
                 0x4000,  // Run/Guard (Cross)
                 0x1000,  // Light (Triangle)
-                0x0004,  // Item (L1)
-                0x10000, // Search View (Select)
-                0x20000, // Aim (L3)
-                0x0008,  // Map (R1)
+                0x0004,  // Item (Start)
+                0x10000, // Search View (L1)
+                0x20000, // Aim (R1)
+                0x0008,  // Map (Select)
                 0x0000,  // Pause
             ],
         }

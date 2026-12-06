@@ -306,3 +306,76 @@ fn test_hyper_spray_sfx_one_shot_latch_and_great_knife_run_lock() {
     ctrl.handle_combat_inputs(true, true, true, false, dt);
     assert_eq!(ctrl.pending_sfx.take(), Some(SE_HYPER_SPRAY_SHOT));
 }
+
+#[test]
+fn test_sh2_242_unarmed_ready_stays_free_and_downed_stomp_still_works() {
+    use crate::animation::{resolve_player_combat_anim, JamesBasicClips};
+
+    let mut ctrl = CombatController::new(false, false);
+    ctrl.weapon = WeaponGrip::None;
+    let dt = 1.0 / 60.0;
+
+    // 1. Holding Ready (`R2` / Right-Click) while unarmed must stay in `CombatMode::Free`
+    //    (`SLUS_202.28` `PlayerCheckAttack` `0x0021c920`: `DAT_003c840c != '\0'`).
+    for _ in 0..10 {
+        ctrl.handle_combat_inputs(true, false, false, false, dt);
+        assert_eq!(
+            ctrl.mode,
+            CombatMode::Free,
+            "unarmed ready_held must stay in CombatMode::Free"
+        );
+    }
+
+    // 2. Defensively recover to `Free` if `mode` is ever `Ready` or `Raise` with `WeaponGrip::None`.
+    for stale_mode in [CombatMode::Ready, CombatMode::Raise] {
+        ctrl.mode = stale_mode;
+        ctrl.handle_combat_inputs(true, false, false, false, dt);
+        assert_eq!(
+            ctrl.mode,
+            CombatMode::Free,
+            "stale unarmed {stale_mode:?} must immediately return to Free"
+        );
+    }
+
+    // 3. `resolve_player_combat_anim` must return `None` for unarmed `Free | Raise | Ready | Lower`
+    //    so `sim_core.animation_locked` can never lock onto `JamesBasicClips::IDLE`.
+    for mode in [
+        CombatMode::Free,
+        CombatMode::Raise,
+        CombatMode::Ready,
+        CombatMode::Lower,
+    ] {
+        assert!(
+            resolve_player_combat_anim(WeaponGrip::None, mode, None, false, 0).is_none(),
+            "unarmed {mode:?} must not resolve a combat animation override"
+        );
+    }
+    let stomp_cmd = resolve_player_combat_anim(WeaponGrip::None, CombatMode::Stomp, None, true, 0)
+        .expect("unarmed stomp must still resolve STOMP_DOWNED");
+    assert_eq!(stomp_cmd.clip, JamesBasicClips::STOMP_DOWNED);
+
+    // 4. Unarmed downed stomp/kick still dispatches directly from `Free` and returns to `Free`
+    //    even while `ready_held` remains true.
+    ctrl.mode = CombatMode::Free;
+    ctrl.handle_combat_inputs(true, true, true, true, dt);
+    // Hold-to-stomp (`HOLD_TIMER_THRESHOLD = 0.2s`) dispatches `CombatMode::Stomp` once threshold is reached.
+    for _ in 0..15 {
+        ctrl.handle_combat_inputs(true, false, true, true, dt);
+        if ctrl.mode == CombatMode::Stomp {
+            break;
+        }
+    }
+    assert_eq!(ctrl.mode, CombatMode::Stomp);
+    assert_eq!(ctrl.active_attack, Some(ATK_STOMPS[0]));
+    for _ in 0..240 {
+        ctrl.handle_combat_inputs(true, false, false, true, dt);
+        if ctrl.mode == CombatMode::Free {
+            break;
+        }
+    }
+    assert_eq!(
+        ctrl.mode,
+        CombatMode::Free,
+        "unarmed stomp must return to Free (never Ready) even when ready_held is true"
+    );
+}

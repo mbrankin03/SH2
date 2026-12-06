@@ -108,6 +108,7 @@ pub struct AudioEngine {
     pub(super) active_fmv_handle: Option<StaticSoundHandle>,
     pub(super) active_fmv_stream: Option<StreamingFmvHandle>,
     pub(super) active_voice_handle: Option<StaticSoundHandle>,
+    pub(super) voice_paused: bool,
     pub(super) active_dialogue: Option<ActiveDialogue>,
 
     pub(super) master_volume: f32,
@@ -234,6 +235,7 @@ impl AudioEngine {
             active_fmv_handle: None,
             active_fmv_stream: None,
             active_voice_handle: None,
+            voice_paused: false,
             active_dialogue: None,
             master_volume: DEFAULT_MASTER_VOL,
             bgm_volume: DEFAULT_BGM_VOL,

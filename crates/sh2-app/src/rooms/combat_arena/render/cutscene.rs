@@ -15,7 +15,23 @@ pub(super) fn step_cutscene_player(
 ) -> Option<CutsceneCameraSnapshot> {
     let mut cutscene_camera_override = None;
 
-    if !is_paused {
+    if is_paused {
+        if let Some(ref mut eng) = state.audio_engine {
+            eng.pause_voice();
+        }
+        if let Some(ref session) = state.drama_demo_session {
+            if session.player.locks_gameplay_input() {
+                cutscene_camera_override = Some(session.player.camera);
+            }
+        }
+        return cutscene_camera_override;
+    }
+
+    if let Some(ref mut eng) = state.audio_engine {
+        eng.resume_voice();
+    }
+
+    {
         let is_campaign = state.campaign_orchestrator.is_some();
         let subs_enabled = state.menu_ctrl.options_menu.draft_config.game.subtitles;
         let voice_pos_secs = state
@@ -172,10 +188,6 @@ pub(super) fn step_cutscene_player(
         {
             state.drama_demo_session = None;
             state.sim_core.sync_cutscene_handoff(None);
-        }
-    } else if let Some(ref session) = state.drama_demo_session {
-        if session.player.locks_gameplay_input() {
-            cutscene_camera_override = Some(session.player.camera);
         }
     }
 

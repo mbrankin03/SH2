@@ -364,7 +364,7 @@ fn equip_weapon_shortcut(state: &mut AppState, key_code: KeyCode) {
         _ => {}
     }
     p.clear_active_combat_action();
-    p.mode = if ready_held {
+    p.mode = if ready_held && p.weapon != WeaponGrip::None {
         CombatMode::Ready
     } else {
         CombatMode::Free

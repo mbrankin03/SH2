@@ -447,4 +447,23 @@ impl AudioEngine {
             }
         }
     }
+
+    /// Idempotently pauses or resumes only the active FMV cutscene audio stream (`SH2-242`).
+    pub fn set_fmv_audio_paused(&mut self, paused: bool) {
+        if let Some(ref fmv_stream) = self.active_fmv_stream {
+            fmv_stream.set_paused(paused);
+        }
+        if let Some(ref mut handle) = self.active_fmv_handle {
+            if paused {
+                if handle.state() == kira::sound::PlaybackState::Playing {
+                    handle.pause(Tween::default());
+                }
+            } else if matches!(
+                handle.state(),
+                kira::sound::PlaybackState::Paused | kira::sound::PlaybackState::Pausing
+            ) {
+                handle.resume(Tween::default());
+            }
+        }
+    }
 }

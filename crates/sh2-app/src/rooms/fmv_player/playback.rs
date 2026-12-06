@@ -79,10 +79,16 @@ pub(crate) fn tick_and_render_fmv_frame(
 ) -> bool {
     let mut finished_eof = false;
     #[cfg(feature = "dev-tools")]
-    let is_paused =
-        state.fmv_viewer.is_paused || state.fmv_playback.is_paused || state.bug_reporter.is_open;
+    let is_paused = state.fmv_viewer.is_paused
+        || state.fmv_playback.is_paused
+        || state.bug_reporter.is_open
+        || state.dev_console.is_open;
     #[cfg(not(feature = "dev-tools"))]
     let is_paused = state.fmv_playback.is_paused;
+
+    if let Some(ref mut engine) = state.audio_engine {
+        engine.set_fmv_audio_paused(is_paused);
+    }
 
     if let Some(ref mut session) = state.fmv_session {
         let fps = (session.header.fps() as f32).max(1.0);

@@ -34,6 +34,11 @@ pub(crate) fn redraw_frame(state: &mut AppState) {
     #[cfg(not(feature = "dev-tools"))]
     let bug_reporter_open = false;
 
+    #[cfg(feature = "dev-tools")]
+    let dev_console_open = state.dev_console.is_open;
+    #[cfg(not(feature = "dev-tools"))]
+    let dev_console_open = false;
+
     // 2. Advance menu transitions and loading screen fade state (paused while Bug Reporter is open)
     if !bug_reporter_open {
         tick_menu_and_loading_screen(state, dt.as_secs_f32());
@@ -63,6 +68,7 @@ pub(crate) fn redraw_frame(state: &mut AppState) {
         is_in_game && state.active_test_room == TestRoomKind::GrappleAnimationRoom;
     let is_loading_test = is_in_game && state.active_test_room == TestRoomKind::LoadingScreenTest;
     let is_paused = bug_reporter_open
+        || dev_console_open
         || (is_in_game && (state.menu_ctrl.pause_menu.is_open || state.ingame_menus.is_any_open()));
 
     if !bug_reporter_open && is_in_game && state.ingame_menus.is_any_open() {
@@ -169,7 +175,7 @@ pub(crate) fn redraw_frame(state: &mut AppState) {
     } else {
         #[cfg(feature = "dev-tools")]
         let prev_player_pos = state.sim_core.scenario.player_position;
-        let effective_dt = if bug_reporter_open {
+        let effective_dt = if bug_reporter_open || dev_console_open {
             std::time::Duration::ZERO
         } else {
             dt

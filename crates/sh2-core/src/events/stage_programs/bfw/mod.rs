@@ -1,15 +1,15 @@
 //! *Born from a Wish* (`Stages 53..=58`) `ev_prog` table & bespoke coroutine handlers.
 //!
 //! Decomposed into cohesive submodules (`AGENTS.md` §2):
-//! - [`specs`]: Binary-verified `sh2pc.exe` `Stage_Data::ev_prog` descriptors (`BFW_SPECS`).
-//! - [`heaven_town`]: Stages `53..=54` (Heaven's Night intro `demo 99`, Town West / Rosewater Park ending `demo 105`).
-//! - [`mansion_1f`]: Stage `55` (Baldwin Mansion 1F cutaways, `WishGravestonePuzzle` `#6`, Ernest `demos 102/104`).
-//! - [`mansion_2f_bf_ap`]: Stages `56..=58` (Mansion 2F/Attic `demos 100/101`, candle `0x4293` + `flag 710`,
+//! - `specs`: Binary-verified `sh2pc.exe` `Stage_Data::ev_prog` descriptors (`BFW_SPECS`).
+//! - `heaven_town`: Stages `53..=54` (Heaven's Night intro `demo 99`, Town West / Rosewater Park ending `demo 105`).
+//! - `mansion_1f`: Stage `55` (Baldwin Mansion 1F cutaways, `WishGravestonePuzzle` `#6`, Ernest `demos 102/104`).
+//! - `mansion_2f_bf_ap`: Stages `56..=58` (Mansion 2F/Attic `demos 100/101`, candle `0x4293` + `flag 710`,
 //!   Birthday Card `#7`, voices `#9..#13`, Basement `#1`, Blue Creek `#2`).
 //!
 //! Standard item pickups/uses and map pickups (`(53,2)`, `(55,1)`, `(55,4)`, `(55,5)`, `(55,9)`,
 //! `(56,3)`, `(56,4)` SE `0x4a3b`, `(56,5)`, `(58,1)`, `(58,3)`) return `false` from
-//! [`tick_bespoke`] so [`super::static_runner::tick_static_prog_spec`] executes them 1:1.
+//! `tick_bespoke` so `static_runner::tick_static_prog_spec` executes them 1:1.
 
 mod heaven_town;
 mod mansion_1f;

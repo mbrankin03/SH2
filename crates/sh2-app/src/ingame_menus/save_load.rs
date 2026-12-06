@@ -111,8 +111,8 @@ fn build_campaign_save_snapshot(
         room_id: state.sim_core.scenario.current_room.clone(),
         player_position: state.sim_core.scenario.player_position.to_array(),
         player_yaw: state.sim_core.scenario.player_yaw,
-        action_difficulty: state.menu_ctrl.title_sm.action_difficulty,
-        riddle_difficulty: state.menu_ctrl.title_sm.riddle_difficulty,
+        action_difficulty: state.sim_core.scenario.action_difficulty,
+        riddle_difficulty: state.sim_core.scenario.riddle_difficulty,
         play_time_secs,
         save_count: prev_count.saturating_add(1),
         save_version: sh2_core::campaign::SAVE_FORMAT_VERSION,
@@ -153,9 +153,23 @@ fn apply_loaded_snapshot(
             .inventory_mgr
             .restore_items(&snapshot.inventory_items);
     }
+    state.sim_core.scenario.action_difficulty = snapshot.action_difficulty;
+    state.sim_core.scenario.riddle_difficulty = snapshot.riddle_difficulty;
     state.menu_ctrl.title_sm.selected_scenario = snapshot.scenario;
     state.menu_ctrl.title_sm.action_difficulty = snapshot.action_difficulty;
     state.menu_ctrl.title_sm.riddle_difficulty = snapshot.riddle_difficulty;
+    state
+        .menu_ctrl
+        .options_menu
+        .draft_config
+        .game
+        .action_difficulty = snapshot.action_difficulty;
+    state
+        .menu_ctrl
+        .options_menu
+        .draft_config
+        .game
+        .riddle_difficulty = snapshot.riddle_difficulty;
     state.menu_ctrl.pause_menu.play_time_secs = snapshot.play_time_secs;
     state.ingame_menus.save_load = None;
     let target = sh2_ui::menu::LaunchTarget::Campaign {

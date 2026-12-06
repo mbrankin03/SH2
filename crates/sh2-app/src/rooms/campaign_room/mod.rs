@@ -170,8 +170,43 @@ impl CampaignRoomController {
     /// from the Title Screen (`NewGame` or `Continue`).
     pub(crate) fn start_session(state: &mut AppState, is_continue: bool) {
         let scenario = state.menu_ctrl.title_sm.selected_scenario;
-        let action_diff = state.menu_ctrl.title_sm.action_difficulty;
-        let riddle_diff = state.menu_ctrl.title_sm.riddle_difficulty;
+        let (action_diff, riddle_diff) = if is_continue {
+            let action = state.sim_core.scenario.action_difficulty;
+            let riddle = state.sim_core.scenario.riddle_difficulty;
+            state.menu_ctrl.title_sm.action_difficulty = action;
+            state.menu_ctrl.title_sm.riddle_difficulty = riddle;
+            state
+                .menu_ctrl
+                .options_menu
+                .draft_config
+                .game
+                .action_difficulty = action;
+            state
+                .menu_ctrl
+                .options_menu
+                .draft_config
+                .game
+                .riddle_difficulty = riddle;
+            (action, riddle)
+        } else {
+            let action = state.menu_ctrl.title_sm.action_difficulty;
+            let riddle = state.menu_ctrl.title_sm.riddle_difficulty;
+            state.sim_core.scenario.action_difficulty = action;
+            state.sim_core.scenario.riddle_difficulty = riddle;
+            state
+                .menu_ctrl
+                .options_menu
+                .draft_config
+                .game
+                .action_difficulty = action;
+            state
+                .menu_ctrl
+                .options_menu
+                .draft_config
+                .game
+                .riddle_difficulty = riddle;
+            (action, riddle)
+        };
         let streaming_mode = state
             .menu_ctrl
             .options_menu

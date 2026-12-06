@@ -411,6 +411,7 @@ fn test_act2_trg10_door(
         flashlight_on: true,
         action_difficulty: ActionDifficulty::Normal,
         player_can_search: true,
+        ..EventEvalInput::default()
     };
     let box_pos = [0u8; 10];
     let fired = evaluate_event_entry(&raw, &box_pos, &flags, &inv, &input);

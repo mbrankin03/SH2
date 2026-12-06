@@ -16,6 +16,7 @@ pub use shapes::{
 
 use crate::config::ActionDifficulty;
 use crate::inventory::InventoryManager;
+use crate::lighting::{sh2gfw_check_chara_dark_or_bright, DrawEnvData};
 use crate::types::{EventListEntry, EventShapeKind, EventTriggerKind, ItemListEntry};
 
 use super::EventFlags;
@@ -57,8 +58,15 @@ pub fn check_event_flag_conditions(entry: &EventListEntry, flags: &EventFlags) -
         && (f1 == 0 || flags.get(f1) == entry.flag_1_expected_set())
 }
 
-/// Evaluates `EventItemConditionCheck` (`SLUS_202.28` `0x001ab1a0`, `sh2pc.exe` `0x0048c670`)
-/// for a stage `Item_List` entry.
+/// Evaluates `EventItemConditionCheck` (`SLUS_202.28` `0x001ab1a0`, `Event/event.c:1804-1834`;
+/// `sh2pc.exe` `FUN_0048c670` `0x0048c670`, `sh2pc_00480000.c:7594-7650`) for a stage `Item_List`
+/// entry.
+///
+/// Exact difficulty rejection rules (`DAT_0122b384` / `DAT_01dbbff4`):
+/// - `0` (`Beginner`): matches none of the rejection branches -> rejects zero `cond_diff` values.
+/// - `1` (`Easy`): rejects `{2, 3, 6}`.
+/// - `2` (`Normal`): rejects `{1, 3, 5}`.
+/// - `3` (`Hard`): rejects `{1, 2, 4}`.
 pub fn event_item_condition_check(
     item: &ItemListEntry,
     action_difficulty: ActionDifficulty,
@@ -66,7 +74,8 @@ pub fn event_item_condition_check(
 ) -> bool {
     let cond_diff = item.difficulty_condition();
     let diff_blocked = match action_difficulty {
-        ActionDifficulty::Beginner | ActionDifficulty::Easy => matches!(cond_diff, 2 | 3 | 6),
+        ActionDifficulty::Beginner => false,
+        ActionDifficulty::Easy => matches!(cond_diff, 2 | 3 | 6),
         ActionDifficulty::Normal => matches!(cond_diff, 1 | 3 | 5),
         ActionDifficulty::Hard => matches!(cond_diff, 1 | 2 | 4),
     };
@@ -97,6 +106,12 @@ pub struct EventEvalInput {
     pub is_dark_room: bool,
     /// `true` when James's flashlight is on (`LightSpotOnOffCheck() != 0`, `SLUS_202.28` `0x001aad70`).
     pub flashlight_on: bool,
+    /// Active room [`DrawEnvData`] used for `sh2gfw_Check_CharaDarkOrBright` (`SLUS_202.28`
+    /// `0x0012f6d0`, `EventCheck` `0x001a7ed0:664-666`) on `Item_List` pickups in dark rooms.
+    pub draw_env: Option<&'static DrawEnvData>,
+    /// `true` when the active room's `DrawEnvData` BG spotlight (`+0x08`) is currently active
+    /// (e.g., Wood Side Room 205 mannequin beam before flashlight pickup).
+    pub bg_spot_active: bool,
     /// Current action difficulty (for `Item_List` filtering in `EventItemConditionCheck`).
     pub action_difficulty: ActionDifficulty,
     /// `true` if player controls/stamina allow search interactions (`param_1 != 0`).
@@ -112,6 +127,8 @@ impl Default for EventEvalInput {
             used_item_id: None,
             is_dark_room: false,
             flashlight_on: true,
+            draw_env: None,
+            bg_spot_active: false,
             action_difficulty: ActionDifficulty::Normal,
             player_can_search: true,
         }
@@ -125,6 +142,24 @@ impl EventEvalInput {
     #[inline]
     pub const fn has_light(&self) -> bool {
         !self.is_dark_room || self.flashlight_on
+    }
+
+    /// Returns `true` when an `Item_List` pickup is sufficiently lit to be collected
+    /// (`SLUS_202.28` `EventCheck` `0x001a7ed0:640-666`, `sh2pc.exe` `FUN_0048e070` `0x0048e070:8843-8865`):
+    /// either [`Self::has_light`] is `true`, or `sh2gfw_Check_CharaDarkOrBright` (`0x0012f6d0`)
+    /// returns `true` for the item's world position under the active room's `DrawEnvData` lights.
+    #[inline]
+    pub fn is_item_lit(&self, item: &ItemListEntry) -> bool {
+        if self.has_light() {
+            return true;
+        }
+        self.draw_env.is_some_and(|env| {
+            sh2gfw_check_chara_dark_or_bright(
+                glam::Vec3::from_array(item.position()),
+                env,
+                self.bg_spot_active,
+            )
+        })
     }
 }
 
@@ -275,7 +310,7 @@ pub fn event_check(
                 continue;
             }
             if item_check_look_point(item, input.player_pos, input.player_rot_y)
-                && input.has_light()
+                && input.is_item_lit(item)
             {
                 return Some(EVENT_ITEM_INDEX_BASE + idx);
             }

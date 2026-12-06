@@ -111,6 +111,8 @@ impl AppMenuController {
         let (mod_vfs, mod_entries) = Self::build_mod_vfs(&resolver, &loaded_config);
         options_menu.set_mods(mod_entries);
         let mut title_sm = TitleStateMachine::new();
+        title_sm.action_difficulty = loaded_config.game.action_difficulty;
+        title_sm.riddle_difficulty = loaded_config.game.riddle_difficulty;
         let save_dir = crate::save_paths::resolve_save_dir(&path, &loaded_config);
         let repo = sh2_core::campaign::SaveSlotRepository::new(&save_dir);
         let has_saves = !repo

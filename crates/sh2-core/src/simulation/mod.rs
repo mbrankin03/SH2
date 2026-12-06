@@ -86,6 +86,10 @@ pub struct SimulationCore {
     /// Whether James exhausted breathing (`SE_JAMES_TIRED_BREATH` `0x2B09`, vol `0.3`) triggered
     /// during the most recent `update()` call (`PlayerCheckSoundUpper` `0x00284fd0` / `FUN_0054a1d0`).
     pub tired_breath_triggered_since_last_poll: bool,
+    /// `Some(is_on)` when the pocket flashlight was toggled via gamepad `light_toggle_pressed`
+    /// during the most recent `update()` call (`EventMain` `0x001a7810:264-268`,
+    /// `LightSpotOnOffSet` `0x001aadd0`), consumed by `sh2-app` to play the click SFX.
+    pub flashlight_toggled_since_last_poll: Option<bool>,
     /// Edge-trigger latch (`DAT_003c836c` / `DAT_01fb806c`) ensuring `0x2B09` fires once per `TIRED_1` loop.
     tired_breath_latch: bool,
     /// When true, locomotion state changes do not overwrite the active animation clip.
@@ -157,6 +161,7 @@ impl SimulationCore {
             footstep_triggered_since_last_poll: false,
             blood_footstep_triggered: false,
             tired_breath_triggered_since_last_poll: false,
+            flashlight_toggled_since_last_poll: None,
             tired_breath_latch: false,
             animation_locked: false,
             event_anim: PlayerEventAnimState::None,
@@ -209,9 +214,14 @@ impl SimulationCore {
         // 1. Poll and update gamepad state
         self.input.update();
 
-        // 2. Handle flashlight toggle (`LightSpotOnOffCheck` @ `SLUS_202.28` `0x001aad70`)
-        if self.input.state.light_toggle_pressed {
-            let _ = self.scenario.toggle_flashlight();
+        // 2. Handle flashlight toggle (`LightSpotOnOffCheck` @ `SLUS_202.28` `0x001aad70`,
+        //    `EventMain` `0x001a7810:264-268` / `LightSpotOnOffSet` `0x001aadd0`).
+        if self.input.state.light_toggle_pressed
+            && self.scenario.has_flashlight()
+            && !self.scenario.flags.get(272)
+        {
+            let is_on = self.scenario.toggle_flashlight();
+            self.flashlight_toggled_since_last_poll = Some(is_on);
         }
 
         // 3. Update character position and turning via authentic PS2 locomotion controller + SH2-93 camera bridge

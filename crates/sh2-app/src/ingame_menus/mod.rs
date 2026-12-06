@@ -208,8 +208,23 @@ pub(crate) fn open_map_direct(state: &mut AppState, from_inventory: bool) {
         [pos.x, pos.y, pos.z],
         &state.sim_core.scenario.flags,
     );
-    let is_dark_room = state.sim_core.scenario.is_current_stage_dark();
+    let (_, is_dark_room) = sh2_core::lighting::resolve_room_night_or_day(
+        state.sim_core.scenario.current_stage,
+        &state.sim_core.scenario.current_room,
+        state.sim_core.scenario.is_current_stage_dark(),
+    );
     let flashlight_active = state.sim_core.scenario.is_flashlight_active();
+    // `SLUS_202.28` `EventMain` (`0x001a7810:272-274`) & `sh2pc.exe` (`0x0048e81b:9182`):
+    // allow map reading in dark rooms when James is illuminated by room lights
+    // (`sh2gfw_Check_CharaDarkOrBright(_sh2jms) != 0`, e.g. Wood Side 1F Lobby `ap22`), or in
+    // retail PC room `0xaa`.
+    let chara_bright = sh2_core::lighting::is_position_lit_by_room_lights(
+        &state.sim_core.scenario.current_room,
+        state.sim_core.scenario.is_current_stage_dark(),
+        pos,
+        state.sim_core.scenario.has_flashlight(),
+    );
+    let has_light_for_map = flashlight_active || chara_bright || room_id == 0xaa;
 
     // Exact ChizuMain (`0x001c6b90` lines 48-54) fallback: if current area map is unowned,
     // fall back to Map 1 (Town Overall) when flag 24 is set.
@@ -231,7 +246,7 @@ pub(crate) fn open_map_direct(state: &mut AppState, from_inventory: bool) {
         target_map_id,
         &state.sim_core.scenario.flags,
         is_dark_room,
-        flashlight_active,
+        has_light_for_map,
     ) {
         MapReadCheck::Allowed => open_map_sheet(
             state,
@@ -241,14 +256,34 @@ pub(crate) fn open_map_direct(state: &mut AppState, from_inventory: bool) {
             from_inventory,
         ),
         MapReadCheck::TooDark => {
-            emit_menu_sound(state, MenuSoundCue::Cancel, "Map");
             if from_inventory {
+                emit_menu_sound(state, MenuSoundCue::Cancel, "Map");
                 state
                     .ingame_menus
                     .inventory
                     .show_toast("It's too dark to read the map here.");
-            } else if let Some(ref mut orch) = state.campaign_orchestrator {
-                restore_gameplay_phase_on_map_reject(orch);
+            } else {
+                // `SLUS_202.28` `EventExecChizuFail` (`0x001aae40`, `Event/event.c:1702-1725`) /
+                // `sh2pc.exe` `FUN_0048c420` (`0x0048c420`): displays `common_msg_e.mes` index 2
+                // (`"It's too dark to read the map."`), locks James until dismissed, and emits
+                // NO Cancel SFX.
+                let prefer_sh2ee = state
+                    .menu_ctrl
+                    .options_menu
+                    .draft_config
+                    .video
+                    .texture_quality
+                    != sh2_core::config::WorldTextureQuality::OriginalPs2;
+                state.clear_held_gameplay_keys();
+                state.campaign_messages.show_common_message(
+                    state.sim_core.scenario.current_stage,
+                    prefer_sh2ee,
+                    2,
+                    "It's too dark to read the map.",
+                );
+                if let Some(ref mut orch) = state.campaign_orchestrator {
+                    restore_gameplay_phase_on_map_reject(orch);
+                }
             }
             tracing::info!("Map blocked (EventExecChizuFail): too dark without flashlight.");
         }

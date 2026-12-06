@@ -41,6 +41,7 @@ fn event_check_triggers_0_through_10_first_match_wins_and_consume_item() {
         flashlight_on: true,
         action_difficulty: ActionDifficulty::Normal,
         player_can_search: true,
+        ..EventEvalInput::default()
     };
     let action = EventEvalInput {
         action_pressed: true,

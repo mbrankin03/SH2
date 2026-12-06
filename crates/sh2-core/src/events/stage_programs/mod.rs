@@ -174,6 +174,8 @@ pub(crate) struct ProgTickOut {
     pub deleted_item_model: Option<i32>,
     /// Enemy wake command `(kind, arg)` emitted by `FUN_004a8be0(kind, arg)`.
     pub enemy_wake_kind: Option<(u8, u8)>,
+    /// Stage 21 `#3` (`EvProgTriheadOnRoof` `0x0058cad0`): apply 1:1 roof push HP drop (`0.7`/`0.05`).
+    pub apply_roof_ph_push: bool,
 }
 
 /// Looks up the binary-verified [`StaticProgSpec`] for `(stage, prog_no)` across all 58 stages.
@@ -183,8 +185,8 @@ pub fn find_static_prog_spec(stage: u8, prog_no: u8) -> Option<&'static StaticPr
         1 | 2 | 4 | 5 | 14 => act1_intro_town::specs_for_stage(stage),
         6..=13 => act1_apartments::specs_for_stage(stage),
         15..=27 => act1_bowling_hospital::specs_for_stage(stage),
-        28..=33 => act2_society_prison::ACT2_SOCIETY_PRISON_SPECS,
-        34..=38 => act2_labyrinth_lake::ACT2_LABYRINTH_LAKE_SPECS,
+        28..=33 => act2_society_prison::specs_for_stage(stage),
+        34..=38 => act2_labyrinth_lake::specs_for_stage(stage),
         39..=47 => act2_hotel::specs_for_stage(stage),
         48..=52 => endings::ENDINGS_SPECS,
         53..=58 => bfw::BFW_SPECS,
@@ -353,9 +355,9 @@ pub(crate) fn dispatch_stage_program(
         28..=33 => {
             act2_society_prison::tick_bespoke(p, down, flags, puzzle, inventory, overlay, &mut out)
         }
-        34..=38 => {
-            act2_labyrinth_lake::tick_bespoke(p, down, flags, puzzle, overlay, riddle, &mut out)
-        }
+        34..=38 => act2_labyrinth_lake::tick_bespoke(
+            p, down, flags, puzzle, inventory, overlay, riddle, &mut out,
+        ),
         39..=47 => act2_hotel::tick_bespoke(
             p,
             down,

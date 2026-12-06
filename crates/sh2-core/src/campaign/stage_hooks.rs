@@ -3,6 +3,10 @@
 //!
 //! All flag mutations, room IDs, and RNG thresholds are verified 1:1 from `sh2pc.exe`
 //! (`Stage_Data::stage_init_fn` and `Stage_Data::room_init_fn` tables).
+//!
+//! Note: per-frame Act 1 `EvAllTimeFunc` / `EvSoundCallAfterLoad` / room door overrides
+//! (`act1_eval_alltime_and_room`, covering Stages 14–27) are already evaluated live on every
+//! active gameplay tick in [`crate::campaign::stage_runtime`] (`SH2-247`).
 
 use crate::events::horror_triggers::StageEventDispatcher;
 use crate::events::stages_act1::{act1_eval_stage_init, Act1StageId};
@@ -137,6 +141,12 @@ pub fn eval_room_init_hook(
         // `sh2pc.exe` `0x00582a00` (`stage_labyrinth_w` `room_init_fn`)
         34 if room_id == 0x89 && flags.get(327) && !flags.get(368) => {
             flags.set(328, true);
+        }
+        // `sh2pc.exe` `0x005801f0` / `0x00580250` (`stage_labyrinth_n` `room_init_fn`):
+        // Entering corpse room `0x8b` after pulling a wrong noose (`355..=360`) without solving
+        // (`343..=348`) resets the pulled ropes and raises ambush `flag 365`.
+        36 if room_id == 0x8b => {
+            let _ = crate::events::stages_act2::on_enter_hangman_corpse_room(flags);
         }
         // `sh2pc.exe` `0x0057a240` (`stage_hotel_2f_f` `room_init_fn`, Stage 41 `Hotel2fNormal`)
         41 if room_id == 0x9f && (rng.next_i32() & 3) == 0 => {

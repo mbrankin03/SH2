@@ -265,16 +265,29 @@ impl ScenarioState {
             self.event_flags.insert(526);
             self.boss_events.ph_battle_end_complete = true;
         }
-        if events.flesh_lips_battle_cleared {
+        if events.flesh_lips_battle_cleared && !self.boss_events.flesh_lips_battle_cleared {
+            // `stg_hospital_1fw_b.c` `EvAllTimeFunc` (`sh2pc.exe` `0x0058bece`, `ACT1_HOSPITAL_1FW_B_EVENT_LIST[3]`):
+            // `flag(210)` (`0xd2`, `0x01f7a9f8 & 0x40000`) triggers `ev_prog #3` (`go_to_ura_a.dds`) -> `#4` (`go_to_ura_b.dds`).
+            self.flags.set(210, true);
+            self.event_flags.insert(210);
             self.boss_events.flesh_lips_battle_cleared = true;
         }
-        if events.abstract_daddy_defeated {
+        if events.abstract_daddy_defeated && !self.boss_events.abstract_daddy_defeated {
+            // `enPAPCtrlDown` (`SLUS_202.28` `0x0015baf0:1156`): `_DAT_01126458 |= 0x4000` -> `flag(334)`.
+            // Automatically fires Stage 35 `STAGE_LABYRINTH_E_EV[4]` (`prog[4]`, `demo 68` `papa_agl`).
+            self.set_flag(334);
             self.boss_events.abstract_daddy_defeated = true;
         }
-        if events.eddie_room1_escaped {
+        if events.eddie_room1_escaped && !self.boss_events.eddie_room1_escaped {
+            // `enEDBCtrlEscape2` (`SLUS_202.28` `0x0014c2b0:1433`): `_DAT_0112645c |= 0x200000` -> `flag(373)`.
+            // Automatically fires Stage 37 `STAGE_EDDIE_BOSS_EV[1]` (`prog[2]`, `demo 73`).
+            self.set_flag(373);
             self.boss_events.eddie_room1_escaped = true;
         }
-        if events.eddie_room2_dead {
+        if events.eddie_room2_dead && !self.boss_events.eddie_room2_dead {
+            // `enEDBCtrlDead` (`SLUS_202.28` `0x0014c750:1531`): `_DAT_0112645c |= 0x400000` -> `flag(374)`.
+            // Automatically fires Stage 37 `STAGE_EDDIE_BOSS_EV[3]` (`prog[4]`, `demo 75`).
+            self.set_flag(374);
             self.boss_events.eddie_room2_dead = true;
         }
         if events.twin_ph_suicide_ready && !self.boss_events.twin_ph_suicide_ready {

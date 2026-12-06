@@ -2,7 +2,7 @@
 
 use crate::state::AppState;
 use sh2_core::modern_camera::{GameplayCameraMode, OtsReticleState};
-use sh2_core::DRAMA_DEMO_CATALOG;
+use sh2_core::{drama_demo_catalog_get, drama_demo_catalog_len};
 use sh2_ui::menu::TestRoomKind;
 
 fn ensure_hud_begun(hud_begun: &mut bool, state: &mut AppState) {
@@ -518,22 +518,24 @@ fn render_cutscene_borders_and_telemetry(
         let story_modal_open = false;
         if !is_campaign && !story_modal_open {
             ensure_hud_begun(hud_begun, state);
-            let demo_entry =
-                &DRAMA_DEMO_CATALOG[state.selected_drama_demo_idx % DRAMA_DEMO_CATALOG.len()];
-            state.menu_rasterizer.draw_text(
-                &format!(
-                    "[3D CUTSCENE READY [{}/{}]: {} (demo_no={}) — Press [G] to Play, [, / .] to Cycle]",
-                    state.selected_drama_demo_idx + 1,
-                    DRAMA_DEMO_CATALOG.len(),
-                    demo_entry.title,
-                    demo_entry.demo_no
-                ),
-                20,
-                612,
-                1,
-                muted,
-                true,
-            );
+            let total = drama_demo_catalog_len();
+            if let Some(demo_entry) = drama_demo_catalog_get(state.selected_drama_demo_idx % total)
+            {
+                state.menu_rasterizer.draw_text(
+                    &format!(
+                        "[3D CUTSCENE READY [{}/{}]: {} (demo_no={}) — Press [G] to Play, [, / .] to Cycle]",
+                        state.selected_drama_demo_idx + 1,
+                        total,
+                        demo_entry.title,
+                        demo_entry.demo_no
+                    ),
+                    20,
+                    612,
+                    1,
+                    muted,
+                    true,
+                );
+            }
         }
     }
     None

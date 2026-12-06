@@ -8,6 +8,8 @@
 mod anim_info;
 mod atmosphere;
 mod catalog;
+mod catalog_act1b;
+mod catalog_act2a;
 mod catalog_act2b;
 mod culling;
 mod dog_room;
@@ -28,16 +30,20 @@ pub use atmosphere::{
     R_LAB_BOTTOM_D_ID, R_LAB_TOP_H_ID, TIME_OF_DAY_APARTMENT_DAY, TIME_OF_DAY_CLOSET_DARKENED,
 };
 pub use catalog::{
-    find_drama_demo_by_id, find_drama_demo_by_no, sequence_chain_for_demo_no, CutsceneSequenceStep,
-    DramaDemoPlayInfo, SubtitleWindow, DRAMA_DEMO_CATALOG, SUBTITLES_BP_EDI_1, SUBTITLES_BP_EDI_2,
-    SUBTITLES_DEAI, SUBTITLES_DEAI_C, SUBTITLES_FIRE_AGL, SUBTITLES_FIRST_BATTLE,
-    SUBTITLES_FIRST_TOILET, SUBTITLES_FUKATSU_A, SUBTITLES_GEKIJOU_A, SUBTITLES_GERO_EDI,
-    SUBTITLES_HAKA_AGL, SUBTITLES_HAKA_AGL_H, SUBTITLES_HAKA_AGL_I, SUBTITLES_HEI_LAU,
-    SUBTITLES_KAGIKERI, SUBTITLES_KILLER_EDI, SUBTITLES_KNIFE_AGL, SUBTITLES_MAR_DEAI_FULL,
-    SUBTITLES_MAR_SAIKAI, SUBTITLES_MRY_YARINAOSHI_A, SUBTITLES_PAPA_AGL, SUBTITLES_PIANO_LAU,
-    SUBTITLES_PIANO_LAU_E, SUBTITLES_RADIO_GERO, SUBTITLES_SANKAKU1, SUBTITLES_TENBOU,
-    SUBTITLES_TOMATTA, SUBTITLES_VTR,
+    drama_demo_catalog_get, drama_demo_catalog_len, drama_demo_catalog_position_by_id,
+    drama_demo_catalog_position_for_stage, find_drama_demo_by_id, find_drama_demo_by_no,
+    find_drama_demo_for_stage, sequence_chain_for_demo_no, sequence_chain_for_stage_demo,
+    CutsceneSequenceStep, DramaDemoPlayInfo, SubtitleWindow, DRAMA_DEMO_CATALOG,
+    SUBTITLES_BP_EDI_1, SUBTITLES_BP_EDI_2, SUBTITLES_DEAI, SUBTITLES_DEAI_C, SUBTITLES_DUST,
+    SUBTITLES_FIRE_AGL, SUBTITLES_FIRST_BATTLE, SUBTITLES_FIRST_TOILET, SUBTITLES_FUKATSU_A,
+    SUBTITLES_GEKIJOU_A, SUBTITLES_GERO_EDI, SUBTITLES_HAKA_AGL, SUBTITLES_HAKA_AGL_H,
+    SUBTITLES_HAKA_AGL_I, SUBTITLES_HEI_LAU, SUBTITLES_KAGIKERI, SUBTITLES_KILLER_EDI,
+    SUBTITLES_KNIFE_AGL, SUBTITLES_MAR_DEAI_FULL, SUBTITLES_MAR_SAIKAI, SUBTITLES_MRY_YARINAOSHI_A,
+    SUBTITLES_PAPA_AGL, SUBTITLES_PIANO_LAU, SUBTITLES_PIANO_LAU_E, SUBTITLES_RADIO_GERO,
+    SUBTITLES_SANKAKU1, SUBTITLES_TENBOU, SUBTITLES_TOMATTA, SUBTITLES_VTR,
 };
+pub use catalog_act1b::{DRAMA_DEMO_CATALOG_ACT1B, SEQ_GO_TO_URA, SEQ_MAR_DEAD};
+pub use catalog_act2a::ACT2A_DRAMA_DEMO_CATALOG;
 pub use catalog_act2b::ACT2B_DRAMA_DEMO_CATALOG;
 pub use culling::{
     camera_basis_vectors, is_sphere_inside_4x3_frustum, should_cull_parked_offscreen_actor,

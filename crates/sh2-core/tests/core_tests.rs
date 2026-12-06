@@ -3,6 +3,7 @@
 //! per-file compilation and linking overhead across CI and local runs.
 
 mod core_suite {
+    mod act2a_golden_path_test;
     mod combat_phase1_parity_test;
     mod combat_phase2_enemy_parity_test;
     mod creature_anim_sync_test;
@@ -44,6 +45,7 @@ mod core_suite {
     mod sh2_245_static_prog_spec;
     mod sh2_246_stage_audit_test;
     mod sh2_247_stage_runtime_golden_path_test;
+    mod sh2_249_act1b_golden_path;
     mod sh2_251_act2b_hotel_endings;
     mod sh2_83_combat_cutscene_head_tracking;
     mod sh2_91_fullscreen_images_parity;

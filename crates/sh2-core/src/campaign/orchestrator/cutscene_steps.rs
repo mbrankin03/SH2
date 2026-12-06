@@ -1,7 +1,9 @@
 //! `DramaDemo` (`.dds`) and `FmvPlayback` (`.bik`) phase ticking and post-cutscene handoff
 //! helpers for [`CampaignOrchestrator`].
 
-use crate::cutscene::{find_drama_demo_by_no, sequence_chain_for_demo_no, CutsceneSequenceStep};
+use crate::cutscene::{
+    find_drama_demo_for_stage, sequence_chain_for_stage_demo, CutsceneSequenceStep,
+};
 use crate::event_camera::PostSequenceRestorePolicy;
 use crate::events::engine::StageTransitionCommand;
 use crate::events::is_connected_stage_pair;
@@ -78,7 +80,8 @@ impl CampaignOrchestrator {
                 effects.allow_gameplay_sim = true;
             }
         } else if input.drama_demo_finished {
-            let chain = sequence_chain_for_demo_no(demo_no as u16);
+            let stage_id = sim.scenario.current_stage;
+            let chain = sequence_chain_for_stage_demo(stage_id, demo_no as u16);
             let next_step = chain.get(chain_cursor + 1).copied();
             match next_step {
                 Some(CutsceneSequenceStep::FmvMovie { .. }) => {
@@ -97,7 +100,7 @@ impl CampaignOrchestrator {
                     self.start_drama_demo_at_cursor(
                         DramaDemoTrigger {
                             demo_no: u32::from(next_demo),
-                            demo_id: find_drama_demo_by_no(next_demo).map(|d| d.id),
+                            demo_id: find_drama_demo_for_stage(stage_id, next_demo).map(|d| d.id),
                             post_pos,
                             post_yaw,
                             restore_policy,

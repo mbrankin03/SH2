@@ -1,0 +1,148 @@
+use super::*;
+use sh2_core::fog::{
+    BLUE_CREEK_FLASHLIGHT_FOG_NEAR_MM, BLUE_CREEK_ORIGINAL_FOG_NEAR_MM, R_APT_W_RM_208_209_ID,
+    R_EDI_BOSS_CORRIDOR_ID, R_EDI_BOSS_RM_1_ID, R_EDI_BOSS_RM_2_ID,
+};
+
+#[test]
+fn blue_creek_209_updates_fog_near_and_depth_coeffs_per_frame() {
+    let room_id = resolve_ps2_room_id("ap28", TestRoomKind::ObservationDeck);
+    assert_eq!(room_id, R_APT_W_RM_208_209_ID);
+
+    let base = FogUniforms::default();
+    let video = VideoOptions::default();
+
+    let (off_fog, off_eval) =
+        evaluate_effective_room_fog(&base, "ap28", room_id, 0.0, -500.0, false, &video, true);
+    let (on_fog, _on_eval) =
+        evaluate_effective_room_fog(&base, "ap28", room_id, 0.0, -500.0, true, &video, true);
+    let (vanilla_on_fog, _vanilla_eval) =
+        evaluate_effective_room_fog(&base, "ap28", room_id, 0.0, -500.0, true, &video, false);
+
+    assert!(!off_eval.outdoor_layers_enabled);
+    assert_eq!(off_fog.layer2_params[3], 0.0);
+    assert_eq!(off_fog.fog_near, BLUE_CREEK_ORIGINAL_FOG_NEAR_MM);
+    assert_eq!(on_fog.fog_near, BLUE_CREEK_FLASHLIGHT_FOG_NEAR_MM);
+    assert_eq!(vanilla_on_fog.fog_near, BLUE_CREEK_ORIGINAL_FOG_NEAR_MM);
+    assert_ne!(off_fog.depth_fog_params, on_fog.depth_fog_params);
+}
+
+#[test]
+fn final_boss_arena_updates_fog_uniforms_above_camera_y_threshold() {
+    let room_id = resolve_ps2_room_id("ru73", TestRoomKind::ObservationDeck);
+    let base = FogUniforms::default();
+    let video = VideoOptions::default();
+
+    let (lower_fog, lower_eval) =
+        evaluate_effective_room_fog(&base, "ru73", room_id, 0.0, -12000.0, true, &video, true);
+    let (upper_fog, upper_eval) =
+        evaluate_effective_room_fog(&base, "ru73", room_id, 0.0, -16000.0, true, &video, true);
+
+    assert!(!lower_eval.final_boss_upper_override);
+    assert!(upper_eval.final_boss_upper_override);
+    assert_ne!(lower_fog.fog_color, upper_fog.fog_color);
+    assert!(upper_fog.fog_far > lower_fog.fog_far);
+    assert_ne!(lower_fog.density, upper_fog.density);
+    assert_ne!(lower_fog.depth_fog_params, upper_fog.depth_fog_params);
+}
+
+#[test]
+fn eddie_meat_locker_rooms_resolve_and_reach_fog_blow_system() {
+    let mut blow = sh2_renderer::fog::FogBlowSystem::new();
+    for (stage_code, expected_id) in [
+        ("ps185", R_EDI_BOSS_CORRIDOR_ID),
+        ("ps189", R_EDI_BOSS_RM_1_ID),
+        ("ps193", R_EDI_BOSS_RM_2_ID),
+    ] {
+        let room_id = resolve_ps2_room_id(stage_code, TestRoomKind::ObservationDeck);
+        assert_eq!(room_id, expected_id);
+        let (fog, eval) = evaluate_effective_room_fog(
+            &FogUniforms::default(),
+            stage_code,
+            room_id,
+            0.0,
+            -500.0,
+            true,
+            &VideoOptions::default(),
+            true,
+        );
+        assert!(!eval.outdoor_layers_enabled);
+        assert!(fog.density > 0.0);
+        blow.set_room(room_id);
+        assert_eq!(blow.active_room_id, expected_id);
+    }
+}
+
+#[test]
+fn sh2_238_indoor_rooms_never_inherit_observation_deck_grey_fog_or_fcl() {
+    // Regression for SH2-238 (N11 ap22, N14/N15 ap50, and whole-game indoor rooms):
+    // even when `active_test_room` is still `TestRoomKind::ObservationDeck` and `base_fog`
+    // holds stale outdoor grey fog (`19000..33000 mm`), indoor campaign rooms must resolve to
+    // pitch-black darkness with `outdoor_layers_enabled == false`, `particle_count == 0`, and
+    // zero `obGB.fcl` fallback.
+    let stale_outdoor_base = FogUniforms {
+        fog_color: [0.2745, 0.2745, 0.2745, 1.0],
+        fog_near: 19_000.0,
+        fog_far: 33_000.0,
+        layer2_params: [0.055, 1.4, 100.0, 1.0],
+        ..FogUniforms::default()
+    };
+    let video = VideoOptions::default();
+
+    for indoor_room in [
+        "ap22", "ap50", "ap01", "ap30", "hp01", "hp50", "ps01", "ps70", "rr01", "bw01", "th01",
+        "ma01",
+    ] {
+        let room_id = resolve_ps2_room_id(indoor_room, TestRoomKind::ObservationDeck);
+        assert_ne!(
+            room_id, R_OBSV_DECK_ID,
+            "{indoor_room} must never fall back to R_OBSV_DECK_ID"
+        );
+        let (fog, eval) = evaluate_effective_room_fog(
+            &stale_outdoor_base,
+            indoor_room,
+            room_id,
+            0.0,
+            -800.0,
+            false,
+            &video,
+            true,
+        );
+        assert!(
+            !eval.outdoor_layers_enabled,
+            "{indoor_room} must disable 2D/3D outdoor fog layers"
+        );
+        assert_eq!(
+            fog.layer2_params[3], 0.0,
+            "{indoor_room} GPU outdoor_layers_enabled uniform must be 0.0"
+        );
+        assert_eq!(
+            eval.particle_count, 0,
+            "{indoor_room} must have zero outdoor fog particles"
+        );
+        assert_eq!(
+            fog.fog_color,
+            [0.0, 0.0, 0.0, 1.0],
+            "{indoor_room} must fade to pitch-black darkness, not grey"
+        );
+        if let Some(room_no) = indoor_room
+            .strip_prefix("ap")
+            .and_then(|s| s.parse::<u16>().ok())
+        {
+            let env = sh2_core::lighting::lookup_draw_env("AP", room_no).expect("AP DrawEnvData");
+            let (expected_far, expected_near, _, _) = env.effective_fog_bounds(true);
+            assert_eq!(fog.fog_near, expected_near);
+            assert_eq!(fog.fog_far, expected_far);
+        }
+    }
+
+    // Standalone empty-room ObservationDeck test room still falls back to `R_OBSV_DECK_ID`.
+    assert_eq!(
+        resolve_ps2_room_id("", TestRoomKind::ObservationDeck),
+        R_OBSV_DECK_ID
+    );
+    // Non-fcl indoor room must NOT load `obGB.fcl`.
+    let mut cache = None;
+    assert!(load_or_get_stage_fcl(&mut cache, "ap50", TestRoomKind::ObservationDeck).is_none());
+    assert!(load_or_get_stage_fcl(&mut cache, "ap22", TestRoomKind::ObservationDeck).is_none());
+}

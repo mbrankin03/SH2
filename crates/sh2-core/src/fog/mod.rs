@@ -24,6 +24,7 @@
 
 mod constants;
 mod eval;
+mod gating;
 pub mod particles;
 mod types;
 pub mod wind;
@@ -33,6 +34,7 @@ mod tests;
 
 pub use constants::*;
 pub use eval::*;
+pub use gating::*;
 pub use particles::{FogEnvParams, FogParticle, FogParticleVolume};
 pub use types::*;
 pub use wind::{

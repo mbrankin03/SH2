@@ -119,7 +119,11 @@ impl CampaignMessageState {
         msg_id: u16,
         fallback_text: &str,
     ) {
-        self.ensure_tables_loaded(stage_id, prefer_sh2ee);
+        let language = self
+            .common_table
+            .as_ref()
+            .map_or(GameLanguage::English, |(_, lang, _)| *lang);
+        self.ensure_tables_loaded(stage_id, prefer_sh2ee, language);
         let (mut pages, mut colored_pages) =
             self.resolve_pages_and_spans(CampaignMessageSource::Common, msg_id);
         if pages.is_empty() {

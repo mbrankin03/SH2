@@ -14,7 +14,8 @@ pub(crate) fn fog_for_campaign_manifest(
     enable_sh2ee_world_fixes: bool,
 ) -> FogUniforms {
     let ps2_room_id = sh2_core::fog::room_id_from_stage_code(&manifest.room_id);
-    let eval = sh2_core::fog::evaluate_room_fog_with_fixes(
+    let eval = sh2_core::fog::evaluate_stage_fog_with_fixes(
+        &manifest.room_id,
         &sh2_core::fog::RoomFogContext {
             room_id: ps2_room_id,
             ..Default::default()

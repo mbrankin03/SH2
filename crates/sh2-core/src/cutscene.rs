@@ -11,6 +11,7 @@ mod catalog;
 mod catalog_act1b;
 mod catalog_act2a;
 mod catalog_act2b;
+mod catalog_bfw;
 mod culling;
 mod dog_room;
 mod piston_kinematics;
@@ -45,6 +46,11 @@ pub use catalog::{
 pub use catalog_act1b::{DRAMA_DEMO_CATALOG_ACT1B, SEQ_GO_TO_URA, SEQ_MAR_DEAD};
 pub use catalog_act2a::ACT2A_DRAMA_DEMO_CATALOG;
 pub use catalog_act2b::ACT2B_DRAMA_DEMO_CATALOG;
+pub use catalog_bfw::{
+    BFW_DRAMA_DEMO_CATALOG, SEQ_BFW_NAGERU_ENDING, SUBTITLES_BFW_GEKI, SUBTITLES_BFW_HENJEE,
+    SUBTITLES_BFW_INAI, SUBTITLES_BFW_NAGERU, SUBTITLES_BFW_NO_ANSWER, SUBTITLES_BFW_WHAT_AMY,
+    SUBTITLES_BFW_WHAT_AMY_ATO,
+};
 pub use culling::{
     camera_basis_vectors, is_sphere_inside_4x3_frustum, should_cull_parked_offscreen_actor,
     ActorBoundingSphere, DEFAULT_BOSS_BOUNDING_RADIUS, DEFAULT_HUMANOID_BOUNDING_RADIUS,

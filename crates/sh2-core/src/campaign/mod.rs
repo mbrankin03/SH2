@@ -73,6 +73,7 @@ pub use stage_audio::StageAudioCoordinator;
 pub use stage_entry::{
     collect_stage_key_items, resolve_canonical_stage_entry_pose, stage_events_and_ev_pos,
 };
+pub use stage_hooks::{eval_room_init_hook, eval_stage_init_hook, wish_room_init_door_override};
 pub use stage_loader::{
     resolve_outdoor_area_block, resolve_outdoor_room_id, resolve_room_id_for_stage_pos,
     resolve_stage_manifest, room_area_dir, room_id_matches_outdoor_block, CampaignEnemySpawn,

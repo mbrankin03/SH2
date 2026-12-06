@@ -5,12 +5,11 @@ use winit::keyboard::KeyCode;
 use super::{play_confirm_sound, play_cursor_sound, sync_overlay_to_preset, CUTAWAY_PRESETS};
 use crate::state::AppState;
 use sh2_core::{
-    evaluate_baldwin_tombstone_boards, format_carbon_box_code, init_new_game, place_baldwin_board,
-    place_coin_in_desk, step_safe_dial, try_open_safe, use_key_on_hospital_box,
-    verify_hospital_box_keypad, verify_hospital_box_wheels, verify_hospital_corridor_keypad,
-    ActionDifficulty, ClearData, MessageInsertState, RiddleDifficulty, Sh2Rng, PROG_KEY_A,
-    PROG_KEY_DOWN, PROG_KEY_LEFT, PROG_KEY_RIGHT, PROG_KEY_UP, PZ_CLOCK, PZ_DRUM, PZ_SAFE_CODE,
-    PZ_SAFE_PROG, PZ_WHEEL, PZ_WHEEL_GOAL,
+    format_carbon_box_code, init_new_game, place_coin_in_desk, step_safe_dial, try_open_safe,
+    use_key_on_hospital_box, verify_hospital_box_keypad, verify_hospital_box_wheels,
+    verify_hospital_corridor_keypad, ActionDifficulty, ClearData, MessageInsertState,
+    RiddleDifficulty, Sh2Rng, PROG_KEY_A, PROG_KEY_DOWN, PROG_KEY_LEFT, PROG_KEY_RIGHT,
+    PROG_KEY_UP, PZ_CLOCK, PZ_DRUM, PZ_SAFE_CODE, PZ_SAFE_PROG, PZ_WHEEL, PZ_WHEEL_GOAL,
 };
 use sh2_ui::menu::TitlePhase;
 
@@ -504,32 +503,40 @@ pub(super) fn handle_puzzle_cutaway_key_input(
             }
         }
         "add_p_teien" => {
+            use sh2_core::events::stages_act2::{
+                BoardRotation as BR, GravestoneBoard as GB, WishGravestonePuzzle,
+            };
+            const BOARDS: [GB; 3] = [GB::White, GB::Black, GB::Red];
+            const ROTS: [BR; 4] = [BR::Deg0, BR::Right90, BR::Deg180, BR::Left90];
             if matches!(
                 key_code,
                 KeyCode::Digit1 | KeyCode::Digit2 | KeyCode::Digit3
             ) && !repeat
             {
                 let b = match key_code {
-                    KeyCode::Digit1 => 0usize,
+                    KeyCode::Digit1 => 0,
                     KeyCode::Digit2 => 1,
                     _ => 2,
                 };
-                let item_id = 79 + (b as u8);
-                let rot = (state.puzzle_cutaway_room.baldwin_rotations[b] + 1) & 3;
-                state.puzzle_cutaway_room.baldwin_rotations[b] = rot;
+                let (board, rot_idx) = (
+                    BOARDS[b],
+                    (state.puzzle_cutaway_room.baldwin_rotations[b] + 1) & 3,
+                );
+                state.puzzle_cutaway_room.baldwin_rotations[b] = rot_idx;
+                let item_id = board.item_id();
                 if !state.sim_core.scenario.inventory_mgr.has_item(item_id) {
                     state.sim_core.scenario.inventory_mgr.item_get_now(item_id);
                 }
-                place_baldwin_board(
+                let mut p = WishGravestonePuzzle::from_flags(&state.sim_core.scenario.flags);
+                let _ = p.place_board(
+                    board,
+                    ROTS[rot_idx as usize],
                     &mut state.sim_core.scenario.flags,
                     &mut state.sim_core.scenario.inventory_mgr,
-                    item_id,
-                    rot,
                 );
                 state.puzzle_cutaway_room.last_event_desc = format!(
-                    "Placed Board #{item_id} at rotation {} ({}°)",
-                    rot,
-                    (rot as u32) * 90
+                    "Placed Board #{item_id} at rotation {rot_idx} ({}°)",
+                    u32::from(rot_idx) * 90
                 );
             } else if key_code == KeyCode::KeyS && !repeat {
                 let s = &mut state.sim_core.scenario;
@@ -538,15 +545,16 @@ pub(super) fn handle_puzzle_cutaway_key_input(
                         s.inventory_mgr.item_get_now(id);
                     }
                 }
-                place_baldwin_board(&mut s.flags, &mut s.inventory_mgr, 79, 2);
-                place_baldwin_board(&mut s.flags, &mut s.inventory_mgr, 80, 0);
-                place_baldwin_board(&mut s.flags, &mut s.inventory_mgr, 81, 1);
-                let solved = evaluate_baldwin_tombstone_boards(&mut s.flags, &mut s.inventory_mgr);
+                let mut p = WishGravestonePuzzle::new();
+                let _ = p.place_board(GB::White, BR::Deg0, &mut s.flags, &mut s.inventory_mgr);
+                let _ = p.place_board(GB::Black, BR::Deg0, &mut s.flags, &mut s.inventory_mgr);
+                let solved = p
+                    .place_board(GB::Red, BR::Left90, &mut s.flags, &mut s.inventory_mgr)
+                    .is_some_and(|(ok, _)| ok);
                 s.sync_legacy_views();
                 state.puzzle_cutaway_room.last_event_desc = format!(
                     "Solved Baldwin Tombstone Boards -> solved={solved}, Flag 704={}, Acacia Key (#82)={}",
-                    s.flags.get(704),
-                    s.inventory_mgr.has_item(82)
+                    s.flags.get(704), s.inventory_mgr.has_item(82)
                 );
                 play_confirm_sound(state);
             }

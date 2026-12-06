@@ -27,7 +27,8 @@ pub use clips::{
     SteelPipeClips, WoodenPlankClips,
 };
 pub use resolver::{
-    james_weapon_anm_rel_path, james_weapon_asset_spec, melee_rebound_clip_for,
+    james_weapon_anm_rel_path, james_weapon_asset_spec, maria_weapon_anm_rel_path,
+    maria_weapon_asset_spec, melee_rebound_clip_for, player_weapon_asset_spec,
     resolve_player_combat_anim, resolve_rebound_clip_from_impact, stage_james_gameplay_model_path,
 };
 
@@ -112,6 +113,27 @@ pub const JAMES_WEAPON_ASSET_SPECS: [WeaponAssetSpec; 8] = [
         james_anm_rel_path: "data/chr/jms/jms_wpcsaw.anm",
         weapon_mdl_rel_path: "data/chr/wp/wp_csaw.mdl",
         weapon_anm_frame: 7,
+    },
+];
+
+/// Complete retail PC Director's Cut weapon asset catalog for *Born from a Wish* playable Maria
+/// (`data/chr2/mar/xmar_wp{colt,knif}.anm` & `data/chr2/wp/{wp_colt,wp_chinanife}.mdl`).
+///
+/// Model IDs (`0x809`, `0x80a`) verified directly from retail `.mdl` headers `+0x04`.
+pub const MARIA_WEAPON_ASSET_SPECS: [WeaponAssetSpec; 2] = [
+    WeaponAssetSpec {
+        weapon: WeaponGrip::MariaRevolver,
+        model_id: 0x809,
+        james_anm_rel_path: "data/chr2/mar/xmar_wpcolt.anm",
+        weapon_mdl_rel_path: "data/chr2/wp/wp_colt.mdl",
+        weapon_anm_frame: 0,
+    },
+    WeaponAssetSpec {
+        weapon: WeaponGrip::MariaChineseCleaver,
+        model_id: 0x80a,
+        james_anm_rel_path: "data/chr2/mar/xmar_wpknif.anm",
+        weapon_mdl_rel_path: "data/chr2/wp/wp_chinanife.mdl",
+        weapon_anm_frame: 1,
     },
 ];
 

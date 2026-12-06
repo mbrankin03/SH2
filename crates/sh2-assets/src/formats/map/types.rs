@@ -154,6 +154,79 @@ impl MapTexture {
         decode_dxt(&self.data, self.width, self.height, self.kind)
     }
 
+    /// Returns `true` when every texel in this texture has `alpha == 255` (100% opaque, zero
+    /// cutout or semi-transparent pixels) (`SH2-243`).
+    #[must_use]
+    pub fn is_fully_opaque(&self) -> bool {
+        if self.width == 0 || self.height == 0 {
+            return false;
+        }
+        match self.kind {
+            Self::KIND_DXT1 => {
+                if crate::formats::dxt::is_opaque_bc1_blocks(&self.data) {
+                    return true;
+                }
+                self.to_rgba()
+                    .is_ok_and(|rgba| rgba.as_chunks::<4>().0.iter().all(|px| px[3] == 255))
+            }
+            Self::KIND_RGBA8 | Self::KIND_BGRA8 => {
+                let exp_len = self.width.saturating_mul(self.height).saturating_mul(4);
+                self.data.len() >= exp_len
+                    && self.data[..exp_len]
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
+                        .all(|px| px[3] == 255)
+            }
+            _ => self
+                .to_rgba()
+                .is_ok_and(|rgba| rgba.as_chunks::<4>().0.iter().all(|px| px[3] == 255)),
+        }
+    }
+
+    /// Sanitizes every texel's alpha channel to `255` (opaque) in-place without degrading RGB
+    /// (`SH2-243`).
+    ///
+    /// Used when an HD override (`sh2e/` or `Ai4kMaster`) replaces a base retail `.map` texture
+    /// that is strictly opaque (`is_fully_opaque() == true`), preventing DXT5 re-encode or AI
+    /// upscale noise (`alpha == 0`) from tripping `sh2pc.exe`'s `D3DRS_ALPHATESTENABLE = 1,
+    /// D3DCMP_GREATER, D3DRS_ALPHAREF = 0` (`FUN_005b4cc0` `0x005b4cc0`) and punching holes in
+    /// solid geometry (such as `ap22.map` door `tid=1998`/`1999`).
+    pub fn force_opaque_alpha(&mut self) {
+        match self.kind {
+            Self::KIND_DXT1 => {
+                if !crate::formats::dxt::is_opaque_bc1_blocks(&self.data) {
+                    if let Ok(mut rgba) = self.to_rgba() {
+                        for px in rgba.as_chunks_mut::<4>().0 {
+                            px[3] = 255;
+                        }
+                        self.kind = Self::KIND_RGBA8;
+                        self.data = rgba;
+                    }
+                }
+            }
+            Self::KIND_DXT3 => {
+                for chunk in self.data.as_chunks_mut::<16>().0 {
+                    chunk[0..8].fill(0xFF);
+                }
+            }
+            Self::KIND_DXT5 => {
+                crate::formats::dxt::force_opaque_bc3_blocks(&mut self.data);
+            }
+            Self::KIND_RGBA8 | Self::KIND_BGRA8 => {
+                let exp_len = self
+                    .width
+                    .saturating_mul(self.height)
+                    .saturating_mul(4)
+                    .min(self.data.len());
+                for px in self.data[..exp_len].as_chunks_mut::<4>().0 {
+                    px[3] = 255;
+                }
+            }
+            _ => {}
+        }
+    }
+
     /// Borrows the RGBA8 buffer directly when `kind == Self::KIND_RGBA8` (zero allocation and
     /// zero swizzle), or decodes into an owned `Vec<u8>` for BGRA8/DXT formats (`SH2-181`).
     pub fn to_rgba_cow(&self) -> Result<std::borrow::Cow<'_, [u8]>, AssetError> {

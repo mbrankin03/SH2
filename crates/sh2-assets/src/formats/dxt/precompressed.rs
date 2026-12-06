@@ -78,6 +78,20 @@ pub fn is_opaque_bc1_blocks(blocks: &[u8]) -> bool {
     true
 }
 
+/// Forces every 4x4 BC3 (DXT5) block in `blocks` to decode with `alpha = 255` across all 16
+/// texels while leaving the 8-byte RGB color payload (bytes `8..16`) untouched (`SH2-243`).
+///
+/// Each BC3 block begins with an 8-byte BC4 alpha block (`[alpha0, alpha1, idx_bits_0..6]`).
+/// Setting `alpha0 = 255`, `alpha1 = 255`, and all sixteen 3-bit indices to `0` maps every
+/// texel to `alpha0 = 255` without decompressing or re-encoding RGB data.
+pub fn force_opaque_bc3_blocks(blocks: &mut [u8]) {
+    for chunk in blocks.as_chunks_mut::<16>().0 {
+        chunk[0] = 0xFF;
+        chunk[1] = 0xFF;
+        chunk[2..8].fill(0x00);
+    }
+}
+
 /// Parses a pre-compressed `.dds` file (`DXT1`, `DXT5`, or `DX10` BC1/BC3/BC7) without decoding
 /// to RGBA8, extracting all valid 4x4-aligned mip levels for direct GPU upload (`SH2-219`).
 pub fn parse_dds_precompressed(data: &[u8]) -> Result<PrecompressedDds, AssetError> {

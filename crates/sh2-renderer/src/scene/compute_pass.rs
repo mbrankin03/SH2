@@ -87,6 +87,12 @@ impl RenderContext {
                 }
             }
 
+            // Render `Effect2/hh_class_blood_*.c` subtractive blood pools, footprints, & sprays
+            // (`SLUS_202.28` `0x00253eb0` / `0x00254ea0` / `0x00255c20`, `ALPHA_1 = 0x8000000042`)
+            // AFTER `FogComputePipeline` and `BatchGroup::Decal`/`Transparent` onto `fog_color_view`
+            // so blood is never double-fogged and renders above static `.map` floor decals (`SH2-243`).
+            self.encode_blood_pass(encoder, &self.fog_color_view);
+
             // Render Toluca Lake, Forest Pond, and Flooded Hotel Basement water surfaces (`SH2-80`,
             // `SH2-104`, `SH2-199`) AFTER `FogComputePipeline` when depth fog is enabled so water
             // is never double-fogged (`SH2-168`), with pre-water refraction copy and read-only depth.
@@ -192,8 +198,10 @@ impl RenderContext {
                 rpass.draw(0..3, 0..1);
             }
         } else {
-            // Even when `FogComputePipeline` is disabled, draw spray/acid-spit billboards AFTER
-            // `ShadowBeforeCharacter` deferred characters so characters never overwrite them (`SH2-228`).
+            // Even when `FogComputePipeline` is disabled, draw `Effect2` blood and spray/acid-spit
+            // billboards AFTER `BatchGroup::Decal` and `ShadowBeforeCharacter` deferred characters
+            // so neither static decals nor characters overwrite them (`SH2-228`, `SH2-243`).
+            self.encode_blood_pass(encoder, &self.hdr_color_view);
             self.encode_spray_mist_pass(encoder, &self.hdr_color_view);
         }
 
@@ -254,6 +262,58 @@ impl RenderContext {
                     .store(false, std::sync::atomic::Ordering::Relaxed);
             }
         }
+    }
+
+    /// Encodes the depth-tested `Effect2/hh_class_blood_*.c` subtractive / alpha-fallback blood
+    /// pass (`SLUS_202.28` `0x00253eb0` / `0x00254ea0` / `0x00255c20`, `ALPHA_1 = 0x8000000042`;
+    /// `sh2pc.exe` `0x004cdc20`, `D3DBLENDOP_REVSUBTRACT`) into `color_view` against the scene
+    /// depth buffer (`SH2-79`, `SH2-243`).
+    fn encode_blood_pass(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        color_view: &wgpu::TextureView,
+    ) {
+        let blood_count = self
+            .blood_quad_count
+            .load(std::sync::atomic::Ordering::Relaxed);
+        if blood_count == 0 {
+            return;
+        }
+        let byte_len = (blood_count as usize * std::mem::size_of::<crate::effects::GpuBloodQuad>())
+            as wgpu::BufferAddress;
+        let pipe = if self
+            .blood_subtractive_mode
+            .load(std::sync::atomic::Ordering::Relaxed)
+        {
+            &self.blood_pipeline.subtractive_pipeline
+        } else {
+            &self.blood_pipeline.alpha_pipeline
+        };
+        let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("Effect2 Blood Post-Fog Pass"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: color_view,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: &self.depth_view,
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                }),
+                stencil_ops: None,
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+        });
+        rpass.set_pipeline(pipe);
+        rpass.set_bind_group(0, &self.blood_bind_group, &[]);
+        rpass.set_vertex_buffer(0, self.blood_buffer.slice(0..byte_len));
+        rpass.draw(0..6, 0..blood_count);
     }
 
     /// Encodes the depth-tested Hyper Spray & Lying Figure acid-spit billboard pass

@@ -121,42 +121,41 @@ impl TextureLoader {
                             == crate::formats::map::MapTexture::KIND_DXT1
                             && is_opaque_bc1_blocks(&map_tex.data);
                         if !up_is_strictly_opaque_bc1 {
-                            let van_is_opaque_bc1 = van_tex.kind
-                                == crate::formats::map::MapTexture::KIND_DXT1
-                                && is_opaque_bc1_blocks(&van_tex.data);
-                            if !van_is_opaque_bc1 {
-                                if let Ok(van_rgba) = van_tex.to_rgba() {
-                                    let van_has_cutout =
-                                        van_rgba.as_chunks::<4>().0.iter().any(|px| px[3] < 4);
-                                    if van_has_cutout {
-                                        if map_tex.kind
-                                            != crate::formats::map::MapTexture::KIND_RGBA8
-                                        {
-                                            if let Ok(up_rgba) = map_tex.to_rgba() {
-                                                map_tex.kind =
-                                                    crate::formats::map::MapTexture::KIND_RGBA8;
-                                                map_tex.data = up_rgba;
-                                            }
+                            if van_tex.is_fully_opaque() {
+                                // Base retail `.map` texture is 100% opaque (`alpha == 255`
+                                // everywhere, e.g. `ap22.map` door `tid=1998`/`1999`). Force the
+                                // 4K override's alpha to `255` so DXT5 re-encode / upscale noise
+                                // cannot trip `sh2pc.exe`'s `D3DRS_ALPHATESTENABLE = 1, AREF = 0`
+                                // (`FUN_005b4cc0` `0x005b4cc0`) and punch holes in solid surfaces
+                                // (`SH2-243`). Preserves compact pre-compressed BC3 in-place.
+                                map_tex.force_opaque_alpha();
+                            } else if let Ok(van_rgba) = van_tex.to_rgba() {
+                                let van_has_cutout =
+                                    van_rgba.as_chunks::<4>().0.iter().any(|px| px[3] < 4);
+                                if van_has_cutout {
+                                    if map_tex.kind != crate::formats::map::MapTexture::KIND_RGBA8 {
+                                        if let Ok(up_rgba) = map_tex.to_rgba() {
+                                            map_tex.kind =
+                                                crate::formats::map::MapTexture::KIND_RGBA8;
+                                            map_tex.data = up_rgba;
                                         }
-                                        if map_tex.kind
-                                            == crate::formats::map::MapTexture::KIND_RGBA8
-                                        {
-                                            let up_has_alpha = map_tex
-                                                .data
-                                                .as_chunks::<4>()
-                                                .0
-                                                .iter()
-                                                .any(|px| px[3] < 255);
-                                            if up_has_alpha {
-                                                Self::sanitize_4k_cutout_alpha_against_vanilla(
-                                                    &mut map_tex.data,
-                                                    map_tex.width,
-                                                    map_tex.height,
-                                                    &van_rgba,
-                                                    van_tex.width,
-                                                    van_tex.height,
-                                                );
-                                            }
+                                    }
+                                    if map_tex.kind == crate::formats::map::MapTexture::KIND_RGBA8 {
+                                        let up_has_alpha = map_tex
+                                            .data
+                                            .as_chunks::<4>()
+                                            .0
+                                            .iter()
+                                            .any(|px| px[3] < 255);
+                                        if up_has_alpha {
+                                            Self::sanitize_4k_cutout_alpha_against_vanilla(
+                                                &mut map_tex.data,
+                                                map_tex.width,
+                                                map_tex.height,
+                                                &van_rgba,
+                                                van_tex.width,
+                                                van_tex.height,
+                                            );
                                         }
                                     }
                                 }

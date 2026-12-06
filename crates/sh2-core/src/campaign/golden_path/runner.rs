@@ -235,8 +235,8 @@ impl GoldenPathRunner {
         for spawn in &effects.scripted_enemy_spawns {
             self.ai.apply_scripted_enemy_spawn(spawn);
         }
-        if let Some(wake) = effects.enemy_wake_kind {
-            self.ai.apply_enemy_wake_kind(wake);
+        if let Some((kind, arg)) = effects.enemy_wake_kind {
+            self.ai.apply_enemy_wake_kind(kind, arg);
         }
         let boss_events = self.ai.consume_boss_events();
         self.sim.scenario.apply_boss_events(&boss_events);

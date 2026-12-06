@@ -455,7 +455,7 @@ fn sh2_249_hospital_otherworld_stages_24_to_27_and_night_town_to_stage28() {
             .take_enemy_wake_kind()
             .expect("Stage 27 chase zone must emit wake");
         assert_eq!(wake, (4, zone));
-        ai.apply_enemy_wake_kind(wake);
+        ai.apply_enemy_wake_kind(wake.0, wake.1);
         let sub_state = match &ai.enemies[0].controller {
             ActiveEnemy::PyramidHead(ph) => ph.sub_state,
             ActiveEnemy::TwinPyramidHead(oni) => oni.sub_state,

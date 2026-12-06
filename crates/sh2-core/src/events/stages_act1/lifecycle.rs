@@ -409,10 +409,10 @@ pub fn act1_eval_alltime_and_room(
         }
         Act1StageId::ApartOut => {
             if room_id != ACT1_ROOM_APT_E_COURTYARD {
-                if flags.get(95) {
-                    snap.door_overrides.push((0x2e, 2));
-                }
-                snap.door_overrides.push((0x2e, 1));
+                // `sh2pc.exe` `0x00595e90..0x00595edd`: trash chute model `0x2e` is state `2` after
+                // Canned Juice drop (`flag(95)`), else state `1`.
+                let state = if flags.get(95) { 2 } else { 1 };
+                snap.door_overrides.push((0x2e, state));
             }
         }
         Act1StageId::TownWest => {

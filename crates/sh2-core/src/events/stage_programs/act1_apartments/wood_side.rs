@@ -231,6 +231,10 @@ pub const WOOD_SIDE_SPECS: &[StaticProgSpec] = &[
             item_id: 4,
             and_anim: true,
         }),
+        // `sh2pc.exe` `0x00599d73..0x00599d80`: if `flag(67)` (`0x1f7a9e8 & 0x08`) is set,
+        // calls `FUN_00599a60` setting `flag(68)` (`0x1f7a9e8 |= 0x10`, PH behind bars in `ap50`).
+        cond_flags_all: &[67],
+        cond_flags_set: &[68],
         ..StaticProgSpec::BASE
     },
     StaticProgSpec {
@@ -257,7 +261,6 @@ pub const WOOD_SIDE_SPECS: &[StaticProgSpec] = &[
         prog_no: 3,
         va: 0x005992d0,
         msg_id: Some(2),
-        flags_set: &[1656],
         locks_player: true,
         item_get: Some(StaticItemGetSpec {
             item_id: 30,

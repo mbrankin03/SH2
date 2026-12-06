@@ -31,6 +31,7 @@ pub use act2::{
     SUBTITLES_MAR_SAIKAI, SUBTITLES_MRY_YARINAOSHI_A, SUBTITLES_PAPA_AGL, SUBTITLES_PIANO_LAU,
     SUBTITLES_PIANO_LAU_E, SUBTITLES_RADIO_GERO, SUBTITLES_TOMATTA, SUBTITLES_VTR,
 };
+pub(in crate::cutscene) use sequences::{SEQ_EDI_KOROSU, SEQ_REBIRTH_ENDING, SEQ_ROUYA};
 
 use serde::{Deserialize, Serialize};
 
@@ -188,17 +189,14 @@ const DRAMA_DEMO_CATALOG_ARRAY: [DramaDemoPlayInfo; TOTAL_DRAMA_DEMOS] = build_d
 /// shared `.anm`/`.cls` sub-clip frame offsets, stage `.map` paths, and subtitle windows.
 pub const DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &DRAMA_DEMO_CATALOG_ARRAY;
 
-/// Finds a cutscene descriptor in [`DRAMA_DEMO_CATALOG`] or Act 1B's `DRAMA_DEMO_CATALOG_ACT1B`
-/// by `demo_no`.
+/// Finds a cutscene descriptor across `DRAMA_DEMO_CATALOG`, `DRAMA_DEMO_CATALOG_ACT1B`, and
+/// `ACT2A_DRAMA_DEMO_CATALOG` by `demo_no`.
 pub fn find_drama_demo_by_no(demo_no: u16) -> Option<&'static DramaDemoPlayInfo> {
     DRAMA_DEMO_CATALOG
         .iter()
+        .chain(super::catalog_act1b::DRAMA_DEMO_CATALOG_ACT1B.iter())
+        .chain(super::catalog_act2a::ACT2A_DRAMA_DEMO_CATALOG.iter())
         .find(|d| d.demo_no == demo_no)
-        .or_else(|| {
-            super::catalog_act1b::DRAMA_DEMO_CATALOG_ACT1B
-                .iter()
-                .find(|d| d.demo_no == demo_no)
-        })
 }
 
 /// Stage-aware cutscene lookup resolving cross-act `demo_no` reuse (e.g. `demo_no == 42`:
@@ -209,9 +207,8 @@ pub fn find_drama_demo_for_stage(stage: u16, demo_no: u16) -> Option<&'static Dr
         .or_else(|| find_drama_demo_by_no(demo_no))
 }
 
-/// Finds a cutscene descriptor in [`DRAMA_DEMO_CATALOG`] or `DRAMA_DEMO_CATALOG_ACT1B` by short ID
-/// (e.g. `"tenbou"`, `"haka_agl"`, `"sankaku1"` / `"wp_closet"`, `"papa_agl"` / `"ug_angela"`,
-/// `"go_to_ura_a"`).
+/// Finds a cutscene descriptor across all act catalogs by short ID (e.g. `"tenbou"`,
+/// `"haka_agl"`, `"sankaku1"` / `"wp_closet"`, `"papa_agl"` / `"ug_angela"`, `"go_to_ura_a"`).
 pub fn find_drama_demo_by_id(id: &str) -> Option<&'static DramaDemoPlayInfo> {
     let normalized = match id.trim() {
         s if s.eq_ignore_ascii_case("wp_closet") => "sankaku1",
@@ -220,12 +217,77 @@ pub fn find_drama_demo_by_id(id: &str) -> Option<&'static DramaDemoPlayInfo> {
     };
     DRAMA_DEMO_CATALOG
         .iter()
+        .chain(super::catalog_act1b::DRAMA_DEMO_CATALOG_ACT1B.iter())
+        .chain(super::catalog_act2a::ACT2A_DRAMA_DEMO_CATALOG.iter())
         .find(|d| d.id.eq_ignore_ascii_case(normalized))
-        .or_else(|| {
-            super::catalog_act1b::DRAMA_DEMO_CATALOG_ACT1B
-                .iter()
-                .find(|d| d.id.eq_ignore_ascii_case(normalized))
-        })
+}
+
+/// Total number of entries across all unified cutscene catalogs (`DRAMA_DEMO_CATALOG`,
+/// `DRAMA_DEMO_CATALOG_ACT1B`, `ACT2A_DRAMA_DEMO_CATALOG`).
+#[must_use]
+pub const fn drama_demo_catalog_len() -> usize {
+    DRAMA_DEMO_CATALOG.len()
+        + super::catalog_act1b::DRAMA_DEMO_CATALOG_ACT1B.len()
+        + super::catalog_act2a::ACT2A_DRAMA_DEMO_CATALOG.len()
+}
+
+/// Returns the unified catalog entry at `index` (`0..drama_demo_catalog_len()`).
+#[must_use]
+pub fn drama_demo_catalog_get(index: usize) -> Option<&'static DramaDemoPlayInfo> {
+    let slices: [&[DramaDemoPlayInfo]; 3] = [
+        DRAMA_DEMO_CATALOG,
+        super::catalog_act1b::DRAMA_DEMO_CATALOG_ACT1B,
+        super::catalog_act2a::ACT2A_DRAMA_DEMO_CATALOG,
+    ];
+    let mut rem = index;
+    for slice in slices {
+        if rem < slice.len() {
+            return slice.get(rem);
+        }
+        rem -= slice.len();
+    }
+    None
+}
+
+/// Returns the unified catalog index matching short `id` (case-insensitive).
+#[must_use]
+pub fn drama_demo_catalog_position_by_id(id: &str) -> Option<usize> {
+    DRAMA_DEMO_CATALOG
+        .iter()
+        .chain(super::catalog_act1b::DRAMA_DEMO_CATALOG_ACT1B.iter())
+        .chain(super::catalog_act2a::ACT2A_DRAMA_DEMO_CATALOG.iter())
+        .position(|d| d.id.eq_ignore_ascii_case(id))
+}
+
+/// Stage-aware unified catalog index lookup resolving cross-act `demo_no` reuse
+/// (Stage 22 `demo_no == 42` -> `"go_to_ura_a"` vs. Stage 5 `demo_no == 42` -> `"machi"`).
+#[must_use]
+pub fn drama_demo_catalog_position_for_stage(stage: u16, demo_no: u16) -> Option<usize> {
+    if stage == 22 && demo_no == 42 {
+        return super::catalog_act1b::DRAMA_DEMO_CATALOG_ACT1B
+            .iter()
+            .position(|d| d.id == "go_to_ura_a")
+            .map(|idx| DRAMA_DEMO_CATALOG.len() + idx);
+    }
+    DRAMA_DEMO_CATALOG
+        .iter()
+        .chain(super::catalog_act1b::DRAMA_DEMO_CATALOG_ACT1B.iter())
+        .chain(super::catalog_act2a::ACT2A_DRAMA_DEMO_CATALOG.iter())
+        .position(|d| d.demo_no == demo_no)
+}
+
+/// Stage-aware hybrid cutscene sequence chain lookup (`SH2-249`).
+///
+/// Disambiguates `demo_no == 42`: Stage 22 (`stg_hospital_1fw_b`) returns `SEQ_GO_TO_URA`
+/// (`[42, 43]`), whereas Stage 5 (`stg_town_east` `machi.dds`) returns `&[]`.
+#[must_use]
+pub fn sequence_chain_for_stage_demo(stage: u16, demo_no: u16) -> &'static [CutsceneSequenceStep] {
+    if let Some(info) = super::catalog_act1b::find_act1b_drama_demo_for_stage(stage, demo_no) {
+        if !info.sequence_chain.is_empty() {
+            return info.sequence_chain;
+        }
+    }
+    sequence_chain_for_demo_no(demo_no)
 }
 
 /// Returns the 1:1 retail `CutsceneSequenceStep` chain for any `demo_no` (checking

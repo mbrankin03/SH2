@@ -189,13 +189,14 @@ const DRAMA_DEMO_CATALOG_ARRAY: [DramaDemoPlayInfo; TOTAL_DRAMA_DEMOS] = build_d
 /// shared `.anm`/`.cls` sub-clip frame offsets, stage `.map` paths, and subtitle windows.
 pub const DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &DRAMA_DEMO_CATALOG_ARRAY;
 
-/// Finds a cutscene descriptor across `DRAMA_DEMO_CATALOG`, `DRAMA_DEMO_CATALOG_ACT1B`, and
-/// `ACT2A_DRAMA_DEMO_CATALOG` by `demo_no`.
+/// Finds a cutscene descriptor across `DRAMA_DEMO_CATALOG`, `DRAMA_DEMO_CATALOG_ACT1B`,
+/// `ACT2A_DRAMA_DEMO_CATALOG`, and `ACT2B_DRAMA_DEMO_CATALOG` by `demo_no`.
 pub fn find_drama_demo_by_no(demo_no: u16) -> Option<&'static DramaDemoPlayInfo> {
     DRAMA_DEMO_CATALOG
         .iter()
         .chain(super::catalog_act1b::DRAMA_DEMO_CATALOG_ACT1B.iter())
         .chain(super::catalog_act2a::ACT2A_DRAMA_DEMO_CATALOG.iter())
+        .chain(super::catalog_act2b::ACT2B_DRAMA_DEMO_CATALOG.iter())
         .find(|d| d.demo_no == demo_no)
 }
 
@@ -219,25 +220,28 @@ pub fn find_drama_demo_by_id(id: &str) -> Option<&'static DramaDemoPlayInfo> {
         .iter()
         .chain(super::catalog_act1b::DRAMA_DEMO_CATALOG_ACT1B.iter())
         .chain(super::catalog_act2a::ACT2A_DRAMA_DEMO_CATALOG.iter())
+        .chain(super::catalog_act2b::ACT2B_DRAMA_DEMO_CATALOG.iter())
         .find(|d| d.id.eq_ignore_ascii_case(normalized))
 }
 
 /// Total number of entries across all unified cutscene catalogs (`DRAMA_DEMO_CATALOG`,
-/// `DRAMA_DEMO_CATALOG_ACT1B`, `ACT2A_DRAMA_DEMO_CATALOG`).
+/// `DRAMA_DEMO_CATALOG_ACT1B`, `ACT2A_DRAMA_DEMO_CATALOG`, `ACT2B_DRAMA_DEMO_CATALOG`).
 #[must_use]
 pub const fn drama_demo_catalog_len() -> usize {
     DRAMA_DEMO_CATALOG.len()
         + super::catalog_act1b::DRAMA_DEMO_CATALOG_ACT1B.len()
         + super::catalog_act2a::ACT2A_DRAMA_DEMO_CATALOG.len()
+        + super::catalog_act2b::ACT2B_DRAMA_DEMO_CATALOG.len()
 }
 
 /// Returns the unified catalog entry at `index` (`0..drama_demo_catalog_len()`).
 #[must_use]
 pub fn drama_demo_catalog_get(index: usize) -> Option<&'static DramaDemoPlayInfo> {
-    let slices: [&[DramaDemoPlayInfo]; 3] = [
+    let slices: [&[DramaDemoPlayInfo]; 4] = [
         DRAMA_DEMO_CATALOG,
         super::catalog_act1b::DRAMA_DEMO_CATALOG_ACT1B,
         super::catalog_act2a::ACT2A_DRAMA_DEMO_CATALOG,
+        super::catalog_act2b::ACT2B_DRAMA_DEMO_CATALOG,
     ];
     let mut rem = index;
     for slice in slices {
@@ -256,6 +260,7 @@ pub fn drama_demo_catalog_position_by_id(id: &str) -> Option<usize> {
         .iter()
         .chain(super::catalog_act1b::DRAMA_DEMO_CATALOG_ACT1B.iter())
         .chain(super::catalog_act2a::ACT2A_DRAMA_DEMO_CATALOG.iter())
+        .chain(super::catalog_act2b::ACT2B_DRAMA_DEMO_CATALOG.iter())
         .position(|d| d.id.eq_ignore_ascii_case(id))
 }
 
@@ -273,6 +278,7 @@ pub fn drama_demo_catalog_position_for_stage(stage: u16, demo_no: u16) -> Option
         .iter()
         .chain(super::catalog_act1b::DRAMA_DEMO_CATALOG_ACT1B.iter())
         .chain(super::catalog_act2a::ACT2A_DRAMA_DEMO_CATALOG.iter())
+        .chain(super::catalog_act2b::ACT2B_DRAMA_DEMO_CATALOG.iter())
         .position(|d| d.demo_no == demo_no)
 }
 

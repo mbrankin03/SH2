@@ -62,6 +62,7 @@ pub(super) struct Stage3TickOut {
     pub sound_effect: Option<u32>,
     pub requested_demo: Option<u32>,
     pub walkback_delta: Option<[f32; 3]>,
+    pub triggered_ending: Option<u8>,
 }
 
 /// Advances one of `stg_ovservation.c`'s `ev_prog[1..=6]` state machines by a single frame.
@@ -204,12 +205,14 @@ pub(super) fn tick_stage3_prog(
             out.active_message_id = prog_out.active_message_id;
             out.walkback_delta = prog_out.walkback_delta;
         }
-        // Stage 3 #6 (`0x005a0f10`): Extra Observation Deck demo `0x5d` (`93`),
+        // Stage 3 #6 (`0x005a0f10`): Maria Ending Observation Deck epilogue (`demo_no = 93` / `0x5d`,
+        // `end.bik` track `0` -> `credits.bik` -> `ClearDataRecordEnding(0x02)` at `0x005a12a7`),
         // gated on `flag(512) && !flag(513)` (`ACT1_OBSERVATION_EVENT_LIST[11]`), sets `flag(513)`.
         6 => {
             p.locked = true;
             if flags.get(STG3_FLAG_EXTRA_DEMO_REQ) && !flags.get(STG3_FLAG_EXTRA_DEMO_DONE) {
                 out.requested_demo = Some(STG3_EXTRA_DEMO_NO);
+                out.triggered_ending = Some(0x02);
                 flags.set(STG3_FLAG_EXTRA_DEMO_DONE, true);
             } else {
                 p.flag_set = false;

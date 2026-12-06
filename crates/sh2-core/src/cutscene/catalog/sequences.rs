@@ -42,16 +42,6 @@ pub(super) const SEQ_VTR: &[CutsceneSequenceStep] = &[
     CutsceneSequenceStep::InEngineDemo { demo_no: 82 },
 ];
 
-/// Leave Ending (`stg_forest.c` `0x0059f6e0`, `EvSubMovieReady` `0x0059f956` `ending.sfd` ->
-/// `end.bik` track `3` + `0x0059f9a8` `credits.sfd` -> `credits.bik`).
-pub(super) const SEQ_LEAVE_ENDING: &[CutsceneSequenceStep] = &[
-    CutsceneSequenceStep::InEngineDemo { demo_no: 88 },
-    CutsceneSequenceStep::FmvMovie { movie_id: "end" },
-    CutsceneSequenceStep::FmvMovie {
-        movie_id: "credits",
-    },
-];
-
 /// Toluca Prison / Labyrinth Eddie kill (`sh2pc.exe` `0x00584df0`, `demo_no = 56`):
 /// `edi_korosu` (`0x008d35f4`) -> `korosu_a.bik` (`0x00584f0d`) -> `korosu_b.bik` (`0x00584fda`).
 pub(in crate::cutscene) const SEQ_EDI_KOROSU: &[CutsceneSequenceStep] = &[
@@ -83,14 +73,6 @@ const SEQ_LEAVE_ENDING_90: &[CutsceneSequenceStep] = &[
 
 /// Maria Ending (`sh2pc.exe` `0x005a11b7` `end_mria.sfd` -> `end.bik` track `0`,
 /// `0x005a1216` `credits.sfd` -> `credits.bik`).
-const SEQ_MARIA_ENDING_91: &[CutsceneSequenceStep] = &[
-    CutsceneSequenceStep::InEngineDemo { demo_no: 91 },
-    CutsceneSequenceStep::FmvMovie { movie_id: "end" },
-    CutsceneSequenceStep::FmvMovie {
-        movie_id: "credits",
-    },
-];
-
 const SEQ_MARIA_ENDING_93: &[CutsceneSequenceStep] = &[
     CutsceneSequenceStep::InEngineDemo { demo_no: 93 },
     CutsceneSequenceStep::FmvMovie { movie_id: "end" },
@@ -151,7 +133,6 @@ pub(super) const fn fallback_sequence_chain(demo_no: u16) -> &'static [CutsceneS
         56 => SEQ_EDI_KOROSU,
         63 => SEQ_ROUYA,
         90 => SEQ_LEAVE_ENDING_90,
-        91 => SEQ_MARIA_ENDING_91,
         93 => SEQ_MARIA_ENDING_93,
         95 => SEQ_IN_WATER_ENDING,
         97 => SEQ_REBIRTH_ENDING,

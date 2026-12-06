@@ -116,6 +116,10 @@ pub struct StageProgramRunner {
     /// Enemy wake command `(kind, arg)` emitted by `FUN_004a8be0(kind, arg)` (e.g. `(2, 1)` waking
     /// the dormant Room 205 Mannequin in Stage 7 #14 `0x0059b2f0`).
     pending_enemy_wake_kind: Option<(u8, u8)>,
+    /// Persistent Lakeview Hotel 2F Employee Elevator cupboard stackable counts (`0x01f7adc0`).
+    hotel_cupboard: super::stages_act2::ElevatorCupboardState,
+    /// Active Director's Cut UFO Ending 35-slide comic player (`Stage 42 #5` `EvProgUfoMado` `0x00578c30`).
+    ufo_slideshow: Option<crate::endings::UfoSlideShowPlayer>,
     /// Stage 21 `#3` (`EvProgTriheadOnRoof` `0x0058cad0`): pending roof push HP drop.
     pending_apply_roof_ph_push: bool,
 }
@@ -259,6 +263,12 @@ impl StageProgramRunner {
     /// Returns the main ending evaluated by `EvProgEndingJudge` (`Stage 44 #6`, `0x00576490`).
     pub fn evaluated_main_ending(&self) -> Option<MainEndingKind> {
         self.evaluated_main_ending
+    }
+
+    /// Returns the active UFO Ending 35-slide slideshow player (`Stage 42 #5` `EvProgUfoMado`), if running.
+    #[must_use]
+    pub fn ufo_slideshow(&self) -> Option<&crate::endings::UfoSlideShowPlayer> {
+        self.ufo_slideshow.as_ref()
     }
 
     /// Consumes and returns any auto-walk displacement delta `[dx, dy, dz]` in PS2 mm emitted by
@@ -413,6 +423,8 @@ impl StageProgramRunner {
                 playing_info,
                 ending_tracker,
                 active_elevator.as_deref_mut(),
+                &mut self.hotel_cupboard,
+                &mut self.ufo_slideshow,
                 self.enable_sh2ee_world_fixes,
             );
             let floor_mask = super::stage_programs::elevator_floor_mask(

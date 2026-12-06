@@ -1,6 +1,6 @@
 //! Act 2 Labyrinth, Lakeview Hotel, Endings & *Born from a Wish* cutscene descriptors (`demo_no` `45..=102`).
 
-use super::sequences::{SEQ_LEAVE_ENDING, SEQ_PAPA_AGL, SEQ_PIANO_LAU, SEQ_VTR};
+use super::sequences::{SEQ_PAPA_AGL, SEQ_PIANO_LAU, SEQ_VTR};
 use super::{DramaDemoPlayInfo, SubtitleWindow};
 
 /// `demo_no == 45` (`mar_saikai` - Labyrinth Maria Cell Reunion)
@@ -452,7 +452,7 @@ pub(super) const DEMOS: &[DramaDemoPlayInfo] = &[
         anm_frame_offset: 0,
         offset_x: 0.0,
         offset_z: 0.0,
-        sequence_chain: SEQ_LEAVE_ENDING,
+        sequence_chain: &[],
     },
     DramaDemoPlayInfo {
         demo_no: 96,

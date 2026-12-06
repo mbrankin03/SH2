@@ -79,13 +79,14 @@ impl ResultsScreen {
     }
 }
 
-/// Maps an ending stage ID (`48..=52`, `54`, matching `stages_act2/mod.rs` and `campaign_room/mod.rs`)
-/// to the corresponding [`GameEnding`]. Stage `53` is `WishHeavensNight` (not UFO; retail PC
-/// `sh2pc.exe` `ResultMain` `sh2pc_00440000.c:3455-3458` detects UFO via current-run event flag
-/// `DAT_01f7aa38 & 0x800000`, passed explicitly to [`ResultsScreen::from_playing_info_with_ending`]).
+/// Maps an ending stage ID (`42` UFO, `48..=52`, `54`, matching `stages_act2/mod.rs`,
+/// `ending_hooks::ending_stage_for_clear_bit`, and `campaign_room/hud.rs`) to the corresponding
+/// [`GameEnding`]. Stage `42` (`stage_hotel_3f_f` Room 312 `EvProgUfoMado` `0x00578c30`) also
+/// sets current-run event flag `727` (`DAT_01f7aa38 & 0x800000` at `sh2pc.exe` `0x00578ee2`).
 #[must_use]
 pub const fn ending_from_stage(stage: u8) -> Option<GameEnding> {
     match stage {
+        42 => Some(GameEnding::Ufo),
         48 => Some(GameEnding::Leave),
         49 => Some(GameEnding::Maria),
         50 => Some(GameEnding::InWater),
@@ -280,4 +281,20 @@ pub fn build_result_rows_for_ending(
             is_max_rank: true,
         },
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ending_from_stage_maps_ufo_stage_42_and_all_ending_stages() {
+        assert_eq!(ending_from_stage(42), Some(GameEnding::Ufo));
+        assert_eq!(ending_from_stage(48), Some(GameEnding::Leave));
+        assert_eq!(ending_from_stage(49), Some(GameEnding::Maria));
+        assert_eq!(ending_from_stage(50), Some(GameEnding::InWater));
+        assert_eq!(ending_from_stage(51), Some(GameEnding::Rebirth));
+        assert_eq!(ending_from_stage(52), Some(GameEnding::Dog));
+        assert_eq!(ending_from_stage(54), Some(GameEnding::BornFromAWish));
+    }
 }

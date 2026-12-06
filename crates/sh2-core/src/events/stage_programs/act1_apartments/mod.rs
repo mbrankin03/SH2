@@ -1,10 +1,10 @@
 //! Act 1 Wood Side & Blue Creek Apartments (`Stages 6..=13`) `ev_prog` table & bespoke coroutine handlers.
 //!
 //! Decomposed into cohesive submodules (`AGENTS.md` §2):
-//! - [`wood_side`]: Static `sh2pc.exe` `ev_prog` descriptors for Stages `6..=9`.
-//! - [`blue_creek`]: Static `sh2pc.exe` `ev_prog` descriptors for Stages `10..=13`.
-//! - [`wood_side_handlers`]: Bespoke interactive handlers for Stages `6..=9`.
-//! - [`blue_creek_handlers`]: Bespoke interactive handlers for Stages `10..=13`.
+//! - `wood_side`: Static `sh2pc.exe` `ev_prog` descriptors for Stages `6..=9`.
+//! - `blue_creek`: Static `sh2pc.exe` `ev_prog` descriptors for Stages `10..=13`.
+//! - `wood_side_handlers`: Bespoke interactive handlers for Stages `6..=9`.
+//! - `blue_creek_handlers`: Bespoke interactive handlers for Stages `10..=13`.
 
 mod blue_creek;
 mod blue_creek_handlers;

@@ -100,16 +100,19 @@ fn all_11_apartment_demos_exist_in_catalog_and_on_disk() {
         (18, "knife_agl"),
         (19, "ap_boss"),
     ];
+    let has_retail_data = resolver.game_root.join("data").exists();
     for &(demo_no, expected_id) in expected {
         let info = find_drama_demo_by_no(demo_no)
             .unwrap_or_else(|| panic!("demo_no {demo_no} ({expected_id}) missing from catalog"));
         assert_eq!(info.id, expected_id);
-        let rel = info.dds_path.strip_prefix("data/").unwrap_or(info.dds_path);
-        assert!(
-            resolver.resolve_file(rel).is_some(),
-            "retail .dds asset missing on disk for demo_no {demo_no}: {}",
-            info.dds_path
-        );
+        if has_retail_data {
+            let rel = info.dds_path.strip_prefix("data/").unwrap_or(info.dds_path);
+            assert!(
+                resolver.resolve_file(rel).is_some(),
+                "retail .dds asset missing on disk for demo_no {demo_no}: {}",
+                info.dds_path
+            );
+        }
     }
 }
 

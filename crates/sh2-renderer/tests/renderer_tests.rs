@@ -38,6 +38,7 @@ mod renderer_suite {
     mod sh2_229_fog_and_zfighting_test;
     mod sh2_234_ca25_ca12_parity_test;
     mod sh2_248_apartments_visual_proof;
+    mod sh2_249_act1b_visual_proof_test;
     mod sh2_32_volumetric_fog_test;
     mod sh2_33_darkness_modulation_test;
     mod sh2_35_enemy_models_test;

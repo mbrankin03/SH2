@@ -174,6 +174,8 @@ pub(crate) struct ProgTickOut {
     pub deleted_item_model: Option<i32>,
     /// Enemy wake command `(kind, arg)` emitted by `FUN_004a8be0(kind, arg)`.
     pub enemy_wake_kind: Option<(u8, u8)>,
+    /// Stage 21 `#3` (`EvProgTriheadOnRoof` `0x0058cad0`): apply 1:1 roof push HP drop (`0.7`/`0.05`).
+    pub apply_roof_ph_push: bool,
 }
 
 /// Looks up the binary-verified [`StaticProgSpec`] for `(stage, prog_no)` across all 58 stages.

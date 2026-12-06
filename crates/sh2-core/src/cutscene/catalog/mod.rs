@@ -188,13 +188,30 @@ const DRAMA_DEMO_CATALOG_ARRAY: [DramaDemoPlayInfo; TOTAL_DRAMA_DEMOS] = build_d
 /// shared `.anm`/`.cls` sub-clip frame offsets, stage `.map` paths, and subtitle windows.
 pub const DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &DRAMA_DEMO_CATALOG_ARRAY;
 
-/// Finds a cutscene descriptor in [`DRAMA_DEMO_CATALOG`] by `demo_no`.
+/// Finds a cutscene descriptor in [`DRAMA_DEMO_CATALOG`] or Act 1B's `DRAMA_DEMO_CATALOG_ACT1B`
+/// by `demo_no`.
 pub fn find_drama_demo_by_no(demo_no: u16) -> Option<&'static DramaDemoPlayInfo> {
-    DRAMA_DEMO_CATALOG.iter().find(|d| d.demo_no == demo_no)
+    DRAMA_DEMO_CATALOG
+        .iter()
+        .find(|d| d.demo_no == demo_no)
+        .or_else(|| {
+            super::catalog_act1b::DRAMA_DEMO_CATALOG_ACT1B
+                .iter()
+                .find(|d| d.demo_no == demo_no)
+        })
 }
 
-/// Finds a cutscene descriptor in [`DRAMA_DEMO_CATALOG`] by short ID (e.g. `"tenbou"`, `"haka_agl"`,
-/// `"sankaku1"` / `"wp_closet"`, `"papa_agl"` / `"ug_angela"`).
+/// Stage-aware cutscene lookup resolving cross-act `demo_no` reuse (e.g. `demo_no == 42`:
+/// Stage 5 `machi.dds` vs. Stage 22 `go_to_ura_a.dds`), falling back to [`find_drama_demo_by_no`].
+#[must_use]
+pub fn find_drama_demo_for_stage(stage: u16, demo_no: u16) -> Option<&'static DramaDemoPlayInfo> {
+    super::catalog_act1b::find_act1b_drama_demo_for_stage(stage, demo_no)
+        .or_else(|| find_drama_demo_by_no(demo_no))
+}
+
+/// Finds a cutscene descriptor in [`DRAMA_DEMO_CATALOG`] or `DRAMA_DEMO_CATALOG_ACT1B` by short ID
+/// (e.g. `"tenbou"`, `"haka_agl"`, `"sankaku1"` / `"wp_closet"`, `"papa_agl"` / `"ug_angela"`,
+/// `"go_to_ura_a"`).
 pub fn find_drama_demo_by_id(id: &str) -> Option<&'static DramaDemoPlayInfo> {
     let normalized = match id.trim() {
         s if s.eq_ignore_ascii_case("wp_closet") => "sankaku1",
@@ -204,6 +221,11 @@ pub fn find_drama_demo_by_id(id: &str) -> Option<&'static DramaDemoPlayInfo> {
     DRAMA_DEMO_CATALOG
         .iter()
         .find(|d| d.id.eq_ignore_ascii_case(normalized))
+        .or_else(|| {
+            super::catalog_act1b::DRAMA_DEMO_CATALOG_ACT1B
+                .iter()
+                .find(|d| d.id.eq_ignore_ascii_case(normalized))
+        })
 }
 
 /// Returns the 1:1 retail `CutsceneSequenceStep` chain for any `demo_no` (checking

@@ -186,11 +186,13 @@ impl AiSubsystem {
         );
     }
 
-    /// Applies an event-triggered enemy wake command (`sh2pc.exe` `FUN_004a8be0(kind, arg)`).
+    /// Applies an event-triggered enemy wake / substate command (`sh2pc.exe` `FUN_004a8be0(kind, arg)`).
     ///
     /// - `(2, 1)` (`Stage 7 #14` `0x0059b2f0` Room 205 Flashlight pickup): wakes dormant
     ///   Mannequins (`MknState::Stay` / `MknState::Event`) into active pursuit (`MknState::Chase`)
     ///   and clears sleep.
+    /// - `(4, arg)` (`0x004a8cc9`, Stage 27 `stg_hospital_pass` `#2..=#5`): writes chase speed
+    ///   tier `arg` (`0..=3`) to `PyramidHeadController::sub_state` on every active Pyramid Head.
     pub fn apply_enemy_wake_kind(&mut self, kind: u8, arg: u8) {
         if kind == 2 && arg != 0 {
             for actor in &mut self.enemies {
@@ -203,6 +205,14 @@ impl AiSubsystem {
                         mkn.state = creatures::mannequin::MknState::Chase;
                         actor.is_sleeping = false;
                     }
+                }
+            }
+        } else if kind == 4 {
+            for enemy in &mut self.enemies {
+                match &mut enemy.controller {
+                    ActiveEnemy::PyramidHead(ph) => ph.sub_state = arg,
+                    ActiveEnemy::TwinPyramidHead(oni) => oni.sub_state = arg,
+                    _ => {}
                 }
             }
         }

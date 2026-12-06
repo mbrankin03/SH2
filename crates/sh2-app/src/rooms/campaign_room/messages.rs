@@ -11,6 +11,7 @@ use std::path::PathBuf;
 
 use sh2_assets::formats::mes::{parse_mes, MessageTable};
 use sh2_assets::AssetPathResolver;
+use sh2_core::config::GameLanguage;
 
 /// Relative path to the retail common message table (`sh2pc.exe` `0x006724d4`).
 pub(crate) const COMMON_MES_REL_PATH: &str = "etc/message/common_msg_e.mes";
@@ -76,8 +77,8 @@ impl ActiveCampaignMessage {
 /// state for unified Campaign mode (`SH2-157`).
 #[derive(Debug, Default)]
 pub(crate) struct CampaignMessageState {
-    common_table: Option<(bool, MessageTable)>,
-    stage_table: Option<(u16, bool, MessageTable)>,
+    common_table: Option<(bool, GameLanguage, MessageTable)>,
+    stage_table: Option<(u16, bool, GameLanguage, MessageTable)>,
     active: Option<ActiveCampaignMessage>,
 }
 
@@ -116,25 +117,31 @@ impl CampaignMessageState {
             .and_then(ActiveCampaignMessage::current_page_spans)
     }
 
-    /// Ensures `common_msg_e.mes` and the active stage's `stage_*_msg_e.mes` are loaded and cached.
-    pub fn ensure_tables_loaded(&mut self, stage_id: u16, prefer_sh2ee: bool) {
+    /// Ensures `common_msg_<lang>.mes` and the active stage's `stage_*_msg_<lang>.mes` are loaded
+    /// and cached (`SLUS_202.28` `DataLoadMessage` `0x0022d0e0`, `DAT_0122b396`, `SH2-253`).
+    pub fn ensure_tables_loaded(
+        &mut self,
+        stage_id: u16,
+        prefer_sh2ee: bool,
+        language: GameLanguage,
+    ) {
         if self
             .common_table
             .as_ref()
-            .is_none_or(|(pref, _)| *pref != prefer_sh2ee)
+            .is_none_or(|(pref, lang, _)| *pref != prefer_sh2ee || *lang != language)
         {
-            if let Some(tbl) = load_mes_table(COMMON_MES_REL_PATH, prefer_sh2ee) {
-                self.common_table = Some((prefer_sh2ee, tbl));
+            if let Some(tbl) =
+                load_mes_table_for_language(COMMON_MES_REL_PATH, prefer_sh2ee, language)
+            {
+                self.common_table = Some((prefer_sh2ee, language, tbl));
             }
         }
-        if self
-            .stage_table
-            .as_ref()
-            .is_none_or(|(id, pref, _)| *id != stage_id || *pref != prefer_sh2ee)
-        {
+        if self.stage_table.as_ref().is_none_or(|(id, pref, lang, _)| {
+            *id != stage_id || *pref != prefer_sh2ee || *lang != language
+        }) {
             if let Some(rel) = stage_mes_rel_path(stage_id) {
-                if let Some(tbl) = load_mes_table(rel, prefer_sh2ee) {
-                    self.stage_table = Some((stage_id, prefer_sh2ee, tbl));
+                if let Some(tbl) = load_mes_table_for_language(rel, prefer_sh2ee, language) {
+                    self.stage_table = Some((stage_id, prefer_sh2ee, language, tbl));
                 }
             }
         }
@@ -148,16 +155,41 @@ impl CampaignMessageState {
         stage_table: MessageTable,
         common_table: MessageTable,
     ) {
-        self.stage_table = Some((stage_id, false, stage_table));
-        self.common_table = Some((false, common_table));
+        self.stage_table = Some((stage_id, false, GameLanguage::English, stage_table));
+        self.common_table = Some((false, GameLanguage::English, common_table));
     }
 
     /// Applies `CampaignEffects` message directives (`stage_message`, `common_message`,
-    /// `clear_message`) emitted by `CampaignOrchestrator::step`.
+    /// `clear_message`) using English (`_e.mes`) defaults.
+    #[cfg(test)]
     pub fn apply_effects(
         &mut self,
         stage_id: u16,
         prefer_sh2ee: bool,
+        stage_message: Option<u16>,
+        common_message: Option<u16>,
+        clear_message: bool,
+        prog_running: bool,
+    ) {
+        self.apply_effects_with_language(
+            stage_id,
+            prefer_sh2ee,
+            GameLanguage::English,
+            stage_message,
+            common_message,
+            clear_message,
+            prog_running,
+        );
+    }
+
+    /// Applies `CampaignEffects` message directives (`stage_message`, `common_message`,
+    /// `clear_message`) for the user's configured `language` (`SH2-253`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn apply_effects_with_language(
+        &mut self,
+        stage_id: u16,
+        prefer_sh2ee: bool,
+        language: GameLanguage,
         stage_message: Option<u16>,
         common_message: Option<u16>,
         clear_message: bool,
@@ -186,7 +218,7 @@ impl CampaignMessageState {
             }
         }
 
-        self.ensure_tables_loaded(stage_id, prefer_sh2ee);
+        self.ensure_tables_loaded(stage_id, prefer_sh2ee, language);
         let (pages, colored_pages) = self.resolve_pages_and_spans(source, msg_id);
         if pages.is_empty() {
             self.active = None;
@@ -234,8 +266,8 @@ impl CampaignMessageState {
         msg_id: u16,
     ) -> (Vec<String>, Vec<Vec<(u8, String)>>) {
         let table = match source {
-            CampaignMessageSource::Stage => self.stage_table.as_ref().map(|(_, _, t)| t),
-            CampaignMessageSource::Common => self.common_table.as_ref().map(|(_, t)| t),
+            CampaignMessageSource::Stage => self.stage_table.as_ref().map(|(_, _, _, t)| t),
+            CampaignMessageSource::Common => self.common_table.as_ref().map(|(_, _, t)| t),
         };
         let Some(msg) = table.and_then(|t| t.get(usize::from(msg_id))) else {
             return (Vec::new(), Vec::new());
@@ -320,6 +352,42 @@ pub const fn stage_mes_rel_path(stage_id: u16) -> Option<&'static str> {
         58 => Some("etc/message/stage_x_apart_msg_e.mes"),
         _ => None,
     }
+}
+
+/// Maps a canonical English `_e.mes` relative path to the retail suffix for `language`
+/// (`_e`, `_j`, `_f`, `_g`, `_i`, `_s`), matching `SLUS_202.28` `DataLoadMessage` (`0x0022d0e0`,
+/// `DAT_0122b396`) and retail `data/etc/message/*_msg_{e,j,f,g,i,s}.mes` (`SH2-253`).
+#[must_use]
+pub(crate) fn localize_mes_rel_path(en_rel_path: &str, language: GameLanguage) -> String {
+    let suffix = match language {
+        GameLanguage::English => "e",
+        GameLanguage::Japanese => "j",
+        GameLanguage::French => "f",
+        GameLanguage::German => "g",
+        GameLanguage::Italian => "i",
+        GameLanguage::Spanish => "s",
+    };
+    if let Some(stem) = en_rel_path.strip_suffix("_e.mes") {
+        format!("{stem}_{suffix}.mes")
+    } else {
+        en_rel_path.to_string()
+    }
+}
+
+/// Loads and parses a localized `.mes` file for `language`, safely falling back to English
+/// (`_e.mes`) if the localized file is absent on disk (`SH2-253`).
+pub(crate) fn load_mes_table_for_language(
+    en_rel_path: &str,
+    prefer_sh2ee: bool,
+    language: GameLanguage,
+) -> Option<MessageTable> {
+    if language != GameLanguage::English {
+        let localized = localize_mes_rel_path(en_rel_path, language);
+        if let Some(tbl) = load_mes_table(&localized, prefer_sh2ee) {
+            return Some(tbl);
+        }
+    }
+    load_mes_table(en_rel_path, prefer_sh2ee)
 }
 
 /// Loads and parses a retail `.mes` file from `sh2e/` or `data/` depending on `prefer_sh2ee`.

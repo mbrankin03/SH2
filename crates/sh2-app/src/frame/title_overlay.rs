@@ -30,7 +30,7 @@ pub(super) fn render_title_menu_overlay(
     let enhanced_title = state
         .menu_ctrl
         .options_menu
-        .draft_config
+        .original_config
         .video
         .enable_enhanced_title_screen;
     let active_title_bg = if enhanced_title {

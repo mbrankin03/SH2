@@ -62,6 +62,7 @@ pub(super) fn init_menu_and_audio(
         .options_menu
         .set_audio_devices(host_devices.clone());
     sim_core.apply_control_options(&menu_ctrl.options_menu.original_config.controls);
+    sim_core.apply_game_options(&menu_ctrl.options_menu.original_config.game);
     sim_core.modern_camera.reset_to_player(
         sim_core.scenario.character,
         sim_core.scenario.player_position,
@@ -86,6 +87,7 @@ pub(super) fn init_menu_and_audio(
             engine.set_sfx_volume(audio_cfg.sfx_volume);
             engine.set_voice_volume(audio_cfg.dialogue_volume);
             engine.set_spatial_audio_mode(audio_cfg.spatial_audio_mode);
+            engine.set_speaker_config(audio_cfg.speaker_config);
             engine.set_acoustic_occlusion_enabled(audio_cfg.enable_acoustic_occlusion);
             engine.set_dynamic_room_acoustics_enabled(audio_cfg.enable_dynamic_room_acoustics);
             tracing::info!(

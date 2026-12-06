@@ -17,7 +17,7 @@ pub(super) fn step_cutscene_player(
 
     if !is_paused {
         let is_campaign = state.campaign_orchestrator.is_some();
-        let subs_enabled = state.menu_ctrl.options_menu.draft_config.game.subtitles;
+        let subs_enabled = state.menu_ctrl.options_menu.original_config.game.subtitles;
         let voice_pos_secs = state
             .audio_engine
             .as_ref()

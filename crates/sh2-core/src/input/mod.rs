@@ -70,6 +70,15 @@ pub struct ControllerConfig {
     pub dualsense_speaker_enabled: bool,
     /// Enable voice-coil tactile feedback.
     pub dualsense_haptics_enabled: bool,
+    /// Walk/Run button semantics (`SLUS_202.28` `Chacter/m3_play.c` `PlayerCheckKeyInputDash`
+    /// `0x00106c60`, `DAT_0122b392`: `Normal` = hold Run, `Reverse` = run default / hold Walk).
+    pub walk_run_control: crate::config::WalkRunControlMode,
+    /// Search-view / camera look inversion (`SLUS_202.28` `Chacter/m3_play.c`
+    /// `PlayerSearchVIewButtonCheck` `0x00110e10`, `DAT_0122b390`).
+    pub view_control: crate::config::ViewControlMode,
+    /// Tank backward turning polarity (`SLUS_202.28` `Chacter/m3_play_3d.c` `lower_back_3d`
+    /// `0x00116c70`, `DAT_0122b391`).
+    pub retreat_turn: crate::config::RetreatTurnMode,
 }
 
 impl Default for ControllerConfig {
@@ -81,6 +90,9 @@ impl Default for ControllerConfig {
             vibration_intensity: 1.0,
             dualsense_speaker_enabled: true,
             dualsense_haptics_enabled: true,
+            walk_run_control: crate::config::WalkRunControlMode::Normal,
+            view_control: crate::config::ViewControlMode::Normal,
+            retreat_turn: crate::config::RetreatTurnMode::Normal,
         }
     }
 }
@@ -523,14 +535,32 @@ impl InputManager {
             self.state.left_stick_y = (pad_ly + self.host_move[1]).clamp(-1.0, 1.0);
             self.state.right_stick_x = (pad_rx + self.host_look[0]).clamp(-1.0, 1.0);
             self.state.right_stick_y = (pad_ry + self.host_look[1]).clamp(-1.0, 1.0);
-            self.state.is_running = !self.run_disabled && (pad_running || self.host_run);
+            let raw_run = pad_running || self.host_run;
+            // `SLUS_202.28` `PlayerCheckKeyInputDash` (`0x00106c60`, `DAT_0122b392`):
+            // `Reverse` XORs the Run button with 1 so James runs by default and holding Run walks.
+            let effective_run = match self.config.walk_run_control {
+                crate::config::WalkRunControlMode::Normal => raw_run,
+                crate::config::WalkRunControlMode::Reverse => !raw_run,
+                crate::config::WalkRunControlMode::Analog => {
+                    let mag = (self.state.left_stick_x * self.state.left_stick_x
+                        + self.state.left_stick_y * self.state.left_stick_y)
+                        .sqrt();
+                    mag >= self.config.run_threshold || self.host_run
+                }
+            };
+            self.state.is_running = !self.run_disabled && effective_run;
             self.state.ready_weapon_pressed = self.gamepad_ready || self.host_ready;
         } else if has_gamepad_axes {
             self.state.left_stick_x = pad_lx;
             self.state.left_stick_y = pad_ly;
             self.state.right_stick_x = pad_rx;
             self.state.right_stick_y = pad_ry;
-            self.state.is_running = !self.run_disabled && pad_running;
+            let effective_run = match self.config.walk_run_control {
+                crate::config::WalkRunControlMode::Normal => pad_running,
+                crate::config::WalkRunControlMode::Reverse => !pad_running,
+                crate::config::WalkRunControlMode::Analog => pad_running,
+            };
+            self.state.is_running = !self.run_disabled && effective_run;
         } else if self.run_disabled {
             self.state.is_running = false;
         }

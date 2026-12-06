@@ -146,7 +146,7 @@ fn step_combat_arena_ticks(
         state
             .combat_arena
             .player
-            .apply_control_options(&state.menu_ctrl.options_menu.draft_config.controls);
+            .apply_control_options(&state.menu_ctrl.options_menu.original_config.controls);
 
         let r2 = state.sim_core.input.state.r2_analog_pressure;
         let attack_pressure = (r2 > 0.0).then(|| (r2 * 255.0).round().clamp(1.0, 255.0) as u8);

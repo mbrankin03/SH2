@@ -5,8 +5,10 @@ mod help_text;
 mod primitives;
 
 use super::subscreens::{
-    draw_brightness_subscreen, draw_controller_config_subscreen, viewport_512_448, OptionsSubScreen,
+    draw_brightness_subscreen, draw_controller_config_subscreen, glyph_prompt_labels,
+    viewport_512_448, OptionsSubScreen,
 };
+use super::unsaved_prompt::draw_unsaved_changes_prompt;
 use super::{OptionsMenu, OptionsTab};
 use crate::atlas_font::{AtlasFont, Sh2TextColor};
 use crate::fingerprint::UiFingerprintHasher;
@@ -29,6 +31,7 @@ pub fn options_render_fingerprint(menu: &OptionsMenu, viewport: (usize, usize)) 
     h.write_usize(menu.selected_index);
     h.write_usize(menu.scroll_offset);
     h.write_bool(menu.is_dirty);
+    h.write_u8(menu.draft_config.controls.glyph_style as u8);
     h.write_u8(menu.sub_screen as u8);
     match menu.sub_screen {
         OptionsSubScreen::BrightnessCalibration => {
@@ -42,6 +45,9 @@ pub fn options_render_fingerprint(menu: &OptionsMenu, viewport: (usize, usize)) 
             for &mask in &menu.draft_config.controls.ps2_bindings.actions {
                 h.write_u32(mask);
             }
+        }
+        OptionsSubScreen::UnsavedChangesPrompt => {
+            h.write_u8(menu.unsaved_choice as u8);
         }
         OptionsSubScreen::None => {
             h.write_bool(menu.audio_pack_status.sh2ee_lossless_present);
@@ -98,7 +104,7 @@ pub fn draw_options_screen(menu: &OptionsMenu, font: &AtlasFont, rast: &mut Text
             draw_controller_config_subscreen(menu, font, rast);
             return;
         }
-        OptionsSubScreen::None => {}
+        OptionsSubScreen::UnsavedChangesPrompt | OptionsSubScreen::None => {}
     }
 
     // 4:3 pillarboxed projection from PS2 512×448 centered space (`[-256..+256] × [-224..+224]`)
@@ -257,33 +263,56 @@ pub fn draw_options_screen(menu: &OptionsMenu, font: &AtlasFont, rast: &mut Text
         top: [0x90, 0x90, 0x90, 0x60],
         bottom: [0x90, 0x90, 0x90, 0x60],
     };
+    let dirty_unselected_color = Sh2TextColor::Custom {
+        top: [0xe8, 0xc8, 0x70, 0xb8],
+        bottom: [0xd4, 0xaa, 0x50, 0xb8],
+    };
+    let dirty_selected_color = Sh2TextColor::GoldSelected;
 
     for (vis_row, idx) in (visible_start..visible_end).enumerate() {
         if let Some((label, val)) = menu.item_display_cow(idx) {
-            let label: &str = label.as_ref();
+            let is_dirty_row = menu.is_row_dirty(idx);
+            let label_owned;
+            let label: &str = if is_dirty_row {
+                label_owned = format!("* {}", label.as_ref());
+                &label_owned
+            } else {
+                label.as_ref()
+            };
+            let raw_label = menu.item_display(idx).map(|(l, _)| l).unwrap_or(label);
             let y_v = base_y_v + vis_row as f32 * step_y_v;
             let y = (y_v * scale_y).round() as usize;
             let is_selected = idx == menu.selected_index;
+            let row_unselected_color = if is_dirty_row && !is_selected {
+                dirty_unselected_color
+            } else {
+                unselected_color
+            };
+            let row_selected_color = if is_dirty_row {
+                dirty_selected_color
+            } else {
+                Sh2TextColor::White
+            };
 
             let is_slider = (menu.active_tab == OptionsTab::Audio
                 || menu.active_tab == OptionsTab::Root)
-                && (label == "BGM Volume"
-                    || label == "SFX Volume"
-                    || label == "Master Volume"
-                    || label == "Dialogue Volume");
+                && (raw_label == "BGM Volume"
+                    || raw_label == "SFX Volume"
+                    || raw_label == "Master Volume"
+                    || raw_label == "Dialogue Volume");
 
             if val.is_empty()
-                || label == "FMV Cutscene Viewer"
-                || label == "Test Rooms"
-                || label == "Loading Screen Preview"
-                || label == "Test Rooms Launcher"
+                || raw_label == "FMV Cutscene Viewer"
+                || raw_label == "Test Rooms"
+                || raw_label == "Loading Screen Preview"
+                || raw_label == "Test Rooms Launcher"
             {
                 font.draw_line_centered(
                     rast,
                     label,
                     (center_panel_x, y),
                     font_size,
-                    unselected_color,
+                    row_unselected_color,
                     false,
                 );
                 if is_selected {
@@ -295,7 +324,7 @@ pub fn draw_options_screen(menu: &OptionsMenu, font: &AtlasFont, rast: &mut Text
                             y.saturating_sub(pop_dy),
                         ),
                         font_size,
-                        Sh2TextColor::White,
+                        row_selected_color,
                         false,
                     );
                 }
@@ -304,7 +333,7 @@ pub fn draw_options_screen(menu: &OptionsMenu, font: &AtlasFont, rast: &mut Text
                 let lx = label_right_x.saturating_sub(label_w);
 
                 // Unselected base pass (`alpha = 0x60`)
-                font.draw_line_styled(rast, label, (lx, y), font_size, unselected_color, false);
+                font.draw_line_styled(rast, label, (lx, y), font_size, row_unselected_color, false);
                 if is_selected {
                     // Selected crisp pass at `(-2, -2)` (`option_font` `0x0021a320`, `alpha = 0xff`)
                     font.draw_line_styled(
@@ -312,13 +341,13 @@ pub fn draw_options_screen(menu: &OptionsMenu, font: &AtlasFont, rast: &mut Text
                         label,
                         (lx.saturating_sub(pop_dx), y.saturating_sub(pop_dy)),
                         font_size,
-                        Sh2TextColor::White,
+                        row_selected_color,
                         false,
                     );
                 }
 
                 if is_slider {
-                    let vol_pct = match label {
+                    let vol_pct = match raw_label {
                         "Master Volume" => menu.draft_config.audio.master_volume,
                         "BGM Volume" => menu.draft_config.audio.bgm_volume,
                         "SFX Volume" => menu.draft_config.audio.sfx_volume,
@@ -350,7 +379,7 @@ pub fn draw_options_screen(menu: &OptionsMenu, font: &AtlasFont, rast: &mut Text
                         &val,
                         (val_left_x, y),
                         val_font_size,
-                        unselected_color,
+                        row_unselected_color,
                         false,
                     );
                     if is_selected {
@@ -359,7 +388,7 @@ pub fn draw_options_screen(menu: &OptionsMenu, font: &AtlasFont, rast: &mut Text
                             &val,
                             (val_left_x.saturating_sub(pop_dx), y.saturating_sub(pop_dy)),
                             val_font_size,
-                            Sh2TextColor::White,
+                            row_selected_color,
                             false,
                         );
                     }
@@ -404,11 +433,11 @@ pub fn draw_options_screen(menu: &OptionsMenu, font: &AtlasFont, rast: &mut Text
     } else {
         (x_offset + 70.0 * scale_x).round() as usize
     };
-    let help_y = (394.0 * scale_y).round() as usize;
+    let help_y = (388.0 * scale_y).round() as usize;
     let help_font_size = if menu.active_tab == OptionsTab::Mods {
-        (19.0 * scale_y).round().max(12.0) as usize
+        (17.5 * scale_y).round().max(11.0) as usize
     } else {
-        (21.0 * scale_y).round().max(13.0) as usize
+        (19.0 * scale_y).round().max(12.0) as usize
     };
 
     let mod_help_owned;
@@ -433,6 +462,40 @@ pub fn draw_options_screen(menu: &OptionsMenu, font: &AtlasFont, rast: &mut Text
         },
         true,
     );
+
+    // Dirty/Apply footer hint inside the bottom chamfered box, obeying `controls.glyph_style` (`SH2-253`)
+    let footer_y = (410.0 * scale_y).round() as usize;
+    let footer_sz = (15.5 * scale_y).round().max(10.0) as usize;
+    let (confirm_lbl, cancel_lbl, adjust_lbl) =
+        glyph_prompt_labels(menu.draft_config.controls.glyph_style);
+    let footer_owned;
+    let (footer_text, footer_color) = if menu.has_unsaved_changes() {
+        footer_owned =
+            format!("[{confirm_lbl}] Apply & Save*   [{cancel_lbl}] Back (Unsaved Changes)");
+        (footer_owned.as_str(), Sh2TextColor::GoldSelected)
+    } else {
+        footer_owned =
+            format!("[{adjust_lbl}] Adjust   [{confirm_lbl}] Save & Apply   [{cancel_lbl}] Back");
+        (
+            footer_owned.as_str(),
+            Sh2TextColor::Custom {
+                top: [0x88, 0x88, 0x98, 0xd8],
+                bottom: [0x70, 0x70, 0x80, 0xd8],
+            },
+        )
+    };
+    font.draw_line_centered(
+        rast,
+        footer_text,
+        (center_panel_x, footer_y),
+        footer_sz,
+        footer_color,
+        true,
+    );
+
+    if menu.sub_screen == OptionsSubScreen::UnsavedChangesPrompt {
+        draw_unsaved_changes_prompt(menu, font, rast);
+    }
 }
 
 /// Reduces `base_size` down to `min_size` in O(1) font-size steps so `text` fits within `max_width` pixels.

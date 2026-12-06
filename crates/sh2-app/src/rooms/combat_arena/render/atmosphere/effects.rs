@@ -40,12 +40,17 @@ pub(super) fn update_world_effects(
     let blood_steps = curr_sim_tick.saturating_sub(state.last_blood_tick).min(6) as u32;
     state.last_blood_tick = curr_sim_tick;
     let blood_cfg = sh2_core::effects::BloodSystemConfig {
-        blood_color: state.menu_ctrl.options_menu.draft_config.game.blood_color,
+        blood_color: state
+            .menu_ctrl
+            .options_menu
+            .original_config
+            .game
+            .blood_color,
         blood_size_scale: sh2_core::effects::SH2EE_BLOOD_SIZE_SCALE,
         persistent_room_decals: state
             .menu_ctrl
             .options_menu
-            .draft_config
+            .original_config
             .game
             .enable_persistent_blood_decals,
         non_subtractive_fallback: false,
@@ -106,7 +111,7 @@ pub(super) fn update_world_effects(
             .map_or(sh2_core::effects::FOREST_WATER_DEFAULT_SPOTLIGHT_RGB, |e| {
                 e.flashlight_color
             });
-        let video_cfg = &state.menu_ctrl.options_menu.draft_config.video;
+        let video_cfg = &state.menu_ctrl.options_menu.original_config.video;
         let water_quality = video_cfg.water_quality;
         let enable_reflections = video_cfg.enable_water_reflections;
         let timer_ms = (state.fog_uniforms.time as f64 * 1000.0) as i64;
@@ -201,7 +206,7 @@ pub(crate) fn update_post_process_uniforms(
     is_grapple_room: bool,
 ) {
     let det_fog_time = state.fog_uniforms.time;
-    let video = &state.menu_ctrl.options_menu.draft_config.video;
+    let video = &state.menu_ctrl.options_menu.original_config.video;
     let dof_enabled = video.depth_of_field;
     let (dof_tap_offset_px, dof_strength, dof_focus_params, motion_blur_strength) =
         if is_viewer || is_grapple_room {
@@ -239,7 +244,7 @@ pub(crate) fn update_post_process_uniforms(
     let brightness_level = state
         .menu_ctrl
         .options_menu
-        .draft_config
+        .original_config
         .game
         .brightness_level;
     let mut post_flags = sh2_renderer::post::POST_FLAG_PS2_LCG_NOISE;

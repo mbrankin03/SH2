@@ -198,14 +198,14 @@ pub(super) fn handle_key_input(
             let next_quality = state
                 .menu_ctrl
                 .options_menu
-                .draft_config
+                .original_config
                 .video
                 .texture_quality
                 .next();
             state
                 .menu_ctrl
                 .options_menu
-                .draft_config
+                .original_config
                 .video
                 .texture_quality = next_quality;
             state

@@ -150,11 +150,11 @@ pub(crate) fn apply_prepared_room_load(
         state.gpu_map = active_assets.gpu_map;
         state.map_texture_bind_groups = active_assets.texture_bind_groups;
 
-        let video = &state.menu_ctrl.options_menu.draft_config.video;
+        let video = &state.menu_ctrl.options_menu.original_config.video;
         let enable_sh2ee_world_fixes = state
             .menu_ctrl
             .options_menu
-            .draft_config
+            .original_config
             .game
             .enable_sh2ee_world_fixes;
         state.fog_uniforms = fog_for_campaign_manifest(
@@ -270,15 +270,18 @@ pub(crate) fn apply_prepared_room_load(
         .unwrap_or_default();
     state.campaign_loaded_room = Some((manifest.clone(), active_tex_quality));
     state.campaign_messages.clear_active();
-    state
-        .campaign_messages
-        .ensure_tables_loaded(manifest.stage_id, prepared.prefer_sh2ee);
+    let language = state.menu_ctrl.committed_config().game.language;
+    state.campaign_messages.ensure_tables_loaded(
+        manifest.stage_id,
+        prepared.prefer_sh2ee,
+        language,
+    );
     crate::audio_dispatch::sync_se_pool_3d_bank(state);
 
     let persistent_blood = state
         .menu_ctrl
         .options_menu
-        .draft_config
+        .original_config
         .game
         .enable_persistent_blood_decals;
     state

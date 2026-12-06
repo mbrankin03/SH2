@@ -132,6 +132,8 @@ impl SimulationCore {
                 health_fraction: self.scenario.health / 100.0,
                 is_maria_follower: false,
                 camera_yaw,
+                retreat_turn_reverse: self.input.config.retreat_turn
+                    == crate::config::RetreatTurnMode::Reverse,
                 ..Default::default()
             };
             (input, is_tank)
@@ -141,16 +143,23 @@ impl SimulationCore {
     /// Steps [`super::ModernCameraRig`] after the PS2 rail tick and couples the flashlight beam (`SH2-93`).
     pub(crate) fn step_modern_camera_after_ps2_rail(&mut self, locomotion_out: &LocomotionOutput) {
         let mode = self.modern_camera.active_mode;
+        let view_sign = if self.input.config.view_control == crate::config::ViewControlMode::Reverse
+        {
+            -1.0_f32
+        } else {
+            1.0_f32
+        };
         let extra_yaw = self.input.state.mouse_look_delta_x + self.input.state.gyro_look_delta_yaw;
-        let extra_pitch =
-            self.input.state.mouse_look_delta_y + self.input.state.gyro_look_delta_pitch;
+        let extra_pitch = (self.input.state.mouse_look_delta_y
+            + self.input.state.gyro_look_delta_pitch)
+            * view_sign;
         let modern_in = ModernCameraTickInput {
             character: self.scenario.character,
             player_pos: self.scenario.player_position,
             player_yaw: self.scenario.player_yaw,
             linear_speed: locomotion_out.linear_speed,
             right_stick_x: self.input.state.right_stick_x,
-            right_stick_y: self.input.state.right_stick_y,
+            right_stick_y: self.input.state.right_stick_y * view_sign,
             extra_yaw_delta_rad: extra_yaw,
             extra_pitch_delta_rad: extra_pitch,
             sensitivity: self.stick_sensitivity,
@@ -201,6 +210,29 @@ impl SimulationCore {
             self.scenario.player_position,
             self.scenario.player_yaw,
         );
+    }
+
+    /// Updates the camera controller's live viewport aspect ratio (`W / H`) while honoring the
+    /// active `controls.widescreen_rail_clearance` and `controls.intra_room_warp_policy` (`SH2-253`).
+    pub fn set_viewport_aspect(&mut self, viewport_aspect: f32, opts: &ControlOptions) {
+        self.camera
+            .set_aspect_rail_config(opts.aspect_rail_config(viewport_aspect));
+    }
+
+    /// Synchronizes Extra Options gameplay settings (`bullet_multiplier`, `view_control`,
+    /// `retreat_turn`, `walk_run_control`) into the active simulation (`SH2-253`).
+    ///
+    /// - `bullet_multiplier`: `SLUS_202.28` `Event/item.c` `ItemGet` (`0x001ad8d0`, `DAT_0122b395`).
+    /// - `view_control`: `SLUS_202.28` `Chacter/m3_play.c` `PlayerSearchVIewButtonCheck` (`0x00110e10`, `DAT_0122b390`).
+    /// - `retreat_turn`: `SLUS_202.28` `Chacter/m3_play_3d.c` `lower_back_3d` (`0x00116c70`, `DAT_0122b391`).
+    /// - `walk_run_control`: `SLUS_202.28` `Chacter/m3_play.c` `PlayerCheckKeyInputDash` (`0x00106c60`, `DAT_0122b392`).
+    pub fn apply_game_options(&mut self, opts: &crate::config::GameOptions) {
+        self.scenario
+            .inventory_mgr
+            .set_bullet_multiplier(opts.bullet_multiplier);
+        self.input.config.view_control = opts.view_control;
+        self.input.config.retreat_turn = opts.retreat_turn;
+        self.input.config.walk_run_control = opts.walk_run_control;
     }
 
     /// Returns the currently active gameplay camera mode (`SH2-93`).

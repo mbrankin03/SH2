@@ -152,6 +152,7 @@ fn test_loading_screen_transition_no_38x_reset_loop_and_preload() {
         .draft_config
         .debug
         .instant_room_transitions = false;
+    controller.options_menu.commit_changes();
 
     // Enter TransitionToGame with active fade_out (fade_alpha = 1.0, is_fading_out = true)
     controller.title_sm.phase = TitlePhase::TransitionToGame;
@@ -212,6 +213,7 @@ fn test_loading_screen_instant_transition_completes_immediately() {
         .draft_config
         .debug
         .instant_room_transitions = true;
+    controller.options_menu.commit_changes();
     controller.title_sm.phase = TitlePhase::TransitionToGame;
     controller.title_sm.fade_alpha = 1.0;
     controller.title_sm.start_fade_out();
@@ -249,6 +251,7 @@ fn test_loading_screen_require_press_to_continue_confirm_transitions_once() {
         .draft_config
         .debug
         .instant_room_transitions = false;
+    controller.options_menu.commit_changes();
     controller.title_sm.phase = TitlePhase::TransitionToGame;
     controller.title_sm.fade_alpha = 1.0;
     controller.title_sm.start_fade_out();
@@ -302,6 +305,7 @@ fn test_new_game_skips_loading_screen_straight_to_black_and_fmv() {
         .draft_config
         .debug
         .instant_room_transitions = false;
+    controller.options_menu.commit_changes();
     controller
         .options_menu
         .draft_config
@@ -338,6 +342,7 @@ fn test_sh2_219_new_game_fades_out_2s_before_entering_game() {
         .draft_config
         .debug
         .instant_room_transitions = false;
+    controller.options_menu.commit_changes();
     controller.title_sm.phase = TitlePhase::TransitionToGame;
     controller.title_sm.fade_alpha = 1.0;
     controller.title_sm.launch_target = LaunchTarget::Campaign {

@@ -2,6 +2,7 @@
 //! Integrates `TitleStateMachine` and `OptionsMenu` into the interactive render loop.
 
 mod input;
+mod options_flow;
 mod overlay;
 #[cfg(test)]
 mod tests;
@@ -39,12 +40,19 @@ pub struct AppMenuController {
     pub in_game_active: bool,
     /// Flag indicating that configuration was committed and needs to be applied by the engine loop.
     pub config_applied_pending: Option<AppConfig>,
+    /// Lightweight audio-only live preview pending from Audio tab / volume slider adjustments (`SH2-253`).
+    /// Never triggers window, VSync, resolution, or texture reloads.
+    pub audio_preview_pending: Option<sh2_core::config::AudioOptions>,
     /// Revision counter bumped whenever interactive menu selections or phases change.
     pub revision: u64,
     /// Detected filesystem status for SH2:EE Lossless (`sh2e/sound/`) and Original PS2/PC (`data/sound/`) audio packs (`SH2-59`).
     pub audio_pack_status: AudioPackDetectionStatus,
     /// Layered Virtual File System (`mods/ -> sh2e/ -> data/`) built from `config.mods` (`SH2-29`).
     pub mod_vfs: std::sync::Arc<sh2_assets::ModVfs>,
+    /// One-shot boot auto-load arm (`SLUS_202.28` `Item/otn_option.c` `0x00210d50`, `DAT_0122b394`):
+    /// when `game.auto_load` is `true` and a valid save exists on startup, entering `MainMenu`
+    /// automatically triggers `Continue` once (`SH2-253`).
+    pub auto_load_armed: bool,
 }
 
 impl AppMenuController {
@@ -132,9 +140,11 @@ impl AppMenuController {
             save_dir,
             in_game_active: false,
             config_applied_pending: None,
+            audio_preview_pending: None,
             revision: 0,
             audio_pack_status,
             mod_vfs,
+            auto_load_armed: loaded_config.game.auto_load && has_saves,
         }
     }
 
@@ -169,6 +179,24 @@ impl AppMenuController {
             self.title_sm.tick(dt);
             if self.title_sm.phase != prev_phase {
                 self.revision = self.revision.wrapping_add(1);
+            }
+            // `SLUS_202.28` `Item/otn_option.c` `0x00210d50` (`DAT_0122b394` Auto Load):
+            // on first entry to `MainMenu` with `game.auto_load == true` and valid save slots,
+            // automatically select `Continue` and transition to loading the latest save (`SH2-253`).
+            if self.auto_load_armed && self.title_sm.phase == TitlePhase::MainMenu {
+                self.auto_load_armed = false;
+                if matches!(
+                    self.title_sm.save_availability,
+                    sh2_ui::menu::SaveAvailability::LoadAndContinue
+                ) {
+                    self.title_sm.launch_target = LaunchTarget::Campaign {
+                        scenario: self.title_sm.selected_scenario,
+                        is_continue: true,
+                    };
+                    self.title_sm.phase = TitlePhase::TransitionToGame;
+                    self.title_sm.start_fade_out();
+                    self.revision = self.revision.wrapping_add(1);
+                }
             }
             if self.title_sm.phase == TitlePhase::TransitionToGame
                 && (self.title_sm.fade_alpha <= 0.05 || !self.title_sm.is_fading_out)
@@ -223,7 +251,7 @@ impl AppMenuController {
             return LoadingTransitionStep::default();
         }
 
-        let debug = &self.options_menu.draft_config.debug;
+        let debug = &self.options_menu.original_config.debug;
         let min_dur = debug.min_loading_screen_seconds as f32;
         let require_press = debug.require_press_to_continue;
         let instant = debug.instant_room_transitions;

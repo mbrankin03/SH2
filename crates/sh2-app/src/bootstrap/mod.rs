@@ -173,6 +173,11 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
 
     let audio_menu = init_menu_and_audio(&resolver, &mut sim_core, cli);
     let menu_ctrl = audio_menu.menu_ctrl;
+    let init_aspect = surface_config.width.max(1) as f32 / surface_config.height.max(1) as f32;
+    sim_core.set_viewport_aspect(
+        init_aspect,
+        &menu_ctrl.options_menu.original_config.controls,
+    );
     let audio_bank = audio_menu.audio_bank;
     #[allow(unused_mut)]
     let mut audio_engine = audio_menu.audio_engine;
@@ -183,6 +188,11 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
 
     let fmv_pipeline = FmvVideoPipeline::new(&device, RenderContext::OUTPUT_FORMAT);
     let initial_fps_cap = menu_ctrl.options_menu.original_config.video.framerate_cap;
+    let initial_collision_wireframe = menu_ctrl
+        .options_menu
+        .original_config
+        .debug
+        .show_collision_wireframe;
     let resolved_fmv_source = rooms::fmv_player::FmvPlaybackSource::from_config(
         menu_ctrl.options_menu.original_config.video.fmv_source,
         resolver.has_4k_vsr_fmv_pack(),
@@ -215,7 +225,7 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
     #[cfg(not(feature = "dev-tools"))]
     let fmv_session = None;
 
-    let configured_tex_quality = menu_ctrl.options_menu.draft_config.video.texture_quality;
+    let configured_tex_quality = menu_ctrl.options_menu.original_config.video.texture_quality;
     #[cfg(feature = "dev-tools")]
     let initial_playtest_overlay = menu_ctrl
         .options_menu
@@ -284,7 +294,18 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
         #[cfg(feature = "dev-tools")]
         loading_screen_test: rooms::loading_screen_room::LoadingScreenTestState::default(),
         sim_core,
-        gamepad: GilrsGamepadPoller::new(),
+        gamepad: {
+            let mut gp = GilrsGamepadPoller::new();
+            gp.set_bindings(
+                menu_ctrl
+                    .options_menu
+                    .original_config
+                    .controls
+                    .ps2_bindings
+                    .clone(),
+            );
+            gp
+        },
         frame_gamepad_snapshot: None,
         gpu_map,
         map_texture_bind_groups,
@@ -417,7 +438,7 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
         last_menu_revision: u64::MAX,
         active_audio_device: target_audio_device,
         loading_screen: None,
-        debug_collision_overlay: false,
+        debug_collision_overlay: initial_collision_wireframe,
         debug_camera_hud: true,
         #[cfg(feature = "dev-tools")]
         playtest_overlay: sh2_debug::PlaytestOverlayState::new(initial_playtest_overlay),

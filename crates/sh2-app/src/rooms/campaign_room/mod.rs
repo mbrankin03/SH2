@@ -175,13 +175,13 @@ impl CampaignRoomController {
         let streaming_mode = state
             .menu_ctrl
             .options_menu
-            .draft_config
+            .original_config
             .video
             .outdoor_streaming_mode;
         let delayed_fade_in = state
             .menu_ctrl
             .options_menu
-            .draft_config
+            .original_config
             .game
             .enable_delayed_fade_in;
 

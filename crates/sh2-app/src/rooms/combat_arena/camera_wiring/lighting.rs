@@ -13,7 +13,7 @@ pub(crate) fn update_spotlight_uniforms(state: &mut AppState, alpha: f32) {
     let lighting_profile = state
         .menu_ctrl
         .options_menu
-        .draft_config
+        .original_config
         .video
         .lighting_profile;
     let active_demo_snapshot = state
@@ -44,7 +44,7 @@ pub(crate) fn update_spotlight_uniforms(state: &mut AppState, alpha: f32) {
         .map(|(_, tint, _, _, _, _)| *tint)
         .unwrap_or([1.0, 1.0, 1.0, 1.0]);
 
-    let video = &state.menu_ctrl.options_menu.draft_config.video;
+    let video = &state.menu_ctrl.options_menu.original_config.video;
     let effective_room_code = active_demo_snapshot
         .as_ref()
         .map(|(stage, _, _, _, _, _)| *stage)
@@ -484,7 +484,7 @@ pub(crate) fn update_spotlight_uniforms(state: &mut AppState, alpha: f32) {
             u
         };
     state.render_ctx.update_spotlight(&spot_uniforms);
-    let video = &state.menu_ctrl.options_menu.draft_config.video;
+    let video = &state.menu_ctrl.options_menu.original_config.video;
     let specular_scale =
         sh2_core::lighting::specular_intensity_scale("", 0, video.lighting_profile);
     let opacity = f32::from(sh2_core::lighting::SH2EE_DEFAULT_SHADOW_OPACITY_U8) / 255.0;

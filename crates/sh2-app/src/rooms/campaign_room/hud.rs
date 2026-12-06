@@ -171,7 +171,7 @@ pub(super) fn render_hud(
     let show_red_cross = state
         .menu_ctrl
         .options_menu
-        .draft_config
+        .original_config
         .game
         .show_low_health_cross
         && matches!(phase_snapshot, CampaignPhase::ActiveGameplay)

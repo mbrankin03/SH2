@@ -58,7 +58,12 @@ pub(super) fn handle_combat_arena_key_input(
             }
             state.clear_held_gameplay_keys();
             let stage_name = state.active_test_room.label();
-            let can_save = state.menu_ctrl.options_menu.draft_config.game.save_anywhere;
+            let can_save = state
+                .menu_ctrl
+                .options_menu
+                .original_config
+                .game
+                .save_anywhere;
             state
                 .menu_ctrl
                 .pause_menu
@@ -173,6 +178,18 @@ pub(super) fn handle_combat_arena_key_input(
         }
         KeyCode::F2 if pressed && !repeat && !is_campaign => {
             state.debug_collision_overlay = !state.debug_collision_overlay;
+            state
+                .menu_ctrl
+                .options_menu
+                .original_config
+                .debug
+                .show_collision_wireframe = state.debug_collision_overlay;
+            state
+                .menu_ctrl
+                .options_menu
+                .draft_config
+                .debug
+                .show_collision_wireframe = state.debug_collision_overlay;
         }
         KeyCode::F1 if pressed && !is_campaign => {
             state.debug_camera_hud = !state.debug_camera_hud;
@@ -280,7 +297,7 @@ fn handle_cutscene_locked_input(
                 }
             }
             KeyCode::ArrowRight | KeyCode::BracketRight if !is_campaign => {
-                let subs = state.menu_ctrl.options_menu.draft_config.game.subtitles;
+                let subs = state.menu_ctrl.options_menu.original_config.game.subtitles;
                 if let Some(ref mut session) = state.drama_demo_session {
                     let target = (session.player.scene_frame + 150.0)
                         .min(session.player.total_frames() as f32 - 1.0);
@@ -288,7 +305,7 @@ fn handle_cutscene_locked_input(
                 }
             }
             KeyCode::ArrowLeft | KeyCode::BracketLeft if !is_campaign => {
-                let subs = state.menu_ctrl.options_menu.draft_config.game.subtitles;
+                let subs = state.menu_ctrl.options_menu.original_config.game.subtitles;
                 if let Some(ref mut session) = state.drama_demo_session {
                     let target = (session.player.scene_frame - 150.0).max(0.0);
                     session.player.seek_to_frame(target, subs);
@@ -479,14 +496,14 @@ fn cycle_world_texture_quality(state: &mut AppState) {
     let next = state
         .menu_ctrl
         .options_menu
-        .draft_config
+        .original_config
         .video
         .texture_quality
         .next();
     state
         .menu_ctrl
         .options_menu
-        .draft_config
+        .original_config
         .video
         .texture_quality = next;
     state
@@ -510,7 +527,7 @@ fn open_current_drama_demo(state: &mut AppState) {
     let q = state
         .menu_ctrl
         .options_menu
-        .draft_config
+        .original_config
         .video
         .texture_quality;
     state.drama_demo_session = open_drama_demo_session(

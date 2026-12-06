@@ -40,7 +40,7 @@ pub(crate) fn load_story_checkpoint_3d_stage(state: &mut AppState, cp_idx: usize
     let active_tex_quality = state
         .menu_ctrl
         .options_menu
-        .draft_config
+        .original_config
         .video
         .texture_quality;
 
@@ -96,7 +96,7 @@ pub(crate) fn load_story_checkpoint_3d_stage(state: &mut AppState, cp_idx: usize
             .transition_to_room(cp.room_id, spawn_pos, spawn_yaw, true);
 
         // 4. Configure atmospheric fog and authentic pre-/post-Room-205 flashlight possession (`SH2-33`)
-        let cfg = &state.menu_ctrl.options_menu.draft_config;
+        let cfg = &state.menu_ctrl.options_menu.original_config;
         state.fog_uniforms = fog_for_checkpoint_room(
             cp.room_id,
             cfg.video.fog_quality,

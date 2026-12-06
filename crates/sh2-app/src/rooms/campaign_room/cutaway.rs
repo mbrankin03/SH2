@@ -260,7 +260,7 @@ pub(crate) fn render_campaign_cutaway_native(
         )
         .to_vec();
 
-    let video = &state.menu_ctrl.options_menu.draft_config.video;
+    let video = &state.menu_ctrl.options_menu.original_config.video;
     let (quality, aspect_mode) =
         if video.texture_quality == sh2_core::config::WorldTextureQuality::OriginalPs2 {
             (

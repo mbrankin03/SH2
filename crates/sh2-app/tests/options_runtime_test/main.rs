@@ -2,3 +2,4 @@
 
 mod audio_and_display;
 mod controls_and_visuals;
+mod sh2_253_audit_and_prompt;

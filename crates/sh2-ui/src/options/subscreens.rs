@@ -8,7 +8,9 @@
 use super::OptionsMenu;
 use crate::atlas_font::{AtlasFont, Sh2TextColor};
 use crate::font::TextRasterizer;
-use sh2_core::config::{ControllerPreset, Ps2ControllerBindings, PS2_MAX_BRIGHTNESS_LEVEL};
+use sh2_core::config::{
+    ButtonGlyphStyle, ControllerPreset, Ps2ControllerBindings, PS2_MAX_BRIGHTNESS_LEVEL,
+};
 
 /// Active PS2 Options subscreen (`option_main` `0x002108c0`, `t = 3, 4`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -20,6 +22,8 @@ pub enum OptionsSubScreen {
     BrightnessCalibration,
     /// `t == 4`: Controller presets & 13-action button config (`config_main` `0x00213a50`).
     ControllerConfig,
+    /// Unsaved-changes confirmation modal (`Save & Apply` / `Discard` / `Cancel`, `SH2-253`).
+    UnsavedChangesPrompt,
 }
 
 /// Direction for `allow_u/d/l/r` (`0x00218ca0..0x00219bd0`) pulsing arrow triangles.
@@ -176,10 +180,22 @@ pub fn draw_brightness_subscreen(menu: &OptionsMenu, font: &AtlasFont, rast: &mu
     );
 }
 
-/// Formats a PS2 pad bitmask (`key_type1/2/3` `0x00213610..0x00213750`) directly into `out`
-/// with zero intermediate `Vec` allocation.
-fn format_ps2_button_mask_into(mask: u32, out: &mut String) {
-    const BITS: [(u32, &str); 12] = [
+/// Returns `(confirm, cancel, adjust)` prompt token labels for the active [`ButtonGlyphStyle`] (`SH2-253`).
+#[must_use]
+pub const fn glyph_prompt_labels(
+    style: ButtonGlyphStyle,
+) -> (&'static str, &'static str, &'static str) {
+    match style {
+        ButtonGlyphStyle::PlayStation => ("Cross", "Circle", "L/R"),
+        ButtonGlyphStyle::Xbox => ("A / Enter", "B / Esc", "L/R"),
+        ButtonGlyphStyle::HandheldThor => ("A", "B", "D-Pad"),
+    }
+}
+
+/// Formats a PS2 pad bitmask (`key_type1/2/3` `0x00213610..0x00213750`) for the active
+/// [`ButtonGlyphStyle`] directly into `out` with zero intermediate `Vec` allocation (`SH2-253`).
+fn format_ps2_button_mask_into_for_style(mask: u32, style: ButtonGlyphStyle, out: &mut String) {
+    const PS_BITS: [(u32, &str); 12] = [
         (0x8000, "SQ"),
         (0x2000, "CI"),
         (0x1000, "TR"),
@@ -193,8 +209,41 @@ fn format_ps2_button_mask_into(mask: u32, out: &mut String) {
         (0x80000, "START"),
         (0x20000, "L3"),
     ];
+    const XBOX_BITS: [(u32, &str); 12] = [
+        (0x8000, "X"),
+        (0x2000, "B"),
+        (0x1000, "Y"),
+        (0x4000, "A"),
+        (0x0002, "RT"),
+        (0x0001, "LT"),
+        (0x0004, "LB"),
+        (0x0008, "RB"),
+        (0x10000, "VIEW"),
+        (0x40000, "RS"),
+        (0x80000, "MENU"),
+        (0x20000, "LS"),
+    ];
+    const HANDHELD_BITS: [(u32, &str); 12] = [
+        (0x8000, "X"),
+        (0x2000, "B"),
+        (0x1000, "Y"),
+        (0x4000, "A"),
+        (0x0002, "R2"),
+        (0x0001, "L2"),
+        (0x0004, "L1"),
+        (0x0008, "R1"),
+        (0x10000, "SEL"),
+        (0x40000, "R3"),
+        (0x80000, "START"),
+        (0x20000, "L3"),
+    ];
+    let bits = match style {
+        ButtonGlyphStyle::PlayStation => &PS_BITS,
+        ButtonGlyphStyle::Xbox => &XBOX_BITS,
+        ButtonGlyphStyle::HandheldThor => &HANDHELD_BITS,
+    };
     out.clear();
-    for (bit, name) in BITS {
+    for &(bit, name) in bits {
         if (mask & bit) != 0 {
             if !out.is_empty() {
                 out.push_str(" + ");
@@ -207,12 +256,19 @@ fn format_ps2_button_mask_into(mask: u32, out: &mut String) {
     }
 }
 
-/// Formats a PS2 pad bitmask (`key_type1/2/3` `0x00213610..0x00213750`) into readable button tokens.
+/// Formats a PS2 pad bitmask (`key_type1/2/3` `0x00213610..0x00213750`) into readable button tokens
+/// matching the active [`ButtonGlyphStyle`] (`SH2-253`).
+#[must_use]
+pub fn format_ps2_button_mask_for_style(mask: u32, style: ButtonGlyphStyle) -> String {
+    let mut out = String::with_capacity(24);
+    format_ps2_button_mask_into_for_style(mask, style, &mut out);
+    out
+}
+
+/// Formats a PS2 pad bitmask (`key_type1/2/3` `0x00213610..0x00213750`) into PlayStation button tokens.
 #[must_use]
 pub fn format_ps2_button_mask(mask: u32) -> String {
-    let mut out = String::with_capacity(24);
-    format_ps2_button_mask_into(mask, &mut out);
-    out
+    format_ps2_button_mask_for_style(mask, ButtonGlyphStyle::PlayStation)
 }
 
 /// Ordered PS2 remappable button bits (`config_main` `0x00213a50`).
@@ -329,8 +385,9 @@ pub fn draw_controller_config_subscreen(
         let py = (vy * sy).round().max(0.0) as usize;
 
         font.draw_line_styled(rast, label, (lx, py), font_sz, color, true);
-        format_ps2_button_mask_into(
+        format_ps2_button_mask_into_for_style(
             menu.draft_config.controls.ps2_bindings.actions[idx],
+            menu.draft_config.controls.glyph_style,
             &mut mask_buf,
         );
         font.draw_line_styled(rast, &mask_buf, (bx, py), font_sz, color, true);

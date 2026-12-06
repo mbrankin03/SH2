@@ -9,7 +9,7 @@ use sh2_core::combat::{CombatController, WeaponGrip};
 use sh2_ui::inventory::{InventoryAction, InventoryFadeTransition, InventoryPlayerSnapshot};
 use sh2_ui::memo::memo_command_check;
 use sh2_ui::menu::MenuSoundCue;
-use sh2_ui::options::{OptionsMenu, OptionsSoundCue};
+use sh2_ui::options::OptionsSoundCue;
 
 pub(super) use super::assets::ensure_savebg_loaded;
 
@@ -94,8 +94,8 @@ pub(crate) fn handle_options_from_inventory_key(state: &mut AppState, key_code: 
         }
         KeyCode::KeyA | KeyCode::ArrowLeft => {
             let cue = state.menu_ctrl.options_menu.adjust_value(-1);
-            let draft = state.menu_ctrl.options_menu.draft_config.clone();
-            sync_audio_config(state, &draft);
+            state.menu_ctrl.queue_audio_preview_if_needed();
+            crate::menu_events::apply_pending_audio_preview(state);
             if cue == OptionsSoundCue::ValueChange {
                 play_options_volume_or_cursor_sfx(state);
                 return;
@@ -104,8 +104,8 @@ pub(crate) fn handle_options_from_inventory_key(state: &mut AppState, key_code: 
         }
         KeyCode::KeyD | KeyCode::ArrowRight => {
             let cue = state.menu_ctrl.options_menu.adjust_value(1);
-            let draft = state.menu_ctrl.options_menu.draft_config.clone();
-            sync_audio_config(state, &draft);
+            state.menu_ctrl.queue_audio_preview_if_needed();
+            crate::menu_events::apply_pending_audio_preview(state);
             if cue == OptionsSoundCue::ValueChange {
                 play_options_volume_or_cursor_sfx(state);
                 return;
@@ -113,6 +113,27 @@ pub(crate) fn handle_options_from_inventory_key(state: &mut AppState, key_code: 
             MenuSoundCue::None
         }
         KeyCode::Enter | KeyCode::NumpadEnter | KeyCode::Space => {
+            if let Some(choice) = state.menu_ctrl.options_menu.confirm_unsaved_prompt() {
+                match choice {
+                    sh2_ui::options::UnsavedPromptChoice::SaveAndApply => {
+                        let cue = state.menu_ctrl.commit_options_and_save();
+                        if let Some(cfg) = state.menu_ctrl.config_applied_pending.clone() {
+                            sync_audio_config(state, &cfg);
+                        }
+                        state.ingame_menus.options_closing_to_inventory = true;
+                        return emit_menu_sound(state, cue, "Inventory Options");
+                    }
+                    sh2_ui::options::UnsavedPromptChoice::Discard => {
+                        state.menu_ctrl.discard_options_and_restore_audio();
+                        crate::menu_events::apply_pending_audio_preview(state);
+                        state.ingame_menus.options_closing_to_inventory = true;
+                        return emit_menu_sound(state, MenuSoundCue::Cancel, "Inventory Options");
+                    }
+                    sh2_ui::options::UnsavedPromptChoice::Cancel => {
+                        return emit_menu_sound(state, MenuSoundCue::Cancel, "Inventory Options");
+                    }
+                }
+            }
             if let Some(sub_cue) = state.menu_ctrl.options_menu.handle_subscreen_confirm() {
                 let cue = if sub_cue == OptionsSoundCue::None {
                     MenuSoundCue::None
@@ -124,23 +145,24 @@ pub(crate) fn handle_options_from_inventory_key(state: &mut AppState, key_code: 
             if state.menu_ctrl.options_menu.enter_submenu() {
                 return emit_menu_sound(state, MenuSoundCue::Confirm, "Inventory Options");
             }
-            let (saved, cue) = state.menu_ctrl.options_menu.commit_changes();
-            state.menu_ctrl.config_applied_pending = Some(saved.clone());
-            sync_audio_config(state, &saved);
-            let _ = saved.save_to_file(&state.menu_ctrl.config_path);
-            state.menu_ctrl.refresh_save_dir(&saved);
-            if cue == OptionsSoundCue::ConfirmSave {
-                MenuSoundCue::Confirm
-            } else {
-                MenuSoundCue::None
+            let cue = state.menu_ctrl.commit_options_and_save();
+            if let Some(cfg) = state.menu_ctrl.config_applied_pending.clone() {
+                sync_audio_config(state, &cfg);
             }
+            cue
         }
         KeyCode::Escape | KeyCode::Backspace => {
+            if state.menu_ctrl.options_menu.close_sub_screen() {
+                return emit_menu_sound(state, MenuSoundCue::Cancel, "Inventory Options");
+            }
             if state.menu_ctrl.options_menu.exit_to_root() {
                 return emit_menu_sound(state, MenuSoundCue::Cancel, "Inventory Options");
             }
+            if state.menu_ctrl.options_menu.request_exit_with_prompt() {
+                return emit_menu_sound(state, MenuSoundCue::CursorMove, "Inventory Options");
+            }
             // `otn_option.c:2056` (`fade_out`): fade Options to black over `1.0` s before
-            // discarding unsaved changes and re-opening Inventory.
+            // re-opening Inventory.
             state.ingame_menus.options_closing_to_inventory = true;
             MenuSoundCue::Cancel
         }
@@ -176,15 +198,7 @@ pub(crate) fn apply_inventory_action(state: &mut AppState, action: InventoryActi
         InventoryAction::OpenMemo => open_memo_reader(state, true),
         InventoryAction::OpenOptions => {
             state.ingame_menus.inventory.close();
-            let fresh_devices = sh2_audio::AudioEngine::enumerate_output_devices();
-            state.menu_ctrl.options_menu = OptionsMenu::new_with_audio_packs(
-                state.menu_ctrl.options_menu.original_config.clone(),
-                state.menu_ctrl.audio_pack_status,
-            );
-            state
-                .menu_ctrl
-                .options_menu
-                .set_audio_devices(fresh_devices);
+            state.menu_ctrl.reopen_options_menu();
             state.ingame_menus.options_from_inventory = true;
             state.ingame_menus.options_closing_to_inventory = false;
             state.ingame_menus.options_fade_alpha = 1.0;

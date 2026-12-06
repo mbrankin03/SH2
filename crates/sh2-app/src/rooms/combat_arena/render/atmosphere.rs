@@ -194,11 +194,11 @@ pub(crate) fn update_atmosphere_fog_uniforms(
         state.active_test_room,
     );
 
-    let video = &state.menu_ctrl.options_menu.draft_config.video;
+    let video = &state.menu_ctrl.options_menu.original_config.video;
     let enable_sh2ee_world_fixes = state
         .menu_ctrl
         .options_menu
-        .draft_config
+        .original_config
         .game
         .enable_sh2ee_world_fixes;
     let (mut effective_fog, room_eval) = evaluate_effective_room_fog(

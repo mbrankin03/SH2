@@ -28,6 +28,24 @@ pub(crate) fn emit_menu_sound(state: &mut AppState, sound: MenuSoundCue, log_pre
     }
 }
 
+/// Applies live audio-only preview (volumes & speaker mode) without touching swapchain,
+/// window mode, textures, or disk config (`SH2-253`).
+pub(crate) fn apply_pending_audio_preview(state: &mut AppState) {
+    let Some(audio_cfg) = state.menu_ctrl.audio_preview_pending.take() else {
+        return;
+    };
+    if let Some(ref mut audio) = state.audio_engine {
+        audio.set_master_volume(audio_cfg.master_volume);
+        audio.set_bgm_volume(audio_cfg.bgm_volume);
+        audio.set_sfx_volume(audio_cfg.sfx_volume);
+        audio.set_voice_volume(audio_cfg.dialogue_volume);
+        audio.set_spatial_audio_mode(audio_cfg.spatial_audio_mode);
+        audio.set_speaker_config(audio_cfg.speaker_config);
+        audio.set_acoustic_occlusion_enabled(audio_cfg.enable_acoustic_occlusion);
+        audio.set_dynamic_room_acoustics_enabled(audio_cfg.enable_dynamic_room_acoustics);
+    }
+}
+
 /// Applies audio volume levels and audio pack source hot-swapping from a committed `AppConfig`.
 pub(crate) fn sync_audio_config(state: &mut AppState, cfg: &AppConfig) {
     if let Some(ref mut audio) = state.audio_engine {
@@ -36,6 +54,7 @@ pub(crate) fn sync_audio_config(state: &mut AppState, cfg: &AppConfig) {
         audio.set_sfx_volume(cfg.audio.sfx_volume);
         audio.set_voice_volume(cfg.audio.dialogue_volume);
         audio.set_spatial_audio_mode(cfg.audio.spatial_audio_mode);
+        audio.set_speaker_config(cfg.audio.speaker_config);
         audio.set_acoustic_occlusion_enabled(cfg.audio.enable_acoustic_occlusion);
         audio.set_dynamic_room_acoustics_enabled(cfg.audio.enable_dynamic_room_acoustics);
     }
@@ -150,6 +169,7 @@ pub(crate) fn handle_title_menu_key_input(state: &mut AppState, key_code: KeyCod
         },
     };
 
+    apply_pending_audio_preview(state);
     if let Some(cfg) = state.menu_ctrl.config_applied_pending.clone() {
         sync_audio_config(state, &cfg);
     }
@@ -224,6 +244,7 @@ pub(crate) fn handle_pause_menu_right_click(state: &mut AppState) {
 }
 
 fn apply_pause_action(state: &mut AppState, sound: MenuSoundCue, action: PauseAction) {
+    apply_pending_audio_preview(state);
     if let Some(cfg) = state.menu_ctrl.config_applied_pending.clone() {
         sync_audio_config(state, &cfg);
     }
@@ -261,6 +282,7 @@ fn apply_pause_action(state: &mut AppState, sound: MenuSoundCue, action: PauseAc
 
 /// Applies any pending committed options configuration (audio device migration, display resolution/VSync, and control scheme).
 pub(crate) fn apply_pending_engine_config(state: &mut AppState) {
+    apply_pending_audio_preview(state);
     let Some(cfg) = state.menu_ctrl.config_applied_pending.take() else {
         return;
     };
@@ -299,6 +321,7 @@ pub(crate) fn apply_pending_engine_config(state: &mut AppState) {
                     new_engine.set_sfx_volume(cfg.audio.sfx_volume);
                     new_engine.set_voice_volume(cfg.audio.dialogue_volume);
                     new_engine.set_spatial_audio_mode(cfg.audio.spatial_audio_mode);
+                    new_engine.set_speaker_config(cfg.audio.speaker_config);
                     new_engine.set_acoustic_occlusion_enabled(cfg.audio.enable_acoustic_occlusion);
                     new_engine.set_dynamic_room_acoustics_enabled(
                         cfg.audio.enable_dynamic_room_acoustics,
@@ -388,13 +411,23 @@ pub(crate) fn apply_pending_engine_config(state: &mut AppState) {
 
     state.apply_texture_quality_async(cfg.video.texture_quality);
 
-    // 3. Control & Modern Camera settings dispatch (`SH2-93`)
+    // 3. Control, Extra Gameplay & Modern Camera settings dispatch (`SH2-93`, `SH2-253`)
+    let viewport_aspect =
+        state.surface_config.width.max(1) as f32 / state.surface_config.height.max(1) as f32;
+    state
+        .sim_core
+        .set_viewport_aspect(viewport_aspect, &cfg.controls);
     state.sim_core.apply_control_options(&cfg.controls);
+    state.sim_core.apply_game_options(&cfg.game);
+    state
+        .gamepad
+        .set_bindings(cfg.controls.ps2_bindings.clone());
     state.sync_cursor_grab_for_camera();
 
     // 4. Playtest Debug Overlay & Developer Console visibility sync (`SH2-201`)
     #[cfg(feature = "dev-tools")]
     {
+        state.debug_collision_overlay = cfg.debug.show_collision_wireframe;
         state
             .playtest_overlay
             .set_enabled(cfg.debug.show_playtest_overlay);

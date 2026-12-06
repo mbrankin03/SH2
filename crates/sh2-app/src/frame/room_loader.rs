@@ -116,7 +116,7 @@ pub(super) fn load_test_room_into_state(state: &mut AppState, new_room: TestRoom
     let active_tex_quality = state
         .menu_ctrl
         .options_menu
-        .draft_config
+        .original_config
         .video
         .texture_quality;
     let (new_map, new_pos, new_yaw, new_fog) =
@@ -148,7 +148,7 @@ pub(super) fn load_test_room_into_state(state: &mut AppState, new_room: TestRoom
     let persistent_blood = state
         .menu_ctrl
         .options_menu
-        .draft_config
+        .original_config
         .game
         .enable_persistent_blood_decals;
     state

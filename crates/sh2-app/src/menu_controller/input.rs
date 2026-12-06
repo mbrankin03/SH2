@@ -2,7 +2,7 @@
 
 use super::AppMenuController;
 use sh2_ui::menu::{MenuNavAction, MenuSoundCue, TitlePhase};
-use sh2_ui::options::{OptionsMenu, OptionsSoundCue};
+use sh2_ui::options::{OptionsSoundCue, OptionsSubScreen};
 use sh2_ui::pause::{PauseAction, PauseSubPhase};
 
 impl AppMenuController {
@@ -80,18 +80,24 @@ impl AppMenuController {
 
         if self.title_sm.phase == TitlePhase::OptionsMenu {
             self.revision = self.revision.wrapping_add(1);
+            if self.options_menu.sub_screen == OptionsSubScreen::UnsavedChangesPrompt {
+                if let Some(choice) = self
+                    .options_menu
+                    .handle_unsaved_prompt_mouse_click(ps2_x, ps2_y)
+                {
+                    return self.resolve_unsaved_prompt_choice(choice, false);
+                }
+                return MenuSoundCue::None;
+            }
             if self.options_menu.is_fmv_viewer_selected()
                 || self.options_menu.is_loading_test_selected()
                 || self.options_menu.is_test_rooms_selected()
-                || self.options_menu.sub_screen != sh2_ui::options::OptionsSubScreen::None
+                || self.options_menu.sub_screen != OptionsSubScreen::None
             {
                 return self.handle_nav(MenuNavAction::Confirm);
             }
             if let Some(cue) = self.options_menu.handle_mouse_click(ps2_x, ps2_y) {
-                let (saved_cfg, _) = self.options_menu.commit_changes();
-                self.config_applied_pending = Some(saved_cfg.clone());
-                let _ = saved_cfg.save_to_file(&self.config_path);
-                self.refresh_save_dir(&saved_cfg);
+                self.queue_audio_preview_if_needed();
                 return match cue {
                     OptionsSoundCue::CursorMove => MenuSoundCue::Confirm,
                     OptionsSoundCue::ValueChange => MenuSoundCue::CursorMove,
@@ -133,12 +139,20 @@ impl AppMenuController {
             }
             let ps2_x = (mouse_x - ox) * 512.0 / cw;
             let ps2_y = (mouse_y - oy) * 448.0 / ch;
+            if self.options_menu.sub_screen == OptionsSubScreen::UnsavedChangesPrompt {
+                if let Some(choice) = self
+                    .options_menu
+                    .handle_unsaved_prompt_mouse_click(ps2_x, ps2_y)
+                {
+                    self.revision = self.revision.wrapping_add(1);
+                    let cue = self.resolve_unsaved_prompt_choice(choice, true);
+                    return (cue, PauseAction::None);
+                }
+                return (MenuSoundCue::None, PauseAction::None);
+            }
             if let Some(cue) = self.options_menu.handle_mouse_click(ps2_x, ps2_y) {
                 self.revision = self.revision.wrapping_add(1);
-                let (saved_cfg, _) = self.options_menu.commit_changes();
-                self.config_applied_pending = Some(saved_cfg.clone());
-                let _ = saved_cfg.save_to_file(&self.config_path);
-                self.refresh_save_dir(&saved_cfg);
+                self.queue_audio_preview_if_needed();
                 let sound = match cue {
                     OptionsSoundCue::ValueChange => MenuSoundCue::CursorMove,
                     _ => MenuSoundCue::Confirm,
@@ -154,12 +168,7 @@ impl AppMenuController {
             self.revision = self.revision.wrapping_add(1);
         }
         if action == PauseAction::OpenOptions {
-            let fresh_devices = sh2_audio::AudioEngine::enumerate_output_devices();
-            self.options_menu = OptionsMenu::new_with_audio_packs(
-                self.options_menu.original_config.clone(),
-                self.audio_pack_status,
-            );
-            self.options_menu.set_audio_devices(fresh_devices);
+            self.reopen_options_menu();
         } else if action == PauseAction::QuitToTitle {
             self.in_game_active = false;
             self.title_sm.phase = TitlePhase::MainMenu;
@@ -232,9 +241,7 @@ impl AppMenuController {
                 }
                 MenuNavAction::Left => {
                     let cue = self.options_menu.adjust_value(-1);
-                    if self.options_menu.active_tab == sh2_ui::options::OptionsTab::Audio {
-                        self.config_applied_pending = Some(self.options_menu.draft_config.clone());
-                    }
+                    self.queue_audio_preview_if_needed();
                     if cue == OptionsSoundCue::LaunchFmvViewer {
                         #[cfg(feature = "dev-tools")]
                         {
@@ -289,9 +296,7 @@ impl AppMenuController {
                 }
                 MenuNavAction::Right => {
                     let cue = self.options_menu.adjust_value(1);
-                    if self.options_menu.active_tab == sh2_ui::options::OptionsTab::Audio {
-                        self.config_applied_pending = Some(self.options_menu.draft_config.clone());
-                    }
+                    self.queue_audio_preview_if_needed();
                     if cue == OptionsSoundCue::LaunchFmvViewer {
                         #[cfg(feature = "dev-tools")]
                         {
@@ -345,6 +350,9 @@ impl AppMenuController {
                     }
                 }
                 MenuNavAction::Confirm => {
+                    if let Some(choice) = self.options_menu.confirm_unsaved_prompt() {
+                        return self.resolve_unsaved_prompt_choice(choice, false);
+                    }
                     if let Some(sub_cue) = self.options_menu.handle_subscreen_confirm() {
                         return if sub_cue == OptionsSoundCue::None {
                             MenuSoundCue::None
@@ -406,24 +414,7 @@ impl AppMenuController {
                             return MenuSoundCue::Cancel;
                         }
                     }
-                    let mods_changed = self.options_menu.original_config.mods
-                        != self.options_menu.draft_config.mods;
-                    let (saved_cfg, cue) = self.options_menu.commit_changes();
-                    if mods_changed {
-                        self.rebuild_mod_vfs(&saved_cfg);
-                    }
-                    self.config_applied_pending = Some(saved_cfg.clone());
-                    if let Err(e) = saved_cfg.save_to_file(&self.config_path) {
-                        tracing::warn!("Failed to persist config to {:?}: {}", self.config_path, e);
-                    } else {
-                        tracing::info!("Saved configuration to {:?}", self.config_path);
-                    }
-                    self.refresh_save_dir(&saved_cfg);
-                    if cue == OptionsSoundCue::ConfirmSave {
-                        MenuSoundCue::Confirm
-                    } else {
-                        MenuSoundCue::None
-                    }
+                    self.commit_options_and_save()
                 }
                 MenuNavAction::Cancel => {
                     if self.options_menu.close_sub_screen() {
@@ -432,26 +423,18 @@ impl AppMenuController {
                     if self.options_menu.exit_to_root() {
                         return MenuSoundCue::Cancel;
                     }
-                    // Discard and return to Main Menu, restoring original audio config if live-previewed
-                    self.options_menu.discard_changes();
-                    self.config_applied_pending = Some(self.options_menu.original_config.clone());
-                    self.title_sm.phase = TitlePhase::MainMenu;
-                    self.title_sm.start_fade_in_duration(0.5);
+                    if self.options_menu.request_exit_with_prompt() {
+                        return MenuSoundCue::CursorMove;
+                    }
+                    self.discard_options_and_restore_audio();
+                    self.exit_options_surface(false);
                     MenuSoundCue::Cancel
                 }
             }
         } else {
             let cue = self.title_sm.handle_input(action);
             if self.title_sm.phase == TitlePhase::OptionsMenu {
-                // Refresh live audio output devices upon opening options menu so newly plugged devices appear immediately
-                let existing_mods = self.options_menu.mods.clone();
-                let fresh_devices = sh2_audio::AudioEngine::enumerate_output_devices();
-                self.options_menu = OptionsMenu::new_with_audio_packs(
-                    self.options_menu.original_config.clone(),
-                    self.audio_pack_status,
-                );
-                self.options_menu.set_audio_devices(fresh_devices);
-                self.options_menu.set_mods(existing_mods);
+                self.reopen_options_menu();
             }
             cue
         }
@@ -502,19 +485,19 @@ impl AppMenuController {
                 }
                 MenuNavAction::Left => {
                     self.options_menu.adjust_value(-1);
-                    if self.options_menu.active_tab == sh2_ui::options::OptionsTab::Audio {
-                        self.config_applied_pending = Some(self.options_menu.draft_config.clone());
-                    }
+                    self.queue_audio_preview_if_needed();
                     (MenuSoundCue::CursorMove, PauseAction::None)
                 }
                 MenuNavAction::Right => {
                     self.options_menu.adjust_value(1);
-                    if self.options_menu.active_tab == sh2_ui::options::OptionsTab::Audio {
-                        self.config_applied_pending = Some(self.options_menu.draft_config.clone());
-                    }
+                    self.queue_audio_preview_if_needed();
                     (MenuSoundCue::CursorMove, PauseAction::None)
                 }
                 MenuNavAction::Confirm => {
+                    if let Some(choice) = self.options_menu.confirm_unsaved_prompt() {
+                        let cue = self.resolve_unsaved_prompt_choice(choice, true);
+                        return (cue, PauseAction::None);
+                    }
                     if let Some(sub_cue) = self.options_menu.handle_subscreen_confirm() {
                         let s = if sub_cue == OptionsSoundCue::None {
                             MenuSoundCue::None
@@ -526,24 +509,7 @@ impl AppMenuController {
                     if self.options_menu.enter_submenu() {
                         return (MenuSoundCue::Confirm, PauseAction::None);
                     }
-                    let mods_changed = self.options_menu.original_config.mods
-                        != self.options_menu.draft_config.mods;
-                    let (saved_cfg, cue) = self.options_menu.commit_changes();
-                    if mods_changed {
-                        self.rebuild_mod_vfs(&saved_cfg);
-                    }
-                    self.config_applied_pending = Some(saved_cfg.clone());
-                    if let Err(e) = saved_cfg.save_to_file(&self.config_path) {
-                        tracing::warn!("Failed to persist config to {:?}: {}", self.config_path, e);
-                    } else {
-                        tracing::info!("Saved in-game configuration to {:?}", self.config_path);
-                    }
-                    self.refresh_save_dir(&saved_cfg);
-                    let sound = if cue == OptionsSoundCue::ConfirmSave {
-                        MenuSoundCue::Confirm
-                    } else {
-                        MenuSoundCue::None
-                    };
+                    let sound = self.commit_options_and_save();
                     (sound, PauseAction::None)
                 }
                 MenuNavAction::Cancel => {
@@ -553,22 +519,18 @@ impl AppMenuController {
                     if self.options_menu.exit_to_root() {
                         return (MenuSoundCue::Cancel, PauseAction::None);
                     }
-                    self.options_menu.discard_changes();
-                    self.config_applied_pending = Some(self.options_menu.original_config.clone());
-                    self.pause_menu.sub_phase = PauseSubPhase::Main;
+                    if self.options_menu.request_exit_with_prompt() {
+                        return (MenuSoundCue::CursorMove, PauseAction::None);
+                    }
+                    self.discard_options_and_restore_audio();
+                    self.exit_options_surface(true);
                     (MenuSoundCue::Cancel, PauseAction::None)
                 }
             }
         } else {
             let (cue, action) = self.pause_menu.handle_nav(action);
             if action == PauseAction::OpenOptions {
-                // Refresh live audio output devices upon opening options menu so newly plugged devices appear immediately
-                let fresh_devices = sh2_audio::AudioEngine::enumerate_output_devices();
-                self.options_menu = OptionsMenu::new_with_audio_packs(
-                    self.options_menu.original_config.clone(),
-                    self.audio_pack_status,
-                );
-                self.options_menu.set_audio_devices(fresh_devices);
+                self.reopen_options_menu();
             } else if action == PauseAction::QuitToTitle {
                 // Reset in_game_active flag and return to Main Menu
                 self.in_game_active = false;

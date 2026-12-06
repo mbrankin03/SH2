@@ -9,12 +9,15 @@ mod navigation;
 mod render;
 pub mod subscreens;
 mod tabs;
+pub mod unsaved_prompt;
 
 pub use render::{draw_options_screen, draw_polygon, options_render_fingerprint};
 pub use subscreens::{
     arrow_pulse_alpha, draw_brightness_subscreen, draw_controller_config_subscreen,
-    draw_option_arrow, format_ps2_button_mask, ArrowDir, OptionsSubScreen,
+    draw_option_arrow, format_ps2_button_mask, format_ps2_button_mask_for_style,
+    glyph_prompt_labels, ArrowDir, OptionsSubScreen,
 };
+pub use unsaved_prompt::{draw_unsaved_changes_prompt, UnsavedPromptChoice};
 
 use sh2_core::config::{AppConfig, AudioPackDetectionStatus, ControllerPreset};
 
@@ -133,8 +136,10 @@ pub struct OptionsMenu {
     pub audio_devices: Vec<String>,
     /// Filesystem detection status for SH2:EE Lossless (`sh2e/sound/`) and Original PS2/PC (`data/sound/`) audio packs (`SH2-59`).
     pub audio_pack_status: AudioPackDetectionStatus,
-    /// Active PS2 Options subscreen (`bright_main` / `config_main` / `position_main`).
+    /// Active PS2 Options subscreen (`bright_main` / `config_main` / `UnsavedChangesPrompt`).
     pub sub_screen: OptionsSubScreen,
+    /// Highlighted button inside [`OptionsSubScreen::UnsavedChangesPrompt`] (`SH2-253`).
+    pub unsaved_choice: UnsavedPromptChoice,
     /// Active row inside `config_main` (`0` = top preset bar, `1..=13` = 13 actions).
     pub config_row: usize,
     /// Active column on top preset bar of `config_main` (`0=EXIT, 1=Type 1, 2=Type 2, 3=Type 3, 4=RESET`).
@@ -164,6 +169,7 @@ impl OptionsMenu {
             audio_devices: vec!["Default (System)".into()],
             audio_pack_status,
             sub_screen: OptionsSubScreen::None,
+            unsaved_choice: UnsavedPromptChoice::SaveAndApply,
             config_row: 0,
             config_preset_col: 1,
             anim_frame: 0,

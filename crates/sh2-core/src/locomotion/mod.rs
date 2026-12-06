@@ -376,9 +376,16 @@ impl PlayerLocomotionController {
         let yaw_rate = dyn_out.yaw_rate;
         let mut effective_speed_mps = dyn_out.effective_speed_mps;
 
-        // Apply turning rate in Tank controls
+        // Apply turning rate in Tank controls (`lower_back_3d` `0x00116c70`, `DAT_0122b391`:
+        // when `RetreatTurnMode::Reverse` is active and walking backward, negate turn direction).
         if is_tank && turn_dir != 0.0 && !self.state.is_quick_turn() {
-            *current_yaw += turn_dir * yaw_rate * dt;
+            let effective_turn_dir =
+                if self.state == LocomotionState::Back && input.retreat_turn_reverse {
+                    -turn_dir
+                } else {
+                    turn_dir
+                };
+            *current_yaw += effective_turn_dir * yaw_rate * dt;
         }
 
         // Direction-offset easing: 2.0 rad/s for walk/strafe, 4.0 rad/s for Run1/2/3 (`m3_play_3d.c`)

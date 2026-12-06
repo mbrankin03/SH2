@@ -58,7 +58,7 @@ pub(crate) fn evaluate_cutscene_actors_skinning(state: &mut AppState) {
     let enable_cutscene_unequip = state
         .menu_ctrl
         .options_menu
-        .draft_config
+        .original_config
         .game
         .enable_cutscene_unequip;
     let cutscene_jms_right_hand_pose = sh2_core::effective_right_hand_pose(

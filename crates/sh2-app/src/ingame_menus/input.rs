@@ -185,15 +185,43 @@ pub(crate) fn handle_mouse_click(state: &mut AppState, mouse_x: f32, mouse_y: f3
         if cw > 0.0 && ch > 0.0 {
             let ps2_x = (mouse_x - ox) * 512.0 / cw;
             let ps2_y = (mouse_y - oy) * 448.0 / ch;
+            if state.menu_ctrl.options_menu.sub_screen
+                == sh2_ui::options::OptionsSubScreen::UnsavedChangesPrompt
+            {
+                if let Some(choice) = state
+                    .menu_ctrl
+                    .options_menu
+                    .handle_unsaved_prompt_mouse_click(ps2_x, ps2_y)
+                {
+                    match choice {
+                        sh2_ui::options::UnsavedPromptChoice::SaveAndApply => {
+                            let cue = state.menu_ctrl.commit_options_and_save();
+                            if let Some(cfg) = state.menu_ctrl.config_applied_pending.clone() {
+                                crate::menu_events::sync_audio_config(state, &cfg);
+                            }
+                            state.ingame_menus.options_closing_to_inventory = true;
+                            emit_menu_sound(state, cue, "Inventory Options");
+                        }
+                        sh2_ui::options::UnsavedPromptChoice::Discard => {
+                            state.menu_ctrl.discard_options_and_restore_audio();
+                            crate::menu_events::apply_pending_audio_preview(state);
+                            state.ingame_menus.options_closing_to_inventory = true;
+                            emit_menu_sound(state, MenuSoundCue::Cancel, "Inventory Options");
+                        }
+                        sh2_ui::options::UnsavedPromptChoice::Cancel => {
+                            emit_menu_sound(state, MenuSoundCue::Cancel, "Inventory Options");
+                        }
+                    }
+                }
+                return;
+            }
             if let Some(cue) = state
                 .menu_ctrl
                 .options_menu
                 .handle_mouse_click(ps2_x, ps2_y)
             {
-                let (saved_cfg, _) = state.menu_ctrl.options_menu.commit_changes();
-                state.menu_ctrl.config_applied_pending = Some(saved_cfg.clone());
-                let _ = saved_cfg.save_to_file(&state.menu_ctrl.config_path);
-                crate::menu_events::sync_audio_config(state, &saved_cfg);
+                state.menu_ctrl.queue_audio_preview_if_needed();
+                crate::menu_events::apply_pending_audio_preview(state);
                 if cue == sh2_ui::options::OptionsSoundCue::ValueChange {
                     actions::play_options_volume_or_cursor_sfx(state);
                 } else {

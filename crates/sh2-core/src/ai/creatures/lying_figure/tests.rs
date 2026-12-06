@@ -364,3 +364,134 @@ fn test_sub_type_8_spawns_prone_wait_car_and_crawls_out_on_approach() {
         LyingFigureAnimClips::PRONE_CRAWL
     );
 }
+
+#[test]
+fn test_sh2_241_down_1hz_early_crawl_and_downed_hit_90_tick_recovery() {
+    use crate::ai::enemy_actor::EnemyActor;
+    use crate::ai::ActiveEnemy;
+    use crate::combat::attack_list::AttackSpec;
+
+    let dt = 1.0 / 60.0;
+    let far = PerceivableTarget::new(Vec3::new(0.0, 0.0, 2000.0), 0.0, false, false);
+
+    // 1. 1 Hz early-crawl from `WRITHING` (`0x18`) enters `sub_state = 5` for 60 ticks (`0x3c`),
+    //    then transitions to `ScuState::Crawl` (`enSCUCtrlDown` `0x00163010`, `en_scu.c:1423-1431, 1600-1608`).
+    let mut scu = LyingFigureController::new(20, Vec3::ZERO, 0.0, DifficultyLevel::Normal);
+    scu.state = ScuState::Down;
+    scu.sub_state = 1;
+    scu.stats.down_timer = 5.0;
+    scu.lie_face_up = false;
+    scu.recovery_roll = 0.5; // < SCU_CRAWL_PROBABILITY (0.8)
+    scu.anim.restart_transition_to(
+        CreatureAnimStateKind::Knockdown,
+        LyingFigureAnimClips::WRITHING,
+        0.0,
+        None,
+        None,
+    );
+    scu.update(&far, RoomLighting::Lit, DifficultyLevel::Normal, dt);
+    assert_eq!(scu.state, ScuState::Down);
+    assert_eq!(scu.sub_state, 5);
+    assert!((scu.stats.down_timer - 1.0).abs() < 1e-4);
+
+    for _ in 0..61 {
+        scu.update(&far, RoomLighting::Lit, DifficultyLevel::Normal, dt);
+        if scu.state == ScuState::Crawl {
+            break;
+        }
+    }
+    assert_eq!(scu.state, ScuState::Crawl);
+    assert!(scu.is_crawling);
+
+    // 2. 1 Hz early-crawl when NOT playing `WRITHING` (`0x18`) enters `Crawl` immediately (`en_scu.c:1433-1435`).
+    let mut scu_imm = LyingFigureController::new(21, Vec3::ZERO, 0.0, DifficultyLevel::Normal);
+    scu_imm.state = ScuState::Down;
+    scu_imm.sub_state = 1;
+    scu_imm.stats.down_timer = 4.0;
+    scu_imm.lie_face_up = false;
+    scu_imm.recovery_roll = 0.2;
+    scu_imm.anim.restart_transition_to(
+        CreatureAnimStateKind::Knockdown,
+        LyingFigureAnimClips::DEAD,
+        0.0,
+        None,
+        None,
+    );
+    scu_imm.update(&far, RoomLighting::Lit, DifficultyLevel::Normal, dt);
+    assert_eq!(scu_imm.state, ScuState::Crawl);
+
+    // 3. 0-HP downed Lying Figure stays stompable in `Down` across 1 Hz boundary (does NOT crawl away).
+    let mut zero_hp = LyingFigureController::new(22, Vec3::ZERO, 0.0, DifficultyLevel::Normal);
+    zero_hp.state = ScuState::Down;
+    zero_hp.sub_state = 1;
+    zero_hp.stats.health = 0.0;
+    zero_hp.stats.down_timer = 5.0;
+    zero_hp.recovery_roll = 0.1;
+    zero_hp.update(&far, RoomLighting::Lit, DifficultyLevel::Normal, dt);
+    assert_eq!(zero_hp.state, ScuState::Down);
+
+    // 4. `enSCUCtrlDown` `case 3` (`en_scu.c:1398-1399, 1501-1539`): hitting a living downed
+    //    Lying Figure sets `sub_state = 3` and `down_timer = 90/60 = 1.5s`, then stands up (`sub_state = 2`).
+    let mut actor = EnemyActor::new(ActiveEnemy::LyingFigure(LyingFigureController::new(
+        23,
+        Vec3::ZERO,
+        0.0,
+        DifficultyLevel::Normal,
+    )));
+    actor.force_downed(5.0);
+    let light_hit = AttackSpec {
+        id: 1,
+        kind: 1,
+        ap: 50.0,
+        sp: 0.0,
+        min_range: 0.0,
+        max_range: 10000.0,
+        first_hit_frame: 0,
+        last_hit_frame: 1,
+        sfx_id: 0,
+    };
+    actor.receive_hit(&light_hit, [0.0, 1.0]);
+    let ActiveEnemy::LyingFigure(e) = &mut actor.controller else {
+        panic!("expected LyingFigure");
+    };
+    assert_eq!(e.state, ScuState::Down);
+    assert_eq!(e.sub_state, 3);
+    assert!((e.stats.down_timer - 1.5).abs() < 1e-4);
+
+    for _ in 0..92 {
+        e.update(&far, RoomLighting::Lit, DifficultyLevel::Normal, dt);
+    }
+    assert_eq!(e.state, ScuState::Down);
+    assert_eq!(e.sub_state, 2);
+    assert!(e.stats.no_damage);
+
+    // 5. `ScuState::Crawl` steers around a blocking `.cld` obstacle via `enSetPath` (`en_scu.c:978-993`).
+    let mut wall_crawler = LyingFigureController::new(24, Vec3::ZERO, 0.0, DifficultyLevel::Normal);
+    wall_crawler.state = ScuState::Crawl;
+    wall_crawler.is_crawling = true;
+    let wall = [WallSegment {
+        start: [400.0, 500.0],
+        end: [-400.0, 500.0],
+        y_top: -2000.0,
+        y_bottom: 200.0,
+        group: 1,
+        material: 0,
+    }];
+    for _ in 0..5 {
+        wall_crawler.update_with_wall_source(
+            &far,
+            RoomLighting::Lit,
+            DifficultyLevel::Normal,
+            AiWallSource::Slice(&wall),
+            None,
+            None,
+            0.0,
+            dt,
+        );
+    }
+    assert!(
+        wall_crawler.yaw.abs() > 0.05,
+        "Crawling Lying Figure must steer away from a blocking wall via enSetPath (yaw={})",
+        wall_crawler.yaw
+    );
+}

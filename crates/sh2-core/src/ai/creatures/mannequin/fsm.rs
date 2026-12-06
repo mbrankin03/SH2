@@ -125,7 +125,11 @@ impl MannequinController {
                     || (los_clear && dist < 900.0)
                     || tribe_alert_pos.is_some()
                 {
-                    if los_clear && dist <= 1000.0 {
+                    // `enMKNCtrlMannequin` (`SLUS_202.28` `0x001539e0`, `en_mkn.c:380-399`):
+                    // Only `enMKNCanSeePlayer2 == 2` (`SensoryNotice::InAttackRange`, inside the
+                    // forward attack cone) transitions straight to `Attack`; all other wakes enter
+                    // `Precaution` (`0.80s` `EnMKNAnime[2]` reaction window).
+                    if notice == SensoryNotice::InAttackRange {
                         self.state = MknState::Attack;
                     } else {
                         self.state = MknState::Precaution;
@@ -171,212 +175,50 @@ impl MannequinController {
             }
 
             MknState::Precaution => {
-                // `enMKNCtrlPrecaution` (`SLUS_202.28` `0x00155040` lines 877-899):
-                // Turns at `enMKNGetRotSpeed`; Attack if `2`, Chase if `1 && dist > 350.0`, Wander if `dist > feel_range`.
-                self.turn_towards(target_dir, rot_speed_rad_s * dt);
-                if notice == SensoryNotice::InAttackRange {
-                    self.state = MknState::Attack;
-                    self.sub_state = 0;
-                    self.state_timer = 0.0;
-                } else if notice == SensoryNotice::VisualContact && dist > 350.0 {
-                    self.state = MknState::Chase;
-                    self.sub_state = 0;
-                    self.state_timer = 0.0;
-                    self.path_state.init(self.yaw);
-                } else if dist > feel_range
-                    && notice == SensoryNotice::None
-                    // Transitional clip-end stand-in (`0.5s`): `enMKNCtrlPrecaution` (`0x00155040`)
-                    // checks `.anm` completion (`*(short *)(work + 0x14) == -1`) once animation
-                    // playback state is plumbed into `update()`.
-                    && self.state_timer >= 0.5
-                {
-                    self.state = MknState::Wander;
-                    self.sub_state = 0;
-                    self.state_timer = 0.0;
-                }
+                self.step_precaution(notice, dist, target_dir, feel_range, rot_speed_rad_s, dt);
             }
 
             MknState::Chase => {
-                // `enMKNCtrlChase` (`SLUS_202.28` `0x001551a0` lines 928-965)
-                let steer_dir =
-                    if !wall_source.is_empty() || forbidden.is_some_and(|f| !f.rects.is_empty()) {
-                        let ticks = (dt * 60.0).round().max(1.0) as i16;
-                        self.path_state.cur_angle = self.yaw;
-                        self.path_state.set_path(
-                            PathEnemyType::Mannequin,
-                            self.position,
-                            target.position,
-                            path_sway_sample,
-                            ticks,
-                            |a, b| check_path_ray_with_source(a, b, 150.0, wall_source, forbidden),
-                        );
-                        self.path_state.target_angle
-                    } else {
-                        target_dir
-                    };
-                self.turn_towards(steer_dir, rot_speed_rad_s * dt);
-
-                let angle_diff = (normalize_angle(target_dir - self.yaw)).abs();
-                if notice == SensoryNotice::InAttackRange
-                    || (wall_source.is_empty()
-                        && dist <= self.sensory.attack_ranges[diff_idx]
-                        && angle_diff <= self.sensory.attack_half_angles[diff_idx])
-                {
-                    self.state = MknState::Attack;
-                    self.sub_state = 0;
-                    self.state_timer = 0.0;
-                    return;
-                }
-
-                // HP-scaled walk speed (`enMKNGetWalkSpeed` `0x00157290` × `enCalcSpeedRate`)
-                let speed_rate = normalize_angle(target_dir - self.yaw)
-                    .cos()
-                    .clamp(0.25, 1.0);
-                let walk_speed =
-                    576.0 * mkn_walk_speed_scale(difficulty, self.stats.hp_rate) * speed_rate;
-                self.position.x += self.yaw.sin() * walk_speed * dt;
-                self.position.z += self.yaw.cos() * walk_speed * dt;
-
-                // `enMKNCtrlChase` (`0x001551a0:948-963`):
-                // If lost sight & `dist > feel_range`: `Circle` (`Around`) on Normal/Hard, else `Wander`.
-                if notice == SensoryNotice::None && dist > feel_range {
-                    self.state =
-                        if matches!(difficulty, DifficultyLevel::Normal | DifficultyLevel::Hard) {
-                            MknState::Circle
-                        } else {
-                            MknState::Wander
-                        };
-                    self.sub_state = 0;
-                    self.state_timer = 0.0;
-                } else if dist < 350.0 {
-                    self.state = MknState::Precaution;
-                    self.sub_state = 0;
-                    self.state_timer = 0.0;
-                }
+                self.step_chase(
+                    target,
+                    notice,
+                    dist,
+                    target_dir,
+                    diff_idx,
+                    difficulty,
+                    feel_range,
+                    rot_speed_rad_s,
+                    wall_source,
+                    forbidden,
+                    path_sway_sample,
+                    dt,
+                );
             }
 
             MknState::Circle => {
-                // `enMKNCtrlAround` (`SLUS_202.28` `0x001553d0` lines 997-1037):
-                // Flank point 1000mm away at `±120°` (`2.0943952` rad) from player's facing.
-                let rel = normalize_angle(target_dir - target.yaw);
-                let flank_angle = if rel < 0.0 {
-                    target.yaw + 2.094_395_2
-                } else {
-                    target.yaw - 2.094_395_2
-                };
-                let flank_goal = Vec3::new(
-                    target.position.x + flank_angle.sin() * 1000.0,
-                    target.position.y,
-                    target.position.z + flank_angle.cos() * 1000.0,
+                self.step_circle(
+                    target,
+                    notice,
+                    dist,
+                    target_dir,
+                    difficulty,
+                    feel_range,
+                    rot_speed_rad_s,
+                    dt,
                 );
-                let fdx = flank_goal.x - self.position.x;
-                let fdz = flank_goal.z - self.position.z;
-                let fdist = (fdx * fdx + fdz * fdz).sqrt();
-                self.turn_towards(fdx.atan2(fdz), rot_speed_rad_s * dt);
-
-                let walk_speed = 576.0 * mkn_walk_speed_scale(difficulty, self.stats.hp_rate);
-                self.position.x += self.yaw.sin() * walk_speed * dt;
-                self.position.z += self.yaw.cos() * walk_speed * dt;
-
-                if notice == SensoryNotice::InAttackRange {
-                    self.state = MknState::Attack;
-                    self.sub_state = 0;
-                    self.state_timer = 0.0;
-                } else if fdist < 500.0 || dist < feel_range {
-                    self.state = MknState::Chase;
-                    self.sub_state = 0;
-                    self.state_timer = 0.0;
-                } else if dist > 3500.0 {
-                    self.state = MknState::Wander;
-                    self.sub_state = 0;
-                    self.state_timer = 0.0;
-                }
             }
 
             MknState::Attack => {
-                // `enMKNCtrlAttack` (`SLUS_202.28` `0x00155620` lines 1064-1122):
-                // - `sub_state == 0`: roll against `MKN_ATTACK_PROBABILITY[mode]` (`0x2aa580`).
-                //   Commit -> restart `ARM_SWING`/`KICK` (`sub_state = 1`); else hesitate (`sub_state = 2`).
-                // - `sub_state == 1`: wait for `.anm` completion; flip `is_kick_next`; repeat if
-                //   `roll < MKN_REPEAT_ATTACK_PROBABILITY[mode]` && in attack range, else `Chase`.
-                // - `sub_state == 2`: hesitation (`STAY`) before re-evaluating range.
-                self.turn_towards(target_dir, rot_speed_rad_s * dt);
-                let in_range = notice == SensoryNotice::InAttackRange
-                    || (wall_source.is_empty()
-                        && dist <= self.sensory.attack_ranges[diff_idx]
-                        && normalize_angle(target_dir - self.yaw).abs()
-                            <= self.sensory.attack_half_angles[diff_idx]);
-                match self.sub_state {
-                    0 => {
-                        if self.attack_roll < MKN_ATTACK_PROBABILITY[diff_idx] {
-                            let atk_speed = self.attack_speed_scale(difficulty);
-                            if self.is_kick_next {
-                                let mut clip = MannequinAnimClips::KICK;
-                                clip.fps *= atk_speed;
-                                self.anim.restart_transition_to(
-                                    CreatureAnimStateKind::AttackSecondary,
-                                    clip,
-                                    0.0,
-                                    Some((
-                                        MannequinAnimClips::KICK_HIT_START,
-                                        MannequinAnimClips::KICK_HIT_END,
-                                    )),
-                                    None,
-                                );
-                            } else {
-                                let mut clip = MannequinAnimClips::ARM_SWING;
-                                clip.fps *= atk_speed;
-                                self.anim.restart_transition_to(
-                                    CreatureAnimStateKind::AttackPrimary,
-                                    clip,
-                                    0.0,
-                                    Some((
-                                        MannequinAnimClips::ARM_SWING_HIT_START,
-                                        MannequinAnimClips::ARM_SWING_HIT_END,
-                                    )),
-                                    None,
-                                );
-                            }
-                            self.sub_state = 1;
-                            self.state_timer = 0.0;
-                        } else {
-                            self.sub_state = 2;
-                            self.state_timer = 0.0;
-                        }
-                    }
-                    1 => {
-                        let is_attack_clip = matches!(
-                            self.anim.state(),
-                            CreatureAnimStateKind::AttackPrimary
-                                | CreatureAnimStateKind::AttackSecondary
-                        );
-                        if is_attack_clip && self.anim.is_clip_finished() {
-                            self.is_kick_next = !self.is_kick_next;
-                            if self.repeat_attack_roll < MKN_REPEAT_ATTACK_PROBABILITY[diff_idx]
-                                && in_range
-                            {
-                                self.sub_state = 0;
-                                self.state_timer = 0.0;
-                            } else {
-                                self.state = MknState::Chase;
-                                self.sub_state = 0;
-                                self.state_timer = 0.0;
-                            }
-                        }
-                    }
-                    _ => {
-                        if self.state_timer >= MKN_HESITATION_DURATION_SECS {
-                            if in_range {
-                                self.sub_state = 0;
-                                self.state_timer = 0.0;
-                            } else {
-                                self.state = MknState::Chase;
-                                self.sub_state = 0;
-                                self.state_timer = 0.0;
-                            }
-                        }
-                    }
-                }
+                self.step_attack(
+                    notice,
+                    dist,
+                    target_dir,
+                    diff_idx,
+                    difficulty,
+                    rot_speed_rad_s,
+                    wall_source,
+                    dt,
+                );
             }
 
             MknState::Damage => {}

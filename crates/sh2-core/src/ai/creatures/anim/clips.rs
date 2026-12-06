@@ -34,7 +34,8 @@ impl LyingFigureAnimClips {
 pub struct MannequinAnimClips;
 
 impl MannequinAnimClips {
-    pub const STAY: AnimationClip = AnimationClip::new(0, 23, 15.0, true);
+    /// `slot 0x00` / `0x02` (`aid 5101`, `mkn_anim[1]` @ `0x0038ae7c`: 24 frames, speed `2048` = 30 fps).
+    pub const STAY: AnimationClip = AnimationClip::new(0, 23, 30.0, true);
     pub const WALK: AnimationClip = AnimationClip::new(24, 54, 30.0, true);
     pub const ARM_SWING: AnimationClip = AnimationClip::new(55, 89, 30.0, false);
     pub const KICK: AnimationClip = AnimationClip::new(90, 124, 30.0, false);

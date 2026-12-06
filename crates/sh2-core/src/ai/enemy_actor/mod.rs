@@ -253,12 +253,59 @@ impl EnemyActor {
     }
 
     /// Authentic `enSetSize` (`0x001426e0`) dimensions for this enemy's current posture.
+    ///
+    /// Lying Figure retains its prone `250.0` mm cylinder (`enSetNewSize(250.0, 200.0, 100.0, 200.0)`,
+    /// `enSCUCtrlDown` `0x00163010:1365`) throughout [`ScuState::Crawl`] and [`ScuState::WaitCar`]
+    /// until standing get-up (`enSCUCtrlCrawl` `0x00161c20:970, 1001`).
     #[inline]
     pub fn size(&self) -> EnemySize {
-        if self.is_downed() {
+        let is_prone = self.is_downed()
+            || matches!(
+                &self.controller,
+                ActiveEnemy::LyingFigure(e)
+                    if matches!(e.state, ScuState::Crawl | ScuState::WaitCar)
+            );
+        if is_prone {
             EnemySize::downed_for(self.species())
         } else {
             EnemySize::standing_for(self.species())
+        }
+    }
+
+    /// Returns `true` when this enemy registers a grounded world collision cylinder with
+    /// `clSetCharaHitColumn` (`SLUS_202.28` `enMoveExec` `0x00143aa0` -> `enSetHitColumn`
+    /// `0x001440c0`, `en_common.c:2154, 2223-2224`).
+    ///
+    /// Skipped for:
+    /// - Dead corpses (`is_dead()`).
+    /// - Lying Figure event actors (`enSCUCtrlEvent` `0x00160980`) and under-vehicle `WaitCar`
+    ///   with `work+0x10 & 8` active (`enSCUCtrlWaitCar` `0x00161b20` / `enSetHitColumn:2223`).
+    /// - Airborne/ceiling-waiting Mannequins (`MknState::Fall` / `Fall2`, `sub_state < 2`).
+    /// - Non-grounded ceiling/under-grate/hovering/flying species (`FleshLips`, `Mandarin`,
+    ///   `MaryBoss`, `RoomInsect`).
+    #[inline]
+    pub fn should_resolve_world_collision(&self) -> bool {
+        if self.is_dead() {
+            return false;
+        }
+        match &self.controller {
+            ActiveEnemy::LyingFigure(e) => {
+                !e.is_event_actor
+                    && !(e.state == ScuState::WaitCar && e.under_vehicle_collision_bit)
+            }
+            ActiveEnemy::Mannequin(e) => {
+                !(matches!(e.state, MknState::Fall | MknState::Fall2) && e.sub_state < 2)
+            }
+            ActiveEnemy::FleshLips(_)
+            | ActiveEnemy::Mandarin(_)
+            | ActiveEnemy::MaryBoss(_)
+            | ActiveEnemy::RoomInsect(_) => false,
+            ActiveEnemy::Nurse(_)
+            | ActiveEnemy::Creeper(_)
+            | ActiveEnemy::PyramidHead(_)
+            | ActiveEnemy::AbstractDaddy(_)
+            | ActiveEnemy::Eddie(_)
+            | ActiveEnemy::TwinPyramidHead(_) => true,
         }
     }
 

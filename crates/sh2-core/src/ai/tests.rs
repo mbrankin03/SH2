@@ -160,3 +160,152 @@ fn test_sh2_176_mandarin_floor_probe_passes_x_z_y_order() {
         _ => panic!("Expected Mandarin"),
     }
 }
+
+#[test]
+fn test_sh2_241_enemy_cld_wall_collision_chase_crawl_hitback_and_waitcar_exemption() {
+    use crate::collision::CollisionWorld;
+    use sh2_assets::formats::cld::WallSegment;
+
+    let mut world = CollisionWorld::new();
+    // Outward normal faces `-Z` (towards enemies approaching from `z < 1000.0`).
+    world.add_extra_wall(WallSegment {
+        start: [2000.0, 1000.0],
+        end: [-2000.0, 1000.0],
+        y_top: -2000.0,
+        y_bottom: 200.0,
+        group: 1,
+        material: 0,
+    });
+    let dt = 1.0 / 60.0;
+
+    // 1. Standing Chase: blocked at `z <= 1000.0 - 150.0` (150 mm standing cylinder).
+    let mut ai = AiSubsystem::default();
+    ai.spawn_enemy(
+        EnemySpecies::LyingFigure,
+        1,
+        Vec3::new(0.0, 0.0, 750.0),
+        0.0,
+    );
+    if let ActiveEnemy::LyingFigure(e) = &mut ai.enemies[0].controller {
+        e.state = creatures::lying_figure::ScuState::Chase;
+    }
+    let player_pos = Vec3::new(0.0, 0.0, 2000.0);
+    for _ in 0..90 {
+        ai.update_filtered_with_collision(
+            player_pos,
+            0.0,
+            true,
+            false,
+            false,
+            None,
+            Some(&world),
+            dt,
+        );
+    }
+    assert!(
+        ai.enemies[0].position().z <= 851.0,
+        "Chasing Lying Figure must not clip through .cld wall at z=1000 (z={})",
+        ai.enemies[0].position().z
+    );
+
+    // 2. Prone Crawl: uses `250.0` mm prone cylinder (`enSetNewSize(250, 200, 100, 200)`)
+    //    and is blocked at `z <= 1000.0 - 250.0`.
+    let mut ai_crawl = AiSubsystem::default();
+    ai_crawl.spawn_enemy(
+        EnemySpecies::LyingFigure,
+        2,
+        Vec3::new(0.0, 0.0, 600.0),
+        0.0,
+    );
+    if let ActiveEnemy::LyingFigure(e) = &mut ai_crawl.enemies[0].controller {
+        e.state = creatures::lying_figure::ScuState::Crawl;
+        e.is_crawling = true;
+    }
+    assert_eq!(ai_crawl.enemies[0].size().radius, 250.0);
+    for _ in 0..45 {
+        ai_crawl.update_filtered_with_collision(
+            player_pos,
+            0.0,
+            true,
+            false,
+            false,
+            None,
+            Some(&world),
+            dt,
+        );
+    }
+    assert!(
+        ai_crawl.enemies[0].position().z <= 751.0,
+        "Crawling Lying Figure must be stopped by .cld wall with 250mm radius (z={})",
+        ai_crawl.enemies[0].position().z
+    );
+
+    // 3. `step_hitback()` cannot knock a standing enemy through a `.cld` wall.
+    let mut ai_hb = AiSubsystem::default();
+    ai_hb.spawn_enemy(
+        EnemySpecies::LyingFigure,
+        3,
+        Vec3::new(0.0, 0.0, 800.0),
+        0.0,
+    );
+    ai_hb.enemies[0].stats_mut().set_hit_back([0.0, 1.0], 200.0);
+    for _ in 0..10 {
+        ai_hb.update_filtered_with_collision(
+            Vec3::new(0.0, 0.0, -3000.0),
+            0.0,
+            false,
+            false,
+            false,
+            None,
+            Some(&world),
+            dt,
+        );
+    }
+    assert!(
+        ai_hb.enemies[0].position().z <= 851.0,
+        "Hitback must not push enemy through .cld wall (z={})",
+        ai_hb.enemies[0].position().z
+    );
+
+    // 4. `WaitCar` with `under_vehicle_collision_bit == true` (`work+0x10 & 8`) skips `.cld`
+    //    pushout while hiding under a vehicle (`enSetHitColumn` `0x001440c0:2223`).
+    let mut ai_car = AiSubsystem::default();
+    let car_scu = creatures::lying_figure::LyingFigureController::new_for_stage_with_subtype(
+        4,
+        Vec3::new(0.0, 0.0, 1000.0),
+        0.0,
+        DifficultyLevel::Normal,
+        creatures::StagePlace::Default,
+        8,
+    );
+    ai_car
+        .enemies
+        .push(EnemyActor::new(ActiveEnemy::LyingFigure(car_scu)));
+    assert!(!ai_car.enemies[0].should_resolve_world_collision());
+    ai_car.update_filtered_with_collision(
+        Vec3::new(0.0, 0.0, -3000.0),
+        0.0,
+        false,
+        false,
+        false,
+        None,
+        Some(&world),
+        dt,
+    );
+    assert_eq!(ai_car.enemies[0].position(), Vec3::new(0.0, 0.0, 1000.0));
+
+    // 5. Non-grounded ceiling/under-grate/hovering/flying species skip grounded `.cld` pushout.
+    for species in [
+        EnemySpecies::FleshLips,
+        EnemySpecies::Mandarin,
+        EnemySpecies::MaryBoss,
+        EnemySpecies::RoomInsect,
+    ] {
+        let mut ai_ex = AiSubsystem::default();
+        ai_ex.spawn_enemy(species, 10, Vec3::ZERO, 0.0);
+        assert!(
+            !ai_ex.enemies[0].should_resolve_world_collision(),
+            "{species:?} must be exempt from grounded .cld wall resolution"
+        );
+    }
+}

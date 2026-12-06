@@ -30,6 +30,7 @@ use glam::Vec3;
 use serde::{Deserialize, Serialize};
 use sh2_assets::formats::cld::WallSegment;
 
+mod combat_states;
 mod fsm;
 #[cfg(test)]
 mod tests;
@@ -50,9 +51,14 @@ pub const MKN_REPEAT_ATTACK_PROBABILITY: [f32; 4] = [0.0, 0.0, 0.2, 0.6];
 /// `MKN_ATTACK_SPEED_SCALE[diff] * (hp_rate / 400.0 + 0.75)`.
 pub const MKN_ATTACK_SPEED_SCALE: [f32; 4] = [0.5, 0.8, 1.0, 1.2];
 
-/// Authentic `SLUS_202.28` `EnMKNAnime[2]` (`mkn_anim[1]` @ `0x0038ae70`, `aid 5101`: 24 frames at 30 fps)
+/// Authentic `SLUS_202.28` `EnMKNAnime[2]` (`mkn_anim[1]` @ `0x0038ae7c`, `aid 5101`: 24 frames at 30 fps)
 /// hesitation clip duration in seconds (`24.0 / 30.0 = 0.80s`).
 pub const MKN_HESITATION_DURATION_SECS: f32 = 24.0 / 30.0;
+
+/// Authentic `SLUS_202.28` `EnMKNAnime[1]` (`mkn_anim[2]` @ `0x0038ae88`, `aid 5102`: frames `24..=54`,
+/// 31 frames @ 30 fps) walk cycle length used for the `enMKNCtrlChase` (`0x001551a0`, `en_mkn.c:944, 951`)
+/// and `enMKNCtrlAround` (`0x001553d0`, `en_mkn.c:1022`) `*(char *)(work + 0xb) != 0` gate.
+pub const MKN_WALK_CYCLE_FRAMES: f32 = 31.0;
 
 /// Authentic `SLUS_202.28` `enMKNGetRotSpeed` (`0x00157500`, `0x2aa5e0`) turn scale × `0.05235988` rad/tick.
 pub const MKN_ROT_SPEED_SCALE: [f32; 4] = [0.5, 0.8, 1.0, 1.2];
@@ -115,6 +121,10 @@ pub struct MannequinController {
     pub timer_ticks: f32,
     /// Optional nearby enemy position for Hyper Spray friendly-fire in [`MknState::Confuse`] (`0x00155b20`).
     pub confuse_friendly_target: Option<Vec3>,
+    /// True once at least one full 31-frame walk cycle (`EnMKNAnime[1]`) has completed in
+    /// [`MknState::Chase`] or [`MknState::Circle`], matching `*(char *)(work + 0xb) != 0` in
+    /// `enMKNCtrlChase` (`SLUS_202.28` `0x001551a0`, `en_mkn.c:944, 951`).
+    pub walk_loop_completed: bool,
     /// Obstacle-avoidance pathfinding state (`enInitPath` `0x00144aa0` / `enSetPath` `0x00144ae0`).
     pub path_state: EnemyPathState,
     pub sensory: SensoryProfile,
@@ -199,6 +209,7 @@ impl MannequinController {
             vel_y: 0.0,
             timer_ticks: 0.0,
             confuse_friendly_target: None,
+            walk_loop_completed: false,
             path_state: EnemyPathState::new(yaw),
             sensory: SensoryProfile::mannequin(),
             anim: CreatureAnimationController::new_mannequin(),

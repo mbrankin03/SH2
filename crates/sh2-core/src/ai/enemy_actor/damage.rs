@@ -124,6 +124,13 @@ impl EnemyActor {
                 rel_angle,
             );
         } else if was_downed {
+            // `SLUS_202.28` `enSCUCtrlDown` (`0x00163010`, `en_scu.c:1397-1400, 1544-1549`):
+            // hitting a living downed Lying Figure enters `sub_state = 3` with a `90`-tick
+            // (`0x5a` = `1.5s`) recovery timer before standing up (or dying on Beginner).
+            if let ActiveEnemy::LyingFigure(e) = &mut self.controller {
+                e.stats.down_timer =
+                    crate::ai::creatures::lying_figure::SCU_DOWNED_HIT_RECOVERY_TICKS / 60.0;
+            }
             self.apply_post_damage_state_with_reaction(
                 false,
                 true,
@@ -131,6 +138,9 @@ impl EnemyActor {
                 atk.id,
                 rel_angle,
             );
+            if let ActiveEnemy::LyingFigure(e) = &mut self.controller {
+                e.sub_state = 3;
+            }
         } else if self.stats().should_knockdown(knockdown_roll) {
             let down_secs = self.down_time_seconds(difficulty);
             self.stats_mut().down_timer = down_secs;
@@ -189,7 +199,8 @@ impl EnemyActor {
                 self.apply_post_damage_state(true, true);
             } else if !self.apply_confuse_state() {
                 if self.stats().endurance <= 0.0 {
-                    self.stats_mut().down_timer = 10.0;
+                    let down_secs = self.down_time_seconds(DifficultyLevel::Normal);
+                    self.stats_mut().down_timer = down_secs;
                     self.apply_post_damage_state(false, true);
                 } else {
                     self.stats_mut().flinch_timer = 0.5;

@@ -362,7 +362,10 @@ fn test_ai_subsystem_rolls_attack_and_repeat_rolls_for_hesitation() {
         .push(EnemyActor::new(ActiveEnemy::Mannequin(mkn)));
 
     let mut mkn_hesitated = false;
-    for _ in 0..900 {
+    // With the authentic 31-frame `EnMKNAnime[1]` walk-loop gate in `Chase` and `0.80s`
+    // `EnMKNAnime[2]` clip gate in `Precaution` (`SH2-241`), each attack-roll cycle takes
+    // ~2.2s, so allow 2400 ticks (40s) for a 20% Normal hesitation roll to trigger.
+    for _ in 0..2400 {
         mkn_ai.update(Vec3::ZERO, 0.0, true, false, false, DT_60HZ);
         if let ActiveEnemy::Mannequin(ref e) = mkn_ai.enemies[0].controller {
             if e.state == MknState::Attack && e.sub_state == 2 {

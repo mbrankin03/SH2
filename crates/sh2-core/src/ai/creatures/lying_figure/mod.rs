@@ -51,6 +51,7 @@ pub enum ScuState {
     Dying = 11,
 }
 
+mod down_and_crawl;
 mod fsm;
 #[cfg(test)]
 mod tests;
@@ -97,6 +98,14 @@ pub fn scu_hesitation_duration_secs(difficulty: DifficultyLevel) -> f32 {
 /// Authentic `SLUS_202.28` `enSCUSetDownTime` (`0x00164c20`, table `0x002ab268`, 5 × `i16`)
 /// knockdown durations in 60 Hz ticks `[Beginner, Easy, Normal, Hard, Extra]`.
 pub const SCU_DOWN_TIME_TICKS: [i16; 5] = [900, 400, 300, 240, 180];
+
+/// Authentic `SLUS_202.28` `enSCUCtrlDown` (`0x00163010`, `en_scu.c:1399, 1548`) downed-hit
+/// recovery countdown in 60 Hz ticks (`0x5a` = `90` ticks = `1.5s`).
+pub const SCU_DOWNED_HIT_RECOVERY_TICKS: f32 = 90.0;
+
+/// Authentic `SLUS_202.28` `enSCUCtrlDown` (`0x00163010`, `en_scu.c:1429`) writhe-to-crawl
+/// transition countdown in 60 Hz ticks (`0x3c` = `60` ticks = `1.0s`).
+pub const SCU_WRITHE_TO_CRAWL_TICKS: f32 = 60.0;
 
 /// Authentic `SLUS_202.28` `enSCUGetCrawlSpeed` (`0x00164740`, table `0x002ab130`, 5 × `f32`)
 /// crawl speed multipliers `[Beginner, Easy, Normal, Hard, Extra]`.

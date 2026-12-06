@@ -158,3 +158,89 @@ fn test_mannequin_chase_wall_los_gates_attack() {
         "Mannequin must not transition Chase -> Attack through a blocking wall"
     );
 }
+
+#[test]
+fn test_sh2_241_mannequin_reaction_window_and_walk_loop_gate() {
+    let dt = 1.0 / 60.0;
+
+    // 0. `MannequinAnimClips::STAY` matches `SLUS_202.28` `mkn_anim[1]` @ `0x0038ae7c` (speed 2048 = 30 fps).
+    assert_eq!(MannequinAnimClips::STAY.fps, 30.0);
+
+    // 1. `Stay` wake outside forward attack cone (`enMKNCtrlMannequin` `0x001539e0`, `en_mkn.c:380-399`):
+    //    player approaching from behind within 900 mm wakes into `Precaution`, NOT instant `Attack`.
+    let mut mkn_stay = MannequinController::new(20, Vec3::ZERO, 0.0, DifficultyLevel::Normal);
+    let behind_close = PerceivableTarget::new(Vec3::new(0.0, 0.0, -600.0), 0.0, false, false);
+    mkn_stay.update(
+        &behind_close,
+        RoomLighting::Lit,
+        DifficultyLevel::Normal,
+        dt,
+    );
+    assert_eq!(
+        mkn_stay.state,
+        MknState::Precaution,
+        "Non-cone close approach must wake Mannequin into Precaution, not instant Attack"
+    );
+
+    // 2. `Precaution` (`enMKNCtrlPrecaution` `0x00155040`, `en_mkn.c:873-897`) must wait for the
+    //    `0.80s` (`24 / 30`) `EnMKNAnime[2]` clip to complete before transitioning to `Attack`.
+    let mut mkn_prec = MannequinController::new(21, Vec3::ZERO, 0.0, DifficultyLevel::Normal);
+    mkn_prec.state = MknState::Precaution;
+    mkn_prec.sub_state = 0;
+    mkn_prec.state_timer = 0.0;
+    let front_close = PerceivableTarget::new(Vec3::new(0.0, 0.0, 600.0), PI, false, false);
+    for tick in 0..47 {
+        mkn_prec.update(&front_close, RoomLighting::Lit, DifficultyLevel::Normal, dt);
+        assert_eq!(
+            mkn_prec.state,
+            MknState::Precaution,
+            "Mannequin Precaution must hold for full 0.80s clip before Attack (exited at tick {tick})"
+        );
+    }
+    // Tick 48 (`0.79999995s` in f32) -> tick 49 (`0.8167s >= 0.80s`) exits Precaution into Attack.
+    for _ in 0..2 {
+        mkn_prec.update(&front_close, RoomLighting::Lit, DifficultyLevel::Normal, dt);
+        if mkn_prec.state == MknState::Attack {
+            break;
+        }
+    }
+    assert_eq!(mkn_prec.state, MknState::Attack);
+
+    // 3. `Chase` (`enMKNCtrlChase` `0x001551a0`, `en_mkn.c:944, 951`) must complete at least one
+    //    31-frame `EnMKNAnime[1]` walk cycle (`walk_loop_completed == true`) before `Chase -> Attack`.
+    let mut mkn_chase = MannequinController::new(22, Vec3::ZERO, 0.0, DifficultyLevel::Normal);
+    mkn_chase.state = MknState::Chase;
+    mkn_chase.sub_state = 0;
+    mkn_chase.state_timer = 0.0;
+    let chase_target = PerceivableTarget::new(Vec3::new(0.0, 0.0, 800.0), PI, false, false);
+    for _ in 0..30 {
+        mkn_chase.update(
+            &chase_target,
+            RoomLighting::Lit,
+            DifficultyLevel::Normal,
+            dt,
+        );
+        assert_eq!(
+            mkn_chase.state,
+            MknState::Chase,
+            "Mannequin Chase must complete 1 walk cycle before Attack"
+        );
+        assert!(!mkn_chase.walk_loop_completed);
+    }
+    for _ in 0..45 {
+        mkn_chase.update(
+            &chase_target,
+            RoomLighting::Lit,
+            DifficultyLevel::Normal,
+            dt,
+        );
+        if mkn_chase.state != MknState::Chase {
+            break;
+        }
+    }
+    assert!(mkn_chase.walk_loop_completed);
+    assert!(matches!(
+        mkn_chase.state,
+        MknState::Attack | MknState::Precaution
+    ));
+}

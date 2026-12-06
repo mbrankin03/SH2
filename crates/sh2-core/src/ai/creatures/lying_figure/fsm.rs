@@ -30,6 +30,7 @@ impl LyingFigureController {
             return;
         }
 
+        let prev_down_timer = self.stats.down_timer;
         self.stats.update(dt);
         if self.attack_cooldown > 0.0 {
             self.attack_cooldown = (self.attack_cooldown - dt).max(0.0);
@@ -41,69 +42,7 @@ impl LyingFigureController {
         // (`enSCUCtrlDamage` `0x00162bf0`, `en_scu.c:1241-1255`) stays `Down` (writhing/stompable)
         // until finished by a ground hit/stomp or `Beginner` down-timer expiry.
         if self.state == ScuState::Down {
-            if self.sub_state == 2 {
-                // Case 2 (`en_scu.c:1486-1500`): playing get-up clip `0x16 + lie_dir` with `no_damage`.
-                if self.anim.state() == CreatureAnimStateKind::Recovery
-                    && self.anim.is_clip_finished()
-                {
-                    self.stats.no_damage = false;
-                    let (notice, _) = evaluate_sensory_with_wall_source(
-                        &self.sensory,
-                        self.position,
-                        self.yaw,
-                        self.alert_timer,
-                        target,
-                        lighting,
-                        difficulty,
-                        wall_source,
-                        0.0,
-                    );
-                    self.state = if notice == SensoryNotice::None {
-                        ScuState::Precaution
-                    } else {
-                        ScuState::Chase
-                    };
-                    self.sub_state = 0;
-                    self.state_timer = 0.0;
-                }
-            } else if self.stats.down_timer <= 0.0 {
-                if difficulty == DifficultyLevel::Beginner {
-                    // Beginner mode dies when down timer expires (`enSCUCtrlDown` `0x00163010` L1455-1462).
-                    self.stats.health = 0.0;
-                    self.stats.endurance = 0.0;
-                    self.state = ScuState::Dying;
-                    if self.is_first_tunnel_scu {
-                        self.first_tunnel_defeated_event = true;
-                    }
-                    self.sub_state = 0;
-                    return;
-                }
-                // `enAddHP(50.0)` (`0x00142290`, `en_scu.c:1464`): restores HP and resets endurance.
-                self.stats.add_hp(50.0);
-                // 80% crawl (`SCU_CRAWL_PROBABILITY = 0.8` `0x002ab280`) when face-down, or forced crawl if overhead blocked (`enSCUCheckUpper` `0x00164070`).
-                let should_crawl = (!self.lie_face_up
-                    && self.recovery_roll < SCU_CRAWL_PROBABILITY)
-                    || self.overhead_blocked;
-                if should_crawl {
-                    self.is_crawling = true;
-                    self.state = ScuState::Crawl;
-                    self.sub_state = 0;
-                    self.state_timer = 0.0;
-                } else {
-                    self.is_crawling = false;
-                    self.stats.no_damage = true;
-                    self.sub_state = 2;
-                    self.state_timer = 0.0;
-                    let getup_clip = scu_clip_for_slot(0x16 + u8::from(self.lie_face_up));
-                    self.anim.restart_transition_to(
-                        CreatureAnimStateKind::Recovery,
-                        getup_clip,
-                        0.0,
-                        None,
-                        None,
-                    );
-                }
-            }
+            self.step_down(prev_down_timer, target, lighting, difficulty, wall_source);
             return;
         }
 
@@ -332,43 +271,17 @@ impl LyingFigureController {
             }
 
             ScuState::Crawl => {
-                // `enSCUCtrlCrawl` (`SLUS_202.28` `0x00161c20` lines 913-975) +
-                // `enSCUGetCrawlSpeed` (`0x00164740`, table `0x002ab130`):
-                // `1500.0 * SCU_CRAWL_SPEED_SCALE[mode] * (hp_rate / 400.0 + 0.75)` mm/s.
-                // Crawl timer is centered at `180` ticks (`3.0` s) and never resets on proximity;
-                // on expiry: Beginner dies (`en_scu.c:957-964`), other modes call `enAddHP(10.0)`
-                // (`0x41200000`) and play get-up clip `0x16` with `no_damage` (`en_scu.c:966-973`).
-                let crawl_speed =
-                    1500.0 * SCU_CRAWL_SPEED_SCALE[diff_idx] * (self.stats.hp_rate / 400.0 + 0.75);
-                self.turn_towards(target_dir, rot_speed_rad_s * dt);
-                self.position.x += self.yaw.sin() * crawl_speed * dt;
-                self.position.z += self.yaw.cos() * crawl_speed * dt;
-
-                if self.state_timer >= 180.0 / 60.0 {
-                    self.is_crawling = false;
-                    self.overhead_blocked = false;
-                    if difficulty == DifficultyLevel::Beginner {
-                        self.stats.health = 0.0;
-                        self.stats.endurance = 0.0;
-                        self.state = ScuState::Dying;
-                        self.sub_state = 0;
-                        self.state_timer = 0.0;
-                    } else {
-                        self.stats.add_hp(10.0);
-                        self.stats.no_damage = true;
-                        self.state = ScuState::Down;
-                        self.sub_state = 2;
-                        self.state_timer = 0.0;
-                        let getup_clip = scu_clip_for_slot(0x16);
-                        self.anim.restart_transition_to(
-                            CreatureAnimStateKind::Recovery,
-                            getup_clip,
-                            0.0,
-                            None,
-                            None,
-                        );
-                    }
-                }
+                self.step_crawl(
+                    target,
+                    target_dir,
+                    diff_idx,
+                    difficulty,
+                    rot_speed_rad_s,
+                    wall_source,
+                    forbidden,
+                    path_sway_sample,
+                    dt,
+                );
             }
 
             ScuState::Attack => {
@@ -505,6 +418,7 @@ impl LyingFigureController {
                     self.state = ScuState::Crawl;
                     self.sub_state = 0;
                     self.state_timer = 0.0;
+                    self.path_state.init(self.yaw);
                 }
             }
 

@@ -185,6 +185,9 @@ impl AiSubsystem {
                 ActiveEnemy::LyingFigure(e) => {
                     e.attack_roll = attack_roll;
                     e.repeat_attack_roll = repeat_attack_roll;
+                    if e.state == ScuState::Down {
+                        e.recovery_roll = Self::step_rng_f32(&mut self.rng_state);
+                    }
                 }
                 ActiveEnemy::Mannequin(e) => {
                     e.anim_finished |= clip_finished;
@@ -321,6 +324,26 @@ impl AiSubsystem {
                 .controller
                 .update_with_context(target, self.lighting, self.difficulty, ctx, dt);
             enemy.step_hitback();
+            // `SLUS_202.28` `enMoveExec` (`0x00143aa0`, `en_common.c:2145-2155`) ->
+            // `enSetHitColumn` (`0x001440c0`, `en_common.c:2183-2335`): resolve grounded enemy
+            // XZ movement and hitback against `.cld` walls & BG columns (cars/props).
+            if let Some(world) = collision {
+                if enemy.should_resolve_world_collision() {
+                    let sz = enemy.size();
+                    let col_cfg = crate::collision::CollisionConfig {
+                        radius: sz.radius,
+                        height: sz.height,
+                        ..crate::collision::CollisionConfig::default()
+                    };
+                    let desired_pos = enemy.position();
+                    let resolved_pos = world.resolve_character_movement(
+                        enemy.prev_position,
+                        desired_pos,
+                        &col_cfg,
+                    );
+                    enemy.set_position(resolved_pos);
+                }
+            }
             let curr_swing_token = enemy.attack_swing_token();
             if curr_swing_token.is_some() && curr_swing_token != prev_swing_token {
                 // `enAttackStart` (`0x00142830`) -> `shBattleAttackHitCheckInit` (`0x00123130`):

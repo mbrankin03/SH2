@@ -224,7 +224,7 @@ pub const PLAYTEST_CHECKPOINTS: &[CheckpointPreset] = &[
     },
     CheckpointPreset {
         id: "hotel-ow",
-        label: "21. Lakeview Hotel Otherworld 1F (ru01)",
+        label: "21. Lakeview Hotel Otherworld 1F (ru33)",
         chapter: "Act 2B",
         stage_id: 44,
         room_override: None,
@@ -236,7 +236,7 @@ pub const PLAYTEST_CHECKPOINTS: &[CheckpointPreset] = &[
         id: "final-boss",
         label: "22. Lakeview Hotel Final Boss (ru73)",
         chapter: "Act 2B",
-        stage_id: 47,
+        stage_id: 48,
         room_override: None,
         spawn_pos_override: None,
         starter_items: GEAR_LATE_GAME,

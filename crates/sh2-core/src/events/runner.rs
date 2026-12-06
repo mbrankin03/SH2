@@ -116,6 +116,12 @@ pub struct StageProgramRunner {
     /// Enemy wake command `(kind, arg)` emitted by `FUN_004a8be0(kind, arg)` (e.g. `(2, 1)` waking
     /// the dormant Room 205 Mannequin in Stage 7 #14 `0x0059b2f0`).
     pending_enemy_wake_kind: Option<(u8, u8)>,
+    /// Persistent Lakeview Hotel 2F Employee Elevator cupboard stackable counts (`0x01f7adc0`).
+    hotel_cupboard: super::stages_act2::ElevatorCupboardState,
+    /// Active Director's Cut UFO Ending 35-slide comic player (`Stage 42 #5` `EvProgUfoMado` `0x00578c30`).
+    ufo_slideshow: Option<crate::endings::UfoSlideShowPlayer>,
+    /// Stage 21 `#3` (`EvProgTriheadOnRoof` `0x0058cad0`): pending roof push HP drop.
+    pending_apply_roof_ph_push: bool,
 }
 
 impl StageProgramRunner {
@@ -145,6 +151,7 @@ impl StageProgramRunner {
         self.pending_player_pickup_anim = None;
         self.pending_deleted_item_model = None;
         self.pending_enemy_wake_kind = None;
+        self.pending_apply_roof_ph_push = false;
     }
 
     /// Aborts any running stage program and hides any active cutaway still.
@@ -165,6 +172,7 @@ impl StageProgramRunner {
         self.pending_player_pickup_anim = None;
         self.pending_deleted_item_model = None;
         self.pending_enemy_wake_kind = None;
+        self.pending_apply_roof_ph_push = false;
         overlay.set_picture(None, flags);
     }
 
@@ -257,6 +265,12 @@ impl StageProgramRunner {
         self.evaluated_main_ending
     }
 
+    /// Returns the active UFO Ending 35-slide slideshow player (`Stage 42 #5` `EvProgUfoMado`), if running.
+    #[must_use]
+    pub fn ufo_slideshow(&self) -> Option<&crate::endings::UfoSlideShowPlayer> {
+        self.ufo_slideshow.as_ref()
+    }
+
     /// Consumes and returns any auto-walk displacement delta `[dx, dy, dz]` in PS2 mm emitted by
     /// boundary warning programs (`0x005a0cb0`, `0x005a0de0`, `0x0059d720`, `0x00592550`).
     pub fn take_walkback_delta(&mut self) -> Option<[f32; 3]> {
@@ -296,6 +310,11 @@ impl StageProgramRunner {
     /// Consumes and returns any enemy wake command `(kind, arg)` (`FUN_004a8be0`).
     pub fn take_enemy_wake_kind(&mut self) -> Option<(u8, u8)> {
         self.pending_enemy_wake_kind.take()
+    }
+
+    /// Consumes and returns whether Stage 21 `#3` (`EvProgTriheadOnRoof`) requested the roof push HP drop.
+    pub fn take_apply_roof_ph_push(&mut self) -> bool {
+        std::mem::take(&mut self.pending_apply_roof_ph_push)
     }
 
     /// Returns scripted event-actor spawns emitted during the last `tick` (`CharaWorkCreate`
@@ -404,6 +423,8 @@ impl StageProgramRunner {
                 playing_info,
                 ending_tracker,
                 active_elevator.as_deref_mut(),
+                &mut self.hotel_cupboard,
+                &mut self.ufo_slideshow,
                 self.enable_sh2ee_world_fixes,
             );
             let floor_mask = super::stage_programs::elevator_floor_mask(
@@ -460,6 +481,9 @@ impl StageProgramRunner {
         }
         if let Some(wake) = out.enemy_wake_kind {
             self.pending_enemy_wake_kind = Some(wake);
+        }
+        if out.apply_roof_ph_push {
+            self.pending_apply_roof_ph_push = true;
         }
 
         if out.finished {

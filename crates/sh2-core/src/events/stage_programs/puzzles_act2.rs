@@ -494,6 +494,8 @@ pub(crate) fn tick_room312_vcr(
                     trigger_room312_vcr(enable_sh2ee_world_fixes, flags, inventory)
                 {
                     out.sound_effects.push(playback.se_id);
+                    // `sh2pc.exe` `0x00577e59`: `EvSubDemo(81)` -> `SEQ_VTR` (`demo 81` -> `murder.bik` -> `demo 82`).
+                    out.requested_demo = Some(81);
                     overlay.set_picture(None, flags);
                     p.locked = false;
                     out.finished = true;

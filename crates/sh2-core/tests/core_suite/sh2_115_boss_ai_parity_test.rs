@@ -275,14 +275,22 @@ fn test_mandarin_cld_grating_probe_and_dual_ph_eggs() {
         assert!(m.active_attack_id.is_none());
     }
 
-    // Dual PH suicide event grants Rust-Colored Egg (72) & Scarlet Egg (73).
+    // Dual PH suicide (`enONICtrlSuicide` `en_oni.c:1146`) sets retail `flag 483` (`0x1e3`)
+    // without prematurely granting Rust-Colored Egg (`72`) or Scarlet Egg (`73`) — those are
+    // picked up via Stage 44 `#3`/`#4` (`0x005761a0`/`0x00576270`). Mary Phase 1 & Phase 2
+    // completion (`enBOSCtrlDead` `en_bos.c:576, 600`) set retail `flags 506 & 508`.
     let mut scenario = ScenarioState::new(ScenarioKind::LetterFromSilentHeaven);
     let events = AiBossEvents {
         twin_ph_suicide_ready: true,
+        mary_phase1_cleared: true,
+        mary_ending_triggered: true,
         ..Default::default()
     };
     scenario.apply_boss_events(&events);
-    assert!(scenario.inventory_mgr.has_item(72));
-    assert!(scenario.inventory_mgr.has_item(73));
+    assert!(scenario.flags.get(483));
+    assert!(!scenario.inventory_mgr.has_item(72));
+    assert!(!scenario.inventory_mgr.has_item(73));
+    assert!(scenario.flags.get(506));
+    assert!(scenario.flags.get(508));
     let _ = EventFlags::new();
 }

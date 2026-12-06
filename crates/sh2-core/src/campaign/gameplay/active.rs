@@ -1,15 +1,16 @@
 //! Active-gameplay tick handler (`EventMain` `0x001a7810` / `EventMainStandard` `0x001a7b50`).
 
+use super::ending_hooks::{ending_stage_for_clear_bit, tick_ending_telemetry_and_room};
 use super::{sync_outdoor_streaming, tick_stage_events, GameplayStepOutcome};
 use crate::campaign::cutscene_handoff::{DramaDemoTrigger, AUTO_STAGE_DEMO_RULES};
 use crate::campaign::io::{CampaignEffects, CampaignTickInput};
-use crate::campaign::room_name;
 use crate::campaign::state::{
     CutawayFadeState, ScreenFadeState, PS2_DEFAULT_FADE_SPEED, SE_GAME_OVER,
 };
-use crate::cutscene::find_drama_demo_by_no;
+use crate::cutscene::find_drama_demo_for_stage;
 use crate::event_camera::{EventCameraSystem, PostSequenceRestorePolicy};
 use crate::events::engine::{EventEngine, PlayerAnimSignal};
+use crate::events::stages_act1::act1_apply_roof_pyramid_head_push;
 use crate::events::triggers::EventEvalInput;
 use crate::events::{
     PROG_KEY_A, PROG_KEY_B, PROG_KEY_DOWN, PROG_KEY_LEFT, PROG_KEY_RIGHT, PROG_KEY_UP,
@@ -39,38 +40,7 @@ pub(crate) fn run_active_gameplay(
 ) -> GameplayStepOutcome {
     if dt_sec > 0.0 {
         *play_time_secs += f64::from(dt_sec);
-        // `sh2pc.exe` `0x0048eccb..0x0048ed1a`: accumulate low-HP urgency (`< 0.5` HP ratio).
-        sim.scenario.ending_tracker.tick_low_hp(
-            sim.scenario.health,
-            sim.scenario.max_health,
-            dt_sec,
-        );
-        // `sh2pc.exe` `0x0048ed1e..0x0048ed8c`: accumulate Maria escort proximity & bump count
-        // whenever Maria is accompanying (`flag 15` / `ACT1_FLAG_MARIA_ACCOMPANYING`).
-        if sim.scenario.flags.get(15) {
-            if let Some(dist_mm) = input.maria_distance_mm {
-                sim.scenario
-                    .ending_tracker
-                    .tick_maria_escort(dist_mm, input.maria_bumped, dt_sec);
-            }
-        }
-        // `sh2pc.exe` `0x005767e0` (`EvAllTimeFunc` Stage 44 Room `0xba`): Mary's hallway monologue.
-        let mut numeric_room = room_name::room_name_for_stage_pos(
-            sim.scenario.current_stage,
-            sim.scenario.player_position.to_array(),
-        );
-        if numeric_room == 0 {
-            numeric_room = crate::fog::room_id_from_stage_code(&sim.scenario.current_room) as u16;
-        }
-        if sim
-            .scenario
-            .ending_tracker
-            .tick_mary_corridor_monologue(numeric_room, dt_sec)
-        {
-            sim.scenario
-                .flags
-                .set(crate::endings::FLAG_MARY_HALLWAY_MONOLOGUE_COMPLETE, true);
-        }
+        let numeric_room = tick_ending_telemetry_and_room(sim, input, dt_sec);
         // `SLUS_202.28` `EventMain` (`0x001a785c`) / `sh2pc.exe` (`0x0048e81b`) + SH2:EE
         // `Patches/FlashlightClockPush.cpp` Room 208 clock push `sys.flag` mask.
         let cam_y = sim.active_camera_eye(1.0).y;
@@ -218,6 +188,15 @@ pub(crate) fn run_active_gameplay(
             if let Some(wake) = scen.prog_runner.take_enemy_wake_kind() {
                 effects.enemy_wake_kind = Some(wake);
             }
+            if scen.prog_runner.take_apply_roof_ph_push() {
+                // `EvProgTriheadOnRoof` (`sh2pc.exe` `0x0058cafa..0x0058cb3e`):
+                // `hp = hp > max * 0.7 ? hp - max * 0.7 : hp.min(max * 0.05)`.
+                scen.health = act1_apply_roof_pyramid_head_push(
+                    scen.health,
+                    scen.max_health,
+                    &mut scen.flags,
+                );
+            }
             scen.sync_legacy_views();
             let player_pickup_anim = scen.prog_runner.take_player_pickup_anim();
             effects
@@ -352,7 +331,7 @@ pub(crate) fn run_active_gameplay(
             return GameplayStepOutcome::StartDemo(DramaDemoTrigger {
                 demo_no,
                 demo_id: requested_demo_id
-                    .or_else(|| find_drama_demo_by_no(demo_no as u16).map(|d| d.id)),
+                    .or_else(|| find_drama_demo_for_stage(stage_id, demo_no as u16).map(|d| d.id)),
                 post_pos,
                 post_yaw,
                 restore_policy: PostSequenceRestorePolicy::ReevaluateAtPlayerPose,
@@ -362,16 +341,9 @@ pub(crate) fn run_active_gameplay(
             return GameplayStepOutcome::OpenSavePoint(u8::try_from(save_point_id).unwrap_or(0));
         }
         if let Some(ending_bit) = ending_bit {
-            let target_ending_stage = match ending_bit {
-                0x01 => 48,
-                0x02 => 49,
-                0x04 => 50,
-                0x08 => 51,
-                0x10 => 52,
-                0x40 => 54,
-                _ => stage_id,
-            };
-            return GameplayStepOutcome::TriggerEnding(target_ending_stage);
+            return GameplayStepOutcome::TriggerEnding(ending_stage_for_clear_bit(
+                ending_bit, stage_id,
+            ));
         }
     } else {
         // Step any active scripted player event animation (`EventExecItem` `0x001aa260` crouch

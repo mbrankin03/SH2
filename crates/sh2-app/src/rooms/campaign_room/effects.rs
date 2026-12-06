@@ -5,7 +5,10 @@ use crate::assets::EnemyAssetSlot;
 use crate::rooms::fmv_player::lookup_retail_fmv_meta;
 use crate::state::AppState;
 use sh2_core::campaign::CampaignEffects;
-use sh2_core::cutscene::DRAMA_DEMO_CATALOG;
+use sh2_core::cutscene::{
+    drama_demo_catalog_get, drama_demo_catalog_len, drama_demo_catalog_position_by_id,
+    drama_demo_catalog_position_for_stage,
+};
 use sh2_ui::menu::TitlePhase;
 use sh2_ui::LoadingScreen;
 
@@ -279,6 +282,9 @@ impl CampaignRoomController {
         // Apply scripted mid-room enemy spawns/replacements (e.g. Stage 5 `ev_prog[3]` `0x0059d4e3`
         // `FUN_0048f810(0x200, 0, 0x8e6bb0, &zero, 0x11)` and `ev_prog[5]` `0x0059d939`
         // `FUN_0048f890(0x200, 4, 0, 0x8e6c28, 0x8e6c38, 0x10)` First Lying Figure).
+        if let Some((kind, arg)) = effects.enemy_wake_kind {
+            state.combat_arena.ai.apply_enemy_wake_kind(kind, arg);
+        }
         for spawn in &effects.scripted_enemy_spawns {
             state.combat_arena.ai.apply_scripted_enemy_spawn(spawn);
             if let Some((species, _)) = sh2_core::ai::spawn::EnemySpawnVariant::from_kind_and_status(
@@ -295,12 +301,8 @@ impl CampaignRoomController {
         if let Some(demo) = effects.start_drama_demo {
             let catalog_idx = demo
                 .demo_id
-                .and_then(|id| DRAMA_DEMO_CATALOG.iter().position(|d| d.id == id))
-                .or_else(|| {
-                    DRAMA_DEMO_CATALOG
-                        .iter()
-                        .position(|d| u32::from(d.demo_no) == demo.demo_no)
-                });
+                .and_then(drama_demo_catalog_position_by_id)
+                .or_else(|| drama_demo_catalog_position_for_stage(stage_id, demo.demo_no as u16));
             if let Some(catalog_idx) = catalog_idx {
                 state.selected_drama_demo_idx = catalog_idx;
                 let already_preloaded = state
@@ -324,7 +326,8 @@ impl CampaignRoomController {
                         });
                     if !already_in_flight {
                         let tex_quality = state.target_texture_quality();
-                        let info = DRAMA_DEMO_CATALOG[catalog_idx % DRAMA_DEMO_CATALOG.len()];
+                        let info = drama_demo_catalog_get(catalog_idx % drama_demo_catalog_len())
+                            .expect("non-empty drama demo catalog");
                         let skip_stage_map = crate::async_loader::find_resident_cutscene_stage_map(
                             state,
                             info.stage_map_path,
@@ -392,11 +395,9 @@ impl CampaignRoomController {
             if let Some(ref post_demo) = fmv.post_demo {
                 let catalog_idx = post_demo
                     .demo_id
-                    .and_then(|id| DRAMA_DEMO_CATALOG.iter().position(|d| d.id == id))
+                    .and_then(drama_demo_catalog_position_by_id)
                     .or_else(|| {
-                        DRAMA_DEMO_CATALOG
-                            .iter()
-                            .position(|d| u32::from(d.demo_no) == post_demo.demo_no)
+                        drama_demo_catalog_position_for_stage(stage_id, post_demo.demo_no as u16)
                     });
                 if let Some(catalog_idx) = catalog_idx {
                     let already_preloaded = state
@@ -410,7 +411,8 @@ impl CampaignRoomController {
                         .is_some_and(|p| p.catalog_index == catalog_idx);
                     if !already_preloaded && !already_pending {
                         let tex_quality = state.target_texture_quality();
-                        let info = DRAMA_DEMO_CATALOG[catalog_idx % DRAMA_DEMO_CATALOG.len()];
+                        let info = drama_demo_catalog_get(catalog_idx % drama_demo_catalog_len())
+                            .expect("non-empty drama demo catalog");
                         let skip_stage_map = crate::async_loader::find_resident_cutscene_stage_map(
                             state,
                             info.stage_map_path,

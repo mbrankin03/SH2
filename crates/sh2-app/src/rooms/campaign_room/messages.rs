@@ -100,6 +100,41 @@ impl CampaignMessageState {
         self.active.as_ref()
     }
 
+    /// Returns `true` when a standalone (non-`ev_prog`) message is currently displayed on screen
+    /// (e.g. `EventExecMessage` `0x001a9cc0` or `EventExecChizuFail` `0x001aae40`), during which
+    /// James's controls remain locked via `SCNowPlayableEventSwitch(_sh2jms, 1)`.
+    #[must_use]
+    pub fn has_standalone_active(&self) -> bool {
+        self.active.as_ref().is_some_and(|m| !m.driven_by_program)
+    }
+
+    /// Displays a standalone message from `data/etc/message/common_msg_e.mes` (`fontMessageNum`,
+    /// e.g. `EventExecChizuFail` `SLUS_202.28` `0x001aae40` / `sh2pc.exe` `0x0048c420` index `2`),
+    /// falling back to `fallback_text` if the retail `.mes` file is not present on disk.
+    pub fn show_common_message(
+        &mut self,
+        stage_id: u16,
+        prefer_sh2ee: bool,
+        msg_id: u16,
+        fallback_text: &str,
+    ) {
+        self.ensure_tables_loaded(stage_id, prefer_sh2ee);
+        let (mut pages, mut colored_pages) =
+            self.resolve_pages_and_spans(CampaignMessageSource::Common, msg_id);
+        if pages.is_empty() {
+            pages.push(fallback_text.to_owned());
+            colored_pages.push(vec![(0, fallback_text.to_owned())]);
+        }
+        self.active = Some(ActiveCampaignMessage {
+            source: CampaignMessageSource::Common,
+            msg_id,
+            pages,
+            colored_pages,
+            page_idx: 0,
+            driven_by_program: false,
+        });
+    }
+
     /// Returns the currently visible page text for HUD rendering, if any.
     #[must_use]
     pub fn active_page_text(&self) -> Option<&str> {

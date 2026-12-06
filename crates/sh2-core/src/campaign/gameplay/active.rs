@@ -352,13 +352,24 @@ pub(crate) fn run_active_gameplay(
         // cleanly even while `*player_locked == true` (`allow_gameplay_sim == false`).
         sim.step_event_anim(dt_sec);
 
+        let (draw_env, is_dark_room) = crate::lighting::resolve_room_night_or_day(
+            stage_id,
+            &sim.scenario.current_room,
+            sim.scenario.is_current_stage_dark(),
+        );
+        let bg_spot_active = crate::lighting::is_bg_spot_active_for_room(
+            &sim.scenario.current_room,
+            sim.scenario.has_flashlight(),
+        );
         let eval_input = EventEvalInput {
             player_pos: sim.scenario.player_position.to_array(),
             player_rot_y: sim.scenario.player_yaw,
             action_pressed: input.action_pressed,
             used_item_id: (input.item_use_id != 0).then_some(input.item_use_id),
-            is_dark_room: sim.scenario.is_current_stage_dark(),
+            is_dark_room,
             flashlight_on: sim.scenario.is_flashlight_active(),
+            draw_env,
+            bg_spot_active,
             action_difficulty: sim.scenario.action_difficulty,
             ..EventEvalInput::default()
         };

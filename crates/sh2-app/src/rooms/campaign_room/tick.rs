@@ -217,7 +217,7 @@ pub(super) fn tick_and_render_3d(
         stop_active_fmv_session_with_bgm_policy(state, false);
     }
 
-    let (allow_sim, performed_sync_load) = match effects {
+    let (mut allow_sim, performed_sync_load) = match effects {
         Some(effects) => {
             let allow = effects.allow_gameplay_sim;
             let synced = CampaignRoomController::apply_effects(state, effects);
@@ -225,6 +225,12 @@ pub(super) fn tick_and_render_3d(
         }
         None => (false, false),
     };
+    // Lock James while a standalone non-`ev_prog` message (e.g. `EventExecChizuFail`
+    // `SLUS_202.28` `0x001aae40` -> `SCNowPlayableEventSwitch(_sh2jms, 1)`) is displayed.
+    if allow_sim && state.campaign_messages.has_standalone_active() {
+        allow_sim = false;
+        state.sim_core.tick_locked_event_idle(campaign_dt_sec);
+    }
 
     // Drain completed background outdoor `.map` + `.cld` tile loads (`SH2-183`, `SH2-219`).
     // Limit to 1 tile upload per frame so 4K tile swaps never spike frame time.

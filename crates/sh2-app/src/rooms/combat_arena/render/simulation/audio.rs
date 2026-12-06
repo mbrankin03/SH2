@@ -157,6 +157,11 @@ pub(super) fn update_listener_acoustics_and_footsteps(state: &mut AppState) {
         eng.set_listener_transform(p_pos, fwd);
         eng.update_room_acoustics_from_record(active_cam_record, is_interior_map);
     }
+    if let Some(is_on) = state.sim_core.flashlight_toggled_since_last_poll.take() {
+        if let (Some(eng), Some(bank)) = (state.audio_engine.as_mut(), state.audio_bank.as_ref()) {
+            let _ = bank.play_flashlight_toggle(eng, is_on);
+        }
+    }
     if state.sim_core.footstep_triggered_since_last_poll {
         state.sim_core.footstep_triggered_since_last_poll = false;
         let is_running = state.sim_core.last_locomotion.state.is_running();

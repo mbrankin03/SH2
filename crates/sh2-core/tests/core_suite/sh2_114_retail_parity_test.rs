@@ -191,6 +191,7 @@ fn retail_trg10_key_doors_fire_on_action_while_carrying_key_or_menu_item_use() {
         flashlight_on: true,
         action_difficulty: ActionDifficulty::Normal,
         player_can_search: true,
+        ..EventEvalInput::default()
     };
 
     for (stage_id, ev_idx, key_id) in expected_trg10_doors {

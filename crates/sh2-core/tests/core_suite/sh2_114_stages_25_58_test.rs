@@ -20,6 +20,7 @@ fn static_stage_tables_25_to_58_and_16_match_retail_counts_and_decode_cleanly() 
         flashlight_on: true,
         action_difficulty: ActionDifficulty::Normal,
         player_can_search: true,
+        ..EventEvalInput::default()
     };
 
     for &stage_id in &ALL_ACT2_STAGE_IDS {
@@ -406,6 +407,7 @@ fn retail_trg1_always_events_fire_mid_room_and_gravestone_verts_toggle() {
         flashlight_on: true,
         action_difficulty: ActionDifficulty::Normal,
         player_can_search: true,
+        ..EventEvalInput::default()
     };
     let inv = InventoryManager::new();
     assert!(evaluate_event_entry(

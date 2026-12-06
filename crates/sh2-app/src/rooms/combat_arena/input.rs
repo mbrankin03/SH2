@@ -118,7 +118,16 @@ pub(super) fn handle_combat_arena_key_input(
             tracing::info!("[Camera] Triggered 180° Quick Turn");
         }
         KeyCode::KeyF if pressed && !repeat => {
-            if state.sim_core.scenario.has_flashlight() {
+            let locked_in_campaign = is_campaign
+                && (state
+                    .campaign_orchestrator
+                    .as_ref()
+                    .is_some_and(|o| o.player_locked)
+                    || state.campaign_messages.has_standalone_active());
+            if !locked_in_campaign
+                && state.sim_core.scenario.has_flashlight()
+                && !state.sim_core.scenario.flags.get(272)
+            {
                 let is_on = state.sim_core.scenario.toggle_flashlight();
                 if let (Some(eng), Some(bank)) =
                     (state.audio_engine.as_mut(), state.audio_bank.as_ref())

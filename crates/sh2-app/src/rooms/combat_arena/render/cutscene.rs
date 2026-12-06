@@ -4,7 +4,9 @@ use std::time::Duration;
 
 use crate::assets::{load_cutscene_voice_wav_for_source, open_drama_demo_session};
 use crate::state::AppState;
-use sh2_core::{CutsceneCameraSnapshot, CutsceneSequenceStep, DRAMA_DEMO_CATALOG};
+use sh2_core::{
+    drama_demo_catalog_position_for_stage, CutsceneCameraSnapshot, CutsceneSequenceStep,
+};
 
 pub(super) fn step_cutscene_player(
     state: &mut AppState,
@@ -139,7 +141,10 @@ pub(super) fn step_cutscene_player(
                 if let Some(CutsceneSequenceStep::InEngineDemo { demo_no: next_no }) =
                     chain.get(pos_in_chain + 1)
                 {
-                    DRAMA_DEMO_CATALOG.iter().position(|d| d.demo_no == *next_no)
+                    drama_demo_catalog_position_for_stage(
+                        state.sim_core.scenario.current_stage,
+                        *next_no,
+                    )
                 } else {
                     None
                 }

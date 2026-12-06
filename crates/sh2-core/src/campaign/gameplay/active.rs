@@ -7,9 +7,10 @@ use crate::campaign::room_name;
 use crate::campaign::state::{
     CutawayFadeState, ScreenFadeState, PS2_DEFAULT_FADE_SPEED, SE_GAME_OVER,
 };
-use crate::cutscene::find_drama_demo_by_no;
+use crate::cutscene::find_drama_demo_for_stage;
 use crate::event_camera::{EventCameraSystem, PostSequenceRestorePolicy};
 use crate::events::engine::{EventEngine, PlayerAnimSignal};
+use crate::events::stages_act1::act1_apply_roof_pyramid_head_push;
 use crate::events::triggers::EventEvalInput;
 use crate::events::{
     PROG_KEY_A, PROG_KEY_B, PROG_KEY_DOWN, PROG_KEY_LEFT, PROG_KEY_RIGHT, PROG_KEY_UP,
@@ -218,6 +219,15 @@ pub(crate) fn run_active_gameplay(
             if let Some(wake) = scen.prog_runner.take_enemy_wake_kind() {
                 effects.enemy_wake_kind = Some(wake);
             }
+            if scen.prog_runner.take_apply_roof_ph_push() {
+                // `EvProgTriheadOnRoof` (`sh2pc.exe` `0x0058cafa..0x0058cb3e`):
+                // `hp = hp > max * 0.7 ? hp - max * 0.7 : hp.min(max * 0.05)`.
+                scen.health = act1_apply_roof_pyramid_head_push(
+                    scen.health,
+                    scen.max_health,
+                    &mut scen.flags,
+                );
+            }
             scen.sync_legacy_views();
             let player_pickup_anim = scen.prog_runner.take_player_pickup_anim();
             effects
@@ -352,7 +362,7 @@ pub(crate) fn run_active_gameplay(
             return GameplayStepOutcome::StartDemo(DramaDemoTrigger {
                 demo_no,
                 demo_id: requested_demo_id
-                    .or_else(|| find_drama_demo_by_no(demo_no as u16).map(|d| d.id)),
+                    .or_else(|| find_drama_demo_for_stage(stage_id, demo_no as u16).map(|d| d.id)),
                 post_pos,
                 post_yaw,
                 restore_policy: PostSequenceRestorePolicy::ReevaluateAtPlayerPose,

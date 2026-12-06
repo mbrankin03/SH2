@@ -6,7 +6,7 @@ use winit::keyboard::KeyCode;
 use crate::assets::open_drama_demo_session;
 use crate::state::AppState;
 use sh2_audio::{play_menu_sound, SoundCueKind};
-use sh2_core::DRAMA_DEMO_CATALOG;
+use sh2_core::{drama_demo_catalog_get, drama_demo_catalog_len};
 
 pub(super) fn handle_combat_arena_key_input(
     state: &mut AppState,
@@ -523,7 +523,7 @@ fn open_current_drama_demo(state: &mut AppState) {
 }
 
 fn step_selected_drama_demo(state: &mut AppState, forward: bool, reopen_now: bool) {
-    let len = DRAMA_DEMO_CATALOG.len();
+    let len = drama_demo_catalog_len();
     state.selected_drama_demo_idx = if forward {
         (state.selected_drama_demo_idx + 1) % len
     } else if state.selected_drama_demo_idx == 0 {
@@ -533,12 +533,12 @@ fn step_selected_drama_demo(state: &mut AppState, forward: bool, reopen_now: boo
     };
     if reopen_now {
         open_current_drama_demo(state);
-    } else {
+    } else if let Some(entry) = drama_demo_catalog_get(state.selected_drama_demo_idx) {
         tracing::info!(
             "[Cutscene Player] Selected DramaDemo [{}/{}]: {} (Press [G] to Play)",
             state.selected_drama_demo_idx + 1,
             len,
-            DRAMA_DEMO_CATALOG[state.selected_drama_demo_idx].title
+            entry.title
         );
     }
 }

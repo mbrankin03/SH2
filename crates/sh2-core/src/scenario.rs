@@ -265,7 +265,11 @@ impl ScenarioState {
             self.event_flags.insert(526);
             self.boss_events.ph_battle_end_complete = true;
         }
-        if events.flesh_lips_battle_cleared {
+        if events.flesh_lips_battle_cleared && !self.boss_events.flesh_lips_battle_cleared {
+            // `stg_hospital_1fw_b.c` `EvAllTimeFunc` (`sh2pc.exe` `0x0058bece`, `ACT1_HOSPITAL_1FW_B_EVENT_LIST[3]`):
+            // `flag(210)` (`0xd2`, `0x01f7a9f8 & 0x40000`) triggers `ev_prog #3` (`go_to_ura_a.dds`) -> `#4` (`go_to_ura_b.dds`).
+            self.flags.set(210, true);
+            self.event_flags.insert(210);
             self.boss_events.flesh_lips_battle_cleared = true;
         }
         if events.abstract_daddy_defeated && !self.boss_events.abstract_daddy_defeated {

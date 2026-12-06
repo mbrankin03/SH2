@@ -117,6 +117,7 @@ pub(super) fn configure_ob01_fog_and_valley_mist(
             camera_pos_y_mm: cam_eye.y,
             flashlight_on: false,
             extended_observation_deck_range: enable_sh2ee_world_fixes,
+            is_night_time_of_day: false,
         },
         enable_sh2ee_world_fixes,
     );

@@ -1,8 +1,10 @@
 //! Shared headless `wgpu` offscreen readback and image-saving helpers for `renderer_suite`.
 
 use std::path::Path;
+use std::sync::Arc;
 
-use sh2_renderer::RenderContext;
+use sh2_assets::TextureLoader;
+use sh2_renderer::{prepare_map_texture_from_map_tex, GpuMap, RenderContext};
 
 /// Reads back the offscreen `ldr_output_texture` (`Rgba8Unorm`) into tightly-packed RGBA8 bytes.
 #[must_use]
@@ -97,4 +99,45 @@ pub fn mean_luma(rgba: &[u8]) -> f32 {
         .map(|px| 0.299 * f64::from(px[0]) + 0.587 * f64::from(px[1]) + 0.114 * f64::from(px[2]))
         .sum();
     (sum / (rgba.len() / 4) as f64) as f32
+}
+
+/// Loads a retail `.map` at either original PS2 or 4K AI Master enhancement tier and uploads its
+/// geometry + material texture bind groups onto `ctx` (shared across Layer 4 visual proof tests).
+#[must_use]
+pub fn upload_map_for_tier(
+    ctx: &RenderContext,
+    loader: &TextureLoader,
+    map_rel: &str,
+    room: &str,
+    enhanced_4k: bool,
+) -> (GpuMap, Vec<Arc<wgpu::BindGroup>>) {
+    let map = loader
+        .load_map_for_enhancement(map_rel, room, enhanced_4k, enhanced_4k)
+        .expect("load map");
+    let gpu_map = GpuMap::from_map(&ctx.device, &map);
+    let supports_bc = ctx.supports_bc_compression();
+    let mut tex_bgs = Vec::with_capacity(map.materials.len());
+    for (idx, mat) in map.materials.iter().enumerate() {
+        let bg = if let Some(tex) = map.textures.get(&u32::from(mat.texture_id)) {
+            if let Some(prepared) = prepare_map_texture_from_map_tex(tex.clone(), supports_bc) {
+                ctx.upload_prepared_texture_bind_group(
+                    &prepared,
+                    Some(&format!("{room}_mat_{idx}")),
+                )
+            } else if let Ok(rgba) = tex.to_rgba() {
+                ctx.create_texture_bind_group(
+                    tex.width as u32,
+                    tex.height as u32,
+                    &rgba,
+                    Some(&format!("{room}_mat_{idx}")),
+                )
+            } else {
+                Arc::clone(&ctx.default_texture_bind_group)
+            }
+        } else {
+            Arc::clone(&ctx.default_texture_bind_group)
+        };
+        tex_bgs.push(bg);
+    }
+    (gpu_map, tex_bgs)
 }

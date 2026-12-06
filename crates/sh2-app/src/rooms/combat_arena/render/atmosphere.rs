@@ -2,13 +2,15 @@
 //! sprites, and steam-vent (`fog_blow`) particle updates.
 
 mod effects;
+#[cfg(test)]
+mod tests;
 
 pub(crate) use effects::update_post_process_uniforms;
 
 use crate::state::AppState;
 use sh2_core::config::VideoOptions;
 use sh2_core::fog::{
-    evaluate_room_fog_with_fixes, room_id_from_stage_code, RoomFogContext, RoomFogEvaluation,
+    evaluate_stage_fog_with_fixes, room_id_from_stage_code, RoomFogContext, RoomFogEvaluation,
     R_OBSV_DECK_ID,
 };
 use sh2_renderer::fog::{
@@ -18,12 +20,15 @@ use sh2_renderer::fog::{
 use sh2_ui::menu::TestRoomKind;
 
 /// Resolves the canonical PS2/PC `room_id` from `ScenarioState::current_room`, falling back to
-/// `R_OBSV_DECK_ID` for outdoor observation-deck test rooms when `current_room` is empty/unmapped.
+/// `R_OBSV_DECK_ID` **only** when `current_room` is empty (standalone test-room mode) so live
+/// campaign indoor rooms (e.g. `ap22`, `ap50`, `hp*`, `ps*`, `rr*`) never inherit Observation
+/// Deck outdoor fog (`SH2-238`).
 pub(crate) fn resolve_ps2_room_id(current_room: &str, active_test_room: TestRoomKind) -> u32 {
-    let from_room = room_id_from_stage_code(current_room);
-    if from_room != 0 {
-        from_room
-    } else if matches!(
+    let trimmed = current_room.trim();
+    if !trimmed.is_empty() {
+        return room_id_from_stage_code(trimmed);
+    }
+    if matches!(
         active_test_room,
         TestRoomKind::ObservationDeck | TestRoomKind::SyntheticFogRunway
     ) {
@@ -33,29 +38,35 @@ pub(crate) fn resolve_ps2_room_id(current_room: &str, active_test_room: TestRoom
     }
 }
 
-/// Evaluates per-frame room fog (`evaluate_room_fog_with_fixes`) and applies it to `base_fog`
-/// when `ps2_room_id != 0`, followed by `VideoOptions` (`fog_quality`, `volumetric_light`).
+/// Evaluates per-frame game-wide room fog (`evaluate_stage_fog_with_fixes`) and applies it to
+/// `base_fog` whenever a live stage/room code or mapped `ps2_room_id` is active, followed by
+/// `VideoOptions` (`fog_quality`, `volumetric_light`) (`SH2-238`).
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn evaluate_effective_room_fog(
     base_fog: &FogUniforms,
+    current_room: &str,
     ps2_room_id: u32,
     player_pos_y_mm: f32,
     camera_pos_y_mm: f32,
     flashlight_on: bool,
+    is_night_time_of_day: bool,
     video: &VideoOptions,
     enable_sh2ee_world_fixes: bool,
 ) -> (FogUniforms, RoomFogEvaluation) {
-    let room_eval = evaluate_room_fog_with_fixes(
+    let room_eval = evaluate_stage_fog_with_fixes(
+        current_room,
         &RoomFogContext {
             room_id: ps2_room_id,
             james_pos_y_mm: player_pos_y_mm,
             camera_pos_y_mm,
             flashlight_on,
             extended_observation_deck_range: enable_sh2ee_world_fixes,
+            is_night_time_of_day,
         },
         enable_sh2ee_world_fixes,
     );
     let mut effective_fog = *base_fog;
-    if ps2_room_id != 0 {
+    if ps2_room_id != 0 || !current_room.trim().is_empty() {
         effective_fog.apply_room_evaluation(&room_eval);
     }
     effective_fog.apply_video_options(video.fog_quality, video.volumetric_light);
@@ -64,12 +75,17 @@ pub(crate) fn evaluate_effective_room_fog(
 
 /// Loads and caches the active stage's `.fcl` file (`fogSetCollision` `0x0016c8a0`) keyed by its
 /// relative path under `data/bg/`.
+///
+/// Falls back to `data/bg/ob/obGB.fcl` **only** when `current_room` is empty (standalone
+/// `ObservationDeck` / `SyntheticFogRunway` test room), never for live campaign indoor stages
+/// like `ap22` or `ap50` (`SH2-238`).
 fn load_or_get_stage_fcl<'a>(
     cache: &'a mut Option<(String, Option<sh2_assets::FclFile>)>,
     current_room: &str,
     active_test_room: TestRoomKind,
 ) -> Option<&'a sh2_assets::FclFile> {
-    let fcl_rel = sh2_assets::fcl_rel_path_for_stage(current_room).or(
+    let trimmed = current_room.trim();
+    let fcl_rel = if trimmed.is_empty() {
         if matches!(
             active_test_room,
             TestRoomKind::ObservationDeck | TestRoomKind::SyntheticFogRunway
@@ -77,8 +93,10 @@ fn load_or_get_stage_fcl<'a>(
             Some("data/bg/ob/obGB.fcl")
         } else {
             None
-        },
-    )?;
+        }
+    } else {
+        sh2_assets::fcl_rel_path_for_stage(trimmed)
+    }?;
 
     let needs_load = match cache.as_ref() {
         Some((cached_rel, _)) => cached_rel != fcl_rel,
@@ -201,12 +219,15 @@ pub(crate) fn update_atmosphere_fog_uniforms(
         .original_config
         .game
         .enable_sh2ee_world_fixes;
+    let is_night_time_of_day = state.sim_core.scenario.has_flag(251);
     let (mut effective_fog, room_eval) = evaluate_effective_room_fog(
         &state.fog_uniforms,
+        &state.sim_core.scenario.current_room,
         ps2_room_id,
         player_pos.y,
         cam_eye.y,
         state.sim_core.scenario.is_flashlight_active(),
+        is_night_time_of_day,
         video,
         enable_sh2ee_world_fixes,
     );
@@ -467,81 +488,4 @@ pub(crate) fn update_atmosphere_fog_uniforms(
         view_mat,
         &effective_fog,
     );
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use sh2_core::fog::{
-        BLUE_CREEK_FLASHLIGHT_FOG_NEAR_MM, BLUE_CREEK_ORIGINAL_FOG_NEAR_MM, R_APT_W_RM_208_209_ID,
-        R_EDI_BOSS_CORRIDOR_ID, R_EDI_BOSS_RM_1_ID, R_EDI_BOSS_RM_2_ID,
-    };
-
-    #[test]
-    fn blue_creek_209_updates_fog_near_and_depth_coeffs_per_frame() {
-        let room_id = resolve_ps2_room_id("ap28", TestRoomKind::ObservationDeck);
-        assert_eq!(room_id, R_APT_W_RM_208_209_ID);
-
-        let base = FogUniforms::default();
-        let video = VideoOptions::default();
-
-        let (off_fog, off_eval) =
-            evaluate_effective_room_fog(&base, room_id, 0.0, -500.0, false, &video, true);
-        let (on_fog, _on_eval) =
-            evaluate_effective_room_fog(&base, room_id, 0.0, -500.0, true, &video, true);
-        let (vanilla_on_fog, _vanilla_eval) =
-            evaluate_effective_room_fog(&base, room_id, 0.0, -500.0, true, &video, false);
-
-        assert!(!off_eval.outdoor_layers_enabled);
-        assert_eq!(off_fog.layer2_params[3], 0.0);
-        assert_eq!(off_fog.fog_near, BLUE_CREEK_ORIGINAL_FOG_NEAR_MM);
-        assert_eq!(on_fog.fog_near, BLUE_CREEK_FLASHLIGHT_FOG_NEAR_MM);
-        assert_eq!(vanilla_on_fog.fog_near, BLUE_CREEK_ORIGINAL_FOG_NEAR_MM);
-        assert_ne!(off_fog.depth_fog_params, on_fog.depth_fog_params);
-    }
-
-    #[test]
-    fn final_boss_arena_updates_fog_uniforms_above_camera_y_threshold() {
-        let room_id = resolve_ps2_room_id("ru73", TestRoomKind::ObservationDeck);
-        let base = FogUniforms::default();
-        let video = VideoOptions::default();
-
-        let (lower_fog, lower_eval) =
-            evaluate_effective_room_fog(&base, room_id, 0.0, -12000.0, true, &video, true);
-        let (upper_fog, upper_eval) =
-            evaluate_effective_room_fog(&base, room_id, 0.0, -16000.0, true, &video, true);
-
-        assert!(!lower_eval.final_boss_upper_override);
-        assert!(upper_eval.final_boss_upper_override);
-        assert_ne!(lower_fog.fog_color, upper_fog.fog_color);
-        assert!(upper_fog.fog_far > lower_fog.fog_far);
-        assert_ne!(lower_fog.density, upper_fog.density);
-        assert_ne!(lower_fog.depth_fog_params, upper_fog.depth_fog_params);
-    }
-
-    #[test]
-    fn eddie_meat_locker_rooms_resolve_and_reach_fog_blow_system() {
-        let mut blow = sh2_renderer::fog::FogBlowSystem::new();
-        for (stage_code, expected_id) in [
-            ("ps185", R_EDI_BOSS_CORRIDOR_ID),
-            ("ps189", R_EDI_BOSS_RM_1_ID),
-            ("ps193", R_EDI_BOSS_RM_2_ID),
-        ] {
-            let room_id = resolve_ps2_room_id(stage_code, TestRoomKind::ObservationDeck);
-            assert_eq!(room_id, expected_id);
-            let (fog, eval) = evaluate_effective_room_fog(
-                &FogUniforms::default(),
-                room_id,
-                0.0,
-                -500.0,
-                true,
-                &VideoOptions::default(),
-                true,
-            );
-            assert!(!eval.outdoor_layers_enabled);
-            assert!(fog.density > 0.0);
-            blow.set_room(room_id);
-            assert_eq!(blow.active_room_id, expected_id);
-        }
-    }
 }

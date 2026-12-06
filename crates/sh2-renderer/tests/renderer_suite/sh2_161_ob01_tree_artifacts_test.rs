@@ -235,6 +235,7 @@ fn sh2_161_ob01_toluca_lake_pine_tree_zero_neon_green_and_hairline_artifacts() {
             camera_pos_y_mm: cam_eye.y,
             flashlight_on: false,
             extended_observation_deck_range: true,
+            is_night_time_of_day: false,
         },
         true,
     );

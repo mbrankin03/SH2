@@ -394,3 +394,106 @@ fn screen_fog_layer_params_distinguish_classic_ps2_and_enhanced() {
     assert_eq!(vanilla.layers, classic_params);
     assert_eq!(enhanced.layers, enhanced_params);
 }
+
+#[test]
+fn sh2_238_bg_is_out_and_fog_room_match_slus_and_sh2pc() {
+    // Exact `BgIsOut` (`0x001b0cd0`): areas 1..=4 (`ca`, `cb`, `cc`, `cd`) + legacy aliases.
+    for out in [
+        "ca11", "ca12", "cb54", "cc01", "cd01", "wp01", "tw01", "tw11",
+    ] {
+        assert!(is_bg_out_stage_code(out), "{out} must be BgIsOut");
+        assert!(
+            should_enable_outdoor_fog_layers(out, false),
+            "Daytime {out} must enable outdoor fog layers"
+        );
+        assert!(
+            !should_enable_outdoor_fog_layers(out, true),
+            "Nighttime {out} must disable outdoor fog layers per Spack_All_Draw (0x001a0630)"
+        );
+    }
+
+    // Exact `FOG_ROOM` (`0x001a0760` + `sh2pc.exe` `0x004763c0` BFaW `0x10xxxx`).
+    assert_eq!(FOG_ROOM_PACKED_MAP_IDS.len(), 19);
+    for fog_rm in [
+        "ob01", "ap07", "ap72", "rr41", "rr71", "ru53", "ru73", "ma13", "ma85",
+    ] {
+        assert!(is_fog_room_stage_code(fog_rm), "{fog_rm} must be FOG_ROOM");
+        assert!(
+            should_enable_outdoor_fog_layers(fog_rm, true),
+            "{fog_rm} must allow fog layers even at night"
+        );
+    }
+
+    // Indoor non-FOG_ROOM rooms across the entire game must NEVER enable 2D/3D outdoor fog.
+    for indoor in [
+        "er01", "ap01", "ap22", "ap28", "ap30", "ap50", "hp01", "hp50", "ps01", "ps70", "ps185",
+        "ps189", "ps193", "rr01", "rr91", "ru01", "bw01", "th01", "ma01", "ma02",
+    ] {
+        assert!(!is_bg_out_stage_code(indoor), "{indoor} is not BgIsOut");
+        assert!(
+            !should_enable_outdoor_fog_layers(indoor, false)
+                && !should_enable_outdoor_fog_layers(indoor, true),
+            "{indoor} must disable 2D/3D outdoor fog layers"
+        );
+    }
+}
+
+#[test]
+fn sh2_238_evaluate_stage_fog_gives_pitch_black_indoor_darkness_game_wide() {
+    for indoor in [
+        "ap22", "ap50", "ap01", "hp01", "ps01", "rr01", "bw01", "th01", "ma01",
+    ] {
+        let ctx = RoomFogContext {
+            room_id: room_id_from_stage_code(indoor),
+            ..Default::default()
+        };
+        let eval = evaluate_stage_fog_with_fixes(indoor, &ctx, true);
+        assert!(
+            !eval.outdoor_layers_enabled,
+            "{indoor} must disable outdoor_layers_enabled"
+        );
+        assert_eq!(
+            eval.particle_count, 0,
+            "{indoor} must have 0 outdoor particles"
+        );
+        assert_eq!(
+            eval.fog_color,
+            [0.0, 0.0, 0.0, 1.0],
+            "{indoor} must use pitch-black nighttime fog color"
+        );
+    }
+}
+
+#[test]
+fn sh2_238_nighttime_town_disables_outdoor_fog_and_uses_black_darkness() {
+    for town_room in ["cb54", "cc01"] {
+        let day_eval = evaluate_stage_fog_with_fixes(
+            town_room,
+            &RoomFogContext {
+                room_id: room_id_from_stage_code(town_room),
+                is_night_time_of_day: false,
+                ..Default::default()
+            },
+            true,
+        );
+        assert!(day_eval.outdoor_layers_enabled);
+        assert!(day_eval.particle_count > 0);
+        assert!(day_eval.fog_color[0] > 0.2);
+
+        let night_eval = evaluate_stage_fog_with_fixes(
+            town_room,
+            &RoomFogContext {
+                room_id: room_id_from_stage_code(town_room),
+                is_night_time_of_day: true,
+                ..Default::default()
+            },
+            true,
+        );
+        assert!(
+            !night_eval.outdoor_layers_enabled,
+            "Nighttime {town_room} (flag 251) must disable outdoor fog layers per Spack_All_Draw"
+        );
+        assert_eq!(night_eval.particle_count, 0);
+        assert_eq!(night_eval.fog_color, [0.0, 0.0, 0.0, 1.0]);
+    }
+}

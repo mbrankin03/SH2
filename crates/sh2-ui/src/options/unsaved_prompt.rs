@@ -242,7 +242,9 @@ pub fn draw_unsaved_changes_prompt(
         )
     };
 
-    // Chamfered octagon modal box styled after `look_board` (`0x002171a0`).
+    // Chamfered octagon modal box + outer border matching `look_board` (`0x002171a0`):
+    // - `fill_color`: `[0x20, 0x20, 0x20, 0xd8]` (`0x20808080` dark charcoal)
+    // - `border_color`: `[0x60, 0x60, 0xd0, 0x30]` (`0x30d06060` subtle octagon outline)
     let modal_pts = [
         to_centered(-158.0, -96.0),
         to_centered(158.0, -96.0),
@@ -253,9 +255,20 @@ pub fn draw_unsaved_changes_prompt(
         to_centered(-174.0, 96.0),
         to_centered(-174.0, -80.0),
     ];
-    let fill = [0x1a, 0x1a, 0x22, 0xeb];
-    let border = [0x78, 0x78, 0xd8, 0x90];
+    let outer_pts = [
+        to_centered(-160.0, -101.0),
+        to_centered(160.0, -101.0),
+        to_centered(179.0, -82.0),
+        to_centered(179.0, 98.0),
+        to_centered(160.0, 117.0),
+        to_centered(-160.0, 117.0),
+        to_centered(-179.0, 98.0),
+        to_centered(-179.0, -82.0),
+    ];
+    let fill = [0x20, 0x20, 0x20, 0xd8];
+    let border = [0x60, 0x60, 0xd0, 0x30];
     draw_polygon(rast, &modal_pts, Some(fill), Some(border));
+    draw_polygon(rast, &outer_pts, None, Some(border));
 
     let cx = (x_off + 256.0 * sx).round() as usize;
     let title_y = (140.0 * sy).round() as usize;
@@ -292,12 +305,13 @@ pub fn draw_unsaved_changes_prompt(
         let row_y_v = MODAL_BTN_BASE_Y + (idx as f32) * MODAL_BTN_STEP_Y;
         let box_y = ((row_y_v - 4.0) * sy).round().max(0.0) as usize;
         if is_sel {
-            rast.fill_rect(btn_left, box_y, btn_w, btn_h, [0x46, 0x46, 0x78, 0xc8]);
+            // Neutral dark charcoal highlight matching `look_board` (`0x002171a0`) palette.
+            rast.fill_rect(btn_left, box_y, btn_w, btn_h, [0x34, 0x34, 0x34, 0xd8]);
         } else {
-            rast.fill_rect(btn_left, box_y, btn_w, btn_h, [0x24, 0x24, 0x30, 0x80]);
+            rast.fill_rect(btn_left, box_y, btn_w, btn_h, [0x18, 0x18, 0x18, 0x90]);
         }
         let color = if is_sel {
-            Sh2TextColor::White
+            Sh2TextColor::GoldSelected
         } else {
             Sh2TextColor::SilverUnselected
         };

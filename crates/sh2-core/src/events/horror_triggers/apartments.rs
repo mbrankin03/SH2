@@ -331,15 +331,18 @@ impl StageEventDispatcher {
     ) {
         match ctx.room_id {
             0x10 => {
+                // `sh2pc.exe` `0x00596490` / `ACT1_APART_STAIR_EVENT_LIST[21..23]`:
+                // Wood Side 1F Lobby (`ap22`) corkboard Apartment Map (`model_id 0x19`) hidden when `flag(25)` is set.
                 out.model_states.push(ModelStateCommand {
                     model_id: 0x19,
-                    state: if flags.get(57) { -1 } else { 0 },
+                    state: if flags.get(25) { -1 } else { 0 },
                 });
             }
             0x20 => {
+                // `sh2pc.exe` `0x00596490`: Blue Creek Apartment Map (`model_id 0x6e`) hidden when `flag(26)` is set.
                 out.model_states.push(ModelStateCommand {
                     model_id: 0x6e,
-                    state: if flags.get(58) { -1 } else { 0 },
+                    state: if flags.get(26) { -1 } else { 0 },
                 });
             }
             0x21 => {

@@ -7,6 +7,43 @@ use sh2_core::effects::{BloodQuadKind, BloodQuadRenderItem};
 /// Maximum simultaneous blood quads (billboards + floor decals) in the reusable GPU buffer.
 pub const MAX_GPU_BLOOD_QUADS: usize = 512;
 
+/// Evaluates the exact `SLUS_202.28` `sh2gfw_Set_DepthFog` (`0x00175df0`) / `sh2pc.exe`
+/// `FUN_00458b80` (`0x00458b80`) visibility multiplier (`1.0 - fog_raw * density`) applied by
+/// `Effect2/hh_class_blood_*.c` `Object_Draw` (`0x00253eb0`, `0x00254ea0`, `0x00255c20`).
+///
+/// Mirrors `BloodEffectPipeline::WGSL_SHADER` for deterministic CPU unit testing (`SH2-243`).
+#[must_use]
+pub fn blood_depth_fog_visibility(
+    z_mm: f32,
+    fog_near_mm: f32,
+    fog_far_mm: f32,
+    fog_min: f32,
+    fog_max: f32,
+    density: f32,
+    curve_type: u32,
+) -> f32 {
+    if density <= 0.0001 || z_mm <= 0.001 {
+        return 1.0;
+    }
+    let fmin = fog_min.min(fog_max);
+    let fmax = fog_min.max(fog_max);
+    let span = (fog_far_mm - fog_near_mm).max(1e-4);
+    let fog_raw = if curve_type == 0 && fog_near_mm > 1e-4 && fog_far_mm > fog_near_mm + 1e-4 {
+        let persp_fa = (fog_far_mm * fog_near_mm * (fmin - fmax)) / span;
+        let persp_fb = (fog_far_mm * fmax - fog_near_mm * fmin) / span;
+        (persp_fa / z_mm.max(1e-4) + persp_fb).clamp(0.0, 1.0)
+    } else {
+        let linear_t = ((z_mm - fog_near_mm) / span).clamp(0.0, 1.0);
+        let curved = match curve_type {
+            1 => fmin + (fmax - fmin) * (1.0 - (-3.0 * linear_t).exp()),
+            2 => fmin + (fmax - fmin) * (1.0 - (-4.0 * linear_t * linear_t).exp()),
+            _ => fmin + (fmax - fmin) * linear_t,
+        };
+        curved.clamp(0.0, 1.0)
+    };
+    1.0 - fog_raw * density.clamp(0.0, 1.0)
+}
+
 /// Maps a normalized blood quad corner `corner = [cx, cy]` in `[-1.0, 1.0]`
 /// (`cx = ±1` -> local `±X`; `cy = +1` -> local `+Z` toes / billboard top, `cy = -1` -> `-Z` heel)
 /// to atlas coordinates `[u, v]` inside `uv_rect = [u_min, v_min, u_max, v_max]`.
@@ -173,22 +210,32 @@ fn vs_main(@builtin(vertex_index) vid: u32, inst: InstanceInput) -> VertexOutput
     out.uv = vec2<f32>(u, v);
 
     // PS2 `Object_Draw` (`hh_class_blood_00.c` `0x00253eb0`, `02.c` `0x00254ea0`, `footmark_00.c` `0x00255c20`):
-    // scales RGBA by `clamp(FogParameter_A + (1/z) * FogParameter_B, 0, 255) / 255.0`.
+    // scales RGBA by `clamp(FogParameter_A + (1/z) * FogParameter_B, 0, 255) / 255.0` using the
+    // exact `sh2gfw_Set_DepthFog` (`0x00175df0`) / `sh2pc.exe` `FUN_00458b80` (`0x00458b80`) curve
+    // clamped to `[0.0, 1.0]` (`SH2-194`, `SH2-243`), drawn post-`FogComputePipeline` onto
+    // `fog_color_view` so blood is never double-fogged and renders above `BatchGroup::Decal`.
     var fog_vis = 1.0;
     let z = out.clip_position.w;
     if (fog.density > 0.0001 && z > 0.001) {
-        let persp_fa = fog.depth_fog_params.x;
-        let persp_fb = fog.depth_fog_params.y;
-        let fog_min = fog.depth_fog_params.z;
-        let fog_max = fog.depth_fog_params.w;
+        let fog_min = min(fog.depth_fog_params.z, fog.depth_fog_params.w);
+        let fog_max = max(fog.depth_fog_params.z, fog.depth_fog_params.w);
+        let span = max(1e-4, fog.fog_far - fog.fog_near);
         var fog_raw = 0.0;
-        if (abs(persp_fa) > 0.0001) {
-            fog_raw = clamp(persp_fa / z + persp_fb, fog_min, fog_max);
+        if (fog.curve_type == 0u && fog.fog_near > 1e-4 && fog.fog_far > fog.fog_near + 1e-4) {
+            let persp_fa = (fog.fog_far * fog.fog_near * (fog_min - fog_max)) / span;
+            let persp_fb = (fog.fog_far * fog_max - fog.fog_near * fog_min) / span;
+            fog_raw = clamp(persp_fa / max(z, 1e-4) + persp_fb, 0.0, 1.0);
         } else {
-            let span = max(fog.fog_far - fog.fog_near, 1.0);
-            fog_raw = clamp((z - fog.fog_near) / span, 0.0, 1.0);
+            let linear_t = clamp((z - fog.fog_near) / span, 0.0, 1.0);
+            if (fog.curve_type == 1u) {
+                fog_raw = clamp(mix(fog_min, fog_max, 1.0 - exp(-3.0 * linear_t)), 0.0, 1.0);
+            } else if (fog.curve_type == 2u) {
+                fog_raw = clamp(mix(fog_min, fog_max, 1.0 - exp(-4.0 * linear_t * linear_t)), 0.0, 1.0);
+            } else {
+                fog_raw = clamp(mix(fog_min, fog_max, linear_t), 0.0, 1.0);
+            }
         }
-        fog_vis = 1.0 - clamp(fog_raw, 0.0, 1.0) * clamp(fog.density, 0.0, 1.0);
+        fog_vis = 1.0 - fog_raw * clamp(fog.density, 0.0, 1.0);
     }
     out.color_alpha = inst.color_alpha * fog_vis;
     return out;
@@ -386,5 +433,34 @@ mod tests {
                 assert_eq!(blood_quad_corner_uv([1.0, -1.0], uv_rect), [u_max, v_max]);
             }
         }
+    }
+
+    #[test]
+    fn blood_depth_fog_visibility_matches_sh2gfw_set_depth_fog_cb54_bounds() {
+        // `cb54` Vachss Rd tunnel: `fog_near = 3000 mm`, `fog_far = 5500 mm`, `curve_type = 0`
+        // (PS2 hyperbolic `sh2gfw_Set_DepthFog` `0x00175df0`).
+        let near_vis = blood_depth_fog_visibility(2500.0, 3000.0, 5500.0, 0.0, 1.0, 1.0, 0);
+        assert!(
+            (near_vis - 1.0).abs() < 1e-5,
+            "closer than fog_near must have full visibility (got {near_vis})"
+        );
+        let mid_vis = blood_depth_fog_visibility(4000.0, 3000.0, 5500.0, 0.0, 1.0, 1.0, 0);
+        assert!(
+            mid_vis > 0.35 && mid_vis < 0.55,
+            "mid-band hyperbolic visibility should decay smoothly (got {mid_vis})"
+        );
+        let far_vis = blood_depth_fog_visibility(5500.0, 3000.0, 5500.0, 0.0, 1.0, 1.0, 0);
+        assert!(
+            far_vis.abs() < 1e-5,
+            "at fog_far visibility must reach 0.0 (got {far_vis})"
+        );
+        // Reversed (fog_min > fog_max) arguments must remain safely ordered & clamped to [0, 1].
+        let rev_mid = blood_depth_fog_visibility(4000.0, 3000.0, 5500.0, 1.0, 0.0, 1.0, 0);
+        assert!((rev_mid - mid_vis).abs() < 1e-5);
+        // Disabled fog (`density == 0`) always returns 1.0.
+        assert_eq!(
+            blood_depth_fog_visibility(10_000.0, 3000.0, 5500.0, 0.0, 1.0, 0.0, 0),
+            1.0
+        );
     }
 }

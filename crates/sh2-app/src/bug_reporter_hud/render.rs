@@ -64,6 +64,14 @@ impl BugReporterToastSurface {
     }
 }
 
+/// GPU texture format for the CPU-rasterized Bug Reporter modal & toast overlays (`SH2-243`).
+///
+/// Must remain non-sRGB `Rgba8Unorm` storing display-space sRGB pixels because both overlays
+/// present through [`sh2_renderer::SurfaceBlitter::render_ldr_with_bind_group_in_viewport`]
+/// (`fs_main_srgb_input` on sRGB swapchains). Using `Rgba8UnormSrgb` here would trigger a
+/// double sRGB->linear decode (`x^2.2` twice), darkening the modal UI and captured thumbnail.
+pub(crate) const OVERLAY_TEXTURE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+
 fn create_overlay_texture(
     state: &AppState,
     width: u32,
@@ -83,7 +91,7 @@ fn create_overlay_texture(
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8UnormSrgb,
+            format: OVERLAY_TEXTURE_FORMAT,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
@@ -209,5 +217,23 @@ pub(crate) fn render_bug_reporter_if_active(
         }
     } else if state.bug_reporter_hud.toast_surface.is_some() {
         state.bug_reporter_hud.toast_surface = None;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::OVERLAY_TEXTURE_FORMAT;
+
+    /// Regression test (`SH2-243`, playtest `N07`): `render_bug_reporter_if_active` presents
+    /// both modal and toast textures via `SurfaceBlitter::render_ldr_with_bind_group_in_viewport`,
+    /// which runs `fs_main_srgb_input` on sRGB swapchains. The source overlay texture must
+    /// therefore be non-sRGB `Rgba8Unorm` so hardware sampling does not double-decode sRGB.
+    #[test]
+    fn overlay_texture_format_matches_ldr_blitter_unorm_contract() {
+        assert_eq!(OVERLAY_TEXTURE_FORMAT, wgpu::TextureFormat::Rgba8Unorm);
+        assert!(
+            !OVERLAY_TEXTURE_FORMAT.is_srgb(),
+            "overlay texture must not use an sRGB format when blitted through render_ldr_with_bind_group_in_viewport"
+        );
     }
 }

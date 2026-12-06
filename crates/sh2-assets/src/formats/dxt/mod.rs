@@ -29,7 +29,8 @@ mod precompressed;
 
 pub use encode::{encode_dds_rgba, encode_dxt_rgba};
 pub use precompressed::{
-    is_opaque_bc1_blocks, parse_dds_precompressed, DdsBcFormat, PrecompressedDds,
+    force_opaque_bc3_blocks, is_opaque_bc1_blocks, parse_dds_precompressed, DdsBcFormat,
+    PrecompressedDds,
 };
 
 /// Decodes raw DXT compressed pixel blocks into 32-bit RGBA8 pixels.

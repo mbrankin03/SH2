@@ -423,3 +423,5 @@ pub(super) fn load_exclude_map_tids_from_dir(
 
 #[cfg(test)]
 mod exclude_tid_tests;
+#[cfg(test)]
+mod opaque_alpha_tests;

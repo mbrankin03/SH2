@@ -44,6 +44,7 @@ impl TextureLoader {
                                     &data_shared,
                                     Some(&needed_tids),
                                     &mut map,
+                                    false,
                                 );
                             }
                         }
@@ -105,14 +106,16 @@ impl TextureLoader {
             crate::formats::map::parse_map(&primary_bytes, map_name)?
         };
 
-        // If both sh2e and vanilla data maps exist, ensure any missing or higher-res textures are merged
+        // If both sh2e and vanilla data maps exist, ensure any missing or higher-res textures are
+        // merged, and sanitize any `sh2e/` override that introduced stray transparent texels onto
+        // a strictly opaque vanilla `data/` texture (`SH2-243`, e.g. `ap22.map` `tid=1998`/`1999`).
         if let (Some(_), Some(ref van_path)) = (&sh2e_map_path, &data_map_path) {
             let filter = if map.materials.is_empty() {
                 None
             } else {
                 Some(Self::referenced_material_tids(&map))
             };
-            self.merge_map_textures_from_path(van_path, filter.as_ref(), &mut map);
+            self.merge_map_textures_from_path(van_path, filter.as_ref(), &mut map, true);
         }
 
         // Merge shared area texture bank `<area>.map` in the same directory (e.g. `bg/ob/ob.map` for `bg/ob/ob01.map`)
@@ -180,16 +183,22 @@ impl TextureLoader {
         path: &Path,
         filter_tids: Option<&std::collections::HashSet<u32>>,
         target_map: &mut crate::formats::map::MapFile,
+        sanitize_opaque_overrides: bool,
     ) {
         if let Ok(bytes) = fs::read(path) {
             if let Ok(donor_textures) =
                 crate::formats::map::parse_map_textures_only(&bytes, filter_tids)
             {
                 for (tid, donor_tex) in donor_textures {
-                    match target_map.textures.get(&tid) {
+                    match target_map.textures.get_mut(&tid) {
                         Some(existing)
                             if existing.width.saturating_mul(existing.height)
-                                >= donor_tex.width.saturating_mul(donor_tex.height) => {}
+                                >= donor_tex.width.saturating_mul(donor_tex.height) =>
+                        {
+                            if sanitize_opaque_overrides && donor_tex.is_fully_opaque() {
+                                existing.force_opaque_alpha();
+                            }
+                        }
                         _ => {
                             target_map.textures.insert(tid, donor_tex);
                         }
@@ -224,11 +233,17 @@ impl TextureLoader {
             return;
         }
 
-        if let Some(sh2e_shared) = self.resolve_in_sh2e(&shared_rel) {
-            self.merge_map_textures_from_path(&sh2e_shared, Some(&needed_tids), target_map);
+        let has_sh2e_shared = self.resolve_in_sh2e(&shared_rel);
+        if let Some(ref sh2e_shared) = has_sh2e_shared {
+            self.merge_map_textures_from_path(sh2e_shared, Some(&needed_tids), target_map, false);
         }
         if let Some(data_shared) = self.resolve_in_data(&shared_rel) {
-            self.merge_map_textures_from_path(&data_shared, Some(&needed_tids), target_map);
+            self.merge_map_textures_from_path(
+                &data_shared,
+                Some(&needed_tids),
+                target_map,
+                has_sh2e_shared.is_some(),
+            );
         }
     }
 

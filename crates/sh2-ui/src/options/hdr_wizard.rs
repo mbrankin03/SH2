@@ -553,24 +553,14 @@ pub fn draw_hdr_calibration_wizard(
         } else {
             (col1_end + 8, center_w.saturating_sub(16))
         };
-        if selected {
-            rast.fill_rect(
-                bx,
-                ry.saturating_sub(2),
-                bw,
-                row_h.saturating_sub(2),
-                [0x6e, 0x1e, 0x1c, 0xc8],
-            );
-            rast.fill_rect(bx, ry.saturating_sub(2), bw, 1, [0xc8, 0xb0, 0x70, 0xd0]);
-        } else if is_action_btn {
-            rast.fill_rect(
-                bx,
-                ry.saturating_sub(2),
-                bw,
-                row_h.saturating_sub(2),
-                [0x18, 0x1a, 0x20, 0xc8],
-            );
-            rast.fill_rect(bx, ry.saturating_sub(2), bw, 1, [0x4c, 0x52, 0x5c, 0xd0]);
+        if selected || is_action_btn {
+            let (bg, border) = if selected {
+                ([0x6e, 0x1e, 0x1c, 0xc8], [0xc8, 0xb0, 0x70, 0xd0])
+            } else {
+                ([0x18, 0x1a, 0x20, 0xc8], [0x4c, 0x52, 0x5c, 0xd0])
+            };
+            rast.fill_rect(bx, ry.saturating_sub(2), bw, row_h.saturating_sub(2), bg);
+            rast.fill_rect(bx, ry.saturating_sub(2), bw, 1, border);
         }
         let text_col = if selected {
             Sh2TextColor::GoldSelected

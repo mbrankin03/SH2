@@ -25,8 +25,9 @@ pub(crate) fn redraw_frame(state: &mut AppState) {
     #[cfg(feature = "dev-tools")]
     state.frame_phase_telemetry.begin_frame(now);
 
-    // 1. Check and apply committed options configuration, and poll non-blocking background loaders (`SH2-219`)
+    // 1. Check and apply committed options configuration, sync live font renderer, and poll loaders (`SH2-219`, `SH2-124`)
     apply_pending_engine_config(state);
+    state.sync_ui_font_renderer();
     state.poll_async_loaders();
 
     #[cfg(feature = "dev-tools")]

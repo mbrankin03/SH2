@@ -199,7 +199,10 @@ pub(super) fn init_ui_overlay_resources(
     tex_loader: &TextureLoader,
     startup_config: &sh2_core::config::AppConfig,
     resolver: &sh2_assets::AssetPathResolver,
+    swapchain_size: (u32, u32),
 ) -> UiOverlayResources {
+    sh2_ui::AtlasFont::shared(Some(&resolver.game_root))
+        .set_renderer(startup_config.video.font_renderer);
     let startup_prefer_sh2ee =
         startup_config.video.texture_quality != sh2_core::config::WorldTextureQuality::OriginalPs2;
     let startup_apply_4k = startup_config.video.texture_quality.uses_4k_albedo();
@@ -328,9 +331,9 @@ pub(super) fn init_ui_overlay_resources(
             )
         });
 
-    // Dynamic UI overlay texture and text rasterizer for Authentic Menus & HUD
-    let text_w = 1280u32;
-    let text_h = 720u32;
+    // Dynamic native-resolution UI overlay textures and software text rasterizers (`SH2-124`).
+    let ((text_w, text_h), (inv_w, inv_h)) =
+        crate::state::compute_ui_overlay_sizes(swapchain_size.0, swapchain_size.1);
     let menu_rasterizer = TextRasterizer::new(text_w as usize, text_h as usize);
 
     let menu_text_texture = device.create_texture(&wgpu::TextureDescriptor {
@@ -355,12 +358,10 @@ pub(super) fn init_ui_overlay_resources(
         &menu_uniform_buffer,
     );
 
-    // Dedicated exact 4:3 (`1920x1440`) software rasterizer & texture for authentic PS2 UI screens
+    // Dedicated exact 4:3 native-height software rasterizer & texture for authentic PS2 UI screens
     // (Title, Difficulty, Pause, Options, Loading, Inventory) so `AtlasFont` glyphs and `.tex`
     // sprites stay 4K-sharp with 1:1 square pixels and zero horizontal squish when blitted into
     // `ps2_ui_canvas_rect` on any monitor aspect ratio (16:9, 16:10, 21:9, 32:9, 4K, resized).
-    let inv_w = 1920u32;
-    let inv_h = 1440u32;
     let inventory_rasterizer = TextRasterizer::new(inv_w as usize, inv_h as usize);
     let inventory_texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("Inventory 4:3 Overlay Texture"),

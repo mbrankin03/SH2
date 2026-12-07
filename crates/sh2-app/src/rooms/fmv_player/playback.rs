@@ -210,6 +210,28 @@ pub(crate) fn tick_and_render_fmv_frame(
 }
 
 /// Draws synchronized FMV subtitles onto `state.menu_rasterizer` when `subtitles_enabled` is true.
+/// Returns the active FMV subtitle line (if subtitles are enabled and a line is active at the
+/// current frame), used for `SH2-177` / `SH2-124` 4K overlay dirty-checking.
+pub(crate) fn active_fmv_subtitle_text(state: &AppState) -> Option<String> {
+    #[cfg(feature = "dev-tools")]
+    let subtitles_enabled = state.fmv_viewer.subtitles_enabled;
+    #[cfg(not(feature = "dev-tools"))]
+    let subtitles_enabled = state.fmv_playback.subtitles_enabled;
+
+    if !subtitles_enabled {
+        return None;
+    }
+    let session = state.fmv_session.as_ref()?;
+    let cur_frame = session.stream.current_frame_index.saturating_sub(1);
+    let movie_path = session.stream.path.as_deref();
+    sh2_assets::formats::bink::active_subtitle_text(
+        session.meta.id,
+        &session.header,
+        cur_frame,
+        movie_path,
+    )
+}
+
 pub(crate) fn render_fmv_subtitles(state: &mut AppState) {
     #[cfg(feature = "dev-tools")]
     let subtitles_enabled = state.fmv_viewer.subtitles_enabled;

@@ -5,10 +5,13 @@ use crate::atlas_font::{AtlasFont, Sh2TextColor};
 use crate::fingerprint::UiFingerprintHasher;
 use crate::font::TextRasterizer;
 
-/// Retail PC `sh2pc.exe` Pause Menu 512×480 virtual coordinates (`FUN_00407300` `0x00407300`
-/// and `FUN_00407610` `0x00407610`).
+/// Retail PC `sh2pc.exe` Pause Menu `512×448` visible viewport coordinates (mapped from
+/// `512×480` GS space by subtracting the `16` px top overscan margin, matching `FUN_00407300`
+/// `0x00407300` and `FUN_00407610` `0x00407610`).
 pub const PAUSE_VIRTUAL_W: f32 = 512.0;
-pub const PAUSE_VIRTUAL_H: f32 = 480.0;
+pub const PAUSE_VIRTUAL_H: f32 = 448.0;
+/// Top GS overscan offset in `512×480` -> `512×448` projection (`(480 - 448) / 2 = 16`).
+pub const PAUSE_GS_Y_OVERSCAN: f32 = 16.0;
 /// `"PAUSED"` header position `(0x100, 0xa4)` in `FUN_00407300` (`0x00407300`).
 pub const PAUSE_HEADER_XY: (f32, f32) = (256.0, 164.0);
 /// First pause item Y (`0xe6` = `230`) and row pitch (`0x1e` = `30`) in `FUN_00407300` (`0x00407300`).
@@ -84,7 +87,7 @@ pub fn draw_pause_screen_with_scrim(
     let to_px = |vx: f32, vy: f32| -> (usize, usize) {
         (
             (x_offset + vx * scale_x).round().max(0.0) as usize,
-            (vy * scale_y).round().max(0.0) as usize,
+            ((vy - PAUSE_GS_Y_OVERSCAN) * scale_y).round().max(0.0) as usize,
         )
     };
 
@@ -93,16 +96,17 @@ pub fn draw_pause_screen_with_scrim(
         rasterizer.fill_rect(0, 0, w, h, [0, 0, 0, 96]);
     }
 
-    // `FUN_00407300` (`0x00407300`) uses `FontSize[0]` (`20x30` in `512x480`, `x_scale = scale_x / scale_y`).
-    let font_px = (30.0 * scale_y).round().max(14.0) as usize;
-    let sub_size = (20.0 * scale_y).round().max(10.0) as usize;
+    // `FUN_00407300` (`0x00407300`) uses `FontSize[0]` (`20x30` body inside `32`-virtual-px cell,
+    // `PS2_FONT_ATLAS_CELL_HEIGHT_VIRTUAL = 32.0`, `x_scale = scale_x / scale_y`).
+    let font_px = (32.0 * scale_y).round().max(14.0) as usize;
+    let sub_size = (22.0 * scale_y).round().max(10.0) as usize;
     let x_scale = scale_x / scale_y;
     let pop_dx = (2.0 * scale_x).round().max(1.0) as usize;
     let pop_dy = (2.0 * scale_y).round().max(1.0) as usize;
 
     match pause_menu.sub_phase {
         PauseSubPhase::Main => {
-            // `"PAUSED"` at `(0x100, 0xa4)` (`256, 164`) — `FUN_00407300` `0x00407300:4750-4752`
+            // `"PAUSED"` at `(0x100, 0xa4)` (`256, 164`) — `FUN_00407300` `0x00407300:1134-1136`
             font.draw_line_centered_aspect(
                 rasterizer,
                 "PAUSED",
@@ -113,10 +117,10 @@ pub fn draw_pause_screen_with_scrim(
                 true,
             );
 
-            // Exact `sh2pc.exe` `FUN_00407300` (`0x00407300:4753, 4758`) `fontSetColorDirect` PS2 `0..0x80`
-            // colors converted to 8-bit `0..255`:
-            // - enabled: `(0x7f, 0x7f, 0x7f, 0x60)` -> `[254, 254, 254, 192]`
-            // - disabled Save: `(0x55, 0x55, 0x55, 0x60)` -> `[170, 170, 170, 192]`
+            // Exact `sh2pc.exe` `FUN_00407300` (`0x00407300:1134, 1137, 1142, 1157`):
+            // `FUN_0047e900` takes PS2 `0..0x80` RGBA (with `0xff` clamping to full `0x80` = 255):
+            // - enabled unselected: `(0x7f, 0x7f, 0x7f, 0x60)` -> `[254, 254, 254, 192]`
+            // - disabled Save:      `(0x55, 0x55, 0x55, 0x60)` -> `[170, 170, 170, 192]`
             let unselected_color = Sh2TextColor::Custom {
                 top: [254, 254, 254, 192],
                 bottom: [254, 254, 254, 192],
@@ -150,7 +154,9 @@ pub fn draw_pause_screen_with_scrim(
                     true,
                 );
 
-                // Selected double-draw pop pass at `(-2, -2)` (`0xfe, vy - 2`, `alpha = 0xff`)
+                // Selected double-draw pop pass at `(-2, -2)` (`0xfe, vy - 2`, `alpha = 0xff`).
+                // `FUN_00407300` does NOT call `fontShadowOff()`, so this pass draws its own
+                // opaque black drop shadow separating the bright white foreground from the base pass.
                 if is_selected && !is_disabled {
                     font.draw_line_centered_aspect(
                         rasterizer,
@@ -159,7 +165,7 @@ pub fn draw_pause_screen_with_scrim(
                         font_px,
                         x_scale,
                         Sh2TextColor::White,
-                        false,
+                        true,
                     );
                 }
             }

@@ -227,6 +227,7 @@ impl ApplicationHandler for SilentHillApp {
                         .surface
                         .configure(&state.render_ctx.device, &state.surface_config);
                     state.render_ctx.resize(new_size.width, new_size.height);
+                    state.resize_ui_overlays(new_size.width, new_size.height);
                     let blit_view = if state.render_ctx.is_hdr_output_enabled() {
                         &state.render_ctx.hdr_output_resources.output_view
                     } else {

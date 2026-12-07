@@ -1,7 +1,7 @@
 use super::cache::{CachedGlyphMask, GlyphCacheKey};
 use super::{
     AtlasFont, Glyph, Sh2TextColor, CELL_H, CELL_W, PS2_FONT_ATLAS_CELL_HEIGHT_VIRTUAL,
-    SPACE_ADVANCE,
+    RETAIL_FONT1_WIDTHS, SPACE_ADVANCE,
 };
 use crate::font::TextRasterizer;
 use std::sync::Arc;
@@ -61,17 +61,27 @@ impl AtlasFont {
     /// Looks up or computes and caches the resampled coverage mask for `(glyph_id, px_height, x_scale)`.
     fn cached_mask(&self, glyph_id: usize, px_height: usize, x_scale: f32) -> Arc<CachedGlyphMask> {
         let clamped_scale = x_scale.max(0.25);
-        let key = GlyphCacheKey::new(glyph_id, px_height, clamped_scale);
+        let use_vector = self.renderer().is_vector();
+        let key = GlyphCacheKey::new(glyph_id, px_height, clamped_scale, use_vector);
         if let Ok(mut cache) = self.mask_cache.lock() {
             if let Some(hit) = cache.get(key) {
                 return hit;
             }
         }
-        let mask = Arc::new(Self::rasterize_glyph_mask(
-            &self.glyphs[glyph_id],
-            px_height,
-            clamped_scale,
-        ));
+        let mask_val = if use_vector {
+            super::vector::rasterize_palatino_glyph_mask(
+                glyph_id,
+                px_height,
+                clamped_scale,
+                self.vertical_metrics,
+            )
+            .unwrap_or_else(|| {
+                Self::rasterize_glyph_mask(&self.glyphs[glyph_id], px_height, clamped_scale)
+            })
+        } else {
+            Self::rasterize_glyph_mask(&self.glyphs[glyph_id], px_height, clamped_scale)
+        };
+        let mask = Arc::new(mask_val);
         if let Ok(mut cache) = self.mask_cache.lock() {
             cache.insert(key, Arc::clone(&mask));
         }
@@ -270,6 +280,88 @@ impl AtlasFont {
         shadow: bool,
     ) {
         self.draw_line_styled_aspect(rast, text, pos, px_height, 1.0, style, shadow);
+    }
+
+    /// Draws a styled `FONT_SMALL` (`fontCrushOn()` `0x001b9f60`, `FontSize[1] = 16x24`) string
+    /// using the exact `SLUS_202.28` `RETAIL_FONT1_WIDTHS` (`0x002fbf58`) advance table
+    /// (`Font/font.c:668-676`: `space = 7` virtual px, `glyph = width + 3` virtual px).
+    ///
+    /// `px_height` is the destination pixel height of the `24`-virtual-px small font cell, and
+    /// `x_scale` is `c.sx / c.sy`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_line_small_aspect(
+        &self,
+        rast: &mut TextRasterizer,
+        text: &str,
+        pos: (usize, usize),
+        px_height: usize,
+        x_scale: f32,
+        style: Sh2TextColor,
+        shadow: bool,
+    ) {
+        let (top_color, bottom_color) = style.to_gradient();
+        let (x, y) = pos;
+        let px_height = px_height.max(4);
+        let x_scale = x_scale.max(0.25);
+        // `FontSize[1] = 16x24` inside `32 * (24/30) = 25.6`-virtual-px full atlas cell:
+        // 1 virtual `512x480` pixel = `px_height / 25.6` vertically, and `virtual_px_y * x_scale` horizontally.
+        let virtual_px_y = px_height as f32 / (PS2_FONT_ATLAS_CELL_HEIGHT_VIRTUAL * (24.0 / 30.0));
+        let virtual_px_x = virtual_px_y * x_scale;
+        let off_x = virtual_px_x.round().max(1.0) as usize;
+        let off_y = virtual_px_y.round().max(1.0) as usize;
+
+        let small_advance_px = |ch: char| -> f32 {
+            if ch == ' ' {
+                return 7.0 * virtual_px_x;
+            }
+            if let Some(id) = self.glyph_index(ch) {
+                let w = RETAIL_FONT1_WIDTHS[id];
+                if w > 0 {
+                    return (f32::from(w) + 3.0) * virtual_px_x;
+                }
+            }
+            7.0 * virtual_px_x
+        };
+
+        if shadow {
+            let shadow_alpha = top_color[3].max(bottom_color[3]);
+            let shadow_col = [0, 0, 0, shadow_alpha];
+            let mut cx = (x + off_x) as f32;
+            let cy = y + off_y;
+            for ch in text.chars() {
+                if ch != ' ' {
+                    if let Some(id) = self.glyph_index(ch) {
+                        let mask = self.cached_mask(id, px_height, x_scale);
+                        Self::blit_cached_mask_solid(
+                            &mask,
+                            rast,
+                            cx.round() as usize,
+                            cy,
+                            shadow_col,
+                        );
+                    }
+                }
+                cx += small_advance_px(ch);
+            }
+        }
+
+        let mut cx = x as f32;
+        for ch in text.chars() {
+            if ch != ' ' {
+                if let Some(id) = self.glyph_index(ch) {
+                    let mask = self.cached_mask(id, px_height, x_scale);
+                    Self::blit_cached_mask_gradient(
+                        &mask,
+                        rast,
+                        cx.round() as usize,
+                        y,
+                        top_color,
+                        bottom_color,
+                    );
+                }
+            }
+            cx += small_advance_px(ch);
+        }
     }
 
     /// Draws a styled string with horizontal pixel aspect ratio `x_scale`.

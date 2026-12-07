@@ -28,6 +28,23 @@ impl TextRasterizer {
         self.pixels.fill(0);
     }
 
+    /// Resizes the software rasterizer buffer to `width x height` pixels and clears it to
+    /// transparent black when dimensions change (`SH2-124`).
+    ///
+    /// Returns `true` if the dimensions actually changed.
+    pub fn resize(&mut self, width: usize, height: usize) -> bool {
+        let width = width.max(1);
+        let height = height.max(1);
+        if self.width == width && self.height == height {
+            return false;
+        }
+        self.width = width;
+        self.height = height;
+        self.pixels.clear();
+        self.pixels.resize(width * height * 4, 0);
+        true
+    }
+
     /// Blends an RGBA pixel into the buffer using standard alpha compositing.
     pub fn blend_pixel(&mut self, x: usize, y: usize, color: [u8; 4]) {
         if x >= self.width || y >= self.height {

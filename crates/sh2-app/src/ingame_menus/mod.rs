@@ -16,16 +16,14 @@ mod save_load;
 mod tests;
 
 pub(crate) use actions::{apply_inventory_action, build_player_snapshot};
-pub(crate) use assets::{
-    ensure_gameover_tex_loaded, ensure_red_cross_tex_loaded, ensure_savebg_loaded,
-};
+pub(crate) use assets::{ensure_gameover_tex_loaded, ensure_red_cross_tex_loaded};
 use assets::{ensure_item_atlas_loaded, ensure_map_sheet_loaded, ensure_memo_assets_loaded};
 use input::key_to_nav;
 pub(crate) use input::{
     handle_key_input, handle_mouse_click, handle_mouse_move, handle_mouse_right_click,
     handle_mouse_wheel,
 };
-pub(crate) use render::render_overlay;
+pub(crate) use render::{render_overlay, render_save_load_overlay};
 pub(crate) use save_load::{build_save_load_screen, open_save_load};
 
 use crate::menu_events::emit_menu_sound;

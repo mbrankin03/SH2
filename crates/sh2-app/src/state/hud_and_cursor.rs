@@ -280,8 +280,8 @@ impl AppState {
         self.present_hud_overlay(encoder, surface_view, true);
     }
 
-    /// Uploads (when `upload == true`) and blits the dedicated 4:3 (`1920x1440`) PS2 UI rasterizer
-    /// buffer into `viewport` (`ps2_ui_canvas_rect`) (`SH2-177`).
+    /// Uploads (when `upload == true`) and blits the dedicated 4:3 native-height PS2 UI rasterizer
+    /// buffer into `viewport` (`ps2_ui_canvas_rect`) (`SH2-177`, `SH2-124`).
     pub fn present_inventory_overlay_in_viewport(
         &self,
         encoder: &mut wgpu::CommandEncoder,
@@ -491,7 +491,7 @@ impl AppState {
         }
     }
 
-    /// Uploads the dedicated 4:3 (`1920x1440`) PS2 UI rasterizer buffer and blits it into
+    /// Uploads the dedicated 4:3 native-height PS2 UI rasterizer buffer and blits it into
     /// `viewport` (`ps2_ui_canvas_rect`) with 1:1 square pixels and zero horizontal font squish.
     #[cfg(feature = "dev-tools")]
     pub fn finish_inventory_overlay_in_viewport(

@@ -170,11 +170,10 @@ pub(super) fn draw_command_column(
 
     for (idx, cmd) in cmds.iter().enumerate() {
         let ry = c.yi(y0_448 + (idx as f32) * LOOK_COMMAND_ROW_PITCH);
-        let is_sel = in_cmd && idx == screen.command_index;
-        let color = if is_sel {
+        // `SLUS_202.28` `font_print` (`0x001d4c00`): all active Command Window entries render
+        // bright white while the green `look_command` bar highlights the active selection.
+        let color = if in_cmd {
             Sh2TextColor::White
-        } else if in_cmd {
-            Sh2TextColor::SilverUnselected
         } else {
             Sh2TextColor::MutedFooter
         };

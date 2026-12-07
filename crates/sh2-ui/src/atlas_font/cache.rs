@@ -6,21 +6,28 @@ use std::sync::Arc;
 /// Bounded capacity for cached resampled glyph coverage masks (`SH2-177`).
 pub(super) const GLYPH_CACHE_CAPACITY: usize = 512;
 
-/// Cache key identifying a resampled glyph mask by `(glyph_id, px_height, x_scale.to_bits())`.
+/// Cache key identifying a resampled glyph mask by `(glyph_id, px_height, x_scale.to_bits(), vector_mode)`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) struct GlyphCacheKey {
     pub(super) glyph_id: usize,
     pub(super) px_height: usize,
     pub(super) x_scale_bits: u32,
+    pub(super) vector_mode: bool,
 }
 
 impl GlyphCacheKey {
     #[inline]
-    pub(super) fn new(glyph_id: usize, px_height: usize, clamped_x_scale: f32) -> Self {
+    pub(super) fn new(
+        glyph_id: usize,
+        px_height: usize,
+        clamped_x_scale: f32,
+        vector_mode: bool,
+    ) -> Self {
         Self {
             glyph_id,
             px_height,
             x_scale_bits: clamped_x_scale.to_bits(),
+            vector_mode,
         }
     }
 }
@@ -97,19 +104,19 @@ mod tests {
 
         // Fill to capacity
         for i in 0..GLYPH_CACHE_CAPACITY {
-            let key = GlyphCacheKey::new(i, 32, 1.0);
+            let key = GlyphCacheKey::new(i, 32, 1.0, false);
             cache.insert(key, dummy_mask(i as u16));
         }
         assert_eq!(cache.len(), GLYPH_CACHE_CAPACITY);
 
         // Touch key 0 so key 1 becomes the least-recently-used entry
-        let k0 = GlyphCacheKey::new(0, 32, 1.0);
-        let k1 = GlyphCacheKey::new(1, 32, 1.0);
+        let k0 = GlyphCacheKey::new(0, 32, 1.0, false);
+        let k1 = GlyphCacheKey::new(1, 32, 1.0, false);
         let hit0 = cache.get(k0).expect("key 0 must hit");
         assert_eq!(hit0.coverage[0], 0);
 
         // Insert a brand-new key; key 1 should be evicted while key 0 survives
-        let k_new = GlyphCacheKey::new(GLYPH_CACHE_CAPACITY, 32, 1.0);
+        let k_new = GlyphCacheKey::new(GLYPH_CACHE_CAPACITY, 32, 1.0, false);
         cache.insert(k_new, dummy_mask(999));
         assert_eq!(cache.len(), GLYPH_CACHE_CAPACITY);
         assert!(cache.get(k1).is_none(), "LRU key 1 should be evicted");

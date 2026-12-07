@@ -3,6 +3,9 @@
 mod assets_cache;
 mod hud_and_cursor;
 mod texture_and_audio;
+mod ui_overlay_resize;
+
+pub(crate) use ui_overlay_resize::compute_ui_overlay_sizes;
 
 use std::collections::HashMap;
 use std::sync::Arc;

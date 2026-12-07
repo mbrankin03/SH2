@@ -191,14 +191,13 @@ pub fn draw_credits_chooser_menu(
         true,
     );
 
-    let row_font_h = (22.0 * scale_y).round().max(13.0) as usize;
-    let label_right_x = (x_offset + 246.0 * scale_x).round() as usize;
-    let val_left_x = (x_offset + 270.0 * scale_x).round() as usize;
+    // Exact `option_font` (`0x0021a320`): 10 rows at `y = 100 + idx * 27` (`100..=343`).
+    let row_font_h = (20.0 * scale_y).round().max(12.0) as usize;
+    let label_right_x = (x_offset + 296.0 * scale_x).round() as usize;
+    let val_left_x = (x_offset + 318.0 * scale_x).round() as usize;
     let pop_dx = (2.0 * scale_x).round().max(1.0) as usize;
     let pop_dy = (2.0 * scale_y).round().max(1.0) as usize;
 
-    // Exact `option_font` (`0x0021a320`) unselected pass color (`alpha = 0x60` soft grey)
-    // with crisp full-alpha white pass at `(-2, -2)` on the active row.
     let unselected_color = Sh2TextColor::Custom {
         top: [0x90, 0x90, 0x90, 0x60],
         bottom: [0x90, 0x90, 0x90, 0x60],
@@ -210,31 +209,32 @@ pub fn draw_credits_chooser_menu(
 
     for (idx, opt) in CreditsMenuOption::ALL.iter().enumerate() {
         let is_selected = idx == selected_index;
-        let row_y = ((112.0 + idx as f32 * 38.0) * scale_y).round() as usize;
+        let row_y = ((100.0 + idx as f32 * 27.0) * scale_y).round() as usize;
 
-        let (short_label, status_badge, available) = match opt {
+        let (status_badge, available) = match opt {
             CreditsMenuOption::Sh2eeCredits => (
-                "SH2:EE Credits",
                 if sh2ee_credits_available {
-                    "1080p (.bik)"
+                    "1080p"
                 } else {
                     "LOCKED"
                 },
                 sh2ee_credits_available,
             ),
-            CreditsMenuOption::Upscaled4kCredits => (
-                "4K AI Credits",
+            CreditsMenuOption::TeamSilentCredits4k | CreditsMenuOption::LeaveEnding4k => (
                 if vsr_4k_credits_available {
-                    "4K (.mp4)"
+                    "4K AI"
                 } else {
                     "NOT INSTALLED"
                 },
                 vsr_4k_credits_available,
             ),
-            CreditsMenuOption::VanillaCredits => ("Team Silent Credits", "2001 PC (.bik)", true),
-            CreditsMenuOption::EndingPlusCredits => ("Ending + Credits", "end -> credits", true),
-            CreditsMenuOption::AttributionAbout => ("Credits & Attribution", "ABOUT", true),
-            CreditsMenuOption::Back => ("Back", "", true),
+            CreditsMenuOption::TeamSilentCreditsOriginal
+            | CreditsMenuOption::LeaveEndingOriginal => ("Original", true),
+            CreditsMenuOption::MariaEnding
+            | CreditsMenuOption::InWaterEnding
+            | CreditsMenuOption::RebirthEnding
+            | CreditsMenuOption::DogEnding
+            | CreditsMenuOption::BornFromAWishEnding => ("Ending", true),
         };
 
         let base_color = if available {
@@ -243,101 +243,79 @@ pub fn draw_credits_chooser_menu(
             locked_color
         };
 
-        if status_badge.is_empty() {
-            font.draw_line_centered(
-                rast,
-                short_label,
-                (center_x, row_y),
-                row_font_h,
-                base_color,
-                false,
-            );
-            if is_selected {
-                font.draw_line_centered(
-                    rast,
-                    short_label,
-                    (
-                        center_x.saturating_sub(pop_dx),
-                        row_y.saturating_sub(pop_dy),
-                    ),
-                    row_font_h,
-                    Sh2TextColor::White,
-                    false,
-                );
-            }
-        } else {
-            let lw = font.text_width(short_label, row_font_h);
-            let lx = label_right_x.saturating_sub(lw);
+        let label = opt.label();
+        let lw = font.text_width(label, row_font_h);
+        let lx = label_right_x.saturating_sub(lw);
+        font.draw_line_styled(rast, label, (lx, row_y), row_font_h, base_color, false);
+        font.draw_line_styled(
+            rast,
+            status_badge,
+            (val_left_x, row_y),
+            row_font_h,
+            base_color,
+            false,
+        );
+        if is_selected {
+            let sel_color = if available {
+                Sh2TextColor::White
+            } else {
+                Sh2TextColor::MutedFooter
+            };
             font.draw_line_styled(
                 rast,
-                short_label,
-                (lx, row_y),
+                label,
+                (lx.saturating_sub(pop_dx), row_y.saturating_sub(pop_dy)),
                 row_font_h,
-                base_color,
+                sel_color,
                 false,
             );
             font.draw_line_styled(
                 rast,
                 status_badge,
-                (val_left_x, row_y),
+                (
+                    val_left_x.saturating_sub(pop_dx),
+                    row_y.saturating_sub(pop_dy),
+                ),
                 row_font_h,
-                base_color,
+                sel_color,
                 false,
             );
-            if is_selected {
-                let sel_color = if available {
-                    Sh2TextColor::White
-                } else {
-                    Sh2TextColor::MutedFooter
-                };
-                font.draw_line_styled(
-                    rast,
-                    short_label,
-                    (lx.saturating_sub(pop_dx), row_y.saturating_sub(pop_dy)),
-                    row_font_h,
-                    sel_color,
-                    false,
-                );
-                font.draw_line_styled(
-                    rast,
-                    status_badge,
-                    (
-                        val_left_x.saturating_sub(pop_dx),
-                        row_y.saturating_sub(pop_dy),
-                    ),
-                    row_font_h,
-                    sel_color,
-                    false,
-                );
-            }
         }
     }
 
     let help_text = match CreditsMenuOption::ALL
         .get(selected_index)
         .copied()
-        .unwrap_or(CreditsMenuOption::Back)
+        .unwrap_or(CreditsMenuOption::Sh2eeCredits)
     {
         CreditsMenuOption::Sh2eeCredits if sh2ee_credits_available => {
-            "Play SH2:EE team credits (sh2e/movie/credits.bik, 145s)"
+            "Watch Silent Hill 2: Enhanced Edition Team Credits (Esc: Back)"
         }
         CreditsMenuOption::Sh2eeCredits => {
             "Requires SH2:EE install (enhanced.townofsilenthill.com/SH2/)"
         }
-        CreditsMenuOption::Upscaled4kCredits if vsr_4k_credits_available => {
-            "Play 4K AI VSR upscaled credits (credits_4k_master.mp4)"
+        CreditsMenuOption::TeamSilentCredits4k if vsr_4k_credits_available => {
+            "Watch 4K AI Upscaled Team Silent Credits (Esc: Back)"
         }
-        CreditsMenuOption::Upscaled4kCredits => "Download the optional 4K VSR FMV pack to enable",
-        CreditsMenuOption::VanillaCredits => {
-            "Play original 2001 Team Silent credits (data/movie/credits.bik)"
+        CreditsMenuOption::LeaveEnding4k if vsr_4k_credits_available => {
+            "Watch Leave Ending in 4K followed by Credits (Esc: Back)"
         }
-        CreditsMenuOption::EndingPlusCredits => {
-            "Play Leave ending (end.bik) followed by your active credits movie"
+        CreditsMenuOption::TeamSilentCredits4k | CreditsMenuOption::LeaveEnding4k => {
+            "Download the optional 4K AI FMV pack to unlock (Esc: Back)"
         }
-        CreditsMenuOption::AttributionAbout => {
-            "View Team Silent & Silent Hill 2: Enhanced Edition attribution"
+        CreditsMenuOption::TeamSilentCreditsOriginal => {
+            "Watch Original 2001 Team Silent Staff Credits (Esc: Back)"
         }
-        CreditsMenuOption::Back => "Return to the Title Screen Main Menu",
+        CreditsMenuOption::LeaveEndingOriginal => {
+            "Watch Original Leave Ending followed by Credits (Esc: Back)"
+        }
+        CreditsMenuOption::MariaEnding => "Watch Maria Ending followed by Credits (Esc: Back)",
+        CreditsMenuOption::InWaterEnding => "Watch In Water Ending followed by Credits (Esc: Back)",
+        CreditsMenuOption::RebirthEnding => "Watch Rebirth Ending followed by Credits (Esc: Back)",
+        CreditsMenuOption::DogEnding => "Watch Dog Ending followed by Credits (Esc: Back)",
+        CreditsMenuOption::BornFromAWishEnding => {
+            "Watch Born From a Wish Ending followed by Credits (Esc: Back)"
+        }
     };
     font.draw_line_centered(
         rast,

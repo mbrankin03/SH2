@@ -55,45 +55,76 @@ pub enum MainMenuOption {
     Exit = 5,
 }
 
-/// Selectable entries inside the Title Screen `CREDITS` chooser submenu (`SH2-256`).
+/// Selectable entries inside the Title Screen `CREDITS` chooser modal (`SH2-256`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CreditsMenuOption {
-    /// Silent Hill 2: Enhanced Edition team credits (`sh2e/movie/credits.bik`, 1080p, 145.4 s).
+    /// Silent Hill 2: Enhanced Edition team credits (`1080p`, 145 s).
     Sh2eeCredits,
-    /// 4K AI Upscaled credits (`credits_4k_master.mp4` / `credits.mp4`, when downloaded).
-    Upscaled4kCredits,
-    /// Original Team Silent 2001 PC credits (`data/movie/credits.bik`, 640×480, 93.0 s).
-    VanillaCredits,
-    /// Leave ending movie (`end.bik`, track 3) chained into the active credits roll (`credits.bik`).
-    EndingPlusCredits,
-    /// In-game Credits & Attribution text screen honoring Team Silent & the SH2:EE team.
-    AttributionAbout,
-    /// Return to the Main Menu.
-    Back,
+    /// Team Silent credits in 4K AI VSR (when downloaded).
+    TeamSilentCredits4k,
+    /// Original 2001 Team Silent credits.
+    TeamSilentCreditsOriginal,
+    /// Leave Ending in 4K AI VSR followed by credits (when downloaded).
+    LeaveEnding4k,
+    /// Original Leave Ending followed by credits.
+    LeaveEndingOriginal,
+    /// Maria Ending followed by credits.
+    MariaEnding,
+    /// In Water Ending followed by credits.
+    InWaterEnding,
+    /// Rebirth Ending followed by credits.
+    RebirthEnding,
+    /// Dog Ending followed by credits.
+    DogEnding,
+    /// Born From a Wish Ending followed by credits.
+    BornFromAWishEnding,
 }
 
 impl CreditsMenuOption {
-    /// Ordered list of entries displayed in the `CREDITS` submenu.
-    pub const ALL: [Self; 6] = [
+    /// Ordered 10-row list displayed inside the `CREDITS` `look_board` modal.
+    pub const ALL: [Self; 10] = [
         Self::Sh2eeCredits,
-        Self::Upscaled4kCredits,
-        Self::VanillaCredits,
-        Self::EndingPlusCredits,
-        Self::AttributionAbout,
-        Self::Back,
+        Self::TeamSilentCredits4k,
+        Self::TeamSilentCreditsOriginal,
+        Self::LeaveEnding4k,
+        Self::LeaveEndingOriginal,
+        Self::MariaEnding,
+        Self::InWaterEnding,
+        Self::RebirthEnding,
+        Self::DogEnding,
+        Self::BornFromAWishEnding,
     ];
 
-    /// Primary display label for this credits submenu entry.
+    /// Primary display label (no raw file paths).
     #[must_use]
     pub const fn label(self) -> &'static str {
         match self {
-            Self::Sh2eeCredits => "SH2:EE Credits (sh2e/movie/credits.bik)",
-            Self::Upscaled4kCredits => "4K AI Upscaled Credits (4K VSR Pack)",
-            Self::VanillaCredits => "Team Silent Credits (data/movie/credits.bik)",
-            Self::EndingPlusCredits => "Ending Movie + Credits (end.bik -> credits.bik)",
-            Self::AttributionAbout => "Credits & Attribution (About SH2:EE Team)",
-            Self::Back => "Back to Main Menu",
+            Self::Sh2eeCredits => "SH2:EE Credits",
+            Self::TeamSilentCredits4k => "Team Silent Credits [4K]",
+            Self::TeamSilentCreditsOriginal => "Team Silent Credits [Original]",
+            Self::LeaveEnding4k => "Leave Ending [4K]",
+            Self::LeaveEndingOriginal => "Leave Ending [Original]",
+            Self::MariaEnding => "Maria Ending",
+            Self::InWaterEnding => "In Water Ending",
+            Self::RebirthEnding => "Rebirth Ending",
+            Self::DogEnding => "Dog Ending",
+            Self::BornFromAWishEnding => "Born From a Wish Ending",
         }
+    }
+
+    /// Returns `true` when this entry chains an ending movie (`step = 0`) into credits (`step = 1`).
+    #[must_use]
+    pub const fn chains_ending_movie(self) -> bool {
+        !matches!(
+            self,
+            Self::Sh2eeCredits | Self::TeamSilentCredits4k | Self::TeamSilentCreditsOriginal
+        )
+    }
+
+    /// Returns `true` when this entry requires the optional 4K AI VSR FMV pack.
+    #[must_use]
+    pub const fn requires_4k_vsr(self) -> bool {
+        matches!(self, Self::TeamSilentCredits4k | Self::LeaveEnding4k)
     }
 }
 

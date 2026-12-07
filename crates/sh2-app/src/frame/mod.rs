@@ -184,24 +184,32 @@ pub(crate) fn redraw_frame(state: &mut AppState) {
             state.menu_ctrl.title_sm.start_fade_in();
         }
     } else if let Some((choice, step)) = title_credits_play {
-        // Title Screen `CREDITS` chooser playback (`SH2-256`): honor the exact credits FMV
-        // source picked by the player (SH2:EE, 4K VSR upscaled, Vanilla .bik, or Ending + Credits).
+        // Title Screen `CREDITS` chooser playback (`SH2-256`): play the exact ending or credits
+        // FMV selected by the player (SH2:EE, 4K VSR, Original 2001, or Ending -> Credits).
+        use crate::rooms::fmv_player::FmvPlaybackSource;
         use sh2_ui::menu::{CreditsMenuOption, CreditsSubView};
-        let (movie_id, track) = if choice == CreditsMenuOption::EndingPlusCredits && step == 0 {
-            ("end", Some(3usize))
+        let (movie_id, track) = if step == 0 {
+            match choice {
+                CreditsMenuOption::LeaveEnding4k | CreditsMenuOption::LeaveEndingOriginal => {
+                    ("end", Some(3usize))
+                }
+                CreditsMenuOption::MariaEnding => ("end", Some(0usize)),
+                CreditsMenuOption::InWaterEnding => ("end", Some(2usize)),
+                CreditsMenuOption::RebirthEnding => ("end", Some(1usize)),
+                CreditsMenuOption::DogEnding => ("end_dog", None),
+                CreditsMenuOption::BornFromAWishEnding => ("end_wish", None),
+                _ => ("credits", None),
+            }
         } else {
             ("credits", None)
         };
         let source = match choice {
-            CreditsMenuOption::Sh2eeCredits => {
-                crate::rooms::fmv_player::FmvPlaybackSource::Enhanced1080p60
+            CreditsMenuOption::Sh2eeCredits => FmvPlaybackSource::Enhanced1080p60,
+            CreditsMenuOption::TeamSilentCredits4k | CreditsMenuOption::LeaveEnding4k => {
+                FmvPlaybackSource::Upscaled4kMp4
             }
-            CreditsMenuOption::Upscaled4kCredits => {
-                crate::rooms::fmv_player::FmvPlaybackSource::Upscaled4kMp4
-            }
-            CreditsMenuOption::VanillaCredits => {
-                crate::rooms::fmv_player::FmvPlaybackSource::VanillaPc
-            }
+            CreditsMenuOption::TeamSilentCreditsOriginal
+            | CreditsMenuOption::LeaveEndingOriginal => FmvPlaybackSource::VanillaPc,
             _ => state.fmv_playback.video_source,
         };
         if state
@@ -232,7 +240,7 @@ pub(crate) fn redraw_frame(state: &mut AppState) {
             rooms::fmv_player::tick_and_render_fmv_frame(state, dt_sec, aspect, grain_pct, false);
         if eof || state.fmv_session.is_none() {
             rooms::fmv_player::stop_active_fmv_session(state);
-            if choice == CreditsMenuOption::EndingPlusCredits && step == 0 {
+            if choice.chains_ending_movie() && step == 0 {
                 state.menu_ctrl.title_sm.credits_movie_step = 1;
                 state.menu_ctrl.title_sm.credits_sub_view =
                     CreditsSubView::PlayingMovie { choice, step: 1 };

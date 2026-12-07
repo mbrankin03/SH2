@@ -260,48 +260,19 @@ impl TitleStateMachine {
                     MenuNavAction::Confirm => {
                         use crate::menu::types::{CreditsMenuOption, CreditsSubView};
                         let choice = CreditsMenuOption::ALL[self.credits_menu_index];
-                        match choice {
-                            CreditsMenuOption::Sh2eeCredits => {
-                                if self.sh2ee_credits_available {
-                                    self.credits_movie_step = 1;
-                                    self.credits_sub_view =
-                                        CreditsSubView::PlayingMovie { choice, step: 1 };
-                                    sound = MenuSoundCue::Confirm;
-                                } else {
-                                    sound = MenuSoundCue::Cancel;
-                                }
-                            }
-                            CreditsMenuOption::Upscaled4kCredits => {
-                                if self.vsr_4k_credits_available {
-                                    self.credits_movie_step = 1;
-                                    self.credits_sub_view =
-                                        CreditsSubView::PlayingMovie { choice, step: 1 };
-                                    sound = MenuSoundCue::Confirm;
-                                } else {
-                                    sound = MenuSoundCue::Cancel;
-                                }
-                            }
-                            CreditsMenuOption::VanillaCredits => {
-                                self.credits_movie_step = 1;
-                                self.credits_sub_view =
-                                    CreditsSubView::PlayingMovie { choice, step: 1 };
-                                sound = MenuSoundCue::Confirm;
-                            }
-                            CreditsMenuOption::EndingPlusCredits => {
-                                self.credits_movie_step = 0;
-                                self.credits_sub_view =
-                                    CreditsSubView::PlayingMovie { choice, step: 0 };
-                                sound = MenuSoundCue::Confirm;
-                            }
-                            CreditsMenuOption::AttributionAbout => {
-                                self.credits_sub_view = CreditsSubView::AttributionScreen;
-                                sound = MenuSoundCue::Confirm;
-                            }
-                            CreditsMenuOption::Back => {
-                                self.phase = TitlePhase::MainMenu;
-                                self.attract_timer = TITLE_ATTRACT_TIMEOUT_SECS;
-                                sound = MenuSoundCue::Cancel;
-                            }
+                        if (choice == CreditsMenuOption::Sh2eeCredits
+                            && !self.sh2ee_credits_available)
+                            || (choice.requires_4k_vsr() && !self.vsr_4k_credits_available)
+                        {
+                            sound = MenuSoundCue::Cancel;
+                        } else {
+                            let initial_step = if choice.chains_ending_movie() { 0 } else { 1 };
+                            self.credits_movie_step = initial_step;
+                            self.credits_sub_view = CreditsSubView::PlayingMovie {
+                                choice,
+                                step: initial_step,
+                            };
+                            sound = MenuSoundCue::Confirm;
                         }
                     }
                     MenuNavAction::Cancel => {
@@ -319,9 +290,7 @@ impl TitleStateMachine {
                 }
                 crate::menu::types::CreditsSubView::PlayingMovie { choice, step } => {
                     if matches!(action, MenuNavAction::Confirm | MenuNavAction::Cancel) {
-                        if choice == crate::menu::types::CreditsMenuOption::EndingPlusCredits
-                            && step == 0
-                        {
+                        if choice.chains_ending_movie() && step == 0 {
                             self.credits_movie_step = 1;
                             self.credits_sub_view =
                                 crate::menu::types::CreditsSubView::PlayingMovie {
@@ -480,6 +449,26 @@ impl TitleStateMachine {
                     if (row_top..=row_top + 18.0).contains(&cy) {
                         if self.riddle_difficulty != diff {
                             self.riddle_difficulty = diff;
+                            return true;
+                        }
+                        return false;
+                    }
+                }
+                false
+            }
+            TitlePhase::Credits => {
+                if self.credits_sub_view != crate::menu::types::CreditsSubView::ChooserMenu
+                    || !(-215.0..=215.0).contains(&cx)
+                {
+                    return false;
+                }
+                // Matches `option_font` (`0x0021a320`): `y = 100 + idx * 27` in 0..448 -> `cy = y - 224`.
+                let y_448 = cy + 224.0;
+                for idx in 0..crate::menu::types::CreditsMenuOption::ALL.len() {
+                    let row_top = 100.0 + idx as f32 * 27.0 - 3.0;
+                    if (row_top..=row_top + 26.0).contains(&y_448) {
+                        if self.credits_menu_index != idx {
+                            self.credits_menu_index = idx;
                             return true;
                         }
                         return false;

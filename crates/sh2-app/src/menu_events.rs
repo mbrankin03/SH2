@@ -118,7 +118,7 @@ pub(crate) fn handle_title_menu_key_input(state: &mut AppState, key_code: KeyCod
             state.menu_ctrl.title_sm.credits_sub_view
         {
             crate::rooms::fmv_player::stop_active_fmv_session(state);
-            if choice == sh2_ui::menu::CreditsMenuOption::EndingPlusCredits && step == 0 {
+            if choice.chains_ending_movie() && step == 0 {
                 state.menu_ctrl.title_sm.credits_movie_step = 1;
                 state.menu_ctrl.title_sm.credits_sub_view =
                     sh2_ui::menu::CreditsSubView::PlayingMovie { choice, step: 1 };

@@ -283,13 +283,14 @@ mod tests {
         sm.handle_input(MenuNavAction::Cancel);
         assert_eq!(sm.credits_sub_view, CreditsSubView::ChooserMenu);
 
-        // Navigate to Ending Movie + Credits (index 3) -> step 0 (end.bik) -> skip -> step 1 (credits.bik) -> skip -> ChooserMenu.
-        sm.credits_menu_index = 3;
+        // Mouse hover selects row 4 (`Leave Ending [Original]`, y = 100 + 4*27 = 208 -> cy = -16).
+        assert!(sm.handle_mouse_move(0.0, 208.0 - 224.0 + 8.0));
+        assert_eq!(sm.credits_menu_index, 4);
         sm.handle_input(MenuNavAction::Confirm);
         assert_eq!(
             sm.credits_sub_view,
             CreditsSubView::PlayingMovie {
-                choice: CreditsMenuOption::EndingPlusCredits,
+                choice: CreditsMenuOption::LeaveEndingOriginal,
                 step: 0,
             }
         );
@@ -297,7 +298,7 @@ mod tests {
         assert_eq!(
             sm.credits_sub_view,
             CreditsSubView::PlayingMovie {
-                choice: CreditsMenuOption::EndingPlusCredits,
+                choice: CreditsMenuOption::LeaveEndingOriginal,
                 step: 1,
             }
         );

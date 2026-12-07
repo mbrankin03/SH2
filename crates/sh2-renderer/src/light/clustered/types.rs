@@ -70,6 +70,9 @@ pub struct ClusteredLightInput {
     pub shadow_opacity: f32,
     /// Whether skeletal meshes should cast shadows into this light's atlas tile.
     pub include_skeletal_shadows: bool,
+    /// Optional skeletal mesh index to skip when rendering this light's shadow tile (e.g. `Some(0)`
+    /// for James's chest-mounted flashlight so his own torso/arms never clip the near plane).
+    pub skip_skeletal_index: Option<usize>,
     /// Whether this spotlight contributes to multi-light volumetric fog god rays.
     pub casts_volumetric: bool,
     /// Volumetric inscattering multiplier (`1.0` default).
@@ -95,6 +98,7 @@ impl Default for ClusteredLightInput {
             shadow_near_mm: 100.0,
             shadow_opacity: 170.0 / 255.0,
             include_skeletal_shadows: true,
+            skip_skeletal_index: None,
             casts_volumetric: false,
             volumetric_gain: 1.0,
             is_primary_flashlight: false,
@@ -233,6 +237,7 @@ pub fn pack_clustered_lights_and_atlas(
                     rect,
                     light_view_proj: vp,
                     include_skeletal: light.include_skeletal_shadows,
+                    skip_skeletal_index: light.skip_skeletal_index,
                 });
                 assigned_slot = slot_idx as u32;
                 slot_idx += 1;

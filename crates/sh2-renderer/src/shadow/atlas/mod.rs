@@ -73,6 +73,9 @@ pub struct ShadowAtlasPassItem {
     pub light_view_proj: glam::Mat4,
     /// Whether animated skeletal meshes should cast shadows into this tile.
     pub include_skeletal: bool,
+    /// Optional skeletal mesh index to skip (e.g. `Some(0)` to prevent James's own chest/arm
+    /// polygons from clipping the near plane of his chest-mounted flashlight).
+    pub skip_skeletal_index: Option<usize>,
 }
 
 /// Computes a right-handed `[0, 1]` perspective view-projection matrix for any spotlight
@@ -453,6 +456,9 @@ impl ShadowAtlasPipeline {
                 rpass.set_pipeline(&self.skeletal_pipeline);
                 rpass.set_bind_group(0, dynamic_bind_group, &[dyn_offset]);
                 for (i, (mesh, _, _)) in skeletal_meshes.iter().enumerate() {
+                    if tile.skip_skeletal_index == Some(i) {
+                        continue;
+                    }
                     let bone_bg = skeletal_bone_bind_groups
                         .get(i)
                         .unwrap_or(&mesh.bone_bind_group);

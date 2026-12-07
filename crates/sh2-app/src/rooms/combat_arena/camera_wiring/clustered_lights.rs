@@ -33,6 +33,7 @@ pub(super) fn sync_clustered_lights(
     let mut lights = Vec::with_capacity(16);
 
     // 1. Hero Slot 0 (`2048x2048`): primary forward spotlight cone (James flashlight or active BG/demo spot)
+    let is_demo = demo_lights.is_some();
     if has_active_spotlight_cone {
         lights.push(ClusteredLightInput {
             kind: ClusterLightKind::Spot,
@@ -60,14 +61,18 @@ pub(super) fn sync_clustered_lights(
             shadow_near_mm: 240.0,
             shadow_opacity,
             include_skeletal_shadows: true,
+            // Exclude James's own mesh (`slot 0`) from his chest-mounted gameplay flashlight so
+            // torso/arm polygons never clip the 240 mm near plane into room-spanning wedges.
+            skip_skeletal_index: if is_demo { None } else { Some(0) },
             casts_volumetric: true,
             volumetric_gain: 1.0,
             is_primary_flashlight: true,
         });
     }
 
-    // 2. Cutscene `.dds` lights (`DemoLightState`: point & spot lights)
+    // 2. Cutscene `.dds` lights (`DemoLightState`: point & secondary spot lights)
     if let Some(d_lights) = demo_lights {
+        let mut skipped_primary_demo_spot = false;
         for dl in d_lights {
             if !dl.visible {
                 continue;
@@ -91,6 +96,13 @@ pub(super) fn sync_clustered_lights(
                     });
                 }
                 DemoLightKind::Spot => {
+                    // `build_cutscene_light_uniforms` (`cutscene.rs:157`) already placed the first
+                    // visible `.dds` spotlight into `spot_uniforms` (Hero Slot 0); skip it here
+                    // so it is never double-shaded or rendered with a tight `100 mm` near plane.
+                    if has_active_spotlight_cone && !skipped_primary_demo_spot {
+                        skipped_primary_demo_spot = true;
+                        continue;
+                    }
                     let near = dl.decay[0].max(0.0);
                     let far = dl.decay[1].max(near + 500.0);
                     let dir = (glam::Vec3::from_array(dl.interest)
@@ -109,9 +121,10 @@ pub(super) fn sync_clustered_lights(
                         outer_cos,
                         casts_shadow: true,
                         shadow_tile_size: ShadowTileSize::Medium1024,
-                        shadow_near_mm: 100.0,
+                        shadow_near_mm: 240.0,
                         shadow_opacity,
                         include_skeletal_shadows: true,
+                        skip_skeletal_index: None,
                         casts_volumetric: true,
                         volumetric_gain: 1.0,
                         is_primary_flashlight: false,
@@ -153,6 +166,7 @@ pub(super) fn sync_clustered_lights(
                     shadow_near_mm: 100.0,
                     shadow_opacity,
                     include_skeletal_shadows: true,
+                    skip_skeletal_index: None,
                     casts_volumetric: true,
                     volumetric_gain: 1.0,
                     is_primary_flashlight: false,

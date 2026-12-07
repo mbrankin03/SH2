@@ -22,7 +22,7 @@ pub const ATTRIBUTION_CREDITS_SECTIONS: &[(&str, &[&str])] = &[
     (
         "ORIGINAL GAME",
         &[
-            "Silent Hill 2 (2001) — Team Silent / Konami",
+            "Silent Hill 2 (2001) - Team Silent / Konami",
             "Requires legal retail Silent Hill 2 PC/PS2 game files.",
         ],
     ),
@@ -100,11 +100,11 @@ pub fn draw_attribution_credits_screen(
     }
 
     let status_line = if sh2ee_installed && sh2ee_credits_bik_present {
-        "SH2:EE Detected — sh2e/movie/credits.bik available in Movies & Endings"
+        "SH2:EE Detected - sh2e/movie/credits.bik available in Movies & Endings"
     } else if sh2ee_installed {
-        "SH2:EE Detected — vanilla data/movie/credits.bik active"
+        "SH2:EE Detected - vanilla data/movie/credits.bik active"
     } else {
-        "SH2:EE Not Installed — Download at enhanced.townofsilenthill.com/SH2/"
+        "SH2:EE Not Installed - Download at enhanced.townofsilenthill.com/SH2/"
     };
     font.draw_line_centered(
         rast,
@@ -156,5 +156,22 @@ mod tests {
             rast_ee.pixels, rast_van.pixels,
             "SH2:EE installed vs absent status footer should differ"
         );
+
+        if let Ok(out_dir) = std::env::var("SH2_CREDITS_PROOF_DIR") {
+            let dir = std::path::Path::new(&out_dir);
+            let _ = std::fs::create_dir_all(dir);
+            for (name, rast) in [
+                ("sh2_256_credits_sh2ee_detected.png", &rast_ee),
+                ("sh2_256_credits_vanilla_locked.png", &rast_van),
+            ] {
+                if let Some(img) = image::RgbaImage::from_raw(
+                    rast.width as u32,
+                    rast.height as u32,
+                    rast.pixels.clone(),
+                ) {
+                    let _ = img.save(dir.join(name));
+                }
+            }
+        }
     }
 }

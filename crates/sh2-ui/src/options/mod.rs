@@ -162,6 +162,8 @@ pub struct OptionsMenu {
     pub mods: Vec<ModUiEntry>,
     /// `true` when an external SH2:EE (`sh2e/`) installation was detected on disk (`SH2-256`).
     pub sh2ee_installed: bool,
+    /// `true` when `sh2e/movie/credits.bik` is present on disk (`SH2-256`).
+    pub sh2ee_credits_bik_present: bool,
     /// Optional parsed preferences from `<game_root>/d3d8.ini` (`SH2-256`).
     pub sh2ee_d3d8_ini_prefs: Option<sh2_assets::Sh2eeD3d8IniPrefs>,
 }
@@ -192,6 +194,7 @@ impl OptionsMenu {
             anim_frame: 0,
             mods: Vec::new(),
             sh2ee_installed: true,
+            sh2ee_credits_bik_present: false,
             sh2ee_d3d8_ini_prefs: None,
         }
     }

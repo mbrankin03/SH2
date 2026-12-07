@@ -351,7 +351,7 @@ fn test_enhanced_tab_version_presets_and_custom_detection() {
 
     let mut menu = OptionsMenu::new(AppConfig::default());
     menu.active_tab = OptionsTab::Enhanced;
-    assert_eq!(menu.item_count(), 21);
+    assert_eq!(menu.item_count(), 22);
     assert!(!menu.draft_config.game.enable_secondary_physics);
     assert!(!menu.draft_config.game.enable_foot_ik);
     assert!(!menu.draft_config.game.enable_persistent_blood_decals);

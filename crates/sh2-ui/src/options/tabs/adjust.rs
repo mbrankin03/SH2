@@ -134,13 +134,7 @@ impl OptionsMenu {
             6 => v.volumetric_light = !v.volumetric_light,
             7 => v.lens_flare = !v.lens_flare,
             8 => v.depth_of_field = !v.depth_of_field,
-            9 => {
-                v.texture_quality = if forward {
-                    v.texture_quality.next()
-                } else {
-                    v.texture_quality.prev()
-                };
-            }
+            9 => self.cycle_texture_quality_gated(forward),
             10 => return Some(OptionsSoundCue::LaunchFmvViewer),
             11 => {
                 self.open_sub_screen(OptionsSubScreen::BrightnessCalibration);
@@ -150,30 +144,12 @@ impl OptionsMenu {
             13 => v.enable_water_reflections = !v.enable_water_reflections,
             14 => v.enable_oar_ripples = !v.enable_oar_ripples,
             16 => v.enable_enhanced_title_screen = !v.enable_enhanced_title_screen,
-            18 => {
-                v.cutaway_quality = if forward {
-                    v.cutaway_quality.next()
-                } else {
-                    v.cutaway_quality.prev()
-                };
-            }
+            18 => self.cycle_cutaway_quality_gated(forward),
             19 => {
                 v.cutaway_aspect_mode = v.cutaway_aspect_mode.toggle();
             }
-            20 => {
-                v.fmv_source = if forward {
-                    v.fmv_source.next()
-                } else {
-                    v.fmv_source.prev()
-                };
-            }
-            21 => {
-                v.water_quality = if forward {
-                    v.water_quality.next()
-                } else {
-                    v.water_quality.prev()
-                };
-            }
+            20 => self.cycle_fmv_source_gated(forward),
+            21 => self.cycle_water_quality_gated(forward),
             22 => v.enable_enhanced_rain = !v.enable_enhanced_rain,
             23 => v.enable_forward_fog_parallax = !v.enable_forward_fog_parallax,
             24 => v.contact_gtao = !v.contact_gtao,
@@ -184,13 +160,7 @@ impl OptionsMenu {
                     v.anti_aliasing.prev()
                 };
             }
-            26 => {
-                v.film_grain_style = if forward {
-                    v.film_grain_style.next()
-                } else {
-                    v.film_grain_style.prev()
-                };
-            }
+            26 => self.cycle_film_grain_style_gated(forward),
             27 => v.hdr_output = !v.hdr_output,
             28 => {
                 use sh2_core::config::video::{
@@ -234,14 +204,7 @@ impl OptionsMenu {
             0 => {
                 self.cycle_enhanced_preset_gated(forward);
             }
-            1 => {
-                let v = &mut self.draft_config.video;
-                v.texture_quality = if forward {
-                    v.texture_quality.next()
-                } else {
-                    v.texture_quality.prev()
-                };
-            }
+            1 => self.cycle_texture_quality_gated(forward),
             2 => {
                 self.draft_config.video.fog_quality = self.draft_config.video.fog_quality.toggle();
             }
@@ -249,22 +212,8 @@ impl OptionsMenu {
                 self.draft_config.video.volumetric_light =
                     !self.draft_config.video.volumetric_light;
             }
-            4 => {
-                let v = &mut self.draft_config.video;
-                v.shadow_quality = if forward {
-                    v.shadow_quality.next()
-                } else {
-                    v.shadow_quality.prev()
-                };
-            }
-            5 => {
-                let v = &mut self.draft_config.video;
-                v.lighting_profile = if forward {
-                    v.lighting_profile.next()
-                } else {
-                    v.lighting_profile.prev()
-                };
-            }
+            4 => self.cycle_shadow_quality_gated(forward),
+            5 => self.cycle_lighting_profile_gated(forward),
             6 => {
                 self.draft_config.audio.spatial_audio_mode =
                     self.draft_config.audio.spatial_audio_mode.toggle();
@@ -324,13 +273,10 @@ impl OptionsMenu {
                 self.draft_config.game.enable_persistent_blood_decals =
                     !self.draft_config.game.enable_persistent_blood_decals;
             }
-            20 if self.audio_pack_status.both_detected() => {
-                let a = &mut self.draft_config.audio;
-                a.audio_pack_source = if forward {
-                    a.audio_pack_source.next()
-                } else {
-                    a.audio_pack_source.prev()
-                };
+            20 if self.audio_pack_status.both_detected() => self.cycle_audio_pack_gated(forward),
+            idx if idx == self.enhanced_credits_row_index() => {
+                self.open_credits_attribution();
+                return Some(OptionsSoundCue::CursorMove);
             }
             idx if Some(idx) == self.enhanced_sh2ee_action_row_index() => {
                 return Some(self.import_sh2ee_d3d8_ini());
@@ -397,13 +343,7 @@ impl OptionsMenu {
             8 => a.mute_in_background = !a.mute_in_background,
             9 => a.enable_restored_cut_audio = !a.enable_restored_cut_audio,
             10 => a.enable_dynamic_room_acoustics = !a.enable_dynamic_room_acoustics,
-            11 if self.audio_pack_status.both_detected() => {
-                a.audio_pack_source = if forward {
-                    a.audio_pack_source.next()
-                } else {
-                    a.audio_pack_source.prev()
-                };
-            }
+            11 if self.audio_pack_status.both_detected() => self.cycle_audio_pack_gated(forward),
             _ => return Some(OptionsSoundCue::None),
         }
         None
@@ -472,13 +412,7 @@ impl OptionsMenu {
                 self.open_sub_screen(OptionsSubScreen::ControllerConfig);
                 return Some(OptionsSoundCue::CursorMove);
             }
-            12 => {
-                c.combat_input_mode = if forward {
-                    c.combat_input_mode.next()
-                } else {
-                    c.combat_input_mode.prev()
-                };
-            }
+            12 => self.cycle_combat_input_gated(forward),
             13 => {
                 let step = if forward { 0.05 } else { -0.05 };
                 c.r2_heavy_pressure_threshold =

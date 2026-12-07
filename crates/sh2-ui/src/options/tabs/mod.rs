@@ -23,15 +23,11 @@ impl OptionsMenu {
             OptionsTab::Controls => 16,
             OptionsTab::Game => 14,
             OptionsTab::Enhanced => {
-                let base = if self.audio_pack_status.both_detected() {
-                    21
-                } else {
-                    20
-                };
+                let credits_row = self.enhanced_credits_row_index();
                 if self.enhanced_sh2ee_action_row_index().is_some() {
-                    base + 1
+                    credits_row + 2
                 } else {
-                    base
+                    credits_row + 1
                 }
             }
             OptionsTab::Mods => self.mods.len().max(1),

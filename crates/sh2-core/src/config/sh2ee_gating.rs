@@ -88,13 +88,19 @@ impl AppConfig {
         ) {
             self.video.film_grain_style = FilmGrainStyle::Ps2Classic448p;
         }
-        if self.video.fmv_source == FmvCutsceneSource::Enhanced1080p60 {
+        if matches!(
+            self.video.fmv_source,
+            FmvCutsceneSource::Enhanced1080p60 | FmvCutsceneSource::Auto
+        ) {
             self.video.fmv_source = FmvCutsceneSource::VanillaPc;
         }
         self.video.enable_enhanced_rain = false;
         self.video.enable_enhanced_title_screen = false;
 
-        if self.audio.audio_pack_source == AudioPackPreference::Sh2eeLossless {
+        if matches!(
+            self.audio.audio_pack_source,
+            AudioPackPreference::Sh2eeLossless | AudioPackPreference::Auto
+        ) {
             self.audio.audio_pack_source = AudioPackPreference::Ps2Original;
         }
         if self.controls.combat_input_mode == CombatInputMode::Sh2eeTapHold {
@@ -199,8 +205,12 @@ impl AppConfig {
             self.game.enable_delayed_fade_in = world_fixes;
             self.game.enable_cutscene_unequip = world_fixes;
         }
-        self.video.enable_enhanced_title_screen = true;
-        self.video.fmv_source = FmvCutsceneSource::Enhanced1080p60;
+        if let Some(tex_hack) = prefs.enable_tex_addr_hack {
+            self.video.enable_enhanced_title_screen = tex_hack;
+        }
+        if prefs.fullscreen_images.is_some() {
+            self.video.fmv_source = FmvCutsceneSource::Enhanced1080p60;
+        }
         true
     }
 }

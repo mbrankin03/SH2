@@ -31,7 +31,14 @@ use ui_and_fx::{init_ui_overlay_resources, upload_startup_fx_textures};
 /// Initializes the Vulkan window surface, `RenderContext`, audio engine, character skeletons,
 /// bestiary models, and UI pipelines into a ready-to-run [`AppState`].
 pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -> AppState {
-    let startup_config = sh2_core::config::AppConfig::load_from_file("config.json");
+    let boot_resolver = sh2_assets::AssetPathResolver::resolve();
+    let boot_sh2ee = boot_resolver.detect_sh2ee_install();
+    let boot_config_path = ["config.json", "../config.json", "../../config.json"]
+        .iter()
+        .find(|p| std::path::Path::new(p).exists())
+        .unwrap_or(&"config.json");
+    let startup_config =
+        sh2_core::config::AppConfig::load_for_install(boot_config_path, boot_sh2ee.is_installed());
     let gpu = init_window_and_gpu(event_loop, &startup_config);
     let window = gpu.window;
     let surface = gpu.surface;
@@ -129,17 +136,9 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
     render_ctx.update_fog(&fog_uniforms);
 
     // Preload authentic 2D UI / Title screen textures (with active mods/ overlay) honoring `startup_config.video.texture_quality` (`SH2-142`, `SH2-256`)
-    let boot_resolver = sh2_assets::AssetPathResolver::resolve();
-    let boot_sh2ee = boot_resolver.detect_sh2ee_install();
-    let boot_config_path = ["config.json", "../config.json", "../../config.json"]
-        .iter()
-        .find(|p| std::path::Path::new(p).exists())
-        .unwrap_or(&"config.json");
-    let boot_cfg =
-        sh2_core::config::AppConfig::load_for_install(boot_config_path, boot_sh2ee.is_installed());
     let boot_mods = sh2_assets::discover_mods(
         &boot_resolver.resolve_mods_dir(),
-        &boot_cfg.mods.as_discovery_tuples(),
+        &startup_config.mods.as_discovery_tuples(),
     );
     let boot_sh2e_dir = if boot_sh2ee.is_installed() {
         boot_resolver.sh2e_dir.clone()

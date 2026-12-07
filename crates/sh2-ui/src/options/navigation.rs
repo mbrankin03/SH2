@@ -163,6 +163,15 @@ impl OptionsMenu {
         if self.sub_screen != OptionsSubScreen::None {
             return false;
         }
+        if self.active_tab == OptionsTab::Enhanced {
+            if self.selected_index == self.enhanced_credits_row_index() {
+                self.open_credits_attribution();
+                return true;
+            }
+            if Some(self.selected_index) == self.enhanced_sh2ee_action_row_index() {
+                return self.import_sh2ee_d3d8_ini() != OptionsSoundCue::None;
+            }
+        }
         let target = match (self.active_tab, self.selected_index) {
             (OptionsTab::Root, 0) => Some(OptionsTab::Game),
             (OptionsTab::Root, 1) => Some(OptionsTab::Video),
@@ -271,6 +280,10 @@ impl OptionsMenu {
                 }
             }
             OptionsSubScreen::UnsavedChangesPrompt => None,
+            OptionsSubScreen::CreditsAttribution => {
+                self.sub_screen = OptionsSubScreen::None;
+                Some(OptionsSoundCue::CancelDiscard)
+            }
         }
     }
 
@@ -320,6 +333,7 @@ impl OptionsMenu {
             OptionsSubScreen::UnsavedChangesPrompt => {
                 return self.navigate_unsaved_prompt(delta);
             }
+            OptionsSubScreen::CreditsAttribution => return OptionsSoundCue::None,
             OptionsSubScreen::None => {}
         }
 
@@ -410,6 +424,7 @@ impl OptionsMenu {
             OptionsSubScreen::UnsavedChangesPrompt => {
                 Some(self.navigate_unsaved_prompt(if forward { 1 } else { -1 }))
             }
+            OptionsSubScreen::CreditsAttribution => Some(OptionsSoundCue::None),
         }
     }
 

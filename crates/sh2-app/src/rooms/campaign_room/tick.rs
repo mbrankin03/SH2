@@ -333,7 +333,12 @@ pub(super) fn tick_and_render_3d(
                 )
             });
             seq.tick(dt_sec, false);
-            seq.prepare_ufo_slide_from_disk(&state.bgm_manager.game_root);
+            let prefer_sh2ee = state
+                .menu_ctrl
+                .options_menu
+                .original_config
+                .sh2ee_effectively_enabled(state.menu_ctrl.options_menu.sh2ee_installed);
+            seq.prepare_ufo_slide_from_disk(&state.bgm_manager.game_root, prefer_sh2ee);
         }
         _ => {}
     }

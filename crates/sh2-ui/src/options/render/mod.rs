@@ -58,6 +58,11 @@ pub fn options_render_fingerprint(menu: &OptionsMenu, viewport: (usize, usize)) 
         OptionsSubScreen::UnsavedChangesPrompt => {
             h.write_u8(menu.unsaved_choice as u8);
         }
+        OptionsSubScreen::CreditsAttribution => {
+            h.write_bool(menu.sh2ee_installed);
+            h.write_bool(menu.sh2ee_credits_bik_present);
+            return h.finish();
+        }
         OptionsSubScreen::None => {
             h.write_bool(menu.audio_pack_status.sh2ee_lossless_present);
             h.write_bool(menu.audio_pack_status.ps2_original_present);
@@ -115,6 +120,15 @@ pub fn draw_options_screen(menu: &OptionsMenu, font: &AtlasFont, rast: &mut Text
         }
         OptionsSubScreen::ControllerConfig => {
             draw_controller_config_subscreen(menu, font, rast);
+            return;
+        }
+        OptionsSubScreen::CreditsAttribution => {
+            crate::credits_attribution::draw_attribution_credits_screen(
+                rast,
+                font,
+                menu.sh2ee_installed,
+                menu.sh2ee_credits_bik_present,
+            );
             return;
         }
         OptionsSubScreen::UnsavedChangesPrompt | OptionsSubScreen::None => {}

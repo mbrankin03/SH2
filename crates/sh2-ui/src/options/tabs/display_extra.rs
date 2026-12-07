@@ -195,6 +195,9 @@ impl OptionsMenu {
             20 if self.audio_pack_status.both_detected() => {
                 Some(("Audio Pack", Cow::Borrowed(a.audio_pack_source.label())))
             }
+            idx if idx == self.enhanced_credits_row_index() => {
+                Some(("Credits & Attribution", Cow::Borrowed("[Press Enter]")))
+            }
             idx if Some(idx) == self.enhanced_sh2ee_action_row_index() => {
                 if self.sh2ee_installed {
                     Some((

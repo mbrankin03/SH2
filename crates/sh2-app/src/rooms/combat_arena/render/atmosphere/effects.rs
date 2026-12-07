@@ -271,6 +271,7 @@ pub(crate) fn update_post_process_uniforms(
         sh2_core::config::AntiAliasingMode::Off => sh2_renderer::post::SmaaQuality::Off,
         sh2_core::config::AntiAliasingMode::SmaaLow => sh2_renderer::post::SmaaQuality::Low,
         sh2_core::config::AntiAliasingMode::SmaaHigh => sh2_renderer::post::SmaaQuality::High,
+        sh2_core::config::AntiAliasingMode::SmaaUltra => sh2_renderer::post::SmaaQuality::Ultra,
     };
     state.render_ctx.set_smaa_quality(smaa_quality);
 

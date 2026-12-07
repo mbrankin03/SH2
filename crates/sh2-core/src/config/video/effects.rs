@@ -320,6 +320,8 @@ pub enum AntiAliasingMode {
     SmaaLow,
     /// High-precision Pre-Grain SMAA 1x (`threshold = 0.08`, `max_search_steps = 16`).
     SmaaHigh,
+    /// Ultra Pre-Grain SMAA 1x (`threshold = 0.05`, `max_search_steps = 32`, Jimenez et al. Ultra).
+    SmaaUltra,
 }
 
 impl AntiAliasingMode {
@@ -329,6 +331,7 @@ impl AntiAliasingMode {
             Self::Off => "OFF (PS2 1:1)",
             Self::SmaaLow => "SMAA Low (Pre-Grain)",
             Self::SmaaHigh => "SMAA High (Pre-Grain)",
+            Self::SmaaUltra => "SMAA Ultra (Pre-Grain)",
         }
     }
 
@@ -343,16 +346,18 @@ impl AntiAliasingMode {
         match self {
             Self::Off => Self::SmaaLow,
             Self::SmaaLow => Self::SmaaHigh,
-            Self::SmaaHigh => Self::Off,
+            Self::SmaaHigh => Self::SmaaUltra,
+            Self::SmaaUltra => Self::Off,
         }
     }
 
     /// Cycles to the previous anti-aliasing mode.
     pub const fn prev(self) -> Self {
         match self {
-            Self::Off => Self::SmaaHigh,
+            Self::Off => Self::SmaaUltra,
             Self::SmaaLow => Self::Off,
             Self::SmaaHigh => Self::SmaaLow,
+            Self::SmaaUltra => Self::SmaaHigh,
         }
     }
 }

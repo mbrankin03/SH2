@@ -20,6 +20,11 @@ pub const SMAA_HIGH_THRESHOLD: f32 = 0.08;
 /// SMAA 1x High preset maximum orthogonal search steps (`native-upgrade` parameter).
 pub const SMAA_HIGH_MAX_SEARCH_STEPS: f32 = 16.0;
 
+/// SMAA 1x Ultra preset edge-detection threshold (`native-upgrade` parameter, Jimenez et al.).
+pub const SMAA_ULTRA_THRESHOLD: f32 = 0.05;
+/// SMAA 1x Ultra preset maximum orthogonal search steps (`native-upgrade` parameter).
+pub const SMAA_ULTRA_MAX_SEARCH_STEPS: f32 = 32.0;
+
 /// Local contrast adaptation factor (`2.0`, Jimenez et al. SMAA 1x).
 pub const SMAA_LOCAL_CONTRAST_FACTOR: f32 = 2.0;
 /// Sharp corner rounding suppression factor (`0.25`, Jimenez et al. SMAA 1x).
@@ -36,6 +41,8 @@ pub enum SmaaQuality {
     Low = 1,
     /// High-precision Pre-Grain SMAA 1x (`threshold = 0.08`, `max_search_steps = 16`).
     High = 2,
+    /// Ultra Pre-Grain SMAA 1x (`threshold = 0.05`, `max_search_steps = 32`).
+    Ultra = 3,
 }
 
 impl SmaaQuality {
@@ -45,6 +52,7 @@ impl SmaaQuality {
         match v {
             1 => Self::Low,
             2 => Self::High,
+            3 => Self::Ultra,
             _ => Self::Off,
         }
     }
@@ -65,6 +73,14 @@ impl SmaaQuality {
                 params: [
                     SMAA_HIGH_THRESHOLD,
                     SMAA_HIGH_MAX_SEARCH_STEPS,
+                    SMAA_LOCAL_CONTRAST_FACTOR,
+                    SMAA_CORNER_ROUNDING_FACTOR,
+                ],
+            },
+            Self::Ultra => SmaaUniforms {
+                params: [
+                    SMAA_ULTRA_THRESHOLD,
+                    SMAA_ULTRA_MAX_SEARCH_STEPS,
                     SMAA_LOCAL_CONTRAST_FACTOR,
                     SMAA_CORNER_ROUNDING_FACTOR,
                 ],
@@ -481,7 +497,10 @@ mod tests {
         assert_eq!(SmaaQuality::from_u8(0), SmaaQuality::Off);
         assert_eq!(SmaaQuality::from_u8(1), SmaaQuality::Low);
         assert_eq!(SmaaQuality::from_u8(2), SmaaQuality::High);
+        assert_eq!(SmaaQuality::from_u8(3), SmaaQuality::Ultra);
         assert!(SmaaQuality::High.uniforms().params[0] < SmaaQuality::Low.uniforms().params[0]);
         assert!(SmaaQuality::High.uniforms().params[1] > SmaaQuality::Low.uniforms().params[1]);
+        assert!(SmaaQuality::Ultra.uniforms().params[0] < SmaaQuality::High.uniforms().params[0]);
+        assert!(SmaaQuality::Ultra.uniforms().params[1] > SmaaQuality::High.uniforms().params[1]);
     }
 }

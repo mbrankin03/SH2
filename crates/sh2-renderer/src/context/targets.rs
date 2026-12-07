@@ -331,6 +331,17 @@ impl RenderContext {
             &self.fog_color_view,
             &self.hdr_color_view,
         );
+        self.hdr_output_resources = post::HdrOutputResources::new(
+            &self.device,
+            &self.hdr_output_pipeline,
+            width,
+            height,
+            &self.post_buffer,
+            &self.fog_color_view,
+            &self.hdr_color_view,
+            &self.post_pipeline.ps2_noise_view,
+            &self.post_pipeline.ps2_noise_sampler,
+        );
         self.ldr_output_texture = ldr_output_texture;
         self.ldr_output_view = ldr_output_view;
         self.prev_frame_texture = prev_frame_texture;

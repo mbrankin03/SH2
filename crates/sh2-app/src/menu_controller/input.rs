@@ -6,6 +6,44 @@ use sh2_ui::options::{OptionsSoundCue, OptionsSubScreen};
 use sh2_ui::pause::{PauseAction, PauseSubPhase};
 
 impl AppMenuController {
+    fn route_options_mouse_move(
+        &mut self,
+        mouse_x: f32,
+        mouse_y: f32,
+        win_w: f32,
+        win_h: f32,
+        ps2_x: f32,
+        ps2_y: f32,
+    ) -> bool {
+        if self.options_menu.sub_screen == OptionsSubScreen::HdrCalibrationWizard {
+            sh2_ui::options::handle_hdr_wizard_mouse_move(
+                &mut self.options_menu,
+                mouse_x / win_w.max(1.0),
+                mouse_y / win_h.max(1.0),
+            )
+        } else {
+            self.options_menu.handle_mouse_move(ps2_x, ps2_y)
+        }
+    }
+
+    fn handle_hdr_wizard_click(
+        &mut self,
+        mouse_x: f32,
+        mouse_y: f32,
+        win_w: f32,
+        win_h: f32,
+    ) -> MenuSoundCue {
+        match sh2_ui::options::handle_hdr_wizard_mouse_click(
+            &mut self.options_menu,
+            mouse_x / win_w.max(1.0),
+            mouse_y / win_h.max(1.0),
+        ) {
+            Some(OptionsSoundCue::ValueChange) => MenuSoundCue::CursorMove,
+            Some(_) => MenuSoundCue::Confirm,
+            None => MenuSoundCue::None,
+        }
+    }
+
     /// Routes mouse cursor hover `(mouse_x, mouse_y)` in window pixels across Title, Options, and Pause menus.
     pub fn handle_mouse_move(
         &mut self,
@@ -24,7 +62,7 @@ impl AppMenuController {
         if self.in_game_active {
             if self.pause_menu.is_open {
                 let moved = if self.pause_menu.sub_phase == PauseSubPhase::InOptionsMenu {
-                    self.options_menu.handle_mouse_move(ps2_x, ps2_y)
+                    self.route_options_mouse_move(mouse_x, mouse_y, win_w, win_h, ps2_x, ps2_y)
                 } else {
                     self.pause_menu
                         .handle_mouse_move(mouse_x, mouse_y, win_w, win_h)
@@ -38,7 +76,7 @@ impl AppMenuController {
         }
 
         if self.title_sm.phase == TitlePhase::OptionsMenu {
-            if self.options_menu.handle_mouse_move(ps2_x, ps2_y) {
+            if self.route_options_mouse_move(mouse_x, mouse_y, win_w, win_h, ps2_x, ps2_y) {
                 self.revision = self.revision.wrapping_add(1);
                 return MenuSoundCue::CursorMove;
             }
@@ -88,6 +126,9 @@ impl AppMenuController {
                     return self.resolve_unsaved_prompt_choice(choice, false);
                 }
                 return MenuSoundCue::None;
+            }
+            if self.options_menu.sub_screen == OptionsSubScreen::HdrCalibrationWizard {
+                return self.handle_hdr_wizard_click(mouse_x, mouse_y, win_w, win_h);
             }
             if self.options_menu.is_fmv_viewer_selected()
                 || self.options_menu.is_loading_test_selected()
@@ -149,6 +190,13 @@ impl AppMenuController {
                     return (cue, PauseAction::None);
                 }
                 return (MenuSoundCue::None, PauseAction::None);
+            }
+            if self.options_menu.sub_screen == OptionsSubScreen::HdrCalibrationWizard {
+                let sound = self.handle_hdr_wizard_click(mouse_x, mouse_y, win_w, win_h);
+                if sound != MenuSoundCue::None {
+                    self.revision = self.revision.wrapping_add(1);
+                }
+                return (sound, PauseAction::None);
             }
             if let Some(cue) = self.options_menu.handle_mouse_click(ps2_x, ps2_y) {
                 self.revision = self.revision.wrapping_add(1);

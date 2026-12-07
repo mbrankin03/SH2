@@ -12,7 +12,7 @@ impl OptionsMenu {
     pub fn item_count(&self) -> usize {
         match self.active_tab {
             OptionsTab::Root => 11,
-            OptionsTab::Video => 27,
+            OptionsTab::Video => 33,
             OptionsTab::Audio => {
                 if self.audio_pack_status.both_detected() {
                     12
@@ -273,6 +273,42 @@ impl OptionsMenu {
             26 => Some((
                 "Film Grain Style",
                 Cow::Borrowed(v.film_grain_style.label()),
+            )),
+            27 => Some((
+                "HDR Output (scRGB)",
+                Cow::Borrowed(if v.hdr_output {
+                    "ON (16-bit HDR)"
+                } else {
+                    "OFF (SDR 8-bit)"
+                }),
+            )),
+            28 => Some((
+                "HDR Peak Brightness",
+                Cow::Owned(format!("{} nits", v.hdr_peak_nits)),
+            )),
+            29 => Some((
+                "HDR UI Paper-White",
+                Cow::Owned(format!("{} nits", v.hdr_paper_white_nits)),
+            )),
+            30 => Some((
+                "QD-OLED Care Mode",
+                Cow::Borrowed(if v.oled_care_mode {
+                    "ON (Auto-Dim + Orbit)"
+                } else {
+                    "OFF (PS2 1:1)"
+                }),
+            )),
+            31 => Some((
+                "OLED 4:3 Pillarbar Guard",
+                Cow::Borrowed(if v.oled_pillarbar_guard {
+                    "ON (Subtle Fog Fill)"
+                } else {
+                    "OFF (Pure Black)"
+                }),
+            )),
+            32 => Some((
+                "HDR & Display Wizard",
+                Cow::Borrowed("Launch Visual Calibration"),
             )),
             _ => None,
         }

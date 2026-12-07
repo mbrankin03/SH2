@@ -310,13 +310,185 @@ impl AppState {
                 },
             );
         }
+        let (ox, oy) = self.oled_care.hud_orbit_offset_px();
+        let sw = self.surface_config.width.max(1) as f32;
+        let sh = self.surface_config.height.max(1) as f32;
+        let orbited_vp = (
+            (viewport.0 + ox).clamp(0.0, (sw - viewport.2).max(0.0)),
+            (viewport.1 + oy).clamp(0.0, (sh - viewport.3).max(0.0)),
+            viewport.2,
+            viewport.3,
+        );
         self.blitter.render_with_bind_group_in_viewport(
             encoder,
             &self.inventory_bind_group,
             surface_view,
             wgpu::LoadOp::Load,
-            viewport,
+            orbited_vp,
         );
+    }
+
+    /// Synchronizes the swapchain format (`Rgba16Float` scRGB HDR vs sRGB SDR) and presentation
+    /// blitter when the user toggles `VideoOptions::hdr_output` at runtime (`SH2-97`).
+    pub fn sync_hdr_swapchain(&mut self) {
+        let in_hdr_wizard = self.menu_ctrl.options_menu.sub_screen
+            == sh2_ui::OptionsSubScreen::HdrCalibrationWizard;
+        let want_hdr = if in_hdr_wizard {
+            self.menu_ctrl.options_menu.draft_config.video.hdr_output
+        } else {
+            self.menu_ctrl.committed_config().video.hdr_output
+        };
+        let is_hdr_now = self.surface_config.format == wgpu::TextureFormat::Rgba16Float
+            && self.render_ctx.is_hdr_output_enabled();
+        if want_hdr == is_hdr_now {
+            return;
+        }
+        let caps = self.surface.get_capabilities(&self.render_ctx.adapter);
+        let (target_format, hdr_active) =
+            crate::bootstrap::gpu_init::select_surface_format(&caps.formats, want_hdr);
+        if self.surface_config.format == target_format
+            && self.render_ctx.is_hdr_output_enabled() == hdr_active
+        {
+            return;
+        }
+        self.surface_config.format = target_format;
+        self.surface
+            .configure(&self.render_ctx.device, &self.surface_config);
+        self.render_ctx.set_hdr_output_enabled(hdr_active);
+        self.blitter = sh2_renderer::SurfaceBlitter::new(&self.render_ctx.device, target_format);
+        let src_view = if hdr_active {
+            &self.render_ctx.hdr_output_resources.output_view
+        } else {
+            &self.render_ctx.ldr_output_view
+        };
+        self.blit_bind_group = self
+            .blitter
+            .create_bind_group(&self.render_ctx.device, src_view);
+        let menu_view = self
+            .menu_text_texture
+            .create_view(&wgpu::TextureViewDescriptor::default());
+        self.menu_text_bind_group = self.blitter.create_bind_group_with_uniform_buffer(
+            &self.render_ctx.device,
+            &menu_view,
+            &self.menu_uniform_buffer,
+        );
+        let inv_view = self
+            .inventory_texture
+            .create_view(&wgpu::TextureViewDescriptor::default());
+        self.inventory_bind_group = self.blitter.create_bind_group_with_uniform_buffer(
+            &self.render_ctx.device,
+            &inv_view,
+            &self.menu_uniform_buffer,
+        );
+        tracing::info!(
+            "[HDR] Reconfigured swapchain to {:?} (HDR active = {}).",
+            target_format,
+            hdr_active
+        );
+    }
+
+    /// Renders a physical high-nit scRGB Peak-Clipping Calibration Target (`peak_nits` outer
+    /// square vs `0.90 * peak_nits` inner square) directly onto an `Rgba16Float` HDR swapchain
+    /// inside the upper-right column of the HDR Calibration Wizard (`SH2-97`).
+    ///
+    /// Players raise `HDR Peak Nits` until the inner square barely blends into the outer square,
+    /// calibrating directly against their OLED panel's exact hardware peak luminance ceiling.
+    pub fn draw_hdr_peak_clip_target(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        surface_view: &wgpu::TextureView,
+        peak_nits: u32,
+    ) {
+        if !self.render_ctx.is_hdr_output_enabled() {
+            return;
+        }
+        let sw = self.surface_config.width.max(1) as f32;
+        let sh = self.surface_config.height.max(1) as f32;
+        let box_sz = (sh * 0.11).round().max(32.0);
+        let right_cx = sw * (5.0 / 6.0);
+        let box_x = (right_cx - box_sz * 0.5).round();
+        let box_y = (sh * 0.06).round();
+        let inner_pad = (box_sz * 0.25).round().max(6.0);
+
+        let outer_scrgb = sh2_renderer::post::nits_to_scrgb(peak_nits as f32);
+        let inner_scrgb = sh2_renderer::post::nits_to_scrgb(peak_nits as f32 * 0.90);
+
+        let tex = self
+            .render_ctx
+            .device
+            .create_texture(&wgpu::TextureDescriptor {
+                label: Some("HDR Peak Clip 1x1 White"),
+                size: wgpu::Extent3d {
+                    width: 1,
+                    height: 1,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            });
+        self.render_ctx.queue.write_texture(
+            wgpu::ImageCopyTexture {
+                texture: &tex,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            &[255u8, 255, 255, 255],
+            wgpu::ImageDataLayout {
+                offset: 0,
+                bytes_per_row: Some(4),
+                rows_per_image: Some(1),
+            },
+            wgpu::Extent3d {
+                width: 1,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
+        );
+        let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
+
+        for (scrgb, vp) in [
+            (outer_scrgb, (box_x, box_y, box_sz, box_sz)),
+            (
+                inner_scrgb,
+                (
+                    box_x + inner_pad,
+                    box_y + inner_pad,
+                    (box_sz - inner_pad * 2.0).max(4.0),
+                    (box_sz - inner_pad * 2.0).max(4.0),
+                ),
+            ),
+        ] {
+            let u = [scrgb, scrgb, scrgb, 1.0, 0.0, 0.0, 1.0, 1.0];
+            let buf = self
+                .render_ctx
+                .device
+                .create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("HDR Peak Clip Uniform"),
+                    size: 32,
+                    usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                });
+            self.render_ctx
+                .queue
+                .write_buffer(&buf, 0, bytemuck::cast_slice(&u));
+            let bg = self.blitter.create_bind_group_with_uniform_buffer(
+                &self.render_ctx.device,
+                &view,
+                &buf,
+            );
+            self.blitter.render_with_bind_group_in_viewport(
+                encoder,
+                &bg,
+                surface_view,
+                wgpu::LoadOp::Load,
+                vp,
+            );
+        }
     }
 
     /// Uploads the dedicated 4:3 (`1920x1440`) PS2 UI rasterizer buffer and blits it into

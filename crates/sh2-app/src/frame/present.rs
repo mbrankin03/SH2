@@ -10,6 +10,76 @@ use sh2_ui::pause::PauseSubPhase;
 use super::title_overlay::render_title_menu_overlay;
 
 pub(super) fn present_to_surface(state: &mut AppState, is_in_game: bool) -> Option<(f32, f32)> {
+    // Synchronize runtime HDR swapchain toggle, HDR UI paper-white luminance, and QD-OLED Care
+    // Mode (auto-dim + ±2 px pixel orbiting) before acquiring the swapchain frame (`SH2-97`).
+    state.sync_hdr_swapchain();
+    let (hdr_active, paper_white_nits, oled_care_enabled, oled_pillarbar_guard) = {
+        let in_hdr_wizard = state.menu_ctrl.options_menu.sub_screen
+            == sh2_ui::OptionsSubScreen::HdrCalibrationWizard;
+        if in_hdr_wizard && !sh2_ui::options::has_custom_wizard_scenes() {
+            let rendered = sh2_renderer::post::render_hdr_wizard_scenes();
+            let wrap = |rgba: Option<Vec<u8>>| {
+                rgba.map(|rgba| sh2_ui::options::WizardSceneImage {
+                    width: rendered.width,
+                    height: rendered.height,
+                    rgba,
+                    has_baked_letterbox: false,
+                })
+            };
+            sh2_ui::options::set_custom_wizard_scenes(sh2_ui::options::WizardSceneTriptych {
+                outdoor_fog: wrap(rendered.town_fog),
+                dim_indoor: wrap(rendered.apartments_entrance),
+                dark_night: wrap(rendered.toluca_prison),
+            });
+        }
+        let v = if in_hdr_wizard {
+            &state.menu_ctrl.options_menu.draft_config.video
+        } else {
+            &state.menu_ctrl.committed_config().video
+        };
+        (
+            state.render_ctx.is_hdr_output_enabled(),
+            v.hdr_paper_white_nits,
+            v.oled_care_mode,
+            v.oled_pillarbar_guard,
+        )
+    };
+    let hud_fp = state
+        .menu_overlay_fingerprint
+        .unwrap_or(0)
+        .wrapping_mul(0x9e37_79b9_7f4a_7c15)
+        ^ state.inventory_overlay_fingerprint.unwrap_or(0)
+        ^ ((state.sim_core.scenario.health.to_bits() as u64) << 1)
+        ^ u64::from(state.ingame_menus.red_cross.alpha_u8());
+    let dt_approx = state.last_frame.elapsed().as_secs_f32().clamp(0.0, 0.25);
+    state
+        .oled_care
+        .tick(dt_approx, oled_care_enabled, oled_pillarbar_guard, hud_fp);
+    let ui_rgb_scale = if hdr_active {
+        sh2_renderer::post::nits_to_scrgb(paper_white_nits as f32)
+    } else {
+        1.0
+    };
+    let ui_alpha = state.oled_care.hud_opacity();
+    let ui_uniforms = [
+        ui_rgb_scale,
+        ui_rgb_scale,
+        ui_rgb_scale,
+        ui_alpha,
+        0.0,
+        0.0,
+        1.0,
+        1.0,
+    ];
+    state.render_ctx.queue.write_buffer(
+        &state.menu_uniform_buffer,
+        0,
+        bytemuck::cast_slice(&ui_uniforms),
+    );
+    state
+        .blitter
+        .update_ui_tint(&state.render_ctx.queue, ui_rgb_scale, ui_alpha);
+
     #[cfg(feature = "dev-tools")]
     let t_acquire_start = Instant::now();
     let surface_texture = match state.surface.get_current_texture() {
@@ -100,6 +170,13 @@ pub(super) fn present_to_surface(state: &mut AppState, is_in_game: bool) -> Opti
                         &strips,
                     );
             }
+        } else if hdr_active {
+            // Linear 1:1 `Rgba16Float` scRGB HDR presentation (`SH2-97`)
+            state.blitter.render_with_bind_group(
+                &mut encoder,
+                &state.blit_bind_group,
+                &surface_view,
+            );
         } else {
             state.blitter.render_ldr_with_bind_group(
                 &mut encoder,
@@ -127,8 +204,23 @@ pub(super) fn present_to_surface(state: &mut AppState, is_in_game: bool) -> Opti
         // If in-game pause menu is active, dim the full widescreen window edge-to-edge, then
         // render the crisp 1920x1440 4:3 Pause/Options UI centered on top with 1:1 square pixels.
         if state.menu_ctrl.pause_menu.is_open {
-            state.draw_fullscreen_dim_scrim(&mut encoder, &surface_view, 96);
-            let vp = state.ps2_ui_viewport();
+            let in_hdr_wizard = state.menu_ctrl.pause_menu.sub_phase
+                == PauseSubPhase::InOptionsMenu
+                && state.menu_ctrl.options_menu.sub_screen
+                    == sh2_ui::OptionsSubScreen::HdrCalibrationWizard;
+            if !in_hdr_wizard {
+                state.draw_fullscreen_dim_scrim(&mut encoder, &surface_view, 96);
+            }
+            let vp = if in_hdr_wizard {
+                (
+                    0.0,
+                    0.0,
+                    state.surface_config.width.max(1) as f32,
+                    state.surface_config.height.max(1) as f32,
+                )
+            } else {
+                state.ps2_ui_viewport()
+            };
             let rast_vp = (
                 state.inventory_rasterizer.width,
                 state.inventory_rasterizer.height,
@@ -197,6 +289,16 @@ pub(super) fn present_to_surface(state: &mut AppState, is_in_game: bool) -> Opti
         );
     } else {
         render_title_menu_overlay(state, &mut encoder, &surface_view);
+    }
+
+    if state.menu_ctrl.options_menu.sub_screen == sh2_ui::OptionsSubScreen::HdrCalibrationWizard {
+        let peak_nits = state
+            .menu_ctrl
+            .options_menu
+            .draft_config
+            .video
+            .hdr_peak_nits;
+        state.draw_hdr_peak_clip_target(&mut encoder, &surface_view, peak_nits);
     }
 
     #[cfg(feature = "dev-tools")]

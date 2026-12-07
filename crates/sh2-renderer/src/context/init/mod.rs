@@ -171,8 +171,20 @@ impl RenderContext {
             &hdr_color_view,
         );
         let post_pipeline = post::PostProcessPipeline::new(&device, &queue);
+        let hdr_output_pipeline = post::HdrOutputPipeline::new(&device, &queue);
 
         let buffers = create_initial_buffers(&device);
+        let hdr_output_resources = post::HdrOutputResources::new(
+            &device,
+            &hdr_output_pipeline,
+            config.width,
+            config.height,
+            &buffers.post_buffer,
+            &fog_color_view,
+            &hdr_color_view,
+            &post_pipeline.ps2_noise_view,
+            &post_pipeline.ps2_noise_sampler,
+        );
         let textures = create_initial_textures(&device, &queue, config, &shadow_blur_pipeline);
 
         let bind_groups = create_initial_bind_groups(
@@ -271,6 +283,8 @@ impl RenderContext {
             gtao_pipeline,
             smaa_pipeline,
             smaa_resources,
+            hdr_output_pipeline,
+            hdr_output_resources,
             post_pipeline,
             camera_buffer: buffers.camera_buffer,
             water_camera_buffer: buffers.water_camera_buffer,
@@ -373,6 +387,7 @@ impl RenderContext {
             volumetric_god_rays_enabled: std::sync::atomic::AtomicBool::new(false),
             contact_gtao_enabled: std::sync::atomic::AtomicBool::new(false),
             smaa_quality: std::sync::atomic::AtomicU8::new(post::SmaaQuality::Off as u8),
+            hdr_output_enabled: std::sync::atomic::AtomicBool::new(false),
             soft_shadow_blur_enabled: std::sync::atomic::AtomicBool::new(true),
             shadow_composite_mode: std::sync::atomic::AtomicU8::new(1),
             shadow_draw_order: std::sync::atomic::AtomicU8::new(
@@ -433,6 +448,10 @@ mod tests {
             ctx.smaa_quality(),
             crate::post::SmaaQuality::Off,
             "smaa_quality must default to Off for strict Vanilla PS2 parity"
+        );
+        assert!(
+            !ctx.is_hdr_output_enabled(),
+            "hdr_output_enabled must default to false for strict Vanilla PS2 parity"
         );
         assert!(!ctx.lake_water_enabled.load(Ordering::Relaxed));
         assert!(!ctx.water_reflection_pass_enabled.load(Ordering::Relaxed));

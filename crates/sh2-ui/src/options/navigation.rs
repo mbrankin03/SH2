@@ -215,6 +215,16 @@ impl OptionsMenu {
                 self.sub_screen = OptionsSubScreen::None;
                 Some(OptionsSoundCue::ConfirmSave)
             }
+            OptionsSubScreen::HdrCalibrationWizard => {
+                if self.hdr_wizard_row == super::hdr_wizard::HDR_WIZARD_ROW_COUNT - 1 {
+                    super::hdr_wizard::reset_hdr_wizard_defaults(self);
+                    self.is_dirty = self.draft_config != self.original_config;
+                    Some(OptionsSoundCue::ValueChange)
+                } else {
+                    self.sub_screen = OptionsSubScreen::None;
+                    Some(OptionsSoundCue::ConfirmSave)
+                }
+            }
             OptionsSubScreen::ControllerConfig => {
                 if self.config_row == 0 {
                     match self.config_preset_col {
@@ -281,6 +291,19 @@ impl OptionsMenu {
     pub fn navigate_vertical(&mut self, delta: i32) -> OptionsSoundCue {
         match self.sub_screen {
             OptionsSubScreen::BrightnessCalibration => return OptionsSoundCue::None,
+            OptionsSubScreen::HdrCalibrationWizard => {
+                let count = super::hdr_wizard::HDR_WIZARD_ROW_COUNT;
+                if delta < 0 {
+                    self.hdr_wizard_row = if self.hdr_wizard_row == 0 {
+                        count - 1
+                    } else {
+                        self.hdr_wizard_row - 1
+                    };
+                } else if delta > 0 {
+                    self.hdr_wizard_row = (self.hdr_wizard_row + 1) % count;
+                }
+                return OptionsSoundCue::CursorMove;
+            }
             OptionsSubScreen::ControllerConfig => {
                 // `config_main` (`0x00213a50`): `key_cur ∈ 0..=13` wrapping.
                 if delta < 0 {
@@ -339,6 +362,16 @@ impl OptionsMenu {
                 self.draft_config.game.brightness_level = next;
                 self.is_dirty = self.draft_config != self.original_config;
                 Some(OptionsSoundCue::ValueChange)
+            }
+            OptionsSubScreen::HdrCalibrationWizard => {
+                let changed =
+                    super::hdr_wizard::adjust_hdr_wizard_row(self, if forward { 1 } else { -1 });
+                self.is_dirty = self.draft_config != self.original_config;
+                Some(if changed {
+                    OptionsSoundCue::ValueChange
+                } else {
+                    OptionsSoundCue::None
+                })
             }
             OptionsSubScreen::ControllerConfig => {
                 if self.config_row == 0 {

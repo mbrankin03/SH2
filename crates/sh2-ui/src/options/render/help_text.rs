@@ -60,10 +60,28 @@ pub(crate) fn option_help_text(tab: OptionsTab, name: &str) -> &'static str {
             "Subtle tight-radius grime contact ambient occlusion (Native) vs strict PS2 (1:1)"
         }
         (OptionsTab::Video, "Anti-Aliasing") => {
-            "Pre-grain SMAA morphological anti-aliasing for foliage/edges (Native) vs OFF (PS2 1:1)"
+            "Pre-grain SMAA for foliage & edges (Native) or OFF (PS2 1:1)"
         }
         (OptionsTab::Video, "Film Grain Style") => {
-            "PS2 448p virtual grain (1:1), SH2:EE warm 4K virtual-scaled grain, or fine 128px PC"
+            "PS2 448p grain (1:1), SH2:EE warm 4K virtual, or fine 128px"
+        }
+        (OptionsTab::Video, "HDR Output (scRGB)") => {
+            "16-bit scRGB HDR on supported OLED displays (auto SDR fallback)"
+        }
+        (OptionsTab::Video, "HDR Peak Brightness") => {
+            "Peak highlight luminance (400-1600 nits) with 0.000 nit blacks"
+        }
+        (OptionsTab::Video, "HDR UI Paper-White") => {
+            "Subtitles and menu luminance (100-300 nits) for dark rooms"
+        }
+        (OptionsTab::Video, "QD-OLED Care Mode") => {
+            "Auto-dims idle HUD (100% -> 25%) with subtle +-2 px pixel orbit"
+        }
+        (OptionsTab::Video, "OLED 4:3 Pillarbar Guard") => {
+            "Subtle dark 4:3 pillarbar fill to reduce differential OLED wear"
+        }
+        (OptionsTab::Video, "HDR & Display Wizard") => {
+            "4-step visual wizard for OLED black floor, peak nits & UI white"
         }
 
         (OptionsTab::Audio, "Master Volume") => "Overall master sound and music volume level",

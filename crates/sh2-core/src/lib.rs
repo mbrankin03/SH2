@@ -22,6 +22,7 @@ pub mod lighting;
 pub mod locomotion;
 pub mod math;
 pub mod modern_camera;
+pub mod oled_care;
 pub mod room_loader;
 pub mod scenario;
 pub mod secondary_physics;
@@ -69,11 +70,11 @@ pub use combat::{
     HOLD_TIMER_THRESHOLD, PS2_PRESSURE_HEAVY_THRESHOLD, SH2_ATTACK_LIST,
 };
 pub use config::{
-    ActionDifficulty, AppConfig, AudioOptions, AudioPackDetectionStatus, AudioPackPreference,
-    AudioPackSource, BulletMultiplier, ButtonGlyphStyle, CombatInputMode, ControlOptions,
-    CutawayQuality, EnhancedPreset, FmvCutsceneSource, FogQuality, FrameRateCap, GameLanguage,
-    GameOptions, InternalResolution, LightingProfile, ModEntryConfig, ModsConfig,
-    OutdoorStreamingMode, RiddleDifficulty, ShadowQualityMode, SpatialAudioMode,
+    ActionDifficulty, AntiAliasingMode, AppConfig, AudioOptions, AudioPackDetectionStatus,
+    AudioPackPreference, AudioPackSource, BulletMultiplier, ButtonGlyphStyle, CombatInputMode,
+    ControlOptions, CutawayQuality, EnhancedPreset, FilmGrainStyle, FmvCutsceneSource, FogQuality,
+    FrameRateCap, GameLanguage, GameOptions, InternalResolution, LightingProfile, ModEntryConfig,
+    ModsConfig, OutdoorStreamingMode, RiddleDifficulty, ShadowQualityMode, SpatialAudioMode,
     SpeakerConfiguration, VideoOptions, WindowDisplayMode, WorldTextureQuality,
 };
 pub use cutaway::{
@@ -240,6 +241,7 @@ pub use modern_camera::{
     ReticleMode, SpringArmConfig, SpringArmState, FIRST_PERSON_NEAR_CLIP_UNITS,
     STANDARD_NEAR_CLIP_UNITS,
 };
+pub use oled_care::OledCareState;
 pub use room_loader::{
     default_room_id_for_stage, resolve_room_id_for_stage_or_override, stage_room_descriptor,
     StageRoomDescriptor,

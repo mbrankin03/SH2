@@ -24,6 +24,8 @@ pub enum OptionsSubScreen {
     ControllerConfig,
     /// Unsaved-changes confirmation modal (`Save & Apply` / `Discard` / `Cancel`, `SH2-253`).
     UnsavedChangesPrompt,
+    /// 4-step Brightness, Contrast & HDR Visual Calibration Wizard (`native-upgrade`, `SH2-97`).
+    HdrCalibrationWizard,
 }
 
 /// Direction for `allow_u/d/l/r` (`0x00218ca0..0x00219bd0`) pulsing arrow triangles.

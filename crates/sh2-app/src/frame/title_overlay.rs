@@ -76,9 +76,15 @@ pub(super) fn render_title_menu_overlay(
         _ => active_title_bg.or(state.splash_konami_bg.as_ref()),
     };
 
-    let ui_vp = state.ps2_ui_viewport();
     let win_w = state.surface_config.width.max(1) as f32;
     let win_h = state.surface_config.height.max(1) as f32;
+    let ui_vp = if phase == TitlePhase::OptionsMenu
+        && state.menu_ctrl.options_menu.sub_screen == sh2_ui::OptionsSubScreen::HdrCalibrationWizard
+    {
+        (0.0, 0.0, win_w, win_h)
+    } else {
+        state.ps2_ui_viewport()
+    };
     // Aspect-preserving UV crop for `sh2e/pic/etc/start00.tex` (`2732×2048` = 4:3) so it fills
     // 4:3, 16:9, and 21:9 natively without horizontal stretching or black bars.
     const TEX_ASPECT: f32 = 2732.0 / 2048.0;

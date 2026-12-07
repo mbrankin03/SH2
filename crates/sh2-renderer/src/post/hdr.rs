@@ -1,0 +1,359 @@
+//! True 16-bit Linear scRGB HDR Output Pipeline (`native-upgrade`, `SH2-97`).
+//!
+//! In `wgpu 23.0`, configuring a Vulkan/Wayland/Android/DXGI swapchain with
+//! [`wgpu::TextureFormat::Rgba16Float`] automatically negotiates
+//! `VK_COLOR_SPACE_EXTENDED_SRGB_LINEAR_EXT` (scRGB linear, where `1.0 = 80 nits` SDR reference
+//! white and `peak_nits / 80.0` represents calibrated peak brightness).
+//!
+//! Strictly gated behind `VideoOptions::hdr_output` (`false` in `Ps2Authentic`). When disabled,
+//! the standard 8-bit `ldr_output_texture` SDR pipeline runs untouched.
+
+use bytemuck::{Pod, Zeroable};
+
+/// scRGB linear reference white in nits (`1.0 == 80.0 nits`, IEC 61966-2-2 / Vulkan `EXTENDED_SRGB_LINEAR_EXT`).
+pub const SCRGB_REFERENCE_WHITE_NITS: f32 = 80.0;
+
+/// Default shoulder compression knee ratio relative to paper-white (`0.85`, `native-upgrade`).
+pub const DEFAULT_HDR_SHOULDER_KNEE_RATIO: f32 = 0.85;
+
+/// Converts luminance in nits to scRGB linear units (`nits / 80.0`).
+#[must_use]
+pub fn nits_to_scrgb(nits: f32) -> f32 {
+    (nits / SCRGB_REFERENCE_WHITE_NITS).max(0.0)
+}
+
+/// Converts scRGB linear units to luminance in nits (`scrgb * 80.0`).
+#[must_use]
+pub fn scrgb_to_nits(scrgb: f32) -> f32 {
+    (scrgb * SCRGB_REFERENCE_WHITE_NITS).max(0.0)
+}
+
+/// CPU reference implementation of the HDR scRGB output transfer curve in `hdr_output.wgsl`
+/// for deterministic golden-vector unit testing (`SH2-97`).
+#[must_use]
+pub fn evaluate_hdr_scrgb_luminance(scene_val: f32, peak_nits: f32, paper_white_nits: f32) -> f32 {
+    if scene_val <= 0.0 || !scene_val.is_finite() {
+        return 0.0;
+    }
+    let linear = if scene_val <= 1.0 {
+        scene_val.powf(2.2)
+    } else {
+        1.0 + (scene_val - 1.0) * 2.2
+    };
+    let peak_scrgb = peak_nits.max(SCRGB_REFERENCE_WHITE_NITS) / SCRGB_REFERENCE_WHITE_NITS;
+    let pw_scrgb = paper_white_nits.max(SCRGB_REFERENCE_WHITE_NITS) / SCRGB_REFERENCE_WHITE_NITS;
+    let expanded = if linear > 0.50 {
+        let peak_ratio = (peak_scrgb / pw_scrgb.max(1.0)).max(1.0);
+        let hi_gain = 1.0 + (peak_ratio - 1.0) * 0.35;
+        0.50 + (linear - 0.50) * hi_gain
+    } else {
+        linear
+    };
+    let knee = pw_scrgb * DEFAULT_HDR_SHOULDER_KNEE_RATIO;
+    let scaled = expanded * pw_scrgb;
+    let mut mapped = if scaled <= knee {
+        scaled
+    } else {
+        let headroom = (peak_scrgb - knee).max(0.01);
+        let excess = scaled - knee;
+        knee + headroom * (excess / (excess + headroom))
+    };
+    let guard_knee = peak_scrgb * 0.85;
+    if mapped > guard_knee {
+        let ch_headroom = (peak_scrgb - guard_knee).max(0.01);
+        mapped = peak_scrgb - ch_headroom * (-((mapped - guard_knee) / ch_headroom)).exp();
+    }
+    mapped
+}
+
+/// GPU uniform block for [`HdrOutputPipeline`] (`16` bytes, 16-byte aligned).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
+pub struct HdrOutputUniforms {
+    /// `[peak_nits, paper_white_nits, shoulder_knee_ratio, hdr_contrast]`.
+    pub params: [f32; 4],
+}
+
+impl Default for HdrOutputUniforms {
+    fn default() -> Self {
+        Self {
+            params: [1000.0, 200.0, DEFAULT_HDR_SHOULDER_KNEE_RATIO, 1.0],
+        }
+    }
+}
+
+impl HdrOutputUniforms {
+    /// Builds calibrated [`HdrOutputUniforms`] with default `1.0` Gamma 2.2 contrast.
+    #[must_use]
+    pub fn new(peak_nits: f32, paper_white_nits: f32) -> Self {
+        Self::with_contrast(peak_nits, paper_white_nits, 1.0)
+    }
+
+    /// Builds calibrated [`HdrOutputUniforms`] from peak nits, paper-white nits, and contrast (`0.80..=1.25`).
+    #[must_use]
+    pub fn with_contrast(peak_nits: f32, paper_white_nits: f32, hdr_contrast: f32) -> Self {
+        Self {
+            params: [
+                peak_nits.clamp(400.0, 1600.0),
+                paper_white_nits.clamp(100.0, 300.0),
+                DEFAULT_HDR_SHOULDER_KNEE_RATIO,
+                hdr_contrast.clamp(0.80, 1.25),
+            ],
+        }
+    }
+}
+
+/// Compute pipeline converting HDR scene radiance into calibrated `Rgba16Float` scRGB output (`SH2-97`).
+pub struct HdrOutputPipeline {
+    pub pipeline: wgpu::ComputePipeline,
+    pub bind_group_layout: wgpu::BindGroupLayout,
+    pub uniform_buffer: wgpu::Buffer,
+}
+
+impl HdrOutputPipeline {
+    /// WGSL compute shader source (exposed for `shader_validation_tests`).
+    pub const WGSL_SHADER: &'static str = include_str!("hdr_output.wgsl");
+
+    /// Creates the HDR scRGB output compute pipeline and default calibration uniform buffer.
+    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("HDR scRGB Output Compute Shader (SH2-97)"),
+            source: wgpu::ShaderSource::Wgsl(Self::WGSL_SHADER.into()),
+        });
+
+        let bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("HDR scRGB Output Bind Group Layout"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 3,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::StorageTexture {
+                        access: wgpu::StorageTextureAccess::WriteOnly,
+                        format: wgpu::TextureFormat::Rgba16Float,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 4,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 5,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
+        });
+
+        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("HDR scRGB Output Pipeline Layout"),
+            bind_group_layouts: &[&bind_group_layout],
+            push_constant_ranges: &[],
+        });
+
+        let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some("HDR scRGB Output Compute Pipeline (SH2-97)"),
+            layout: Some(&layout),
+            module: &shader,
+            entry_point: Some("main"),
+            compilation_options: Default::default(),
+            cache: None,
+        });
+
+        let uniform_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("HDR scRGB Output Uniform Buffer (SH2-97)"),
+            size: std::mem::size_of::<HdrOutputUniforms>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        queue.write_buffer(
+            &uniform_buffer,
+            0,
+            bytemuck::bytes_of(&HdrOutputUniforms::default()),
+        );
+
+        Self {
+            pipeline,
+            bind_group_layout,
+            uniform_buffer,
+        }
+    }
+
+    /// Uploads updated HDR calibration parameters (`peak_nits`, `paper_white_nits`) to the GPU.
+    pub fn update_uniforms(&self, queue: &wgpu::Queue, uniforms: &HdrOutputUniforms) {
+        queue.write_buffer(&self.uniform_buffer, 0, bytemuck::bytes_of(uniforms));
+    }
+
+    /// Creates a bind group targeting `src_view` -> `dst_view`.
+    pub fn create_bind_group(
+        &self,
+        device: &wgpu::Device,
+        post_buffer: &wgpu::Buffer,
+        src_view: &wgpu::TextureView,
+        dst_view: &wgpu::TextureView,
+        noise_view: &wgpu::TextureView,
+        noise_sampler: &wgpu::Sampler,
+    ) -> wgpu::BindGroup {
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("HDR scRGB Output Bind Group"),
+            layout: &self.bind_group_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: post_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: self.uniform_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(src_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::TextureView(dst_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: wgpu::BindingResource::TextureView(noise_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 5,
+                    resource: wgpu::BindingResource::Sampler(noise_sampler),
+                },
+            ],
+        })
+    }
+}
+
+/// Resolution-dependent `Rgba16Float` HDR output target and bind groups (`SH2-97`).
+pub struct HdrOutputResources {
+    pub output_texture: wgpu::Texture,
+    pub output_view: wgpu::TextureView,
+    pub fog_bind_group: wgpu::BindGroup,
+    pub direct_bind_group: wgpu::BindGroup,
+}
+
+impl HdrOutputResources {
+    /// Creates the full-resolution `Rgba16Float` scRGB output texture and fog/direct bind groups.
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        device: &wgpu::Device,
+        pipeline: &HdrOutputPipeline,
+        width: u32,
+        height: u32,
+        post_buffer: &wgpu::Buffer,
+        fog_color_view: &wgpu::TextureView,
+        hdr_color_view: &wgpu::TextureView,
+        noise_view: &wgpu::TextureView,
+        noise_sampler: &wgpu::Sampler,
+    ) -> Self {
+        let output_texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("HDR scRGB Output Texture (SH2-97)"),
+            size: wgpu::Extent3d {
+                width: width.max(1),
+                height: height.max(1),
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba16Float,
+            usage: wgpu::TextureUsages::STORAGE_BINDING
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let output_view = output_texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let fog_bind_group = pipeline.create_bind_group(
+            device,
+            post_buffer,
+            fog_color_view,
+            &output_view,
+            noise_view,
+            noise_sampler,
+        );
+        let direct_bind_group = pipeline.create_bind_group(
+            device,
+            post_buffer,
+            hdr_color_view,
+            &output_view,
+            noise_view,
+            noise_sampler,
+        );
+        Self {
+            output_texture,
+            output_view,
+            fog_bind_group,
+            direct_bind_group,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hdr_scrgb_curve_preserves_true_oled_black_and_high_nit_peaks() {
+        assert_eq!(std::mem::size_of::<HdrOutputUniforms>(), 16);
+
+        // True 0.000 nit OLED black
+        assert_eq!(evaluate_hdr_scrgb_luminance(0.0, 1000.0, 200.0), 0.0);
+
+        // Near-black shadow detail is strictly positive and monotonic (zero black crush)
+        let s_low = evaluate_hdr_scrgb_luminance(0.02, 1000.0, 200.0);
+        let s_mid = evaluate_hdr_scrgb_luminance(0.05, 1000.0, 200.0);
+        assert!(s_low > 0.0 && s_mid > s_low);
+
+        // Diffuse white (1.0) expands smoothly with peak headroom, flashlight (3.0) lifts further,
+        // and extreme sparks (50.0) approach 1000 nits without clipping above peak_nits.
+        let white_400 = scrgb_to_nits(evaluate_hdr_scrgb_luminance(1.0, 400.0, 200.0));
+        let white_1000 = scrgb_to_nits(evaluate_hdr_scrgb_luminance(1.0, 1000.0, 200.0));
+        let flash_nits = scrgb_to_nits(evaluate_hdr_scrgb_luminance(3.0, 1000.0, 200.0));
+        let spark_nits = scrgb_to_nits(evaluate_hdr_scrgb_luminance(50.0, 1000.0, 200.0));
+        assert!(white_400 > 170.0 && white_400 < white_1000);
+        assert!(white_1000 > 200.0 && white_1000 < 400.0);
+        assert!(flash_nits > 450.0 && flash_nits < 1000.0);
+        assert!(spark_nits > 900.0 && spark_nits <= 1000.0);
+    }
+}

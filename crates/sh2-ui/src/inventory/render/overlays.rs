@@ -17,20 +17,37 @@ pub(super) fn draw_item_footer(
     rasterizer: &mut TextRasterizer,
     c: Ps2Canvas,
 ) {
-    // `SLUS_202.28` `font_print` (`0x001d4c00`, `Item/otn_itemmain.c:1995-2020`) & retail PC
-    // `sh2pc.exe` (`sh2pc_00470000.c:2272, 2280`): both Item Name `(0x14 = 20, 0x145 = 325)` and
-    // Description `(0x2d = 45, 0x168 = 360)` are drawn inside `fontCrushOn()` (`0x001b9f60`),
-    // selecting `FontSize[1]` (`16x24`) and `FontDataTable[1]` (`RETAIL_FONT1_WIDTHS` at
-    // `0x002fbf58`, `advance = width + 3`, `space = 7` virtual px from `Font/font.c:668-676`).
-    let small_px = ((24.0 * c.sy).round() as usize).max(11);
+    // `SLUS_202.28` `font_print` (`0x001d4c00`, `Item/otn_itemmain.c:1995-2020`) + `kage_font`
+    // (`0x001d5b50`, `Item/otn_itemmain.c:2507-2525`) & retail PC `sh2pc.exe` (`sh2pc_00470000.c:2272, 2280`):
+    // - Both Item Name `(0x14 = 20, 0x145 = 325)` and Description `(0x2d = 45, 0x168 = 360)` are
+    //   drawn inside `fontCrushOn()` (`0x001b9f60`), selecting `FontSize[1]` (`16x24` body inside
+    //   `32 * 24 / 30 = 25.6`-virtual-px cell) and `RETAIL_FONT1_WIDTHS` (`0x002fbf58`).
+    // - `kage_font` draws a `(+2, +2)` virtual-px gray shadow (`(128 >> 2) = 32` in 7-bit PS2 RGB
+    //   -> `[64, 64, 64, 255]`) behind the white foreground so glyphs carry subtle weight on black.
+    let small_px = ((25.6 * c.sy).round() as usize).max(11);
     let x_scale = c.sx / c.sy;
     let name_x = c.xi(20.0);
     let name_y = c.yi(309.0).saturating_sub((small_px * 3) / 4);
     let desc_x = c.xi(45.0);
     let desc_y = c.yi(344.0).saturating_sub((small_px * 3) / 4);
     let line_step = ((26.0 * c.sy).round() as usize).max(small_px + 2);
+    let kage_dx = (2.0 * c.sx).round().max(1.0) as usize;
+    let kage_dy = (2.0 * c.sy).round().max(1.0) as usize;
+    let kage_shadow = Sh2TextColor::Custom {
+        top: [64, 64, 64, 255],
+        bottom: [64, 64, 64, 255],
+    };
 
     if let Some(meta) = screen.selected_item_id().and_then(item_metadata) {
+        font.draw_line_small_aspect(
+            rasterizer,
+            meta.name,
+            (name_x + kage_dx, name_y + kage_dy),
+            small_px,
+            x_scale,
+            kage_shadow,
+            false,
+        );
         font.draw_line_small_aspect(
             rasterizer,
             meta.name,
@@ -38,10 +55,19 @@ pub(super) fn draw_item_footer(
             small_px,
             x_scale,
             Sh2TextColor::White,
-            true,
+            false,
         );
         let mut line_y = desc_y;
         for line in meta.description.lines().take(3) {
+            font.draw_line_small_aspect(
+                rasterizer,
+                line,
+                (desc_x + kage_dx, line_y + kage_dy),
+                small_px,
+                x_scale,
+                kage_shadow,
+                false,
+            );
             font.draw_line_small_aspect(
                 rasterizer,
                 line,
@@ -49,7 +75,7 @@ pub(super) fn draw_item_footer(
                 small_px,
                 x_scale,
                 Sh2TextColor::White,
-                true,
+                false,
             );
             line_y += line_step;
         }

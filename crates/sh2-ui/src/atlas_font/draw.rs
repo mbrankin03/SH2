@@ -303,9 +303,9 @@ impl AtlasFont {
         let (x, y) = pos;
         let px_height = px_height.max(4);
         let x_scale = x_scale.max(0.25);
-        // `FontSize[1] = 16x24`: 1 virtual `512x480` pixel = `px_height / 24.0` vertically,
-        // and `virtual_px_y * x_scale` horizontally.
-        let virtual_px_y = px_height as f32 / 24.0;
+        // `FontSize[1] = 16x24` inside `32 * (24/30) = 25.6`-virtual-px full atlas cell:
+        // 1 virtual `512x480` pixel = `px_height / 25.6` vertically, and `virtual_px_y * x_scale` horizontally.
+        let virtual_px_y = px_height as f32 / (PS2_FONT_ATLAS_CELL_HEIGHT_VIRTUAL * (24.0 / 30.0));
         let virtual_px_x = virtual_px_y * x_scale;
         let off_x = virtual_px_x.round().max(1.0) as usize;
         let off_y = virtual_px_y.round().max(1.0) as usize;

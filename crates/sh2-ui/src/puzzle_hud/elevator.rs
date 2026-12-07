@@ -57,12 +57,14 @@ pub fn draw_elevator_panel_hud(
         return;
     }
 
-    let panel_w = (w / 4).clamp(240, 340);
+    let scale = (h as f32 / 720.0).max(0.5);
+    let sp = |v: f32| (v * scale).round().max(1.0) as usize;
+    let panel_w = (w / 4).clamp(sp(240.0), sp(340.0));
     let floors = panel.available_floors();
-    let row_h = 46usize;
-    let header_h = 48usize;
-    let footer_h = 34usize;
-    let panel_h = header_h + floors.len() * row_h + footer_h + 16;
+    let row_h = sp(46.0);
+    let header_h = sp(48.0);
+    let footer_h = sp(34.0);
+    let panel_h = header_h + floors.len() * row_h + footer_h + sp(16.0);
     let x0 = w.saturating_sub(panel_w).saturating_sub(w / 14);
     let y0 = h.saturating_sub(panel_h) / 2;
 
@@ -71,33 +73,35 @@ pub fn draw_elevator_panel_hud(
 
     // Translucent dark slate backing box
     rast.fill_rect(x0, y0, panel_w, panel_h, [10, 12, 16, 210]);
-    rast.draw_rect_outline(x0, y0, panel_w, panel_h, 2, [140, 145, 155, 190]);
+    rast.draw_rect_outline(x0, y0, panel_w, panel_h, sp(2.0), [140, 145, 155, 190]);
 
     // Header title
     font.draw_line_centered(
         rast,
         elevator_title(panel.kind),
-        (x0 + panel_w / 2, y0 + 14),
-        20,
+        (x0 + panel_w / 2, y0 + sp(14.0)),
+        sp(20.0),
         Sh2TextColor::White,
         true,
     );
 
     // Floor button rows
+    let pad_x = sp(18.0);
+    let row_gap = sp(8.0);
     for (idx, &floor) in floors.iter().enumerate() {
         let ry = y0 + header_h + idx * row_h;
-        let rx = x0 + 18;
-        let rw = panel_w - 36;
-        let rh = row_h - 8;
+        let rx = x0 + pad_x;
+        let rw = panel_w.saturating_sub(pad_x * 2);
+        let rh = row_h.saturating_sub(row_gap);
         let selected = idx == panel.cursor_index;
         let is_current = floor == panel.current_floor;
 
         if selected {
             rast.fill_rect(rx, ry, rw, rh, tint_fill);
-            rast.draw_rect_outline(rx, ry, rw, rh, 3, tint_border);
+            rast.draw_rect_outline(rx, ry, rw, rh, sp(3.0), tint_border);
         } else {
             rast.fill_rect(rx, ry, rw, rh, [24, 28, 34, 180]);
-            rast.draw_rect_outline(rx, ry, rw, rh, 1, [90, 96, 108, 160]);
+            rast.draw_rect_outline(rx, ry, rw, rh, sp(1.0), [90, 96, 108, 160]);
         }
 
         let label = if is_current {
@@ -110,16 +114,23 @@ pub fn draw_elevator_panel_hud(
         } else {
             [215, 220, 228, 235]
         };
-        font.draw_line(rast, &label, (rx + 18, ry + 8), 22, color, true);
+        font.draw_line(
+            rast,
+            &label,
+            (rx + pad_x, ry + row_gap),
+            sp(22.0),
+            color,
+            true,
+        );
     }
 
     // Controls footer
-    let fy = y0 + panel_h - footer_h + 4;
+    let fy = y0 + panel_h - footer_h + sp(4.0);
     font.draw_line_centered(
         rast,
         "UP/DOWN: Floor   E: Press   BKSP: Exit",
         (x0 + panel_w / 2, fy),
-        15,
+        sp(15.0),
         Sh2TextColor::MutedFooter,
         true,
     );

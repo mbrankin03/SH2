@@ -261,3 +261,43 @@ impl WorldTextureQuality {
         }
     }
 }
+
+/// UI text font rendering backend (`SH2-124`, `native-upgrade`).
+///
+/// Defaults to [`Self::AuthenticBitmap`] so strict 1:1 Vanilla PS2/PC parity is unaffected
+/// unless the player opts into [`Self::HdVectorPalatino`] (or selects the `NativeEnhanced` preset).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+pub enum UiFontRenderer {
+    /// 1:1 original PS2 / SH2:EE bitmap glyph atlas (`font000.png` / embedded `font_normal.png`).
+    #[default]
+    AuthenticBitmap,
+    /// Crisp infinite-resolution vector Palatino Regular (`120%` vertical / `97%` horizontal
+    /// scaling) locked to `RETAIL_FONT0_WIDTHS` (`sh2pc.exe @ 0x803920` / `SLUS_202.28 @ 0x002BAF48`).
+    HdVectorPalatino,
+}
+
+impl UiFontRenderer {
+    /// User-facing Options label.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::AuthenticBitmap => "Authentic Bitmap (font000)",
+            Self::HdVectorPalatino => "HD Vector Palatino",
+        }
+    }
+
+    /// Toggles between `AuthenticBitmap` and `HdVectorPalatino`.
+    #[must_use]
+    pub const fn toggle(self) -> Self {
+        match self {
+            Self::AuthenticBitmap => Self::HdVectorPalatino,
+            Self::HdVectorPalatino => Self::AuthenticBitmap,
+        }
+    }
+
+    /// Returns `true` when crisp vector Palatino glyph rasterization is active.
+    #[must_use]
+    pub const fn is_vector(self) -> bool {
+        matches!(self, Self::HdVectorPalatino)
+    }
+}

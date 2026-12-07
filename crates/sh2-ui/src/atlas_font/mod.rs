@@ -14,11 +14,15 @@
 //!   text renders out-of-the-box regardless of external file layouts or mod configurations.
 
 mod cache;
-
 mod draw;
+mod vector;
+
 use cache::GlyphMaskCache;
+use sh2_core::config::UiFontRenderer;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Mutex, OnceLock};
+use vector::AtlasVerticalMetrics;
 
 const CELL_W: usize = 44;
 const CELL_H: usize = 64;
@@ -111,10 +115,12 @@ struct Glyph {
     advance: usize,
 }
 
-/// Retail atlas font (normal type 0 glyphs).
+/// Retail atlas font (normal type 0 glyphs) with optional 1:1 vector Palatino backend (`SH2-124`).
 pub struct AtlasFont {
     glyphs: Vec<Glyph>,
     mask_cache: Mutex<GlyphMaskCache>,
+    vertical_metrics: AtlasVerticalMetrics,
+    active_renderer: AtomicU8,
 }
 
 impl AtlasFont {
@@ -169,10 +175,56 @@ impl AtlasFont {
                 advance,
             });
         }
+        let vertical_metrics = Self::measure_vertical_metrics(&glyphs);
         Some(Self {
             glyphs,
             mask_cache: Mutex::new(GlyphMaskCache::default()),
+            vertical_metrics,
+            active_renderer: AtomicU8::new(0),
         })
+    }
+
+    /// Extracts `'H'` cap top and vertical ink span from the loaded bitmap atlas so vector
+    /// Palatino glyphs lock 1:1 to `font000.png`'s vertical baseline inside `CELL_H`.
+    fn measure_vertical_metrics(glyphs: &[Glyph]) -> AtlasVerticalMetrics {
+        let h_id = ('H' as u32 - FIRST_CHAR) as usize;
+        let Some(g) = glyphs.get(h_id) else {
+            return AtlasVerticalMetrics::default();
+        };
+        let mut min_y = CELL_H;
+        let mut max_y = 0usize;
+        for y in 0..CELL_H {
+            for x in 0..CELL_W {
+                if g.alpha[y * CELL_W + x] > 80 {
+                    min_y = min_y.min(y);
+                    max_y = max_y.max(y);
+                }
+            }
+        }
+        if min_y <= max_y {
+            AtlasVerticalMetrics {
+                cap_top_frac: min_y as f32 / CELL_H as f32,
+                cap_height_frac: (max_y - min_y + 1) as f32 / CELL_H as f32,
+            }
+        } else {
+            AtlasVerticalMetrics::default()
+        }
+    }
+
+    /// Returns the currently active font rendering backend (`AuthenticBitmap` or `HdVectorPalatino`).
+    #[must_use]
+    pub fn renderer(&self) -> UiFontRenderer {
+        if self.active_renderer.load(Ordering::Relaxed) != 0 {
+            UiFontRenderer::HdVectorPalatino
+        } else {
+            UiFontRenderer::AuthenticBitmap
+        }
+    }
+
+    /// Switches the active font rendering backend live (`SH2-124`).
+    pub fn set_renderer(&self, mode: UiFontRenderer) {
+        self.active_renderer
+            .store(u8::from(mode.is_vector()), Ordering::Relaxed);
     }
 
     /// Loads and decodes an external PNG atlas such as `font000.png`.

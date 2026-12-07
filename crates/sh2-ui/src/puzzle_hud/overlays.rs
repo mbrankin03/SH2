@@ -317,26 +317,30 @@ pub fn draw_puzzle_hud(
 fn draw_compact_banner(rast: &mut TextRasterizer, font: &AtlasFont, title: &str, hint: &str) {
     let w = rast.width;
     let h = rast.height;
-    let box_w = (w * 7 / 10).clamp(440, 820).min(w.saturating_sub(24));
-    let box_h = 74usize;
+    let scale = (h as f32 / 720.0).max(0.5);
+    let sp = |v: f32| (v * scale).round().max(1.0) as usize;
+    let box_w = (w * 7 / 10)
+        .clamp(sp(440.0), sp(820.0))
+        .min(w.saturating_sub(sp(24.0)));
+    let box_h = sp(74.0);
     let x0 = w.saturating_sub(box_w) / 2;
-    let y0 = h.saturating_sub(box_h).saturating_sub(28);
+    let y0 = h.saturating_sub(box_h).saturating_sub(sp(28.0));
 
     rast.fill_rect(x0, y0, box_w, box_h, PANEL_BG);
-    rast.draw_rect_outline(x0, y0, box_w, box_h, 2, PANEL_BORDER);
+    rast.draw_rect_outline(x0, y0, box_w, box_h, sp(2.0), PANEL_BORDER);
     font.draw_line_centered(
         rast,
         title,
-        (x0 + box_w / 2, y0 + 12),
-        20,
+        (x0 + box_w / 2, y0 + sp(12.0)),
+        sp(20.0),
         Sh2TextColor::White,
         true,
     );
     font.draw_line_centered(
         rast,
         hint,
-        (x0 + box_w / 2, y0 + 44),
-        15,
+        (x0 + box_w / 2, y0 + sp(44.0)),
+        sp(15.0),
         Sh2TextColor::MutedFooter,
         true,
     );

@@ -150,15 +150,42 @@ pub(super) fn render_hud(
             return;
         }
         CampaignPhase::FmvPlayback { .. } => {
-            state.begin_hud_overlay();
-            render_fmv_subtitles(state);
-            if fade_alpha > 0.005 {
-                let w = state.menu_rasterizer.width;
-                let h = state.menu_rasterizer.height;
-                let a = (fade_alpha.clamp(0.0, 1.0) * 255.0).round() as u8;
-                state.menu_rasterizer.fill_rect(0, 0, w, h, [0, 0, 0, a]);
+            let fade_u8 = if fade_alpha > 0.005 {
+                (fade_alpha.clamp(0.0, 1.0) * 255.0).round() as u8
+            } else {
+                0
+            };
+            let sub_line = crate::rooms::fmv_player::active_fmv_subtitle_text(state);
+            if sub_line.is_none() && fade_u8 == 0 {
+                return;
             }
-            state.finish_hud_overlay(encoder, surface_view);
+            let mut h = sh2_ui::UiFingerprintHasher::with_tag(0x464D_5653_5542_3031);
+            h.write_usize(state.menu_rasterizer.width);
+            h.write_usize(state.menu_rasterizer.height);
+            h.write_u8(fade_u8);
+            h.write_u8(u8::from(font.renderer().is_vector()));
+            if let Some(ref line) = sub_line {
+                h.write_u8(1);
+                h.write_str(line);
+            } else {
+                h.write_u8(0);
+            }
+            let fp = h.finish();
+            state.reset_hud_overlay_tint();
+            let needs_redraw = state.menu_overlay_fingerprint != Some(fp);
+            if needs_redraw {
+                state.menu_rasterizer.clear();
+                render_fmv_subtitles(state);
+                if fade_u8 > 0 {
+                    let w = state.menu_rasterizer.width;
+                    let h_px = state.menu_rasterizer.height;
+                    state
+                        .menu_rasterizer
+                        .fill_rect(0, 0, w, h_px, [0, 0, 0, fade_u8]);
+                }
+                state.menu_overlay_fingerprint = Some(fp);
+            }
+            state.present_hud_overlay(encoder, surface_view, needs_redraw);
             return;
         }
         CampaignPhase::OverlayMenu(_) => {

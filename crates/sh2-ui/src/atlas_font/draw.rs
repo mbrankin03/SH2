@@ -61,17 +61,27 @@ impl AtlasFont {
     /// Looks up or computes and caches the resampled coverage mask for `(glyph_id, px_height, x_scale)`.
     fn cached_mask(&self, glyph_id: usize, px_height: usize, x_scale: f32) -> Arc<CachedGlyphMask> {
         let clamped_scale = x_scale.max(0.25);
-        let key = GlyphCacheKey::new(glyph_id, px_height, clamped_scale);
+        let use_vector = self.renderer().is_vector();
+        let key = GlyphCacheKey::new(glyph_id, px_height, clamped_scale, use_vector);
         if let Ok(mut cache) = self.mask_cache.lock() {
             if let Some(hit) = cache.get(key) {
                 return hit;
             }
         }
-        let mask = Arc::new(Self::rasterize_glyph_mask(
-            &self.glyphs[glyph_id],
-            px_height,
-            clamped_scale,
-        ));
+        let mask_val = if use_vector {
+            super::vector::rasterize_palatino_glyph_mask(
+                glyph_id,
+                px_height,
+                clamped_scale,
+                self.vertical_metrics,
+            )
+            .unwrap_or_else(|| {
+                Self::rasterize_glyph_mask(&self.glyphs[glyph_id], px_height, clamped_scale)
+            })
+        } else {
+            Self::rasterize_glyph_mask(&self.glyphs[glyph_id], px_height, clamped_scale)
+        };
+        let mask = Arc::new(mask_val);
         if let Ok(mut cache) = self.mask_cache.lock() {
             cache.insert(key, Arc::clone(&mask));
         }

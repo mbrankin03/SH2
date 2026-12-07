@@ -83,6 +83,9 @@ pub(crate) fn option_help_text(tab: OptionsTab, name: &str) -> &'static str {
         (OptionsTab::Video, "HDR & Display Wizard") => {
             "4-step visual wizard for OLED black floor, peak nits & UI white"
         }
+        (OptionsTab::Video, "Font Renderer") => {
+            "1:1 PS2/SH2:EE bitmap atlas (font000) vs crisp 4K vector Palatino"
+        }
 
         (OptionsTab::Audio, "Master Volume") => "Overall master sound and music volume level",
         (OptionsTab::Audio, "BGM Volume") => "Background music volume level",
@@ -249,6 +252,9 @@ pub(crate) fn option_help_text(tab: OptionsTab, name: &str) -> &'static str {
         }
         (OptionsTab::Enhanced, "Free 3D Item Orbit") => {
             "Free 3D item orbit & zoom during Examine (Native) vs fixed PS2 Examine (1:1)"
+        }
+        (OptionsTab::Enhanced, "Font Renderer") => {
+            "1:1 PS2/SH2:EE bitmap atlas (font000) vs crisp 4K vector Palatino"
         }
         (OptionsTab::Enhanced, "Audio Pack") => {
             "Select BGM & SFX audio source (Auto, SH2:EE 48 kHz Lossless, or Original PS2/PC)"

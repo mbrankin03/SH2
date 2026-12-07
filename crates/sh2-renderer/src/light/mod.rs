@@ -18,6 +18,7 @@
 //!     `UpdateReflections` (`0x00126f90`), `UpdateExtras` (`0x00127360`).
 
 pub mod character_pool;
+pub mod clustered;
 pub mod cutscene;
 pub mod flashlight_reflection;
 pub mod jms_spot;
@@ -28,6 +29,13 @@ pub use character_pool::{
     CHARACTER_EXTRA_LIGHT_LIMIT, CHARACTER_LIGHT_SLOT_COUNT, CHARACTER_PARALLEL_MATRIX_LIMIT,
     FAKE_LIGHT_MIN_ATTENUATION, MODEL3_LIGHT_ENV_RADIUS_MM, PS2_LUMA_WEIGHTS, PS2_NHM_UV_BIAS_COL,
     UPDATE_EXTRAS_NIGHT_REFLECTION_SCALE,
+};
+pub use clustered::{
+    cluster_z_bounds, cluster_z_slice, pack_clustered_lights_and_atlas, ClusterAabbGpu,
+    ClusterGridCellGpu, ClusterGridUniforms, ClusterLightKind, ClusteredLightInput,
+    ClusteredLightPipeline, GpuClusterLight, PackedClusteredFrame, CLUSTER_GRID_X, CLUSTER_GRID_Y,
+    CLUSTER_GRID_Z, CLUSTER_INDEX_BUFFER_LEN, CLUSTER_TOTAL_COUNT, MAX_CLUSTER_LIGHTS,
+    MAX_LIGHTS_PER_CLUSTER, SHADOW_SLOT_NONE, WGSL_CLUSTERED_LIGHT_FUNCTIONS,
 };
 pub use cutscene::{
     build_cutscene_light_uniforms, CutsceneLightInput, CHARACTER_POOL_LINEAR_SCALE,

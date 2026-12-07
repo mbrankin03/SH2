@@ -9,12 +9,19 @@
 //! - [`pcss`]: Native Enhanced `2048x2048` GPU PCSS spotlight shadow map (static map + 4-bone LBS
 //!   skeletal self-shadowing) with contact-hardening penumbras.
 
+pub mod atlas;
 pub mod blur;
 pub mod draw_order;
 pub mod pcss;
 pub mod stencil;
 pub mod volume;
 
+pub use atlas::{
+    compute_spot_shadow_view_proj, ShadowAtlasAllocator, ShadowAtlasPassItem, ShadowAtlasPipeline,
+    ShadowAtlasRect, ShadowAtlasSlotGpu, ShadowAtlasUniforms, ShadowTileSize,
+    MAX_SHADOW_ATLAS_SLOTS, SHADOW_ATLAS_MIN_TILE, SHADOW_ATLAS_PASS_UNIFORM_STRIDE,
+    SHADOW_ATLAS_SIZE, WGSL_SHADOW_ATLAS_FUNCTIONS,
+};
 pub use blur::{
     evaluate_ps2_shadow_color, ShadowBlurPipeline, ShadowBlurUniforms, ShadowCompositeMode,
     GS_SHADOW_ALPHA_MULTIPLICATIVE, GS_SHADOW_ALPHA_SUBTRACTIVE, GS_SHADOW_TEST_MULTIPLICATIVE,

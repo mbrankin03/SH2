@@ -12,7 +12,7 @@ impl OptionsMenu {
     pub fn item_count(&self) -> usize {
         match self.active_tab {
             OptionsTab::Root => 11,
-            OptionsTab::Video => 33,
+            OptionsTab::Video => 34,
             OptionsTab::Audio => {
                 if self.audio_pack_status.both_detected() {
                     12
@@ -309,6 +309,14 @@ impl OptionsMenu {
             32 => Some((
                 "HDR & Display Wizard",
                 Cow::Borrowed("Launch Visual Calibration"),
+            )),
+            33 => Some((
+                "Clustered Multi-Light & Atlas",
+                Cow::Borrowed(if v.clustered_lighting {
+                    "ON (Forward+ 4K Atlas)"
+                } else {
+                    "OFF (PS2 1:1)"
+                }),
             )),
             _ => None,
         }

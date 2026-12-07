@@ -1,6 +1,7 @@
 //! Thin camera, skeletal head-bone anchor, look-coupled flashlight, and submesh visibility
 //! wiring between `AppState`, `SimulationCore`, and `RenderContext` (`SH2-93`).
 
+mod clustered_lights;
 mod lighting;
 
 pub(crate) use lighting::update_spotlight_uniforms;

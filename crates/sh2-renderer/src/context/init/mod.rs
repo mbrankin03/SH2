@@ -103,6 +103,12 @@ impl RenderContext {
             Self::DEPTH_FORMAT,
             &skeletal_pipeline.bone_bind_group_layout,
         );
+        let shadow_atlas_pipeline = shadow::ShadowAtlasPipeline::new(
+            &device,
+            Self::DEPTH_FORMAT,
+            &skeletal_pipeline.bone_bind_group_layout,
+        );
+        let clustered_light_pipeline = crate::light::ClusteredLightPipeline::new(&device);
         let stencil_shadow_pipeline = shadow::StencilShadowPipeline::new(
             &device,
             Self::HDR_FORMAT,
@@ -196,6 +202,8 @@ impl RenderContext {
             &skeletal_pipeline,
             &spotlight_shadow_pipeline,
             &pcss_shadow_pipeline,
+            &shadow_atlas_pipeline,
+            &clustered_light_pipeline,
             &stencil_shadow_pipeline,
             &lens_flare_pipeline,
             &spray_mist_pipeline,
@@ -232,6 +240,12 @@ impl RenderContext {
                 &textures.fog_noise_sampler,
                 &ldr_output_view,
                 &prev_frame_view,
+                &buffers.cluster_uniform_buffer,
+                &buffers.cluster_lights_buffer,
+                &buffers.cluster_grid_buffer,
+                &buffers.cluster_light_indices_buffer,
+                &buffers.shadow_atlas_uniform_buffer,
+                &textures.shadow_atlas_depth_view,
             );
 
         let defaults = create_default_samplers_and_textures(&device, &queue, &geometry_pipeline);
@@ -268,6 +282,8 @@ impl RenderContext {
             fog_particle_pipeline,
             spotlight_shadow_pipeline,
             pcss_shadow_pipeline,
+            shadow_atlas_pipeline,
+            clustered_light_pipeline,
             stencil_shadow_pipeline,
             shadow_blur_pipeline,
             lens_flare_pipeline,
@@ -292,6 +308,13 @@ impl RenderContext {
             spotlight_buffer: buffers.spotlight_buffer,
             spotlight_shadow_buffer: buffers.spotlight_shadow_buffer,
             pcss_shadow_buffer: buffers.pcss_shadow_buffer,
+            shadow_atlas_uniform_buffer: buffers.shadow_atlas_uniform_buffer,
+            shadow_atlas_pass_buffer: buffers.shadow_atlas_pass_buffer,
+            cluster_uniform_buffer: buffers.cluster_uniform_buffer,
+            cluster_lights_buffer: buffers.cluster_lights_buffer,
+            cluster_aabbs_buffer: buffers.cluster_aabbs_buffer,
+            cluster_grid_buffer: buffers.cluster_grid_buffer,
+            cluster_light_indices_buffer: buffers.cluster_light_indices_buffer,
             shadow_darken_buffer: buffers.shadow_darken_buffer,
             shadow_volume_buffer: buffers.shadow_volume_buffer,
             drop_shadow_buffer: buffers.drop_shadow_buffer,
@@ -311,6 +334,8 @@ impl RenderContext {
             shadow_depth_view: textures.shadow_depth_view,
             pcss_shadow_depth_texture: textures.pcss_shadow_depth_texture,
             pcss_shadow_depth_view: textures.pcss_shadow_depth_view,
+            shadow_atlas_depth_texture: textures.shadow_atlas_depth_texture,
+            shadow_atlas_depth_view: textures.shadow_atlas_depth_view,
             stencil_depth_texture: textures.stencil_depth_texture,
             stencil_depth_view: textures.stencil_depth_view,
             shadow_mask_texture: textures.shadow_mask_texture,
@@ -335,6 +360,8 @@ impl RenderContext {
             mirror_geometry_bind_group: bind_groups.mirror_geometry_bind_group,
             spotlight_shadow_bind_group: bind_groups.spotlight_shadow_bind_group,
             pcss_shadow_bind_group: bind_groups.pcss_shadow_bind_group,
+            shadow_atlas_dynamic_bind_group: bind_groups.shadow_atlas_dynamic_bind_group,
+            clustered_compute_bind_group: bind_groups.clustered_compute_bind_group,
             shadow_darken_bind_group: bind_groups.shadow_darken_bind_group,
             lens_flare_bind_group: bind_groups.lens_flare_bind_group,
             spray_mist_bind_group: bind_groups.spray_mist_bind_group,
@@ -380,6 +407,11 @@ impl RenderContext {
             blood_quad_count: std::sync::atomic::AtomicU32::new(0),
             blood_subtractive_mode: std::sync::atomic::AtomicBool::new(true),
             pcss_enabled: std::sync::atomic::AtomicBool::new(false),
+            clustered_lighting_enabled: std::sync::atomic::AtomicBool::new(false),
+            cluster_aabbs_dirty: std::sync::atomic::AtomicBool::new(true),
+            clustered_light_count: std::sync::atomic::AtomicU32::new(0),
+            last_atlas_pass_items: std::sync::Mutex::new(Vec::new()),
+            last_cluster_frustum_key: std::sync::Mutex::new([0; 4]),
             lake_water_enabled: std::sync::atomic::AtomicBool::new(false),
             forest_water_enabled: std::sync::atomic::AtomicBool::new(false),
             indoor_water_enabled: std::sync::atomic::AtomicBool::new(false),
@@ -435,6 +467,10 @@ mod tests {
         assert!(
             !ctx.pcss_enabled.load(Ordering::Relaxed),
             "pcss_enabled must default to false for strict Vanilla PS2 parity"
+        );
+        assert!(
+            !ctx.clustered_lighting_enabled.load(Ordering::Relaxed),
+            "clustered_lighting_enabled must default to false for strict Vanilla PS2 parity"
         );
         assert!(
             !ctx.volumetric_god_rays_enabled.load(Ordering::Relaxed),

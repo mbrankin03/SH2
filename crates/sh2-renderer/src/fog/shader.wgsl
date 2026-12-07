@@ -61,6 +61,37 @@ struct SpotlightUniforms {
     flashlight_reflection: vec4<f32>,
 };
 
+struct ClusterGridUniforms {
+    view: mat4x4<f32>,
+    inv_proj: mat4x4<f32>,
+    screen_and_z: vec4<f32>,
+    counts: vec4<u32>,
+};
+
+struct GpuClusterLight {
+    position_near: vec4<f32>,
+    direction_inner: vec4<f32>,
+    color_far: vec4<f32>,
+    spot_outer_and_falloff: vec4<f32>,
+    info: vec4<u32>,
+};
+
+struct ClusterGridCellGpu {
+    offset: u32,
+    count: u32,
+};
+
+struct ShadowAtlasSlotGpu {
+    light_view_proj: mat4x4<f32>,
+    uv_rect: vec4<f32>,
+    params: vec4<f32>,
+};
+
+struct ShadowAtlasUniforms {
+    slots: array<ShadowAtlasSlotGpu, 16>,
+    info: vec4<u32>,
+};
+
 @group(0) @binding(0) var<uniform> fog: FogUniforms;
 @group(0) @binding(1) var<uniform> camera: CameraUniforms;
 @group(0) @binding(2) var depth_tex: texture_2d<f32>;
@@ -70,6 +101,12 @@ struct SpotlightUniforms {
 @group(0) @binding(6) var shadow_depth_tex: texture_2d<f32>;
 @group(0) @binding(7) var fog_noise_tex: texture_2d<f32>;
 @group(0) @binding(8) var fog_noise_sampler: sampler;
+@group(0) @binding(9) var<uniform> cluster_u: ClusterGridUniforms;
+@group(0) @binding(10) var<storage, read> cluster_lights: array<GpuClusterLight>;
+@group(0) @binding(11) var<storage, read> cluster_grid: array<ClusterGridCellGpu>;
+@group(0) @binding(12) var<storage, read> cluster_light_indices: array<u32>;
+@group(0) @binding(13) var<uniform> shadow_atlas_u: ShadowAtlasUniforms;
+@group(0) @binding(14) var shadow_atlas_tex: texture_2d<f32>;
 
 // Interleaved gradient noise for banding-free raymarch jitter
 fn interleaved_gradient_noise(pixel: vec2<f32>) -> f32 {
@@ -166,6 +203,100 @@ fn eval_spotlight_scatter(sample_world: vec3<f32>, ray_dir: vec3<f32>) -> vec3<f
     // Forward Mie scattering phase (Henyey-Greenstein g = 0.5)
     let phase = hg_phase(dot(ray_dir, l_dir), 0.5);
     return spotlight.color_outer.xyz * (cone * cone * atten * shadow_vis * (0.5 + phase * 3.14159265));
+}
+
+// Fast 1-tap shadow atlas occlusion test for secondary volumetric god rays (`SH2-11`).
+fn sample_atlas_shadow_fog(slot_idx: u32, world_pos: vec3<f32>) -> f32 {
+    if (shadow_atlas_u.info.z == 0u || slot_idx >= shadow_atlas_u.info.x || slot_idx >= 16u) {
+        return 1.0;
+    }
+    let slot = shadow_atlas_u.slots[slot_idx];
+    if (slot.params.w < 0.5) {
+        return 1.0;
+    }
+    let light_clip = slot.light_view_proj * vec4<f32>(world_pos, 1.0);
+    if (light_clip.w <= 1e-4) {
+        return 1.0;
+    }
+    let ndc = light_clip.xyz / light_clip.w;
+    let tile_uv = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
+    if (tile_uv.x < 0.0 || tile_uv.x > 1.0 || tile_uv.y < 0.0 || tile_uv.y > 1.0 || ndc.z < 0.0 || ndc.z > 1.0) {
+        return 1.0;
+    }
+    let atlas_uv = slot.uv_rect.xy + clamp(tile_uv, vec2<f32>(0.001), vec2<f32>(0.999)) * slot.uv_rect.zw;
+    let dims = vec2<i32>(textureDimensions(shadow_atlas_tex));
+    let min_px = vec2<i32>(floor(slot.uv_rect.xy * vec2<f32>(dims)));
+    let max_px = clamp(
+        vec2<i32>(floor((slot.uv_rect.xy + slot.uv_rect.zw) * vec2<f32>(dims))) - vec2<i32>(1, 1),
+        min_px,
+        dims - vec2<i32>(1, 1),
+    );
+    let texel = clamp(vec2<i32>(floor(atlas_uv * vec2<f32>(dims))), min_px, max_px);
+    let stored_depth = textureLoad(shadow_atlas_tex, texel, 0).r;
+    return select(0.0, 1.0, ndc.z <= stored_depth + 0.0025);
+}
+
+// Evaluates cluster-indexed secondary spotlight volumetric shafts (`SH2-11`) in addition to the
+// primary flashlight's dedicated 512x512 near-field god-ray cone.
+fn eval_clustered_volumetric_scatter(
+    pixel_xy: vec2<f32>,
+    z_sample: f32,
+    sample_world: vec3<f32>,
+    ray_dir: vec3<f32>,
+) -> vec3<f32> {
+    var accum = eval_spotlight_scatter(sample_world, ray_dir);
+    if (cluster_u.counts.y == 0u || cluster_u.counts.x == 0u) {
+        return accum;
+    }
+    let w = max(cluster_u.screen_and_z.x, 1.0);
+    let h = max(cluster_u.screen_and_z.y, 1.0);
+    let cx = clamp(u32(floor((pixel_xy.x / w) * 16.0)), 0u, 15u);
+    let cy = clamp(u32(floor((pixel_xy.y / h) * 9.0)), 0u, 8u);
+    let zn = max(cluster_u.screen_and_z.z, 1.0);
+    let zf = max(cluster_u.screen_and_z.w, zn + 1.0);
+    let z_t = log(clamp(z_sample, zn, zf) / zn) / max(log(zf / zn), 1e-4);
+    let cz = clamp(u32(floor(z_t * 24.0)), 0u, 23u);
+    let c_idx = cx + cy * 16u + cz * 144u;
+    let cell = cluster_grid[c_idx];
+    let count = min(cell.count, 32u);
+
+    for (var i = 0u; i < count; i = i + 1u) {
+        let li = cluster_light_indices[cell.offset + i];
+        let l = cluster_lights[li];
+        // Secondary volumetric spotlights only (skip primary flashlight handled above and point lights).
+        if (l.info.x != 1u || l.info.z == 0u || (l.info.w & 1u) != 0u) {
+            continue;
+        }
+        let light_to_sample = sample_world - l.position_near.xyz;
+        let dist = length(light_to_sample);
+        if (dist < 25.0 || dist >= l.color_far.w) {
+            continue;
+        }
+        let l_dir = light_to_sample / dist;
+        let spot_dir = normalize(l.direction_inner.xyz);
+        let cos_angle = dot(l_dir, spot_dir);
+        let cone = clamp(
+            (cos_angle - l.spot_outer_and_falloff.x)
+                / max(1e-4, l.direction_inner.w - l.spot_outer_and_falloff.x),
+            0.0,
+            1.0,
+        );
+        if (cone <= 0.0) {
+            continue;
+        }
+        var shadow_vis = 1.0;
+        if (l.info.y < 16u) {
+            shadow_vis = sample_atlas_shadow_fog(l.info.y, sample_world);
+            if (shadow_vis <= 0.0) {
+                continue;
+            }
+        }
+        let atten = clamp(l.spot_outer_and_falloff.y * dist + l.spot_outer_and_falloff.z, 0.0, 1.0);
+        let phase = hg_phase(dot(ray_dir, l_dir), 0.5);
+        let gain = l.spot_outer_and_falloff.w * 0.10;
+        accum = accum + l.color_far.xyz * (cone * cone * atten * shadow_vis * gain * (0.5 + phase * 3.14159265));
+    }
+    return accum;
 }
 
 @compute @workgroup_size(16, 16)
@@ -287,9 +418,14 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
             );
             let step_tau = d_tau * noise_mod;
 
-            // Flashlight volumetric inscattering / shadow-tested god rays weighted by physical `step_tau`.
+            // Flashlight & clustered secondary spotlight volumetric god rays weighted by physical `step_tau`.
             if (volumetric_light_enabled) {
-                let scatter = eval_spotlight_scatter(sample_world, ray_dir);
+                let scatter = eval_clustered_volumetric_scatter(
+                    vec2<f32>(pixel_coords) + 0.5,
+                    z_sample,
+                    sample_world,
+                    ray_dir,
+                );
                 inscatter_rgb = inscatter_rgb + transmittance * scatter * step_tau;
             }
 

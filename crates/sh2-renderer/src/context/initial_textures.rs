@@ -9,6 +9,8 @@ pub(super) struct InitialTextures {
     pub shadow_depth_view: wgpu::TextureView,
     pub pcss_shadow_depth_texture: wgpu::Texture,
     pub pcss_shadow_depth_view: wgpu::TextureView,
+    pub shadow_atlas_depth_texture: wgpu::Texture,
+    pub shadow_atlas_depth_view: wgpu::TextureView,
     pub stencil_depth_texture: wgpu::Texture,
     pub stencil_depth_view: wgpu::TextureView,
     pub shadow_mask_texture: wgpu::Texture,
@@ -69,6 +71,23 @@ pub(super) fn create_initial_textures(
     });
     let pcss_shadow_depth_view =
         pcss_shadow_depth_texture.create_view(&wgpu::TextureViewDescriptor::default());
+
+    let shadow_atlas_depth_texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("Multi-Light 4096x4096 Shadow Atlas Depth Texture (SH2-11)"),
+        size: wgpu::Extent3d {
+            width: shadow::SHADOW_ATLAS_SIZE,
+            height: shadow::SHADOW_ATLAS_SIZE,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: RenderContext::DEPTH_FORMAT,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+        view_formats: &[],
+    });
+    let shadow_atlas_depth_view =
+        shadow_atlas_depth_texture.create_view(&wgpu::TextureViewDescriptor::default());
 
     let stencil_depth_texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("PS2 Stencil Shadow Depth24PlusStencil8 Texture"),
@@ -365,6 +384,8 @@ pub(super) fn create_initial_textures(
         shadow_depth_view,
         pcss_shadow_depth_texture,
         pcss_shadow_depth_view,
+        shadow_atlas_depth_texture,
+        shadow_atlas_depth_view,
         stencil_depth_texture,
         stencil_depth_view,
         shadow_mask_texture,

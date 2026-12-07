@@ -219,6 +219,7 @@ impl OptionsMenu {
                 self.sub_screen = OptionsSubScreen::HdrCalibrationWizard;
                 return Some(OptionsSoundCue::CursorMove);
             }
+            33 => v.clustered_lighting = !v.clustered_lighting,
             _ => return Some(OptionsSoundCue::None),
         }
         None

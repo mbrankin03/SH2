@@ -72,6 +72,12 @@ struct SkeletalFogUniforms {
 @group(0) @binding(4) var specular_sphere_tex: texture_2d<f32>;
 @group(0) @binding(5) var specular_sphere_sampler: sampler;
 @group(0) @binding(6) var<uniform> fog: SkeletalFogUniforms;
+@group(0) @binding(7) var<uniform> cluster_u: ClusterGridUniforms;
+@group(0) @binding(8) var<storage, read> cluster_lights: array<GpuClusterLight>;
+@group(0) @binding(9) var<storage, read> cluster_grid: array<ClusterGridCellGpu>;
+@group(0) @binding(10) var<uniform> shadow_atlas_u: ShadowAtlasUniforms;
+@group(0) @binding(11) var shadow_atlas_tex: texture_depth_2d;
+@group(0) @binding(12) var<storage, read> cluster_light_indices: array<u32>;
 @group(1) @binding(0) var<uniform> skeleton: SkeletonBones;
 @group(2) @binding(0) var diffuse_texture: texture_2d<f32>;
 @group(2) @binding(1) var diffuse_sampler: sampler;
@@ -301,7 +307,12 @@ fn shade_skeletal_fragment(in: VertexOutput, pass_mode: u32) -> vec4<f32> {
     let local_atten = select(lin_atten, hyp_atten, spotlight.fill_and_range.w > 0.5);
     let attenuation = select(local_atten, 1.0, inner_cos <= -0.99 && outer_cos <= -0.99);
     let n_dot_l = max(dot(norm, -l_dir), 0.0);
-    let pcss_vis = evaluate_pcss_spotlight_visibility(in.world_pos, norm, -l_dir);
+    let use_atlas_hero = shadow_atlas_u.info.z != 0u && shadow_atlas_u.info.x > 0u;
+    let pcss_vis = select(
+        evaluate_pcss_spotlight_visibility(in.world_pos, norm, -l_dir),
+        evaluate_atlas_pcss_visibility(0u, in.world_pos, norm, -l_dir),
+        use_atlas_hero,
+    );
 
     // Character base ambient floor from `SLUS_202.28` `DrawEnvData::base_ambient` (`+0x1c0` -> `DAT_002ad900` =
     // `0x3d3851ec` = `0.045f` in `SetupDrawEnvData` `0x00251370`, `sh2gfw_setparal3LGT_blk` `0x0017d7f0` line 457,
@@ -316,15 +327,26 @@ fn shade_skeletal_fragment(in: VertexOutput, pass_mode: u32) -> vec4<f32> {
             spot_diffuse = spot_diffuse + spotlight.parallel_colors[pi].xyz * max(dot(norm, -p_dir), 0.0);
         }
     }
-    for (var pti: u32 = 0u; pti < 3u; pti = pti + 1u) {
-        let pt_pos_near = spotlight.point_positions[pti];
-        let pt_col_far = spotlight.point_colors[pti];
-        if (pt_col_far.w > pt_pos_near.w + 1e-3) {
-            let pt_vec = pt_pos_near.xyz - in.world_pos;
-            let pt_dist = length(pt_vec);
-            let pt_dir = select(vec3<f32>(0.0, 1.0, 0.0), pt_vec / pt_dist, pt_dist > 1e-4);
-            let pt_atten = clamp((pt_col_far.w - pt_dist) / max(pt_col_far.w - pt_pos_near.w, 1e-4), 0.0, 1.0);
-            spot_diffuse = spot_diffuse + pt_col_far.xyz * (max(dot(norm, pt_dir), 0.0) * pt_atten);
+    if (cluster_u.counts.y != 0u) {
+        spot_diffuse = spot_diffuse + evaluate_clustered_extra_lights(
+            in.clip_position.xy,
+            in.view_z,
+            in.world_pos,
+            norm,
+            norm,
+            true,
+        );
+    } else {
+        for (var pti: u32 = 0u; pti < 3u; pti = pti + 1u) {
+            let pt_pos_near = spotlight.point_positions[pti];
+            let pt_col_far = spotlight.point_colors[pti];
+            if (pt_col_far.w > pt_pos_near.w + 1e-3) {
+                let pt_vec = pt_pos_near.xyz - in.world_pos;
+                let pt_dist = length(pt_vec);
+                let pt_dir = select(vec3<f32>(0.0, 1.0, 0.0), pt_vec / pt_dist, pt_dist > 1e-4);
+                let pt_atten = clamp((pt_col_far.w - pt_dist) / max(pt_col_far.w - pt_pos_near.w, 1e-4), 0.0, 1.0);
+                spot_diffuse = spot_diffuse + pt_col_far.xyz * (max(dot(norm, pt_dir), 0.0) * pt_atten);
+            }
         }
     }
     let camera_fill = vec3<f32>(spotlight.fill_and_range.x * max(dot(norm, view_dir), 0.0));

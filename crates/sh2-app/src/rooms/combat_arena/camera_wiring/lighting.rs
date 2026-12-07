@@ -73,6 +73,10 @@ pub(crate) fn update_spotlight_uniforms(state: &mut AppState, alpha: f32) {
     let base_amb_scale = (env_lum * 2.2).clamp(0.25, 2.2);
 
     let is_demo_active = active_demo_snapshot.is_some();
+    let demo_lights_for_clustered: Option<Vec<sh2_assets::formats::demo::DemoLightState>> =
+        active_demo_snapshot
+            .as_ref()
+            .map(|(_, _, _, _, _, lights)| lights.clone());
     let spot_uniforms =
         if let Some((_, _, cam_eye, actor_pos, flashlight_suppressed, demo_lights)) =
             active_demo_snapshot
@@ -544,6 +548,14 @@ pub(crate) fn update_spotlight_uniforms(state: &mut AppState, alpha: f32) {
     state
         .render_ctx
         .update_shadow_config(effective_shadow_mode, opacity, specular_scale);
+    super::clustered_lights::sync_clustered_lights(
+        state,
+        &spot_uniforms,
+        draw_env.as_ref(),
+        demo_lights_for_clustered.as_deref(),
+        has_active_spotlight_cone,
+        opacity,
+    );
 
     // Sync SH2-136 PS2 room clear color (`0x00175930` / `SetupDrawEnvData` `0x00251370:357-399`),
     // soft stencil shadow blur (`0x001767e0`), dual GS composite mode (`0x00175f90`), and

@@ -54,6 +54,12 @@ struct MapFogUniforms {
 @group(0) @binding(4) var specular_sphere_tex: texture_2d<f32>;
 @group(0) @binding(5) var specular_sphere_sampler: sampler;
 @group(0) @binding(6) var<uniform> fog: MapFogUniforms;
+@group(0) @binding(7) var<uniform> cluster_u: ClusterGridUniforms;
+@group(0) @binding(8) var<storage, read> cluster_lights: array<GpuClusterLight>;
+@group(0) @binding(9) var<storage, read> cluster_grid: array<ClusterGridCellGpu>;
+@group(0) @binding(10) var<uniform> shadow_atlas_u: ShadowAtlasUniforms;
+@group(0) @binding(11) var shadow_atlas_tex: texture_depth_2d;
+@group(0) @binding(12) var<storage, read> cluster_light_indices: array<u32>;
 
 @group(1) @binding(0) var diffuse_texture: texture_2d<f32>;
 @group(1) @binding(1) var diffuse_sampler: sampler;
@@ -185,7 +191,12 @@ fn shade_geometry_fragment(in: VertexOutput) -> vec4<f32> {
         has_pbr_normal,
     );
     let n_dot_l = max(0.0, dot(norm, -l_dir));
-    let pcss_vis = evaluate_pcss_spotlight_visibility(in.world_pos, geom_norm, -l_dir);
+    let use_atlas_hero = shadow_atlas_u.info.z != 0u && shadow_atlas_u.info.x > 0u;
+    let pcss_vis = select(
+        evaluate_pcss_spotlight_visibility(in.world_pos, geom_norm, -l_dir),
+        evaluate_atlas_pcss_visibility(0u, in.world_pos, geom_norm, -l_dir),
+        use_atlas_hero,
+    );
     let is_primary_parallel = inner_cos <= -0.99 && outer_cos <= -0.99;
     let primary_diffuse = spotlight.color_outer.xyz * (n_dot_l * spot_intensity * atten * pcss_vis);
     var diffuse = primary_diffuse;
@@ -204,18 +215,31 @@ fn shade_geometry_fragment(in: VertexOutput) -> vec4<f32> {
     }
     diffuse = diffuse + aux_parallel_diffuse;
 
-    // Up to 3 demo/room point lights (`sh2gfw_Set_DemoPointLight` `0x0017d600`) with PS2 linear falloff.
+    // Up to 3 demo/room point lights (`sh2gfw_Set_DemoPointLight` `0x0017d600`) in Vanilla/SH2:EE,
+    // or full Clustered Forward+ multi-light grid with 4096x4096 shadow atlas PCSS (`SH2-11`).
     var point_diffuse = vec3<f32>(0.0, 0.0, 0.0);
-    for (var pti: u32 = 0u; pti < 3u; pti = pti + 1u) {
-        let pt_pos_near = spotlight.point_positions[pti];
-        let pt_col_far = spotlight.point_colors[pti];
-        if (pt_col_far.w > pt_pos_near.w + 1e-3) {
-            let pt_vec = pt_pos_near.xyz - in.world_pos;
-            let pt_dist = length(pt_vec);
-            let pt_dir = select(vec3<f32>(0.0, 1.0, 0.0), pt_vec / pt_dist, pt_dist > 1e-4);
-            let pt_atten = clamp((pt_col_far.w - pt_dist) / max(pt_col_far.w - pt_pos_near.w, 1e-4), 0.0, 1.0);
-            let pt_ndotl = select(1.0, max(dot(norm, pt_dir), 0.0), has_normal);
-            point_diffuse = point_diffuse + pt_col_far.xyz * (pt_ndotl * pt_atten);
+    if (cluster_u.counts.y != 0u) {
+        let frag_view_z = 1.0 / max(in.clip_position.w, 1e-6);
+        point_diffuse = evaluate_clustered_extra_lights(
+            in.clip_position.xy,
+            frag_view_z,
+            in.world_pos,
+            norm,
+            geom_norm,
+            has_normal,
+        );
+    } else {
+        for (var pti: u32 = 0u; pti < 3u; pti = pti + 1u) {
+            let pt_pos_near = spotlight.point_positions[pti];
+            let pt_col_far = spotlight.point_colors[pti];
+            if (pt_col_far.w > pt_pos_near.w + 1e-3) {
+                let pt_vec = pt_pos_near.xyz - in.world_pos;
+                let pt_dist = length(pt_vec);
+                let pt_dir = select(vec3<f32>(0.0, 1.0, 0.0), pt_vec / pt_dist, pt_dist > 1e-4);
+                let pt_atten = clamp((pt_col_far.w - pt_dist) / max(pt_col_far.w - pt_pos_near.w, 1e-4), 0.0, 1.0);
+                let pt_ndotl = select(1.0, max(dot(norm, pt_dir), 0.0), has_normal);
+                point_diffuse = point_diffuse + pt_col_far.xyz * (pt_ndotl * pt_atten);
+            }
         }
     }
     diffuse = diffuse + point_diffuse;

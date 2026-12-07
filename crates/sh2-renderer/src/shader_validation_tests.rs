@@ -60,9 +60,15 @@ fn validate_all_wgsl_files_on_disk() {
         let raw = std::fs::read_to_string(&path)
             .unwrap_or_else(|err| panic!("failed to read {}: {err}", path.display()));
 
-        // `pipeline/geometry.wgsl` is concatenated with `WGSL_PCSS_FUNCTIONS` at pipeline creation.
+        // `pipeline/geometry.wgsl` is concatenated with PCSS, Shadow Atlas, and Clustered Forward+ helpers.
         let source = if rel == "pipeline/geometry.wgsl" {
-            format!("{}\n{}", crate::shadow::WGSL_PCSS_FUNCTIONS, raw)
+            format!(
+                "{}\n{}\n{}\n{}",
+                crate::shadow::WGSL_PCSS_FUNCTIONS,
+                crate::shadow::WGSL_SHADOW_ATLAS_FUNCTIONS,
+                crate::light::WGSL_CLUSTERED_LIGHT_FUNCTIONS,
+                raw
+            )
         } else {
             raw
         };
@@ -74,8 +80,10 @@ fn validate_all_wgsl_files_on_disk() {
 #[test]
 fn validate_all_inline_wgsl_shaders() {
     let skeletal_combined = format!(
-        "{}\n{}",
+        "{}\n{}\n{}\n{}",
         crate::shadow::WGSL_PCSS_FUNCTIONS,
+        crate::shadow::WGSL_SHADOW_ATLAS_FUNCTIONS,
+        crate::light::WGSL_CLUSTERED_LIGHT_FUNCTIONS,
         crate::skeletal::SkeletalPipeline::WGSL_SKINNING_SHADER
     );
 

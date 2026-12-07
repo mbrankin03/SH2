@@ -376,4 +376,87 @@ impl RenderContext {
             ],
         });
     }
+
+    /// Enables or disables Clustered Forward+ multi-light shading, `4096x4096` shadow atlas,
+    /// and multi-light volumetric god rays (`native-upgrade`, `SH2-11`).
+    ///
+    /// When disabled (strict 1:1 Vanilla PS2 / SH2:EE), zeros out the GPU cluster/atlas enable
+    /// flags so shaders execute the exact legacy single-spotlight path with zero overhead.
+    pub fn set_clustered_lighting_enabled(&self, enabled: bool) {
+        let prev = self
+            .clustered_lighting_enabled
+            .swap(enabled, std::sync::atomic::Ordering::Relaxed);
+        if enabled && !prev {
+            self.cluster_aabbs_dirty
+                .store(true, std::sync::atomic::Ordering::Relaxed);
+        } else if !enabled && prev {
+            self.clustered_light_count
+                .store(0, std::sync::atomic::Ordering::Relaxed);
+            if let Ok(mut items) = self.last_atlas_pass_items.lock() {
+                items.clear();
+            }
+            let disabled_cluster = crate::light::ClusterGridUniforms::default();
+            self.queue.write_buffer(
+                &self.cluster_uniform_buffer,
+                0,
+                bytemuck::bytes_of(&disabled_cluster),
+            );
+            let disabled_atlas = shadow::ShadowAtlasUniforms::default();
+            self.queue.write_buffer(
+                &self.shadow_atlas_uniform_buffer,
+                0,
+                bytemuck::bytes_of(&disabled_atlas),
+            );
+        }
+    }
+
+    /// Returns `true` when Clustered Forward+ & `4096x4096` shadow atlas (`SH2-11`) is active.
+    #[must_use]
+    pub fn is_clustered_lighting_enabled(&self) -> bool {
+        self.clustered_lighting_enabled
+            .load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Packs and uploads active dynamic/room lights into the Clustered Forward+ GPU buffer and
+    /// allocates `4096x4096` shadow atlas tiles for shadow-casting spotlights (`SH2-11`).
+    pub fn update_clustered_lights(&self, lights: &[crate::light::ClusteredLightInput]) {
+        let enabled = self.is_clustered_lighting_enabled();
+        let packed = crate::light::pack_clustered_lights_and_atlas(lights, enabled);
+        if !packed.gpu_lights.is_empty() {
+            self.queue.write_buffer(
+                &self.cluster_lights_buffer,
+                0,
+                bytemuck::cast_slice(&packed.gpu_lights),
+            );
+        }
+        self.clustered_light_count.store(
+            packed.gpu_lights.len() as u32,
+            std::sync::atomic::Ordering::Relaxed,
+        );
+        self.queue.write_buffer(
+            &self.shadow_atlas_uniform_buffer,
+            0,
+            bytemuck::bytes_of(&packed.atlas_uniforms),
+        );
+        for (slot_idx, item) in packed
+            .atlas_pass_items
+            .iter()
+            .take(shadow::MAX_SHADOW_ATLAS_SLOTS)
+            .enumerate()
+        {
+            let pass_u = shadow::PcssShadowUniforms {
+                light_view_proj: item.light_view_proj.to_cols_array_2d(),
+                ..shadow::PcssShadowUniforms::default()
+            };
+            let offset = (slot_idx as u64) * shadow::SHADOW_ATLAS_PASS_UNIFORM_STRIDE;
+            self.queue.write_buffer(
+                &self.shadow_atlas_pass_buffer,
+                offset,
+                bytemuck::bytes_of(&pass_u),
+            );
+        }
+        if let Ok(mut items) = self.last_atlas_pass_items.lock() {
+            *items = packed.atlas_pass_items;
+        }
+    }
 }

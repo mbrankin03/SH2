@@ -1,0 +1,180 @@
+//! Thin `sh2-app` builder feeding strictly binary-sourced lights (James's flashlight,
+//! `DrawEnvData` point lights & BG spotlights, and `.dds` cutscene lights) into
+//! [`sh2_renderer::RenderContext::update_clustered_lights`] (`SH2-11`).
+
+use sh2_assets::formats::demo::{DemoLightKind, DemoLightState};
+use sh2_core::lighting::DrawEnvData;
+use sh2_renderer::light::{ClusterLightKind, ClusteredLightInput, SpotlightUniforms};
+use sh2_renderer::shadow::ShadowTileSize;
+
+use crate::state::AppState;
+
+/// Synchronizes `VideoOptions::clustered_lighting` and uploads the active binary-sourced light
+/// list for the Clustered Forward+ grid, `4096x4096` shadow atlas, and multi-light god rays.
+pub(super) fn sync_clustered_lights(
+    state: &AppState,
+    spot_uniforms: &SpotlightUniforms,
+    draw_env: Option<&DrawEnvData>,
+    demo_lights: Option<&[DemoLightState]>,
+    has_active_spotlight_cone: bool,
+    shadow_opacity: f32,
+) {
+    let enabled = state
+        .menu_ctrl
+        .options_menu
+        .original_config
+        .video
+        .clustered_lighting;
+    state.render_ctx.set_clustered_lighting_enabled(enabled);
+    if !enabled {
+        return;
+    }
+
+    let mut lights = Vec::with_capacity(16);
+
+    // 1. Hero Slot 0 (`2048x2048`): primary forward spotlight cone (James flashlight or active BG/demo spot)
+    if has_active_spotlight_cone {
+        lights.push(ClusteredLightInput {
+            kind: ClusterLightKind::Spot,
+            position_mm: [
+                spot_uniforms.position[0],
+                spot_uniforms.position[1],
+                spot_uniforms.position[2],
+            ],
+            direction: [
+                spot_uniforms.direction_inner[0],
+                spot_uniforms.direction_inner[1],
+                spot_uniforms.direction_inner[2],
+            ],
+            color: [
+                spot_uniforms.color_outer[0],
+                spot_uniforms.color_outer[1],
+                spot_uniforms.color_outer[2],
+            ],
+            near_mm: sh2_renderer::light::PS2_DEFAULT_FLASHLIGHT_NEAR_MM,
+            far_mm: spot_uniforms.fill_and_range[1].max(1000.0),
+            inner_cos: spot_uniforms.direction_inner[3],
+            outer_cos: spot_uniforms.color_outer[3],
+            casts_shadow: true,
+            shadow_tile_size: ShadowTileSize::Hero2048,
+            shadow_near_mm: 240.0,
+            shadow_opacity,
+            include_skeletal_shadows: true,
+            casts_volumetric: true,
+            volumetric_gain: 1.0,
+            is_primary_flashlight: true,
+        });
+    }
+
+    // 2. Cutscene `.dds` lights (`DemoLightState`: point & spot lights)
+    if let Some(d_lights) = demo_lights {
+        for dl in d_lights {
+            if !dl.visible {
+                continue;
+            }
+            let max_rgb = dl.color[0].max(dl.color[1]).max(dl.color[2]);
+            if max_rgb <= 1e-4 {
+                continue;
+            }
+            match dl.kind {
+                DemoLightKind::Point => {
+                    let near = dl.decay[0].max(0.0);
+                    let far = dl.decay[1].max(near + 500.0);
+                    lights.push(ClusteredLightInput {
+                        kind: ClusterLightKind::Point,
+                        position_mm: dl.position,
+                        color: dl.color,
+                        near_mm: near,
+                        far_mm: far,
+                        casts_shadow: false,
+                        ..Default::default()
+                    });
+                }
+                DemoLightKind::Spot => {
+                    let near = dl.decay[0].max(0.0);
+                    let far = dl.decay[1].max(near + 500.0);
+                    let dir = (glam::Vec3::from_array(dl.interest)
+                        - glam::Vec3::from_array(dl.position))
+                    .normalize_or(glam::Vec3::NEG_Z);
+                    let outer_cos = dl.cone[1].max(dl.cone[0]).cos().clamp(0.25, 0.96);
+                    let inner_cos = dl.cone[0].cos().clamp(outer_cos + 0.02, 0.99);
+                    lights.push(ClusteredLightInput {
+                        kind: ClusterLightKind::Spot,
+                        position_mm: dl.position,
+                        direction: dir.to_array(),
+                        color: dl.color,
+                        near_mm: near,
+                        far_mm: far,
+                        inner_cos,
+                        outer_cos,
+                        casts_shadow: true,
+                        shadow_tile_size: ShadowTileSize::Medium1024,
+                        shadow_near_mm: 100.0,
+                        shadow_opacity,
+                        include_skeletal_shadows: true,
+                        casts_volumetric: true,
+                        volumetric_gain: 1.0,
+                        is_primary_flashlight: false,
+                    });
+                }
+                DemoLightKind::Directional => {}
+            }
+        }
+    } else if let Some(env) = draw_env {
+        // 3. Secondary `DrawEnvData` BG spotlight (`bg_spot_mode != 0xff`, e.g. `ap30`, `ru05`, `ru09`)
+        if let Some(bg) = env.bg_spotlight {
+            let same_as_primary = has_active_spotlight_cone
+                && (glam::Vec3::from_array(bg.position)
+                    - glam::Vec3::new(
+                        spot_uniforms.position[0],
+                        spot_uniforms.position[1],
+                        spot_uniforms.position[2],
+                    ))
+                .length_squared()
+                    < 1.0;
+            if !same_as_primary && bg.far_dist > bg.near_dist {
+                let outer_cos = bg.cos_outer.clamp(0.45, 0.96);
+                let inner_cos = (outer_cos + 0.08).min(0.99);
+                lights.push(ClusteredLightInput {
+                    kind: ClusterLightKind::Spot,
+                    position_mm: bg.position,
+                    direction: bg.direction,
+                    color: [
+                        bg.color[0] * sh2_core::lighting::PS2_FLASHLIGHT_COLOR_SCALE,
+                        bg.color[1] * sh2_core::lighting::PS2_FLASHLIGHT_COLOR_SCALE,
+                        bg.color[2] * sh2_core::lighting::PS2_FLASHLIGHT_COLOR_SCALE,
+                    ],
+                    near_mm: bg.near_dist,
+                    far_mm: bg.far_dist,
+                    inner_cos,
+                    outer_cos,
+                    casts_shadow: true,
+                    shadow_tile_size: ShadowTileSize::Medium1024,
+                    shadow_near_mm: 100.0,
+                    shadow_opacity,
+                    include_skeletal_shadows: true,
+                    casts_volumetric: true,
+                    volumetric_gain: 1.0,
+                    is_primary_flashlight: false,
+                });
+            }
+        }
+
+        // 4. All `DrawEnvData` room point lights (`+0xb0..+0x1af`, up to 5 per room)
+        for pt in env.active_point_lights() {
+            if pt.is_active() && pt.far_dist > pt.near_dist {
+                lights.push(ClusteredLightInput {
+                    kind: ClusterLightKind::Point,
+                    position_mm: pt.position,
+                    color: pt.color,
+                    near_mm: pt.near_dist,
+                    far_mm: pt.far_dist,
+                    casts_shadow: false,
+                    ..Default::default()
+                });
+            }
+        }
+    }
+
+    state.render_ctx.update_clustered_lights(&lights);
+}

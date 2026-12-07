@@ -160,6 +160,12 @@ impl RenderContext {
         fog_noise_sampler: &wgpu::Sampler,
         ldr_output_view: &wgpu::TextureView,
         prev_frame_view: &wgpu::TextureView,
+        cluster_uniform_buffer: &wgpu::Buffer,
+        cluster_lights_buffer: &wgpu::Buffer,
+        cluster_grid_buffer: &wgpu::Buffer,
+        cluster_light_indices_buffer: &wgpu::Buffer,
+        shadow_atlas_uniform_buffer: &wgpu::Buffer,
+        shadow_atlas_depth_view: &wgpu::TextureView,
     ) -> (wgpu::BindGroup, wgpu::BindGroup, wgpu::BindGroup) {
         let fog_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("Fog Bind Group"),
@@ -200,6 +206,30 @@ impl RenderContext {
                 wgpu::BindGroupEntry {
                     binding: 8,
                     resource: wgpu::BindingResource::Sampler(fog_noise_sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 9,
+                    resource: cluster_uniform_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 10,
+                    resource: cluster_lights_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 11,
+                    resource: cluster_grid_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 12,
+                    resource: cluster_light_indices_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 13,
+                    resource: shadow_atlas_uniform_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 14,
+                    resource: wgpu::BindingResource::TextureView(shadow_atlas_depth_view),
                 },
             ],
         });
@@ -445,7 +475,15 @@ impl RenderContext {
                 &self.fog_noise_sampler,
                 &self.ldr_output_view,
                 &self.prev_frame_view,
+                &self.cluster_uniform_buffer,
+                &self.cluster_lights_buffer,
+                &self.cluster_grid_buffer,
+                &self.cluster_light_indices_buffer,
+                &self.shadow_atlas_uniform_buffer,
+                &self.shadow_atlas_depth_view,
             );
+        self.cluster_aabbs_dirty
+            .store(true, std::sync::atomic::Ordering::Relaxed);
 
         self.fog_particle_bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("Fog Particle Bind Group"),

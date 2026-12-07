@@ -66,6 +66,11 @@ pub struct RenderContext {
     pub hdr_color_texture: wgpu::Texture,
     pub hdr_color_view: wgpu::TextureView,
 
+    /// Intermediate HDR target written by [`post::ContactGtaoPipeline`] (`native-upgrade`, `SH2-102`)
+    /// before copying back into `hdr_color_texture` ahead of `FogComputePipeline`.
+    pub gtao_color_texture: wgpu::Texture,
+    pub gtao_color_view: wgpu::TextureView,
+
     pub fog_color_texture: wgpu::Texture,
     pub fog_color_view: wgpu::TextureView,
 
@@ -108,6 +113,7 @@ pub struct RenderContext {
     pub billboard_fx_pipeline: effects::BillboardFxPipeline,
     pub rain_pipeline: effects::RainParticlePipeline,
     pub blood_pipeline: effects::BloodEffectPipeline,
+    pub gtao_pipeline: post::ContactGtaoPipeline,
     pub post_pipeline: post::PostProcessPipeline,
 
     pub camera_buffer: wgpu::Buffer,
@@ -175,6 +181,7 @@ pub struct RenderContext {
     pub fog_particle_bind_group: wgpu::BindGroup,
     pub screen_fog_bind_group: wgpu::BindGroup,
     pub fog_bind_group: wgpu::BindGroup,
+    pub gtao_bind_group: wgpu::BindGroup,
     pub post_bind_group_fog: wgpu::BindGroup,
     pub post_bind_group_direct: wgpu::BindGroup,
 
@@ -238,6 +245,8 @@ pub struct RenderContext {
     pub water_reflection_pass_enabled: std::sync::atomic::AtomicBool,
     /// True when `ModernVolumetric` + `volumetric_light` + `density > 0.0` require the 512x512 god-ray shadow pass (`SH2-32`).
     pub volumetric_god_rays_enabled: std::sync::atomic::AtomicBool,
+    /// True when subtle grime Contact GTAO (`native-upgrade`, `SH2-102`) is active.
+    pub contact_gtao_enabled: std::sync::atomic::AtomicBool,
     pub soft_shadow_blur_enabled: std::sync::atomic::AtomicBool,
     pub shadow_composite_mode: std::sync::atomic::AtomicU8,
     pub shadow_draw_order: std::sync::atomic::AtomicU8,

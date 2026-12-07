@@ -18,6 +18,24 @@ impl RenderContext {
             .load(std::sync::atomic::Ordering::Relaxed)
     }
 
+    /// Enables or disables the pre-fog subtle grime Contact GTAO pass (`native-upgrade`, `SH2-102`).
+    pub fn set_contact_gtao_enabled(&self, enabled: bool) {
+        self.contact_gtao_enabled
+            .store(enabled, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Returns whether subtle grime Contact GTAO (`SH2-102`) is currently enabled.
+    #[must_use]
+    pub fn is_contact_gtao_enabled(&self) -> bool {
+        self.contact_gtao_enabled
+            .load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Uploads custom [`post::ContactGtaoUniforms`] tuning parameters to the GPU (`SH2-102`).
+    pub fn update_contact_gtao(&self, uniforms: &post::ContactGtaoUniforms) {
+        self.gtao_pipeline.update_uniforms(&self.queue, uniforms);
+    }
+
     /// Returns `true` iff `prev_frame_texture` currently holds a valid captured frame (`SH2-225`).
     #[must_use]
     pub fn is_prev_frame_valid(&self) -> bool {

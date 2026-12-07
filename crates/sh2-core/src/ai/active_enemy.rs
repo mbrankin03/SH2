@@ -325,7 +325,13 @@ impl ActiveEnemy {
                 difficulty,
                 dt,
             ),
-            Self::RoomInsect(e) => e.update(target, ctx.insect_leader, ctx.player_spraying, dt),
+            Self::RoomInsect(e) => e.update_with_collision(
+                target,
+                ctx.insect_leader,
+                ctx.player_spraying,
+                ctx.collision,
+                dt,
+            ),
         }
     }
 }

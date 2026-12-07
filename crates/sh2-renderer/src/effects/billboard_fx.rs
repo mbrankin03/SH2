@@ -5,6 +5,10 @@
 
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat3, Vec3};
+use sh2_core::ai::creatures::insects::{
+    insect_uv_quadrant, AmbientFlyController, RoomInsectController, INSECT_ASPECT_RATIO,
+    INSECT_BILLBOARD_SIZE_MM,
+};
 use sh2_core::effects::{
     eval_glass_piece_rgba, BrokenGlassParticle, FireEmber, FlameParticle, GlassPieceShape,
     GlassShard, ImpactSpark, RainDrop, ShellCasing, SmokeParticle, WaterPoolRipple,
@@ -15,7 +19,7 @@ use sh2_core::effects::{
 pub const MAX_GPU_FX_QUADS: usize = 2048;
 
 /// Number of per-sheet texture bind-group slots for [`BillboardFxPipeline`].
-pub const FX_TEXTURE_SLOT_COUNT: usize = 6;
+pub const FX_TEXTURE_SLOT_COUNT: usize = 7;
 
 /// Texture sheet slot for [`BillboardFxPipeline`] per-batch bind-group switching.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -27,6 +31,8 @@ pub enum FxTextureSlot {
     Splash = 3,
     Spark = 4,
     Glass = 5,
+    /// `data/pic/effect/fly1.tbn2` 2×2 sprite sheet (`enEfctDrawInsect` `SLUS 0x0014f440`, `SH2-102`).
+    Insect = 6,
 }
 
 /// Recorded draw range `(slot, first_instance, instance_count)` for a single `.tbn2` sheet.
@@ -248,6 +254,39 @@ impl GpuFxQuad {
                 (f32::from(p.rgba_u8[3]) / 128.0).clamp(0.0, 1.0),
             ],
         }
+    }
+
+    /// Converts a single PS2 insect billboard (`enEfctDrawInsect` `SLUS_202.28 0x0014f440`)
+    /// into an alpha-blended `fly1.tbn2` camera-facing quad (`50.0` mm width from
+    /// `enSetSize(0x42480000)`, `4:3` aspect `1.3333334`, neutral `0x80` GS modulate color).
+    #[must_use]
+    pub fn from_insect(world_pos: Vec3, anim_frame: u8) -> Self {
+        let half_w = INSECT_BILLBOARD_SIZE_MM * 0.5;
+        let half_h = half_w * INSECT_ASPECT_RATIO;
+        Self {
+            pos_mode: [world_pos.x, world_pos.y, world_pos.z, 0.0],
+            basis_x: [half_w, half_h, 0.0, 0.0],
+            basis_y: [0.0; 4],
+            uv_rect: insect_uv_quadrant(anim_frame),
+            color_alpha: [1.0, 1.0, 1.0, 1.0],
+        }
+    }
+
+    /// Converts a [`RoomInsectController`] (`en_insect.c`) into its 1:1 PS2 dual billboard pair:
+    /// primary insect at `ctrl.position` and orbiting companion at `ctrl.companion_position()`
+    /// (`enEfctDrawInsect` `SLUS_202.28 0x0014f440`, lines 662–819).
+    #[must_use]
+    pub fn from_room_insect_pair(ctrl: &RoomInsectController) -> [Self; 2] {
+        [
+            Self::from_insect(ctrl.position, ctrl.anim_frame),
+            Self::from_insect(ctrl.companion_position(), ctrl.anim_frame),
+        ]
+    }
+
+    /// Converts an [`AmbientFlyController`] (`en_fly.c`) into a `fly1.tbn2` billboard quad.
+    #[must_use]
+    pub fn from_ambient_fly(fly: &AmbientFlyController) -> Self {
+        Self::from_insect(fly.position, fly.anim_frame)
     }
 }
 

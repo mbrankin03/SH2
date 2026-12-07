@@ -172,6 +172,7 @@ impl OptionsMenu {
             }
             22 => v.enable_enhanced_rain = !v.enable_enhanced_rain,
             23 => v.enable_forward_fog_parallax = !v.enable_forward_fog_parallax,
+            24 => v.contact_gtao = !v.contact_gtao,
             _ => return Some(OptionsSoundCue::None),
         }
         None

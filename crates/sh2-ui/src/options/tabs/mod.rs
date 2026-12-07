@@ -12,7 +12,7 @@ impl OptionsMenu {
     pub fn item_count(&self) -> usize {
         match self.active_tab {
             OptionsTab::Root => 11,
-            OptionsTab::Video => 24,
+            OptionsTab::Video => 25,
             OptionsTab::Audio => {
                 if self.audio_pack_status.both_detected() {
                     12
@@ -257,6 +257,14 @@ impl OptionsMenu {
                 "Forward Fog Drift",
                 Cow::Borrowed(if v.enable_forward_fog_parallax {
                     "ON (Native Parallax)"
+                } else {
+                    "OFF (PS2 1:1)"
+                }),
+            )),
+            24 => Some((
+                "Contact GTAO",
+                Cow::Borrowed(if v.contact_gtao {
+                    "ON (Native Grime)"
                 } else {
                     "OFF (PS2 1:1)"
                 }),

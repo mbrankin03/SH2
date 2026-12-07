@@ -255,6 +255,11 @@ pub(crate) fn update_post_process_uniforms(
         post_flags |= sh2_renderer::post::POST_FLAG_SH2EE_NOISE;
     }
 
+    // Live toggle for subtle grime Contact GTAO (`native-upgrade`, `SH2-102`).
+    state
+        .render_ctx
+        .set_contact_gtao_enabled(video.contact_gtao);
+
     state
         .render_ctx
         .update_post(&sh2_renderer::post::PostUniforms {

@@ -154,6 +154,40 @@ pub(super) fn upload_startup_fx_textures(
             flare_tex.height
         );
     }
+
+    // Upload authentic retail `data/pic/effect/fly1.tbn2` (fallback `data/etc/effect/fly1.tbn2`,
+    // `enEfctSetInsectTex` `SLUS_202.28 0x0014fa30`) to Billboard FX Insect slot (`SH2-102`).
+    let fly_tex_res = tex_loader
+        .load_texture_for_quality(
+            "pic/effect/fly1.tbn2",
+            startup_prefer_sh2ee,
+            startup_apply_4k,
+        )
+        .or_else(|_| {
+            tex_loader.load_texture_for_quality(
+                "etc/effect/fly1.tbn2",
+                startup_prefer_sh2ee,
+                startup_apply_4k,
+            )
+        });
+    match fly_tex_res {
+        Ok(fly_tex) => {
+            render_ctx.upload_billboard_fx_texture(
+                sh2_renderer::effects::FxTextureSlot::Insect,
+                &fly_tex.rgba,
+                fly_tex.width as u32,
+                fly_tex.height as u32,
+            );
+            tracing::info!(
+                "Uploaded fly1.tbn2 ({}x{}) to Billboard FX Insect slot.",
+                fly_tex.width,
+                fly_tex.height
+            );
+        }
+        Err(err) => {
+            tracing::warn!("Failed to load retail fly1.tbn2 for Insect billboards: {err}");
+        }
+    }
 }
 
 #[allow(clippy::too_many_arguments)]

@@ -363,6 +363,7 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
         rain_segment_scratch: Vec::with_capacity(sh2_renderer::effects::MAX_GPU_RAIN_SEGMENTS),
         gpu_rain_scratch: Vec::with_capacity(sh2_renderer::effects::MAX_GPU_RAIN_SEGMENTS),
         glass_quad_scratch: Vec::with_capacity(sh2_core::effects::BROKEN_GLASS_PARTICLE_COUNT),
+        insect_quad_scratch: Vec::with_capacity(64),
         lens_flare_scratch: Vec::with_capacity(sh2_core::lighting::LENS_FLARE_4LAYER_QUAD_COUNT),
         gpu_lens_flare_scratch: Vec::with_capacity(
             sh2_core::lighting::LENS_FLARE_4LAYER_QUAD_COUNT,

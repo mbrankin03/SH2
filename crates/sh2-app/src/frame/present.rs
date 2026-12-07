@@ -14,7 +14,13 @@ pub(super) fn present_to_surface(state: &mut AppState, is_in_game: bool) -> Opti
     // Mode (auto-dim + ±2 px pixel orbiting) before acquiring the swapchain frame (`SH2-97`).
     state.sync_hdr_swapchain();
     let (hdr_active, paper_white_nits, oled_care_enabled, oled_pillarbar_guard) = {
-        let v = &state.menu_ctrl.committed_config().video;
+        let in_hdr_wizard = state.menu_ctrl.options_menu.sub_screen
+            == sh2_ui::OptionsSubScreen::HdrCalibrationWizard;
+        let v = if in_hdr_wizard {
+            &state.menu_ctrl.options_menu.draft_config.video
+        } else {
+            &state.menu_ctrl.committed_config().video
+        };
         (
             state.render_ctx.is_hdr_output_enabled(),
             v.hdr_paper_white_nits,

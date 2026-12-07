@@ -12,7 +12,7 @@ impl OptionsMenu {
     pub fn item_count(&self) -> usize {
         match self.active_tab {
             OptionsTab::Root => 11,
-            OptionsTab::Video => 32,
+            OptionsTab::Video => 33,
             OptionsTab::Audio => {
                 if self.audio_pack_status.both_detected() {
                     12
@@ -305,6 +305,10 @@ impl OptionsMenu {
                 } else {
                     "OFF (Pure Black)"
                 }),
+            )),
+            32 => Some((
+                "HDR & Display Wizard",
+                Cow::Borrowed("Launch Visual Calibration"),
             )),
             _ => None,
         }

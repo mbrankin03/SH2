@@ -80,6 +80,9 @@ pub(crate) fn option_help_text(tab: OptionsTab, name: &str) -> &'static str {
         (OptionsTab::Video, "OLED 4:3 Pillarbar Guard") => {
             "Subtle dark 4:3 pillarbar fill to reduce differential OLED wear"
         }
+        (OptionsTab::Video, "HDR & Display Wizard") => {
+            "4-step visual wizard for OLED black floor, peak nits & UI white"
+        }
 
         (OptionsTab::Audio, "Master Volume") => "Overall master sound and music volume level",
         (OptionsTab::Audio, "BGM Volume") => "Background music volume level",

@@ -2,7 +2,7 @@
 //! octagon panel geometry, volume slider blocks, and contextual help strings.
 
 mod help_text;
-mod primitives;
+pub(crate) mod primitives;
 
 use super::subscreens::{
     draw_brightness_subscreen, draw_controller_config_subscreen, glyph_prompt_labels,
@@ -45,6 +45,16 @@ pub fn options_render_fingerprint(menu: &OptionsMenu, viewport: (usize, usize)) 
             for &mask in &menu.draft_config.controls.ps2_bindings.actions {
                 h.write_u32(mask);
             }
+        }
+        OptionsSubScreen::HdrCalibrationWizard => {
+            h.write_u8(menu.hdr_wizard_step.number() as u8);
+            h.write_u8(menu.draft_config.game.brightness_level);
+            h.write_bool(menu.draft_config.video.hdr_output);
+            h.write_u32(menu.draft_config.video.hdr_peak_nits);
+            h.write_u32(menu.draft_config.video.hdr_paper_white_nits);
+            h.write_bool(menu.draft_config.video.oled_care_mode);
+            h.write_u32(menu.anim_frame % 40);
+            return h.finish();
         }
         OptionsSubScreen::UnsavedChangesPrompt => {
             h.write_u8(menu.unsaved_choice as u8);
@@ -98,6 +108,10 @@ pub fn draw_options_screen(menu: &OptionsMenu, font: &AtlasFont, rast: &mut Text
     match menu.sub_screen {
         OptionsSubScreen::BrightnessCalibration => {
             draw_brightness_subscreen(menu, font, rast);
+            return;
+        }
+        OptionsSubScreen::HdrCalibrationWizard => {
+            super::hdr_wizard::draw_hdr_calibration_wizard(menu, font, rast);
             return;
         }
         OptionsSubScreen::ControllerConfig => {

@@ -214,6 +214,11 @@ impl OptionsMenu {
             }
             30 => v.oled_care_mode = !v.oled_care_mode,
             31 => v.oled_pillarbar_guard = !v.oled_pillarbar_guard,
+            32 => {
+                self.hdr_wizard_step = super::super::HdrWizardStep::BlackFloor;
+                self.sub_screen = OptionsSubScreen::HdrCalibrationWizard;
+                return Some(OptionsSoundCue::CursorMove);
+            }
             _ => return Some(OptionsSoundCue::None),
         }
         None

@@ -5,12 +5,14 @@
 //! - `tabs`: Per-tab item display formatting and value adjustment logic (`Video`, `Audio`, `Controls`, `Game`, `Debug`).
 //! - `render`: Authentic PS2 `optmenu.c` (`0x45e750`, `0x461600`, `0x45bf10`) screen rasterization and polygon drawing.
 
+pub mod hdr_wizard;
 mod navigation;
 mod render;
 pub mod subscreens;
 mod tabs;
 pub mod unsaved_prompt;
 
+pub use hdr_wizard::{draw_hdr_calibration_wizard, HdrWizardStep};
 pub use render::{draw_options_screen, draw_polygon, options_render_fingerprint};
 pub use subscreens::{
     arrow_pulse_alpha, draw_brightness_subscreen, draw_controller_config_subscreen,
@@ -136,8 +138,10 @@ pub struct OptionsMenu {
     pub audio_devices: Vec<String>,
     /// Filesystem detection status for SH2:EE Lossless (`sh2e/sound/`) and Original PS2/PC (`data/sound/`) audio packs (`SH2-59`).
     pub audio_pack_status: AudioPackDetectionStatus,
-    /// Active PS2 Options subscreen (`bright_main` / `config_main` / `UnsavedChangesPrompt`).
+    /// Active PS2 Options subscreen (`bright_main` / `config_main` / `UnsavedChangesPrompt` / `HdrCalibrationWizard`).
     pub sub_screen: OptionsSubScreen,
+    /// Active step inside [`OptionsSubScreen::HdrCalibrationWizard`] (`SH2-97`).
+    pub hdr_wizard_step: HdrWizardStep,
     /// Highlighted button inside [`OptionsSubScreen::UnsavedChangesPrompt`] (`SH2-253`).
     pub unsaved_choice: UnsavedPromptChoice,
     /// Active row inside `config_main` (`0` = top preset bar, `1..=13` = 13 actions).
@@ -169,6 +173,7 @@ impl OptionsMenu {
             audio_devices: vec!["Default (System)".into()],
             audio_pack_status,
             sub_screen: OptionsSubScreen::None,
+            hdr_wizard_step: HdrWizardStep::BlackFloor,
             unsaved_choice: UnsavedPromptChoice::SaveAndApply,
             config_row: 0,
             config_preset_col: 1,

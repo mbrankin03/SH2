@@ -31,7 +31,7 @@ fn options_game_tab_loading_screen_cycles_and_syncs_instant() {
         menu.draft_config.game.loading_screen_style,
         LoadingScreenStyle::Ps2PrototypeText
     );
-    assert_eq!(menu.item_display(14).unwrap().1, "PS2 (Now loading)");
+    assert_eq!(menu.item_display(14).unwrap().1, "PS2 Prototype");
 
     menu.adjust_value(1);
     assert_eq!(

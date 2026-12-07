@@ -35,7 +35,7 @@ impl LoadingScreenStyle {
         match self {
             Self::RetailFootstepsOriginal => "Retail (64x64)",
             Self::RetailFootstepsSh2eeHd => "SH2:EE HD (256x256)",
-            Self::Ps2PrototypeText => "PS2 (Now loading)",
+            Self::Ps2PrototypeText => "PS2 Prototype",
             Self::Instant => "Instant (Skip)",
         }
     }

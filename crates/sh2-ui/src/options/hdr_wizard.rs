@@ -523,7 +523,7 @@ pub fn draw_hdr_calibration_wizard(
         ),
         (
             "HDR Contrast",
-            format!("{hdr_contrast:.2} (G{:.2})", 2.2 * hdr_contrast),
+            format!("{hdr_contrast:.2}"),
             Some(contrast_frac),
         ),
         ("UI Paper-White", format!("{pw}"), Some(pw_frac)),

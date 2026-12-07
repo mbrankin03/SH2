@@ -282,6 +282,37 @@ impl AtlasFont {
         self.draw_line_styled_aspect(rast, text, pos, px_height, 1.0, style, shadow);
     }
 
+    /// Draws a styled string with horizontal pixel aspect ratio `x_scale` and optional extra
+    /// per-character tracking in virtual `512x480` pixels.
+    ///
+    /// Used by `fontCrushOn()` (`SLUS_202.28` `0x001b9f60`, `Font/font.c:674-676`) where
+    /// `FONT_SMALL` (`FontSize[1] = 16x24`) adds `+1` virtual pixel of extra inter-character
+    /// tracking (`advance = width + 2 + 1`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_line_styled_aspect_tracked(
+        &self,
+        rast: &mut TextRasterizer,
+        text: &str,
+        pos: (usize, usize),
+        px_height: usize,
+        x_scale: f32,
+        extra_tracking_virtual_px: f32,
+        style: Sh2TextColor,
+        shadow: bool,
+    ) {
+        let gradient = style.to_gradient();
+        self.draw_line_gradient_aspect_tracked(
+            rast,
+            text,
+            pos,
+            px_height,
+            x_scale,
+            extra_tracking_virtual_px,
+            gradient,
+            shadow,
+        );
+    }
+
     /// Draws a styled string with horizontal pixel aspect ratio `x_scale`.
     #[allow(clippy::too_many_arguments)]
     pub fn draw_line_styled_aspect(
@@ -402,6 +433,25 @@ impl AtlasFont {
         gradient: ([u8; 4], [u8; 4]),
         shadow: bool,
     ) {
+        self.draw_line_gradient_aspect_tracked(
+            rast, text, pos, px_height, x_scale, 0.0, gradient, shadow,
+        );
+    }
+
+    /// Draws one line of gradient-shaded text with horizontal pixel aspect ratio `x_scale` and
+    /// optional extra per-character tracking (`extra_tracking_virtual_px` in `512x480` virtual px).
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_line_gradient_aspect_tracked(
+        &self,
+        rast: &mut TextRasterizer,
+        text: &str,
+        pos: (usize, usize),
+        px_height: usize,
+        x_scale: f32,
+        extra_tracking_virtual_px: f32,
+        gradient: ([u8; 4], [u8; 4]),
+        shadow: bool,
+    ) {
         let (top_color, bottom_color) = gradient;
         let (x, y) = pos;
         let px_height = px_height.max(4);
@@ -412,6 +462,7 @@ impl AtlasFont {
         let virtual_px_y = px_height as f32 / PS2_FONT_ATLAS_CELL_HEIGHT_VIRTUAL;
         let off_x = (virtual_px_y * x_scale).round().max(1.0) as usize;
         let off_y = virtual_px_y.round().max(1.0) as usize;
+        let extra_adv_px = extra_tracking_virtual_px * virtual_px_y * x_scale;
 
         // Pass 0: drop shadow (if enabled) — populates glyph coverage mask cache
         if shadow {
@@ -432,7 +483,8 @@ impl AtlasFont {
                         );
                     }
                 }
-                cx += (self.advance(ch) as f32 * px_height as f32 / CELL_H as f32) * x_scale;
+                cx += (self.advance(ch) as f32 * px_height as f32 / CELL_H as f32) * x_scale
+                    + if ch != ' ' { extra_adv_px } else { 0.0 };
             }
         }
 
@@ -452,7 +504,8 @@ impl AtlasFont {
                     );
                 }
             }
-            cx += (self.advance(ch) as f32 * px_height as f32 / CELL_H as f32) * x_scale;
+            cx += (self.advance(ch) as f32 * px_height as f32 / CELL_H as f32) * x_scale
+                + if ch != ' ' { extra_adv_px } else { 0.0 };
         }
     }
 }

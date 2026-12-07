@@ -484,13 +484,6 @@ impl OptionsMenu {
             }
             14 => c.enable_analog_trigger_rowing = !c.enable_analog_trigger_rowing,
             15 => c.widescreen_rail_clearance = c.widescreen_rail_clearance.toggle(),
-            16 => {
-                c.intra_room_warp_policy = if forward {
-                    c.intra_room_warp_policy.next()
-                } else {
-                    c.intra_room_warp_policy.prev()
-                };
-            }
             _ => return Some(OptionsSoundCue::None),
         }
         None

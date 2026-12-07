@@ -150,9 +150,6 @@ pub(crate) fn option_help_text(tab: OptionsTab, name: &str) -> &'static str {
         (OptionsTab::Controls, "Widescreen Rail Clearance") => {
             "Scale PS2 .cam rail wall margins for 16:9/21:9 viewports (OFF = authentic 4:3 PS2)"
         }
-        (OptionsTab::Controls, "Intra-Room Camera Cuts") => {
-            "Smooth intra-room .cam warp transitions or keep authentic PS2 instant cuts"
-        }
 
         (OptionsTab::Game, "Action Difficulty") => {
             "Combat challenge and monster durability difficulty"

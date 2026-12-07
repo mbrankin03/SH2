@@ -5,7 +5,9 @@ use serde::{Deserialize, Serialize};
 pub use crate::modern_camera::{
     CameraCyclePreset, GameplayCameraMode, OtsShoulderSide, ReticleMode,
 };
-use crate::widescreen_rail::{AspectRailConfig, IntraRoomWarpOption, WidescreenClearanceMode};
+use crate::widescreen_rail::{
+    AspectRailConfig, IntraRoomTransitionPolicy, WidescreenClearanceMode,
+};
 
 fn default_first_person_fov_deg() -> u32 {
     75
@@ -349,13 +351,13 @@ pub struct ControlOptions {
     /// Dynamic widescreen camera rail clearance scaling (`SH2-53`, `SH2-169`). Defaults to authentic 4:3 PS2 margins.
     #[serde(default)]
     pub widescreen_rail_clearance: WidescreenClearanceMode,
-    /// Intra-room `.cam` warp cut smoothing policy (`SH2-53`, `SH2-169`). Defaults to authentic PS2 instant cuts.
-    #[serde(default)]
-    pub intra_room_warp_policy: IntraRoomWarpOption,
 }
 
 impl ControlOptions {
     /// Builds the runtime [`AspectRailConfig`] from these options and the active `viewport_aspect`.
+    ///
+    /// Always preserves authentic 1:1 PS2 instant intra-room `.cam` cuts (`AuthenticPs2InstantWarp`)
+    /// so cameras in tight rooms like `er01` never fly through walls or furniture.
     pub fn aspect_rail_config(&self, viewport_aspect: f32) -> AspectRailConfig {
         let base = match self.widescreen_rail_clearance {
             WidescreenClearanceMode::Authentic4x3Crt => AspectRailConfig::authentic_ps2_4x3(),
@@ -363,7 +365,7 @@ impl ControlOptions {
                 AspectRailConfig::dynamic_widescreen(viewport_aspect)
             }
         };
-        base.with_transition_policy(self.intra_room_warp_policy.to_policy())
+        base.with_transition_policy(IntraRoomTransitionPolicy::AuthenticPs2InstantWarp)
     }
 }
 
@@ -386,7 +388,6 @@ impl Default for ControlOptions {
             combat_input_mode: CombatInputMode::default(),
             r2_heavy_pressure_threshold: default_r2_heavy_pressure_threshold(),
             widescreen_rail_clearance: WidescreenClearanceMode::default(),
-            intra_room_warp_policy: IntraRoomWarpOption::default(),
         }
     }
 }

@@ -14,9 +14,7 @@ use sh2_core::config::{
     WalkRunControlMode,
 };
 use sh2_core::locomotion::{LocomotionInput, LocomotionState, PlayerLocomotionController};
-use sh2_core::widescreen_rail::{
-    IntraRoomTransitionPolicy, IntraRoomWarpOption, WidescreenClearanceMode,
-};
+use sh2_core::widescreen_rail::{IntraRoomTransitionPolicy, WidescreenClearanceMode};
 use sh2_core::{GamepadSnapshot, SimulationCore};
 use sh2_ui::menu::{MenuNavAction, SaveAvailability, TitlePhase};
 use sh2_ui::options::{
@@ -256,11 +254,10 @@ fn test_sh2_253_all_twelve_newly_wired_options_runtime_behavior() {
     assert!(snap3.search_view_pressed, "Type 3 L1 must hold search view");
     assert!(snap3.map_pressed, "Type 3 Select must open map");
 
-    // 4 & 5. controls.widescreen_rail_clearance & controls.intra_room_warp_policy
+    // 4. controls.widescreen_rail_clearance (always preserves authentic PS2 instant intra-room cuts)
     let mut sim = SimulationCore::new(sh2_core::ScenarioKind::LetterFromSilentHeaven);
     let mut cfg = AppConfig::default();
     cfg.controls.widescreen_rail_clearance = WidescreenClearanceMode::Authentic4x3Crt;
-    cfg.controls.intra_room_warp_policy = IntraRoomWarpOption::AuthenticPs2Instant;
     sim.set_viewport_aspect(16.0 / 9.0, &cfg.controls);
     assert!((sim.camera.aspect_rail_config.viewport_aspect - (4.0 / 3.0)).abs() < 1e-4);
     assert_eq!(
@@ -269,12 +266,11 @@ fn test_sh2_253_all_twelve_newly_wired_options_runtime_behavior() {
     );
 
     cfg.controls.widescreen_rail_clearance = WidescreenClearanceMode::DynamicAspectScaled;
-    cfg.controls.intra_room_warp_policy = IntraRoomWarpOption::SmoothAllWarps;
     sim.set_viewport_aspect(16.0 / 9.0, &cfg.controls);
     assert!((sim.camera.aspect_rail_config.viewport_aspect - (16.0 / 9.0)).abs() < 1e-4);
     assert_eq!(
         sim.camera.aspect_rail_config.transition_policy,
-        IntraRoomWarpOption::SmoothAllWarps.to_policy()
+        IntraRoomTransitionPolicy::AuthenticPs2InstantWarp
     );
 
     // 6. game.language (all 6 retail suffixes)

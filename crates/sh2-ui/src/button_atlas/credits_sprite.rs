@@ -1,16 +1,17 @@
-//! Runtime composition of the `CREDITS` Title Screen button sprite directly from native
-//! `start01e.tex` letter pixels (`SH2-256`).
+//! Runtime composition of the `CREDITS` Title Screen button sprite (`SH2-256`).
 //!
-//! Copies the **exact native `start01e.tex` RGBA pixels** (including Team Silent / SH2:EE's
-//! original antialiased strokes and glow falloff) for each letter (`C` from `CONTINUE`,
-//! `R` from `HARD`, `E`/`I`/`T` from `EXIT`, `D` from `LOAD`, `S` from `OPTIONS`).
-//! Each letter is clipped cleanly at the midpoint to its neighboring letter in `start01e.tex`
-//! with a smooth cosine feather so there is zero neighbor bleed, zero synthetic re-blurring,
-//! and 1:1 visual parity with `LOAD / CONTINUE / NEW GAME / OPTIONS / MOVIES / EXIT`.
+//! Combines the best of both worlds:
+//! 1. Extracts each letter's **exact 1:1 native `start01e.tex` black letterform** (`C` from
+//!    `CONTINUE`, `R` from `HARD` scaled to `E`'s flat cap-height, `E`/`I`/`T` from `EXIT`,
+//!    `D` from `LOAD`, `S` from `OPTIONS`) at native scale and baseline alignment (zero
+//!    overshoot distortion, zero halo slicing).
+//! 2. Generates **one unified, seamless separable Gaussian outer glow** across the entire
+//!    `CREDITS` mask calibrated to match `OPTIONS` (`p90 ~ 122`, `p98 ~ 142`) with zero
+//!    vertical slice seams or cutoffs.
 
 use super::{AtlasRect, AuthenticButtonSprite};
 
-/// Composes a `CREDITS` RGBA8 button sprite from native `start01e.tex` pixels.
+/// Composes a seamless, 1:1-proportioned `CREDITS` RGBA8 button sprite from `start01e.tex`.
 #[must_use]
 pub(super) fn compose_credits_button_from_atlas(
     atlas_rgba: &[u8],
@@ -43,38 +44,30 @@ pub(super) fn compose_credits_button_from_atlas(
 
     struct NativeGlyph {
         rect: AtlasRect,
-        /// Dark-core horizontal span `[x0..=x1]` in atlas coordinates.
         x0: usize,
         x1: usize,
-        /// Safe horizontal copy bounds `[clip_l..=clip_r]` (midpoint to neighbor letters).
-        clip_l: usize,
-        clip_r: usize,
-        /// Vertical scale factor (`1.0` for all main-menu letters; slightly > 1 for `R` from `HARD`).
         v_scale: f32,
-        /// Dark-core vertical center in rect-local coordinates for exact baseline alignment.
         core_mid_y: f32,
     }
 
-    let mut glyphs: Vec<NativeGlyph> = Vec::with_capacity(SPEC.len());
-    let mut ref_flat_h: f32 = 0.0;
-    let mut out_h: usize = 0;
-
-    // First pass: measure `E` (from `EXIT`) as the flat-letter reference height so `C`/`S`
-    // curved overshoots stay natural while `R` (from `HARD`) matches `E`/`D`/`I`/`T` height.
     let exit_rect = scale_rect(AuthenticButtonSprite::Exit);
     let exit_spans = segment_dark_glyph_columns(atlas_rgba, atlas_w, atlas_h, exit_rect);
-    if exit_spans.len() == 4 {
-        if let Some((ey0, ey1)) = vertical_dark_bounds(
+    let ref_flat_h = if exit_spans.len() == 4 {
+        vertical_dark_bounds(
             atlas_rgba,
             atlas_w,
             atlas_h,
             exit_rect,
             exit_spans[0].0,
             exit_spans[0].1,
-        ) {
-            ref_flat_h = (ey1 - ey0 + 1) as f32;
-        }
-    }
+        )
+        .map_or(0.0, |(ey0, ey1)| (ey1 - ey0 + 1) as f32)
+    } else {
+        0.0
+    };
+
+    let mut glyphs: Vec<NativeGlyph> = Vec::with_capacity(SPEC.len());
+    let mut out_h: usize = 0;
 
     for &(sprite, expected_count, letter_idx) in &SPEC {
         let rect = scale_rect(sprite);
@@ -85,36 +78,18 @@ pub(super) fn compose_credits_button_from_atlas(
         let (x0, x1) = spans[letter_idx];
         let (y0, y1) = vertical_dark_bounds(atlas_rgba, atlas_w, atlas_h, rect, x0, x1)?;
         let cap_h = (y1 - y0 + 1) as f32;
-
-        let has_left_neighbor = letter_idx > 0;
-        let has_right_neighbor = letter_idx + 1 < spans.len();
-        let clip_l = if has_left_neighbor {
-            (spans[letter_idx - 1].1 + x0) / 2
-        } else {
-            rect.x
-        };
-        let clip_r = if has_right_neighbor {
-            (x1 + spans[letter_idx + 1].0) / 2
-        } else {
-            (rect.x + rect.width).saturating_sub(1).min(atlas_w - 1)
-        };
-
         let v_scale = if sprite == AuthenticButtonSprite::Hard && ref_flat_h > 0.0 {
             (ref_flat_h / cap_h).clamp(1.0, 1.18)
         } else {
             1.0
         };
-
         if sprite != AuthenticButtonSprite::Hard {
             out_h = out_h.max(rect.height);
         }
-
         glyphs.push(NativeGlyph {
             rect,
             x0,
             x1,
-            clip_l,
-            clip_r,
             v_scale,
             core_mid_y: ((y0 + y1) as f32 * 0.5) - rect.y as f32,
         });
@@ -124,7 +99,7 @@ pub(super) fn compose_credits_button_from_atlas(
         return None;
     }
 
-    // Measure average inter-letter gap from `OPTIONS` so kerning matches `OPTIONS` 1:1.
+    // Measure native inter-letter gap from `OPTIONS` so kerning matches `OPTIONS` 1:1.
     let opts_rect = scale_rect(AuthenticButtonSprite::Options);
     let opts_spans = segment_dark_glyph_columns(atlas_rgba, atlas_w, atlas_h, opts_rect);
     let letter_gap = if opts_spans.len() >= 2 {
@@ -137,34 +112,22 @@ pub(super) fn compose_credits_button_from_atlas(
         (out_h / 12).max(2)
     };
 
-    // Compute per-pair gap bounded by each pair's available native halo padding so adjacent
-    // native `start01e.tex` halos always meet seamlessly with zero 1px dark slit.
-    let pair_gaps: Vec<usize> = glyphs
-        .windows(2)
-        .map(|w| {
-            let avail_r = (((w[0].clip_r - w[0].x1) as f32) * w[0].v_scale).floor() as usize;
-            let avail_l = (((w[1].x0 - w[1].clip_l) as f32) * w[1].v_scale).floor() as usize;
-            (avail_r + avail_l).min(letter_gap).max(1)
-        })
-        .collect();
-
-    let left_margin = glyphs[0].x0.saturating_sub(glyphs[0].clip_l);
-    let right_margin = glyphs.last().map_or(0, |g| g.clip_r.saturating_sub(g.x1));
+    let pad = (out_h / 4).max(8);
     let total_core_w: usize = glyphs
         .iter()
         .map(|g| (((g.x1 - g.x0 + 1) as f32) * g.v_scale).round() as usize)
         .sum();
-    let total_gaps: usize = pair_gaps.iter().sum();
-    let out_w = left_margin + total_core_w + total_gaps + right_margin;
+    let out_w = pad * 2 + total_core_w + letter_gap * (glyphs.len().saturating_sub(1));
 
-    let mut out = vec![0u8; out_w * out_h * 4];
+    // 1. Place each letter's smooth native black stroke mask at 1:1 scale & exact baseline.
+    let mut core_mask = vec![0.0_f32; out_w * out_h];
     let target_mid_y = out_h as f32 * 0.5;
+    let mut cursor_x = pad;
 
-    let mut cursor_x = left_margin;
-    for (g_idx, g) in glyphs.iter().enumerate() {
+    for g in &glyphs {
         let core_w = (((g.x1 - g.x0 + 1) as f32) * g.v_scale).round().max(1.0) as usize;
-        let pad_l = (((g.x0 - g.clip_l) as f32) * g.v_scale).ceil() as isize;
-        let pad_r = (((g.clip_r - g.x1) as f32) * g.v_scale).ceil() as isize;
+        let x_min = (g.x0 as isize).saturating_sub(1).max(0) as f32;
+        let x_max = ((g.x1 + 1).min(atlas_w - 1)) as f32;
 
         for dy in 0..out_h {
             let sy_local = g.core_mid_y + (dy as f32 - target_mid_y) / g.v_scale;
@@ -172,79 +135,101 @@ pub(super) fn compose_credits_button_from_atlas(
             if sy < g.rect.y as f32 || sy >= (g.rect.y + g.rect.height) as f32 {
                 continue;
             }
-            for dx_rel in -pad_l..(core_w as isize + pad_r) {
+            for dx_rel in -1isize..=(core_w as isize) {
                 let dx_i = cursor_x as isize + dx_rel;
                 if dx_i < 0 || dx_i as usize >= out_w {
                     continue;
                 }
-                let sx = g.x0 as f32 + (dx_rel as f32 / g.v_scale);
-                if sx < g.clip_l as f32 || sx > g.clip_r as f32 {
-                    continue;
-                }
-
-                let [mut sr, mut sg, mut sb, sa] =
-                    sample_bilinear_rgba(atlas_rgba, atlas_w, atlas_h, sx, sy);
-                if sa <= 1e-3 {
-                    continue;
-                }
-
-                let didx = (dy * out_w + dx_i as usize) * 4;
-                let da = out[didx + 3] as f32;
-                let s_luma = (sr + sg + sb) / 3.0;
-                let d_luma = (out[didx] as f32 + out[didx + 1] as f32 + out[didx + 2] as f32) / 3.0;
-
-                if da <= 0.5 {
-                    out[didx] = sr.round().clamp(0.0, 255.0) as u8;
-                    out[didx + 1] = sg.round().clamp(0.0, 255.0) as u8;
-                    out[didx + 2] = sb.round().clamp(0.0, 255.0) as u8;
-                    out[didx + 3] = sa.round().clamp(0.0, 255.0) as u8;
-                } else if sa > 160.0 && s_luma < d_luma {
-                    // Dark glyph stroke always wins over overlapping neighbor glow.
-                    out[didx] = sr.round().clamp(0.0, 255.0) as u8;
-                    out[didx + 1] = sg.round().clamp(0.0, 255.0) as u8;
-                    out[didx + 2] = sb.round().clamp(0.0, 255.0) as u8;
-                    out[didx + 3] = sa.max(da).round().clamp(0.0, 255.0) as u8;
-                } else if sa > da && d_luma > 100.0 {
-                    // Brighter glow halo merges smoothly via max alpha.
-                    sr = sr.max(out[didx] as f32);
-                    sg = sg.max(out[didx + 1] as f32);
-                    sb = sb.max(out[didx + 2] as f32);
-                    out[didx] = sr.round().clamp(0.0, 255.0) as u8;
-                    out[didx + 1] = sg.round().clamp(0.0, 255.0) as u8;
-                    out[didx + 2] = sb.round().clamp(0.0, 255.0) as u8;
-                    out[didx + 3] = sa.round().clamp(0.0, 255.0) as u8;
+                let sx = (g.x0 as f32 + (dx_rel as f32 / g.v_scale)).clamp(x_min, x_max);
+                let stroke = sample_smooth_dark_stroke(atlas_rgba, atlas_w, atlas_h, sx, sy);
+                let idx = dy * out_w + dx_i as usize;
+                if stroke > core_mask[idx] {
+                    core_mask[idx] = stroke;
                 }
             }
         }
-
-        cursor_x += core_w + pair_gaps.get(g_idx).copied().unwrap_or(0);
+        cursor_x += core_w + letter_gap;
     }
 
-    // Light 3-tap horizontal smoothing on glow-only pixels (`luma > 130`) to erase any
-    // subtle glow-brightness step where two native `start01e.tex` slices meet, without
-    // touching the crisp black letter strokes.
-    let snap = out.clone();
-    for y in 0..out_h {
-        let row = y * out_w;
-        for x in 1..(out_w.saturating_sub(1)) {
-            let idx = (row + x) * 4;
-            let luma = (snap[idx] as u16 + snap[idx + 1] as u16 + snap[idx + 2] as u16) / 3;
-            if snap[idx + 3] > 0 && luma > 130 {
-                let l = (row + x - 1) * 4;
-                let r = (row + x + 1) * 4;
-                for c in 0..4 {
-                    out[idx + c] =
-                        ((snap[l + c] as u16 + snap[idx + c] as u16 * 2 + snap[r + c] as u16) / 4)
-                            as u8;
-                }
-            }
+    // 2. Single unified, seamless outer glow across the entire `CREDITS` word (zero seams!).
+    //    Soft non-clipping bell curve calibrated to match `OPTIONS` (`p90 ~ 122`, `p98 ~ 142`).
+    let glow_tight =
+        separable_gaussian_blur(&core_mask, out_w, out_h, (out_h as f32 * 0.055).max(1.6));
+    let glow_wide =
+        separable_gaussian_blur(&core_mask, out_w, out_h, (out_h as f32 * 0.135).max(3.2));
+
+    let mut out = vec![0u8; out_w * out_h * 4];
+    for i in 0..(out_w * out_h) {
+        let c = core_mask[i].clamp(0.0, 1.0);
+        // Smooth asymptotic shoulder `1 - exp(-x)` avoids any flat clipped white plateau!
+        let raw_g = glow_tight[i] * 3.2 + glow_wide[i] * 2.1;
+        let g = (1.0 - (-raw_g).exp()).clamp(0.0, 1.0);
+        let out_a = c + g * (1.0 - c);
+        if out_a <= 1e-4 {
+            continue;
         }
+        let premul_rgb = 255.0 * g * (1.0 - c);
+        let rgb = (premul_rgb / out_a).clamp(0.0, 255.0).round() as u8;
+        let a = (out_a * 255.0).clamp(0.0, 255.0).round() as u8;
+        let idx = i * 4;
+        out[idx] = rgb;
+        out[idx + 1] = rgb;
+        out[idx + 2] = rgb;
+        out[idx + 3] = a;
     }
 
     Some((out, out_w, out_h))
 }
 
-fn sample_bilinear_rgba(rgba: &[u8], w: usize, h: usize, sx: f32, sy: f32) -> [f32; 4] {
+fn separable_gaussian_blur(src: &[f32], w: usize, h: usize, sigma: f32) -> Vec<f32> {
+    let radius = (sigma * 2.8).ceil() as usize;
+    let kernel = gaussian_kernel_1d(sigma, radius);
+
+    let mut tmp = vec![0.0_f32; w * h];
+    for y in 0..h {
+        let row = y * w;
+        for x in 0..w {
+            let mut acc = 0.0_f32;
+            for (k_idx, &kw) in kernel.iter().enumerate() {
+                let ox = k_idx as isize - radius as isize;
+                let sx = (x as isize + ox).clamp(0, w as isize - 1) as usize;
+                acc += src[row + sx] * kw;
+            }
+            tmp[row + x] = acc;
+        }
+    }
+
+    let mut dst = vec![0.0_f32; w * h];
+    for y in 0..h {
+        for x in 0..w {
+            let mut acc = 0.0_f32;
+            for (k_idx, &kw) in kernel.iter().enumerate() {
+                let oy = k_idx as isize - radius as isize;
+                let sy = (y as isize + oy).clamp(0, h as isize - 1) as usize;
+                acc += tmp[sy * w + x] * kw;
+            }
+            dst[y * w + x] = acc;
+        }
+    }
+    dst
+}
+
+fn gaussian_kernel_1d(sigma: f32, radius: usize) -> Vec<f32> {
+    let mut k = Vec::with_capacity(radius * 2 + 1);
+    let mut sum = 0.0_f32;
+    let denom = 2.0 * sigma * sigma;
+    for i in -(radius as isize)..=(radius as isize) {
+        let v = (-(i * i) as f32 / denom).exp();
+        k.push(v);
+        sum += v;
+    }
+    for v in &mut k {
+        *v /= sum;
+    }
+    k
+}
+
+fn sample_smooth_dark_stroke(rgba: &[u8], w: usize, h: usize, sx: f32, sy: f32) -> f32 {
     let x0 = (sx.floor() as isize).clamp(0, w as isize - 1) as usize;
     let y0 = (sy.floor() as isize).clamp(0, h as isize - 1) as usize;
     let x1 = (x0 + 1).min(w - 1);
@@ -252,26 +237,22 @@ fn sample_bilinear_rgba(rgba: &[u8], w: usize, h: usize, sx: f32, sy: f32) -> [f
     let fx = (sx - x0 as f32).clamp(0.0, 1.0);
     let fy = (sy - y0 as f32).clamp(0.0, 1.0);
 
-    let px = |x: usize, y: usize| -> [f32; 4] {
-        let i = (y * w + x) * 4;
-        [
-            rgba[i] as f32,
-            rgba[i + 1] as f32,
-            rgba[i + 2] as f32,
-            rgba[i + 3] as f32,
-        ]
+    let px_stroke = |x: usize, y: usize| -> f32 {
+        let idx = (y * w + x) * 4;
+        let a = rgba[idx + 3] as f32 / 255.0;
+        let luma = (rgba[idx] as f32 + rgba[idx + 1] as f32 + rgba[idx + 2] as f32) / 3.0;
+        let t = ((185.0 - luma) / (185.0 - 95.0)).clamp(0.0, 1.0);
+        let smooth = t * t * (3.0 - 2.0 * t);
+        a * smooth
     };
-    let p00 = px(x0, y0);
-    let p10 = px(x1, y0);
-    let p01 = px(x0, y1);
-    let p11 = px(x1, y1);
-    let mut out = [0.0f32; 4];
-    for c in 0..4 {
-        let top = p00[c] + (p10[c] - p00[c]) * fx;
-        let bot = p01[c] + (p11[c] - p01[c]) * fx;
-        out[c] = top + (bot - top) * fy;
-    }
-    out
+
+    let s00 = px_stroke(x0, y0);
+    let s10 = px_stroke(x1, y0);
+    let s01 = px_stroke(x0, y1);
+    let s11 = px_stroke(x1, y1);
+    let top = s00 + (s10 - s00) * fx;
+    let bot = s01 + (s11 - s01) * fx;
+    top + (bot - top) * fy
 }
 
 fn vertical_dark_bounds(

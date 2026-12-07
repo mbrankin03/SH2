@@ -5,9 +5,11 @@
 //! typeface is **Palatino Regular** rendered with **120% vertical scaling** and **97% horizontal
 //! scaling** (`0.97 / 1.20 = 0.8083` horizontal-to-vertical aspect ratio).
 //!
-//! Vector outlines from the embedded open-source Palatino twin (`URW P052-Roman.otf`, 108 KB)
-//! are rasterized directly via `ab_glyph::PxScale { x, y }` into the same Q12 (`0..=4096`)
-//! [`CachedGlyphMask`] format as [`super::AtlasFont`], preserving:
+//! Vector outlines from the embedded **TeX Gyre Pagella Regular** font (`font_palatino.otf`,
+//! 213 KB, licensed under the permissive GUST Font License 1.0 / LPPL 1.3c — see
+//! `crates/sh2-ui/assets/GUST-FONT-LICENSE.txt`) are rasterized directly via
+//! `ab_glyph::PxScale { x, y }` into the same Q12 (`0..=4096`) [`CachedGlyphMask`] format as
+//! [`super::AtlasFont`], preserving:
 //! - 1:1 `RETAIL_FONT0_WIDTHS` advances (`sh2pc.exe @ 0x803920` / `SLUS_202.28 @ 0x002BAF48`),
 //! - `Sh2TextColor` vertical two-tone gradients (`0x47eca0`),
 //! - `(+1, +1)` virtual-pixel black drop shadows (`SLUS_202.28` `fontFlush` `0x001b7530` /
@@ -16,10 +18,10 @@
 
 use super::cache::CachedGlyphMask;
 use super::{CELL_H, FIRST_CHAR};
-use ab_glyph::{Font, FontRef, PxScale, ScaleFont};
+use ab_glyph::{Font, FontRef, PxScale};
 use std::sync::OnceLock;
 
-/// Embedded URW `P052-Roman.otf` (open-source 1:1 Palatino Regular outline font, 108 KB).
+/// Embedded TeX Gyre Pagella Regular (GUST Font License 1.0 / LPPL 1.3c, 1:1 Palatino outline twin).
 const EMBEDDED_PALATINO_OTF: &[u8] = include_bytes!("../../assets/font_palatino.otf");
 
 /// Silent Hill 2 Palatino vertical scale factor (`120%` vertical scaling).
@@ -49,45 +51,98 @@ impl Default for AtlasVerticalMetrics {
     }
 }
 
+/// Cached unitless `'H'` geometry ratios for the embedded Palatino font so per-glyph cache misses
+/// never re-outline `'H'`.
+#[derive(Debug, Clone, Copy)]
+struct PalatinoUnitMetrics {
+    /// `cap_height_px / em_scale_y` for `'H'`.
+    cap_height_ratio: f32,
+    /// `(-bounds.min.y) / em_scale_y` for `'H'` (distance from baseline to top of `'H'`).
+    cap_top_from_baseline_ratio: f32,
+}
+
 fn palatino_font() -> Option<&'static FontRef<'static>> {
     static FONT: OnceLock<Option<FontRef<'static>>> = OnceLock::new();
     FONT.get_or_init(|| FontRef::try_from_slice(EMBEDDED_PALATINO_OTF).ok())
         .as_ref()
 }
 
-/// Computes the exact ratio `cap_height_px / em_scale_y` for `'H'` in the embedded Palatino font.
-fn palatino_cap_height_ratio(font: &FontRef<'static>) -> f32 {
-    static RATIO: OnceLock<f32> = OnceLock::new();
-    *RATIO.get_or_init(|| {
-        let probe_scale = PxScale::from(200.0);
-        let glyph = font.glyph_id('H').with_scale(probe_scale);
+/// Computes and caches unitless `'H'` cap-height and baseline-to-cap-top ratios once per process.
+fn palatino_unit_metrics(font: &FontRef<'static>) -> PalatinoUnitMetrics {
+    static METRICS: OnceLock<PalatinoUnitMetrics> = OnceLock::new();
+    *METRICS.get_or_init(|| {
+        const PROBE_EM: f32 = 200.0;
+        let glyph = font.glyph_id('H').with_scale(PxScale::from(PROBE_EM));
         if let Some(outlined) = font.outline_glyph(glyph) {
             let b = outlined.px_bounds();
             let h = (b.max.y - b.min.y).max(1.0);
-            h / 200.0
+            PalatinoUnitMetrics {
+                cap_height_ratio: h / PROBE_EM,
+                cap_top_from_baseline_ratio: (-b.min.y) / PROBE_EM,
+            }
         } else {
-            0.692
+            PalatinoUnitMetrics {
+                cap_height_ratio: 0.692,
+                cap_top_from_baseline_ratio: 0.692,
+            }
         }
     })
 }
 
+/// Windows-1252 (`0x80..=0x9F`) mapping table for Silent Hill 2's extended punctuation/European
+/// glyphs in `font000.png` (matching standard Windows-1252 / Latin-1 layout).
+const CP1252_EXTENDED: [Option<char>; 32] = [
+    Some('\u{20AC}'), // 0x80 €
+    None,             // 0x81
+    Some('\u{201A}'), // 0x82 ‚
+    Some('\u{0192}'), // 0x83 ƒ
+    Some('\u{201E}'), // 0x84 „
+    Some('\u{2026}'), // 0x85 …
+    Some('\u{2020}'), // 0x86 †
+    Some('\u{2021}'), // 0x87 ‡
+    Some('\u{02C6}'), // 0x88 ˆ
+    Some('\u{2030}'), // 0x89 ‰
+    Some('\u{0160}'), // 0x8A Š
+    Some('\u{2039}'), // 0x8B ‹
+    Some('\u{0152}'), // 0x8C Œ
+    None,             // 0x8D
+    Some('\u{017D}'), // 0x8E Ž
+    None,             // 0x8F
+    None,             // 0x90
+    Some('\u{2018}'), // 0x91 ‘
+    Some('\u{2019}'), // 0x92 ’
+    Some('\u{201C}'), // 0x93 “
+    Some('\u{201D}'), // 0x94 ”
+    Some('\u{2022}'), // 0x95 •
+    Some('\u{2013}'), // 0x96 –
+    Some('\u{2014}'), // 0x97 —
+    Some('\u{02DC}'), // 0x98 ˜
+    Some('\u{2122}'), // 0x99 ™
+    Some('\u{0161}'), // 0x9A š
+    Some('\u{203A}'), // 0x9B ›
+    Some('\u{0153}'), // 0x9C œ
+    None,             // 0x9D
+    Some('\u{017E}'), // 0x9E ž
+    Some('\u{0178}'), // 0x9F Ÿ
+];
+
 /// Maps a Silent Hill 2 message glyph index (`0..224`) to its Unicode character for vector lookup.
 ///
-/// Indices `0..95` are standard ASCII (`0x20..=0x7E`); extended Latin-1 / Windows-1252 punctuation
-/// and accented glyphs in `font000.png` return `None` when not directly mapped so the caller falls
-/// back cleanly to the authentic bitmap atlas cell.
+/// Covers ASCII (`0x20..=0x7E`), Windows-1252 extended punctuation/ligatures (`0x80..=0x9F`), and
+/// Latin-1 Supplement European characters (`0xA1..=0xFF`). Unmapped control slots return `None`
+/// so the caller falls back cleanly to the authentic bitmap atlas cell.
 #[must_use]
 pub(super) fn glyph_id_to_char(glyph_id: usize) -> Option<char> {
     let code = FIRST_CHAR + glyph_id as u32;
-    if (0x20..=0x7E).contains(&code) {
-        char::from_u32(code)
-    } else {
-        None
+    match code {
+        0x20..=0x7E | 0xA1..=0xFF => char::from_u32(code),
+        0x80..=0x9F => CP1252_EXTENDED[(code - 0x80) as usize],
+        _ => None,
     }
 }
 
-/// Rasterizes a single Silent Hill 2 glyph (`glyph_id`) using embedded Palatino Regular at
-/// `(px_height, x_scale)` with `120%` vertical / `97%` horizontal proportions into a Q12
+/// Rasterizes a single Silent Hill 2 glyph (`glyph_id`) using embedded TeX Gyre Pagella Regular
+/// at `(px_height, x_scale)` with `120%` vertical / `97%` horizontal proportions into a Q12
 /// (`0..=4096`) coverage mask aligned 1:1 with `font000.png`'s vertical cell metrics.
 pub(super) fn rasterize_palatino_glyph_mask(
     glyph_id: usize,
@@ -112,8 +167,8 @@ pub(super) fn rasterize_palatino_glyph_mask(
 
     let cap_h_px = (metrics.cap_height_frac * px_height as f32).max(2.0);
     let cap_top_px = metrics.cap_top_frac * px_height as f32;
-    let cap_ratio = palatino_cap_height_ratio(font);
-    let scale_y = (cap_h_px / cap_ratio).max(4.0);
+    let unit = palatino_unit_metrics(font);
+    let scale_y = (cap_h_px / unit.cap_height_ratio).max(4.0);
     let scale_x = (scale_y * PALATINO_ASPECT_RATIO * x_scale.max(0.25)).max(2.0);
     let px_scale = PxScale {
         x: scale_x,
@@ -121,12 +176,7 @@ pub(super) fn rasterize_palatino_glyph_mask(
     };
 
     // Align Palatino's baseline so `'H'` top sits at `cap_top_px` inside `[0, px_height)`.
-    let scaled = font.as_scaled(px_scale);
-    let h_top_from_baseline = font
-        .outline_glyph(font.glyph_id('H').with_scale(px_scale))
-        .map(|o| -o.px_bounds().min.y)
-        .unwrap_or_else(|| scaled.ascent());
-    let baseline_y = cap_top_px + h_top_from_baseline;
+    let baseline_y = cap_top_px + unit.cap_top_from_baseline_ratio * scale_y;
 
     let glyph = gid.with_scale_and_position(px_scale, ab_glyph::point(0.0, baseline_y));
     let outlined = font.outline_glyph(glyph)?;

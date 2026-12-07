@@ -12,6 +12,67 @@ use sh2_ui::{draw_options_screen, AtlasFont};
 use super::actions::build_player_snapshot;
 use super::assets::{ensure_examine_tex_loaded, ensure_savebg_loaded};
 
+/// Renders the Save/Load menu onto `menu_rasterizer` with `SH2-177` 64-bit state fingerprinting
+/// so 4K overlays skip redundant clears and `write_texture` uploads on static frames (`SH2-124`).
+pub(crate) fn render_save_load_overlay(
+    state: &mut AppState,
+    encoder: &mut wgpu::CommandEncoder,
+    surface_view: &wgpu::TextureView,
+    font: &AtlasFont,
+) {
+    let scenario = state.menu_ctrl.title_sm.selected_scenario;
+    ensure_savebg_loaded(state, scenario);
+    let bg = state
+        .ingame_menus
+        .cached_savebg_tex
+        .as_ref()
+        .map(|(w, h, rgba)| (rgba.as_slice(), *w, *h));
+    let mut h = sh2_ui::UiFingerprintHasher::with_tag(0x5341_5645_4C4F_4144);
+    h.write_usize(state.menu_rasterizer.width);
+    h.write_usize(state.menu_rasterizer.height);
+    h.write_u8(u8::from(font.renderer().is_vector()));
+    h.write_opt_texture(bg);
+    h.write_opt_cursor(state.last_cursor_pos);
+    h.write_u32(state.surface_config.width);
+    h.write_u32(state.surface_config.height);
+    if let Some(ref sl) = state.ingame_menus.save_load {
+        h.write_u8(1);
+        h.write_u8(sl.mode as u8);
+        h.write_u8(sl.step as u8);
+        h.write_usize(sl.active_card);
+        h.write_usize(sl.cursor_row);
+        h.write_usize(sl.scroll_top);
+        h.write_u8(sl.add_info_mode as u8);
+        h.write_u8(sl.yes_no as u8);
+        h.write_u8(sl.scenario as u8);
+        h.write_u32((sl.blink_phase * 255.0).round() as u32);
+        h.write_i32((sl.scroll_anim * 255.0).round() as i32);
+        h.write_i32(sl.status_timer_frames);
+        if let Some(ref msg) = sl.status_message {
+            h.write_str(msg);
+        }
+        h.write_usize(sl.slots.len());
+    } else {
+        h.write_u8(0);
+    }
+    let fp = h.finish();
+    state.reset_hud_overlay_tint();
+    let needs_redraw = state.menu_overlay_fingerprint != Some(fp);
+    if needs_redraw {
+        state.menu_rasterizer.clear();
+        if let Some(ref sl) = state.ingame_menus.save_load {
+            sh2_ui::draw_save_load_screen(sl, bg, font, &mut state.menu_rasterizer);
+        }
+        if let Some((mx, my)) = state.last_cursor_pos {
+            let norm_x = (mx as f32) / state.surface_config.width.max(1) as f32;
+            let norm_y = (my as f32) / state.surface_config.height.max(1) as f32;
+            sh2_ui::menu::draw_pc_mouse_cursor(&mut state.menu_rasterizer, norm_x, norm_y);
+        }
+        state.menu_overlay_fingerprint = Some(fp);
+    }
+    state.present_hud_overlay(encoder, surface_view, needs_redraw);
+}
+
 /// Renders whichever single-screen in-game menu overlay is currently active.
 pub(crate) fn render_overlay(
     state: &mut AppState,
@@ -64,23 +125,7 @@ pub(crate) fn render_overlay(
         }
         state.present_hud_overlay(encoder, surface_view, needs_redraw);
     } else if state.ingame_menus.save_load.is_some() {
-        state.begin_hud_overlay();
-        let scenario = state.menu_ctrl.title_sm.selected_scenario;
-        ensure_savebg_loaded(state, scenario);
-        let bg = state
-            .ingame_menus
-            .cached_savebg_tex
-            .as_ref()
-            .map(|(w, h, rgba)| (rgba.as_slice(), *w, *h));
-        if let Some(ref sl) = state.ingame_menus.save_load {
-            sh2_ui::draw_save_load_screen(sl, bg, font, &mut state.menu_rasterizer);
-        }
-        if let Some((mx, my)) = state.last_cursor_pos {
-            let norm_x = (mx as f32) / state.surface_config.width.max(1) as f32;
-            let norm_y = (my as f32) / state.surface_config.height.max(1) as f32;
-            sh2_ui::menu::draw_pc_mouse_cursor(&mut state.menu_rasterizer, norm_x, norm_y);
-        }
-        state.finish_hud_overlay(encoder, surface_view);
+        render_save_load_overlay(state, encoder, surface_view, font);
     } else if state.ingame_menus.map_viewer.is_open {
         state.reset_hud_overlay_tint();
         let cur_id = state.ingame_menus.map_viewer.current_map_id;

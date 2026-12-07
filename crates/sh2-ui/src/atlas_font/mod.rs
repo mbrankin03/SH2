@@ -34,9 +34,9 @@ const GLYPH_COUNT: usize = 224;
 pub const PS2_FONT_ATLAS_CELL_HEIGHT_VIRTUAL: f32 = 32.0;
 
 pub use crate::subtitle::{
-    compute_ps2_subtitle_layout, draw_subtitle, draw_subtitle_ps2, ps2_subtitle_top_y_480,
-    Ps2SubtitleLayout, PS2_FONT_GS_Y_ORIGIN, PS2_FONT_PIXEL_ASPECT_4X3, PS2_FONT_VIRTUAL_HEIGHT,
-    PS2_FONT_VIRTUAL_WIDTH, PS2_NORMAL_FONT_HEIGHT, PS2_NORMAL_FONT_WIDTH,
+    compute_ps2_subtitle_layout, draw_subtitle, draw_subtitle_ps2, draw_subtitle_ps2_with_font,
+    ps2_subtitle_top_y_480, Ps2SubtitleLayout, PS2_FONT_GS_Y_ORIGIN, PS2_FONT_PIXEL_ASPECT_4X3,
+    PS2_FONT_VIRTUAL_HEIGHT, PS2_FONT_VIRTUAL_WIDTH, PS2_NORMAL_FONT_HEIGHT, PS2_NORMAL_FONT_WIDTH,
     PS2_SUBTITLE_COLOR_WHITE, PS2_SUBTITLE_Y_ANCHOR_GS,
 };
 

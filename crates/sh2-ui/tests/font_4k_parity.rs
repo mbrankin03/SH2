@@ -3,7 +3,9 @@
 use std::path::PathBuf;
 
 use sh2_core::config::{AppConfig, UiFontRenderer};
-use sh2_ui::atlas_font::{draw_subtitle_ps2, AtlasFont, Sh2TextColor, PS2_SUBTITLE_COLOR_WHITE};
+use sh2_ui::atlas_font::{
+    draw_subtitle_ps2_with_font, AtlasFont, Sh2TextColor, PS2_SUBTITLE_COLOR_WHITE,
+};
 use sh2_ui::options::{OptionsMenu, OptionsTab};
 use sh2_ui::{draw_options_screen, TextRasterizer};
 
@@ -36,11 +38,11 @@ fn sh2_124_render_4k_vanilla_and_vector_palatino_snapshots() {
         ),
     ] {
         font.set_renderer(mode);
-        AtlasFont::shared(None).set_renderer(mode);
         let mut rast = TextRasterizer::new(3840, 2160);
         rast.fill_rect(0, 0, 3840, 2160, [16, 20, 22, 255]);
 
-        // Render 4K menu item + authentic PS2 subtitle at true 4K scale
+        // Render 4K menu item + authentic PS2 subtitle at true 4K scale using local `font`
+        // (never mutating the process-wide `AtlasFont::shared` singleton).
         font.draw_line_centered(
             &mut rast,
             "NEW GAME",
@@ -57,9 +59,9 @@ fn sh2_124_render_4k_vanilla_and_vector_palatino_snapshots() {
             Sh2TextColor::SilverUnselected,
             true,
         );
-        draw_subtitle_ps2(
+        draw_subtitle_ps2_with_font(
             &mut rast,
-            None,
+            &font,
             "In my restless dreams,\nI see that town.",
             PS2_SUBTITLE_COLOR_WHITE,
         );
@@ -102,7 +104,88 @@ fn sh2_124_render_4k_vanilla_and_vector_palatino_snapshots() {
         "4K Options screen must render visible text"
     );
     save_preview_if_requested("sh2_124_rust_4k_options_video.png", &opt_rast);
+}
 
-    // Restore default Vanilla PS2 bitmap mode on process-wide shared font
-    AtlasFont::shared(None).set_renderer(UiFontRenderer::AuthenticBitmap);
+#[test]
+fn sh2_124_vector_palatino_descenders_and_accented_latin1_do_not_clip_at_4k() {
+    let font = AtlasFont::load_embedded();
+    font.set_renderer(UiFontRenderer::HdVectorPalatino);
+
+    // Check descenders (`g`, `j`, `p`, `q`, `y`, `Q`) and accented European capitals (`É`, `Ü`, `Ñ`)
+    // at 4K glyph heights (`128` and `144` px) to verify neither top accents nor bottom descenders
+    // touch/clip at row `0` or row `px_height - 1`.
+    for px_h in [128usize, 144usize] {
+        for ch in ['g', 'j', 'p', 'q', 'y', 'Q', 'É', 'Ü', 'Ñ'] {
+            let s = ch.to_string();
+            let mut rast = TextRasterizer::new(256, px_h);
+            font.draw_line(&mut rast, &s, (32, 0), px_h, [255, 255, 255, 255], false);
+
+            let top_row_lit = (0..rast.width).any(|x| rast.pixels[x * 4 + 3] > 200);
+            let bot_row_off = (px_h - 1) * rast.width * 4;
+            let bot_row_lit = (0..rast.width).any(|x| rast.pixels[bot_row_off + x * 4 + 3] > 200);
+            let total_lit = rast
+                .pixels
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .filter(|p| p[3] > 128)
+                .count();
+
+            assert!(
+                total_lit > 200,
+                "glyph '{ch}' at {px_h}px must rasterize visibly (got {total_lit} px)"
+            );
+            assert!(
+                !top_row_lit,
+                "glyph '{ch}' at {px_h}px clipped at top row 0"
+            );
+            assert!(
+                !bot_row_lit,
+                "glyph '{ch}' at {px_h}px clipped at bottom row {}",
+                px_h - 1
+            );
+        }
+    }
+}
+
+#[test]
+fn sh2_124_options_discard_changes_reverts_font_renderer() {
+    let mut menu = OptionsMenu::new(AppConfig::default());
+    assert_eq!(
+        menu.original_config.video.font_renderer,
+        UiFontRenderer::AuthenticBitmap
+    );
+
+    // Toggle Font Renderer in Video tab -> draft changes live, discard reverts cleanly
+    menu.active_tab = OptionsTab::Video;
+    menu.selected_index = 34;
+    menu.adjust_value(1);
+    assert_eq!(
+        menu.draft_config.video.font_renderer,
+        UiFontRenderer::HdVectorPalatino
+    );
+    assert!(menu.is_dirty);
+
+    menu.discard_changes();
+    assert_eq!(
+        menu.draft_config.video.font_renderer,
+        UiFontRenderer::AuthenticBitmap
+    );
+    assert!(!menu.is_dirty);
+
+    // Also verify Enhanced tab row 20 toggles Font Renderer and reverts on discard
+    menu.active_tab = OptionsTab::Enhanced;
+    menu.selected_index = 20;
+    let (label, _) = menu.item_display(20).expect("Enhanced row 20 exists");
+    assert_eq!(label, "Font Renderer");
+    menu.adjust_value(1);
+    assert_eq!(
+        menu.draft_config.video.font_renderer,
+        UiFontRenderer::HdVectorPalatino
+    );
+    menu.discard_changes();
+    assert_eq!(
+        menu.draft_config.video.font_renderer,
+        UiFontRenderer::AuthenticBitmap
+    );
 }

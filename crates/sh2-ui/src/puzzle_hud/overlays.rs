@@ -356,27 +356,29 @@ fn draw_keypad_3x3(
 ) {
     let w = rast.width;
     let h = rast.height;
-    let cell = 58usize;
-    let gap = 10usize;
+    let scale = (h as f32 / 720.0).max(0.5);
+    let sp = |v: f32| (v * scale).round().max(1.0) as usize;
+    let cell = sp(58.0);
+    let gap = sp(10.0);
     let grid = cell * 3 + gap * 2;
-    let panel_w = (grid + 64).max(280);
-    let panel_h = grid + 108;
+    let panel_w = (grid + sp(64.0)).max(sp(280.0));
+    let panel_h = grid + sp(108.0);
     let x0 = w.saturating_sub(panel_w) / 2;
     let y0 = h.saturating_sub(panel_h) / 2;
 
     rast.fill_rect(x0, y0, panel_w, panel_h, PANEL_BG);
-    rast.draw_rect_outline(x0, y0, panel_w, panel_h, 2, PANEL_BORDER);
+    rast.draw_rect_outline(x0, y0, panel_w, panel_h, sp(2.0), PANEL_BORDER);
     font.draw_line_centered(
         rast,
         title,
-        (x0 + panel_w / 2, y0 + 14),
-        20,
+        (x0 + panel_w / 2, y0 + sp(14.0)),
+        sp(20.0),
         Sh2TextColor::White,
         true,
     );
 
     let gx = x0 + (panel_w - grid) / 2;
-    let gy = y0 + 50;
+    let gy = y0 + sp(50.0);
     for idx in 0..9usize {
         let r = idx / 3;
         let c = idx % 3;
@@ -387,13 +389,13 @@ fn draw_keypad_3x3(
 
         if is_cursor {
             rast.fill_rect(cx, cy, cell, cell, CURSOR_FILL);
-            rast.draw_rect_outline(cx, cy, cell, cell, 3, CURSOR_BORDER);
+            rast.draw_rect_outline(cx, cy, cell, cell, sp(3.0), CURSOR_BORDER);
         } else if is_lit {
             rast.fill_rect(cx, cy, cell, cell, LIT_FILL);
-            rast.draw_rect_outline(cx, cy, cell, cell, 2, [190, 220, 250, 220]);
+            rast.draw_rect_outline(cx, cy, cell, cell, sp(2.0), [190, 220, 250, 220]);
         } else {
             rast.fill_rect(cx, cy, cell, cell, [26, 30, 38, 185]);
-            rast.draw_rect_outline(cx, cy, cell, cell, 1, [96, 102, 114, 170]);
+            rast.draw_rect_outline(cx, cy, cell, cell, sp(1.0), [96, 102, 114, 170]);
         }
         let digit = format!("{}", idx + 1);
         let color = if is_cursor {
@@ -401,14 +403,21 @@ fn draw_keypad_3x3(
         } else {
             TEXT_BRIGHT
         };
-        font.draw_line(rast, &digit, (cx + cell / 2 - 7, cy + 16), 24, color, true);
+        font.draw_line(
+            rast,
+            &digit,
+            (cx + cell / 2 - sp(7.0), cy + sp(16.0)),
+            sp(24.0),
+            color,
+            true,
+        );
     }
 
     font.draw_line_centered(
         rast,
         hint,
-        (x0 + panel_w / 2, y0 + panel_h - 28),
-        14,
+        (x0 + panel_w / 2, y0 + panel_h - sp(28.0)),
+        sp(14.0),
         Sh2TextColor::MutedFooter,
         true,
     );
@@ -423,51 +432,57 @@ fn draw_quiz_grid(
 ) {
     let w = rast.width;
     let h = rast.height;
-    let panel_w = 340usize;
-    let panel_h = 220usize;
-    let x0 = w.saturating_sub(panel_w).saturating_sub(36);
+    let scale = (h as f32 / 720.0).max(0.5);
+    let sp = |v: f32| (v * scale).round().max(1.0) as usize;
+    let panel_w = sp(340.0);
+    let panel_h = sp(220.0);
+    let x0 = w.saturating_sub(panel_w).saturating_sub(sp(36.0));
     let y0 = h.saturating_sub(panel_h) / 2;
 
     rast.fill_rect(x0, y0, panel_w, panel_h, PANEL_BG);
-    rast.draw_rect_outline(x0, y0, panel_w, panel_h, 2, PANEL_BORDER);
+    rast.draw_rect_outline(x0, y0, panel_w, panel_h, sp(2.0), PANEL_BORDER);
     font.draw_line_centered(
         rast,
         "TRICK OR TREAT QUIZ",
-        (x0 + panel_w / 2, y0 + 12),
-        19,
+        (x0 + panel_w / 2, y0 + sp(12.0)),
+        sp(19.0),
         Sh2TextColor::White,
         true,
     );
 
+    let cell_w = sp(62.0);
+    let cell_h = sp(34.0);
+    let row_step = sp(44.0);
+    let col_step = sp(78.0);
     for (r, &selected_answer) in answers.iter().enumerate() {
-        let ry = y0 + 48 + r * 44;
+        let ry = y0 + sp(48.0) + r * row_step;
         font.draw_line(
             rast,
             &format!("Q{}", r + 1),
-            (x0 + 22, ry + 8),
-            20,
+            (x0 + sp(22.0), ry + sp(8.0)),
+            sp(20.0),
             TEXT_DIM,
             true,
         );
         for c in 0..3usize {
-            let cx = x0 + 78 + c * 78;
+            let cx = x0 + col_step + c * col_step;
             let is_cursor = r == sel_row && c == sel_col;
             let is_pressed = selected_answer == (c + 1) as u8;
             if is_cursor {
-                rast.fill_rect(cx, ry, 62, 34, CURSOR_FILL);
-                rast.draw_rect_outline(cx, ry, 62, 34, 3, CURSOR_BORDER);
+                rast.fill_rect(cx, ry, cell_w, cell_h, CURSOR_FILL);
+                rast.draw_rect_outline(cx, ry, cell_w, cell_h, sp(3.0), CURSOR_BORDER);
             } else if is_pressed {
-                rast.fill_rect(cx, ry, 62, 34, LIT_FILL);
-                rast.draw_rect_outline(cx, ry, 62, 34, 2, [190, 225, 250, 220]);
+                rast.fill_rect(cx, ry, cell_w, cell_h, LIT_FILL);
+                rast.draw_rect_outline(cx, ry, cell_w, cell_h, sp(2.0), [190, 225, 250, 220]);
             } else {
-                rast.fill_rect(cx, ry, 62, 34, [24, 28, 36, 180]);
-                rast.draw_rect_outline(cx, ry, 62, 34, 1, [90, 96, 108, 160]);
+                rast.fill_rect(cx, ry, cell_w, cell_h, [24, 28, 36, 180]);
+                rast.draw_rect_outline(cx, ry, cell_w, cell_h, sp(1.0), [90, 96, 108, 160]);
             }
             font.draw_line(
                 rast,
                 &format!("{}", c + 1),
-                (cx + 24, ry + 6),
-                20,
+                (cx + sp(24.0), ry + sp(6.0)),
+                sp(20.0),
                 if is_cursor {
                     CURSOR_BORDER
                 } else {
@@ -481,8 +496,8 @@ fn draw_quiz_grid(
     font.draw_line_centered(
         rast,
         "ARROWS: Select   E: Press   BKSP: Exit",
-        (x0 + panel_w / 2, y0 + panel_h - 28),
-        14,
+        (x0 + panel_w / 2, y0 + panel_h - sp(28.0)),
+        sp(14.0),
         Sh2TextColor::MutedFooter,
         true,
     );

@@ -1,6 +1,7 @@
 //! Dynamic native-resolution 2D UI overlay resizing and live font renderer sync (`SH2-124`).
 
 use sh2_ui::menu::TitlePhase;
+use sh2_ui::pause::PauseSubPhase;
 use sh2_ui::AtlasFont;
 
 use super::AppState;
@@ -128,8 +129,12 @@ impl AppState {
     /// `HdVectorPalatino`) with live Options draft/committed config and invalidates UI overlay
     /// fingerprints whenever the mode changes (`SH2-124`).
     pub(crate) fn sync_ui_font_renderer(&mut self) {
+        let in_pause_options = self.menu_ctrl.in_game_active
+            && self.menu_ctrl.pause_menu.is_open
+            && self.menu_ctrl.pause_menu.sub_phase == PauseSubPhase::InOptionsMenu;
         let in_options = (!self.menu_ctrl.in_game_active
             && self.menu_ctrl.title_sm.phase == TitlePhase::OptionsMenu)
+            || in_pause_options
             || self.ingame_menus.options_from_inventory;
         let want = if in_options {
             self.menu_ctrl.options_menu.draft_config.video.font_renderer

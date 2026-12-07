@@ -283,6 +283,8 @@ impl RoomController for LoadingScreenTestRoomController {
         }
         match key_code {
             KeyCode::Escape | KeyCode::Backspace => {
+                state.loading_screen_test =
+                    LoadingScreenTestState::from_config(state.menu_ctrl.committed_config());
                 state.exit_room_to_menu(TitlePhase::TestRoomsSelect);
                 tracing::info!("Returned from LoadingScreenTest room to Test Rooms menu.");
             }

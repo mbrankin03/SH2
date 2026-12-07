@@ -1,6 +1,6 @@
 use super::*;
 use sh2_core::config::{LoadingScreenStyle, WorldTextureQuality};
-use sh2_ui::LoadingScreenMode;
+use sh2_ui::{options::OptionsTab, LoadingScreenMode};
 
 #[test]
 fn test_tick_with_loading_honors_all_loading_screen_styles() {
@@ -77,6 +77,100 @@ fn test_tick_with_loading_honors_all_loading_screen_styles() {
     assert!(ls_inst.is_none());
     assert!(step_inst.entered_game);
     assert!(controller.in_game_active);
+
+    let _ = std::fs::remove_file(&cfg_path);
+}
+
+#[test]
+fn test_reopen_options_menu_preserves_sh2ee_install_and_footmark_gates() {
+    let temp_dir = std::env::temp_dir();
+    let cfg_path = temp_dir.join("test_sh2_76_reopen_gates_config.json");
+    let _ = std::fs::remove_file(&cfg_path);
+
+    // 1. Partial SH2:EE install (sh2e/ present, sh2e/effect/footmark.tbn2 absent)
+    let mut controller = AppMenuController::new(&cfg_path);
+    let partial_sh2ee = sh2_assets::Sh2eeInstallStatus {
+        sh2e_dir_present: true,
+        d3d8_ini_path: Some(temp_dir.join("d3d8.ini")),
+        has_credits_bik: true,
+        has_movie_pack: true,
+        has_pic_pack: true,
+        has_sound_pack: true,
+        has_model_pack: false,
+        has_footmark_hd: false,
+    };
+    let prefs = sh2_assets::Sh2eeD3d8IniPrefs::default();
+    controller
+        .options_menu
+        .set_sh2ee_install_status(&partial_sh2ee, Some(prefs));
+    controller.reopen_options_menu();
+
+    assert!(controller.options_menu.sh2ee_installed);
+    assert!(controller.options_menu.sh2ee_credits_bik_present);
+    assert!(!controller.options_menu.sh2ee_footmark_present);
+    assert!(controller.options_menu.sh2ee_d3d8_ini_prefs.is_some());
+    assert_eq!(
+        controller
+            .options_menu
+            .draft_config
+            .game
+            .loading_screen_style,
+        LoadingScreenStyle::RetailFootstepsOriginal
+    );
+
+    controller.options_menu.active_tab = OptionsTab::Game;
+    controller.options_menu.selected_index = 14;
+    controller.options_menu.adjust_value(1);
+    assert_eq!(
+        controller
+            .options_menu
+            .draft_config
+            .game
+            .loading_screen_style,
+        LoadingScreenStyle::Ps2PrototypeText
+    );
+    controller.options_menu.reset_to_defaults();
+    assert_eq!(
+        controller
+            .options_menu
+            .draft_config
+            .game
+            .loading_screen_style,
+        LoadingScreenStyle::RetailFootstepsOriginal
+    );
+
+    // 2. Vanilla-only install (sh2e/ absent): gates stay locked after reopen_options_menu()
+    let vanilla_only = sh2_assets::Sh2eeInstallStatus::default();
+    controller
+        .options_menu
+        .set_sh2ee_install_status(&vanilla_only, None);
+    controller.reopen_options_menu();
+
+    assert!(!controller.options_menu.sh2ee_installed);
+    assert!(!controller.options_menu.sh2ee_credits_bik_present);
+    assert!(!controller.options_menu.sh2ee_footmark_present);
+    assert!(controller.options_menu.sh2ee_d3d8_ini_prefs.is_none());
+
+    controller.options_menu.active_tab = OptionsTab::Game;
+    controller.options_menu.selected_index = 14;
+    controller.options_menu.adjust_value(1);
+    assert_eq!(
+        controller
+            .options_menu
+            .draft_config
+            .game
+            .loading_screen_style,
+        LoadingScreenStyle::Ps2PrototypeText
+    );
+    controller.options_menu.reset_to_defaults();
+    assert_eq!(
+        controller
+            .options_menu
+            .draft_config
+            .game
+            .loading_screen_style,
+        LoadingScreenStyle::RetailFootstepsOriginal
+    );
 
     let _ = std::fs::remove_file(&cfg_path);
 }

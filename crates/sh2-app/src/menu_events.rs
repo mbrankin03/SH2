@@ -324,6 +324,11 @@ pub(crate) fn apply_pending_engine_config(state: &mut AppState) {
     // 1. Audio Engine volume updates, audio pack source hot-swap, and device re-binding
     sync_audio_config(state, &cfg);
     state.menu_ctrl.refresh_save_dir(&cfg);
+    #[cfg(feature = "dev-tools")]
+    {
+        state.loading_screen_test =
+            crate::rooms::loading_screen_room::LoadingScreenTestState::from_config(&cfg);
+    }
     state.menu_ctrl.title_sm.action_difficulty = cfg.game.action_difficulty;
     state.menu_ctrl.title_sm.riddle_difficulty = cfg.game.riddle_difficulty;
     if !state.menu_ctrl.in_game_active {

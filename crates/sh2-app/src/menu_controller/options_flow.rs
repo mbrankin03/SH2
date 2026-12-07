@@ -15,17 +15,20 @@ impl AppMenuController {
         self.options_menu.committed_config()
     }
 
-    /// Re-initializes `options_menu` from `original_config`, preserving discovered `mods`
-    /// and refreshing live host audio output devices across Title, Pause, and Inventory entry points.
+    /// Re-initializes `options_menu` from `original_config`, preserving discovered `mods` and
+    /// SH2:EE installation/footmark gating flags while refreshing live host audio output devices
+    /// across Title, Pause, and Inventory entry points (`SH2-256`, `SH2-76`).
     pub fn reopen_options_menu(&mut self) {
         let existing_mods = self.options_menu.mods.clone();
         let fresh_devices = sh2_audio::AudioEngine::enumerate_output_devices();
-        self.options_menu = OptionsMenu::new_with_audio_packs(
+        let mut reopened = OptionsMenu::new_with_audio_packs(
             self.options_menu.original_config.clone(),
             self.audio_pack_status,
         );
-        self.options_menu.set_audio_devices(fresh_devices);
-        self.options_menu.set_mods(existing_mods);
+        reopened.inherit_sh2ee_state_from(&self.options_menu);
+        reopened.set_audio_devices(fresh_devices);
+        reopened.set_mods(existing_mods);
+        self.options_menu = reopened;
     }
 
     /// Commits `draft_config -> original_config`, rebuilds `mod_vfs` if mods changed, persists

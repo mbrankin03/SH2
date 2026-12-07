@@ -67,6 +67,18 @@ impl OptionsMenu {
         self.is_dirty = self.draft_config != self.original_config;
     }
 
+    /// Preserves SH2:EE installation/asset flags and optional `d3d8.ini` preferences from an
+    /// existing [`OptionsMenu`] when rebuilding a menu (`reopen_options_menu` / baseline checks),
+    /// and re-applies draft gates so partial or Vanilla installs never unlock `SH2:EE` rows
+    /// (`SH2-256`, `SH2-76`).
+    pub fn inherit_sh2ee_state_from(&mut self, source: &Self) {
+        self.sh2ee_installed = source.sh2ee_installed;
+        self.sh2ee_credits_bik_present = source.sh2ee_credits_bik_present;
+        self.sh2ee_footmark_present = source.sh2ee_footmark_present;
+        self.sh2ee_d3d8_ini_prefs = source.sh2ee_d3d8_ini_prefs.clone();
+        self.enforce_draft_sh2ee_gates();
+    }
+
     /// Clamps SH2:EE-only fields inside `draft_config` whenever `sh2e/` or
     /// `sh2e/effect/footmark.tbn2` is absent on disk (`SH2-256`, `SH2-76`).
     pub(crate) fn enforce_draft_sh2ee_gates(&mut self) {

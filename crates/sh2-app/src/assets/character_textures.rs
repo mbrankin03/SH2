@@ -130,7 +130,10 @@ pub(super) fn load_vanilla_model_textures(
 
 /// Loads optional `sh2e/` override textures for `mdl_rel` (or its companion `.mdl`), returning
 /// `None` when `quality == WorldTextureQuality::OriginalPs2` or no `sh2e/` override exists.
-fn load_sh2e_model_textures(base_root: &Path, mdl_rel: &str) -> Option<HashMap<u32, ModelTexture>> {
+pub(super) fn load_sh2e_model_textures(
+    base_root: &Path,
+    mdl_rel: &str,
+) -> Option<HashMap<u32, ModelTexture>> {
     let sh2e_cand = if let Some(stripped) = mdl_rel.strip_prefix("data/") {
         Some(base_root.join("sh2e").join(stripped))
     } else if mdl_rel.starts_with("sh2e/") {

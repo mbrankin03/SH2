@@ -102,6 +102,7 @@ pub struct MapTexture {
     /// - [`Self::KIND_DXT1`] (`1`): DXT1 (BC1)
     /// - [`Self::KIND_RGBA8`] (`2`): Uncompressed 32-bit RGBA8 (zero-swizzle path for 4K AI overrides)
     /// - [`Self::KIND_DXT3`] (`3`): DXT3 (BC2)
+    /// - [`Self::KIND_DXT4`] (`4`): DXT4 (BC3; SH2:EE `FlashlightReflection.cpp:96-98` grime-glass marker)
     /// - [`Self::KIND_DXT5`] (`5`): DXT5 (BC3)
     pub kind: u8,
     /// Raw or compressed texture payload data.
@@ -117,8 +118,19 @@ impl MapTexture {
     pub const KIND_RGBA8: u8 = 2;
     /// DXT3 (BC2) 4x4 block-compressed format.
     pub const KIND_DXT3: u8 = 3;
+    /// DXT4 (BC3) 4x4 block-compressed format used by SH2:EE (`FlashlightReflection.cpp:96-98`)
+    /// to tag grimy window glass textures whose alpha channel stores the specular roughness mask (`1 - a`).
+    pub const KIND_DXT4: u8 = 4;
     /// DXT5 (BC3) 4x4 block-compressed format.
     pub const KIND_DXT5: u8 = 5;
+
+    /// Returns `true` when this texture is tagged as `DXT4` (`fmt == 3` in `.map` headers),
+    /// matching `D3DFMT_DXT4` in SH2:EE `FlashlightReflection.cpp:98` (`SH2-103`).
+    #[inline]
+    #[must_use]
+    pub const fn is_dxt4(&self) -> bool {
+        self.kind == Self::KIND_DXT4
+    }
 
     /// Decodes the texture payload into an uncompressed RGBA8 byte buffer.
     pub fn to_rgba(&self) -> Result<Vec<u8>, AssetError> {
@@ -212,6 +224,9 @@ impl MapTexture {
             }
             Self::KIND_DXT5 => {
                 crate::formats::dxt::force_opaque_bc3_blocks(&mut self.data);
+            }
+            Self::KIND_DXT4 => {
+                crate::formats::dxt::clamp_nonzero_bc3_alpha(&mut self.data);
             }
             Self::KIND_RGBA8 | Self::KIND_BGRA8 => {
                 let exp_len = self

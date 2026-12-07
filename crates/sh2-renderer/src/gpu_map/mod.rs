@@ -98,9 +98,26 @@ fn pack_map_geometry(map: &MapFile) -> PackedMapGeometry {
 
     for (orig_idx, batch) in order {
         let material = map.materials.get(batch.material_index);
-        let interleaved = batch.interleaved_vertices_for_material(material);
+        let mut interleaved = batch.interleaved_vertices_for_material(material);
         if interleaved.is_empty() || batch.indices.is_empty() {
             continue;
+        }
+        // Tag SH2:EE `D3DFMT_DXT4` (`fmt == 3`) grimy window/vcolor batches (`FlashlightReflection.cpp:98`,
+        // `SH2-103`). Strictly inactive in Vanilla PS2 mode because `load_vanilla_map` demotes vanilla
+        // `fmt == 3` textures and `SpotlightUniforms::flashlight_reflection.x == 0.0`.
+        if let Some(mat) = material {
+            let tid = u32::from(mat.texture_id);
+            let is_dxt4_glass = tid != 0
+                && crate::light::is_lit_map_glass_shader_mode(mat.mode)
+                && map
+                    .textures
+                    .get(&tid)
+                    .is_some_and(sh2_assets::formats::map::MapTexture::is_dxt4);
+            if is_dxt4_glass {
+                for v in &mut interleaved {
+                    v.shader_mode |= crate::light::MAP_SHADER_FLAG_DXT4_GRIME_GLASS;
+                }
+            }
         }
         let Ok(base_vertex) = i32::try_from(vertices.len()) else {
             continue;

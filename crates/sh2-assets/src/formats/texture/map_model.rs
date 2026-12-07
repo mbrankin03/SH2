@@ -31,6 +31,13 @@ impl TextureLoader {
 
         let bytes = fs::read(&data_map_path)?;
         let mut map = crate::formats::map::parse_map(&bytes, map_name)?;
+        // Vanilla `data/` textures (including `ap.map`/`hp.map` `tid=11290` `fmt=3`) must never
+        // be tagged as SH2:EE DXT4 grime glass (`SH2-103`, `SH2-256`).
+        for tex in map.textures.values_mut() {
+            if tex.is_dxt4() {
+                tex.kind = crate::formats::map::MapTexture::KIND_DXT5;
+            }
+        }
 
         if let Some(parent_dir) = clean_rel.parent() {
             if let Some(area_name) = parent_dir.file_name().and_then(|s| s.to_str()) {
@@ -44,6 +51,7 @@ impl TextureLoader {
                                     &data_shared,
                                     Some(&needed_tids),
                                     &mut map,
+                                    false,
                                     false,
                                 );
                             }
@@ -92,6 +100,7 @@ impl TextureLoader {
         let mut map = if let Some(parsed) = mod_map {
             parsed
         } else {
+            let primary_is_sh2e = sh2e_map_path.is_some();
             let primary_path = sh2e_map_path
                 .as_ref()
                 .or(data_map_path.as_ref())
@@ -103,7 +112,15 @@ impl TextureLoader {
                 })?;
 
             let primary_bytes = fs::read(primary_path)?;
-            crate::formats::map::parse_map(&primary_bytes, map_name)?
+            let mut parsed = crate::formats::map::parse_map(&primary_bytes, map_name)?;
+            if !primary_is_sh2e {
+                for tex in parsed.textures.values_mut() {
+                    if tex.is_dxt4() {
+                        tex.kind = crate::formats::map::MapTexture::KIND_DXT5;
+                    }
+                }
+            }
+            parsed
         };
 
         // If both sh2e and vanilla data maps exist, ensure any missing or higher-res textures are
@@ -115,7 +132,7 @@ impl TextureLoader {
             } else {
                 Some(Self::referenced_material_tids(&map))
             };
-            self.merge_map_textures_from_path(van_path, filter.as_ref(), &mut map, true);
+            self.merge_map_textures_from_path(van_path, filter.as_ref(), &mut map, true, false);
         }
 
         // Merge shared area texture bank `<area>.map` in the same directory (e.g. `bg/ob/ob.map` for `bg/ob/ob01.map`)
@@ -184,17 +201,24 @@ impl TextureLoader {
         filter_tids: Option<&std::collections::HashSet<u32>>,
         target_map: &mut crate::formats::map::MapFile,
         sanitize_opaque_overrides: bool,
+        donor_is_sh2e: bool,
     ) {
         if let Ok(bytes) = fs::read(path) {
             if let Ok(donor_textures) =
                 crate::formats::map::parse_map_textures_only(&bytes, filter_tids)
             {
-                for (tid, donor_tex) in donor_textures {
+                for (tid, mut donor_tex) in donor_textures {
+                    if !donor_is_sh2e && donor_tex.is_dxt4() {
+                        donor_tex.kind = crate::formats::map::MapTexture::KIND_DXT5;
+                    }
                     match target_map.textures.get_mut(&tid) {
                         Some(existing)
                             if existing.width.saturating_mul(existing.height)
                                 >= donor_tex.width.saturating_mul(donor_tex.height) =>
                         {
+                            // For SH2:EE DXT4 grime-glass textures (`FlashlightReflection.cpp:96-98`,
+                            // `SH2-103`), `force_opaque_alpha()` clamps only stray `alpha == 0` holes
+                            // to `1` (`clamp_nonzero_bc3_alpha`) while preserving the grime alpha mask!
                             if sanitize_opaque_overrides && donor_tex.is_fully_opaque() {
                                 existing.force_opaque_alpha();
                             }
@@ -235,7 +259,13 @@ impl TextureLoader {
 
         let has_sh2e_shared = self.resolve_in_sh2e(&shared_rel);
         if let Some(ref sh2e_shared) = has_sh2e_shared {
-            self.merge_map_textures_from_path(sh2e_shared, Some(&needed_tids), target_map, false);
+            self.merge_map_textures_from_path(
+                sh2e_shared,
+                Some(&needed_tids),
+                target_map,
+                false,
+                true,
+            );
         }
         if let Some(data_shared) = self.resolve_in_data(&shared_rel) {
             self.merge_map_textures_from_path(
@@ -243,6 +273,7 @@ impl TextureLoader {
                 Some(&needed_tids),
                 target_map,
                 has_sh2e_shared.is_some(),
+                false,
             );
         }
     }

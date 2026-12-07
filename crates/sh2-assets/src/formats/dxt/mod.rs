@@ -29,8 +29,8 @@ mod precompressed;
 
 pub use encode::{encode_dds_rgba, encode_dxt_rgba};
 pub use precompressed::{
-    force_opaque_bc3_blocks, is_opaque_bc1_blocks, parse_dds_precompressed, DdsBcFormat,
-    PrecompressedDds,
+    clamp_nonzero_bc3_alpha, force_opaque_bc3_blocks, is_opaque_bc1_blocks,
+    parse_dds_precompressed, DdsBcFormat, PrecompressedDds,
 };
 
 /// Decodes raw DXT compressed pixel blocks into 32-bit RGBA8 pixels.
@@ -42,6 +42,7 @@ pub use precompressed::{
 /// - `kind`: Compression kind:
 ///   - `1`: DXT1 / BC1 (8 bytes per 4x4 block)
 ///   - `3`: DXT3 / BC2 (16 bytes per 4x4 block, explicit 4-bit alpha)
+///   - `4`: DXT4 / BC3 (16 bytes per 4x4 block, interpolated 8-step alpha; SH2:EE grime-glass tag)
 ///   - `5`: DXT5 / BC3 (16 bytes per 4x4 block, interpolated 8-step alpha)
 ///
 /// # Returns
@@ -91,8 +92,10 @@ pub fn decode_dxt(
                     block_pixels[i * 2][3] = a0;
                     block_pixels[i * 2 + 1][3] = a1;
                 }
-            } else if kind == 5 {
-                // BC3 / DXT5: 8 bytes alpha, 8 bytes color (always 4-color interpolation)
+            } else if kind == 4 || kind == 5 {
+                // BC3 / DXT4 & DXT5: 8 bytes alpha, 8 bytes color (always 4-color interpolation).
+                // SH2:EE (`FlashlightReflection.cpp:96-98`) tags grimy-glass textures as `D3DFMT_DXT4`
+                // (`fmt == 3`) with straight alpha encoding the grime roughness mask (`1 - a`).
                 decode_bc1_block(&block[8..16], &mut block_pixels, false);
                 decode_bc3_alpha(block, &mut block_pixels);
             } else {

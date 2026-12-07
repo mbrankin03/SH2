@@ -13,9 +13,9 @@ use sh2_debug::ModelViewerEntry;
 use sh2_renderer::{GpuSkeletalMesh, RenderContext, SkeletalVertex};
 
 use super::character_textures::{
-    build_character_texture_bind_groups_for_quality, load_vanilla_model_textures,
-    prepare_character_textures_cpu, upload_prepared_character_textures,
-    PreparedCharacterTextureSlot,
+    build_character_texture_bind_groups_for_quality, load_sh2e_model_textures,
+    load_vanilla_model_textures, prepare_character_textures_cpu,
+    upload_prepared_character_textures, PreparedCharacterTextureSlot,
 };
 
 /// Source metadata allowing [`CharacterAsset`] to reload ONLY its GPU texture bind groups on
@@ -333,6 +333,22 @@ pub(crate) fn prepare_character_asset_cpu(
             .map(|_| PreparedCharacterTextureSlot::Default)
             .collect(),
     };
+
+    // Tag SH2:EE `D3DFMT_DXT4` hospital glass door textures (`b_d01.mdl`, `b_do4.mdl`, `b_dor.mdl`,
+    // `FlashlightReflection.cpp:150`, `SH2-103`) ONLY when `quality != OriginalPs2` and `sh2e/`
+    // provides a `DXT4` override; strictly clear in Vanilla PS2 mode (`SH2-256`).
+    model.dxt4_texture_ids.clear();
+    if quality != WorldTextureQuality::OriginalPs2 {
+        if let (Some(base), Some(mdl_rel)) = (loaded_base_root.as_deref(), loaded_mdl_rel) {
+            if let Some(sh2e_texs) = load_sh2e_model_textures(base, mdl_rel) {
+                for (&tid, tex) in &sh2e_texs {
+                    if tex.is_dxt4() {
+                        model.dxt4_texture_ids.insert(tid);
+                    }
+                }
+            }
+        }
+    }
 
     let texture_count = model.textures.len();
     // Release CPU texture payload buffers once prepared (`SH2-181`).

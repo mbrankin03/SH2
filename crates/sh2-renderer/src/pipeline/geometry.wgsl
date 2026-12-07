@@ -25,6 +25,7 @@ struct SpotlightUniforms {
     map_base_ambient_c21: vec4<f32>,
     map_vertex_ambient_c22: vec4<f32>,
     char_global_ambient: vec4<f32>,
+    flashlight_reflection: vec4<f32>,
 };
 
 struct MapFogUniforms {
@@ -244,16 +245,18 @@ fn shade_geometry_fragment(in: VertexOutput) -> vec4<f32> {
         //   `sh2gfw_Get_DemoPointLight` (`0x0017d680`) is character-only in `SLUS_202.28`
         //   (`sh2gfw_model_light.c:1116`), so `point_positions` must remain zeroed during normal gameplay rooms.
         // - Flashlight spotlight (`!is_primary_parallel`) is scaled by `0.5` to invert `2.0 * r3` (`oD0 = 2.0 * r3`).
+        let base_shader_mode = in.shader_mode & 0xffu;
+        let is_dxt4_grime_glass = (in.shader_mode & 0x100u) != 0u;
         let bg_primary = select(primary_diffuse * 0.5, primary_diffuse * 0.25, is_primary_parallel);
         let bg_diffuse = bg_primary + (aux_parallel_diffuse + point_diffuse) * 0.25;
         var od0: vec3<f32>;
-        if (in.shader_mode == 0u) {
+        if (base_shader_mode == 0u) {
             // `VS[1]` (`0x008ef700`) / `VS[3]` (`0x008ef880`): unlit fullbright `mov oD0, c14.wwww` (`1.0`).
             od0 = vec3<f32>(1.0, 1.0, 1.0);
-        } else if (in.shader_mode == 3u || !has_normal) {
+        } else if (base_shader_mode == 3u || !has_normal) {
             // `VS[2]` (`0x008ef7c0`) / `VS[4]` (`0x008ef940`): unlit pre-lit vertex color `mov oD0, v5`.
             od0 = in.color.rgb;
-        } else if (in.shader_mode == 1u || in.shader_mode == 2u || in.shader_mode == 6u) {
+        } else if (base_shader_mode == 1u || base_shader_mode == 2u || base_shader_mode == 6u) {
             // `VS[5]` (`0x008ef230`) / `VS[7]` (`0x008efa10`): `r3 = (diffuse + c19) * c26`, `oD0 = clamp(2.0 * r3, 0, 1)`.
             let r3 = (bg_diffuse + spotlight.map_ambient_c19.xyz + camera_fill * 0.5) * in.color.rgb;
             od0 = clamp(r3 * 2.0, vec3<f32>(0.0), vec3<f32>(1.0));
@@ -266,7 +269,7 @@ fn shade_geometry_fragment(in: VertexOutput) -> vec4<f32> {
             od0 = clamp(r3 * 2.0, vec3<f32>(0.0), vec3<f32>(1.0));
         }
         var pbr_spec = vec3<f32>(0.0, 0.0, 0.0);
-        if (has_pbr_normal && in.shader_mode != 0u && in.shader_mode != 3u) {
+        if (has_pbr_normal && base_shader_mode != 0u && base_shader_mode != 3u) {
             let smoothness = clamp(1.0 - n_sample.a, 0.0, 0.90);
             let shininess = mix(10.0, 96.0, smoothness * smoothness);
             let fresnel = 1.0 + 0.5 * pow(1.0 - max(dot(norm, view_dir), 0.0), 3.0);
@@ -278,7 +281,29 @@ fn shade_geometry_fragment(in: VertexOutput) -> vec4<f32> {
                 * select(0.0, 1.0, n_dot_l > 0.0);
             pbr_spec = spotlight.color_outer.xyz * (spec_primary * spot_intensity * atten * pcss_vis * spec_weight);
         }
-        return vec4<f32>((tex_color.rgb * od0 + pbr_spec) * env_tint_rgb, out_alpha);
+        // SH2:EE grimy window flashlight specular glint (`FlashlightReflection.cpp:19-20, 98`,
+        // `FlashlightReflection.h` `windowVertexShader` / `windowPixelShader:217-249`, `SH2-103`).
+        // Strictly gated on SH2:EE DXT4 tag (`0x100`) AND runtime `flashlight_reflection.x > 0.5`
+        // AND active spotlight (`!is_primary_parallel`), leaving Vanilla PS2 100% untouched.
+        var grime_spec = vec3<f32>(0.0, 0.0, 0.0);
+        let fl_rgb_sum = spotlight.color_outer.x + spotlight.color_outer.y + spotlight.color_outer.z;
+        if (is_dxt4_grime_glass
+            && spotlight.flashlight_reflection.x > 0.5
+            && !is_primary_parallel
+            && has_normal
+            && fl_rgb_sum > 0.001)
+        {
+            let forward_ok = select(0.0, 1.0, dot(light_to_frag, spot_dir) > 0.0 && n_dot_l > 0.0);
+            let h_vec = -l_dir + view_dir;
+            let h_len = length(h_vec);
+            let half_dir = select(view_dir, h_vec / h_len, h_len > 1e-4);
+            let spec_lut = pow(clamp(dot(half_dir, norm), 0.0, 1.0), spotlight.flashlight_reflection.z);
+            let grime_mask = clamp(1.0 - tex_color.a, 0.0, 1.0);
+            let fl_mask = spot_intensity * atten * pcss_vis * forward_ok;
+            grime_spec = vec3<f32>(spotlight.flashlight_reflection.w)
+                * (spec_lut * grime_mask * fl_mask * 2.0);
+        }
+        return vec4<f32>((tex_color.rgb * od0 + pbr_spec + grime_spec) * env_tint_rgb, out_alpha);
     }
 
     let studio_ambient = select(base_ambient, vec3<f32>(0.22, 0.23, 0.25), shade_mode >= 1);

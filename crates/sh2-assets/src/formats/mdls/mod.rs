@@ -101,7 +101,9 @@ pub struct ModelTexture {
     pub height: usize,
     /// Pixel format / compression kind:
     /// `0` = Uncompressed 32-bit BGRA8 (`fmt == 0x20`),
-    /// `1` = DXT1 (BC1), `3` = DXT3 (BC2), `5` = DXT5 (BC3),
+    /// `1` = DXT1 (BC1), `3` = DXT3 (BC2),
+    /// `4` = DXT4 (BC3; SH2:EE `FlashlightReflection.cpp:150` hospital-door glass marker),
+    /// `5` = DXT5 (BC3),
     /// `8` = Uncompressed 8-bit paletted (`fmt == 8`).
     pub kind: u8,
     /// Raw or compressed texture payload data.
@@ -109,6 +111,16 @@ pub struct ModelTexture {
 }
 
 impl ModelTexture {
+    /// DXT4 (BC3) format kind used by SH2:EE (`FlashlightReflection.cpp:150`) to tag hospital
+    /// glass door `.mdl` textures (`b_d01.mdl`, `b_do4.mdl`, `b_dor.mdl`).
+    pub const KIND_DXT4: u8 = 4;
+
+    /// Returns `true` when this texture is tagged as `DXT4` (`fmt == 3` in `0x19990901` container).
+    #[inline]
+    #[must_use]
+    pub const fn is_dxt4(&self) -> bool {
+        self.kind == Self::KIND_DXT4
+    }
     /// Decodes the embedded texture payload into an uncompressed RGBA8 byte buffer.
     pub fn to_rgba(&self) -> Result<Vec<u8>, AssetError> {
         if self.width == 0 || self.height == 0 {
@@ -259,11 +271,24 @@ pub struct ModelFile {
     pub vertices: ModelVertices,
     /// Embedded textures keyed by texture ID.
     pub textures: HashMap<u32, ModelTexture>,
+    /// Texture IDs tagged as `DXT4` (`fmt == 3`, `ModelTexture::KIND_DXT4`), preserved even after
+    /// CPU texture payloads are dropped post-GPU-upload (`SH2-103`, `SH2-181`).
+    pub dxt4_texture_ids: std::collections::HashSet<u32>,
     /// Facial morph cluster targets (`n_clusters` at `base + 0x4C`, `12..=16` on high-LOD cutscene models).
     pub clusters: Vec<ModelClusterTarget>,
 }
 
 impl ModelFile {
+    /// Returns `true` when `tex_id` is tagged as a `DXT4` grime-glass texture (`SH2-103`).
+    #[inline]
+    #[must_use]
+    pub fn is_dxt4_texture(&self, tex_id: u32) -> bool {
+        self.dxt4_texture_ids.contains(&tex_id)
+            || self
+                .textures
+                .get(&tex_id)
+                .is_some_and(ModelTexture::is_dxt4)
+    }
     /// Applies facial morph cluster weights (`clani.c` / `model3_cluster_n.c::ApplyCluster`) into
     /// `out_positions` with zero heap allocations.
     ///

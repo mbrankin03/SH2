@@ -207,3 +207,57 @@ impl ContactGtaoPipeline {
         queue.write_buffer(&self.uniform_buffer, 0, bytemuck::bytes_of(uniforms));
     }
 }
+
+/// Evaluates the Jimenez et al. (2016) single-slice GTAO visibility integral matching `gtao.wgsl`.
+///
+/// - `n_angle`: signed projected normal angle in `[-π/2, π/2]` (`> 0` when tilting toward `+offset_px`).
+/// - `max_h_neg`: max horizon cosine `dot(dir, view_dir)` sampled along `-offset_px` (`max_h2` in WGSL).
+/// - `max_h_pos`: max horizon cosine `dot(dir, view_dir)` sampled along `+offset_px` (`max_h1` in WGSL).
+#[must_use]
+pub fn evaluate_gtao_slice_visibility(n_angle: f32, max_h_neg: f32, max_h_pos: f32) -> f32 {
+    let half_pi = std::f32::consts::FRAC_PI_2;
+    let cos_n = n_angle.cos();
+    let sin_n = n_angle.sin();
+    let h1 = n_angle + (-max_h_neg.clamp(-1.0, 1.0).acos() - n_angle).max(-half_pi);
+    let h2 = n_angle + (max_h_pos.clamp(-1.0, 1.0).acos() - n_angle).min(half_pi);
+    let integrate = |h: f32| 0.25 * (-(2.0 * h - n_angle).cos() + cos_n + 2.0 * h * sin_n);
+    (integrate(h1) + integrate(h2)).clamp(0.0, 1.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn flat_angled_plane_at_60_deg_has_no_false_self_occlusion() {
+        // Plane tilted 60° toward `+offset_px`:
+        // `view_dir = (0, 0, 1)`, `normal = (sin 60°, 0, cos 60°)` -> `n_angle = +60°`.
+        // Tangent along `+offset_px` is `(cos 60°, 0, -sin 60°)` -> `cos_pos = -sin 60°`.
+        // Tangent along `-offset_px` is `(-cos 60°, 0, +sin 60°)` -> `cos_neg = +sin 60°`.
+        let n_pos = 60.0_f32.to_radians();
+        let vis_pos = evaluate_gtao_slice_visibility(n_pos, n_pos.sin(), -n_pos.sin());
+        assert!(
+            (vis_pos - 1.0).abs() < 1e-4,
+            "60° flat angled plane (+side) must be unoccluded (~1.0), got {vis_pos}"
+        );
+
+        // Symmetric plane tilted -60° toward `-offset_px`:
+        let n_neg = -60.0_f32.to_radians();
+        let vis_neg = evaluate_gtao_slice_visibility(n_neg, -n_pos.sin(), n_pos.sin());
+        assert!(
+            (vis_neg - 1.0).abs() < 1e-4,
+            "60° flat angled plane (-side) must be unoccluded (~1.0), got {vis_neg}"
+        );
+
+        // Concave 90° corner facing the camera (`n_angle = 0`, both walls rising at 45° toward viewer):
+        let corner_vis = evaluate_gtao_slice_visibility(
+            0.0,
+            45.0_f32.to_radians().sin(),
+            45.0_f32.to_radians().sin(),
+        );
+        assert!(
+            corner_vis < 0.6,
+            "90° concave crevice must produce clear occlusion (<0.6), got {corner_vis}"
+        );
+    }
+}

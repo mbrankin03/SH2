@@ -182,8 +182,12 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
             }
         }
 
-        let h1 = n_angle + max(-acos(clamp(max_h1, -1.0, 1.0)) - n_angle, -HALF_PI);
-        let h2 = n_angle + min( acos(clamp(max_h2, -1.0, 1.0)) - n_angle,  HALF_PI);
+        // `slice_dir` points toward `+offset_px` (`max_h1`), and `sign_n` sets `n_angle > 0` when
+        // the normal tilts toward `+offset_px`. Therefore `-offset_px` (`max_h2`) maps to the
+        // negative horizon `h1` (`-acos`), and `+offset_px` (`max_h1`) maps to the positive
+        // horizon `h2` (`+acos`) so flat angled walls integrate to ~1.0 without false self-occlusion.
+        let h1 = n_angle + max(-acos(clamp(max_h2, -1.0, 1.0)) - n_angle, -HALF_PI);
+        let h2 = n_angle + min( acos(clamp(max_h1, -1.0, 1.0)) - n_angle,  HALF_PI);
 
         let arc = integrate_arc(h1, n_angle, cos_n, sin_n) + integrate_arc(h2, n_angle, cos_n, sin_n);
         visibility_sum = visibility_sum + proj_n_len * clamp(arc, 0.0, 1.0);

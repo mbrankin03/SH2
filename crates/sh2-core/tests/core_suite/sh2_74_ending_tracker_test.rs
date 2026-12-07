@@ -331,22 +331,35 @@ fn special_endings_rebirth_dog_and_ufo_status_and_overrides() {
 }
 
 #[test]
-fn maria_damage_events_feed_playing_info_with_0_1x_friendly_fire_and_pc_0x2a_cutoff() {
+fn maria_damage_events_feed_playing_info_with_melee_0_1x_firearm_1x_and_pc_0x2a_cutoff() {
     let mut maria = MariaCompanionController::new(DifficultyLevel::Normal);
     maria.is_present = true;
     let mut playing = PlayingInfo::default();
 
-    // Friendly fire (attack ID 0x08 < 0x2a): 20.0 raw -> 2.0 effective (MariaCheckDamage 0x002270d0)
-    maria.receive_damage_with_attack_id(20.0, 0x08);
-    // Clear invuln to simulate second hit from enemy (attack ID 0x2a >= 0x2a): 15.0 full damage
+    // 1. Player firearm attacks (0x01..=0x07): full 1.0x damage -> mar_damage_by_jms
+    //    (`sh2pc.exe` `FUN_0052d630` `0x0052d630`: 0.1x only for `(7 < id) && (id < 0x1f)`).
+    maria.receive_damage_with_attack_id(10.0, 0x01);
     maria.invuln_timer = 0.0;
+    maria.receive_damage_with_attack_id(5.0, 0x07);
+    maria.invuln_timer = 0.0;
+
+    // 2. Player melee attacks (0x08..=0x1e): 0.1x scaling -> mar_damage_by_jms.
+    maria.receive_damage_with_attack_id(20.0, 0x08);
+    maria.invuln_timer = 0.0;
+    maria.receive_damage_with_attack_id(30.0, 0x1e);
+    maria.invuln_timer = 0.0;
+
+    // 3. Enemy attacks (>= 0x2a): full 1.0x damage -> mar_damage_by_enemy (`FUN_00539bd0`).
     maria.receive_damage_with_attack_id(15.0, PC_PLAYER_ATTACK_ID_LIMIT);
 
     for (atk_id, dmg) in maria.drain_damage_events() {
         playing.record_maria_damage_by_attack(atk_id, dmg);
     }
-    assert!((playing.mar_damage_by_jms - 2.0).abs() < 1e-5);
+    // Firearms (10.0 + 5.0 = 15.0) + scaled melee (2.0 + 3.0 = 5.0) = 20.0
+    assert!((playing.mar_damage_by_jms - 20.0).abs() < 1e-5);
     assert!((playing.mar_damage_by_enemy - 15.0).abs() < 1e-5);
+    // Remaining HP: 80.0 - 20.0 - 15.0 = 45.0
+    assert!((maria.health - 45.0).abs() < 1e-5);
     assert!(maria.drain_damage_events().is_empty());
 }
 

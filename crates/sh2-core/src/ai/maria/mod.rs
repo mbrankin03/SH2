@@ -358,14 +358,20 @@ impl MariaCompanionController {
         self.receive_damage_with_attack_id(damage, attack_id);
     }
 
-    /// Apply damage to Maria with an explicit retail attack ID (`0x00539bd0` cutoff `< 0x2a` = James,
-    /// `>= 0x2a` = Enemy; `MariaCheckDamage` `0x002270d0` applies `0.1x` before `GameMariaDamagedCountUp`).
+    /// Apply damage to Maria with an explicit retail attack ID (`sh2pc.exe` `FUN_0052d630`
+    /// `0x0052d630` / `SLUS_202.28` `MariaCheckDamage` `0x002270d0`):
+    /// - Player melee attacks (`0x08..=0x1e`, `(7 < id) && (id < 0x1f)` in `FUN_0052d630`,
+    ///   shifted `+6` from `SLUS_202.28`'s `< 0x19` for Born From a Wish) are scaled by `0.1x`
+    ///   before `FUN_00539bd0` (`0x00539bd0`) routes them to `mar_damage_by_jms` (`id < 0x2a`).
+    /// - Player firearm attacks (`0x01..=0x07`) deal full `1.0x` damage and route to
+    ///   `mar_damage_by_jms`.
+    /// - Enemy attacks (`>= 0x2a`) deal full `1.0x` damage and route to `mar_damage_by_enemy`.
     pub fn receive_damage_with_attack_id(&mut self, damage: f32, attack_id: u16) {
         if !self.is_present || self.state == MariaState::Dead || self.invuln_timer > 0.0 {
             return;
         }
-        let is_player_friendly_fire = attack_id < crate::endings::PC_PLAYER_ATTACK_ID_LIMIT;
-        let effective_dmg = if is_player_friendly_fire {
+        let is_melee_friendly_fire = (8..0x1f).contains(&attack_id);
+        let effective_dmg = if is_melee_friendly_fire {
             damage * 0.1
         } else {
             damage

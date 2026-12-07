@@ -116,20 +116,17 @@ impl CampaignMessageState {
         self.stage_table = None;
     }
 
-    /// Displays a standalone message from `data/etc/message/common_msg_e.mes` (`fontMessageNum`,
-    /// e.g. `EventExecChizuFail` `SLUS_202.28` `0x001aae40` / `sh2pc.exe` `0x0048c420` index `2`),
-    /// falling back to `fallback_text` if the retail `.mes` file is not present on disk.
+    /// Displays a standalone message from `data/etc/message/common_msg_<lang>.mes`
+    /// (`fontMessageNum`, e.g. `EventExecChizuFail` `SLUS_202.28` `0x001aae40` / `sh2pc.exe`
+    /// `0x0048c420` index `2`), falling back to English `_e.mes` or `fallback_text` if absent.
     pub fn show_common_message(
         &mut self,
         stage_id: u16,
         prefer_sh2ee: bool,
+        language: GameLanguage,
         msg_id: u16,
         fallback_text: &str,
     ) {
-        let language = self
-            .common_table
-            .as_ref()
-            .map_or(GameLanguage::English, |(_, lang, _)| *lang);
         self.ensure_tables_loaded(stage_id, prefer_sh2ee, language);
         let (mut pages, mut colored_pages) =
             self.resolve_pages_and_spans(CampaignMessageSource::Common, msg_id);

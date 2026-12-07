@@ -168,7 +168,7 @@ impl AtlasFont {
     ) -> Option<Self> {
         let cols = width / CELL_W;
         let rows = height / CELL_H;
-        if cols == 0 || rows == 0 || data.len() < width * height * channels {
+        if cols == 0 || rows == 0 || channels == 0 || data.len() < width * height * channels {
             return None;
         }
         let raw_cells = cols * rows;

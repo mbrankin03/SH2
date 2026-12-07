@@ -343,6 +343,9 @@ fn decode_message_stream(
                         }
                     }
                     0xFD => push_ch(&mut cur_page, &mut cur_spans, cur_color, '\n'),
+                    // Byte-packed European `.mes` files (e.g. `m_card_x_msg_e.mes`) use `0xFF 0xFE`
+                    // as a regular space, whereas word-mode `_j.mes` uses `0xFFFE` for ideographic
+                    // full-width space `'\u{3000}'` (`dicCode81(0x40)` `0x00172220:528-529`).
                     0xFE => push_ch(&mut cur_page, &mut cur_spans, cur_color, ' '),
                     0x00..=0x63 => cur_color = arg,
                     // Variable slots (`0xE0..=0xE9`), Yes/No & layout tags (`0xF5..=0xFC`).

@@ -280,10 +280,12 @@ pub(crate) fn open_map_direct(state: &mut AppState, from_inventory: bool) {
                     .video
                     .texture_quality
                     != sh2_core::config::WorldTextureQuality::OriginalPs2;
+                let language = state.menu_ctrl.committed_config().game.language;
                 state.clear_held_gameplay_keys();
                 state.campaign_messages.show_common_message(
                     state.sim_core.scenario.current_stage,
                     prefer_sh2ee,
+                    language,
                     2,
                     "It's too dark to read the map.",
                 );

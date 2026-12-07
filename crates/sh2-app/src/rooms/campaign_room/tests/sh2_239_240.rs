@@ -5,7 +5,7 @@
 //! - `AppMenuController` difficulty sync from `AppConfig`
 
 use glam::Vec3;
-use sh2_core::config::{ActionDifficulty, AppConfig, RiddleDifficulty};
+use sh2_core::config::{ActionDifficulty, AppConfig, GameLanguage, RiddleDifficulty};
 use sh2_core::events::EventFlags;
 use sh2_core::lighting::{
     is_position_lit_by_room_lights, lookup_draw_env, resolve_room_night_or_day,
@@ -22,7 +22,13 @@ fn event_exec_chizu_fail_displays_common_msg_2_and_dismisses_cleanly() {
     let mut msgs = CampaignMessageState::default();
     assert!(!msgs.has_standalone_active());
 
-    msgs.show_common_message(12, false, 2, "It's too dark to read the map.");
+    msgs.show_common_message(
+        12,
+        false,
+        GameLanguage::English,
+        2,
+        "It's too dark to read the map.",
+    );
     assert!(msgs.has_standalone_active());
     let active = msgs.active().expect("active EventExecChizuFail message");
     assert_eq!(active.source, CampaignMessageSource::Common);
@@ -38,6 +44,21 @@ fn event_exec_chizu_fail_displays_common_msg_2_and_dismisses_cleanly() {
     assert_eq!(msgs.handle_dismiss_input(), MessageInputOutcome::Dismissed);
     assert!(!msgs.has_standalone_active());
     assert!(msgs.active_page_text().is_none());
+
+    // Live language cache invalidation + non-English standalone common message (`SH2-262`).
+    msgs.invalidate_language_caches();
+    msgs.show_common_message(
+        12,
+        false,
+        GameLanguage::French,
+        2,
+        "It's too dark to read the map.",
+    );
+    let fr_text = msgs.active_page_text().expect("visible FR message text");
+    assert!(
+        !fr_text.contains("too dark to read the map"),
+        "expected French common_msg_f.mes[2] after invalidate_language_caches(), got: {fr_text:?}"
+    );
 }
 
 #[test]

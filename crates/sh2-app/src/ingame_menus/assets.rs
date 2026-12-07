@@ -1,7 +1,7 @@
 //! Lazy retail texture and `.mes` asset loaders for [`super::InGameMenuState`].
 
 use crate::state::AppState;
-use sh2_assets::formats::mes::parse_mes;
+use sh2_assets::formats::mes::load_localized_mes_table;
 use sh2_assets::{AssetPathResolver, TextureLoader};
 use sh2_ui::map::{map_spec, CHIZU_CURSOR_TEX_PATH};
 use sh2_ui::memo::DEFAULT_MEMO_BACKDROP_TEX;
@@ -69,21 +69,27 @@ pub(crate) fn ensure_memo_assets_loaded(
     layer_path: Option<&'static str>,
 ) {
     let (prefer_sh2ee, apply_4k) = quality_flags(state);
+    let language = state.menu_ctrl.committed_config().game.language;
     let resolver = AssetPathResolver::resolve();
-    if !state.ingame_menus.memo_mes_loaded {
-        state.ingame_menus.memo_mes_loaded = true;
-        let candidates = [
-            resolver.data_dir.join("etc/message/memo_x_msg_e.mes"),
-            resolver.data_dir.join("etc/message/memo_msg_e.mes"),
-        ];
-        for path in candidates {
-            if let Ok(bytes) = std::fs::read(&path) {
-                if let Ok(table) = parse_mes(&bytes) {
-                    state.ingame_menus.memo_messages = Some(table);
-                    break;
-                }
-            }
-        }
+    if state.ingame_menus.memo_mes_lang != Some(language) {
+        state.ingame_menus.memo_mes_lang = Some(language);
+        let fallback_root =
+            std::path::PathBuf::from("Silent-Hill-2-Restless-Dreams_Win_EN_Full-Rip/Silent Hill 2");
+        let roots = [resolver.game_root.as_path(), fallback_root.as_path()];
+        state.ingame_menus.memo_messages = load_localized_mes_table(
+            &roots,
+            "etc/message/memo_x_msg_e.mes",
+            language.code(),
+            prefer_sh2ee,
+        )
+        .or_else(|| {
+            load_localized_mes_table(
+                &roots,
+                "etc/message/memo_msg_e.mes",
+                language.code(),
+                prefer_sh2ee,
+            )
+        });
     }
     let loader = mod_aware_loader(state);
     if !state

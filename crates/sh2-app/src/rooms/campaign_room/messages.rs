@@ -9,7 +9,7 @@
 
 use std::path::PathBuf;
 
-use sh2_assets::formats::mes::{parse_mes, MessageTable};
+use sh2_assets::formats::mes::MessageTable;
 use sh2_assets::AssetPathResolver;
 use sh2_core::config::GameLanguage;
 
@@ -107,6 +107,13 @@ impl CampaignMessageState {
     #[must_use]
     pub fn has_standalone_active(&self) -> bool {
         self.active.as_ref().is_some_and(|m| !m.driven_by_program)
+    }
+
+    /// Clears cached `.mes` tables so subsequent dialogue/prompt lookups immediately reload
+    /// under a newly selected [`GameLanguage`] (`SH2-262`).
+    pub(crate) fn invalidate_language_caches(&mut self) {
+        self.common_table = None;
+        self.stage_table = None;
     }
 
     /// Displays a standalone message from `data/etc/message/common_msg_e.mes` (`fontMessageNum`,
@@ -393,43 +400,27 @@ pub const fn stage_mes_rel_path(stage_id: u16) -> Option<&'static str> {
     }
 }
 
-/// Maps a canonical English `_e.mes` relative path to the retail suffix for `language`
-/// (`_e`, `_j`, `_f`, `_g`, `_i`, `_s`), matching `SLUS_202.28` `DataLoadMessage` (`0x0022d0e0`,
-/// `DAT_0122b396`) and retail `data/etc/message/*_msg_{e,j,f,g,i,s}.mes` (`SH2-253`).
-#[must_use]
-pub(crate) fn localize_mes_rel_path(en_rel_path: &str, language: GameLanguage) -> String {
-    let suffix = match language {
-        GameLanguage::English => "e",
-        GameLanguage::Japanese => "j",
-        GameLanguage::French => "f",
-        GameLanguage::German => "g",
-        GameLanguage::Italian => "i",
-        GameLanguage::Spanish => "s",
-    };
-    if let Some(stem) = en_rel_path.strip_suffix("_e.mes") {
-        format!("{stem}_{suffix}.mes")
-    } else {
-        en_rel_path.to_string()
-    }
-}
-
 /// Loads and parses a localized `.mes` file for `language`, safely falling back to English
-/// (`_e.mes`) if the localized file is absent on disk (`SH2-253`).
+/// (`_e.mes`) if the localized file is absent on disk (`SH2-253`, `SH2-262`).
 pub(crate) fn load_mes_table_for_language(
     en_rel_path: &str,
     prefer_sh2ee: bool,
     language: GameLanguage,
 ) -> Option<MessageTable> {
-    if language != GameLanguage::English {
-        let localized = localize_mes_rel_path(en_rel_path, language);
-        if let Some(tbl) = load_mes_table(&localized, prefer_sh2ee) {
-            return Some(tbl);
-        }
-    }
-    load_mes_table(en_rel_path, prefer_sh2ee)
+    let resolver = AssetPathResolver::resolve();
+    let fallback_root =
+        PathBuf::from("Silent-Hill-2-Restless-Dreams_Win_EN_Full-Rip/Silent Hill 2");
+    let roots = [resolver.game_root.as_path(), fallback_root.as_path()];
+    sh2_assets::formats::mes::load_localized_mes_table(
+        &roots,
+        en_rel_path,
+        language.code(),
+        prefer_sh2ee,
+    )
 }
 
 /// Loads and parses a retail `.mes` file from `sh2e/` or `data/` depending on `prefer_sh2ee`.
+#[cfg(test)]
 pub(crate) fn load_mes_table(rel_path: &str, prefer_sh2ee: bool) -> Option<MessageTable> {
     let resolver = AssetPathResolver::resolve();
     let roots = [
@@ -445,7 +436,7 @@ pub(crate) fn load_mes_table(rel_path: &str, prefer_sh2ee: bool) -> Option<Messa
         for sub in &subdirs {
             let path = root.join(sub).join(rel_path);
             if let Ok(bytes) = std::fs::read(&path) {
-                if let Ok(table) = parse_mes(&bytes) {
+                if let Ok(table) = sh2_assets::formats::mes::parse_mes(&bytes) {
                     return Some(table);
                 }
             }

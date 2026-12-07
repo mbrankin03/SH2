@@ -167,63 +167,17 @@ pub const RETAIL_FMV_SUBTITLES: &[RetailSubtitleTable] = &[
 ];
 
 /// Parses a retail `data/etc/message/*.mes` file into one string per message (pages joined with
-/// `'\n'`, lines separated by `'\n'`). Layout (`sh23ds/tools/sh2conv/sh2mes.py`): `u16 count`,
-/// `u16 offset[count]` in 16-bit words; text bytes `b < 0xff` are `chr(b + 0x20)`, `ff fd` is a
-/// newline, `ff ff` ends a page and other `ff xx` escapes are display codes (dropped).
+/// `'\n'`, lines separated by `'\n'`), delegating to the 1:1 multi-language [`crate::formats::mes::parse_mes`]
+/// decoder (`SLUS_202.28` `fontPrintStrMain` `0x001b4a10` + `dicTransCode` `0x00171d90`).
 pub fn parse_mes_messages(d: &[u8]) -> Vec<String> {
-    let rd16 = |p: usize| -> Option<usize> {
-        d.get(p..p + 2)
-            .map(|b| u16::from_le_bytes([b[0], b[1]]) as usize)
-    };
-    let Some(n) = rd16(0) else {
-        return Vec::new();
-    };
-    let offs: Vec<usize> = (0..n).map_while(|i| rd16(2 + 2 * i)).collect();
-    let is_control =
-        |p: usize| p + 1 < d.len() && d[p] == 0 && d[p + 1] != 0 && (d[p + 1] & 0x0f) == 0;
-    let mut out = Vec::with_capacity(offs.len());
-    for (i, &o) in offs.iter().enumerate() {
-        let mut p = o * 2;
-        let end = offs.get(i + 1).map_or(d.len(), |e| e * 2).min(d.len());
-        let mut pages: Vec<String> = Vec::new();
-        let mut s = String::new();
-        let mut fresh = true;
-        while p < end {
-            if fresh {
-                p += p & 1;
-                while is_control(p) {
-                    p += 2;
-                }
-                if p >= end {
-                    break;
-                }
-                fresh = false;
-            }
-            let b = d[p];
-            if b == 0xff && p + 1 < end {
-                let c = d[p + 1];
-                p += 2;
-                match c {
-                    0xff => {
-                        pages.push(s.trim().to_string());
-                        s.clear();
-                        fresh = true;
-                    }
-                    0xfd => s.push('\n'),
-                    _ => {}
-                }
-                continue;
-            }
-            s.push(if b < 0x60 { (b + 0x20) as char } else { '?' });
-            p += 1;
-        }
-        if !s.is_empty() {
-            pages.push(s.trim().to_string());
-        }
-        pages.retain(|x| !x.is_empty());
-        out.push(pages.join("\n"));
+    match crate::formats::mes::parse_mes(d) {
+        Ok(table) => table
+            .messages
+            .into_iter()
+            .map(|m| m.pages.join("\n"))
+            .collect(),
+        Err(_) => Vec::new(),
     }
-    out
 }
 
 /// One retail subtitle cue: NTSC frame window plus the message text.
@@ -257,12 +211,26 @@ pub fn game_root_from_movie_path(movie_path: &Path) -> Option<PathBuf> {
     None
 }
 
-fn read_retail_message_file(root: &Path, stem: &str) -> Option<Vec<u8>> {
-    let name = format!("stage_{stem}_msg_e.mes");
+fn read_retail_message_file_for_language(
+    root: &Path,
+    stem: &str,
+    lang_code: char,
+) -> Option<Vec<u8>> {
+    let en_name = format!("stage_{stem}_msg_e.mes");
+    let code = lang_code.to_ascii_lowercase();
+    if code != 'e' {
+        let loc_name = crate::formats::mes::localize_mes_path(&en_name, code);
+        if let Some(bytes) = ["sh2e/etc/message", "data/etc/message"]
+            .iter()
+            .find_map(|dir| std::fs::read(root.join(dir).join(&loc_name)).ok())
+        {
+            return Some(bytes);
+        }
+    }
     // The Enhanced Edition's copy wins when installed (`sh2e/etc/message`), like the game does.
     ["sh2e/etc/message", "data/etc/message"]
         .iter()
-        .find_map(|dir| std::fs::read(root.join(dir).join(&name)).ok())
+        .find_map(|dir| std::fs::read(root.join(dir).join(&en_name)).ok())
 }
 
 /// True when the retail message folder exists under `root`.
@@ -270,29 +238,62 @@ pub fn retail_messages_available(root: &Path) -> bool {
     root.join("data/etc/message").is_dir() || root.join("sh2e/etc/message").is_dir()
 }
 
-/// Builds the retail cues of `movie_id` from the `.mes` file in the retail rip at `root`.
-pub fn load_retail_subtitles(root: &Path, movie_id: &str) -> Option<Vec<RetailSubtitleCue>> {
+/// Builds the retail cues of `movie_id` from the localized `.mes` file for `lang_code`
+/// (`'e'`, `'j'`, `'f'`, `'g'`, `'i'`, `'s'`), falling back cleanly to English (`_e.mes`) if
+/// the localized file or a specific message ID is missing (`SH2-262`).
+pub fn load_retail_subtitles_for_language(
+    root: &Path,
+    movie_id: &str,
+    lang_code: char,
+) -> Option<Vec<RetailSubtitleCue>> {
     let table = RETAIL_FMV_SUBTITLES.iter().find(|t| t.movie == movie_id)?;
-    let msgs = parse_mes_messages(&read_retail_message_file(root, table.message_file)?);
+    let msgs = parse_mes_messages(&read_retail_message_file_for_language(
+        root,
+        table.message_file,
+        lang_code,
+    )?);
+    let mut en_fallback: Option<Vec<String>> = None;
     let mut cues = Vec::with_capacity(table.frames.len());
     for (i, &(s, e)) in table.frames.iter().enumerate() {
-        let text = msgs.get(table.first_message + i)?;
+        let idx = table.first_message + i;
+        let text = match msgs.get(idx).filter(|t| !t.is_empty()) {
+            Some(t) => t.clone(),
+            None if !lang_code.eq_ignore_ascii_case(&'e') => {
+                let fallback = en_fallback.get_or_insert_with(|| {
+                    read_retail_message_file_for_language(root, table.message_file, 'e')
+                        .map(|b| parse_mes_messages(&b))
+                        .unwrap_or_default()
+                });
+                fallback.get(idx)?.clone()
+            }
+            None => return None,
+        };
         cues.push(RetailSubtitleCue {
             start_ntsc_frame: s as u32,
             end_ntsc_frame: e as u32,
-            text: text.clone(),
+            text,
         });
     }
     Some(cues)
 }
 
-type RetailCueCache = Mutex<Vec<((PathBuf, String), Option<Arc<Vec<RetailSubtitleCue>>>)>>;
+/// Builds the English (`_e.mes`) retail cues of `movie_id` from the retail rip at `root`.
+pub fn load_retail_subtitles(root: &Path, movie_id: &str) -> Option<Vec<RetailSubtitleCue>> {
+    load_retail_subtitles_for_language(root, movie_id, 'e')
+}
+
+type RetailCueCache = Mutex<Vec<((PathBuf, String, char), Option<Arc<Vec<RetailSubtitleCue>>>)>>;
 const MAX_RETAIL_CUE_CACHE_ENTRIES: usize = 32;
 
-fn retail_cues_cached(root: &Path, movie_id: &str) -> Option<Arc<Vec<RetailSubtitleCue>>> {
+fn retail_cues_cached(
+    root: &Path,
+    movie_id: &str,
+    lang_code: char,
+) -> Option<Arc<Vec<RetailSubtitleCue>>> {
     static CACHE: OnceLock<RetailCueCache> = OnceLock::new();
     let mut entries = CACHE.get_or_init(Default::default).lock().ok()?;
-    let key = (root.to_path_buf(), movie_id.to_string());
+    let code = lang_code.to_ascii_lowercase();
+    let key = (root.to_path_buf(), movie_id.to_string(), code);
 
     if let Some(pos) = entries.iter().position(|(k, _)| k == &key) {
         let entry = entries.remove(pos);
@@ -301,7 +302,7 @@ fn retail_cues_cached(root: &Path, movie_id: &str) -> Option<Arc<Vec<RetailSubti
         return val;
     }
 
-    let loaded = load_retail_subtitles(root, movie_id).map(Arc::new);
+    let loaded = load_retail_subtitles_for_language(root, movie_id, code).map(Arc::new);
     if entries.len() >= MAX_RETAIL_CUE_CACHE_ENTRIES {
         entries.remove(0);
     }
@@ -309,19 +310,19 @@ fn retail_cues_cached(root: &Path, movie_id: &str) -> Option<Arc<Vec<RetailSubti
     loaded
 }
 
-/// Subtitle text for a movie frame: the retail table and `.mes` text when the retail rip is found
-/// next to `movie_path` (movies without a retail table then show nothing, as in the game),
-/// otherwise the built-in `fmv_subtitles_for_movie` fallback cues.
-pub fn active_subtitle_text(
+/// Localized subtitle text for a movie frame (`lang_code` in `'e' | 'j' | 'f' | 'g' | 'i' | 's'`),
+/// falling back cleanly to English `_e.mes` or built-in static cues if retail messages are absent.
+pub fn active_subtitle_text_for_language(
     movie_id: &str,
     header: &BinkHeader,
     video_frame: u32,
     movie_path: Option<&Path>,
+    lang_code: char,
 ) -> Option<String> {
     let ntsc = header.subtitle_ntsc_frame(video_frame);
     if let Some(root) = movie_path.and_then(game_root_from_movie_path) {
         if retail_messages_available(&root) {
-            let cues = retail_cues_cached(&root, movie_id)?;
+            let cues = retail_cues_cached(&root, movie_id, lang_code)?;
             return cues
                 .iter()
                 .find(|c| ntsc > c.start_ntsc_frame && ntsc <= c.end_ntsc_frame)
@@ -329,4 +330,15 @@ pub fn active_subtitle_text(
         }
     }
     active_subtitle_for_frame(movie_id, header, video_frame).map(str::to_string)
+}
+
+/// Subtitle text for a movie frame in English (`_e.mes`): the retail table and `.mes` text when
+/// the retail rip is found next to `movie_path`, otherwise built-in fallback cues.
+pub fn active_subtitle_text(
+    movie_id: &str,
+    header: &BinkHeader,
+    video_frame: u32,
+    movie_path: Option<&Path>,
+) -> Option<String> {
+    active_subtitle_text_for_language(movie_id, header, video_frame, movie_path, 'e')
 }

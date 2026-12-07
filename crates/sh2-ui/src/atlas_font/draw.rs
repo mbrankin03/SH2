@@ -1,7 +1,8 @@
 use super::cache::{CachedGlyphMask, GlyphCacheKey};
 use super::{
-    AtlasFont, Glyph, Sh2TextColor, CELL_H, CELL_W, PS2_FONT_ATLAS_CELL_HEIGHT_VIRTUAL,
-    RETAIL_FONT1_WIDTHS, SPACE_ADVANCE,
+    AtlasFont, Glyph, Sh2TextColor, CELL_H, CELL_W, FULLWIDTH_ADVANCE,
+    PS2_FONT_ATLAS_CELL_HEIGHT_VIRTUAL, RETAIL_FONT1_WIDTHS, SMALL_FULLWIDTH_ADVANCE_VIRTUAL,
+    SPACE_ADVANCE,
 };
 use crate::font::TextRasterizer;
 use std::sync::Arc;
@@ -68,6 +69,19 @@ impl AtlasFont {
                 return hit;
             }
         }
+        let rasterize_bitmap = || -> CachedGlyphMask {
+            if let Some(g) = self.glyphs.get(glyph_id) {
+                Self::rasterize_glyph_mask(g, px_height, clamped_scale)
+            } else if let Some(g) = self.lazy_glyph_by_id(glyph_id) {
+                Self::rasterize_glyph_mask(&g, px_height, clamped_scale)
+            } else {
+                CachedGlyphMask {
+                    width: 0,
+                    height: 0,
+                    coverage: Vec::new(),
+                }
+            }
+        };
         let mask_val = if use_vector {
             super::vector::rasterize_palatino_glyph_mask(
                 glyph_id,
@@ -75,11 +89,9 @@ impl AtlasFont {
                 clamped_scale,
                 self.vertical_metrics,
             )
-            .unwrap_or_else(|| {
-                Self::rasterize_glyph_mask(&self.glyphs[glyph_id], px_height, clamped_scale)
-            })
+            .unwrap_or_else(rasterize_bitmap)
         } else {
-            Self::rasterize_glyph_mask(&self.glyphs[glyph_id], px_height, clamped_scale)
+            rasterize_bitmap()
         };
         let mask = Arc::new(mask_val);
         if let Ok(mut cache) = self.mask_cache.lock() {
@@ -88,13 +100,17 @@ impl AtlasFont {
         mask
     }
 
-    /// Advance of one character in atlas pixels.
+    /// Advance of one character in atlas pixels (`SLUS_202.28` `fontPrintStrMain` `0x001b4a10:668-680`).
     pub fn advance(&self, ch: char) -> usize {
         if ch == ' ' {
             return SPACE_ADVANCE;
         }
-        match self.glyph(ch) {
-            Some(g) => g.advance,
+        if ch == '\u{3000}' {
+            return FULLWIDTH_ADVANCE;
+        }
+        match self.glyph_index(ch) {
+            Some(id) if id < self.glyphs.len() => self.glyphs[id].advance,
+            Some(_) => FULLWIDTH_ADVANCE,
             None => SPACE_ADVANCE,
         }
     }
@@ -314,10 +330,16 @@ impl AtlasFont {
             if ch == ' ' {
                 return 7.0 * virtual_px_x;
             }
+            if ch == '\u{3000}' {
+                return SMALL_FULLWIDTH_ADVANCE_VIRTUAL * virtual_px_x;
+            }
             if let Some(id) = self.glyph_index(ch) {
-                let w = RETAIL_FONT1_WIDTHS[id];
-                if w > 0 {
-                    return (f32::from(w) + 3.0) * virtual_px_x;
+                if let Some(&w) = RETAIL_FONT1_WIDTHS.get(id) {
+                    if w > 0 {
+                        return (f32::from(w) + 3.0) * virtual_px_x;
+                    }
+                } else {
+                    return SMALL_FULLWIDTH_ADVANCE_VIRTUAL * virtual_px_x;
                 }
             }
             7.0 * virtual_px_x
@@ -329,7 +351,7 @@ impl AtlasFont {
             let mut cx = (x + off_x) as f32;
             let cy = y + off_y;
             for ch in text.chars() {
-                if ch != ' ' {
+                if ch != ' ' && ch != '\u{3000}' {
                     if let Some(id) = self.glyph_index(ch) {
                         let mask = self.cached_mask(id, px_height, x_scale);
                         Self::blit_cached_mask_solid(
@@ -347,7 +369,7 @@ impl AtlasFont {
 
         let mut cx = x as f32;
         for ch in text.chars() {
-            if ch != ' ' {
+            if ch != ' ' && ch != '\u{3000}' {
                 if let Some(id) = self.glyph_index(ch) {
                     let mask = self.cached_mask(id, px_height, x_scale);
                     Self::blit_cached_mask_gradient(
@@ -434,7 +456,7 @@ impl AtlasFont {
         let total_w = self.text_width_aspect(text, px_height, x_scale) as i32;
         let mut cx = (center_x - total_w / 2) as f32;
         for ch in text.chars() {
-            if ch != ' ' {
+            if ch != ' ' && ch != '\u{3000}' {
                 if let Some(id) = self.glyph_index(ch) {
                     let mask = self.cached_mask(id, px_height, x_scale);
                     Self::blit_cached_mask_solid_signed(&mask, rast, cx.round() as i32, y, color);
@@ -502,7 +524,7 @@ impl AtlasFont {
             let mut cx = (x + off_x) as f32;
             let cy = y + off_y;
             for ch in text.chars() {
-                if ch != ' ' {
+                if ch != ' ' && ch != '\u{3000}' {
                     if let Some(id) = self.glyph_index(ch) {
                         let mask = self.cached_mask(id, px_height, x_scale);
                         Self::blit_cached_mask_solid(
@@ -521,7 +543,7 @@ impl AtlasFont {
         // Pass 1: gradient text — reuses cached coverage masks from Pass 0
         let mut cx = x as f32;
         for ch in text.chars() {
-            if ch != ' ' {
+            if ch != ' ' && ch != '\u{3000}' {
                 if let Some(id) = self.glyph_index(ch) {
                     let mask = self.cached_mask(id, px_height, x_scale);
                     Self::blit_cached_mask_gradient(

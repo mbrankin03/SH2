@@ -119,6 +119,7 @@ pub(crate) fn spawn_drama_demo_load(
     reduce_widescreen_fov: bool,
     quality: WorldTextureQuality,
     audio_pack: sh2_core::AudioPackSource,
+    language: sh2_core::config::GameLanguage,
     supports_bc: bool,
     skip_stage_map_load: bool,
     is_background_preload: bool,
@@ -132,6 +133,7 @@ pub(crate) fn spawn_drama_demo_load(
                 reduce_widescreen_fov,
                 quality,
                 audio_pack,
+                language,
                 supports_bc,
                 skip_stage_map_load,
             );
@@ -145,11 +147,13 @@ pub(crate) fn spawn_drama_demo_load(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn prepare_drama_demo_cpu(
     catalog_index: usize,
     reduce_widescreen_fov: bool,
     quality: WorldTextureQuality,
     audio_pack: sh2_core::AudioPackSource,
+    language: sh2_core::config::GameLanguage,
     supports_bc: bool,
     skip_stage_map_load: bool,
 ) -> Option<PreparedDramaDemo> {
@@ -177,16 +181,15 @@ fn prepare_drama_demo_cpu(
     let dds_bytes = dds_bytes?;
     let script = sh2_assets::formats::demo::parse_demo_dds(&dds_bytes).ok()?;
 
-    let mut messages = None;
-    for base in &base_roots {
-        let p = PathBuf::from(base).join(info.mes_path);
-        if let Ok(bytes) = std::fs::read(&p) {
-            if let Ok(tbl) = sh2_assets::formats::mes::parse_mes(&bytes) {
-                messages = Some(tbl);
-                break;
-            }
-        }
-    }
+    let fallback_root =
+        PathBuf::from("Silent-Hill-2-Restless-Dreams_Win_EN_Full-Rip/Silent Hill 2");
+    let mes_roots = [resolver.game_root.as_path(), fallback_root.as_path()];
+    let messages = sh2_assets::formats::mes::load_localized_mes_table(
+        &mes_roots,
+        info.mes_path,
+        language.code(),
+        quality != WorldTextureQuality::OriginalPs2,
+    );
 
     let player = sh2_core::DramaDemoPlayer::new(info, script, reduce_widescreen_fov);
     let is_born_from_a_wish = info.dds_path.starts_with("data/demo2/");

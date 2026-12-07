@@ -323,6 +323,9 @@ pub(crate) fn apply_pending_engine_config(state: &mut AppState) {
 
     // 1. Audio Engine volume updates, audio pack source hot-swap, and device re-binding
     sync_audio_config(state, &cfg);
+    // Invalidate cached localized `.mes` tables so language changes take effect live (`SH2-262`).
+    state.ingame_menus.invalidate_localized_messages();
+    state.campaign_messages.invalidate_language_caches();
     state.menu_ctrl.refresh_save_dir(&cfg);
     state.menu_ctrl.title_sm.action_difficulty = cfg.game.action_difficulty;
     state.menu_ctrl.title_sm.riddle_difficulty = cfg.game.riddle_difficulty;

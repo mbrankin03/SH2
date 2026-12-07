@@ -13,22 +13,22 @@ use crate::shadow::atlas::{
     ShadowAtlasUniforms, ShadowTileSize, MAX_SHADOW_ATLAS_SLOTS, SHADOW_ATLAS_SIZE,
 };
 
-/// Horizontal cluster count dividing screen X (`16`).
+/// Horizontal cluster count dividing screen X (`16`, `native-upgrade` Clustered Forward+ `SH2-11`).
 pub const CLUSTER_GRID_X: u32 = 16;
-/// Vertical cluster count dividing screen Y (`9`).
+/// Vertical cluster count dividing screen Y (`9`, `native-upgrade` Clustered Forward+ `SH2-11`).
 pub const CLUSTER_GRID_Y: u32 = 9;
-/// Logarithmic depth slice count dividing `[z_near, z_far]` (`24`).
+/// Logarithmic depth slice count dividing `[z_near, z_far]` (`24`, `native-upgrade` `SH2-11`).
 pub const CLUSTER_GRID_Z: u32 = 24;
-/// Total 3D frustum clusters (`16 * 9 * 24 = 3456`).
+/// Total 3D frustum clusters (`16 * 9 * 24 = 3456`, derived `native-upgrade` `SH2-11`).
 pub const CLUSTER_TOTAL_COUNT: u32 = CLUSTER_GRID_X * CLUSTER_GRID_Y * CLUSTER_GRID_Z;
-/// Maximum simultaneous dynamic/room lights in the Clustered Forward+ buffer (`64`).
+/// Maximum simultaneous dynamic/room lights in the Clustered Forward+ buffer (`64`, `native-upgrade` `SH2-11`).
 pub const MAX_CLUSTER_LIGHTS: usize = 64;
-/// Fixed per-cluster light index stride (`32` lights per cluster, zero atomic contention).
+/// Fixed per-cluster light index stride (`32` lights per cluster, zero atomic contention, `native-upgrade` `SH2-11`).
 pub const MAX_LIGHTS_PER_CLUSTER: u32 = 32;
-/// Total entries in the flat GPU cluster light index buffer (`3456 * 32 = 110,592`).
+/// Total entries in the flat GPU cluster light index buffer (`3456 * 32 = 110,592`, derived `native-upgrade` `SH2-11`).
 pub const CLUSTER_INDEX_BUFFER_LEN: usize =
     (CLUSTER_TOTAL_COUNT as usize) * (MAX_LIGHTS_PER_CLUSTER as usize);
-/// Sentinel shadow atlas slot index indicating an unshadowed light.
+/// Sentinel shadow atlas slot index indicating an unshadowed light (`u32::MAX`, `native-upgrade` `SH2-11`).
 pub const SHADOW_SLOT_NONE: u32 = u32::MAX;
 
 /// Clustered Forward+ light emitter type.
@@ -41,7 +41,7 @@ pub enum ClusterLightKind {
     Spot = 1,
 }
 
-/// CPU-side dynamic light descriptor submitted to [`RenderContext::update_clustered_lights`].
+/// CPU-side dynamic light descriptor submitted to [`crate::RenderContext::update_clustered_lights`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ClusteredLightInput {
     /// Point vs. Spotlight kind.

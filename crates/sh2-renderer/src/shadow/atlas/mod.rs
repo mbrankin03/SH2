@@ -17,7 +17,7 @@ use crate::frustum::Frustum;
 use crate::{MapDrawItem, SkeletalDrawItem};
 use sh2_assets::formats::map::BatchGroup;
 
-/// Per-slot dynamic uniform stride in bytes (256-byte aligned for `wgpu` dynamic uniform offsets).
+/// Per-slot dynamic uniform stride in bytes (`256`-byte aligned for WebGPU/`wgpu` `min_uniform_buffer_offset_alignment`, `native-upgrade` `SH2-11`).
 pub const SHADOW_ATLAS_PASS_UNIFORM_STRIDE: u64 = 256;
 
 /// GPU metadata for one allocated tile inside the `4096x4096` shadow atlas (`96` bytes).

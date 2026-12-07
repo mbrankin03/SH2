@@ -10,7 +10,7 @@ use sh2_ui::memo::{draw_memo_reader, MemoRenderContext, MemoRenderTextures};
 use sh2_ui::{draw_options_screen, AtlasFont};
 
 use super::actions::build_player_snapshot;
-use super::assets::{ensure_examine_tex_loaded, ensure_savebg_loaded};
+use super::assets::{ensure_examine_tex_loaded, ensure_item_messages_loaded, ensure_savebg_loaded};
 
 /// Renders the Save/Load menu onto `menu_rasterizer` with `SH2-177` 64-bit state fingerprinting
 /// so 4K overlays skip redundant clears and `write_texture` uploads on static frames (`SH2-124`).
@@ -227,6 +227,7 @@ pub(crate) fn render_overlay(
         state.present_hud_overlay(encoder, surface_view, needs_redraw);
     } else if state.ingame_menus.inventory.is_open {
         let coin_side = state.ingame_menus.inventory.examine_coin_side;
+        ensure_item_messages_loaded(state);
         if state.ingame_menus.inventory.focus == sh2_ui::inventory::InventoryFocus::ExamineOverlay {
             if let Some(id) = state.ingame_menus.inventory.selected_item_id() {
                 ensure_examine_tex_loaded(state, id, coin_side);

@@ -19,6 +19,7 @@
 
 pub mod atlas;
 pub mod health_ecg;
+mod localized_strings;
 pub mod render;
 pub mod state;
 pub mod widgets;

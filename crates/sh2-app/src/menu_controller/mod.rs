@@ -93,6 +93,24 @@ impl AppMenuController {
         let (vfs, _) = Self::build_mod_vfs(&resolver, cfg);
         self.mod_vfs = vfs;
     }
+
+    /// Loads `etc/message/option_msg_<lang>.mes` for `cfg.game.language` and binds it to
+    /// [`OptionsMenu::localized_messages`] (`SH2-263`).
+    pub fn refresh_option_messages(&mut self, cfg: &AppConfig) {
+        let resolver = sh2_assets::AssetPathResolver::resolve();
+        let fallback_root =
+            PathBuf::from("Silent-Hill-2-Restless-Dreams_Win_EN_Full-Rip/Silent Hill 2");
+        let roots = [resolver.game_root.as_path(), fallback_root.as_path()];
+        let prefer_sh2ee = cfg.game.enable_sh2ee_world_fixes;
+        let table = sh2_assets::formats::mes::load_localized_mes_table(
+            &roots,
+            "etc/message/option_msg_e.mes",
+            cfg.game.language.code(),
+            prefer_sh2ee,
+        )
+        .map(std::sync::Arc::new);
+        self.options_menu.set_localized_messages(table);
+    }
     /// Initialize with a configuration file path (e.g. `config.json`), scanning the active game root for audio packs.
     pub fn new<P: AsRef<Path>>(config_path: P) -> Self {
         let resolver = sh2_assets::AssetPathResolver::resolve();
@@ -135,7 +153,7 @@ impl AppMenuController {
         }
         let pause_menu = PauseMenu::new();
 
-        Self {
+        let mut ctrl = Self {
             title_sm,
             options_menu,
             pause_menu,
@@ -148,7 +166,9 @@ impl AppMenuController {
             audio_pack_status,
             mod_vfs,
             auto_load_armed: loaded_config.game.auto_load && has_saves,
-        }
+        };
+        ctrl.refresh_option_messages(&loaded_config);
+        ctrl
     }
 
     /// Re-resolves [`Self::save_dir`] from `cfg` and `self.config_path`.

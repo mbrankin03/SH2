@@ -7,7 +7,8 @@ use crate::inventory::widgets::{
     draw_sprite_bar, Ps2Canvas, SPRITE_BAR_WIDTH, SPRITE_BAR_X0, SPRITE_BOT_BAR_CY,
 };
 use crate::inventory::{
-    CornerButton, ExaminePhase, InventoryFocus, InventoryPlayerSnapshot, InventoryScreen,
+    localized_strings, CornerButton, ExaminePhase, InventoryFocus, InventoryPlayerSnapshot,
+    InventoryScreen,
 };
 use sh2_core::item_metadata;
 
@@ -40,10 +41,13 @@ pub(super) fn draw_item_footer(
         bottom: [64, 64, 64, 255],
     };
 
+    let msgs = screen.localized_messages.as_deref();
     if let Some(meta) = screen.selected_item_id().and_then(item_metadata) {
+        let loc_name = localized_strings::item_name(msgs, meta.id, meta.name);
+        let loc_desc = localized_strings::item_description(msgs, meta.id, meta.description);
         font.draw_line_small_aspect(
             rasterizer,
-            meta.name,
+            loc_name,
             (name_x + kage_dx, name_y + kage_dy),
             small_px,
             x_scale,
@@ -52,7 +56,7 @@ pub(super) fn draw_item_footer(
         );
         font.draw_line_small_aspect(
             rasterizer,
-            meta.name,
+            loc_name,
             (name_x, name_y),
             small_px,
             x_scale,
@@ -60,7 +64,7 @@ pub(super) fn draw_item_footer(
             true,
         );
         let mut line_y = desc_y;
-        for line in meta.description.lines().take(3) {
+        for line in loc_desc.lines().take(3) {
             font.draw_line_small_aspect(
                 rasterizer,
                 line,
@@ -132,7 +136,7 @@ pub(super) fn draw_bottom_nav_bar(
         let cx = c.xi(SPRITE_BAR_X0[col_idx] + SPRITE_BAR_WIDTH * 0.5);
         font.draw_line_centered_aspect(
             rasterizer,
-            btn.label(),
+            localized_strings::corner_button_label(screen.localized_messages.as_deref(), btn),
             (cx, y_text),
             font_px,
             x_scale,

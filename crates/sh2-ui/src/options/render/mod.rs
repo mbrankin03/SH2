@@ -4,6 +4,7 @@
 mod help_text;
 pub(crate) mod primitives;
 
+use super::localized_strings;
 use super::subscreens::{
     draw_brightness_subscreen, draw_controller_config_subscreen, glyph_prompt_labels,
     viewport_512_448, OptionsSubScreen,
@@ -64,6 +65,11 @@ pub fn options_render_fingerprint(menu: &OptionsMenu, viewport: (usize, usize)) 
             return h.finish();
         }
         OptionsSubScreen::None => {
+            h.write_usize(
+                menu.localized_messages
+                    .as_ref()
+                    .map_or(0, |m| std::sync::Arc::as_ptr(m) as usize),
+            );
             h.write_bool(menu.audio_pack_status.sh2ee_lossless_present);
             h.write_bool(menu.audio_pack_status.ps2_original_present);
             let item_count = menu.item_count();
@@ -296,17 +302,31 @@ pub fn draw_options_screen(menu: &OptionsMenu, font: &AtlasFont, rast: &mut Text
     };
     let dirty_selected_color = Sh2TextColor::GoldSelected;
 
+    let opt_msgs = menu.localized_messages.as_deref();
     for (vis_row, idx) in (visible_start..visible_end).enumerate() {
         if let Some((label, val)) = menu.item_display_cow(idx) {
             let is_dirty_row = menu.is_row_dirty(idx);
+            let raw_label = menu
+                .item_display(idx)
+                .map(|(l, _)| l)
+                .unwrap_or(label.as_ref());
+            let disp_label = if menu.active_tab == OptionsTab::Mods {
+                label.as_ref()
+            } else {
+                localized_strings::localize_label(opt_msgs, raw_label)
+            };
             let label_owned;
             let label: &str = if is_dirty_row {
-                label_owned = format!("* {}", label.as_ref());
+                label_owned = format!("* {disp_label}");
                 &label_owned
             } else {
-                label.as_ref()
+                disp_label
             };
-            let raw_label = menu.item_display(idx).map(|(l, _)| l).unwrap_or(label);
+            let val = if menu.active_tab == OptionsTab::Mods {
+                val
+            } else {
+                localized_strings::localize_value(opt_msgs, raw_label, val)
+            };
             let y_v = base_y_v + vis_row as f32 * step_y_v;
             let y = (y_v * scale_y).round() as usize;
             let is_selected = idx == menu.selected_index;
@@ -475,7 +495,8 @@ pub fn draw_options_screen(menu: &OptionsMenu, font: &AtlasFont, rast: &mut Text
             .item_display(menu.selected_index)
             .map(|(l, _)| l)
             .unwrap_or("");
-        option_help_text(menu.active_tab, selected_label)
+        let fallback = option_help_text(menu.active_tab, selected_label);
+        localized_strings::localize_help(opt_msgs, menu.active_tab, selected_label, fallback)
     };
     let help_font_size =
         fit_value_font_size(font, help_text, help_base_size, help_min_size, max_help_w);

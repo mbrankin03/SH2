@@ -10,8 +10,8 @@ use crate::inventory::widgets::{
     SPRITE_TOP_BAR_CY, STOCK_LINE_WIDTH_ON_OFF,
 };
 use crate::inventory::{
-    InventoryFocus, InventoryPlayerSnapshot, InventoryScreen, CAROUSEL_UNSELECTED_SCALE,
-    CMD_WIN_MOUSE_Y_MIN,
+    localized_strings, InventoryFocus, InventoryPlayerSnapshot, InventoryScreen,
+    CAROUSEL_UNSELECTED_SCALE, CMD_WIN_MOUSE_Y_MIN,
 };
 use sh2_core::inventory::ITEM_ID_RADIO;
 use sh2_core::lighting::darkness::ITEM_ID_FLASHLIGHT;
@@ -35,10 +35,23 @@ pub(super) fn draw_top_headers(
         screen.focus,
         InventoryFocus::CommandWindow | InventoryFocus::RadioVolume
     );
+    let msgs = screen.localized_messages.as_deref();
     let cols: [(&str, f32, bool); 3] = [
-        ("Status", SPRITE_BAR_X0[0], false),
-        ("Equipment", SPRITE_BAR_X0[1], false),
-        ("Command", SPRITE_BAR_X0[2], cmd_active),
+        (
+            localized_strings::header_status(msgs),
+            SPRITE_BAR_X0[0],
+            false,
+        ),
+        (
+            localized_strings::header_equipment(msgs),
+            SPRITE_BAR_X0[1],
+            false,
+        ),
+        (
+            localized_strings::header_command(msgs),
+            SPRITE_BAR_X0[2],
+            cmd_active,
+        ),
     ];
     for (label, bar_x, active) in cols {
         draw_sprite_bar(
@@ -168,6 +181,7 @@ pub(super) fn draw_command_column(
         draw_look_command(rasterizer, c, bar_cy_448, screen.command_glow);
     }
 
+    let msgs = screen.localized_messages.as_deref();
     for (idx, cmd) in cmds.iter().enumerate() {
         let ry = c.yi(y0_448 + (idx as f32) * LOOK_COMMAND_ROW_PITCH);
         // `SLUS_202.28` `font_print` (`0x001d4c00`): all active Command Window entries render
@@ -179,7 +193,7 @@ pub(super) fn draw_command_column(
         };
         font.draw_line_styled_aspect(
             rasterizer,
-            cmd.label(),
+            localized_strings::command_label(msgs, *cmd),
             (text_x, ry),
             font_px,
             x_scale,

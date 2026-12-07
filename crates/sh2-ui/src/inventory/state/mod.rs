@@ -110,6 +110,8 @@ pub struct InventoryScreen {
     pub screen_fade_alpha: f32,
     /// Pending fade-to-black screen transition (`DAT_0116e65c` in `otn_itemmain.c`).
     pub fade_transition: InventoryFadeTransition,
+    /// Optional localized `item_x_msg_<lang>.mes` / `item_msg_<lang>.mes` message table (`SH2-263`).
+    pub localized_messages: Option<std::sync::Arc<sh2_assets::formats::mes::MessageTable>>,
 }
 
 impl Default for InventoryScreen {
@@ -157,6 +159,7 @@ impl InventoryScreen {
             prev_focus_rect: [201.0, 159.0, 311.0, 289.0],
             screen_fade_alpha: 0.0,
             fade_transition: InventoryFadeTransition::None,
+            localized_messages: None,
         }
     }
 

@@ -100,9 +100,14 @@ pub fn clamp_nonzero_bc3_alpha(blocks: &mut [u8]) {
         let a0 = chunk[0];
         let a1 = chunk[1];
         if a0 > a1 {
-            // 8-step linear ramp: minimum decoded alpha is `a1`
+            // 8-step linear ramp: minimum decoded alpha is `a1`.
+            // Keep `a0 > a1` strictly true (e.g. `(1, 0) -> (2, 1)`) so the block never flips
+            // into `a0 <= a1` 6-step mode where index 6 decodes to 0 and index 7 to 255.
             if a1 == 0 {
                 chunk[1] = 1;
+                if a0 == 1 {
+                    chunk[0] = 2;
+                }
             }
         } else {
             // 6-step ramp + explicit `0` at index 6 and `255` at index 7

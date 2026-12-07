@@ -223,3 +223,38 @@ fn is_opaque_bc1_blocks_distinguishes_opaque_from_punchthrough() {
     let punchthrough_block = [0x00, 0x00, 0xFF, 0xFF, 0, 0, 0, 0];
     assert!(!is_opaque_bc1_blocks(&punchthrough_block));
 }
+
+#[test]
+fn clamp_nonzero_bc3_alpha_preserves_8step_ramp_for_a0_1_a1_0() {
+    // Construct a 4x4 BC3 block with `(a0 = 1, a1 = 0)` (`a0 > a1`, 8-step linear ramp)
+    // and pixel indices covering `0..8` including indices `6` and `7`.
+    let mut block = [0u8; 16];
+    block[0] = 1; // a0
+    block[1] = 0; // a1
+    let mut bits = 0u64;
+    for i in 0..16u64 {
+        let sel = i % 8; // exercises all 8 indices including 6 and 7
+        bits |= sel << (3 * i);
+    }
+    for i in 0..6 {
+        block[2 + i] = ((bits >> (8 * i)) & 0xFF) as u8;
+    }
+    // Solid color endpoints (c0 = 0xFFFF, c1 = 0x0000)
+    block[8] = 0xFF;
+    block[9] = 0xFF;
+
+    clamp_nonzero_bc3_alpha(&mut block);
+
+    // Must remain strictly in 8-step ramp mode (`a0 > a1 >= 1`)
+    assert!(block[0] > block[1] && block[1] >= 1);
+
+    let rgba = decode_dxt(&block, 4, 4, 4).expect("decode clamped DXT4 block");
+    for (px_idx, px) in rgba.as_chunks::<4>().0.iter().enumerate() {
+        let a = px[3];
+        assert!(
+            (1..=2).contains(&a),
+            "pixel {px_idx} (sel={}) decoded alpha={a}, expected in 1..=2 (never 0 or 255)",
+            px_idx % 8
+        );
+    }
+}

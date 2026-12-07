@@ -41,6 +41,8 @@ pub struct Sh2eeInstallStatus {
     pub has_sound_pack: bool,
     /// `true` when `sh2e/model/` (3D replacement `.glb` models) is present.
     pub has_model_pack: bool,
+    /// `true` when `sh2e/effect/footmark.tbn2` (SH2:EE HD `256x256` loading footprint sprite) is present.
+    pub has_footmark_hd: bool,
 }
 
 impl Sh2eeInstallStatus {
@@ -182,7 +184,7 @@ impl AssetPathResolver {
             None
         };
 
-        let (has_credits_bik, has_movie_pack, has_model_pack) =
+        let (has_credits_bik, has_movie_pack, has_model_pack, has_footmark_hd) =
             if let Some(sh2e) = self.sh2e_dir.as_deref().filter(|p| p.is_dir()) {
                 let movie_dir = sh2e.join("movie");
                 let has_credits = movie_dir.join("credits.bik").is_file();
@@ -198,9 +200,10 @@ impl AssetPathResolver {
                         })
                     });
                 let has_models = sh2e.join("model").is_dir();
-                (has_credits, has_movies, has_models)
+                let has_footmark = sh2e.join("effect").join("footmark.tbn2").is_file();
+                (has_credits, has_movies, has_models, has_footmark)
             } else {
-                (false, false, false)
+                (false, false, false, false)
             };
 
         Sh2eeInstallStatus {
@@ -211,6 +214,7 @@ impl AssetPathResolver {
             has_pic_pack: sh2e_dir_present && self.has_sh2ee_pic_pack(),
             has_sound_pack: sh2e_dir_present && self.has_sh2ee_sound_pack(),
             has_model_pack,
+            has_footmark_hd,
         }
     }
 

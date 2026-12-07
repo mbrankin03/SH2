@@ -1,0 +1,193 @@
+use super::super::{OptionsMenu, OptionsSoundCue, OptionsSubScreen};
+
+impl OptionsMenu {
+    pub(super) fn adjust_video_value(&mut self, forward: bool) -> Option<OptionsSoundCue> {
+        let v = &mut self.draft_config.video;
+        match self.selected_index {
+            0 => {
+                v.resolution = if forward {
+                    v.resolution.next()
+                } else {
+                    v.resolution.prev()
+                };
+            }
+            1 => {
+                v.display_mode = if forward {
+                    v.display_mode.next()
+                } else {
+                    v.display_mode.prev()
+                };
+            }
+            2 => v.vsync = !v.vsync,
+            3 => {
+                v.framerate_cap = if forward {
+                    v.framerate_cap.next()
+                } else {
+                    v.framerate_cap.prev()
+                };
+            }
+            4 => v.fog_quality = v.fog_quality.toggle(),
+            5 => {
+                let step = if forward { 5 } else { -5 };
+                v.grain_intensity = (v.grain_intensity as i32 + step).clamp(0, 100) as u32;
+            }
+            6 => v.volumetric_light = !v.volumetric_light,
+            7 => v.lens_flare = !v.lens_flare,
+            8 => v.depth_of_field = !v.depth_of_field,
+            9 => self.cycle_texture_quality_gated(forward),
+            10 => return Some(OptionsSoundCue::LaunchFmvViewer),
+            11 => {
+                self.open_sub_screen(OptionsSubScreen::BrightnessCalibration);
+                return Some(OptionsSoundCue::CursorMove);
+            }
+            12 => v.aces_tonemapping = !v.aces_tonemapping,
+            13 => v.enable_water_reflections = !v.enable_water_reflections,
+            14 => v.enable_oar_ripples = !v.enable_oar_ripples,
+            16 => v.enable_enhanced_title_screen = !v.enable_enhanced_title_screen,
+            18 => self.cycle_cutaway_quality_gated(forward),
+            19 => {
+                v.cutaway_aspect_mode = v.cutaway_aspect_mode.toggle();
+            }
+            20 => self.cycle_fmv_source_gated(forward),
+            21 => self.cycle_water_quality_gated(forward),
+            22 => v.enable_enhanced_rain = !v.enable_enhanced_rain,
+            23 => v.enable_forward_fog_parallax = !v.enable_forward_fog_parallax,
+            24 => v.contact_gtao = !v.contact_gtao,
+            25 => {
+                v.anti_aliasing = if forward {
+                    v.anti_aliasing.next()
+                } else {
+                    v.anti_aliasing.prev()
+                };
+            }
+            26 => self.cycle_film_grain_style_gated(forward),
+            27 => v.hdr_output = !v.hdr_output,
+            28 => {
+                use sh2_core::config::video::{
+                    HDR_PEAK_NITS_MAX, HDR_PEAK_NITS_MIN, HDR_PEAK_NITS_STEP,
+                };
+                v.hdr_peak_nits = if forward {
+                    (v.hdr_peak_nits + HDR_PEAK_NITS_STEP).min(HDR_PEAK_NITS_MAX)
+                } else {
+                    v.hdr_peak_nits
+                        .saturating_sub(HDR_PEAK_NITS_STEP)
+                        .max(HDR_PEAK_NITS_MIN)
+                };
+            }
+            29 => {
+                use sh2_core::config::video::{
+                    HDR_PAPER_WHITE_MAX, HDR_PAPER_WHITE_MIN, HDR_PAPER_WHITE_STEP,
+                };
+                v.hdr_paper_white_nits = if forward {
+                    (v.hdr_paper_white_nits + HDR_PAPER_WHITE_STEP).min(HDR_PAPER_WHITE_MAX)
+                } else {
+                    v.hdr_paper_white_nits
+                        .saturating_sub(HDR_PAPER_WHITE_STEP)
+                        .max(HDR_PAPER_WHITE_MIN)
+                };
+            }
+            30 => v.oled_care_mode = !v.oled_care_mode,
+            31 => v.oled_pillarbar_guard = !v.oled_pillarbar_guard,
+            32 => {
+                self.hdr_wizard_row = 0;
+                self.sub_screen = OptionsSubScreen::HdrCalibrationWizard;
+                return Some(OptionsSoundCue::CursorMove);
+            }
+            33 => v.clustered_lighting = !v.clustered_lighting,
+            34 => v.font_renderer = v.font_renderer.toggle(),
+            _ => return Some(OptionsSoundCue::None),
+        }
+        None
+    }
+
+    pub(super) fn adjust_enhanced_value(&mut self, forward: bool) -> Option<OptionsSoundCue> {
+        match self.selected_index {
+            0 => {
+                self.cycle_enhanced_preset_gated(forward);
+            }
+            1 => self.cycle_texture_quality_gated(forward),
+            2 => {
+                self.draft_config.video.fog_quality = self.draft_config.video.fog_quality.toggle();
+            }
+            3 => {
+                self.draft_config.video.volumetric_light =
+                    !self.draft_config.video.volumetric_light;
+            }
+            4 => self.cycle_shadow_quality_gated(forward),
+            5 => self.cycle_lighting_profile_gated(forward),
+            6 => {
+                self.draft_config.audio.spatial_audio_mode =
+                    self.draft_config.audio.spatial_audio_mode.toggle();
+            }
+            7 => {
+                self.draft_config.audio.enable_acoustic_occlusion =
+                    !self.draft_config.audio.enable_acoustic_occlusion;
+            }
+            8 => {
+                self.draft_config.audio.enable_restored_cut_audio =
+                    !self.draft_config.audio.enable_restored_cut_audio;
+            }
+            9 => {
+                let c = &mut self.draft_config.controls;
+                c.default_camera_mode = if forward {
+                    c.default_camera_mode.next()
+                } else {
+                    c.default_camera_mode.prev()
+                };
+            }
+            10 => {
+                self.draft_config.game.enable_secondary_physics =
+                    !self.draft_config.game.enable_secondary_physics;
+            }
+            11 => {
+                self.draft_config.video.aces_tonemapping =
+                    !self.draft_config.video.aces_tonemapping;
+            }
+            12 => {
+                self.draft_config.audio.enable_dynamic_room_acoustics =
+                    !self.draft_config.audio.enable_dynamic_room_acoustics;
+            }
+            13 => {
+                self.draft_config.game.enable_unlimited_save_slots =
+                    !self.draft_config.game.enable_unlimited_save_slots;
+            }
+            14 => {
+                self.draft_config.game.enable_quicksave_autosave =
+                    !self.draft_config.game.enable_quicksave_autosave;
+            }
+            15 => {
+                self.draft_config.game.enable_save_thumbnails =
+                    !self.draft_config.game.enable_save_thumbnails;
+            }
+            16 => {
+                self.draft_config.game.enable_free_item_orbit =
+                    !self.draft_config.game.enable_free_item_orbit;
+            }
+            17 => {
+                self.draft_config.game.enable_cutscene_unequip =
+                    !self.draft_config.game.enable_cutscene_unequip;
+            }
+            18 => {
+                self.draft_config.game.enable_foot_ik = !self.draft_config.game.enable_foot_ik;
+            }
+            19 => {
+                self.draft_config.game.enable_persistent_blood_decals =
+                    !self.draft_config.game.enable_persistent_blood_decals;
+            }
+            20 => {
+                self.draft_config.video.font_renderer =
+                    self.draft_config.video.font_renderer.toggle();
+            }
+            21 if self.audio_pack_status.both_detected() => self.cycle_audio_pack_gated(forward),
+            idx if idx == self.enhanced_credits_row_index() => {
+                self.open_credits_attribution();
+                return Some(OptionsSoundCue::CursorMove);
+            }
+            idx if Some(idx) == self.enhanced_sh2ee_action_row_index() => {
+                return Some(self.import_sh2ee_d3d8_ini());
+            }
+            _ => return Some(OptionsSoundCue::None),
+        }
+        None
+    }
+}

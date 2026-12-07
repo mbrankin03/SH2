@@ -86,6 +86,7 @@ fn test_sh2_256_sh2ee_detection_and_credits_bik_fallback() {
     let status = vanilla_only.detect_sh2ee_install();
     assert!(!status.is_installed());
     assert!(!status.has_credits_bik);
+    assert!(!status.has_footmark_hd);
     assert!(!status.has_d3d8_ini());
 
     let (path, src) = vanilla_only
@@ -113,7 +114,13 @@ fn test_sh2_256_sh2ee_detection_and_credits_bik_fallback() {
     assert!(status.is_installed());
     assert!(status.has_credits_bik);
     assert!(status.has_movie_pack);
+    assert!(!status.has_footmark_hd);
     assert!(status.has_d3d8_ini());
+
+    let sh2e_effect = base.join("sh2e/effect");
+    std::fs::create_dir_all(&sh2e_effect).unwrap();
+    std::fs::write(sh2e_effect.join("footmark.tbn2"), b"SH2EE_FOOTMARK").unwrap();
+    assert!(with_sh2e.detect_sh2ee_install().has_footmark_hd);
 
     let (sh2ee_path, sh2ee_src) = with_sh2e
         .resolve_credits_bik(true)

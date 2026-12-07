@@ -18,27 +18,8 @@ impl CampaignRoomController {
     pub(super) fn apply_effects(state: &mut AppState, effects: CampaignEffects) -> bool {
         let mut performed_sync_load = false;
         if let Some(ref label) = effects.show_loading_screen {
-            let min_dur = state
-                .menu_ctrl
-                .options_menu
-                .original_config
-                .debug
-                .min_loading_screen_seconds as f32;
-            let require_press = state
-                .menu_ctrl
-                .options_menu
-                .original_config
-                .debug
-                .require_press_to_continue;
-            if !state
-                .menu_ctrl
-                .options_menu
-                .original_config
-                .debug
-                .instant_room_transitions
-            {
-                state.loading_screen = Some(LoadingScreen::new(label, min_dur, require_press));
-            }
+            state.loading_screen =
+                LoadingScreen::from_config(label, &state.menu_ctrl.options_menu.original_config);
         }
 
         let prefer_sh2ee = state

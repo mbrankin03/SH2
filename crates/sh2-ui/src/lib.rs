@@ -51,7 +51,8 @@ pub use inventory::{
     ItemCommand, RedCrossIconState, RED_CROSS_ICON_PATH,
 };
 pub use loading::{
-    FootstepPrint, FootstepSprite, LoadingPathPattern, LoadingScreen, LoadingScreenMode,
+    resolve_loading_screen_presentation, FootstepPrint, FootstepSprite, FootstepSpriteTier,
+    LoadingPathPattern, LoadingScreen, LoadingScreenMode,
 };
 pub use map::{
     active_markers_for_map, chizu_can_read_map, chizu_connect_check, chizu_connect_neighbor,

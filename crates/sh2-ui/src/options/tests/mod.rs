@@ -1,3 +1,5 @@
+mod loading_screen;
+
 use super::*;
 use crate::atlas_font::AtlasFont;
 use crate::font::TextRasterizer;

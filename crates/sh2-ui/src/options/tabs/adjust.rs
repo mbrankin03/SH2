@@ -1,5 +1,7 @@
 use super::super::{OptionsMenu, OptionsSoundCue, OptionsSubScreen, OptionsTab};
-use sh2_core::config::{ps2_level_to_volume_gain, volume_gain_to_ps2_level, PS2_VOLUME_MAX_LEVEL};
+use sh2_core::config::{
+    ps2_level_to_volume_gain, volume_gain_to_ps2_level, LoadingScreenStyle, PS2_VOLUME_MAX_LEVEL,
+};
 
 impl OptionsMenu {
     /// Adjust value of currently selected setting left (-1) or right (+1).
@@ -33,10 +35,7 @@ impl OptionsMenu {
             return cue;
         }
 
-        if !self.sh2ee_installed {
-            self.draft_config.enforce_sh2ee_install_gate(false);
-        }
-
+        self.enforce_draft_sh2ee_gates();
         self.is_dirty = self.draft_config != self.original_config;
         OptionsSoundCue::ValueChange
     }
@@ -97,196 +96,6 @@ impl OptionsMenu {
                 self.draft_config.audio.sfx_volume = ps2_level_to_volume_gain(next);
             }
             _ => {}
-        }
-        None
-    }
-
-    fn adjust_video_value(&mut self, forward: bool) -> Option<OptionsSoundCue> {
-        let v = &mut self.draft_config.video;
-        match self.selected_index {
-            0 => {
-                v.resolution = if forward {
-                    v.resolution.next()
-                } else {
-                    v.resolution.prev()
-                };
-            }
-            1 => {
-                v.display_mode = if forward {
-                    v.display_mode.next()
-                } else {
-                    v.display_mode.prev()
-                };
-            }
-            2 => v.vsync = !v.vsync,
-            3 => {
-                v.framerate_cap = if forward {
-                    v.framerate_cap.next()
-                } else {
-                    v.framerate_cap.prev()
-                };
-            }
-            4 => v.fog_quality = v.fog_quality.toggle(),
-            5 => {
-                let step = if forward { 5 } else { -5 };
-                v.grain_intensity = (v.grain_intensity as i32 + step).clamp(0, 100) as u32;
-            }
-            6 => v.volumetric_light = !v.volumetric_light,
-            7 => v.lens_flare = !v.lens_flare,
-            8 => v.depth_of_field = !v.depth_of_field,
-            9 => self.cycle_texture_quality_gated(forward),
-            10 => return Some(OptionsSoundCue::LaunchFmvViewer),
-            11 => {
-                self.open_sub_screen(OptionsSubScreen::BrightnessCalibration);
-                return Some(OptionsSoundCue::CursorMove);
-            }
-            12 => v.aces_tonemapping = !v.aces_tonemapping,
-            13 => v.enable_water_reflections = !v.enable_water_reflections,
-            14 => v.enable_oar_ripples = !v.enable_oar_ripples,
-            16 => v.enable_enhanced_title_screen = !v.enable_enhanced_title_screen,
-            18 => self.cycle_cutaway_quality_gated(forward),
-            19 => {
-                v.cutaway_aspect_mode = v.cutaway_aspect_mode.toggle();
-            }
-            20 => self.cycle_fmv_source_gated(forward),
-            21 => self.cycle_water_quality_gated(forward),
-            22 => v.enable_enhanced_rain = !v.enable_enhanced_rain,
-            23 => v.enable_forward_fog_parallax = !v.enable_forward_fog_parallax,
-            24 => v.contact_gtao = !v.contact_gtao,
-            25 => {
-                v.anti_aliasing = if forward {
-                    v.anti_aliasing.next()
-                } else {
-                    v.anti_aliasing.prev()
-                };
-            }
-            26 => self.cycle_film_grain_style_gated(forward),
-            27 => v.hdr_output = !v.hdr_output,
-            28 => {
-                use sh2_core::config::video::{
-                    HDR_PEAK_NITS_MAX, HDR_PEAK_NITS_MIN, HDR_PEAK_NITS_STEP,
-                };
-                v.hdr_peak_nits = if forward {
-                    (v.hdr_peak_nits + HDR_PEAK_NITS_STEP).min(HDR_PEAK_NITS_MAX)
-                } else {
-                    v.hdr_peak_nits
-                        .saturating_sub(HDR_PEAK_NITS_STEP)
-                        .max(HDR_PEAK_NITS_MIN)
-                };
-            }
-            29 => {
-                use sh2_core::config::video::{
-                    HDR_PAPER_WHITE_MAX, HDR_PAPER_WHITE_MIN, HDR_PAPER_WHITE_STEP,
-                };
-                v.hdr_paper_white_nits = if forward {
-                    (v.hdr_paper_white_nits + HDR_PAPER_WHITE_STEP).min(HDR_PAPER_WHITE_MAX)
-                } else {
-                    v.hdr_paper_white_nits
-                        .saturating_sub(HDR_PAPER_WHITE_STEP)
-                        .max(HDR_PAPER_WHITE_MIN)
-                };
-            }
-            30 => v.oled_care_mode = !v.oled_care_mode,
-            31 => v.oled_pillarbar_guard = !v.oled_pillarbar_guard,
-            32 => {
-                self.hdr_wizard_row = 0;
-                self.sub_screen = OptionsSubScreen::HdrCalibrationWizard;
-                return Some(OptionsSoundCue::CursorMove);
-            }
-            33 => v.clustered_lighting = !v.clustered_lighting,
-            34 => v.font_renderer = v.font_renderer.toggle(),
-            _ => return Some(OptionsSoundCue::None),
-        }
-        None
-    }
-
-    fn adjust_enhanced_value(&mut self, forward: bool) -> Option<OptionsSoundCue> {
-        match self.selected_index {
-            0 => {
-                self.cycle_enhanced_preset_gated(forward);
-            }
-            1 => self.cycle_texture_quality_gated(forward),
-            2 => {
-                self.draft_config.video.fog_quality = self.draft_config.video.fog_quality.toggle();
-            }
-            3 => {
-                self.draft_config.video.volumetric_light =
-                    !self.draft_config.video.volumetric_light;
-            }
-            4 => self.cycle_shadow_quality_gated(forward),
-            5 => self.cycle_lighting_profile_gated(forward),
-            6 => {
-                self.draft_config.audio.spatial_audio_mode =
-                    self.draft_config.audio.spatial_audio_mode.toggle();
-            }
-            7 => {
-                self.draft_config.audio.enable_acoustic_occlusion =
-                    !self.draft_config.audio.enable_acoustic_occlusion;
-            }
-            8 => {
-                self.draft_config.audio.enable_restored_cut_audio =
-                    !self.draft_config.audio.enable_restored_cut_audio;
-            }
-            9 => {
-                let c = &mut self.draft_config.controls;
-                c.default_camera_mode = if forward {
-                    c.default_camera_mode.next()
-                } else {
-                    c.default_camera_mode.prev()
-                };
-            }
-            10 => {
-                self.draft_config.game.enable_secondary_physics =
-                    !self.draft_config.game.enable_secondary_physics;
-            }
-            11 => {
-                self.draft_config.video.aces_tonemapping =
-                    !self.draft_config.video.aces_tonemapping;
-            }
-            12 => {
-                self.draft_config.audio.enable_dynamic_room_acoustics =
-                    !self.draft_config.audio.enable_dynamic_room_acoustics;
-            }
-            13 => {
-                self.draft_config.game.enable_unlimited_save_slots =
-                    !self.draft_config.game.enable_unlimited_save_slots;
-            }
-            14 => {
-                self.draft_config.game.enable_quicksave_autosave =
-                    !self.draft_config.game.enable_quicksave_autosave;
-            }
-            15 => {
-                self.draft_config.game.enable_save_thumbnails =
-                    !self.draft_config.game.enable_save_thumbnails;
-            }
-            16 => {
-                self.draft_config.game.enable_free_item_orbit =
-                    !self.draft_config.game.enable_free_item_orbit;
-            }
-            17 => {
-                self.draft_config.game.enable_cutscene_unequip =
-                    !self.draft_config.game.enable_cutscene_unequip;
-            }
-            18 => {
-                self.draft_config.game.enable_foot_ik = !self.draft_config.game.enable_foot_ik;
-            }
-            19 => {
-                self.draft_config.game.enable_persistent_blood_decals =
-                    !self.draft_config.game.enable_persistent_blood_decals;
-            }
-            20 => {
-                self.draft_config.video.font_renderer =
-                    self.draft_config.video.font_renderer.toggle();
-            }
-            21 if self.audio_pack_status.both_detected() => self.cycle_audio_pack_gated(forward),
-            idx if idx == self.enhanced_credits_row_index() => {
-                self.open_credits_attribution();
-                return Some(OptionsSoundCue::CursorMove);
-            }
-            idx if Some(idx) == self.enhanced_sh2ee_action_row_index() => {
-                return Some(self.import_sh2ee_d3d8_ini());
-            }
-            _ => return Some(OptionsSoundCue::None),
         }
         None
     }
@@ -431,9 +240,9 @@ impl OptionsMenu {
     }
 
     fn adjust_game_value(&mut self, forward: bool) -> Option<OptionsSoundCue> {
-        let g = &mut self.draft_config.game;
         match self.selected_index {
             0 => {
+                let g = &mut self.draft_config.game;
                 g.action_difficulty = if forward {
                     g.action_difficulty.next()
                 } else {
@@ -441,14 +250,16 @@ impl OptionsMenu {
                 };
             }
             1 => {
+                let g = &mut self.draft_config.game;
                 g.riddle_difficulty = if forward {
                     g.riddle_difficulty.next()
                 } else {
                     g.riddle_difficulty.prev()
                 };
             }
-            2 => g.subtitles = !g.subtitles,
+            2 => self.draft_config.game.subtitles = !self.draft_config.game.subtitles,
             3 => {
+                let g = &mut self.draft_config.game;
                 g.language = if forward {
                     g.language.next()
                 } else {
@@ -456,53 +267,89 @@ impl OptionsMenu {
                 };
             }
             4 => {
+                let g = &mut self.draft_config.game;
                 g.bullet_multiplier = if forward {
                     g.bullet_multiplier.next()
                 } else {
                     g.bullet_multiplier.prev()
                 };
             }
-            5 => g.save_anywhere = !g.save_anywhere,
-            6 => g.enable_delayed_fade_in = !g.enable_delayed_fade_in,
+            5 => self.draft_config.game.save_anywhere = !self.draft_config.game.save_anywhere,
+            6 => {
+                self.draft_config.game.enable_delayed_fade_in =
+                    !self.draft_config.game.enable_delayed_fade_in;
+            }
             7 => return Some(OptionsSoundCue::LaunchTestRooms),
-            8 => g.auto_load = !g.auto_load,
+            8 => self.draft_config.game.auto_load = !self.draft_config.game.auto_load,
             9 => {
+                let g = &mut self.draft_config.game;
                 g.blood_color = if forward {
                     g.blood_color.next()
                 } else {
                     g.blood_color.prev()
                 };
             }
-            10 => g.view_control = g.view_control.toggle(),
-            11 => g.retreat_turn = g.retreat_turn.toggle(),
+            10 => {
+                self.draft_config.game.view_control = self.draft_config.game.view_control.toggle();
+            }
+            11 => {
+                self.draft_config.game.retreat_turn = self.draft_config.game.retreat_turn.toggle();
+            }
             12 => {
+                let g = &mut self.draft_config.game;
                 g.walk_run_control = if forward {
                     g.walk_run_control.next()
                 } else {
                     g.walk_run_control.prev()
                 };
             }
-            13 => g.show_low_health_cross = !g.show_low_health_cross,
+            13 => {
+                self.draft_config.game.show_low_health_cross =
+                    !self.draft_config.game.show_low_health_cross;
+            }
+            14 => self.cycle_loading_screen_style_gated(forward),
             _ => return Some(OptionsSoundCue::None),
         }
         None
     }
 
     fn adjust_debug_value(&mut self, forward: bool) -> Option<OptionsSoundCue> {
-        let d = &mut self.draft_config.debug;
         match self.selected_index {
-            0 => d.instant_room_transitions = !d.instant_room_transitions,
+            0 => {
+                let next_instant = self.draft_config.effective_loading_screen_style()
+                    != LoadingScreenStyle::Instant;
+                self.draft_config.debug.instant_room_transitions = next_instant;
+                if !next_instant
+                    && self.draft_config.game.loading_screen_style == LoadingScreenStyle::Instant
+                {
+                    self.draft_config.game.loading_screen_style =
+                        LoadingScreenStyle::RetailFootstepsOriginal;
+                }
+            }
             1 => {
+                let d = &mut self.draft_config.debug;
                 let cur = d.min_loading_screen_seconds as i32;
                 let step = if forward { 1 } else { -1 };
                 d.min_loading_screen_seconds = (cur + step).clamp(0, 10) as u32;
             }
-            2 => d.require_press_to_continue = !d.require_press_to_continue,
+            2 => {
+                self.draft_config.debug.require_press_to_continue =
+                    !self.draft_config.debug.require_press_to_continue;
+            }
             3 => return Some(OptionsSoundCue::LaunchLoadingTest),
             4 => return Some(OptionsSoundCue::LaunchTestRooms),
-            5 => d.show_collision_wireframe = !d.show_collision_wireframe,
-            6 => d.show_playtest_overlay = !d.show_playtest_overlay,
-            7 => d.enable_dev_console = !d.enable_dev_console,
+            5 => {
+                self.draft_config.debug.show_collision_wireframe =
+                    !self.draft_config.debug.show_collision_wireframe;
+            }
+            6 => {
+                self.draft_config.debug.show_playtest_overlay =
+                    !self.draft_config.debug.show_playtest_overlay;
+            }
+            7 => {
+                self.draft_config.debug.enable_dev_console =
+                    !self.draft_config.debug.enable_dev_console;
+            }
             _ => return Some(OptionsSoundCue::None),
         }
         None

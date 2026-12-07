@@ -4,7 +4,8 @@
 use sh2_assets::{Sh2eeD3d8IniPrefs, Sh2eeInstallStatus};
 use sh2_core::config::{
     AudioPackPreference, CombatInputMode, CutawayQuality, EnhancedPreset, FilmGrainStyle,
-    FmvCutsceneSource, LightingProfile, ShadowQualityMode, WaterQualityMode, WorldTextureQuality,
+    FmvCutsceneSource, LightingProfile, LoadingScreenStyle, ShadowQualityMode, WaterQualityMode,
+    WorldTextureQuality,
 };
 
 use super::{OptionsMenu, OptionsSoundCue, OptionsSubScreen};
@@ -46,6 +47,7 @@ impl OptionsMenu {
     ) {
         self.sh2ee_installed = status.is_installed();
         self.sh2ee_credits_bik_present = status.is_installed() && status.has_credits_bik;
+        self.sh2ee_footmark_present = status.is_installed() && status.has_footmark_hd;
         self.sh2ee_d3d8_ini_prefs = if self.sh2ee_installed {
             d3d8_prefs
         } else {
@@ -53,8 +55,42 @@ impl OptionsMenu {
         };
         if !self.sh2ee_installed {
             self.original_config.enforce_sh2ee_install_gate(false);
+        }
+        if !self.sh2ee_footmark_present
+            && self.original_config.game.loading_screen_style
+                == LoadingScreenStyle::RetailFootstepsSh2eeHd
+        {
+            self.original_config.game.loading_screen_style =
+                LoadingScreenStyle::RetailFootstepsOriginal;
+        }
+        self.enforce_draft_sh2ee_gates();
+        self.is_dirty = self.draft_config != self.original_config;
+    }
+
+    /// Preserves SH2:EE installation/asset flags and optional `d3d8.ini` preferences from an
+    /// existing [`OptionsMenu`] when rebuilding a menu (`reopen_options_menu` / baseline checks),
+    /// and re-applies draft gates so partial or Vanilla installs never unlock `SH2:EE` rows
+    /// (`SH2-256`, `SH2-76`).
+    pub fn inherit_sh2ee_state_from(&mut self, source: &Self) {
+        self.sh2ee_installed = source.sh2ee_installed;
+        self.sh2ee_credits_bik_present = source.sh2ee_credits_bik_present;
+        self.sh2ee_footmark_present = source.sh2ee_footmark_present;
+        self.sh2ee_d3d8_ini_prefs = source.sh2ee_d3d8_ini_prefs.clone();
+        self.enforce_draft_sh2ee_gates();
+    }
+
+    /// Clamps SH2:EE-only fields inside `draft_config` whenever `sh2e/` or
+    /// `sh2e/effect/footmark.tbn2` is absent on disk (`SH2-256`, `SH2-76`).
+    pub(crate) fn enforce_draft_sh2ee_gates(&mut self) {
+        if !self.sh2ee_installed {
             self.draft_config.enforce_sh2ee_install_gate(false);
-            self.is_dirty = self.draft_config != self.original_config;
+        }
+        if !(self.sh2ee_installed && self.sh2ee_footmark_present)
+            && self.draft_config.game.loading_screen_style
+                == LoadingScreenStyle::RetailFootstepsSh2eeHd
+        {
+            self.draft_config.game.loading_screen_style =
+                LoadingScreenStyle::RetailFootstepsOriginal;
         }
     }
 
@@ -227,6 +263,23 @@ impl OptionsMenu {
         );
     }
 
+    /// Cycles [`LoadingScreenStyle`] skipping [`LoadingScreenStyle::RetailFootstepsSh2eeHd`]
+    /// when `sh2e/effect/footmark.tbn2` is absent on disk (`SH2-76`).
+    pub(crate) fn cycle_loading_screen_style_gated(&mut self, forward: bool) {
+        let footmark_available = self.sh2ee_installed && self.sh2ee_footmark_present;
+        let current = self.draft_config.effective_loading_screen_style();
+        let next = step_enum_skipping_sh2ee(
+            current,
+            forward,
+            footmark_available,
+            LoadingScreenStyle::next,
+            LoadingScreenStyle::prev,
+            LoadingScreenStyle::requires_sh2ee_footmark,
+        );
+        self.draft_config.game.loading_screen_style = next;
+        self.draft_config.debug.instant_room_transitions = next == LoadingScreenStyle::Instant;
+    }
+
     /// Opens the in-game Credits & Attribution subscreen (`OptionsSubScreen::CreditsAttribution`).
     pub fn open_credits_attribution(&mut self) {
         self.sub_screen = OptionsSubScreen::CreditsAttribution;
@@ -242,6 +295,7 @@ impl OptionsMenu {
             return OptionsSoundCue::None;
         };
         if self.draft_config.apply_sh2ee_d3d8_ini(prefs, true) {
+            self.enforce_draft_sh2ee_gates();
             self.is_dirty = self.draft_config != self.original_config;
             OptionsSoundCue::ConfirmSave
         } else {
@@ -318,6 +372,7 @@ mod tests {
             has_pic_pack: true,
             has_sound_pack: true,
             has_model_pack: true,
+            has_footmark_hd: true,
         };
         let prefs = Sh2eeD3d8IniPrefs::parse_str(
             "EnableTexAddrHack = 1\nEnableSoftShadows = 1\nSpecularFix = 1\nCatacombsMeatRoomFix = 1\n",

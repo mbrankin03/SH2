@@ -192,6 +192,38 @@ pub(super) fn render_hud(
             crate::ingame_menus::render_overlay(state, encoder, surface_view);
             return;
         }
+        CampaignPhase::RoomLoading { .. } | CampaignPhase::DoorTransition { .. } => {
+            if let Some(mut ls) = state.loading_screen.take() {
+                drop(encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("Campaign Loading Screen Clear Pass"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: surface_view,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                }));
+                ls.apply_config_style(&state.menu_ctrl.options_menu.original_config);
+                let tint = [1.0f32, 1.0, 1.0, ls.fade_alpha];
+                state.render_ctx.queue.write_buffer(
+                    &state.menu_uniform_buffer,
+                    0,
+                    bytemuck::cast_slice(&tint),
+                );
+                state.inventory_rasterizer.clear();
+                state.inventory_overlay_fingerprint = None;
+                ls.render(font, &mut state.inventory_rasterizer);
+                let vp = state.ps2_ui_viewport();
+                state.present_inventory_overlay_in_viewport(encoder, surface_view, vp, true);
+                state.loading_screen = Some(ls);
+                return;
+            }
+        }
         _ => {}
     }
 

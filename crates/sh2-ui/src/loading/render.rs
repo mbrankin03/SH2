@@ -116,7 +116,13 @@ impl LoadingScreen {
     }
 }
 
-/// Blits a footstep silhouette using exact `sh2pc.exe` UV crop `[3/64..61/64]` (`0x00890af0` / `0x00890b10`).
+/// Blits a footstep silhouette using exact `sh2pc.exe` UV crop `[3/64..61/64]` (`0x00890af0` / `0x00890b10`)
+/// and bilinear filtering (`D3DTEXF_LINEAR = 2`).
+///
+/// Binary verification (`docs/decomp/sh2pc/`): `FUN_004c87e0` (`0x004c87e0`) sets `D3DTA_TEXTURE`,
+/// `D3DBLEND_SRCALPHA` (`5`), and `D3DBLEND_INVSRCALPHA` (`6`) without overriding `D3DTSS_MAGFILTER`
+/// (`0x10`) / `D3DTSS_MINFILTER` (`0x11`) to `D3DTEXF_POINT` (`1`), inheriting `D3DTEXF_LINEAR` (`2`)
+/// set by `FUN_00481390` (`0x00481390`).
 fn draw_footstep_silhouette(
     rast: &mut TextRasterizer,
     sprite: &FootstepSprite,

@@ -1,3 +1,5 @@
+mod loading_style;
+
 use super::*;
 use sh2_ui::menu::{MenuNavAction, MenuSoundCue};
 use sh2_ui::pause::{PauseAction, PauseSubPhase};

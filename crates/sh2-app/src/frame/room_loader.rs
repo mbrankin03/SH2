@@ -233,7 +233,9 @@ pub(super) fn load_test_room_into_state(state: &mut AppState, new_room: TestRoom
         }
         if new_room == TestRoomKind::LoadingScreenTest {
             state.loading_screen_test =
-                rooms::loading_screen_room::LoadingScreenTestState::default();
+                rooms::loading_screen_room::LoadingScreenTestState::from_config(
+                    &state.menu_ctrl.options_menu.original_config,
+                );
         }
     }
     #[cfg(feature = "dev-tools")]

@@ -5,6 +5,8 @@ pub mod controls;
 pub mod game;
 pub mod mods;
 mod sh2ee_gating;
+#[cfg(test)]
+mod tests;
 pub mod video;
 
 use serde::{Deserialize, Serialize};
@@ -23,8 +25,9 @@ pub use controls::{
 };
 pub use game::{
     ActionDifficulty, BloodColor, BulletMultiplier, DebugOptions, EnhancedPreset, GameLanguage,
-    GameOptions, RetreatTurnMode, RiddleDifficulty, ViewControlMode, WalkRunControlMode,
-    PS2_BRIGHTNESS_MULTIPLIERS, PS2_DEFAULT_BRIGHTNESS_LEVEL, PS2_MAX_BRIGHTNESS_LEVEL,
+    GameOptions, LoadingScreenStyle, RetreatTurnMode, RiddleDifficulty, ViewControlMode,
+    WalkRunControlMode, PS2_BRIGHTNESS_MULTIPLIERS, PS2_DEFAULT_BRIGHTNESS_LEVEL,
+    PS2_MAX_BRIGHTNESS_LEVEL,
 };
 pub use mods::{ModEntryConfig, ModsConfig};
 pub use video::{
@@ -47,6 +50,17 @@ pub struct AppConfig {
 }
 
 impl AppConfig {
+    /// Resolves the effective [`LoadingScreenStyle`] unifying `game.loading_screen_style`
+    /// with legacy `debug.instant_room_transitions` (`SH2-76`).
+    #[must_use]
+    pub const fn effective_loading_screen_style(&self) -> LoadingScreenStyle {
+        if self.debug.instant_room_transitions {
+            LoadingScreenStyle::Instant
+        } else {
+            self.game.loading_screen_style
+        }
+    }
+
     /// Applies one of the 3 full version presets (`Ps2Authentic`, `Sh2ee`, `NativeEnhanced`) across
     /// all enhanced video, audio, and camera toggles in a single atomic operation.
     pub fn apply_enhanced_preset(&mut self, preset: EnhancedPreset) {
@@ -100,6 +114,8 @@ impl AppConfig {
                 self.game.enable_foot_ik = false;
                 self.game.enable_persistent_blood_decals = false;
                 self.game.show_low_health_cross = false;
+                self.game.loading_screen_style = LoadingScreenStyle::RetailFootstepsOriginal;
+                self.debug.instant_room_transitions = false;
                 self.debug.enable_dev_console = false;
             }
             EnhancedPreset::Sh2ee => {
@@ -148,6 +164,8 @@ impl AppConfig {
                 self.game.enable_foot_ik = false;
                 self.game.enable_persistent_blood_decals = false;
                 self.game.show_low_health_cross = true;
+                self.game.loading_screen_style = LoadingScreenStyle::RetailFootstepsSh2eeHd;
+                self.debug.instant_room_transitions = false;
                 self.debug.enable_dev_console = false;
             }
             EnhancedPreset::NativeEnhanced => {
@@ -196,6 +214,8 @@ impl AppConfig {
                 self.game.enable_foot_ik = true;
                 self.game.enable_persistent_blood_decals = true;
                 self.game.show_low_health_cross = true;
+                self.game.loading_screen_style = LoadingScreenStyle::RetailFootstepsSh2eeHd;
+                self.debug.instant_room_transitions = false;
             }
             EnhancedPreset::Custom => {}
         }
@@ -244,7 +264,8 @@ impl AppConfig {
             && !self.game.enable_cutscene_unequip
             && !self.game.enable_foot_ik
             && !self.game.enable_persistent_blood_decals
-            && !self.game.show_low_health_cross;
+            && !self.game.show_low_health_cross
+            && self.effective_loading_screen_style() == LoadingScreenStyle::RetailFootstepsOriginal;
         if is_ps2 {
             return EnhancedPreset::Ps2Authentic;
         }
@@ -289,7 +310,8 @@ impl AppConfig {
             && self.game.enable_cutscene_unequip
             && !self.game.enable_foot_ik
             && !self.game.enable_persistent_blood_decals
-            && self.game.show_low_health_cross;
+            && self.game.show_low_health_cross
+            && self.effective_loading_screen_style() == LoadingScreenStyle::RetailFootstepsSh2eeHd;
         if is_sh2ee {
             return EnhancedPreset::Sh2ee;
         }
@@ -334,7 +356,8 @@ impl AppConfig {
             && self.game.enable_cutscene_unequip
             && self.game.enable_foot_ik
             && self.game.enable_persistent_blood_decals
-            && self.game.show_low_health_cross;
+            && self.game.show_low_health_cross
+            && self.effective_loading_screen_style() == LoadingScreenStyle::RetailFootstepsSh2eeHd;
         if is_native {
             return EnhancedPreset::NativeEnhanced;
         }
@@ -373,220 +396,5 @@ impl AppConfig {
             }
         }
         Self::default()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_config_defaults_and_cycling() {
-        let mut cfg = AppConfig::default();
-        assert_eq!(cfg.video.resolution, InternalResolution::Native);
-        assert_eq!(cfg.video.resolution.next(), InternalResolution::Res1080p);
-        assert_eq!(cfg.video.resolution.prev(), InternalResolution::Res4k);
-
-        assert_eq!(cfg.video.display_mode.next(), WindowDisplayMode::Windowed);
-        assert_eq!(cfg.video.fog_quality, FogQuality::ClassicPs2);
-        assert_eq!(cfg.video.fog_quality.toggle(), FogQuality::ModernVolumetric);
-        assert_eq!(cfg.video.texture_quality, WorldTextureQuality::Sh2eeHd);
-        assert_eq!(
-            cfg.video.texture_quality.next(),
-            WorldTextureQuality::OriginalPs2
-        );
-        assert_eq!(
-            cfg.video.texture_quality.prev(),
-            WorldTextureQuality::Ai4kMaster
-        );
-        assert_eq!(
-            WorldTextureQuality::Ai4kMaster.prev(),
-            WorldTextureQuality::Ai4kNeuralPbr
-        );
-        assert_eq!(
-            WorldTextureQuality::Ai4kNeuralPbr.next(),
-            WorldTextureQuality::Ai4kMaster
-        );
-        assert_eq!(
-            WorldTextureQuality::OriginalPs2.next(),
-            WorldTextureQuality::Ai4kNeuralPbr
-        );
-        assert!(WorldTextureQuality::Ai4kNeuralPbr.uses_4k_albedo());
-        assert!(WorldTextureQuality::Ai4kNeuralPbr.uses_pbr_normals());
-        assert!(WorldTextureQuality::Ai4kNeuralPbr.prefers_neural_pbr());
-        assert!(WorldTextureQuality::Ai4kMaster.uses_4k_albedo());
-        assert!(WorldTextureQuality::Ai4kMaster.uses_pbr_normals());
-        assert!(!WorldTextureQuality::Ai4kMaster.prefers_neural_pbr());
-        assert!(!WorldTextureQuality::Sh2eeHd.uses_pbr_normals());
-        assert!(!WorldTextureQuality::OriginalPs2.uses_pbr_normals());
-        assert!(!cfg.video.aces_tonemapping);
-        assert!(!cfg.video.volumetric_light);
-        assert_eq!(cfg.video.cutaway_quality, CutawayQuality::Sh2eeHd);
-        assert_eq!(
-            cfg.video.shadow_quality,
-            ShadowQualityMode::EnhancedEditionSoft
-        );
-        assert_eq!(cfg.video.lighting_profile, LightingProfile::EnhancedEdition);
-        assert_eq!(
-            cfg.video.outdoor_streaming_mode,
-            OutdoorStreamingMode::ClassicPs2LoadBg2x2
-        );
-        assert_eq!(cfg.video.fmv_source, FmvCutsceneSource::Enhanced1080p60);
-        assert!(!cfg.video.enable_water_reflections);
-        assert!(!cfg.video.enable_oar_ripples);
-        assert!(!cfg.video.enable_fire_heat_haze);
-        assert!(!cfg.video.enable_spark_flash_lights);
-        assert!(!cfg.video.contact_gtao);
-
-        // Verify SH2-102 Contact GTAO & SH2-86 SMAA/Grain preset gating.
-        let mut preset_cfg = AppConfig::default();
-        preset_cfg.apply_enhanced_preset(EnhancedPreset::Ps2Authentic);
-        assert!(!preset_cfg.video.contact_gtao);
-        assert_eq!(preset_cfg.video.anti_aliasing, AntiAliasingMode::Off);
-        assert_eq!(
-            preset_cfg.video.film_grain_style,
-            FilmGrainStyle::Ps2Classic448p
-        );
-        assert_eq!(
-            preset_cfg.detect_enhanced_preset(),
-            EnhancedPreset::Ps2Authentic
-        );
-        preset_cfg.apply_enhanced_preset(EnhancedPreset::Sh2ee);
-        assert!(!preset_cfg.video.contact_gtao);
-        assert_eq!(preset_cfg.video.anti_aliasing, AntiAliasingMode::Off);
-        assert_eq!(
-            preset_cfg.video.film_grain_style,
-            FilmGrainStyle::Sh2EeNative128px
-        );
-        assert_eq!(preset_cfg.detect_enhanced_preset(), EnhancedPreset::Sh2ee);
-        preset_cfg.apply_enhanced_preset(EnhancedPreset::NativeEnhanced);
-        assert!(preset_cfg.video.contact_gtao);
-        assert_eq!(preset_cfg.video.anti_aliasing, AntiAliasingMode::SmaaHigh);
-        assert_eq!(
-            preset_cfg.video.film_grain_style,
-            FilmGrainStyle::Sh2EeVirtualScaled
-        );
-        assert_eq!(
-            preset_cfg.detect_enhanced_preset(),
-            EnhancedPreset::NativeEnhanced
-        );
-
-        assert_eq!(
-            cfg.audio.speaker_config.next(),
-            SpeakerConfiguration::Monaural
-        );
-        assert_eq!(
-            SpeakerConfiguration::Monaural.next(),
-            SpeakerConfiguration::Headphones
-        );
-        assert_eq!(cfg.controls.glyph_style.next(), ButtonGlyphStyle::Xbox);
-        assert_eq!(cfg.game.action_difficulty.next(), ActionDifficulty::Hard);
-        assert_eq!(cfg.game.riddle_difficulty.next(), RiddleDifficulty::Hard);
-        assert_eq!(cfg.game.language.next(), GameLanguage::Japanese);
-        assert_eq!(cfg.game.language.code(), 'e');
-        assert_eq!(cfg.game.bullet_multiplier.next(), BulletMultiplier::Two);
-
-        cfg.video.grain_intensity = 80;
-        cfg.audio.sfx_volume = 0.75;
-        assert_eq!(cfg.video.grain_intensity, 80);
-        assert_eq!(cfg.audio.sfx_volume, 0.75);
-
-        // Verify SH2-56 FrameRateCap cycle: 60 -> 120 -> 144 -> 240 -> Uncapped -> 30 -> 60
-        let cap0 = FrameRateCap::default();
-        assert_eq!(cap0, FrameRateCap::Fps60);
-        assert_eq!(cap0.target_fps(), Some(60));
-        let cap1 = cap0.next();
-        assert_eq!(cap1, FrameRateCap::Fps120);
-        assert_eq!(cap1.target_fps(), Some(120));
-        let cap2 = cap1.next();
-        assert_eq!(cap2, FrameRateCap::Fps144);
-        assert_eq!(cap2.target_fps(), Some(144));
-        let cap3 = cap2.next();
-        assert_eq!(cap3, FrameRateCap::Fps240);
-        assert_eq!(cap3.target_fps(), Some(240));
-        let cap4 = cap3.next();
-        assert_eq!(cap4, FrameRateCap::Uncapped);
-        assert_eq!(cap4.target_fps(), None);
-        let cap5 = cap4.next();
-        assert_eq!(cap5, FrameRateCap::Fps30);
-        assert_eq!(cap5.target_fps(), Some(30));
-        assert_eq!(cap5.next(), FrameRateCap::Fps60);
-
-        // Verify SH2-59 AudioPackPreference cycle: Auto -> Sh2eeLossless -> Ps2Original -> Auto
-        let ap0 = AudioPackPreference::default();
-        assert_eq!(ap0, AudioPackPreference::Auto);
-        let ap1 = ap0.next();
-        assert_eq!(ap1, AudioPackPreference::Sh2eeLossless);
-        let ap2 = ap1.next();
-        assert_eq!(ap2, AudioPackPreference::Ps2Original);
-        assert_eq!(ap2.next(), AudioPackPreference::Auto);
-        assert_eq!(ap0.prev(), AudioPackPreference::Ps2Original);
-
-        // Verify AudioPackDetectionStatus resolution logic
-        let both = AudioPackDetectionStatus {
-            sh2ee_lossless_present: true,
-            ps2_original_present: true,
-            sh2ee_extra_present: true,
-        };
-        assert!(both.both_detected());
-        assert_eq!(
-            both.resolve_source(AudioPackPreference::Auto),
-            AudioPackPreference::Sh2eeLossless
-        );
-        assert_eq!(
-            both.resolve_source(AudioPackPreference::Ps2Original),
-            AudioPackPreference::Ps2Original
-        );
-
-        let only_ps2 = AudioPackDetectionStatus {
-            sh2ee_lossless_present: false,
-            ps2_original_present: true,
-            sh2ee_extra_present: false,
-        };
-        assert!(!only_ps2.both_detected());
-        assert_eq!(
-            only_ps2.resolve_source(AudioPackPreference::Auto),
-            AudioPackPreference::Ps2Original
-        );
-        assert_eq!(
-            only_ps2.resolve_source(AudioPackPreference::Sh2eeLossless),
-            AudioPackPreference::Ps2Original
-        );
-
-        let only_ee = AudioPackDetectionStatus {
-            sh2ee_lossless_present: true,
-            ps2_original_present: false,
-            sh2ee_extra_present: true,
-        };
-        assert!(!only_ee.both_detected());
-        assert_eq!(
-            only_ee.resolve_source(AudioPackPreference::Auto),
-            AudioPackPreference::Sh2eeLossless
-        );
-        assert_eq!(
-            only_ee.resolve_source(AudioPackPreference::Ps2Original),
-            AudioPackPreference::Sh2eeLossless
-        );
-    }
-
-    #[test]
-    fn test_config_serialization_roundtrip() {
-        let mut original = AppConfig::default();
-        original.video.resolution = InternalResolution::Res1440p;
-        original.video.grain_intensity = 45;
-        original.audio.master_volume = 0.8;
-        original.controls.tank_controls = false;
-        original.controls.default_camera_mode = GameplayCameraMode::OverTheShoulder;
-        original.controls.camera_cycle_preset = CameraCyclePreset::ClassicAndOts;
-        original.controls.ots_shoulder = OtsShoulderSide::Left;
-        original.controls.ots_reticle = ReticleMode::AlwaysSubtle;
-        original.controls.first_person_fov_deg = 85;
-        original.controls.first_person_head_bob = false;
-        original.game.language = GameLanguage::Spanish;
-
-        let json = serde_json::to_string(&original).expect("serialize config");
-        let decoded: AppConfig = serde_json::from_str(&json).expect("deserialize config");
-
-        assert_eq!(original, decoded);
     }
 }

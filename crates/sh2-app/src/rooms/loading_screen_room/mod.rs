@@ -9,6 +9,7 @@
 //! Controls:
 //! - `[Left]` / `[Right]` or `[A]` / `[D]`: Cycle all 8 `LoadingPathPattern` trajectories (`0..=7`)
 //! - `[M]` / `[Tab]`: Toggle Retail PC Footsteps vs PS2 `NowLoadingDraw` text jitter mode
+//! - `[E]`: Cycle footprint sprite tier live (`Original 64x64` / `SH2:EE 256x256` / `4K 1024x1024`)
 //! - `[Up]` / `[Down]` or `[+]` / `[-]`: Adjust footstep cadence (`0.25s..=2.50s`, default `1.00s`)
 //! - `[S]`: Cycle footstep surface material SFX (8 materials)
 //! - `[V]`: Toggle footstep SFX mute
@@ -25,7 +26,8 @@ use sh2_core::SurfaceMaterial;
 use sh2_ui::loading::FOOTSTEP_CADENCE_SECS;
 use sh2_ui::menu::TitlePhase;
 use sh2_ui::{
-    AtlasFont, FootstepSprite, LoadingPathPattern, LoadingScreen, LoadingScreenMode, Sh2TextColor,
+    AtlasFont, FootstepSprite, FootstepSpriteTier, LoadingPathPattern, LoadingScreen,
+    LoadingScreenMode, Sh2TextColor,
 };
 
 /// Ordered 8 floor surface materials for interactive footstep SFX previewing.
@@ -46,6 +48,7 @@ pub(crate) struct LoadingScreenTestState {
     pub loading_screen: LoadingScreen,
     pub pattern_index: usize,
     pub mode: LoadingScreenMode,
+    pub sprite_tier: FootstepSpriteTier,
     pub cadence_secs: f32,
     pub material_index: usize,
     pub sfx_enabled: bool,
@@ -65,6 +68,7 @@ impl Default for LoadingScreenTestState {
             ),
             pattern_index: 0,
             mode: LoadingScreenMode::RetailPcFootsteps,
+            sprite_tier: FootstepSpriteTier::default(),
             cadence_secs: FOOTSTEP_CADENCE_SECS,
             material_index: 0,
             // 1:1 Retail Parity (`SLUS_202.28` `now_loading.c` & `sh2pc.exe` `FUN_00406be0` /
@@ -75,11 +79,56 @@ impl Default for LoadingScreenTestState {
             last_sfx_trigger_count: 0,
         };
         state.loading_screen.step_cadence = state.cadence_secs;
+        state.apply_sprite_tier_flags();
         state
     }
 }
 
 impl LoadingScreenTestState {
+    /// Seeds initial preview mode and footprint sprite tier from [`sh2_core::config::AppConfig`]
+    /// (`SH2-76`) while allowing live `[M]` / `[E]` overrides inside the chamber.
+    #[must_use]
+    pub fn from_config(cfg: &sh2_core::config::AppConfig) -> Self {
+        let mut state = Self::default();
+        let quality_tier = FootstepSpriteTier::from_flags(
+            cfg.video.texture_quality != sh2_core::WorldTextureQuality::OriginalPs2,
+            cfg.video.texture_quality.uses_4k_albedo(),
+        );
+        state.sprite_tier = if let Some((mode, use_hd, use_4k)) =
+            sh2_ui::loading::resolve_loading_screen_presentation(cfg)
+        {
+            state.mode = mode;
+            if mode == LoadingScreenMode::RetailPcFootsteps {
+                FootstepSpriteTier::from_flags(use_hd, use_4k)
+            } else {
+                quality_tier
+            }
+        } else {
+            // In `Instant` mode, entering the Loading Screen Test Chamber still previews
+            // interactive footsteps using the active texture quality tier.
+            quality_tier
+        };
+        state.loading_screen = state.loading_screen.with_mode(state.mode);
+        state.apply_sprite_tier_flags();
+        state
+    }
+
+    fn apply_sprite_tier_flags(&mut self) {
+        let (use_hd, use_4k) = self.sprite_tier.footmark_flags();
+        self.loading_screen.use_hd_footmark = use_hd;
+        self.loading_screen.use_4k_footmark = use_4k;
+    }
+
+    /// Cycles [`FootstepSpriteTier`] (`Original 64x64 <-> SH2:EE 256x256 <-> 4K 1024x1024`)
+    /// live without restarting or clearing active footsteps (`SH2-76`).
+    pub fn cycle_sprite_tier(&mut self, delta: isize) {
+        self.sprite_tier = if delta >= 0 {
+            self.sprite_tier.next()
+        } else {
+            self.sprite_tier.prev()
+        };
+        self.apply_sprite_tier_flags();
+    }
     /// Returns the currently selected [`LoadingPathPattern`].
     #[must_use]
     pub fn current_pattern(&self) -> LoadingPathPattern {
@@ -132,6 +181,7 @@ impl LoadingScreenTestState {
         .with_mode(self.mode);
         ls.step_cadence = self.cadence_secs;
         self.loading_screen = ls;
+        self.apply_sprite_tier_flags();
     }
 
     /// Advances the preview loading screen by `dt_sec`, returning `true` when a footstep SFX
@@ -145,6 +195,83 @@ impl LoadingScreenTestState {
             false
         }
     }
+
+    /// Builds the diagnostic HUD overlay lines for `[H]` display (`SH2-75`, `SH2-76`).
+    #[must_use]
+    pub fn build_hud_lines(&self) -> Vec<(String, Sh2TextColor)> {
+        let ls = &self.loading_screen;
+        let sprite = FootstepSprite::get_for_tier(self.sprite_tier);
+        let sprite_src = if ls.use_4k_footmark && sprite.width >= 1024 {
+            "4K AI Master mods/sh2_4k_textures/effect/footmark.dds"
+        } else if sprite.is_hd_override {
+            "SH2:EE HD sh2e/effect/footmark.tbn2"
+        } else if sprite.from_retail_asset {
+            "retail data/etc/effect/footmark.tbn2"
+        } else {
+            "procedural 64x64 fallback"
+        };
+
+        let mut lines = vec![
+            (
+                "LOADING SCREEN TEST CHAMBER (SH2-75)".to_string(),
+                Sh2TextColor::AmberHeader,
+            ),
+            (format!("Mode [M]: {}", self.mode.label()), Sh2TextColor::Cyan),
+            (
+                format!("Pattern [Left/Right]: {}", self.current_pattern().label()),
+                Sh2TextColor::White,
+            ),
+            (
+                format!(
+                    "Cadence [Up/Down]: {:.2}s (Retail=1.00s) | Decay: 4.00s | Active Prints: {} | Steps: {}",
+                    self.cadence_secs,
+                    ls.footsteps.len(),
+                    ls.step_counter
+                ),
+                Sh2TextColor::White,
+            ),
+            (
+                format!(
+                    "Sprite Tier [E]: {} | Active: {} ({}x{})",
+                    self.sprite_tier.label(),
+                    sprite_src,
+                    sprite.width,
+                    sprite.height
+                ),
+                Sh2TextColor::Cyan,
+            ),
+            (
+                format!(
+                    "Footstep SFX [S/V]: {:?} ({}) | Triggered: {}",
+                    self.current_material(),
+                    if self.sfx_enabled {
+                        "ON (Preview)"
+                    } else {
+                        "OFF (1:1 Silent)"
+                    },
+                    self.last_sfx_trigger_count,
+                ),
+                Sh2TextColor::Green,
+            ),
+        ];
+
+        if self.mode == LoadingScreenMode::Ps2NowLoadingJitter {
+            lines.push((
+                format!(
+                    "PS2 NowLoadingDraw (0x299170): _count_51={} | XY=({}, {}) | Alpha={:.2}",
+                    ls.ps2_frame_counter, ls.ps2_text_x_512, ls.ps2_text_y_480, ls.ps2_text_alpha
+                ),
+                Sh2TextColor::GoldSelected,
+            ));
+        }
+
+        lines.push((
+            "[Left/Right] Pattern  [M] Mode  [E] Sprite  [Up/Down] Cadence  [S] Surface  [V] SFX  [R/Space] Restart  [H] HUD  [Esc] Back"
+                .to_string(),
+            Sh2TextColor::MutedFooter,
+        ));
+        lines
+    }
 }
 
 pub(crate) struct LoadingScreenTestRoomController;
@@ -156,6 +283,8 @@ impl RoomController for LoadingScreenTestRoomController {
         }
         match key_code {
             KeyCode::Escape | KeyCode::Backspace => {
+                state.loading_screen_test =
+                    LoadingScreenTestState::from_config(state.menu_ctrl.committed_config());
                 state.exit_room_to_menu(TitlePhase::TestRoomsSelect);
                 tracing::info!("Returned from LoadingScreenTest room to Test Rooms menu.");
             }
@@ -167,6 +296,9 @@ impl RoomController for LoadingScreenTestRoomController {
             }
             KeyCode::KeyM | KeyCode::Tab => {
                 state.loading_screen_test.toggle_mode();
+            }
+            KeyCode::KeyE => {
+                state.loading_screen_test.cycle_sprite_tier(1);
             }
             KeyCode::ArrowUp | KeyCode::KeyW | KeyCode::Equal | KeyCode::NumpadAdd => {
                 state.loading_screen_test.adjust_cadence(0.25);
@@ -229,19 +361,8 @@ impl RoomController for LoadingScreenTestRoomController {
             occlusion_query_set: None,
         }));
 
-        // Sync 4K AI Master (1024×1024), SH2:EE HD (256×256), or strict 1:1 Vanilla (64×64) footmark sprite from Options.
-        let quality = state
-            .menu_ctrl
-            .options_menu
-            .original_config
-            .video
-            .texture_quality;
-        let use_hd_footmark = quality != sh2_core::WorldTextureQuality::OriginalPs2;
-        let use_4k_footmark = quality.uses_4k_albedo();
-        state.loading_screen_test.loading_screen.use_hd_footmark = use_hd_footmark;
-        state.loading_screen_test.loading_screen.use_4k_footmark = use_4k_footmark;
-
         // 2. Render full-brightness LoadingScreen in centered 4:3 PS2 UI viewport
+        // using the chamber's live `[E]` sprite tier (`Original 64x64` / `SH2:EE 256x256` / `4K 1024x1024`).
         let loading_alpha = state.loading_screen_test.loading_screen.fade_alpha;
         let tint = [1.0f32, 1.0, 1.0, loading_alpha];
         state.render_ctx.queue.write_buffer(
@@ -282,71 +403,7 @@ impl RoomController for LoadingScreenTestRoomController {
         } else {
             state.menu_rasterizer.clear();
         }
-        let test = &state.loading_screen_test;
-        let ls = &test.loading_screen;
-        let sprite = FootstepSprite::get_for_quality(ls.use_hd_footmark, ls.use_4k_footmark);
-        let sprite_src = if ls.use_4k_footmark && sprite.width >= 1024 {
-            "4K AI Master mods/sh2_4k_textures/effect/footmark.dds"
-        } else if sprite.is_hd_override {
-            "SH2:EE HD sh2e/effect/footmark.tbn2"
-        } else if sprite.from_retail_asset {
-            "retail data/etc/effect/footmark.tbn2"
-        } else {
-            "procedural 64x64 fallback"
-        };
-
-        let mut lines = vec![
-            (
-                "LOADING SCREEN TEST CHAMBER (SH2-75)".to_string(),
-                Sh2TextColor::AmberHeader,
-            ),
-            (format!("Mode [M]: {}", test.mode.label()), Sh2TextColor::Cyan),
-            (
-                format!("Pattern [Left/Right]: {}", test.current_pattern().label()),
-                Sh2TextColor::White,
-            ),
-            (
-                format!(
-                    "Cadence [Up/Down]: {:.2}s (Retail=1.00s) | Decay: 4.00s | Active Prints: {} | Steps: {}",
-                    test.cadence_secs,
-                    ls.footsteps.len(),
-                    ls.step_counter
-                ),
-                Sh2TextColor::White,
-            ),
-            (
-                format!(
-                    "Footstep SFX [S/V]: {:?} ({}) | Triggered: {} | Sprite: {} ({}x{})",
-                    test.current_material(),
-                    if test.sfx_enabled {
-                        "ON (Preview)"
-                    } else {
-                        "OFF (1:1 Silent)"
-                    },
-                    test.last_sfx_trigger_count,
-                    sprite_src,
-                    sprite.width,
-                    sprite.height
-                ),
-                Sh2TextColor::Green,
-            ),
-        ];
-
-        if test.mode == LoadingScreenMode::Ps2NowLoadingJitter {
-            lines.push((
-                format!(
-                    "PS2 NowLoadingDraw (0x299170): _count_51={} | XY=({}, {}) | Alpha={:.2}",
-                    ls.ps2_frame_counter, ls.ps2_text_x_512, ls.ps2_text_y_480, ls.ps2_text_alpha
-                ),
-                Sh2TextColor::GoldSelected,
-            ));
-        }
-
-        lines.push((
-            "[Left/Right] Pattern  [M] Mode  [Up/Down] Cadence  [S] Surface  [V] SFX  [R/Space] Restart  [H] HUD  [Esc] Back"
-                .to_string(),
-            Sh2TextColor::MutedFooter,
-        ));
+        let lines = state.loading_screen_test.build_hud_lines();
 
         let mut y = 18usize;
         for (line, color) in lines {
@@ -358,65 +415,4 @@ impl RoomController for LoadingScreenTestRoomController {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_loading_screen_test_state_controls() {
-        let mut state = LoadingScreenTestState::default();
-        assert_eq!(state.current_pattern(), LoadingPathPattern::TopEdgeRight);
-        assert_eq!(state.mode, LoadingScreenMode::RetailPcFootsteps);
-        assert_eq!(state.cadence_secs, FOOTSTEP_CADENCE_SECS);
-        assert_eq!(state.current_material(), SurfaceMaterial::Concrete);
-
-        // Cycle through all 8 patterns and wrap around
-        for i in 1..=8 {
-            state.cycle_pattern(1);
-            assert_eq!(state.current_pattern(), LoadingPathPattern::from_index(i));
-        }
-        assert_eq!(state.current_pattern(), LoadingPathPattern::TopEdgeRight);
-
-        // Reverse wrap
-        state.cycle_pattern(-1);
-        assert_eq!(state.current_pattern(), LoadingPathPattern::LeftEdgeUp);
-
-        // Toggle PS2 jitter mode and back
-        state.toggle_mode();
-        assert_eq!(state.mode, LoadingScreenMode::Ps2NowLoadingJitter);
-        assert_eq!(
-            state.loading_screen.mode,
-            LoadingScreenMode::Ps2NowLoadingJitter
-        );
-        // No footstep SFX should fire in PS2 jitter mode
-        assert!(!state.tick(0.033));
-
-        state.toggle_mode();
-        assert_eq!(state.mode, LoadingScreenMode::RetailPcFootsteps);
-        // Default is 1:1 retail silent (`sfx_enabled == false`): no SFX emitted on stamp
-        assert!(!state.sfx_enabled);
-        assert!(!state.tick(0.016));
-        assert_eq!(state.last_sfx_trigger_count, 0);
-
-        // Enabling preview SFX (`[V]`) emits SFX on subsequent footprint stamps
-        state.sfx_enabled = true;
-        assert!(state.tick(1.0));
-        assert_eq!(state.last_sfx_trigger_count, 1);
-
-        // Disabling suppresses SFX emission again
-        state.sfx_enabled = false;
-        assert!(!state.tick(1.0));
-        assert_eq!(state.last_sfx_trigger_count, 1);
-
-        // Cadence clamping and surface material cycling
-        state.adjust_cadence(-10.0);
-        assert_eq!(state.cadence_secs, 0.25);
-        state.adjust_cadence(10.0);
-        assert_eq!(state.cadence_secs, 2.50);
-
-        state.cycle_material(1);
-        assert_eq!(state.current_material(), SurfaceMaterial::Wood);
-        let prev_restarts = state.restart_count;
-        state.restart_transition();
-        assert_eq!(state.restart_count, prev_restarts + 1);
-    }
-}
+mod tests;

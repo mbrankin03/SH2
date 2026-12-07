@@ -545,11 +545,12 @@ pub(crate) fn update_spotlight_uniforms(state: &mut AppState, alpha: f32) {
     } else {
         sh2_core::config::ShadowQualityMode::ClassicPs2Stencil
     };
+    let is_james_chest_flashlight = !is_demo_active && state.jms_spot_man.spot_on;
     state
         .render_ctx
         .update_shadow_config(effective_shadow_mode, opacity, specular_scale);
     state.render_ctx.pcss_skip_player_mesh.store(
-        !is_demo_active && has_active_spotlight_cone,
+        is_james_chest_flashlight && has_active_spotlight_cone,
         std::sync::atomic::Ordering::Relaxed,
     );
     super::clustered_lights::sync_clustered_lights(
@@ -558,6 +559,7 @@ pub(crate) fn update_spotlight_uniforms(state: &mut AppState, alpha: f32) {
         draw_env.as_ref(),
         demo_lights_for_clustered.as_deref(),
         has_active_spotlight_cone,
+        is_james_chest_flashlight,
         opacity,
     );
 

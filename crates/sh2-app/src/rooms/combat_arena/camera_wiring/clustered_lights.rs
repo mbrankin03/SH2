@@ -17,6 +17,7 @@ pub(super) fn sync_clustered_lights(
     draw_env: Option<&DrawEnvData>,
     demo_lights: Option<&[DemoLightState]>,
     has_active_spotlight_cone: bool,
+    is_james_chest_flashlight: bool,
     shadow_opacity: f32,
 ) {
     let enabled = state
@@ -33,7 +34,6 @@ pub(super) fn sync_clustered_lights(
     let mut lights = Vec::with_capacity(16);
 
     // 1. Hero Slot 0 (`2048x2048`): primary forward spotlight cone (James flashlight or active BG/demo spot)
-    let is_demo = demo_lights.is_some();
     if has_active_spotlight_cone {
         lights.push(ClusteredLightInput {
             kind: ClusterLightKind::Spot,
@@ -61,9 +61,14 @@ pub(super) fn sync_clustered_lights(
             shadow_near_mm: 240.0,
             shadow_opacity,
             include_skeletal_shadows: true,
-            // Exclude James's own mesh (`slot 0`) from his chest-mounted gameplay flashlight so
-            // torso/arm polygons never clip the 240 mm near plane into room-spanning wedges.
-            skip_skeletal_index: if is_demo { None } else { Some(0) },
+            // Exclude James's own mesh (`slot 0`) ONLY when the primary light is James's own
+            // chest-mounted flashlight; external BG spotlights (e.g. `ap30` mannequin dress beam)
+            // and `.dds` cutscene spotlights keep James as a full shadow caster.
+            skip_skeletal_index: if is_james_chest_flashlight {
+                Some(0)
+            } else {
+                None
+            },
             casts_volumetric: true,
             volumetric_gain: 1.0,
             is_primary_flashlight: true,

@@ -5,6 +5,8 @@
 
 use std::f32::consts::PI;
 
+use serde::{Deserialize, Serialize};
+
 use crate::events::EventFlags;
 
 use super::playing_info::{
@@ -65,7 +67,7 @@ impl EndingEvalFlags {
 }
 
 /// State machine for Mary's long corridor monologue (`EvAllTimeFunc` `0x005767e0`, Room `0xba`).
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 pub enum MaryCorridorMonologueState {
     /// Not yet entered Room `0xba`.
     #[default]
@@ -94,7 +96,7 @@ pub struct EndingEvaluationReport {
 }
 
 /// Live accumulator for ending-point telemetry (`0x01f7adcc..0x01f7ae7b` in `sh2pc.exe`).
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct EndingPointTracker {
     /// Cumulative time (`s`) Maria stayed within `< 1000.0` mm (`0x01f7adcc`).
     pub maria_close_secs: f32,

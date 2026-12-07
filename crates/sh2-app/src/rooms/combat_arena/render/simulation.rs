@@ -176,11 +176,29 @@ fn step_combat_arena_ticks(
             .collect();
 
         if state.campaign_orchestrator.is_some() {
+            let prev_player_hp = state.combat_arena.player.health;
             state.combat_arena.tick_with_collision_input(
                 combat_input,
                 Some(&state.sim_core.collision),
                 tick_dt,
             );
+            // Record James damage (`GameJamesDamagedCountUp` `0x002904e0` / `sh2pc.exe` `0x00539bb0`)
+            // and Maria friendly-fire vs enemy damage (`GameMariaDamagedCountUp` `0x00290500` /
+            // `sh2pc.exe` `0x00539bd0`, `SH2-74`).
+            if state.combat_arena.player.health < prev_player_hp {
+                state
+                    .sim_core
+                    .scenario
+                    .playing_info
+                    .record_james_damage(prev_player_hp - state.combat_arena.player.health);
+            }
+            for (attack_id, dmg) in state.combat_arena.ai.maria.drain_damage_events() {
+                state
+                    .sim_core
+                    .scenario
+                    .playing_info
+                    .record_maria_damage_by_attack(attack_id, dmg);
+            }
             // Keep `ScenarioState` HP in lockstep with live `CombatController` HP (`SH2-226`) so
             // `CampaignOrchestrator`, Inventory Status `look_hp`, Red Cross HUD, BGM situation,
             // Save snapshots, and `[F3]` Playtest telemetry all observe real combat damage/healing.

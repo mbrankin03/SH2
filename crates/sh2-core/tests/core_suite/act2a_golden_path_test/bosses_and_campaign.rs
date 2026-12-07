@@ -225,6 +225,10 @@ fn sh2_250_act2a_headless_golden_path_stage28_to_stage39_and_savepacks() {
             event_flags_words: Vec::new(),
             inventory_items: vec![(18, 1), (1, 1)],
             thumbnail_rgba: None,
+            ending_tracker: sh2_core::endings::EndingPointTracker::default(),
+            jms_damage_total: 0.0,
+            mar_damage_by_enemy: 0.0,
+            mar_damage_by_jms: 0.0,
         };
         snap.validate()
             .expect("Act 2A savepack must pass CheckSaveData");

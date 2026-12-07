@@ -233,6 +233,10 @@ fn headless_boot_to_forest_and_save_load_roundtrip() {
         event_flags_words: Vec::new(),
         inventory_items: Vec::new(),
         thumbnail_rgba: None,
+        ending_tracker: sh2_core::endings::EndingPointTracker::default(),
+        jms_damage_total: 0.0,
+        mar_damage_by_enemy: 0.0,
+        mar_damage_by_jms: 0.0,
     };
     snapshot
         .validate()

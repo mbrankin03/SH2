@@ -232,6 +232,11 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
     let fmv_session = None;
 
     let configured_tex_quality = menu_ctrl.options_menu.original_config.video.texture_quality;
+    let initial_ending_tracker_mode = menu_ctrl
+        .options_menu
+        .original_config
+        .debug
+        .ending_tracker_mode;
     #[cfg(feature = "dev-tools")]
     let initial_playtest_overlay = menu_ctrl
         .options_menu
@@ -449,6 +454,8 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
         loading_screen: None,
         debug_collision_overlay: initial_collision_wireframe,
         debug_camera_hud: true,
+        ending_tracker_mode: initial_ending_tracker_mode,
+        ending_tracker_surface: None,
         #[cfg(feature = "dev-tools")]
         playtest_overlay: sh2_debug::PlaytestOverlayState::new(initial_playtest_overlay),
         #[cfg(feature = "dev-tools")]

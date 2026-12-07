@@ -118,6 +118,10 @@ fn build_campaign_save_snapshot(
         event_flags_words: state.sim_core.scenario.flags.to_words(),
         inventory_items: state.sim_core.scenario.inventory_mgr.owned_items(),
         thumbnail_rgba: None,
+        ending_tracker: state.sim_core.scenario.ending_tracker.clone(),
+        jms_damage_total: state.sim_core.scenario.playing_info.jms_damage_total,
+        mar_damage_by_enemy: state.sim_core.scenario.playing_info.mar_damage_by_enemy,
+        mar_damage_by_jms: state.sim_core.scenario.playing_info.mar_damage_by_jms,
     }
 }
 
@@ -147,6 +151,13 @@ fn apply_loaded_snapshot(
     }
     state.sim_core.scenario.action_difficulty = snapshot.action_difficulty;
     state.sim_core.scenario.riddle_difficulty = snapshot.riddle_difficulty;
+    state.sim_core.scenario.ending_tracker = snapshot.ending_tracker.clone();
+    state.sim_core.scenario.playing_info.jms_damage_total = snapshot.jms_damage_total;
+    state.sim_core.scenario.playing_info.mar_damage_by_enemy = snapshot.mar_damage_by_enemy;
+    state.sim_core.scenario.playing_info.mar_damage_by_jms = snapshot.mar_damage_by_jms;
+    state.sim_core.scenario.playing_info.clear_end_kind =
+        sh2_core::endings::ClearEndKind::from_clear_data(snapshot.clear_data);
+    state.sim_core.scenario.playing_info.battle_level = snapshot.action_difficulty.to_retail_code();
     state.menu_ctrl.title_sm.selected_scenario = snapshot.scenario;
     state.menu_ctrl.title_sm.action_difficulty = snapshot.action_difficulty;
     state.menu_ctrl.title_sm.riddle_difficulty = snapshot.riddle_difficulty;

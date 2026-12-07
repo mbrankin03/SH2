@@ -508,6 +508,10 @@ fn bfw_gravestone_all_four_rotations_and_maria_assets_and_savepack() {
         event_flags_words: state.flags.to_words().to_vec(),
         inventory_items: vec![(10, 1), (ITEM_CHINESE_CLEAVER, 1)],
         thumbnail_rgba: None,
+        ending_tracker: sh2_core::endings::EndingPointTracker::default(),
+        jms_damage_total: 0.0,
+        mar_damage_by_enemy: 0.0,
+        mar_damage_by_jms: 0.0,
     };
     let bytes = snap.to_binary_bytes().expect("encode BFaW savepack");
     let decoded = CampaignSaveSnapshot::from_binary_bytes(&bytes).expect("decode BFaW savepack");

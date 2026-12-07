@@ -15,6 +15,7 @@ pub mod point_evaluator;
 pub mod ranking;
 pub mod secret_weapons;
 pub mod special_endings;
+pub mod tracker_breakdown;
 pub mod ufo_slideshow;
 
 pub use epilogue_credits::{
@@ -86,5 +87,9 @@ pub use special_endings::{
     REBIRTH_RITUAL_ITEM_IDS, ROOM_DARK_HOSPITAL_GARDEN, ROOM_HOTEL_312,
     ROOM_HOTEL_3F_OBSERVATION_CORRIDOR, ROOM_RESTROOM_BLUE_GEM, ROOM_TOLUCA_LAKE_DOCK,
     ROOM_WEST_TOWN_DOGHOUSE, SE_DOG_KEY_UNLOCK, SE_UFO_ENDING_STREAM, SE_UFO_GEM_PULSE_STREAM,
+};
+pub use tracker_breakdown::{
+    build_ending_breakdown, ContinuousFactorEntry, DiscreteFlagEntry, EndingPredictionBreakdown,
+    PredictedEnding, SeenEndingBias, SpecialEndingStatus,
 };
 pub use ufo_slideshow::{UfoSlideEntry, UfoSlideShowPlayer, UFO_SLIDE_TABLE, UFO_TEXTURE_PATHS};

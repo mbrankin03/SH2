@@ -460,8 +460,14 @@ pub(crate) fn apply_pending_engine_config(state: &mut AppState) {
         .set_bindings(cfg.controls.ps2_bindings.clone());
     state.sync_cursor_grab_for_camera();
 
-    // 4. Collision wireframe (`SH2-253`), Playtest Debug Overlay & Developer Console visibility sync (`SH2-201`)
+    // 4. Collision wireframe (`SH2-253`), Ending Tracker HUD (`SH2-74`), Playtest Debug Overlay & Developer Console visibility sync (`SH2-201`)
     state.debug_collision_overlay = cfg.debug.show_collision_wireframe;
+    state.ending_tracker_mode = cfg.debug.ending_tracker_mode;
+    if state.ending_tracker_mode == sh2_core::config::EndingTrackerMode::Off {
+        state.ending_tracker_surface = None;
+    } else if let Some(ref mut surf) = state.ending_tracker_surface {
+        surf.last_refresh = None;
+    }
     #[cfg(feature = "dev-tools")]
     {
         state

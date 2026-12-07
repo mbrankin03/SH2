@@ -63,6 +63,10 @@ pub fn build_checkpoint_save_snapshot(
         event_flags_words: flags.to_words(),
         inventory_items: cp.starter_items.to_vec(),
         thumbnail_rgba: None,
+        ending_tracker: sh2_core::endings::EndingPointTracker::default(),
+        jms_damage_total: 0.0,
+        mar_damage_by_enemy: 0.0,
+        mar_damage_by_jms: 0.0,
     }
 }
 

@@ -180,6 +180,10 @@ pub struct MariaCompanionController {
     pub panic_distance: f32,
     pub panic_timer: f32,
     pub anim: CreatureAnimationController,
+    /// Queued `(attack_id, effective_damage)` records emitted by [`Self::receive_damage`] for
+    /// [`crate::endings::PlayingInfo::record_maria_damage_by_attack`]
+    /// (`MariaCheckDamage` `0x002270d0` -> `GameMariaDamagedCountUp` `0x00290500` / `0x00539bd0`).
+    pub pending_damage_events: Vec<(u16, f32)>,
 }
 
 impl Default for MariaCompanionController {
@@ -222,6 +226,7 @@ impl MariaCompanionController {
             panic_distance: 1500.0,
             panic_timer: 0.0,
             anim: CreatureAnimationController::new_maria(),
+            pending_damage_events: Vec::new(),
         }
     }
 
@@ -297,6 +302,7 @@ impl MariaCompanionController {
         self.trail.clear();
         self.distance_to_james = 0.0;
         self.panic_timer = 0.0;
+        self.pending_damage_events.clear();
     }
 
     /// Returns `true` when Maria is present and dead (`PlayerEventMariaDeadly` `SLUS_202.28` `0x00283880`).
@@ -340,16 +346,33 @@ impl MariaCompanionController {
     }
 
     /// Apply damage to Maria (`MariaCheckDamage` `SLUS_202.28` `0x002270d0`: `0.1x` friendly fire,
-    /// `mar_muteki_set` `2.0s` invulnerability).
+    /// `mar_muteki_set` `2.0s` invulnerability) and queue `(attack_id, effective_dmg)` for
+    /// `GameMariaDamagedCountUp` (`0x00290500` PS2 / `0x00539bd0` PC).
     pub fn receive_damage(&mut self, damage: f32, is_player_friendly_fire: bool) {
+        let attack_id = if is_player_friendly_fire {
+            // Canonical player melee attack ID (`0x08` in `MariaCheckDamage` `0x002270d0`, `< 0x2a`).
+            0x08
+        } else {
+            crate::endings::PC_PLAYER_ATTACK_ID_LIMIT
+        };
+        self.receive_damage_with_attack_id(damage, attack_id);
+    }
+
+    /// Apply damage to Maria with an explicit retail attack ID (`0x00539bd0` cutoff `< 0x2a` = James,
+    /// `>= 0x2a` = Enemy; `MariaCheckDamage` `0x002270d0` applies `0.1x` before `GameMariaDamagedCountUp`).
+    pub fn receive_damage_with_attack_id(&mut self, damage: f32, attack_id: u16) {
         if !self.is_present || self.state == MariaState::Dead || self.invuln_timer > 0.0 {
             return;
         }
+        let is_player_friendly_fire = attack_id < crate::endings::PC_PLAYER_ATTACK_ID_LIMIT;
         let effective_dmg = if is_player_friendly_fire {
             damage * 0.1
         } else {
             damage
         };
+        if effective_dmg > 0.0 {
+            self.pending_damage_events.push((attack_id, effective_dmg));
+        }
         self.health = (self.health - effective_dmg).max(0.0);
         if self.health <= 0.0 {
             self.state = MariaState::Dead;
@@ -362,6 +385,11 @@ impl MariaCompanionController {
             self.state = MariaState::Downed;
         }
         self.anim.sync_maria(self.state);
+    }
+
+    /// Drains all queued `(attack_id, effective_damage)` records since the previous tick.
+    pub fn drain_damage_events(&mut self) -> Vec<(u16, f32)> {
+        std::mem::take(&mut self.pending_damage_events)
     }
 
     /// Target arbitration check (`0x542ad0`).

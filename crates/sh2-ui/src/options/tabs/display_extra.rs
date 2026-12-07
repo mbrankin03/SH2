@@ -282,6 +282,10 @@ impl OptionsMenu {
                     "OFF"
                 }),
             )),
+            8 => Some((
+                "Ending Tracker HUD",
+                Cow::Borrowed(d.ending_tracker_mode.label()),
+            )),
             _ => None,
         }
     }

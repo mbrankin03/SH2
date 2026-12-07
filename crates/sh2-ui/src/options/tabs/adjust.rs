@@ -350,6 +350,11 @@ impl OptionsMenu {
                 self.draft_config.debug.enable_dev_console =
                     !self.draft_config.debug.enable_dev_console;
             }
+            8 => {
+                let mode = self.draft_config.debug.ending_tracker_mode;
+                self.draft_config.debug.ending_tracker_mode =
+                    if forward { mode.next() } else { mode.prev() };
+            }
             _ => return Some(OptionsSoundCue::None),
         }
         None

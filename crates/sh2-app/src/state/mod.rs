@@ -292,6 +292,10 @@ pub(crate) struct AppState {
     pub loading_screen: Option<LoadingScreen>,
     pub debug_collision_overlay: bool,
     pub debug_camera_hud: bool,
+    /// Togglable 1:1 PS2 Ending Tracker HUD mode (`F5` + Options → Debug, `Off` by default; `SH2-74`).
+    pub ending_tracker_mode: sh2_core::config::EndingTrackerMode,
+    /// Lazy GPU surface for the Ending Tracker HUD (`None` while `Off`).
+    pub ending_tracker_surface: Option<crate::ending_tracker_hud::EndingTrackerSurface>,
     /// Toggleable Playtest Debug Overlay visibility (`F3` + Options, off by default; `SH2-201`).
     #[cfg(feature = "dev-tools")]
     pub playtest_overlay: sh2_debug::PlaytestOverlayState,

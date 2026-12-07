@@ -10,6 +10,7 @@ mod bug_reporter_hud;
 mod cli;
 #[cfg(feature = "dev-tools")]
 mod dev_console_hud;
+mod ending_tracker_hud;
 mod frame;
 mod ingame_menus;
 mod menu_events;
@@ -148,6 +149,13 @@ impl ApplicationHandler for SilentHillApp {
                             #[cfg(feature = "dev-tools")]
                             winit::keyboard::KeyCode::F3 => {
                                 playtest_hud::toggle_playtest_overlay(state);
+                                return;
+                            }
+                            winit::keyboard::KeyCode::F5
+                                if state.active_test_room
+                                    != sh2_ui::menu::TestRoomKind::HorrorTriggersRoom =>
+                            {
+                                ending_tracker_hud::cycle_ending_tracker_mode(state);
                                 return;
                             }
                             _ => {}

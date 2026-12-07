@@ -295,14 +295,16 @@ pub(super) fn draw_examine_overlay(
         };
 
         if let Some(meta) = screen.selected_item_id().and_then(item_metadata) {
-            let raw_text = meta.examine_text.unwrap_or(meta.description);
-            let mut active_page = "";
-            for (idx, page) in raw_text.split('\x0c').enumerate() {
-                active_page = page;
-                if idx == screen.examine_page {
-                    break;
-                }
-            }
+            let msgs = screen.localized_messages.as_deref();
+            let fallback_text = meta.examine_text.unwrap_or_else(|| {
+                localized_strings::item_description(msgs, meta.id, meta.description)
+            });
+            let active_page = localized_strings::item_examine_page(
+                msgs,
+                meta.id,
+                screen.examine_page,
+                fallback_text,
+            );
             let mut clean_lines: [Cow<'_, str>; 6] = std::array::from_fn(|_| Cow::Borrowed(""));
             let mut line_count = 0usize;
             for l in active_page.lines().take(6) {

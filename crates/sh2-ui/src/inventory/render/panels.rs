@@ -151,7 +151,10 @@ pub(super) fn draw_command_column(
     if screen.focus == InventoryFocus::RadioVolume {
         font.draw_line_styled_aspect(
             rasterizer,
-            "Volume",
+            localized_strings::command_label(
+                screen.localized_messages.as_deref(),
+                crate::inventory::ItemCommand::Volume,
+            ),
             (c.xi(350.0), c.yi(90.0).saturating_sub(font_px)),
             font_px,
             x_scale,
@@ -324,7 +327,11 @@ pub(super) fn draw_carousel_arc(
                 alpha,
             );
         } else {
-            let name = item_metadata(item_id).map(|m| m.name).unwrap_or("Item");
+            let name = item_metadata(item_id)
+                .map(|m| {
+                    localized_strings::item_name(screen.localized_messages.as_deref(), m.id, m.name)
+                })
+                .unwrap_or("Item");
             let end = name.char_indices().nth(12).map_or(name.len(), |(i, _)| i);
             let short = &name[..end];
             font.draw_line_centered(

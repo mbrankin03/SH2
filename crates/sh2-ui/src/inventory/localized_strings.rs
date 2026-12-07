@@ -106,3 +106,93 @@ pub(crate) fn item_description<'a>(
     let idx = (item_id as usize - 1) * 2 + ITEM_MSG_FIRST_ITEM_INDEX + 1;
     item_msg_str(table, idx).unwrap_or(fallback)
 }
+
+/// Retail PC `item_x_msg_<lang>.mes` message ID for inspecting `item_id` in the Inventory
+/// Examine screen (`sh2pc.exe` `FUN_004710e0` `0x004710e0` lines 1573–1648 for fullscreen
+/// letters/books/boards, and `FUN_004729d0` `0x004729d0` lines 2253–2600 for examine captions).
+#[must_use]
+pub(crate) const fn item_examine_msg_id(item_id: u8) -> Option<usize> {
+    match item_id {
+        // `FUN_004729d0` (`0x004729d0` lines 2253–2260): Flashlight dead-battery / broken-switch captions
+        0x12 => Some(0xD5),
+        0x13 => Some(0xD6),
+        // `FUN_004710e0` (`0x004710e0` lines 1573–1648): Fullscreen letters, books, boards & birthday card
+        0x15 => Some(0xCF), // Letter from Mary (`p_letterm.tex`, multi-page)
+        0x16 => Some(0xD2), // Laura's letter (`p_laura_letter.tex`, multi-page)
+        0x4A => Some(0xD3), // Book: "Lost Memories" (`p_lostmemory.tex`, multi-page)
+        0x4B => Some(0xD4), // Book: "Crimson Ceremony" (`p_redreling.tex`, multi-page)
+        0x4F => Some(0xF6), // White Board (`xwhitehouban.tex`, Born From a Wish)
+        0x50 => Some(0xF7), // Black Board (`xblackhouban.tex`, Born From a Wish)
+        0x51 => Some(0xF8), // Red Board (`xredhouban.tex`, Born From a Wish)
+        0x54 => Some(0xF9), // Birthday card and present (`p_birthday.tex`, Born From a Wish)
+        // `FUN_004729d0` (`0x004729d0` lines 2324–2397, 2569–2600): Item examine captions
+        0x17 => Some(0xCC),        // Videotape
+        0x18 => Some(0xBF),        // Angela's knife
+        0x1C => Some(0xC0),        // Clock key
+        0x1D => Some(0xC4),        // Courtyard key
+        0x1E => Some(0xC6),        // Fire escape key
+        0x1F => Some(0xC8),        // Lyne house key
+        0x20 => Some(0xC9),        // Apartment stairway key
+        0x24 | 0x4D => Some(0xCE), // "A snake is carved into its stem." (`0x4D` in `sh2pc.exe:2387`)
+        0x29 => Some(0xCA),        // Spiral-writing key
+        0x2B => Some(0xCB),        // Key to hotel room 312
+        0x32 => Some(0xC1),        // Coin [Snake] reverse side
+        0x33 => Some(0xF4),        // Coin [Old Man] reverse side (`DAT_009417aa == 2`)
+        0x34 => Some(0xF5),        // Coin [Prisoner] reverse side (`DAT_009417aa == 2`)
+        0x37 => Some(0xBE),        // Dry cell battery
+        _ => None,
+    }
+}
+
+/// Returns the localized multi-page examine text slice for `item_id` from `item_x_msg_<lang>.mes`,
+/// if present and non-empty.
+#[must_use]
+pub(crate) fn item_examine_pages(table: Option<&MessageTable>, item_id: u8) -> Option<&[String]> {
+    let msg_id = item_examine_msg_id(item_id)?;
+    let pages = &table?.get(msg_id)?.pages;
+    if pages.is_empty() || pages.iter().all(|p| p.trim().is_empty()) {
+        None
+    } else {
+        Some(pages.as_slice())
+    }
+}
+
+/// Number of pages in the active Examine overlay for `item_id`, preferring localized
+/// `item_x_msg_<lang>.mes` pages over the English `ITEM_CATALOG` fallback.
+#[must_use]
+pub(crate) fn item_examine_page_count(
+    table: Option<&MessageTable>,
+    item_id: u8,
+    fallback_text: &str,
+) -> usize {
+    if let Some(pages) = item_examine_pages(table, item_id) {
+        return pages.len().max(1);
+    }
+    fallback_text.split('\x0c').count().max(1)
+}
+
+/// Returns the active page text for `item_id` at `page_index`, preferring localized
+/// `item_x_msg_<lang>.mes` pages over the English `ITEM_CATALOG` fallback.
+#[must_use]
+pub(crate) fn item_examine_page<'a>(
+    table: Option<&'a MessageTable>,
+    item_id: u8,
+    page_index: usize,
+    fallback_text: &'a str,
+) -> &'a str {
+    if let Some(pages) = item_examine_pages(table, item_id) {
+        return pages
+            .get(page_index)
+            .or_else(|| pages.last())
+            .map(String::as_str)
+            .unwrap_or("");
+    }
+    let mut active_page = "";
+    for (idx, page) in fallback_text.split('\x0c').enumerate() {
+        active_page = page;
+        if idx == page_index {
+            break;
+        }
+    }
+    active_page
+}

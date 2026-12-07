@@ -12,7 +12,7 @@ use sh2_core::InventoryManager;
 use sh2_ui::atlas_font::AtlasFont;
 use sh2_ui::font::TextRasterizer;
 use sh2_ui::inventory::{
-    draw_inventory_screen, InventoryFocus, InventoryPlayerSnapshot, InventoryScreen,
+    draw_inventory_screen, ExaminePhase, InventoryFocus, InventoryPlayerSnapshot, InventoryScreen,
 };
 use sh2_ui::options::{draw_options_screen, OptionsMenu, OptionsTab};
 use sh2_ui::pause::{draw_pause_screen, PauseMenu};
@@ -62,6 +62,21 @@ fn test_sh2_263_french_and_japanese_inventory_and_options_localization() {
     assert_eq!(item_fr.get(0x0D).unwrap().pages[0].trim(), "Equipement");
     assert_eq!(item_fr.get(0x0E).unwrap().pages[0].trim(), "Commande");
     assert_eq!(item_fr.get(0x3A).unwrap().pages[0].trim(), "Photo de Mary");
+    // Letter from Mary (`0x15` -> `item_x_msg` `0xCF`, `sh2pc.exe` `FUN_004710e0:1578`)
+    let letter_fr = item_fr.get(0xCF).expect("French Letter from Mary 0xCF");
+    assert!(
+        letter_fr.pages.len() >= 2,
+        "French Letter from Mary should be multi-page"
+    );
+    assert!(
+        letter_fr.pages[0].contains("Silent Hill"),
+        "expected Silent Hill in French Letter from Mary page 0, got: {:?}",
+        letter_fr.pages[0]
+    );
+    assert!(
+        !letter_fr.pages[0].contains("restless dreams"),
+        "French Letter from Mary must not be English"
+    );
 
     // Render French Inventory screen focused on Photo of Mary (item_id = 20)
     let mut inv_mgr = InventoryManager::new();
@@ -88,6 +103,29 @@ fn test_sh2_263_french_and_japanese_inventory_and_options_localization() {
         &mut rast_inv_fr,
     );
     assert!(count_non_black_pixels(&rast_inv_fr) > 10_000);
+
+    // 1b. Render French Letter from Mary fullscreen Examine overlay (item_id = 21, page 0)
+    let mut examine_fr = InventoryScreen::new();
+    examine_fr.open(&inv_mgr);
+    examine_fr.screen_fade_alpha = 0.0;
+    examine_fr.selected_index = 1; // Letter from Mary (`item_id = 21`)
+    examine_fr.focus = InventoryFocus::ExamineOverlay;
+    examine_fr.examine_phase = ExaminePhase::FullscreenReading;
+    examine_fr.examine_rgb = 69.0;
+    examine_fr.examine_page = 0;
+    examine_fr.localized_messages = Some(Arc::clone(&item_fr));
+
+    let mut rast_examine_fr = TextRasterizer::new(1024, 768);
+    draw_inventory_screen(
+        &examine_fr,
+        &inv_mgr,
+        &snapshot,
+        None,
+        None,
+        &font,
+        &mut rast_examine_fr,
+    );
+    assert!(count_non_black_pixels(&rast_examine_fr) > 5_000);
 
     // 2. Verify French `option_msg_f.mes` renders localized Options Root
     let opt_fr = Arc::new(
@@ -144,6 +182,10 @@ fn test_sh2_263_french_and_japanese_inventory_and_options_localization() {
         let dir = Path::new(&out_dir);
         std::fs::create_dir_all(dir).expect("create SH2_VISUAL_PROOF_OUT dir");
         save_rasterizer_png(&rast_inv_fr, &dir.join("sh2_263_inventory_french.png"));
+        save_rasterizer_png(
+            &rast_examine_fr,
+            &dir.join("sh2_263_examine_letter_french.png"),
+        );
         save_rasterizer_png(&rast_opt_fr, &dir.join("sh2_263_options_french.png"));
         save_rasterizer_png(&rast_pause_fr, &dir.join("sh2_263_pause_french.png"));
         save_rasterizer_png(&rast_inv_ja, &dir.join("sh2_263_inventory_japanese.png"));

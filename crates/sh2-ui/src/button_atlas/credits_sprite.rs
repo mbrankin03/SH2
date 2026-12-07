@@ -127,49 +127,26 @@ pub(super) fn compose_credits_button_from_atlas(
         cursor_x += dst_w + letter_gap;
     }
 
-    // 2. Separable Gaussian blur of `core_mask` for a silky, uniform white outer glow.
-    let sigma = (out_h as f32 * 0.082).max(1.5);
-    let radius = (sigma * 2.6).ceil() as usize;
-    let kernel = gaussian_kernel_1d(sigma, radius);
+    // 2. Two-stage separable Gaussian glow matching `start01e.tex` (`OPTIONS`/`MOVIES`/`EXIT`):
+    //    tight bright white inner rim + soft outer halo.
+    let inner_glow =
+        separable_gaussian_blur(&core_mask, out_w, out_h, (out_h as f32 * 0.032).max(1.0));
+    let outer_glow =
+        separable_gaussian_blur(&core_mask, out_w, out_h, (out_h as f32 * 0.078).max(2.0));
 
-    let mut tmp = vec![0.0_f32; out_w * out_h];
-    for y in 0..out_h {
-        let row = y * out_w;
-        for x in 0..out_w {
-            let mut acc = 0.0_f32;
-            for (k_idx, &w) in kernel.iter().enumerate() {
-                let ox = k_idx as isize - radius as isize;
-                let sx = (x as isize + ox).clamp(0, out_w as isize - 1) as usize;
-                acc += core_mask[row + sx] * w;
-            }
-            tmp[row + x] = acc;
-        }
-    }
-
-    let mut glow = vec![0.0_f32; out_w * out_h];
-    for y in 0..out_h {
-        for x in 0..out_w {
-            let mut acc = 0.0_f32;
-            for (k_idx, &w) in kernel.iter().enumerate() {
-                let oy = k_idx as isize - radius as isize;
-                let sy = (y as isize + oy).clamp(0, out_h as isize - 1) as usize;
-                acc += tmp[sy * out_w + x] * w;
-            }
-            glow[y * out_w + x] = acc;
-        }
-    }
-
-    // 3. Composite crisp antialiased black letterforms (`RGB = 10`) over the soft white glow (`RGB = 238`).
+    // 3. Composite solid black letterforms (`RGB = 0`) over the two-stage white glow (`RGB = 255`).
     let mut out = vec![0u8; out_w * out_h * 4];
     for i in 0..(out_w * out_h) {
         let c = core_mask[i].clamp(0.0, 1.0);
-        let g = (glow[i] * 1.65).clamp(0.0, 1.0);
+        let g = (inner_glow[i] * 2.85)
+            .max(outer_glow[i] * 1.45)
+            .clamp(0.0, 1.0);
         // Standard Porter-Duff `c over g`:
         let out_a = c + g * (1.0 - c);
         if out_a <= 1e-4 {
             continue;
         }
-        let premul_rgb = 10.0 * c + 238.0 * g * (1.0 - c);
+        let premul_rgb = 255.0 * g * (1.0 - c);
         let rgb = (premul_rgb / out_a).clamp(0.0, 255.0).round() as u8;
         let a = (out_a * 255.0).clamp(0.0, 255.0).round() as u8;
         let idx = i * 4;
@@ -180,6 +157,39 @@ pub(super) fn compose_credits_button_from_atlas(
     }
 
     Some((out, out_w, out_h))
+}
+
+fn separable_gaussian_blur(src: &[f32], w: usize, h: usize, sigma: f32) -> Vec<f32> {
+    let radius = (sigma * 2.8).ceil() as usize;
+    let kernel = gaussian_kernel_1d(sigma, radius);
+
+    let mut tmp = vec![0.0_f32; w * h];
+    for y in 0..h {
+        let row = y * w;
+        for x in 0..w {
+            let mut acc = 0.0_f32;
+            for (k_idx, &kw) in kernel.iter().enumerate() {
+                let ox = k_idx as isize - radius as isize;
+                let sx = (x as isize + ox).clamp(0, w as isize - 1) as usize;
+                acc += src[row + sx] * kw;
+            }
+            tmp[row + x] = acc;
+        }
+    }
+
+    let mut dst = vec![0.0_f32; w * h];
+    for y in 0..h {
+        for x in 0..w {
+            let mut acc = 0.0_f32;
+            for (k_idx, &kw) in kernel.iter().enumerate() {
+                let oy = k_idx as isize - radius as isize;
+                let sy = (y as isize + oy).clamp(0, h as isize - 1) as usize;
+                acc += tmp[sy * w + x] * kw;
+            }
+            dst[y * w + x] = acc;
+        }
+    }
+    dst
 }
 
 fn gaussian_kernel_1d(sigma: f32, radius: usize) -> Vec<f32> {
@@ -210,8 +220,8 @@ fn sample_smooth_dark_stroke(rgba: &[u8], w: usize, h: usize, sx: f32, sy: f32) 
         let idx = (y * w + x) * 4;
         let a = rgba[idx + 3] as f32 / 255.0;
         let luma = (rgba[idx] as f32 + rgba[idx + 1] as f32 + rgba[idx + 2] as f32) / 3.0;
-        // Smooth transition from white outer glow (`luma >= 195`) to black letter core (`luma <= 65`).
-        let t = ((195.0 - luma) / (195.0 - 65.0)).clamp(0.0, 1.0);
+        // Smooth transition from white outer glow (`luma >= 185`) to bold black letter core (`luma <= 95`).
+        let t = ((185.0 - luma) / (185.0 - 95.0)).clamp(0.0, 1.0);
         let smooth = t * t * (3.0 - 2.0 * t);
         a * smooth
     };

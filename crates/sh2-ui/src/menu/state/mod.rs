@@ -2,6 +2,7 @@
 //! and retail PC `sh2pc.exe` `0x00495520..0x00498d80`).
 
 mod input;
+mod mouse;
 
 use super::boot::{BootProfile, BootSequenceState};
 use super::types::{

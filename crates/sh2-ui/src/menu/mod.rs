@@ -272,18 +272,18 @@ mod tests {
         assert_eq!(sm.credits_sub_view, CreditsSubView::ChooserMenu);
         assert_eq!(sm.credits_menu_index, 0);
 
-        // Select SH2:EE Credits (index 0) -> fades out modal, then fades in SH2:EE credits FMV.
+        // Select SH2:EE Credits [4K] (row 0, left col) -> fades out modal, then fades in FMV.
         sm.handle_input(MenuNavAction::Confirm);
         assert!(sm.is_fading_out);
         assert_eq!(
             sm.pending_credits_movie,
-            Some(CreditsMenuOption::Sh2eeCredits)
+            Some(CreditsMenuOption::Sh2eeCredits4k)
         );
         sm.tick(0.6);
         assert_eq!(
             sm.credits_sub_view,
             CreditsSubView::PlayingMovie {
-                choice: CreditsMenuOption::Sh2eeCredits,
+                choice: CreditsMenuOption::Sh2eeCredits4k,
             }
         );
         assert!(sm.is_fading_in);
@@ -296,17 +296,26 @@ mod tests {
         assert!(sm.is_fading_in);
         sm.tick(1.0);
 
-        // Mouse hover selects row 5 (`Maria Ending`, y = 100 + 5*27 = 235 -> cy = 11).
-        assert!(sm.handle_mouse_move(0.0, 235.0 - 224.0 + 8.0));
-        assert_eq!(sm.credits_menu_index, 5);
+        // Mouse hover selects row 3, right col (`Maria Ending [Original]`, y = 94 + 3*32 = 190 -> cy = -34).
+        assert!(sm.handle_mouse_move(80.0, 190.0 - 224.0 + 8.0));
+        assert_eq!(
+            CreditsMenuOption::ALL[sm.credits_menu_index],
+            CreditsMenuOption::MariaEndingOriginal
+        );
         assert_eq!(sm.pending_audio_cue, MenuSoundCue::CursorMove);
+        // Left switches to `Maria Ending [4K]` on the same row.
+        sm.handle_input(MenuNavAction::Left);
+        assert_eq!(
+            CreditsMenuOption::ALL[sm.credits_menu_index],
+            CreditsMenuOption::MariaEnding4k
+        );
         sm.handle_input(MenuNavAction::Confirm);
         assert!(sm.is_fading_out);
         sm.tick(0.6);
         assert_eq!(
             sm.credits_sub_view,
             CreditsSubView::PlayingMovie {
-                choice: CreditsMenuOption::MariaEnding,
+                choice: CreditsMenuOption::MariaEnding4k,
             }
         );
         assert!(sm.is_fading_in);

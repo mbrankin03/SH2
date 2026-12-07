@@ -192,27 +192,48 @@ pub(crate) fn redraw_frame(state: &mut AppState) {
         // or ending FMV selected by the player, then fade cleanly back to the `CREDITS` modal.
         use crate::rooms::fmv_player::FmvPlaybackSource;
         use sh2_ui::menu::{CreditsMenuOption, CreditsSubView};
-        let (movie_id, track) = match choice {
-            CreditsMenuOption::Sh2eeCredits
-            | CreditsMenuOption::TeamSilentCredits4k
-            | CreditsMenuOption::TeamSilentCreditsOriginal => ("credits", None),
-            CreditsMenuOption::LeaveEnding4k | CreditsMenuOption::LeaveEndingOriginal => {
-                ("end", Some(3usize))
+        let (movie_id, track, source) = match choice {
+            CreditsMenuOption::Sh2eeCredits4k => {
+                ("credits", None, FmvPlaybackSource::Upscaled4kMp4)
             }
-            CreditsMenuOption::MariaEnding => ("end", Some(0usize)),
-            CreditsMenuOption::InWaterEnding => ("end", Some(2usize)),
-            CreditsMenuOption::RebirthEnding => ("end", Some(1usize)),
-            CreditsMenuOption::DogEnding => ("end_dog", None),
-            CreditsMenuOption::BornFromAWishEnding => ("end_wish", None),
-        };
-        let source = match choice {
-            CreditsMenuOption::Sh2eeCredits => FmvPlaybackSource::Enhanced1080p60,
-            CreditsMenuOption::TeamSilentCredits4k | CreditsMenuOption::LeaveEnding4k => {
-                FmvPlaybackSource::Upscaled4kMp4
+            CreditsMenuOption::Sh2eeCredits1080p => {
+                ("credits", None, FmvPlaybackSource::Enhanced1080p60)
             }
-            CreditsMenuOption::TeamSilentCreditsOriginal
-            | CreditsMenuOption::LeaveEndingOriginal => FmvPlaybackSource::VanillaPc,
-            _ => state.fmv_playback.video_source,
+            CreditsMenuOption::CreatureLabsCredits => {
+                ("credits", None, FmvPlaybackSource::VanillaPc)
+            }
+            CreditsMenuOption::LeaveEnding4k => {
+                ("end", Some(3usize), FmvPlaybackSource::Upscaled4kMp4)
+            }
+            CreditsMenuOption::LeaveEndingOriginal => {
+                ("end", Some(3usize), FmvPlaybackSource::VanillaPc)
+            }
+            CreditsMenuOption::MariaEnding4k => {
+                ("end", Some(0usize), FmvPlaybackSource::Upscaled4kMp4)
+            }
+            CreditsMenuOption::MariaEndingOriginal => {
+                ("end", Some(0usize), FmvPlaybackSource::VanillaPc)
+            }
+            CreditsMenuOption::InWaterEnding4k => {
+                ("end", Some(2usize), FmvPlaybackSource::Upscaled4kMp4)
+            }
+            CreditsMenuOption::InWaterEndingOriginal => {
+                ("end", Some(2usize), FmvPlaybackSource::VanillaPc)
+            }
+            CreditsMenuOption::RebirthEnding4k => {
+                ("end", Some(1usize), FmvPlaybackSource::Upscaled4kMp4)
+            }
+            CreditsMenuOption::RebirthEndingOriginal => {
+                ("end", Some(1usize), FmvPlaybackSource::VanillaPc)
+            }
+            CreditsMenuOption::DogEnding4k => ("end_dog", None, FmvPlaybackSource::Upscaled4kMp4),
+            CreditsMenuOption::DogEndingOriginal => ("end_dog", None, FmvPlaybackSource::VanillaPc),
+            CreditsMenuOption::BornFromAWishEnding4k => {
+                ("end_wish", None, FmvPlaybackSource::Upscaled4kMp4)
+            }
+            CreditsMenuOption::BornFromAWishEndingOriginal => {
+                ("end_wish", None, FmvPlaybackSource::VanillaPc)
+            }
         };
         if state
             .fmv_session

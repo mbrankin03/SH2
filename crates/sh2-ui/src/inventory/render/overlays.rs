@@ -22,9 +22,10 @@ pub(super) fn draw_item_footer(
     // - Both Item Name `(0x14 = 20, 0x145 = 325)` and Description `(0x2d = 45, 0x168 = 360)` are
     //   drawn inside `fontCrushOn()` (`0x001b9f60`), selecting `FontSize[1]` (`16x24` body inside
     //   `32 * 24 / 30 = 25.6`-virtual-px cell) and `RETAIL_FONT1_WIDTHS` (`0x002fbf58`).
-    // - `kage_font` draws a `(+2, +2)` virtual-px gray shadow (`(128 >> 2) = 32` in 7-bit PS2
-    //   linear brightness = `25%` luminance -> `0.25^(1/2.2) * 255 ≈ 136` in sRGB) behind the
-    //   white foreground so glyphs carry authentic Silent Hill 2 weight on pure black.
+    // - `kage_font` draws a subtle `(+2, +2)` virtual-px gray pass (`(128 >> 2) = 32` in 7-bit
+    //   PS2 RGB -> `[64, 64, 64, 255]`) followed by the white foreground at `(0, 0)` with its
+    //   normal `fontFlush` `(+1, +1)` black drop shadow (`shadow: true`), separating the crisp
+    //   white glyphs cleanly from the subtle outer shadow.
     let small_px = ((25.6 * c.sy).round() as usize).max(11);
     let x_scale = c.sx / c.sy;
     let name_x = c.xi(20.0);
@@ -35,8 +36,8 @@ pub(super) fn draw_item_footer(
     let kage_dx = (2.0 * c.sx).round().max(1.0) as usize;
     let kage_dy = (2.0 * c.sy).round().max(1.0) as usize;
     let kage_shadow = Sh2TextColor::Custom {
-        top: [136, 136, 136, 255],
-        bottom: [136, 136, 136, 255],
+        top: [64, 64, 64, 255],
+        bottom: [64, 64, 64, 255],
     };
 
     if let Some(meta) = screen.selected_item_id().and_then(item_metadata) {
@@ -56,7 +57,7 @@ pub(super) fn draw_item_footer(
             small_px,
             x_scale,
             Sh2TextColor::White,
-            false,
+            true,
         );
         let mut line_y = desc_y;
         for line in meta.description.lines().take(3) {
@@ -76,7 +77,7 @@ pub(super) fn draw_item_footer(
                 small_px,
                 x_scale,
                 Sh2TextColor::White,
-                false,
+                true,
             );
             line_y += line_step;
         }

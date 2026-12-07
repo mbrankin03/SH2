@@ -72,9 +72,9 @@ pub(super) fn compose_credits_button_from_atlas(
         return None;
     }
 
-    // Pad horizontally and vertically for the unified Gaussian white outer glow.
-    let pad = (out_h / 5).max(6);
-    let letter_gap = ((ref_cap_h as f32) * 0.14).round().max(2.0) as usize;
+    // Pad horizontally and vertically for the wide `start01e.tex` white outer glow.
+    let pad = (out_h / 4).max(8);
+    let letter_gap = ((ref_cap_h as f32) * 0.09).round().max(2.0) as usize;
     let scaled_widths: Vec<usize> = slices
         .iter()
         .map(|g| {
@@ -127,19 +127,19 @@ pub(super) fn compose_credits_button_from_atlas(
         cursor_x += dst_w + letter_gap;
     }
 
-    // 2. Two-stage separable Gaussian glow matching `start01e.tex` (`OPTIONS`/`MOVIES`/`EXIT`):
-    //    tight bright white inner rim + soft outer halo.
+    // 2. Two-stage separable Gaussian glow calibrated to match `OPTIONS`/`MOVIES`/`EXIT`
+    //    in `start01e.tex` (`p90 ~ 120`, `p98 ~ 142`, wide bright white outer halo).
     let inner_glow =
-        separable_gaussian_blur(&core_mask, out_w, out_h, (out_h as f32 * 0.032).max(1.0));
+        separable_gaussian_blur(&core_mask, out_w, out_h, (out_h as f32 * 0.062).max(1.8));
     let outer_glow =
-        separable_gaussian_blur(&core_mask, out_w, out_h, (out_h as f32 * 0.078).max(2.0));
+        separable_gaussian_blur(&core_mask, out_w, out_h, (out_h as f32 * 0.145).max(3.5));
 
     // 3. Composite solid black letterforms (`RGB = 0`) over the two-stage white glow (`RGB = 255`).
     let mut out = vec![0u8; out_w * out_h * 4];
     for i in 0..(out_w * out_h) {
         let c = core_mask[i].clamp(0.0, 1.0);
-        let g = (inner_glow[i] * 2.85)
-            .max(outer_glow[i] * 1.45)
+        let g = (inner_glow[i] * 3.4)
+            .max(outer_glow[i] * 2.55)
             .clamp(0.0, 1.0);
         // Standard Porter-Duff `c over g`:
         let out_a = c + g * (1.0 - c);

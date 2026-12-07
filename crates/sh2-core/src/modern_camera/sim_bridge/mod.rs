@@ -206,7 +206,7 @@ impl SimulationCore {
     }
 
     /// Updates the camera controller's live viewport aspect ratio (`W / H`) while honoring the
-    /// active `controls.widescreen_rail_clearance` and `controls.intra_room_warp_policy` (`SH2-253`).
+    /// active `controls.widescreen_rail_clearance` (`SH2-253`).
     pub fn set_viewport_aspect(&mut self, viewport_aspect: f32, opts: &ControlOptions) {
         self.camera
             .set_aspect_rail_config(opts.aspect_rail_config(viewport_aspect));

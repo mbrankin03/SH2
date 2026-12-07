@@ -288,7 +288,7 @@ fn test_sh2_93_controls_tab_camera_mode_fov_and_sway_options() {
 
     let mut menu = OptionsMenu::new(AppConfig::default());
     menu.active_tab = OptionsTab::Controls;
-    assert_eq!(menu.item_count(), 17);
+    assert_eq!(menu.item_count(), 16);
 
     // Camera Mode: ClassicPs2Rail -> OverTheShoulder -> FirstPerson
     menu.selected_index = 5;
@@ -325,18 +325,12 @@ fn test_sh2_93_controls_tab_camera_mode_fov_and_sway_options() {
     menu.adjust_value(1);
     assert!(!menu.draft_config.controls.first_person_head_bob);
 
-    // Widescreen Rail Clearance & Intra-Room Camera Cuts (`SH2-169`)
+    // Widescreen Rail Clearance (`SH2-169`)
     menu.selected_index = 15;
     menu.adjust_value(1);
     assert_eq!(
         menu.draft_config.controls.widescreen_rail_clearance,
         sh2_core::widescreen_rail::WidescreenClearanceMode::DynamicAspectScaled
-    );
-    menu.selected_index = 16;
-    menu.adjust_value(1);
-    assert_eq!(
-        menu.draft_config.controls.intra_room_warp_policy,
-        sh2_core::widescreen_rail::IntraRoomWarpOption::SmoothWarpOutOnly
     );
 }
 

@@ -315,22 +315,24 @@ impl ShadowAtlasPipeline {
             cache: None,
         });
 
+        // Match `SkeletalVertex` exact field offsets via `offset_of!` (`pos=0, bone_indices=40, weights=56`, 72-byte stride).
         let skeletal_vb = [wgpu::VertexBufferLayout {
             array_stride: std::mem::size_of::<crate::skeletal::SkeletalVertex>() as u64,
             step_mode: wgpu::VertexStepMode::Vertex,
             attributes: &[
                 wgpu::VertexAttribute {
-                    offset: 0,
+                    offset: std::mem::offset_of!(crate::skeletal::SkeletalVertex, position) as u64,
                     shader_location: 0,
                     format: wgpu::VertexFormat::Float32x3,
                 },
                 wgpu::VertexAttribute {
-                    offset: 32,
+                    offset: std::mem::offset_of!(crate::skeletal::SkeletalVertex, bone_indices)
+                        as u64,
                     shader_location: 3,
                     format: wgpu::VertexFormat::Uint32x4,
                 },
                 wgpu::VertexAttribute {
-                    offset: 48,
+                    offset: std::mem::offset_of!(crate::skeletal::SkeletalVertex, weights) as u64,
                     shader_location: 4,
                     format: wgpu::VertexFormat::Float32x4,
                 },

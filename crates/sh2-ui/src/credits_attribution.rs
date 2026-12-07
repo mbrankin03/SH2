@@ -132,6 +132,92 @@ pub fn draw_attribution_credits_screen(
     );
 }
 
+/// Renders the interactive Title Screen `CREDITS` chooser menu (`TitlePhase::Credits`,
+/// `CreditsSubView::ChooserMenu`, `SH2-256`) letting the player pick which credits to watch:
+/// SH2:EE `sh2e/movie/credits.bik`, 4K AI Upscaled `credits_4k_master.mp4`, Vanilla PC
+/// `data/movie/credits.bik`, Ending Movie + Credits, or Credits & Attribution.
+pub fn draw_credits_chooser_menu(
+    rast: &mut TextRasterizer,
+    font: &AtlasFont,
+    selected_index: usize,
+    sh2ee_credits_available: bool,
+    vsr_4k_credits_available: bool,
+) {
+    use crate::menu::types::CreditsMenuOption;
+
+    let scale = (rast.height as f32 / 720.0).clamp(0.45, 1.5);
+    let panel_w = ((820.0 * scale) as usize).min(rast.width.saturating_sub(32));
+    let panel_h = ((440.0 * scale) as usize).min(rast.height.saturating_sub(48));
+    let panel_x = rast.width.saturating_sub(panel_w) / 2;
+    let panel_y = rast.height.saturating_sub(panel_h) / 2;
+    rast.fill_rect(panel_x, panel_y, panel_w, panel_h, [6, 8, 12, 224]);
+
+    let center_x = rast.width / 2;
+    font.draw_line_centered(
+        rast,
+        "CREDITS",
+        (center_x, panel_y + (26.0 * scale) as usize),
+        ((32.0 * scale) as usize).max(14),
+        Sh2TextColor::AmberHeader,
+        true,
+    );
+    font.draw_line_centered(
+        rast,
+        "Select which credits movie or attribution view to play",
+        (center_x, panel_y + (68.0 * scale) as usize),
+        ((16.0 * scale) as usize).max(10),
+        Sh2TextColor::MutedFooter,
+        true,
+    );
+
+    let start_y = panel_y + (116.0 * scale) as usize;
+    let step_y = (44.0 * scale) as usize;
+    let row_h = ((21.0 * scale) as usize).max(11);
+
+    for (idx, opt) in CreditsMenuOption::ALL.iter().enumerate() {
+        let is_selected = idx == selected_index;
+        let is_available = match opt {
+            CreditsMenuOption::Sh2eeCredits => sh2ee_credits_available,
+            CreditsMenuOption::Upscaled4kCredits => vsr_4k_credits_available,
+            _ => true,
+        };
+        let suffix = match opt {
+            CreditsMenuOption::Sh2eeCredits if !sh2ee_credits_available => " [Requires SH2:EE]",
+            CreditsMenuOption::Upscaled4kCredits if !vsr_4k_credits_available => " [Not Installed]",
+            _ => "",
+        };
+        let prefix = if is_selected { "> " } else { "  " };
+        let line = format!("{prefix}{}{suffix}", opt.label());
+        let color = if !is_available {
+            Sh2TextColor::MutedFooter
+        } else if is_selected {
+            Sh2TextColor::GoldSelected
+        } else {
+            Sh2TextColor::SilverUnselected
+        };
+        font.draw_line_centered(
+            rast,
+            &line,
+            (center_x, start_y + idx * step_y),
+            row_h,
+            color,
+            true,
+        );
+    }
+
+    font.draw_line_centered(
+        rast,
+        "Up/Down: Select   |   Enter: Watch   |   Esc: Back",
+        (
+            center_x,
+            panel_y + panel_h.saturating_sub((36.0 * scale) as usize),
+        ),
+        ((15.0 * scale) as usize).max(9),
+        Sh2TextColor::MutedFooter,
+        true,
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

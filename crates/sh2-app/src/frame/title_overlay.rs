@@ -193,6 +193,15 @@ pub(super) fn render_title_menu_overlay(
                 let mut h = sh2_ui::UiFingerprintHasher::with_tag(0x5449_544C_4543_5244);
                 h.write_usize(rast_vp.0);
                 h.write_usize(rast_vp.1);
+                h.write_usize(state.menu_ctrl.title_sm.credits_menu_index);
+                h.write_bool(state.menu_ctrl.title_sm.sh2ee_credits_available);
+                h.write_bool(state.menu_ctrl.title_sm.vsr_4k_credits_available);
+                let sub_tag: u8 = match state.menu_ctrl.title_sm.credits_sub_view {
+                    sh2_ui::menu::CreditsSubView::ChooserMenu => 0,
+                    sh2_ui::menu::CreditsSubView::AttributionScreen => 1,
+                    sh2_ui::menu::CreditsSubView::PlayingMovie { .. } => 2,
+                };
+                h.write_u8(sub_tag);
                 h.write_f32(ui_vp.0);
                 h.write_f32(ui_vp.1);
                 h.write_f32(ui_vp.2);

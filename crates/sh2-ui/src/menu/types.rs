@@ -55,6 +55,65 @@ pub enum MainMenuOption {
     Exit = 5,
 }
 
+/// Selectable entries inside the Title Screen `CREDITS` chooser submenu (`SH2-256`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CreditsMenuOption {
+    /// Silent Hill 2: Enhanced Edition team credits (`sh2e/movie/credits.bik`, 1080p, 145.4 s).
+    Sh2eeCredits,
+    /// 4K AI Upscaled credits (`credits_4k_master.mp4` / `credits.mp4`, when downloaded).
+    Upscaled4kCredits,
+    /// Original Team Silent 2001 PC credits (`data/movie/credits.bik`, 640×480, 93.0 s).
+    VanillaCredits,
+    /// Leave ending movie (`end.bik`, track 3) chained into the active credits roll (`credits.bik`).
+    EndingPlusCredits,
+    /// In-game Credits & Attribution text screen honoring Team Silent & the SH2:EE team.
+    AttributionAbout,
+    /// Return to the Main Menu.
+    Back,
+}
+
+impl CreditsMenuOption {
+    /// Ordered list of entries displayed in the `CREDITS` submenu.
+    pub const ALL: [Self; 6] = [
+        Self::Sh2eeCredits,
+        Self::Upscaled4kCredits,
+        Self::VanillaCredits,
+        Self::EndingPlusCredits,
+        Self::AttributionAbout,
+        Self::Back,
+    ];
+
+    /// Primary display label for this credits submenu entry.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Sh2eeCredits => "SH2:EE Credits (sh2e/movie/credits.bik)",
+            Self::Upscaled4kCredits => "4K AI Upscaled Credits (4K VSR Pack)",
+            Self::VanillaCredits => "Team Silent Credits (data/movie/credits.bik)",
+            Self::EndingPlusCredits => "Ending Movie + Credits (end.bik -> credits.bik)",
+            Self::AttributionAbout => "Credits & Attribution (About SH2:EE Team)",
+            Self::Back => "Back to Main Menu",
+        }
+    }
+}
+
+/// Active sub-view inside [`TitlePhase::Credits`] (`SH2-256`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CreditsSubView {
+    /// Interactive chooser menu allowing the player to pick which credits to view.
+    #[default]
+    ChooserMenu,
+    /// Full-screen Credits & Attribution text overlay (`draw_attribution_credits_screen`).
+    AttributionScreen,
+    /// Playing the selected credits FMV (`step = 0` for `end.bik`, `step = 1` for `credits.bik`).
+    PlayingMovie {
+        /// Selected credits entry driving the FMV source.
+        choice: CreditsMenuOption,
+        /// `0` = `end.bik` (Leave track 3), `1` = `credits.bik`.
+        step: u8,
+    },
+}
+
 impl MainMenuOption {
     /// Legacy 4-item default list preserved for existing callers (`NewGame`, `Continue`, `Options`, `Exit`).
     pub const ALL: [MainMenuOption; 4] = [

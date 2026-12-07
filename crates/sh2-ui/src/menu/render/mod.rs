@@ -258,12 +258,24 @@ pub fn draw_title_screen(
                             Some((AuthenticButtonSprite::Options, 150.0_f32))
                         }
                         MainMenuOption::Movies => Some((AuthenticButtonSprite::Movies, 124.0_f32)),
+                        MainMenuOption::Credits if atlas.credits_btn_rgba.is_some() => {
+                            Some((AuthenticButtonSprite::Credits, 144.0_f32))
+                        }
                         MainMenuOption::Credits => None,
                         MainMenuOption::Exit => Some((AuthenticButtonSprite::Exit, 128.0_f32)),
                     };
 
                     if let Some((sprite, glow_virt_w)) = sprite_entry {
-                        let rect = sprite.atlas_rect();
+                        let rect = if sprite == AuthenticButtonSprite::Credits {
+                            crate::button_atlas::AtlasRect {
+                                x: 0,
+                                y: 0,
+                                width: atlas.credits_btn_width,
+                                height: atlas.credits_btn_height,
+                            }
+                        } else {
+                            sprite.atlas_rect()
+                        };
                         let scaled_w = (rect.width as f32 * btn_scale) as i32;
                         let btn_h = (rect.height as f32 * btn_scale) as i32;
                         let btn_x = cx - (scaled_w / 2);
@@ -361,58 +373,26 @@ pub fn draw_title_screen(
                 }
             }
         }
-        TitlePhase::Credits => {
-            let hdr_sz = (20.0 * vp.scale_y).round().max(14.0) as usize;
-            let row_sz = (15.0 * vp.scale_y).round().max(11.0) as usize;
-            let foot_sz = (12.0 * vp.scale_y).round().max(10.0) as usize;
-
-            let (_, y_hdr) = vp.centered_to_px(0.0, -76.0);
-            let (_, y_dir) = vp.centered_to_px(0.0, -20.0);
-            let (_, y_cgi) = vp.centered_to_px(0.0, 12.0);
-            let (_, y_mus) = vp.centered_to_px(0.0, 44.0);
-            let (_, y_foot) = vp.centered_to_px(0.0, 164.0);
-
-            font.draw_line_centered(
-                rast,
-                "SILENT HILL 2 CREDITS",
-                (center_x, y_hdr.max(0) as usize),
-                hdr_sz,
-                Sh2TextColor::AmberHeader,
-                true,
-            );
-            font.draw_line_centered(
-                rast,
-                "DIRECTOR: MASASHI TSUBOYAMA",
-                (center_x, y_dir.max(0) as usize),
-                row_sz,
-                Sh2TextColor::White,
-                true,
-            );
-            font.draw_line_centered(
-                rast,
-                "CGI & CHARACTER DESIGN: TAKAYOSHI SATO",
-                (center_x, y_cgi.max(0) as usize),
-                row_sz,
-                Sh2TextColor::White,
-                true,
-            );
-            font.draw_line_centered(
-                rast,
-                "MUSIC & SOUND DESIGN: AKIRA YAMAOKA",
-                (center_x, y_mus.max(0) as usize),
-                row_sz,
-                Sh2TextColor::White,
-                true,
-            );
-            font.draw_line_centered(
-                rast,
-                "[Press Esc / Cancel to Return]",
-                (center_x, y_foot.max(0) as usize),
-                foot_sz,
-                Sh2TextColor::MutedFooter,
-                true,
-            );
-        }
+        TitlePhase::Credits => match sm.credits_sub_view {
+            crate::menu::types::CreditsSubView::ChooserMenu => {
+                crate::credits_attribution::draw_credits_chooser_menu(
+                    rast,
+                    font,
+                    sm.credits_menu_index,
+                    sm.sh2ee_credits_available,
+                    sm.vsr_4k_credits_available,
+                );
+            }
+            crate::menu::types::CreditsSubView::AttributionScreen => {
+                crate::credits_attribution::draw_attribution_credits_screen(
+                    rast,
+                    font,
+                    sm.sh2ee_credits_available,
+                    sm.sh2ee_credits_available,
+                );
+            }
+            crate::menu::types::CreditsSubView::PlayingMovie { .. } => {}
+        },
         TitlePhase::ExitConfirm => {
             // Same retail `sh2pc.exe` `FUN_00407610` (`0x00407610`) 512×448 confirmation geometry:
             // prompt at `(256, 232)` (`0, +8` centered), Yes at `(226, 266)` (`-30, +42`), No at `(286, 266)` (`+30, +42`).

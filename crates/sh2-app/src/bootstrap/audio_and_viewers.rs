@@ -68,6 +68,11 @@ pub(super) fn init_menu_and_audio(
     menu_ctrl
         .options_menu
         .set_sh2ee_install_status(&sh2ee_install, sh2ee_d3d8_prefs);
+    menu_ctrl.title_sm.sh2ee_credits_available = sh2ee_install.has_credits_bik;
+    menu_ctrl.title_sm.vsr_4k_credits_available =
+        resolver.resolve_4k_vsr_fmv_dir().is_some_and(|dir| {
+            dir.join("credits_4k_master.mp4").is_file() || dir.join("credits.mp4").is_file()
+        });
     tracing::info!(
         "Save directory resolved to {:?} (config: {:?})",
         menu_ctrl.save_dir,

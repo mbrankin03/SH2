@@ -91,10 +91,16 @@ pub struct TitleStateMachine {
     pub exit_confirm_index: usize,
     /// Set to `true` when the user confirms `Yes` on [`TitlePhase::ExitConfirm`]; `sh2-app` exits cleanly.
     pub exit_requested: bool,
-    /// Active FMV step inside [`TitlePhase::Credits`] (`SH2-256`):
-    /// `0` = Leave ending movie (`end.bik`, track `3`), `1` = staff credits (`sh2e/movie/credits.bik`
-    /// when SH2:EE is installed & enabled, else `data/movie/credits.bik`).
+    /// Active FMV step inside [`TitlePhase::Credits`] (`SH2-256`).
     pub credits_movie_step: u8,
+    /// Highlighted row index inside [`TitlePhase::Credits`] chooser (`0..CreditsMenuOption::ALL.len()`).
+    pub credits_menu_index: usize,
+    /// Active sub-view inside [`TitlePhase::Credits`] (chooser menu, attribution text, or FMV playback).
+    pub credits_sub_view: super::types::CreditsSubView,
+    /// `true` when `sh2e/movie/credits.bik` is detected on disk (`SH2-256`).
+    pub sh2ee_credits_available: bool,
+    /// `true` when a 4K VSR upscaled `credits` MP4 is detected on disk (`SH2-256`).
+    pub vsr_4k_credits_available: bool,
     /// Last audio cue emitted by state change.
     pub pending_audio_cue: MenuSoundCue,
 }
@@ -136,6 +142,10 @@ impl TitleStateMachine {
             exit_confirm_index: 1,
             exit_requested: false,
             credits_movie_step: 0,
+            credits_menu_index: 0,
+            credits_sub_view: super::types::CreditsSubView::ChooserMenu,
+            sh2ee_credits_available: false,
+            vsr_4k_credits_available: false,
             pending_audio_cue: MenuSoundCue::None,
         }
     }

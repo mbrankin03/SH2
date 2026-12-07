@@ -97,7 +97,10 @@ impl TitleStateMachine {
                             }
                             MainMenuOption::Credits => {
                                 self.phase = TitlePhase::Credits;
+                                self.credits_menu_index = 0;
                                 self.credits_movie_step = 0;
+                                self.credits_sub_view =
+                                    crate::menu::types::CreditsSubView::ChooserMenu;
                                 sound = MenuSoundCue::Confirm;
                             }
                             MainMenuOption::Exit => {
@@ -238,21 +241,102 @@ impl TitleStateMachine {
                 }
                 _ => {}
             },
-            TitlePhase::Credits => {
-                if matches!(action, MenuNavAction::Confirm | MenuNavAction::Cancel) {
-                    if self.credits_movie_step == 0 {
-                        // Match retail `sh2pc.exe` (`0x0059f9a8`): skipping `end.bik` advances
-                        // to `credits.bik` (`sh2e/movie/credits.bik` when SH2:EE is enabled).
-                        self.credits_movie_step = 1;
-                        sound = MenuSoundCue::Confirm;
-                    } else {
+            TitlePhase::Credits => match self.credits_sub_view {
+                crate::menu::types::CreditsSubView::ChooserMenu => match action {
+                    MenuNavAction::Up => {
+                        let n = crate::menu::types::CreditsMenuOption::ALL.len();
+                        self.credits_menu_index = if self.credits_menu_index == 0 {
+                            n - 1
+                        } else {
+                            self.credits_menu_index - 1
+                        };
+                        sound = MenuSoundCue::CursorMove;
+                    }
+                    MenuNavAction::Down => {
+                        let n = crate::menu::types::CreditsMenuOption::ALL.len();
+                        self.credits_menu_index = (self.credits_menu_index + 1) % n;
+                        sound = MenuSoundCue::CursorMove;
+                    }
+                    MenuNavAction::Confirm => {
+                        use crate::menu::types::{CreditsMenuOption, CreditsSubView};
+                        let choice = CreditsMenuOption::ALL[self.credits_menu_index];
+                        match choice {
+                            CreditsMenuOption::Sh2eeCredits => {
+                                if self.sh2ee_credits_available {
+                                    self.credits_movie_step = 1;
+                                    self.credits_sub_view =
+                                        CreditsSubView::PlayingMovie { choice, step: 1 };
+                                    sound = MenuSoundCue::Confirm;
+                                } else {
+                                    sound = MenuSoundCue::Cancel;
+                                }
+                            }
+                            CreditsMenuOption::Upscaled4kCredits => {
+                                if self.vsr_4k_credits_available {
+                                    self.credits_movie_step = 1;
+                                    self.credits_sub_view =
+                                        CreditsSubView::PlayingMovie { choice, step: 1 };
+                                    sound = MenuSoundCue::Confirm;
+                                } else {
+                                    sound = MenuSoundCue::Cancel;
+                                }
+                            }
+                            CreditsMenuOption::VanillaCredits => {
+                                self.credits_movie_step = 1;
+                                self.credits_sub_view =
+                                    CreditsSubView::PlayingMovie { choice, step: 1 };
+                                sound = MenuSoundCue::Confirm;
+                            }
+                            CreditsMenuOption::EndingPlusCredits => {
+                                self.credits_movie_step = 0;
+                                self.credits_sub_view =
+                                    CreditsSubView::PlayingMovie { choice, step: 0 };
+                                sound = MenuSoundCue::Confirm;
+                            }
+                            CreditsMenuOption::AttributionAbout => {
+                                self.credits_sub_view = CreditsSubView::AttributionScreen;
+                                sound = MenuSoundCue::Confirm;
+                            }
+                            CreditsMenuOption::Back => {
+                                self.phase = TitlePhase::MainMenu;
+                                self.attract_timer = TITLE_ATTRACT_TIMEOUT_SECS;
+                                sound = MenuSoundCue::Cancel;
+                            }
+                        }
+                    }
+                    MenuNavAction::Cancel => {
                         self.phase = TitlePhase::MainMenu;
-                        self.credits_movie_step = 0;
                         self.attract_timer = TITLE_ATTRACT_TIMEOUT_SECS;
                         sound = MenuSoundCue::Cancel;
                     }
+                    _ => {}
+                },
+                crate::menu::types::CreditsSubView::AttributionScreen => {
+                    if matches!(action, MenuNavAction::Confirm | MenuNavAction::Cancel) {
+                        self.credits_sub_view = crate::menu::types::CreditsSubView::ChooserMenu;
+                        sound = MenuSoundCue::Cancel;
+                    }
                 }
-            }
+                crate::menu::types::CreditsSubView::PlayingMovie { choice, step } => {
+                    if matches!(action, MenuNavAction::Confirm | MenuNavAction::Cancel) {
+                        if choice == crate::menu::types::CreditsMenuOption::EndingPlusCredits
+                            && step == 0
+                        {
+                            self.credits_movie_step = 1;
+                            self.credits_sub_view =
+                                crate::menu::types::CreditsSubView::PlayingMovie {
+                                    choice,
+                                    step: 1,
+                                };
+                            sound = MenuSoundCue::Confirm;
+                        } else {
+                            self.credits_movie_step = 0;
+                            self.credits_sub_view = crate::menu::types::CreditsSubView::ChooserMenu;
+                            sound = MenuSoundCue::Cancel;
+                        }
+                    }
+                }
+            },
             TitlePhase::ExitConfirm => match action {
                 MenuNavAction::Left
                 | MenuNavAction::Right

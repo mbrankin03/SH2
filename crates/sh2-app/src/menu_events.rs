@@ -107,22 +107,28 @@ pub(crate) fn handle_title_menu_key_input(state: &mut AppState, key_code: KeyCod
         return;
     }
 
-    // Confirm / Cancel skips the current FMV in Main Menu `CREDITS` (`end.bik` -> `credits.bik` -> MainMenu, `SH2-256`)
+    // Confirm / Cancel skips the currently playing FMV in Main Menu `CREDITS` (`SH2-256`)
     if state.menu_ctrl.title_sm.phase == TitlePhase::Credits
         && matches!(
             key_code,
             KeyCode::Escape | KeyCode::Enter | KeyCode::NumpadEnter | KeyCode::Space
         )
     {
-        crate::rooms::fmv_player::stop_active_fmv_session(state);
-        if state.menu_ctrl.title_sm.credits_movie_step == 0 {
-            state.menu_ctrl.title_sm.credits_movie_step = 1;
-        } else {
-            state.menu_ctrl.title_sm.credits_movie_step = 0;
-            state.menu_ctrl.title_sm.phase = TitlePhase::MainMenu;
-            state.menu_ctrl.title_sm.start_fade_in();
+        if let sh2_ui::menu::CreditsSubView::PlayingMovie { choice, step } =
+            state.menu_ctrl.title_sm.credits_sub_view
+        {
+            crate::rooms::fmv_player::stop_active_fmv_session(state);
+            if choice == sh2_ui::menu::CreditsMenuOption::EndingPlusCredits && step == 0 {
+                state.menu_ctrl.title_sm.credits_movie_step = 1;
+                state.menu_ctrl.title_sm.credits_sub_view =
+                    sh2_ui::menu::CreditsSubView::PlayingMovie { choice, step: 1 };
+            } else {
+                state.menu_ctrl.title_sm.credits_movie_step = 0;
+                state.menu_ctrl.title_sm.credits_sub_view =
+                    sh2_ui::menu::CreditsSubView::ChooserMenu;
+            }
+            return;
         }
-        return;
     }
 
     // Intercept Confirm button if loading screen is active

@@ -33,8 +33,8 @@ pub use test_rooms::{
     TestRoomsHitTarget, TEST_ROOMS_VIRTUAL_H, TEST_ROOMS_VIRTUAL_W,
 };
 pub use types::{
-    resolve_effective_riddle, LaunchTarget, MainMenuOption, MenuNavAction, MenuSoundCue,
-    SaveAvailability, TestRoomKind, TitlePhase,
+    resolve_effective_riddle, CreditsMenuOption, CreditsSubView, LaunchTarget, MainMenuOption,
+    MenuNavAction, MenuSoundCue, SaveAvailability, TestRoomKind, TitlePhase,
 };
 
 #[cfg(test)]
@@ -255,8 +255,10 @@ mod tests {
     }
 
     #[test]
-    fn test_main_menu_credits_chains_end_and_credits_bik() {
+    fn test_main_menu_credits_chooser_and_fmv_chaining() {
         let mut sm = TitleStateMachine::new();
+        sm.sh2ee_credits_available = true;
+        sm.vsr_4k_credits_available = true;
         sm.show_phase_immediately(TitlePhase::MainMenu);
         let credits_idx = sm
             .visible_main_menu_options()
@@ -266,16 +268,44 @@ mod tests {
         sm.main_menu_index = credits_idx;
         sm.handle_input(MenuNavAction::Confirm);
         assert_eq!(sm.phase, TitlePhase::Credits);
-        assert_eq!(sm.credits_movie_step, 0);
+        assert_eq!(sm.credits_sub_view, CreditsSubView::ChooserMenu);
+        assert_eq!(sm.credits_menu_index, 0);
 
-        // Skipping `end.bik` advances to step 1 (`credits.bik` / `sh2e/movie/credits.bik`).
+        // Select SH2:EE Credits (index 0) -> starts SH2:EE credits FMV.
+        sm.handle_input(MenuNavAction::Confirm);
+        assert_eq!(
+            sm.credits_sub_view,
+            CreditsSubView::PlayingMovie {
+                choice: CreditsMenuOption::Sh2eeCredits,
+                step: 1,
+            }
+        );
         sm.handle_input(MenuNavAction::Cancel);
-        assert_eq!(sm.phase, TitlePhase::Credits);
-        assert_eq!(sm.credits_movie_step, 1);
+        assert_eq!(sm.credits_sub_view, CreditsSubView::ChooserMenu);
 
-        // Skipping `credits.bik` returns to MainMenu.
+        // Navigate to Ending Movie + Credits (index 3) -> step 0 (end.bik) -> skip -> step 1 (credits.bik) -> skip -> ChooserMenu.
+        sm.credits_menu_index = 3;
+        sm.handle_input(MenuNavAction::Confirm);
+        assert_eq!(
+            sm.credits_sub_view,
+            CreditsSubView::PlayingMovie {
+                choice: CreditsMenuOption::EndingPlusCredits,
+                step: 0,
+            }
+        );
+        sm.handle_input(MenuNavAction::Cancel);
+        assert_eq!(
+            sm.credits_sub_view,
+            CreditsSubView::PlayingMovie {
+                choice: CreditsMenuOption::EndingPlusCredits,
+                step: 1,
+            }
+        );
+        sm.handle_input(MenuNavAction::Cancel);
+        assert_eq!(sm.credits_sub_view, CreditsSubView::ChooserMenu);
+
+        // Esc from ChooserMenu returns to MainMenu.
         sm.handle_input(MenuNavAction::Cancel);
         assert_eq!(sm.phase, TitlePhase::MainMenu);
-        assert_eq!(sm.credits_movie_step, 0);
     }
 }

@@ -129,9 +129,17 @@ pub(crate) fn redraw_frame(state: &mut AppState) {
     let is_attract_fmv = !is_in_game
         && state.menu_ctrl.title_sm.attract_movie_requested
         && !state.menu_ctrl.title_sm.is_fading_out;
-    let is_title_credits_fmv = !is_in_game
+    let title_credits_play = if !is_in_game
         && state.menu_ctrl.title_sm.phase == TitlePhase::Credits
-        && !state.menu_ctrl.title_sm.is_fading_out;
+        && !state.menu_ctrl.title_sm.is_fading_out
+    {
+        match state.menu_ctrl.title_sm.credits_sub_view {
+            sh2_ui::menu::CreditsSubView::PlayingMovie { choice, step } => Some((choice, step)),
+            _ => None,
+        }
+    } else {
+        None
+    };
     if is_attract_fmv {
         if state.fmv_session.is_none() {
             if let Some(meta) = lookup_retail_fmv_meta("open") {
@@ -175,18 +183,27 @@ pub(crate) fn redraw_frame(state: &mut AppState) {
             state.menu_ctrl.title_sm.phase = TitlePhase::TitleLogo;
             state.menu_ctrl.title_sm.start_fade_in();
         }
-    } else if is_title_credits_fmv {
-        // Main Menu `CREDITS` (`SH2-256`): step 0 plays Leave ending `end.bik` (track 3),
-        // then step 1 chains into `credits.bik` (`sh2e/movie/credits.bik` when SH2:EE is
-        // installed & enabled, else vanilla `data/movie/credits.bik`).
-        let step = state.menu_ctrl.title_sm.credits_movie_step;
-        let (movie_id, track) = if step == 0 {
+    } else if let Some((choice, step)) = title_credits_play {
+        // Title Screen `CREDITS` chooser playback (`SH2-256`): honor the exact credits FMV
+        // source picked by the player (SH2:EE, 4K VSR upscaled, Vanilla .bik, or Ending + Credits).
+        use sh2_ui::menu::{CreditsMenuOption, CreditsSubView};
+        let (movie_id, track) = if choice == CreditsMenuOption::EndingPlusCredits && step == 0 {
             ("end", Some(3usize))
         } else {
             ("credits", None)
         };
-        // If a gamepad skip advanced `credits_movie_step` while the previous FMV was still open,
-        // stop the stale session so the next movie (`credits.bik`) opens immediately.
+        let source = match choice {
+            CreditsMenuOption::Sh2eeCredits => {
+                crate::rooms::fmv_player::FmvPlaybackSource::Enhanced1080p60
+            }
+            CreditsMenuOption::Upscaled4kCredits => {
+                crate::rooms::fmv_player::FmvPlaybackSource::Upscaled4kMp4
+            }
+            CreditsMenuOption::VanillaCredits => {
+                crate::rooms::fmv_player::FmvPlaybackSource::VanillaPc
+            }
+            _ => state.fmv_playback.video_source,
+        };
         if state
             .fmv_session
             .as_ref()
@@ -198,7 +215,6 @@ pub(crate) fn redraw_frame(state: &mut AppState) {
             if let Some(meta) = lookup_retail_fmv_meta(movie_id) {
                 state.fmv_playback.audio_track = track;
                 state.fmv_playback.is_paused = false;
-                let source = state.fmv_playback.video_source;
                 let audio_pack = state.bgm_manager.audio_pack_source;
                 state.fmv_session = open_fmv_session(
                     &state.render_ctx.device,
@@ -216,12 +232,13 @@ pub(crate) fn redraw_frame(state: &mut AppState) {
             rooms::fmv_player::tick_and_render_fmv_frame(state, dt_sec, aspect, grain_pct, false);
         if eof || state.fmv_session.is_none() {
             rooms::fmv_player::stop_active_fmv_session(state);
-            if step == 0 {
+            if choice == CreditsMenuOption::EndingPlusCredits && step == 0 {
                 state.menu_ctrl.title_sm.credits_movie_step = 1;
+                state.menu_ctrl.title_sm.credits_sub_view =
+                    CreditsSubView::PlayingMovie { choice, step: 1 };
             } else {
                 state.menu_ctrl.title_sm.credits_movie_step = 0;
-                state.menu_ctrl.title_sm.phase = TitlePhase::MainMenu;
-                state.menu_ctrl.title_sm.start_fade_in();
+                state.menu_ctrl.title_sm.credits_sub_view = CreditsSubView::ChooserMenu;
             }
         }
     } else {

@@ -13,7 +13,51 @@ fn test_options_tab_switching_and_editing() {
     menu.navigate_vertical(1); // Advanced Options
     assert!(menu.enter_submenu());
     assert_eq!(menu.active_tab, OptionsTab::Video);
-    assert_eq!(menu.item_count(), 25);
+    assert_eq!(menu.item_count(), 27);
+
+    // Verify Pre-Grain SMAA & Film Grain Style toggles (indices 25 & 26, `SH2-86`)
+    menu.selected_index = 25;
+    assert_eq!(
+        menu.draft_config.video.anti_aliasing,
+        sh2_core::config::AntiAliasingMode::Off
+    );
+    menu.adjust_value(1);
+    assert_eq!(
+        menu.draft_config.video.anti_aliasing,
+        sh2_core::config::AntiAliasingMode::SmaaLow
+    );
+    menu.adjust_value(1);
+    assert_eq!(
+        menu.draft_config.video.anti_aliasing,
+        sh2_core::config::AntiAliasingMode::SmaaHigh
+    );
+    menu.adjust_value(-1);
+    menu.adjust_value(-1);
+    assert_eq!(
+        menu.draft_config.video.anti_aliasing,
+        sh2_core::config::AntiAliasingMode::Off
+    );
+
+    menu.selected_index = 26;
+    assert_eq!(
+        menu.draft_config.video.film_grain_style,
+        sh2_core::config::FilmGrainStyle::Ps2Classic448p
+    );
+    menu.adjust_value(1);
+    assert_eq!(
+        menu.draft_config.video.film_grain_style,
+        sh2_core::config::FilmGrainStyle::Sh2EeVirtualScaled
+    );
+    menu.adjust_value(1);
+    assert_eq!(
+        menu.draft_config.video.film_grain_style,
+        sh2_core::config::FilmGrainStyle::Sh2EeNative128px
+    );
+    menu.adjust_value(1);
+    assert_eq!(
+        menu.draft_config.video.film_grain_style,
+        sh2_core::config::FilmGrainStyle::Ps2Classic448p
+    );
 
     // Verify Contact GTAO toggle (index 24, `SH2-102`: default OFF for strict 1:1 PS2/SH2:EE)
     menu.selected_index = 24;

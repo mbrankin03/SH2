@@ -53,5 +53,6 @@ mod renderer_suite {
     mod sh2_79_blood_effects_test;
     mod sh2_80_lake_water_test;
     mod sh2_81_shadows_lighting_test;
+    mod sh2_86_post_smaa_grain_trails_test;
     mod sh2_98_dust_and_fog_test;
 }

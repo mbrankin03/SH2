@@ -79,7 +79,7 @@ fn validate_all_inline_wgsl_shaders() {
         crate::skeletal::SkeletalPipeline::WGSL_SKINNING_SHADER
     );
 
-    let inline_shaders: [(&str, &str); 16] = [
+    let inline_shaders: [(&str, &str); 19] = [
         ("skeletal/shader.rs (with PCSS)", &skeletal_combined),
         (
             "fog/particles.rs",
@@ -112,6 +112,18 @@ fn validate_all_inline_wgsl_shaders() {
         (
             "post/gtao.wgsl",
             crate::post::gtao::ContactGtaoPipeline::WGSL_SHADER,
+        ),
+        (
+            "post/smaa/edge.wgsl",
+            crate::post::smaa::SmaaPipeline::EDGE_WGSL,
+        ),
+        (
+            "post/smaa/weights.wgsl",
+            crate::post::smaa::SmaaPipeline::WEIGHTS_WGSL,
+        ),
+        (
+            "post/smaa/blend.wgsl",
+            crate::post::smaa::SmaaPipeline::BLEND_WGSL,
         ),
         (
             "effects/blood.rs",

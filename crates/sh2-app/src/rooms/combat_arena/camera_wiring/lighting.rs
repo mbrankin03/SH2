@@ -481,6 +481,31 @@ pub(crate) fn update_spotlight_uniforms(state: &mut AppState, alpha: f32) {
             if let Some(ref env) = draw_env {
                 u.set_draw_env_constants(env, gun_light, dark_trim, is_dark_room);
             }
+            // SH2:EE grimy window & hospital glass door flashlight specular glint (`SH2-103`, `SH2-256`).
+            // Strictly gated on `enable_sh2ee_world_fixes`, non-Vanilla texture quality, and detected `sh2e/`.
+            static HAS_SH2E_DIR: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+            let has_sh2e_dir = *HAS_SH2E_DIR
+                .get_or_init(|| sh2_assets::AssetPathResolver::resolve().sh2e_dir.is_some());
+            let enable_sh2ee_fl_refl = state
+                .menu_ctrl
+                .options_menu
+                .original_config
+                .game
+                .enable_sh2ee_world_fixes
+                && video.texture_quality != sh2_core::config::WorldTextureQuality::OriginalPs2
+                && has_sh2e_dir;
+            let ps2_room_id = sh2_core::fog::room_id_from_stage_code(effective_room_code);
+            let brightness_red = if spot_active {
+                sh2_renderer::light::HOSPITAL_DOOR_BRIGHTNESS_DIVISOR * spot_gain
+            } else {
+                0.0
+            };
+            u.set_flashlight_reflection(
+                enable_sh2ee_fl_refl,
+                ps2_room_id,
+                world_color_rgb.unwrap_or([0, 0, 0]),
+                brightness_red,
+            );
             u
         };
     state.render_ctx.update_spotlight(&spot_uniforms);

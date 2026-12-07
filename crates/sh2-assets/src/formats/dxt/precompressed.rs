@@ -92,6 +92,45 @@ pub fn force_opaque_bc3_blocks(blocks: &mut [u8]) {
     }
 }
 
+/// Ensures every 4x4 BC3 (DXT4/DXT5) block in `blocks` decodes with `alpha >= 1` (preventing
+/// stray `alpha == 0` pixels from tripping `D3DCMP_GREATER / AREF = 0` alpha-test discard) while
+/// preserving all non-zero grime/roughness alpha values and RGB color payloads (`SH2-103`, `SH2-243`).
+pub fn clamp_nonzero_bc3_alpha(blocks: &mut [u8]) {
+    for chunk in blocks.as_chunks_mut::<16>().0 {
+        let a0 = chunk[0];
+        let a1 = chunk[1];
+        if a0 > a1 {
+            // 8-step linear ramp: minimum decoded alpha is `a1`
+            if a1 == 0 {
+                chunk[1] = 1;
+            }
+        } else {
+            // 6-step ramp + explicit `0` at index 6 and `255` at index 7
+            let new_a0 = a0.max(1);
+            let new_a1 = a1.max(1);
+            chunk[0] = new_a0;
+            chunk[1] = new_a1;
+            let mut bits = 0u64;
+            for i in 0..6 {
+                bits |= u64::from(chunk[2 + i]) << (8 * i);
+            }
+            let mut patched = bits;
+            for i in 0..16 {
+                let shift = 3 * i;
+                if ((bits >> shift) & 7) == 6 {
+                    // Remap explicit-0 index 6 -> index 0 (`new_a0 >= 1`)
+                    patched &= !(7u64 << shift);
+                }
+            }
+            if patched != bits {
+                for i in 0..6 {
+                    chunk[2 + i] = ((patched >> (8 * i)) & 0xFF) as u8;
+                }
+            }
+        }
+    }
+}
+
 /// Parses a pre-compressed `.dds` file (`DXT1`, `DXT5`, or `DX10` BC1/BC3/BC7) without decoding
 /// to RGBA8, extracting all valid 4x4-aligned mip levels for direct GPU upload (`SH2-219`).
 pub fn parse_dds_precompressed(data: &[u8]) -> Result<PrecompressedDds, AssetError> {

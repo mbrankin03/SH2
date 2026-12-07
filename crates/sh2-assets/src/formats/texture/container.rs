@@ -88,7 +88,8 @@ impl ContainerTexture {
         let kind = match self.format {
             0 => 1,
             1 | 2 => 3,
-            3 | 4 => 5,
+            3 => 4,
+            4 => 5,
             _ => {
                 return Err(AssetError::UnsupportedFormat(format!(
                     "Unsupported compressed DXT texture format: {}",
@@ -309,7 +310,8 @@ pub fn decode_texture_bytes(bytes: &[u8], path: &Path) -> Result<DecodedTexture,
                         let kind = match fmt {
                             0x100 => 1,         // DXT1
                             0x101 | 0x102 => 3, // DXT2/DXT3
-                            0x103 | 0x104 => 5, // DXT4/DXT5
+                            0x103 => 4,         // DXT4
+                            0x104 => 5,         // DXT5
                             _ => 3,
                         };
                         let bpp = if kind == 1 { 8 } else { 16 };

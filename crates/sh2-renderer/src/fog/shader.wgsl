@@ -58,6 +58,7 @@ struct SpotlightUniforms {
     map_base_ambient_c21: vec4<f32>,
     map_vertex_ambient_c22: vec4<f32>,
     char_global_ambient: vec4<f32>,
+    flashlight_reflection: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> fog: FogUniforms;

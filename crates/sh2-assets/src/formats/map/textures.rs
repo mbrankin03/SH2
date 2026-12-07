@@ -119,7 +119,8 @@ fn parse_textures_subfile_into(
                     match fmt {
                         0 => MapTexture::KIND_DXT1,     // BC1 / DXT1
                         1 | 2 => MapTexture::KIND_DXT3, // BC2 / DXT3
-                        3 | 4 => MapTexture::KIND_DXT5, // BC3 / DXT5
+                        3 => MapTexture::KIND_DXT4, // BC3 / DXT4 (SH2:EE FlashlightReflection.cpp:98)
+                        4 => MapTexture::KIND_DXT5, // BC3 / DXT5
                         _ => MapTexture::KIND_DXT3,
                     }
                 };

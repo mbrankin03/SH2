@@ -19,16 +19,26 @@ impl TextureLoader {
         let mut overridden_count = 0usize;
 
         // Collect all texture IDs referenced by materials or already embedded in the map,
-        // skipping any `tex_id` listed in `exclude_map_tids` (`SH2-225`).
+        // skipping any `tex_id` listed in `exclude_map_tids` (`SH2-225`) or tagged as an
+        // SH2:EE `DXT4` grime-glass texture (`SH2-103`) whose alpha channel encodes the
+        // `FlashlightReflection.cpp` specular roughness mask (`1 - a`).
         let mut candidate_tids: Vec<u32> = target_map
             .textures
-            .keys()
-            .copied()
-            .filter(|tid| !self.exclude_map_tids.contains(tid))
+            .iter()
+            .filter(|(tid, tex)| !self.exclude_map_tids.contains(tid) && !tex.is_dxt4())
+            .map(|(&tid, _)| tid)
             .collect();
         for mat in &target_map.materials {
             let tid = mat.texture_id as u32;
-            if tid != 0 && !self.exclude_map_tids.contains(&tid) && !candidate_tids.contains(&tid) {
+            let is_dxt4 = target_map
+                .textures
+                .get(&tid)
+                .is_some_and(crate::formats::map::MapTexture::is_dxt4);
+            if tid != 0
+                && !is_dxt4
+                && !self.exclude_map_tids.contains(&tid)
+                && !candidate_tids.contains(&tid)
+            {
                 candidate_tids.push(tid);
             }
         }

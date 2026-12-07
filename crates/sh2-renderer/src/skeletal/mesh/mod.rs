@@ -19,7 +19,7 @@ use wgpu::util::DeviceExt;
 use super::body_region::{cranial_bone_mask, partition_first_person_triangles};
 use super::cutout::{decode_model_textures_for_inspection, is_opaque_cutout_primitive};
 use super::material::{
-    is_default_active_pose, pack_aligned_material_buffer, SkeletalMaterialUniforms,
+    is_default_active_pose, pack_aligned_material_buffer_for_model, SkeletalMaterialUniforms,
 };
 use super::transparent_sort::{TransparentSortData, TransparentSortScratch};
 
@@ -98,7 +98,7 @@ impl GpuSkeletalMesh {
 
         let min_align = device.limits().min_uniform_buffer_offset_alignment;
         let (material_bytes, material_offsets) =
-            pack_aligned_material_buffer(&model.primitives, min_align);
+            pack_aligned_material_buffer_for_model(model, min_align);
         let decoded_textures = decode_model_textures_for_inspection(model);
 
         let mut indices: Vec<u32> = Vec::new();

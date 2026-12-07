@@ -225,6 +225,40 @@ pub fn pack_aligned_material_buffer(
     (buf, offsets)
 }
 
+/// Packs per-primitive [`SkeletalMaterialUniforms`] for `model`, tagging primitives whose texture
+/// is an SH2:EE `D3DFMT_DXT4` (`fmt == 3`) hospital glass door texture (`b_d01.mdl`, `b_do4.mdl`,
+/// `b_dor.mdl`) via `_reserved[1] = 1.0` (`FlashlightReflection.cpp:150`, `SH2-103`).
+pub fn pack_aligned_material_buffer_for_model(
+    model: &ModelFile,
+    min_alignment: u32,
+) -> (Vec<u8>, Vec<u32>) {
+    let elem_size = std::mem::size_of::<SkeletalMaterialUniforms>();
+    let align = (min_alignment as usize).max(16);
+    let stride = elem_size.div_ceil(align) * align;
+
+    if model.primitives.is_empty() {
+        let mut buf = vec![0u8; stride];
+        let def = SkeletalMaterialUniforms::default();
+        buf[..elem_size].copy_from_slice(bytemuck::bytes_of(&def));
+        return (buf, Vec::new());
+    }
+
+    let mut buf = vec![0u8; stride * model.primitives.len()];
+    let mut offsets = Vec::with_capacity(model.primitives.len());
+
+    for (idx, prim) in model.primitives.iter().enumerate() {
+        let byte_offset = idx * stride;
+        let mut mat = SkeletalMaterialUniforms::from_primitive(prim);
+        if model.is_dxt4_texture(u32::from(prim.texture_index)) {
+            mat._reserved[1] = 1.0;
+        }
+        buf[byte_offset..byte_offset + elem_size].copy_from_slice(bytemuck::bytes_of(&mat));
+        offsets.push(byte_offset as u32);
+    }
+
+    (buf, offsets)
+}
+
 /// Returns whether a primitive with `pose_index` (`ModelMaterial::poseId` / PS2 `EquipmentId`)
 /// should be active by default when loading `model`.
 ///

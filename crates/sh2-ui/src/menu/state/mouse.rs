@@ -188,7 +188,7 @@ impl TitleStateMachine {
 
     /// Handles a left mouse click on the Test Rooms screen in physical window coordinates
     /// `(mouse_x, mouse_y)` (`SH2-215`):
-    /// - Clicking a [`TestRoomKind`] row selects and launches that room ([`MenuSoundCue::GameStartTransition`]).
+    /// - Clicking a [`super::super::types::TestRoomKind`] row selects and launches that room ([`MenuSoundCue::GameStartTransition`]).
     /// - Clicking the `<` / `>` header arrows steps the active selection up/down ([`MenuSoundCue::CursorMove`]).
     /// - Clicking empty space or margins is a no-op ([`MenuSoundCue::None`]).
     pub fn handle_test_rooms_mouse_click(

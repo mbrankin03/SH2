@@ -20,36 +20,34 @@ pub(super) fn draw_item_footer(
     // `SLUS_202.28` `font_print` (`0x001d4c00`, `Item/otn_itemmain.c:1995-2020`) & retail PC
     // `sh2pc.exe` (`sh2pc_00470000.c:2272, 2280`): both Item Name `(0x14 = 20, 0x145 = 325)` and
     // Description `(0x2d = 45, 0x168 = 360)` are drawn inside `fontCrushOn()` (`0x001b9f60`),
-    // selecting `FontSize[1]` (`16x24` = `0.8x` of `FontSize[0]` `20x30`, with `+1` virtual px
-    // extra inter-character tracking from `fontPrintStrMain` `0x001b4a10`, `Font/font.c:674-676`).
+    // selecting `FontSize[1]` (`16x24`) and `FontDataTable[1]` (`RETAIL_FONT1_WIDTHS` at
+    // `0x002fbf58`, `advance = width + 3`, `space = 7` virtual px from `Font/font.c:668-676`).
     let small_px = ((24.0 * c.sy).round() as usize).max(11);
     let x_scale = c.sx / c.sy;
     let name_x = c.xi(20.0);
-    let name_y = c.yi(309.0).saturating_sub(small_px / 2);
+    let name_y = c.yi(309.0).saturating_sub((small_px * 3) / 4);
     let desc_x = c.xi(45.0);
-    let desc_y = c.yi(344.0).saturating_sub(small_px / 2);
+    let desc_y = c.yi(344.0).saturating_sub((small_px * 3) / 4);
     let line_step = ((26.0 * c.sy).round() as usize).max(small_px + 2);
 
     if let Some(meta) = screen.selected_item_id().and_then(item_metadata) {
-        font.draw_line_styled_aspect_tracked(
+        font.draw_line_small_aspect(
             rasterizer,
             meta.name,
             (name_x, name_y),
             small_px,
             x_scale,
-            1.0,
             Sh2TextColor::White,
             true,
         );
         let mut line_y = desc_y;
         for line in meta.description.lines().take(3) {
-            font.draw_line_styled_aspect_tracked(
+            font.draw_line_small_aspect(
                 rasterizer,
                 line,
                 (desc_x, line_y),
                 small_px,
                 x_scale,
-                1.0,
                 Sh2TextColor::White,
                 true,
             );

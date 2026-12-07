@@ -101,6 +101,25 @@ pub const RETAIL_FONT0_WIDTHS: [u8; 224] = [
     10, 10, 10, 10, 0,
 ];
 
+/// Authentic 224-byte proportional character width table for `FONT_SMALL` (`FontSize[1] = 16x24`,
+/// enabled by `fontCrushOn()` `0x001b9f60`), extracted directly from PS2 prototype `SLUS_202.28`
+/// `FontDataTable[1]` (`0x002fbf48 + 0x10 = 0x002fbf58`).
+///
+/// In `SLUS_202.28` `fontPrintStrMain` (`0x001b4a10`, `Font/font.c:668-676`), when `_DAT_01157cb8 == 1`:
+/// - Space advance is `5 + 2 = 7` virtual `512x480` pixels.
+/// - Non-space glyph advance is `RETAIL_FONT1_WIDTHS[id] + 2 + 1 = RETAIL_FONT1_WIDTHS[id] + 3`
+///   virtual `512x480` pixels.
+pub const RETAIL_FONT1_WIDTHS: [u8; 224] = [
+    0, 4, 5, 8, 6, 10, 10, 3, 4, 4, 5, 8, 3, 4, 3, 8, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 3, 3, 8, 8, 8,
+    6, 9, 10, 8, 9, 10, 8, 7, 9, 10, 4, 4, 9, 8, 12, 10, 10, 8, 10, 8, 7, 8, 10, 9, 12, 8, 8, 8, 4,
+    8, 4, 8, 6, 4, 6, 7, 6, 8, 6, 4, 7, 7, 4, 3, 7, 4, 11, 7, 7, 8, 7, 5, 5, 4, 8, 7, 10, 7, 7, 6,
+    4, 8, 4, 8, 0, 0, 0, 4, 6, 6, 12, 6, 6, 4, 14, 7, 4, 12, 0, 0, 0, 0, 4, 4, 6, 6, 8, 6, 12, 4,
+    12, 5, 4, 10, 0, 0, 8, 0, 4, 6, 6, 8, 6, 8, 6, 8, 9, 4, 6, 8, 4, 7, 0, 5, 7, 4, 4, 4, 7, 8, 3,
+    4, 4, 4, 6, 10, 10, 10, 6, 10, 10, 10, 10, 10, 10, 12, 9, 8, 8, 8, 8, 4, 4, 4, 4, 10, 10, 10,
+    10, 10, 10, 10, 8, 10, 10, 10, 10, 10, 8, 8, 7, 6, 6, 6, 6, 6, 6, 9, 6, 6, 6, 6, 6, 4, 4, 4, 4,
+    7, 7, 7, 7, 7, 7, 7, 7, 7, 8, 8, 8, 8, 7, 8, 0,
+];
+
 /// Embedded grayscale atlas PNG for the 224 glyphs of the normal font (32 KB).
 const EMBEDDED_FONT_PNG: &[u8] = include_bytes!("../../assets/font_normal.png");
 

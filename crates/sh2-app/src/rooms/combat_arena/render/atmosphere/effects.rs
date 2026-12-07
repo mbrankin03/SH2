@@ -282,9 +282,10 @@ pub(crate) fn update_post_process_uniforms(
     if state.render_ctx.is_hdr_output_enabled() {
         state
             .render_ctx
-            .update_hdr_output(&sh2_renderer::post::HdrOutputUniforms::new(
+            .update_hdr_output(&sh2_renderer::post::HdrOutputUniforms::with_contrast(
                 hdr_peak_nits as f32,
                 hdr_paper_white_nits as f32,
+                active_cfg.video.hdr_contrast,
             ));
     }
 

@@ -31,6 +31,15 @@ pub const HDR_PAPER_WHITE_DEFAULT: u32 = 200;
 /// Step increment for HDR UI paper-white slider in nits (`SH2-97`).
 pub const HDR_PAPER_WHITE_STEP: u32 = 25;
 
+/// Minimum HDR shadow/mid-tone contrast multiplier (`0.80` = lifted shadows, `SH2-97`).
+pub const HDR_CONTRAST_MIN: f32 = 0.80;
+/// Maximum HDR shadow/mid-tone contrast multiplier (`1.25` = deeper CRT/OLED shadows, `SH2-97`).
+pub const HDR_CONTRAST_MAX: f32 = 1.25;
+/// Step increment for HDR contrast adjustment (`0.05`, `SH2-97`).
+pub const HDR_CONTRAST_STEP: f32 = 0.05;
+/// Default HDR contrast multiplier (`1.00` = pure Gamma 2.2 CRT/OLED response, `SH2-97`).
+pub const HDR_CONTRAST_DEFAULT: f32 = 1.00;
+
 /// Video and graphics options.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct VideoOptions {
@@ -116,6 +125,10 @@ pub struct VideoOptions {
     /// Calibrated HDR UI & subtitles paper-white luminance in nits (`100..=300`, `SH2-97`).
     #[serde(default = "default_hdr_paper_white_nits")]
     pub hdr_paper_white_nits: u32,
+    /// HDR shadow/mid-tone contrast multiplier (`0.80..=1.25`, `1.00` = pure Gamma 2.2 CRT/OLED
+    /// black floor without lifting `0.000 nit` black, `SH2-97`).
+    #[serde(default = "default_hdr_contrast")]
+    pub hdr_contrast: f32,
     /// QD-OLED Care Mode: automatic static HUD auto-dimming (`100% -> 25%`) and subtle `±2 px`
     /// sinusoidal pixel orbiting (`native-upgrade`, `SH2-97`).
     #[serde(default)]
@@ -139,6 +152,10 @@ const fn default_hdr_peak_nits() -> u32 {
 
 const fn default_hdr_paper_white_nits() -> u32 {
     HDR_PAPER_WHITE_DEFAULT
+}
+
+const fn default_hdr_contrast() -> f32 {
+    HDR_CONTRAST_DEFAULT
 }
 
 impl Default for VideoOptions {
@@ -173,6 +190,7 @@ impl Default for VideoOptions {
             hdr_output: false,
             hdr_peak_nits: HDR_PEAK_NITS_DEFAULT,
             hdr_paper_white_nits: HDR_PAPER_WHITE_DEFAULT,
+            hdr_contrast: HDR_CONTRAST_DEFAULT,
             oled_care_mode: false,
             oled_pillarbar_guard: false,
             enable_enhanced_title_screen: true,

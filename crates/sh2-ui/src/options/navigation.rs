@@ -216,7 +216,7 @@ impl OptionsMenu {
                 Some(OptionsSoundCue::ConfirmSave)
             }
             OptionsSubScreen::HdrCalibrationWizard => {
-                if self.hdr_wizard_row == 5 {
+                if self.hdr_wizard_row == super::hdr_wizard::HDR_WIZARD_ROW_COUNT - 1 {
                     super::hdr_wizard::reset_hdr_wizard_defaults(self);
                     self.is_dirty = self.draft_config != self.original_config;
                     Some(OptionsSoundCue::ValueChange)

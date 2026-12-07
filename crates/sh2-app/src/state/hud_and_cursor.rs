@@ -387,6 +387,110 @@ impl AppState {
         );
     }
 
+    /// Renders a physical high-nit scRGB Peak-Clipping Calibration Target (`peak_nits` outer
+    /// square vs `0.90 * peak_nits` inner square) directly onto an `Rgba16Float` HDR swapchain
+    /// inside the upper-right column of the HDR Calibration Wizard (`SH2-97`).
+    ///
+    /// Players raise `HDR Peak Nits` until the inner square barely blends into the outer square,
+    /// calibrating directly against their OLED panel's exact hardware peak luminance ceiling.
+    pub fn draw_hdr_peak_clip_target(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        surface_view: &wgpu::TextureView,
+        peak_nits: u32,
+    ) {
+        if !self.render_ctx.is_hdr_output_enabled() {
+            return;
+        }
+        let sw = self.surface_config.width.max(1) as f32;
+        let sh = self.surface_config.height.max(1) as f32;
+        let box_sz = (sh * 0.11).round().max(32.0);
+        let right_cx = sw * (5.0 / 6.0);
+        let box_x = (right_cx - box_sz * 0.5).round();
+        let box_y = (sh * 0.06).round();
+        let inner_pad = (box_sz * 0.25).round().max(6.0);
+
+        let outer_scrgb = sh2_renderer::post::nits_to_scrgb(peak_nits as f32);
+        let inner_scrgb = sh2_renderer::post::nits_to_scrgb(peak_nits as f32 * 0.90);
+
+        let tex = self
+            .render_ctx
+            .device
+            .create_texture(&wgpu::TextureDescriptor {
+                label: Some("HDR Peak Clip 1x1 White"),
+                size: wgpu::Extent3d {
+                    width: 1,
+                    height: 1,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            });
+        self.render_ctx.queue.write_texture(
+            wgpu::ImageCopyTexture {
+                texture: &tex,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            &[255u8, 255, 255, 255],
+            wgpu::ImageDataLayout {
+                offset: 0,
+                bytes_per_row: Some(4),
+                rows_per_image: Some(1),
+            },
+            wgpu::Extent3d {
+                width: 1,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
+        );
+        let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
+
+        for (scrgb, vp) in [
+            (outer_scrgb, (box_x, box_y, box_sz, box_sz)),
+            (
+                inner_scrgb,
+                (
+                    box_x + inner_pad,
+                    box_y + inner_pad,
+                    (box_sz - inner_pad * 2.0).max(4.0),
+                    (box_sz - inner_pad * 2.0).max(4.0),
+                ),
+            ),
+        ] {
+            let u = [scrgb, scrgb, scrgb, 1.0, 0.0, 0.0, 1.0, 1.0];
+            let buf = self
+                .render_ctx
+                .device
+                .create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("HDR Peak Clip Uniform"),
+                    size: 32,
+                    usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                });
+            self.render_ctx
+                .queue
+                .write_buffer(&buf, 0, bytemuck::cast_slice(&u));
+            let bg = self.blitter.create_bind_group_with_uniform_buffer(
+                &self.render_ctx.device,
+                &view,
+                &buf,
+            );
+            self.blitter.render_with_bind_group_in_viewport(
+                encoder,
+                &bg,
+                surface_view,
+                wgpu::LoadOp::Load,
+                vp,
+            );
+        }
+    }
+
     /// Uploads the dedicated 4:3 (`1920x1440`) PS2 UI rasterizer buffer and blits it into
     /// `viewport` (`ps2_ui_canvas_rect`) with 1:1 square pixels and zero horizontal font squish.
     #[cfg(feature = "dev-tools")]

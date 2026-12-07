@@ -291,6 +291,16 @@ pub(super) fn present_to_surface(state: &mut AppState, is_in_game: bool) -> Opti
         render_title_menu_overlay(state, &mut encoder, &surface_view);
     }
 
+    if state.menu_ctrl.options_menu.sub_screen == sh2_ui::OptionsSubScreen::HdrCalibrationWizard {
+        let peak_nits = state
+            .menu_ctrl
+            .options_menu
+            .draft_config
+            .video
+            .hdr_peak_nits;
+        state.draw_hdr_peak_clip_target(&mut encoder, &surface_view, peak_nits);
+    }
+
     #[cfg(feature = "dev-tools")]
     crate::dev_console_hud::render_dev_console_if_open(state, &mut encoder, &surface_view);
 

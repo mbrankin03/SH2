@@ -35,52 +35,69 @@ pub fn evaluate_hdr_scrgb_luminance(scene_val: f32, peak_nits: f32, paper_white_
     if scene_val <= 0.0 || !scene_val.is_finite() {
         return 0.0;
     }
-    let linear = if scene_val <= 0.04045 {
-        scene_val / 12.92
-    } else if scene_val <= 1.0 {
-        ((scene_val + 0.055) / 1.055).powf(2.4)
+    let linear = if scene_val <= 1.0 {
+        scene_val.powf(2.2)
     } else {
-        1.0 + (scene_val - 1.0) * 2.4
+        1.0 + (scene_val - 1.0) * 2.2
     };
     let peak_scrgb = peak_nits.max(SCRGB_REFERENCE_WHITE_NITS) / SCRGB_REFERENCE_WHITE_NITS;
     let pw_scrgb = paper_white_nits.max(SCRGB_REFERENCE_WHITE_NITS) / SCRGB_REFERENCE_WHITE_NITS;
+    let expanded = if linear > 0.50 {
+        let peak_ratio = (peak_scrgb / pw_scrgb.max(1.0)).max(1.0);
+        let hi_gain = 1.0 + (peak_ratio - 1.0) * 0.35;
+        0.50 + (linear - 0.50) * hi_gain
+    } else {
+        linear
+    };
     let knee = pw_scrgb * DEFAULT_HDR_SHOULDER_KNEE_RATIO;
-    let scaled = linear * pw_scrgb;
-    if scaled <= knee {
+    let scaled = expanded * pw_scrgb;
+    let mut mapped = if scaled <= knee {
         scaled
     } else {
         let headroom = (peak_scrgb - knee).max(0.01);
         let excess = scaled - knee;
         knee + headroom * (excess / (excess + headroom))
+    };
+    let guard_knee = peak_scrgb * 0.85;
+    if mapped > guard_knee {
+        let ch_headroom = (peak_scrgb - guard_knee).max(0.01);
+        mapped = peak_scrgb - ch_headroom * (-((mapped - guard_knee) / ch_headroom)).exp();
     }
+    mapped
 }
 
 /// GPU uniform block for [`HdrOutputPipeline`] (`16` bytes, 16-byte aligned).
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
 pub struct HdrOutputUniforms {
-    /// `[peak_nits, paper_white_nits, shoulder_knee_ratio, _pad]`.
+    /// `[peak_nits, paper_white_nits, shoulder_knee_ratio, hdr_contrast]`.
     pub params: [f32; 4],
 }
 
 impl Default for HdrOutputUniforms {
     fn default() -> Self {
         Self {
-            params: [1000.0, 200.0, DEFAULT_HDR_SHOULDER_KNEE_RATIO, 0.0],
+            params: [1000.0, 200.0, DEFAULT_HDR_SHOULDER_KNEE_RATIO, 1.0],
         }
     }
 }
 
 impl HdrOutputUniforms {
-    /// Builds calibrated [`HdrOutputUniforms`] from user peak and UI paper-white nits.
+    /// Builds calibrated [`HdrOutputUniforms`] with default `1.0` Gamma 2.2 contrast.
     #[must_use]
     pub fn new(peak_nits: f32, paper_white_nits: f32) -> Self {
+        Self::with_contrast(peak_nits, paper_white_nits, 1.0)
+    }
+
+    /// Builds calibrated [`HdrOutputUniforms`] from peak nits, paper-white nits, and contrast (`0.80..=1.25`).
+    #[must_use]
+    pub fn with_contrast(peak_nits: f32, paper_white_nits: f32, hdr_contrast: f32) -> Self {
         Self {
             params: [
                 peak_nits.clamp(400.0, 1600.0),
                 paper_white_nits.clamp(100.0, 300.0),
                 DEFAULT_HDR_SHOULDER_KNEE_RATIO,
-                0.0,
+                hdr_contrast.clamp(0.80, 1.25),
             ],
         }
     }

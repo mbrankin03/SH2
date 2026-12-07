@@ -23,7 +23,7 @@ struct PostUniforms {
 };
 
 struct HdrOutputUniforms {
-    // `[peak_nits, paper_white_nits, shoulder_knee_ratio, _pad]`
+    // `[peak_nits, paper_white_nits, shoulder_knee_ratio, hdr_contrast]`
     params: vec4<f32>,
 };
 
@@ -45,35 +45,33 @@ const SH2EE_NOISE_BLEND_WEIGHT: f32 = 69.0 / 255.0;
 @group(0) @binding(4) var ps2_noise_tex: texture_2d<f32>;
 @group(0) @binding(5) var ps2_noise_sampler: sampler;
 
-// IEC 61966-2-1 sRGB EOTF on `[0, 1]` with linear continuation above `1.0` for HDR specular peaks.
-// Guarantees `0.0 -> 0.0` (true `0.000 nit` OLED black) with zero near-black shadow crush.
-fn scene_to_linear_hdr_channel(c: f32) -> f32 {
+// Pure Gamma 2.2 CRT/OLED EOTF on `[0, 1]` (RenoDX / Lilium OLED black-floor fix: avoids the
+// piecewise sRGB `c / 12.92` linear toe that lifts 0–5% near-black shadows on OLED panels),
+// modulated by user `hdr_contrast` (`0.80..1.25`) with C1 continuation above `1.0` for HDR peaks.
+fn scene_to_linear_hdr_channel(c: f32, gamma: f32) -> f32 {
     if (c <= 0.0) {
         return 0.0;
     }
-    if (c <= 0.04045) {
-        return c / 12.92;
-    }
     if (c <= 1.0) {
-        return pow((c + 0.055) / 1.055, 2.4);
+        return pow(c, gamma);
     }
-    // Preserve specular highlight energy above diffuse white (`1.0`) smoothly.
-    return 1.0 + (c - 1.0) * 2.4;
+    // C1-continuous linear continuation above diffuse white (`1.0`) for specular headroom.
+    return 1.0 + (c - 1.0) * gamma;
 }
 
-fn scene_to_linear_hdr(rgb: vec3<f32>) -> vec3<f32> {
+fn scene_to_linear_hdr(rgb: vec3<f32>, gamma: f32) -> vec3<f32> {
     return vec3<f32>(
-        scene_to_linear_hdr_channel(rgb.r),
-        scene_to_linear_hdr_channel(rgb.g),
-        scene_to_linear_hdr_channel(rgb.b),
+        scene_to_linear_hdr_channel(rgb.r, gamma),
+        scene_to_linear_hdr_channel(rgb.g, gamma),
+        scene_to_linear_hdr_channel(rgb.b, gamma),
     );
 }
 
-// RenoDX-inspired C1-continuous hue-preserving highlight roll-off in scRGB linear space:
+// RenoDX / AgX-inspired C1-continuous hue-preserving highlight roll-off in scRGB linear space:
 // - Below `knee`: exact 1:1 linear pass-through (`0.0 -> 0.000 nit` true OLED black).
-// - Above `knee`: compresses BT.709 luminance via smooth shoulder and applies a secondary
-//   RenoDX `ExponentialRollOff` per-channel peak guard so saturated highlights never hard-clip
-//   or shift hue when approaching `peak_scrgb`.
+// - Above `knee`: compresses BT.709 luminance via smooth shoulder, applies a secondary RenoDX
+//   `ExponentialRollOff` per-channel peak guard, and adds subtle incandescent desaturation
+//   ("blowout", up to 18%) in the top 15% of peak headroom so bright bulbs/flashes look natural.
 fn compress_scrgb_highlights(scrgb: vec3<f32>, peak_scrgb: f32, knee_scrgb: f32) -> vec3<f32> {
     let clamped = max(scrgb, vec3<f32>(0.0));
     let luma = dot(clamped, vec3<f32>(0.2126, 0.7152, 0.0722));
@@ -84,13 +82,16 @@ fn compress_scrgb_highlights(scrgb: vec3<f32>, peak_scrgb: f32, knee_scrgb: f32)
         let compressed_luma = knee_scrgb + headroom * (excess / (excess + headroom));
         mapped = clamped * (compressed_luma / luma);
     }
-    // RenoDX ExponentialRollOff peak guard on max RGB channel to prevent single-channel clipping.
+    // RenoDX ExponentialRollOff peak guard + incandescent highlight desaturation on top 15%.
     let max_ch = max(mapped.r, max(mapped.g, mapped.b));
     let guard_knee = peak_scrgb * 0.85;
     if (max_ch > guard_knee && max_ch > 1e-6) {
         let ch_headroom = max(peak_scrgb - guard_knee, 0.01);
         let compressed_max = peak_scrgb - ch_headroom * exp(-(max_ch - guard_knee) / ch_headroom);
         mapped = mapped * (compressed_max / max_ch);
+        let mapped_luma = dot(mapped, vec3<f32>(0.2126, 0.7152, 0.0722));
+        let blowout = clamp((compressed_max - guard_knee) / ch_headroom, 0.0, 1.0) * 0.18;
+        mapped = mix(mapped, vec3<f32>(mapped_luma), blowout);
     }
     return max(mapped, vec3<f32>(0.0));
 }
@@ -105,9 +106,11 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
     let peak_scrgb = max(hdr_cfg.params.x, 80.0) / SCRGB_REFERENCE_WHITE_NITS;
     let paper_white_scrgb = max(hdr_cfg.params.y, 80.0) / SCRGB_REFERENCE_WHITE_NITS;
     let knee_scrgb = paper_white_scrgb * clamp(hdr_cfg.params.z, 0.5, 1.0);
+    let hdr_contrast = select(clamp(hdr_cfg.params.w, 0.80, 1.25), 1.0, hdr_cfg.params.w <= 0.0);
+    let gamma = 2.2 * hdr_contrast;
 
     let scene_rgb = max(textureLoad(hdr_in, pixel_coords, 0).rgb * post.exposure, vec3<f32>(0.0));
-    let linear_hdr = scene_to_linear_hdr(scene_rgb);
+    let linear_hdr = scene_to_linear_hdr(scene_rgb, gamma);
     // RenoDX-style highlight headroom expansion above diffuse mid-tone (`0.50` linear) so
     // raising `hdr_peak_nits` (`400..1600`) visibly boosts flashlight hotspots, fluorescent lamps,
     // foggy sky, and muzzle flashes into real HDR headroom while keeping `0.000 nit` shadows untouched.
@@ -144,7 +147,7 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
 
     // PS2 Black/White/Red screen fade (`sh2gfw_Fade2` 0x00179d60, `sh2gfw_Fade3` 0x0017a2e0)
     if (post.fade_rgba.a > 0.001) {
-        let fade_target_scrgb = scene_to_linear_hdr(post.fade_rgba.rgb) * paper_white_scrgb;
+        let fade_target_scrgb = scene_to_linear_hdr(post.fade_rgba.rgb, 2.2) * paper_white_scrgb;
         out_scrgb = mix(out_scrgb, fade_target_scrgb, clamp(post.fade_rgba.a, 0.0, 1.0));
     }
 

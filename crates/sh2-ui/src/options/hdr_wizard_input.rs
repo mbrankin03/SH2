@@ -4,6 +4,7 @@
 //! the edge-to-edge widescreen presentation of `draw_hdr_calibration_wizard`.
 
 use sh2_core::config::video::{
+    HDR_CONTRAST_DEFAULT, HDR_CONTRAST_MAX, HDR_CONTRAST_MIN, HDR_CONTRAST_STEP,
     HDR_PAPER_WHITE_DEFAULT, HDR_PAPER_WHITE_MAX, HDR_PAPER_WHITE_MIN, HDR_PAPER_WHITE_STEP,
     HDR_PEAK_NITS_DEFAULT, HDR_PEAK_NITS_MAX, HDR_PEAK_NITS_MIN, HDR_PEAK_NITS_STEP,
 };
@@ -42,6 +43,18 @@ pub(crate) fn adjust_hdr_wizard_row(menu: &mut OptionsMenu, direction: i32) -> b
             next != cur
         }
         3 => {
+            let cur = menu.draft_config.video.hdr_contrast;
+            let raw = if forward {
+                cur + HDR_CONTRAST_STEP
+            } else {
+                cur - HDR_CONTRAST_STEP
+            };
+            let next = ((raw / HDR_CONTRAST_STEP).round() * HDR_CONTRAST_STEP)
+                .clamp(HDR_CONTRAST_MIN, HDR_CONTRAST_MAX);
+            menu.draft_config.video.hdr_contrast = next;
+            (next - cur).abs() > 1e-4
+        }
+        4 => {
             let cur = menu.draft_config.video.hdr_paper_white_nits;
             let next = if forward {
                 (cur + HDR_PAPER_WHITE_STEP).min(HDR_PAPER_WHITE_MAX)
@@ -52,11 +65,11 @@ pub(crate) fn adjust_hdr_wizard_row(menu: &mut OptionsMenu, direction: i32) -> b
             menu.draft_config.video.hdr_paper_white_nits = next;
             next != cur
         }
-        4 => {
+        5 => {
             menu.draft_config.video.oled_care_mode = !menu.draft_config.video.oled_care_mode;
             true
         }
-        5 => {
+        6 => {
             reset_hdr_wizard_defaults(menu);
             true
         }
@@ -68,6 +81,7 @@ pub(crate) fn adjust_hdr_wizard_row(menu: &mut OptionsMenu, direction: i32) -> b
 pub(crate) fn reset_hdr_wizard_defaults(menu: &mut OptionsMenu) {
     menu.draft_config.game.brightness_level = PS2_DEFAULT_BRIGHTNESS_LEVEL;
     menu.draft_config.video.hdr_peak_nits = HDR_PEAK_NITS_DEFAULT;
+    menu.draft_config.video.hdr_contrast = HDR_CONTRAST_DEFAULT;
     menu.draft_config.video.hdr_paper_white_nits = HDR_PAPER_WHITE_DEFAULT;
     menu.draft_config.video.oled_care_mode = false;
     menu.draft_config.video.oled_pillarbar_guard = false;
@@ -76,9 +90,9 @@ pub(crate) fn reset_hdr_wizard_defaults(menu: &mut OptionsMenu) {
 /// Normalized horizontal bounds of the center column (`[1/3 .. 2/3]`).
 const COL_X0: f32 = 1.0 / 3.0;
 const COL_X1: f32 = 2.0 / 3.0;
-/// Normalized vertical start (`45%`) and per-row height (`7%`) matching `draw_hdr_calibration_wizard`.
-const ROWS_TOP_Y: f32 = 0.45;
-const ROW_H: f32 = 0.07;
+/// Normalized vertical start (`44%`) and per-row height (`6.2%`) matching `draw_hdr_calibration_wizard`.
+const ROWS_TOP_Y: f32 = 0.44;
+const ROW_H: f32 = 0.062;
 /// Normalized horizontal bounds of the slider track inside the center column (`70%..95%` of center).
 const TRACK_X0: f32 = COL_X0 + (COL_X1 - COL_X0) * 0.70;
 const TRACK_X1: f32 = COL_X0 + (COL_X1 - COL_X0) * 0.95;
@@ -123,7 +137,7 @@ pub fn handle_hdr_wizard_mouse_click(
     let step_dir = if norm_x >= col_mid { 1 } else { -1 };
 
     let changed = match row {
-        0 | 4 => adjust_hdr_wizard_row(menu, 1),
+        0 | 5 => adjust_hdr_wizard_row(menu, 1),
         1 if on_track => {
             let steps = (HDR_PEAK_NITS_MAX - HDR_PEAK_NITS_MIN) / HDR_PEAK_NITS_STEP;
             let idx = (t * steps as f32).round() as u32;
@@ -139,6 +153,14 @@ pub fn handle_hdr_wizard_mouse_click(
             menu.draft_config.game.brightness_level != prev
         }
         3 if on_track => {
+            let raw = HDR_CONTRAST_MIN + t * (HDR_CONTRAST_MAX - HDR_CONTRAST_MIN);
+            let next = ((raw / HDR_CONTRAST_STEP).round() * HDR_CONTRAST_STEP)
+                .clamp(HDR_CONTRAST_MIN, HDR_CONTRAST_MAX);
+            let prev = menu.draft_config.video.hdr_contrast;
+            menu.draft_config.video.hdr_contrast = next;
+            (next - prev).abs() > 1e-4
+        }
+        4 if on_track => {
             let steps = (HDR_PAPER_WHITE_MAX - HDR_PAPER_WHITE_MIN) / HDR_PAPER_WHITE_STEP;
             let idx = (t * steps as f32).round() as u32;
             let next = (HDR_PAPER_WHITE_MIN + idx * HDR_PAPER_WHITE_STEP).min(HDR_PAPER_WHITE_MAX);
@@ -146,8 +168,8 @@ pub fn handle_hdr_wizard_mouse_click(
             menu.draft_config.video.hdr_paper_white_nits = next;
             next != prev
         }
-        1..=3 => adjust_hdr_wizard_row(menu, step_dir),
-        5 => {
+        1..=4 => adjust_hdr_wizard_row(menu, step_dir),
+        6 => {
             reset_hdr_wizard_defaults(menu);
             true
         }

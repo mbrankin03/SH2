@@ -14,7 +14,8 @@ use std::sync::{Mutex, OnceLock, RwLock};
 use sh2_assets::formats::texture::TextureLoader;
 use sh2_assets::AssetPathResolver;
 use sh2_core::config::video::{
-    HDR_PAPER_WHITE_MAX, HDR_PAPER_WHITE_MIN, HDR_PEAK_NITS_MAX, HDR_PEAK_NITS_MIN,
+    HDR_CONTRAST_MAX, HDR_CONTRAST_MIN, HDR_PAPER_WHITE_MAX, HDR_PAPER_WHITE_MIN,
+    HDR_PEAK_NITS_MAX, HDR_PEAK_NITS_MIN,
 };
 use sh2_core::config::{PS2_BRIGHTNESS_MULTIPLIERS, PS2_MAX_BRIGHTNESS_LEVEL};
 
@@ -23,8 +24,8 @@ use super::OptionsMenu;
 use crate::atlas_font::{AtlasFont, Sh2TextColor};
 use crate::font::TextRasterizer;
 
-/// Number of interactive rows in the 3-column HDR Calibration Wizard (`0..=5`).
-pub const HDR_WIZARD_ROW_COUNT: usize = 6;
+/// Number of interactive rows in the 3-column HDR Calibration Wizard (`0..=6`).
+pub const HDR_WIZARD_ROW_COUNT: usize = 7;
 
 /// Decoded RGBA8 reference scene for one column of the HDR calibration triptych.
 #[derive(Clone)]
@@ -55,7 +56,7 @@ static CUSTOM_WIZARD_SCENES: RwLock<Option<WizardSceneTriptych>> = RwLock::new(N
 static CACHED_WIZARD_BG: Mutex<Option<CachedWizardBg>> = Mutex::new(None);
 
 struct CachedWizardBg {
-    key: (usize, usize, u8, u32, bool, bool),
+    key: (usize, usize, u8, u32, u16, bool, bool),
     pixels: Vec<u8>,
 }
 
@@ -129,16 +130,19 @@ fn wizard_scenes() -> &'static WizardSceneTriptych {
 
 pub(crate) use super::hdr_wizard_input::{adjust_hdr_wizard_row, reset_hdr_wizard_defaults};
 
-/// Builds a 256-entry byte LUT for live exposure, HDR headroom boost, and column dimming.
+/// Builds a 256-entry byte LUT for live exposure, Gamma 2.2 contrast, HDR headroom, and dimming.
 fn build_channel_lut(
     exposure: f32,
     peak_boost: f32,
+    hdr_contrast: f32,
     hdr_output: bool,
     center_dim: f32,
 ) -> [u8; 256] {
     let mut lut = [0u8; 256];
+    let c_pow = hdr_contrast.clamp(HDR_CONTRAST_MIN, HDR_CONTRAST_MAX);
     for (i, slot) in lut.iter_mut().enumerate() {
-        let lit = (i as f32 / 255.0) * exposure;
+        let base = (i as f32 / 255.0).powf(c_pow);
+        let lit = base * exposure;
         let graded = if hdr_output {
             // Smooth highlight headroom expansion starting above shadow floor (`0.18`) so
             // adjusting `HDR Peak Nits` (`400..1600`) visibly lifts sky, lights, and pools
@@ -321,6 +325,13 @@ pub fn draw_hdr_calibration_wizard(
     let peak_frac = (peak.saturating_sub(HDR_PEAK_NITS_MIN) as f32)
         / (HDR_PEAK_NITS_MAX - HDR_PEAK_NITS_MIN) as f32;
     let peak_boost = 0.70 + peak_frac * 1.45;
+    let hdr_contrast = menu
+        .draft_config
+        .video
+        .hdr_contrast
+        .clamp(HDR_CONTRAST_MIN, HDR_CONTRAST_MAX);
+    let contrast_frac = (hdr_contrast - HDR_CONTRAST_MIN) / (HDR_CONTRAST_MAX - HDR_CONTRAST_MIN);
+    let contrast_key = (hdr_contrast * 100.0).round() as u16;
     let hdr_output = menu.draft_config.video.hdr_output;
     let pw = menu.draft_config.video.hdr_paper_white_nits;
     let pw_frac = (pw.saturating_sub(HDR_PAPER_WHITE_MIN) as f32)
@@ -330,7 +341,7 @@ pub fn draw_hdr_calibration_wizard(
     let col2_end = (w * 2) / 3;
     let center_w = col2_end.saturating_sub(col1_end);
     let custom_loaded = has_custom_wizard_scenes();
-    let bg_key = (w, h, lvl, peak, hdr_output, custom_loaded);
+    let bg_key = (w, h, lvl, peak, contrast_key, hdr_output, custom_loaded);
 
     // 1. Reuse cached 3-scene backdrop + scrim washes when only row focus or mouse cursor changed
     let mut cache_hit = false;
@@ -353,8 +364,8 @@ pub fn draw_hdr_calibration_wizard(
         let scenes = custom_ref
             .or(fallback_ref)
             .expect("wizard scenes available");
-        let full_lut = build_channel_lut(exposure, peak_boost, hdr_output, 1.0);
-        let center_lut = build_channel_lut(exposure, peak_boost, hdr_output, 0.85);
+        let full_lut = build_channel_lut(exposure, peak_boost, hdr_contrast, hdr_output, 1.0);
+        let center_lut = build_channel_lut(exposure, peak_boost, hdr_contrast, hdr_output, 0.85);
         blit_scene_column(rast, scenes.outdoor_fog.as_ref(), 0, col1_end, &full_lut, 0);
         blit_scene_column(
             rast,
@@ -450,14 +461,45 @@ pub fn draw_hdr_calibration_wizard(
         true,
     );
 
-    // 3. Six live interactive rows in the center column (SH2-style gold/crimson highlight + sliders)
-    let row_h = ((h * 7) / 100).max(26);
-    let rows_top_y = (h * 45) / 100;
+    // Subtle peak-clipping calibration target label in upper-right corner (the live GPU scRGB
+    // pass overlays true `peak_nits` vs `0.90 * peak_nits` squares directly inside this box).
+    let right_cx = col2_end + (w - col2_end) / 2;
+    let box_sz = (h * 11) / 100;
+    let box_x = right_cx.saturating_sub(box_sz / 2);
+    let box_y = (h * 6) / 100;
+    rast.fill_rect(
+        box_x.saturating_sub(2),
+        box_y.saturating_sub(2),
+        box_sz + 4,
+        box_sz + 4,
+        [0x50, 0x54, 0x5c, 0xff],
+    );
+    rast.fill_rect(box_x, box_y, box_sz, box_sz, [0xf2, 0xf2, 0xf2, 0xff]);
+    let inner_pad = (box_sz / 4).max(6);
+    rast.fill_rect(
+        box_x + inner_pad,
+        box_y + inner_pad,
+        box_sz.saturating_sub(inner_pad * 2),
+        box_sz.saturating_sub(inner_pad * 2),
+        [0xd8, 0xd8, 0xd8, 0xff],
+    );
+    font.draw_line_centered(
+        rast,
+        &format!("PEAK CLIP TARGET ({peak} NITS)"),
+        (right_cx, box_y + box_sz + (h * 2) / 100),
+        (11.0 * scale_y).round().max(9.0) as usize,
+        Sh2TextColor::SilverUnselected,
+        true,
+    );
+
+    // 3. Seven live interactive rows in the center column (SH2-style gold/crimson highlight + sliders)
+    let row_h = ((h * 62) / 1000).max(24);
+    let rows_top_y = (h * 44) / 100;
     let label_x = col1_end + (center_w * 5) / 100;
     let val_x = col1_end + (center_w * 50) / 100;
     let track_x = col1_end + (center_w * 70) / 100;
     let track_w = (center_w * 25) / 100;
-    let row_sz = (13.5 * scale_y).round().max(10.0) as usize;
+    let row_sz = (13.0 * scale_y).round().max(10.0) as usize;
 
     let rows: [(&str, String, Option<f32>); HDR_WIZARD_ROW_COUNT] = [
         (
@@ -478,6 +520,11 @@ pub fn draw_hdr_calibration_wizard(
             "Brightness",
             format!("{lvl} ({exposure:.2}x)"),
             Some(lvl as f32 / PS2_MAX_BRIGHTNESS_LEVEL as f32),
+        ),
+        (
+            "HDR Contrast",
+            format!("{hdr_contrast:.2} (G{:.2})", 2.2 * hdr_contrast),
+            Some(contrast_frac),
         ),
         ("UI Paper-White", format!("{pw}"), Some(pw_frac)),
         (

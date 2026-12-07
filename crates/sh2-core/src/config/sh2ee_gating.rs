@@ -11,8 +11,8 @@ use sh2_assets::Sh2eeD3d8IniPrefs;
 
 use super::{
     AntiAliasingMode, AppConfig, AudioPackPreference, CombatInputMode, CutawayQuality,
-    EnhancedPreset, FilmGrainStyle, FmvCutsceneSource, LightingProfile, ShadowQualityMode,
-    WaterQualityMode, WorldTextureQuality,
+    EnhancedPreset, FilmGrainStyle, FmvCutsceneSource, LightingProfile, LoadingScreenStyle,
+    ShadowQualityMode, WaterQualityMode, WorldTextureQuality,
 };
 use crate::cutaway::CutawayAspectMode;
 
@@ -54,6 +54,7 @@ impl AppConfig {
             )
             || self.audio.audio_pack_source == AudioPackPreference::Sh2eeLossless
             || self.controls.combat_input_mode == CombatInputMode::Sh2eeTapHold
+            || self.game.loading_screen_style == LoadingScreenStyle::RetailFootstepsSh2eeHd
     }
 
     /// Strictly locks and resets all SH2:EE enhancements to their 1:1 Vanilla PS2/PC
@@ -110,6 +111,9 @@ impl AppConfig {
         self.game.enable_sh2ee_world_fixes = false;
         self.game.enable_delayed_fade_in = false;
         self.game.enable_cutscene_unequip = false;
+        if self.game.loading_screen_style == LoadingScreenStyle::RetailFootstepsSh2eeHd {
+            self.game.loading_screen_style = LoadingScreenStyle::RetailFootstepsOriginal;
+        }
 
         *self != before
     }
@@ -146,9 +150,11 @@ impl AppConfig {
             if tex_hack {
                 self.video.texture_quality = WorldTextureQuality::Sh2eeHd;
                 self.video.cutaway_quality = CutawayQuality::Sh2eeHd;
+                self.game.loading_screen_style = LoadingScreenStyle::RetailFootstepsSh2eeHd;
             } else {
                 self.video.texture_quality = WorldTextureQuality::OriginalPs2;
                 self.video.cutaway_quality = CutawayQuality::OriginalPs2;
+                self.game.loading_screen_style = LoadingScreenStyle::RetailFootstepsOriginal;
             }
         }
         if let Some(sfx_hack) = prefs.enable_sfx_addr_hack {
@@ -248,6 +254,10 @@ mod tests {
         assert!(!cfg.game.enable_sh2ee_world_fixes);
         assert!(!cfg.game.enable_delayed_fade_in);
         assert!(!cfg.game.enable_cutscene_unequip);
+        assert_eq!(
+            cfg.game.loading_screen_style,
+            LoadingScreenStyle::RetailFootstepsOriginal
+        );
     }
 
     #[test]

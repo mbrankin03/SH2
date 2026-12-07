@@ -136,6 +136,8 @@ impl OptionsMenu {
                 );
                 baseline.active_tab = self.active_tab;
                 baseline.audio_devices = self.audio_devices.clone();
+                baseline.sh2ee_installed = self.sh2ee_installed;
+                baseline.sh2ee_footmark_present = self.sh2ee_footmark_present;
                 let Some((_, orig_val)) = baseline.item_display_cow(index) else {
                     return false;
                 };

@@ -10,56 +10,21 @@
 //!   (`FUN_00406ab0` -> `FUN_004783b0(4.0f)`), and renders `"NOW LOADING..."` (`common_msg_e.mes`
 //!   ID `25`) at `(480/640 * W, 424/480 * H)` with `fontWide(16, 24)`.
 
+mod path;
 mod render;
 mod sprite;
 
-pub use sprite::FootstepSprite;
+pub use path::{
+    FootstepPrint, LoadingPathPattern, FOOTSTEP_BOUNDS_LIMIT, FOOTSTEP_CADENCE_SECS,
+    FOOTSTEP_DECAY_SECS, FOOTSTEP_LATERAL_OFFSET, FOOTSTEP_UV_MAX, FOOTSTEP_UV_MIN,
+    FOOTSTEP_X_ASPECT, LOADING_ACTIVATION_DELAY_SECS, LOADING_MIN_DISPLAY_SECS, NOW_LOADING_NORM_X,
+    NOW_LOADING_NORM_Y, PS2_NOW_LOADING_BASE_XY, PS2_NOW_LOADING_JITTER_MOD,
+    PS2_NOW_LOADING_PERIOD_MASK, PS2_NOW_LOADING_X_MULT, PS2_NOW_LOADING_Y_MULT,
+};
+pub use sprite::{FootstepSprite, FootstepSpriteTier};
 
-/// Exact footstep cadence period in seconds (`sh2pc.exe` `FUN_00406be0` `0x0062edf4` = `1.0f`).
-pub const FOOTSTEP_CADENCE_SECS: f32 = 1.0;
-
-/// Exact footstep fade-to-black decay duration in seconds (`sh2pc.exe` `FUN_00406ab0` ->
-/// `FUN_004783b0(4.0f)` `0x40800000`; also `SLUS_202.28` `NowLoadingCheck` `0x00298fc0` = `4.0f`).
-pub const FOOTSTEP_DECAY_SECS: f32 = 4.0;
-
-/// Retail PC activation delay while faded black (`sh2pc.exe` `FUN_00406ab0`, `_DAT_0093268c >= 3.0f`).
-pub const LOADING_ACTIVATION_DELAY_SECS: f32 = 3.0;
-
-/// Retail PC minimum display hold timer (`sh2pc.exe` `FUN_00406ab0`, `_DAT_00932694 = 1.0f`).
-pub const LOADING_MIN_DISPLAY_SECS: f32 = 1.0;
-
-/// Alternating left/right lateral offset in virtual units (`sh2pc.exe` `FUN_004c8bc0`:
-/// `-30.0f` = `0xC1F00000` for `foot_side == 1`, `+30.0f` = `0x41F00000` for `foot_side == 0`).
-pub const FOOTSTEP_LATERAL_OFFSET: f32 = 30.0;
-
-/// Horizontal aspect correction applied in `FUN_004c87e0` (`0x004c87e0`: `vx *= 0.75`).
-pub const FOOTSTEP_X_ASPECT: f32 = 0.75;
-
-/// Path reset boundary in virtual coordinates (`FUN_004c87e0`: `|x| > 320.0 || |y| > 320.0`).
-pub const FOOTSTEP_BOUNDS_LIMIT: f32 = 320.0;
-
-/// Texture UV crop bounds (`sh2pc.exe` `0x00890af0` / `0x00890b10`: `3/64..61/64`).
-pub const FOOTSTEP_UV_MIN: f32 = 3.0 / 64.0;
-pub const FOOTSTEP_UV_MAX: f32 = 61.0 / 64.0;
-
-/// `"NOW LOADING..."` normalized screen position (`FUN_00406be0`: `480/640`, `424/480`).
-pub const NOW_LOADING_NORM_X: f32 = 480.0 / 640.0;
-pub const NOW_LOADING_NORM_Y: f32 = 424.0 / 480.0;
-
-/// PS2 prototype `NowLoadingDraw` (`SLUS_202.28` `0x00299170`) redraw mask (`_count_51 & 0x3f == 0`).
-pub const PS2_NOW_LOADING_PERIOD_MASK: i32 = 0x3f;
-
-/// PS2 prototype `NowLoadingDraw` (`SLUS_202.28` `0x00299170`) X hash multiplier (`_count_51 * 0xce5fdd`).
-pub const PS2_NOW_LOADING_X_MULT: i32 = 0x00ce_5fdd;
-
-/// PS2 prototype `NowLoadingDraw` (`SLUS_202.28` `0x00299170`) Y hash multiplier (`_count_51 * 0x2f6f`).
-pub const PS2_NOW_LOADING_Y_MULT: i32 = 0x2f6f;
-
-/// PS2 prototype `NowLoadingDraw` (`SLUS_202.28` `0x00299170`) jitter modulus (`% 5`).
-pub const PS2_NOW_LOADING_JITTER_MOD: i32 = 5;
-
-/// PS2 prototype `NowLoadingDraw` (`SLUS_202.28` `0x00299170`) base X/Y virtual coordinate (`0xfe` = `254`).
-pub const PS2_NOW_LOADING_BASE_XY: i32 = 0xfe;
+use path::FootstepPathState;
+use sh2_core::config::{AppConfig, LoadingScreenStyle};
 
 /// Visual presentation mode for [`LoadingScreen`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -94,91 +59,26 @@ impl LoadingScreenMode {
     }
 }
 
-/// The 8 edge-entry trajectory directions in `sh2pc.exe` `FUN_004c8590` (`dir = rand() & 7`,
-/// jump tables `0x004c87a0` & `0x004c87c0`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(u8)]
-pub enum LoadingPathPattern {
-    /// `dir 0`: `y0 = -230, x0 += 128`, `angle += 135°`
-    TopEdgeRight = 0,
-    /// `dir 1`: `y0 = +230, x0 += 128`, `angle -= 135°`
-    BottomEdgeRight = 1,
-    /// `dir 2`: `x0 = -230, y0 += 128`, `angle -= 45°`
-    LeftEdgeDown = 2,
-    /// `dir 3`: `x0 = +230, y0 += 128`, `angle -= 135°`
-    RightEdgeDown = 3,
-    /// `dir 4`: `y0 = +230, x0 -= 128`, `angle -= 45°`
-    BottomEdgeLeft = 4,
-    /// `dir 5`: `y0 = -230, x0 -= 128`, `angle += 45°`
-    TopEdgeLeft = 5,
-    /// `dir 6`: `x0 = +230, y0 -= 128`, `angle += 135°`
-    RightEdgeUp = 6,
-    /// `dir 7`: `x0 = -230, y0 -= 128`, `angle += 45°`
-    LeftEdgeUp = 7,
-}
-
-impl LoadingPathPattern {
-    pub const ALL: [Self; 8] = [
-        Self::TopEdgeRight,
-        Self::BottomEdgeRight,
-        Self::LeftEdgeDown,
-        Self::RightEdgeDown,
-        Self::BottomEdgeLeft,
-        Self::TopEdgeLeft,
-        Self::RightEdgeUp,
-        Self::LeftEdgeUp,
-    ];
-
-    /// Select one of the 8 `FUN_004c8590` directions from an index.
-    #[must_use]
-    pub const fn from_index(index: usize) -> Self {
-        Self::ALL[index & 7]
-    }
-
-    /// Human-readable label for debug/preview HUDs.
-    #[must_use]
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::TopEdgeRight => "0: TopEdgeRight (y=-230, x+=128, +135 deg)",
-            Self::BottomEdgeRight => "1: BottomEdgeRight (y=+230, x+=128, -135 deg)",
-            Self::LeftEdgeDown => "2: LeftEdgeDown (x=-230, y+=128, -45 deg)",
-            Self::RightEdgeDown => "3: RightEdgeDown (x=+230, y+=128, -135 deg)",
-            Self::BottomEdgeLeft => "4: BottomEdgeLeft (y=+230, x-=128, -45 deg)",
-            Self::TopEdgeLeft => "5: TopEdgeLeft (y=-230, x-=128, +45 deg)",
-            Self::RightEdgeUp => "6: RightEdgeUp (x=+230, y-=128, +135 deg)",
-            Self::LeftEdgeUp => "7: LeftEdgeUp (x=-230, y-=128, +45 deg)",
+/// Resolves `(mode, use_hd_footmark, use_4k_footmark)` from `cfg.effective_loading_screen_style()`
+/// and `cfg.video.texture_quality`, returning `None` when [`LoadingScreenStyle::Instant`] is active (`SH2-76`).
+#[must_use]
+pub const fn resolve_loading_screen_presentation(
+    cfg: &AppConfig,
+) -> Option<(LoadingScreenMode, bool, bool)> {
+    match cfg.effective_loading_screen_style() {
+        LoadingScreenStyle::RetailFootstepsOriginal => {
+            Some((LoadingScreenMode::RetailPcFootsteps, false, false))
         }
+        LoadingScreenStyle::RetailFootstepsSh2eeHd => Some((
+            LoadingScreenMode::RetailPcFootsteps,
+            true,
+            cfg.video.texture_quality.uses_4k_albedo(),
+        )),
+        LoadingScreenStyle::Ps2PrototypeText => {
+            Some((LoadingScreenMode::Ps2NowLoadingJitter, false, false))
+        }
+        LoadingScreenStyle::Instant => None,
     }
-}
-
-/// An individual stamped footstep quad in virtual 512×480 centered space (`FUN_004c87e0`).
-#[derive(Debug, Clone, Copy)]
-pub struct FootstepPrint {
-    /// Center X in virtual 512×480 space (`0..512` top-left equivalent = `cx + 256`).
-    pub x: f32,
-    /// Center Y in virtual 512×480 space (`0..480` top-left equivalent = `cy + 240`).
-    pub y: f32,
-    /// Orientation angle in radians (`angle_deg.to_radians()`).
-    pub angle: f32,
-    /// Half-size scale in virtual 512×480 units (`[30.0, 39.0]`, `FUN_004c8590`).
-    pub scale: f32,
-    /// Alternating foot side (`true` = `foot_side == 1`, U mirrored `61/64 -> 3/64`).
-    pub is_right: bool,
-    /// Current alpha opacity `[0.0..1.0]` decaying over `FOOTSTEP_DECAY_SECS = 4.0s`.
-    pub alpha: f32,
-}
-
-/// Active path parameters generated by `FUN_004c8590` (`0x004c8590`).
-#[derive(Debug, Clone, Copy)]
-struct FootstepPathState {
-    origin_x: f32,
-    origin_y: f32,
-    angle_rad: f32,
-    scale: f32,
-    stride_dy: f32,
-    local_y: f32,
-    foot_side: u8,
-    active: bool,
 }
 
 /// Loading screen state machine porting `sh2pc.exe` `FUN_00406ab0` / `FUN_00406be0` /
@@ -201,18 +101,18 @@ pub struct LoadingScreen {
     pub min_duration: f32,
     pub require_press_to_continue: bool,
     pub fade_alpha: f32,
-    /// Whether to use the SH2:EE HD `sh2e/effect/footmark.tbn2` (256×256) sprite when installed.
-    /// Set to `false` in strict 1:1 Vanilla PS2 mode (`WorldTextureQuality::OriginalPs2`).
+    /// Whether to use the SH2:EE HD `sh2e/effect/footmark.tbn2` (256x256) sprite when installed.
+    /// Set to `false` in strict 1:1 Vanilla PS2/PC mode (`LoadingScreenStyle::RetailFootstepsOriginal`).
     pub use_hd_footmark: bool,
     /// Whether to use the 4K AI Master `mods/sh2_4k_textures/effect/footmark.dds` sprite when installed.
-    /// Set to `true` only when `WorldTextureQuality::Ai4kMaster` is active (`SH2-142`).
+    /// Set to `true` only when `RetailFootstepsSh2eeHd` + `Ai4k*` texture tier is active (`SH2-142`, `SH2-76`).
     pub use_4k_footmark: bool,
     pub target_room_label: String,
     /// PS2 prototype `_count_51` 30 Hz frame counter (`SLUS_202.28` `NowLoadingDraw` `0x00299170`).
     pub ps2_frame_counter: i32,
-    /// Current jittered X coordinate in 512×480 virtual space (`(count * 0xce5fdd) % 5 + 0xfe`).
+    /// Current jittered X coordinate in 512x480 virtual space (`(count * 0xce5fdd) % 5 + 0xfe`).
     pub ps2_text_x_512: i32,
-    /// Current jittered Y coordinate in 512×480 virtual space (`(count * 0x2f6f) % 5 + 0xfe`).
+    /// Current jittered Y coordinate in 512x480 virtual space (`(count * 0x2f6f) % 5 + 0xfe`).
     pub ps2_text_y_480: i32,
     /// Current `"Now loading"` opacity decaying over 4.0s (`ScreenEffectFadeStart(4.0f, 1)`).
     pub ps2_text_alpha: f32,
@@ -229,6 +129,31 @@ impl LoadingScreen {
     pub fn new(target_label: impl Into<String>, min_duration: f32, require_press: bool) -> Self {
         let cycle = TRANSITION_CYCLE_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         Self::new_with_seed(target_label, min_duration, require_press, cycle)
+    }
+
+    /// Creates a [`LoadingScreen`] configured from [`AppConfig`] (`SH2-76`), returning `None`
+    /// when [`LoadingScreenStyle::Instant`] (or `debug.instant_room_transitions`) is active.
+    #[must_use]
+    pub fn from_config(target_label: impl Into<String>, cfg: &AppConfig) -> Option<Self> {
+        let (mode, use_hd, use_4k) = resolve_loading_screen_presentation(cfg)?;
+        let mut ls = Self::new(
+            target_label,
+            cfg.debug.min_loading_screen_seconds as f32,
+            cfg.debug.require_press_to_continue,
+        )
+        .with_mode(mode);
+        ls.use_hd_footmark = use_hd;
+        ls.use_4k_footmark = use_4k;
+        Some(ls)
+    }
+
+    /// Synchronizes `mode`, `use_hd_footmark`, and `use_4k_footmark` from `cfg` (`SH2-76`).
+    pub fn apply_config_style(&mut self, cfg: &AppConfig) {
+        if let Some((mode, use_hd, use_4k)) = resolve_loading_screen_presentation(cfg) {
+            self.mode = mode;
+            self.use_hd_footmark = use_hd;
+            self.use_4k_footmark = use_4k;
+        }
     }
 
     /// Creates a new footstep loading screen with an explicit deterministic seed.
@@ -266,20 +191,11 @@ impl LoadingScreen {
             ps2_text_alpha: 1.0,
             ps2_frame_accum: 0.0,
             rng_state,
-            path_state: FootstepPathState {
-                origin_x: 0.0,
-                origin_y: 0.0,
-                angle_rad: 0.0,
-                scale: 34.0,
-                stride_dy: -90.0,
-                local_y: 0.0,
-                foot_side: 0,
-                active: false,
-            },
+            path_state: FootstepPathState::inactive(),
         }
     }
 
-    /// Sets an explicit initial direction (`dir ∈ 0..8`, `FUN_004c8590`).
+    /// Sets an explicit initial direction (`dir in 0..8`, `FUN_004c8590`).
     pub fn with_pattern(mut self, pattern: LoadingPathPattern) -> Self {
         self.path_pattern = pattern;
         self.path_state.active = false;
@@ -316,88 +232,6 @@ impl LoadingScreen {
         let y = (count.wrapping_mul(PS2_NOW_LOADING_Y_MULT) % PS2_NOW_LOADING_JITTER_MOD)
             + PS2_NOW_LOADING_BASE_XY;
         (x, y)
-    }
-
-    fn next_rand(&mut self) -> u32 {
-        // Standard MSVC LCG matching `sh2pc.exe` `rand()` (`0..=32767`).
-        self.rng_state = self.rng_state.wrapping_mul(214_013).wrapping_add(2_531_011);
-        (self.rng_state >> 16) & 0x7fff
-    }
-
-    /// Initializes a new random footstep path matching `sh2pc.exe` `FUN_004c8590` (`0x004c8590`).
-    fn init_footstep_path(&mut self, forced_dir: Option<LoadingPathPattern>) {
-        let mut x0 = ((self.next_rand() % 384) as f32) - 192.0;
-        let mut y0 = ((self.next_rand() % 384) as f32) - 192.0;
-        let mut angle_deg = ((self.next_rand() % 60) as f32) + 60.0;
-        let dir =
-            forced_dir.unwrap_or_else(|| LoadingPathPattern::from_index(self.next_rand() as usize));
-        self.path_pattern = dir;
-
-        // Angle offset (`FUN_004c8590`)
-        match dir {
-            LoadingPathPattern::TopEdgeRight | LoadingPathPattern::RightEdgeUp => {
-                angle_deg += 135.0;
-            }
-            LoadingPathPattern::BottomEdgeRight | LoadingPathPattern::RightEdgeDown => {
-                angle_deg -= 135.0;
-            }
-            LoadingPathPattern::LeftEdgeDown | LoadingPathPattern::BottomEdgeLeft => {
-                angle_deg -= 45.0;
-            }
-            LoadingPathPattern::TopEdgeLeft | LoadingPathPattern::LeftEdgeUp => {
-                angle_deg += 45.0;
-            }
-        }
-
-        // Edge snap `±230.0` + perpendicular shift `±128.0` (jump tables `0x004c87a0` & `0x004c87c0`)
-        match dir {
-            LoadingPathPattern::TopEdgeRight => {
-                y0 = -230.0;
-                x0 += 128.0;
-            }
-            LoadingPathPattern::BottomEdgeRight => {
-                y0 = 230.0;
-                x0 += 128.0;
-            }
-            LoadingPathPattern::LeftEdgeDown => {
-                x0 = -230.0;
-                y0 += 128.0;
-            }
-            LoadingPathPattern::RightEdgeDown => {
-                x0 = 230.0;
-                y0 += 128.0;
-            }
-            LoadingPathPattern::BottomEdgeLeft => {
-                y0 = 230.0;
-                x0 -= 128.0;
-            }
-            LoadingPathPattern::TopEdgeLeft => {
-                y0 = -230.0;
-                x0 -= 128.0;
-            }
-            LoadingPathPattern::RightEdgeUp => {
-                x0 = 230.0;
-                y0 -= 128.0;
-            }
-            LoadingPathPattern::LeftEdgeUp => {
-                x0 = -230.0;
-                y0 -= 128.0;
-            }
-        }
-
-        let scale = ((self.next_rand() % 10) as f32) + 30.0;
-        let stride_dy = (((self.next_rand() % 50) as f32) + 250.0) * scale * -0.01;
-
-        self.path_state = FootstepPathState {
-            origin_x: x0,
-            origin_y: y0,
-            angle_rad: angle_deg.to_radians(),
-            scale,
-            stride_dy,
-            local_y: 0.0,
-            foot_side: 0,
-            active: true,
-        };
     }
 
     /// Advances loading screen timers, footstep cadence (`1.0s`), `4.0s` fade-to-black decay,
@@ -470,41 +304,25 @@ impl LoadingScreen {
             } else {
                 None
             };
-            self.init_footstep_path(forced);
+            let mut rng_state = self.rng_state;
+            let (pattern, state) = FootstepPathState::init_from_rand(
+                &mut || {
+                    // Standard MSVC LCG matching `sh2pc.exe` `rand()` (`0..=32767`).
+                    rng_state = rng_state.wrapping_mul(214_013).wrapping_add(2_531_011);
+                    (rng_state >> 16) & 0x7fff
+                },
+                forced,
+            );
+            self.rng_state = rng_state;
+            self.path_pattern = pattern;
+            self.path_state = state;
         }
 
         self.step_counter += 1;
-        self.path_state.local_y += self.path_state.stride_dy;
-        self.path_state.foot_side ^= 1;
-        let is_right = self.path_state.foot_side == 1;
-        let local_x = if is_right {
-            -FOOTSTEP_LATERAL_OFFSET
-        } else {
-            FOOTSTEP_LATERAL_OFFSET
-        };
-
-        let cos_a = self.path_state.angle_rad.cos();
-        let sin_a = self.path_state.angle_rad.sin();
-        let rx = local_x * cos_a - self.path_state.local_y * sin_a;
-        let ry = local_x * sin_a + self.path_state.local_y * cos_a;
-        let vx = (self.path_state.origin_x + rx) * FOOTSTEP_X_ASPECT;
-        let vy = self.path_state.origin_y + ry;
-
-        if vx.abs() > FOOTSTEP_BOUNDS_LIMIT || vy.abs() > FOOTSTEP_BOUNDS_LIMIT {
-            self.path_state.active = false;
-        }
-
+        let print = self.path_state.advance_step();
         self.step_spawned_this_tick = true;
-        self.last_step_is_right = is_right;
-
-        self.footsteps.push(FootstepPrint {
-            x: vx + 256.0,
-            y: vy + 240.0,
-            angle: self.path_state.angle_rad,
-            scale: self.path_state.scale,
-            is_right,
-            alpha: 1.0,
-        });
+        self.last_step_is_right = print.is_right;
+        self.footsteps.push(print);
     }
 
     /// User pressed confirm / continue button.

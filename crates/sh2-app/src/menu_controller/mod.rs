@@ -254,10 +254,7 @@ impl AppMenuController {
             return LoadingTransitionStep::default();
         }
 
-        let debug = &self.options_menu.original_config.debug;
-        let min_dur = debug.min_loading_screen_seconds as f32;
-        let require_press = debug.require_press_to_continue;
-        let instant = debug.instant_room_transitions;
+        let cfg = &self.options_menu.original_config;
 
         let is_new_game_campaign = matches!(
             self.title_sm.launch_target,
@@ -271,7 +268,7 @@ impl AppMenuController {
         // New Game fades the title + difficulty submenu smoothly to black over `2.0f` seconds
         // (`ScreenEffectFadeStart(0x40000000, 2)`) and then enters gameplay / opening FMV directly
         // without showing the `NOW LOADING...` footstep screen (`SH2-150`, `SH2-219`).
-        if instant {
+        if cfg.effective_loading_screen_style() == sh2_core::LoadingScreenStyle::Instant {
             *loading_screen = None;
             self.complete_game_transition();
             return LoadingTransitionStep {
@@ -308,7 +305,7 @@ impl AppMenuController {
                 },
                 LaunchTarget::TestRoom(room) => room.label(),
             };
-            *loading_screen = Some(LoadingScreen::new(label, min_dur, require_press));
+            *loading_screen = LoadingScreen::from_config(label, cfg);
             true
         } else {
             false

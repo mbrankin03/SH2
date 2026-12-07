@@ -472,6 +472,7 @@ impl OptionsMenu {
     /// Reset draft configuration to default factory settings.
     pub fn reset_to_defaults(&mut self) -> OptionsSoundCue {
         self.draft_config = AppConfig::default();
+        self.enforce_draft_sh2ee_gates();
         self.is_dirty = true;
         OptionsSoundCue::ValueChange
     }

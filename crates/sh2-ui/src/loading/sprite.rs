@@ -6,6 +6,72 @@ use sh2_assets::resolver::AssetPathResolver;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
+/// Selectable footprint sprite resolution tier for `footmark.tbn2` / `footmark.dds` (`SH2-76`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum FootstepSpriteTier {
+    /// Strict 1:1 Retail PS2/PC (`data/etc/effect/footmark.tbn2`, `64x64`).
+    Original64,
+    /// SH2: Enhanced Edition HD (`sh2e/effect/footmark.tbn2`, `256x256`).
+    #[default]
+    Sh2eeHd256,
+    /// 4K AI Master Pack (`mods/sh2_4k_textures/effect/footmark.dds`, `1024x1024`).
+    Ai4k1024,
+}
+
+impl FootstepSpriteTier {
+    /// Human-readable label for debug/preview HUDs.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Original64 => "Original (64x64)",
+            Self::Sh2eeHd256 => "SH2:EE HD (256x256)",
+            Self::Ai4k1024 => "4K AI Master (1024x1024)",
+        }
+    }
+
+    /// Cycles forward (`Original 64x64 -> SH2:EE HD 256x256 -> 4K 1024x1024 -> Original 64x64`).
+    #[must_use]
+    pub const fn next(self) -> Self {
+        match self {
+            Self::Original64 => Self::Sh2eeHd256,
+            Self::Sh2eeHd256 => Self::Ai4k1024,
+            Self::Ai4k1024 => Self::Original64,
+        }
+    }
+
+    /// Cycles backward (`Original 64x64 -> 4K 1024x1024 -> SH2:EE HD 256x256 -> Original 64x64`).
+    #[must_use]
+    pub const fn prev(self) -> Self {
+        match self {
+            Self::Original64 => Self::Ai4k1024,
+            Self::Sh2eeHd256 => Self::Original64,
+            Self::Ai4k1024 => Self::Sh2eeHd256,
+        }
+    }
+
+    /// Returns `(use_hd_footmark, use_4k_footmark)` flags matching [`FootstepSprite::get_for_quality`].
+    #[must_use]
+    pub const fn footmark_flags(self) -> (bool, bool) {
+        match self {
+            Self::Original64 => (false, false),
+            Self::Sh2eeHd256 => (true, false),
+            Self::Ai4k1024 => (true, true),
+        }
+    }
+
+    /// Reconstructs the matching [`FootstepSpriteTier`] from `(use_hd_footmark, use_4k_footmark)`.
+    #[must_use]
+    pub const fn from_flags(use_hd_footmark: bool, use_4k_footmark: bool) -> Self {
+        if !use_hd_footmark {
+            Self::Original64
+        } else if use_4k_footmark {
+            Self::Ai4k1024
+        } else {
+            Self::Sh2eeHd256
+        }
+    }
+}
+
 /// Static 4K AI Master footstep sprite (`mods/sh2_4k_textures/effect/footmark.dds` -> SH2:EE 256×256 -> vanilla 64×64 fallback).
 static FOOTSTEP_SPRITE_4K: OnceLock<FootstepSprite> = OnceLock::new();
 /// Static HD-preferred footstep sprite (`sh2e/effect/footmark.tbn2` 256×256 -> vanilla 64×64 fallback).
@@ -57,6 +123,12 @@ impl FootstepSprite {
         } else {
             Self::get()
         }
+    }
+
+    /// Selects the cached [`FootstepSprite`] for an explicit [`FootstepSpriteTier`] (`SH2-76`).
+    pub fn get_for_tier(tier: FootstepSpriteTier) -> &'static Self {
+        let (use_hd, use_4k) = tier.footmark_flags();
+        Self::get_for_quality(use_hd, use_4k)
     }
 
     /// Attempts to load `effect/footmark.dds` from the 4K AI Master pack (`mods/sh2_4k_textures/`).

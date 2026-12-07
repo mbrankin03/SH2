@@ -340,17 +340,8 @@ pub(super) fn render_title_menu_overlay(
                     );
                 }
                 TitlePhase::TransitionToGame => {
-                    let quality = state
-                        .menu_ctrl
-                        .options_menu
-                        .original_config
-                        .video
-                        .texture_quality;
-                    let use_hd_footmark = quality != sh2_core::WorldTextureQuality::OriginalPs2;
-                    let use_4k_footmark = quality.uses_4k_albedo();
                     if let Some(ref mut ls) = state.loading_screen {
-                        ls.use_hd_footmark = use_hd_footmark;
-                        ls.use_4k_footmark = use_4k_footmark;
+                        ls.apply_config_style(&state.menu_ctrl.options_menu.original_config);
                         ls.render(font, &mut state.inventory_rasterizer);
                     } else if is_new_game_fade_out {
                         // Retail PS2 `titleFadeOutNewGame` (`SLUS_202.28` `0x001c2ec0`,

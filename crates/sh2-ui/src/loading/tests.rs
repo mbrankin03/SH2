@@ -162,5 +162,115 @@ fn test_retail_footmark_tbn2_asset_loads_when_present() {
         let hd_pixels = hd.rgba.as_chunks::<4>().0;
         assert!(hd_pixels.iter().any(|px| px[3] > 200 && px[0] > 160));
         assert!(hd_pixels.iter().any(|px| px[3] > 0 && px[3] < 200));
+
+        // Compare rendered 64x64 vs 256x256 (and optional 1024x1024 4K) outputs
+        let font = AtlasFont::load_embedded();
+        let render_tier = |use_hd: bool, use_4k: bool| -> Vec<u8> {
+            let mut ls = LoadingScreen::new_with_seed("Compare", 1.0, false, 0);
+            ls.use_hd_footmark = use_hd;
+            ls.use_4k_footmark = use_4k;
+            ls.tick(0.016);
+            ls.tick(1.0);
+            let mut rast = TextRasterizer::new(640, 480);
+            ls.render(&font, &mut rast);
+            rast.pixels
+        };
+        let px_64 = render_tier(false, false);
+        let px_256 = render_tier(true, false);
+        assert_ne!(
+            px_64, px_256,
+            "64x64 vanilla and 256x256 SH2:EE HD footstep renders must produce distinct pixel buffers"
+        );
+        if let Ok(out_dir) = std::env::var("SH2_PREVIEW_OUT") {
+            let _ = std::fs::create_dir_all(&out_dir);
+            let _ = image::save_buffer(
+                format!("{out_dir}/loading_screen_footsteps_64.png"),
+                &px_64,
+                640,
+                480,
+                image::ColorType::Rgba8,
+            );
+            let _ = image::save_buffer(
+                format!("{out_dir}/loading_screen_footsteps_256.png"),
+                &px_256,
+                640,
+                480,
+                image::ColorType::Rgba8,
+            );
+            let sprite_4k = FootstepSprite::get_for_tier(FootstepSpriteTier::Ai4k1024);
+            if sprite_4k.width >= 1024 {
+                let px_4k = render_tier(true, true);
+                assert_ne!(px_256, px_4k);
+                let _ = image::save_buffer(
+                    format!("{out_dir}/loading_screen_footsteps_1024.png"),
+                    &px_4k,
+                    640,
+                    480,
+                    image::ColorType::Rgba8,
+                );
+            }
+        }
     }
+}
+
+#[test]
+fn test_loading_screen_from_config_honors_all_styles_and_sprite_tiers() {
+    use sh2_core::config::{AppConfig, LoadingScreenStyle, WorldTextureQuality};
+
+    // 1. RetailFootstepsOriginal strictly enforces 64x64 even if WorldTextureQuality is Ai4kMaster
+    let mut cfg = AppConfig::default();
+    cfg.video.texture_quality = WorldTextureQuality::Ai4kMaster;
+    cfg.game.loading_screen_style = LoadingScreenStyle::RetailFootstepsOriginal;
+    let ls_orig = LoadingScreen::from_config("Stage", &cfg).expect("non-instant");
+    assert_eq!(ls_orig.mode, LoadingScreenMode::RetailPcFootsteps);
+    assert!(!ls_orig.use_hd_footmark);
+    assert!(!ls_orig.use_4k_footmark);
+
+    // 2. RetailFootstepsSh2eeHd uses 256x256 when Sh2eeHd and upgrades to 4K when Ai4kMaster
+    cfg.game.loading_screen_style = LoadingScreenStyle::RetailFootstepsSh2eeHd;
+    cfg.video.texture_quality = WorldTextureQuality::Sh2eeHd;
+    let ls_ee = LoadingScreen::from_config("Stage", &cfg).expect("non-instant");
+    assert_eq!(ls_ee.mode, LoadingScreenMode::RetailPcFootsteps);
+    assert!(ls_ee.use_hd_footmark);
+    assert!(!ls_ee.use_4k_footmark);
+
+    cfg.video.texture_quality = WorldTextureQuality::Ai4kMaster;
+    let ls_4k = LoadingScreen::from_config("Stage", &cfg).expect("non-instant");
+    assert_eq!(ls_4k.mode, LoadingScreenMode::RetailPcFootsteps);
+    assert!(ls_4k.use_hd_footmark);
+    assert!(ls_4k.use_4k_footmark);
+
+    // 3. Ps2PrototypeText switches to Ps2NowLoadingJitter
+    cfg.game.loading_screen_style = LoadingScreenStyle::Ps2PrototypeText;
+    let mut ls_ps2 = LoadingScreen::from_config("Stage", &cfg).expect("non-instant");
+    assert_eq!(ls_ps2.mode, LoadingScreenMode::Ps2NowLoadingJitter);
+    assert!(!ls_ps2.use_hd_footmark);
+    assert!(!ls_ps2.use_4k_footmark);
+
+    // apply_config_style updates an existing instance in place
+    cfg.game.loading_screen_style = LoadingScreenStyle::RetailFootstepsOriginal;
+    ls_ps2.apply_config_style(&cfg);
+    assert_eq!(ls_ps2.mode, LoadingScreenMode::RetailPcFootsteps);
+    assert!(!ls_ps2.use_hd_footmark);
+
+    // 4. Instant (or legacy debug.instant_room_transitions) returns None
+    cfg.game.loading_screen_style = LoadingScreenStyle::Instant;
+    assert!(LoadingScreen::from_config("Stage", &cfg).is_none());
+    cfg.game.loading_screen_style = LoadingScreenStyle::RetailFootstepsOriginal;
+    cfg.debug.instant_room_transitions = true;
+    assert!(LoadingScreen::from_config("Stage", &cfg).is_none());
+
+    // 5. FootstepSpriteTier cycle & flag conversions
+    let t0 = FootstepSpriteTier::Original64;
+    assert_eq!(t0.footmark_flags(), (false, false));
+    assert_eq!(t0.next(), FootstepSpriteTier::Sh2eeHd256);
+    assert_eq!(t0.next().footmark_flags(), (true, false));
+    assert_eq!(t0.next().next(), FootstepSpriteTier::Ai4k1024);
+    assert_eq!(t0.next().next().footmark_flags(), (true, true));
+    assert_eq!(t0.next().next().next(), FootstepSpriteTier::Original64);
+    assert_eq!(t0.prev(), FootstepSpriteTier::Ai4k1024);
+    assert_eq!(
+        FootstepSpriteTier::from_flags(true, false),
+        FootstepSpriteTier::Sh2eeHd256
+    );
 }

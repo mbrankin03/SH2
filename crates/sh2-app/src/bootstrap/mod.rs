@@ -296,7 +296,9 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
         #[cfg(feature = "dev-tools")]
         story_progression_room: rooms::story_progression_room::StoryProgressionRoomState::default(),
         #[cfg(feature = "dev-tools")]
-        loading_screen_test: rooms::loading_screen_room::LoadingScreenTestState::default(),
+        loading_screen_test: rooms::loading_screen_room::LoadingScreenTestState::from_config(
+            &menu_ctrl.options_menu.original_config,
+        ),
         sim_core,
         gamepad: {
             let mut gp = GilrsGamepadPoller::new();

@@ -1,6 +1,7 @@
 //! Category tab definitions, display formatting, and value adjustment logic for [`super::OptionsMenu`].
 
 mod adjust;
+mod adjust_graphics;
 mod display_extra;
 
 use std::borrow::Cow;
@@ -21,7 +22,7 @@ impl OptionsMenu {
                 }
             }
             OptionsTab::Controls => 16,
-            OptionsTab::Game => 14,
+            OptionsTab::Game => 15,
             OptionsTab::Enhanced => {
                 let credits_row = self.enhanced_credits_row_index();
                 if self.enhanced_sh2ee_action_row_index().is_some() {

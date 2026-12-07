@@ -64,6 +64,10 @@ impl OptionsMenu {
                     "OFF (PS2)"
                 }),
             )),
+            14 => Some((
+                "Loading Screen",
+                Cow::Borrowed(self.draft_config.effective_loading_screen_style().label()),
+            )),
             _ => None,
         }
     }
@@ -223,11 +227,15 @@ impl OptionsMenu {
         match index {
             0 => Some((
                 "Instant Room Cuts",
-                Cow::Borrowed(if d.instant_room_transitions {
-                    "ON (Fast / Skip)"
-                } else {
-                    "OFF (Authentic)"
-                }),
+                Cow::Borrowed(
+                    if self.draft_config.effective_loading_screen_style()
+                        == sh2_core::config::LoadingScreenStyle::Instant
+                    {
+                        "ON (Fast / Skip)"
+                    } else {
+                        "OFF (Authentic)"
+                    },
+                ),
             )),
             1 => Some((
                 "Min Loading Display",

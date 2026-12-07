@@ -189,6 +189,9 @@ pub(crate) fn option_help_text(tab: OptionsTab, name: &str) -> &'static str {
         (OptionsTab::Game, "Low-Health Red Cross") => {
             "Show pulsing bottom-right Red Cross icon when HP is low (PC) or hide (PS2 1:1)"
         }
+        (OptionsTab::Game, "Loading Screen") => {
+            "Select loading screen style: Retail 64x64, SH2:EE HD 256x256, PS2 text, or Instant"
+        }
         (OptionsTab::Game, "Audio Options") => {
             "Configure 3D spatial audio, wall occlusion, and output device"
         }

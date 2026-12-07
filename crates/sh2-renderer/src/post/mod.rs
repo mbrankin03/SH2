@@ -4,7 +4,13 @@
 //! feedback/pause freeze (`0x00179b10`), and Black/White/Red screen fades (`0x00179d60`/`0x0017a2e0`).
 
 pub mod clear_color;
+pub mod gtao;
 pub mod ps2_filters;
+
+pub use gtao::{
+    ContactGtaoPipeline, ContactGtaoUniforms, DEFAULT_GTAO_FADE_END_MM, DEFAULT_GTAO_FADE_START_MM,
+    DEFAULT_GTAO_NORMAL_BIAS, DEFAULT_GTAO_POWER, DEFAULT_GTAO_RADIUS_MM, DEFAULT_GTAO_STRENGTH,
+};
 
 pub use clear_color::{
     pack_gs_clearcolor_rgbaq, ps2_clear_rgba_to_wgpu, resolve_ps2_room_clear_rgba,

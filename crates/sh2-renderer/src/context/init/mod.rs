@@ -74,6 +74,8 @@ impl RenderContext {
             (prev_frame_texture, prev_frame_view),
             (water_refraction_texture, water_refraction_view),
         ) = Self::create_offscreen_targets(&device, config.width, config.height);
+        let (gtao_color_texture, gtao_color_view) =
+            Self::create_gtao_target(&device, config.width, config.height);
 
         let geometry_pipeline =
             pipeline::GeometryPipeline::new(&device, Self::HDR_FORMAT, Self::DEPTH_FORMAT);
@@ -158,6 +160,7 @@ impl RenderContext {
             effects::RainParticlePipeline::new(&device, Self::HDR_FORMAT, Self::DEPTH_FORMAT);
         let blood_pipeline =
             effects::BloodEffectPipeline::new(&device, Self::HDR_FORMAT, Self::DEPTH_FORMAT);
+        let gtao_pipeline = post::ContactGtaoPipeline::new(&device, &queue);
         let post_pipeline = post::PostProcessPipeline::new(&device, &queue);
 
         let buffers = create_initial_buffers(&device);
@@ -181,6 +184,14 @@ impl RenderContext {
             &blood_pipeline,
             &fog_particle_pipeline,
             &screen_fog_pipeline,
+        );
+
+        let gtao_bind_group = gtao_pipeline.create_bind_group(
+            &device,
+            &buffers.camera_buffer,
+            &depth_view,
+            &hdr_color_view,
+            &gtao_color_view,
         );
 
         let (fog_bind_group, post_bind_group_fog, post_bind_group_direct) =
@@ -217,6 +228,8 @@ impl RenderContext {
             depth_view,
             hdr_color_texture,
             hdr_color_view,
+            gtao_color_texture,
+            gtao_color_view,
             fog_color_texture,
             fog_color_view,
             ldr_output_texture,
@@ -246,6 +259,7 @@ impl RenderContext {
             billboard_fx_pipeline,
             rain_pipeline,
             blood_pipeline,
+            gtao_pipeline,
             post_pipeline,
             camera_buffer: buffers.camera_buffer,
             water_camera_buffer: buffers.water_camera_buffer,
@@ -306,6 +320,7 @@ impl RenderContext {
             fog_particle_bind_group: bind_groups.fog_particle_bind_group,
             screen_fog_bind_group: bind_groups.screen_fog_bind_group,
             fog_bind_group,
+            gtao_bind_group,
             post_bind_group_fog,
             post_bind_group_direct,
             skeletal_light_buffers: bind_groups.skeletal_light_buffers,
@@ -345,6 +360,7 @@ impl RenderContext {
             indoor_water_enabled: std::sync::atomic::AtomicBool::new(false),
             water_reflection_pass_enabled: std::sync::atomic::AtomicBool::new(false),
             volumetric_god_rays_enabled: std::sync::atomic::AtomicBool::new(false),
+            contact_gtao_enabled: std::sync::atomic::AtomicBool::new(false),
             soft_shadow_blur_enabled: std::sync::atomic::AtomicBool::new(true),
             shadow_composite_mode: std::sync::atomic::AtomicU8::new(1),
             shadow_draw_order: std::sync::atomic::AtomicU8::new(
@@ -396,6 +412,10 @@ mod tests {
         assert!(
             !ctx.volumetric_god_rays_enabled.load(Ordering::Relaxed),
             "volumetric_god_rays_enabled must default to false for strict Vanilla PS2 parity"
+        );
+        assert!(
+            !ctx.contact_gtao_enabled.load(Ordering::Relaxed),
+            "contact_gtao_enabled must default to false for strict Vanilla PS2 parity"
         );
         assert!(!ctx.lake_water_enabled.load(Ordering::Relaxed));
         assert!(!ctx.water_reflection_pass_enabled.load(Ordering::Relaxed));

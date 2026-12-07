@@ -204,6 +204,7 @@ pub(crate) struct AppState {
     pub rain_segment_scratch: Vec<sh2_core::effects::RainSegment>,
     pub gpu_rain_scratch: Vec<sh2_renderer::effects::GpuRainSegment>,
     pub glass_quad_scratch: Vec<sh2_renderer::effects::GpuFxQuad>,
+    pub insect_quad_scratch: Vec<sh2_renderer::effects::GpuFxQuad>,
     pub lens_flare_scratch: Vec<sh2_core::lighting::LensFlareQuad>,
     pub gpu_lens_flare_scratch: Vec<sh2_renderer::effects::GpuLensFlareQuad>,
     /// Stage 4 Forest / Cemetery pond water surface simulation (`HH_Class_Water_90` `0x00297ce0`, `SH2-199`).

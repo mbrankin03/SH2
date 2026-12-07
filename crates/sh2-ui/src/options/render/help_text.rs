@@ -56,6 +56,9 @@ pub(crate) fn option_help_text(tab: OptionsTab, name: &str) -> &'static str {
         (OptionsTab::Video, "ACES Tonemapping") => {
             "Modern ACES filmic HDR tonemapping (Native) vs strict PS2 linear clamp (1:1)"
         }
+        (OptionsTab::Video, "Contact GTAO") => {
+            "Subtle tight-radius grime contact ambient occlusion (Native) vs strict PS2 (1:1)"
+        }
 
         (OptionsTab::Audio, "Master Volume") => "Overall master sound and music volume level",
         (OptionsTab::Audio, "BGM Volume") => "Background music volume level",

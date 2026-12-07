@@ -146,56 +146,77 @@ fn update_rain(
 }
 
 fn update_broken_glass(state: &mut AppState, dt_secs: f32, cam_eye: Vec3, player_pos: Vec3) {
-    if state.glass_system.is_empty() {
-        state
-            .render_ctx
-            .clear_billboard_fx_alpha_slot(FxTextureSlot::Glass);
-        return;
-    }
-
-    let floor_y = state
-        .sim_core
-        .collision
-        .sample_floor_surface(
-            player_pos.x,
-            player_pos.z,
-            player_pos.y - 300.0,
-            2000.0,
-            1.0,
-        )
-        .map_or(player_pos.y, |s| s.height_y);
-    state.glass_system.step(dt_secs, floor_y, &mut state.fx_rng);
-
-    if state.glass_system.is_empty() {
-        state
-            .render_ctx
-            .clear_billboard_fx_alpha_slot(FxTextureSlot::Glass);
-        return;
-    }
-
     state.glass_quad_scratch.clear();
-    let view_dir = (cam_eye - player_pos).normalize_or_zero();
-    let light_dir =
-        if state.dust_spotlight.enabled && state.dust_spotlight.direction.length_squared() > 1e-4 {
-            -state.dust_spotlight.direction.normalize()
-        } else {
-            Vec3::new(0.0, -1.0, 0.0)
-        };
-    for shard in &state.glass_system.shards {
-        state
-            .glass_quad_scratch
-            .push(GpuFxQuad::from_glass_shard_lit(shard, light_dir, view_dir));
-    }
-    for wb in &state.glass_system.window_bursts {
-        for p in &wb.particles {
-            state
-                .glass_quad_scratch
-                .push(GpuFxQuad::from_broken_glass_particle(p, wb.dir_angle));
+    if !state.glass_system.is_empty() {
+        let floor_y = state
+            .sim_core
+            .collision
+            .sample_floor_surface(
+                player_pos.x,
+                player_pos.z,
+                player_pos.y - 300.0,
+                2000.0,
+                1.0,
+            )
+            .map_or(player_pos.y, |s| s.height_y);
+        state.glass_system.step(dt_secs, floor_y, &mut state.fx_rng);
+
+        if !state.glass_system.is_empty() {
+            let view_dir = (cam_eye - player_pos).normalize_or_zero();
+            let light_dir = if state.dust_spotlight.enabled
+                && state.dust_spotlight.direction.length_squared() > 1e-4
+            {
+                -state.dust_spotlight.direction.normalize()
+            } else {
+                Vec3::new(0.0, -1.0, 0.0)
+            };
+            for shard in &state.glass_system.shards {
+                state
+                    .glass_quad_scratch
+                    .push(GpuFxQuad::from_glass_shard_lit(shard, light_dir, view_dir));
+            }
+            for wb in &state.glass_system.window_bursts {
+                for p in &wb.particles {
+                    state
+                        .glass_quad_scratch
+                        .push(GpuFxQuad::from_broken_glass_particle(p, wb.dir_angle));
+                }
+            }
         }
     }
-    state
-        .render_ctx
-        .update_billboard_fx_batches(&[], &[(FxTextureSlot::Glass, &state.glass_quad_scratch)]);
+
+    // Collect active `RoomInsect` (`en_insect.c`, `0x0f`) dual billboards (`enEfctDrawInsect`
+    // `SLUS_202.28 0x0014f440`) for `fly1.tbn2` rendering (`SH2-102`).
+    state.insect_quad_scratch.clear();
+    for enemy in &state.combat_arena.ai.enemies {
+        if enemy.is_dead() || enemy.is_sleeping {
+            continue;
+        }
+        if let sh2_core::ai::ActiveEnemy::RoomInsect(ref ctrl) = enemy.controller {
+            let pair = GpuFxQuad::from_room_insect_pair(ctrl);
+            state.insect_quad_scratch.extend_from_slice(&pair);
+        }
+    }
+
+    let mut alpha_batches: Vec<(FxTextureSlot, &[GpuFxQuad])> = Vec::with_capacity(2);
+    if !state.glass_quad_scratch.is_empty() {
+        alpha_batches.push((FxTextureSlot::Glass, &state.glass_quad_scratch));
+    }
+    if !state.insect_quad_scratch.is_empty() {
+        alpha_batches.push((FxTextureSlot::Insect, &state.insect_quad_scratch));
+    }
+    if alpha_batches.is_empty() {
+        state
+            .render_ctx
+            .clear_billboard_fx_alpha_slot(FxTextureSlot::Glass);
+        state
+            .render_ctx
+            .clear_billboard_fx_alpha_slot(FxTextureSlot::Insect);
+    } else {
+        state
+            .render_ctx
+            .update_billboard_fx_batches(&[], &alpha_batches);
+    }
 }
 
 #[allow(clippy::too_many_arguments)]

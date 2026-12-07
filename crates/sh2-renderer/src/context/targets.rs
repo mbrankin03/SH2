@@ -45,7 +45,8 @@ impl RenderContext {
             format: Self::HDR_FORMAT,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT
                 | wgpu::TextureUsages::TEXTURE_BINDING
-                | wgpu::TextureUsages::COPY_SRC,
+                | wgpu::TextureUsages::COPY_SRC
+                | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
         let hdr_color_view = hdr_color_texture.create_view(&wgpu::TextureViewDescriptor::default());
@@ -115,6 +116,30 @@ impl RenderContext {
             (prev_frame_texture, prev_frame_view),
             (water_refraction_texture, water_refraction_view),
         )
+    }
+
+    pub(super) fn create_gtao_target(
+        device: &wgpu::Device,
+        width: u32,
+        height: u32,
+    ) -> (wgpu::Texture, wgpu::TextureView) {
+        let gtao_color_texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("Contact GTAO Intermediate HDR Texture (SH2-102)"),
+            size: wgpu::Extent3d {
+                width: width.max(1),
+                height: height.max(1),
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: Self::HDR_FORMAT,
+            usage: wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let gtao_color_view =
+            gtao_color_texture.create_view(&wgpu::TextureViewDescriptor::default());
+        (gtao_color_texture, gtao_color_view)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -284,6 +309,17 @@ impl RenderContext {
         self.depth_view = depth_view;
         self.hdr_color_texture = hdr_color_texture;
         self.hdr_color_view = hdr_color_view;
+        let (gtao_color_texture, gtao_color_view) =
+            Self::create_gtao_target(&self.device, width, height);
+        self.gtao_color_texture = gtao_color_texture;
+        self.gtao_color_view = gtao_color_view;
+        self.gtao_bind_group = self.gtao_pipeline.create_bind_group(
+            &self.device,
+            &self.camera_buffer,
+            &self.depth_view,
+            &self.hdr_color_view,
+            &self.gtao_color_view,
+        );
         self.fog_color_texture = fog_color_texture;
         self.fog_color_view = fog_color_view;
         self.ldr_output_texture = ldr_output_texture;

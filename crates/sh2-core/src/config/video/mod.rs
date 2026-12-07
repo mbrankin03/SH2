@@ -76,6 +76,10 @@ pub struct VideoOptions {
     /// scrolling couples strictly to view-space `X`/`Y` displacement and wind.
     #[serde(default)]
     pub enable_forward_fog_parallax: bool,
+    /// Subtle screen-space grime Contact GTAO (`native-upgrade`, `SH2-102`).
+    /// Disabled (`false`) in `Ps2Authentic` and `Sh2ee`; enabled (`true`) in `NativeEnhanced`.
+    #[serde(default)]
+    pub contact_gtao: bool,
     /// FMV cutscene video source preference (`SH2-90`).
     #[serde(default)]
     pub fmv_source: FmvCutsceneSource,
@@ -111,6 +115,7 @@ impl Default for VideoOptions {
             enable_spark_flash_lights: false,
             enable_enhanced_rain: false,
             enable_forward_fog_parallax: false,
+            contact_gtao: false,
             enable_enhanced_title_screen: true,
             fmv_source: FmvCutsceneSource::default(),
         }

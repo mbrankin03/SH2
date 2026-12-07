@@ -21,6 +21,43 @@ impl RenderContext {
         let workgroups_x = self.config.width.div_ceil(16);
         let workgroups_y = self.config.height.div_ceil(16);
 
+        // Subtle grime Contact GTAO (`native-upgrade`, `SH2-102`): runs immediately BEFORE
+        // `FogComputePipeline` so crevice darkening naturally fades into distance fog and sits
+        // beneath PS2 film grain. Skipped completely in `Ps2Authentic` / `Sh2ee`.
+        if self
+            .contact_gtao_enabled
+            .load(std::sync::atomic::Ordering::Relaxed)
+        {
+            {
+                let mut cpass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                    label: Some("Contact GTAO Compute Pass (SH2-102)"),
+                    timestamp_writes: None,
+                });
+                cpass.set_pipeline(&self.gtao_pipeline.pipeline);
+                cpass.set_bind_group(0, &self.gtao_bind_group, &[]);
+                cpass.dispatch_workgroups(workgroups_x, workgroups_y, 1);
+            }
+            encoder.copy_texture_to_texture(
+                wgpu::ImageCopyTexture {
+                    texture: &self.gtao_color_texture,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                wgpu::ImageCopyTexture {
+                    texture: &self.hdr_color_texture,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                wgpu::Extent3d {
+                    width: self.config.width.max(1),
+                    height: self.config.height.max(1),
+                    depth_or_array_layers: 1,
+                },
+            );
+        }
+
         if self.config.enable_fog {
             {
                 let mut cpass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {

@@ -67,6 +67,7 @@ impl AppConfig {
                 self.video.enable_spark_flash_lights = false;
                 self.video.enable_enhanced_rain = false;
                 self.video.enable_forward_fog_parallax = false;
+                self.video.contact_gtao = false;
                 self.video.fmv_source = FmvCutsceneSource::VanillaPc;
                 self.video.grain_intensity = 100;
                 self.audio.spatial_audio_mode = SpatialAudioMode::ClassicPs2Stereo;
@@ -113,6 +114,7 @@ impl AppConfig {
                 self.video.enable_spark_flash_lights = false;
                 self.video.enable_enhanced_rain = true;
                 self.video.enable_forward_fog_parallax = false;
+                self.video.contact_gtao = false;
                 self.video.fmv_source = FmvCutsceneSource::Enhanced1080p60;
                 self.audio.spatial_audio_mode = SpatialAudioMode::ClassicPs2Stereo;
                 self.audio.enable_acoustic_occlusion = false;
@@ -158,6 +160,7 @@ impl AppConfig {
                 self.video.enable_spark_flash_lights = true;
                 self.video.enable_enhanced_rain = true;
                 self.video.enable_forward_fog_parallax = true;
+                self.video.contact_gtao = true;
                 self.video.fmv_source = FmvCutsceneSource::Auto;
                 self.audio.spatial_audio_mode = SpatialAudioMode::BinauralHrtf;
                 self.audio.enable_acoustic_occlusion = true;
@@ -208,6 +211,7 @@ impl AppConfig {
             && !self.video.enable_spark_flash_lights
             && !self.video.enable_enhanced_rain
             && !self.video.enable_forward_fog_parallax
+            && !self.video.contact_gtao
             && self.video.fmv_source == FmvCutsceneSource::VanillaPc
             && self.audio.spatial_audio_mode == SpatialAudioMode::ClassicPs2Stereo
             && !self.audio.enable_acoustic_occlusion
@@ -248,6 +252,7 @@ impl AppConfig {
             && !self.video.enable_spark_flash_lights
             && self.video.enable_enhanced_rain
             && !self.video.enable_forward_fog_parallax
+            && !self.video.contact_gtao
             && self.video.fmv_source == FmvCutsceneSource::Enhanced1080p60
             && self.audio.spatial_audio_mode == SpatialAudioMode::ClassicPs2Stereo
             && !self.audio.enable_acoustic_occlusion
@@ -288,6 +293,7 @@ impl AppConfig {
             && self.video.enable_spark_flash_lights
             && self.video.enable_enhanced_rain
             && self.video.enable_forward_fog_parallax
+            && self.video.contact_gtao
             && self.video.fmv_source == FmvCutsceneSource::Auto
             && self.audio.spatial_audio_mode == SpatialAudioMode::BinauralHrtf
             && self.audio.enable_acoustic_occlusion
@@ -408,6 +414,25 @@ mod tests {
         assert!(!cfg.video.enable_oar_ripples);
         assert!(!cfg.video.enable_fire_heat_haze);
         assert!(!cfg.video.enable_spark_flash_lights);
+        assert!(!cfg.video.contact_gtao);
+
+        // Verify SH2-102 Contact GTAO preset gating: Ps2Authentic=false, Sh2ee=false, NativeEnhanced=true.
+        let mut preset_cfg = AppConfig::default();
+        preset_cfg.apply_enhanced_preset(EnhancedPreset::Ps2Authentic);
+        assert!(!preset_cfg.video.contact_gtao);
+        assert_eq!(
+            preset_cfg.detect_enhanced_preset(),
+            EnhancedPreset::Ps2Authentic
+        );
+        preset_cfg.apply_enhanced_preset(EnhancedPreset::Sh2ee);
+        assert!(!preset_cfg.video.contact_gtao);
+        assert_eq!(preset_cfg.detect_enhanced_preset(), EnhancedPreset::Sh2ee);
+        preset_cfg.apply_enhanced_preset(EnhancedPreset::NativeEnhanced);
+        assert!(preset_cfg.video.contact_gtao);
+        assert_eq!(
+            preset_cfg.detect_enhanced_preset(),
+            EnhancedPreset::NativeEnhanced
+        );
 
         assert_eq!(
             cfg.audio.speaker_config.next(),

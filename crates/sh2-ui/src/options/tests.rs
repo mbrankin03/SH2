@@ -13,7 +13,15 @@ fn test_options_tab_switching_and_editing() {
     menu.navigate_vertical(1); // Advanced Options
     assert!(menu.enter_submenu());
     assert_eq!(menu.active_tab, OptionsTab::Video);
-    assert_eq!(menu.item_count(), 24);
+    assert_eq!(menu.item_count(), 25);
+
+    // Verify Contact GTAO toggle (index 24, `SH2-102`: default OFF for strict 1:1 PS2/SH2:EE)
+    menu.selected_index = 24;
+    assert!(!menu.draft_config.video.contact_gtao);
+    menu.adjust_value(1);
+    assert!(menu.draft_config.video.contact_gtao);
+    menu.adjust_value(-1);
+    assert!(!menu.draft_config.video.contact_gtao);
 
     // Verify Forward Fog Drift toggle (index 23, `SH2-229`: default OFF for strict 1:1 PS2)
     menu.selected_index = 23;

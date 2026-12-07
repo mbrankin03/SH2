@@ -466,7 +466,7 @@ impl ShadowAtlasPipeline {
                     rpass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
                     rpass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
                     for prim in &mesh.primitives {
-                        if prim.is_transparent || prim.index_count == 0 {
+                        if prim.is_transparent || !prim.is_active || prim.index_count == 0 {
                             continue;
                         }
                         let start = prim.first_index;

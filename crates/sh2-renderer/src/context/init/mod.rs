@@ -407,6 +407,7 @@ impl RenderContext {
             blood_quad_count: std::sync::atomic::AtomicU32::new(0),
             blood_subtractive_mode: std::sync::atomic::AtomicBool::new(true),
             pcss_enabled: std::sync::atomic::AtomicBool::new(false),
+            pcss_skip_player_mesh: std::sync::atomic::AtomicBool::new(false),
             clustered_lighting_enabled: std::sync::atomic::AtomicBool::new(false),
             cluster_aabbs_dirty: std::sync::atomic::AtomicBool::new(true),
             clustered_light_count: std::sync::atomic::AtomicU32::new(0),

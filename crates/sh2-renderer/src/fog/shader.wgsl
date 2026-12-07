@@ -421,17 +421,21 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
             );
             let step_tau = d_tau * noise_mod;
 
-            // Flashlight & clustered secondary spotlight volumetric god rays weighted by physical `step_tau`.
-            // Skip unmodeled indoor ceiling voids (`!outdoor_enabled && depth_val <= 1e-7`) so
-            // dark room boundaries never glow above open PS2 walls.
+            // Flashlight & clustered secondary spotlight volumetric god rays weighted by physical `step_tau`
+            // and the room's actual mist luminance (`coupled_fog_rgb`): outdoor grey Silent Hill fog gets
+            // full volumetric shafts, while pitch-black indoor darkness-falloff hallways (`ap*`, `hp*`,
+            // `coupled_fog_rgb ≈ 0`) keep only a subtle dusty-air cone without glowing grey at the far end.
+            // Skip unmodeled indoor ceiling voids (`!outdoor_enabled && depth_val <= 1e-7`).
             if (volumetric_light_enabled && (outdoor_enabled || depth_val > 1e-7)) {
+                let fog_luma = dot(coupled_fog_rgb, vec3<f32>(0.299, 0.587, 0.114));
+                let mist_scatter_weight = clamp(fog_luma * 1.5, 0.04, 1.0);
                 let scatter = eval_clustered_volumetric_scatter(
                     vec2<f32>(pixel_coords) + 0.5,
                     z_sample,
                     sample_world,
                     ray_dir,
                 );
-                inscatter_rgb = inscatter_rgb + transmittance * scatter * step_tau;
+                inscatter_rgb = inscatter_rgb + transmittance * scatter * (step_tau * mist_scatter_weight);
             }
 
             transmittance = transmittance * exp(-step_tau);

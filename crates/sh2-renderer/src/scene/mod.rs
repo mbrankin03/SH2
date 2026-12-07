@@ -330,6 +330,14 @@ impl RenderContext {
                 .lock()
                 .ok()
                 .and_then(|vp| Frustum::from_view_proj(glam::Mat4::from_cols_array_2d(&vp)));
+            let skip_player = if self
+                .pcss_skip_player_mesh
+                .load(std::sync::atomic::Ordering::Relaxed)
+            {
+                Some(0)
+            } else {
+                None
+            };
             self.pcss_shadow_pipeline.encode_pass_multi(
                 encoder,
                 &self.pcss_shadow_depth_view,
@@ -339,6 +347,7 @@ impl RenderContext {
                 &self.skeletal_bone_bind_groups,
                 vis_filter.as_ref(),
                 pcss_frustum.as_ref(),
+                skip_player,
             );
         }
 

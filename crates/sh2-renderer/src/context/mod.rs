@@ -254,6 +254,9 @@ pub struct RenderContext {
     pub blood_quad_count: std::sync::atomic::AtomicU32,
     pub blood_subtractive_mode: std::sync::atomic::AtomicBool,
     pub pcss_enabled: std::sync::atomic::AtomicBool,
+    /// When `true`, skips `skeletal_meshes[0]` (the player carrying the chest-mounted flashlight)
+    /// during standalone PCSS shadow depth rendering to prevent near-plane self-shadow artifacts.
+    pub pcss_skip_player_mesh: std::sync::atomic::AtomicBool,
     /// True when Clustered Forward+ multi-light grid, 4096x4096 shadow atlas, and multi-light
     /// volumetric fog god rays (`native-upgrade`, `SH2-11`) are active.
     pub clustered_lighting_enabled: std::sync::atomic::AtomicBool,

@@ -548,6 +548,10 @@ pub(crate) fn update_spotlight_uniforms(state: &mut AppState, alpha: f32) {
     state
         .render_ctx
         .update_shadow_config(effective_shadow_mode, opacity, specular_scale);
+    state.render_ctx.pcss_skip_player_mesh.store(
+        !is_demo_active && has_active_spotlight_cone,
+        std::sync::atomic::Ordering::Relaxed,
+    );
     super::clustered_lights::sync_clustered_lights(
         state,
         &spot_uniforms,

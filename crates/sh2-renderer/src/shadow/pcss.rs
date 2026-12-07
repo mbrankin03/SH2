@@ -386,6 +386,7 @@ fn vs_main(in: VertexInput) -> @builtin(position) vec4<f32> {
         skeletal_bone_bind_groups: &[wgpu::BindGroup],
         vis_filter: Option<&sh2_core::events::stageparts::MapPartVisibilityFilter>,
         frustum: Option<&crate::Frustum>,
+        skip_skeletal_index: Option<usize>,
     ) {
         let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("PCSS Spotlight Shadow Depth Pass"),
@@ -443,6 +444,9 @@ fn vs_main(in: VertexInput) -> @builtin(position) vec4<f32> {
             rpass.set_pipeline(&self.skeletal_pipeline);
             rpass.set_bind_group(0, shadow_bind_group, &[]);
             for (i, (mesh, _, _)) in skeletal_meshes.iter().enumerate() {
+                if skip_skeletal_index == Some(i) {
+                    continue;
+                }
                 let bone_bg = skeletal_bone_bind_groups
                     .get(i)
                     .unwrap_or(&mesh.bone_bind_group);
@@ -490,6 +494,7 @@ fn vs_main(in: VertexInput) -> @builtin(position) vec4<f32> {
             &[],
             vis_filter,
             frustum,
+            None,
         );
     }
 }

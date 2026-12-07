@@ -118,17 +118,16 @@ pub fn draw_pause_screen_with_scrim(
             );
 
             // Exact `sh2pc.exe` `FUN_00407300` (`0x00407300:1134, 1137, 1142, 1157`):
-            // `FUN_0047e900(r, g, b, a)` takes 7-bit RGB (`0x7f` = 254, `0x55` = 170) and full
-            // 8-bit alpha (`0xff` = 255 for PAUSED/selected, `0x60` = 96 for unselected/disabled):
-            // - enabled unselected: `(0x7f, 0x7f, 0x7f, 0x60)` -> `[254, 254, 254, 96]`
-            // - disabled Save:      `(0x55, 0x55, 0x55, 0x60)` -> `[170, 170, 170, 96]`
+            // `FUN_0047e900` takes PS2 `0..0x80` RGBA (with `0xff` clamping to full `0x80` = 255):
+            // - enabled unselected: `(0x7f, 0x7f, 0x7f, 0x60)` -> `[254, 254, 254, 192]`
+            // - disabled Save:      `(0x55, 0x55, 0x55, 0x60)` -> `[170, 170, 170, 192]`
             let unselected_color = Sh2TextColor::Custom {
-                top: [254, 254, 254, 96],
-                bottom: [254, 254, 254, 96],
+                top: [254, 254, 254, 192],
+                bottom: [254, 254, 254, 192],
             };
             let disabled_color = Sh2TextColor::Custom {
-                top: [170, 170, 170, 96],
-                bottom: [170, 170, 170, 96],
+                top: [170, 170, 170, 192],
+                bottom: [170, 170, 170, 192],
             };
 
             // 5 items at `(256, 230 + idx * 30)` (`0xe6, 0x104, 0x122, 0x140, 0x15e`)
@@ -155,7 +154,9 @@ pub fn draw_pause_screen_with_scrim(
                     true,
                 );
 
-                // Selected double-draw pop pass at `(-2, -2)` (`0xfe, vy - 2`, `alpha = 0xff`)
+                // Selected double-draw pop pass at `(-2, -2)` (`0xfe, vy - 2`, `alpha = 0xff`).
+                // `FUN_00407300` does NOT call `fontShadowOff()`, so this pass draws its own
+                // opaque black drop shadow separating the bright white foreground from the base pass.
                 if is_selected && !is_disabled {
                     font.draw_line_centered_aspect(
                         rasterizer,
@@ -164,7 +165,7 @@ pub fn draw_pause_screen_with_scrim(
                         font_px,
                         x_scale,
                         Sh2TextColor::White,
-                        false,
+                        true,
                     );
                 }
             }

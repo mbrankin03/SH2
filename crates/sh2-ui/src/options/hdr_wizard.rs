@@ -540,28 +540,37 @@ pub fn draw_hdr_calibration_wizard(
                 0.0
             }),
         ),
-        ("Reset to Default", "[Confirm]".to_string(), None),
+        ("Reset to Default", String::new(), None),
     ];
 
     for (idx, (label, val, slider_frac)) in rows.iter().enumerate() {
         let ry = rows_top_y + idx * row_h;
         let selected = idx == menu.hdr_wizard_row;
+        let is_action_btn = slider_frac.is_none();
+        let (bx, bw) = if is_action_btn {
+            let bw = (center_w * 46) / 100;
+            (center_x.saturating_sub(bw / 2), bw)
+        } else {
+            (col1_end + 8, center_w.saturating_sub(16))
+        };
         if selected {
-            // Authentic SH2 deep crimson/gold active selection bar
             rast.fill_rect(
-                col1_end + 8,
+                bx,
                 ry.saturating_sub(2),
-                center_w.saturating_sub(16),
+                bw,
                 row_h.saturating_sub(2),
                 [0x6e, 0x1e, 0x1c, 0xc8],
             );
+            rast.fill_rect(bx, ry.saturating_sub(2), bw, 1, [0xc8, 0xb0, 0x70, 0xd0]);
+        } else if is_action_btn {
             rast.fill_rect(
-                col1_end + 8,
+                bx,
                 ry.saturating_sub(2),
-                center_w.saturating_sub(16),
-                1,
-                [0xc8, 0xb0, 0x70, 0xd0],
+                bw,
+                row_h.saturating_sub(2),
+                [0x18, 0x1a, 0x20, 0xc8],
             );
+            rast.fill_rect(bx, ry.saturating_sub(2), bw, 1, [0x4c, 0x52, 0x5c, 0xd0]);
         }
         let text_col = if selected {
             Sh2TextColor::GoldSelected
@@ -569,18 +578,22 @@ pub fn draw_hdr_calibration_wizard(
             Sh2TextColor::SilverUnselected
         };
         let text_y = ry + (row_h.saturating_sub(row_sz)) / 2;
-        font.draw_line_styled(rast, label, (label_x, text_y), row_sz, text_col, true);
-        font.draw_line_styled(rast, val, (val_x, text_y), row_sz, text_col, true);
-        if let Some(frac) = slider_frac {
-            draw_slider_track(
-                rast,
-                track_x,
-                ry + (row_h / 4),
-                track_w,
-                (row_h / 2).max(10),
-                *frac,
-                selected,
-            );
+        if is_action_btn {
+            font.draw_line_centered(rast, label, (center_x, text_y), row_sz, text_col, true);
+        } else {
+            font.draw_line_styled(rast, label, (label_x, text_y), row_sz, text_col, true);
+            font.draw_line_styled(rast, val, (val_x, text_y), row_sz, text_col, true);
+            if let Some(frac) = slider_frac {
+                draw_slider_track(
+                    rast,
+                    track_x,
+                    ry + (row_h / 4),
+                    track_w,
+                    (row_h / 2).max(10),
+                    *frac,
+                    selected,
+                );
+            }
         }
     }
 

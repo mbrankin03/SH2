@@ -20,7 +20,7 @@ impl OptionsMenu {
                     11
                 }
             }
-            OptionsTab::Controls => 17,
+            OptionsTab::Controls => 16,
             OptionsTab::Game => 14,
             OptionsTab::Enhanced => {
                 if self.audio_pack_status.both_detected() {
@@ -454,10 +454,6 @@ impl OptionsMenu {
             15 => Some((
                 "Widescreen Rail Clearance",
                 Cow::Borrowed(c.widescreen_rail_clearance.label()),
-            )),
-            16 => Some((
-                "Intra-Room Camera Cuts",
-                Cow::Borrowed(c.intra_room_warp_policy.label()),
             )),
             _ => None,
         }

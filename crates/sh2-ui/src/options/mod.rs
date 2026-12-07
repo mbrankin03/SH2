@@ -12,7 +12,10 @@ pub mod subscreens;
 mod tabs;
 pub mod unsaved_prompt;
 
-pub use hdr_wizard::{draw_hdr_calibration_wizard, HDR_WIZARD_ROW_COUNT};
+pub use hdr_wizard::{
+    draw_hdr_calibration_wizard, has_custom_wizard_scenes, set_custom_wizard_scenes,
+    WizardSceneImage, WizardSceneTriptych, HDR_WIZARD_ROW_COUNT,
+};
 pub use render::{draw_options_screen, draw_polygon, options_render_fingerprint};
 pub use subscreens::{
     arrow_pulse_alpha, draw_brightness_subscreen, draw_controller_config_subscreen,

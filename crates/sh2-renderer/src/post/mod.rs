@@ -6,6 +6,7 @@
 pub mod clear_color;
 pub mod gtao;
 pub mod hdr;
+pub mod hdr_wizard_scenes;
 pub mod ps2_filters;
 pub mod smaa;
 
@@ -22,6 +23,9 @@ pub use clear_color::{
 pub use hdr::{
     evaluate_hdr_scrgb_luminance, nits_to_scrgb, scrgb_to_nits, HdrOutputPipeline,
     HdrOutputResources, HdrOutputUniforms, SCRGB_REFERENCE_WHITE_NITS,
+};
+pub use hdr_wizard_scenes::{
+    render_hdr_wizard_scenes, RenderedWizardScenes, WIZARD_SCENE_H, WIZARD_SCENE_W,
 };
 pub use ps2_filters::{
     compute_swap_soft_9pass_kernel_7x7, compute_swap_tap_offsets_12_4,

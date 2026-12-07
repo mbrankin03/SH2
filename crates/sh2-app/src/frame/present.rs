@@ -16,6 +16,22 @@ pub(super) fn present_to_surface(state: &mut AppState, is_in_game: bool) -> Opti
     let (hdr_active, paper_white_nits, oled_care_enabled, oled_pillarbar_guard) = {
         let in_hdr_wizard = state.menu_ctrl.options_menu.sub_screen
             == sh2_ui::OptionsSubScreen::HdrCalibrationWizard;
+        if in_hdr_wizard && !sh2_ui::options::has_custom_wizard_scenes() {
+            let rendered = sh2_renderer::post::render_hdr_wizard_scenes();
+            let wrap = |rgba: Option<Vec<u8>>| {
+                rgba.map(|rgba| sh2_ui::options::WizardSceneImage {
+                    width: rendered.width,
+                    height: rendered.height,
+                    rgba,
+                    has_baked_letterbox: false,
+                })
+            };
+            sh2_ui::options::set_custom_wizard_scenes(sh2_ui::options::WizardSceneTriptych {
+                outdoor_fog: wrap(rendered.town_fog),
+                dim_indoor: wrap(rendered.apartments_entrance),
+                dark_night: wrap(rendered.toluca_prison),
+            });
+        }
         let v = if in_hdr_wizard {
             &state.menu_ctrl.options_menu.draft_config.video
         } else {
@@ -195,7 +211,16 @@ pub(super) fn present_to_surface(state: &mut AppState, is_in_game: bool) -> Opti
             if !in_hdr_wizard {
                 state.draw_fullscreen_dim_scrim(&mut encoder, &surface_view, 96);
             }
-            let vp = state.ps2_ui_viewport();
+            let vp = if in_hdr_wizard {
+                (
+                    0.0,
+                    0.0,
+                    state.surface_config.width.max(1) as f32,
+                    state.surface_config.height.max(1) as f32,
+                )
+            } else {
+                state.ps2_ui_viewport()
+            };
             let rast_vp = (
                 state.inventory_rasterizer.width,
                 state.inventory_rasterizer.height,

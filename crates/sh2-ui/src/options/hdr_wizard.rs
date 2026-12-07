@@ -2,14 +2,14 @@
 //!
 //! Keeps the authentic 1:1 PS2 20-bar `BrightnessCalibration` (`bright_main` `0x00212ec0`)
 //! untouched while providing a dedicated Silent Hill 2–styled 3-scene calibration screen:
-//! - **Left 1/3 (Bright Foggy Outdoor):** `pic/out/p_incar.tex` (Observation Deck / fog contrast).
-//! - **Center 1/3 (Dim High-Contrast Indoor):** `pic/apt/clock_close.tex` behind the live sliders.
-//! - **Right 1/3 (Dark Night / Shadow Detail):** `pic/apt/p_safe_close.tex` (OLED black floor &
-//!   specular highlight headroom).
+//! - **Left 1/3 (Daytime Fog):** Silent Hill Town East foggy street (before the Lying Figure alley).
+//! - **Center 1/3 (Dim Indoor + Doorway):** Wood Side Apartments entrance facing the front door.
+//! - **Right 1/3 (Darkness & Highlights):** Toluca Prison dark corridor with specular highlights.
 //!
-//! All 6 controls sit in the center column and update all 3 scenes simultaneously in real time.
+//! `sh2-app` injects real 3D offscreen renders via [`set_custom_wizard_scenes`]; headless unit
+//! tests and fallback environments decode retail `.tex` stills automatically.
 
-use std::sync::OnceLock;
+use std::sync::{OnceLock, RwLock};
 
 use sh2_assets::formats::texture::TextureLoader;
 use sh2_assets::AssetPathResolver;
@@ -29,21 +29,48 @@ use crate::font::TextRasterizer;
 /// Number of interactive rows in the 3-column HDR Calibration Wizard (`0..=5`).
 pub const HDR_WIZARD_ROW_COUNT: usize = 6;
 
-/// Decoded RGBA8 retail reference scene for one column of the HDR calibration triptych.
-struct WizardSceneImage {
-    width: usize,
-    height: usize,
-    rgba: Vec<u8>,
+/// Decoded RGBA8 reference scene for one column of the HDR calibration triptych.
+#[derive(Clone)]
+pub struct WizardSceneImage {
+    /// Image width in pixels.
+    pub width: usize,
+    /// Image height in pixels.
+    pub height: usize,
+    /// Packed RGBA8 pixels (`width * height * 4` bytes).
+    pub rgba: Vec<u8>,
+    /// True for square PS2 `.tex` stills with 13% baked top/bottom letterbox bars; false for 3D renders.
+    pub has_baked_letterbox: bool,
 }
 
-/// Cached 3-scene retail calibration triptych (loaded once on first wizard open).
-struct WizardSceneTriptych {
-    outdoor_fog: Option<WizardSceneImage>,
-    dim_indoor: Option<WizardSceneImage>,
-    dark_night: Option<WizardSceneImage>,
+/// Cached 3-scene calibration triptych (3D in-engine renders or fallback `.tex` stills).
+#[derive(Clone, Default)]
+pub struct WizardSceneTriptych {
+    /// Left 1/3: Silent Hill Town East daytime fog street.
+    pub outdoor_fog: Option<WizardSceneImage>,
+    /// Center 1/3: Wood Side Apartments entrance facing the front door.
+    pub dim_indoor: Option<WizardSceneImage>,
+    /// Right 1/3: Toluca Prison darkness and specular highlights.
+    pub dark_night: Option<WizardSceneImage>,
 }
 
 static WIZARD_SCENES: OnceLock<WizardSceneTriptych> = OnceLock::new();
+static CUSTOM_WIZARD_SCENES: RwLock<Option<WizardSceneTriptych>> = RwLock::new(None);
+
+/// Registers real 3D in-engine rendered Silent Hill 2 scenes for the HDR calibration wizard.
+pub fn set_custom_wizard_scenes(scenes: WizardSceneTriptych) {
+    if let Ok(mut guard) = CUSTOM_WIZARD_SCENES.write() {
+        *guard = Some(scenes);
+    }
+}
+
+/// Returns `true` if real 3D rendered scenes have already been registered.
+#[must_use]
+pub fn has_custom_wizard_scenes() -> bool {
+    CUSTOM_WIZARD_SCENES
+        .read()
+        .map(|g| g.is_some())
+        .unwrap_or(false)
+}
 
 fn load_retail_scene(loader: &TextureLoader, candidates: &[&str]) -> Option<WizardSceneImage> {
     for rel in candidates {
@@ -53,6 +80,7 @@ fn load_retail_scene(loader: &TextureLoader, candidates: &[&str]) -> Option<Wiza
                     width: tex.width,
                     height: tex.height,
                     rgba: tex.rgba,
+                    has_baked_letterbox: true,
                 });
             }
         }
@@ -176,17 +204,20 @@ fn blit_scene_column(
         for px in col_x0..col_x1.min(w) {
             let u_norm = (px - col_x0) as f32 / col_w as f32;
             let [sr, sg, sb] = if let Some(img) = scene {
-                // Crop out the 13% top/bottom baked letterbox margins on square PS2 `.tex` sheets
-                // and center-crop horizontally so all 3 columns fill edge-to-edge without squish.
-                let v_active = 0.13 + v_norm * 0.74;
+                let (v_pad, v_span) = if img.has_baked_letterbox {
+                    (0.13_f32, 0.74_f32)
+                } else {
+                    (0.0_f32, 1.0_f32)
+                };
+                let v_active = v_pad + v_norm * v_span;
                 let target_aspect = col_w as f32 / h.max(1) as f32;
-                let active_src_aspect = img.width as f32 / (img.height as f32 * 0.74).max(1.0);
+                let active_src_aspect = img.width as f32 / (img.height as f32 * v_span).max(1.0);
                 let (su, sv) = if active_src_aspect > target_aspect {
                     let span = target_aspect / active_src_aspect;
                     (0.5 - span * 0.5 + u_norm * span, v_active)
                 } else {
                     let span = active_src_aspect / target_aspect;
-                    (u_norm, 0.5 - span * 0.37 + v_norm * span * 0.74)
+                    (u_norm, 0.5 - span * (v_span * 0.5) + v_norm * span * v_span)
                 };
                 let sx = ((su * (img.width - 1) as f32).round() as usize).min(img.width - 1);
                 let sy = ((sv * (img.height - 1) as f32).round() as usize).min(img.height - 1);
@@ -301,7 +332,16 @@ pub fn draw_hdr_calibration_wizard(
 
     let col1_end = w / 3;
     let col2_end = (w * 2) / 3;
-    let scenes = wizard_scenes();
+    let custom_guard = CUSTOM_WIZARD_SCENES.read().ok();
+    let custom_ref = custom_guard.as_ref().and_then(|g| g.as_ref());
+    let fallback_ref = if custom_ref.is_none() {
+        Some(wizard_scenes())
+    } else {
+        None
+    };
+    let scenes = custom_ref
+        .or(fallback_ref)
+        .expect("wizard scenes available");
 
     // 1. Render all 3 retail Silent Hill 2 scenes side-by-side with live calibration response
     blit_scene_column(
@@ -321,7 +361,7 @@ pub fn draw_hdr_calibration_wizard(
         col2_end,
         exposure,
         peak_boost,
-        0.58,
+        0.85,
         1,
     );
     blit_scene_column(

@@ -345,12 +345,15 @@ mod tests {
         let s_mid = evaluate_hdr_scrgb_luminance(0.05, 1000.0, 200.0);
         assert!(s_low > 0.0 && s_mid > s_low);
 
-        // Specular highlights exceed paper white (200 nits = 2.5 scRGB) and approach peak (1000 nits = 12.5 scRGB)
-        let white_nits = scrgb_to_nits(evaluate_hdr_scrgb_luminance(1.0, 1000.0, 200.0));
+        // Diffuse white (1.0) expands smoothly with peak headroom, flashlight (3.0) lifts further,
+        // and extreme sparks (50.0) approach 1000 nits without clipping above peak_nits.
+        let white_400 = scrgb_to_nits(evaluate_hdr_scrgb_luminance(1.0, 400.0, 200.0));
+        let white_1000 = scrgb_to_nits(evaluate_hdr_scrgb_luminance(1.0, 1000.0, 200.0));
         let flash_nits = scrgb_to_nits(evaluate_hdr_scrgb_luminance(3.0, 1000.0, 200.0));
         let spark_nits = scrgb_to_nits(evaluate_hdr_scrgb_luminance(50.0, 1000.0, 200.0));
-        assert!(white_nits > 170.0 && white_nits <= 200.0);
-        assert!(flash_nits > 400.0 && flash_nits < 1000.0);
+        assert!(white_400 > 170.0 && white_400 < white_1000);
+        assert!(white_1000 > 200.0 && white_1000 < 400.0);
+        assert!(flash_nits > 450.0 && flash_nits < 1000.0);
         assert!(spark_nits > 900.0 && spark_nits <= 1000.0);
     }
 }

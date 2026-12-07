@@ -87,14 +87,17 @@ pub(crate) fn reset_hdr_wizard_defaults(menu: &mut OptionsMenu) {
     menu.draft_config.video.oled_pillarbar_guard = false;
 }
 
-/// Normalized horizontal bounds of the center column (`[1/3 .. 2/3]`).
+/// Normalized left edge of the center column (`native-upgrade` 3-column wizard layout, `1/3`).
 const COL_X0: f32 = 1.0 / 3.0;
+/// Normalized right edge of the center column (`native-upgrade` 3-column wizard layout, `2/3`).
 const COL_X1: f32 = 2.0 / 3.0;
-/// Normalized vertical start (`44%`) and per-row height (`6.2%`) matching `draw_hdr_calibration_wizard`.
+/// Normalized vertical start (`44%`) matching `draw_hdr_calibration_wizard` (`native-upgrade`).
 const ROWS_TOP_Y: f32 = 0.44;
+/// Normalized per-row height (`6.2%`) matching `draw_hdr_calibration_wizard` (`native-upgrade`).
 const ROW_H: f32 = 0.062;
-/// Normalized horizontal bounds of the slider track inside the center column (`70%..95%` of center).
+/// Normalized left edge of the slider track (`native-upgrade`, `70%` of center column).
 const TRACK_X0: f32 = COL_X0 + (COL_X1 - COL_X0) * 0.70;
+/// Normalized right edge of the slider track (`native-upgrade`, `95%` of center column).
 const TRACK_X1: f32 = COL_X0 + (COL_X1 - COL_X0) * 0.95;
 
 /// Hit-tests `(norm_x, norm_y)` against the 6 interactive rows of the HDR Calibration Wizard.

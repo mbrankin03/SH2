@@ -540,3 +540,30 @@ fn test_sh2_90_video_fmv_source_option_and_ps2_preset() {
         sh2_core::config::FmvCutsceneSource::VanillaPc
     );
 }
+
+#[test]
+fn hdr_wizard_3column_renders_and_adjusts_all_rows() {
+    let font = crate::atlas_font::AtlasFont::load_embedded();
+    let mut menu = OptionsMenu::new(AppConfig::default());
+    menu.sub_screen = OptionsSubScreen::HdrCalibrationWizard;
+    menu.hdr_wizard_row = 2;
+
+    assert!(super::hdr_wizard::adjust_hdr_wizard_row(&mut menu, 1));
+    assert_eq!(menu.draft_config.game.brightness_level, 4);
+
+    menu.hdr_wizard_row = 1;
+    assert!(super::hdr_wizard::adjust_hdr_wizard_row(&mut menu, 1));
+    assert_eq!(menu.draft_config.video.hdr_peak_nits, 1100);
+
+    menu.hdr_wizard_row = 2;
+    let mut rast = crate::font::TextRasterizer::new(1920, 1080);
+    super::hdr_wizard::draw_hdr_calibration_wizard(&menu, &font, &mut rast);
+    let non_zero = rast
+        .pixels
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .filter(|p| p[3] > 0)
+        .count();
+    assert_eq!(non_zero, 1920 * 1080);
+}

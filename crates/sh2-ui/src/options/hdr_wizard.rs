@@ -9,7 +9,7 @@
 //! `sh2-app` injects real 3D offscreen renders via [`set_custom_wizard_scenes`]; headless unit
 //! tests and fallback environments decode retail `.tex` stills automatically.
 
-use std::sync::{OnceLock, RwLock};
+use std::sync::{Mutex, OnceLock, RwLock};
 
 use sh2_assets::formats::texture::TextureLoader;
 use sh2_assets::AssetPathResolver;
@@ -55,11 +55,20 @@ pub struct WizardSceneTriptych {
 
 static WIZARD_SCENES: OnceLock<WizardSceneTriptych> = OnceLock::new();
 static CUSTOM_WIZARD_SCENES: RwLock<Option<WizardSceneTriptych>> = RwLock::new(None);
+static CACHED_WIZARD_BG: Mutex<Option<CachedWizardBg>> = Mutex::new(None);
+
+struct CachedWizardBg {
+    key: (usize, usize, u8, u32, bool),
+    pixels: Vec<u8>,
+}
 
 /// Registers real 3D in-engine rendered Silent Hill 2 scenes for the HDR calibration wizard.
 pub fn set_custom_wizard_scenes(scenes: WizardSceneTriptych) {
     if let Ok(mut guard) = CUSTOM_WIZARD_SCENES.write() {
         *guard = Some(scenes);
+    }
+    if let Ok(mut bg) = CACHED_WIZARD_BG.lock() {
+        *bg = None;
     }
 }
 
@@ -182,91 +191,125 @@ pub(crate) fn reset_hdr_wizard_defaults(menu: &mut OptionsMenu) {
     menu.draft_config.video.oled_pillarbar_guard = false;
 }
 
-/// Blits one calibration scene column into `[col_x0..col_x1)` with live exposure & HDR headroom
-/// preview, cropping centered to preserve aspect ratio without stretching.
+/// Builds a 256-entry byte LUT for live exposure, HDR headroom boost, and column dimming.
+fn build_channel_lut(exposure: f32, peak_boost: f32, center_dim: f32) -> [u8; 256] {
+    let mut lut = [0u8; 256];
+    for (i, slot) in lut.iter_mut().enumerate() {
+        let lit = (i as f32 / 255.0) * exposure;
+        let hdr_lift = if lit > 0.65 {
+            0.65 + (lit - 0.65) * peak_boost
+        } else {
+            lit
+        };
+        *slot = ((hdr_lift * center_dim).clamp(0.0, 1.0) * 255.0).round() as u8;
+    }
+    lut
+}
+
+/// Blits one calibration scene column into `[col_x0..col_x1)` using a precomputed 256-entry LUT.
 #[allow(clippy::too_many_arguments)]
 fn blit_scene_column(
     rast: &mut TextRasterizer,
     scene: Option<&WizardSceneImage>,
     col_x0: usize,
     col_x1: usize,
-    exposure: f32,
-    peak_boost: f32,
-    center_dim: f32,
+    lut: &[u8; 256],
     fallback_mode: u8,
 ) {
     let w = rast.width;
     let h = rast.height;
-    let col_w = col_x1.saturating_sub(col_x0).max(1);
+    let x_end = col_x1.min(w);
+    let col_w = x_end.saturating_sub(col_x0).max(1);
 
+    if let Some(img) = scene {
+        // Zero-math 1:1 fast path for native `640x1080` 3D renders
+        if !img.has_baked_letterbox && img.width == col_w && img.height == h {
+            for py in 0..h {
+                let src_row = &img.rgba[(py * col_w * 4)..((py + 1) * col_w * 4)];
+                let dst_row = &mut rast.pixels[((py * w + col_x0) * 4)..((py * w + x_end) * 4)];
+                for (s, d) in src_row
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .zip(dst_row.as_chunks_mut::<4>().0.iter_mut())
+                {
+                    d[0] = lut[s[0] as usize];
+                    d[1] = lut[s[1] as usize];
+                    d[2] = lut[s[2] as usize];
+                    d[3] = 255;
+                }
+            }
+            return;
+        }
+        let (v_pad, v_span) = if img.has_baked_letterbox {
+            (0.13_f32, 0.74_f32)
+        } else {
+            (0.0_f32, 1.0_f32)
+        };
+        let target_aspect = col_w as f32 / h.max(1) as f32;
+        let active_src_aspect = img.width as f32 / (img.height as f32 * v_span).max(1.0);
+        let sx_map: Vec<usize> = (0..col_w)
+            .map(|dx| {
+                let u_norm = dx as f32 / col_w as f32;
+                let su = if active_src_aspect > target_aspect {
+                    let span = target_aspect / active_src_aspect;
+                    0.5 - span * 0.5 + u_norm * span
+                } else {
+                    u_norm
+                };
+                ((su * (img.width - 1) as f32).round() as usize).min(img.width - 1)
+            })
+            .collect();
+        for py in 0..h {
+            let v_norm = py as f32 / h.max(1) as f32;
+            let sv = if active_src_aspect > target_aspect {
+                v_pad + v_norm * v_span
+            } else {
+                let span = active_src_aspect / target_aspect;
+                0.5 - span * (v_span * 0.5) + v_norm * span * v_span
+            };
+            let sy = ((sv * (img.height - 1) as f32).round() as usize).min(img.height - 1);
+            let row_off = sy * img.width * 4;
+            let dst_row = &mut rast.pixels[((py * w + col_x0) * 4)..((py * w + x_end) * 4)];
+            for (&sx, d) in sx_map.iter().zip(dst_row.as_chunks_mut::<4>().0.iter_mut()) {
+                let idx = row_off + sx * 4;
+                d[0] = lut[img.rgba[idx] as usize];
+                d[1] = lut[img.rgba[idx + 1] as usize];
+                d[2] = lut[img.rgba[idx + 2] as usize];
+                d[3] = 255;
+            }
+        }
+        return;
+    }
+
+    // Atmospheric fallback when retail assets are absent (CI / headless unit tests)
     for py in 0..h {
         let v_norm = py as f32 / h.max(1) as f32;
-        for px in col_x0..col_x1.min(w) {
+        for px in col_x0..x_end {
             let u_norm = (px - col_x0) as f32 / col_w as f32;
-            let [sr, sg, sb] = if let Some(img) = scene {
-                let (v_pad, v_span) = if img.has_baked_letterbox {
-                    (0.13_f32, 0.74_f32)
-                } else {
-                    (0.0_f32, 1.0_f32)
-                };
-                let v_active = v_pad + v_norm * v_span;
-                let target_aspect = col_w as f32 / h.max(1) as f32;
-                let active_src_aspect = img.width as f32 / (img.height as f32 * v_span).max(1.0);
-                let (su, sv) = if active_src_aspect > target_aspect {
-                    let span = target_aspect / active_src_aspect;
-                    (0.5 - span * 0.5 + u_norm * span, v_active)
-                } else {
-                    let span = active_src_aspect / target_aspect;
-                    (u_norm, 0.5 - span * (v_span * 0.5) + v_norm * span * v_span)
-                };
-                let sx = ((su * (img.width - 1) as f32).round() as usize).min(img.width - 1);
-                let sy = ((sv * (img.height - 1) as f32).round() as usize).min(img.height - 1);
-                let idx = (sy * img.width + sx) * 4;
-                [
-                    img.rgba[idx] as f32 / 255.0,
-                    img.rgba[idx + 1] as f32 / 255.0,
-                    img.rgba[idx + 2] as f32 / 255.0,
-                ]
-            } else {
-                // Atmospheric fallback when retail assets are absent (CI / headless unit tests)
-                match fallback_mode {
-                    0 => {
-                        let fog = (0.28 + (1.0 - v_norm) * 0.45 + u_norm * 0.12).clamp(0.0, 1.0);
-                        [fog * 0.90, fog * 0.93, fog * 0.92]
-                    }
-                    1 => {
-                        let win =
-                            if (0.35..0.65).contains(&u_norm) && (0.22..0.48).contains(&v_norm) {
-                                0.85
-                            } else {
-                                0.12 * (1.0 - v_norm * 0.5)
-                            };
-                        [win, win * 0.96, win * 0.92]
-                    }
-                    _ => {
-                        let dx = u_norm - 0.72;
-                        let dy = v_norm - 0.32;
-                        let spot = (1.0 - (dx * dx + dy * dy).sqrt() * 3.8).max(0.0).powi(3);
-                        [spot * 1.15, spot * 0.85, spot * 0.55]
-                    }
+            let [sr, sg, sb] = match fallback_mode {
+                0 => {
+                    let f = (0.28 + (1.0 - v_norm) * 0.45 + u_norm * 0.12).clamp(0.0, 1.0);
+                    [f * 0.90, f * 0.93, f * 0.92]
+                }
+                1 => {
+                    let v = if (0.35..0.65).contains(&u_norm) && (0.22..0.48).contains(&v_norm) {
+                        0.85
+                    } else {
+                        0.12 * (1.0 - v_norm * 0.5)
+                    };
+                    [v, v * 0.96, v * 0.92]
+                }
+                _ => {
+                    let (dx, dy) = (u_norm - 0.72, v_norm - 0.32);
+                    let s = (1.0 - (dx * dx + dy * dy).sqrt() * 3.8).max(0.0).powi(3);
+                    [s * 1.15, s * 0.85, s * 0.55]
                 }
             };
-
-            // Apply live PS2 brightness exposure and highlight headroom boost
-            let apply = |c: f32| -> u8 {
-                let lit = c * exposure;
-                let hdr_lift = if lit > 0.65 {
-                    0.65 + (lit - 0.65) * peak_boost
-                } else {
-                    lit
-                };
-                let dimmed = hdr_lift * center_dim;
-                (dimmed.clamp(0.0, 1.0) * 255.0).round() as u8
-            };
             let dst = (py * w + px) * 4;
-            rast.pixels[dst] = apply(sr);
-            rast.pixels[dst + 1] = apply(sg);
-            rast.pixels[dst + 2] = apply(sb);
+            rast.pixels[dst] = lut[(sr.clamp(0.0, 1.0) * 255.0) as usize];
+            rast.pixels[dst + 1] = lut[(sg.clamp(0.0, 1.0) * 255.0) as usize];
+            rast.pixels[dst + 2] = lut[(sb.clamp(0.0, 1.0) * 255.0) as usize];
             rast.pixels[dst + 3] = 255;
         }
     }
@@ -332,70 +375,69 @@ pub fn draw_hdr_calibration_wizard(
 
     let col1_end = w / 3;
     let col2_end = (w * 2) / 3;
-    let custom_guard = CUSTOM_WIZARD_SCENES.read().ok();
-    let custom_ref = custom_guard.as_ref().and_then(|g| g.as_ref());
-    let fallback_ref = if custom_ref.is_none() {
-        Some(wizard_scenes())
-    } else {
-        None
-    };
-    let scenes = custom_ref
-        .or(fallback_ref)
-        .expect("wizard scenes available");
-
-    // 1. Render all 3 retail Silent Hill 2 scenes side-by-side with live calibration response
-    blit_scene_column(
-        rast,
-        scenes.outdoor_fog.as_ref(),
-        0,
-        col1_end,
-        exposure,
-        peak_boost,
-        1.0,
-        0,
-    );
-    blit_scene_column(
-        rast,
-        scenes.dim_indoor.as_ref(),
-        col1_end,
-        col2_end,
-        exposure,
-        peak_boost,
-        0.85,
-        1,
-    );
-    blit_scene_column(
-        rast,
-        scenes.dark_night.as_ref(),
-        col2_end,
-        w,
-        exposure,
-        peak_boost,
-        1.0,
-        2,
-    );
-
-    // Subtle crisp vertical dividers separating the 3 calibration columns
-    rast.fill_rect(col1_end, 0, 2, h, [0x14, 0x16, 0x1a, 0xff]);
-    rast.fill_rect(col2_end, 0, 2, h, [0x14, 0x16, 0x1a, 0xff]);
-
-    // Subtle dark gradient wash over the lower center column so all 6 sliders stay razor-legible
     let center_w = col2_end.saturating_sub(col1_end);
-    let wash_y = (h * 42) / 100;
-    rast.fill_rect(
-        col1_end + 2,
-        wash_y,
-        center_w.saturating_sub(2),
-        h - wash_y,
-        [0x09, 0x0a, 0x0d, 0xba],
-    );
-    rast.fill_rect(
-        col1_end + 2,
-        0,
-        center_w.saturating_sub(2),
-        (h * 24) / 100,
-        [0x09, 0x0a, 0x0d, 0xaa],
-    );
+    let custom_loaded = has_custom_wizard_scenes();
+    let bg_key = (w, h, lvl, peak, custom_loaded);
+
+    // 1. Reuse cached 3-scene backdrop + scrim washes when only row focus or mouse cursor changed
+    let mut cache_hit = false;
+    if let Ok(guard) = CACHED_WIZARD_BG.lock() {
+        if let Some(ref bg) = *guard {
+            if bg.key == bg_key && bg.pixels.len() == rast.pixels.len() {
+                rast.pixels.copy_from_slice(&bg.pixels);
+                cache_hit = true;
+            }
+        }
+    }
+    if !cache_hit {
+        let custom_guard = CUSTOM_WIZARD_SCENES.read().ok();
+        let custom_ref = custom_guard.as_ref().and_then(|g| g.as_ref());
+        let fallback_ref = if custom_ref.is_none() {
+            Some(wizard_scenes())
+        } else {
+            None
+        };
+        let scenes = custom_ref
+            .or(fallback_ref)
+            .expect("wizard scenes available");
+        let full_lut = build_channel_lut(exposure, peak_boost, 1.0);
+        let center_lut = build_channel_lut(exposure, peak_boost, 0.85);
+        blit_scene_column(rast, scenes.outdoor_fog.as_ref(), 0, col1_end, &full_lut, 0);
+        blit_scene_column(
+            rast,
+            scenes.dim_indoor.as_ref(),
+            col1_end,
+            col2_end,
+            &center_lut,
+            1,
+        );
+        blit_scene_column(rast, scenes.dark_night.as_ref(), col2_end, w, &full_lut, 2);
+
+        // Crisp vertical dividers + dark washes over top/lower center column for slider legibility
+        rast.fill_rect(col1_end, 0, 2, h, [0x14, 0x16, 0x1a, 0xff]);
+        rast.fill_rect(col2_end, 0, 2, h, [0x14, 0x16, 0x1a, 0xff]);
+        let wash_y = (h * 42) / 100;
+        rast.fill_rect(
+            col1_end + 2,
+            wash_y,
+            center_w.saturating_sub(2),
+            h - wash_y,
+            [0x09, 0x0a, 0x0d, 0xba],
+        );
+        rast.fill_rect(
+            col1_end + 2,
+            0,
+            center_w.saturating_sub(2),
+            (h * 24) / 100,
+            [0x09, 0x0a, 0x0d, 0xaa],
+        );
+        if let Ok(mut guard) = CACHED_WIZARD_BG.lock() {
+            *guard = Some(CachedWizardBg {
+                key: bg_key,
+                pixels: rast.pixels.clone(),
+            });
+        }
+    }
 
     let center_x = col1_end + center_w / 2;
 
@@ -551,44 +593,4 @@ pub fn draw_hdr_calibration_wizard(
         Sh2TextColor::White,
         true,
     );
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::options::OptionsSubScreen;
-
-    #[test]
-    fn hdr_wizard_3column_renders_and_adjusts_all_rows() {
-        let font = AtlasFont::load_embedded();
-        let mut menu = OptionsMenu::new(sh2_core::AppConfig::default());
-        menu.sub_screen = OptionsSubScreen::HdrCalibrationWizard;
-        menu.hdr_wizard_row = 2; // Highlight Brightness row
-
-        assert!(adjust_hdr_wizard_row(&mut menu, 1));
-        assert_eq!(menu.draft_config.game.brightness_level, 4);
-
-        menu.hdr_wizard_row = 1; // HDR Peak Nits
-        assert!(adjust_hdr_wizard_row(&mut menu, 1));
-        assert_eq!(menu.draft_config.video.hdr_peak_nits, 1100);
-
-        menu.hdr_wizard_row = 2;
-        let mut rast = TextRasterizer::new(1920, 1080);
-        draw_hdr_calibration_wizard(&menu, &font, &mut rast);
-        let non_zero = rast
-            .pixels
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .filter(|p| p[3] > 0)
-            .count();
-        assert_eq!(non_zero, 1920 * 1080);
-
-        if let Ok(dir) = std::env::var("SH2_97_WIZARD_PROOF_DIR") {
-            let path = std::path::Path::new(&dir).join("hdr_wizard_3column_sh2.png");
-            let _ = std::fs::create_dir_all(&dir);
-            image::save_buffer(&path, &rast.pixels, 1920, 1080, image::ColorType::Rgba8)
-                .expect("save 3-column wizard PNG");
-        }
-    }
 }

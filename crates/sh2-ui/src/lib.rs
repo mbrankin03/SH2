@@ -4,6 +4,7 @@ pub mod atlas_font;
 pub mod bug_reporter;
 pub mod button_atlas;
 pub mod credits;
+pub mod credits_attribution;
 pub mod dev_console;
 pub mod fingerprint;
 pub mod font;
@@ -34,6 +35,9 @@ pub use credits::{
     CreditsSequencePhase, EndingCreditsSequence, CREDITS_BIK_DURATION_SECS, END_BIK_DURATION_SECS,
     END_DOG_BIK_DURATION_SECS, END_WISH_BIK_DURATION_SECS, IN_WATER_BEDSIDE_DURATION_SECS,
     IN_WATER_CLOSING_SCROLL_DURATION_SECS, WATER_BIK_DURATION_SECS,
+};
+pub use credits_attribution::{
+    draw_attribution_credits_screen, ATTRIBUTION_CREDITS_SECTIONS, SH2EE_CREDITS_BIK_DURATION_SECS,
 };
 pub use dev_console::{
     draw_dev_console_gui, DEV_CONSOLE_HEIGHT, DEV_CONSOLE_VISIBLE_ROWS, DEV_CONSOLE_WIDTH,

@@ -278,8 +278,13 @@ pub(super) fn present_to_surface(state: &mut AppState, is_in_game: bool) -> Opti
                 needs_redraw,
             );
         }
-    } else if state.menu_ctrl.title_sm.attract_movie_requested
-        && !state.menu_ctrl.title_sm.is_fading_out
+    } else if ((state.menu_ctrl.title_sm.attract_movie_requested
+        && !state.menu_ctrl.title_sm.is_fading_out)
+        || (state.menu_ctrl.title_sm.phase == sh2_ui::menu::TitlePhase::Credits
+            && matches!(
+                state.menu_ctrl.title_sm.credits_sub_view,
+                sh2_ui::menu::CreditsSubView::PlayingMovie { .. }
+            )))
         && state.fmv_session.is_some()
     {
         state.blitter.render_ldr_with_bind_group(
@@ -287,6 +292,13 @@ pub(super) fn present_to_surface(state: &mut AppState, is_in_game: bool) -> Opti
             &state.blit_bind_group,
             &surface_view,
         );
+        let fade = state.menu_ctrl.title_sm.fade_alpha.clamp(0.0, 1.0);
+        if fade < 0.999 {
+            let scrim_alpha = ((1.0 - fade) * 255.0).round() as u8;
+            if scrim_alpha > 0 {
+                state.draw_fullscreen_dim_scrim(&mut encoder, &surface_view, scrim_alpha);
+            }
+        }
     } else {
         render_title_menu_overlay(state, &mut encoder, &surface_view);
     }

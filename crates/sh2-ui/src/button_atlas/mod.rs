@@ -3,6 +3,7 @@
 //! - PS2 July 13, 2001 Prototype: `title.c` (`TitleSpr` at `0x0033b880`, `titleDrawMainMenu`, `titleDrawSprite`).
 //! - Retail PC / SH2:EE: `start01e.tex` (2048x2048 32-bit RGBA sprite atlas).
 
+mod credits_sprite;
 mod glow;
 
 /// Bounding rectangle in the atlas.
@@ -26,6 +27,8 @@ pub enum AuthenticButtonSprite {
     NewGame,
     Options,
     Movies,
+    /// Composed at runtime from `start01e.tex` button glyphs (`SH2-256`).
+    Credits,
     Exit,
     ActionLevel,
     RiddleLevel,
@@ -87,6 +90,13 @@ impl AuthenticButtonSprite {
                 y: 656,
                 width: 356,
                 height: 102,
+            },
+            // Nominal 2048-space bounding box for the runtime-composed `CREDITS` button sprite.
+            Self::Credits => AtlasRect {
+                x: 0,
+                y: 0,
+                width: 390,
+                height: 98,
             },
             Self::Exit => AtlasRect {
                 x: 283,
@@ -178,6 +188,10 @@ pub struct ButtonSpriteSheet {
     pub orig_logo_rgba: Option<Vec<u8>>,
     pub orig_logo_width: usize,
     pub orig_logo_height: usize,
+    /// Runtime-composed `CREDITS` button sprite from `start01e.tex` glyphs (`SH2-256`).
+    pub credits_btn_rgba: Option<Vec<u8>>,
+    pub credits_btn_width: usize,
+    pub credits_btn_height: usize,
 }
 
 impl ButtonSpriteSheet {
@@ -185,6 +199,11 @@ impl ButtonSpriteSheet {
     pub fn new(width: usize, height: usize, rgba: Vec<u8>) -> Self {
         let (prompt_rgba, p_w, p_h) = Self::load_default_start_prompt();
         let (test_rooms_rgba, tr_w, tr_h) = Self::load_default_test_rooms();
+        let (credits_btn_rgba, cr_w, cr_h) =
+            match credits_sprite::compose_credits_button_from_atlas(&rgba, width, height) {
+                Some((buf, w, h)) => (Some(buf), w, h),
+                None => (None, 0, 0),
+            };
         Self {
             width,
             height,
@@ -198,6 +217,9 @@ impl ButtonSpriteSheet {
             orig_logo_rgba: None,
             orig_logo_width: 0,
             orig_logo_height: 0,
+            credits_btn_rgba,
+            credits_btn_width: cr_w,
+            credits_btn_height: cr_h,
         }
     }
 
@@ -293,6 +315,21 @@ impl ButtonSpriteSheet {
                         y: 0,
                         width: self.test_rooms_width,
                         height: self.test_rooms_height,
+                    },
+                )
+            } else {
+                return;
+            }
+        } else if sprite == AuthenticButtonSprite::Credits {
+            if let Some(ref cr_bytes) = self.credits_btn_rgba {
+                (
+                    cr_bytes.as_slice(),
+                    self.credits_btn_width,
+                    AtlasRect {
+                        x: 0,
+                        y: 0,
+                        width: self.credits_btn_width,
+                        height: self.credits_btn_height,
                     },
                 )
             } else {

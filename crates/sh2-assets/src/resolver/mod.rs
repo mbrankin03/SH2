@@ -4,6 +4,9 @@ use std::path::{Path, PathBuf};
 
 mod cam;
 mod packs;
+mod sh2ee;
+
+pub use sh2ee::{MovieResolutionSource, Sh2eeD3d8IniPrefs, Sh2eeInstallStatus, SH2EE_PROJECT_URL};
 /// Centralized resolver for finding retail asset directories, movies, and configuration files.
 #[derive(Debug, Clone)]
 pub struct AssetPathResolver {
@@ -131,9 +134,11 @@ impl AssetPathResolver {
 
         // Fallback default
         let fallback = PathBuf::from("Silent-Hill-2-Restless-Dreams_Win_EN_Full-Rip/Silent Hill 2");
+        let sh2e = fallback.join("sh2e");
+        let sh2e_dir = if sh2e.is_dir() { Some(sh2e) } else { None };
         Self {
             data_dir: fallback.join("data"),
-            sh2e_dir: Some(fallback.join("sh2e")),
+            sh2e_dir,
             game_root: fallback,
         }
     }

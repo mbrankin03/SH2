@@ -19,8 +19,8 @@ use sh2_core::effects::{
     WATER_15_HOTEL_HALL_BF, WATER_SHORELINE_DEPTH_EXTERIOR_MM, WATER_WORLD_SCALE,
 };
 use sh2_renderer::water::{
-    decode_embedded_png_rgba8, ForestWaterUniforms, GpuOarRipple, IndoorWaterUniforms,
-    WaterRippleBuffer, WaterUniforms, CAUSTICS_128_PNG, DUDV_128_PNG,
+    generate_procedural_caustics_128_rgba8, generate_procedural_dudv_128_rgba8,
+    ForestWaterUniforms, GpuOarRipple, IndoorWaterUniforms, WaterRippleBuffer, WaterUniforms,
 };
 use sh2_renderer::{GpuMap, RenderContext, RendererConfig};
 
@@ -69,8 +69,8 @@ fn sh2_104_wgsl_shaders_validate_with_naga() {
 }
 
 #[test]
-fn sh2_104_embedded_dudv_and_caustics_pngs_decode_128x128() {
-    let (dw, dh, drgba) = decode_embedded_png_rgba8(DUDV_128_PNG);
+fn sh2_104_procedural_dudv_and_caustics_generate_128x128() {
+    let (dw, dh, drgba) = generate_procedural_dudv_128_rgba8();
     assert_eq!((dw, dh), (128, 128));
     assert_eq!(drgba.len(), 128 * 128 * 4);
     assert!(
@@ -82,7 +82,7 @@ fn sh2_104_embedded_dudv_and_caustics_pngs_decode_128x128() {
         "DuDv texture must contain non-uniform distortion vectors"
     );
 
-    let (cw, ch, crgba) = decode_embedded_png_rgba8(CAUSTICS_128_PNG);
+    let (cw, ch, crgba) = generate_procedural_caustics_128_rgba8();
     assert_eq!((cw, ch), (128, 128));
     assert_eq!(crgba.len(), 128 * 128 * 4);
     assert!(

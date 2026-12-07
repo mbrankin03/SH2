@@ -315,10 +315,30 @@ pub(super) fn tick_and_render_3d(
                     54 => sh2_core::endings::GameEnding::BornFromAWish,
                     _ => sh2_core::endings::GameEnding::Leave,
                 };
-                sh2_ui::credits::EndingCreditsSequence::start(ending)
+                let sh2ee_installed = state.menu_ctrl.options_menu.sh2ee_installed;
+                let sh2ee_enabled = state
+                    .menu_ctrl
+                    .options_menu
+                    .original_config
+                    .sh2ee_effectively_enabled(sh2ee_installed);
+                let sh2ee_credits_active = sh2ee_enabled
+                    && sh2_assets::AssetPathResolver::resolve()
+                        .resolve_credits_bik(true)
+                        .is_some_and(|(_, src)| {
+                            src == sh2_assets::MovieResolutionSource::Sh2eeOverride
+                        });
+                sh2_ui::credits::EndingCreditsSequence::start_for_sh2ee(
+                    ending,
+                    sh2ee_credits_active,
+                )
             });
             seq.tick(dt_sec, false);
-            seq.prepare_ufo_slide_from_disk(&state.bgm_manager.game_root);
+            let prefer_sh2ee = state
+                .menu_ctrl
+                .options_menu
+                .original_config
+                .sh2ee_effectively_enabled(state.menu_ctrl.options_menu.sh2ee_installed);
+            seq.prepare_ufo_slide_from_disk(&state.bgm_manager.game_root, prefer_sh2ee);
         }
         _ => {}
     }

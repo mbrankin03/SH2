@@ -2,6 +2,7 @@
 //! Integrates `TitleStateMachine` and `OptionsMenu` into the interactive render loop.
 
 mod input;
+mod mouse;
 mod options_flow;
 mod overlay;
 #[cfg(test)]

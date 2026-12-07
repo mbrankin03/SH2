@@ -70,26 +70,25 @@ pub(crate) fn open_fmv_session(
             }
         }
         FmvPlaybackSource::Enhanced1080p60 => {
-            for base in &base_roots {
-                let sh2e_cand = PathBuf::from(base).join("sh2e/movie").join(meta.filename);
-                if sh2e_cand.exists() {
-                    chosen_path = Some((sh2e_cand, true));
-                    break;
-                }
+            if let Some((path, src)) =
+                resolver.resolve_movie_file_with_preference(meta.filename, true)
+            {
+                let is_hd = src == sh2_assets::MovieResolutionSource::Sh2eeOverride;
+                chosen_path = Some((path, is_hd));
             }
         }
         FmvPlaybackSource::VanillaPc => {
-            for base in &base_roots {
-                let data_cand = PathBuf::from(base).join("data/movie").join(meta.filename);
-                if data_cand.exists() {
-                    chosen_path = Some((data_cand, false));
-                    break;
-                }
+            if let Some((path, _)) =
+                resolver.resolve_movie_file_with_preference(meta.filename, false)
+            {
+                chosen_path = Some((path, false));
             }
         }
     }
 
-    if chosen_path.is_none() {
+    // Strict Vanilla isolation (`SH2-256`): when `VanillaPc` is selected, never fall back
+    // to 4K MP4, OG HQ, or `sh2e/movie/` overrides.
+    if chosen_path.is_none() && source_pref != FmvPlaybackSource::VanillaPc {
         for dir in &upscaled_mp4_roots {
             for mp4_name in &mp4_cands {
                 let cand = dir.join(mp4_name);
@@ -103,7 +102,7 @@ pub(crate) fn open_fmv_session(
             }
         }
     }
-    if chosen_path.is_none() {
+    if chosen_path.is_none() && source_pref != FmvPlaybackSource::VanillaPc {
         for dir in &og_hq_roots {
             let cand = PathBuf::from(dir).join(meta.filename);
             if cand.exists() {
@@ -112,13 +111,11 @@ pub(crate) fn open_fmv_session(
             }
         }
     }
-    if chosen_path.is_none() {
-        for base in &base_roots {
-            let sh2e_cand = PathBuf::from(base).join("sh2e/movie").join(meta.filename);
-            if sh2e_cand.exists() {
-                chosen_path = Some((sh2e_cand, true));
-                break;
-            }
+    if chosen_path.is_none() && source_pref != FmvPlaybackSource::VanillaPc {
+        if let Some((path, src)) = resolver.resolve_movie_file_with_preference(meta.filename, true)
+        {
+            let is_hd = src == sh2_assets::MovieResolutionSource::Sh2eeOverride;
+            chosen_path = Some((path, is_hd));
         }
     }
     if chosen_path.is_none() {

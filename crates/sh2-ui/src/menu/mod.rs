@@ -33,8 +33,8 @@ pub use test_rooms::{
     TestRoomsHitTarget, TEST_ROOMS_VIRTUAL_H, TEST_ROOMS_VIRTUAL_W,
 };
 pub use types::{
-    resolve_effective_riddle, LaunchTarget, MainMenuOption, MenuNavAction, MenuSoundCue,
-    SaveAvailability, TestRoomKind, TitlePhase,
+    resolve_effective_riddle, CreditsMenuOption, CreditsSubView, LaunchTarget, MainMenuOption,
+    MenuNavAction, MenuSoundCue, SaveAvailability, TestRoomKind, TitlePhase,
 };
 
 #[cfg(test)]
@@ -102,6 +102,7 @@ mod tests {
                 MainMenuOption::NewGame,
                 MainMenuOption::Options,
                 MainMenuOption::Movies,
+                MainMenuOption::Credits,
                 MainMenuOption::Exit,
             ]
         );
@@ -251,5 +252,84 @@ mod tests {
             MenuSoundCue::Confirm
         );
         assert!(sm.exit_requested);
+    }
+
+    #[test]
+    fn test_main_menu_credits_chooser_and_fmv_chaining() {
+        let mut sm = TitleStateMachine::new();
+        sm.sh2ee_credits_available = true;
+        sm.vsr_4k_credits_available = true;
+        sm.show_phase_immediately(TitlePhase::MainMenu);
+        let credits_idx = sm
+            .visible_main_menu_options()
+            .iter()
+            .position(|&o| o == MainMenuOption::Credits)
+            .expect("CREDITS slot should be visible");
+        sm.main_menu_index = credits_idx;
+        sm.handle_input(MenuNavAction::Confirm);
+        assert_eq!(sm.phase, TitlePhase::Credits);
+        assert!(sm.is_fading_in);
+        assert_eq!(sm.credits_sub_view, CreditsSubView::ChooserMenu);
+        assert_eq!(sm.credits_menu_index, 0);
+
+        // Select SH2:EE Credits [4K] (row 0, left col) -> fades out modal, then fades in FMV.
+        sm.handle_input(MenuNavAction::Confirm);
+        assert!(sm.is_fading_out);
+        assert_eq!(
+            sm.pending_credits_movie,
+            Some(CreditsMenuOption::Sh2eeCredits4k)
+        );
+        sm.tick(0.6);
+        assert_eq!(
+            sm.credits_sub_view,
+            CreditsSubView::PlayingMovie {
+                choice: CreditsMenuOption::Sh2eeCredits4k,
+            }
+        );
+        assert!(sm.is_fading_in);
+        sm.tick(1.0);
+        // Cancel fades out video, then fades back into ChooserMenu.
+        sm.handle_input(MenuNavAction::Cancel);
+        assert!(sm.is_fading_out);
+        sm.tick(0.6);
+        assert_eq!(sm.credits_sub_view, CreditsSubView::ChooserMenu);
+        assert!(sm.is_fading_in);
+        sm.tick(1.0);
+
+        // Mouse hover selects row 3, right col (`Maria Ending [Original]`, y = 94 + 3*32 = 190 -> cy = -34).
+        assert!(sm.handle_mouse_move(80.0, 190.0 - 224.0 + 8.0));
+        assert_eq!(
+            CreditsMenuOption::ALL[sm.credits_menu_index],
+            CreditsMenuOption::MariaEndingOriginal
+        );
+        assert_eq!(sm.pending_audio_cue, MenuSoundCue::CursorMove);
+        // Left switches to `Maria Ending [4K]` on the same row.
+        sm.handle_input(MenuNavAction::Left);
+        assert_eq!(
+            CreditsMenuOption::ALL[sm.credits_menu_index],
+            CreditsMenuOption::MariaEnding4k
+        );
+        sm.handle_input(MenuNavAction::Confirm);
+        assert!(sm.is_fading_out);
+        sm.tick(0.6);
+        assert_eq!(
+            sm.credits_sub_view,
+            CreditsSubView::PlayingMovie {
+                choice: CreditsMenuOption::MariaEnding4k,
+            }
+        );
+        assert!(sm.is_fading_in);
+        sm.tick(1.0);
+        // Cancel fades out straight back to ChooserMenu (does NOT chain into credits.bik).
+        sm.handle_input(MenuNavAction::Cancel);
+        assert!(sm.is_fading_out);
+        sm.tick(0.6);
+        assert_eq!(sm.credits_sub_view, CreditsSubView::ChooserMenu);
+        assert!(sm.is_fading_in);
+
+        // Esc from ChooserMenu fades cleanly back to MainMenu.
+        sm.handle_input(MenuNavAction::Cancel);
+        assert_eq!(sm.phase, TitlePhase::MainMenu);
+        assert!(sm.is_fading_in);
     }
 }

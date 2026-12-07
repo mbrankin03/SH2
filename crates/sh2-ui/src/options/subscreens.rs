@@ -26,6 +26,8 @@ pub enum OptionsSubScreen {
     UnsavedChangesPrompt,
     /// 4-step Brightness, Contrast & HDR Visual Calibration Wizard (`native-upgrade`, `SH2-97`).
     HdrCalibrationWizard,
+    /// In-game Credits & Silent Hill 2: Enhanced Edition attribution screen (`SH2-256`).
+    CreditsAttribution,
 }
 
 /// Direction for `allow_u/d/l/r` (`0x00218ca0..0x00219bd0`) pulsing arrow triangles.

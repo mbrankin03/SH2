@@ -4,6 +4,7 @@ pub mod audio;
 pub mod controls;
 pub mod game;
 pub mod mods;
+mod sh2ee_gating;
 pub mod video;
 
 use serde::{Deserialize, Serialize};

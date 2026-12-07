@@ -13,5 +13,8 @@ pub use fmv_manifest::{
     FmvPackManifest, FmvPackVerificationReport,
 };
 pub use formats::*;
-pub use resolver::AssetPathResolver;
+pub use resolver::{
+    AssetPathResolver, MovieResolutionSource, Sh2eeD3d8IniPrefs, Sh2eeInstallStatus,
+    SH2EE_PROJECT_URL,
+};
 pub use vfs::{discover_mods, ModMetadata, ModPackage, ModSource, ModVfs};

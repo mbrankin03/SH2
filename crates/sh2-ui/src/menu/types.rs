@@ -49,8 +49,168 @@ pub enum MainMenuOption {
     Options = 3,
     /// Sprite ID `22` (`0x16`, `MOVIES`) — Retail PC slot (`sh2pc.exe` `0x00495520`).
     Movies = 4,
+    /// Ending movie + SH2:EE / Team Silent `credits.bik` roll (`SH2-256`).
+    Credits = 6,
     /// Sprite ID `21` (`0x15`, `EXIT`) — Retail PC slot (`sh2pc.exe` `0x00495520`).
     Exit = 5,
+}
+
+/// Selectable entries inside the Title Screen `CREDITS` chooser modal (`SH2-256`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CreditsMenuOption {
+    /// Silent Hill 2: Enhanced Edition team credits in 4K AI VSR (`credits_4k_master.mp4`).
+    Sh2eeCredits4k,
+    /// Silent Hill 2: Enhanced Edition team credits in 1080p (`sh2e/movie/credits.bik`, 145 s).
+    Sh2eeCredits1080p,
+    /// Original 2002 PC port credits by Creature Labs & Team Silent (`data/movie/credits.bik`, 93 s).
+    CreatureLabsCredits,
+    /// Leave Ending in 4K AI VSR (`end_4k_master.mp4`, track 3).
+    LeaveEnding4k,
+    /// Original Leave Ending (`data/movie/end.bik`, track 3).
+    LeaveEndingOriginal,
+    /// Maria Ending in 4K AI VSR (`end_4k_master.mp4`, track 0).
+    MariaEnding4k,
+    /// Original Maria Ending (`data/movie/end.bik`, track 0).
+    MariaEndingOriginal,
+    /// In Water Ending in 4K AI VSR (`end_4k_master.mp4`, track 2).
+    InWaterEnding4k,
+    /// Original In Water Ending (`data/movie/end.bik`, track 2).
+    InWaterEndingOriginal,
+    /// Rebirth Ending in 4K AI VSR (`end_4k_master.mp4`, track 1).
+    RebirthEnding4k,
+    /// Original Rebirth Ending (`data/movie/end.bik`, track 1).
+    RebirthEndingOriginal,
+    /// Dog Ending in 4K AI VSR (`end_dog_4k_master.mp4`).
+    DogEnding4k,
+    /// Original Dog Ending (`data/movie/end_dog.bik`).
+    DogEndingOriginal,
+    /// Born From a Wish Ending in 4K AI VSR (`end_wish_4k_master.mp4`).
+    BornFromAWishEnding4k,
+    /// Original Born From a Wish Ending (`data/movie/end_wish.bik`).
+    BornFromAWishEndingOriginal,
+}
+
+impl CreditsMenuOption {
+    /// Ordered 15-entry 2-column list displayed inside the `CREDITS` `look_board` modal.
+    pub const ALL: [Self; 15] = [
+        Self::Sh2eeCredits4k,
+        Self::Sh2eeCredits1080p,
+        Self::CreatureLabsCredits,
+        Self::LeaveEnding4k,
+        Self::LeaveEndingOriginal,
+        Self::MariaEnding4k,
+        Self::MariaEndingOriginal,
+        Self::InWaterEnding4k,
+        Self::InWaterEndingOriginal,
+        Self::RebirthEnding4k,
+        Self::RebirthEndingOriginal,
+        Self::DogEnding4k,
+        Self::DogEndingOriginal,
+        Self::BornFromAWishEnding4k,
+        Self::BornFromAWishEndingOriginal,
+    ];
+
+    /// Total number of visual rows (`0..8`) in the 2-column `CREDITS` modal grid.
+    pub const GRID_ROWS: usize = 8;
+
+    /// Primary display label (no raw file paths).
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Sh2eeCredits4k => "SH2:EE Credits [4K]",
+            Self::Sh2eeCredits1080p => "SH2:EE Credits [1080p]",
+            Self::CreatureLabsCredits => "Creature Labs Credits",
+            Self::LeaveEnding4k => "Leave Ending [4K]",
+            Self::LeaveEndingOriginal => "Leave Ending [Original]",
+            Self::MariaEnding4k => "Maria Ending [4K]",
+            Self::MariaEndingOriginal => "Maria Ending [Original]",
+            Self::InWaterEnding4k => "In Water Ending [4K]",
+            Self::InWaterEndingOriginal => "In Water Ending [Original]",
+            Self::RebirthEnding4k => "Rebirth Ending [4K]",
+            Self::RebirthEndingOriginal => "Rebirth Ending [Original]",
+            Self::DogEnding4k => "Dog Ending [4K]",
+            Self::DogEndingOriginal => "Dog Ending [Original]",
+            Self::BornFromAWishEnding4k => "Born From a Wish [4K]",
+            Self::BornFromAWishEndingOriginal => "Born From a Wish [Original]",
+        }
+    }
+
+    /// Returns `(row, col)` inside the 8-row × 2-column modal grid, where `col = Some(0)` is the
+    /// left column, `col = Some(1)` is the right column, and `col = None` is centered full-width.
+    #[must_use]
+    pub const fn grid_pos(self) -> (usize, Option<usize>) {
+        match self {
+            Self::Sh2eeCredits4k => (0, Some(0)),
+            Self::Sh2eeCredits1080p => (0, Some(1)),
+            Self::CreatureLabsCredits => (1, None),
+            Self::LeaveEnding4k => (2, Some(0)),
+            Self::LeaveEndingOriginal => (2, Some(1)),
+            Self::MariaEnding4k => (3, Some(0)),
+            Self::MariaEndingOriginal => (3, Some(1)),
+            Self::InWaterEnding4k => (4, Some(0)),
+            Self::InWaterEndingOriginal => (4, Some(1)),
+            Self::RebirthEnding4k => (5, Some(0)),
+            Self::RebirthEndingOriginal => (5, Some(1)),
+            Self::DogEnding4k => (6, Some(0)),
+            Self::DogEndingOriginal => (6, Some(1)),
+            Self::BornFromAWishEnding4k => (7, Some(0)),
+            Self::BornFromAWishEndingOriginal => (7, Some(1)),
+        }
+    }
+
+    /// Finds the [`Self::ALL`] index at `(row, preferred_col)` (falling back to centered row entry).
+    #[must_use]
+    pub fn index_at_grid(row: usize, preferred_col: usize) -> Option<usize> {
+        let mut fallback = None;
+        for (idx, opt) in Self::ALL.iter().enumerate() {
+            let (r, c) = opt.grid_pos();
+            if r == row {
+                if c == Some(preferred_col) {
+                    return Some(idx);
+                }
+                if c.is_none() {
+                    fallback = Some(idx);
+                }
+            }
+        }
+        fallback
+    }
+
+    /// Returns `true` when this entry requires the optional 4K AI VSR FMV pack.
+    #[must_use]
+    pub const fn requires_4k_vsr(self) -> bool {
+        matches!(
+            self,
+            Self::Sh2eeCredits4k
+                | Self::LeaveEnding4k
+                | Self::MariaEnding4k
+                | Self::InWaterEnding4k
+                | Self::RebirthEnding4k
+                | Self::DogEnding4k
+                | Self::BornFromAWishEnding4k
+        )
+    }
+
+    /// Returns `true` when this entry requires an external `sh2e/` install (`sh2e/movie/credits.bik`).
+    #[must_use]
+    pub const fn requires_sh2ee(self) -> bool {
+        matches!(self, Self::Sh2eeCredits1080p)
+    }
+}
+
+/// Active sub-view inside [`TitlePhase::Credits`] (`SH2-256`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CreditsSubView {
+    /// Interactive chooser menu allowing the player to pick which credits or ending FMV to view.
+    #[default]
+    ChooserMenu,
+    /// Full-screen Credits & Attribution text overlay (`draw_attribution_credits_screen`).
+    AttributionScreen,
+    /// Playing the single selected credits or ending FMV.
+    PlayingMovie {
+        /// Selected entry driving the FMV id, audio track, and source.
+        choice: CreditsMenuOption,
+    },
 }
 
 impl MainMenuOption {
@@ -71,6 +231,7 @@ impl MainMenuOption {
             Self::NewGame => "NEW GAME",
             Self::Options => "OPTIONS",
             Self::Movies => "MOVIES",
+            Self::Credits => "CREDITS",
             Self::Exit => "EXIT",
         }
     }
@@ -96,7 +257,7 @@ impl SaveAvailability {
     /// and retail PC `sh2pc.exe` (`0x00495520`).
     #[must_use]
     pub fn visible_slots(self, include_pc_slots: bool) -> Vec<MainMenuOption> {
-        let mut slots = Vec::with_capacity(6);
+        let mut slots = Vec::with_capacity(7);
         match self {
             Self::None => {}
             Self::LoadAndContinue => {
@@ -114,6 +275,7 @@ impl SaveAvailability {
         slots.push(MainMenuOption::Options);
         if include_pc_slots {
             slots.push(MainMenuOption::Movies);
+            slots.push(MainMenuOption::Credits);
             slots.push(MainMenuOption::Exit);
         }
         slots

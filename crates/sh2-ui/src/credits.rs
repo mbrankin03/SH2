@@ -35,16 +35,27 @@ pub struct DecodedUfoSlide {
     pub rgba: Vec<u8>,
 }
 
-/// Loads and decodes a retail UFO ending `.tex` slide relative to `game_root` (checking `sh2e/`
-/// override first, then `data/`).
+/// Loads and decodes a retail UFO ending `.tex` slide relative to `game_root`.
+///
+/// Honors `prefer_sh2ee` with strict Vanilla isolation (`SH2-256`): when `prefer_sh2ee` is
+/// `false`, reads **only** from `data/` and never touches `sh2e/`.
 #[must_use]
-pub fn load_ufo_slide_texture(game_root: &Path, rel_path: &str) -> Option<DecodedUfoSlide> {
+pub fn load_ufo_slide_texture(
+    game_root: &Path,
+    rel_path: &str,
+    prefer_sh2ee: bool,
+) -> Option<DecodedUfoSlide> {
     let sh2e_rel = rel_path.strip_prefix("data/").unwrap_or(rel_path);
-    let candidates = [
-        game_root.join("sh2e").join(sh2e_rel),
-        game_root.join(rel_path),
-    ];
-    let bytes = candidates.iter().find_map(|p| std::fs::read(p).ok())?;
+    let bytes = if prefer_sh2ee {
+        [
+            game_root.join("sh2e").join(sh2e_rel),
+            game_root.join(rel_path),
+        ]
+        .iter()
+        .find_map(|p| std::fs::read(p).ok())?
+    } else {
+        std::fs::read(game_root.join(rel_path)).ok()?
+    };
     let textures = parse_texture_container(&bytes, 0).ok()?;
     let tex = textures.first()?;
     let rgba = tex.to_rgba().ok()?;
@@ -123,6 +134,9 @@ pub struct EndingCreditsSequence {
     pub last_triggered_voice_stream: Option<u32>,
     /// Cached decoded retail `.tex` slide for `CreditsSequencePhase::UfoSlideShow`.
     pub cached_ufo_slide: Option<DecodedUfoSlide>,
+    /// Active `credits.bik` duration in seconds (`CREDITS_BIK_DURATION_SECS` for vanilla,
+    /// `SH2EE_CREDITS_BIK_DURATION_SECS` when playing `sh2e/movie/credits.bik`).
+    pub credits_duration_secs: f32,
 }
 
 impl EndingCreditsSequence {
@@ -172,7 +186,19 @@ impl EndingCreditsSequence {
             phase,
             last_triggered_voice_stream: None,
             cached_ufo_slide: None,
+            credits_duration_secs: CREDITS_BIK_DURATION_SECS,
         }
+    }
+
+    /// Starts the epilogue and staff credits sequence using the SH2:EE `credits.bik`
+    /// duration (`145.379` s) when `sh2ee_credits_active` is `true`, or vanilla `93.026` s otherwise.
+    #[must_use]
+    pub fn start_for_sh2ee(ending: GameEnding, sh2ee_credits_active: bool) -> Self {
+        let mut seq = Self::start(ending);
+        if sh2ee_credits_active {
+            seq.credits_duration_secs = crate::credits_attribution::SH2EE_CREDITS_BIK_DURATION_SECS;
+        }
+        seq
     }
 
     /// Returns the active [`CreditsMusicTheme`] paired with this ending's credits roll.
@@ -208,7 +234,7 @@ impl EndingCreditsSequence {
     pub fn scroll_progress(&self) -> Option<f32> {
         match self.phase {
             CreditsSequencePhase::ScrollingStaffRoll { elapsed_secs } => {
-                Some((elapsed_secs / CREDITS_BIK_DURATION_SECS).clamp(0.0, 1.0))
+                Some((elapsed_secs / self.credits_duration_secs).clamp(0.0, 1.0))
             }
             _ => None,
         }
@@ -278,7 +304,7 @@ impl EndingCreditsSequence {
             }
             CreditsSequencePhase::ScrollingStaffRoll { elapsed_secs } => {
                 *elapsed_secs += dt;
-                if skip_phase || *elapsed_secs >= CREDITS_BIK_DURATION_SECS {
+                if skip_phase || *elapsed_secs >= self.credits_duration_secs {
                     self.phase = CreditsSequencePhase::Finished;
                 }
             }
@@ -352,7 +378,7 @@ impl EndingCreditsSequence {
 
     /// Ensures the active UFO ending slide `.tex` (`staff01..07.tex`, etc.) is decoded from
     /// `game_root` before rendering (`EvProgUfoMado` `0x00578c50`).
-    pub fn prepare_ufo_slide_from_disk(&mut self, game_root: &Path) -> bool {
+    pub fn prepare_ufo_slide_from_disk(&mut self, game_root: &Path, prefer_sh2ee: bool) -> bool {
         let CreditsSequencePhase::UfoSlideShow(player) = &self.phase else {
             return false;
         };
@@ -364,7 +390,7 @@ impl EndingCreditsSequence {
         {
             return true;
         }
-        if let Some(decoded) = load_ufo_slide_texture(game_root, cur_path) {
+        if let Some(decoded) = load_ufo_slide_texture(game_root, cur_path, prefer_sh2ee) {
             self.cached_ufo_slide = Some(decoded);
             true
         } else {
@@ -542,7 +568,7 @@ mod tests {
         }
         for i in 1..=7 {
             let rel = format!("data/pic/ufo/staff0{i}.tex");
-            let decoded = load_ufo_slide_texture(&game_root, &rel)
+            let decoded = load_ufo_slide_texture(&game_root, &rel, false)
                 .unwrap_or_else(|| panic!("expected retail UFO slide {rel} to decode"));
             assert!(decoded.width > 0 && decoded.height > 0);
             assert_eq!(
@@ -553,7 +579,7 @@ mod tests {
 
         let font = AtlasFont::load_embedded();
         let mut ufo = EndingCreditsSequence::start(GameEnding::Ufo);
-        assert!(ufo.prepare_ufo_slide_from_disk(&game_root));
+        assert!(ufo.prepare_ufo_slide_from_disk(&game_root, false));
         // Advance past fade-in so slide alpha > 0
         ufo.tick(2.5, false);
         let mut rast = TextRasterizer::new(640, 480);

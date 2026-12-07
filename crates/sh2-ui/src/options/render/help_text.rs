@@ -60,25 +60,25 @@ pub(crate) fn option_help_text(tab: OptionsTab, name: &str) -> &'static str {
             "Subtle tight-radius grime contact ambient occlusion (Native) vs strict PS2 (1:1)"
         }
         (OptionsTab::Video, "Anti-Aliasing") => {
-            "Pre-grain SMAA morphological anti-aliasing for foliage/edges (Native) vs OFF (PS2 1:1)"
+            "Pre-grain SMAA for foliage & edges (Native) or OFF (PS2 1:1)"
         }
         (OptionsTab::Video, "Film Grain Style") => {
-            "PS2 448p virtual grain (1:1), SH2:EE warm 4K virtual-scaled grain, or fine 128px PC"
+            "PS2 448p grain (1:1), SH2:EE warm 4K virtual, or fine 128px"
         }
         (OptionsTab::Video, "HDR Output (scRGB)") => {
-            "Native 16-bit linear scRGB HDR on Wayland/Vulkan/DXGI OLED displays (falls back to SDR)"
+            "16-bit scRGB HDR on supported OLED displays (auto SDR fallback)"
         }
         (OptionsTab::Video, "HDR Peak Brightness") => {
-            "Calibrated specular highlight ceiling (400-1600 nits) while keeping 0.000 nit OLED blacks"
+            "Peak highlight luminance (400-1600 nits) with 0.000 nit blacks"
         }
         (OptionsTab::Video, "HDR UI Paper-White") => {
-            "Subtitles and menu luminance (100-300 nits) so text stays comfortable in dark rooms"
+            "Subtitles and menu luminance (100-300 nits) for dark rooms"
         }
         (OptionsTab::Video, "QD-OLED Care Mode") => {
-            "Auto-dims idle static HUD overlays (100% -> 25%) and applies subtle +-2 px pixel orbiting"
+            "Auto-dims idle HUD (100% -> 25%) with subtle +-2 px pixel orbit"
         }
         (OptionsTab::Video, "OLED 4:3 Pillarbar Guard") => {
-            "Ultra-subtle dark neutral 4:3 pillarbar fill to reduce differential OLED panel wear"
+            "Subtle dark 4:3 pillarbar fill to reduce differential OLED wear"
         }
 
         (OptionsTab::Audio, "Master Volume") => "Overall master sound and music volume level",

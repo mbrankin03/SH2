@@ -427,18 +427,17 @@ pub fn draw_options_screen(menu: &OptionsMenu, font: &AtlasFont, rast: &mut Text
         }
     }
 
-    // Description text (`option_font` `0x0021a320`: `x = 0x46` (70), `y = 0x1a6` (422) in 512×448)
-    let help_x = if menu.active_tab == OptionsTab::Mods {
-        (x_offset + 54.0 * scale_x).round() as usize
-    } else {
-        (x_offset + 70.0 * scale_x).round() as usize
-    };
+    // Description text inside the bottom chamfered panel (`[-210, +210]` = `[46, 466]` in 512×448;
+    // safe inner width `400.0` px with `10 px` symmetric margins). Fit font size via
+    // `fit_value_font_size` so no description ever overflows or clips off the footer border.
     let help_y = (388.0 * scale_y).round() as usize;
-    let help_font_size = if menu.active_tab == OptionsTab::Mods {
+    let help_base_size = if menu.active_tab == OptionsTab::Mods {
         (17.5 * scale_y).round().max(11.0) as usize
     } else {
         (19.0 * scale_y).round().max(12.0) as usize
     };
+    let help_min_size = (11.0 * scale_y).round().max(9.0) as usize;
+    let max_help_w = (400.0 * scale_x).round().max(64.0) as usize;
 
     let mod_help_owned;
     let help_text = if menu.active_tab == OptionsTab::Mods {
@@ -451,10 +450,12 @@ pub fn draw_options_screen(menu: &OptionsMenu, font: &AtlasFont, rast: &mut Text
             .unwrap_or("");
         option_help_text(menu.active_tab, selected_label)
     };
-    font.draw_line_styled(
+    let help_font_size =
+        fit_value_font_size(font, help_text, help_base_size, help_min_size, max_help_w);
+    font.draw_line_centered(
         rast,
         help_text,
-        (help_x, help_y),
+        (center_panel_x, help_y),
         help_font_size,
         Sh2TextColor::Custom {
             top: [0xa8, 0xa8, 0xa8, 0xff],

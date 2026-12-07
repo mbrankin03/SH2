@@ -58,3 +58,38 @@ fn fit_value_font_size_clamps_long_text_and_respects_scaled_floor() {
     );
     assert_eq!(extreme, min_size);
 }
+
+#[test]
+fn all_option_help_descriptions_fit_inside_footer_panel() {
+    let font = AtlasFont::load_embedded();
+    let mut menu = OptionsMenu::new(sh2_core::AppConfig::default());
+    let tabs = [
+        OptionsTab::Root,
+        OptionsTab::Video,
+        OptionsTab::Audio,
+        OptionsTab::Controls,
+        OptionsTab::Game,
+        OptionsTab::Enhanced,
+    ];
+    for &(w, h) in &[(1280.0f32, 720.0f32), (1920.0f32, 1440.0f32)] {
+        let scale_y = h / 448.0;
+        let scale_x = scale_y;
+        let max_help_w = (400.0 * scale_x).round().max(64.0) as usize;
+        let base_size = (19.0 * scale_y).round().max(12.0) as usize;
+        let min_size = (11.0 * scale_y).round().max(9.0) as usize;
+        for tab in tabs {
+            menu.active_tab = tab;
+            for idx in 0..menu.item_count() {
+                if let Some((label, _)) = menu.item_display(idx) {
+                    let text = option_help_text(tab, label);
+                    let fitted = fit_value_font_size(&font, text, base_size, min_size, max_help_w);
+                    assert!(
+                        font.text_width(text, fitted) <= max_help_w,
+                        "Help text for {tab:?}/{label:?} overflowed footer box ({} > {max_help_w} at {w}x{h}): {text:?}",
+                        font.text_width(text, fitted),
+                    );
+                }
+            }
+        }
+    }
+}

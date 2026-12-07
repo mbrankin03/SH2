@@ -15,6 +15,7 @@ use sh2_ui::inventory::{
     draw_inventory_screen, InventoryFocus, InventoryPlayerSnapshot, InventoryScreen,
 };
 use sh2_ui::options::{draw_options_screen, OptionsMenu, OptionsTab};
+use sh2_ui::pause::{draw_pause_screen, PauseMenu};
 
 fn find_retail_root() -> Option<PathBuf> {
     [
@@ -99,13 +100,27 @@ fn test_sh2_263_french_and_japanese_inventory_and_options_localization() {
     let mut cfg_fr = AppConfig::default();
     cfg_fr.game.language = GameLanguage::French;
     let mut opt_menu_fr = OptionsMenu::new(cfg_fr);
-    opt_menu_fr.set_localized_messages(Some(opt_fr));
+    opt_menu_fr.set_localized_messages(Some(Arc::clone(&opt_fr)));
     opt_menu_fr.active_tab = OptionsTab::Root;
     opt_menu_fr.selected_index = 6;
 
     let mut rast_opt_fr = TextRasterizer::new(960, 540);
     draw_options_screen(&opt_menu_fr, &font, &mut rast_opt_fr);
     assert!(count_non_black_pixels(&rast_opt_fr) > 10_000);
+
+    // 2b. Verify French Pause Menu (`option_msg_f.mes` + `m_card_x_msg_f.mes`)
+    let mc_fr = Arc::new(
+        load_localized_mes_table(&roots, "etc/message/m_card_x_msg_e.mes", 'f', true)
+            .expect("load m_card_x_msg_f.mes"),
+    );
+    let mut pause_fr = PauseMenu::new();
+    pause_fr.open(true, "", 0.0);
+    pause_fr.selected_index = 2; // CHARGER
+    pause_fr.localized_option_messages = Some(opt_fr);
+    pause_fr.localized_mc_messages = Some(mc_fr);
+    let mut rast_pause_fr = TextRasterizer::new(960, 540);
+    draw_pause_screen(&pause_fr, &font, &mut rast_pause_fr);
+    assert!(count_non_black_pixels(&rast_pause_fr) > 5_000);
 
     // 3. Verify Japanese `item_x_msg_j.mes` renders cleanly via lazy 15k-cell AtlasFont
     let item_ja = Arc::new(
@@ -130,6 +145,7 @@ fn test_sh2_263_french_and_japanese_inventory_and_options_localization() {
         std::fs::create_dir_all(dir).expect("create SH2_VISUAL_PROOF_OUT dir");
         save_rasterizer_png(&rast_inv_fr, &dir.join("sh2_263_inventory_french.png"));
         save_rasterizer_png(&rast_opt_fr, &dir.join("sh2_263_options_french.png"));
+        save_rasterizer_png(&rast_pause_fr, &dir.join("sh2_263_pause_french.png"));
         save_rasterizer_png(&rast_inv_ja, &dir.join("sh2_263_inventory_japanese.png"));
     }
 }

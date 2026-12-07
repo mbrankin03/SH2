@@ -95,7 +95,7 @@ impl AppMenuController {
     }
 
     /// Loads `etc/message/option_msg_<lang>.mes` for `cfg.game.language` and binds it to
-    /// [`OptionsMenu::localized_messages`] (`SH2-263`).
+    /// [`OptionsMenu::localized_messages`] (and [`PauseMenu`] for non-English languages) (`SH2-263`).
     pub fn refresh_option_messages(&mut self, cfg: &AppConfig) {
         let resolver = sh2_assets::AssetPathResolver::resolve();
         let fallback_root =
@@ -109,7 +109,21 @@ impl AppMenuController {
             prefer_sh2ee,
         )
         .map(std::sync::Arc::new);
-        self.options_menu.set_localized_messages(table);
+        self.options_menu.set_localized_messages(table.clone());
+        if cfg.game.language == sh2_core::config::GameLanguage::English {
+            self.pause_menu.localized_option_messages = None;
+            self.pause_menu.localized_mc_messages = None;
+        } else {
+            self.pause_menu.localized_option_messages = table;
+            self.pause_menu.localized_mc_messages =
+                sh2_assets::formats::mes::load_localized_mes_table(
+                    &roots,
+                    "etc/message/m_card_x_msg_e.mes",
+                    cfg.game.language.code(),
+                    prefer_sh2ee,
+                )
+                .map(std::sync::Arc::new);
+        }
     }
     /// Initialize with a configuration file path (e.g. `config.json`), scanning the active game root for audio packs.
     pub fn new<P: AsRef<Path>>(config_path: P) -> Self {

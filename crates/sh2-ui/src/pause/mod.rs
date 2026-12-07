@@ -81,6 +81,10 @@ pub struct PauseMenu {
     pub play_time_secs: f64,
     /// Transient feedback banner (e.g. `"GAME SAVED"`, `"NO SAVE DATA FOUND"`).
     pub status_message: Option<String>,
+    /// Optional localized `option_msg_<lang>.mes` table for non-English Pause labels (`SH2-263`).
+    pub localized_option_messages: Option<std::sync::Arc<sh2_assets::formats::mes::MessageTable>>,
+    /// Optional localized `m_card_x_msg_<lang>.mes` table for non-English `"Save"` label (`SH2-263`).
+    pub localized_mc_messages: Option<std::sync::Arc<sh2_assets::formats::mes::MessageTable>>,
 }
 
 impl Default for PauseMenu {
@@ -100,6 +104,8 @@ impl PauseMenu {
             location_name: String::new(),
             play_time_secs: 0.0,
             status_message: None,
+            localized_option_messages: None,
+            localized_mc_messages: None,
         }
     }
 

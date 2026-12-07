@@ -22,6 +22,33 @@ pub const PAUSE_QUIT_PROMPT_XY: (f32, f32) = (256.0, 232.0);
 pub const PAUSE_QUIT_YES_XY: (f32, f32) = (226.0, 266.0);
 pub const PAUSE_QUIT_NO_XY: (f32, f32) = (286.0, 266.0);
 
+#[inline]
+fn pause_mes_str(
+    table: Option<&sh2_assets::formats::mes::MessageTable>,
+    id: usize,
+) -> Option<&str> {
+    let text = table?.get(id)?.pages.first()?.trim();
+    if text.is_empty() {
+        None
+    } else {
+        Some(text)
+    }
+}
+
+fn localized_pause_option_label(pause_menu: &PauseMenu, opt: PauseMenuOption) -> &str {
+    let opt_tbl = pause_menu.localized_option_messages.as_deref();
+    let mc_tbl = pause_menu.localized_mc_messages.as_deref();
+    match opt {
+        PauseMenuOption::Continue => pause_mes_str(opt_tbl, 0xEF).unwrap_or_else(|| opt.label()),
+        PauseMenuOption::Save => pause_mes_str(mc_tbl, 0x3E).unwrap_or_else(|| opt.label()),
+        PauseMenuOption::Load => pause_mes_str(opt_tbl, 0xEE).unwrap_or_else(|| opt.label()),
+        PauseMenuOption::Options => pause_mes_str(opt_tbl, 0xF1)
+            .or_else(|| pause_mes_str(opt_tbl, 0x17))
+            .unwrap_or_else(|| opt.label()),
+        PauseMenuOption::Quit => pause_mes_str(opt_tbl, 0x00).unwrap_or_else(|| opt.label()),
+    }
+}
+
 /// Computes a deterministic 64-bit state fingerprint for [`draw_pause_screen_with_scrim`] (`SH2-177`).
 #[must_use]
 pub fn pause_render_fingerprint(
@@ -34,6 +61,18 @@ pub fn pause_render_fingerprint(
     h.write_usize(viewport.1);
     h.write_bool(draw_scrim);
     h.write_bool(pause_menu.is_open);
+    h.write_usize(
+        pause_menu
+            .localized_option_messages
+            .as_ref()
+            .map_or(0, |m| std::sync::Arc::as_ptr(m) as usize),
+    );
+    h.write_usize(
+        pause_menu
+            .localized_mc_messages
+            .as_ref()
+            .map_or(0, |m| std::sync::Arc::as_ptr(m) as usize),
+    );
     h.write_u8(pause_menu.sub_phase as u8);
     h.write_usize(pause_menu.selected_index);
     h.write_usize(pause_menu.quit_confirm_index);
@@ -107,9 +146,11 @@ pub fn draw_pause_screen_with_scrim(
     match pause_menu.sub_phase {
         PauseSubPhase::Main => {
             // `"PAUSED"` at `(0x100, 0xa4)` (`256, 164`) — `FUN_00407300` `0x00407300:1134-1136`
+            let paused_hdr = pause_mes_str(pause_menu.localized_option_messages.as_deref(), 0x14)
+                .unwrap_or("PAUSED");
             font.draw_line_centered_aspect(
                 rasterizer,
-                "PAUSED",
+                paused_hdr,
                 to_px(PAUSE_HEADER_XY.0, PAUSE_HEADER_XY.1),
                 font_px,
                 x_scale,
@@ -143,15 +184,10 @@ pub fn draw_pause_screen_with_scrim(
                     unselected_color
                 };
 
+                let row_label = localized_pause_option_label(pause_menu, *opt);
                 // Unselected base pass (`alpha = 0x60/0x80 = 192`)
                 font.draw_line_centered_aspect(
-                    rasterizer,
-                    opt.label(),
-                    pos,
-                    font_px,
-                    x_scale,
-                    base_color,
-                    true,
+                    rasterizer, row_label, pos, font_px, x_scale, base_color, true,
                 );
 
                 // Selected double-draw pop pass at `(-2, -2)` (`0xfe, vy - 2`, `alpha = 0xff`).
@@ -160,7 +196,7 @@ pub fn draw_pause_screen_with_scrim(
                 if is_selected && !is_disabled {
                     font.draw_line_centered_aspect(
                         rasterizer,
-                        opt.label(),
+                        row_label,
                         (pos.0.saturating_sub(pop_dx), pos.1.saturating_sub(pop_dy)),
                         font_px,
                         x_scale,
@@ -197,6 +233,13 @@ pub fn draw_pause_screen_with_scrim(
             let yes_pos = to_px(PAUSE_QUIT_YES_XY.0, PAUSE_QUIT_YES_XY.1);
             let no_pos = to_px(PAUSE_QUIT_NO_XY.0, PAUSE_QUIT_NO_XY.1);
 
+            let yes_lbl = pause_mes_str(pause_menu.localized_option_messages.as_deref(), 0x5A)
+                .map(|s| s.trim_end_matches('.'))
+                .unwrap_or("Yes");
+            let no_lbl = pause_mes_str(pause_menu.localized_option_messages.as_deref(), 0x5B)
+                .map(|s| s.trim_end_matches('.'))
+                .unwrap_or("No");
+
             // Base unselected pass (`FUN_00407610` `0x00407610`: PS2 `0..0x80` `(0x7f, 0x7f, 0x7f, 0x60)`)
             let unselected_color = Sh2TextColor::Custom {
                 top: [254, 254, 254, 192],
@@ -204,7 +247,7 @@ pub fn draw_pause_screen_with_scrim(
             };
             font.draw_line_centered_aspect(
                 rasterizer,
-                "Yes",
+                yes_lbl,
                 yes_pos,
                 font_px,
                 x_scale,
@@ -213,7 +256,7 @@ pub fn draw_pause_screen_with_scrim(
             );
             font.draw_line_centered_aspect(
                 rasterizer,
-                "No",
+                no_lbl,
                 no_pos,
                 font_px,
                 x_scale,
@@ -223,9 +266,9 @@ pub fn draw_pause_screen_with_scrim(
 
             // Selected pop pass at `(-2, -2)` (`0xe0, 0x108` or `0x11c, 0x108`, `alpha = 0xff`)
             let (sel_label, sel_pos) = if pause_menu.quit_confirm_index == 0 {
-                ("Yes", yes_pos)
+                (yes_lbl, yes_pos)
             } else {
-                ("No", no_pos)
+                (no_lbl, no_pos)
             };
             font.draw_line_centered_aspect(
                 rasterizer,

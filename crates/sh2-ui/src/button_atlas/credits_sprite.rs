@@ -154,32 +154,177 @@ pub(super) fn compose_credits_button_from_atlas(
         cursor_x += core_w + letter_gap;
     }
 
-    // 2. Single unified, seamless outer glow across the entire `CREDITS` word (zero seams!).
-    //    Soft non-clipping bell curve calibrated to match `OPTIONS` (`p90 ~ 122`, `p98 ~ 142`).
-    let glow_tight =
-        separable_gaussian_blur(&core_mask, out_w, out_h, (out_h as f32 * 0.055).max(1.6));
-    let glow_wide =
-        separable_gaussian_blur(&core_mask, out_w, out_h, (out_h as f32 * 0.135).max(3.2));
+    // 2. Unified seamless outer glow + directional outwards bezel matching `EXIT` in
+    //    `start01e.tex` (`x=283, y=1685, w=226, h=97`):
+    //    - Top-left outer rim peaks at alpha 255 (`dist = 1..6 px` at 2048 atlas scale)
+    //      with a slight left-biased outer glow (`dx = -1.8 px`, `r_spread = 4.5 px`,
+    //      `sigma = 5.8 px`).
+    //    - Bottom-right outer rim dips to alpha ~145 right outside the black stroke
+    //      (`dist = 1..4 px`) before rising to the outer glow crest (~165) at `dist = 5..6 px`
+    //      and fading symmetrically beyond `dist >= 8 px`.
+    let scale = out_h as f32 / 97.0;
+    let dist = euclidean_distance_field(&core_mask, out_w, out_h);
+    let dist_smooth = separable_gaussian_blur(&dist, out_w, out_h, (1.4 * scale).max(0.8));
+
+    let r_spread = 4.5 * scale;
+    let mut dilated = vec![0.0_f32; out_w * out_h];
+    for i in 0..(out_w * out_h) {
+        dilated[i] = (1.0 - (dist[i] - r_spread).max(0.0)).clamp(0.0, 1.0);
+    }
+    let glow_d = separable_gaussian_blur(&dilated, out_w, out_h, (5.8 * scale).max(1.4));
+
+    // Light direction from top-left (`145 deg`, measured from `EXIT` in `start01e.tex`).
+    let lx = -0.819_152_06_f32;
+    let ly = -0.573_576_45_f32;
+    let shift_x = 1.8 * scale;
+    let shift_y = 0.5 * scale;
+    let r_hi = 10.5 * scale;
+    let r_lo = 6.2 * scale;
 
     let mut out = vec![0u8; out_w * out_h * 4];
-    for i in 0..(out_w * out_h) {
-        let c = core_mask[i].clamp(0.0, 1.0);
-        // Smooth asymptotic shoulder `1 - exp(-x)` avoids any flat clipped white plateau!
-        let raw_g = glow_tight[i] * 3.2 + glow_wide[i] * 2.1;
-        let g = (1.0 - (-raw_g).exp()).clamp(0.0, 1.0);
-        let out_a = c + g * (1.0 - c);
-        if out_a <= 1e-4 {
-            continue;
+    for y in 0..out_h {
+        let ym1 = y.saturating_sub(1);
+        let yp1 = (y + 1).min(out_h - 1);
+        for x in 0..out_w {
+            let i = y * out_w + x;
+            let c = core_mask[i].clamp(0.0, 1.0);
+
+            // Outward unit normal from smoothed distance field.
+            let xm1 = x.saturating_sub(1);
+            let xp1 = (x + 1).min(out_w - 1);
+            let gx = (dist_smooth[y * out_w + xp1] - dist_smooth[y * out_w + xm1]) * 0.5;
+            let gy = (dist_smooth[yp1 * out_w + x] - dist_smooth[ym1 * out_w + x]) * 0.5;
+            let mag = (gx * gx + gy * gy).sqrt();
+            let (onx, ony) = if mag > 1e-4 {
+                (gx / mag, gy / mag)
+            } else {
+                (0.0, 0.0)
+            };
+            let ndotl = onx * lx + ony * ly;
+
+            // Sample slightly shifted outer glow to match `EXIT`'s left-heavy top-left rim.
+            let g_base = sample_bilinear_f32(
+                &glow_d,
+                out_w,
+                out_h,
+                x as f32 + shift_x,
+                y as f32 + shift_y,
+            );
+            let d = dist[i];
+            let t_hi = (1.0 - d / r_hi).clamp(0.0, 1.0);
+            let env_hi = t_hi * t_hi * (3.0 - 2.0 * t_hi);
+            let t_lo = (1.0 - d / r_lo).clamp(0.0, 1.0);
+            let env_lo = t_lo * t_lo * (3.0 - 2.0 * t_lo);
+
+            let g = (g_base * 1.24 + env_hi * ndotl.max(0.0) * 0.38
+                - env_lo * (-ndotl).max(0.0) * 0.48)
+                .clamp(0.0, 1.0);
+
+            let out_a = c + g * (1.0 - c);
+            if out_a <= 1e-4 {
+                continue;
+            }
+            let idx = i * 4;
+            for ch in 0..3 {
+                let premul = core_rgb[i][ch] * c + 255.0 * g * (1.0 - c);
+                out[idx + ch] = (premul / out_a).clamp(0.0, 255.0).round() as u8;
+            }
+            out[idx + 3] = (out_a * 255.0).clamp(0.0, 255.0).round() as u8;
         }
-        let idx = i * 4;
-        for ch in 0..3 {
-            let premul = core_rgb[i][ch] * c + 255.0 * g * (1.0 - c);
-            out[idx + ch] = (premul / out_a).clamp(0.0, 255.0).round() as u8;
-        }
-        out[idx + 3] = (out_a * 255.0).clamp(0.0, 255.0).round() as u8;
     }
 
     Some((out, out_w, out_h))
+}
+
+/// Exact O(W*H) 2D Euclidean distance transform (Felzenszwalb & Huttenlocher) from `mask >= 0.5`.
+fn euclidean_distance_field(mask: &[f32], w: usize, h: usize) -> Vec<f32> {
+    const INF: f32 = 1e12;
+    let mut f = vec![INF; w * h];
+    for (dst, &m) in f.iter_mut().zip(mask.iter()) {
+        if m >= 0.5 {
+            *dst = 0.0;
+        }
+    }
+
+    let max_dim = w.max(h);
+    let mut v = vec![0usize; max_dim];
+    let mut z = vec![0.0_f32; max_dim + 1];
+    let mut line_in = vec![0.0_f32; max_dim];
+    let mut line_out = vec![0.0_f32; max_dim];
+
+    // 1D pass along rows (X).
+    for y in 0..h {
+        let row = y * w;
+        line_in[..w].copy_from_slice(&f[row..row + w]);
+        edt_1d(&line_in[..w], &mut line_out[..w], &mut v, &mut z);
+        f[row..row + w].copy_from_slice(&line_out[..w]);
+    }
+
+    // 1D pass along columns (Y).
+    for x in 0..w {
+        for y in 0..h {
+            line_in[y] = f[y * w + x];
+        }
+        edt_1d(&line_in[..h], &mut line_out[..h], &mut v, &mut z);
+        for y in 0..h {
+            f[y * w + x] = line_out[y].sqrt();
+        }
+    }
+
+    f
+}
+
+fn edt_1d(f: &[f32], d: &mut [f32], v: &mut [usize], z: &mut [f32]) {
+    let n = f.len();
+    if n == 0 {
+        return;
+    }
+    let mut k = 0usize;
+    v[0] = 0;
+    z[0] = f32::NEG_INFINITY;
+    z[1] = f32::INFINITY;
+    for q in 1..n {
+        let fq = f[q];
+        loop {
+            let vk = v[k];
+            let s = ((fq + (q * q) as f32) - (f[vk] + (vk * vk) as f32))
+                / (2.0 * (q as f32 - vk as f32));
+            if s <= z[k] {
+                if k == 0 {
+                    v[0] = q;
+                    z[1] = f32::INFINITY;
+                    break;
+                }
+                k -= 1;
+            } else {
+                k += 1;
+                v[k] = q;
+                z[k] = s;
+                z[k + 1] = f32::INFINITY;
+                break;
+            }
+        }
+    }
+    let mut k = 0usize;
+    for (q, dst) in d.iter_mut().enumerate().take(n) {
+        while z[k + 1] < q as f32 {
+            k += 1;
+        }
+        let dq = q as f32 - v[k] as f32;
+        *dst = dq * dq + f[v[k]];
+    }
+}
+
+fn sample_bilinear_f32(buf: &[f32], w: usize, h: usize, sx: f32, sy: f32) -> f32 {
+    let x0 = (sx.floor() as isize).clamp(0, w as isize - 1) as usize;
+    let y0 = (sy.floor() as isize).clamp(0, h as isize - 1) as usize;
+    let x1 = (x0 + 1).min(w - 1);
+    let y1 = (y0 + 1).min(h - 1);
+    let fx = (sx - x0 as f32).clamp(0.0, 1.0);
+    let fy = (sy - y0 as f32).clamp(0.0, 1.0);
+    let top = buf[y0 * w + x0] + (buf[y0 * w + x1] - buf[y0 * w + x0]) * fx;
+    let bot = buf[y1 * w + x0] + (buf[y1 * w + x1] - buf[y1 * w + x0]) * fx;
+    top + (bot - top) * fy
 }
 
 fn separable_gaussian_blur(src: &[f32], w: usize, h: usize, sigma: f32) -> Vec<f32> {

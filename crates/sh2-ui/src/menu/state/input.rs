@@ -101,6 +101,7 @@ impl TitleStateMachine {
                                 self.credits_movie_step = 0;
                                 self.credits_sub_view =
                                     crate::menu::types::CreditsSubView::ChooserMenu;
+                                self.start_fade_in_duration(0.5);
                                 sound = MenuSoundCue::Confirm;
                             }
                             MainMenuOption::Exit => {
@@ -266,18 +267,15 @@ impl TitleStateMachine {
                         {
                             sound = MenuSoundCue::Cancel;
                         } else {
-                            let initial_step = if choice.chains_ending_movie() { 0 } else { 1 };
-                            self.credits_movie_step = initial_step;
-                            self.credits_sub_view = CreditsSubView::PlayingMovie {
-                                choice,
-                                step: initial_step,
-                            };
+                            self.credits_movie_step = 0;
+                            self.credits_sub_view = CreditsSubView::PlayingMovie { choice };
                             sound = MenuSoundCue::Confirm;
                         }
                     }
                     MenuNavAction::Cancel => {
                         self.phase = TitlePhase::MainMenu;
                         self.attract_timer = TITLE_ATTRACT_TIMEOUT_SECS;
+                        self.start_fade_in_duration(0.5);
                         sound = MenuSoundCue::Cancel;
                     }
                     _ => {}
@@ -288,21 +286,12 @@ impl TitleStateMachine {
                         sound = MenuSoundCue::Cancel;
                     }
                 }
-                crate::menu::types::CreditsSubView::PlayingMovie { choice, step } => {
+                crate::menu::types::CreditsSubView::PlayingMovie { .. } => {
                     if matches!(action, MenuNavAction::Confirm | MenuNavAction::Cancel) {
-                        if choice.chains_ending_movie() && step == 0 {
-                            self.credits_movie_step = 1;
-                            self.credits_sub_view =
-                                crate::menu::types::CreditsSubView::PlayingMovie {
-                                    choice,
-                                    step: 1,
-                                };
-                            sound = MenuSoundCue::Confirm;
-                        } else {
-                            self.credits_movie_step = 0;
-                            self.credits_sub_view = crate::menu::types::CreditsSubView::ChooserMenu;
-                            sound = MenuSoundCue::Cancel;
-                        }
+                        self.credits_movie_step = 0;
+                        self.credits_sub_view = crate::menu::types::CreditsSubView::ChooserMenu;
+                        self.start_fade_in_duration(0.5);
+                        sound = MenuSoundCue::Cancel;
                     }
                 }
             },

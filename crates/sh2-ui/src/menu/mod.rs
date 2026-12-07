@@ -268,6 +268,7 @@ mod tests {
         sm.main_menu_index = credits_idx;
         sm.handle_input(MenuNavAction::Confirm);
         assert_eq!(sm.phase, TitlePhase::Credits);
+        assert!(sm.is_fading_in);
         assert_eq!(sm.credits_sub_view, CreditsSubView::ChooserMenu);
         assert_eq!(sm.credits_menu_index, 0);
 
@@ -277,36 +278,30 @@ mod tests {
             sm.credits_sub_view,
             CreditsSubView::PlayingMovie {
                 choice: CreditsMenuOption::Sh2eeCredits,
-                step: 1,
             }
         );
         sm.handle_input(MenuNavAction::Cancel);
         assert_eq!(sm.credits_sub_view, CreditsSubView::ChooserMenu);
+        assert!(sm.is_fading_in);
 
-        // Mouse hover selects row 4 (`Leave Ending [Original]`, y = 100 + 4*27 = 208 -> cy = -16).
-        assert!(sm.handle_mouse_move(0.0, 208.0 - 224.0 + 8.0));
-        assert_eq!(sm.credits_menu_index, 4);
+        // Mouse hover selects row 5 (`Maria Ending`, y = 100 + 5*27 = 235 -> cy = 11).
+        assert!(sm.handle_mouse_move(0.0, 235.0 - 224.0 + 8.0));
+        assert_eq!(sm.credits_menu_index, 5);
         sm.handle_input(MenuNavAction::Confirm);
         assert_eq!(
             sm.credits_sub_view,
             CreditsSubView::PlayingMovie {
-                choice: CreditsMenuOption::LeaveEndingOriginal,
-                step: 0,
+                choice: CreditsMenuOption::MariaEnding,
             }
         );
-        sm.handle_input(MenuNavAction::Cancel);
-        assert_eq!(
-            sm.credits_sub_view,
-            CreditsSubView::PlayingMovie {
-                choice: CreditsMenuOption::LeaveEndingOriginal,
-                step: 1,
-            }
-        );
+        // Cancel / EOF returns straight to ChooserMenu (does NOT chain into credits.bik).
         sm.handle_input(MenuNavAction::Cancel);
         assert_eq!(sm.credits_sub_view, CreditsSubView::ChooserMenu);
+        assert!(sm.is_fading_in);
 
-        // Esc from ChooserMenu returns to MainMenu.
+        // Esc from ChooserMenu fades cleanly back to MainMenu.
         sm.handle_input(MenuNavAction::Cancel);
         assert_eq!(sm.phase, TitlePhase::MainMenu);
+        assert!(sm.is_fading_in);
     }
 }

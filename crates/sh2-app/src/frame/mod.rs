@@ -134,7 +134,7 @@ pub(crate) fn redraw_frame(state: &mut AppState) {
         && !state.menu_ctrl.title_sm.is_fading_out
     {
         match state.menu_ctrl.title_sm.credits_sub_view {
-            sh2_ui::menu::CreditsSubView::PlayingMovie { choice, step } => Some((choice, step)),
+            sh2_ui::menu::CreditsSubView::PlayingMovie { choice } => Some(choice),
             _ => None,
         }
     } else {
@@ -183,25 +183,23 @@ pub(crate) fn redraw_frame(state: &mut AppState) {
             state.menu_ctrl.title_sm.phase = TitlePhase::TitleLogo;
             state.menu_ctrl.title_sm.start_fade_in();
         }
-    } else if let Some((choice, step)) = title_credits_play {
-        // Title Screen `CREDITS` chooser playback (`SH2-256`): play the exact ending or credits
-        // FMV selected by the player (SH2:EE, 4K VSR, Original 2001, or Ending -> Credits).
+    } else if let Some(choice) = title_credits_play {
+        // Title Screen `CREDITS` chooser playback (`SH2-256`): play ONLY the exact credits
+        // or ending FMV selected by the player, then fade cleanly back to the `CREDITS` modal.
         use crate::rooms::fmv_player::FmvPlaybackSource;
         use sh2_ui::menu::{CreditsMenuOption, CreditsSubView};
-        let (movie_id, track) = if step == 0 {
-            match choice {
-                CreditsMenuOption::LeaveEnding4k | CreditsMenuOption::LeaveEndingOriginal => {
-                    ("end", Some(3usize))
-                }
-                CreditsMenuOption::MariaEnding => ("end", Some(0usize)),
-                CreditsMenuOption::InWaterEnding => ("end", Some(2usize)),
-                CreditsMenuOption::RebirthEnding => ("end", Some(1usize)),
-                CreditsMenuOption::DogEnding => ("end_dog", None),
-                CreditsMenuOption::BornFromAWishEnding => ("end_wish", None),
-                _ => ("credits", None),
+        let (movie_id, track) = match choice {
+            CreditsMenuOption::Sh2eeCredits
+            | CreditsMenuOption::TeamSilentCredits4k
+            | CreditsMenuOption::TeamSilentCreditsOriginal => ("credits", None),
+            CreditsMenuOption::LeaveEnding4k | CreditsMenuOption::LeaveEndingOriginal => {
+                ("end", Some(3usize))
             }
-        } else {
-            ("credits", None)
+            CreditsMenuOption::MariaEnding => ("end", Some(0usize)),
+            CreditsMenuOption::InWaterEnding => ("end", Some(2usize)),
+            CreditsMenuOption::RebirthEnding => ("end", Some(1usize)),
+            CreditsMenuOption::DogEnding => ("end_dog", None),
+            CreditsMenuOption::BornFromAWishEnding => ("end_wish", None),
         };
         let source = match choice {
             CreditsMenuOption::Sh2eeCredits => FmvPlaybackSource::Enhanced1080p60,
@@ -240,14 +238,9 @@ pub(crate) fn redraw_frame(state: &mut AppState) {
             rooms::fmv_player::tick_and_render_fmv_frame(state, dt_sec, aspect, grain_pct, false);
         if eof || state.fmv_session.is_none() {
             rooms::fmv_player::stop_active_fmv_session(state);
-            if choice.chains_ending_movie() && step == 0 {
-                state.menu_ctrl.title_sm.credits_movie_step = 1;
-                state.menu_ctrl.title_sm.credits_sub_view =
-                    CreditsSubView::PlayingMovie { choice, step: 1 };
-            } else {
-                state.menu_ctrl.title_sm.credits_movie_step = 0;
-                state.menu_ctrl.title_sm.credits_sub_view = CreditsSubView::ChooserMenu;
-            }
+            state.menu_ctrl.title_sm.credits_movie_step = 0;
+            state.menu_ctrl.title_sm.credits_sub_view = CreditsSubView::ChooserMenu;
+            state.menu_ctrl.title_sm.start_fade_in_duration(0.5);
         }
     } else {
         #[cfg(feature = "dev-tools")]

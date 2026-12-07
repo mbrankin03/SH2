@@ -113,22 +113,16 @@ pub(crate) fn handle_title_menu_key_input(state: &mut AppState, key_code: KeyCod
             key_code,
             KeyCode::Escape | KeyCode::Enter | KeyCode::NumpadEnter | KeyCode::Space
         )
+        && matches!(
+            state.menu_ctrl.title_sm.credits_sub_view,
+            sh2_ui::menu::CreditsSubView::PlayingMovie { .. }
+        )
     {
-        if let sh2_ui::menu::CreditsSubView::PlayingMovie { choice, step } =
-            state.menu_ctrl.title_sm.credits_sub_view
-        {
-            crate::rooms::fmv_player::stop_active_fmv_session(state);
-            if choice.chains_ending_movie() && step == 0 {
-                state.menu_ctrl.title_sm.credits_movie_step = 1;
-                state.menu_ctrl.title_sm.credits_sub_view =
-                    sh2_ui::menu::CreditsSubView::PlayingMovie { choice, step: 1 };
-            } else {
-                state.menu_ctrl.title_sm.credits_movie_step = 0;
-                state.menu_ctrl.title_sm.credits_sub_view =
-                    sh2_ui::menu::CreditsSubView::ChooserMenu;
-            }
-            return;
-        }
+        crate::rooms::fmv_player::stop_active_fmv_session(state);
+        state.menu_ctrl.title_sm.credits_movie_step = 0;
+        state.menu_ctrl.title_sm.credits_sub_view = sh2_ui::menu::CreditsSubView::ChooserMenu;
+        state.menu_ctrl.title_sm.start_fade_in_duration(0.5);
+        return;
     }
 
     // Intercept Confirm button if loading screen is active

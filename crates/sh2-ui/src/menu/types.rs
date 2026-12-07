@@ -64,19 +64,19 @@ pub enum CreditsMenuOption {
     TeamSilentCredits4k,
     /// Original 2001 Team Silent credits.
     TeamSilentCreditsOriginal,
-    /// Leave Ending in 4K AI VSR followed by credits (when downloaded).
+    /// Leave Ending in 4K AI VSR (when downloaded).
     LeaveEnding4k,
-    /// Original Leave Ending followed by credits.
+    /// Original Leave Ending.
     LeaveEndingOriginal,
-    /// Maria Ending followed by credits.
+    /// Maria Ending.
     MariaEnding,
-    /// In Water Ending followed by credits.
+    /// In Water Ending.
     InWaterEnding,
-    /// Rebirth Ending followed by credits.
+    /// Rebirth Ending.
     RebirthEnding,
-    /// Dog Ending followed by credits.
+    /// Dog Ending.
     DogEnding,
-    /// Born From a Wish Ending followed by credits.
+    /// Born From a Wish Ending.
     BornFromAWishEnding,
 }
 
@@ -112,15 +112,6 @@ impl CreditsMenuOption {
         }
     }
 
-    /// Returns `true` when this entry chains an ending movie (`step = 0`) into credits (`step = 1`).
-    #[must_use]
-    pub const fn chains_ending_movie(self) -> bool {
-        !matches!(
-            self,
-            Self::Sh2eeCredits | Self::TeamSilentCredits4k | Self::TeamSilentCreditsOriginal
-        )
-    }
-
     /// Returns `true` when this entry requires the optional 4K AI VSR FMV pack.
     #[must_use]
     pub const fn requires_4k_vsr(self) -> bool {
@@ -131,17 +122,15 @@ impl CreditsMenuOption {
 /// Active sub-view inside [`TitlePhase::Credits`] (`SH2-256`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum CreditsSubView {
-    /// Interactive chooser menu allowing the player to pick which credits to view.
+    /// Interactive chooser menu allowing the player to pick which credits or ending FMV to view.
     #[default]
     ChooserMenu,
     /// Full-screen Credits & Attribution text overlay (`draw_attribution_credits_screen`).
     AttributionScreen,
-    /// Playing the selected credits FMV (`step = 0` for `end.bik`, `step = 1` for `credits.bik`).
+    /// Playing the single selected credits or ending FMV.
     PlayingMovie {
-        /// Selected credits entry driving the FMV source.
+        /// Selected entry driving the FMV id, audio track, and source.
         choice: CreditsMenuOption,
-        /// `0` = `end.bik` (Leave track 3), `1` = `credits.bik`.
-        step: u8,
     },
 }
 

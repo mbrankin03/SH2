@@ -69,7 +69,10 @@ pub(super) fn render_title_menu_overlay(
                 };
                 state.boot_logo_bgs[idx].as_ref()
             }),
-        TitlePhase::OptionsMenu | TitlePhase::LoadMenu | TitlePhase::TestRoomsSelect => {
+        TitlePhase::OptionsMenu
+        | TitlePhase::LoadMenu
+        | TitlePhase::TestRoomsSelect
+        | TitlePhase::Credits => {
             None // Authentic PS2 draws over pure black backdrop
         }
         TitlePhase::TransitionToGame if !is_new_game_fade_out => None,

@@ -298,7 +298,7 @@ pub fn draw_credits_chooser_menu(
             "Watch 4K AI Upscaled Team Silent Credits (Esc: Back)"
         }
         CreditsMenuOption::LeaveEnding4k if vsr_4k_credits_available => {
-            "Watch Leave Ending in 4K followed by Credits (Esc: Back)"
+            "Watch Leave Ending in 4K AI Upscale (Esc: Back)"
         }
         CreditsMenuOption::TeamSilentCredits4k | CreditsMenuOption::LeaveEnding4k => {
             "Download the optional 4K AI FMV pack to unlock (Esc: Back)"
@@ -306,16 +306,12 @@ pub fn draw_credits_chooser_menu(
         CreditsMenuOption::TeamSilentCreditsOriginal => {
             "Watch Original 2001 Team Silent Staff Credits (Esc: Back)"
         }
-        CreditsMenuOption::LeaveEndingOriginal => {
-            "Watch Original Leave Ending followed by Credits (Esc: Back)"
-        }
-        CreditsMenuOption::MariaEnding => "Watch Maria Ending followed by Credits (Esc: Back)",
-        CreditsMenuOption::InWaterEnding => "Watch In Water Ending followed by Credits (Esc: Back)",
-        CreditsMenuOption::RebirthEnding => "Watch Rebirth Ending followed by Credits (Esc: Back)",
-        CreditsMenuOption::DogEnding => "Watch Dog Ending followed by Credits (Esc: Back)",
-        CreditsMenuOption::BornFromAWishEnding => {
-            "Watch Born From a Wish Ending followed by Credits (Esc: Back)"
-        }
+        CreditsMenuOption::LeaveEndingOriginal => "Watch Original Leave Ending FMV (Esc: Back)",
+        CreditsMenuOption::MariaEnding => "Watch Maria Ending FMV (Esc: Back)",
+        CreditsMenuOption::InWaterEnding => "Watch In Water Ending FMV (Esc: Back)",
+        CreditsMenuOption::RebirthEnding => "Watch Rebirth Ending FMV (Esc: Back)",
+        CreditsMenuOption::DogEnding => "Watch Dog Ending FMV (Esc: Back)",
+        CreditsMenuOption::BornFromAWishEnding => "Watch Born From a Wish Ending FMV (Esc: Back)",
     };
     font.draw_line_centered(
         rast,

@@ -318,6 +318,7 @@ impl CampaignRoomController {
                         )
                         .is_some();
                         let gen = state.async_loader.next_generation();
+                        let language = state.menu_ctrl.committed_config().game.language;
                         state.async_loader.pending_cutscene =
                             Some(crate::async_loader::spawn_drama_demo_load(
                                 gen,
@@ -325,6 +326,7 @@ impl CampaignRoomController {
                                 false,
                                 tex_quality,
                                 state.bgm_manager.audio_pack_source,
+                                language,
                                 state.render_ctx.supports_bc_compression(),
                                 skip_stage_map,
                                 false,
@@ -403,6 +405,7 @@ impl CampaignRoomController {
                         )
                         .is_some();
                         let gen = state.async_loader.next_generation();
+                        let language = state.menu_ctrl.committed_config().game.language;
                         state.selected_drama_demo_idx = catalog_idx;
                         state.async_loader.pending_cutscene =
                             Some(crate::async_loader::spawn_drama_demo_load(
@@ -411,6 +414,7 @@ impl CampaignRoomController {
                                 false,
                                 tex_quality,
                                 state.bgm_manager.audio_pack_source,
+                                language,
                                 state.render_ctx.supports_bc_compression(),
                                 skip_stage_map,
                                 true,

@@ -6,41 +6,33 @@ use super::actions::ensure_savebg_loaded;
 use super::key_to_nav;
 use crate::menu_events::emit_menu_sound;
 use crate::state::AppState;
-use sh2_assets::formats::mes::parse_mes;
+use sh2_assets::formats::mes::load_localized_mes_table;
 use sh2_assets::AssetPathResolver;
 use sh2_ui::menu::MenuSoundCue;
 use sh2_ui::save_load::{MC_MSG_QUICK_SAVE_ID, MC_MSG_REL_PATH};
 
-/// Lazily loads `etc/message/m_card_x_msg_e.mes` (honoring `sh2e/` override when
-/// `enable_sh2ee_world_fixes` is enabled) and caches the parsed message strings.
+/// Lazily loads `etc/message/m_card_x_msg_<lang>.mes` (honoring `sh2e/` override when
+/// `enable_sh2ee_world_fixes` is enabled and falling back to `_e.mes` if absent) and caches the
+/// parsed message strings keyed by `(prefer_sh2ee, language)` (`SH2-262`).
 fn ensure_mc_messages_loaded(state: &mut AppState) -> Option<Vec<String>> {
-    let prefer_sh2ee = state
-        .menu_ctrl
-        .options_menu
-        .original_config
-        .game
-        .enable_sh2ee_world_fixes;
-    if let Some((cached_sh2ee, ref strings)) = state.ingame_menus.cached_mc_messages {
-        if cached_sh2ee == prefer_sh2ee {
+    let game_cfg = &state.menu_ctrl.committed_config().game;
+    let prefer_sh2ee = game_cfg.enable_sh2ee_world_fixes;
+    let language = game_cfg.language;
+    if let Some((cached_sh2ee, cached_lang, ref strings)) = state.ingame_menus.cached_mc_messages {
+        if cached_sh2ee == prefer_sh2ee && cached_lang == language {
             return Some(strings.clone());
         }
     }
     let resolver = AssetPathResolver::resolve();
-    let mut candidates = Vec::with_capacity(2);
-    if prefer_sh2ee {
-        if let Some(ref sh2e) = resolver.sh2e_dir {
-            candidates.push(sh2e.join(MC_MSG_REL_PATH));
-        }
-    }
-    candidates.push(resolver.data_dir.join(MC_MSG_REL_PATH));
-    for path in candidates {
-        if let Ok(bytes) = std::fs::read(&path) {
-            if let Ok(table) = parse_mes(&bytes) {
-                let strings: Vec<String> = table.messages.into_iter().map(|m| m.text).collect();
-                state.ingame_menus.cached_mc_messages = Some((prefer_sh2ee, strings.clone()));
-                return Some(strings);
-            }
-        }
+    let fallback_root =
+        std::path::PathBuf::from("Silent-Hill-2-Restless-Dreams_Win_EN_Full-Rip/Silent Hill 2");
+    let roots = [resolver.game_root.as_path(), fallback_root.as_path()];
+    if let Some(table) =
+        load_localized_mes_table(&roots, MC_MSG_REL_PATH, language.code(), prefer_sh2ee)
+    {
+        let strings: Vec<String> = table.messages.into_iter().map(|m| m.text).collect();
+        state.ingame_menus.cached_mc_messages = Some((prefer_sh2ee, language, strings.clone()));
+        return Some(strings);
     }
     None
 }

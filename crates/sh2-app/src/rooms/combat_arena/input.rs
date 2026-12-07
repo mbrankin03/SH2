@@ -545,6 +545,7 @@ fn open_current_drama_demo(state: &mut AppState) {
         false,
         q,
         state.bgm_manager.audio_pack_source,
+        state.menu_ctrl.committed_config().game.language,
     );
 }
 

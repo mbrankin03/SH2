@@ -173,6 +173,7 @@ pub(super) fn step_cutscene_player(
                     false,
                     state.loaded_texture_quality,
                     state.bgm_manager.audio_pack_source,
+                    state.menu_ctrl.committed_config().game.language,
                 );
                 if let Some(ref s) = state.drama_demo_session {
                     cutscene_camera_override = Some(s.player.camera);

@@ -188,6 +188,7 @@ pub(super) fn load_test_room_into_state(state: &mut AppState, new_room: TestRoom
             false,
             active_tex_quality,
             state.bgm_manager.audio_pack_source,
+            state.menu_ctrl.committed_config().game.language,
         );
     }
     #[cfg(not(feature = "dev-tools"))]

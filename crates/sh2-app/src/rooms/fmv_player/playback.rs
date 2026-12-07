@@ -224,11 +224,13 @@ pub(crate) fn active_fmv_subtitle_text(state: &AppState) -> Option<String> {
     let session = state.fmv_session.as_ref()?;
     let cur_frame = session.stream.current_frame_index.saturating_sub(1);
     let movie_path = session.stream.path.as_deref();
-    sh2_assets::formats::bink::active_subtitle_text(
+    let lang_code = state.menu_ctrl.committed_config().game.language.code();
+    sh2_assets::formats::bink::active_subtitle_text_for_language(
         session.meta.id,
         &session.header,
         cur_frame,
         movie_path,
+        lang_code,
     )
 }
 
@@ -246,11 +248,13 @@ pub(crate) fn render_fmv_subtitles(state: &mut AppState) {
     };
     let cur_frame = session.stream.current_frame_index.saturating_sub(1);
     let movie_path = session.stream.path.as_deref();
-    if let Some(sub_line) = sh2_assets::formats::bink::active_subtitle_text(
+    let lang_code = state.menu_ctrl.committed_config().game.language.code();
+    if let Some(sub_line) = sh2_assets::formats::bink::active_subtitle_text_for_language(
         session.meta.id,
         &session.header,
         cur_frame,
         movie_path,
+        lang_code,
     ) {
         let game_root = movie_path.and_then(sh2_assets::formats::bink::game_root_from_movie_path);
         sh2_ui::atlas_font::draw_subtitle_ps2(

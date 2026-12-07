@@ -15,19 +15,23 @@
 
 mod cache;
 mod draw;
+mod lazy_atlas;
 mod vector;
 
 use cache::GlyphMaskCache;
+use lazy_atlas::{
+    LazyGlyphSheet, FULLWIDTH_ADVANCE, LATIN_GLYPH_COUNT, SMALL_FULLWIDTH_ADVANCE_VIRTUAL,
+};
+use sh2_assets::formats::mes::{char_to_sh2_glyph, SH2_FONT_HALF_GLYPH_COUNT};
 use sh2_core::config::UiFontRenderer;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU8, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use vector::AtlasVerticalMetrics;
 
 const CELL_W: usize = 44;
 const CELL_H: usize = 64;
 const FIRST_CHAR: u32 = 0x20;
-const GLYPH_COUNT: usize = 224;
 
 /// Full atlas glyph cell height in virtual `512×480` pixels (`SH2:EE` `Patches/Fonts.cpp`
 /// `charH = 32`, `Common/Settings.h` `CustomFontCharHeight = 32`; `2×` = `CELL_H = 64`).
@@ -134,9 +138,16 @@ struct Glyph {
     advance: usize,
 }
 
-/// Retail atlas font (normal type 0 glyphs) with optional 1:1 vector Palatino backend (`SH2-124`).
+/// Retail atlas font (normal type 0 glyphs, up to 7,500 cells from `4400x9600` `font000.png`
+/// via lazy extraction) with optional 1:1 vector Palatino backend (`SH2-124`, `SH2-262`).
 pub struct AtlasFont {
+    /// Eagerly extracted Latin/Windows-1252 glyphs (`0..=min(total, 224)`).
     glyphs: Vec<Glyph>,
+    /// Lazy alpha-strip sheet for Japanese/JIS X 0208 glyphs (`224..total_glyphs`), `None` for
+    /// 224-glyph fallback atlases.
+    lazy_sheet: Option<LazyGlyphSheet>,
+    /// Total addressable normal-font glyph slots (`7500` for retail `font000.png`, `224` for embedded).
+    total_glyphs: usize,
     mask_cache: Mutex<GlyphMaskCache>,
     vertical_metrics: AtlasVerticalMetrics,
     active_renderer: AtomicU8,
@@ -144,6 +155,11 @@ pub struct AtlasFont {
 
 impl AtlasFont {
     /// Builds the font from an RGBA8 or Grayscale atlas of `width x height` pixels.
+    ///
+    /// For dual-half `SH2:EE` atlases (`cols * rows >= 15_000`, e.g. `4400 x 9600` `font000.png`),
+    /// the top half (`(cols * rows) / 2 = 7,500` cells) is addressed for `FONT_NORMAL`
+    /// (`SH2:EE` `Patches/Fonts.cpp:73`). Only the first 224 Latin cells are extracted eagerly;
+    /// cells `224..7500` are extracted lazily on demand.
     pub fn from_image_bytes(
         width: usize,
         height: usize,
@@ -152,13 +168,19 @@ impl AtlasFont {
     ) -> Option<Self> {
         let cols = width / CELL_W;
         let rows = height / CELL_H;
-        if cols == 0 || rows == 0 || data.len() < width * height * channels {
+        if cols == 0 || rows == 0 || channels == 0 || data.len() < width * height * channels {
             return None;
         }
-        let total = (cols * rows).min(GLYPH_COUNT);
-        let mut glyphs = Vec::with_capacity(total);
+        let raw_cells = cols * rows;
+        let total_glyphs = if raw_cells >= SH2_FONT_HALF_GLYPH_COUNT * 2 {
+            (raw_cells / 2).min(SH2_FONT_HALF_GLYPH_COUNT)
+        } else {
+            raw_cells.min(SH2_FONT_HALF_GLYPH_COUNT)
+        };
+        let eager_count = total_glyphs.min(LATIN_GLYPH_COUNT);
+        let mut glyphs = Vec::with_capacity(eager_count);
         #[allow(clippy::needless_range_loop)]
-        for id in 0..total {
+        for id in 0..eager_count {
             let (col, row) = (id % cols, id / cols);
             let mut alpha = vec![0u8; CELL_W * CELL_H];
             let (mut min_x, mut max_x) = (usize::MAX, 0usize);
@@ -194,9 +216,13 @@ impl AtlasFont {
                 advance,
             });
         }
+        let lazy_sheet =
+            LazyGlyphSheet::from_image_bytes(width, cols, total_glyphs, channels, data);
         let vertical_metrics = Self::measure_vertical_metrics(&glyphs);
         Some(Self {
             glyphs,
+            lazy_sheet,
+            total_glyphs,
             mask_cache: Mutex::new(GlyphMaskCache::default()),
             vertical_metrics,
             active_renderer: AtomicU8::new(0),
@@ -298,18 +324,40 @@ impl AtlasFont {
         })
     }
 
-    fn glyph_index(&self, ch: char) -> Option<usize> {
-        let c = ch as u32;
-        let id = if (FIRST_CHAR..FIRST_CHAR + self.glyphs.len() as u32).contains(&c) {
-            (c - FIRST_CHAR) as usize
-        } else {
-            ('?' as u32).saturating_sub(FIRST_CHAR) as usize
-        };
-        (id < self.glyphs.len()).then_some(id)
+    /// Total addressable normal-font glyph slots (`7500` for retail `font000.png`, `224` for embedded).
+    #[must_use]
+    pub fn glyph_count(&self) -> usize {
+        self.total_glyphs
     }
 
+    /// Number of Japanese/extended glyphs (`>= 224`) currently extracted into the lazy cell cache.
+    #[must_use]
+    pub fn lazy_glyph_cache_len(&self) -> usize {
+        self.lazy_sheet
+            .as_ref()
+            .map_or(0, LazyGlyphSheet::extracted_len)
+    }
+
+    fn glyph_index(&self, ch: char) -> Option<usize> {
+        if let Some(id) = char_to_sh2_glyph(ch).map(usize::from) {
+            if id < self.total_glyphs {
+                return Some(id);
+            }
+        }
+        let q = ('?' as u32).saturating_sub(FIRST_CHAR) as usize;
+        (q < self.glyphs.len()).then_some(q)
+    }
+
+    #[cfg(test)]
     fn glyph(&self, ch: char) -> Option<&Glyph> {
         self.glyph_index(ch).and_then(|id| self.glyphs.get(id))
+    }
+
+    /// Resolves a glyph by index (`< 224` from eager Latin slice, `>= 224` lazily from `lazy_sheet`).
+    fn lazy_glyph_by_id(&self, glyph_id: usize) -> Option<Arc<Glyph>> {
+        self.lazy_sheet
+            .as_ref()
+            .and_then(|s| s.get_or_extract(glyph_id))
     }
 
     /// Returns the number of currently cached resampled glyph coverage masks.
@@ -318,10 +366,13 @@ impl AtlasFont {
         self.mask_cache.lock().map(|c| c.len()).unwrap_or(0)
     }
 
-    /// Clears all cached resampled glyph coverage masks.
+    /// Clears all cached resampled glyph coverage masks and lazily extracted cells.
     pub fn clear_glyph_cache(&self) {
         if let Ok(mut c) = self.mask_cache.lock() {
             c.clear();
+        }
+        if let Some(ref s) = self.lazy_sheet {
+            s.clear();
         }
     }
 }

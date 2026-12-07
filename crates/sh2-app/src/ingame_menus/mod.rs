@@ -58,9 +58,9 @@ pub(crate) struct InGameMenuState {
     pub options_fade_alpha: f32,
     /// True while Options opened from Inventory is fading to black before returning to Inventory.
     pub options_closing_to_inventory: bool,
-    /// Whether `memo_msg_e.mes` has been attempted to load from disk.
-    pub(crate) memo_mes_loaded: bool,
-    /// Cached parsed `memo_msg_e.mes` / `memo_x_msg_e.mes` message table.
+    /// Language for which `memo_msg_<lang>.mes` was last attempted to load (`SH2-262`).
+    pub(crate) memo_mes_lang: Option<sh2_core::config::GameLanguage>,
+    /// Cached parsed `memo_msg_<lang>.mes` / `memo_x_msg_<lang>.mes` message table.
     pub(crate) memo_messages: Option<MessageTable>,
     /// Cached decoded map sheet `(map_id, width, height, rgba)`.
     pub(crate) cached_map_sheet: Option<(u8, usize, usize, Vec<u8>)>,
@@ -90,11 +90,19 @@ pub(crate) struct InGameMenuState {
     pub(crate) cached_red_cross_tex: Option<(usize, usize, Vec<u8>)>,
     pub(crate) savebg_tex_loaded: Option<sh2_core::scenario::ScenarioKind>,
     pub(crate) cached_savebg_tex: Option<(usize, usize, Vec<u8>)>,
-    /// Cached parsed `etc/message/m_card_x_msg_e.mes` strings keyed by `enable_sh2ee_world_fixes`.
-    pub(crate) cached_mc_messages: Option<(bool, Vec<String>)>,
+    /// Cached parsed `etc/message/m_card_x_msg_<lang>.mes` strings keyed by
+    /// `(enable_sh2ee_world_fixes, language)` (`SH2-262`).
+    pub(crate) cached_mc_messages: Option<(bool, sh2_core::config::GameLanguage, Vec<String>)>,
 }
 
 impl InGameMenuState {
+    /// Invalidates cached localized `.mes` tables (`memo` + `m_card`) so UI text reloads live
+    /// when `GameOptions::language` changes in Options (`SH2-262`).
+    pub(crate) fn invalidate_localized_messages(&mut self) {
+        self.memo_mes_lang = None;
+        self.memo_messages = None;
+        self.cached_mc_messages = None;
+    }
     /// Returns `true` if Inventory, Paper Map, Memo Reader, Save/Load, or Inventory->Options is open.
     pub fn is_any_open(&self) -> bool {
         self.inventory.is_open
@@ -272,10 +280,12 @@ pub(crate) fn open_map_direct(state: &mut AppState, from_inventory: bool) {
                     .video
                     .texture_quality
                     != sh2_core::config::WorldTextureQuality::OriginalPs2;
+                let language = state.menu_ctrl.committed_config().game.language;
                 state.clear_held_gameplay_keys();
                 state.campaign_messages.show_common_message(
                     state.sim_core.scenario.current_stage,
                     prefer_sh2ee,
+                    language,
                     2,
                     "It's too dark to read the map.",
                 );

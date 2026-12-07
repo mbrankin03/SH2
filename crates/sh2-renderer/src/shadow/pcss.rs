@@ -318,23 +318,25 @@ fn vs_main(in: VertexInput) -> @builtin(position) vec4<f32> {
             cache: None,
         });
 
-        // Match SkeletalVertex stride (64 bytes: pos[3]=0, norm[3]=12, uv[2]=24, bone_idx[4]=32, weights[4]=48)
+        // Match `SkeletalVertex` exact field offsets via `offset_of!` so bone indices & weights
+        // never drift from `skeletal/mesh/types.rs` (`pos=0, bone_indices=40, weights=56`, 72-byte stride).
         let skeletal_vb = [wgpu::VertexBufferLayout {
             array_stride: std::mem::size_of::<crate::skeletal::SkeletalVertex>() as u64,
             step_mode: wgpu::VertexStepMode::Vertex,
             attributes: &[
                 wgpu::VertexAttribute {
-                    offset: 0,
+                    offset: std::mem::offset_of!(crate::skeletal::SkeletalVertex, position) as u64,
                     shader_location: 0,
                     format: wgpu::VertexFormat::Float32x3,
                 },
                 wgpu::VertexAttribute {
-                    offset: 32,
+                    offset: std::mem::offset_of!(crate::skeletal::SkeletalVertex, bone_indices)
+                        as u64,
                     shader_location: 3,
                     format: wgpu::VertexFormat::Uint32x4,
                 },
                 wgpu::VertexAttribute {
-                    offset: 48,
+                    offset: std::mem::offset_of!(crate::skeletal::SkeletalVertex, weights) as u64,
                     shader_location: 4,
                     format: wgpu::VertexFormat::Float32x4,
                 },
@@ -386,6 +388,7 @@ fn vs_main(in: VertexInput) -> @builtin(position) vec4<f32> {
         skeletal_bone_bind_groups: &[wgpu::BindGroup],
         vis_filter: Option<&sh2_core::events::stageparts::MapPartVisibilityFilter>,
         frustum: Option<&crate::Frustum>,
+        skip_skeletal_index: Option<usize>,
     ) {
         let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("PCSS Spotlight Shadow Depth Pass"),
@@ -443,6 +446,9 @@ fn vs_main(in: VertexInput) -> @builtin(position) vec4<f32> {
             rpass.set_pipeline(&self.skeletal_pipeline);
             rpass.set_bind_group(0, shadow_bind_group, &[]);
             for (i, (mesh, _, _)) in skeletal_meshes.iter().enumerate() {
+                if skip_skeletal_index == Some(i) {
+                    continue;
+                }
                 let bone_bg = skeletal_bone_bind_groups
                     .get(i)
                     .unwrap_or(&mesh.bone_bind_group);
@@ -450,7 +456,7 @@ fn vs_main(in: VertexInput) -> @builtin(position) vec4<f32> {
                 rpass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
                 rpass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
                 for prim in &mesh.primitives {
-                    if prim.is_transparent || prim.index_count == 0 {
+                    if prim.is_transparent || !prim.is_active || prim.index_count == 0 {
                         continue;
                     }
                     let start = prim.first_index;
@@ -490,6 +496,7 @@ fn vs_main(in: VertexInput) -> @builtin(position) vec4<f32> {
             &[],
             vis_filter,
             frustum,
+            None,
         );
     }
 }

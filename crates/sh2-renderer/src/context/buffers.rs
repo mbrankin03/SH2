@@ -13,6 +13,13 @@ pub(super) struct InitialBuffers {
     pub spotlight_buffer: wgpu::Buffer,
     pub spotlight_shadow_buffer: wgpu::Buffer,
     pub pcss_shadow_buffer: wgpu::Buffer,
+    pub shadow_atlas_uniform_buffer: wgpu::Buffer,
+    pub shadow_atlas_pass_buffer: wgpu::Buffer,
+    pub cluster_uniform_buffer: wgpu::Buffer,
+    pub cluster_lights_buffer: wgpu::Buffer,
+    pub cluster_aabbs_buffer: wgpu::Buffer,
+    pub cluster_grid_buffer: wgpu::Buffer,
+    pub cluster_light_indices_buffer: wgpu::Buffer,
     pub shadow_darken_buffer: wgpu::Buffer,
     pub shadow_volume_buffer: wgpu::Buffer,
     pub drop_shadow_buffer: wgpu::Buffer,
@@ -79,6 +86,55 @@ pub(super) fn create_initial_buffers(device: &wgpu::Device) -> InitialBuffers {
         label: Some("PCSS Shadow Uniform Buffer"),
         contents: bytemuck::bytes_of(&initial_pcss_uniforms),
         usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+    });
+
+    let shadow_atlas_uniforms = shadow::ShadowAtlasUniforms::default();
+    let shadow_atlas_uniform_buffer =
+        device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("Shadow Atlas Uniform Buffer (SH2-11)"),
+            contents: bytemuck::bytes_of(&shadow_atlas_uniforms),
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        });
+    let shadow_atlas_pass_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("Shadow Atlas Dynamic Pass Uniform Buffer (SH2-11)"),
+        size: (shadow::MAX_SHADOW_ATLAS_SLOTS as u64) * shadow::SHADOW_ATLAS_PASS_UNIFORM_STRIDE,
+        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+
+    let cluster_uniforms = light::ClusterGridUniforms::default();
+    let cluster_uniform_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("Clustered Forward+ Grid Uniform Buffer (SH2-11)"),
+        contents: bytemuck::bytes_of(&cluster_uniforms),
+        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+    });
+    let cluster_lights_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("Clustered Forward+ Light Storage Buffer (SH2-11)"),
+        size: (light::MAX_CLUSTER_LIGHTS * std::mem::size_of::<light::GpuClusterLight>())
+            as wgpu::BufferAddress,
+        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    let cluster_aabbs_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("Clustered Forward+ AABB Storage Buffer (SH2-11)"),
+        size: ((light::CLUSTER_TOTAL_COUNT as usize) * std::mem::size_of::<light::ClusterAabbGpu>())
+            as wgpu::BufferAddress,
+        usage: wgpu::BufferUsages::STORAGE,
+        mapped_at_creation: false,
+    });
+    let cluster_grid_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("Clustered Forward+ Grid Cell Storage Buffer (SH2-11)"),
+        size: ((light::CLUSTER_TOTAL_COUNT as usize)
+            * std::mem::size_of::<light::ClusterGridCellGpu>())
+            as wgpu::BufferAddress,
+        usage: wgpu::BufferUsages::STORAGE,
+        mapped_at_creation: false,
+    });
+    let cluster_light_indices_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("Clustered Forward+ Light Index Storage Buffer (SH2-11)"),
+        size: (light::CLUSTER_INDEX_BUFFER_LEN * std::mem::size_of::<u32>()) as wgpu::BufferAddress,
+        usage: wgpu::BufferUsages::STORAGE,
+        mapped_at_creation: false,
     });
 
     let shadow_darken_uniforms = shadow::ShadowDarkenUniforms::default();
@@ -210,6 +266,13 @@ pub(super) fn create_initial_buffers(device: &wgpu::Device) -> InitialBuffers {
         spotlight_buffer,
         spotlight_shadow_buffer,
         pcss_shadow_buffer,
+        shadow_atlas_uniform_buffer,
+        shadow_atlas_pass_buffer,
+        cluster_uniform_buffer,
+        cluster_lights_buffer,
+        cluster_aabbs_buffer,
+        cluster_grid_buffer,
+        cluster_light_indices_buffer,
         shadow_darken_buffer,
         shadow_volume_buffer,
         drop_shadow_buffer,

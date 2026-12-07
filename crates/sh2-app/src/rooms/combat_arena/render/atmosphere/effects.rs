@@ -270,6 +270,10 @@ pub(crate) fn update_post_process_uniforms(
     state
         .render_ctx
         .set_contact_gtao_enabled(video.contact_gtao);
+    // Live toggle for Clustered Forward+ multi-light grid & 4096x4096 shadow atlas (`SH2-11`).
+    state
+        .render_ctx
+        .set_clustered_lighting_enabled(video.clustered_lighting);
     // Live toggle for Pre-Grain SMAA 1x (`native-upgrade`, `SH2-86`).
     let smaa_quality = match video.anti_aliasing {
         sh2_core::config::AntiAliasingMode::Off => sh2_renderer::post::SmaaQuality::Off,

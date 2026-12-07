@@ -68,6 +68,7 @@ impl AppConfig {
                 self.video.enable_enhanced_rain = false;
                 self.video.enable_forward_fog_parallax = false;
                 self.video.contact_gtao = false;
+                self.video.clustered_lighting = false;
                 self.video.anti_aliasing = AntiAliasingMode::Off;
                 self.video.film_grain_style = FilmGrainStyle::Ps2Classic448p;
                 self.video.hdr_output = false;
@@ -118,6 +119,7 @@ impl AppConfig {
                 self.video.enable_enhanced_rain = true;
                 self.video.enable_forward_fog_parallax = false;
                 self.video.contact_gtao = false;
+                self.video.clustered_lighting = false;
                 self.video.anti_aliasing = AntiAliasingMode::Off;
                 self.video.film_grain_style = FilmGrainStyle::Sh2EeNative128px;
                 self.video.fmv_source = FmvCutsceneSource::Enhanced1080p60;
@@ -164,6 +166,7 @@ impl AppConfig {
                 self.video.enable_enhanced_rain = true;
                 self.video.enable_forward_fog_parallax = true;
                 self.video.contact_gtao = true;
+                self.video.clustered_lighting = true;
                 self.video.anti_aliasing = AntiAliasingMode::SmaaHigh;
                 self.video.film_grain_style = FilmGrainStyle::Sh2EeVirtualScaled;
                 self.video.fmv_source = FmvCutsceneSource::Auto;
@@ -215,6 +218,7 @@ impl AppConfig {
             && !self.video.enable_enhanced_rain
             && !self.video.enable_forward_fog_parallax
             && !self.video.contact_gtao
+            && !self.video.clustered_lighting
             && self.video.anti_aliasing == AntiAliasingMode::Off
             && self.video.film_grain_style == FilmGrainStyle::Ps2Classic448p
             && self.video.fmv_source == FmvCutsceneSource::VanillaPc
@@ -258,6 +262,7 @@ impl AppConfig {
             && self.video.enable_enhanced_rain
             && !self.video.enable_forward_fog_parallax
             && !self.video.contact_gtao
+            && !self.video.clustered_lighting
             && self.video.anti_aliasing == AntiAliasingMode::Off
             && self.video.film_grain_style == FilmGrainStyle::Sh2EeNative128px
             && self.video.fmv_source == FmvCutsceneSource::Enhanced1080p60
@@ -301,6 +306,7 @@ impl AppConfig {
             && self.video.enable_enhanced_rain
             && self.video.enable_forward_fog_parallax
             && self.video.contact_gtao
+            && self.video.clustered_lighting
             && self.video.anti_aliasing == AntiAliasingMode::SmaaHigh
             && self.video.film_grain_style == FilmGrainStyle::Sh2EeVirtualScaled
             && self.video.fmv_source == FmvCutsceneSource::Auto

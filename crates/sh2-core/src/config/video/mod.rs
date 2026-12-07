@@ -107,6 +107,11 @@ pub struct VideoOptions {
     /// Disabled (`false`) in `Ps2Authentic` and `Sh2ee`; enabled (`true`) in `NativeEnhanced`.
     #[serde(default)]
     pub contact_gtao: bool,
+    /// Clustered Forward+ multi-light grid, 4096x4096 dynamic shadow atlas, and multi-light
+    /// volumetric fog god rays (`native-upgrade`, `SH2-11`).
+    /// Disabled (`false`) in `Ps2Authentic` and `Sh2ee`; enabled (`true`) in `NativeEnhanced`.
+    #[serde(default)]
+    pub clustered_lighting: bool,
     /// Pre-grain morphological anti-aliasing (`native-upgrade`, `SH2-86`).
     /// `Off` in `Ps2Authentic` and `Sh2ee`; `SmaaHigh` in `NativeEnhanced`.
     #[serde(default)]
@@ -185,6 +190,7 @@ impl Default for VideoOptions {
             enable_enhanced_rain: false,
             enable_forward_fog_parallax: false,
             contact_gtao: false,
+            clustered_lighting: false,
             anti_aliasing: AntiAliasingMode::default(),
             film_grain_style: FilmGrainStyle::default(),
             hdr_output: false,

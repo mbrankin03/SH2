@@ -13,7 +13,15 @@ fn test_options_tab_switching_and_editing() {
     menu.navigate_vertical(1); // Advanced Options
     assert!(menu.enter_submenu());
     assert_eq!(menu.active_tab, OptionsTab::Video);
-    assert_eq!(menu.item_count(), 33);
+    assert_eq!(menu.item_count(), 34);
+
+    // Verify Clustered Multi-Light & Atlas toggle (index 33, `SH2-11`)
+    menu.selected_index = 33;
+    assert!(!menu.draft_config.video.clustered_lighting);
+    menu.adjust_value(1);
+    assert!(menu.draft_config.video.clustered_lighting);
+    menu.adjust_value(-1);
+    assert!(!menu.draft_config.video.clustered_lighting);
 
     // Verify 3-Column HDR & Display Calibration Wizard launch & row navigation (index 32, `SH2-97`)
     menu.selected_index = 32;

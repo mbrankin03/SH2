@@ -449,6 +449,12 @@ impl RenderContext {
                 &self.fog_noise_sampler,
                 &self.ldr_output_view,
                 &self.prev_frame_view,
+                &self.cluster_uniform_buffer,
+                &self.cluster_lights_buffer,
+                &self.cluster_grid_buffer,
+                &self.cluster_light_indices_buffer,
+                &self.shadow_atlas_uniform_buffer,
+                &self.shadow_atlas_depth_view,
             );
         self.fog_bind_group = fog_bind_group;
         self.post_bind_group_fog = post_bind_group_fog;

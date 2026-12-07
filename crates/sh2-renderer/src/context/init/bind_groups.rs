@@ -12,6 +12,8 @@ pub(super) struct InitialBindGroups {
     pub(super) mirror_geometry_bind_group: wgpu::BindGroup,
     pub(super) spotlight_shadow_bind_group: wgpu::BindGroup,
     pub(super) pcss_shadow_bind_group: wgpu::BindGroup,
+    pub(super) shadow_atlas_dynamic_bind_group: wgpu::BindGroup,
+    pub(super) clustered_compute_bind_group: wgpu::BindGroup,
     pub(super) shadow_darken_bind_group: wgpu::BindGroup,
     pub(super) lens_flare_bind_group: wgpu::BindGroup,
     pub(super) spray_mist_bind_group: wgpu::BindGroup,
@@ -39,6 +41,8 @@ pub(super) fn create_initial_bind_groups(
     skeletal_pipeline: &skeletal::SkeletalPipeline,
     spotlight_shadow_pipeline: &fog::SpotlightShadowPipeline,
     pcss_shadow_pipeline: &shadow::PcssShadowPipeline,
+    shadow_atlas_pipeline: &shadow::ShadowAtlasPipeline,
+    clustered_light_pipeline: &crate::light::ClusteredLightPipeline,
     stencil_shadow_pipeline: &shadow::StencilShadowPipeline,
     lens_flare_pipeline: &effects::LensFlarePipeline,
     spray_mist_pipeline: &effects::SprayMistPipeline,
@@ -82,6 +86,30 @@ pub(super) fn create_initial_bind_groups(
                     binding: 6,
                     resource: buffers.fog_buffer.as_entire_binding(),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 7,
+                    resource: buffers.cluster_uniform_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 8,
+                    resource: buffers.cluster_lights_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 9,
+                    resource: buffers.cluster_grid_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 10,
+                    resource: buffers.shadow_atlas_uniform_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 11,
+                    resource: wgpu::BindingResource::TextureView(&textures.shadow_atlas_depth_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 12,
+                    resource: buffers.cluster_light_indices_buffer.as_entire_binding(),
+                },
             ],
         })
     };
@@ -112,6 +140,48 @@ pub(super) fn create_initial_bind_groups(
             binding: 0,
             resource: buffers.pcss_shadow_buffer.as_entire_binding(),
         }],
+    });
+
+    let shadow_atlas_dynamic_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("Shadow Atlas Dynamic Pass Bind Group (SH2-11)"),
+        layout: &shadow_atlas_pipeline.bind_group_layout,
+        entries: &[wgpu::BindGroupEntry {
+            binding: 0,
+            resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                buffer: &buffers.shadow_atlas_pass_buffer,
+                offset: 0,
+                size: std::num::NonZeroU64::new(
+                    std::mem::size_of::<shadow::PcssShadowUniforms>() as u64
+                ),
+            }),
+        }],
+    });
+
+    let clustered_compute_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("Clustered Forward+ Compute Bind Group (SH2-11)"),
+        layout: &clustered_light_pipeline.bind_group_layout,
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: buffers.cluster_uniform_buffer.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: buffers.cluster_lights_buffer.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: buffers.cluster_aabbs_buffer.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 3,
+                resource: buffers.cluster_grid_buffer.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 4,
+                resource: buffers.cluster_light_indices_buffer.as_entire_binding(),
+            },
+        ],
     });
 
     let shadow_darken_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -326,6 +396,30 @@ pub(super) fn create_initial_bind_groups(
                     binding: 6,
                     resource: buffers.fog_buffer.as_entire_binding(),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 7,
+                    resource: buffers.cluster_uniform_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 8,
+                    resource: buffers.cluster_lights_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 9,
+                    resource: buffers.cluster_grid_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 10,
+                    resource: buffers.shadow_atlas_uniform_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 11,
+                    resource: wgpu::BindingResource::TextureView(&textures.shadow_atlas_depth_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 12,
+                    resource: buffers.cluster_light_indices_buffer.as_entire_binding(),
+                },
             ],
         });
         skeletal_light_buffers.push(buf);
@@ -376,6 +470,8 @@ pub(super) fn create_initial_bind_groups(
         mirror_geometry_bind_group,
         spotlight_shadow_bind_group,
         pcss_shadow_bind_group,
+        shadow_atlas_dynamic_bind_group,
+        clustered_compute_bind_group,
         shadow_darken_bind_group,
         lens_flare_bind_group,
         spray_mist_bind_group,

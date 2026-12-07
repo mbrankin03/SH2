@@ -99,6 +99,8 @@ pub struct RenderContext {
     pub fog_particle_pipeline: fog::FogParticlePipeline,
     pub spotlight_shadow_pipeline: fog::SpotlightShadowPipeline,
     pub pcss_shadow_pipeline: shadow::PcssShadowPipeline,
+    pub shadow_atlas_pipeline: shadow::ShadowAtlasPipeline,
+    pub clustered_light_pipeline: crate::light::ClusteredLightPipeline,
     pub stencil_shadow_pipeline: shadow::StencilShadowPipeline,
     pub shadow_blur_pipeline: shadow::ShadowBlurPipeline,
     pub lens_flare_pipeline: effects::LensFlarePipeline,
@@ -128,6 +130,13 @@ pub struct RenderContext {
     pub spotlight_buffer: wgpu::Buffer,
     pub spotlight_shadow_buffer: wgpu::Buffer,
     pub pcss_shadow_buffer: wgpu::Buffer,
+    pub shadow_atlas_uniform_buffer: wgpu::Buffer,
+    pub shadow_atlas_pass_buffer: wgpu::Buffer,
+    pub cluster_uniform_buffer: wgpu::Buffer,
+    pub cluster_lights_buffer: wgpu::Buffer,
+    pub cluster_aabbs_buffer: wgpu::Buffer,
+    pub cluster_grid_buffer: wgpu::Buffer,
+    pub cluster_light_indices_buffer: wgpu::Buffer,
     pub shadow_darken_buffer: wgpu::Buffer,
     pub shadow_volume_buffer: wgpu::Buffer,
     pub drop_shadow_buffer: wgpu::Buffer,
@@ -148,6 +157,8 @@ pub struct RenderContext {
     pub shadow_depth_view: wgpu::TextureView,
     pub pcss_shadow_depth_texture: wgpu::Texture,
     pub pcss_shadow_depth_view: wgpu::TextureView,
+    pub shadow_atlas_depth_texture: wgpu::Texture,
+    pub shadow_atlas_depth_view: wgpu::TextureView,
     pub stencil_depth_texture: wgpu::Texture,
     pub stencil_depth_view: wgpu::TextureView,
     pub shadow_mask_texture: wgpu::Texture,
@@ -175,6 +186,8 @@ pub struct RenderContext {
     pub mirror_geometry_bind_group: wgpu::BindGroup,
     pub spotlight_shadow_bind_group: wgpu::BindGroup,
     pub pcss_shadow_bind_group: wgpu::BindGroup,
+    pub shadow_atlas_dynamic_bind_group: wgpu::BindGroup,
+    pub clustered_compute_bind_group: wgpu::BindGroup,
     pub shadow_darken_bind_group: wgpu::BindGroup,
     pub lens_flare_bind_group: wgpu::BindGroup,
     pub spray_mist_bind_group: wgpu::BindGroup,
@@ -241,6 +254,22 @@ pub struct RenderContext {
     pub blood_quad_count: std::sync::atomic::AtomicU32,
     pub blood_subtractive_mode: std::sync::atomic::AtomicBool,
     pub pcss_enabled: std::sync::atomic::AtomicBool,
+    /// When `true`, skips `skeletal_meshes[0]` (the player carrying the chest-mounted flashlight)
+    /// during standalone PCSS shadow depth rendering to prevent near-plane self-shadow artifacts.
+    pub pcss_skip_player_mesh: std::sync::atomic::AtomicBool,
+    /// True when Clustered Forward+ multi-light grid, 4096x4096 shadow atlas, and multi-light
+    /// volumetric fog god rays (`native-upgrade`, `SH2-11`) are active.
+    pub clustered_lighting_enabled: std::sync::atomic::AtomicBool,
+    /// Dirty flag triggering `cs_build_aabbs` rebuild after resize or projection change (`SH2-11`).
+    pub(crate) cluster_aabbs_dirty: std::sync::atomic::AtomicBool,
+    /// Active light count uploaded into [`Self::cluster_lights_buffer`] (`SH2-11`).
+    pub(crate) clustered_light_count: std::sync::atomic::AtomicU32,
+    /// True when Shadow Atlas Slot 0 was allocated to the primary flashlight (`SH2-11`).
+    pub(crate) atlas_hero_slot_is_primary: std::sync::atomic::AtomicBool,
+    /// Last packed shadow atlas tiles to render in [`shadow::ShadowAtlasPipeline`] (`SH2-11`).
+    pub(crate) last_atlas_pass_items: std::sync::Mutex<Vec<shadow::ShadowAtlasPassItem>>,
+    /// Cached `(width, height, z_near, z_far, inv_proj_xx, inv_proj_yy)` for detecting cluster AABB rebuilds (`SH2-11`).
+    pub(crate) last_cluster_frustum_key: std::sync::Mutex<[u32; 6]>,
     pub lake_water_enabled: std::sync::atomic::AtomicBool,
     /// True when the Stage 4 Forest / Cemetery pond (`HH_Class_Water_90` `0x00297ce0`, `SH2-199`) is active.
     pub forest_water_enabled: std::sync::atomic::AtomicBool,

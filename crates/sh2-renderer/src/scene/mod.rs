@@ -238,13 +238,110 @@ impl RenderContext {
                 shadow_frustum.as_ref(),
             );
         }
+        //    0a.5. Clustered Forward+ 3D light grid culling & 4096x4096 multi-light shadow atlas (`SH2-11`)
+        let clustered_active = self.is_clustered_lighting_enabled();
+        let mut atlas_handled_hero_pcss = false;
+        if clustered_active {
+            let light_count = self
+                .clustered_light_count
+                .load(std::sync::atomic::Ordering::Relaxed);
+            if let Ok(cam) = self.last_camera_uniforms.lock() {
+                let vp = glam::Mat4::from_cols_array_2d(&cam.view_proj);
+                let inv_proj = glam::Mat4::from_cols_array_2d(&cam.inv_proj);
+                let view = inv_proj * vp;
+                let near_h = inv_proj * glam::Vec4::new(0.0, 0.0, 1.0, 1.0);
+                let far_h = inv_proj * glam::Vec4::new(0.0, 0.0, 0.0, 1.0);
+                let z_near = if near_h.w.abs() > 1e-6 {
+                    (near_h.z / near_h.w).abs().max(1.0)
+                } else {
+                    25.0
+                };
+                let z_far = if far_h.w.abs() > 1e-6 {
+                    (far_h.z / far_h.w).abs().max(z_near + 100.0)
+                } else {
+                    50_000.0
+                };
+                let frustum_key = [
+                    self.config.width.max(1),
+                    self.config.height.max(1),
+                    z_near.to_bits(),
+                    z_far.to_bits(),
+                    inv_proj.x_axis.x.to_bits(),
+                    inv_proj.y_axis.y.to_bits(),
+                ];
+                let mut rebuild_aabbs = self
+                    .cluster_aabbs_dirty
+                    .swap(false, std::sync::atomic::Ordering::Relaxed);
+                if let Ok(mut key_guard) = self.last_cluster_frustum_key.lock() {
+                    if *key_guard != frustum_key {
+                        *key_guard = frustum_key;
+                        rebuild_aabbs = true;
+                    }
+                }
+                let cluster_u = crate::light::ClusterGridUniforms {
+                    view: view.to_cols_array_2d(),
+                    inv_proj: cam.inv_proj,
+                    screen_and_z: [
+                        self.config.width.max(1) as f32,
+                        self.config.height.max(1) as f32,
+                        z_near,
+                        z_far,
+                    ],
+                    counts: [
+                        light_count,
+                        1,
+                        crate::light::CLUSTER_GRID_X,
+                        crate::light::CLUSTER_GRID_Y,
+                    ],
+                };
+                self.queue.write_buffer(
+                    &self.cluster_uniform_buffer,
+                    0,
+                    bytemuck::bytes_of(&cluster_u),
+                );
+                self.clustered_light_pipeline.encode_cull_pass(
+                    encoder,
+                    &self.clustered_compute_bind_group,
+                    rebuild_aabbs,
+                );
+            }
+
+            if let Ok(items) = self.last_atlas_pass_items.lock() {
+                if !items.is_empty() {
+                    self.shadow_atlas_pipeline.encode_atlas_pass(
+                        encoder,
+                        &self.shadow_atlas_depth_view,
+                        &self.shadow_atlas_dynamic_bind_group,
+                        &items,
+                        maps,
+                        skeletal_meshes,
+                        &self.skeletal_bone_bind_groups,
+                        vis_filter.as_ref(),
+                    );
+                    atlas_handled_hero_pcss = self
+                        .atlas_hero_slot_is_primary
+                        .load(std::sync::atomic::Ordering::Relaxed);
+                }
+            }
+        }
+
         //    0b. 2048x2048 Native PCSS spotlight shadow map (static map + animated skeletal self-shadowing, `SH2-81`)
-        if self.pcss_enabled.load(std::sync::atomic::Ordering::Relaxed) {
+        //    Skipped when the 4096x4096 shadow atlas (`SH2-11`) already rendered Hero Slot 0.
+        if self.pcss_enabled.load(std::sync::atomic::Ordering::Relaxed) && !atlas_handled_hero_pcss
+        {
             let pcss_frustum = self
                 .last_pcss_view_proj
                 .lock()
                 .ok()
                 .and_then(|vp| Frustum::from_view_proj(glam::Mat4::from_cols_array_2d(&vp)));
+            let skip_player = if self
+                .pcss_skip_player_mesh
+                .load(std::sync::atomic::Ordering::Relaxed)
+            {
+                Some(0)
+            } else {
+                None
+            };
             self.pcss_shadow_pipeline.encode_pass_multi(
                 encoder,
                 &self.pcss_shadow_depth_view,
@@ -254,6 +351,7 @@ impl RenderContext {
                 &self.skeletal_bone_bind_groups,
                 vis_filter.as_ref(),
                 pcss_frustum.as_ref(),
+                skip_player,
             );
         }
 

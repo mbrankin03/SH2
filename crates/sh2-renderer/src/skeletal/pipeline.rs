@@ -110,8 +110,10 @@ impl SkeletalPipeline {
         });
 
         let shader_src = format!(
-            "{}\n{}",
+            "{}\n{}\n{}\n{}",
             crate::shadow::WGSL_PCSS_FUNCTIONS,
+            crate::shadow::WGSL_SHADOW_ATLAS_FUNCTIONS,
+            crate::light::WGSL_CLUSTERED_LIGHT_FUNCTIONS,
             Self::WGSL_SKINNING_SHADER
         );
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {

@@ -1,0 +1,266 @@
+//! SH2:EE external installation detection, `d3d8.ini` preference parsing, and
+//! detection-gated movie resolution (`SH2-256`).
+//!
+//! All Silent Hill 2: Enhanced Edition (`sh2e/`) assets and fixes are strictly opt-in and
+//! gated on detecting the user's own external `sh2e/` installation so vanilla players run
+//! strict 1:1 PS2/PC parity by default and users who want SH2:EE features are directed to
+//! download the official pack from <https://enhanced.townofsilenthill.com/SH2/>.
+
+use std::path::{Path, PathBuf};
+
+use super::AssetPathResolver;
+
+/// Official Silent Hill 2: Enhanced Edition project URL displayed in attribution and
+/// detection-gated UI notices.
+pub const SH2EE_PROJECT_URL: &str = "https://enhanced.townofsilenthill.com/SH2/";
+
+/// Origin of a resolved `.bik` movie file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MovieResolutionSource {
+    /// User-supplied Silent Hill 2: Enhanced Edition override (`sh2e/movie/<name>`).
+    Sh2eeOverride,
+    /// Vanilla retail PC movie (`data/movie/<name>`).
+    VanillaRetail,
+}
+
+/// Filesystem detection summary for a user-supplied Silent Hill 2: Enhanced Edition
+/// (`sh2e/`) installation alongside the retail `data/` directory (`SH2-256`).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Sh2eeInstallStatus {
+    /// `true` when `<game_root>/sh2e/` exists on disk.
+    pub sh2e_dir_present: bool,
+    /// Resolved path to `<game_root>/d3d8.ini`, if present.
+    pub d3d8_ini_path: Option<PathBuf>,
+    /// `true` when `sh2e/movie/credits.bik` (SH2:EE team credits FMV) is present.
+    pub has_credits_bik: bool,
+    /// `true` when `sh2e/movie/` exists and contains at least one `.bik` file.
+    pub has_movie_pack: bool,
+    /// `true` when `sh2e/pic/` (Image Enhancement Pack) is present.
+    pub has_pic_pack: bool,
+    /// `true` when `sh2e/sound/` (Audio Enhancement Pack) is present.
+    pub has_sound_pack: bool,
+    /// `true` when `sh2e/model/` (3D replacement `.glb` models) is present.
+    pub has_model_pack: bool,
+}
+
+impl Sh2eeInstallStatus {
+    /// Returns `true` when an external `sh2e/` directory is detected on disk.
+    #[must_use]
+    pub const fn is_installed(&self) -> bool {
+        self.sh2e_dir_present
+    }
+
+    /// Returns `true` when `d3d8.ini` was found alongside the retail installation.
+    #[must_use]
+    pub const fn has_d3d8_ini(&self) -> bool {
+        self.d3d8_ini_path.is_some()
+    }
+
+    /// Concise human-readable status label for the Options menu.
+    #[must_use]
+    pub const fn status_label(&self) -> &'static str {
+        if self.sh2e_dir_present {
+            "Detected (sh2e/)"
+        } else {
+            "Not Installed (Download SH2:EE)"
+        }
+    }
+}
+
+/// Subset of user preferences parsed from an external SH2:EE `d3d8.ini` file (`SH2-256`).
+///
+/// Key names match the official SH2:EE `d3d8.ini` schema
+/// (<https://enhanced.townofsilenthill.com/SH2/config.htm>):
+/// `EnableSoftShadows`, `SpecularFix`, `WaterEnhancedRender`, `PS2StyleNoiseFilter`,
+/// `EnableSMAA`, `EnableTexAddrHack`, `EnableSFXAddrHack`, `FullscreenImages`,
+/// `FlashlightReflection`, and world-fix toggles (`CatacombsMeatRoomFix`,
+/// `FixAptClockFlashlight`, `FixFinalBossRoom`, `WoodsideRoom205Fix`, `PistonRoomFix`).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Sh2eeD3d8IniPrefs {
+    /// `EnableTexAddrHack` (1 = use `sh2e/` HD textures).
+    pub enable_tex_addr_hack: Option<bool>,
+    /// `EnableSFXAddrHack` (1 = use `sh2e/sound/` lossless audio).
+    pub enable_sfx_addr_hack: Option<bool>,
+    /// `EnableSoftShadows` (1 = SH2:EE soft stencil shadows).
+    pub enable_soft_shadows: Option<bool>,
+    /// `SpecularFix` (1 = SH2:EE specular & lighting fixes).
+    pub specular_fix: Option<bool>,
+    /// `WaterEnhancedRender` (1 = SH2:EE DuDv + caustics water shader).
+    pub water_enhanced_render: Option<bool>,
+    /// `PS2StyleNoiseFilter` (1 = SH2:EE PS2-scaled film grain).
+    pub ps2_style_noise_filter: Option<bool>,
+    /// `EnableSMAA` (1 = SMAA anti-aliasing).
+    pub enable_smaa: Option<bool>,
+    /// `FullscreenImages` (`1` = Fit 4:3, `2` = Fill 16:9, `3` = Auto).
+    pub fullscreen_images: Option<u8>,
+    /// `FlashlightReflection` / `CatacombsMeatRoomFix` / `FixAptClockFlashlight` / etc.
+    pub enable_world_fixes: Option<bool>,
+}
+
+impl Sh2eeD3d8IniPrefs {
+    /// Parses a `d3d8.ini` text payload into [`Sh2eeD3d8IniPrefs`].
+    #[must_use]
+    pub fn parse_str(contents: &str) -> Self {
+        let mut prefs = Self::default();
+        let mut world_fix_any_true = false;
+        let mut world_fix_seen = false;
+
+        for raw_line in contents.lines() {
+            let line = raw_line.trim();
+            if line.is_empty()
+                || line.starts_with(';')
+                || line.starts_with('#')
+                || line.starts_with('[')
+            {
+                continue;
+            }
+            let Some((raw_key, raw_val)) = line.split_once('=') else {
+                continue;
+            };
+            let key = raw_key.trim().to_ascii_lowercase();
+            // Strip inline trailing comments (`; ...` or `# ...`).
+            let val_str = raw_val.split([';', '#']).next().unwrap_or("").trim();
+
+            match key.as_str() {
+                "enabletexaddrhack" => prefs.enable_tex_addr_hack = parse_ini_bool(val_str),
+                "enablesfxaddrhack" => prefs.enable_sfx_addr_hack = parse_ini_bool(val_str),
+                "enablesoftshadows" => prefs.enable_soft_shadows = parse_ini_bool(val_str),
+                "specularfix" => prefs.specular_fix = parse_ini_bool(val_str),
+                "waterenhancedrender" => prefs.water_enhanced_render = parse_ini_bool(val_str),
+                "ps2stylenoisefilter" => prefs.ps2_style_noise_filter = parse_ini_bool(val_str),
+                "enablesmaa" => prefs.enable_smaa = parse_ini_bool(val_str),
+                "fullscreenimages" => prefs.fullscreen_images = val_str.parse::<u8>().ok(),
+                "catacombsmeatroomfix"
+                | "fixaptclockflashlight"
+                | "fixfinalbossroom"
+                | "woodside205fix"
+                | "woodsideroom205fix"
+                | "pistonroomfix"
+                | "flashlightreflection" => {
+                    if let Some(b) = parse_ini_bool(val_str) {
+                        world_fix_seen = true;
+                        world_fix_any_true |= b;
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        if world_fix_seen {
+            prefs.enable_world_fixes = Some(world_fix_any_true);
+        }
+
+        prefs
+    }
+
+    /// Reads and parses `d3d8.ini` from disk, returning `None` if missing or unreadable.
+    #[must_use]
+    pub fn load_from_path(path: &Path) -> Option<Self> {
+        let text = std::fs::read_to_string(path).ok()?;
+        Some(Self::parse_str(&text))
+    }
+}
+
+fn parse_ini_bool(val: &str) -> Option<bool> {
+    match val.to_ascii_lowercase().as_str() {
+        "1" | "true" | "yes" | "on" => Some(true),
+        "0" | "false" | "no" | "off" => Some(false),
+        _ => val.parse::<i32>().ok().map(|n| n != 0),
+    }
+}
+
+impl AssetPathResolver {
+    /// Inspects `self.game_root` and `self.sh2e_dir` to report whether the user has an
+    /// external Silent Hill 2: Enhanced Edition (`sh2e/`) installation on disk (`SH2-256`).
+    #[must_use]
+    pub fn detect_sh2ee_install(&self) -> Sh2eeInstallStatus {
+        let sh2e_dir_present = self.sh2e_dir.as_deref().is_some_and(Path::is_dir);
+        let d3d8_cand = self.game_root.join("d3d8.ini");
+        let d3d8_ini_path = if d3d8_cand.is_file() {
+            Some(d3d8_cand)
+        } else {
+            None
+        };
+
+        let (has_credits_bik, has_movie_pack, has_model_pack) =
+            if let Some(sh2e) = self.sh2e_dir.as_deref().filter(|p| p.is_dir()) {
+                let movie_dir = sh2e.join("movie");
+                let has_credits = movie_dir.join("credits.bik").is_file();
+                let has_movies = movie_dir.is_dir()
+                    && std::fs::read_dir(&movie_dir).ok().is_some_and(|mut it| {
+                        it.any(|e| {
+                            e.ok().is_some_and(|ent| {
+                                ent.path()
+                                    .extension()
+                                    .and_then(|ext| ext.to_str())
+                                    .is_some_and(|ext| ext.eq_ignore_ascii_case("bik"))
+                            })
+                        })
+                    });
+                let has_models = sh2e.join("model").is_dir();
+                (has_credits, has_movies, has_models)
+            } else {
+                (false, false, false)
+            };
+
+        Sh2eeInstallStatus {
+            sh2e_dir_present,
+            d3d8_ini_path,
+            has_credits_bik,
+            has_movie_pack,
+            has_pic_pack: sh2e_dir_present && self.has_sh2ee_pic_pack(),
+            has_sound_pack: sh2e_dir_present && self.has_sh2ee_sound_pack(),
+            has_model_pack,
+        }
+    }
+
+    /// Returns `true` when the user's external `sh2e/` directory is present on disk (`SH2-256`).
+    #[must_use]
+    pub fn has_sh2ee_install(&self) -> bool {
+        self.sh2e_dir.as_deref().is_some_and(Path::is_dir)
+    }
+
+    /// Resolves a `.bik` movie file honoring `prefer_sh2ee` with strict Vanilla isolation (`SH2-256`):
+    ///
+    /// - When `prefer_sh2ee == true` and `sh2e/movie/<movie_name>` exists, returns it as
+    ///   [`MovieResolutionSource::Sh2eeOverride`], otherwise falls back to `data/movie/<movie_name>`.
+    /// - When `prefer_sh2ee == false`, checks **only** `data/movie/<movie_name>` and never
+    ///   reads from `sh2e/`.
+    #[must_use]
+    pub fn resolve_movie_file_with_preference(
+        &self,
+        movie_name: &str,
+        prefer_sh2ee: bool,
+    ) -> Option<(PathBuf, MovieResolutionSource)> {
+        if prefer_sh2ee {
+            if let Some(sh2e) = self.sh2e_dir.as_deref().filter(|p| p.is_dir()) {
+                let cand = sh2e.join("movie").join(movie_name);
+                if cand.is_file() {
+                    return Some((cand, MovieResolutionSource::Sh2eeOverride));
+                }
+            }
+        }
+        let vanilla = self.data_dir.join("movie").join(movie_name);
+        if vanilla.is_file() {
+            return Some((vanilla, MovieResolutionSource::VanillaRetail));
+        }
+        None
+    }
+
+    /// Resolves `credits.bik` (`sh2e/movie/credits.bik` when `sh2ee_enabled && sh2e/` is
+    /// present, cleanly falling back to vanilla `data/movie/credits.bik`).
+    #[must_use]
+    pub fn resolve_credits_bik(
+        &self,
+        sh2ee_enabled: bool,
+    ) -> Option<(PathBuf, MovieResolutionSource)> {
+        self.resolve_movie_file_with_preference("credits.bik", sh2ee_enabled)
+    }
+
+    /// Loads and parses `<game_root>/d3d8.ini` if present.
+    #[must_use]
+    pub fn load_sh2ee_d3d8_ini(&self) -> Option<Sh2eeD3d8IniPrefs> {
+        let ini_path = self.game_root.join("d3d8.ini");
+        Sh2eeD3d8IniPrefs::load_from_path(&ini_path)
+    }
+}

@@ -53,6 +53,21 @@ pub(super) fn init_menu_and_audio(
         .unwrap_or(&"config.json");
     let mut menu_ctrl =
         AppMenuController::new_with_audio_packs(chosen_config_path, detected_audio_packs);
+    let sh2ee_install = resolver.detect_sh2ee_install();
+    let sh2ee_d3d8_prefs = if sh2ee_install.is_installed() {
+        resolver.load_sh2ee_d3d8_ini()
+    } else {
+        None
+    };
+    tracing::info!(
+        "[SH2:EE Detection] {} (credits.bik: {}, d3d8.ini: {})",
+        sh2ee_install.status_label(),
+        sh2ee_install.has_credits_bik,
+        sh2ee_install.has_d3d8_ini()
+    );
+    menu_ctrl
+        .options_menu
+        .set_sh2ee_install_status(&sh2ee_install, sh2ee_d3d8_prefs);
     tracing::info!(
         "Save directory resolved to {:?} (config: {:?})",
         menu_ctrl.save_dir,

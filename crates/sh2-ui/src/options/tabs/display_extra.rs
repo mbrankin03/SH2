@@ -36,7 +36,9 @@ impl OptionsMenu {
             )),
             6 => Some((
                 "Delayed Fade-In (SH2:EE)",
-                Cow::Borrowed(if g.enable_delayed_fade_in {
+                Cow::Borrowed(if !self.sh2ee_installed {
+                    "LOCKED (Requires SH2:EE)"
+                } else if g.enable_delayed_fade_in {
                     "ON (SH2:EE)"
                 } else {
                     "OFF (PS2 1:1)"
@@ -192,6 +194,19 @@ impl OptionsMenu {
             )),
             20 if self.audio_pack_status.both_detected() => {
                 Some(("Audio Pack", Cow::Borrowed(a.audio_pack_source.label())))
+            }
+            idx if Some(idx) == self.enhanced_sh2ee_action_row_index() => {
+                if self.sh2ee_installed {
+                    Some((
+                        "Import SH2:EE d3d8.ini",
+                        Cow::Borrowed("[Press Enter / Right]"),
+                    ))
+                } else {
+                    Some((
+                        "SH2:EE Enhancements",
+                        Cow::Borrowed("LOCKED (Download SH2:EE)"),
+                    ))
+                }
             }
             _ => None,
         }

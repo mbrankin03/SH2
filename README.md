@@ -63,6 +63,15 @@ cargo test --workspace
 - [Stage Events & Horror Triggers](docs/STAGE_EVENTS_AND_HORROR_TRIGGERS.md)
 - [Repo-Wide 1:1 Binary Parity Audit (2026-11-26)](docs/PARITY_AUDIT_2026-11-26.md)
 
+## Acknowledgments & Attribution
+
+- **Team Silent / Konami Computer Entertainment Tokyo:** Creators of the original **Silent Hill 2** (2001). This project is an open-source, asset-free engine port and requires legal retail game files to run.
+- **Silent Hill 2: Enhanced Edition (SH2:EE) Team** ([enhanced.townofsilenthill.com/SH2](https://enhanced.townofsilenthill.com/SH2/)): We deeply appreciate the years of reverse-engineering, preservation, and restoration work by Elisha Riedlinger and the entire SH2:EE team.
+  - **User-Supplied `sh2e/` Asset Packs:** All SH2:EE enhancements — including HD textures, 1080p60 FMVs (and `sh2e/movie/credits.bik`), 48 kHz lossless audio, `.glb` replacement models, widescreen `.cam` files, and SH2:EE bugfix toggles — are **strictly opt-in and locked behind detecting the user's own external `sh2e/` installation**. To use SH2:EE features, please download and install the official SH2:EE project from [enhanced.townofsilenthill.com/SH2](https://enhanced.townofsilenthill.com/SH2/).
+  - **Clean-Room Rust Re-Implementations:** Documented PC bugfixes inspired by SH2:EE research (e.g., `EnhancedFlashlight`, `HalogenLightFix`, `SpecularFix`, `Room312ShadowFix`, `OldManCoinFix`, `CatacombsMeatRoomFix`, `DelayedFadeIn`, `WaterEnhancedRender`) are written from scratch in Rust with explicit credit in doc comments and [CREDITS.md](CREDITS.md); zero SH2:EE binary assets or C++ source files are bundled in this repository.
+
+See [CREDITS.md](CREDITS.md) for full attribution details.
+
 ## License
 
 Open source (`MIT OR Apache-2.0`) and asset-free. Requires legal retail game files (PC Director's Cut / PS2) to run.

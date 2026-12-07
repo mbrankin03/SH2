@@ -9,6 +9,7 @@ pub mod hdr_wizard;
 mod hdr_wizard_input;
 mod navigation;
 mod render;
+mod sh2ee_gate;
 pub mod subscreens;
 mod tabs;
 pub mod unsaved_prompt;
@@ -159,6 +160,10 @@ pub struct OptionsMenu {
     pub anim_frame: u32,
     /// Discovered mods in `mods/` displayed in the `MOD MANAGER` tab (`SH2-29`).
     pub mods: Vec<ModUiEntry>,
+    /// `true` when an external SH2:EE (`sh2e/`) installation was detected on disk (`SH2-256`).
+    pub sh2ee_installed: bool,
+    /// Optional parsed preferences from `<game_root>/d3d8.ini` (`SH2-256`).
+    pub sh2ee_d3d8_ini_prefs: Option<sh2_assets::Sh2eeD3d8IniPrefs>,
 }
 
 impl OptionsMenu {
@@ -186,6 +191,8 @@ impl OptionsMenu {
             config_preset_col: 1,
             anim_frame: 0,
             mods: Vec::new(),
+            sh2ee_installed: true,
+            sh2ee_d3d8_ini_prefs: None,
         }
     }
 

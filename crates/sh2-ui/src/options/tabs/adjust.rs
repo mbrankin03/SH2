@@ -33,6 +33,10 @@ impl OptionsMenu {
             return cue;
         }
 
+        if !self.sh2ee_installed {
+            self.draft_config.enforce_sh2ee_install_gate(false);
+        }
+
         self.is_dirty = self.draft_config != self.original_config;
         OptionsSoundCue::ValueChange
     }
@@ -228,13 +232,7 @@ impl OptionsMenu {
     fn adjust_enhanced_value(&mut self, forward: bool) -> Option<OptionsSoundCue> {
         match self.selected_index {
             0 => {
-                let current = self.draft_config.detect_enhanced_preset();
-                let next = if forward {
-                    current.next_selectable()
-                } else {
-                    current.prev_selectable()
-                };
-                self.draft_config.apply_enhanced_preset(next);
+                self.cycle_enhanced_preset_gated(forward);
             }
             1 => {
                 let v = &mut self.draft_config.video;
@@ -333,6 +331,9 @@ impl OptionsMenu {
                 } else {
                     a.audio_pack_source.prev()
                 };
+            }
+            idx if Some(idx) == self.enhanced_sh2ee_action_row_index() => {
+                return Some(self.import_sh2ee_d3d8_ini());
             }
             _ => return Some(OptionsSoundCue::None),
         }

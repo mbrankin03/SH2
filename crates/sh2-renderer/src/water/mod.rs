@@ -12,7 +12,8 @@ pub mod forest_pond;
 pub mod indoor_water;
 
 pub use dudv_assets::{
-    decode_embedded_png_rgba8, WaterUtilityTextures, CAUSTICS_128_PNG, DUDV_128_PNG,
+    generate_procedural_caustics_128_rgba8, generate_procedural_dudv_128_rgba8,
+    WaterUtilityTextures, WATER_UTILITY_TEX_SIZE,
 };
 pub use forest_pond::{ForestPondWaterPipeline, ForestWaterUniforms, ForestWaterVertex};
 pub use indoor_water::{

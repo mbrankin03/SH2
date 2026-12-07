@@ -1,16 +1,155 @@
-//! Embedded SH2:EE 128×128 DuDv distortion & Caustics utility textures (`SH2-104`).
+//! Clean-room procedural 128×128 DuDv distortion & Caustics utility textures (`SH2-104`, `SH2-256`).
 //!
-//! Extracted byte-for-byte from:
-//! - `Silent-Hill-2-Enhancements/Patches/WaterEnhancement_dudv.h` (`DuDv_128x128_data`, 39,174 bytes)
-//! - `Silent-Hill-2-Enhancements/Patches/WaterEnhancement_caustics.h` (`Caustics_128x128_data`, 19,295 bytes)
+//! Vanilla retail `sh2pc` `data/` only ships flat/animated surface textures (`water00..40.tbn2`)
+//! used by strict 1:1 Vanilla PS2 water (`WaterQualityMode::ClassicPs2`). For the opt-in
+//! SH2:EE-inspired and Native Enhanced water shaders (`WaterQualityMode::EnhancedEdition` /
+//! `NativeEnhanced`), this module generates seamless periodic 128×128 DuDv and Voronoi ridge
+//! caustics textures procedurally in Rust so zero third-party binary assets are embedded in
+//! the repository.
 
-/// Exact SH2:EE `dudv128.png` bytes (`WaterEnhancement_dudv.h`, 39,174 bytes).
-pub const DUDV_128_PNG: &[u8] = include_bytes!("../../assets/water_dudv_128.png");
+use std::f32::consts::TAU;
 
-/// Exact SH2:EE `caustics128.png` bytes (`WaterEnhancement_caustics.h`, 19,295 bytes).
-pub const CAUSTICS_128_PNG: &[u8] = include_bytes!("../../assets/water_caustics_128.png");
+/// Width and height (in texels) of the procedural DuDv and caustics utility textures.
+pub const WATER_UTILITY_TEX_SIZE: u32 = 128;
 
-/// Utility GPU textures and samplers shared across all SH2:EE / Native water pipelines.
+/// Generates a seamless, tileable 128×128 RGBA8 DuDv distortion map (`R = du`, `G = dv`,
+/// centered at `128`) from the analytical gradient of a multi-octave periodic wave field.
+#[must_use]
+pub fn generate_procedural_dudv_128_rgba8() -> (u32, u32, Vec<u8>) {
+    const N: usize = WATER_UTILITY_TEX_SIZE as usize;
+    // Periodic integer wave-vector harmonics `(kx, ky, amplitude, phase)`.
+    const HARMONICS: [(f32, f32, f32, f32); 8] = [
+        (2.0, 1.0, 0.34, 0.3),
+        (-1.0, 3.0, 0.28, 1.7),
+        (3.0, -2.0, 0.22, 2.9),
+        (-4.0, -1.0, 0.16, 4.1),
+        (2.0, 5.0, 0.12, 0.8),
+        (-5.0, 3.0, 0.10, 5.2),
+        (6.0, -4.0, 0.08, 2.1),
+        (-3.0, -6.0, 0.06, 3.6),
+    ];
+
+    let mut raw = Vec::with_capacity(N * N);
+    let mut max_grad = 1e-6_f32;
+
+    for y in 0..N {
+        let v = (y as f32 / N as f32) * TAU;
+        for x in 0..N {
+            let u = (x as f32 / N as f32) * TAU;
+            let mut du = 0.0_f32;
+            let mut dv = 0.0_f32;
+            for &(kx, ky, amp, phase) in &HARMONICS {
+                let c = (kx * u + ky * v + phase).cos() * amp;
+                du += kx * c;
+                dv += ky * c;
+            }
+            max_grad = max_grad.max(du.abs()).max(dv.abs());
+            raw.push((du, dv));
+        }
+    }
+
+    let mut rgba = Vec::with_capacity(N * N * 4);
+    for (du, dv) in raw {
+        let r = ((du / max_grad) * 0.5 + 0.5).clamp(0.0, 1.0);
+        let g = ((dv / max_grad) * 0.5 + 0.5).clamp(0.0, 1.0);
+        rgba.push((r * 255.0).round() as u8);
+        rgba.push((g * 255.0).round() as u8);
+        rgba.push(255);
+        rgba.push(255);
+    }
+
+    (WATER_UTILITY_TEX_SIZE, WATER_UTILITY_TEX_SIZE, rgba)
+}
+
+/// Generates a seamless, tileable 128×128 RGBA8 water caustics texture using periodic 2D
+/// Worley/Voronoi cellular ridges (`1.0 - smoothstep(edge)`).
+#[must_use]
+pub fn generate_procedural_caustics_128_rgba8() -> (u32, u32, Vec<u8>) {
+    const N: usize = WATER_UTILITY_TEX_SIZE as usize;
+    const CELLS: usize = 8;
+
+    // Deterministic jittered feature points on an 8×8 toroidal grid.
+    let mut pts = [(0.0_f32, 0.0_f32); CELLS * CELLS];
+    for cy in 0..CELLS {
+        for cx in 0..CELLS {
+            let seed = ((cy * CELLS + cx) as u32)
+                .wrapping_mul(0x9E37_79B9)
+                .wrapping_add(0x27D4_EB2D);
+            let h1 = hash_u32(seed);
+            let h2 = hash_u32(seed ^ 0x85EB_CA6B);
+            let jx = (h1 as f32 / u32::MAX as f32) * 0.8 + 0.1;
+            let jy = (h2 as f32 / u32::MAX as f32) * 0.8 + 0.1;
+            pts[cy * CELLS + cx] = (cx as f32 + jx, cy as f32 + jy);
+        }
+    }
+
+    let mut rgba = Vec::with_capacity(N * N * 4);
+    for y in 0..N {
+        let py = (y as f32 / N as f32) * CELLS as f32;
+        let base_cy = py.floor() as isize;
+        for x in 0..N {
+            let px = (x as f32 / N as f32) * CELLS as f32;
+            let base_cx = px.floor() as isize;
+
+            let mut d1 = f32::MAX;
+            let mut d2 = f32::MAX;
+
+            for oy in -1..=1 {
+                for ox in -1..=1 {
+                    let nx = (base_cx + ox).rem_euclid(CELLS as isize) as usize;
+                    let ny = (base_cy + oy).rem_euclid(CELLS as isize) as usize;
+                    let (fx, fy) = pts[ny * CELLS + nx];
+
+                    // Shortest toroidal delta in cell-grid space.
+                    let mut dx = fx - px;
+                    let mut dy = fy - py;
+                    let half = CELLS as f32 * 0.5;
+                    if dx > half {
+                        dx -= CELLS as f32;
+                    } else if dx < -half {
+                        dx += CELLS as f32;
+                    }
+                    if dy > half {
+                        dy -= CELLS as f32;
+                    } else if dy < -half {
+                        dy += CELLS as f32;
+                    }
+
+                    let dist = (dx * dx + dy * dy).sqrt();
+                    if dist < d1 {
+                        d2 = d1;
+                        d1 = dist;
+                    } else if dist < d2 {
+                        d2 = dist;
+                    }
+                }
+            }
+
+            // Sharp bright caustic filaments along Voronoi cell boundaries (`d2 - d1 -> 0`).
+            let edge = (d2 - d1).clamp(0.0, 1.0);
+            let ridge = (1.0 - (edge / 0.28).clamp(0.0, 1.0)).powf(2.4);
+            let glow = (d1 * 0.45).clamp(0.0, 0.25);
+            let lum = ((ridge * 0.92 + glow * 0.25).clamp(0.0, 1.0) * 255.0).round() as u8;
+            rgba.push(lum);
+            rgba.push(lum);
+            rgba.push(lum);
+            rgba.push(255);
+        }
+    }
+
+    (WATER_UTILITY_TEX_SIZE, WATER_UTILITY_TEX_SIZE, rgba)
+}
+
+#[inline]
+const fn hash_u32(mut x: u32) -> u32 {
+    x ^= x >> 16;
+    x = x.wrapping_mul(0x7FEB_352D);
+    x ^= x >> 15;
+    x = x.wrapping_mul(0x846C_A68B);
+    x ^ (x >> 16)
+}
+
+/// Utility GPU textures and samplers shared across all SH2:EE-inspired / Native water pipelines.
 pub struct WaterUtilityTextures {
     /// 128×128 DuDv distortion map (`WATER_TEXTURE_SLOT_DUDV`, `AddressMode::Repeat`).
     pub dudv_texture: wgpu::Texture,
@@ -27,15 +166,15 @@ pub struct WaterUtilityTextures {
 }
 
 impl WaterUtilityTextures {
-    /// Decodes the embedded SH2:EE 128×128 DuDv and Caustics PNGs and uploads them to the GPU.
+    /// Generates clean-room procedural 128×128 DuDv and Caustics textures and uploads them to the GPU.
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
-        let (dudv_w, dudv_h, dudv_rgba) = decode_embedded_png_rgba8(DUDV_128_PNG);
-        let (caustics_w, caustics_h, caustics_rgba) = decode_embedded_png_rgba8(CAUSTICS_128_PNG);
+        let (dudv_w, dudv_h, dudv_rgba) = generate_procedural_dudv_128_rgba8();
+        let (caustics_w, caustics_h, caustics_rgba) = generate_procedural_caustics_128_rgba8();
 
         let (dudv_texture, dudv_view) = upload_rgba8_texture(
             device,
             queue,
-            "SH2:EE Water DuDv 128x128 Texture",
+            "Procedural Water DuDv 128x128 Texture",
             dudv_w,
             dudv_h,
             &dudv_rgba,
@@ -43,7 +182,7 @@ impl WaterUtilityTextures {
         let (caustics_texture, caustics_view) = upload_rgba8_texture(
             device,
             queue,
-            "SH2:EE Water Caustics 128x128 Texture",
+            "Procedural Water Caustics 128x128 Texture",
             caustics_w,
             caustics_h,
             &caustics_rgba,
@@ -77,17 +216,6 @@ impl WaterUtilityTextures {
             wrap_linear_sampler,
             clamp_linear_sampler,
         }
-    }
-}
-
-/// Decodes an embedded PNG into `(width, height, rgba8)` with a neutral fallback if decoding fails.
-pub fn decode_embedded_png_rgba8(png_bytes: &[u8]) -> (u32, u32, Vec<u8>) {
-    match image::load_from_memory_with_format(png_bytes, image::ImageFormat::Png) {
-        Ok(img) => {
-            let rgba = img.to_rgba8();
-            (rgba.width(), rgba.height(), rgba.into_raw())
-        }
-        Err(_) => (1, 1, vec![128, 128, 255, 255]),
     }
 }
 

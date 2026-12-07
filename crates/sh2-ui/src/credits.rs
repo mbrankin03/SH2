@@ -123,6 +123,9 @@ pub struct EndingCreditsSequence {
     pub last_triggered_voice_stream: Option<u32>,
     /// Cached decoded retail `.tex` slide for `CreditsSequencePhase::UfoSlideShow`.
     pub cached_ufo_slide: Option<DecodedUfoSlide>,
+    /// Active `credits.bik` duration in seconds (`CREDITS_BIK_DURATION_SECS` for vanilla,
+    /// `SH2EE_CREDITS_BIK_DURATION_SECS` when playing `sh2e/movie/credits.bik`).
+    pub credits_duration_secs: f32,
 }
 
 impl EndingCreditsSequence {
@@ -172,7 +175,19 @@ impl EndingCreditsSequence {
             phase,
             last_triggered_voice_stream: None,
             cached_ufo_slide: None,
+            credits_duration_secs: CREDITS_BIK_DURATION_SECS,
         }
+    }
+
+    /// Starts the epilogue and staff credits sequence using the SH2:EE `credits.bik`
+    /// duration (`145.379` s) when `sh2ee_credits_active` is `true`, or vanilla `93.026` s otherwise.
+    #[must_use]
+    pub fn start_for_sh2ee(ending: GameEnding, sh2ee_credits_active: bool) -> Self {
+        let mut seq = Self::start(ending);
+        if sh2ee_credits_active {
+            seq.credits_duration_secs = crate::credits_attribution::SH2EE_CREDITS_BIK_DURATION_SECS;
+        }
+        seq
     }
 
     /// Returns the active [`CreditsMusicTheme`] paired with this ending's credits roll.
@@ -208,7 +223,7 @@ impl EndingCreditsSequence {
     pub fn scroll_progress(&self) -> Option<f32> {
         match self.phase {
             CreditsSequencePhase::ScrollingStaffRoll { elapsed_secs } => {
-                Some((elapsed_secs / CREDITS_BIK_DURATION_SECS).clamp(0.0, 1.0))
+                Some((elapsed_secs / self.credits_duration_secs).clamp(0.0, 1.0))
             }
             _ => None,
         }
@@ -278,7 +293,7 @@ impl EndingCreditsSequence {
             }
             CreditsSequencePhase::ScrollingStaffRoll { elapsed_secs } => {
                 *elapsed_secs += dt;
-                if skip_phase || *elapsed_secs >= CREDITS_BIK_DURATION_SECS {
+                if skip_phase || *elapsed_secs >= self.credits_duration_secs {
                     self.phase = CreditsSequencePhase::Finished;
                 }
             }

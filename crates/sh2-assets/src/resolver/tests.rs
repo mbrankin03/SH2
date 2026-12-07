@@ -65,3 +65,135 @@ fn test_sh2_50_resolve_and_load_cam_with_sh2ee_override_priority() {
         assert!(!asset.cam_file.records.is_empty());
     }
 }
+
+#[test]
+fn test_sh2_256_sh2ee_detection_and_credits_bik_fallback() {
+    let unique = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let base = std::env::temp_dir().join(format!("sh2_256_resolver_{unique}"));
+    let data_movie = base.join("data/movie");
+    std::fs::create_dir_all(&data_movie).unwrap();
+    std::fs::write(data_movie.join("credits.bik"), b"VANILLA_CREDITS").unwrap();
+
+    // 1. Without sh2e/ installed: detection reports absent, credits.bik falls back to data/.
+    let vanilla_only = AssetPathResolver {
+        game_root: base.clone(),
+        data_dir: base.join("data"),
+        sh2e_dir: None,
+    };
+    let status = vanilla_only.detect_sh2ee_install();
+    assert!(!status.is_installed());
+    assert!(!status.has_credits_bik);
+    assert!(!status.has_d3d8_ini());
+
+    let (path, src) = vanilla_only
+        .resolve_credits_bik(true)
+        .expect("should fall back to data/movie/credits.bik");
+    assert_eq!(src, MovieResolutionSource::VanillaRetail);
+    assert!(path.ends_with("data/movie/credits.bik"));
+
+    // 2. With sh2e/ installed: opt-in resolves sh2e/movie/credits.bik; Vanilla strictly isolates.
+    let sh2e_movie = base.join("sh2e/movie");
+    std::fs::create_dir_all(&sh2e_movie).unwrap();
+    std::fs::write(sh2e_movie.join("credits.bik"), b"SH2EE_CREDITS").unwrap();
+    std::fs::write(
+        base.join("d3d8.ini"),
+        "[Effects]\nEnableSoftShadows = 1\nSpecularFix = 1\nWaterEnhancedRender = 1\n",
+    )
+    .unwrap();
+
+    let with_sh2e = AssetPathResolver {
+        game_root: base.clone(),
+        data_dir: base.join("data"),
+        sh2e_dir: Some(base.join("sh2e")),
+    };
+    let status = with_sh2e.detect_sh2ee_install();
+    assert!(status.is_installed());
+    assert!(status.has_credits_bik);
+    assert!(status.has_movie_pack);
+    assert!(status.has_d3d8_ini());
+
+    let (sh2ee_path, sh2ee_src) = with_sh2e
+        .resolve_credits_bik(true)
+        .expect("should resolve sh2e/movie/credits.bik when enabled");
+    assert_eq!(sh2ee_src, MovieResolutionSource::Sh2eeOverride);
+    assert!(sh2ee_path.ends_with("sh2e/movie/credits.bik"));
+
+    let (van_path, van_src) = with_sh2e
+        .resolve_credits_bik(false)
+        .expect("should resolve vanilla data/movie/credits.bik when disabled");
+    assert_eq!(van_src, MovieResolutionSource::VanillaRetail);
+    assert!(van_path.ends_with("data/movie/credits.bik"));
+
+    // 3. Strict Vanilla isolation: even if a movie only exists in sh2e/, prefer_sh2ee=false returns None.
+    std::fs::write(sh2e_movie.join("only_in_sh2e.bik"), b"ONLY_SH2E").unwrap();
+    assert!(with_sh2e
+        .resolve_movie_file_with_preference("only_in_sh2e.bik", false)
+        .is_none());
+    assert_eq!(
+        with_sh2e
+            .resolve_movie_file_with_preference("only_in_sh2e.bik", true)
+            .map(|(_, s)| s),
+        Some(MovieResolutionSource::Sh2eeOverride)
+    );
+
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
+fn test_sh2_256_parse_d3d8_ini_prefs() {
+    let sample = r#"
+; SH2:EE config
+[Fullscreen Media]
+FullscreenImages = 2 ; Fill 16:9
+
+[Shaders]
+EnableSMAA = 1
+
+[Images]
+EnableTexAddrHack = 1
+
+[Effects]
+EnableSoftShadows = 1
+SpecularFix = 0
+WaterEnhancedRender = 1
+PS2StyleNoiseFilter = 1
+EnableSFXAddrHack = 1
+CatacombsMeatRoomFix = 1
+"#;
+    let prefs = Sh2eeD3d8IniPrefs::parse_str(sample);
+    assert_eq!(prefs.fullscreen_images, Some(2));
+    assert_eq!(prefs.enable_smaa, Some(true));
+    assert_eq!(prefs.enable_tex_addr_hack, Some(true));
+    assert_eq!(prefs.enable_soft_shadows, Some(true));
+    assert_eq!(prefs.specular_fix, Some(false));
+    assert_eq!(prefs.water_enhanced_render, Some(true));
+    assert_eq!(prefs.ps2_style_noise_filter, Some(true));
+    assert_eq!(prefs.enable_sfx_addr_hack, Some(true));
+    assert_eq!(prefs.enable_world_fixes, Some(true));
+}
+
+#[test]
+fn test_sh2_256_retail_credits_bik_resolution() {
+    let resolver = AssetPathResolver::resolve();
+    if !resolver.data_dir.join("movie/credits.bik").is_file() {
+        return;
+    }
+    let (_, van_src) = resolver
+        .resolve_credits_bik(false)
+        .expect("retail data/movie/credits.bik");
+    assert_eq!(van_src, MovieResolutionSource::VanillaRetail);
+
+    if resolver
+        .sh2e_dir
+        .as_deref()
+        .is_some_and(|d| d.join("movie/credits.bik").is_file())
+    {
+        let (_, ee_src) = resolver
+            .resolve_credits_bik(true)
+            .expect("sh2e/movie/credits.bik");
+        assert_eq!(ee_src, MovieResolutionSource::Sh2eeOverride);
+    }
+}

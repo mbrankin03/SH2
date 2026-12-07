@@ -107,6 +107,24 @@ pub(crate) fn handle_title_menu_key_input(state: &mut AppState, key_code: KeyCod
         return;
     }
 
+    // Confirm / Cancel skips the current FMV in Main Menu `CREDITS` (`end.bik` -> `credits.bik` -> MainMenu, `SH2-256`)
+    if state.menu_ctrl.title_sm.phase == TitlePhase::Credits
+        && matches!(
+            key_code,
+            KeyCode::Escape | KeyCode::Enter | KeyCode::NumpadEnter | KeyCode::Space
+        )
+    {
+        crate::rooms::fmv_player::stop_active_fmv_session(state);
+        if state.menu_ctrl.title_sm.credits_movie_step == 0 {
+            state.menu_ctrl.title_sm.credits_movie_step = 1;
+        } else {
+            state.menu_ctrl.title_sm.credits_movie_step = 0;
+            state.menu_ctrl.title_sm.phase = TitlePhase::MainMenu;
+            state.menu_ctrl.title_sm.start_fade_in();
+        }
+        return;
+    }
+
     // Intercept Confirm button if loading screen is active
     if state.menu_ctrl.title_sm.phase == TitlePhase::TransitionToGame
         && matches!(

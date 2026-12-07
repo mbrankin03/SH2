@@ -278,7 +278,8 @@ pub(super) fn present_to_surface(state: &mut AppState, is_in_game: bool) -> Opti
                 needs_redraw,
             );
         }
-    } else if state.menu_ctrl.title_sm.attract_movie_requested
+    } else if (state.menu_ctrl.title_sm.attract_movie_requested
+        || state.menu_ctrl.title_sm.phase == sh2_ui::menu::TitlePhase::Credits)
         && !state.menu_ctrl.title_sm.is_fading_out
         && state.fmv_session.is_some()
     {

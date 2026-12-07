@@ -129,6 +129,9 @@ pub(crate) fn redraw_frame(state: &mut AppState) {
     let is_attract_fmv = !is_in_game
         && state.menu_ctrl.title_sm.attract_movie_requested
         && !state.menu_ctrl.title_sm.is_fading_out;
+    let is_title_credits_fmv = !is_in_game
+        && state.menu_ctrl.title_sm.phase == TitlePhase::Credits
+        && !state.menu_ctrl.title_sm.is_fading_out;
     if is_attract_fmv {
         if state.fmv_session.is_none() {
             if let Some(meta) = lookup_retail_fmv_meta("open") {
@@ -171,6 +174,46 @@ pub(crate) fn redraw_frame(state: &mut AppState) {
             state.menu_ctrl.title_sm.attract_movie_requested = false;
             state.menu_ctrl.title_sm.phase = TitlePhase::TitleLogo;
             state.menu_ctrl.title_sm.start_fade_in();
+        }
+    } else if is_title_credits_fmv {
+        // Main Menu `CREDITS` (`SH2-256`): step 0 plays Leave ending `end.bik` (track 3),
+        // then step 1 chains into `credits.bik` (`sh2e/movie/credits.bik` when SH2:EE is
+        // installed & enabled, else vanilla `data/movie/credits.bik`).
+        let step = state.menu_ctrl.title_sm.credits_movie_step;
+        let (movie_id, track) = if step == 0 {
+            ("end", Some(3usize))
+        } else {
+            ("credits", None)
+        };
+        if state.fmv_session.is_none() {
+            if let Some(meta) = lookup_retail_fmv_meta(movie_id) {
+                state.fmv_playback.audio_track = track;
+                state.fmv_playback.is_paused = false;
+                let source = state.fmv_playback.video_source;
+                let audio_pack = state.bgm_manager.audio_pack_source;
+                state.fmv_session = open_fmv_session(
+                    &state.render_ctx.device,
+                    &state.render_ctx.queue,
+                    &state.fmv_pipeline,
+                    &mut state.audio_engine,
+                    &mut state.fmv_playback,
+                    meta,
+                    source,
+                    audio_pack,
+                );
+            }
+        }
+        let eof =
+            rooms::fmv_player::tick_and_render_fmv_frame(state, dt_sec, aspect, grain_pct, false);
+        if eof || state.fmv_session.is_none() {
+            rooms::fmv_player::stop_active_fmv_session(state);
+            if step == 0 {
+                state.menu_ctrl.title_sm.credits_movie_step = 1;
+            } else {
+                state.menu_ctrl.title_sm.credits_movie_step = 0;
+                state.menu_ctrl.title_sm.phase = TitlePhase::MainMenu;
+                state.menu_ctrl.title_sm.start_fade_in();
+            }
         }
     } else {
         #[cfg(feature = "dev-tools")]

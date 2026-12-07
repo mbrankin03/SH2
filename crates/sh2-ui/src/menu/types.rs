@@ -49,6 +49,8 @@ pub enum MainMenuOption {
     Options = 3,
     /// Sprite ID `22` (`0x16`, `MOVIES`) — Retail PC slot (`sh2pc.exe` `0x00495520`).
     Movies = 4,
+    /// Ending movie + SH2:EE / Team Silent `credits.bik` roll (`SH2-256`).
+    Credits = 6,
     /// Sprite ID `21` (`0x15`, `EXIT`) — Retail PC slot (`sh2pc.exe` `0x00495520`).
     Exit = 5,
 }
@@ -71,6 +73,7 @@ impl MainMenuOption {
             Self::NewGame => "NEW GAME",
             Self::Options => "OPTIONS",
             Self::Movies => "MOVIES",
+            Self::Credits => "CREDITS",
             Self::Exit => "EXIT",
         }
     }
@@ -96,7 +99,7 @@ impl SaveAvailability {
     /// and retail PC `sh2pc.exe` (`0x00495520`).
     #[must_use]
     pub fn visible_slots(self, include_pc_slots: bool) -> Vec<MainMenuOption> {
-        let mut slots = Vec::with_capacity(6);
+        let mut slots = Vec::with_capacity(7);
         match self {
             Self::None => {}
             Self::LoadAndContinue => {
@@ -114,6 +117,7 @@ impl SaveAvailability {
         slots.push(MainMenuOption::Options);
         if include_pc_slots {
             slots.push(MainMenuOption::Movies);
+            slots.push(MainMenuOption::Credits);
             slots.push(MainMenuOption::Exit);
         }
         slots

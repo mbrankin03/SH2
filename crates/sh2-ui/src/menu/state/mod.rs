@@ -91,6 +91,10 @@ pub struct TitleStateMachine {
     pub exit_confirm_index: usize,
     /// Set to `true` when the user confirms `Yes` on [`TitlePhase::ExitConfirm`]; `sh2-app` exits cleanly.
     pub exit_requested: bool,
+    /// Active FMV step inside [`TitlePhase::Credits`] (`SH2-256`):
+    /// `0` = Leave ending movie (`end.bik`, track `3`), `1` = staff credits (`sh2e/movie/credits.bik`
+    /// when SH2:EE is installed & enabled, else `data/movie/credits.bik`).
+    pub credits_movie_step: u8,
     /// Last audio cue emitted by state change.
     pub pending_audio_cue: MenuSoundCue,
 }
@@ -131,6 +135,7 @@ impl TitleStateMachine {
             extra_riddle_toggle_bit: false,
             exit_confirm_index: 1,
             exit_requested: false,
+            credits_movie_step: 0,
             pending_audio_cue: MenuSoundCue::None,
         }
     }

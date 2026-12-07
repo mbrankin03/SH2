@@ -102,6 +102,7 @@ mod tests {
                 MainMenuOption::NewGame,
                 MainMenuOption::Options,
                 MainMenuOption::Movies,
+                MainMenuOption::Credits,
                 MainMenuOption::Exit,
             ]
         );
@@ -251,5 +252,30 @@ mod tests {
             MenuSoundCue::Confirm
         );
         assert!(sm.exit_requested);
+    }
+
+    #[test]
+    fn test_main_menu_credits_chains_end_and_credits_bik() {
+        let mut sm = TitleStateMachine::new();
+        sm.show_phase_immediately(TitlePhase::MainMenu);
+        let credits_idx = sm
+            .visible_main_menu_options()
+            .iter()
+            .position(|&o| o == MainMenuOption::Credits)
+            .expect("CREDITS slot should be visible");
+        sm.main_menu_index = credits_idx;
+        sm.handle_input(MenuNavAction::Confirm);
+        assert_eq!(sm.phase, TitlePhase::Credits);
+        assert_eq!(sm.credits_movie_step, 0);
+
+        // Skipping `end.bik` advances to step 1 (`credits.bik` / `sh2e/movie/credits.bik`).
+        sm.handle_input(MenuNavAction::Cancel);
+        assert_eq!(sm.phase, TitlePhase::Credits);
+        assert_eq!(sm.credits_movie_step, 1);
+
+        // Skipping `credits.bik` returns to MainMenu.
+        sm.handle_input(MenuNavAction::Cancel);
+        assert_eq!(sm.phase, TitlePhase::MainMenu);
+        assert_eq!(sm.credits_movie_step, 0);
     }
 }

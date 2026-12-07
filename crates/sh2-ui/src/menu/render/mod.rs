@@ -231,59 +231,107 @@ pub fn draw_title_screen(
                 // `TitleSpr[0xb]` (`0x0033b880`) glow cursor height is `29`, and width is `asStack_42[idx + 0x19] + 8`
                 // (`Load=104`, `Continue=164`, `NewGame=168`, `Options=150`, `Movies=124`, `Exit=128`).
                 let btn_scale = vp.hd_sprite_scale();
-                let start_cy = if slots.len() > 4 { 52.0 } else { 74.0 };
-                let step_cy = 22.0;
+                let start_cy = if slots.len() >= 6 {
+                    44.0
+                } else if slots.len() > 4 {
+                    52.0
+                } else {
+                    74.0
+                };
+                let step_cy = if slots.len() >= 6 { 21.0 } else { 22.0 };
+                let fallback_font_sz = (20.0 * vp.scale_y).round().max(14.0) as usize;
 
                 for (idx, opt) in slots.iter().enumerate() {
                     let is_selected = idx == sm.main_menu_index;
                     let cy = start_cy + idx as f32 * step_cy;
                     let (cx, py) = vp.centered_to_px(0.0, cy);
 
-                    let (sprite, glow_virt_w) = match opt {
-                        MainMenuOption::Load => (AuthenticButtonSprite::Load, 104.0_f32),
-                        MainMenuOption::Continue => (AuthenticButtonSprite::Continue, 164.0_f32),
-                        MainMenuOption::NewGame => (AuthenticButtonSprite::NewGame, 168.0_f32),
-                        MainMenuOption::Options => (AuthenticButtonSprite::Options, 150.0_f32),
-                        MainMenuOption::Movies => (AuthenticButtonSprite::Movies, 124.0_f32),
-                        MainMenuOption::Exit => (AuthenticButtonSprite::Exit, 128.0_f32),
+                    let sprite_entry = match opt {
+                        MainMenuOption::Load => Some((AuthenticButtonSprite::Load, 104.0_f32)),
+                        MainMenuOption::Continue => {
+                            Some((AuthenticButtonSprite::Continue, 164.0_f32))
+                        }
+                        MainMenuOption::NewGame => {
+                            Some((AuthenticButtonSprite::NewGame, 168.0_f32))
+                        }
+                        MainMenuOption::Options => {
+                            Some((AuthenticButtonSprite::Options, 150.0_f32))
+                        }
+                        MainMenuOption::Movies => Some((AuthenticButtonSprite::Movies, 124.0_f32)),
+                        MainMenuOption::Credits => None,
+                        MainMenuOption::Exit => Some((AuthenticButtonSprite::Exit, 128.0_f32)),
                     };
 
-                    let rect = sprite.atlas_rect();
-                    let scaled_w = (rect.width as f32 * btn_scale) as i32;
-                    let btn_h = (rect.height as f32 * btn_scale) as i32;
-                    let btn_x = cx - (scaled_w / 2);
+                    if let Some((sprite, glow_virt_w)) = sprite_entry {
+                        let rect = sprite.atlas_rect();
+                        let scaled_w = (rect.width as f32 * btn_scale) as i32;
+                        let btn_h = (rect.height as f32 * btn_scale) as i32;
+                        let btn_x = cx - (scaled_w / 2);
 
-                    if is_selected {
-                        let glow_w = (glow_virt_w * vp.scale_x).round() as i32;
-                        let glow_h = (29.0 * vp.scale_y).round() as i32;
-                        ButtonSpriteSheet::draw_analytic_glow_cursor(
+                        if is_selected {
+                            let glow_w = (glow_virt_w * vp.scale_x).round() as i32;
+                            let glow_h = (29.0 * vp.scale_y).round() as i32;
+                            ButtonSpriteSheet::draw_analytic_glow_cursor(
+                                &mut rast.pixels,
+                                rast.width,
+                                rast.height,
+                                cx,
+                                py + (btn_h / 2),
+                                glow_w,
+                                glow_h,
+                                [1.0, 1.0, 1.0, pulse_alpha],
+                            );
+                        }
+
+                        let tint = if is_selected {
+                            [1.0f32, 1.0, 1.0, pulse_alpha]
+                        } else {
+                            [0.72f32, 0.72, 0.75, 0.75]
+                        };
+
+                        atlas.blit_sprite(
+                            sprite,
                             &mut rast.pixels,
                             rast.width,
                             rast.height,
-                            cx,
-                            py + (btn_h / 2),
-                            glow_w,
-                            glow_h,
-                            [1.0, 1.0, 1.0, pulse_alpha],
+                            btn_x,
+                            py,
+                            btn_scale,
+                            tint,
+                        );
+                    } else {
+                        // `CREDITS` (`SH2-256`): rendered with the authentic SH2 bitmap font
+                        // aligned to the exact same slot rhythm and analytic glow cursor.
+                        let btn_h = fallback_font_sz as i32;
+                        if is_selected {
+                            let glow_w = (136.0 * vp.scale_x).round() as i32;
+                            let glow_h = (29.0 * vp.scale_y).round() as i32;
+                            ButtonSpriteSheet::draw_analytic_glow_cursor(
+                                &mut rast.pixels,
+                                rast.width,
+                                rast.height,
+                                cx,
+                                py + (btn_h / 2),
+                                glow_w,
+                                glow_h,
+                                [1.0, 1.0, 1.0, pulse_alpha],
+                            );
+                        }
+                        let color = if is_selected {
+                            Sh2TextColor::White
+                        } else {
+                            Sh2TextColor::SilverUnselected
+                        };
+                        let text_y = (py + (6.0 * vp.scale_y).round() as i32).max(0) as usize;
+                        font.draw_line_centered(
+                            rast,
+                            opt.label(),
+                            (cx.max(0) as usize, text_y),
+                            fallback_font_sz,
+                            color,
+                            true,
                         );
                     }
-
-                    let tint = if is_selected {
-                        [1.0f32, 1.0, 1.0, pulse_alpha]
-                    } else {
-                        [0.72f32, 0.72, 0.75, 0.75]
-                    };
-
-                    atlas.blit_sprite(
-                        sprite,
-                        &mut rast.pixels,
-                        rast.width,
-                        rast.height,
-                        btn_x,
-                        py,
-                        btn_scale,
-                        tint,
-                    );
                 }
             } else {
                 let start_cy = if slots.len() > 4 { 52.0 } else { 74.0 };

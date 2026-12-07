@@ -95,6 +95,11 @@ impl TitleStateMachine {
                                 self.start_fade_out();
                                 sound = MenuSoundCue::Confirm;
                             }
+                            MainMenuOption::Credits => {
+                                self.phase = TitlePhase::Credits;
+                                self.credits_movie_step = 0;
+                                sound = MenuSoundCue::Confirm;
+                            }
                             MainMenuOption::Exit => {
                                 self.phase = TitlePhase::ExitConfirm;
                                 self.exit_confirm_index = 1; // Default to "No"
@@ -235,9 +240,17 @@ impl TitleStateMachine {
             },
             TitlePhase::Credits => {
                 if matches!(action, MenuNavAction::Confirm | MenuNavAction::Cancel) {
-                    self.phase = TitlePhase::MainMenu;
-                    self.attract_timer = TITLE_ATTRACT_TIMEOUT_SECS;
-                    sound = MenuSoundCue::Cancel;
+                    if self.credits_movie_step == 0 {
+                        // Match retail `sh2pc.exe` (`0x0059f9a8`): skipping `end.bik` advances
+                        // to `credits.bik` (`sh2e/movie/credits.bik` when SH2:EE is enabled).
+                        self.credits_movie_step = 1;
+                        sound = MenuSoundCue::Confirm;
+                    } else {
+                        self.phase = TitlePhase::MainMenu;
+                        self.credits_movie_step = 0;
+                        self.attract_timer = TITLE_ATTRACT_TIMEOUT_SECS;
+                        sound = MenuSoundCue::Cancel;
+                    }
                 }
             }
             TitlePhase::ExitConfirm => match action {
@@ -312,11 +325,17 @@ impl TitleStateMachine {
                     return false;
                 }
                 let slots = self.visible_main_menu_options();
-                let start_cy = if slots.len() > 4 { 52.0 } else { 74.0 };
-                let step_cy = 22.0;
+                let start_cy = if slots.len() >= 6 {
+                    44.0
+                } else if slots.len() > 4 {
+                    52.0
+                } else {
+                    74.0
+                };
+                let step_cy = if slots.len() >= 6 { 21.0 } else { 22.0 };
                 for idx in 0..slots.len() {
                     let row_top = start_cy + idx as f32 * step_cy - 4.0;
-                    if (row_top..=row_top + 22.0).contains(&cy) {
+                    if (row_top..=row_top + step_cy).contains(&cy) {
                         if self.main_menu_index != idx {
                             self.main_menu_index = idx;
                             return true;

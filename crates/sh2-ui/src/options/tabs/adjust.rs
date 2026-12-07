@@ -187,6 +187,33 @@ impl OptionsMenu {
                     v.film_grain_style.prev()
                 };
             }
+            27 => v.hdr_output = !v.hdr_output,
+            28 => {
+                use sh2_core::config::video::{
+                    HDR_PEAK_NITS_MAX, HDR_PEAK_NITS_MIN, HDR_PEAK_NITS_STEP,
+                };
+                v.hdr_peak_nits = if forward {
+                    (v.hdr_peak_nits + HDR_PEAK_NITS_STEP).min(HDR_PEAK_NITS_MAX)
+                } else {
+                    v.hdr_peak_nits
+                        .saturating_sub(HDR_PEAK_NITS_STEP)
+                        .max(HDR_PEAK_NITS_MIN)
+                };
+            }
+            29 => {
+                use sh2_core::config::video::{
+                    HDR_PAPER_WHITE_MAX, HDR_PAPER_WHITE_MIN, HDR_PAPER_WHITE_STEP,
+                };
+                v.hdr_paper_white_nits = if forward {
+                    (v.hdr_paper_white_nits + HDR_PAPER_WHITE_STEP).min(HDR_PAPER_WHITE_MAX)
+                } else {
+                    v.hdr_paper_white_nits
+                        .saturating_sub(HDR_PAPER_WHITE_STEP)
+                        .max(HDR_PAPER_WHITE_MIN)
+                };
+            }
+            30 => v.oled_care_mode = !v.oled_care_mode,
+            31 => v.oled_pillarbar_guard = !v.oled_pillarbar_guard,
             _ => return Some(OptionsSoundCue::None),
         }
         None

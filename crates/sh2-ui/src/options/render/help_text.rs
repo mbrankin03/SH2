@@ -65,6 +65,21 @@ pub(crate) fn option_help_text(tab: OptionsTab, name: &str) -> &'static str {
         (OptionsTab::Video, "Film Grain Style") => {
             "PS2 448p virtual grain (1:1), SH2:EE warm 4K virtual-scaled grain, or fine 128px PC"
         }
+        (OptionsTab::Video, "HDR Output (scRGB)") => {
+            "Native 16-bit linear scRGB HDR on Wayland/Vulkan/DXGI OLED displays (falls back to SDR)"
+        }
+        (OptionsTab::Video, "HDR Peak Brightness") => {
+            "Calibrated specular highlight ceiling (400-1600 nits) while keeping 0.000 nit OLED blacks"
+        }
+        (OptionsTab::Video, "HDR UI Paper-White") => {
+            "Subtitles and menu luminance (100-300 nits) so text stays comfortable in dark rooms"
+        }
+        (OptionsTab::Video, "QD-OLED Care Mode") => {
+            "Auto-dims idle static HUD overlays (100% -> 25%) and applies subtle +-2 px pixel orbiting"
+        }
+        (OptionsTab::Video, "OLED 4:3 Pillarbar Guard") => {
+            "Ultra-subtle dark neutral 4:3 pillarbar fill to reduce differential OLED panel wear"
+        }
 
         (OptionsTab::Audio, "Master Volume") => "Overall master sound and music volume level",
         (OptionsTab::Audio, "BGM Volume") => "Background music volume level",

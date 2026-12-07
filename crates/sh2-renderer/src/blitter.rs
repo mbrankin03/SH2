@@ -12,6 +12,9 @@ pub struct SurfaceBlitter {
     pub bind_group_layout: wgpu::BindGroupLayout,
     pub sampler: wgpu::Sampler,
     pub default_uniform_buffer: wgpu::Buffer,
+    /// Dedicated UI/HUD tint uniform buffer carrying HDR UI paper-white luminance scaling
+    /// (`paper_white_nits / 80.0`) and QD-OLED Care idle auto-dim opacity (`SH2-97`).
+    pub ui_uniform_buffer: wgpu::Buffer,
 }
 
 impl SurfaceBlitter {
@@ -89,11 +92,15 @@ impl SurfaceBlitter {
             cache: None,
         });
 
-        let ldr_entry_point = if target_format.is_srgb() {
-            "fs_main_srgb_input"
-        } else {
-            "fs_main"
-        };
+        // Decode display-space sRGB (`Rgba8Unorm`) -> linear when targeting either an sRGB
+        // swapchain (so hardware linear->sRGB is 1:1) OR a linear scRGB `Rgba16Float` HDR
+        // swapchain (`SH2-97`, where `color_tint.rgb` carries `paper_white_nits / 80.0`).
+        let ldr_entry_point =
+            if target_format.is_srgb() || target_format == wgpu::TextureFormat::Rgba16Float {
+                "fs_main_srgb_input"
+            } else {
+                "fs_main"
+            };
         let ldr_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("Surface LDR Blit Render Pipeline"),
             layout: Some(&pipeline_layout),
@@ -139,6 +146,11 @@ impl SurfaceBlitter {
             contents: bytemuck::cast_slice(&default_uniforms),
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
+        let ui_uniform_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("Surface Blit UI Paper-White & OLED Care Uniform Buffer (SH2-97)"),
+            contents: bytemuck::cast_slice(&default_uniforms),
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        });
 
         Self {
             pipeline,
@@ -146,7 +158,27 @@ impl SurfaceBlitter {
             bind_group_layout,
             sampler,
             default_uniform_buffer,
+            ui_uniform_buffer,
         }
+    }
+
+    /// Creates a cached bind group using [`Self::ui_uniform_buffer`] for 2D UI/HUD overlays
+    /// so HDR paper-white luminance scaling and QD-OLED Care auto-dim apply uniformly (`SH2-97`).
+    pub fn create_ui_bind_group(
+        &self,
+        device: &wgpu::Device,
+        src_view: &wgpu::TextureView,
+    ) -> wgpu::BindGroup {
+        self.create_bind_group_with_uniform_buffer(device, src_view, &self.ui_uniform_buffer)
+    }
+
+    /// Updates the UI/HUD overlay tint (`rgb_scale = paper_white_nits / 80.0` in HDR or `1.0` in
+    /// SDR; `alpha = OledCareState::hud_opacity()`).
+    pub fn update_ui_tint(&self, queue: &wgpu::Queue, rgb_scale: f32, alpha: f32) {
+        let s = rgb_scale.max(0.0);
+        let a = alpha.clamp(0.0, 1.0);
+        let uniforms = [s, s, s, a, 0.0, 0.0, 1.0, 1.0];
+        queue.write_buffer(&self.ui_uniform_buffer, 0, bytemuck::cast_slice(&uniforms));
     }
 
     /// Creates a cached bind group for the given source texture view.

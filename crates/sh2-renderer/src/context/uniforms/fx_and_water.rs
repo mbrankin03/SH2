@@ -53,6 +53,25 @@ impl RenderContext {
         post::SmaaQuality::from_u8(self.smaa_quality.load(std::sync::atomic::Ordering::Relaxed))
     }
 
+    /// Enables or disables the 16-bit linear scRGB HDR output pass (`native-upgrade`, `SH2-97`).
+    pub fn set_hdr_output_enabled(&self, enabled: bool) {
+        self.hdr_output_enabled
+            .store(enabled, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Returns whether 16-bit linear scRGB HDR output (`SH2-97`) is enabled.
+    #[must_use]
+    pub fn is_hdr_output_enabled(&self) -> bool {
+        self.hdr_output_enabled
+            .load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Uploads calibrated HDR peak and UI paper-white luminance parameters to the GPU (`SH2-97`).
+    pub fn update_hdr_output(&self, uniforms: &post::HdrOutputUniforms) {
+        self.hdr_output_pipeline
+            .update_uniforms(&self.queue, uniforms);
+    }
+
     /// Returns `true` iff `prev_frame_texture` currently holds a valid captured frame (`SH2-225`).
     #[must_use]
     pub fn is_prev_frame_valid(&self) -> bool {

@@ -116,6 +116,8 @@ pub struct RenderContext {
     pub gtao_pipeline: post::ContactGtaoPipeline,
     pub smaa_pipeline: post::SmaaPipeline,
     pub smaa_resources: post::smaa::SmaaResources,
+    pub hdr_output_pipeline: post::HdrOutputPipeline,
+    pub hdr_output_resources: post::HdrOutputResources,
     pub post_pipeline: post::PostProcessPipeline,
 
     pub camera_buffer: wgpu::Buffer,
@@ -251,6 +253,8 @@ pub struct RenderContext {
     pub contact_gtao_enabled: std::sync::atomic::AtomicBool,
     /// Active Pre-Grain SMAA 1x quality tier (`native-upgrade`, `SH2-86`; `0 = Off`, `1 = Low`, `2 = High`).
     pub smaa_quality: std::sync::atomic::AtomicU8,
+    /// True when 16-bit scRGB HDR output (`native-upgrade`, `SH2-97`) is active.
+    pub hdr_output_enabled: std::sync::atomic::AtomicBool,
     pub soft_shadow_blur_enabled: std::sync::atomic::AtomicBool,
     pub shadow_composite_mode: std::sync::atomic::AtomicU8,
     pub shadow_draw_order: std::sync::atomic::AtomicU8,

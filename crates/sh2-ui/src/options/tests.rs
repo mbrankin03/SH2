@@ -13,7 +13,43 @@ fn test_options_tab_switching_and_editing() {
     menu.navigate_vertical(1); // Advanced Options
     assert!(menu.enter_submenu());
     assert_eq!(menu.active_tab, OptionsTab::Video);
-    assert_eq!(menu.item_count(), 27);
+    assert_eq!(menu.item_count(), 32);
+
+    // Verify HDR & QD-OLED Care toggles (indices 27..=31, `SH2-97`)
+    menu.selected_index = 27;
+    assert!(!menu.draft_config.video.hdr_output);
+    menu.adjust_value(1);
+    assert!(menu.draft_config.video.hdr_output);
+    menu.adjust_value(-1);
+    assert!(!menu.draft_config.video.hdr_output);
+
+    menu.selected_index = 28;
+    assert_eq!(menu.draft_config.video.hdr_peak_nits, 1000);
+    menu.adjust_value(1);
+    assert_eq!(menu.draft_config.video.hdr_peak_nits, 1100);
+    menu.adjust_value(-1);
+    assert_eq!(menu.draft_config.video.hdr_peak_nits, 1000);
+
+    menu.selected_index = 29;
+    assert_eq!(menu.draft_config.video.hdr_paper_white_nits, 200);
+    menu.adjust_value(1);
+    assert_eq!(menu.draft_config.video.hdr_paper_white_nits, 225);
+    menu.adjust_value(-1);
+    assert_eq!(menu.draft_config.video.hdr_paper_white_nits, 200);
+
+    menu.selected_index = 30;
+    assert!(!menu.draft_config.video.oled_care_mode);
+    menu.adjust_value(1);
+    assert!(menu.draft_config.video.oled_care_mode);
+    menu.adjust_value(-1);
+    assert!(!menu.draft_config.video.oled_care_mode);
+
+    menu.selected_index = 31;
+    assert!(!menu.draft_config.video.oled_pillarbar_guard);
+    menu.adjust_value(1);
+    assert!(menu.draft_config.video.oled_pillarbar_guard);
+    menu.adjust_value(-1);
+    assert!(!menu.draft_config.video.oled_pillarbar_guard);
 
     // Verify Pre-Grain SMAA & Film Grain Style toggles (indices 25 & 26, `SH2-86`)
     menu.selected_index = 25;

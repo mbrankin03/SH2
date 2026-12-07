@@ -274,6 +274,15 @@ pub(crate) fn update_post_process_uniforms(
         sh2_core::config::AntiAliasingMode::SmaaUltra => sh2_renderer::post::SmaaQuality::Ultra,
     };
     state.render_ctx.set_smaa_quality(smaa_quality);
+    // Live HDR calibration update (`SH2-97`) whenever an `Rgba16Float` scRGB swapchain is active.
+    if state.render_ctx.is_hdr_output_enabled() {
+        state
+            .render_ctx
+            .update_hdr_output(&sh2_renderer::post::HdrOutputUniforms::new(
+                video.hdr_peak_nits as f32,
+                video.hdr_paper_white_nits as f32,
+            ));
+    }
 
     state
         .render_ctx

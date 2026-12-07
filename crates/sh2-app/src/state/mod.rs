@@ -79,6 +79,8 @@ pub(crate) struct AppState {
     pub menu_rasterizer: TextRasterizer,
     /// Last rasterized & uploaded 64-bit state fingerprint for `menu_rasterizer` (`SH2-177`).
     pub menu_overlay_fingerprint: Option<u64>,
+    /// QD-OLED Care Mode runtime controller (HUD auto-dim, `±2 px` pixel orbiting, pillarbar guard; `SH2-97`).
+    pub oled_care: sh2_core::OledCareState,
     pub button_sprites: Option<ButtonSpriteSheet>,
     pub audio_bank: Option<MenuAudioBank>,
     pub audio_engine: Option<AudioEngine>,

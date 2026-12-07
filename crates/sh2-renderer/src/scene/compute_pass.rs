@@ -330,6 +330,24 @@ impl RenderContext {
             cpass.dispatch_workgroups(workgroups_x, workgroups_y, 1);
         }
 
+        // True 16-bit linear scRGB HDR output pass (`native-upgrade`, `SH2-97`): runs only when
+        // an HDR `Rgba16Float` swapchain is active, preserving `0.000 nit` OLED blacks and
+        // calibrated high-nit specular highlights.
+        if self.is_hdr_output_enabled() {
+            let mut cpass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some("HDR scRGB Output Compute Pass (SH2-97)"),
+                timestamp_writes: None,
+            });
+            cpass.set_pipeline(&self.hdr_output_pipeline.pipeline);
+            let hdr_bg = if self.config.enable_fog {
+                &self.hdr_output_resources.fog_bind_group
+            } else {
+                &self.hdr_output_resources.direct_bind_group
+            };
+            cpass.set_bind_group(0, hdr_bg, &[]);
+            cpass.dispatch_workgroups(workgroups_x, workgroups_y, 1);
+        }
+
         // Copy finished LDR output into `prev_frame_texture` only when temporal feedback is
         // active (`sh2gfw_Filter_Blur` `0x00177440` with `motion_blur_strength > 0.001`), or
         // once on the transition into `POST_FLAG_FILTER_RETAIN` (`sh2gfw_Filter_Retain`

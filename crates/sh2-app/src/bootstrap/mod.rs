@@ -1,7 +1,7 @@
 //! Application initialization and asset bootstrap for `AppState` (`bootstrap_app_state`).
 
 mod audio_and_viewers;
-mod gpu_init;
+pub(crate) mod gpu_init;
 mod ui_and_fx;
 
 use std::time::Instant;
@@ -470,6 +470,7 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
         sim_time: 0.0,
         cockroach_swarm: sh2_core::CockroachSwarmState::default(),
         dog_room_levers: sh2_core::DogRoomLeversState::default(),
+        oled_care: sh2_core::OledCareState::new(),
         sh2ee_ty3_glb: None,
         sh2ee_mon_glb: None,
     };

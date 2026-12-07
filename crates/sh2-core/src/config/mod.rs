@@ -70,6 +70,9 @@ impl AppConfig {
                 self.video.contact_gtao = false;
                 self.video.anti_aliasing = AntiAliasingMode::Off;
                 self.video.film_grain_style = FilmGrainStyle::Ps2Classic448p;
+                self.video.hdr_output = false;
+                self.video.oled_care_mode = false;
+                self.video.oled_pillarbar_guard = false;
                 self.video.fmv_source = FmvCutsceneSource::VanillaPc;
                 self.video.grain_intensity = 100;
                 self.audio.spatial_audio_mode = SpatialAudioMode::ClassicPs2Stereo;

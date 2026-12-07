@@ -13,6 +13,24 @@ pub use effects::{
     OutdoorStreamingMode, ShadowQualityMode, WaterQualityMode,
 };
 
+/// Minimum configurable HDR peak brightness in nits (`SH2-97`).
+pub const HDR_PEAK_NITS_MIN: u32 = 400;
+/// Maximum configurable HDR peak brightness in nits (`SH2-97`).
+pub const HDR_PEAK_NITS_MAX: u32 = 1600;
+/// Default HDR peak brightness in nits (QD-OLED 1000-nit Peak mode, `SH2-97`).
+pub const HDR_PEAK_NITS_DEFAULT: u32 = 1000;
+/// Step increment for HDR peak brightness slider in nits (`SH2-97`).
+pub const HDR_PEAK_NITS_STEP: u32 = 100;
+
+/// Minimum configurable HDR UI / subtitles paper-white luminance in nits (`SH2-97`).
+pub const HDR_PAPER_WHITE_MIN: u32 = 100;
+/// Maximum configurable HDR UI / subtitles paper-white luminance in nits (`SH2-97`).
+pub const HDR_PAPER_WHITE_MAX: u32 = 300;
+/// Default HDR UI / subtitles paper-white luminance in nits (`SH2-97`).
+pub const HDR_PAPER_WHITE_DEFAULT: u32 = 200;
+/// Step increment for HDR UI paper-white slider in nits (`SH2-97`).
+pub const HDR_PAPER_WHITE_STEP: u32 = 25;
+
 /// Video and graphics options.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct VideoOptions {
@@ -88,6 +106,24 @@ pub struct VideoOptions {
     /// `Ps2Classic448p` in `Ps2Authentic`, `Sh2EeNative128px` in `Sh2ee`, `Sh2EeVirtualScaled` in `NativeEnhanced`.
     #[serde(default)]
     pub film_grain_style: FilmGrainStyle,
+    /// Native 16-bit linear scRGB HDR swapchain output on supported Wayland/Vulkan/DXGI/Android
+    /// displays (`native-upgrade`, `SH2-97`). Automatically falls back to SDR sRGB when unsupported.
+    #[serde(default)]
+    pub hdr_output: bool,
+    /// Calibrated HDR peak specular luminance in nits (`400..=1600`, `SH2-97`).
+    #[serde(default = "default_hdr_peak_nits")]
+    pub hdr_peak_nits: u32,
+    /// Calibrated HDR UI & subtitles paper-white luminance in nits (`100..=300`, `SH2-97`).
+    #[serde(default = "default_hdr_paper_white_nits")]
+    pub hdr_paper_white_nits: u32,
+    /// QD-OLED Care Mode: automatic static HUD auto-dimming (`100% -> 25%`) and subtle `±2 px`
+    /// sinusoidal pixel orbiting (`native-upgrade`, `SH2-97`).
+    #[serde(default)]
+    pub oled_care_mode: bool,
+    /// Optional ultra-subtle dark pillarbar fill on `4:3` cutaways/viewports to mitigate
+    /// differential QD-OLED aging (`native-upgrade`, `SH2-97`; active only with `oled_care_mode`).
+    #[serde(default)]
+    pub oled_pillarbar_guard: bool,
     /// FMV cutscene video source preference (`SH2-90`).
     #[serde(default)]
     pub fmv_source: FmvCutsceneSource,
@@ -95,6 +131,14 @@ pub struct VideoOptions {
 
 const fn default_true() -> bool {
     true
+}
+
+const fn default_hdr_peak_nits() -> u32 {
+    HDR_PEAK_NITS_DEFAULT
+}
+
+const fn default_hdr_paper_white_nits() -> u32 {
+    HDR_PAPER_WHITE_DEFAULT
 }
 
 impl Default for VideoOptions {
@@ -126,6 +170,11 @@ impl Default for VideoOptions {
             contact_gtao: false,
             anti_aliasing: AntiAliasingMode::default(),
             film_grain_style: FilmGrainStyle::default(),
+            hdr_output: false,
+            hdr_peak_nits: HDR_PEAK_NITS_DEFAULT,
+            hdr_paper_white_nits: HDR_PAPER_WHITE_DEFAULT,
+            oled_care_mode: false,
+            oled_pillarbar_guard: false,
             enable_enhanced_title_screen: true,
             fmv_source: FmvCutsceneSource::default(),
         }

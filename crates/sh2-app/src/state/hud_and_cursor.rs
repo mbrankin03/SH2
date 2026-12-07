@@ -310,12 +310,69 @@ impl AppState {
                 },
             );
         }
+        let (ox, oy) = self.oled_care.hud_orbit_offset_px();
+        let sw = self.surface_config.width.max(1) as f32;
+        let sh = self.surface_config.height.max(1) as f32;
+        let orbited_vp = (
+            (viewport.0 + ox).clamp(0.0, (sw - viewport.2).max(0.0)),
+            (viewport.1 + oy).clamp(0.0, (sh - viewport.3).max(0.0)),
+            viewport.2,
+            viewport.3,
+        );
         self.blitter.render_with_bind_group_in_viewport(
             encoder,
             &self.inventory_bind_group,
             surface_view,
             wgpu::LoadOp::Load,
-            viewport,
+            orbited_vp,
+        );
+    }
+
+    /// Synchronizes the swapchain format (`Rgba16Float` scRGB HDR vs sRGB SDR) and presentation
+    /// blitter when the user toggles `VideoOptions::hdr_output` at runtime (`SH2-97`).
+    pub fn sync_hdr_swapchain(&mut self) {
+        let want_hdr = self.menu_ctrl.committed_config().video.hdr_output;
+        let caps = self.surface.get_capabilities(&self.render_ctx.adapter);
+        let (target_format, hdr_active) =
+            crate::bootstrap::gpu_init::select_surface_format(&caps.formats, want_hdr);
+        if self.surface_config.format == target_format
+            && self.render_ctx.is_hdr_output_enabled() == hdr_active
+        {
+            return;
+        }
+        self.surface_config.format = target_format;
+        self.surface
+            .configure(&self.render_ctx.device, &self.surface_config);
+        self.render_ctx.set_hdr_output_enabled(hdr_active);
+        self.blitter = sh2_renderer::SurfaceBlitter::new(&self.render_ctx.device, target_format);
+        let src_view = if hdr_active {
+            &self.render_ctx.hdr_output_resources.output_view
+        } else {
+            &self.render_ctx.ldr_output_view
+        };
+        self.blit_bind_group = self
+            .blitter
+            .create_bind_group(&self.render_ctx.device, src_view);
+        let menu_view = self
+            .menu_text_texture
+            .create_view(&wgpu::TextureViewDescriptor::default());
+        self.menu_text_bind_group = self.blitter.create_bind_group_with_uniform_buffer(
+            &self.render_ctx.device,
+            &menu_view,
+            &self.menu_uniform_buffer,
+        );
+        let inv_view = self
+            .inventory_texture
+            .create_view(&wgpu::TextureViewDescriptor::default());
+        self.inventory_bind_group = self.blitter.create_bind_group_with_uniform_buffer(
+            &self.render_ctx.device,
+            &inv_view,
+            &self.menu_uniform_buffer,
+        );
+        tracing::info!(
+            "[HDR] Reconfigured swapchain to {:?} (HDR active = {}).",
+            target_format,
+            hdr_active
         );
     }
 

@@ -79,12 +79,21 @@ pub(super) fn init_window_and_gpu(
     let queue = Arc::new(queue);
 
     let surface_caps = surface.get_capabilities(&adapter);
-    let surface_format = surface_caps
-        .formats
-        .iter()
-        .copied()
-        .find(|f| f.is_srgb())
-        .unwrap_or(surface_caps.formats[0]);
+    let (surface_format, hdr_active) =
+        select_surface_format(&surface_caps.formats, startup_config.video.hdr_output);
+    if startup_config.video.hdr_output && !hdr_active {
+        tracing::warn!(
+            "[HDR] Requested Rgba16Float scRGB HDR swapchain, but surface only supports {:?}; falling back to SDR {:?}",
+            surface_caps.formats,
+            surface_format
+        );
+    } else if hdr_active {
+        tracing::info!(
+            "[HDR] Negotiated native Rgba16Float scRGB linear HDR swapchain (Peak {} nits, UI Paper-White {} nits).",
+            startup_config.video.hdr_peak_nits,
+            startup_config.video.hdr_paper_white_nits
+        );
+    }
 
     let surface_usage = if surface_caps.usages.contains(wgpu::TextureUsages::COPY_SRC) {
         wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC
@@ -118,8 +127,18 @@ pub(super) fn init_window_and_gpu(
         Arc::clone(&queue),
         render_config,
     );
+    render_ctx.set_hdr_output_enabled(hdr_active);
+    render_ctx.update_hdr_output(&sh2_renderer::post::HdrOutputUniforms::new(
+        startup_config.video.hdr_peak_nits as f32,
+        startup_config.video.hdr_paper_white_nits as f32,
+    ));
     let blitter = SurfaceBlitter::new(&device, surface_format);
-    let blit_bind_group = blitter.create_bind_group(&device, &render_ctx.ldr_output_view);
+    let blit_src_view = if hdr_active {
+        &render_ctx.hdr_output_resources.output_view
+    } else {
+        &render_ctx.ldr_output_view
+    };
+    let blit_bind_group = blitter.create_bind_group(&device, blit_src_view);
 
     GpuSurfaceBundle {
         window,
@@ -130,5 +149,56 @@ pub(super) fn init_window_and_gpu(
         render_ctx,
         blitter,
         blit_bind_group,
+    }
+}
+
+/// Selects the optimal swapchain [`wgpu::TextureFormat`] (`SH2-97`).
+///
+/// When `request_hdr` is `true` and the surface advertises [`wgpu::TextureFormat::Rgba16Float`],
+/// returns `(Rgba16Float, true)` (which negotiates `VK_COLOR_SPACE_EXTENDED_SRGB_LINEAR_EXT` on
+/// Vulkan/Wayland/Android and scRGB linear on DXGI in `wgpu 23.0`). Otherwise selects the first
+/// sRGB surface format (or `formats[0]`) and returns `false`.
+pub(crate) fn select_surface_format(
+    formats: &[wgpu::TextureFormat],
+    request_hdr: bool,
+) -> (wgpu::TextureFormat, bool) {
+    if request_hdr && formats.contains(&wgpu::TextureFormat::Rgba16Float) {
+        return (wgpu::TextureFormat::Rgba16Float, true);
+    }
+    let sdr = formats
+        .iter()
+        .copied()
+        .find(|f| f.is_srgb())
+        .unwrap_or(formats[0]);
+    (sdr, false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn select_surface_format_negotiates_rgba16float_when_requested_and_supported() {
+        let caps = [
+            wgpu::TextureFormat::Bgra8UnormSrgb,
+            wgpu::TextureFormat::Rgba16Float,
+        ];
+        assert_eq!(
+            select_surface_format(&caps, true),
+            (wgpu::TextureFormat::Rgba16Float, true)
+        );
+        assert_eq!(
+            select_surface_format(&caps, false),
+            (wgpu::TextureFormat::Bgra8UnormSrgb, false)
+        );
+
+        let sdr_only = [
+            wgpu::TextureFormat::Bgra8Unorm,
+            wgpu::TextureFormat::Bgra8UnormSrgb,
+        ];
+        assert_eq!(
+            select_surface_format(&sdr_only, true),
+            (wgpu::TextureFormat::Bgra8UnormSrgb, false)
+        );
     }
 }

@@ -15,7 +15,8 @@ use super::{Glyph, CELL_H, CELL_W};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-/// Number of eagerly extracted single-byte Latin/Windows-1252 glyphs (`0x00..=0xDF`).
+/// Number of eagerly extracted single-byte Latin/Windows-1252 glyphs (`0x00..=0xDF`, `0xE0 = 224`;
+/// `SLUS_202.28` `Font/font.c` `fontLoad` `0x001b3bb0:262` and `sh2pc.exe` `0x803920`).
 pub(super) const LATIN_GLYPH_COUNT: usize = 224;
 
 /// Full-width advance in 2x atlas pixels for `glyph_id >= 0xE0` and `'\u{3000}'`

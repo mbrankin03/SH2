@@ -55,10 +55,18 @@ fn event_exec_chizu_fail_displays_common_msg_2_and_dismisses_cleanly() {
         "It's too dark to read the map.",
     );
     let fr_text = msgs.active_page_text().expect("visible FR message text");
-    assert!(
-        !fr_text.contains("too dark to read the map"),
-        "expected French common_msg_f.mes[2] after invalidate_language_caches(), got: {fr_text:?}"
-    );
+    if sh2_assets::AssetPathResolver::resolve()
+        .data_dir
+        .join("etc/message/common_msg_f.mes")
+        .is_file()
+    {
+        assert!(
+            !fr_text.contains("too dark to read the map"),
+            "expected French common_msg_f.mes[2] after invalidate_language_caches(), got: {fr_text:?}"
+        );
+    } else {
+        assert_eq!(fr_text, "It's too dark to read the map.");
+    }
 }
 
 #[test]

@@ -205,6 +205,7 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
     #[allow(unused_mut)]
     let mut fmv_playback = rooms::fmv_player::FmvPlaybackState {
         video_source: resolved_fmv_source,
+        subtitles_enabled: menu_ctrl.options_menu.original_config.game.subtitles,
         enable_restored_cut_audio: menu_ctrl
             .options_menu
             .original_config

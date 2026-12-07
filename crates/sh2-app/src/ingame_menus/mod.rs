@@ -62,6 +62,10 @@ pub(crate) struct InGameMenuState {
     pub(crate) memo_mes_lang: Option<sh2_core::config::GameLanguage>,
     /// Cached parsed `memo_msg_<lang>.mes` / `memo_x_msg_<lang>.mes` message table.
     pub(crate) memo_messages: Option<MessageTable>,
+    /// Language for which `item_x_msg_<lang>.mes` was last attempted to load (`SH2-263`).
+    pub(crate) item_mes_lang: Option<sh2_core::config::GameLanguage>,
+    /// Cached parsed `item_x_msg_<lang>.mes` / `item_msg_<lang>.mes` message table (`SH2-263`).
+    pub(crate) item_messages: Option<std::sync::Arc<MessageTable>>,
     /// Cached decoded map sheet `(map_id, width, height, rgba)`.
     pub(crate) cached_map_sheet: Option<(u8, usize, usize, Vec<u8>)>,
     /// Cached decoded map marker atlas `(map_id, width, height, rgba)`.
@@ -96,11 +100,14 @@ pub(crate) struct InGameMenuState {
 }
 
 impl InGameMenuState {
-    /// Invalidates cached localized `.mes` tables (`memo` + `m_card`) so UI text reloads live
-    /// when `GameOptions::language` changes in Options (`SH2-262`).
+    /// Invalidates cached localized `.mes` tables (`memo` + `item` + `m_card`) so UI text reloads live
+    /// when `GameOptions::language` changes in Options (`SH2-262`, `SH2-263`).
     pub(crate) fn invalidate_localized_messages(&mut self) {
         self.memo_mes_lang = None;
         self.memo_messages = None;
+        self.item_mes_lang = None;
+        self.item_messages = None;
+        self.inventory.localized_messages = None;
         self.cached_mc_messages = None;
     }
     /// Returns `true` if Inventory, Paper Map, Memo Reader, Save/Load, or Inventory->Options is open.

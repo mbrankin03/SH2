@@ -78,6 +78,12 @@ pub fn inventory_render_fingerprint(
     h.write_usize(viewport.0);
     h.write_usize(viewport.1);
     h.write_bool(screen.is_open);
+    h.write_usize(
+        screen
+            .localized_messages
+            .as_ref()
+            .map_or(0, |m| std::sync::Arc::as_ptr(m) as usize),
+    );
     h.write_usize(screen.owned_items.len());
     h.write_bytes(&screen.owned_items);
     h.write_usize(screen.selected_index);

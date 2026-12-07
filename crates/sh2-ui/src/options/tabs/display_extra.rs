@@ -21,12 +21,11 @@ impl OptionsMenu {
                 "Subtitles",
                 Cow::Borrowed(if g.subtitles { "ON" } else { "OFF" }),
             )),
-            3 => Some(("Language", Cow::Borrowed(g.language.label()))),
-            4 => Some((
+            3 => Some((
                 "Bullet Multiplier",
                 Cow::Borrowed(g.bullet_multiplier.label()),
             )),
-            5 => Some((
+            4 => Some((
                 "Save Anywhere",
                 Cow::Borrowed(if g.save_anywhere {
                     "ENABLED (PC)"
@@ -34,7 +33,7 @@ impl OptionsMenu {
                     "DISABLED (PS2)"
                 }),
             )),
-            6 => Some((
+            5 => Some((
                 "Delayed Fade-In (SH2:EE)",
                 Cow::Borrowed(if !self.sh2ee_installed {
                     "LOCKED (Requires SH2:EE)"
@@ -44,19 +43,19 @@ impl OptionsMenu {
                     "OFF (PS2 1:1)"
                 }),
             )),
-            7 => Some(("Test Rooms", Cow::Borrowed("[Press Enter to Select]"))),
-            8 => Some((
+            6 => Some(("Test Rooms", Cow::Borrowed("[Press Enter to Select]"))),
+            7 => Some((
                 "Auto Load",
                 Cow::Borrowed(if g.auto_load { "ON" } else { "OFF" }),
             )),
-            9 => Some(("Blood Color", Cow::Borrowed(g.blood_color.label()))),
-            10 => Some(("View Control", Cow::Borrowed(g.view_control.label()))),
-            11 => Some(("Retreat Turn", Cow::Borrowed(g.retreat_turn.label()))),
-            12 => Some((
+            8 => Some(("Blood Color", Cow::Borrowed(g.blood_color.label()))),
+            9 => Some(("View Control", Cow::Borrowed(g.view_control.label()))),
+            10 => Some(("Retreat Turn", Cow::Borrowed(g.retreat_turn.label()))),
+            11 => Some((
                 "Walk/Run Control",
                 Cow::Borrowed(g.walk_run_control.label()),
             )),
-            13 => Some((
+            12 => Some((
                 "Low-Health Red Cross",
                 Cow::Borrowed(if g.show_low_health_cross {
                     "ON (PC)"
@@ -64,7 +63,7 @@ impl OptionsMenu {
                     "OFF (PS2)"
                 }),
             )),
-            14 => Some((
+            13 => Some((
                 "Loading Screen",
                 Cow::Borrowed(self.draft_config.effective_loading_screen_style().label()),
             )),

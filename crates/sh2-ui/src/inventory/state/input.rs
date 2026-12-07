@@ -72,10 +72,12 @@ impl InventoryScreen {
                             .selected_item_id()
                             .and_then(item_metadata)
                             .map(|m| {
-                                m.examine_text
-                                    .unwrap_or(m.description)
-                                    .split('\x0c')
-                                    .count()
+                                let fallback = m.examine_text.unwrap_or(m.description);
+                                crate::inventory::localized_strings::item_examine_page_count(
+                                    self.localized_messages.as_deref(),
+                                    m.id,
+                                    fallback,
+                                )
                             })
                             .unwrap_or(1)
                             .max(1);

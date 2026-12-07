@@ -51,7 +51,7 @@ pub struct DialogueMessage {
 }
 
 /// Collection of dialogue messages parsed from a `.mes` file.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct MessageTable {
     /// Sequential list of dialogue messages.
     pub messages: Vec<DialogueMessage>,

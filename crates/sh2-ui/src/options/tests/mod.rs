@@ -264,25 +264,25 @@ fn test_ps2_options_subscreens_and_extra_options() {
 
     // 3. PS2 Extra Options in Game tab (Auto Load, Blood Color, View Control, Retreat Turn, Walk/Run)
     menu.active_tab = OptionsTab::Game;
-    menu.selected_index = 8;
+    menu.selected_index = 7;
     menu.adjust_value(1);
     assert!(menu.draft_config.game.auto_load);
-    menu.selected_index = 9;
+    menu.selected_index = 8;
     menu.adjust_value(1);
     assert_eq!(menu.draft_config.game.blood_color, BloodColor::Green);
-    menu.selected_index = 10;
+    menu.selected_index = 9;
     menu.adjust_value(1);
     assert_eq!(
         menu.draft_config.game.view_control,
         ViewControlMode::Reverse
     );
-    menu.selected_index = 11;
+    menu.selected_index = 10;
     menu.adjust_value(1);
     assert_eq!(
         menu.draft_config.game.retreat_turn,
         RetreatTurnMode::Reverse
     );
-    menu.selected_index = 12;
+    menu.selected_index = 11;
     menu.adjust_value(1);
     assert_eq!(
         menu.draft_config.game.walk_run_control,

@@ -22,7 +22,7 @@ impl OptionsMenu {
                 }
             }
             OptionsTab::Controls => 16,
-            OptionsTab::Game => 15,
+            OptionsTab::Game => 14,
             OptionsTab::Enhanced => {
                 let credits_row = self.enhanced_credits_row_index();
                 if self.enhanced_sh2ee_action_row_index().is_some() {
@@ -43,7 +43,7 @@ impl OptionsMenu {
 
     /// Returns true if the currently selected row is the Test Rooms launcher.
     pub fn is_test_rooms_selected(&self) -> bool {
-        (self.active_tab == OptionsTab::Game && self.selected_index == 7)
+        (self.active_tab == OptionsTab::Game && self.selected_index == 6)
             || (self.active_tab == OptionsTab::Debug && self.selected_index == 4)
     }
 

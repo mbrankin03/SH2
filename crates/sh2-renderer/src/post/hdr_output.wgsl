@@ -108,7 +108,19 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
 
     let scene_rgb = max(textureLoad(hdr_in, pixel_coords, 0).rgb * post.exposure, vec3<f32>(0.0));
     let linear_hdr = scene_to_linear_hdr(scene_rgb);
-    var out_scrgb = compress_scrgb_highlights(linear_hdr * paper_white_scrgb, peak_scrgb, knee_scrgb);
+    // RenoDX-style highlight headroom expansion above diffuse mid-tone (`0.50` linear) so
+    // raising `hdr_peak_nits` (`400..1600`) visibly boosts flashlight hotspots, fluorescent lamps,
+    // foggy sky, and muzzle flashes into real HDR headroom while keeping `0.000 nit` shadows untouched.
+    let raw_luma = dot(linear_hdr, vec3<f32>(0.2126, 0.7152, 0.0722));
+    var expanded_hdr = linear_hdr;
+    if (raw_luma > 0.50) {
+        let peak_ratio = max(peak_scrgb / max(paper_white_scrgb, 1.0), 1.0);
+        let hi_gain = 1.0 + (peak_ratio - 1.0) * 0.35;
+        let hi_excess = raw_luma - 0.50;
+        let expanded_luma = 0.50 + hi_excess * hi_gain;
+        expanded_hdr = linear_hdr * (expanded_luma / raw_luma);
+    }
+    var out_scrgb = compress_scrgb_highlights(expanded_hdr * paper_white_scrgb, peak_scrgb, knee_scrgb);
 
     // Subtle 30 Hz film grain in linear scRGB space, smoothly attenuated near `0.000 nit` black
     // so Toluca Prison / Night Town darkness retains true OLED black without black-floor glow.

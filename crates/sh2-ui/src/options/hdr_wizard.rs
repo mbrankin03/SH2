@@ -140,9 +140,12 @@ fn build_channel_lut(
     for (i, slot) in lut.iter_mut().enumerate() {
         let lit = (i as f32 / 255.0) * exposure;
         let graded = if hdr_output {
-            // Live HDR headroom expansion above 0.40 scaled by calibrated `hdr_peak_nits`
-            if lit > 0.40 {
-                0.40 + (lit - 0.40) * peak_boost
+            // Smooth highlight headroom expansion starting above shadow floor (`0.18`) so
+            // adjusting `HDR Peak Nits` (`400..1600`) visibly lifts sky, lights, and pools
+            // while keeping deep shadows (`<= 0.18`) anchored near true OLED black.
+            if lit > 0.18 {
+                let excess = lit - 0.18;
+                0.18 + excess * (1.0 + (peak_boost - 1.0) * (excess / (excess + 0.22)))
             } else {
                 lit
             }
@@ -317,7 +320,7 @@ pub fn draw_hdr_calibration_wizard(
     let peak = menu.draft_config.video.hdr_peak_nits;
     let peak_frac = (peak.saturating_sub(HDR_PEAK_NITS_MIN) as f32)
         / (HDR_PEAK_NITS_MAX - HDR_PEAK_NITS_MIN) as f32;
-    let peak_boost = 0.85 + peak_frac * 0.85;
+    let peak_boost = 0.70 + peak_frac * 1.45;
     let hdr_output = menu.draft_config.video.hdr_output;
     let pw = menu.draft_config.video.hdr_paper_white_nits;
     let pw_frac = (pw.saturating_sub(HDR_PAPER_WHITE_MIN) as f32)

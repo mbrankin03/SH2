@@ -195,14 +195,16 @@ fn eval_spotlight_scatter(sample_world: vec3<f32>, ray_dir: vec3<f32>) -> vec3<f
         return vec3<f32>(0.0);
     }
 
-    // Distance attenuation normalized by `DrawEnvData::flashlight_range` (`spotlight.fill_and_range.z`,
+    // Distance attenuation normalized by `DrawEnvData::flashlight_range` (`spotlight.fill_and_range.y`,
     // `SLUS_202.28` `0x00251370` default `6000.0` mm, SH2:EE `8500.0` mm).
-    let spot_range = max(1000.0, spotlight.fill_and_range.z);
+    let spot_range = max(1000.0, spotlight.fill_and_range.y);
     let norm_d = dist / spot_range;
-    let atten = 1.0 / (1.0 + norm_d * norm_d);
-    // Forward Mie scattering phase (Henyey-Greenstein g = 0.5)
+    let near_fade = smoothstep(80.0, 450.0, dist);
+    let atten = near_fade / (1.0 + norm_d * norm_d);
+    // Forward Mie scattering phase (Henyey-Greenstein g = 0.5) with subtle mist albedo (`0.14`)
+    // so volumetric shafts illuminate fog without blowing out dark interiors.
     let phase = hg_phase(dot(ray_dir, l_dir), 0.5);
-    return spotlight.color_outer.xyz * (cone * cone * atten * shadow_vis * (0.5 + phase * 3.14159265));
+    return spotlight.color_outer.xyz * (cone * cone * atten * shadow_vis * 0.14 * (0.5 + phase * 3.14159265));
 }
 
 // Fast 1-tap shadow atlas occlusion test for secondary volumetric god rays (`SH2-11`).
@@ -291,9 +293,10 @@ fn eval_clustered_volumetric_scatter(
                 continue;
             }
         }
-        let atten = clamp(l.spot_outer_and_falloff.y * dist + l.spot_outer_and_falloff.z, 0.0, 1.0);
+        let near_fade = smoothstep(80.0, 450.0, dist);
+        let atten = near_fade * clamp(l.spot_outer_and_falloff.y * dist + l.spot_outer_and_falloff.z, 0.0, 1.0);
         let phase = hg_phase(dot(ray_dir, l_dir), 0.5);
-        let gain = l.spot_outer_and_falloff.w * 0.10;
+        let gain = l.spot_outer_and_falloff.w * 0.08;
         accum = accum + l.color_far.xyz * (cone * cone * atten * shadow_vis * gain * (0.5 + phase * 3.14159265));
     }
     return accum;
@@ -419,7 +422,9 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
             let step_tau = d_tau * noise_mod;
 
             // Flashlight & clustered secondary spotlight volumetric god rays weighted by physical `step_tau`.
-            if (volumetric_light_enabled) {
+            // Skip unmodeled indoor ceiling voids (`!outdoor_enabled && depth_val <= 1e-7`) so
+            // dark room boundaries never glow above open PS2 walls.
+            if (volumetric_light_enabled && (outdoor_enabled || depth_val > 1e-7)) {
                 let scatter = eval_clustered_volumetric_scatter(
                     vec2<f32>(pixel_coords) + 0.5,
                     z_sample,

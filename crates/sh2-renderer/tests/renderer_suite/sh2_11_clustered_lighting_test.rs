@@ -66,10 +66,10 @@ fn sh2_11_ap30_room205_vanilla_parity_and_clustered_atlas_god_rays() {
     let loader = TextureLoader::new(&resolver.data_dir, resolver.sh2e_dir.as_deref());
     let (gpu_map, tex_bgs) = upload_map_for_tier(&ctx, &loader, "bg/ap/ap30.map", "ap30", false);
 
-    // Camera positioned inside Wood Side Apartments Room 205 at eye level looking toward the
-    // mannequin dress (`ap30` BG spotlight at `[-20000, -720, 20000]` from `AP_DrawEnvData[3]`).
-    let cam_eye = glam::Vec3::new(-18_100.0, -1_280.0, 18_200.0);
-    let cam_target = glam::Vec3::new(-20_000.0, -780.0, 20_000.0);
+    // Camera positioned inside Wood Side Apartments Room 205 at eye level looking slightly down
+    // toward the mannequin dress & shelves (`ap30` BG spotlight at `[-20000, -720, 20000]`).
+    let cam_eye = glam::Vec3::new(-18_100.0, -1_220.0, 18_250.0);
+    let cam_target = glam::Vec3::new(-20_100.0, -680.0, 20_000.0);
     let view = glam::Mat4::look_at_rh(cam_eye, cam_target, glam::Vec3::NEG_Y);
     let (proj, inv_proj) = ctx.perspective_projection(46.0_f32.to_radians(), 25.0, 25_000.0);
     ctx.update_camera(proj * view, inv_proj, cam_eye);
@@ -81,8 +81,8 @@ fn sh2_11_ap30_room205_vanilla_parity_and_clustered_atlas_god_rays() {
         .expect("ap30 verbatim SLUS_202.28 BG spotlight");
 
     // Primary flashlight aimed into Room 205 toward the mannequin & rear wall
-    let fl_pos = glam::Vec3::new(-18_300.0, -1_220.0, 18_350.0);
-    let fl_dir = (glam::Vec3::new(-19_900.0, -820.0, 20_000.0) - fl_pos).normalize();
+    let fl_pos = glam::Vec3::new(-18_300.0, -1_180.0, 18_350.0);
+    let fl_dir = (glam::Vec3::new(-19_900.0, -740.0, 20_000.0) - fl_pos).normalize();
     let mut spot_u = SpotlightUniforms {
         position: [fl_pos.x, fl_pos.y, fl_pos.z, 1.0],
         direction_inner: [fl_dir.x, fl_dir.y, fl_dir.z, 0.90],
@@ -97,11 +97,11 @@ fn sh2_11_ap30_room205_vanilla_parity_and_clustered_atlas_god_rays() {
 
     // 1. Strict 1:1 Vanilla PS2 baseline (`clustered_lighting = false`, ClassicPs2 fog, no volumetric god rays)
     let fog_vanilla = FogUniforms {
-        fog_color: [0.06, 0.065, 0.075, 1.0],
-        fog_near: 400.0,
+        fog_color: [0.04, 0.045, 0.055, 1.0],
+        fog_near: 1200.0,
         fog_far: 11_000.0,
-        density: 0.85,
-        depth_fog_params: [0.0, 0.0, 0.05, 0.92],
+        density: 0.45,
+        depth_fog_params: [0.0, 0.0, 0.02, 0.85],
         layer_transparencies: [0.0, 0.44, 0.0, 0.0], // ClassicPs2, volumetric_light = false
         step_count: 1,
         ..FogUniforms::default()

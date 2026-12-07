@@ -241,12 +241,16 @@ pub(crate) fn update_post_process_uniforms(
             ([1.0 / 3.0, 2.0 / 3.0], 0.0, [0.0; 4], 0.0)
         };
 
-    let brightness_level = state
-        .menu_ctrl
-        .options_menu
-        .original_config
-        .game
-        .brightness_level;
+    let in_hdr_wizard =
+        state.menu_ctrl.options_menu.sub_screen == sh2_ui::OptionsSubScreen::HdrCalibrationWizard;
+    let active_cfg = if in_hdr_wizard {
+        &state.menu_ctrl.options_menu.draft_config
+    } else {
+        &state.menu_ctrl.options_menu.original_config
+    };
+    let brightness_level = active_cfg.game.brightness_level;
+    let hdr_peak_nits = active_cfg.video.hdr_peak_nits;
+    let hdr_paper_white_nits = active_cfg.video.hdr_paper_white_nits;
     let mut post_flags = sh2_renderer::post::POST_FLAG_PS2_LCG_NOISE;
     if video.aces_tonemapping {
         post_flags |= sh2_renderer::post::POST_FLAG_ACES_TONEMAP;
@@ -279,8 +283,8 @@ pub(crate) fn update_post_process_uniforms(
         state
             .render_ctx
             .update_hdr_output(&sh2_renderer::post::HdrOutputUniforms::new(
-                video.hdr_peak_nits as f32,
-                video.hdr_paper_white_nits as f32,
+                hdr_peak_nits as f32,
+                hdr_paper_white_nits as f32,
             ));
     }
 

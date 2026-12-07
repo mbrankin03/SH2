@@ -180,7 +180,8 @@ pub fn draw_hdr_calibration_wizard(
     };
     let center_x = (x_off + 256.0 * scale_x).round() as usize;
 
-    // Outer chamfered dark frame
+    // Outer chamfered dark frame with a transparent live-scene preview cutout on Steps 1-3 so
+    // the player calibrates directly against the live 3D game scene (or title backdrop) in real time!
     let panel = [
         to_c(-210.0, -172.0),
         to_c(210.0, -172.0),
@@ -194,7 +195,7 @@ pub fn draw_hdr_calibration_wizard(
     draw_polygon(
         rast,
         &panel,
-        Some([0x0d, 0x0e, 0x11, 0xf6]),
+        Some([0x0d, 0x0e, 0x11, 0xee]),
         Some([0x4c, 0x52, 0x64, 0xff]),
     );
 
@@ -209,13 +210,31 @@ pub fn draw_hdr_calibration_wizard(
         true,
     );
 
-    // Visual preview box (x: -180..+180, y: -120..+48 in centered 512×448 space)
+    // Live game scene preview window (x: -180..+180, y: -120..+48 in centered 512×448 space)
     let (bx0, by0) = to_c(-180.0, -120.0);
     let (bx1, by1) = to_c(180.0, 48.0);
     let bx = bx0.max(0) as usize;
     let by = by0.max(0) as usize;
     let bw = (bx1 - bx0).max(1) as usize;
     let bh = (by1 - by0).max(1) as usize;
+
+    // Punch a clean transparent window through the panel on Steps 1-3 so the live 3D game scene
+    // shows through at 100% undimmed brightness/HDR while the user adjusts sliders.
+    if menu.hdr_wizard_step != HdrWizardStep::Summary {
+        for py in by..(by + bh).min(rast.height) {
+            let row_start = (py * rast.width + bx) * 4;
+            let row_end = (py * rast.width + (bx + bw).min(rast.width)) * 4;
+            if row_end <= rast.pixels.len() {
+                rast.pixels[row_start..row_end].fill(0);
+            }
+        }
+    }
+    // Crisp 1px frame border around the live scene viewport
+    let border = [0x68, 0x70, 0x84, 0xff];
+    rast.fill_rect(bx, by, bw, 1, border);
+    rast.fill_rect(bx, by + bh.saturating_sub(1), bw, 1, border);
+    rast.fill_rect(bx, by, 1, bh, border);
+    rast.fill_rect(bx + bw.saturating_sub(1), by, 1, bh, border);
 
     let body_sz = (16.0 * scale_y).round().max(11.0) as usize;
     let val_sz = (20.0 * scale_y).round().max(13.0) as usize;
@@ -226,49 +245,54 @@ pub fn draw_hdr_calibration_wizard(
 
     match menu.hdr_wizard_step {
         HdrWizardStep::BlackFloor => {
-            // Pure 0.000 nit OLED black surround
-            rast.fill_rect(bx, by, bw, bh, [0, 0, 0, 255]);
             let lvl = menu
                 .draft_config
                 .game
                 .brightness_level
                 .min(PS2_MAX_BRIGHTNESS_LEVEL);
             let mult = PS2_BRIGHTNESS_MULTIPLIERS[lvl as usize];
-            // Faint near-black Silent Hill diamond emblem modulated by PS2 brightness multiplier
-            let emblem_v = ((14.0 * mult).round() as u32).clamp(4, 48) as u8;
-            let inner_v = ((8.0 * mult).round() as u32).clamp(2, 32) as u8;
-            let ecx = (bx + bw / 2) as i32;
-            let ecy = (by + (bh * 42) / 100) as i32;
-            let er = ((bh as f32) * 0.28).round() as i32;
-            draw_diamond(rast, ecx, ecy, er, [emblem_v, emblem_v, emblem_v, 255]);
-            draw_diamond(rast, ecx, ecy, (er * 5) / 8, [0, 0, 0, 255]);
-            draw_diamond(
-                rast,
-                ecx,
-                ecy,
-                (er * 3) / 8,
-                [inner_v, inner_v, inner_v, 255],
+            // Compact true-black reference badge (bottom strip of live scene viewport)
+            let strip_h = (bh * 24) / 100;
+            let strip_y = by + bh.saturating_sub(strip_h + 1);
+            rast.fill_rect(
+                bx + 1,
+                strip_y,
+                bw.saturating_sub(2),
+                strip_h,
+                [0, 0, 0, 255],
             );
 
-            // 16-step near-black luminance strip (0%..8% sRGB) along the bottom of the box
-            let strip_y = by + (bh * 78) / 100;
-            let strip_h = (bh * 14) / 100;
-            let seg_w = (bw - 24).max(16) / 16;
+            let emblem_v = ((14.0 * mult).round() as u32).clamp(4, 48) as u8;
+            let er = ((strip_h as f32) * 0.34).round() as i32;
+            draw_diamond(
+                rast,
+                (bx + 14 + er as usize) as i32,
+                (strip_y + strip_h / 2) as i32,
+                er,
+                [emblem_v, emblem_v, emblem_v, 255],
+            );
+
+            // 16-step near-black luminance strip (0%..8% sRGB) beside the reference emblem
+            let ramp_x = bx + 28 + (er as usize) * 2;
+            let ramp_w = bw.saturating_sub(ramp_x.saturating_sub(bx) + 12);
+            let seg_w = ramp_w.max(16) / 16;
+            let ramp_h = (strip_h * 55) / 100;
+            let ramp_y = strip_y + (strip_h.saturating_sub(ramp_h)) / 2;
             for i in 0..16usize {
                 let raw = ((i as f32) * 1.5 * mult).round() as u32;
                 let c = raw.min(48) as u8;
                 rast.fill_rect(
-                    bx + 12 + i * seg_w,
-                    strip_y,
+                    ramp_x + i * seg_w,
+                    ramp_y,
                     seg_w.saturating_sub(2),
-                    strip_h,
+                    ramp_h,
                     [c, c, c, 255],
                 );
             }
 
             font.draw_line_centered(
                 rast,
-                "Adjust until the dark emblem is barely visible on pure black",
+                "Check live scene shadows & adjust until the dark emblem is barely visible",
                 (center_x, (292.0 * scale_y).round() as usize),
                 body_sz,
                 Sh2TextColor::SilverUnselected,
@@ -297,19 +321,27 @@ pub fn draw_hdr_calibration_wizard(
             let peak = menu.draft_config.video.hdr_peak_nits;
             let frac = (peak.saturating_sub(HDR_PEAK_NITS_MIN) as f32)
                 / (HDR_PEAK_NITS_MAX - HDR_PEAK_NITS_MIN) as f32;
-            // Bright surround + inner emblem representing HGIG peak-clipping boundary
+            // Compact HGIG split-luminance badge in top-right corner of the live scene viewport
+            let badge_w = (bw * 24) / 100;
+            let badge_h = (bh * 36) / 100;
+            let badge_x = bx + bw.saturating_sub(badge_w + 10);
+            let badge_y = by + 10;
             let surr = (190.0 + frac * 55.0).round().clamp(180.0, 248.0) as u8;
             let inner = surr.saturating_add(((1.0 - frac) * 18.0 + 4.0) as u8);
-            rast.fill_rect(bx, by, bw, bh, [surr, surr, surr, 255]);
-            let ecx = (bx + bw / 2) as i32;
-            let ecy = (by + bh / 2) as i32;
-            let er = ((bh as f32) * 0.30).round() as i32;
-            draw_diamond(rast, ecx, ecy, er, [inner, inner, inner, 255]);
+            rast.fill_rect(badge_x, badge_y, badge_w, badge_h, [surr, surr, surr, 255]);
+            let er = ((badge_h as f32) * 0.34).round() as i32;
+            draw_diamond(
+                rast,
+                (badge_x + badge_w / 2) as i32,
+                (badge_y + badge_h / 2) as i32,
+                er,
+                [inner, inner, inner, 255],
+            );
 
             let hint = if menu.draft_config.video.hdr_output {
-                "Adjust Peak Nits until the bright inner diamond blends cleanly"
+                "Watch live specular highlights & tune Peak Nits to your OLED ceiling"
             } else {
-                "Enable HDR Output (scRGB) to drive live >80-nit peak clipping"
+                "Enable HDR Output (scRGB) to drive live >80-nit specular highlights"
             };
             font.draw_line_centered(
                 rast,
@@ -339,13 +371,11 @@ pub fn draw_hdr_calibration_wizard(
             );
         }
         HdrWizardStep::UiPaperWhite => {
-            // Dark Toluca corridor preview with live SH2 subtitle + red low-health cross
-            rast.fill_rect(bx, by, bw, bh, [0x09, 0x0a, 0x0c, 255]);
+            // Live SH2 subtitle + red low-health cross directly overlaid on the live game scene
             let pw = menu.draft_config.video.hdr_paper_white_nits;
             let frac = (pw.saturating_sub(HDR_PAPER_WHITE_MIN) as f32)
                 / (HDR_PAPER_WHITE_MAX - HDR_PAPER_WHITE_MIN) as f32;
             let lum = (165.0 + frac * 90.0).round().clamp(160.0, 255.0) as u8;
-            // Red low-health cross preview in top-right of dark box
             let cx = bx + bw.saturating_sub((34.0 * scale_x).round() as usize);
             let cy = by + (16.0 * scale_y).round() as usize;
             let arm = (16.0 * scale_y).round().max(8.0) as usize;
@@ -357,7 +387,7 @@ pub fn draw_hdr_calibration_wizard(
             font.draw_line_centered(
                 rast,
                 "In my restless dreams, I see that town...",
-                (center_x, by + (bh * 62) / 100),
+                (center_x, by + (bh * 78) / 100),
                 (17.5 * scale_y).round().max(11.0) as usize,
                 Sh2TextColor::Custom {
                     top: [lum, lum, lum, 255],
@@ -372,7 +402,7 @@ pub fn draw_hdr_calibration_wizard(
             );
             font.draw_line_centered(
                 rast,
-                "Tune subtitle & menu brightness for comfortable dark-room viewing",
+                "Tune subtitle & HUD brightness directly over the live scene",
                 (center_x, (292.0 * scale_y).round() as usize),
                 body_sz,
                 Sh2TextColor::SilverUnselected,
@@ -398,7 +428,7 @@ pub fn draw_hdr_calibration_wizard(
             );
         }
         HdrWizardStep::Summary => {
-            rast.fill_rect(bx, by, bw, bh, [0x11, 0x13, 0x18, 255]);
+            rast.fill_rect(bx, by, bw, bh, [0x11, 0x13, 0x18, 0xdc]);
             let v = &menu.draft_config.video;
             let rows = [
                 format!(

@@ -185,6 +185,15 @@ pub(crate) fn redraw_frame(state: &mut AppState) {
         } else {
             ("credits", None)
         };
+        // If a gamepad skip advanced `credits_movie_step` while the previous FMV was still open,
+        // stop the stale session so the next movie (`credits.bik`) opens immediately.
+        if state
+            .fmv_session
+            .as_ref()
+            .is_some_and(|s| !s.meta.id.eq_ignore_ascii_case(movie_id))
+        {
+            rooms::fmv_player::stop_active_fmv_session(state);
+        }
         if state.fmv_session.is_none() {
             if let Some(meta) = lookup_retail_fmv_meta(movie_id) {
                 state.fmv_playback.audio_track = track;

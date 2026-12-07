@@ -45,56 +45,43 @@ pub(crate) fn open_fmv_session(
     ];
 
     let mut chosen_path: Option<(PathBuf, bool)> = None;
-    // Honor SH2:EE team credits (`sh2e/movie/credits.bik`, 145.4 s) ahead of any upscaled
-    // vanilla 93 s `credits.bik` whenever SH2:EE is installed and not in Vanilla PC mode (`SH2-256`).
-    if meta.filename.eq_ignore_ascii_case("credits.bik")
-        && source_pref != FmvPlaybackSource::VanillaPc
-    {
-        if let Some((path, sh2_assets::MovieResolutionSource::Sh2eeOverride)) =
-            resolver.resolve_credits_bik(true)
-        {
-            chosen_path = Some((path, true));
-        }
-    }
-    if chosen_path.is_none() {
-        match source_pref {
-            FmvPlaybackSource::Upscaled4kMp4 => {
-                for dir in &upscaled_mp4_roots {
-                    for mp4_name in &mp4_cands {
-                        let cand = dir.join(mp4_name);
-                        if cand.exists() {
-                            chosen_path = Some((cand, true));
-                            break;
-                        }
-                    }
-                    if chosen_path.is_some() {
-                        break;
-                    }
-                }
-            }
-            FmvPlaybackSource::OgHqPs2Masters => {
-                for dir in &og_hq_roots {
-                    let cand = PathBuf::from(dir).join(meta.filename);
+    match source_pref {
+        FmvPlaybackSource::Upscaled4kMp4 => {
+            for dir in &upscaled_mp4_roots {
+                for mp4_name in &mp4_cands {
+                    let cand = dir.join(mp4_name);
                     if cand.exists() {
                         chosen_path = Some((cand, true));
                         break;
                     }
                 }
-            }
-            FmvPlaybackSource::Enhanced1080p60 => {
-                if let Some((path, src)) =
-                    resolver.resolve_movie_file_with_preference(meta.filename, true)
-                {
-                    let is_hd = src == sh2_assets::MovieResolutionSource::Sh2eeOverride;
-                    chosen_path = Some((path, is_hd));
+                if chosen_path.is_some() {
+                    break;
                 }
             }
-            FmvPlaybackSource::VanillaPc => {
-                if let Some((path, _)) =
-                    resolver.resolve_movie_file_with_preference(meta.filename, false)
-                {
-                    chosen_path = Some((path, false));
+        }
+        FmvPlaybackSource::OgHqPs2Masters => {
+            for dir in &og_hq_roots {
+                let cand = PathBuf::from(dir).join(meta.filename);
+                if cand.exists() {
+                    chosen_path = Some((cand, true));
+                    break;
                 }
+            }
+        }
+        FmvPlaybackSource::Enhanced1080p60 => {
+            if let Some((path, src)) =
+                resolver.resolve_movie_file_with_preference(meta.filename, true)
+            {
+                let is_hd = src == sh2_assets::MovieResolutionSource::Sh2eeOverride;
+                chosen_path = Some((path, is_hd));
+            }
+        }
+        FmvPlaybackSource::VanillaPc => {
+            if let Some((path, _)) =
+                resolver.resolve_movie_file_with_preference(meta.filename, false)
+            {
+                chosen_path = Some((path, false));
             }
         }
     }

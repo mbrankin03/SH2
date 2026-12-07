@@ -6,6 +6,7 @@
 //! - `render`: Authentic PS2 `optmenu.c` (`0x45e750`, `0x461600`, `0x45bf10`) screen rasterization and polygon drawing.
 
 pub mod hdr_wizard;
+mod hdr_wizard_input;
 mod navigation;
 mod render;
 pub mod subscreens;
@@ -15,6 +16,9 @@ pub mod unsaved_prompt;
 pub use hdr_wizard::{
     draw_hdr_calibration_wizard, has_custom_wizard_scenes, set_custom_wizard_scenes,
     WizardSceneImage, WizardSceneTriptych, HDR_WIZARD_ROW_COUNT,
+};
+pub use hdr_wizard_input::{
+    handle_hdr_wizard_mouse_click, handle_hdr_wizard_mouse_move, hit_test_hdr_wizard_row,
 };
 pub use render::{draw_options_screen, draw_polygon, options_render_fingerprint};
 pub use subscreens::{

@@ -331,7 +331,18 @@ impl AppState {
     /// Synchronizes the swapchain format (`Rgba16Float` scRGB HDR vs sRGB SDR) and presentation
     /// blitter when the user toggles `VideoOptions::hdr_output` at runtime (`SH2-97`).
     pub fn sync_hdr_swapchain(&mut self) {
-        let want_hdr = self.menu_ctrl.committed_config().video.hdr_output;
+        let in_hdr_wizard = self.menu_ctrl.options_menu.sub_screen
+            == sh2_ui::OptionsSubScreen::HdrCalibrationWizard;
+        let want_hdr = if in_hdr_wizard {
+            self.menu_ctrl.options_menu.draft_config.video.hdr_output
+        } else {
+            self.menu_ctrl.committed_config().video.hdr_output
+        };
+        let is_hdr_now = self.surface_config.format == wgpu::TextureFormat::Rgba16Float
+            && self.render_ctx.is_hdr_output_enabled();
+        if want_hdr == is_hdr_now {
+            return;
+        }
         let caps = self.surface.get_capabilities(&self.render_ctx.adapter);
         let (target_format, hdr_active) =
             crate::bootstrap::gpu_init::select_surface_format(&caps.formats, want_hdr);

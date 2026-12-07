@@ -14,12 +14,9 @@ use std::sync::{Mutex, OnceLock, RwLock};
 use sh2_assets::formats::texture::TextureLoader;
 use sh2_assets::AssetPathResolver;
 use sh2_core::config::video::{
-    HDR_PAPER_WHITE_DEFAULT, HDR_PAPER_WHITE_MAX, HDR_PAPER_WHITE_MIN, HDR_PAPER_WHITE_STEP,
-    HDR_PEAK_NITS_DEFAULT, HDR_PEAK_NITS_MAX, HDR_PEAK_NITS_MIN, HDR_PEAK_NITS_STEP,
+    HDR_PAPER_WHITE_MAX, HDR_PAPER_WHITE_MIN, HDR_PEAK_NITS_MAX, HDR_PEAK_NITS_MIN,
 };
-use sh2_core::config::{
-    PS2_BRIGHTNESS_MULTIPLIERS, PS2_DEFAULT_BRIGHTNESS_LEVEL, PS2_MAX_BRIGHTNESS_LEVEL,
-};
+use sh2_core::config::{PS2_BRIGHTNESS_MULTIPLIERS, PS2_MAX_BRIGHTNESS_LEVEL};
 
 use super::subscreens::viewport_512_448;
 use super::OptionsMenu;
@@ -58,7 +55,7 @@ static CUSTOM_WIZARD_SCENES: RwLock<Option<WizardSceneTriptych>> = RwLock::new(N
 static CACHED_WIZARD_BG: Mutex<Option<CachedWizardBg>> = Mutex::new(None);
 
 struct CachedWizardBg {
-    key: (usize, usize, u8, u32, bool),
+    key: (usize, usize, u8, u32, bool, bool),
     pixels: Vec<u8>,
 }
 
@@ -130,78 +127,30 @@ fn wizard_scenes() -> &'static WizardSceneTriptych {
     })
 }
 
-/// Adjusts the selected wizard slider row (`0..=5`) left or right.
-pub(crate) fn adjust_hdr_wizard_row(menu: &mut OptionsMenu, direction: i32) -> bool {
-    let forward = direction > 0;
-    match menu.hdr_wizard_row {
-        0 => {
-            menu.draft_config.video.hdr_output = !menu.draft_config.video.hdr_output;
-            true
-        }
-        1 => {
-            let cur = menu.draft_config.video.hdr_peak_nits;
-            let next = if forward {
-                (cur + HDR_PEAK_NITS_STEP).min(HDR_PEAK_NITS_MAX)
-            } else {
-                cur.saturating_sub(HDR_PEAK_NITS_STEP)
-                    .max(HDR_PEAK_NITS_MIN)
-            };
-            menu.draft_config.video.hdr_peak_nits = next;
-            next != cur
-        }
-        2 => {
-            let cur = menu.draft_config.game.brightness_level;
-            let next = if forward {
-                (cur + 1).min(PS2_MAX_BRIGHTNESS_LEVEL)
-            } else {
-                cur.saturating_sub(1)
-            };
-            menu.draft_config.game.brightness_level = next;
-            next != cur
-        }
-        3 => {
-            let cur = menu.draft_config.video.hdr_paper_white_nits;
-            let next = if forward {
-                (cur + HDR_PAPER_WHITE_STEP).min(HDR_PAPER_WHITE_MAX)
-            } else {
-                cur.saturating_sub(HDR_PAPER_WHITE_STEP)
-                    .max(HDR_PAPER_WHITE_MIN)
-            };
-            menu.draft_config.video.hdr_paper_white_nits = next;
-            next != cur
-        }
-        4 => {
-            menu.draft_config.video.oled_care_mode = !menu.draft_config.video.oled_care_mode;
-            true
-        }
-        5 => {
-            reset_hdr_wizard_defaults(menu);
-            true
-        }
-        _ => false,
-    }
-}
-
-/// Resets Brightness, HDR, and OLED Care settings to their calibrated defaults.
-pub(crate) fn reset_hdr_wizard_defaults(menu: &mut OptionsMenu) {
-    menu.draft_config.game.brightness_level = PS2_DEFAULT_BRIGHTNESS_LEVEL;
-    menu.draft_config.video.hdr_peak_nits = HDR_PEAK_NITS_DEFAULT;
-    menu.draft_config.video.hdr_paper_white_nits = HDR_PAPER_WHITE_DEFAULT;
-    menu.draft_config.video.oled_care_mode = false;
-    menu.draft_config.video.oled_pillarbar_guard = false;
-}
+pub(crate) use super::hdr_wizard_input::{adjust_hdr_wizard_row, reset_hdr_wizard_defaults};
 
 /// Builds a 256-entry byte LUT for live exposure, HDR headroom boost, and column dimming.
-fn build_channel_lut(exposure: f32, peak_boost: f32, center_dim: f32) -> [u8; 256] {
+fn build_channel_lut(
+    exposure: f32,
+    peak_boost: f32,
+    hdr_output: bool,
+    center_dim: f32,
+) -> [u8; 256] {
     let mut lut = [0u8; 256];
     for (i, slot) in lut.iter_mut().enumerate() {
         let lit = (i as f32 / 255.0) * exposure;
-        let hdr_lift = if lit > 0.65 {
-            0.65 + (lit - 0.65) * peak_boost
+        let graded = if hdr_output {
+            // Live HDR headroom expansion above 0.40 scaled by calibrated `hdr_peak_nits`
+            if lit > 0.40 {
+                0.40 + (lit - 0.40) * peak_boost
+            } else {
+                lit
+            }
         } else {
-            lit
+            // Standard SDR roll-off ceiling (`0.84`) so toggling HDR ON/OFF is visibly distinct
+            lit.min(0.84) + (lit - 0.84).max(0.0) * 0.25
         };
-        *slot = ((hdr_lift * center_dim).clamp(0.0, 1.0) * 255.0).round() as u8;
+        *slot = ((graded * center_dim).clamp(0.0, 1.0) * 255.0).round() as u8;
     }
     lut
 }
@@ -368,7 +317,8 @@ pub fn draw_hdr_calibration_wizard(
     let peak = menu.draft_config.video.hdr_peak_nits;
     let peak_frac = (peak.saturating_sub(HDR_PEAK_NITS_MIN) as f32)
         / (HDR_PEAK_NITS_MAX - HDR_PEAK_NITS_MIN) as f32;
-    let peak_boost = 0.85 + peak_frac * 0.55;
+    let peak_boost = 0.85 + peak_frac * 0.85;
+    let hdr_output = menu.draft_config.video.hdr_output;
     let pw = menu.draft_config.video.hdr_paper_white_nits;
     let pw_frac = (pw.saturating_sub(HDR_PAPER_WHITE_MIN) as f32)
         / (HDR_PAPER_WHITE_MAX - HDR_PAPER_WHITE_MIN) as f32;
@@ -377,7 +327,7 @@ pub fn draw_hdr_calibration_wizard(
     let col2_end = (w * 2) / 3;
     let center_w = col2_end.saturating_sub(col1_end);
     let custom_loaded = has_custom_wizard_scenes();
-    let bg_key = (w, h, lvl, peak, custom_loaded);
+    let bg_key = (w, h, lvl, peak, hdr_output, custom_loaded);
 
     // 1. Reuse cached 3-scene backdrop + scrim washes when only row focus or mouse cursor changed
     let mut cache_hit = false;
@@ -400,8 +350,8 @@ pub fn draw_hdr_calibration_wizard(
         let scenes = custom_ref
             .or(fallback_ref)
             .expect("wizard scenes available");
-        let full_lut = build_channel_lut(exposure, peak_boost, 1.0);
-        let center_lut = build_channel_lut(exposure, peak_boost, 0.85);
+        let full_lut = build_channel_lut(exposure, peak_boost, hdr_output, 1.0);
+        let center_lut = build_channel_lut(exposure, peak_boost, hdr_output, 0.85);
         blit_scene_column(rast, scenes.outdoor_fog.as_ref(), 0, col1_end, &full_lut, 0);
         blit_scene_column(
             rast,

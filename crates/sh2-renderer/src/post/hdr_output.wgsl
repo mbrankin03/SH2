@@ -69,18 +69,30 @@ fn scene_to_linear_hdr(rgb: vec3<f32>) -> vec3<f32> {
     );
 }
 
-// C1-continuous luminance-preserving shoulder compression in scRGB linear space:
+// RenoDX-inspired C1-continuous hue-preserving highlight roll-off in scRGB linear space:
 // - Below `knee`: exact 1:1 linear pass-through (`0.0 -> 0.000 nit` true OLED black).
-// - Above `knee`: smoothly compresses highlights asymptotically toward `peak_scrgb`.
+// - Above `knee`: compresses BT.709 luminance via smooth shoulder and applies a secondary
+//   RenoDX `ExponentialRollOff` per-channel peak guard so saturated highlights never hard-clip
+//   or shift hue when approaching `peak_scrgb`.
 fn compress_scrgb_highlights(scrgb: vec3<f32>, peak_scrgb: f32, knee_scrgb: f32) -> vec3<f32> {
-    let luma = dot(scrgb, vec3<f32>(0.2126, 0.7152, 0.0722));
-    if (luma <= knee_scrgb || luma <= 1e-6) {
-        return max(scrgb, vec3<f32>(0.0));
+    let clamped = max(scrgb, vec3<f32>(0.0));
+    let luma = dot(clamped, vec3<f32>(0.2126, 0.7152, 0.0722));
+    var mapped = clamped;
+    if (luma > knee_scrgb && luma > 1e-6) {
+        let headroom = max(peak_scrgb - knee_scrgb, 0.01);
+        let excess = luma - knee_scrgb;
+        let compressed_luma = knee_scrgb + headroom * (excess / (excess + headroom));
+        mapped = clamped * (compressed_luma / luma);
     }
-    let headroom = max(peak_scrgb - knee_scrgb, 0.01);
-    let excess = luma - knee_scrgb;
-    let compressed_luma = knee_scrgb + headroom * (excess / (excess + headroom));
-    return max(scrgb * (compressed_luma / luma), vec3<f32>(0.0));
+    // RenoDX ExponentialRollOff peak guard on max RGB channel to prevent single-channel clipping.
+    let max_ch = max(mapped.r, max(mapped.g, mapped.b));
+    let guard_knee = peak_scrgb * 0.85;
+    if (max_ch > guard_knee && max_ch > 1e-6) {
+        let ch_headroom = max(peak_scrgb - guard_knee, 0.01);
+        let compressed_max = peak_scrgb - ch_headroom * exp(-(max_ch - guard_knee) / ch_headroom);
+        mapped = mapped * (compressed_max / max_ch);
+    }
+    return max(mapped, vec3<f32>(0.0));
 }
 
 @compute @workgroup_size(16, 16)

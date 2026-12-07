@@ -119,8 +119,9 @@ pub(super) fn compose_credits_button_from_atlas(
         .sum();
     let out_w = pad * 2 + total_core_w + letter_gap * (glyphs.len().saturating_sub(1));
 
-    // 1. Place each letter's smooth native black stroke mask at 1:1 scale & exact baseline.
+    // 1. Place each letter's smooth native black stroke mask + native 3D bevel RGB at 1:1 scale.
     let mut core_mask = vec![0.0_f32; out_w * out_h];
+    let mut core_rgb = vec![[0.0_f32; 3]; out_w * out_h];
     let target_mid_y = out_h as f32 * 0.5;
     let mut cursor_x = pad;
 
@@ -141,10 +142,12 @@ pub(super) fn compose_credits_button_from_atlas(
                     continue;
                 }
                 let sx = (g.x0 as f32 + (dx_rel as f32 / g.v_scale)).clamp(x_min, x_max);
-                let stroke = sample_smooth_dark_stroke(atlas_rgba, atlas_w, atlas_h, sx, sy);
+                let (stroke, rgb) =
+                    sample_smooth_dark_stroke_and_rgb(atlas_rgba, atlas_w, atlas_h, sx, sy);
                 let idx = dy * out_w + dx_i as usize;
                 if stroke > core_mask[idx] {
                     core_mask[idx] = stroke;
+                    core_rgb[idx] = rgb;
                 }
             }
         }
@@ -168,14 +171,12 @@ pub(super) fn compose_credits_button_from_atlas(
         if out_a <= 1e-4 {
             continue;
         }
-        let premul_rgb = 255.0 * g * (1.0 - c);
-        let rgb = (premul_rgb / out_a).clamp(0.0, 255.0).round() as u8;
-        let a = (out_a * 255.0).clamp(0.0, 255.0).round() as u8;
         let idx = i * 4;
-        out[idx] = rgb;
-        out[idx + 1] = rgb;
-        out[idx + 2] = rgb;
-        out[idx + 3] = a;
+        for ch in 0..3 {
+            let premul = core_rgb[i][ch] * c + 255.0 * g * (1.0 - c);
+            out[idx + ch] = (premul / out_a).clamp(0.0, 255.0).round() as u8;
+        }
+        out[idx + 3] = (out_a * 255.0).clamp(0.0, 255.0).round() as u8;
     }
 
     Some((out, out_w, out_h))
@@ -229,7 +230,13 @@ fn gaussian_kernel_1d(sigma: f32, radius: usize) -> Vec<f32> {
     k
 }
 
-fn sample_smooth_dark_stroke(rgba: &[u8], w: usize, h: usize, sx: f32, sy: f32) -> f32 {
+fn sample_smooth_dark_stroke_and_rgb(
+    rgba: &[u8],
+    w: usize,
+    h: usize,
+    sx: f32,
+    sy: f32,
+) -> (f32, [f32; 3]) {
     let x0 = (sx.floor() as isize).clamp(0, w as isize - 1) as usize;
     let y0 = (sy.floor() as isize).clamp(0, h as isize - 1) as usize;
     let x1 = (x0 + 1).min(w - 1);
@@ -237,22 +244,33 @@ fn sample_smooth_dark_stroke(rgba: &[u8], w: usize, h: usize, sx: f32, sy: f32) 
     let fx = (sx - x0 as f32).clamp(0.0, 1.0);
     let fy = (sy - y0 as f32).clamp(0.0, 1.0);
 
-    let px_stroke = |x: usize, y: usize| -> f32 {
+    let px_sample = |x: usize, y: usize| -> (f32, [f32; 3]) {
         let idx = (y * w + x) * 4;
+        let r = rgba[idx] as f32;
+        let g = rgba[idx + 1] as f32;
+        let b = rgba[idx + 2] as f32;
         let a = rgba[idx + 3] as f32 / 255.0;
-        let luma = (rgba[idx] as f32 + rgba[idx + 1] as f32 + rgba[idx + 2] as f32) / 3.0;
+        let luma = (r + g + b) / 3.0;
         let t = ((185.0 - luma) / (185.0 - 95.0)).clamp(0.0, 1.0);
         let smooth = t * t * (3.0 - 2.0 * t);
-        a * smooth
+        (a * smooth, [r, g, b])
     };
 
-    let s00 = px_stroke(x0, y0);
-    let s10 = px_stroke(x1, y0);
-    let s01 = px_stroke(x0, y1);
-    let s11 = px_stroke(x1, y1);
-    let top = s00 + (s10 - s00) * fx;
-    let bot = s01 + (s11 - s01) * fx;
-    top + (bot - top) * fy
+    let (s00, c00) = px_sample(x0, y0);
+    let (s10, c10) = px_sample(x1, y0);
+    let (s01, c01) = px_sample(x0, y1);
+    let (s11, c11) = px_sample(x1, y1);
+    let top_s = s00 + (s10 - s00) * fx;
+    let bot_s = s01 + (s11 - s01) * fx;
+    let stroke = top_s + (bot_s - top_s) * fy;
+
+    let mut rgb = [0.0f32; 3];
+    for ch in 0..3 {
+        let top_c = c00[ch] + (c10[ch] - c00[ch]) * fx;
+        let bot_c = c01[ch] + (c11[ch] - c01[ch]) * fx;
+        rgb[ch] = top_c + (bot_c - top_c) * fy;
+    }
+    (stroke, rgb)
 }
 
 fn vertical_dark_bounds(

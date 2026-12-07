@@ -161,7 +161,6 @@ pub(crate) fn option_help_text(tab: OptionsTab, name: &str) -> &'static str {
             "Puzzle complexity and riddle challenge difficulty"
         }
         (OptionsTab::Game, "Subtitles") => "Display spoken dialogue subtitles on screen",
-        (OptionsTab::Game, "Language") => "Select in-game text and subtitle language",
         (OptionsTab::Game, "Bullet Multiplier") => {
             "Multiplier for ammunition acquired from pickups"
         }

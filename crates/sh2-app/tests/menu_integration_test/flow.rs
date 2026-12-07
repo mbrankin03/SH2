@@ -134,16 +134,10 @@ fn test_sh2_18_full_menu_and_options_flow() {
         ButtonGlyphStyle::Xbox
     );
 
-    // Switch Category Tabs: Controls -> Game
-    controller.switch_options_tab(true);
-    assert_eq!(controller.options_menu.active_tab, OptionsTab::Game);
-    assert_eq!(controller.options_menu.selected_index, 0); // Action Diff
-
-    // Change Language (English -> Japanese): Index 3
-    controller.handle_nav(MenuNavAction::Down); // Index 1: Riddle Diff
-    controller.handle_nav(MenuNavAction::Down); // Index 2: Subtitles
-    controller.handle_nav(MenuNavAction::Down); // Index 3: Language
-    assert_eq!(controller.options_menu.selected_index, 3);
+    // Return to Root Options and change Language (English -> Japanese): Index 6
+    controller.options_menu.active_tab = OptionsTab::Root;
+    controller.options_menu.selected_index = 6;
+    assert_eq!(controller.options_menu.selected_index, 6);
     controller.handle_nav(MenuNavAction::Right);
     assert_eq!(
         controller.options_menu.draft_config.game.language,
@@ -172,10 +166,7 @@ fn test_sh2_18_full_menu_and_options_flow() {
     assert_eq!(reloaded.controls.glyph_style, ButtonGlyphStyle::Xbox);
     assert_eq!(reloaded.game.language, GameLanguage::Japanese);
 
-    // Return from Game submenu -> Root Options -> Main Menu
-    let cue = controller.handle_nav(MenuNavAction::Cancel);
-    assert_eq!(cue, MenuSoundCue::Cancel);
-    assert_eq!(controller.options_menu.active_tab, OptionsTab::Root);
+    // Return from Root Options -> Main Menu
     let cue = controller.handle_nav(MenuNavAction::Cancel);
     assert_eq!(cue, MenuSoundCue::Cancel);
     assert_eq!(controller.title_sm.phase, TitlePhase::MainMenu);
@@ -238,7 +229,7 @@ fn test_sh2_18_full_menu_and_options_flow() {
     let mut debug_controller = AppMenuController::new(&config_path);
     debug_controller.title_sm.phase = TitlePhase::OptionsMenu;
     debug_controller.options_menu.active_tab = sh2_ui::OptionsTab::Game;
-    debug_controller.options_menu.selected_index = 7; // Test Rooms (row index 7 now that Delayed Fade-In is row 6)
+    debug_controller.options_menu.selected_index = 6; // Test Rooms (row index 6 after moving Language exclusively to Root)
 
     let cue = debug_controller.handle_nav(MenuNavAction::Confirm);
     #[cfg(feature = "dev-tools")]

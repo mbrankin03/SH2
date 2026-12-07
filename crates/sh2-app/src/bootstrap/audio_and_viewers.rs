@@ -235,6 +235,7 @@ pub(super) fn init_dev_viewers(
 
     let mut fmv_viewer = FmvViewerState::new();
     fmv_viewer.enable_restored_cut_audio = fmv_playback.enable_restored_cut_audio;
+    fmv_viewer.subtitles_enabled = fmv_playback.subtitles_enabled;
     if let Some(ref movie_query) = cli.initial_fmv_movie {
         if fmv_viewer.select_by_name(movie_query) {
             tracing::info!(

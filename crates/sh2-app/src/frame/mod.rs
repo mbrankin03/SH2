@@ -60,8 +60,15 @@ pub(crate) fn redraw_frame(state: &mut AppState) {
     #[cfg(feature = "dev-tools")]
     {
         state.bug_reporter.tick_toast(dt.as_secs_f32());
+        crate::photo_mode_hud::step_photo_mode_frame(state, dt.as_secs_f32());
         crate::bug_reporter_hud::maybe_refresh_crash_telemetry_cache(state);
     }
+
+    #[cfg(feature = "dev-tools")]
+    let photo_mode_pauses_gameplay = state.photo_mode.active
+        && (!state.photo_mode.in_cutscene || state.photo_mode.director.cutscene_paused);
+    #[cfg(not(feature = "dev-tools"))]
+    let photo_mode_pauses_gameplay = false;
 
     let is_in_game = state.menu_ctrl.in_game_active;
     let is_viewer = is_in_game && state.active_test_room == TestRoomKind::ModelAndTextureViewer;
@@ -70,6 +77,7 @@ pub(crate) fn redraw_frame(state: &mut AppState) {
     let is_loading_test = is_in_game && state.active_test_room == TestRoomKind::LoadingScreenTest;
     let is_paused = bug_reporter_open
         || dev_console_open
+        || photo_mode_pauses_gameplay
         || (is_in_game && (state.menu_ctrl.pause_menu.is_open || state.ingame_menus.is_any_open()));
 
     if !bug_reporter_open && is_in_game && state.ingame_menus.is_any_open() {

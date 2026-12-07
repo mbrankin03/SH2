@@ -15,7 +15,13 @@ pub(super) fn step_cutscene_player(
 ) -> Option<CutsceneCameraSnapshot> {
     let mut cutscene_camera_override = None;
 
-    if is_paused {
+    #[cfg(feature = "dev-tools")]
+    let photo_director_paused =
+        state.photo_mode.active && state.photo_mode.director.cutscene_paused;
+    #[cfg(not(feature = "dev-tools"))]
+    let photo_director_paused = false;
+
+    if is_paused || photo_director_paused {
         if let Some(ref mut eng) = state.audio_engine {
             eng.pause_voice();
         }

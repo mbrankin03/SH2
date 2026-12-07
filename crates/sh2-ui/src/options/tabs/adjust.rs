@@ -350,6 +350,10 @@ impl OptionsMenu {
                 self.draft_config.debug.enable_dev_console =
                     !self.draft_config.debug.enable_dev_console;
             }
+            8 => {
+                self.draft_config.debug.enable_photo_mode =
+                    !self.draft_config.debug.enable_photo_mode;
+            }
             _ => return Some(OptionsSoundCue::None),
         }
         None

@@ -7,6 +7,7 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+sh2-assets = { workspace = true }
 sh2-core = { workspace = true }
 bytemuck = { workspace = true }
 glam = { workspace = true }
@@ -15,9 +16,6 @@ serde_json = { workspace = true }
 thiserror = { workspace = true }
 log = { workspace = true }
 tracing = { workspace = true }
-
-[dev-dependencies]
-sh2-assets = { workspace = true }
 
 [lints]
 workspace = true

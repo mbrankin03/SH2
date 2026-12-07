@@ -185,8 +185,17 @@ pub(super) fn present_to_surface(state: &mut AppState, is_in_game: bool) -> Opti
             );
         }
 
-        // Render room-specific 2D HUD overlay (suppressed while single-screen menus or pause are open)
-        if !state.ingame_menus.is_any_open() && !state.menu_ctrl.pause_menu.is_open {
+        #[cfg(feature = "dev-tools")]
+        let photo_hides_hud = state.photo_mode.active
+            && (state.photo_mode.overrides.hide_hud || state.photo_mode.pending_screenshot);
+        #[cfg(not(feature = "dev-tools"))]
+        let photo_hides_hud = false;
+
+        // Render room-specific 2D HUD overlay (suppressed while menus, pause, or Photo Mode Hide HUD are active)
+        if !state.ingame_menus.is_any_open()
+            && !state.menu_ctrl.pause_menu.is_open
+            && !photo_hides_hud
+        {
             rooms::dispatch_render_hud(state, &mut encoder, &surface_view);
             #[cfg(feature = "dev-tools")]
             crate::playtest_hud::render_playtest_overlay_if_enabled(
@@ -344,6 +353,34 @@ pub(super) fn present_to_surface(state: &mut AppState, is_in_game: bool) -> Opti
     };
 
     #[cfg(feature = "dev-tools")]
+    let pending_photo_screenshot = if state.photo_mode.pending_screenshot {
+        let capture = if state
+            .surface_config
+            .usage
+            .contains(wgpu::TextureUsages::COPY_SRC)
+        {
+            crate::bug_reporter_hud::capture::encode_texture_capture(
+                &state.render_ctx.device,
+                &mut encoder,
+                &surface_texture.texture,
+                surface_texture.texture.width(),
+                surface_texture.texture.height(),
+                surface_texture.texture.format(),
+            )
+        } else {
+            None
+        };
+        state.photo_mode.pending_screenshot = false;
+        state.photo_mode.mark_dirty();
+        capture
+    } else {
+        None
+    };
+
+    #[cfg(feature = "dev-tools")]
+    crate::photo_mode_hud::render_photo_mode_if_active(state, &mut encoder, &surface_view);
+
+    #[cfg(feature = "dev-tools")]
     crate::bug_reporter_hud::render_bug_reporter_if_active(state, &mut encoder, &surface_view);
 
     #[cfg(feature = "dev-tools")]
@@ -355,6 +392,27 @@ pub(super) fn present_to_surface(state: &mut AppState, is_in_game: bool) -> Opti
         .render_ctx
         .queue
         .submit(std::iter::once(encoder.finish()));
+
+    #[cfg(feature = "dev-tools")]
+    if let Some(pending) = pending_photo_screenshot {
+        if let Some(frame) = crate::bug_reporter_hud::capture::finish_texture_capture(
+            &state.render_ctx.device,
+            pending,
+        ) {
+            match crate::photo_mode_hud::save_photo_screenshot(&frame) {
+                Ok(msg) => {
+                    tracing::info!("[PhotoMode] {msg}");
+                    state.photo_mode.set_toast(msg);
+                }
+                Err(err) => {
+                    tracing::warn!("[PhotoMode] Screenshot failed: {err}");
+                    state
+                        .photo_mode
+                        .set_toast(format!("Screenshot failed: {err}"));
+                }
+            }
+        }
+    }
 
     #[cfg(feature = "dev-tools")]
     if let Some(pending) = pending_bug_screenshot {

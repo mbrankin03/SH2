@@ -66,9 +66,9 @@ pub const POST_FLAG_FILTER_RETAIN: u32 = 1 << 4;
 /// `448p` texel coordinates with a soft 5-tap bilinear kernel (`native-upgrade`, `SH2-86`).
 pub const POST_FLAG_VIRTUAL_PS2_GRAIN: u32 = 1 << 5;
 
-/// Uniform buffer payload passed to the post-processing compute shader (`SH2-105`, `SH2-136`).
+/// Uniform buffer payload passed to the post-processing compute shader (`SH2-105`, `SH2-136`, `SH2-89`).
 ///
-/// Layout is 64 bytes (`4 * vec4<f32>`, 16-byte aligned for WGSL uniform buffers).
+/// Layout is 96 bytes (`6 * vec4<f32>`, 16-byte aligned for WGSL uniform buffers).
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct PostUniforms {
@@ -99,6 +99,9 @@ pub struct PostUniforms {
     /// Dual-plane DoF (`EffectMode = 8`, `sh2pc.exe` `0x005a1f30` / `SLUS_202.28` `0x001785e0`)
     /// parameters: `[focus_dist_mm, near_strength, far_strength, step_ps2_px]`.
     pub dof_focus_params: [f32; 4],
+    /// Photo Mode post-processing parameters (`SH2-89`, `native-upgrade`):
+    /// `[vignette_strength (0.0..=1.0), 0.0, 0.0, 0.0]`. All zeroes in Vanilla PS2 mode (exact no-op).
+    pub photo_params: [f32; 4],
 }
 
 impl Default for PostUniforms {
@@ -120,13 +123,14 @@ impl Default for PostUniforms {
             glow_step_px: 0.0,
             fade_rgba: [0.0, 0.0, 0.0, 0.0],
             dof_focus_params: [0.0, 0.0, 0.0, 0.0],
+            photo_params: [0.0, 0.0, 0.0, 0.0],
         }
     }
 }
 
-/// GPU-side uniform buffer payload for [`PostProcessPipeline`] (`496` bytes, 16-byte aligned).
+/// GPU-side uniform buffer payload for [`PostProcessPipeline`] (`512` bytes, 16-byte aligned).
 ///
-/// Extends [`PostUniforms`] (`80` bytes) with the precomputed 9-pass `SLUS_202.28`
+/// Extends [`PostUniforms`] (`96` bytes) with the precomputed 9-pass `SLUS_202.28`
 /// `sh2gfw_Swap_Soft` (`0x001785e0`) `7×7` impulse-response kernels (`49` floats packed into
 /// `13 * vec4<f32>` = `208` bytes each for the near and far focus planes). Computing the kernels
 /// once per frame on the CPU avoids redundant per-workgroup GPU loops and ensures clean HLSL/FXC
@@ -425,13 +429,14 @@ mod tests {
 
     #[test]
     fn test_post_uniforms_layout_and_size() {
-        assert_eq!(std::mem::size_of::<PostUniforms>(), 80);
+        assert_eq!(std::mem::size_of::<PostUniforms>(), 96);
         let default = PostUniforms::default();
         assert_eq!(default.frame_count, 0);
         assert_eq!(default.exposure, 1.0);
         assert_eq!(default.grain_intensity, 1.0);
         assert_eq!(default.dof_strength, 0.0);
         assert_eq!(default.motion_blur_strength, 0.0);
+        assert_eq!(default.photo_params, [0.0, 0.0, 0.0, 0.0]);
         // ACES is OFF by default for strict 1:1 Vanilla PS2 parity
         assert_eq!(default.flags & POST_FLAG_ACES_TONEMAP, 0);
         assert_ne!(default.flags & POST_FLAG_PS2_LCG_NOISE, 0);
@@ -453,13 +458,14 @@ mod tests {
             glow_step_px: 2.0,
             fade_rgba: [1.0, 0.0, 0.0, 0.5],
             dof_focus_params: [450.0, 0.75, 0.0, 2.0],
+            photo_params: [0.35, 0.0, 0.0, 0.0],
         };
 
         let bytes = bytemuck::bytes_of(&uniforms);
         let back: &PostUniforms = bytemuck::from_bytes(bytes);
         assert_eq!(&uniforms, back);
 
-        assert_eq!(std::mem::size_of::<PostUniformsGpu>(), 496);
+        assert_eq!(std::mem::size_of::<PostUniformsGpu>(), 512);
         let gpu = PostUniformsGpu::from_uniforms(&uniforms);
         assert_eq!(gpu.base, uniforms);
         let expected_near = compute_swap_soft_9pass_kernel_7x7(0.75);

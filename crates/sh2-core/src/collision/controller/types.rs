@@ -232,3 +232,47 @@ pub struct CollisionWorld {
     /// in `clGetHitSectListMOVEOutDoor` `0x00138bc0`). Empty for single-`.cld` worlds.
     pub sectors: Vec<CollisionSector>,
 }
+
+impl CollisionWorld {
+    /// Computes the axis-aligned 3D bounding box `(min, max)` in PS2 world mm across all loaded
+    /// `.cld` floor, wall, side-wall, and ceiling collision geometry (`SH2-89` optional Photo Mode
+    /// room clamp). Returns `None` when no collision geometry is loaded.
+    #[must_use]
+    pub fn room_bounds_aabb(&self) -> Option<(glam::Vec3, glam::Vec3)> {
+        let mut min = glam::Vec3::splat(f32::INFINITY);
+        let mut max = glam::Vec3::splat(f32::NEG_INFINITY);
+        let mut any = false;
+
+        let mut expand = |p: [f32; 3]| {
+            if p[0].is_finite() && p[1].is_finite() && p[2].is_finite() {
+                let v = glam::Vec3::from_array(p);
+                min = min.min(v);
+                max = max.max(v);
+                any = true;
+            }
+        };
+
+        for tri in &self.floors {
+            for &v in &tri.v {
+                expand(v);
+            }
+        }
+        for plane in self
+            .raw_floors
+            .iter()
+            .chain(self.raw_walls.iter())
+            .chain(self.raw_ceilings.iter())
+            .chain(self.raw_side_walls.iter())
+        {
+            for &pt in &plane.p {
+                expand([pt[0], pt[1], pt[2]]);
+            }
+        }
+
+        if any {
+            Some((min, max))
+        } else {
+            None
+        }
+    }
+}

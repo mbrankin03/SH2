@@ -117,6 +117,7 @@ impl AppConfig {
                 self.game.loading_screen_style = LoadingScreenStyle::RetailFootstepsOriginal;
                 self.debug.instant_room_transitions = false;
                 self.debug.enable_dev_console = false;
+                self.debug.enable_photo_mode = false;
             }
             EnhancedPreset::Sh2ee => {
                 self.video.texture_quality = WorldTextureQuality::Sh2eeHd;
@@ -167,6 +168,7 @@ impl AppConfig {
                 self.game.loading_screen_style = LoadingScreenStyle::RetailFootstepsSh2eeHd;
                 self.debug.instant_room_transitions = false;
                 self.debug.enable_dev_console = false;
+                self.debug.enable_photo_mode = false;
             }
             EnhancedPreset::NativeEnhanced => {
                 self.video.texture_quality = WorldTextureQuality::Ai4kMaster;

@@ -119,6 +119,10 @@ pub struct DebugOptions {
     /// Off by default so strict 1:1 Vanilla PS2 play is completely untouched (`AGENTS.md` §3.4).
     #[serde(default)]
     pub enable_dev_console: bool,
+    /// Enable the Real-Time 6-DOF Photo Mode & `.dds` Cutscene Director Inspector (`F11` hotkey,
+    /// `SH2-89`). Off by default for strict 1:1 Vanilla PS2 parity (`AGENTS.md` §3.4).
+    #[serde(default)]
+    pub enable_photo_mode: bool,
 }
 
 impl Default for DebugOptions {
@@ -131,6 +135,7 @@ impl Default for DebugOptions {
             show_camera_debug: false,
             show_playtest_overlay: false,
             enable_dev_console: false,
+            enable_photo_mode: false,
         }
     }
 }

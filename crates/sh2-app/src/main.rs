@@ -14,6 +14,8 @@ mod frame;
 mod ingame_menus;
 mod menu_events;
 #[cfg(feature = "dev-tools")]
+mod photo_mode_hud;
+#[cfg(feature = "dev-tools")]
 mod playtest_hud;
 mod rooms;
 #[cfg(feature = "dev-tools")]
@@ -84,6 +86,16 @@ impl ApplicationHandler for SilentHillApp {
 
                     #[cfg(feature = "dev-tools")]
                     if dev_console_hud::handle_global_dev_hotkeys(
+                        state,
+                        key_code,
+                        pressed,
+                        key_event.repeat,
+                    ) {
+                        return;
+                    }
+
+                    #[cfg(feature = "dev-tools")]
+                    if photo_mode_hud::handle_photo_mode_key(
                         state,
                         key_code,
                         pressed,

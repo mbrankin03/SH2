@@ -9,6 +9,9 @@ use super::parse_ps2_stage_and_room;
 /// Uploads the active look-coupled pocket/eye flashlight ray (or `.dds` cutscene spotlight override)
 /// into `RenderContext` (`SH2-93`).
 pub(crate) fn update_spotlight_uniforms(state: &mut AppState, alpha: f32) {
+    #[cfg(feature = "dev-tools")]
+    let (spot_pos, light_dir) = crate::photo_mode_hud::resolve_photo_flashlight_ray(state, alpha);
+    #[cfg(not(feature = "dev-tools"))]
     let (spot_pos, light_dir) = state.sim_core.interpolated_flashlight_ray(alpha);
     let lighting_profile = state
         .menu_ctrl
@@ -104,6 +107,9 @@ pub(crate) fn update_spotlight_uniforms(state: &mut AppState, alpha: f32) {
                     sh2_core::lighting::ShadowChapter::BornFromAWish
                 }
             };
+            #[cfg(feature = "dev-tools")]
+            let flashlight_active = crate::photo_mode_hud::resolve_photo_flashlight_active(state);
+            #[cfg(not(feature = "dev-tools"))]
             let flashlight_active = state.sim_core.scenario.is_flashlight_active();
             let has_flashlight = state.sim_core.scenario.has_flashlight();
             // Sync & tick 1:1 `sh2_JmsSpot_Man.c` lifecycle (`0x0028e410..0x0028eaf0`)

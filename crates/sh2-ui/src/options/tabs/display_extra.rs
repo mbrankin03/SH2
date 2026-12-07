@@ -282,6 +282,14 @@ impl OptionsMenu {
                     "OFF"
                 }),
             )),
+            8 => Some((
+                "Photo Mode & Director",
+                Cow::Borrowed(if d.enable_photo_mode {
+                    "ON (F11)"
+                } else {
+                    "OFF"
+                }),
+            )),
             _ => None,
         }
     }

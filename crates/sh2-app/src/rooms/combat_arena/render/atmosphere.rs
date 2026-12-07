@@ -444,6 +444,16 @@ pub(crate) fn update_atmosphere_fog_uniforms(
     } else {
         effective_fog.screen_fog_uv[3] = 0.0;
     }
+    #[cfg(feature = "dev-tools")]
+    if state.photo_mode.active {
+        let ov = &state.photo_mode.overrides;
+        effective_fog.density = (effective_fog.density * ov.fog_density_scale).max(0.0);
+        if let Some([r, g, b]) = ov.fog_color_override {
+            effective_fog.fog_color[0] = r;
+            effective_fog.fog_color[1] = g;
+            effective_fog.fog_color[2] = b;
+        }
+    }
     state.render_ctx.update_fog(&effective_fog);
     #[cfg(feature = "dev-tools")]
     {

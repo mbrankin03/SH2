@@ -114,6 +114,8 @@ pub struct RenderContext {
     pub rain_pipeline: effects::RainParticlePipeline,
     pub blood_pipeline: effects::BloodEffectPipeline,
     pub gtao_pipeline: post::ContactGtaoPipeline,
+    pub smaa_pipeline: post::SmaaPipeline,
+    pub smaa_resources: post::smaa::SmaaResources,
     pub post_pipeline: post::PostProcessPipeline,
 
     pub camera_buffer: wgpu::Buffer,
@@ -247,6 +249,8 @@ pub struct RenderContext {
     pub volumetric_god_rays_enabled: std::sync::atomic::AtomicBool,
     /// True when subtle grime Contact GTAO (`native-upgrade`, `SH2-102`) is active.
     pub contact_gtao_enabled: std::sync::atomic::AtomicBool,
+    /// Active Pre-Grain SMAA 1x quality tier (`native-upgrade`, `SH2-86`; `0 = Off`, `1 = Low`, `2 = High`).
+    pub smaa_quality: std::sync::atomic::AtomicU8,
     pub soft_shadow_blur_enabled: std::sync::atomic::AtomicBool,
     pub shadow_composite_mode: std::sync::atomic::AtomicU8,
     pub shadow_draw_order: std::sync::atomic::AtomicU8,

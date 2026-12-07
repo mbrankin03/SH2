@@ -347,6 +347,29 @@ impl SwapGlowSoftParams {
 /// PS2 GS `ALPHA_1` register for `sh2gfw_Filter_Retain` (`0x00179b10` line 1382).
 pub const GS_FILTER_RETAIN_ALPHA_1: u64 = 0x0000_0080_0000_0062;
 
+/// Default PS2 `enSetBlur` (`SLUS_202.28` `Enemy/en_common.c` `0x00146c30`) alpha byte passed to
+/// `sh2gfw_Set_FilterBlur(0x60)` (`0x60 = 96 -> 96 / 128.0 = 0.75` at 30 Hz).
+pub const PS2_FILTER_BLUR_EN_ALPHA_U8: u8 = 0x60;
+
+/// Computes the framerate-independent per-frame blend weight for PS2 GS framebuffer accumulation
+/// motion trails (`SLUS_202.28` `sh2gfw_Filter_Blur` `0x00177440`, `ALPHA_1 = 0x44`,
+/// `dst = mix(curr, prev, alpha)`).
+///
+/// At PS2 30 Hz (`dt_sec = 1.0 / 30.0`), returns the exact PS2 ratio `ps2_alpha_u8 / 128.0`.
+/// At higher refresh rates (60/120/240 FPS), preserves the exact 30 Hz exponential trail half-life
+/// via `base_alpha.powf(dt_sec * 30.0)`.
+#[must_use]
+pub fn ps2_filter_blur_alpha_for_dt(ps2_alpha_u8: u8, dt_sec: f32) -> f32 {
+    let base_alpha = (ps2_alpha_u8 as f32 / 128.0).clamp(0.0, 1.0);
+    if base_alpha <= 0.0 || !dt_sec.is_finite() || dt_sec <= 0.0 {
+        return 0.0;
+    }
+    if base_alpha >= 1.0 {
+        return 1.0;
+    }
+    base_alpha.powf((dt_sec * 30.0).clamp(0.05, 4.0))
+}
+
 /// Filter command ID for `sh2gfw_Set_PauseRetain` (`0x0017ae90`).
 pub const PS2_FILTER_CMD_PAUSE_RETAIN: u32 = 0x17;
 

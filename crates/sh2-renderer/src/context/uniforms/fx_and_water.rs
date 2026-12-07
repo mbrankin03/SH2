@@ -36,6 +36,23 @@ impl RenderContext {
         self.gtao_pipeline.update_uniforms(&self.queue, uniforms);
     }
 
+    /// Sets the runtime Pre-Grain SMAA 1x quality tier (`native-upgrade`, `SH2-86`).
+    pub fn set_smaa_quality(&self, quality: post::SmaaQuality) {
+        let prev = self
+            .smaa_quality
+            .swap(quality as u8, std::sync::atomic::Ordering::Relaxed);
+        if prev != quality as u8 && quality != post::SmaaQuality::Off {
+            self.smaa_pipeline
+                .update_uniforms(&self.queue, &quality.uniforms());
+        }
+    }
+
+    /// Returns the active Pre-Grain SMAA 1x quality tier (`SH2-86`).
+    #[must_use]
+    pub fn smaa_quality(&self) -> post::SmaaQuality {
+        post::SmaaQuality::from_u8(self.smaa_quality.load(std::sync::atomic::Ordering::Relaxed))
+    }
+
     /// Returns `true` iff `prev_frame_texture` currently holds a valid captured frame (`SH2-225`).
     #[must_use]
     pub fn is_prev_frame_valid(&self) -> bool {

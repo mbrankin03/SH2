@@ -161,6 +161,15 @@ impl RenderContext {
         let blood_pipeline =
             effects::BloodEffectPipeline::new(&device, Self::HDR_FORMAT, Self::DEPTH_FORMAT);
         let gtao_pipeline = post::ContactGtaoPipeline::new(&device, &queue);
+        let smaa_pipeline = post::SmaaPipeline::new(&device, &queue);
+        let smaa_resources = post::smaa::SmaaResources::new(
+            &device,
+            &smaa_pipeline,
+            config.width,
+            config.height,
+            &fog_color_view,
+            &hdr_color_view,
+        );
         let post_pipeline = post::PostProcessPipeline::new(&device, &queue);
 
         let buffers = create_initial_buffers(&device);
@@ -260,6 +269,8 @@ impl RenderContext {
             rain_pipeline,
             blood_pipeline,
             gtao_pipeline,
+            smaa_pipeline,
+            smaa_resources,
             post_pipeline,
             camera_buffer: buffers.camera_buffer,
             water_camera_buffer: buffers.water_camera_buffer,
@@ -361,6 +372,7 @@ impl RenderContext {
             water_reflection_pass_enabled: std::sync::atomic::AtomicBool::new(false),
             volumetric_god_rays_enabled: std::sync::atomic::AtomicBool::new(false),
             contact_gtao_enabled: std::sync::atomic::AtomicBool::new(false),
+            smaa_quality: std::sync::atomic::AtomicU8::new(post::SmaaQuality::Off as u8),
             soft_shadow_blur_enabled: std::sync::atomic::AtomicBool::new(true),
             shadow_composite_mode: std::sync::atomic::AtomicU8::new(1),
             shadow_draw_order: std::sync::atomic::AtomicU8::new(
@@ -416,6 +428,11 @@ mod tests {
         assert!(
             !ctx.contact_gtao_enabled.load(Ordering::Relaxed),
             "contact_gtao_enabled must default to false for strict Vanilla PS2 parity"
+        );
+        assert_eq!(
+            ctx.smaa_quality(),
+            crate::post::SmaaQuality::Off,
+            "smaa_quality must default to Off for strict Vanilla PS2 parity"
         );
         assert!(!ctx.lake_water_enabled.load(Ordering::Relaxed));
         assert!(!ctx.water_reflection_pass_enabled.load(Ordering::Relaxed));

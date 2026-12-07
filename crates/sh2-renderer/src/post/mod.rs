@@ -6,6 +6,7 @@
 pub mod clear_color;
 pub mod gtao;
 pub mod ps2_filters;
+pub mod smaa;
 
 pub use gtao::{
     ContactGtaoPipeline, ContactGtaoUniforms, DEFAULT_GTAO_FADE_END_MM, DEFAULT_GTAO_FADE_START_MM,
@@ -20,12 +21,14 @@ pub use clear_color::{
 pub use ps2_filters::{
     compute_swap_soft_9pass_kernel_7x7, compute_swap_tap_offsets_12_4,
     decode_ps2_noise_clut_128x128, ps2_brightness_byte, ps2_brightness_scale,
-    sample_ps2_noise_tiled_4x4, FilterRetainState, Ps2FadeKind, Ps2NoiseGenerator,
-    SwapGlowSoftParams, SwapSoftParams, SwapSoftTestMode, GS_FILTER_RETAIN_ALPHA_1,
-    PS2_BRIGHTNESS_LUT_U8, PS2_BRIGHTNESS_NEUTRAL_U8, PS2_FILTER_CMD_PAUSE_RETAIN,
-    PS2_NOISE_BLEND_FIX, PS2_NOISE_CLUT_RGB, PS2_NOISE_LCG_INC, PS2_NOISE_LCG_MUL,
-    PS2_NOISE_TEX_SIZE, PS2_NOISE_TILE_GRID, PS2_NOISE_VERTEX_RGB,
+    ps2_filter_blur_alpha_for_dt, sample_ps2_noise_tiled_4x4, FilterRetainState, Ps2FadeKind,
+    Ps2NoiseGenerator, SwapGlowSoftParams, SwapSoftParams, SwapSoftTestMode,
+    GS_FILTER_RETAIN_ALPHA_1, PS2_BRIGHTNESS_LUT_U8, PS2_BRIGHTNESS_NEUTRAL_U8,
+    PS2_FILTER_BLUR_EN_ALPHA_U8, PS2_FILTER_CMD_PAUSE_RETAIN, PS2_NOISE_BLEND_FIX,
+    PS2_NOISE_CLUT_RGB, PS2_NOISE_LCG_INC, PS2_NOISE_LCG_MUL, PS2_NOISE_TEX_SIZE,
+    PS2_NOISE_TILE_GRID, PS2_NOISE_VERTEX_RGB,
 };
+pub use smaa::{compute_smaa_trapezoid_area, SmaaPipeline, SmaaQuality, SmaaUniforms};
 
 /// Bitflag in [`PostUniforms::flags`]: enables modern ACES filmic tonemapping (`native-upgrade`).
 /// When cleared (strict 1:1 Vanilla PS2 mode), ACES is bypassed and HDR values clamp directly
@@ -48,6 +51,11 @@ pub const POST_FLAG_SH2EE_NOISE: u32 = 1 << 3;
 /// Bitflag in [`PostUniforms::flags`]: activates PS2 `sh2gfw_Filter_Retain` (`0x00179b10`,
 /// `sh2gfw_Set_PauseRetain` `0x0017ae90`, `ALPHA_1 = 0x8000000062`) previous-frame freeze.
 pub const POST_FLAG_FILTER_RETAIN: u32 = 1 << 4;
+
+/// Bitflag in [`PostUniforms::flags`]: when combined with [`POST_FLAG_SH2EE_NOISE`], samples the
+/// SH2:EE warm `0xde99` film grain (`1/7.4` attenuation) in resolution-independent virtual PS2
+/// `448p` texel coordinates with a soft 5-tap bilinear kernel (`native-upgrade`, `SH2-86`).
+pub const POST_FLAG_VIRTUAL_PS2_GRAIN: u32 = 1 << 5;
 
 /// Uniform buffer payload passed to the post-processing compute shader (`SH2-105`, `SH2-136`).
 ///

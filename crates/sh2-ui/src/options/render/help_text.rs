@@ -59,6 +59,12 @@ pub(crate) fn option_help_text(tab: OptionsTab, name: &str) -> &'static str {
         (OptionsTab::Video, "Contact GTAO") => {
             "Subtle tight-radius grime contact ambient occlusion (Native) vs strict PS2 (1:1)"
         }
+        (OptionsTab::Video, "Anti-Aliasing") => {
+            "Pre-grain SMAA morphological anti-aliasing for foliage/edges (Native) vs OFF (PS2 1:1)"
+        }
+        (OptionsTab::Video, "Film Grain Style") => {
+            "PS2 448p virtual grain (1:1), SH2:EE warm 4K virtual-scaled grain, or fine 128px PC"
+        }
 
         (OptionsTab::Audio, "Master Volume") => "Overall master sound and music volume level",
         (OptionsTab::Audio, "BGM Volume") => "Background music volume level",

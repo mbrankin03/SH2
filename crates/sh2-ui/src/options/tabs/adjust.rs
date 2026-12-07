@@ -173,6 +173,20 @@ impl OptionsMenu {
             22 => v.enable_enhanced_rain = !v.enable_enhanced_rain,
             23 => v.enable_forward_fog_parallax = !v.enable_forward_fog_parallax,
             24 => v.contact_gtao = !v.contact_gtao,
+            25 => {
+                v.anti_aliasing = if forward {
+                    v.anti_aliasing.next()
+                } else {
+                    v.anti_aliasing.prev()
+                };
+            }
+            26 => {
+                v.film_grain_style = if forward {
+                    v.film_grain_style.next()
+                } else {
+                    v.film_grain_style.prev()
+                };
+            }
             _ => return Some(OptionsSoundCue::None),
         }
         None

@@ -243,61 +243,132 @@ impl RenderContext {
         }
 
         if self.config.enable_post {
+            self.dispatch_post_passes(encoder);
+        }
+    }
+
+    /// Dispatches Pre-Grain SMAA 1x (`SH2-86`), [`crate::post::PostProcessPipeline`], and the
+    /// conditional `prev_frame_texture` feedback copy (`sh2gfw_Filter_Blur` / `Filter_Retain`).
+    pub fn dispatch_post_passes(&self, encoder: &mut wgpu::CommandEncoder) {
+        let workgroups_x = self.config.width.div_ceil(16);
+        let workgroups_y = self.config.height.div_ceil(16);
+
+        // Pre-Grain SMAA 1x (`native-upgrade`, `SH2-86`): runs BEFORE `PostProcessPipeline`
+        // so alpha-cutout foliage (`SH2-70`) and high-contrast geometry edges are antialiased
+        // while the 30 Hz film-grain overlay remains crisp on top. Skipped when `Off`.
+        if self.smaa_quality() != crate::post::SmaaQuality::Off {
+            let (edge_bg, weights_bg, blend_bg) = if self.config.enable_fog {
+                &self.smaa_resources.fog_bind_groups
+            } else {
+                &self.smaa_resources.direct_bind_groups
+            };
             {
                 let mut cpass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                    label: Some("Post Process Compute Pass"),
+                    label: Some("SMAA Edge Detection Compute Pass (SH2-86)"),
                     timestamp_writes: None,
                 });
-                cpass.set_pipeline(&self.post_pipeline.pipeline);
-                let post_bind_group = if self.config.enable_fog {
-                    &self.post_bind_group_fog
-                } else {
-                    &self.post_bind_group_direct
-                };
-                cpass.set_bind_group(0, post_bind_group, &[]);
+                cpass.set_pipeline(&self.smaa_pipeline.edge_pipeline);
+                cpass.set_bind_group(0, edge_bg, &[]);
                 cpass.dispatch_workgroups(workgroups_x, workgroups_y, 1);
             }
-
-            // Copy finished LDR output into `prev_frame_texture` only when temporal feedback is
-            // active (`sh2gfw_Filter_Blur` `0x00177440` with `motion_blur_strength > 0.001`), or
-            // once on the transition into `POST_FLAG_FILTER_RETAIN` (`sh2gfw_Filter_Retain`
-            // `0x00179b10`) to avoid an unconditional full-resolution GPU copy every frame (`SH2-225`).
-            let retain_frozen = self
-                .filter_retain_frozen
-                .load(std::sync::atomic::Ordering::Relaxed);
-            let should_copy_prev_frame = if retain_frozen {
-                self.prev_frame_retain_capture_pending
-                    .swap(false, std::sync::atomic::Ordering::Relaxed)
-            } else {
-                self.prev_frame_motion_blur_active
-                    .load(std::sync::atomic::Ordering::Relaxed)
-            };
-            if should_copy_prev_frame {
-                encoder.copy_texture_to_texture(
-                    wgpu::ImageCopyTexture {
-                        texture: &self.ldr_output_texture,
-                        mip_level: 0,
-                        origin: wgpu::Origin3d::ZERO,
-                        aspect: wgpu::TextureAspect::All,
-                    },
-                    wgpu::ImageCopyTexture {
-                        texture: &self.prev_frame_texture,
-                        mip_level: 0,
-                        origin: wgpu::Origin3d::ZERO,
-                        aspect: wgpu::TextureAspect::All,
-                    },
-                    wgpu::Extent3d {
-                        width: self.config.width.max(1),
-                        height: self.config.height.max(1),
-                        depth_or_array_layers: 1,
-                    },
-                );
-                self.prev_frame_valid
-                    .store(true, std::sync::atomic::Ordering::Relaxed);
-            } else if !retain_frozen {
-                self.prev_frame_valid
-                    .store(false, std::sync::atomic::Ordering::Relaxed);
+            {
+                let mut cpass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                    label: Some("SMAA Blending Weights Compute Pass (SH2-86)"),
+                    timestamp_writes: None,
+                });
+                cpass.set_pipeline(&self.smaa_pipeline.weights_pipeline);
+                cpass.set_bind_group(0, weights_bg, &[]);
+                cpass.dispatch_workgroups(workgroups_x, workgroups_y, 1);
             }
+            {
+                let mut cpass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                    label: Some("SMAA Neighborhood Blend Compute Pass (SH2-86)"),
+                    timestamp_writes: None,
+                });
+                cpass.set_pipeline(&self.smaa_pipeline.blend_pipeline);
+                cpass.set_bind_group(0, blend_bg, &[]);
+                cpass.dispatch_workgroups(workgroups_x, workgroups_y, 1);
+            }
+            let dst_tex = if self.config.enable_fog {
+                &self.fog_color_texture
+            } else {
+                &self.hdr_color_texture
+            };
+            encoder.copy_texture_to_texture(
+                wgpu::ImageCopyTexture {
+                    texture: &self.smaa_resources.output_texture,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                wgpu::ImageCopyTexture {
+                    texture: dst_tex,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                wgpu::Extent3d {
+                    width: self.config.width.max(1),
+                    height: self.config.height.max(1),
+                    depth_or_array_layers: 1,
+                },
+            );
+        }
+
+        {
+            let mut cpass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some("Post Process Compute Pass"),
+                timestamp_writes: None,
+            });
+            cpass.set_pipeline(&self.post_pipeline.pipeline);
+            let post_bind_group = if self.config.enable_fog {
+                &self.post_bind_group_fog
+            } else {
+                &self.post_bind_group_direct
+            };
+            cpass.set_bind_group(0, post_bind_group, &[]);
+            cpass.dispatch_workgroups(workgroups_x, workgroups_y, 1);
+        }
+
+        // Copy finished LDR output into `prev_frame_texture` only when temporal feedback is
+        // active (`sh2gfw_Filter_Blur` `0x00177440` with `motion_blur_strength > 0.001`), or
+        // once on the transition into `POST_FLAG_FILTER_RETAIN` (`sh2gfw_Filter_Retain`
+        // `0x00179b10`) to avoid an unconditional full-resolution GPU copy every frame (`SH2-225`).
+        let retain_frozen = self
+            .filter_retain_frozen
+            .load(std::sync::atomic::Ordering::Relaxed);
+        let should_copy_prev_frame = if retain_frozen {
+            self.prev_frame_retain_capture_pending
+                .swap(false, std::sync::atomic::Ordering::Relaxed)
+        } else {
+            self.prev_frame_motion_blur_active
+                .load(std::sync::atomic::Ordering::Relaxed)
+        };
+        if should_copy_prev_frame {
+            encoder.copy_texture_to_texture(
+                wgpu::ImageCopyTexture {
+                    texture: &self.ldr_output_texture,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                wgpu::ImageCopyTexture {
+                    texture: &self.prev_frame_texture,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                wgpu::Extent3d {
+                    width: self.config.width.max(1),
+                    height: self.config.height.max(1),
+                    depth_or_array_layers: 1,
+                },
+            );
+            self.prev_frame_valid
+                .store(true, std::sync::atomic::Ordering::Relaxed);
+        } else if !retain_frozen {
+            self.prev_frame_valid
+                .store(false, std::sync::atomic::Ordering::Relaxed);
         }
     }
 

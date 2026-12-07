@@ -28,6 +28,7 @@ const POST_FLAG_PS2_LCG_NOISE: u32 = 2u;
 const POST_FLAG_FIRE_HEAT_HAZE: u32 = 4u;
 const POST_FLAG_SH2EE_NOISE: u32 = 8u;
 const POST_FLAG_FILTER_RETAIN: u32 = 16u;
+const POST_FLAG_VIRTUAL_PS2_GRAIN: u32 = 32u;
 
 // PS2 `sh2gfw_SendDraw_Noise` (`0x00177f30`) & `Noise_and_FontDraw` (`0x0019ff70`) GS constants:
 // - `noise_clut` (`0x002ab5c0`): 16-entry PSMT4 CLUT with RGB = `0x00` or `0x18` (`24 / 255.0`).
@@ -252,16 +253,32 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
     //    (`DAT_002adb52 = 0x60 = 96` => `mix(Cd, Cs, 32 / 128.0)` scaled by user `grain_intensity`).
     if (post.grain_intensity > 0.001) {
         let use_sh2ee_noise = (post.flags & POST_FLAG_SH2EE_NOISE) != 0u;
+        let use_virtual_ps2_grain = (post.flags & POST_FLAG_VIRTUAL_PS2_GRAIN) != 0u;
         var noise_texel: f32;
         if ((post.flags & POST_FLAG_PS2_LCG_NOISE) != 0u) {
             let fdims = max(vec2<f32>(dims), vec2<f32>(1.0, 1.0));
             let uv = (vec2<f32>(global_id.xy) + vec2<f32>(0.5, 0.5)) / fdims;
+            let ps2_virtual_tiles = vec2<f32>(PS2_NOISE_TILES_Y * (fdims.x / fdims.y), PS2_NOISE_TILES_Y);
+            let native_128_tiles = max(fdims / SH2EE_NOISE_TILE_PX, ps2_virtual_tiles);
             let tiles = select(
-                vec2<f32>(PS2_NOISE_TILES_Y * (fdims.x / fdims.y), PS2_NOISE_TILES_Y),
-                max(fdims / SH2EE_NOISE_TILE_PX, vec2<f32>(PS2_NOISE_TILES_Y * (fdims.x / fdims.y), PS2_NOISE_TILES_Y)),
-                use_sh2ee_noise,
+                ps2_virtual_tiles,
+                native_128_tiles,
+                use_sh2ee_noise && !use_virtual_ps2_grain,
             );
-            noise_texel = textureSampleLevel(ps2_noise_tex, ps2_noise_sampler, uv * tiles, 0.0).r;
+            let tile_uv = uv * tiles;
+            if (use_sh2ee_noise && use_virtual_ps2_grain) {
+                // Soft 5-tap bilinear/Gaussian kernel in virtual PS2 `128x128` texel space (`SH2-86`):
+                // eliminates harsh blocky edges at 4K while preserving `448p` analog clump proportions.
+                let texel_step = 0.5 / SH2EE_NOISE_TILE_PX;
+                let n_c = textureSampleLevel(ps2_noise_tex, ps2_noise_sampler, tile_uv, 0.0).r;
+                let n_l = textureSampleLevel(ps2_noise_tex, ps2_noise_sampler, tile_uv + vec2<f32>(-texel_step, 0.0), 0.0).r;
+                let n_r = textureSampleLevel(ps2_noise_tex, ps2_noise_sampler, tile_uv + vec2<f32>(texel_step, 0.0), 0.0).r;
+                let n_u = textureSampleLevel(ps2_noise_tex, ps2_noise_sampler, tile_uv + vec2<f32>(0.0, -texel_step), 0.0).r;
+                let n_d = textureSampleLevel(ps2_noise_tex, ps2_noise_sampler, tile_uv + vec2<f32>(0.0, texel_step), 0.0).r;
+                noise_texel = n_c * 0.5 + (n_l + n_r + n_u + n_d) * 0.125;
+            } else {
+                noise_texel = textureSampleLevel(ps2_noise_tex, ps2_noise_sampler, tile_uv, 0.0).r;
+            }
         } else {
             let frame_seed = u32(post.time * 30.0);
             let rand_f = random_val(global_id.xy, frame_seed);

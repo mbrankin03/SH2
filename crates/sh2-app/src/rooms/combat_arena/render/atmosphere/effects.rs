@@ -251,14 +251,29 @@ pub(crate) fn update_post_process_uniforms(
     if video.aces_tonemapping {
         post_flags |= sh2_renderer::post::POST_FLAG_ACES_TONEMAP;
     }
-    if video.texture_quality != sh2_core::config::WorldTextureQuality::OriginalPs2 {
-        post_flags |= sh2_renderer::post::POST_FLAG_SH2EE_NOISE;
+    match video.film_grain_style {
+        sh2_core::config::FilmGrainStyle::Ps2Classic448p => {}
+        sh2_core::config::FilmGrainStyle::Sh2EeVirtualScaled => {
+            post_flags |= sh2_renderer::post::POST_FLAG_SH2EE_NOISE
+                | sh2_renderer::post::POST_FLAG_VIRTUAL_PS2_GRAIN;
+        }
+        sh2_core::config::FilmGrainStyle::Sh2EeNative128px => {
+            post_flags |= sh2_renderer::post::POST_FLAG_SH2EE_NOISE;
+        }
     }
 
     // Live toggle for subtle grime Contact GTAO (`native-upgrade`, `SH2-102`).
     state
         .render_ctx
         .set_contact_gtao_enabled(video.contact_gtao);
+    // Live toggle for Pre-Grain SMAA 1x (`native-upgrade`, `SH2-86`).
+    let smaa_quality = match video.anti_aliasing {
+        sh2_core::config::AntiAliasingMode::Off => sh2_renderer::post::SmaaQuality::Off,
+        sh2_core::config::AntiAliasingMode::SmaaLow => sh2_renderer::post::SmaaQuality::Low,
+        sh2_core::config::AntiAliasingMode::SmaaHigh => sh2_renderer::post::SmaaQuality::High,
+        sh2_core::config::AntiAliasingMode::SmaaUltra => sh2_renderer::post::SmaaQuality::Ultra,
+    };
+    state.render_ctx.set_smaa_quality(smaa_quality);
 
     state
         .render_ctx

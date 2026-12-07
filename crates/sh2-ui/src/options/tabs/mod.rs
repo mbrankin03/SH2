@@ -12,7 +12,7 @@ impl OptionsMenu {
     pub fn item_count(&self) -> usize {
         match self.active_tab {
             OptionsTab::Root => 11,
-            OptionsTab::Video => 25,
+            OptionsTab::Video => 27,
             OptionsTab::Audio => {
                 if self.audio_pack_status.both_detected() {
                     12
@@ -268,6 +268,11 @@ impl OptionsMenu {
                 } else {
                     "OFF (PS2 1:1)"
                 }),
+            )),
+            25 => Some(("Anti-Aliasing", Cow::Borrowed(v.anti_aliasing.label()))),
+            26 => Some((
+                "Film Grain Style",
+                Cow::Borrowed(v.film_grain_style.label()),
             )),
             _ => None,
         }

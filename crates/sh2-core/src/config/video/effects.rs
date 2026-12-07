@@ -305,3 +305,106 @@ impl FmvCutsceneSource {
         }
     }
 }
+
+/// Pre-grain morphological anti-aliasing mode (`native-upgrade`, `SH2-86`).
+///
+/// Runs before the 30 Hz film-grain overlay so high-contrast geometry edges and alpha-cutout
+/// foliage/fences (`SH2-70`) are smoothed without blurring film grain. Disabled (`Off`) in strict
+/// 1:1 Vanilla PS2 and SH2:EE presets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+pub enum AntiAliasingMode {
+    /// Strict 1:1 PS2 / SH2:EE (no post-process anti-aliasing).
+    #[default]
+    Off,
+    /// Fast Pre-Grain SMAA 1x (`threshold = 0.12`, `max_search_steps = 8`).
+    SmaaLow,
+    /// High-precision Pre-Grain SMAA 1x (`threshold = 0.08`, `max_search_steps = 16`).
+    SmaaHigh,
+    /// Ultra Pre-Grain SMAA 1x (`threshold = 0.05`, `max_search_steps = 32`, Jimenez et al. Ultra).
+    SmaaUltra,
+}
+
+impl AntiAliasingMode {
+    /// User-facing label for the Video Options menu.
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Off => "OFF (PS2 1:1)",
+            Self::SmaaLow => "SMAA Low (Pre-Grain)",
+            Self::SmaaHigh => "SMAA High (Pre-Grain)",
+            Self::SmaaUltra => "SMAA Ultra (Pre-Grain)",
+        }
+    }
+
+    /// Returns `true` when GPU SMAA is active.
+    #[must_use]
+    pub const fn is_enabled(self) -> bool {
+        !matches!(self, Self::Off)
+    }
+
+    /// Cycles to the next anti-aliasing mode.
+    pub const fn next(self) -> Self {
+        match self {
+            Self::Off => Self::SmaaLow,
+            Self::SmaaLow => Self::SmaaHigh,
+            Self::SmaaHigh => Self::SmaaUltra,
+            Self::SmaaUltra => Self::Off,
+        }
+    }
+
+    /// Cycles to the previous anti-aliasing mode.
+    pub const fn prev(self) -> Self {
+        match self {
+            Self::Off => Self::SmaaUltra,
+            Self::SmaaLow => Self::Off,
+            Self::SmaaHigh => Self::SmaaLow,
+            Self::SmaaUltra => Self::SmaaHigh,
+        }
+    }
+}
+
+/// Film grain tiling & tint mode (`SH2-86`).
+///
+/// Decouples grain particle scale from `texture_quality` so 4K players can keep resolution-cohesive
+/// PS2-proportioned film clumps (`3.5` vertical tiles at `448p` virtual height) with either strict
+/// PS2 neutral CLUT tint (`0x00`/`0x18`) or SH2:EE warm `0xde99` tint (`1/7.4` attenuation).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+pub enum FilmGrainStyle {
+    /// Strict 1:1 PS2 `SLUS_202.28` `sh2gfw_SendDraw_Noise` (`0x00177f30`, `448p` virtual `3.5`
+    /// vertical tiles, `noise_clut` `0x00`/`0x18`, `DAT_002adb55 = 0xe6`, `ALPHA_1 FIX = 0x60`).
+    #[default]
+    Ps2Classic448p,
+    /// SH2:EE warm `0xde99` tint (`BrightnessControl = 7.4`, `69/255` blend) sampled in virtual
+    /// PS2 `448p` texel coordinates with a soft 5-tap bilinear kernel (`SH2-86` 4K cohesive grain).
+    Sh2EeVirtualScaled,
+    /// SH2:EE native physical-pixel `128px` tiling (`sh2pc.exe` `0x00478070` / `PS2NoiseFilter.cpp`).
+    Sh2EeNative128px,
+}
+
+impl FilmGrainStyle {
+    /// User-facing label for the Video Options menu.
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Ps2Classic448p => "PS2 Classic (448p Virtual)",
+            Self::Sh2EeVirtualScaled => "SH2:EE Warm (4K Virtual PS2)",
+            Self::Sh2EeNative128px => "SH2:EE Fine (Native 128px)",
+        }
+    }
+
+    /// Cycles to the next film grain style.
+    pub const fn next(self) -> Self {
+        match self {
+            Self::Ps2Classic448p => Self::Sh2EeVirtualScaled,
+            Self::Sh2EeVirtualScaled => Self::Sh2EeNative128px,
+            Self::Sh2EeNative128px => Self::Ps2Classic448p,
+        }
+    }
+
+    /// Cycles to the previous film grain style.
+    pub const fn prev(self) -> Self {
+        match self {
+            Self::Ps2Classic448p => Self::Sh2EeNative128px,
+            Self::Sh2EeVirtualScaled => Self::Ps2Classic448p,
+            Self::Sh2EeNative128px => Self::Sh2EeVirtualScaled,
+        }
+    }
+}

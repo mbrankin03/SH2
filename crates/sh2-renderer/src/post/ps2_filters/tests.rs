@@ -192,3 +192,21 @@ fn filter_retain_pause_freeze_and_fades() {
     assert_eq!(Ps2FadeKind::FadeInRed.color_rgb(), [1.0, 0.0, 0.0]);
     assert_eq!(Ps2FadeKind::FadeOutWhite.color_rgb(), [1.0, 1.0, 1.0]);
 }
+
+#[test]
+fn filter_blur_framerate_independent_half_life() {
+    // PS2 30 Hz (`enSetBlur` `0x00146c30` -> `0x60 = 96 / 128.0 = 0.75`).
+    let a30 = ps2_filter_blur_alpha_for_dt(PS2_FILTER_BLUR_EN_ALPHA_U8, 1.0 / 30.0);
+    assert!((a30 - 0.75).abs() < 1e-6);
+
+    // At 60 Hz, two frames must decay identically to one 30 Hz PS2 frame.
+    let a60 = ps2_filter_blur_alpha_for_dt(PS2_FILTER_BLUR_EN_ALPHA_U8, 1.0 / 60.0);
+    assert!((a60 * a60 - 0.75).abs() < 1e-5);
+
+    // At 120 Hz, four frames must decay identically to one 30 Hz PS2 frame.
+    let a120 = ps2_filter_blur_alpha_for_dt(PS2_FILTER_BLUR_EN_ALPHA_U8, 1.0 / 120.0);
+    assert!((a120.powi(4) - 0.75).abs() < 1e-5);
+
+    assert_eq!(ps2_filter_blur_alpha_for_dt(0, 1.0 / 30.0), 0.0);
+    assert_eq!(ps2_filter_blur_alpha_for_dt(128, 1.0 / 30.0), 1.0);
+}

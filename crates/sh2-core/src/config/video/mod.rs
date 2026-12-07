@@ -9,8 +9,8 @@ pub use display::{
     FogQuality, FrameRateCap, InternalResolution, WindowDisplayMode, WorldTextureQuality,
 };
 pub use effects::{
-    CutawayQuality, FmvCutsceneSource, LightingProfile, OutdoorStreamingMode, ShadowQualityMode,
-    WaterQualityMode,
+    AntiAliasingMode, CutawayQuality, FilmGrainStyle, FmvCutsceneSource, LightingProfile,
+    OutdoorStreamingMode, ShadowQualityMode, WaterQualityMode,
 };
 
 /// Video and graphics options.
@@ -80,6 +80,14 @@ pub struct VideoOptions {
     /// Disabled (`false`) in `Ps2Authentic` and `Sh2ee`; enabled (`true`) in `NativeEnhanced`.
     #[serde(default)]
     pub contact_gtao: bool,
+    /// Pre-grain morphological anti-aliasing (`native-upgrade`, `SH2-86`).
+    /// `Off` in `Ps2Authentic` and `Sh2ee`; `SmaaHigh` in `NativeEnhanced`.
+    #[serde(default)]
+    pub anti_aliasing: AntiAliasingMode,
+    /// Film grain tiling & tint style (`SH2-86`).
+    /// `Ps2Classic448p` in `Ps2Authentic`, `Sh2EeNative128px` in `Sh2ee`, `Sh2EeVirtualScaled` in `NativeEnhanced`.
+    #[serde(default)]
+    pub film_grain_style: FilmGrainStyle,
     /// FMV cutscene video source preference (`SH2-90`).
     #[serde(default)]
     pub fmv_source: FmvCutsceneSource,
@@ -116,6 +124,8 @@ impl Default for VideoOptions {
             enable_enhanced_rain: false,
             enable_forward_fog_parallax: false,
             contact_gtao: false,
+            anti_aliasing: AntiAliasingMode::default(),
+            film_grain_style: FilmGrainStyle::default(),
             enable_enhanced_title_screen: true,
             fmv_source: FmvCutsceneSource::default(),
         }

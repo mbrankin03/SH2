@@ -61,7 +61,8 @@ impl RenderContext {
             usage: wgpu::TextureUsages::STORAGE_BINDING
                 | wgpu::TextureUsages::TEXTURE_BINDING
                 | wgpu::TextureUsages::RENDER_ATTACHMENT
-                | wgpu::TextureUsages::COPY_SRC,
+                | wgpu::TextureUsages::COPY_SRC
+                | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
         let fog_color_view = fog_color_texture.create_view(&wgpu::TextureViewDescriptor::default());
@@ -322,6 +323,14 @@ impl RenderContext {
         );
         self.fog_color_texture = fog_color_texture;
         self.fog_color_view = fog_color_view;
+        self.smaa_resources = post::smaa::SmaaResources::new(
+            &self.device,
+            &self.smaa_pipeline,
+            width,
+            height,
+            &self.fog_color_view,
+            &self.hdr_color_view,
+        );
         self.ldr_output_texture = ldr_output_texture;
         self.ldr_output_view = ldr_output_view;
         self.prev_frame_texture = prev_frame_texture;

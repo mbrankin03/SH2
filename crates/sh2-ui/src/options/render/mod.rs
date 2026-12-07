@@ -47,13 +47,12 @@ pub fn options_render_fingerprint(menu: &OptionsMenu, viewport: (usize, usize)) 
             }
         }
         OptionsSubScreen::HdrCalibrationWizard => {
-            h.write_u8(menu.hdr_wizard_step.number() as u8);
+            h.write_usize(menu.hdr_wizard_row);
             h.write_u8(menu.draft_config.game.brightness_level);
             h.write_bool(menu.draft_config.video.hdr_output);
             h.write_u32(menu.draft_config.video.hdr_peak_nits);
             h.write_u32(menu.draft_config.video.hdr_paper_white_nits);
             h.write_bool(menu.draft_config.video.oled_care_mode);
-            h.write_u32(menu.anim_frame % 40);
             return h.finish();
         }
         OptionsSubScreen::UnsavedChangesPrompt => {

@@ -147,16 +147,8 @@ impl OptionsMenu {
         Some(self.adjust_value(dir))
     }
 
-    /// Closes any active PS2 Options subscreen (or steps back one step inside `HdrCalibrationWizard`).
+    /// Closes any active PS2 Options subscreen back to the main tabbed options view.
     pub fn close_sub_screen(&mut self) -> bool {
-        if self.sub_screen == OptionsSubScreen::HdrCalibrationWizard {
-            if let Some(prev) = self.hdr_wizard_step.prev() {
-                self.hdr_wizard_step = prev;
-            } else {
-                self.sub_screen = OptionsSubScreen::None;
-            }
-            return true;
-        }
         if self.sub_screen != OptionsSubScreen::None {
             self.sub_screen = OptionsSubScreen::None;
             true
@@ -224,9 +216,10 @@ impl OptionsMenu {
                 Some(OptionsSoundCue::ConfirmSave)
             }
             OptionsSubScreen::HdrCalibrationWizard => {
-                if let Some(next) = self.hdr_wizard_step.next() {
-                    self.hdr_wizard_step = next;
-                    Some(OptionsSoundCue::CursorMove)
+                if self.hdr_wizard_row == 5 {
+                    super::hdr_wizard::reset_hdr_wizard_defaults(self);
+                    self.is_dirty = self.draft_config != self.original_config;
+                    Some(OptionsSoundCue::ValueChange)
                 } else {
                     self.sub_screen = OptionsSubScreen::None;
                     Some(OptionsSoundCue::ConfirmSave)
@@ -297,8 +290,19 @@ impl OptionsMenu {
     /// Navigate up / down within active tab or active PS2 subscreen.
     pub fn navigate_vertical(&mut self, delta: i32) -> OptionsSoundCue {
         match self.sub_screen {
-            OptionsSubScreen::BrightnessCalibration | OptionsSubScreen::HdrCalibrationWizard => {
-                return OptionsSoundCue::None
+            OptionsSubScreen::BrightnessCalibration => return OptionsSoundCue::None,
+            OptionsSubScreen::HdrCalibrationWizard => {
+                let count = super::hdr_wizard::HDR_WIZARD_ROW_COUNT;
+                if delta < 0 {
+                    self.hdr_wizard_row = if self.hdr_wizard_row == 0 {
+                        count - 1
+                    } else {
+                        self.hdr_wizard_row - 1
+                    };
+                } else if delta > 0 {
+                    self.hdr_wizard_row = (self.hdr_wizard_row + 1) % count;
+                }
+                return OptionsSoundCue::CursorMove;
             }
             OptionsSubScreen::ControllerConfig => {
                 // `config_main` (`0x00213a50`): `key_cur ∈ 0..=13` wrapping.
@@ -361,7 +365,7 @@ impl OptionsMenu {
             }
             OptionsSubScreen::HdrCalibrationWizard => {
                 let changed =
-                    super::hdr_wizard::adjust_hdr_wizard_step(self, if forward { 1 } else { -1 });
+                    super::hdr_wizard::adjust_hdr_wizard_row(self, if forward { 1 } else { -1 });
                 self.is_dirty = self.draft_config != self.original_config;
                 Some(if changed {
                     OptionsSoundCue::ValueChange

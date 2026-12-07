@@ -12,7 +12,7 @@ pub mod subscreens;
 mod tabs;
 pub mod unsaved_prompt;
 
-pub use hdr_wizard::{draw_hdr_calibration_wizard, HdrWizardStep};
+pub use hdr_wizard::{draw_hdr_calibration_wizard, HDR_WIZARD_ROW_COUNT};
 pub use render::{draw_options_screen, draw_polygon, options_render_fingerprint};
 pub use subscreens::{
     arrow_pulse_alpha, draw_brightness_subscreen, draw_controller_config_subscreen,
@@ -140,8 +140,8 @@ pub struct OptionsMenu {
     pub audio_pack_status: AudioPackDetectionStatus,
     /// Active PS2 Options subscreen (`bright_main` / `config_main` / `UnsavedChangesPrompt` / `HdrCalibrationWizard`).
     pub sub_screen: OptionsSubScreen,
-    /// Active step inside [`OptionsSubScreen::HdrCalibrationWizard`] (`SH2-97`).
-    pub hdr_wizard_step: HdrWizardStep,
+    /// Active slider row inside [`OptionsSubScreen::HdrCalibrationWizard`] (`0..=5`, `SH2-97`).
+    pub hdr_wizard_row: usize,
     /// Highlighted button inside [`OptionsSubScreen::UnsavedChangesPrompt`] (`SH2-253`).
     pub unsaved_choice: UnsavedPromptChoice,
     /// Active row inside `config_main` (`0` = top preset bar, `1..=13` = 13 actions).
@@ -173,7 +173,7 @@ impl OptionsMenu {
             audio_devices: vec!["Default (System)".into()],
             audio_pack_status,
             sub_screen: OptionsSubScreen::None,
-            hdr_wizard_step: HdrWizardStep::BlackFloor,
+            hdr_wizard_row: 0,
             unsaved_choice: UnsavedPromptChoice::SaveAndApply,
             config_row: 0,
             config_preset_col: 1,

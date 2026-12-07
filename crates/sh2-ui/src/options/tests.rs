@@ -15,18 +15,13 @@ fn test_options_tab_switching_and_editing() {
     assert_eq!(menu.active_tab, OptionsTab::Video);
     assert_eq!(menu.item_count(), 33);
 
-    // Verify HDR & Display Calibration Wizard launch & 4-step flow (index 32, `SH2-97`)
+    // Verify 3-Column HDR & Display Calibration Wizard launch & row navigation (index 32, `SH2-97`)
     menu.selected_index = 32;
     assert_eq!(menu.adjust_value(1), OptionsSoundCue::CursorMove);
     assert_eq!(menu.sub_screen, OptionsSubScreen::HdrCalibrationWizard);
-    assert_eq!(menu.hdr_wizard_step, super::HdrWizardStep::BlackFloor);
-    assert_eq!(
-        menu.handle_subscreen_confirm(),
-        Some(OptionsSoundCue::CursorMove)
-    );
-    assert_eq!(menu.hdr_wizard_step, super::HdrWizardStep::PeakClipping);
-    assert!(menu.close_sub_screen());
-    assert_eq!(menu.hdr_wizard_step, super::HdrWizardStep::BlackFloor);
+    assert_eq!(menu.hdr_wizard_row, 0);
+    assert_eq!(menu.navigate_vertical(1), OptionsSoundCue::CursorMove);
+    assert_eq!(menu.hdr_wizard_row, 1);
     assert!(menu.close_sub_screen());
     assert_eq!(menu.sub_screen, OptionsSubScreen::None);
 

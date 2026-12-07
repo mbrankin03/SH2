@@ -20,16 +20,13 @@ pub(super) fn sync_clustered_lights(
     is_james_chest_flashlight: bool,
     shadow_opacity: f32,
 ) {
-    let enabled = state
-        .menu_ctrl
-        .options_menu
-        .original_config
-        .video
-        .clustered_lighting;
+    let video = &state.menu_ctrl.options_menu.original_config.video;
+    let enabled = video.clustered_lighting;
     state.render_ctx.set_clustered_lighting_enabled(enabled);
     if !enabled {
         return;
     }
+    let hero_pcss_shadows = video.shadow_quality == sh2_core::config::ShadowQualityMode::NativePcss;
 
     let mut lights = Vec::with_capacity(16);
 
@@ -56,7 +53,7 @@ pub(super) fn sync_clustered_lights(
             far_mm: spot_uniforms.fill_and_range[1].max(1000.0),
             inner_cos: spot_uniforms.direction_inner[3],
             outer_cos: spot_uniforms.color_outer[3],
-            casts_shadow: true,
+            casts_shadow: hero_pcss_shadows,
             shadow_tile_size: ShadowTileSize::Hero2048,
             shadow_near_mm: 240.0,
             shadow_opacity,

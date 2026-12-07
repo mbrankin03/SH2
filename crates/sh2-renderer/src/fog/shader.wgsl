@@ -241,7 +241,7 @@ fn sample_atlas_shadow_fog(slot_idx: u32, world_pos: vec3<f32>) -> f32 {
 // Evaluates cluster-indexed secondary spotlight volumetric shafts (`SH2-11`) in addition to the
 // primary flashlight's dedicated 512x512 near-field god-ray cone.
 fn eval_clustered_volumetric_scatter(
-    pixel_xy: vec2<f32>,
+    screen_uv: vec2<f32>,
     z_sample: f32,
     sample_world: vec3<f32>,
     ray_dir: vec3<f32>,
@@ -250,10 +250,8 @@ fn eval_clustered_volumetric_scatter(
     if (cluster_u.counts.y == 0u || cluster_u.counts.x == 0u) {
         return accum;
     }
-    let w = max(cluster_u.screen_and_z.x, 1.0);
-    let h = max(cluster_u.screen_and_z.y, 1.0);
-    let cx = clamp(u32(floor((pixel_xy.x / w) * 16.0)), 0u, 15u);
-    let cy = clamp(u32(floor((pixel_xy.y / h) * 9.0)), 0u, 8u);
+    let cx = clamp(u32(floor(screen_uv.x * 16.0)), 0u, 15u);
+    let cy = clamp(u32(floor(screen_uv.y * 9.0)), 0u, 8u);
     let zn = max(cluster_u.screen_and_z.z, 1.0);
     let zf = max(cluster_u.screen_and_z.w, zn + 1.0);
     let z_t = log(clamp(z_sample, zn, zf) / zn) / max(log(zf / zn), 1e-4);
@@ -394,6 +392,14 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
             fog.wind_vec.w > 0.5,
         );
 
+        // Hoist loop-invariant volumetric mist weighting (`coupled_fog_rgb` luminance) outside
+        // the raymarch loop so outdoor grey fog gets full shafts while dark indoor hallways
+        // (`coupled_fog_rgb ≈ 0`) stay pitch black at the far end (`SH2-11`).
+        let fog_luma = dot(coupled_fog_rgb, vec3<f32>(0.299, 0.587, 0.114));
+        let mist_scatter_weight = clamp(fog_luma * 1.5, 0.04, 1.0);
+        let allow_volumetric_scatter =
+            volumetric_light_enabled && (outdoor_enabled || depth_val > 1e-7);
+
         for (var i: u32 = 0u; i < steps; i = i + 1u) {
             let z0 = z_start + f32(i) * dz;
             let z1 = z0 + dz;
@@ -422,15 +428,10 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
             let step_tau = d_tau * noise_mod;
 
             // Flashlight & clustered secondary spotlight volumetric god rays weighted by physical `step_tau`
-            // and the room's actual mist luminance (`coupled_fog_rgb`): outdoor grey Silent Hill fog gets
-            // full volumetric shafts, while pitch-black indoor darkness-falloff hallways (`ap*`, `hp*`,
-            // `coupled_fog_rgb ≈ 0`) keep only a subtle dusty-air cone without glowing grey at the far end.
-            // Skip unmodeled indoor ceiling voids (`!outdoor_enabled && depth_val <= 1e-7`).
-            if (volumetric_light_enabled && (outdoor_enabled || depth_val > 1e-7)) {
-                let fog_luma = dot(coupled_fog_rgb, vec3<f32>(0.299, 0.587, 0.114));
-                let mist_scatter_weight = clamp(fog_luma * 1.5, 0.04, 1.0);
+            // and the room's hoisted mist luminance (`mist_scatter_weight`).
+            if (allow_volumetric_scatter) {
                 let scatter = eval_clustered_volumetric_scatter(
-                    vec2<f32>(pixel_coords) + 0.5,
+                    uv,
                     z_sample,
                     sample_world,
                     ray_dir,

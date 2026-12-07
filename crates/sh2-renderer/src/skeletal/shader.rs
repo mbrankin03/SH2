@@ -307,7 +307,7 @@ fn shade_skeletal_fragment(in: VertexOutput, pass_mode: u32) -> vec4<f32> {
     let local_atten = select(lin_atten, hyp_atten, spotlight.fill_and_range.w > 0.5);
     let attenuation = select(local_atten, 1.0, inner_cos <= -0.99 && outer_cos <= -0.99);
     let n_dot_l = max(dot(norm, -l_dir), 0.0);
-    let use_atlas_hero = shadow_atlas_u.info.z != 0u && shadow_atlas_u.info.x > 0u;
+    let use_atlas_hero = shadow_atlas_u.info.z != 0u && shadow_atlas_u.info.w != 0u;
     let pcss_vis = select(
         evaluate_pcss_spotlight_visibility(in.world_pos, norm, -l_dir),
         evaluate_atlas_pcss_visibility(0u, in.world_pos, norm, -l_dir),

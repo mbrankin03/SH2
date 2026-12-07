@@ -392,6 +392,8 @@ impl RenderContext {
         } else if !enabled && prev {
             self.clustered_light_count
                 .store(0, std::sync::atomic::Ordering::Relaxed);
+            self.atlas_hero_slot_is_primary
+                .store(false, std::sync::atomic::Ordering::Relaxed);
             if let Ok(mut items) = self.last_atlas_pass_items.lock() {
                 items.clear();
             }
@@ -431,6 +433,10 @@ impl RenderContext {
         }
         self.clustered_light_count.store(
             packed.gpu_lights.len() as u32,
+            std::sync::atomic::Ordering::Relaxed,
+        );
+        self.atlas_hero_slot_is_primary.store(
+            packed.hero_slot_is_primary,
             std::sync::atomic::Ordering::Relaxed,
         );
         self.queue.write_buffer(

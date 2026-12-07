@@ -266,6 +266,8 @@ impl RenderContext {
                     self.config.height.max(1),
                     z_near.to_bits(),
                     z_far.to_bits(),
+                    inv_proj.x_axis.x.to_bits(),
+                    inv_proj.y_axis.y.to_bits(),
                 ];
                 let mut rebuild_aabbs = self
                     .cluster_aabbs_dirty
@@ -316,7 +318,9 @@ impl RenderContext {
                         &self.skeletal_bone_bind_groups,
                         vis_filter.as_ref(),
                     );
-                    atlas_handled_hero_pcss = true;
+                    atlas_handled_hero_pcss = self
+                        .atlas_hero_slot_is_primary
+                        .load(std::sync::atomic::Ordering::Relaxed);
                 }
             }
         }

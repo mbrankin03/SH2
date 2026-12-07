@@ -191,7 +191,7 @@ fn shade_geometry_fragment(in: VertexOutput) -> vec4<f32> {
         has_pbr_normal,
     );
     let n_dot_l = max(0.0, dot(norm, -l_dir));
-    let use_atlas_hero = shadow_atlas_u.info.z != 0u && shadow_atlas_u.info.x > 0u;
+    let use_atlas_hero = shadow_atlas_u.info.z != 0u && shadow_atlas_u.info.w != 0u;
     let pcss_vis = select(
         evaluate_pcss_spotlight_visibility(in.world_pos, geom_norm, -l_dir),
         evaluate_atlas_pcss_visibility(0u, in.world_pos, geom_norm, -l_dir),

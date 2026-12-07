@@ -184,6 +184,8 @@ pub struct PackedClusteredFrame {
     pub atlas_uniforms: ShadowAtlasUniforms,
     /// Per-tile depth-pass draw items (`<= MAX_SHADOW_ATLAS_SLOTS`).
     pub atlas_pass_items: Vec<ShadowAtlasPassItem>,
+    /// True iff Shadow Atlas Slot 0 was allocated to the primary flashlight (`is_primary_flashlight`).
+    pub hero_slot_is_primary: bool,
 }
 
 /// Packs active CPU lights into GPU [`GpuClusterLight`] entries and deterministically allocates
@@ -201,11 +203,13 @@ pub fn pack_clustered_lights_and_atlas(
             gpu_lights,
             atlas_uniforms,
             atlas_pass_items,
+            hero_slot_is_primary: false,
         };
     }
 
     let mut allocator = ShadowAtlasAllocator::new(SHADOW_ATLAS_SIZE);
     let mut slot_idx = 0usize;
+    let mut hero_slot_is_primary = false;
 
     for light in inputs.iter().take(MAX_CLUSTER_LIGHTS) {
         let max_rgb = light.color[0].max(light.color[1]).max(light.color[2]);
@@ -240,6 +244,9 @@ pub fn pack_clustered_lights_and_atlas(
                     skip_skeletal_index: light.skip_skeletal_index,
                 });
                 assigned_slot = slot_idx as u32;
+                if assigned_slot == 0 && light.is_primary_flashlight {
+                    hero_slot_is_primary = true;
+                }
                 slot_idx += 1;
             }
         }
@@ -264,11 +271,17 @@ pub fn pack_clustered_lights_and_atlas(
         });
     }
 
-    atlas_uniforms.meta = [slot_idx as u32, SHADOW_ATLAS_SIZE, 1, 0];
+    atlas_uniforms.meta = [
+        slot_idx as u32,
+        SHADOW_ATLAS_SIZE,
+        1,
+        u32::from(hero_slot_is_primary),
+    ];
     PackedClusteredFrame {
         gpu_lights,
         atlas_uniforms,
         atlas_pass_items,
+        hero_slot_is_primary,
     }
 }
 
@@ -387,5 +400,30 @@ mod tests {
         assert_eq!(packed.gpu_lights[2].meta[1], SHADOW_SLOT_NONE);
         assert_eq!(packed.atlas_uniforms.meta[0], 2);
         assert_eq!(packed.atlas_uniforms.meta[2], 1);
+        assert_eq!(packed.atlas_uniforms.meta[3], 1);
+        assert!(packed.hero_slot_is_primary);
+    }
+
+    #[test]
+    fn secondary_spotlight_in_slot_0_never_sets_primary_hero_flag() {
+        let secondary_only = [ClusteredLightInput {
+            kind: ClusterLightKind::Spot,
+            position_mm: [-20_000.0, -720.0, 20_000.0],
+            direction: [0.0, 0.2, -1.0],
+            color: [7.0, 7.0, 7.0],
+            near_mm: 1500.0,
+            far_mm: 5000.0,
+            outer_cos: 0.642,
+            casts_shadow: true,
+            shadow_tile_size: ShadowTileSize::Medium1024,
+            is_primary_flashlight: false,
+            ..Default::default()
+        }];
+        let packed = pack_clustered_lights_and_atlas(&secondary_only, true);
+        assert_eq!(packed.atlas_pass_items.len(), 1);
+        assert_eq!(packed.gpu_lights[0].meta[1], 0);
+        assert_eq!(packed.atlas_uniforms.meta[0], 1);
+        assert_eq!(packed.atlas_uniforms.meta[3], 0);
+        assert!(!packed.hero_slot_is_primary);
     }
 }

@@ -264,10 +264,12 @@ pub struct RenderContext {
     pub(crate) cluster_aabbs_dirty: std::sync::atomic::AtomicBool,
     /// Active light count uploaded into [`Self::cluster_lights_buffer`] (`SH2-11`).
     pub(crate) clustered_light_count: std::sync::atomic::AtomicU32,
+    /// True when Shadow Atlas Slot 0 was allocated to the primary flashlight (`SH2-11`).
+    pub(crate) atlas_hero_slot_is_primary: std::sync::atomic::AtomicBool,
     /// Last packed shadow atlas tiles to render in [`shadow::ShadowAtlasPipeline`] (`SH2-11`).
     pub(crate) last_atlas_pass_items: std::sync::Mutex<Vec<shadow::ShadowAtlasPassItem>>,
-    /// Cached `(width, height, z_near, z_far)` for detecting cluster AABB rebuilds (`SH2-11`).
-    pub(crate) last_cluster_frustum_key: std::sync::Mutex<[u32; 4]>,
+    /// Cached `(width, height, z_near, z_far, inv_proj_xx, inv_proj_yy)` for detecting cluster AABB rebuilds (`SH2-11`).
+    pub(crate) last_cluster_frustum_key: std::sync::Mutex<[u32; 6]>,
     pub lake_water_enabled: std::sync::atomic::AtomicBool,
     /// True when the Stage 4 Forest / Cemetery pond (`HH_Class_Water_90` `0x00297ce0`, `SH2-199`) is active.
     pub forest_water_enabled: std::sync::atomic::AtomicBool,

@@ -93,10 +93,12 @@ fn ap22_door_textures_stay_100_percent_opaque_across_vanilla_sh2e_and_4k() {
                 "{tier_name} ap22.map tid={tid} ({}x{}, kind={}) must have 0 alpha==0 holes when vanilla is fully opaque",
                 tex.width, tex.height, tex.kind
             );
-            assert!(
-                tex.is_fully_opaque(),
-                "{tier_name} ap22.map tid={tid} must report is_fully_opaque() == true"
-            );
+            if !tex.is_dxt4() {
+                assert!(
+                    tex.is_fully_opaque(),
+                    "{tier_name} ap22.map tid={tid} must report is_fully_opaque() == true"
+                );
+            }
         }
     }
 }

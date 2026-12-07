@@ -19,6 +19,7 @@
 
 pub mod character_pool;
 pub mod cutscene;
+pub mod flashlight_reflection;
 pub mod jms_spot;
 pub mod uniforms;
 
@@ -30,6 +31,13 @@ pub use character_pool::{
 };
 pub use cutscene::{
     build_cutscene_light_uniforms, CutsceneLightInput, CHARACTER_POOL_LINEAR_SCALE,
+};
+pub use flashlight_reflection::{
+    eval_flashlight_grime_specular, hospital_door_flashlight_intensity,
+    is_flashlight_reflection_disabled_outdoor_day, is_lit_map_glass_shader_mode,
+    FLASHLIGHT_REFLECTION_SPECULAR_POWER, FLASHLIGHT_REFLECTION_SPEC_COLOR,
+    HOSPITAL_DOOR_BRIGHTNESS_DIVISOR, MAP_SHADER_FLAG_DXT4_GRIME_GLASS, R_TOWN_EAST, R_TOWN_LAKE,
+    R_TOWN_WEST, WINDOW_SPECULAR_MUL_X2,
 };
 pub use jms_spot::{
     linear_trim, JmsSpotManager, BASE_REFLECTION_HIGHLIGHT_RGB, DARK_HOSEI,

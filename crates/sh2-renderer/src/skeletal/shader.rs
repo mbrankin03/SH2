@@ -32,6 +32,7 @@ struct SpotlightUniforms {
     map_base_ambient_c21: vec4<f32>,
     map_vertex_ambient_c22: vec4<f32>,
     char_global_ambient: vec4<f32>,
+    flashlight_reflection: vec4<f32>,
 };
 
 struct SkeletonBones {
@@ -475,6 +476,29 @@ fn shade_skeletal_fragment(in: VertexOutput, pass_mode: u32) -> vec4<f32> {
         // `material_type == 4` character primitives in both day and night.
         // (`sh2gfw_Set_SpecularAlpha` `0x00181be0` `0x54` lerp applies only to background `.map` `EM_env`.)
         final_rgb = final_rgb + active_spec * gloss_mask;
+    }
+
+    // SH2:EE hospital glass door flashlight specular glint (`FlashlightReflection.cpp:150, 176-178`,
+    // `FlashlightReflection.h` `hospitalDoorPixelShader_stage0..3:701-721`, `SH2-103`).
+    // Strictly gated on SH2:EE DXT4 tag (`material._reserved.y > 0.5`) AND runtime
+    // `flashlight_reflection.y > 0.001` (`brightness_r / 7.0`) AND active spotlight.
+    let is_primary_parallel = inner_cos <= -0.99 && outer_cos <= -0.99;
+    let fl_rgb_sum = spotlight.color_outer.x + spotlight.color_outer.y + spotlight.color_outer.z;
+    if shade_mode == 0
+        && material._reserved.y > 0.5
+        && spotlight.flashlight_reflection.y > 0.001
+        && !is_primary_parallel
+        && fl_rgb_sum > 0.001
+    {
+        let forward_ok = select(0.0, 1.0, current_cos > 0.0 && n_dot_l > 0.0);
+        let h_vec = -l_dir + view_dir;
+        let h_len = length(h_vec);
+        let half_dir = select(view_dir, h_vec / h_len, h_len > 1e-4);
+        let spec_lut = pow(clamp(dot(half_dir, norm), 0.0, 1.0), spotlight.flashlight_reflection.z);
+        let grime_mask = clamp(1.0 - tex_color.a, 0.0, 1.0);
+        let fl_mask = spot_cone * attenuation * pcss_vis * forward_ok;
+        let door_spec_color = vec3<f32>(spotlight.flashlight_reflection.w * spotlight.flashlight_reflection.y);
+        final_rgb = final_rgb + door_spec_color * (spec_lut * grime_mask * fl_mask) * env_tint_rgb;
     }
 
     // Post-depth-fog `TransparentSortedFogged` (`pass_mode == 2u`, `SH2-192`, `SH2-206`):

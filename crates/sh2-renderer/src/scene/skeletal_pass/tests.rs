@@ -114,6 +114,7 @@ fn transparent_sort_pool_isolates_multiple_non_reflected_instances_of_same_mesh(
             weights: vec![[1.0, 0.0, 0.0, 0.0]; 4],
         },
         textures: HashMap::new(),
+        dxt4_texture_ids: std::collections::HashSet::new(),
         clusters: vec![],
     };
 

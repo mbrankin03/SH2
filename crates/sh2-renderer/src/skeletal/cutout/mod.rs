@@ -53,6 +53,9 @@ pub fn is_opaque_cutout_primitive(
     }
 
     let tid = prim.texture_index as u32;
+    if model.is_dxt4_texture(tid) {
+        return false;
+    }
     if let Some((w, h, rgba)) = decoded_textures.get(&tid) {
         let tris = model.primitive_triangles(prim_idx);
         let mut total_samples = 0usize;

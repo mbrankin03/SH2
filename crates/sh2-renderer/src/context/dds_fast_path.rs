@@ -168,7 +168,7 @@ pub fn prepare_map_texture_from_map_tex(
         }
     }
 
-    if can_use_bc && tex.kind == MapTexture::KIND_DXT5 {
+    if can_use_bc && (tex.kind == MapTexture::KIND_DXT4 || tex.kind == MapTexture::KIND_DXT5) {
         let bw = (w0 as usize).div_ceil(4);
         let bh = (h0 as usize).div_ceil(4);
         let level0_len = bw * bh * 16;

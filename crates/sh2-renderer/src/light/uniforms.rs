@@ -165,7 +165,7 @@ pub fn eval_hyperbolic_falloff(dist_mm: f32, near_mm: f32, far_mm: f32) -> f32 {
 /// (`sh2gfw_setparal3LGT_blk` `0x0017d7f0`, `sh2gfw_setsp1para2LGT_blk` `0x0017ddd0`,
 /// `sh2gfw_Set_DemoPointLight` `0x0017d600`) and `Chacter_Draw/light_n.c` (`UpdateReflections` `0x00126f90`).
 ///
-/// Strictly 16-byte aligned for WGSL uniform buffer compliance (26 × `vec4<f32>` = **416 bytes**).
+/// Strictly 16-byte aligned for WGSL uniform buffer compliance (27 × `vec4<f32>` = **432 bytes**).
 #[repr(C)]
 #[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct SpotlightUniforms {
@@ -227,6 +227,12 @@ pub struct SpotlightUniforms {
     /// `DrawEnvData.ambient * 2.0 * DAT_002ad9e0 + 0.3 * min(dark_trim, 1.0)`.
     /// `w = 1.0` enables exact `Model3` character ambient in `skeletal/shader.rs`.
     pub char_global_ambient: [f32; 4],
+    /// SH2:EE grimy window & hospital door flashlight specular glint (`FlashlightReflection.cpp`, `SH2-103`):
+    /// - `x`: window specular enable (`1.0` when SH2:EE active and not daytime outdoor, `0.0` in Vanilla PS2)
+    /// - `y`: hospital door intensity (`GetConditionalFlashlightBrightnessRed() / 7.0`, `FlashlightReflection.cpp:176`)
+    /// - `z`: Blinn-Phong exponent (`SPECULAR_POWER = 400.0`, `FlashlightReflection.cpp:20`)
+    /// - `w`: base specular color scalar (`specColor = 0.4`, `FlashlightReflection.cpp:19`)
+    pub flashlight_reflection: [f32; 4],
 }
 
 impl Default for SpotlightUniforms {
@@ -254,6 +260,7 @@ impl Default for SpotlightUniforms {
             map_base_ambient_c21: [0.045 * 0.0625, 0.045 * 0.0625, 0.045 * 0.0625, 0.0],
             map_vertex_ambient_c22: [1.0, 1.0, 1.0, 0.0],
             char_global_ambient: [0.0; 4],
+            flashlight_reflection: [0.0; 4],
         }
     }
 }
@@ -389,6 +396,41 @@ impl SpotlightUniforms {
             1.0,
         ];
     }
+
+    /// Configures the SH2:EE grimy window & hospital glass door flashlight specular glint
+    /// (`FlashlightReflection.cpp:19-20, 176, 297-316`, `SH2-103`).
+    ///
+    /// Strictly zeroed (`[0.0; 4]`) when `enabled == false` (Vanilla PS2 mode or absent `sh2e/`)
+    /// or when `CheckFlashlightAvailable` disables it in daytime outdoor town/lake rooms.
+    pub fn set_flashlight_reflection(
+        &mut self,
+        enabled: bool,
+        room_id: u32,
+        world_color_rgb: [u8; 3],
+        brightness_red: f32,
+    ) {
+        if !enabled {
+            self.flashlight_reflection = [0.0; 4];
+            return;
+        }
+        let disabled_outdoor_day =
+            super::flashlight_reflection::is_flashlight_reflection_disabled_outdoor_day(
+                room_id,
+                world_color_rgb,
+            );
+        if disabled_outdoor_day {
+            self.flashlight_reflection = [0.0; 4];
+            return;
+        }
+        let door_intensity =
+            super::flashlight_reflection::hospital_door_flashlight_intensity(brightness_red, false);
+        self.flashlight_reflection = [
+            1.0,
+            door_intensity,
+            super::flashlight_reflection::FLASHLIGHT_REFLECTION_SPECULAR_POWER,
+            super::flashlight_reflection::FLASHLIGHT_REFLECTION_SPEC_COLOR,
+        ];
+    }
 }
 
 #[cfg(test)]
@@ -397,7 +439,7 @@ mod tests {
 
     #[test]
     fn test_spotlight_uniforms_layout() {
-        assert_eq!(std::mem::size_of::<SpotlightUniforms>(), 416);
+        assert_eq!(std::mem::size_of::<SpotlightUniforms>(), 432);
         assert_eq!(std::mem::align_of::<SpotlightUniforms>(), 4);
     }
 

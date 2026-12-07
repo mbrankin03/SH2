@@ -440,7 +440,8 @@ pub fn parse_mdl(data: &[u8]) -> Result<ModelFile, AssetError> {
                     match ctex.format {
                         0 => 1,
                         1 | 2 => 3,
-                        3 | 4 => 5,
+                        3 => ModelTexture::KIND_DXT4,
+                        4 => 5,
                         _ => 3,
                     }
                 };
@@ -454,6 +455,11 @@ pub fn parse_mdl(data: &[u8]) -> Result<ModelFile, AssetError> {
             }
         }
     }
+
+    let dxt4_texture_ids: std::collections::HashSet<u32> = textures
+        .iter()
+        .filter_map(|(&tid, tex)| tex.is_dxt4().then_some(tid))
+        .collect();
 
     let inv_initial_matrices = initial_matrices
         .iter()
@@ -470,6 +476,7 @@ pub fn parse_mdl(data: &[u8]) -> Result<ModelFile, AssetError> {
         strip_indices,
         vertices,
         textures,
+        dxt4_texture_ids,
         clusters,
     })
 }

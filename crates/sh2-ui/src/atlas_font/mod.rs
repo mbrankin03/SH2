@@ -14,11 +14,15 @@
 //!   text renders out-of-the-box regardless of external file layouts or mod configurations.
 
 mod cache;
-
 mod draw;
+mod vector;
+
 use cache::GlyphMaskCache;
+use sh2_core::config::UiFontRenderer;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Mutex, OnceLock};
+use vector::AtlasVerticalMetrics;
 
 const CELL_W: usize = 44;
 const CELL_H: usize = 64;
@@ -30,9 +34,9 @@ const GLYPH_COUNT: usize = 224;
 pub const PS2_FONT_ATLAS_CELL_HEIGHT_VIRTUAL: f32 = 32.0;
 
 pub use crate::subtitle::{
-    compute_ps2_subtitle_layout, draw_subtitle, draw_subtitle_ps2, ps2_subtitle_top_y_480,
-    Ps2SubtitleLayout, PS2_FONT_GS_Y_ORIGIN, PS2_FONT_PIXEL_ASPECT_4X3, PS2_FONT_VIRTUAL_HEIGHT,
-    PS2_FONT_VIRTUAL_WIDTH, PS2_NORMAL_FONT_HEIGHT, PS2_NORMAL_FONT_WIDTH,
+    compute_ps2_subtitle_layout, draw_subtitle, draw_subtitle_ps2, draw_subtitle_ps2_with_font,
+    ps2_subtitle_top_y_480, Ps2SubtitleLayout, PS2_FONT_GS_Y_ORIGIN, PS2_FONT_PIXEL_ASPECT_4X3,
+    PS2_FONT_VIRTUAL_HEIGHT, PS2_FONT_VIRTUAL_WIDTH, PS2_NORMAL_FONT_HEIGHT, PS2_NORMAL_FONT_WIDTH,
     PS2_SUBTITLE_COLOR_WHITE, PS2_SUBTITLE_Y_ANCHOR_GS,
 };
 
@@ -97,6 +101,25 @@ pub const RETAIL_FONT0_WIDTHS: [u8; 224] = [
     10, 10, 10, 10, 0,
 ];
 
+/// Authentic 224-byte proportional character width table for `FONT_SMALL` (`FontSize[1] = 16x24`,
+/// enabled by `fontCrushOn()` `0x001b9f60`), extracted directly from PS2 prototype `SLUS_202.28`
+/// `FontDataTable[1]` (`0x002fbf48 + 0x10 = 0x002fbf58`).
+///
+/// In `SLUS_202.28` `fontPrintStrMain` (`0x001b4a10`, `Font/font.c:668-676`), when `_DAT_01157cb8 == 1`:
+/// - Space advance is `5 + 2 = 7` virtual `512x480` pixels.
+/// - Non-space glyph advance is `RETAIL_FONT1_WIDTHS[id] + 2 + 1 = RETAIL_FONT1_WIDTHS[id] + 3`
+///   virtual `512x480` pixels.
+pub const RETAIL_FONT1_WIDTHS: [u8; 224] = [
+    0, 4, 5, 8, 6, 10, 10, 3, 4, 4, 5, 8, 3, 4, 3, 8, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 3, 3, 8, 8, 8,
+    6, 9, 10, 8, 9, 10, 8, 7, 9, 10, 4, 4, 9, 8, 12, 10, 10, 8, 10, 8, 7, 8, 10, 9, 12, 8, 8, 8, 4,
+    8, 4, 8, 6, 4, 6, 7, 6, 8, 6, 4, 7, 7, 4, 3, 7, 4, 11, 7, 7, 8, 7, 5, 5, 4, 8, 7, 10, 7, 7, 6,
+    4, 8, 4, 8, 0, 0, 0, 4, 6, 6, 12, 6, 6, 4, 14, 7, 4, 12, 0, 0, 0, 0, 4, 4, 6, 6, 8, 6, 12, 4,
+    12, 5, 4, 10, 0, 0, 8, 0, 4, 6, 6, 8, 6, 8, 6, 8, 9, 4, 6, 8, 4, 7, 0, 5, 7, 4, 4, 4, 7, 8, 3,
+    4, 4, 4, 6, 10, 10, 10, 6, 10, 10, 10, 10, 10, 10, 12, 9, 8, 8, 8, 8, 4, 4, 4, 4, 10, 10, 10,
+    10, 10, 10, 10, 8, 10, 10, 10, 10, 10, 8, 8, 7, 6, 6, 6, 6, 6, 6, 9, 6, 6, 6, 6, 6, 4, 4, 4, 4,
+    7, 7, 7, 7, 7, 7, 7, 7, 7, 8, 8, 8, 8, 7, 8, 0,
+];
+
 /// Embedded grayscale atlas PNG for the 224 glyphs of the normal font (32 KB).
 const EMBEDDED_FONT_PNG: &[u8] = include_bytes!("../../assets/font_normal.png");
 
@@ -111,10 +134,12 @@ struct Glyph {
     advance: usize,
 }
 
-/// Retail atlas font (normal type 0 glyphs).
+/// Retail atlas font (normal type 0 glyphs) with optional 1:1 vector Palatino backend (`SH2-124`).
 pub struct AtlasFont {
     glyphs: Vec<Glyph>,
     mask_cache: Mutex<GlyphMaskCache>,
+    vertical_metrics: AtlasVerticalMetrics,
+    active_renderer: AtomicU8,
 }
 
 impl AtlasFont {
@@ -169,10 +194,56 @@ impl AtlasFont {
                 advance,
             });
         }
+        let vertical_metrics = Self::measure_vertical_metrics(&glyphs);
         Some(Self {
             glyphs,
             mask_cache: Mutex::new(GlyphMaskCache::default()),
+            vertical_metrics,
+            active_renderer: AtomicU8::new(0),
         })
+    }
+
+    /// Extracts `'H'` cap top and vertical ink span from the loaded bitmap atlas so vector
+    /// Palatino glyphs lock 1:1 to `font000.png`'s vertical baseline inside `CELL_H`.
+    fn measure_vertical_metrics(glyphs: &[Glyph]) -> AtlasVerticalMetrics {
+        let h_id = ('H' as u32 - FIRST_CHAR) as usize;
+        let Some(g) = glyphs.get(h_id) else {
+            return AtlasVerticalMetrics::default();
+        };
+        let mut min_y = CELL_H;
+        let mut max_y = 0usize;
+        for y in 0..CELL_H {
+            for x in 0..CELL_W {
+                if g.alpha[y * CELL_W + x] > 80 {
+                    min_y = min_y.min(y);
+                    max_y = max_y.max(y);
+                }
+            }
+        }
+        if min_y <= max_y {
+            AtlasVerticalMetrics {
+                cap_top_frac: min_y as f32 / CELL_H as f32,
+                cap_height_frac: (max_y - min_y + 1) as f32 / CELL_H as f32,
+            }
+        } else {
+            AtlasVerticalMetrics::default()
+        }
+    }
+
+    /// Returns the currently active font rendering backend (`AuthenticBitmap` or `HdVectorPalatino`).
+    #[must_use]
+    pub fn renderer(&self) -> UiFontRenderer {
+        if self.active_renderer.load(Ordering::Relaxed) != 0 {
+            UiFontRenderer::HdVectorPalatino
+        } else {
+            UiFontRenderer::AuthenticBitmap
+        }
+    }
+
+    /// Switches the active font rendering backend live (`SH2-124`).
+    pub fn set_renderer(&self, mode: UiFontRenderer) {
+        self.active_renderer
+            .store(u8::from(mode.is_vector()), Ordering::Relaxed);
     }
 
     /// Loads and decodes an external PNG atlas such as `font000.png`.

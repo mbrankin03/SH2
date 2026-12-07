@@ -239,7 +239,7 @@ impl PauseMenu {
             return None;
         }
         let vx = (mouse_x - ox) * PAUSE_VIRTUAL_W / cw;
-        let vy = (mouse_y - oy) * PAUSE_VIRTUAL_H / ch;
+        let vy = (mouse_y - oy) * PAUSE_VIRTUAL_H / ch + render::PAUSE_GS_Y_OVERSCAN;
         Some((vx, vy))
     }
 

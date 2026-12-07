@@ -173,6 +173,7 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
         &tex_loader,
         &startup_config,
         &resolver,
+        (surface_config.width, surface_config.height),
     );
 
     let audio_menu = init_menu_and_audio(&resolver, &mut sim_core, cli);

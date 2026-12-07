@@ -15,7 +15,24 @@ fn test_options_tab_switching_and_editing() {
     menu.navigate_vertical(1); // Advanced Options
     assert!(menu.enter_submenu());
     assert_eq!(menu.active_tab, OptionsTab::Video);
-    assert_eq!(menu.item_count(), 34);
+    assert_eq!(menu.item_count(), 35);
+
+    // Verify Font Renderer toggle (index 34, `SH2-124`)
+    menu.selected_index = 34;
+    assert_eq!(
+        menu.draft_config.video.font_renderer,
+        sh2_core::config::UiFontRenderer::AuthenticBitmap
+    );
+    menu.adjust_value(1);
+    assert_eq!(
+        menu.draft_config.video.font_renderer,
+        sh2_core::config::UiFontRenderer::HdVectorPalatino
+    );
+    menu.adjust_value(-1);
+    assert_eq!(
+        menu.draft_config.video.font_renderer,
+        sh2_core::config::UiFontRenderer::AuthenticBitmap
+    );
 
     // Verify Clustered Multi-Light & Atlas toggle (index 33, `SH2-11`)
     menu.selected_index = 33;
@@ -353,7 +370,7 @@ fn test_enhanced_tab_version_presets_and_custom_detection() {
 
     let mut menu = OptionsMenu::new(AppConfig::default());
     menu.active_tab = OptionsTab::Enhanced;
-    assert_eq!(menu.item_count(), 22);
+    assert_eq!(menu.item_count(), 23);
     assert!(!menu.draft_config.game.enable_secondary_physics);
     assert!(!menu.draft_config.game.enable_foot_ik);
     assert!(!menu.draft_config.game.enable_persistent_blood_decals);

@@ -13,7 +13,7 @@ impl OptionsMenu {
     pub fn item_count(&self) -> usize {
         match self.active_tab {
             OptionsTab::Root => 11,
-            OptionsTab::Video => 34,
+            OptionsTab::Video => 35,
             OptionsTab::Audio => {
                 if self.audio_pack_status.both_detected() {
                     12
@@ -320,6 +320,7 @@ impl OptionsMenu {
                     "OFF (PS2 1:1)"
                 }),
             )),
+            34 => Some(("Font Renderer", Cow::Borrowed(v.font_renderer.label()))),
             _ => None,
         }
     }

@@ -196,7 +196,8 @@ impl OptionsMenu {
                     "OFF (PS2 Clear)"
                 }),
             )),
-            20 if self.audio_pack_status.both_detected() => {
+            20 => Some(("Font Renderer", Cow::Borrowed(v.font_renderer.label()))),
+            21 if self.audio_pack_status.both_detected() => {
                 Some(("Audio Pack", Cow::Borrowed(a.audio_pack_source.label())))
             }
             idx if idx == self.enhanced_credits_row_index() => {

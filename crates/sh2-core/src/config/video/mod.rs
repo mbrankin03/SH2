@@ -6,7 +6,8 @@ mod effects;
 use serde::{Deserialize, Serialize};
 
 pub use display::{
-    FogQuality, FrameRateCap, InternalResolution, WindowDisplayMode, WorldTextureQuality,
+    FogQuality, FrameRateCap, InternalResolution, UiFontRenderer, WindowDisplayMode,
+    WorldTextureQuality,
 };
 pub use effects::{
     AntiAliasingMode, CutawayQuality, FilmGrainStyle, FmvCutsceneSource, LightingProfile,
@@ -145,6 +146,9 @@ pub struct VideoOptions {
     /// FMV cutscene video source preference (`SH2-90`).
     #[serde(default)]
     pub fmv_source: FmvCutsceneSource,
+    /// UI text font rendering backend (`AuthenticBitmap` vs `HdVectorPalatino`, `SH2-124`).
+    #[serde(default)]
+    pub font_renderer: UiFontRenderer,
 }
 
 const fn default_true() -> bool {
@@ -201,6 +205,7 @@ impl Default for VideoOptions {
             oled_pillarbar_guard: false,
             enable_enhanced_title_screen: true,
             fmv_source: FmvCutsceneSource::default(),
+            font_renderer: UiFontRenderer::default(),
         }
     }
 }

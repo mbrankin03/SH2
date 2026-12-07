@@ -14,8 +14,8 @@ use sh2_renderer::GpuYuvVideoSurface;
 pub(crate) use catalog::{lookup_retail_fmv_meta, FmvStreamMeta};
 pub(crate) use open::open_fmv_session;
 pub(crate) use playback::{
-    clear_ldr_output_black, fade_out_fmv_audio, render_fmv_subtitles, stop_active_fmv_session,
-    stop_active_fmv_session_with_bgm_policy, tick_and_render_fmv_frame,
+    active_fmv_subtitle_text, clear_ldr_output_black, fade_out_fmv_audio, render_fmv_subtitles,
+    stop_active_fmv_session, stop_active_fmv_session_with_bgm_policy, tick_and_render_fmv_frame,
 };
 
 /// Concrete FMV source tier resolved from [`sh2_core::FmvCutsceneSource`].

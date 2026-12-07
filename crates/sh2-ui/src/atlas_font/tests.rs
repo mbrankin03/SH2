@@ -216,3 +216,89 @@ fn cached_atlas_font_pixel_parity_against_uncached() {
         "cached AtlasFont diverged from uncached float reference by {max_diff} LSB (expected <= 1)"
     );
 }
+
+#[test]
+fn vector_palatino_4k_renders_with_retail_widths_and_distinct_cache_keys() {
+    use sh2_core::config::UiFontRenderer;
+
+    let font = AtlasFont::load_embedded();
+    font.clear_glyph_cache();
+
+    let text = "In my restless dreams, I see that town.";
+    // Verify text_width_aspect is strictly 1:1 identical across both modes (`RETAIL_FONT0_WIDTHS`).
+    font.set_renderer(UiFontRenderer::AuthenticBitmap);
+    let w_bmp = font.text_width_aspect(text, 144, 1.0);
+    font.set_renderer(UiFontRenderer::HdVectorPalatino);
+    let w_vec = font.text_width_aspect(text, 144, 1.0);
+    assert_eq!(w_bmp, w_vec);
+
+    let mut rast_bmp = TextRasterizer::new(2048, 200);
+    let mut rast_vec = TextRasterizer::new(2048, 200);
+
+    font.set_renderer(UiFontRenderer::AuthenticBitmap);
+    font.draw_line_styled(
+        &mut rast_bmp,
+        text,
+        (24, 24),
+        144,
+        Sh2TextColor::GoldSelected,
+        true,
+    );
+    let count_after_bmp = font.glyph_cache_len();
+    assert!(count_after_bmp > 0);
+
+    font.set_renderer(UiFontRenderer::HdVectorPalatino);
+    font.draw_line_styled(
+        &mut rast_vec,
+        text,
+        (24, 24),
+        144,
+        Sh2TextColor::GoldSelected,
+        true,
+    );
+    let count_after_vec = font.glyph_cache_len();
+    assert!(
+        count_after_vec >= count_after_bmp * 2,
+        "vector and bitmap modes must occupy distinct cache keys (bmp={count_after_bmp}, total={count_after_vec})"
+    );
+
+    let bmp_lit = rast_bmp
+        .pixels
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .filter(|p| p[3] > 128)
+        .count();
+    let vec_lit = rast_vec
+        .pixels
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .filter(|p| p[3] > 128)
+        .count();
+    assert!(
+        vec_lit > 1000,
+        "4K vector Palatino should rasterize visible glyphs"
+    );
+    // Ensure vector Palatino ink coverage stays in the same ballpark as retail font000.png
+    let ratio = vec_lit as f32 / bmp_lit.max(1) as f32;
+    assert!(
+        (0.65..=1.45).contains(&ratio),
+        "vector Palatino ink ratio vs bitmap out of expected range: {ratio:.3} (vec={vec_lit}, bmp={bmp_lit})"
+    );
+    // Vector and bitmap pixels must actually differ (not silently falling back to bitmap)
+    assert_ne!(rast_bmp.pixels, rast_vec.pixels);
+}
+
+#[test]
+fn text_rasterizer_resize_updates_dimensions_and_clears_buffer() {
+    let mut rast = TextRasterizer::new(128, 64);
+    rast.fill_rect(0, 0, 128, 64, [255, 128, 64, 255]);
+    assert!(!rast.resize(128, 64), "same-size resize must be a no-op");
+    assert_eq!(rast.pixels[0], 255);
+
+    assert!(rast.resize(256, 128));
+    assert_eq!((rast.width, rast.height), (256, 128));
+    assert_eq!(rast.pixels.len(), 256 * 128 * 4);
+    assert!(rast.pixels.iter().all(|&b| b == 0));
+}

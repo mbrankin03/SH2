@@ -32,8 +32,8 @@ pub use game::{
 pub use mods::{ModEntryConfig, ModsConfig};
 pub use video::{
     AntiAliasingMode, CutawayQuality, FilmGrainStyle, FmvCutsceneSource, FogQuality, FrameRateCap,
-    InternalResolution, LightingProfile, OutdoorStreamingMode, ShadowQualityMode, VideoOptions,
-    WaterQualityMode, WindowDisplayMode, WorldTextureQuality,
+    InternalResolution, LightingProfile, OutdoorStreamingMode, ShadowQualityMode, UiFontRenderer,
+    VideoOptions, WaterQualityMode, WindowDisplayMode, WorldTextureQuality,
 };
 
 /// Complete game configuration structure.
@@ -90,6 +90,7 @@ impl AppConfig {
                 self.video.oled_care_mode = false;
                 self.video.oled_pillarbar_guard = false;
                 self.video.fmv_source = FmvCutsceneSource::VanillaPc;
+                self.video.font_renderer = UiFontRenderer::AuthenticBitmap;
                 self.video.grain_intensity = 100;
                 self.audio.spatial_audio_mode = SpatialAudioMode::ClassicPs2Stereo;
                 self.audio.enable_acoustic_occlusion = false;
@@ -140,6 +141,7 @@ impl AppConfig {
                 self.video.anti_aliasing = AntiAliasingMode::Off;
                 self.video.film_grain_style = FilmGrainStyle::Sh2EeNative128px;
                 self.video.fmv_source = FmvCutsceneSource::Enhanced1080p60;
+                self.video.font_renderer = UiFontRenderer::AuthenticBitmap;
                 self.audio.spatial_audio_mode = SpatialAudioMode::ClassicPs2Stereo;
                 self.audio.enable_acoustic_occlusion = false;
                 self.audio.enable_dynamic_room_acoustics = false;
@@ -189,6 +191,7 @@ impl AppConfig {
                 self.video.anti_aliasing = AntiAliasingMode::SmaaHigh;
                 self.video.film_grain_style = FilmGrainStyle::Sh2EeVirtualScaled;
                 self.video.fmv_source = FmvCutsceneSource::Auto;
+                self.video.font_renderer = UiFontRenderer::HdVectorPalatino;
                 self.audio.spatial_audio_mode = SpatialAudioMode::BinauralHrtf;
                 self.audio.enable_acoustic_occlusion = true;
                 self.audio.enable_dynamic_room_acoustics = true;
@@ -243,6 +246,7 @@ impl AppConfig {
             && self.video.anti_aliasing == AntiAliasingMode::Off
             && self.video.film_grain_style == FilmGrainStyle::Ps2Classic448p
             && self.video.fmv_source == FmvCutsceneSource::VanillaPc
+            && self.video.font_renderer == UiFontRenderer::AuthenticBitmap
             && self.audio.spatial_audio_mode == SpatialAudioMode::ClassicPs2Stereo
             && !self.audio.enable_acoustic_occlusion
             && !self.audio.enable_dynamic_room_acoustics
@@ -288,6 +292,7 @@ impl AppConfig {
             && self.video.anti_aliasing == AntiAliasingMode::Off
             && self.video.film_grain_style == FilmGrainStyle::Sh2EeNative128px
             && self.video.fmv_source == FmvCutsceneSource::Enhanced1080p60
+            && self.video.font_renderer == UiFontRenderer::AuthenticBitmap
             && self.audio.spatial_audio_mode == SpatialAudioMode::ClassicPs2Stereo
             && !self.audio.enable_acoustic_occlusion
             && !self.audio.enable_dynamic_room_acoustics
@@ -333,6 +338,7 @@ impl AppConfig {
             && self.video.anti_aliasing == AntiAliasingMode::SmaaHigh
             && self.video.film_grain_style == FilmGrainStyle::Sh2EeVirtualScaled
             && self.video.fmv_source == FmvCutsceneSource::Auto
+            && self.video.font_renderer == UiFontRenderer::HdVectorPalatino
             && self.audio.spatial_audio_mode == SpatialAudioMode::BinauralHrtf
             && self.audio.enable_acoustic_occlusion
             && self.audio.enable_dynamic_room_acoustics

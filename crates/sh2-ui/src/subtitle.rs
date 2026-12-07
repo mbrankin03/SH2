@@ -172,9 +172,11 @@ pub fn draw_subtitle_spans_ps2(
 /// horizontal `4:3` pixel aspect (`1.25`), line spacing (`30 / 480`), bottom safe-area anchor
 /// (`0x8DC` in `fontPrintStrMain` `0x001b4a10` / `sh2pc.exe` `0x0047faa0`), and `(+1, +1)` virtual
 /// pixel drop shadow (`fontFlush` `0x001b7530`).
-pub fn draw_subtitle_ps2(
+/// Renders a multi-line PS2-authentic subtitle using an explicit [`AtlasFont`] reference (zero
+/// process-wide singleton mutation, ideal for deterministic tests and custom font instances).
+pub fn draw_subtitle_ps2_with_font(
     rast: &mut TextRasterizer,
-    game_root: Option<&Path>,
+    font: &AtlasFont,
     text: &str,
     color: [u8; 4],
 ) {
@@ -184,7 +186,6 @@ pub fn draw_subtitle_ps2(
     }
     let layout = compute_ps2_subtitle_layout(rast.height, line_count);
     let center_x = rast.width / 2;
-    let font = AtlasFont::shared(game_root);
     for (i, line) in text.lines().enumerate() {
         let y = layout.top_y_px + i * layout.line_step_px;
         let w = font.text_width_aspect(line, layout.px_height, layout.x_scale);
@@ -198,6 +199,16 @@ pub fn draw_subtitle_ps2(
             true,
         );
     }
+}
+
+pub fn draw_subtitle_ps2(
+    rast: &mut TextRasterizer,
+    game_root: Option<&Path>,
+    text: &str,
+    color: [u8; 4],
+) {
+    let font = AtlasFont::shared(game_root);
+    draw_subtitle_ps2_with_font(rast, font, text, color);
 }
 
 /// Draws a (possibly multi-line) subtitle centred on `center_x` with its last line ending at

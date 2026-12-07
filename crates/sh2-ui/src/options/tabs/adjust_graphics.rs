@@ -94,6 +94,7 @@ impl OptionsMenu {
                 return Some(OptionsSoundCue::CursorMove);
             }
             33 => v.clustered_lighting = !v.clustered_lighting,
+            34 => v.font_renderer = v.font_renderer.toggle(),
             _ => return Some(OptionsSoundCue::None),
         }
         None
@@ -173,7 +174,11 @@ impl OptionsMenu {
                 self.draft_config.game.enable_persistent_blood_decals =
                     !self.draft_config.game.enable_persistent_blood_decals;
             }
-            20 if self.audio_pack_status.both_detected() => self.cycle_audio_pack_gated(forward),
+            20 => {
+                self.draft_config.video.font_renderer =
+                    self.draft_config.video.font_renderer.toggle();
+            }
+            21 if self.audio_pack_status.both_detected() => self.cycle_audio_pack_gated(forward),
             idx if idx == self.enhanced_credits_row_index() => {
                 self.open_credits_attribution();
                 return Some(OptionsSoundCue::CursorMove);

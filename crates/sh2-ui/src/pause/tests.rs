@@ -131,7 +131,7 @@ fn test_pause_menu_mouse_move_click_and_letterbox_parity() {
         let (ox, oy, cw, ch) = crate::inventory::ps2_ui_canvas_rect(win_w, win_h);
         (
             ox + vx * cw / PAUSE_VIRTUAL_W,
-            oy + vy * ch / PAUSE_VIRTUAL_H,
+            oy + (vy - render::PAUSE_GS_Y_OVERSCAN) * ch / PAUSE_VIRTUAL_H,
         )
     }
 

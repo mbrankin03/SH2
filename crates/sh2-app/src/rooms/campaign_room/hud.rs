@@ -25,45 +25,45 @@ pub(super) fn render_hud(
     match phase_snapshot {
         CampaignPhase::GameOver => {
             crate::ingame_menus::ensure_gameover_tex_loaded(state);
-            state.begin_hud_overlay();
             let tex = state
                 .ingame_menus
                 .cached_gameover_tex
                 .as_ref()
                 .map(|(w, h, rgba)| (rgba.as_slice(), *w, *h));
-            sh2_ui::draw_gameover_screen(
-                &state.ingame_menus.gameover,
-                tex,
-                font,
-                &mut state.menu_rasterizer,
-            );
-            state.finish_hud_overlay(encoder, surface_view);
+            let go = &state.ingame_menus.gameover;
+            let mut h = sh2_ui::UiFingerprintHasher::with_tag(0x4741_4D45_4F56_4552);
+            h.write_usize(state.menu_rasterizer.width);
+            h.write_usize(state.menu_rasterizer.height);
+            h.write_u8(u8::from(font.renderer().is_vector()));
+            h.write_opt_texture(tex);
+            h.write_u8(go.phase as u8);
+            h.write_u8(go.ps2_alpha);
+            h.write_u32(go.frame_counter);
+            h.write_u32(go.rng_state);
+            let fp = h.finish();
+            state.reset_hud_overlay_tint();
+            let needs_redraw = state.menu_overlay_fingerprint != Some(fp);
+            if needs_redraw {
+                state.menu_rasterizer.clear();
+                sh2_ui::draw_gameover_screen(
+                    &state.ingame_menus.gameover,
+                    tex,
+                    font,
+                    &mut state.menu_rasterizer,
+                );
+                state.menu_overlay_fingerprint = Some(fp);
+            }
+            state.present_hud_overlay(encoder, surface_view, needs_redraw);
             return;
         }
         CampaignPhase::OverlayMenu(OverlayMenuKind::Save) => {
-            let scenario = state.menu_ctrl.title_sm.selected_scenario;
-            crate::ingame_menus::ensure_savebg_loaded(state, scenario);
             if state.ingame_menus.save_load.is_none() {
                 state.ingame_menus.save_load = Some(crate::ingame_menus::build_save_load_screen(
                     state,
                     sh2_ui::SaveLoadMode::Save,
                 ));
             }
-            state.begin_hud_overlay();
-            let bg = state
-                .ingame_menus
-                .cached_savebg_tex
-                .as_ref()
-                .map(|(w, h, rgba)| (rgba.as_slice(), *w, *h));
-            if let Some(ref sl) = state.ingame_menus.save_load {
-                sh2_ui::draw_save_load_screen(sl, bg, font, &mut state.menu_rasterizer);
-            }
-            if let Some((mx, my)) = state.last_cursor_pos {
-                let norm_x = (mx as f32) / state.surface_config.width.max(1) as f32;
-                let norm_y = (my as f32) / state.surface_config.height.max(1) as f32;
-                sh2_ui::menu::draw_pc_mouse_cursor(&mut state.menu_rasterizer, norm_x, norm_y);
-            }
-            state.finish_hud_overlay(encoder, surface_view);
+            crate::ingame_menus::render_save_load_overlay(state, encoder, surface_view, font);
             return;
         }
         CampaignPhase::EndingCredits {
@@ -150,15 +150,42 @@ pub(super) fn render_hud(
             return;
         }
         CampaignPhase::FmvPlayback { .. } => {
-            state.begin_hud_overlay();
-            render_fmv_subtitles(state);
-            if fade_alpha > 0.005 {
-                let w = state.menu_rasterizer.width;
-                let h = state.menu_rasterizer.height;
-                let a = (fade_alpha.clamp(0.0, 1.0) * 255.0).round() as u8;
-                state.menu_rasterizer.fill_rect(0, 0, w, h, [0, 0, 0, a]);
+            let fade_u8 = if fade_alpha > 0.005 {
+                (fade_alpha.clamp(0.0, 1.0) * 255.0).round() as u8
+            } else {
+                0
+            };
+            let sub_line = crate::rooms::fmv_player::active_fmv_subtitle_text(state);
+            if sub_line.is_none() && fade_u8 == 0 {
+                return;
             }
-            state.finish_hud_overlay(encoder, surface_view);
+            let mut h = sh2_ui::UiFingerprintHasher::with_tag(0x464D_5653_5542_3031);
+            h.write_usize(state.menu_rasterizer.width);
+            h.write_usize(state.menu_rasterizer.height);
+            h.write_u8(fade_u8);
+            h.write_u8(u8::from(font.renderer().is_vector()));
+            if let Some(ref line) = sub_line {
+                h.write_u8(1);
+                h.write_str(line);
+            } else {
+                h.write_u8(0);
+            }
+            let fp = h.finish();
+            state.reset_hud_overlay_tint();
+            let needs_redraw = state.menu_overlay_fingerprint != Some(fp);
+            if needs_redraw {
+                state.menu_rasterizer.clear();
+                render_fmv_subtitles(state);
+                if fade_u8 > 0 {
+                    let w = state.menu_rasterizer.width;
+                    let h_px = state.menu_rasterizer.height;
+                    state
+                        .menu_rasterizer
+                        .fill_rect(0, 0, w, h_px, [0, 0, 0, fade_u8]);
+                }
+                state.menu_overlay_fingerprint = Some(fp);
+            }
+            state.present_hud_overlay(encoder, surface_view, needs_redraw);
             return;
         }
         CampaignPhase::OverlayMenu(_) => {
@@ -251,50 +278,100 @@ pub(super) fn render_hud(
         if show_red_cross && !has_cutaway {
             crate::ingame_menus::ensure_red_cross_tex_loaded(state);
         }
-        state.begin_hud_overlay();
-        if show_red_cross && !has_cutaway {
-            let rc_tex = state
+        let fade_u8 = if fade_alpha > 0.005 {
+            (fade_alpha.clamp(0.0, 1.0) * 255.0).round() as u8
+        } else {
+            0
+        };
+        let rc_tex = if show_red_cross && !has_cutaway {
+            state
                 .ingame_menus
                 .cached_red_cross_tex
                 .as_ref()
-                .map(|(w, h, rgba)| (rgba.as_slice(), *w, *h));
-            state
-                .ingame_menus
-                .red_cross
-                .draw(rc_tex, &mut state.menu_rasterizer);
+                .map(|(w, h, rgba)| (rgba.as_slice(), *w, *h))
+        } else {
+            None
+        };
+        let mut h = sh2_ui::UiFingerprintHasher::with_tag(0x4341_4D50_4855_4431);
+        h.write_usize(state.menu_rasterizer.width);
+        h.write_usize(state.menu_rasterizer.height);
+        h.write_u8(u8::from(font.renderer().is_vector()));
+        h.write_bool(show_red_cross && !has_cutaway);
+        if show_red_cross && !has_cutaway {
+            h.write_u8(state.ingame_menus.red_cross.alpha_u8());
+            h.write_opt_texture(rc_tex);
         }
         if let Some(ref panel) = active_elevator {
-            sh2_ui::draw_elevator_panel_hud(panel, font, &mut state.menu_rasterizer);
+            h.write_u8(1);
+            h.write_str(&format!("{panel:?}"));
         } else if let Some(ref puzzle_hud) = active_puzzle_hud {
-            sh2_ui::draw_puzzle_hud(puzzle_hud, font, &mut state.menu_rasterizer);
+            h.write_u8(2);
+            h.write_str(&format!("{puzzle_hud:?}"));
+        } else {
+            h.write_u8(0);
         }
-        if let Some(ref text) = active_msg {
-            // Exact 1:1 `EvSubPictureFilter` (`0x001acdf0`) + `EvSubPictureEnd` (`0x001ace70`,
-            // `Event/event_sub.c:590-604`) & `sh2pc.exe` `0x005a0b3d`: 50% black dim overlay
-            // (`FIX = 64/128 -> alpha = 128`) over cutaway stills during item/inspect messages.
-            if has_cutaway {
+        h.write_bool(has_cutaway);
+        if let Some(ref spans) = active_spans {
+            h.write_u8(1);
+            h.write_usize(spans.len());
+            for (color_idx, span_text) in spans {
+                h.write_u8(*color_idx);
+                h.write_str(span_text);
+            }
+        } else if let Some(ref text) = active_msg {
+            h.write_u8(2);
+            h.write_str(text);
+        } else {
+            h.write_u8(0);
+        }
+        h.write_u8(fade_u8);
+        let fp = h.finish();
+
+        state.reset_hud_overlay_tint();
+        let needs_redraw = state.menu_overlay_fingerprint != Some(fp);
+        if needs_redraw {
+            state.menu_rasterizer.clear();
+            if show_red_cross && !has_cutaway {
+                state
+                    .ingame_menus
+                    .red_cross
+                    .draw(rc_tex, &mut state.menu_rasterizer);
+            }
+            if let Some(ref panel) = active_elevator {
+                sh2_ui::draw_elevator_panel_hud(panel, font, &mut state.menu_rasterizer);
+            } else if let Some(ref puzzle_hud) = active_puzzle_hud {
+                sh2_ui::draw_puzzle_hud(puzzle_hud, font, &mut state.menu_rasterizer);
+            }
+            if let Some(ref text) = active_msg {
+                // Exact 1:1 `EvSubPictureFilter` (`0x001acdf0`) + `EvSubPictureEnd` (`0x001ace70`,
+                // `Event/event_sub.c:590-604`) & `sh2pc.exe` `0x005a0b3d`: 50% black dim overlay
+                // (`FIX = 64/128 -> alpha = 128`) over cutaway stills during item/inspect messages.
+                if has_cutaway {
+                    let w = state.menu_rasterizer.width;
+                    let h_px = state.menu_rasterizer.height;
+                    state.menu_rasterizer.fill_rect(
+                        0,
+                        0,
+                        w,
+                        h_px,
+                        [0, 0, 0, cutaway::EV_SUB_PICTURE_FILTER_ALPHA_U8],
+                    );
+                }
+                if let Some(ref spans) = active_spans {
+                    messages::draw_campaign_message_spans(&mut state.menu_rasterizer, spans);
+                } else {
+                    messages::draw_campaign_message(&mut state.menu_rasterizer, text);
+                }
+            }
+            if fade_u8 > 0 {
                 let w = state.menu_rasterizer.width;
-                let h = state.menu_rasterizer.height;
-                state.menu_rasterizer.fill_rect(
-                    0,
-                    0,
-                    w,
-                    h,
-                    [0, 0, 0, cutaway::EV_SUB_PICTURE_FILTER_ALPHA_U8],
-                );
+                let h_px = state.menu_rasterizer.height;
+                state
+                    .menu_rasterizer
+                    .fill_rect(0, 0, w, h_px, [0, 0, 0, fade_u8]);
             }
-            if let Some(ref spans) = active_spans {
-                messages::draw_campaign_message_spans(&mut state.menu_rasterizer, spans);
-            } else {
-                messages::draw_campaign_message(&mut state.menu_rasterizer, text);
-            }
+            state.menu_overlay_fingerprint = Some(fp);
         }
-        if fade_alpha > 0.005 {
-            let w = state.menu_rasterizer.width;
-            let h = state.menu_rasterizer.height;
-            let a = (fade_alpha.clamp(0.0, 1.0) * 255.0).round() as u8;
-            state.menu_rasterizer.fill_rect(0, 0, w, h, [0, 0, 0, a]);
-        }
-        state.finish_hud_overlay(encoder, surface_view);
+        state.present_hud_overlay(encoder, surface_view, needs_redraw);
     }
 }

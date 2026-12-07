@@ -99,6 +99,7 @@ impl TitleStateMachine {
                                 self.phase = TitlePhase::Credits;
                                 self.credits_menu_index = 0;
                                 self.credits_movie_step = 0;
+                                self.pending_credits_movie = None;
                                 self.credits_sub_view =
                                     crate::menu::types::CreditsSubView::ChooserMenu;
                                 self.start_fade_in_duration(0.5);
@@ -259,20 +260,22 @@ impl TitleStateMachine {
                         sound = MenuSoundCue::CursorMove;
                     }
                     MenuNavAction::Confirm => {
-                        use crate::menu::types::{CreditsMenuOption, CreditsSubView};
+                        use crate::menu::types::CreditsMenuOption;
                         let choice = CreditsMenuOption::ALL[self.credits_menu_index];
                         if (choice == CreditsMenuOption::Sh2eeCredits
                             && !self.sh2ee_credits_available)
                             || (choice.requires_4k_vsr() && !self.vsr_4k_credits_available)
                         {
                             sound = MenuSoundCue::Cancel;
-                        } else {
+                        } else if !self.is_fading_out {
                             self.credits_movie_step = 0;
-                            self.credits_sub_view = CreditsSubView::PlayingMovie { choice };
+                            self.pending_credits_movie = Some(choice);
+                            self.start_fade_out_duration(0.45);
                             sound = MenuSoundCue::Confirm;
                         }
                     }
                     MenuNavAction::Cancel => {
+                        self.pending_credits_movie = None;
                         self.phase = TitlePhase::MainMenu;
                         self.attract_timer = TITLE_ATTRACT_TIMEOUT_SECS;
                         self.start_fade_in_duration(0.5);
@@ -287,10 +290,11 @@ impl TitleStateMachine {
                     }
                 }
                 crate::menu::types::CreditsSubView::PlayingMovie { .. } => {
-                    if matches!(action, MenuNavAction::Confirm | MenuNavAction::Cancel) {
-                        self.credits_movie_step = 0;
-                        self.credits_sub_view = crate::menu::types::CreditsSubView::ChooserMenu;
-                        self.start_fade_in_duration(0.5);
+                    if matches!(action, MenuNavAction::Confirm | MenuNavAction::Cancel)
+                        && !self.is_fading_out
+                    {
+                        self.pending_credits_movie = None;
+                        self.start_fade_out_duration(0.45);
                         sound = MenuSoundCue::Cancel;
                     }
                 }
@@ -446,21 +450,11 @@ impl TitleStateMachine {
                 false
             }
             TitlePhase::Credits => {
-                if self.credits_sub_view != crate::menu::types::CreditsSubView::ChooserMenu
-                    || !(-215.0..=215.0).contains(&cx)
-                {
-                    return false;
-                }
-                // Matches `option_font` (`0x0021a320`): `y = 100 + idx * 27` in 0..448 -> `cy = y - 224`.
-                let y_448 = cy + 224.0;
-                for idx in 0..crate::menu::types::CreditsMenuOption::ALL.len() {
-                    let row_top = 100.0 + idx as f32 * 27.0 - 3.0;
-                    if (row_top..=row_top + 26.0).contains(&y_448) {
-                        if self.credits_menu_index != idx {
-                            self.credits_menu_index = idx;
-                            return true;
-                        }
-                        return false;
+                if let Some(idx) = self.credits_row_at(cx, cy) {
+                    if self.credits_menu_index != idx {
+                        self.credits_menu_index = idx;
+                        self.pending_audio_cue = MenuSoundCue::CursorMove;
+                        return true;
                     }
                 }
                 false
@@ -492,6 +486,26 @@ impl TitleStateMachine {
             }
             _ => false,
         }
+    }
+
+    /// Returns the `CreditsMenuOption` row index under centered PS2 coordinates `(cx, cy)` when
+    /// `CreditsSubView::ChooserMenu` is active (`option_font` `0x0021a320`: `y = 100 + idx * 27`).
+    #[must_use]
+    pub fn credits_row_at(&self, cx: f32, cy: f32) -> Option<usize> {
+        if self.phase != TitlePhase::Credits
+            || self.credits_sub_view != crate::menu::types::CreditsSubView::ChooserMenu
+            || !(-215.0..=215.0).contains(&cx)
+        {
+            return None;
+        }
+        let y_448 = cy + 224.0;
+        for idx in 0..crate::menu::types::CreditsMenuOption::ALL.len() {
+            let row_top = 100.0 + idx as f32 * 27.0 - 3.0;
+            if (row_top..row_top + 27.0).contains(&y_448) {
+                return Some(idx);
+            }
+        }
+        None
     }
 
     /// Updates Test Rooms hover selection from physical window coordinates `(mouse_x, mouse_y)`

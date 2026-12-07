@@ -272,30 +272,49 @@ mod tests {
         assert_eq!(sm.credits_sub_view, CreditsSubView::ChooserMenu);
         assert_eq!(sm.credits_menu_index, 0);
 
-        // Select SH2:EE Credits (index 0) -> starts SH2:EE credits FMV.
+        // Select SH2:EE Credits (index 0) -> fades out modal, then fades in SH2:EE credits FMV.
         sm.handle_input(MenuNavAction::Confirm);
+        assert!(sm.is_fading_out);
+        assert_eq!(
+            sm.pending_credits_movie,
+            Some(CreditsMenuOption::Sh2eeCredits)
+        );
+        sm.tick(0.6);
         assert_eq!(
             sm.credits_sub_view,
             CreditsSubView::PlayingMovie {
                 choice: CreditsMenuOption::Sh2eeCredits,
             }
         );
+        assert!(sm.is_fading_in);
+        sm.tick(1.0);
+        // Cancel fades out video, then fades back into ChooserMenu.
         sm.handle_input(MenuNavAction::Cancel);
+        assert!(sm.is_fading_out);
+        sm.tick(0.6);
         assert_eq!(sm.credits_sub_view, CreditsSubView::ChooserMenu);
         assert!(sm.is_fading_in);
+        sm.tick(1.0);
 
         // Mouse hover selects row 5 (`Maria Ending`, y = 100 + 5*27 = 235 -> cy = 11).
         assert!(sm.handle_mouse_move(0.0, 235.0 - 224.0 + 8.0));
         assert_eq!(sm.credits_menu_index, 5);
+        assert_eq!(sm.pending_audio_cue, MenuSoundCue::CursorMove);
         sm.handle_input(MenuNavAction::Confirm);
+        assert!(sm.is_fading_out);
+        sm.tick(0.6);
         assert_eq!(
             sm.credits_sub_view,
             CreditsSubView::PlayingMovie {
                 choice: CreditsMenuOption::MariaEnding,
             }
         );
-        // Cancel / EOF returns straight to ChooserMenu (does NOT chain into credits.bik).
+        assert!(sm.is_fading_in);
+        sm.tick(1.0);
+        // Cancel fades out straight back to ChooserMenu (does NOT chain into credits.bik).
         sm.handle_input(MenuNavAction::Cancel);
+        assert!(sm.is_fading_out);
+        sm.tick(0.6);
         assert_eq!(sm.credits_sub_view, CreditsSubView::ChooserMenu);
         assert!(sm.is_fading_in);
 

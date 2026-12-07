@@ -107,7 +107,7 @@ pub(crate) fn handle_title_menu_key_input(state: &mut AppState, key_code: KeyCod
         return;
     }
 
-    // Confirm / Cancel skips the currently playing FMV in Main Menu `CREDITS` (`SH2-256`)
+    // Confirm / Cancel smoothly fades out the currently playing FMV in Main Menu `CREDITS` (`SH2-256`)
     if state.menu_ctrl.title_sm.phase == TitlePhase::Credits
         && matches!(
             key_code,
@@ -118,10 +118,14 @@ pub(crate) fn handle_title_menu_key_input(state: &mut AppState, key_code: KeyCod
             sh2_ui::menu::CreditsSubView::PlayingMovie { .. }
         )
     {
-        crate::rooms::fmv_player::stop_active_fmv_session(state);
-        state.menu_ctrl.title_sm.credits_movie_step = 0;
-        state.menu_ctrl.title_sm.credits_sub_view = sh2_ui::menu::CreditsSubView::ChooserMenu;
-        state.menu_ctrl.title_sm.start_fade_in_duration(0.5);
+        if !state.menu_ctrl.title_sm.is_fading_out {
+            crate::rooms::fmv_player::fade_out_fmv_audio(
+                state,
+                std::time::Duration::from_millis(450),
+            );
+            state.menu_ctrl.title_sm.pending_credits_movie = None;
+            state.menu_ctrl.title_sm.start_fade_out_duration(0.45);
+        }
         return;
     }
 

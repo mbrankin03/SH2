@@ -97,6 +97,8 @@ pub struct TitleStateMachine {
     pub credits_menu_index: usize,
     /// Active sub-view inside [`TitlePhase::Credits`] (chooser menu, attribution text, or FMV playback).
     pub credits_sub_view: super::types::CreditsSubView,
+    /// Queued credits/ending FMV launched once the `CREDITS` modal finishes fading out (`SH2-256`).
+    pub pending_credits_movie: Option<super::types::CreditsMenuOption>,
     /// `true` when `sh2e/movie/credits.bik` is detected on disk (`SH2-256`).
     pub sh2ee_credits_available: bool,
     /// `true` when a 4K VSR upscaled `credits` MP4 is detected on disk (`SH2-256`).
@@ -144,6 +146,7 @@ impl TitleStateMachine {
             credits_movie_step: 0,
             credits_menu_index: 0,
             credits_sub_view: super::types::CreditsSubView::ChooserMenu,
+            pending_credits_movie: None,
             sh2ee_credits_available: false,
             vsr_4k_credits_available: false,
             pending_audio_cue: MenuSoundCue::None,
@@ -264,9 +267,14 @@ impl TitleStateMachine {
 
     /// Trigger smooth 2.0s fade out (`titleFadeOut` `0x001c30d0`).
     pub fn start_fade_out(&mut self) {
+        self.start_fade_out_duration(TITLE_FADE_DURATION_SECS);
+    }
+
+    /// Trigger smooth fade out over `duration_secs` (e.g. `CREDITS` -> FMV transition).
+    pub fn start_fade_out_duration(&mut self, duration_secs: f32) {
         self.is_fading_out = true;
         self.is_fading_in = false;
-        self.fade_speed = 1.0 / TITLE_FADE_DURATION_SECS;
+        self.fade_speed = 1.0 / duration_secs.max(0.05);
     }
 
     /// Trigger smooth 2.0s fade in (`titleFadeIn` `0x001c1880`).
@@ -297,6 +305,16 @@ impl TitleStateMachine {
             TitlePhase::SplashIntro => {
                 self.phase = TitlePhase::TitleLogo;
                 self.start_fade_in();
+            }
+            TitlePhase::Credits => {
+                self.credits_movie_step = 0;
+                if let Some(choice) = self.pending_credits_movie.take() {
+                    self.credits_sub_view = super::types::CreditsSubView::PlayingMovie { choice };
+                    self.start_fade_in_duration(0.6);
+                } else {
+                    self.credits_sub_view = super::types::CreditsSubView::ChooserMenu;
+                    self.start_fade_in_duration(0.45);
+                }
             }
             TitlePhase::TransitionToGame => {
                 self.fade_alpha = 0.0;

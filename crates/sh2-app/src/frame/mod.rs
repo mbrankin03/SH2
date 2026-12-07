@@ -129,9 +129,7 @@ pub(crate) fn redraw_frame(state: &mut AppState) {
     let is_attract_fmv = !is_in_game
         && state.menu_ctrl.title_sm.attract_movie_requested
         && !state.menu_ctrl.title_sm.is_fading_out;
-    let title_credits_play = if !is_in_game
-        && state.menu_ctrl.title_sm.phase == TitlePhase::Credits
-        && !state.menu_ctrl.title_sm.is_fading_out
+    let title_credits_play = if !is_in_game && state.menu_ctrl.title_sm.phase == TitlePhase::Credits
     {
         match state.menu_ctrl.title_sm.credits_sub_view {
             sh2_ui::menu::CreditsSubView::PlayingMovie { choice } => Some(choice),
@@ -140,6 +138,12 @@ pub(crate) fn redraw_frame(state: &mut AppState) {
     } else {
         None
     };
+    // Tear down any finished `CREDITS` FMV session once the fade-out returned to `ChooserMenu`.
+    if !is_in_game && !is_attract_fmv && title_credits_play.is_none() && state.fmv_session.is_some()
+    {
+        rooms::fmv_player::stop_active_fmv_session(state);
+        rooms::fmv_player::clear_ldr_output_black(state);
+    }
     if is_attract_fmv {
         if state.fmv_session.is_none() {
             if let Some(meta) = lookup_retail_fmv_meta("open") {
@@ -238,7 +242,9 @@ pub(crate) fn redraw_frame(state: &mut AppState) {
             rooms::fmv_player::tick_and_render_fmv_frame(state, dt_sec, aspect, grain_pct, false);
         if eof || state.fmv_session.is_none() {
             rooms::fmv_player::stop_active_fmv_session(state);
+            rooms::fmv_player::clear_ldr_output_black(state);
             state.menu_ctrl.title_sm.credits_movie_step = 0;
+            state.menu_ctrl.title_sm.pending_credits_movie = None;
             state.menu_ctrl.title_sm.credits_sub_view = CreditsSubView::ChooserMenu;
             state.menu_ctrl.title_sm.start_fade_in_duration(0.5);
         }

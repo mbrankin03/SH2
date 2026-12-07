@@ -41,6 +41,25 @@ pub(crate) fn handle_mouse_input(
             return;
         }
 
+        // Left/right click smoothly fades out an active `CREDITS` FMV back to the `CREDITS` modal (`SH2-256`)
+        if state.menu_ctrl.title_sm.phase == sh2_ui::menu::TitlePhase::Credits
+            && matches!(
+                state.menu_ctrl.title_sm.credits_sub_view,
+                sh2_ui::menu::CreditsSubView::PlayingMovie { .. }
+            )
+            && matches!(button, MouseButton::Left | MouseButton::Right)
+        {
+            if !state.menu_ctrl.title_sm.is_fading_out {
+                crate::rooms::fmv_player::fade_out_fmv_audio(
+                    state,
+                    std::time::Duration::from_millis(450),
+                );
+                state.menu_ctrl.title_sm.pending_credits_movie = None;
+                state.menu_ctrl.title_sm.start_fade_out_duration(0.45);
+            }
+            return;
+        }
+
         // Left click confirms/skips the loading screen when active
         if state.menu_ctrl.title_sm.phase == sh2_ui::menu::TitlePhase::TransitionToGame
             && button == MouseButton::Left

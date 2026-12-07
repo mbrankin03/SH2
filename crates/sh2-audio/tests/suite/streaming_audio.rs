@@ -1,8 +1,24 @@
 //! Streaming ADX/AIX multi-layer BGM and ringbuffer-backed FMV audio integration tests (`SH2-180`).
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+/// Polls until the background audio reader thread has drained all test frames and hit EOF
+/// (bounded at 2 s for heavily loaded Windows CI runners), avoiding fixed-sleep timing flakes.
+fn wait_for_producer_eof(eof_emitted: &AtomicBool) {
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while !eof_emitted.load(Ordering::Acquire) {
+        assert!(
+            Instant::now() < deadline,
+            "Timed out waiting for streaming audio producer thread to reach EOF"
+        );
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    // Allow the worker thread to execute `eof_reached.store(true, Ordering::Release)` right after
+    // `read_frames` returns 0.
+    std::thread::sleep(Duration::from_millis(2));
+}
 
 use kira::manager::backend::mock::{MockBackend, MockBackendSettings};
 use kira::manager::{AudioManager, AudioManagerSettings};
@@ -150,10 +166,13 @@ fn test_sh2_180_streaming_fmv_ringbuffer_eof_and_stop() {
     // Emit exactly 2048 stereo frames of constant (0.5, -0.25) then EOF
     let remaining = Arc::new(AtomicUsize::new(2048));
     let rem_clone = Arc::clone(&remaining);
+    let eof_emitted = Arc::new(AtomicBool::new(false));
+    let eof_clone = Arc::clone(&eof_emitted);
     let sound_data =
         StreamingFmvSoundData::from_custom_producer(48_000, 0.5, fmv_track.id(), move |out| {
             let left = rem_clone.load(Ordering::Relaxed);
             if left == 0 {
+                eof_clone.store(true, Ordering::Release);
                 return 0;
             }
             let n = left.min(out.len());
@@ -165,8 +184,7 @@ fn test_sh2_180_streaming_fmv_ringbuffer_eof_and_stop() {
         });
 
     let handle = manager.play(sound_data).expect("play streaming fmv");
-    // Give the background reader thread a few ms to push the 2048 frames + EOF into the ringbuffer
-    std::thread::sleep(Duration::from_millis(20));
+    wait_for_producer_eof(&eof_emitted);
 
     let backend = manager.backend_mut();
     backend.on_start_processing();
@@ -342,6 +360,8 @@ fn test_sh2_180_non_looping_bgm_eof_finishes_and_clears_is_bgm_playing() {
 
     let remaining = Arc::new(AtomicUsize::new(512));
     let rem_clone = Arc::clone(&remaining);
+    let eof_emitted = Arc::new(AtomicBool::new(false));
+    let eof_clone = Arc::clone(&eof_emitted);
     let handle = manager
         .play(StreamingBgmSoundData {
             source: StreamingBgmSource::Custom {
@@ -351,6 +371,7 @@ fn test_sh2_180_non_looping_bgm_eof_finishes_and_clears_is_bgm_playing() {
                     let left = rem_clone.load(Ordering::Relaxed);
                     out_layers[0].clear();
                     if left == 0 {
+                        eof_clone.store(true, Ordering::Release);
                         return 0;
                     }
                     let n = left.min(max_frames);
@@ -368,7 +389,7 @@ fn test_sh2_180_non_looping_bgm_eof_finishes_and_clears_is_bgm_playing() {
         .expect("play short non-looping bgm");
 
     assert!(!handle.is_finished());
-    std::thread::sleep(Duration::from_millis(15));
+    wait_for_producer_eof(&eof_emitted);
 
     let backend = manager.backend_mut();
     backend.on_start_processing();

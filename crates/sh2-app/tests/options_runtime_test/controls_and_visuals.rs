@@ -388,8 +388,8 @@ fn test_sh2_236_low_health_red_cross_toggle_presets_and_persistence() {
     // Open Game tab and toggle row 13 ("Low-Health Red Cross")
     controller.title_sm.phase = TitlePhase::OptionsMenu;
     controller.options_menu.active_tab = OptionsTab::Game;
-    controller.options_menu.selected_index = 13;
-    let (label, val) = controller.options_menu.item_display(13).unwrap();
+    controller.options_menu.selected_index = 12;
+    let (label, val) = controller.options_menu.item_display(12).unwrap();
     assert_eq!(label, "Low-Health Red Cross");
     assert_eq!(val, "ON (PC)");
 
@@ -402,7 +402,7 @@ fn test_sh2_236_low_health_red_cross_toggle_presets_and_persistence() {
             .show_low_health_cross
     );
     assert_eq!(
-        controller.options_menu.item_display(13).unwrap().1,
+        controller.options_menu.item_display(12).unwrap().1,
         "OFF (PS2)"
     );
 

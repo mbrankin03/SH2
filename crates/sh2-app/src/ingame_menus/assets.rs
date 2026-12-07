@@ -128,6 +128,40 @@ pub(crate) fn ensure_memo_assets_loaded(
     }
 }
 
+/// Lazily loads `etc/message/item_x_msg_<lang>.mes` (falling back to `item_msg_<lang>.mes`)
+/// for the active [`sh2_core::config::GameLanguage`] and binds it to `InventoryScreen` (`SH2-263`).
+pub(crate) fn ensure_item_messages_loaded(state: &mut AppState) {
+    let language = state.menu_ctrl.committed_config().game.language;
+    if state.ingame_menus.item_mes_lang == Some(language)
+        && state.ingame_menus.inventory.localized_messages.is_some()
+    {
+        return;
+    }
+    state.ingame_menus.item_mes_lang = Some(language);
+    let (prefer_sh2ee, _) = quality_flags(state);
+    let resolver = AssetPathResolver::resolve();
+    let fallback_root =
+        std::path::PathBuf::from("Silent-Hill-2-Restless-Dreams_Win_EN_Full-Rip/Silent Hill 2");
+    let roots = [resolver.game_root.as_path(), fallback_root.as_path()];
+    let table = load_localized_mes_table(
+        &roots,
+        "etc/message/item_x_msg_e.mes",
+        language.code(),
+        prefer_sh2ee,
+    )
+    .or_else(|| {
+        load_localized_mes_table(
+            &roots,
+            "etc/message/item_msg_e.mes",
+            language.code(),
+            prefer_sh2ee,
+        )
+    })
+    .map(std::sync::Arc::new);
+    state.ingame_menus.item_messages = table.clone();
+    state.ingame_menus.inventory.localized_messages = table;
+}
+
 /// Lazily loads `pic/etc/itemmenu2.tex` (honoring active `WorldTextureQuality`)
 /// for the 1:1 PS2 `TgsItemPitureDraw` item carousel.
 pub(crate) fn ensure_item_atlas_loaded(state: &mut AppState) {

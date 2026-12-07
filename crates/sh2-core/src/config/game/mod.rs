@@ -4,9 +4,9 @@ pub mod enums;
 pub mod loading;
 
 pub use enums::{
-    ActionDifficulty, BloodColor, BulletMultiplier, GameLanguage, RetreatTurnMode,
-    RiddleDifficulty, ViewControlMode, WalkRunControlMode, PS2_BRIGHTNESS_MULTIPLIERS,
-    PS2_DEFAULT_BRIGHTNESS_LEVEL, PS2_MAX_BRIGHTNESS_LEVEL,
+    ActionDifficulty, BloodColor, BulletMultiplier, EndingTrackerMode, GameLanguage,
+    RetreatTurnMode, RiddleDifficulty, ViewControlMode, WalkRunControlMode,
+    PS2_BRIGHTNESS_MULTIPLIERS, PS2_DEFAULT_BRIGHTNESS_LEVEL, PS2_MAX_BRIGHTNESS_LEVEL,
 };
 pub use loading::LoadingScreenStyle;
 
@@ -119,6 +119,10 @@ pub struct DebugOptions {
     /// Off by default so strict 1:1 Vanilla PS2 play is completely untouched (`AGENTS.md` §3.4).
     #[serde(default)]
     pub enable_dev_console: bool,
+    /// Live 1:1 PS2 Ending Tracker HUD overlay mode (`F5` hotkey; `Off` by default so strict
+    /// 1:1 Vanilla PS2 presentation is completely untouched, `SH2-74`, `AGENTS.md` §3.4).
+    #[serde(default)]
+    pub ending_tracker_mode: EndingTrackerMode,
     /// Enable the Real-Time 6-DOF Photo Mode & `.dds` Cutscene Director Inspector (`F11` hotkey,
     /// `SH2-89`). Off by default for strict 1:1 Vanilla PS2 parity (`AGENTS.md` §3.4).
     #[serde(default)]
@@ -135,6 +139,7 @@ impl Default for DebugOptions {
             show_camera_debug: false,
             show_playtest_overlay: false,
             enable_dev_console: false,
+            ending_tracker_mode: EndingTrackerMode::Off,
             enable_photo_mode: false,
         }
     }

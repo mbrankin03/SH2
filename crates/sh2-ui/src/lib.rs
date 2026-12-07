@@ -6,6 +6,7 @@ pub mod button_atlas;
 pub mod credits;
 pub mod credits_attribution;
 pub mod dev_console;
+pub mod ending_tracker;
 pub mod fingerprint;
 pub mod font;
 pub mod gameover;
@@ -42,6 +43,10 @@ pub use credits_attribution::{
 };
 pub use dev_console::{
     draw_dev_console_gui, DEV_CONSOLE_HEIGHT, DEV_CONSOLE_VISIBLE_ROWS, DEV_CONSOLE_WIDTH,
+};
+pub use ending_tracker::{
+    draw_ending_tracker, draw_ending_tracker_at, measure_ending_tracker, EndingTrackerRect,
+    ENDING_TRACKER_MARGIN_PX,
 };
 pub use fingerprint::UiFingerprintHasher;
 pub use font::TextRasterizer;

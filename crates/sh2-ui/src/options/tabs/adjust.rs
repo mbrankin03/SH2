@@ -260,28 +260,20 @@ impl OptionsMenu {
             2 => self.draft_config.game.subtitles = !self.draft_config.game.subtitles,
             3 => {
                 let g = &mut self.draft_config.game;
-                g.language = if forward {
-                    g.language.next()
-                } else {
-                    g.language.prev()
-                };
-            }
-            4 => {
-                let g = &mut self.draft_config.game;
                 g.bullet_multiplier = if forward {
                     g.bullet_multiplier.next()
                 } else {
                     g.bullet_multiplier.prev()
                 };
             }
-            5 => self.draft_config.game.save_anywhere = !self.draft_config.game.save_anywhere,
-            6 => {
+            4 => self.draft_config.game.save_anywhere = !self.draft_config.game.save_anywhere,
+            5 => {
                 self.draft_config.game.enable_delayed_fade_in =
                     !self.draft_config.game.enable_delayed_fade_in;
             }
-            7 => return Some(OptionsSoundCue::LaunchTestRooms),
-            8 => self.draft_config.game.auto_load = !self.draft_config.game.auto_load,
-            9 => {
+            6 => return Some(OptionsSoundCue::LaunchTestRooms),
+            7 => self.draft_config.game.auto_load = !self.draft_config.game.auto_load,
+            8 => {
                 let g = &mut self.draft_config.game;
                 g.blood_color = if forward {
                     g.blood_color.next()
@@ -289,13 +281,13 @@ impl OptionsMenu {
                     g.blood_color.prev()
                 };
             }
-            10 => {
+            9 => {
                 self.draft_config.game.view_control = self.draft_config.game.view_control.toggle();
             }
-            11 => {
+            10 => {
                 self.draft_config.game.retreat_turn = self.draft_config.game.retreat_turn.toggle();
             }
-            12 => {
+            11 => {
                 let g = &mut self.draft_config.game;
                 g.walk_run_control = if forward {
                     g.walk_run_control.next()
@@ -303,11 +295,11 @@ impl OptionsMenu {
                     g.walk_run_control.prev()
                 };
             }
-            13 => {
+            12 => {
                 self.draft_config.game.show_low_health_cross =
                     !self.draft_config.game.show_low_health_cross;
             }
-            14 => self.cycle_loading_screen_style_gated(forward),
+            13 => self.cycle_loading_screen_style_gated(forward),
             _ => return Some(OptionsSoundCue::None),
         }
         None
@@ -351,6 +343,11 @@ impl OptionsMenu {
                     !self.draft_config.debug.enable_dev_console;
             }
             8 => {
+                let mode = self.draft_config.debug.ending_tracker_mode;
+                self.draft_config.debug.ending_tracker_mode =
+                    if forward { mode.next() } else { mode.prev() };
+            }
+            9 => {
                 self.draft_config.debug.enable_photo_mode =
                     !self.draft_config.debug.enable_photo_mode;
             }

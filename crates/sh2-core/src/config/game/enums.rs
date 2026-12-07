@@ -387,3 +387,48 @@ impl WalkRunControlMode {
         }
     }
 }
+
+/// Live 1:1 PS2 Ending Tracker HUD overlay mode (`SH2-74`, native-upgrade debug option).
+///
+/// Defaults to [`Self::Off`] so strict 1:1 Vanilla PS2 presentation is completely untouched
+/// (`AGENTS.md` §3.4). Cycled in-game via `F5` (`Off -> Minimal -> Detailed -> Off`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum EndingTrackerMode {
+    /// Disabled (1:1 Vanilla PS2 presentation; default).
+    #[default]
+    Off,
+    /// Compact corner badge showing predicted ending + live `L / M / W` scores + special badge.
+    Minimal,
+    /// Full translucent HUD panel showing scores, all 8 continuous counters vs thresholds,
+    /// all 9 story flags, seen-ending tie-breaker biases, and Rebirth/Dog/UFO item status.
+    Detailed,
+}
+
+impl EndingTrackerMode {
+    /// User-facing label for the Options → Debug menu.
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Off => "OFF (F5)",
+            Self::Minimal => "MINIMAL (F5)",
+            Self::Detailed => "DETAILED (F5)",
+        }
+    }
+
+    /// Cycle forward (`Off -> Minimal -> Detailed -> Off`).
+    pub const fn next(self) -> Self {
+        match self {
+            Self::Off => Self::Minimal,
+            Self::Minimal => Self::Detailed,
+            Self::Detailed => Self::Off,
+        }
+    }
+
+    /// Cycle backward (`Off -> Detailed -> Minimal -> Off`).
+    pub const fn prev(self) -> Self {
+        match self {
+            Self::Off => Self::Detailed,
+            Self::Minimal => Self::Off,
+            Self::Detailed => Self::Minimal,
+        }
+    }
+}

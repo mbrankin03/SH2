@@ -24,10 +24,10 @@ pub use controls::{
     PS2_HEAVY_PRESSURE_THRESHOLD_NORM,
 };
 pub use game::{
-    ActionDifficulty, BloodColor, BulletMultiplier, DebugOptions, EnhancedPreset, GameLanguage,
-    GameOptions, LoadingScreenStyle, RetreatTurnMode, RiddleDifficulty, ViewControlMode,
-    WalkRunControlMode, PS2_BRIGHTNESS_MULTIPLIERS, PS2_DEFAULT_BRIGHTNESS_LEVEL,
-    PS2_MAX_BRIGHTNESS_LEVEL,
+    ActionDifficulty, BloodColor, BulletMultiplier, DebugOptions, EndingTrackerMode,
+    EnhancedPreset, GameLanguage, GameOptions, LoadingScreenStyle, RetreatTurnMode,
+    RiddleDifficulty, ViewControlMode, WalkRunControlMode, PS2_BRIGHTNESS_MULTIPLIERS,
+    PS2_DEFAULT_BRIGHTNESS_LEVEL, PS2_MAX_BRIGHTNESS_LEVEL,
 };
 pub use mods::{ModEntryConfig, ModsConfig};
 pub use video::{

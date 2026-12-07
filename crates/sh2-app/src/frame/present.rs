@@ -203,6 +203,11 @@ pub(super) fn present_to_surface(state: &mut AppState, is_in_game: bool) -> Opti
                 &mut encoder,
                 &surface_view,
             );
+            crate::ending_tracker_hud::render_ending_tracker_if_enabled(
+                state,
+                &mut encoder,
+                &surface_view,
+            );
         }
 
         // If single-screen Status/Inventory, Paper Map, or Memo Reader is active, render it

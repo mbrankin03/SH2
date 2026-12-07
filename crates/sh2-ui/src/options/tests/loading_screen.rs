@@ -11,10 +11,10 @@ fn options_game_tab_loading_screen_cycles_and_syncs_instant() {
     let mut menu = OptionsMenu::new(cfg);
 
     menu.active_tab = OptionsTab::Game;
-    assert_eq!(menu.item_count(), 15);
-    menu.selected_index = 14;
+    assert_eq!(menu.item_count(), 14);
+    menu.selected_index = 13;
 
-    let (label, val) = menu.item_display(14).expect("row 14 Loading Screen");
+    let (label, val) = menu.item_display(13).expect("row 13 Loading Screen");
     assert_eq!(label, "Loading Screen");
     assert_eq!(val, "Retail (64x64)");
     assert!(!menu.draft_config.debug.instant_room_transitions);
@@ -24,14 +24,14 @@ fn options_game_tab_loading_screen_cycles_and_syncs_instant() {
         menu.draft_config.game.loading_screen_style,
         LoadingScreenStyle::RetailFootstepsSh2eeHd
     );
-    assert_eq!(menu.item_display(14).unwrap().1, "SH2:EE HD (256x256)");
+    assert_eq!(menu.item_display(13).unwrap().1, "SH2:EE HD (256x256)");
 
     menu.adjust_value(1);
     assert_eq!(
         menu.draft_config.game.loading_screen_style,
         LoadingScreenStyle::Ps2PrototypeText
     );
-    assert_eq!(menu.item_display(14).unwrap().1, "PS2 Prototype");
+    assert_eq!(menu.item_display(13).unwrap().1, "PS2 Prototype");
 
     menu.adjust_value(1);
     assert_eq!(
@@ -39,7 +39,7 @@ fn options_game_tab_loading_screen_cycles_and_syncs_instant() {
         LoadingScreenStyle::Instant
     );
     assert!(menu.draft_config.debug.instant_room_transitions);
-    assert_eq!(menu.item_display(14).unwrap().1, "Instant (Skip)");
+    assert_eq!(menu.item_display(13).unwrap().1, "Instant (Skip)");
 
     // Unified Debug -> Instant Room Cuts row 0 reflects Instant and clears back to Original
     menu.active_tab = OptionsTab::Debug;
@@ -56,8 +56,8 @@ fn options_game_tab_loading_screen_cycles_and_syncs_instant() {
     if let Ok(out_dir) = std::env::var("SH2_PREVIEW_OUT") {
         let _ = std::fs::create_dir_all(&out_dir);
         menu.active_tab = OptionsTab::Game;
-        menu.selected_index = 14;
-        menu.scroll_offset = 5;
+        menu.selected_index = 13;
+        menu.scroll_offset = 4;
         let font = AtlasFont::load_embedded();
         let mut rast = TextRasterizer::new(1280, 960);
         draw_options_screen(&menu, &font, &mut rast);
@@ -115,7 +115,7 @@ fn options_game_tab_gates_sh2ee_hd_when_footmark_tbn2_absent() {
 
     // Cycling skips RetailFootstepsSh2eeHd -> Ps2PrototypeText -> Instant -> RetailFootstepsOriginal
     menu.active_tab = OptionsTab::Game;
-    menu.selected_index = 14;
+    menu.selected_index = 13;
     menu.adjust_value(1);
     assert_eq!(
         menu.draft_config.game.loading_screen_style,

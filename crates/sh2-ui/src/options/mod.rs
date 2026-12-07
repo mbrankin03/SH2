@@ -7,6 +7,7 @@
 
 pub mod hdr_wizard;
 mod hdr_wizard_input;
+mod localized_strings;
 mod navigation;
 mod render;
 mod sh2ee_gate;
@@ -168,6 +169,8 @@ pub struct OptionsMenu {
     pub sh2ee_footmark_present: bool,
     /// Optional parsed preferences from `<game_root>/d3d8.ini` (`SH2-256`).
     pub sh2ee_d3d8_ini_prefs: Option<sh2_assets::Sh2eeD3d8IniPrefs>,
+    /// Optional localized `option_msg_<lang>.mes` table (`SH2-263`).
+    pub localized_messages: Option<std::sync::Arc<sh2_assets::formats::mes::MessageTable>>,
 }
 
 impl OptionsMenu {
@@ -199,7 +202,16 @@ impl OptionsMenu {
             sh2ee_credits_bik_present: false,
             sh2ee_footmark_present: true,
             sh2ee_d3d8_ini_prefs: None,
+            localized_messages: None,
         }
+    }
+
+    /// Sets the localized `option_msg_<lang>.mes` table used when rendering Options (`SH2-263`).
+    pub fn set_localized_messages(
+        &mut self,
+        messages: Option<std::sync::Arc<sh2_assets::formats::mes::MessageTable>>,
+    ) {
+        self.localized_messages = messages;
     }
 
     /// Populates the discovered mod list for the `MOD MANAGER` tab (`SH2-29`).

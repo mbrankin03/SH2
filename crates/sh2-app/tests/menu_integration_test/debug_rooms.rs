@@ -20,17 +20,66 @@ fn test_options_debug_tab_and_loading_screen_selection() {
     controller.options_menu.active_tab = OptionsTab::Debug;
     controller.options_menu.selected_index = 0;
     assert_eq!(controller.options_menu.active_tab, OptionsTab::Debug);
-    assert_eq!(controller.options_menu.item_count(), 9);
+    assert_eq!(controller.options_menu.item_count(), 10);
 
-    // Row 8: Photo Mode & Director defaults to OFF (vanilla untouched) and toggles cleanly (`SH2-89`)
-    assert!(!controller.options_menu.draft_config.debug.enable_photo_mode);
-    let (pm_label, pm_val) = controller.options_menu.item_display(8).unwrap();
-    assert_eq!(pm_label, "Photo Mode & Director");
-    assert_eq!(pm_val, "OFF");
+    // Row 8: Ending Tracker HUD defaults to OFF (vanilla untouched) and cycles Off -> Minimal -> Detailed -> Off
+    assert_eq!(
+        controller
+            .options_menu
+            .draft_config
+            .debug
+            .ending_tracker_mode,
+        sh2_core::config::EndingTrackerMode::Off
+    );
+    let (et_label, et_val) = controller.options_menu.item_display(8).unwrap();
+    assert_eq!(et_label, "Ending Tracker HUD");
+    assert_eq!(et_val, "OFF (F5)");
     controller.options_menu.selected_index = 8;
     controller.handle_nav(MenuNavAction::Right);
+    assert_eq!(
+        controller
+            .options_menu
+            .draft_config
+            .debug
+            .ending_tracker_mode,
+        sh2_core::config::EndingTrackerMode::Minimal
+    );
+    assert_eq!(
+        controller.options_menu.item_display(8).unwrap().1,
+        "MINIMAL (F5)"
+    );
+    controller.handle_nav(MenuNavAction::Right);
+    assert_eq!(
+        controller
+            .options_menu
+            .draft_config
+            .debug
+            .ending_tracker_mode,
+        sh2_core::config::EndingTrackerMode::Detailed
+    );
+    assert_eq!(
+        controller.options_menu.item_display(8).unwrap().1,
+        "DETAILED (F5)"
+    );
+    controller.handle_nav(MenuNavAction::Right);
+    assert_eq!(
+        controller
+            .options_menu
+            .draft_config
+            .debug
+            .ending_tracker_mode,
+        sh2_core::config::EndingTrackerMode::Off
+    );
+
+    // Row 9: Photo Mode & Director defaults to OFF (vanilla untouched) and toggles cleanly (`SH2-89`)
+    assert!(!controller.options_menu.draft_config.debug.enable_photo_mode);
+    let (pm_label, pm_val) = controller.options_menu.item_display(9).unwrap();
+    assert_eq!(pm_label, "Photo Mode & Director");
+    assert_eq!(pm_val, "OFF");
+    controller.options_menu.selected_index = 9;
+    controller.handle_nav(MenuNavAction::Right);
     assert!(controller.options_menu.draft_config.debug.enable_photo_mode);
-    let (_, pm_val_on) = controller.options_menu.item_display(8).unwrap();
+    let (_, pm_val_on) = controller.options_menu.item_display(9).unwrap();
     assert_eq!(pm_val_on, "ON (F11)");
     controller.options_menu.selected_index = 0;
 

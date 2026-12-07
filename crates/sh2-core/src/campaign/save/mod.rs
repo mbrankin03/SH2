@@ -109,6 +109,18 @@ pub struct CampaignSaveSnapshot {
     /// Optional native-upgrade live 3D thumbnail `(width, height, rgba)`.
     #[serde(default)]
     pub thumbnail_rgba: Option<(u16, u16, Vec<u8>)>,
+    /// Live ending-point telemetry (`sh2pc.exe` `0x01f7adcc..0x01f7ae7b`, `SH2-74`).
+    #[serde(default)]
+    pub ending_tracker: crate::endings::EndingPointTracker,
+    /// Cumulative HP damage taken by James (`playing.jms_damage_total` `0x01dbbfa8`, `SH2-74`).
+    #[serde(default)]
+    pub jms_damage_total: f32,
+    /// Cumulative HP damage dealt to Maria by enemies (`playing.mar_damage_by_enemy` `0x01dbbfac`, `SH2-74`).
+    #[serde(default)]
+    pub mar_damage_by_enemy: f32,
+    /// Cumulative HP damage dealt to Maria by James (`playing.mar_damage_by_jms` `0x01dbbfb0`, `SH2-74`).
+    #[serde(default)]
+    pub mar_damage_by_jms: f32,
 }
 
 const fn default_save_version() -> u32 {
@@ -232,6 +244,10 @@ mod tests {
             event_flags_words: Vec::new(),
             inventory_items: Vec::new(),
             thumbnail_rgba: None,
+            ending_tracker: crate::endings::EndingPointTracker::default(),
+            jms_damage_total: 0.0,
+            mar_damage_by_enemy: 0.0,
+            mar_damage_by_jms: 0.0,
         }
     }
 

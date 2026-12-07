@@ -26,6 +26,7 @@ impl AppMenuController {
             self.audio_pack_status,
         );
         reopened.inherit_sh2ee_state_from(&self.options_menu);
+        reopened.set_localized_messages(self.options_menu.localized_messages.clone());
         reopened.set_audio_devices(fresh_devices);
         reopened.set_mods(existing_mods);
         self.options_menu = reopened;

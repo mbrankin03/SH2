@@ -119,7 +119,7 @@ fn test_reopen_options_menu_preserves_sh2ee_install_and_footmark_gates() {
     );
 
     controller.options_menu.active_tab = OptionsTab::Game;
-    controller.options_menu.selected_index = 14;
+    controller.options_menu.selected_index = 13;
     controller.options_menu.adjust_value(1);
     assert_eq!(
         controller
@@ -152,7 +152,7 @@ fn test_reopen_options_menu_preserves_sh2ee_install_and_footmark_gates() {
     assert!(controller.options_menu.sh2ee_d3d8_ini_prefs.is_none());
 
     controller.options_menu.active_tab = OptionsTab::Game;
-    controller.options_menu.selected_index = 14;
+    controller.options_menu.selected_index = 13;
     controller.options_menu.adjust_value(1);
     assert_eq!(
         controller

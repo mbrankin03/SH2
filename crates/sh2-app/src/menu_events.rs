@@ -64,10 +64,12 @@ pub(crate) fn sync_audio_config(state: &mut AppState, cfg: &AppConfig) {
         resolver.has_4k_vsr_fmv_pack(),
     );
     state.fmv_playback.enable_restored_cut_audio = cfg.audio.enable_restored_cut_audio;
+    state.fmv_playback.subtitles_enabled = cfg.game.subtitles;
     state.fmv_playback.video_source = resolved_fmv_source;
     #[cfg(feature = "dev-tools")]
     {
         state.fmv_viewer.enable_restored_cut_audio = cfg.audio.enable_restored_cut_audio;
+        state.fmv_viewer.subtitles_enabled = cfg.game.subtitles;
         state.fmv_viewer.video_source = resolved_fmv_source.to_debug_source();
         state.fmv_viewer.prefer_hd_source = !matches!(
             resolved_fmv_source,
@@ -323,9 +325,10 @@ pub(crate) fn apply_pending_engine_config(state: &mut AppState) {
 
     // 1. Audio Engine volume updates, audio pack source hot-swap, and device re-binding
     sync_audio_config(state, &cfg);
-    // Invalidate cached localized `.mes` tables so language changes take effect live (`SH2-262`).
+    // Invalidate cached localized `.mes` tables so language changes take effect live (`SH2-262`, `SH2-263`).
     state.ingame_menus.invalidate_localized_messages();
     state.campaign_messages.invalidate_language_caches();
+    state.menu_ctrl.refresh_option_messages(&cfg);
     state.menu_ctrl.refresh_save_dir(&cfg);
     #[cfg(feature = "dev-tools")]
     {
@@ -460,8 +463,14 @@ pub(crate) fn apply_pending_engine_config(state: &mut AppState) {
         .set_bindings(cfg.controls.ps2_bindings.clone());
     state.sync_cursor_grab_for_camera();
 
-    // 4. Collision wireframe (`SH2-253`), Playtest Debug Overlay & Developer Console visibility sync (`SH2-201`)
+    // 4. Collision wireframe (`SH2-253`), Ending Tracker HUD (`SH2-74`), Playtest Debug Overlay & Developer Console visibility sync (`SH2-201`)
     state.debug_collision_overlay = cfg.debug.show_collision_wireframe;
+    state.ending_tracker_mode = cfg.debug.ending_tracker_mode;
+    if state.ending_tracker_mode == sh2_core::config::EndingTrackerMode::Off {
+        state.ending_tracker_surface = None;
+    } else if let Some(ref mut surf) = state.ending_tracker_surface {
+        surf.last_refresh = None;
+    }
     #[cfg(feature = "dev-tools")]
     {
         state

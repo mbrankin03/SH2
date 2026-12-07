@@ -109,13 +109,11 @@ pub(crate) fn item_description<'a>(
 
 /// Retail PC `item_x_msg_<lang>.mes` message ID for inspecting `item_id` in the Inventory
 /// Examine screen (`sh2pc.exe` `FUN_004710e0` `0x004710e0` lines 1573–1648 for fullscreen
-/// letters/books/boards, and `FUN_004729d0` `0x004729d0` lines 2253–2600 for examine captions).
+/// letters/books/boards, and `FUN_004729d0` `0x004729d0` lines 2324–2397, 2569–2600 for
+/// examine captions).
 #[must_use]
 pub(crate) const fn item_examine_msg_id(item_id: u8) -> Option<usize> {
     match item_id {
-        // `FUN_004729d0` (`0x004729d0` lines 2253–2260): Flashlight dead-battery / broken-switch captions
-        0x12 => Some(0xD5),
-        0x13 => Some(0xD6),
         // `FUN_004710e0` (`0x004710e0` lines 1573–1648): Fullscreen letters, books, boards & birthday card
         0x15 => Some(0xCF), // Letter from Mary (`p_letterm.tex`, multi-page)
         0x16 => Some(0xD2), // Laura's letter (`p_laura_letter.tex`, multi-page)
@@ -126,20 +124,20 @@ pub(crate) const fn item_examine_msg_id(item_id: u8) -> Option<usize> {
         0x51 => Some(0xF8), // Red Board (`xredhouban.tex`, Born From a Wish)
         0x54 => Some(0xF9), // Birthday card and present (`p_birthday.tex`, Born From a Wish)
         // `FUN_004729d0` (`0x004729d0` lines 2324–2397, 2569–2600): Item examine captions
-        0x17 => Some(0xCC),        // Videotape
-        0x18 => Some(0xBF),        // Angela's knife
-        0x1C => Some(0xC0),        // Clock key
-        0x1D => Some(0xC4),        // Courtyard key
-        0x1E => Some(0xC6),        // Fire escape key
-        0x1F => Some(0xC8),        // Lyne house key
-        0x20 => Some(0xC9),        // Apartment stairway key
-        0x24 | 0x4D => Some(0xCE), // "A snake is carved into its stem." (`0x4D` in `sh2pc.exe:2387`)
-        0x29 => Some(0xCA),        // Spiral-writing key
-        0x2B => Some(0xCB),        // Key to hotel room 312
-        0x32 => Some(0xC1),        // Coin [Snake] reverse side
-        0x33 => Some(0xF4),        // Coin [Old Man] reverse side (`DAT_009417aa == 2`)
-        0x34 => Some(0xF5),        // Coin [Prisoner] reverse side (`DAT_009417aa == 2`)
-        0x37 => Some(0xBE),        // Dry cell battery
+        0x17 => Some(0xCC), // Videotape
+        0x18 => Some(0xBF), // Angela's knife
+        0x1C => Some(0xC0), // Clock key
+        0x1D => Some(0xC4), // Courtyard key
+        0x1E => Some(0xC6), // Fire escape key
+        0x1F => Some(0xC8), // Lyne house key
+        0x20 => Some(0xC9), // Apartment stairway key
+        0x29 => Some(0xCA), // Spiral-writing key
+        0x2B => Some(0xCB), // Key to hotel room 312
+        0x32 => Some(0xC1), // Coin [Snake] reverse side
+        0x33 => Some(0xF4), // Coin [Old Man] reverse side (`DAT_009417aa == 2`)
+        0x34 => Some(0xF5), // Coin [Prisoner] reverse side (`DAT_009417aa == 2`)
+        0x37 => Some(0xBE), // Dry cell battery
+        0x4D => Some(0xCE), // Obsidian goblet ("A snake is carved into its stem.")
         _ => None,
     }
 }

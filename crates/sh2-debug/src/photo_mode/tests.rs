@@ -251,3 +251,68 @@ fn safe_frame_guides_compute_exact_aspect_rects() {
     assert_eq!(all.len(), 4);
     assert!(compute_safe_frame_rects(STANDARD_16X9_ASPECT, SafeFrameGuide::Off).is_empty());
 }
+
+#[test]
+fn director_voice_sync_computes_exact_seek_and_stop_actions() {
+    // Cutscene without voice.afs stream
+    assert_eq!(
+        compute_director_voice_sync(0, 0, 120.0),
+        DirectorVoiceSync::NoVoiceStream
+    );
+
+    // `first_toilet` (`stream_no = 60117`, `stream_start = 246`): before stream_start stops voice
+    assert_eq!(
+        compute_director_voice_sync(60117, 246, 0.0),
+        DirectorVoiceSync::StopBeforeStreamStart
+    );
+    assert_eq!(
+        compute_director_voice_sync(60117, 246, 245.5),
+        DirectorVoiceSync::StopBeforeStreamStart
+    );
+
+    // Exactly at stream_start -> 0.0 s
+    assert_eq!(
+        compute_director_voice_sync(60117, 246, 246.0),
+        DirectorVoiceSync::SeekToSeconds(0.0)
+    );
+
+    // 90 frames past stream_start at 30 Hz -> 3.0 s
+    match compute_director_voice_sync(60117, 246, 336.0) {
+        DirectorVoiceSync::SeekToSeconds(secs) => assert!((secs - 3.0).abs() < 1e-6),
+        other => panic!("expected SeekToSeconds(3.0), got {other:?}"),
+    }
+}
+
+#[test]
+fn director_voice_resync_pending_survives_photo_mode_exit_until_consumed() {
+    let mut player = synthetic_demo_player(400);
+    player.info.stream_no = 60117;
+    player.info.stream_start = 246;
+
+    let mut pm = PhotoModeState::default();
+    pm.enter(
+        player.camera.eye,
+        player.camera.interest,
+        player.camera.roll_radians,
+        player.camera.fov_y_radians,
+        Some(&player),
+    );
+    assert!(!pm.director.voice_resync_pending);
+    assert_eq!(pm.director.take_pending_voice_sync(&player), None);
+
+    // Scrub to frame 306 (60 frames past stream_start -> 2.0 s)
+    pm.director.pending_action = Some(DirectorAction::SeekFrame(306.0));
+    assert!(pm.director.apply_pending_to_player(&mut player, true));
+    assert!(pm.director.voice_resync_pending);
+
+    // Exiting Photo Mode must preserve `voice_resync_pending` for the resuming cutscene tick
+    pm.exit();
+    assert!(pm.director.voice_resync_pending);
+
+    match pm.director.take_pending_voice_sync(&player) {
+        Some(DirectorVoiceSync::SeekToSeconds(secs)) => assert!((secs - 2.0).abs() < 1e-6),
+        other => panic!("expected SeekToSeconds(2.0), got {other:?}"),
+    }
+    assert!(!pm.director.voice_resync_pending);
+    assert_eq!(pm.director.take_pending_voice_sync(&player), None);
+}

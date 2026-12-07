@@ -58,6 +58,7 @@ impl AudioEngine {
             .map_err(|e| AudioError::PlaybackError(e.to_string()))?;
         self.active_voice_handle = Some(handle);
         self.voice_paused = false;
+        self.pending_voice_seek_secs.set(None);
 
         self.active_dialogue = Some(ActiveDialogue {
             message,
@@ -79,6 +80,19 @@ impl AudioEngine {
     /// with `first_toilet` `demo_no == 1` exempt at `1.0` per `SeBgmManager` `0x00194300` / `0x00516430`).
     /// Output volume scaling (`voice_volume * master_volume`) is applied once on `voice_track`.
     pub fn play_cutscene_voice(&mut self, wav: &WavEntry) -> Result<(), AudioError> {
+        self.play_cutscene_voice_at(wav, 0.0)
+    }
+
+    /// Plays a decoded cutscene voice stream (`WavEntry` from `voice.afs`) starting at `start_secs`
+    /// seconds into the clip (`SH2-63`, `SH2-89`).
+    ///
+    /// If `start_secs` is at or beyond the clip duration, any active voice stream is stopped and
+    /// `Ok(())` is returned without playing trailing silence.
+    pub fn play_cutscene_voice_at(
+        &mut self,
+        wav: &WavEntry,
+        start_secs: f64,
+    ) -> Result<(), AudioError> {
         self.stop_voice(Duration::from_millis(20));
 
         let voice_track = self
@@ -86,12 +100,20 @@ impl AudioEngine {
             .as_ref()
             .ok_or_else(|| AudioError::InitError("No voice track".into()))?;
         let (play_rate, frames) = wav_entry_to_frames_48k(wav);
+        let start_secs = start_secs.max(0.0);
+        let duration_secs = frames.len() as f64 / play_rate.max(1) as f64;
+        if start_secs >= duration_secs {
+            return Ok(());
+        }
 
         // `voice_track` already applies `(self.voice_volume * self.master_volume)`; keep the
         // per-sound gain at unity (`1.0`) so lowering sliders never double-attenuates dialogue (`SH2-188`).
-        let settings = StaticSoundSettings::new()
+        let mut settings = StaticSoundSettings::new()
             .output_destination(voice_track)
             .volume(Volume::Amplitude(1.0));
+        if start_secs > 0.0 {
+            settings = settings.start_position(kira::sound::PlaybackPosition::Seconds(start_secs));
+        }
 
         let sound_data = StaticSoundData {
             sample_rate: play_rate,
@@ -109,7 +131,28 @@ impl AudioEngine {
             .map_err(|e| AudioError::PlaybackError(e.to_string()))?;
         self.active_voice_handle = Some(handle);
         self.voice_paused = false;
+        self.pending_voice_seek_secs.set(None);
         Ok(())
+    }
+
+    /// Seeks the currently active (playing or paused) cutscene/dialogue voice stream to
+    /// `position_secs` seconds (`SH2-89`).
+    ///
+    /// Returns `true` if an active `StaticSoundHandle` accepted the seek command, or `false` if no
+    /// live voice handle exists (e.g. voice has not started yet or already stopped).
+    pub fn seek_voice(&mut self, position_secs: f64) -> bool {
+        if let Some(ref mut handle) = self.active_voice_handle {
+            if !matches!(
+                handle.state(),
+                kira::sound::PlaybackState::Stopped | kira::sound::PlaybackState::Stopping
+            ) {
+                let target = position_secs.max(0.0);
+                handle.seek_to(target);
+                self.pending_voice_seek_secs.set(Some(target));
+                return true;
+            }
+        }
+        false
     }
 
     /// Stops any currently playing voice stream (`SeCall(0x3F4)` on cutscene skip).
@@ -122,6 +165,7 @@ impl AudioEngine {
             });
         }
         self.voice_paused = false;
+        self.pending_voice_seek_secs.set(None);
         self.active_dialogue = None;
     }
 
@@ -174,15 +218,21 @@ impl AudioEngine {
         if self.voice_paused {
             return None;
         }
-        self.active_voice_handle
-            .as_ref()
-            .filter(|h| {
-                !matches!(
-                    h.state(),
-                    kira::sound::PlaybackState::Stopped | kira::sound::PlaybackState::Stopping
-                )
-            })
-            .map(|h| h.position() as f32)
+        let handle = self.active_voice_handle.as_ref().filter(|h| {
+            !matches!(
+                h.state(),
+                kira::sound::PlaybackState::Stopped | kira::sound::PlaybackState::Stopping
+            )
+        })?;
+        let pos = handle.position();
+        if let Some(target) = self.pending_voice_seek_secs.get() {
+            // Suppress stale pre-seek audio-thread timestamps until Kira commits `seek_to`.
+            if (pos - target).abs() > 0.25 {
+                return None;
+            }
+            self.pending_voice_seek_secs.set(None);
+        }
+        Some(pos as f32)
     }
 
     /// Per-frame update step: advances active dialogue subtitle triggers while voice is unpaused.

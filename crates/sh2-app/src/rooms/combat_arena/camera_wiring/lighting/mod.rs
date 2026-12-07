@@ -1,0 +1,218 @@
+//! Look-coupled pocket/eye flashlight, `.dds` cutscene spotlight, `CharacterLightPool`,
+//! and PS2 room darkness/shadow uniform synchronization (`SH2-93`, `SH2-136`).
+
+mod character_pool;
+mod gameplay_uniforms;
+
+use crate::state::AppState;
+
+use super::parse_ps2_stage_and_room;
+
+/// Uploads the active look-coupled pocket/eye flashlight ray (or `.dds` cutscene spotlight override)
+/// into `RenderContext` (`SH2-93`).
+pub(crate) fn update_spotlight_uniforms(state: &mut AppState, alpha: f32) {
+    #[cfg(feature = "dev-tools")]
+    let (spot_pos, light_dir) = crate::photo_mode_hud::resolve_photo_flashlight_ray(state, alpha);
+    #[cfg(not(feature = "dev-tools"))]
+    let (spot_pos, light_dir) = state.sim_core.interpolated_flashlight_ray(alpha);
+    let lighting_profile = state
+        .menu_ctrl
+        .options_menu
+        .original_config
+        .video
+        .lighting_profile;
+    let active_demo_snapshot = state
+        .drama_demo_session
+        .as_ref()
+        .filter(|s| s.player.locks_gameplay_input())
+        .map(|s| {
+            let demo_lights: Vec<sh2_assets::formats::demo::DemoLightState> =
+                s.player.dds_lights().to_vec();
+            (
+                s.player.info.stage_name,
+                s.player.atmosphere.ambient_tint_rgba,
+                s.player.camera.eye,
+                s.player
+                    .player_handoff_transform()
+                    .map(|(pos, _)| pos)
+                    .unwrap_or(state.sim_core.scenario.player_position),
+                s.player.closet_fix.flashlight_suppressed
+                    || sh2_core::lighting::should_disable_cutscene_flashlight(
+                        u32::from(s.player.info.demo_no),
+                        lighting_profile,
+                    ),
+                demo_lights,
+            )
+        });
+    let ambient_tint = active_demo_snapshot
+        .as_ref()
+        .map(|(_, tint, _, _, _, _)| *tint)
+        .unwrap_or([1.0, 1.0, 1.0, 1.0]);
+
+    let video = &state.menu_ctrl.options_menu.original_config.video;
+    let effective_room_code = active_demo_snapshot
+        .as_ref()
+        .map(|(stage, _, _, _, _, _)| *stage)
+        .unwrap_or(state.sim_core.scenario.current_room.as_str());
+    let (stage_code, room_num) = parse_ps2_stage_and_room(effective_room_code);
+    let draw_env = sh2_core::lighting::lookup_draw_env(stage_code, room_num).map(|raw| {
+        sh2_core::lighting::apply_draw_env_fixes(raw, effective_room_code, video.lighting_profile)
+    });
+    let (env_amb_rgb, outer_cos, packed_map_id, world_color_rgb) = if let Some(env) = draw_env {
+        (
+            env.ambient,
+            env.flashlight_outer_rad.cos().clamp(0.45, 0.92),
+            sh2_core::lighting::packed_map_id_from_draw_env(&env),
+            Some(env.clear_color_rgb),
+        )
+    } else {
+        (
+            [0.15, 0.15, 0.15],
+            std::f32::consts::FRAC_PI_4.cos(),
+            None,
+            None,
+        )
+    };
+    let env_lum = env_amb_rgb[0].max(env_amb_rgb[1]).max(env_amb_rgb[2]);
+    let is_dark_room = env_lum < 0.45;
+    let base_amb_scale = (env_lum * 2.2).clamp(0.25, 2.2);
+
+    let is_demo_active = active_demo_snapshot.is_some();
+    let demo_lights_for_clustered: Option<Vec<sh2_assets::formats::demo::DemoLightState>> =
+        active_demo_snapshot
+            .as_ref()
+            .map(|(_, _, _, _, _, lights)| lights.clone());
+    let spot_uniforms =
+        if let Some((_, _, cam_eye, actor_pos, flashlight_suppressed, demo_lights)) =
+            active_demo_snapshot
+        {
+            sh2_renderer::light::build_cutscene_light_uniforms(
+                &mut state.char_light_pool,
+                &sh2_renderer::light::CutsceneLightInput {
+                    draw_env: draw_env.as_ref(),
+                    demo_lights: &demo_lights,
+                    ambient_tint,
+                    base_amb_scale,
+                    is_dark_room,
+                    cam_eye,
+                    actor_pos,
+                    flashlight_suppressed,
+                },
+            )
+        } else {
+            gameplay_uniforms::build_gameplay_spotlight_uniforms(
+                state,
+                alpha,
+                gameplay_uniforms::GameplaySpotlightContext {
+                    spot_pos,
+                    light_dir,
+                    ambient_tint,
+                    room_num,
+                    draw_env,
+                    outer_cos,
+                    packed_map_id,
+                    world_color_rgb,
+                    is_dark_room,
+                    base_amb_scale,
+                },
+            )
+        };
+
+    state.render_ctx.update_spotlight(&spot_uniforms);
+    sync_shadows_dust_and_clustered(
+        state,
+        &spot_uniforms,
+        draw_env.as_ref(),
+        demo_lights_for_clustered.as_deref(),
+        is_demo_active,
+        is_dark_room,
+        packed_map_id,
+        world_color_rgb,
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+fn sync_shadows_dust_and_clustered(
+    state: &mut AppState,
+    spot_uniforms: &sh2_renderer::light::SpotlightUniforms,
+    draw_env: Option<&sh2_core::lighting::DrawEnvData>,
+    demo_lights_for_clustered: Option<&[sh2_assets::formats::demo::DemoLightState]>,
+    is_demo_active: bool,
+    is_dark_room: bool,
+    packed_map_id: Option<u32>,
+    world_color_rgb: Option<[u8; 3]>,
+) {
+    let video = &state.menu_ctrl.options_menu.original_config.video;
+    let specular_scale =
+        sh2_core::lighting::specular_intensity_scale("", 0, video.lighting_profile);
+    let opacity = f32::from(sh2_core::lighting::SH2EE_DEFAULT_SHADOW_OPACITY_U8) / 255.0;
+    // Only cast directional PCSS spotlight shadows when an actual forward spotlight cone is active
+    // (`outer_cos > 0` and non-zero intensity), not on wide omnidirectional indoor ambient fill lights.
+    let has_active_spotlight_cone = spot_uniforms.color_outer[3] > 0.0
+        && (spot_uniforms.color_outer[0]
+            + spot_uniforms.color_outer[1]
+            + spot_uniforms.color_outer[2])
+            > 0.01;
+    state.dust_spotlight = sh2_core::lighting::DustSpotlightParams {
+        enabled: has_active_spotlight_cone,
+        position_mm: glam::Vec3::new(
+            spot_uniforms.position[0],
+            spot_uniforms.position[1],
+            spot_uniforms.position[2],
+        ),
+        direction: glam::Vec3::new(
+            spot_uniforms.direction_inner[0],
+            spot_uniforms.direction_inner[1],
+            spot_uniforms.direction_inner[2],
+        )
+        .normalize_or(glam::Vec3::NEG_Z),
+        outer_cos: spot_uniforms.color_outer[3],
+        range_mm: spot_uniforms.fill_and_range[1],
+    };
+    let effective_shadow_mode = if has_active_spotlight_cone {
+        video.shadow_quality
+    } else {
+        sh2_core::config::ShadowQualityMode::ClassicPs2Stencil
+    };
+    let is_james_chest_flashlight = !is_demo_active && state.jms_spot_man.spot_on;
+    state
+        .render_ctx
+        .update_shadow_config(effective_shadow_mode, opacity, specular_scale);
+    state.render_ctx.pcss_skip_player_mesh.store(
+        is_james_chest_flashlight && has_active_spotlight_cone,
+        std::sync::atomic::Ordering::Relaxed,
+    );
+    super::clustered_lights::sync_clustered_lights(
+        state,
+        spot_uniforms,
+        draw_env,
+        demo_lights_for_clustered,
+        has_active_spotlight_cone,
+        is_james_chest_flashlight,
+        opacity,
+    );
+
+    // Sync SH2-136 PS2 room clear color (`0x00175930` / `SetupDrawEnvData` `0x00251370:357-399`),
+    // soft stencil shadow blur (`0x001767e0`), dual GS composite mode (`0x00175f90`), and
+    // `Check_DrawOrder` (`0x001a08a0`). Note: `DrawEnvData::clear_color_rgb` in `draw_env_tables.rs`
+    // holds header bytes `+0x08..+0x0b` (not `+0x1a0`), so pass `None` to use the exact
+    // `SetupDrawEnvData` defaults (`[0x46, 0x46, 0x46, 0x40]` Day / `[0x00, 0x00, 0x00, 0x7c]` Night).
+    let _ = world_color_rgb;
+    state.render_ctx.set_room_clear_color(is_dark_room, None);
+    state.render_ctx.set_soft_shadow_blur_enabled(
+        effective_shadow_mode != sh2_core::config::ShadowQualityMode::NativePcss,
+    );
+    state.render_ctx.set_shadow_composite_mode(if is_dark_room {
+        sh2_renderer::shadow::ShadowCompositeMode::Multiplicative
+    } else {
+        sh2_renderer::shadow::ShadowCompositeMode::Subtractive
+    });
+    state.render_ctx.set_shadow_blur_opacity(opacity);
+    let demo_num = if is_demo_active { 1 } else { 0 };
+    state
+        .render_ctx
+        .set_shadow_draw_order(sh2_renderer::shadow::check_draw_order(
+            packed_map_id.unwrap_or(0),
+            demo_num,
+        ));
+}

@@ -34,14 +34,14 @@ pub use model_viewer::{
     TextureSourceMode, ViewerRenderMode, BESTIARY_CATALOG,
 };
 pub use photo_mode::{
-    compute_aspect_rect, compute_safe_frame_rects, focal_mm_from_fov_y, fov_y_from_focal_mm,
-    DirectorAction, DirectorActorSummary, DirectorCameraReadout, DirectorInspectorState,
-    PhotoAtmosphereOverrides, PhotoCamera, PhotoCameraMode, PhotoModeState, PhotoModeTab,
-    RoomBoundsAabb, SafeFrameGuide, SafeFrameRect, PHOTO_DEFAULT_ORBIT_DIST_MM,
-    PHOTO_DEFAULT_SPEED_MM_PER_SEC, PHOTO_FOCAL_MAX_MM, PHOTO_FOCAL_MIN_MM,
-    PHOTO_FOG_COLOR_PRESETS, PHOTO_FOG_DENSITY_MAX, PHOTO_FOG_DENSITY_MIN, PHOTO_ORBIT_MAX_DIST_MM,
-    PHOTO_ORBIT_MIN_DIST_MM, PHOTO_PITCH_MAX_RAD, PHOTO_ROLL_MAX_DEG, PHOTO_SENSOR_HEIGHT_MM,
-    PHOTO_TOAST_DURATION_SECS,
+    compute_aspect_rect, compute_director_voice_sync, compute_safe_frame_rects,
+    focal_mm_from_fov_y, fov_y_from_focal_mm, DirectorAction, DirectorActorSummary,
+    DirectorCameraReadout, DirectorInspectorState, DirectorVoiceSync, PhotoAtmosphereOverrides,
+    PhotoCamera, PhotoCameraMode, PhotoModeState, PhotoModeTab, RoomBoundsAabb, SafeFrameGuide,
+    SafeFrameRect, PHOTO_DEFAULT_ORBIT_DIST_MM, PHOTO_DEFAULT_SPEED_MM_PER_SEC, PHOTO_FOCAL_MAX_MM,
+    PHOTO_FOCAL_MIN_MM, PHOTO_FOG_COLOR_PRESETS, PHOTO_FOG_DENSITY_MAX, PHOTO_FOG_DENSITY_MIN,
+    PHOTO_ORBIT_MAX_DIST_MM, PHOTO_ORBIT_MIN_DIST_MM, PHOTO_PITCH_MAX_RAD, PHOTO_ROLL_MAX_DEG,
+    PHOTO_SENSOR_HEIGHT_MM, PHOTO_TOAST_DURATION_SECS,
 };
 pub use playtest_overlay::{
     PlaytestCameraMode, PlaytestFramePhasesMs, PlaytestLineTone, PlaytestOverlayLine,

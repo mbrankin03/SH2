@@ -1,0 +1,246 @@
+//! Gameplay `sh2_JmsSpot_Man` flashlight lifecycle and 12-slot `CharacterLightPool`
+//! evaluation (`SLUS_202.28` `0x0028e410..0x0028eaf0`, `Chacter_Draw/light_n.c` `0x001260b0..0x00127360`).
+
+use crate::state::AppState;
+
+/// Evaluated gameplay flashlight + `CharacterLightPool` outputs consumed by `SpotlightUniforms` assembly.
+pub(super) struct GameplayPoolSnapshot {
+    pub has_flashlight: bool,
+    pub spot_active: bool,
+    pub spot_gain: f32,
+    pub gun_light: f32,
+    pub dark_trim: f32,
+    pub active_bg_spot: Option<sh2_core::lighting::DrawEnvBgSpotlight>,
+    pub pool_parallels: [sh2_renderer::light::ParallelLightParams; 3],
+    pub aux_parallels: [sh2_renderer::light::ParallelLightParams; 3],
+    pub extra_points: [sh2_renderer::light::DemoPointLightParams; 3],
+    pub refl_dir: glam::Vec3,
+    pub env_alpha_u8: u8,
+}
+
+/// Steps `sh2_JmsSpot_Man` at 30 Hz, populates & evaluates the 12-slot `CharacterLightPool`,
+/// uploads the character light pool snapshot to `RenderContext`, and extracts packed uniforms.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn sync_flashlight_and_character_pool(
+    state: &mut AppState,
+    alpha: f32,
+    spot_pos: glam::Vec3,
+    light_dir: glam::Vec3,
+    room_num: u16,
+    draw_env: Option<sh2_core::lighting::DrawEnvData>,
+    outer_cos: f32,
+    packed_map_id: Option<u32>,
+    is_dark_room: bool,
+) -> GameplayPoolSnapshot {
+    let room_code = state.sim_core.scenario.current_room.as_str();
+    #[cfg(feature = "dev-tools")]
+    let flashlight_active = crate::photo_mode_hud::resolve_photo_flashlight_active(state);
+    #[cfg(not(feature = "dev-tools"))]
+    let flashlight_active = state.sim_core.scenario.is_flashlight_active();
+    let has_flashlight = state.sim_core.scenario.has_flashlight();
+
+    // Sync & tick 1:1 `sh2_JmsSpot_Man.c` lifecycle (`0x0028e410..0x0028eaf0`)
+    if flashlight_active && !state.jms_spot_man.spot_on {
+        state.jms_spot_man.turn_on();
+    } else if !flashlight_active && state.jms_spot_man.spot_on && state.jms_spot_man.ramp_step >= 0
+    {
+        state.jms_spot_man.turn_off();
+    }
+    // Step `Programed_Light_Set` (`SLUS_202.28` `0x0028eaf0`, called from 30 Hz `draw_main`
+    // `0x0019feb0:169`) at exact 30 Hz (`tick_counter / 2` from the 60 Hz sim clock) for 1:1
+    // flashlight turn-on (1.0 s), turn-off (0.2 s), flicker, and 15 s dark-trim adaptation.
+    let ps2_draw_tick_30hz = state.sim_core.tick_counter / 2;
+    state.jms_spot_man.tick_at_sim_tick(
+        ps2_draw_tick_30hz,
+        is_dark_room,
+        has_flashlight,
+        packed_map_id.unwrap_or(0),
+    );
+    let gun_light = state.jms_spot_man.gun_light();
+    let dark_trim = state.jms_spot_man.dark_trim_factor();
+    let spot_active = state.jms_spot_man.spot_on;
+    let spot_gain = state.jms_spot_man.normalized_spot_intensity();
+
+    // Populate & evaluate 12-slot `CharacterLightPool` (`Chacter_Draw/light_n.c` `0x001260b0..0x00127360`)
+    state.char_light_pool.delete_all();
+    // Exact `Programed_Light_Set` (`SLUS_202.28` `0x0028eaf0` lines 456-463):
+    // Daytime (`sh2gfw_Get_NightOrDay() == 0`) scales `0x0037b570` (`[1, 1, 1]`) by `0.7` (`0x3f333333`);
+    // nighttime uses `[1, 1, 1]` directly.
+    let refl_scale = if is_dark_room {
+        1.0
+    } else {
+        sh2_renderer::light::DAYTIME_REFLECTION_HIGHLIGHT_SCALE
+    };
+    let refl_color =
+        glam::Vec3::from_array(sh2_renderer::light::BASE_REFLECTION_HIGHLIGHT_RGB) * refl_scale;
+    if let Some(env) = draw_env {
+        for (i, dl) in env.directional_lights.iter().enumerate() {
+            let col = glam::Vec3::from_array(dl.color);
+            if col.max_element() > 1e-4 {
+                state
+                    .char_light_pool
+                    .set_parallel(i, glam::Vec3::from_array(dl.direction), col);
+            }
+        }
+        for (i, pt) in env.point_lights.iter().take(4).enumerate() {
+            let col = glam::Vec3::from_array(pt.color);
+            if col.max_element() > 1e-4 && pt.far_dist > pt.near_dist {
+                state.char_light_pool.set_point(
+                    3 + i,
+                    glam::Vec3::from_array(pt.position),
+                    col,
+                    pt.near_dist,
+                    pt.far_dist,
+                );
+            }
+        }
+        state.char_light_pool.set_reflection(
+            7,
+            glam::Vec3::from_array(env.directional_lights[0].direction),
+            refl_color,
+        );
+    } else {
+        state
+            .char_light_pool
+            .set_reflection(7, light_dir, refl_color);
+    }
+    // Resolve active `DrawEnvData` BG fake spotlight (`sh2gde_CheckSpot_JmsOrBG`
+    // `0x00175700`, `sh2pc.exe` `0x0059bae0` Room 205 `ap30` glowing dress beam before
+    // flashlight pickup + permanent `ru05`/`ru09` spotlights `0x0047c910`).
+    let active_bg_spot = if state.campaign_orchestrator.is_some() {
+        state.campaign_room_fake_spot
+    } else {
+        sh2_core::campaign::evaluate_room_fake_spot(
+            state.sim_core.scenario.current_stage,
+            room_code,
+            room_num,
+            has_flashlight,
+        )
+    };
+
+    if spot_active {
+        state.char_light_pool.set_spot(
+            8,
+            spot_pos,
+            light_dir,
+            glam::Vec3::new(1.18, 1.12, 0.96) * spot_gain,
+            outer_cos,
+            (
+                sh2_renderer::light::PS2_DEFAULT_FLASHLIGHT_NEAR_MM,
+                sh2_renderer::light::PS2_DEFAULT_FLASHLIGHT_FAR_MM,
+            ),
+        );
+    } else if let Some(bg) = active_bg_spot {
+        state.char_light_pool.set_spot(
+            8,
+            glam::Vec3::from_array(bg.position),
+            glam::Vec3::from_array(bg.direction),
+            glam::Vec3::from_array(bg.color) * sh2_core::lighting::PS2_FLASHLIGHT_COLOR_SCALE,
+            bg.cos_outer.clamp(0.45, 0.96),
+            (bg.near_dist, bg.far_dist),
+        );
+    }
+    let cam_eye = state.sim_core.active_camera_eye(alpha);
+    let char_pos = state.sim_core.scenario.player_position;
+    let view_dir = (cam_eye - char_pos).normalize_or(glam::Vec3::Z);
+    state.char_light_pool.update_fake_lights(char_pos);
+    state.char_light_pool.update_parallels();
+    state
+        .char_light_pool
+        .update_reflections(view_dir, glam::Vec3::NEG_Y);
+    state.char_light_pool.update_extras_with_context(
+        sh2_renderer::light::MODEL3_LIGHT_ENV_RADIUS_MM,
+        char_pos,
+        is_dark_room,
+        false,
+        false,
+    );
+    state.render_ctx.update_gameplay_character_light_pool(Some((
+        state.char_light_pool.clone(),
+        is_dark_room,
+        false,
+    )));
+
+    // Exact `SLUS_202.28` `sh2gfw_set_CommonCharacterLight` (`0x00130d20`: `0x3f800000 = 1.0f`)
+    // `1.0` scale for `DrawEnvData` / `CharacterLightPool` light colors (`.map` applies `0.25` in `pipeline.rs`).
+    const PARALLEL_LIGHT_LINEAR_SCALE: f32 = sh2_renderer::light::CHARACTER_POOL_LINEAR_SCALE;
+    // Extract packed parallel directional lights from `CharacterLightPool::update_parallels`
+    // (`UpdateParallels` `0x00126d30`: `parallel_nlm` + `parallel_lcm` matrix 0).
+    let mut pool_parallels = [sh2_renderer::light::ParallelLightParams::default(); 3];
+    if let (Some(nlm), Some(lcm)) = (
+        state.char_light_pool.nth_parallel_nlm(0),
+        state.char_light_pool.nth_parallel_lcm(0),
+    ) {
+        let nlm_cols = nlm.to_cols_array_2d();
+        let lcm_cols = lcm.to_cols_array_2d();
+        let count = state.char_light_pool.valid_parallel_count().min(3);
+        for slot in 0..count {
+            pool_parallels[slot] = sh2_renderer::light::ParallelLightParams {
+                direction: [nlm_cols[0][slot], nlm_cols[1][slot], nlm_cols[2][slot]],
+                color: [
+                    lcm_cols[slot][0] * PARALLEL_LIGHT_LINEAR_SCALE,
+                    lcm_cols[slot][1] * PARALLEL_LIGHT_LINEAR_SCALE,
+                    lcm_cols[slot][2] * PARALLEL_LIGHT_LINEAR_SCALE,
+                ],
+                enabled: true,
+            };
+        }
+    }
+    let aux_parallels = [
+        sh2_renderer::light::ParallelLightParams::default(),
+        pool_parallels[1],
+        pool_parallels[2],
+    ];
+
+    // Extract top-3 sorted point lights from `CharacterLightPool::update_extras` (`0x00127360`)
+    let mut extra_points = [sh2_renderer::light::DemoPointLightParams::default(); 3];
+    let mut pt_out = 0usize;
+    for i in 0..state.char_light_pool.valid_extra_count() {
+        if pt_out >= extra_points.len() {
+            break;
+        }
+        if let Some(entry) = state.char_light_pool.nth_valid_extra(i) {
+            if entry.kind == sh2_renderer::light::CharacterLightType::Point {
+                extra_points[pt_out] = sh2_renderer::light::DemoPointLightParams {
+                    position: entry.world_pos.to_array(),
+                    color: (entry.color * PARALLEL_LIGHT_LINEAR_SCALE).to_array(),
+                    near_mm: entry.falloff_near_mm,
+                    far_mm: entry.falloff_far_mm,
+                    enabled: true,
+                };
+                pt_out += 1;
+            }
+        }
+    }
+
+    // Extract NHM halfway vector (`UpdateReflections` `0x00126f90`) and `MakeEnvironPacket`
+    // (`0x0012cf20`) environment reflection alpha byte (`0..=0x80`).
+    let nhm = state.char_light_pool.nhm();
+    let nhm_half = glam::Vec3::new(nhm.x_axis.z, nhm.y_axis.z, nhm.z_axis.z);
+    let refl_dir = if nhm_half.length_squared() > 1e-4 {
+        nhm_half.normalize()
+    } else {
+        light_dir
+    };
+    let env_alpha_u8 = (state.char_light_pool.reflection_brightness()
+        * f32::from(sh2_renderer::skeletal::ENVIRON_PACKET_RGB_U8))
+    .round()
+    .clamp(
+        0.0,
+        f32::from(sh2_renderer::skeletal::ENVIRON_PACKET_RGB_U8),
+    ) as u8;
+
+    GameplayPoolSnapshot {
+        has_flashlight,
+        spot_active,
+        spot_gain,
+        gun_light,
+        dark_trim,
+        active_bg_spot,
+        pool_parallels,
+        aux_parallels,
+        extra_points,
+        refl_dir,
+        env_alpha_u8,
+    }
+}

@@ -220,6 +220,42 @@ pub enum DirectorAction {
     SeekFrame(f32),
 }
 
+/// Resynchronization action required on the cutscene `voice.afs` track when playback resumes
+/// after a Director Inspector timeline step or scrub (`SH2-89`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum DirectorVoiceSync {
+    /// Cutscene has no `voice.afs` stream (`stream_no <= 0`); nothing to sync.
+    NoVoiceStream,
+    /// Scrubbed `scene_frame` is before `stream_start`; stop any active voice and allow
+    /// `DramaDemoPlayer` to trigger `voice.afs` when `scene_frame >= stream_start`.
+    StopBeforeStreamStart,
+    /// Scrubbed `scene_frame` is at or past `stream_start`; seek (or start) `voice.afs` at `offset_secs`.
+    SeekToSeconds(f64),
+}
+
+/// Computes the `voice.afs` resynchronization action for a scrubbed `.dds` cutscene frame.
+///
+/// Ground truth: `DramaDemoMain` (`SLUS_202.28` `0x001b0f00` / `sh2pc.exe` `0x004a2110`) starts
+/// `voice.afs` at `scene_frame >= stream_start` and advances at `CUTSCENE_NATIVE_FPS` (`30.0` Hz).
+#[must_use]
+pub fn compute_director_voice_sync(
+    stream_no: i32,
+    stream_start: i16,
+    scene_frame: f32,
+) -> DirectorVoiceSync {
+    if stream_no <= 0 {
+        return DirectorVoiceSync::NoVoiceStream;
+    }
+    let start_f = stream_start.max(0) as f32;
+    if scene_frame < start_f {
+        DirectorVoiceSync::StopBeforeStreamStart
+    } else {
+        let offset_secs =
+            f64::from(scene_frame - start_f) / f64::from(sh2_core::cutscene::CUTSCENE_NATIVE_FPS);
+        DirectorVoiceSync::SeekToSeconds(offset_secs.max(0.0))
+    }
+}
+
 /// Stateful `.dds` Cutscene Director Inspector (`SH2-89`, companion to `SH2-77`).
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct DirectorInspectorState {
@@ -231,6 +267,8 @@ pub struct DirectorInspectorState {
     pub safe_frame_guide: SafeFrameGuide,
     /// Queued timeline step or scrub action to be applied to `DramaDemoPlayer`.
     pub pending_action: Option<DirectorAction>,
+    /// Set when the timeline was stepped or scrubbed while paused; consumed on resume to resync `voice.afs`.
+    pub voice_resync_pending: bool,
     /// Active cutscene `demo_no`.
     pub demo_no: u16,
     /// Active `.dds` path / name.
@@ -317,7 +355,25 @@ impl DirectorInspectorState {
             DirectorAction::SeekFrame(frame) => frame.clamp(0.0, player.max_scene_frame()),
         };
         player.seek_to_frame(target_frame, subtitles_enabled);
+        self.voice_resync_pending = true;
         self.sync_from_player(player);
         true
+    }
+
+    /// Consumes `voice_resync_pending` (if set by a prior timeline step or scrub) and returns
+    /// the [`DirectorVoiceSync`] action required before resuming `voice.afs` playback.
+    pub fn take_pending_voice_sync(
+        &mut self,
+        player: &DramaDemoPlayer,
+    ) -> Option<DirectorVoiceSync> {
+        if !self.voice_resync_pending {
+            return None;
+        }
+        self.voice_resync_pending = false;
+        Some(compute_director_voice_sync(
+            player.info.stream_no,
+            player.info.stream_start,
+            player.scene_frame,
+        ))
     }
 }

@@ -17,8 +17,9 @@ pub use camera::{
     PHOTO_ROLL_MAX_DEG, PHOTO_SENSOR_HEIGHT_MM,
 };
 pub use director::{
-    compute_aspect_rect, compute_safe_frame_rects, DirectorAction, DirectorActorSummary,
-    DirectorCameraReadout, DirectorInspectorState, SafeFrameGuide, SafeFrameRect,
+    compute_aspect_rect, compute_director_voice_sync, compute_safe_frame_rects, DirectorAction,
+    DirectorActorSummary, DirectorCameraReadout, DirectorInspectorState, DirectorVoiceSync,
+    SafeFrameGuide, SafeFrameRect,
 };
 pub use overrides::{
     PhotoAtmosphereOverrides, PHOTO_FOG_COLOR_PRESETS, PHOTO_FOG_DENSITY_MAX, PHOTO_FOG_DENSITY_MIN,
@@ -132,6 +133,7 @@ impl PhotoModeState {
             self.director.cutscene_paused = true;
             self.director.safe_frame_guide = SafeFrameGuide::Aspect4x3;
             self.director.pending_action = None;
+            self.director.voice_resync_pending = false;
             self.director.sync_from_player(player);
         } else {
             self.in_cutscene = false;
@@ -140,6 +142,7 @@ impl PhotoModeState {
             self.director.cutscene_paused = false;
             self.director.safe_frame_guide = SafeFrameGuide::Off;
             self.director.pending_action = None;
+            self.director.voice_resync_pending = false;
         }
         self.mark_dirty();
     }

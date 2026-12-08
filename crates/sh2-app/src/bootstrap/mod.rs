@@ -325,6 +325,7 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
             );
             gp
         },
+        pad_menu_repeat: sh2_app::gamepad::menu_repeat::PadMenuRepeat::default(),
         frame_gamepad_snapshot: None,
         gpu_map,
         map_texture_bind_groups,

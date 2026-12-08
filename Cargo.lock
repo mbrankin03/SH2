@@ -2025,6 +2025,7 @@ dependencies = [
  "gilrs",
  "glam",
  "image",
+ "libloading",
  "log",
  "pollster 0.4.0",
  "sh2-assets",

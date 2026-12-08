@@ -28,6 +28,7 @@ impl AppState {
         self.mouse_left_pressed = false;
         self.mouse_right_pressed = false;
         self.gamepad.clear_held_state();
+        self.pad_menu_repeat.reset();
         self.frame_gamepad_snapshot = None;
         self.ingame_menus.close_all();
         self.ingame_menus.gameover = sh2_ui::GameOverScreen::default();

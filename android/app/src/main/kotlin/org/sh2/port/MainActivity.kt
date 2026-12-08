@@ -23,8 +23,19 @@ class MainActivity : NativeActivity() {
             System.loadLibrary("sh2_app")
         }
 
-        private const val GAMEPAD_SOURCES =
-            InputDevice.SOURCE_GAMEPAD or InputDevice.SOURCE_JOYSTICK or InputDevice.SOURCE_DPAD
+        private fun isControllerSource(source: Int): Boolean {
+            return (source and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD ||
+                (source and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK ||
+                (source and InputDevice.SOURCE_DPAD) == InputDevice.SOURCE_DPAD
+        }
+
+        private fun isGamepadKeyCode(keyCode: Int): Boolean {
+            return KeyEvent.isGamepadButton(keyCode) ||
+                keyCode == KeyEvent.KEYCODE_DPAD_UP ||
+                keyCode == KeyEvent.KEYCODE_DPAD_DOWN ||
+                keyCode == KeyEvent.KEYCODE_DPAD_LEFT ||
+                keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
+        }
     }
 
     private external fun nativeOnKeyEvent(keyCode: Int, pressed: Boolean): Boolean
@@ -63,15 +74,17 @@ class MainActivity : NativeActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        val isController = (event.source and GAMEPAD_SOURCES) != 0
-        if (isController && (event.action == KeyEvent.ACTION_DOWN || event.action == KeyEvent.ACTION_UP)) {
+        if (isControllerSource(event.source) &&
+            (event.action == KeyEvent.ACTION_DOWN || event.action == KeyEvent.ACTION_UP)
+        ) {
             if (event.repeatCount == 0) {
                 val pressed = event.action == KeyEvent.ACTION_DOWN
                 if (nativeOnKeyEvent(event.keyCode, pressed)) {
                     return true
                 }
-            } else if (event.action == KeyEvent.ACTION_DOWN) {
-                // Consume OS key repeats for already-handled controller buttons.
+            } else if (event.action == KeyEvent.ACTION_DOWN && isGamepadKeyCode(event.keyCode)) {
+                // Consume OS key repeats only for recognized gamepad/D-pad buttons so system
+                // keys (Volume/Power/Back) always retain native Android repeat behavior.
                 return true
             }
         }

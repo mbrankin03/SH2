@@ -46,13 +46,12 @@ pub(super) fn init_menu_and_audio(
     );
 
     let host_devices = AudioEngine::enumerate_output_devices();
-    let config_candidates = ["config.json", "../config.json"];
-    let chosen_config_path = config_candidates
-        .iter()
-        .find(|p| std::path::Path::new(p).exists())
-        .unwrap_or(&"config.json");
+    let chosen_config_path = crate::save_paths::resolve_config_path(
+        crate::save_paths::SavePlatform::current(),
+        crate::save_paths::android_files_dir(),
+    );
     let mut menu_ctrl =
-        AppMenuController::new_with_audio_packs(chosen_config_path, detected_audio_packs);
+        AppMenuController::new_with_audio_packs(&chosen_config_path, detected_audio_packs);
     let sh2ee_install = resolver.detect_sh2ee_install();
     let sh2ee_d3d8_prefs = if sh2ee_install.is_installed() {
         resolver.load_sh2ee_d3d8_ini()

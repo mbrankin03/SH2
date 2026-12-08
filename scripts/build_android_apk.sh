@@ -140,6 +140,6 @@ if [[ -n "${PUSH_ASSETS_PATH}" ]]; then
     fi
     DEST="/sdcard/Android/data/${APP_ID}/files/data"
     echo "==> Pushing retail assets from ${PUSH_ASSETS_PATH} -> ${DEST}"
-    adb shell "mkdir -p /sdcard/Android/data/${APP_ID}/files"
-    adb push "${PUSH_ASSETS_PATH}" "${DEST}"
+    adb shell "mkdir -p ${DEST}"
+    adb push "${PUSH_ASSETS_PATH}/." "${DEST}/"
 fi

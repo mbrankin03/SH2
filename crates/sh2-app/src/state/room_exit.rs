@@ -54,6 +54,8 @@ impl AppState {
         self.campaign_room_fake_spot = None;
         self.campaign_pickups.clear();
         self.campaign_boat_render = None;
+        self.render_ctx.disable_boatmask();
+        self.vfx.clear_room_vfx();
         self.campaign_credits_seq = None;
         self.companion_maria = None;
         self.outdoor_tile_pool.clear();

@@ -223,17 +223,43 @@ fn update_broken_glass(
         );
     }
 
-    let mut additive_batches: Vec<(FxTextureSlot, &[GpuFxQuad])> = Vec::with_capacity(1);
+    let floor_y = state
+        .sim_core
+        .collision
+        .sample_floor_surface(
+            player_pos.x,
+            player_pos.z,
+            player_pos.y - 300.0,
+            2000.0,
+            1.0,
+        )
+        .map_or(player_pos.y, |s| s.height_y);
+    let enable_fire_heat_haze = state
+        .menu_ctrl
+        .options_menu
+        .original_config
+        .video
+        .enable_fire_heat_haze;
+    super::vfx::step_and_build_vfx_quads(
+        &mut state.vfx,
+        state.sim_core.scenario.current_room.as_str(),
+        floor_y,
+        dt_secs,
+        enable_fire_heat_haze,
+    );
+
+    let mut additive_batches: Vec<(FxTextureSlot, &[GpuFxQuad])> = Vec::with_capacity(4);
     if !state.gun_fx_quad_scratch.is_empty() {
         additive_batches.push((GUN_FX_TEXTURE_SLOT, &state.gun_fx_quad_scratch));
     }
-    let mut alpha_batches: Vec<(FxTextureSlot, &[GpuFxQuad])> = Vec::with_capacity(2);
+    let mut alpha_batches: Vec<(FxTextureSlot, &[GpuFxQuad])> = Vec::with_capacity(7);
     if !state.glass_quad_scratch.is_empty() {
         alpha_batches.push((FxTextureSlot::Glass, &state.glass_quad_scratch));
     }
     if !state.insect_quad_scratch.is_empty() {
         alpha_batches.push((FxTextureSlot::Insect, &state.insect_quad_scratch));
     }
+    super::vfx::push_vfx_draw_batches(&state.vfx, &mut additive_batches, &mut alpha_batches);
     state
         .render_ctx
         .update_billboard_fx_batches(&additive_batches, &alpha_batches);

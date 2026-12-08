@@ -9,6 +9,7 @@ pub mod gun_fx;
 pub mod lens_flare;
 pub mod rain;
 pub mod spray_mist;
+pub mod vfx_batches;
 
 pub use billboard_fx::{
     BillboardFxPipeline, FxDrawBatches, FxDrawRange, FxTextureSlot, GpuFxQuad,
@@ -29,3 +30,13 @@ pub use lens_flare::{
 };
 pub use rain::{GpuRainSegment, RainParticlePipeline, RainUniforms, MAX_GPU_RAIN_SEGMENTS};
 pub use spray_mist::{GpuSprayParticle, SprayMistPipeline, MAX_GPU_SPRAY_PARTICLES};
+pub use vfx_batches::{
+    append_fire_phenomenon_quads, append_flame_emitter_quads, append_impact_spark_quads,
+    append_shell_casing_quads, append_smoke_systems_quads, append_water_pool_quads,
+    append_water_splash_quads, solid_white_fx_slot, water_splash_droplet_to_quad,
+    EFFECT2_PS2_GS_ALPHA_STANDARD, FIRE_FX_ATLAS_FALLBACK_PATH, FIRE_FX_ATLAS_PATH,
+    SPARK_FX_ATLAS_PATH, WATER_20_ADD_ALPHA, WATER_20_ALPHA_END, WATER_20_ALPHA_START,
+    WATER_20_BASE_RGB, WATER_20_HALF_SIZE_MM, WATER_20_MOTION_INFO, WATER_20_PS2_GS_ALPHA_ADDITIVE,
+    WATER_20_SCALE_END, WATER_20_SCALE_START, WATER_POOL_FX_ATLAS_FALLBACK_PATH,
+    WATER_POOL_FX_ATLAS_PATH, WATER_SPLASH_FX_ATLAS_PATH,
+};

@@ -6,6 +6,7 @@ mod cutscene;
 mod scene;
 mod simulation;
 mod skinning;
+pub(crate) mod vfx;
 mod visibility;
 mod weather_fx;
 
@@ -15,6 +16,7 @@ use crate::state::AppState;
 
 pub(crate) use atmosphere::{update_atmosphere_fog_uniforms, update_post_process_uniforms};
 pub(crate) use simulation::step_audio_managers;
+pub(crate) use vfx::RuntimeVfxState;
 
 /// Returns `true` only when `CombatArenaRoomController` should poll host input, step 60 Hz
 /// locomotion/combat simulation, and emit footstep audio (`SH2-277`).

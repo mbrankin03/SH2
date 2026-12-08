@@ -3,6 +3,7 @@
 mod audio_and_viewers;
 pub(crate) mod gpu_init;
 mod ui_and_fx;
+mod vfx_textures;
 
 use std::time::Instant;
 use winit::event_loop::ActiveEventLoop;
@@ -384,6 +385,7 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
         rain_system: sh2_core::effects::RainDropSystem::default(),
         glass_system: sh2_core::effects::GlassBreakSystem::default(),
         gun_fx_system: sh2_core::effects::GunFxSystem::default(),
+        vfx: crate::rooms::combat_arena::render::RuntimeVfxState::default(),
         fx_rng: sh2_core::effects::FxRng::new(0x5348_3201),
         rain_segment_scratch: Vec::with_capacity(sh2_renderer::effects::MAX_GPU_RAIN_SEGMENTS),
         gpu_rain_scratch: Vec::with_capacity(sh2_renderer::effects::MAX_GPU_RAIN_SEGMENTS),

@@ -220,6 +220,8 @@ pub(crate) struct AppState {
     pub glass_system: sh2_core::effects::GlassBreakSystem,
     /// `Effect/ef_stage.c` GunFire (12-vane) & GunSmoke (3-layer) runtime VFX (`SH2-268`).
     pub gun_fx_system: sh2_core::effects::GunFxSystem,
+    /// Runtime Fire/Smoke, Shell Casing, Spark, and Water Ripple/Splash VFX (`SH2-283`).
+    pub vfx: crate::rooms::combat_arena::render::RuntimeVfxState,
     /// Deterministic PRNG for rain, gun FX, and broken glass particle updates (`SH2-119`, `SH2-268`).
     pub fx_rng: sh2_core::effects::FxRng,
     pub rain_segment_scratch: Vec<sh2_core::effects::RainSegment>,

@@ -60,7 +60,7 @@ fn test_sh2_271_layer4_ob01_rail_camera_frames_james_offscreen_png() {
         Some("ob01"),
         james_pos,
         james_yaw,
-        true,
+        false,
     ));
     assert_eq!(sim.camera.stage_glb_crd(), 5);
     for _ in 0..120 {

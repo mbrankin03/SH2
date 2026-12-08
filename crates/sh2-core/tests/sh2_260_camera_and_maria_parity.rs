@@ -1,7 +1,7 @@
 //! Deterministic golden-vector and retail-asset parity tests for `SH2-260`:
 //! 1. Historical Society stairwell (`ps09`, Stage 28): `.cld` floor normal slowdown
-//!    (`PlayerUpdatePosition3D` `0x0011c340`) & retail `sh2pc.exe` unscaled-Y braking
-//!    (`FUN_0051c100` `0x0051c100`).
+//!    (`PlayerUpdatePosition3D` `0x0011c340`) & `SLUS_202.28` `vcRenewalCamData`
+//!    (`0x0019c840`) `/ 500.0` Y braking (`SH2-273`).
 //! 2. Lakeview Hotel 3F (`rr63`, Stage 42): `RoadType::Event` (`vcRetRoadUsePriority`
 //!    `0x00197a10` / `0x0051a500`) & `.mes` dialogue hold (`EventExecMessage` `0x001a9cc0`)
 //!    yielding `FirstPerson` / `OverTheShoulder` and cleanly re-seeding on exit.
@@ -38,7 +38,7 @@ fn retail_bg_path(rel: &str) -> PathBuf {
 }
 
 #[test]
-fn sh2_260_ps09_stairwell_floor_normal_slowdown_and_retail_unscaled_y_tracking() {
+fn sh2_260_ps09_stairwell_floor_normal_slowdown_and_y_tracking() {
     // 1. Golden-vector check on `vc_renewal_cam_data` (`SLUS_202.28` `vcRenewalCamData`
     //    `0x0019c840`, `view/vc_main.c:3421-3424`, `SH2-273`):
     //    `/ 500.0` Y scaling brakes smoothly inside 333 mm (`200 mm -> lim = 600 mm/s`,

@@ -86,7 +86,7 @@ pub(crate) fn load_story_checkpoint_3d_stage(state: &mut AppState, cp_idx: usize
         state.sim_core.collision = find_cld_file_for_room(cp.target_room);
         state
             .sim_core
-            .transition_to_room(cp.room_id, fb_pos, fb_yaw, true);
+            .transition_to_room(cp.room_id, fb_pos, fb_yaw, false);
     } else {
         // 2. Load retail `.cld` collision world for `cp.cld_rel_path`
         state.sim_core.collision = load_checkpoint_cld_world(&resolver, cp)
@@ -94,7 +94,7 @@ pub(crate) fn load_story_checkpoint_3d_stage(state: &mut AppState, cp_idx: usize
 
         // 3. Load retail `.cam` camera trigger volumes so we can compute a guaranteed on-floor spawn
         //    inside an active `.cam` road volume
-        let _ = state.sim_core.camera.load_room_cam(cp.room_id, true);
+        let _ = state.sim_core.camera.load_room_cam(cp.room_id, false);
         let (spawn_pos, spawn_yaw) = compute_checkpoint_spawn_pose(
             cp,
             &state.sim_core.collision,
@@ -102,7 +102,7 @@ pub(crate) fn load_story_checkpoint_3d_stage(state: &mut AppState, cp_idx: usize
         );
         state
             .sim_core
-            .transition_to_room(cp.room_id, spawn_pos, spawn_yaw, true);
+            .transition_to_room(cp.room_id, spawn_pos, spawn_yaw, false);
 
         // 4. Configure atmospheric fog and authentic pre-/post-Room-205 flashlight possession (`SH2-33`)
         let cfg = &state.menu_ctrl.options_menu.original_config;

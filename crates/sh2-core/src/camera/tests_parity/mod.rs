@@ -1,5 +1,6 @@
 //! Golden-vector unit tests and retail `.cam` asset integration tests for `SH2-133`.
 
+mod ob01_rail;
 mod retail_and_exec;
 
 use crate::camera::chase::{
@@ -302,6 +303,7 @@ fn test_chase_ideal_pos_deadband_compression_and_mv_y_types() {
             -925.0,
             -1125.0,
             false,
+            0,
         );
         assert!(mv.y.is_finite());
     }

@@ -22,6 +22,47 @@ pub fn stage_glb_crd(stage_id: u16) -> i32 {
     }
 }
 
+/// Resolves `Stage_Data::glb_crd` (`+0x24`, `1..=16`) from a canonical room ID or relative
+/// asset path (e.g. `"ob01"`, `"bg/ob/ob01.cam"`, `"ca11"`, `"bg2/ma/ma01.cam"`), matching
+/// `SLUS_202.28` `FilesBgStageList` (`0x003401e0`) and `Event/stg_name.c` `RoomName` (`0x001af0f0`).
+///
+/// Returns `None` for unrecognized prefixes.
+#[must_use]
+pub fn room_id_glb_crd(room_or_rel_path: &str) -> Option<i32> {
+    let trimmed = room_or_rel_path.trim();
+    let stem = trimmed
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or(trimmed)
+        .split('.')
+        .next()
+        .unwrap_or(trimmed);
+    let bytes = stem.as_bytes();
+    if bytes.len() < 2 {
+        return None;
+    }
+    let prefix = [bytes[0].to_ascii_lowercase(), bytes[1].to_ascii_lowercase()];
+    match &prefix {
+        b"ca" => Some(1),
+        b"cb" => Some(2),
+        b"cc" => Some(3),
+        b"cd" => Some(4),
+        b"ob" => Some(5),
+        b"er" => Some(6),
+        b"bw" => Some(7),
+        b"th" => Some(8),
+        b"ap" => Some(9),
+        b"hp" => Some(10),
+        b"ps" => Some(11),
+        b"rr" => Some(12),
+        b"ru" => Some(13),
+        b"qp" => Some(14),
+        b"qt" => Some(15),
+        b"ma" => Some(16),
+        _ => None,
+    }
+}
+
 /// Resolves the canonical PS2/PC numeric room ID (`0..=0xd5`) for `(stage_id, pos)` using
 /// `Event/stg_name.c` `RoomName(pos[0], pos[2], stage.header.glb_crd)` (`0x001af0f0`).
 #[must_use]

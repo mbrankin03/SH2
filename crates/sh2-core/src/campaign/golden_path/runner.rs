@@ -179,6 +179,10 @@ impl GoldenPathRunner {
         }
 
         // 2. Load retail `.cam` camera zones if present on disk.
+        let glb_crd = crate::campaign::room_name::stage_glb_crd(manifest.stage_id);
+        if glb_crd != 0 {
+            self.sim.camera.set_stage_glb_crd(glb_crd);
+        }
         if let Ok(Some(resolved)) = self.resolver.load_cam_for_room(&manifest.room_id, true) {
             self.sim.camera.set_cam_file(Some(resolved.cam_file));
         }

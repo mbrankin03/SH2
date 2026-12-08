@@ -122,6 +122,12 @@ impl SimulationCore {
         let init_yaw = scenario.player_yaw;
         let mut camera = Ps2CameraController::new();
         camera.load_room_cam(&scenario.current_room, true);
+        if crate::campaign::room_name::room_id_glb_crd(&scenario.current_room).is_none() {
+            let init_glb_crd = crate::campaign::room_name::stage_glb_crd(scenario.current_stage);
+            if init_glb_crd != 0 {
+                camera.set_stage_glb_crd(init_glb_crd);
+            }
+        }
         camera.reset_to_player(init_pos, init_yaw);
         let mut modern_camera = ModernCameraRig::new();
         modern_camera.reset_to_player(
@@ -191,6 +197,12 @@ impl SimulationCore {
         self.scenario = ScenarioState::new(scenario_kind);
         self.snap_player_transform(self.scenario.player_position, self.scenario.player_yaw);
         self.camera.load_room_cam(&self.scenario.current_room, true);
+        if crate::campaign::room_name::room_id_glb_crd(&self.scenario.current_room).is_none() {
+            let glb_crd = crate::campaign::room_name::stage_glb_crd(self.scenario.current_stage);
+            if glb_crd != 0 {
+                self.camera.set_stage_glb_crd(glb_crd);
+            }
+        }
         self.camera
             .reset_to_player(self.scenario.player_position, self.scenario.player_yaw);
         self.modern_camera.reset_to_player(

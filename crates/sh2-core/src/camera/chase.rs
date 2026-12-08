@@ -222,7 +222,18 @@ pub fn vc_ret_near_ratio_switch_area_in_xz_pos(
 }
 
 /// Adjusts `tgt_mv_vec.y` according to `rec.mv_y_type` (`0..=5`) (`SLUS_202.28`
-/// `vcAdjTgtMvVecYByCurNearRoad` `0x0019b990`).
+/// `vcAdjTgtMvVecYByCurNearRoad` `0x0019b990`, `vc_main.c:3025-3132`; retail `sh2pc.exe`
+/// `FUN_0051b950` `0x0051b950`, `sh2pc_00510000.c:8491-8696`).
+///
+/// `stage_glb_crd` is `Stage_Data::glb_crd` (`*(int *)(_stage + 0x24)`, `1..=16`):
+/// - `2` (West South Vale `cb*`) and `5` (Observation Deck `ob01`) use the wide distance ramp
+///   `(min_d, max_d) = (500.0, 15500.0)` mm instead of `(600.0, 3500.0)` mm
+///   (`vc_main.c:3053-3060`, `sh2pc_00510000.c:8561-8568`).
+/// - `1` (Forest / East South Vale `ca*`) with `chara_pos.x >= -20000.0` shifts the `case 0`
+///   vertical clamp center from `chara_top_y - 250.0` to `chara_top_y - 750.0` mm
+///   (`vc_main.c:3075-3082`, `sh2pc_00510000.c:8595-8607`).
+/// - `5` (Observation Deck `ob01`) is treated as outdoor alongside `BgIsOut() != 0` in
+///   `case 4` and `case 5` (`vc_main.c:3098, 3110`, `sh2pc_00510000.c:8623, 8647`).
 #[allow(clippy::too_many_arguments)]
 pub fn vc_adj_tgt_mv_vec_y_by_cur_near_road(
     tgt_mv_vec: &mut Vec3,
@@ -232,12 +243,17 @@ pub fn vc_adj_tgt_mv_vec_y_by_cur_near_road(
     chara_top_y: f32,
     ideal_cam_pos_h: f32,
     is_outdoor: bool,
+    stage_glb_crd: i32,
 ) {
     let dist_xz = (chara_pos.x - cam_tgt_pos.x).hypot(chara_pos.z - cam_tgt_pos.z);
     let ratio = if rec.mv_y_type == 4 || rec.mv_y_type == 5 {
         vc_ret_near_ratio_switch_area_in_xz_pos(rec, chara_pos, cam_tgt_pos)
     } else {
-        let (min_d, max_d) = (600.0_f32, 3500.0_f32);
+        let (min_d, max_d) = if stage_glb_crd == 2 || stage_glb_crd == 5 {
+            (500.0_f32, 15_500.0_f32)
+        } else {
+            (600.0_f32, 3_500.0_f32)
+        };
         let clamped_d = dist_xz.clamp(min_d, max_d);
         (max_d - clamped_d) / (max_d - min_d)
     }
@@ -248,10 +264,23 @@ pub fn vc_adj_tgt_mv_vec_y_by_cur_near_road(
     let lim_min_hy = rec.lim_rd.min_hy;
     let lim_max_hy = rec.lim_rd.max_hy;
 
+    let effective_outdoor = is_outdoor || stage_glb_crd == 5;
+    let chase_ofs_hy = match rec.params {
+        CamMovementParams::Chase(ref chs) if rec.cam_mv_type == CamMovementType::Chase => {
+            chs.ofs_hy
+        }
+        _ => 0.0,
+    };
+
     let (y_lo, y_hi) = match rec.mv_y_type {
         0 => {
             let band = ((dist_xz - 150.0) * 0.25).max(0.0);
-            let center = chara_top_y - 250.0;
+            let center_ofs = if stage_glb_crd == 1 && chara_pos.x >= STAGE1_WATCH_X_THRESHOLD_MM {
+                -750.0
+            } else {
+                -250.0
+            };
+            let center = chara_top_y + center_ofs;
             (center - band, center + band)
         }
         1 => {
@@ -264,13 +293,17 @@ pub fn vc_adj_tgt_mv_vec_y_by_cur_near_road(
         }
         3 => (lim_max_hy, lim_min_hy),
         4 => {
-            let out_ofs = if is_outdoor { -250.0 } else { 0.0 };
-            let y = ideal_cam_pos_h * ratio + (1.0 - ratio) * (out_ofs + lim_min_hy + chara_pos.y);
+            // Retail `sh2pc.exe` `0x0051b950` (`sh2pc_00510000.c:8639-8642`) adds `chs.ofs_hy`
+            // (`*(float *)(rec + 0x70)`) to both terms when `cam_mv_type == Chase`.
+            let out_ofs = if effective_outdoor { -250.0 } else { 0.0 } + chase_ofs_hy;
+            let ideal_h = ideal_cam_pos_h + chase_ofs_hy;
+            let y = ideal_h * ratio + (1.0 - ratio) * (out_ofs + lim_min_hy + chara_pos.y);
             (y, y)
         }
         5 => {
-            let out_ofs = if is_outdoor { -250.0 } else { 0.0 };
-            let y = ideal_cam_pos_h * ratio + (1.0 - ratio) * (out_ofs + lim_max_hy + chara_pos.y);
+            let out_ofs = if effective_outdoor { -250.0 } else { 0.0 } + chase_ofs_hy;
+            let ideal_h = ideal_cam_pos_h + chase_ofs_hy;
+            let y = ideal_h * ratio + (1.0 - ratio) * (out_ofs + lim_max_hy + chara_pos.y);
             (y, y)
         }
         _ => return,
@@ -287,8 +320,8 @@ pub fn vc_adj_tgt_mv_vec_y_by_cur_near_road(
 /// `vcRetMaxTgtMvXzLen` `0x0019a2d0`, `vc_main.c:2456-2479`).
 ///
 /// Prototype-vs-retail drift:
-/// - Indoor (`!is_outdoor && stage_id != 5`): `1200.0` mm/s in both (`sh2pc.exe` `.rdata`
-///   `0x006c86f0` `0x44960000`).
+/// - Indoor (`!is_outdoor && glb_crd != 5`, where `glb_crd == 5` is Observation Deck `ob01`):
+///   `1200.0` mm/s in both (`sh2pc.exe` `.rdata` `0x006c86f0` `0x44960000`).
 /// - Outdoor normal (`!on_boat`): retail `sh2pc.exe` uses `1980.0` mm/s (`0x006c86ec`
 ///   `0x44f78000`; `SLUS_202.28` prototype used `3300.0`).
 /// - Outdoor on Toluca Lake boat (`on_boat == true`, `sh2jms->flags & 0x20000`): retail

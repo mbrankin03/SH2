@@ -16,6 +16,7 @@ impl Ps2CameraController {
         self.raw_state.base_cam_ang = [0.0; 4];
         self.raw_state.fix_cam_mng = FixCamManager::default();
         self.raw_state.chara_pos = [player_pos.x, player_pos.y, player_pos.z, 1.0];
+        self.raw_state.cam_pos = [player_pos.x, player_pos.y, player_pos.z, 1.0];
         self.raw_state.chara_eye_ang_y = player_yaw;
 
         let active_rec = self.cam_file.as_ref().and_then(|cam_file| {

@@ -17,8 +17,8 @@ use super::{
 /// Resolves active watch and camera movement parameter profiles (`SLUS_202.28`
 /// `vcGetUseWatchAndCamMvParam` `0x0019c4b0`, `vc_main.c:3333-3399`).
 ///
-/// Treats `stage_id == 5` (Toluca Lake) as outdoor alongside `BgIsOut() != 0`
-/// (`vc_main.c:3342, 3357, 3377`: `(BgIsOut() == 0) && (*(int *)(_stage + 0x24) != 5)`).
+/// Treats `stage_id == 5` (`Stage_Data::glb_crd == 5`, Observation Deck `ob01`) as outdoor
+/// alongside `BgIsOut() != 0` (`vc_main.c:3342, 3357, 3377`: `(BgIsOut() == 0) && (*(int *)(_stage + 0x24) != 5)`).
 #[allow(clippy::too_many_arguments)]
 pub fn vc_get_use_watch_and_cam_mv_param(
     self_view_rate: f32,

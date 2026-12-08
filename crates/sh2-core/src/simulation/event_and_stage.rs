@@ -32,6 +32,16 @@ impl SimulationCore {
         let loaded = self
             .camera
             .load_room_cam(&self.scenario.current_room, prefer_sh2ee);
+        if let Some(glb_crd) =
+            crate::campaign::room_name::room_id_glb_crd(&self.scenario.current_room)
+        {
+            self.camera.set_stage_glb_crd(glb_crd);
+        } else {
+            let fallback = crate::campaign::room_name::stage_glb_crd(self.scenario.current_stage);
+            if fallback != 0 {
+                self.camera.set_stage_glb_crd(fallback);
+            }
+        }
         self.camera.reset_to_player(spawn_pos, spawn_yaw);
         self.modern_camera.reset_to_player(
             self.scenario.character,
@@ -63,6 +73,10 @@ impl SimulationCore {
         let loaded = self
             .camera
             .load_room_cam(&self.scenario.current_room, prefer_sh2ee);
+        let glb_crd = crate::campaign::room_name::stage_glb_crd(stage_id);
+        if glb_crd != 0 {
+            self.camera.set_stage_glb_crd(glb_crd);
+        }
         self.camera.reset_to_player(spawn_pos, spawn_yaw);
         self.modern_camera.reset_to_player(
             self.scenario.character,

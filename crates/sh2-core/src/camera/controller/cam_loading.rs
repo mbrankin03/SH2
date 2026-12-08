@@ -27,6 +27,12 @@ impl Ps2CameraController {
     ) {
         self.road_bank.clear();
         self.cam_file = cam_file;
+        if let Some(glb_crd) = room_id
+            .as_deref()
+            .and_then(crate::campaign::room_name::room_id_glb_crd)
+        {
+            self.stage_id = glb_crd;
+        }
         self.active_room_id = room_id;
         self.active_cam_source = source;
         self.active_road_index = None;
@@ -90,6 +96,13 @@ impl Ps2CameraController {
                         .global_cam_id()
                         .map(std::string::ToString::to_string)
                 });
+            if let Some(glb_crd) = self
+                .active_room_id
+                .as_deref()
+                .and_then(crate::campaign::room_name::room_id_glb_crd)
+            {
+                self.stage_id = glb_crd;
+            }
             self.active_cam_source = canonical_active
                 .and_then(|active| {
                     self.road_bank
@@ -143,12 +156,19 @@ impl Ps2CameraController {
 
         match resolver.load_single_cam_file(room_or_rel_path, prefer_sh2ee) {
             Ok(Some(asset)) => {
+                if let Some(glb_crd) = crate::campaign::room_name::room_id_glb_crd(&asset.room_id) {
+                    self.stage_id = glb_crd;
+                }
                 self.cam_file = Some(asset.cam_file);
                 self.active_room_id = Some(asset.room_id);
                 self.active_cam_source = Some(asset.source);
                 true
             }
             _ => {
+                if let Some(glb_crd) = crate::campaign::room_name::room_id_glb_crd(room_or_rel_path)
+                {
+                    self.stage_id = glb_crd;
+                }
                 self.cam_file = None;
                 self.active_room_id = None;
                 self.active_cam_source = None;

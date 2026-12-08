@@ -144,8 +144,10 @@ pub struct PreparedGpuTexture {
 /// Validates and packages pre-compressed ASTC (`4x4`, `6x6`, or `8x8`) mip levels into a
 /// [`PreparedGpuTexture`] ready for direct `wgpu::Queue::write_texture` upload (`SH2-298`).
 ///
-/// Returns `None` if `compression` is not an ASTC layout, `mip_levels` is empty, or any mip
-/// payload is shorter than `bytes_per_row * rows_per_image` in ASTC block units.
+/// Returns `None` if `compression` is not an ASTC layout, `mip_levels` is empty, `width`/`height`
+/// are zero or not multiples of the ASTC block dimensions (`wgpu` compressed texture requirement),
+/// any mip level's dimensions do not match `((width >> level).max(1), (height >> level).max(1))`,
+/// or any mip payload is shorter than `bytes_per_row * rows_per_image` in ASTC block units.
 #[must_use]
 pub fn prepare_astc_texture_cpu(
     width: u32,
@@ -157,7 +159,21 @@ pub fn prepare_astc_texture_cpu(
     if !compression.is_astc() || mip_levels.is_empty() {
         return None;
     }
-    for (mw, mh, bytes) in &mip_levels {
+    let bw = compression.block_width();
+    let bh = compression.block_height();
+    if width < bw || height < bh || !width.is_multiple_of(bw) || !height.is_multiple_of(bh) {
+        return None;
+    }
+    if mip_levels[0].0 != width || mip_levels[0].1 != height {
+        return None;
+    }
+    for (level, (mw, mh, bytes)) in mip_levels.iter().enumerate() {
+        let shift = u32::try_from(level).ok()?;
+        let expected_w = width.checked_shr(shift).unwrap_or(0).max(1);
+        let expected_h = height.checked_shr(shift).unwrap_or(0).max(1);
+        if *mw != expected_w || *mh != expected_h {
+            return None;
+        }
         let (bytes_per_row, rows_per_image) = compression.upload_layout(*mw, *mh);
         let required = (bytes_per_row as usize).checked_mul(rows_per_image as usize)?;
         if bytes.len() < required {
@@ -165,8 +181,8 @@ pub fn prepare_astc_texture_cpu(
         }
     }
     Some(PreparedGpuTexture {
-        width: width.max(1),
-        height: height.max(1),
+        width,
+        height,
         format: compression.texture_format(),
         compression,
         use_bilinear_1x,
@@ -194,7 +210,12 @@ pub fn downsample_rgba8_to_max_dim(
     if w <= cap && h <= cap {
         return (w, h, rgba);
     }
-    let expected = (w as usize) * (h as usize) * 4;
+    let Some(expected) = (w as usize)
+        .checked_mul(h as usize)
+        .and_then(|px| px.checked_mul(4))
+    else {
+        return (w, h, rgba);
+    };
     if rgba.len() < expected {
         rgba.resize(expected, 255);
     } else {
@@ -203,7 +224,13 @@ pub fn downsample_rgba8_to_max_dim(
     while w > cap || h > cap {
         let nw = (w / 2).max(1);
         let nh = (h / 2).max(1);
-        let mut next = vec![0u8; (nw as usize) * (nh as usize) * 4];
+        let Some(next_len) = (nw as usize)
+            .checked_mul(nh as usize)
+            .and_then(|px| px.checked_mul(4))
+        else {
+            break;
+        };
+        let mut next = vec![0u8; next_len];
         for y in 0..nh {
             let sy0 = (y * 2).min(h - 1) as usize;
             let sy1 = (y * 2 + 1).min(h - 1) as usize;
@@ -366,6 +393,54 @@ mod tests {
             24,
             TextureCompressionLayout::Astc6x6,
             vec![(24, 24, vec![0; (bpr0 * rows0) as usize - 1])],
+            false,
+        )
+        .is_none());
+
+        // Zero base dimensions rejected.
+        assert!(prepare_astc_texture_cpu(
+            0,
+            24,
+            TextureCompressionLayout::Astc6x6,
+            vec![(0, 24, vec![0; 64])],
+            false,
+        )
+        .is_none());
+        assert!(prepare_astc_texture_cpu(
+            24,
+            0,
+            TextureCompressionLayout::Astc6x6,
+            vec![(24, 0, vec![0; 64])],
+            false,
+        )
+        .is_none());
+
+        // Non-block-aligned base dimensions rejected (16x16 is not a multiple of 6x6; 12x12 not 8x8).
+        let (bpr16, rows16) = TextureCompressionLayout::Astc6x6.upload_layout(16, 16);
+        assert!(prepare_astc_texture_cpu(
+            16,
+            16,
+            TextureCompressionLayout::Astc6x6,
+            vec![(16, 16, vec![0; (bpr16 * rows16) as usize])],
+            false,
+        )
+        .is_none());
+        let (bpr12, rows12) = TextureCompressionLayout::Astc8x8.upload_layout(12, 12);
+        assert!(prepare_astc_texture_cpu(
+            12,
+            12,
+            TextureCompressionLayout::Astc8x8,
+            vec![(12, 12, vec![0; (bpr12 * rows12) as usize])],
+            false,
+        )
+        .is_none());
+
+        // Mismatched mip0 dimensions rejected.
+        assert!(prepare_astc_texture_cpu(
+            24,
+            24,
+            TextureCompressionLayout::Astc6x6,
+            vec![(12, 12, vec![0; (bpr1 * rows1) as usize])],
             false,
         )
         .is_none());

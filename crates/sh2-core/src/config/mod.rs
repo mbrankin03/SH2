@@ -90,6 +90,7 @@ impl AppConfig {
     pub fn apply_enhanced_preset(&mut self, preset: EnhancedPreset) {
         match preset {
             EnhancedPreset::Ps2Authentic => {
+                self.video.handheld_low_ram_mode = false;
                 self.video.texture_quality = WorldTextureQuality::OriginalPs2;
                 self.video.cutaway_quality = CutawayQuality::OriginalPs2;
                 self.video.cutaway_aspect_mode = crate::cutaway::CutawayAspectMode::Fit4x3Pillarbox;
@@ -149,6 +150,7 @@ impl AppConfig {
                 self.debug.enable_photo_mode = false;
             }
             EnhancedPreset::Sh2ee => {
+                self.video.handheld_low_ram_mode = false;
                 self.video.texture_quality = WorldTextureQuality::Sh2eeHd;
                 self.video.cutaway_quality = CutawayQuality::Sh2eeHd;
                 self.video.cutaway_aspect_mode =
@@ -205,6 +207,7 @@ impl AppConfig {
                 self.debug.enable_photo_mode = false;
             }
             EnhancedPreset::NativeEnhanced => {
+                self.video.handheld_low_ram_mode = false;
                 self.video.texture_quality = WorldTextureQuality::Ai4kMaster;
                 self.video.cutaway_quality = CutawayQuality::Ai4kMaster;
                 self.video.cutaway_aspect_mode =

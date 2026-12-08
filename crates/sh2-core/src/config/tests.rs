@@ -334,4 +334,19 @@ fn test_handheld_low_ram_profile_and_ps2_authentic_untouched() {
         ps2.video.shadow_quality,
         ShadowQualityMode::ClassicPs2Stencil
     );
+
+    // Switching back from Handheld / Low-RAM to any EnhancedPreset clears handheld_low_ram_mode.
+    for preset in [
+        EnhancedPreset::Ps2Authentic,
+        EnhancedPreset::Sh2ee,
+        EnhancedPreset::NativeEnhanced,
+    ] {
+        cfg.apply_handheld_low_ram_profile();
+        assert!(cfg.video.handheld_low_ram_mode);
+        cfg.apply_enhanced_preset(preset);
+        assert!(
+            !cfg.video.handheld_low_ram_mode,
+            "apply_enhanced_preset({preset:?}) must clear handheld_low_ram_mode"
+        );
+    }
 }

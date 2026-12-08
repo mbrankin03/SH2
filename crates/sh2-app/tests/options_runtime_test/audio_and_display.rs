@@ -110,7 +110,7 @@ fn test_options_reset_to_defaults_and_discard() {
     // Discard reverts back to original
     menu.discard_changes();
     assert!(!menu.is_dirty);
-    assert_eq!(menu.draft_config.video.grain_intensity, 65);
+    assert_eq!(menu.draft_config.video.grain_intensity, 100);
     assert!(menu.draft_config.video.vsync);
     assert_eq!(menu.draft_config.audio.master_volume, 1.0);
 

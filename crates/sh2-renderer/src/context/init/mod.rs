@@ -400,6 +400,7 @@ impl RenderContext {
                 crate::light::SpotlightUniforms::default(),
             ),
             gameplay_char_light_pool: std::sync::Mutex::new(None),
+            jms_gun_light: std::sync::atomic::AtomicU32::new(0.0_f32.to_bits()),
             filter_retain_frozen: std::sync::atomic::AtomicBool::new(false),
             prev_frame_motion_blur_active: std::sync::atomic::AtomicBool::new(false),
             prev_frame_retain_capture_pending: std::sync::atomic::AtomicBool::new(false),

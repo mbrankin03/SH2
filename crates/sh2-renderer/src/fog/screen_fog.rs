@@ -140,6 +140,21 @@ impl ScreenFogState {
     }
 }
 
+/// Evaluates exact 1:1 `fog_view_screen_fog` (`SLUS_202.28` `0x0016c1c0`, `Fog/fog.c:2704`) &
+/// `sh2pc.exe` `FUN_00486fc0` (`0x00486fc0`, `sh2pc_00480000.c:4285-4287`,
+/// `D3DTSS_COLOROP = D3DTOP_MODULATE2X [5]`, `COLORARG1 = TEXTURE [2]`, `COLORARG2 = CURRENT [1]`)
+/// and `FUN_00487210` (`0x00487210`, `sh2pc_00480000.c:4366`, vertex diffuse = `fogSetColor` RGB):
+/// `clamp(texel * fog_color_rgb * 2.0, 0.0, 1.0)`.
+#[must_use]
+#[inline]
+pub fn modulate_screen_fog_rgb(texel: f32, fog_color_rgb: [f32; 3]) -> [f32; 3] {
+    [
+        (texel * fog_color_rgb[0] * 2.0).clamp(0.0, 1.0),
+        (texel * fog_color_rgb[1] * 2.0).clamp(0.0, 1.0),
+        (texel * fog_color_rgb[2] * 2.0).clamp(0.0, 1.0),
+    ]
+}
+
 /// Fullscreen 2D screen-space fog overlay pipeline (`SLUS_202.28` `fog_view_screen_fog`
 /// `0x0016c1c0`, `Fog/fog.c:2635-2637`; `sh2pc.exe` `FUN_00487210` `0x00487210`,
 /// `sh2pc_00480000.c:5817-5819`).
@@ -234,7 +249,16 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let half_span = select(enhanced_half_span, classic_half_span, is_classic_ps2);
     let screen_uv_window = fog.screen_fog_uv.xy + (in.uv - vec2<f32>(0.5)) * (half_span * 2.0);
     let screen_fog_texel = textureSampleLevel(fog_noise_tex, fog_noise_sampler, screen_uv_window, 0.0).r;
-    let screen_fog_rgb = vec3<f32>(screen_fog_texel);
+    // Exact `fog_view_screen_fog` (`SLUS_202.28` `0x0016c1c0`, `Fog/fog.c:2704`: GS RGBAQ vertex
+    // color carries `_DAT_0058153c & 0xffffff` from `fogSetColor` `0x0016c410`, GS `TFX=MODULATE`
+    // `(C_tex * C_vert) >> 7`) & `sh2pc.exe` `FUN_00486fc0` (`0x00486fc0`, `sh2pc_00480000.c:4285-4287`,
+    // `D3DTSS_COLOROP = D3DTOP_MODULATE2X [5]` with `D3DTA_TEXTURE` and vertex diffuse `fog.fog_color.rgb`
+    // from `FUN_00487210` `0x00487210:4366`):
+    let screen_fog_rgb = clamp(
+        vec3<f32>(screen_fog_texel) * fog.fog_color.rgb * 2.0,
+        vec3<f32>(0.0),
+        vec3<f32>(1.0),
+    );
     // Exact `sh2pc.exe` `FUN_00486fc0` (`0x00486fc0`, `sh2pc_00480000.c:4288-4290`,
     // `D3DTSS_ALPHAOP = D3DTOP_MODULATE(TEXTURE, DIFFUSE)`) & PS2 GS CLUT alpha modulation
     // (`fog_set_defpacket` `0x00168880`): modulate vertex alpha by `fog.tex` texel so the

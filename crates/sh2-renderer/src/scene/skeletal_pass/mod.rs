@@ -3,7 +3,8 @@
 mod helpers;
 
 pub(crate) use helpers::{
-    apply_character_light_pool_to_uniforms, is_reflected_skin_matrices, SkeletalTransparentSortPool,
+    apply_character_light_pool_to_uniforms, apply_jms_gun_light_override,
+    is_reflected_skin_matrices, SkeletalTransparentSortPool,
 };
 
 use crate::skeletal::{
@@ -22,11 +23,17 @@ impl RenderContext {
             .lock()
             .ok()
             .and_then(|g| g.clone());
-        let Some((base_pool, is_night, is_cutscene)) = pool_snapshot else {
+        let jms_gun_light = f32::from_bits(
+            self.jms_gun_light
+                .load(std::sync::atomic::Ordering::Relaxed),
+        );
+        let has_james_override =
+            jms_gun_light > 0.0 && skeletal_meshes.iter().any(|(mesh, _, _)| mesh.is_james);
+        if pool_snapshot.is_none() && !has_james_override {
             self.skeletal_light_active_slots
                 .store(0, std::sync::atomic::Ordering::Relaxed);
             return;
-        };
+        }
         let base_uniforms = self
             .last_spotlight_uniforms
             .lock()
@@ -34,20 +41,25 @@ impl RenderContext {
             .unwrap_or_default();
 
         let count = skeletal_meshes.len().min(Self::MAX_SKELETAL_LIGHT_SLOTS);
-        for (i, (_mesh, matrices, _)) in skeletal_meshes.iter().take(count).enumerate() {
-            // Root bone skinning matrix translation in PS2 world mm (row-major `[row][col]`).
-            let char_pos = matrices
-                .first()
-                .map(|m| glam::Vec3::new(m[0][3], m[1][3], m[2][3]))
-                .unwrap_or(glam::Vec3::ZERO);
+        for (i, (mesh, matrices, _)) in skeletal_meshes.iter().take(count).enumerate() {
+            let u = if let Some((ref base_pool, is_night, is_cutscene)) = pool_snapshot {
+                // Root bone skinning matrix translation in PS2 world mm (row-major `[row][col]`).
+                let char_pos = matrices
+                    .first()
+                    .map(|m| glam::Vec3::new(m[0][3], m[1][3], m[2][3]))
+                    .unwrap_or(glam::Vec3::ZERO);
 
-            let u = apply_character_light_pool_to_uniforms(
-                base_uniforms,
-                &base_pool,
-                char_pos,
-                is_night,
-                is_cutscene,
-            );
+                apply_character_light_pool_to_uniforms(
+                    base_uniforms,
+                    base_pool,
+                    char_pos,
+                    is_night,
+                    is_cutscene,
+                )
+            } else {
+                base_uniforms
+            };
+            let u = apply_jms_gun_light_override(u, mesh.is_james, jms_gun_light);
 
             self.queue
                 .write_buffer(&self.skeletal_light_buffers[i], 0, bytemuck::bytes_of(&u));

@@ -477,7 +477,13 @@ fn shade_skeletal_fragment(in: VertexOutput, pass_mode: u32) -> vec4<f32> {
             * select(0.0, 1.0, k_ndotl > 0.0 && dot(norm, h_key) > 0.0)
             + spec_spot;
 
-        let spec_scale = select(1.0, pcss_u.params.w, pcss_u.params.w > 0.01);
+        // SH2:EE `SpecularFix` (`Patches/Specular.cpp:68-100`):
+        // - `Ps2Authentic` sets `pcss_u.params.w == 1.0` -> `spec_scale = 1.0` (strict 1:1 PS2).
+        // - `EnhancedEdition` / `NativeEnhanced` sets `pcss_u.params.w < 0.99` -> use per-model/
+        //   per-material `material._reserved.z` (`1.0` on Maria's eyes `_mar` mat 3 / `dmr` mat 1,
+        //   `0.5` on other character materials).
+        let per_mat_spec = select(pcss_u.params.w, material._reserved.z, material._reserved.z > 0.01);
+        let spec_scale = select(1.0, select(per_mat_spec, 1.0, pcss_u.params.w > 0.99), pcss_u.params.w > 0.01);
         let active_spec = select(spec_spot, spec_studio, shade_mode == 3) * env_tint_rgb * spec_scale * spec_rgb;
         // Exact PS2 GS `ALPHA_1 = 0x58` (`Cs * Ad + Cd`, destination-alpha additive) from
         // `InitAllDataOne` (`SLUS_202.28` `Chacter_Draw/model3_vu1_n.c` `0x0012be90` line 93,

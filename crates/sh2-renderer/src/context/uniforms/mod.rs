@@ -472,6 +472,15 @@ impl RenderContext {
             *guard = pool;
         }
     }
+
+    /// Updates the James-only gun muzzle flash intensity (`sh2gfw_Get_JmsGunLight` `0x0028e240`,
+    /// `+0.075` floor) applied exclusively to James meshes in `skeletal_pass.rs` (`SH2-284`).
+    pub fn update_jms_gun_light(&self, jms_gun_light: f32) {
+        self.jms_gun_light.store(
+            jms_gun_light.max(0.0).to_bits(),
+            std::sync::atomic::Ordering::Relaxed,
+        );
+    }
 }
 
 #[cfg(test)]

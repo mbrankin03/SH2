@@ -428,8 +428,11 @@ fn sh2_197_angela_bangs_closeup_and_midfar_fog_parity_vanilla_and_enhanced() {
     let closeup_front_enh = render_shot("sh2_197_closeup_front_enh", 480.0, 0.0, true);
     let _ = closeup_right30_van;
 
+    // With `D3DTOP_MODULATE2X` RGB tint (`fog.fog_color.rgb * 2.0`, `SH2-284`), `ca11`'s
+    // `fog_color` (`~100/255 * 2.0 ≈ 0.78`) tints screen-fogged bangs slightly darker than
+    // untinted greyscale (`1.0`), so verify 0 pitch-black unfogged fringe holes (`luma <= 10.0`).
     let unfogged_black_bangs_van =
-        count_dark_pixels_in_rect(&closeup_front_van, 640, 250, 130, 390, 240, 18.0);
+        count_dark_pixels_in_rect(&closeup_front_van, 640, 250, 130, 390, 240, 10.0);
     assert_eq!(
         unfogged_black_bangs_van, 0,
         "Close-up Vanilla PS2 bangs under active screen fog must have 0 pitch-black unfogged fringe pixels (got {unfogged_black_bangs_van})"

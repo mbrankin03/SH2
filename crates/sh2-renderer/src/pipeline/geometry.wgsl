@@ -279,7 +279,10 @@ fn shade_geometry_fragment(in: VertexOutput) -> vec4<f32> {
             od0 = vec3<f32>(1.0, 1.0, 1.0);
         } else if (base_shader_mode == 3u || !has_normal) {
             // `VS[2]` (`0x008ef7c0`) / `VS[4]` (`0x008ef940`): unlit pre-lit vertex color `mov oD0, v5`.
-            od0 = in.color.rgb;
+            // SH2:EE `HalogenLightFix` (`Patches/LightingPatch.cpp`, `HALOGEN_FULLBRIGHT_ROOMS`):
+            // when `map_base_color_c20.w > 0.5` in Enhanced/Native modes, render mode-3 fixtures fullbright.
+            let halogen_fb = base_shader_mode == 3u && spotlight.map_base_color_c20.w > 0.5;
+            od0 = select(in.color.rgb, vec3<f32>(1.0, 1.0, 1.0), halogen_fb);
         } else if (base_shader_mode == 1u || base_shader_mode == 2u || base_shader_mode == 6u) {
             // `VS[5]` (`0x008ef230`) / `VS[7]` (`0x008efa10`): `r3 = (diffuse + c19) * c26`, `oD0 = clamp(2.0 * r3, 0, 1)`.
             let r3 = (bg_diffuse + spotlight.map_ambient_c19.xyz + camera_fill * 0.5) * in.color.rgb;

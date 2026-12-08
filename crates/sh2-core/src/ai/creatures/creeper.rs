@@ -421,23 +421,21 @@ impl CreeperController {
         self.yaw = normalize_angle(self.yaw + step);
     }
 
-    /// Applies weapon damage matching `enTYUCtrlDown` (`SLUS_202.28` `0x00166330` lines 857-904):
-    /// reduces HP and Endurance rather than insta-killing!
-    /// - If hit while `OnWall` / `OnCeiling`: enters `Down` with `sub_state = -2` (fall to floor).
-    /// - If `health <= 0`: instant death transitions to `Dead`, otherwise enters `Down` (`sub_state = 2`, `300` ticks).
-    /// - If alive: sets `TYU_DOWN_TIME_TICKS` when `endurance <= 0` else `TYU_STOP_TIME_TICKS`, `sub_state = 1`.
-    pub fn receive_damage(&mut self, ap: f32, sp: f32, instant_death: bool) {
+    /// Applies post-damage FSM state transitions (`enTYUCtrlDown` `SLUS_202.28` `0x00166330`
+    /// lines 857–904) assuming `self.stats.health` and `self.stats.endurance` have already been
+    /// reduced by the caller (e.g. `EnemyActor::receive_hit_with_overflow_and_rng` or
+    /// [`Self::receive_damage`]):
+    /// - If hit while `OnWall` / `OnCeiling`: enters `Down` with `sub_state = -1` (lethal) or `-2`
+    ///   (non-lethal) to fall at `1500.0` mm/s (`0x44bb8000`).
+    /// - If `health <= 0`: `instant_death` (`enCheckInstantDeath` `0x001426a0`, retail `31..=40`)
+    ///   transitions to `Dead`, otherwise enters `Down` (`sub_state = 2`, `TYU_DEATH_TIMER_TICKS = 300`).
+    /// - If alive: sets `TYU_DOWN_TIME_TICKS` when `endurance <= 0` else `TYU_STOP_TIME_TICKS`,
+    ///   `sub_state = 1` (or `-2` when elevated).
+    pub fn apply_post_damage_fsm(&mut self, instant_death: bool) {
         if self.state == TyuState::Dead {
             return;
         }
         let was_elevated = matches!(self.state, TyuState::OnWall | TyuState::OnCeiling);
-        self.stats.health = (self.stats.health - ap).max(0.0);
-        self.stats.endurance = (self.stats.endurance - sp).max(0.0);
-        self.stats.hp_rate = if self.stats.max_health > 0.0 {
-            (self.stats.health / self.stats.max_health) * 100.0
-        } else {
-            0.0
-        };
 
         if self.stats.health <= 0.0 {
             if instant_death {
@@ -445,7 +443,8 @@ impl CreeperController {
                 self.sub_state = 0;
             } else {
                 self.state = TyuState::Down;
-                // Per `en_tyu.c`: lethal non-instant hit while on wall/ceiling falls first (`sub_state = -1`).
+                // Per `en_tyu.c:659-663, 714-718, 885-904`: lethal non-instant hit while on
+                // wall/ceiling falls first (`sub_state = -1`) before the `300`-tick death countdown.
                 self.sub_state = if was_elevated { -1 } else { 2 };
                 self.timer_ticks = TYU_DEATH_TIMER_TICKS as f32;
             }
@@ -460,6 +459,22 @@ impl CreeperController {
             TYU_STOP_TIME_TICKS[idx] as f32
         };
         self.sub_state = if was_elevated { -2 } else { 1 };
+    }
+
+    /// Applies weapon damage matching `enTYUCtrlDown` (`SLUS_202.28` `0x00166330` lines 857-904):
+    /// reduces HP and Endurance rather than insta-killing!
+    pub fn receive_damage(&mut self, ap: f32, sp: f32, instant_death: bool) {
+        if self.state == TyuState::Dead {
+            return;
+        }
+        self.stats.health = (self.stats.health - ap).max(0.0);
+        self.stats.endurance = (self.stats.endurance - sp).max(0.0);
+        self.stats.hp_rate = if self.stats.max_health > 0.0 {
+            (self.stats.health / self.stats.max_health) * 100.0
+        } else {
+            0.0
+        };
+        self.apply_post_damage_fsm(instant_death);
     }
 
     /// Convenience wrapper applying a standard melee stomp/hit (`ap = 100.0, sp = 100.0`) without

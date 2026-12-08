@@ -166,7 +166,11 @@ fn golden_hyper_spray_confuse_transitions() {
         0.0,
         DifficultyLevel::Normal,
     )));
-    assert!(scu.receive_hyper_spray_hit(&ATK_HYPER_SPRAY_1, HyperSprayColor::White));
+    assert!(scu.receive_hyper_spray_hit(
+        &ATK_HYPER_SPRAY_1,
+        HyperSprayColor::White,
+        DifficultyLevel::Normal,
+    ));
     assert!(matches!(
         scu.controller,
         ActiveEnemy::LyingFigure(ref e) if e.state == ScuState::Confuse && e.sub_state == 0
@@ -178,7 +182,11 @@ fn golden_hyper_spray_confuse_transitions() {
         0.0,
         DifficultyLevel::Normal,
     )));
-    assert!(mkn.receive_hyper_spray_hit(&ATK_HYPER_SPRAY_1, HyperSprayColor::Yellow));
+    assert!(mkn.receive_hyper_spray_hit(
+        &ATK_HYPER_SPRAY_1,
+        HyperSprayColor::Yellow,
+        DifficultyLevel::Normal,
+    ));
     assert!(matches!(
         mkn.controller,
         ActiveEnemy::Mannequin(ref e) if e.state == MknState::Confuse && e.sub_state == 0
@@ -190,7 +198,11 @@ fn golden_hyper_spray_confuse_transitions() {
         0.0,
         DifficultyLevel::Normal,
     )));
-    assert!(nse.receive_hyper_spray_hit(&ATK_HYPER_SPRAY_1, HyperSprayColor::White));
+    assert!(nse.receive_hyper_spray_hit(
+        &ATK_HYPER_SPRAY_1,
+        HyperSprayColor::White,
+        DifficultyLevel::Normal,
+    ));
     assert!(matches!(
         nse.controller,
         ActiveEnemy::Nurse(ref e) if e.state == NseState::Confuse && e.sub_state == 0
@@ -203,7 +215,11 @@ fn golden_hyper_spray_confuse_transitions() {
         false,
         DifficultyLevel::Normal,
     )));
-    assert!(pap.receive_hyper_spray_hit(&ATK_HYPER_SPRAY_1, HyperSprayColor::White));
+    assert!(pap.receive_hyper_spray_hit(
+        &ATK_HYPER_SPRAY_1,
+        HyperSprayColor::White,
+        DifficultyLevel::Normal,
+    ));
     assert!(matches!(
         pap.controller,
         ActiveEnemy::AbstractDaddy(ref e) if e.state == PapState::Confuse && e.sub_state == 0
@@ -215,8 +231,16 @@ fn golden_hyper_spray_confuse_transitions() {
         Vec3::ZERO,
         0.0,
     )));
-    assert!(!red.receive_hyper_spray_hit(&ATK_HYPER_SPRAY_1, HyperSprayColor::White));
-    assert!(red.receive_hyper_spray_hit(&ATK_HYPER_SPRAY_1, HyperSprayColor::Green));
+    assert!(!red.receive_hyper_spray_hit(
+        &ATK_HYPER_SPRAY_1,
+        HyperSprayColor::White,
+        DifficultyLevel::Normal,
+    ));
+    assert!(red.receive_hyper_spray_hit(
+        &ATK_HYPER_SPRAY_1,
+        HyperSprayColor::Green,
+        DifficultyLevel::Normal,
+    ));
     assert!(matches!(
         red.controller,
         ActiveEnemy::PyramidHead(ref e) if e.state == RedState::Confuse && e.sub_state == 0
@@ -225,7 +249,11 @@ fn golden_hyper_spray_confuse_transitions() {
     let mut oni = EnemyActor::new(ActiveEnemy::TwinPyramidHead(
         TwinPyramidHeadController::new(6, Vec3::ZERO, 0.0, 0, DifficultyLevel::Normal),
     ));
-    assert!(oni.receive_hyper_spray_hit(&ATK_HYPER_SPRAY_1, HyperSprayColor::Purple));
+    assert!(oni.receive_hyper_spray_hit(
+        &ATK_HYPER_SPRAY_1,
+        HyperSprayColor::Purple,
+        DifficultyLevel::Normal,
+    ));
     assert!(matches!(
         oni.controller,
         ActiveEnemy::TwinPyramidHead(ref e) if e.state == OniState::Confuse && e.sub_state == 0
@@ -238,7 +266,11 @@ fn golden_hyper_spray_confuse_transitions() {
         0.0,
         DifficultyLevel::Normal,
     )));
-    assert!(scu_green.receive_hyper_spray_hit(&ATK_HYPER_SPRAY_1, HyperSprayColor::Green));
+    assert!(scu_green.receive_hyper_spray_hit(
+        &ATK_HYPER_SPRAY_1,
+        HyperSprayColor::Green,
+        DifficultyLevel::Normal,
+    ));
     assert!(scu_green.is_dead());
 }
 
@@ -266,6 +298,7 @@ fn golden_ph_cleave_instant_kill_friendly_fire_and_needle_sfx() {
         2,
         false,
         0,
+        None,
     );
     assert!(out.hit_player);
     assert!(!out.guarded);
@@ -312,6 +345,7 @@ fn golden_ph_cleave_instant_kill_friendly_fire_and_needle_sfx() {
         2,
         false,
         0,
+        None,
     );
     assert_eq!(out0.sfx_id, Some(0x2fdc));
 
@@ -330,6 +364,7 @@ fn golden_ph_cleave_instant_kill_friendly_fire_and_needle_sfx() {
         2,
         false,
         1 << 10,
+        None,
     );
     assert_eq!(out1.sfx_id, Some(0x2fdd));
 }

@@ -51,8 +51,12 @@ pub struct EnemyActor {
     pub is_sleeping: bool,
     /// Retail `enLocalWork[5]` / `*(i32*)(chara + 0x100)` enemy subtype (`enSetRadioVolume` `0x00143890`).
     pub sub_type: u8,
-    /// Per-attack hit-check state (`shBattleAttackHitCheckInit` `0x00123130`).
+    /// Per-attack hit-check state against James (`shBattleAttackHitCheckInit` `0x00123130`).
     pub attack_work: EnemyAttackWork,
+    /// Independent per-attack hit-check state against companion Maria (`MariaCheckDamage`
+    /// `0x002270d0` + `shBattleAttackHitCheckInit` `0x00123130`), preserving `prev_weapon_tip`
+    /// across ticks so swept `Strike`/`Hug` attacks can connect on Maria with independent `hit_already`.
+    pub maria_attack_work: EnemyAttackWork,
     /// Lying orientation when knocked down (`0` = face-down, `1` = face-up; `enGetLieDirection` `0x00146160`).
     pub lie_dir: u8,
     /// Animation controller for species that do not store one directly on their inner controller.
@@ -88,6 +92,7 @@ impl EnemyActor {
             is_sleeping: false,
             sub_type: 0,
             attack_work: EnemyAttackWork::default(),
+            maria_attack_work: EnemyAttackWork::default(),
             lie_dir: 0,
             fallback_anim,
         }

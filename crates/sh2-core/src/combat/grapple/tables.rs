@@ -166,7 +166,8 @@ pub const SPEC_FLESH_LIPS: GrappleSpec = GrappleSpec {
     strike_id: 60, // Retail PC 0x3c (SLUS 54 + 6)
     hug_id: 61,    // Retail PC 0x3d (SLUS 55 + 6, ap=0.20 * 30Hz = 6.0 DPS)
     timer_col: 1,
-    grab_range: 450.0,
+    // Retail PC `sh2_attack_list[61].max_range` (`sh2pc.exe` `0x00629000`).
+    grab_range: 250.0,
     hold_dps: 6.0,
     creature_hold_clip: AnimationClip::new(87, 110, 30.0, true),
     creature_breakout_clip: Some(AnimationClip::new(111, 140, 15.0, false)),
@@ -186,7 +187,8 @@ pub const SPEC_ABSTRACT_DADDY: GrappleSpec = GrappleSpec {
     strike_id: 63, // Retail PC 0x3f (SLUS 57 + 6)
     hug_id: 64,    // Retail PC 0x40 (SLUS 58 + 6, ap=0.20 * 30Hz = 6.0 DPS)
     timer_col: 2,
-    grab_range: 530.0,
+    // Retail PC `sh2_attack_list[64].max_range` (`sh2pc.exe` `0x00629000`).
+    grab_range: 400.0,
     hold_dps: 6.0,
     creature_hold_clip: AnimationClip::new(70, 93, 30.0, true),
     creature_breakout_clip: Some(AnimationClip::new(94, 113, 30.0, false)),
@@ -206,7 +208,8 @@ pub const SPEC_MARY_BOSS: GrappleSpec = GrappleSpec {
     strike_id: 65, // Retail PC 0x41 (SLUS 59 + 6)
     hug_id: 66,    // Retail PC 0x42 (SLUS 60 + 6, ap=0.20 * 30Hz = 6.0 DPS)
     timer_col: 3,
-    grab_range: 600.0,
+    // Retail PC `sh2_attack_list[66].max_range` (`sh2pc.exe` `0x00629000`).
+    grab_range: 300.0,
     hold_dps: 6.0,
     creature_hold_clip: AnimationClip::new(89, 112, 30.0, true),
     creature_breakout_clip: Some(AnimationClip::new(113, 136, 30.0, false)),
@@ -227,6 +230,7 @@ pub const SPEC_MARY_MOTH_SWARM: GrappleSpec = GrappleSpec {
     strike_id: 68, // Retail PC 0x44 (SLUS 62 + 6)
     hug_id: 69,    // Retail PC 0x45 (SLUS 63 + 6, ap=0.05 * 30Hz = 1.5 DPS)
     timer_col: 4,
+    // Retail PC `sh2_attack_list[69].max_range` (`sh2pc.exe` `0x00629000`).
     grab_range: 300.0,
     hold_dps: 1.5,
     creature_hold_clip: AnimationClip::new(89, 112, 30.0, true),
@@ -247,7 +251,8 @@ pub const SPEC_PYRAMID_HEAD: GrappleSpec = GrappleSpec {
     strike_id: 53, // Retail PC 0x35 (SLUS 47 + 6)
     hug_id: 54,    // Retail PC 0x36 (SLUS 48 + 6, ap=0.20 * 30Hz = 6.0 DPS)
     timer_col: 0,
-    grab_range: 400.0,
+    // Retail PC `sh2_attack_list[54].max_range` (`sh2pc.exe` `0x00629000`).
+    grab_range: 250.0,
     hold_dps: 6.0,
     creature_hold_clip: AnimationClip::new(271, 294, 30.0, true),
     creature_breakout_clip: Some(AnimationClip::new(295, 305, 30.0, false)),

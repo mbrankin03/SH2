@@ -74,10 +74,11 @@ impl AiSubsystem {
         atk: &crate::combat::attack_list::AttackSpec,
         color: crate::combat::attack_list::HyperSprayColor,
     ) -> bool {
+        let difficulty = self.difficulty;
         let Some(enemy) = self.enemies.get_mut(enemy_idx) else {
             return false;
         };
-        enemy.receive_hyper_spray_hit(atk, color)
+        enemy.receive_hyper_spray_hit(atk, color, difficulty)
     }
 
     /// Poll and clear one-shot boss completion events emitted by active boss controllers.

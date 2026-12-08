@@ -16,10 +16,11 @@
 //!     (due to Maria's Born From a Wish weapons occupying IDs `25..=30`).
 
 use super::attack_list::AttackSpec;
+use super::enemy_attack_origin::{compute_enemy_attack_start_pos, compute_scu_fog_ray_origin};
 use super::hitboxes::{generate_hyper_spray_rays, CombatHitbox, SweptBladeQuad};
 use super::targeting::{check_guard_success, GuardState};
 use crate::ai::creatures::{EnemySize, EnemySpecies};
-use glam::Vec3;
+use glam::{Mat4, Vec3};
 
 /// Enemy attack dispatch variant selected by `shBattleExecAttackQueue` (`0x00123760`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -111,12 +112,15 @@ pub fn select_enemy_dispatcher(atk: &AttackSpec) -> Option<EnemyAttackDispatcher
         1 => Some(EnemyAttackDispatcher::Slash),
         2 => Some(EnemyAttackDispatcher::Strike),
         3 => match atk.id {
+            // `shBattleExecAttackQueue` (`SLUS_202.28` `0x00123760` lines 1791–1801) with +6 retail shift:
             // Retail 70/71 (proto 0x40/0x41 = 64/65): Mandarin/Flesh Lips needle
             70 | 71 => Some(EnemyAttackDispatcher::Needle),
-            // Retail 57/58 (proto 0x33/0x34 = 51/52): Eddie revolver shot
+            // Retail 47/49/55 (proto 0x29/0x2b/0x31 = 41/43/49): Nurse/Twin PH strike
+            47 | 49 | 55 => Some(EnemyAttackDispatcher::Strike),
+            // Retail 57/58 (proto 0x33/0x34 = 51/52): Creeper/Eddie shot
             57 | 58 => Some(EnemyAttackDispatcher::Shot),
-            // Retail 47/49/55 (proto 0x29/0x2b/0x31 = 41/43/49): Nurse/PH strike
-            _ => Some(EnemyAttackDispatcher::Strike),
+            // Unhandled `kind == 3` IDs do not dispatch on PS2 (`shBattleExecAttackQueue:1791-1801`).
+            _ => None,
         },
         4 => Some(EnemyAttackDispatcher::Fog),
         5 => Some(EnemyAttackDispatcher::Bite),
@@ -182,12 +186,17 @@ pub fn dispatch_enemy_attack(
         difficulty,
         is_outdoor,
         0,
+        None,
     )
 }
 
 /// Full-fidelity enemy attack dispatcher accepting explicit Guard/Block inputs
-/// (`PlayerChectGuardSuccess` `0x001101d0`) and deterministic `rng_bits` for Needle SFX
-/// randomization (`(shRandI() >> 10 & 1) + 0x2fdc` in `shBattleAttackByEnemyNeedle` `0x00122d10`).
+/// (`PlayerChectGuardSuccess` `0x001101d0`), deterministic `rng_bits` for Needle SFX
+/// randomization (`(shRandI() >> 10 & 1) + 0x2fdc` in `shBattleAttackByEnemyNeedle` `0x00122d10`),
+/// and optional world-space skeletal bone matrices for `shGetEnemyAttackStartPos` (`0x00122150`).
+///
+/// When `bone_world_matrices` is `None` (headless/unskinned simulation) or the target bone index is
+/// absent, falls back to the authentic `enSetSize` (`0x001426e0`) cylinder origin + facing vector.
 #[allow(clippy::too_many_arguments)]
 pub fn dispatch_enemy_attack_ex(
     species: EnemySpecies,
@@ -203,17 +212,31 @@ pub fn dispatch_enemy_attack_ex(
     difficulty: u8,
     is_outdoor: bool,
     rng_bits: u32,
+    bone_world_matrices: Option<&[Mat4]>,
 ) -> EnemyAttackOutcome {
     let Some(dispatcher) = select_enemy_dispatcher(atk) else {
         return EnemyAttackOutcome::default();
     };
 
     let forward = Vec3::new(enemy_yaw.sin(), 0.0, enemy_yaw.cos());
-    // Derive fallback attack origin from authentic `enSetSize` (`0x001426e0`) center_y and body radius
-    // (approximating `shGetEnemyAttackStartPos` `0x00122150` when skeletal bone matrices are absent).
     let enemy_size = EnemySize::standing_for(species);
-    let attack_origin =
+    let fallback_origin =
         enemy_pos + Vec3::new(0.0, -enemy_size.center_y, 0.0) + forward * enemy_size.radius;
+    // Resolve bone-driven attack origin/direction via `shGetEnemyAttackStartPos` (`0x00122150`)
+    // when skeletal bone matrices are provided, otherwise fall back to `enSetSize` (`0x001426e0`).
+    let (attack_origin, attack_dir) = bone_world_matrices
+        .and_then(|mats| {
+            compute_enemy_attack_start_pos(
+                species,
+                atk.id,
+                0,
+                enemy_pos,
+                enemy_yaw,
+                player_pos,
+                |idx| mats.get(idx).copied(),
+            )
+        })
+        .map_or((fallback_origin, forward), |r| (r.origin, r.dir));
     // James standing collision cylinder (`enGetPlayerSize` = 200.0 mm radius, 1700.0 mm tall).
     let player_hitbox = CombatHitbox::new_standing(player_pos, 200.0, 1700.0);
 
@@ -228,7 +251,7 @@ pub fn dispatch_enemy_attack_ex(
             // `shBattleAttackByEnemySlash` (`0x00122310`): swept blade quad every active frame.
             let quad = SweptBladeQuad::new(
                 attack_origin,
-                forward,
+                attack_dir,
                 atk.min_range,
                 atk.max_range,
                 work.prev_weapon_tip,
@@ -261,7 +284,7 @@ pub fn dispatch_enemy_attack_ex(
             let prev_tip = work.prev_weapon_tip;
             let quad = SweptBladeQuad::new(
                 attack_origin,
-                forward,
+                attack_dir,
                 atk.min_range,
                 atk.max_range,
                 prev_tip,
@@ -297,25 +320,37 @@ pub fn dispatch_enemy_attack_ex(
                     work.sfx_played = true;
                 }
                 if range > 0.0 {
-                    let rays = generate_hyper_spray_rays(forward);
-                    for dir in rays {
-                        if player_hitbox
-                            .intersects_ray(attack_origin, dir, 0.0, range)
-                            .is_some()
-                        {
-                            work.hit_already = true;
-                            outcome.is_fog = true;
-                            apply_hit_with_guard(
-                                &mut outcome,
-                                atk,
-                                enemy_yaw,
-                                player_yaw,
-                                player_guard,
-                                guard_input,
-                                difficulty,
-                            );
-                            break;
-                        }
+                    let hit =
+                        if bone_world_matrices.is_some() && species == EnemySpecies::LyingFigure {
+                            (0..5u16).any(|ray_idx| {
+                                compute_scu_fog_ray_origin(enemy_pos, enemy_yaw, ray_idx)
+                                    .is_some_and(|ray| {
+                                        player_hitbox
+                                            .intersects_ray(ray.origin, ray.dir, 0.0, range)
+                                            .is_some()
+                                    })
+                            })
+                        } else {
+                            generate_hyper_spray_rays(attack_dir)
+                                .into_iter()
+                                .any(|dir| {
+                                    player_hitbox
+                                        .intersects_ray(attack_origin, dir, 0.0, range)
+                                        .is_some()
+                                })
+                        };
+                    if hit {
+                        work.hit_already = true;
+                        outcome.is_fog = true;
+                        apply_hit_with_guard(
+                            &mut outcome,
+                            atk,
+                            enemy_yaw,
+                            player_yaw,
+                            player_guard,
+                            guard_input,
+                            difficulty,
+                        );
                     }
                 }
             }
@@ -330,7 +365,7 @@ pub fn dispatch_enemy_attack_ex(
             let prev_tip = work.prev_weapon_tip;
             let quad = SweptBladeQuad::new(
                 attack_origin,
-                forward,
+                attack_dir,
                 atk.min_range,
                 atk.max_range,
                 prev_tip,
@@ -352,12 +387,26 @@ pub fn dispatch_enemy_attack_ex(
                 outcome.sfx_id = Some(0x2fdc + ((rng_bits >> 10) & 1));
                 work.sfx_played = true;
             }
-            // Derive dual arm/tentacle lateral offset from `enSetSize` (`0x001426e0`) body radius.
             let lateral_offset = enemy_size.radius * 0.5;
-            for side in [-1.0_f32, 1.0_f32] {
-                let origin = attack_origin + right * (side * lateral_offset);
+            for (sub_idx, side) in [(0u16, -1.0_f32), (1u16, 1.0_f32)] {
+                let (origin, dir) = bone_world_matrices
+                    .and_then(|mats| {
+                        compute_enemy_attack_start_pos(
+                            species,
+                            atk.id,
+                            sub_idx,
+                            enemy_pos,
+                            enemy_yaw,
+                            player_pos,
+                            |idx| mats.get(idx).copied(),
+                        )
+                    })
+                    .map_or(
+                        (attack_origin + right * (side * lateral_offset), attack_dir),
+                        |r| (r.origin, r.dir),
+                    );
                 if player_hitbox
-                    .intersects_ray(origin, forward, atk.min_range, atk.max_range)
+                    .intersects_ray(origin, dir, atk.min_range, atk.max_range)
                     .is_some()
                 {
                     apply_hit_with_guard(
@@ -382,7 +431,7 @@ pub fn dispatch_enemy_attack_ex(
                     outcome.sfx_id = Some(0x4719);
                 }
                 if player_hitbox
-                    .intersects_ray(attack_origin, forward, atk.min_range, atk.max_range)
+                    .intersects_ray(attack_origin, attack_dir, atk.min_range, atk.max_range)
                     .is_some()
                 {
                     apply_hit_with_guard(

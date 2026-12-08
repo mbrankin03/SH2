@@ -42,6 +42,8 @@ mod damage;
 mod input;
 mod weapons;
 
+pub use damage::{GUARD_RECOIL_INVULN_SECS, PLAYER_POST_HURT_INVULN_SECS};
+
 /// Current combat posture / action mode of the player.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum CombatMode {

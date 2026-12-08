@@ -10,6 +10,7 @@ use super::tables::{get_grapple_spec, BestiaryId, GrappleSpec};
 use crate::ai::creatures::anim::CreatureAnimStateKind;
 use crate::ai::EnemyActor;
 use crate::animation::AnimationClip;
+use crate::combat::controller::PLAYER_POST_HURT_INVULN_SECS;
 use crate::combat::{CombatController, CombatMode};
 use glam::Vec3;
 
@@ -212,6 +213,8 @@ impl GrappleSession {
                     self.breakout_timer = 0.0;
 
                     // Release creature grab binding and push creature back with recoil flinch
+                    // (`en{SCU,MKN,NSE}CtrlDamage` `0x00162bf0`/`0x001558a0`/`0x00158750`: 15 frames
+                    // @ 30 Hz = `0.5s` headless fallback stagger window when `.anm` end is absent).
                     enemy.set_attacking(false);
                     enemy.stats_mut().flinch_timer = 0.5;
 
@@ -269,10 +272,11 @@ impl GrappleSession {
             );
         }
 
+        // `m3_play_2d.c:1648-1650`: exiting `lower_st == 0x19` sets `_DAT_003c83d8 = 2.0f`.
         if player.mode == CombatMode::Held {
             player.mode = CombatMode::Hurt;
             player.struggle_meter = 0.0;
-            player.invulnerability_timer = 0.5;
+            player.invulnerability_timer = PLAYER_POST_HURT_INVULN_SECS;
             player.anim_frame = 0.0;
             player.clip_length = 18.0;
         }
@@ -289,7 +293,9 @@ impl GrappleSession {
         if player.mode == CombatMode::Held {
             player.mode = CombatMode::Free;
             player.struggle_meter = 0.0;
-            player.invulnerability_timer = 0.5; // Brief post-grapple invulnerability frames
+            // `m3_play_2d.c:1648-1650` & `shBattleNoDamageHumanJames` `0x00124d10`:
+            // post-grapple invulnerability (`_DAT_003c83d8 = 2.0f`).
+            player.invulnerability_timer = PLAYER_POST_HURT_INVULN_SECS;
         }
     }
 

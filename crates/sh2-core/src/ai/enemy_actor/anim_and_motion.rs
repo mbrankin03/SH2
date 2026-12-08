@@ -57,6 +57,7 @@ impl EnemyActor {
     /// `shBattleAttackHitCheckInit` `0x00123130`) and restart fallback attack clips on swing start.
     pub fn on_attack_swing_start(&mut self) {
         self.attack_work.init();
+        self.maria_attack_work.init();
         if self.controller.anim().is_none() {
             self.sync_fallback_anim_only();
             self.fallback_anim.restart_current_clip();
@@ -140,6 +141,7 @@ impl EnemyActor {
         if !attacking {
             self.is_grappling_player = false;
             self.attack_work.init();
+            self.maria_attack_work.init();
         }
         match &mut self.controller {
             ActiveEnemy::LyingFigure(e) => {
@@ -242,6 +244,6 @@ impl EnemyActor {
     /// Force an enemy into downed state for stomp/kick testing.
     pub fn force_downed(&mut self, down_secs: f32) {
         self.stats_mut().down_timer = down_secs;
-        self.apply_post_damage_state(false, true);
+        self.apply_post_damage_state(false, true, 1);
     }
 }

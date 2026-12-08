@@ -111,12 +111,12 @@ fn test_e_c1_enemy_attack_work_resets_across_consecutive_swings() {
 
     // Run 3.5 seconds (210 ticks) so the Nurse executes at least 2 consecutive pipe swings.
     for _ in 0..210 {
-        // Keep James healthy & clear invulnerability between swings so we test enemy hit reset.
+        // Keep James healthy & clear post-hurt invulnerability (`_DAT_003c83d8`) so we test enemy hit reset.
         if arena.player.health < last_hp {
             hits_observed += 1;
             last_hp = arena.player.health;
-            arena.player.invulnerability_timer = 0.0;
         }
+        arena.player.invulnerability_timer = 0.0;
         arena.tick(false, false, false, DT_60HZ);
     }
 

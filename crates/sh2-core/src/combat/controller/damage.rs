@@ -1,5 +1,16 @@
 use super::*;
 
+/// Post-hurt invulnerability duration in seconds (`SLUS_202.28` `_DAT_003c83d8 = 0x40000000` =
+/// `2.0f` set on exiting `lower_st == 0x19` in `m3_play_2d.c:1648-1650` & `m3_play_3d.c:2685-2689`,
+/// decremented by `_dtf` in `PlayerUpdateStatus` `0x0021c050` `m3_play_common.c:160-162`, and
+/// checked by `shBattleNoDamageHumanJames` `0x00124d10` `sh_character_status.c:524`).
+pub const PLAYER_POST_HURT_INVULN_SECS: f32 = 2.0;
+
+/// Guard-recoil invulnerability duration in seconds (`SLUS_202.28` `lower_guard_2d` `0x00112f80`,
+/// `m3_play_2d.c:965-976`: `DAT_003c8411 = 1` across the 8-frame @ 30 Hz guard recoil slide without
+/// setting `_DAT_003c83d8`).
+pub const GUARD_RECOIL_INVULN_SECS: f32 = 8.0 / 30.0;
+
 impl CombatController {
     /// Transitions into `CombatMode::Rebound` on melee wall hit or Plank/Pipe standing-enemy hit
     /// (`Chacter/m3_play.c:1348-1429`, `2879-2995`), clamping the paired reverse clip's `end_frame`
@@ -91,7 +102,11 @@ impl CombatController {
         (fraction_lost * self.low_health_pulse).clamp(0.0, 1.0)
     }
 
-    /// Advance gradual health recovery from first aid / health drinks (`recover_update`).
+    /// Advance gradual health recovery when a caller queues HP into `health_recovery_pool`.
+    ///
+    /// Note: in `SLUS_202.28` `PlayerCheckDamage` (`0x00108560`, `Chacter/m3_play.c:1431-1439`),
+    /// item healing (`_DAT_003c83e4`) is added to `sh2jms + 0x164` in one frame; `health_recovery_pool`
+    /// is retained as an optional smooth-recovery accumulator (`30.0` HP/s = `1.0` HP per 30 Hz tick).
     pub fn update_health_recovery(&mut self, dt: f32) {
         if self.health_recovery_pool <= 0.0 || self.health <= 0.0 {
             return;
@@ -123,13 +138,16 @@ impl CombatController {
     pub fn apply_guard_chip_damage(&mut self, chip_ap: f32) {
         if self.god_mode
             || self.invulnerability_timer > 0.0
+            || self.mode == CombatMode::Hurt
             || self.mode == CombatMode::Dead
             || self.mode == CombatMode::Dying
         {
             return;
         }
         self.health = (self.health - chip_ap).max(0.0);
-        self.invulnerability_timer = 1.0;
+        // `lower_guard_2d` (`0x00112f80`, `m3_play_2d.c:965-976`): guard recoil clears `DAT_003c8411`
+        // after the 8-frame @ 30 Hz slide without setting `_DAT_003c83d8`.
+        self.invulnerability_timer = GUARD_RECOIL_INVULN_SECS;
         if self.health <= 0.0 {
             self.enter_dying();
         }
@@ -154,6 +172,7 @@ impl CombatController {
     pub fn apply_damage(&mut self, ap: f32, _is_fog_spray: bool) {
         if self.god_mode
             || self.invulnerability_timer > 0.0
+            || self.mode == CombatMode::Hurt
             || self.mode == CombatMode::Dead
             || self.mode == CombatMode::Dying
         {
@@ -161,7 +180,10 @@ impl CombatController {
         }
 
         self.health = (self.health - ap).max(0.0);
-        self.invulnerability_timer = 1.0;
+        // `shBattleNoDamageHumanJames` (`0x00124d10`): `DAT_003c8411 = 1` protects James while in
+        // `CombatMode::Hurt` (`lower_st == 0x19`), and exiting `Hurt` arms the `2.0s`
+        // `PLAYER_POST_HURT_INVULN_SECS` (`_DAT_003c83d8 = 0x40000000`, `m3_play_2d.c:1649`).
+        self.invulnerability_timer = PLAYER_POST_HURT_INVULN_SECS;
 
         if self.health <= 0.0 {
             self.enter_dying();
@@ -208,7 +230,7 @@ impl CombatController {
 
         if self.struggle_meter <= 0.0 {
             self.mode = CombatMode::Hurt;
-            self.invulnerability_timer = 1.0;
+            self.invulnerability_timer = PLAYER_POST_HURT_INVULN_SECS;
             self.anim_frame = 0.0;
             self.clip_length = 18.0;
         }

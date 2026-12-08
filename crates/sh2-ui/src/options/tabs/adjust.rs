@@ -241,6 +241,9 @@ impl OptionsMenu {
     }
 
     fn adjust_game_value(&mut self, forward: bool) -> Option<OptionsSoundCue> {
+        if (7..=11).contains(&self.selected_index) && !self.are_extra_options_visible() {
+            return Some(OptionsSoundCue::None);
+        }
         match self.selected_index {
             0 => {
                 let g = &mut self.draft_config.game;

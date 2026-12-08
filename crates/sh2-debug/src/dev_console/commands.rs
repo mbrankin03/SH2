@@ -1,5 +1,7 @@
 //! Typed Developer Console command parser and GUI command/hotkey help tables.
 
+use crate::rosetta_tuner::{parse_rosetta_command, RosettaCommand};
+
 /// Command reference rows displayed directly inside the Dev Console GUI.
 pub const COMMAND_HELP: &[(&str, &str)] = &[
     (
@@ -35,6 +37,10 @@ pub const COMMAND_HELP: &[(&str, &str)] = &[
     (
         "report [note]",
         "Save playtest bug bundle or open modal (F10)",
+    ),
+    (
+        "rosetta <fog|ambifog|spot|gamma|noise|reset>",
+        "E3 SLPM_123.45 live fog/light/gamma/noise tuners",
     ),
     (
         "clear / help",
@@ -81,6 +87,7 @@ pub enum DevCommand {
     Heal,
     GenerateSavePack,
     Report(Option<String>),
+    Rosetta(RosettaCommand),
 }
 
 fn parse_opt_bool(arg: Option<&str>) -> Result<Option<bool>, String> {
@@ -188,6 +195,7 @@ pub fn parse_dev_command(line: &str) -> Result<DevCommand, String> {
                 Ok(DevCommand::Report(None))
             }
         }
+        "rosetta" => Ok(DevCommand::Rosetta(parse_rosetta_command(&parts[1..])?)),
         _ => Err(format!(
             "Unknown command '{cmd}'. Type 'help' for command list."
         )),

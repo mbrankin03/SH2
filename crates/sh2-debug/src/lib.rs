@@ -8,6 +8,7 @@ pub mod grapple_viewer;
 pub mod model_viewer;
 pub mod photo_mode;
 pub mod playtest_overlay;
+pub mod rosetta_tuner;
 pub mod subclips;
 pub mod visualizer;
 
@@ -48,11 +49,17 @@ pub use playtest_overlay::{
     PlaytestOverlaySnapshot, PlaytestOverlayState, PlaytestPlayerLifeState,
     PLAYTEST_MAX_DISPLAYED_SE_IDS, PLAYTEST_MAX_DISPLAYED_TILES,
 };
+pub use rosetta_tuner::{
+    parse_rosetta_command, RosettaAmbiFogTuner, RosettaCommand, RosettaFogTuner, RosettaGammaTuner,
+    RosettaNoiseTuner, RosettaSliderEntry, RosettaSpotLightTuner, RosettaTunerState,
+};
 pub use subclips::{sub_clips_for_anm, ViewerSubClip};
 pub use visualizer::{
     build_chara_collision_debug_lines, build_collision_debug_lines,
     build_collision_debug_lines_iter, build_debug_segment_lines, build_hitbox_cylinder_debug_lines,
-    build_skeleton_debug_lines, build_wireframe_lines, DebugLineVertex,
+    build_poly_fan_debug_lines, build_poly_sphere_debug_lines,
+    build_scissor_hit_polygon_debug_lines, build_skeleton_debug_lines, build_wireframe_lines,
+    cl_dbg_material_color, DebugLineVertex, ScissorHitPolygon,
 };
 
 #[derive(Debug, Default)]

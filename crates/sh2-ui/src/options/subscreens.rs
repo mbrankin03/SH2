@@ -335,44 +335,7 @@ pub const PS2_REMAPPABLE_BUTTON_BITS: [u32; 12] = [
     0x20000, // R1
 ];
 
-/// Exact 1:1 port of `SLUS_202.28` `key_conf` (`Item/otn_option.c` `0x002137f0` lines 920-933):
-/// strips any button bits in `new_mask` from `other_mask`, unless `require_non_empty` is `true`
-/// and stripping would leave `other_mask == 0` (in which case those conflicting bits are instead
-/// stripped from `new_mask` so essential actions can never become unbound).
-pub fn key_conf(new_mask: &mut u32, other_mask: &mut u32, require_non_empty: bool) {
-    let inv = !(*new_mask);
-    if !require_non_empty || ((*other_mask & inv) != 0) {
-        *other_mask &= inv;
-    } else {
-        *new_mask &= !(*other_mask);
-    }
-}
-
-/// Exact 1:1 port of `SLUS_202.28` `key_conf_check` (`Item/otn_option.c` `0x00213840` lines 938-972):
-/// resolves button collisions across the 13 `Ps2ControllerBindings::actions` slots when remapping
-/// `action_idx` (`0..13`) to `new_mask`, protecting required actions (`param_3 == 1` in `otn_option.c`:
-/// Action/Confirm `0`, Cancel `1`, Ready `5`, Map `8`, Inventory `10`).
-pub fn key_conf_check(action_idx: usize, new_mask: u32, actions: &mut [u32; 13]) -> bool {
-    if action_idx >= actions.len() || new_mask == 0 {
-        return false;
-    }
-    let mut candidate = new_mask;
-    // Required non-empty action indices matching `param_3 = 1` in `key_conf_check` (`0x00213840:948,957,963`)
-    // and `config_main` (`0x00213a50:1188,1200`).
-    const REQUIRED_NON_EMPTY: [usize; 5] = [0, 1, 5, 8, 10];
-    for (idx, slot) in actions.iter_mut().enumerate() {
-        if idx == action_idx {
-            continue;
-        }
-        let req = REQUIRED_NON_EMPTY.contains(&idx);
-        key_conf(&mut candidate, slot, req);
-    }
-    if candidate == 0 {
-        return false;
-    }
-    actions[action_idx] = candidate;
-    true
-}
+pub use super::controller_remap::{key_conf, key_conf_check};
 
 /// Renders the PS2 Controller Config subscreen (`config_main` `0x00213a50`).
 ///

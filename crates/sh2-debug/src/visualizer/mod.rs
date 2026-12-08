@@ -2,9 +2,22 @@
 //!
 //! # Debug Visualizers
 //! - **Collision / Hitbox Debugger**: Visualizes `.cld` convex collision hulls, enemy attack bounding boxes,
-//!   and interaction trigger volumes rendered as wireframe lines overlaying the 3D scene.
+//!   and E3 2001 (`SLPM_123.45` `Collision/cl_main.c`) `PolySPHERE`, `PolyFAN`, and `ScissorHitPolygon`
+//!   wireframes overlaying the 3D scene.
 //! - **Bone Skeleton / Joint Axes Visualizer**: Extracts bone parent-child links and local XYZ joint coordinate
 //!   axes from evaluated skeletal poses (`evaluate_pose`) for real-time armature inspection in the Model Viewer.
+
+pub mod primitives;
+
+#[cfg(test)]
+mod tests;
+
+pub use primitives::{
+    build_poly_fan_debug_lines, build_poly_sphere_debug_lines,
+    build_scissor_hit_polygon_debug_lines, cl_dbg_material_color, ScissorHitPolygon,
+    CL_DBG_DEG_TO_RAD, CL_DBG_POLY_FAN_MAX_VERTS, CL_DBG_SPHERE_LAT_LIMIT_DEG,
+    CL_DBG_SPHERE_LON_LIMIT_DEG, CL_DBG_SPHERE_STEP_DEG,
+};
 
 use bytemuck::{Pod, Zeroable};
 use glam::Vec3;
@@ -223,42 +236,28 @@ pub fn build_collision_debug_lines_iter<F, W>(
     F: IntoIterator<Item = [[f32; 3]; 3]>,
     W: IntoIterator<Item = ([f32; 2], [f32; 2], f32, f32)>,
 {
-    // 1. Floor triangles
     for tri in floors {
-        let p0 = tri[0];
-        let p1 = tri[1];
-        let p2 = tri[2];
-
+        let [p0, p1, p2] = tri;
         lines.push(DebugLineVertex::new(p0, floor_color));
         lines.push(DebugLineVertex::new(p1, floor_color));
-
         lines.push(DebugLineVertex::new(p1, floor_color));
         lines.push(DebugLineVertex::new(p2, floor_color));
-
         lines.push(DebugLineVertex::new(p2, floor_color));
         lines.push(DebugLineVertex::new(p0, floor_color));
     }
 
-    // 2. Wall segment vertical quads: (start, end, y_top, y_bottom)
     for (start, end, y_top, y_bottom) in walls {
         let top_0 = [start[0], y_top, start[1]];
         let top_1 = [end[0], y_top, end[1]];
         let bot_0 = [start[0], y_bottom, start[1]];
         let bot_1 = [end[0], y_bottom, end[1]];
 
-        // Top line
         lines.push(DebugLineVertex::new(top_0, wall_color));
         lines.push(DebugLineVertex::new(top_1, wall_color));
-
-        // Bottom line
         lines.push(DebugLineVertex::new(bot_0, wall_color));
         lines.push(DebugLineVertex::new(bot_1, wall_color));
-
-        // Left vertical
         lines.push(DebugLineVertex::new(top_0, wall_color));
         lines.push(DebugLineVertex::new(bot_0, wall_color));
-
-        // Right vertical
         lines.push(DebugLineVertex::new(top_1, wall_color));
         lines.push(DebugLineVertex::new(bot_1, wall_color));
     }
@@ -283,12 +282,9 @@ pub fn build_chara_collision_debug_lines(
         let theta0 = (i as f32) * std::f32::consts::TAU / (segs as f32);
         let theta1 = ((i + 1) as f32) * std::f32::consts::TAU / (segs as f32);
 
-        let cos0 = theta0.cos() * radius;
-        let sin0 = theta0.sin() * radius;
-        let cos1 = theta1.cos() * radius;
-        let sin1 = theta1.sin() * radius;
+        let (cos0, sin0) = (theta0.cos() * radius, theta0.sin() * radius);
+        let (cos1, sin1) = (theta1.cos() * radius, theta1.sin() * radius);
 
-        // Feet ring
         lines.push(DebugLineVertex::new(
             [pos[0] + cos0, y_feet, pos[2] + sin0],
             color,
@@ -297,8 +293,6 @@ pub fn build_chara_collision_debug_lines(
             [pos[0] + cos1, y_feet, pos[2] + sin1],
             color,
         ));
-
-        // Head ring
         lines.push(DebugLineVertex::new(
             [pos[0] + cos0, y_head, pos[2] + sin0],
             color,
@@ -308,7 +302,6 @@ pub fn build_chara_collision_debug_lines(
             color,
         ));
 
-        // 4 Vertical cardinal pillars
         if i % (segs / 4) == 0 {
             lines.push(DebugLineVertex::new(
                 [pos[0] + cos0, y_feet, pos[2] + sin0],
@@ -327,9 +320,6 @@ pub fn build_chara_collision_debug_lines(
 /// Generates debug wireframe lines for a `CombatHitbox` vertical cylinder at exact world
 /// `(center_x, center_z, top_y, bottom_y, radius)` coordinates (`SLPM_123.45`
 /// `clDbgDrawCharaColiPoly` `0x00143000`).
-///
-/// Handles standing, downed, and ceiling-hanging (e.g., Flesh Lips / Mandarin) hitboxes directly
-/// without assuming `bottom_y == feet` or `top_y == feet - height`.
 #[allow(clippy::too_many_arguments)]
 pub fn build_hitbox_cylinder_debug_lines(
     center_x: f32,
@@ -349,12 +339,9 @@ pub fn build_hitbox_cylinder_debug_lines(
         let theta0 = (i as f32) * std::f32::consts::TAU / (segs as f32);
         let theta1 = ((i + 1) as f32) * std::f32::consts::TAU / (segs as f32);
 
-        let cos0 = theta0.cos() * radius;
-        let sin0 = theta0.sin() * radius;
-        let cos1 = theta1.cos() * radius;
-        let sin1 = theta1.sin() * radius;
+        let (cos0, sin0) = (theta0.cos() * radius, theta0.sin() * radius);
+        let (cos1, sin1) = (theta1.cos() * radius, theta1.sin() * radius);
 
-        // Bottom ring
         out.push(DebugLineVertex::new(
             [center_x + cos0, bottom_y, center_z + sin0],
             color,
@@ -363,8 +350,6 @@ pub fn build_hitbox_cylinder_debug_lines(
             [center_x + cos1, bottom_y, center_z + sin1],
             color,
         ));
-
-        // Top ring
         out.push(DebugLineVertex::new(
             [center_x + cos0, top_y, center_z + sin0],
             color,
@@ -374,7 +359,6 @@ pub fn build_hitbox_cylinder_debug_lines(
             color,
         ));
 
-        // 4 cardinal vertical pillars
         if i % pillar_stride == 0 {
             out.push(DebugLineVertex::new(
                 [center_x + cos0, bottom_y, center_z + sin0],
@@ -398,101 +382,15 @@ pub fn build_debug_segment_lines(
     out: &mut Vec<DebugLineVertex>,
 ) {
     out.reserve(14);
-    // Main segment
     out.push(DebugLineVertex::new(start, color));
     out.push(DebugLineVertex::new(end, color));
 
-    // Origin cross (smaller: 25 mm)
-    let r_start = 25.0;
-    out.push(DebugLineVertex::new(
-        [start[0] - r_start, start[1], start[2]],
-        color,
-    ));
-    out.push(DebugLineVertex::new(
-        [start[0] + r_start, start[1], start[2]],
-        color,
-    ));
-    out.push(DebugLineVertex::new(
-        [start[0], start[1] - r_start, start[2]],
-        color,
-    ));
-    out.push(DebugLineVertex::new(
-        [start[0], start[1] + r_start, start[2]],
-        color,
-    ));
-    out.push(DebugLineVertex::new(
-        [start[0], start[1], start[2] - r_start],
-        color,
-    ));
-    out.push(DebugLineVertex::new(
-        [start[0], start[1], start[2] + r_start],
-        color,
-    ));
-
-    // Tip cross (larger: 45 mm)
-    let r_end = 45.0;
-    out.push(DebugLineVertex::new(
-        [end[0] - r_end, end[1], end[2]],
-        color,
-    ));
-    out.push(DebugLineVertex::new(
-        [end[0] + r_end, end[1], end[2]],
-        color,
-    ));
-    out.push(DebugLineVertex::new(
-        [end[0], end[1] - r_end, end[2]],
-        color,
-    ));
-    out.push(DebugLineVertex::new(
-        [end[0], end[1] + r_end, end[2]],
-        color,
-    ));
-    out.push(DebugLineVertex::new(
-        [end[0], end[1], end[2] - r_end],
-        color,
-    ));
-    out.push(DebugLineVertex::new(
-        [end[0], end[1], end[2] + r_end],
-        color,
-    ));
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_hitbox_cylinder_debug_lines_exact_y_bounds() {
-        let mut out = Vec::new();
-        build_hitbox_cylinder_debug_lines(
-            100.0,
-            200.0,
-            -1700.0,
-            -200.0,
-            300.0,
-            16,
-            [1.0, 0.2, 0.8, 1.0],
-            &mut out,
-        );
-        // 16 bottom edges (32) + 16 top edges (32) + 4 vertical pillars (8) = 72 vertices
-        assert_eq!(out.len(), 72);
-        assert!(out
-            .iter()
-            .all(|v| (v.position[1] - (-1700.0)).abs() < 1e-3
-                || (v.position[1] - (-200.0)).abs() < 1e-3));
-    }
-
-    #[test]
-    fn test_debug_segment_lines_emits_segment_and_endpoint_crosses() {
-        let mut out = Vec::new();
-        build_debug_segment_lines(
-            [0.0, -900.0, 0.0],
-            [0.0, -900.0, 500.0],
-            [0.1, 1.0, 0.2, 1.0],
-            &mut out,
-        );
-        assert_eq!(out.len(), 14);
-        assert_eq!(out[0].position, [0.0, -900.0, 0.0]);
-        assert_eq!(out[1].position, [0.0, -900.0, 500.0]);
+    for &(pt, r) in &[(start, 25.0_f32), (end, 45.0_f32)] {
+        out.push(DebugLineVertex::new([pt[0] - r, pt[1], pt[2]], color));
+        out.push(DebugLineVertex::new([pt[0] + r, pt[1], pt[2]], color));
+        out.push(DebugLineVertex::new([pt[0], pt[1] - r, pt[2]], color));
+        out.push(DebugLineVertex::new([pt[0], pt[1] + r, pt[2]], color));
+        out.push(DebugLineVertex::new([pt[0], pt[1], pt[2] - r], color));
+        out.push(DebugLineVertex::new([pt[0], pt[1], pt[2] + r], color));
     }
 }

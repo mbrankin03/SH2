@@ -115,6 +115,7 @@ pub(super) fn present_to_surface(state: &mut AppState, is_in_game: bool) -> Opti
             })
     });
 
+    let mut pending_save_thumbnail: Option<super::capture::PendingFrameCapture> = None;
     if is_in_game {
         // 1:1 PS2 Status/Inventory (`look_hp` @ `0x001d9660`): pure black screen with the live
         // frozen 3D gameplay snapshot blitted strictly into the top-left `Status` box (omitted
@@ -183,6 +184,26 @@ pub(super) fn present_to_surface(state: &mut AppState, is_in_game: bool) -> Opti
                 &state.blit_bind_group,
                 &surface_view,
             );
+        }
+
+        // Capture unobstructed pre-menu 3D gameplay frame for save slot thumbnails (`SH2-288`)
+        // right after the 3D blit and strictly before drawing any HUD/menu/pause overlay.
+        if state.ingame_menus.pending_save_thumbnail_capture {
+            state.ingame_menus.pending_save_thumbnail_capture = false;
+            if state
+                .surface_config
+                .usage
+                .contains(wgpu::TextureUsages::COPY_SRC)
+            {
+                pending_save_thumbnail = super::capture::encode_texture_capture(
+                    &state.render_ctx.device,
+                    &mut encoder,
+                    &surface_texture.texture,
+                    surface_texture.texture.width(),
+                    surface_texture.texture.height(),
+                    surface_texture.texture.format(),
+                );
+            }
         }
 
         #[cfg(feature = "dev-tools")]
@@ -410,6 +431,20 @@ pub(super) fn present_to_surface(state: &mut AppState, is_in_game: bool) -> Opti
         .render_ctx
         .queue
         .submit(std::iter::once(encoder.finish()));
+
+    if let Some(pending) = pending_save_thumbnail {
+        if let Some(frame) =
+            super::capture::finish_texture_capture(&state.render_ctx.device, pending)
+        {
+            state.ingame_menus.cached_save_thumbnail = super::capture::downscale_rgba_thumbnail(
+                &frame.rgba,
+                frame.width,
+                frame.height,
+                super::capture::SAVE_THUMBNAIL_WIDTH,
+                super::capture::SAVE_THUMBNAIL_HEIGHT,
+            );
+        }
+    }
 
     #[cfg(feature = "dev-tools")]
     if let Some(pending) = pending_photo_screenshot {

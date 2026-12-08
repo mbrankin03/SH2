@@ -68,6 +68,15 @@ pub(crate) fn open_save_load(state: &mut AppState, mode: sh2_ui::SaveLoadMode) {
     if let Some(ref mut orch) = state.campaign_orchestrator {
         orch.active_save_point_name_id = None;
     }
+    if state
+        .menu_ctrl
+        .options_menu
+        .original_config
+        .game
+        .enable_save_thumbnails
+    {
+        state.ingame_menus.pending_save_thumbnail_capture = true;
+    }
     let sl = build_save_load_screen(state, mode);
     state.ingame_menus.save_load = Some(sl);
     emit_menu_sound(state, MenuSoundCue::Confirm, "SaveLoad");
@@ -117,7 +126,17 @@ fn build_campaign_save_snapshot(
         spray_pow: clear_profile.spray_pow,
         event_flags_words: state.sim_core.scenario.flags.to_words(),
         inventory_items: state.sim_core.scenario.inventory_mgr.owned_items(),
-        thumbnail_rgba: None,
+        thumbnail_rgba: if state
+            .menu_ctrl
+            .options_menu
+            .original_config
+            .game
+            .enable_save_thumbnails
+        {
+            state.ingame_menus.cached_save_thumbnail.clone()
+        } else {
+            None
+        },
         ending_tracker: state.sim_core.scenario.ending_tracker.clone(),
         jms_damage_total: state.sim_core.scenario.playing_info.jms_damage_total,
         mar_damage_by_enemy: state.sim_core.scenario.playing_info.mar_damage_by_enemy,

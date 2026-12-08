@@ -454,6 +454,27 @@ pub(crate) fn update_atmosphere_fog_uniforms(
             effective_fog.fog_color[2] = b;
         }
     }
+    #[cfg(feature = "dev-tools")]
+    if state.rosetta_tuner.active {
+        let rt = &state.rosetta_tuner;
+        if let Some(near) = rt.fog.fog_near_mm {
+            effective_fog.fog_near = near;
+        }
+        if let Some(far) = rt.fog.fog_far_mm {
+            effective_fog.fog_far = far.max(effective_fog.fog_near + 5.0);
+        }
+        if let Some(scale) = rt.fog.density_scale_override() {
+            effective_fog.density = (effective_fog.density * scale).max(0.0);
+        }
+        if rt.ambifog.fog_enable == Some(false) {
+            effective_fog.density = 0.0;
+        }
+        if let Some([r, g, b]) = rt.ambifog.fog_color_norm() {
+            effective_fog.fog_color[0] = r;
+            effective_fog.fog_color[1] = g;
+            effective_fog.fog_color[2] = b;
+        }
+    }
     state.render_ctx.update_fog(&effective_fog);
     #[cfg(feature = "dev-tools")]
     {

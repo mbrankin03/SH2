@@ -208,6 +208,10 @@ pub(crate) fn execute_dev_command(state: &mut AppState, cmd: DevCommand) {
         DevCommand::Report(note) => {
             crate::bug_reporter_hud::handle_dev_console_report_command(state, note);
         }
+        DevCommand::Rosetta(sub) => {
+            let msg = state.rosetta_tuner.apply_command(sub);
+            state.dev_console.push_log(msg);
+        }
     }
 }
 

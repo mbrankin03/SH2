@@ -8,6 +8,7 @@ impl OptionsMenu {
         index: usize,
     ) -> Option<(&'static str, Cow<'static, str>)> {
         let g = &self.draft_config.game;
+        let extra_unlocked = self.are_extra_options_visible();
         match index {
             0 => Some((
                 "Action Difficulty",
@@ -46,14 +47,45 @@ impl OptionsMenu {
             6 => Some(("Test Rooms", Cow::Borrowed("[Press Enter to Select]"))),
             7 => Some((
                 "Auto Load",
-                Cow::Borrowed(if g.auto_load { "ON" } else { "OFF" }),
+                Cow::Borrowed(if !extra_unlocked {
+                    "LOCKED (Hold L1+R1)"
+                } else if g.auto_load {
+                    "ON"
+                } else {
+                    "OFF"
+                }),
             )),
-            8 => Some(("Blood Color", Cow::Borrowed(g.blood_color.label()))),
-            9 => Some(("View Control", Cow::Borrowed(g.view_control.label()))),
-            10 => Some(("Retreat Turn", Cow::Borrowed(g.retreat_turn.label()))),
+            8 => Some((
+                "Blood Color",
+                Cow::Borrowed(if extra_unlocked {
+                    g.blood_color.label()
+                } else {
+                    "LOCKED (Hold L1+R1)"
+                }),
+            )),
+            9 => Some((
+                "View Control",
+                Cow::Borrowed(if extra_unlocked {
+                    g.view_control.label()
+                } else {
+                    "LOCKED (Hold L1+R1)"
+                }),
+            )),
+            10 => Some((
+                "Retreat Turn",
+                Cow::Borrowed(if extra_unlocked {
+                    g.retreat_turn.label()
+                } else {
+                    "LOCKED (Hold L1+R1)"
+                }),
+            )),
             11 => Some((
                 "Walk/Run Control",
-                Cow::Borrowed(g.walk_run_control.label()),
+                Cow::Borrowed(if extra_unlocked {
+                    g.walk_run_control.label()
+                } else {
+                    "LOCKED (Hold L1+R1)"
+                }),
             )),
             12 => Some((
                 "Low-Health Red Cross",

@@ -256,5 +256,35 @@ pub(super) fn build_gameplay_spotlight_uniforms(
         ctx.world_color_rgb.unwrap_or([0, 0, 0]),
         brightness_red,
     );
+    #[cfg(feature = "dev-tools")]
+    if state.rosetta_tuner.active {
+        let rt = &state.rosetta_tuner;
+        if let Some(amb) = rt.ambifog.ambient_scale {
+            u.ambient_tint[3] = amb;
+        }
+        if let Some([r, g, b]) = rt.spot_light.color_rgb {
+            u.color_outer[0] = r;
+            u.color_outer[1] = g;
+            u.color_outer[2] = b;
+        }
+        if let Some(outer_cos) = rt.spot_light.outer_cos() {
+            u.color_outer[3] = outer_cos;
+        }
+        if let Some(range) = rt.spot_light.range_mm {
+            u.fill_and_range[1] = range;
+        }
+        if rt.spot_light.spot_near_mm.is_some() || rt.spot_light.spot_far_mm.is_some() {
+            let near = rt
+                .spot_light
+                .spot_near_mm
+                .unwrap_or(sh2_renderer::light::PS2_DEFAULT_FLASHLIGHT_NEAR_MM);
+            let far = rt
+                .spot_light
+                .spot_far_mm
+                .unwrap_or(u.fill_and_range[1])
+                .max(near + 50.0);
+            u.set_ps2_falloff(near, far, false);
+        }
+    }
     u
 }

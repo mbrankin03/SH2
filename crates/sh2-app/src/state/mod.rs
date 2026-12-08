@@ -350,6 +350,9 @@ pub(crate) struct AppState {
     /// Lazy GPU overlay surface and held navigation keys for Photo Mode (`SH2-89`).
     #[cfg(feature = "dev-tools")]
     pub photo_mode_hud: crate::photo_mode_hud::PhotoModeHudState,
+    /// E3 2001 Rosetta Stone (`SLPM_123.45`) live fog/light/gamma/noise tuners (`SH2-288`).
+    #[cfg(feature = "dev-tools")]
+    pub rosetta_tuner: sh2_debug::RosettaTunerState,
     pub skin_matrices_scratch: Vec<[[f32; 4]; 4]>,
     pub mirror_skin_matrices_scratch: Vec<[[f32; 4]; 4]>,
     /// Reusable per-frame scratch list for head-tracking look targets (`SH2-182`).

@@ -8,8 +8,8 @@ use super::story_progression_3d::{
     Story3dCheckpointSpec, STORY_3D_CHECKPOINTS, STORY_3D_CHECKPOINT_COUNT,
 };
 use crate::assets::{
-    find_cld_file_for_room, find_map_file_for_room_for_quality, load_map_for_quality_from_roots,
-    MapTierAssets,
+    find_cld_file_for_room, find_map_file_for_room_for_quality_with_fixes,
+    load_map_for_quality_from_roots_with_fixes, MapTierAssets,
 };
 use crate::state::{ActiveMapSource, AppState};
 use sh2_assets::formats::cam::CamFile;
@@ -43,12 +43,16 @@ pub(crate) fn load_story_checkpoint_3d_stage(state: &mut AppState, cp_idx: usize
         .original_config
         .video
         .texture_quality;
+    let enable_sh2ee_world_fixes = state.configured_sh2ee_world_fixes();
 
-    // 1. Load ONLY the active `WorldTextureQuality` tier for the retail `.map` (`SH2-181`),
-    //    falling back gracefully to `find_map_file_for_room_for_quality` if the retail rip is absent.
-    let loaded_retail_map = if let Some(map) =
-        load_map_for_quality_from_roots(cp.map_rel_path, cp.room_id, active_tex_quality)
-    {
+    // 1. Load ONLY the active `WorldTextureQuality` tier for the retail `.map` (`SH2-181`, `SH2-270`),
+    //    falling back gracefully to `find_map_file_for_room_for_quality_with_fixes` if the retail rip is absent.
+    let loaded_retail_map = if let Some(map) = load_map_for_quality_from_roots_with_fixes(
+        cp.map_rel_path,
+        cp.room_id,
+        active_tex_quality,
+        enable_sh2ee_world_fixes,
+    ) {
         let assets =
             MapTierAssets::from_map_for_quality(&state.render_ctx, map, active_tex_quality);
         state.gpu_map = assets.gpu_map;
@@ -67,8 +71,11 @@ pub(crate) fn load_story_checkpoint_3d_stage(state: &mut AppState, cp_idx: usize
     };
 
     if !loaded_retail_map {
-        let (fb_map, fb_pos, fb_yaw, fb_fog) =
-            find_map_file_for_room_for_quality(cp.target_room, active_tex_quality);
+        let (fb_map, fb_pos, fb_yaw, fb_fog) = find_map_file_for_room_for_quality_with_fixes(
+            cp.target_room,
+            active_tex_quality,
+            enable_sh2ee_world_fixes,
+        );
         let fb_assets =
             MapTierAssets::from_map_for_quality(&state.render_ctx, fb_map, active_tex_quality);
         state.gpu_map = fb_assets.gpu_map;

@@ -4,8 +4,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::assets::{
-    load_character_asset, load_indoor_companion_maps_for_quality, load_map_for_quality_from_roots,
-    CharacterAsset, MapTierAssets,
+    load_character_asset, load_indoor_companion_maps_for_quality_with_fixes,
+    load_map_for_quality_from_roots_with_fixes, CharacterAsset, MapTierAssets,
 };
 use sh2_core::config::WorldTextureQuality;
 use sh2_renderer::{GpuMap, RenderContext};
@@ -31,30 +31,46 @@ pub(crate) struct ActiveDramaDemoSession {
     pub companion_stage_maps: Vec<(Arc<GpuMap>, Vec<Arc<wgpu::BindGroup>>)>,
     /// Active [`WorldTextureQuality`] tier currently resident for this cutscene session (`SH2-181`).
     pub loaded_quality: WorldTextureQuality,
+    /// Whether native-res `sh2e/` parity fixes were active when this cutscene stage map loaded (`SH2-270`).
+    pub loaded_sh2ee_world_fixes: bool,
     #[allow(dead_code)]
     pub catalog_index: usize,
 }
 
 impl ActiveDramaDemoSession {
     /// Reloads cutscene actor textures and stage `.map` geometry/textures on demand when
-    /// `WorldTextureQuality` changes mid-cutscene (`SH2-181`).
-    pub fn reload_for_quality(&mut self, render_ctx: &RenderContext, quality: WorldTextureQuality) {
-        if self.loaded_quality == quality {
+    /// `WorldTextureQuality` or `enable_sh2ee_world_fixes` changes mid-cutscene (`SH2-181`, `SH2-270`).
+    pub fn reload_for_quality(
+        &mut self,
+        render_ctx: &RenderContext,
+        quality: WorldTextureQuality,
+        enable_sh2ee_world_fixes: bool,
+    ) {
+        let fixes_changed = (quality == WorldTextureQuality::OriginalPs2
+            || self.loaded_quality == WorldTextureQuality::OriginalPs2)
+            && self.loaded_sh2ee_world_fixes != enable_sh2ee_world_fixes;
+        if self.loaded_quality == quality && !fixes_changed {
             return;
         }
-        for actor in self.actor_assets.iter_mut().flatten() {
-            actor.reload_textures_for_quality(render_ctx, quality);
+        if self.loaded_quality != quality {
+            for actor in self.actor_assets.iter_mut().flatten() {
+                actor.reload_textures_for_quality(render_ctx, quality);
+            }
         }
         let info = self.player.info;
         if !info.stage_map_path.is_empty() {
-            if let Some(map) =
-                load_map_for_quality_from_roots(info.stage_map_path, info.stage_name, quality)
-            {
-                let companions = load_indoor_companion_maps_for_quality(
+            if let Some(map) = load_map_for_quality_from_roots_with_fixes(
+                info.stage_map_path,
+                info.stage_name,
+                quality,
+                enable_sh2ee_world_fixes,
+            ) {
+                let companions = load_indoor_companion_maps_for_quality_with_fixes(
                     &map,
                     info.stage_map_path,
                     info.stage_name,
                     quality,
+                    enable_sh2ee_world_fixes,
                 );
                 let assets = MapTierAssets::from_map_for_quality(render_ctx, map, quality);
                 self.stage_gpu_map = Some(assets.gpu_map);
@@ -69,6 +85,7 @@ impl ActiveDramaDemoSession {
             }
         }
         self.loaded_quality = quality;
+        self.loaded_sh2ee_world_fixes = enable_sh2ee_world_fixes;
     }
 }
 
@@ -76,11 +93,13 @@ impl ActiveDramaDemoSession {
 /// its `voice.afs` audio track (`stream_no - 60000` per `sh2pc.exe` `FUN_00514b40` `0x00514b40`),
 /// and all actor 3D models (`.mdl`), motion clips (`.anm`), and facial morph clusters (`.cls`) from disk
 /// for the single active `quality` tier (`SH2-181`, `SH2-188`).
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn open_drama_demo_session(
     render_ctx: &RenderContext,
     catalog_index: usize,
     reduce_widescreen_fov: bool,
     quality: WorldTextureQuality,
+    enable_sh2ee_world_fixes: bool,
     audio_pack: sh2_core::AudioPackSource,
     language: sh2_core::config::GameLanguage,
 ) -> Option<ActiveDramaDemoSession> {
@@ -161,14 +180,18 @@ pub(crate) fn open_drama_demo_session(
     let mut stage_texture_bind_groups = None;
     let mut companion_stage_maps = Vec::new();
     if !info.stage_map_path.is_empty() {
-        if let Some(map) =
-            load_map_for_quality_from_roots(info.stage_map_path, info.stage_name, quality)
-        {
-            let companions = load_indoor_companion_maps_for_quality(
+        if let Some(map) = load_map_for_quality_from_roots_with_fixes(
+            info.stage_map_path,
+            info.stage_name,
+            quality,
+            enable_sh2ee_world_fixes,
+        ) {
+            let companions = load_indoor_companion_maps_for_quality_with_fixes(
                 &map,
                 info.stage_map_path,
                 info.stage_name,
                 quality,
+                enable_sh2ee_world_fixes,
             );
             let assets = MapTierAssets::from_map_for_quality(render_ctx, map, quality);
             stage_gpu_map = Some(assets.gpu_map);
@@ -213,6 +236,7 @@ pub(crate) fn open_drama_demo_session(
         stage_texture_bind_groups,
         companion_stage_maps,
         loaded_quality: quality,
+        loaded_sh2ee_world_fixes: enable_sh2ee_world_fixes,
         catalog_index: idx,
     })
 }

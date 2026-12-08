@@ -23,6 +23,8 @@ mod mipmap;
 mod overrides_4k;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_native_sh2ee;
 pub(crate) mod zip_archive;
 
 pub use container::{decode_texture_bytes, parse_texture_container, ContainerTexture};

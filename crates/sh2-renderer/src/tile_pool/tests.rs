@@ -12,6 +12,7 @@ fn stale_generation_result_preserves_live_in_flight_and_upload_budget() {
         data_dir: PathBuf::new(),
         sh2e_dir: None,
         texture_quality: WorldTextureQuality::OriginalPs2,
+        enable_sh2ee_world_fixes: false,
         supports_bc: false,
         generation: 2,
         active_area: Some(OutdoorArea::Ca),
@@ -32,6 +33,7 @@ fn stale_generation_result_preserves_live_in_flight_and_upload_budget() {
                 area: OutdoorArea::Ca,
                 block_no: 11,
                 texture_quality: WorldTextureQuality::OriginalPs2,
+                enable_sh2ee_world_fixes: false,
                 map: None,
                 prepared_textures: Vec::new(),
                 collision: None,
@@ -44,6 +46,7 @@ fn stale_generation_result_preserves_live_in_flight_and_upload_budget() {
             area: OutdoorArea::Ca,
             block_no: 12,
             texture_quality: WorldTextureQuality::OriginalPs2,
+            enable_sh2ee_world_fixes: false,
             map: Some(MapFile {
                 name: "ca12".to_string(),
                 batches: Vec::new(),
@@ -79,6 +82,7 @@ fn texture_quality_hot_swap_keeps_resident_tiles_visible_and_requeues_while_stat
         data_dir: PathBuf::new(),
         sh2e_dir: None,
         texture_quality: WorldTextureQuality::OriginalPs2,
+        enable_sh2ee_world_fixes: false,
         supports_bc: false,
         generation: 0,
         active_area: None,
@@ -155,6 +159,7 @@ fn texture_quality_hot_swap_keeps_resident_tiles_visible_and_requeues_while_stat
                 area: job.area,
                 block_no: job.block_no,
                 texture_quality: job.texture_quality,
+                enable_sh2ee_world_fixes: job.enable_sh2ee_world_fixes,
                 map: Some(empty_map(&job.map_name)),
                 prepared_textures: Vec::new(),
                 collision: None,
@@ -199,6 +204,7 @@ fn rapid_toggle_and_mid_upgrade_walk_away_evicts_stale_and_late_completions() {
         data_dir: PathBuf::new(),
         sh2e_dir: None,
         texture_quality: WorldTextureQuality::OriginalPs2,
+        enable_sh2ee_world_fixes: false,
         supports_bc: false,
         generation: 0,
         active_area: None,
@@ -333,6 +339,7 @@ fn rapid_toggle_and_mid_upgrade_walk_away_evicts_stale_and_late_completions() {
             area: OutdoorArea::Ca,
             block_no: 11,
             texture_quality: WorldTextureQuality::Ai4kMaster,
+            enable_sh2ee_world_fixes: false,
             map: Some(empty_map("ca11")),
             prepared_textures: Vec::new(),
             collision: None,
@@ -344,6 +351,7 @@ fn rapid_toggle_and_mid_upgrade_walk_away_evicts_stale_and_late_completions() {
             area: OutdoorArea::Ca,
             block_no: 20,
             texture_quality: WorldTextureQuality::Ai4kMaster,
+            enable_sh2ee_world_fixes: false,
             map: Some(empty_map("ca20")),
             prepared_textures: Vec::new(),
             collision: None,
@@ -358,4 +366,23 @@ fn rapid_toggle_and_mid_upgrade_walk_away_evicts_stale_and_late_completions() {
         "evicted in-flight ca11 must not re-insert itself on late completion"
     );
     assert!(pool.get(20).is_some());
+}
+
+#[test]
+fn sh2ee_world_fixes_toggle_requeues_only_in_original_ps2_tier() {
+    let mut pool = GpuOutdoorTilePool::with_roots(
+        PathBuf::new(),
+        None,
+        WorldTextureQuality::OriginalPs2,
+        false,
+    );
+    assert!(!pool.enable_sh2ee_world_fixes());
+    // Toggling enable_sh2ee_world_fixes in OriginalPs2 must bump generation & return true.
+    assert!(pool.set_texture_quality_with_fixes(WorldTextureQuality::OriginalPs2, true));
+    assert!(pool.enable_sh2ee_world_fixes());
+    // Re-applying the same state is a no-op.
+    assert!(!pool.set_texture_quality_with_fixes(WorldTextureQuality::OriginalPs2, true));
+    // Switching to Ai4kMaster bumps generation; toggling world fixes while in Ai4kMaster is a no-op.
+    assert!(pool.set_texture_quality_with_fixes(WorldTextureQuality::Ai4kMaster, true));
+    assert!(!pool.set_texture_quality_with_fixes(WorldTextureQuality::Ai4kMaster, false));
 }

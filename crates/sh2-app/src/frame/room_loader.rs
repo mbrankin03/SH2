@@ -3,7 +3,7 @@
 #[cfg(feature = "dev-tools")]
 use crate::assets::load_viewer_entry_asset;
 use crate::assets::{
-    find_cld_file_for_room, find_map_file_for_room_for_quality, open_drama_demo_session,
+    find_cld_file_for_room, find_map_file_for_room_for_quality_with_fixes, open_drama_demo_session,
     room_cam_id_for_test_room,
 };
 use crate::rooms;
@@ -119,8 +119,12 @@ pub(super) fn load_test_room_into_state(state: &mut AppState, new_room: TestRoom
         .original_config
         .video
         .texture_quality;
-    let (new_map, new_pos, new_yaw, new_fog) =
-        find_map_file_for_room_for_quality(new_room, active_tex_quality);
+    let enable_sh2ee_world_fixes = state.configured_sh2ee_world_fixes();
+    let (new_map, new_pos, new_yaw, new_fog) = find_map_file_for_room_for_quality_with_fixes(
+        new_room,
+        active_tex_quality,
+        enable_sh2ee_world_fixes,
+    );
     let active_assets = crate::assets::MapTierAssets::from_map_for_quality(
         &state.render_ctx,
         new_map,
@@ -188,6 +192,7 @@ pub(super) fn load_test_room_into_state(state: &mut AppState, new_room: TestRoom
             0,
             false,
             active_tex_quality,
+            enable_sh2ee_world_fixes,
             state.bgm_manager.audio_pack_source,
             state.menu_ctrl.committed_config().game.language,
         );

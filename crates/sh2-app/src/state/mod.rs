@@ -126,6 +126,8 @@ pub(crate) struct AppState {
     pub active_map_source: ActiveMapSource,
     /// Active [`sh2_core::config::WorldTextureQuality`] tier currently resident in VRAM (`SH2-181`).
     pub loaded_texture_quality: sh2_core::config::WorldTextureQuality,
+    /// Whether native-resolution `sh2e/` parity texture fixes were active when the current map loaded (`SH2-270`).
+    pub loaded_sh2ee_world_fixes: bool,
     /// Non-blocking background asset preparation coordinator (`SH2-219`).
     pub async_loader: crate::async_loader::AsyncLoadCoordinator,
     pub character: Option<CharacterAsset>,

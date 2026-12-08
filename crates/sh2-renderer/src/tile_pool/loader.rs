@@ -17,7 +17,13 @@ pub(super) fn process_load_job(job: LoadJob) -> LoadedTile {
     let prefer_sh2ee = job.texture_quality != WorldTextureQuality::OriginalPs2;
     let apply_4k = job.texture_quality.uses_4k_albedo();
     let mut map = loader
-        .load_map_for_enhancement(&job.map_rel_path, &job.map_name, prefer_sh2ee, apply_4k)
+        .load_map_for_enhancement_with_fixes(
+            &job.map_rel_path,
+            &job.map_name,
+            prefer_sh2ee,
+            apply_4k,
+            job.enable_sh2ee_world_fixes,
+        )
         .or_else(|err| match job.texture_quality {
             WorldTextureQuality::Sh2eeHd => {
                 loader.load_map_with_hd_overrides(&job.map_rel_path, &job.map_name)
@@ -89,6 +95,7 @@ pub(super) fn process_load_job(job: LoadJob) -> LoadedTile {
         area: job.area,
         block_no: job.block_no,
         texture_quality: job.texture_quality,
+        enable_sh2ee_world_fixes: job.enable_sh2ee_world_fixes,
         map,
         prepared_textures,
         collision,

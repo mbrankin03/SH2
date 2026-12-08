@@ -201,3 +201,75 @@ fn rejects_invalid_or_missing_meta_json_and_missing_library() {
 
     let _ = fs::remove_dir_all(&root);
 }
+
+#[test]
+fn flattens_nested_so_so_list_installed_drivers_roundtrips() {
+    let root = temp_test_dir("nested_so_roundtrip");
+    let meta_json = br#"{
+        "name": "Apex Adreno",
+        "driverVersion": "v800.11",
+        "libraryName": "vulkan.ad07xx.so",
+        "minApi": 31
+    }"#;
+    let fake_elf = b"\x7fELFnested-apex-icd";
+    let zip_bytes = build_zip(&[
+        ("meta.json", meta_json, false),
+        ("lib/arm64-v8a/vulkan.ad07xx.so", fake_elf, true),
+    ]);
+
+    let installed = install_driver_zip_bytes(&root, &zip_bytes)
+        .expect("nested .so driver zip should install and flatten");
+    assert_eq!(
+        installed.library_path,
+        installed.install_dir.join("vulkan.ad07xx.so")
+    );
+    assert_eq!(
+        fs::read(&installed.library_path).expect("read flattened so"),
+        fake_elf
+    );
+
+    let listed = list_installed_drivers(&root).expect("list installed drivers");
+    assert_eq!(listed, vec![installed]);
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn rejects_crc32_mismatch_and_store_size_mismatch() {
+    let root = temp_test_dir("zip_integrity");
+    let meta_json = br#"{"name":"Turnip","driverVersion":"24.3","libraryName":"vulkan.ad07xx.so"}"#;
+
+    // 1. Corrupt a byte inside the stored `.so` payload so IEEE CRC-32 fails.
+    let mut bad_crc = build_zip(&[
+        ("meta.json", meta_json, false),
+        ("vulkan.ad07xx.so", b"\x7fELFgood-bytes", false),
+    ]);
+    let marker = b"good-bytes";
+    let pos = bad_crc
+        .windows(marker.len())
+        .position(|w| w == marker)
+        .expect("find payload marker");
+    bad_crc[pos] ^= 0xff;
+    assert!(matches!(
+        install_driver_zip_bytes(&root, &bad_crc),
+        Err(DriverPackageError::CrcMismatch { .. })
+    ));
+
+    // 2. Spoof `uncompressed_size = 0` in the Central Directory for a non-empty Store entry.
+    let mut bad_store_size = build_zip(&[
+        ("meta.json", meta_json, false),
+        ("vulkan.ad07xx.so", b"\x7fELFstore-payload", false),
+    ]);
+    let cd_sig = ZIP_CD_SIG.to_le_bytes();
+    let cd_pos = bad_store_size
+        .windows(4)
+        .position(|w| w == cd_sig)
+        .expect("find first CD header");
+    bad_store_size[cd_pos + 24..cd_pos + 28].copy_from_slice(&0u32.to_le_bytes());
+    assert!(matches!(
+        install_driver_zip_bytes(&root, &bad_store_size),
+        Err(DriverPackageError::InvalidZip(_))
+    ));
+
+    let _ = fs::remove_dir_all(&root);
+}

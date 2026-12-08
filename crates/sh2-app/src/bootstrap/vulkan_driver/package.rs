@@ -212,7 +212,9 @@ pub fn install_driver_zip_bytes(
     let install_dir = app_data_dir.join(VULKAN_DRIVERS_SUBDIR).join(&slug);
     fs::create_dir_all(&install_dir)?;
 
-    // Write validated `meta.json` and every `.so` shared library from the archive.
+    // Write validated `meta.json` and every `.so` shared library flattened into `install_dir`
+    // root so `install_driver_zip_bytes` and `list_installed_drivers` always resolve
+    // `install_dir.join(&meta.library_name)` consistently (even if archived under e.g. `lib/`).
     for entry in &entries {
         let is_meta = entry.rel_path == Path::new(DRIVER_META_FILENAME);
         let is_so = entry
@@ -223,12 +225,16 @@ pub fn install_driver_zip_bytes(
         if !is_meta && !is_so {
             continue;
         }
-        let target_path = install_dir.join(&entry.rel_path);
+        let target_path = if is_meta {
+            install_dir.join(DRIVER_META_FILENAME)
+        } else {
+            let Some(file_name) = entry.rel_path.file_name() else {
+                return Err(DriverPackageError::ZipSlipPath(entry.raw_name.clone()));
+            };
+            install_dir.join(file_name)
+        };
         if !target_path.starts_with(&install_dir) {
             return Err(DriverPackageError::ZipSlipPath(entry.raw_name.clone()));
-        }
-        if let Some(parent) = target_path.parent() {
-            fs::create_dir_all(parent)?;
         }
         fs::write(&target_path, &entry.data)?;
         #[cfg(unix)]
@@ -238,18 +244,12 @@ pub fn install_driver_zip_bytes(
         }
     }
 
-    let library_path = entries
-        .iter()
-        .find(|e| e.rel_path == expected_lib)
-        .or_else(|| {
-            entries
-                .iter()
-                .find(|e| e.rel_path.file_name() == Some(expected_lib.as_os_str()))
-        })
-        .map(|e| install_dir.join(&e.rel_path))
-        .ok_or_else(|| DriverPackageError::MissingLibrary {
+    let library_path = install_dir.join(&meta.library_name);
+    if !library_path.is_file() {
+        return Err(DriverPackageError::MissingLibrary {
             expected: meta.library_name.clone(),
-        })?;
+        });
+    }
 
     Ok(InstalledDriver {
         slug,

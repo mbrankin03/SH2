@@ -80,10 +80,6 @@ pub(super) fn init_window_and_gpu(
     ))
     .expect("Failed to acquire Vulkan logical device");
 
-    // Device creation succeeded: clear `vulkan_driver_pending.flag` if armed on this boot (SH2-299).
-    vulkan_init.mark_device_ready();
-    let instance = vulkan_init.instance;
-
     let device = Arc::new(device);
     let queue = Arc::new(queue);
 
@@ -120,6 +116,11 @@ pub(super) fn init_window_and_gpu(
         desired_maximum_frame_latency: 2,
     };
     surface.configure(&device, &surface_config);
+
+    // Logical device AND swapchain (`vkCreateSwapchainKHR`) succeeded: clear
+    // `vulkan_driver_pending.flag` if armed on this boot (SH2-299).
+    vulkan_init.mark_device_ready();
+    let instance = vulkan_init.instance;
 
     let render_config = RendererConfig {
         width: size.width.max(1),

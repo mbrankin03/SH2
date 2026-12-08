@@ -325,8 +325,8 @@ fn test_sh2_278_main_menu_button_atlas_rects_have_zero_edge_clipping() {
         );
     }
 
-    // Optional visual proof PNG: full 1280x720 Title Main Menu with MOVIES selected + 3x zoomed
-    // crop of MOVIES inset in the top-left corner for direct visual verification.
+    // Optional visual proof PNG: full 1280x720 Title Main Menu with MOVIES selected + 2x zoomed
+    // crop of MOVIES inset in the bottom-right corner for direct visual verification.
     if let Ok(out_path) = std::env::var("SH2_278_PROOF_PNG") {
         let Ok(start00) = loader.load_texture("pic/etc/start00.tex") else {
             return;
@@ -363,7 +363,7 @@ fn test_sh2_278_main_menu_button_atlas_rects_have_zero_edge_clipping() {
         draw_pulsing_title_logo_for_bg(&sm, &atlas, &mut rast, uv_rect, full_vp, full_vp);
         draw_title_screen(&sm, Some(&atlas), font, &mut rast);
 
-        // Stamp a 3x nearest-neighbor zoom inset of the rendered MOVIES button region
+        // Stamp a 2x nearest-neighbor zoom inset of the rendered MOVIES button region
         // (around x=530..750, y=545..620) into the bottom-right corner with a 2 px border.
         let (cx0, cy0, cw, ch) = (530usize, 545usize, 220usize, 75usize);
         let zoom = 2usize;

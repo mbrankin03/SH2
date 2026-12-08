@@ -83,13 +83,16 @@ impl AuthenticButtonSprite {
                 width: 422,
                 height: 98,
             },
-            // Verified from `sh2e/pic/etc/start01e.tex` (`sh2pc.exe` `TitleSpr[22]` right column:
-            // exact `alpha > 0` halo is `x=1632..1979, y=658..756`; padded to `alpha == 0` on all sides).
+            // Verified from `sh2e/pic/etc/start01e.tex` & `sh2e/pic/etc/start01.tex` (80-byte `.tex`
+            // header + 2048x2048 RGBA32) inside `sh2pc.exe` `TitleSpr[22]` (`0x0088bea8`, 512-space
+            // cell `u=384..512, v=160..191` -> 2048-space `x=1536..2048, y=640..764`):
+            // exact tight `alpha > 0` bounds are `x=1616..=1963` (`w=348`), `y=658..=756` (`h=99`),
+            // with `alpha == 0` on the entire 1 px outer perimeter.
             Self::Movies => AtlasRect {
-                x: 1628,
-                y: 656,
-                width: 356,
-                height: 102,
+                x: 1616,
+                y: 658,
+                width: 348,
+                height: 99,
             },
             // Nominal 2048-space bounding box for the runtime-composed `CREDITS` button sprite.
             Self::Credits => AtlasRect {

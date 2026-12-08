@@ -222,3 +222,172 @@ fn test_sh2_166_title_load_routes_to_load_menu_and_splash_skip_delegates() {
         }
     ));
 }
+
+#[test]
+fn test_sh2_278_main_menu_button_atlas_rects_have_zero_edge_clipping() {
+    use sh2_ui::button_atlas::AuthenticButtonSprite;
+
+    let resolver = AssetPathResolver::resolve();
+    let loader = TextureLoader::new(&resolver.data_dir, resolver.sh2e_dir.as_deref());
+    let Ok(start01e) = loader.load_texture("pic/etc/start01e.tex") else {
+        return;
+    };
+    assert_eq!((start01e.width, start01e.height), (2048, 2048));
+
+    let alpha_at = |x: usize, y: usize| -> u8 { start01e.rgba[(y * start01e.width + x) * 4 + 3] };
+
+    let sprites = [
+        AuthenticButtonSprite::Load,
+        AuthenticButtonSprite::Continue,
+        AuthenticButtonSprite::NewGame,
+        AuthenticButtonSprite::Options,
+        AuthenticButtonSprite::Movies,
+        AuthenticButtonSprite::Exit,
+    ];
+
+    for sprite in sprites {
+        let r = sprite.atlas_rect();
+        assert!(
+            r.x + r.width <= start01e.width && r.y + r.height <= start01e.height,
+            "{sprite:?} rect {r:?} out of 2048x2048 bounds"
+        );
+
+        // 1 px outer perimeter must have alpha == 0 on all 4 sides (no clipped glow or stroke).
+        if r.x > 0 {
+            let max_left = (r.y..r.y + r.height)
+                .map(|y| alpha_at(r.x - 1, y))
+                .max()
+                .unwrap_or(0);
+            assert_eq!(
+                max_left,
+                0,
+                "{sprite:?} left outer border at x={} has non-zero alpha {max_left}",
+                r.x - 1
+            );
+        }
+        if r.x + r.width < start01e.width {
+            let max_right = (r.y..r.y + r.height)
+                .map(|y| alpha_at(r.x + r.width, y))
+                .max()
+                .unwrap_or(0);
+            assert_eq!(
+                max_right,
+                0,
+                "{sprite:?} right outer border at x={} has non-zero alpha {max_right}",
+                r.x + r.width
+            );
+        }
+        if r.y > 0 {
+            let max_top = (r.x..r.x + r.width)
+                .map(|x| alpha_at(x, r.y - 1))
+                .max()
+                .unwrap_or(0);
+            assert_eq!(
+                max_top,
+                0,
+                "{sprite:?} top outer border at y={} has non-zero alpha {max_top}",
+                r.y - 1
+            );
+        }
+        if r.y + r.height < start01e.height {
+            let max_bot = (r.x..r.x + r.width)
+                .map(|x| alpha_at(x, r.y + r.height))
+                .max()
+                .unwrap_or(0);
+            assert_eq!(
+                max_bot,
+                0,
+                "{sprite:?} bottom outer border at y={} has non-zero alpha {max_bot}",
+                r.y + r.height
+            );
+        }
+
+        // Verify tight inner bounds (all 4 inner edges contain at least one alpha > 0 pixel).
+        assert!(
+            (r.y..r.y + r.height).any(|y| alpha_at(r.x, y) > 0),
+            "{sprite:?} left inner edge x={} is empty",
+            r.x
+        );
+        assert!(
+            (r.y..r.y + r.height).any(|y| alpha_at(r.x + r.width - 1, y) > 0),
+            "{sprite:?} right inner edge x={} is empty",
+            r.x + r.width - 1
+        );
+        assert!(
+            (r.x..r.x + r.width).any(|x| alpha_at(x, r.y) > 0),
+            "{sprite:?} top inner edge y={} is empty",
+            r.y
+        );
+        assert!(
+            (r.x..r.x + r.width).any(|x| alpha_at(x, r.y + r.height - 1) > 0),
+            "{sprite:?} bottom inner edge y={} is empty",
+            r.y + r.height - 1
+        );
+    }
+
+    // Optional visual proof PNG: full 1280x720 Title Main Menu with MOVIES selected + 3x zoomed
+    // crop of MOVIES inset in the top-left corner for direct visual verification.
+    if let Ok(out_path) = std::env::var("SH2_278_PROOF_PNG") {
+        let Ok(start00) = loader.load_texture("pic/etc/start00.tex") else {
+            return;
+        };
+        let atlas = ButtonSpriteSheet::new(start01e.width, start01e.height, start01e.rgba);
+        let font = AtlasFont::shared(None);
+        let mut sm = TitleStateMachine::new();
+        sm.set_save_availability(sh2_ui::menu::SaveAvailability::LoadAndContinue);
+        sm.show_phase_immediately(TitlePhase::MainMenu);
+        sm.elapsed_timer = 0.0;
+        let slots = sm.visible_main_menu_options();
+        if let Some(movies_idx) = slots
+            .iter()
+            .position(|o| *o == sh2_ui::menu::MainMenuOption::Movies)
+        {
+            sm.main_menu_index = movies_idx;
+        }
+
+        let tex_aspect = 2732.0 / 2048.0;
+        let win_aspect = 16.0 / 9.0;
+        let v_span = tex_aspect / win_aspect;
+        let pad = (1.0 - v_span) * 0.5;
+        let uv_rect = (0.0f32, pad, 1.0f32, 1.0 - pad);
+        let full_vp = (0.0f32, 0.0f32, 1280.0f32, 720.0f32);
+
+        let mut rast = TextRasterizer::new(1280, 720);
+        fill_bg_cropped(
+            &mut rast,
+            &start00.rgba,
+            start00.width,
+            start00.height,
+            uv_rect,
+        );
+        draw_pulsing_title_logo_for_bg(&sm, &atlas, &mut rast, uv_rect, full_vp, full_vp);
+        draw_title_screen(&sm, Some(&atlas), font, &mut rast);
+
+        // Stamp a 3x nearest-neighbor zoom inset of the rendered MOVIES button region
+        // (around x=530..750, y=545..620) into the bottom-right corner with a 2 px border.
+        let (cx0, cy0, cw, ch) = (530usize, 545usize, 220usize, 75usize);
+        let zoom = 2usize;
+        let (ix0, iy0) = (1280 - cw * zoom - 20, 720 - ch * zoom - 20);
+        for dy in 0..(ch * zoom + 4) {
+            for dx in 0..(cw * zoom + 4) {
+                let is_border = dy < 2 || dy >= ch * zoom + 2 || dx < 2 || dx >= cw * zoom + 2;
+                let dst = ((iy0 - 2 + dy) * 1280 + (ix0 - 2 + dx)) * 4;
+                if is_border {
+                    rast.pixels[dst..dst + 4].copy_from_slice(&[220, 200, 120, 255]);
+                } else {
+                    let sx = cx0 + (dx - 2) / zoom;
+                    let sy = cy0 + (dy - 2) / zoom;
+                    let src = (sy * 1280 + sx) * 4;
+                    let px = [
+                        rast.pixels[src],
+                        rast.pixels[src + 1],
+                        rast.pixels[src + 2],
+                        rast.pixels[src + 3],
+                    ];
+                    rast.pixels[dst..dst + 4].copy_from_slice(&px);
+                }
+            }
+        }
+        save_png(&out_path, &rast);
+    }
+}

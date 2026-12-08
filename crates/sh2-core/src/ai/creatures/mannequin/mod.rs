@@ -113,6 +113,10 @@ pub struct MannequinController {
     pub repeat_attack_roll: f32,
     /// Set by `enEventDriven(2)` to wake a mannequin in [`MknState::Event`] (`enMKNCtrlMannequin2` `0x00153e40`).
     pub event_triggered: bool,
+    /// Mirrors `enFlagSetDead` / `enFlagResetDead` while dormant in [`MknState::Event`] (`sub_state`
+    /// `0 | 1`, `SLUS_202.28` `enMKNCtrlMannequin2` `0x00153e40`, `en_mkn.c:439,455`).
+    /// Keeps the Room 205 (`ap30`) mannequin radio-silent and untargetable until flashlight pickup.
+    pub event_dead_flag: bool,
     /// Set by animation driver when current clip finishes (`*(i32*)(work + 0x14) == -1`).
     pub anim_finished: bool,
     /// Vertical velocity in mm/s (Y-down gravity `+9800.0` mm/s²) for [`MknState::Fall`] / [`MknState::Fall2`].
@@ -190,7 +194,7 @@ impl MannequinController {
             _ => MknState::Stay,
         };
 
-        Self {
+        let mut ctrl = Self {
             id,
             position,
             origin_pos: position,
@@ -205,6 +209,7 @@ impl MannequinController {
             attack_roll: 0.0,
             repeat_attack_roll: 0.5,
             event_triggered: false,
+            event_dead_flag: initial_state == MknState::Event,
             anim_finished: false,
             vel_y: 0.0,
             timer_ticks: 0.0,
@@ -213,7 +218,13 @@ impl MannequinController {
             path_state: EnemyPathState::new(yaw),
             sensory: SensoryProfile::mannequin(),
             anim: CreatureAnimationController::new_mannequin(),
+        };
+        if initial_state == MknState::Event {
+            // Mirror `enMKNCtrlMannequin2` `sub_state == 0` (`0x00153e40`, `en_mkn.c:453`)
+            // immediately on spawn so frame 0 renders prone (`slot 0x1b`, frame 355).
+            ctrl.anim.sync_mannequin_with_sub(MknState::Event, 0, false);
         }
+        ctrl
     }
 
     pub fn update(

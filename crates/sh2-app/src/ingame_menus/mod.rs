@@ -210,12 +210,27 @@ pub(crate) fn open_inventory(state: &mut AppState) {
     emit_menu_sound(state, MenuSoundCue::Confirm, "Inventory");
 }
 
+/// Resolves the live retail `RoomName` ID (`sh2pc.exe` `FUN_00494d70`) from `(stage_id, player_pos)`,
+/// falling back to `stage_to_default_room_id` only when the spatial lookup returns `0` (`SH2-258`).
+#[must_use]
+pub(crate) fn resolve_live_map_room_id(stage_id: u16, pos: [f32; 3], active_maria: bool) -> usize {
+    let live = sh2_core::campaign::room_name::room_name_for_stage_pos(stage_id, pos);
+    if live != 0 {
+        usize::from(live)
+    } else {
+        stage_to_default_room_id(stage_id, active_maria)
+    }
+}
+
 /// Opens the Fullscreen Paper Map directly (`M` / gamepad `Triangle`) using `ChizuSelect`
 /// (`0x001c7040` / `sh2pc.exe` `0x0049ac70`) if owned and lit.
 pub(crate) fn open_map_direct(state: &mut AppState, from_inventory: bool) {
     let pos = state.sim_core.scenario.player_position;
-    let room_id =
-        stage_to_default_room_id(state.sim_core.scenario.current_stage, state.active_maria);
+    let room_id = resolve_live_map_room_id(
+        state.sim_core.scenario.current_stage,
+        [pos.x, pos.y, pos.z],
+        state.active_maria,
+    );
     let selected_map_id = chizu_select(
         room_id,
         [pos.x, pos.y, pos.z],

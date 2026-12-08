@@ -9,7 +9,9 @@
 
 use std::path::PathBuf;
 
-use sh2_assets::formats::mes::MessageTable;
+use sh2_assets::formats::mes::{
+    interpolate_mes_colored_spans, interpolate_mes_slots, MessageTable,
+};
 use sh2_assets::AssetPathResolver;
 use sh2_core::config::GameLanguage;
 
@@ -214,19 +216,22 @@ impl CampaignMessageState {
         clear_message: bool,
         prog_running: bool,
     ) {
+        let empty_slots: [Option<String>; 10] = Default::default();
         self.apply_effects_with_language(
             stage_id,
             prefer_sh2ee,
             GameLanguage::English,
             stage_message,
             common_message,
+            &empty_slots,
             clear_message,
             prog_running,
         );
     }
 
     /// Applies `CampaignEffects` message directives (`stage_message`, `common_message`,
-    /// `clear_message`) for the user's configured `language` (`SH2-253`).
+    /// `clear_message`, and `fontSetMes` `0xFFE0..=0xFFE9` `var_slots`) for the user's configured
+    /// `language` (`SH2-253`, `SH2-258`).
     #[allow(clippy::too_many_arguments)]
     pub fn apply_effects_with_language(
         &mut self,
@@ -235,6 +240,7 @@ impl CampaignMessageState {
         language: GameLanguage,
         stage_message: Option<u16>,
         common_message: Option<u16>,
+        var_slots: &[Option<String>; 10],
         clear_message: bool,
         prog_running: bool,
     ) {
@@ -262,7 +268,15 @@ impl CampaignMessageState {
         }
 
         self.ensure_tables_loaded(stage_id, prefer_sh2ee, language);
-        let (pages, colored_pages) = self.resolve_pages_and_spans(source, msg_id);
+        let (raw_pages, raw_colored_pages) = self.resolve_pages_and_spans(source, msg_id);
+        let pages: Vec<String> = raw_pages
+            .iter()
+            .map(|p| interpolate_mes_slots(p, var_slots))
+            .collect();
+        let colored_pages: Vec<Vec<(u8, String)>> = raw_colored_pages
+            .iter()
+            .map(|spans| interpolate_mes_colored_spans(spans, var_slots))
+            .collect();
         if pages.is_empty() {
             self.active = None;
             return;

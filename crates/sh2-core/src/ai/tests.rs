@@ -169,8 +169,8 @@ fn test_sh2_241_enemy_cld_wall_collision_chase_crawl_hitback_and_waitcar_exempti
     let mut world = CollisionWorld::new();
     // Outward normal faces `-Z` (towards enemies approaching from `z < 1000.0`).
     world.add_extra_wall(WallSegment {
-        start: [2000.0, 1000.0],
-        end: [-2000.0, 1000.0],
+        start: [-2000.0, 1000.0],
+        end: [2000.0, 1000.0],
         y_top: -2000.0,
         y_bottom: 200.0,
         group: 1,

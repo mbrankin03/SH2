@@ -9,5 +9,6 @@ mod messages_e2e;
 mod puzzles_and_elevator;
 mod room205_fakespot_visual;
 mod sh2_239_240;
+mod sh2_258_visuals;
 mod stage4_visuals;
 mod stage5_visuals;

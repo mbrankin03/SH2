@@ -58,6 +58,8 @@ pub struct StageProgramRunner {
     active: Option<ProgContext>,
     /// Currently displayed stage message ID (`-1` if none).
     active_message_id: Option<i32>,
+    /// Active `fontSetMes(0..=9, str)` (`0x001b9850`) substitution strings for `0xFFE0..=0xFFE9`.
+    message_var_slots: [Option<String>; 10],
     /// Sound effects queued during the current frame (`p_se`).
     sound_effects: Vec<u32>,
     /// Sound effects requested to stop during the current frame (`SeStop`, e.g. `0x4268`).
@@ -133,6 +135,7 @@ impl StageProgramRunner {
     pub fn start(&mut self, stage: u8, prog_no: u8, completion_flag: u16) {
         self.active = Some(ProgContext::new(stage, prog_no, completion_flag));
         self.active_message_id = None;
+        self.message_var_slots = Default::default();
         self.sound_effects.clear();
         self.stop_sound_effects.clear();
         self.positional_sound_effects.clear();
@@ -158,6 +161,7 @@ impl StageProgramRunner {
     pub fn abort(&mut self, overlay: &mut CutawayOverlayEngine, flags: &EventFlags) {
         self.active = None;
         self.active_message_id = None;
+        self.message_var_slots = Default::default();
         self.stop_sound_effects.clear();
         self.positional_sound_effects.clear();
         self.open_save_point_id = None;
@@ -213,6 +217,11 @@ impl StageProgramRunner {
     /// Returns the currently open stage message ID, if any.
     pub fn active_message_id(&self) -> Option<i32> {
         self.active_message_id
+    }
+
+    /// Returns the current `fontSetMes(0..=9, str)` (`0x001b9850`) substitution slots.
+    pub fn message_var_slots(&self) -> &[Option<String>; 10] {
+        &self.message_var_slots
     }
 
     /// Returns the sound effects triggered during the last `tick`.
@@ -433,6 +442,9 @@ impl StageProgramRunner {
             (out, floor_mask)
         };
         self.active_message_id = out.active_message_id;
+        if let Some(slots) = out.message_var_slots {
+            self.message_var_slots = slots;
+        }
         self.sound_effects.extend(out.sound_effects);
         self.stop_sound_effects.extend(out.stop_sound_effects);
         self.positional_sound_effects

@@ -3,8 +3,7 @@
 use crate::state::AppState;
 use sh2_ui::inventory::draw_inventory_screen;
 use sh2_ui::map::{
-    chizu_current_position_check, draw_paper_map, stage_to_default_room_id, PaperMapPlayerState,
-    PaperMapTextures,
+    chizu_current_position_check, draw_paper_map, PaperMapPlayerState, PaperMapTextures,
 };
 use sh2_ui::memo::{draw_memo_reader, MemoRenderContext, MemoRenderTextures};
 use sh2_ui::{draw_options_screen, AtlasFont};
@@ -147,8 +146,11 @@ pub(crate) fn render_overlay(
             .as_ref()
             .map(|(w, h, rgba)| (rgba.as_slice(), *w, *h));
         let pos = state.sim_core.scenario.player_position;
-        let room_id =
-            stage_to_default_room_id(state.sim_core.scenario.current_stage, state.active_maria);
+        let room_id = super::resolve_live_map_room_id(
+            state.sim_core.scenario.current_stage,
+            [pos.x, pos.y, pos.z],
+            state.active_maria,
+        );
         let pos_ps2 = chizu_current_position_check(
             room_id,
             cur_id,

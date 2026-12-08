@@ -22,6 +22,7 @@ type PropInstanceKey = (u16, i16);
 /// Lightweight per-instance transform state sharing geometry & 4K textures from `shared_assets`.
 struct PropInstanceState {
     gpu_mesh: sh2_renderer::GpuSkeletalMesh,
+    pose_scratch: Vec<[[f32; 4]; 4]>,
     skin_scratch: Vec<[[f32; 4]; 4]>,
 }
 
@@ -108,6 +109,7 @@ impl CampaignStagePropCache {
                         .clone_instance(&ctx.device, &ctx.skeletal_pipeline.bone_bind_group_layout);
                     vac.insert(PropInstanceState {
                         gpu_mesh,
+                        pose_scratch: Vec::new(),
                         skin_scratch: Vec::new(),
                     });
                 }
@@ -184,7 +186,15 @@ impl CampaignStagePropCache {
     /// buffer using the exact PS2/PC `T(pos) * R(rot) * Ry(PI)` transform (`SLUS_202.28`
     /// `shCharacterWorldScreenObjectSetNew` `0x00103450`, `getRmat` `0x00103350`, `UpdateMatrix`
     /// `0x0011d200`; `sh2pc.exe` `FUN_00554ac0` `0x00554ac0`, `FUN_00554a60` `0x00554a60`).
+    #[cfg(test)]
     pub fn evaluate_transforms(&mut self) {
+        self.evaluate_transforms_with_clock(None);
+    }
+
+    /// Evaluates world-space skinning matrices for all active stage props, additionally driving
+    /// Room 208 (`ap42`) grandfather clock `b_clo.mdl` (`0x0422`) `bone[2]` (minute hand) and
+    /// `bone[3]` (hour hand) Z-axis rotations from `PZ_CLOCK` (`sh2pc.exe` `0x0059bd25..0x0059be2b`).
+    pub fn evaluate_transforms_with_clock(&mut self, clock_bone_z_angles: Option<[f32; 2]>) {
         if self.active_props.is_empty() {
             return;
         }
@@ -197,6 +207,50 @@ impl CampaignStagePropCache {
             };
             let bone_count = shared.model.bone_count.max(1);
             let world_mat = build_prop_world_matrix(prop.kind, prop.position_mm, prop.rotation_rad);
+            if prop.kind == 0x0422 && bone_count >= 4 {
+                if let Some([min_z, hour_z]) = clock_bone_z_angles {
+                    use sh2_assets::formats::anm::{compute_skin_matrices_with_inv_into, mat4_mul};
+                    let rz_mat4 = |angle: f32| -> [[f32; 4]; 4] {
+                        let (s, c) = angle.sin_cos();
+                        [
+                            [c, -s, 0.0, 0.0],
+                            [s, c, 0.0, 0.0],
+                            [0.0, 0.0, 1.0, 0.0],
+                            [0.0, 0.0, 0.0, 1.0],
+                        ]
+                    };
+                    // Match `sh2pc.exe` `0x00538fe0` -> `0x0054fd50` -> `0x00419781`:
+                    // compose `Rz(angle)` onto `bind_locals[i]` (preserving each hand bone's
+                    // bind-pose local translation and rest orientation) rather than overwriting
+                    // `bind_locals[i]`'s 3x3 rotation.
+                    let n = shared.model.parents.len().min(shared.bind_locals.len());
+                    inst.pose_scratch.clear();
+                    for i in 0..n {
+                        let mut loc = shared.bind_locals[i];
+                        if i == 2 {
+                            loc = mat4_mul(loc, rz_mat4(min_z));
+                        } else if i == 3 {
+                            loc = mat4_mul(loc, rz_mat4(hour_z));
+                        }
+                        let p = shared.model.parents[i];
+                        if p == 255 || (p as usize) >= n {
+                            inst.pose_scratch.push(loc);
+                        } else {
+                            inst.pose_scratch
+                                .push(mat4_mul(inst.pose_scratch[p as usize], loc));
+                        }
+                    }
+                    compute_skin_matrices_with_inv_into(
+                        &inst.pose_scratch,
+                        &shared.model.inv_initial_matrices,
+                        &mut inst.skin_scratch,
+                    );
+                    for skin in &mut inst.skin_scratch {
+                        *skin = mat4_mul(world_mat, *skin);
+                    }
+                    continue;
+                }
+            }
             inst.skin_scratch.clear();
             inst.skin_scratch.resize(bone_count, world_mat);
         }

@@ -22,7 +22,7 @@ use crate::events::stages_act1::{
 };
 use crate::events::{
     is_clock_solved, step_clock_needles, EventFlags, ProgContext, PuzzleState, PROG_KEY_A,
-    PROG_KEY_B,
+    PROG_KEY_B, PZ_CLOCK,
 };
 use crate::inventory::InventoryManager;
 use crate::world::{FLAG_APART_CLOCK_PUSHED, FLAG_APART_CLOCK_SOLVED};
@@ -50,14 +50,30 @@ pub(super) fn tick_wood_side_bespoke(
     out: &mut ProgTickOut,
 ) -> bool {
     match (p.stage, p.prog_no) {
-        // Stage 7 #3 (`0x0059bff0`): Room 208 closed clock inspection (`apt_clock_close`, `msg 11`).
+        // Stage 7 #3 (`0x0059bff0`): Room 208 closed clock inspection (`apt_clock_close`,
+        // `msg 10` when `flag(82)` pushed else `msg 11`, `fontSetMes` slots 0=hour, 1=minute).
         (7, 3) => {
             match p.step {
                 0 => {
                     p.locked = true;
                     flags.set(77, true);
                     overlay.set_picture(Some("apt_clock_close"), flags);
-                    out.active_message_id = Some(11);
+                    // `sh2pc.exe` `0x0059c165..0x0059c1f1`:
+                    // `total_mins = (PZ_CLOCK + 0x20) >> 6`; slot 0 = `total_mins / 60`,
+                    // slot 1 = zero-padded 2-digit `total_mins % 60` (European/English).
+                    let total_mins = (u32::from(puzzle.read_u16(PZ_CLOCK)) + 0x20) >> 6;
+                    let hour = total_mins / 60;
+                    let minute = total_mins % 60;
+                    let mut slots: [Option<String>; 10] = Default::default();
+                    slots[0] = Some(format!("{hour}"));
+                    slots[1] = Some(format!("{minute:02}"));
+                    out.message_var_slots = Some(slots);
+                    // `sh2pc.exe` `0x0059c1fe..0x0059c212`: `flag(82)` (`0x1f7a9e8 & 0x40000`) -> msg 10 else msg 11.
+                    out.active_message_id = Some(if flags.get(FLAG_APART_CLOCK_PUSHED) {
+                        10
+                    } else {
+                        11
+                    });
                     p.step = 1;
                     out.finished = false;
                 }

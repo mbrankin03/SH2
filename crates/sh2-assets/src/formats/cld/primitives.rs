@@ -46,8 +46,11 @@ impl HitPolyPlane {
     }
 
     /// Converts a 2D [`WallSegment`] into a vertical quad [`HitPolyPlane`] whose
-    /// `clCalcPlaneEquation` normal points to the left of `start -> end` in XZ
-    /// (`(-dz, 0, dx)` in `+Y`-down space), matching retail `.cld` wall winding.
+    /// `clCalcPlaneEquation` (`SLUS_202.28` `0x00131590`) normal points to the right of
+    /// `start -> end` in XZ (`(+dz, 0, -dx)` in `+Y`-down space), matching retail `.cld` and
+    /// `sh2pc.exe` `_CL_HITPOLY_PLANE` static/dynamic wall winding (e.g. `0x008e2228` `ap42`
+    /// grandfather clock: `p[0].y = y_bottom`, `p[1].y = y_top`, `p[2].y = y_top`,
+    /// `p[3].y = y_bottom`).
     pub const fn from_wall_segment(seg: &WallSegment) -> Self {
         Self {
             kind: 1,
@@ -56,10 +59,10 @@ impl HitPolyPlane {
             material: seg.material,
             flg: 0,
             p: [
-                [seg.start[0], seg.y_top, seg.start[1], 1.0],
                 [seg.start[0], seg.y_bottom, seg.start[1], 1.0],
-                [seg.end[0], seg.y_bottom, seg.end[1], 1.0],
+                [seg.start[0], seg.y_top, seg.start[1], 1.0],
                 [seg.end[0], seg.y_top, seg.end[1], 1.0],
+                [seg.end[0], seg.y_bottom, seg.end[1], 1.0],
             ],
         }
     }

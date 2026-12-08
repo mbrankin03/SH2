@@ -247,7 +247,31 @@ impl CreatureAnimationController {
                     );
                 }
             }
-            MknState::Event | MknState::Fall | MknState::Fall2 | MknState::Confuse => {
+            MknState::Event => {
+                // `enMKNCtrlMannequin2` (`SLUS_202.28` `0x00153e40`, `en_mkn.c:435,453`):
+                // - `sub_state 0|1`: prone face-up static frame (`slot 0x1b`, `aid 5133`, `355..=355`).
+                // - `sub_state 2`: non-looping stand-up (`slot 0x17`, `aid 5121`, `471..=514`).
+                if sub_state >= 2 {
+                    if self.state_kind != CreatureAnimStateKind::Recovery {
+                        self.transition_to(
+                            CreatureAnimStateKind::Recovery,
+                            crate::ai::creatures::reaction_tables::mkn_clip_for_slot(0x17),
+                            0.0,
+                            None,
+                            None,
+                        );
+                    }
+                } else if self.state_kind != CreatureAnimStateKind::Knockdown {
+                    self.transition_to(
+                        CreatureAnimStateKind::Knockdown,
+                        crate::ai::creatures::reaction_tables::mkn_clip_for_slot(0x1b),
+                        0.0,
+                        None,
+                        None,
+                    );
+                }
+            }
+            MknState::Fall | MknState::Fall2 | MknState::Confuse => {
                 self.transition_to(
                     CreatureAnimStateKind::Idle,
                     MannequinAnimClips::STAY,

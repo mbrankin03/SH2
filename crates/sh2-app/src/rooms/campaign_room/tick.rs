@@ -351,14 +351,13 @@ pub(super) fn tick_and_render_3d(
         .campaign_orchestrator
         .as_ref()
         .is_some_and(|o| o.player_locked);
-    if in_drama_demo != now_in_drama_demo
-        || was_fmv != is_fmv_now
-        || was_player_locked != now_player_locked
+    if (!in_drama_demo && now_in_drama_demo)
+        || (!was_fmv && is_fmv_now)
+        || (!was_player_locked && now_player_locked)
     {
         // Match `sh2pc.exe` `FUN_005389c0` / `FUN_0053b4a0` (`0x0059d6c0..0x0059d6c8`):
-        // reset latched movement/action keys whenever entering or exiting a cutscene, FMV,
-        // or locked stage event program so stale pre-cutscene input never drives James
-        // autonomously once gameplay resumes (`SH2-227`).
+        // reset latched movement/action keys ONLY when entering a cutscene, FMV, or locked
+        // stage event program — never wipe live held movement keys on unlock (`SH2-258`).
         state.clear_held_gameplay_keys();
     }
     if (in_drama_demo && !now_in_drama_demo) || (was_fmv && !is_fmv_now && !now_in_drama_demo) {

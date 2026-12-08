@@ -151,6 +151,9 @@ impl StaticProgSpec {
 pub(crate) struct ProgTickOut {
     pub finished: bool,
     pub active_message_id: Option<i32>,
+    /// Dynamic `fontSetMes(0..=9, str)` (`SLUS_202.28` `0x001b9850` / `sh2pc.exe` `0x0047f8c0`)
+    /// variable substitution slots emitted for `0xFFE0..=0xFFE9` placeholders.
+    pub message_var_slots: Option<[Option<String>; 10]>,
     pub sound_effects: Vec<u32>,
     pub stop_sound_effects: Vec<u32>,
     pub positional_sound_effects: Vec<(u32, [f32; 3])>,

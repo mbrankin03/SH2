@@ -309,6 +309,13 @@ pub struct AudioOptions {
     /// Defaults to `false` for strict vanilla parity.
     #[serde(default)]
     pub enable_restored_cut_audio: bool,
+    /// Enable SH2:EE Chainsaw audio fix (`Patches/ChainsawSoundFix.cpp`, `SH2-282`): trims the
+    /// leading rev transient from `0x1642` (`0x12180` bytes at 48 kHz / `0x4796` at original rate),
+    /// crossfades `0x2B24` -> `0x1642` after `1.0 s`, mutes the idle loop during attacks, and
+    /// debounces `0x2B26` enemy-hit playback to the first frame of contact.
+    /// Defaults to `false` for strict 1:1 Vanilla PS2/PC parity.
+    #[serde(default)]
+    pub enable_chainsaw_sound_fix: bool,
 }
 
 impl Default for AudioOptions {
@@ -326,6 +333,7 @@ impl Default for AudioOptions {
             mute_in_background: true,
             audio_pack_source: AudioPackSource::default(),
             enable_restored_cut_audio: false,
+            enable_chainsaw_sound_fix: false,
         }
     }
 }

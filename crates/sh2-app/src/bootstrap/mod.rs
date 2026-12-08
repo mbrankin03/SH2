@@ -292,6 +292,7 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
         audio_engine,
         bgm_manager,
         se_pool: sh2_audio::SePoolManager::with_retail_change_list(),
+        chainsaw_sfx: sh2_audio::ChainsawSoundController::new(),
         standalone_stage_audio: sh2_core::campaign::StageAudioCoordinator::new(),
         standalone_horror_triggers: sh2_core::events::horror_triggers::StageEventDispatcher::new(),
         standalone_stage_rng: sh2_core::events::Sh2Rng::new(0x2001_0924),

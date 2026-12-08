@@ -24,6 +24,7 @@ mod ducking;
 mod selection;
 mod streaming;
 mod types;
+mod volume_lut;
 
 pub use areas::{
     apply_music_box_volume_patch, evaluate_sound_areas, evaluate_sound_areas_with_restoration,
@@ -39,6 +40,10 @@ pub use types::{
     BgmEventFlags, BgmTrackState, BgmTrackStatus, SoundAreaEvaluation, BGM_MAX_TRACKS,
     ENEMY_NEAR_DIST_SQ, FADE_PRIO, FADE_TIME_SECS, LOW_HEALTH_RATIO_THRESHOLD,
     MAX_MATCHED_SOUND_AREAS, SITUATION_PRESETS_6_TO_15, SOUND_AREA_HALF_WIDTH,
+};
+pub use volume_lut::{
+    bgm_level_to_amplitude, bgm_linear_to_db_tenths, BGM_SILENCE_DB_TENTHS,
+    SH2PC_BGM_VOL_DB_TENTHS_LUT,
 };
 
 use glam::Vec3;
@@ -407,7 +412,8 @@ impl BgmManager {
             }
 
             if let Some(eng) = engine.as_deref_mut() {
-                let effective_gain = track.volume * self.file_master_volume * self.global_bgm_fade;
+                let linear_level = track.volume * self.file_master_volume * self.global_bgm_fade;
+                let effective_gain = bgm_level_to_amplitude(linear_level);
                 eng.set_bgm_layer_gain(i, effective_gain, Duration::from_millis(16));
             }
         }

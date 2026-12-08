@@ -80,6 +80,7 @@ impl AppState {
         // Stop all gameplay BGM, radio static, looping SFX, spatial handles, ambient voice, and FMV audio.
         self.bgm_manager.stop_all(self.audio_engine.as_mut());
         self.se_pool.reset();
+        self.chainsaw_sfx.stop();
         self.standalone_stage_audio.reset();
         if let Some(ref mut bank) = self.audio_bank {
             bank.stop_all_looping_se();

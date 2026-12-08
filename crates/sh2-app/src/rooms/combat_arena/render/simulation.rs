@@ -34,8 +34,16 @@ pub(super) fn step_simulation_and_audio(
         || state.campaign_orchestrator.is_some())
         && ticks_processed > 0
     {
-        let triggered_sfx = step_combat_arena_ticks(state, ticks_processed, combat_pad_edges);
-        sync_combat_player_animation_and_sfx(state, &triggered_sfx);
+        let (triggered_sfx, chainsaw_attack_started, chainsaw_hit) =
+            step_combat_arena_ticks(state, ticks_processed, combat_pad_edges);
+        let combat_dt_secs = ticks_processed as f32 / 60.0;
+        sync_combat_player_animation_and_sfx(
+            state,
+            &triggered_sfx,
+            combat_dt_secs,
+            chainsaw_attack_started,
+            chainsaw_hit,
+        );
         if state.upper_body_split_active {
             for _ in 0..ticks_processed {
                 state
@@ -86,7 +94,7 @@ fn step_combat_arena_ticks(
     state: &mut AppState,
     ticks_processed: u32,
     pad_edges: sh2_core::input::CombatEdgeTriggers,
-) -> Vec<u32> {
+) -> (Vec<u32>, bool, bool) {
     let tick_dt = 1.0 / 60.0;
     let ready_held = state.key_ready_held || state.sim_core.input.state.ready_weapon_pressed;
     let atk_held = state.key_attack_held || state.sim_core.input.state.action_pressed;
@@ -108,6 +116,8 @@ fn step_combat_arena_ticks(
     let mut struggle_presses = state.struggle_button_press_count;
     state.struggle_button_press_count = 0;
     let mut triggered_sfx = Vec::with_capacity((ticks_processed as usize) * 2);
+    let mut chainsaw_attack_started = false;
+    let mut chainsaw_hit = false;
 
     sync_pocket_radio_inputs(state, false);
     for _ in 0..ticks_processed {
@@ -230,6 +240,12 @@ fn step_combat_arena_ticks(
         // and dying blood pools (`enDyingExec` -> `enEfctBloodPool`).
         let is_stomp_mode = state.combat_arena.player.mode == sh2_core::combat::CombatMode::Stomp;
         let active_weapon = state.combat_arena.player.weapon;
+        if active_weapon == sh2_core::combat::WeaponGrip::Chainsaw
+            && state.combat_arena.player.mode == sh2_core::combat::CombatMode::Swing
+            && state.combat_arena.player.attack_sequence != prev_attack_sequence
+        {
+            chainsaw_attack_started = true;
+        }
         let hit_rand_seed = state.combat_arena.player.attack_sequence;
         for (idx, enemy) in state.combat_arena.ai.enemies.iter().enumerate() {
             if let Some(&(prev_hp, prev_dead)) = prev_enemy_states.get(idx) {
@@ -239,7 +255,11 @@ fn step_combat_arena_ticks(
                     let hit_pos = enemy.position() + glam::Vec3::new(0.0, -700.0, 0.0);
                     let hit_dir = enemy.position() - state.combat_arena.player_position;
                     state.blood_system.post_hit_splash(hit_pos, hit_dir);
-                    if let Some((se_id, _vol)) = sh2_core::combat::resolve_enemy_hit_sfx(
+                    if active_weapon == sh2_core::combat::WeaponGrip::Chainsaw && !is_stomp_mode {
+                        // Routed through `ChainsawSoundController` (`0x2B26`, `PlayChainsawHitSoundASM`)
+                        // so `0x2B26` is never double-triggered in live combat (`SH2-282`).
+                        chainsaw_hit = true;
+                    } else if let Some((se_id, _vol)) = sh2_core::combat::resolve_enemy_hit_sfx(
                         enemy.species(),
                         active_weapon,
                         is_stomp_mode,
@@ -276,10 +296,16 @@ fn step_combat_arena_ticks(
             state.sim_core.scenario.player_yaw = state.combat_arena.player_yaw;
         }
     }
-    triggered_sfx
+    (triggered_sfx, chainsaw_attack_started, chainsaw_hit)
 }
 
-fn sync_combat_player_animation_and_sfx(state: &mut AppState, triggered_sfx: &[u32]) {
+fn sync_combat_player_animation_and_sfx(
+    state: &mut AppState,
+    triggered_sfx: &[u32],
+    combat_dt_secs: f32,
+    chainsaw_attack_started: bool,
+    chainsaw_hit: bool,
+) {
     let player = &state.combat_arena.player;
     let mode = player.mode;
     let weapon = player.weapon;
@@ -440,7 +466,13 @@ fn sync_combat_player_animation_and_sfx(state: &mut AppState, triggered_sfx: &[u
         }
         tracing::info!("[Combat SFX] Triggered sound effect ID: {}", sfx_id);
     }
-    sync_continuous_weapon_sfx(state, false);
+    sync_continuous_weapon_sfx(
+        state,
+        combat_dt_secs,
+        chainsaw_attack_started,
+        chainsaw_hit,
+        false,
+    );
 }
 
 #[cfg(test)]

@@ -12,10 +12,11 @@
 //!   - Weapon 3 (`DAT_003c8408 == 3`): clamped to `[-0.8, +0.8]` rad (`0xbf4ccccd..0x3f4ccccd`).
 //!   - Other eligible weapons (`1, 2, 4` on PS2; `1, 2, 3, 9` on PC): clamped to `[-1.0, +1.0]` rad (`0xbf800000..0x3f800000`).
 //!   - Angular slew speed: `20.0` rad/s (`0x41a00000`) on PS2 `SLUS_202.28`, `30.0` rad/s (`0x41f00000`) on retail PC `sh2pc.exe`.
-//! - **Target skeleton bones (`shCharacterAnimeReconstruct` `0x00100b10` L584-592 / `sh2pc_00550000.c:1099-1110`):**
+//! - **Target skeleton bones (`shCharacterAnimeReconstruct` `0x00100b10` L584-592 / `sh2pc_00550000.c:1099-1116`):**
 //!   - Written to `param_1 + 0x240` (`shAnime3d` `+0x50` = `puVar13 + 0x14`, X-axis Euler `[pitch, 0.0, 0.0]`).
 //!   - `PlayerGetJamesWeapon() == 3`: applied via `shCharacterAnimePartsControl` (`0x00100a40`) to bones `[8, 9, 10]`.
 //!   - `PlayerGetJamesWeapon() == 1`: applied via `shCharacterAnimePartsControl` (`0x00100a40`) to bones `[27, 28]` (`0x1b, 0x1c`).
+//!   - `PlayerGetJamesWeapon() == 9` (retail PC Maria Revolver, `sh2pc_00550000.c:1112-1115`): applied to bones `[21, 23]` (`0x15, 0x17`).
 
 use glam::Vec3;
 
@@ -54,14 +55,19 @@ pub const ARM_PITCH_BONES_WEAPON3: &[usize] = &[8, 9, 10];
 /// `PlayerGetJamesWeapon() == 1` (`shCharacterAnimeReconstruct` `0x00100b10:590-592`, `0x1b, 0x1c`).
 pub const ARM_PITCH_BONES_WEAPON1: &[usize] = &[27, 28];
 
-/// Returns the James skeleton bone indices rotated by `param_1 + 0x240` (`puVar13 + 0x14`) in
-/// `shCharacterAnimeReconstruct` (`0x00100b10:584-592` / `sh2pc_00550000.c:1099-1110`).
+/// Skeleton bones receiving `FUN_005503c0(param_1 + 0x13)` when `FUN_0053b5d0() == 9`
+/// (retail PC Born From a Wish Maria Revolver; `sh2pc.exe` `sh2pc_00550000.c:1112-1115`, `0x15, 0x17`).
+pub const ARM_PITCH_BONES_WEAPON9: &[usize] = &[21, 23];
+
+/// Returns the skeleton bone indices rotated by `param_1 + 0x240` (`puVar13 + 0x14`) in
+/// `shCharacterAnimeReconstruct` (`0x00100b10:584-592` / `sh2pc_00550000.c:1099-1116`).
 #[inline]
 #[must_use]
 pub const fn arm_pitch_bones_for_weapon(weapon_id: u8) -> &'static [usize] {
     match weapon_id {
         3 => ARM_PITCH_BONES_WEAPON3,
         1 => ARM_PITCH_BONES_WEAPON1,
+        9 => ARM_PITCH_BONES_WEAPON9,
         _ => &[],
     }
 }
@@ -199,6 +205,7 @@ mod tests {
 
         assert_eq!(arm_pitch_bones_for_weapon(3), &[8, 9, 10]);
         assert_eq!(arm_pitch_bones_for_weapon(1), &[27, 28]);
+        assert_eq!(arm_pitch_bones_for_weapon(9), &[21, 23]);
     }
 
     #[test]

@@ -88,4 +88,27 @@ mod tests {
         assert!(cl_permit_column_expansion(212));
         assert!(!cl_permit_column_expansion(213));
     }
+
+    #[test]
+    fn step_for_room_clamps_er01_and_expands_ob01() {
+        use super::super::{PlayerColumnAction, PlayerColumnState, JAMES_MOVE_RADIUS};
+        use glam::Vec3;
+
+        let pos = Vec3::ZERO;
+        let action = PlayerColumnAction::Aim { weapon_id: 3 }; // Chainsaw: 0.65 * 500 = 325.0 mm
+
+        // Room 0 (`ob01` / outdoor) permits expansion: radius grows above base 175.0 mm.
+        let mut st_ob01 = PlayerColumnState::new(pos, false);
+        for _ in 0..40 {
+            st_ob01.step_for_room(pos, 0.0, action, 0, false);
+        }
+        assert!((st_ob01.move_col.radius - 325.0).abs() < 1e-4);
+
+        // Room 1 (`er01` restroom) denies expansion (`clPermColExpFlg[1] == 0`): stays at base 175.0 mm.
+        let mut st_er01 = PlayerColumnState::new(pos, false);
+        for _ in 0..40 {
+            st_er01.step_for_room(pos, 0.0, action, 1, false);
+        }
+        assert!((st_er01.move_col.radius - JAMES_MOVE_RADIUS).abs() < 1e-4);
+    }
 }

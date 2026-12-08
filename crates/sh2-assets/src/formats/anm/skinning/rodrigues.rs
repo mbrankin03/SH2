@@ -2,7 +2,7 @@
 //! interpolation matching `SLUS_202.28` `shExec` (`0x001002c0`), `shCharacterAnimeReconstruct`
 //! (`0x00100b10`, `Chacter/anime.c:503-526`), and `sh2pc.exe` `FUN_0054fdc0` (`0x0054fdc0`).
 
-use super::super::math::{euler_to_matrix, quat_to_euler};
+use super::super::math::euler_to_matrix;
 use super::super::{AnimationTrackType, BoneTransform};
 use super::slerp_euler_zyx;
 
@@ -68,10 +68,8 @@ pub(super) fn matrix3_to_euler_zyx(m: [[f32; 3]; 3]) -> [f32; 3] {
         let rz = m[1][0].atan2(m[0][0]);
         [rx, ry, rz]
     } else {
-        // Convert through unit quaternion fallback only if needed; standard gimbal formula matches `quat_to_euler`.
         let ry = std::f32::consts::FRAC_PI_2.copysign(sin_y);
         let rx = (-m[1][2]).atan2(m[1][1]);
-        let _ = quat_to_euler;
         [rx, ry, 0.0]
     }
 }

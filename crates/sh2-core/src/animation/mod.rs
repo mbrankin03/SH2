@@ -33,7 +33,7 @@ pub use head_tracking::{
     arm_pitch_bones_for_weapon, compute_desired_arm_pitch, compute_desired_neck_angles,
     enemy_look_target_y_offset_mm, select_head_look_target, select_head_look_target_with_los,
     BothArmsPitchTracker, HeadLookTracker, LookTargetCandidate, LookTargetKind, PlayerLookContext,
-    PlayerSearchArea, ARM_PITCH_BONES_WEAPON1, ARM_PITCH_BONES_WEAPON3,
+    PlayerSearchArea, ARM_PITCH_BONES_WEAPON1, ARM_PITCH_BONES_WEAPON3, ARM_PITCH_BONES_WEAPON9,
     ARM_PITCH_CLAMP_DEFAULT_RAD, ARM_PITCH_CLAMP_WEAPON3_RAD, ARM_PITCH_SHOULDER_Y_OFFSET_MM,
     ARM_PITCH_SLEW_SPEED_PC, ARM_PITCH_SLEW_SPEED_PS2, DEFAULT_LOOK_SEARCH_RADIUS_MM,
     JAMES_HEAD_BONE_INDEX, JAMES_NECK_BONE_INDEX, LOOK_ITEM_MAX_DY_MM, LOOK_ITEM_MIN_DY_MM,

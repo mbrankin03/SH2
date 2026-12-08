@@ -13,6 +13,9 @@ pub mod atlas;
 pub mod blur;
 pub mod draw_order;
 pub mod pcss;
+pub mod self_shadow;
+pub mod shadow_env;
+pub mod shadow_off;
 pub mod stencil;
 pub mod volume;
 
@@ -38,11 +41,34 @@ pub use pcss::{
     compute_pcss_spotlight_view_proj, PcssShadowPipeline, PcssShadowUniforms, PCSS_SHADOW_MAP_SIZE,
     WGSL_PCSS_FUNCTIONS,
 };
+pub use self_shadow::{
+    build_character_shadow_volumes, check_self_para, check_self_spot,
+    sh2shd_calc_light_position_for_self, sh2shd_calc_light_position_for_self_spot,
+    should_del_jms_upper_body_for_point_light, CharacterShadowBuildInput,
+    CharacterShadowBuildResult, SELF_SHADOW_CAMERA_DIST_THRESHOLD_MM,
+    SELF_SHADOW_CAMERA_DOT_THRESHOLD, SELF_SHADOW_EQUAL_HEIGHT_Y_FALLBACK, SELF_SHADOW_FORWARD_VEC,
+    SELF_SHADOW_PELVIS_HEIGHT_OFFSET_MM,
+};
+pub use shadow_env::{
+    check_bg_light_exist, sh2shd_get_demo_drop_shadow_env, sh2shd_get_demo_jms_shadow_env,
+    sh2shd_get_demo_shadow_env_for_bg, sh2shd_get_demo_shadow_env_for_char,
+    sh2shd_get_drop_shadow_env, sh2shd_get_jms_shadow_env, sh2shd_get_shadow_env_bg,
+    sh2shd_get_shadow_env_chr, DropShadowEnv, JmsShadowEnv, JmsShadowEnvAction, ShadowEnvEntry,
+    AP_ENV, BW_ENV, CB_ENV, CC_ENV, DEFAULT_DROP_ENV, DEFAULT_ENV_BG, DEFAULT_ENV_CHR,
+    DEMO_JMS_BIAS_TEST2, DEMO_JMS_HEIGHT_TEST2, DEMO_JMS_SCALE_TEST2, HP_ENV,
+    JMS_SHADOW_ENV_DEFAULT, JMS_SHADOW_ENV_DEMO_DEFAULT, PS_ENV, RR_ENV, RU_ENV,
+};
+pub use shadow_off::{
+    ShadowOffWork, DEMO_4E_ALL_PARTS_CUTOFF_FRAME, SHADOW_OFF_ALL_PARTS_SENTINEL,
+    SHADOW_OFF_MAX_BG_OBJS, SHADOW_OFF_MAX_BG_SLOTS, SHADOW_OFF_MAX_CHAR_PARTS,
+    SHADOW_OFF_MAX_CHAR_SLOTS,
+};
 pub use stencil::{ShadowDarkenUniforms, StencilShadowPipeline, MAX_SHADOW_VOLUME_VERTICES};
 pub use volume::{
     extrude_kg1_stencil_volume, extrude_kg1_stencil_volume_filtered,
     extrude_kg1_stencil_volume_filtered_into, extrude_kg2_stencil_volume,
-    extrude_kg2_stencil_volume_into, flatten_kg1_drop_shadow, ShadowVolumeScratch,
+    extrude_kg2_stencil_volume_filtered_into, extrude_kg2_stencil_volume_into,
+    flatten_kg1_drop_shadow, flatten_kg1_drop_shadow_with_height_alpha, ShadowVolumeScratch,
     ShadowVolumeVertex, DEFAULT_SHADOW_EXTRUDE_DIST_MM, DROP_SHADOW_FLOOR_BIAS_MM,
     MAX_KG1_SHADOW_CASTERS,
 };

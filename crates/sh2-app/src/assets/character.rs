@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use sh2_assets::formats::anm::{compute_bind_locals, parse_anm, AnimationFile, AnimationFrame};
 use sh2_assets::formats::cls::{parse_cls, ClsFile};
+use sh2_assets::formats::kg::{parse_kg1, KgFile};
 use sh2_assets::formats::mdls::{companion_texture_mdl_path, parse_mdl, ModelFile};
 use sh2_core::config::WorldTextureQuality;
 use sh2_core::SecondaryBonePhysics;
@@ -44,6 +45,8 @@ pub(crate) struct CharacterAsset {
     pub anm: AnimationFile,
     /// Optional companion `.cls` facial morph cluster animation file (`SH2-63`).
     pub cls: Option<ClsFile>,
+    /// Optional companion `.kg1` character stencil/drop shadow model (`sh2shd_shadow_model.c`, `SH2-268`).
+    pub kg1: Option<KgFile>,
     /// Reusable scratch buffer for evaluated `.cls` facial cluster weights (`0..n_clusters`).
     pub cluster_weights_scratch: Vec<f32>,
     /// Reusable scratch buffer for morphed model-bind-space vertex positions.
@@ -110,6 +113,7 @@ pub(crate) struct PreparedCharacterAsset {
     pub bind_locals: Vec<[[f32; 4]; 4]>,
     pub anm: AnimationFile,
     pub cls: Option<ClsFile>,
+    pub kg1: Option<KgFile>,
     pub unique_tex_ids: Vec<u16>,
     pub prepared_textures: Vec<PreparedCharacterTextureSlot>,
     pub quality: WorldTextureQuality,
@@ -164,6 +168,7 @@ impl PreparedCharacterAsset {
             frame_scratch_b,
             anm: self.anm,
             cls: self.cls,
+            kg1: self.kg1,
             cluster_weights_scratch,
             morphed_positions_scratch,
             gpu_vertex_scratch,
@@ -310,6 +315,18 @@ pub(crate) fn prepare_character_asset_cpu(
         .and_then(|bytes| parse_cls(bytes).ok())
         .filter(|c| !c.blocks.is_empty());
 
+    let kg1 = loaded_mdl_rel
+        .zip(loaded_base_root.as_ref())
+        .and_then(|(mdl_rel, base)| {
+            let kg_rel = mdl_rel.strip_suffix(".mdl").map(|s| format!("{s}.kg1"))?;
+            let direct = base.join(&kg_rel);
+            let bytes = std::fs::read(&direct).ok().or_else(|| {
+                let stripped = kg_rel.strip_prefix("sh2e/")?;
+                std::fs::read(base.join("data").join(stripped)).ok()
+            })?;
+            parse_kg1(&bytes).ok().filter(|k| !k.parts.is_empty())
+        });
+
     let bind_locals = compute_bind_locals(&model.parents, &model.initial_matrices);
 
     // Compact unique sprite IDs (`model.primitives[*].texture_index`, e.g. 1239..1772)
@@ -381,6 +398,7 @@ pub(crate) fn prepare_character_asset_cpu(
         bind_locals,
         anm,
         cls,
+        kg1,
         unique_tex_ids,
         prepared_textures,
         quality,

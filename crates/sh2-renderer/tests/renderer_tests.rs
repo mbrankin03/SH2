@@ -47,6 +47,7 @@ mod renderer_suite {
     mod sh2_250_act2a_visual_proof_test;
     mod sh2_251_act2b_visual_proof_test;
     mod sh2_252_bfw_visual_proof_test;
+    mod sh2_268_gun_fx_and_shadow_parity_test;
     mod sh2_32_volumetric_fog_test;
     mod sh2_33_darkness_modulation_test;
     mod sh2_35_enemy_models_test;

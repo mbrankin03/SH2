@@ -60,8 +60,16 @@ pub(super) fn upload_startup_fx_textures(
             dust_tex.width as u32,
             dust_tex.height as u32,
         );
+        // Same 8x8 retail atlas (`EFCTSetAlphaEnvironment` `0x0013d710`, `_TextureInfomeation_Table[0]`)
+        // powers `Effect/ef_stage.c` GunFire & GunSmoke (`SH2-268`) and `ef_smoke.c`.
+        render_ctx.upload_billboard_fx_texture(
+            sh2_renderer::effects::GUN_FX_TEXTURE_SLOT,
+            &dust_tex.rgba,
+            dust_tex.width as u32,
+            dust_tex.height as u32,
+        );
         tracing::info!(
-            "Uploaded playable0.tbn2 ({}x{}) to airborne dust mote pipeline.",
+            "Uploaded playable0.tbn2 ({}x{}) to dust mote & stage GunFire/GunSmoke FX pipelines.",
             dust_tex.width,
             dust_tex.height
         );

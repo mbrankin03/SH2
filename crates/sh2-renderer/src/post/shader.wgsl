@@ -71,8 +71,11 @@ const PS2_VIRTUAL_HEIGHT_PX: f32 = 448.0;
 @group(0) @binding(6) var<uniform> camera: CameraUniforms;
 @group(0) @binding(7) var prev_frame_in: texture_2d<f32>;
 
-// Optional ACES filmic tonemapping approximation (native-upgrade, disabled in strict Vanilla PS2 mode)
-fn aces_tonemap(x: vec3<f32>) -> vec3<f32> {
+// Optional ACES filmic tonemapping approximation (native-upgrade, disabled in strict Vanilla PS2 mode).
+// Clamp negative HDR inputs (from PS2 GS subtractive shadow/blood passes on Rgba16Float) to 0.0
+// so the quadratic rational curve cannot invert negative luminance to white (`SH2-268`).
+fn aces_tonemap(x_in: vec3<f32>) -> vec3<f32> {
+    let x = max(x_in, vec3<f32>(0.0));
     let a = 2.51;
     let b = 0.03;
     let c = 2.43;

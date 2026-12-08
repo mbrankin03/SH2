@@ -285,3 +285,28 @@ fn vanilla_ps2_defaults_strictly_4x3_for_cutscenes_and_aspect_rail() {
     assert_eq!(player.border_mode, CutsceneBorderMode::Enabled);
     assert!(!player.letterbox_bars_hidden());
 }
+
+#[test]
+fn detect_enhanced_preset_tracks_cutscene_and_rail_modes() {
+    let mut cfg = AppConfig::default();
+    cfg.apply_enhanced_preset(EnhancedPreset::Ps2Authentic);
+    assert_eq!(cfg.detect_enhanced_preset(), EnhancedPreset::Ps2Authentic);
+    cfg.video.cutscene_border_mode = CutsceneBorderMode::Auto;
+    assert_eq!(cfg.detect_enhanced_preset(), EnhancedPreset::Custom);
+
+    cfg.apply_enhanced_preset(EnhancedPreset::Sh2ee);
+    assert_eq!(cfg.detect_enhanced_preset(), EnhancedPreset::Sh2ee);
+    cfg.video.cutscene_widescreen_mode = CutsceneWidescreenMode::Pillarbox4x3;
+    assert_eq!(cfg.detect_enhanced_preset(), EnhancedPreset::Custom);
+    cfg.apply_enhanced_preset(EnhancedPreset::Sh2ee);
+    cfg.video.cutscene_border_mode = CutsceneBorderMode::Enabled;
+    assert_eq!(cfg.detect_enhanced_preset(), EnhancedPreset::Custom);
+
+    cfg.apply_enhanced_preset(EnhancedPreset::NativeEnhanced);
+    assert_eq!(cfg.detect_enhanced_preset(), EnhancedPreset::NativeEnhanced);
+    cfg.video.cutscene_widescreen_mode = CutsceneWidescreenMode::Sh2eeZoom16x9;
+    assert_eq!(cfg.detect_enhanced_preset(), EnhancedPreset::Custom);
+    cfg.apply_enhanced_preset(EnhancedPreset::NativeEnhanced);
+    cfg.video.cutscene_border_mode = CutsceneBorderMode::Enabled;
+    assert_eq!(cfg.detect_enhanced_preset(), EnhancedPreset::Custom);
+}

@@ -3,7 +3,7 @@
 //!
 //! Ground truth:
 //! - `SLUS_202.28` `vcAdjTgtMvVecYByCurNearRoad` (`0x0019b990`, `view/vc_main.c:3025-3132`)
-//! - `sh2pc.exe` `FUN_0051b9e0` (`0x0051b9e0`, `sh2pc_00510000.c:8520-8696`)
+//! - `sh2pc.exe` `FUN_0051b950` (`0x0051b950`, `sh2pc_00510000.c:8491-8696`)
 //! - `SLUS_202.28` `FilesBgStageList` (`0x003401e0`) & `RoomName` (`0x001af0f0`)
 
 use super::rect_area;
@@ -97,7 +97,7 @@ fn test_vc_adj_tgt_mv_vec_y_wide_ramp_for_glb_crd_2_and_5_vs_default() {
 #[test]
 fn test_vc_adj_tgt_mv_vec_y_case0_stage1_and_case4_chase_ofs_hy() {
     // Case 0: `glb_crd == 1 && chara_pos.x >= -20000.0` shifts clamp center to `chara_top_y - 750.0`
-    // (`SLUS_202.28` `0x0019b990`, `vc_main.c:3075-3082`; `sh2pc.exe` `0x0051b9e0`, `sh2pc_00510000.c:8595-8607`).
+    // (`SLUS_202.28` `0x0019b990`, `vc_main.c:3075-3082`; `sh2pc.exe` `0x0051b950`, `sh2pc_00510000.c:8595-8607`).
     let mut rec0 = ob01_record1_synthetic();
     rec0.mv_y_type = 0;
     let chara_top_y = -937.5;
@@ -136,7 +136,7 @@ fn test_vc_adj_tgt_mv_vec_y_case0_stage1_and_case4_chase_ofs_hy() {
         "glb_crd=1 x < -20000 must clamp to chara_top_y - 250.0"
     );
 
-    // Case 4 with `cam_mv_type == Chase` adds `chs.ofs_hy` (`sh2pc.exe` `0x0051b9e0`, `sh2pc_00510000.c:8639-8642`)
+    // Case 4 with `cam_mv_type == Chase` adds `chs.ofs_hy` (`sh2pc.exe` `0x0051b950`, `sh2pc_00510000.c:8639-8642`)
     // and treats `glb_crd == 5` as outdoor (`-250.0`).
     let mut rec4 = ob01_record1_synthetic();
     rec4.mv_y_type = 4;

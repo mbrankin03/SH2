@@ -223,7 +223,7 @@ pub fn vc_ret_near_ratio_switch_area_in_xz_pos(
 
 /// Adjusts `tgt_mv_vec.y` according to `rec.mv_y_type` (`0..=5`) (`SLUS_202.28`
 /// `vcAdjTgtMvVecYByCurNearRoad` `0x0019b990`, `vc_main.c:3025-3132`; retail `sh2pc.exe`
-/// `FUN_0051b9e0` `0x0051b9e0`, `sh2pc_00510000.c:8520-8696`).
+/// `FUN_0051b950` `0x0051b950`, `sh2pc_00510000.c:8491-8696`).
 ///
 /// `stage_glb_crd` is `Stage_Data::glb_crd` (`*(int *)(_stage + 0x24)`, `1..=16`):
 /// - `2` (West South Vale `cb*`) and `5` (Observation Deck `ob01`) use the wide distance ramp
@@ -293,7 +293,7 @@ pub fn vc_adj_tgt_mv_vec_y_by_cur_near_road(
         }
         3 => (lim_max_hy, lim_min_hy),
         4 => {
-            // Retail `sh2pc.exe` `0x0051b9e0` (`sh2pc_00510000.c:8639-8642`) adds `chs.ofs_hy`
+            // Retail `sh2pc.exe` `0x0051b950` (`sh2pc_00510000.c:8639-8642`) adds `chs.ofs_hy`
             // (`*(float *)(rec + 0x70)`) to both terms when `cam_mv_type == Chase`.
             let out_ofs = if effective_outdoor { -250.0 } else { 0.0 } + chase_ofs_hy;
             let ideal_h = ideal_cam_pos_h + chase_ofs_hy;

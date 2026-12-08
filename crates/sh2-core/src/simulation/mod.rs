@@ -1,5 +1,6 @@
 //! Simulation engine orchestrating fixed 60 Hz ticks, timing constants, camera, scenario, and input.
 
+mod camera_sync;
 mod event_and_stage;
 #[cfg(test)]
 mod tests;
@@ -106,6 +107,12 @@ pub struct SimulationCore {
     /// `RoadType::Event` or warp `RoadType::Effect` volume (`vcRetRoadUsePriority` `0x00197a10` /
     /// `0x0051a500`, `SH2-260`).
     pub(crate) cam_event_road_locked: bool,
+    /// Latest evaluated model-space bone-8 transform (`HERO_HEAD_BONE_INDEX = 8`) fed from
+    /// [`Self::set_player_skeleton_pose`], composed with live `(player_position, player_yaw)` each
+    /// tick to drive `vcMakeHeroHeadPos` (`SLUS_202.28` `0x0019e320`).
+    pub(crate) hero_head_bone_model: Option<glam::Mat4>,
+    /// Reusable zero-allocation scratch buffer for [`Self::sync_camera_enemies_from_ai`].
+    pub(crate) camera_enemy_scratch: Vec<crate::event_camera::EnemyCameraTarget>,
 }
 
 impl Default for SimulationCore {
@@ -182,6 +189,8 @@ impl SimulationCore {
             animation_locked: false,
             event_anim: PlayerEventAnimState::None,
             cam_event_road_locked: false,
+            hero_head_bone_model: None,
+            camera_enemy_scratch: Vec::with_capacity(crate::event_camera::VC_MAX_CAMERA_TARGETS),
         }
     }
 
@@ -346,6 +355,7 @@ impl SimulationCore {
         } else {
             0.0
         };
+        self.sync_camera_crouch_and_head_bone();
         self.camera.tick(
             self.scenario.player_position,
             self.scenario.player_yaw,

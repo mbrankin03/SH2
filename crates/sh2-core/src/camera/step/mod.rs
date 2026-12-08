@@ -11,6 +11,12 @@ use super::{
 };
 use watch_and_matrix::WatchAndMatrixInput;
 
+/// `VC_WORK.flags` bit `0x100` raised when `vcCameraInternalInfo.ev_cam_rate > 0.0`
+/// (`SLUS_202.28` `vcMoveAndSetCamera` `0x0019df50` `view/vc_util.c:224-229` /
+/// `sh2pc.exe` `FUN_005193a0` `0x005193a0` `sh2pc_00510000.c:7104-7109`), suppressing
+/// `FarWatch` search view while crouching/event-blending (`vcRetFarWatchRate` `0x00196700`).
+const VC_FLAG_EV_CAM_RATE_ACTIVE: u32 = 0x100;
+
 /// `SelfView` (Mode 3) per-tick horizontal target-move cap in PS2 world mm
 /// (`SLUS_202.28` `vcAutoRenewalCamTgtPos` `0x00199f80`, `vc_main.c:2411`: `0x43fa0000` = `500.0`).
 const SELF_VIEW_MAX_TGT_MV_XZ_LEN_MM: f32 = 500.0;
@@ -33,6 +39,14 @@ impl Ps2CameraController {
         dt: f32,
     ) -> (Vec3, Vec3, Vec3, f32, CameraMovementType, bool) {
         let active_mv_type = override_mv_type.unwrap_or(rec.cam_mv_type);
+        // `SLUS_202.28` `vcMoveAndSetCamera` (`0x0019df50`, `view/vc_util.c:224-229`) /
+        // `sh2pc.exe` `FUN_005193a0` (`0x005193a0`, `sh2pc_00510000.c:7104-7109`):
+        // mirror `ev_cam_rate > 0.0` into `vcWork.flags` bit `0x100`.
+        if self.crouch_rate > 0.0 {
+            self.raw_state.flags |= VC_FLAG_EV_CAM_RATE_ACTIVE;
+        } else {
+            self.raw_state.flags &= !VC_FLAG_EV_CAM_RATE_ACTIVE;
+        }
         let (chara_bottom_y, mut chara_top_y, chara_center_y) =
             chase::compute_chara_y_bounds(player_pos.y, self.crouch_rate);
         let is_outdoor = crate::widescreen_rail::is_outdoor_room_or_record(
@@ -61,11 +75,16 @@ impl Ps2CameraController {
             let ang_spd = kinematics::sh_angle_regulate(player_yaw - prev_chara_yaw) / dt;
             (spd, ang_spd)
         };
-        let head_pos = Vec3::new(
-            player_pos.x,
-            player_pos.y - CHARA_FALLBACK_HEAD_HEIGHT_MM,
-            player_pos.z,
-        );
+        let head_pos = self
+            .hero_head_bone_world
+            .map(super::vc_make_hero_head_pos)
+            .unwrap_or_else(|| {
+                Vec3::new(
+                    player_pos.x,
+                    player_pos.y - CHARA_FALLBACK_HEAD_HEIGHT_MM,
+                    player_pos.z,
+                )
+            });
         self.raw_state.chara_pos = [player_pos.x, player_pos.y, player_pos.z, 1.0];
         self.raw_state.chara_bottom_y = chara_bottom_y;
         self.raw_state.chara_top_y = chara_top_y;

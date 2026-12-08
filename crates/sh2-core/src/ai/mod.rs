@@ -10,6 +10,7 @@
 
 pub mod active_enemy;
 pub mod boss_events;
+mod camera_targets;
 pub mod creatures;
 pub mod enemy_actor;
 pub mod maria;

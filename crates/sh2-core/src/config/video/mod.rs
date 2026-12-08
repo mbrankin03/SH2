@@ -149,6 +149,14 @@ pub struct VideoOptions {
     /// UI text font rendering backend (`AuthenticBitmap` vs `HdVectorPalatino`, `SH2-124`).
     #[serde(default)]
     pub font_renderer: UiFontRenderer,
+    /// In-engine 3D cutscene aspect framing mode (`SH2-77`, `SH2-286`).
+    /// Defaults strictly to [`sh2_assets::formats::demo::CutsceneWidescreenMode::Pillarbox4x3`] in Vanilla PS2 mode.
+    #[serde(default)]
+    pub cutscene_widescreen_mode: sh2_assets::formats::demo::CutsceneWidescreenMode,
+    /// Top/bottom cutscene letterbox bar policy (`SH2-77`, `SH2-286`).
+    /// Defaults strictly to [`sh2_assets::formats::demo::CutsceneBorderMode::Enabled`] in Vanilla PS2 mode.
+    #[serde(default)]
+    pub cutscene_border_mode: sh2_assets::formats::demo::CutsceneBorderMode,
 }
 
 const fn default_true() -> bool {
@@ -207,6 +215,8 @@ impl Default for VideoOptions {
             enable_enhanced_title_screen: true,
             fmv_source: FmvCutsceneSource::default(),
             font_renderer: UiFontRenderer::default(),
+            cutscene_widescreen_mode: sh2_assets::formats::demo::CutsceneWidescreenMode::default(),
+            cutscene_border_mode: sh2_assets::formats::demo::CutsceneBorderMode::default(),
         }
     }
 }

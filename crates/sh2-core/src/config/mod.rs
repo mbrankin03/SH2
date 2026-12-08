@@ -91,6 +91,10 @@ impl AppConfig {
                 self.video.oled_pillarbar_guard = false;
                 self.video.fmv_source = FmvCutsceneSource::VanillaPc;
                 self.video.font_renderer = UiFontRenderer::AuthenticBitmap;
+                self.video.cutscene_widescreen_mode =
+                    sh2_assets::formats::demo::CutsceneWidescreenMode::Pillarbox4x3;
+                self.video.cutscene_border_mode =
+                    sh2_assets::formats::demo::CutsceneBorderMode::Enabled;
                 self.video.grain_intensity = 100;
                 self.audio.spatial_audio_mode = SpatialAudioMode::ClassicPs2Stereo;
                 self.audio.enable_acoustic_occlusion = false;
@@ -144,6 +148,10 @@ impl AppConfig {
                 self.video.film_grain_style = FilmGrainStyle::Sh2EeNative128px;
                 self.video.fmv_source = FmvCutsceneSource::Enhanced1080p60;
                 self.video.font_renderer = UiFontRenderer::AuthenticBitmap;
+                self.video.cutscene_widescreen_mode =
+                    sh2_assets::formats::demo::CutsceneWidescreenMode::Sh2eeZoom16x9;
+                self.video.cutscene_border_mode =
+                    sh2_assets::formats::demo::CutsceneBorderMode::Auto;
                 self.audio.spatial_audio_mode = SpatialAudioMode::ClassicPs2Stereo;
                 self.audio.enable_acoustic_occlusion = false;
                 self.audio.enable_dynamic_room_acoustics = false;
@@ -196,6 +204,10 @@ impl AppConfig {
                 self.video.film_grain_style = FilmGrainStyle::Sh2EeVirtualScaled;
                 self.video.fmv_source = FmvCutsceneSource::Auto;
                 self.video.font_renderer = UiFontRenderer::HdVectorPalatino;
+                self.video.cutscene_widescreen_mode =
+                    sh2_assets::formats::demo::CutsceneWidescreenMode::UltrawideHorPlusSmartCull;
+                self.video.cutscene_border_mode =
+                    sh2_assets::formats::demo::CutsceneBorderMode::Auto;
                 self.audio.spatial_audio_mode = SpatialAudioMode::BinauralHrtf;
                 self.audio.enable_acoustic_occlusion = true;
                 self.audio.enable_dynamic_room_acoustics = true;
@@ -252,6 +264,12 @@ impl AppConfig {
             && self.video.film_grain_style == FilmGrainStyle::Ps2Classic448p
             && self.video.fmv_source == FmvCutsceneSource::VanillaPc
             && self.video.font_renderer == UiFontRenderer::AuthenticBitmap
+            && self.video.cutscene_widescreen_mode
+                == sh2_assets::formats::demo::CutsceneWidescreenMode::Pillarbox4x3
+            && self.video.cutscene_border_mode
+                == sh2_assets::formats::demo::CutsceneBorderMode::Enabled
+            && self.controls.widescreen_rail_clearance
+                == crate::widescreen_rail::WidescreenClearanceMode::Authentic4x3Crt
             && self.audio.spatial_audio_mode == SpatialAudioMode::ClassicPs2Stereo
             && !self.audio.enable_acoustic_occlusion
             && !self.audio.enable_dynamic_room_acoustics
@@ -299,6 +317,12 @@ impl AppConfig {
             && self.video.film_grain_style == FilmGrainStyle::Sh2EeNative128px
             && self.video.fmv_source == FmvCutsceneSource::Enhanced1080p60
             && self.video.font_renderer == UiFontRenderer::AuthenticBitmap
+            && self.video.cutscene_widescreen_mode
+                == sh2_assets::formats::demo::CutsceneWidescreenMode::Sh2eeZoom16x9
+            && self.video.cutscene_border_mode
+                == sh2_assets::formats::demo::CutsceneBorderMode::Auto
+            && self.controls.widescreen_rail_clearance
+                == crate::widescreen_rail::WidescreenClearanceMode::DynamicAspectScaled
             && self.audio.spatial_audio_mode == SpatialAudioMode::ClassicPs2Stereo
             && !self.audio.enable_acoustic_occlusion
             && !self.audio.enable_dynamic_room_acoustics
@@ -346,6 +370,12 @@ impl AppConfig {
             && self.video.film_grain_style == FilmGrainStyle::Sh2EeVirtualScaled
             && self.video.fmv_source == FmvCutsceneSource::Auto
             && self.video.font_renderer == UiFontRenderer::HdVectorPalatino
+            && self.video.cutscene_widescreen_mode
+                == sh2_assets::formats::demo::CutsceneWidescreenMode::UltrawideHorPlusSmartCull
+            && self.video.cutscene_border_mode
+                == sh2_assets::formats::demo::CutsceneBorderMode::Auto
+            && self.controls.widescreen_rail_clearance
+                == crate::widescreen_rail::WidescreenClearanceMode::DynamicAspectScaled
             && self.audio.spatial_audio_mode == SpatialAudioMode::BinauralHrtf
             && self.audio.enable_acoustic_occlusion
             && self.audio.enable_dynamic_room_acoustics

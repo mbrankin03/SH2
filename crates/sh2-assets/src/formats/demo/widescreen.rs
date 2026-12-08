@@ -15,6 +15,8 @@
 //!     while computing the exact authored `4:3` horizontal frustum cone (`fov_x_4_3`) so stationary
 //!     actors parked outside the `4:3` frame are automatically culled in the widescreen side margins.
 
+use serde::{Deserialize, Serialize};
+
 use super::{DEMO_SCREEN_SY, DEMO_SCR_Z_SCALE};
 
 /// Original authored 4:3 aspect ratio (`4.0 / 3.0 = 1.3333334`).
@@ -33,19 +35,22 @@ pub const SUPER_ULTRAWIDE_32X9_ASPECT: f32 = 32.0 / 9.0;
 pub const SH2EE_16X9_SCR_Z_ZOOM: f32 = 1.125;
 
 /// Widescreen framing and off-screen actor culling mode for in-engine 3D cutscenes (`SH2-77`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+///
+/// Defaults strictly to [`Self::Pillarbox4x3`] for 1:1 Vanilla PS2/PC parity (`SH2-286`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum CutsceneWidescreenMode {
-    /// **Default**: Native Hor+ widescreen/ultrawide framing (`scr_z = plane * 1.14702 * demo_fov_scale`)
-    /// preserving full vertical height across `16:9`, `21:9`, and `32:9`, paired with smart off-screen
-    /// `4:3` parked actor frustum culling.
+    /// Renders cutscenes inside an authentic `4:3` pillarboxed sub-viewport with black side bars
+    /// (strict 1:1 Vanilla PS2/PC default).
     #[default]
-    UltrawideHorPlusSmartCull,
+    Pillarbox4x3,
     /// Smoothly scales `scr_z` as a function of `viewport_aspect.clamp(4.0 / 3.0, 16.0 / 9.0)`
     /// (`1.0` at `4:3` up to `1.125` at `>= 16:9`, matching SH2:EE `ReduceCutsceneFOV` without
     /// over-cropping `20:9`, `21:9`, or `32:9` displays).
     Sh2eeZoom16x9,
-    /// Renders cutscenes inside an authentic `4:3` pillarboxed sub-viewport with black side bars.
-    Pillarbox4x3,
+    /// Native Hor+ widescreen/ultrawide framing (`scr_z = plane * 1.14702 * demo_fov_scale`)
+    /// preserving full vertical height across `16:9`, `21:9`, and `32:9`, paired with smart off-screen
+    /// `4:3` parked actor frustum culling.
+    UltrawideHorPlusSmartCull,
 }
 
 impl CutsceneWidescreenMode {
@@ -53,9 +58,19 @@ impl CutsceneWidescreenMode {
     #[inline]
     pub const fn next(self) -> Self {
         match self {
-            Self::UltrawideHorPlusSmartCull => Self::Sh2eeZoom16x9,
-            Self::Sh2eeZoom16x9 => Self::Pillarbox4x3,
+            Self::Pillarbox4x3 => Self::Sh2eeZoom16x9,
+            Self::Sh2eeZoom16x9 => Self::UltrawideHorPlusSmartCull,
+            Self::UltrawideHorPlusSmartCull => Self::Pillarbox4x3,
+        }
+    }
+
+    /// Cycles to the previous [`CutsceneWidescreenMode`] variant for Options UI navigation.
+    #[inline]
+    pub const fn prev(self) -> Self {
+        match self {
             Self::Pillarbox4x3 => Self::UltrawideHorPlusSmartCull,
+            Self::Sh2eeZoom16x9 => Self::Pillarbox4x3,
+            Self::UltrawideHorPlusSmartCull => Self::Sh2eeZoom16x9,
         }
     }
 
@@ -77,19 +92,51 @@ impl CutsceneWidescreenMode {
 }
 
 /// Policy for top/bottom cutscene letterbox bars (`DisableCutsceneBorders` in `WidescreenFixesPack.cpp`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+///
+/// Defaults strictly to [`Self::Enabled`] for 1:1 Vanilla PS2 `DramaDemoFade` (`0x001b3390`)
+/// letterbox framing (`SH2-286`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum CutsceneBorderMode {
-    /// **Default (`Auto`)**: Automatically hides top/bottom `4:3` letterbox bars when `viewport_aspect > 4.0 / 3.0`
-    /// so widescreen/ultrawide viewports are not double-cropped vertically, while preserving borders on `4:3`.
+    /// Always render original PS2 cutscene letterbox borders (`f0 = 0.395, f1 = 0.605`, Vanilla PS2 default).
     #[default]
+    Enabled,
+    /// Automatically hides top/bottom `4:3` letterbox bars when `viewport_aspect > 4.0 / 3.0`
+    /// so widescreen/ultrawide viewports are not double-cropped vertically, while preserving borders on `4:3`.
     Auto,
     /// Always hide cutscene letterbox borders regardless of aspect ratio.
     Disabled,
-    /// Always render original cutscene letterbox borders (`f0 = 0.395, f1 = 0.605`).
-    Enabled,
 }
 
 impl CutsceneBorderMode {
+    /// Cycles to the next [`CutsceneBorderMode`] variant.
+    #[inline]
+    pub const fn next(self) -> Self {
+        match self {
+            Self::Enabled => Self::Auto,
+            Self::Auto => Self::Disabled,
+            Self::Disabled => Self::Enabled,
+        }
+    }
+
+    /// Cycles to the previous [`CutsceneBorderMode`] variant.
+    #[inline]
+    pub const fn prev(self) -> Self {
+        match self {
+            Self::Enabled => Self::Disabled,
+            Self::Auto => Self::Enabled,
+            Self::Disabled => Self::Auto,
+        }
+    }
+
+    /// Short human-readable label for Options UI.
+    #[inline]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Enabled => "Enabled (PS2 1:1)",
+            Self::Auto => "Auto (Hide in Wide)",
+            Self::Disabled => "Disabled",
+        }
+    }
     /// Returns `true` if top/bottom letterbox bars should be hidden for the given `viewport_aspect` and `widescreen_mode`.
     #[inline]
     pub fn should_hide_letterbox_bars(

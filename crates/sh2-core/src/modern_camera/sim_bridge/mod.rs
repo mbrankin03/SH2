@@ -263,11 +263,18 @@ impl SimulationCore {
         );
     }
 
-    /// Supplies evaluated character model-space bone matrices (`SH2-8`/`SH2-12`) to anchor First-Person view (`SH2-93`).
+    /// Supplies evaluated character model-space bone matrices (`SH2-8`/`SH2-12`, row-major
+    /// `[[f32; 4]; 4]`) to anchor First-Person view (`SH2-93`) and PS2 bone-8 `vcMakeHeroHeadPos`
+    /// (`SLUS_202.28` `0x0019e320`, `SH2-286`).
     pub fn set_player_skeleton_pose(&mut self, pose_matrices: Option<&[[[f32; 4]; 4]]>) {
         self.modern_camera
             .first_person
             .update_from_skeleton_pose(self.scenario.character, pose_matrices);
+        // `pose_matrices` are row-major (`m[row][col]`); transpose into column-major `glam::Mat4`.
+        self.hero_head_bone_model = pose_matrices
+            .and_then(|mats| mats.get(crate::camera::HERO_HEAD_BONE_INDEX))
+            .map(|m| glam::Mat4::from_cols_array_2d(m).transpose());
+        self.sync_camera_crouch_and_head_bone();
     }
 
     /// Returns the current foreground character mesh visibility directive (`FullBody` vs `HideHeadOnly`) (`SH2-93`).

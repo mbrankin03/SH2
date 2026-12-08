@@ -97,7 +97,9 @@ impl ActiveDramaDemoSession {
 pub(crate) fn open_drama_demo_session(
     render_ctx: &RenderContext,
     catalog_index: usize,
-    reduce_widescreen_fov: bool,
+    viewport_aspect: f32,
+    widescreen_mode: sh2_assets::formats::demo::CutsceneWidescreenMode,
+    border_mode: sh2_assets::formats::demo::CutsceneBorderMode,
     quality: WorldTextureQuality,
     enable_sh2ee_world_fixes: bool,
     audio_pack: sh2_core::AudioPackSource,
@@ -138,7 +140,13 @@ pub(crate) fn open_drama_demo_session(
         quality != WorldTextureQuality::OriginalPs2,
     );
 
-    let player = sh2_core::DramaDemoPlayer::new(info, script, reduce_widescreen_fov);
+    let player = sh2_core::DramaDemoPlayer::new_with_framing(
+        info,
+        script,
+        viewport_aspect,
+        widescreen_mode,
+        border_mode,
+    );
     let mut actor_assets = Vec::with_capacity(player.actors.len());
     let mut actor_mirror_skin_scratch = Vec::with_capacity(player.actors.len());
 

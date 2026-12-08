@@ -59,6 +59,9 @@ pub struct EnemyActor {
     pub maria_attack_work: EnemyAttackWork,
     /// Lying orientation when knocked down (`0` = face-down, `1` = face-up; `enGetLieDirection` `0x00146160`).
     pub lie_dir: u8,
+    /// Post-death camera timer in seconds (`SubCharacter+0x134`, `0.0..=10.0` s; updated by
+    /// `vcSetAllNpcDeadTimer` `SLUS_202.28` `0x001962a0` `view/vc_main.c:447-474`).
+    pub camera_dead_timer_secs: f32,
     /// Animation controller for species that do not store one directly on their inner controller.
     fallback_anim: CreatureAnimationController,
 }
@@ -94,6 +97,7 @@ impl EnemyActor {
             attack_work: EnemyAttackWork::default(),
             maria_attack_work: EnemyAttackWork::default(),
             lie_dir: 0,
+            camera_dead_timer_secs: 0.0,
             fallback_anim,
         }
     }

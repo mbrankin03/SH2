@@ -95,6 +95,26 @@ impl OptionsMenu {
             }
             33 => v.clustered_lighting = !v.clustered_lighting,
             34 => v.font_renderer = v.font_renderer.toggle(),
+            35 => {
+                let mut next = if forward {
+                    v.cutscene_widescreen_mode.next()
+                } else {
+                    v.cutscene_widescreen_mode.prev()
+                };
+                if !self.sh2ee_installed
+                    && next == sh2_assets::formats::demo::CutsceneWidescreenMode::Sh2eeZoom16x9
+                {
+                    next = if forward { next.next() } else { next.prev() };
+                }
+                v.cutscene_widescreen_mode = next;
+            }
+            36 => {
+                v.cutscene_border_mode = if forward {
+                    v.cutscene_border_mode.next()
+                } else {
+                    v.cutscene_border_mode.prev()
+                };
+            }
             _ => return Some(OptionsSoundCue::None),
         }
         None

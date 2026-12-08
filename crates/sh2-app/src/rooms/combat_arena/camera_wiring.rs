@@ -94,6 +94,35 @@ pub(crate) fn sync_host_input_and_handoffs(state: &mut AppState) {
     }
 }
 
+/// Synchronizes live room enemies (`AiSubsystem`) into `SimulationCore::camera.nearest_enemy`
+/// (`vcSetNearestEnemyDataInVC_WORK` `SLUS_202.28` `0x00196f20`, `SH2-286`) before stepping the
+/// 60 Hz camera simulation.
+pub(crate) fn sync_camera_enemies_for_tick(state: &mut AppState) {
+    let combat_active = state.active_test_room == TestRoomKind::CombatArena
+        || state.campaign_orchestrator.is_some();
+    if !combat_active {
+        state.sim_core.camera.nearest_enemy = None;
+        return;
+    }
+    let suppressed = state.sim_core.scenario.health <= 0.0
+        || state
+            .drama_demo_session
+            .as_ref()
+            .is_some_and(|s| s.player.locks_gameplay_input())
+        || state
+            .campaign_orchestrator
+            .as_ref()
+            .is_some_and(|o| o.event_camera.script_camera.is_overriding());
+    let suppression = if suppressed {
+        sh2_core::event_camera::PlayerCameraSuppression::SuppressedByDyingOrEvent
+    } else {
+        sh2_core::event_camera::PlayerCameraSuppression::Active
+    };
+    state
+        .sim_core
+        .sync_camera_enemies_from_ai(&state.combat_arena.ai, suppression);
+}
+
 /// Feeds evaluated model-space skeletal bone matrices (`James` / `Maria`) into `SimulationCore`
 /// for First-Person head-bone eye anchoring and updates foreground `PlayerMeshVisibility` (`SH2-93`).
 pub(crate) fn sync_player_pose_and_visibility(state: &mut AppState) {

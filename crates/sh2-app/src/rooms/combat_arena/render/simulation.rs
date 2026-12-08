@@ -19,6 +19,7 @@ pub(super) fn step_simulation_and_audio(
     dt: Duration,
     is_in_game: bool,
 ) -> u32 {
+    super::super::camera_wiring::sync_camera_enemies_for_tick(state);
     let ticks_processed = state.sim_core.update(dt);
     let combat_pad_edges = if ticks_processed > 0 {
         state.sim_core.input.take_combat_edge_triggers()

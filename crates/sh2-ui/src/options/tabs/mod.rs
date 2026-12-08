@@ -13,7 +13,7 @@ impl OptionsMenu {
     pub fn item_count(&self) -> usize {
         match self.active_tab {
             OptionsTab::Root => 11,
-            OptionsTab::Video => 35,
+            OptionsTab::Video => 37,
             OptionsTab::Audio => {
                 if self.audio_pack_status.both_detected() {
                     13
@@ -321,6 +321,14 @@ impl OptionsMenu {
                 }),
             )),
             34 => Some(("Font Renderer", Cow::Borrowed(v.font_renderer.label()))),
+            35 => Some((
+                "Cutscene Framing",
+                Cow::Borrowed(v.cutscene_widescreen_mode.label()),
+            )),
+            36 => Some((
+                "Cutscene Letterbox",
+                Cow::Borrowed(v.cutscene_border_mode.label()),
+            )),
             _ => None,
         }
     }

@@ -142,7 +142,9 @@ pub(crate) fn find_resident_cutscene_stage_map(
 pub(crate) fn spawn_drama_demo_load(
     generation: u64,
     catalog_index: usize,
-    reduce_widescreen_fov: bool,
+    viewport_aspect: f32,
+    widescreen_mode: sh2_assets::formats::demo::CutsceneWidescreenMode,
+    border_mode: sh2_assets::formats::demo::CutsceneBorderMode,
     quality: WorldTextureQuality,
     enable_sh2ee_world_fixes: bool,
     audio_pack: sh2_core::AudioPackSource,
@@ -157,7 +159,9 @@ pub(crate) fn spawn_drama_demo_load(
         .spawn(move || {
             let prepared = prepare_drama_demo_cpu(
                 catalog_index,
-                reduce_widescreen_fov,
+                viewport_aspect,
+                widescreen_mode,
+                border_mode,
                 quality,
                 enable_sh2ee_world_fixes,
                 audio_pack,
@@ -178,7 +182,9 @@ pub(crate) fn spawn_drama_demo_load(
 #[allow(clippy::too_many_arguments)]
 fn prepare_drama_demo_cpu(
     catalog_index: usize,
-    reduce_widescreen_fov: bool,
+    viewport_aspect: f32,
+    widescreen_mode: sh2_assets::formats::demo::CutsceneWidescreenMode,
+    border_mode: sh2_assets::formats::demo::CutsceneBorderMode,
     quality: WorldTextureQuality,
     enable_sh2ee_world_fixes: bool,
     audio_pack: sh2_core::AudioPackSource,
@@ -220,7 +226,13 @@ fn prepare_drama_demo_cpu(
         quality != WorldTextureQuality::OriginalPs2,
     );
 
-    let player = sh2_core::DramaDemoPlayer::new(info, script, reduce_widescreen_fov);
+    let player = sh2_core::DramaDemoPlayer::new_with_framing(
+        info,
+        script,
+        viewport_aspect,
+        widescreen_mode,
+        border_mode,
+    );
     let is_born_from_a_wish = info.dds_path.starts_with("data/demo2/");
 
     // Prepare actors in parallel alongside voice.afs and optional stage .map prep (`SH2-219`).

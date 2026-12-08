@@ -3,7 +3,7 @@
 use glam::Vec3;
 use sh2_assets::formats::demo::{
     CutsceneBorderMode, CutsceneWidescreenMode, DemoDdsEvaluator, DemoDdsFile, DemoLightKind,
-    DemoLightState, DEMO_MAX_LIGHTS, STANDARD_16X9_ASPECT,
+    DemoLightState, AUTHORED_4X3_ASPECT, DEMO_MAX_LIGHTS, STANDARD_16X9_ASPECT,
 };
 
 use super::super::atmosphere::AtmosphereGradingEvaluation;
@@ -20,21 +20,57 @@ use super::{
 
 impl DramaDemoPlayer {
     /// Initializes a new real-time 3D cutscene session at Frame 0 (`DramaDemoInit` at `0x1b2080`).
+    ///
+    /// When `reduce_widescreen_fov` is `false` (Vanilla PS2 default), defaults strictly to
+    /// authentic 4:3 framing (`AUTHORED_4X3_ASPECT`, [`CutsceneWidescreenMode::Pillarbox4x3`],
+    /// and [`CutsceneBorderMode::Enabled`]) (`SH2-286`). When `true`, enables SH2:EE 16:9 zoom
+    /// (`STANDARD_16X9_ASPECT`, [`CutsceneWidescreenMode::Sh2eeZoom16x9`], [`CutsceneBorderMode::Auto`]).
     pub fn new(info: DramaDemoPlayInfo, script: DemoDdsFile, reduce_widescreen_fov: bool) -> Self {
-        let mode = if reduce_widescreen_fov {
-            CutsceneWidescreenMode::Sh2eeZoom16x9
+        if reduce_widescreen_fov {
+            Self::new_with_framing(
+                info,
+                script,
+                STANDARD_16X9_ASPECT,
+                CutsceneWidescreenMode::Sh2eeZoom16x9,
+                CutsceneBorderMode::Auto,
+            )
         } else {
-            CutsceneWidescreenMode::UltrawideHorPlusSmartCull
-        };
-        Self::new_with_widescreen(info, script, STANDARD_16X9_ASPECT, mode)
+            Self::new_with_framing(
+                info,
+                script,
+                AUTHORED_4X3_ASPECT,
+                CutsceneWidescreenMode::Pillarbox4x3,
+                CutsceneBorderMode::Enabled,
+            )
+        }
     }
 
     /// Initializes a new real-time 3D cutscene session with explicit `viewport_aspect` and [`CutsceneWidescreenMode`] (`SH2-77`).
+    ///
+    /// Uses [`CutsceneBorderMode::Enabled`] for [`CutsceneWidescreenMode::Pillarbox4x3`] and
+    /// [`CutsceneBorderMode::Auto`] for widescreen modes.
     pub fn new_with_widescreen(
         info: DramaDemoPlayInfo,
         script: DemoDdsFile,
         viewport_aspect: f32,
         widescreen_mode: CutsceneWidescreenMode,
+    ) -> Self {
+        let border_mode = if widescreen_mode == CutsceneWidescreenMode::Pillarbox4x3 {
+            CutsceneBorderMode::Enabled
+        } else {
+            CutsceneBorderMode::Auto
+        };
+        Self::new_with_framing(info, script, viewport_aspect, widescreen_mode, border_mode)
+    }
+
+    /// Initializes a new real-time 3D cutscene session with explicit `viewport_aspect`,
+    /// [`CutsceneWidescreenMode`], and [`CutsceneBorderMode`] (`SH2-77`, `SH2-286`).
+    pub fn new_with_framing(
+        info: DramaDemoPlayInfo,
+        script: DemoDdsFile,
+        viewport_aspect: f32,
+        widescreen_mode: CutsceneWidescreenMode,
+        border_mode: CutsceneBorderMode,
     ) -> Self {
         let reduce_widescreen_fov = widescreen_mode == CutsceneWidescreenMode::Sh2eeZoom16x9;
         let actors = build_cutscene_actors(&info, &script.header.character_names);
@@ -70,7 +106,7 @@ impl DramaDemoPlayer {
             viewport_aspect,
             viewport_height: SPECIAL_FX_REFERENCE_HEIGHT,
             widescreen_mode,
-            border_mode: CutsceneBorderMode::Auto,
+            border_mode,
             closet_fix: ClosetCutsceneFixState::default(),
             piston_fix: PistonRoomFixState::default(),
             maria_fog_counters: (false, false),

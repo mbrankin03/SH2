@@ -1,3 +1,8 @@
+# Local Linux developer acceleration (mold + shared sccache across /swarm worktrees)
+# is intentionally configured in ~/.cargo/config.toml via scripts/setup_dev_toolchain.sh
+# rather than here so Windows, Android NDK, and Linux runners without mold/sccache
+# continue to build cleanly. GitHub Actions Linux CI enables mold via env vars in ci.yml.
+
 [target.aarch64-linux-android]
 rustflags = ["-C", "link-arg=-landroid", "-C", "link-arg=-llog"]
 

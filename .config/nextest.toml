@@ -1,0 +1,97 @@
+# cargo-nextest configuration for Silent Hill 2 Open Port (SH2-289).
+#
+# Profiles:
+#   - default: Fast local developer / /swarm runs (fail-fast, 60s hang kill on unit tests,
+#              throttled headless wgpu concurrency to avoid Vulkan/VRAM contention).
+#   - fast:    Pure unit/logic inner-loop (skips heavy headless wgpu visual suites; 30s hang kill).
+#   - ci:      GitHub Actions (fail-fast = false, Lavapipe-safe GPU concurrency).
+#   - retail:  Full retail-asset parity runs (nightly-retail-parity.yml & local SH2_DATA sweeps).
+#
+# Remember: cargo-nextest does not run doctests; run `cargo test --workspace --doc` alongside it.
+
+[store]
+dir = "target/nextest"
+
+[test-groups]
+# Headless wgpu / Vulkan visual tests spin up a GPU device per test process.
+# Cap concurrency so 32-thread hosts (and Mesa Lavapipe in CI) don't thrash VRAM or adapters.
+gpu-headless = { max-threads = 4 }
+gpu-headless-ci = { max-threads = 2 }
+# Hardware audio tests open live PipeWire/ALSA streams and check real-time clock freeze/sync.
+audio-hardware = { max-threads = 1 }
+
+[profile.default]
+fail-fast = true
+status-level = "fail"
+final-status-level = "slow"
+# Detect infinite hangs in golden-path, cutscene, or camera FSM tests immediately (60s hard kill).
+slow-timeout = { period = "30s", terminate-after = 2 }
+
+[[profile.default.overrides]]
+filter = """
+  (package(sh2-renderer) & kind(test))
+  | (package(sh2-app) & (test(visual) | test(cutaway) | test(e2e) | test(ob01_rail) | binary(sh2_201_playtest_overlay_visual_test)))
+  | (package(sh2-ui) & (kind(test) | test(render)))
+"""
+test-group = "gpu-headless"
+slow-timeout = { period = "60s", terminate-after = 3 }
+
+[[profile.default.overrides]]
+filter = "package(sh2-audio) & test(engine_hardware)"
+test-group = "audio-hardware"
+# Live PipeWire/ALSA audio threads can jitter under heavy 32-thread startup load.
+retries = { backoff = "fixed", count = 2, delay = "250ms" }
+
+[profile.fast]
+fail-fast = true
+status-level = "fail"
+final-status-level = "slow"
+slow-timeout = { period = "15s", terminate-after = 2 }
+default-filter = """
+  not (package(sh2-renderer) & kind(test))
+  & not (package(sh2-ui) & kind(test))
+  & not (package(sh2-app) & (test(visual) | test(cutaway) | test(e2e) | test(ob01_rail) | binary(sh2_201_playtest_overlay_visual_test)))
+  & not (package(sh2-audio) & test(engine_hardware))
+"""
+
+[profile.ci]
+fail-fast = false
+retries = 0
+status-level = "fail"
+final-status-level = "slow"
+slow-timeout = { period = "45s", terminate-after = 2 }
+
+[[profile.ci.overrides]]
+filter = """
+  (package(sh2-renderer) & kind(test))
+  | (package(sh2-app) & (test(visual) | test(cutaway) | test(e2e) | test(ob01_rail) | binary(sh2_201_playtest_overlay_visual_test)))
+  | (package(sh2-ui) & (kind(test) | test(render)))
+"""
+test-group = "gpu-headless-ci"
+slow-timeout = { period = "90s", terminate-after = 3 }
+
+[[profile.ci.overrides]]
+filter = "package(sh2-audio) & test(engine_hardware)"
+test-group = "audio-hardware"
+retries = { backoff = "fixed", count = 2, delay = "250ms" }
+
+[profile.retail]
+fail-fast = false
+retries = 0
+status-level = "fail"
+final-status-level = "slow"
+slow-timeout = { period = "90s", terminate-after = 3 }
+
+[[profile.retail.overrides]]
+filter = """
+  (package(sh2-renderer) & kind(test))
+  | (package(sh2-app) & (test(visual) | test(cutaway) | test(e2e) | test(ob01_rail) | binary(sh2_201_playtest_overlay_visual_test)))
+  | (package(sh2-ui) & (kind(test) | test(render)))
+"""
+test-group = "gpu-headless"
+slow-timeout = { period = "120s", terminate-after = 3 }
+
+[[profile.retail.overrides]]
+filter = "package(sh2-audio) & test(engine_hardware)"
+test-group = "audio-hardware"
+retries = { backoff = "fixed", count = 2, delay = "250ms" }

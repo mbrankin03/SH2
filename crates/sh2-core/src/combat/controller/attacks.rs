@@ -110,7 +110,9 @@ impl CombatController {
                 } else {
                     self.active_attack = Some(ATK_CHAINSAW_LIGHT);
                 }
-                self.pending_sfx = Some(SE_CHAINSAW_ATTACK);
+                // Attack rev `0x2B25` (`SE_CHAINSAW_ATTACK_REV`) is routed through
+                // `ChainsawSoundController` (`SH2-282`) and filtered by `is_continuous_weapon_sfx`.
+                self.pending_sfx = Some(SE_CHAINSAW_ATTACK_REV);
             }
             WeaponGrip::MariaChineseCleaver => {
                 // `sh2pc.exe` `sh2_attack_list[28..=30]` (`0x00629000`, multi-hit in `0x00543ec0`):

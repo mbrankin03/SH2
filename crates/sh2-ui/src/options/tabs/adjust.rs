@@ -157,7 +157,8 @@ impl OptionsMenu {
             8 => a.mute_in_background = !a.mute_in_background,
             9 => a.enable_restored_cut_audio = !a.enable_restored_cut_audio,
             10 => a.enable_dynamic_room_acoustics = !a.enable_dynamic_room_acoustics,
-            11 if self.audio_pack_status.both_detected() => self.cycle_audio_pack_gated(forward),
+            11 => a.enable_chainsaw_sound_fix = !a.enable_chainsaw_sound_fix,
+            12 if self.audio_pack_status.both_detected() => self.cycle_audio_pack_gated(forward),
             _ => return Some(OptionsSoundCue::None),
         }
         None

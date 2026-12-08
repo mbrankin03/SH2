@@ -36,7 +36,7 @@ pub(super) fn tick_and_render_combat_arena_3d(
         super::camera_wiring::sync_player_pose_and_visibility(state);
         simulation::step_simulation_and_audio(state, dt, is_in_game)
     } else {
-        simulation::sync_continuous_weapon_sfx(state, true);
+        simulation::sync_continuous_weapon_sfx(state, 0.0, false, false, true);
         if is_in_game {
             simulation::step_audio_managers(state, dt, true);
         }

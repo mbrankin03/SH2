@@ -108,9 +108,10 @@ impl AudioDebugRoomController {
                 let v = if i == solo_idx { 1.0 } else { 0.0 };
                 state.bgm_manager.tracks[i].volume = v;
                 if let Some(ref mut eng) = state.audio_engine {
-                    let gain = v
-                        * state.bgm_manager.file_master_volume
-                        * state.bgm_manager.global_bgm_fade;
+                    let gain = sh2_audio::bgm_level_to_amplitude(
+                        v * state.bgm_manager.file_master_volume
+                            * state.bgm_manager.global_bgm_fade,
+                    );
                     eng.set_bgm_layer_gain(i, gain, Duration::from_millis(15));
                 }
             }

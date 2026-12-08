@@ -32,7 +32,7 @@ use crate::rooms::surface_sfx_room::SurfaceSfxRoomState;
 use sh2_app::gamepad::GilrsGamepadPoller;
 use sh2_app::AppMenuController;
 use sh2_assets::formats::anm::AnimationFile;
-use sh2_audio::{AudioEngine, BgmManager, MenuAudioBank, SePoolManager};
+use sh2_audio::{AudioEngine, BgmManager, ChainsawSoundController, MenuAudioBank, SePoolManager};
 use sh2_core::campaign::{CampaignOrchestrator, CampaignTickInput};
 use sh2_core::{FramePacer, SimulationCore};
 #[cfg(feature = "dev-tools")]
@@ -90,6 +90,9 @@ pub(crate) struct AppState {
     pub audio_engine: Option<AudioEngine>,
     pub bgm_manager: BgmManager,
     pub se_pool: SePoolManager,
+    /// Live campaign & combat arena Chainsaw audio controller (`0x2B24` / `0x1642` / `0x2B25` /
+    /// `0x2B26`, `ChainsawSoundFix.cpp`, `SH2-282`).
+    pub chainsaw_sfx: ChainsawSoundController,
     /// Stage ambient/horror SFX coordinator for non-campaign direct stage / checkpoint rooms (`ca11`).
     pub standalone_stage_audio: sh2_core::campaign::StageAudioCoordinator,
     /// Environmental horror trigger state for non-campaign direct stage / checkpoint rooms.

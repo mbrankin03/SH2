@@ -10,6 +10,7 @@ use crate::engine::{AudioEngine, AudioError};
 use crate::streaming::StreamingBgmSource;
 
 use super::types::BGM_MAX_TRACKS;
+use super::volume_lut::bgm_level_to_amplitude;
 use super::BgmManager;
 
 impl BgmManager {
@@ -75,7 +76,8 @@ impl BgmManager {
                 } else {
                     self.tracks[i].volume
                 };
-                *gain = track_vol * self.file_master_volume * self.global_bgm_fade;
+                let linear_level = track_vol * self.file_master_volume * self.global_bgm_fade;
+                *gain = bgm_level_to_amplitude(linear_level);
             }
             let clamped_layers = layer_count.min(BGM_MAX_TRACKS);
             eng.play_bgm_stream(source, &initial_gains[..clamped_layers])?;

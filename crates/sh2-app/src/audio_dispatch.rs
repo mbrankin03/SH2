@@ -2,12 +2,11 @@
 //! `0x00291420`), and Chainsaw (`ChainsawSoundController`) backend audio dispatchers for `sh2-app`.
 
 use crate::state::AppState;
-#[cfg(feature = "dev-tools")]
 use sh2_audio::{
     se_call_pos_direction, se_call_pos_distance, slice_chainsaw_wav, ChainsawAudioOutput,
-    SE_CHAINSAW_ATTACK, SE_CHAINSAW_HIT, SE_CHAINSAW_IDLE_LOOP, SE_CHAINSAW_IDLE_START,
+    SeBackendAction, SE_CHAINSAW_ATTACK, SE_CHAINSAW_HIT, SE_CHAINSAW_IDLE_LOOP,
+    SE_CHAINSAW_IDLE_START, SE_DIR_PAN_SCALE_DEG,
 };
-use sh2_audio::{SeBackendAction, SE_DIR_PAN_SCALE_DEG};
 
 /// Synchronizes `state.se_pool.active_3d_bank` (`_se_3d_load_data` in `SeSoundEffect3dLoad`
 /// `SLUS_202.28` `0x00192fd0` / `sh2pc.exe` `0x008a4b90`) with the active `(stage_id, room_id, is_night)`.
@@ -131,8 +130,7 @@ pub(crate) fn dispatch_pocket_radio(state: &mut AppState) {
 
 /// Dispatches [`ChainsawAudioOutput`] (`0x2B24` / `0x1642` / `0x2B25` / `0x2B26`) to
 /// [`AppState::audio_engine`] using [`slice_chainsaw_wav`] and PS2 `SeCallPosDirection` /
-/// `SeCallPosDistance` spatialization (`SH2-167`).
-#[cfg(feature = "dev-tools")]
+/// `SeCallPosDistance` spatialization (`SH2-167`, `SH2-282`).
 pub(crate) fn dispatch_chainsaw_audio(
     state: &mut AppState,
     output: ChainsawAudioOutput,

@@ -16,9 +16,9 @@ impl OptionsMenu {
             OptionsTab::Video => 35,
             OptionsTab::Audio => {
                 if self.audio_pack_status.both_detected() {
-                    12
+                    13
                 } else {
-                    11
+                    12
                 }
             }
             OptionsTab::Controls => 16,
@@ -384,7 +384,15 @@ impl OptionsMenu {
                     "OFF (Original PS2)"
                 }),
             )),
-            11 if self.audio_pack_status.both_detected() => {
+            11 => Some((
+                "Chainsaw Sound Fix",
+                Cow::Borrowed(if a.enable_chainsaw_sound_fix {
+                    "ON (SH2:EE Loop)"
+                } else {
+                    "OFF (Vanilla)"
+                }),
+            )),
+            12 if self.audio_pack_status.both_detected() => {
                 Some(("Audio Pack", Cow::Borrowed(a.audio_pack_source.label())))
             }
             _ => None,

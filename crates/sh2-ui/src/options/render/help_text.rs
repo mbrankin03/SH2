@@ -112,6 +112,9 @@ pub(crate) fn option_help_text(tab: OptionsTab, name: &str) -> &'static str {
         (OptionsTab::Audio, "Dynamic Room Acoustics") => {
             "Dynamic .cam room-volume reverb presets (Native) vs dry Original PS2 mix"
         }
+        (OptionsTab::Audio, "Chainsaw Sound Fix") => {
+            "SH2:EE 0x1642 loop slice, 0x2B24 crossfade & hit debounce vs Vanilla PS2/PC"
+        }
         (OptionsTab::Audio, "Audio Pack") => {
             "Select BGM & SFX audio source (Auto, SH2:EE 48 kHz Lossless, or Original PS2/PC)"
         }

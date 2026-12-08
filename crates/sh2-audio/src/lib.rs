@@ -41,14 +41,15 @@ pub use bgm_data::{
     STAGE_GLB_CRD, STAGE_SOUND_DATA,
 };
 pub use bgm_manager::{
-    apply_music_box_volume_patch, bgm_ducking_mode_from_game_state, decode_bgm_layers_from_disk,
-    eval_stage_ev_bgm_control, evaluate_situation_page, evaluate_sound_areas,
-    evaluate_sound_areas_with_restoration, extract_record_track_fades, is_bgm_demo_duck_exempt,
-    pick_bgm_page, step_global_bgm_fade, BgmDuckingMode, BgmEventFlags, BgmManager, BgmTrackState,
-    BgmTrackStatus, SoundAreaEvaluation, BGM_DUCK_DEMO, BGM_DUCK_NORMAL, BGM_DUCK_PAUSED,
-    BGM_DUCK_RAMP_DIVISOR, BGM_MAX_TRACKS, ENEMY_NEAR_DIST_SQ, FADE_PRIO, FADE_TIME_SECS,
-    LOW_HEALTH_RATIO_THRESHOLD, MAX_MATCHED_SOUND_AREAS, SITUATION_PRESETS_6_TO_15,
-    SOUND_AREA_HALF_WIDTH,
+    apply_music_box_volume_patch, bgm_ducking_mode_from_game_state, bgm_level_to_amplitude,
+    bgm_linear_to_db_tenths, decode_bgm_layers_from_disk, eval_stage_ev_bgm_control,
+    evaluate_situation_page, evaluate_sound_areas, evaluate_sound_areas_with_restoration,
+    extract_record_track_fades, is_bgm_demo_duck_exempt, pick_bgm_page, step_global_bgm_fade,
+    BgmDuckingMode, BgmEventFlags, BgmManager, BgmTrackState, BgmTrackStatus, SoundAreaEvaluation,
+    BGM_DUCK_DEMO, BGM_DUCK_NORMAL, BGM_DUCK_PAUSED, BGM_DUCK_RAMP_DIVISOR, BGM_MAX_TRACKS,
+    BGM_SILENCE_DB_TENTHS, ENEMY_NEAR_DIST_SQ, FADE_PRIO, FADE_TIME_SECS,
+    LOW_HEALTH_RATIO_THRESHOLD, MAX_MATCHED_SOUND_AREAS, SH2PC_BGM_VOL_DB_TENTHS_LUT,
+    SITUATION_PRESETS_6_TO_15, SOUND_AREA_HALF_WIDTH,
 };
 pub use chainsaw_sfx::{
     compute_chainsaw_wav_slice, slice_chainsaw_wav, ChainsawAudioOutput, ChainsawIdleState,

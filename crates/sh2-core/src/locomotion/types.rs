@@ -34,6 +34,12 @@ pub struct LocomotionInput {
     pub is_maria_follower: bool,
     /// Camera yaw in world space (used for Directional / 2D movement mode).
     pub camera_yaw: f32,
+    /// Whether the active camera moved smoothly this tick (`vcRetCamMvSmoothF` `SLUS_202.28` `0x00196360` /
+    /// `sh2pc.exe` `0x005190d0`). `false` on hard camera cuts, triggering the 2D double-buffered yaw latch.
+    pub camera_move_smooth: bool,
+    /// Whether Search View (`L2`) is currently active (`PlayerSearchVIewButtonCheck` `SLUS_202.28` `0x00110e10` /
+    /// `sh2pc.exe` `0x00534660`), which latches the 2D camera yaw slot on retail PC (`0x00547fa0`).
+    pub search_view_active: bool,
     /// Digital D-pad/keyboard input mode (`DAT_003c836a == 0`) vs analog stick (`1`, default `false`).
     pub is_digital_input: bool,
     /// Weapon readied / aiming flag (`DAT_003c8403`: enables Aim+Run 2.25/1.8 m/s & suppresses tank turn).
@@ -78,6 +84,8 @@ impl Default for LocomotionInput {
             health_fraction: 1.0,
             is_maria_follower: false,
             camera_yaw: 0.0,
+            camera_move_smooth: true,
+            search_view_active: false,
             is_digital_input: false,
             is_aiming: false,
             ampoule_active: false,

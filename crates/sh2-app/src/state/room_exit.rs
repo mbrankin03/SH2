@@ -25,10 +25,13 @@ impl AppState {
     fn exit_room_to_menu_with_sfx(&mut self, target_phase: TitlePhase, play_cancel_sfx: bool) {
         self.async_loader.cancel_all();
         self.clear_held_gameplay_keys();
+        self.mouse_left_pressed = false;
+        self.mouse_right_pressed = false;
         self.gamepad.clear_held_state();
         self.frame_gamepad_snapshot = None;
         self.ingame_menus.close_all();
         self.ingame_menus.gameover = sh2_ui::GameOverScreen::default();
+        self.ingame_menus.red_cross = sh2_ui::RedCrossIconState::default();
         self.drama_demo_session = None;
         crate::rooms::fmv_player::stop_active_fmv_session(self);
         self.loading_screen = None;
@@ -57,9 +60,14 @@ impl AppState {
         self.enemy_assets.evict_all();
 
         // Reset combat & 60 Hz simulation state so dead player HP/mode, active enemies,
-        // spray particles, pending footsteps, and stale inputs never leak onto the Title Screen.
+        // spray particles, pending footsteps, and stale inputs never leak onto the Title Screen
+        // (`shCharacterPlayerWorkInitAtGameStart` `0x0010fcf0` base HP = `100.0`).
+        let base_hp = sh2_core::scenario::player_base_max_hp(
+            sh2_core::scenario::ScenarioKind::LetterFromSilentHeaven,
+            sh2_core::config::ActionDifficulty::Normal,
+        );
         self.combat_arena
-            .reset_for_session(100.0, 100.0, sh2_core::combat::WeaponGrip::None);
+            .reset_for_session(base_hp, base_hp, sh2_core::combat::WeaponGrip::None);
         self.combat_arena.ai.maria.reset();
         self.combat_arena.ai.spray_emitter.clear();
         self.upper_body_split_active = false;

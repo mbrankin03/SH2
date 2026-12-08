@@ -1,4 +1,5 @@
-use super::compute_hard_audio_pause;
+use super::{compute_hard_audio_pause, should_tick_3d_room};
+use crate::rooms::combat_arena::render::should_step_combat_arena_simulation;
 
 #[test]
 fn hard_audio_pause_truth_table_matches_retail_subscreen_and_modal_rules() {
@@ -39,4 +40,18 @@ fn hard_audio_pause_truth_table_matches_retail_subscreen_and_modal_rules() {
     assert!(!compute_hard_audio_pause(false, false, true, true, true));
     assert!(compute_hard_audio_pause(true, false, true, false, true));
     assert!(compute_hard_audio_pause(false, true, true, false, true));
+}
+
+#[test]
+fn sh2_277_title_menu_never_ticks_3d_room_or_combat_simulation() {
+    // On Title Screen / Main Menu (`is_in_game == false`), 3D room dispatch and combat/footstep
+    // simulation must stay disabled even when `!is_paused` so controller/stick movement on the
+    // title menu never walks James around or triggers footsteps in the background.
+    assert!(!should_tick_3d_room(false));
+    assert!(should_tick_3d_room(true));
+
+    assert!(!should_step_combat_arena_simulation(false, false));
+    assert!(!should_step_combat_arena_simulation(true, false));
+    assert!(!should_step_combat_arena_simulation(true, true));
+    assert!(should_step_combat_arena_simulation(false, true));
 }

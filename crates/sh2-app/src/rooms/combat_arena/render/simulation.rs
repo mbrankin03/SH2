@@ -26,7 +26,7 @@ pub(super) fn step_simulation_and_audio(
         sh2_core::input::CombatEdgeTriggers::default()
     };
 
-    if ticks_processed > 0 {
+    if ticks_processed > 0 && is_in_game {
         update_listener_acoustics_and_footsteps(state);
     }
 

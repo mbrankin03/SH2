@@ -296,6 +296,11 @@ impl GilrsGamepadPoller {
         &self.bindings
     }
 
+    /// Clears all tracked held-button flags (e.g. on room exit or phase transition, `SH2-277`).
+    pub fn clear_held_state(&mut self) {
+        self.held = HeldGamepadButtons::default();
+    }
+
     /// Drains pending `gilrs` events and samples the active gamepad's raw analog axes.
     pub fn poll(&mut self) -> GamepadSnapshot {
         let mut snapshot = GamepadSnapshot {
@@ -428,5 +433,22 @@ mod tests {
         assert!(!snap.ready_weapon_pressed);
         assert!(!snap.strafe_left);
         assert!(!snap.strafe_right);
+    }
+
+    #[test]
+    fn test_sh2_277_clear_held_state_resets_all_buttons() {
+        let mut poller = GilrsGamepadPoller::new();
+        poller.held = HeldGamepadButtons {
+            action_pressed: true,
+            cancel_pressed: true,
+            ready_weapon_pressed: true,
+            strafe_left: true,
+            strafe_right: true,
+            guard_held: true,
+            search_view_pressed: true,
+            dpad_held_mask: sh2_core::events::PROG_KEY_UP,
+        };
+        poller.clear_held_state();
+        assert_eq!(poller.held, HeldGamepadButtons::default());
     }
 }

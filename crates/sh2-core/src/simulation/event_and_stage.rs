@@ -188,6 +188,35 @@ impl SimulationCore {
         }
     }
 
+    /// Resets transient gameplay locomotion, audio-trigger latches, input state, and dead-player
+    /// telemetry when returning to the Title / Main Menu (`SLUS_202.28` `GameMain` `case 0xc`
+    /// `GameoverMain` -> `_Sh2sys = 2` in `gamemain.c:559-573`, `SH2-277`).
+    pub fn reset_for_title_menu(&mut self) {
+        self.footstep_triggered_since_last_poll = false;
+        self.blood_footstep_triggered = false;
+        self.tired_breath_triggered_since_last_poll = false;
+        self.tired_breath_latch = false;
+        self.flashlight_toggled_since_last_poll = None;
+        self.animation_locked = false;
+        self.cam_event_road_locked = false;
+        self.event_move = crate::locomotion::PlayerEventMoveController::default();
+        self.clear_event_anim();
+        self.reset_locomotion_to_idle();
+        self.input.clear_host_keyboard_state();
+        self.input
+            .set_host_gamepad_state(crate::input::GamepadSnapshot::default());
+        self.input.update();
+        let _ = self.input.take_combat_edge_triggers();
+        self.input.state = crate::input::GamepadInputState::default();
+        self.scenario.health =
+            if self.scenario.max_health.is_finite() && self.scenario.max_health > 0.0 {
+                self.scenario.max_health
+            } else {
+                100.0
+            };
+        self.clock = crate::clock::EngineClock::new(60);
+    }
+
     /// Starts a 1:1 PS2/PC `PlayerEventMove` (`0x00283d10` / `0x0053b3c0`) auto-turn and walk-back
     /// sequence toward `target_pos` (in PS2 mm), zeroing normal locomotion velocity so James pivots
     /// cleanly from rest (`PlayerEventAnimeSet(0x65)`) instead of carrying prior sprint momentum.

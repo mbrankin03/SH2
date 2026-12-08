@@ -1,6 +1,5 @@
 //! HUD overlay blitting, cursor grab synchronization, and room exit helpers on [`AppState`].
 
-use sh2_core::campaign::CampaignTickInput;
 use sh2_ui::menu::{LaunchTarget, TestRoomKind};
 
 use super::AppState;
@@ -134,52 +133,6 @@ impl AppState {
                 .set_cursor_grab(winit::window::CursorGrabMode::None);
             self.cursor_grabbed_for_camera = false;
         }
-    }
-
-    /// Exits the current in-game test room and returns to `target_phase` (e.g. `TitlePhase::TestRoomsSelect`)
-    /// with full menu opacity, resetting held input keys and stopping room-specific audio streams.
-    pub fn exit_room_to_menu(&mut self, target_phase: sh2_ui::menu::TitlePhase) {
-        self.async_loader.cancel_all();
-        self.clear_held_gameplay_keys();
-        self.ingame_menus.close_all();
-        #[cfg(feature = "dev-tools")]
-        self.story_progression_room.cutaway_cache.clear();
-        self.cutaway_cache.clear();
-        self.native_cutaway_surface = None;
-        self.sh2ee_ty3_glb = None;
-        self.sh2ee_mon_glb = None;
-        self.campaign_orchestrator = None;
-        self.campaign_loaded_room = None;
-        self.campaign_pending_input = CampaignTickInput::default();
-        self.campaign_gamepad_stick_mask = 0;
-        self.campaign_messages.reset();
-        self.campaign_npcs.clear();
-        self.campaign_stage_props.clear();
-        self.campaign_stage_models.clear();
-        self.campaign_room_fake_spot = None;
-        self.campaign_pickups.clear();
-        self.enemy_assets.evict_all();
-        self.bgm_manager.stop_all(self.audio_engine.as_mut());
-        self.se_pool.reset();
-        self.standalone_stage_audio.reset();
-        if let Some(ref mut bank) = self.audio_bank {
-            bank.stop_all_looping_se();
-            bank.stop_all_spatial_handles();
-            bank.stop_active_cut_audio();
-            bank.clear_non_core_voice_afs_cache();
-        }
-        if let Some(ref mut engine) = self.audio_engine {
-            engine.stop_bgm(std::time::Duration::from_millis(120));
-            engine.stop_fmv_audio(std::time::Duration::from_millis(120));
-            engine.stop_voice(std::time::Duration::from_millis(50));
-            let _ = sh2_audio::play_menu_sound(
-                engine,
-                self.audio_bank.as_ref(),
-                sh2_audio::SoundCueKind::Cancel,
-            );
-        }
-        self.menu_ctrl.return_to_menu(target_phase);
-        self.sync_cursor_grab_for_camera();
     }
 
     fn upload_hud_overlay_texture(&self) {

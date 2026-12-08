@@ -163,3 +163,44 @@ fn test_sh2_222_james_tired_breath_triggers_once_per_loop_wrap() {
         "SE 0x2B09 must fire exactly once per TIRED_1 loop wrap (at rel_frame >= 1)"
     );
 }
+
+#[test]
+fn test_sh2_277_reset_for_title_menu_clears_dead_state_footsteps_and_inputs() {
+    let mut sim = SimulationCore::new(ScenarioKind::LetterFromSilentHeaven);
+    sim.scenario.health = 0.0;
+    sim.footstep_triggered_since_last_poll = true;
+    sim.blood_footstep_triggered = true;
+    sim.tired_breath_triggered_since_last_poll = true;
+    sim.flashlight_toggled_since_last_poll = Some(true);
+    sim.animation_locked = true;
+    sim.cam_event_road_locked = true;
+    sim.input
+        .set_host_gamepad_state(crate::input::GamepadSnapshot {
+            connected: true,
+            raw_left_stick_y: 1.0,
+            action_triggered: true,
+            action_pressed: true,
+            ..Default::default()
+        });
+    sim.update(Duration::from_millis(500));
+
+    sim.reset_for_title_menu();
+
+    assert_eq!(sim.scenario.health, sim.scenario.max_health);
+    assert!(!sim.footstep_triggered_since_last_poll);
+    assert!(!sim.blood_footstep_triggered);
+    assert!(!sim.tired_breath_triggered_since_last_poll);
+    assert!(sim.flashlight_toggled_since_last_poll.is_none());
+    assert!(!sim.animation_locked);
+    assert!(!sim.cam_event_road_locked);
+    assert_eq!(sim.locomotion.speed_mps, 0.0);
+    assert_eq!(sim.input.state.left_stick_x, 0.0);
+    assert_eq!(sim.input.state.left_stick_y, 0.0);
+    assert!(!sim.input.state.action_triggered);
+    assert!(!sim.input.state.action_pressed);
+
+    // Subsequent ticks without new input must remain completely idle with zero footsteps.
+    sim.update(Duration::from_millis(500));
+    assert!(!sim.footstep_triggered_since_last_poll);
+    assert!(!sim.blood_footstep_triggered);
+}

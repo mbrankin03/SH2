@@ -2,6 +2,7 @@
 //! footsteps, and dynamic BGM manager stepping.
 
 mod audio;
+mod gun_fx;
 
 pub(crate) use audio::step_audio_managers;
 pub(super) use audio::sync_continuous_weapon_sfx;
@@ -167,6 +168,8 @@ fn step_combat_arena_ticks(
             difficulty: state.combat_arena.ai.difficulty.as_index() as u8,
         };
 
+        let prev_shot_discharged = state.combat_arena.player.shot_discharged;
+        let prev_attack_sequence = state.combat_arena.player.attack_sequence;
         let prev_enemy_states: Vec<(f32, bool)> = state
             .combat_arena
             .ai
@@ -212,6 +215,16 @@ fn step_combat_arena_ticks(
                 .tick_isolated_input(combat_input, tick_dt, state.combat_enemy_idx);
         }
         drain_tick_combat_sfx(&mut state.combat_arena, &mut triggered_sfx);
+        gun_fx::step_and_emit_gun_fx(
+            &mut state.gun_fx_system,
+            &mut state.fx_rng,
+            &state.combat_arena,
+            state.sim_core.scenario.current_room.as_str(),
+            state.sim_core.scenario.is_flashlight_active(),
+            prev_shot_discharged,
+            prev_attack_sequence,
+            tick_dt,
+        );
 
         // Dispatch `Effect2` hit splashes, `shBattleSetSoundDamage` (`0x001207c0`) impact SFX,
         // and dying blood pools (`enDyingExec` -> `enEfctBloodPool`).

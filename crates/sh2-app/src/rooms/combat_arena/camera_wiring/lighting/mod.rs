@@ -3,6 +3,9 @@
 
 mod character_pool;
 mod gameplay_uniforms;
+mod shadow_volumes;
+
+pub(crate) use shadow_volumes::RuntimeShadowPassState;
 
 use crate::state::AppState;
 
@@ -28,6 +31,12 @@ pub(crate) fn update_spotlight_uniforms(state: &mut AppState, alpha: f32) {
         .map(|s| {
             let demo_lights: Vec<sh2_assets::formats::demo::DemoLightState> =
                 s.player.dds_lights().to_vec();
+            let angela_z_mm = s
+                .player
+                .actors
+                .iter()
+                .find(|a| a.actor_name.contains("agl"))
+                .map_or(0.0, |a| a.position.z);
             (
                 s.player.info.stage_name,
                 s.player.atmosphere.ambient_tint_rgba,
@@ -42,18 +51,22 @@ pub(crate) fn update_spotlight_uniforms(state: &mut AppState, alpha: f32) {
                         lighting_profile,
                     ),
                 demo_lights,
+                u32::from(s.player.info.demo_no),
+                s.player.scene_frame,
+                angela_z_mm,
             )
         });
     let ambient_tint = active_demo_snapshot
         .as_ref()
-        .map(|(_, tint, _, _, _, _)| *tint)
+        .map(|(_, tint, _, _, _, _, _, _, _)| *tint)
         .unwrap_or([1.0, 1.0, 1.0, 1.0]);
 
     let video = &state.menu_ctrl.options_menu.original_config.video;
     let effective_room_code = active_demo_snapshot
         .as_ref()
-        .map(|(stage, _, _, _, _, _)| *stage)
+        .map(|(stage, _, _, _, _, _, _, _, _)| *stage)
         .unwrap_or(state.sim_core.scenario.current_room.as_str());
+    let effective_room_owned = effective_room_code.to_string();
     let (stage_code, room_num) = parse_ps2_stage_and_room(effective_room_code);
     let draw_env = sh2_core::lighting::lookup_draw_env(stage_code, room_num).map(|raw| {
         sh2_core::lighting::apply_draw_env_fixes(raw, effective_room_code, video.lighting_profile)
@@ -78,12 +91,17 @@ pub(crate) fn update_spotlight_uniforms(state: &mut AppState, alpha: f32) {
     let base_amb_scale = (env_lum * 2.2).clamp(0.25, 2.2);
 
     let is_demo_active = active_demo_snapshot.is_some();
+    let demo_meta = active_demo_snapshot.as_ref().map(
+        |(_, _, cam_eye, _, _, _, demo_id, demo_frame, angela_z)| {
+            (*demo_id, *demo_frame, *angela_z, *cam_eye)
+        },
+    );
     let demo_lights_for_clustered: Option<Vec<sh2_assets::formats::demo::DemoLightState>> =
         active_demo_snapshot
             .as_ref()
-            .map(|(_, _, _, _, _, lights)| lights.clone());
+            .map(|(_, _, _, _, _, lights, _, _, _)| lights.clone());
     let spot_uniforms =
-        if let Some((_, _, cam_eye, actor_pos, flashlight_suppressed, demo_lights)) =
+        if let Some((_, _, cam_eye, actor_pos, flashlight_suppressed, demo_lights, _, _, _)) =
             active_demo_snapshot
         {
             sh2_renderer::light::build_cutscene_light_uniforms(
@@ -118,13 +136,20 @@ pub(crate) fn update_spotlight_uniforms(state: &mut AppState, alpha: f32) {
             )
         };
 
+    let (demo_id, demo_frame, angela_z_mm, cam_eye) =
+        demo_meta.unwrap_or_else(|| (0, 0.0, 0.0, state.sim_core.active_camera_eye(alpha)));
     state.render_ctx.update_spotlight(&spot_uniforms);
     sync_shadows_dust_and_clustered(
         state,
         &spot_uniforms,
         draw_env.as_ref(),
         demo_lights_for_clustered.as_deref(),
+        &effective_room_owned,
         is_demo_active,
+        demo_id,
+        demo_frame,
+        angela_z_mm,
+        cam_eye,
         is_dark_room,
         packed_map_id,
         world_color_rgb,
@@ -137,7 +162,12 @@ fn sync_shadows_dust_and_clustered(
     spot_uniforms: &sh2_renderer::light::SpotlightUniforms,
     draw_env: Option<&sh2_core::lighting::DrawEnvData>,
     demo_lights_for_clustered: Option<&[sh2_assets::formats::demo::DemoLightState]>,
+    effective_room_code: &str,
     is_demo_active: bool,
+    demo_id: u32,
+    demo_frame: f32,
+    angela_z_mm: f32,
+    cam_eye: glam::Vec3,
     is_dark_room: bool,
     packed_map_id: Option<u32>,
     world_color_rgb: Option<[u8; 3]>,
@@ -208,11 +238,26 @@ fn sync_shadows_dust_and_clustered(
         sh2_renderer::shadow::ShadowCompositeMode::Subtractive
     });
     state.render_ctx.set_shadow_blur_opacity(opacity);
-    let demo_num = if is_demo_active { 1 } else { 0 };
     state
         .render_ctx
         .set_shadow_draw_order(sh2_renderer::shadow::check_draw_order(
             packed_map_id.unwrap_or(0),
-            demo_num,
+            demo_id,
         ));
+    shadow_volumes::sync_runtime_shadow_volumes(
+        state,
+        shadow_volumes::ShadowPassContext {
+            effective_room_code,
+            packed_map_id,
+            effective_shadow_mode,
+            opacity,
+            has_active_spotlight_cone,
+            jms_spot_on: is_james_chest_flashlight,
+            demo_id,
+            demo_frame,
+            angela_z_mm,
+            cam_eye,
+            spot_uniforms,
+        },
+    );
 }

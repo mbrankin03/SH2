@@ -10,7 +10,10 @@ use sh2_core::lighting::{
     sh_lens_flare_make_effect_target_rate, sh_lens_flare_make_screen_angle, spotlight_color_ratio,
     Ps2DirectionalLensFlareInput, LENS_FLARE_ANGLE_MIN_RAD,
 };
-use sh2_renderer::effects::{FxTextureSlot, GpuFxQuad, GpuRainSegment, RainUniforms};
+use sh2_renderer::effects::{
+    append_gun_fx_quads, FxTextureSlot, GpuFxQuad, GpuRainSegment, RainUniforms,
+    GUN_FX_TEXTURE_SLOT,
+};
 
 /// Steps and uploads rain particles, shattering glass shards, and the 4-layer flashlight lens
 /// flare for the current frame (`SH2-119`).
@@ -45,7 +48,7 @@ pub(crate) fn update_weather_and_lens_flare(
         vw,
         vh,
     );
-    update_broken_glass(state, dt_secs, cam_eye, player_pos);
+    update_broken_glass(state, dt_secs, cam_eye, view_mat, player_pos);
     update_flashlight_lens_flare(
         state,
         alpha,
@@ -145,7 +148,13 @@ fn update_rain(
         .update_rain_particles(&rain_uniforms, &state.gpu_rain_scratch);
 }
 
-fn update_broken_glass(state: &mut AppState, dt_secs: f32, cam_eye: Vec3, player_pos: Vec3) {
+fn update_broken_glass(
+    state: &mut AppState,
+    dt_secs: f32,
+    cam_eye: Vec3,
+    view_mat: Mat4,
+    player_pos: Vec3,
+) {
     state.glass_quad_scratch.clear();
     if !state.glass_system.is_empty() {
         let floor_y = state
@@ -198,6 +207,26 @@ fn update_broken_glass(state: &mut AppState, dt_secs: f32, cam_eye: Vec3, player
         }
     }
 
+    // Collect active `Effect/ef_stage.c` GunFire (12-vane) & GunSmoke (3-layer) additive quads
+    // into `GUN_FX_TEXTURE_SLOT` (`FxTextureSlot::Smoke`, `playable0.tbn2`, `SH2-268`).
+    state.gun_fx_quad_scratch.clear();
+    if !state.gun_fx_system.flashes.is_empty() || !state.gun_fx_system.smokes.is_empty() {
+        let cam_right = Vec3::new(view_mat.x_axis.x, view_mat.y_axis.x, view_mat.z_axis.x)
+            .normalize_or(Vec3::X);
+        let cam_up = Vec3::new(view_mat.x_axis.y, view_mat.y_axis.y, view_mat.z_axis.y)
+            .normalize_or(Vec3::NEG_Y);
+        append_gun_fx_quads(
+            &state.gun_fx_system,
+            cam_right,
+            cam_up,
+            &mut state.gun_fx_quad_scratch,
+        );
+    }
+
+    let mut additive_batches: Vec<(FxTextureSlot, &[GpuFxQuad])> = Vec::with_capacity(1);
+    if !state.gun_fx_quad_scratch.is_empty() {
+        additive_batches.push((GUN_FX_TEXTURE_SLOT, &state.gun_fx_quad_scratch));
+    }
     let mut alpha_batches: Vec<(FxTextureSlot, &[GpuFxQuad])> = Vec::with_capacity(2);
     if !state.glass_quad_scratch.is_empty() {
         alpha_batches.push((FxTextureSlot::Glass, &state.glass_quad_scratch));
@@ -205,18 +234,9 @@ fn update_broken_glass(state: &mut AppState, dt_secs: f32, cam_eye: Vec3, player
     if !state.insect_quad_scratch.is_empty() {
         alpha_batches.push((FxTextureSlot::Insect, &state.insect_quad_scratch));
     }
-    if alpha_batches.is_empty() {
-        state
-            .render_ctx
-            .clear_billboard_fx_alpha_slot(FxTextureSlot::Glass);
-        state
-            .render_ctx
-            .clear_billboard_fx_alpha_slot(FxTextureSlot::Insect);
-    } else {
-        state
-            .render_ctx
-            .update_billboard_fx_batches(&[], &alpha_batches);
-    }
+    state
+        .render_ctx
+        .update_billboard_fx_batches(&additive_batches, &alpha_batches);
 }
 
 #[allow(clippy::too_many_arguments)]

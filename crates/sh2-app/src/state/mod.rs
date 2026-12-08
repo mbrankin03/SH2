@@ -204,11 +204,14 @@ pub(crate) struct AppState {
     pub rain_system: sh2_core::effects::RainDropSystem,
     /// Shattering glass simulation (`ef_broken_glass.c` + `hh_class_glass_piece_00.c`, `SH2-119`).
     pub glass_system: sh2_core::effects::GlassBreakSystem,
-    /// Deterministic PRNG for rain and broken glass particle updates (`SH2-119`).
+    /// `Effect/ef_stage.c` GunFire (12-vane) & GunSmoke (3-layer) runtime VFX (`SH2-268`).
+    pub gun_fx_system: sh2_core::effects::GunFxSystem,
+    /// Deterministic PRNG for rain, gun FX, and broken glass particle updates (`SH2-119`, `SH2-268`).
     pub fx_rng: sh2_core::effects::FxRng,
     pub rain_segment_scratch: Vec<sh2_core::effects::RainSegment>,
     pub gpu_rain_scratch: Vec<sh2_renderer::effects::GpuRainSegment>,
     pub glass_quad_scratch: Vec<sh2_renderer::effects::GpuFxQuad>,
+    pub gun_fx_quad_scratch: Vec<sh2_renderer::effects::GpuFxQuad>,
     pub insect_quad_scratch: Vec<sh2_renderer::effects::GpuFxQuad>,
     pub lens_flare_scratch: Vec<sh2_core::lighting::LensFlareQuad>,
     pub gpu_lens_flare_scratch: Vec<sh2_renderer::effects::GpuLensFlareQuad>,
@@ -218,6 +221,8 @@ pub(crate) struct AppState {
     pub blood_quad_scratch: Vec<sh2_renderer::effects::GpuBloodQuad>,
     pub jms_spot_man: sh2_renderer::light::JmsSpotManager,
     pub char_light_pool: sh2_renderer::light::CharacterLightPool,
+    /// Reusable per-frame PS2 `.kg1` stencil/drop shadow pass state & scratch (`SH2-268`).
+    pub shadow_pass: crate::rooms::combat_arena::camera_wiring::RuntimeShadowPassState,
     pub last_fog_time: f32,
     pub last_fog_blow_tick: u64,
     pub fog_event_clock_accum_secs: f32,

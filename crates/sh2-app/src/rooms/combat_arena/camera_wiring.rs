@@ -4,7 +4,7 @@
 mod clustered_lights;
 mod lighting;
 
-pub(crate) use lighting::update_spotlight_uniforms;
+pub(crate) use lighting::{update_spotlight_uniforms, RuntimeShadowPassState};
 
 use crate::state::AppState;
 use sh2_core::modern_camera::{

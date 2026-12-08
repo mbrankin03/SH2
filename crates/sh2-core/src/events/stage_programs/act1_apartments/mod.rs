@@ -5,13 +5,20 @@
 //! - `blue_creek`: Static `sh2pc.exe` `ev_prog` descriptors for Stages `10..=13`.
 //! - `wood_side_handlers`: Bespoke interactive handlers for Stages `6..=9`.
 //! - `blue_creek_handlers`: Bespoke interactive handlers for Stages `10..=13`.
+//! - `fire_escape_key`: Gated SH2:EE `FireEscapeKey.cpp` `Event_List` patch for Stages `8..=9`.
 
 mod blue_creek;
 mod blue_creek_handlers;
+pub mod fire_escape_key;
 mod wood_side;
 mod wood_side_handlers;
 
 pub use blue_creek::BLUE_CREEK_SPECS;
+pub use fire_escape_key::{
+    apply_fire_escape_key_fix, patch_fire_escape_key_event_entry, FIRE_ESCAPE_KEY_COND_CLEAR_MASK,
+    FIRE_ESCAPE_KEY_EXAMINE_EVENT_INDEX, FIRE_ESCAPE_KEY_EXAMINE_STAGE_ID,
+    FIRE_ESCAPE_KEY_PICKUP_EVENT_INDEX, FIRE_ESCAPE_KEY_PICKUP_STAGE_ID,
+};
 pub use wood_side::WOOD_SIDE_SPECS;
 
 use crate::config::RiddleDifficulty;

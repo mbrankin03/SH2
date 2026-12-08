@@ -2,7 +2,8 @@
 //! helpers for [`CampaignOrchestrator`].
 
 use crate::cutscene::{
-    find_drama_demo_for_stage, sequence_chain_for_stage_demo, CutsceneSequenceStep,
+    closet_cutscene_exit_camera_fov, find_drama_demo_for_stage, resolve_closet_post_cutscene_spawn,
+    sequence_chain_for_stage_demo, CutsceneSequenceStep, CS_APT_RPT_CLOSET_DEMO_NO,
 };
 use crate::event_camera::PostSequenceRestorePolicy;
 use crate::events::engine::StageTransitionCommand;
@@ -68,16 +69,15 @@ impl CampaignOrchestrator {
             if let Some(ending_stage) = ending_stage_for_demo_no(demo_no) {
                 self.trigger_ending(ending_stage);
             } else {
-                apply_post_cutscene_handoff(
+                self.finish_drama_demo_to_gameplay(
                     sim,
-                    &mut self.event_camera,
+                    demo_no,
                     post_pos,
                     post_yaw,
                     restore_policy,
+                    input.enable_sh2ee_world_fixes,
+                    effects,
                 );
-                self.player_locked = false;
-                self.phase = CampaignPhase::ActiveGameplay;
-                effects.allow_gameplay_sim = true;
             }
         } else if input.drama_demo_finished {
             let stage_id = sim.scenario.current_stage;
@@ -124,20 +124,69 @@ impl CampaignOrchestrator {
                     if let Some(ending_stage) = ending_stage_for_demo_no(demo_no) {
                         self.trigger_ending(ending_stage);
                     } else {
-                        apply_post_cutscene_handoff(
+                        self.finish_drama_demo_to_gameplay(
                             sim,
-                            &mut self.event_camera,
+                            demo_no,
                             post_pos,
                             post_yaw,
                             restore_policy,
+                            input.enable_sh2ee_world_fixes,
+                            effects,
                         );
-                        self.player_locked = false;
-                        self.phase = CampaignPhase::ActiveGameplay;
-                        effects.allow_gameplay_sim = true;
                     }
                 }
             }
         }
+    }
+
+    /// Commits post-`DramaDemo` player/camera handoff back into `ActiveGameplay`, applying
+    /// `ChangeClosetSpawn.cpp` (`Patches/ChangeClosetSpawn.cpp:39-64`, `sh2pc.exe` `0x00599226`)
+    /// for `CS_APT_RPT_CLOSET` (`0x0E`, Stage 9 Room 307) when `enable_sh2ee_world_fixes` is `true`.
+    #[allow(clippy::too_many_arguments)]
+    fn finish_drama_demo_to_gameplay(
+        &mut self,
+        sim: &mut SimulationCore,
+        demo_no: u32,
+        post_pos: Option<[f32; 3]>,
+        post_yaw: Option<f32>,
+        restore_policy: PostSequenceRestorePolicy,
+        enable_sh2ee_world_fixes: bool,
+        effects: &mut CampaignEffects,
+    ) {
+        let (effective_pos, effective_yaw) = if demo_no == u32::from(CS_APT_RPT_CLOSET_DEMO_NO) {
+            let (spawn_pos, spawn_yaw) =
+                resolve_closet_post_cutscene_spawn(enable_sh2ee_world_fixes);
+            (Some(spawn_pos), Some(spawn_yaw))
+        } else {
+            (post_pos, post_yaw)
+        };
+
+        apply_post_cutscene_handoff(
+            sim,
+            &mut self.event_camera,
+            effective_pos,
+            effective_yaw,
+            restore_policy,
+        );
+
+        // `Patches/ChangeClosetSpawn.cpp:61-64`: restore camera projection (`448.0`) on the frame
+        // `CS_APT_RPT_CLOSET` (`0x0E`) transitions back to gameplay (`curr_cutscene_id = 0`).
+        if let Some(fov_scr_z) =
+            closet_cutscene_exit_camera_fov(demo_no as u16, 0, enable_sh2ee_world_fixes)
+        {
+            sim.camera.projection_ramp.current_scr_z = fov_scr_z;
+            sim.camera.projection_ramp.start_scr_z = fov_scr_z;
+            sim.camera.projection_ramp.target_scr_z = fov_scr_z;
+            sim.camera.projection_ramp.step_per_tick = 0.0;
+            sim.camera.projection_ramp.mode = 0;
+            let fov_y = crate::camera::kinematics::fov_y_from_ps2_projection_unclamped(fov_scr_z);
+            sim.camera.curr_snapshot.fov_y = fov_y;
+            sim.camera.prev_snapshot.fov_y = fov_y;
+        }
+
+        self.player_locked = false;
+        self.phase = CampaignPhase::ActiveGameplay;
+        effects.allow_gameplay_sim = true;
     }
 
     pub(super) fn step_fmv_playback(
@@ -309,5 +358,80 @@ fn ending_stage_for_fmv(movie_id: &str, current_stage: u16) -> Option<u16> {
         "end_dog" => Some(52),
         "end_wish" => Some(54),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cutscene::{
+        APT_307_CLOSET_SPAWN_POS_X, APT_307_CLOSET_SPAWN_POS_Z_SH2EE,
+        APT_307_CLOSET_SPAWN_POS_Z_VANILLA, APT_307_CLOSET_SPAWN_ROT_X_SH2EE,
+        APT_307_CLOSET_SPAWN_YAW_VANILLA, CLOSET_EXIT_CAMERA_FOV_SH2EE,
+    };
+
+    #[test]
+    fn closet_cutscene_exit_applies_spawn_and_fov_only_when_sh2ee_enabled() {
+        use crate::config::{ActionDifficulty, OutdoorStreamingMode, RiddleDifficulty};
+        use crate::scenario::ScenarioKind;
+
+        for enable_sh2ee in [false, true] {
+            let mut orch = CampaignOrchestrator::new_game(
+                ScenarioKind::LetterFromSilentHeaven,
+                ActionDifficulty::Normal,
+                RiddleDifficulty::Normal,
+                OutdoorStreamingMode::default(),
+                false,
+            );
+            let mut sim = SimulationCore::new(ScenarioKind::LetterFromSilentHeaven);
+            sim.scenario.current_stage = 9;
+            sim.camera.cam_file = None;
+            // Simulate a narrowed cutscene projection (`600.0` instead of `448.0`)
+            sim.camera.projection_ramp.current_scr_z = 600.0;
+            sim.camera.curr_snapshot.fov_y =
+                crate::camera::kinematics::fov_y_from_ps2_projection_unclamped(600.0);
+
+            orch.phase = CampaignPhase::DramaDemo {
+                demo_no: u32::from(CS_APT_RPT_CLOSET_DEMO_NO),
+                post_pos: None,
+                post_yaw: None,
+                restore_policy: PostSequenceRestorePolicy::ReevaluateAtPlayerPose,
+                chain_cursor: 0,
+            };
+
+            let mut effects = CampaignEffects::default();
+            let input = CampaignTickInput {
+                drama_demo_finished: true,
+                enable_sh2ee_world_fixes: enable_sh2ee,
+                ..CampaignTickInput::default()
+            };
+            orch.step_into(&mut sim, &input, 1.0 / 60.0, &mut effects);
+
+            assert!(matches!(orch.phase, CampaignPhase::ActiveGameplay));
+            assert!((sim.scenario.player_position.x - APT_307_CLOSET_SPAWN_POS_X).abs() < 1e-3);
+            if enable_sh2ee {
+                assert!(
+                    (sim.scenario.player_position.z - APT_307_CLOSET_SPAWN_POS_Z_SH2EE).abs()
+                        < 1e-3
+                );
+                assert!((sim.scenario.player_yaw - APT_307_CLOSET_SPAWN_ROT_X_SH2EE).abs() < 1e-4);
+                assert!(
+                    (sim.camera.projection_ramp.current_scr_z - CLOSET_EXIT_CAMERA_FOV_SH2EE).abs()
+                        < 1e-3
+                );
+                let expected_fov = crate::camera::kinematics::fov_y_from_ps2_projection_unclamped(
+                    CLOSET_EXIT_CAMERA_FOV_SH2EE,
+                );
+                assert!((sim.camera.curr_snapshot.fov_y - expected_fov).abs() < 1e-5);
+            } else {
+                assert!(
+                    (sim.scenario.player_position.z - APT_307_CLOSET_SPAWN_POS_Z_VANILLA).abs()
+                        < 1e-3
+                );
+                assert!((sim.scenario.player_yaw - APT_307_CLOSET_SPAWN_YAW_VANILLA).abs() < 1e-4);
+                // Vanilla mode does NOT force `projection_ramp.current_scr_z` to `448.0`
+                assert!((sim.camera.projection_ramp.current_scr_z - 600.0).abs() < 1e-3);
+            }
+        }
     }
 }

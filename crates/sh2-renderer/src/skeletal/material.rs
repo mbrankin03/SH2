@@ -23,16 +23,6 @@ pub const MAX_NORMALIZED_SPECULAR_COMPONENT: f32 = 1.35;
 /// `ModelPrimitive::specular_scale` (`SH2-257`).
 pub const DEFAULT_SPECULAR_UV_SCALE: f32 = 0.5;
 
-/// Conversion factor from `.mdl` `specular_scale` (`h + 48`, typically `1.67..5.00`) to
-/// per-fragment Blinn-Phong shininess exponent (`[24.0, 96.0]`).
-pub const SHININESS_PER_SPECULAR_SCALE: f32 = 18.0;
-
-/// Minimum Blinn-Phong shininess exponent for `material_type == 4` specular primitives.
-pub const MIN_SPECULAR_SHININESS: f32 = 24.0;
-
-/// Maximum Blinn-Phong shininess exponent for `material_type == 4` specular primitives.
-pub const MAX_SPECULAR_SHININESS: f32 = 96.0;
-
 /// PS2 GS `TEST_1` register (`0x47`) for character alpha-tested primitives
 /// (`SLUS_202.28` `0x002a9780` referenced by `DrawPart1` `0x0012d750` in `Chacter_Draw/model3_vu1_n.c`):
 /// `ATE=1`, `ATST=6 (GREATER)`, `AREF=0x00`, `AFAIL=0 (KEEP)`, `ZTE=1`, `ZTST=2 (GEQUAL)`.

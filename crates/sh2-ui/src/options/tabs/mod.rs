@@ -32,7 +32,7 @@ impl OptionsMenu {
                 }
             }
             OptionsTab::Mods => self.mods.len().max(1),
-            OptionsTab::Debug => 9,
+            OptionsTab::Debug => 10,
         }
     }
 

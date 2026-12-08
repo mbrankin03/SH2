@@ -293,11 +293,27 @@ pub(crate) fn update_post_process_uniforms(
             ));
     }
 
+    #[cfg(feature = "dev-tools")]
+    let (effective_grain, vignette_strength) = if state.photo_mode.active {
+        let base_pct = (grain_intensity * 100.0).round().clamp(0.0, 100.0) as u32;
+        (
+            state
+                .photo_mode
+                .overrides
+                .effective_grain_intensity(base_pct),
+            state.photo_mode.overrides.vignette_strength,
+        )
+    } else {
+        (grain_intensity, 0.0)
+    };
+    #[cfg(not(feature = "dev-tools"))]
+    let (effective_grain, vignette_strength) = (grain_intensity, 0.0);
+
     state
         .render_ctx
         .update_post(&sh2_renderer::post::PostUniforms {
             time: det_fog_time,
-            grain_intensity,
+            grain_intensity: effective_grain,
             exposure: sh2_renderer::post::ps2_brightness_scale(brightness_level),
             frame_count: state.frame_counter,
             dof_tap_offset_px,
@@ -305,6 +321,7 @@ pub(crate) fn update_post_process_uniforms(
             motion_blur_strength,
             flags: post_flags,
             dof_focus_params,
+            photo_params: [vignette_strength, 0.0, 0.0, 0.0],
             ..sh2_renderer::post::PostUniforms::default()
         });
 }

@@ -285,6 +285,14 @@ impl OptionsMenu {
                 "Ending Tracker HUD",
                 Cow::Borrowed(d.ending_tracker_mode.label()),
             )),
+            9 => Some((
+                "Photo Mode & Director",
+                Cow::Borrowed(if d.enable_photo_mode {
+                    "ON (F11)"
+                } else {
+                    "OFF"
+                }),
+            )),
             _ => None,
         }
     }

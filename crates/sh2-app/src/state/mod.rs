@@ -323,6 +323,12 @@ pub(crate) struct AppState {
     /// Lazy GPU surfaces and captured screenshot buffer for the Playtest Bug Reporter (`SH2-43`).
     #[cfg(feature = "dev-tools")]
     pub bug_reporter_hud: crate::bug_reporter_hud::BugReporterHudState,
+    /// Real-Time 6-DOF Photo Mode & `.dds` Cutscene Director Inspector state (`F11`; `SH2-89`).
+    #[cfg(feature = "dev-tools")]
+    pub photo_mode: sh2_debug::PhotoModeState,
+    /// Lazy GPU overlay surface and held navigation keys for Photo Mode (`SH2-89`).
+    #[cfg(feature = "dev-tools")]
+    pub photo_mode_hud: crate::photo_mode_hud::PhotoModeHudState,
     pub skin_matrices_scratch: Vec<[[f32; 4]; 4]>,
     pub mirror_skin_matrices_scratch: Vec<[[f32; 4]; 4]>,
     /// Reusable per-frame scratch list for head-tracking look targets (`SH2-182`).

@@ -18,6 +18,7 @@ pub mod menu;
 pub mod mes;
 pub mod options;
 pub mod pause;
+pub mod photo_mode;
 pub mod playtest_overlay;
 pub mod puzzle_hud;
 pub mod quickslots;
@@ -92,6 +93,7 @@ pub use pause::{
     draw_pause_screen, pause_render_fingerprint, PauseAction, PauseMenu, PauseMenuOption,
     PauseSubPhase,
 };
+pub use photo_mode::{draw_photo_mode_overlay, draw_safe_frame_guides};
 pub use playtest_overlay::{
     draw_playtest_overlay, draw_playtest_overlay_at, measure_playtest_overlay, PlaytestOverlayRect,
     PLAYTEST_OVERLAY_MARGIN_PX,

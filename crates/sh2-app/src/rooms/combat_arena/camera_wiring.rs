@@ -154,27 +154,44 @@ pub(crate) fn update_camera_uniforms(
     alpha: f32,
     cutscene_camera_override: Option<CutsceneCameraSnapshot>,
 ) {
-    let (view, fov, cam_pos, near_clip) = match cutscene_camera_override {
-        Some(cs_cam)
-            if state.campaign_orchestrator.is_some()
-                || matches!(
-                    state.sim_core.modern_camera.handoff,
-                    ExternalCameraHandoff::CutsceneLocked { .. }
-                ) =>
-        {
-            (
-                cs_cam.view_matrix(),
-                cs_cam.fov_y_radians,
-                cs_cam.eye,
-                STANDARD_NEAR_CLIP_UNITS,
-            )
+    #[cfg(feature = "dev-tools")]
+    let photo_cam_override = state.photo_mode.active.then(|| {
+        let cam = &state.photo_mode.camera;
+        (
+            cam.view_matrix(),
+            cam.fov_y_radians(),
+            cam.eye,
+            STANDARD_NEAR_CLIP_UNITS,
+        )
+    });
+    #[cfg(not(feature = "dev-tools"))]
+    let photo_cam_override: Option<(glam::Mat4, f32, glam::Vec3, f32)> = None;
+
+    let (view, fov, cam_pos, near_clip) = if let Some(photo_cam) = photo_cam_override {
+        photo_cam
+    } else {
+        match cutscene_camera_override {
+            Some(cs_cam)
+                if state.campaign_orchestrator.is_some()
+                    || matches!(
+                        state.sim_core.modern_camera.handoff,
+                        ExternalCameraHandoff::CutsceneLocked { .. }
+                    ) =>
+            {
+                (
+                    cs_cam.view_matrix(),
+                    cs_cam.fov_y_radians,
+                    cs_cam.eye,
+                    STANDARD_NEAR_CLIP_UNITS,
+                )
+            }
+            _ => (
+                state.sim_core.active_view_matrix(alpha),
+                state.sim_core.active_fov_y(alpha),
+                state.sim_core.active_camera_eye(alpha),
+                state.sim_core.active_near_clip(alpha),
+            ),
         }
-        _ => (
-            state.sim_core.active_view_matrix(alpha),
-            state.sim_core.active_fov_y(alpha),
-            state.sim_core.active_camera_eye(alpha),
-            state.sim_core.active_near_clip(alpha),
-        ),
     };
     let active_demo = state
         .drama_demo_session

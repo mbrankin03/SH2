@@ -15,7 +15,13 @@ pub(super) fn step_cutscene_player(
 ) -> Option<CutsceneCameraSnapshot> {
     let mut cutscene_camera_override = None;
 
-    if is_paused {
+    #[cfg(feature = "dev-tools")]
+    let photo_director_paused =
+        state.photo_mode.active && state.photo_mode.director.cutscene_paused;
+    #[cfg(not(feature = "dev-tools"))]
+    let photo_director_paused = false;
+
+    if is_paused || photo_director_paused {
         if let Some(ref mut eng) = state.audio_engine {
             eng.pause_voice();
         }
@@ -27,6 +33,9 @@ pub(super) fn step_cutscene_player(
         return cutscene_camera_override;
     }
 
+    #[cfg(feature = "dev-tools")]
+    apply_director_voice_resync_on_resume(state);
+    #[cfg(not(feature = "dev-tools"))]
     if let Some(ref mut eng) = state.audio_engine {
         eng.resume_voice();
     }
@@ -193,4 +202,82 @@ pub(super) fn step_cutscene_player(
     }
 
     cutscene_camera_override
+}
+
+/// Resynchronizes the active `voice.afs` cutscene audio stream when resuming from a Director
+/// Inspector timeline step or scrub (`SH2-89`).
+#[cfg(feature = "dev-tools")]
+fn apply_director_voice_resync_on_resume(state: &mut AppState) {
+    let pending_sync = state
+        .drama_demo_session
+        .as_ref()
+        .and_then(|s| state.photo_mode.director.take_pending_voice_sync(&s.player));
+
+    match pending_sync {
+        None | Some(sh2_debug::DirectorVoiceSync::NoVoiceStream) => {
+            if let Some(ref mut eng) = state.audio_engine {
+                eng.resume_voice();
+            }
+        }
+        Some(sh2_debug::DirectorVoiceSync::StopBeforeStreamStart) => {
+            if let Some(ref mut eng) = state.audio_engine {
+                eng.stop_voice(Duration::ZERO);
+            }
+            if let Some(ref mut session) = state.drama_demo_session {
+                session.player.voice_started = false;
+                session.player.pending_voice_trigger = false;
+                session.player.pending_voice_stop = false;
+            }
+        }
+        Some(sh2_debug::DirectorVoiceSync::SeekToSeconds(target_secs)) => {
+            let sought_live_handle = state
+                .audio_engine
+                .as_mut()
+                .is_some_and(|eng| eng.seek_voice(target_secs));
+            if sought_live_handle {
+                if let Some(ref mut eng) = state.audio_engine {
+                    eng.resume_voice();
+                }
+            } else {
+                let start_info = state.drama_demo_session.as_mut().and_then(|session| {
+                    let afs_idx = session.player.info.voice_afs_index()?;
+                    Some((
+                        session.player.info.demo_no,
+                        afs_idx,
+                        session.preloaded_voice_wav.take(),
+                    ))
+                });
+                if let Some((demo_no, afs_idx, preloaded)) = start_info {
+                    let loaded_on_demand = preloaded.is_none();
+                    let wav_opt = preloaded.or_else(|| {
+                        load_cutscene_voice_wav_for_source(
+                            afs_idx,
+                            state.bgm_manager.audio_pack_source,
+                        )
+                    });
+                    if let Some(wav) = wav_opt {
+                        if let Some(ref mut eng) = state.audio_engine {
+                            if let Err(e) = eng.play_cutscene_voice_at(&wav, target_secs) {
+                                tracing::warn!(
+                                    "[Cutscene Voice] Failed to seek-start DramaDemo #{} voice.afs[{}] at {:.2}s: {}",
+                                    demo_no,
+                                    afs_idx,
+                                    target_secs,
+                                    e
+                                );
+                            }
+                        }
+                        if loaded_on_demand {
+                            state.last_frame = std::time::Instant::now();
+                        }
+                    }
+                }
+            }
+            if let Some(ref mut session) = state.drama_demo_session {
+                session.player.voice_started = true;
+                session.player.pending_voice_trigger = false;
+                session.player.pending_voice_stop = false;
+            }
+        }
+    }
 }

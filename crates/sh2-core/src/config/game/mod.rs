@@ -123,6 +123,10 @@ pub struct DebugOptions {
     /// 1:1 Vanilla PS2 presentation is completely untouched, `SH2-74`, `AGENTS.md` §3.4).
     #[serde(default)]
     pub ending_tracker_mode: EndingTrackerMode,
+    /// Enable the Real-Time 6-DOF Photo Mode & `.dds` Cutscene Director Inspector (`F11` hotkey,
+    /// `SH2-89`). Off by default for strict 1:1 Vanilla PS2 parity (`AGENTS.md` §3.4).
+    #[serde(default)]
+    pub enable_photo_mode: bool,
 }
 
 impl Default for DebugOptions {
@@ -136,6 +140,7 @@ impl Default for DebugOptions {
             show_playtest_overlay: false,
             enable_dev_console: false,
             ending_tracker_mode: EndingTrackerMode::Off,
+            enable_photo_mode: false,
         }
     }
 }

@@ -178,6 +178,15 @@ pub(crate) fn handle_cursor_moved(state: &mut AppState, position: PhysicalPositi
     if let Some((last_x, last_y)) = state.last_cursor_pos {
         let dx = (position.x - last_x) as f32;
         let dy = (position.y - last_y) as f32;
+        if state.photo_mode.active {
+            crate::photo_mode_hud::handle_photo_mode_mouse_delta(
+                state,
+                position.x - last_x,
+                position.y - last_y,
+            );
+            state.last_cursor_pos = Some((position.x, position.y));
+            return;
+        }
         if state.menu_ctrl.in_game_active {
             if state.active_test_room == TestRoomKind::ModelAndTextureViewer {
                 if state.mouse_left_pressed {
@@ -200,6 +209,15 @@ pub(crate) fn handle_cursor_moved(state: &mut AppState, position: PhysicalPositi
 pub(crate) fn handle_mouse_wheel(state: &mut AppState, delta: MouseScrollDelta) {
     #[cfg(feature = "dev-tools")]
     if state.bug_reporter.is_open {
+        return;
+    }
+    #[cfg(feature = "dev-tools")]
+    if state.photo_mode.active {
+        let raw_lines = match delta {
+            MouseScrollDelta::LineDelta(_, y) => y,
+            MouseScrollDelta::PixelDelta(pos) => (pos.y as f32) / 36.0,
+        };
+        crate::photo_mode_hud::handle_photo_mode_scroll(state, raw_lines);
         return;
     }
     let raw_lines = match delta {

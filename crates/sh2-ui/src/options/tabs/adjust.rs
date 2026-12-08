@@ -347,6 +347,10 @@ impl OptionsMenu {
                 self.draft_config.debug.ending_tracker_mode =
                     if forward { mode.next() } else { mode.prev() };
             }
+            9 => {
+                self.draft_config.debug.enable_photo_mode =
+                    !self.draft_config.debug.enable_photo_mode;
+            }
             _ => return Some(OptionsSoundCue::None),
         }
         None

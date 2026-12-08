@@ -18,6 +18,7 @@ struct PostUniforms {
     glow_step_px: f32,
     fade_rgba: vec4<f32>,
     dof_focus_params: vec4<f32>,
+    photo_params: vec4<f32>,
     dof_kernel_near: array<vec4<f32>, 13>,
     dof_kernel_far: array<vec4<f32>, 13>,
 };
@@ -143,6 +144,15 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
         let black_guard = smoothstep(0.0, 0.04 * paper_white_scrgb, luma);
         let grain_delta = signed_noise * base_w * clamp(post.grain_intensity, 0.0, 1.0) * 0.08 * paper_white_scrgb * black_guard;
         out_scrgb = max(out_scrgb + vec3<f32>(grain_delta), vec3<f32>(0.0));
+    }
+
+    // Optional Photo Mode radial vignette (`SH2-89`, native-upgrade): strict no-op when `0.0`.
+    if (post.photo_params.x > 0.001) {
+        let v_strength = clamp(post.photo_params.x, 0.0, 1.0);
+        let fdims = max(vec2<f32>(dims), vec2<f32>(1.0, 1.0));
+        let ndc = ((vec2<f32>(global_id.xy) + vec2<f32>(0.5, 0.5)) / fdims) * 2.0 - vec2<f32>(1.0, 1.0);
+        let r_sq = clamp(dot(ndc, ndc) * 0.5, 0.0, 1.0);
+        out_scrgb = out_scrgb * (1.0 - v_strength * r_sq);
     }
 
     // PS2 Black/White/Red screen fade (`sh2gfw_Fade2` 0x00179d60, `sh2gfw_Fade3` 0x0017a2e0)

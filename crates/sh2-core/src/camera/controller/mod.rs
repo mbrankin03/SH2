@@ -148,7 +148,11 @@ pub struct Ps2CameraController {
     pub nearest_enemy: Option<(f32, f32)>,
     /// Elapsed Mode 3 (`SELF_VIEW`) breathing noise timer in seconds (`_vcSelfViewTimer`, `0x0019d8e0`).
     pub self_view_timer_sec: f32,
-    /// Active stage ID (`_stage + 0x24`) for `vcMakeFarWatchTgtPos`, `vcAdjustWatchYLimitHighWhenFarView`, and `vcRetPrioStgEvnt`.
+    /// Active stage global coordinate ID (`Stage_Data::glb_crd` at `_stage + 0x24`, `1..=16`; e.g.,
+    /// `1` = `ca*` Forest/East South Vale, `2` = `cb*` West South Vale, `3` = `cc*` Town Night,
+    /// `4` = `cd*` Toluca Lake, `5` = `ob01` Observation Deck, `6` = `er*` Restroom, `9` = `ap*`)
+    /// used by `vcAdjTgtMvVecYByCurNearRoad`, `vcMakeFarWatchTgtPos`, `vcAdjustWatchYLimitHighWhenFarView`,
+    /// `vcGetUseWatchAndCamMvParam`, and `vcRetPrioStgEvnt`.
     pub stage_id: i32,
     /// `true` when James is rowing the Toluca Lake boat (`_sh2jms->flags & 0x20000`).
     pub on_boat: bool,
@@ -203,6 +207,19 @@ impl Ps2CameraController {
             projection_ramp: ProjectionRampState::default(),
             last_move_smooth: true,
         }
+    }
+
+    /// Sets the active stage global coordinate ID (`Stage_Data::glb_crd` at `_stage + 0x24`, `1..=16`).
+    #[inline]
+    pub fn set_stage_glb_crd(&mut self, glb_crd: i32) {
+        self.stage_id = glb_crd;
+    }
+
+    /// Returns the active stage global coordinate ID (`Stage_Data::glb_crd` at `_stage + 0x24`).
+    #[inline]
+    #[must_use]
+    pub const fn stage_glb_crd(&self) -> i32 {
+        self.stage_id
     }
 
     /// Starts a Mode 5 (`THROUGH_DOOR`) doorway transition session (`vcSetTHROUGH_DOOR_CAM_PARAM_in_VC_WORK`, `0x00196e00`).

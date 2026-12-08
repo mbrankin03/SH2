@@ -271,7 +271,8 @@ impl Ps2CameraController {
                     player_pos,
                     chara_top_y,
                     ideal_cam_pos_h,
-                    is_outdoor || self.stage_id == 5,
+                    is_outdoor,
+                    self.stage_id,
                 );
             }
             v

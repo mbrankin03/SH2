@@ -88,13 +88,18 @@ pub fn vc_get_use_watch_and_cam_mv_param(
 }
 
 /// Integrates camera position toward `cam_tgt_pos` using velocity-bounded XZ/Y kinematics
-/// (`SLUS_202.28` `vcRenewalCamData` `0x0019c840`, `view/vc_main.c:3404-3450` vs. retail
+/// (`SLUS_202.28` `vcRenewalCamData` `0x0019c840`, `view/vc_main.c:3404-3450`; retail
 /// `sh2pc.exe` `FUN_0051c100` `0x0051c100`, `sh2pc_00510000.c:8822-8988`).
 ///
-/// Prototype-vs-retail drift (`SH2-260`): `SLUS_202.28` divided Y by `500.0` before calling
-/// `vwRetNewVelocityToTargetVal`, causing premature vertical braking on steep stairwells
-/// (`ps09`). Retail `sh2pc.exe` `FUN_0051c100` (`sh2pc_00510000.c:8895-8896, 8928-8960`) keeps
-/// `* 0.002` (`/ 500.0`) on X/Z only and passes unscaled raw PS2 mm on Y.
+/// Prototype-vs-retail drift (`SH2-260`, `SH2-273`): `SLUS_202.28` (`0x0019c840`,
+/// `vc_main.c:3421-3424`) scales both XZ and Y by `/ 500.0` (`* 0.002`) before calling
+/// `vwRetNewVelocityToTargetVal`, yielding smooth proportional braking inside `333 mm`
+/// (`lim = accel_y * |dy| / 500.0`, while still reaching full `max_spd_y` for `|dy| >= 333 mm`
+/// on steep stairwells like `ps09`). Retail `sh2pc.exe` (`0x0051c3d6`) omitted `* 0.002` on Y,
+/// which leaves `lim` 500x too large and causes vertical overshoot/bounce on `ob01` Slot #1
+/// (`mv_y_type = 2`) direction reversals. We use `SLUS_202.28` `/ 500.0` Y braking alongside
+/// `sh2pc.exe`'s per-axis zero-crossing clamp (with velocity zeroing on snap) for bounce-free
+/// 1:1 PS2 tracking.
 pub fn vc_renewal_cam_data(
     cam_pos: &mut Vec3,
     cam_tgt_pos: Vec3,
@@ -112,8 +117,9 @@ pub fn vc_renewal_cam_data(
     }
 
     let prev_delta = cam_tgt_pos - *cam_pos;
-    // Retail `sh2pc.exe` (`FUN_0051c100` `0x0051c100`, `sh2pc_00510000.c:8895-8896`):
-    // scale X and Z by `* 0.002` (`/ 500.0`) for `vwRenewalXZVelocityToTargetPos`.
+    // `SLUS_202.28` `vcRenewalCamData` (`0x0019c840`, `vc_main.c:3419-3424`):
+    // scale both XZ and Y by `/ 500.0` (`* 0.002`) for `vwRenewalXZVelocityToTargetPos` and
+    // `vwRetNewVelocityToTargetVal`.
     let scaled_cur = *cam_pos / 500.0;
     let scaled_tgt = cam_tgt_pos / 500.0;
     vw_renewal_xz_velocity_to_target_pos(
@@ -127,13 +133,10 @@ pub fn vc_renewal_cam_data(
         scaled_tgt,
         dt,
     );
-    // Retail `sh2pc.exe` (`FUN_0051c100` `0x0051c100`, `sh2pc_00510000.c:8928-8960`):
-    // pass unscaled raw mm `cur_y` and `tgt_y` into `vwRetNewVelocityToTargetVal`
-    // (removing prototype `SLUS_202.28` `0x0019c840` `/ 500.0` Y braking drift).
     cam_velo.y = vw_ret_new_velocity_to_target_val(
         cam_velo.y,
-        cam_pos.y,
-        cam_tgt_pos.y,
+        scaled_cur.y,
+        scaled_tgt.y,
         prm.accel_y,
         prm.max_spd_y,
         prm.accel_y,
@@ -146,12 +149,15 @@ pub fn vc_renewal_cam_data(
     let next_delta = cam_tgt_pos - *cam_pos;
     if (next_delta.x < 0.0 && prev_delta.x >= 0.0) || (next_delta.x >= 0.0 && prev_delta.x < 0.0) {
         cam_pos.x = cam_tgt_pos.x;
+        cam_velo.x = 0.0;
     }
     if (next_delta.y < 0.0 && prev_delta.y >= 0.0) || (next_delta.y >= 0.0 && prev_delta.y < 0.0) {
         cam_pos.y = cam_tgt_pos.y;
+        cam_velo.y = 0.0;
     }
     if (next_delta.z < 0.0 && prev_delta.z >= 0.0) || (next_delta.z >= 0.0 && prev_delta.z < 0.0) {
         cam_pos.z = cam_tgt_pos.z;
+        cam_velo.z = 0.0;
     }
 }
 

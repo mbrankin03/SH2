@@ -128,7 +128,8 @@ pub struct CampaignTickInput {
     pub gameover_finished: bool,
     /// Optional item ID actively used from inventory this frame (`used_item_id`).
     pub item_use_id: u8,
-    /// Prefer SH2:EE `.cam`/asset overrides (`true` by default).
+    /// Prefer SH2:EE `.cam` rail overrides (`false` in gameplay for strict 1:1 retail PC/PS2
+    /// camera rail parity, `SH2-273`; defaults to `false`).
     pub prefer_sh2ee: bool,
     /// Enable SH2:EE world & event fixes (`FlashlightClockPush`, `ElevatorCursorColorFix`,
     /// `HospitalChase`, `CreatureVehicleSpawn`). `false` in strict 1:1 Vanilla PS2 mode.

@@ -9,10 +9,12 @@
 //!   vs retail `sh2pc.exe` (`file 0x2c6a30`) `[0.879646, 2.827433, 1.105841, 3.534292]`.
 //! - `cam_mv_prm_on_boat`: `SLUS_202.28` (`0x00390590`) `[1500.0, 450.0, 2400.0, 800.0]`
 //!   vs retail `sh2pc.exe` (`file 0x2c6a80`) `[3600.0, 1200.0, 4500.0, 1500.0]`.
-//! - `vcRenewalCamData`: both `SLUS_202.28` (`0x0019c8d4..0x0019c908`, `div.s` by `500.0` / `0x43fa0000`)
-//!   and retail `sh2pc.exe` (`0x0051c100`, `* 0.002`) scale `cur_pos` and `tgt_pos` XZ by `/ 500.0`
-//!   before calling `vwRenewalXZVelocityToTargetPos` (`0x0019e640`), matching Y's `/ 500.0`.
-//!   Retail `sh2pc.exe` (`0x0051c100`) additionally clamps per-axis zero-crossing overshoot.
+//! - `vcRenewalCamData`: `SLUS_202.28` (`0x0019c840`, `view/vc_main.c:3419-3424`, `div.s` by
+//!   `500.0`) scales both XZ and Y by `/ 500.0` (`* 0.002`) before `vwRenewalXZVelocityToTargetPos`
+//!   and `vwRetNewVelocityToTargetVal`. Retail `sh2pc.exe` (`0x0051c100`) omitted `* 0.002` on Y
+//!   (causing vertical bounce on `ob01` Slot #1 reversals) and added per-axis zero-crossing clamp.
+//!   We keep `SLUS_202.28` `/ 500.0` Y braking with `sh2pc.exe`'s zero-crossing clamp + velocity
+//!   reset (`SH2-273`).
 
 mod renewal;
 use crate::types::camera::{CameraMoveParam, CameraWatchParam};

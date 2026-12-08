@@ -80,21 +80,15 @@ fn test_sh2_50_automated_room_cam_switching_and_door_transitions() {
         return;
     }
 
-    // 1. Initial spawn in James's scenario (`er01`) automatically loads `sh2e/bg/er/er01.cam`
+    // 1. Initial spawn in James's scenario (`er01`) loads retail `data/bg/er/er01.cam` (`SH2-273`)
     let mut sim = SimulationCore::new(ScenarioKind::LetterFromSilentHeaven);
     assert_eq!(sim.scenario.current_room, "er01");
     assert_eq!(sim.camera.active_room_id.as_deref(), Some("er01"));
     assert!(sim.camera.cam_file.is_some());
-    if resolver
-        .sh2e_dir
-        .as_ref()
-        .is_some_and(|d| d.join("bg/er/er01.cam").exists())
-    {
-        assert_eq!(
-            sim.camera.active_cam_source,
-            Some(CamSourceKind::Sh2eeOverride)
-        );
-    }
+    assert_eq!(
+        sim.camera.active_cam_source,
+        Some(CamSourceKind::VanillaRetail)
+    );
 
     // 2. Door transition into Observation Deck (`ob01` via `EventExecMove` stage transition)
     let ob_req = StageTransitionCommand {

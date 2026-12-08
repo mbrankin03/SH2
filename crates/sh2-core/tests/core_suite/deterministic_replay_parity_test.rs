@@ -125,11 +125,11 @@ fn deterministic_60hz_replay_hash_parity() {
     );
 
     // Golden checkpoint hashes pinned for the current 1:1 PS2/PC simulation parity baseline
-    // (updated in SH2-260 for retail `sh2pc.exe` `FUN_0051c100` unscaled-Y camera renewal).
+    // (updated in SH2-273 for `SLUS_202.28` `vcRenewalCamData` `0x0019c840` `/ 500.0` Y braking).
     // Purely in-memory (independent of retail assets on disk).
     const EXPECTED_CHECKPOINTS: [u64; 3] = [
-        0x07e9_8f40_c1f2_16f0,
-        0xedf8_c212_8cf8_85d4,
+        0x1e57_c053_97cc_f90d,
+        0xee6e_4e4e_47da_fffb,
         0xffb1_7219_d813_83df,
     ];
     assert_eq!(

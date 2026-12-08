@@ -127,7 +127,7 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
         sim_core.scenario.acquire_flashlight(true);
     }
     if let Some(room_id) = room_cam_id_for_test_room(initial_room) {
-        sim_core.transition_to_room(room_id, player_pos, player_yaw, true);
+        sim_core.transition_to_room(room_id, player_pos, player_yaw, false);
     } else {
         sim_core.camera.set_cam_file(None);
         sim_core.snap_player_transform(player_pos, player_yaw);

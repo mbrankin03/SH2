@@ -140,9 +140,10 @@ pub(super) fn load_test_room_into_state(state: &mut AppState, new_room: TestRoom
     state.render_ctx.update_fog(&state.fog_uniforms);
     state.sim_core.collision = find_cld_file_for_room(new_room);
     if let Some(room_id) = room_cam_id_for_test_room(new_room) {
+        // Strict 1:1 retail PC/PS2 `.cam` rail resolution (`SH2-273`).
         state
             .sim_core
-            .transition_to_room(room_id, new_pos, new_yaw, true);
+            .transition_to_room(room_id, new_pos, new_yaw, false);
     } else {
         state.sim_core.camera.set_cam_file(None);
         state.sim_core.snap_player_transform(new_pos, new_yaw);

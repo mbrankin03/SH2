@@ -98,13 +98,10 @@ pub(super) fn tick_and_render_3d(
         input.prog_dir_held |= gp_prog_dir_held;
         input
     };
-    tick_input.prefer_sh2ee = state
-        .menu_ctrl
-        .options_menu
-        .original_config
-        .video
-        .texture_quality
-        != sh2_core::config::WorldTextureQuality::OriginalPs2;
+    // Keep campaign `.cam` camera rail loading strictly 1:1 with retail PC/PS2 (`data/bg/...`),
+    // regardless of texture quality tier (`SH2-273`): `sh2e/bg/ob/ob01.cam` alters Record [4]
+    // `max_hy` from `-2000.0` to `-2720.0` (+628 mm overhead angle) and Record [1] `lim_rd.x2`.
+    tick_input.prefer_sh2ee = false;
     tick_input.enable_sh2ee_world_fixes = state
         .menu_ctrl
         .options_menu

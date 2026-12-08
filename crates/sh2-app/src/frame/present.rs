@@ -215,15 +215,19 @@ pub(super) fn present_to_surface(state: &mut AppState, is_in_game: bool) -> Opti
             crate::ingame_menus::render_overlay(state, &mut encoder, &surface_view);
         }
 
-        // If in-game pause menu is active, dim the full widescreen window edge-to-edge, then
-        // render the crisp 1920x1440 4:3 Pause/Options UI centered on top with 1:1 square pixels.
+        // If in-game pause menu is active, dim the full widescreen window edge-to-edge (or solid
+        // black `look_scr` `0x0021bb90` backdrop when inside Pause -> Options), then render the
+        // crisp 1920x1440 4:3 Pause/Options UI centered on top with 1:1 square pixels.
         if state.menu_ctrl.pause_menu.is_open {
-            let in_hdr_wizard = state.menu_ctrl.pause_menu.sub_phase
-                == PauseSubPhase::InOptionsMenu
+            let in_options = state.menu_ctrl.pause_menu.sub_phase == PauseSubPhase::InOptionsMenu;
+            let in_hdr_wizard = in_options
                 && state.menu_ctrl.options_menu.sub_screen
                     == sh2_ui::OptionsSubScreen::HdrCalibrationWizard;
             if !in_hdr_wizard {
-                state.draw_fullscreen_dim_scrim(&mut encoder, &surface_view, 96);
+                // `otn_option.c` (`look_scr` `0x0021bb90`): solid black backdrop for Options;
+                // translucent dim scrim (`96/255`) for Pause Main / QuitConfirm.
+                let backdrop_alpha = if in_options { 255 } else { 96 };
+                state.draw_fullscreen_dim_scrim(&mut encoder, &surface_view, backdrop_alpha);
             }
             let vp = if in_hdr_wizard {
                 (
@@ -291,6 +295,15 @@ pub(super) fn present_to_surface(state: &mut AppState, is_in_game: bool) -> Opti
                 vp,
                 needs_redraw,
             );
+            // `otn_option.c` (`fade_in` `0x002170c0` / `fade_out` `0x00217120`): `1.0` s fullscreen
+            // fade scrim over Pause -> Options entry and exit transitions.
+            if in_options && !in_hdr_wizard && state.menu_ctrl.pause_options_fade_alpha > 0.001 {
+                let fade_a = (state.menu_ctrl.pause_options_fade_alpha.clamp(0.0, 1.0) * 255.0)
+                    .round() as u8;
+                if fade_a > 0 {
+                    state.draw_fullscreen_dim_scrim(&mut encoder, &surface_view, fade_a);
+                }
+            }
         }
     } else if ((state.menu_ctrl.title_sm.attract_movie_requested
         && !state.menu_ctrl.title_sm.is_fading_out)

@@ -182,6 +182,9 @@ impl AppMenuController {
             return (MenuSoundCue::None, PauseAction::None);
         }
         if self.pause_menu.sub_phase == PauseSubPhase::InOptionsMenu {
+            if self.pause_options_closing {
+                return (MenuSoundCue::None, PauseAction::None);
+            }
             let (ox, oy, cw, ch) = sh2_ui::inventory::ps2_ui_canvas_rect(win_w, win_h);
             if cw <= 0.0 || ch <= 0.0 {
                 return (MenuSoundCue::None, PauseAction::None);
@@ -224,7 +227,7 @@ impl AppMenuController {
             self.revision = self.revision.wrapping_add(1);
         }
         if action == PauseAction::OpenOptions {
-            self.reopen_options_menu();
+            self.enter_pause_options();
         } else if action == PauseAction::QuitToTitle {
             self.in_game_active = false;
             self.title_sm.phase = TitlePhase::MainMenu;

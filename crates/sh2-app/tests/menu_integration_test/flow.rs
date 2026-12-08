@@ -442,10 +442,14 @@ fn test_sh2_18_full_menu_and_options_flow() {
         sh2_ui::pause::PauseSubPhase::InOptionsMenu
     );
 
-    // Cancel from Options returns directly to Pause Menu Main sub-phase
+    // Cancel from Options starts 1.0 s fade-out back to Pause Menu Main sub-phase
     let (cue, action) = in_game_controller.handle_pause_nav(MenuNavAction::Cancel);
     assert_eq!(cue, MenuSoundCue::Cancel);
     assert_eq!(action, sh2_ui::pause::PauseAction::None);
+    assert!(in_game_controller.pause_options_closing);
+    for _ in 0..10 {
+        in_game_controller.tick_with_loading(&mut None, 0.1);
+    }
     assert_eq!(
         in_game_controller.pause_menu.sub_phase,
         sh2_ui::pause::PauseSubPhase::Main

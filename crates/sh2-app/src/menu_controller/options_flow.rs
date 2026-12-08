@@ -5,7 +5,6 @@ use super::AppMenuController;
 use sh2_core::config::AppConfig;
 use sh2_ui::menu::{MenuSoundCue, TitlePhase};
 use sh2_ui::options::{OptionsMenu, OptionsSoundCue, OptionsTab, UnsavedPromptChoice};
-use sh2_ui::pause::PauseSubPhase;
 
 impl AppMenuController {
     /// Returns the committed configuration (`original_config`) used by all runtime systems
@@ -95,10 +94,19 @@ impl AppMenuController {
         }
     }
 
+    /// Enters Pause -> Options with `1.0` s fade-in from solid black (`SLUS_202.28`
+    /// `Item/otn_option.c` `look_scr` `0x0021bb90` + `fade_in` `0x002170c0`).
+    pub fn enter_pause_options(&mut self) {
+        self.reopen_options_menu();
+        self.pause_options_fade_alpha = 1.0;
+        self.pause_options_closing = false;
+    }
+
     /// Exits the Options screen back to Title Main Menu or Pause Main Menu.
     pub(crate) fn exit_options_surface(&mut self, in_pause: bool) {
         if in_pause {
-            self.pause_menu.sub_phase = PauseSubPhase::Main;
+            // `otn_option.c` `fade_out` (`0x00217120`): `1.0` s fade to black before returning to Pause Main
+            self.pause_options_closing = true;
         } else {
             self.title_sm.phase = TitlePhase::MainMenu;
             self.title_sm.start_fade_in_duration(0.5);

@@ -81,6 +81,9 @@ pub(crate) fn redraw_frame(state: &mut AppState) {
         || (is_in_game && (state.menu_ctrl.pause_menu.is_open || state.ingame_menus.is_any_open()));
 
     if !bug_reporter_open && is_in_game && state.ingame_menus.is_any_open() {
+        if state.ingame_menus.options_from_inventory {
+            state.menu_ctrl.options_menu.tick_frame();
+        }
         let snapshot = crate::ingame_menus::build_player_snapshot(state);
         let (deferred_action, return_to_inventory) =
             state.ingame_menus.tick(dt.as_secs_f32(), &snapshot);

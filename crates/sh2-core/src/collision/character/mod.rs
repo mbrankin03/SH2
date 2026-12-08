@@ -167,6 +167,33 @@ pub enum PlayerColumnAction {
     },
 }
 
+impl PlayerColumnAction {
+    /// Maps live [`crate::combat::CombatMode`] and [`crate::combat::WeaponGrip`] to the
+    /// corresponding `PlayerSetColumn_SetTarget` (`0x00107d40` / `0x0052f110`) action variant.
+    #[inline]
+    #[must_use]
+    pub const fn from_combat_state(
+        mode: crate::combat::CombatMode,
+        weapon: crate::combat::WeaponGrip,
+    ) -> Self {
+        let weapon_id = weapon as u8;
+        if weapon_id == 0 {
+            return Self::Normal;
+        }
+        match mode {
+            crate::combat::CombatMode::Ready => Self::Aim { weapon_id },
+            crate::combat::CombatMode::Swing
+            | crate::combat::CombatMode::Shot
+            | crate::combat::CombatMode::Rebound
+            | crate::combat::CombatMode::Recover => Self::Attack {
+                weapon_id,
+                sub_flag: 0,
+            },
+            _ => Self::Normal,
+        }
+    }
+}
+
 /// Target radii and forward offsets produced by `PlayerSetColumn_SetTarget` (`0x00107d40`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PlayerColumnTarget {

@@ -63,6 +63,9 @@ pub struct SimulationCore {
     pub collision: CollisionWorld,
     /// Collision kinematics tuning parameters.
     pub collision_config: CollisionConfig,
+    /// Persistent dual-cylinder player collision column (`PlayerSetColumn_SetTarget` /
+    /// `CloseToTarget` `0x00107d40` / `0x00108010`, gated by `clPermitColumnExpansion`).
+    pub player_column: crate::collision::PlayerColumnState,
     /// Authentic 1:1 PS2/PC player locomotion and turning controller.
     pub locomotion: PlayerLocomotionController,
     /// Authentic 1:1 PS2/PC `PlayerEventMove` (`0x00283d10` / `0x0053b3c0`) scripted auto-turn
@@ -149,6 +152,8 @@ impl SimulationCore {
             crate::scenario::PlayableCharacter::Maria => CharacterLocomotionClips::MARIA,
         };
 
+        let is_maria = scenario.character == crate::scenario::PlayableCharacter::Maria;
+        let player_column = crate::collision::PlayerColumnState::new(init_pos, is_maria);
         Self {
             clock: EngineClock::new(60),
             camera,
@@ -162,6 +167,7 @@ impl SimulationCore {
             input: InputManager::new(Default::default()),
             collision: CollisionWorld::new(),
             collision_config: CollisionConfig::default(),
+            player_column,
             locomotion: PlayerLocomotionController::new(),
             event_move: PlayerEventMoveController::new(),
             animation: CharacterAnimationController::new(
@@ -422,5 +428,71 @@ impl SimulationCore {
     #[inline]
     pub fn deterministic_fog_time(&self, alpha: f32) -> f32 {
         self.timing.deterministic_fog_time(self.tick_counter, alpha)
+    }
+
+    /// Steps [`Self::player_column`] using `clPermitColumnExpansion` (`SLUS_202.28` `0x0013a750`
+    /// / `sh2pc.exe` `0x005252a0`) for the current `RoomNameJms()` room index and syncs
+    /// [`Self::collision_config`]'s radius to the converged `move_col.radius`.
+    pub fn step_player_column_for_combat(
+        &mut self,
+        mode: crate::combat::CombatMode,
+        weapon: crate::combat::WeaponGrip,
+        extra_override_to_base: bool,
+    ) {
+        self.player_column.is_maria =
+            self.scenario.character == crate::scenario::PlayableCharacter::Maria;
+        let glb_crd = crate::campaign::room_name::room_id_glb_crd(&self.scenario.current_room)
+            .unwrap_or_else(|| {
+                crate::campaign::room_name::stage_glb_crd(self.scenario.current_stage)
+            });
+        let pos = self.scenario.player_position;
+        let room_id = crate::campaign::room_name::room_name(pos.x, pos.z, glb_crd) as usize;
+        let action = crate::collision::PlayerColumnAction::from_combat_state(mode, weapon);
+        self.player_column.step_for_room(
+            pos,
+            self.scenario.player_yaw,
+            action,
+            room_id,
+            extra_override_to_base,
+        );
+        if self.player_column.move_col.active {
+            self.collision_config.radius = self.player_column.move_col.radius;
+        }
+    }
+}
+
+#[cfg(test)]
+mod sh2_287_column_wiring_tests {
+    use super::*;
+    use crate::combat::{CombatMode, WeaponGrip};
+
+    #[test]
+    fn simulation_core_steps_player_column_gated_by_room_expansion() {
+        let mut sim = SimulationCore::default();
+        // Restroom (`er01`, `glb_crd = 6`, cell `0x1d0`) -> `RoomNameJms == 1` (`clPermColExpFlg[1] == 0`):
+        // aiming Hunting Rifle (weapon_id 3, 325mm target) stays clamped at base 175.0 mm.
+        sim.scenario.current_room = "er01".to_string();
+        sim.scenario.player_position = Vec3::new(-19500.0, 0.0, 19500.0);
+        for _ in 0..40 {
+            sim.step_player_column_for_combat(CombatMode::Ready, WeaponGrip::HuntingRifle, false);
+        }
+        assert!(
+            (sim.collision_config.radius - crate::collision::JAMES_MOVE_RADIUS).abs() < 1e-4,
+            "er01 should clamp column to 175.0 mm, got {}",
+            sim.collision_config.radius
+        );
+
+        // Observation Deck (`ob01`, `glb_crd = 5`) -> `RoomNameJms == 2` (`clPermColExpFlg[2] == 1`):
+        // aiming Hunting Rifle expands `collision_config.radius` to 325.0 mm.
+        sim.scenario.current_room = "ob01".to_string();
+        sim.scenario.player_position = Vec3::new(0.0, 0.0, 0.0);
+        for _ in 0..40 {
+            sim.step_player_column_for_combat(CombatMode::Ready, WeaponGrip::HuntingRifle, false);
+        }
+        assert!(
+            (sim.collision_config.radius - 325.0).abs() < 1e-4,
+            "ob01 should expand column to 325.0 mm, got {}",
+            sim.collision_config.radius
+        );
     }
 }

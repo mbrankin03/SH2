@@ -2,6 +2,7 @@
 
 mod assets_cache;
 mod hud_and_cursor;
+mod room_exit;
 mod texture_and_audio;
 mod ui_overlay_resize;
 

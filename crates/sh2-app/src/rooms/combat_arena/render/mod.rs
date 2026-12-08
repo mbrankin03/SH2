@@ -16,6 +16,13 @@ use crate::state::AppState;
 pub(crate) use atmosphere::{update_atmosphere_fog_uniforms, update_post_process_uniforms};
 pub(crate) use simulation::step_audio_managers;
 
+/// Returns `true` only when `CombatArenaRoomController` should poll host input, step 60 Hz
+/// locomotion/combat simulation, and emit footstep audio (`SH2-277`).
+#[inline]
+pub(crate) const fn should_step_combat_arena_simulation(is_paused: bool, is_in_game: bool) -> bool {
+    !is_paused && is_in_game
+}
+
 pub(super) fn tick_and_render_combat_arena_3d(
     state: &mut AppState,
     dt: Duration,
@@ -24,7 +31,7 @@ pub(super) fn tick_and_render_combat_arena_3d(
     is_in_game: bool,
 ) {
     // 1. Sync host keyboard/mouse axes + handoffs & advance 60 Hz simulation, combat, and audio
-    let ticks_processed = if !is_paused {
+    let ticks_processed = if should_step_combat_arena_simulation(is_paused, is_in_game) {
         super::camera_wiring::sync_host_input_and_handoffs(state);
         super::camera_wiring::sync_player_pose_and_visibility(state);
         simulation::step_simulation_and_audio(state, dt, is_in_game)

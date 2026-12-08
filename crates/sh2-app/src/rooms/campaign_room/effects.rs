@@ -444,20 +444,7 @@ impl CampaignRoomController {
         }
 
         if effects.return_to_title {
-            state.async_loader.cancel_all();
-            state.campaign_orchestrator = None;
-            state.campaign_loaded_room = None;
-            state.outdoor_tile_pool.clear();
-            state.companion_gpu_maps.clear();
-            state.campaign_messages.reset();
-            crate::rooms::campaign_room::ambient_voice::CampaignAmbientVoiceState::stop(state);
-            state.campaign_npcs.clear();
-            state.campaign_stage_props.clear();
-            state.campaign_stage_models.clear();
-            state.campaign_room_fake_spot = None;
-            state.combat_arena.ai.maria.reset();
-            state.campaign_boat_render = None;
-            state.exit_room_to_menu(TitlePhase::MainMenu);
+            state.exit_room_to_menu_silent(TitlePhase::MainMenu);
         }
 
         // Reset wall-clock frame timer after synchronous asset/FMV/cutscene loads (`shSetDFZero`

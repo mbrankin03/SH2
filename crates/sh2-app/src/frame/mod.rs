@@ -48,6 +48,16 @@ pub(crate) fn compute_hard_audio_pause(
     is_in_game && pause_menu_open
 }
 
+/// Returns `true` when the frame should tick and render the active 3D gameplay/test room.
+///
+/// While on the Title Screen / Main Menu (`!is_in_game`), `present_to_surface` renders only
+/// 2D title overlays (`title_overlay.rs`) and never reads the 3D offscreen target, so skipping
+/// 3D simulation prevents stale background locomotion, footsteps, and wasted GPU passes (`SH2-277`).
+#[inline]
+pub(crate) const fn should_tick_3d_room(is_in_game: bool) -> bool {
+    is_in_game
+}
+
 /// Advances a single frame of simulation, room switching, 3D/FMV rendering, and 2D swapchain presentation.
 pub(crate) fn redraw_frame(state: &mut AppState) {
     let now = Instant::now();
@@ -346,7 +356,7 @@ pub(crate) fn redraw_frame(state: &mut AppState) {
             state.menu_ctrl.title_sm.credits_sub_view = CreditsSubView::ChooserMenu;
             state.menu_ctrl.title_sm.start_fade_in_duration(0.5);
         }
-    } else {
+    } else if should_tick_3d_room(is_in_game) {
         #[cfg(feature = "dev-tools")]
         let prev_player_pos = state.sim_core.scenario.player_position;
         let effective_dt = if bug_reporter_open || dev_console_open {
@@ -371,7 +381,7 @@ pub(crate) fn redraw_frame(state: &mut AppState) {
 
     // 7. Update post-processing uniforms for rooms that did not already upload them pre-encode
     //    (`combat_arena` updates post uniforms right before `submit_scene_draw`, `SH2-225`).
-    if !state.render_ctx.was_post_updated_this_frame() {
+    if is_in_game && !state.render_ctx.was_post_updated_this_frame() {
         rooms::combat_arena::render::update_post_process_uniforms(
             state,
             grain_intensity,

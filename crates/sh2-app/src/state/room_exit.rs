@@ -1,0 +1,97 @@
+//! Clean gameplay/campaign/test-room teardown when returning to the Title / Main Menu
+//! (`SLUS_202.28` `GameMain` `case 0xb`/`0xc` `GameendMain`/`GameoverMain` -> `_Sh2sys = 2`,
+//! `gamemain.c:544-573`, `SH2-277`).
+
+use sh2_core::campaign::CampaignTickInput;
+use sh2_ui::menu::TitlePhase;
+
+use super::AppState;
+
+impl AppState {
+    /// Exits the current in-game room and returns to `target_phase` (e.g. `TitlePhase::MainMenu`
+    /// or `TitlePhase::TestRoomsSelect`), playing the menu Cancel cue for user-initiated exits.
+    pub fn exit_room_to_menu(&mut self, target_phase: TitlePhase) {
+        self.exit_room_to_menu_with_sfx(target_phase, true);
+    }
+
+    /// Exits the current in-game room and returns to `target_phase` silently (used by automatic
+    /// `GameoverMain` `0x001c4c70` / `GameendMain` `0x001c4830` -> `TitleMain` transitions).
+    pub fn exit_room_to_menu_silent(&mut self, target_phase: TitlePhase) {
+        self.exit_room_to_menu_with_sfx(target_phase, false);
+    }
+
+    /// Stops all active gameplay audio, resets simulation/combat/campaign/cutscene state,
+    /// clears held keyboard & gamepad inputs, and transitions back to `target_phase`.
+    fn exit_room_to_menu_with_sfx(&mut self, target_phase: TitlePhase, play_cancel_sfx: bool) {
+        self.async_loader.cancel_all();
+        self.clear_held_gameplay_keys();
+        self.gamepad.clear_held_state();
+        self.frame_gamepad_snapshot = None;
+        self.ingame_menus.close_all();
+        self.ingame_menus.gameover = sh2_ui::GameOverScreen::default();
+        self.drama_demo_session = None;
+        crate::rooms::fmv_player::stop_active_fmv_session(self);
+        self.loading_screen = None;
+        #[cfg(feature = "dev-tools")]
+        self.story_progression_room.cutaway_cache.clear();
+        self.cutaway_cache.clear();
+        self.native_cutaway_surface = None;
+        self.sh2ee_ty3_glb = None;
+        self.sh2ee_mon_glb = None;
+        self.campaign_orchestrator = None;
+        self.campaign_loaded_room = None;
+        self.campaign_pending_input = CampaignTickInput::default();
+        self.campaign_gamepad_stick_mask = 0;
+        self.campaign_messages.reset();
+        crate::rooms::campaign_room::ambient_voice::CampaignAmbientVoiceState::stop(self);
+        self.campaign_npcs.clear();
+        self.campaign_stage_props.clear();
+        self.campaign_stage_models.clear();
+        self.campaign_room_fake_spot = None;
+        self.campaign_pickups.clear();
+        self.campaign_boat_render = None;
+        self.campaign_credits_seq = None;
+        self.companion_maria = None;
+        self.outdoor_tile_pool.clear();
+        self.companion_gpu_maps.clear();
+        self.enemy_assets.evict_all();
+
+        // Reset combat & 60 Hz simulation state so dead player HP/mode, active enemies,
+        // spray particles, pending footsteps, and stale inputs never leak onto the Title Screen.
+        self.combat_arena
+            .reset_for_session(100.0, 100.0, sh2_core::combat::WeaponGrip::None);
+        self.combat_arena.ai.maria.reset();
+        self.combat_arena.ai.spray_emitter.clear();
+        self.upper_body_split_active = false;
+        self.last_combat_anim_key = None;
+        self.last_combat_anim_frame = 0.0;
+        self.struggle_button_press_count = 0;
+        self.sim_core.reset_for_title_menu();
+
+        // Stop all gameplay BGM, radio static, looping SFX, spatial handles, ambient voice, and FMV audio.
+        self.bgm_manager.stop_all(self.audio_engine.as_mut());
+        self.se_pool.reset();
+        self.standalone_stage_audio.reset();
+        if let Some(ref mut bank) = self.audio_bank {
+            bank.stop_all_looping_se();
+            bank.stop_all_spatial_handles();
+            bank.stop_active_cut_audio();
+            bank.clear_non_core_voice_afs_cache();
+        }
+        if let Some(ref mut engine) = self.audio_engine {
+            engine.stop_radio_tracks();
+            engine.stop_bgm(std::time::Duration::from_millis(120));
+            engine.stop_fmv_audio(std::time::Duration::from_millis(120));
+            engine.stop_voice(std::time::Duration::from_millis(50));
+            if play_cancel_sfx {
+                let _ = sh2_audio::play_menu_sound(
+                    engine,
+                    self.audio_bank.as_ref(),
+                    sh2_audio::SoundCueKind::Cancel,
+                );
+            }
+        }
+        self.menu_ctrl.return_to_menu(target_phase);
+        self.sync_cursor_grab_for_camera();
+    }
+}

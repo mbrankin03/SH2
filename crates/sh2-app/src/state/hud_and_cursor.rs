@@ -295,7 +295,10 @@ impl AppState {
         if want_hdr == is_hdr_now {
             return;
         }
-        let caps = self.surface.get_capabilities(&self.render_ctx.adapter);
+        let Some(ref surface) = self.surface else {
+            return;
+        };
+        let caps = surface.get_capabilities(&self.render_ctx.adapter);
         let (target_format, hdr_active) =
             crate::bootstrap::gpu_init::select_surface_format(&caps.formats, want_hdr);
         if self.surface_config.format == target_format
@@ -304,8 +307,7 @@ impl AppState {
             return;
         }
         self.surface_config.format = target_format;
-        self.surface
-            .configure(&self.render_ctx.device, &self.surface_config);
+        surface.configure(&self.render_ctx.device, &self.surface_config);
         self.render_ctx.set_hdr_output_enabled(hdr_active);
         self.blitter = sh2_renderer::SurfaceBlitter::new(&self.render_ctx.device, target_format);
         let src_view = if hdr_active {

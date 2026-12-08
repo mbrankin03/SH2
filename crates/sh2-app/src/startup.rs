@@ -50,7 +50,7 @@ pub(crate) fn handle_cli_early_exit_commands(cli_args: &CliArgs) {
     if cli_args.generate_save_pack {
         let cfg_path = std::path::Path::new("config.json");
         let cfg = sh2_core::config::AppConfig::load_from_file(cfg_path);
-        let save_dir = sh2_app::save_paths::resolve_save_dir(cfg_path, &cfg);
+        let save_dir = crate::save_paths::resolve_save_dir(cfg_path, &cfg);
         match sh2_debug::generate_checkpoint_save_pack(&save_dir) {
             Ok(count) => {
                 println!(
@@ -79,4 +79,47 @@ pub(crate) fn handle_cli_early_exit_commands(cli_args: &CliArgs) {
             }
         }
     }
+}
+
+/// Registers Android internal & external app-private storage paths and resolves the retail
+/// Silent Hill 2 `data/` root (`SH2-7`).
+///
+/// Must be called from `android_main` before spawning worker threads or constructing
+/// [`sh2_assets::AssetPathResolver`].
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub(crate) fn configure_android_storage_paths(
+    internal_dir: Option<std::path::PathBuf>,
+    external_dir: Option<std::path::PathBuf>,
+) -> Option<std::path::PathBuf> {
+    if let Some(ref dir) = internal_dir {
+        crate::save_paths::set_android_files_dir(dir.clone());
+    }
+    if let Some(ref dir) = external_dir {
+        crate::save_paths::set_android_external_data_dir(dir.clone());
+    }
+    let env_data_dir = std::env::var("SH2_DATA_DIR").ok();
+    let resolved = crate::save_paths::resolve_android_asset_root(
+        external_dir.as_deref(),
+        internal_dir.as_deref(),
+        env_data_dir.as_deref(),
+    );
+    if let Some(ref asset_root) = resolved {
+        if env_data_dir.is_none() {
+            std::env::set_var("SH2_DATA_DIR", asset_root);
+        }
+        tracing::info!(
+            "[Android] Resolved retail SH2 asset root at {}",
+            asset_root.display()
+        );
+    } else {
+        let expected = external_dir
+            .as_deref()
+            .or(internal_dir.as_deref())
+            .map(|p| p.join("data"));
+        tracing::warn!(
+            "[Android] Retail Silent Hill 2 `data/` directory not found. Push retail assets via `adb push` to {:?}",
+            expected
+        );
+    }
+    resolved
 }

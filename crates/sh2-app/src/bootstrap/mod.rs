@@ -13,9 +13,9 @@ use crate::assets::{
     room_cam_id_for_test_room, EnemyAssetCache,
 };
 use crate::cli::CliArgs;
+use crate::gamepad::GilrsGamepadPoller;
 use crate::rooms;
 use crate::state::{ActiveMapSource, AppState};
-use sh2_app::gamepad::GilrsGamepadPoller;
 use sh2_assets::formats::TextureLoader;
 use sh2_core::{ControlScheme, ScenarioKind, SimulationCore};
 #[cfg(feature = "dev-tools")]
@@ -34,12 +34,14 @@ use ui_and_fx::{init_ui_overlay_resources, upload_startup_fx_textures};
 pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -> AppState {
     let boot_resolver = sh2_assets::AssetPathResolver::resolve();
     let boot_sh2ee = boot_resolver.detect_sh2ee_install();
-    let boot_config_path = ["config.json", "../config.json", "../../config.json"]
-        .iter()
-        .find(|p| std::path::Path::new(p).exists())
-        .unwrap_or(&"config.json");
-    let startup_config =
-        sh2_core::config::AppConfig::load_for_install(boot_config_path, boot_sh2ee.is_installed());
+    let boot_config_path = crate::save_paths::resolve_config_path(
+        crate::save_paths::SavePlatform::current(),
+        crate::save_paths::android_files_dir(),
+    );
+    let startup_config = sh2_core::config::AppConfig::load_for_install(
+        &boot_config_path.to_string_lossy(),
+        boot_sh2ee.is_installed(),
+    );
     let gpu = init_window_and_gpu(event_loop, &startup_config);
     let window = gpu.window;
     let surface = gpu.surface;
@@ -266,7 +268,7 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
     .with_sh2ee_world_fixes(initial_sh2ee_world_fixes);
     let mut state = AppState {
         window,
-        surface,
+        surface: Some(surface),
         surface_config,
         render_ctx,
         blitter,
@@ -327,7 +329,7 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
             );
             gp
         },
-        pad_menu_repeat: sh2_app::gamepad::menu_repeat::PadMenuRepeat::default(),
+        pad_menu_repeat: crate::gamepad::menu_repeat::PadMenuRepeat::default(),
         frame_gamepad_snapshot: None,
         gpu_map,
         map_texture_bind_groups,

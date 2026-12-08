@@ -152,6 +152,58 @@ pub(super) fn init_window_and_gpu(
     }
 }
 
+/// Recreates a `winit` [`Window`] and Vulkan [`wgpu::Surface`] after an Android `Suspended` ->
+/// `Resumed` transition while reusing the existing [`wgpu::Instance`], [`wgpu::Adapter`], and
+/// [`wgpu::Device`] (`SH2-7`).
+pub(crate) fn recreate_window_and_surface(
+    event_loop: &ActiveEventLoop,
+    instance: &wgpu::Instance,
+    adapter: &wgpu::Adapter,
+    device: &wgpu::Device,
+    surface_config: &mut wgpu::SurfaceConfiguration,
+    startup_config: &sh2_core::config::AppConfig,
+) -> (Arc<Window>, wgpu::Surface<'static>, bool) {
+    let mut window_attributes = Window::default_attributes()
+        .with_title("Silent Hill 2 Open Port - Interactive Character & Skeletal Animation")
+        .with_inner_size(winit::dpi::LogicalSize::new(1280.0, 720.0))
+        .with_visible(true);
+    if matches!(
+        startup_config.video.display_mode,
+        sh2_core::config::WindowDisplayMode::BorderlessFullscreen
+            | sh2_core::config::WindowDisplayMode::ExclusiveFullscreen
+    ) {
+        window_attributes =
+            window_attributes.with_fullscreen(Some(winit::window::Fullscreen::Borderless(None)));
+    }
+
+    let window = Arc::new(
+        event_loop
+            .create_window(window_attributes)
+            .expect("Failed to recreate window on resume"),
+    );
+    let size = window.inner_size();
+    let surface = instance
+        .create_surface(Arc::clone(&window))
+        .expect("Failed to recreate window surface on resume");
+
+    let surface_caps = surface.get_capabilities(adapter);
+    let (surface_format, hdr_active) =
+        select_surface_format(&surface_caps.formats, startup_config.video.hdr_output);
+    let surface_usage = if surface_caps.usages.contains(wgpu::TextureUsages::COPY_SRC) {
+        wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC
+    } else {
+        wgpu::TextureUsages::RENDER_ATTACHMENT
+    };
+    surface_config.usage = surface_usage;
+    surface_config.format = surface_format;
+    surface_config.width = size.width.max(1);
+    surface_config.height = size.height.max(1);
+    surface_config.alpha_mode = surface_caps.alpha_modes[0];
+    surface.configure(device, surface_config);
+
+    (window, surface, hdr_active)
+}
+
 /// Selects the optimal swapchain [`wgpu::TextureFormat`] (`SH2-97`).
 ///
 /// When `request_hdr` is `true` and the surface advertises [`wgpu::TextureFormat::Rgba16Float`],

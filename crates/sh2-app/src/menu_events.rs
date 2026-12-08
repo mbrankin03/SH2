@@ -461,9 +461,9 @@ pub(crate) fn apply_pending_engine_config(state: &mut AppState) {
 
     if state.surface_config.present_mode != new_present_mode {
         state.surface_config.present_mode = new_present_mode;
-        state
-            .surface
-            .configure(&state.render_ctx.device, &state.surface_config);
+        if let Some(ref surface) = state.surface {
+            surface.configure(&state.render_ctx.device, &state.surface_config);
+        }
     }
 
     state.apply_texture_quality_async(cfg.video.texture_quality);

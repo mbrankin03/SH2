@@ -18,6 +18,9 @@ prototypes/
 # Target build directories
 target/
 build/
+android/.gradle/
+android/local.properties
+android/app/src/main/jniLibs/
 *.so
 *.apk
 *.o

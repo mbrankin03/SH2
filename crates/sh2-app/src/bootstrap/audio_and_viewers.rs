@@ -9,7 +9,7 @@ use crate::rooms;
 use crate::rooms::fmv_player::{ActiveFmvSession, FmvPlaybackSource, FmvPlaybackState};
 #[cfg(feature = "dev-tools")]
 use crate::rooms::fmv_room::open_viewer_fmv_session;
-use sh2_app::AppMenuController;
+use crate::AppMenuController;
 use sh2_audio::{AudioEngine, BgmManager, MenuAudioBank};
 use sh2_core::SimulationCore;
 #[cfg(feature = "dev-tools")]

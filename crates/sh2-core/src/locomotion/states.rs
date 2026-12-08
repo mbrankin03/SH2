@@ -4,6 +4,10 @@
 
 use std::f32::consts::PI;
 
+use super::control_2d::{
+    GREAT_KNIFE_WALK_2D_SPEEDS, STRAFE_RUN_2D_ANALOG_WATER_MULTIPLIER,
+    STRAFE_WALK_2D_AIM_RUN_CAP_MPS,
+};
 use super::tables::{
     state_bit, DIRECTION_OFFSET_EASE_RUN_RAD_PER_SEC, DIRECTION_OFFSET_EASE_WALK_RAD_PER_SEC,
     GREAT_KNIFE_BACK_SPEEDS, GREAT_KNIFE_QUICK_TURN_SPEED_RAD_PER_SEC, GREAT_KNIFE_STRAFE_SPEEDS,
@@ -32,6 +36,7 @@ impl PlayerLocomotionController {
         ty: f32,
         run_held: bool,
         stamina_limit: f32,
+        is_tank: bool,
     ) -> StateDynamicsOutput {
         // 3. Execute State Dynamics & Speeds (`m3_play_3d.c` / `m3_play_common.c`)
         let target_offset;
@@ -81,9 +86,14 @@ impl PlayerLocomotionController {
                 target_offset = self.direction_offset;
             }
             LocomotionState::Walk => {
-                // `lower_walk_3d` (0x00116630) / `lower_walk_3d_nata` (0x00115d30)
+                // `lower_walk_3d` (0x00116630) / `lower_walk_3d_nata` (0x00115d30) /
+                // `lower_walk_2d` (0x00111760) / `lower_walk_2d_nata` (0x001114c0 / sh2pc 0x00546bc0)
                 if input.is_great_knife {
-                    self.speed_mps = GREAT_KNIFE_WALK_SPEEDS[frame_idx];
+                    self.speed_mps = if is_tank {
+                        GREAT_KNIFE_WALK_SPEEDS[frame_idx]
+                    } else {
+                        GREAT_KNIFE_WALK_2D_SPEEDS[frame_idx]
+                    };
                 } else if input.is_digital_input {
                     if self.speed_mps > 0.0 && self.prev_state == LocomotionState::Back {
                         self.speed_mps = (self.speed_mps - 7.5 * dt).max(0.0);
@@ -122,8 +132,8 @@ impl PlayerLocomotionController {
                 self.stamina_frames = (self.stamina_frames - dt * 15.0).max(0.0);
             }
             LocomotionState::Back => {
-                // `lower_back_3d` (0x00116c70) / `lower_back_3d_nata` (0x00115e50)
-                if input.is_great_knife {
+                // `lower_back_3d` (0x00116c70) / `lower_back_3d_nata` (0x00115e50) / `lower_back_2d` (0x00111ae0)
+                if is_tank && input.is_great_knife {
                     self.speed_mps = GREAT_KNIFE_BACK_SPEEDS[frame_idx];
                 } else if input.is_digital_input {
                     if self.speed_mps > 0.0 && self.prev_state != LocomotionState::Back {
@@ -136,6 +146,11 @@ impl PlayerLocomotionController {
                     }
                 } else {
                     self.speed_mps = ty * 1.2;
+                    // `lower_back_2d` (`0x00111ae0`, lines 425-428): analog + run_held scales `+0xac` by 1.5x
+                    // before the final 1.5x (capped at 1.8000001) output multiplier on `+0xb0`.
+                    if !is_tank && run_held {
+                        self.speed_mps *= 1.5;
+                    }
                 }
 
                 // Back + Run speed boost (`0x00116c70` lines 977-992: 1.5x capped at 1.8 m/s)
@@ -166,22 +181,46 @@ impl PlayerLocomotionController {
                 self.stamina_frames = (self.stamina_frames - dt * 15.0).max(0.0);
             }
             LocomotionState::StrafeLeftWalk | LocomotionState::StrafeRightWalk => {
-                // `lower_lswalk_3d` (0x00117320) / `lower_rswalk_3d` (0x001178f0) / `*_nata`
-                if input.is_great_knife {
-                    self.speed_mps = GREAT_KNIFE_STRAFE_SPEEDS[frame_idx];
-                } else if self.speed_mps > 0.0 && self.prev_state == LocomotionState::Back {
-                    // Reversal deceleration from Back (`0x00117320` line 1097: -5.1 m/s^2)
-                    self.speed_mps = (self.speed_mps - 5.100_000_4 * dt).max(0.0);
-                } else {
-                    self.ramp_speed(1.3, 1.7, 3.4, dt);
-                }
+                // `lower_lswalk_3d` (0x00117320) / `lower_rswalk_3d` (0x001178f0) /
+                // `lower_lswalk_2d` (0x00111df0) / `lower_rswalk_2d` (0x001120b0)
+                if is_tank {
+                    if input.is_great_knife {
+                        self.speed_mps = GREAT_KNIFE_STRAFE_SPEEDS[frame_idx];
+                    } else if self.speed_mps > 0.0 && self.prev_state == LocomotionState::Back {
+                        // Reversal deceleration from Back (`0x00117320` line 1097: -5.1 m/s^2)
+                        self.speed_mps = (self.speed_mps - 5.100_000_4 * dt).max(0.0);
+                    } else {
+                        self.ramp_speed(1.3, 1.7, 3.4, dt);
+                    }
 
-                // Aim + Run speed boost (`0x00117320` lines 1105-1116: 1.5x capped at 1.8 m/s)
-                effective_speed_mps = if input.is_aiming && run_held {
-                    (self.speed_mps * 1.5).min(1.800_000_1)
+                    // Aim + Run speed boost (`0x00117320` lines 1105-1116: 1.5x capped at 1.8 m/s)
+                    effective_speed_mps = if input.is_aiming && run_held {
+                        (self.speed_mps * 1.5).min(1.800_000_1)
+                    } else {
+                        self.speed_mps
+                    };
                 } else {
-                    self.speed_mps
-                };
+                    if !input.is_digital_input {
+                        // `lower_lswalk_2d` (`0x00111df0`) / `lower_rswalk_2d` (`0x001120b0`): analog `stick_mag * 1.3`
+                        self.speed_mps = ty * 1.3;
+                    } else if self.speed_mps > 0.0 && self.prev_state == LocomotionState::Back {
+                        self.speed_mps = (self.speed_mps - 5.100_000_4 * dt).max(0.0);
+                    } else {
+                        let decel = if self.state == LocomotionState::StrafeRightWalk {
+                            5.0
+                        } else {
+                            3.4
+                        };
+                        self.ramp_speed(1.3, 1.7, decel, dt);
+                    }
+
+                    // 2D Aim + Run cap: `1.9499999 m/s` (`0x00111df0` line 546, `0x001120b0` line 616, sh2pc `0x006ef484`)
+                    effective_speed_mps = if run_held {
+                        (self.speed_mps * 1.5).min(STRAFE_WALK_2D_AIM_RUN_CAP_MPS)
+                    } else {
+                        self.speed_mps
+                    };
+                }
 
                 if !input.is_aiming {
                     yaw_rate = if input.is_great_knife {
@@ -283,11 +322,23 @@ impl PlayerLocomotionController {
                 offset_ease_rate = DIRECTION_OFFSET_EASE_RUN_RAD_PER_SEC;
             }
             LocomotionState::StrafeLeftRun | LocomotionState::StrafeRightRun => {
-                // `lower_lsrun_3d` (0x00118f20) / `lower_rsrun_3d` (0x001192f0)
+                // `lower_lsrun_3d` (0x00118f20) / `lower_rsrun_3d` (0x001192f0) /
+                // `lower_lsrun_2d` (0x00112be0) / `lower_rsrun_2d` (0x00112d80)
                 if !input.ampoule_active {
                     self.stamina_frames += dt * 30.0;
                 }
-                self.ramp_speed(3.8, 6.0, 6.0, dt);
+                if !is_tank && !input.is_digital_input {
+                    // `lower_lsrun_2d` (`0x00112be0` lines 867-871) / `lower_rsrun_2d` (`0x00112d80` lines 909-913):
+                    // analog `stick_mag * 3.8`, multiplied by `0.9` in water (`DAT_003c7f44 == 1`).
+                    let water_mul = if input.in_water {
+                        STRAFE_RUN_2D_ANALOG_WATER_MULTIPLIER
+                    } else {
+                        1.0
+                    };
+                    self.speed_mps = ty * 3.8 * water_mul;
+                } else {
+                    self.ramp_speed(3.8, 6.0, 6.0, dt);
+                }
                 effective_speed_mps = self.speed_mps;
                 if !input.is_aiming {
                     yaw_rate = if input.is_digital_input {

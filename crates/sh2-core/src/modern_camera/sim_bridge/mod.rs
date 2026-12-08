@@ -102,7 +102,7 @@ impl SimulationCore {
                     self.input.config.scheme == ControlScheme::Tank
                 }
                 GameplayCameraMode::OverTheShoulder | GameplayCameraMode::FirstPerson => {
-                    self.locomotion.cam_locked = false;
+                    self.locomotion.unlock_2d_camera_latch();
                     false
                 }
             };
@@ -132,6 +132,11 @@ impl SimulationCore {
                 health_fraction: self.scenario.health / 100.0,
                 is_maria_follower: false,
                 camera_yaw,
+                camera_move_smooth: mode != GameplayCameraMode::ClassicPs2Rail
+                    || self.camera.last_move_smooth,
+                search_view_active: mode == GameplayCameraMode::ClassicPs2Rail
+                    && self.input.state.search_view_active,
+                is_aiming: self.input.state.ready_weapon_pressed,
                 retreat_turn_reverse: self.input.config.retreat_turn
                     == crate::config::RetreatTurnMode::Reverse,
                 ..Default::default()

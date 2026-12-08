@@ -10,6 +10,9 @@
 //!   - `0x533ad0`: Stamina counter: 600 frames at full HP, run 3 stamina limit, stamina recovery when standing/walking.
 //!   - `0x5567b0`: Halting deceleration ($10\text{ m/s}^2$ normal, $20\text{ m/s}^2$ post-run).
 
+pub mod control_2d;
+#[cfg(test)]
+mod control_2d_tests;
 pub mod event_move;
 mod states;
 mod tables;
@@ -18,7 +21,15 @@ mod tests;
 mod types;
 
 use glam::Vec3;
-use std::f32::consts::{FRAC_PI_6, PI};
+use std::f32::consts::PI;
+
+pub use control_2d::{
+    classify_aim_quadrant_2d, is_2d_yaw_locked_state, player_change_angle_to_camera_y,
+    step_guard_2d_speed, AimQuadrant2D, Control2DResolved, Control2DState, AIM_QUADRANT_BACK_RAD,
+    AIM_QUADRANT_STRAFE_RAD, CAMERA_YAW_TURN_SCALE, GREAT_KNIFE_WALK_2D_SPEEDS,
+    GUARD_2D_PUSHBACK_END_FRAME, GUARD_2D_PUSHBACK_SPEED_MPS, PC_STICK_UNLOCK_ANGLE_RAD,
+    STRAFE_RUN_2D_ANALOG_WATER_MULTIPLIER, STRAFE_WALK_2D_AIM_RUN_CAP_MPS,
+};
 
 pub use event_move::{
     close_to_angle_target, EventMoveState, PlayerEventMoveController,
@@ -64,8 +75,10 @@ pub struct PlayerLocomotionController {
     pub cam_lock_yaw: f32,
     /// Stick angle at camera lock.
     pub stick_at_lock: f32,
-    /// Whether 2D camera lock is currently engaged.
+    /// Whether 2D camera lock is currently engaged (mirrors `control_2d.latched`).
     pub cam_locked: bool,
+    /// Full 1:1 PS2/PC 2D control double-buffered camera-cut yaw latch & aiming quadrant state (`m3_play_2d.c`).
+    pub control_2d: Control2DState,
     /// Dynamic allowed state transition bitmask.
     pub(crate) allowed_states: u32,
     /// Footstep phase counter (0.0 to 1.0 cycle).
@@ -99,6 +112,7 @@ impl PlayerLocomotionController {
             cam_lock_yaw: 0.0,
             stick_at_lock: 0.0,
             cam_locked: false,
+            control_2d: Control2DState::new(),
             allowed_states: get_allowed_transitions(LocomotionState::Stand),
             footstep_phase: 0.0,
             footstep_cooldown: 0.0,
@@ -110,6 +124,13 @@ impl PlayerLocomotionController {
     /// Reset internal controller state.
     pub fn reset(&mut self) {
         *self = Self::new();
+    }
+
+    /// Unlocks the 2D camera-cut yaw latch (used by free-orbit modern camera modes).
+    #[inline]
+    pub fn unlock_2d_camera_latch(&mut self) {
+        self.control_2d.unlock();
+        self.cam_locked = false;
     }
 
     /// Check if transition to target state is currently valid (`lower_flg_on` `0x00106400`).
@@ -213,7 +234,7 @@ impl PlayerLocomotionController {
         tx = tx.clamp(0.0, 1.0);
         ty = ty.clamp(0.0, 1.0);
 
-        let turn_dir = if tx > 0.0 {
+        let mut turn_dir = if tx > 0.0 {
             if input.stick_x > 0.0 {
                 1.0
             } else {
@@ -227,38 +248,31 @@ impl PlayerLocomotionController {
         let mut back = ty > 0.0 && input.stick_y < 0.0;
         let run_held = input.run_held;
 
-        // Directional / 2D Control Scheme handling (PC 0x547bf0 / 0x546760)
-        if !is_tank {
-            let mx = input.stick_x;
-            let my = input.stick_y;
-            let mag = (mx * mx + my * my).sqrt();
-            back = false;
-            tx = 0.0;
-            fwd = mag > 0.2;
-
-            if !fwd {
-                self.cam_locked = false;
-            } else {
-                let stick_angle = mx.atan2(my);
-                if !self.cam_locked
-                    || wrap_angle(stick_angle - self.stick_at_lock).abs() >= FRAC_PI_6
-                {
-                    self.cam_lock_yaw = input.camera_yaw;
-                    self.stick_at_lock = stick_angle;
-                    self.cam_locked = true;
-                }
-                let target_yaw = self.cam_lock_yaw + stick_angle;
-                let diff = wrap_angle(target_yaw - *current_yaw);
-                let turn_rate = 20.0 * 0.323_457_87 * dt;
-                *current_yaw += diff * turn_rate.clamp(0.0, 1.0);
-                ty = (mag / 0.79).clamp(0.0, 1.0);
-            }
-        }
-
-        // 2. State Resolution & Permissions (`PlayerUpdateStatusLower3D` 0x0011a430)
-        let sl = input.strafe_left;
-        let sr = input.strafe_right;
+        let mut sl = input.strafe_left;
+        let mut sr = input.strafe_right;
         let quick_turn = input.quick_turn_pressed || (sl && sr);
+
+        // Directional / 2D Control Scheme (`SLUS_202.28` `m3_play_2d.c` / `sh2pc.exe` `0x00547fa0`)
+        let resolved_2d = if !is_tank {
+            let res = self
+                .control_2d
+                .resolve_tick(input, *current_yaw, self.state);
+            self.cam_locked = self.control_2d.latched;
+            self.cam_lock_yaw = self.control_2d.active_read_yaw();
+            self.stick_at_lock = self.control_2d.stick_angle_at_latch;
+            tx = 0.0;
+            turn_dir = 0.0;
+            ty = res.stick_mag;
+            fwd = res.fwd;
+            back = res.back;
+            sl = res.strafe_left;
+            sr = res.strafe_right;
+            Some(res)
+        } else {
+            None
+        };
+
+        // 2. State Resolution & Permissions (`PlayerUpdateStatusLower3D` 0x0011a430 / `Lower2D` 0x00113470)
         let can_run = run_held && !input.wall_ahead && !input.is_great_knife && !input.is_aiming;
 
         let mut desired_state = None;
@@ -367,9 +381,17 @@ impl PlayerLocomotionController {
         let chosen_state = desired_state.unwrap_or(LocomotionState::Stand);
         self.enter_state(chosen_state);
 
-        // 3. Execute State Dynamics & Speeds (`m3_play_3d.c` / `m3_play_common.c`)
-        let dyn_out =
-            self.execute_state_dynamics(input, current_yaw, dt, tx, ty, run_held, stamina_limit);
+        // 3. Execute State Dynamics & Speeds (`m3_play_3d.c` / `m3_play_2d.c` / `m3_play_common.c`)
+        let dyn_out = self.execute_state_dynamics(
+            input,
+            current_yaw,
+            dt,
+            tx,
+            ty,
+            run_held,
+            stamina_limit,
+            is_tank,
+        );
         let target_offset = dyn_out.target_offset;
         let offset_ease_rate = dyn_out.offset_ease_rate;
         let snap_offset_directly = dyn_out.snap_offset_directly;
@@ -414,7 +436,24 @@ impl PlayerLocomotionController {
         };
         let final_speed_units_per_sec =
             effective_speed_mps * SH2_WORLD_UNIT_SCALE * speed_multiplier;
-        let move_angle = *current_yaw + self.direction_offset;
+        // `PlayerUpdatePosition2D` (`SLUS_202.28` `0x001153d0` / `sh2pc.exe` `0x00548fa0`):
+        // - Locked states (`WallF`, `Fall`, `QuickTurn`): skip `PlayerChangeAngleToCameraY`, move along `yaw + offset`.
+        // - Aiming (`is_aiming`): skip `PlayerChangeAngleToCameraY`, translate directly along `move_world_angle` (`+0xb8`).
+        // - Normal 2D: converge `current_yaw` via `PlayerChangeAngleToCameraY`, then translate along `current_yaw` (`+0x34`).
+        let move_angle = if let Some(res_2d) = resolved_2d {
+            if is_2d_yaw_locked_state(self.state) {
+                *current_yaw + self.direction_offset
+            } else if input.is_aiming {
+                res_2d.move_world_angle
+            } else {
+                if res_2d.stick_mag > 0.0 {
+                    player_change_angle_to_camera_y(current_yaw, res_2d.move_world_angle, dt);
+                }
+                *current_yaw
+            }
+        } else {
+            *current_yaw + self.direction_offset
+        };
 
         // Slope cos^2 scaling (`PlayerUpdatePosition3D` 0x0011c340 lines 3039-3042)
         let cos_nx = input.floor_normal.x.cos();

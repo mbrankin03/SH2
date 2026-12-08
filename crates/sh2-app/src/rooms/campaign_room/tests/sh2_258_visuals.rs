@@ -99,6 +99,13 @@ fn sh2_258_ap42_b_clo_cutout_hands_and_bone_animation_visual_proof() {
         ctx.render_scene_multi_map(&[], &items);
         skin
     };
+    // Verify `T(pos) * Rz(angle) * R_bind` (`sh2pc.exe` `0x0054fd50`) keeps `bone[2]` (minute hand)
+    // purely in the clock-face XY plane with zero out-of-plane Z-tilt (`|m[2][0]|, |m[2][1]| < 1e-4`).
+    assert!(
+        skin_910[2][2][0].abs() < 1e-4 && skin_910[2][2][1].abs() < 1e-4,
+        "b_clo.mdl bone[2] (minute hand) must have zero out-of-plane Z-tilt, got row2={:?}",
+        skin_910[2][2]
+    );
     let rgba_910 = readback_ldr(&ctx, "SH2-258 b_clo 9:10");
     save_preview_png_in_env_dir(
         "SH2_PREVIEW_OUT",

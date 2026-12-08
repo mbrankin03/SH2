@@ -219,18 +219,29 @@ impl CampaignStagePropCache {
                             [0.0, 0.0, 0.0, 1.0],
                         ]
                     };
+                    let apply_local_rz = |mut loc: [[f32; 4]; 4], angle: f32| -> [[f32; 4]; 4] {
+                        let (tx, ty, tz) = (loc[0][3], loc[1][3], loc[2][3]);
+                        loc[0][3] = 0.0;
+                        loc[1][3] = 0.0;
+                        loc[2][3] = 0.0;
+                        loc = mat4_mul(rz_mat4(angle), loc);
+                        loc[0][3] = tx;
+                        loc[1][3] = ty;
+                        loc[2][3] = tz;
+                        loc
+                    };
                     // Match `sh2pc.exe` `0x00538fe0` -> `0x0054fd50` -> `0x00419781`:
-                    // compose `Rz(angle)` onto `bind_locals[i]` (preserving each hand bone's
-                    // bind-pose local translation and rest orientation) rather than overwriting
-                    // `bind_locals[i]`'s 3x3 rotation.
+                    // `D3DXMatrixMultiply(out, bind_local, mat_rot)` in D3D row-vector convention
+                    // transposes to `T(pos) * Rz(angle) * R_bind` in column-vector convention,
+                    // keeping `bone[2]`'s tilted rest matrix strictly inside the clock-face plane.
                     let n = shared.model.parents.len().min(shared.bind_locals.len());
                     inst.pose_scratch.clear();
                     for i in 0..n {
                         let mut loc = shared.bind_locals[i];
                         if i == 2 {
-                            loc = mat4_mul(loc, rz_mat4(min_z));
+                            loc = apply_local_rz(loc, min_z);
                         } else if i == 3 {
-                            loc = mat4_mul(loc, rz_mat4(hour_z));
+                            loc = apply_local_rz(loc, hour_z);
                         }
                         let p = shared.model.parents[i];
                         if p == 255 || (p as usize) >= n {

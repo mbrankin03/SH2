@@ -6,9 +6,10 @@ use sh2_core::campaign::CampaignNpcKind;
 use sh2_core::config::WorldTextureQuality;
 
 use crate::assets::{
-    find_map_file_for_room_for_quality, load_indoor_companion_maps_for_quality,
-    load_map_for_quality_from_roots, prepare_character_texture_reload_cpu, CharacterTextureSource,
-    EnemyAssetSlot, PreparedCharacterTextureSlot, PreparedMapAssets,
+    find_map_file_for_room_for_quality_with_fixes,
+    load_indoor_companion_maps_for_quality_with_fixes, load_map_for_quality_from_roots_with_fixes,
+    prepare_character_texture_reload_cpu, CharacterTextureSource, EnemyAssetSlot,
+    PreparedCharacterTextureSlot, PreparedMapAssets,
 };
 use crate::state::{ActiveMapSource, AppState};
 
@@ -36,6 +37,7 @@ struct ReloadCharTask<K> {
 /// Pure-CPU prepared texture reload bundle ready for fast main-thread GPU bind-group swap (`SH2-219`).
 pub(crate) struct PreparedTextureReload {
     pub quality: WorldTextureQuality,
+    pub enable_sh2ee_world_fixes: bool,
     /// Snapshot of `state.active_map_source` when spawned, preventing stale overwrites after transitions.
     pub expected_map_source: ActiveMapSource,
     /// Snapshot of `campaign_loaded_room` ID when spawned, preventing stale overwrites across room loads.
@@ -62,18 +64,20 @@ pub(crate) struct PreparedTextureReload {
 pub(crate) struct PendingTextureReload {
     pub generation: u64,
     pub quality: WorldTextureQuality,
+    pub enable_sh2ee_world_fixes: bool,
     pub rx: Receiver<PreparedTextureReload>,
 }
 
 /// Spawns a background worker thread that prepares all active character, NPC, prop, enemy,
 /// indoor-room `.map`, and cutscene texture bind groups for `quality` without stalling the main
-/// thread (`SH2-219`).
+/// thread (`SH2-219`, `SH2-270`).
 ///
 /// Inactive characters (such as `maria` when `!state.active_maria`) are skipped cleanly.
 pub(crate) fn spawn_texture_reload(
     state: &AppState,
     generation: u64,
     quality: WorldTextureQuality,
+    enable_sh2ee_world_fixes: bool,
 ) -> PendingTextureReload {
     let supports_bc = state.render_ctx.supports_bc_compression();
     let expected_map_source = state.active_map_source;
@@ -82,6 +86,9 @@ pub(crate) fn spawn_texture_reload(
         .as_ref()
         .map(|(m, _)| m.room_id.clone());
     let expected_drama_catalog_index = state.drama_demo_session.as_ref().map(|s| s.catalog_index);
+    let fixes_changed = (quality == WorldTextureQuality::OriginalPs2
+        || state.loaded_texture_quality == WorldTextureQuality::OriginalPs2)
+        && state.loaded_sh2ee_world_fixes != enable_sh2ee_world_fixes;
 
     let map_reload_spec: Option<MapReloadSpec> = match state.active_map_source {
         ActiveMapSource::Campaign => {
@@ -89,7 +96,7 @@ pub(crate) fn spawn_texture_reload(
                 .campaign_loaded_room
                 .as_ref()
                 .and_then(|(manifest, loaded_q)| {
-                    if *loaded_q != quality
+                    if (*loaded_q != quality || fixes_changed)
                         && (!manifest.is_outdoor || state.outdoor_tile_pool.resident_count() == 0)
                     {
                         Some(MapReloadSpec::Campaign {
@@ -173,7 +180,10 @@ pub(crate) fn spawn_texture_reload(
 
     let (drama_actor_tasks, drama_stage_map_spec) =
         if let Some(ref session) = state.drama_demo_session {
-            if session.loaded_quality != quality {
+            let drama_fixes_changed = (quality == WorldTextureQuality::OriginalPs2
+                || session.loaded_quality == WorldTextureQuality::OriginalPs2)
+                && session.loaded_sh2ee_world_fixes != enable_sh2ee_world_fixes;
+            if session.loaded_quality != quality || drama_fixes_changed {
                 let actors = session
                     .actor_assets
                     .iter()
@@ -214,12 +224,19 @@ pub(crate) fn spawn_texture_reload(
                 MapReloadSpec::Campaign {
                     map_rel_path,
                     room_id,
-                } => load_map_for_quality_from_roots(&map_rel_path, &room_id, quality).map(|m| {
-                    indoor_companion_maps = load_indoor_companion_maps_for_quality(
+                } => load_map_for_quality_from_roots_with_fixes(
+                    &map_rel_path,
+                    &room_id,
+                    quality,
+                    enable_sh2ee_world_fixes,
+                )
+                .map(|m| {
+                    indoor_companion_maps = load_indoor_companion_maps_for_quality_with_fixes(
                         &m,
                         &map_rel_path,
                         &room_id,
                         quality,
+                        enable_sh2ee_world_fixes,
                     )
                     .into_iter()
                     .map(|comp| PreparedMapAssets::prepare_cpu(comp, quality, supports_bc))
@@ -227,7 +244,11 @@ pub(crate) fn spawn_texture_reload(
                     PreparedMapAssets::prepare_cpu(m, quality, supports_bc)
                 }),
                 MapReloadSpec::TestRoom(room) => {
-                    let (map, _, _, _) = find_map_file_for_room_for_quality(room, quality);
+                    let (map, _, _, _) = find_map_file_for_room_for_quality_with_fixes(
+                        room,
+                        quality,
+                        enable_sh2ee_world_fixes,
+                    );
                     Some(PreparedMapAssets::prepare_cpu(map, quality, supports_bc))
                 }
                 #[cfg(feature = "dev-tools")]
@@ -236,10 +257,20 @@ pub(crate) fn spawn_texture_reload(
                     room_id,
                     fallback_room,
                 } => {
-                    let map = load_map_for_quality_from_roots(map_rel_path, room_id, quality)
-                        .unwrap_or_else(|| {
-                            find_map_file_for_room_for_quality(fallback_room, quality).0
-                        });
+                    let map = load_map_for_quality_from_roots_with_fixes(
+                        map_rel_path,
+                        room_id,
+                        quality,
+                        enable_sh2ee_world_fixes,
+                    )
+                    .unwrap_or_else(|| {
+                        find_map_file_for_room_for_quality_with_fixes(
+                            fallback_room,
+                            quality,
+                            enable_sh2ee_world_fixes,
+                        )
+                        .0
+                    });
                     Some(PreparedMapAssets::prepare_cpu(map, quality, supports_bc))
                 }
             });
@@ -311,18 +342,30 @@ pub(crate) fn spawn_texture_reload(
                 .collect();
             let mut drama_companion_maps = Vec::new();
             let drama_stage_map = drama_stage_map_spec.and_then(|(path, stage_name)| {
-                load_map_for_quality_from_roots(&path, &stage_name, quality).map(|m| {
-                    drama_companion_maps =
-                        load_indoor_companion_maps_for_quality(&m, &path, &stage_name, quality)
-                            .into_iter()
-                            .map(|comp| PreparedMapAssets::prepare_cpu(comp, quality, supports_bc))
-                            .collect();
+                load_map_for_quality_from_roots_with_fixes(
+                    &path,
+                    &stage_name,
+                    quality,
+                    enable_sh2ee_world_fixes,
+                )
+                .map(|m| {
+                    drama_companion_maps = load_indoor_companion_maps_for_quality_with_fixes(
+                        &m,
+                        &path,
+                        &stage_name,
+                        quality,
+                        enable_sh2ee_world_fixes,
+                    )
+                    .into_iter()
+                    .map(|comp| PreparedMapAssets::prepare_cpu(comp, quality, supports_bc))
+                    .collect();
                     PreparedMapAssets::prepare_cpu(m, quality, supports_bc)
                 })
             });
 
             let _ = tx.send(PreparedTextureReload {
                 quality,
+                enable_sh2ee_world_fixes,
                 expected_map_source,
                 expected_campaign_room_id,
                 expected_drama_catalog_index,
@@ -343,6 +386,7 @@ pub(crate) fn spawn_texture_reload(
     PendingTextureReload {
         generation,
         quality,
+        enable_sh2ee_world_fixes,
         rx,
     }
 }
@@ -462,6 +506,7 @@ pub(crate) fn step_prepared_texture_reload_upload(
                     })
                     .collect();
                 session.loaded_quality = quality;
+                session.loaded_sh2ee_world_fixes = prepared.enable_sh2ee_world_fixes;
                 return false;
             }
         }
@@ -470,10 +515,12 @@ pub(crate) fn step_prepared_texture_reload_upload(
     if let Some(ref mut session) = state.drama_demo_session {
         if Some(session.catalog_index) == prepared.expected_drama_catalog_index {
             session.loaded_quality = quality;
+            session.loaded_sh2ee_world_fixes = prepared.enable_sh2ee_world_fixes;
         }
     }
 
     state.loaded_texture_quality = quality;
+    state.loaded_sh2ee_world_fixes = prepared.enable_sh2ee_world_fixes;
     tracing::info!(
         "[Options] Completed incremental async texture quality reload (tier={:?})",
         quality

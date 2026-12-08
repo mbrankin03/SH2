@@ -8,7 +8,7 @@ use std::time::Instant;
 use winit::event_loop::ActiveEventLoop;
 
 use crate::assets::{
-    find_cld_file_for_room, find_map_file_for_room_for_quality, load_character_asset,
+    find_cld_file_for_room, find_map_file_for_room_for_quality_with_fixes, load_character_asset,
     room_cam_id_for_test_room, EnemyAssetCache,
 };
 use crate::cli::CliArgs;
@@ -53,8 +53,13 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
         .initial_test_room
         .unwrap_or(TestRoomKind::ObservationDeck);
     let initial_tex_quality = startup_config.video.texture_quality;
+    let initial_sh2ee_world_fixes = startup_config.game.enable_sh2ee_world_fixes;
     let (map_file, player_pos, player_yaw, fog_uniforms) =
-        find_map_file_for_room_for_quality(initial_room, initial_tex_quality);
+        find_map_file_for_room_for_quality_with_fixes(
+            initial_room,
+            initial_tex_quality,
+            initial_sh2ee_world_fixes,
+        );
 
     // Upload ONLY the active `WorldTextureQuality` tier instead of triple-parsing `.map`s and
     // keeping Vanilla + SH2:EE + 4K all resident in VRAM simultaneously (`SH2-181`).
@@ -256,7 +261,8 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
         resolver.sh2e_dir.clone(),
         initial_tex_quality,
         render_ctx.supports_bc_compression(),
-    );
+    )
+    .with_sh2ee_world_fixes(initial_sh2ee_world_fixes);
     let mut state = AppState {
         window,
         surface,
@@ -326,6 +332,7 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
         outdoor_tile_pool,
         active_map_source: ActiveMapSource::TestRoom(initial_room),
         loaded_texture_quality: initial_tex_quality,
+        loaded_sh2ee_world_fixes: initial_sh2ee_world_fixes,
         async_loader: crate::async_loader::AsyncLoadCoordinator::default(),
         character,
         maria,

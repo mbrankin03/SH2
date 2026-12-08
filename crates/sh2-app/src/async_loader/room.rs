@@ -11,8 +11,8 @@ use sh2_renderer::fog::FogUniforms;
 use sh2_ui::menu::TestRoomKind;
 
 use crate::assets::{
-    find_cld_file_for_room, find_map_file_for_room_for_quality,
-    load_indoor_companion_maps_for_quality, load_map_for_quality_from_roots,
+    find_cld_file_for_room, find_map_file_for_room_for_quality_with_fixes,
+    load_indoor_companion_maps_for_quality_with_fixes, load_map_for_quality_from_roots_with_fixes,
     prepare_character_asset_cpu, EnemyAssetSlot, PreparedCharacterAsset, PreparedMapAssets,
 };
 use crate::rooms::campaign_room::loader::fog_for_campaign_manifest;
@@ -23,6 +23,7 @@ pub(crate) struct PreparedRoomLoad {
     pub manifest: RoomLoadManifest,
     pub quality: WorldTextureQuality,
     pub prefer_sh2ee: bool,
+    pub enable_sh2ee_world_fixes: bool,
     pub prepared_map: Option<PreparedMapAssets>,
     pub companion_maps: Vec<PreparedMapAssets>,
     pub fallback_map: Option<(PreparedMapAssets, FogUniforms)>,
@@ -39,11 +40,13 @@ pub(crate) struct PendingRoomLoad {
 
 /// Spawns a background worker thread to load & CPU-prepare the `.map`, 4K textures, `.cld`, and
 /// any newly needed enemy species assets for `manifest` without blocking `RedrawRequested` (`SH2-219`).
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn spawn_room_load(
     generation: u64,
     manifest: RoomLoadManifest,
     quality: WorldTextureQuality,
     prefer_sh2ee: bool,
+    enable_sh2ee_world_fixes: bool,
     supports_bc: bool,
     needed_enemy_slots: Vec<EnemyAssetSlot>,
     missing_enemy_slots: Vec<EnemyAssetSlot>,
@@ -57,6 +60,7 @@ pub(crate) fn spawn_room_load(
                 manifest,
                 quality,
                 prefer_sh2ee,
+                enable_sh2ee_world_fixes,
                 supports_bc,
                 needed_enemy_slots,
                 missing_enemy_slots,
@@ -66,10 +70,12 @@ pub(crate) fn spawn_room_load(
     PendingRoomLoad { generation, rx }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn prepare_room_load_cpu(
     manifest: RoomLoadManifest,
     quality: WorldTextureQuality,
     prefer_sh2ee: bool,
+    enable_sh2ee_world_fixes: bool,
     supports_bc: bool,
     needed_enemy_slots: Vec<EnemyAssetSlot>,
     missing_enemy_slots: Vec<EnemyAssetSlot>,
@@ -79,15 +85,19 @@ fn prepare_room_load_cpu(
     let mut prepared_map = None;
     let mut companion_maps = Vec::new();
     let mut fallback_map = None;
-    if let Some(active_map) =
-        load_map_for_quality_from_roots(&manifest.map_rel_path, &manifest.room_id, quality)
-    {
+    if let Some(active_map) = load_map_for_quality_from_roots_with_fixes(
+        &manifest.map_rel_path,
+        &manifest.room_id,
+        quality,
+        enable_sh2ee_world_fixes,
+    ) {
         if !manifest.is_outdoor {
-            for comp in load_indoor_companion_maps_for_quality(
+            for comp in load_indoor_companion_maps_for_quality_with_fixes(
                 &active_map,
                 &manifest.map_rel_path,
                 &manifest.room_id,
                 quality,
+                enable_sh2ee_world_fixes,
             ) {
                 companion_maps.push(PreparedMapAssets::prepare_cpu(comp, quality, supports_bc));
             }
@@ -99,8 +109,11 @@ fn prepare_room_load_cpu(
         ));
     } else {
         let fb_room = fallback_test_room_for_stage(manifest.stage_id);
-        let (fb_map, _fb_pos, _fb_yaw, fb_fog) =
-            find_map_file_for_room_for_quality(fb_room, quality);
+        let (fb_map, _fb_pos, _fb_yaw, fb_fog) = find_map_file_for_room_for_quality_with_fixes(
+            fb_room,
+            quality,
+            enable_sh2ee_world_fixes,
+        );
         fallback_map = Some((
             PreparedMapAssets::prepare_cpu(fb_map, quality, supports_bc),
             fb_fog,
@@ -135,6 +148,7 @@ fn prepare_room_load_cpu(
         manifest,
         quality,
         prefer_sh2ee,
+        enable_sh2ee_world_fixes,
         prepared_map,
         companion_maps,
         fallback_map,
@@ -213,9 +227,10 @@ pub(crate) fn apply_prepared_room_load(
             let block_no =
                 sh2_renderer::GpuMap::parse_base_room_id_from_map_name(&manifest.room_id);
             let tile_cld = prepared.parsed_cld.as_ref().map(CollisionWorld::from_cld);
-            let _ = state
-                .outdoor_tile_pool
-                .set_texture_quality(active_tex_quality);
+            let _ = state.outdoor_tile_pool.set_texture_quality_with_fixes(
+                active_tex_quality,
+                prepared.enable_sh2ee_world_fixes,
+            );
             // Transfer ownership of the starting outdoor tile into `outdoor_tile_pool` and
             // release `AppState`'s strong refs so its VRAM is freed once evicted (`SH2-225`).
             let tile_gpu_map = std::mem::replace(

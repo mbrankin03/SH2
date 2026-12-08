@@ -441,6 +441,7 @@ fn tick_menu_and_loading_screen(state: &mut AppState, dt_sec: f32) {
                     sh2_core::campaign::resolve_stage_manifest(start_stage, None, false, false);
                 let quality = state.target_texture_quality();
                 let prefer_sh2ee = quality != sh2_core::config::WorldTextureQuality::OriginalPs2;
+                let enable_sh2ee_world_fixes = state.configured_sh2ee_world_fixes();
                 let supports_bc = state.render_ctx.supports_bc_compression();
                 let room_id = manifest.room_id.clone();
                 let gen = state.async_loader.next_generation();
@@ -449,6 +450,7 @@ fn tick_menu_and_loading_screen(state: &mut AppState, dt_sec: f32) {
                     manifest,
                     quality,
                     prefer_sh2ee,
+                    enable_sh2ee_world_fixes,
                     supports_bc,
                     Vec::new(),
                     Vec::new(),
@@ -457,6 +459,7 @@ fn tick_menu_and_loading_screen(state: &mut AppState, dt_sec: f32) {
                     stage_id: start_stage,
                     room_id,
                     quality,
+                    enable_sh2ee_world_fixes,
                     pending,
                 });
             }

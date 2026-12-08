@@ -29,6 +29,7 @@ pub(crate) struct PrewarmRoom {
     pub stage_id: u16,
     pub room_id: String,
     pub quality: sh2_core::config::WorldTextureQuality,
+    pub enable_sh2ee_world_fixes: bool,
     pub pending: PendingRoomLoad,
 }
 

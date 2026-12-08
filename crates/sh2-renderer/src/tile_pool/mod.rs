@@ -39,6 +39,7 @@ struct LoadJob {
     data_dir: PathBuf,
     sh2e_dir: Option<PathBuf>,
     texture_quality: WorldTextureQuality,
+    enable_sh2ee_world_fixes: bool,
     supports_bc: bool,
 }
 
@@ -55,6 +56,7 @@ struct LoadedTile {
     area: OutdoorArea,
     block_no: u16,
     texture_quality: WorldTextureQuality,
+    enable_sh2ee_world_fixes: bool,
     map: Option<MapFile>,
     prepared_textures: Vec<PreparedTileTexture>,
     collision: Option<CollisionWorld>,
@@ -67,6 +69,8 @@ pub struct ResidentOutdoorTile {
     pub block_no: u16,
     /// Active [`WorldTextureQuality`] tier this resident tile was built with (`SH2-202`).
     pub texture_quality: WorldTextureQuality,
+    /// Whether native-resolution `sh2e/` parity texture fixes were active when this tile was built (`SH2-270`).
+    pub enable_sh2ee_world_fixes: bool,
     /// Consolidated GPU vertex/index buffers and sorted batches.
     pub gpu_map: Arc<GpuMap>,
     /// Per-material diffuse texture bind groups indexed by [`crate::GpuMapBatch::material_index`].
@@ -80,6 +84,7 @@ pub struct GpuOutdoorTilePool {
     data_dir: PathBuf,
     sh2e_dir: Option<PathBuf>,
     texture_quality: WorldTextureQuality,
+    enable_sh2ee_world_fixes: bool,
     supports_bc: bool,
     generation: u64,
     active_area: Option<OutdoorArea>,
@@ -142,6 +147,7 @@ impl GpuOutdoorTilePool {
             data_dir,
             sh2e_dir,
             texture_quality,
+            enable_sh2ee_world_fixes: false,
             supports_bc,
             generation: 0,
             active_area: None,
@@ -168,6 +174,35 @@ impl GpuOutdoorTilePool {
         self.texture_quality
     }
 
+    /// Builder helper to configure native-resolution `sh2e/` parity texture fixes for
+    /// [`WorldTextureQuality::OriginalPs2`] tiles (`SH2-270`).
+    #[must_use]
+    pub const fn with_sh2ee_world_fixes(mut self, enabled: bool) -> Self {
+        self.enable_sh2ee_world_fixes = enabled;
+        self
+    }
+
+    /// Returns whether native-resolution `sh2e/` parity texture fixes are enabled for
+    /// [`WorldTextureQuality::OriginalPs2`] tiles (`SH2-270`).
+    #[inline]
+    #[must_use]
+    pub const fn enable_sh2ee_world_fixes(&self) -> bool {
+        self.enable_sh2ee_world_fixes
+    }
+
+    /// Returns whether `tile` matches the requested `(quality, enable_sh2ee_world_fixes)` policy.
+    #[inline]
+    #[must_use]
+    pub fn tile_matches_policy(
+        tile: &ResidentOutdoorTile,
+        quality: WorldTextureQuality,
+        enable_sh2ee_world_fixes: bool,
+    ) -> bool {
+        tile.texture_quality == quality
+            && (quality != WorldTextureQuality::OriginalPs2
+                || tile.enable_sh2ee_world_fixes == enable_sh2ee_world_fixes)
+    }
+
     /// Updates the active [`WorldTextureQuality`] tier (`SH2-183`, `SH2-202`).
     ///
     /// When the tier changes, bumps `generation` and cancels pending in-flight jobs so stale
@@ -178,7 +213,25 @@ impl GpuOutdoorTilePool {
     /// Returns `true` if the quality tier changed and the caller should immediately re-plan via
     /// [`sh2_core::world::OutdoorTileStreamer::force_replan_at`] and call [`Self::apply_plan`].
     pub fn set_texture_quality(&mut self, quality: WorldTextureQuality) -> bool {
-        if self.texture_quality == quality {
+        self.set_texture_quality_with_fixes(quality, self.enable_sh2ee_world_fixes)
+    }
+
+    /// Updates both [`WorldTextureQuality`] and `enable_sh2ee_world_fixes` (`SH2-270`).
+    ///
+    /// Bumps `generation` and triggers re-streaming whenever `quality` changes OR when
+    /// `enable_sh2ee_world_fixes` changes while in [`WorldTextureQuality::OriginalPs2`].
+    pub fn set_texture_quality_with_fixes(
+        &mut self,
+        quality: WorldTextureQuality,
+        enable_sh2ee_world_fixes: bool,
+    ) -> bool {
+        let quality_changed = self.texture_quality != quality;
+        let fixes_matter = quality == WorldTextureQuality::OriginalPs2
+            || self.texture_quality == WorldTextureQuality::OriginalPs2;
+        let fixes_changed =
+            fixes_matter && self.enable_sh2ee_world_fixes != enable_sh2ee_world_fixes;
+        self.enable_sh2ee_world_fixes = enable_sh2ee_world_fixes;
+        if !quality_changed && !fixes_changed {
             return false;
         }
         self.texture_quality = quality;
@@ -223,6 +276,7 @@ impl GpuOutdoorTilePool {
             ResidentOutdoorTile {
                 block_no,
                 texture_quality: self.texture_quality,
+                enable_sh2ee_world_fixes: self.enable_sh2ee_world_fixes,
                 gpu_map,
                 texture_bind_groups,
                 collision,
@@ -266,10 +320,13 @@ impl GpuOutdoorTilePool {
         if let Some(tx) = &self.job_tx {
             for req in &plan.load_queue {
                 let block_no = req.tile.block_no;
-                let already_at_target_quality = self
-                    .resident
-                    .get(&block_no)
-                    .is_some_and(|t| t.texture_quality == self.texture_quality);
+                let already_at_target_quality = self.resident.get(&block_no).is_some_and(|t| {
+                    Self::tile_matches_policy(
+                        t,
+                        self.texture_quality,
+                        self.enable_sh2ee_world_fixes,
+                    )
+                });
                 if already_at_target_quality || self.in_flight.contains(&(area, block_no)) {
                     continue;
                 }
@@ -285,6 +342,7 @@ impl GpuOutdoorTilePool {
                         data_dir: self.data_dir.clone(),
                         sh2e_dir: self.sh2e_dir.clone(),
                         texture_quality: self.texture_quality,
+                        enable_sh2ee_world_fixes: self.enable_sh2ee_world_fixes,
                         supports_bc: self.supports_bc,
                     })
                     .is_ok()
@@ -362,6 +420,7 @@ impl GpuOutdoorTilePool {
                     ResidentOutdoorTile {
                         block_no: done.block_no,
                         texture_quality: done.texture_quality,
+                        enable_sh2ee_world_fixes: done.enable_sh2ee_world_fixes,
                         gpu_map,
                         texture_bind_groups,
                         collision: done.collision,

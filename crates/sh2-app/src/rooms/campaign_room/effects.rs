@@ -29,6 +29,7 @@ impl CampaignRoomController {
             .video
             .texture_quality
             != sh2_core::config::WorldTextureQuality::OriginalPs2;
+        let enable_sh2ee_world_fixes = state.configured_sh2ee_world_fixes();
 
         if let Some(ref manifest) = effects.load_room {
             // Offload heavy `.map` / 4K texture / `.cld` / enemy CPU preparation to a background
@@ -39,6 +40,8 @@ impl CampaignRoomController {
                 if prewarm.stage_id == manifest.stage_id
                     && prewarm.room_id == manifest.room_id
                     && prewarm.quality == active_tex_quality
+                    && (active_tex_quality != sh2_core::config::WorldTextureQuality::OriginalPs2
+                        || prewarm.enable_sh2ee_world_fixes == enable_sh2ee_world_fixes)
                 {
                     state.async_loader.pending_room = Some(prewarm.pending);
                 }
@@ -92,6 +95,7 @@ impl CampaignRoomController {
                     manifest.clone(),
                     active_tex_quality,
                     prefer_sh2ee,
+                    enable_sh2ee_world_fixes,
                     supports_bc,
                     needed_slots,
                     missing_slots,
@@ -326,6 +330,7 @@ impl CampaignRoomController {
                             state,
                             info.stage_map_path,
                             tex_quality,
+                            enable_sh2ee_world_fixes,
                         )
                         .is_some();
                         let gen = state.async_loader.next_generation();
@@ -336,6 +341,7 @@ impl CampaignRoomController {
                                 catalog_idx,
                                 false,
                                 tex_quality,
+                                enable_sh2ee_world_fixes,
                                 state.bgm_manager.audio_pack_source,
                                 language,
                                 state.render_ctx.supports_bc_compression(),
@@ -413,6 +419,7 @@ impl CampaignRoomController {
                             state,
                             info.stage_map_path,
                             tex_quality,
+                            enable_sh2ee_world_fixes,
                         )
                         .is_some();
                         let gen = state.async_loader.next_generation();
@@ -424,6 +431,7 @@ impl CampaignRoomController {
                                 catalog_idx,
                                 false,
                                 tex_quality,
+                                enable_sh2ee_world_fixes,
                                 state.bgm_manager.audio_pack_source,
                                 language,
                                 state.render_ctx.supports_bc_compression(),

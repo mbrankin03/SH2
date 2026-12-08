@@ -10,7 +10,7 @@
 use sh2_assets::formats::map::MapFile;
 use sh2_core::config::WorldTextureQuality;
 
-use super::load_map_for_quality_from_roots;
+use super::load_map_for_quality_from_roots_with_fixes;
 
 /// Parses an indoor room stem such as `"ru73"` into `("ru", 73, 2)`.
 fn parse_room_prefix_and_id(room_id: &str) -> Option<(&str, u16, usize)> {
@@ -46,11 +46,30 @@ fn is_outdoor_prefix(prefix: &str) -> bool {
 /// Must be called **before** `primary_map.textures` is drained by `PreparedMapAssets::prepare_cpu`
 /// so geometry-only companions (`sub_count == 1`, `textures.is_empty()`) inherit their referenced
 /// textures from `primary_map.textures`.
+#[allow(dead_code)]
 pub(crate) fn load_indoor_companion_maps_for_quality(
     primary_map: &MapFile,
     primary_map_rel_path: &str,
     primary_room_id: &str,
     quality: WorldTextureQuality,
+) -> Vec<MapFile> {
+    load_indoor_companion_maps_for_quality_with_fixes(
+        primary_map,
+        primary_map_rel_path,
+        primary_room_id,
+        quality,
+        false,
+    )
+}
+
+/// Discovers and loads companion indoor `.map` files in the `2x2` indoor block (`base+1..=base+3`)
+/// honoring both `quality` and `enable_sh2ee_world_fixes` (`SH2-270`).
+pub(crate) fn load_indoor_companion_maps_for_quality_with_fixes(
+    primary_map: &MapFile,
+    primary_map_rel_path: &str,
+    primary_room_id: &str,
+    quality: WorldTextureQuality,
+    enable_sh2ee_world_fixes: bool,
 ) -> Vec<MapFile> {
     let Some((prefix, base_num, digit_width)) = parse_room_prefix_and_id(primary_room_id) else {
         return Vec::new();
@@ -87,9 +106,12 @@ pub(crate) fn load_indoor_companion_maps_for_quality(
         } else {
             format!("{parent_dir}/{comp_room}.map")
         };
-        if let Some(mut comp_map) =
-            load_map_for_quality_from_roots(&comp_map_rel, &comp_room, quality)
-        {
+        if let Some(mut comp_map) = load_map_for_quality_from_roots_with_fixes(
+            &comp_map_rel,
+            &comp_room,
+            quality,
+            enable_sh2ee_world_fixes,
+        ) {
             // Geometry-only companion (`sub_count == 1`, e.g. `ru74.map`) shares the primary
             // room's embedded texture table (`ru73.map`).
             if comp_map.textures.is_empty() && !primary_map.textures.is_empty() {

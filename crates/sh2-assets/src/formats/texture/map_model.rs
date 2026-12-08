@@ -64,6 +64,63 @@ impl TextureLoader {
         Ok(map)
     }
 
+    /// Loads a `.map` level geometry file from vanilla `data/` (preserving 1:1 PS2/PC geometry,
+    /// materials, and native texture dimensions) and selectively merges same-resolution (`width`
+    /// and `height` equal) texture fixes from `sh2e/` and its shared `<area>.map` bank (`SH2-270`).
+    ///
+    /// Used when `WorldTextureQuality::OriginalPs2` is paired with `enable_sh2ee_world_fixes == true`
+    /// so Creature Labs PC-port texture regressions fixed at native PS2 resolution by SH2:EE (such as
+    /// `ob01.map` `tid=4660` `[0..96, 256..320]` ground grate DXT3 alpha border corruption) are
+    /// repaired without pulling in any SH2:EE HD upscales (`sh2e_tex.width > orig_tex.width ||
+    /// sh2e_tex.height > orig_tex.height`) or altered geometry/materials.
+    pub fn load_vanilla_map_with_native_sh2ee_fixes(
+        &self,
+        relative_map_path: impl AsRef<Path>,
+        map_name: &str,
+    ) -> Result<crate::formats::map::MapFile, AssetError> {
+        let rel = relative_map_path.as_ref();
+        let clean_rel = rel
+            .strip_prefix("data")
+            .or_else(|_| rel.strip_prefix("sh2e"))
+            .unwrap_or(rel);
+
+        let mut map = self.load_vanilla_map(clean_rel, map_name)?;
+        let filter = if map.materials.is_empty() {
+            None
+        } else {
+            Some(Self::referenced_material_tids(&map))
+        };
+
+        if let Some(sh2e_map_path) = self.resolve_in_sh2e(clean_rel) {
+            self.merge_native_res_sh2e_textures_from_path(
+                &sh2e_map_path,
+                filter.as_ref(),
+                &mut map,
+            );
+        }
+
+        if let Some(parent_dir) = clean_rel.parent() {
+            if let Some(area_name) = parent_dir.file_name().and_then(|s| s.to_str()) {
+                if !area_name.is_empty() {
+                    let shared_rel = parent_dir.join(format!("{area_name}.map"));
+                    if shared_rel != clean_rel {
+                        if let Some(sh2e_shared) = self.resolve_in_sh2e(&shared_rel) {
+                            if filter.as_ref().is_none_or(|tids| !tids.is_empty()) {
+                                self.merge_native_res_sh2e_textures_from_path(
+                                    &sh2e_shared,
+                                    filter.as_ref(),
+                                    &mut map,
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Ok(map)
+    }
+
     /// Loads a `.map` level geometry file with SH2:EE high-resolution texture pack (`sh2e/`)
     /// and shared stage area texture bank merging (`<area>.map`), without applying 4K AI Master overrides.
     pub fn load_sh2e_map(
@@ -175,8 +232,38 @@ impl TextureLoader {
         prefer_sh2ee: bool,
         apply_4k: bool,
     ) -> Result<crate::formats::map::MapFile, AssetError> {
+        self.load_map_for_enhancement_with_fixes(
+            relative_map_path,
+            map_name,
+            prefer_sh2ee,
+            apply_4k,
+            false,
+        )
+    }
+
+    /// Loads a `.map` level geometry file honoring both the texture quality tier (`prefer_sh2ee`,
+    /// `apply_4k`) and the `enable_sh2ee_world_fixes` toggle (`SH2-108`, `SH2-270`):
+    ///
+    /// - `prefer_sh2ee == false && !enable_sh2ee_world_fixes`: 100% raw retail `data/` (`load_vanilla_map`).
+    /// - `prefer_sh2ee == false && enable_sh2ee_world_fixes`: `data/` geometry/materials + native-res
+    ///   (`sh2e_tex.width == orig_tex.width && sh2e_tex.height == orig_tex.height`) texture parity
+    ///   fixes merged from `sh2e/` (`load_vanilla_map_with_native_sh2ee_fixes`).
+    /// - `prefer_sh2ee == true && !apply_4k`: SH2:EE revitalized `.map` (`load_sh2e_map`).
+    /// - `prefer_sh2ee == true && apply_4k`: SH2:EE `.map` + 4K AI Master overrides (`load_map_with_hd_overrides`).
+    pub fn load_map_for_enhancement_with_fixes(
+        &self,
+        relative_map_path: impl AsRef<Path>,
+        map_name: &str,
+        prefer_sh2ee: bool,
+        apply_4k: bool,
+        enable_sh2ee_world_fixes: bool,
+    ) -> Result<crate::formats::map::MapFile, AssetError> {
         if !prefer_sh2ee {
-            self.load_vanilla_map(relative_map_path, map_name)
+            if enable_sh2ee_world_fixes {
+                self.load_vanilla_map_with_native_sh2ee_fixes(relative_map_path, map_name)
+            } else {
+                self.load_vanilla_map(relative_map_path, map_name)
+            }
         } else if apply_4k {
             self.load_map_with_hd_overrides(relative_map_path, map_name)
         } else {
@@ -193,6 +280,21 @@ impl TextureLoader {
             .map(|m| u32::from(m.texture_id))
             .filter(|&tid| tid != 0)
             .collect()
+    }
+
+    fn merge_native_res_sh2e_textures_from_path(
+        &self,
+        path: &Path,
+        filter_tids: Option<&std::collections::HashSet<u32>>,
+        target_map: &mut crate::formats::map::MapFile,
+    ) {
+        if let Ok(bytes) = fs::read(path) {
+            if let Ok(donor_textures) =
+                crate::formats::map::parse_map_textures_only(&bytes, filter_tids)
+            {
+                merge_native_res_sh2e_textures(&mut target_map.textures, donor_textures);
+            }
+        }
     }
 
     fn merge_map_textures_from_path(
@@ -360,5 +462,32 @@ impl TextureLoader {
                 format!("Model not found: {}", rel.display()),
             ))),
         }
+    }
+}
+
+/// Replaces textures in `target` with matching-ID entries from `donor` (`sh2e/`) **only** when
+/// `sh2e_tex.width == orig_tex.width && sh2e_tex.height == orig_tex.height` (`SH2-270`).
+///
+/// Any higher-resolution HD upscale, mismatched dimension, or texture ID absent from `target` is
+/// ignored so `OriginalPs2` + `enable_sh2ee_world_fixes == true` preserves exact native PS2
+/// resolution and geometry/material tables.
+pub(crate) fn merge_native_res_sh2e_textures(
+    target: &mut std::collections::HashMap<u32, crate::formats::map::MapTexture>,
+    donor: std::collections::HashMap<u32, crate::formats::map::MapTexture>,
+) {
+    for (tid, mut sh2e_tex) in donor {
+        let Some(orig_tex) = target.get(&tid) else {
+            continue;
+        };
+        if sh2e_tex.width != orig_tex.width || sh2e_tex.height != orig_tex.height {
+            continue;
+        }
+        if sh2e_tex.is_dxt4() {
+            sh2e_tex.kind = crate::formats::map::MapTexture::KIND_DXT5;
+        }
+        if orig_tex.is_fully_opaque() {
+            sh2e_tex.force_opaque_alpha();
+        }
+        target.insert(tid, sh2e_tex);
     }
 }

@@ -9,9 +9,9 @@ use sh2_core::config::WorldTextureQuality;
 use sh2_renderer::{GpuMap, RenderContext};
 
 use crate::assets::{
-    load_cutscene_voice_wav_for_source, load_indoor_companion_maps_for_quality,
-    load_map_for_quality_from_roots, prepare_character_asset_cpu, ActiveDramaDemoSession,
-    PreparedCharacterAsset, PreparedMapAssets,
+    load_cutscene_voice_wav_for_source, load_indoor_companion_maps_for_quality_with_fixes,
+    load_map_for_quality_from_roots_with_fixes, prepare_character_asset_cpu,
+    ActiveDramaDemoSession, PreparedCharacterAsset, PreparedMapAssets,
 };
 use crate::state::AppState;
 
@@ -25,6 +25,7 @@ pub(crate) struct PreparedDramaDemo {
     pub stage_map: Option<PreparedMapAssets>,
     pub companion_stage_maps: Vec<PreparedMapAssets>,
     pub quality: WorldTextureQuality,
+    pub enable_sh2ee_world_fixes: bool,
 }
 
 /// GPU-resident stage map + optional indoor `2x2` companions reused by a DramaDemo without disk I/O.
@@ -50,6 +51,7 @@ pub(crate) fn find_resident_cutscene_stage_map(
     state: &AppState,
     stage_map_path: &str,
     quality: WorldTextureQuality,
+    enable_sh2ee_world_fixes: bool,
 ) -> Option<ResidentCutsceneStageMap> {
     if stage_map_path.is_empty() {
         return None;
@@ -77,7 +79,11 @@ pub(crate) fn find_resident_cutscene_stage_map(
             if state.outdoor_tile_pool.active_area() == Some(area) {
                 let block_no = GpuMap::parse_base_room_id_from_map_name(stem);
                 if let Some(tile) = state.outdoor_tile_pool.get_tile(block_no) {
-                    if tile.texture_quality == quality {
+                    if sh2_renderer::GpuOutdoorTilePool::tile_matches_policy(
+                        tile,
+                        quality,
+                        enable_sh2ee_world_fixes,
+                    ) {
                         tracing::info!(
                             "[Cutscene Player] Reusing GPU-resident outdoor tile '{}' (block={}, tier={:?}) — skipped disk reload",
                             stage_map_path,
@@ -100,7 +106,13 @@ pub(crate) fn find_resident_cutscene_stage_map(
     //    replace `state.gpu_map` with `GpuMap::empty()` (`SH2-225`), so never reuse `state.gpu_map`
     //    for outdoor manifests or empty placeholders.
     if let Some((ref manifest, loaded_q)) = state.campaign_loaded_room {
-        if loaded_q == quality && !manifest.is_outdoor && !state.gpu_map.batches.is_empty() {
+        let fixes_match = quality != WorldTextureQuality::OriginalPs2
+            || state.loaded_sh2ee_world_fixes == enable_sh2ee_world_fixes;
+        if loaded_q == quality
+            && fixes_match
+            && !manifest.is_outdoor
+            && !state.gpu_map.batches.is_empty()
+        {
             let loaded_norm = manifest
                 .map_rel_path
                 .replace('\\', "/")
@@ -132,6 +144,7 @@ pub(crate) fn spawn_drama_demo_load(
     catalog_index: usize,
     reduce_widescreen_fov: bool,
     quality: WorldTextureQuality,
+    enable_sh2ee_world_fixes: bool,
     audio_pack: sh2_core::AudioPackSource,
     language: sh2_core::config::GameLanguage,
     supports_bc: bool,
@@ -146,6 +159,7 @@ pub(crate) fn spawn_drama_demo_load(
                 catalog_index,
                 reduce_widescreen_fov,
                 quality,
+                enable_sh2ee_world_fixes,
                 audio_pack,
                 language,
                 supports_bc,
@@ -166,6 +180,7 @@ fn prepare_drama_demo_cpu(
     catalog_index: usize,
     reduce_widescreen_fov: bool,
     quality: WorldTextureQuality,
+    enable_sh2ee_world_fixes: bool,
     audio_pack: sh2_core::AudioPackSource,
     language: sh2_core::config::GameLanguage,
     supports_bc: bool,
@@ -257,15 +272,19 @@ fn prepare_drama_demo_cpu(
             let map_slot_ref = &stage_map_slot;
             let comp_slot_ref = &companion_maps_slot;
             scope.spawn(move || {
-                if let Some(map) =
-                    load_map_for_quality_from_roots(info.stage_map_path, info.stage_name, quality)
-                {
+                if let Some(map) = load_map_for_quality_from_roots_with_fixes(
+                    info.stage_map_path,
+                    info.stage_name,
+                    quality,
+                    enable_sh2ee_world_fixes,
+                ) {
                     let companions: Vec<PreparedMapAssets> =
-                        load_indoor_companion_maps_for_quality(
+                        load_indoor_companion_maps_for_quality_with_fixes(
                             &map,
                             info.stage_map_path,
                             info.stage_name,
                             quality,
+                            enable_sh2ee_world_fixes,
                         )
                         .into_iter()
                         .map(|comp| PreparedMapAssets::prepare_cpu(comp, quality, supports_bc))
@@ -309,6 +328,7 @@ fn prepare_drama_demo_cpu(
         stage_map,
         companion_stage_maps,
         quality,
+        enable_sh2ee_world_fixes,
     })
 }
 
@@ -382,6 +402,7 @@ pub(crate) fn finalize_drama_demo(
         stage_texture_bind_groups,
         companion_stage_maps,
         loaded_quality: prepared.quality,
+        loaded_sh2ee_world_fixes: prepared.enable_sh2ee_world_fixes,
         catalog_index: prepared.catalog_index,
     }
 }

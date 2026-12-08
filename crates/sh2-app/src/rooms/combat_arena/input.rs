@@ -535,11 +535,13 @@ fn open_current_drama_demo(state: &mut AppState) {
         .original_config
         .video
         .texture_quality;
+    let enable_sh2ee_world_fixes = state.configured_sh2ee_world_fixes();
     state.drama_demo_session = open_drama_demo_session(
         &state.render_ctx,
         state.selected_drama_demo_idx,
         false,
         q,
+        enable_sh2ee_world_fixes,
         state.bgm_manager.audio_pack_source,
         state.menu_ctrl.committed_config().game.language,
     );

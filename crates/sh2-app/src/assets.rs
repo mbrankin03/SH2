@@ -18,7 +18,7 @@ pub(crate) use cutscene::{
     load_cutscene_voice_wav_for_source, open_drama_demo_session, ActiveDramaDemoSession,
 };
 pub(crate) use enemies::{EnemyAssetCache, EnemyAssetSlot};
-pub(crate) use indoor_companions::load_indoor_companion_maps_for_quality;
+pub(crate) use indoor_companions::load_indoor_companion_maps_for_quality_with_fixes;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -115,10 +115,23 @@ pub(crate) const fn room_cam_id_for_test_room(room: TestRoomKind) -> Option<&'st
 
 /// Loads a single `.map` tier (`OriginalPs2`, `Sh2eeHd`, or `Ai4kMaster`) from the resolved game
 /// roots with graceful fallback if the preferred tier file is unavailable (`SH2-181`).
+#[allow(dead_code)]
 pub(crate) fn load_map_for_quality_from_roots(
     rel_map_path: &str,
     map_name: &str,
     quality: WorldTextureQuality,
+) -> Option<MapFile> {
+    load_map_for_quality_from_roots_with_fixes(rel_map_path, map_name, quality, false)
+}
+
+/// Loads a single `.map` tier honoring both `quality` and `enable_sh2ee_world_fixes` (`SH2-181`,
+/// `SH2-270`). When `quality == OriginalPs2` and `enable_sh2ee_world_fixes == true`, merges
+/// native-resolution `sh2e/` texture parity fixes without pulling in HD upscales.
+pub(crate) fn load_map_for_quality_from_roots_with_fixes(
+    rel_map_path: &str,
+    map_name: &str,
+    quality: WorldTextureQuality,
+    enable_sh2ee_world_fixes: bool,
 ) -> Option<MapFile> {
     let resolver = sh2_assets::AssetPathResolver::resolve();
     let base_roots = [
@@ -133,7 +146,13 @@ pub(crate) fn load_map_for_quality_from_roots(
             Some(PathBuf::from(base).join("sh2e")),
         );
         let loaded = loader
-            .load_map_for_enhancement(rel_map_path, map_name, prefer_sh2ee, apply_4k)
+            .load_map_for_enhancement_with_fixes(
+                rel_map_path,
+                map_name,
+                prefer_sh2ee,
+                apply_4k,
+                enable_sh2ee_world_fixes,
+            )
             .or_else(|err| match quality {
                 WorldTextureQuality::Sh2eeHd => {
                     loader.load_map_with_hd_overrides(rel_map_path, map_name)
@@ -164,15 +183,21 @@ fn fog_uniforms_for_room_id(room_id: u32) -> sh2_renderer::fog::FogUniforms {
 }
 
 /// Loads ONLY the active `quality` tier `.map` geometry/textures plus spawn pose and fog uniforms
-/// for `room` (`SH2-181`).
-pub(crate) fn find_map_file_for_room_for_quality(
+/// for `room` honoring `enable_sh2ee_world_fixes` (`SH2-181`, `SH2-270`).
+pub(crate) fn find_map_file_for_room_for_quality_with_fixes(
     room: TestRoomKind,
     quality: WorldTextureQuality,
+    enable_sh2ee_world_fixes: bool,
 ) -> (MapFile, glam::Vec3, f32, sh2_renderer::fog::FogUniforms) {
     match room {
         TestRoomKind::ObservationDeck | TestRoomKind::AudioDebugRoom => {
             let fog = fog_uniforms_for_room_id(sh2_core::fog::R_OBSV_DECK_ID);
-            if let Some(map) = load_map_for_quality_from_roots("bg/ob/ob01.map", "ob01", quality) {
+            if let Some(map) = load_map_for_quality_from_roots_with_fixes(
+                "bg/ob/ob01.map",
+                "ob01",
+                quality,
+                enable_sh2ee_world_fixes,
+            ) {
                 tracing::info!(
                     "Loaded authentic Observation Deck level geometry (ob01.map, tier={:?})",
                     quality
@@ -189,7 +214,12 @@ pub(crate) fn find_map_file_for_room_for_quality(
         }
         TestRoomKind::RestroomStart => {
             let fog = fog_uniforms_for_room_id(sh2_core::fog::R_RESTROOM_START_ID);
-            if let Some(map) = load_map_for_quality_from_roots("bg/er/er01.map", "er01", quality) {
+            if let Some(map) = load_map_for_quality_from_roots_with_fixes(
+                "bg/er/er01.map",
+                "er01",
+                quality,
+                enable_sh2ee_world_fixes,
+            ) {
                 tracing::info!(
                     "Loaded authentic Opening Restroom level geometry (er01.map, tier={:?})",
                     quality
@@ -218,7 +248,12 @@ pub(crate) fn find_map_file_for_room_for_quality(
         TestRoomKind::HotelBoilerRoom => {
             // `RR_DrawEnvData` (`room_no = 21`, `SLUS_202.28` `0x00369520`): Nighttime `SetupDrawEnvData` defaults.
             let fog = fog_uniforms_for_room_id(0);
-            if let Some(map) = load_map_for_quality_from_roots("bg/rr/rr21.map", "rr21", quality) {
+            if let Some(map) = load_map_for_quality_from_roots_with_fixes(
+                "bg/rr/rr21.map",
+                "rr21",
+                quality,
+                enable_sh2ee_world_fixes,
+            ) {
                 tracing::info!(
                     "Loaded authentic Lakeview Hotel Boiler Room level geometry (rr21.map, tier={:?})",
                     quality

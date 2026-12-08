@@ -176,11 +176,13 @@ pub(super) fn step_cutscene_player(
             });
             if let Some(next_idx) = next_catalog_idx {
                 state.selected_drama_demo_idx = next_idx;
+                let enable_sh2ee_world_fixes = state.configured_sh2ee_world_fixes();
                 state.drama_demo_session = open_drama_demo_session(
                     &state.render_ctx,
                     next_idx,
                     false,
                     state.loaded_texture_quality,
+                    enable_sh2ee_world_fixes,
                     state.bgm_manager.audio_pack_source,
                     state.menu_ctrl.committed_config().game.language,
                 );

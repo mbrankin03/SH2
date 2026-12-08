@@ -1,8 +1,9 @@
 //! On-demand texture quality switching, async loader polling, and BGM state resolution on [`AppState`].
 
 use crate::assets::{
-    find_map_file_for_room_for_quality, load_indoor_companion_maps_for_quality,
-    load_map_for_quality_from_roots, MapTierAssets,
+    find_map_file_for_room_for_quality_with_fixes,
+    load_indoor_companion_maps_for_quality_with_fixes, load_map_for_quality_from_roots_with_fixes,
+    MapTierAssets,
 };
 use sh2_audio::BgmEventFlags;
 use sh2_ui::menu::{LaunchTarget, TestRoomKind};
@@ -10,18 +11,54 @@ use sh2_ui::menu::{LaunchTarget, TestRoomKind};
 use super::{ActiveMapSource, AppState};
 
 impl AppState {
+    /// Returns the committed `enable_sh2ee_world_fixes` option (`SH2-270`).
+    #[must_use]
+    pub fn configured_sh2ee_world_fixes(&self) -> bool {
+        self.menu_ctrl
+            .options_menu
+            .original_config
+            .game
+            .enable_sh2ee_world_fixes
+    }
+
+    /// Returns the committed target `enable_sh2ee_world_fixes` state, accounting for any in-flight
+    /// async texture reload (`SH2-270`).
+    #[must_use]
+    pub fn target_sh2ee_world_fixes(&self) -> bool {
+        self.async_loader
+            .pending_texture_reload
+            .as_ref()
+            .map(|p| p.enable_sh2ee_world_fixes)
+            .or_else(|| {
+                self.async_loader
+                    .pending_texture_upload
+                    .as_ref()
+                    .map(|p| p.enable_sh2ee_world_fixes)
+            })
+            .unwrap_or(self.loaded_sh2ee_world_fixes)
+    }
+
     /// Reloads ONLY the active map geometry + texture bind groups, characters, resident enemies,
     /// and active cutscene stage assets on demand when [`sh2_core::config::WorldTextureQuality`]
-    /// changes (`Ai4kMaster` / `Sh2eeHd` / `OriginalPs2`), keeping only a single tier resident in
-    /// VRAM (`SH2-181`).
+    /// or `enable_sh2ee_world_fixes` (in `OriginalPs2`) changes (`SH2-181`, `SH2-270`).
     pub fn apply_texture_quality(&mut self, quality: sh2_core::config::WorldTextureQuality) {
-        if self.loaded_texture_quality == quality {
+        let enable_sh2ee_world_fixes = self.configured_sh2ee_world_fixes();
+        let quality_changed = self.loaded_texture_quality != quality;
+        let fixes_changed = (quality == sh2_core::config::WorldTextureQuality::OriginalPs2
+            || self.loaded_texture_quality == sh2_core::config::WorldTextureQuality::OriginalPs2)
+            && self.loaded_sh2ee_world_fixes != enable_sh2ee_world_fixes;
+        if !quality_changed && !fixes_changed {
+            self.loaded_sh2ee_world_fixes = enable_sh2ee_world_fixes;
             return;
         }
 
         match self.active_map_source {
             ActiveMapSource::TestRoom(room) => {
-                let (map, _, _, _) = find_map_file_for_room_for_quality(room, quality);
+                let (map, _, _, _) = find_map_file_for_room_for_quality_with_fixes(
+                    room,
+                    quality,
+                    enable_sh2ee_world_fixes,
+                );
                 let assets = MapTierAssets::from_map_for_quality(&self.render_ctx, map, quality);
                 self.gpu_map = assets.gpu_map;
                 self.map_texture_bind_groups = assets.texture_bind_groups;
@@ -31,17 +68,27 @@ impl AppState {
                 let cp = &crate::rooms::combat_arena::story_progression_3d::STORY_3D_CHECKPOINTS
                     [cp_idx
                         % crate::rooms::combat_arena::story_progression_3d::STORY_3D_CHECKPOINT_COUNT];
-                let map = load_map_for_quality_from_roots(cp.map_rel_path, cp.room_id, quality)
-                    .unwrap_or_else(|| {
-                        find_map_file_for_room_for_quality(cp.target_room, quality).0
-                    });
+                let map = load_map_for_quality_from_roots_with_fixes(
+                    cp.map_rel_path,
+                    cp.room_id,
+                    quality,
+                    enable_sh2ee_world_fixes,
+                )
+                .unwrap_or_else(|| {
+                    find_map_file_for_room_for_quality_with_fixes(
+                        cp.target_room,
+                        quality,
+                        enable_sh2ee_world_fixes,
+                    )
+                    .0
+                });
                 let assets = MapTierAssets::from_map_for_quality(&self.render_ctx, map, quality);
                 self.gpu_map = assets.gpu_map;
                 self.map_texture_bind_groups = assets.texture_bind_groups;
             }
             ActiveMapSource::Campaign => {
                 if let Some((ref manifest, ref mut loaded_q)) = self.campaign_loaded_room {
-                    if *loaded_q != quality {
+                    if *loaded_q != quality || fixes_changed {
                         // For outdoor streamed stages with resident tiles in `outdoor_tile_pool`,
                         // `outdoor_tile_pool` renders the active multi-tile neighborhood around
                         // James's current position (not the stage-entry `manifest.map_rel_path`),
@@ -49,18 +96,20 @@ impl AppState {
                         // `sync_outdoor_texture_quality` seamlessly re-stream all active tiles
                         // in place (`SH2-202`).
                         if !manifest.is_outdoor || self.outdoor_tile_pool.resident_count() == 0 {
-                            if let Some(map) = load_map_for_quality_from_roots(
+                            if let Some(map) = load_map_for_quality_from_roots_with_fixes(
                                 &manifest.map_rel_path,
                                 &manifest.room_id,
                                 quality,
+                                enable_sh2ee_world_fixes,
                             ) {
                                 // Discover & inherit textures for 2x2 indoor companion maps
                                 // (e.g. `ru74.map`) before `from_map_for_quality` consumes `map`.
-                                let companions = load_indoor_companion_maps_for_quality(
+                                let companions = load_indoor_companion_maps_for_quality_with_fixes(
                                     &map,
                                     &manifest.map_rel_path,
                                     &manifest.room_id,
                                     quality,
+                                    enable_sh2ee_world_fixes,
                                 );
                                 let assets = MapTierAssets::from_map_for_quality(
                                     &self.render_ctx,
@@ -90,36 +139,39 @@ impl AppState {
 
         self.sync_outdoor_texture_quality(quality);
 
-        if let Some(ref mut asset) = self.character {
-            asset.reload_textures_for_quality(&self.render_ctx, quality);
-        }
-        if self.active_maria {
-            if let Some(ref mut asset) = self.maria {
+        if quality_changed {
+            if let Some(ref mut asset) = self.character {
                 asset.reload_textures_for_quality(&self.render_ctx, quality);
             }
+            if self.active_maria {
+                if let Some(ref mut asset) = self.maria {
+                    asset.reload_textures_for_quality(&self.render_ctx, quality);
+                }
+            }
+            self.campaign_npcs
+                .reload_textures_for_quality(&self.render_ctx, quality);
+            self.campaign_stage_props
+                .reload_textures_for_quality(&self.render_ctx, quality);
+            self.campaign_stage_models
+                .reload_textures_for_quality(&self.render_ctx, quality);
+            self.campaign_pickups
+                .reload_textures_for_quality(&self.render_ctx, quality);
+            #[cfg(feature = "dev-tools")]
+            if let Some(ref mut asset) = self.viewer_asset {
+                asset.reload_textures_for_quality(&self.render_ctx, quality);
+            }
+            #[cfg(feature = "dev-tools")]
+            if let Some(ref mut asset) = self.inventory_room.item_3d_asset {
+                asset.reload_textures_for_quality(&self.render_ctx, quality);
+            }
+            self.enemy_assets.reload_textures(&self.render_ctx, quality);
         }
-        self.campaign_npcs
-            .reload_textures_for_quality(&self.render_ctx, quality);
-        self.campaign_stage_props
-            .reload_textures_for_quality(&self.render_ctx, quality);
-        self.campaign_stage_models
-            .reload_textures_for_quality(&self.render_ctx, quality);
-        self.campaign_pickups
-            .reload_textures_for_quality(&self.render_ctx, quality);
-        #[cfg(feature = "dev-tools")]
-        if let Some(ref mut asset) = self.viewer_asset {
-            asset.reload_textures_for_quality(&self.render_ctx, quality);
-        }
-        #[cfg(feature = "dev-tools")]
-        if let Some(ref mut asset) = self.inventory_room.item_3d_asset {
-            asset.reload_textures_for_quality(&self.render_ctx, quality);
-        }
-        self.enemy_assets.reload_textures(&self.render_ctx, quality);
         if let Some(ref mut session) = self.drama_demo_session {
-            session.reload_for_quality(&self.render_ctx, quality);
+            session.reload_for_quality(&self.render_ctx, quality, enable_sh2ee_world_fixes);
         }
 
         self.loaded_texture_quality = quality;
+        self.loaded_sh2ee_world_fixes = enable_sh2ee_world_fixes;
     }
 
     /// Returns the committed target [`sh2_core::config::WorldTextureQuality`], accounting for
@@ -141,15 +193,23 @@ impl AppState {
     }
 
     /// Kicks off a non-blocking background texture-quality reload when the user explicitly
-    /// commits Options changes (`Apply`), avoiding main-thread ANR stalls (`SH2-219`, Bug #24).
+    /// commits Options changes (`Apply`), avoiding main-thread ANR stalls (`SH2-219`, Bug #24, `SH2-270`).
     pub fn apply_texture_quality_async(&mut self, quality: sh2_core::config::WorldTextureQuality) {
+        let enable_sh2ee_world_fixes = self.configured_sh2ee_world_fixes();
         self.sync_outdoor_texture_quality(quality);
-        if self.target_texture_quality() == quality {
+        let target_q = self.target_texture_quality();
+        let target_fixes = self.target_sh2ee_world_fixes();
+        let fixes_changed = (quality == sh2_core::config::WorldTextureQuality::OriginalPs2
+            || target_q == sh2_core::config::WorldTextureQuality::OriginalPs2)
+            && target_fixes != enable_sh2ee_world_fixes;
+        if target_q == quality && !fixes_changed {
+            self.loaded_sh2ee_world_fixes = enable_sh2ee_world_fixes;
             return;
         }
         self.async_loader.pending_texture_upload = None;
         let gen = self.async_loader.next_generation();
-        let pending = crate::async_loader::spawn_texture_reload(self, gen, quality);
+        let pending =
+            crate::async_loader::spawn_texture_reload(self, gen, quality, enable_sh2ee_world_fixes);
         self.async_loader.pending_texture_reload = Some(pending);
     }
 
@@ -214,8 +274,12 @@ impl AppState {
                     );
                     let stage_path = prepared.player.info.stage_map_path;
                     let quality = prepared.quality;
+                    let enable_sh2ee_world_fixes = prepared.enable_sh2ee_world_fixes;
                     let resident = crate::async_loader::find_resident_cutscene_stage_map(
-                        self, stage_path, quality,
+                        self,
+                        stage_path,
+                        quality,
+                        enable_sh2ee_world_fixes,
                     );
                     let session = crate::async_loader::finalize_drama_demo(
                         prepared,
@@ -281,7 +345,11 @@ impl AppState {
     /// for the player's current stationary position (even while paused in Options or during a
     /// cutscene/overlay) while keeping existing tiles visible until replacements upload (`SH2-202`).
     pub fn sync_outdoor_texture_quality(&mut self, quality: sh2_core::config::WorldTextureQuality) {
-        if !self.outdoor_tile_pool.set_texture_quality(quality) {
+        let enable_sh2ee_world_fixes = self.configured_sh2ee_world_fixes();
+        if !self
+            .outdoor_tile_pool
+            .set_texture_quality_with_fixes(quality, enable_sh2ee_world_fixes)
+        {
             return;
         }
         if let Some(ref mut orch) = self.campaign_orchestrator {
@@ -300,11 +368,13 @@ impl AppState {
                 // `OutdoorTileStreamer::resident_blocks` stays in sync with `outdoor_tile_pool`
                 // and emits `evict_blocks` cleanly when the player walks away (`SH2-202`).
                 for &block_no in &plan.desired_blocks {
-                    if self
-                        .outdoor_tile_pool
-                        .get_tile(block_no)
-                        .is_some_and(|t| t.texture_quality == quality)
-                    {
+                    if self.outdoor_tile_pool.get_tile(block_no).is_some_and(|t| {
+                        sh2_renderer::GpuOutdoorTilePool::tile_matches_policy(
+                            t,
+                            quality,
+                            enable_sh2ee_world_fixes,
+                        )
+                    }) {
                         orch.outdoor_streamer.mark_resident(block_no);
                     }
                 }

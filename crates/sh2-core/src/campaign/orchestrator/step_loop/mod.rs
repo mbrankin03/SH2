@@ -1,19 +1,15 @@
-//! Per-frame `PlayableMain` (`0x0020b3c0`) phase dispatch, active gameplay tick, and `connectMain`
-//! room-loading outcome handling for [`CampaignOrchestrator`].
+//! Per-frame `PlayableMain` (`0x0020b3c0`) phase dispatch and `connectMain` outcome handling
+//! for [`CampaignOrchestrator`].
+
+mod active_gameplay;
+mod stage_assets;
 
 use crate::events::stages_act1::{act1_eval_bgm_control_with_demo_no, act1_stage_descriptor};
 use crate::simulation::SimulationCore;
-use crate::world::resolve_active_room_pickups_into;
 
 use super::super::connect::{step_connect_pipeline, ConnectRequest, ConnectStepOutcome};
-use super::super::gameplay::{
-    run_active_gameplay, run_prologue, sync_outdoor_streaming, GameplayStepOutcome,
-};
+use super::super::gameplay::{run_prologue, sync_outdoor_streaming};
 use super::super::io::{CampaignEffects, CampaignTickInput};
-use super::super::npc_spawns::evaluate_stage_room_npcs_into;
-use super::super::room_name::room_name_for_stage_pos;
-use super::super::stage_props::evaluate_stage_model_props_for_room_into;
-use super::super::stage_runtime::tick_stage_runtime;
 use super::super::state::{CampaignPhase, ConnectStep, OverlayMenuKind};
 use super::CampaignOrchestrator;
 
@@ -256,9 +252,7 @@ impl CampaignOrchestrator {
         // Keep outdoor `LoadBg` multi-tile streaming active during `DramaDemo` and `FmvPlayback`
         // (`SLUS_202.28` `GameMain` `0x0020a860` `loadBgCommon_SetInfo` + `PlayableMain` `0x0020b3c0`
         // case `4` `gamemain.c:467` & case `0xe` `gamemain.c:606` `LoadBgSync(0, 1)`; `sh2pc.exe`
-        // `FUN_00402d00` `0x00402d00` + `FUN_00514420`), so surrounding outdoor tiles (e.g. `ca10`/`ca11`/`ca13`/`ca14`
-        // around the Stage 4 Graveyard `(0, 0)` corner during `hakaba.bik` -> `haka_agl` / `haka_agl_h`
-        // / `haka_agl_i`) stream in and stay resident throughout cutscene playback (`SH2-196`).
+        // `FUN_00402d00` `0x00402d00` + `FUN_00514420`).
         if matches!(
             self.phase,
             CampaignPhase::DramaDemo { .. } | CampaignPhase::FmvPlayback { .. }
@@ -280,245 +274,8 @@ impl CampaignOrchestrator {
             ));
         }
 
-        // Keep stage-resident NPCs (`EvRoomInit` `CharaSet` `0x0048f810`), `Model_List` props
-        // (`ConnectCharaWorkAdminOut` `0x001cafe0`), and uncollected room pickups resident across
-        // in-stage `DramaDemo`, `FmvPlayback`, `OverlayMenu`, `GameOverFadeOut`, and same-stage
-        // `DoorTransition` / `RoomLoading` (`SLUS_202.28` `PlayableMain` `0x0020b3c0`). Evicting
-        // them on cutscene/menu entry forced a 1–2 s synchronous main-thread disk reload of 4K PBR
-        // models right on the final cutscene frame (`SH2-233`).
-        let keep_stage_assets_resident = match self.phase {
-            CampaignPhase::ActiveGameplay
-            | CampaignPhase::OverlayMenu(_)
-            | CampaignPhase::DramaDemo { .. }
-            | CampaignPhase::FmvPlayback { .. }
-            | CampaignPhase::GameOverFadeOut => true,
-            CampaignPhase::DoorTransition {
-                ref command,
-                fade_out_complete,
-                ..
-            } => {
-                !fade_out_complete
-                    || command.dest_stage == 0
-                    || u16::from(command.dest_stage) == sim.scenario.current_stage
-            }
-            CampaignPhase::RoomLoading { ref target, .. } => {
-                target.stage_id == sim.scenario.current_stage
-                    && self
-                        .active_manifest
-                        .as_ref()
-                        .is_some_and(|m| m.stage_id == target.stage_id)
-            }
-            CampaignPhase::Prologue { .. }
-            | CampaignPhase::GameOver
-            | CampaignPhase::EndingCredits { .. } => false,
-        };
-        if keep_stage_assets_resident {
-            evaluate_stage_room_npcs_into(
-                sim.scenario.current_stage,
-                &sim.scenario.flags,
-                &mut effects.active_npcs,
-            );
-            let current_room_name = if crate::world::outdoor_grid::OutdoorArea::from_stage_id(
-                sim.scenario.current_stage,
-            )
-            .is_none()
-            {
-                Some(room_name_for_stage_pos(
-                    sim.scenario.current_stage,
-                    sim.scenario.player_position.to_array(),
-                ))
-            } else {
-                None
-            };
-            evaluate_stage_model_props_for_room_into(
-                sim.scenario.current_stage,
-                &sim.scenario.flags,
-                current_room_name,
-                &mut effects.active_stage_props,
-            );
-            if let Some(ref manifest) = self.active_manifest {
-                if manifest.stage_id == sim.scenario.current_stage {
-                    resolve_active_room_pickups_into(
-                        &manifest.room_pickups,
-                        &sim.scenario.flags,
-                        sim.scenario.action_difficulty,
-                        manifest.is_outdoor,
-                        sim.scenario.player_position.to_array(),
-                        &mut effects.active_room_pickups,
-                    );
-                }
-            }
-            // Stage 38 Toluca Lake rowboat render/lifecycle sync (`sh2pc.exe` `0x0057e5d0`/`0x0057db50`/`0x0057dc70`).
-            let boat_phase = super::super::boat_state::CampaignBoatTracker::evaluate_phase(
-                sim.scenario.current_stage,
-                &sim.scenario.flags,
-            );
-            match boat_phase {
-                super::super::boat_state::CampaignBoatPhase::Inactive => {
-                    self.boat_tracker.reset();
-                }
-                super::super::boat_state::CampaignBoatPhase::ParkedAtPier => {
-                    self.boat_tracker.rowing_initialized = false;
-                    effects.boat_state = Some(super::super::boat_state::CampaignBoatRenderState {
-                        phase: boat_phase,
-                        position_mm: super::super::boat_state::LAKE_BOAT_PIER_PARKED_POS_MM,
-                        yaw_rad: super::super::boat_state::LAKE_BOAT_PIER_PARKED_YAW_RAD,
-                        pitch_rad: 0.0,
-                        roll_rad: 0.0,
-                    });
-                }
-                super::super::boat_state::CampaignBoatPhase::Rowing => {
-                    if !self.boat_tracker.rowing_initialized {
-                        self.boat_tracker.rowing_initialized = true;
-                        let start_pos = glam::Vec3::from_array(
-                            super::super::boat_state::LAKE_BOAT_ROW_START_POS_MM,
-                        );
-                        let start_yaw = super::super::boat_state::LAKE_BOAT_ROW_START_YAW_RAD;
-                        if sim.rowboat.position == glam::Vec3::ZERO {
-                            sim.rowboat = crate::boat::RowboatController::new(start_pos, start_yaw);
-                        }
-                    }
-                    effects.boat_state = Some(super::super::boat_state::CampaignBoatRenderState {
-                        phase: boat_phase,
-                        position_mm: sim.rowboat.position.to_array(),
-                        yaw_rad: sim.rowboat.yaw,
-                        pitch_rad: sim.rowboat.pitch,
-                        roll_rad: sim.rowboat.roll,
-                    });
-                }
-                super::super::boat_state::CampaignBoatPhase::ParkedAtHotelDock => {
-                    self.boat_tracker.rowing_initialized = false;
-                    effects.boat_state = Some(super::super::boat_state::CampaignBoatRenderState {
-                        phase: boat_phase,
-                        position_mm: super::super::boat_state::LAKE_BOAT_HOTEL_PARKED_POS_MM,
-                        yaw_rad: super::super::boat_state::LAKE_BOAT_HOTEL_PARKED_YAW_RAD,
-                        pitch_rad: 0.0,
-                        roll_rad: 0.0,
-                    });
-                }
-            }
-        }
-
+        self.sync_resident_stage_assets(sim, effects);
         effects.fade_alpha = self.fade.black_alpha();
-    }
-
-    fn step_active_gameplay(
-        &mut self,
-        sim: &mut SimulationCore,
-        input: &CampaignTickInput,
-        dt_sec: f32,
-        effects: &mut CampaignEffects,
-    ) {
-        let outcome = run_active_gameplay(
-            sim,
-            &mut self.event_engine,
-            &mut self.event_camera,
-            &mut self.outdoor_streamer,
-            &mut self.fade,
-            &mut self.cutaway_fade,
-            &mut self.play_time_secs,
-            &mut self.player_locked,
-            &mut self.scratch_stage_items,
-            &mut self.cached_stage_items_id,
-            input,
-            dt_sec,
-            effects,
-        );
-        if matches!(outcome, GameplayStepOutcome::Continue) {
-            let mut numeric_room = room_name_for_stage_pos(
-                sim.scenario.current_stage,
-                sim.scenario.player_position.to_array(),
-            );
-            if numeric_room == 0 {
-                numeric_room =
-                    crate::fog::room_id_from_stage_code(&sim.scenario.current_room) as u16;
-            }
-            let stage_all_time = self.stage_audio.tick_all_time_full(
-                sim.scenario.current_stage,
-                numeric_room,
-                sim.scenario.player_position.to_array(),
-                sim.scenario.player_yaw,
-                sim.locomotion.speed_mps,
-                dt_sec,
-                false,
-                &input.active_stage_se_ids,
-                &mut sim.scenario.flags,
-                &mut self.horror_triggers,
-                &mut self.rng,
-                effects,
-            );
-            tick_stage_runtime(
-                sim,
-                &mut self.stage_parts,
-                &mut self.stage_models,
-                sim.scenario.current_stage,
-                numeric_room,
-                dt_sec,
-                input.enable_sh2ee_world_fixes,
-                &stage_all_time.model_states,
-                &stage_all_time.collision_commands,
-                effects,
-            );
-            if let Some(cmd) = stage_all_time.camera_override {
-                let pos = sim.scenario.player_position;
-                let yaw = sim.scenario.player_yaw;
-                self.event_camera
-                    .apply_stage_override(cmd, &mut sim.camera, pos, yaw);
-            }
-            if let Some(lake_cam_cmd) = self.boat_tracker.tick_hotel_pier_camera(
-                sim.scenario.current_stage,
-                sim.scenario.player_position.to_array(),
-                &sim.scenario.flags,
-            ) {
-                let pos = sim.scenario.player_position;
-                let yaw = sim.scenario.player_yaw;
-                self.event_camera
-                    .apply_stage_override(lake_cam_cmd, &mut sim.camera, pos, yaw);
-            }
-            // Step active scripted event camera overrides (`vcSetEventCamParamRefView` `0x0019db10`
-            // / `0x0051d280`) and unconditionally lock `ModernCameraRig` (Classic, OTS, or FPS) onto
-            // the scripted shot until `vcReturnPreAutoCamWork` (`0x00195ea0` / `0x0051d520`)
-            // restores gameplay camera control (`SH2-212`).
-            if self.event_camera.script_camera.is_overriding() {
-                let is_warp = (self.event_camera.script_camera.vc_flags
-                    & crate::event_camera::VC_ALL_WARP_FLAGS)
-                    != 0;
-                self.event_camera
-                    .script_camera
-                    .apply_tick(&mut sim.camera, dt_sec);
-                sim.sync_scripted_event_camera(Some((sim.camera.curr_snapshot, is_warp)), false);
-            } else {
-                sim.sync_scripted_event_camera(None, true);
-            }
-        }
-        effects.fade_alpha = self.fade.black_alpha();
-        match outcome {
-            GameplayStepOutcome::Continue => {}
-            GameplayStepOutcome::EnterGameOver => {
-                self.phase = CampaignPhase::GameOverFadeOut;
-                effects.allow_gameplay_sim = true;
-            }
-            GameplayStepOutcome::OpenOverlay(kind) => {
-                self.active_save_point_name_id = None;
-                self.phase = CampaignPhase::OverlayMenu(kind);
-            }
-            GameplayStepOutcome::OpenSavePoint(save_point_name_id) => {
-                self.active_save_point_name_id = Some(save_point_name_id);
-                self.phase = CampaignPhase::OverlayMenu(OverlayMenuKind::Save);
-            }
-            GameplayStepOutcome::RequestTransition {
-                current_stage,
-                command,
-            } => {
-                self.request_transition(current_stage, command, None);
-            }
-            GameplayStepOutcome::StartDemo(trigger) => {
-                self.start_drama_demo(trigger, effects);
-            }
-            GameplayStepOutcome::TriggerEnding(ending_stage) => {
-                self.trigger_ending(ending_stage);
-            }
-        }
     }
 
     fn finish_connect_outcome<F>(

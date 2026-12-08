@@ -87,6 +87,11 @@ pub(crate) fn sync_host_input_and_handoffs(state: &mut AppState) {
         .sync_cutscene_handoff(state.drama_demo_session.as_ref().map(|s| &s.player));
     let cutaway_clone = state.sim_core.scenario.cutaway_overlay.clone();
     state.sim_core.sync_cutaway_handoff(&cutaway_clone);
+    if state.campaign_orchestrator.is_none() {
+        // Non-campaign rooms (TestRoom / CombatArena) have no `CampaignOrchestrator::step_active_gameplay`,
+        // so still yield OTS/FPS to authored `.cam` `RoadType::Event` / warp `Effect` cuts (`SH2-260`).
+        state.sim_core.sync_cam_event_road_handoff();
+    }
 }
 
 /// Feeds evaluated model-space skeletal bone matrices (`James` / `Maria`) into `SimulationCore`

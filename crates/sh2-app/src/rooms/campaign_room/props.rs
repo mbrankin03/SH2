@@ -269,7 +269,23 @@ impl CampaignStagePropCache {
 
     /// Collects static-skinned GPU draw items for all currently active campaign stage props.
     pub fn collect_draw_items<'a>(&'a self, out: &mut Vec<sh2_renderer::SkeletalDrawItem<'a>>) {
+        self.collect_draw_items_excluding(out, |_| false);
+    }
+
+    /// Collects static-skinned GPU draw items for active campaign stage props whose `chara_kind`
+    /// is not excluded by `is_excluded` (used during in-engine `.dds` cutscenes such as
+    /// `DramaDemo #26` `bp_edi_2` so static `Model_List` props like `piz.mdl` `0x055c` at
+    /// `ACT1_BOWLING_MODEL_LIST[0]` `sh2pc.exe` `0x008daaf0` remain visible without duplicating
+    /// actors already animated by the `.dds` script).
+    pub fn collect_draw_items_excluding<'a>(
+        &'a self,
+        out: &mut Vec<sh2_renderer::SkeletalDrawItem<'a>>,
+        mut is_excluded: impl FnMut(u16) -> bool,
+    ) {
         for prop in &self.active_props {
+            if is_excluded(prop.kind) {
+                continue;
+            }
             if let (Some(Some(shared)), Some(inst)) = (
                 self.shared_assets.get(&prop.kind),
                 self.instances.get(&(prop.kind, prop.instance_id)),

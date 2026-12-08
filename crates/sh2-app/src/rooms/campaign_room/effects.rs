@@ -204,6 +204,16 @@ impl CampaignRoomController {
             performed_sync_load = true;
         }
 
+        // Non-blocking ambient voice + 30 Hz subtitle stream (`FUN_004a02c0`, e.g. Stage 44 `ru69`).
+        if let Some(cmd) = effects.ambient_voice_stream {
+            performed_sync_load |=
+                crate::rooms::campaign_room::ambient_voice::CampaignAmbientVoiceState::start(
+                    state, cmd,
+                );
+        } else if effects.stop_ambient_voice {
+            crate::rooms::campaign_room::ambient_voice::CampaignAmbientVoiceState::stop(state);
+        }
+
         // Sync Stage 38 Toluca Lake rowboat render state & lazy-load `boat.mdl` + `boat.anm`.
         state.campaign_boat_render = effects.boat_state;
         if effects.boat_state.is_some() {
@@ -430,7 +440,9 @@ impl CampaignRoomController {
             state.campaign_orchestrator = None;
             state.campaign_loaded_room = None;
             state.outdoor_tile_pool.clear();
+            state.companion_gpu_maps.clear();
             state.campaign_messages.reset();
+            crate::rooms::campaign_room::ambient_voice::CampaignAmbientVoiceState::stop(state);
             state.campaign_npcs.clear();
             state.campaign_stage_props.clear();
             state.campaign_stage_models.clear();

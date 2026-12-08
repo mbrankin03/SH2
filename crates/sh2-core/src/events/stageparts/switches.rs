@@ -165,6 +165,36 @@ pub fn apply_stage_switches(ctx: &StagePartsContext<'_>, list: &mut DisplayContr
             }
         }
 
+        // Stages 48..=51: Lakeview Hotel Final Boss (`stg_end_recovery` `EvAllTime` `sh2pc.exe`
+        // `0x00440968..0x00440a8a`): player Y-altitude visibility for Room `0x49` (`ru73`,
+        // bits `0..=4`) and Room `0x4c` (`ru74`, bit `0` vs `-1`).
+        // Thresholds verified directly from `.rdata` in `sh2pc.exe`:
+        // `0x006388f8` = `-4000.0`, `0x006388f4` = `-8000.0`, `0x006388f0` = `-14000.0`,
+        // `0x0062eddc` = `0.0`, `0x006388c0` = `-16000.0`, `0x006388ec` = `-13000.0`.
+        48..=51 => {
+            let y = ctx.player_y_mm;
+            if y > -4000.0 {
+                list.entry(ctx.stage_id, 0x49, 3);
+            }
+            if y > -8000.0 {
+                list.entry(ctx.stage_id, 0x49, 2);
+            }
+            if y > -14_000.0 && y < 0.0 {
+                list.entry(ctx.stage_id, 0x49, 1);
+            }
+            if y > -16_000.0 && y < -4000.0 {
+                list.entry(ctx.stage_id, 0x49, 0);
+            }
+            if y < -8000.0 {
+                list.entry(ctx.stage_id, 0x49, 4);
+            }
+            if y > -16_000.0 && y < -13_000.0 {
+                list.entry(ctx.stage_id, 0x4c, 0);
+            } else {
+                list.entry(ctx.stage_id, 0x4c, -1);
+            }
+        }
+
         _ => {}
     }
 
@@ -189,6 +219,7 @@ mod tests {
                 stage_id: 5,
                 room_id: 0x2e,
                 cutscene_id: 0,
+                player_y_mm: 0.0,
                 dt_secs: 1.0 / 60.0,
                 flags: &flags,
                 has_blue_gem: false,
@@ -207,6 +238,7 @@ mod tests {
                 stage_id: 5,
                 room_id: 0x2e,
                 cutscene_id: 0,
+                player_y_mm: 0.0,
                 dt_secs: 1.0 / 60.0,
                 flags: &flags,
                 has_blue_gem: false,
@@ -230,6 +262,7 @@ mod tests {
                 stage_id: 33,
                 room_id: R_PRISON_SOUTH_CELLS,
                 cutscene_id: 0,
+                player_y_mm: 0.0,
                 dt_secs: 0.0,
                 flags: &flags,
                 has_blue_gem: false,
@@ -246,6 +279,7 @@ mod tests {
                 stage_id: 33,
                 room_id: R_PRISON_SOUTH_CELLS,
                 cutscene_id: 0,
+                player_y_mm: 0.0,
                 dt_secs: 0.0,
                 flags: &flags,
                 has_blue_gem: false,
@@ -263,6 +297,7 @@ mod tests {
                 stage_id: 14,
                 room_id: 0x12,
                 cutscene_id: 0,
+                player_y_mm: 0.0,
                 dt_secs: 0.0,
                 flags: &flags,
                 has_blue_gem: false,
@@ -285,6 +320,7 @@ mod tests {
                 stage_id: 2,
                 room_id: R_MOTORHOME,
                 cutscene_id: 0,
+                player_y_mm: 0.0,
                 dt_secs: 0.0,
                 flags: &flags,
                 has_blue_gem: false,
@@ -302,6 +338,7 @@ mod tests {
                 stage_id: 25,
                 room_id: 0xd6,
                 cutscene_id: 0,
+                player_y_mm: 0.0,
                 dt_secs: 0.0,
                 flags: &flags,
                 has_blue_gem: false,
@@ -319,6 +356,7 @@ mod tests {
                 stage_id: 42,
                 room_id: 0x5b,
                 cutscene_id: 0,
+                player_y_mm: 0.0,
                 dt_secs: 0.0,
                 flags: &flags,
                 has_blue_gem: true,
@@ -335,6 +373,7 @@ mod tests {
                 stage_id: 10,
                 room_id: 0x5c,
                 cutscene_id: 0,
+                player_y_mm: 0.0,
                 dt_secs: 0.0,
                 flags: &flags,
                 has_blue_gem: false,
@@ -349,6 +388,7 @@ mod tests {
                 stage_id: 10,
                 room_id: 0x5c,
                 cutscene_id: 0,
+                player_y_mm: 0.0,
                 dt_secs: 0.0,
                 flags: &flags,
                 has_blue_gem: false,
@@ -364,6 +404,7 @@ mod tests {
                 stage_id: 22,
                 room_id: 0xaa,
                 cutscene_id: 0,
+                player_y_mm: 0.0,
                 dt_secs: 0.0,
                 flags: &flags,
                 has_blue_gem: true,
@@ -378,6 +419,7 @@ mod tests {
                 stage_id: 23,
                 room_id: R_HSP_ALT_LOBBY,
                 cutscene_id: CS_HSP_ALT_RPT_CHASE_3,
+                player_y_mm: 0.0,
                 dt_secs: 0.0,
                 flags: &flags,
                 has_blue_gem: false,
@@ -394,6 +436,7 @@ mod tests {
                 stage_id: 38,
                 room_id: 0x01,
                 cutscene_id: CS_END_REBIRTH_EPILOGUE,
+                player_y_mm: 0.0,
                 dt_secs: 0.0,
                 flags: &flags,
                 has_blue_gem: true,
@@ -402,5 +445,55 @@ mod tests {
         );
         assert!(out_lake.visibility.is_batch_visible(0x01, 0, 1));
         assert!(out_lake.visibility.is_batch_visible(0x0b, 0, 4));
+    }
+
+    #[test]
+    fn test_stg_end_recovery_ru73_ru74_player_y_visibility_matches_sh2pc_00440968() {
+        let flags = EventFlags::new();
+        let mut state = StagePartsState::default();
+
+        // Catwalk grating at Y = -2500.0 mm: ru73 (`0x49`) bits 1, 2, 3 ON (variant_index 2, 3, 4);
+        // bits 0, 4 OFF; ru74 (`0x4c`) hidden (`-1` -> bitmask 0).
+        let catwalk = stageparts_tick(
+            &mut state,
+            &StagePartsContext {
+                stage_id: 48,
+                room_id: 0x49,
+                player_y_mm: -2500.0,
+                cutscene_id: 0,
+                dt_secs: 0.0,
+                flags: &flags,
+                has_blue_gem: false,
+                enable_sh2ee_fixes: false,
+            },
+        );
+        assert!(!catwalk.visibility.is_batch_visible(0x49, 0, 1)); // bit 0
+        assert!(catwalk.visibility.is_batch_visible(0x49, 0, 2)); // bit 1 (-14000 < y < 0)
+        assert!(catwalk.visibility.is_batch_visible(0x49, 0, 3)); // bit 2 (y > -8000)
+        assert!(catwalk.visibility.is_batch_visible(0x49, 0, 4)); // bit 3 (y > -4000)
+        assert!(!catwalk.visibility.is_batch_visible(0x49, 0, 5)); // bit 4 (y < -8000)
+        assert!(!catwalk.visibility.is_batch_visible(0x4c, 0, 1)); // ru74 bit 0 hidden
+
+        // Rooftop final boss arena at Y = -14500.0 mm: ru73 bits 0, 4 ON; bits 1, 2, 3 OFF;
+        // ru74 (`0x4c`) bit 0 ON.
+        let rooftop = stageparts_tick(
+            &mut state,
+            &StagePartsContext {
+                stage_id: 48,
+                room_id: 0x49,
+                player_y_mm: -14_500.0,
+                cutscene_id: 0,
+                dt_secs: 0.0,
+                flags: &flags,
+                has_blue_gem: false,
+                enable_sh2ee_fixes: false,
+            },
+        );
+        assert!(rooftop.visibility.is_batch_visible(0x49, 0, 1)); // bit 0 (-16000 < y < -4000)
+        assert!(!rooftop.visibility.is_batch_visible(0x49, 0, 2)); // bit 1
+        assert!(!rooftop.visibility.is_batch_visible(0x49, 0, 3)); // bit 2
+        assert!(!rooftop.visibility.is_batch_visible(0x49, 0, 4)); // bit 3
+        assert!(rooftop.visibility.is_batch_visible(0x49, 0, 5)); // bit 4 (y < -8000)
+        assert!(rooftop.visibility.is_batch_visible(0x4c, 0, 1)); // ru74 bit 0 visible
     }
 }

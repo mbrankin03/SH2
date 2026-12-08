@@ -4,7 +4,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::assets::{
-    load_character_asset, load_map_for_quality_from_roots, CharacterAsset, MapTierAssets,
+    load_character_asset, load_indoor_companion_maps_for_quality, load_map_for_quality_from_roots,
+    CharacterAsset, MapTierAssets,
 };
 use sh2_core::config::WorldTextureQuality;
 use sh2_renderer::{GpuMap, RenderContext};
@@ -24,6 +25,10 @@ pub(crate) struct ActiveDramaDemoSession {
     /// Authentic stage `.map` geometry and textures loaded for the single active quality tier (`SH2-181`).
     pub stage_gpu_map: Option<Arc<GpuMap>>,
     pub stage_texture_bind_groups: Option<Vec<Arc<wgpu::BindGroup>>>,
+    /// Companion indoor `2x2` `.map` meshes loaded alongside `stage_gpu_map`
+    /// (`loadBgAll_ExecLoadRequestIndoor2x2` `0x002714b0`, e.g. `ru74.map` during `DramaDemo #88`
+    /// `mry_yarinaoshi_a`, `SH2-259`).
+    pub companion_stage_maps: Vec<(Arc<GpuMap>, Vec<Arc<wgpu::BindGroup>>)>,
     /// Active [`WorldTextureQuality`] tier currently resident for this cutscene session (`SH2-181`).
     pub loaded_quality: WorldTextureQuality,
     #[allow(dead_code)]
@@ -45,9 +50,22 @@ impl ActiveDramaDemoSession {
             if let Some(map) =
                 load_map_for_quality_from_roots(info.stage_map_path, info.stage_name, quality)
             {
+                let companions = load_indoor_companion_maps_for_quality(
+                    &map,
+                    info.stage_map_path,
+                    info.stage_name,
+                    quality,
+                );
                 let assets = MapTierAssets::from_map_for_quality(render_ctx, map, quality);
                 self.stage_gpu_map = Some(assets.gpu_map);
                 self.stage_texture_bind_groups = Some(assets.texture_bind_groups);
+                self.companion_stage_maps = companions
+                    .into_iter()
+                    .map(|comp| {
+                        let ca = MapTierAssets::from_map_for_quality(render_ctx, comp, quality);
+                        (ca.gpu_map, ca.texture_bind_groups)
+                    })
+                    .collect();
             }
         }
         self.loaded_quality = quality;
@@ -141,13 +159,27 @@ pub(crate) fn open_drama_demo_session(
 
     let mut stage_gpu_map = None;
     let mut stage_texture_bind_groups = None;
+    let mut companion_stage_maps = Vec::new();
     if !info.stage_map_path.is_empty() {
         if let Some(map) =
             load_map_for_quality_from_roots(info.stage_map_path, info.stage_name, quality)
         {
+            let companions = load_indoor_companion_maps_for_quality(
+                &map,
+                info.stage_map_path,
+                info.stage_name,
+                quality,
+            );
             let assets = MapTierAssets::from_map_for_quality(render_ctx, map, quality);
             stage_gpu_map = Some(assets.gpu_map);
             stage_texture_bind_groups = Some(assets.texture_bind_groups);
+            companion_stage_maps = companions
+                .into_iter()
+                .map(|comp| {
+                    let ca = MapTierAssets::from_map_for_quality(render_ctx, comp, quality);
+                    (ca.gpu_map, ca.texture_bind_groups)
+                })
+                .collect();
         }
     }
 
@@ -179,6 +211,7 @@ pub(crate) fn open_drama_demo_session(
         actor_mirror_skin_scratch,
         stage_gpu_map,
         stage_texture_bind_groups,
+        companion_stage_maps,
         loaded_quality: quality,
         catalog_index: idx,
     })

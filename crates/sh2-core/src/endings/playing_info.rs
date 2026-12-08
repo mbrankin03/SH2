@@ -102,8 +102,65 @@ pub const FLAG_ENDING_IN_WATER: usize = 620;
 pub const FLAG_ENDING_REBIRTH: usize = 621;
 /// Event flag: Result flag for *Dog* ending (`Flag 622` at `0x005745b4`).
 pub const FLAG_ENDING_DOG: usize = 622;
+/// Event flag: Mary's hallway monologue started in Room `0xba` `ru69` (`Flag 623` at `0x0057684b`, `0x01f7aa2c |= 0x8000`).
+pub const FLAG_MARY_HALLWAY_MONOLOGUE_STARTED: usize = 623;
 /// Event flag: Listened to Mary's full hallway monologue (`Flag 624` at `0x00576807` -> `+1` Leave, `+1` In Water).
 pub const FLAG_MARY_HALLWAY_MONOLOGUE_COMPLETE: usize = 624;
+/// `voice.afs` entry index for `SE_MARY_CORRIDOR_MONOLOGUE` (`0xead8` -> `voice.afs[120]`).
+pub const MARY_CORRIDOR_VOICE_AFS_INDEX: usize = 120;
+/// First `.mes` message ID in `stage_hotel_1f_b_msg_<lang>.mes` for Mary's corridor monologue
+/// (`sh2pc.exe` `stg_hotel_1f_b` `EvAllTime` `0x00576837`: `push 0x11`).
+pub const MARY_CORRIDOR_SUBTITLE_MSG_START: u16 = 17;
+/// Exact 26-entry `(start_frame, end_frame)` 30 Hz subtitle window table at `sh2pc.exe` `0x008c8430`
+/// (terminated by `(-1, -1)` at `0x008c8498`), passed to `FUN_004a02c0(0x8c8430, 0x11, 0xead8, 0)`
+/// by `stg_hotel_1f_b` `EvAllTime` (`0x00576830..0x0057683e`).
+pub const MARY_CORRIDOR_SUBTITLE_WINDOWS: [(i16, i16); 26] = [
+    (36, 96),
+    (96, 189),
+    (189, 306),
+    (306, 363),
+    (363, 420),
+    (420, 600),
+    (600, 765),
+    (765, 837),
+    (837, 891),
+    (891, 954),
+    (954, 1104),
+    (1104, 1200),
+    (1200, 1284),
+    (1284, 1380),
+    (1380, 1467),
+    (1467, 1506),
+    (1506, 1617),
+    (1617, 1689),
+    (1734, 1845),
+    (1845, 1908),
+    (1908, 2049),
+    (2049, 2124),
+    (2124, 2190),
+    (2190, 2271),
+    (2271, 2352),
+    (2352, 2430),
+];
+
+/// Evaluates the active `.mes` message ID for a `(start_frame, end_frame)` 30 Hz ambient voice
+/// subtitle table (`sh2pc.exe` `FUN_004a0300` `0x004a0300` lines 371–386).
+#[must_use]
+pub fn evaluate_ambient_voice_subtitle_msg_id(
+    windows: &[(i16, i16)],
+    msg_start: u16,
+    frame_30hz: f32,
+) -> Option<u16> {
+    for (idx, &(start, end)) in windows.iter().enumerate() {
+        if start < 0 || end < 0 {
+            break;
+        }
+        if frame_30hz > f32::from(start) && frame_30hz <= f32::from(end) {
+            return Some(msg_start + idx as u16);
+        }
+    }
+    None
+}
 /// Event flag: Checked on Maria resting in Brookhaven Room S3 a 2nd time (`Flag 629` at `0x0058ee99` -> `+1` Maria).
 pub const FLAG_HOSPITAL_S3_MARIA_SECOND_CHECK: usize = 629;
 /// Event flag: Examined Angela's Knife in inventory (`Flag 630` at `0x00471cbf` -> `+1` In Water).

@@ -40,7 +40,7 @@ pub(crate) fn run_active_gameplay(
 ) -> GameplayStepOutcome {
     if dt_sec > 0.0 {
         *play_time_secs += f64::from(dt_sec);
-        let numeric_room = tick_ending_telemetry_and_room(sim, input, dt_sec);
+        let numeric_room = tick_ending_telemetry_and_room(sim, input, dt_sec, effects);
         // `SLUS_202.28` `EventMain` (`0x001a785c`) / `sh2pc.exe` (`0x0048e81b`) + SH2:EE
         // `Patches/FlashlightClockPush.cpp` Room 208 clock push `sys.flag` mask.
         let cam_y = sim.active_camera_eye(1.0).y;

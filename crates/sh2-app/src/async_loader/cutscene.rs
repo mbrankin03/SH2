@@ -9,8 +9,9 @@ use sh2_core::config::WorldTextureQuality;
 use sh2_renderer::{GpuMap, RenderContext};
 
 use crate::assets::{
-    load_cutscene_voice_wav_for_source, load_map_for_quality_from_roots,
-    prepare_character_asset_cpu, ActiveDramaDemoSession, PreparedCharacterAsset, PreparedMapAssets,
+    load_cutscene_voice_wav_for_source, load_indoor_companion_maps_for_quality,
+    load_map_for_quality_from_roots, prepare_character_asset_cpu, ActiveDramaDemoSession,
+    PreparedCharacterAsset, PreparedMapAssets,
 };
 use crate::state::AppState;
 
@@ -22,7 +23,15 @@ pub(crate) struct PreparedDramaDemo {
     pub preloaded_voice_wav: Option<sh2_assets::WavEntry>,
     pub actor_assets: Vec<Option<PreparedCharacterAsset>>,
     pub stage_map: Option<PreparedMapAssets>,
+    pub companion_stage_maps: Vec<PreparedMapAssets>,
     pub quality: WorldTextureQuality,
+}
+
+/// GPU-resident stage map + optional indoor `2x2` companions reused by a DramaDemo without disk I/O.
+pub(crate) struct ResidentCutsceneStageMap {
+    pub gpu_map: Arc<GpuMap>,
+    pub texture_bind_groups: Vec<Arc<wgpu::BindGroup>>,
+    pub companion_maps: Vec<(Arc<GpuMap>, Vec<Arc<wgpu::BindGroup>>)>,
 }
 
 /// Handle to an in-flight background DramaDemo load or FMV `post_demo` preload.
@@ -41,7 +50,7 @@ pub(crate) fn find_resident_cutscene_stage_map(
     state: &AppState,
     stage_map_path: &str,
     quality: WorldTextureQuality,
-) -> Option<(Arc<GpuMap>, Vec<Arc<wgpu::BindGroup>>)> {
+) -> Option<ResidentCutsceneStageMap> {
     if stage_map_path.is_empty() {
         return None;
     }
@@ -75,7 +84,11 @@ pub(crate) fn find_resident_cutscene_stage_map(
                             block_no,
                             quality
                         );
-                        return Some((Arc::clone(&tile.gpu_map), tile.texture_bind_groups.clone()));
+                        return Some(ResidentCutsceneStageMap {
+                            gpu_map: Arc::clone(&tile.gpu_map),
+                            texture_bind_groups: tile.texture_bind_groups.clone(),
+                            companion_maps: Vec::new(),
+                        });
                     }
                 }
             }
@@ -98,10 +111,11 @@ pub(crate) fn find_resident_cutscene_stage_map(
                     stage_map_path,
                     quality
                 );
-                return Some((
-                    Arc::clone(&state.gpu_map),
-                    state.map_texture_bind_groups.clone(),
-                ));
+                return Some(ResidentCutsceneStageMap {
+                    gpu_map: Arc::clone(&state.gpu_map),
+                    texture_bind_groups: state.map_texture_bind_groups.clone(),
+                    companion_maps: state.companion_gpu_maps.clone(),
+                });
             }
         }
     }
@@ -200,6 +214,8 @@ fn prepare_drama_demo_cpu(
             .map(|_| std::sync::Mutex::new(None))
             .collect();
     let stage_map_slot: std::sync::Mutex<Option<PreparedMapAssets>> = std::sync::Mutex::new(None);
+    let companion_maps_slot: std::sync::Mutex<Vec<PreparedMapAssets>> =
+        std::sync::Mutex::new(Vec::new());
     let voice_slot: std::sync::Mutex<Option<sh2_assets::WavEntry>> = std::sync::Mutex::new(None);
 
     std::thread::scope(|scope| {
@@ -239,13 +255,27 @@ fn prepare_drama_demo_cpu(
 
         if !skip_stage_map_load && !info.stage_map_path.is_empty() {
             let map_slot_ref = &stage_map_slot;
+            let comp_slot_ref = &companion_maps_slot;
             scope.spawn(move || {
                 if let Some(map) =
                     load_map_for_quality_from_roots(info.stage_map_path, info.stage_name, quality)
                 {
+                    let companions: Vec<PreparedMapAssets> =
+                        load_indoor_companion_maps_for_quality(
+                            &map,
+                            info.stage_map_path,
+                            info.stage_name,
+                            quality,
+                        )
+                        .into_iter()
+                        .map(|comp| PreparedMapAssets::prepare_cpu(comp, quality, supports_bc))
+                        .collect();
                     let prepared = PreparedMapAssets::prepare_cpu(map, quality, supports_bc);
                     if let Ok(mut guard) = map_slot_ref.lock() {
                         *guard = Some(prepared);
+                    }
+                    if let Ok(mut guard) = comp_slot_ref.lock() {
+                        *guard = companions;
                     }
                 }
             });
@@ -267,6 +297,7 @@ fn prepare_drama_demo_cpu(
         .map(|m| m.into_inner().ok().flatten())
         .collect();
     let stage_map = stage_map_slot.into_inner().ok().flatten();
+    let companion_stage_maps = companion_maps_slot.into_inner().unwrap_or_default();
     let preloaded_voice_wav = voice_slot.into_inner().ok().flatten();
 
     Some(PreparedDramaDemo {
@@ -276,6 +307,7 @@ fn prepare_drama_demo_cpu(
         preloaded_voice_wav,
         actor_assets,
         stage_map,
+        companion_stage_maps,
         quality,
     })
 }
@@ -284,7 +316,7 @@ fn prepare_drama_demo_cpu(
 /// `resident_stage_map` when available (`SH2-219`).
 pub(crate) fn finalize_drama_demo(
     prepared: PreparedDramaDemo,
-    resident_stage_map: Option<(Arc<GpuMap>, Vec<Arc<wgpu::BindGroup>>)>,
+    resident_stage_map: Option<ResidentCutsceneStageMap>,
     render_ctx: &RenderContext,
 ) -> ActiveDramaDemoSession {
     let mut actor_assets = Vec::with_capacity(prepared.actor_assets.len());
@@ -299,14 +331,30 @@ pub(crate) fn finalize_drama_demo(
 
     let loaded_actor_count = actor_assets.iter().filter(|a| a.is_some()).count();
 
-    let (stage_gpu_map, stage_texture_bind_groups) =
-        if let Some((gpu_map, bgs)) = resident_stage_map {
-            (Some(gpu_map), Some(bgs))
+    let (stage_gpu_map, stage_texture_bind_groups, companion_stage_maps) =
+        if let Some(resident) = resident_stage_map {
+            (
+                Some(resident.gpu_map),
+                Some(resident.texture_bind_groups),
+                resident.companion_maps,
+            )
         } else if let Some(prepared_map) = prepared.stage_map {
             let assets = prepared_map.upload_to_gpu(render_ctx);
-            (Some(assets.gpu_map), Some(assets.texture_bind_groups))
+            let companions = prepared
+                .companion_stage_maps
+                .into_iter()
+                .map(|c| {
+                    let ca = c.upload_to_gpu(render_ctx);
+                    (ca.gpu_map, ca.texture_bind_groups)
+                })
+                .collect();
+            (
+                Some(assets.gpu_map),
+                Some(assets.texture_bind_groups),
+                companions,
+            )
         } else {
-            (None, None)
+            (None, None, Vec::new())
         };
 
     let info = prepared.player.info;
@@ -332,6 +380,7 @@ pub(crate) fn finalize_drama_demo(
         actor_mirror_skin_scratch,
         stage_gpu_map,
         stage_texture_bind_groups,
+        companion_stage_maps,
         loaded_quality: prepared.quality,
         catalog_index: prepared.catalog_index,
     }

@@ -537,6 +537,9 @@ fn render_cutscene_borders_and_telemetry(
                 );
             }
         }
+        if is_campaign && state.menu_ctrl.committed_config().game.subtitles {
+            return state.campaign_ambient_voice.active_subtitle_text();
+        }
     }
     None
 }

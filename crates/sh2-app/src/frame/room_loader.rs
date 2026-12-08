@@ -128,6 +128,7 @@ pub(super) fn load_test_room_into_state(state: &mut AppState, new_room: TestRoom
     );
     state.gpu_map = active_assets.gpu_map;
     state.map_texture_bind_groups = active_assets.texture_bind_groups;
+    state.companion_gpu_maps.clear();
     state.active_map_source = ActiveMapSource::TestRoom(new_room);
     state.enemy_assets.evict_all();
     state.apply_texture_quality(active_tex_quality);

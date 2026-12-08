@@ -181,6 +181,9 @@ pub struct StagePartsContext<'a> {
     pub stage_id: u16,
     /// Current room or outdoor tile numeric ID (e.g. `0x1d` for `cb29`, `0x5c` for Blue Creek 1F).
     pub room_id: u16,
+    /// Player world Y coordinate in PS2 mm (Y-down, `*(f32*)(player + 0x20)` in `sh2pc.exe`
+    /// `stg_end_recovery` `EvAllTime` `0x00440968..0x00440a8a`).
+    pub player_y_mm: f32,
     /// Active cutscene ID (`0` when no cutscene is playing; matches `demo_number()`).
     pub cutscene_id: u16,
     /// Delta time in seconds for this tick (e.g. `1.0 / 60.0`).

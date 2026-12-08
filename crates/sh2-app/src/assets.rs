@@ -4,6 +4,7 @@ mod character;
 mod character_textures;
 mod cutscene;
 mod enemies;
+mod indoor_companions;
 
 #[cfg(feature = "dev-tools")]
 pub(crate) use character::load_viewer_entry_asset;
@@ -17,6 +18,7 @@ pub(crate) use cutscene::{
     load_cutscene_voice_wav_for_source, open_drama_demo_session, ActiveDramaDemoSession,
 };
 pub(crate) use enemies::{EnemyAssetCache, EnemyAssetSlot};
+pub(crate) use indoor_companions::load_indoor_companion_maps_for_quality;
 
 use std::path::PathBuf;
 use std::sync::Arc;

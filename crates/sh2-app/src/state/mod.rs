@@ -117,6 +117,9 @@ pub(crate) struct AppState {
     pub frame_gamepad_snapshot: Option<sh2_core::GamepadSnapshot>,
     pub gpu_map: Arc<GpuMap>,
     pub map_texture_bind_groups: Vec<Arc<wgpu::BindGroup>>,
+    /// Companion indoor `2x2` `.map` meshes loaded alongside `gpu_map` (`loadBgAll_ExecLoadRequestIndoor2x2`
+    /// `SLUS_202.28` `0x002714b0`, e.g. `ru74.map` alongside `ru73.map`, `SH2-259`).
+    pub companion_gpu_maps: Vec<(Arc<GpuMap>, Vec<Arc<wgpu::BindGroup>>)>,
     /// Multi-tile outdoor `.map` + `.cld` background streaming pool (`SH2-183`).
     pub outdoor_tile_pool: sh2_renderer::GpuOutdoorTilePool,
     /// Tracks which map source is currently loaded in `gpu_map` / `map_texture_bind_groups` (`SH2-181`).
@@ -178,6 +181,9 @@ pub(crate) struct AppState {
     pub campaign_gamepad_stick_mask: u32,
     /// Cached retail `.mes` tables and active event message HUD state for Campaign mode (`SH2-157`).
     pub campaign_messages: crate::rooms::campaign_room::messages::CampaignMessageState,
+    /// Non-blocking in-gameplay ambient voice + 30 Hz subtitle driver (`SH2-259`).
+    pub campaign_ambient_voice:
+        crate::rooms::campaign_room::ambient_voice::CampaignAmbientVoiceState,
     /// Lazy-loaded GPU asset cache & skeletal pose driver for live campaign NPCs (`SH2-198`).
     pub campaign_npcs: crate::rooms::campaign_room::npcs::CampaignNpcAssetCache,
     /// Lazy-loaded GPU asset cache & world-transform driver for `Model_List` stage props (`SH2-200`).

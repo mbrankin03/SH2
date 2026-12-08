@@ -23,6 +23,9 @@ pub enum CampaignNpcKind {
     Eddie,
     /// Laura (`0x0104`, `m3_laura.c:34`, `data/chr/lau/lau.mdl` + `data/chr/lau/p_lau.anm`).
     Laura,
+    /// Animated pizza box prop (`0x042e`, `stg_bowling` `EvRoomInit` `0x00591c00`,
+    /// `data/chr/item/b_piz.mdl` + `data/demo/bp_edi_2/b_piz.anm`).
+    PizzaBox,
 }
 
 impl CampaignNpcKind {
@@ -34,6 +37,7 @@ impl CampaignNpcKind {
             Self::Maria => "Maria",
             Self::Eddie => "Eddie",
             Self::Laura => "Laura",
+            Self::PizzaBox => "PizzaBox",
         }
     }
 
@@ -45,6 +49,7 @@ impl CampaignNpcKind {
             Self::Maria => "data/chr/mar/hhh_mar.mdl",
             Self::Eddie => "data/chr/edi/hhh_edi.mdl",
             Self::Laura => "data/chr/lau/lau.mdl",
+            Self::PizzaBox => "data/chr/item/b_piz.mdl",
         }
     }
 
@@ -56,6 +61,7 @@ impl CampaignNpcKind {
             Self::Maria => "data/chr/mar/p_hhh_mar.anm",
             Self::Eddie => "data/chr/edi/p_edi.anm",
             Self::Laura => "data/chr/lau/p_lau.anm",
+            Self::PizzaBox => "data/chr/item/p_b_piz.anm",
         }
     }
 
@@ -77,6 +83,7 @@ impl CampaignNpcKind {
             0x0105 | 0x0106 => Some(Self::Maria),
             STG4_CHARA_ANGELA => Some(Self::Angela),
             0x0108 => Some(Self::Eddie),
+            0x042e => Some(Self::PizzaBox),
             _ => None,
         }
     }
@@ -206,6 +213,14 @@ pub const fn npc_anim_clip_for_id(kind: CampaignNpcKind, anim_id: u16) -> NpcAni
             fps: fps_from_q12(2048),
             looping: true,
         },
+        // `sh2pc.exe` `FUN_0053bc50` (`0x0053bc50`) `shAnimeInfo` @ `0x006db06c`:
+        // `(10285, 71, 512, 0, 70, 1)` -> frames `0..=70`, `speed_q12 = 512` (`3.75` fps), looping.
+        (CampaignNpcKind::PizzaBox, 0x282d) => NpcAnimClip {
+            start_frame: 0,
+            end_frame: 70,
+            fps: fps_from_q12(512),
+            looping: true,
+        },
         _ => NpcAnimClip {
             start_frame: 0,
             end_frame: 0,
@@ -246,6 +261,30 @@ pub struct CampaignNpcSpawn {
 /// `dangela_anime_adr_list[9]` `0x008bb8e8`) by the `haka_agl` drama cutscene tracks.
 pub const STG4_ANGELA_ANM_REL_PATH: &str = "data/demo/haka_agl/agl.anm";
 
+/// Stage 15 (`stg_bowling`, Room `0x0b` `bw01`) post-`bp_edi_1` seated Eddie & pizza box constants
+/// verified 1:1 from `sh2pc.exe` `EvRoomInit` (`0x00591c00..0x00591cf5`), `ev_prog[2]`
+/// (`0x005918e1..0x0059194e`), and `CharaLoadList` `0x008dae88`:
+/// - Condition: `flags.get(159)` (`0x01f7a9f0` bit 31) && `!flags.get(251)` (`0x01f7a9fc` bit 27).
+/// - Eddie (`0x0108`, `hhh_edi.mdl`, `data/demo/bp_edi_2/hhh_edi.anm`): pos `0x008dac24`, yaw `PI` (`0x40490fdb`), anim `0x12c2` (`4802`).
+/// - Pizza box (`0x042e`, `b_piz.mdl`, `data/demo/bp_edi_2/b_piz.anm`): pos `0x008dac64`, yaw `PI`, anim `0x282d` (`10285`).
+pub const STG15_FLAG_BP_EDI_1_SEEN: usize = 159;
+/// Flag cleared while Eddie remains seated in `bw01` (`sh2pc.exe` `0x00591c1e`, `0x01f7a9fc` bit 27).
+pub const STG15_FLAG_BP_EDI_2_DONE: usize = 251;
+/// Stage 15 Eddie animation path (`sh2pc.exe` `0x008dae88` -> `0x007b9098`).
+pub const STG15_EDDIE_ANM_REL_PATH: &str = "data/demo/bp_edi_2/hhh_edi.anm";
+/// Stage 15 `b_piz` animation path (`sh2pc.exe` `0x008dae88` -> `0x007b9068`).
+pub const STG15_B_PIZ_ANM_REL_PATH: &str = "data/demo/bp_edi_2/b_piz.anm";
+/// Stage 15 seated Eddie position in PS2 world mm (`sh2pc.exe` `0x008dac24`).
+pub const STG15_EDDIE_POS_MM: [f32; 3] = [15_148.01, 167.173_52, 17_269.37];
+/// Stage 15 seated `b_piz` position in PS2 world mm (`sh2pc.exe` `0x008dac64`).
+pub const STG15_B_PIZ_POS_MM: [f32; 3] = [15_094.127, -441.493_84, 17_609.965];
+/// Stage 15 seated Eddie & `b_piz` yaw (`sh2pc.exe` `0x0059190e` / `0x00591c94`, `0x40490fdb`).
+pub const STG15_EDDIE_YAW_RAD: f32 = std::f32::consts::PI;
+/// Stage 15 seated Eddie animation ID (`sh2pc.exe` `0x0059191e` / `0x00591cb8`).
+pub const STG15_EDDIE_ANIM_ID: u16 = 0x12c2;
+/// Stage 15 seated `b_piz` animation ID (`sh2pc.exe` `0x00591943` / `0x00591cef`).
+pub const STG15_B_PIZ_ANIM_ID: u16 = 0x282d;
+
 /// Evaluates all live campaign NPC spawns for `(stage_id, flags)` into `out` (`EvRoomInit`
 /// `0x0048f810` + post-cutscene `CharaSetPos` updates such as `stg_forest.c` `0x0059fb60` /
 /// `0x005a07c6`).
@@ -269,6 +308,30 @@ pub fn evaluate_stage_room_npcs_into(
                 yaw_rad: agl.yaw_rad,
             });
         }
+    } else if stage_id == 15
+        && flags.get(STG15_FLAG_BP_EDI_1_SEEN)
+        && !flags.get(STG15_FLAG_BP_EDI_2_DONE)
+    {
+        // Stage 15 (`stg_bowling`, Room `0x0b` `bw01`, `sh2pc.exe` `EvRoomInit` `0x00591c00..0x00591cf5`
+        // & `ev_prog[2]` `0x005918e1..0x0059194e`): seated Eddie (`0x0108`) + pizza box (`0x042e`).
+        out.push(CampaignNpcSpawn {
+            kind: CampaignNpcKind::Eddie,
+            chara_kind: 0x0108,
+            anm_rel_path: STG15_EDDIE_ANM_REL_PATH,
+            anim_id: STG15_EDDIE_ANIM_ID,
+            anim_clip: npc_anim_clip_for_id(CampaignNpcKind::Eddie, STG15_EDDIE_ANIM_ID),
+            position_mm: STG15_EDDIE_POS_MM,
+            yaw_rad: STG15_EDDIE_YAW_RAD,
+        });
+        out.push(CampaignNpcSpawn {
+            kind: CampaignNpcKind::PizzaBox,
+            chara_kind: 0x042e,
+            anm_rel_path: STG15_B_PIZ_ANM_REL_PATH,
+            anim_id: STG15_B_PIZ_ANIM_ID,
+            anim_clip: npc_anim_clip_for_id(CampaignNpcKind::PizzaBox, STG15_B_PIZ_ANIM_ID),
+            position_mm: STG15_B_PIZ_POS_MM,
+            yaw_rad: STG15_EDDIE_YAW_RAD,
+        });
     } else if stage_id == 20 && flags.get(FLAG_MARIA_RESTING_ROOM_S3) {
         // Stage 20 (`stg_hospital_3f_f.c`, `sh2pc.exe` `0x0058ee0f`): Maria resting on bed in
         // Brookhaven Hospital Room S3 (`0x0106`, `flag(186)`, `anim_id = 0x0d49`).

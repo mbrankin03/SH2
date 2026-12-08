@@ -73,17 +73,11 @@ pub fn build_cutscene_light_uniforms(
         input.ambient_tint[3] * input.base_amb_scale,
     ];
 
-    if input.flashlight_suppressed {
-        return SpotlightUniforms {
-            position: [input.cam_eye.x, input.cam_eye.y, input.cam_eye.z, 0.0],
-            direction_inner: [0.0, 0.0, 1.0, 0.90],
-            color_outer: [0.0, 0.0, 0.0, 0.0],
-            ambient_tint: scaled_ambient_tint,
-            ..Default::default()
-        };
-    }
-
-    // 1. Seed `CharacterLightPool` from room `DrawEnvData` (`sh2gfw_set_CommonCharacterLight` `0x00130d20`)
+    // 1. Seed `CharacterLightPool` from room `DrawEnvData` (`sh2gfw_set_CommonCharacterLight` `0x00130d20`).
+    // Note (`SH2-259`): `input.flashlight_suppressed` only suppresses `DemoLightKind::Spot` / pocket
+    // flashlight — never early-return a zeroed `SpotlightUniforms`, because rooms like `bw01`
+    // (`BW_DrawEnvData` `0x00363820`, `DramaDemo #25` `bp_edi_1`) still require `DrawEnvData`,
+    // `.dds` point/parallel lights, and `set_draw_env_constants(...)`.
     pool.delete_all();
     let refl_scale = if input.is_dark_room {
         1.0
@@ -154,7 +148,7 @@ pub fn build_cutscene_light_uniforms(
                 );
             }
             DemoLightKind::Spot => {
-                if light.visible && active_demo_spot.is_none() {
+                if !input.flashlight_suppressed && light.visible && active_demo_spot.is_none() {
                     let col = Vec3::from_array(light.color);
                     if col.max_element() > 1e-4 {
                         active_demo_spot = Some(light);
@@ -443,13 +437,32 @@ mod tests {
     }
 
     #[test]
-    fn closet_flashlight_suppression_zeroes_direct_light_and_preserves_ambient() {
+    fn flashlight_suppression_blocks_demo_spot_while_preserving_draw_env_and_dds_lights() {
+        let bw01_env = sh2_core::lighting::lookup_draw_env("bw", 1)
+            .expect("BW_DRAW_ENV_DATA room 1 (`0x00363820`) must exist");
+        let demo_spot = DemoLightState {
+            kind: DemoLightKind::Spot,
+            visible: true,
+            position: [0.0, -1500.0, 1000.0],
+            interest: [0.0, -1000.0, 0.0],
+            color: [1.2, 1.0, 0.8],
+            decay: [500.0, 6000.0],
+            cone: [0.4, 0.7],
+        };
+        let demo_pt = DemoLightState {
+            kind: DemoLightKind::Point,
+            visible: true,
+            position: [500.0, -1200.0, 0.0],
+            color: [0.9, 0.9, 1.0],
+            decay: [300.0, 4000.0],
+            ..Default::default()
+        };
         let mut pool = CharacterLightPool::new();
         let u = build_cutscene_light_uniforms(
             &mut pool,
             &CutsceneLightInput {
-                draw_env: sh2_core::lighting::lookup_draw_env("er", 1),
-                demo_lights: &[],
+                draw_env: Some(bw01_env),
+                demo_lights: &[demo_pt, demo_spot],
                 ambient_tint: [1.0, 1.0, 1.0, 0.55],
                 base_amb_scale: 1.0,
                 is_dark_room: true,
@@ -458,7 +471,19 @@ mod tests {
                 flashlight_suppressed: true,
             },
         );
-        assert_eq!(u.color_outer, [0.0, 0.0, 0.0, 0.0]);
+        // Demo spotlight suppressed -> falls back to Parallel3 (`position[3] == 0.0`), not Spot1Parallel2 (`1.0`).
+        assert_eq!(u.position[3], 0.0);
         assert!((u.ambient_tint[3] - 0.55).abs() < 1e-6);
+        // `DrawEnvData` (`BW_DrawEnvData` `0x00363820`) and `.dds` point light remain populated.
+        assert!(
+            u.map_ambient_c19[0] > 0.0
+                || u.map_ambient_c19[1] > 0.0
+                || u.map_ambient_c19[2] > 0.0,
+            "set_draw_env_constants must still populate map_ambient_c19 when flashlight_suppressed=true"
+        );
+        assert!(
+            u.point_colors[0][3] > u.point_positions[0][3],
+            ".dds point light must remain active when flashlight_suppressed=true"
+        );
     }
 }

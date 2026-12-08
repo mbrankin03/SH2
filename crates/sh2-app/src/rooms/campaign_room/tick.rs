@@ -217,6 +217,16 @@ pub(super) fn tick_and_render_3d(
         stop_active_fmv_session_with_bgm_policy(state, false);
     }
 
+    if !is_paused && state.drama_demo_session.is_none() {
+        let voice_pos = state
+            .audio_engine
+            .as_ref()
+            .and_then(|eng| eng.voice_playback_position_secs());
+        state
+            .campaign_ambient_voice
+            .tick(campaign_dt_sec, voice_pos);
+    }
+
     let (mut allow_sim, performed_sync_load) = match effects {
         Some(effects) => {
             let allow = effects.allow_gameplay_sim;

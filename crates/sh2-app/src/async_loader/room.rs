@@ -11,7 +11,8 @@ use sh2_renderer::fog::FogUniforms;
 use sh2_ui::menu::TestRoomKind;
 
 use crate::assets::{
-    find_cld_file_for_room, find_map_file_for_room_for_quality, load_map_for_quality_from_roots,
+    find_cld_file_for_room, find_map_file_for_room_for_quality,
+    load_indoor_companion_maps_for_quality, load_map_for_quality_from_roots,
     prepare_character_asset_cpu, EnemyAssetSlot, PreparedCharacterAsset, PreparedMapAssets,
 };
 use crate::rooms::campaign_room::loader::fog_for_campaign_manifest;
@@ -23,6 +24,7 @@ pub(crate) struct PreparedRoomLoad {
     pub quality: WorldTextureQuality,
     pub prefer_sh2ee: bool,
     pub prepared_map: Option<PreparedMapAssets>,
+    pub companion_maps: Vec<PreparedMapAssets>,
     pub fallback_map: Option<(PreparedMapAssets, FogUniforms)>,
     pub parsed_cld: Option<CldFile>,
     pub needed_enemy_slots: Vec<EnemyAssetSlot>,
@@ -75,10 +77,21 @@ fn prepare_room_load_cpu(
     let resolver = sh2_assets::AssetPathResolver::resolve();
 
     let mut prepared_map = None;
+    let mut companion_maps = Vec::new();
     let mut fallback_map = None;
     if let Some(active_map) =
         load_map_for_quality_from_roots(&manifest.map_rel_path, &manifest.room_id, quality)
     {
+        if !manifest.is_outdoor {
+            for comp in load_indoor_companion_maps_for_quality(
+                &active_map,
+                &manifest.map_rel_path,
+                &manifest.room_id,
+                quality,
+            ) {
+                companion_maps.push(PreparedMapAssets::prepare_cpu(comp, quality, supports_bc));
+            }
+        }
         prepared_map = Some(PreparedMapAssets::prepare_cpu(
             active_map,
             quality,
@@ -123,6 +136,7 @@ fn prepare_room_load_cpu(
         quality,
         prefer_sh2ee,
         prepared_map,
+        companion_maps,
         fallback_map,
         parsed_cld,
         needed_enemy_slots,
@@ -149,6 +163,14 @@ pub(crate) fn apply_prepared_room_load(
         let active_assets = prep_map.upload_to_gpu(&state.render_ctx);
         state.gpu_map = active_assets.gpu_map;
         state.map_texture_bind_groups = active_assets.texture_bind_groups;
+        state.companion_gpu_maps = prepared
+            .companion_maps
+            .into_iter()
+            .map(|c| {
+                let uploaded = c.upload_to_gpu(&state.render_ctx);
+                (uploaded.gpu_map, uploaded.texture_bind_groups)
+            })
+            .collect();
 
         let video = &state.menu_ctrl.options_menu.original_config.video;
         let enable_sh2ee_world_fixes = state
@@ -176,6 +198,7 @@ pub(crate) fn apply_prepared_room_load(
         let fb_assets = fb_prep.upload_to_gpu(&state.render_ctx);
         state.gpu_map = fb_assets.gpu_map;
         state.map_texture_bind_groups = fb_assets.texture_bind_groups;
+        state.companion_gpu_maps.clear();
         state.fog_uniforms = fb_fog;
     }
 

@@ -464,35 +464,9 @@ impl RenderContext {
             self.draw_skeletal_meshes(&mut rpass, skeletal_meshes);
         }
 
-        // 1.75. Additive 7-Sprite Screen-Space Lens Flares (`Lens/lens_flare.c`, `SH2-81`)
-        let flare_count = self
-            .lens_flare_quad_count
-            .load(std::sync::atomic::Ordering::Relaxed);
-        if flare_count > 0 {
-            let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("Lens Flare Additive Pass"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &self.hdr_color_view,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Load,
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-            });
-            let byte_len = (flare_count as usize
-                * std::mem::size_of::<crate::effects::GpuLensFlareQuad>())
-                as wgpu::BufferAddress;
-            rpass.set_pipeline(&self.lens_flare_pipeline.pipeline);
-            rpass.set_bind_group(0, &self.lens_flare_bind_group, &[]);
-            rpass.set_vertex_buffer(0, self.lens_flare_buffer.slice(0..byte_len));
-            rpass.draw(0..6, 0..flare_count);
-        }
-
-        // 2. Volumetric Fog, Post-Fog Transparent & Post-Processing Compute Passes
+        // 2. Volumetric Fog, Post-Fog Transparent, Lens Flares & Post-Processing Compute Passes
+        // (`Spack_All_Draw` `0x001a0630`: `Kari_LensFlare_DrawExec` `0x00186fd0` runs AFTER
+        // character transparent passes and fog, `SH2-275`).
         self.dispatch_compute_passes(
             encoder,
             maps,

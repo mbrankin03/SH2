@@ -1,6 +1,8 @@
 //! Post-geometry compute passes: Volumetric Fog, post-depth-fog Toluca Lake water & 3D fog
 //! particles, ACES/PS2 Post-Processing, and `prev_frame_texture` feedback copy.
 
+mod overlays;
+
 use sh2_assets::formats::map::BatchGroup;
 use sh2_core::events::stageparts::MapPartVisibilityFilter;
 
@@ -241,12 +243,21 @@ impl RenderContext {
                 rpass.set_bind_group(0, &self.screen_fog_bind_group, &[]);
                 rpass.draw(0..3, 0..1);
             }
+
+            // Render additive 7-sprite screen-space lens flares (`SLUS_202.28`
+            // `Spack_All_Draw` `0x001a0630` -> `Kari_LensFlare_DrawExec` `0x00186fd0`,
+            // `Lens/kari_lf_draw.c:809`) AFTER `draw_skeletal_transparent_post_fog`,
+            // spray mist, 3D fog particles, and screen fog so translucent hair (`hhh_jms.mdl`
+            // `transp[0]`) never overwrites the additive flashlight halo (`SH2-81`, `SH2-275`).
+            self.encode_lens_flare_pass(encoder, &self.fog_color_view);
         } else {
-            // Even when `FogComputePipeline` is disabled, draw `Effect2` blood and spray/acid-spit
-            // billboards AFTER `BatchGroup::Decal` and `ShadowBeforeCharacter` deferred characters
-            // so neither static decals nor characters overwrite them (`SH2-228`, `SH2-243`).
+            // Even when `FogComputePipeline` is disabled, draw `Effect2` blood, spray/acid-spit
+            // billboards, and screen-space lens flares AFTER `BatchGroup::Decal` and
+            // `ShadowBeforeCharacter` deferred characters so neither static decals nor characters
+            // overwrite them (`SH2-228`, `SH2-243`, `SH2-275`).
             self.encode_blood_pass(encoder, &self.hdr_color_view);
             self.encode_spray_mist_pass(encoder, &self.hdr_color_view);
+            self.encode_lens_flare_pass(encoder, &self.hdr_color_view);
         }
 
         if self.config.enable_post {
@@ -395,101 +406,5 @@ impl RenderContext {
             self.prev_frame_valid
                 .store(false, std::sync::atomic::Ordering::Relaxed);
         }
-    }
-
-    /// Encodes the depth-tested `Effect2/hh_class_blood_*.c` subtractive / alpha-fallback blood
-    /// pass (`SLUS_202.28` `0x00253eb0` / `0x00254ea0` / `0x00255c20`, `ALPHA_1 = 0x8000000042`;
-    /// `sh2pc.exe` `0x004cdc20`, `D3DBLENDOP_REVSUBTRACT`) into `color_view` against the scene
-    /// depth buffer (`SH2-79`, `SH2-243`).
-    fn encode_blood_pass(
-        &self,
-        encoder: &mut wgpu::CommandEncoder,
-        color_view: &wgpu::TextureView,
-    ) {
-        let blood_count = self
-            .blood_quad_count
-            .load(std::sync::atomic::Ordering::Relaxed);
-        if blood_count == 0 {
-            return;
-        }
-        let byte_len = (blood_count as usize * std::mem::size_of::<crate::effects::GpuBloodQuad>())
-            as wgpu::BufferAddress;
-        let pipe = if self
-            .blood_subtractive_mode
-            .load(std::sync::atomic::Ordering::Relaxed)
-        {
-            &self.blood_pipeline.subtractive_pipeline
-        } else {
-            &self.blood_pipeline.alpha_pipeline
-        };
-        let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("Effect2 Blood Post-Fog Pass"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: color_view,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Load,
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                view: &self.depth_view,
-                depth_ops: Some(wgpu::Operations {
-                    load: wgpu::LoadOp::Load,
-                    store: wgpu::StoreOp::Store,
-                }),
-                stencil_ops: None,
-            }),
-            timestamp_writes: None,
-            occlusion_query_set: None,
-        });
-        rpass.set_pipeline(pipe);
-        rpass.set_bind_group(0, &self.blood_bind_group, &[]);
-        rpass.set_vertex_buffer(0, self.blood_buffer.slice(0..byte_len));
-        rpass.draw(0..6, 0..blood_count);
-    }
-
-    /// Encodes the depth-tested Hyper Spray & Lying Figure acid-spit billboard pass
-    /// (`enEfctDrawPoisonFog` `0x0014efa0`, `enEfctDrawSpray` `0x00150000`, `sh2pc.exe`
-    /// `FUN_004a4190` `0x004a4190`) into `color_view` against the final scene depth buffer (`SH2-228`).
-    fn encode_spray_mist_pass(
-        &self,
-        encoder: &mut wgpu::CommandEncoder,
-        color_view: &wgpu::TextureView,
-    ) {
-        let spray_count = self
-            .spray_mist_particle_count
-            .load(std::sync::atomic::Ordering::Relaxed);
-        if spray_count == 0 {
-            return;
-        }
-        let byte_len = (spray_count as usize
-            * std::mem::size_of::<crate::effects::GpuSprayParticle>())
-            as wgpu::BufferAddress;
-        let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("Spray / Acid Spit Post-Character Mist Pass"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: color_view,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Load,
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                view: &self.depth_view,
-                depth_ops: Some(wgpu::Operations {
-                    load: wgpu::LoadOp::Load,
-                    store: wgpu::StoreOp::Store,
-                }),
-                stencil_ops: None,
-            }),
-            timestamp_writes: None,
-            occlusion_query_set: None,
-        });
-        rpass.set_pipeline(&self.spray_mist_pipeline.pipeline);
-        rpass.set_bind_group(0, &self.spray_mist_bind_group, &[]);
-        rpass.set_vertex_buffer(0, self.spray_mist_buffer.slice(0..byte_len));
-        rpass.draw(0..6, 0..spray_count);
     }
 }

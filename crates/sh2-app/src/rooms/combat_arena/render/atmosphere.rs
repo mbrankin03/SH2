@@ -2,155 +2,20 @@
 //! sprites, and steam-vent (`fog_blow`) particle updates.
 
 mod effects;
+mod fog_params;
 #[cfg(test)]
 mod tests;
 
 pub(crate) use effects::update_post_process_uniforms;
+pub(crate) use fog_params::{evaluate_effective_room_fog, resolve_ps2_room_id};
+use fog_params::{fcl_env_to_runtime_params, load_or_get_stage_fcl};
 
 use crate::state::AppState;
-use sh2_core::config::VideoOptions;
-use sh2_core::fog::{
-    evaluate_stage_fog_with_fixes, room_id_from_stage_code, RoomFogContext, RoomFogEvaluation,
-    R_OBSV_DECK_ID,
-};
+use sh2_core::fog::R_OBSV_DECK_ID;
 use sh2_renderer::fog::{
-    FogUniforms, GpuFogParticle, PS2_FOG_DEFAULT_COLOR_ALPHA_U8, ROOM_BLOW_PS185, ROOM_BLOW_PS189,
+    GpuFogParticle, PS2_FOG_DEFAULT_COLOR_ALPHA_U8, ROOM_BLOW_PS185, ROOM_BLOW_PS189,
     ROOM_BLOW_PS193,
 };
-use sh2_ui::menu::TestRoomKind;
-
-/// Resolves the canonical PS2/PC `room_id` from `ScenarioState::current_room`, falling back to
-/// `R_OBSV_DECK_ID` **only** when `current_room` is empty (standalone test-room mode) so live
-/// campaign indoor rooms (e.g. `ap22`, `ap50`, `hp*`, `ps*`, `rr*`) never inherit Observation
-/// Deck outdoor fog (`SH2-238`).
-pub(crate) fn resolve_ps2_room_id(current_room: &str, active_test_room: TestRoomKind) -> u32 {
-    let trimmed = current_room.trim();
-    if !trimmed.is_empty() {
-        return room_id_from_stage_code(trimmed);
-    }
-    if matches!(
-        active_test_room,
-        TestRoomKind::ObservationDeck | TestRoomKind::SyntheticFogRunway
-    ) {
-        R_OBSV_DECK_ID
-    } else {
-        0
-    }
-}
-
-/// Evaluates per-frame game-wide room fog (`evaluate_stage_fog_with_fixes`) and applies it to
-/// `base_fog` whenever a live stage/room code or mapped `ps2_room_id` is active, followed by
-/// `VideoOptions` (`fog_quality`, `volumetric_light`) (`SH2-238`).
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn evaluate_effective_room_fog(
-    base_fog: &FogUniforms,
-    current_room: &str,
-    ps2_room_id: u32,
-    player_pos_y_mm: f32,
-    camera_pos_y_mm: f32,
-    flashlight_on: bool,
-    is_night_time_of_day: bool,
-    video: &VideoOptions,
-    enable_sh2ee_world_fixes: bool,
-) -> (FogUniforms, RoomFogEvaluation) {
-    let room_eval = evaluate_stage_fog_with_fixes(
-        current_room,
-        &RoomFogContext {
-            room_id: ps2_room_id,
-            james_pos_y_mm: player_pos_y_mm,
-            camera_pos_y_mm,
-            flashlight_on,
-            extended_observation_deck_range: enable_sh2ee_world_fixes,
-            is_night_time_of_day,
-        },
-        enable_sh2ee_world_fixes,
-    );
-    let mut effective_fog = *base_fog;
-    if ps2_room_id != 0 || !current_room.trim().is_empty() {
-        effective_fog.apply_room_evaluation(&room_eval);
-    }
-    effective_fog.apply_video_options(video.fog_quality, video.volumetric_light);
-    (effective_fog, room_eval)
-}
-
-/// Loads and caches the active stage's `.fcl` file (`fogSetCollision` `0x0016c8a0`) keyed by its
-/// relative path under `data/bg/`.
-///
-/// Falls back to `data/bg/ob/obGB.fcl` **only** when `current_room` is empty (standalone
-/// `ObservationDeck` / `SyntheticFogRunway` test room), never for live campaign indoor stages
-/// like `ap22` or `ap50` (`SH2-238`).
-fn load_or_get_stage_fcl<'a>(
-    cache: &'a mut Option<(String, Option<sh2_assets::FclFile>)>,
-    current_room: &str,
-    active_test_room: TestRoomKind,
-) -> Option<&'a sh2_assets::FclFile> {
-    let trimmed = current_room.trim();
-    let fcl_rel = if trimmed.is_empty() {
-        if matches!(
-            active_test_room,
-            TestRoomKind::ObservationDeck | TestRoomKind::SyntheticFogRunway
-        ) {
-            Some("data/bg/ob/obGB.fcl")
-        } else {
-            None
-        }
-    } else {
-        sh2_assets::fcl_rel_path_for_stage(trimmed)
-    }?;
-
-    let needs_load = match cache.as_ref() {
-        Some((cached_rel, _)) => cached_rel != fcl_rel,
-        None => true,
-    };
-    if needs_load {
-        let resolver = sh2_assets::AssetPathResolver::resolve();
-        let full_path = resolver.game_root.join(fcl_rel);
-        let parsed = std::fs::read(&full_path)
-            .ok()
-            .and_then(|bytes| sh2_assets::parse_fcl(&bytes).ok());
-        *cache = Some((fcl_rel.to_string(), parsed));
-    }
-
-    cache.as_ref().and_then(|(_, fcl)| fcl.as_ref())
-}
-
-/// Converts a parsed retail `.fcl` `FclFogEnv` into runtime [`sh2_core::fog::FogEnvParams`],
-/// preserving SH2:EE ultrawide Observation Deck expansion when enabled.
-fn fcl_env_to_runtime_params(
-    env: &sh2_assets::FclFogEnv,
-    ps2_room_id: u32,
-    room_eval: &RoomFogEvaluation,
-    enable_sh2ee_world_fixes: bool,
-) -> sh2_core::fog::FogEnvParams {
-    let base_count = usize::try_from(env.part_num.max(0)).unwrap_or(0);
-    let base_area = f32::from(env.area.max(1));
-    let (part_num, range_x_mm, range_z_mm) =
-        if ps2_room_id == R_OBSV_DECK_ID && enable_sh2ee_world_fixes {
-            (
-                room_eval.particle_count,
-                room_eval.particle_range_x_mm,
-                base_area,
-            )
-        } else {
-            (base_count, base_area, base_area)
-        };
-    sh2_core::fog::FogEnvParams {
-        part_num,
-        range_x_mm,
-        range_z_mm,
-        size_mm: f32::from(env.size.max(1)),
-        soft_thickness_mm: f32::from(env.p3.max(1)),
-        y_fix_mm: f32::from(env.y_fix),
-        alt_fade_y_mm: f32::from(env.p5),
-        alt_fade_span_mm: f32::from(env.p6),
-        alpha_boost_y_mm: f32::from(env.p7),
-        wind_type: env.wind_type,
-        flags: env.flags,
-        subdiv: env.subdiv,
-        alpha_u8: env.alpha,
-        grid_repulsion: env.grid_repulsion_f14,
-    }
-}
 
 pub(crate) fn update_atmosphere_fog_uniforms(
     state: &mut AppState,
@@ -449,6 +314,27 @@ pub(crate) fn update_atmosphere_fog_uniforms(
         let ov = &state.photo_mode.overrides;
         effective_fog.density = (effective_fog.density * ov.fog_density_scale).max(0.0);
         if let Some([r, g, b]) = ov.fog_color_override {
+            effective_fog.fog_color[0] = r;
+            effective_fog.fog_color[1] = g;
+            effective_fog.fog_color[2] = b;
+        }
+    }
+    #[cfg(feature = "dev-tools")]
+    if state.rosetta_tuner.is_effective(state.dev_console.enabled) {
+        let rt = &state.rosetta_tuner;
+        if let Some(near) = rt.fog.fog_near_mm {
+            effective_fog.fog_near = near;
+        }
+        if let Some(far) = rt.fog.fog_far_mm {
+            effective_fog.fog_far = far.max(effective_fog.fog_near + 5.0);
+        }
+        if let Some(scale) = rt.fog.density_scale_override() {
+            effective_fog.density = (effective_fog.density * scale).max(0.0);
+        }
+        if rt.ambifog.fog_enable == Some(false) {
+            effective_fog.density = 0.0;
+        }
+        if let Some([r, g, b]) = rt.ambifog.fog_color_norm() {
             effective_fog.fog_color[0] = r;
             effective_fog.fog_color[1] = g;
             effective_fog.fog_color[2] = b;

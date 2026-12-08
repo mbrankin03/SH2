@@ -494,6 +494,8 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
         photo_mode: sh2_debug::PhotoModeState::default(),
         #[cfg(feature = "dev-tools")]
         photo_mode_hud: crate::photo_mode_hud::PhotoModeHudState::default(),
+        #[cfg(feature = "dev-tools")]
+        rosetta_tuner: sh2_debug::RosettaTunerState::default(),
         skin_matrices_scratch: Vec::with_capacity(128),
         mirror_skin_matrices_scratch: Vec::with_capacity(128),
         look_candidates_scratch: Vec::with_capacity(16),

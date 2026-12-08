@@ -1,3 +1,4 @@
+mod extra_options_chord;
 mod loading_style;
 mod pause_options_fade;
 

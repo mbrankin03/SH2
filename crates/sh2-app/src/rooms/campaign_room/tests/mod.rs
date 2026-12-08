@@ -11,5 +11,6 @@ mod room205_fakespot_visual;
 mod sh2_239_240;
 mod sh2_258_visuals;
 mod sh2_271_ob01_rail;
+mod sh2_288_rosetta_and_wireframes;
 mod stage4_visuals;
 mod stage5_visuals;

@@ -1,145 +1,15 @@
-//! GPU swapchain framebuffer readback and JPEG encoding for `SH2-43` bug reports.
+//! JPEG encoding and swapchain readback re-exports for `SH2-43` bug reports.
 
 use image::codecs::jpeg::JpegEncoder;
 use image::{ExtendedColorType, ImageEncoder};
 
+pub(crate) use crate::frame::capture::{
+    encode_texture_capture, finish_texture_capture, CapturedFrame,
+};
+
 /// Default JPEG encoding quality (`88` — ~25-30x smaller than 4K lossless PNG with film grain
 /// while preserving crisp visual detail for debugging; native-upgrade dev tool).
 pub(crate) const BUG_REPORT_JPEG_QUALITY: u8 = 88;
-
-/// Raw RGBA8 screenshot captured from the swapchain prior to drawing the bug reporter modal.
-#[derive(Debug, Clone)]
-pub(crate) struct CapturedFrame {
-    pub width: u32,
-    pub height: u32,
-    pub rgba: Vec<u8>,
-}
-
-/// In-flight GPU-to-CPU staging buffer readback encoded on the frame's `CommandEncoder`.
-pub(crate) struct PendingFrameCapture {
-    pub width: u32,
-    pub height: u32,
-    pub padded_bytes_per_row: u32,
-    pub is_bgra: bool,
-    pub buffer: wgpu::Buffer,
-}
-
-/// Returns `true` if `format` is an 8-bit 4-channel RGBA or BGRA texture format suitable for
-/// direct swapchain readback.
-#[must_use]
-fn classify_capture_format(format: wgpu::TextureFormat) -> Option<bool> {
-    match format {
-        wgpu::TextureFormat::Rgba8Unorm | wgpu::TextureFormat::Rgba8UnormSrgb => Some(false),
-        wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb => Some(true),
-        _ => None,
-    }
-}
-
-/// Encodes a copy from `texture` into a newly allocated staging buffer on `encoder`.
-///
-/// Caller must have configured the texture with [`wgpu::TextureUsages::COPY_SRC`].
-pub(crate) fn encode_texture_capture(
-    device: &wgpu::Device,
-    encoder: &mut wgpu::CommandEncoder,
-    texture: &wgpu::Texture,
-    width: u32,
-    height: u32,
-    format: wgpu::TextureFormat,
-) -> Option<PendingFrameCapture> {
-    if width == 0 || height == 0 {
-        return None;
-    }
-    let is_bgra = classify_capture_format(format)?;
-    let unpadded_bytes_per_row = width.checked_mul(4)?;
-    let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
-    let padded_bytes_per_row = unpadded_bytes_per_row.div_ceil(align) * align;
-    let buffer_size = u64::from(padded_bytes_per_row).checked_mul(u64::from(height))?;
-
-    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("SH2-43 Bug Report Screenshot Readback Buffer"),
-        size: buffer_size,
-        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-        mapped_at_creation: false,
-    });
-
-    encoder.copy_texture_to_buffer(
-        wgpu::ImageCopyTexture {
-            texture,
-            mip_level: 0,
-            origin: wgpu::Origin3d::ZERO,
-            aspect: wgpu::TextureAspect::All,
-        },
-        wgpu::ImageCopyBuffer {
-            buffer: &buffer,
-            layout: wgpu::ImageDataLayout {
-                offset: 0,
-                bytes_per_row: Some(padded_bytes_per_row),
-                rows_per_image: Some(height),
-            },
-        },
-        wgpu::Extent3d {
-            width,
-            height,
-            depth_or_array_layers: 1,
-        },
-    );
-
-    Some(PendingFrameCapture {
-        width,
-        height,
-        padded_bytes_per_row,
-        is_bgra,
-        buffer,
-    })
-}
-
-/// Maps the staging buffer after `queue.submit(...)`, strips row alignment padding, swizzles
-/// BGRA -> RGBA when needed, and returns the resulting [`CapturedFrame`].
-pub(crate) fn finish_texture_capture(
-    device: &wgpu::Device,
-    pending: PendingFrameCapture,
-) -> Option<CapturedFrame> {
-    let slice = pending.buffer.slice(..);
-    let (tx, rx) = std::sync::mpsc::channel();
-    slice.map_async(wgpu::MapMode::Read, move |res| {
-        let _ = tx.send(res);
-    });
-    device.poll(wgpu::Maintain::Wait);
-    if !matches!(rx.recv(), Ok(Ok(()))) {
-        return None;
-    }
-
-    let mapped = slice.get_mapped_range();
-    let row_bytes = (pending.width as usize) * 4;
-    let padded_stride = pending.padded_bytes_per_row as usize;
-    let mut rgba = Vec::with_capacity(row_bytes * (pending.height as usize));
-
-    for row in 0..(pending.height as usize) {
-        let start = row * padded_stride;
-        let end = start + row_bytes;
-        if end > mapped.len() {
-            break;
-        }
-        let src_row = &mapped[start..end];
-        if pending.is_bgra {
-            for px in src_row.as_chunks::<4>().0 {
-                rgba.extend_from_slice(&[px[2], px[1], px[0], 255]);
-            }
-        } else {
-            for px in src_row.as_chunks::<4>().0 {
-                rgba.extend_from_slice(&[px[0], px[1], px[2], 255]);
-            }
-        }
-    }
-    drop(mapped);
-    pending.buffer.unmap();
-
-    Some(CapturedFrame {
-        width: pending.width,
-        height: pending.height,
-        rgba,
-    })
-}
 
 /// Encodes a [`CapturedFrame`] into JPEG bytes in memory (stripping the opaque alpha channel).
 pub(crate) fn encode_frame_jpeg(frame: &CapturedFrame, quality: u8) -> Result<Vec<u8>, String> {

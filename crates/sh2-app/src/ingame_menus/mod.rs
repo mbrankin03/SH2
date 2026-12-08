@@ -97,6 +97,11 @@ pub(crate) struct InGameMenuState {
     /// Cached parsed `etc/message/m_card_x_msg_<lang>.mes` strings keyed by
     /// `(enable_sh2ee_world_fixes, language)` (`SH2-262`).
     pub(crate) cached_mc_messages: Option<(bool, sh2_core::config::GameLanguage, Vec<String>)>,
+    /// When `true`, `frame/present.rs` captures and downscales the unobstructed 3D gameplay frame
+    /// into [`Self::cached_save_thumbnail`] for `enable_save_thumbnails` (`SH2-288`).
+    pub(crate) pending_save_thumbnail_capture: bool,
+    /// Latest downscaled `(width, height, rgba)` unobstructed gameplay thumbnail for save slots.
+    pub(crate) cached_save_thumbnail: Option<(u16, u16, Vec<u8>)>,
 }
 
 impl InGameMenuState {

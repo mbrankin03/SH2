@@ -192,6 +192,26 @@ fn try_route_controller_config_remap(state: &mut AppState, gp: &GamepadSnapshot)
     true
 }
 
+fn try_unlock_extra_options_from_pad(state: &mut AppState, gp: &GamepadSnapshot) -> bool {
+    let mut bits = 0u32;
+    if gp.strafe_left || gp.l1_triggered {
+        bits |= sh2_ui::options::PS2_EXTRA_OPTIONS_L1_BIT;
+    }
+    if gp.strafe_right || gp.r1_triggered {
+        bits |= sh2_ui::options::PS2_EXTRA_OPTIONS_R1_BIT;
+    }
+    let cue = state
+        .menu_ctrl
+        .options_menu
+        .try_unlock_extra_options_chord(bits);
+    if cue != sh2_ui::options::OptionsSoundCue::None {
+        state.menu_ctrl.revision = state.menu_ctrl.revision.wrapping_add(1);
+        emit_menu_sound(state, MenuSoundCue::Confirm, "ExtraOptions");
+        return true;
+    }
+    false
+}
+
 fn route_title_menu_gamepad(state: &mut AppState, gp: &GamepadSnapshot, dt_sec: f32) {
     // Any face/start button cancels Attract FMV (`MoviePlayOPMovie` `0x00287910`).
     if state.menu_ctrl.title_sm.attract_movie_requested && state.fmv_session.is_some() {
@@ -222,6 +242,9 @@ fn route_title_menu_gamepad(state: &mut AppState, gp: &GamepadSnapshot, dt_sec: 
     if state.menu_ctrl.title_sm.phase == TitlePhase::OptionsMenu
         && state.menu_ctrl.options_menu.sub_screen == OptionsSubScreen::None
     {
+        if try_unlock_extra_options_from_pad(state, gp) {
+            return;
+        }
         if gp.l1_triggered {
             handle_title_menu_key_input(state, KeyCode::KeyQ, true);
             return;
@@ -262,17 +285,19 @@ fn route_pause_menu_gamepad(state: &mut AppState, gp: &GamepadSnapshot, dt_sec: 
         handle_pause_menu_key_input(state, nav_to_keycode(nav), true);
     }
 
-    if in_options
-        && state.menu_ctrl.options_menu.sub_screen == OptionsSubScreen::None
-        && (gp.l1_triggered || gp.r1_triggered)
-    {
-        let cue = state.menu_ctrl.switch_options_tab(gp.r1_triggered);
-        apply_pending_audio_preview(state);
-        if let Some(cfg) = state.menu_ctrl.config_applied_pending.clone() {
-            sync_audio_config(state, &cfg);
+    if in_options && state.menu_ctrl.options_menu.sub_screen == OptionsSubScreen::None {
+        if try_unlock_extra_options_from_pad(state, gp) {
+            return;
         }
-        emit_menu_sound(state, cue, "Pause options");
-        return;
+        if gp.l1_triggered || gp.r1_triggered {
+            let cue = state.menu_ctrl.switch_options_tab(gp.r1_triggered);
+            apply_pending_audio_preview(state);
+            if let Some(cfg) = state.menu_ctrl.config_applied_pending.clone() {
+                sync_audio_config(state, &cfg);
+            }
+            emit_menu_sound(state, cue, "Pause options");
+            return;
+        }
     }
 
     if gp.action_triggered {
@@ -295,13 +320,16 @@ fn route_ingame_submenu_gamepad(state: &mut AppState, gp: &GamepadSnapshot, dt_s
         if try_route_controller_config_remap(state, gp) {
             return;
         }
-        if state.menu_ctrl.options_menu.sub_screen == OptionsSubScreen::None
-            && (gp.l1_triggered || gp.r1_triggered)
-        {
-            state.menu_ctrl.options_menu.switch_tab(gp.r1_triggered);
-            state.menu_ctrl.revision = state.menu_ctrl.revision.wrapping_add(1);
-            emit_menu_sound(state, MenuSoundCue::CursorMove, "Inventory Options");
-            return;
+        if state.menu_ctrl.options_menu.sub_screen == OptionsSubScreen::None {
+            if try_unlock_extra_options_from_pad(state, gp) {
+                return;
+            }
+            if gp.l1_triggered || gp.r1_triggered {
+                state.menu_ctrl.options_menu.switch_tab(gp.r1_triggered);
+                state.menu_ctrl.revision = state.menu_ctrl.revision.wrapping_add(1);
+                emit_menu_sound(state, MenuSoundCue::CursorMove, "Inventory Options");
+                return;
+            }
         }
     }
 

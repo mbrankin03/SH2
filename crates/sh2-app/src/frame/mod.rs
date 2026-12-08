@@ -1,5 +1,6 @@
 //! Frame rendering, room hot-swapping, and 2D menu/pause HUD presentation (`redraw_frame`).
 
+pub(crate) mod capture;
 mod present;
 mod room_loader;
 mod title_overlay;

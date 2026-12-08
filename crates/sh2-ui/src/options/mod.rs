@@ -31,7 +31,25 @@ pub use subscreens::{
 };
 pub use unsaved_prompt::{draw_unsaved_changes_prompt, UnsavedPromptChoice};
 
-use sh2_core::config::{AppConfig, AudioPackDetectionStatus, ControllerPreset};
+use sh2_core::config::{AppConfig, AudioPackDetectionStatus, ControllerPreset, EnhancedPreset};
+
+/// PS2 normalized pad bit for `L1` (`SLUS_202.28` `option_mainmain` `0x00210d50`,
+/// `Item/otn_option.c:206`, `shPadTrigger(0, 0x10000)`).
+pub const PS2_EXTRA_OPTIONS_L1_BIT: u32 = 0x10000;
+
+/// PS2 normalized pad bit for `R1` (`SLUS_202.28` `option_mainmain` `0x00210d50`,
+/// `Item/otn_option.c:207`, `shPadTrigger(0, 0x20000)`).
+pub const PS2_EXTRA_OPTIONS_R1_BIT: u32 = 0x20000;
+
+/// Simultaneous PS2 `L1 + R1` Extra Options shoulder chord (`0x10000 | 0x20000`) used to unlock
+/// Extra Options (`Auto Load`, `Blood Color`, `View Control`, `Retreat Turn`, `Walk/Run Control`)
+/// in strict Vanilla PS2 mode.
+///
+/// Note: `SLUS_202.28` `option_mainmain` (`0x00210d50`, `Item/otn_option.c:206-207`) triggers
+/// Extra Options on `L1 || R1` in its original single-column menu; requiring simultaneous
+/// `L1 + R1` is an intentional adaptation for this port's tabbed Options UI where single `L1`/`R1`
+/// presses switch category tabs.
+pub const PS2_EXTRA_OPTIONS_CHORD_MASK: u32 = PS2_EXTRA_OPTIONS_L1_BIT | PS2_EXTRA_OPTIONS_R1_BIT;
 
 /// Lightweight UI representation of a discovered mod package in `mods/` (`SH2-29`).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -172,6 +190,9 @@ pub struct OptionsMenu {
     pub sh2ee_d3d8_ini_prefs: Option<sh2_assets::Sh2eeD3d8IniPrefs>,
     /// Optional localized `option_msg_<lang>.mes` table (`SH2-263`).
     pub localized_messages: Option<std::sync::Arc<sh2_assets::formats::mes::MessageTable>>,
+    /// Whether the authentic PS2 `L1+R1` Extra Options chord (`option_mainmain` `0x00210d50`,
+    /// `Item/otn_option.c:206-209`) has been triggered in strict Vanilla PS2 mode (`SH2-288`).
+    pub extra_options_unlocked: bool,
 }
 
 impl OptionsMenu {
@@ -204,7 +225,42 @@ impl OptionsMenu {
             sh2ee_footmark_present: true,
             sh2ee_d3d8_ini_prefs: None,
             localized_messages: None,
+            extra_options_unlocked: false,
         }
+    }
+
+    /// Returns `true` when the active draft config matches strict 1:1 Vanilla PS2 mode
+    /// ([`EnhancedPreset::Ps2Authentic`]).
+    #[must_use]
+    pub fn is_strict_vanilla_ps2_mode(&self) -> bool {
+        self.draft_config.detect_enhanced_preset() == EnhancedPreset::Ps2Authentic
+    }
+
+    /// Returns `true` when PS2 Extra Options (`Auto Load`, `Blood Color`, `View Control`,
+    /// `Retreat Turn`, `Walk/Run Control`) are unlocked and editable in the `Game` options tab.
+    ///
+    /// In strict Vanilla PS2 mode, Extra Options are gated behind the authentic `L1+R1` chord
+    /// (`SLUS_202.28` `option_mainmain` `0x00210d50`, `Item/otn_option.c:206-209, 455-471`).
+    /// Outside strict Vanilla mode (`Sh2ee` / `NativeEnhanced` / `Custom`), they remain
+    /// directly accessible.
+    #[must_use]
+    pub fn are_extra_options_visible(&self) -> bool {
+        !self.is_strict_vanilla_ps2_mode() || self.extra_options_unlocked
+    }
+
+    /// Evaluates the authentic PS2 `L1 + R1` (`0x10000 | 0x20000`) shoulder chord
+    /// (`SLUS_202.28` `option_mainmain` `0x00210d50`, `Item/otn_option.c:206-209`).
+    ///
+    /// When both `L1` and `R1` are held simultaneously and Extra Options are not yet unlocked,
+    /// unlocks Extra Options and returns [`OptionsSoundCue::ValueChange`].
+    pub fn try_unlock_extra_options_chord(&mut self, held_ps2_bits: u32) -> OptionsSoundCue {
+        if (held_ps2_bits & PS2_EXTRA_OPTIONS_CHORD_MASK) == PS2_EXTRA_OPTIONS_CHORD_MASK
+            && !self.extra_options_unlocked
+        {
+            self.extra_options_unlocked = true;
+            return OptionsSoundCue::ValueChange;
+        }
+        OptionsSoundCue::None
     }
 
     /// Sets the localized `option_msg_<lang>.mes` table used when rendering Options (`SH2-263`).

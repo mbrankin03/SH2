@@ -1,4 +1,5 @@
 mod cutscene_framing;
+mod extra_options_and_remap;
 mod loading_screen;
 
 use super::*;

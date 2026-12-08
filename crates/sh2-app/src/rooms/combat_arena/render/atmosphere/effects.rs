@@ -294,7 +294,7 @@ pub(crate) fn update_post_process_uniforms(
     }
 
     #[cfg(feature = "dev-tools")]
-    let (effective_grain, vignette_strength) = if state.photo_mode.active {
+    let (mut effective_grain, vignette_strength) = if state.photo_mode.active {
         let base_pct = (grain_intensity * 100.0).round().clamp(0.0, 100.0) as u32;
         (
             state
@@ -309,12 +309,24 @@ pub(crate) fn update_post_process_uniforms(
     #[cfg(not(feature = "dev-tools"))]
     let (effective_grain, vignette_strength) = (grain_intensity, 0.0);
 
+    let mut effective_exposure = sh2_renderer::post::ps2_brightness_scale(brightness_level);
+    #[cfg(feature = "dev-tools")]
+    if state.rosetta_tuner.is_effective(state.dev_console.enabled) {
+        if let Some(scale) = state.rosetta_tuner.gamma.effective_exposure_scale() {
+            effective_exposure *= scale;
+        }
+        effective_grain = state
+            .rosetta_tuner
+            .noise
+            .effective_grain_intensity(effective_grain);
+    }
+
     state
         .render_ctx
         .update_post(&sh2_renderer::post::PostUniforms {
             time: det_fog_time,
             grain_intensity: effective_grain,
-            exposure: sh2_renderer::post::ps2_brightness_scale(brightness_level),
+            exposure: effective_exposure,
             frame_count: state.frame_counter,
             dof_tap_offset_px,
             dof_strength,

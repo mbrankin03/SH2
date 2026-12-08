@@ -13,7 +13,7 @@ use super::{OptionsMenu, OptionsSoundCue, OptionsSubScreen};
 /// - Otherwise (`other` is a required action and stripping would leave it `0`), strip `*other`'s
 ///   bits from `*candidate` instead so the required action is never left unbound.
 #[inline]
-fn key_conf(candidate: &mut u32, other: &mut u32, protect_other_non_empty: bool) {
+pub fn key_conf(candidate: &mut u32, other: &mut u32, protect_other_non_empty: bool) {
     let inv = !*candidate;
     if !protect_other_non_empty || (*other & inv) != 0 {
         *other &= inv;
@@ -26,7 +26,7 @@ fn key_conf(candidate: &mut u32, other: &mut u32, protect_other_non_empty: bool)
 ///
 /// Checks gameplay rows `4..=13` (indices `3..=12`), skipping `active_row`, protecting required
 /// actions `Action` (row `6`, idx `5`), `Item` (row `9`, idx `8`), and `Aim` (row `11`, idx `10`).
-fn key_conf_check(active_row: usize, candidate: &mut u32, actions: &mut [u32; 13]) {
+pub(super) fn key_conf_check_row(active_row: usize, candidate: &mut u32, actions: &mut [u32; 13]) {
     for row in 4..=13usize {
         if row == active_row {
             continue;
@@ -34,6 +34,29 @@ fn key_conf_check(active_row: usize, candidate: &mut u32, actions: &mut [u32; 13
         let protect_non_empty = matches!(row, 6 | 9 | 11);
         key_conf(candidate, &mut actions[row - 1], protect_non_empty);
     }
+}
+
+/// Canonical `SLUS_202.28` `key_conf_check` (`0x00213840`, `Item/otn_option.c:938-972`) helper for
+/// direct slot assignment (`action_idx` in `0..13`), resolving conflicts across `actions` via
+/// [`key_conf`] while protecting required non-empty actions (`0=Enter, 1=Cancel, 5=Action, 8=Item, 10=Aim`).
+pub fn key_conf_check(action_idx: usize, new_mask: u32, actions: &mut [u32; 13]) -> bool {
+    if action_idx >= actions.len() || new_mask == 0 {
+        return false;
+    }
+    let mut candidate = new_mask;
+    const REQUIRED_NON_EMPTY: [usize; 5] = [0, 1, 5, 8, 10];
+    for (idx, slot) in actions.iter_mut().enumerate() {
+        if idx == action_idx {
+            continue;
+        }
+        let req = REQUIRED_NON_EMPTY.contains(&idx);
+        key_conf(&mut candidate, slot, req);
+    }
+    if candidate == 0 {
+        return false;
+    }
+    actions[action_idx] = candidate;
+    true
 }
 
 impl OptionsMenu {
@@ -88,7 +111,7 @@ impl OptionsMenu {
                 if cand != ps2_bit {
                     cand ^= ps2_bit;
                 }
-                key_conf_check(row, &mut cand, &mut actions);
+                key_conf_check_row(row, &mut cand, &mut actions);
                 if cand != 0 {
                     actions[idx] = cand;
                 }
@@ -97,7 +120,7 @@ impl OptionsMenu {
             // `Light` (8), `SearchView` (10), `Map` (12), `Pause` (13).
             4 | 5 | 7 | 8 | 10 | 12 | 13 => {
                 let mut cand = actions[idx] ^ ps2_bit;
-                key_conf_check(row, &mut cand, &mut actions);
+                key_conf_check_row(row, &mut cand, &mut actions);
                 actions[idx] = cand;
             }
             _ => return OptionsSoundCue::None,

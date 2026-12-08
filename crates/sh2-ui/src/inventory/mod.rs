@@ -26,6 +26,9 @@ pub mod widgets;
 
 pub use atlas::{item_icon_rect, project_carousel_slot, CarouselSlotProjection, ItemIconRect};
 pub use health_ecg::{HealthEcgState, HealthStatus, RedCrossIconState, RED_CROSS_ICON_PATH};
+pub use localized_strings::{
+    ITEM_MSG_BAD_COMBINATION, ITEM_MSG_CANT_USE_HERE, ITEM_MSG_NO_USE_JUST_THIS,
+};
 pub use render::{draw_inventory_screen, inventory_render_fingerprint};
 pub use state::InventoryScreen;
 

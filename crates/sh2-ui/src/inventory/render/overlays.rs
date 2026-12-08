@@ -42,7 +42,33 @@ pub(super) fn draw_item_footer(
     };
 
     let msgs = screen.localized_messages.as_deref();
-    if let Some(meta) = screen.selected_item_id().and_then(item_metadata) {
+    // `SLUS_202.28` `font_print` (`0x001d4c00`, `Item/otn_itemmain.c:2012-2053`):
+    // when `DAT_0116e620 != 0` (`item_msg_e[0x10..=0x12]`), suppress the item name and normal
+    // description and draw the system message at `(0x2d, 0x168)` in white `kage_font`.
+    if let Some(sys_msg) = screen.active_system_message_text() {
+        let mut line_y = desc_y;
+        for line in sys_msg.lines().take(3) {
+            font.draw_line_small_aspect(
+                rasterizer,
+                line,
+                (desc_x + kage_dx, line_y + kage_dy),
+                small_px,
+                x_scale,
+                kage_shadow,
+                false,
+            );
+            font.draw_line_small_aspect(
+                rasterizer,
+                line,
+                (desc_x, line_y),
+                small_px,
+                x_scale,
+                Sh2TextColor::White,
+                true,
+            );
+            line_y += line_step;
+        }
+    } else if let Some(meta) = screen.selected_item_id().and_then(item_metadata) {
         let loc_name = localized_strings::item_name(msgs, meta.id, meta.name);
         let loc_desc = localized_strings::item_description(msgs, meta.id, meta.description);
         font.draw_line_small_aspect(

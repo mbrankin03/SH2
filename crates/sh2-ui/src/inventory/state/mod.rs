@@ -76,6 +76,11 @@ pub struct InventoryScreen {
     pub status_toast: Option<String>,
     /// Remaining duration in seconds for `status_toast`.
     pub status_toast_timer: f32,
+    /// Active retail inventory system message ID (`SLUS_202.28` `DAT_0116e620` in `font_print`
+    /// `0x001d4c00`, `Item/otn_itemmain.c:2018-2053`): e.g. `Some(0x10)` =
+    /// `"It looks like I can't use that here."` (`item_msg_e.mes[0x10]`), held in the description
+    /// box until Confirm or Cancel is pressed.
+    pub system_message_id: Option<usize>,
     /// Native-upgrade toggle: allow free 3D item orbit & zoom in `ExamineOverlay` (`false` = 1:1 PS2).
     pub enable_free_item_orbit: bool,
     /// Free-orbit yaw in radians when `enable_free_item_orbit` is enabled.
@@ -145,6 +150,7 @@ impl InventoryScreen {
             health_ecg: HealthEcgState::new(),
             status_toast: None,
             status_toast_timer: 0.0,
+            system_message_id: None,
             enable_free_item_orbit: false,
             examine_yaw_rad: 0.0,
             examine_pitch_rad: 0.0,
@@ -199,6 +205,7 @@ impl InventoryScreen {
         self.command_glow = 0.0;
         self.status_toast = None;
         self.status_toast_timer = 0.0;
+        self.system_message_id = None;
         self.refresh_owned_items(inventory);
     }
 
@@ -210,6 +217,7 @@ impl InventoryScreen {
         self.combine_first_item_id = None;
         self.combine_slots = [None; 3];
         self.combine_fade = 0.0;
+        self.system_message_id = None;
     }
 
     /// Rebuilds `owned_items` in canonical Director's Cut catalog order (`1..=85`).
@@ -270,6 +278,26 @@ impl InventoryScreen {
     pub fn show_toast(&mut self, msg: impl Into<String>) {
         self.status_toast = Some(msg.into());
         self.status_toast_timer = 2.5;
+    }
+
+    /// Displays an authentic retail inventory system message (`item_msg_<lang>.mes[msg_id]`,
+    /// `SLUS_202.28` `DAT_0116e620` in `event_item_use` `0x001d3840` / `font_print` `0x001d4c00`,
+    /// `Item/otn_itemmain.c:1606, 2018-2053`) in the description box until Confirm or Cancel is pressed.
+    pub fn show_system_message(&mut self, msg_id: usize) {
+        self.system_message_id = Some(msg_id);
+        self.status_toast = None;
+        self.status_toast_timer = 0.0;
+    }
+
+    /// Returns the localized (or English fallback) text for the currently active
+    /// [`Self::system_message_id`], if any.
+    #[must_use]
+    pub fn active_system_message_text(&self) -> Option<&str> {
+        let msg_id = self.system_message_id?;
+        crate::inventory::localized_strings::system_message(
+            self.localized_messages.as_deref(),
+            msg_id,
+        )
     }
 
     /// Builds the authentic command pop-up options for `item_id` (`command_kind` @ `0x001d3610`).

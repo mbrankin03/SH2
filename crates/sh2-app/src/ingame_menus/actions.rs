@@ -296,9 +296,15 @@ pub(crate) fn apply_inventory_action(state: &mut AppState, action: InventoryActi
             }
         }
         InventoryAction::UseKeyOrPuzzleItem(item_id) => {
+            // `SLUS_202.28` `event_item_use` (`0x001d3840`, `Item/otn_itemmain.c:1599-1617`):
+            // evaluate `ItemEventCheck` (`0x001ae1f0`) BEFORE closing Inventory.
+            let can_use_here = state
+                .campaign_orchestrator
+                .as_ref()
+                .is_some_and(|orch| orch.can_use_item_here(&state.sim_core, item_id));
             dispatch_use_key_or_puzzle_item(
                 item_id,
-                state.campaign_orchestrator.is_some(),
+                can_use_here,
                 &mut state.campaign_pending_input,
                 &mut state.ingame_menus.inventory,
             );
@@ -309,12 +315,21 @@ pub(crate) fn apply_inventory_action(state: &mut AppState, action: InventoryActi
             third_id,
             result_id,
         } => {
+            // `SLUS_202.28` `combine_item_use` (`0x001d38d0`, `Item/otn_itemmain.c:1624-1656`):
+            // evaluate `ItemEventCheck` (`0x001ae1f0`) for the combined pseudo-item BEFORE
+            // closing Inventory.
+            let has_campaign = state.campaign_orchestrator.is_some();
+            let can_use_here = state
+                .campaign_orchestrator
+                .as_ref()
+                .is_some_and(|orch| orch.can_use_item_here(&state.sim_core, result_id));
             dispatch_combined_items(
                 first_id,
                 second_id,
                 third_id,
                 result_id,
-                state.campaign_orchestrator.is_some(),
+                has_campaign,
+                can_use_here,
                 &mut state.sim_core.scenario,
                 &mut state.campaign_pending_input,
                 &mut state.ingame_menus.inventory,
@@ -353,26 +368,27 @@ pub(crate) fn dispatch_toggle_radio(scenario: &mut sh2_core::scenario::ScenarioS
 
 /// Dispatches `InventoryAction::UseKeyOrPuzzleItem` (`SLUS_202.28` `event_item_use` `0x001d3840`,
 /// `otn_itemmain.c:1599-1617`): queues `item_id` on `campaign_pending_input.item_use_id` and begins
-/// closing inventory when a campaign orchestrator is active; otherwise displays the authentic
-/// `"It looks like I can't use that here."` message (`ITEM_SYSTEM_MESSAGES[16]`).
+/// closing inventory ONLY when `ItemEventCheck` (`0x001ae1f0`) matched a stage trigger
+/// (`can_use_here == true`); otherwise stays in Inventory and displays `item_msg_e.mes[0x10]`
+/// (`"It looks like I can't use that here."`, `DAT_0116e620 = 1`).
 pub(crate) fn dispatch_use_key_or_puzzle_item(
     item_id: u8,
-    has_campaign: bool,
+    can_use_here: bool,
     pending_input: &mut sh2_core::campaign::CampaignTickInput,
     inventory_screen: &mut sh2_ui::inventory::InventoryScreen,
 ) {
-    if has_campaign {
+    if can_use_here {
         pending_input.item_use_id = item_id;
         inventory_screen.fade_transition = InventoryFadeTransition::ClosingToGameplay;
     } else {
-        inventory_screen.show_toast(sh2_core::inventory::ITEM_SYSTEM_MESSAGES[16]);
+        inventory_screen.show_system_message(sh2_ui::inventory::ITEM_MSG_CANT_USE_HERE);
     }
 }
 
 /// Dispatches `InventoryAction::CombinedItems` (`SLUS_202.28` `combine_item_use` `0x001d38d0`,
-/// `otn_itemmain.c:1624-1656`): records `active_combo_id` directly without checking `has_item` on
-/// unadded pseudo-items (`86..=96`), queuing `result_id` for campaign event evaluation when in a
-/// campaign, or consuming constituent parts and granting `result_id` directly in sandbox rooms.
+/// `otn_itemmain.c:1624-1656`): checks `ItemEventCheck` (`can_use_here`) in campaign mode before
+/// closing inventory, staying in Inventory with `item_msg_e.mes[0x10]` (`DAT_0116e620 = 1`) when
+/// unmatched; in sandbox rooms without a campaign orchestrator, grants `result_id` directly.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn dispatch_combined_items(
     first_id: u8,
@@ -380,16 +396,22 @@ pub(crate) fn dispatch_combined_items(
     third_id: Option<u8>,
     result_id: u8,
     has_campaign: bool,
+    can_use_here: bool,
     scenario: &mut sh2_core::scenario::ScenarioState,
     pending_input: &mut sh2_core::campaign::CampaignTickInput,
     inventory_screen: &mut sh2_ui::inventory::InventoryScreen,
 ) {
     let _ = (first_id, second_id, third_id);
-    inventory_screen.active_combo_id = Some(result_id);
     if has_campaign {
-        pending_input.item_use_id = result_id;
-        inventory_screen.fade_transition = InventoryFadeTransition::ClosingToGameplay;
+        if can_use_here {
+            inventory_screen.active_combo_id = Some(result_id);
+            pending_input.item_use_id = result_id;
+            inventory_screen.fade_transition = InventoryFadeTransition::ClosingToGameplay;
+        } else {
+            inventory_screen.show_system_message(sh2_ui::inventory::ITEM_MSG_CANT_USE_HERE);
+        }
     } else {
+        inventory_screen.active_combo_id = Some(result_id);
         scenario.inventory_mgr.item_lose(result_id);
         scenario.inventory_mgr.give_raw(result_id, 1);
         scenario.sync_legacy_views();

@@ -434,18 +434,17 @@ fn sh2_213_event_exec_message_door_and_common_fail_do_not_self_dismiss_on_trigge
     assert_eq!(dfx1.player_lock_change, Some(false));
     assert_eq!(door_engine.step_state.ev_m_step, EventExecMode::Idle);
 
-    // 3. EventExecItemUseFail (`event_exec_common_fail_message`): trigger frame must stay open.
-    let mut fail_engine = EventEngine::new();
-    let use_item_input = EventEvalInput {
-        used_item_id: Some(7),
-        ..EventEvalInput::default()
-    };
-    let ffx0 = fail_engine.tick_standard(
+    // 3. EventExecChizuFail (`MapDisabledFail`, `event_exec_common_fail_message`): trigger frame
+    // must stay open with `common_msg_e.mes[2]` ("It's too dark to read the map.").
+    let mut map_fail_engine = EventEngine::new();
+    map_fail_engine.step_state.ev_m_step = EventExecMode::MapDisabledFail;
+    map_fail_engine.step_state.ev_active = 2;
+    let ffx0 = map_fail_engine.tick_standard(
         &[],
         &[],
         &[],
         5,
-        &use_item_input,
+        &idle_input,
         true,
         false,
         false,
@@ -453,13 +452,16 @@ fn sh2_213_event_exec_message_door_and_common_fail_do_not_self_dismiss_on_trigge
         &mut flags,
         &mut inv,
     );
-    assert_eq!(ffx0.common_message, Some(1));
+    assert_eq!(ffx0.common_message, Some(2));
     assert!(!ffx0.clear_message);
     assert_eq!(ffx0.player_lock_change, Some(true));
-    assert_eq!(fail_engine.step_state.ev_m_step, EventExecMode::ItemUseFail);
-    assert_eq!(fail_engine.step_state.ev_e_step, 2);
+    assert_eq!(
+        map_fail_engine.step_state.ev_m_step,
+        EventExecMode::MapDisabledFail
+    );
+    assert_eq!(map_fail_engine.step_state.ev_e_step, 2);
 
-    let ffx1 = fail_engine.tick_standard(
+    let ffx1 = map_fail_engine.tick_standard(
         &[],
         &[],
         &[],
@@ -474,5 +476,31 @@ fn sh2_213_event_exec_message_door_and_common_fail_do_not_self_dismiss_on_trigge
     );
     assert!(ffx1.clear_message);
     assert_eq!(ffx1.player_lock_change, Some(false));
-    assert_eq!(fail_engine.step_state.ev_m_step, EventExecMode::Idle);
+    assert_eq!(map_fail_engine.step_state.ev_m_step, EventExecMode::Idle);
+
+    // 4. Unmatched `used_item_id` in `EventMainStandard` (`SLUS_202.28` `0x001a7b50`,
+    // `Event/event.c:358-361`): must stay `Idle` and NEVER emit `common_msg_e.mes[1]` ("No.").
+    let mut unmatched_item_engine = EventEngine::new();
+    let use_item_input = EventEvalInput {
+        used_item_id: Some(21), // Mary's Letter (`0x15`)
+        ..EventEvalInput::default()
+    };
+    let ufx = unmatched_item_engine.tick_standard(
+        &[],
+        &[],
+        &[],
+        1,
+        &use_item_input,
+        false,
+        false,
+        false,
+        false,
+        &mut flags,
+        &mut inv,
+    );
+    assert_eq!(ufx.common_message, None);
+    assert_eq!(
+        unmatched_item_engine.step_state.ev_m_step,
+        EventExecMode::Idle
+    );
 }

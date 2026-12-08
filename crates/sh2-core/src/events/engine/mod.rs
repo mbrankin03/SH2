@@ -49,7 +49,11 @@ pub enum EventExecMode {
     Save = 7,
     /// `8`: `EventExecItem` (`Item_List` 3D pickup sequence).
     Item = 8,
-    /// `9`: `EventExecItemUseFail` (`"I can't use this here."`, common message 1).
+    /// `9`: Legacy placeholder variant; retail `EventMainStandard` (`SLUS_202.28` `0x001a7b50`,
+    /// `Event/event.c:358-361`) never enters a gameplay item-use-fail mode because `event_item_use`
+    /// (`0x001d3840`) / `combine_item_use` (`0x001d38d0`) pre-check `ItemEventCheck` (`0x001ae1f0`)
+    /// inside Inventory and display `item_msg_e.mes[0x10]` (`"It looks like I can't use that here."`).
+    /// Never emits `common_msg_e.mes[1]` (`"No."`).
     ItemUseFail = 9,
     /// `10`: `EventExecChizuFail` (`"It's too dark to read the map."`, common message 2).
     MapDisabledFail = 10,
@@ -325,11 +329,11 @@ impl EventEngine {
                         self.step_state.ev_active = 2;
                         self.step_state.ev_m_step = EventExecMode::Item;
                     }
-                } else if iter_input.used_item_id.is_some() {
-                    self.step_state.ev_active = 2;
-                    self.step_state.set_e_step(0);
-                    self.step_state.ev_m_step = EventExecMode::ItemUseFail;
                 } else {
+                    // `SLUS_202.28` `EventMainStandard` (`0x001a7b50`, `Event/event.c:358-361`):
+                    // if `EventCheck` returns `-1`, return immediately without emitting any
+                    // `common_msg_e.mes` message (item-use failure is handled inside Inventory
+                    // via `ItemEventCheck` `0x001ae1f0` -> `item_msg_e.mes[0x10]`).
                     break;
                 }
             }
@@ -459,12 +463,9 @@ impl EventEngine {
                         true
                     }
                 }
-                EventExecMode::ItemUseFail => event_exec_common_fail_message(
-                    1,
-                    &mut self.step_state,
-                    message_dismissed,
-                    &mut effects,
-                ),
+                // Retail `EventMainStandard` (`0x001a7b50`) has no gameplay item-use-fail message;
+                // never emit `common_msg_e.mes[1]` (`"No."`).
+                EventExecMode::ItemUseFail => true,
                 EventExecMode::MapDisabledFail => event_exec_common_fail_message(
                     2,
                     &mut self.step_state,

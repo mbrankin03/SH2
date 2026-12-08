@@ -276,6 +276,7 @@ pub fn tick_stage_runtime(
         &StagePartsContext {
             stage_id,
             room_id: numeric_room,
+            player_y_mm: sim.scenario.player_position.y,
             cutscene_id: 0,
             dt_secs: dt_sec,
             flags: &sim.scenario.flags,

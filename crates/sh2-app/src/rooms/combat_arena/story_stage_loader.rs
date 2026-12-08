@@ -53,6 +53,7 @@ pub(crate) fn load_story_checkpoint_3d_stage(state: &mut AppState, cp_idx: usize
             MapTierAssets::from_map_for_quality(&state.render_ctx, map, active_tex_quality);
         state.gpu_map = assets.gpu_map;
         state.map_texture_bind_groups = assets.texture_bind_groups;
+        state.companion_gpu_maps.clear();
         tracing::info!(
             "[Story Checkpoint {:02}/12] Loaded retail 3D stage '{}' ({}, tier={:?})",
             idx + 1,
@@ -72,6 +73,7 @@ pub(crate) fn load_story_checkpoint_3d_stage(state: &mut AppState, cp_idx: usize
             MapTierAssets::from_map_for_quality(&state.render_ctx, fb_map, active_tex_quality);
         state.gpu_map = fb_assets.gpu_map;
         state.map_texture_bind_groups = fb_assets.texture_bind_groups;
+        state.companion_gpu_maps.clear();
         state.fog_uniforms = fb_fog;
         state.render_ctx.update_fog(&state.fog_uniforms);
         state.sim_core.collision = find_cld_file_for_room(cp.target_room);

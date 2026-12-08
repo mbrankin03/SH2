@@ -2,21 +2,28 @@
 //! and `ClearDataRecordEnding` (`sh2pc.exe` `0x0048d330`) bit-to-stage mapping helpers extracted
 //! from `campaign/gameplay/active.rs` (`AGENTS.md` §2).
 
-use crate::campaign::io::CampaignTickInput;
+use crate::campaign::io::{AmbientVoiceStream, CampaignEffects, CampaignTickInput};
 use crate::campaign::room_name;
-use crate::endings::FLAG_MARY_HALLWAY_MONOLOGUE_COMPLETE;
+use crate::endings::{
+    MaryCorridorMonologueState, FLAG_MARY_HALLWAY_MONOLOGUE_COMPLETE,
+    FLAG_MARY_HALLWAY_MONOLOGUE_STARTED, MARY_CORRIDOR_SUBTITLE_MSG_START,
+    MARY_CORRIDOR_SUBTITLE_WINDOWS, MARY_CORRIDOR_VOICE_AFS_INDEX, SE_MARY_CORRIDOR_MONOLOGUE,
+};
 use crate::simulation::SimulationCore;
 
 /// Advances per-frame ending telemetry (`EndingPointTracker`) during `ActiveGameplay` and returns
 /// the resolved numeric room ID for the player's current position:
 /// - `sh2pc.exe` `0x0048eccb..0x0048ed1a`: low-HP urgency (`< 0.5` HP ratio)
 /// - `sh2pc.exe` `0x0048ed1e..0x0048ed8c`: Maria escort proximity & bump count (`flag 15`)
-/// - `sh2pc.exe` `0x005767e0` (`EvAllTimeFunc` Stage 44 Room `0xba`): Mary's hallway monologue,
-///   setting `FLAG_MARY_HALLWAY_MONOLOGUE_COMPLETE` (`flag 501`) upon completion.
+/// - `sh2pc.exe` `0x005767e0` (`stg_hotel_1f_b` `EvAllTime` Stage 44 Room `0xba`): Mary's hallway
+///   monologue — sets `flag 623` (`0x0057684b`) and emits [`AmbientVoiceStream`] (`voice.afs[120]`,
+///   `0xead8`, `msg_id = 17`) when entering `Playing`, and sets `flag 624` (`0x00576807`) at
+///   `>= 2400.0` 30 Hz frames.
 pub(super) fn tick_ending_telemetry_and_room(
     sim: &mut SimulationCore,
     input: &CampaignTickInput,
     dt_sec: f32,
+    effects: &mut CampaignEffects,
 ) -> u16 {
     sim.scenario
         .ending_tracker
@@ -35,11 +42,31 @@ pub(super) fn tick_ending_telemetry_and_room(
     if numeric_room == 0 {
         numeric_room = crate::fog::room_id_from_stage_code(&sim.scenario.current_room) as u16;
     }
-    if sim
+    let prev_monologue = sim.scenario.ending_tracker.corridor_monologue;
+    let completed = sim
         .scenario
         .ending_tracker
-        .tick_mary_corridor_monologue(numeric_room, dt_sec)
+        .tick_mary_corridor_monologue(numeric_room, dt_sec);
+    let next_monologue = sim.scenario.ending_tracker.corridor_monologue;
+    if !matches!(prev_monologue, MaryCorridorMonologueState::Playing { .. })
+        && matches!(next_monologue, MaryCorridorMonologueState::Playing { .. })
     {
+        sim.scenario
+            .flags
+            .set(FLAG_MARY_HALLWAY_MONOLOGUE_STARTED, true);
+        effects.ambient_voice_stream = Some(AmbientVoiceStream {
+            voice_afs_index: MARY_CORRIDOR_VOICE_AFS_INDEX,
+            se_id: SE_MARY_CORRIDOR_MONOLOGUE,
+            stage_id: 44,
+            msg_start: MARY_CORRIDOR_SUBTITLE_MSG_START,
+            subtitle_windows: &MARY_CORRIDOR_SUBTITLE_WINDOWS,
+        });
+    } else if matches!(prev_monologue, MaryCorridorMonologueState::Playing { .. })
+        && matches!(next_monologue, MaryCorridorMonologueState::SkippedEarly)
+    {
+        effects.stop_ambient_voice = true;
+    }
+    if completed {
         sim.scenario
             .flags
             .set(FLAG_MARY_HALLWAY_MONOLOGUE_COMPLETE, true);

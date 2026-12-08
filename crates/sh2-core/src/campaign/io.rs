@@ -75,6 +75,23 @@ pub struct StagePositionalSound {
     pub flags: u32,
 }
 
+/// Non-blocking in-gameplay ambient voice + 30 Hz subtitle stream command (`sh2pc.exe`
+/// `FUN_004a02c0` `0x004a02c0` / `FUN_004a0300` `0x004a0300`, e.g. Stage 44 Room `0xba` `ru69`
+/// James & Mary corridor conversation `0xead8` = `voice.afs[120]`, `0x005767e0`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AmbientVoiceStream {
+    /// `voice.afs` entry index (e.g. `120` for `0xead8`).
+    pub voice_afs_index: usize,
+    /// Original PS2/PC sound effect ID (e.g. `0xead8`).
+    pub se_id: u32,
+    /// Stage ID whose localized `.mes` table holds the subtitles (e.g. `44` -> `stage_hotel_1f_b_msg_<lang>.mes`).
+    pub stage_id: u16,
+    /// First `.mes` message ID (e.g. `17` = `0x11`).
+    pub msg_start: u16,
+    /// 30 Hz `(start_frame, end_frame)` subtitle window table (`sh2pc.exe` `0x008c8430`).
+    pub subtitle_windows: &'static [(i16, i16)],
+}
+
 /// Per-frame gameplay & UI inputs supplied by the thin `sh2-app` shell to
 /// [`CampaignOrchestrator::step`](super::CampaignOrchestrator::step).
 #[derive(Debug, Clone, Default)]
@@ -222,6 +239,12 @@ pub struct CampaignEffects {
     /// Scripted enemy wake command `(kind, arg)` emitted by `FUN_004a8be0(kind, arg)` (e.g.
     /// `Some((2, 1))` waking the dormant Room 205 Mannequin in Stage 7 #14 `0x0059b2f0`).
     pub enemy_wake_kind: Option<(u8, u8)>,
+    /// Non-blocking ambient voice + 30 Hz subtitle stream to start (`FUN_004a02c0` `0x004a02c0`,
+    /// e.g. Stage 44 Room `0xba` `ru69` James & Mary corridor monologue `voice.afs[120]`).
+    pub ambient_voice_stream: Option<AmbientVoiceStream>,
+    /// `true` when an active ambient voice stream should stop immediately (e.g. player exited
+    /// Room `0xba` `ru69` early before completing the 2400-frame monologue).
+    pub stop_ambient_voice: bool,
     /// `true` when gameplay simulation ticks (`SimulationCore::update`) are permitted this frame.
     pub allow_gameplay_sim: bool,
 }

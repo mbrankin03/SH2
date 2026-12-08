@@ -82,7 +82,7 @@ pub fn resolve_canonical_stage_entry_pose(stage_id: u16) -> ([f32; 3], f32) {
             if matches!(
                 ev.result_kind(),
                 Some(EventResultKind::Move | EventResultKind::MovePlusProgram)
-            ) && ev.dest_stage_or_door_se() == 0
+            ) && ev.stage_change_mode() == 0
             {
                 if let Some(shape) = ev.dest_shape_kind() {
                     if let Some((pos, yaw)) =
@@ -114,7 +114,9 @@ pub fn resolve_canonical_stage_entry_pose(stage_id: u16) -> ([f32; 3], f32) {
 }
 
 /// Scans `src_stage`'s `Event_List` for a `Move` / `MovePlusProgram` targeting `target_stage`
-/// (`dest_stage_or_door_se() == target_stage`) and decodes its `ev_pos` destination pose.
+/// (`stage_change_mode() == target_stage`, Selector `0x10` per `SLUS_202.28` `EventExecMove`
+/// `0x001aa670` lines 1543–1560; Selector `0x12` is `DOOR_SE_TABLE` index) and decodes its
+/// `ev_pos` destination pose.
 fn find_incoming_move_pose(src_stage: u16, target_stage: u16) -> Option<([f32; 3], f32)> {
     let (events, ev_pos) = stage_events_and_ev_pos(src_stage)?;
     for ev in events {
@@ -127,7 +129,7 @@ fn find_incoming_move_pose(src_stage: u16, target_stage: u16) -> Option<([f32; 3
         ) {
             continue;
         }
-        if u16::from(ev.dest_stage_or_door_se()) != target_stage {
+        if u16::from(ev.stage_change_mode()) != target_stage {
             continue;
         }
         let shape = ev.dest_shape_kind()?;
@@ -217,6 +219,29 @@ mod tests {
         let (p3, y3) = resolve_canonical_stage_entry_pose(3);
         assert_eq!(p3, TENBOU_POST_POS);
         assert_eq!(y3, TENBOU_POST_YAW);
+    }
+
+    #[test]
+    fn stage_14_to_stage_18_brookhaven_1f_resolves_hp01_entry_pose() {
+        // `EventExecMove` (`SLUS_202.28` `0x001aa670`): Selector `0x10` (`stage_change_mode()`)
+        // carries the destination stage ID (18 = Brookhaven Hospital 1F `hp01`), whereas
+        // Selector `0x12` (`dest_stage_or_door_se()`) is the `DOOR_SE_TABLE` sound index.
+        // Stage 14 `ev(0x00fb0000, 0x20ac3000, 0x40b82240, 0x01c00000)` has `DoorLineNegX`
+        // (`dest_offset = 0x0b8`, anchor `[-19587.5, 0.0, -16050.0]`, `len = 825.0`), which
+        // `EventResultMovePosition` (`0x001a983c`) resolves to `[-20000.0, 0.0, -16300.0]`, yaw `PI`.
+        let (pos, yaw) = find_incoming_move_pose(14, 18)
+            .expect("Stage 14 (Town West) must have an incoming Move into Stage 18 (hp01)");
+        assert!(
+            (pos[0] - (-20_000.0)).abs() < 1.0
+                && pos[1].abs() < 1.0
+                && (pos[2] - (-16_300.0)).abs() < 1.0,
+            "Stage 14 -> Stage 18 must land at [-20000.0, 0.0, -16300.0] inside hp01 lobby, got {pos:?}"
+        );
+        assert!(yaw.is_finite());
+
+        let (canonical_pos, canonical_yaw) = resolve_canonical_stage_entry_pose(18);
+        assert_eq!(canonical_pos, pos);
+        assert_eq!(canonical_yaw, yaw);
     }
 
     #[test]

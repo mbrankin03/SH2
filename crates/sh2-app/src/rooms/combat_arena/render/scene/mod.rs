@@ -85,6 +85,21 @@ pub(super) fn submit_scene_draw(
                     }
                 }
             }
+            if state.active_map_source == crate::state::ActiveMapSource::Campaign {
+                // Keep static `Model_List` stage props (e.g. `piz.mdl` `0x055c` at
+                // `ACT1_BOWLING_MODEL_LIST[0]` `sh2pc.exe` `0x008daaf0` during `DramaDemo #26`
+                // `bp_edi_2`) visible unless that `chara_kind` is already animated by `.dds`.
+                state.campaign_stage_props.collect_draw_items_excluding(
+                    &mut cutscene_draw,
+                    |kind| {
+                        session
+                            .player
+                            .actors
+                            .iter()
+                            .any(|a| a.anim_info.is_some_and(|info| info.kind_id == kind))
+                    },
+                );
+            }
             if session.player.actors.is_empty() {
                 for skinned in skinned_enemies {
                     if let Some(ea) = state
@@ -196,7 +211,7 @@ pub(super) fn submit_scene_draw(
         &gameplay_draw
     };
 
-    let (active_gpu_map, active_map_tex_bgs) = state
+    let (active_gpu_map, active_map_tex_bgs, active_companion_maps) = state
         .drama_demo_session
         .as_ref()
         .filter(|s| s.player.locks_gameplay_input() || campaign_in_demo)
@@ -204,8 +219,13 @@ pub(super) fn submit_scene_draw(
             s.stage_gpu_map
                 .as_deref()
                 .zip(s.stage_texture_bind_groups.as_ref())
+                .map(|(m, bgs)| (m, bgs, s.companion_stage_maps.as_slice()))
         })
-        .unwrap_or((state.gpu_map.as_ref(), &state.map_texture_bind_groups));
+        .unwrap_or((
+            state.gpu_map.as_ref(),
+            &state.map_texture_bind_groups,
+            state.companion_gpu_maps.as_slice(),
+        ));
 
     let cutscene_stage_name = state
         .drama_demo_session
@@ -220,17 +240,28 @@ pub(super) fn submit_scene_draw(
         state.outdoor_tile_pool.resident_count(),
     );
     let mut outdoor_draw_items = Vec::new();
-    let single_map_item = [sh2_renderer::MapDrawItem::new(
-        active_gpu_map,
-        Some(active_map_tex_bgs),
-    )];
+    let mut indoor_draw_items = Vec::with_capacity(1 + active_companion_maps.len());
+    if !use_outdoor_pool {
+        indoor_draw_items.push(sh2_renderer::MapDrawItem::new(
+            active_gpu_map,
+            Some(active_map_tex_bgs),
+        ));
+        for (comp_map, comp_bgs) in active_companion_maps {
+            let bgs = if comp_bgs.is_empty() {
+                active_map_tex_bgs
+            } else {
+                comp_bgs
+            };
+            indoor_draw_items.push(sh2_renderer::MapDrawItem::new(comp_map.as_ref(), Some(bgs)));
+        }
+    }
     let scene_maps: &[sh2_renderer::MapDrawItem<'_>] = if use_outdoor_pool {
         state
             .outdoor_tile_pool
             .collect_draw_items(&mut outdoor_draw_items);
         &outdoor_draw_items
     } else {
-        &single_map_item
+        &indoor_draw_items
     };
 
     let planar_mirror_spec = mirror_room_id.and_then(|room_id| {

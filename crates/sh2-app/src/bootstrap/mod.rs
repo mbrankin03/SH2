@@ -322,6 +322,7 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
         frame_gamepad_snapshot: None,
         gpu_map,
         map_texture_bind_groups,
+        companion_gpu_maps: Vec::new(),
         outdoor_tile_pool,
         active_map_source: ActiveMapSource::TestRoom(initial_room),
         loaded_texture_quality: initial_tex_quality,
@@ -349,6 +350,7 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
         campaign_pending_input: sh2_core::campaign::CampaignTickInput::default(),
         campaign_gamepad_stick_mask: 0,
         campaign_messages: Default::default(),
+        campaign_ambient_voice: Default::default(),
         campaign_npcs: crate::rooms::campaign_room::npcs::CampaignNpcAssetCache::new(),
         campaign_stage_props: crate::rooms::campaign_room::props::CampaignStagePropCache::new(),
         campaign_stage_models:

@@ -49,8 +49,8 @@ pub use golden_path::{
 };
 pub use indoor_rooms::resolve_indoor_room_id;
 pub use io::{
-    CampaignEffects, CampaignTickInput, MariaConnectSync, ScriptedEnemyDespawn, ScriptedEnemySpawn,
-    StagePositionalSound,
+    AmbientVoiceStream, CampaignEffects, CampaignTickInput, MariaConnectSync, ScriptedEnemyDespawn,
+    ScriptedEnemySpawn, StagePositionalSound,
 };
 pub use npc_spawns::{
     evaluate_stage_room_npcs, evaluate_stage_room_npcs_into, npc_anim_clip_for_id, CampaignNpcKind,

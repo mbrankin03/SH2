@@ -49,6 +49,8 @@ impl Default for RuntimeShadowPassState {
 pub(super) struct ShadowPassContext<'a> {
     pub effective_room_code: &'a str,
     pub packed_map_id: Option<u32>,
+    pub sh2ee_room_id: u32,
+    pub sh2ee_shadow_fixes_enabled: bool,
     pub effective_shadow_mode: ShadowQualityMode,
     pub opacity: f32,
     pub has_active_spotlight_cone: bool,
@@ -186,6 +188,32 @@ fn evaluate_runtime_shadow_pass(
     (drop_enabled, bg_env)
 }
 
+/// Evaluates SH2:EE room-level shadow suppression fixes (`Room312Shadow.cpp:32-53` &
+/// `AtticShadowFixes.cpp:73-83`) gated on `sh2ee_shadow_fixes_enabled` so strict 1:1 Vanilla PS2
+/// mode is never affected (`SH2-284`).
+#[must_use]
+pub(super) fn should_suppress_sh2ee_room_shadow(
+    effective_room_code: &str,
+    sh2ee_room_id: u32,
+    cam_eye_y: f32,
+    sh2ee_shadow_fixes_enabled: bool,
+) -> bool {
+    if !sh2ee_shadow_fixes_enabled {
+        return false;
+    }
+    if sh2_core::lighting::should_suppress_room312_balcony_shadow(
+        effective_room_code,
+        sh2ee_room_id,
+    ) {
+        return true;
+    }
+    sh2_core::lighting::bfaw_attic_shadow_cutoff_y_gated(
+        sh2ee_room_id,
+        cam_eye_y,
+        sh2ee_shadow_fixes_enabled,
+    ) < 0.0
+}
+
 /// Evaluates the PS2 `sh2shd` shadow environment & suppression rules for the current frame and
 /// uploads active `.kg1` stencil/drop shadow vertices into `RenderContext` (`SH2-268`).
 pub(super) fn sync_runtime_shadow_volumes(state: &mut AppState, ctx: ShadowPassContext<'_>) {
@@ -303,16 +331,25 @@ pub(super) fn sync_runtime_shadow_volumes(state: &mut AppState, ctx: ShadowPassC
         drop_light_dir,
     );
 
-    let drop_slice: &[ShadowVolumeVertex] = if drop_enabled {
+    let suppress_sh2ee = should_suppress_sh2ee_room_shadow(
+        ctx.effective_room_code,
+        ctx.sh2ee_room_id,
+        ctx.cam_eye.y,
+        ctx.sh2ee_shadow_fixes_enabled,
+    );
+    let stencil_slice: &[ShadowVolumeVertex] = if suppress_sh2ee {
+        &[]
+    } else {
+        &state.shadow_pass.stencil_verts_scratch
+    };
+    let drop_slice: &[ShadowVolumeVertex] = if drop_enabled && !suppress_sh2ee {
         &state.shadow_pass.drop_verts_scratch
     } else {
         &[]
     };
-    state.render_ctx.update_shadow_volumes(
-        &state.shadow_pass.stencil_verts_scratch,
-        drop_slice,
-        ctx.opacity,
-    );
+    state
+        .render_ctx
+        .update_shadow_volumes(stencil_slice, drop_slice, ctx.opacity);
 }
 
 #[cfg(test)]
@@ -421,5 +458,26 @@ mod tests {
         assert!(res.all_parts_suppressed);
         assert!(shadow_pass.stencil_verts_scratch.is_empty());
         assert!(shadow_pass.drop_verts_scratch.is_empty());
+    }
+
+    #[test]
+    fn sh2ee_room312_and_attic_shadow_suppression_respects_vanilla_gate() {
+        assert!(!should_suppress_sh2ee_room_shadow(
+            "hp161", 0xA2, -1450.0, false
+        ));
+        assert!(!should_suppress_sh2ee_room_shadow(
+            "ma08", 0xC7, -1450.0, false
+        ));
+        assert!(should_suppress_sh2ee_room_shadow("hp161", 0xA2, 0.0, true));
+        assert!(should_suppress_sh2ee_room_shadow("rr91", 0xA2, 0.0, true));
+        assert!(should_suppress_sh2ee_room_shadow(
+            "ma08", 0xC7, -1450.0, true
+        ));
+        assert!(!should_suppress_sh2ee_room_shadow(
+            "ma08", 0xC7, -1200.0, true
+        ));
+        assert!(!should_suppress_sh2ee_room_shadow(
+            "er01", 0x01, -1450.0, true
+        ));
     }
 }

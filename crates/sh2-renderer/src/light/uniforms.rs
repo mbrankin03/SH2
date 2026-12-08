@@ -215,6 +215,8 @@ pub struct SpotlightUniforms {
     pub map_ambient_c19: [f32; 4],
     /// `sh2pc.exe` `.map` vertex shader constant `c20` (`FUN_00479da0` `0x00479da0:7925`):
     /// `DrawEnvData.base_color * 0.0625` (`1.4` default).
+    /// `w = 1.0` enables SH2:EE `HalogenLightFix` fullbright mode-3 fixtures (`LightingPatch.cpp`,
+    /// `HALOGEN_FULLBRIGHT_ROOMS`, strictly `0.0` in Vanilla PS2).
     pub map_base_color_c20: [f32; 4],
     /// `sh2pc.exe` `.map` vertex shader constant `c21` (`FUN_00479da0` `0x00479da0:7930`):
     /// `(DrawEnvData.base_ambient * (1.0 + 2.0 * dark_trim) + gun_light * 2.0) * 0.0625`.
@@ -362,7 +364,7 @@ impl SpotlightUniforms {
             env.base_color[0] * PS2_MAP_BASE_COLOR_C20_SCALE,
             env.base_color[1] * PS2_MAP_BASE_COLOR_C20_SCALE,
             env.base_color[2] * PS2_MAP_BASE_COLOR_C20_SCALE,
-            0.0,
+            self.map_base_color_c20[3],
         ];
         self.map_base_ambient_c21 = [
             (env.base_ambient[0] + gun2 + trim2 * env.base_ambient[0])
@@ -395,6 +397,14 @@ impl SpotlightUniforms {
             env.ambient[2] * 2.0 * stage_mult + trim_add,
             1.0,
         ];
+    }
+
+    /// Enables or disables SH2:EE `HalogenLightFix` (`Patches/LightingPatch.cpp`,
+    /// `HALOGEN_FULLBRIGHT_ROOMS`) for mode-3 `.map` halogen/fluorescent fixtures via
+    /// `map_base_color_c20[3]` (`1.0` = active in Enhanced/Native modes, `0.0` = strict 1:1 PS2).
+    #[inline]
+    pub fn set_halogen_fullbright_mode3(&mut self, enabled: bool) {
+        self.map_base_color_c20[3] = if enabled { 1.0 } else { 0.0 };
     }
 
     /// Configures the SH2:EE grimy window & hospital glass door flashlight specular glint

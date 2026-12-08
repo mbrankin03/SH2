@@ -97,13 +97,13 @@ fn test_sh2_18_full_menu_and_options_flow() {
         FogQuality::ModernVolumetric
     );
 
-    // Adjust Film Grain Slider (65% -> 75%)
+    // Adjust Film Grain Slider (100% -> 90%)
     controller.handle_nav(MenuNavAction::Down); // Index 5: Film Grain
-    controller.handle_nav(MenuNavAction::Right);
-    controller.handle_nav(MenuNavAction::Right);
+    controller.handle_nav(MenuNavAction::Left);
+    controller.handle_nav(MenuNavAction::Left);
     assert_eq!(
         controller.options_menu.draft_config.video.grain_intensity,
-        75
+        90
     );
 
     // Switch Category Tabs: Video -> Audio
@@ -160,7 +160,7 @@ fn test_sh2_18_full_menu_and_options_flow() {
     assert_eq!(reloaded.video.display_mode, WindowDisplayMode::Windowed);
     assert!(!reloaded.video.vsync);
     assert_eq!(reloaded.video.fog_quality, FogQuality::ModernVolumetric);
-    assert_eq!(reloaded.video.grain_intensity, 75);
+    assert_eq!(reloaded.video.grain_intensity, 90);
     assert!((reloaded.audio.master_volume - 0.80).abs() < 0.001);
     assert!(!reloaded.controls.tank_controls);
     assert_eq!(reloaded.controls.glyph_style, ButtonGlyphStyle::Xbox);

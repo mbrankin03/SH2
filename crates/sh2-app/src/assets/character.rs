@@ -123,7 +123,12 @@ pub(crate) struct PreparedCharacterAsset {
 impl PreparedCharacterAsset {
     /// Uploads the skeletal mesh buffers and pre-prepared textures to the GPU on the main thread.
     pub fn upload_to_gpu(mut self, ctx: &RenderContext) -> CharacterAsset {
-        let mut gpu_mesh = ctx.compile_skeletal_mesh(&self.model);
+        let model_name = self
+            .texture_source
+            .as_ref()
+            .map(|s| s.mdl_rel_path.as_str())
+            .unwrap_or(self.name);
+        let mut gpu_mesh = ctx.compile_skeletal_mesh_named(&self.model, model_name);
         // Release CPU texture payload buffers ONLY AFTER `compile_skeletal_mesh` has run
         // `is_opaque_cutout_primitive` (`SH2-181`, `SH2-258`) so alpha-cutout opaque primitives
         // like `b_clo.mdl` `OPAQUE[4]` (`1432.dds` clock hands) enter the cutout pass.

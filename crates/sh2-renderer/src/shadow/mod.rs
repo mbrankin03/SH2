@@ -12,10 +12,12 @@
 pub mod atlas;
 pub mod blur;
 pub mod draw_order;
+pub mod outdoor_parallel;
 pub mod pcss;
 pub mod self_shadow;
 pub mod shadow_env;
 pub mod shadow_off;
+pub mod shape_selector;
 pub mod stencil;
 pub mod volume;
 
@@ -36,6 +38,12 @@ pub use draw_order::{
     evaluate_drop_shadow_height_alpha, map_shadow_light_override, DropShadowHeightBones,
     JamesSelfShadowExclusion, ShadowDrawOrder, ShadowLightOverride, DRAW_ORDER_SHADOW_FIRST_MAPS,
     DROP_SHADOW_HEIGHT_WINDOW_MM, JAMES_HEAD_EXCLUDED_PARTS, JAMES_UPPER_BODY_EXCLUDED_PARTS,
+};
+pub use outdoor_parallel::{
+    sh2shd_make_reftag_pool_outdoor_for_parallel, sh2shd_renew_outdoor_man_for_parallel,
+    OutdoorParallelPartEntry, OutdoorParallelPartRenewal, OutdoorParallelRefTagPool,
+    OutdoorParallelStripKind, OutdoorParallelStripRef, OUTDOOR_STRIP_TYPE3_MIN_EXTRUDE_MM,
+    OUTDOOR_STRIP_TYPE4_MIN_EXTRUDE_MM, SH2SHD_OUTDOOR_REFTAG_POOL_MAX_QWORDS,
 };
 pub use pcss::{
     compute_pcss_spotlight_view_proj, PcssShadowPipeline, PcssShadowUniforms, PCSS_SHADOW_MAP_SIZE,
@@ -62,6 +70,13 @@ pub use shadow_off::{
     ShadowOffWork, DEMO_4E_ALL_PARTS_CUTOFF_FRAME, SHADOW_OFF_ALL_PARTS_SENTINEL,
     SHADOW_OFF_MAX_BG_OBJS, SHADOW_OFF_MAX_BG_SLOTS, SHADOW_OFF_MAX_CHAR_PARTS,
     SHADOW_OFF_MAX_CHAR_SLOTS,
+};
+pub use shape_selector::{
+    sh2shd_get_shape_no, sh2shd_get_shape_no_edb, sh2shd_get_shape_no_jms, sh2shd_get_shape_no_mar,
+    sh2shd_get_shape_no_mkn, sh2shd_get_shape_no_nse, sh2shd_get_shape_no_oni,
+    sh2shd_get_shape_no_p_mar, sh2shd_get_shape_no_red, sh2shd_get_shape_no_scu,
+    sh2shd_make_reftag_pool_char_p_maria, sh2shd_remap_p_maria_bone_id, PMariaRefTagPart,
+    PMariaRefTagPool, SH2SHD_CHAR_REFTAG_POOL_MAX_QWORDS,
 };
 pub use stencil::{ShadowDarkenUniforms, StencilShadowPipeline, MAX_SHADOW_VOLUME_VERTICES};
 pub use volume::{

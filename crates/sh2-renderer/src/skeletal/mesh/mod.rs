@@ -19,7 +19,8 @@ use wgpu::util::DeviceExt;
 use super::body_region::{cranial_bone_mask, partition_first_person_triangles};
 use super::cutout::{decode_model_textures_for_inspection, is_opaque_cutout_primitive};
 use super::material::{
-    is_default_active_pose, pack_aligned_material_buffer_for_model, SkeletalMaterialUniforms,
+    is_default_active_pose, is_james_model_name, pack_aligned_material_buffer_for_model_named,
+    SkeletalMaterialUniforms,
 };
 use super::transparent_sort::{TransparentSortData, TransparentSortScratch};
 
@@ -61,6 +62,12 @@ pub struct GpuSkeletalMesh {
     pub total_indices: u32,
     /// Foreground submesh visibility directive (`FullBody` vs `HideHeadOnly` in First-Person) (`SH2-93`).
     pub player_visibility: PlayerMeshVisibility,
+    /// Source `.mdl` filename or character label used for per-model/per-material SH2:EE
+    /// `SpecularFix` (`Patches/Specular.cpp`) and James-only lighting routing (`SH2-284`).
+    pub model_name: String,
+    /// `true` when [`Self::model_name`] identifies James Sunderland (`sh2gfw_Get_JmsGunLight`
+    /// `0x0028e240` `+0.075` gun-light floor applies only to James).
+    pub is_james: bool,
 }
 
 impl GpuSkeletalMesh {
@@ -74,6 +81,19 @@ impl GpuSkeletalMesh {
         bone_layout: &wgpu::BindGroupLayout,
         material_layout: &wgpu::BindGroupLayout,
         model: &ModelFile,
+    ) -> Self {
+        Self::from_model_named(device, bone_layout, material_layout, model, "")
+    }
+
+    /// Named variant of [`Self::from_model`] that embeds `model_name` for per-model/per-material
+    /// SH2:EE `SpecularFix` (`Patches/Specular.cpp`) and James-only `sh2gfw_Get_JmsGunLight`
+    /// (`0x0028e240`) routing (`SH2-284`).
+    pub fn from_model_named(
+        device: &wgpu::Device,
+        bone_layout: &wgpu::BindGroupLayout,
+        material_layout: &wgpu::BindGroupLayout,
+        model: &ModelFile,
+        model_name: &str,
     ) -> Self {
         let v_count = model.vertices.positions.len();
         let mut skeletal_vertices = Vec::with_capacity(v_count);
@@ -98,7 +118,7 @@ impl GpuSkeletalMesh {
 
         let min_align = device.limits().min_uniform_buffer_offset_alignment;
         let (material_bytes, material_offsets) =
-            pack_aligned_material_buffer_for_model(model, min_align);
+            pack_aligned_material_buffer_for_model_named(model, model_name, min_align);
         let decoded_textures = decode_model_textures_for_inspection(model);
 
         let mut indices: Vec<u32> = Vec::new();
@@ -276,6 +296,8 @@ impl GpuSkeletalMesh {
             primitives: prim_batches,
             total_indices,
             player_visibility: PlayerMeshVisibility::FullBody,
+            model_name: model_name.to_string(),
+            is_james: is_james_model_name(model_name),
         }
     }
 
@@ -382,6 +404,8 @@ impl GpuSkeletalMesh {
             primitives: self.primitives.clone(),
             total_indices: self.total_indices,
             player_visibility: self.player_visibility,
+            model_name: self.model_name.clone(),
+            is_james: self.is_james,
         }
     }
 }

@@ -4,21 +4,20 @@
 //! - `allow_l`/`allow_r` (`0x002196c0`/`0x00219bd0`): pulsing lavender `< >` selection arrows.
 
 use super::super::localized_strings;
-use super::super::subscreens::{draw_option_arrow, ArrowDir};
+use super::super::subscreens::{draw_option_row_arrow, ArrowDir};
 use super::super::{OptionsMenu, OptionsTab};
 use super::primitives::draw_volume_block;
 use crate::atlas_font::{AtlasFont, Sh2TextColor};
 use crate::font::TextRasterizer;
 use sh2_core::config::volume_gain_to_ps2_level;
 
-/// Centered `512×448` X coordinate for `allow_l` (`SLUS_202.28` `otn_option.c` `0x00210d50`,
-/// `0xfffffffffffffffb` = `-5.0`, placing the base at `263.0` — `7 px` left of value column `270.0`).
-const ALLOW_L_CENTERED_X: f32 = -5.0;
+/// Centered `512×448` tip X coordinate for left row arrow (base at `263.0` — `7 px` left of
+/// value column `270.0`, matching `SLUS_202.28` `otn_option.c` `0x00210d50` gap with `10.0` width).
+const ALLOW_L_CENTERED_X: f32 = -3.0;
 
-/// Centered `512×448` X coordinate for `allow_r` on 15-bar volume sliders (`SLUS_202.28`
-/// `otn_option.c` `0x00210d50:396, 420`, `0xc5` = `197.0`, placing the base at `441.0` — `7 px`
-/// right of the 15th bar's right edge `434.0`).
-const ALLOW_R_SLIDER_CENTERED_X: f32 = 197.0;
+/// Centered `512×448` tip X coordinate for right row arrow on 15-bar volume sliders (base at
+/// `441.0` — `7 px` right of the 15th bar's right edge `434.0`, matching `otn_option.c` gap).
+const ALLOW_R_SLIDER_CENTERED_X: f32 = 195.0;
 
 /// Minimum centered `512×448` X coordinate for `allow_r` on short discrete values (`SLUS_202.28`
 /// `otn_option.c` `0x00210d50:274, 339`, `0x3a` = `58.0` for `On`/`Off`).
@@ -28,8 +27,8 @@ const ALLOW_R_MIN_CENTERED_X: f32 = 58.0;
 /// (`SLUS_202.28` `otn_option.c` `0x00210d50:357`, `0xdc` = `220.0`).
 const ALLOW_R_MAX_CENTERED_X: f32 = 220.0;
 
-/// Triangle width of `allow_l`/`allow_r` (`SLUS_202.28` `otn_option.c` `0x002196c0:2752`, `0xc` = `12.0`).
-const ARROW_WIDTH_V: f32 = 12.0;
+/// Proportional row-arrow width in `512×448` space (`10.0 × 23.0`, flush with `look_bgm` `23.0` bars).
+const ARROW_WIDTH_V: f32 = 10.0;
 
 /// Horizontal gap between value text / volume bars and arrow base (`270.0 - 263.0 = 7.0`,
 /// matching `441.0 - 434.0 = 7.0` from `otn_option.c`).
@@ -253,8 +252,7 @@ pub(super) fn draw_options_rows(
                 );
             }
             if is_selected {
-                // `option_mainmain` (`0x00210d50:395-396, 419-420`): `allow_l(-5, row_cy)` & `allow_r(197, row_cy)`
-                draw_option_arrow(
+                draw_option_row_arrow(
                     rast,
                     ALLOW_L_CENTERED_X,
                     row_cy,
@@ -262,7 +260,7 @@ pub(super) fn draw_options_rows(
                     menu.anim_frame,
                     false,
                 );
-                draw_option_arrow(
+                draw_option_row_arrow(
                     rast,
                     ALLOW_R_SLIDER_CENTERED_X,
                     row_cy,
@@ -288,7 +286,7 @@ pub(super) fn draw_options_rows(
                     let val_end_cx = (270.0 - 256.0) + val_w_v;
                     let right_tip_cx = (val_end_cx + ARROW_VALUE_GAP_V + ARROW_WIDTH_V)
                         .clamp(ALLOW_R_MIN_CENTERED_X, max_arrow_r_cx);
-                    draw_option_arrow(
+                    draw_option_row_arrow(
                         rast,
                         ALLOW_L_CENTERED_X,
                         row_cy,
@@ -296,7 +294,7 @@ pub(super) fn draw_options_rows(
                         menu.anim_frame,
                         false,
                     );
-                    draw_option_arrow(
+                    draw_option_row_arrow(
                         rast,
                         right_tip_cx,
                         row_cy,

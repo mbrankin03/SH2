@@ -41,26 +41,77 @@ pub const SPARK_FX_ATLAS_PATH: &str = "pic/effect/spark.tbn2";
 /// `0x8000000044` = standard source-alpha blend `(Cs - Cd) * As + Cd` (`FIX = 0x80`).
 pub const EFFECT2_PS2_GS_ALPHA_STANDARD: u64 = 0x80_0000_0044;
 
-/// Half-extent in PS2 mm for a [`WaterSplashDroplet`] billboard quad (`sprash.tbn2`,
-/// `Effect2/hh_class_water_splash_phenomenon_00.c` `0x00268b80`).
-pub const WATER_SPLASH_DROPLET_HALF_SIZE_MM: f32 = 36.0;
+/// PS2 GS `ALPHA_1` register (`0x42`) set by `HH_Class_Prefix_Water_20` (`SLUS_202.28` `0x00266a10`):
+/// `0x8000000048` = additive blend `(Cs - 0) * As + Cd` (`FIX = 0x80`).
+pub const WATER_20_PS2_GS_ALPHA_ADDITIVE: u64 = 0x80_0000_0048;
 
-/// Converts a [`WaterSplashDroplet`] (`Effect2/hh_class_water_splash_phenomenon_00.c` `0x00268b80`)
-/// into an alpha-blended `sprash.tbn2` camera-facing billboard quad.
+/// Base quad half-extent in PS2 mm for `HH_Class_Water_20` (`_vertex_info_list` at `SLUS_202.28`
+/// `0x00370200`: `(-50, -50)..(+50, +50)`).
+pub const WATER_20_HALF_SIZE_MM: f32 = 50.0;
+
+/// Scale ramp start/end for `HH_Class_Water_20` (`_scale_start_list` `0x00370330` = `0.1`,
+/// `_scale_end_list[0]` `0x00370338` = `3.5`).
+pub const WATER_20_SCALE_START: f32 = 0.1;
+pub const WATER_20_SCALE_END: f32 = 3.5;
+
+/// Two-segment piecewise motion table `_motion_info` (`SLUS_202.28` `0x00370340`):
+/// `(duration_s, scale_weight, alpha_weight)`.
+/// - Segment 0 (`0.00..0.05 s`): `+0.5` scale progress, `+0.9` alpha progress
+/// - Segment 1 (`0.05..0.45 s`): `+0.5` scale progress, `+0.1` alpha progress
+pub const WATER_20_MOTION_INFO: [[f32; 3]; 3] =
+    [[0.0, 0.0, 0.0], [0.05, 0.5, 0.9], [0.40, 0.5, 0.1]];
+
+/// Alpha start (`_rgba_start_list` `0x00370320`), end (`_rgba_end_list` `0x00370328`), and
+/// ambient additive floor (`add_a_86` `0x00370380`) in PS2 GS `0..128` alpha units.
+pub const WATER_20_ALPHA_START: f32 = 102.0;
+pub const WATER_20_ALPHA_END: f32 = 10.0;
+pub const WATER_20_ADD_ALPHA: f32 = 12.0;
+
+/// Base RGB tint `_85` (`SLUS_202.28` `0x00370370`) for `HH_Class_Water_20` (`0..255`).
+pub const WATER_20_BASE_RGB: [f32; 3] = [240.0, 255.0, 230.0];
+
+/// Converts a [`WaterSplashDroplet`] (`Effect2/hh_class_water_splash_phenomenon_00.c` `0x00268b80`
+/// -> class `0x13` `Effect2/hh_class_water_20.c` `0x00266400..0x00266b20`) into an **additive**
+/// `sprash.tbn2` camera-facing billboard quad (`HH_Class_Prefix_Water_20` `0x00266a10`:
+/// `ALPHA_1 = 0x8000000048`).
 ///
-/// The droplet fades smoothly over `age / life` (`0.45 s`) and expands slightly as it arcs under
-/// `2450.0 mm/s^2` gravity.
+/// Evaluates `Object_Motion_00` (`0x00266510`) across the 2-segment `_motion_info` (`0x00370340`)
+/// table, scaling `_vertex_info_list` (`50.0` mm) from `0.1` to `3.5` and interpolating alpha from
+/// `102.0` to `10.0` plus `add_a_86 = 12.0` (`0x00370380`) with base RGB `_85 = [240, 255, 230]`.
 #[must_use]
 pub fn water_splash_droplet_to_quad(d: &WaterSplashDroplet) -> GpuFxQuad {
-    let t = (d.age / d.life.max(1e-4)).clamp(0.0, 1.0);
-    let half = WATER_SPLASH_DROPLET_HALF_SIZE_MM * (0.65 + 0.55 * t);
-    let alpha = (1.0 - t) * 0.85;
+    let seg0_dur = WATER_20_MOTION_INFO[1][0];
+    let seg1_dur = WATER_20_MOTION_INFO[2][0];
+    let (scale_t, alpha_t) = if d.age <= seg0_dur {
+        let frac = (d.age / seg0_dur).clamp(0.0, 1.0);
+        (
+            frac * WATER_20_MOTION_INFO[1][1],
+            frac * WATER_20_MOTION_INFO[1][2],
+        )
+    } else {
+        let frac = ((d.age - seg0_dur) / seg1_dur).clamp(0.0, 1.0);
+        (
+            WATER_20_MOTION_INFO[1][1] + frac * WATER_20_MOTION_INFO[2][1],
+            WATER_20_MOTION_INFO[1][2] + frac * WATER_20_MOTION_INFO[2][2],
+        )
+    };
+    let scale = WATER_20_SCALE_START * (1.0 - scale_t) + WATER_20_SCALE_END * scale_t;
+    let half = WATER_20_HALF_SIZE_MM * scale;
+    let alpha_gs = (WATER_20_ALPHA_START * (1.0 - alpha_t)
+        + WATER_20_ALPHA_END * alpha_t
+        + WATER_20_ADD_ALPHA)
+        .clamp(0.0, 255.0);
     GpuFxQuad {
         pos_mode: [d.pos.x, d.pos.y, d.pos.z, 0.0],
         basis_x: [half, half, 0.0, 0.0],
         basis_y: [0.0; 4],
         uv_rect: [0.0, 0.0, 1.0, 1.0],
-        color_alpha: [0.85, 0.90, 0.96, alpha.clamp(0.0, 1.0)],
+        color_alpha: [
+            WATER_20_BASE_RGB[0] / 255.0,
+            WATER_20_BASE_RGB[1] / 255.0,
+            WATER_20_BASE_RGB[2] / 255.0,
+            (alpha_gs / 128.0).clamp(0.0, 1.0),
+        ],
     }
 }
 
@@ -79,7 +130,12 @@ pub fn append_flame_emitter_quads(emitter: &FlameEmitter, out: &mut Vec<GpuFxQua
 
 /// Appends all active fire quads from [`FirePhenomenon`] (`hh_class_fire_phenomenon_00.c`
 /// `0x00280c80`) into:
-/// - `fire_additive_out`: `Flame00` / `Flame01` / `Flame03` glowing fire sprites (`FxTextureSlot::Fire`)
+/// - `fire_additive_out`: `Flame00` / `Flame01` / `Flame03` glowing fire sprites (`FxTextureSlot::Fire`).
+///   Note: `HH_Class_Prefix_Flame_00..03` (`0x00281830`, `0x002822c0`) sets PS2 GS `ALPHA_1 = 0x8000000044`,
+///   where `Flame00/01/03` use bright `base_rgba = [255, 255, 255]` (`FLAME_00_PARM_TABLE`) while
+///   `Flame02` uses dark smoke `base_rgba = [30..40]` (`FLAME_02_PARM_TABLE`). Splitting bright
+///   flames into `pipeline_additive` preserves incandescent bloom over HDR while keeping `Flame02`
+///   darkening smoke in `pipeline_alpha`.
 /// - `dark_smoke_alpha_out`: `Flame02` dark billowing fire smoke (`base_rgba = [30..40]`, `FxTextureSlot::Fire`)
 /// - `ember_additive_out`: native-upgrade [`sh2_core::effects::FireEmber`] sparks
 ///   (`FxTextureSlot::SolidWhite`, empty when `native_upgrade == false`)
@@ -157,13 +213,14 @@ pub fn append_water_pool_quads(pools: &WaterPoolSystem, alpha_out: &mut Vec<GpuF
 }
 
 /// Appends all active radial water splash droplet quads from [`WaterSplashSystem`]
-/// (`Effect2/hh_class_water_splash_phenomenon_00.c` `0x00268b80`) into `alpha_out`
-/// (for [`FxTextureSlot::Splash`], `sprash.tbn2`).
-pub fn append_water_splash_quads(splashes: &WaterSplashSystem, alpha_out: &mut Vec<GpuFxQuad>) {
-    alpha_out.reserve(splashes.droplets.len());
+/// (`Effect2/hh_class_water_splash_phenomenon_00.c` `0x00268b80` -> `HH_Class_Water_20`
+/// `0x00266400..0x00266b20`) into `additive_out` (for [`FxTextureSlot::Splash`], `sprash.tbn2`,
+/// matching `HH_Class_Prefix_Water_20` `0x00266a10` `ALPHA_1 = 0x8000000048`).
+pub fn append_water_splash_quads(splashes: &WaterSplashSystem, additive_out: &mut Vec<GpuFxQuad>) {
+    additive_out.reserve(splashes.droplets.len());
     for d in &splashes.droplets {
         if d.age < d.life {
-            alpha_out.push(water_splash_droplet_to_quad(d));
+            additive_out.push(water_splash_droplet_to_quad(d));
         }
     }
 }
@@ -187,23 +244,32 @@ mod tests {
         let mut sys = WaterSplashSystem::default();
         sys.spawn_footstep_splash(
             Vec3::new(100.0, 0.0, 200.0),
-            Vec3::new(0.0, 800.0, 0.0),
+            Vec3::new(0.0, -2550.0, 0.0),
             &mut rng,
         );
         assert_eq!(sys.droplets.len(), 6);
 
-        let mut early = Vec::new();
-        append_water_splash_quads(&sys, &mut early);
-        assert_eq!(early.len(), 6);
-        let early_half = early[0].basis_x[0];
-        let early_alpha = early[0].color_alpha[3];
+        // `age = 0.0`: scale = 0.1 -> half = 5.0 mm; alpha = (102 + 12) / 128
+        let q0 = water_splash_droplet_to_quad(&sys.droplets[0]);
+        assert!((q0.basis_x[0] - 5.0).abs() < 1e-3);
+        assert!((q0.color_alpha[3] - (114.0 / 128.0)).abs() < 1e-4);
+        assert!((q0.color_alpha[0] - (240.0 / 255.0)).abs() < 1e-4);
+        assert!((q0.color_alpha[1] - 1.0).abs() < 1e-4);
+        assert!((q0.color_alpha[2] - (230.0 / 255.0)).abs() < 1e-4);
 
-        sys.step(0.2);
-        let mut later = Vec::new();
-        append_water_splash_quads(&sys, &mut later);
-        assert_eq!(later.len(), 6);
-        assert!(later[0].basis_x[0] > early_half);
-        assert!(later[0].color_alpha[3] < early_alpha);
+        // `age = 0.05`: seg0 end -> scale_t = 0.5 -> scale = 1.8 -> half = 90.0 mm;
+        // alpha_t = 0.9 -> alpha = (102*0.1 + 10*0.9 + 12) / 128 = 31.2 / 128
+        sys.step(0.05);
+        let q1 = water_splash_droplet_to_quad(&sys.droplets[0]);
+        assert!((q1.basis_x[0] - 90.0).abs() < 1e-2);
+        assert!((q1.color_alpha[3] - (31.2 / 128.0)).abs() < 1e-3);
+
+        // `age = 0.45`: seg1 end -> scale = 3.5 -> half = 175.0 mm; alpha = (10 + 12) / 128
+        let mut d_end = sys.droplets[0];
+        d_end.age = 0.45;
+        let q2 = water_splash_droplet_to_quad(&d_end);
+        assert!((q2.basis_x[0] - 175.0).abs() < 1e-2);
+        assert!((q2.color_alpha[3] - (22.0 / 128.0)).abs() < 1e-3);
     }
 
     #[test]

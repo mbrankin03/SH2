@@ -128,27 +128,49 @@ pub(crate) fn step_campaign_boat(state: &mut AppState, dt: Duration, is_in_game:
             .snap_player_transform(tick_out.james_sync.position, tick_out.james_sync.yaw);
 
         // Dispatch oar splash SFX (`0x3cf1` left / `0x3cf2` right) and water ripple/splash VFX (`SH2-283`).
+        // Exact oar blade bone indices & splash velocity verified from `Chacter/m3_boat.c`
+        // `BoatCheckOarStatus` (`0x0026def0` lines 832–846: bone `3` = `_oar_pos_left`,
+        // bone `4` = `_oar_pos_right`) and `BoatCheckEffect` (`0x0026e040`) ->
+        // `HH_Effect_Object_WaterSplash_Impact_Post` (`0x0025adc0`: `y - 50.0`, `0x0036ed30`).
         if is_in_game {
+            let boat_rot = glam::Mat3::from_euler(
+                glam::EulerRot::YXZ,
+                state.sim_core.rowboat.yaw,
+                state.sim_core.rowboat.pitch,
+                state.sim_core.rowboat.roll,
+            );
+            let boat_pos = state.sim_core.rowboat.position;
+            let splash_vel = glam::Vec3::from_array(
+                crate::rooms::combat_arena::render::vfx::WATER_SPLASH_IMPACT_VEL_MM_S,
+            );
+            let y_off = crate::rooms::combat_arena::render::vfx::WATER_SPLASH_IMPACT_Y_OFFSET_MM;
             for ev in &tick_out.oar_events {
                 if let (Some(bank), Some(engine)) =
                     (state.audio_bank.as_ref(), state.audio_engine.as_mut())
                 {
                     let _ = bank.play_se_id(engine, ev.sfx_id, ev.intensity.clamp(0.0, 1.0));
                 }
-                let side = if ev.sfx_id == sh2_core::boat::SFX_BOAT_OAR_LEFT {
-                    -1.0
+                let bone_idx = if ev.sfx_id == sh2_core::boat::SFX_BOAT_OAR_LEFT {
+                    3usize
                 } else {
-                    1.0
+                    4usize
                 };
-                let (s, c) = state.sim_core.rowboat.yaw.sin_cos();
-                let oar_pos = state.sim_core.rowboat.position
-                    + glam::Vec3::new(c * side * 950.0, 0.0, -s * side * 950.0);
-                crate::rooms::combat_arena::render::vfx::emit_water_step_or_oar_fx(
-                    &mut state.vfx,
-                    oar_pos,
-                    glam::Vec3::new(0.0, 900.0 * ev.intensity.clamp(0.3, 1.0), 0.0),
-                    &mut state.fx_rng,
-                );
+                if let Some(bone_pose) = state
+                    .campaign_boat_asset
+                    .as_ref()
+                    .and_then(|asset| asset.pose_scratch.get(bone_idx))
+                {
+                    let local_blade =
+                        glam::Vec3::new(bone_pose[0][3], bone_pose[1][3], bone_pose[2][3]);
+                    let oar_pos =
+                        boat_pos + boat_rot * local_blade + glam::Vec3::new(0.0, y_off, 0.0);
+                    crate::rooms::combat_arena::render::vfx::emit_water_step_or_oar_fx(
+                        &mut state.vfx,
+                        oar_pos,
+                        splash_vel,
+                        &mut state.fx_rng,
+                    );
+                }
             }
         }
     }

@@ -188,12 +188,17 @@ pub(super) fn update_listener_acoustics_and_footsteps(state: &mut AppState) {
                 .spawn_raise_dust(spawn_pos, impact_vel, p_pos.y);
         }
         // Emit `hh_class_water_pool_00.c` concentric ripples & `hh_class_water_splash_phenomenon_00.c`
-        // 6-droplet radial splashes on flooded/wet footsteps (`SurfaceMaterial::Water`, `SH2-283`).
+        // 6-droplet radial splashes on flooded/wet footsteps (`SurfaceMaterial::Water`, `SH2-283`),
+        // using exact `HH_Effect_Object_WaterSplash_Impact_Post` (`SLUS_202.28` `0x0025adc0`:
+        // `y - 50.0`, `vel = 0x0036ed30 = (0.0, -2500.0, 0.0)` with `y -= 50.0`).
         if state.sim_core.active_floor_material == sh2_core::SurfaceMaterial::Water {
-            let impact_vel = glam::Vec3::new(0.0, if is_running { 1100.0 } else { 650.0 }, 0.0);
+            let splash_pos = p_pos
+                + glam::Vec3::new(0.0, super::super::vfx::WATER_SPLASH_IMPACT_Y_OFFSET_MM, 0.0);
+            let impact_vel =
+                glam::Vec3::from_array(super::super::vfx::WATER_SPLASH_IMPACT_VEL_MM_S);
             super::super::vfx::emit_water_step_or_oar_fx(
                 &mut state.vfx,
-                p_pos,
+                splash_pos,
                 impact_vel,
                 &mut state.fx_rng,
             );

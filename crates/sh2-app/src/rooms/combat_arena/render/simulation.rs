@@ -290,12 +290,21 @@ fn step_combat_arena_ticks(
                 )
                 .normalize_or(glam::Vec3::Z)
             });
+            let (weapon_start_pos, _) = sh2_core::combat::james_weapon_start_ray(
+                &state.combat_arena.player_bone_pose,
+                state.combat_arena.player_position,
+                fallback_aim,
+            );
             let (muzzle_pos, muzzle_dir) = sh2_core::combat::james_weapon_end_ray(
                 active_weapon,
                 &state.combat_arena.player_bone_pose,
                 state.combat_arena.player_position,
                 fallback_aim,
                 state.combat_arena.aim_dir_override.is_some(),
+            );
+            let max_range_mm = state.combat_arena.player.active_attack.map_or_else(
+                || super::vfx::firearm_max_range_mm(active_weapon),
+                |a| a.max_range,
             );
             let enable_spark_lights = state
                 .menu_ctrl
@@ -306,8 +315,10 @@ fn step_combat_arena_ticks(
             super::vfx::emit_firearm_ballistic_fx(
                 &mut state.vfx,
                 active_weapon,
+                weapon_start_pos,
                 muzzle_pos,
                 muzzle_dir,
+                max_range_mm,
                 any_enemy_damaged,
                 Some(&state.sim_core.collision),
                 enable_spark_lights,

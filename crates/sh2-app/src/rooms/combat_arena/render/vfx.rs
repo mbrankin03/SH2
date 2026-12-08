@@ -7,7 +7,7 @@
 
 use glam::Vec3;
 use sh2_core::collision::{CollisionWorld, EyeRayMode};
-use sh2_core::combat::WeaponGrip;
+use sh2_core::combat::{WeaponGrip, SH2_ATTACK_LIST};
 use sh2_core::effects::{
     FirePhenomenon, FxRng, ImpactSparkSystem, ShellCasingSystem, ShellWeaponKind, SmokeSystem,
     WaterPoolSystem, WaterSplashSystem,
@@ -18,8 +18,13 @@ use sh2_renderer::effects::{
     solid_white_fx_slot, FxTextureSlot, GpuFxQuad,
 };
 
-/// Maximum raycast distance in PS2 mm for bullet wall impact sparks (`12.0 m`).
-const BULLET_SPARK_RAY_MAX_MM: f32 = 12_000.0;
+/// `HH_Effect_Object_WaterSplash_Impact_Post` (`SLUS_202.28` `0x0025adc0` line 304):
+/// vertical position offset (`y - 50.0` mm) applied to footstep/oar water splash posts.
+pub(crate) const WATER_SPLASH_IMPACT_Y_OFFSET_MM: f32 = -50.0;
+
+/// `HH_Effect_Object_WaterSplash_Impact_Post` (`SLUS_202.28` `0x0025adc0` lines 302, 305):
+/// base impact velocity `0x0036ed30 = (0.0, -2500.0, 0.0)` with `y -= 50.0` (`-2550.0` mm/s).
+pub(crate) const WATER_SPLASH_IMPACT_VEL_MM_S: [f32; 3] = [0.0, -2550.0, 0.0];
 
 /// Reusable runtime state & zero-allocation GPU scratch buffers for `SH2-283` VFX systems.
 #[derive(Default)]
@@ -96,6 +101,39 @@ pub(crate) const fn shell_weapon_kind(weapon: WeaponGrip) -> Option<ShellWeaponK
     }
 }
 
+/// Returns the exact `SLUS_202.28` `SH2_ATTACK_LIST` firearm `max_range` in PS2 mm for `weapon`
+/// (`Handgun` / `MariaRevolver` = `7500.0`, `Shotgun` = `5000.0`, `HuntingRifle` = `9000.0`).
+#[inline]
+pub(crate) const fn firearm_max_range_mm(weapon: WeaponGrip) -> f32 {
+    match weapon {
+        WeaponGrip::Handgun => SH2_ATTACK_LIST[1].max_range,
+        WeaponGrip::Shotgun => SH2_ATTACK_LIST[4].max_range,
+        WeaponGrip::HuntingRifle => SH2_ATTACK_LIST[6].max_range,
+        WeaponGrip::MariaRevolver => SH2_ATTACK_LIST[25].max_range,
+        _ => 0.0,
+    }
+}
+
+/// Computes the exact `EFCTSetDischargeCartridge` (`SLUS_202.28` `0x00222420` lines 53–108)
+/// breech ejection position from `weapon_start` (`shGetJamesWeaponStartPos` `0x00120510`) and
+/// `weapon_end` (`shGetJamesWeaponEndPos` `0x00120540`):
+/// - Handgun (`param_1 == 1`): `0.6 * start + 0.4 * end` (`0x3f19999a`, `0x3ecccccd`)
+/// - Shotgun (`param_1 == 2`): `start + (start - end) * -0.33` (`0xbea8f5c3`)
+/// - Rifle (`param_1 == 3`): `start + (start - end) * -0.1` (`0xbdcccccd`)
+#[inline]
+#[must_use]
+pub(crate) fn cartridge_breech_pos(
+    weapon_start: Vec3,
+    weapon_end: Vec3,
+    kind: ShellWeaponKind,
+) -> Vec3 {
+    match kind {
+        ShellWeaponKind::Handgun => weapon_start * 0.6 + weapon_end * 0.4,
+        ShellWeaponKind::Shotgun => weapon_start + (weapon_start - weapon_end) * -0.33,
+        ShellWeaponKind::Rifle => weapon_start + (weapon_start - weapon_end) * -0.1,
+    }
+}
+
 /// Emits an ejected brass shell casing (`EFCTSetDischargeCartridge` `0x00222420`) and, when a
 /// shot hits room geometry (`.cld` wall or floor via `clCheckHitEyes` `0x00138ea0`), spawns
 /// metallic bullet impact sparks (`Effect/ef_sparks.c` `0x00232c00`).
@@ -103,8 +141,10 @@ pub(crate) const fn shell_weapon_kind(weapon: WeaponGrip) -> Option<ShellWeaponK
 pub(crate) fn emit_firearm_ballistic_fx(
     vfx: &mut RuntimeVfxState,
     weapon: WeaponGrip,
+    weapon_start_pos: Vec3,
     muzzle_pos: Vec3,
     muzzle_dir: Vec3,
+    max_range_mm: f32,
     hit_enemy: bool,
     collision: Option<&CollisionWorld>,
     enable_spark_flash_lights: bool,
@@ -114,20 +154,13 @@ pub(crate) fn emit_firearm_ballistic_fx(
         return;
     };
 
-    // Breech offset slightly behind the muzzle along `-muzzle_dir` matching `EFCTSetDischargeCartridge`
-    // (`0x00222420` lines 55-108: interpolates between weapon start and end positions).
-    let breech_back_mm = match shell_kind {
-        ShellWeaponKind::Handgun => 120.0,
-        ShellWeaponKind::Shotgun => 240.0,
-        ShellWeaponKind::Rifle => 280.0,
-    };
-    let breech_pos = muzzle_pos - muzzle_dir.normalize_or(Vec3::Z) * breech_back_mm;
+    let breech_pos = cartridge_breech_pos(weapon_start_pos, muzzle_pos, shell_kind);
     vfx.shell_casings.spawn_shell(breech_pos, shell_kind, rng);
 
-    if !hit_enemy {
+    if !hit_enemy && max_range_mm > 0.0 {
         if let Some(col) = collision {
             let dir = muzzle_dir.normalize_or(Vec3::Z);
-            let target = muzzle_pos + dir * BULLET_SPARK_RAY_MAX_MM;
+            let target = muzzle_pos + dir * max_range_mm;
             if let Some(hit) = col.check_hit_eyes(muzzle_pos, target, EyeRayMode::NoThru, None, &[])
             {
                 vfx.impact_sparks
@@ -224,6 +257,10 @@ pub(crate) fn push_vfx_draw_batches<'a>(
     if !vfx.spark_scratch.is_empty() {
         additive_batches.push((FxTextureSlot::Spark, &vfx.spark_scratch));
     }
+    if !vfx.water_splash_scratch.is_empty() {
+        // `HH_Class_Prefix_Water_20` (`SLUS_202.28` `0x00266a10`): `ALPHA_1 = 0x8000000048` (additive).
+        additive_batches.push((FxTextureSlot::Splash, &vfx.water_splash_scratch));
+    }
 
     if !vfx.fire_dark_smoke_scratch.is_empty() {
         alpha_batches.push((FxTextureSlot::Fire, &vfx.fire_dark_smoke_scratch));
@@ -236,9 +273,6 @@ pub(crate) fn push_vfx_draw_batches<'a>(
     }
     if !vfx.water_pool_scratch.is_empty() {
         alpha_batches.push((FxTextureSlot::Water, &vfx.water_pool_scratch));
-    }
-    if !vfx.water_splash_scratch.is_empty() {
-        alpha_batches.push((FxTextureSlot::Splash, &vfx.water_splash_scratch));
     }
 }
 
@@ -273,17 +307,22 @@ mod tests {
         let mut rng = FxRng::new(42);
         let world = CollisionWorld::create_synthetic_room(4000.0, 4000.0, 2600.0, 400.0, 400.0);
 
+        let start = Vec3::new(0.0, -1100.0, -200.0);
+        let end = Vec3::new(0.0, -1100.0, 0.0);
         emit_firearm_ballistic_fx(
             &mut vfx,
             WeaponGrip::Handgun,
-            Vec3::new(0.0, -1100.0, 0.0),
+            start,
+            end,
             Vec3::Z,
+            firearm_max_range_mm(WeaponGrip::Handgun),
             false,
             Some(&world),
             true,
             &mut rng,
         );
         assert_eq!(vfx.shell_casings.shells.len(), 1);
+        assert!((vfx.shell_casings.shells[0].pos.z - (-120.0)).abs() < 1e-3);
         assert_eq!(vfx.impact_sparks.sparks.len(), 2);
         assert_eq!(vfx.impact_sparks.flashes.len(), 1);
     }

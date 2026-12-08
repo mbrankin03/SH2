@@ -243,11 +243,8 @@ fn sh2_283_fire_smoke_ballistic_and_water_splash_gpu_proof() {
     assert!(!splash_q.is_empty());
 
     ctx.update_billboard_fx_batches(
-        &[],
-        &[
-            (FxTextureSlot::Water, &pool_q),
-            (FxTextureSlot::Splash, &splash_q),
-        ],
+        &[(FxTextureSlot::Splash, &splash_q)],
+        &[(FxTextureSlot::Water, &pool_q)],
     );
     ctx.render_scene(None, None, &[]);
     let water_fx_rgba = readback_ldr_rgba8(&ctx);

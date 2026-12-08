@@ -91,6 +91,19 @@ impl MariaCompanionController {
         let dz = player_pos.z - self.position.z;
         self.distance_to_james = (dx * dx + dz * dz).sqrt();
 
+        // Line-of-sight check (`MariaCheckJamesLook` `0x00225920` & `JamesCheckMariaLook`
+        // `0x00225990`, `Chacter/m3_maria_sub.c:1295-1307`: `clCheckHitEyes` at `y - 100.0` mm).
+        if let Some(world) = collision {
+            let maria_eye = Vec3::new(self.position.x, self.position.y - 100.0, self.position.z);
+            let james_eye = Vec3::new(player_pos.x, player_pos.y - 100.0, player_pos.z);
+            self.has_los_to_james = world
+                .check_hit_eyes_only_wall(maria_eye, james_eye)
+                .is_none()
+                && world
+                    .check_hit_eyes_only_wall(james_eye, maria_eye)
+                    .is_none();
+        }
+
         let mut nearest_enemy_dist_sq = f32::MAX;
         for &ep in hostile_enemy_positions {
             let edx = ep.x - self.position.x;
@@ -153,17 +166,26 @@ impl MariaCompanionController {
             MariaMainState::Damaged => self.sub_state = MariaSubState::Damage,
         }
 
-        // Sub-state execution (`mar_sub_*` `0x00224ef0..0x00225690`)
-        self.record_breadcrumb(player_pos, player_yaw);
-        let target_goal = if let Some(&first) = self.trail.front() {
-            let tdx = first.position.x - self.position.x;
-            let tdz = first.position.z - self.position.z;
-            if tdx * tdx + tdz * tdz < 300.0 * 300.0 {
-                self.trail.pop_front();
-            }
-            first.position
-        } else {
+        // Sub-state execution (`mar_sub_*` `0x00224ef0..0x00225690`).
+        // `SLUS_202.28` `mar_sub_walk` (`0x002253b0`, `m3_maria_sub.c:987-996`) & `mar_sub_run`
+        // (`0x00225540`, `m3_maria_sub.c:1023-1032`): when `DAT_011b6e3c != 0` (`has_los_to_james`),
+        // steer directly toward James and prune stale trail breadcrumbs; only follow recorded
+        // waypoints when line-of-sight is obstructed (`SH2-260`).
+        let target_goal = if self.has_los_to_james {
+            self.trail.clear();
             player_pos
+        } else {
+            self.record_breadcrumb(player_pos, player_yaw);
+            if let Some(&first) = self.trail.front() {
+                let tdx = first.position.x - self.position.x;
+                let tdz = first.position.z - self.position.z;
+                if tdx * tdx + tdz * tdz < 300.0 * 300.0 {
+                    self.trail.pop_front();
+                }
+                first.position
+            } else {
+                player_pos
+            }
         };
 
         let mut desired_pos = self.position;
@@ -216,7 +238,9 @@ impl MariaCompanionController {
                 let gdist = (gdx * gdx + gdz * gdz).sqrt();
                 if gdist > 1.0 {
                     self.turn_towards_maria(gdx.atan2(gdz), dt);
-                    let step = (MARIA_WALK_SPEED_PARAM * 1000.0) * dt;
+                    // `SLUS_202.28` `Chacter/m3_maria_sub.c:2286, 2297, 2303-2305`:
+                    // `delta_mm = speed_param * dt * 500.0` (`SH2_WORLD_UNIT_SCALE`).
+                    let step = (self.speed_param * crate::locomotion::SH2_WORLD_UNIT_SCALE) * dt;
                     if step >= gdist {
                         desired_pos = target_goal;
                     } else {
@@ -235,7 +259,9 @@ impl MariaCompanionController {
                 let gdist = (gdx * gdx + gdz * gdz).sqrt();
                 if gdist > 1.0 {
                     self.turn_towards_maria(gdx.atan2(gdz), dt);
-                    let step = (MARIA_RUN_SPEED_PARAM * 1000.0) * dt;
+                    // `SLUS_202.28` `Chacter/m3_maria_sub.c:2286, 2297, 2303-2305`:
+                    // `delta_mm = speed_param * dt * 500.0` (`SH2_WORLD_UNIT_SCALE`).
+                    let step = (self.speed_param * crate::locomotion::SH2_WORLD_UNIT_SCALE) * dt;
                     if step >= gdist {
                         desired_pos = target_goal;
                     } else {

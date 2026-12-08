@@ -108,7 +108,8 @@ impl SurfaceMaterial {
     }
 }
 
-/// Result of sampling the walkable floor beneath a character at `(X, Z)`, including both height and surface material.
+/// Result of sampling the walkable floor beneath a character at `(X, Z)`, including height,
+/// surface material, and unit floor normal (`SLUS_202.28` `clCheckHitEyesOnlyFloor` `_DAT_003c8140`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FloorSample {
     /// Walkable floor height `Y` in world units (`+Y` points downward).
@@ -117,6 +118,8 @@ pub struct FloorSample {
     pub raw_material: u32,
     /// Classified acoustic surface material for footstep SFX dispatch.
     pub surface: SurfaceMaterial,
+    /// Normalized upward (`ny <= 0` in SH2 `+Y`-down space) unit normal of the sampled floor triangle.
+    pub normal: glam::Vec3,
 }
 
 /// Configuration constants for character collision and kinematics.

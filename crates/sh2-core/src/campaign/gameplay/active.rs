@@ -406,6 +406,28 @@ pub(crate) fn run_active_gameplay(
         effects.common_message = ev_effects.common_message;
         effects.stage_message = ev_effects.stage_message;
         effects.clear_message = ev_effects.clear_message;
+        // `EventExecMessage` (`SLUS_202.28` `0x001a9cc0`, `Event/event.c:1238-1271` / `sh2pc.exe`
+        // `0x0048e8e0`): hold the active `.cam` framing while a `.mes` message locks gameplay and
+        // release via `vcReturnPreAutoCamWork` (`0x00195ea0` / `0x0051d520`) on `fontClear()` (`SH2-260`).
+        if let Some(msg_id) = ev_effects.stage_message.or(ev_effects.common_message) {
+            if !event_camera.script_camera.is_overriding() {
+                event_camera
+                    .script_camera
+                    .begin_mes_dialogue_camera(msg_id, &mut sim.camera, None);
+            }
+        } else if (ev_effects.clear_message || ev_effects.player_lock_change == Some(false))
+            && matches!(
+                event_camera.script_camera.mode,
+                crate::event_camera::ScriptCameraMode::DialogueHold { .. }
+            )
+        {
+            event_camera.script_camera.return_pre_auto_cam_work(
+                crate::event_camera::ScriptTransitionKind::WarpCut,
+                &mut sim.camera,
+                sim.scenario.player_position,
+                sim.scenario.player_yaw,
+            );
+        }
         effects.sound_effects.extend(ev_effects.sound_effects);
         effects
             .stop_sound_effects

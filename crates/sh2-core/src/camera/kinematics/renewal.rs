@@ -57,6 +57,11 @@ pub fn vc_get_use_watch_and_cam_mv_param(
             w.max_ang_spd_x += base.max_ang_spd_x * far_watch_rate * 0.5;
             w.max_ang_spd_y += base.max_ang_spd_y * far_watch_rate * 0.5;
         }
+        // Both `SLUS_202.28` `vcGetUseWatchAndCamMvParam` (`0x0019c4b0`, `vc_main.c:3363-3370`)
+        // and retail `sh2pc.exe` `FUN_0051bf00` (`0x0051bf00`, `sh2pc_00510000.c:8781-8790`)
+        // clamp `vcWork.chara_mv_spd` (`+0x1d0` / `+0x18c`, populated in PS2 world `mm/s` by
+        // `vcPreSetCharaDataForCamera` `0x0026f780` `vc_play.c:34-35` and `sh2pc.exe`
+        // `sh2pc_00520000.c:958-961`) directly to `[0.0, 2.0]` rad/s^2.
         w.ang_accel_y += chara_mv_spd.clamp(0.0, 2.0);
         w
     };
@@ -83,8 +88,13 @@ pub fn vc_get_use_watch_and_cam_mv_param(
 }
 
 /// Integrates camera position toward `cam_tgt_pos` using velocity-bounded XZ/Y kinematics
-/// (`SLUS_202.28` `vcRenewalCamData` `0x0019c840`, XZ `/ 500.0` at `0x0019c8d4..0x0019c908` +
-/// retail `sh2pc.exe` `0x0051c100`).
+/// (`SLUS_202.28` `vcRenewalCamData` `0x0019c840`, `view/vc_main.c:3404-3450` vs. retail
+/// `sh2pc.exe` `FUN_0051c100` `0x0051c100`, `sh2pc_00510000.c:8822-8988`).
+///
+/// Prototype-vs-retail drift (`SH2-260`): `SLUS_202.28` divided Y by `500.0` before calling
+/// `vwRetNewVelocityToTargetVal`, causing premature vertical braking on steep stairwells
+/// (`ps09`). Retail `sh2pc.exe` `FUN_0051c100` (`sh2pc_00510000.c:8895-8896, 8928-8960`) keeps
+/// `* 0.002` (`/ 500.0`) on X/Z only and passes unscaled raw PS2 mm on Y.
 pub fn vc_renewal_cam_data(
     cam_pos: &mut Vec3,
     cam_tgt_pos: Vec3,
@@ -102,9 +112,8 @@ pub fn vc_renewal_cam_data(
     }
 
     let prev_delta = cam_tgt_pos - *cam_pos;
-    // Both `SLUS_202.28` (`0x0019c8d4..0x0019c908`, `div.s` by `0x43fa0000` = `500.0`) and
-    // retail `sh2pc.exe` (`0x0051c100`, `* 0.002`) divide `cur_pos` and `tgt_pos` by `500.0`
-    // across XZ and Y before passing them into `vwRenewalXZVelocityToTargetPos` / `vwRetNewVelocityToTargetVal`.
+    // Retail `sh2pc.exe` (`FUN_0051c100` `0x0051c100`, `sh2pc_00510000.c:8895-8896`):
+    // scale X and Z by `* 0.002` (`/ 500.0`) for `vwRenewalXZVelocityToTargetPos`.
     let scaled_cur = *cam_pos / 500.0;
     let scaled_tgt = cam_tgt_pos / 500.0;
     vw_renewal_xz_velocity_to_target_pos(
@@ -118,10 +127,13 @@ pub fn vc_renewal_cam_data(
         scaled_tgt,
         dt,
     );
+    // Retail `sh2pc.exe` (`FUN_0051c100` `0x0051c100`, `sh2pc_00510000.c:8928-8960`):
+    // pass unscaled raw mm `cur_y` and `tgt_y` into `vwRetNewVelocityToTargetVal`
+    // (removing prototype `SLUS_202.28` `0x0019c840` `/ 500.0` Y braking drift).
     cam_velo.y = vw_ret_new_velocity_to_target_val(
         cam_velo.y,
-        scaled_cur.y,
-        scaled_tgt.y,
+        cam_pos.y,
+        cam_tgt_pos.y,
         prm.accel_y,
         prm.max_spd_y,
         prm.accel_y,

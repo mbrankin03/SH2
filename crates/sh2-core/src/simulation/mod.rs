@@ -79,6 +79,11 @@ pub struct SimulationCore {
     pub last_locomotion: LocomotionOutput,
     /// Active surface material sampled from the `.cld` floor triangle beneath the player's feet (`SH2-61`).
     pub active_floor_material: SurfaceMaterial,
+    /// Unit floor surface normal sampled from `.cld` beneath the player's feet (`SLUS_202.28`
+    /// `clCheckHitEyesOnlyFloor` `Chacter/m3_play.c:884-894` `_DAT_003c8140`), fed into
+    /// `PlayerUpdatePosition3D` (`0x0011c340`, `Chacter/m3_play_3d.c:3039-3042`) for `cos(nx)^2`
+    /// and `cos(nz)^2` slope slowdown (`SH2-260`).
+    pub active_floor_normal: Vec3,
     /// Whether at least one footstep was triggered during the most recent `update()` call (across any 60 Hz sub-ticks).
     pub footstep_triggered_since_last_poll: bool,
     /// Separate footstep trigger consumed by `BloodEffectSystem` (`BloodStick00`) so audio SFX never steals it.
@@ -97,6 +102,10 @@ pub struct SimulationCore {
     /// Active scripted player event animation override (`PlayerEventAnimeSet` `0x00283950`,
     /// `EventExecItem` `0x001aa260` / `EvSubItemGetAndAnim` `0x001ac470`).
     pub event_anim: PlayerEventAnimState,
+    /// `true` while `ModernCameraRig` is locked into `ScriptedEventLocked` by an active `.cam`
+    /// `RoadType::Event` or warp `RoadType::Effect` volume (`vcRetRoadUsePriority` `0x00197a10` /
+    /// `0x0051a500`, `SH2-260`).
+    pub(crate) cam_event_road_locked: bool,
 }
 
 impl Default for SimulationCore {
@@ -158,6 +167,7 @@ impl SimulationCore {
                 footstep_volume: 0.5,
             },
             active_floor_material: SurfaceMaterial::Concrete,
+            active_floor_normal: Vec3::new(0.0, -1.0, 0.0),
             footstep_triggered_since_last_poll: false,
             blood_footstep_triggered: false,
             tired_breath_triggered_since_last_poll: false,
@@ -165,6 +175,7 @@ impl SimulationCore {
             tired_breath_latch: false,
             animation_locked: false,
             event_anim: PlayerEventAnimState::None,
+            cam_event_road_locked: false,
         }
     }
 
@@ -247,6 +258,9 @@ impl SimulationCore {
             crate::collision::PLAYER_HEIGHT_RAY_DOWN_NORMAL,
         ) {
             self.active_floor_material = sample.surface;
+            self.active_floor_normal = sample.normal;
+        } else {
+            self.active_floor_normal = Vec3::new(0.0, -1.0, 0.0);
         }
         if out.footstep_triggered {
             self.footstep_triggered_since_last_poll = true;

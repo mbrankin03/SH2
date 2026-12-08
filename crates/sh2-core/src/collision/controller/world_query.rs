@@ -10,7 +10,36 @@ use crate::collision::solver::{
     CL_NO_MOVE_ANGLE,
 };
 use glam::Vec3;
-use sh2_assets::formats::cld::{HitPolyPlane, WallSegment};
+use sh2_assets::formats::cld::{FloorTriangle, HitPolyPlane, WallSegment};
+
+/// Computes the normalized upward (`ny <= 0` in SH2 `+Y`-down world space) unit normal of a
+/// `.cld` floor triangle (`SLUS_202.28` `clCheckHitEyesOnlyFloor` `Chacter/m3_play.c:884-894`
+/// `_DAT_003c8140`).
+fn floor_triangle_unit_normal(tri: &FloorTriangle) -> Vec3 {
+    let v0 = Vec3::from_array(tri.v[0]);
+    let v1 = Vec3::from_array(tri.v[1]);
+    let v2 = Vec3::from_array(tri.v[2]);
+    let mut n = (v1 - v0).cross(v2 - v0);
+    let len_sq = n.length_squared();
+    if len_sq <= 1e-10 {
+        return Vec3::new(0.0, -1.0, 0.0);
+    }
+    n *= len_sq.sqrt().recip();
+    if n.y > 0.0 {
+        n = -n;
+    }
+    n
+}
+
+#[inline]
+fn make_floor_sample(height_y: f32, tri: &FloorTriangle) -> FloorSample {
+    FloorSample {
+        height_y,
+        raw_material: tri.material,
+        surface: SurfaceMaterial::from_cld_material(tri.material),
+        normal: floor_triangle_unit_normal(tri),
+    }
+}
 
 impl CollisionWorld {
     /// Sample the walkable floor height and surface material at `(x, z)` closest to `y_ref` within step boundaries.
@@ -52,13 +81,7 @@ impl CollisionWorld {
                                         && y <= y_ref + down
                                         && best.is_none_or(|prev| y < prev.height_y)
                                     {
-                                        best = Some(FloorSample {
-                                            height_y: y,
-                                            raw_material: tri.material,
-                                            surface: SurfaceMaterial::from_cld_material(
-                                                tri.material,
-                                            ),
-                                        });
+                                        best = Some(make_floor_sample(y, tri));
                                     }
                                 }
                             }
@@ -72,11 +95,7 @@ impl CollisionWorld {
                                 && y <= y_ref + down
                                 && best.is_none_or(|prev| y < prev.height_y)
                             {
-                                best = Some(FloorSample {
-                                    height_y: y,
-                                    raw_material: tri.material,
-                                    surface: SurfaceMaterial::from_cld_material(tri.material),
-                                });
+                                best = Some(make_floor_sample(y, tri));
                             }
                         }
                     }
@@ -90,28 +109,11 @@ impl CollisionWorld {
                 for &idx in cell_tri_indices {
                     if let Some(tri) = self.floors.get(idx) {
                         if let Some(y) = tri.sample_height(x, z) {
-                            if y >= y_ref - up && y <= y_ref + down {
-                                match best {
-                                    None => {
-                                        best = Some(FloorSample {
-                                            height_y: y,
-                                            raw_material: tri.material,
-                                            surface: SurfaceMaterial::from_cld_material(
-                                                tri.material,
-                                            ),
-                                        });
-                                    }
-                                    Some(prev) if y < prev.height_y => {
-                                        best = Some(FloorSample {
-                                            height_y: y,
-                                            raw_material: tri.material,
-                                            surface: SurfaceMaterial::from_cld_material(
-                                                tri.material,
-                                            ),
-                                        });
-                                    }
-                                    _ => {}
-                                }
+                            if y >= y_ref - up
+                                && y <= y_ref + down
+                                && best.is_none_or(|prev| y < prev.height_y)
+                            {
+                                best = Some(make_floor_sample(y, tri));
                             }
                         }
                     }
@@ -120,24 +122,11 @@ impl CollisionWorld {
                 // Broadphase cell empty or unindexed: fallback to all static floors
                 for tri in &self.floors {
                     if let Some(y) = tri.sample_height(x, z) {
-                        if y >= y_ref - up && y <= y_ref + down {
-                            match best {
-                                None => {
-                                    best = Some(FloorSample {
-                                        height_y: y,
-                                        raw_material: tri.material,
-                                        surface: SurfaceMaterial::from_cld_material(tri.material),
-                                    });
-                                }
-                                Some(prev) if y < prev.height_y => {
-                                    best = Some(FloorSample {
-                                        height_y: y,
-                                        raw_material: tri.material,
-                                        surface: SurfaceMaterial::from_cld_material(tri.material),
-                                    });
-                                }
-                                _ => {}
-                            }
+                        if y >= y_ref - up
+                            && y <= y_ref + down
+                            && best.is_none_or(|prev| y < prev.height_y)
+                        {
+                            best = Some(make_floor_sample(y, tri));
                         }
                     }
                 }
@@ -150,24 +139,9 @@ impl CollisionWorld {
                 continue;
             }
             if let Some(y) = df.triangle.sample_height(x, z) {
-                if y >= y_ref - up && y <= y_ref + down {
-                    match best {
-                        None => {
-                            best = Some(FloorSample {
-                                height_y: y,
-                                raw_material: df.triangle.material,
-                                surface: SurfaceMaterial::from_cld_material(df.triangle.material),
-                            });
-                        }
-                        Some(prev) if y < prev.height_y => {
-                            best = Some(FloorSample {
-                                height_y: y,
-                                raw_material: df.triangle.material,
-                                surface: SurfaceMaterial::from_cld_material(df.triangle.material),
-                            });
-                        }
-                        _ => {}
-                    }
+                if y >= y_ref - up && y <= y_ref + down && best.is_none_or(|prev| y < prev.height_y)
+                {
+                    best = Some(make_floor_sample(y, &df.triangle));
                 }
             }
         }

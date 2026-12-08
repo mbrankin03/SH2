@@ -277,6 +277,23 @@ impl Ps2CameraController {
         crate::widescreen_rail::clamp_to_road_rail_with_config(rail, pos, is_outdoor, config)
     }
 
+    /// Returns `Some(is_warp)` when the currently active `.cam` road record is an authored
+    /// event/cinematic cut that must override modern OTS/FPS cameras (`vcRetRoadUsePriority`,
+    /// `SLUS_202.28` `0x00197a10` `view/vc_main.c:1278-1318` / `sh2pc.exe` `FUN_0051a500`
+    /// `0x0051a500` `sh2pc_00510000.c:7679-7703`):
+    /// - `RoadType::Event` (`2`, priority `6`), or
+    /// - `RoadType::Effect` (`1`, priority `5`) with `VC_RD_WARP_IN_F` (`0x0002`).
+    pub fn active_event_road_handoff(&self) -> Option<bool> {
+        let idx = self.active_road_index?;
+        let rec = self.cam_file.as_ref()?.records.get(idx)?;
+        let is_warp = (rec.flags & sh2_assets::formats::cam::VC_RD_WARP_IN_F) != 0;
+        match rec.rd_type {
+            sh2_assets::formats::cam::RoadType::Event => Some(is_warp),
+            sh2_assets::formats::cam::RoadType::Effect if is_warp => Some(true),
+            _ => None,
+        }
+    }
+
     /// Triggers `vcWarpForFixAngCam` (`0x00252980`) when the active road is `FixedAngle` (Mode 2)
     /// and the character faces ≥ 135° away from the fixed angle (`kind_id == 1`).
     ///

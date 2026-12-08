@@ -1,0 +1,149 @@
+//! Sub-frame camera snapshot, view/projection matrix, audio listener, and reticle queries (`SH2-93`).
+
+use glam::{Mat4, Vec3};
+
+use crate::camera::CameraSnapshot;
+use crate::simulation::SimulationCore;
+
+use super::super::{
+    ExternalCameraHandoff, GameplayCameraMode, ModeTransitionState, OtsReticleState,
+};
+
+impl SimulationCore {
+    /// Evaluates the active sub-frame [`CameraSnapshot`] across `ClassicPs2Rail`, `OverTheShoulder`,
+    /// `FirstPerson`, crossfades, and external handoffs (`SH2-93`).
+    #[inline]
+    pub fn active_camera_snapshot(&self, alpha: f32) -> CameraSnapshot {
+        if self.modern_camera.active_mode == GameplayCameraMode::ClassicPs2Rail
+            && matches!(self.modern_camera.transition, ModeTransitionState::Settled)
+            && matches!(
+                self.modern_camera.handoff,
+                ExternalCameraHandoff::GameplayActive
+            )
+        {
+            let t = alpha.clamp(0.0, 1.0);
+            let prev = &self.camera.prev_snapshot;
+            let curr = &self.camera.curr_snapshot;
+            CameraSnapshot {
+                eye: prev.eye.lerp(curr.eye, t),
+                target: prev.target.lerp(curr.target, t),
+                up: prev
+                    .up
+                    .lerp(curr.up, t)
+                    .normalize_or(Vec3::new(0.0, -1.0, 0.0)),
+                fov_y: prev.fov_y + (curr.fov_y - prev.fov_y) * t,
+            }
+        } else {
+            self.modern_camera.interpolated_snapshot(alpha)
+        }
+    }
+
+    /// Evaluates the active sub-frame camera eye position in SH2 world units (`SH2-93`).
+    #[inline]
+    pub fn active_camera_eye(&self, alpha: f32) -> Vec3 {
+        self.active_camera_snapshot(alpha).eye
+    }
+
+    /// Evaluates the active audio listener `(yaw_rad, pitch_rad)` in SH2 `+Y`-down world space
+    /// (`yaw = 0` -> `+Z`, `yaw = +PI/2` -> `+X`; `pitch > 0` -> looking down `+Y`, `pitch < 0` -> looking up `-Y`)
+    /// from [`Self::active_camera_snapshot`], matching `SLUS_202.28` `SeCallPosDirection` (`0x00192990`,
+    /// which transforms 3D SFX emitters by the active camera's `VbWvsMatrix` `0x010e59d0`) across
+    /// `ClassicPs2Rail`, `OverTheShoulder`, `FirstPerson`, and `.dds` cutscene handoffs (`SH2-84` & `SH2-93`).
+    #[inline]
+    pub fn active_listener_yaw_pitch(&self, alpha: f32) -> (f32, f32) {
+        let snap = self.active_camera_snapshot(alpha);
+        let d = snap.target - snap.eye;
+        let len_sq = d.length_squared();
+        let fallback_yaw = match self.modern_camera.active_mode {
+            GameplayCameraMode::FirstPerson => self.modern_camera.first_person.look_yaw,
+            GameplayCameraMode::OverTheShoulder => self.modern_camera.ots.orbit_yaw,
+            GameplayCameraMode::ClassicPs2Rail => self.scenario.player_yaw,
+        };
+        if !d.is_finite() || !len_sq.is_finite() || len_sq <= 1e-6 {
+            return (fallback_yaw, 0.0);
+        }
+        let u = d * len_sq.sqrt().recip();
+        let pitch = u.y.clamp(-1.0, 1.0).asin();
+        let horiz_sq = u.x * u.x + u.z * u.z;
+        let yaw = if horiz_sq > 1e-6 {
+            u.x.atan2(u.z)
+        } else {
+            fallback_yaw
+        };
+        (yaw, pitch)
+    }
+
+    /// Evaluates the active sub-frame view matrix across `ClassicPs2Rail`, `OverTheShoulder`, `FirstPerson`, and handoffs (`SH2-93`).
+    #[inline]
+    pub fn active_view_matrix(&self, alpha: f32) -> Mat4 {
+        if self.modern_camera.active_mode == GameplayCameraMode::ClassicPs2Rail
+            && matches!(self.modern_camera.transition, ModeTransitionState::Settled)
+            && matches!(
+                self.modern_camera.handoff,
+                ExternalCameraHandoff::GameplayActive
+            )
+        {
+            self.camera.interpolated_view_matrix(alpha)
+        } else {
+            self.modern_camera.interpolated_view_matrix(alpha)
+        }
+    }
+
+    /// Evaluates the active sub-frame PS2 `VbWvsMatrix` (`+X` right, `+Y` down, `+Z` forward;
+    /// `SLUS_202.28` `0x010e59d0` / `sh2pc.exe` `0x01f80e00`) for `SeCallPosDirection` (`0x00192990` /
+    /// `0x00515e60`) and `RadioNoise` (`0x001ab300`) across all camera modes (`SH2-167`).
+    #[inline]
+    pub fn active_ps2_wvs_matrix(&self, alpha: f32) -> Mat4 {
+        let snap = self.active_camera_snapshot(alpha);
+        crate::camera::ps2_wvs_matrix_from_look_at(snap.eye, snap.target, snap.up)
+    }
+
+    /// Evaluates the active sub-frame vertical FOV in radians (`SH2-93`).
+    #[inline]
+    pub fn active_fov_y(&self, alpha: f32) -> f32 {
+        if self.modern_camera.active_mode == GameplayCameraMode::ClassicPs2Rail
+            && matches!(self.modern_camera.transition, ModeTransitionState::Settled)
+            && matches!(
+                self.modern_camera.handoff,
+                ExternalCameraHandoff::GameplayActive
+            )
+        {
+            self.camera.interpolated_fov(alpha)
+        } else {
+            self.modern_camera.interpolated_fov(alpha)
+        }
+    }
+
+    /// Evaluates the active sub-frame perspective near-clip distance in SH2 world units (`SH2-93`).
+    #[inline]
+    pub fn active_near_clip(&self, alpha: f32) -> f32 {
+        self.modern_camera.interpolated_near_clip(alpha)
+    }
+
+    /// Evaluates the active sub-frame right-handed perspective projection matrix using
+    /// [`Self::active_fov_y`] and [`Self::active_near_clip`] (`SH2-119`).
+    #[inline]
+    pub fn active_projection_matrix(&self, alpha: f32, aspect: f32, far_clip_mm: f32) -> Mat4 {
+        Mat4::perspective_rh(
+            self.active_fov_y(alpha),
+            aspect.max(0.1),
+            self.active_near_clip(alpha).max(1.0),
+            far_clip_mm.max(100.0),
+        )
+    }
+
+    /// Returns the active ranged weapon aiming `(origin, unit_direction)` in SH2 world space (`SH2-93`).
+    #[inline]
+    pub fn active_aim_ray(&self) -> (Vec3, Vec3) {
+        (
+            self.modern_camera.curr_frame.aim_origin,
+            self.modern_camera.curr_frame.aim_dir,
+        )
+    }
+
+    /// Returns the active subtle aiming reticle state (`SH2-93`).
+    #[inline]
+    pub fn active_reticle_state(&self) -> OtsReticleState {
+        self.modern_camera.curr_frame.reticle
+    }
+}

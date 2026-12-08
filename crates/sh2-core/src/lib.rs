@@ -35,11 +35,15 @@ pub mod world;
 
 // Re-exports for convenience
 pub use animation::{
-    enemy_look_target_y_offset_mm, select_head_look_target_with_los, AnimationClip,
-    AnimationStateKind, BlendMode, CharacterAnimationController, CharacterLocomotionClips,
-    FootGroundSample, FootIkRigSpec, FootIkSolver, HeadLookTracker, JamesBasicClips,
-    JamesStageClips, LegChainSpec, LocomotionAnimCommand, LocomotionAnimationSync,
-    LookTargetCandidate, LookTargetKind, MariaLocomotionClips, PlayerLookContext, PlayerSearchArea,
+    arm_pitch_bones_for_weapon, compute_desired_arm_pitch, enemy_look_target_y_offset_mm,
+    select_head_look_target_with_los, AnimationClip, AnimationStateKind, BlendMode,
+    BothArmsPitchTracker, CharacterAnimationController, CharacterLocomotionClips, FootGroundSample,
+    FootIkRigSpec, FootIkSolver, HeadLookTracker, JamesBasicClips, JamesStageClips, LegChainSpec,
+    LocomotionAnimCommand, LocomotionAnimationSync, LookTargetCandidate, LookTargetKind,
+    MariaLocomotionClips, PlayerLookContext, PlayerSearchArea, ARM_PITCH_BONES_WEAPON1,
+    ARM_PITCH_BONES_WEAPON3, ARM_PITCH_BONES_WEAPON9, ARM_PITCH_CLAMP_DEFAULT_RAD,
+    ARM_PITCH_CLAMP_WEAPON3_RAD, ARM_PITCH_SHOULDER_Y_OFFSET_MM, ARM_PITCH_SLEW_SPEED_PC,
+    ARM_PITCH_SLEW_SPEED_PS2,
 };
 pub use camera::{CameraMovementType, CameraSnapshot, CameraSourceKind, Ps2CameraController};
 pub use campaign::{

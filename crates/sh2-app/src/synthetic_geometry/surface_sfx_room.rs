@@ -300,6 +300,8 @@ pub fn create_surface_sfx_test_room_geometry() -> MapFile {
         group: BatchGroup::Opaque,
         material_index: 0,
         geo_id: 4,
+        bounds_min: [0.0; 3],
+        bounds_max: [0.0; 3],
         positions,
         uvs,
         colors,

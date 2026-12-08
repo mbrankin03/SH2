@@ -327,6 +327,12 @@ pub struct MapBatch {
     pub material_index: usize,
     /// Sub-geometry identifier (part group in bits 8..15, variant in bits 0..7).
     pub geo_id: u16,
+    /// Chunk culling AABB minimum corner `[min_x, min_y, min_z]` in world mm
+    /// (`m + 0x00..0x0C` / `g + 0x00..0x0C`, passed to `sh2pc.exe` `FUN_005b65f0` via `FUN_005b4870` `0x005b4870`).
+    pub bounds_min: [f32; 3],
+    /// Chunk culling AABB maximum corner `[max_x, max_y, max_z]` in world mm
+    /// (`m + 0x10..0x1C` / `g + 0x10..0x1C`, passed to `sh2pc.exe` `FUN_005b65f0` via `FUN_005b4870` `0x005b4870`).
+    pub bounds_max: [f32; 3],
     /// Vertex positions (X, Y, Z).
     pub positions: Vec<[f32; 3]>,
     /// Texture coordinates (U, V).

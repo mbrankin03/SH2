@@ -80,10 +80,6 @@ impl JamesBasicClips {
     /// Left strafe run cycle (`Clip 127`, frames `588..=611`, speed `2048` = `30.0 fps`).
     pub const STRAFE_LEFT_RUN: AnimationClip = AnimationClip::from_ps2_speed(588, 611, 2048, true);
 
-    /// Weapon aim readiness stance (frames `200..=230`).
-    pub const AIM: AnimationClip = AnimationClip::new(200, 230, 30.0, true);
-    /// Weapon strike / attack execution (frames `231..=270`).
-    pub const ATTACK: AnimationClip = AnimationClip::new(231, 270, 30.0, false);
     /// Damage / hurt flinch reaction (frames `453..=470`, PS2 index `122`, speed `1024` = `15.0 fps`).
     pub const HURT: AnimationClip = AnimationClip::new(453, 470, 15.0, false);
     /// Authentic PS2/PC James struggle clip against overhead neck chokes / Flesh Lips & Pyramid Head

@@ -61,6 +61,7 @@ pub(crate) struct CharacterAsset {
     pub texture_source: Option<CharacterTextureSource>,
     pub secondary_physics: SecondaryBonePhysics,
     pub head_look: sh2_core::HeadLookTracker,
+    pub arms_pitch: sh2_core::BothArmsPitchTracker,
     pub foot_ik: sh2_core::FootIkSolver,
 }
 
@@ -187,6 +188,7 @@ impl PreparedCharacterAsset {
             texture_source: self.texture_source,
             secondary_physics,
             head_look: sh2_core::HeadLookTracker::default(),
+            arms_pitch: sh2_core::BothArmsPitchTracker::default(),
             foot_ik,
         }
     }

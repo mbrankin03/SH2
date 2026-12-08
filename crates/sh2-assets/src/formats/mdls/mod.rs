@@ -263,6 +263,9 @@ pub struct ModelFile {
     pub inv_initial_matrices: Vec<[[f32; 4]; 4]>,
     /// Bone pairing table `(parent, child)` referenced by primitive blend weights.
     pub pairs: Vec<(u8, u8)>,
+    /// Pre-computed $4 \times 4$ row-major bone-pair offset matrices (`pcms_ofs` at `base + 0x1C`,
+    /// `pairs_count * 64` bytes; `SLUS_202.28` `model3_vu0_n.c` `0x001297a0` lines 330-335).
+    pub pair_matrices: Vec<[[f32; 4]; 4]>,
     /// Sub-mesh primitives defining draw ranges and material settings.
     pub primitives: Vec<ModelPrimitive>,
     /// Shared triangle strip index list indexing into `vertices`.

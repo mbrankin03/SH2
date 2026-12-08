@@ -64,6 +64,8 @@ mod renderer_tests {
             group: BatchGroup::Opaque,
             material_index: 0,
             geo_id: 1,
+            bounds_min: [0.0; 3],
+            bounds_max: [0.0; 3],
             positions,
             uvs,
             colors,
@@ -372,12 +374,16 @@ mod renderer_tests {
             group: BatchGroup::Decal,
             material_index: 0,
             geo_id: 2,
+            bounds_min: [0.0; 3],
+            bounds_max: [0.0; 3],
             ..base_batch.clone()
         });
         multi_group_map.batches.push(MapBatch {
             group: BatchGroup::Transparent,
             material_index: 0,
             geo_id: 3,
+            bounds_min: [0.0; 3],
+            bounds_max: [0.0; 3],
             ..base_batch
         });
 

@@ -144,6 +144,8 @@ fn sh2_149_clamped_sampler_eliminates_uv_wrap_hairline_on_cutout_quad() {
         group: BatchGroup::Decal,
         material_index: 0,
         geo_id: 0,
+        bounds_min: [0.0; 3],
+        bounds_max: [0.0; 3],
         positions: vec![
             [-1.0, -1.0, 0.0],
             [1.0, -1.0, 0.0],

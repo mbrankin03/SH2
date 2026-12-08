@@ -30,9 +30,13 @@ fn test_clip_durations_and_frames() {
     assert!((run2.fps - 26.25).abs() < 1e-4);
     assert!((run3.fps - 30.0).abs() < 1e-4);
 
-    let attack = JamesBasicClips::ATTACK;
-    assert_eq!(attack.frame_count(), 40);
-    assert!(!attack.looping);
+    let hg_ready = weapon_tables::HandgunClips::READY_HOLD;
+    assert_eq!(hg_ready.start_frame, 741);
+    assert!(hg_ready.looping);
+    let hg_shot = weapon_tables::HandgunClips::SHOT;
+    assert_eq!(hg_shot.start_frame, 772);
+    assert_eq!(hg_shot.frame_count(), 15);
+    assert!(!hg_shot.looping);
 }
 
 #[test]

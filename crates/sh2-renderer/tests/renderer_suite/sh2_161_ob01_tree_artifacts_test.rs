@@ -345,6 +345,8 @@ fn sh2_161_single_level_bilinear_eliminates_zero_gutter_atlas_seam_bleed() {
         group: BatchGroup::Opaque,
         material_index: 0,
         geo_id: 0,
+        bounds_min: [0.0; 3],
+        bounds_max: [0.0; 3],
         positions: vec![
             [-1.0, -1.0, 0.0],
             [1.0, -1.0, 0.0],

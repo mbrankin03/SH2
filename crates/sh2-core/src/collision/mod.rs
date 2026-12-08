@@ -27,11 +27,13 @@ pub mod raycast;
 pub mod solver;
 
 pub use character::{
-    close_to_value, CharacterCylinder, CharacterId, CollisionColumn, PlayerColumnAction,
-    PlayerColumnState, PlayerColumnTarget, JAMES_HIT_RADIUS, JAMES_MOVE_RADIUS, MARIA_HIT_RADIUS,
-    MARIA_MOVE_RADIUS, PLAYER_BASE_FORWARD_OFFSET, PLAYER_COLUMN_CLOSE_STEP, PLAYER_HIT_COL_HEIGHT,
-    PLAYER_HIT_COL_Y_BOTTOM_OFFSET, PLAYER_HIT_COL_Y_TOP_OFFSET, PLAYER_MOVE_COL_HEIGHT,
-    PLAYER_MOVE_COL_Y_BOTTOM_OFFSET, PLAYER_MOVE_COL_Y_TOP_OFFSET, PLAYER_WEAPON_COLUMN_TABLE,
+    cl_permit_column_expansion, cl_permit_column_expansion_ps2_proto, close_to_value,
+    CharacterCylinder, CharacterId, CollisionColumn, PlayerColumnAction, PlayerColumnState,
+    PlayerColumnTarget, CL_PERM_COL_EXP_FLG_PC, CL_PERM_COL_EXP_FLG_PS2_PROTO, JAMES_HIT_RADIUS,
+    JAMES_MOVE_RADIUS, MARIA_HIT_RADIUS, MARIA_MOVE_RADIUS, PLAYER_BASE_FORWARD_OFFSET,
+    PLAYER_COLUMN_CLOSE_STEP, PLAYER_HIT_COL_HEIGHT, PLAYER_HIT_COL_Y_BOTTOM_OFFSET,
+    PLAYER_HIT_COL_Y_TOP_OFFSET, PLAYER_MOVE_COL_HEIGHT, PLAYER_MOVE_COL_Y_BOTTOM_OFFSET,
+    PLAYER_MOVE_COL_Y_TOP_OFFSET, PLAYER_WEAPON_COLUMN_TABLE,
 };
 pub use controller::{
     CollisionConfig, CollisionController, CollisionSector, CollisionWorld, FloorSample,

@@ -65,9 +65,13 @@ pub struct MapFile {
 
 /// Tolerance around `[0.0, 1.0]` when classifying whether a `.map` texture's UVs wrap/tile.
 ///
-/// Retail `.map` geometry (e.g. `ob01.map` car interior `mat[27..=28]`) exhibits ~`0.0004` float
-/// rounding outside `[0.0, 1.0]`, whereas genuinely tiling surfaces (e.g. `er01.map` `mat[4]`
-/// `U=[-0.6156, 1.4953]`, `ap01.map` `mat[9]` `U=[-0.0215, 1.0000]`) exceed `0.005`.
+/// ### Audit Note (`SH2-287`)
+/// No binary constant exists in `SLUS_202.28` or `sh2pc.exe`: PS2 sets `CLAMP_1 = 0` (`REPEAT`),
+/// while PC D3D8 (`FUN_005b4cc0` `0x005b4cc0`) sets `D3DTADDRESS_CLAMP` globally on `.map` batches.
+/// Empirical retail `.map` UV audit shows non-tiling meshes (e.g. `ob01.map` car interior
+/// `mat[27..=28]`) exhibit ~`0.0004` float rounding outside `[0.0, 1.0]`, whereas genuinely tiling
+/// surfaces (e.g. `er01.map` `mat[4]` `U=[-0.6156, 1.4953]`, `ap01.map` `mat[9]` `U=[-0.0215, 1.0000]`)
+/// exceed `0.005`, so `0.005` cleanly separates clamping atlases from tiling walls/floors in `wgpu`.
 pub const MAP_UV_CLAMP_EPSILON: f32 = 0.005;
 
 impl MapFile {

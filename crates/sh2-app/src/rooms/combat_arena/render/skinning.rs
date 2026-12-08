@@ -294,6 +294,20 @@ pub(super) fn evaluate_player_skinning(
                     || (state.combat_arena.player.mode != sh2_core::CombatMode::Free
                         && !is_combat_ready_with_target);
 
+                let arm_weapon_id = state.combat_arena.player.weapon as u8;
+                let arm_aiming_or_attacking = !is_cutscene
+                    && matches!(
+                        state.combat_arena.player.mode,
+                        sh2_core::CombatMode::Ready
+                            | sh2_core::CombatMode::Shot
+                            | sh2_core::CombatMode::Swing
+                            | sh2_core::CombatMode::Rebound
+                            | sh2_core::CombatMode::Recover
+                    );
+                let arm_target_pos = chosen_target
+                    .filter(|t| t.is_combat_target)
+                    .map(|t| t.position);
+
                 for _ in 0..ticks_processed {
                     c.secondary_physics.step_if_enabled(
                         secondary_physics_enabled,
@@ -306,6 +320,13 @@ pub(super) fn evaluate_player_skinning(
                         auth_player_yaw,
                         chosen_target.map(|t| t.position),
                         head_suppressed,
+                        dt_physics,
+                    );
+                    c.arms_pitch.step(
+                        auth_player_pos,
+                        arm_target_pos,
+                        arm_weapon_id,
+                        arm_aiming_or_attacking,
                         dt_physics,
                     );
                 }
@@ -346,6 +367,12 @@ pub(super) fn evaluate_player_skinning(
                 &c.model.parents,
                 neck_bone,
                 head_bone,
+                alpha,
+            );
+            c.arms_pitch.apply_to_pose(
+                &mut c.pose_scratch,
+                &c.model.parents,
+                state.combat_arena.player.weapon as u8,
                 alpha,
             );
             c.secondary_physics.apply_to_pose_if_enabled(

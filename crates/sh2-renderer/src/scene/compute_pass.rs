@@ -241,12 +241,21 @@ impl RenderContext {
                 rpass.set_bind_group(0, &self.screen_fog_bind_group, &[]);
                 rpass.draw(0..3, 0..1);
             }
+
+            // Render additive 7-sprite screen-space lens flares (`SLUS_202.28`
+            // `Spack_All_Draw` `0x001a0630` -> `Kari_LensFlare_DrawExec` `0x00186fd0`,
+            // `Lens/kari_lf_draw.c:809`) AFTER `draw_skeletal_transparent_post_fog`,
+            // spray mist, 3D fog particles, and screen fog so translucent hair (`hhh_jms.mdl`
+            // `transp[0]`) never overwrites the additive flashlight halo (`SH2-81`, `SH2-275`).
+            self.encode_lens_flare_pass(encoder, &self.fog_color_view);
         } else {
-            // Even when `FogComputePipeline` is disabled, draw `Effect2` blood and spray/acid-spit
-            // billboards AFTER `BatchGroup::Decal` and `ShadowBeforeCharacter` deferred characters
-            // so neither static decals nor characters overwrite them (`SH2-228`, `SH2-243`).
+            // Even when `FogComputePipeline` is disabled, draw `Effect2` blood, spray/acid-spit
+            // billboards, and screen-space lens flares AFTER `BatchGroup::Decal` and
+            // `ShadowBeforeCharacter` deferred characters so neither static decals nor characters
+            // overwrite them (`SH2-228`, `SH2-243`, `SH2-275`).
             self.encode_blood_pass(encoder, &self.hdr_color_view);
             self.encode_spray_mist_pass(encoder, &self.hdr_color_view);
+            self.encode_lens_flare_pass(encoder, &self.hdr_color_view);
         }
 
         if self.config.enable_post {
@@ -491,5 +500,43 @@ impl RenderContext {
         rpass.set_bind_group(0, &self.spray_mist_bind_group, &[]);
         rpass.set_vertex_buffer(0, self.spray_mist_buffer.slice(0..byte_len));
         rpass.draw(0..6, 0..spray_count);
+    }
+
+    /// Encodes the additive 7-sprite screen-space lens flare pass (`SLUS_202.28`
+    /// `Spack_All_Draw` `0x001a0630` -> `Kari_LensFlare_DrawExec` `0x00186fd0`,
+    /// `Lens/kari_lf_draw.c:809`) into `color_view` after all opaque/transparent character,
+    /// mist, and fog passes (`SH2-81`, `SH2-275`).
+    fn encode_lens_flare_pass(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        color_view: &wgpu::TextureView,
+    ) {
+        let flare_count = self
+            .lens_flare_quad_count
+            .load(std::sync::atomic::Ordering::Relaxed);
+        if flare_count == 0 {
+            return;
+        }
+        let byte_len = (flare_count as usize
+            * std::mem::size_of::<crate::effects::GpuLensFlareQuad>())
+            as wgpu::BufferAddress;
+        let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("Lens Flare Additive Pass"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: color_view,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+        });
+        rpass.set_pipeline(&self.lens_flare_pipeline.pipeline);
+        rpass.set_bind_group(0, &self.lens_flare_bind_group, &[]);
+        rpass.set_vertex_buffer(0, self.lens_flare_buffer.slice(0..byte_len));
+        rpass.draw(0..6, 0..flare_count);
     }
 }

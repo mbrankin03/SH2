@@ -46,6 +46,22 @@ impl InventoryScreen {
             return (MenuSoundCue::None, InventoryAction::None);
         }
 
+        // `SLUS_202.28` `font_print` (`0x001d4c00`, `Item/otn_itemmain.c:2018-2053`):
+        // while `DAT_0116e620 != 0` (`item_msg_e[0x10..=0x12]`), Confirm or Cancel dismisses the
+        // message, clears staged combine slots, and returns focus to `Carousel` (`DAT_0116e3d1 = 1`).
+        if self.system_message_id.is_some() {
+            return match nav {
+                MenuNavAction::Confirm | MenuNavAction::Cancel => {
+                    self.system_message_id = None;
+                    self.combine_first_item_id = None;
+                    self.combine_slots = [None; 3];
+                    self.focus = InventoryFocus::Carousel;
+                    (MenuSoundCue::Cancel, InventoryAction::None)
+                }
+                _ => (MenuSoundCue::None, InventoryAction::None),
+            };
+        }
+
         match self.focus {
             InventoryFocus::Carousel => self.handle_carousel_nav(nav, inventory, snapshot),
             InventoryFocus::Corner(btn) => self.handle_corner_nav(btn, nav, snapshot),
@@ -186,6 +202,13 @@ impl InventoryScreen {
             || viewport_h <= 0.0
         {
             return (MenuSoundCue::None, InventoryAction::None);
+        }
+        if self.system_message_id.is_some() {
+            self.system_message_id = None;
+            self.combine_first_item_id = None;
+            self.combine_slots = [None; 3];
+            self.focus = InventoryFocus::Carousel;
+            return (MenuSoundCue::Cancel, InventoryAction::None);
         }
         self.handle_mouse_move(mouse_x, mouse_y, viewport_w, viewport_h);
         let (ox, oy, cw, ch) = ps2_ui_canvas_rect(viewport_w, viewport_h);

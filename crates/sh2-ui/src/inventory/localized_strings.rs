@@ -21,6 +21,26 @@ const MSG_ID_MAP: usize = 0x0A;
 const MSG_ID_MEMO: usize = 0x0B;
 const MSG_ID_OPTIONS_PC: usize = 0xFA;
 
+/// Inventory system feedback message IDs in `item_msg_<lang>.mes` / `item_x_msg_<lang>.mes`
+/// (`SLUS_202.28` `font_print` `0x001d4c00`, `Item/otn_itemmain.c:2018-2053`, `DAT_0116e620 == 1..=3`).
+/// `0x10` (`16`): `"It looks like I can't use that here."` (`DAT_0116e620 = 1`).
+pub const ITEM_MSG_CANT_USE_HERE: usize = 0x10;
+/// `0x11` (`17`): `"There's no use for just this."` (`DAT_0116e620 = 2`).
+pub const ITEM_MSG_NO_USE_JUST_THIS: usize = 0x11;
+/// `0x12` (`18`): `"This combination doesn't make\nany sense."` (`DAT_0116e620 = 3`).
+pub const ITEM_MSG_BAD_COMBINATION: usize = 0x12;
+
+/// Localized inventory system message (`item_msg_<lang>.mes[msg_id]`) with exact English
+/// fallback from [`sh2_core::inventory::ITEM_SYSTEM_MESSAGES`].
+#[must_use]
+pub(crate) fn system_message(table: Option<&MessageTable>, msg_id: usize) -> Option<&str> {
+    item_msg_str(table, msg_id).or_else(|| {
+        sh2_core::inventory::ITEM_SYSTEM_MESSAGES
+            .get(msg_id)
+            .copied()
+    })
+}
+
 /// Looks up message `id` from `table`, returning its first page trimmed of outer whitespace.
 #[inline]
 pub(crate) fn item_msg_str(table: Option<&MessageTable>, id: usize) -> Option<&str> {

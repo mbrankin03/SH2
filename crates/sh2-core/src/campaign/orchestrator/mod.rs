@@ -333,4 +333,74 @@ impl CampaignOrchestrator {
         self.step_into(sim, input, dt_sec, &mut effects);
         effects
     }
+
+    /// Evaluates `ItemEventCheck` (`SLUS_202.28` `0x001ae1f0`, `Event/item.c:300-316`) for
+    /// `item_id` against the current stage's `Event_List` and `ev_pos` without mutating flags
+    /// or inventory.
+    ///
+    /// Called by `event_item_use` (`0x001d3840`, `Item/otn_itemmain.c:1599-1617`) and
+    /// `combine_item_use` (`0x001d38d0`, `Item/otn_itemmain.c:1624-1656`) BEFORE closing the
+    /// Inventory screen:
+    /// - `Some(work_no)` -> valid contextual trigger; close Inventory and queue `item_use_id`.
+    /// - `None` (`-1` on PS2) -> stay in Inventory and display `item_msg_e.mes[0x10]`
+    ///   (`"It looks like I can't use that here."`).
+    #[must_use]
+    pub fn item_event_check(&self, sim: &SimulationCore, item_id: u8) -> Option<usize> {
+        if item_id == 0 {
+            return None;
+        }
+        let stage_id = sim.scenario.current_stage;
+        let (draw_env, is_dark_room) = crate::lighting::resolve_room_night_or_day(
+            stage_id,
+            &sim.scenario.current_room,
+            sim.scenario.is_current_stage_dark(),
+        );
+        let bg_spot_active = crate::lighting::is_bg_spot_active_for_room(
+            &sim.scenario.current_room,
+            sim.scenario.has_flashlight(),
+        );
+        let eval_input = crate::events::triggers::EventEvalInput {
+            player_pos: sim.scenario.player_position.to_array(),
+            player_rot_y: sim.scenario.player_yaw,
+            action_pressed: false,
+            used_item_id: Some(item_id),
+            is_dark_room,
+            flashlight_on: sim.scenario.is_flashlight_active(),
+            draw_env,
+            bg_spot_active,
+            action_difficulty: sim.scenario.action_difficulty,
+            ..crate::events::triggers::EventEvalInput::default()
+        };
+
+        if stage_id <= 27 {
+            if let Some(act1) = crate::events::stages_act1::act1_stage_descriptor(stage_id as u8) {
+                return crate::events::triggers::event_check(
+                    act1.event_list,
+                    &[],
+                    act1.ev_pos,
+                    &sim.scenario.flags,
+                    &sim.scenario.inventory_mgr,
+                    &eval_input,
+                );
+            }
+        }
+        if let Some(act2) = crate::events::stages_act2::stage_table_act2(stage_id) {
+            return crate::events::triggers::event_check(
+                act2.event_list,
+                &[],
+                act2.pos_list,
+                &sim.scenario.flags,
+                &sim.scenario.inventory_mgr,
+                &eval_input,
+            );
+        }
+        None
+    }
+
+    /// Returns `true` if `ItemEventCheck` (`SLUS_202.28` `0x001ae1f0`) matches an active stage
+    /// event trigger for `item_id` at the player's current position, facing, lighting, and flags.
+    #[must_use]
+    pub fn can_use_item_here(&self, sim: &SimulationCore, item_id: u8) -> bool {
+        self.item_event_check(sim, item_id).is_some()
+    }
 }

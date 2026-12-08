@@ -182,7 +182,8 @@ pub fn event_exec_save(
 }
 
 /// Executes one frame of `EventExecChizuFail` (`SLUS_202.28` `0x001aae40`, `sh2pc.exe`
-/// `FUN_0048c420` `0x0048c420`) or `EventExecItemUseFail` (`sh2pc.exe` `FUN_0048c4a0` `0x0048c4a0`).
+/// `FUN_0048c420` `0x0048c420`, `common_msg_e.mes[2]`) or PC switch-fail (`sh2pc.exe`
+/// `FUN_0048c4a0` `0x0048c4a0`, `common_msg_e.mes[0x0f]`).
 ///
 /// Returns `false` on the initial trigger frame (`ev_e_step == 0`) because `fontMessageNum`
 /// (`0x001b9ba0`) leaves `fontGetStatus()` (`0x001b9e30` / `FUN_0047ed70`) at `-1` until a

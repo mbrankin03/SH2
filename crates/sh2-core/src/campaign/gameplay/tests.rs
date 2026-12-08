@@ -215,6 +215,11 @@ fn sh2_166_overlay_inventory_item_use_transitions_to_gameplay_and_executes_event
     sim.scenario.current_stage = u16::from(stage_id);
     sim.snap_player_transform(Vec3::from_array(pos), 0.0);
     sim.scenario.inventory_mgr.item_get_now(item_id);
+    // Match `probe_in`'s lit condition (Wood Side Apartments stage 7 is a dark stage).
+    sim.scenario
+        .inventory_mgr
+        .item_get_now(crate::lighting::darkness::ITEM_ID_FLASHLIGHT);
+    sim.scenario.flashlight_on = true;
 
     let mut orch = CampaignOrchestrator::from_saved_stage(
         u16::from(stage_id),
@@ -227,6 +232,17 @@ fn sh2_166_overlay_inventory_item_use_transitions_to_gameplay_and_executes_event
     orch.phase = CampaignPhase::OverlayMenu(OverlayMenuKind::Inventory);
     orch.fade = ScreenFadeState::default();
     orch.player_locked = false;
+
+    // `SH2-276`: `ItemEventCheck` (`0x001ae1f0`) MUST return `true` for the matched retail
+    // trigger item and `false` for Mary's Letter (`0x15` = 21) at the same position.
+    assert!(
+        orch.can_use_item_here(&sim, item_id),
+        "expected ItemEventCheck to match valid item {item_id} on stage {stage_id}"
+    );
+    assert!(
+        !orch.can_use_item_here(&sim, 21),
+        "Mary's Letter (21) must fail ItemEventCheck and stay in Inventory"
+    );
 
     // Dispatch `item_use_id` while `CampaignOrchestrator` is in `OverlayMenu(Inventory)`:
     // must transition out of `OverlayMenu(Inventory)` and immediately execute the item event.

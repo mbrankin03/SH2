@@ -10,15 +10,23 @@ fn test_sh2_166_use_key_and_combined_items_dispatch() {
     let mut inv_screen = InventoryScreen::new();
     inv_screen.is_open = true;
 
-    // Outside campaign: authentic PS2 toast, no item_use_id queued
+    // When `ItemEventCheck` fails (`can_use_here == false`): stays in Inventory and shows
+    // `item_msg_e.mes[0x10]` ("It looks like I can't use that here."), no `item_use_id` queued.
     dispatch_use_key_or_puzzle_item(35, false, &mut pending, &mut inv_screen);
     assert_eq!(pending.item_use_id, 0);
+    assert_eq!(inv_screen.fade_transition, InventoryFadeTransition::None);
     assert_eq!(
-        inv_screen.status_toast.as_deref(),
+        inv_screen.system_message_id,
+        Some(sh2_ui::inventory::ITEM_MSG_CANT_USE_HERE)
+    );
+    assert_eq!(
+        inv_screen.active_system_message_text(),
         Some("It looks like I can't use that here.")
     );
+    inv_screen.system_message_id = None;
 
-    // Inside campaign: queues item_use_id and starts ClosingToGameplay fade
+    // When `ItemEventCheck` succeeds (`can_use_here == true`): queues `item_use_id` and starts
+    // `ClosingToGameplay` fade.
     dispatch_use_key_or_puzzle_item(35, true, &mut pending, &mut inv_screen);
     assert_eq!(pending.item_use_id, 35);
     assert_eq!(
@@ -26,7 +34,8 @@ fn test_sh2_166_use_key_and_combined_items_dispatch() {
         InventoryFadeTransition::ClosingToGameplay
     );
 
-    // CombinedItems (3-item Toluca Prison Hatch: 64 + 62 + 63 -> 96) in campaign mode
+    // CombinedItems (3-item Toluca Prison Hatch: 64 + 62 + 63 -> 96) in campaign mode:
+    // unmatched location stays in Inventory with `item_msg_e.mes[0x10]`.
     let mut scenario = ScenarioState::new(ScenarioKind::LetterFromSilentHeaven);
     scenario.inventory_mgr.item_get_now(62);
     scenario.inventory_mgr.item_get_now(63);
@@ -38,6 +47,27 @@ fn test_sh2_166_use_key_and_combined_items_dispatch() {
         62,
         Some(63),
         96,
+        true,
+        false,
+        &mut scenario,
+        &mut pending_combo,
+        &mut inv_screen,
+    );
+    assert_eq!(pending_combo.item_use_id, 0);
+    assert_eq!(inv_screen.fade_transition, InventoryFadeTransition::None);
+    assert_eq!(
+        inv_screen.system_message_id,
+        Some(sh2_ui::inventory::ITEM_MSG_CANT_USE_HERE)
+    );
+    inv_screen.system_message_id = None;
+
+    // Matched location in campaign mode: queues `result_id` and starts `ClosingToGameplay`.
+    dispatch_combined_items(
+        64,
+        62,
+        Some(63),
+        96,
+        true,
         true,
         &mut scenario,
         &mut pending_combo,
@@ -56,6 +86,7 @@ fn test_sh2_166_use_key_and_combined_items_dispatch() {
         62,
         Some(63),
         96,
+        false,
         false,
         &mut scenario,
         &mut pending_combo,
@@ -105,6 +136,7 @@ fn test_sh2_224_no_green_toasts_on_heal_flashlight_radio_combine() {
         62,
         Some(63),
         96,
+        true,
         true,
         &mut scenario,
         &mut pending,

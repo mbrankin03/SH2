@@ -125,6 +125,13 @@ pub fn inventory_render_fingerprint(
         }
         None => h.write_u8(0),
     }
+    match screen.system_message_id {
+        Some(id) => {
+            h.write_u8(1);
+            h.write_usize(id);
+        }
+        None => h.write_u8(0),
+    }
     h.write_usize(screen.examine_page);
     h.write_u8(screen.examine_phase as u8);
     h.write_f32(screen.examine_rgb);

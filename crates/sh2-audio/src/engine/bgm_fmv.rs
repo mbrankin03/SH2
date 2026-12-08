@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use kira::{
     sound::{
-        static_sound::{StaticSoundData, StaticSoundSettings},
-        EndPosition, PlaybackPosition, Region,
+        static_sound::{StaticSoundData, StaticSoundHandle, StaticSoundSettings},
+        EndPosition, PlaybackPosition, PlaybackState, Region,
     },
     tween::{Easing, Tween},
     Volume,
@@ -17,6 +17,25 @@ use sh2_assets::{AdxStreamDecoder, AixStreamDecoder, BinkAudioStream, DecodedAdx
 use crate::streaming::{StreamingBgmSoundData, StreamingBgmSource, StreamingFmvSoundData};
 
 use super::{adx_to_frames_48k, wav_entry_to_frames, AudioEngine, AudioError, LoopRegionSamples};
+
+/// Idempotently pauses or resumes a Kira [`StaticSoundHandle`] by inspecting its live
+/// [`PlaybackState`] so per-frame modal sync never retriggers pause/resume tweens (`SH2-261`).
+pub(crate) fn set_static_handle_paused_idempotent(
+    handle: &mut StaticSoundHandle,
+    paused: bool,
+    tween: Tween,
+) {
+    if paused {
+        if handle.state() == PlaybackState::Playing {
+            handle.pause(tween);
+        }
+    } else if matches!(
+        handle.state(),
+        PlaybackState::Paused | PlaybackState::Pausing
+    ) {
+        handle.resume(tween);
+    }
+}
 
 impl AudioEngine {
     /// Streams a background music or ambient track from a decoded ADX stream.
@@ -89,6 +108,9 @@ impl AudioEngine {
             );
         }
 
+        if self.bgm_paused {
+            handle.pause(Tween::default());
+        }
         self.active_bgm_handle = Some(handle);
         Ok(())
     }
@@ -146,9 +168,12 @@ impl AudioEngine {
                 slice: None,
             };
 
-            let handle = manager
+            let mut handle = manager
                 .play(sound_data)
                 .map_err(|e| AudioError::PlaybackError(e.to_string()))?;
+            if self.bgm_paused {
+                handle.pause(Tween::default());
+            }
             handles.push(handle);
         }
 
@@ -187,6 +212,9 @@ impl AudioEngine {
         let handle = manager
             .play(sound_data)
             .map_err(|e| AudioError::PlaybackError(e.to_string()))?;
+        if self.bgm_paused {
+            handle.set_paused(true);
+        }
         self.active_bgm_stream = Some(handle);
         Ok(())
     }
@@ -241,6 +269,9 @@ impl AudioEngine {
         let handle = manager
             .play(sound_data)
             .map_err(|e| AudioError::PlaybackError(e.to_string()))?;
+        if self.bgm_paused {
+            handle.set_paused(true);
+        }
         self.active_bgm_stream = Some(handle);
         Ok(())
     }
@@ -358,6 +389,9 @@ impl AudioEngine {
         let handle = manager
             .play(sound_data)
             .map_err(|e| AudioError::PlaybackError(e.to_string()))?;
+        if self.bgm_paused {
+            handle.set_paused(true);
+        }
         self.active_fmv_stream = Some(handle);
         Ok(())
     }
@@ -405,15 +439,23 @@ impl AudioEngine {
             slice: None,
         };
 
-        let handle = manager
+        let mut handle = manager
             .play(sound_data)
             .map_err(|e| AudioError::PlaybackError(e.to_string()))?;
+        if self.bgm_paused {
+            handle.pause(Tween::default());
+        }
         self.active_fmv_handle = Some(handle);
         Ok(())
     }
 
-    /// Pauses or resumes active FMV / BGM audio playback.
+    /// Idempotently pauses or resumes active FMV / BGM audio playback (`SH2-261`).
+    ///
+    /// Inspects each Kira handle's [`PlaybackState`] before issuing `pause`/`resume` so per-frame
+    /// synchronization never retriggers `40 ms` fade tweens, and records `bgm_paused` so any newly
+    /// started BGM/FMV stream while paused immediately enters the paused state.
     pub fn set_bgm_paused(&mut self, paused: bool) {
+        self.bgm_paused = paused;
         if let Some(ref stream_handle) = self.active_bgm_stream {
             stream_handle.set_paused(paused);
         }
@@ -426,26 +468,20 @@ impl AudioEngine {
             ..Default::default()
         };
         if let Some(ref mut handle) = self.active_bgm_handle {
-            if paused {
-                handle.pause(tween);
-            } else {
-                handle.resume(tween);
-            }
+            set_static_handle_paused_idempotent(handle, paused, tween);
         }
         for handle in &mut self.active_bgm_layers {
-            if paused {
-                handle.pause(tween);
-            } else {
-                handle.resume(tween);
-            }
+            set_static_handle_paused_idempotent(handle, paused, tween);
         }
         if let Some(ref mut handle) = self.active_fmv_handle {
-            if paused {
-                handle.pause(tween);
-            } else {
-                handle.resume(tween);
-            }
+            set_static_handle_paused_idempotent(handle, paused, tween);
         }
+    }
+
+    /// Returns `true` if BGM/FMV playback is currently hard-paused (`SH2-261`).
+    #[must_use]
+    pub fn is_bgm_paused(&self) -> bool {
+        self.bgm_paused
     }
 
     /// Idempotently pauses or resumes only the active FMV cutscene audio stream (`SH2-242`).
@@ -454,16 +490,7 @@ impl AudioEngine {
             fmv_stream.set_paused(paused);
         }
         if let Some(ref mut handle) = self.active_fmv_handle {
-            if paused {
-                if handle.state() == kira::sound::PlaybackState::Playing {
-                    handle.pause(Tween::default());
-                }
-            } else if matches!(
-                handle.state(),
-                kira::sound::PlaybackState::Paused | kira::sound::PlaybackState::Pausing
-            ) {
-                handle.resume(Tween::default());
-            }
+            set_static_handle_paused_idempotent(handle, paused, Tween::default());
         }
     }
 }

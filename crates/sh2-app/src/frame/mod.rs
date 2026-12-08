@@ -15,6 +15,39 @@ use sh2_ui::menu::{LaunchTarget, TestRoomKind, TitlePhase};
 use present::present_to_surface;
 use room_loader::{load_test_room_into_state, sync_active_room_and_viewers};
 
+/// Computes whether background music, Pocket Radio static, and spatial/looping SFX should be
+/// hard-paused for the current frame (`SH2-261`).
+///
+/// # Retail Ground Truth (`SLUS_202.28` & `sh2pc.exe`)
+/// - `SLUS_202.28` `sd_call` (`0x00190cc0`, `sd_call.c:38-95`) and `sh2pc.exe` `FUN_00515110`
+///   (`0x00515110`, `sh2pc_00510000.c:3805-3923`) have no IOP/ADX BGM pause command (only
+///   `_BinkPause@8` at `0x0056fc7c` for FMVs).
+/// - `SLUS_202.28` `SeBgmManager` (`0x00194300`, `sound/sh_sound.c:1406, 1485-1514`) and
+///   `sh2pc.exe` `FUN_00516430` (`0x00516430`, `sh2pc_00510000.c:4756-4762, 4854-4910`) keep BGM
+///   playing during in-game subscreens (`game_mode` `5..=9`: Map, Inventory, Options, Memo, Save)
+///   and ramp volume toward `0.5` at `±dt / 2.0`.
+///
+/// Returns `true` when Bug Reporter (`F10`), Dev Console, or the in-game Pause Menu is open
+/// (excluding standalone `FmvViewer` where `fmv_viewer.is_paused` owns playback unless Bug
+/// Reporter or Dev Console is open), and `false` during normal gameplay or in-game subscreens
+/// (`Inventory`, `Map`, `Memo`, `Options`, `Save`) so retail `0.5` ducking ramps cleanly.
+#[inline]
+pub(crate) fn compute_hard_audio_pause(
+    bug_reporter_open: bool,
+    dev_console_open: bool,
+    is_in_game: bool,
+    pause_menu_open: bool,
+    is_fmv_viewer_room: bool,
+) -> bool {
+    if bug_reporter_open || dev_console_open {
+        return true;
+    }
+    if is_fmv_viewer_room {
+        return false;
+    }
+    is_in_game && pause_menu_open
+}
+
 /// Advances a single frame of simulation, room switching, 3D/FMV rendering, and 2D swapchain presentation.
 pub(crate) fn redraw_frame(state: &mut AppState) {
     let now = Instant::now();
@@ -79,6 +112,38 @@ pub(crate) fn redraw_frame(state: &mut AppState) {
         || dev_console_open
         || photo_mode_pauses_gameplay
         || (is_in_game && (state.menu_ctrl.pause_menu.is_open || state.ingame_menus.is_any_open()));
+
+    let is_fmv_viewer_room = is_in_game
+        && matches!(
+            state.active_launch_target,
+            LaunchTarget::TestRoom(TestRoomKind::FmvCutsceneViewer)
+        );
+    let hard_audio_pause = compute_hard_audio_pause(
+        bug_reporter_open,
+        dev_console_open,
+        is_in_game,
+        state.menu_ctrl.pause_menu.is_open,
+        is_fmv_viewer_room,
+    );
+    if let Some(ref mut engine) = state.audio_engine {
+        #[cfg(feature = "dev-tools")]
+        let bgm_paused = if is_fmv_viewer_room {
+            hard_audio_pause || state.fmv_viewer.is_paused
+        } else {
+            hard_audio_pause
+        };
+        #[cfg(not(feature = "dev-tools"))]
+        let bgm_paused = if is_fmv_viewer_room {
+            hard_audio_pause || state.fmv_playback.is_paused
+        } else {
+            hard_audio_pause
+        };
+        engine.set_bgm_paused(bgm_paused);
+        engine.set_radio_paused(hard_audio_pause);
+    }
+    if let Some(ref mut bank) = state.audio_bank {
+        bank.set_spatial_handles_paused(hard_audio_pause);
+    }
 
     if !bug_reporter_open && is_in_game && state.ingame_menus.is_any_open() {
         let snapshot = crate::ingame_menus::build_player_snapshot(state);
@@ -457,3 +522,6 @@ fn preload_launch_target_for_loading_screen(state: &mut AppState) {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

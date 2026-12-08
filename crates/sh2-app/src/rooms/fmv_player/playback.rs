@@ -78,13 +78,15 @@ pub(crate) fn tick_and_render_fmv_frame(
     loop_on_eof: bool,
 ) -> bool {
     let mut finished_eof = false;
+    let pause_menu_open = state.menu_ctrl.in_game_active && state.menu_ctrl.pause_menu.is_open;
     #[cfg(feature = "dev-tools")]
     let is_paused = state.fmv_viewer.is_paused
         || state.fmv_playback.is_paused
         || state.bug_reporter.is_open
-        || state.dev_console.is_open;
+        || state.dev_console.is_open
+        || pause_menu_open;
     #[cfg(not(feature = "dev-tools"))]
-    let is_paused = state.fmv_playback.is_paused;
+    let is_paused = state.fmv_playback.is_paused || pause_menu_open;
 
     if let Some(ref mut engine) = state.audio_engine {
         engine.set_fmv_audio_paused(is_paused);

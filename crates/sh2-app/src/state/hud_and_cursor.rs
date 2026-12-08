@@ -172,7 +172,6 @@ impl AppState {
             engine.stop_bgm(std::time::Duration::from_millis(120));
             engine.stop_fmv_audio(std::time::Duration::from_millis(120));
             engine.stop_voice(std::time::Duration::from_millis(50));
-            engine.set_bgm_paused(false);
             let _ = sh2_audio::play_menu_sound(
                 engine,
                 self.audio_bank.as_ref(),

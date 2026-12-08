@@ -7,6 +7,7 @@ use sh2_core::collision::CollisionWorld;
 use sh2_core::listener_head_position;
 
 use super::{synthesize_fallback_cue, MenuAudioBank, SoundCueKind};
+use crate::engine::set_static_handle_paused_idempotent;
 use crate::hrtf::compute_listener_spherical_angles;
 use crate::occlusion::{evaluate_world_occlusion, OcclusionDspParams};
 use crate::sfx_bank::{
@@ -89,8 +90,11 @@ impl MenuAudioBank {
         let Some(prepared) = self.resolve_prepared_se_id(se_id) else {
             return Ok(false);
         };
-        let handle =
+        let mut handle =
             engine.play_prepared_sfx_panned_with_loop(&prepared, volume, stereo_pan, looping)?;
+        if self.spatial_handles_paused {
+            handle.pause(kira::tween::Tween::default());
+        }
         self.active_spatial_handles.insert(se_id, handle);
         Ok(true)
     }
@@ -113,7 +117,10 @@ impl MenuAudioBank {
                 ..Default::default()
             });
         }
-        let handle = engine.play_sfx_panned(wav, volume, stereo_pan)?;
+        let mut handle = engine.play_sfx_panned(wav, volume, stereo_pan)?;
+        if self.spatial_handles_paused {
+            handle.pause(kira::tween::Tween::default());
+        }
         self.active_spatial_handles.insert(se_id, handle);
         Ok(())
     }
@@ -178,6 +185,9 @@ impl MenuAudioBank {
 
         if let Some(prepared) = self.resolve_prepared_se_id(se_id) {
             let handle = engine.play_prepared_sfx_spatial_3d(&prepared, init)?;
+            if self.spatial_handles_paused {
+                handle.set_paused(true);
+            }
             self.active_spatial_voices.insert(se_id, handle);
         }
         Ok(())
@@ -389,6 +399,9 @@ impl MenuAudioBank {
             collision,
         )?;
         if let Some(voice) = voice_opt {
+            if self.spatial_handles_paused {
+                voice.set_paused(true);
+            }
             self.active_spatial_voices.insert(se_id, voice);
         }
         Ok((eval, occ))
@@ -470,30 +483,34 @@ impl MenuAudioBank {
         (eval, occlusion)
     }
 
-    /// Pauses or resumes all tracked 3D spatial sound handles (e.g. when opening/closing the Pause Menu) (`SH2-84`).
+    /// Idempotently pauses or resumes all tracked 2D looping and 3D spatial sound handles
+    /// (e.g., when Pause Menu, Bug Reporter, or Dev Console is open) (`SH2-84`, `SH2-261`).
+    ///
+    /// Checks each Kira handle's live [`kira::sound::PlaybackState`] before calling `pause`/`resume`
+    /// so per-frame modal synchronization never retriggers `30 ms` fade tweens, and records
+    /// `spatial_handles_paused` so handles started while paused immediately enter the paused state.
     pub fn set_spatial_handles_paused(&mut self, paused: bool) {
+        self.spatial_handles_paused = paused;
         let tween = kira::tween::Tween {
             duration: std::time::Duration::from_millis(30),
             easing: kira::tween::Easing::Linear,
             ..Default::default()
         };
         for handle in self.active_looping_2d_handles.values_mut() {
-            if paused {
-                handle.pause(tween);
-            } else {
-                handle.resume(tween);
-            }
+            set_static_handle_paused_idempotent(handle, paused, tween);
         }
         for handle in self.active_spatial_handles.values_mut() {
-            if paused {
-                handle.pause(tween);
-            } else {
-                handle.resume(tween);
-            }
+            set_static_handle_paused_idempotent(handle, paused, tween);
         }
         for voice in self.active_spatial_voices.values() {
             voice.set_paused(paused);
         }
+    }
+
+    /// Returns `true` if tracked 2D looping and 3D spatial handles are currently hard-paused (`SH2-261`).
+    #[must_use]
+    pub fn is_spatial_handles_paused(&self) -> bool {
+        self.spatial_handles_paused
     }
 
     /// Stops a single tracked 3D spatial sound handle or voice by `se_id` (`SeStop` `0x00193a80`).

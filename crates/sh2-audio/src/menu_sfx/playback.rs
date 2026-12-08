@@ -84,7 +84,10 @@ impl MenuAudioBank {
         let Some(prepared) = self.resolve_prepared_se_id(se_id) else {
             return Ok(false);
         };
-        let handle = engine.play_prepared_sfx_2d_looping(&prepared, volume)?;
+        let mut handle = engine.play_prepared_sfx_2d_looping(&prepared, volume)?;
+        if self.spatial_handles_paused {
+            handle.pause(kira::tween::Tween::default());
+        }
         self.active_looping_2d_handles.insert(se_id, handle);
         Ok(true)
     }
@@ -400,6 +403,7 @@ mod tests {
             active_looping_2d_handles: HashMap::new(),
             active_spatial_handles: HashMap::new(),
             active_spatial_voices: HashMap::new(),
+            spatial_handles_paused: false,
         }
     }
 

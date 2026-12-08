@@ -41,6 +41,7 @@ fn empty_bank() -> MenuAudioBank {
         active_looping_2d_handles: HashMap::new(),
         active_spatial_handles: HashMap::new(),
         active_spatial_voices: HashMap::new(),
+        spatial_handles_paused: false,
     }
 }
 

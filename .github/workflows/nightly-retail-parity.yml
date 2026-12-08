@@ -45,7 +45,8 @@ jobs:
           SH2_DATA: Silent-Hill-2-Restless-Dreams_Win_EN_Full-Rip/data
         run: |
           if command -v cargo-nextest >/dev/null 2>&1; then
-            cargo nextest run --workspace --status-level fail --final-status-level slow
+            cargo nextest run --profile retail --workspace
+            cargo test --workspace --doc
           else
             cargo test --workspace
           fi

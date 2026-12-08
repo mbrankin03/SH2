@@ -8,8 +8,8 @@ use sh2_assets::formats::map::MapTexture;
 use sh2_assets::formats::texture::generate_mipmap_chain_rgba;
 
 use super::textures::{
-    generate_normal_roughness_mipmap_chain_rgba, prepare_map_texture_cpu_owned,
-    prepare_mipmapped_texture_cpu_owned, prepare_normal_roughness_texture_cpu_owned,
+    generate_normal_roughness_mipmap_chain_rgba, prepare_map_texture_cpu_with_atlas_mode,
+    prepare_mipmapped_texture_cpu_owned, prepare_normal_roughness_texture_cpu_with_atlas_mode,
     PreparedGpuTexture, MAP_CUTOUT_NATIVE_MIP_FLOOR,
 };
 
@@ -22,9 +22,23 @@ use super::textures::{
 /// - **Fallback (`!supports_bc`)**: Decodes level 0 to RGBA8 and generates uncompressed mips.
 #[must_use]
 pub fn prepare_precompressed_dds_cpu(
+    dds: PrecompressedDds,
+    is_normal_roughness: bool,
+    supports_bc: bool,
+) -> Option<PreparedGpuTexture> {
+    prepare_precompressed_dds_cpu_with_atlas_mode(dds, is_normal_roughness, supports_bc, false)
+}
+
+/// Pre-compressed `.dds` CPU preparation that caps mipmaps at `MAP_CUTOUT_NATIVE_MIP_FLOOR`
+/// (`512`) and uses 1x bilinear filtering when `is_packed_atlas` is `true` (`!wrap_u && !wrap_v`),
+/// matching `SLUS_202.28` `shGs_InitDefaultRegsEnv` (`0x001909e0`, `MXL = 0`) and `sh2pc.exe`
+/// `FUN_00457200` / `FUN_004590c0` / `FUN_0045aaa0` (`Levels = 1` when `mip_flag == 0`) (`SH2-257`).
+#[must_use]
+pub fn prepare_precompressed_dds_cpu_with_atlas_mode(
     mut dds: PrecompressedDds,
     is_normal_roughness: bool,
     supports_bc: bool,
+    is_packed_atlas: bool,
 ) -> Option<PreparedGpuTexture> {
     if dds.mip_levels.is_empty() {
         return None;
@@ -43,9 +57,16 @@ pub fn prepare_precompressed_dds_cpu(
         let mip_levels: Vec<(u32, u32, Vec<u8>)> = dds
             .mip_levels
             .into_iter()
-            .take_while(|(mw, mh, _)| {
-                *mw >= 4 && *mh >= 4 && mw.is_multiple_of(4) && mh.is_multiple_of(4)
+            .enumerate()
+            .take_while(|(idx, (mw, mh, _))| {
+                let bc_ok = *mw >= 4 && *mh >= 4 && mw.is_multiple_of(4) && mh.is_multiple_of(4);
+                let atlas_ok = !is_packed_atlas
+                    || *idx == 0
+                    || *mw >= MAP_CUTOUT_NATIVE_MIP_FLOOR
+                    || *mh >= MAP_CUTOUT_NATIVE_MIP_FLOOR;
+                bc_ok && atlas_ok
             })
+            .map(|(_, level)| level)
             .collect();
         if !mip_levels.is_empty() {
             return Some(PreparedGpuTexture {
@@ -54,7 +75,7 @@ pub fn prepare_precompressed_dds_cpu(
                 format,
                 block_bytes,
                 is_bc: true,
-                use_bilinear_1x: false,
+                use_bilinear_1x: is_packed_atlas,
                 mip_levels,
             });
         }
@@ -69,7 +90,7 @@ pub fn prepare_precompressed_dds_cpu(
             format: wgpu::TextureFormat::Bc7RgbaUnorm,
             block_bytes: 16,
             is_bc: true,
-            use_bilinear_1x: false,
+            use_bilinear_1x: is_packed_atlas,
             mip_levels,
         });
     }
@@ -82,6 +103,20 @@ pub fn prepare_precompressed_dds_cpu(
             DdsBcFormat::Bc7 => unreachable!("handled above"),
         };
         if let Some((_, _, level0_bc)) = dds.mip_levels.into_iter().next() {
+            if is_packed_atlas
+                && w0 <= MAP_CUTOUT_NATIVE_MIP_FLOOR
+                && h0 <= MAP_CUTOUT_NATIVE_MIP_FLOOR
+            {
+                return Some(PreparedGpuTexture {
+                    width: w0,
+                    height: h0,
+                    format,
+                    block_bytes,
+                    is_bc: true,
+                    use_bilinear_1x: true,
+                    mip_levels: vec![(w0, h0, level0_bc)],
+                });
+            }
             let chain = if is_normal_roughness {
                 generate_normal_roughness_mipmap_chain_rgba(rgba0, w0, h0)
             } else {
@@ -90,6 +125,12 @@ pub fn prepare_precompressed_dds_cpu(
             let mut mip_levels = Vec::with_capacity(chain.len());
             mip_levels.push((w0, h0, level0_bc));
             for (mw, mh, mip_rgba) in chain.into_iter().skip(1) {
+                if is_packed_atlas
+                    && mw < MAP_CUTOUT_NATIVE_MIP_FLOOR
+                    && mh < MAP_CUTOUT_NATIVE_MIP_FLOOR
+                {
+                    break;
+                }
                 if mw < 4 || mh < 4 || !mw.is_multiple_of(4) || !mh.is_multiple_of(4) {
                     break;
                 }
@@ -102,18 +143,27 @@ pub fn prepare_precompressed_dds_cpu(
                 format,
                 block_bytes,
                 is_bc: true,
-                use_bilinear_1x: false,
+                use_bilinear_1x: is_packed_atlas,
                 mip_levels,
             });
         }
     }
 
     if is_normal_roughness {
-        Some(prepare_normal_roughness_texture_cpu_owned(
+        Some(prepare_normal_roughness_texture_cpu_with_atlas_mode(
             w0,
             h0,
             rgba0,
             supports_bc,
+            is_packed_atlas,
+        ))
+    } else if is_packed_atlas {
+        Some(prepare_map_texture_cpu_with_atlas_mode(
+            w0,
+            h0,
+            rgba0,
+            supports_bc,
+            true,
         ))
     } else {
         Some(prepare_mipmapped_texture_cpu_owned(
@@ -132,6 +182,18 @@ pub fn prepare_map_texture_from_map_tex(
     tex: MapTexture,
     supports_bc: bool,
 ) -> Option<PreparedGpuTexture> {
+    prepare_map_texture_from_map_tex_with_atlas_mode(tex, supports_bc, false)
+}
+
+/// Runs pure CPU preparation for a [`MapTexture`] with packed-atlas mipmap capping and 1x bilinear
+/// filtering when `is_packed_atlas` is `true` (`!wrap_u && !wrap_v`), preventing zero-gutter sub-tile
+/// seam bleed on `.map` floors/walls such as `ap50` carpet (`SH2-257`).
+#[must_use]
+pub fn prepare_map_texture_from_map_tex_with_atlas_mode(
+    tex: MapTexture,
+    supports_bc: bool,
+    is_packed_atlas: bool,
+) -> Option<PreparedGpuTexture> {
     let w0 = (tex.width as u32).max(1);
     let h0 = (tex.height as u32).max(1);
     let can_use_bc =
@@ -142,6 +204,22 @@ pub fn prepare_map_texture_from_map_tex(
         let bh = (h0 as usize).div_ceil(4);
         let level0_len = bw * bh * 8;
         if tex.data.len() >= level0_len {
+            if is_packed_atlas
+                && w0 <= MAP_CUTOUT_NATIVE_MIP_FLOOR
+                && h0 <= MAP_CUTOUT_NATIVE_MIP_FLOOR
+            {
+                let mut level0_bc = tex.data;
+                level0_bc.truncate(level0_len);
+                return Some(PreparedGpuTexture {
+                    width: w0,
+                    height: h0,
+                    format: wgpu::TextureFormat::Bc1RgbaUnorm,
+                    block_bytes: 8,
+                    is_bc: true,
+                    use_bilinear_1x: true,
+                    mip_levels: vec![(w0, h0, level0_bc)],
+                });
+            }
             if let Ok(rgba0) = decode_dxt(&tex.data[..level0_len], w0 as usize, h0 as usize, 1) {
                 let mut level0_bc = tex.data;
                 level0_bc.truncate(level0_len);
@@ -149,6 +227,12 @@ pub fn prepare_map_texture_from_map_tex(
                 let mut mip_levels = Vec::with_capacity(chain.len());
                 mip_levels.push((w0, h0, level0_bc));
                 for (mw, mh, mip_rgba) in chain.into_iter().skip(1) {
+                    if is_packed_atlas
+                        && mw < MAP_CUTOUT_NATIVE_MIP_FLOOR
+                        && mh < MAP_CUTOUT_NATIVE_MIP_FLOOR
+                    {
+                        break;
+                    }
                     if mw < 4 || mh < 4 || !mw.is_multiple_of(4) || !mh.is_multiple_of(4) {
                         break;
                     }
@@ -161,7 +245,7 @@ pub fn prepare_map_texture_from_map_tex(
                     format: wgpu::TextureFormat::Bc1RgbaUnorm,
                     block_bytes: 8,
                     is_bc: true,
-                    use_bilinear_1x: false,
+                    use_bilinear_1x: is_packed_atlas,
                     mip_levels,
                 });
             }
@@ -184,7 +268,7 @@ pub fn prepare_map_texture_from_map_tex(
                 let mut level0_bc = tex.data;
                 level0_bc.truncate(level0_len);
 
-                if has_cutout {
+                if has_cutout || is_packed_atlas {
                     if w0 <= MAP_CUTOUT_NATIVE_MIP_FLOOR && h0 <= MAP_CUTOUT_NATIVE_MIP_FLOOR {
                         return Some(PreparedGpuTexture {
                             width: w0,
@@ -243,7 +327,13 @@ pub fn prepare_map_texture_from_map_tex(
     }
 
     let rgba = tex.into_rgba().ok()?;
-    Some(prepare_map_texture_cpu_owned(w0, h0, rgba, supports_bc))
+    Some(prepare_map_texture_cpu_with_atlas_mode(
+        w0,
+        h0,
+        rgba,
+        supports_bc,
+        is_packed_atlas,
+    ))
 }
 
 #[cfg(test)]

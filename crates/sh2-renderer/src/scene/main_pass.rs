@@ -117,6 +117,11 @@ impl RenderContext {
         // alpha-blended `Decal` chain-link fences (`cb64` `batch[8]/[11]`) and foliage composite
         // over already-fogged opaque backgrounds.
         if !self.config.enable_fog {
+            let decal_bg = if active_mirror.is_some_and(|m| m.should_clip_post_fog_decals()) {
+                &self.mirror_decal_geometry_bind_group
+            } else {
+                &self.geometry_bind_group
+            };
             for item in maps {
                 self.draw_map_batches_for_group_with_camera(
                     &mut rpass,
@@ -124,7 +129,7 @@ impl RenderContext {
                     item.texture_bind_groups,
                     BatchGroup::Decal,
                     &self.geometry_pipeline.decal_pipeline,
-                    &self.geometry_bind_group,
+                    decal_bg,
                     vis_filter,
                     main_frustum,
                 );

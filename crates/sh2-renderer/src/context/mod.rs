@@ -12,12 +12,16 @@ use std::sync::Arc;
 
 use crate::{effects, fog, pipeline, post, shadow, skeletal, water, GpuSkeletalMesh};
 
-pub use dds_fast_path::{prepare_map_texture_from_map_tex, prepare_precompressed_dds_cpu};
+pub use dds_fast_path::{
+    prepare_map_texture_from_map_tex, prepare_map_texture_from_map_tex_with_atlas_mode,
+    prepare_precompressed_dds_cpu, prepare_precompressed_dds_cpu_with_atlas_mode,
+};
 pub use textures::{
     generate_normal_roughness_mipmap_chain_rgba, prepare_map_texture_cpu,
-    prepare_map_texture_cpu_owned, prepare_mipmapped_texture_cpu,
-    prepare_mipmapped_texture_cpu_owned, prepare_normal_roughness_texture_cpu,
-    prepare_normal_roughness_texture_cpu_owned, PreparedGpuTexture,
+    prepare_map_texture_cpu_owned, prepare_map_texture_cpu_with_atlas_mode,
+    prepare_mipmapped_texture_cpu, prepare_mipmapped_texture_cpu_owned,
+    prepare_normal_roughness_texture_cpu, prepare_normal_roughness_texture_cpu_owned,
+    prepare_normal_roughness_texture_cpu_with_atlas_mode, PreparedGpuTexture,
 };
 pub use uniforms::perspective_rh_reverse_z;
 
@@ -127,6 +131,10 @@ pub struct RenderContext {
     pub water_camera_buffer: wgpu::Buffer,
     /// Dedicated reflected camera uniform buffer for stenciled planar mirrors (`SH2-182`).
     pub mirror_camera_buffer: wgpu::Buffer,
+    /// Dedicated main-camera uniform buffer with `clip_plane` set to the active mirror plane so
+    /// post-fog decals behind `th09`'s vanity mirror (`Z > 20750.0`) are clipped without mutating
+    /// [`Self::camera_buffer`] mid-encoder (`SH2-257`).
+    pub mirror_decal_camera_buffer: wgpu::Buffer,
     pub spotlight_buffer: wgpu::Buffer,
     pub spotlight_shadow_buffer: wgpu::Buffer,
     pub pcss_shadow_buffer: wgpu::Buffer,
@@ -184,6 +192,8 @@ pub struct RenderContext {
     pub water_geometry_bind_group: wgpu::BindGroup,
     /// Geometry bind group bound to [`Self::mirror_camera_buffer`] for single-encoder mirror reflections (`SH2-182`).
     pub mirror_geometry_bind_group: wgpu::BindGroup,
+    /// Geometry bind group bound to [`Self::mirror_decal_camera_buffer`] for mirror-clipped decals (`SH2-257`).
+    pub mirror_decal_geometry_bind_group: wgpu::BindGroup,
     pub spotlight_shadow_bind_group: wgpu::BindGroup,
     pub pcss_shadow_bind_group: wgpu::BindGroup,
     pub shadow_atlas_dynamic_bind_group: wgpu::BindGroup,

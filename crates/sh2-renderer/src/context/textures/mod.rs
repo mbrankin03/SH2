@@ -4,9 +4,10 @@ mod cpu_prep;
 pub(super) use cpu_prep::MAP_CUTOUT_NATIVE_MIP_FLOOR;
 pub use cpu_prep::{
     generate_normal_roughness_mipmap_chain_rgba, prepare_map_texture_cpu,
-    prepare_map_texture_cpu_owned, prepare_mipmapped_texture_cpu,
-    prepare_mipmapped_texture_cpu_owned, prepare_normal_roughness_texture_cpu,
-    prepare_normal_roughness_texture_cpu_owned, PreparedGpuTexture,
+    prepare_map_texture_cpu_owned, prepare_map_texture_cpu_with_atlas_mode,
+    prepare_mipmapped_texture_cpu, prepare_mipmapped_texture_cpu_owned,
+    prepare_normal_roughness_texture_cpu, prepare_normal_roughness_texture_cpu_owned,
+    prepare_normal_roughness_texture_cpu_with_atlas_mode, PreparedGpuTexture,
 };
 
 use std::sync::Arc;
@@ -200,7 +201,10 @@ impl RenderContext {
         label: Option<&str>,
     ) -> Arc<wgpu::BindGroup> {
         let view = self.upload_prepared_texture_view(prepared, label);
-        let sampler = if prepared.use_bilinear_1x || prepared.mip_levels.len() <= 1 {
+        let sampler = if prepared.use_bilinear_1x
+            || normal_prepared.is_some_and(|n| n.use_bilinear_1x)
+            || prepared.mip_levels.len() <= 1
+        {
             self.bilinear_sampler_for_wrap(wrap_u, wrap_v)
         } else {
             self.sampler_for_wrap(wrap_u, wrap_v)

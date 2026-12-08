@@ -426,14 +426,18 @@ fn prepare_map_textures_cpu(
     use std::sync::Mutex;
 
     // Drain unique textures referenced by materials so each texture is owned by a single worker
-    // and dropped immediately after CPU mip/BC preparation.
-    let mut work_items: Vec<(usize, u32, sh2_assets::formats::map::MapTexture)> = Vec::new();
+    // and dropped immediately after CPU mip/BC preparation. Compute `(wrap_u, wrap_v)` up front
+    // so non-wrapping packed `.map` atlases (`!wrap_u && !wrap_v`, e.g. `ap50` carpet) cap mips
+    // at 512 and use 1x bilinear filtering (`SH2-257`).
+    let mut work_items: Vec<(usize, u32, bool, sh2_assets::formats::map::MapTexture)> = Vec::new();
     let mut seen = std::collections::HashSet::new();
     for (m_idx, mat) in map_file.materials.iter().enumerate() {
         let tex_id = mat.texture_id as u32;
         if seen.insert(tex_id) {
+            let (wrap_u, wrap_v) = map_file.texture_uv_wrap_axes(tex_id);
+            let is_packed_atlas = !wrap_u && !wrap_v;
             if let Some(tex) = map_file.textures.remove(&tex_id) {
-                work_items.push((m_idx, tex_id, tex));
+                work_items.push((m_idx, tex_id, is_packed_atlas, tex));
             }
         }
     }
@@ -453,11 +457,11 @@ fn prepare_map_textures_cpu(
         .unwrap_or(1)
         .min(MAX_MAP_TEX_PREP_WORKERS)
         .min(work_items.len().max(1));
-    let work_slots: Vec<Mutex<Option<(usize, u32, sh2_assets::formats::map::MapTexture)>>> =
-        work_items
-            .into_iter()
-            .map(|it| Mutex::new(Some(it)))
-            .collect();
+    type MapTexWorkItem = (usize, u32, bool, sh2_assets::formats::map::MapTexture);
+    let work_slots: Vec<Mutex<Option<MapTexWorkItem>>> = work_items
+        .into_iter()
+        .map(|it| Mutex::new(Some(it)))
+        .collect();
 
     let next_idx = AtomicUsize::new(0);
     let prepared_map: Mutex<Vec<PreparedMapTexEntry>> =
@@ -472,33 +476,40 @@ fn prepare_map_textures_cpu(
                     break;
                 }
                 let item = work_slots[idx].lock().ok().and_then(|mut g| g.take());
-                if let Some((m_idx, tex_id, tex)) = item {
+                if let Some((m_idx, tex_id, is_packed_atlas, tex)) = item {
                     if let Some(diffuse) =
-                        sh2_renderer::prepare_map_texture_from_map_tex(tex, supports_bc)
+                        sh2_renderer::prepare_map_texture_from_map_tex_with_atlas_mode(
+                            tex,
+                            supports_bc,
+                            is_packed_atlas,
+                        )
                     {
                         let normal = pbr_loader_ref
                             .filter(|tl| !tl.is_4k_map_tid_excluded(tex_id))
                             .and_then(|tl| {
-                            tl.load_4k_normal_dds_for_mode(tex_id, prefer_neural)
-                                .and_then(|dds| {
-                                    sh2_renderer::prepare_precompressed_dds_cpu(
-                                        dds,
-                                        true,
-                                        supports_bc,
-                                    )
-                                })
-                                .or_else(|| {
-                                    tl.load_4k_normal_map_for_mode(tex_id, prefer_neural)
-                                        .map(|n| {
-                                            sh2_renderer::prepare_normal_roughness_texture_cpu_owned(
-                                                n.width as u32,
-                                                n.height as u32,
-                                                n.rgba,
-                                                supports_bc,
-                                            )
-                                        })
-                                })
-                        });
+                                tl.load_4k_normal_dds_for_mode(tex_id, prefer_neural)
+                                    .and_then(|dds| {
+                                        sh2_renderer::prepare_precompressed_dds_cpu_with_atlas_mode(
+                                            dds,
+                                            true,
+                                            supports_bc,
+                                            is_packed_atlas,
+                                        )
+                                    })
+                                    .or_else(|| {
+                                        tl.load_4k_normal_map_for_mode(tex_id, prefer_neural).map(
+                                            |n| {
+                                                sh2_renderer::prepare_normal_roughness_texture_cpu_with_atlas_mode(
+                                                    n.width as u32,
+                                                    n.height as u32,
+                                                    n.rgba,
+                                                    supports_bc,
+                                                    is_packed_atlas,
+                                                )
+                                            },
+                                        )
+                                    })
+                            });
                         if let Ok(mut guard) = prepared_map.lock() {
                             guard.push(PreparedMapTexEntry {
                                 m_idx,

@@ -10,6 +10,7 @@ pub(super) struct InitialBindGroups {
     pub(super) geometry_bind_group: wgpu::BindGroup,
     pub(super) water_geometry_bind_group: wgpu::BindGroup,
     pub(super) mirror_geometry_bind_group: wgpu::BindGroup,
+    pub(super) mirror_decal_geometry_bind_group: wgpu::BindGroup,
     pub(super) spotlight_shadow_bind_group: wgpu::BindGroup,
     pub(super) pcss_shadow_bind_group: wgpu::BindGroup,
     pub(super) shadow_atlas_dynamic_bind_group: wgpu::BindGroup,
@@ -122,6 +123,10 @@ pub(super) fn create_initial_bind_groups(
     let mirror_geometry_bind_group = create_geometry_bind_group(
         "Planar Mirror Geometry Bind Group",
         &buffers.mirror_camera_buffer,
+    );
+    let mirror_decal_geometry_bind_group = create_geometry_bind_group(
+        "Planar Mirror Decal Clip Geometry Bind Group",
+        &buffers.mirror_decal_camera_buffer,
     );
 
     let spotlight_shadow_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -468,6 +473,7 @@ pub(super) fn create_initial_bind_groups(
         geometry_bind_group,
         water_geometry_bind_group,
         mirror_geometry_bind_group,
+        mirror_decal_geometry_bind_group,
         spotlight_shadow_bind_group,
         pcss_shadow_bind_group,
         shadow_atlas_dynamic_bind_group,

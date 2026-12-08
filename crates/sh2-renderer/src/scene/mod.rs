@@ -499,6 +499,7 @@ impl RenderContext {
             skeletal_meshes,
             vis_filter.as_ref(),
             main_frustum.as_ref(),
+            active_mirror,
         );
     }
 }

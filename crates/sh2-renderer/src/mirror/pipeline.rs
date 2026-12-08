@@ -247,7 +247,14 @@ impl PlanarMirrorPipeline {
                 depth_write_enabled: true,
                 depth_compare: wgpu::CompareFunction::GreaterEqual,
                 stencil: wgpu::StencilState::default(),
-                bias: wgpu::DepthBiasState::default(),
+                // Negative reversed-Z bias pushes mirror-plane depth slightly further so coplanar
+                // real-room wall/frame triangles (`th09.map` `Z = 20750.002`) never Z-fight while
+                // pre-baked reflected geometry behind the mirror stays depth-rejected (`SH2-257`).
+                bias: wgpu::DepthBiasState {
+                    constant: -2,
+                    slope_scale: -2.0,
+                    clamp: 0.0,
+                },
             }),
             multisample: wgpu::MultisampleState::default(),
             multiview: None,
@@ -284,7 +291,11 @@ impl PlanarMirrorPipeline {
                     depth_write_enabled: true,
                     depth_compare: wgpu::CompareFunction::GreaterEqual,
                     stencil: wgpu::StencilState::default(),
-                    bias: wgpu::DepthBiasState::default(),
+                    bias: wgpu::DepthBiasState {
+                        constant: -2,
+                        slope_scale: -2.0,
+                        clamp: 0.0,
+                    },
                 }),
                 multisample: wgpu::MultisampleState::default(),
                 multiview: None,

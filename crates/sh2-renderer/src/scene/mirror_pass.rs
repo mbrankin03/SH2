@@ -37,6 +37,15 @@ impl RenderContext {
         let refl_frustum = Frustum::from_view_proj(refl_vp);
         self.queue
             .write_buffer(&self.mirror_camera_buffer, 0, bytemuck::bytes_of(&refl_cam));
+        if mirror_spec.should_clip_post_fog_decals() {
+            let mut decal_cam = main_cam;
+            decal_cam.clip_plane = mirror_spec.clip_plane(0.5);
+            self.queue.write_buffer(
+                &self.mirror_decal_camera_buffer,
+                0,
+                bytemuck::bytes_of(&decal_cam),
+            );
+        }
         if !skeletal_meshes.is_empty() {
             self.prepare_skeletal_reflection_transparent_sort(skeletal_meshes, &refl_vp);
         }

@@ -10,6 +10,7 @@ pub(super) struct InitialBuffers {
     pub camera_buffer: wgpu::Buffer,
     pub water_camera_buffer: wgpu::Buffer,
     pub mirror_camera_buffer: wgpu::Buffer,
+    pub mirror_decal_camera_buffer: wgpu::Buffer,
     pub spotlight_buffer: wgpu::Buffer,
     pub spotlight_shadow_buffer: wgpu::Buffer,
     pub pcss_shadow_buffer: wgpu::Buffer,
@@ -54,6 +55,11 @@ pub(super) fn create_initial_buffers(device: &wgpu::Device) -> InitialBuffers {
     });
     let mirror_camera_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("Planar Mirror Camera Uniform Buffer"),
+        contents: bytemuck::bytes_of(&camera_uniforms),
+        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+    });
+    let mirror_decal_camera_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("Planar Mirror Decal Clip Camera Uniform Buffer"),
         contents: bytemuck::bytes_of(&camera_uniforms),
         usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
     });
@@ -263,6 +269,7 @@ pub(super) fn create_initial_buffers(device: &wgpu::Device) -> InitialBuffers {
         camera_buffer,
         water_camera_buffer,
         mirror_camera_buffer,
+        mirror_decal_camera_buffer,
         spotlight_buffer,
         spotlight_shadow_buffer,
         pcss_shadow_buffer,

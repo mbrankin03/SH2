@@ -5,6 +5,7 @@ use sh2_assets::formats::map::BatchGroup;
 use sh2_core::events::stageparts::MapPartVisibilityFilter;
 
 use crate::frustum::Frustum;
+use crate::mirror::PlanarMirrorSpec;
 use crate::{MapDrawItem, RenderContext, SkeletalDrawItem};
 
 impl RenderContext {
@@ -17,6 +18,7 @@ impl RenderContext {
         skeletal_meshes: &[SkeletalDrawItem<'_>],
         vis_filter: Option<&MapPartVisibilityFilter>,
         main_frustum: Option<&Frustum>,
+        active_mirror: Option<PlanarMirrorSpec>,
     ) {
         let workgroups_x = self.config.width.div_ceil(16);
         let workgroups_y = self.config.height.div_ceil(16);
@@ -98,6 +100,11 @@ impl RenderContext {
                     timestamp_writes: None,
                     occlusion_query_set: None,
                 });
+                let decal_bg = if active_mirror.is_some_and(|m| m.should_clip_post_fog_decals()) {
+                    &self.mirror_decal_geometry_bind_group
+                } else {
+                    &self.geometry_bind_group
+                };
                 for item in maps {
                     self.draw_map_batches_for_group_with_camera(
                         &mut rpass,
@@ -105,7 +112,7 @@ impl RenderContext {
                         item.texture_bind_groups,
                         BatchGroup::Decal,
                         &self.geometry_pipeline.decal_fogged_pipeline,
-                        &self.geometry_bind_group,
+                        decal_bg,
                         vis_filter,
                         main_frustum,
                     );

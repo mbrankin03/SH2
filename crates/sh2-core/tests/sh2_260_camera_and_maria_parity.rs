@@ -39,17 +39,19 @@ fn retail_bg_path(rel: &str) -> PathBuf {
 
 #[test]
 fn sh2_260_ps09_stairwell_floor_normal_slowdown_and_retail_unscaled_y_tracking() {
-    // 1. Golden-vector check on `vc_renewal_cam_data` (`sh2pc.exe` `FUN_0051c100` `0x0051c100`):
-    //    With a 200 mm vertical delta, prototype `/ 500.0` braked velocity to `0.4 * accel_y`,
-    //    whereas retail `sh2pc.exe` passes raw mm (`200.0`) so velocity accelerates at full `accel_y`.
+    // 1. Golden-vector check on `vc_renewal_cam_data` (`SLUS_202.28` `vcRenewalCamData`
+    //    `0x0019c840`, `view/vc_main.c:3421-3424`, `SH2-273`):
+    //    `/ 500.0` Y scaling brakes smoothly inside 333 mm (`200 mm -> lim = 600 mm/s`,
+    //    preventing `ob01` Slot #1 bounce) while allowing full `accel_y` acceleration at
+    //    `>= 333 mm` (`500 mm -> lim = 1500 >= max_spd_y = 1000 mm/s`) for `ps09` stairwells.
     let mut cam_pos = Vec3::new(0.0, 1000.0, 0.0);
-    let cam_tgt = Vec3::new(0.0, 1200.0, 0.0);
+    let cam_tgt_far = Vec3::new(0.0, 1500.0, 0.0);
     let mut cam_velo = Vec3::new(0.0, 600.0, 0.0);
     let mut mv_ang_y = 0.0;
     let dt = 1.0 / 60.0;
     vc_renewal_cam_data(
         &mut cam_pos,
-        cam_tgt,
+        cam_tgt_far,
         &mut cam_velo,
         &mut mv_ang_y,
         &CAM_MV_PRM_NRML,
@@ -58,8 +60,25 @@ fn sh2_260_ps09_stairwell_floor_normal_slowdown_and_retail_unscaled_y_tracking()
     );
     assert!(
         cam_velo.y > 600.0,
-        "retail sh2pc.exe FUN_0051c100 must not prematurely brake Y at 200 mm delta (got velo.y={})",
+        "SLUS_202.28 vcRenewalCamData must accelerate at full accel_y at 500 mm delta (got velo.y={})",
         cam_velo.y
+    );
+    let mut cam_pos_near = Vec3::new(0.0, 1000.0, 0.0);
+    let cam_tgt_near = Vec3::new(0.0, 1200.0, 0.0);
+    let mut cam_velo_near = Vec3::new(0.0, 800.0, 0.0);
+    vc_renewal_cam_data(
+        &mut cam_pos_near,
+        cam_tgt_near,
+        &mut cam_velo_near,
+        &mut mv_ang_y,
+        &CAM_MV_PRM_NRML,
+        false,
+        dt,
+    );
+    assert!(
+        (cam_velo_near.y - 600.0).abs() < 1e-3,
+        "SLUS_202.28 vcRenewalCamData / 500.0 must brake Y to 600.0 mm/s at 200 mm delta (got velo.y={})",
+        cam_velo_near.y
     );
 
     // 2. Retail `ps09.cld` + `ps09.cam` stairwell descent check (`Stage 28`).

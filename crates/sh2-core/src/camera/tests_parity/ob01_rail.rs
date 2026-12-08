@@ -313,3 +313,85 @@ fn test_retail_ob01_cam_record1_frames_james_at_parking_lot_and_railing() {
         );
     }
 }
+
+#[test]
+fn test_sh2_273_retail_ob01_slot4_uses_retail_ps2_pc_height_not_sh2ee_overhead() {
+    let resolver = AssetPathResolver::resolve();
+    if !resolver.data_dir.join("bg/ob/ob01.cam").exists() {
+        return;
+    }
+
+    // Playtest `SH2-273` (`note_20261208_141331`): James outside the restroom door on `ob01`.
+    let pos_restroom_curb = Vec3::new(20_341.303, -21.222, -6_051.624);
+    let yaw_curb = -38.102_f32.to_radians();
+
+    let mut ctrl = Ps2CameraController::new();
+    assert!(
+        ctrl.load_room_cam_with_resolver(&resolver, "ob01", false),
+        "retail data/bg/ob/ob01.cam must load"
+    );
+    ctrl.reset_to_player(pos_restroom_curb, yaw_curb);
+    for _ in 0..120 {
+        ctrl.tick(pos_restroom_curb, yaw_curb, 0.0, 0.0);
+    }
+    assert_eq!(
+        ctrl.active_road_index,
+        Some(4),
+        "restroom curb must select ob01.cam record [4]"
+    );
+    let eye = ctrl.curr_snapshot.eye;
+    // Retail `data/bg/ob/ob01.cam` Record [4] has `lim_rd.max_hy = -2000.0` -> `cam_y ≈ -1744.8 mm`
+    // (NOT SH2:EE's `-2720.0` override which raised the camera to `-2372.9 mm`).
+    assert!(
+        (eye.y - (-1_744.8)).abs() < 25.0,
+        "retail data/bg/ob/ob01.cam slot [4] cam_y must be ≈ -1744.8 mm, got {:.2}",
+        eye.y
+    );
+}
+
+#[test]
+fn test_sh2_273_ob01_slot1_fence_camera_has_no_vertical_bounce_on_reversal() {
+    let resolver = AssetPathResolver::resolve();
+    if !resolver.data_dir.join("bg/ob/ob01.cam").exists() {
+        return;
+    }
+
+    let mut ctrl = Ps2CameraController::new();
+    assert!(
+        ctrl.load_room_cam_with_resolver(&resolver, "ob01", false),
+        "retail data/bg/ob/ob01.cam must load"
+    );
+
+    // Start at `Z = -12000`, walk rapidly toward the chain-link fence (`Z = -15325`,
+    // `note_20261208_141356`), then reverse direction immediately to stress Y braking
+    // (`SLUS_202.28` `vcRenewalCamData` `0x0019c840` `/ 500.0` Y scaling).
+    let start_pos = Vec3::new(19_749.584, -24.020, -12_000.0);
+    let yaw_fence = 179.423_f32.to_radians();
+    ctrl.reset_to_player(start_pos, yaw_fence);
+
+    let dt = 1.0 / 60.0;
+    let mut z = start_pos.z;
+    let mut max_overshoot_mm: f32 = 0.0;
+    for tick in 0..150 {
+        if tick < 80 {
+            z = (z - 2_500.0 * dt).max(-15_325.0);
+        } else {
+            z += 2_000.0 * dt;
+        }
+        let pos = Vec3::new(start_pos.x, start_pos.y, z);
+        ctrl.tick(pos, yaw_fence, 0.0, 0.0);
+        assert_eq!(ctrl.active_road_index, Some(1));
+        if tick >= 80 {
+            // Positive `(eye.y - cam_tgt.y)` means camera overshot downward past the rising target.
+            let tgt_y = ctrl.raw_state.cam_tgt_pos[1];
+            max_overshoot_mm = max_overshoot_mm.max(ctrl.curr_snapshot.eye.y - tgt_y);
+        }
+    }
+
+    // Without `/ 500.0` Y braking, reversal overshoot exceeded +500 mm (visible vertical bounce);
+    // with `SLUS_202.28` `/ 500.0` braking, tracking stays smoothly damped (< 160 mm lag, no bounce).
+    assert!(
+        max_overshoot_mm < 160.0,
+        "ob01 slot [1] fence reversal must not bounce vertically (max_overshoot={max_overshoot_mm:.1} mm)"
+    );
+}

@@ -212,6 +212,8 @@ fn sh2_209_transparent_map_batch_writes_depth_matching_sh2pc_and_slus() {
             group,
             material_index: 0,
             geo_id: 0,
+            bounds_min: [0.0; 3],
+            bounds_max: [0.0; 3],
             positions: vec![
                 [150.0, 150.0, 0.0],
                 [-150.0, 150.0, 0.0],

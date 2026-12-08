@@ -112,6 +112,8 @@ fn sh2_122_grazing_normal_front_facing_quad_is_not_discarded_and_backface_is_cul
             group: BatchGroup::Opaque,
             material_index: 0,
             geo_id: 0,
+            bounds_min: [0.0; 3],
+            bounds_max: [0.0; 3],
             // In right-handed view with `eye = (0, 0, 500)`, `target = (0, 0, 0)`, `up = (0, -1, 0)`:
             // `right = fwd x up = (-1, 0, 0)`, so `+X` is screen-left and `-Y` is screen-up.
             // CCW front-facing in screen space:

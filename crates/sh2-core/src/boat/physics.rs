@@ -180,6 +180,9 @@ impl RowboatWaveState {
     pub fn integrate_control(&mut self, dt: f32) -> (f32, f32) {
         let mut roll = 0.0;
         let mut pitch = 0.0;
+        // Scale 30 Hz per-frame energy decay (`BoatCheckControl` `0x0026d040` / `sh2pc.exe`
+        // `0x0053f1d0` L9263, L9282, L9303) by `dt * 30.0` so 60 Hz+ matches 30 Hz PS2 timing.
+        let decay_scale = (dt * 30.0).max(0.0);
 
         if self.energy_y != 0.0 {
             self.timer_y += dt;
@@ -187,7 +190,7 @@ impl RowboatWaveState {
                 self.timer_y -= 2.0;
             }
             self.height_y = -self.energy_y * (self.timer_y * PI).sin();
-            self.energy_y -= self.energy_y * BOAT_HEAVE_DECAY;
+            self.energy_y -= self.energy_y * (BOAT_HEAVE_DECAY * decay_scale).min(1.0);
             if self.energy_y.abs() < BOAT_WAVE_ENERGY_EPSILON {
                 self.energy_y = 0.0;
                 self.timer_y = 0.0;
@@ -207,7 +210,7 @@ impl RowboatWaveState {
             };
             self.amplitude_x = ((self.energy_x * 2.0) / BOAT_WAVE_ENERGY_DIVISOR).sqrt();
             self.height_x = self.amplitude_x * (self.timer_x * PI).sin();
-            self.energy_x -= self.energy_x * BOAT_ROLL_DECAY;
+            self.energy_x -= self.energy_x * (BOAT_ROLL_DECAY * decay_scale).min(1.0);
             if self.energy_x.abs() < BOAT_WAVE_ENERGY_EPSILON {
                 self.energy_x = 0.0;
                 self.timer_x = 0.0;
@@ -228,7 +231,7 @@ impl RowboatWaveState {
             };
             self.amplitude_z = ((self.energy_z * 2.0) / BOAT_WAVE_ENERGY_DIVISOR).sqrt();
             self.height_z = self.amplitude_z * (self.timer_z * PI).sin();
-            self.energy_z -= self.energy_z * BOAT_ROLL_DECAY;
+            self.energy_z -= self.energy_z * (BOAT_ROLL_DECAY * decay_scale).min(1.0);
             if self.energy_z.abs() < BOAT_WAVE_ENERGY_EPSILON {
                 self.energy_z = 0.0;
                 self.timer_z = 0.0;
@@ -450,5 +453,34 @@ pub fn resolve_sh2ee_rowboat_spawn(
         (ROWBOAT_HOTEL_DOCK_POS_MM, ROWBOAT_HOTEL_DOCK_YAW_RAD)
     } else {
         (default_pos, default_yaw)
+    }
+}
+
+#[cfg(test)]
+mod sh2_287_tests {
+    use super::*;
+
+    #[test]
+    fn boat_wave_decay_scales_cleanly_between_30hz_and_60hz() {
+        let mut s30 = RowboatWaveState {
+            energy_x: 100.0,
+            energy_y: 100.0,
+            energy_z: 100.0,
+            ..Default::default()
+        };
+        let mut s60 = s30;
+
+        // 1 tick at 30 Hz = exact PS2 0.01 heave / 0.02 roll decay
+        s30.integrate_control(1.0 / 30.0);
+        assert!((s30.energy_y - 99.0).abs() < 1e-4);
+        assert!((s30.energy_x - 98.0).abs() < 1e-4);
+        assert!((s30.energy_z - 98.0).abs() < 1e-4);
+
+        // 2 ticks at 60 Hz match 30 Hz decay within second-order Euler tolerance (~0.01%)
+        s60.integrate_control(1.0 / 60.0);
+        s60.integrate_control(1.0 / 60.0);
+        assert!((s60.energy_y - s30.energy_y).abs() < 0.02);
+        assert!((s60.energy_x - s30.energy_x).abs() < 0.02);
+        assert!((s60.energy_z - s30.energy_z).abs() < 0.02);
     }
 }

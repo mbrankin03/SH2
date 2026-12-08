@@ -105,10 +105,26 @@ pub fn parse_mdl(data: &[u8]) -> Result<ModelFile, AssetError> {
         }
     }
 
-    // 3b. Texture mapping metadata (main_texture_ids and texture_pairs)
+    // 3b. Pre-computed bone-pair offset matrices (`pcms_ofs` at `base + 0x1C`, `pairs_count * 64`
+    // bytes; `SLUS_202.28` `model3_vu0_n.c` `0x001297a0:330-335`) & texture mapping metadata.
     let pcms_ofs = read_u32(data, base + 28)? as usize;
     let tex_blocks_count = read_u32(data, base + 48)? as usize;
     let tex_id_count = read_u32(data, base + 56)? as usize;
+
+    let mut pair_matrices = Vec::with_capacity(pairs_count);
+    for i in 0..pairs_count {
+        let mo = base + pcms_ofs + i * 64;
+        if mo + 64 <= data.len() {
+            let mut m = [[0.0f32; 4]; 4];
+            #[allow(clippy::needless_range_loop)]
+            for col in 0..4 {
+                for row in 0..4 {
+                    m[row][col] = read_f32(data, mo + (col * 4 + row) * 4)?;
+                }
+            }
+            pair_matrices.push(m);
+        }
+    }
 
     let mut meta = base + pcms_ofs + 64 * pairs_count;
     let mut main_texture_ids = Vec::with_capacity(tex_blocks_count);
@@ -472,6 +488,7 @@ pub fn parse_mdl(data: &[u8]) -> Result<ModelFile, AssetError> {
         initial_matrices,
         inv_initial_matrices,
         pairs,
+        pair_matrices,
         primitives,
         strip_indices,
         vertices,

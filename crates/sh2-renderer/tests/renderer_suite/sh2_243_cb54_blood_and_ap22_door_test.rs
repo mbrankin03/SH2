@@ -267,6 +267,8 @@ fn sh2_243_all_four_blood_colors_and_non_subtractive_fallback_render() {
         name: "lit_floor".to_string(),
         batches: vec![sh2_assets::formats::map::MapBatch {
             geo_id: 0,
+            bounds_min: [0.0; 3],
+            bounds_max: [0.0; 3],
             material_index: 0,
             group: sh2_assets::formats::map::BatchGroup::Opaque,
             positions: vec![

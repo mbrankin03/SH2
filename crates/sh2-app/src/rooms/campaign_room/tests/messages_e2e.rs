@@ -144,12 +144,14 @@ fn test_program_driven_message_and_clear_lifecycle() {
                 id: 0,
                 pages: vec!["Stage msg 0".to_string()],
                 colored_pages: Vec::new(),
+                page_meta: Vec::new(),
                 text: "Stage msg 0".to_string(),
             },
             DialogueMessage {
                 id: 1,
                 pages: vec!["Page A".to_string(), "Page B".to_string()],
                 colored_pages: Vec::new(),
+                page_meta: Vec::new(),
                 text: "Page A\x0CPage B".to_string(),
             },
         ],
@@ -159,6 +161,7 @@ fn test_program_driven_message_and_clear_lifecycle() {
             id: 0,
             pages: vec!["It's locked.".to_string()],
             colored_pages: Vec::new(),
+            page_meta: Vec::new(),
             text: "It's locked.".to_string(),
         }],
     };
@@ -439,6 +442,7 @@ fn test_sh2_213_gamepad_confirm_edge_triggers_and_dismisses_campaign_message() {
             id: 0,
             pages: vec!["A sign reads: Silent Hill.".to_string()],
             colored_pages: Vec::new(),
+            page_meta: Vec::new(),
             text: "A sign reads: Silent Hill.".to_string(),
         }],
     };

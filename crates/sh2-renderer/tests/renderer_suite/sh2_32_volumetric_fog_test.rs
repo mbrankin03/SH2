@@ -116,6 +116,8 @@ fn build_synthetic_corridor_map() -> MapFile {
         name: "synthetic_fog_corridor".to_string(),
         batches: vec![MapBatch {
             geo_id: 0,
+            bounds_min: [0.0; 3],
+            bounds_max: [0.0; 3],
             material_index: 0,
             group: BatchGroup::Opaque,
             positions,

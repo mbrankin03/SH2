@@ -6,6 +6,8 @@ fn make_triangle_batch(group: BatchGroup, material_index: usize, x_offset: f32) 
         group,
         material_index,
         geo_id: 0,
+        bounds_min: [0.0; 3],
+        bounds_max: [0.0; 3],
         positions: vec![
             [x_offset, 0.0, 0.0],
             [x_offset + 10.0, 0.0, 0.0],

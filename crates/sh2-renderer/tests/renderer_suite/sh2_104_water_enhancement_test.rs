@@ -435,6 +435,8 @@ fn make_sloped_bed_map(
         group: BatchGroup::Opaque,
         material_index: 0,
         geo_id: 0,
+        bounds_min: [0.0; 3],
+        bounds_max: [0.0; 3],
         positions: vec![
             [x0, y_near, z0],
             [x1, y_near, z0],

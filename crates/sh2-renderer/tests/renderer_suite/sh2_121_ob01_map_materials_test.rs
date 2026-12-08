@@ -152,6 +152,8 @@ fn sh2_121_untextured_material_color_modulates_rendered_pixels() {
             group: BatchGroup::Opaque,
             material_index: 0,
             geo_id: 0,
+            bounds_min: [0.0; 3],
+            bounds_max: [0.0; 3],
             positions: vec![
                 [-2.0, -2.0, 0.0],
                 [2.0, -2.0, 0.0],

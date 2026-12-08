@@ -28,10 +28,12 @@
 
 mod charmap;
 mod charmap_table;
+mod types;
 
 pub use charmap::{
     char_to_sh2_glyph, sh2_glyph_to_char, SH2_FONT_HALF_GLYPH_COUNT, SH2_LATIN_GLYPH_LIMIT,
 };
+pub use types::{DialogueMessage, MesLayoutOp, MesPageMeta};
 
 use crate::error::AssetError;
 use std::path::Path;
@@ -86,20 +88,6 @@ pub fn interpolate_mes_colored_spans(
         .iter()
         .map(|(color, text)| (*color, interpolate_mes_slots(text, slots)))
         .collect()
-}
-
-/// A parsed dialogue message consisting of one or more formatted pages.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DialogueMessage {
-    /// Zero-based message index in the `.mes` table.
-    pub id: usize,
-    /// Pages of plain text contained in this message.
-    pub pages: Vec<String>,
-    /// Pages with inline `fontSetColor` (`0x001b73a0`) palette indices `(color_idx, text)` preserved
-    /// (e.g., `0` = white, `3` = green item-of-interest highlight from `0xFF 0x03`).
-    pub colored_pages: Vec<Vec<(u8, String)>>,
-    /// Full text with pages joined by form-feed (`\x0C`).
-    pub text: String,
 }
 
 /// Collection of dialogue messages parsed from a `.mes` file.
@@ -223,17 +211,19 @@ pub fn parse_mes(data: &[u8]) -> Result<MessageTable, AssetError> {
                 id: i,
                 pages: Vec::new(),
                 colored_pages: Vec::new(),
+                page_meta: Vec::new(),
                 text: String::new(),
             });
             continue;
         }
 
-        let (pages, colored_pages) = decode_message_stream(data, start, end);
+        let (pages, colored_pages, page_meta) = decode_message_stream(data, start, end);
         let text = pages.join("\x0C");
         messages.push(DialogueMessage {
             id: i,
             pages,
             colored_pages,
+            page_meta,
             text,
         });
     }
@@ -254,34 +244,43 @@ fn push_ch(cur_page: &mut String, cur_spans: &mut Vec<(u8, String)>, color: u8, 
     cur_spans.push((color, s));
 }
 
+#[allow(clippy::too_many_arguments)]
 fn flush_page(
     pages: &mut Vec<String>,
     colored_pages: &mut Vec<Vec<(u8, String)>>,
+    page_meta: &mut Vec<MesPageMeta>,
     cur_page: &mut String,
     cur_spans: &mut Vec<(u8, String)>,
+    cur_ops: &mut Vec<MesLayoutOp>,
     cur_color: &mut u8,
+    end_ctrl: u16,
 ) {
     let trimmed = cur_page.trim().to_string();
     if !trimmed.is_empty() {
         pages.push(trimmed);
         colored_pages.push(std::mem::take(cur_spans));
+        page_meta.push(MesPageMeta::from_end_ctrl(
+            end_ctrl,
+            std::mem::take(cur_ops),
+        ));
     } else {
         cur_spans.clear();
+        cur_ops.clear();
     }
     cur_page.clear();
     *cur_color = 0;
 }
 
-fn decode_message_stream(
-    data: &[u8],
-    start: usize,
-    end: usize,
-) -> (Vec<String>, Vec<Vec<(u8, String)>>) {
+type DecodedMessagePages = (Vec<String>, Vec<Vec<(u8, String)>>, Vec<MesPageMeta>);
+
+fn decode_message_stream(data: &[u8], start: usize, end: usize) -> DecodedMessagePages {
     let mut p = start;
     let mut pages = Vec::new();
     let mut colored_pages: Vec<Vec<(u8, String)>> = Vec::new();
+    let mut page_meta: Vec<MesPageMeta> = Vec::new();
     let mut cur_page = String::new();
     let mut cur_spans: Vec<(u8, String)> = Vec::new();
+    let mut cur_ops: Vec<MesLayoutOp> = Vec::new();
     let mut cur_color: u8 = 0;
     let mut byte_packed = false;
     let mut at_page_start = true;
@@ -311,22 +310,26 @@ fn decode_message_stream(
                 continue;
             }
             if word == 0xFFFF {
+                // Consume trailing 16-bit `end_ctrl` word (`fontNextMessage` `0x001b9cb0`).
+                let (end_ctrl, should_break) = if p + 1 < end {
+                    let ec = u16::from_le_bytes([data[p], data[p + 1]]);
+                    p += 2;
+                    (ec, (ec & 0x8000) != 0)
+                } else {
+                    (0x8000, true)
+                };
                 flush_page(
                     &mut pages,
                     &mut colored_pages,
+                    &mut page_meta,
                     &mut cur_page,
                     &mut cur_spans,
+                    &mut cur_ops,
                     &mut cur_color,
+                    end_ctrl,
                 );
                 at_page_start = true;
-                // Consume trailing 16-bit `end_ctrl` word (`fontNextMessage` `0x001b9cb0`).
-                if p + 1 < end {
-                    let end_ctrl = u16::from_le_bytes([data[p], data[p + 1]]);
-                    p += 2;
-                    if (end_ctrl & 0x8000) != 0 {
-                        break;
-                    }
-                } else {
+                if should_break {
                     break;
                 }
                 continue;
@@ -345,8 +348,11 @@ fn decode_message_stream(
                         push_ch(&mut cur_page, &mut cur_spans, cur_color, ch);
                     }
                 }
-                // Layout/position control words (`0xF800..=0xFFFC` excluding `0xFFE0..=0xFFE9`): omit cleanly.
-                _ => {}
+                other => {
+                    if let Some(op) = MesLayoutOp::from_control_word(other) {
+                        cur_ops.push(op);
+                    }
+                }
             }
             continue;
         }
@@ -377,25 +383,29 @@ fn decode_message_stream(
             if b == 0xFF {
                 match arg {
                     0xFF => {
-                        flush_page(
-                            &mut pages,
-                            &mut colored_pages,
-                            &mut cur_page,
-                            &mut cur_spans,
-                            &mut cur_color,
-                        );
                         // Align to 16-bit boundary and consume `end_ctrl` (`0x001b9cb0`).
                         if !p.is_multiple_of(2) {
                             p += 1;
                         }
-                        at_page_start = true;
-                        if p + 1 < end {
-                            let end_ctrl = u16::from_le_bytes([data[p], data[p + 1]]);
+                        let (end_ctrl, should_break) = if p + 1 < end {
+                            let ec = u16::from_le_bytes([data[p], data[p + 1]]);
                             p += 2;
-                            if (end_ctrl & 0x8000) != 0 {
-                                break;
-                            }
+                            (ec, (ec & 0x8000) != 0)
                         } else {
+                            (0x8000, true)
+                        };
+                        flush_page(
+                            &mut pages,
+                            &mut colored_pages,
+                            &mut page_meta,
+                            &mut cur_page,
+                            &mut cur_spans,
+                            &mut cur_ops,
+                            &mut cur_color,
+                            end_ctrl,
+                        );
+                        at_page_start = true;
+                        if should_break {
                             break;
                         }
                     }
@@ -410,11 +420,19 @@ fn decode_message_stream(
                         }
                     }
                     0x00..=0x63 => cur_color = arg,
-                    // Yes/No & layout tags (`0xF5..=0xFC`).
-                    _ => {}
+                    other => {
+                        let ctrl = u16::from_be_bytes([0xFF, other]);
+                        if let Some(op) = MesLayoutOp::from_control_word(ctrl) {
+                            cur_ops.push(op);
+                        }
+                    }
+                }
+            } else {
+                let ctrl = u16::from_be_bytes([b, arg]);
+                if let Some(op) = MesLayoutOp::from_control_word(ctrl) {
+                    cur_ops.push(op);
                 }
             }
-            // `0xE1..=0xFE` (`0xF8xx` Y pos, `0xFAxx` X pos, `0xFCxx`/`0xFDxx` kern, `0xFExx` rule): drop cleanly.
             continue;
         }
 
@@ -427,12 +445,15 @@ fn decode_message_stream(
     flush_page(
         &mut pages,
         &mut colored_pages,
+        &mut page_meta,
         &mut cur_page,
         &mut cur_spans,
+        &mut cur_ops,
         &mut cur_color,
+        0x8000,
     );
 
-    (pages, colored_pages)
+    (pages, colored_pages, page_meta)
 }
 
 #[cfg(test)]

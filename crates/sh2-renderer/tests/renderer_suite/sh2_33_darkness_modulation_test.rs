@@ -37,6 +37,8 @@ fn build_wall_map() -> MapFile {
         name: "sh2_33_dark_wall".to_string(),
         batches: vec![MapBatch {
             geo_id: 0,
+            bounds_min: [0.0; 3],
+            bounds_max: [0.0; 3],
             material_index: 0,
             group: BatchGroup::Opaque,
             positions,

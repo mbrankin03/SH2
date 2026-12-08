@@ -84,6 +84,7 @@ fn transparent_sort_pool_isolates_multiple_non_reflected_instances_of_same_mesh(
         initial_matrices: vec![id_mat],
         inv_initial_matrices: vec![id_mat],
         pairs: vec![],
+        pair_matrices: vec![],
         primitives: vec![ModelPrimitive {
             bone_indices: vec![0],
             pair_indices: vec![],

@@ -33,6 +33,8 @@ fn synthetic_floor_room() -> MapFile {
         batches: vec![MapBatch {
             material_index: 0,
             geo_id: 0,
+            bounds_min: [0.0; 3],
+            bounds_max: [0.0; 3],
             positions: vec![
                 [-4000.0, 0.0, -4000.0],
                 [4000.0, 0.0, -4000.0],

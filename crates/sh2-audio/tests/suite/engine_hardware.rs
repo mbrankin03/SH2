@@ -79,6 +79,7 @@ fn test_dialogue_subtitles_and_ducking() {
                 "Could you really be in this town?".to_string(),
             ],
             colored_pages: Vec::new(),
+            page_meta: Vec::new(),
             text: "Mary...\x0cCould you really be in this town?".to_string(),
         };
 
@@ -312,6 +313,7 @@ fn test_sh2_242_cutscene_voice_pause_resume_and_drama_demo_sync() {
             id: 42,
             pages: vec!["Line 1".into(), "Line 2".into()],
             colored_pages: Vec::new(),
+            page_meta: Vec::new(),
             text: "Line 1\x0cLine 2".into(),
         };
         engine

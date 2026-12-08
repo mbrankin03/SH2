@@ -108,6 +108,19 @@ pub(super) fn parse_mesh_group(
             continue;
         }
 
+        // Exact 32-byte chunk culling AABB (`m + 0x00..0x10` min vec4, `m + 0x10..0x20` max vec4;
+        // `sh2pc.exe` `FUN_005b4870` `0x005b4870` -> `FUN_005b65f0` `0x005b65f0`).
+        let bounds_min = [
+            read_f32(data, m)?,
+            read_f32(data, m + 4)?,
+            read_f32(data, m + 8)?,
+        ];
+        let bounds_max = [
+            read_f32(data, m + 16)?,
+            read_f32(data, m + 20)?,
+            read_f32(data, m + 24)?,
+        ];
+
         let vtx_ofs = read_u32(data, m + 32)? as usize;
         let idx_ofs = read_u32(data, m + 36)? as usize;
         let idx_len = read_u32(data, m + 40)? as usize;
@@ -173,7 +186,15 @@ pub(super) fn parse_mesh_group(
 
         for ((material, section), tris) in acc {
             if !tris.is_empty() && section < sections.len() {
-                collect_batch(map, group, &sections[section], material, &tris);
+                collect_batch(
+                    map,
+                    group,
+                    &sections[section],
+                    material,
+                    &tris,
+                    bounds_min,
+                    bounds_max,
+                );
             }
         }
     }
@@ -197,6 +218,19 @@ fn parse_decals(data: &[u8], base: usize, map: &mut MapFile) -> Result<(), Asset
         if g + 48 > data.len() {
             continue;
         }
+
+        // Exact 32-byte decal chunk culling AABB (`g + 0x00..0x10` min vec4, `g + 0x10..0x20` max vec4;
+        // `sh2pc.exe` `FUN_005b4870` `0x005b4870` -> `FUN_005b65f0` `0x005b65f0`).
+        let bounds_min = [
+            read_f32(data, g)?,
+            read_f32(data, g + 4)?,
+            read_f32(data, g + 8)?,
+        ];
+        let bounds_max = [
+            read_f32(data, g + 16)?,
+            read_f32(data, g + 20)?,
+            read_f32(data, g + 24)?,
+        ];
 
         let vtx_ofs = read_u32(data, g + 32)? as usize;
         let idx_ofs = read_u32(data, g + 36)? as usize;
@@ -239,7 +273,15 @@ fn parse_decals(data: &[u8], base: usize, map: &mut MapFile) -> Result<(), Asset
             }
 
             if !tris.is_empty() && section < sections.len() {
-                collect_batch(map, BatchGroup::Decal, &sections[section], material, &tris);
+                collect_batch(
+                    map,
+                    BatchGroup::Decal,
+                    &sections[section],
+                    material,
+                    &tris,
+                    bounds_min,
+                    bounds_max,
+                );
             }
         }
     }
@@ -389,6 +431,8 @@ fn collect_batch(
     sec: &VertexSection,
     material: usize,
     tris: &[u32],
+    bounds_min: [f32; 3],
+    bounds_max: [f32; 3],
 ) {
     let mut used_map = HashMap::new();
     let mut batch_pos = Vec::new();
@@ -420,6 +464,8 @@ fn collect_batch(
             group,
             material_index: material,
             geo_id: 0,
+            bounds_min,
+            bounds_max,
             positions: batch_pos,
             uvs: batch_uv,
             colors: batch_col,

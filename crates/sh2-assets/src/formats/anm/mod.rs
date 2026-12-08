@@ -30,11 +30,11 @@ pub use math::{
 };
 pub use parser::parse_anm;
 pub use skinning::{
-    blend_frame_in_place, compute_bind_locals, compute_skin_matrices,
+    apply_axis_angle_delta, blend_frame_in_place, compute_bind_locals, compute_skin_matrices,
     compute_skin_matrices_with_inv, compute_skin_matrices_with_inv_into, evaluate_pose,
     evaluate_pose_into, evaluate_split_body_pose, evaluate_split_body_pose_into,
     hermite_slerp_euler_zyx, interpolate_frames, interpolate_frames_hermite,
-    interpolate_frames_hermite_into, interpolate_frames_into, slerp_euler_zyx,
+    interpolate_frames_hermite_into, interpolate_frames_into, rodrigues_matrix, slerp_euler_zyx,
 };
 
 /// Transform track encoding types declared in the 4-bit nibbles of block headers.

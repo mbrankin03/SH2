@@ -13,7 +13,12 @@
 //!   - Playable Maria (`0x10e`): `move_col.radius = 150.0` (`0x43160000`), `hit_col.radius = 125.00001` (`0x42fa0001`).
 //! - **Interpolation:** `close_to_value` steps each radius and forward offset by `5.0` mm/tick (`0x40a00000`).
 
+mod column_expansion;
 mod cylinder;
+pub use column_expansion::{
+    cl_permit_column_expansion, cl_permit_column_expansion_ps2_proto, CL_PERM_COL_EXP_FLG_PC,
+    CL_PERM_COL_EXP_FLG_PS2_PROTO,
+};
 pub use cylinder::CharacterCylinder;
 use glam::Vec3;
 
@@ -51,7 +56,7 @@ pub const PLAYER_WEAPON_COLUMN_TABLE: [[f32; 8]; 10] = [
     [0.35, 0.05, 0.29999998, 0.05, 0.55, 0.23, 0.45, 0.23],
     // Weapon 2 (Pipe)
     [0.45, 0.05, 0.4, 0.05, 0.55, 0.05, 0.45, 0.05],
-    // Weapon 3 (Great Knife)
+    // Weapon 3 (Chainsaw)
     [0.65, 0.2, 0.5, 0.2, 0.65, 0.2, 0.5, 0.2],
     // Weapon 4 (Handgun)
     [0.4, 0.15, 0.35, 0.15, 0.45, 0.17, 0.4, 0.17],
@@ -61,7 +66,7 @@ pub const PLAYER_WEAPON_COLUMN_TABLE: [[f32; 8]; 10] = [
     [0.4, 0.1, 0.35, 0.1, 0.5, 0.1, 0.4, 0.1],
     // Weapon 7 (Hyper Spray)
     [0.45, 0.12, 0.4, 0.12, 0.45, 0.12, 0.4, 0.12],
-    // Weapon 8 (Chainsaw)
+    // Weapon 8 (Great Knife)
     [0.45, 0.18, 0.4, 0.18, 0.5, 0.18, 0.4, 0.18],
     // Weapon 9 (Maria Cleaver — retail PC)
     [0.3, 0.05, 0.25, 0.05, 0.5, 0.23, 0.4, 0.23],
@@ -375,5 +380,20 @@ impl PlayerColumnState {
     ) {
         let target = self.compute_target(pos, action, override_to_base);
         self.close_to_target(pos, yaw, &target);
+    }
+
+    /// Room-gated variant applying `clPermitColumnExpansion(room_id)` (`SLUS_202.28` `0x0013a750`
+    /// / `sh2pc.exe` `0x005252a0`, called via `PlayerUpdateStatus` `0x0021c050`):
+    /// when `cl_permit_column_expansion(room_id)` is `false`, `override_to_base` is forced `true`.
+    pub fn step_for_room(
+        &mut self,
+        pos: Vec3,
+        yaw: f32,
+        action: PlayerColumnAction,
+        room_id: usize,
+        extra_override_to_base: bool,
+    ) {
+        let override_to_base = extra_override_to_base || !cl_permit_column_expansion(room_id);
+        self.step(pos, yaw, action, override_to_base);
     }
 }

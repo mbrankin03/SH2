@@ -19,9 +19,17 @@
 //! - **`TeddyBearLookFix` (`Patches/TeddyBearLookFix.cpp`, `0x00542769`):**
 //!   - Ignores `kind == 0x0727` (`i_bear`) once game flag `0xAA` (`170`, `Bent needle` acquired) is set.
 
+pub mod arm_pitch;
 pub mod pose;
 pub mod search_area;
 pub mod target_selection;
+
+pub use arm_pitch::{
+    arm_pitch_bones_for_weapon, compute_desired_arm_pitch, BothArmsPitchTracker,
+    ARM_PITCH_BONES_WEAPON1, ARM_PITCH_BONES_WEAPON3, ARM_PITCH_CLAMP_DEFAULT_RAD,
+    ARM_PITCH_CLAMP_WEAPON3_RAD, ARM_PITCH_SHOULDER_Y_OFFSET_MM, ARM_PITCH_SLEW_SPEED_PC,
+    ARM_PITCH_SLEW_SPEED_PS2,
+};
 
 pub use search_area::{
     enemy_look_target_y_offset_mm, PlayerSearchArea, DEFAULT_LOOK_SEARCH_RADIUS_MM,
@@ -217,7 +225,7 @@ pub fn compute_desired_neck_angles(
     (pitch, yaw)
 }
 
-fn close_to_angle_target(
+pub(super) fn close_to_angle_target(
     target: f32,
     min_rad: f32,
     max_rad: f32,
@@ -235,7 +243,7 @@ fn close_to_angle_target(
     }
 }
 
-fn wrap_angle_pi(mut a: f32) -> f32 {
+pub(super) fn wrap_angle_pi(mut a: f32) -> f32 {
     while a > std::f32::consts::PI {
         a -= std::f32::consts::TAU;
     }

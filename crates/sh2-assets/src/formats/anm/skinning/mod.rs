@@ -1,10 +1,19 @@
 //! Forward kinematics pose evaluation, matrix skinning, and frame interpolation/blending.
 
+mod rodrigues;
+#[cfg(test)]
+mod tests;
+
+pub use rodrigues::{apply_axis_angle_delta, rodrigues_matrix};
+
 use super::math::{
     euler_to_matrix, euler_to_quat, mat4_inverse, mat4_mul, quat_hermite_slerp, quat_slerp,
     quat_to_euler, vec3_hermite_catmull_rom,
 };
-use super::{AnimationFrame, BoneTransform};
+use super::{AnimationFrame, AnimationTrackType, BoneTransform};
+use rodrigues::{
+    has_valid_axis_angle_delta, interpolate_bone_rotation, interpolate_bone_translation,
+};
 
 /// Computes local parent-relative 4x4 bind transform matrices for all bones from initial bind matrices.
 ///
@@ -58,7 +67,6 @@ pub fn evaluate_pose_into(
         if let Some(Some(ref bone)) = frame.bones.get(i) {
             if let Some(rot) = bone.rotation {
                 let rot_m = euler_to_matrix(rot);
-                // Assign upper-left 3x3 rotation
                 #[allow(clippy::needless_range_loop)]
                 for r in 0..3 {
                     for c in 0..3 {
@@ -86,16 +94,6 @@ pub fn evaluate_pose_into(
 /// Zero-allocation split-body pose evaluation matching `SLUS_202.28`
 /// `shCharacterPlayingExecAnimeOne` (`0x0011e290`, `Chacter/m3_sc.c:926-935`) and
 /// `shCharacterAnimeReconstruct` (`0x00100b10`, `Chacter/anime.c:543-552`).
-///
-/// For each bone `i`:
-/// - Samples local rotation/translation from `lower_frame` when `is_lower_bone(i)` is `true`,
-///   or from `upper_frame` otherwise.
-/// - On dual-root skeletons (`parents[0] == 255 && parents[1] == 255`, e.g. `lll_jms.mdl` where
-///   bone `0` is the upper-body waist root and bone `1` is the lower-body pelvis root), bone `0`
-///   copies its translation `(tx, ty, tz)` from bone `1`'s resolved lower-body translation
-///   (`shCharacterAnimeReconstruct` `0x00100b10` `param_3 != 0`: `bone[0].trans = bone[1].trans`),
-///   preserving walk/strafe pelvis bobbing with zero waist disconnect.
-/// - Runs a single hierarchical forward-kinematics pass (`parent * local`) into `out_world`.
 pub fn evaluate_split_body_pose_into<F>(
     parents: &[u8],
     bind_locals: &[[[f32; 4]; 4]],
@@ -138,7 +136,6 @@ pub fn evaluate_split_body_pose_into<F>(
         if let Some(Some(ref bone)) = src_frame.bones.get(i) {
             if let Some(rot) = bone.rotation {
                 let rot_m = euler_to_matrix(rot);
-                // Assign upper-left 3x3 rotation
                 #[allow(clippy::needless_range_loop)]
                 for r in 0..3 {
                     for c in 0..3 {
@@ -277,8 +274,10 @@ pub fn hermite_slerp_euler_zyx(
 
 /// Zero-allocation variant of [`interpolate_frames`] writing into a pre-allocated [`AnimationFrame`] buffer.
 ///
-/// Uses unit quaternion Slerp (`slerp_euler_zyx`) for all bone rotations to prevent gimbal lock
-/// and preserve constant angular velocity across 120–240 Hz+ sub-frame steps.
+/// Honors `.anm` track types `3..=6` Rodrigues `axis_angle_delta` and Case 6 `next_translation`
+/// (`SLUS_202.28` `shExec` `0x001002c0` / `shCharacterAnimeReconstruct` `0x00100b10` / `sh2pc.exe`
+/// `FUN_0054fdc0` `0x0054fdc0`), and uses unit quaternion Slerp (`slerp_euler_zyx`) for standard
+/// track types `1..=2` across 120–240 Hz+ sub-frame steps.
 pub fn interpolate_frames_into(
     frame_a: &AnimationFrame,
     frame_b: &AnimationFrame,
@@ -292,7 +291,6 @@ pub fn interpolate_frames_into(
     }
 
     let alpha = alpha.clamp(0.0, 1.0);
-    let inv_alpha = 1.0 - alpha;
 
     for i in 0..bone_count {
         let b_a = frame_a.bones.get(i).and_then(|x| x.as_ref());
@@ -300,21 +298,30 @@ pub fn interpolate_frames_into(
 
         match (b_a, b_b) {
             (Some(a), Some(b)) => {
-                let rot = match (a.rotation, b.rotation) {
-                    (Some(ra), Some(rb)) => Some(slerp_euler_zyx(ra, rb, alpha)),
-                    (Some(ra), None) => Some(ra),
-                    (None, Some(rb)) => Some(rb),
-                    (None, None) => None,
+                let rot = interpolate_bone_rotation(a, b, alpha);
+                let trans = interpolate_bone_translation(a, b, alpha);
+                out.bones.push(Some(BoneTransform {
+                    rotation: rot,
+                    translation: trans,
+                    next_translation: a.next_translation,
+                    axis_angle_delta: a.axis_angle_delta,
+                    nibble_flag: a.nibble_flag,
+                    track_type: a.track_type,
+                }));
+            }
+            (Some(a), None) => {
+                let rot = match (a.rotation, has_valid_axis_angle_delta(a.axis_angle_delta)) {
+                    (Some(ra), Some(delta)) => Some(apply_axis_angle_delta(ra, delta, alpha)),
+                    (r, _) => r,
                 };
-                let trans = match (a.translation, b.translation) {
-                    (Some(ta), Some(tb)) => Some([
-                        ta[0] * inv_alpha + tb[0] * alpha,
-                        ta[1] * inv_alpha + tb[1] * alpha,
-                        ta[2] * inv_alpha + tb[2] * alpha,
+                let inv_alpha = 1.0 - alpha;
+                let trans = match (a.translation, a.next_translation) {
+                    (Some(ta), Some(tn)) => Some([
+                        ta[0] * inv_alpha + tn[0] * alpha,
+                        ta[1] * inv_alpha + tn[1] * alpha,
+                        ta[2] * inv_alpha + tn[2] * alpha,
                     ]),
-                    (Some(ta), None) => Some(ta),
-                    (None, Some(tb)) => Some(tb),
-                    (None, None) => None,
+                    (t, _) => t,
                 };
                 out.bones.push(Some(BoneTransform {
                     rotation: rot,
@@ -325,7 +332,6 @@ pub fn interpolate_frames_into(
                     track_type: a.track_type,
                 }));
             }
-            (Some(a), None) => out.bones.push(Some(a.clone())),
             (None, Some(b)) => out.bones.push(Some(b.clone())),
             (None, None) => out.bones.push(None),
         }
@@ -334,6 +340,11 @@ pub fn interpolate_frames_into(
 
 /// Zero-allocation 4-keyframe $C^1$ Spherical Cubic Hermite / Squad bone interpolation
 /// between `frame_1` and `frame_2` using neighboring tangent frames `frame_0` and `frame_3`.
+///
+/// When `frame_1` carries an explicit `.anm` Case `3..=6` Rodrigues `axis_angle_delta` or
+/// Case 6 `DualTranslationAndRotation` `next_translation`, applies the exact PS2/PC sub-frame
+/// transform (`shCharacterAnimeReconstruct` `0x00100b10`) while preserving Squad/Catmull-Rom
+/// interpolation for standard Case `1..=2` keyframes at 120–240 Hz+.
 pub fn interpolate_frames_hermite_into(
     frame_0: &AnimationFrame,
     frame_1: &AnimationFrame,
@@ -349,6 +360,7 @@ pub fn interpolate_frames_hermite_into(
     }
 
     let alpha = alpha.clamp(0.0, 1.0);
+    let inv_alpha = 1.0 - alpha;
 
     for i in 0..bone_count {
         let b0 = frame_0.bones.get(i).and_then(|x| x.as_ref());
@@ -358,26 +370,43 @@ pub fn interpolate_frames_hermite_into(
 
         match (b1, b2) {
             (Some(a), Some(b)) => {
-                let rot = match (a.rotation, b.rotation) {
-                    (Some(r1), Some(r2)) => {
-                        let r0 = b0.and_then(|x| x.rotation).unwrap_or(r1);
-                        let r3 = b3.and_then(|x| x.rotation).unwrap_or(r2);
-                        Some(hermite_slerp_euler_zyx(r0, r1, r2, r3, alpha))
+                let rot = if let (Some(r1), Some(delta)) =
+                    (a.rotation, has_valid_axis_angle_delta(a.axis_angle_delta))
+                {
+                    Some(apply_axis_angle_delta(r1, delta, alpha))
+                } else {
+                    match (a.rotation, b.rotation) {
+                        (Some(r1), Some(r2)) => {
+                            let r0 = b0.and_then(|x| x.rotation).unwrap_or(r1);
+                            let r3 = b3.and_then(|x| x.rotation).unwrap_or(r2);
+                            Some(hermite_slerp_euler_zyx(r0, r1, r2, r3, alpha))
+                        }
+                        (Some(r1), None) => Some(r1),
+                        (None, Some(r2)) => Some(r2),
+                        (None, None) => None,
                     }
-                    (Some(r1), None) => Some(r1),
-                    (None, Some(r2)) => Some(r2),
-                    (None, None) => None,
                 };
-                let trans = match (a.translation, b.translation) {
-                    (Some(t1), Some(t2)) => {
-                        let t0 = b0.and_then(|x| x.translation).unwrap_or(t1);
-                        let t3 = b3.and_then(|x| x.translation).unwrap_or(t2);
-                        Some(vec3_hermite_catmull_rom(t0, t1, t2, t3, alpha))
-                    }
-                    (Some(t1), None) => Some(t1),
-                    (None, Some(t2)) => Some(t2),
-                    (None, None) => None,
-                };
+                let trans =
+                    if let (AnimationTrackType::DualTranslationAndRotation, Some(ta), Some(tn)) =
+                        (a.track_type, a.translation, a.next_translation)
+                    {
+                        Some([
+                            ta[0] * inv_alpha + tn[0] * alpha,
+                            ta[1] * inv_alpha + tn[1] * alpha,
+                            ta[2] * inv_alpha + tn[2] * alpha,
+                        ])
+                    } else {
+                        match (a.translation, b.translation) {
+                            (Some(t1), Some(t2)) => {
+                                let t0 = b0.and_then(|x| x.translation).unwrap_or(t1);
+                                let t3 = b3.and_then(|x| x.translation).unwrap_or(t2);
+                                Some(vec3_hermite_catmull_rom(t0, t1, t2, t3, alpha))
+                            }
+                            (Some(t1), None) => Some(t1),
+                            (None, Some(t2)) => Some(t2),
+                            (None, None) => None,
+                        }
+                    };
                 out.bones.push(Some(BoneTransform {
                     rotation: rot,
                     translation: trans,
@@ -452,8 +481,8 @@ pub fn blend_frame_in_place(prev_frame: &AnimationFrame, alpha: f32, target: &mu
     }
 }
 
-/// Interpolates between two animation frames using unit quaternion Slerp for rotations
-/// and linear interpolation for translations.
+/// Interpolates between two animation frames using Rodrigues `axis_angle_delta` / Case 6
+/// `next_translation` when present, or unit quaternion Slerp and linear translation lerp.
 pub fn interpolate_frames(
     frame_a: &AnimationFrame,
     frame_b: &AnimationFrame,

@@ -71,6 +71,7 @@ fn per_model_material_specular_preserves_maria_eyes_and_detects_james() {
         initial_matrices: vec![Mat4::IDENTITY.to_cols_array_2d()],
         inv_initial_matrices: vec![Mat4::IDENTITY.to_cols_array_2d()],
         pairs: Vec::new(),
+        pair_matrices: Vec::new(),
         primitives: (0..4)
             .map(|_| ModelPrimitive {
                 bone_indices: vec![0],

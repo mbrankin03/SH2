@@ -150,9 +150,10 @@ pub fn parse_anm(
         return parse_anm_with_stride(data, 41, parents);
     }
 
-    // For synthetic unit test buffers or custom tracks, check if any candidate stride cleanly decodes
-    // ONLY when the buffer is small or exact stride failed, EXCEPT never map a 35/36-bone gameplay
-    // track onto a 64/73-bone high-LOD cutscene skeleton whose facial/hair bones are interleaved!
+    // Audit note (`SH2-287`): On PS2/PC (`SLUS_202.28` `shExec` `0x001002c0`), every `.anm`
+    // frame has a fixed `(bone_count + 7) & !7` nibble stride tied to its target skeleton.
+    // This bounded fallback (`bone_count <= 48`, excluding interleaved 64/73-bone cutscene rigs)
+    // supports synthetic test streams and cross-LOD gameplay tracks whose exact stride differed.
     if bone_count <= 48 {
         for &candidate in &[41usize, 36, 35, 32, 40, 48, 24, 16, 8] {
             if candidate != bone_count && is_valid_anm_stride(data, candidate, parents) {
@@ -470,8 +471,10 @@ fn parse_anm_with_stride(
         for i in (0..n_frames).rev() {
             let k0 = prev_kfs[i];
             let k1 = if i + 1 < n_frames { next_kf } else { i };
-            // Only bridge sparse hold intervals up to 6 frames (e.g. 10 Hz / 15 Hz cutscene sampling);
-            // if a prop is stationary for longer than 6 frames, hold its pose rather than drifting.
+            // Audit note (`SH2-287`): `shCharacterDramaAnimeExecMain` (`0x001018b0`, `anime.c:1024-1033`)
+            // skips zero-delta hold frames (`iStack_4 == 0`) until the next keyframe. Capping bridged
+            // spans at `<= 6` frames covers 10 Hz (span 3) and 5 Hz (span 6) cutscene tracks while
+            // keeping long stationary prop holds frozen rather than drifting across an entire scene.
             if k1 > k0 && (k1 - k0) <= 6 {
                 keyframe_spans[i] = (k0, k1);
             } else {

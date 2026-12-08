@@ -212,13 +212,16 @@ pub fn cl_check_sub_column_to_column(
     let r1 = source.radius;
     let r2 = target.radius;
 
-    // 3D AABB overlap test (`sh2pc.exe` `0x00529c50` lines 5554-5556)
+    // Symmetric 3D AABB overlap test (`SLUS_202.28` `clCheckSubColumnToColumn` `0x00131f90`,
+    // `Collision/cl_calc2.c:718-728`: `_vsub(source + r1, target - r2)` and
+    // `_vsub(target + r2, source - r1)`). Note: retail PC `sh2pc.exe` `0x00529c50` duplicated
+    // the `(source + r) < (target - r)` half instead of testing `(target + r2) < (source - r1)`.
     if target.y_bottom < source.y_top
         || source.y_bottom < target.y_top
-        || (r2 + source.center_z) < (target.center_z - r1)
-        || (r2 + source.center_x) < (target.center_x - r1)
-        || (r1 + source.center_x) < (target.center_x - r2)
-        || (r1 + source.center_z) < (target.center_z - r2)
+        || (source.center_x + r1) < (target.center_x - r2)
+        || (source.center_z + r1) < (target.center_z - r2)
+        || (target.center_x + r2) < (source.center_x - r1)
+        || (target.center_z + r2) < (source.center_z - r1)
     {
         return None;
     }
@@ -370,4 +373,25 @@ pub fn cl_add_wall_collect_vector(acc: &mut Vec3, add: Vec3, hit_count: &mut usi
         cl_add_collect_vector(acc, add);
     }
     *hit_count += 1;
+}
+
+#[cfg(test)]
+mod sh2_287_tests {
+    use super::*;
+
+    #[test]
+    fn column_to_column_aabb_rejects_symmetrically_in_all_four_quadrants() {
+        let src = CollisionColumn::new(0.0, 0.0, 0.0, -800.0, 100.0, 1);
+        for (tx, tz) in [(250.0, 0.0), (-250.0, 0.0), (0.0, 250.0), (0.0, -250.0)] {
+            let tgt = CollisionColumn::new(tx, 0.0, tz, -800.0, 100.0, 1);
+            assert!(
+                cl_check_sub_column_to_column(&src, &tgt).is_none(),
+                "expected reject at ({tx}, {tz})"
+            );
+        }
+        // Overlapping on -X and -Z must still produce symmetric pushout
+        let overlap = CollisionColumn::new(-150.0, 0.0, 0.0, -800.0, 100.0, 1);
+        let push = cl_check_sub_column_to_column(&src, &overlap).expect("overlap should hit");
+        assert!((push.x - (-51.0)).abs() < 1e-4);
+    }
 }

@@ -24,14 +24,16 @@ mod shader_validation_tests;
 
 pub use blitter::SurfaceBlitter;
 pub use context::{
-    generate_normal_roughness_mipmap_chain_rgba, perspective_rh_reverse_z, prepare_map_texture_cpu,
+    downsample_rgba8_to_max_dim, generate_normal_roughness_mipmap_chain_rgba,
+    perspective_rh_reverse_z, prepare_astc_texture_cpu, prepare_map_texture_cpu,
     prepare_map_texture_cpu_owned, prepare_map_texture_cpu_with_atlas_mode,
     prepare_map_texture_from_map_tex, prepare_map_texture_from_map_tex_with_atlas_mode,
     prepare_mipmapped_texture_cpu, prepare_mipmapped_texture_cpu_owned,
     prepare_normal_roughness_texture_cpu, prepare_normal_roughness_texture_cpu_owned,
     prepare_normal_roughness_texture_cpu_with_atlas_mode, prepare_precompressed_dds_cpu,
-    prepare_precompressed_dds_cpu_with_atlas_mode, PreparedGpuTexture, RenderContext,
-    RendererConfig, SkeletalDrawItem,
+    prepare_precompressed_dds_cpu_with_atlas_mode, select_memory_hints, PreparedGpuTexture,
+    RenderContext, RendererConfig, SkeletalDrawItem, TextureCompressionLayout,
+    RGBA8_FALLBACK_MAX_DIM,
 };
 pub use fmv::{FmvUniforms, FmvVideoPipeline, GpuYuvVideoSurface};
 pub use frustum::Frustum;

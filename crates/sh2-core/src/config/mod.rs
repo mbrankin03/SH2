@@ -61,6 +61,30 @@ impl AppConfig {
         }
     }
 
+    /// Applies the Handheld / Low-RAM & Thermal profile (`SH2-298`), enabling
+    /// `video.handheld_low_ram_mode` (which selects `wgpu::MemoryHints::MemoryUsage` at GPU init)
+    /// and configuring low-VRAM / low-thermal graphics defaults:
+    /// - `resolution = InternalResolution::Res720p` (`1280x720`)
+    /// - `outdoor_streaming_mode = OutdoorStreamingMode::ClassicPs2LoadBg2x2`
+    /// - `texture_quality = WorldTextureQuality::Sh2eeHd`
+    /// - `shadow_quality = ShadowQualityMode::EnhancedEditionSoft`
+    /// - `clustered_lighting = false`, `contact_gtao = false`, `volumetric_light = false`,
+    ///   `enable_water_reflections = false`
+    ///
+    /// Strict 1:1 [`EnhancedPreset::Ps2Authentic`] is never altered unless the player explicitly
+    /// enables this profile.
+    pub fn apply_handheld_low_ram_profile(&mut self) {
+        self.video.handheld_low_ram_mode = true;
+        self.video.resolution = InternalResolution::Res720p;
+        self.video.outdoor_streaming_mode = OutdoorStreamingMode::ClassicPs2LoadBg2x2;
+        self.video.texture_quality = WorldTextureQuality::Sh2eeHd;
+        self.video.shadow_quality = ShadowQualityMode::EnhancedEditionSoft;
+        self.video.clustered_lighting = false;
+        self.video.contact_gtao = false;
+        self.video.volumetric_light = false;
+        self.video.enable_water_reflections = false;
+    }
+
     /// Applies one of the 3 full version presets (`Ps2Authentic`, `Sh2ee`, `NativeEnhanced`) across
     /// all enhanced video, audio, and camera toggles in a single atomic operation.
     pub fn apply_enhanced_preset(&mut self, preset: EnhancedPreset) {

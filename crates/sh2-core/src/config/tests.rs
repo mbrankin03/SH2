@@ -4,7 +4,15 @@ use super::*;
 fn test_config_defaults_and_cycling() {
     let mut cfg = AppConfig::default();
     assert_eq!(cfg.video.resolution, InternalResolution::Native);
-    assert_eq!(cfg.video.resolution.next(), InternalResolution::Res1080p);
+    assert_eq!(cfg.video.resolution.next(), InternalResolution::Res720p);
+    assert_eq!(
+        InternalResolution::Res720p.dimensions(1920, 1080),
+        (1280, 720)
+    );
+    assert_eq!(
+        InternalResolution::Res720p.next(),
+        InternalResolution::Res1080p
+    );
     assert_eq!(cfg.video.resolution.prev(), InternalResolution::Res4k);
 
     assert_eq!(cfg.video.display_mode.next(), WindowDisplayMode::Windowed);
@@ -285,5 +293,45 @@ fn test_config_serialization_roundtrip_and_legacy_instant_compat() {
     assert_eq!(
         legacy.effective_loading_screen_style(),
         LoadingScreenStyle::Instant
+    );
+    assert!(!legacy.video.handheld_low_ram_mode);
+}
+
+#[test]
+fn test_handheld_low_ram_profile_and_ps2_authentic_untouched() {
+    let mut cfg = AppConfig::default();
+    cfg.apply_enhanced_preset(EnhancedPreset::NativeEnhanced);
+    assert!(cfg.video.clustered_lighting);
+    assert!(cfg.video.contact_gtao);
+    assert!(cfg.video.volumetric_light);
+    assert!(cfg.video.enable_water_reflections);
+    assert!(!cfg.video.handheld_low_ram_mode);
+
+    cfg.apply_handheld_low_ram_profile();
+    assert!(cfg.video.handheld_low_ram_mode);
+    assert_eq!(cfg.video.resolution, InternalResolution::Res720p);
+    assert_eq!(
+        cfg.video.outdoor_streaming_mode,
+        OutdoorStreamingMode::ClassicPs2LoadBg2x2
+    );
+    assert_eq!(cfg.video.texture_quality, WorldTextureQuality::Sh2eeHd);
+    assert_eq!(
+        cfg.video.shadow_quality,
+        ShadowQualityMode::EnhancedEditionSoft
+    );
+    assert!(!cfg.video.clustered_lighting);
+    assert!(!cfg.video.contact_gtao);
+    assert!(!cfg.video.volumetric_light);
+    assert!(!cfg.video.enable_water_reflections);
+
+    // Strict 1:1 Ps2Authentic remains completely untouched by default.
+    let mut ps2 = AppConfig::default();
+    ps2.apply_enhanced_preset(EnhancedPreset::Ps2Authentic);
+    assert_eq!(ps2.detect_enhanced_preset(), EnhancedPreset::Ps2Authentic);
+    assert!(!ps2.video.handheld_low_ram_mode);
+    assert_eq!(ps2.video.texture_quality, WorldTextureQuality::OriginalPs2);
+    assert_eq!(
+        ps2.video.shadow_quality,
+        ShadowQualityMode::ClassicPs2Stencil
     );
 }

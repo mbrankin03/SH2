@@ -55,6 +55,21 @@ pub(super) fn init_window_and_gpu(
     }))
     .expect("Failed to find suitable Vulkan GPU adapter compatible with window surface");
 
+    let adapter_info = adapter.get_info();
+    let memory_hints = sh2_renderer::select_memory_hints(
+        cfg!(target_os = "android"),
+        startup_config.video.handheld_low_ram_mode,
+    );
+    tracing::info!(
+        "[GPU] Adapter: {} ({:?}, {:?}) | Driver: {} ({}) | MemoryHints: {:?}",
+        adapter_info.name,
+        adapter_info.device_type,
+        adapter_info.backend,
+        adapter_info.driver,
+        adapter_info.driver_info,
+        memory_hints,
+    );
+
     let adapter_features = adapter.features();
     let mut required_features = wgpu::Features::empty();
     if adapter_features.contains(wgpu::Features::TEXTURE_COMPRESSION_BC) {
@@ -69,7 +84,7 @@ pub(super) fn init_window_and_gpu(
             label: Some("SH2 Render Device"),
             required_features,
             required_limits: wgpu::Limits::default(),
-            memory_hints: Default::default(),
+            memory_hints,
         },
         None,
     ))

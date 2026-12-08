@@ -65,8 +65,13 @@ fn test_sh2_18_full_menu_and_options_flow() {
     controller.handle_nav(MenuNavAction::Confirm);
     assert_eq!(controller.options_menu.active_tab, OptionsTab::Video);
 
-    // Video Options: Modify Resolution (Native -> 1080p)
+    // Video Options: Modify Resolution (Native -> 720p -> 1080p)
     assert_eq!(controller.options_menu.selected_index, 0);
+    controller.handle_nav(MenuNavAction::Right);
+    assert_eq!(
+        controller.options_menu.draft_config.video.resolution,
+        InternalResolution::Res720p
+    );
     controller.handle_nav(MenuNavAction::Right);
     assert_eq!(
         controller.options_menu.draft_config.video.resolution,

@@ -8,9 +8,10 @@ use sh2_assets::formats::map::MapTexture;
 use sh2_assets::formats::texture::generate_mipmap_chain_rgba;
 
 use super::textures::{
-    generate_normal_roughness_mipmap_chain_rgba, prepare_map_texture_cpu_with_atlas_mode,
-    prepare_mipmapped_texture_cpu_owned, prepare_normal_roughness_texture_cpu_with_atlas_mode,
-    PreparedGpuTexture, MAP_CUTOUT_NATIVE_MIP_FLOOR,
+    downsample_rgba8_to_max_dim, generate_normal_roughness_mipmap_chain_rgba,
+    prepare_map_texture_cpu_with_atlas_mode, prepare_mipmapped_texture_cpu_owned,
+    prepare_normal_roughness_texture_cpu_with_atlas_mode, PreparedGpuTexture,
+    TextureCompressionLayout, MAP_CUTOUT_NATIVE_MIP_FLOOR, RGBA8_FALLBACK_MAX_DIM,
 };
 
 /// Prepares a pre-compressed `.dds` surface (`BC1`, `BC3`, or `BC7`) for GPU upload (`SH2-219`):
@@ -49,10 +50,10 @@ pub fn prepare_precompressed_dds_cpu_with_atlas_mode(
         supports_bc && w0 >= 4 && h0 >= 4 && w0.is_multiple_of(4) && h0.is_multiple_of(4);
 
     if can_use_bc && dds.mip_levels.len() > 1 {
-        let (format, block_bytes) = match dds.format {
-            DdsBcFormat::Bc1 => (wgpu::TextureFormat::Bc1RgbaUnorm, 8u32),
-            DdsBcFormat::Bc3 => (wgpu::TextureFormat::Bc3RgbaUnorm, 16u32),
-            DdsBcFormat::Bc7 => (wgpu::TextureFormat::Bc7RgbaUnorm, 16u32),
+        let compression = match dds.format {
+            DdsBcFormat::Bc1 => TextureCompressionLayout::Bc1,
+            DdsBcFormat::Bc3 => TextureCompressionLayout::Bc3,
+            DdsBcFormat::Bc7 => TextureCompressionLayout::Bc7,
         };
         let mip_levels: Vec<(u32, u32, Vec<u8>)> = dds
             .mip_levels
@@ -72,9 +73,8 @@ pub fn prepare_precompressed_dds_cpu_with_atlas_mode(
             return Some(PreparedGpuTexture {
                 width: w0,
                 height: h0,
-                format,
-                block_bytes,
-                is_bc: true,
+                format: compression.texture_format(),
+                compression,
                 use_bilinear_1x: is_packed_atlas,
                 mip_levels,
             });
@@ -87,9 +87,8 @@ pub fn prepare_precompressed_dds_cpu_with_atlas_mode(
         return Some(PreparedGpuTexture {
             width: w0,
             height: h0,
-            format: wgpu::TextureFormat::Bc7RgbaUnorm,
-            block_bytes: 16,
-            is_bc: true,
+            format: TextureCompressionLayout::Bc7.texture_format(),
+            compression: TextureCompressionLayout::Bc7,
             use_bilinear_1x: is_packed_atlas,
             mip_levels,
         });
@@ -97,9 +96,9 @@ pub fn prepare_precompressed_dds_cpu_with_atlas_mode(
 
     let rgba0 = dds.decode_level0_rgba().ok()?;
     if can_use_bc && w0 >= 16 && h0 >= 16 {
-        let (format, dxt_kind, block_bytes) = match dds.format {
-            DdsBcFormat::Bc1 => (wgpu::TextureFormat::Bc1RgbaUnorm, 1u8, 8u32),
-            DdsBcFormat::Bc3 => (wgpu::TextureFormat::Bc3RgbaUnorm, 5u8, 16u32),
+        let (compression, dxt_kind) = match dds.format {
+            DdsBcFormat::Bc1 => (TextureCompressionLayout::Bc1, 1u8),
+            DdsBcFormat::Bc3 => (TextureCompressionLayout::Bc3, 5u8),
             DdsBcFormat::Bc7 => unreachable!("handled above"),
         };
         if let Some((_, _, level0_bc)) = dds.mip_levels.into_iter().next() {
@@ -110,9 +109,8 @@ pub fn prepare_precompressed_dds_cpu_with_atlas_mode(
                 return Some(PreparedGpuTexture {
                     width: w0,
                     height: h0,
-                    format,
-                    block_bytes,
-                    is_bc: true,
+                    format: compression.texture_format(),
+                    compression,
                     use_bilinear_1x: true,
                     mip_levels: vec![(w0, h0, level0_bc)],
                 });
@@ -140,36 +138,43 @@ pub fn prepare_precompressed_dds_cpu_with_atlas_mode(
             return Some(PreparedGpuTexture {
                 width: w0,
                 height: h0,
-                format,
-                block_bytes,
-                is_bc: true,
+                format: compression.texture_format(),
+                compression,
                 use_bilinear_1x: is_packed_atlas,
                 mip_levels,
             });
         }
     }
 
+    // Cap uncompressed RGBA8 fallback surfaces on `!supports_bc` GPUs (e.g. ASTC-only mobile GPUs)
+    // to `1024` px via box-filter downsampling before mip generation to avoid 4x–8x VRAM OOM spikes (`SH2-298`).
+    let (fb_w, fb_h, fb_rgba) = if !supports_bc {
+        downsample_rgba8_to_max_dim(w0, h0, rgba0, RGBA8_FALLBACK_MAX_DIM, is_normal_roughness)
+    } else {
+        (w0, h0, rgba0)
+    };
+
     if is_normal_roughness {
         Some(prepare_normal_roughness_texture_cpu_with_atlas_mode(
-            w0,
-            h0,
-            rgba0,
+            fb_w,
+            fb_h,
+            fb_rgba,
             supports_bc,
             is_packed_atlas,
         ))
     } else if is_packed_atlas {
         Some(prepare_map_texture_cpu_with_atlas_mode(
-            w0,
-            h0,
-            rgba0,
+            fb_w,
+            fb_h,
+            fb_rgba,
             supports_bc,
             true,
         ))
     } else {
         Some(prepare_mipmapped_texture_cpu_owned(
-            w0,
-            h0,
-            rgba0,
+            fb_w,
+            fb_h,
+            fb_rgba,
             supports_bc,
         ))
     }
@@ -213,9 +218,8 @@ pub fn prepare_map_texture_from_map_tex_with_atlas_mode(
                 return Some(PreparedGpuTexture {
                     width: w0,
                     height: h0,
-                    format: wgpu::TextureFormat::Bc1RgbaUnorm,
-                    block_bytes: 8,
-                    is_bc: true,
+                    format: TextureCompressionLayout::Bc1.texture_format(),
+                    compression: TextureCompressionLayout::Bc1,
                     use_bilinear_1x: true,
                     mip_levels: vec![(w0, h0, level0_bc)],
                 });
@@ -242,9 +246,8 @@ pub fn prepare_map_texture_from_map_tex_with_atlas_mode(
                 return Some(PreparedGpuTexture {
                     width: w0,
                     height: h0,
-                    format: wgpu::TextureFormat::Bc1RgbaUnorm,
-                    block_bytes: 8,
-                    is_bc: true,
+                    format: TextureCompressionLayout::Bc1.texture_format(),
+                    compression: TextureCompressionLayout::Bc1,
                     use_bilinear_1x: is_packed_atlas,
                     mip_levels,
                 });
@@ -273,9 +276,8 @@ pub fn prepare_map_texture_from_map_tex_with_atlas_mode(
                         return Some(PreparedGpuTexture {
                             width: w0,
                             height: h0,
-                            format: wgpu::TextureFormat::Bc3RgbaUnorm,
-                            block_bytes: 16,
-                            is_bc: true,
+                            format: TextureCompressionLayout::Bc3.texture_format(),
+                            compression: TextureCompressionLayout::Bc3,
                             use_bilinear_1x: true,
                             mip_levels: vec![(w0, h0, level0_bc)],
                         });
@@ -295,9 +297,8 @@ pub fn prepare_map_texture_from_map_tex_with_atlas_mode(
                     return Some(PreparedGpuTexture {
                         width: w0,
                         height: h0,
-                        format: wgpu::TextureFormat::Bc3RgbaUnorm,
-                        block_bytes: 16,
-                        is_bc: true,
+                        format: TextureCompressionLayout::Bc3.texture_format(),
+                        compression: TextureCompressionLayout::Bc3,
                         use_bilinear_1x: true,
                         mip_levels,
                     });
@@ -316,9 +317,8 @@ pub fn prepare_map_texture_from_map_tex_with_atlas_mode(
                 return Some(PreparedGpuTexture {
                     width: w0,
                     height: h0,
-                    format: wgpu::TextureFormat::Bc3RgbaUnorm,
-                    block_bytes: 16,
-                    is_bc: true,
+                    format: TextureCompressionLayout::Bc3.texture_format(),
+                    compression: TextureCompressionLayout::Bc3,
                     use_bilinear_1x: false,
                     mip_levels,
                 });
@@ -327,10 +327,15 @@ pub fn prepare_map_texture_from_map_tex_with_atlas_mode(
     }
 
     let rgba = tex.into_rgba().ok()?;
+    let (fb_w, fb_h, fb_rgba) = if !supports_bc {
+        downsample_rgba8_to_max_dim(w0, h0, rgba, RGBA8_FALLBACK_MAX_DIM, false)
+    } else {
+        (w0, h0, rgba)
+    };
     Some(prepare_map_texture_cpu_with_atlas_mode(
-        w0,
-        h0,
-        rgba,
+        fb_w,
+        fb_h,
+        fb_rgba,
         supports_bc,
         is_packed_atlas,
     ))
@@ -407,7 +412,30 @@ mod tests {
         let prepared = prepare_precompressed_dds_cpu(dds, false, false)
             .expect("RGBA fallback when !supports_bc");
         assert_eq!(prepared.format, wgpu::TextureFormat::Rgba8Unorm);
-        assert!(!prepared.is_bc);
+        assert_eq!(prepared.compression, TextureCompressionLayout::Uncompressed);
+    }
+
+    #[test]
+    fn precompressed_dds_2k_rgba8_fallback_caps_resolution_to_1024_when_bc_unsupported() {
+        // 2048x2048 BC1 surface on an ASTC-only GPU (`supports_bc == false`) must box-filter
+        // down to 1024x1024 before mip generation to avoid 4x–8x RGBA8 VRAM OOM spikes.
+        let bc1_2k = vec![0xFFu8; (2048 / 4) * (2048 / 4) * 8];
+        let dds = PrecompressedDds {
+            width: 2048,
+            height: 2048,
+            format: DdsBcFormat::Bc1,
+            mip_levels: vec![(2048, 2048, bc1_2k)],
+        };
+        let prepared = prepare_precompressed_dds_cpu(dds, false, false)
+            .expect("capped RGBA8 fallback when !supports_bc");
+        assert_eq!(prepared.format, wgpu::TextureFormat::Rgba8Unorm);
+        assert_eq!(prepared.compression, TextureCompressionLayout::Uncompressed);
+        assert_eq!(prepared.width, RGBA8_FALLBACK_MAX_DIM);
+        assert_eq!(prepared.height, RGBA8_FALLBACK_MAX_DIM);
+        assert_eq!(
+            (prepared.mip_levels[0].0, prepared.mip_levels[0].1),
+            (RGBA8_FALLBACK_MAX_DIM, RGBA8_FALLBACK_MAX_DIM)
+        );
     }
 
     #[test]

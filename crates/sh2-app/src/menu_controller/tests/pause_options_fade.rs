@@ -43,9 +43,18 @@ fn pause_options_fade_in_and_fade_out_transitions_and_anim_tick() {
     assert!(ctrl.pause_options_closing);
     assert_eq!(ctrl.pause_menu.sub_phase, PauseSubPhase::InOptionsMenu);
 
-    // Input during fade-out is ignored (`otn_option.c:179`)
+    // Input during fade-out is ignored (`otn_option.c:179`), including tab switch, mouse move & wheel
     let (ignored_cue, _) = ctrl.handle_pause_nav(MenuNavAction::Down);
     assert_eq!(ignored_cue, MenuSoundCue::None);
+    assert_eq!(ctrl.switch_options_tab(true), MenuSoundCue::None);
+    assert_eq!(
+        ctrl.handle_mouse_move(640.0, 360.0, 1280.0, 720.0),
+        MenuSoundCue::None
+    );
+    assert_eq!(
+        ctrl.handle_mouse_wheel(1, Some((640.0, 360.0)), 1280.0, 720.0),
+        MenuSoundCue::None
+    );
 
     // Tick 0.5 s -> halfway to black, still in InOptionsMenu
     for _ in 0..5 {

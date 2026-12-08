@@ -62,7 +62,11 @@ impl AppMenuController {
         if self.in_game_active {
             if self.pause_menu.is_open {
                 let moved = if self.pause_menu.sub_phase == PauseSubPhase::InOptionsMenu {
-                    self.route_options_mouse_move(mouse_x, mouse_y, win_w, win_h, ps2_x, ps2_y)
+                    if self.pause_options_closing {
+                        false
+                    } else {
+                        self.route_options_mouse_move(mouse_x, mouse_y, win_w, win_h, ps2_x, ps2_y)
+                    }
                 } else {
                     self.pause_menu
                         .handle_mouse_move(mouse_x, mouse_y, win_w, win_h)
@@ -269,7 +273,8 @@ impl AppMenuController {
         let in_options = (!self.in_game_active && self.title_sm.phase == TitlePhase::OptionsMenu)
             || (self.in_game_active
                 && self.pause_menu.is_open
-                && self.pause_menu.sub_phase == PauseSubPhase::InOptionsMenu);
+                && self.pause_menu.sub_phase == PauseSubPhase::InOptionsMenu
+                && !self.pause_options_closing);
         if !in_options || steps == 0 {
             return MenuSoundCue::None;
         }

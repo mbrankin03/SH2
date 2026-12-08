@@ -225,7 +225,8 @@ impl AppMenuController {
         self.revision = self.revision.wrapping_add(1);
         if self.title_sm.phase == TitlePhase::OptionsMenu
             || (self.pause_menu.is_open
-                && self.pause_menu.sub_phase == PauseSubPhase::InOptionsMenu)
+                && self.pause_menu.sub_phase == PauseSubPhase::InOptionsMenu
+                && !self.pause_options_closing)
         {
             // If switching into Audio tab and no audio devices have been populated yet, merge live discovered devices
             if ((!forward && self.options_menu.active_tab == sh2_ui::options::OptionsTab::Controls)

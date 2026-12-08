@@ -29,7 +29,7 @@ pub fn prepare_precompressed_dds_cpu(
     prepare_precompressed_dds_cpu_with_atlas_mode(dds, is_normal_roughness, supports_bc, false)
 }
 
-/// Pre-compressed `.dds` CPU preparation that caps mipmaps at [`MAP_CUTOUT_NATIVE_MIP_FLOOR`]
+/// Pre-compressed `.dds` CPU preparation that caps mipmaps at `MAP_CUTOUT_NATIVE_MIP_FLOOR`
 /// (`512`) and uses 1x bilinear filtering when `is_packed_atlas` is `true` (`!wrap_u && !wrap_v`),
 /// matching `SLUS_202.28` `shGs_InitDefaultRegsEnv` (`0x001909e0`, `MXL = 0`) and `sh2pc.exe`
 /// `FUN_00457200` / `FUN_004590c0` / `FUN_0045aaa0` (`Levels = 1` when `mip_flag == 0`) (`SH2-257`).

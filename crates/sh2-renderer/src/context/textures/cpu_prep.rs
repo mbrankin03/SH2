@@ -63,7 +63,7 @@ pub fn prepare_map_texture_cpu_owned(
 }
 
 /// Runs pure CPU preparation for a `.map` world texture, capping mipmaps at
-/// [`MAP_CUTOUT_NATIVE_MIP_FLOOR`] (`512`) and using 1x bilinear filtering (`use_bilinear_1x = true`)
+/// `MAP_CUTOUT_NATIVE_MIP_FLOOR` (`512`) and using 1x bilinear filtering (`use_bilinear_1x = true`)
 /// whenever the texture has cutout alpha OR is a non-wrapping packed `.map` atlas
 /// (`is_packed_atlas == true`, i.e. `!wrap_u && !wrap_v`), matching `SLUS_202.28`
 /// `shGs_InitDefaultRegsEnv` (`0x001909e0`, `MXL = 0`) and `sh2pc.exe` `FUN_00457200` /
@@ -325,7 +325,7 @@ pub fn prepare_normal_roughness_texture_cpu_owned(
 }
 
 /// Owned-buffer normal+roughness CPU preparation that caps mipmaps at
-/// [`MAP_CUTOUT_NATIVE_MIP_FLOOR`] (`512`) and enables 1x bilinear sampling when `is_packed_atlas`
+/// `MAP_CUTOUT_NATIVE_MIP_FLOOR` (`512`) and enables 1x bilinear sampling when `is_packed_atlas`
 /// is `true` so zero-gutter `.map` atlases never bleed tangent-space normals across sub-tile seams
 /// (`SH2-257`).
 #[must_use]

@@ -1,7 +1,8 @@
 //! On-demand texture quality switching, async loader polling, and BGM state resolution on [`AppState`].
 
 use crate::assets::{
-    find_map_file_for_room_for_quality, load_map_for_quality_from_roots, MapTierAssets,
+    find_map_file_for_room_for_quality, load_indoor_companion_maps_for_quality,
+    load_map_for_quality_from_roots, MapTierAssets,
 };
 use sh2_audio::BgmEventFlags;
 use sh2_ui::menu::{LaunchTarget, TestRoomKind};
@@ -53,6 +54,14 @@ impl AppState {
                                 &manifest.room_id,
                                 quality,
                             ) {
+                                // Discover & inherit textures for 2x2 indoor companion maps
+                                // (e.g. `ru74.map`) before `from_map_for_quality` consumes `map`.
+                                let companions = load_indoor_companion_maps_for_quality(
+                                    &map,
+                                    &manifest.map_rel_path,
+                                    &manifest.room_id,
+                                    quality,
+                                );
                                 let assets = MapTierAssets::from_map_for_quality(
                                     &self.render_ctx,
                                     map,
@@ -60,6 +69,17 @@ impl AppState {
                                 );
                                 self.gpu_map = assets.gpu_map;
                                 self.map_texture_bind_groups = assets.texture_bind_groups;
+                                self.companion_gpu_maps = companions
+                                    .into_iter()
+                                    .map(|comp| {
+                                        let comp_assets = MapTierAssets::from_map_for_quality(
+                                            &self.render_ctx,
+                                            comp,
+                                            quality,
+                                        );
+                                        (comp_assets.gpu_map, comp_assets.texture_bind_groups)
+                                    })
+                                    .collect();
                             }
                         }
                         *loaded_q = quality;

@@ -6,9 +6,9 @@ use sh2_core::campaign::CampaignNpcKind;
 use sh2_core::config::WorldTextureQuality;
 
 use crate::assets::{
-    find_map_file_for_room_for_quality, load_map_for_quality_from_roots,
-    prepare_character_texture_reload_cpu, CharacterTextureSource, EnemyAssetSlot,
-    PreparedCharacterTextureSlot, PreparedMapAssets,
+    find_map_file_for_room_for_quality, load_indoor_companion_maps_for_quality,
+    load_map_for_quality_from_roots, prepare_character_texture_reload_cpu, CharacterTextureSource,
+    EnemyAssetSlot, PreparedCharacterTextureSlot, PreparedMapAssets,
 };
 use crate::state::{ActiveMapSource, AppState};
 
@@ -43,6 +43,7 @@ pub(crate) struct PreparedTextureReload {
     /// Snapshot of `drama_demo_session.catalog_index` when spawned, preventing stale overwrites.
     pub expected_drama_catalog_index: Option<usize>,
     pub indoor_map: Option<PreparedMapAssets>,
+    pub indoor_companion_maps: Vec<PreparedMapAssets>,
     pub character: Option<Vec<PreparedCharacterTextureSlot>>,
     pub maria: Option<Vec<PreparedCharacterTextureSlot>>,
     pub npcs: Vec<(
@@ -54,6 +55,7 @@ pub(crate) struct PreparedTextureReload {
     pub enemies: Vec<(EnemyAssetSlot, Vec<PreparedCharacterTextureSlot>)>,
     pub drama_actors: Vec<(usize, Vec<PreparedCharacterTextureSlot>)>,
     pub drama_stage_map: Option<PreparedMapAssets>,
+    pub drama_companion_maps: Vec<PreparedMapAssets>,
 }
 
 /// Handle to an in-flight background texture quality reload job.
@@ -207,12 +209,23 @@ pub(crate) fn spawn_texture_reload(
     let _ = std::thread::Builder::new()
         .name("sh2-tex-quality-reload".to_string())
         .spawn(move || {
+            let mut indoor_companion_maps = Vec::new();
             let indoor_map = map_reload_spec.and_then(|spec| match spec {
                 MapReloadSpec::Campaign {
                     map_rel_path,
                     room_id,
-                } => load_map_for_quality_from_roots(&map_rel_path, &room_id, quality)
-                    .map(|m| PreparedMapAssets::prepare_cpu(m, quality, supports_bc)),
+                } => load_map_for_quality_from_roots(&map_rel_path, &room_id, quality).map(|m| {
+                    indoor_companion_maps = load_indoor_companion_maps_for_quality(
+                        &m,
+                        &map_rel_path,
+                        &room_id,
+                        quality,
+                    )
+                    .into_iter()
+                    .map(|comp| PreparedMapAssets::prepare_cpu(comp, quality, supports_bc))
+                    .collect();
+                    PreparedMapAssets::prepare_cpu(m, quality, supports_bc)
+                }),
                 MapReloadSpec::TestRoom(room) => {
                     let (map, _, _, _) = find_map_file_for_room_for_quality(room, quality);
                     Some(PreparedMapAssets::prepare_cpu(map, quality, supports_bc))
@@ -296,9 +309,16 @@ pub(crate) fn spawn_texture_reload(
                     (t.key, slots)
                 })
                 .collect();
+            let mut drama_companion_maps = Vec::new();
             let drama_stage_map = drama_stage_map_spec.and_then(|(path, stage_name)| {
-                load_map_for_quality_from_roots(&path, &stage_name, quality)
-                    .map(|m| PreparedMapAssets::prepare_cpu(m, quality, supports_bc))
+                load_map_for_quality_from_roots(&path, &stage_name, quality).map(|m| {
+                    drama_companion_maps =
+                        load_indoor_companion_maps_for_quality(&m, &path, &stage_name, quality)
+                            .into_iter()
+                            .map(|comp| PreparedMapAssets::prepare_cpu(comp, quality, supports_bc))
+                            .collect();
+                    PreparedMapAssets::prepare_cpu(m, quality, supports_bc)
+                })
             });
 
             let _ = tx.send(PreparedTextureReload {
@@ -307,6 +327,7 @@ pub(crate) fn spawn_texture_reload(
                 expected_campaign_room_id,
                 expected_drama_catalog_index,
                 indoor_map,
+                indoor_companion_maps,
                 character,
                 maria,
                 npcs,
@@ -315,6 +336,7 @@ pub(crate) fn spawn_texture_reload(
                 enemies,
                 drama_actors,
                 drama_stage_map,
+                drama_companion_maps,
             });
         });
 
@@ -353,6 +375,13 @@ pub(crate) fn step_prepared_texture_reload_upload(
             let assets = prep_map.upload_to_gpu(&state.render_ctx);
             state.gpu_map = assets.gpu_map;
             state.map_texture_bind_groups = assets.texture_bind_groups;
+            state.companion_gpu_maps = std::mem::take(&mut prepared.indoor_companion_maps)
+                .into_iter()
+                .map(|comp| {
+                    let comp_assets = comp.upload_to_gpu(&state.render_ctx);
+                    (comp_assets.gpu_map, comp_assets.texture_bind_groups)
+                })
+                .collect();
             if let Some((_, ref mut loaded_q)) = state.campaign_loaded_room {
                 *loaded_q = quality;
             }
@@ -425,6 +454,13 @@ pub(crate) fn step_prepared_texture_reload_upload(
                 let assets = prep_map.upload_to_gpu(&state.render_ctx);
                 session.stage_gpu_map = Some(assets.gpu_map);
                 session.stage_texture_bind_groups = Some(assets.texture_bind_groups);
+                session.companion_stage_maps = std::mem::take(&mut prepared.drama_companion_maps)
+                    .into_iter()
+                    .map(|comp| {
+                        let comp_assets = comp.upload_to_gpu(&state.render_ctx);
+                        (comp_assets.gpu_map, comp_assets.texture_bind_groups)
+                    })
+                    .collect();
                 session.loaded_quality = quality;
                 return false;
             }

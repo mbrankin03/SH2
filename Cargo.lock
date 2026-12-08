@@ -2021,13 +2021,18 @@ name = "sh2-app"
 version = "0.1.0"
 dependencies = [
  "android-activity",
+ "ash",
  "bytemuck",
+ "flate2",
  "gilrs",
  "glam",
  "image",
+ "libc",
  "libloading",
  "log",
  "pollster 0.4.0",
+ "serde",
+ "serde_json",
  "sh2-assets",
  "sh2-audio",
  "sh2-core",
@@ -2038,6 +2043,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "wgpu",
+ "wgpu-hal",
  "winit",
 ]
 

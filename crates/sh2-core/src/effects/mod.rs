@@ -15,6 +15,7 @@ pub mod broken_glass;
 pub mod combat_fx;
 pub mod fire_smoke;
 pub mod forest_water;
+pub mod gun_fx;
 pub mod indoor_water;
 pub mod water_rain;
 
@@ -57,6 +58,16 @@ pub use forest_water::{
     FOREST_WATER_VERTEX_COUNT, FOREST_WATER_WAVE_AMPLITUDE_MM, FOREST_WATER_WAVE_DISTANCE_MM,
     FOREST_WATER_WAVE_INTERVAL_S, FOREST_WATER_WAVE_LOST_TIME_S, FOREST_WATER_WAVE_OMEGA_DEG_S,
     FOREST_WATER_WAVE_VELOCITY_MM_S,
+};
+pub use gun_fx::{
+    efct_decrease_alpha_rate, efct_decrease_alpha_step, gun_fire_color, gun_fire_dir_angles,
+    gun_fire_object_size, gun_fire_vane_matrix, gun_smoke_color, gun_smoke_object_size,
+    sprite_rot_angle, GunFireEffect, GunFireVane, GunFxSystem, GunFxWeaponKind, GunSmokeEffect,
+    EFCT_DEG_TO_RAD, GUN_FIRE_COLOR_INDOOR_GS, GUN_FIRE_COLOR_OUTDOOR_GS,
+    GUN_FIRE_FRAME_DURATION_S, GUN_FIRE_JITTER_DEG, GUN_FIRE_UV_RECT, GUN_FIRE_VANE_COUNT,
+    GUN_SMOKE_COLOR_INDOOR_GS, GUN_SMOKE_COLOR_OUTDOOR_GS, GUN_SMOKE_EXPAND_PER_LIFETIME_MM,
+    GUN_SMOKE_FRAME_COUNT, GUN_SMOKE_FRAME_DURATION_S, GUN_SMOKE_LAYER_COUNT, GUN_SMOKE_LIFETIME_S,
+    GUN_SMOKE_UV_TILES,
 };
 pub use indoor_water::{
     frac_part, hotel_water_override, indoor_water_spec_for_room, indoor_water_specular,

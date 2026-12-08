@@ -16,12 +16,17 @@ pub const DEFAULT_SHADOW_EXTRUDE_DIST_MM: f32 = 12_000.0;
 /// Small Y-upward offset (in PS2 Y-down space: `-2.0` mm) to prevent drop-shadow Z-fighting on floors.
 pub const DROP_SHADOW_FLOOR_BIAS_MM: f32 = 2.0;
 
-/// Compact 12-byte vertex for shadow volume and drop-shadow GPU buffers.
+/// Compact 16-byte vertex for shadow volume and drop-shadow GPU buffers.
+///
+/// `alpha` is `1.0` for stencil shadow volumes and evaluates `sh2shd_get_height_for_alpha`
+/// (`SLUS_202.28` `0x0018dc50`) for floor drop shadows (`SH2-268`).
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Pod, Zeroable, PartialEq)]
 pub struct ShadowVolumeVertex {
     /// World-space position in PS2 mm (Y-down).
     pub position: [f32; 3],
+    /// Normalized per-vertex alpha multiplier in `[0.0, 1.0]` (`1.0` for stencil volumes).
+    pub alpha: f32,
 }
 
 /// Quantized vertex key (0.5 mm precision) for silhouette edge adjacency matching.
@@ -135,9 +140,25 @@ pub fn extrude_kg2_stencil_volume_into(
     scratch: &mut ShadowVolumeScratch,
     out: &mut Vec<ShadowVolumeVertex>,
 ) {
+    extrude_kg2_stencil_volume_filtered_into(kg, light_pos, extrude_dist_mm, &[], scratch, out);
+}
+
+/// Filtered variant of [`extrude_kg2_stencil_volume_into`] skipping any `.kg2` object whose
+/// `bone_or_object_id` is suppressed by `sh2shd_off_obj` (`SLUS_202.28` `0x001a5960`, `SH2-268`).
+pub fn extrude_kg2_stencil_volume_filtered_into(
+    kg: &KgFile,
+    light_pos: Vec3,
+    extrude_dist_mm: f32,
+    excluded_objects: &[u16],
+    scratch: &mut ShadowVolumeScratch,
+    out: &mut Vec<ShadowVolumeVertex>,
+) {
     let dist = extrude_dist_mm.max(500.0);
 
     for part in &kg.parts {
+        if excluded_objects.contains(&part.bone_or_object_id) {
+            continue;
+        }
         let mat = if part.has_embedded_matrix() {
             Mat4::from_cols_array_2d(&part.world_matrix)
         } else {
@@ -159,6 +180,22 @@ pub fn flatten_kg1_drop_shadow(
     floor_y: f32,
     light_dir: Vec3,
 ) -> Vec<ShadowVolumeVertex> {
+    flatten_kg1_drop_shadow_with_height_alpha(kg, bone_matrices, floor_y, light_dir, None, 0, &[])
+}
+
+/// Flattens a character `.kg1` shadow model onto `y = floor_y` with PS2 per-vertex height alpha
+/// attenuation (`sh2shd_get_height_for_alpha` `0x0018dc50` + `sh2shd_renew_char_man_for_drop`
+/// `0x0018da80`) and optional part suppression (`sh2shd_off_char_obj` `0x001a5bc0`, `SH2-268`).
+#[must_use]
+pub fn flatten_kg1_drop_shadow_with_height_alpha(
+    kg: &KgFile,
+    bone_matrices: &[[[f32; 4]; 4]],
+    floor_y: f32,
+    light_dir: Vec3,
+    chara_id: Option<u16>,
+    drama_demo_number: u32,
+    excluded_parts: &[u16],
+) -> Vec<ShadowVolumeVertex> {
     let mut out = Vec::new();
     let dir = light_dir.normalize_or(Vec3::Y);
     // Avoid grazing-angle infinity by clamping vertical slope
@@ -168,8 +205,14 @@ pub fn flatten_kg1_drop_shadow(
         dir.y
     };
     let target_y = floor_y - DROP_SHADOW_FLOOR_BIAS_MM;
+    let height_range = chara_id.and_then(|id| {
+        super::draw_order::compute_drop_shadow_height_range(id, bone_matrices, drama_demo_number)
+    });
 
     for part in &kg.parts {
+        if excluded_parts.contains(&part.bone_or_object_id) {
+            continue;
+        }
         let bone_idx = part.bone_or_object_id as usize;
         let mat = bone_matrices
             .get(bone_idx)
@@ -180,12 +223,16 @@ pub fn flatten_kg1_drop_shadow(
             for tri in strip.to_triangles() {
                 for v in tri.vertices {
                     let wp = mat.transform_point3(Vec3::from_array(v));
+                    let alpha = height_range.map_or(1.0, |(high_y, low_y)| {
+                        super::draw_order::evaluate_drop_shadow_height_alpha(wp.y, high_y, low_y)
+                    });
                     // Project along light_dir onto y = target_y
                     let t = ((floor_y - wp.y) / dy).clamp(-1500.0, 2500.0);
                     let px = wp.x + dir.x * t;
                     let pz = wp.z + dir.z * t;
                     out.push(ShadowVolumeVertex {
                         position: [px, target_y, pz],
+                        alpha,
                     });
                 }
             }
@@ -269,12 +316,15 @@ fn extrude_point(p: Vec3, light_pos: Vec3, dist: f32) -> Vec3 {
 fn push_tri(out: &mut Vec<ShadowVolumeVertex>, a: Vec3, b: Vec3, c: Vec3) {
     out.push(ShadowVolumeVertex {
         position: a.to_array(),
+        alpha: 1.0,
     });
     out.push(ShadowVolumeVertex {
         position: b.to_array(),
+        alpha: 1.0,
     });
     out.push(ShadowVolumeVertex {
         position: c.to_array(),
+        alpha: 1.0,
     });
 }
 

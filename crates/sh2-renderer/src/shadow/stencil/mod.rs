@@ -69,14 +69,32 @@ struct VertexInput {
     @location(0) position: vec3<f32>,
 };
 
+struct DropVertexInput {
+    @location(0) position: vec3<f32>,
+    @location(1) alpha: f32,
+};
+
+struct DropVertexOutput {
+    @builtin(position) clip_position: vec4<f32>,
+    @location(0) alpha: f32,
+};
+
 @vertex
 fn vs_volume(in: VertexInput) -> @builtin(position) vec4<f32> {
     return camera.view_proj * vec4<f32>(in.position, 1.0);
 }
 
+@vertex
+fn vs_drop(in: DropVertexInput) -> DropVertexOutput {
+    var out: DropVertexOutput;
+    out.clip_position = camera.view_proj * vec4<f32>(in.position, 1.0);
+    out.alpha = in.alpha;
+    return out;
+}
+
 @fragment
-fn fs_drop() -> @location(0) vec4<f32> {
-    return darken.color_opacity;
+fn fs_drop(in: DropVertexOutput) -> @location(0) vec4<f32> {
+    return vec4<f32>(darken.color_opacity.rgb, darken.color_opacity.a * in.alpha);
 }
 
 @vertex
@@ -272,14 +290,31 @@ fn fs_darken() -> @location(0) vec4<f32> {
             cache: None,
         });
 
+        let drop_vb = [wgpu::VertexBufferLayout {
+            array_stride: std::mem::size_of::<ShadowVolumeVertex>() as u64,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &[
+                wgpu::VertexAttribute {
+                    offset: 0,
+                    shader_location: 0,
+                    format: wgpu::VertexFormat::Float32x3,
+                },
+                wgpu::VertexAttribute {
+                    offset: 12,
+                    shader_location: 1,
+                    format: wgpu::VertexFormat::Float32,
+                },
+            ],
+        }];
+
         // 4. Floor drop-shadow pipeline (`0x5a7c90`) targeting main HDR color + Depth32Float
         let drop_shadow_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("PS2 Floor Drop Shadow Pipeline"),
             layout: Some(&layout),
             vertex: wgpu::VertexState {
                 module: &shader,
-                entry_point: Some("vs_volume"),
-                buffers: &vol_vb,
+                entry_point: Some("vs_drop"),
+                buffers: &drop_vb,
                 compilation_options: Default::default(),
             },
             fragment: Some(wgpu::FragmentState {

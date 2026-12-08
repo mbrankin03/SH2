@@ -56,6 +56,8 @@ pub(super) fn sync_flashlight_and_character_pool(
         packed_map_id.unwrap_or(0),
     );
     let gun_light = state.jms_spot_man.gun_light();
+    let jms_gun_light = state.jms_spot_man.jms_gun_light();
+    state.render_ctx.update_jms_gun_light(jms_gun_light);
     let dark_trim = state.jms_spot_man.dark_trim_factor();
     let spot_active = state.jms_spot_man.spot_on;
     let spot_gain = state.jms_spot_man.normalized_spot_intensity();

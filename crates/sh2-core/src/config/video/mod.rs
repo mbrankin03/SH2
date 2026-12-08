@@ -175,7 +175,8 @@ impl Default for VideoOptions {
             vsync: true,
             framerate_cap: FrameRateCap::default(),
             fog_quality: FogQuality::default(),
-            grain_intensity: 65,
+            // Strict 1:1 PS2 `DAT_002adb52 = 0x60` (`32/128` blend weight in `sh2gfw_Set_Noise`).
+            grain_intensity: 100,
             volumetric_light: false,
             lens_flare: true,
             depth_of_field: true,

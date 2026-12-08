@@ -223,11 +223,36 @@ pub fn pack_aligned_material_buffer(
     (buf, offsets)
 }
 
+/// Returns `true` when `model_name` identifies a James Sunderland character model
+/// (`hhh_jms`, `hll_jms`, `hhl_jms`, `lll_jms`, `r*_jms`, matching `Patches/Specular.cpp:50-66`
+/// `IsJames` and `sh2gfw_Get_JmsGunLight` `0x0028e240`).
+#[must_use]
+pub fn is_james_model_name(model_name: &str) -> bool {
+    let lower = model_name.to_ascii_lowercase();
+    lower.contains("_jms")
+        || lower.contains("/jms/")
+        || lower.contains("\\jms\\")
+        || lower.starts_with("james")
+}
+
 /// Packs per-primitive [`SkeletalMaterialUniforms`] for `model`, tagging primitives whose texture
 /// is an SH2:EE `D3DFMT_DXT4` (`fmt == 3`) hospital glass door texture (`b_d01.mdl`, `b_do4.mdl`,
-/// `b_dor.mdl`) via `_reserved[1] = 1.0` (`FlashlightReflection.cpp:150`, `SH2-103`).
+/// `b_dor.mdl`) via `_reserved[1] = 1.0` (`FlashlightReflection.cpp:150`, `SH2-103`) and per-model/
+/// per-material SH2:EE `SpecularFix` scale (`Patches/Specular.cpp:68-100`) via `_reserved[2]`.
 pub fn pack_aligned_material_buffer_for_model(
     model: &ModelFile,
+    min_alignment: u32,
+) -> (Vec<u8>, Vec<u32>) {
+    pack_aligned_material_buffer_for_model_named(model, "", min_alignment)
+}
+
+/// Named variant of [`pack_aligned_material_buffer_for_model`] that evaluates
+/// [`sh2_core::lighting::specular_intensity_scale`] per primitive against `model_name` and
+/// `material_index` (preserving `1.0` specular on Maria's eyes `_mar` mat `3` / `dmr` mat `1`
+/// while halving other character speculars to `0.5` when SH2:EE `SpecularFix` is active).
+pub fn pack_aligned_material_buffer_for_model_named(
+    model: &ModelFile,
+    model_name: &str,
     min_alignment: u32,
 ) -> (Vec<u8>, Vec<u32>) {
     let elem_size = std::mem::size_of::<SkeletalMaterialUniforms>();
@@ -250,6 +275,11 @@ pub fn pack_aligned_material_buffer_for_model(
         if model.is_dxt4_texture(u32::from(prim.texture_index)) {
             mat._reserved[1] = 1.0;
         }
+        mat._reserved[2] = sh2_core::lighting::specular_intensity_scale(
+            model_name,
+            idx,
+            sh2_core::config::LightingProfile::EnhancedEdition,
+        );
         buf[byte_offset..byte_offset + elem_size].copy_from_slice(bytemuck::bytes_of(&mat));
         offsets.push(byte_offset as u32);
     }

@@ -155,3 +155,21 @@ pub(crate) fn apply_character_light_pool_to_uniforms(
     u.reflection_color[2] = refl.z;
     u
 }
+
+/// Applies James-only gun muzzle flash intensity (`sh2gfw_Get_JmsGunLight` `0x0028e240`,
+/// `gun_light + 0.075` base floor) to a per-character [`SpotlightUniforms`] when `is_james` is
+/// `true` and `jms_gun_light > 0.0`, keeping world `.map` and all non-James characters on
+/// `sh2gfw_Get_GunLight` (`0x0028e290`).
+#[must_use]
+#[inline]
+pub(crate) fn apply_jms_gun_light_override(
+    mut u: SpotlightUniforms,
+    is_james: bool,
+    jms_gun_light: f32,
+) -> SpotlightUniforms {
+    if is_james && jms_gun_light > 0.0 {
+        u.gun_and_dark_trim[0] =
+            jms_gun_light * crate::light::GUN_LIGHT_NORMALIZED_AMBIENT_MULTIPLIER;
+    }
+    u
+}

@@ -233,6 +233,9 @@ pub struct RenderContext {
     /// Optional gameplay `(CharacterLightPool, is_night, is_cutscene)` evaluated per skeletal mesh.
     pub(crate) gameplay_char_light_pool:
         std::sync::Mutex<Option<(crate::light::CharacterLightPool, bool, bool)>>,
+    /// James-only character-pass gun muzzle flash intensity (`sh2gfw_Get_JmsGunLight` `0x0028e240`,
+    /// `gun_light + 0.075` floor) stored as `f32::to_bits()` (`SH2-284`).
+    pub(crate) jms_gun_light: std::sync::atomic::AtomicU32,
     /// True while `POST_FLAG_FILTER_RETAIN` (`sh2gfw_Filter_Retain` `0x00179b10`) is active,
     /// freezing `prev_frame_texture` updates until pause-retain is released.
     pub(crate) filter_retain_frozen: std::sync::atomic::AtomicBool,

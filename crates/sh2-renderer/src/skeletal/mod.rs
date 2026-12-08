@@ -21,11 +21,13 @@ pub use cutout::{
     DecodedModelTextureMap,
 };
 pub use material::{
-    discover_pose_presets, is_default_active_pose, pack_aligned_material_buffer, GsAlphaTest,
-    PoseVariantPreset, SkeletalMaterialUniforms, DEFAULT_SPECULAR_UV_SCALE,
-    MAX_NORMALIZED_SPECULAR_COMPONENT, PC_D3DRS_ALPHAFUNC_GREATER, PC_D3DRS_ALPHAREF_ZERO,
-    PS2_ALPHA_OPAQUE_THRESHOLD, PS2_ALPHA_TEST_THRESHOLD, PS2_GS_TEST_ALPHA_GREATER_ZERO,
-    PS2_GS_TEST_OPAQUE_NO_ATEST, PS2_SPECULAR_COLOR_SCALE,
+    discover_pose_presets, is_default_active_pose, is_james_model_name,
+    pack_aligned_material_buffer, pack_aligned_material_buffer_for_model,
+    pack_aligned_material_buffer_for_model_named, GsAlphaTest, PoseVariantPreset,
+    SkeletalMaterialUniforms, DEFAULT_SPECULAR_UV_SCALE, MAX_NORMALIZED_SPECULAR_COMPONENT,
+    PC_D3DRS_ALPHAFUNC_GREATER, PC_D3DRS_ALPHAREF_ZERO, PS2_ALPHA_OPAQUE_THRESHOLD,
+    PS2_ALPHA_TEST_THRESHOLD, PS2_GS_TEST_ALPHA_GREATER_ZERO, PS2_GS_TEST_OPAQUE_NO_ATEST,
+    PS2_SPECULAR_COLOR_SCALE,
 };
 pub use mesh::{
     GpuSkeletalMesh, GpuSkeletalPrimitive, SkeletalVertex, SkeletonBoneUniforms,

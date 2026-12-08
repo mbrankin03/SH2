@@ -88,7 +88,23 @@ pub(crate) fn update_spotlight_uniforms(state: &mut AppState, alpha: f32) {
     };
     let env_lum = env_amb_rgb[0].max(env_amb_rgb[1]).max(env_amb_rgb[2]);
     let is_dark_room = env_lum < 0.45;
-    let base_amb_scale = (env_lum * 2.2).clamp(0.25, 2.2);
+    let enemy_reveal_scale = sh2_core::lighting::evaluate_enemy_reveal_lighting(
+        active_demo_snapshot
+            .as_ref()
+            .map(|(_, _, _, _, _, _, d, _, _)| *d),
+        active_demo_snapshot
+            .as_ref()
+            .map_or(0.0, |(_, _, _, _, _, _, _, f, _)| *f),
+        effective_room_code,
+        state.jms_spot_man.spot_on,
+        video.lighting_profile,
+    );
+    let raw_amb_scale = (env_lum * 2.2).clamp(0.25, 2.2);
+    let base_amb_scale = if enemy_reveal_scale < 1.0 {
+        (raw_amb_scale * enemy_reveal_scale).max(sh2_core::lighting::ENEMY_REVEAL_MIN_LEVEL)
+    } else {
+        raw_amb_scale
+    };
 
     let is_demo_active = active_demo_snapshot.is_some();
     let demo_meta = active_demo_snapshot.as_ref().map(
@@ -100,7 +116,7 @@ pub(crate) fn update_spotlight_uniforms(state: &mut AppState, alpha: f32) {
         active_demo_snapshot
             .as_ref()
             .map(|(_, _, _, _, _, lights, _, _, _)| lights.clone());
-    let spot_uniforms =
+    let mut spot_uniforms =
         if let Some((_, _, cam_eye, actor_pos, flashlight_suppressed, demo_lights, _, _, _)) =
             active_demo_snapshot
         {
@@ -135,6 +151,10 @@ pub(crate) fn update_spotlight_uniforms(state: &mut AppState, alpha: f32) {
                 },
             )
         };
+
+    let halogen_fullbright = lighting_profile != sh2_core::config::LightingProfile::Ps2Authentic
+        && sh2_core::lighting::is_halogen_fullbright_room(&effective_room_owned);
+    spot_uniforms.set_halogen_fullbright_mode3(halogen_fullbright);
 
     let (demo_id, demo_frame, angela_z_mm, cam_eye) =
         demo_meta.unwrap_or_else(|| (0, 0.0, 0.0, state.sim_core.active_camera_eye(alpha)));
@@ -173,9 +193,40 @@ fn sync_shadows_dust_and_clustered(
     world_color_rgb: Option<[u8; 3]>,
 ) {
     let video = &state.menu_ctrl.options_menu.original_config.video;
-    let specular_scale =
-        sh2_core::lighting::specular_intensity_scale("", 0, video.lighting_profile);
-    let opacity = f32::from(sh2_core::lighting::SH2EE_DEFAULT_SHADOW_OPACITY_U8) / 255.0;
+    let enable_sh2ee_world_fixes = state
+        .menu_ctrl
+        .options_menu
+        .original_config
+        .game
+        .enable_sh2ee_world_fixes;
+    let active_char_model_name = if state.active_maria {
+        state
+            .maria
+            .as_ref()
+            .map(|c| c.gpu_mesh.model_name.as_str())
+            .unwrap_or("lxx_mar")
+    } else {
+        state
+            .character
+            .as_ref()
+            .map(|c| c.gpu_mesh.model_name.as_str())
+            .unwrap_or("hhh_jms")
+    };
+    let specular_scale = sh2_core::lighting::specular_intensity_scale(
+        active_char_model_name,
+        0,
+        video.lighting_profile,
+    );
+    let chapter = match state.sim_core.scenario.scenario {
+        sh2_core::scenario::ScenarioKind::LetterFromSilentHeaven => {
+            sh2_core::lighting::ShadowChapter::MainScenario
+        }
+        sh2_core::scenario::ScenarioKind::BornFromAWish => {
+            sh2_core::lighting::ShadowChapter::BornFromAWish
+        }
+    };
+    let sh2ee_room_id =
+        sh2_core::lighting::darkness_room_id_from_code(effective_room_code).unwrap_or(0);
     // Only cast directional PCSS spotlight shadows when an actual forward spotlight cone is active
     // (`outer_cos > 0` and non-zero intensity), not on wide omnidirectional indoor ambient fill lights.
     let has_active_spotlight_cone = spot_uniforms.color_outer[3] > 0.0
@@ -204,6 +255,16 @@ fn sync_shadows_dust_and_clustered(
     } else {
         sh2_core::config::ShadowQualityMode::ClassicPs2Stencil
     };
+    let sh2ee_shadow_fixes_enabled = enable_sh2ee_world_fixes
+        && video.lighting_profile != sh2_core::config::LightingProfile::Ps2Authentic;
+    let opacity_u8 = if video.lighting_profile != sh2_core::config::LightingProfile::Ps2Authentic
+        && effective_shadow_mode != sh2_core::config::ShadowQualityMode::ClassicPs2Stencil
+    {
+        sh2_core::lighting::sh2ee_room_shadow_opacity_u8(chapter, sh2ee_room_id)
+    } else {
+        sh2_core::lighting::SH2EE_DEFAULT_SHADOW_OPACITY_U8
+    };
+    let opacity = f32::from(opacity_u8) / 255.0;
     let is_james_chest_flashlight = !is_demo_active && state.jms_spot_man.spot_on;
     state
         .render_ctx
@@ -249,6 +310,8 @@ fn sync_shadows_dust_and_clustered(
         shadow_volumes::ShadowPassContext {
             effective_room_code,
             packed_map_id,
+            sh2ee_room_id,
+            sh2ee_shadow_fixes_enabled,
             effective_shadow_mode,
             opacity,
             has_active_spotlight_cone,

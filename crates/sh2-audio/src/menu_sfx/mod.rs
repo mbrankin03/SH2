@@ -136,6 +136,8 @@ pub struct MenuAudioBank {
     pub active_spatial_handles: HashMap<u32, StaticSoundHandle>,
     /// Active 3D `.cld`-occluded & HRTF/PS2 spatial voice handles keyed by `se_id` (`SH2-84`).
     pub active_spatial_voices: HashMap<u32, SpatialVoiceHandle>,
+    /// Tracks whether spatial and looping 2D handles are currently hard-paused (`SH2-261`).
+    pub(super) spatial_handles_paused: bool,
 }
 
 impl Drop for MenuAudioBank {

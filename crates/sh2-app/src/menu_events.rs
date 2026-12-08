@@ -276,12 +276,6 @@ fn apply_pause_action(state: &mut AppState, sound: MenuSoundCue, action: PauseAc
 
     match action {
         PauseAction::Resume => {
-            if let Some(ref mut engine) = state.audio_engine {
-                engine.set_bgm_paused(false);
-            }
-            if let Some(ref mut bank) = state.audio_bank {
-                bank.set_spatial_handles_paused(false);
-            }
             tracing::info!("Pause Menu: Resumed active gameplay.");
         }
         PauseAction::Save => {

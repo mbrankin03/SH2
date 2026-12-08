@@ -184,12 +184,6 @@ fn apply_loaded_snapshot(
     if !state.menu_ctrl.in_game_active {
         state.menu_ctrl.in_game_active = true;
     }
-    if let Some(ref mut engine) = state.audio_engine {
-        engine.set_bgm_paused(false);
-    }
-    if let Some(ref mut bank) = state.audio_bank {
-        bank.set_spatial_handles_paused(false);
-    }
     crate::rooms::campaign_room::CampaignRoomController::start_session(state, true);
     if let Some(ref mut orch) = state.campaign_orchestrator {
         orch.play_time_secs = snapshot.play_time_secs;
@@ -359,12 +353,6 @@ fn apply_save_load_action(state: &mut AppState, action: sh2_ui::SaveLoadAction) 
                     .menu_ctrl
                     .title_sm
                     .show_phase_immediately(sh2_ui::menu::TitlePhase::MainMenu);
-            }
-            if let Some(ref mut eng) = state.audio_engine {
-                eng.set_bgm_paused(false);
-            }
-            if let Some(ref mut bank) = state.audio_bank {
-                bank.set_spatial_handles_paused(false);
             }
             if let Some(ref mut orch) = state.campaign_orchestrator {
                 if matches!(

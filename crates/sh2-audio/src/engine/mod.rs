@@ -16,6 +16,7 @@ mod radio;
 mod sfx;
 mod voice;
 
+pub(crate) use bgm_fmv::set_static_handle_paused_idempotent;
 pub use radio::{radio_driver_to_volume_pan, RADIO_STATIC_SDDATA_INDICES};
 
 use glam::Vec3;
@@ -105,7 +106,9 @@ pub struct AudioEngine {
     pub(super) active_bgm_handle: Option<StaticSoundHandle>,
     pub(super) active_bgm_layers: Vec<StaticSoundHandle>,
     pub(super) active_bgm_stream: Option<StreamingBgmHandle>,
+    pub(super) bgm_paused: bool,
     pub(super) active_radio_tracks: [Option<StaticSoundHandle>; 4],
+    pub(super) radio_paused: bool,
     pub(super) active_fmv_handle: Option<StaticSoundHandle>,
     pub(super) active_fmv_stream: Option<StreamingFmvHandle>,
     pub(super) active_voice_handle: Option<StaticSoundHandle>,
@@ -234,7 +237,9 @@ impl AudioEngine {
             active_bgm_handle: None,
             active_bgm_layers: Vec::new(),
             active_bgm_stream: None,
+            bgm_paused: false,
             active_radio_tracks: [None, None, None, None],
+            radio_paused: false,
             active_fmv_handle: None,
             active_fmv_stream: None,
             active_voice_handle: None,
@@ -548,3 +553,6 @@ impl AudioEngine {
         }
     }
 }
+
+#[cfg(test)]
+mod pause_tests;

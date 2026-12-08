@@ -282,13 +282,6 @@ pub(crate) fn warp_to_stage_raw(
     state.active_launch_target = target;
     state.menu_ctrl.in_game_active = true;
 
-    if let Some(ref mut engine) = state.audio_engine {
-        engine.set_bgm_paused(false);
-    }
-    if let Some(ref mut bank) = state.audio_bank {
-        bank.set_spatial_handles_paused(false);
-    }
-
     crate::rooms::campaign_room::CampaignRoomController::start_session(state, true);
     state.menu_ctrl.revision = state.menu_ctrl.revision.wrapping_add(1);
 }

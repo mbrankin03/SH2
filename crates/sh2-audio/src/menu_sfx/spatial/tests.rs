@@ -35,6 +35,7 @@ fn empty_bank() -> MenuAudioBank {
         active_looping_2d_handles: HashMap::new(),
         active_spatial_handles: HashMap::new(),
         active_spatial_voices: HashMap::new(),
+        spatial_handles_paused: false,
     }
 }
 
@@ -209,5 +210,72 @@ fn managed_2d_play2d_looping_keeps_non_smpl_clip_playing_past_buffer_end() {
     assert!(
         !bank.is_2d_se_playing(0x2716),
         "Non-looping one-shot 0x2716 must stop after its 16-frame buffer ends"
+    );
+}
+
+#[test]
+fn set_spatial_handles_paused_is_idempotent_across_per_frame_calls() {
+    use kira::sound::PlaybackState;
+
+    let mut manager = AudioManager::<MockBackend>::new(AudioManagerSettings {
+        backend_settings: MockBackendSettings { sample_rate: 48000 },
+        ..Default::default()
+    })
+    .expect("MockBackend audio manager");
+
+    let long_sound = || StaticSoundData {
+        sample_rate: 48000,
+        frames: Arc::from(vec![Frame::ZERO; 48000 * 2]),
+        settings: StaticSoundSettings::new(),
+        slice: None,
+    };
+
+    let mut bank = empty_bank();
+    bank.active_looping_2d_handles
+        .insert(0x2742, manager.play(long_sound()).expect("play 2d loop"));
+    bank.active_spatial_handles
+        .insert(0x3E80, manager.play(long_sound()).expect("play spatial"));
+    assert!(!bank.is_spatial_handles_paused());
+
+    // Call `set_spatial_handles_paused(true)` every 16 ms (768 samples @ 48 kHz) across 6 frames
+    // (~96 ms > 30 ms tween). If not idempotent, re-calling `pause(30ms)` every frame would reset
+    // the tween and prevent handles from reaching `PlaybackState::Paused`.
+    for _ in 0..6 {
+        bank.set_spatial_handles_paused(true);
+        let backend = manager.backend_mut();
+        backend.on_start_processing();
+        for _ in 0..768 {
+            let _ = backend.process();
+        }
+    }
+
+    assert!(bank.is_spatial_handles_paused());
+    assert_eq!(
+        bank.active_looping_2d_handles[&0x2742].state(),
+        PlaybackState::Paused
+    );
+    assert_eq!(
+        bank.active_spatial_handles[&0x3E80].state(),
+        PlaybackState::Paused
+    );
+
+    // Call `set_spatial_handles_paused(false)` every 16 ms across 6 frames -> must reach `Playing`.
+    for _ in 0..6 {
+        bank.set_spatial_handles_paused(false);
+        let backend = manager.backend_mut();
+        backend.on_start_processing();
+        for _ in 0..768 {
+            let _ = backend.process();
+        }
+    }
+
+    assert!(!bank.is_spatial_handles_paused());
+    assert_eq!(
+        bank.active_looping_2d_handles[&0x2742].state(),
+        PlaybackState::Playing
+    );
+    assert_eq!(
+        bank.active_spatial_handles[&0x3E80].state(),
+        PlaybackState::Playing
     );
 }

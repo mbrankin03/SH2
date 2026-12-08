@@ -24,6 +24,7 @@ use kira::{
 };
 use sh2_assets::WavEntry;
 
+use super::bgm_fmv::set_static_handle_paused_idempotent;
 use super::{wav_entry_to_frames_48k, AudioEngine, AudioError, LoopRegionSamples};
 
 /// 0-based `sddata.bin` indices for the 4 simultaneous Pocket Radio static tracks
@@ -92,9 +93,12 @@ impl AudioEngine {
                 slice: None,
             };
 
-            let handle = manager
+            let mut handle = manager
                 .play(sound_data)
                 .map_err(|e| AudioError::PlaybackError(e.to_string()))?;
+            if self.radio_paused {
+                handle.pause(Tween::default());
+            }
             handles[idx] = Some(handle);
         }
 
@@ -141,6 +145,29 @@ impl AudioEngine {
                 handle.stop(tween);
             }
         }
+    }
+
+    /// Idempotently pauses or resumes all 4 Pocket Radio static tracks (`0x2B22` / `SH2-261`).
+    ///
+    /// Required when a hard-pause modal (Bug Reporter, Dev Console, or Pause Menu) freezes
+    /// `effective_dt` to `Duration::ZERO`, which would otherwise leave active radio static playing
+    /// at its last gain indefinitely.
+    pub fn set_radio_paused(&mut self, paused: bool) {
+        self.radio_paused = paused;
+        let tween = Tween {
+            duration: Duration::from_millis(30),
+            easing: Easing::Linear,
+            ..Default::default()
+        };
+        for handle in self.active_radio_tracks.iter_mut().flatten() {
+            set_static_handle_paused_idempotent(handle, paused, tween);
+        }
+    }
+
+    /// Returns `true` if Pocket Radio static tracks are currently hard-paused (`SH2-261`).
+    #[must_use]
+    pub fn is_radio_paused(&self) -> bool {
+        self.radio_paused
     }
 
     /// Returns `true` if any of the 4 Pocket Radio static tracks is currently active.

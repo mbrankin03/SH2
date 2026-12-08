@@ -48,6 +48,23 @@ impl ScriptCameraController {
         !matches!(self.mode, ScriptCameraMode::AutoGameplay)
     }
 
+    /// Returns `true` when an authored scripted camera shot (`vcSetEventCamParamRefView`,
+    /// `vcUserCamTarget`, `vcUserWatchTarget`) owns the camera and must override modern
+    /// `OverTheShoulder` / `FirstPerson` cameras (`SH2-212`, `SH2-274`).
+    ///
+    /// Plain `.mes` `DialogueHold` prompts (such as item pickups in `EventExecItem` or examine
+    /// messages in `EventExecMessage` without an authored shot) do not call
+    /// `vcSetEventCamParamRefView` on PS2 (`SLUS_202.28` `0x001a9cc0`, `Event/event.c:1238-1271`),
+    /// so they hold `Ps2CameraController` without pulling `FirstPerson` / `OverTheShoulder`
+    /// back into third-person `ClassicPs2Rail`.
+    #[inline]
+    pub const fn overrides_modern_camera(&self) -> bool {
+        !matches!(
+            self.mode,
+            ScriptCameraMode::AutoGameplay | ScriptCameraMode::DialogueHold { .. }
+        )
+    }
+
     #[inline]
     pub(crate) fn seed_previous_output_if_unset(&mut self, snapshot: CameraSnapshot) {
         if self.is_overriding() && self.last_output_snapshot.is_none() {

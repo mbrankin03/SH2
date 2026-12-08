@@ -98,7 +98,9 @@ pub(super) fn build_gameplay_spotlight_uniforms(
             ..Default::default()
         };
         u.set_parallel_lights(&pool.aux_parallels);
-        u.set_demo_point_lights(&pool.extra_points);
+        // `SLUS_202.28` `sh2gfw_LightSet_ForBG` (`0x0017daf0`): BG `.map` geometry only uses
+        // 1 spot + 2 parallels or 3 parallels; `sh2gfw_Get_DemoPointLight` (`0x0017d680`) and
+        // `CharacterLightPool` (`CalcInfluence` `0x001269b0`) are character-only (`SH2-257`).
         u.set_ps2_falloff(
             sh2_renderer::light::PS2_DEFAULT_FLASHLIGHT_NEAR_MM,
             darkness.flashlight_reach_mm,
@@ -145,7 +147,6 @@ pub(super) fn build_gameplay_spotlight_uniforms(
             ..Default::default()
         };
         u.set_parallel_lights(&pool.aux_parallels);
-        u.set_demo_point_lights(&pool.extra_points);
         u.set_gun_and_dark_trim(pool.gun_light, pool.dark_trim, false);
         u.set_reflection(
             pool.refl_dir.to_array(),
@@ -185,7 +186,6 @@ pub(super) fn build_gameplay_spotlight_uniforms(
             ..Default::default()
         };
         u.set_parallel_lights(&pool.aux_parallels);
-        u.set_demo_point_lights(&pool.extra_points);
         u.set_ps2_falloff(bg.near_dist, bg.far_dist, false);
         u.set_gun_and_dark_trim(pool.gun_light, pool.dark_trim, true);
         u.set_reflection(
@@ -217,7 +217,6 @@ pub(super) fn build_gameplay_spotlight_uniforms(
             ..Default::default()
         };
         u.set_parallel_lights(&pool.aux_parallels);
-        u.set_demo_point_lights(&pool.extra_points);
         u.set_gun_and_dark_trim(pool.gun_light, pool.dark_trim, true);
         u.set_reflection(
             pool.refl_dir.to_array(),

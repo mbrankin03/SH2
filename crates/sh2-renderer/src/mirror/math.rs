@@ -51,13 +51,17 @@ pub const AP84_FALLBACK_QUAD: [[f32; 3]; 4] = [
     [59154.992, -57.92508, MIRROR_WALL_AP84_Z_MM],
 ];
 
-/// Mirror quad for `th09.map` (Heaven's Night Backstage Dressing Room, `room_id == 0xd5`) extracted from
-/// retail `th09.map` room bounds (`X = [59353.59, 60612.805]`, `Y = [-2000.0, 0.0]`, `Z = 20750.0`).
+/// Authentic vanity mirror glass opening quad for `th09.map` (Heaven's Night Backstage Dressing
+/// Room, `room_id == 0xd5`), extracted 1:1 from the wall cutout in retail `data/bg/th/th09.map`
+/// `batch[05]` (`mat=3, tid=6110`, wall triangles at `Z = 20750.002` / reflected `Z = 20750.998`):
+/// - `X = [59883.211, 60475.844]` (vanity mirror glass width `592.633 mm`)
+/// - `Y = [-866.115, -334.727]` (vanity mirror glass height `531.388 mm`)
+/// - `Z = 20750.0` (`MIRROR_WALL_BFW_D5_Z_MM`, `sh2pc.exe` `FUN_00546900` `0x00546900`).
 pub const TH09_FALLBACK_QUAD: [[f32; 3]; 4] = [
-    [59353.59, -2000.0, MIRROR_WALL_BFW_D5_Z_MM],
-    [60612.805, -2000.0, MIRROR_WALL_BFW_D5_Z_MM],
-    [60612.805, 0.0, MIRROR_WALL_BFW_D5_Z_MM],
-    [59353.59, 0.0, MIRROR_WALL_BFW_D5_Z_MM],
+    [59_883.21, -866.115, MIRROR_WALL_BFW_D5_Z_MM],
+    [60_475.844, -866.115, MIRROR_WALL_BFW_D5_Z_MM],
+    [60_475.844, -334.727, MIRROR_WALL_BFW_D5_Z_MM],
+    [59_883.21, -334.727, MIRROR_WALL_BFW_D5_Z_MM],
 ];
 
 /// Reflection axis matching `SLUS_202.28` `_mirror_mode` (`0x0024c190`) and `sh2pc.exe` `DAT_01d7f880` (`0x00546900`).
@@ -154,6 +158,8 @@ impl PlanarMirrorSpec {
             0x01
         } else if map_name.eq_ignore_ascii_case("ap84") || map_name.eq_ignore_ascii_case("ap88") {
             0x24
+        } else if map_name.eq_ignore_ascii_case("th09") {
+            0xd5
         } else {
             return None;
         };
@@ -189,6 +195,17 @@ impl PlanarMirrorSpec {
         let n = Vec3::from_array(self.plane_normal).normalize_or_zero();
         let d = -n.dot(p) + bias_mm;
         [n.x, n.y, n.z, d]
+    }
+
+    /// Returns `true` when post-fog decals behind the mirror plane must be clipped against the
+    /// mirror plane (`th09.map`, which has no dedicated on-plane mirror decal batch and stores
+    /// pre-baked reflected room decals at `Z > 20750.0` in `batch[13]`, `SH2-257`).
+    ///
+    /// Leaves `er01` (`mat=10`) and `ap84` (`mat=13`) unaffected.
+    #[inline]
+    #[must_use]
+    pub const fn should_clip_post_fog_decals(&self) -> bool {
+        self.decal_batch_index.is_none()
     }
 }
 

@@ -4,7 +4,11 @@ use std::path::Path;
 use std::sync::Arc;
 
 use sh2_assets::TextureLoader;
-use sh2_renderer::{prepare_map_texture_from_map_tex, GpuMap, RenderContext};
+use sh2_renderer::{
+    prepare_map_texture_from_map_tex_with_atlas_mode,
+    prepare_normal_roughness_texture_cpu_with_atlas_mode,
+    prepare_precompressed_dds_cpu_with_atlas_mode, GpuMap, RenderContext,
+};
 
 /// Reads back the offscreen `ldr_output_texture` (`Rgba8Unorm`) into tightly-packed RGBA8 bytes.
 #[must_use]
@@ -118,10 +122,45 @@ pub fn upload_map_for_tier(
     let supports_bc = ctx.supports_bc_compression();
     let mut tex_bgs = Vec::with_capacity(map.materials.len());
     for (idx, mat) in map.materials.iter().enumerate() {
-        let bg = if let Some(tex) = map.textures.get(&u32::from(mat.texture_id)) {
-            if let Some(prepared) = prepare_map_texture_from_map_tex(tex.clone(), supports_bc) {
-                ctx.upload_prepared_texture_bind_group(
+        let tid = u32::from(mat.texture_id);
+        let (wrap_u, wrap_v) = map.texture_uv_wrap_axes(tid);
+        let is_packed_atlas = !wrap_u && !wrap_v;
+        let bg = if let Some(tex) = map.textures.get(&tid) {
+            if let Some(prepared) = prepare_map_texture_from_map_tex_with_atlas_mode(
+                tex.clone(),
+                supports_bc,
+                is_packed_atlas,
+            ) {
+                let norm_prep = if enhanced_4k && !loader.is_4k_map_tid_excluded(tid) {
+                    loader
+                        .load_4k_normal_dds_for_mode(tid, false)
+                        .and_then(|dds| {
+                            prepare_precompressed_dds_cpu_with_atlas_mode(
+                                dds,
+                                true,
+                                supports_bc,
+                                is_packed_atlas,
+                            )
+                        })
+                        .or_else(|| {
+                            loader.load_4k_normal_map_for_mode(tid, false).map(|n| {
+                                prepare_normal_roughness_texture_cpu_with_atlas_mode(
+                                    n.width as u32,
+                                    n.height as u32,
+                                    n.rgba,
+                                    supports_bc,
+                                    is_packed_atlas,
+                                )
+                            })
+                        })
+                } else {
+                    None
+                };
+                ctx.upload_prepared_texture_bind_group_with_normal(
                     &prepared,
+                    norm_prep.as_ref(),
+                    wrap_u,
+                    wrap_v,
                     Some(&format!("{room}_mat_{idx}")),
                 )
             } else if let Ok(rgba) = tex.to_rgba() {

@@ -13,7 +13,6 @@ pub(super) struct GameplayPoolSnapshot {
     pub active_bg_spot: Option<sh2_core::lighting::DrawEnvBgSpotlight>,
     pub pool_parallels: [sh2_renderer::light::ParallelLightParams; 3],
     pub aux_parallels: [sh2_renderer::light::ParallelLightParams; 3],
-    pub extra_points: [sh2_renderer::light::DemoPointLightParams; 3],
     pub refl_dir: glam::Vec3,
     pub env_alpha_u8: u8,
 }
@@ -192,26 +191,9 @@ pub(super) fn sync_flashlight_and_character_pool(
         pool_parallels[2],
     ];
 
-    // Extract top-3 sorted point lights from `CharacterLightPool::update_extras` (`0x00127360`)
-    let mut extra_points = [sh2_renderer::light::DemoPointLightParams::default(); 3];
-    let mut pt_out = 0usize;
-    for i in 0..state.char_light_pool.valid_extra_count() {
-        if pt_out >= extra_points.len() {
-            break;
-        }
-        if let Some(entry) = state.char_light_pool.nth_valid_extra(i) {
-            if entry.kind == sh2_renderer::light::CharacterLightType::Point {
-                extra_points[pt_out] = sh2_renderer::light::DemoPointLightParams {
-                    position: entry.world_pos.to_array(),
-                    color: (entry.color * PARALLEL_LIGHT_LINEAR_SCALE).to_array(),
-                    near_mm: entry.falloff_near_mm,
-                    far_mm: entry.falloff_far_mm,
-                    enabled: true,
-                };
-                pt_out += 1;
-            }
-        }
-    }
+    // Note: `CharacterLightPool::update_extras` (`0x00127360`, culled by `CalcInfluence` `0x001269b0`
+    // against James's position + 800 mm) is strictly character-only; `sh2gfw_LightSet_ForBG`
+    // (`0x0017daf0`) never uploads demo point lights onto `.map` BG geometry (`SH2-257`).
 
     // Extract NHM halfway vector (`UpdateReflections` `0x00126f90`) and `MakeEnvironPacket`
     // (`0x0012cf20`) environment reflection alpha byte (`0..=0x80`).
@@ -239,7 +221,6 @@ pub(super) fn sync_flashlight_and_character_pool(
         active_bg_spot,
         pool_parallels,
         aux_parallels,
-        extra_points,
         refl_dir,
         env_alpha_u8,
     }

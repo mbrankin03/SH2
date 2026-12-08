@@ -18,6 +18,11 @@ pub const PS2_SPECULAR_COLOR_SCALE: f32 = 1.0 / 128.0;
 /// clamped to `1.35` so wet cornea catchlights stay crisp without eyelid over-brightening).
 pub const MAX_NORMALIZED_SPECULAR_COMPONENT: f32 = 1.35;
 
+/// Default sphere-map UV projection scale (`0.5`, matching `sh2pc.exe` `FUN_00501540`
+/// `0x00501771..0x00501800` / `0x00501867` `0x3f000000`) when a primitive has no positive finite
+/// `ModelPrimitive::specular_scale` (`SH2-257`).
+pub const DEFAULT_SPECULAR_UV_SCALE: f32 = 0.5;
+
 /// Conversion factor from `.mdl` `specular_scale` (`h + 48`, typically `1.67..5.00`) to
 /// per-fragment Blinn-Phong shininess exponent (`[24.0, 96.0]`).
 pub const SHININESS_PER_SPECULAR_SCALE: f32 = 18.0;
@@ -112,7 +117,8 @@ pub struct SkeletalMaterialUniforms {
     /// `w`: `ModelPrimitive::material_type` (`1` = unlit, `2`/`3` = Lambertian, `4` = specular).
     pub diffuse_mtype: [f32; 4],
     /// `xyz`: per-primitive ambient RGB reflection (`ModelPrimitive::ambient`),
-    /// `w`: Blinn-Phong shininess exponent derived from `ModelPrimitive::specular_scale`.
+    /// `w`: raw `ModelPrimitive::specular_scale` (`sh2pc.exe` `FUN_00501540` `0x00501771..0x00501800`,
+    /// `SLUS_202.28` `MakeSpecularPacket` `0x0012d090`; defaults to `0.5` when `<= 0.0` or non-finite).
     pub ambient_shininess: [f32; 4],
     /// `xyz`: normalized specular RGB (`ModelPrimitive::specular * (1.0 / 128.0)`),
     /// `w`: backface culling flag (`1.0` = single-sided culled, `0.0` = double-sided card).
@@ -125,7 +131,7 @@ impl Default for SkeletalMaterialUniforms {
     fn default() -> Self {
         Self {
             diffuse_mtype: [0.70, 0.70, 0.70, 2.0],
-            ambient_shininess: [0.30, 0.30, 0.30, MIN_SPECULAR_SHININESS],
+            ambient_shininess: [0.30, 0.30, 0.30, DEFAULT_SPECULAR_UV_SCALE],
             specular_cull: [0.0, 0.0, 0.0, 1.0],
             _reserved: [0.0; 4],
         }
@@ -138,15 +144,17 @@ impl SkeletalMaterialUniforms {
     /// - Scales `specular` by `1.0 / 128.0` (`PS2_SPECULAR_COLOR_SCALE`) when `material_type == 4`
     ///   (and zeroes specular for `material_type != 4`, matching `SLUS_202.28` `DrawPart1`
     ///   `0x0012da24` and `sh2pc.exe` `ActorOpaqueDraw` `0x00501a47`).
-    /// - Maps `specular_scale` (`1.67..5.00`) to a Blinn-Phong exponent in `[24.0, 96.0]`.
+    /// - Stores raw `prim.specular_scale` in `ambient_shininess[3]` for `material_type == 4`
+    ///   (falling back to `0.5` when `<= 0.0` or non-finite), matching `sh2pc.exe` `FUN_00501540`
+    ///   (`0x00501771..0x00501800`: multiplies sphere-map U/V basis by `*(float*)(part + 0x34)`)
+    ///   and `SLUS_202.28` `MakeSpecularPacket` (`0x0012d090`).
     pub fn from_primitive(prim: &ModelPrimitive) -> Self {
         let is_specular = prim.material_type == 4;
-        let shininess =
+        let specular_uv_scale =
             if is_specular && prim.specular_scale.is_finite() && prim.specular_scale > 0.0 {
-                (prim.specular_scale * SHININESS_PER_SPECULAR_SCALE)
-                    .clamp(MIN_SPECULAR_SHININESS, MAX_SPECULAR_SHININESS)
+                prim.specular_scale
             } else {
-                MIN_SPECULAR_SHININESS
+                DEFAULT_SPECULAR_UV_SCALE
             };
 
         let spec_rgb = if is_specular {
@@ -175,7 +183,7 @@ impl SkeletalMaterialUniforms {
                 sanitize_channel(prim.ambient[0]).clamp(0.0, 2.0),
                 sanitize_channel(prim.ambient[1]).clamp(0.0, 2.0),
                 sanitize_channel(prim.ambient[2]).clamp(0.0, 2.0),
-                shininess,
+                specular_uv_scale,
             ],
             specular_cull: [spec_rgb[0], spec_rgb[1], spec_rgb[2], cull_flag],
             // `MakeDrawPacket` (`0x0012d5a0` line 672) checks `*(char *)(part + 0x45) != 0`
@@ -441,7 +449,24 @@ mod tests {
         assert_eq!(u.diffuse_mtype[3], 4.0);
         assert_eq!(u.specular_cull[3], 1.0);
         assert!((u.specular_cull[0] - 82.43 / 128.0).abs() < 1e-5);
-        assert!((u.ambient_shininess[3] - 4.68 * SHININESS_PER_SPECULAR_SCALE).abs() < 1e-4);
+        assert!((u.ambient_shininess[3] - 4.68).abs() < 1e-5);
+
+        // James `hhh_jms.mdl` `prim[1]` eyes (`material_type == 4`, `specular_scale == 3.25`)
+        let jms_eyes = sample_prim(4, 1, [128.0, 128.0, 128.0], 3.25);
+        let u_jms_eyes = SkeletalMaterialUniforms::from_primitive(&jms_eyes);
+        assert!((u_jms_eyes.ambient_shininess[3] - 3.25).abs() < 1e-5);
+
+        // Non-positive or non-finite `specular_scale` falls back to `DEFAULT_SPECULAR_UV_SCALE` (`0.5`).
+        let zero_spec = sample_prim(4, 1, [128.0, 128.0, 128.0], 0.0);
+        assert_eq!(
+            SkeletalMaterialUniforms::from_primitive(&zero_spec).ambient_shininess[3],
+            DEFAULT_SPECULAR_UV_SCALE
+        );
+        let nan_spec = sample_prim(4, 1, [128.0, 128.0, 128.0], f32::NAN);
+        assert_eq!(
+            SkeletalMaterialUniforms::from_primitive(&nan_spec).ambient_shininess[3],
+            DEFAULT_SPECULAR_UV_SCALE
+        );
 
         // Maria `hhh_mar.mdl` `prim[3]` eyes (`specular == 384.0` -> clamped to `MAX_NORMALIZED_SPECULAR_COMPONENT`)
         let mar_eyes = sample_prim(4, 1, [384.0, 384.0, 384.0], 3.25);

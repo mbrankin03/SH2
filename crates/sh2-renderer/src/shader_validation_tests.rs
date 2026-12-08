@@ -60,8 +60,8 @@ fn validate_all_wgsl_files_on_disk() {
         let raw = std::fs::read_to_string(&path)
             .unwrap_or_else(|err| panic!("failed to read {}: {err}", path.display()));
 
-        // `pipeline/geometry.wgsl` is concatenated with PCSS, Shadow Atlas, and Clustered Forward+ helpers.
-        let source = if rel == "pipeline/geometry.wgsl" {
+        // `pipeline/geometry.wgsl` and `skeletal/skinning.wgsl` are concatenated with PCSS, Shadow Atlas, and Clustered Forward+ helpers.
+        let source = if rel == "pipeline/geometry.wgsl" || rel == "skeletal/skinning.wgsl" {
             format!(
                 "{}\n{}\n{}\n{}",
                 crate::shadow::WGSL_PCSS_FUNCTIONS,

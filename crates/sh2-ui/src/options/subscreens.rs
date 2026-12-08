@@ -39,16 +39,59 @@ pub enum ArrowDir {
     Right,
 }
 
-/// Computes the exact PS2 `allow_u/d/l/r` (`0x00218ca0..0x00219bd0`) pulsing alpha (`0..=255`).
+/// Computes the exact retail PC `sh2pc.exe` `allow_u/d/l/r` (`FUN_00460a00` `0x00460a00`,
+/// `sh2pc_00460000.c:317-325, 363`) pulsing alpha (`0..=255`).
 ///
 /// Formula: `f = frame % 40`, `p = (f < 20) ? f*3 : (120 - f*3)` (`0..=60`),
-/// PS2 alpha = `p + (pressed ? 100 : 50)` (scaled ×2 from PS2 0..128 to 8-bit 0..255).
+/// alpha = `p + (pressed ? 100 : 50)` (`50..=110` idle, `100..=160` pressed) passed unshifted
+/// into 8-bit alpha, producing soft translucent lavender triangles matching retail PC / SH2:EE.
 #[must_use]
 pub fn arrow_pulse_alpha(frame: u32, pressed: bool) -> u8 {
     let f = frame % 40;
     let p = if f < 20 { f * 3 } else { 120 - f * 3 };
     let base = if pressed { 100 } else { 50 };
-    ((p + base) * 2).min(255) as u8
+    (p + base).min(255) as u8
+}
+
+/// Draws a pulsing options row selection arrow (`Left` / `Right`) sized proportionally to the
+/// `23.0`-unit `look_bgm`/`look_se` (`0x002159d0`) volume bars (`10.0 × 23.0` idle, `12.0 × 27.0`
+/// pressed) in centered `512×448` coordinates `(cx, cy)` using `sh2pc.exe` `FUN_00460a00`
+/// (`0x00460a00`) lavender color `RGB(0xb0, 0xa0, 0xff)` and unshifted translucent alpha (`50..=110`).
+pub fn draw_option_row_arrow(
+    rast: &mut TextRasterizer,
+    cx: f32,
+    cy: f32,
+    dir: ArrowDir,
+    frame: u32,
+    pressed: bool,
+) {
+    let (x_off, scale_x, scale_y) = viewport_512_448(rast);
+    let to_px = |vx: f32, vy: f32| -> (f32, f32) {
+        (x_off + (vx + 256.0) * scale_x, (vy + 224.0) * scale_y)
+    };
+    let alpha = arrow_pulse_alpha(frame, pressed);
+    let color = [0xb0, 0xa0, 0xff, alpha];
+    let verts = match (dir, pressed) {
+        (ArrowDir::Left, false) => [(cx, cy), (cx + 10.0, cy - 11.5), (cx + 10.0, cy + 11.5)],
+        (ArrowDir::Left, true) => [
+            (cx - 2.0, cy),
+            (cx + 10.0, cy - 13.5),
+            (cx + 10.0, cy + 13.5),
+        ],
+        (ArrowDir::Right, false) => [(cx, cy), (cx - 10.0, cy - 11.5), (cx - 10.0, cy + 11.5)],
+        (ArrowDir::Right, true) => [
+            (cx + 2.0, cy),
+            (cx - 10.0, cy - 13.5),
+            (cx - 10.0, cy + 13.5),
+        ],
+        _ => return,
+    };
+    let screen_verts = [
+        to_px(verts[0].0, verts[0].1),
+        to_px(verts[1].0, verts[1].1),
+        to_px(verts[2].0, verts[2].1),
+    ];
+    rast.fill_triangle(screen_verts, color);
 }
 
 /// Draws a pulsing PS2 options arrow (`allow_u/d/l/r` `0x00218ca0..0x00219bd0`) in centered

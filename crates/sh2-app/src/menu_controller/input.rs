@@ -225,7 +225,8 @@ impl AppMenuController {
         self.revision = self.revision.wrapping_add(1);
         if self.title_sm.phase == TitlePhase::OptionsMenu
             || (self.pause_menu.is_open
-                && self.pause_menu.sub_phase == PauseSubPhase::InOptionsMenu)
+                && self.pause_menu.sub_phase == PauseSubPhase::InOptionsMenu
+                && !self.pause_options_closing)
         {
             // If switching into Audio tab and no audio devices have been populated yet, merge live discovered devices
             if ((!forward && self.options_menu.active_tab == sh2_ui::options::OptionsTab::Controls)
@@ -254,6 +255,9 @@ impl AppMenuController {
         }
 
         if self.pause_menu.sub_phase == PauseSubPhase::InOptionsMenu {
+            if self.pause_options_closing {
+                return (MenuSoundCue::None, PauseAction::None);
+            }
             match action {
                 MenuNavAction::Up => {
                     self.options_menu.navigate_vertical(-1);
@@ -310,7 +314,7 @@ impl AppMenuController {
         } else {
             let (cue, action) = self.pause_menu.handle_nav(action);
             if action == PauseAction::OpenOptions {
-                self.reopen_options_menu();
+                self.enter_pause_options();
             } else if action == PauseAction::QuitToTitle {
                 // Reset in_game_active flag and return to Main Menu
                 self.in_game_active = false;

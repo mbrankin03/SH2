@@ -169,9 +169,13 @@ fn test_sh2_253_pause_open_options_preserves_mods_and_audio_preview_is_isolated(
     );
     assert_eq!(ctrl.pause_menu.sub_phase, PauseSubPhase::InOptionsMenu);
 
-    // Choose Discard -> exits back to Pause Main and restores original audio preview.
+    // Choose Discard -> starts 1.0 s fade-out back to Pause Main and restores original audio preview.
     ctrl.handle_pause_nav(MenuNavAction::Down);
     ctrl.handle_pause_nav(MenuNavAction::Confirm);
+    assert!(ctrl.pause_options_closing);
+    for _ in 0..10 {
+        ctrl.tick_with_loading(&mut None, 0.1);
+    }
     assert_eq!(ctrl.pause_menu.sub_phase, PauseSubPhase::Main);
     assert!(!ctrl.options_menu.has_unsaved_changes());
 

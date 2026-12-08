@@ -62,7 +62,11 @@ impl AppMenuController {
         if self.in_game_active {
             if self.pause_menu.is_open {
                 let moved = if self.pause_menu.sub_phase == PauseSubPhase::InOptionsMenu {
-                    self.route_options_mouse_move(mouse_x, mouse_y, win_w, win_h, ps2_x, ps2_y)
+                    if self.pause_options_closing {
+                        false
+                    } else {
+                        self.route_options_mouse_move(mouse_x, mouse_y, win_w, win_h, ps2_x, ps2_y)
+                    }
                 } else {
                     self.pause_menu
                         .handle_mouse_move(mouse_x, mouse_y, win_w, win_h)
@@ -182,6 +186,9 @@ impl AppMenuController {
             return (MenuSoundCue::None, PauseAction::None);
         }
         if self.pause_menu.sub_phase == PauseSubPhase::InOptionsMenu {
+            if self.pause_options_closing {
+                return (MenuSoundCue::None, PauseAction::None);
+            }
             let (ox, oy, cw, ch) = sh2_ui::inventory::ps2_ui_canvas_rect(win_w, win_h);
             if cw <= 0.0 || ch <= 0.0 {
                 return (MenuSoundCue::None, PauseAction::None);
@@ -224,7 +231,7 @@ impl AppMenuController {
             self.revision = self.revision.wrapping_add(1);
         }
         if action == PauseAction::OpenOptions {
-            self.reopen_options_menu();
+            self.enter_pause_options();
         } else if action == PauseAction::QuitToTitle {
             self.in_game_active = false;
             self.title_sm.phase = TitlePhase::MainMenu;
@@ -266,7 +273,8 @@ impl AppMenuController {
         let in_options = (!self.in_game_active && self.title_sm.phase == TitlePhase::OptionsMenu)
             || (self.in_game_active
                 && self.pause_menu.is_open
-                && self.pause_menu.sub_phase == PauseSubPhase::InOptionsMenu);
+                && self.pause_menu.sub_phase == PauseSubPhase::InOptionsMenu
+                && !self.pause_options_closing);
         if !in_options || steps == 0 {
             return MenuSoundCue::None;
         }

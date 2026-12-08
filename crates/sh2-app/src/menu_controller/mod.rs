@@ -54,6 +54,12 @@ pub struct AppMenuController {
     /// when `game.auto_load` is `true` and a valid save exists on startup, entering `MainMenu`
     /// automatically triggers `Continue` once (`SH2-253`).
     pub auto_load_armed: bool,
+    /// Pause -> Options fade-in / fade-out scrim alpha (`1.0` = solid black, `0.0` = visible;
+    /// `SLUS_202.28` `Item/otn_option.c` `fade_in` `0x002170c0` / `fade_out` `0x00217120`, `1.0` s).
+    pub pause_options_fade_alpha: f32,
+    /// True while Pause -> Options is fading to black (`fade_out` `0x00217120`) before returning
+    /// `pause_menu.sub_phase` to [`sh2_ui::pause::PauseSubPhase::Main`].
+    pub pause_options_closing: bool,
 }
 
 impl AppMenuController {
@@ -180,6 +186,8 @@ impl AppMenuController {
             audio_pack_status,
             mod_vfs,
             auto_load_armed: loaded_config.game.auto_load && has_saves,
+            pause_options_fade_alpha: 0.0,
+            pause_options_closing: false,
         };
         ctrl.refresh_option_messages(&loaded_config);
         ctrl
@@ -214,6 +222,9 @@ impl AppMenuController {
         if !self.in_game_active {
             let prev_phase = self.title_sm.phase;
             self.title_sm.tick(dt);
+            if self.title_sm.phase == TitlePhase::OptionsMenu {
+                self.options_menu.tick_frame();
+            }
             if self.title_sm.phase != prev_phase {
                 self.revision = self.revision.wrapping_add(1);
             }
@@ -262,6 +273,30 @@ impl AppMenuController {
         }
     }
 
+    /// Advances Pause -> Options `1.0` s fade-in/fade-out (`fade_in` `0x002170c0` / `fade_out`
+    /// `0x00217120`) and the 40-frame `allow_l`/`allow_r` arrow pulse counter while Pause -> Options
+    /// is active.
+    pub fn tick_in_game_options(&mut self, dt: f32) {
+        if !self.pause_menu.is_open
+            || self.pause_menu.sub_phase != sh2_ui::pause::PauseSubPhase::InOptionsMenu
+        {
+            return;
+        }
+        self.options_menu.tick_frame();
+        let dt_clamped = dt.clamp(0.0, 0.1);
+        if self.pause_options_closing {
+            self.pause_options_fade_alpha = (self.pause_options_fade_alpha + dt_clamped).min(1.0);
+            if self.pause_options_fade_alpha >= 1.0 {
+                self.pause_options_closing = false;
+                self.pause_options_fade_alpha = 0.0;
+                self.pause_menu.sub_phase = sh2_ui::pause::PauseSubPhase::Main;
+                self.revision = self.revision.wrapping_add(1);
+            }
+        } else if self.pause_options_fade_alpha > 0.0 {
+            self.pause_options_fade_alpha = (self.pause_options_fade_alpha - dt_clamped).max(0.0);
+        }
+    }
+
     /// Advances the title menu and [`LoadingScreen`] transition lifecycle cleanly without looping
     /// (`SH2-75`).
     ///
@@ -279,6 +314,7 @@ impl AppMenuController {
         dt: f32,
     ) -> LoadingTransitionStep {
         if self.in_game_active {
+            self.tick_in_game_options(dt);
             return LoadingTransitionStep::default();
         }
 
@@ -367,6 +403,8 @@ impl AppMenuController {
     pub fn return_to_menu(&mut self, target_phase: TitlePhase) {
         self.in_game_active = false;
         self.pause_menu.close();
+        self.pause_options_closing = false;
+        self.pause_options_fade_alpha = 0.0;
         self.title_sm.show_phase_immediately(target_phase);
         if let Some(idx) = sh2_ui::menu::TestRoomKind::ALL
             .iter()

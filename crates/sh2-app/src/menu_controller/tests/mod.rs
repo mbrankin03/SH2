@@ -1,4 +1,5 @@
 mod loading_style;
+mod pause_options_fade;
 
 use super::*;
 use sh2_ui::menu::{MenuNavAction, MenuSoundCue};
@@ -106,10 +107,14 @@ fn test_menu_controller_in_game_pause_flow() {
     let tab_cue = controller.switch_options_tab(true);
     assert_eq!(tab_cue, MenuSoundCue::CursorMove);
 
-    // In options, cancel returns to pause menu Main sub-phase
+    // In options, cancel starts 1.0 s fade-out back to pause menu Main sub-phase
     let (cue, action) = controller.handle_pause_nav(MenuNavAction::Cancel);
     assert_eq!(cue, MenuSoundCue::Cancel);
     assert_eq!(action, PauseAction::None);
+    assert!(controller.pause_options_closing);
+    for _ in 0..10 {
+        controller.tick_with_loading(&mut None, 0.1);
+    }
     assert_eq!(controller.pause_menu.sub_phase, PauseSubPhase::Main);
 
     // Navigate to Quit (index 4)

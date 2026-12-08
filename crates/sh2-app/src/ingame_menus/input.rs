@@ -34,6 +34,18 @@ pub(crate) fn handle_key_input(state: &mut AppState, key_code: KeyCode, pressed:
         }
     }
 
+    let inv_options_open = state.ingame_menus.options_from_inventory
+        && state.menu_ctrl.options_menu.sub_screen == sh2_ui::OptionsSubScreen::None;
+    if let Some(cue) = state.menu_ctrl.handle_options_extra_chord_key(
+        key_code == KeyCode::KeyQ,
+        key_code == KeyCode::KeyE,
+        pressed,
+        inv_options_open,
+    ) {
+        emit_menu_sound(state, cue, "ExtraOptions");
+        return;
+    }
+
     if !pressed {
         return;
     }

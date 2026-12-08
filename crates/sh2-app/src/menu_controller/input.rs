@@ -220,6 +220,39 @@ impl AppMenuController {
         }
     }
 
+    /// Tracks held keyboard `Q` / `E` keys (mirroring PS2 `L1` / `R1`) and unlocks Extra Options
+    /// in strict `Ps2Authentic` mode when both are held simultaneously (`SH2-288`).
+    ///
+    /// Returns `Some(MenuSoundCue::Confirm)` when the `Q + E` chord unlocks Extra Options
+    /// (consuming the key press so it does not also switch category tabs).
+    pub fn handle_options_extra_chord_key(
+        &mut self,
+        is_q: bool,
+        is_e: bool,
+        pressed: bool,
+        options_open: bool,
+    ) -> Option<MenuSoundCue> {
+        if is_q {
+            self.held_extra_chord_keys[0] = pressed;
+        }
+        if is_e {
+            self.held_extra_chord_keys[1] = pressed;
+        }
+        if !pressed || !options_open {
+            return None;
+        }
+        if self.held_extra_chord_keys[0] && self.held_extra_chord_keys[1] {
+            let cue = self
+                .options_menu
+                .try_unlock_extra_options_chord(sh2_ui::options::PS2_EXTRA_OPTIONS_CHORD_MASK);
+            if cue != sh2_ui::OptionsSoundCue::None {
+                self.revision = self.revision.wrapping_add(1);
+                return Some(MenuSoundCue::Confirm);
+            }
+        }
+        None
+    }
+
     /// Cycle tabs in Options Menu using shoulder triggers / Q & E keys.
     pub fn switch_options_tab(&mut self, forward: bool) -> MenuSoundCue {
         self.revision = self.revision.wrapping_add(1);

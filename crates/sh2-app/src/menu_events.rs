@@ -96,6 +96,18 @@ pub(crate) fn sync_audio_config(state: &mut AppState, cfg: &AppConfig) {
 
 /// Handles keyboard input when the Title Screen / Main Menu is active (`!state.menu_ctrl.in_game_active`).
 pub(crate) fn handle_title_menu_key_input(state: &mut AppState, key_code: KeyCode, pressed: bool) {
+    let options_open = state.menu_ctrl.title_sm.phase == TitlePhase::OptionsMenu
+        && state.menu_ctrl.options_menu.sub_screen == sh2_ui::OptionsSubScreen::None;
+    if let Some(cue) = state.menu_ctrl.handle_options_extra_chord_key(
+        key_code == KeyCode::KeyQ,
+        key_code == KeyCode::KeyE,
+        pressed,
+        options_open,
+    ) {
+        emit_menu_sound(state, cue, "ExtraOptions");
+        return;
+    }
+
     if !pressed {
         return;
     }
@@ -202,6 +214,18 @@ pub(crate) fn handle_title_menu_key_input(state: &mut AppState, key_code: KeyCod
 
 /// Handles keyboard input when the in-game Pause Menu is open (`state.menu_ctrl.pause_menu.is_open`).
 pub(crate) fn handle_pause_menu_key_input(state: &mut AppState, key_code: KeyCode, pressed: bool) {
+    let options_open = state.menu_ctrl.pause_menu.sub_phase == sh2_ui::PauseSubPhase::InOptionsMenu
+        && state.menu_ctrl.options_menu.sub_screen == sh2_ui::OptionsSubScreen::None;
+    if let Some(cue) = state.menu_ctrl.handle_options_extra_chord_key(
+        key_code == KeyCode::KeyQ,
+        key_code == KeyCode::KeyE,
+        pressed,
+        options_open,
+    ) {
+        emit_menu_sound(state, cue, "ExtraOptions");
+        return;
+    }
+
     if !pressed {
         return;
     }

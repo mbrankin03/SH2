@@ -60,6 +60,9 @@ pub struct AppMenuController {
     /// True while Pause -> Options is fading to black (`fade_out` `0x00217120`) before returning
     /// `pause_menu.sub_phase` to [`sh2_ui::pause::PauseSubPhase::Main`].
     pub pause_options_closing: bool,
+    /// Held keyboard `[KeyQ, KeyE]` state (mirroring PS2 `L1` / `R1`) for unlocking Extra Options
+    /// via simultaneous `Q + E` in strict `Ps2Authentic` mode (`SH2-288`).
+    pub held_extra_chord_keys: [bool; 2],
 }
 
 impl AppMenuController {
@@ -188,6 +191,7 @@ impl AppMenuController {
             auto_load_armed: loaded_config.game.auto_load && has_saves,
             pause_options_fade_alpha: 0.0,
             pause_options_closing: false,
+            held_extra_chord_keys: [false; 2],
         };
         ctrl.refresh_option_messages(&loaded_config);
         ctrl

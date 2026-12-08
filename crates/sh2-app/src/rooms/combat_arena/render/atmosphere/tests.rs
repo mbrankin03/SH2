@@ -1,8 +1,11 @@
 use super::*;
+use sh2_core::config::VideoOptions;
 use sh2_core::fog::{
     BLUE_CREEK_FLASHLIGHT_FOG_NEAR_MM, BLUE_CREEK_ORIGINAL_FOG_NEAR_MM, R_APT_W_RM_208_209_ID,
     R_EDI_BOSS_CORRIDOR_ID, R_EDI_BOSS_RM_1_ID, R_EDI_BOSS_RM_2_ID,
 };
+use sh2_renderer::fog::FogUniforms;
+use sh2_ui::menu::TestRoomKind;
 
 #[test]
 fn blue_creek_209_updates_fog_near_and_depth_coeffs_per_frame() {

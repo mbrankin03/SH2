@@ -20,7 +20,37 @@
 //!    `wgpu::Instance::from_hal::<wgpu_hal::api::Vulkan>` while keeping the `dlopen` handle alive
 //!    in `wgpu_hal::DropCallback` until the `VkInstance` is destroyed.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+
+static ANDROID_NATIVE_LIB_DIR: OnceLock<PathBuf> = OnceLock::new();
+
+/// Registers the Android APK's `nativeLibraryDir` (where `libhook_impl.so` / `libmain_hook.so`
+/// live) so `adrenotools_open_libvulkan` receives a valid `hook_lib_dir` (`SH2-299`).
+pub fn set_android_native_lib_dir(path: PathBuf) {
+    let _ = ANDROID_NATIVE_LIB_DIR.set(path);
+}
+
+/// Returns the registered Android APK `nativeLibraryDir`, if set (`SH2-299`).
+#[must_use]
+pub fn android_native_lib_dir() -> Option<&'static Path> {
+    ANDROID_NATIVE_LIB_DIR.get().map(PathBuf::as_path)
+}
+
+/// Ensures a directory path ends with `/` as required by `libadrenotools` (`tmp_lib_dir`,
+/// `hook_lib_dir`, `custom_driver_dir`).
+pub(crate) fn ensure_trailing_slash(path: &Path) -> Result<String, AdrenoToolsError> {
+    let mut s = path
+        .to_str()
+        .ok_or_else(|| {
+            AdrenoToolsError::InvalidPath("directory path is not valid UTF-8".to_string())
+        })?
+        .to_string();
+    if !s.ends_with('/') {
+        s.push('/');
+    }
+    Ok(s)
+}
 
 /// `libadrenotools` feature flag (`adrenotools/driver.h`: `ADRENOTOOLS_DRIVER_CUSTOM = 1 << 0`).
 pub const ADRENOTOOLS_DRIVER_CUSTOM: u32 = 1 << 0;
@@ -92,6 +122,7 @@ pub fn load_custom_vulkan_instance(
     use ash::vk;
 
     extern "C" {
+        fn android_get_device_api_level() -> c_int;
         fn adrenotools_open_libvulkan(
             dlopen_flags: c_int,
             feature_flags: c_int,
@@ -120,24 +151,21 @@ pub fn load_custom_vulkan_instance(
             AdrenoToolsError::InvalidPath("driver filename is not valid UTF-8".to_string())
         })?;
 
-    // `libadrenotools` requires a trailing slash on `custom_driver_dir` and `tmp_lib_dir`.
-    let mut driver_dir_str = driver_dir
-        .to_str()
-        .ok_or_else(|| AdrenoToolsError::InvalidPath("driver dir is not valid UTF-8".to_string()))?
-        .to_string();
-    if !driver_dir_str.ends_with('/') {
-        driver_dir_str.push('/');
-    }
+    // `libadrenotools` requires a trailing slash on `custom_driver_dir`, `tmp_lib_dir`, and `hook_lib_dir`.
+    let driver_dir_str = ensure_trailing_slash(driver_dir)?;
 
     let tmp_dir = app_data_dir.join("vulkan_drivers").join("tmp");
     let _ = fs::create_dir_all(&tmp_dir);
-    let mut tmp_dir_str = tmp_dir
-        .to_str()
-        .ok_or_else(|| AdrenoToolsError::InvalidPath("tmp dir is not valid UTF-8".to_string()))?
-        .to_string();
-    if !tmp_dir_str.ends_with('/') {
-        tmp_dir_str.push('/');
-    }
+    let tmp_dir_str = ensure_trailing_slash(&tmp_dir)?;
+
+    let c_hook_dir = match android_native_lib_dir() {
+        Some(dir) => Some(
+            CString::new(ensure_trailing_slash(dir)?)
+                .map_err(|e| AdrenoToolsError::InvalidPath(e.to_string()))?,
+        ),
+        None => None,
+    };
+    let hook_dir_ptr = c_hook_dir.as_ref().map_or(ptr::null(), |c| c.as_ptr());
 
     let c_tmp_dir =
         CString::new(tmp_dir_str).map_err(|e| AdrenoToolsError::InvalidPath(e.to_string()))?;
@@ -152,7 +180,7 @@ pub fn load_custom_vulkan_instance(
             libc::RTLD_NOW,
             ADRENOTOOLS_DRIVER_CUSTOM as c_int,
             c_tmp_dir.as_ptr(),
-            ptr::null(),
+            hook_dir_ptr,
             c_driver_dir.as_ptr(),
             c_driver_name.as_ptr(),
             ptr::null(),
@@ -233,6 +261,9 @@ pub fn load_custom_vulkan_instance(
         }
     });
 
+    // Query runtime Android API level so `wgpu-hal` applies Android SDK-version workarounds accurately.
+    let android_sdk_version = u32::try_from(unsafe { android_get_device_api_level() }).unwrap_or(0);
+
     // SAFETY: `raw_instance` was created from `entry` using `desired_extensions` and
     // `instance_api_version`, and `drop_callback` owns `VkInstance` + `dl_handle` cleanup.
     let hal_instance = unsafe {
@@ -240,7 +271,7 @@ pub fn load_custom_vulkan_instance(
             entry,
             raw_instance,
             instance_api_version,
-            0,
+            android_sdk_version,
             None,
             extensions,
             instance_flags,
@@ -252,4 +283,21 @@ pub fn load_custom_vulkan_instance(
 
     // SAFETY: `hal_instance` is a valid freshly constructed `wgpu_hal::vulkan::Instance`.
     Ok(unsafe { wgpu::Instance::from_hal::<wgpu_hal::api::Vulkan>(hal_instance) })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ensure_trailing_slash_normalizes_directories() {
+        assert_eq!(
+            ensure_trailing_slash(Path::new("/data/app/lib/arm64")).unwrap(),
+            "/data/app/lib/arm64/"
+        );
+        assert_eq!(
+            ensure_trailing_slash(Path::new("/data/app/lib/arm64/")).unwrap(),
+            "/data/app/lib/arm64/"
+        );
+    }
 }

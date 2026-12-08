@@ -85,7 +85,9 @@ pub(super) fn sync_flashlight_and_character_pool(
         }
         for (i, pt) in env.point_lights.iter().take(4).enumerate() {
             let col = glam::Vec3::from_array(pt.color);
-            if col.max_element() > 1e-4 && pt.far_dist > pt.near_dist {
+            // Allow `far_dist == near_dist > 0` (e.g. SH2:EE `rr83` `500.0 == 500.0`);
+            // `compute_ps2_falloff_params` guards `denom.abs() < 1e-4` safely.
+            if col.max_element() > 1e-4 && pt.far_dist > 0.0 && pt.far_dist >= pt.near_dist {
                 state.char_light_pool.set_point(
                     3 + i,
                     glam::Vec3::from_array(pt.position),

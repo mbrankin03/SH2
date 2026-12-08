@@ -21,7 +21,7 @@ fn sh2ee_fixes_patch_catacombs_and_flashlight_range() {
 
     let large = apply_draw_env_fixes(ps, "ps193", LightingProfile::EnhancedEdition);
     assert_eq!(large.vertex_ambient, [3.15, 2.8, 2.8]);
-    assert_eq!(large.base_ambient, [0.0, -0.1, -0.1]);
+    assert_eq!(large.directional_lights[0].color, [0.0, -0.1, -0.1]);
 }
 
 #[test]

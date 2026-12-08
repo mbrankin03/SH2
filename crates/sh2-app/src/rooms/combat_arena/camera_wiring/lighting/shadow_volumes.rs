@@ -188,18 +188,24 @@ fn evaluate_runtime_shadow_pass(
     (drop_enabled, bg_env)
 }
 
-/// Evaluates SH2:EE room-level shadow suppression fixes (`Room312Shadow.cpp:32-53` &
-/// `AtticShadowFixes.cpp:73-83`) gated on `sh2ee_shadow_fixes_enabled` so strict 1:1 Vanilla PS2
-/// mode is never affected (`SH2-284`).
+/// Evaluates SH2:EE room- and cutscene-level shadow suppression fixes (`Room312Shadow.cpp:32-53`,
+/// `AtticShadowFixes.cpp:73-83`, and `DisableShadowCutscene.cpp:44-46`) gated on
+/// `sh2ee_shadow_fixes_enabled` so strict 1:1 Vanilla PS2 mode is never affected (`SH2-284`,
+/// `SH2-285`).
 #[must_use]
 pub(super) fn should_suppress_sh2ee_room_shadow(
     effective_room_code: &str,
     sh2ee_room_id: u32,
+    demo_id: u32,
+    cam_eye_x: f32,
     cam_eye_y: f32,
     sh2ee_shadow_fixes_enabled: bool,
 ) -> bool {
     if !sh2ee_shadow_fixes_enabled {
         return false;
+    }
+    if demo_id > 0 && sh2_core::lighting::should_disable_cutscene_shadows(demo_id, cam_eye_x) {
+        return true;
     }
     if sh2_core::lighting::should_suppress_room312_balcony_shadow(
         effective_room_code,
@@ -334,6 +340,8 @@ pub(super) fn sync_runtime_shadow_volumes(state: &mut AppState, ctx: ShadowPassC
     let suppress_sh2ee = should_suppress_sh2ee_room_shadow(
         ctx.effective_room_code,
         ctx.sh2ee_room_id,
+        ctx.demo_id,
+        ctx.cam_eye.x,
         ctx.cam_eye.y,
         ctx.sh2ee_shadow_fixes_enabled,
     );
@@ -463,21 +471,44 @@ mod tests {
     #[test]
     fn sh2ee_room312_and_attic_shadow_suppression_respects_vanilla_gate() {
         assert!(!should_suppress_sh2ee_room_shadow(
-            "hp161", 0xA2, -1450.0, false
+            "hp161", 0xA2, 0, 0.0, -1450.0, false
         ));
         assert!(!should_suppress_sh2ee_room_shadow(
-            "ma08", 0xC7, -1450.0, false
+            "ma08", 0xC7, 0, 0.0, -1450.0, false
         ));
-        assert!(should_suppress_sh2ee_room_shadow("hp161", 0xA2, 0.0, true));
-        assert!(should_suppress_sh2ee_room_shadow("rr91", 0xA2, 0.0, true));
         assert!(should_suppress_sh2ee_room_shadow(
-            "ma08", 0xC7, -1450.0, true
+            "hp161", 0xA2, 0, 0.0, 0.0, true
+        ));
+        assert!(should_suppress_sh2ee_room_shadow(
+            "rr91", 0xA2, 0, 0.0, 0.0, true
+        ));
+        assert!(should_suppress_sh2ee_room_shadow(
+            "ma08", 0xC7, 0, 0.0, -1450.0, true
         ));
         assert!(!should_suppress_sh2ee_room_shadow(
-            "ma08", 0xC7, -1200.0, true
+            "ma08", 0xC7, 0, 0.0, -1200.0, true
         ));
         assert!(!should_suppress_sh2ee_room_shadow(
-            "er01", 0x01, -1450.0, true
+            "er01", 0x01, 0, 0.0, -1450.0, true
+        ));
+
+        // `DisableShadowCutscene.cpp` (`SH2-285`): gated on `sh2ee_shadow_fixes_enabled && demo_id > 0`
+        assert!(!should_suppress_sh2ee_room_shadow(
+            "ca01", 0x03, 0x03, 0.0, 0.0, false
+        ));
+        assert!(should_suppress_sh2ee_room_shadow(
+            "ca01", 0x03, 0x03, 0.0, 0.0, true
+        ));
+        assert!(should_suppress_sh2ee_room_shadow(
+            "ap18",
+            0x13,
+            0x0E,
+            -20_133.998,
+            0.0,
+            true
+        ));
+        assert!(!should_suppress_sh2ee_room_shadow(
+            "ap18", 0x13, 0x0E, 0.0, 0.0, true
         ));
     }
 }

@@ -132,12 +132,14 @@ pub fn apply_draw_env_fixes(
         env.flashlight_range = SH2EE_FLASHLIGHT_RANGE_MM;
     }
 
-    // `CatacombsMeatRoom.cpp:25-36`: ps189 (Small Room) & ps193 (Large Room)
+    // `CatacombsMeatRoom.cpp:25-36`: ps189 (Small Room) & ps193 (Large Room).
+    // `CatacombLargeRoomFloorAddr = 0x007fbbd0 + 0x30 = 0x007fbc00` = `ps193 (0x007fbbe0) + 0x20`
+    // (`directional_lights[0].color`, vanilla `[0.1, 0.1, 0.1]` / `0x3dcccccd`).
     if room_code.eq_ignore_ascii_case("ps189") {
         env.vertex_ambient = [2.5, 2.0, 2.0];
     } else if room_code.eq_ignore_ascii_case("ps193") {
         env.vertex_ambient = [3.15, 2.8, 2.8];
-        env.base_ambient = [0.0, -0.1, -0.1];
+        env.directional_lights[0].color = [0.0, -0.1, -0.1];
     }
 
     // `LightingTransition.cpp:111-162`: movable-object room brightness overrides (`FUN_0047c2d0`)

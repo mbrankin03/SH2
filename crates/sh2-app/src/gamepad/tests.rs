@@ -11,6 +11,7 @@ use super::sdl3_backend::{
     RawBackendGamepadSample,
 };
 use super::*;
+use gilrs::Button;
 use sh2_core::config::ControllerPreset;
 use sh2_ui::menu::MenuNavAction;
 
@@ -243,20 +244,41 @@ fn test_sh2_279_sh_pad_repeat_matches_0_8s_initial_and_0_1s_interval() {
 }
 
 #[test]
-fn test_sh2_279_controller_config_live_remap_and_required_action_guard() {
+fn test_sh2_279_type3_select_opens_map_not_pause() {
+    let bindings = Ps2ControllerBindings::from_preset(ControllerPreset::Type3);
+    let mut held = HeldGamepadButtons::default();
+    let sample_select = RawBackendGamepadSample {
+        connected: true,
+        ps2_buttons_mask: 0x0008, // SELECT
+        ..Default::default()
+    };
+    let snap = translate_raw_sample(&mut held, &sample_select, &bindings);
+    assert!(snap.map_pressed, "Type 3 SELECT must open Map");
+    assert!(
+        !snap.pause_pressed,
+        "Type 3 SELECT must NOT be shadowed by default Pause fallback"
+    );
+}
+
+#[test]
+fn test_sh2_279_controller_config_live_remap_and_key_conf_conflict_resolution() {
     let mut opts = sh2_ui::OptionsMenu::new(sh2_core::config::AppConfig::default());
     opts.sub_screen = sh2_ui::OptionsSubScreen::ControllerConfig;
 
-    // Row 13 = Pause (actions[12], optional, starts 0 in Type1): binding SELECT (0x0008) succeeds.
+    // Row 13 = Pause (actions[12], optional, starts 0 in Type1): binding SELECT (0x0008) succeeds
+    // and `key_conf_check` (`0x00213840`) strips SELECT from Item (actions[8], which had 0x000c
+    // START|SELECT -> now 0x0004 START, remaining non-empty).
     opts.config_row = 13;
     assert_eq!(
         opts.handle_controller_config_pad_bit(0x0008),
         sh2_ui::OptionsSoundCue::ValueChange
     );
     assert_eq!(opts.draft_config.controls.ps2_bindings.actions[12], 0x0008);
+    assert_eq!(opts.draft_config.controls.ps2_bindings.actions[8], 0x0004);
     assert!(opts.is_dirty);
 
-    // Row 1 = Enter (actions[0], required, starts 0x2000 in Type1): toggling off its sole bit must be rejected.
+    // Row 1 = Enter (actions[0], required, starts 0x2000 Circle in Type1):
+    // Toggling off its sole bit must be rejected.
     opts.config_row = 1;
     assert_eq!(
         opts.handle_controller_config_pad_bit(0x2000),
@@ -264,13 +286,22 @@ fn test_sh2_279_controller_config_live_remap_and_required_action_guard() {
     );
     assert_eq!(opts.draft_config.controls.ps2_bindings.actions[0], 0x2000);
 
-    // Adding a second bit (0x4000 Cross) to Enter succeeds.
+    // Binding Cross (0x4000, the SOLE Cancel bit in Type1) onto Enter must be rejected by
+    // `key_conf(&cand, &Cancel, true)` (`0x002137f0`) so Cancel is never left unbound.
     assert_eq!(
         opts.handle_controller_config_pad_bit(0x4000),
+        sh2_ui::OptionsSoundCue::None
+    );
+    assert_eq!(opts.draft_config.controls.ps2_bindings.actions[0], 0x2000);
+    assert_eq!(opts.draft_config.controls.ps2_bindings.actions[1], 0x4000);
+
+    // Binding an unused bit (0x8000 Square) onto Enter succeeds cleanly.
+    assert_eq!(
+        opts.handle_controller_config_pad_bit(0x8000),
         sh2_ui::OptionsSoundCue::ValueChange
     );
     assert_eq!(
         opts.draft_config.controls.ps2_bindings.actions[0],
-        0x2000 | 0x4000
+        0x2000 | 0x8000
     );
 }

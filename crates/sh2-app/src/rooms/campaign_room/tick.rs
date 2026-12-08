@@ -51,12 +51,16 @@ pub(super) fn tick_and_render_3d(
         .campaign_orchestrator
         .as_ref()
         .is_some_and(|o| matches!(o.phase, CampaignPhase::FmvPlayback { .. }));
+    let in_drama_demo_for_pad = state
+        .campaign_orchestrator
+        .as_ref()
+        .is_some_and(|o| matches!(o.phase, CampaignPhase::DramaDemo { .. }));
     let gp_prog_dir_held = if !is_paused {
         let mut gp = state
             .frame_gamepad_snapshot
             .take()
             .unwrap_or_else(|| state.gamepad.poll());
-        if gp.skip_pressed && in_fmv_for_pad {
+        if gp.skip_pressed && (in_fmv_for_pad || in_drama_demo_for_pad) {
             state.campaign_pending_input.cancel_pressed = true;
         }
         let prog_or_elevator_active = cutaway::has_active_cutaway(state)

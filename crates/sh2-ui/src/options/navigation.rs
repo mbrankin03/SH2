@@ -483,29 +483,4 @@ impl OptionsMenu {
         self.is_dirty = false;
         OptionsSoundCue::CancelDiscard
     }
-
-    /// Toggles a normalized PS2 button bit (`0x0001..0x80000`) on the currently selected action
-    /// row (`config_row` in `1..=13`) inside [`OptionsSubScreen::ControllerConfig`]
-    /// (`SLUS_202.28` `Item/otn_option.c` `config_main` `0x00213a50`, lines `1180..=1293`, `SH2-279`).
-    pub fn handle_controller_config_pad_bit(&mut self, ps2_bit: u32) -> OptionsSoundCue {
-        if self.sub_screen != OptionsSubScreen::ControllerConfig
-            || self.config_row == 0
-            || self.config_row > 13
-            || ps2_bit == 0
-        {
-            return OptionsSoundCue::None;
-        }
-        let action_idx = self.config_row - 1;
-        let current = self.draft_config.controls.ps2_bindings.actions[action_idx];
-        let toggled = current ^ ps2_bit;
-        // `otn_option.c:1189,1201,1231,1257,1276`: Enter (0), Cancel (1), Action (5), Item (8),
-        // and Aim (10) cannot be left completely unbound (`== 0`).
-        let must_remain_non_empty = matches!(action_idx, 0 | 1 | 5 | 8 | 10);
-        if toggled == 0 && must_remain_non_empty {
-            return OptionsSoundCue::None;
-        }
-        self.draft_config.controls.ps2_bindings.actions[action_idx] = toggled;
-        self.is_dirty = self.draft_config != self.original_config;
-        OptionsSoundCue::ValueChange
-    }
 }

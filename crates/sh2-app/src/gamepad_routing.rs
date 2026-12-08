@@ -84,7 +84,33 @@ const fn nav_to_keycode(nav: MenuNavAction) -> KeyCode {
 
 /// Polls the active gamepad backend once per frame and routes inputs across all screens (`SH2-279`).
 pub(crate) fn poll_and_route_gamepad(state: &mut AppState, dt_sec: f32) {
+    // Suppress background controller input when the window is unfocused (SDL3 sets
+    // `SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1` for `winit` coexistence).
+    if !state.window_focused {
+        state.gamepad.clear_held_state();
+        state.pad_menu_repeat.reset();
+        state.frame_gamepad_snapshot = None;
+        return;
+    }
+
     let gp = state.gamepad.poll();
+
+    // Forward active `sh2-core` haptic rumble commands to SDL3 hardware rumble.
+    let haptic = state.sim_core.input.state.active_haptic;
+    let vib_scale = state
+        .menu_ctrl
+        .committed_config()
+        .controls
+        .vibration_intensity
+        .clamp(0.0, 1.0);
+    if gp.connected && haptic.duration_ticks > 0 && vib_scale > 0.0 {
+        let dur_ms = (u32::from(haptic.duration_ticks) * 1000 / 60).max(16);
+        state.gamepad.rumble(
+            haptic.heavy_rumble * vib_scale,
+            haptic.light_rumble * vib_scale,
+            dur_ms,
+        );
+    }
 
     #[cfg(feature = "dev-tools")]
     let (bug_reporter_open, dev_console_open) =
@@ -160,9 +186,10 @@ fn try_route_controller_config_remap(state: &mut AppState, gp: &GamepadSnapshot)
     if cue != sh2_ui::options::OptionsSoundCue::None {
         state.menu_ctrl.revision = state.menu_ctrl.revision.wrapping_add(1);
         emit_menu_sound(state, MenuSoundCue::Confirm, "ControllerConfig");
-        return true;
     }
-    false
+    // Always consume the button press on action rows 1..=13 so a rejected remap
+    // (e.g. attempting to clear a required binding) never falls through to Cancel/Exit.
+    true
 }
 
 fn route_title_menu_gamepad(state: &mut AppState, gp: &GamepadSnapshot, dt_sec: f32) {
@@ -191,8 +218,10 @@ fn route_title_menu_gamepad(state: &mut AppState, gp: &GamepadSnapshot, dt_sec: 
         handle_title_menu_key_input(state, nav_to_keycode(nav), true);
     }
 
-    // Options L1 / R1 category switching.
-    if state.menu_ctrl.title_sm.phase == TitlePhase::OptionsMenu {
+    // Options L1 / R1 category switching (only on main tabbed view, never inside subscreens).
+    if state.menu_ctrl.title_sm.phase == TitlePhase::OptionsMenu
+        && state.menu_ctrl.options_menu.sub_screen == OptionsSubScreen::None
+    {
         if gp.l1_triggered {
             handle_title_menu_key_input(state, KeyCode::KeyQ, true);
             return;
@@ -233,7 +262,10 @@ fn route_pause_menu_gamepad(state: &mut AppState, gp: &GamepadSnapshot, dt_sec: 
         handle_pause_menu_key_input(state, nav_to_keycode(nav), true);
     }
 
-    if in_options && (gp.l1_triggered || gp.r1_triggered) {
+    if in_options
+        && state.menu_ctrl.options_menu.sub_screen == OptionsSubScreen::None
+        && (gp.l1_triggered || gp.r1_triggered)
+    {
         let cue = state.menu_ctrl.switch_options_tab(gp.r1_triggered);
         apply_pending_audio_preview(state);
         if let Some(cfg) = state.menu_ctrl.config_applied_pending.clone() {
@@ -258,13 +290,16 @@ fn route_ingame_submenu_gamepad(state: &mut AppState, gp: &GamepadSnapshot, dt_s
         return;
     }
 
-    // Inventory -> Options subscreen: support live remap + L1/R1 tab switch.
+    // Inventory -> Options subscreen: support live remap + L1/R1 tab switch (main view only).
     if state.ingame_menus.options_from_inventory {
         if try_route_controller_config_remap(state, gp) {
             return;
         }
-        if gp.l1_triggered || gp.r1_triggered {
+        if state.menu_ctrl.options_menu.sub_screen == OptionsSubScreen::None
+            && (gp.l1_triggered || gp.r1_triggered)
+        {
             state.menu_ctrl.options_menu.switch_tab(gp.r1_triggered);
+            state.menu_ctrl.revision = state.menu_ctrl.revision.wrapping_add(1);
             emit_menu_sound(state, MenuSoundCue::CursorMove, "Inventory Options");
             return;
         }

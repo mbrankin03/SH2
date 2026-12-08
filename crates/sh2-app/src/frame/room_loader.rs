@@ -188,14 +188,19 @@ pub(super) fn load_test_room_into_state(state: &mut AppState, new_room: TestRoom
         && state.story_progression_room.checkpoint_3d_idx == 0
         && !state.story_progression_room.restroom_mirror_inspected
     {
+        let cfg = state.menu_ctrl.committed_config();
+        let viewport_aspect =
+            state.surface_config.width.max(1) as f32 / state.surface_config.height.max(1) as f32;
         state.drama_demo_session = open_drama_demo_session(
             &state.render_ctx,
             0,
-            false,
+            viewport_aspect,
+            cfg.video.cutscene_widescreen_mode,
+            cfg.video.cutscene_border_mode,
             active_tex_quality,
             enable_sh2ee_world_fixes,
             state.bgm_manager.audio_pack_source,
-            state.menu_ctrl.committed_config().game.language,
+            cfg.game.language,
         );
     }
     #[cfg(not(feature = "dev-tools"))]

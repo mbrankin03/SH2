@@ -334,12 +334,19 @@ impl CampaignRoomController {
                         )
                         .is_some();
                         let gen = state.async_loader.next_generation();
-                        let language = state.menu_ctrl.committed_config().game.language;
+                        let cfg = state.menu_ctrl.committed_config();
+                        let language = cfg.game.language;
+                        let cutscene_widescreen = cfg.video.cutscene_widescreen_mode;
+                        let cutscene_border = cfg.video.cutscene_border_mode;
+                        let viewport_aspect = state.surface_config.width.max(1) as f32
+                            / state.surface_config.height.max(1) as f32;
                         state.async_loader.pending_cutscene =
                             Some(crate::async_loader::spawn_drama_demo_load(
                                 gen,
                                 catalog_idx,
-                                false,
+                                viewport_aspect,
+                                cutscene_widescreen,
+                                cutscene_border,
                                 tex_quality,
                                 enable_sh2ee_world_fixes,
                                 state.bgm_manager.audio_pack_source,
@@ -423,13 +430,20 @@ impl CampaignRoomController {
                         )
                         .is_some();
                         let gen = state.async_loader.next_generation();
-                        let language = state.menu_ctrl.committed_config().game.language;
+                        let cfg = state.menu_ctrl.committed_config();
+                        let language = cfg.game.language;
+                        let cutscene_widescreen = cfg.video.cutscene_widescreen_mode;
+                        let cutscene_border = cfg.video.cutscene_border_mode;
+                        let viewport_aspect = state.surface_config.width.max(1) as f32
+                            / state.surface_config.height.max(1) as f32;
                         state.selected_drama_demo_idx = catalog_idx;
                         state.async_loader.pending_cutscene =
                             Some(crate::async_loader::spawn_drama_demo_load(
                                 gen,
                                 catalog_idx,
-                                false,
+                                viewport_aspect,
+                                cutscene_widescreen,
+                                cutscene_border,
                                 tex_quality,
                                 enable_sh2ee_world_fixes,
                                 state.bgm_manager.audio_pack_source,

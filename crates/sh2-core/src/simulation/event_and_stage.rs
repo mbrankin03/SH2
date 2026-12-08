@@ -292,6 +292,7 @@ impl SimulationCore {
                 false,
                 &self.timing,
             );
+            self.sync_camera_crouch_and_head_bone();
             self.camera.tick(
                 self.scenario.player_position,
                 self.scenario.player_yaw,

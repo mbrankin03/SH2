@@ -447,6 +447,12 @@ pub(crate) fn apply_pending_engine_config(state: &mut AppState) {
     // 3. Control, Extra Gameplay & Modern Camera settings dispatch (`SH2-93`, `SH2-253`)
     let viewport_aspect =
         state.surface_config.width.max(1) as f32 / state.surface_config.height.max(1) as f32;
+    if let Some(ref mut session) = state.drama_demo_session {
+        session.player.border_mode = cfg.video.cutscene_border_mode;
+        session
+            .player
+            .set_widescreen_config(viewport_aspect, cfg.video.cutscene_widescreen_mode);
+    }
     state
         .sim_core
         .set_viewport_aspect(viewport_aspect, &cfg.controls);

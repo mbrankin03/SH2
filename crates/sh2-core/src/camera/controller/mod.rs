@@ -158,8 +158,15 @@ pub struct Ps2CameraController {
     pub on_boat: bool,
     /// `true` while the L2 / Search View button is held (`PlayerSearchVIewButtonCheck`, `VC_WORK.flags & 0x200`).
     pub search_button_pressed: bool,
-    /// Player crouch blend rate `[0.0, 1.0]` (`_DAT_01f8db68` in `sh2pc.exe` `FUN_005193a0` `0x005193a0`).
+    /// Player crouch / event camera blend rate `[0.0, 1.0]` (`_VC_CAMERA_INTINFO::ev_cam_rate` at
+    /// `SLUS_202.28` `0x010f06d8` / `sh2pc.exe` `0x01f8db68`, read by `vcMoveAndSetCamera`
+    /// `0x0019df50` & `FUN_005193a0` `0x005193a0`).
     pub crouch_rate: f32,
+    /// Optional evaluated world-space 4×4 transform of James's head bone (`HERO_HEAD_BONE_INDEX = 8`,
+    /// `SLUS_202.28` `vcPreSetCharaDataForCamera` `0x0026f780` `0x012027b0` / `sh2pc.exe`
+    /// `FUN_00521d10` `0x00521d10` `DAT_01f80ce0`), driving `vcMakeHeroHeadPos` (`0x0019e320`).
+    /// When `None`, falls back to `player_pos.y - CHARA_FALLBACK_HEAD_HEIGHT_MM` (`-950.0` mm).
+    pub hero_head_bone_world: Option<Mat4>,
     /// Active gameplay projection focal-distance ramp (`vcSetProjectionValue` `0x0019db80` / `vcChangeProjectionValue` `0x0019dc50`).
     pub projection_ramp: ProjectionRampState,
     /// Whether the most recent camera tick moved smoothly (`vcRetSmoothCamMvF` `0x00196360`).
@@ -204,6 +211,7 @@ impl Ps2CameraController {
             on_boat: false,
             search_button_pressed: false,
             crouch_rate: 0.0,
+            hero_head_bone_world: None,
             projection_ramp: ProjectionRampState::default(),
             last_move_smooth: true,
         }

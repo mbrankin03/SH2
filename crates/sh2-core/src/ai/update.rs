@@ -450,5 +450,8 @@ impl AiSubsystem {
 
         // 3. Update Pocket Radio proximity static (`RadioNoise` `0x001ab300` & `enSetRadioVolume` `0x00143890`)
         self.step_radio_only(radio_enabled, player_pos, dt);
+
+        // 4. Advance post-death enemy camera timers (`vcSetAllNpcDeadTimer` `SLUS_202.28` `0x001962a0`)
+        self.step_camera_dead_timers(dt);
     }
 }

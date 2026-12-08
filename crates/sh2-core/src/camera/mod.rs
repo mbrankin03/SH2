@@ -21,6 +21,37 @@ pub const PS2_DEFAULT_PROJECTION_Z: f32 = 448.0;
 /// `sh2pc.exe` `FUN_005193a0` `0x005193a0` `sh2pc_00510000.c:7090`).
 pub const CHARA_FALLBACK_HEAD_HEIGHT_MM: f32 = 950.0;
 
+/// Player head skeleton bone index queried by `vcPreSetCharaDataForCamera` (`SLUS_202.28`
+/// `0x0026f780` `view/vc_play.c:39-41`: `GetPlayerPartsWorldMatrix(..., 8)` /
+/// `GetPlayerPartsLocalMatrix(..., 8)`; `sh2pc.exe` `FUN_00521d10` `0x00521d10`: `FUN_00533d90(..., 8)`).
+pub const HERO_HEAD_BONE_INDEX: usize = 8;
+
+/// Local-space head offset `(0.0, -50.0, 0.0)` mm (`0xc2480000 = -50.0f`) rotated by bone 8's
+/// 3×3 orientation via `vbApplyMatrixWithoutTr` (`0x001959b0`) in `vcMakeHeroHeadPos`
+/// (`SLUS_202.28` `0x0019e320` `view/vc_util.c:288-292` / `sh2pc.exe` `FUN_00519110`
+/// `0x00519110` `sh2pc_00510000.c:6911-6915`).
+pub const HERO_HEAD_LOCAL_OFFSET_MM: glam::Vec3 = glam::Vec3::new(0.0, -50.0, 0.0);
+
+/// Additional world-space Y offset (`-150.0` mm along Y-down) applied after adding bone 8's
+/// world translation in `vcMakeHeroHeadPos` (`SLUS_202.28` `0x0019e320` `view/vc_util.c:306` /
+/// `sh2pc.exe` `FUN_00519110` `0x00519110` `sh2pc_00510000.c:6919`).
+pub const HERO_HEAD_WORLD_Y_OFFSET_MM: f32 = -150.0;
+
+/// Computes James's world-space camera head position from his evaluated bone-8 4×4 world
+/// transform matrix, matching `vcMakeHeroHeadPos` (`SLUS_202.28` `0x0019e320` `view/vc_util.c:239-309` /
+/// `sh2pc.exe` `FUN_00519110` `0x00519110` `sh2pc_00510000.c:6889-6921`):
+/// 1. Rotate local `(0.0, -50.0, 0.0)` by bone 8's 3×3 rotation (`vbApplyMatrixWithoutTr` `0x001959b0`).
+/// 2. Add bone 8's world translation (`w_axis.truncate()`).
+/// 3. Add `-150.0` mm to the resulting world Y coordinate (Y-down).
+#[inline]
+#[must_use]
+pub fn vc_make_hero_head_pos(bone8_world_mat: glam::Mat4) -> glam::Vec3 {
+    let rotated = bone8_world_mat.transform_vector3(HERO_HEAD_LOCAL_OFFSET_MM);
+    let mut world_pos = rotated + bone8_world_mat.w_axis.truncate();
+    world_pos.y += HERO_HEAD_WORLD_Y_OFFSET_MM;
+    world_pos
+}
+
 /// Retail standing player top height (`chara_top_y = player_pos.y - 937.5`) in PS2 world mm
 /// (`sh2pc.exe` `FUN_005193a0` `0x005193a0` `sh2pc_00510000.c:7097`; prototype `SLUS_202.28`
 /// `vcMoveAndSetCamera` `0x0019df50` `view/vc_util.c:230` used `925.0`).
@@ -71,6 +102,8 @@ mod tests;
 mod tests_outdoor_cam;
 #[cfg(test)]
 mod tests_parity;
+#[cfg(test)]
+mod tests_sh2_286;
 
 pub use controller::{ps2_wvs_matrix_from_look_at, CameraSnapshot, Ps2CameraController};
 

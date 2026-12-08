@@ -529,21 +529,24 @@ fn open_current_drama_demo(state: &mut AppState) {
     if let Some(ref mut eng) = state.audio_engine {
         eng.stop_voice(Duration::from_millis(30));
     }
-    let q = state
-        .menu_ctrl
-        .options_menu
-        .original_config
-        .video
-        .texture_quality;
+    let cfg = state.menu_ctrl.committed_config();
+    let q = cfg.video.texture_quality;
+    let cutscene_widescreen = cfg.video.cutscene_widescreen_mode;
+    let cutscene_border = cfg.video.cutscene_border_mode;
+    let language = cfg.game.language;
+    let viewport_aspect =
+        state.surface_config.width.max(1) as f32 / state.surface_config.height.max(1) as f32;
     let enable_sh2ee_world_fixes = state.configured_sh2ee_world_fixes();
     state.drama_demo_session = open_drama_demo_session(
         &state.render_ctx,
         state.selected_drama_demo_idx,
-        false,
+        viewport_aspect,
+        cutscene_widescreen,
+        cutscene_border,
         q,
         enable_sh2ee_world_fixes,
         state.bgm_manager.audio_pack_source,
-        state.menu_ctrl.committed_config().game.language,
+        language,
     );
 }
 

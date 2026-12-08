@@ -46,6 +46,8 @@ impl AppConfig {
             || self.video.lighting_profile == LightingProfile::EnhancedEdition
             || self.video.water_quality == WaterQualityMode::EnhancedEdition
             || self.video.fmv_source == FmvCutsceneSource::Enhanced1080p60
+            || self.video.cutscene_widescreen_mode
+                == sh2_assets::formats::demo::CutsceneWidescreenMode::Sh2eeZoom16x9
             || self.video.enable_enhanced_title_screen
             || self.video.enable_enhanced_rain
             || matches!(
@@ -94,6 +96,12 @@ impl AppConfig {
             FmvCutsceneSource::Enhanced1080p60 | FmvCutsceneSource::Auto
         ) {
             self.video.fmv_source = FmvCutsceneSource::VanillaPc;
+        }
+        if self.video.cutscene_widescreen_mode
+            == sh2_assets::formats::demo::CutsceneWidescreenMode::Sh2eeZoom16x9
+        {
+            self.video.cutscene_widescreen_mode =
+                sh2_assets::formats::demo::CutsceneWidescreenMode::Pillarbox4x3;
         }
         self.video.enable_enhanced_rain = false;
         self.video.enable_enhanced_title_screen = false;

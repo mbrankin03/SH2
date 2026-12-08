@@ -1,13 +1,14 @@
-//! SH2:EE Lighting & Shadow Parity Fixes (gated on [`LightingProfile`] / [`ShadowQualityMode`]
-//! so purist players can always select 1:1 original PS2 behavior).
+//! SH2:EE Lighting & Shadow Parity Fixes (gated on [`crate::config::LightingProfile`] /
+//! [`crate::config::ShadowQualityMode`] so purist players can always select 1:1 original PS2
+//! behavior).
 //!
 //! Decomposed into cohesive submodules (`AGENTS.md` §2):
-//! - [`draw_env_fixes`]: `EnhancedFlashlight`, `LightingPatch` (`CemeteryLightingASM`,
+//! - `draw_env_fixes`: `EnhancedFlashlight`, `LightingPatch` (`CemeteryLightingASM`,
 //!   `HalogenLightFix`), `CatacombsMeatRoom`, `LightingTransition` movable-object room brightness
 //!   overrides (`FUN_0047c2d0`), `EnemyRevealLighting`, and `SpecularFix`.
-//! - [`shadows`]: `EnableSoftShadows`, `Room312ShadowFix`, `DisableShadowCutscene`, and
+//! - `shadows`: `EnableSoftShadows`, `Room312ShadowFix`, `DisableShadowCutscene`, and
 //!   `BFaWAtticFix`.
-//! - [`transitions`]: `LightingTransitionASM` (`sh2pc.exe` `0x0050D6F0`) and
+//! - `transitions`: `LightingTransitionASM` (`sh2pc.exe` `0x0050D6F0`) and
 //!   `RunLightingTransition` cutscene flashlight disable.
 
 mod draw_env_fixes;

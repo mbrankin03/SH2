@@ -91,14 +91,29 @@ impl CampaignOrchestrator {
             // `ModernCameraRig` (Classic, OTS, or FPS) onto the authored shot until release
             // (`vcReturnPreAutoCamWork` `0x00195ea0` / `0x0051d520`, `SH2-212`, `SH2-260`).
             if self.event_camera.script_camera.is_overriding() {
-                sim.cam_event_road_locked = false;
                 let is_warp = (self.event_camera.script_camera.vc_flags
                     & crate::event_camera::VC_ALL_WARP_FLAGS)
                     != 0;
                 self.event_camera
                     .script_camera
                     .apply_tick(&mut sim.camera, dt_sec);
-                sim.sync_scripted_event_camera(Some((sim.camera.curr_snapshot, is_warp)), false);
+                if self.event_camera.script_camera.overrides_modern_camera() {
+                    sim.cam_event_road_locked = false;
+                    sim.sync_scripted_event_camera(
+                        Some((sim.camera.curr_snapshot, is_warp)),
+                        false,
+                    );
+                } else if let Some(road_is_warp) = sim.camera.active_event_road_handoff() {
+                    sim.cam_event_road_locked = true;
+                    sim.sync_scripted_event_camera(
+                        Some((sim.camera.curr_snapshot, road_is_warp)),
+                        false,
+                    );
+                } else {
+                    let hard_restore = !sim.cam_event_road_locked;
+                    sim.cam_event_road_locked = false;
+                    sim.sync_scripted_event_camera(None, hard_restore);
+                }
             } else if let Some(is_warp) = sim.camera.active_event_road_handoff() {
                 sim.cam_event_road_locked = true;
                 sim.sync_scripted_event_camera(Some((sim.camera.curr_snapshot, is_warp)), false);

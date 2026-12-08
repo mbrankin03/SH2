@@ -287,11 +287,24 @@ impl ApplicationHandler for SilentHillApp {
             let reporter_open = state.bug_reporter.is_open;
             #[cfg(not(feature = "dev-tools"))]
             let reporter_open = false;
+            // Suppress mouse-look accumulation while gameplay is locked by a cutscene,
+            // item pickup / `.mes` dialogue prompt, or standalone message so deltas cannot
+            // accumulate unboundedly and snap FPS/OTS on dismissal (`SH2-274`).
+            let event_or_message_locked = state
+                .campaign_orchestrator
+                .as_ref()
+                .is_some_and(|o| o.player_locked)
+                || state.campaign_messages.has_standalone_active()
+                || state
+                    .drama_demo_session
+                    .as_ref()
+                    .is_some_and(|s| s.player.locks_gameplay_input());
             if state.window_focused
                 && state.menu_ctrl.in_game_active
                 && !state.menu_ctrl.pause_menu.is_open
                 && !state.ingame_menus.is_any_open()
                 && !reporter_open
+                && !event_or_message_locked
                 && state.is_3d_gameplay_room()
             {
                 state

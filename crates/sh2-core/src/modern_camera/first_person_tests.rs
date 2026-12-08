@@ -285,3 +285,201 @@ fn test_fp_running_strafing_flicks_and_quick_turn_have_zero_eye_lag() {
         );
     }
 }
+
+/// Regression test (`SH2-274`): picking up an item / displaying a plain `.mes` message
+/// (`ScriptCameraMode::DialogueHold`, `EventExecMessage` `0x001a9cc0`) while in
+/// `GameplayCameraMode::FirstPerson` must NOT revert the camera to third-person `ClassicPs2Rail`
+/// or flip `PlayerMeshVisibility` to `FullBody`. Authored `vcSetEventCamParamRefView` shots
+/// (`ScriptedOverride`) must still override `FirstPerson` and cleanly restore it on release.
+#[test]
+fn test_sh2_274_first_person_preserved_during_item_pickup_dialogue_hold() {
+    use crate::campaign::{CampaignOrchestrator, CampaignPhase, CampaignTickInput};
+    use crate::config::{ActionDifficulty, OutdoorStreamingMode, RiddleDifficulty};
+    use crate::event_camera::{ScriptTransitionKind, ScriptedCameraShot};
+    use crate::modern_camera::{ExternalCameraHandoff, GameplayCameraMode, PlayerMeshVisibility};
+
+    let mut sim = SimulationCore::new(ScenarioKind::LetterFromSilentHeaven);
+    let pos = Vec3::new(-20_625.0, -15.0, -20_192.4);
+    let yaw = -107.5_f32.to_radians();
+    sim.snap_player_transform(pos, yaw);
+    sim.reset_cameras_to_player(pos, yaw);
+    sim.set_camera_mode(GameplayCameraMode::FirstPerson);
+    for _ in 0..30 {
+        sim.tick();
+    }
+    assert_eq!(sim.active_camera_mode(), GameplayCameraMode::FirstPerson);
+    assert_eq!(
+        sim.player_mesh_visibility(),
+        PlayerMeshVisibility::HideHeadOnly
+    );
+
+    let mut orch = CampaignOrchestrator::new_game(
+        ScenarioKind::LetterFromSilentHeaven,
+        ActionDifficulty::Normal,
+        RiddleDifficulty::Normal,
+        OutdoorStreamingMode::default(),
+        false,
+    );
+    orch.phase = CampaignPhase::ActiveGameplay;
+    orch.player_locked = true;
+    // Simulate a plain `.mes` item-pickup prompt (`DialogueHold`, no authored shot).
+    orch.event_camera
+        .script_camera
+        .begin_mes_dialogue_camera(12, &mut sim.camera, None);
+    assert!(orch.event_camera.script_camera.is_overriding());
+    assert!(!orch.event_camera.script_camera.overrides_modern_camera());
+
+    let input = CampaignTickInput::default();
+    for _ in 0..10 {
+        let _ = orch.step(&mut sim, &input, 1.0 / 60.0);
+        sim.tick();
+        assert_eq!(
+            sim.active_camera_mode(),
+            GameplayCameraMode::FirstPerson,
+            "item pickup DialogueHold must keep GameplayCameraMode::FirstPerson"
+        );
+        assert!(
+            matches!(
+                sim.modern_camera.handoff,
+                ExternalCameraHandoff::GameplayActive
+            ),
+            "item pickup DialogueHold must not engage third-person ScriptedEventLocked (got {:?})",
+            sim.modern_camera.handoff
+        );
+        assert_eq!(
+            sim.player_mesh_visibility(),
+            PlayerMeshVisibility::HideHeadOnly,
+            "item pickup DialogueHold must preserve HideHeadOnly FPS visibility"
+        );
+    }
+
+    // Release `.mes` hold and unlock player: FirstPerson remains intact.
+    orch.player_locked = false;
+    orch.event_camera.script_camera.return_pre_auto_cam_work(
+        ScriptTransitionKind::WarpCut,
+        &mut sim.camera,
+        pos,
+        yaw,
+    );
+    let _ = orch.step(&mut sim, &input, 1.0 / 60.0);
+    sim.tick();
+    assert_eq!(sim.active_camera_mode(), GameplayCameraMode::FirstPerson);
+    assert_eq!(
+        sim.player_mesh_visibility(),
+        PlayerMeshVisibility::HideHeadOnly
+    );
+
+    // Contrast: an authored `vcSetEventCamParamRefView` shot MUST still override FirstPerson
+    // and cleanly restore FirstPerson + HideHeadOnly on release.
+    let authored_shot = ScriptedCameraShot {
+        eye_mm: pos + Vec3::new(1500.0, -1400.0, 1500.0),
+        watch_mm: pos + Vec3::new(0.0, -900.0, 0.0),
+        roll_radians: 0.0,
+        projection_scr_z: Some(448.0),
+    };
+    orch.event_camera.script_camera.set_camera_script(
+        authored_shot,
+        ScriptTransitionKind::WarpCut,
+        sim.camera.curr_snapshot.fov_y,
+    );
+    assert!(orch.event_camera.script_camera.overrides_modern_camera());
+    let _ = orch.step(&mut sim, &input, 1.0 / 60.0);
+    sim.tick();
+    assert!(
+        matches!(
+            sim.modern_camera.handoff,
+            ExternalCameraHandoff::ScriptedEventLocked { .. }
+        ),
+        "authored scripted shot must still override FirstPerson"
+    );
+    assert_eq!(sim.player_mesh_visibility(), PlayerMeshVisibility::FullBody);
+
+    orch.event_camera.script_camera.return_pre_auto_cam_work(
+        ScriptTransitionKind::WarpCut,
+        &mut sim.camera,
+        pos,
+        yaw,
+    );
+    let _ = orch.step(&mut sim, &input, 1.0 / 60.0);
+    sim.tick();
+    assert_eq!(sim.active_camera_mode(), GameplayCameraMode::FirstPerson);
+    assert_eq!(
+        sim.player_mesh_visibility(),
+        PlayerMeshVisibility::HideHeadOnly
+    );
+
+    // 2. OverTheShoulder must also remain in GameplayActive during a plain DialogueHold.
+    sim.set_camera_mode(GameplayCameraMode::OverTheShoulder);
+    for _ in 0..30 {
+        sim.tick();
+    }
+    assert_eq!(
+        sim.active_camera_mode(),
+        GameplayCameraMode::OverTheShoulder
+    );
+    orch.player_locked = true;
+    orch.event_camera
+        .script_camera
+        .begin_mes_dialogue_camera(13, &mut sim.camera, None);
+    let _ = orch.step(&mut sim, &input, 1.0 / 60.0);
+    sim.tick();
+    assert_eq!(
+        sim.active_camera_mode(),
+        GameplayCameraMode::OverTheShoulder,
+        "item pickup DialogueHold must preserve OverTheShoulder"
+    );
+    assert!(
+        matches!(
+            sim.modern_camera.handoff,
+            ExternalCameraHandoff::GameplayActive
+        ),
+        "item pickup DialogueHold must keep OverTheShoulder in GameplayActive"
+    );
+    orch.player_locked = false;
+    orch.event_camera.script_camera.return_pre_auto_cam_work(
+        ScriptTransitionKind::WarpCut,
+        &mut sim.camera,
+        pos,
+        yaw,
+    );
+    let _ = orch.step(&mut sim, &input, 1.0 / 60.0);
+    sim.tick();
+
+    // 3. DialogueHold inside an authored `.cam` `RoadType::Event` volume must still preserve
+    //    `ScriptedEventLocked` (authored event road takes priority over FPS/OTS).
+    use sh2_assets::formats::cam::{CamFile, RoadArea, RoadRecord, RoadType};
+    let event_area = RoadArea {
+        x0: pos.x - 2000.0,
+        z0: pos.z + 2000.0,
+        x1: pos.x - 2000.0,
+        z1: pos.z - 2000.0,
+        x2: pos.x + 2000.0,
+        z2: pos.z - 2000.0,
+        min_hy: 1000.0,
+        max_hy: -4000.0,
+    };
+    sim.camera.set_cam_file(Some(CamFile {
+        records: vec![RoadRecord {
+            lim_sw: event_area,
+            lim_rd: event_area,
+            rd_type: RoadType::Event,
+            ..RoadRecord::default()
+        }],
+    }));
+    sim.set_camera_mode(GameplayCameraMode::FirstPerson);
+    sim.reset_cameras_to_player(pos, yaw);
+    sim.tick();
+    orch.player_locked = true;
+    orch.event_camera
+        .script_camera
+        .begin_mes_dialogue_camera(14, &mut sim.camera, None);
+    let _ = orch.step(&mut sim, &input, 1.0 / 60.0);
+    sim.tick();
+    assert!(
+        matches!(
+            sim.modern_camera.handoff,
+            ExternalCameraHandoff::ScriptedEventLocked { .. }
+        ),
+        "DialogueHold inside an authored RoadType::Event volume must stay ScriptedEventLocked"
+    );
+}

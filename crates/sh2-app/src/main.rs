@@ -12,6 +12,7 @@ mod cli;
 mod dev_console_hud;
 mod ending_tracker_hud;
 mod frame;
+mod gamepad_routing;
 mod ingame_menus;
 mod menu_events;
 #[cfg(feature = "dev-tools")]
@@ -263,6 +264,10 @@ impl ApplicationHandler for SilentHillApp {
             }
             WindowEvent::RedrawRequested => {
                 redraw_frame(state);
+                if state.menu_ctrl.title_sm.exit_requested {
+                    tracing::info!("Main Menu: Exit confirmed, closing application.");
+                    event_loop.exit();
+                }
             }
             _ => {}
         }

@@ -113,8 +113,10 @@ pub(crate) struct AppState {
     pub loading_screen_test: LoadingScreenTestState,
     pub sim_core: SimulationCore,
     pub gamepad: GilrsGamepadPoller,
-    /// Per-frame cached [`sh2_core::GamepadSnapshot`] polled by `CampaignRoomController` and
-    /// handed to `CombatArenaRoomController` without double-draining `gilrs` (`SH2-213`).
+    /// 1:1 PS2 `shPadSet` (`0x001c5450`) `0.8 s` / `0.1 s` menu directional repeat tracker (`SH2-279`).
+    pub pad_menu_repeat: sh2_app::gamepad::menu_repeat::PadMenuRepeat,
+    /// Per-frame cached [`sh2_core::GamepadSnapshot`] polled once per frame in `gamepad_routing`
+    /// and handed to `CampaignRoomController` / `CombatArenaRoomController` without double-draining.
     pub frame_gamepad_snapshot: Option<sh2_core::GamepadSnapshot>,
     pub gpu_map: Arc<GpuMap>,
     pub map_texture_bind_groups: Vec<Arc<wgpu::BindGroup>>,

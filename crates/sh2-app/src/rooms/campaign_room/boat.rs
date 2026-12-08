@@ -77,10 +77,11 @@ fn build_rowboat_input(state: &AppState) -> RowboatInput {
             rx = gp.raw_right_stick_x;
             ry = gp.raw_right_stick_y;
         }
+        left_trigger = gp.l2_analog_pressure.clamp(0.0, 1.0);
         if gp.strafe_left {
-            left_trigger = 1.0;
+            left_trigger = left_trigger.max(1.0);
         }
-        right_trigger = gp.r2_analog_pressure;
+        right_trigger = gp.r2_analog_pressure.clamp(0.0, 1.0);
     }
 
     RowboatInput {

@@ -73,6 +73,9 @@ pub(crate) fn redraw_frame(state: &mut AppState) {
     state.sync_ui_font_renderer();
     state.poll_async_loaders();
 
+    // 1b. Poll active gamepad backend once per frame and route menu/UI/gameplay inputs (`SH2-279`)
+    crate::gamepad_routing::poll_and_route_gamepad(state, dt.as_secs_f32());
+
     #[cfg(feature = "dev-tools")]
     let bug_reporter_open = state.bug_reporter.is_open;
     #[cfg(not(feature = "dev-tools"))]

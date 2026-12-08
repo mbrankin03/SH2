@@ -455,7 +455,7 @@ pub(crate) fn update_atmosphere_fog_uniforms(
         }
     }
     #[cfg(feature = "dev-tools")]
-    if state.rosetta_tuner.active {
+    if state.rosetta_tuner.is_effective(state.dev_console.enabled) {
         let rt = &state.rosetta_tuner;
         if let Some(near) = rt.fog.fog_near_mm {
             effective_fog.fog_near = near;

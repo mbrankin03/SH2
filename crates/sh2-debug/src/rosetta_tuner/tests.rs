@@ -4,13 +4,21 @@ use super::*;
 
 #[test]
 fn test_rosetta_default_is_inactive_and_non_destructive() {
-    let state = RosettaTunerState::default();
+    let mut state = RosettaTunerState::default();
     assert!(!state.active);
+    assert!(!state.is_effective(false));
+    assert!(!state.is_effective(true));
     assert_eq!(state.fog.density_scale_override(), None);
     assert_eq!(state.ambifog.fog_color_norm(), None);
     assert_eq!(state.spot_light.outer_cos(), None);
     assert_eq!(state.gamma.effective_exposure_scale(), None);
     assert!((state.noise.effective_grain_intensity(0.35) - 0.35).abs() < 1e-6);
+
+    // Even when `active == true`, disabling Dev Mode (`dev_mode_enabled == false`) makes
+    // Rosetta overrides a strict no-op to protect the Vanilla PS2 baseline.
+    state.active = true;
+    assert!(!state.is_effective(false));
+    assert!(state.is_effective(true));
 }
 
 #[test]

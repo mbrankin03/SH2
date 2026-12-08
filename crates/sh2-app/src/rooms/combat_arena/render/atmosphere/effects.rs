@@ -311,7 +311,7 @@ pub(crate) fn update_post_process_uniforms(
 
     let mut effective_exposure = sh2_renderer::post::ps2_brightness_scale(brightness_level);
     #[cfg(feature = "dev-tools")]
-    if state.rosetta_tuner.active {
+    if state.rosetta_tuner.is_effective(state.dev_console.enabled) {
         if let Some(scale) = state.rosetta_tuner.gamma.effective_exposure_scale() {
             effective_exposure *= scale;
         }

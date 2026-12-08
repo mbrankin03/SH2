@@ -333,6 +333,14 @@ pub struct RosettaTunerState {
 }
 
 impl RosettaTunerState {
+    /// Returns `true` only when both Dev Mode (`dev_console.enabled`) and [`Self::active`] are
+    /// enabled, guaranteeing strict 1:1 Vanilla PS2 baseline protection whenever Dev Mode is off.
+    #[inline]
+    #[must_use]
+    pub const fn is_effective(&self, dev_mode_enabled: bool) -> bool {
+        dev_mode_enabled && self.active
+    }
+
     /// Resets all 5 Rosetta tuners back to neutral defaults and deactivates overrides.
     pub fn reset(&mut self) {
         *self = Self::default();

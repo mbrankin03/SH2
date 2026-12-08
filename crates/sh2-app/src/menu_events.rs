@@ -483,6 +483,7 @@ pub(crate) fn apply_pending_engine_config(state: &mut AppState) {
         state.dev_console.set_enabled(dev_enabled);
         if !dev_enabled {
             state.dev_console_surface = None;
+            state.rosetta_tuner.active = false;
         }
     }
     tracing::info!(

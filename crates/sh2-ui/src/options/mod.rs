@@ -41,9 +41,14 @@ pub const PS2_EXTRA_OPTIONS_L1_BIT: u32 = 0x10000;
 /// `Item/otn_option.c:207`, `shPadTrigger(0, 0x20000)`).
 pub const PS2_EXTRA_OPTIONS_R1_BIT: u32 = 0x20000;
 
-/// Authentic PS2 `L1 + R1` Extra Options shoulder chord (`0x10000 | 0x20000`) used to unlock
+/// Simultaneous PS2 `L1 + R1` Extra Options shoulder chord (`0x10000 | 0x20000`) used to unlock
 /// Extra Options (`Auto Load`, `Blood Color`, `View Control`, `Retreat Turn`, `Walk/Run Control`)
-/// in strict Vanilla PS2 mode (`SLUS_202.28` `Item/otn_option.c:206-209, 455-471`).
+/// in strict Vanilla PS2 mode.
+///
+/// Note: `SLUS_202.28` `option_mainmain` (`0x00210d50`, `Item/otn_option.c:206-207`) triggers
+/// Extra Options on `L1 || R1` in its original single-column menu; requiring simultaneous
+/// `L1 + R1` is an intentional adaptation for this port's tabbed Options UI where single `L1`/`R1`
+/// presses switch category tabs.
 pub const PS2_EXTRA_OPTIONS_CHORD_MASK: u32 = PS2_EXTRA_OPTIONS_L1_BIT | PS2_EXTRA_OPTIONS_R1_BIT;
 
 /// Lightweight UI representation of a discovered mod package in `mods/` (`SH2-29`).

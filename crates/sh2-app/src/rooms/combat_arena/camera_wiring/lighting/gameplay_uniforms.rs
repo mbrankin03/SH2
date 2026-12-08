@@ -257,7 +257,7 @@ pub(super) fn build_gameplay_spotlight_uniforms(
         brightness_red,
     );
     #[cfg(feature = "dev-tools")]
-    if state.rosetta_tuner.active {
+    if state.rosetta_tuner.is_effective(state.dev_console.enabled) {
         let rt = &state.rosetta_tuner;
         if let Some(amb) = rt.ambifog.ambient_scale {
             u.ambient_tint[3] = amb;

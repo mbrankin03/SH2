@@ -11,6 +11,7 @@
 //!   `hh_class_glass_piece_00.c`).
 
 pub mod blood;
+pub mod boatmask;
 pub mod broken_glass;
 pub mod combat_fx;
 pub mod fire_smoke;
@@ -24,6 +25,12 @@ pub use blood::{
     BloodEffectSystem, BloodQuadKind, BloodQuadRenderItem, BloodSystemConfig, ImpactDescriptor,
     ImpactKind, MAX_BLOODY_STEPS, MAX_BLOOD_DROPS, MAX_BLOOD_FOOTMARKS, MAX_BLOOD_POOLS,
     MAX_BLOOD_STAINS, SH2EE_BLOOD_SIZE_SCALE,
+};
+pub use boatmask::{
+    boatmask_world_matrix_from_row_major, build_boatmask_grid_mesh, BoatMaskVertex, BOATMASK_DIV_I,
+    BOATMASK_DIV_J, BOATMASK_GS_ALPHA_1, BOATMASK_GS_TEST_1_PREFIX, BOATMASK_GS_TEST_1_SUFFIX,
+    BOATMASK_RGBA, BOATMASK_SQUARE_STQ, BOATMASK_SQUARE_VERTEX, BOATMASK_SUBCHAR_ID,
+    BOATMASK_TEXTURE_FALLBACK_PATH, BOATMASK_TEXTURE_ID, BOATMASK_TEXTURE_PATH,
 };
 pub use broken_glass::{
     eval_glass_piece_rgba, eval_glass_piece_specular, BrokenGlassBurst, BrokenGlassParticle,

@@ -327,6 +327,8 @@ pub(crate) fn apply_prepared_room_load(
         .on_room_change(&prev_room_id, &manifest.room_id, persistent_blood);
     state.rain_system.clear();
     state.glass_system.clear();
+    state.vfx.clear_room_vfx();
+    state.render_ctx.disable_boatmask();
 
     if let Some(ref mut ls) = state.loading_screen {
         ls.mark_completed();

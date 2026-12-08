@@ -341,6 +341,33 @@ impl RenderContext {
             .set_room_mesh(&self.device, spec, z_uv_stretch);
     }
 
+    /// Enables and updates the Toluca Lake rowboat interior water occlusion mask
+    /// (`Effect2/hh_class_boatmask.c` `Object_Draw` `0x002981c0`, `SH2-283`).
+    pub fn update_boatmask(&self, model: glam::Mat4) {
+        self.boatmask_pipeline
+            .update_model_matrix(&self.queue, model);
+        self.boatmask_enabled
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Disables the Toluca Lake rowboat interior water occlusion mask pass.
+    pub fn disable_boatmask(&self) {
+        self.boatmask_enabled
+            .store(false, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Uploads decoded retail `data/pic/effect/boatmask.tbn2` (`0x14`) RGBA8 pixels to [`Self::boatmask_pipeline`].
+    pub fn upload_boatmask_texture(&mut self, rgba: &[u8], width: u32, height: u32) {
+        self.boatmask_pipeline.upload_mask_texture(
+            &self.device,
+            &self.queue,
+            &self.camera_buffer,
+            rgba,
+            width,
+            height,
+        );
+    }
+
     /// Compiles a ModelFile into a GpuSkeletalMesh.
     pub fn compile_skeletal_mesh(&self, model: &ModelFile) -> GpuSkeletalMesh {
         GpuSkeletalMesh::from_model(

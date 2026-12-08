@@ -7,9 +7,12 @@
 //! - `NativeEnhanced`: SH2:EE DuDv + caustics + `HotelWater.cpp` + native depth-buffer shoreline
 //!   blending (`400.0` mm exterior / `150.0` mm indoor) + planar reflections / oar ripples.
 
+pub mod boatmask;
 pub mod dudv_assets;
 pub mod forest_pond;
 pub mod indoor_water;
+
+pub use boatmask::{BoatMaskPipeline, BoatMaskUniforms, GpuBoatMaskVertex};
 
 pub use dudv_assets::{
     generate_procedural_caustics_128_rgba8, generate_procedural_dudv_128_rgba8,

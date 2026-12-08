@@ -52,6 +52,7 @@ mod renderer_suite {
     mod sh2_268_gun_fx_and_shadow_parity_test;
     mod sh2_270_ob01_grate_seam_test;
     mod sh2_275_james_hair_lens_flare_test;
+    mod sh2_283_vfx_and_boatmask_test;
     mod sh2_32_volumetric_fog_test;
     mod sh2_33_darkness_modulation_test;
     mod sh2_35_enemy_models_test;

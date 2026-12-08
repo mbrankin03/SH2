@@ -247,10 +247,14 @@ fn step_combat_arena_ticks(
             chainsaw_attack_started = true;
         }
         let hit_rand_seed = state.combat_arena.player.attack_sequence;
+        let mut any_enemy_damaged = false;
         for (idx, enemy) in state.combat_arena.ai.enemies.iter().enumerate() {
             if let Some(&(prev_hp, prev_dead)) = prev_enemy_states.get(idx) {
                 let damaged = enemy.controller.health() < prev_hp - 0.01;
                 let just_killed = !prev_dead && enemy.is_dead();
+                if damaged {
+                    any_enemy_damaged = true;
+                }
                 if damaged || (just_killed && is_stomp_mode) {
                     let hit_pos = enemy.position() + glam::Vec3::new(0.0, -700.0, 0.0);
                     let hit_dir = enemy.position() - state.combat_arena.player_position;
@@ -273,6 +277,42 @@ fn step_combat_arena_ticks(
                     state.blood_system.post_enemy_death_pool(enemy.position());
                 }
             }
+        }
+        let just_discharged = state.combat_arena.player.shot_discharged
+            && (!prev_shot_discharged
+                || state.combat_arena.player.attack_sequence != prev_attack_sequence);
+        if just_discharged {
+            let fallback_aim = state.combat_arena.aim_dir_override.unwrap_or_else(|| {
+                glam::Vec3::new(
+                    state.combat_arena.player_yaw.sin(),
+                    0.0,
+                    state.combat_arena.player_yaw.cos(),
+                )
+                .normalize_or(glam::Vec3::Z)
+            });
+            let (muzzle_pos, muzzle_dir) = sh2_core::combat::james_weapon_end_ray(
+                active_weapon,
+                &state.combat_arena.player_bone_pose,
+                state.combat_arena.player_position,
+                fallback_aim,
+                state.combat_arena.aim_dir_override.is_some(),
+            );
+            let enable_spark_lights = state
+                .menu_ctrl
+                .options_menu
+                .original_config
+                .video
+                .enable_spark_flash_lights;
+            super::vfx::emit_firearm_ballistic_fx(
+                &mut state.vfx,
+                active_weapon,
+                muzzle_pos,
+                muzzle_dir,
+                any_enemy_damaged,
+                Some(&state.sim_core.collision),
+                enable_spark_lights,
+                &mut state.fx_rng,
+            );
         }
         atk_pressed = false;
         guard_pressed = false;

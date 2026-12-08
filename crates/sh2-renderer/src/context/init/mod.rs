@@ -180,6 +180,13 @@ impl RenderContext {
         let hdr_output_pipeline = post::HdrOutputPipeline::new(&device, &queue);
 
         let buffers = create_initial_buffers(&device);
+        let boatmask_pipeline = crate::water::BoatMaskPipeline::new(
+            &device,
+            &queue,
+            Self::HDR_FORMAT,
+            Self::DEPTH_FORMAT,
+            &buffers.camera_buffer,
+        );
         let hdr_output_resources = post::HdrOutputResources::new(
             &device,
             &hdr_output_pipeline,
@@ -250,7 +257,7 @@ impl RenderContext {
 
         let defaults = create_default_samplers_and_textures(&device, &queue, &geometry_pipeline);
 
-        Self {
+        let mut ctx = Self {
             instance,
             adapter,
             device,
@@ -291,6 +298,7 @@ impl RenderContext {
             water_pipeline,
             forest_water_pipeline,
             indoor_water_pipeline,
+            boatmask_pipeline,
             mirror_pipeline,
             dust_pipeline,
             billboard_fx_pipeline,
@@ -419,6 +427,7 @@ impl RenderContext {
             lake_water_enabled: std::sync::atomic::AtomicBool::new(false),
             forest_water_enabled: std::sync::atomic::AtomicBool::new(false),
             indoor_water_enabled: std::sync::atomic::AtomicBool::new(false),
+            boatmask_enabled: std::sync::atomic::AtomicBool::new(false),
             water_reflection_pass_enabled: std::sync::atomic::AtomicBool::new(false),
             volumetric_god_rays_enabled: std::sync::atomic::AtomicBool::new(false),
             contact_gtao_enabled: std::sync::atomic::AtomicBool::new(false),
@@ -454,7 +463,14 @@ impl RenderContext {
             default_view: defaults.default_view,
             default_normal_view: defaults.default_normal_view,
             default_texture_bind_group: defaults.default_texture_bind_group,
-        }
+        };
+        ctx.upload_billboard_fx_texture(
+            effects::FxTextureSlot::SolidWhite,
+            &[255, 255, 255, 255],
+            1,
+            1,
+        );
+        ctx
     }
 }
 

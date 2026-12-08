@@ -196,6 +196,14 @@ pub(super) fn upload_startup_fx_textures(
             tracing::warn!("Failed to load retail fly1.tbn2 for Insect billboards: {err}");
         }
     }
+
+    // Upload retail Fire, WaterPool, WaterSplash, Spark, and Boatmask `.tbn2` sheets (`SH2-283`).
+    super::vfx_textures::upload_vfx_sheets_and_boatmask(
+        render_ctx,
+        tex_loader,
+        startup_prefer_sh2ee,
+        startup_apply_4k,
+    );
 }
 
 #[allow(clippy::too_many_arguments)]

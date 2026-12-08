@@ -187,6 +187,17 @@ pub(super) fn update_listener_acoustics_and_footsteps(state: &mut AppState) {
                 .dust_system
                 .spawn_raise_dust(spawn_pos, impact_vel, p_pos.y);
         }
+        // Emit `hh_class_water_pool_00.c` concentric ripples & `hh_class_water_splash_phenomenon_00.c`
+        // 6-droplet radial splashes on flooded/wet footsteps (`SurfaceMaterial::Water`, `SH2-283`).
+        if state.sim_core.active_floor_material == sh2_core::SurfaceMaterial::Water {
+            let impact_vel = glam::Vec3::new(0.0, if is_running { 1100.0 } else { 650.0 }, 0.0);
+            super::super::vfx::emit_water_step_or_oar_fx(
+                &mut state.vfx,
+                p_pos,
+                impact_vel,
+                &mut state.fx_rng,
+            );
+        }
     }
     if state.sim_core.tired_breath_triggered_since_last_poll {
         state.sim_core.tired_breath_triggered_since_last_poll = false;

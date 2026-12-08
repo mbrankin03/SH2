@@ -127,14 +127,28 @@ pub(crate) fn step_campaign_boat(state: &mut AppState, dt: Duration, is_in_game:
             .sim_core
             .snap_player_transform(tick_out.james_sync.position, tick_out.james_sync.yaw);
 
-        // Dispatch oar splash SFX (`0x3cf1` left / `0x3cf2` right) via resident audio bank.
+        // Dispatch oar splash SFX (`0x3cf1` left / `0x3cf2` right) and water ripple/splash VFX (`SH2-283`).
         if is_in_game {
-            if let (Some(bank), Some(engine)) =
-                (state.audio_bank.as_ref(), state.audio_engine.as_mut())
-            {
-                for ev in &tick_out.oar_events {
+            for ev in &tick_out.oar_events {
+                if let (Some(bank), Some(engine)) =
+                    (state.audio_bank.as_ref(), state.audio_engine.as_mut())
+                {
                     let _ = bank.play_se_id(engine, ev.sfx_id, ev.intensity.clamp(0.0, 1.0));
                 }
+                let side = if ev.sfx_id == sh2_core::boat::SFX_BOAT_OAR_LEFT {
+                    -1.0
+                } else {
+                    1.0
+                };
+                let (s, c) = state.sim_core.rowboat.yaw.sin_cos();
+                let oar_pos = state.sim_core.rowboat.position
+                    + glam::Vec3::new(c * side * 950.0, 0.0, -s * side * 950.0);
+                crate::rooms::combat_arena::render::vfx::emit_water_step_or_oar_fx(
+                    &mut state.vfx,
+                    oar_pos,
+                    glam::Vec3::new(0.0, 900.0 * ev.intensity.clamp(0.3, 1.0), 0.0),
+                    &mut state.fx_rng,
+                );
             }
         }
     }
@@ -149,9 +163,11 @@ pub(crate) fn evaluate_campaign_boat_skinning(
     is_paused: bool,
 ) {
     let Some(boat_render) = state.campaign_boat_render else {
+        state.render_ctx.disable_boatmask();
         return;
     };
     let Some(ref mut boat_asset) = state.campaign_boat_asset else {
+        state.render_ctx.disable_boatmask();
         return;
     };
     let frame_count = boat_asset.anm.frames.len();
@@ -162,6 +178,7 @@ pub(crate) fn evaluate_campaign_boat_skinning(
     let (pos, yaw, pitch, roll, anim_frame) = match boat_render.phase {
         CampaignBoatPhase::Inactive => {
             boat_asset.skin_scratch.clear();
+            state.render_ctx.disable_boatmask();
             return;
         }
         CampaignBoatPhase::Rowing => {
@@ -234,6 +251,16 @@ pub(crate) fn evaluate_campaign_boat_skinning(
                     + world_mat[r][3] * orig[3][col];
             }
         }
+    }
+
+    // Update Toluca Lake boat interior water occlusion mask (`hh_class_boatmask.c` `0x002981c0`,
+    // `shCharacterGetPartsMatrixForShadow(0x10b)` `0x0011f7c0`, `SH2-283`).
+    if let Some(bone0_pose) = boat_asset.pose_scratch.first() {
+        let mask_mat =
+            sh2_core::effects::boatmask_world_matrix_from_row_major(&world_mat, bone0_pose);
+        state.render_ctx.update_boatmask(mask_mat);
+    } else {
+        state.render_ctx.disable_boatmask();
     }
 }
 

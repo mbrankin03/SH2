@@ -272,6 +272,16 @@ impl RenderContext {
             rpass.draw(0..12, 0..rain_count);
         }
 
+        // 1d-7. Render Toluca Lake rowboat interior water depth-occlusion mask (`hh_class_boatmask.c`
+        // `0x002981c0`, `SH2-283`) into the writable Reverse-Z depth buffer BEFORE `encode_water_surface_pass`
+        // so lake water does not clip inside the rowboat hull.
+        if self
+            .boatmask_enabled
+            .load(std::sync::atomic::Ordering::Relaxed)
+        {
+            self.boatmask_pipeline.draw(&mut rpass);
+        }
+
         // 1e. Render 3D debug lines (skeleton hierarchy, joint axes, wireframe overlay)
         if !debug_lines.is_empty() {
             let line_buf = overflow_debug_line_buffer.unwrap_or(&self.debug_line_buffer);

@@ -257,6 +257,7 @@ impl InputManager {
         let mut pad_ly = 0.0_f32;
         let mut pad_rx = 0.0_f32;
         let mut pad_ry = 0.0_f32;
+        let mut pad_l2 = 0.0_f32;
         let mut pad_r2 = 0.0_f32;
         let mut pad_running = false;
         let mut has_gamepad_axes = false;
@@ -291,10 +292,12 @@ impl InputManager {
 
                 let stick_magnitude = (pad_lx * pad_lx + pad_ly * pad_ly).sqrt();
                 pad_running = stick_magnitude >= self.config.run_threshold;
+                pad_l2 = self.host_gamepad.l2_analog_pressure.clamp(0.0, 1.0);
                 pad_r2 = self.host_gamepad.r2_analog_pressure.clamp(0.0, 1.0);
             }
         }
 
+        self.state.l2_analog_pressure = pad_l2;
         self.state.r2_analog_pressure = pad_r2.max(self.host_r2_pressure);
 
         // `SLUS_202.28` `PlayerSearchVIewButtonCheck` (`0x00110e10`, `DAT_0122b390`):

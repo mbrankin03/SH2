@@ -219,6 +219,7 @@ pub fn translate_raw_sample(
         raw_left_stick_y: sample.left_stick_y,
         raw_right_stick_x: sample.right_stick_x,
         raw_right_stick_y: sample.right_stick_y,
+        l2_analog_pressure: sample.l2_pressure.clamp(0.0, 1.0),
         r2_analog_pressure: sample.r2_pressure.clamp(0.0, 1.0),
         action_pressed: held.action_pressed,
         cancel_pressed: held.cancel_pressed,

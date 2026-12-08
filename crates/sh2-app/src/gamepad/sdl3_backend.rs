@@ -29,6 +29,8 @@ pub struct RawBackendGamepadSample {
     pub right_stick_x: f32,
     /// Right analog stick Y (`-1.0..=1.0`, `+up`).
     pub right_stick_y: f32,
+    /// Analog `L2` / Left Trigger pressure (`0.0..=1.0`).
+    pub l2_pressure: f32,
     /// Analog `R2` / Right Trigger pressure (`0.0..=1.0`).
     pub r2_pressure: f32,
     /// Detected button glyph family for the active controller, if known.
@@ -344,6 +346,7 @@ impl Sdl3GamepadBackend {
                 left_stick_y: ly,
                 right_stick_x: rx,
                 right_stick_y: ry,
+                l2_pressure,
                 r2_pressure,
                 detected_glyph_style: sdl_gamepad_type_to_glyph_style((self.api.get_gamepad_type)(
                     h,

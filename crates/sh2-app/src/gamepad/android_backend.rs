@@ -183,6 +183,7 @@ impl AndroidGamepadState {
             left_stick_y: self.left_stick_y,
             right_stick_x: self.right_stick_x,
             right_stick_y: self.right_stick_y,
+            l2_pressure: self.l2_pressure,
             r2_pressure: self.r2_pressure,
             detected_glyph_style: Some(ButtonGlyphStyle::HandheldThor),
         }

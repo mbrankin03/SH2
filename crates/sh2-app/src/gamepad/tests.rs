@@ -161,7 +161,7 @@ fn test_sh2_279_android_ayn_thor_key_and_motion_translation() {
     assert!(android.on_key_event(AKEYCODE_BUTTON_R1, true));
     assert!(android.on_key_event(AKEYCODE_DPAD_UP, true));
     // Android stick Y is +down, so -1.0 is stick UP (+1.0 in sh2-core).
-    android.on_motion_axes(0.5, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.85);
+    android.on_motion_axes(0.5, -1.0, 0.0, 0.0, 0.0, 0.0, 0.65, 0.85);
 
     let sample = android.sample();
     assert_eq!(
@@ -170,6 +170,7 @@ fn test_sh2_279_android_ayn_thor_key_and_motion_translation() {
     );
     assert!((sample.left_stick_x - 0.5).abs() < 1e-5);
     assert!((sample.left_stick_y - 1.0).abs() < 1e-5);
+    assert!((sample.l2_pressure - 0.65).abs() < 1e-5);
     assert!((sample.r2_pressure - 0.85).abs() < 1e-5);
 
     let snap = translate_raw_sample(&mut held, &sample, &bindings);
@@ -181,6 +182,12 @@ fn test_sh2_279_android_ayn_thor_key_and_motion_translation() {
     assert!(snap.cancel_triggered);
     assert!(snap.l1_triggered);
     assert!(snap.r1_triggered);
+    assert!((snap.l2_analog_pressure - 0.65).abs() < 1e-5);
+    assert!((snap.r2_analog_pressure - 0.85).abs() < 1e-5);
+    assert!(
+        snap.search_view_pressed,
+        "L2 analog > 0.25 must set search_view"
+    );
     assert!(
         snap.ready_weapon_pressed,
         "R2 analog > 0.25 must set ready_weapon"

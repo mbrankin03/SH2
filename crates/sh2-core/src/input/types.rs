@@ -138,6 +138,8 @@ pub struct GamepadInputState {
     pub gyro_look_delta_yaw: f32,
     /// Accumulated gyro motion-sensor vertical pitch delta in radians for this 60 Hz tick (`SH2-87`/`SH2-93`).
     pub gyro_look_delta_pitch: f32,
+    /// Analog `L2` / Left Trigger 2 pressure (`0.0..=1.0`, `SH2-279`).
+    pub l2_analog_pressure: f32,
     /// Analog `R2` / Right Trigger 2 pressure (`0.0..=1.0`) for pressure-sensitive combat (`SH2-83`).
     pub r2_analog_pressure: f32,
     /// Zero-latency native split Light Attack / Quick Kick pulse (`SH2-83`).
@@ -174,6 +176,8 @@ pub struct GamepadSnapshot {
     pub raw_right_stick_x: f32,
     /// Raw right stick Y axis (`-1.0..=1.0`, before deadzone filtering).
     pub raw_right_stick_y: f32,
+    /// Analog `L2` / Left Trigger 2 pressure (`0.0..=1.0`, `SH2-279`).
+    pub l2_analog_pressure: f32,
     /// Analog `R2` / Right Trigger 2 pressure (`0.0..=1.0`, `SH2-83`).
     pub r2_analog_pressure: f32,
     /// Action / Inspect / Confirm / Attack button rising-edge press (`South`, `SLUS_202.28`

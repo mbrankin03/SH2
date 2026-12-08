@@ -89,10 +89,10 @@ fn test_maria_init_on_connect_500mm_offset() {
 #[test]
 fn test_maria_cld_wall_slide_and_floor_probe() {
     let mut world = CollisionWorld::new();
-    // Solid wall across Z = 500.0 blocking forward movement along +Z
+    // Solid wall across Z = 500.0 blocking forward movement along +Z (normal -Z)
     world.walls.push(WallSegment {
-        start: [2000.0, 500.0],
-        end: [-2000.0, 500.0],
+        start: [-2000.0, 500.0],
+        end: [2000.0, 500.0],
         y_top: -2000.0,
         y_bottom: 1000.0,
         group: 1,

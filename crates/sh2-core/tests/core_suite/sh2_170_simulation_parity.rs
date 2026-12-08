@@ -204,8 +204,8 @@ fn test_collision_world_merge_preserves_outdoor_grids_and_disable_flag() {
         ..Default::default()
     };
     let wall_a = HitPolyPlane::from_wall_segment(&sh2_assets::formats::cld::WallSegment {
-        start: [40500.0, 40000.0],
-        end: [40500.0, 42000.0],
+        start: [40500.0, 42000.0],
+        end: [40500.0, 40000.0],
         y_top: -3000.0,
         y_bottom: 100.0,
         material: 0,

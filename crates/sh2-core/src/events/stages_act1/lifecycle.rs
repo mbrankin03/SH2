@@ -129,6 +129,28 @@ pub fn act1_clock_hand_angles_rad(puzzle: &PuzzleState) -> [f32; 2] {
     [hour_frac * TAU, min_frac * TAU]
 }
 
+/// Computes the exact 3D `b_clo.mdl` (`0x0422`) local Z-axis bone rotation angles
+/// `[bone2_minute_z_rad, bone3_hour_z_rad]` wrapped to `(-π, π]` from `PZ_CLOCK` (`0x01f7ae70`).
+///
+/// Disassembled 1:1 from `stg_apart_e2f.c` `EvAllTimeFunc` (`sh2pc.exe` `0x0059bd25..0x0059be2b`):
+/// - `bone[2]` (minute hand): `wrap_pi((PZ_CLOCK % 0x0f00) * (2π / 3840))` (`0x00746c44`)
+/// - `bone[3]` (hour hand): `wrap_pi(PZ_CLOCK * (2π / 46080) + π/2)` (`0x00746c48`, `0x006a14e4`)
+#[must_use]
+pub fn act1_clock_bone_z_angles_rad(puzzle: &PuzzleState) -> [f32; 2] {
+    fn wrap_pi(angle: f32) -> f32 {
+        let mut frac = angle * (1.0 / TAU);
+        frac -= frac.floor();
+        if frac > 0.5 {
+            frac -= 1.0;
+        }
+        frac * TAU
+    }
+    let raw = puzzle.read_u16(PZ_CLOCK) as u32;
+    let min_angle = wrap_pi(((raw % 0x0f00) as f32) * (TAU / 3840.0));
+    let hour_angle = wrap_pi((raw as f32) * (TAU / 46_080.0) + std::f32::consts::FRAC_PI_2);
+    [min_angle, hour_angle]
+}
+
 /// Evaluates flashlight glow visibility, preserving both 1:1 vanilla PS2 behavior and SH2:EE's
 /// `ShowerRoomFlashlightFix` (`Patches/ShowerRoomFlashlightFix.cpp`, `R_HSP_SHOWER = 0x40`).
 ///

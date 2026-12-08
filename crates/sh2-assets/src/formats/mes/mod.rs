@@ -36,6 +36,58 @@ pub use charmap::{
 use crate::error::AssetError;
 use std::path::Path;
 
+/// Base Unicode Private Use Area codepoint (`'\u{E000}'..='\u{E009}'`) representing the 10 retail
+/// `fontSetMes` dynamic variable slots (`0xFFE0..=0xFFE9` in 16-bit word mode, `0xFF 0xE0..=0xE9`
+/// in byte-packed mode; `SLUS_202.28` `Font/font.c` `fontPrintStrMain` `0x001b4a10:692-700,890-894`
+/// & `fontSetMes` `0x001b9850`).
+pub const MES_VAR_SLOT_BASE: u32 = 0xE000;
+
+/// Returns the placeholder character for `fontSetMes` variable slot `slot` (`0..=9`).
+#[must_use]
+pub const fn mes_var_slot_char(slot: u8) -> Option<char> {
+    if slot < 10 {
+        char::from_u32(MES_VAR_SLOT_BASE + slot as u32)
+    } else {
+        None
+    }
+}
+
+/// Interpolates `0xFFE0..=0xFFE9` (`fontSetMes` `0x001b9850`) slot placeholders in a decoded `.mes`
+/// string using `slots`. Unpopulated (`None`) slots are stripped cleanly.
+#[must_use]
+pub fn interpolate_mes_slots(text: &str, slots: &[Option<String>; 10]) -> String {
+    if !text
+        .chars()
+        .any(|c| (MES_VAR_SLOT_BASE..MES_VAR_SLOT_BASE + 10).contains(&(c as u32)))
+    {
+        return text.to_owned();
+    }
+    let mut out = String::with_capacity(text.len());
+    for ch in text.chars() {
+        let code = ch as u32;
+        if (MES_VAR_SLOT_BASE..MES_VAR_SLOT_BASE + 10).contains(&code) {
+            if let Some(val) = slots[(code - MES_VAR_SLOT_BASE) as usize].as_deref() {
+                out.push_str(val);
+            }
+        } else {
+            out.push(ch);
+        }
+    }
+    out
+}
+
+/// Interpolates `0xFFE0..=0xFFE9` (`fontSetMes` `0x001b9850`) slot placeholders across colored spans.
+#[must_use]
+pub fn interpolate_mes_colored_spans(
+    spans: &[(u8, String)],
+    slots: &[Option<String>; 10],
+) -> Vec<(u8, String)> {
+    spans
+        .iter()
+        .map(|(color, text)| (*color, interpolate_mes_slots(text, slots)))
+        .collect()
+}
+
 /// A parsed dialogue message consisting of one or more formatted pages.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DialogueMessage {
@@ -282,13 +334,18 @@ fn decode_message_stream(
             match word {
                 0xFFFD => push_ch(&mut cur_page, &mut cur_spans, cur_color, '\n'),
                 0xFFFE => push_ch(&mut cur_page, &mut cur_spans, cur_color, '\u{3000}'),
+                0xFFE0..=0xFFE9 => {
+                    if let Some(ch) = mes_var_slot_char((word - 0xFFE0) as u8) {
+                        push_ch(&mut cur_page, &mut cur_spans, cur_color, ch);
+                    }
+                }
                 0xFF00..=0xFF63 => cur_color = (word & 0xFF) as u8,
                 0x0000..=0x7FFE => {
                     if let Some(ch) = sh2_glyph_to_char(word) {
                         push_ch(&mut cur_page, &mut cur_spans, cur_color, ch);
                     }
                 }
-                // Layout/position/variable control words (`0xF800..=0xFFFC`): omit cleanly.
+                // Layout/position control words (`0xF800..=0xFFFC` excluding `0xFFE0..=0xFFE9`): omit cleanly.
                 _ => {}
             }
             continue;
@@ -347,8 +404,13 @@ fn decode_message_stream(
                     // as a regular space, whereas word-mode `_j.mes` uses `0xFFFE` for ideographic
                     // full-width space `'\u{3000}'` (`dicCode81(0x40)` `0x00172220:528-529`).
                     0xFE => push_ch(&mut cur_page, &mut cur_spans, cur_color, ' '),
+                    0xE0..=0xE9 => {
+                        if let Some(ch) = mes_var_slot_char(arg - 0xE0) {
+                            push_ch(&mut cur_page, &mut cur_spans, cur_color, ch);
+                        }
+                    }
                     0x00..=0x63 => cur_color = arg,
-                    // Variable slots (`0xE0..=0xE9`), Yes/No & layout tags (`0xF5..=0xFC`).
+                    // Yes/No & layout tags (`0xF5..=0xFC`).
                     _ => {}
                 }
             }

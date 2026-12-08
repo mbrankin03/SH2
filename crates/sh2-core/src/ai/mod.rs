@@ -202,6 +202,7 @@ impl AiSubsystem {
                         creatures::mannequin::MknState::Stay
                             | creatures::mannequin::MknState::Event
                     ) {
+                        mkn.event_dead_flag = false;
                         mkn.state = creatures::mannequin::MknState::Chase;
                         actor.is_sleeping = false;
                     }

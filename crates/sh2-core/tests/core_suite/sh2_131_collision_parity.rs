@@ -182,10 +182,10 @@ fn test_player_dual_cylinders_and_close_to_target() {
 
 #[test]
 fn test_cl_check_column_to_wall_hit_backface_face_and_corner() {
-    // Wall along X = 0..1000 at Z = 0, normal pointing +Z (front side is Z >= 0)
+    // Wall along X = 1000..0 at Z = 0, normal pointing +Z (front side is Z >= 0)
     let wall = HitPolyPlane::from_wall_segment(&WallSegment::new(
-        [0.0, 0.0],
         [1000.0, 0.0],
+        [0.0, 0.0],
         -2000.0,
         100.0,
         1,
@@ -241,8 +241,8 @@ fn test_cl_check_column_to_bg_column_hit() {
 fn test_cl_make_wall_hit_collect_vector_suppression_and_quantization() {
     // 1. Parallel corner-vs-face suppression (within 2 deg)
     let wall_a = HitPolyPlane::from_wall_segment(&WallSegment::new(
-        [0.0, 0.0],
         [1000.0, 0.0],
+        [0.0, 0.0],
         -2000.0,
         100.0,
         1,
@@ -270,16 +270,16 @@ fn test_cl_make_wall_hit_collect_vector_suppression_and_quantization() {
 
     // 2. Opposing-wall 120-deg pinch suppression (chara_type == 1)
     let wall_n = HitPolyPlane::from_wall_segment(&WallSegment::new(
-        [0.0, 0.0],
         [1000.0, 0.0],
+        [0.0, 0.0],
         -2000.0,
         100.0,
         1,
         0,
     ));
     let wall_s = HitPolyPlane::from_wall_segment(&WallSegment::new(
-        [1000.0, 300.0],
         [0.0, 300.0],
+        [1000.0, 300.0],
         -2000.0,
         100.0,
         1,
@@ -318,8 +318,8 @@ fn test_cl_make_wall_hit_collect_vector_suppression_and_quantization() {
             collect_vec: Vec3::new(10.0, 0.0, 0.0),
             plane_eq: Some(
                 HitPolyPlane::from_wall_segment(&WallSegment::new(
-                    [0.0, 1000.0],
                     [0.0, 0.0],
+                    [0.0, 1000.0],
                     -2000.0,
                     100.0,
                     1,
@@ -438,8 +438,8 @@ fn test_regulate_angle_sentinel_no_hang_and_disabled_cld_floor_gating() {
 
     // 2. cl_make_wall_hit_collect_vector with post_flag_timer > 0 and stationary move_angle must not hang
     let wall = HitPolyPlane::from_wall_segment(&WallSegment::new(
-        [0.0, 0.0],
         [1000.0, 0.0],
+        [0.0, 0.0],
         -2000.0,
         100.0,
         1,

@@ -121,6 +121,7 @@ impl CampaignRoomController {
             language,
             effects.stage_message,
             effects.common_message,
+            &effects.message_var_slots,
             effects.clear_message,
             prog_running,
         );

@@ -175,6 +175,9 @@ pub struct CampaignEffects {
     pub common_message: Option<u16>,
     /// Stage `.mes` message ID emitted by `EventMainStandard`.
     pub stage_message: Option<u16>,
+    /// Dynamic `fontSetMes(0..=9, str)` (`SLUS_202.28` `0x001b9850`) variable slots for
+    /// `0xFFE0..=0xFFE9` substitution in the active message.
+    pub message_var_slots: [Option<String>; 10],
     /// `true` when the active dialog message should be cleared.
     pub clear_message: bool,
     /// `true` when `GameOver` or `EndingCredits` completed and the app should return to Title.

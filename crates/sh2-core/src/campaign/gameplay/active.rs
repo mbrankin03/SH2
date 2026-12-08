@@ -225,6 +225,7 @@ pub(crate) fn run_active_gameplay(
             if let Some(msg_id) = scen.prog_runner.active_message_id() {
                 if msg_id >= 0 {
                     effects.stage_message = Some(msg_id as u16);
+                    effects.message_var_slots = scen.prog_runner.message_var_slots().clone();
                 }
             } else if !still_running || prev_prog_msg.is_some() || requested_demo.is_some() {
                 // Match `sh2pc.exe` `0x0059d446 -> 0x47eee0` (`fontClear()`): clear an active
@@ -319,6 +320,7 @@ pub(crate) fn run_active_gameplay(
         // (e.g. Stage 4 `ev_prog[2]` `0x005a0570` `haka_agl` `demo_no = 3`) on return to
         // `ActiveGameplay` (`SH2-191`).
         if !still_running {
+            sim.clear_event_anim();
             event_engine.finish_active_program();
         }
         if let Some(demo_no) = requested_demo {
@@ -347,10 +349,11 @@ pub(crate) fn run_active_gameplay(
         }
     } else {
         // Step any active scripted player event animation (`EventExecItem` `0x001aa260` crouch
-        // pickup `0x4e21` / stand pickup `0x0065`) BEFORE evaluating `EventMainStandard` so
-        // `PlayerEventAnimeSuccessFrame` (`0x002838c0`) and `shCharacterAnimeIsEnd` advance
-        // cleanly even while `*player_locked == true` (`allow_gameplay_sim == false`).
-        sim.step_event_anim(dt_sec);
+        // pickup `0x4e21` / stand pickup `0x0065`) ONLY while `*player_locked == true`
+        // (`allow_gameplay_sim == false`) so unlocked gameplay never double-steps `sim.animation`.
+        if *player_locked {
+            sim.step_event_anim(dt_sec);
+        }
 
         let (draw_env, is_dark_room) = crate::lighting::resolve_room_night_or_day(
             stage_id,
@@ -393,7 +396,10 @@ pub(crate) fn run_active_gameplay(
         }
         if let Some(lock) = ev_effects.player_lock_change {
             *player_locked = lock;
-            if !lock {
+            if !lock || ev_effects.player_pickup_anim.is_none() {
+                // Defensively clear stale `event_anim` on unlock AND when entering a non-pickup
+                // lock (`EventExecMessage` / `EventExecDoor`) so `tick_locked_event_idle` always
+                // returns James to `Stand`/`Idle` during dialogue (`SH2-258`).
                 sim.clear_event_anim();
             }
         }

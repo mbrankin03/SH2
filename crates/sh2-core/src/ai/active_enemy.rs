@@ -174,7 +174,9 @@ impl ActiveEnemy {
     pub fn is_dead(&self) -> bool {
         match self {
             Self::LyingFigure(e) => e.state == crate::ai::creatures::lying_figure::ScuState::Dying,
-            Self::Mannequin(e) => e.state == crate::ai::creatures::mannequin::MknState::Dying,
+            Self::Mannequin(e) => {
+                e.state == crate::ai::creatures::mannequin::MknState::Dying || e.event_dead_flag
+            }
             Self::Nurse(e) => e.state == crate::ai::creatures::nurse::NseState::Dying,
             Self::Creeper(e) => e.stats.health <= 0.0,
             Self::PyramidHead(e) => e.battle_end_complete,

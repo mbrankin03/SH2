@@ -121,11 +121,11 @@ impl CldFile {
         let y_top = -h;
         let y_bottom = 100.0; // Extend slightly below floor for solid containment
 
-        // 4 Outer perimeter walls (normals point inward into the room)
+        // 4 Outer perimeter walls (normals point inward into the room; `(+dz, 0, -dx)`)
         // North wall (normal +Z)
         walls.push(WallSegment::new(
-            [-half_w, -half_l],
             [half_w, -half_l],
+            [-half_w, -half_l],
             y_top,
             y_bottom,
             1,
@@ -133,8 +133,8 @@ impl CldFile {
         ));
         // East wall (normal -X)
         walls.push(WallSegment::new(
-            [half_w, -half_l],
             [half_w, half_l],
+            [half_w, -half_l],
             y_top,
             y_bottom,
             1,
@@ -142,8 +142,8 @@ impl CldFile {
         ));
         // South wall (normal -Z)
         walls.push(WallSegment::new(
-            [half_w, half_l],
             [-half_w, half_l],
+            [half_w, half_l],
             y_top,
             y_bottom,
             1,
@@ -151,20 +151,20 @@ impl CldFile {
         ));
         // West wall (normal +X)
         walls.push(WallSegment::new(
-            [-half_w, half_l],
             [-half_w, -half_l],
+            [-half_w, half_l],
             y_top,
             y_bottom,
             1,
             0,
         ));
 
-        // Center pillar walls (normals point outward into the room)
+        // Center pillar walls (normals point outward into the room; `(+dz, 0, -dx)`)
         if pw > 0.0 && pl > 0.0 {
             // North face of pillar (normal -Z)
             walls.push(WallSegment::new(
-                [half_pw, -half_pl],
                 [-half_pw, -half_pl],
+                [half_pw, -half_pl],
                 y_top,
                 y_bottom,
                 1,
@@ -172,8 +172,8 @@ impl CldFile {
             ));
             // East face of pillar (normal +X)
             walls.push(WallSegment::new(
-                [half_pw, half_pl],
                 [half_pw, -half_pl],
+                [half_pw, half_pl],
                 y_top,
                 y_bottom,
                 1,
@@ -181,8 +181,8 @@ impl CldFile {
             ));
             // South face of pillar (normal +Z)
             walls.push(WallSegment::new(
-                [-half_pw, half_pl],
                 [half_pw, half_pl],
+                [-half_pw, half_pl],
                 y_top,
                 y_bottom,
                 1,
@@ -190,8 +190,8 @@ impl CldFile {
             ));
             // West face of pillar (normal -X)
             walls.push(WallSegment::new(
-                [-half_pw, -half_pl],
                 [-half_pw, half_pl],
+                [-half_pw, -half_pl],
                 y_top,
                 y_bottom,
                 1,

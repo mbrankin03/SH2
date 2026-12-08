@@ -66,7 +66,12 @@ pub(super) fn tick_and_render_combat_arena_3d(
     state
         .campaign_npcs
         .evaluate_skinning(dt.as_secs_f32(), is_paused);
-    state.campaign_stage_props.evaluate_transforms();
+    let clock_bone_z = sh2_core::events::stages_act1::act1_clock_bone_z_angles_rad(
+        &state.sim_core.scenario.puzzle_state,
+    );
+    state
+        .campaign_stage_props
+        .evaluate_transforms_with_clock(Some(clock_bone_z));
     state.campaign_stage_models.evaluate_transforms();
     state.campaign_pickups.evaluate_transforms();
 

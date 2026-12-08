@@ -224,17 +224,28 @@ impl MannequinController {
             MknState::Damage => {}
 
             MknState::Event => {
-                // `enMKNCtrlMannequin2` (`SLUS 0x00153e40`): lies still until `enEventDriven(2)` triggers stand-up.
+                // `enMKNCtrlMannequin2` (`SLUS_202.28` `0x00153e40`, `en_mkn.c:415-459`):
+                // - `0`: `enMKNAnimeSet(0x1b)` (prone face-up frame 355) + `enFlagSetDead` -> `sub_state = 1`.
+                // - `1`: dormant & radio-silent until `enEventDriven(2)` (`event_triggered`) ->
+                //        `enMKNAnimeSet(0x17)` (get-up `471..=514`), `enFlagSetNoDamage`, `enFlagResetDead`, `sub_state = 2`.
+                // - `2`: waits for stand-up clip completion -> `enFlagResetNoDamage`, `Precaution`.
                 match self.sub_state {
                     0 | 1 => {
+                        self.event_dead_flag = true;
                         self.sub_state = 1;
                         if self.event_triggered {
+                            self.event_dead_flag = false;
+                            self.stats.no_damage = true;
                             self.anim_finished = false;
                             self.sub_state = 2;
                         }
                     }
                     _ => {
-                        if self.anim_finished {
+                        if self.anim_finished
+                            || (self.anim.state() == CreatureAnimStateKind::Recovery
+                                && self.anim.is_clip_finished())
+                        {
+                            self.stats.no_damage = false;
                             self.anim_finished = false;
                             self.state = MknState::Precaution;
                             self.sub_state = 0;

@@ -162,9 +162,9 @@ fn test_dynamic_wall_pushback() {
     let mut world = CollisionWorld::new();
     let config = CollisionConfig::default();
 
-    // Add a closed dynamic door wall at X = 500 across Z: -500..500 (normal points -X)
+    // Add a closed dynamic door wall at X = 500 across Z: 500..-500 (normal points -X)
     world.add_dynamic_wall(DynamicWall::new(
-        500.0, -500.0, 500.0, 500.0, -3000.0, 100.0, 0,
+        500.0, 500.0, 500.0, -500.0, -3000.0, 100.0, 0,
     ));
 
     let current_pos = Vec3::new(300.0, 0.0, 0.0);

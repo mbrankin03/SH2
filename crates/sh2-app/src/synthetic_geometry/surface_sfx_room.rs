@@ -358,10 +358,10 @@ pub fn create_surface_sfx_test_room_cld() -> sh2_assets::formats::cld::CldFile {
     ));
 
     let walls = vec![
-        WallSegment::new([-w, z_north], [w, z_north], y_top, y_bottom, 1, 0),
-        WallSegment::new([w, z_north], [w, z_south], y_top, y_bottom, 1, 0),
-        WallSegment::new([w, z_south], [-w, z_south], y_top, y_bottom, 1, 0),
-        WallSegment::new([-w, z_south], [-w, z_north], y_top, y_bottom, 1, 0),
+        WallSegment::new([w, z_north], [-w, z_north], y_top, y_bottom, 1, 0),
+        WallSegment::new([w, z_south], [w, z_north], y_top, y_bottom, 1, 0),
+        WallSegment::new([-w, z_south], [w, z_south], y_top, y_bottom, 1, 0),
+        WallSegment::new([-w, z_north], [-w, z_south], y_top, y_bottom, 1, 0),
     ];
 
     let mut b0_cells: [Vec<usize>; 16] = Default::default();

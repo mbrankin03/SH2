@@ -49,8 +49,9 @@ pub use dust::{
     PLURAL_PHENOMENON_RAISE_DUST_VEL, RAISE_DUST_BURST_COUNT,
 };
 pub use fixes::{
-    apply_draw_env_fixes, bfaw_attic_shadow_cutoff_y, bfaw_attic_shadow_cutoff_y_gated,
-    cemetery_lighting_id, evaluate_enemy_reveal_lighting, flashlight_wall_brightness_multiplier,
+    apply_draw_env_fixes, apply_movable_object_room_brightness_overrides,
+    bfaw_attic_shadow_cutoff_y, bfaw_attic_shadow_cutoff_y_gated, cemetery_lighting_id,
+    evaluate_enemy_reveal_lighting, flashlight_wall_brightness_multiplier,
     is_halogen_fullbright_room, lighting_transition_mode, sh2ee_room_shadow_opacity_u8,
     should_disable_cutscene_flashlight, should_disable_cutscene_shadows,
     should_suppress_room312_balcony_shadow, specular_intensity_scale, ShadowChapter,

@@ -181,9 +181,15 @@ pub(super) fn tick_stage_events(
                 scratch_stage_items.extend(act1.item_list.iter().map(|e| e.to_item_list_entry()));
                 *cached_stage_items_id = Some(stage_id);
             }
+            let event_list =
+                crate::events::stage_programs::act1_apartments::apply_fire_escape_key_fix(
+                    stage_id as u8,
+                    act1.event_list,
+                    input.enable_sh2ee_world_fixes,
+                );
             return tick_retail_stage_events(
                 event_engine,
-                act1.event_list,
+                event_list.as_ref(),
                 scratch_stage_items,
                 act1.ev_pos,
                 stage_id as u8,

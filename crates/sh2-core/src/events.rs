@@ -355,7 +355,17 @@ impl MessageInsertState {
 }
 
 /// Initializes flags and randomized puzzle state for a new *Letter from Silent Heaven* (James)
-/// playthrough (`FlagInit` at `0x48aed0`).
+/// playthrough (`sh2pc.exe` 1.0 `FUN_0048aa20` / 1.1 `FlagInit` `0x48aed0`; `SLUS_202.28`
+/// `FlagInit` `0x001a6e80`).
+///
+/// # Prototype (`SLUS_202.28`) vs Retail PC (`sh2pc.exe`) Drift
+/// - `SLUS_202.28` (`0x001a6e80`, `Event/event.c:70`) gated the ending-hint flags (`7`/`8`/`9`,
+///   bits `0x80`/`0x100`/`0x200`) on `n < 3 && n < clear_count` (`DAT_0122b315`) and used an
+///   `else` branch covering both `n == 0` and `n == 2`.
+/// - Retail `sh2pc.exe` (`FUN_0048aa20`, `sh2pc_00480000.c:6505-6550`) removed the
+///   `n < clear_count` gate and branched explicitly on `n == 1`, `else if n == 2`, and
+///   `else if n == 0` (which skips setting `0x1400` / NG+ flags `10` & `12`). This function
+///   follows retail `sh2pc.exe`.
 pub fn init_new_game(
     flags: &mut EventFlags,
     puzzle: &mut PuzzleState,

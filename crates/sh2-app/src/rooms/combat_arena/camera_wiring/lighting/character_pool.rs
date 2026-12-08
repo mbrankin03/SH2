@@ -119,27 +119,81 @@ pub(super) fn sync_flashlight_and_character_pool(
         )
     };
 
+    let lighting_profile = state
+        .menu_ctrl
+        .options_menu
+        .original_config
+        .video
+        .lighting_profile;
+    let sh2ee_room_id = {
+        let rn = u32::from(sh2_core::campaign::room_name::room_name_for_stage_pos(
+            state.sim_core.scenario.current_stage,
+            state.sim_core.scenario.player_position.to_array(),
+        ));
+        if rn != 0 {
+            rn
+        } else {
+            sh2_core::lighting::darkness_room_id_from_code(room_code).unwrap_or(0)
+        }
+    };
+    let transition_mode = sh2_core::lighting::lighting_transition_mode(
+        sh2ee_room_id,
+        !state.active_maria,
+        lighting_profile,
+    );
+
     if spot_active {
-        state.char_light_pool.set_spot(
-            8,
-            spot_pos,
-            light_dir,
-            glam::Vec3::new(1.18, 1.12, 0.96) * spot_gain,
-            outer_cos,
-            (
-                sh2_renderer::light::PS2_DEFAULT_FLASHLIGHT_NEAR_MM,
-                sh2_renderer::light::PS2_DEFAULT_FLASHLIGHT_FAR_MM,
-            ),
-        );
+        let spot_color = glam::Vec3::new(1.18, 1.12, 0.96) * spot_gain;
+        match transition_mode {
+            sh2_core::lighting::SpotLightTransitionMode::Point => {
+                // `Patches/LightingTransition.cpp:35-72` (`sh2pc.exe` `0x0050D6F0`):
+                // emit slot 8 as Point (`2`) instead of Spot (`3`) in smooth-transition rooms.
+                state.char_light_pool.set_point(
+                    8,
+                    spot_pos,
+                    spot_color,
+                    sh2_renderer::light::PS2_DEFAULT_FLASHLIGHT_NEAR_MM,
+                    sh2_renderer::light::PS2_DEFAULT_FLASHLIGHT_FAR_MM,
+                );
+            }
+            sh2_core::lighting::SpotLightTransitionMode::Spot => {
+                state.char_light_pool.set_spot(
+                    8,
+                    spot_pos,
+                    light_dir,
+                    spot_color,
+                    outer_cos,
+                    (
+                        sh2_renderer::light::PS2_DEFAULT_FLASHLIGHT_NEAR_MM,
+                        sh2_renderer::light::PS2_DEFAULT_FLASHLIGHT_FAR_MM,
+                    ),
+                );
+            }
+        }
     } else if let Some(bg) = active_bg_spot {
-        state.char_light_pool.set_spot(
-            8,
-            glam::Vec3::from_array(bg.position),
-            glam::Vec3::from_array(bg.direction),
-            glam::Vec3::from_array(bg.color) * sh2_core::lighting::PS2_FLASHLIGHT_COLOR_SCALE,
-            bg.cos_outer.clamp(0.45, 0.96),
-            (bg.near_dist, bg.far_dist),
-        );
+        let bg_color =
+            glam::Vec3::from_array(bg.color) * sh2_core::lighting::PS2_FLASHLIGHT_COLOR_SCALE;
+        match transition_mode {
+            sh2_core::lighting::SpotLightTransitionMode::Point => {
+                state.char_light_pool.set_point(
+                    8,
+                    glam::Vec3::from_array(bg.position),
+                    bg_color,
+                    bg.near_dist,
+                    bg.far_dist,
+                );
+            }
+            sh2_core::lighting::SpotLightTransitionMode::Spot => {
+                state.char_light_pool.set_spot(
+                    8,
+                    glam::Vec3::from_array(bg.position),
+                    glam::Vec3::from_array(bg.direction),
+                    bg_color,
+                    bg.cos_outer.clamp(0.45, 0.96),
+                    (bg.near_dist, bg.far_dist),
+                );
+            }
+        }
     }
     let cam_eye = state.sim_core.active_camera_eye(alpha);
     let char_pos = state.sim_core.scenario.player_position;

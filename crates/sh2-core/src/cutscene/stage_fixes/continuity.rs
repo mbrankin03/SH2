@@ -76,11 +76,24 @@ pub fn evaluate_eddie_laura_cutscene(
 // 7. Wood Side Rm 307 Closet Spawn & FOV Continuity (`ChangeClosetSpawn.cpp`)
 // ---------------------------------------------------------------------------
 
+/// Retail vanilla James spawn X coordinate in Wood Side Rm 307 after `CS_APT_RPT_CLOSET`
+/// (`-21300.0f`, `sh2pc.exe` `0x0059923d`: `mov dword ptr [ecx+0x1c], 0xc6a66800`).
+pub const APT_307_CLOSET_SPAWN_POS_X: f32 = -21_300.0;
+
+/// Retail vanilla James spawn Z coordinate in Wood Side Rm 307 after `CS_APT_RPT_CLOSET`
+/// (`-100950.0f`, `sh2pc.exe` `0x0059924a`: `mov dword ptr [edx+0x24], 0xc7c52b00`).
+pub const APT_307_CLOSET_SPAWN_POS_Z_VANILLA: f32 = -100_950.0;
+
+/// Retail vanilla James spawn yaw in Wood Side Rm 307 after `CS_APT_RPT_CLOSET`
+/// (`0.0f`, `sh2pc.exe` `0x0059925b`: `mov dword ptr [eax+0x30], 0x00000000`).
+pub const APT_307_CLOSET_SPAWN_YAW_VANILLA: f32 = 0.0;
+
 /// SH2:EE James spawn Z coordinate in Wood Side Rm 307 (`-101525.0f`, `ChangeClosetSpawn.cpp:39`,
-/// patching `sh2pc.exe` `0x00599226 + 0x24`).
+/// patching `sh2pc.exe` `0x00599226 + 0x24` = `0x0059924a`).
 pub const APT_307_CLOSET_SPAWN_POS_Z_SH2EE: f32 = -101_525.0;
 
-/// SH2:EE James spawn X rotation in Wood Side Rm 307 (`0.3f`, `ChangeClosetSpawn.cpp:41`).
+/// SH2:EE James spawn rotation in Wood Side Rm 307 (`0.3f`, `ChangeClosetSpawn.cpp:41`,
+/// patching `sh2pc.exe` `0x0059924a + 0x11` = `0x0059925b`).
 pub const APT_307_CLOSET_SPAWN_ROT_X_SH2EE: f32 = 0.3;
 
 /// SH2:EE restored camera FOV after exiting `CS_APT_RPT_CLOSET` (`448.0f`, `ChangeClosetSpawn.cpp:63`).
@@ -97,6 +110,24 @@ pub const fn closet_spawn_override(enable_sh2ee_world_fixes: bool) -> Option<(f3
         ))
     } else {
         None
+    }
+}
+
+/// Resolves James's post-`CS_APT_RPT_CLOSET` (`0x0E`) Room 307 spawn `(pos_mm, yaw_rad)`:
+/// - Vanilla (`false`): `([-21300.0, 0.0, -100950.0], 0.0)` (`sh2pc.exe` `0x0059923d..0x0059925b`).
+/// - SH2:EE (`true`): `([-21300.0, 0.0, -101525.0], 0.3)` (`Patches/ChangeClosetSpawn.cpp:39-42`).
+#[must_use]
+pub const fn resolve_closet_post_cutscene_spawn(enable_sh2ee_world_fixes: bool) -> ([f32; 3], f32) {
+    match closet_spawn_override(enable_sh2ee_world_fixes) {
+        Some((pos_z, yaw)) => ([APT_307_CLOSET_SPAWN_POS_X, 0.0, pos_z], yaw),
+        None => (
+            [
+                APT_307_CLOSET_SPAWN_POS_X,
+                0.0,
+                APT_307_CLOSET_SPAWN_POS_Z_VANILLA,
+            ],
+            APT_307_CLOSET_SPAWN_YAW_VANILLA,
+        ),
     }
 }
 

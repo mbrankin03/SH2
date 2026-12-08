@@ -233,6 +233,7 @@ fn golden_guard_ten_percent_chip_damage_and_input_rules() {
         2,
         false,
         0,
+        None,
     );
     let unguarded = dispatch_enemy_attack_ex(
         EnemySpecies::Mannequin,
@@ -252,6 +253,7 @@ fn golden_guard_ten_percent_chip_damage_and_input_rules() {
         2,
         false,
         0,
+        None,
     );
     assert!(unguarded.hit_player);
     assert!(!unguarded.guarded);
@@ -277,6 +279,7 @@ fn golden_guard_ten_percent_chip_damage_and_input_rules() {
         2,
         false,
         0,
+        None,
     );
     let guarded = dispatch_enemy_attack_ex(
         EnemySpecies::Mannequin,
@@ -296,6 +299,7 @@ fn golden_guard_ten_percent_chip_damage_and_input_rules() {
         2,
         false,
         0,
+        None,
     );
     assert!(guarded.hit_player);
     assert!(guarded.guarded);
@@ -321,6 +325,7 @@ fn golden_guard_ten_percent_chip_damage_and_input_rules() {
         2,
         false,
         0,
+        None,
     );
     let blocked_by_state = dispatch_enemy_attack_ex(
         EnemySpecies::Mannequin,
@@ -340,6 +345,7 @@ fn golden_guard_ten_percent_chip_damage_and_input_rules() {
         2,
         false,
         0,
+        None,
     );
     assert!(blocked_by_state.hit_player);
     assert!(!blocked_by_state.guarded);
@@ -367,6 +373,7 @@ fn golden_guard_ten_percent_chip_damage_and_input_rules() {
         1,
         false,
         0,
+        None,
     );
     assert!(easy_out.hit_player);
     assert!(easy_out.guarded);

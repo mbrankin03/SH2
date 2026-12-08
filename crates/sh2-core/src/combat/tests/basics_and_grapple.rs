@@ -230,10 +230,10 @@ fn test_all_grappling_enemies_grab_and_release() {
     assert!(get_grapple_spec(BestiaryId::Creeper).is_none());
 
     let test_cases = [
-        (7, 4, 300.0), // Pyramid Head (53/54)
-        (6, 5, 450.0), // Abstract Daddy (63/64)
-        (5, 6, 350.0), // Flesh Lips (60/61)
-        (8, 9, 450.0), // Mary Boss (65/66)
+        (7, 4, 200.0), // Pyramid Head (53/54, retail max_range = 250.0 mm)
+        (6, 5, 350.0), // Abstract Daddy (63/64, retail max_range = 400.0 mm)
+        (5, 6, 200.0), // Flesh Lips (60/61, retail max_range = 250.0 mm)
+        (8, 9, 250.0), // Mary Boss (65/66, retail max_range = 300.0 mm)
     ];
 
     for (enemy_idx, expected_id, spawn_dist) in test_cases {

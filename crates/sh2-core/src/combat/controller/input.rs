@@ -408,7 +408,9 @@ impl CombatController {
                         if !self.shot_discharged && self.anim_frame >= atk.first_hit_frame as f32 {
                             self.shot_discharged = true;
                             self.consume_ammo();
-                            self.muzzle_flash_timer = 0.06;
+                            // 2 frames @ 30 Hz muzzle flash VFX (`shBattleAttackByHumanGunshotTypeA`
+                            // `SLUS_202.28` `0x00120cf0`).
+                            self.muzzle_flash_timer = 2.0 / 30.0;
                             self.pending_sfx = Some(match self.weapon {
                                 WeaponGrip::Handgun | WeaponGrip::MariaRevolver => SE_HANDGUN_SHOT,
                                 WeaponGrip::Shotgun => SE_SHOTGUN_SHOT,
@@ -468,10 +470,19 @@ impl CombatController {
                     };
                 }
             }
-            CombatMode::Lower | CombatMode::Hurt => {
+            CombatMode::Lower => {
                 if self.anim_ended {
                     self.clear_active_combat_action();
                     self.mode = CombatMode::Free;
+                }
+            }
+            CombatMode::Hurt => {
+                if self.anim_ended {
+                    self.clear_active_combat_action();
+                    self.mode = CombatMode::Free;
+                    // `m3_play_2d.c:1646-1650` & `m3_play_3d.c:2685-2689`: exiting `lower_st == 0x19`
+                    // clears `DAT_003c8411` and sets `_DAT_003c83d8 = 2.0f` (`0x40000000`).
+                    self.invulnerability_timer = super::damage::PLAYER_POST_HURT_INVULN_SECS;
                 }
             }
             CombatMode::Dying => {

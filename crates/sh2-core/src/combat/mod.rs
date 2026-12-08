@@ -23,6 +23,7 @@ pub mod combo_gate;
 pub mod controller;
 pub mod debug_hitboxes;
 pub mod enemy_attack;
+pub mod enemy_attack_origin;
 pub mod grapple;
 pub mod hitboxes;
 pub mod targeting;
@@ -57,6 +58,11 @@ pub use enemy_attack::{
     dispatch_enemy_attack, dispatch_enemy_attack_ex, enemy_fog_range_at_frame,
     select_enemy_dispatcher, EnemyAttackDispatcher, EnemyAttackGuardInput, EnemyAttackOutcome,
     EnemyAttackWork, GUARD_CHIP_DAMAGE_SCALE, PH_OVERHEAD_CHOP_ATTACK_ID,
+};
+pub use enemy_attack_origin::{
+    compute_enemy_attack_start_pos, compute_scu_fog_ray_origin, enemy_attack_bone_spec,
+    EnemyAttackBoneSpec, EnemyAttackRayOrigin, BOS_MOTH_SWARM_Y_OFFSET_MM,
+    SCU_FOG_ORIGIN_Y_OFFSET_MM, SCU_FOG_SPREAD_RAD,
 };
 pub use grapple::{
     compute_creature_grapple_transform, compute_grapple_coupling, get_grapple_spec, BestiaryId,

@@ -243,7 +243,9 @@ pub struct CreatureStats {
     pub endurance_recovery_rate: f32,
     /// Downed duration counter (seconds remaining).
     pub down_timer: f32,
-    /// Flinch stagger timer (seconds remaining).
+    /// Headless fallback flinch stagger timer (seconds remaining; 15 frames @ 30 Hz = `0.5s`).
+    /// On PS2 (`en{SCU,MKN,NSE}CtrlDamage` `0x00162bf0`/`0x001558a0`/`0x00158750`), `Damage`
+    /// exits on `enCheckAnimeEnd()`.
     pub flinch_timer: f32,
     /// Consecutive-frame hit counter for multi-hit damage division (`work + 0x08` in `enCheckDamage` `0x001423a0`).
     pub multi_hit_count: u8,

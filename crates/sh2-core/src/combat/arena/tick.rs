@@ -212,6 +212,7 @@ impl CombatArena {
             difficulty,
             is_outdoor,
             rng_bits,
+            None,
         );
 
         if let Some(sfx) = outcome.sfx_id {
@@ -230,15 +231,16 @@ impl CombatArena {
             }
         }
 
-        // Dispatch active enemy attacks against companion Maria (`MariaCheckDamage` `SLUS_202.28` `0x002270d0`).
+        // Dispatch active enemy attacks against companion Maria (`MariaCheckDamage` `SLUS_202.28`
+        // `0x002270d0`), using persistent `enemy.maria_attack_work` so swept `Strike`/`Hug`
+        // attacks retain `prev_weapon_tip` across consecutive ticks with independent `hit_already`.
         if self.ai.maria.is_present && !self.ai.maria.is_dead() && self.ai.maria.invuln_timer <= 0.0
         {
-            let mut maria_work = crate::combat::enemy_attack::EnemyAttackWork::default();
             let mut maria_guard = crate::combat::GuardState::default();
             let maria_outcome = dispatch_enemy_attack_ex(
                 species,
                 atk,
-                &mut maria_work,
+                &mut self.ai.enemies[enemy_idx].maria_attack_work,
                 anim_frame,
                 e_pos,
                 e_yaw,
@@ -249,6 +251,7 @@ impl CombatArena {
                 difficulty,
                 is_outdoor,
                 rng_bits,
+                None,
             );
             if maria_outcome.hit_player {
                 let dmg = if maria_outcome.instant_kill {

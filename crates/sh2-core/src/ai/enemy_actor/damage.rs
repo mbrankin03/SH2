@@ -66,6 +66,7 @@ impl EnemyActor {
         };
 
         self.attack_work.init();
+        self.maria_attack_work.init();
         // Avoid double-applying HP reduction if Abstract Daddy Rush already reduced HP to `0.0`.
         let rush_lethal = matches!(
             &self.controller,
@@ -165,7 +166,16 @@ impl EnemyActor {
     }
 
     /// Apply Hyper Spray aerosol hit (`enCheckDamage` `0x001423a0` + `enCheckSpray` `0x001425a0`).
-    pub fn receive_hyper_spray_hit(&mut self, atk: &AttackSpec, color: HyperSprayColor) -> bool {
+    ///
+    /// Uses live `difficulty` for authentic `en*SetDownTime` knockdown durations and propagates
+    /// `atk.id` (`8`/`9`) into `apply_post_damage_state` so `enCheckSpray` (`0x001425a0`) /
+    /// reaction clip selection sees the true Hyper Spray attack ID.
+    pub fn receive_hyper_spray_hit(
+        &mut self,
+        atk: &AttackSpec,
+        color: HyperSprayColor,
+        difficulty: DifficultyLevel,
+    ) -> bool {
         if self.is_dead() {
             return false;
         }
@@ -189,22 +199,25 @@ impl EnemyActor {
         );
 
         self.attack_work.init();
-        if !is_boss && color.is_lethal_to_regular_enemies() {
+        self.maria_attack_work.init();
+        // `enTYUCtrlDown` (`0x00166330` L858-862): any Hyper Spray hit (`enCheckSpray` `0x001425a0`)
+        // zeroes Creeper HP immediately (entering the `300`-tick death countdown or wall/ceiling fall).
+        if (!is_boss && color.is_lethal_to_regular_enemies()) || species == EnemySpecies::Creeper {
             self.stats_mut().health = 0.0;
             self.stats_mut().endurance = 0.0;
-            self.apply_post_damage_state(true, true);
+            self.apply_post_damage_state(true, true, atk.id);
         } else {
             self.stats_mut().reduce_hp(scaled_ap);
             if self.stats().health <= 0.0 {
-                self.apply_post_damage_state(true, true);
+                self.apply_post_damage_state(true, true, atk.id);
             } else if !self.apply_confuse_state() {
                 if self.stats().endurance <= 0.0 {
-                    let down_secs = self.down_time_seconds(DifficultyLevel::Normal);
+                    let down_secs = self.down_time_seconds(difficulty);
                     self.stats_mut().down_timer = down_secs;
-                    self.apply_post_damage_state(false, true);
+                    self.apply_post_damage_state(false, true, atk.id);
                 } else {
                     self.stats_mut().flinch_timer = 0.5;
-                    self.apply_post_damage_state(false, false);
+                    self.apply_post_damage_state(false, false, atk.id);
                 }
             }
         }
@@ -267,7 +280,12 @@ impl EnemyActor {
     }
 
     /// Synchronize inner controller FSM state after taking damage/knockdown/death.
-    pub(super) fn apply_post_damage_state(&mut self, dead: bool, downed: bool) {
+    pub(super) fn apply_post_damage_state(
+        &mut self,
+        dead: bool,
+        downed: bool,
+        retail_attack_id: u32,
+    ) {
         let reaction = if dead {
             EnemyReactionKind::Death
         } else if downed {
@@ -275,7 +293,7 @@ impl EnemyActor {
         } else {
             EnemyReactionKind::Flinch
         };
-        self.apply_post_damage_state_with_reaction(dead, downed, reaction, 1, 0.0);
+        self.apply_post_damage_state_with_reaction(dead, downed, reaction, retail_attack_id, 0.0);
     }
 
     /// Synchronize inner controller FSM state AND restart the exact directional
@@ -361,15 +379,12 @@ impl EnemyActor {
                 e.lie_face_up = next_lie_dir == 1;
             }
             ActiveEnemy::Creeper(e) => {
-                if dead {
-                    e.state = TyuState::Dead;
-                    e.sub_state = 0;
-                } else {
-                    e.state = TyuState::Down;
-                    e.sub_state = 1;
-                    e.timer_ticks = crate::ai::creatures::creeper::TYU_STOP_TIME_TICKS
-                        [e.difficulty.as_index()] as f32;
-                }
+                // `enTYUCtrlDown` (`SLUS_202.28` `0x00166330`) + `enCheckInstantDeath`
+                // (`0x001426a0` / `sh2pc.exe` `0x004a6330`): retail finish kicks/stomps `31..=40`
+                // kill immediately; all other hits preserve wall/ceiling falls (`sub_state = -1/-2`),
+                // `TYU_DOWN_TIME_TICKS` on `endurance <= 0`, and `300`-tick death countdown (`sub_state = 2`).
+                let instant_death = (31..=40).contains(&retail_attack_id);
+                e.apply_post_damage_fsm(instant_death);
             }
             ActiveEnemy::AbstractDaddy(e) => {
                 e.last_damage_kind = proto_atk;

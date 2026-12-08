@@ -50,6 +50,7 @@ mod core_suite {
     mod sh2_251_act2b_hotel_endings;
     mod sh2_252_bfw_golden_path;
     mod sh2_258_apartments_playtest_fixes;
+    mod sh2_281_combat_ai_audit_d3;
     mod sh2_74_ending_tracker_test;
     mod sh2_83_combat_cutscene_head_tracking;
     mod sh2_91_fullscreen_images_parity;

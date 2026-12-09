@@ -24,7 +24,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 #[cfg(feature = "dev-tools")]
-use sh2_app::synthetic_geometry::{
+use crate::synthetic_geometry::{
     create_fallback_room_geometry, create_model_viewer_pedestal_geometry,
     create_surface_sfx_test_room_cld, create_surface_sfx_test_room_geometry,
     create_synthetic_fog_runway_geometry,

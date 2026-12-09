@@ -5,7 +5,7 @@ use winit::keyboard::KeyCode;
 use crate::rooms::combat_arena::CombatArenaRoomController;
 use crate::rooms::RoomController;
 use crate::state::AppState;
-use sh2_app::synthetic_geometry::surface_sfx_test_pad_zones;
+use crate::synthetic_geometry::surface_sfx_test_pad_zones;
 use sh2_audio::{play_menu_sound, SoundCueKind, SDDATA_ENTRY_COUNT};
 use sh2_core::SurfaceMaterial;
 use sh2_ui::menu::TitlePhase;

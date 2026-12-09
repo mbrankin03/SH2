@@ -16,7 +16,7 @@ fn stale_generation_result_preserves_live_in_flight_and_upload_budget() {
         supports_bc: false,
         generation: 2,
         active_area: Some(OutdoorArea::Ca),
-        resident: HashMap::new(),
+        resident: BTreeMap::new(),
         in_flight: HashSet::from([(OutdoorArea::Ca, 11), (OutdoorArea::Ca, 12)]),
         collision_dirty: false,
         job_tx: None,
@@ -86,7 +86,7 @@ fn texture_quality_hot_swap_keeps_resident_tiles_visible_and_requeues_while_stat
         supports_bc: false,
         generation: 0,
         active_area: None,
-        resident: HashMap::new(),
+        resident: BTreeMap::new(),
         in_flight: HashSet::new(),
         collision_dirty: false,
         job_tx: Some(job_tx),
@@ -208,7 +208,7 @@ fn rapid_toggle_and_mid_upgrade_walk_away_evicts_stale_and_late_completions() {
         supports_bc: false,
         generation: 0,
         active_area: None,
-        resident: HashMap::new(),
+        resident: BTreeMap::new(),
         in_flight: HashSet::new(),
         collision_dirty: false,
         job_tx: Some(job_tx),
@@ -385,4 +385,49 @@ fn sh2ee_world_fixes_toggle_requeues_only_in_original_ps2_tier() {
     // Switching to Ai4kMaster bumps generation; toggling world fixes while in Ai4kMaster is a no-op.
     assert!(pool.set_texture_quality_with_fixes(WorldTextureQuality::Ai4kMaster, true));
     assert!(!pool.set_texture_quality_with_fixes(WorldTextureQuality::Ai4kMaster, false));
+}
+
+#[test]
+fn sh2_296_btreemap_resident_tiles_iterate_in_deterministic_block_order() {
+    let Some(ctx) = RenderContext::new_headless(RendererConfig::default()) else {
+        return;
+    };
+    let mut pool = GpuOutdoorTilePool::with_roots(
+        PathBuf::new(),
+        None,
+        WorldTextureQuality::OriginalPs2,
+        false,
+    );
+    let empty_map = |name: &str| MapFile {
+        name: name.to_string(),
+        batches: Vec::new(),
+        materials: Vec::new(),
+        textures: HashMap::new(),
+    };
+    // Seed out of order: 54, 11, 20, 12.
+    for block_no in [54u16, 11, 20, 12] {
+        let gpu_map = Arc::new(GpuMap::from_map_with_room_id(
+            &ctx.device,
+            &empty_map(&format!("ca{block_no:02}")),
+            block_no,
+        ));
+        pool.seed_tile(OutdoorArea::Ca, block_no, gpu_map, Vec::new(), None);
+    }
+
+    let expected = [11u16, 12, 20, 54];
+    let resident_ids: Vec<u16> = pool.resident_tiles().map(|(id, _)| id).collect();
+    assert_eq!(resident_ids, expected);
+
+    let iter_items: Vec<_> = pool.draw_items_iter().collect();
+    assert_eq!(iter_items.len(), expected.len());
+    for (item, &block_no) in iter_items.iter().zip(&expected) {
+        assert!(std::ptr::eq(item.gpu_map, pool.get(block_no).unwrap()));
+    }
+
+    let mut collected = Vec::new();
+    pool.collect_draw_items(&mut collected);
+    assert_eq!(collected.len(), expected.len());
+    for (item, &block_no) in collected.iter().zip(&expected) {
+        assert!(std::ptr::eq(item.gpu_map, pool.get(block_no).unwrap()));
+    }
 }

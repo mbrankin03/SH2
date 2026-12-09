@@ -420,32 +420,47 @@ impl RenderContext {
     }
 
     /// Packs and uploads active dynamic/room lights into the Clustered Forward+ GPU buffer and
-    /// allocates `4096x4096` shadow atlas tiles for shadow-casting spotlights (`SH2-11`).
+    /// allocates `4096x4096` shadow atlas tiles for shadow-casting spotlights (`SH2-11`, `SH2-296`).
+    ///
+    /// Short-circuits before allocating or uploading the 1,552-byte `shadow_atlas_uniform_buffer`
+    /// whenever Clustered Forward+ is disabled (`set_clustered_lighting_enabled(false)` already
+    /// zeroed GPU state on the `true -> false` transition).
     pub fn update_clustered_lights(&self, lights: &[crate::light::ClusteredLightInput]) {
-        let enabled = self.is_clustered_lighting_enabled();
-        let packed = crate::light::pack_clustered_lights_and_atlas(lights, enabled);
-        if !packed.gpu_lights.is_empty() {
+        if !self.is_clustered_lighting_enabled() {
+            return;
+        }
+        let Ok(mut gpu_lights) = self.clustered_lights_scratch.lock() else {
+            return;
+        };
+        let Ok(mut atlas_pass_items) = self.last_atlas_pass_items.lock() else {
+            return;
+        };
+        let (atlas_uniforms, hero_slot_is_primary) =
+            crate::light::pack_clustered_lights_and_atlas_into(
+                lights,
+                true,
+                &mut gpu_lights,
+                &mut atlas_pass_items,
+            );
+        if !gpu_lights.is_empty() {
             self.queue.write_buffer(
                 &self.cluster_lights_buffer,
                 0,
-                bytemuck::cast_slice(&packed.gpu_lights),
+                bytemuck::cast_slice(&gpu_lights),
             );
         }
         self.clustered_light_count.store(
-            packed.gpu_lights.len() as u32,
+            gpu_lights.len() as u32,
             std::sync::atomic::Ordering::Relaxed,
         );
-        self.atlas_hero_slot_is_primary.store(
-            packed.hero_slot_is_primary,
-            std::sync::atomic::Ordering::Relaxed,
-        );
+        self.atlas_hero_slot_is_primary
+            .store(hero_slot_is_primary, std::sync::atomic::Ordering::Relaxed);
         self.queue.write_buffer(
             &self.shadow_atlas_uniform_buffer,
             0,
-            bytemuck::bytes_of(&packed.atlas_uniforms),
+            bytemuck::bytes_of(&atlas_uniforms),
         );
-        for (slot_idx, item) in packed
-            .atlas_pass_items
+        for (slot_idx, item) in atlas_pass_items
             .iter()
             .take(shadow::MAX_SHADOW_ATLAS_SLOTS)
             .enumerate()
@@ -460,9 +475,6 @@ impl RenderContext {
                 offset,
                 bytemuck::bytes_of(&pass_u),
             );
-        }
-        if let Ok(mut items) = self.last_atlas_pass_items.lock() {
-            *items = packed.atlas_pass_items;
         }
     }
 }

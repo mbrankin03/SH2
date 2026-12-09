@@ -449,6 +449,7 @@ impl RenderContext {
             cluster_aabbs_dirty: std::sync::atomic::AtomicBool::new(true),
             clustered_light_count: std::sync::atomic::AtomicU32::new(0),
             atlas_hero_slot_is_primary: std::sync::atomic::AtomicBool::new(false),
+            clustered_lights_scratch: std::sync::Mutex::new(Vec::new()),
             last_atlas_pass_items: std::sync::Mutex::new(Vec::new()),
             last_cluster_frustum_key: std::sync::Mutex::new([0; 6]),
             lake_water_enabled: std::sync::atomic::AtomicBool::new(false),

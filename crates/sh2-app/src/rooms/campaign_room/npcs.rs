@@ -235,15 +235,18 @@ impl CampaignNpcAssetCache {
     }
 
     /// Collects skinned GPU draw items for all currently active campaign NPCs.
-    pub fn collect_draw_items<'a>(&'a self, out: &mut Vec<sh2_renderer::SkeletalDrawItem<'a>>) {
+    pub fn collect_draw_items<'a>(
+        &'a self,
+        out: &mut impl Extend<sh2_renderer::SkeletalDrawItem<'a>>,
+    ) {
         for npc in &self.active_npcs {
             if let Some(Some(asset)) = self.assets.get(&(npc.kind, npc.anm_rel_path)) {
                 if !asset.skin_scratch.is_empty() {
-                    out.push((
+                    out.extend(std::iter::once((
                         &asset.gpu_mesh,
                         asset.skin_scratch.as_slice(),
                         Some(asset.texture_bind_groups.as_slice()),
-                    ));
+                    )));
                 }
             }
         }

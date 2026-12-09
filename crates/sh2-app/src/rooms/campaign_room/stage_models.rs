@@ -170,7 +170,10 @@ impl CampaignStageModelCache {
     }
 
     /// Collects GPU draw items for all currently visible animated stage models.
-    pub fn collect_draw_items<'a>(&'a self, out: &mut Vec<sh2_renderer::SkeletalDrawItem<'a>>) {
+    pub fn collect_draw_items<'a>(
+        &'a self,
+        out: &mut impl Extend<sh2_renderer::SkeletalDrawItem<'a>>,
+    ) {
         for model in &self.active_models {
             if !model.visible {
                 continue;
@@ -180,11 +183,11 @@ impl CampaignStageModelCache {
                 self.instances.get(&model.kind),
             ) {
                 if !inst.skin_scratch.is_empty() {
-                    out.push((
+                    out.extend(std::iter::once((
                         &inst.gpu_mesh,
                         inst.skin_scratch.as_slice(),
                         Some(shared.texture_bind_groups.as_slice()),
-                    ));
+                    )));
                 }
             }
         }

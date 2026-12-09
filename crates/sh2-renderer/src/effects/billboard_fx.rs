@@ -46,11 +46,40 @@ pub struct FxDrawRange {
     pub count: u32,
 }
 
-/// Per-frame additive & alpha-blended draw ranges grouped by [`FxTextureSlot`].
+/// Per-frame additive & alpha-blended draw ranges grouped by [`FxTextureSlot`], plus a reusable
+/// staging buffer for zero-allocation GPU uploads (`SH2-296`).
 #[derive(Debug, Clone, Default)]
 pub struct FxDrawBatches {
     pub additive: Vec<FxDrawRange>,
     pub alpha: Vec<FxDrawRange>,
+    pub staged_scratch: Vec<GpuFxQuad>,
+}
+
+impl FxDrawBatches {
+    /// Packs `batches` into `out_ranges` and `staged` in place, reusing existing `Vec` capacities
+    /// without per-frame heap allocations (`SH2-296`).
+    pub fn pack_ranges_into(
+        batches: &[(FxTextureSlot, &[GpuFxQuad])],
+        out_ranges: &mut Vec<FxDrawRange>,
+        staged: &mut Vec<GpuFxQuad>,
+    ) {
+        out_ranges.clear();
+        staged.clear();
+        for &(slot, quads) in batches {
+            let remaining = MAX_GPU_FX_QUADS.saturating_sub(staged.len());
+            let count = quads.len().min(remaining);
+            if count == 0 {
+                continue;
+            }
+            let start = staged.len() as u32;
+            staged.extend_from_slice(&quads[..count]);
+            out_ranges.push(FxDrawRange {
+                slot,
+                start,
+                count: count as u32,
+            });
+        }
+    }
 }
 
 /// Instanced 3D billboard / oriented-quad record for [`BillboardFxPipeline`] (`80` bytes).
@@ -514,5 +543,48 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
             ),
             bind_group_layout,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sh2_296_fx_draw_batches_reuses_scratch_buffers_in_place() {
+        let mut batches = FxDrawBatches::default();
+        let q: GpuFxQuad = bytemuck::Zeroable::zeroed();
+        let quad_slice_a = [q; 4];
+        let quad_slice_b = [q; 2];
+
+        FxDrawBatches::pack_ranges_into(
+            &[
+                (FxTextureSlot::Fire, &quad_slice_a),
+                (FxTextureSlot::Spark, &quad_slice_b),
+            ],
+            &mut batches.additive,
+            &mut batches.staged_scratch,
+        );
+        assert_eq!(batches.additive.len(), 2);
+        assert_eq!(batches.additive[0].start, 0);
+        assert_eq!(batches.additive[0].count, 4);
+        assert_eq!(batches.additive[1].start, 4);
+        assert_eq!(batches.additive[1].count, 2);
+        assert_eq!(batches.staged_scratch.len(), 6);
+
+        let ranges_ptr = batches.additive.as_ptr();
+        let staged_ptr = batches.staged_scratch.as_ptr();
+
+        // Repacking <= previous capacity must reuse the exact backing buffers with zero reallocs.
+        FxDrawBatches::pack_ranges_into(
+            &[(FxTextureSlot::Smoke, &quad_slice_b)],
+            &mut batches.additive,
+            &mut batches.staged_scratch,
+        );
+        assert_eq!(batches.additive.len(), 1);
+        assert_eq!(batches.additive[0].slot, FxTextureSlot::Smoke);
+        assert_eq!(batches.staged_scratch.len(), 2);
+        assert_eq!(batches.additive.as_ptr(), ranges_ptr);
+        assert_eq!(batches.staged_scratch.as_ptr(), staged_ptr);
     }
 }

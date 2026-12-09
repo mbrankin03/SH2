@@ -188,23 +188,24 @@ pub struct PackedClusteredFrame {
     pub hero_slot_is_primary: bool,
 }
 
-/// Packs active CPU lights into GPU [`GpuClusterLight`] entries and deterministically allocates
-/// `4096x4096` shadow atlas tiles for shadow-casting spotlights.
+/// Packs active CPU lights into caller-provided scratch buffers (`gpu_lights`, `atlas_pass_items`)
+/// and deterministically allocates `4096x4096` shadow atlas tiles for shadow-casting spotlights
+/// without per-frame heap allocations (`SH2-11`, `SH2-296`).
+///
+/// Returns `(atlas_uniforms, hero_slot_is_primary)`. Short-circuits before allocating when
+/// `enabled == false`.
 #[must_use]
-pub fn pack_clustered_lights_and_atlas(
+pub fn pack_clustered_lights_and_atlas_into(
     inputs: &[ClusteredLightInput],
     enabled: bool,
-) -> PackedClusteredFrame {
-    let mut gpu_lights = Vec::with_capacity(inputs.len().min(MAX_CLUSTER_LIGHTS));
+    gpu_lights: &mut Vec<GpuClusterLight>,
+    atlas_pass_items: &mut Vec<ShadowAtlasPassItem>,
+) -> (ShadowAtlasUniforms, bool) {
+    gpu_lights.clear();
+    atlas_pass_items.clear();
     let mut atlas_uniforms = ShadowAtlasUniforms::default();
-    let mut atlas_pass_items = Vec::new();
     if !enabled {
-        return PackedClusteredFrame {
-            gpu_lights,
-            atlas_uniforms,
-            atlas_pass_items,
-            hero_slot_is_primary: false,
-        };
+        return (atlas_uniforms, false);
     }
 
     let mut allocator = ShadowAtlasAllocator::new(SHADOW_ATLAS_SIZE);
@@ -277,6 +278,28 @@ pub fn pack_clustered_lights_and_atlas(
         1,
         u32::from(hero_slot_is_primary),
     ];
+    (atlas_uniforms, hero_slot_is_primary)
+}
+
+/// Packs active CPU lights into GPU [`GpuClusterLight`] entries and deterministically allocates
+/// `4096x4096` shadow atlas tiles for shadow-casting spotlights.
+#[must_use]
+pub fn pack_clustered_lights_and_atlas(
+    inputs: &[ClusteredLightInput],
+    enabled: bool,
+) -> PackedClusteredFrame {
+    if !enabled {
+        return PackedClusteredFrame {
+            gpu_lights: Vec::new(),
+            atlas_uniforms: ShadowAtlasUniforms::default(),
+            atlas_pass_items: Vec::new(),
+            hero_slot_is_primary: false,
+        };
+    }
+    let mut gpu_lights = Vec::with_capacity(inputs.len().min(MAX_CLUSTER_LIGHTS));
+    let mut atlas_pass_items = Vec::new();
+    let (atlas_uniforms, hero_slot_is_primary) =
+        pack_clustered_lights_and_atlas_into(inputs, true, &mut gpu_lights, &mut atlas_pass_items);
     PackedClusteredFrame {
         gpu_lights,
         atlas_uniforms,
@@ -425,5 +448,53 @@ mod tests {
         assert_eq!(packed.atlas_uniforms.meta[0], 1);
         assert_eq!(packed.atlas_uniforms.meta[3], 0);
         assert!(!packed.hero_slot_is_primary);
+    }
+
+    #[test]
+    fn sh2_296_clustered_light_disabled_short_circuit_and_scratch_reuse() {
+        let light = ClusteredLightInput {
+            kind: ClusterLightKind::Spot,
+            position_mm: [0.0, -1500.0, 0.0],
+            direction: [0.0, 0.0, -1.0],
+            color: [1.0, 1.0, 1.0],
+            casts_shadow: true,
+            shadow_tile_size: ShadowTileSize::Hero2048,
+            is_primary_flashlight: true,
+            ..Default::default()
+        };
+
+        // Disabled wrapper must short-circuit BEFORE `Vec::with_capacity`.
+        let disabled = pack_clustered_lights_and_atlas(&[light], false);
+        assert_eq!(disabled.gpu_lights.capacity(), 0);
+        assert_eq!(disabled.atlas_pass_items.capacity(), 0);
+        assert_eq!(disabled.atlas_uniforms.meta[2], 0);
+
+        // Scratch reuse path must preserve backing allocations across repeated frames.
+        let mut gpu_lights = Vec::new();
+        let mut atlas_items = Vec::new();
+        let (u_off, hero_off) = pack_clustered_lights_and_atlas_into(
+            &[light],
+            false,
+            &mut gpu_lights,
+            &mut atlas_items,
+        );
+        assert_eq!(gpu_lights.capacity(), 0);
+        assert_eq!(atlas_items.capacity(), 0);
+        assert_eq!(u_off.meta[2], 0);
+        assert!(!hero_off);
+
+        let (u_on1, hero_on1) =
+            pack_clustered_lights_and_atlas_into(&[light], true, &mut gpu_lights, &mut atlas_items);
+        assert_eq!(gpu_lights.len(), 1);
+        assert_eq!(atlas_items.len(), 1);
+        assert_eq!(u_on1.meta[2], 1);
+        assert!(hero_on1);
+        let lights_ptr = gpu_lights.as_ptr();
+        let atlas_ptr = atlas_items.as_ptr();
+
+        let _ =
+            pack_clustered_lights_and_atlas_into(&[light], true, &mut gpu_lights, &mut atlas_items);
+        assert_eq!(gpu_lights.as_ptr(), lights_ptr);
+        assert_eq!(atlas_items.as_ptr(), atlas_ptr);
     }
 }

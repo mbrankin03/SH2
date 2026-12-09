@@ -268,7 +268,10 @@ impl CampaignStagePropCache {
     }
 
     /// Collects static-skinned GPU draw items for all currently active campaign stage props.
-    pub fn collect_draw_items<'a>(&'a self, out: &mut Vec<sh2_renderer::SkeletalDrawItem<'a>>) {
+    pub fn collect_draw_items<'a>(
+        &'a self,
+        out: &mut impl Extend<sh2_renderer::SkeletalDrawItem<'a>>,
+    ) {
         self.collect_draw_items_excluding(out, |_| false);
     }
 
@@ -279,7 +282,7 @@ impl CampaignStagePropCache {
     /// actors already animated by the `.dds` script).
     pub fn collect_draw_items_excluding<'a>(
         &'a self,
-        out: &mut Vec<sh2_renderer::SkeletalDrawItem<'a>>,
+        out: &mut impl Extend<sh2_renderer::SkeletalDrawItem<'a>>,
         mut is_excluded: impl FnMut(u16) -> bool,
     ) {
         for prop in &self.active_props {
@@ -291,11 +294,11 @@ impl CampaignStagePropCache {
                 self.instances.get(&(prop.kind, prop.instance_id)),
             ) {
                 if !inst.skin_scratch.is_empty() {
-                    out.push((
+                    out.extend(std::iter::once((
                         &inst.gpu_mesh,
                         inst.skin_scratch.as_slice(),
                         Some(shared.texture_bind_groups.as_slice()),
-                    ));
+                    )));
                 }
             }
         }

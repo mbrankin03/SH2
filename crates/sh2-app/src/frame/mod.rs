@@ -399,7 +399,7 @@ pub(crate) fn redraw_frame(state: &mut AppState) {
     let (sim_ms, encode_3d_ms) = state
         .frame_phase_telemetry
         .elapsed_sim_and_encode_ms(t_dispatch_start, Instant::now());
-    let present_timings = present_to_surface(state, is_in_game);
+    let present_timings = present_to_surface(state, is_in_game, dt_sec);
     #[cfg(feature = "dev-tools")]
     if let Some((hud_ui_ms, submit_present_ms)) = present_timings {
         state.frame_phase_telemetry.record_sample(

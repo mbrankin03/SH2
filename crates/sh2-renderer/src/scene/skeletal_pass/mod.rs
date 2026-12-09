@@ -2,14 +2,16 @@
 
 mod helpers;
 
+#[cfg(test)]
+pub(crate) use helpers::apply_character_light_pool_to_uniforms;
 pub(crate) use helpers::{
-    apply_character_light_pool_to_uniforms, apply_jms_gun_light_override,
+    apply_character_light_pool_to_uniforms_with_scratch, apply_jms_gun_light_override,
     is_reflected_skin_matrices, SkeletalTransparentSortPool,
 };
 
-use crate::skeletal::{
-    GpuSkeletalMesh, SkeletalPassStage, SkeletonBoneUniforms, SortedTransparentRun,
-};
+#[cfg(test)]
+use crate::skeletal::SortedTransparentRun;
+use crate::skeletal::{GpuSkeletalMesh, SkeletalPassStage, SkeletonBoneUniforms};
 use crate::{RenderContext, SkeletalDrawItem};
 
 impl RenderContext {
@@ -41,20 +43,26 @@ impl RenderContext {
             .unwrap_or_default();
 
         let count = skeletal_meshes.len().min(Self::MAX_SKELETAL_LIGHT_SLOTS);
+        let mut scratch_pool = pool_snapshot
+            .as_ref()
+            .map(|(base_pool, _, _)| base_pool.clone());
         for (i, (mesh, matrices, _)) in skeletal_meshes.iter().take(count).enumerate() {
-            let u = if let Some((ref base_pool, is_night, is_cutscene)) = pool_snapshot {
+            let u = if let (Some((ref base_pool, is_night, is_cutscene)), Some(ref mut scratch)) =
+                (&pool_snapshot, &mut scratch_pool)
+            {
                 // Root bone skinning matrix translation in PS2 world mm (row-major `[row][col]`).
                 let char_pos = matrices
                     .first()
                     .map(|m| glam::Vec3::new(m[0][3], m[1][3], m[2][3]))
                     .unwrap_or(glam::Vec3::ZERO);
 
-                apply_character_light_pool_to_uniforms(
+                apply_character_light_pool_to_uniforms_with_scratch(
                     base_uniforms,
                     base_pool,
+                    scratch,
                     char_pos,
-                    is_night,
-                    is_cutscene,
+                    *is_night,
+                    *is_cutscene,
                 )
             } else {
                 base_uniforms
@@ -168,6 +176,7 @@ impl RenderContext {
     }
 
     /// Copies the latest back-to-front sorted runs for draw item `idx` from the per-frame pool.
+    #[cfg(test)]
     pub(super) fn copy_pooled_transparent_runs(
         &self,
         idx: usize,
@@ -294,7 +303,6 @@ impl RenderContext {
         use_per_char_light_slots: bool,
         stages: &[SkeletalPassStage],
     ) {
-        let mut sorted_runs: Vec<SortedTransparentRun> = Vec::new();
         for &stage in stages {
             let want_transparent = stage != SkeletalPassStage::Opaque;
             let has_any = skeletal_meshes.iter().any(|(mesh, matrices, _)| {
@@ -317,6 +325,11 @@ impl RenderContext {
             };
             let mut active_pipeline_key: Option<(bool, bool)> = None;
             rpass.set_bind_group(0, common_bind_group, &[]);
+            // Lock `skeletal_transparent_sort_pool` ONCE per transparent stage and borrow
+            // `&[SortedTransparentRun]` directly (0 alloc, 0 copy, 1 lock; `SH2-296`).
+            let sort_pool_guard = want_transparent
+                .then(|| self.skeletal_transparent_sort_pool.lock().ok())
+                .flatten();
 
             for (i, (mesh, matrices, texture_groups)) in skeletal_meshes.iter().enumerate() {
                 if i < active_light_slots {
@@ -333,14 +346,22 @@ impl RenderContext {
                 let use_flipped_cull = is_reflected ^ invert_winding;
 
                 if want_transparent {
-                    let pooled_buf = if invert_winding {
-                        &self.skeletal_reflection_transparent_index_buffer
-                    } else {
-                        &self.skeletal_transparent_index_buffer
-                    };
-                    if self.copy_pooled_transparent_runs(i, invert_winding, &mut sorted_runs) {
+                    let pooled_runs = sort_pool_guard.as_deref().and_then(|pool| {
+                        let table = if invert_winding {
+                            &pool.reflection_item_runs
+                        } else {
+                            &pool.main_item_runs
+                        };
+                        table.get(i).filter(|runs| !runs.is_empty())
+                    });
+                    if let Some(sorted_runs) = pooled_runs {
+                        let pooled_buf = if invert_winding {
+                            &self.skeletal_reflection_transparent_index_buffer
+                        } else {
+                            &self.skeletal_transparent_index_buffer
+                        };
                         rpass.set_index_buffer(pooled_buf.slice(..), wgpu::IndexFormat::Uint32);
-                        for run in &sorted_runs {
+                        for run in sorted_runs {
                             let Some(prim) = mesh.primitives.get(run.prim_idx as usize) else {
                                 continue;
                             };

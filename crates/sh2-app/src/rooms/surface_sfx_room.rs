@@ -25,7 +25,7 @@ use winit::keyboard::KeyCode;
 
 use crate::rooms::RoomController;
 use crate::state::AppState;
-use sh2_app::synthetic_geometry::surface_sfx_test_pad_zones;
+use crate::synthetic_geometry::surface_sfx_test_pad_zones;
 use sh2_audio::{SFX_MAX_DISTANCE, SFX_MIN_DISTANCE};
 use sh2_core::SurfaceMaterial;
 use sh2_debug::DebugLineVertex;

@@ -15,7 +15,7 @@ use sh2_ui::{chizu_can_read_map, MapReadCheck};
 use crate::rooms::campaign_room::messages::{
     CampaignMessageSource, CampaignMessageState, MessageInputOutcome,
 };
-use sh2_app::AppMenuController;
+use crate::AppMenuController;
 
 #[test]
 fn event_exec_chizu_fail_displays_common_msg_2_and_dismisses_cleanly() {

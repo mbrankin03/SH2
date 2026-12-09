@@ -434,8 +434,8 @@ fn test_sh2_213_stage5_town_east_and_stage3_observation_evkind_message_e2e_and_m
 /// interaction, held button frames do not prematurely dismiss, and a fresh press dismisses.
 #[test]
 fn test_sh2_213_gamepad_confirm_edge_triggers_and_dismisses_campaign_message() {
+    use crate::gamepad::{apply_gilrs_button, HeldGamepadButtons};
     use gilrs::Button;
-    use sh2_app::gamepad::{apply_gilrs_button, HeldGamepadButtons};
 
     let stage_tbl = MessageTable {
         messages: vec![DialogueMessage {

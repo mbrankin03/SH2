@@ -366,6 +366,7 @@ impl GilrsGamepadPoller {
     pub fn poll(&mut self) -> GamepadSnapshot {
         #[cfg(target_os = "android")]
         {
+            crate::android_jni::drain_android_gamepad_events(&mut self.android);
             let sample = self.android.sample();
             self.detected_glyph_style = sample.detected_glyph_style;
             return translate_raw_sample(&mut self.held, &sample, &self.bindings);

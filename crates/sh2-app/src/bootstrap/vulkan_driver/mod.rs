@@ -48,7 +48,7 @@ impl VulkanInstanceInit {
 /// directory.
 #[must_use]
 pub fn resolve_app_data_dir() -> PathBuf {
-    if let Some(android_dir) = sh2_app::save_paths::android_files_dir() {
+    if let Some(android_dir) = crate::save_paths::android_files_dir() {
         return android_dir.to_path_buf();
     }
     std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))

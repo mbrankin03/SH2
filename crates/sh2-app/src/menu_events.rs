@@ -397,6 +397,7 @@ pub(crate) fn apply_pending_engine_config(state: &mut AppState) {
     let new_present_mode = present_mode_for_vsync(cfg.video.vsync);
 
     let (target_w, target_h) = match cfg.video.resolution {
+        sh2_core::config::InternalResolution::Res720p => (1280, 720),
         sh2_core::config::InternalResolution::Res1080p => (1920, 1080),
         sh2_core::config::InternalResolution::Res1440p => (2560, 1440),
         sh2_core::config::InternalResolution::Res4k => (3840, 2160),
@@ -461,9 +462,9 @@ pub(crate) fn apply_pending_engine_config(state: &mut AppState) {
 
     if state.surface_config.present_mode != new_present_mode {
         state.surface_config.present_mode = new_present_mode;
-        state
-            .surface
-            .configure(&state.render_ctx.device, &state.surface_config);
+        if let Some(ref surface) = state.surface {
+            surface.configure(&state.render_ctx.device, &state.surface_config);
+        }
     }
 
     state.apply_texture_quality_async(cfg.video.texture_quality);

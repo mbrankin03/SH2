@@ -14,6 +14,7 @@ use std::time::Instant;
 use winit::window::Window;
 
 use crate::assets::{ActiveDramaDemoSession, CharacterAsset, EnemyAssetCache};
+use crate::gamepad::GilrsGamepadPoller;
 #[cfg(feature = "dev-tools")]
 use crate::rooms::audio_room::AudioDebugState;
 use crate::rooms::fmv_player::{ActiveFmvSession, FmvPlaybackState};
@@ -29,8 +30,7 @@ use crate::rooms::puzzle_cutaway_room::PuzzleCutawayRoomState;
 use crate::rooms::story_progression_room::StoryProgressionRoomState;
 #[cfg(feature = "dev-tools")]
 use crate::rooms::surface_sfx_room::SurfaceSfxRoomState;
-use sh2_app::gamepad::GilrsGamepadPoller;
-use sh2_app::AppMenuController;
+use crate::AppMenuController;
 use sh2_assets::formats::anm::AnimationFile;
 use sh2_audio::{AudioEngine, BgmManager, ChainsawSoundController, MenuAudioBank, SePoolManager};
 use sh2_core::campaign::{CampaignOrchestrator, CampaignTickInput};
@@ -53,7 +53,8 @@ pub(crate) enum ActiveMapSource {
 
 pub(crate) struct AppState {
     pub window: Arc<Window>,
-    pub surface: wgpu::Surface<'static>,
+    /// Active swapchain surface; `None` while suspended on Android (`ANativeWindow` destroyed, `SH2-7`).
+    pub surface: Option<wgpu::Surface<'static>>,
     pub surface_config: wgpu::SurfaceConfiguration,
     pub render_ctx: RenderContext,
     pub blitter: SurfaceBlitter,
@@ -117,7 +118,7 @@ pub(crate) struct AppState {
     pub sim_core: SimulationCore,
     pub gamepad: GilrsGamepadPoller,
     /// 1:1 PS2 `shPadSet` (`0x001c5450`) `0.8 s` / `0.1 s` menu directional repeat tracker (`SH2-279`).
-    pub pad_menu_repeat: sh2_app::gamepad::menu_repeat::PadMenuRepeat,
+    pub pad_menu_repeat: crate::gamepad::menu_repeat::PadMenuRepeat,
     /// Per-frame cached [`sh2_core::GamepadSnapshot`] polled once per frame in `gamepad_routing`
     /// and handed to `CampaignRoomController` / `CombatArenaRoomController` without double-draining.
     pub frame_gamepad_snapshot: Option<sh2_core::GamepadSnapshot>,

@@ -14,6 +14,7 @@ const GAME_DIR_NAME: &str = "Silent Hill 2";
 const SAVES_SUBDIR_NAME: &str = "saves";
 
 static ANDROID_FILES_DIR: OnceLock<PathBuf> = OnceLock::new();
+static ANDROID_EXTERNAL_DATA_DIR: OnceLock<PathBuf> = OnceLock::new();
 
 /// Registers the Android application internal files directory (from `AndroidApp::internal_data_path()`).
 pub fn set_android_files_dir(path: PathBuf) {
@@ -24,6 +25,73 @@ pub fn set_android_files_dir(path: PathBuf) {
 #[must_use]
 pub fn android_files_dir() -> Option<&'static Path> {
     ANDROID_FILES_DIR.get().map(PathBuf::as_path)
+}
+
+/// Registers the Android app-private external files directory (from `AndroidApp::external_data_path()`),
+/// e.g. `/sdcard/Android/data/org.sh2.port/files`.
+pub fn set_android_external_data_dir(path: PathBuf) {
+    let _ = ANDROID_EXTERNAL_DATA_DIR.set(path);
+}
+
+/// Returns the registered Android app-private external files directory, if set.
+#[must_use]
+pub fn android_external_data_dir() -> Option<&'static Path> {
+    ANDROID_EXTERNAL_DATA_DIR.get().map(PathBuf::as_path)
+}
+
+/// Resolves the active `config.json` path for `platform`.
+///
+/// On Android, uses `<android_files_dir>/config.json` because the process CWD is read-only.
+/// On desktop platforms, checks `config.json`, `../config.json`, and `../../config.json`.
+#[must_use]
+pub fn resolve_config_path(platform: SavePlatform, android_files_dir: Option<&Path>) -> PathBuf {
+    if platform == SavePlatform::Android {
+        if let Some(dir) = android_files_dir {
+            return dir.join("config.json");
+        }
+    }
+    ["config.json", "../config.json", "../../config.json"]
+        .iter()
+        .find(|p| Path::new(p).exists())
+        .map_or_else(|| PathBuf::from("config.json"), PathBuf::from)
+}
+
+/// Returns the ordered list of Android retail asset root candidates searched under app-private
+/// external storage (preferred for USB/`adb push`) and app-private internal storage (`SH2-7`).
+#[must_use]
+pub fn android_asset_search_candidates(
+    external_data_dir: Option<&Path>,
+    internal_data_dir: Option<&Path>,
+) -> Vec<PathBuf> {
+    let mut candidates = Vec::new();
+    for base in [external_data_dir, internal_data_dir].into_iter().flatten() {
+        candidates.push(base.join(GAME_DIR_NAME));
+        candidates.push(base.to_path_buf());
+    }
+    candidates
+}
+
+/// Resolves the Android retail Silent Hill 2 asset root directory containing `data/` (`SH2-7`).
+///
+/// Precedence:
+/// 1. Explicit `SH2_DATA_DIR` override (if non-empty and exists)
+/// 2. App-private external storage (`<ext>/Silent Hill 2/data`, `<ext>/data`)
+/// 3. App-private internal storage (`<int>/Silent Hill 2/data`, `<int>/data`)
+#[must_use]
+pub fn resolve_android_asset_root(
+    external_data_dir: Option<&Path>,
+    internal_data_dir: Option<&Path>,
+    env_data_dir: Option<&str>,
+) -> Option<PathBuf> {
+    if let Some(raw) = env_data_dir.map(str::trim).filter(|s| !s.is_empty()) {
+        let p = PathBuf::from(raw);
+        if p.exists() {
+            return Some(p);
+        }
+    }
+    android_asset_search_candidates(external_data_dir, internal_data_dir)
+        .into_iter()
+        .find(|cand| cand.join("data").is_dir())
 }
 
 /// Target OS family for save directory resolution.
@@ -391,6 +459,54 @@ mod tests {
 
         let resolved = migrate_or_fallback_save_dir(&impossible_target, &legacy_dir);
         assert_eq!(resolved, legacy_dir);
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn resolves_android_config_path_under_internal_files_dir() {
+        let files_dir = Path::new("/data/user/0/org.sh2.port/files");
+        assert_eq!(
+            resolve_config_path(SavePlatform::Android, Some(files_dir)),
+            PathBuf::from("/data/user/0/org.sh2.port/files/config.json")
+        );
+    }
+
+    #[test]
+    fn resolves_android_asset_root_external_before_internal_and_env_override() {
+        let root = temp_test_dir("android_assets");
+        let ext = root.join("external_files");
+        let int = root.join("internal_files");
+        let env_dir = root.join("env_override");
+        fs::create_dir_all(int.join("data")).expect("create internal data");
+        fs::create_dir_all(ext.join("Silent Hill 2/data")).expect("create external sh2 data");
+        fs::create_dir_all(env_dir.join("data")).expect("create env data");
+
+        // 1. Explicit SH2_DATA_DIR takes highest precedence.
+        assert_eq!(
+            resolve_android_asset_root(Some(&ext), Some(&int), env_dir.to_str()),
+            Some(env_dir.clone())
+        );
+
+        // 2. External app-private storage (`<ext>/Silent Hill 2`) preferred over internal.
+        assert_eq!(
+            resolve_android_asset_root(Some(&ext), Some(&int), None),
+            Some(ext.join("Silent Hill 2"))
+        );
+
+        // 3. Falls back to internal storage (`<int>`) when external has no `data/`.
+        let empty_ext = root.join("empty_ext");
+        fs::create_dir_all(&empty_ext).expect("create empty ext");
+        assert_eq!(
+            resolve_android_asset_root(Some(&empty_ext), Some(&int), None),
+            Some(int.clone())
+        );
+
+        // 4. Returns None when no candidate contains `data/`.
+        assert_eq!(
+            resolve_android_asset_root(Some(&empty_ext), Some(&empty_ext), None),
+            None
+        );
 
         let _ = fs::remove_dir_all(&root);
     }

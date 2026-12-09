@@ -13,7 +13,7 @@ impl OptionsMenu {
     pub fn item_count(&self) -> usize {
         match self.active_tab {
             OptionsTab::Root => 11,
-            OptionsTab::Video => 37,
+            OptionsTab::Video => 38,
             OptionsTab::Audio => {
                 if self.audio_pack_status.both_detected() {
                     13
@@ -328,6 +328,14 @@ impl OptionsMenu {
             36 => Some((
                 "Cutscene Letterbox",
                 Cow::Borrowed(v.cutscene_border_mode.label()),
+            )),
+            37 => Some((
+                "Handheld / Low-RAM Mode",
+                Cow::Borrowed(if v.handheld_low_ram_mode {
+                    "ON (720p / Low-VRAM)"
+                } else {
+                    "OFF (Desktop)"
+                }),
             )),
             _ => None,
         }

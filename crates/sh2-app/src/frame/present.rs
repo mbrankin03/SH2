@@ -82,13 +82,15 @@ pub(super) fn present_to_surface(state: &mut AppState, is_in_game: bool) -> Opti
 
     #[cfg(feature = "dev-tools")]
     let t_acquire_start = Instant::now();
-    let surface_texture = match state.surface.get_current_texture() {
+    let Some(ref surface) = state.surface else {
+        state.frame_encoder = None;
+        return None;
+    };
+    let surface_texture = match surface.get_current_texture() {
         Ok(frame) => frame,
         Err(wgpu::SurfaceError::Outdated) => {
             state.frame_encoder = None;
-            state
-                .surface
-                .configure(&state.render_ctx.device, &state.surface_config);
+            surface.configure(&state.render_ctx.device, &state.surface_config);
             return None;
         }
         Err(e) => {

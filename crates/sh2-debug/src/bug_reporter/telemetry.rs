@@ -182,6 +182,12 @@ pub struct BugReportTelemetry {
     pub present_mode: String,
     /// GPU adapter name reported by `wgpu`.
     pub gpu_adapter: String,
+    /// GPU driver name reported by `wgpu` (`adapter.get_info().driver`, `SH2-298`).
+    #[serde(default)]
+    pub gpu_driver: String,
+    /// GPU driver version/build string reported by `wgpu` (`adapter.get_info().driver_info`, `SH2-298`).
+    #[serde(default)]
+    pub gpu_driver_info: String,
     /// Graphics API backend reported by `wgpu` (e.g., `"Vulkan"`, `"Dx12"`, `"Metal"`).
     pub wgpu_backend: String,
     /// Host operating system (`std::env::consts::OS`).
@@ -236,6 +242,8 @@ impl Default for BugReportTelemetry {
             frame_time_ms: 0.0,
             present_mode: String::new(),
             gpu_adapter: String::new(),
+            gpu_driver: String::new(),
+            gpu_driver_info: String::new(),
             wgpu_backend: String::new(),
             os: std::env::consts::OS.to_string(),
             arch: std::env::consts::ARCH.to_string(),
@@ -453,5 +461,30 @@ mod tests {
             BugReportCategory::Rendering.prev(),
             BugReportCategory::Other
         );
+    }
+
+    #[test]
+    fn telemetry_gpu_driver_fields_roundtrip_and_default_when_missing() {
+        let telemetry = BugReportTelemetry {
+            gpu_adapter: "Adreno (TM) 740".to_string(),
+            gpu_driver: "turnip".to_string(),
+            gpu_driver_info: "Mesa 25.0.0".to_string(),
+            ..BugReportTelemetry::default()
+        };
+        let json = serde_json::to_string(&telemetry).expect("serialize telemetry");
+        let parsed: BugReportTelemetry =
+            serde_json::from_str(&json).expect("deserialize telemetry");
+        assert_eq!(parsed.gpu_driver, "turnip");
+        assert_eq!(parsed.gpu_driver_info, "Mesa 25.0.0");
+
+        // Older telemetry.json without `gpu_driver` / `gpu_driver_info` deserializes cleanly.
+        let mut val: serde_json::Value = serde_json::from_str(&json).expect("json value");
+        let obj = val.as_object_mut().expect("json object");
+        obj.remove("gpu_driver");
+        obj.remove("gpu_driver_info");
+        let legacy: BugReportTelemetry =
+            serde_json::from_value(val).expect("legacy telemetry deserialization");
+        assert!(legacy.gpu_driver.is_empty());
+        assert!(legacy.gpu_driver_info.is_empty());
     }
 }

@@ -1,5 +1,8 @@
 //! `.map` level geometry and `.mdl` model loading with SH2:EE and 4K HD override merging.
 
+use super::shared_area_cache::{
+    merge_cached_native_res_sh2e_textures, merge_cached_shared_area_textures,
+};
 use super::{find_case_insensitive, TextureLoader};
 use crate::error::AssetError;
 use std::fs;
@@ -47,13 +50,16 @@ impl TextureLoader {
                         if let Some(data_shared) = self.resolve_in_data(&shared_rel) {
                             let needed_tids = Self::referenced_material_tids(&map);
                             if !needed_tids.is_empty() {
-                                self.merge_map_textures_from_path(
-                                    &data_shared,
-                                    Some(&needed_tids),
-                                    &mut map,
-                                    false,
-                                    false,
-                                );
+                                if let Some(bank) = self.shared_area_cache.get_or_load(&data_shared)
+                                {
+                                    merge_cached_shared_area_textures(
+                                        &bank,
+                                        &needed_tids,
+                                        &mut map,
+                                        false,
+                                        false,
+                                    );
+                                }
                             }
                         }
                     }
@@ -106,11 +112,14 @@ impl TextureLoader {
                     if shared_rel != clean_rel {
                         if let Some(sh2e_shared) = self.resolve_in_sh2e(&shared_rel) {
                             if filter.as_ref().is_none_or(|tids| !tids.is_empty()) {
-                                self.merge_native_res_sh2e_textures_from_path(
-                                    &sh2e_shared,
-                                    filter.as_ref(),
-                                    &mut map,
-                                );
+                                if let Some(bank) = self.shared_area_cache.get_or_load(&sh2e_shared)
+                                {
+                                    merge_cached_native_res_sh2e_textures(
+                                        &bank,
+                                        filter.as_ref(),
+                                        &mut map,
+                                    );
+                                }
                             }
                         }
                     }
@@ -361,22 +370,20 @@ impl TextureLoader {
 
         let has_sh2e_shared = self.resolve_in_sh2e(&shared_rel);
         if let Some(ref sh2e_shared) = has_sh2e_shared {
-            self.merge_map_textures_from_path(
-                sh2e_shared,
-                Some(&needed_tids),
-                target_map,
-                false,
-                true,
-            );
+            if let Some(bank) = self.shared_area_cache.get_or_load(sh2e_shared) {
+                merge_cached_shared_area_textures(&bank, &needed_tids, target_map, false, true);
+            }
         }
         if let Some(data_shared) = self.resolve_in_data(&shared_rel) {
-            self.merge_map_textures_from_path(
-                &data_shared,
-                Some(&needed_tids),
-                target_map,
-                has_sh2e_shared.is_some(),
-                false,
-            );
+            if let Some(bank) = self.shared_area_cache.get_or_load(&data_shared) {
+                merge_cached_shared_area_textures(
+                    &bank,
+                    &needed_tids,
+                    target_map,
+                    has_sh2e_shared.is_some(),
+                    false,
+                );
+            }
         }
     }
 

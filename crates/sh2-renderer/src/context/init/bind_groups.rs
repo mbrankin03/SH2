@@ -1,5 +1,7 @@
 //! Initial bind group and skeletal per-frame pool allocation for [`RenderContext`].
 
+use std::sync::Arc;
+
 use crate::{effects, fog, pipeline, shadow, skeletal};
 
 use super::super::buffers::InitialBuffers;
@@ -7,10 +9,10 @@ use super::super::initial_textures::InitialTextures;
 use super::super::RenderContext;
 
 pub(super) struct InitialBindGroups {
-    pub(super) geometry_bind_group: wgpu::BindGroup,
-    pub(super) water_geometry_bind_group: wgpu::BindGroup,
-    pub(super) mirror_geometry_bind_group: wgpu::BindGroup,
-    pub(super) mirror_decal_geometry_bind_group: wgpu::BindGroup,
+    pub(super) geometry_bind_group: Arc<wgpu::BindGroup>,
+    pub(super) water_geometry_bind_group: Arc<wgpu::BindGroup>,
+    pub(super) mirror_geometry_bind_group: Arc<wgpu::BindGroup>,
+    pub(super) mirror_decal_geometry_bind_group: Arc<wgpu::BindGroup>,
     pub(super) spotlight_shadow_bind_group: wgpu::BindGroup,
     pub(super) pcss_shadow_bind_group: wgpu::BindGroup,
     pub(super) shadow_atlas_dynamic_bind_group: wgpu::BindGroup,
@@ -25,7 +27,7 @@ pub(super) struct InitialBindGroups {
     pub(super) fog_particle_bind_group: wgpu::BindGroup,
     pub(super) screen_fog_bind_group: wgpu::BindGroup,
     pub(super) skeletal_light_buffers: Vec<wgpu::Buffer>,
-    pub(super) skeletal_light_bind_groups: Vec<wgpu::BindGroup>,
+    pub(super) skeletal_light_bind_groups: Vec<Arc<wgpu::BindGroup>>,
     pub(super) skeletal_bone_buffers: Vec<wgpu::Buffer>,
     pub(super) skeletal_bone_bind_groups: Vec<wgpu::BindGroup>,
     pub(super) skeletal_transparent_index_buffer: wgpu::Buffer,
@@ -55,64 +57,24 @@ pub(super) fn create_initial_bind_groups(
     screen_fog_pipeline: &fog::ScreenFogPipeline,
 ) -> InitialBindGroups {
     let create_geometry_bind_group = |label: &'static str, cam_buf: &wgpu::Buffer| {
-        device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some(label),
-            layout: &geometry_pipeline.bind_group_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: cam_buf.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: buffers.spotlight_buffer.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: buffers.pcss_shadow_buffer.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: wgpu::BindingResource::TextureView(&textures.pcss_shadow_depth_view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 4,
-                    resource: wgpu::BindingResource::TextureView(&textures.specular_sphere_view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 5,
-                    resource: wgpu::BindingResource::Sampler(&textures.specular_sphere_sampler),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 6,
-                    resource: buffers.fog_buffer.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 7,
-                    resource: buffers.cluster_uniform_buffer.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 8,
-                    resource: buffers.cluster_lights_buffer.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 9,
-                    resource: buffers.cluster_grid_buffer.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 10,
-                    resource: buffers.shadow_atlas_uniform_buffer.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 11,
-                    resource: wgpu::BindingResource::TextureView(&textures.shadow_atlas_depth_view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 12,
-                    resource: buffers.cluster_light_indices_buffer.as_entire_binding(),
-                },
-            ],
-        })
+        Arc::new(RenderContext::create_geometry_bind_group_with_views(
+            device,
+            geometry_pipeline,
+            label,
+            cam_buf,
+            &buffers.spotlight_buffer,
+            &buffers.pcss_shadow_buffer,
+            &textures.dummy_depth_view,
+            &textures.specular_sphere_view,
+            &textures.specular_sphere_sampler,
+            &buffers.fog_buffer,
+            &buffers.cluster_uniform_buffer,
+            &buffers.cluster_lights_buffer,
+            &buffers.cluster_grid_buffer,
+            &buffers.shadow_atlas_uniform_buffer,
+            &textures.dummy_depth_view,
+            &buffers.cluster_light_indices_buffer,
+        ))
     };
     let geometry_bind_group =
         create_geometry_bind_group("Geometry Bind Group", &buffers.camera_buffer);
@@ -367,66 +329,24 @@ pub(super) fn create_initial_bind_groups(
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some(&format!(
-                "Skeletal CharacterLightPool Slot {slot} Bind Group"
-            )),
-            layout: &geometry_pipeline.bind_group_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: buffers.camera_buffer.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: buf.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: buffers.pcss_shadow_buffer.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: wgpu::BindingResource::TextureView(&textures.pcss_shadow_depth_view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 4,
-                    resource: wgpu::BindingResource::TextureView(&textures.specular_sphere_view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 5,
-                    resource: wgpu::BindingResource::Sampler(&textures.specular_sphere_sampler),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 6,
-                    resource: buffers.fog_buffer.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 7,
-                    resource: buffers.cluster_uniform_buffer.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 8,
-                    resource: buffers.cluster_lights_buffer.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 9,
-                    resource: buffers.cluster_grid_buffer.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 10,
-                    resource: buffers.shadow_atlas_uniform_buffer.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 11,
-                    resource: wgpu::BindingResource::TextureView(&textures.shadow_atlas_depth_view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 12,
-                    resource: buffers.cluster_light_indices_buffer.as_entire_binding(),
-                },
-            ],
-        });
+        let bg = Arc::new(RenderContext::create_geometry_bind_group_with_views(
+            device,
+            geometry_pipeline,
+            &format!("Skeletal CharacterLightPool Slot {slot} Bind Group"),
+            &buffers.camera_buffer,
+            &buf,
+            &buffers.pcss_shadow_buffer,
+            &textures.dummy_depth_view,
+            &textures.specular_sphere_view,
+            &textures.specular_sphere_sampler,
+            &buffers.fog_buffer,
+            &buffers.cluster_uniform_buffer,
+            &buffers.cluster_lights_buffer,
+            &buffers.cluster_grid_buffer,
+            &buffers.shadow_atlas_uniform_buffer,
+            &textures.dummy_depth_view,
+            &buffers.cluster_light_indices_buffer,
+        ));
         skeletal_light_buffers.push(buf);
         skeletal_light_bind_groups.push(bg);
     }

@@ -59,6 +59,7 @@ impl RenderContext {
         //       leaving the surrounding concrete upper wall (at `X = -20064.1` in `er01.map`)
         //       and all foreground geometry (`X > -20000.0`) completely intact, and also gives
         //       volumetric fog the mirror-wall depth rather than the far plane.
+        let geo_bg = self.geometry_bind_group();
         if let Some(mirror_spec) = active_mirror {
             let mut wrote_decal_depth = false;
             if let Some(map) = maps.first().map(|m| m.gpu_map) {
@@ -70,7 +71,7 @@ impl RenderContext {
                     if map.is_batch_visible_with(batch, vis_filter) {
                         if let Some(index_range) = batch.index_range() {
                             rpass.set_pipeline(&self.mirror_pipeline.map_depth_write_pipeline);
-                            rpass.set_bind_group(0, &self.geometry_bind_group, &[]);
+                            rpass.set_bind_group(0, &*geo_bg, &[]);
                             rpass.set_vertex_buffer(0, vbuf.slice(..));
                             rpass.set_index_buffer(ibuf.slice(..), wgpu::IndexFormat::Uint32);
                             rpass.draw_indexed(index_range, batch.base_vertex, 0..1);
@@ -81,7 +82,7 @@ impl RenderContext {
             }
             if !wrote_decal_depth {
                 rpass.set_pipeline(&self.mirror_pipeline.depth_write_pipeline);
-                rpass.set_bind_group(0, &self.geometry_bind_group, &[]);
+                rpass.set_bind_group(0, &*geo_bg, &[]);
                 rpass.set_vertex_buffer(0, self.mirror_pipeline.quad_vertex_buffer.slice(..));
                 rpass.set_index_buffer(
                     self.mirror_pipeline.quad_index_buffer.slice(..),
@@ -99,7 +100,7 @@ impl RenderContext {
                 item.texture_bind_groups,
                 BatchGroup::Opaque,
                 &self.geometry_pipeline.pipeline,
-                &self.geometry_bind_group,
+                &geo_bg,
                 vis_filter,
                 main_frustum,
             );
@@ -118,9 +119,9 @@ impl RenderContext {
         // over already-fogged opaque backgrounds.
         if !self.config.enable_fog {
             let decal_bg = if active_mirror.is_some_and(|m| m.should_clip_post_fog_decals()) {
-                &self.mirror_decal_geometry_bind_group
+                self.mirror_decal_geometry_bind_group()
             } else {
-                &self.geometry_bind_group
+                Arc::clone(&geo_bg)
             };
             for item in maps {
                 self.draw_map_batches_for_group_with_camera(
@@ -129,7 +130,7 @@ impl RenderContext {
                     item.texture_bind_groups,
                     BatchGroup::Decal,
                     &self.geometry_pipeline.decal_pipeline,
-                    decal_bg,
+                    &decal_bg,
                     vis_filter,
                     main_frustum,
                 );
@@ -143,7 +144,7 @@ impl RenderContext {
                 .load(std::sync::atomic::Ordering::Relaxed)
         {
             rpass.set_pipeline(&self.mirror_pipeline.glass_overlay_pipeline);
-            rpass.set_bind_group(0, &self.geometry_bind_group, &[]);
+            rpass.set_bind_group(0, &*geo_bg, &[]);
             rpass.set_bind_group(1, &self.mirror_pipeline.glass_bind_group, &[]);
             rpass.set_vertex_buffer(0, self.mirror_pipeline.quad_vertex_buffer.slice(..));
             rpass.set_index_buffer(
@@ -165,7 +166,7 @@ impl RenderContext {
                     item.texture_bind_groups,
                     BatchGroup::Transparent,
                     &self.geometry_pipeline.transparent_pipeline,
-                    &self.geometry_bind_group,
+                    &geo_bg,
                     vis_filter,
                     main_frustum,
                 );
@@ -175,7 +176,7 @@ impl RenderContext {
         // 1d-1. Water surfaces (Toluca Lake, Forest Pond, Flooded Hotel Basement) are drawn in
         // `encode_water_surface_pass` immediately after Pass 1 (when `!enable_fog`) or after
         // `FogComputePipeline` (when `enable_fog`) so the pre-water scene can be copied into
-        // `water_refraction_texture` and `depth_view` can be bound read-only (`SH2-104`).
+        // `water_refraction_target` and `depth_view` can be bound read-only (`SH2-104`).
 
         // 1d-2. Render flattened PS2 `.kg1` floor drop shadows (`0x5a7c90`) when active (`SH2-81`)
         let drop_verts = self
@@ -186,7 +187,7 @@ impl RenderContext {
                 * std::mem::size_of::<crate::shadow::ShadowVolumeVertex>())
                 as wgpu::BufferAddress;
             rpass.set_pipeline(&self.stencil_shadow_pipeline.drop_shadow_pipeline);
-            rpass.set_bind_group(0, &self.geometry_bind_group, &[]);
+            rpass.set_bind_group(0, &*geo_bg, &[]);
             rpass.set_bind_group(1, &self.shadow_darken_bind_group, &[]);
             rpass.set_vertex_buffer(0, self.drop_shadow_buffer.slice(0..byte_len));
             rpass.draw(0..drop_verts, 0..1);
@@ -287,7 +288,7 @@ impl RenderContext {
             let line_buf = overflow_debug_line_buffer.unwrap_or(&self.debug_line_buffer);
             let byte_len = std::mem::size_of_val(debug_lines) as wgpu::BufferAddress;
             rpass.set_pipeline(&self.debug_line_pipeline.pipeline);
-            rpass.set_bind_group(0, &self.geometry_bind_group, &[]);
+            rpass.set_bind_group(0, &*geo_bg, &[]);
             rpass.set_vertex_buffer(0, line_buf.slice(0..byte_len));
             rpass.draw(0..(debug_lines.len() as u32), 0..1);
         }
@@ -305,7 +306,7 @@ impl RenderContext {
         map_texture_bind_groups: Option<&'a [Arc<wgpu::BindGroup>]>,
         target_group: BatchGroup,
         pipeline: &'a wgpu::RenderPipeline,
-        common_bind_group: &'a wgpu::BindGroup,
+        common_bind_group: &wgpu::BindGroup,
         vis_filter: Option<&MapPartVisibilityFilter>,
         frustum: Option<&Frustum>,
     ) {

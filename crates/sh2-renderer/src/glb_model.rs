@@ -438,11 +438,12 @@ impl RenderContext {
             timestamp_writes: None,
             occlusion_query_set: None,
         });
+        let geo_bg = self.geometry_bind_group();
         for model in models {
-            model.draw(&mut rpass, self, &self.geometry_bind_group, false);
+            model.draw(&mut rpass, self, &geo_bg, false);
         }
         for model in models {
-            model.draw(&mut rpass, self, &self.geometry_bind_group, true);
+            model.draw(&mut rpass, self, &geo_bg, true);
         }
     }
 

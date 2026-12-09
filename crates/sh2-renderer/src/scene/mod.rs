@@ -308,19 +308,24 @@ impl RenderContext {
 
             if let Ok(items) = self.last_atlas_pass_items.lock() {
                 if !items.is_empty() {
-                    self.shadow_atlas_pipeline.encode_atlas_pass(
-                        encoder,
-                        &self.shadow_atlas_depth_view,
-                        &self.shadow_atlas_dynamic_bind_group,
-                        &items,
-                        maps,
-                        skeletal_meshes,
-                        &self.skeletal_bone_bind_groups,
-                        vis_filter.as_ref(),
-                    );
-                    atlas_handled_hero_pcss = self
-                        .atlas_hero_slot_is_primary
-                        .load(std::sync::atomic::Ordering::Relaxed);
+                    self.ensure_shadow_atlas_allocated();
+                    if let Ok(atlas_guard) = self.shadow_atlas_target.read() {
+                        if let Some(ref atlas) = *atlas_guard {
+                            self.shadow_atlas_pipeline.encode_atlas_pass(
+                                encoder,
+                                &atlas.view,
+                                &self.shadow_atlas_dynamic_bind_group,
+                                &items,
+                                maps,
+                                skeletal_meshes,
+                                &self.skeletal_bone_bind_groups,
+                                vis_filter.as_ref(),
+                            );
+                            atlas_handled_hero_pcss = self
+                                .atlas_hero_slot_is_primary
+                                .load(std::sync::atomic::Ordering::Relaxed);
+                        }
+                    }
                 }
             }
         }
@@ -329,6 +334,7 @@ impl RenderContext {
         //    Skipped when the 4096x4096 shadow atlas (`SH2-11`) already rendered Hero Slot 0.
         if self.pcss_enabled.load(std::sync::atomic::Ordering::Relaxed) && !atlas_handled_hero_pcss
         {
+            self.ensure_pcss_shadow_allocated();
             let pcss_frustum = self
                 .last_pcss_view_proj
                 .lock()
@@ -342,17 +348,21 @@ impl RenderContext {
             } else {
                 None
             };
-            self.pcss_shadow_pipeline.encode_pass_multi(
-                encoder,
-                &self.pcss_shadow_depth_view,
-                &self.pcss_shadow_bind_group,
-                maps,
-                skeletal_meshes,
-                &self.skeletal_bone_bind_groups,
-                vis_filter.as_ref(),
-                pcss_frustum.as_ref(),
-                skip_player,
-            );
+            if let Ok(pcss_guard) = self.pcss_shadow_target.read() {
+                if let Some(ref pcss) = *pcss_guard {
+                    self.pcss_shadow_pipeline.encode_pass_multi(
+                        encoder,
+                        &pcss.view,
+                        &self.pcss_shadow_bind_group,
+                        maps,
+                        skeletal_meshes,
+                        &self.skeletal_bone_bind_groups,
+                        vis_filter.as_ref(),
+                        pcss_frustum.as_ref(),
+                        skip_player,
+                    );
+                }
+            }
         }
 
         // 0c. Native-Upgrade Toluca Lake Planar Reflection Pass (`SH2-80`)
@@ -399,6 +409,7 @@ impl RenderContext {
 
         // 1.5. PS2 / SH2:EE Two-Pass Stencil Shadow Volume + 4-Pass Soft Blur (`0x001767e0`, `0x00175f90`)
         if stencil_active {
+            let geo_bg = self.geometry_bind_group();
             if self
                 .soft_shadow_blur_enabled
                 .load(std::sync::atomic::Ordering::Relaxed)
@@ -412,7 +423,7 @@ impl RenderContext {
                         &self.shadow_mask_bind_group,
                         &self.shadow_blur_pipeline,
                         self.shadow_composite_mode(),
-                        &self.geometry_bind_group,
+                        &geo_bg,
                         &self.shadow_darken_bind_group,
                         maps,
                         vis_filter.as_ref(),
@@ -426,7 +437,7 @@ impl RenderContext {
                         encoder,
                         &self.hdr_color_view,
                         &self.stencil_depth_view,
-                        &self.geometry_bind_group,
+                        &geo_bg,
                         &self.shadow_darken_bind_group,
                         maps,
                         vis_filter.as_ref(),

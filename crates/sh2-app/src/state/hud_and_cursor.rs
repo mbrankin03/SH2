@@ -310,14 +310,9 @@ impl AppState {
         surface.configure(&self.render_ctx.device, &self.surface_config);
         self.render_ctx.set_hdr_output_enabled(hdr_active);
         self.blitter = sh2_renderer::SurfaceBlitter::new(&self.render_ctx.device, target_format);
-        let src_view = if hdr_active {
-            &self.render_ctx.hdr_output_resources.output_view
-        } else {
-            &self.render_ctx.ldr_output_view
-        };
         self.blit_bind_group = self
-            .blitter
-            .create_bind_group(&self.render_ctx.device, src_view);
+            .render_ctx
+            .create_present_blit_bind_group(&self.blitter);
         let menu_view = self
             .menu_text_texture
             .create_view(&wgpu::TextureViewDescriptor::default());

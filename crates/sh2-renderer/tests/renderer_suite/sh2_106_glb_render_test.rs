@@ -116,8 +116,9 @@ fn glb_gpu_model_renders_opaque_and_alpha_blend_passes() {
             timestamp_writes: None,
             occlusion_query_set: None,
         });
-        opaque.draw(&mut rpass, &ctx, &ctx.geometry_bind_group, false);
-        alpha.draw(&mut rpass, &ctx, &ctx.geometry_bind_group, true);
+        let geo_bg = ctx.geometry_bind_group();
+        opaque.draw(&mut rpass, &ctx, &geo_bg, false);
+        alpha.draw(&mut rpass, &ctx, &geo_bg, true);
     }
     ctx.queue.submit(Some(encoder.finish()));
 }

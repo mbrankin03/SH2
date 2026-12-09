@@ -122,6 +122,19 @@ impl RenderContext {
         }
     }
 
+    /// Returns `true` when any Toluca Lake, Forest Pond, or indoor water surface pass is active.
+    #[inline]
+    pub(super) fn is_water_surface_active(&self) -> bool {
+        self.lake_water_enabled
+            .load(std::sync::atomic::Ordering::Relaxed)
+            || self
+                .forest_water_enabled
+                .load(std::sync::atomic::Ordering::Relaxed)
+            || self
+                .indoor_water_enabled
+                .load(std::sync::atomic::Ordering::Relaxed)
+    }
+
     /// Encodes the unified Water Surface Pass (`SH2-80`, `SH2-104`, `SH2-199`):
     /// 1. Copies the pre-water scene color (`target_texture`) into [`Self::water_refraction_target`]
     ///    via `copy_texture_to_texture` (`WaterEnhancement.cpp` `WaterEnhancedGrabScreen`).

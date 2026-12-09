@@ -133,11 +133,7 @@ pub(crate) fn run_active_gameplay(
             (down, held)
         };
         let riddle = sim.scenario.riddle_difficulty;
-        let prev_cutaway = sim
-            .scenario
-            .cutaway_overlay
-            .active_picture()
-            .map(str::to_owned);
+        let had_cutaway = sim.scenario.cutaway_overlay.active_picture().is_some();
         // Advance any active `PlayerEventMove` (`SLUS_202.28` `0x00283d10` / `sh2pc.exe`
         // `0x0053b3c0`) before ticking `prog_runner` so `PlayerEventMoveIsEnd` (`0x0053b6d0`)
         // unlocks James on the exact frame he completes his turn-around and stops.
@@ -252,14 +248,15 @@ pub(crate) fn run_active_gameplay(
         if let Some(anim_id) = player_pickup_anim {
             sim.start_event_anim(anim_id);
         }
-        let next_cutaway = sim
-            .scenario
-            .cutaway_overlay
-            .active_picture()
-            .map(str::to_owned);
+        let has_next_cutaway = sim.scenario.cutaway_overlay.active_picture().is_some();
         let incar_alpha = sim.scenario.cutaway_overlay.incar_alpha();
-        if prev_cutaway.is_none() {
-            if let Some(picture) = next_cutaway {
+        if !had_cutaway && has_next_cutaway {
+            if let Some(picture) = sim
+                .scenario
+                .cutaway_overlay
+                .active_picture()
+                .map(str::to_owned)
+            {
                 // `EvSubPictureDisplay` step `0 -> 4`: fade 3D gameplay out to black before
                 // revealing the cutaway still and fading it in.
                 sim.scenario
@@ -272,8 +269,8 @@ pub(crate) fn run_active_gameplay(
                     incar_alpha,
                 };
             }
-        } else if let Some(picture) = prev_cutaway {
-            if next_cutaway.is_none() && open_save_point_id.is_none() {
+        } else if had_cutaway && !has_next_cutaway && open_save_point_id.is_none() {
+            if let Some(picture) = sim.scenario.cutaway_overlay.take_last_cleared_picture() {
                 // `EvSubPictureDisplay` step `6 -> 0xb`: hold cutaway still while fading out
                 // to black, then hide it and fade 3D gameplay back in.
                 sim.scenario

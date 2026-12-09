@@ -9,7 +9,11 @@ use sh2_ui::pause::PauseSubPhase;
 
 use super::title_overlay::render_title_menu_overlay;
 
-pub(super) fn present_to_surface(state: &mut AppState, is_in_game: bool) -> Option<(f32, f32)> {
+pub(super) fn present_to_surface(
+    state: &mut AppState,
+    is_in_game: bool,
+    dt_sec: f32,
+) -> Option<(f32, f32)> {
     // Synchronize runtime HDR swapchain toggle, HDR UI paper-white luminance, and QD-OLED Care
     // Mode (auto-dim + ±2 px pixel orbiting) before acquiring the swapchain frame (`SH2-97`).
     state.sync_hdr_swapchain();
@@ -350,7 +354,7 @@ pub(super) fn present_to_surface(state: &mut AppState, is_in_game: bool) -> Opti
             }
         }
     } else {
-        render_title_menu_overlay(state, &mut encoder, &surface_view);
+        render_title_menu_overlay(state, &mut encoder, &surface_view, dt_sec);
     }
 
     if state.menu_ctrl.options_menu.sub_screen == sh2_ui::OptionsSubScreen::HdrCalibrationWizard {

@@ -8,16 +8,9 @@ use sh2_renderer::FmvUniforms;
 
 /// Clears `state.render_ctx.ldr_output_view` to opaque black (`pssDispClear` `SLUS_202.28`
 /// `0x00289ce0` / `sh2pc.exe` D3D8 clear after `_BinkClose_4`) so EOF never leaves a 1-frame
-/// stale image flash (`SH2-150`).
-pub(crate) fn clear_ldr_output_black(state: &AppState) {
-    let mut encoder =
-        state
-            .render_ctx
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("FMV Black Clear Encoder"),
-            });
-    {
+/// stale image flash (`SH2-150`). Records into `state.frame_encoder` when active (`SH2-296`).
+pub(crate) fn clear_ldr_output_black(state: &mut AppState) {
+    let encode_clear = |encoder: &mut wgpu::CommandEncoder| {
         let _rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("FMV Clear Black Pass"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -32,11 +25,24 @@ pub(crate) fn clear_ldr_output_black(state: &AppState) {
             timestamp_writes: None,
             occlusion_query_set: None,
         });
+    };
+
+    if let Some(ref mut encoder) = state.frame_encoder {
+        encode_clear(encoder);
+    } else {
+        let mut encoder =
+            state
+                .render_ctx
+                .device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("FMV Black Clear Encoder"),
+                });
+        encode_clear(&mut encoder);
+        state
+            .render_ctx
+            .queue
+            .submit(std::iter::once(encoder.finish()));
     }
-    state
-        .render_ctx
-        .queue
-        .submit(std::iter::once(encoder.finish()));
 }
 
 /// Smoothly fades out active FMV `.bik`/`.mp4` audio over `duration` during a skip fade-out
@@ -183,22 +189,28 @@ pub(crate) fn tick_and_render_fmv_frame(
                 .fmv_pipeline
                 .update_uniforms(&state.render_ctx.queue, &fmv_uniforms);
 
-            let mut fmv_encoder =
+            if let Some(ref mut encoder) = state.frame_encoder {
+                state.fmv_pipeline.render(
+                    encoder,
+                    &session.gpu_surface,
+                    &state.render_ctx.ldr_output_view,
+                );
+            } else {
+                let mut fmv_encoder = state.render_ctx.device.create_command_encoder(
+                    &wgpu::CommandEncoderDescriptor {
+                        label: Some("FMV Render Encoder"),
+                    },
+                );
+                state.fmv_pipeline.render(
+                    &mut fmv_encoder,
+                    &session.gpu_surface,
+                    &state.render_ctx.ldr_output_view,
+                );
                 state
                     .render_ctx
-                    .device
-                    .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                        label: Some("FMV Render Encoder"),
-                    });
-            state.fmv_pipeline.render(
-                &mut fmv_encoder,
-                &session.gpu_surface,
-                &state.render_ctx.ldr_output_view,
-            );
-            state
-                .render_ctx
-                .queue
-                .submit(std::iter::once(fmv_encoder.finish()));
+                    .queue
+                    .submit(std::iter::once(fmv_encoder.finish()));
+            }
         }
     }
 

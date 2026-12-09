@@ -9,6 +9,20 @@ use sh2_ui::menu::TestRoomKind;
 
 use super::{reflect_skin_matrix_across_x, ER01_MIRROR_WALL_X};
 
+/// Per-frame enemy pose & animation cursor snapshot reused via `AppState::enemy_skin_snapshots_scratch`
+/// to avoid per-frame `Vec` allocations during enemy skinning (`SH2-296`).
+#[derive(Clone, Copy)]
+pub(crate) struct EnemySkinSnapshot {
+    pub enemy_id: u32,
+    pub species: sh2_core::ai::creatures::EnemySpecies,
+    pub pos: glam::Vec3,
+    pub yaw: f32,
+    pub is_grappling: bool,
+    pub prev_cursor: Option<(u32, u32, f32)>,
+    pub cur_cursor: (u32, u32, f32),
+    pub blend: f32,
+}
+
 /// Skinned enemy draw payload produced by [`evaluate_enemy_skinning`] for both `CombatArena`
 /// and `Campaign` modes (`AGENTS.md` §1).
 pub(crate) struct SkinnedEnemyDraw {
@@ -164,14 +178,15 @@ pub(crate) fn evaluate_cutscene_actors_skinning(state: &mut AppState) {
     }
 }
 
-pub(crate) fn evaluate_enemy_skinning(state: &mut AppState, alpha: f32) -> Vec<SkinnedEnemyDraw> {
+pub(crate) fn evaluate_enemy_skinning(state: &mut AppState, alpha: f32) {
+    state.skinned_enemies_count = 0;
     let is_combat_arena = state.active_test_room == TestRoomKind::CombatArena;
     let is_campaign = state.campaign_orchestrator.is_some();
     if (!is_combat_arena && !is_campaign) || state.combat_arena.ai.enemies.is_empty() {
-        return Vec::new();
+        return;
     }
 
-    // Collect enemy pose snapshots before borrowing `enemy_assets` mutably.
+    // Collect enemy pose snapshots into reusable scratch before borrowing `enemy_assets` mutably.
     let player_pos = state.sim_core.scenario.player_position;
     let is_outdoor = state.combat_arena.ai.is_outdoor;
     /// Outdoor sleep/draw cull radius squared (`15000.0 mm`, `enCheckSleepIn` `SLUS_202.28`
@@ -181,20 +196,24 @@ pub(crate) fn evaluate_enemy_skinning(state: &mut AppState, alpha: f32) -> Vec<S
     /// `shCharacterInitSubCharacter` `0x0011dbe0`, `Chacter/m3_sc.c:714-721`).
     const SH2CHARA_SUB_POOL_MAX: usize = 0x20;
 
-    let snapshots: Vec<_> = if is_combat_arena {
+    state.enemy_skin_snapshots_scratch.clear();
+    if is_combat_arena {
         let active_idx = state.combat_enemy_idx % state.combat_arena.ai.enemies.len();
         let enemy = &state.combat_arena.ai.enemies[active_idx];
         let (enemy_pos, enemy_yaw) = enemy.interpolated_pose(alpha);
-        vec![(
-            enemy.id(),
-            enemy.species(),
-            enemy_pos,
-            enemy_yaw,
-            enemy.is_grappling_player,
-            enemy.anim().evaluate_blended_cursor_at_alpha(alpha),
-        )]
+        let (prev_cursor, cur_cursor, blend) = enemy.anim().evaluate_blended_cursor_at_alpha(alpha);
+        state.enemy_skin_snapshots_scratch.push(EnemySkinSnapshot {
+            enemy_id: enemy.id(),
+            species: enemy.species(),
+            pos: enemy_pos,
+            yaw: enemy_yaw,
+            is_grappling: enemy.is_grappling_player,
+            prev_cursor,
+            cur_cursor,
+            blend,
+        });
     } else {
-        state
+        for enemy in state
             .combat_arena
             .ai
             .enemies
@@ -212,30 +231,37 @@ pub(crate) fn evaluate_enemy_skinning(state: &mut AppState, alpha: f32) -> Vec<S
                 true
             })
             .take(SH2CHARA_SUB_POOL_MAX)
-            .map(|enemy| {
-                let (enemy_pos, enemy_yaw) = enemy.interpolated_pose(alpha);
-                (
-                    enemy.id(),
-                    enemy.species(),
-                    enemy_pos,
-                    enemy_yaw,
-                    enemy.is_grappling_player,
-                    enemy.anim().evaluate_blended_cursor_at_alpha(alpha),
-                )
-            })
-            .collect()
-    };
+        {
+            let (enemy_pos, enemy_yaw) = enemy.interpolated_pose(alpha);
+            let (prev_cursor, cur_cursor, blend) =
+                enemy.anim().evaluate_blended_cursor_at_alpha(alpha);
+            state.enemy_skin_snapshots_scratch.push(EnemySkinSnapshot {
+                enemy_id: enemy.id(),
+                species: enemy.species(),
+                pos: enemy_pos,
+                yaw: enemy_yaw,
+                is_grappling: enemy.is_grappling_player,
+                prev_cursor,
+                cur_cursor,
+                blend,
+            });
+        }
+    }
 
-    let mut out = Vec::with_capacity(snapshots.len());
-    for (
-        enemy_id,
-        enemy_species,
-        enemy_pos,
-        enemy_yaw,
-        is_grappling,
-        (prev_cursor, cur_cursor, blend),
-    ) in snapshots
-    {
+    let mut skinned_scratch = std::mem::take(&mut state.skinned_enemies_scratch);
+    let snapshot_count = state.enemy_skin_snapshots_scratch.len();
+    let mut out_idx = 0usize;
+    for snap_i in 0..snapshot_count {
+        let snap = state.enemy_skin_snapshots_scratch[snap_i];
+        let enemy_id = snap.enemy_id;
+        let enemy_species = snap.species;
+        let enemy_pos = snap.pos;
+        let enemy_yaw = snap.yaw;
+        let is_grappling = snap.is_grappling;
+        let prev_cursor = snap.prev_cursor;
+        let cur_cursor = snap.cur_cursor;
+        let blend = snap.blend;
+
         if let Some(ea) = state.ensure_enemy_asset_for_species_mut(enemy_species, false) {
             let frame_count = ea.anm.frames.len();
             if frame_count > 0 {
@@ -307,16 +333,25 @@ pub(crate) fn evaluate_enemy_skinning(state: &mut AppState, alpha: f32) -> Vec<S
                     }
                 }
 
-                out.push(SkinnedEnemyDraw {
-                    enemy_id,
-                    species: enemy_species,
-                    skin_matrices: ea.skin_scratch.clone(),
-                });
+                if out_idx == skinned_scratch.len() {
+                    skinned_scratch.push(SkinnedEnemyDraw {
+                        enemy_id,
+                        species: enemy_species,
+                        skin_matrices: Vec::new(),
+                    });
+                }
+                let slot = &mut skinned_scratch[out_idx];
+                slot.enemy_id = enemy_id;
+                slot.species = enemy_species;
+                slot.skin_matrices.clear();
+                slot.skin_matrices.extend_from_slice(&ea.skin_scratch);
+                out_idx += 1;
             }
         }
     }
 
-    out
+    state.skinned_enemies_scratch = skinned_scratch;
+    state.skinned_enemies_count = out_idx;
 }
 
 /// Evaluates skeletal skinning matrices for live companion Maria (`0x0105`, `lll_mar.mdl` +

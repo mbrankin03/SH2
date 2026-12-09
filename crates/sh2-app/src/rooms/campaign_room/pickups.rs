@@ -216,18 +216,21 @@ impl CampaignPickupCache {
     }
 
     /// Collects static-skinned GPU draw items for all currently active overworld pickups.
-    pub fn collect_draw_items<'a>(&'a self, out: &mut Vec<sh2_renderer::SkeletalDrawItem<'a>>) {
+    pub fn collect_draw_items<'a>(
+        &'a self,
+        out: &mut impl Extend<sh2_renderer::SkeletalDrawItem<'a>>,
+    ) {
         for pickup in &self.active_pickups {
             if let (Some(Some(shared)), Some(inst)) = (
                 self.shared_assets.get(&pickup.chr_id),
                 self.instances.get(&(pickup.chr_id, pickup.flag_id)),
             ) {
                 if !inst.skin_scratch.is_empty() {
-                    out.push((
+                    out.extend(std::iter::once((
                         &inst.gpu_mesh,
                         inst.skin_scratch.as_slice(),
                         Some(shared.texture_bind_groups.as_slice()),
-                    ));
+                    )));
                 }
             }
         }

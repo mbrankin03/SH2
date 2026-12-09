@@ -46,11 +46,40 @@ pub struct FxDrawRange {
     pub count: u32,
 }
 
-/// Per-frame additive & alpha-blended draw ranges grouped by [`FxTextureSlot`].
+/// Per-frame additive & alpha-blended draw ranges grouped by [`FxTextureSlot`], plus a reusable
+/// staging buffer for zero-allocation GPU uploads (`SH2-296`).
 #[derive(Debug, Clone, Default)]
 pub struct FxDrawBatches {
     pub additive: Vec<FxDrawRange>,
     pub alpha: Vec<FxDrawRange>,
+    pub staged_scratch: Vec<GpuFxQuad>,
+}
+
+impl FxDrawBatches {
+    /// Packs `batches` into `out_ranges` and `staged` in place, reusing existing `Vec` capacities
+    /// without per-frame heap allocations (`SH2-296`).
+    pub fn pack_ranges_into(
+        batches: &[(FxTextureSlot, &[GpuFxQuad])],
+        out_ranges: &mut Vec<FxDrawRange>,
+        staged: &mut Vec<GpuFxQuad>,
+    ) {
+        out_ranges.clear();
+        staged.clear();
+        for &(slot, quads) in batches {
+            let remaining = MAX_GPU_FX_QUADS.saturating_sub(staged.len());
+            let count = quads.len().min(remaining);
+            if count == 0 {
+                continue;
+            }
+            let start = staged.len() as u32;
+            staged.extend_from_slice(&quads[..count]);
+            out_ranges.push(FxDrawRange {
+                slot,
+                start,
+                count: count as u32,
+            });
+        }
+    }
 }
 
 /// Instanced 3D billboard / oriented-quad record for [`BillboardFxPipeline`] (`80` bytes).
@@ -516,3 +545,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "billboard_fx_tests.rs"]
+mod tests;

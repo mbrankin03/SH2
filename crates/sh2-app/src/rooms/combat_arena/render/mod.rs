@@ -5,7 +5,7 @@ mod atmosphere;
 mod cutscene;
 mod scene;
 mod simulation;
-mod skinning;
+pub(crate) mod skinning;
 pub(crate) mod vfx;
 mod visibility;
 mod weather_fx;
@@ -71,7 +71,7 @@ pub(super) fn tick_and_render_combat_arena_3d(
         dt.as_secs_f32(),
         is_paused,
     );
-    let skinned_enemies = skinning::evaluate_enemy_skinning(state, alpha);
+    skinning::evaluate_enemy_skinning(state, alpha);
     state
         .campaign_npcs
         .evaluate_skinning(dt.as_secs_f32(), is_paused);
@@ -126,5 +126,5 @@ pub(super) fn tick_and_render_combat_arena_3d(
     update_post_process_uniforms(state, grain_intensity, false, false);
 
     // 5. Submit 3D map, skeletal meshes (plus full-body planar mirror reflections in RestroomStart), and optional collision wireframe overlay
-    scene::submit_scene_draw(state, is_in_game, player_pos, &skinned_enemies);
+    scene::submit_scene_draw(state, is_in_game, player_pos);
 }

@@ -2056,6 +2056,7 @@ dependencies = [
  "sh2-debug",
  "sh2-renderer",
  "sh2-ui",
+ "smallvec",
  "thiserror 2.0.21",
  "tracing",
  "tracing-subscriber",

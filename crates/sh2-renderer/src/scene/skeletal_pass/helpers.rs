@@ -13,10 +13,10 @@ use crate::SkeletalDrawItem;
 /// bytes of sort scratch.
 #[derive(Debug, Default)]
 pub(crate) struct SkeletalTransparentSortPool {
-    pub(super) main_indices: Vec<u32>,
-    pub(super) main_item_runs: Vec<Vec<SortedTransparentRun>>,
-    pub(super) reflection_indices: Vec<u32>,
-    pub(super) reflection_item_runs: Vec<Vec<SortedTransparentRun>>,
+    pub(crate) main_indices: Vec<u32>,
+    pub(crate) main_item_runs: Vec<Vec<SortedTransparentRun>>,
+    pub(crate) reflection_indices: Vec<u32>,
+    pub(crate) reflection_item_runs: Vec<Vec<SortedTransparentRun>>,
     pub(super) sort_scratch: TransparentSortScratch,
     pub(super) active_prims_scratch: Vec<bool>,
 }
@@ -91,6 +91,7 @@ pub(crate) fn is_reflected_skin_matrices(matrices: &[[[f32; 4]; 4]]) -> bool {
 /// against `base_pool`, returning per-character [`SpotlightUniforms`] without double-counting
 /// parallel slot 0 (`skeletal/shader.rs:202-210` already applies `spotlight.color_outer` for
 /// slot 0; auxiliary parallel slots `1..p_count` match `camera_wiring.rs:410` and `cutscene.rs:202`).
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn apply_character_light_pool_to_uniforms(
     base_uniforms: SpotlightUniforms,
     base_pool: &CharacterLightPool,
@@ -98,16 +99,38 @@ pub(crate) fn apply_character_light_pool_to_uniforms(
     is_night: bool,
     is_cutscene: bool,
 ) -> SpotlightUniforms {
-    let mut pool = base_pool.clone();
-    pool.update_fake_lights(char_pos);
-    pool.update_parallels();
-    pool.update_extras_with_context(
+    let mut scratch = base_pool.clone();
+    apply_character_light_pool_to_uniforms_with_scratch(
+        base_uniforms,
+        base_pool,
+        &mut scratch,
+        char_pos,
+        is_night,
+        is_cutscene,
+    )
+}
+
+/// Evaluates `Model3UpdateLightEnv` (`SLUS_202.28` `0x00128e00`) using a caller-owned
+/// `scratch_pool` so multi-character passes reuse a single [`CharacterLightPool`] (`SH2-296`).
+pub(crate) fn apply_character_light_pool_to_uniforms_with_scratch(
+    base_uniforms: SpotlightUniforms,
+    base_pool: &CharacterLightPool,
+    scratch_pool: &mut CharacterLightPool,
+    char_pos: glam::Vec3,
+    is_night: bool,
+    is_cutscene: bool,
+) -> SpotlightUniforms {
+    scratch_pool.clone_from(base_pool);
+    scratch_pool.update_fake_lights(char_pos);
+    scratch_pool.update_parallels();
+    scratch_pool.update_extras_with_context(
         MODEL3_LIGHT_ENV_RADIUS_MM,
         char_pos,
         is_night,
         is_cutscene,
         false,
     );
+    let pool = &*scratch_pool;
 
     let mut u = base_uniforms;
     // Reset all parallel slots so stale auxiliary slots never leak when `p_count` shrinks,

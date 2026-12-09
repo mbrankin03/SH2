@@ -411,16 +411,4 @@ impl SurfaceBlitter {
             }
         }
     }
-
-    /// Convenience render method that generates a bind group on demand.
-    pub fn render(
-        &self,
-        device: &wgpu::Device,
-        encoder: &mut wgpu::CommandEncoder,
-        src_view: &wgpu::TextureView,
-        dst_view: &wgpu::TextureView,
-    ) {
-        let bind_group = self.create_bind_group(device, src_view);
-        self.render_with_bind_group(encoder, &bind_group, dst_view);
-    }
 }

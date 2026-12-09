@@ -9,7 +9,7 @@ use sh2_core::events::stageparts::MapPartVisibilityFilter;
 use crate::frustum::Frustum;
 use crate::gpu_map::GpuMap;
 use crate::mirror::PlanarMirrorSpec;
-use crate::skeletal::{SkeletalPassStage, SortedTransparentRun};
+use crate::skeletal::SkeletalPassStage;
 use crate::{RenderContext, SkeletalDrawItem};
 
 impl RenderContext {
@@ -139,7 +139,6 @@ impl RenderContext {
             SkeletalPassStage::TransparentSorted,
             SkeletalPassStage::TransparentSortedFringe,
         ];
-        let mut sorted_runs: Vec<SortedTransparentRun> = Vec::new();
         for stage in stages {
             let want_transparent = stage != SkeletalPassStage::Opaque;
             let has_any = skeletal_meshes.iter().any(|(mesh, _, _)| {
@@ -153,6 +152,11 @@ impl RenderContext {
             let mirror_geo_bg = self.mirror_geometry_bind_group();
             let mut active_cull: Option<bool> = None;
             rpass.set_bind_group(0, &*mirror_geo_bg, &[]);
+            // Lock `skeletal_transparent_sort_pool` ONCE per transparent stage and borrow
+            // `&[SortedTransparentRun]` directly (0 alloc, 0 copy, 1 lock; `SH2-296`).
+            let sort_pool_guard = want_transparent
+                .then(|| self.skeletal_transparent_sort_pool.lock().ok())
+                .flatten();
             for (i, (mesh, matrices, texture_groups)) in skeletal_meshes.iter().enumerate() {
                 let is_reflected = super::skeletal_pass::is_reflected_skin_matrices(matrices);
                 let bone_bg = self.skeletal_bone_bind_group(i, mesh, is_reflected);
@@ -160,13 +164,21 @@ impl RenderContext {
                 rpass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
                 let mut current_tex: Option<u16> = None;
 
-                if want_transparent && self.copy_pooled_transparent_runs(i, true, &mut sorted_runs)
-                {
+                let pooled_runs = if want_transparent {
+                    sort_pool_guard.as_deref().and_then(|pool| {
+                        pool.reflection_item_runs
+                            .get(i)
+                            .filter(|runs| !runs.is_empty())
+                    })
+                } else {
+                    None
+                };
+                if let Some(sorted_runs) = pooled_runs {
                     rpass.set_index_buffer(
                         self.skeletal_reflection_transparent_index_buffer.slice(..),
                         wgpu::IndexFormat::Uint32,
                     );
-                    for run in &sorted_runs {
+                    for run in sorted_runs {
                         let Some(prim) = mesh.primitives.get(run.prim_idx as usize) else {
                             continue;
                         };

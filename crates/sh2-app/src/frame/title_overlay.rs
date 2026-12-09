@@ -1,12 +1,16 @@
 //! Title screen, loading screen, scenario select, and options menu 2D overlay rendering.
 
+mod fingerprint;
+
 use crate::state::AppState;
+use fingerprint::{compute_title_overlay_fingerprint, TitleOverlayFingerprintInput};
 use sh2_ui::menu::TitlePhase;
 
 pub(super) fn render_title_menu_overlay(
     state: &mut AppState,
     encoder: &mut wgpu::CommandEncoder,
     surface_view: &wgpu::TextureView,
+    dt_sec: f32,
 ) {
     let fade_alpha = state.menu_ctrl.title_sm.fade_alpha;
     let phase = state.menu_ctrl.title_sm.phase;
@@ -160,72 +164,42 @@ pub(super) fn render_title_menu_overlay(
             state.draw_fullscreen_dim_scrim(encoder, surface_view, 165);
         }
 
+        // Tick LoadMenu state ONCE per frame with real `dt_sec` BEFORE computing `static_fp`
+        // so blink, scroll, and status timers never freeze or double-tick (`SH2-296`).
+        if phase == TitlePhase::LoadMenu {
+            if state.ingame_menus.save_load.is_none() {
+                crate::ingame_menus::open_save_load(state, sh2_ui::SaveLoadMode::Load);
+            }
+            if let Some(ref mut sl) = state.ingame_menus.save_load {
+                sl.tick(dt_sec);
+            }
+        }
+
         // Compute state fingerprint for static/low-frequency title phases so unchanged frames skip
-        // clearing, rasterizing, and uploading the 11.06 MB 1920x1440 inventory texture (`SH2-177`).
+        // clearing, rasterizing, and uploading the 11.06 MB 1920x1440 inventory texture (`SH2-177`, `SH2-296`).
         let rast_vp = (
             state.inventory_rasterizer.width,
             state.inventory_rasterizer.height,
         );
-        let static_fp: Option<u64> = match phase {
-            TitlePhase::OptionsMenu => {
-                let mut h = sh2_ui::UiFingerprintHasher::with_tag(0x5449_544C_454F_5054);
-                h.write_u64(sh2_ui::options_render_fingerprint(
-                    &state.menu_ctrl.options_menu,
-                    rast_vp,
-                ));
-                h.write_f32(ui_vp.0);
-                h.write_f32(ui_vp.1);
-                h.write_f32(ui_vp.2);
-                h.write_f32(ui_vp.3);
-                h.write_opt_cursor(state.last_cursor_pos);
-                Some(h.finish())
-            }
-            TitlePhase::TestRoomsSelect => {
-                let mut h = sh2_ui::UiFingerprintHasher::with_tag(0x5449_544C_4554_524D);
-                h.write_usize(rast_vp.0);
-                h.write_usize(rast_vp.1);
-                h.write_usize(state.menu_ctrl.title_sm.test_room_index);
-                h.write_f32(ui_vp.0);
-                h.write_f32(ui_vp.1);
-                h.write_f32(ui_vp.2);
-                h.write_f32(ui_vp.3);
-                h.write_opt_cursor(state.last_cursor_pos);
-                Some(h.finish())
-            }
-            TitlePhase::Credits => {
-                let mut h = sh2_ui::UiFingerprintHasher::with_tag(0x5449_544C_4543_5244);
-                h.write_usize(rast_vp.0);
-                h.write_usize(rast_vp.1);
-                h.write_usize(state.menu_ctrl.title_sm.credits_menu_index);
-                h.write_bool(state.menu_ctrl.title_sm.sh2ee_credits_available);
-                h.write_bool(state.menu_ctrl.title_sm.vsr_4k_credits_available);
-                let sub_tag: u8 = match state.menu_ctrl.title_sm.credits_sub_view {
-                    sh2_ui::menu::CreditsSubView::ChooserMenu => 0,
-                    sh2_ui::menu::CreditsSubView::AttributionScreen => 1,
-                    sh2_ui::menu::CreditsSubView::PlayingMovie { .. } => 2,
-                };
-                h.write_u8(sub_tag);
-                h.write_f32(ui_vp.0);
-                h.write_f32(ui_vp.1);
-                h.write_f32(ui_vp.2);
-                h.write_f32(ui_vp.3);
-                h.write_opt_cursor(state.last_cursor_pos);
-                Some(h.finish())
-            }
-            TitlePhase::ExitConfirm => {
-                let mut h = sh2_ui::UiFingerprintHasher::with_tag(0x5449_544C_4545_5854);
-                h.write_usize(rast_vp.0);
-                h.write_usize(rast_vp.1);
-                h.write_usize(state.menu_ctrl.title_sm.exit_confirm_index);
-                h.write_f32(ui_vp.0);
-                h.write_f32(ui_vp.1);
-                h.write_f32(ui_vp.2);
-                h.write_f32(ui_vp.3);
-                h.write_opt_cursor(state.last_cursor_pos);
-                Some(h.finish())
-            }
-            _ => None,
-        };
+        let savebg_tex = state
+            .ingame_menus
+            .cached_savebg_tex
+            .as_ref()
+            .map(|(w, h, rgba)| (rgba.as_slice(), *w, *h));
+        let static_fp = compute_title_overlay_fingerprint(&TitleOverlayFingerprintInput {
+            title_sm: &state.menu_ctrl.title_sm,
+            options_menu: &state.menu_ctrl.options_menu,
+            save_load: state.ingame_menus.save_load.as_ref(),
+            savebg_tex,
+            rast_vp,
+            ui_vp,
+            bg_vp,
+            bg_uv_rect: (u0, v0, u1, v1),
+            enhanced_title,
+            has_active_title_bg,
+            has_button_sprites: state.button_sprites.is_some(),
+            last_cursor_pos: state.last_cursor_pos,
+        });
 
         let needs_redraw = match static_fp {
             Some(fp) => state.inventory_overlay_fingerprint != Some(fp),
@@ -314,16 +288,12 @@ pub(super) fn render_title_menu_overlay(
                     );
                 }
                 TitlePhase::LoadMenu => {
-                    if state.ingame_menus.save_load.is_none() {
-                        crate::ingame_menus::open_save_load(state, sh2_ui::SaveLoadMode::Load);
-                    }
                     let bg = state
                         .ingame_menus
                         .cached_savebg_tex
                         .as_ref()
                         .map(|(w, h, rgba)| (rgba.as_slice(), *w, *h));
-                    if let Some(ref mut sl) = state.ingame_menus.save_load {
-                        sl.tick(1.0 / 60.0);
+                    if let Some(ref sl) = state.ingame_menus.save_load {
                         sh2_ui::draw_save_load_screen(
                             sl,
                             bg,

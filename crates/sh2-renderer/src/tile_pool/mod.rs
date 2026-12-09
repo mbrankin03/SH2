@@ -11,7 +11,7 @@
 //! matching PS2 `loadBgCLD_GetLoadedDataAddrList` (`SLUS_202.28` `0x00272330`) and
 //! `clGetHitSectListMOVEOutDoor` (`0x00138bc0`).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -60,7 +60,7 @@ pub struct GpuOutdoorTilePool {
     supports_bc: bool,
     generation: Arc<AtomicU64>,
     active_area: Option<OutdoorArea>,
-    resident: HashMap<u16, ResidentOutdoorTile>,
+    resident: BTreeMap<u16, ResidentOutdoorTile>,
     in_flight: HashSet<(OutdoorArea, u16)>,
     collision_dirty: bool,
     job_tx: Option<Sender<LoadJob>>,
@@ -102,7 +102,7 @@ impl GpuOutdoorTilePool {
             supports_bc,
             generation,
             active_area: None,
-            resident: HashMap::new(),
+            resident: BTreeMap::new(),
             in_flight: HashSet::new(),
             collision_dirty: false,
             job_tx: Some(job_tx),
@@ -403,11 +403,10 @@ impl GpuOutdoorTilePool {
             return None;
         }
         self.collision_dirty = false;
-        let mut block_ids: Vec<u16> = self.resident.keys().copied().collect();
-        block_ids.sort_unstable();
-        let parts: Vec<&CollisionWorld> = block_ids
-            .iter()
-            .filter_map(|id| self.resident.get(id)?.collision.as_ref())
+        let parts: Vec<&CollisionWorld> = self
+            .resident
+            .values()
+            .filter_map(|tile| tile.collision.as_ref())
             .collect();
         if parts.is_empty() {
             None
@@ -416,18 +415,19 @@ impl GpuOutdoorTilePool {
         }
     }
 
+    /// Iterates borrowed [`MapDrawItem`] references for all currently resident outdoor tiles in
+    /// deterministic ascending `block_no` order (`BTreeMap`, zero per-frame sort; `SH2-296`).
+    pub fn draw_items_iter(&self) -> impl Iterator<Item = MapDrawItem<'_>> {
+        self.resident
+            .values()
+            .map(|tile| MapDrawItem::new(&tile.gpu_map, Some(tile.texture_bind_groups.as_slice())))
+    }
+
     /// Collects borrowed [`MapDrawItem`] references for all currently resident outdoor tiles in
     /// deterministic `block_no` order for unified single-pass multi-map rendering (`SH2-183`).
     pub fn collect_draw_items<'a>(&'a self, out: &mut Vec<MapDrawItem<'a>>) {
         out.clear();
-        let mut tiles: Vec<&ResidentOutdoorTile> = self.resident.values().collect();
-        tiles.sort_unstable_by_key(|t| t.block_no);
-        for tile in tiles {
-            out.push(MapDrawItem::new(
-                &tile.gpu_map,
-                Some(tile.texture_bind_groups.as_slice()),
-            ));
-        }
+        out.extend(self.draw_items_iter());
     }
 
     /// Returns a resident [`GpuMap`] by `block_no`.

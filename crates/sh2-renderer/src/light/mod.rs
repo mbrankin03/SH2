@@ -31,11 +31,12 @@ pub use character_pool::{
     UPDATE_EXTRAS_NIGHT_REFLECTION_SCALE,
 };
 pub use clustered::{
-    cluster_z_bounds, cluster_z_slice, pack_clustered_lights_and_atlas, ClusterAabbGpu,
-    ClusterGridCellGpu, ClusterGridUniforms, ClusterLightKind, ClusteredLightInput,
-    ClusteredLightPipeline, GpuClusterLight, PackedClusteredFrame, CLUSTER_GRID_X, CLUSTER_GRID_Y,
-    CLUSTER_GRID_Z, CLUSTER_INDEX_BUFFER_LEN, CLUSTER_TOTAL_COUNT, MAX_CLUSTER_LIGHTS,
-    MAX_LIGHTS_PER_CLUSTER, SHADOW_SLOT_NONE, WGSL_CLUSTERED_LIGHT_FUNCTIONS,
+    cluster_z_bounds, cluster_z_slice, pack_clustered_lights_and_atlas,
+    pack_clustered_lights_and_atlas_into, ClusterAabbGpu, ClusterGridCellGpu, ClusterGridUniforms,
+    ClusterLightKind, ClusteredLightInput, ClusteredLightPipeline, GpuClusterLight,
+    PackedClusteredFrame, CLUSTER_GRID_X, CLUSTER_GRID_Y, CLUSTER_GRID_Z, CLUSTER_INDEX_BUFFER_LEN,
+    CLUSTER_TOTAL_COUNT, MAX_CLUSTER_LIGHTS, MAX_LIGHTS_PER_CLUSTER, SHADOW_SLOT_NONE,
+    WGSL_CLUSTERED_LIGHT_FUNCTIONS,
 };
 pub use cutscene::{
     build_cutscene_light_uniforms, CutsceneLightInput, CHARACTER_POOL_LINEAR_SCALE,

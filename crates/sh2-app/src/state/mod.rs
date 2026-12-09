@@ -359,6 +359,12 @@ pub(crate) struct AppState {
     pub rosetta_tuner: sh2_debug::RosettaTunerState,
     pub skin_matrices_scratch: Vec<[[f32; 4]; 4]>,
     pub mirror_skin_matrices_scratch: Vec<[[f32; 4]; 4]>,
+    /// Reusable per-frame enemy skinning snapshots and skinned matrix slots (`SH2-296`).
+    pub(crate) enemy_skin_snapshots_scratch:
+        Vec<crate::rooms::combat_arena::render::skinning::EnemySkinSnapshot>,
+    pub(crate) skinned_enemies_scratch:
+        Vec<crate::rooms::combat_arena::render::skinning::SkinnedEnemyDraw>,
+    pub(crate) skinned_enemies_count: usize,
     /// Reusable per-frame scratch list for head-tracking look targets (`SH2-182`).
     pub look_candidates_scratch: Vec<sh2_core::LookTargetCandidate>,
     /// Dirty-check key `(cutscene_active, stage_id, room_id, flags_hash)` for

@@ -286,6 +286,8 @@ pub struct RenderContext {
     pub(crate) clustered_light_count: std::sync::atomic::AtomicU32,
     /// True when Shadow Atlas Slot 0 was allocated to the primary flashlight (`SH2-11`).
     pub(crate) atlas_hero_slot_is_primary: std::sync::atomic::AtomicBool,
+    /// Reusable scratch buffer for packing [`crate::light::GpuClusterLight`] entries (`SH2-296`).
+    pub(crate) clustered_lights_scratch: std::sync::Mutex<Vec<crate::light::GpuClusterLight>>,
     /// Last packed shadow atlas tiles to render in [`shadow::ShadowAtlasPipeline`] (`SH2-11`).
     pub(crate) last_atlas_pass_items: std::sync::Mutex<Vec<shadow::ShadowAtlasPassItem>>,
     /// Cached `(width, height, z_near, z_far, inv_proj_xx, inv_proj_yy)` for detecting cluster AABB rebuilds (`SH2-11`).

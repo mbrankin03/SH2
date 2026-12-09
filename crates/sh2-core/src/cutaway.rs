@@ -103,6 +103,9 @@ impl OverlaySpriteQuad {
 pub struct CutawayOverlayEngine {
     /// Active still picture identifier (e.g. `"out_p_incar"`, `"apt_clock_open"`), if any.
     active_picture: Option<String>,
+    /// Previous still picture stashed on `set_picture(None, ..)` so `run_active_gameplay`
+    /// detects cutaway exit transitions with zero per-tick allocations (`SH2-296`).
+    last_cleared_picture: Option<String>,
     /// Active overlay kind derived from `active_picture`.
     kind: OverlayKind,
     /// Active sprite sheet name (`"out/p_incar_map"`, `"apt/clock_hari"`, etc.), if any.
@@ -126,6 +129,7 @@ impl CutawayOverlayEngine {
     pub fn new() -> Self {
         Self {
             active_picture: None,
+            last_cleared_picture: None,
             kind: OverlayKind::None,
             sheet_name: None,
             manacles_alpha: 0.0,
@@ -137,6 +141,11 @@ impl CutawayOverlayEngine {
     /// Returns the currently displayed base cutaway still identifier, if any.
     pub fn active_picture(&self) -> Option<&str> {
         self.active_picture.as_deref()
+    }
+
+    /// Takes the picture stashed by the most recent `set_picture(None, ..)` transition (`SH2-296`).
+    pub fn take_last_cleared_picture(&mut self) -> Option<String> {
+        self.last_cleared_picture.take()
     }
 
     /// Returns the active overlay kind.
@@ -205,12 +214,15 @@ impl CutawayOverlayEngine {
     pub fn set_picture(&mut self, pic: Option<&str>, flags: &EventFlags) {
         self.frame_sprites.clear();
         let Some(pic_str) = pic.filter(|s| !s.is_empty()) else {
-            self.active_picture = None;
+            if let Some(prev) = self.active_picture.take() {
+                self.last_cleared_picture = Some(prev);
+            }
             self.kind = OverlayKind::None;
             self.sheet_name = None;
             return;
         };
 
+        self.last_cleared_picture = None;
         self.active_picture = Some(pic_str.to_string());
         let (kind, sheet) = match pic_str {
             "apt_clock_close" => (OverlayKind::ClockClosed, Some("apt/clock_hari")),

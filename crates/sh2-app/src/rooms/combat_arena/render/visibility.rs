@@ -35,7 +35,8 @@ fn event_flags_fingerprint(flags: &sh2_core::EventFlags) -> u64 {
 ///   guarded by a dirty key `(cutscene_active, stage, room_id, flags_hash)`.
 pub(super) fn sync_map_geo_visibility_overrides(
     state: &mut AppState,
-    active_room_name: &str,
+    is_ob01: bool,
+    room_id: u8,
     cutscene_active: bool,
     player_pos: glam::Vec3,
 ) {
@@ -55,14 +56,11 @@ pub(super) fn sync_map_geo_visibility_overrides(
         return;
     }
 
-    let act1_stage = if state.active_test_room == TestRoomKind::ObservationDeck
-        || active_room_name.eq_ignore_ascii_case("ob01")
-    {
+    let act1_stage = if state.active_test_room == TestRoomKind::ObservationDeck || is_ob01 {
         Some(Act1StageId::Observation)
     } else {
         Act1StageId::from_raw(state.sim_core.scenario.current_stage as u8)
     };
-    let room_id = sh2_renderer::GpuMap::parse_base_room_id_from_map_name(active_room_name) as u8;
     let flags_hash = if act1_stage.is_some() {
         event_flags_fingerprint(&state.sim_core.scenario.flags)
     } else {

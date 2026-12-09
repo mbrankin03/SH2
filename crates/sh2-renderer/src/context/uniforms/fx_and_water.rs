@@ -147,37 +147,31 @@ impl RenderContext {
         additive_batches: &[(effects::FxTextureSlot, &[effects::GpuFxQuad])],
         alpha_batches: &[(effects::FxTextureSlot, &[effects::GpuFxQuad])],
     ) {
-        let pack = |batches: &[(effects::FxTextureSlot, &[effects::GpuFxQuad])],
-                    buf: &wgpu::Buffer|
-         -> Vec<effects::FxDrawRange> {
-            let mut staged = Vec::new();
-            let mut ranges = Vec::with_capacity(batches.len());
-            for &(slot, quads) in batches {
-                let remaining = effects::MAX_GPU_FX_QUADS.saturating_sub(staged.len());
-                let count = quads.len().min(remaining);
-                if count == 0 {
-                    continue;
-                }
-                let start = staged.len() as u32;
-                staged.extend_from_slice(&quads[..count]);
-                ranges.push(effects::FxDrawRange {
-                    slot,
-                    start,
-                    count: count as u32,
-                });
-            }
-            if !staged.is_empty() {
-                self.queue
-                    .write_buffer(buf, 0, bytemuck::cast_slice(&staged));
-            }
-            ranges
+        let Ok(mut guard) = self.billboard_fx_batches.lock() else {
+            return;
         };
+        let effects::FxDrawBatches {
+            ref mut additive,
+            ref mut alpha,
+            ref mut staged_scratch,
+        } = *guard;
 
-        let add_ranges = pack(additive_batches, &self.billboard_fx_additive_buffer);
-        let alpha_ranges = pack(alpha_batches, &self.billboard_fx_alpha_buffer);
-        if let Ok(mut guard) = self.billboard_fx_batches.lock() {
-            guard.additive = add_ranges;
-            guard.alpha = alpha_ranges;
+        effects::FxDrawBatches::pack_ranges_into(additive_batches, additive, staged_scratch);
+        if !staged_scratch.is_empty() {
+            self.queue.write_buffer(
+                &self.billboard_fx_additive_buffer,
+                0,
+                bytemuck::cast_slice(staged_scratch),
+            );
+        }
+
+        effects::FxDrawBatches::pack_ranges_into(alpha_batches, alpha, staged_scratch);
+        if !staged_scratch.is_empty() {
+            self.queue.write_buffer(
+                &self.billboard_fx_alpha_buffer,
+                0,
+                bytemuck::cast_slice(staged_scratch),
+            );
         }
     }
 

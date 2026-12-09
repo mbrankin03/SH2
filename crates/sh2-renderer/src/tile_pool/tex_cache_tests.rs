@@ -202,7 +202,7 @@ fn in_place_tile_replacement_immediately_purges_old_tier_keys_from_cache() {
         supports_bc: false,
         generation: Arc::new(std::sync::atomic::AtomicU64::new(1)),
         active_area: Some(OutdoorArea::Cb),
-        resident: std::collections::HashMap::new(),
+        resident: std::collections::BTreeMap::new(),
         in_flight: std::collections::HashSet::from([(OutdoorArea::Cb, 54)]),
         collision_dirty: false,
         job_tx: None,

@@ -7,7 +7,6 @@
 //! counterparts (`loadBgAll_SetLoadRequestIndoor2x2` `0x00271420`). Area footprints are parsed
 //! once per process and cached by area directory.
 
-use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
 use sh2_assets::formats::cld::{parse_cld, FloorTriangle};
@@ -58,8 +57,46 @@ struct IndoorRoomFootprint {
     floors: Vec<FloorTriangle>,
 }
 
-static INDOOR_AREA_CACHE: OnceLock<Mutex<HashMap<String, Vec<IndoorRoomFootprint>>>> =
-    OnceLock::new();
+/// Maximum number of indoor area `.cld` footprint tables retained in memory (active + previous
+/// area; modern spatial-lookup cache with no PS2 counterpart, `SH2-294`).
+pub const MAX_CACHED_INDOOR_AREAS: usize = 2;
+
+type IndoorAreaCacheEntries = Vec<(String, Vec<IndoorRoomFootprint>)>;
+
+/// LRU-ordered indoor area cache (most-recently-used entry at the back).
+static INDOOR_AREA_CACHE: OnceLock<Mutex<IndoorAreaCacheEntries>> = OnceLock::new();
+
+/// Clears all cached indoor area `.cld` footprint tables (e.g. when returning to the Title Screen,
+/// `SH2-294`).
+pub fn clear_indoor_area_cache() {
+    if let Some(cache) = INDOOR_AREA_CACHE.get() {
+        if let Ok(mut guard) = cache.lock() {
+            guard.clear();
+        }
+    }
+}
+
+/// Inserts or promotes `area_dir` in an LRU-bounded cache of at most `max_entries` items.
+fn lru_get_or_insert<'a, T>(
+    entries: &'a mut Vec<(String, T)>,
+    area_dir: &str,
+    max_entries: usize,
+    load: impl FnOnce() -> T,
+) -> &'a T {
+    if let Some(pos) = entries.iter().position(|(k, _)| k == area_dir) {
+        let last = entries.len() - 1;
+        if pos != last {
+            let item = entries.remove(pos);
+            entries.push(item);
+        }
+    } else {
+        while entries.len() >= max_entries.max(1) {
+            entries.remove(0);
+        }
+        entries.push((area_dir.to_string(), load()));
+    }
+    &entries.last().expect("non-empty LRU cache").1
+}
 
 fn load_area_footprints(area_dir: &str) -> Vec<IndoorRoomFootprint> {
     let resolver = AssetPathResolver::resolve();
@@ -137,11 +174,11 @@ pub fn resolve_indoor_room_id(stage_id: u16, pos: [f32; 3]) -> Option<String> {
         room_area_dir(desc.default_room_id)
     };
 
-    let cache = INDOOR_AREA_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    let cache = INDOOR_AREA_CACHE.get_or_init(|| Mutex::new(Vec::new()));
     let mut guard = cache.lock().ok()?;
-    let footprints = guard
-        .entry(area_dir.clone())
-        .or_insert_with(|| load_area_footprints(&area_dir));
+    let footprints = lru_get_or_insert(&mut guard, &area_dir, MAX_CACHED_INDOOR_AREAS, || {
+        load_area_footprints(&area_dir)
+    });
 
     let [px, py, pz] = pos;
     let mut best_match: Option<(&str, f32)> = None;
@@ -165,4 +202,37 @@ pub fn resolve_indoor_room_id(stage_id: u16, pos: [f32; 3]) -> Option<String> {
     }
 
     best_match.map(|(id, _)| id.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn indoor_area_lru_cache_caps_at_max_entries_and_promotes_hits() {
+        let mut entries: Vec<(String, usize)> = Vec::new();
+        assert_eq!(
+            *lru_get_or_insert(&mut entries, "bg/ap", MAX_CACHED_INDOOR_AREAS, || 1),
+            1
+        );
+        assert_eq!(
+            *lru_get_or_insert(&mut entries, "bg/hp", MAX_CACHED_INDOOR_AREAS, || 2),
+            2
+        );
+        // Touch `bg/ap` so `bg/hp` becomes the least recently used entry.
+        assert_eq!(
+            *lru_get_or_insert(&mut entries, "bg/ap", MAX_CACHED_INDOOR_AREAS, || 99),
+            1
+        );
+        // Inserting `bg/ru` must evict `bg/hp` and retain `bg/ap` + `bg/ru`.
+        assert_eq!(
+            *lru_get_or_insert(&mut entries, "bg/ru", MAX_CACHED_INDOOR_AREAS, || 3),
+            3
+        );
+        assert_eq!(entries.len(), MAX_CACHED_INDOOR_AREAS);
+        assert_eq!(entries[0].0, "bg/ap");
+        assert_eq!(entries[1].0, "bg/ru");
+
+        clear_indoor_area_cache();
+    }
 }

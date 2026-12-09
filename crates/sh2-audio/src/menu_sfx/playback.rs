@@ -2,10 +2,9 @@
 //! on [`MenuAudioBank`] (`SH2-61`, `SH2-62`).
 
 use kira::sound::static_sound::StaticSoundHandle;
-use sh2_assets::formats::sound::slice_wav_time_range;
 use sh2_core::SurfaceMaterial;
 
-use super::{synthesize_fallback_cue, MenuAudioBank, SoundCueKind};
+use super::{slice_prepared_sfx_time_range, synthesize_fallback_cue, MenuAudioBank, SoundCueKind};
 use crate::beta_audio_catalog::{
     CutSfxCatalogEntry, LAURA_LETTER_VOICEOVER_SLICES, VOICE_AFS_LAURA_LETTER_INDEX,
 };
@@ -285,10 +284,14 @@ impl MenuAudioBank {
             .copied()
             .unwrap_or(LAURA_LETTER_VOICEOVER_SLICES[0]);
 
-        if let Some(full_wav) = self.load_voice_afs_entry(VOICE_AFS_LAURA_LETTER_INDEX) {
-            let sliced = slice_wav_time_range(&full_wav, slice_meta.start_sec, slice_meta.end_sec);
-            if !sliced.data.is_empty() {
-                let handle = engine.play_sfx_2d(&sliced, volume)?;
+        if let Some(full_prepared) = self.load_voice_afs_entry(VOICE_AFS_LAURA_LETTER_INDEX) {
+            let sliced = slice_prepared_sfx_time_range(
+                &full_prepared,
+                slice_meta.start_sec,
+                slice_meta.end_sec,
+            );
+            if !sliced.frames.is_empty() {
+                let handle = engine.play_prepared_sfx_2d(&sliced, volume)?;
                 self.active_cut_audio_handle = Some(handle);
                 return Ok(None);
             }
@@ -320,24 +323,32 @@ impl MenuAudioBank {
         if let Some(afs_idx) = entry.voice_afs_index {
             // For `SCENE_45` (119), play the opening slice (0..11.7s) when auditioned from the catalog
             if afs_idx == VOICE_AFS_LAURA_LETTER_INDEX {
-                if let Some(full_wav) = self.load_voice_afs_entry(afs_idx) {
-                    let preview = slice_wav_time_range(&full_wav, 0.0, 11.7);
-                    let handle = engine.play_sfx_2d(&preview, volume)?;
+                if let Some(full_prepared) = self.load_voice_afs_entry(afs_idx) {
+                    let preview = slice_prepared_sfx_time_range(&full_prepared, 0.0, 11.7);
+                    let handle = engine.play_prepared_sfx_2d(&preview, volume)?;
                     self.active_cut_audio_handle = Some(handle);
                     return Ok(None);
                 }
-            } else if let Some(wav) = self.load_voice_afs_entry(afs_idx) {
-                let handle = engine.play_sfx_2d(&wav, volume)?;
+            } else if let Some(prepared) = self.load_voice_afs_entry(afs_idx) {
+                let handle = engine.play_prepared_sfx_2d(&prepared, volume)?;
                 self.active_cut_audio_handle = Some(handle);
                 return Ok(None);
             }
         }
 
         if let Some(rel) = entry.extra_rel_path {
-            let wav_opt = if rel.ends_with("sankaku_toujyou_2.wav") {
-                self.closet_bonus_audio.clone()
+            if rel.ends_with("sankaku_toujyou_2.wav") {
+                if let Some(wav) = self.closet_bonus_audio.as_ref() {
+                    let handle = engine.play_sfx_2d(wav, volume)?;
+                    self.active_cut_audio_handle = Some(handle);
+                    return Ok(None);
+                }
             } else if rel.ends_with("machi.wav") {
-                self.machi_steps_audio.clone()
+                if let Some(wav) = self.machi_steps_audio.as_ref() {
+                    let handle = engine.play_sfx_2d(wav, volume)?;
+                    self.active_cut_audio_handle = Some(handle);
+                    return Ok(None);
+                }
             } else {
                 let mut slot = None;
                 if let Some(ref dr) = self.data_root {
@@ -349,12 +360,11 @@ impl MenuAudioBank {
                         &mut slot,
                     );
                 }
-                slot
-            };
-            if let Some(wav) = wav_opt {
-                let handle = engine.play_sfx_2d(&wav, volume)?;
-                self.active_cut_audio_handle = Some(handle);
-                return Ok(None);
+                if let Some(wav) = slot {
+                    let handle = engine.play_sfx_2d(&wav, volume)?;
+                    self.active_cut_audio_handle = Some(handle);
+                    return Ok(None);
+                }
             }
         }
 
@@ -367,44 +377,16 @@ impl MenuAudioBank {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::menu_sfx::SDDATA_PREPARED_LRU_CAPACITY;
     use kira::manager::backend::mock::{MockBackend, MockBackendSettings};
     use kira::manager::{AudioManager, AudioManagerSettings};
     use kira::sound::static_sound::{StaticSoundData, StaticSoundSettings};
     use kira::Frame;
     use sh2_core::AudioPackPreference;
-    use std::collections::{HashMap, VecDeque};
     use std::sync::Arc;
 
     fn empty_bank() -> MenuAudioBank {
-        MenuAudioBank {
-            loaded_source: AudioPackPreference::Auto,
-            sddata_path: None,
-            voice_afs_path: None,
-            voice_afs_index: None,
-            data_root: None,
-            ee_root: None,
-            entries: Vec::new(),
-            prepared_sddata: Vec::new(),
-            voice_afs_sfx: HashMap::new(),
-            voice_afs_lru: VecDeque::new(),
-            cursor_move: None,
-            confirm: None,
-            cancel: None,
-            game_start: None,
-            save_sound: None,
-            flashlight_on: None,
-            flashlight_off: None,
-            closet_bonus_audio: None,
-            machi_steps_audio: None,
-            footstep: None,
-            step_parity: false,
-            last_footstep_handle: None,
-            active_cut_audio_handle: None,
-            active_looping_2d_handles: HashMap::new(),
-            active_spatial_handles: HashMap::new(),
-            active_spatial_voices: HashMap::new(),
-            spatial_handles_paused: false,
-        }
+        MenuAudioBank::new_empty(AudioPackPreference::Auto, SDDATA_PREPARED_LRU_CAPACITY)
     }
 
     #[test]

@@ -8,7 +8,7 @@ mod targets;
 mod textures;
 mod uniforms;
 
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 
 use crate::{effects, fog, pipeline, post, shadow, skeletal, water, GpuSkeletalMesh};
 
@@ -73,10 +73,8 @@ pub struct RenderContext {
     pub hdr_color_texture: wgpu::Texture,
     pub hdr_color_view: wgpu::TextureView,
 
-    /// Intermediate HDR target written by [`post::ContactGtaoPipeline`] (`native-upgrade`, `SH2-102`)
-    /// before copying back into `hdr_color_texture` ahead of `FogComputePipeline`.
-    pub gtao_color_texture: wgpu::Texture,
-    pub gtao_color_view: wgpu::TextureView,
+    /// Lazily allocated Contact GTAO intermediate HDR target and bind group (`native-upgrade`, `SH2-102`, `SH2-295`).
+    pub gtao_resources: RwLock<Option<targets::GtaoTargetResources>>,
 
     pub fog_color_texture: wgpu::Texture,
     pub fog_color_view: wgpu::TextureView,
@@ -90,10 +88,9 @@ pub struct RenderContext {
     pub prev_frame_texture: wgpu::Texture,
     pub prev_frame_view: wgpu::TextureView,
 
-    /// Pre-water scene HDR color copy (`Rgba16Float`, `TEXTURE_BINDING | COPY_DST`) for SH2:EE
-    /// DuDv water refraction (`WaterEnhancement.cpp` `WaterEnhancedGrabScreen`, `SH2-104`).
-    pub water_refraction_texture: wgpu::Texture,
-    pub water_refraction_view: wgpu::TextureView,
+    /// Lazily allocated pre-water scene HDR color copy (`Rgba16Float`, `TEXTURE_BINDING | COPY_DST`)
+    /// for SH2:EE DuDv water refraction (`WaterEnhancement.cpp` `WaterEnhancedGrabScreen`, `SH2-104`, `SH2-295`).
+    pub water_refraction_target: RwLock<Option<targets::TextureTarget>>,
 
     /// Shared embedded 128×128 SH2:EE DuDv & Caustics utility textures and samplers (`SH2-104`).
     pub water_utility_textures: water::WaterUtilityTextures,
@@ -126,9 +123,9 @@ pub struct RenderContext {
     pub blood_pipeline: effects::BloodEffectPipeline,
     pub gtao_pipeline: post::ContactGtaoPipeline,
     pub smaa_pipeline: post::SmaaPipeline,
-    pub smaa_resources: post::smaa::SmaaResources,
+    pub smaa_resources: RwLock<Option<post::smaa::SmaaResources>>,
     pub hdr_output_pipeline: post::HdrOutputPipeline,
-    pub hdr_output_resources: post::HdrOutputResources,
+    pub hdr_output_resources: RwLock<Option<post::HdrOutputResources>>,
     pub post_pipeline: post::PostProcessPipeline,
 
     pub camera_buffer: wgpu::Buffer,
@@ -168,10 +165,16 @@ pub struct RenderContext {
 
     pub shadow_depth_texture: wgpu::Texture,
     pub shadow_depth_view: wgpu::TextureView,
-    pub pcss_shadow_depth_texture: wgpu::Texture,
-    pub pcss_shadow_depth_view: wgpu::TextureView,
-    pub shadow_atlas_depth_texture: wgpu::Texture,
-    pub shadow_atlas_depth_view: wgpu::TextureView,
+    /// 1x1 `Depth32Float` placeholder bound when lazy PCSS / Shadow Atlas targets are unallocated (`SH2-295`).
+    pub dummy_depth_texture: wgpu::Texture,
+    pub dummy_depth_view: wgpu::TextureView,
+    /// 1x1 `Rgba16Float` placeholder bound when the lazy water refraction target is unallocated (`SH2-295`).
+    pub dummy_hdr_color_texture: wgpu::Texture,
+    pub dummy_hdr_color_view: wgpu::TextureView,
+    /// Lazily allocated 2048x2048 Native PCSS shadow depth target (`SH2-81`, `SH2-295`).
+    pub pcss_shadow_target: RwLock<Option<targets::TextureTarget>>,
+    /// Lazily allocated 4096x4096 Clustered Forward+ shadow atlas depth target (`SH2-11`, `SH2-295`).
+    pub shadow_atlas_target: RwLock<Option<targets::TextureTarget>>,
     pub stencil_depth_texture: wgpu::Texture,
     pub stencil_depth_view: wgpu::TextureView,
     pub shadow_mask_texture: wgpu::Texture,
@@ -192,13 +195,13 @@ pub struct RenderContext {
     pub specular_sphere_view: wgpu::TextureView,
     pub specular_sphere_sampler: wgpu::Sampler,
 
-    pub geometry_bind_group: wgpu::BindGroup,
+    pub geometry_bind_group: RwLock<Arc<wgpu::BindGroup>>,
     /// Geometry bind group bound to [`Self::water_camera_buffer`] for single-encoder water reflections (`SH2-182`).
-    pub water_geometry_bind_group: wgpu::BindGroup,
+    pub water_geometry_bind_group: RwLock<Arc<wgpu::BindGroup>>,
     /// Geometry bind group bound to [`Self::mirror_camera_buffer`] for single-encoder mirror reflections (`SH2-182`).
-    pub mirror_geometry_bind_group: wgpu::BindGroup,
+    pub mirror_geometry_bind_group: RwLock<Arc<wgpu::BindGroup>>,
     /// Geometry bind group bound to [`Self::mirror_decal_camera_buffer`] for mirror-clipped decals (`SH2-257`).
-    pub mirror_decal_geometry_bind_group: wgpu::BindGroup,
+    pub mirror_decal_geometry_bind_group: RwLock<Arc<wgpu::BindGroup>>,
     pub spotlight_shadow_bind_group: wgpu::BindGroup,
     pub pcss_shadow_bind_group: wgpu::BindGroup,
     pub shadow_atlas_dynamic_bind_group: wgpu::BindGroup,
@@ -212,15 +215,14 @@ pub struct RenderContext {
     pub blood_bind_group: wgpu::BindGroup,
     pub fog_particle_bind_group: wgpu::BindGroup,
     pub screen_fog_bind_group: wgpu::BindGroup,
-    pub fog_bind_group: wgpu::BindGroup,
-    pub gtao_bind_group: wgpu::BindGroup,
+    pub fog_bind_group: RwLock<Arc<wgpu::BindGroup>>,
     pub post_bind_group_fog: wgpu::BindGroup,
     pub post_bind_group_direct: wgpu::BindGroup,
 
     /// Per-character `SpotlightUniforms` buffers and bind groups for `Model3UpdateLightEnv`
     /// (`SLUS_202.28` `0x00128e00`) gameplay lighting in `skeletal_pass.rs`.
     pub(crate) skeletal_light_buffers: Vec<wgpu::Buffer>,
-    pub(crate) skeletal_light_bind_groups: Vec<wgpu::BindGroup>,
+    pub(crate) skeletal_light_bind_groups: RwLock<Vec<Arc<wgpu::BindGroup>>>,
     pub(crate) skeletal_light_active_slots: std::sync::atomic::AtomicUsize,
     /// Per-draw-item skeletal bone matrix buffers and bind groups (`SH2-228`) so multiple
     /// concurrent enemies/props sharing one `GpuSkeletalMesh` (e.g. multiple Lying Figures

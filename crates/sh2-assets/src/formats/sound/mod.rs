@@ -28,6 +28,7 @@ use crate::error::AssetError;
 
 mod afs;
 mod ps2;
+mod sddata_index;
 
 pub use afs::{
     decode_afs_entry_from_reader, decode_afs_entry_to_wav, decode_afs_slice_to_wav,
@@ -36,6 +37,10 @@ pub use afs::{
 pub use ps2::{
     decode_spu2_vag_to_wav, parse_ps2_sdb_sound_data, parse_ps2_sfc_pcm, parse_ps2_sound_dat_bank,
     slice_wav_time_range, Ps2SdbSoundDataRecord, Ps2VagSampleHeader,
+};
+pub use sddata_index::{
+    index_sddata_file, index_sddata_reader, read_sddata_entry_from_path,
+    read_sddata_entry_from_reader, SddataEntryMeta,
 };
 
 /// Header identifier for RIFF containers (`RIFF`).

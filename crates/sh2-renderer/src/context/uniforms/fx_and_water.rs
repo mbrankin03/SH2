@@ -22,6 +22,11 @@ impl RenderContext {
     pub fn set_contact_gtao_enabled(&self, enabled: bool) {
         self.contact_gtao_enabled
             .store(enabled, std::sync::atomic::Ordering::Relaxed);
+        if enabled {
+            self.ensure_gtao_allocated();
+        } else {
+            self.release_gtao_resources();
+        }
     }
 
     /// Returns whether subtle grime Contact GTAO (`SH2-102`) is currently enabled.
@@ -41,9 +46,14 @@ impl RenderContext {
         let prev = self
             .smaa_quality
             .swap(quality as u8, std::sync::atomic::Ordering::Relaxed);
-        if prev != quality as u8 && quality != post::SmaaQuality::Off {
-            self.smaa_pipeline
-                .update_uniforms(&self.queue, &quality.uniforms());
+        if quality != post::SmaaQuality::Off {
+            self.ensure_smaa_allocated();
+            if prev != quality as u8 {
+                self.smaa_pipeline
+                    .update_uniforms(&self.queue, &quality.uniforms());
+            }
+        } else {
+            self.release_smaa_resources();
         }
     }
 
@@ -57,6 +67,11 @@ impl RenderContext {
     pub fn set_hdr_output_enabled(&self, enabled: bool) {
         self.hdr_output_enabled
             .store(enabled, std::sync::atomic::Ordering::Relaxed);
+        if enabled {
+            self.ensure_hdr_output_allocated();
+        } else {
+            self.release_hdr_output_resources();
+        }
     }
 
     /// Returns whether 16-bit linear scRGB HDR output (`SH2-97`) is enabled.
@@ -279,6 +294,7 @@ impl RenderContext {
         );
         self.forest_water_enabled
             .store(true, std::sync::atomic::Ordering::Relaxed);
+        self.ensure_water_refraction_allocated();
         self.water_reflection_pass_enabled
             .store(enable_reflections, std::sync::atomic::Ordering::Relaxed);
     }
@@ -287,6 +303,7 @@ impl RenderContext {
     pub fn disable_forest_water(&self) {
         self.forest_water_enabled
             .store(false, std::sync::atomic::Ordering::Relaxed);
+        self.release_water_refraction_if_unused();
     }
 
     /// Enables and uploads Flooded Hotel Basement / indoor water uniforms (`HH_Class_Water_10..15`,
@@ -303,23 +320,30 @@ impl RenderContext {
             .update_uniforms(&self.queue, &uniforms);
         self.indoor_water_enabled
             .store(true, std::sync::atomic::Ordering::Relaxed);
+        self.ensure_water_refraction_allocated();
     }
 
     /// Disables the Flooded Hotel Basement / indoor water pass.
     pub fn disable_indoor_water(&self) {
         self.indoor_water_enabled
             .store(false, std::sync::atomic::Ordering::Relaxed);
+        self.release_water_refraction_if_unused();
     }
 
     /// Uploads a decoded retail `water02.tbn2` (or `water01.tbn2`) RGBA8 texture to the indoor water pipeline.
     pub fn upload_indoor_water_base_texture(&mut self, width: u32, height: u32, rgba: &[u8]) {
+        let refract_guard = self.water_refraction_target.read().ok();
+        let refract_view = refract_guard
+            .as_deref()
+            .and_then(|g| g.as_ref())
+            .map_or(&self.dummy_hdr_color_view, |t| &t.view);
         self.indoor_water_pipeline.upload_base_texture(
             &self.device,
             &self.queue,
             width,
             height,
             rgba,
-            &self.water_refraction_view,
+            refract_view,
             &self.depth_view,
             &self.water_utility_textures,
         );

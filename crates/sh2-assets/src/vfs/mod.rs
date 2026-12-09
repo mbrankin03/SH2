@@ -314,9 +314,10 @@ pub fn discover_mods(mods_dir: &Path, saved_entries: &[(String, bool, i32)]) -> 
                     if key.eq_ignore_ascii_case("mod.json") || key.ends_with('/') {
                         continue;
                     }
-                    if let Some(ext) = Path::new(key).extension().and_then(|e| e.to_str()) {
+                    if let Some(ext) = Path::new(key.as_ref()).extension().and_then(|e| e.to_str())
+                    {
                         if is_supported_mod_asset_ext(ext) {
-                            overrides.push(key.clone());
+                            overrides.push(key.to_string());
                         }
                     }
                 }

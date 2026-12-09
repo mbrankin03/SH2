@@ -18,6 +18,20 @@ pub use super::broken_glass::{
 };
 use super::FxRng;
 
+/// Maximum concurrent brass shell casings (`SLUS_202.28` `EFCTInit` `0x0013be90` ->
+/// `shTSKInitTaskList(0x530670, 0x20000)` `0x00194eb0`, `_shTskTaskEmptyNum = (0x20000 >> 9) - 8 = 248`,
+/// allocated by `EFCTSetDischargeCartridge` `0x00222420` via `shTSKSetTask(0x222ba0, 4)`).
+pub const MAX_SHELL_CASINGS: usize = 248;
+
+/// Maximum concurrent bullet impact spark quads (`SLUS_202.28` `EFCTInitEffectTask` `0x0013bf10` /
+/// `EFCTEntryEffectTask` `0x0013c790`: `0x20` = 32 `EFCTLocalDataBuffer` task slots × 2 spark quads
+/// per task in `MoveSparks` `0x00232c00`).
+pub const MAX_IMPACT_SPARKS: usize = 64;
+
+/// Maximum concurrent native-upgrade micro-point-light spark flashes (1 per `EFCTLocalDataBuffer`
+/// slot, matching `0x20` = 32 at `SLUS_202.28` `0x0013bf10`).
+pub const MAX_IMPACT_SPARK_FLASHES: usize = 32;
+
 /// Weapon kind for `EFCTSetDischargeCartridge` (`0x00222420`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
@@ -61,6 +75,10 @@ impl ShellCasingSystem {
                 ((rng.next_f32() - 0.5) * 500.0) / 2.0 - 400.0,
             ),
         };
+        if self.shells.len() >= MAX_SHELL_CASINGS {
+            let excess = self.shells.len() + 1 - MAX_SHELL_CASINGS;
+            self.shells.drain(0..excess);
+        }
         self.shells.push(ShellCasing {
             pos: origin,
             vel,
@@ -162,6 +180,10 @@ impl ImpactSparkSystem {
             );
             let bright = rng.next_f32() * 0.7 + 0.3;
             let base_rgba = [bright * 128.0, bright * 120.0, bright * 120.0, 98.0];
+            if self.sparks.len() >= MAX_IMPACT_SPARKS {
+                let excess = self.sparks.len() + 1 - MAX_IMPACT_SPARKS;
+                self.sparks.drain(0..excess);
+            }
             self.sparks.push(ImpactSpark {
                 origin,
                 start_pos,
@@ -176,6 +198,10 @@ impl ImpactSparkSystem {
             });
         }
         if native_upgrade {
+            if self.flashes.len() >= MAX_IMPACT_SPARK_FLASHES {
+                let excess = self.flashes.len() + 1 - MAX_IMPACT_SPARK_FLASHES;
+                self.flashes.drain(0..excess);
+            }
             self.flashes.push((origin, 0.0, 0.14));
         }
     }
@@ -266,5 +292,29 @@ mod tests {
         native.spawn_impact(Vec3::ZERO, true, &mut rng);
         assert!(native.active_flash_lights(false).is_empty());
         assert_eq!(native.active_flash_lights(true).len(), 1);
+    }
+
+    #[test]
+    fn shell_casing_and_spark_systems_enforce_ps2_pool_caps() {
+        let mut rng = FxRng::new(123);
+        let mut shells = ShellCasingSystem::default();
+        for i in 0..(MAX_SHELL_CASINGS + 40) {
+            shells.spawn_shell(
+                Vec3::new(i as f32, 0.0, 0.0),
+                ShellWeaponKind::Handgun,
+                &mut rng,
+            );
+        }
+        assert_eq!(shells.shells.len(), MAX_SHELL_CASINGS);
+        assert!(
+            (shells.shells.last().unwrap().pos.x - (MAX_SHELL_CASINGS + 39) as f32).abs() < 1e-4
+        );
+
+        let mut sparks = ImpactSparkSystem::default();
+        for i in 0..60 {
+            sparks.spawn_impact(Vec3::new(i as f32, 0.0, 0.0), true, &mut rng);
+        }
+        assert_eq!(sparks.sparks.len(), MAX_IMPACT_SPARKS);
+        assert_eq!(sparks.flashes.len(), MAX_IMPACT_SPARK_FLASHES);
     }
 }

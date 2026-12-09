@@ -13,8 +13,7 @@ impl RenderContext {
         specular_scale: f32,
     ) {
         let pcss_on = matches!(shadow_mode, sh2_core::config::ShadowQualityMode::NativePcss);
-        self.pcss_enabled
-            .store(pcss_on, std::sync::atomic::Ordering::Relaxed);
+        self.set_pcss_enabled(pcss_on);
         let params = [
             if pcss_on { 1.0 } else { 0.0 },
             opacity.clamp(0.0, 1.0),
@@ -386,29 +385,35 @@ impl RenderContext {
         let prev = self
             .clustered_lighting_enabled
             .swap(enabled, std::sync::atomic::Ordering::Relaxed);
-        if enabled && !prev {
-            self.cluster_aabbs_dirty
-                .store(true, std::sync::atomic::Ordering::Relaxed);
-        } else if !enabled && prev {
-            self.clustered_light_count
-                .store(0, std::sync::atomic::Ordering::Relaxed);
-            self.atlas_hero_slot_is_primary
-                .store(false, std::sync::atomic::Ordering::Relaxed);
-            if let Ok(mut items) = self.last_atlas_pass_items.lock() {
-                items.clear();
+        if enabled {
+            self.ensure_shadow_atlas_allocated();
+            if !prev {
+                self.cluster_aabbs_dirty
+                    .store(true, std::sync::atomic::Ordering::Relaxed);
             }
-            let disabled_cluster = crate::light::ClusterGridUniforms::default();
-            self.queue.write_buffer(
-                &self.cluster_uniform_buffer,
-                0,
-                bytemuck::bytes_of(&disabled_cluster),
-            );
-            let disabled_atlas = shadow::ShadowAtlasUniforms::default();
-            self.queue.write_buffer(
-                &self.shadow_atlas_uniform_buffer,
-                0,
-                bytemuck::bytes_of(&disabled_atlas),
-            );
+        } else {
+            self.release_shadow_atlas();
+            if prev {
+                self.clustered_light_count
+                    .store(0, std::sync::atomic::Ordering::Relaxed);
+                self.atlas_hero_slot_is_primary
+                    .store(false, std::sync::atomic::Ordering::Relaxed);
+                if let Ok(mut items) = self.last_atlas_pass_items.lock() {
+                    items.clear();
+                }
+                let disabled_cluster = crate::light::ClusterGridUniforms::default();
+                self.queue.write_buffer(
+                    &self.cluster_uniform_buffer,
+                    0,
+                    bytemuck::bytes_of(&disabled_cluster),
+                );
+                let disabled_atlas = shadow::ShadowAtlasUniforms::default();
+                self.queue.write_buffer(
+                    &self.shadow_atlas_uniform_buffer,
+                    0,
+                    bytemuck::bytes_of(&disabled_atlas),
+                );
+            }
         }
     }
 

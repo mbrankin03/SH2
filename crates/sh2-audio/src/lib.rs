@@ -81,7 +81,10 @@ pub use looping::{
     apply_loop_boundary_crossfade, measure_loop_boundary_step_delta, LoopRegionSamples,
     DEFAULT_LOOP_CROSSFADE_SAMPLES_48K,
 };
-pub use menu_sfx::{play_menu_sound, MenuAudioBank, SfxSourceRef, SoundCueKind};
+pub use menu_sfx::{
+    play_menu_sound, slice_prepared_sfx_time_range, MenuAudioBank, SfxSourceRef, SoundCueKind,
+    SDDATA_PREPARED_LRU_CAPACITY,
+};
 pub use occlusion::{
     db_to_linear, evaluate_controller_occlusion, evaluate_occlusion_dsp, evaluate_world_occlusion,
     OcclusionDspParams, OcclusionFilterState, OCCLUDED_MAX_ATTENUATION_DB, OCCLUDED_MAX_CUTOFF_HZ,

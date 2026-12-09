@@ -66,7 +66,6 @@ impl RoomController for FmvRoomController {
         }
         match key_code {
             KeyCode::Escape | KeyCode::Backspace => {
-                state.fmv_session = None;
                 state.exit_room_to_menu(TitlePhase::TestRoomsSelect);
                 tracing::info!("Returned from FMV Cutscene Player to Test Rooms menu.");
             }

@@ -27,7 +27,8 @@ pub(super) fn sync_active_room_and_viewers(state: &mut AppState) {
 
     // If user transitioned into game from Test Rooms menu (e.g. instant cuts), switch level map if needed
     if state.menu_ctrl.in_game_active
-        && state.active_test_room != state.menu_ctrl.title_sm.selected_test_room
+        && (state.active_test_room != state.menu_ctrl.title_sm.selected_test_room
+            || state.active_map_source == ActiveMapSource::None)
     {
         let new_room = state.menu_ctrl.title_sm.selected_test_room;
         load_test_room_into_state(state, new_room);

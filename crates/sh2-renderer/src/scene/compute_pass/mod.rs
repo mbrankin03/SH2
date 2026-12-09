@@ -17,6 +17,7 @@ impl RenderContext {
         &'a self,
         rpass: &mut wgpu::RenderPass<'a>,
         maps: &'a [MapDrawItem<'a>],
+        geo_bg: &'a wgpu::BindGroup,
         decal_bg: &'a wgpu::BindGroup,
         vis_filter: Option<&MapPartVisibilityFilter>,
         main_frustum: Option<&Frustum>,
@@ -40,7 +41,7 @@ impl RenderContext {
                 item.texture_bind_groups,
                 BatchGroup::Transparent,
                 &self.geometry_pipeline.transparent_fogged_pipeline,
-                &self.geometry_bind_group,
+                geo_bg,
                 vis_filter,
                 main_frustum,
             );
@@ -68,44 +69,50 @@ impl RenderContext {
             .contact_gtao_enabled
             .load(std::sync::atomic::Ordering::Relaxed)
         {
-            {
-                let mut cpass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                    label: Some("Contact GTAO Compute Pass (SH2-102)"),
-                    timestamp_writes: None,
-                });
-                cpass.set_pipeline(&self.gtao_pipeline.pipeline);
-                cpass.set_bind_group(0, &self.gtao_bind_group, &[]);
-                cpass.dispatch_workgroups(workgroups_x, workgroups_y, 1);
+            self.ensure_gtao_allocated();
+            if let Ok(gtao_guard) = self.gtao_resources.read() {
+                if let Some(ref gtao) = *gtao_guard {
+                    {
+                        let mut cpass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                            label: Some("Contact GTAO Compute Pass (SH2-102)"),
+                            timestamp_writes: None,
+                        });
+                        cpass.set_pipeline(&self.gtao_pipeline.pipeline);
+                        cpass.set_bind_group(0, &gtao.bind_group, &[]);
+                        cpass.dispatch_workgroups(workgroups_x, workgroups_y, 1);
+                    }
+                    encoder.copy_texture_to_texture(
+                        wgpu::ImageCopyTexture {
+                            texture: &gtao.color_texture,
+                            mip_level: 0,
+                            origin: wgpu::Origin3d::ZERO,
+                            aspect: wgpu::TextureAspect::All,
+                        },
+                        wgpu::ImageCopyTexture {
+                            texture: &self.hdr_color_texture,
+                            mip_level: 0,
+                            origin: wgpu::Origin3d::ZERO,
+                            aspect: wgpu::TextureAspect::All,
+                        },
+                        wgpu::Extent3d {
+                            width: self.config.width.max(1),
+                            height: self.config.height.max(1),
+                            depth_or_array_layers: 1,
+                        },
+                    );
+                }
             }
-            encoder.copy_texture_to_texture(
-                wgpu::ImageCopyTexture {
-                    texture: &self.gtao_color_texture,
-                    mip_level: 0,
-                    origin: wgpu::Origin3d::ZERO,
-                    aspect: wgpu::TextureAspect::All,
-                },
-                wgpu::ImageCopyTexture {
-                    texture: &self.hdr_color_texture,
-                    mip_level: 0,
-                    origin: wgpu::Origin3d::ZERO,
-                    aspect: wgpu::TextureAspect::All,
-                },
-                wgpu::Extent3d {
-                    width: self.config.width.max(1),
-                    height: self.config.height.max(1),
-                    depth_or_array_layers: 1,
-                },
-            );
         }
 
         if self.config.enable_fog {
+            let fog_bg = self.fog_bind_group();
             {
                 let mut cpass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                     label: Some("Volumetric Fog Compute Pass"),
                     timestamp_writes: None,
                 });
                 cpass.set_pipeline(&self.fog_pipeline.pipeline);
-                cpass.set_bind_group(0, &self.fog_bind_group, &[]);
+                cpass.set_bind_group(0, &*fog_bg, &[]);
                 cpass.dispatch_workgroups(workgroups_x, workgroups_y, 1);
             }
 
@@ -128,10 +135,11 @@ impl RenderContext {
                 .load(std::sync::atomic::Ordering::Relaxed)
                 > 0;
             let water_active = self.is_water_surface_active();
+            let geo_bg = self.geometry_bind_group();
             let decal_bg = if active_mirror.is_some_and(|m| m.should_clip_post_fog_decals()) {
-                &self.mirror_decal_geometry_bind_group
+                self.mirror_decal_geometry_bind_group()
             } else {
-                &self.geometry_bind_group
+                std::sync::Arc::clone(&geo_bg)
             };
 
             if !water_active {
@@ -161,7 +169,8 @@ impl RenderContext {
                         self.draw_post_fog_maps_in_pass(
                             &mut rpass,
                             maps,
-                            decal_bg,
+                            &geo_bg,
+                            &decal_bg,
                             vis_filter,
                             main_frustum,
                         );
@@ -203,7 +212,8 @@ impl RenderContext {
                         self.draw_post_fog_maps_in_pass(
                             &mut rpass,
                             maps,
-                            decal_bg,
+                            &geo_bg,
+                            &decal_bg,
                             vis_filter,
                             main_frustum,
                         );
@@ -348,62 +358,67 @@ impl RenderContext {
         // so alpha-cutout foliage (`SH2-70`) and high-contrast geometry edges are antialiased
         // while the 30 Hz film-grain overlay remains crisp on top. Skipped when `Off`.
         if self.smaa_quality() != crate::post::SmaaQuality::Off {
-            let (edge_bg, weights_bg, blend_bg) = if self.config.enable_fog {
-                &self.smaa_resources.fog_bind_groups
-            } else {
-                &self.smaa_resources.direct_bind_groups
-            };
-            {
-                let mut cpass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                    label: Some("SMAA Edge Detection Compute Pass (SH2-86)"),
-                    timestamp_writes: None,
-                });
-                cpass.set_pipeline(&self.smaa_pipeline.edge_pipeline);
-                cpass.set_bind_group(0, edge_bg, &[]);
-                cpass.dispatch_workgroups(workgroups_x, workgroups_y, 1);
+            self.ensure_smaa_allocated();
+            if let Ok(smaa_guard) = self.smaa_resources.read() {
+                if let Some(ref smaa) = *smaa_guard {
+                    let (edge_bg, weights_bg, blend_bg) = if self.config.enable_fog {
+                        &smaa.fog_bind_groups
+                    } else {
+                        &smaa.direct_bind_groups
+                    };
+                    {
+                        let mut cpass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                            label: Some("SMAA Edge Detection Compute Pass (SH2-86)"),
+                            timestamp_writes: None,
+                        });
+                        cpass.set_pipeline(&self.smaa_pipeline.edge_pipeline);
+                        cpass.set_bind_group(0, edge_bg, &[]);
+                        cpass.dispatch_workgroups(workgroups_x, workgroups_y, 1);
+                    }
+                    {
+                        let mut cpass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                            label: Some("SMAA Blending Weights Compute Pass (SH2-86)"),
+                            timestamp_writes: None,
+                        });
+                        cpass.set_pipeline(&self.smaa_pipeline.weights_pipeline);
+                        cpass.set_bind_group(0, weights_bg, &[]);
+                        cpass.dispatch_workgroups(workgroups_x, workgroups_y, 1);
+                    }
+                    {
+                        let mut cpass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                            label: Some("SMAA Neighborhood Blend Compute Pass (SH2-86)"),
+                            timestamp_writes: None,
+                        });
+                        cpass.set_pipeline(&self.smaa_pipeline.blend_pipeline);
+                        cpass.set_bind_group(0, blend_bg, &[]);
+                        cpass.dispatch_workgroups(workgroups_x, workgroups_y, 1);
+                    }
+                    let dst_tex = if self.config.enable_fog {
+                        &self.fog_color_texture
+                    } else {
+                        &self.hdr_color_texture
+                    };
+                    encoder.copy_texture_to_texture(
+                        wgpu::ImageCopyTexture {
+                            texture: &smaa.output_texture,
+                            mip_level: 0,
+                            origin: wgpu::Origin3d::ZERO,
+                            aspect: wgpu::TextureAspect::All,
+                        },
+                        wgpu::ImageCopyTexture {
+                            texture: dst_tex,
+                            mip_level: 0,
+                            origin: wgpu::Origin3d::ZERO,
+                            aspect: wgpu::TextureAspect::All,
+                        },
+                        wgpu::Extent3d {
+                            width: self.config.width.max(1),
+                            height: self.config.height.max(1),
+                            depth_or_array_layers: 1,
+                        },
+                    );
+                }
             }
-            {
-                let mut cpass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                    label: Some("SMAA Blending Weights Compute Pass (SH2-86)"),
-                    timestamp_writes: None,
-                });
-                cpass.set_pipeline(&self.smaa_pipeline.weights_pipeline);
-                cpass.set_bind_group(0, weights_bg, &[]);
-                cpass.dispatch_workgroups(workgroups_x, workgroups_y, 1);
-            }
-            {
-                let mut cpass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                    label: Some("SMAA Neighborhood Blend Compute Pass (SH2-86)"),
-                    timestamp_writes: None,
-                });
-                cpass.set_pipeline(&self.smaa_pipeline.blend_pipeline);
-                cpass.set_bind_group(0, blend_bg, &[]);
-                cpass.dispatch_workgroups(workgroups_x, workgroups_y, 1);
-            }
-            let dst_tex = if self.config.enable_fog {
-                &self.fog_color_texture
-            } else {
-                &self.hdr_color_texture
-            };
-            encoder.copy_texture_to_texture(
-                wgpu::ImageCopyTexture {
-                    texture: &self.smaa_resources.output_texture,
-                    mip_level: 0,
-                    origin: wgpu::Origin3d::ZERO,
-                    aspect: wgpu::TextureAspect::All,
-                },
-                wgpu::ImageCopyTexture {
-                    texture: dst_tex,
-                    mip_level: 0,
-                    origin: wgpu::Origin3d::ZERO,
-                    aspect: wgpu::TextureAspect::All,
-                },
-                wgpu::Extent3d {
-                    width: self.config.width.max(1),
-                    height: self.config.height.max(1),
-                    depth_or_array_layers: 1,
-                },
-            );
         }
 
         {
@@ -425,18 +440,23 @@ impl RenderContext {
         // an HDR `Rgba16Float` swapchain is active, preserving `0.000 nit` OLED blacks and
         // calibrated high-nit specular highlights.
         if self.is_hdr_output_enabled() {
-            let mut cpass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                label: Some("HDR scRGB Output Compute Pass (SH2-97)"),
-                timestamp_writes: None,
-            });
-            cpass.set_pipeline(&self.hdr_output_pipeline.pipeline);
-            let hdr_bg = if self.config.enable_fog {
-                &self.hdr_output_resources.fog_bind_group
-            } else {
-                &self.hdr_output_resources.direct_bind_group
-            };
-            cpass.set_bind_group(0, hdr_bg, &[]);
-            cpass.dispatch_workgroups(workgroups_x, workgroups_y, 1);
+            self.ensure_hdr_output_allocated();
+            if let Ok(hdr_guard) = self.hdr_output_resources.read() {
+                if let Some(ref hdr) = *hdr_guard {
+                    let mut cpass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                        label: Some("HDR scRGB Output Compute Pass (SH2-97)"),
+                        timestamp_writes: None,
+                    });
+                    cpass.set_pipeline(&self.hdr_output_pipeline.pipeline);
+                    let hdr_bg = if self.config.enable_fog {
+                        &hdr.fog_bind_group
+                    } else {
+                        &hdr.direct_bind_group
+                    };
+                    cpass.set_bind_group(0, hdr_bg, &[]);
+                    cpass.dispatch_workgroups(workgroups_x, workgroups_y, 1);
+                }
+            }
         }
 
         // Copy finished LDR output into `prev_frame_texture` only when temporal feedback is

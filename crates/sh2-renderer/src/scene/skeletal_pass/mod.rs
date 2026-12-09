@@ -124,11 +124,15 @@ impl RenderContext {
             let SkeletalTransparentSortPool {
                 ref mut main_indices,
                 ref mut main_item_runs,
+                ref mut sort_scratch,
+                ref mut active_prims_scratch,
                 ..
             } = *pool;
             if SkeletalTransparentSortPool::prepare_pass(
                 main_indices,
                 main_item_runs,
+                sort_scratch,
+                active_prims_scratch,
                 skeletal_meshes,
                 view_proj,
                 false,
@@ -156,11 +160,15 @@ impl RenderContext {
             let SkeletalTransparentSortPool {
                 ref mut reflection_indices,
                 ref mut reflection_item_runs,
+                ref mut sort_scratch,
+                ref mut active_prims_scratch,
                 ..
             } = *pool;
             if SkeletalTransparentSortPool::prepare_pass(
                 reflection_indices,
                 reflection_item_runs,
+                sort_scratch,
+                active_prims_scratch,
                 skeletal_meshes,
                 refl_vp,
                 true,
@@ -222,14 +230,8 @@ impl RenderContext {
                 SkeletalPassStage::TransparentSortedFringe,
             ]
         };
-        self.draw_skeletal_meshes_stages(
-            rpass,
-            skeletal_meshes,
-            &self.geometry_bind_group,
-            false,
-            true,
-            stages,
-        );
+        let geo_bg = self.geometry_bind_group();
+        self.draw_skeletal_meshes_stages(rpass, skeletal_meshes, &geo_bg, false, true, stages);
     }
 
     /// Returns `true` when at least one active skeletal primitive requires the post-depth-fog
@@ -255,10 +257,11 @@ impl RenderContext {
         rpass: &mut wgpu::RenderPass<'a>,
         skeletal_meshes: &'a [SkeletalDrawItem<'a>],
     ) {
+        let geo_bg = self.geometry_bind_group();
         self.draw_skeletal_meshes_stages(
             rpass,
             skeletal_meshes,
-            &self.geometry_bind_group,
+            &geo_bg,
             false,
             true,
             &[
@@ -276,7 +279,7 @@ impl RenderContext {
         &'a self,
         rpass: &mut wgpu::RenderPass<'a>,
         skeletal_meshes: &'a [SkeletalDrawItem<'a>],
-        common_bind_group: &'a wgpu::BindGroup,
+        common_bind_group: &wgpu::BindGroup,
         invert_winding: bool,
         use_per_char_light_slots: bool,
     ) {
@@ -298,7 +301,7 @@ impl RenderContext {
         &'a self,
         rpass: &mut wgpu::RenderPass<'a>,
         skeletal_meshes: &'a [SkeletalDrawItem<'a>],
-        common_bind_group: &'a wgpu::BindGroup,
+        common_bind_group: &wgpu::BindGroup,
         invert_winding: bool,
         use_per_char_light_slots: bool,
         stages: &[SkeletalPassStage],
@@ -333,7 +336,11 @@ impl RenderContext {
 
             for (i, (mesh, matrices, texture_groups)) in skeletal_meshes.iter().enumerate() {
                 if i < active_light_slots {
-                    rpass.set_bind_group(0, &self.skeletal_light_bind_groups[i], &[]);
+                    if let Some(slot_bg) = self.skeletal_light_bind_group(i) {
+                        rpass.set_bind_group(0, &*slot_bg, &[]);
+                    } else {
+                        rpass.set_bind_group(0, common_bind_group, &[]);
+                    }
                 } else {
                     rpass.set_bind_group(0, common_bind_group, &[]);
                 }

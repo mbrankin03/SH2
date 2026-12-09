@@ -11,56 +11,24 @@
 //! matching PS2 `loadBgCLD_GetLoadedDataAddrList` (`SLUS_202.28` `0x00272330`) and
 //! `clGetHitSectListMOVEOutDoor` (`0x00138bc0`).
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
-use std::thread::{self, JoinHandle};
+use std::thread::JoinHandle;
 
-use sh2_assets::formats::map::MapFile;
+use sh2_assets::formats::texture::TextureLoader;
 use sh2_core::collision::CollisionWorld;
 use sh2_core::config::WorldTextureQuality;
 use sh2_core::world::{OutdoorArea, TileStreamingPlan};
 
-use crate::context::{PreparedGpuTexture, RenderContext};
+use crate::context::RenderContext;
 use crate::gpu_map::GpuMap;
 use crate::scene::MapDrawItem;
 
-/// Number of background I/O + texture-prep worker threads serving outdoor tile streaming.
-const OUTDOOR_WORKER_THREADS: usize = 2;
-
-struct LoadJob {
-    generation: u64,
-    area: OutdoorArea,
-    block_no: u16,
-    map_rel_path: String,
-    cld_rel_path: String,
-    map_name: String,
-    data_dir: PathBuf,
-    sh2e_dir: Option<PathBuf>,
-    texture_quality: WorldTextureQuality,
-    enable_sh2ee_world_fixes: bool,
-    supports_bc: bool,
-}
-
-struct PreparedTileTexture {
-    tex_id: u32,
-    wrap_u: bool,
-    wrap_v: bool,
-    prepared: PreparedGpuTexture,
-    normal_prepared: Option<PreparedGpuTexture>,
-}
-
-struct LoadedTile {
-    generation: u64,
-    area: OutdoorArea,
-    block_no: u16,
-    texture_quality: WorldTextureQuality,
-    enable_sh2ee_world_fixes: bool,
-    map: Option<MapFile>,
-    prepared_textures: Vec<PreparedTileTexture>,
-    collision: Option<CollisionWorld>,
-}
+use loader::{spawn_tile_workers, LoadJob, LoadedTile};
+use tex_cache::{CachedGpuTexture, OutdoorTextureCache};
 
 /// A single GPU-resident outdoor tile holding its compiled [`GpuMap`], per-material diffuse
 /// texture bind groups, and parsed `.cld` [`CollisionWorld`] (`SH2-183`).
@@ -75,6 +43,9 @@ pub struct ResidentOutdoorTile {
     pub gpu_map: Arc<GpuMap>,
     /// Per-material diffuse texture bind groups indexed by [`crate::GpuMapBatch::material_index`].
     pub texture_bind_groups: Vec<Arc<wgpu::BindGroup>>,
+    /// Strong handles keeping deduplicated GPU texture views alive in [`OutdoorTextureCache`]
+    /// while this tile remains resident (`SH2-295`).
+    pub(crate) _cached_textures: Vec<Arc<CachedGpuTexture>>,
     /// Parsed `.cld` collision sector for this tile, if present on disk.
     pub collision: Option<CollisionWorld>,
 }
@@ -82,11 +53,12 @@ pub struct ResidentOutdoorTile {
 /// Manages GPU-resident outdoor `.map` + `.cld` tiles and asynchronous background worker I/O.
 pub struct GpuOutdoorTilePool {
     data_dir: PathBuf,
-    sh2e_dir: Option<PathBuf>,
+    texture_loader: Arc<TextureLoader>,
+    tex_cache: OutdoorTextureCache,
     texture_quality: WorldTextureQuality,
     enable_sh2ee_world_fixes: bool,
     supports_bc: bool,
-    generation: u64,
+    generation: Arc<AtomicU64>,
     active_area: Option<OutdoorArea>,
     resident: BTreeMap<u16, ResidentOutdoorTile>,
     in_flight: HashSet<(OutdoorArea, u16)>,
@@ -116,40 +88,19 @@ impl GpuOutdoorTilePool {
         let (job_tx, job_rx) = mpsc::channel::<LoadJob>();
         let shared_rx = Arc::new(Mutex::new(job_rx));
         let (result_tx, result_rx) = mpsc::channel::<LoadedTile>();
+        let generation = Arc::new(AtomicU64::new(0));
+        let workers = spawn_tile_workers(shared_rx, result_tx, Arc::clone(&generation));
 
-        let mut workers = Vec::with_capacity(OUTDOOR_WORKER_THREADS);
-        for idx in 0..OUTDOOR_WORKER_THREADS {
-            let rx = Arc::clone(&shared_rx);
-            let tx = result_tx.clone();
-            if let Ok(handle) = thread::Builder::new()
-                .name(format!("sh2-outdoor-tile-loader-{idx}"))
-                .spawn(move || loop {
-                    let job = {
-                        let Ok(guard) = rx.lock() else {
-                            break;
-                        };
-                        match guard.recv() {
-                            Ok(job) => job,
-                            Err(_) => break,
-                        }
-                    };
-                    let loaded = process_load_job(job);
-                    if tx.send(loaded).is_err() {
-                        break;
-                    }
-                })
-            {
-                workers.push(handle);
-            }
-        }
+        let texture_loader = Arc::new(TextureLoader::new(&data_dir, sh2e_dir.as_deref()));
 
         Self {
             data_dir,
-            sh2e_dir,
+            texture_loader,
+            tex_cache: OutdoorTextureCache::new(),
             texture_quality,
             enable_sh2ee_world_fixes: false,
             supports_bc,
-            generation: 0,
+            generation,
             active_area: None,
             resident: BTreeMap::new(),
             in_flight: HashSet::new(),
@@ -235,19 +186,28 @@ impl GpuOutdoorTilePool {
             return false;
         }
         self.texture_quality = quality;
-        self.generation = self.generation.wrapping_add(1);
+        self.bump_generation_and_drain();
         self.in_flight.clear();
+        self.tex_cache.prune_dead();
         true
     }
 
-    /// Clears all resident tiles and cancels in-flight results (e.g. when entering an indoor stage
-    /// or returning to the title screen).
+    /// Atomically advances the pool generation counter and immediately drains any queued
+    /// completions from `result_rx` so stale decoded tile payloads are freed right away (`SH2-294`).
+    fn bump_generation_and_drain(&mut self) {
+        self.generation.fetch_add(1, Ordering::AcqRel);
+        while self.result_rx.try_recv().is_ok() {}
+    }
+
+    /// Clears all resident tiles, drains queued worker completions, and invalidates in-flight
+    /// jobs (e.g. when entering an indoor stage or returning to the title screen; `SH2-294`).
     pub fn clear(&mut self) {
-        self.generation = self.generation.wrapping_add(1);
+        self.bump_generation_and_drain();
         self.active_area = None;
         self.resident.clear();
         self.in_flight.clear();
         self.collision_dirty = false;
+        self.tex_cache.prune_dead();
     }
 
     /// Seeds an already-loaded tile (e.g. the initial outdoor tile loaded synchronously on stage
@@ -262,10 +222,11 @@ impl GpuOutdoorTilePool {
         collision: Option<CollisionWorld>,
     ) {
         if self.active_area != Some(area) {
-            self.generation = self.generation.wrapping_add(1);
+            self.bump_generation_and_drain();
             self.active_area = Some(area);
             self.resident.clear();
             self.in_flight.clear();
+            self.tex_cache.prune_dead();
         }
         self.in_flight.remove(&(area, block_no));
         if collision.is_some() {
@@ -279,6 +240,7 @@ impl GpuOutdoorTilePool {
                 enable_sh2ee_world_fixes: self.enable_sh2ee_world_fixes,
                 gpu_map,
                 texture_bind_groups,
+                _cached_textures: Vec::new(),
                 collision,
             },
         );
@@ -293,15 +255,17 @@ impl GpuOutdoorTilePool {
         };
 
         if self.active_area != Some(area) {
-            self.generation = self.generation.wrapping_add(1);
+            self.bump_generation_and_drain();
             self.active_area = Some(area);
             self.resident.clear();
             self.in_flight.clear();
             self.collision_dirty = false;
+            self.tex_cache.prune_dead();
         }
 
         let desired: HashSet<u16> = plan.desired_blocks.iter().copied().collect();
         let mut evicted_collision = false;
+        let prev_resident_len = self.resident.len();
         self.resident.retain(|&block_no, tile| {
             let keep = desired.contains(&block_no) && !plan.evict_blocks.contains(&block_no);
             if !keep && tile.collision.is_some() {
@@ -309,6 +273,9 @@ impl GpuOutdoorTilePool {
             }
             keep
         });
+        if self.resident.len() != prev_resident_len {
+            self.tex_cache.prune_dead();
+        }
         if evicted_collision {
             self.collision_dirty = true;
         }
@@ -331,16 +298,18 @@ impl GpuOutdoorTilePool {
                     continue;
                 }
                 let map_name = format!("{}{:02}", area.prefix(), block_no);
+                let current_gen = self.generation.load(Ordering::Acquire);
                 if tx
                     .send(LoadJob {
-                        generation: self.generation,
+                        generation: current_gen,
                         area,
                         block_no,
                         map_rel_path: req.map_rel_path.clone(),
                         cld_rel_path: req.tile.cld_rel_path(),
                         map_name,
                         data_dir: self.data_dir.clone(),
-                        sh2e_dir: self.sh2e_dir.clone(),
+                        texture_loader: Arc::clone(&self.texture_loader),
+                        resident_tex_keys: self.tex_cache.resident_keys_handle(),
                         texture_quality: self.texture_quality,
                         enable_sh2ee_world_fixes: self.enable_sh2ee_world_fixes,
                         supports_bc: self.supports_bc,
@@ -375,7 +344,8 @@ impl GpuOutdoorTilePool {
             // Check generation and active area BEFORE removing from `in_flight` so a stale
             // generation-N completion can never delete a live generation-(N+1) `in_flight`
             // entry, and stale completions do not consume `max_uploads_per_frame` budget.
-            if done.generation != self.generation || self.active_area != Some(done.area) {
+            let current_gen = self.generation.load(Ordering::Acquire);
+            if done.generation != current_gen || self.active_area != Some(done.area) {
                 continue;
             }
             // If this tile was evicted from `in_flight` (e.g. player walked out of range while
@@ -384,38 +354,26 @@ impl GpuOutdoorTilePool {
             if !self.in_flight.remove(&(done.area, done.block_no)) {
                 continue;
             }
-            if let Some(map) = done.map {
+            if let Some(mut map) = done.map {
                 let gpu_map = Arc::new(GpuMap::from_map_with_room_id(
                     &render_ctx.device,
                     &map,
                     done.block_no,
                 ));
-                let mut tex_bg_cache: HashMap<u32, Arc<wgpu::BindGroup>> =
-                    HashMap::with_capacity(done.prepared_textures.len());
-                for pt in &done.prepared_textures {
-                    let bg = render_ctx.upload_prepared_texture_bind_group_with_normal(
-                        &pt.prepared,
-                        pt.normal_prepared.as_ref(),
-                        pt.wrap_u,
-                        pt.wrap_v,
-                        Some(&format!("Outdoor Tile {} Texture {}", map.name, pt.tex_id)),
-                    );
-                    tex_bg_cache.insert(pt.tex_id, bg);
-                }
-                let mut texture_bind_groups = Vec::with_capacity(map.materials.len());
-                for mat in &map.materials {
-                    let tex_id = u32::from(mat.texture_id);
-                    if let Some(bg) = tex_bg_cache.get(&tex_id) {
-                        texture_bind_groups.push(Arc::clone(bg));
-                    } else {
-                        texture_bind_groups
-                            .push(Arc::clone(&render_ctx.default_texture_bind_group));
-                    }
-                }
+                let (texture_bind_groups, cached_textures) = self.tex_cache.resolve_tile_materials(
+                    render_ctx,
+                    &self.texture_loader,
+                    self.supports_bc,
+                    done.area,
+                    done.texture_quality,
+                    done.enable_sh2ee_world_fixes,
+                    &mut map,
+                    &done.prepared_textures,
+                );
                 if done.collision.is_some() {
                     self.collision_dirty = true;
                 }
-                self.resident.insert(
+                let replaced = self.resident.insert(
                     done.block_no,
                     ResidentOutdoorTile {
                         block_no: done.block_no,
@@ -423,9 +381,14 @@ impl GpuOutdoorTilePool {
                         enable_sh2ee_world_fixes: done.enable_sh2ee_world_fixes,
                         gpu_map,
                         texture_bind_groups,
+                        _cached_textures: cached_textures,
                         collision: done.collision,
                     },
                 );
+                if let Some(old_tile) = replaced {
+                    drop(old_tile);
+                    self.tex_cache.prune_dead();
+                }
                 uploaded.push(done.block_no);
             }
         }
@@ -506,11 +469,24 @@ impl GpuOutdoorTilePool {
             .map(|t| t.gpu_map.total_gpu_bytes)
             .sum()
     }
+    /// Number of live deduplicated GPU texture surfaces currently cached across resident tiles (`SH2-295`).
+    #[must_use]
+    pub fn cached_texture_count(&self) -> usize {
+        self.tex_cache.live_texture_count()
+    }
+
+    /// Number of live wrap-mode bind groups currently cached across resident tiles (`SH2-295`).
+    #[must_use]
+    pub fn cached_bind_group_count(&self) -> usize {
+        self.tex_cache.live_bind_group_count()
+    }
 }
 
 impl Drop for GpuOutdoorTilePool {
     fn drop(&mut self) {
+        self.generation.fetch_add(1, Ordering::AcqRel);
         self.job_tx.take();
+        while self.result_rx.try_recv().is_ok() {}
         for handle in self.workers.drain(..) {
             let _ = handle.join();
         }
@@ -518,7 +494,8 @@ impl Drop for GpuOutdoorTilePool {
 }
 
 mod loader;
-use loader::process_load_job;
-
 #[cfg(test)]
 mod tests;
+mod tex_cache;
+#[cfg(test)]
+mod tex_cache_tests;

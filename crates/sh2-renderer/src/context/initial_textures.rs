@@ -7,10 +7,14 @@ use super::{RenderContext, RendererConfig};
 pub(super) struct InitialTextures {
     pub shadow_depth_texture: wgpu::Texture,
     pub shadow_depth_view: wgpu::TextureView,
-    pub pcss_shadow_depth_texture: wgpu::Texture,
-    pub pcss_shadow_depth_view: wgpu::TextureView,
-    pub shadow_atlas_depth_texture: wgpu::Texture,
-    pub shadow_atlas_depth_view: wgpu::TextureView,
+    /// 1x1 `Depth32Float` placeholder bound in place of lazy PCSS / Shadow Atlas depth targets
+    /// whenever those `native-upgrade` features are disabled (`SH2-295`).
+    pub dummy_depth_texture: wgpu::Texture,
+    pub dummy_depth_view: wgpu::TextureView,
+    /// 1x1 `Rgba16Float` placeholder bound in place of the lazy water refraction target when
+    /// no water surface is active (`SH2-295`).
+    pub dummy_hdr_color_texture: wgpu::Texture,
+    pub dummy_hdr_color_view: wgpu::TextureView,
     pub stencil_depth_texture: wgpu::Texture,
     pub stencil_depth_view: wgpu::TextureView,
     pub shadow_mask_texture: wgpu::Texture,
@@ -55,39 +59,38 @@ pub(super) fn create_initial_textures(
     let shadow_depth_view =
         shadow_depth_texture.create_view(&wgpu::TextureViewDescriptor::default());
 
-    let pcss_shadow_depth_texture = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("PCSS 2048x2048 Spotlight Shadow Depth Texture"),
+    let dummy_depth_texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("1x1 Fallback Depth32Float Texture (SH2-295)"),
         size: wgpu::Extent3d {
-            width: shadow::PCSS_SHADOW_MAP_SIZE,
-            height: shadow::PCSS_SHADOW_MAP_SIZE,
+            width: 1,
+            height: 1,
             depth_or_array_layers: 1,
         },
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
         format: RenderContext::DEPTH_FORMAT,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
         view_formats: &[],
     });
-    let pcss_shadow_depth_view =
-        pcss_shadow_depth_texture.create_view(&wgpu::TextureViewDescriptor::default());
+    let dummy_depth_view = dummy_depth_texture.create_view(&wgpu::TextureViewDescriptor::default());
 
-    let shadow_atlas_depth_texture = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("Multi-Light 4096x4096 Shadow Atlas Depth Texture (SH2-11)"),
+    let dummy_hdr_color_texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("1x1 Fallback Rgba16Float Texture (SH2-295)"),
         size: wgpu::Extent3d {
-            width: shadow::SHADOW_ATLAS_SIZE,
-            height: shadow::SHADOW_ATLAS_SIZE,
+            width: 1,
+            height: 1,
             depth_or_array_layers: 1,
         },
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
-        format: RenderContext::DEPTH_FORMAT,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+        format: RenderContext::HDR_FORMAT,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
     });
-    let shadow_atlas_depth_view =
-        shadow_atlas_depth_texture.create_view(&wgpu::TextureViewDescriptor::default());
+    let dummy_hdr_color_view =
+        dummy_hdr_color_texture.create_view(&wgpu::TextureViewDescriptor::default());
 
     let stencil_depth_texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("PS2 Stencil Shadow Depth24PlusStencil8 Texture"),
@@ -382,10 +385,10 @@ pub(super) fn create_initial_textures(
     InitialTextures {
         shadow_depth_texture,
         shadow_depth_view,
-        pcss_shadow_depth_texture,
-        pcss_shadow_depth_view,
-        shadow_atlas_depth_texture,
-        shadow_atlas_depth_view,
+        dummy_depth_texture,
+        dummy_depth_view,
+        dummy_hdr_color_texture,
+        dummy_hdr_color_view,
         stencil_depth_texture,
         stencil_depth_view,
         shadow_mask_texture,

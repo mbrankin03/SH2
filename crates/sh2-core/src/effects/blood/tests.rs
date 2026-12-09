@@ -230,3 +230,46 @@ fn bloody_footprint_chirality_matches_sh_james_effect_foot() {
         assert!((footprints[1].yaw_rad - yaw).abs() < 1e-6);
     }
 }
+
+#[test]
+fn blood_room_archives_lru_and_emitter_caps_enforced() {
+    let mut sys = BloodEffectSystem::new();
+
+    // Emitter caps match SLUS_202.28 0x00370910 (splash=20, pool=4).
+    for i in 0..40 {
+        sys.post_hit_splash(Vec3::new(i as f32, 0.0, 0.0), Vec3::Z);
+        sys.post_enemy_death_pool(Vec3::new(i as f32, 0.0, 0.0));
+    }
+    assert_eq!(
+        sys.active_emitter_counts(),
+        (MAX_BLOOD_SPLASH_EMITTERS, MAX_BLOOD_POOL_EMITTERS)
+    );
+
+    // Room archive LRU caps at MAX_ARCHIVED_BLOOD_ROOMS (16) and evicts oldest rooms.
+    for r in 0..(MAX_ARCHIVED_BLOOD_ROOMS + 6) {
+        let cur = format!("room_{r:02}");
+        let next = format!("room_{:02}", r + 1);
+        sys.post_impact(ImpactDescriptor {
+            kind: ImpactKind::FloorStain,
+            position_mm: Vec3::new(r as f32, 0.0, 0.0),
+            velocity_mm_s: Vec3::ZERO,
+            yaw_rad: 0.0,
+            mode: 0,
+        });
+        sys.on_room_change(&cur, &next, true);
+    }
+    assert_eq!(sys.archived_room_count(), MAX_ARCHIVED_BLOOD_ROOMS);
+
+    // Room 00 was evicted; returning to it yields 0 restored stains.
+    sys.on_room_change("scratch", "room_00", true);
+    assert_eq!(sys.active_counts().1, 0);
+
+    // Most recent archived room is still present and restores its stain.
+    let latest = format!("room_{:02}", MAX_ARCHIVED_BLOOD_ROOMS + 5);
+    sys.on_room_change("scratch", &latest, true);
+    assert_eq!(sys.active_counts().1, 1);
+
+    sys.reset_all();
+    assert_eq!(sys.archived_room_count(), 0);
+    assert_eq!(sys.active_emitter_counts(), (0, 0));
+}

@@ -3,10 +3,7 @@
 mod runtime;
 mod types;
 
-pub use types::{
-    GpuSkeletalPrimitive, SkeletalVertex, SkeletonBoneUniforms, TransparentSortSlot,
-    MAX_SKELETON_BONES,
-};
+pub use types::{GpuSkeletalPrimitive, SkeletalVertex, SkeletonBoneUniforms, MAX_SKELETON_BONES};
 
 use std::collections::HashMap;
 use std::num::NonZeroU64;
@@ -22,32 +19,16 @@ use super::material::{
     is_default_active_pose, is_james_model_name, pack_aligned_material_buffer_for_model_named,
     SkeletalMaterialUniforms,
 };
-use super::transparent_sort::{TransparentSortData, TransparentSortScratch};
-
-/// Per-mesh CPU state for 4096-bucket back-to-front transparent triangle sorting (`SH2-206`).
-struct MeshTransparentSortState {
-    data: TransparentSortData,
-    primary_scratch: TransparentSortScratch,
-    mirror_scratch: TransparentSortScratch,
-    reflection_scratch: TransparentSortScratch,
-    active_prims_scratch: Vec<bool>,
-}
+use super::transparent_sort::TransparentSortData;
 
 /// GPU-resident skeletal character mesh containing vertex, index, bone, and material uniform buffers.
 pub struct GpuSkeletalMesh {
     pub vertex_buffer: std::sync::Arc<wgpu::Buffer>,
     pub index_buffer: std::sync::Arc<wgpu::Buffer>,
-    /// Dynamic GPU index buffer holding per-frame 4096-bucket far-to-near sorted transparent
-    /// triangle indices (`SLUS_202.28` `0x0012a790` / `sh2pc.exe` `0x005041c0`, `SH2-206`).
-    pub transparent_index_buffer: Option<wgpu::Buffer>,
-    /// Secondary dynamic sorted transparent index buffer for planar mirror duplicates sharing this
-    /// mesh in the same frame.
-    pub mirror_transparent_index_buffer: Option<wgpu::Buffer>,
-    /// Dedicated dynamic sorted transparent index buffer for stenciled planar mirror
-    /// (`mirror_pass.rs`) and planar water reflection (`water_pass.rs`) passes sorted against
-    /// `refl_vp` (`SH2-206`).
-    pub reflection_transparent_index_buffer: Option<wgpu::Buffer>,
-    transparent_sort: Mutex<MeshTransparentSortState>,
+    /// Per-mesh transparent triangle metadata for 4096-bucket back-to-front Ordering Table sorting
+    /// (`SLUS_202.28` `0x0012a790` / `sh2pc.exe` `0x005041c0`). Sort scratch buffers live on the
+    /// single shared `SkeletalTransparentSortPool` rather than per-mesh (`SH2-294`).
+    transparent_sort: Mutex<TransparentSortData>,
     pub bone_buffer: wgpu::Buffer,
     pub bone_bind_group: wgpu::BindGroup,
     /// Secondary bone uniform buffer & bind group used when rendering a planar mirror reflection
@@ -178,36 +159,6 @@ impl GpuSkeletalMesh {
             });
         }
 
-        let (
-            transparent_index_buffer,
-            mirror_transparent_index_buffer,
-            reflection_transparent_index_buffer,
-        ) = if !transparent_sort_data.is_empty() {
-            let byte_size =
-                (transparent_sort_data.max_index_count() * std::mem::size_of::<u32>()) as u64;
-            let primary_buf = device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("Skeletal Transparent Sorted Index Buffer"),
-                size: byte_size,
-                usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            });
-            let mirror_buf = device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("Skeletal Mirror Transparent Sorted Index Buffer"),
-                size: byte_size,
-                usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            });
-            let reflection_buf = device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("Skeletal Reflection Transparent Sorted Index Buffer"),
-                size: byte_size,
-                usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            });
-            (Some(primary_buf), Some(mirror_buf), Some(reflection_buf))
-        } else {
-            (None, None, None)
-        };
-
         let vertex_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("Skeletal Mesh Vertex Buffer"),
             contents: bytemuck::cast_slice(&skeletal_vertices),
@@ -277,16 +228,7 @@ impl GpuSkeletalMesh {
         Self {
             vertex_buffer: std::sync::Arc::new(vertex_buffer),
             index_buffer: std::sync::Arc::new(index_buffer),
-            transparent_index_buffer,
-            mirror_transparent_index_buffer,
-            reflection_transparent_index_buffer,
-            transparent_sort: Mutex::new(MeshTransparentSortState {
-                data: transparent_sort_data,
-                primary_scratch: TransparentSortScratch::default(),
-                mirror_scratch: TransparentSortScratch::default(),
-                reflection_scratch: TransparentSortScratch::default(),
-                active_prims_scratch: Vec::new(),
-            }),
+            transparent_sort: Mutex::new(transparent_sort_data),
             bone_buffer,
             bone_bind_group,
             mirror_bone_buffer,
@@ -344,57 +286,16 @@ impl GpuSkeletalMesh {
             }],
         });
 
-        let (
-            transparent_index_buffer,
-            mirror_transparent_index_buffer,
-            reflection_transparent_index_buffer,
-            transparent_sort_data,
-        ) = {
-            let sort_data = self
-                .transparent_sort
-                .lock()
-                .map(|g| g.data.clone())
-                .unwrap_or_default();
-            let (t_buf, m_buf, r_buf) = if let Some(ref existing) = self.transparent_index_buffer {
-                let byte_size = existing.size();
-                let primary_buf = device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("Skeletal Instance Transparent Sorted Index Buffer"),
-                    size: byte_size,
-                    usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                });
-                let mirror_buf = device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("Skeletal Instance Mirror Transparent Sorted Index Buffer"),
-                    size: byte_size,
-                    usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                });
-                let reflection_buf = device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("Skeletal Instance Reflection Transparent Sorted Index Buffer"),
-                    size: byte_size,
-                    usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                });
-                (Some(primary_buf), Some(mirror_buf), Some(reflection_buf))
-            } else {
-                (None, None, None)
-            };
-            (t_buf, m_buf, r_buf, sort_data)
-        };
+        let transparent_sort_data = self
+            .transparent_sort
+            .lock()
+            .map(|g| g.clone())
+            .unwrap_or_default();
 
         Self {
             vertex_buffer: std::sync::Arc::clone(&self.vertex_buffer),
             index_buffer: std::sync::Arc::clone(&self.index_buffer),
-            transparent_index_buffer,
-            mirror_transparent_index_buffer,
-            reflection_transparent_index_buffer,
-            transparent_sort: Mutex::new(MeshTransparentSortState {
-                data: transparent_sort_data,
-                primary_scratch: TransparentSortScratch::default(),
-                mirror_scratch: TransparentSortScratch::default(),
-                reflection_scratch: TransparentSortScratch::default(),
-                active_prims_scratch: Vec::new(),
-            }),
+            transparent_sort: Mutex::new(transparent_sort_data),
             bone_buffer,
             bone_bind_group,
             mirror_bone_buffer,

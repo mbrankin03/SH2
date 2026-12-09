@@ -158,12 +158,7 @@ pub(super) fn init_window_and_gpu(
         startup_config.video.hdr_paper_white_nits as f32,
     ));
     let blitter = SurfaceBlitter::new(&device, surface_format);
-    let blit_src_view = if hdr_active {
-        &render_ctx.hdr_output_resources.output_view
-    } else {
-        &render_ctx.ldr_output_view
-    };
-    let blit_bind_group = blitter.create_bind_group(&device, blit_src_view);
+    let blit_bind_group = render_ctx.create_present_blit_bind_group(&blitter);
 
     GpuSurfaceBundle {
         window,

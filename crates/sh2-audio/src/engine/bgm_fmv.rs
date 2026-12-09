@@ -12,11 +12,11 @@ use kira::{
     tween::{Easing, Tween},
     Volume,
 };
-use sh2_assets::{AdxStreamDecoder, AixStreamDecoder, BinkAudioStream, DecodedAdx, WavEntry};
+use sh2_assets::{AdxStreamDecoder, AixStreamDecoder, BinkAudioStream, DecodedAdx};
 
 use crate::streaming::{StreamingBgmSoundData, StreamingBgmSource, StreamingFmvSoundData};
 
-use super::{adx_to_frames_48k, wav_entry_to_frames, AudioEngine, AudioError, LoopRegionSamples};
+use super::{adx_to_frames_48k, AudioEngine, AudioError, LoopRegionSamples};
 
 /// Idempotently pauses or resumes a Kira [`StaticSoundHandle`] by inspecting its live
 /// [`PlaybackState`] so per-frame modal sync never retriggers pause/resume tweens (`SH2-261`).
@@ -415,17 +415,17 @@ impl AudioEngine {
             .or(self.bgm_track.as_ref())
             .ok_or_else(|| AudioError::InitError("No fmv/bgm track".into()))?;
 
-        let wav = WavEntry {
-            id: 0,
-            sample_rate: sample_rate.max(8000),
-            channels: 2,
-            bits_per_sample: 16,
-            loops: false,
-            loop_start: 0,
-            loop_end: 0,
-            data: pcm_s16le.to_vec(),
-        };
-        let frames = wav_entry_to_frames(&wav);
+        let sample_rate = sample_rate.max(8000);
+        let frames: Vec<kira::Frame> = pcm_s16le
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|c| {
+                let l = i16::from_le_bytes([c[0], c[1]]) as f32 / 32768.0;
+                let r = i16::from_le_bytes([c[2], c[3]]) as f32 / 32768.0;
+                kira::Frame::new(l, r)
+            })
+            .collect();
         let settings = StaticSoundSettings::new()
             .output_destination(fmv_track)
             .volume(Volume::Amplitude(
@@ -433,7 +433,7 @@ impl AudioEngine {
             ));
 
         let sound_data = StaticSoundData {
-            sample_rate: wav.sample_rate,
+            sample_rate,
             frames: Arc::from(frames),
             settings,
             slice: None,

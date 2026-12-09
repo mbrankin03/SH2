@@ -9,21 +9,25 @@ mod loader;
 mod playback;
 mod spatial;
 
+pub use loader::slice_prepared_sfx_time_range;
+
 use crate::dsp_resample::PreparedSfx;
 use crate::spatial_voice::SpatialVoiceHandle;
 use crate::{AudioEngine, AudioError};
 use kira::sound::static_sound::StaticSoundHandle;
-use sh2_assets::formats::sound::{AfsArchiveIndex, WavEntry};
+use lru::LruCache;
+use sh2_assets::formats::sound::{AfsArchiveIndex, SddataEntryMeta, WavEntry};
 use sh2_core::AudioPackPreference;
 use std::collections::{HashMap, VecDeque};
+use std::num::NonZeroUsize;
 use std::path::PathBuf;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 /// Lightweight reference to a sound effect payload inside [`MenuAudioBank`] that avoids cloning
 /// `WavEntry` PCM buffers at bank initialization (`SH2-179`).
 #[derive(Debug, Clone)]
 pub enum SfxSourceRef {
-    /// Zero-based index into [`MenuAudioBank::entries`] (`sddata.bin`).
+    /// Zero-based index into [`MenuAudioBank::sddata_meta`] (`sddata.bin`).
     SddataIndex(usize),
     /// Zero-based index into [`MenuAudioBank::voice_afs_sfx`] (`voice.afs`).
     VoiceAfsIndex(usize),
@@ -45,6 +49,13 @@ impl SfxSourceRef {
         }
     }
 }
+
+/// Maximum number of resampled 48 kHz `sddata.bin` [`PreparedSfx`] buffers retained simultaneously
+/// in `MenuAudioBank::prepared_sddata` (`SH2-297`).
+///
+/// Covers active-stage footsteps, weapons, UI cues, and 4-track Pocket Radio static while bounding
+/// resident SFX RAM instead of retaining all 417 entries permanently.
+pub const SDDATA_PREPARED_LRU_CAPACITY: usize = 64;
 
 /// Maximum number of decoded `voice.afs` entries retained simultaneously in
 /// [`MenuAudioBank::voice_afs_sfx`] (`SH2-176`).
@@ -95,12 +106,14 @@ pub struct MenuAudioBank {
     pub data_root: Option<PathBuf>,
     /// Resolved `sh2e/` directory path for on-demand extra WAV loading (`SH2-62`).
     pub ee_root: Option<PathBuf>,
-    /// All 417 RIFF WAVE entries extracted from `sddata.bin` (`0..=416`).
-    pub entries: Vec<WavEntry>,
-    /// Lazy per-index cache of prepared 48 kHz `Arc<[Frame]>` buffers for [`Self::entries`] (`SH2-179`).
-    pub(super) prepared_sddata: Vec<OnceLock<PreparedSfx>>,
-    /// Bounded LRU cache of decoded `voice.afs` entries (`Arc<WavEntry>` avoids cloning multi-MB PCM payloads; `SH2-176`).
-    pub voice_afs_sfx: HashMap<usize, Arc<WavEntry>>,
+    /// Lightweight file-offset metadata for all 417 RIFF WAVE entries in `sddata.bin` (`0..=416`, `SH2-297`).
+    pub sddata_meta: Vec<SddataEntryMeta>,
+    /// Optional in-memory `sddata.bin` PCM entries used only by synthetic unit-test banks without a disk file.
+    pub(super) inline_sddata_entries: Vec<WavEntry>,
+    /// Bounded LRU cache of lazily prepared 48 kHz `Arc<[Frame]>` buffers for `sddata.bin` (`SH2-297`).
+    pub(super) prepared_sddata: Mutex<LruCache<usize, PreparedSfx>>,
+    /// Bounded LRU cache of pre-resampled 48 kHz `voice.afs` [`PreparedSfx`] entries (`SH2-176`, `SH2-297`).
+    pub voice_afs_sfx: HashMap<usize, PreparedSfx>,
     /// Recency order for [`Self::voice_afs_sfx`] (front = least recently used, back = most recently used).
     pub(super) voice_afs_lru: VecDeque<usize>,
     /// Menu cursor move (`10000` / `sddata[293]`).
@@ -138,6 +151,43 @@ pub struct MenuAudioBank {
     pub active_spatial_voices: HashMap<u32, SpatialVoiceHandle>,
     /// Tracks whether spatial and looping 2D handles are currently hard-paused (`SH2-261`).
     pub(super) spatial_handles_paused: bool,
+}
+
+impl MenuAudioBank {
+    /// Creates an empty [`MenuAudioBank`] with a bounded `prepared_sddata` LRU cache of `sddata_cap` entries.
+    pub(super) fn new_empty(loaded_source: AudioPackPreference, sddata_cap: usize) -> Self {
+        let cap = NonZeroUsize::new(sddata_cap.max(1)).expect("non-zero LRU capacity");
+        Self {
+            loaded_source,
+            sddata_path: None,
+            voice_afs_path: None,
+            voice_afs_index: None,
+            data_root: None,
+            ee_root: None,
+            sddata_meta: Vec::new(),
+            inline_sddata_entries: Vec::new(),
+            prepared_sddata: Mutex::new(LruCache::new(cap)),
+            voice_afs_sfx: HashMap::new(),
+            voice_afs_lru: VecDeque::new(),
+            cursor_move: None,
+            confirm: None,
+            cancel: None,
+            game_start: None,
+            save_sound: None,
+            flashlight_on: None,
+            flashlight_off: None,
+            closet_bonus_audio: None,
+            machi_steps_audio: None,
+            footstep: None,
+            step_parity: false,
+            last_footstep_handle: None,
+            active_cut_audio_handle: None,
+            active_looping_2d_handles: HashMap::new(),
+            active_spatial_handles: HashMap::new(),
+            active_spatial_voices: HashMap::new(),
+            spatial_handles_paused: false,
+        }
+    }
 }
 
 impl Drop for MenuAudioBank {

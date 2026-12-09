@@ -139,6 +139,23 @@ pub fn clamp_nonzero_bc3_alpha(blocks: &mut [u8]) {
 /// Parses a pre-compressed `.dds` file (`DXT1`, `DXT5`, or `DX10` BC1/BC3/BC7) without decoding
 /// to RGBA8, extracting all valid 4x4-aligned mip levels for direct GPU upload (`SH2-219`).
 pub fn parse_dds_precompressed(data: &[u8]) -> Result<PrecompressedDds, AssetError> {
+    parse_dds_precompressed_inner(data, None)
+}
+
+/// Parses only mip level 0 of a pre-compressed `.dds` file (`DXT1`, `DXT5`, or `DX10` BC1/BC3/BC7)
+/// without allocating or copying lower mip levels `1..N` (`SH2-295`).
+///
+/// Used by 4K `.map` albedo override paths that only retain level 0 (`MapTexture::data`) before
+/// generating alpha-coverage-preserving mipmaps on upload, while keeping [`parse_dds_precompressed`]
+/// intact for Tier-1 zero-reencode BC normal-map mip chains.
+pub fn parse_dds_precompressed_level0(data: &[u8]) -> Result<PrecompressedDds, AssetError> {
+    parse_dds_precompressed_inner(data, Some(1))
+}
+
+fn parse_dds_precompressed_inner(
+    data: &[u8],
+    max_mip_levels: Option<u32>,
+) -> Result<PrecompressedDds, AssetError> {
     if data.len() < 128 {
         return Err(AssetError::BufferUnderflow {
             required: 128,
@@ -194,13 +211,17 @@ pub fn parse_dds_precompressed(data: &[u8]) -> Result<PrecompressedDds, AssetErr
         ));
     }
 
+    let target_mips = match max_mip_levels {
+        Some(limit) => declared_mips.min(limit.max(1)),
+        None => declared_mips,
+    };
     let block_bytes = format.block_bytes();
-    let mut mip_levels = Vec::with_capacity(declared_mips.min(16) as usize);
+    let mut mip_levels = Vec::with_capacity(target_mips.min(16) as usize);
     let mut ofs = payload_offset;
     let mut mw = width;
     let mut mh = height;
 
-    for level in 0..declared_mips {
+    for level in 0..target_mips {
         if level > 0 && (mw < 4 || mh < 4 || !mw.is_multiple_of(4) || !mh.is_multiple_of(4)) {
             break;
         }

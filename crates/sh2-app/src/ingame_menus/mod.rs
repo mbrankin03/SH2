@@ -16,8 +16,10 @@ mod save_load;
 mod tests;
 
 pub(crate) use actions::{apply_inventory_action, build_player_snapshot};
-pub(crate) use assets::{ensure_gameover_tex_loaded, ensure_red_cross_tex_loaded};
-use assets::{ensure_item_atlas_loaded, ensure_map_sheet_loaded, ensure_memo_assets_loaded};
+pub(crate) use assets::{
+    ensure_gameover_tex_loaded, ensure_item_atlas_loaded, ensure_red_cross_tex_loaded,
+};
+use assets::{ensure_map_sheet_loaded, ensure_memo_assets_loaded};
 use input::key_to_nav;
 pub(crate) use input::{
     handle_key_input, handle_mouse_click, handle_mouse_move, handle_mouse_right_click,
@@ -124,18 +126,14 @@ impl InGameMenuState {
             || self.save_load.is_some()
     }
 
-    /// Closes all single-screen in-game menus cleanly (e.g. when returning to Main Menu)
-    /// and releases transient decoded texture caches (`SH2-175`).
-    pub fn close_all(&mut self) {
-        self.inventory.close();
-        self.map_viewer.close();
-        self.memo_reader.close();
-        self.memo_opened_from_inventory = false;
-        self.held_map_pan = [false; 4];
-        self.options_from_inventory = false;
-        self.options_closing_to_inventory = false;
-        self.options_fade_alpha = 0.0;
-        self.save_load = None;
+    /// Releases all cached decoded menu textures (including the 64 MiB SH2:EE `itemmenu2.tex`
+    /// atlas and low-health red cross) so VRAM/RAM is reclaimed on room exit and live texture
+    /// quality changes reload at the new tier (`SH2-294`).
+    pub fn invalidate_texture_caches(&mut self) {
+        self.cached_item_atlas = None;
+        self.item_atlas_loaded = false;
+        self.cached_red_cross_tex = None;
+        self.red_cross_tex_loaded = false;
         self.cached_examine_tex = None;
         self.cached_gameover_tex = None;
         self.gameover_tex_loaded = false;
@@ -146,6 +144,21 @@ impl InGameMenuState {
         self.cached_map_cursor = None;
         self.cached_memo_backdrop = None;
         self.cached_memo_layer = None;
+    }
+
+    /// Closes all single-screen in-game menus cleanly (e.g. when returning to Main Menu)
+    /// and releases transient decoded texture caches (`SH2-175`, `SH2-294`).
+    pub fn close_all(&mut self) {
+        self.inventory.close();
+        self.map_viewer.close();
+        self.memo_reader.close();
+        self.memo_opened_from_inventory = false;
+        self.held_map_pan = [false; 4];
+        self.options_from_inventory = false;
+        self.options_closing_to_inventory = false;
+        self.options_fade_alpha = 0.0;
+        self.save_load = None;
+        self.invalidate_texture_caches();
     }
 
     /// Advances active menu animations (Health ECG sweep/pulse, carousel rotation, map zoom/pan/transcription, memo dim, save/load blink).

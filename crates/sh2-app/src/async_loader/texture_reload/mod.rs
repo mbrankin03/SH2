@@ -1,6 +1,11 @@
-//! Non-blocking background texture-quality tier reload (`SH2-219`, Bug #24).
+//! Non-blocking background texture-quality tier reload (`SH2-219`, Bug #24, `SH2-294`).
 
+mod upload;
+pub(crate) use upload::step_prepared_texture_reload_upload;
+
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver};
+use std::sync::Arc;
 
 use sh2_core::campaign::CampaignNpcKind;
 use sh2_core::config::WorldTextureQuality;
@@ -61,11 +66,38 @@ pub(crate) struct PreparedTextureReload {
 }
 
 /// Handle to an in-flight background texture quality reload job.
+///
+/// Dropping this handle (e.g. via `cancel_all()` or a newer `apply_texture_quality_async`)
+/// sets `cancel` so the background worker aborts before the next decode step (`SH2-294`).
 pub(crate) struct PendingTextureReload {
     pub generation: u64,
     pub quality: WorldTextureQuality,
     pub enable_sh2ee_world_fixes: bool,
+    pub cancel: Arc<AtomicBool>,
     pub rx: Receiver<PreparedTextureReload>,
+}
+
+impl Drop for PendingTextureReload {
+    fn drop(&mut self) {
+        self.cancel.store(true, Ordering::Release);
+    }
+}
+
+fn prepare_char_tasks_cancellable<K>(
+    tasks: Vec<ReloadCharTask<K>>,
+    quality: WorldTextureQuality,
+    supports_bc: bool,
+    cancel: &AtomicBool,
+) -> Option<Vec<(K, Vec<PreparedCharacterTextureSlot>)>> {
+    let mut out = Vec::with_capacity(tasks.len());
+    for t in tasks {
+        if cancel.load(Ordering::Acquire) {
+            return None;
+        }
+        let slots = prepare_character_texture_reload_cpu(t.name, &t.source, quality, supports_bc);
+        out.push((t.key, slots));
+    }
+    Some(out)
 }
 
 /// Spawns a background worker thread that prepares all active character, NPC, prop, enemy,
@@ -91,6 +123,7 @@ pub(crate) fn spawn_texture_reload(
         && state.loaded_sh2ee_world_fixes != enable_sh2ee_world_fixes;
 
     let map_reload_spec: Option<MapReloadSpec> = match state.active_map_source {
+        ActiveMapSource::None => None,
         ActiveMapSource::Campaign => {
             state
                 .campaign_loaded_room
@@ -215,10 +248,15 @@ pub(crate) fn spawn_texture_reload(
             (Vec::new(), None)
         };
 
+    let cancel = Arc::new(AtomicBool::new(false));
+    let worker_cancel = Arc::clone(&cancel);
     let (tx, rx) = mpsc::channel();
     let _ = std::thread::Builder::new()
         .name("sh2-tex-quality-reload".to_string())
         .spawn(move || {
+            if worker_cancel.load(Ordering::Acquire) {
+                return;
+            }
             let mut indoor_companion_maps = Vec::new();
             let indoor_map = map_reload_spec.and_then(|spec| match spec {
                 MapReloadSpec::Campaign {
@@ -230,18 +268,31 @@ pub(crate) fn spawn_texture_reload(
                     quality,
                     enable_sh2ee_world_fixes,
                 )
-                .map(|m| {
-                    indoor_companion_maps = load_indoor_companion_maps_for_quality_with_fixes(
+                .and_then(|m| {
+                    if worker_cancel.load(Ordering::Acquire) {
+                        return None;
+                    }
+                    let companions = load_indoor_companion_maps_for_quality_with_fixes(
                         &m,
                         &map_rel_path,
                         &room_id,
                         quality,
                         enable_sh2ee_world_fixes,
-                    )
-                    .into_iter()
-                    .map(|comp| PreparedMapAssets::prepare_cpu(comp, quality, supports_bc))
-                    .collect();
-                    PreparedMapAssets::prepare_cpu(m, quality, supports_bc)
+                    );
+                    for comp in companions {
+                        if worker_cancel.load(Ordering::Acquire) {
+                            return None;
+                        }
+                        indoor_companion_maps.push(PreparedMapAssets::prepare_cpu(
+                            comp,
+                            quality,
+                            supports_bc,
+                        ));
+                    }
+                    if worker_cancel.load(Ordering::Acquire) {
+                        return None;
+                    }
+                    Some(PreparedMapAssets::prepare_cpu(m, quality, supports_bc))
                 }),
                 MapReloadSpec::TestRoom(room) => {
                     let (map, _, _, _) = find_map_file_for_room_for_quality_with_fixes(
@@ -249,6 +300,9 @@ pub(crate) fn spawn_texture_reload(
                         quality,
                         enable_sh2ee_world_fixes,
                     );
+                    if worker_cancel.load(Ordering::Acquire) {
+                        return None;
+                    }
                     Some(PreparedMapAssets::prepare_cpu(map, quality, supports_bc))
                 }
                 #[cfg(feature = "dev-tools")]
@@ -271,75 +325,55 @@ pub(crate) fn spawn_texture_reload(
                         )
                         .0
                     });
+                    if worker_cancel.load(Ordering::Acquire) {
+                        return None;
+                    }
                     Some(PreparedMapAssets::prepare_cpu(map, quality, supports_bc))
                 }
             });
+            if worker_cancel.load(Ordering::Acquire) {
+                return;
+            }
             let character = character_task.map(|t| {
                 prepare_character_texture_reload_cpu(t.name, &t.source, quality, supports_bc)
             });
+            if worker_cancel.load(Ordering::Acquire) {
+                return;
+            }
             let maria = maria_task.map(|t| {
                 prepare_character_texture_reload_cpu(t.name, &t.source, quality, supports_bc)
             });
-            let npcs = npc_tasks
-                .into_iter()
-                .map(|t| {
-                    let slots = prepare_character_texture_reload_cpu(
-                        t.name,
-                        &t.source,
-                        quality,
-                        supports_bc,
-                    );
-                    (t.key, slots)
-                })
-                .collect();
-            let props = prop_tasks
-                .into_iter()
-                .map(|t| {
-                    let slots = prepare_character_texture_reload_cpu(
-                        t.name,
-                        &t.source,
-                        quality,
-                        supports_bc,
-                    );
-                    (t.key, slots)
-                })
-                .collect();
-            let pickups = pickup_tasks
-                .into_iter()
-                .map(|t| {
-                    let slots = prepare_character_texture_reload_cpu(
-                        t.name,
-                        &t.source,
-                        quality,
-                        supports_bc,
-                    );
-                    (t.key, slots)
-                })
-                .collect();
-            let enemies = enemy_tasks
-                .into_iter()
-                .map(|t| {
-                    let slots = prepare_character_texture_reload_cpu(
-                        t.name,
-                        &t.source,
-                        quality,
-                        supports_bc,
-                    );
-                    (t.key, slots)
-                })
-                .collect();
-            let drama_actors = drama_actor_tasks
-                .into_iter()
-                .map(|t| {
-                    let slots = prepare_character_texture_reload_cpu(
-                        t.name,
-                        &t.source,
-                        quality,
-                        supports_bc,
-                    );
-                    (t.key, slots)
-                })
-                .collect();
+            let Some(npcs) =
+                prepare_char_tasks_cancellable(npc_tasks, quality, supports_bc, &worker_cancel)
+            else {
+                return;
+            };
+            let Some(props) =
+                prepare_char_tasks_cancellable(prop_tasks, quality, supports_bc, &worker_cancel)
+            else {
+                return;
+            };
+            let Some(pickups) =
+                prepare_char_tasks_cancellable(pickup_tasks, quality, supports_bc, &worker_cancel)
+            else {
+                return;
+            };
+            let Some(enemies) =
+                prepare_char_tasks_cancellable(enemy_tasks, quality, supports_bc, &worker_cancel)
+            else {
+                return;
+            };
+            let Some(drama_actors) = prepare_char_tasks_cancellable(
+                drama_actor_tasks,
+                quality,
+                supports_bc,
+                &worker_cancel,
+            ) else {
+                return;
+            };
+            if worker_cancel.load(Ordering::Acquire) {
+                return;
+            }
             let mut drama_companion_maps = Vec::new();
             let drama_stage_map = drama_stage_map_spec.and_then(|(path, stage_name)| {
                 load_map_for_quality_from_roots_with_fixes(
@@ -348,20 +382,36 @@ pub(crate) fn spawn_texture_reload(
                     quality,
                     enable_sh2ee_world_fixes,
                 )
-                .map(|m| {
-                    drama_companion_maps = load_indoor_companion_maps_for_quality_with_fixes(
+                .and_then(|m| {
+                    if worker_cancel.load(Ordering::Acquire) {
+                        return None;
+                    }
+                    let companions = load_indoor_companion_maps_for_quality_with_fixes(
                         &m,
                         &path,
                         &stage_name,
                         quality,
                         enable_sh2ee_world_fixes,
-                    )
-                    .into_iter()
-                    .map(|comp| PreparedMapAssets::prepare_cpu(comp, quality, supports_bc))
-                    .collect();
-                    PreparedMapAssets::prepare_cpu(m, quality, supports_bc)
+                    );
+                    for comp in companions {
+                        if worker_cancel.load(Ordering::Acquire) {
+                            return None;
+                        }
+                        drama_companion_maps.push(PreparedMapAssets::prepare_cpu(
+                            comp,
+                            quality,
+                            supports_bc,
+                        ));
+                    }
+                    if worker_cancel.load(Ordering::Acquire) {
+                        return None;
+                    }
+                    Some(PreparedMapAssets::prepare_cpu(m, quality, supports_bc))
                 })
             });
+            if worker_cancel.load(Ordering::Acquire) {
+                return;
+            }
 
             let _ = tx.send(PreparedTextureReload {
                 quality,
@@ -387,143 +437,28 @@ pub(crate) fn spawn_texture_reload(
         generation,
         quality,
         enable_sh2ee_world_fixes,
+        cancel,
         rx,
     }
 }
 
-/// Incrementally uploads at most ONE prepared asset group per frame (`indoor_map`, `character`,
-/// `maria`, 1 NPC, 1 prop, 1 enemy, 1 cutscene actor, or `drama_stage_map`) so switching to 4K
-/// textures never causes a single-frame GPU upload hitch (`SH2-219`, Bug #24).
-///
-/// Returns `true` when all prepared textures have been uploaded and `state.loaded_texture_quality`
-/// has been updated.
-pub(crate) fn step_prepared_texture_reload_upload(
-    state: &mut AppState,
-    prepared: &mut PreparedTextureReload,
-) -> bool {
-    let quality = prepared.quality;
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-    if let Some(prep_map) = prepared.indoor_map.take() {
-        let map_still_matches = state.active_map_source == prepared.expected_map_source
-            && match state.active_map_source {
-                ActiveMapSource::Campaign => {
-                    state
-                        .campaign_loaded_room
-                        .as_ref()
-                        .map(|(m, _)| m.room_id.as_str())
-                        == prepared.expected_campaign_room_id.as_deref()
-                }
-                _ => true,
-            };
-        if map_still_matches {
-            let assets = prep_map.upload_to_gpu(&state.render_ctx);
-            state.gpu_map = assets.gpu_map;
-            state.map_texture_bind_groups = assets.texture_bind_groups;
-            state.companion_gpu_maps = std::mem::take(&mut prepared.indoor_companion_maps)
-                .into_iter()
-                .map(|comp| {
-                    let comp_assets = comp.upload_to_gpu(&state.render_ctx);
-                    (comp_assets.gpu_map, comp_assets.texture_bind_groups)
-                })
-                .collect();
-            if let Some((_, ref mut loaded_q)) = state.campaign_loaded_room {
-                *loaded_q = quality;
-            }
-            return false;
-        }
+    #[test]
+    fn pending_texture_reload_drop_sets_cancel_flag() {
+        let cancel = Arc::new(AtomicBool::new(false));
+        let (_tx, rx) = mpsc::channel();
+        let pending = PendingTextureReload {
+            generation: 1,
+            quality: WorldTextureQuality::Sh2eeHd,
+            enable_sh2ee_world_fixes: false,
+            cancel: Arc::clone(&cancel),
+            rx,
+        };
+        assert!(!cancel.load(Ordering::Acquire));
+        drop(pending);
+        assert!(cancel.load(Ordering::Acquire));
     }
-
-    if let Some(slots) = prepared.character.take() {
-        if let Some(ref mut asset) = state.character {
-            asset.apply_prepared_textures(&state.render_ctx, quality, &slots);
-            return false;
-        }
-    }
-
-    if let Some(slots) = prepared.maria.take() {
-        if let Some(ref mut asset) = state.maria {
-            asset.apply_prepared_textures(&state.render_ctx, quality, &slots);
-            return false;
-        }
-    }
-
-    if let Some((key, slots)) = prepared.npcs.pop() {
-        state
-            .campaign_npcs
-            .apply_prepared_texture_reload(&state.render_ctx, key, quality, &slots);
-        return false;
-    }
-
-    if let Some((key, slots)) = prepared.props.pop() {
-        state.campaign_stage_props.apply_prepared_texture_reload(
-            &state.render_ctx,
-            key,
-            quality,
-            &slots,
-        );
-        return false;
-    }
-
-    if let Some((key, slots)) = prepared.pickups.pop() {
-        state.campaign_pickups.apply_prepared_texture_reload(
-            &state.render_ctx,
-            key,
-            quality,
-            &slots,
-        );
-        return false;
-    }
-
-    if let Some((slot, slots)) = prepared.enemies.pop() {
-        state
-            .enemy_assets
-            .apply_prepared_texture_reload(&state.render_ctx, slot, quality, &slots);
-        return false;
-    }
-
-    if let Some((idx, slots)) = prepared.drama_actors.pop() {
-        if let Some(ref mut session) = state.drama_demo_session {
-            if Some(session.catalog_index) == prepared.expected_drama_catalog_index {
-                if let Some(Some(actor)) = session.actor_assets.get_mut(idx) {
-                    actor.apply_prepared_textures(&state.render_ctx, quality, &slots);
-                    return false;
-                }
-            }
-        }
-    }
-
-    if let Some(prep_map) = prepared.drama_stage_map.take() {
-        if let Some(ref mut session) = state.drama_demo_session {
-            if Some(session.catalog_index) == prepared.expected_drama_catalog_index {
-                let assets = prep_map.upload_to_gpu(&state.render_ctx);
-                session.stage_gpu_map = Some(assets.gpu_map);
-                session.stage_texture_bind_groups = Some(assets.texture_bind_groups);
-                session.companion_stage_maps = std::mem::take(&mut prepared.drama_companion_maps)
-                    .into_iter()
-                    .map(|comp| {
-                        let comp_assets = comp.upload_to_gpu(&state.render_ctx);
-                        (comp_assets.gpu_map, comp_assets.texture_bind_groups)
-                    })
-                    .collect();
-                session.loaded_quality = quality;
-                session.loaded_sh2ee_world_fixes = prepared.enable_sh2ee_world_fixes;
-                return false;
-            }
-        }
-    }
-
-    if let Some(ref mut session) = state.drama_demo_session {
-        if Some(session.catalog_index) == prepared.expected_drama_catalog_index {
-            session.loaded_quality = quality;
-            session.loaded_sh2ee_world_fixes = prepared.enable_sh2ee_world_fixes;
-        }
-    }
-
-    state.loaded_texture_quality = quality;
-    state.loaded_sh2ee_world_fixes = prepared.enable_sh2ee_world_fixes;
-    tracing::info!(
-        "[Options] Completed incremental async texture quality reload (tier={:?})",
-        quality
-    );
-    true
 }

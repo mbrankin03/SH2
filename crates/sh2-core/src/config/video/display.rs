@@ -200,7 +200,7 @@ impl FrameRateCap {
 }
 
 /// 4-tier World (`.map`) & Character (`.mdl`) texture quality setting (`SH2-92`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 pub enum WorldTextureQuality {
     /// 4K AI Super-Resolution Albedo + Colab Neural PBR Normal & Roughness Maps
     /// (`mods/sh2_4k_pbr_colab/` Marigold v1.1), falling back to `Ai4kMaster` -> `Sh2eeHd` -> `OriginalPs2`.

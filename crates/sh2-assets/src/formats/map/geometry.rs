@@ -263,7 +263,11 @@ fn parse_decals(data: &[u8], base: usize, map: &mut MapFile) -> Result<(), Asset
             let strip_count = read_u32(data, p + 12)? as usize;
             p += 16;
 
-            let mut tris = Vec::new();
+            let est_tris = strip_count
+                .saturating_mul(strip_len.saturating_sub(2))
+                .saturating_mul(3)
+                .min(indices.len().saturating_mul(3));
+            let mut tris = Vec::with_capacity(est_tris);
             for _ in 0..strip_count {
                 if cursor + strip_len <= indices.len() {
                     let sub_indices = &indices[cursor..cursor + strip_len];
@@ -434,11 +438,12 @@ fn collect_batch(
     bounds_min: [f32; 3],
     bounds_max: [f32; 3],
 ) {
-    let mut used_map = HashMap::new();
-    let mut batch_pos = Vec::new();
-    let mut batch_uv = Vec::new();
-    let mut batch_col = Vec::new();
-    let mut batch_nrm = Vec::new();
+    let est_verts = tris.len().min(sec.positions.len());
+    let mut used_map = HashMap::with_capacity(est_verts);
+    let mut batch_pos = Vec::with_capacity(est_verts);
+    let mut batch_uv = Vec::with_capacity(est_verts);
+    let mut batch_col = Vec::with_capacity(est_verts);
+    let mut batch_nrm = Vec::with_capacity(est_verts);
     let mut batch_indices = Vec::with_capacity(tris.len());
 
     for &idx in tris {

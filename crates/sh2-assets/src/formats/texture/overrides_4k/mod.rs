@@ -7,7 +7,9 @@ use super::zip_archive::{
 };
 use super::{DecodedTexture, TextureLoader};
 use crate::error::AssetError;
-use crate::formats::dxt::{parse_dds_precompressed, PrecompressedDds};
+use crate::formats::dxt::{
+    parse_dds_precompressed, parse_dds_precompressed_level0, PrecompressedDds,
+};
 use std::fs;
 use std::path::Path;
 
@@ -19,13 +21,21 @@ impl TextureLoader {
         sub: &str,
         tex_id: u32,
         zip_candidates: &[&str],
+        level0_only: bool,
     ) -> Option<PrecompressedDds> {
+        let parse_dds = |bytes: &[u8]| {
+            if level0_only {
+                parse_dds_precompressed_level0(bytes)
+            } else {
+                parse_dds_precompressed(bytes)
+            }
+        };
         let rel_key = format!("{sub}/{tex_id}");
         if root.is_dir() {
             let p = root.join(sub).join(format!("{tex_id}.dds"));
             if p.is_file() {
                 if let Ok(bytes) = fs::read(&p) {
-                    if let Ok(dds) = parse_dds_precompressed(&bytes) {
+                    if let Ok(dds) = parse_dds(&bytes) {
                         return Some(dds);
                     }
                 }
@@ -37,7 +47,7 @@ impl TextureLoader {
                         read_raw_texture_bytes_from_stored_zip(&nested_zip, &rel_key)
                     {
                         if entry_name.ends_with(".dds") {
-                            if let Ok(dds) = parse_dds_precompressed(&bytes) {
+                            if let Ok(dds) = parse_dds(&bytes) {
                                 return Some(dds);
                             }
                         }
@@ -50,7 +60,7 @@ impl TextureLoader {
                 read_raw_texture_bytes_from_stored_zip(root, &rel_key)
             {
                 if entry_name.ends_with(".dds") {
-                    if let Ok(dds) = parse_dds_precompressed(&bytes) {
+                    if let Ok(dds) = parse_dds(&bytes) {
                         return Some(dds);
                     }
                 }
@@ -98,14 +108,19 @@ impl TextureLoader {
         None
     }
 
-    fn load_4k_override_dds_from_sub(&self, sub: &str, tex_id: u32) -> Option<PrecompressedDds> {
+    fn load_4k_override_dds_from_sub(
+        &self,
+        sub: &str,
+        tex_id: u32,
+        level0_only: bool,
+    ) -> Option<PrecompressedDds> {
         let root = self.ai_4k_dir.as_ref()?;
         let zip_candidates: &[&str] = if sub == "normal" {
             &["sh2_4k_normals_sobel.zip", "sh2_4k_normals.zip"]
         } else {
             &["sh2_4k_albedo.zip", "sh2_4k_textures.zip"]
         };
-        self.load_4k_override_dds_from_root(root, sub, tex_id, zip_candidates)
+        self.load_4k_override_dds_from_root(root, sub, tex_id, zip_candidates, level0_only)
     }
 
     fn load_4k_override_from_sub(&self, sub: &str, tex_id: u32) -> Option<DecodedTexture> {
@@ -119,16 +134,18 @@ impl TextureLoader {
     }
 
     /// Resolves a pre-compressed 4K `.dds` world `.map` texture override (`map/<tex_id>.dds`)
-    /// without decoding it to RGBA8 (`SH2-219`), honoring `exclude_map_tids` (`SH2-225`).
+    /// parsing only mip level 0 without decoding it to RGBA8 (`SH2-219`, `SH2-295`), honoring
+    /// `exclude_map_tids` (`SH2-225`).
     pub fn load_4k_map_texture_dds(&self, tex_id: u32) -> Option<PrecompressedDds> {
         if self.exclude_map_tids.contains(&tex_id) {
             return None;
         }
-        self.load_4k_override_dds_from_sub("map", tex_id)
+        self.load_4k_override_dds_from_sub("map", tex_id, true)
     }
 
     /// Resolves a pre-compressed 4K `.dds` normal + roughness map (`normal/<tex_id>.dds`) for the
-    /// requested mode (`prefer_neural_pbr`) without decoding it to RGBA8 (`SH2-219`).
+    /// requested mode (`prefer_neural_pbr`) retaining all mip levels for Tier-1 zero-reencode BC
+    /// upload (`SH2-219`).
     pub fn load_4k_normal_dds_for_mode(
         &self,
         tex_id: u32,
@@ -141,12 +158,13 @@ impl TextureLoader {
                     "normal",
                     tex_id,
                     &["sh2_4k_normals_neural_pbr.zip", "sh2_4k_normals.zip"],
+                    false,
                 ) {
                     return Some(dds);
                 }
             }
         }
-        self.load_4k_override_dds_from_sub("normal", tex_id)
+        self.load_4k_override_dds_from_sub("normal", tex_id, false)
     }
 
     /// Resolves and decodes a 4K AI upscaled world `.map` texture override (`map/<tex_id>.dds` or `.png`),

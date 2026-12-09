@@ -175,12 +175,12 @@ fn test_sh2_167_pocket_radio_driver_mapping_and_retail_sddata() {
     if data_root.join("sound/sddata.bin").exists() {
         let bank = MenuAudioBank::load_from_dirs(data_root, None);
         let tracks = bank
-            .radio_static_wavs()
+            .radio_static_prepared()
             .expect("retail sddata.bin must contain radio static entries 360..=363");
-        for (idx, wav) in tracks.iter().enumerate() {
+        for (idx, prepared) in tracks.iter().enumerate() {
             assert!(
-                !wav.data.is_empty(),
-                "radio static track {idx} (sddata[{}]) must have non-empty PCM data",
+                !prepared.frames.is_empty(),
+                "radio static track {idx} (sddata[{}]) must have non-empty prepared frames",
                 RADIO_STATIC_SDDATA_INDICES[idx]
             );
         }

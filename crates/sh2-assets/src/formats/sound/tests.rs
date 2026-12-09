@@ -76,5 +76,26 @@ fn parse_sddata_chunk_stepped_matches_retail_sddata_bins() {
             "{rel}[352] chainsaw idle must loop"
         );
         assert!(bank.entries[360].loops, "{rel}[360] radio static must loop");
+
+        // Verify streaming offset indexer (`SH2-297`) matches `parse_sddata` across all 417 entries.
+        let indexed = index_sddata_file(&path).expect("index retail sddata.bin");
+        assert_eq!(indexed.len(), bank.entries.len());
+        let mut f = std::fs::File::open(&path).expect("open retail sddata.bin");
+        for (idx, (meta, full)) in indexed.iter().zip(bank.entries.iter()).enumerate() {
+            assert_eq!(meta.sample_rate, full.sample_rate, "{rel}[{idx}] rate");
+            assert_eq!(meta.channels, full.channels, "{rel}[{idx}] channels");
+            assert_eq!(meta.loops, full.loops, "{rel}[{idx}] loops");
+            assert_eq!(meta.loop_start, full.loop_start, "{rel}[{idx}] loop_start");
+            assert_eq!(meta.loop_end, full.loop_end, "{rel}[{idx}] loop_end");
+            assert_eq!(
+                meta.pcm_byte_len as usize,
+                full.data.len(),
+                "{rel}[{idx}] len"
+            );
+            if idx == 0 || idx == 293 || idx == 352 || idx == 360 || idx == 416 {
+                let loaded = read_sddata_entry_from_reader(&mut f, meta).expect("read entry");
+                assert_eq!(loaded.data, full.data, "{rel}[{idx}] PCM bytes");
+            }
+        }
     }
 }

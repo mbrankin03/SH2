@@ -159,7 +159,7 @@ pub struct LakeWaterPipeline {
     pub reflection_view: wgpu::TextureView,
     pub reflection_depth_texture: wgpu::Texture,
     pub reflection_depth_view: wgpu::TextureView,
-    pub bind_group: wgpu::BindGroup,
+    pub bind_group: std::sync::RwLock<wgpu::BindGroup>,
     pub vertex_buffer: wgpu::Buffer,
     pub index_buffer: wgpu::Buffer,
     pub index_count: u32,
@@ -454,7 +454,7 @@ impl LakeWaterPipeline {
             reflection_view,
             reflection_depth_texture,
             reflection_depth_view,
-            bind_group,
+            bind_group: std::sync::RwLock::new(bind_group),
             vertex_buffer,
             index_buffer,
             index_count: indices.len() as u32,
@@ -521,15 +521,15 @@ impl LakeWaterPipeline {
         })
     }
 
-    /// Rebuilds the bind group after window resize (`refraction_view` / `depth_view` recreated).
+    /// Rebuilds the bind group after window resize or lazy water refraction target toggle.
     pub fn rebuild_bind_group(
-        &mut self,
+        &self,
         device: &wgpu::Device,
         refraction_view: &wgpu::TextureView,
         depth_view: &wgpu::TextureView,
         utility: &WaterUtilityTextures,
     ) {
-        self.bind_group = Self::create_bind_group(
+        let bg = Self::create_bind_group(
             device,
             &self.bind_group_layout,
             &self.uniform_buffer,
@@ -540,6 +540,9 @@ impl LakeWaterPipeline {
             depth_view,
             utility,
         );
+        if let Ok(mut guard) = self.bind_group.write() {
+            *guard = bg;
+        }
     }
 
     /// Uploads updated water uniforms and oar ripple state.
@@ -562,8 +565,11 @@ impl LakeWaterPipeline {
 
     /// Encodes the water surface draw call inside an active read-only-depth render pass.
     pub fn draw<'a>(&'a self, rpass: &mut wgpu::RenderPass<'a>) {
+        let Ok(bg) = self.bind_group.read() else {
+            return;
+        };
         rpass.set_pipeline(&self.pipeline);
-        rpass.set_bind_group(0, &self.bind_group, &[]);
+        rpass.set_bind_group(0, &*bg, &[]);
         rpass.set_vertex_buffer(0, self.vertex_buffer.slice(..));
         rpass.set_index_buffer(self.index_buffer.slice(..), wgpu::IndexFormat::Uint16);
         rpass.draw_indexed(0..self.index_count, 0, 0..1);

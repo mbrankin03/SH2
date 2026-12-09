@@ -123,7 +123,7 @@ impl RenderContext {
     }
 
     /// Encodes the unified Water Surface Pass (`SH2-80`, `SH2-104`, `SH2-199`):
-    /// 1. Copies the pre-water scene color (`target_texture`) into [`Self::water_refraction_texture`]
+    /// 1. Copies the pre-water scene color (`target_texture`) into [`Self::water_refraction_target`]
     ///    via `copy_texture_to_texture` (`WaterEnhancement.cpp` `WaterEnhancedGrabScreen`).
     /// 2. Opens a read-only-depth render pass (`depth_ops: None`) so water shaders can sample
     ///    `depth_view` via `texture_depth_2d` for native shoreline blending without a read/write hazard.

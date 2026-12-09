@@ -182,3 +182,120 @@ fn retail_adjacent_cb_tiles_share_cached_texture_bind_groups() {
     assert_eq!(pool.cached_texture_count(), 0);
     assert_eq!(pool.cached_bind_group_count(), 0);
 }
+
+#[test]
+fn in_place_tile_replacement_immediately_purges_old_tier_keys_from_cache() {
+    let Some(ctx) = RenderContext::new_headless(RendererConfig::default()) else {
+        return;
+    };
+
+    let (result_tx, result_rx) = std::sync::mpsc::channel::<super::loader::LoadedTile>();
+    let mut pool = GpuOutdoorTilePool {
+        data_dir: std::path::PathBuf::new(),
+        texture_loader: Arc::new(sh2_assets::formats::texture::TextureLoader::new(
+            std::path::PathBuf::new(),
+            None::<std::path::PathBuf>,
+        )),
+        tex_cache: OutdoorTextureCache::new(),
+        texture_quality: WorldTextureQuality::OriginalPs2,
+        enable_sh2ee_world_fixes: false,
+        supports_bc: false,
+        generation: 1,
+        active_area: Some(OutdoorArea::Cb),
+        resident: std::collections::HashMap::new(),
+        in_flight: std::collections::HashSet::from([(OutdoorArea::Cb, 54)]),
+        collision_dirty: false,
+        job_tx: None,
+        result_rx,
+        workers: Vec::new(),
+    };
+
+    let make_tile = |generation: u64, quality: WorldTextureQuality| {
+        let mut map = sh2_assets::formats::map::MapFile {
+            name: "cb54".to_string(),
+            batches: Vec::new(),
+            materials: vec![sh2_assets::formats::map::MapMaterial {
+                mode: 0,
+                texture_id: 777,
+                color: 0xFFFF_FFFF,
+                overlay: 0,
+                specularity: 0.0,
+            }],
+            textures: std::collections::HashMap::new(),
+        };
+        map.textures.insert(
+            777,
+            sh2_assets::formats::map::MapTexture {
+                id: 777,
+                width: 4,
+                height: 4,
+                kind: sh2_assets::formats::map::MapTexture::KIND_RGBA8,
+                data: [128u8, 128, 128, 255].repeat(4 * 4),
+            },
+        );
+        super::loader::LoadedTile {
+            generation,
+            area: OutdoorArea::Cb,
+            block_no: 54,
+            texture_quality: quality,
+            enable_sh2ee_world_fixes: false,
+            map: Some(map),
+            prepared_textures: vec![super::loader::PreparedTileTexture {
+                tex_id: 777,
+                wrap_u: true,
+                wrap_v: true,
+                payload: super::loader::TileTexturePayload::Prepared {
+                    diffuse: solid_prepared([128, 128, 128, 255]),
+                    normal: None,
+                },
+            }],
+            collision: None,
+        }
+    };
+
+    // Upload block 54 at OriginalPs2.
+    result_tx
+        .send(make_tile(1, WorldTextureQuality::OriginalPs2))
+        .unwrap();
+    assert_eq!(pool.poll_uploads(&ctx, 1), vec![54]);
+    let old_key = OutdoorTextureKey::new(
+        OutdoorArea::Cb,
+        777,
+        WorldTextureQuality::OriginalPs2,
+        false,
+    );
+    let new_key = OutdoorTextureKey::new(OutdoorArea::Cb, 777, WorldTextureQuality::Sh2eeHd, false);
+    assert_eq!(pool.cached_texture_count(), 1);
+    assert!(pool
+        .tex_cache
+        .resident_keys_handle()
+        .read()
+        .unwrap()
+        .contains(&old_key));
+
+    // Hot-swap quality to Sh2eeHd and replace block 54 in place.
+    assert!(pool.set_texture_quality(WorldTextureQuality::Sh2eeHd));
+    let new_gen = pool.generation;
+    pool.in_flight.insert((OutdoorArea::Cb, 54));
+    result_tx
+        .send(make_tile(new_gen, WorldTextureQuality::Sh2eeHd))
+        .unwrap();
+    assert_eq!(pool.poll_uploads(&ctx, 1), vec![54]);
+
+    // Old OriginalPs2 key must be purged immediately after in-place replacement.
+    assert_eq!(
+        pool.cached_texture_count(),
+        1,
+        "replaced tile's old-tier texture must be dropped before prune_dead()"
+    );
+    let keys = pool.tex_cache.resident_keys_handle();
+    let guard = keys.read().unwrap();
+    assert!(
+        !guard.contains(&old_key),
+        "old OriginalPs2 key must be purged from worker-visible resident_keys"
+    );
+    assert!(
+        guard.contains(&new_key),
+        "new Sh2eeHd key must be present in worker-visible resident_keys"
+    );
+}

@@ -162,12 +162,12 @@ impl RenderContext {
         self.shadow_mask_view = shadow_mask_view;
         self.shadow_mask_texture = shadow_mask_texture;
 
-        let atlas_guard = self.shadow_atlas_target.read().ok();
-        let atlas_view = atlas_guard
-            .as_deref()
-            .and_then(|g| g.as_ref())
-            .map_or(&self.dummy_depth_view, |t| &t.view);
-        let (fog_bind_group, post_bind_group_fog, post_bind_group_direct) =
+        let (fog_bind_group, post_bind_group_fog, post_bind_group_direct) = {
+            let atlas_guard = self.shadow_atlas_target.read().ok();
+            let atlas_view = atlas_guard
+                .as_deref()
+                .and_then(|g| g.as_ref())
+                .map_or(&self.dummy_depth_view, |t| &t.view);
             Self::create_compute_bind_groups(
                 &self.device,
                 &self.fog_pipeline,
@@ -190,7 +190,8 @@ impl RenderContext {
                 &self.cluster_light_indices_buffer,
                 &self.shadow_atlas_uniform_buffer,
                 atlas_view,
-            );
+            )
+        };
         self.cluster_aabbs_dirty.store(true, Ordering::Relaxed);
 
         self.fog_particle_bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {

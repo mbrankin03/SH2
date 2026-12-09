@@ -402,7 +402,8 @@ impl GpuOutdoorTilePool {
                         collision: done.collision,
                     },
                 );
-                if replaced.is_some() {
+                if let Some(old_tile) = replaced {
+                    drop(old_tile);
                     self.tex_cache.prune_dead();
                 }
                 uploaded.push(done.block_no);

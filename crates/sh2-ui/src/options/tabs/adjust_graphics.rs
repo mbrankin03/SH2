@@ -115,6 +115,13 @@ impl OptionsMenu {
                     v.cutscene_border_mode.prev()
                 };
             }
+            37 => {
+                if self.draft_config.video.handheld_low_ram_mode {
+                    self.draft_config.video.handheld_low_ram_mode = false;
+                } else {
+                    self.draft_config.apply_handheld_low_ram_profile();
+                }
+            }
             _ => return Some(OptionsSoundCue::None),
         }
         None

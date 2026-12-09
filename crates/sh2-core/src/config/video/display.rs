@@ -8,6 +8,8 @@ pub enum InternalResolution {
     /// Native window / screen resolution (1x).
     #[default]
     Native,
+    /// 720p HD (1280x720) — handheld / low-RAM & thermal profile target (`SH2-298`).
+    Res720p,
     /// 1080p (1920x1080).
     Res1080p,
     /// 1440p (2560x1440).
@@ -21,6 +23,7 @@ impl InternalResolution {
     pub fn dimensions(&self, native_w: u32, native_h: u32) -> (u32, u32) {
         match self {
             Self::Native => (native_w, native_h),
+            Self::Res720p => (1280, 720),
             Self::Res1080p => (1920, 1080),
             Self::Res1440p => (2560, 1440),
             Self::Res4k => (3840, 2160),
@@ -31,6 +34,7 @@ impl InternalResolution {
     pub fn label(&self) -> &'static str {
         match self {
             Self::Native => "Native",
+            Self::Res720p => "720p (1280x720)",
             Self::Res1080p => "1080p (1920x1080)",
             Self::Res1440p => "1440p (2560x1440)",
             Self::Res4k => "4K UHD (3840x2160)",
@@ -40,7 +44,8 @@ impl InternalResolution {
     /// Next cyclical resolution setting.
     pub fn next(&self) -> Self {
         match self {
-            Self::Native => Self::Res1080p,
+            Self::Native => Self::Res720p,
+            Self::Res720p => Self::Res1080p,
             Self::Res1080p => Self::Res1440p,
             Self::Res1440p => Self::Res4k,
             Self::Res4k => Self::Native,
@@ -51,7 +56,8 @@ impl InternalResolution {
     pub fn prev(&self) -> Self {
         match self {
             Self::Native => Self::Res4k,
-            Self::Res1080p => Self::Native,
+            Self::Res720p => Self::Native,
+            Self::Res1080p => Self::Res720p,
             Self::Res1440p => Self::Res1080p,
             Self::Res4k => Self::Res1440p,
         }

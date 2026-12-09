@@ -13,8 +13,33 @@ use super::{RenderContext, RendererConfig};
 use bind_groups::create_initial_bind_groups;
 use samplers::create_default_samplers_and_textures;
 
+/// Selects `wgpu::MemoryHints` for logical GPU device creation (`SH2-298`).
+///
+/// Uses [`wgpu::MemoryHints::MemoryUsage`] on Android (`is_android == true`) or whenever the
+/// Handheld / Low-RAM profile (`low_ram_profile == true`) is active to keep VRAM and allocator
+/// block pools lean on unified-memory / mobile GPUs. Desktop defaults to
+/// [`wgpu::MemoryHints::Performance`].
+#[must_use]
+pub fn select_memory_hints(is_android: bool, low_ram_profile: bool) -> wgpu::MemoryHints {
+    if is_android || low_ram_profile {
+        wgpu::MemoryHints::MemoryUsage
+    } else {
+        wgpu::MemoryHints::Performance
+    }
+}
+
 impl RenderContext {
+    /// Creates a headless [`RenderContext`] using platform-appropriate [`wgpu::MemoryHints`].
     pub fn new_headless(config: RendererConfig) -> Option<Self> {
+        Self::new_headless_with_memory_hints(config, false)
+    }
+
+    /// Creates a headless [`RenderContext`] with explicit Handheld / Low-RAM memory-hint control
+    /// (`SH2-298`).
+    pub fn new_headless_with_memory_hints(
+        config: RendererConfig,
+        low_ram_profile: bool,
+    ) -> Option<Self> {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
             backends: wgpu::Backends::all(),
             ..Default::default()
@@ -42,12 +67,13 @@ impl RenderContext {
             required_features |= wgpu::Features::TEXTURE_COMPRESSION_ASTC;
         }
 
+        let memory_hints = select_memory_hints(cfg!(target_os = "android"), low_ram_profile);
         let (device, queue) = pollster::block_on(adapter.request_device(
             &wgpu::DeviceDescriptor {
                 label: Some("SH2 Render Device"),
                 required_features,
                 required_limits: wgpu::Limits::default(),
-                memory_hints: Default::default(),
+                memory_hints,
             },
             None,
         ))
@@ -512,5 +538,25 @@ mod tests {
         );
         assert!(!ctx.lake_water_enabled.load(Ordering::Relaxed));
         assert!(!ctx.water_reflection_pass_enabled.load(Ordering::Relaxed));
+    }
+
+    #[test]
+    fn select_memory_hints_prefers_memory_usage_on_android_or_low_ram() {
+        assert!(matches!(
+            select_memory_hints(false, false),
+            wgpu::MemoryHints::Performance
+        ));
+        assert!(matches!(
+            select_memory_hints(true, false),
+            wgpu::MemoryHints::MemoryUsage
+        ));
+        assert!(matches!(
+            select_memory_hints(false, true),
+            wgpu::MemoryHints::MemoryUsage
+        ));
+        assert!(matches!(
+            select_memory_hints(true, true),
+            wgpu::MemoryHints::MemoryUsage
+        ));
     }
 }

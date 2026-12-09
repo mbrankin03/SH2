@@ -1,13 +1,18 @@
 //! CPU mipmap/BC texture preparation and GPU texture bind group creation for [`RenderContext`].
 
 mod cpu_prep;
+mod layout;
 pub(super) use cpu_prep::MAP_CUTOUT_NATIVE_MIP_FLOOR;
 pub use cpu_prep::{
     generate_normal_roughness_mipmap_chain_rgba, prepare_map_texture_cpu,
     prepare_map_texture_cpu_owned, prepare_map_texture_cpu_with_atlas_mode,
     prepare_mipmapped_texture_cpu, prepare_mipmapped_texture_cpu_owned,
     prepare_normal_roughness_texture_cpu, prepare_normal_roughness_texture_cpu_owned,
-    prepare_normal_roughness_texture_cpu_with_atlas_mode, PreparedGpuTexture,
+    prepare_normal_roughness_texture_cpu_with_atlas_mode,
+};
+pub use layout::{
+    downsample_rgba8_to_max_dim, prepare_astc_texture_cpu, PreparedGpuTexture,
+    TextureCompressionLayout, RGBA8_FALLBACK_MAX_DIM,
 };
 
 use std::sync::Arc;
@@ -113,6 +118,15 @@ impl RenderContext {
             .contains(wgpu::Features::TEXTURE_COMPRESSION_BC)
     }
 
+    /// Returns `true` when hardware ASTC (`4x4`/`6x6`/`8x8`) block compression is enabled on the
+    /// GPU device (`SH2-298`).
+    #[must_use]
+    pub fn supports_astc_compression(&self) -> bool {
+        self.device
+            .features()
+            .contains(wgpu::Features::TEXTURE_COMPRESSION_ASTC)
+    }
+
     /// Uploads a CPU-prepared [`PreparedGpuTexture`] directly to VRAM and returns its bind group
     /// using [`Self::default_sampler`] (`AddressMode::Repeat`).
     #[must_use]
@@ -146,11 +160,9 @@ impl RenderContext {
         });
 
         for (level, (mip_w, mip_h, bytes)) in prepared.mip_levels.iter().enumerate() {
-            let (bytes_per_row, rows_per_image) = if prepared.is_bc {
-                ((mip_w / 4) * prepared.block_bytes, mip_h / 4)
-            } else {
-                (4 * (*mip_w), *mip_h)
-            };
+            let (bytes_per_row, rows_per_image) =
+                prepared.compression.upload_layout(*mip_w, *mip_h);
+            let (copy_w, copy_h) = prepared.compression.upload_extent(*mip_w, *mip_h);
             self.queue.write_texture(
                 wgpu::ImageCopyTexture {
                     texture: &texture,
@@ -165,8 +177,8 @@ impl RenderContext {
                     rows_per_image: Some(rows_per_image),
                 },
                 wgpu::Extent3d {
-                    width: *mip_w,
-                    height: *mip_h,
+                    width: copy_w,
+                    height: copy_h,
                     depth_or_array_layers: 1,
                 },
             );

@@ -89,6 +89,8 @@ pub(crate) fn build_bug_report_telemetry(
 
     let adapter_info = state.render_ctx.adapter.get_info();
     telemetry.gpu_adapter = adapter_info.name;
+    telemetry.gpu_driver = adapter_info.driver;
+    telemetry.gpu_driver_info = adapter_info.driver_info;
     telemetry.wgpu_backend = format!("{:?}", adapter_info.backend);
     telemetry.window_size = [state.surface_config.width, state.surface_config.height];
     telemetry.options = state.menu_ctrl.options_menu.original_config.clone();

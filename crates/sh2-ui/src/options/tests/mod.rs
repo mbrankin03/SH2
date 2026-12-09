@@ -1,5 +1,6 @@
 mod cutscene_framing;
 mod extra_options_and_remap;
+mod handheld_profile;
 mod loading_screen;
 
 use super::*;
@@ -17,7 +18,7 @@ fn test_options_tab_switching_and_editing() {
     menu.navigate_vertical(1); // Advanced Options
     assert!(menu.enter_submenu());
     assert_eq!(menu.active_tab, OptionsTab::Video);
-    assert_eq!(menu.item_count(), 37);
+    assert_eq!(menu.item_count(), 38);
 
     // Verify Font Renderer toggle (index 34, `SH2-124`)
     menu.selected_index = 34;
@@ -207,7 +208,12 @@ fn test_options_tab_switching_and_editing() {
     menu.discard_changes();
     menu.selected_index = 0;
 
-    // Adjust Resolution
+    // Adjust Resolution (Native -> 720p -> 1080p)
+    menu.adjust_value(1);
+    assert_eq!(
+        menu.draft_config.video.resolution,
+        InternalResolution::Res720p
+    );
     menu.adjust_value(1);
     assert_eq!(
         menu.draft_config.video.resolution,

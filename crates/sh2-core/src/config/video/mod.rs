@@ -157,6 +157,14 @@ pub struct VideoOptions {
     /// Defaults strictly to [`sh2_assets::formats::demo::CutsceneBorderMode::Enabled`] in Vanilla PS2 mode.
     #[serde(default)]
     pub cutscene_border_mode: sh2_assets::formats::demo::CutsceneBorderMode,
+    /// Handheld / Low-RAM & Thermal profile (`SH2-298`).
+    ///
+    /// When `true`, GPU initialization selects `wgpu::MemoryHints::MemoryUsage` and the profile
+    /// configures low-VRAM / low-thermal rendering defaults (`720p`, `ClassicPs2LoadBg2x2`,
+    /// `Sh2eeHd` textures, `EnhancedEditionSoft` shadows, and heavy GPU passes disabled).
+    /// Defaults to `false` so desktop and strict 1:1 `Ps2Authentic` behavior remain untouched.
+    #[serde(default)]
+    pub handheld_low_ram_mode: bool,
 }
 
 const fn default_true() -> bool {
@@ -217,6 +225,7 @@ impl Default for VideoOptions {
             font_renderer: UiFontRenderer::default(),
             cutscene_widescreen_mode: sh2_assets::formats::demo::CutsceneWidescreenMode::default(),
             cutscene_border_mode: sh2_assets::formats::demo::CutsceneBorderMode::default(),
+            handheld_low_ram_mode: false,
         }
     }
 }

@@ -1,23 +1,6 @@
 use sh2_assets::formats::texture::generate_mipmap_chain_rgba;
 
-/// CPU-prepared mipmap pyramid (either BC1/BC3 block-compressed or raw RGBA8) ready for fast GPU upload.
-pub struct PreparedGpuTexture {
-    /// Base mip width in texels (`>= 1`).
-    pub width: u32,
-    /// Base mip height in texels (`>= 1`).
-    pub height: u32,
-    /// Target `wgpu::TextureFormat` (`Bc1RgbaUnorm`, `Bc3RgbaUnorm`, or `Rgba8Unorm`).
-    pub format: wgpu::TextureFormat,
-    /// Bytes per 4x4 BC block (`8` for BC1, `16` for BC3) or `4` for uncompressed RGBA8.
-    pub block_bytes: u32,
-    /// Whether `mip_levels` holds BC-compressed blocks (`true`) or raw RGBA8 pixels (`false`).
-    pub is_bc: bool,
-    /// When `true`, sample with 1x bilinear/trilinear filtering (`anisotropy_clamp = 1`) instead of
-    /// 16x anisotropic filtering so zero-gutter cutout `.map` atlases never bleed across sub-rects.
-    pub use_bilinear_1x: bool,
-    /// Pre-encoded `(mip_width, mip_height, bytes)` tuples from level `0` down to the smallest valid mip.
-    pub mip_levels: Vec<(u32, u32, Vec<u8>)>,
-}
+use super::layout::{PreparedGpuTexture, TextureCompressionLayout};
 
 /// Native PS2/PC `.map` cutout atlas resolution ceiling (`512x512`).
 ///
@@ -114,10 +97,10 @@ pub fn prepare_map_texture_cpu_with_atlas_mode(
     let can_use_bc =
         supports_bc && w0 >= 16 && h0 >= 16 && w0.is_multiple_of(4) && h0.is_multiple_of(4);
     if can_use_bc {
-        let (format, dxt_kind, block_bytes) = if has_alpha {
-            (wgpu::TextureFormat::Bc3RgbaUnorm, 5u8, 16u32)
+        let (compression, dxt_kind) = if has_alpha {
+            (TextureCompressionLayout::Bc3, 5u8)
         } else {
-            (wgpu::TextureFormat::Bc1RgbaUnorm, 1u8, 8u32)
+            (TextureCompressionLayout::Bc1, 1u8)
         };
         let mip_levels = raw_mips
             .into_iter()
@@ -137,9 +120,8 @@ pub fn prepare_map_texture_cpu_with_atlas_mode(
         return PreparedGpuTexture {
             width: w0,
             height: h0,
-            format,
-            block_bytes,
-            is_bc: true,
+            format: compression.texture_format(),
+            compression,
             use_bilinear_1x: true,
             mip_levels,
         };
@@ -148,9 +130,8 @@ pub fn prepare_map_texture_cpu_with_atlas_mode(
     PreparedGpuTexture {
         width: w0,
         height: h0,
-        format: wgpu::TextureFormat::Rgba8Unorm,
-        block_bytes: 4,
-        is_bc: false,
+        format: TextureCompressionLayout::Uncompressed.texture_format(),
+        compression: TextureCompressionLayout::Uncompressed,
         use_bilinear_1x: true,
         mip_levels: raw_mips,
     }
@@ -193,10 +174,10 @@ pub fn prepare_mipmapped_texture_cpu_owned(
             .collect();
 
         if !valid_bc_mips.is_empty() {
-            let (format, dxt_kind, block_bytes) = if has_alpha {
-                (wgpu::TextureFormat::Bc3RgbaUnorm, 5u8, 16u32)
+            let (compression, dxt_kind) = if has_alpha {
+                (TextureCompressionLayout::Bc3, 5u8)
             } else {
-                (wgpu::TextureFormat::Bc1RgbaUnorm, 1u8, 8u32)
+                (TextureCompressionLayout::Bc1, 1u8)
             };
             let mip_levels = valid_bc_mips
                 .into_iter()
@@ -213,9 +194,8 @@ pub fn prepare_mipmapped_texture_cpu_owned(
             return PreparedGpuTexture {
                 width: w0,
                 height: h0,
-                format,
-                block_bytes,
-                is_bc: true,
+                format: compression.texture_format(),
+                compression,
                 use_bilinear_1x: false,
                 mip_levels,
             };
@@ -225,9 +205,8 @@ pub fn prepare_mipmapped_texture_cpu_owned(
     PreparedGpuTexture {
         width: w0,
         height: h0,
-        format: wgpu::TextureFormat::Rgba8Unorm,
-        block_bytes: 4,
-        is_bc: false,
+        format: TextureCompressionLayout::Uncompressed.texture_format(),
+        compression: TextureCompressionLayout::Uncompressed,
         use_bilinear_1x: false,
         mip_levels: mips,
     }
@@ -389,9 +368,8 @@ pub fn prepare_normal_roughness_texture_cpu_with_atlas_mode(
             return PreparedGpuTexture {
                 width: w0,
                 height: h0,
-                format: wgpu::TextureFormat::Bc3RgbaUnorm,
-                block_bytes: 16,
-                is_bc: true,
+                format: TextureCompressionLayout::Bc3.texture_format(),
+                compression: TextureCompressionLayout::Bc3,
                 use_bilinear_1x: is_packed_atlas,
                 mip_levels,
             };
@@ -401,9 +379,8 @@ pub fn prepare_normal_roughness_texture_cpu_with_atlas_mode(
     PreparedGpuTexture {
         width: w0,
         height: h0,
-        format: wgpu::TextureFormat::Rgba8Unorm,
-        block_bytes: 4,
-        is_bc: false,
+        format: TextureCompressionLayout::Uncompressed.texture_format(),
+        compression: TextureCompressionLayout::Uncompressed,
         use_bilinear_1x: is_packed_atlas,
         mip_levels: mips,
     }

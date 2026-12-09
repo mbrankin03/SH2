@@ -4,6 +4,10 @@ mod audio_and_viewers;
 pub(crate) mod gpu_init;
 mod ui_and_fx;
 mod vfx_textures;
+// Public driver package-manager, boot-guard, and Android FFI APIs consumed by bootstrap,
+// unit tests, and upcoming Android Options UI integration (`SH2-299`).
+#[allow(dead_code)]
+pub(crate) mod vulkan_driver;
 
 use std::time::Instant;
 use winit::event_loop::ActiveEventLoop;

@@ -294,7 +294,38 @@ fn test_config_serialization_roundtrip_and_legacy_instant_compat() {
         legacy.effective_loading_screen_style(),
         LoadingScreenStyle::Instant
     );
+    assert_eq!(legacy.video.custom_vulkan_driver_path, None);
     assert!(!legacy.video.handheld_low_ram_mode);
+}
+
+#[test]
+fn test_custom_vulkan_driver_path_serde_and_ps2_authentic_preservation() {
+    let mut cfg = AppConfig::default();
+    assert_eq!(cfg.video.custom_vulkan_driver_path, None);
+
+    let driver_path =
+        "/data/user/0/org.sh2.port/files/vulkan_drivers/mesa-turnip-24-3-0/vulkan.ad07xx.so";
+    cfg.video.custom_vulkan_driver_path = Some(driver_path.to_string());
+
+    let json = serde_json::to_string(&cfg).expect("serialize config with custom driver path");
+    let decoded: AppConfig =
+        serde_json::from_str(&json).expect("deserialize config with custom driver path");
+    assert_eq!(
+        decoded.video.custom_vulkan_driver_path.as_deref(),
+        Some(driver_path)
+    );
+
+    // Hardware driver path must remain untouched when applying Ps2Authentic preset (SH2-299).
+    let mut ps2_cfg = decoded;
+    ps2_cfg.apply_enhanced_preset(EnhancedPreset::Ps2Authentic);
+    assert_eq!(
+        ps2_cfg.video.custom_vulkan_driver_path.as_deref(),
+        Some(driver_path)
+    );
+    assert_eq!(
+        ps2_cfg.detect_enhanced_preset(),
+        EnhancedPreset::Ps2Authentic
+    );
 }
 
 #[test]

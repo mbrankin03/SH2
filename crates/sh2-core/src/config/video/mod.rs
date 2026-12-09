@@ -157,6 +157,11 @@ pub struct VideoOptions {
     /// Defaults strictly to [`sh2_assets::formats::demo::CutsceneBorderMode::Enabled`] in Vanilla PS2 mode.
     #[serde(default)]
     pub cutscene_border_mode: sh2_assets::formats::demo::CutsceneBorderMode,
+    /// Optional path to an extracted custom Adreno Vulkan driver `.so` loaded via `libadrenotools`
+    /// on Android (e.g., Mesa Turnip / Qualcomm Apex, `SH2-299`).
+    /// `None` (default) uses the stock system Vulkan driver. Untouched by `Ps2Authentic`.
+    #[serde(default)]
+    pub custom_vulkan_driver_path: Option<String>,
     /// Handheld / Low-RAM & Thermal profile (`SH2-298`).
     ///
     /// When `true`, GPU initialization selects `wgpu::MemoryHints::MemoryUsage` and the profile
@@ -225,6 +230,7 @@ impl Default for VideoOptions {
             font_renderer: UiFontRenderer::default(),
             cutscene_widescreen_mode: sh2_assets::formats::demo::CutsceneWidescreenMode::default(),
             cutscene_border_mode: sh2_assets::formats::demo::CutsceneBorderMode::default(),
+            custom_vulkan_driver_path: None,
             handheld_low_ram_mode: false,
         }
     }

@@ -37,22 +37,27 @@ pub(super) fn init_window_and_gpu(
     let window = Arc::new(event_loop.create_window(window_attributes).unwrap());
     let size = window.inner_size();
 
-    // Use Vulkan instance explicitly for desktop Linux Wayland
-    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-        backends: wgpu::Backends::VULKAN,
-        ..Default::default()
-    });
+    // Create Vulkan instance via custom Adreno driver loader & boot-loop guard (SH2-299),
+    // falling back cleanly to stock system Vulkan on desktop or when stock/fallback is active.
+    let app_data_dir = super::vulkan_driver::resolve_app_data_dir();
+    let mut vulkan_init = super::vulkan_driver::create_vulkan_instance(
+        &app_data_dir,
+        startup_config.video.custom_vulkan_driver_path.as_deref(),
+    );
 
     // Create surface safely bound to the window
-    let surface = instance
+    let surface = vulkan_init
+        .instance
         .create_surface(Arc::clone(&window))
         .expect("Failed to create window surface");
 
-    let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-        power_preference: wgpu::PowerPreference::HighPerformance,
-        compatible_surface: Some(&surface),
-        force_fallback_adapter: false,
-    }))
+    let adapter = pollster::block_on(vulkan_init.instance.request_adapter(
+        &wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            compatible_surface: Some(&surface),
+            force_fallback_adapter: false,
+        },
+    ))
     .expect("Failed to find suitable Vulkan GPU adapter compatible with window surface");
 
     let adapter_info = adapter.get_info();
@@ -126,6 +131,11 @@ pub(super) fn init_window_and_gpu(
         desired_maximum_frame_latency: 2,
     };
     surface.configure(&device, &surface_config);
+
+    // Logical device AND swapchain (`vkCreateSwapchainKHR`) succeeded: clear
+    // `vulkan_driver_pending.flag` if armed on this boot (SH2-299).
+    vulkan_init.mark_device_ready();
+    let instance = vulkan_init.instance;
 
     let render_config = RendererConfig {
         width: size.width.max(1),

@@ -16,6 +16,8 @@ path = "src/main.rs"
 [features]
 default = ["dev-tools"]
 dev-tools = ["dep:sh2-debug", "dep:image"]
+# Enables extern "C" linking to vendored libadrenotools on Android NDK builds (SH2-299).
+android-adrenotools = []
 
 [dependencies]
 sh2-core = { workspace = true }
@@ -35,10 +37,16 @@ thiserror = { workspace = true }
 bytemuck = { workspace = true }
 gilrs = { workspace = true }
 libloading = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+flate2 = "1.0"
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg"], optional = true }
 
 [target.'cfg(target_os = "android")'.dependencies]
 android-activity = { version = "0.6", features = ["native-activity"] }
+ash = "0.38"
+wgpu-hal = "23.0"
+libc = "0.2"
 
 [dev-dependencies]
 image = { version = "0.25.10", default-features = false, features = ["png"] }

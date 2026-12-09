@@ -51,7 +51,7 @@ impl SfxSourceRef {
 }
 
 /// Maximum number of resampled 48 kHz `sddata.bin` [`PreparedSfx`] buffers retained simultaneously
-/// in [`MenuAudioBank::prepared_sddata`] (`SH2-297`).
+/// in `MenuAudioBank::prepared_sddata` (`SH2-297`).
 ///
 /// Covers active-stage footsteps, weapons, UI cues, and 4-track Pocket Radio static while bounding
 /// resident SFX RAM instead of retaining all 417 entries permanently.

@@ -172,15 +172,11 @@ pub(super) fn render_hud(
     let wav_meta = state
         .audio_bank
         .as_ref()
-        .and_then(|b| b.get_sddata_entry(b_idx))
+        .and_then(|b| b.get_sddata_meta(b_idx))
         .map(|w| {
             format!(
                 "{} Hz, {} ch, {} bytes, loops={} (loop_start={})",
-                w.sample_rate,
-                w.channels,
-                w.data.len(),
-                w.loops,
-                w.loop_start
+                w.sample_rate, w.channels, w.pcm_byte_len, w.loops, w.loop_start
             )
         })
         .unwrap_or_else(|| "Unloaded".to_string());

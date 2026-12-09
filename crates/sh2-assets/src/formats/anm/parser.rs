@@ -39,10 +39,11 @@ fn is_interclip_or_eof_alignment_pad(data: &[u8], p: usize, bone_count: usize) -
     }
 }
 
-/// Tests if the animation byte stream can be validly and completely decoded with the given bone count stride.
-fn is_valid_anm_stride(data: &[u8], bone_count: usize, parents: &[u8]) -> bool {
+/// Tests if the animation byte stream can be validly and completely decoded with the given bone
+/// count stride, returning `Some(exact_frame_count)` for preallocation (`SH2-297`).
+fn is_valid_anm_stride(data: &[u8], bone_count: usize, parents: &[u8]) -> Option<usize> {
     if bone_count == 0 {
-        return false;
+        return None;
     }
     let per_frame = (bone_count + 7) & !7;
     let mut p = 0usize;
@@ -58,12 +59,9 @@ fn is_valid_anm_stride(data: &[u8], bone_count: usize, parents: &[u8]) -> bool {
             }
         }
         if p + 4 > data.len() {
-            return false;
+            return None;
         }
-        let header = match read_u32(data, p) {
-            Ok(h) => h,
-            Err(_) => return false,
-        };
+        let header = read_u32(data, p).ok()?;
         p += 4;
 
         for j in 0..8 {
@@ -100,11 +98,11 @@ fn is_valid_anm_stride(data: &[u8], bone_count: usize, parents: &[u8]) -> bool {
                         28
                     }
                 }
-                _ => return false,
+                _ => return None,
             };
 
             if p + need > data.len() {
-                return false;
+                return None;
             }
             p += need;
         }
@@ -112,7 +110,11 @@ fn is_valid_anm_stride(data: &[u8], bone_count: usize, parents: &[u8]) -> bool {
     }
 
     let valid_end = p == data.len() || (p + 2 == data.len() && data[p] == 0 && data[p + 1] == 0);
-    valid_end && (block * 8).is_multiple_of(per_frame)
+    if valid_end && (block * 8).is_multiple_of(per_frame) {
+        Some((block * 8) / per_frame)
+    } else {
+        None
+    }
 }
 
 /// Parses raw `.anm` bytes into an [`AnimationFile`] given the target model's bone hierarchy.
@@ -140,14 +142,16 @@ pub fn parse_anm(
         });
     }
 
-    if is_valid_anm_stride(data, bone_count, parents) {
-        return parse_anm_with_stride(data, bone_count, parents);
+    if let Some(frame_count) = is_valid_anm_stride(data, bone_count, parents) {
+        return parse_anm_with_stride(data, bone_count, parents, Some(frame_count));
     }
 
     // Special case: 71-bone high-LOD James (`hhh_jms.mdl`) shares the exact same first 41 bones
     // (`0..41`) as 41-bone gameplay James (`hll_jms.mdl`), with finger bones appended at `41..71`.
-    if bone_count == 71 && is_valid_anm_stride(data, 41, parents) {
-        return parse_anm_with_stride(data, 41, parents);
+    if bone_count == 71 {
+        if let Some(frame_count) = is_valid_anm_stride(data, 41, parents) {
+            return parse_anm_with_stride(data, 41, parents, Some(frame_count));
+        }
     }
 
     // Audit note (`SH2-287`): On PS2/PC (`SLUS_202.28` `shExec` `0x001002c0`), every `.anm`
@@ -156,8 +160,10 @@ pub fn parse_anm(
     // supports synthetic test streams and cross-LOD gameplay tracks whose exact stride differed.
     if bone_count <= 48 {
         for &candidate in &[41usize, 36, 35, 32, 40, 48, 24, 16, 8] {
-            if candidate != bone_count && is_valid_anm_stride(data, candidate, parents) {
-                return parse_anm_with_stride(data, candidate, parents);
+            if candidate != bone_count {
+                if let Some(frame_count) = is_valid_anm_stride(data, candidate, parents) {
+                    return parse_anm_with_stride(data, candidate, parents, Some(frame_count));
+                }
             }
         }
     }
@@ -181,17 +187,19 @@ pub fn parse_anm(
         )));
     }
 
-    parse_anm_with_stride(data, bone_count, parents)
+    parse_anm_with_stride(data, bone_count, parents, None)
 }
 
 fn parse_anm_with_stride(
     data: &[u8],
     bone_count: usize,
     parents: &[u8],
+    estimated_frames: Option<usize>,
 ) -> Result<AnimationFile, AssetError> {
     let per_frame = (bone_count + 7) & !7;
-    let mut frames = Vec::new();
-    let mut is_keyframe_flags: Vec<bool> = Vec::new();
+    let cap = estimated_frames.unwrap_or(0);
+    let mut frames = Vec::with_capacity(cap);
+    let mut is_keyframe_flags: Vec<bool> = Vec::with_capacity(cap);
     let mut cur_frame: Vec<Option<BoneTransform>> = vec![None; bone_count];
     let mut cur_frame_has_delta = false;
 
@@ -520,5 +528,25 @@ fn f16_to_f32(h: u16) -> f32 {
     } else {
         // Normalized half float
         f32::from_bits((sign << 31) | ((exp + 112) << 23) | (mant << 13))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn is_valid_anm_stride_returns_exact_frame_count_and_preallocates_frames() {
+        // 8-bone skeleton (1 block per frame): 5 frames of all-zero nibble headers (`t = 0`).
+        let parents = [255u8, 0, 1, 2, 3, 4, 5, 6];
+        let mut data = Vec::new();
+        for _ in 0..5 {
+            data.extend_from_slice(&0u32.to_le_bytes());
+        }
+        assert_eq!(is_valid_anm_stride(&data, 8, &parents), Some(5));
+        let anm = parse_anm(&data, 8, &parents).expect("parse synthetic 5-frame anm");
+        assert_eq!(anm.frames.len(), 5);
+        assert_eq!(anm.frames.capacity(), 5);
+        assert_eq!(anm.keyframe_spans.len(), 5);
     }
 }

@@ -1,5 +1,5 @@
 //! Direct reader and Central Directory indexer for `ZIP_STORED` and `DEFLATE` (32-bit and ZIP64)
-//! 4K AI texture pack and community mod `.zip` archives.
+//! 4K AI texture pack and community mod `.zip` archives (`SH2-179`, `SH2-219`, `SH2-297`).
 
 use std::collections::HashMap;
 use std::fs;
@@ -10,17 +10,29 @@ use std::time::SystemTime;
 
 use super::{decode_texture_bytes, DecodedTexture};
 
+/// Compact Central Directory entry locator (`local_hdr_ofs`, `comp_size`, `uncomp_size`) (`SH2-297`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ZipEntryLoc {
+    /// Byte offset of the local file header (`PK\x03\x04`) within the archive.
+    pub(crate) local_hdr_ofs: u64,
+    /// Compressed payload size in bytes.
+    pub(crate) comp_size: u64,
+    /// Uncompressed payload size in bytes (used to preallocate `DEFLATE` output buffers).
+    pub(crate) uncomp_size: u64,
+}
+
 /// Parsed Central Directory index for a `.zip` archive supporting O(1) case-insensitive
-/// and single-wrapper-folder-stripped lookups (`SH2-179`).
+/// and single-wrapper-folder-stripped lookups with deduplicated `Arc<str>` names (`SH2-179`, `SH2-297`).
 #[derive(Debug, Clone, Default)]
 pub(crate) struct ZipEntryIndex {
-    /// Lowercased, `/`-normalized exact archive path -> `(local_hdr_ofs, comp_size)`.
-    pub(crate) entries_lower: HashMap<String, (u64, u64)>,
+    /// Lowercased, `/`-normalized exact archive path -> [`ZipEntryLoc`].
+    pub(crate) entries_lower: HashMap<Arc<str>, ZipEntryLoc>,
     /// Lowercased, `/`-normalized path with a single top-level wrapper folder stripped
-    /// (e.g. `borat mod/sh2e/menu/mc/savebg.tbn2` -> `sh2e/menu/mc/savebg.tbn2`) -> `(local_hdr_ofs, comp_size)`.
-    pub(crate) wrapper_stripped_lower: HashMap<String, (u64, u64)>,
-    /// Original `/`-normalized entry names (preserving case) for mod override discovery.
-    pub(crate) original_names: Vec<String>,
+    /// (e.g. `borat mod/sh2e/menu/mc/savebg.tbn2` -> `sh2e/menu/mc/savebg.tbn2`) -> [`ZipEntryLoc`].
+    pub(crate) wrapper_stripped_lower: HashMap<Arc<str>, ZipEntryLoc>,
+    /// Original `/`-normalized entry names (preserving case, sharing `Arc<str>` with `entries_lower`
+    /// whenever already lowercase) for mod override discovery.
+    pub(crate) original_names: Vec<Arc<str>>,
 }
 
 #[derive(Debug, Clone)]
@@ -76,19 +88,14 @@ pub(crate) fn get_or_build_global_zip_index(zip_path: &Path) -> Option<Arc<ZipEn
 const MAX_ZIP_ENTRY_BYTES: u64 = 256 * 1024 * 1024;
 const MAX_ZIP_TEXTURE_BYTES: u64 = 128 * 1024 * 1024;
 
-/// Reads and (if `DEFLATE`-compressed) decompresses a single ZIP entry at `local_hdr_ofs`,
-/// enforcing `max_bytes` on both compressed and decompressed payload sizes to prevent zip bombs.
-fn read_zip_entry_payload(
-    zip_path: &Path,
-    local_hdr_ofs: u64,
-    comp_size: u64,
-    max_bytes: u64,
-) -> Option<Vec<u8>> {
+/// Reads and (if `DEFLATE`-compressed) decompresses a single ZIP entry at `loc.local_hdr_ofs`,
+/// preallocating `loc.uncomp_size.min(max_bytes)` and enforcing `max_bytes` to prevent zip bombs.
+fn read_zip_entry_payload(zip_path: &Path, loc: ZipEntryLoc, max_bytes: u64) -> Option<Vec<u8>> {
     let mut file = fs::File::open(zip_path).ok()?;
     let file_len = file.metadata().ok()?.len();
 
     let mut lhdr = [0u8; 30];
-    file.seek(SeekFrom::Start(local_hdr_ofs)).ok()?;
+    file.seek(SeekFrom::Start(loc.local_hdr_ofs)).ok()?;
     file.read_exact(&mut lhdr).ok()?;
     if &lhdr[0..4] != b"PK\x03\x04" {
         return None;
@@ -96,22 +103,26 @@ fn read_zip_entry_payload(
     let compression = u16::from_le_bytes(lhdr[8..10].try_into().ok()?);
     let lname_len = u16::from_le_bytes(lhdr[26..28].try_into().ok()?) as u64;
     let lextra_len = u16::from_le_bytes(lhdr[28..30].try_into().ok()?) as u64;
-    let data_start = local_hdr_ofs
+    let data_start = loc
+        .local_hdr_ofs
         .checked_add(30)?
         .checked_add(lname_len)?
         .checked_add(lextra_len)?;
-    let data_end = data_start.checked_add(comp_size)?;
-    if data_end > file_len || comp_size > max_bytes {
+    let data_end = data_start.checked_add(loc.comp_size)?;
+    if data_end > file_len || loc.comp_size > max_bytes {
         return None;
     }
     file.seek(SeekFrom::Start(data_start)).ok()?;
-    let mut payload = vec![0u8; comp_size as usize];
+    let mut payload = vec![0u8; loc.comp_size as usize];
     file.read_exact(&mut payload).ok()?;
     match compression {
         0 => Some(payload),
         8 => {
             let decoder = flate2::read::DeflateDecoder::new(&payload[..]);
-            let mut out = Vec::new();
+            // Guard against untrusted headers claiming huge `uncomp_size` while avoiding
+            // repeated Vec doubling for honest archives (`SH2-297`).
+            let prealloc = loc.uncomp_size.min(max_bytes) as usize;
+            let mut out = Vec::with_capacity(prealloc);
             decoder.take(max_bytes + 1).read_to_end(&mut out).ok()?;
             if (out.len() as u64) > max_bytes {
                 return None;
@@ -130,8 +141,8 @@ pub(crate) fn read_indexed_entry_bytes(
     entry_path: &str,
 ) -> Option<Vec<u8>> {
     let key = entry_path.replace('\\', "/").to_ascii_lowercase();
-    let (local_hdr_ofs, comp_size) = index.entries_lower.get(&key).copied()?;
-    read_zip_entry_payload(zip_path, local_hdr_ofs, comp_size, MAX_ZIP_ENTRY_BYTES)
+    let loc = index.entries_lower.get(key.as_str()).copied()?;
+    read_zip_entry_payload(zip_path, loc, MAX_ZIP_ENTRY_BYTES)
 }
 
 /// Reads raw uncompressed bytes for an exact or case-insensitive `entry_path` from a `ZIP_STORED`
@@ -143,8 +154,8 @@ pub(crate) fn read_entry_bytes_from_stored_zip(
 ) -> Option<Vec<u8>> {
     let key = entry_path.replace('\\', "/").to_ascii_lowercase();
     let index = get_or_build_global_zip_index(zip_path)?;
-    let (local_hdr_ofs, comp_size) = index.entries_lower.get(&key).copied()?;
-    read_zip_entry_payload(zip_path, local_hdr_ofs, comp_size, MAX_ZIP_ENTRY_BYTES)
+    let loc = index.entries_lower.get(key.as_str()).copied()?;
+    read_zip_entry_payload(zip_path, loc, MAX_ZIP_ENTRY_BYTES)
 }
 
 /// Reads a mod override entry from a `.zip` archive in O(1) via the process-wide Central Directory
@@ -158,17 +169,17 @@ pub(crate) fn read_mod_entry_bytes_from_stored_zip(
     let sh2e_cand = format!("sh2e/{rel_lower}");
     let data_cand = format!("data/{rel_lower}");
     let index = get_or_build_global_zip_index(zip_path)?;
-    let (local_hdr_ofs, comp_size) = index
+    let loc = index
         .entries_lower
-        .get(&sh2e_cand)
-        .or_else(|| index.entries_lower.get(&data_cand))
-        .or_else(|| index.entries_lower.get(&rel_lower))
-        .or_else(|| index.wrapper_stripped_lower.get(&sh2e_cand))
-        .or_else(|| index.wrapper_stripped_lower.get(&data_cand))
-        .or_else(|| index.wrapper_stripped_lower.get(&rel_lower))
+        .get(sh2e_cand.as_str())
+        .or_else(|| index.entries_lower.get(data_cand.as_str()))
+        .or_else(|| index.entries_lower.get(rel_lower.as_str()))
+        .or_else(|| index.wrapper_stripped_lower.get(sh2e_cand.as_str()))
+        .or_else(|| index.wrapper_stripped_lower.get(data_cand.as_str()))
+        .or_else(|| index.wrapper_stripped_lower.get(rel_lower.as_str()))
         .copied()?;
 
-    read_zip_entry_payload(zip_path, local_hdr_ofs, comp_size, MAX_ZIP_ENTRY_BYTES)
+    read_zip_entry_payload(zip_path, loc, MAX_ZIP_ENTRY_BYTES)
 }
 
 /// Reads raw bytes for a `<rel_no_ext>.{dds,png}` entry from a `.zip` texture pack archive
@@ -182,20 +193,19 @@ pub(super) fn read_raw_texture_bytes_from_stored_zip(
     let dds_key = format!("{lower}.dds");
     let png_key = format!("{lower}.png");
     let index = get_or_build_global_zip_index(zip_path)?;
-    let (entry_name, (local_hdr_ofs, comp_size)) = index
+    let (entry_name, loc) = index
         .entries_lower
-        .get(&dds_key)
+        .get(dds_key.as_str())
         .copied()
         .map(|v| (dds_key, v))
         .or_else(|| {
             index
                 .entries_lower
-                .get(&png_key)
+                .get(png_key.as_str())
                 .copied()
                 .map(|v| (png_key, v))
         })?;
-    let payload =
-        read_zip_entry_payload(zip_path, local_hdr_ofs, comp_size, MAX_ZIP_TEXTURE_BYTES)?;
+    let payload = read_zip_entry_payload(zip_path, loc, MAX_ZIP_TEXTURE_BYTES)?;
     Some((entry_name, payload))
 }
 
@@ -219,8 +229,8 @@ pub(super) fn read_relative_texture_from_stored_zip(
     decode_texture_bytes(&payload, Path::new(&entry_name)).ok()
 }
 
-/// Parses the Central Directory of a `ZIP_STORED` (32-bit or ZIP64) archive once and returns
-/// a lookup map `entry_name -> (local_header_offset, compressed_size)`.
+/// Parses the Central Directory of a `ZIP_STORED` / `DEFLATE` (32-bit or ZIP64) archive once and
+/// returns a preallocated [`ZipEntryIndex`] with deduplicated `Arc<str>` entry names (`SH2-297`).
 pub(crate) fn build_stored_zip_central_directory_index(zip_path: &Path) -> Option<ZipEntryIndex> {
     let mut file = fs::File::open(zip_path).ok()?;
     let file_len = file.metadata().ok()?.len();
@@ -243,6 +253,8 @@ pub(crate) fn build_stored_zip_central_directory_index(zip_path: &Path) -> Optio
     }
     let eocd_idx = eocd_pos?;
 
+    let mut total_entries =
+        u16::from_le_bytes(tail[eocd_idx + 10..eocd_idx + 12].try_into().ok()?) as u64;
     let mut cd_size =
         u32::from_le_bytes(tail[eocd_idx + 12..eocd_idx + 16].try_into().ok()?) as u64;
     let mut cd_offset =
@@ -256,6 +268,7 @@ pub(crate) fn build_stored_zip_central_directory_index(zip_path: &Path) -> Optio
             && file.read_exact(&mut z64_hdr).is_ok()
             && &z64_hdr[0..4] == b"PK\x06\x06"
         {
+            total_entries = u64::from_le_bytes(z64_hdr[32..40].try_into().ok()?);
             cd_size = u64::from_le_bytes(z64_hdr[40..48].try_into().ok()?);
             cd_offset = u64::from_le_bytes(z64_hdr[48..56].try_into().ok()?);
         }
@@ -269,14 +282,17 @@ pub(crate) fn build_stored_zip_central_directory_index(zip_path: &Path) -> Optio
     let mut cd_buf = vec![0u8; cd_size as usize];
     file.read_exact(&mut cd_buf).ok()?;
 
-    let mut entries_lower = HashMap::new();
-    let mut wrapper_stripped_lower = HashMap::new();
-    let mut original_names = Vec::new();
+    // Preallocate index maps from EOCD entry count, bounded by the minimum 46-byte CD record size.
+    let est_entries = total_entries.min(cd_size / 46) as usize;
+    let mut entries_lower = HashMap::with_capacity(est_entries);
+    let mut wrapper_stripped_lower = HashMap::with_capacity(est_entries);
+    let mut original_names = Vec::with_capacity(est_entries);
     let mut pos = 0usize;
     while pos + 46 <= cd_buf.len() && &cd_buf[pos..pos + 4] == b"PK\x01\x02" {
         let compression = u16::from_le_bytes(cd_buf[pos + 10..pos + 12].try_into().ok()?);
         let mut comp_size = u32::from_le_bytes(cd_buf[pos + 20..pos + 24].try_into().ok()?) as u64;
-        let uncomp_size = u32::from_le_bytes(cd_buf[pos + 24..pos + 28].try_into().ok()?) as u64;
+        let mut uncomp_size =
+            u32::from_le_bytes(cd_buf[pos + 24..pos + 28].try_into().ok()?) as u64;
         let name_len = u16::from_le_bytes(cd_buf[pos + 28..pos + 30].try_into().ok()?) as usize;
         let extra_len = u16::from_le_bytes(cd_buf[pos + 30..pos + 32].try_into().ok()?) as usize;
         let comment_len = u16::from_le_bytes(cd_buf[pos + 32..pos + 34].try_into().ok()?) as usize;
@@ -307,6 +323,8 @@ pub(crate) fn build_stored_zip_central_directory_index(zip_path: &Path) -> Optio
                         if header_id == 0x0001 && ep + data_sz <= extra.len() {
                             let mut zp = ep;
                             if uncomp_size == 0xFFFF_FFFF && zp + 8 <= ep + data_sz {
+                                uncomp_size =
+                                    u64::from_le_bytes(extra[zp..zp + 8].try_into().ok()?);
                                 zp += 8;
                             }
                             if comp_size == 0xFFFF_FFFF && zp + 8 <= ep + data_sz {
@@ -322,17 +340,27 @@ pub(crate) fn build_stored_zip_central_directory_index(zip_path: &Path) -> Optio
                         ep += data_sz;
                     }
                 }
+                let loc = ZipEntryLoc {
+                    local_hdr_ofs,
+                    comp_size,
+                    uncomp_size,
+                };
                 let normalized = entry_name.replace('\\', "/");
-                let lower = normalized.to_ascii_lowercase();
-                if let Some((_, rest)) = lower.split_once('/') {
+                let has_upper = normalized.bytes().any(|b| b.is_ascii_uppercase());
+                let (orig_arc, lower_arc): (Arc<str>, Arc<str>) = if has_upper {
+                    let lower: Arc<str> = Arc::from(normalized.to_ascii_lowercase());
+                    (Arc::from(normalized), lower)
+                } else {
+                    let shared: Arc<str> = Arc::from(normalized);
+                    (Arc::clone(&shared), shared)
+                };
+                if let Some((_, rest)) = lower_arc.split_once('/') {
                     if !rest.is_empty() {
-                        wrapper_stripped_lower
-                            .entry(rest.to_string())
-                            .or_insert((local_hdr_ofs, comp_size));
+                        wrapper_stripped_lower.entry(Arc::from(rest)).or_insert(loc);
                     }
                 }
-                entries_lower.insert(lower, (local_hdr_ofs, comp_size));
-                original_names.push(normalized);
+                entries_lower.insert(lower_arc, loc);
+                original_names.push(orig_arc);
             }
         }
         pos = next_pos;
@@ -346,179 +374,4 @@ pub(crate) fn build_stored_zip_central_directory_index(zip_path: &Path) -> Optio
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn build_deflate_zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
-        use flate2::{write::DeflateEncoder, Compression};
-        use std::io::Write;
-
-        let mut out = Vec::new();
-        let mut central = Vec::new();
-        for &(name, raw) in entries {
-            let mut enc = DeflateEncoder::new(Vec::new(), Compression::fast());
-            enc.write_all(raw).unwrap();
-            let comp = enc.finish().unwrap();
-
-            let offset = out.len() as u32;
-            let name_bytes = name.as_bytes();
-            let comp_sz = comp.len() as u32;
-            let uncomp_sz = raw.len() as u32;
-            out.extend_from_slice(&0x0403_4b50u32.to_le_bytes());
-            out.extend_from_slice(&20u16.to_le_bytes());
-            out.extend_from_slice(&0u16.to_le_bytes());
-            out.extend_from_slice(&8u16.to_le_bytes());
-            out.extend_from_slice(&0u16.to_le_bytes());
-            out.extend_from_slice(&0u16.to_le_bytes());
-            out.extend_from_slice(&0u32.to_le_bytes());
-            out.extend_from_slice(&comp_sz.to_le_bytes());
-            out.extend_from_slice(&uncomp_sz.to_le_bytes());
-            out.extend_from_slice(&(name_bytes.len() as u16).to_le_bytes());
-            out.extend_from_slice(&0u16.to_le_bytes());
-            out.extend_from_slice(name_bytes);
-            out.extend_from_slice(&comp);
-
-            central.extend_from_slice(&0x0201_4b50u32.to_le_bytes());
-            central.extend_from_slice(&20u16.to_le_bytes());
-            central.extend_from_slice(&20u16.to_le_bytes());
-            central.extend_from_slice(&0u16.to_le_bytes());
-            central.extend_from_slice(&8u16.to_le_bytes());
-            central.extend_from_slice(&0u16.to_le_bytes());
-            central.extend_from_slice(&0u16.to_le_bytes());
-            central.extend_from_slice(&0u32.to_le_bytes());
-            central.extend_from_slice(&comp_sz.to_le_bytes());
-            central.extend_from_slice(&uncomp_sz.to_le_bytes());
-            central.extend_from_slice(&(name_bytes.len() as u16).to_le_bytes());
-            central.extend_from_slice(&0u16.to_le_bytes());
-            central.extend_from_slice(&0u16.to_le_bytes());
-            central.extend_from_slice(&0u16.to_le_bytes());
-            central.extend_from_slice(&0u16.to_le_bytes());
-            central.extend_from_slice(&0u32.to_le_bytes());
-            central.extend_from_slice(&offset.to_le_bytes());
-            central.extend_from_slice(name_bytes);
-        }
-        let cd_offset = out.len() as u32;
-        let cd_size = central.len() as u32;
-        let count = entries.len() as u16;
-        out.extend_from_slice(&central);
-        out.extend_from_slice(&0x0605_4b50u32.to_le_bytes());
-        out.extend_from_slice(&0u16.to_le_bytes());
-        out.extend_from_slice(&0u16.to_le_bytes());
-        out.extend_from_slice(&count.to_le_bytes());
-        out.extend_from_slice(&count.to_le_bytes());
-        out.extend_from_slice(&cd_size.to_le_bytes());
-        out.extend_from_slice(&cd_offset.to_le_bytes());
-        out.extend_from_slice(&0u16.to_le_bytes());
-        out
-    }
-
-    #[test]
-    fn read_relative_texture_supports_deflate_png() {
-        let mut png_bytes = Vec::new();
-        let img = image::RgbaImage::from_pixel(2, 2, image::Rgba([255, 0, 128, 255]));
-        image::DynamicImage::ImageRgba8(img)
-            .write_to(
-                &mut std::io::Cursor::new(&mut png_bytes),
-                image::ImageFormat::Png,
-            )
-            .unwrap();
-
-        let zip_bytes = build_deflate_zip(&[("pic/title.png", &png_bytes)]);
-        let tmp = std::env::temp_dir().join(format!(
-            "sh2_deflate_tex_test_{}_{:?}.zip",
-            std::process::id(),
-            std::thread::current().id()
-        ));
-        fs::write(&tmp, &zip_bytes).unwrap();
-
-        let decoded = read_relative_texture_from_stored_zip(&tmp, "pic/title");
-        let _ = fs::remove_file(&tmp);
-
-        let tex =
-            decoded.expect("DEFLATE PNG should decode via read_relative_texture_from_stored_zip");
-        assert_eq!((tex.width, tex.height), (2, 2));
-    }
-
-    #[test]
-    fn read_entry_bytes_rejects_oversized_deflate_bomb() {
-        // 257 MiB of zeros compresses down to ~260 KB, well under comp_size cap,
-        // so only the decompressed `.take(MAX_ZIP_ENTRY_BYTES + 1)` guard catches it.
-        let bomb_raw = vec![0u8; 257 * 1024 * 1024];
-        let zip_bytes = build_deflate_zip(&[("bomb.bin", &bomb_raw)]);
-        drop(bomb_raw);
-
-        let tmp = std::env::temp_dir().join(format!(
-            "sh2_deflate_bomb_test_{}_{:?}.zip",
-            std::process::id(),
-            std::thread::current().id()
-        ));
-        fs::write(&tmp, &zip_bytes).unwrap();
-
-        let res = read_entry_bytes_from_stored_zip(&tmp, "bomb.bin");
-        let _ = fs::remove_file(&tmp);
-
-        assert!(res.is_none(), "Oversized DEFLATE payload must be rejected");
-    }
-
-    #[test]
-    fn read_mod_entry_bytes_o1_case_insensitive_and_wrapper_stripped_parity() {
-        let zip_bytes = build_deflate_zip(&[
-            ("MyMod/SH2E/pic/Title.PNG", b"WRAP_SH2E"),
-            ("MyMod/Data/pic/Title.PNG", b"WRAP_DATA"),
-            ("MyMod/pic/OnlyRoot.dds", b"WRAP_ROOT"),
-            ("a/b/pic/TooDeep.dds", b"TOO_DEEP"),
-        ]);
-        let tmp = std::env::temp_dir().join(format!(
-            "sh2_o1_mod_zip_test_{}_{:?}.zip",
-            std::process::id(),
-            std::thread::current().id()
-        ));
-        fs::write(&tmp, &zip_bytes).unwrap();
-
-        // Case-insensitive + wrapper-stripped `sh2e/` beats `data/`
-        assert_eq!(
-            read_mod_entry_bytes_from_stored_zip(&tmp, "PIC/title.png").as_deref(),
-            Some(b"WRAP_SH2E".as_slice())
-        );
-        // Single-wrapper bare root match
-        assert_eq!(
-            read_mod_entry_bytes_from_stored_zip(&tmp, "pic/onlyroot.DDS").as_deref(),
-            Some(b"WRAP_ROOT".as_slice())
-        );
-        // Multi-level wrapper (`a/b/...`) must NOT match single-wrapper stripping
-        assert!(read_mod_entry_bytes_from_stored_zip(&tmp, "pic/toodeep.dds").is_none());
-        // Missing key returns None in O(1)
-        assert!(read_mod_entry_bytes_from_stored_zip(&tmp, "pic/missing.dds").is_none());
-
-        let _ = fs::remove_file(&tmp);
-    }
-
-    #[test]
-    fn global_zip_cache_reuses_arc_and_invalidates_on_file_update() {
-        let tmp = std::env::temp_dir().join(format!(
-            "sh2_global_zip_cache_test_{}_{:?}.zip",
-            std::process::id(),
-            std::thread::current().id()
-        ));
-        let zip_v1 = build_deflate_zip(&[("map/100.dds", b"V1")]);
-        fs::write(&tmp, &zip_v1).unwrap();
-
-        let idx1 = get_or_build_global_zip_index(&tmp).expect("first parse");
-        let idx2 = get_or_build_global_zip_index(&tmp).expect("cached hit");
-        assert!(
-            Arc::ptr_eq(&idx1, &idx2),
-            "Repeated lookups must share the same Arc<ZipEntryIndex> without re-parsing"
-        );
-
-        let zip_v2 = build_deflate_zip(&[("map/100.dds", b"V2_LONGER"), ("map/101.dds", b"NEW")]);
-        fs::write(&tmp, &zip_v2).unwrap();
-
-        let idx3 = get_or_build_global_zip_index(&tmp).expect("invalidated re-parse");
-        assert!(
-            !Arc::ptr_eq(&idx1, &idx3),
-            "Changed archive length must invalidate cached index"
-        );
-        assert!(idx3.entries_lower.contains_key("map/101.dds"));
-        let _ = fs::remove_file(&tmp);
-    }
-}
+mod tests;

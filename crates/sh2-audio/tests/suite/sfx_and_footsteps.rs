@@ -153,7 +153,7 @@ fn test_sh2_61_se_id_lookup_and_dual_source_sfx_bank() {
     assert!(bank_ee.game_start.is_some());
     assert!(bank_ee.flashlight_on.is_some());
     assert!(bank_ee.flashlight_off.is_some());
-    assert!(bank_ee.resolve_se_id(11048).is_some());
+    assert!(bank_ee.resolve_prepared_se_id(11048).is_some());
 
     let bank_ps2 = MenuAudioBank::load_from_dirs_for_source(
         &resolver.data_dir,
@@ -164,7 +164,7 @@ fn test_sh2_61_se_id_lookup_and_dual_source_sfx_bank() {
     assert!(bank_ps2.primary_sample_rate() < 48000);
     assert!(bank_ps2.save_sound.is_some());
     assert!(bank_ps2.game_start.is_some());
-    assert!(bank_ps2.resolve_se_id(11048).is_some());
+    assert!(bank_ps2.resolve_prepared_se_id(11048).is_some());
 }
 
 #[test]

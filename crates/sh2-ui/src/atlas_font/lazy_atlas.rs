@@ -12,8 +12,13 @@
 //! Japanese kana/kanji cells (`>= 0xE0`) lazily on first render into a bounded cache.
 
 use super::{Glyph, CELL_H, CELL_W};
-use std::collections::HashMap;
+use lru::LruCache;
+use std::num::NonZeroUsize;
 use std::sync::{Arc, Mutex};
+
+/// Maximum number of lazily extracted Japanese/extended `44x64` glyphs retained in
+/// [`LazyGlyphSheet::extracted`] (~1.4 MB cap at `512 * 2,816` bytes, `SH2-297`).
+pub(super) const LAZY_GLYPH_CACHE_CAPACITY: usize = 512;
 
 /// Number of eagerly extracted single-byte Latin/Windows-1252 glyphs (`0x00..=0xDF`, `0xE0 = 224`;
 /// `SLUS_202.28` `Font/font.c` `fontLoad` `0x001b3bb0:262` and `sh2pc.exe` `0x803920`).
@@ -36,8 +41,8 @@ pub(super) struct LazyGlyphSheet {
     total_glyphs: usize,
     /// Single contiguous alpha plane covering rows `first_row..normal_rows`.
     alpha_strip: Vec<u8>,
-    /// On-demand extracted glyphs keyed by `glyph_id`.
-    extracted: Mutex<HashMap<usize, Arc<Glyph>>>,
+    /// Bounded LRU cache of on-demand extracted glyphs keyed by `glyph_id` (`SH2-297`).
+    extracted: Mutex<LruCache<usize, Arc<Glyph>>>,
 }
 
 impl LazyGlyphSheet {
@@ -48,6 +53,25 @@ impl LazyGlyphSheet {
         normal_glyph_count: usize,
         channels: usize,
         data: &[u8],
+    ) -> Option<Self> {
+        Self::from_image_bytes_with_capacity(
+            width,
+            cols,
+            normal_glyph_count,
+            channels,
+            data,
+            LAZY_GLYPH_CACHE_CAPACITY,
+        )
+    }
+
+    /// Captures the 1-byte alpha plane with an explicit bounded LRU cache capacity.
+    pub(super) fn from_image_bytes_with_capacity(
+        width: usize,
+        cols: usize,
+        normal_glyph_count: usize,
+        channels: usize,
+        data: &[u8],
+        cache_capacity: usize,
     ) -> Option<Self> {
         if normal_glyph_count <= LATIN_GLYPH_COUNT || cols == 0 {
             return None;
@@ -75,13 +99,14 @@ impl LazyGlyphSheet {
                 }
             }
         }
+        let cap = NonZeroUsize::new(cache_capacity.max(1))?;
         Some(Self {
             cols,
             width,
             first_row,
             total_glyphs: normal_glyph_count,
             alpha_strip,
-            extracted: Mutex::new(HashMap::new()),
+            extracted: Mutex::new(LruCache::new(cap)),
         })
     }
 
@@ -90,7 +115,7 @@ impl LazyGlyphSheet {
         if glyph_id < LATIN_GLYPH_COUNT || glyph_id >= self.total_glyphs {
             return None;
         }
-        if let Ok(cache) = self.extracted.lock() {
+        if let Ok(mut cache) = self.extracted.lock() {
             if let Some(hit) = cache.get(&glyph_id) {
                 return Some(Arc::clone(hit));
             }
@@ -124,7 +149,7 @@ impl LazyGlyphSheet {
             advance: FULLWIDTH_ADVANCE,
         });
         if let Ok(mut cache) = self.extracted.lock() {
-            cache.insert(glyph_id, Arc::clone(&glyph));
+            cache.put(glyph_id, Arc::clone(&glyph));
         }
         Some(glyph)
     }
@@ -139,5 +164,40 @@ impl LazyGlyphSheet {
         if let Ok(mut cache) = self.extracted.lock() {
             cache.clear();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lazy_glyph_sheet_enforces_lru_cap_and_promotes_recently_used() {
+        let cols = 100usize;
+        let width = cols * CELL_W;
+        // 4 rows (`0..400`): rows `2..4` cover glyph IDs `224..400` (`>= LATIN_GLYPH_COUNT`).
+        let total_rows = 4usize;
+        let data = vec![200u8; width * total_rows * CELL_H];
+        let sheet = LazyGlyphSheet::from_image_bytes_with_capacity(width, cols, 400, 1, &data, 3)
+            .expect("construct bounded LazyGlyphSheet");
+
+        let g224 = sheet.get_or_extract(224).expect("glyph 224");
+        let _g225 = sheet.get_or_extract(225).expect("glyph 225");
+        let _g226 = sheet.get_or_extract(226).expect("glyph 226");
+        assert_eq!(sheet.extracted_len(), 3);
+
+        // Touch 224 so 225 becomes least-recently-used; inserting 227 must evict 225, not 224.
+        let g224_hit = sheet.get_or_extract(224).expect("cached glyph 224");
+        assert!(Arc::ptr_eq(&g224, &g224_hit));
+
+        let _g227 = sheet.get_or_extract(227).expect("glyph 227");
+        assert_eq!(sheet.extracted_len(), 3);
+
+        // 224 is still resident (`Arc::ptr_eq`), while 225 was evicted and must re-extract.
+        let g224_still = sheet.get_or_extract(224).expect("224 still cached");
+        assert!(Arc::ptr_eq(&g224, &g224_still));
+
+        sheet.clear();
+        assert_eq!(sheet.extracted_len(), 0);
     }
 }

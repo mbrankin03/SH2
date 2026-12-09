@@ -1,42 +1,14 @@
 use super::*;
+use crate::menu_sfx::SDDATA_PREPARED_LRU_CAPACITY;
 use kira::manager::backend::mock::{MockBackend, MockBackendSettings};
 use kira::manager::{AudioManager, AudioManagerSettings};
 use kira::sound::static_sound::{StaticSoundData, StaticSoundSettings};
 use kira::Frame;
 use sh2_core::AudioPackPreference;
-use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
 fn empty_bank() -> MenuAudioBank {
-    MenuAudioBank {
-        loaded_source: AudioPackPreference::Auto,
-        sddata_path: None,
-        voice_afs_path: None,
-        voice_afs_index: None,
-        data_root: None,
-        ee_root: None,
-        entries: Vec::new(),
-        prepared_sddata: Vec::new(),
-        voice_afs_sfx: HashMap::new(),
-        voice_afs_lru: VecDeque::new(),
-        cursor_move: None,
-        confirm: None,
-        cancel: None,
-        game_start: None,
-        save_sound: None,
-        flashlight_on: None,
-        flashlight_off: None,
-        closet_bonus_audio: None,
-        machi_steps_audio: None,
-        footstep: None,
-        step_parity: false,
-        last_footstep_handle: None,
-        active_cut_audio_handle: None,
-        active_looping_2d_handles: HashMap::new(),
-        active_spatial_handles: HashMap::new(),
-        active_spatial_voices: HashMap::new(),
-        spatial_handles_paused: false,
-    }
+    MenuAudioBank::new_empty(AudioPackPreference::Auto, SDDATA_PREPARED_LRU_CAPACITY)
 }
 
 #[test]

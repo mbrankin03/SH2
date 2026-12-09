@@ -43,6 +43,11 @@ impl PhotoModeHudState {
         self.key_z = false;
         self.key_c = false;
     }
+
+    /// Drops the fullscreen GPU overlay surface + CPU rasterizer when Photo Mode exits (`SH2-294`).
+    pub fn release_surface(&mut self) {
+        self.surface = None;
+    }
 }
 
 /// Enters or exits Photo Mode (`F11`) when `DebugOptions::enable_photo_mode` is enabled.
@@ -60,6 +65,7 @@ pub(crate) fn toggle_photo_mode(state: &mut AppState) {
     if state.photo_mode.active {
         state.photo_mode.exit();
         state.photo_mode_hud.clear_held_keys();
+        state.photo_mode_hud.release_surface();
         tracing::info!("[PhotoMode] Exited Photo Mode; restored stage camera & atmosphere.");
         return;
     }
@@ -125,6 +131,7 @@ pub(crate) fn step_photo_mode_frame(state: &mut AppState, real_dt_sec: f32) {
     {
         state.photo_mode.exit();
         state.photo_mode_hud.clear_held_keys();
+        state.photo_mode_hud.release_surface();
         return;
     }
 

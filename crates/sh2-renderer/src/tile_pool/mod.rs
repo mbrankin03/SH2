@@ -13,9 +13,10 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
-use std::thread::{self, JoinHandle};
+use std::thread::JoinHandle;
 
 use sh2_assets::formats::texture::TextureLoader;
 use sh2_core::collision::CollisionWorld;
@@ -26,11 +27,8 @@ use crate::context::RenderContext;
 use crate::gpu_map::GpuMap;
 use crate::scene::MapDrawItem;
 
-use loader::{process_load_job, LoadJob, LoadedTile};
+use loader::{spawn_tile_workers, LoadJob, LoadedTile};
 use tex_cache::{CachedGpuTexture, OutdoorTextureCache};
-
-/// Number of background I/O + texture-prep worker threads serving outdoor tile streaming.
-const OUTDOOR_WORKER_THREADS: usize = 2;
 
 /// A single GPU-resident outdoor tile holding its compiled [`GpuMap`], per-material diffuse
 /// texture bind groups, and parsed `.cld` [`CollisionWorld`] (`SH2-183`).
@@ -60,7 +58,7 @@ pub struct GpuOutdoorTilePool {
     texture_quality: WorldTextureQuality,
     enable_sh2ee_world_fixes: bool,
     supports_bc: bool,
-    generation: u64,
+    generation: Arc<AtomicU64>,
     active_area: Option<OutdoorArea>,
     resident: HashMap<u16, ResidentOutdoorTile>,
     in_flight: HashSet<(OutdoorArea, u16)>,
@@ -90,32 +88,8 @@ impl GpuOutdoorTilePool {
         let (job_tx, job_rx) = mpsc::channel::<LoadJob>();
         let shared_rx = Arc::new(Mutex::new(job_rx));
         let (result_tx, result_rx) = mpsc::channel::<LoadedTile>();
-
-        let mut workers = Vec::with_capacity(OUTDOOR_WORKER_THREADS);
-        for idx in 0..OUTDOOR_WORKER_THREADS {
-            let rx = Arc::clone(&shared_rx);
-            let tx = result_tx.clone();
-            if let Ok(handle) = thread::Builder::new()
-                .name(format!("sh2-outdoor-tile-loader-{idx}"))
-                .spawn(move || loop {
-                    let job = {
-                        let Ok(guard) = rx.lock() else {
-                            break;
-                        };
-                        match guard.recv() {
-                            Ok(job) => job,
-                            Err(_) => break,
-                        }
-                    };
-                    let loaded = process_load_job(job);
-                    if tx.send(loaded).is_err() {
-                        break;
-                    }
-                })
-            {
-                workers.push(handle);
-            }
-        }
+        let generation = Arc::new(AtomicU64::new(0));
+        let workers = spawn_tile_workers(shared_rx, result_tx, Arc::clone(&generation));
 
         let texture_loader = Arc::new(TextureLoader::new(&data_dir, sh2e_dir.as_deref()));
 
@@ -126,7 +100,7 @@ impl GpuOutdoorTilePool {
             texture_quality,
             enable_sh2ee_world_fixes: false,
             supports_bc,
-            generation: 0,
+            generation,
             active_area: None,
             resident: HashMap::new(),
             in_flight: HashSet::new(),
@@ -212,16 +186,23 @@ impl GpuOutdoorTilePool {
             return false;
         }
         self.texture_quality = quality;
-        self.generation = self.generation.wrapping_add(1);
+        self.bump_generation_and_drain();
         self.in_flight.clear();
         self.tex_cache.prune_dead();
         true
     }
 
-    /// Clears all resident tiles and cancels in-flight results (e.g. when entering an indoor stage
-    /// or returning to the title screen).
+    /// Atomically advances the pool generation counter and immediately drains any queued
+    /// completions from `result_rx` so stale decoded tile payloads are freed right away (`SH2-294`).
+    fn bump_generation_and_drain(&mut self) {
+        self.generation.fetch_add(1, Ordering::AcqRel);
+        while self.result_rx.try_recv().is_ok() {}
+    }
+
+    /// Clears all resident tiles, drains queued worker completions, and invalidates in-flight
+    /// jobs (e.g. when entering an indoor stage or returning to the title screen; `SH2-294`).
     pub fn clear(&mut self) {
-        self.generation = self.generation.wrapping_add(1);
+        self.bump_generation_and_drain();
         self.active_area = None;
         self.resident.clear();
         self.in_flight.clear();
@@ -241,7 +222,7 @@ impl GpuOutdoorTilePool {
         collision: Option<CollisionWorld>,
     ) {
         if self.active_area != Some(area) {
-            self.generation = self.generation.wrapping_add(1);
+            self.bump_generation_and_drain();
             self.active_area = Some(area);
             self.resident.clear();
             self.in_flight.clear();
@@ -274,7 +255,7 @@ impl GpuOutdoorTilePool {
         };
 
         if self.active_area != Some(area) {
-            self.generation = self.generation.wrapping_add(1);
+            self.bump_generation_and_drain();
             self.active_area = Some(area);
             self.resident.clear();
             self.in_flight.clear();
@@ -317,9 +298,10 @@ impl GpuOutdoorTilePool {
                     continue;
                 }
                 let map_name = format!("{}{:02}", area.prefix(), block_no);
+                let current_gen = self.generation.load(Ordering::Acquire);
                 if tx
                     .send(LoadJob {
-                        generation: self.generation,
+                        generation: current_gen,
                         area,
                         block_no,
                         map_rel_path: req.map_rel_path.clone(),
@@ -362,7 +344,8 @@ impl GpuOutdoorTilePool {
             // Check generation and active area BEFORE removing from `in_flight` so a stale
             // generation-N completion can never delete a live generation-(N+1) `in_flight`
             // entry, and stale completions do not consume `max_uploads_per_frame` budget.
-            if done.generation != self.generation || self.active_area != Some(done.area) {
+            let current_gen = self.generation.load(Ordering::Acquire);
+            if done.generation != current_gen || self.active_area != Some(done.area) {
                 continue;
             }
             // If this tile was evicted from `in_flight` (e.g. player walked out of range while
@@ -501,7 +484,9 @@ impl GpuOutdoorTilePool {
 
 impl Drop for GpuOutdoorTilePool {
     fn drop(&mut self) {
+        self.generation.fetch_add(1, Ordering::AcqRel);
         self.job_tx.take();
+        while self.result_rx.try_recv().is_ok() {}
         for handle in self.workers.drain(..) {
             let _ = handle.join();
         }
@@ -509,9 +494,8 @@ impl Drop for GpuOutdoorTilePool {
 }
 
 mod loader;
-mod tex_cache;
-
 #[cfg(test)]
 mod tests;
+mod tex_cache;
 #[cfg(test)]
 mod tex_cache_tests;

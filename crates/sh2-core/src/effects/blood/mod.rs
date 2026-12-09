@@ -1,5 +1,6 @@
 //! 1:1 port of the PS2 / PC `Effect2` Impact Queue Blood System (`SLUS_202.28` `Effect2/hh_class_blood_*.c`).
 
+mod entities;
 pub mod render_items;
 pub mod system;
 pub mod tables;
@@ -7,6 +8,7 @@ pub mod tables;
 mod tests;
 pub mod types;
 
+pub use entities::{MAX_ARCHIVED_BLOOD_ROOMS, MAX_BLOOD_POOL_EMITTERS, MAX_BLOOD_SPLASH_EMITTERS};
 pub use system::BloodEffectSystem;
 pub use tables::{
     blood_color_non_subtractive_rgba_norm, blood_color_subtractive_rgb_norm,

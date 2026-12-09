@@ -37,7 +37,20 @@ impl AppState {
         crate::rooms::fmv_player::stop_active_fmv_session(self);
         self.loading_screen = None;
         #[cfg(feature = "dev-tools")]
-        self.story_progression_room.cutaway_cache.clear();
+        {
+            self.photo_mode.exit();
+            self.photo_mode_hud.clear_held_keys();
+            self.photo_mode_hud.release_surface();
+            self.story_progression_room.cutaway_cache.clear();
+            self.story_progression_room.ufo_tex_cache.clear();
+            self.puzzle_cutaway_room.sheet_cache.clear();
+            self.puzzle_cutaway_room.base_tex = None;
+            self.puzzle_cutaway_room.loaded_base_key = None;
+            self.viewer_asset = None;
+            self.inventory_room.item_3d_asset = None;
+            self.inventory_room.item_2d_tex = None;
+            self.inventory_room.loaded_item_id = None;
+        }
         self.cutaway_cache.clear();
         self.native_cutaway_surface = None;
         self.sh2ee_ty3_glb = None;
@@ -54,11 +67,20 @@ impl AppState {
         self.campaign_room_fake_spot = None;
         self.campaign_pickups.clear();
         self.campaign_boat_render = None;
+        self.campaign_boat_asset = None;
         self.render_ctx.disable_boatmask();
         self.vfx.clear_room_vfx();
+        self.blood_system.reset_all();
+        self.rain_system.clear();
+        self.glass_system.clear();
+        self.gun_fx_system.clear();
+        sh2_core::campaign::clear_indoor_area_cache();
         self.campaign_credits_seq = None;
         self.companion_maria = None;
         self.outdoor_tile_pool.clear();
+        self.gpu_map = std::sync::Arc::new(sh2_renderer::GpuMap::empty());
+        self.map_texture_bind_groups.clear();
+        self.active_map_source = super::ActiveMapSource::None;
         self.companion_gpu_maps.clear();
         self.enemy_assets.evict_all();
 
@@ -105,5 +127,18 @@ impl AppState {
         }
         self.menu_ctrl.return_to_menu(target_phase);
         self.sync_cursor_grab_for_camera();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::ActiveMapSource;
+    use sh2_ui::menu::TestRoomKind;
+
+    #[test]
+    fn active_map_source_none_forces_same_test_room_reload_check() {
+        let exited = ActiveMapSource::None;
+        let same_room = ActiveMapSource::TestRoom(TestRoomKind::RestroomStart);
+        assert_ne!(exited, same_room);
     }
 }

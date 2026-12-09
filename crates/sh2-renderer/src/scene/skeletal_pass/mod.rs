@@ -116,11 +116,15 @@ impl RenderContext {
             let SkeletalTransparentSortPool {
                 ref mut main_indices,
                 ref mut main_item_runs,
+                ref mut sort_scratch,
+                ref mut active_prims_scratch,
                 ..
             } = *pool;
             if SkeletalTransparentSortPool::prepare_pass(
                 main_indices,
                 main_item_runs,
+                sort_scratch,
+                active_prims_scratch,
                 skeletal_meshes,
                 view_proj,
                 false,
@@ -148,11 +152,15 @@ impl RenderContext {
             let SkeletalTransparentSortPool {
                 ref mut reflection_indices,
                 ref mut reflection_item_runs,
+                ref mut sort_scratch,
+                ref mut active_prims_scratch,
                 ..
             } = *pool;
             if SkeletalTransparentSortPool::prepare_pass(
                 reflection_indices,
                 reflection_item_runs,
+                sort_scratch,
+                active_prims_scratch,
                 skeletal_meshes,
                 refl_vp,
                 true,

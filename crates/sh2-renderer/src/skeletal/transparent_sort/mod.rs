@@ -167,8 +167,8 @@ impl TransparentSortData {
     }
 }
 
-/// Reusable per-mesh scratch buffers and latest sorted output for zero-allocation per-frame OT
-/// sorting.
+/// Reusable scratch buffers and latest sorted output for zero-allocation per-frame OT
+/// sorting (owned by `SkeletalTransparentSortPool` on `RenderContext`).
 #[derive(Debug)]
 pub struct TransparentSortScratch {
     /// Per-vertex linear view-space depth (`clip.w`) prior to per-mesh 4096-bucket normalization.
@@ -180,7 +180,8 @@ pub struct TransparentSortScratch {
     bucket_heads: Box<[u32; TRANSPARENT_OT_BUCKETS]>,
     /// Next-triangle link per triangle index.
     tri_next: Vec<u32>,
-    /// Latest back-to-front sorted GPU index stream uploaded to `transparent_index_buffer`.
+    /// Latest back-to-front sorted GPU index stream uploaded to the shared `RenderContext`
+    /// transparent index buffer.
     pub sorted_indices: Vec<u32>,
     /// Coalesced per-primitive draw runs matching `sorted_indices`.
     pub sorted_runs: Vec<SortedTransparentRun>,

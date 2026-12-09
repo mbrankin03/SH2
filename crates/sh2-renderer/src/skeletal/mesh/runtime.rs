@@ -2,11 +2,10 @@ use sh2_assets::formats::mdls::ModelFile;
 use sh2_core::PlayerMeshVisibility;
 
 use super::super::material::PoseVariantPreset;
-use super::super::transparent_sort::{sort_transparent_triangles, SortedTransparentRun};
-use super::{
-    GpuSkeletalMesh, MeshTransparentSortState, SkeletalVertex, SkeletonBoneUniforms,
-    TransparentSortSlot,
+use super::super::transparent_sort::{
+    sort_transparent_triangles, SortedTransparentRun, TransparentSortScratch,
 };
+use super::{GpuSkeletalMesh, SkeletalVertex, SkeletonBoneUniforms};
 
 impl GpuSkeletalMesh {
     /// Updates foreground submesh visibility (`FullBody` vs `HideHeadOnly` in First-Person) (`SH2-93`).
@@ -77,60 +76,38 @@ impl GpuSkeletalMesh {
             0,
             bytemuck::cast_slice(scratch_vertices.as_slice()),
         );
-        if let Ok(mut sort_state) = self.transparent_sort.lock() {
-            sort_state.data.update_morphed_positions(morphed_positions);
+        if let Ok(mut sort_data) = self.transparent_sort.lock() {
+            sort_data.update_morphed_positions(morphed_positions);
         }
     }
 
-    /// Returns the dynamic sorted transparent GPU index buffer for `slot`.
-    #[inline]
-    pub fn sorted_transparent_index_buffer(
+    /// Sorts all active transparent triangles of `self` against `view_proj`, appending GPU indices
+    /// into `out_indices` and writing `base_offset`-shifted [`SortedTransparentRun`]s into `out_runs`,
+    /// reusing the caller-owned `scratch` and `active_prims_scratch` buffers (`SH2-228`, `SH2-294`).
+    ///
+    /// Returns `true` if `self` has transparent sort data and produced at least one sorted index.
+    #[allow(clippy::too_many_arguments)]
+    pub fn sort_transparent_into(
         &self,
-        slot: TransparentSortSlot,
-    ) -> Option<&wgpu::Buffer> {
-        match slot {
-            TransparentSortSlot::Primary => self.transparent_index_buffer.as_ref(),
-            TransparentSortSlot::MirrorDuplicate => self.mirror_transparent_index_buffer.as_ref(),
-            TransparentSortSlot::Reflection => self.reflection_transparent_index_buffer.as_ref(),
-        }
-    }
-
-    /// Runs the 1:1 PS2/PC 4096-bucket back-to-front Ordering Table sort (`SLUS_202.28`
-    /// `0x0012a790` / `sh2pc.exe` `0x005041c0` + `0x00504310`) over all active transparent
-    /// triangles and uploads the sorted GPU index buffer for `slot` (`SH2-206`).
-    pub fn sort_and_upload_transparent_indices(
-        &self,
-        queue: &wgpu::Queue,
         skin_matrices: &[[[f32; 4]; 4]],
         view_proj: &glam::Mat4,
-        slot: TransparentSortSlot,
         force_full_body: bool,
-    ) {
-        let Some(buf) = self.sorted_transparent_index_buffer(slot) else {
-            return;
+        scratch: &mut TransparentSortScratch,
+        active_prims_scratch: &mut Vec<bool>,
+        out_indices: &mut Vec<u32>,
+        out_runs: &mut Vec<SortedTransparentRun>,
+    ) -> bool {
+        out_runs.clear();
+        let Ok(data) = self.transparent_sort.lock() else {
+            return false;
         };
-        let Ok(mut state) = self.transparent_sort.lock() else {
-            return;
-        };
-        if state.data.is_empty() {
-            return;
+        if data.is_empty() {
+            return false;
         }
-        let MeshTransparentSortState {
-            ref data,
-            ref mut primary_scratch,
-            ref mut mirror_scratch,
-            ref mut reflection_scratch,
-            ref mut active_prims_scratch,
-        } = *state;
         active_prims_scratch.clear();
         active_prims_scratch.extend(self.primitives.iter().map(|p| p.is_active));
-        let scratch = match slot {
-            TransparentSortSlot::Primary => primary_scratch,
-            TransparentSortSlot::MirrorDuplicate => mirror_scratch,
-            TransparentSortSlot::Reflection => reflection_scratch,
-        };
         sort_transparent_triangles(
-            data,
+            &data,
             skin_matrices,
             view_proj,
             active_prims_scratch,
@@ -138,84 +115,17 @@ impl GpuSkeletalMesh {
             force_full_body,
             scratch,
         );
-        if !scratch.sorted_indices.is_empty() {
-            queue.write_buffer(buf, 0, bytemuck::cast_slice(&scratch.sorted_indices));
-        }
-    }
-
-    /// Sorts all active transparent triangles of `self` against `view_proj`, appending GPU indices
-    /// into `out_indices` and writing `base_offset`-shifted [`SortedTransparentRun`]s into `out_runs`.
-    ///
-    /// Returns `true` if `self` has transparent sort data and produced at least one sorted index.
-    /// Used by `RenderContext`'s per-draw-item transparent sort pool (`SH2-228`) so multiple
-    /// concurrent non-reflected instances sharing one `GpuSkeletalMesh` never clobber each other's
-    /// back-to-front Ordering Table runs.
-    pub fn sort_transparent_into(
-        &self,
-        skin_matrices: &[[[f32; 4]; 4]],
-        view_proj: &glam::Mat4,
-        force_full_body: bool,
-        out_indices: &mut Vec<u32>,
-        out_runs: &mut Vec<SortedTransparentRun>,
-    ) -> bool {
-        out_runs.clear();
-        let Ok(mut state) = self.transparent_sort.lock() else {
-            return false;
-        };
-        if state.data.is_empty() {
-            return false;
-        }
-        let MeshTransparentSortState {
-            ref data,
-            ref mut primary_scratch,
-            ref mut active_prims_scratch,
-            ..
-        } = *state;
-        active_prims_scratch.clear();
-        active_prims_scratch.extend(self.primitives.iter().map(|p| p.is_active));
-        sort_transparent_triangles(
-            data,
-            skin_matrices,
-            view_proj,
-            active_prims_scratch,
-            self.player_visibility,
-            force_full_body,
-            primary_scratch,
-        );
-        if primary_scratch.sorted_indices.is_empty() {
+        if scratch.sorted_indices.is_empty() {
             return false;
         }
         let base_offset = out_indices.len() as u32;
-        out_indices.extend_from_slice(&primary_scratch.sorted_indices);
-        out_runs.extend(
-            primary_scratch
-                .sorted_runs
-                .iter()
-                .map(|run| SortedTransparentRun {
-                    prim_idx: run.prim_idx,
-                    first_index: base_offset + run.first_index,
-                    index_count: run.index_count,
-                }),
-        );
+        out_indices.extend_from_slice(&scratch.sorted_indices);
+        out_runs.extend(scratch.sorted_runs.iter().map(|run| SortedTransparentRun {
+            prim_idx: run.prim_idx,
+            first_index: base_offset + run.first_index,
+            index_count: run.index_count,
+        }));
         true
-    }
-
-    /// Copies the latest back-to-front sorted draw runs for `slot` into `out_runs` for zero-lock
-    /// pass encoding.
-    pub fn copy_sorted_transparent_runs(
-        &self,
-        slot: TransparentSortSlot,
-        out_runs: &mut Vec<SortedTransparentRun>,
-    ) {
-        out_runs.clear();
-        if let Ok(state) = self.transparent_sort.lock() {
-            let scratch = match slot {
-                TransparentSortSlot::Primary => &state.primary_scratch,
-                TransparentSortSlot::MirrorDuplicate => &state.mirror_scratch,
-                TransparentSortSlot::Reflection => &state.reflection_scratch,
-            };
-            out_runs.extend_from_slice(&scratch.sorted_runs);
-        }
     }
 
     /// Applies a complete [`PoseVariantPreset`], enabling all primitives whose `pose_index`

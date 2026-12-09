@@ -47,7 +47,7 @@ pub use golden_path::{
     GoldenPathAction, GoldenPathAssertion, GoldenPathError, GoldenPathReport, GoldenPathRunner,
     GOLDEN_PATH_DT_60HZ,
 };
-pub use indoor_rooms::resolve_indoor_room_id;
+pub use indoor_rooms::{clear_indoor_area_cache, resolve_indoor_room_id};
 pub use io::{
     AmbientVoiceStream, CampaignEffects, CampaignTickInput, MariaConnectSync, ScriptedEnemyDespawn,
     ScriptedEnemySpawn, StagePositionalSound,

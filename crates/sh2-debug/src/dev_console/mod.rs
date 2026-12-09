@@ -54,6 +54,10 @@ impl DevConsoleTab {
 /// Maximum number of log lines retained in the console output ring.
 pub const MAX_CONSOLE_LOG_LINES: usize = 32;
 
+/// Maximum number of previously executed commands retained in [`DevConsoleState::history`]
+/// (modern developer tool cache with no PS2 counterpart, `SH2-294`).
+pub const MAX_CONSOLE_HISTORY: usize = 128;
+
 /// Interactive Developer Console state owned by `AppState`.
 #[derive(Debug, Clone)]
 pub struct DevConsoleState {
@@ -203,6 +207,10 @@ impl DevConsoleState {
             self.history_cursor = None;
             if self.history.last().map(String::as_str) != Some(raw.as_str()) {
                 self.history.push(raw.clone());
+                if self.history.len() > MAX_CONSOLE_HISTORY {
+                    let excess = self.history.len() - MAX_CONSOLE_HISTORY;
+                    self.history.drain(0..excess);
+                }
             }
             self.push_log(format!("> {raw}"));
             return Some(parse_dev_command(&raw));
@@ -263,6 +271,21 @@ mod tests {
                 stage_id: 18,
                 pos_override: None
             }
+        );
+    }
+
+    #[test]
+    fn dev_console_history_caps_at_max_console_history() {
+        let mut c = DevConsoleState::new(true);
+        for i in 0..(MAX_CONSOLE_HISTORY + 32) {
+            c.input_buffer = format!("cmd_{i}");
+            let _ = c.submit();
+        }
+        assert_eq!(c.history.len(), MAX_CONSOLE_HISTORY);
+        assert_eq!(c.history.first().map(String::as_str), Some("cmd_32"));
+        assert_eq!(
+            c.history.last().map(String::as_str),
+            Some(format!("cmd_{}", MAX_CONSOLE_HISTORY + 31).as_str())
         );
     }
 }

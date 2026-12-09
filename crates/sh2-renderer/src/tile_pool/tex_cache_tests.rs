@@ -200,7 +200,7 @@ fn in_place_tile_replacement_immediately_purges_old_tier_keys_from_cache() {
         texture_quality: WorldTextureQuality::OriginalPs2,
         enable_sh2ee_world_fixes: false,
         supports_bc: false,
-        generation: 1,
+        generation: Arc::new(std::sync::atomic::AtomicU64::new(1)),
         active_area: Some(OutdoorArea::Cb),
         resident: std::collections::HashMap::new(),
         in_flight: std::collections::HashSet::from([(OutdoorArea::Cb, 54)]),
@@ -275,7 +275,7 @@ fn in_place_tile_replacement_immediately_purges_old_tier_keys_from_cache() {
 
     // Hot-swap quality to Sh2eeHd and replace block 54 in place.
     assert!(pool.set_texture_quality(WorldTextureQuality::Sh2eeHd));
-    let new_gen = pool.generation;
+    let new_gen = pool.generation.load(std::sync::atomic::Ordering::Acquire);
     pool.in_flight.insert((OutdoorArea::Cb, 54));
     result_tx
         .send(make_tile(new_gen, WorldTextureQuality::Sh2eeHd))

@@ -58,7 +58,11 @@ pub(crate) fn render_photo_mode_if_active(
     encoder: &mut wgpu::CommandEncoder,
     surface_view: &wgpu::TextureView,
 ) {
-    if !state.photo_mode.active || state.photo_mode.pending_screenshot {
+    if !state.photo_mode.active {
+        state.photo_mode_hud.surface = None;
+        return;
+    }
+    if state.photo_mode.pending_screenshot {
         return;
     }
 

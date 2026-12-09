@@ -194,18 +194,20 @@ impl CampaignRoomController {
                 state.combat_arena.ai.maria.reset();
             }
         }
-        if !state.active_maria
-            && state.combat_arena.ai.maria.is_present
-            && state.companion_maria.is_none()
-        {
-            state.companion_maria = crate::assets::load_character_asset(
-                &state.render_ctx,
-                "Maria Companion",
-                &["data/chr/mar/lll_mar.mdl", "data/chr/mar/hhh_mar.mdl"],
-                &["data/chr/mar/lll_mar.anm", "data/chr/mar/p_hhh_mar.anm"],
-                active_tex_quality,
-            );
-            performed_sync_load = true;
+        if !state.active_maria && state.combat_arena.ai.maria.is_present {
+            if state.companion_maria.is_none() {
+                state.companion_maria = crate::assets::load_character_asset(
+                    &state.render_ctx,
+                    "Maria Companion",
+                    &["data/chr/mar/lll_mar.mdl", "data/chr/mar/hhh_mar.mdl"],
+                    &["data/chr/mar/lll_mar.anm", "data/chr/mar/p_hhh_mar.anm"],
+                    active_tex_quality,
+                );
+                performed_sync_load = true;
+            }
+        } else {
+            // Reclaim Maria companion GPU buffers/textures once she despawns or becomes playable (`SH2-294`).
+            state.companion_maria = None;
         }
 
         // Non-blocking ambient voice + 30 Hz subtitle stream (`FUN_004a02c0`, e.g. Stage 44 `ru69`).
@@ -222,6 +224,10 @@ impl CampaignRoomController {
         state.campaign_boat_render = effects.boat_state;
         if effects.boat_state.is_some() {
             performed_sync_load |= super::boat::ensure_campaign_boat_assets_loaded(state);
+        } else if stage_id != sh2_core::campaign::STAGE_LAKE_ID {
+            // Reclaim rowboat GPU mesh/textures once outside Stage 38 while avoiding reload
+            // stutter across transient Stage 38 menus or cutscenes (`SH2-294`).
+            state.campaign_boat_asset = None;
         }
 
         // Re-evaluate flag-gated manifest enemy spawns mid-stage (`ConnectCharaWorkAdminOut`
@@ -373,7 +379,7 @@ impl CampaignRoomController {
             if let Some(meta) = lookup_retail_fmv_meta(fmv.movie_id) {
                 state.fmv_playback.audio_track = fmv.audio_track;
                 state.fmv_playback.is_paused = false;
-                state.fmv_session = None;
+                crate::rooms::fmv_player::stop_active_fmv_session(state);
                 let promoted = state
                     .async_loader
                     .prewarm_fmv

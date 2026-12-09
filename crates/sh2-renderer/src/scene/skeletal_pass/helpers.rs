@@ -2,28 +2,32 @@ use crate::light::{
     CharacterLightPool, CharacterLightType, SpotlightUniforms, CHARACTER_POOL_LINEAR_SCALE,
     MODEL3_LIGHT_ENV_RADIUS_MM,
 };
-use crate::skeletal::SortedTransparentRun;
+use crate::skeletal::{SortedTransparentRun, TransparentSortScratch};
 use crate::SkeletalDrawItem;
 
 /// Per-frame CPU scratch & per-draw-item sorted run tables backing `RenderContext`'s shared
-/// transparent skeletal index buffers (`SH2-228`).
+/// transparent skeletal index buffers (`SH2-228`, `SH2-294`).
 ///
-/// Indexing sorted runs by draw-item position `i` rather than per-mesh `TransparentSortSlot`
-/// guarantees that multiple concurrent non-reflected instances sharing one `GpuSkeletalMesh`
-/// (with `is_transparent == true` submeshes) each receive their own back-to-front sorted index
-/// range without clobbering `TransparentSortSlot::Primary`.
+/// Owns the single shared [`TransparentSortScratch`] + `active_prims_scratch` reused across all
+/// skeletal draw items so individual [`crate::skeletal::GpuSkeletalMesh`] instances allocate zero
+/// bytes of sort scratch.
 #[derive(Debug, Default)]
 pub(crate) struct SkeletalTransparentSortPool {
     pub(super) main_indices: Vec<u32>,
     pub(super) main_item_runs: Vec<Vec<SortedTransparentRun>>,
     pub(super) reflection_indices: Vec<u32>,
     pub(super) reflection_item_runs: Vec<Vec<SortedTransparentRun>>,
+    pub(super) sort_scratch: TransparentSortScratch,
+    pub(super) active_prims_scratch: Vec<bool>,
 }
 
 impl SkeletalTransparentSortPool {
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn prepare_pass(
         indices: &mut Vec<u32>,
         item_runs: &mut Vec<Vec<SortedTransparentRun>>,
+        sort_scratch: &mut TransparentSortScratch,
+        active_prims_scratch: &mut Vec<bool>,
         skeletal_meshes: &[SkeletalDrawItem<'_>],
         view_proj: &glam::Mat4,
         force_all_full_body: bool,
@@ -43,6 +47,8 @@ impl SkeletalTransparentSortPool {
                 matrices,
                 view_proj,
                 force_full,
+                sort_scratch,
+                active_prims_scratch,
                 indices,
                 &mut item_runs[i],
             ) && indices.len() > max_indices

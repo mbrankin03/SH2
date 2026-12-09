@@ -30,8 +30,7 @@ pub use material::{
     PS2_SPECULAR_COLOR_SCALE,
 };
 pub use mesh::{
-    GpuSkeletalMesh, GpuSkeletalPrimitive, SkeletalVertex, SkeletonBoneUniforms,
-    TransparentSortSlot, MAX_SKELETON_BONES,
+    GpuSkeletalMesh, GpuSkeletalPrimitive, SkeletalVertex, SkeletonBoneUniforms, MAX_SKELETON_BONES,
 };
 pub use pipeline::{SkeletalPassStage, SkeletalPipeline};
 pub use socket::{

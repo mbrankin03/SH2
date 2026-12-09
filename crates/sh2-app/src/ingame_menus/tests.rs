@@ -144,3 +144,51 @@ fn test_sh2_224_no_green_toasts_on_heal_flashlight_radio_combine() {
     );
     assert_eq!(inv_screen.status_toast, None);
 }
+
+#[test]
+fn invalidate_texture_caches_and_close_all_clear_item_atlas_and_red_cross() {
+    let mut menus = super::InGameMenuState {
+        item_atlas_loaded: true,
+        cached_item_atlas: Some((4, 4, vec![255; 64])),
+        red_cross_tex_loaded: true,
+        cached_red_cross_tex: Some((4, 4, vec![255; 64])),
+        gameover_tex_loaded: true,
+        cached_gameover_tex: Some((4, 4, vec![255; 64])),
+        cached_examine_tex: Some((1, 0, 4, 4, vec![255; 64])),
+        cached_map_sheet: Some((1, 4, 4, vec![255; 64])),
+        cached_map_marks: Some((1, 4, 4, vec![255; 64])),
+        cached_map_cursor: Some((4, 4, vec![255; 64])),
+        cached_memo_backdrop: Some(("bg", 4, 4, vec![255; 64])),
+        cached_memo_layer: Some(("layer", 4, 4, vec![255; 64])),
+        savebg_tex_loaded: Some(sh2_core::scenario::ScenarioKind::LetterFromSilentHeaven),
+        cached_savebg_tex: Some((4, 4, vec![255; 64])),
+        ..Default::default()
+    };
+
+    menus.invalidate_texture_caches();
+    assert!(!menus.item_atlas_loaded);
+    assert!(menus.cached_item_atlas.is_none());
+    assert!(!menus.red_cross_tex_loaded);
+    assert!(menus.cached_red_cross_tex.is_none());
+    assert!(!menus.gameover_tex_loaded);
+    assert!(menus.cached_gameover_tex.is_none());
+    assert!(menus.cached_examine_tex.is_none());
+    assert!(menus.cached_map_sheet.is_none());
+    assert!(menus.cached_map_marks.is_none());
+    assert!(menus.cached_map_cursor.is_none());
+    assert!(menus.cached_memo_backdrop.is_none());
+    assert!(menus.cached_memo_layer.is_none());
+    assert!(menus.savebg_tex_loaded.is_none());
+    assert!(menus.cached_savebg_tex.is_none());
+
+    // Re-populate and verify `close_all()` also clears `cached_item_atlas` & `cached_red_cross_tex`.
+    menus.item_atlas_loaded = true;
+    menus.cached_item_atlas = Some((4, 4, vec![1; 64]));
+    menus.red_cross_tex_loaded = true;
+    menus.cached_red_cross_tex = Some((4, 4, vec![1; 64]));
+    menus.close_all();
+    assert!(!menus.item_atlas_loaded);
+    assert!(menus.cached_item_atlas.is_none());
+    assert!(!menus.red_cross_tex_loaded);
+    assert!(menus.cached_red_cross_tex.is_none());
+}

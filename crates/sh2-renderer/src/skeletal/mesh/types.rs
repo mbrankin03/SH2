@@ -157,17 +157,3 @@ impl GpuSkeletalPrimitive {
         (count > 0).then(|| self.first_index..self.first_index + count)
     }
 }
-
-/// Selects which per-mesh sorted transparent index buffer & scratch slot to populate or draw
-/// (`SH2-206`), preventing single-encoder `queue.write_buffer` clobbering between main-camera,
-/// mirror-duplicate, and planar mirror / water reflection passes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TransparentSortSlot {
-    /// Main-camera primary character draw.
-    Primary,
-    /// Main-camera planar mirror duplicate sharing the same [`super::GpuSkeletalMesh`].
-    MirrorDuplicate,
-    /// Stenciled planar mirror (`mirror_pass.rs`) or planar water reflection (`water_pass.rs`)
-    /// sorted against `refl_vp` with `force_full_body = true`.
-    Reflection,
-}

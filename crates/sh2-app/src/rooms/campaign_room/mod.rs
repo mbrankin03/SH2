@@ -223,7 +223,7 @@ impl CampaignRoomController {
 
         state.async_loader.cancel_active_preserving_prewarm();
         state.drama_demo_session = None;
-        state.fmv_session = None;
+        crate::rooms::fmv_player::stop_active_fmv_session(state);
         state.campaign_credits_seq = None;
         state.bgm_stage_override = None;
         state.bgm_manager.stop_all(state.audio_engine.as_mut());

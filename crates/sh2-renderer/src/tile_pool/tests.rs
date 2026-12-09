@@ -16,7 +16,7 @@ fn stale_generation_result_preserves_live_in_flight_and_upload_budget() {
         texture_quality: WorldTextureQuality::OriginalPs2,
         enable_sh2ee_world_fixes: false,
         supports_bc: false,
-        generation: 2,
+        generation: Arc::new(AtomicU64::new(2)),
         active_area: Some(OutdoorArea::Ca),
         resident: HashMap::new(),
         in_flight: HashSet::from([(OutdoorArea::Ca, 11), (OutdoorArea::Ca, 12)]),
@@ -87,7 +87,7 @@ fn texture_quality_hot_swap_keeps_resident_tiles_visible_and_requeues_while_stat
         texture_quality: WorldTextureQuality::OriginalPs2,
         enable_sh2ee_world_fixes: false,
         supports_bc: false,
-        generation: 0,
+        generation: Arc::new(AtomicU64::new(0)),
         active_area: None,
         resident: HashMap::new(),
         in_flight: HashSet::new(),
@@ -149,7 +149,7 @@ fn texture_quality_hot_swap_keeps_resident_tiles_visible_and_requeues_while_stat
     let mut jobs = Vec::new();
     while let Ok(job) = job_rx.try_recv() {
         assert_eq!(job.texture_quality, WorldTextureQuality::Ai4kMaster);
-        assert_eq!(job.generation, pool.generation);
+        assert_eq!(job.generation, pool.generation.load(Ordering::Acquire));
         jobs.push(job);
     }
     assert_eq!(jobs.len(), replan.desired_blocks.len());
@@ -210,7 +210,7 @@ fn rapid_toggle_and_mid_upgrade_walk_away_evicts_stale_and_late_completions() {
         texture_quality: WorldTextureQuality::OriginalPs2,
         enable_sh2ee_world_fixes: false,
         supports_bc: false,
-        generation: 0,
+        generation: Arc::new(AtomicU64::new(0)),
         active_area: None,
         resident: HashMap::new(),
         in_flight: HashSet::new(),
@@ -305,7 +305,7 @@ fn rapid_toggle_and_mid_upgrade_walk_away_evicts_stale_and_late_completions() {
     );
     let _ = pool.take_merged_collision_if_dirty();
     assert!(pool.set_texture_quality(WorldTextureQuality::Ai4kMaster));
-    let upgrade_gen = pool.generation;
+    let upgrade_gen = pool.generation.load(Ordering::Acquire);
     let replan_upgrade = streamer
         .force_replan_at(4, 5_000.0, -15_000.0)
         .expect("upgrade replan");
@@ -389,4 +389,62 @@ fn sh2ee_world_fixes_toggle_requeues_only_in_original_ps2_tier() {
     // Switching to Ai4kMaster bumps generation; toggling world fixes while in Ai4kMaster is a no-op.
     assert!(pool.set_texture_quality_with_fixes(WorldTextureQuality::Ai4kMaster, true));
     assert!(!pool.set_texture_quality_with_fixes(WorldTextureQuality::Ai4kMaster, false));
+}
+
+#[test]
+fn clear_drains_result_rx_and_stale_load_job_is_skipped() {
+    let (result_tx, result_rx) = mpsc::channel::<LoadedTile>();
+    let current_gen = Arc::new(AtomicU64::new(5));
+    let mut pool = GpuOutdoorTilePool {
+        data_dir: PathBuf::new(),
+        sh2e_dir: None,
+        texture_quality: WorldTextureQuality::OriginalPs2,
+        enable_sh2ee_world_fixes: false,
+        supports_bc: false,
+        generation: Arc::clone(&current_gen),
+        active_area: Some(OutdoorArea::Ca),
+        resident: HashMap::new(),
+        in_flight: HashSet::from([(OutdoorArea::Ca, 11)]),
+        collision_dirty: false,
+        job_tx: None,
+        result_rx,
+        workers: Vec::new(),
+    };
+
+    result_tx
+        .send(LoadedTile {
+            generation: 5,
+            area: OutdoorArea::Ca,
+            block_no: 11,
+            texture_quality: WorldTextureQuality::OriginalPs2,
+            enable_sh2ee_world_fixes: false,
+            map: None,
+            prepared_textures: Vec::new(),
+            collision: None,
+        })
+        .unwrap();
+
+    // `clear()` must bump atomic generation AND immediately drain `result_rx`.
+    pool.clear();
+    assert_eq!(current_gen.load(Ordering::Acquire), 6);
+    assert!(
+        pool.result_rx.try_recv().is_err(),
+        "clear() must drain queued completions from result_rx immediately"
+    );
+
+    // A stale LoadJob (generation 5 != current 6) must be skipped before disk I/O.
+    let stale_job = LoadJob {
+        generation: 5,
+        area: OutdoorArea::Ca,
+        block_no: 11,
+        map_rel_path: "bg/ca/ca11.map".to_string(),
+        cld_rel_path: "bg/ca/ca11.cld".to_string(),
+        map_name: "ca11".to_string(),
+        data_dir: PathBuf::new(),
+        sh2e_dir: None,
+        texture_quality: WorldTextureQuality::OriginalPs2,
+        enable_sh2ee_world_fixes: false,
+        supports_bc: false,
+    };
+    assert!(loader::process_load_job(stale_job, &current_gen).is_none());
 }

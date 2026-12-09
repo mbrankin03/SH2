@@ -4,122 +4,25 @@ use std::collections::{HashMap, VecDeque};
 
 use glam::Vec3;
 
+use super::entities::{
+    next_lcg_f32, next_lcg_u32, BloodFootmark, BloodParticle, BloodPoolEmitter, BloodSplashEmitter,
+    ExpandingPool, FloorStain, RoomBloodArchive, MAX_ARCHIVED_BLOOD_ROOMS, MAX_BLOOD_POOL_EMITTERS,
+    MAX_BLOOD_SPLASH_EMITTERS,
+};
 use super::tables::{
     BLOOD_00_HOLD_DURATION_SEC, BLOOD_00_SCALE_END_MM, BLOOD_01_ALPHA_END_GS,
     BLOOD_01_ALPHA_START_GS, BLOOD_01_GRAVITY_MM_S2, BLOOD_01_LIFETIME_SEC, BLOOD_01_SCALE_END,
-    BLOOD_01_SCALE_START, BLOOD_01_VEL_XZ_SCALE, BLOOD_01_VEL_Y_SCALE, BLOOD_02_COLLISION_SCALE_SQ,
-    BLOOD_02_MOTION_INFO, BLOOD_02_SCALE_END_MM, BLOOD_02_UV_RECTS, BLOOD_DT_30HZ,
-    BLOOD_FOOTMARK_FADE_PER_30HZ, BLOOD_FOOTMARK_HOLD_SEC, BLOOD_FOOTMARK_STANCE_OFFSET_MM,
-    BLOOD_POOL_00_MIN_OFFSET_MM, BLOOD_POOL_00_OFFSET_RANGE_MM, BLOOD_POOL_00_TIME_TABLE,
-    BLOOD_SPLASH_00_DISCHARGE_TIME, BLOOD_SPLASH_00_DURATION_SEC, BLOOD_SPLASH_00_FULL_NUMBER,
-    BLOOD_STICK_MAX_LIFETIME_SEC, EN_EFCT_BLOOD_POOL_Y_OFFSET_MM, MAX_BLOODY_STEPS,
-    SH2EE_BLOOD_SIZE_SCALE,
+    BLOOD_01_SCALE_START, BLOOD_01_VEL_XZ_SCALE, BLOOD_01_VEL_Y_SCALE, BLOOD_02_SCALE_END_MM,
+    BLOOD_02_UV_RECTS, BLOOD_DT_30HZ, BLOOD_FOOTMARK_FADE_PER_30HZ, BLOOD_FOOTMARK_HOLD_SEC,
+    BLOOD_FOOTMARK_STANCE_OFFSET_MM, BLOOD_POOL_00_MIN_OFFSET_MM, BLOOD_POOL_00_OFFSET_RANGE_MM,
+    BLOOD_POOL_00_TIME_TABLE, BLOOD_SPLASH_00_DISCHARGE_TIME, BLOOD_SPLASH_00_DURATION_SEC,
+    BLOOD_SPLASH_00_FULL_NUMBER, BLOOD_STICK_MAX_LIFETIME_SEC, EN_EFCT_BLOOD_POOL_Y_OFFSET_MM,
+    MAX_BLOODY_STEPS, SH2EE_BLOOD_SIZE_SCALE,
 };
 use super::types::{
-    evaluate_blood_parabola, evaluate_three_stage_envelope, BloodSystemConfig, ImpactDescriptor,
-    ImpactKind, MAX_BLOOD_DROPS, MAX_BLOOD_FOOTMARKS, MAX_BLOOD_POOLS, MAX_BLOOD_STAINS,
+    evaluate_blood_parabola, BloodSystemConfig, ImpactDescriptor, ImpactKind, MAX_BLOOD_DROPS,
+    MAX_BLOOD_FOOTMARKS, MAX_BLOOD_POOLS, MAX_BLOOD_STAINS,
 };
-
-#[inline]
-fn next_lcg_u32(state: &mut u32) -> u32 {
-    *state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-    *state
-}
-
-#[inline]
-fn next_lcg_f32(state: &mut u32) -> f32 {
-    (next_lcg_u32(state) >> 8) as f32 / (1u32 << 24) as f32
-}
-
-#[derive(Debug, Clone)]
-struct BloodSplashEmitter {
-    origin_mm: Vec3,
-    velocity_mm_s: Vec3,
-    elapsed_sec: f32,
-    next_emit_sec: [f32; 2],
-    emitted_count: [u16; 2],
-}
-
-#[derive(Debug, Clone)]
-struct BloodPoolEmitter {
-    origin_mm: Vec3,
-    elapsed_sec: f32,
-    table_row: usize,
-    spawned_count: usize,
-}
-
-#[derive(Debug, Clone)]
-pub(super) struct BloodParticle {
-    pub(super) origin_mm: Vec3,
-    pub(super) vel_mm_s: Vec3,
-    pub(super) elapsed_sec: f32,
-    pub(super) mode: u8,
-    pub(super) quadrant: u8,
-    pub(super) scale: f32,
-    pub(super) alpha_gs: f32,
-    pub(super) active: bool,
-}
-
-#[derive(Debug, Clone)]
-pub(super) struct FloorStain {
-    pub(super) position_mm: Vec3,
-    pub(super) yaw_rad: f32,
-    pub(super) variant: usize,
-    pub(super) elapsed_sec: f32,
-    pub(super) fade_alpha: f32,
-    pub(super) coagulation: f32,
-}
-
-#[derive(Debug, Clone)]
-pub(super) struct ExpandingPool {
-    pub(super) position_mm: Vec3,
-    pub(super) yaw_rad: f32,
-    pub(super) variant: usize,
-    pub(super) uv_variant: usize,
-    pub(super) elapsed_sec: f32,
-    pub(super) size_scale: f32,
-    pub(super) coagulation: f32,
-}
-
-impl ExpandingPool {
-    pub(super) fn current_half_extents(&self) -> [f32; 2] {
-        let (s_t, _) = evaluate_three_stage_envelope(self.elapsed_sec, &BLOOD_02_MOTION_INFO);
-        let end = BLOOD_02_SCALE_END_MM[self.variant % BLOOD_02_SCALE_END_MM.len()];
-        [
-            end[0] * s_t * self.size_scale,
-            end[1] * s_t * self.size_scale,
-        ]
-    }
-
-    fn contains_xz(&self, pos_mm: Vec3) -> bool {
-        let [hx, hz] = self.current_half_extents();
-        let min_r = hx.min(hz);
-        if min_r <= 1.0 {
-            return false;
-        }
-        let dx = pos_mm.x - self.position_mm.x;
-        let dz = pos_mm.z - self.position_mm.z;
-        (dx * dx + dz * dz) < (min_r * min_r) * BLOOD_02_COLLISION_SCALE_SQ
-    }
-}
-
-#[derive(Debug, Clone)]
-pub(super) struct BloodFootmark {
-    pub(super) position_mm: Vec3,
-    pub(super) yaw_rad: f32,
-    pub(super) side: u8,
-    pub(super) variant: u8,
-    pub(super) elapsed_sec: f32,
-    pub(super) alpha_scale: f32,
-    pub(super) coagulation: f32,
-}
-
-#[derive(Debug, Clone, Default)]
-struct RoomBloodArchive {
-    stains: VecDeque<FloorStain>,
-    pools: VecDeque<ExpandingPool>,
-    footmarks: VecDeque<BloodFootmark>,
-}
 
 /// Deterministic 60 Hz PS2/PC `Effect2` Impact Queue Blood System.
 #[derive(Debug, Clone)]
@@ -135,6 +38,7 @@ pub struct BloodEffectSystem {
     stick_timer_sec: f32,
     next_foot_side: u8,
     room_archives: HashMap<String, RoomBloodArchive>,
+    room_archive_lru: VecDeque<String>,
     pending_impacts: Vec<ImpactDescriptor>,
     scratch_new_particles: Vec<ImpactDescriptor>,
     scratch_new_pools: Vec<ImpactDescriptor>,
@@ -163,6 +67,7 @@ impl BloodEffectSystem {
             stick_timer_sec: 0.0,
             next_foot_side: 0,
             room_archives: HashMap::new(),
+            room_archive_lru: VecDeque::with_capacity(MAX_ARCHIVED_BLOOD_ROOMS),
             pending_impacts: Vec::new(),
             scratch_new_particles: Vec::new(),
             scratch_new_pools: Vec::new(),
@@ -187,6 +92,7 @@ impl BloodEffectSystem {
     pub fn reset_all(&mut self) {
         self.blood_clear();
         self.room_archives.clear();
+        self.room_archive_lru.clear();
     }
 
     /// Handles a room transition:
@@ -202,12 +108,14 @@ impl BloodEffectSystem {
         if !persistent_room_decals {
             self.blood_clear();
             self.room_archives.clear();
+            self.room_archive_lru.clear();
             return;
         }
 
         if !prev_room.is_empty() {
             if self.stains.is_empty() && self.pools.is_empty() && self.footmarks.is_empty() {
                 self.room_archives.remove(prev_room);
+                self.room_archive_lru.retain(|k| k != prev_room);
             } else {
                 let mut stains = std::mem::take(&mut self.stains);
                 let mut pools = std::mem::take(&mut self.pools);
@@ -222,6 +130,8 @@ impl BloodEffectSystem {
                 for f in &mut footmarks {
                     f.coagulation = (f.coagulation + 0.35).min(1.0);
                 }
+                self.room_archive_lru.retain(|k| k != prev_room);
+                self.room_archive_lru.push_back(prev_room.to_string());
                 self.room_archives.insert(
                     prev_room.to_string(),
                     RoomBloodArchive {
@@ -230,6 +140,13 @@ impl BloodEffectSystem {
                         footmarks,
                     },
                 );
+                while self.room_archives.len() > MAX_ARCHIVED_BLOOD_ROOMS {
+                    if let Some(evicted) = self.room_archive_lru.pop_front() {
+                        self.room_archives.remove(&evicted);
+                    } else {
+                        break;
+                    }
+                }
             }
         }
 
@@ -239,6 +156,7 @@ impl BloodEffectSystem {
         self.pending_impacts.clear();
 
         if let Some(archive) = self.room_archives.remove(next_room) {
+            self.room_archive_lru.retain(|k| k != next_room);
             self.stains = archive.stains;
             self.pools = archive.pools;
             self.footmarks = archive.footmarks;
@@ -284,6 +202,10 @@ impl BloodEffectSystem {
     pub fn post_impact(&mut self, desc: ImpactDescriptor) {
         match desc.kind {
             ImpactKind::BloodPoolEmitter => {
+                if self.pool_emitters.len() >= MAX_BLOOD_POOL_EMITTERS {
+                    let excess = self.pool_emitters.len() + 1 - MAX_BLOOD_POOL_EMITTERS;
+                    self.pool_emitters.drain(0..excess);
+                }
                 let row =
                     (next_lcg_u32(&mut self.rng_state) as usize) % BLOOD_POOL_00_TIME_TABLE.len();
                 self.pool_emitters.push(BloodPoolEmitter {
@@ -294,6 +216,10 @@ impl BloodEffectSystem {
                 });
             }
             ImpactKind::BloodSplashEmitter => {
+                if self.splash_emitters.len() >= MAX_BLOOD_SPLASH_EMITTERS {
+                    let excess = self.splash_emitters.len() + 1 - MAX_BLOOD_SPLASH_EMITTERS;
+                    self.splash_emitters.drain(0..excess);
+                }
                 self.splash_emitters.push(BloodSplashEmitter {
                     origin_mm: desc.position_mm,
                     velocity_mm_s: desc.velocity_mm_s,
@@ -558,6 +484,18 @@ impl BloodEffectSystem {
     #[must_use]
     pub fn bloody_steps_remaining(&self) -> u8 {
         self.bloody_steps_remaining
+    }
+
+    /// Returns the number of rooms currently stored in the persistent blood archive.
+    #[must_use]
+    pub fn archived_room_count(&self) -> usize {
+        self.room_archives.len()
+    }
+
+    /// Returns the active `(splash_emitters, pool_emitters)` counts for diagnostics/tests.
+    #[must_use]
+    pub fn active_emitter_counts(&self) -> (usize, usize) {
+        (self.splash_emitters.len(), self.pool_emitters.len())
     }
 
     /// Returns the active `(particles, stains, pools, footmarks)` counts for diagnostics/tests.

@@ -20,6 +20,16 @@ use std::f32::consts::{PI, TAU};
 
 use super::FxRng;
 
+/// Maximum concurrent GunFire muzzle flashes (`SLUS_202.28` `EFCTInitEffectTask` `0x0013bf10` /
+/// `EFCTEntryEffectTask` `0x0013c790`: `0x20` = 32 `EFCTLocalDataBuffer` task slots shared with
+/// `SetGunFire` `0x0013c120`).
+pub const MAX_GUN_FIRE_FLASHES: usize = 32;
+
+/// Maximum concurrent GunSmoke puffs (`SLUS_202.28` `EFCTInitEffectTask` `0x0013bf10` /
+/// `EFCTEntryEffectTask` `0x0013c790`: `0x20` = 32 `EFCTLocalDataBuffer` task slots shared with
+/// `SetGunSmoke` `0x0013c250`).
+pub const MAX_GUN_SMOKE_LAYERS: usize = 32;
+
 /// Number of radial muzzle-flash vanes in `SLUS_202.28` `InitEffectObjectGunFire` (`0x0013e140`, `0xc`).
 ///
 /// Retail `sh2pc.exe` (`0x004f3c20`) uses 6 vanes across 3 frames.
@@ -361,6 +371,10 @@ impl GunFxSystem {
                 ],
             }
         });
+        if self.flashes.len() >= MAX_GUN_FIRE_FLASHES {
+            let excess = self.flashes.len() + 1 - MAX_GUN_FIRE_FLASHES;
+            self.flashes.drain(0..excess);
+        }
         self.flashes.push(GunFireEffect {
             origin_mm: muzzle_pos_mm,
             direction: dir,
@@ -391,6 +405,10 @@ impl GunFxSystem {
         let rot_deg = (rng.next_u32() % 0x169) as i32 - 0xb4;
         let rot_z_rad = (rot_deg as f32) * EFCT_DEG_TO_RAD;
         let variant = (rng.next_u32() % 3) as usize;
+        if self.smokes.len() >= MAX_GUN_SMOKE_LAYERS {
+            let excess = self.smokes.len() + 1 - MAX_GUN_SMOKE_LAYERS;
+            self.smokes.drain(0..excess);
+        }
         self.smokes.push(GunSmokeEffect {
             pos_mm: muzzle_pos_mm,
             sway_vel_mm_s: Vec3::new(vx, vy, 0.0),
@@ -429,110 +447,13 @@ impl GunFxSystem {
         }
         self.smokes.retain(|s| s.age_s < s.lifetime_s);
     }
+
+    /// Clears all active muzzle flashes and gun smoke layers (e.g. on room exit, `SH2-294`).
+    pub fn clear(&mut self) {
+        self.flashes.clear();
+        self.smokes.clear();
+    }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn gun_fire_and_smoke_sizes_match_slus_ef_stage() {
-        assert_eq!(
-            gun_fire_object_size(GunFxWeaponKind::Handgun),
-            (96.0, 96.0, 144.0)
-        );
-        assert_eq!(
-            gun_fire_object_size(GunFxWeaponKind::Shotgun),
-            (288.0, 288.0, 96.0)
-        );
-        assert_eq!(
-            gun_fire_object_size(GunFxWeaponKind::Rifle),
-            (72.0, 72.0, 180.0)
-        );
-
-        assert_eq!(
-            gun_smoke_object_size(GunFxWeaponKind::Handgun),
-            (130.0, 130.0)
-        );
-        assert_eq!(
-            gun_smoke_object_size(GunFxWeaponKind::Shotgun),
-            (180.0, 180.0)
-        );
-        assert_eq!(
-            gun_smoke_object_size(GunFxWeaponKind::Rifle),
-            (160.0, 160.0)
-        );
-    }
-
-    #[test]
-    fn gun_fire_and_smoke_colors_match_indoor_outdoor_slus() {
-        assert_eq!(gun_fire_color(false, false), [0x24, 0x20, 0x20, 0x26]);
-        assert_eq!(gun_fire_color(true, false), [0x28, 0x28, 0x28, 0x26]);
-        assert_eq!(gun_fire_color(false, true), [0x28, 0x28, 0x28, 0x26]);
-
-        assert_eq!(gun_smoke_color(false, false), [0x1a, 0x1a, 0x1f, 0x60]);
-        assert_eq!(gun_smoke_color(true, false), [0x2a, 0x2a, 0x2a, 0x60]);
-        assert_eq!(gun_smoke_color(false, true), [0x2a, 0x2a, 0x2a, 0x60]);
-    }
-
-    #[test]
-    fn efct_decrease_alpha_piecewise_rates_match_slus_0013f8c0() {
-        assert_eq!(efct_decrease_alpha_rate(0), 0.0);
-        assert_eq!(efct_decrease_alpha_rate(1), 30.0);
-        assert_eq!(efct_decrease_alpha_rate(9), 30.0);
-        assert_eq!(efct_decrease_alpha_rate(10), 60.0);
-        assert_eq!(efct_decrease_alpha_rate(0x1f), 60.0);
-        assert_eq!(efct_decrease_alpha_rate(0x20), 120.0);
-        assert_eq!(efct_decrease_alpha_rate(0x2f), 120.0);
-        assert_eq!(efct_decrease_alpha_rate(0x30), 150.0);
-        assert_eq!(efct_decrease_alpha_rate(0x60), 150.0);
-
-        // At 30 Hz (dt = 1/30 s), alpha=96 drops by trunc(150/30) = 5 -> 91
-        assert_eq!(efct_decrease_alpha_step(0x60, 1.0 / 30.0), 91);
-        // At alpha=40 (< 0x30), drops by trunc(120/30) = 4 -> 36
-        assert_eq!(efct_decrease_alpha_step(40, 1.0 / 30.0), 36);
-        // At alpha=20 (< 0x20), drops by trunc(60/30) = 2 -> 18
-        assert_eq!(efct_decrease_alpha_step(20, 1.0 / 30.0), 18);
-        // At alpha=5 (< 10), drops by trunc(30/30) = 1 -> 4
-        assert_eq!(efct_decrease_alpha_step(5, 1.0 / 30.0), 4);
-        assert_eq!(efct_decrease_alpha_step(0, 1.0 / 30.0), 0);
-    }
-
-    #[test]
-    fn gun_fire_12_vanes_and_gun_smoke_expansion_and_expiry() {
-        let mut rng = FxRng::new(42);
-        let mut sys = GunFxSystem::default();
-        sys.spawn_gunshot(
-            Vec3::new(100.0, -1200.0, 500.0),
-            Vec3::Z,
-            GunFxWeaponKind::Handgun,
-            false,
-            false,
-            &mut rng,
-        );
-        assert_eq!(sys.flashes.len(), 1);
-        assert_eq!(sys.smokes.len(), GUN_SMOKE_LAYER_COUNT);
-        assert_eq!(sys.flashes[0].vanes.len(), 12);
-
-        // Vanes span 0..TAU with +-15 deg jitter
-        for (i, vane) in sys.flashes[0].vanes.iter().enumerate() {
-            let expected = (i as f32) * (TAU / 12.0);
-            assert!((vane.roll_z_rad - expected).abs() <= 15.0 * EFCT_DEG_TO_RAD + 1e-4);
-            // Tip vertices have z == length (144.0) when firing along +Z
-            assert!((vane.local_verts[2].z - 144.0).abs() < 1e-3);
-            assert!((vane.local_verts[3].z - 144.0).abs() < 1e-3);
-        }
-
-        // Step 0.03s -> GunFire expires (lifetime 0.025s), GunSmoke expands by (0.03/0.8)*130 = 4.875 mm
-        let initial_w = sys.smokes[0].width_mm;
-        sys.step(0.03);
-        assert!(sys.flashes.is_empty());
-        assert_eq!(sys.smokes.len(), GUN_SMOKE_LAYER_COUNT);
-        assert!((sys.smokes[0].width_mm - (initial_w + 4.875)).abs() < 1e-3);
-        assert!(sys.smokes[0].rgba_gs[3] < 0x60);
-
-        // Step past 0.8s -> all GunSmoke expires
-        sys.step(0.8);
-        assert!(sys.smokes.is_empty());
-    }
-}
+mod tests;

@@ -1,6 +1,7 @@
 //! Shared desktop application runtime state (`AppState`).
 
 mod assets_cache;
+mod bgm_routing;
 mod hud_and_cursor;
 mod room_exit;
 mod texture_and_audio;
@@ -45,6 +46,8 @@ use sh2_ui::{ButtonSpriteSheet, LoadingScreen, TextRasterizer};
 /// [`AppState::apply_texture_quality`] can reload ONLY the active tier on demand (`SH2-181`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ActiveMapSource {
+    /// No map is currently loaded (e.g. after returning to Title / Main Menu; `SH2-294`).
+    None,
     TestRoom(TestRoomKind),
     #[cfg(feature = "dev-tools")]
     StoryCheckpoint(usize),

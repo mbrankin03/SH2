@@ -1,6 +1,9 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
-use std::sync::{Arc, RwLock};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{Receiver, Sender};
+use std::sync::{Arc, Mutex, RwLock};
+use std::thread::{self, JoinHandle};
 
 use sh2_assets::formats::cld::parse_cld;
 use sh2_assets::formats::map::{MapFile, MapTexture};
@@ -15,6 +18,9 @@ use crate::context::{
 };
 
 use super::tex_cache::OutdoorTextureKey;
+
+/// Number of background I/O + texture-prep worker threads serving outdoor tile streaming.
+pub(super) const OUTDOOR_WORKER_THREADS: usize = 2;
 
 pub(super) struct LoadJob {
     pub(super) generation: u64,
@@ -57,6 +63,51 @@ pub(super) struct LoadedTile {
     pub(super) collision: Option<CollisionWorld>,
 }
 
+/// Spawns background outdoor tile loader threads sharing `current_generation` so stale
+/// queued jobs are skipped before disk I/O and stale completions are dropped before sending
+/// into `result_tx` (`SH2-294`).
+pub(super) fn spawn_tile_workers(
+    shared_rx: Arc<Mutex<Receiver<LoadJob>>>,
+    result_tx: Sender<LoadedTile>,
+    current_generation: Arc<AtomicU64>,
+) -> Vec<JoinHandle<()>> {
+    let mut workers = Vec::with_capacity(OUTDOOR_WORKER_THREADS);
+    for idx in 0..OUTDOOR_WORKER_THREADS {
+        let rx = Arc::clone(&shared_rx);
+        let tx = result_tx.clone();
+        let gen = Arc::clone(&current_generation);
+        if let Ok(handle) = thread::Builder::new()
+            .name(format!("sh2-outdoor-tile-loader-{idx}"))
+            .spawn(move || loop {
+                let job = {
+                    let Ok(guard) = rx.lock() else {
+                        break;
+                    };
+                    match guard.recv() {
+                        Ok(job) => job,
+                        Err(_) => break,
+                    }
+                };
+                if job.generation != gen.load(Ordering::Acquire) {
+                    continue;
+                }
+                let Some(loaded) = process_load_job(job, &gen) else {
+                    continue;
+                };
+                if loaded.generation != gen.load(Ordering::Acquire) {
+                    continue;
+                }
+                if tx.send(loaded).is_err() {
+                    break;
+                }
+            })
+        {
+            workers.push(handle);
+        }
+    }
+    workers
+}
+
 /// Prepares diffuse + optional PBR normal CPU mipmap/BC payloads for a single outdoor tile
 /// texture. Shared by background worker threads and the `poll_uploads` concurrent-eviction
 /// fallback (`SH2-295`).
@@ -92,7 +143,10 @@ pub(super) fn prepare_single_tile_texture_cpu(
     Some((diffuse, normal))
 }
 
-pub(super) fn process_load_job(job: LoadJob) -> LoadedTile {
+pub(super) fn process_load_job(job: LoadJob, current_generation: &AtomicU64) -> Option<LoadedTile> {
+    if job.generation != current_generation.load(Ordering::Acquire) {
+        return None;
+    }
     let loader = &job.texture_loader;
     let prefer_sh2ee = job.texture_quality != WorldTextureQuality::OriginalPs2;
     let apply_4k = job.texture_quality.uses_4k_albedo();
@@ -115,6 +169,10 @@ pub(super) fn process_load_job(job: LoadJob) -> LoadedTile {
         })
         .ok();
 
+    if job.generation != current_generation.load(Ordering::Acquire) {
+        return None;
+    }
+
     let mut prepared_textures = Vec::new();
     if let Some(ref mut map_file) = map {
         let mut seen = HashSet::new();
@@ -132,6 +190,9 @@ pub(super) fn process_load_job(job: LoadJob) -> LoadedTile {
             .unwrap_or_default();
 
         for tid in unique_tids {
+            if job.generation != current_generation.load(Ordering::Acquire) {
+                return None;
+            }
             let (wrap_u, wrap_v) = map_file.texture_uv_wrap_axes(tid);
             let key = OutdoorTextureKey::new(
                 job.area,
@@ -170,13 +231,17 @@ pub(super) fn process_load_job(job: LoadJob) -> LoadedTile {
         }
     }
 
+    if job.generation != current_generation.load(Ordering::Acquire) {
+        return None;
+    }
+
     let cld_path = job.data_dir.join(&job.cld_rel_path);
     let collision = std::fs::read(&cld_path)
         .ok()
         .and_then(|bytes| parse_cld(&bytes).ok())
         .map(|cld| CollisionWorld::from_cld(&cld));
 
-    LoadedTile {
+    Some(LoadedTile {
         generation: job.generation,
         area: job.area,
         block_no: job.block_no,
@@ -185,5 +250,5 @@ pub(super) fn process_load_job(job: LoadJob) -> LoadedTile {
         map,
         prepared_textures,
         collision,
-    }
+    })
 }

@@ -494,8 +494,8 @@ impl Drop for GpuOutdoorTilePool {
 }
 
 mod loader;
-mod tex_cache;
 #[cfg(test)]
 mod tests;
+mod tex_cache;
 #[cfg(test)]
 mod tex_cache_tests;

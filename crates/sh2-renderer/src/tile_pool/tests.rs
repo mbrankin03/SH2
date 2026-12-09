@@ -395,9 +395,14 @@ fn sh2ee_world_fixes_toggle_requeues_only_in_original_ps2_tier() {
 fn clear_drains_result_rx_and_stale_load_job_is_skipped() {
     let (result_tx, result_rx) = mpsc::channel::<LoadedTile>();
     let current_gen = Arc::new(AtomicU64::new(5));
+    let texture_loader = Arc::new(sh2_assets::formats::texture::TextureLoader::new(
+        PathBuf::new(),
+        None::<PathBuf>,
+    ));
     let mut pool = GpuOutdoorTilePool {
         data_dir: PathBuf::new(),
-        sh2e_dir: None,
+        texture_loader: Arc::clone(&texture_loader),
+        tex_cache: OutdoorTextureCache::new(),
         texture_quality: WorldTextureQuality::OriginalPs2,
         enable_sh2ee_world_fixes: false,
         supports_bc: false,
@@ -441,7 +446,8 @@ fn clear_drains_result_rx_and_stale_load_job_is_skipped() {
         cld_rel_path: "bg/ca/ca11.cld".to_string(),
         map_name: "ca11".to_string(),
         data_dir: PathBuf::new(),
-        sh2e_dir: None,
+        texture_loader,
+        resident_tex_keys: pool.tex_cache.resident_keys_handle(),
         texture_quality: WorldTextureQuality::OriginalPs2,
         enable_sh2ee_world_fixes: false,
         supports_bc: false,

@@ -118,8 +118,8 @@ pub(crate) fn dispatch_pocket_radio(state: &mut AppState) {
 
     if output.is_active {
         if !eng.is_radio_playing() {
-            if let Some(tracks) = bank.radio_static_wavs() {
-                let _ = eng.start_radio_tracks(tracks);
+            if let Some(tracks) = bank.radio_static_prepared() {
+                let _ = eng.start_radio_tracks_prepared(tracks);
             }
         }
         eng.update_radio_tracks(output.driver_volumes, output.driver_pans);
@@ -175,7 +175,7 @@ pub(crate) fn dispatch_chainsaw_audio(
             if let Some(handle) = bank.active_spatial_handles.get_mut(&SE_CHAINSAW_IDLE_LOOP) {
                 eng.update_sound_spatial(handle, vol, stereo_pan);
             }
-        } else if let Some(raw_wav) = bank.resolve_se_id(SE_CHAINSAW_IDLE_LOOP).cloned() {
+        } else if let Some(raw_wav) = bank.load_se_id_wav(SE_CHAINSAW_IDLE_LOOP) {
             let mut sliced = slice_chainsaw_wav(
                 &raw_wav,
                 SE_CHAINSAW_IDLE_LOOP,

@@ -76,7 +76,43 @@ impl CollisionWorld {
     /// preserving each `.cld` block's independent `origin`, `disable` (`+0x1c`), and 4x4
     /// `SpatialGrid` in [`CollisionWorld::sectors`] (`clGetHitSectListMOVEOutDoor` `0x00138bc0`).
     pub fn merge(parts: &[&CollisionWorld]) -> Self {
+        let mut total_sectors = 0usize;
+        let mut total_floors = 0usize;
+        let mut total_walls = 0usize;
+        let mut total_raw_floors = 0usize;
+        let mut total_raw_walls = 0usize;
+        let mut total_raw_ceilings = 0usize;
+        let mut total_raw_side_walls = 0usize;
+        let mut total_columns = 0usize;
+        let mut total_extra_walls = 0usize;
+        let mut total_dynamic_walls = 0usize;
+        let mut total_dynamic_floors = 0usize;
+        for p in parts {
+            total_sectors += p.sectors.len().max(1);
+            total_floors += p.floors.len();
+            total_walls += p.walls.len();
+            total_raw_floors += p.raw_floors.len();
+            total_raw_walls += p.raw_walls.len();
+            total_raw_ceilings += p.raw_ceilings.len();
+            total_raw_side_walls += p.raw_side_walls.len();
+            total_columns += p.columns.len();
+            total_extra_walls += p.extra_walls.len();
+            total_dynamic_walls += p.dynamic_walls.len();
+            total_dynamic_floors += p.dynamic_floors.len();
+        }
+
         let mut merged = Self::new();
+        merged.sectors.reserve_exact(total_sectors);
+        merged.floors.reserve_exact(total_floors);
+        merged.walls.reserve_exact(total_walls);
+        merged.raw_floors.reserve_exact(total_raw_floors);
+        merged.raw_walls.reserve_exact(total_raw_walls);
+        merged.raw_ceilings.reserve_exact(total_raw_ceilings);
+        merged.raw_side_walls.reserve_exact(total_raw_side_walls);
+        merged.columns.reserve_exact(total_columns);
+        merged.extra_walls.reserve_exact(total_extra_walls);
+        merged.dynamic_walls.reserve_exact(total_dynamic_walls);
+        merged.dynamic_floors.reserve_exact(total_dynamic_floors);
         for p in parts {
             let floor_base = merged.floors.len();
             let raw_floor_base = merged.raw_floors.len();
@@ -224,5 +260,33 @@ impl CollisionWorld {
         }
 
         best_spawn
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn merge_preallocates_and_preserves_sectors_and_geometry() {
+        let a = CollisionWorld::create_synthetic_room(4000.0, 4000.0, 2000.0, 400.0, 400.0);
+        let b = CollisionWorld::create_synthetic_room(6000.0, 6000.0, 2200.0, 500.0, 500.0);
+
+        let merged = CollisionWorld::merge(&[&a, &b]);
+        assert_eq!(merged.sectors.len(), 2);
+        assert_eq!(merged.floors.len(), a.floors.len() + b.floors.len());
+        assert_eq!(merged.walls.len(), a.walls.len() + b.walls.len());
+        assert_eq!(merged.sectors[0].floor_offset, 0);
+        assert_eq!(merged.sectors[0].floor_len, a.floors.len());
+        assert_eq!(merged.sectors[1].floor_offset, a.floors.len());
+        assert_eq!(merged.sectors[1].floor_len, b.floors.len());
+        assert_eq!(merged.sectors[1].wall_offset, a.walls.len());
+        assert_eq!(merged.sectors[1].wall_len, b.walls.len());
+
+        // Merging an already-merged world flattens sectors and preserves offsets.
+        let nested = CollisionWorld::merge(&[&merged, &a]);
+        assert_eq!(nested.sectors.len(), 3);
+        assert_eq!(nested.floors.len(), merged.floors.len() + a.floors.len());
+        assert_eq!(nested.sectors[2].floor_offset, merged.floors.len());
     }
 }

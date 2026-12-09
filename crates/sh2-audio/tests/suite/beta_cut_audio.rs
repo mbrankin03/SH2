@@ -152,16 +152,16 @@ fn test_sh2_62_unreferenced_sddata_catalog_and_cut_audio_restorer() {
         return;
     }
     let mut bank = MenuAudioBank::load_from_dirs(&resolver.data_dir, resolver.sh2e_dir.as_deref());
-    let laura_wav = bank
+    let laura_prepared = bank
         .load_voice_afs_entry(VOICE_AFS_LAURA_LETTER_INDEX)
         .expect("Expected voice.afs[119] (SCENE_45) to decode cleanly");
-    assert!(laura_wav.sample_rate >= 22050);
-    let slice_0 = sh2_assets::slice_wav_time_range(
-        &laura_wav,
+    assert!(laura_prepared.sample_rate >= 22050);
+    let slice_0 = sh2_audio::slice_prepared_sfx_time_range(
+        &laura_prepared,
         LAURA_LETTER_VOICEOVER_SLICES[0].start_sec,
         LAURA_LETTER_VOICEOVER_SLICES[0].end_sec,
     );
-    assert!(!slice_0.data.is_empty());
+    assert!(!slice_0.frames.is_empty());
 
     if resolver
         .sh2e_dir

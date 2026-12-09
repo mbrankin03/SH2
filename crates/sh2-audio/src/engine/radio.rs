@@ -25,7 +25,7 @@ use kira::{
 use sh2_assets::WavEntry;
 
 use super::bgm_fmv::set_static_handle_paused_idempotent;
-use super::{wav_entry_to_frames_48k, AudioEngine, AudioError, LoopRegionSamples};
+use super::{prepare_wav_entry_48k, AudioEngine, AudioError, PreparedSfx};
 
 /// 0-based `sddata.bin` indices for the 4 simultaneous Pocket Radio static tracks
 /// (`sh2pc.exe` `FUN_00518680` `0x00518680` / `DAT_008a67cc..0x008a67dc`: driver IDs `5360..=5363`).
@@ -42,8 +42,11 @@ pub fn radio_driver_to_volume_pan(driver_vol: u8, driver_pan: u8) -> (f32, f32) 
 
 impl AudioEngine {
     /// Starts all 4 looping Pocket Radio static tracks (`shSdCall(0x2b22)` / `FUN_00518680` `0x00518680`)
-    /// at initial volume `0.0` and center pan `0.5`.
-    pub fn start_radio_tracks(&mut self, tracks: [&WavEntry; 4]) -> Result<(), AudioError> {
+    /// at initial volume `0.0` and center pan `0.5` using pre-resampled [`PreparedSfx`] buffers (`SH2-297`).
+    pub fn start_radio_tracks_prepared(
+        &mut self,
+        tracks: [PreparedSfx; 4],
+    ) -> Result<(), AudioError> {
         self.stop_radio_tracks();
 
         let manager = self
@@ -57,28 +60,14 @@ impl AudioEngine {
 
         let mut handles: [Option<kira::sound::static_sound::StaticSoundHandle>; 4] =
             [None, None, None, None];
-        for (idx, wav) in tracks.iter().enumerate() {
-            let (sample_rate, frames) = wav_entry_to_frames_48k(wav);
+        for (idx, prepared) in tracks.into_iter().enumerate() {
             let mut settings = StaticSoundSettings::new()
                 .output_destination(sfx_track)
                 .volume(Volume::Amplitude(0.0))
                 .panning(0.5);
 
-            if wav.loops {
-                if let Some(region) = LoopRegionSamples::from_source_samples(
-                    wav.loop_start,
-                    wav.loop_end,
-                    wav.sample_rate,
-                    sample_rate,
-                    frames.len(),
-                ) {
-                    settings = settings.loop_region(region.to_kira_region());
-                } else {
-                    settings = settings.loop_region(Region {
-                        start: PlaybackPosition::Seconds(0.0),
-                        end: EndPosition::EndOfAudio,
-                    });
-                }
+            if let Some(region) = prepared.loop_region {
+                settings = settings.loop_region(region.to_kira_region());
             } else {
                 settings = settings.loop_region(Region {
                     start: PlaybackPosition::Seconds(0.0),
@@ -87,8 +76,8 @@ impl AudioEngine {
             }
 
             let sound_data = StaticSoundData {
-                sample_rate,
-                frames: Arc::from(frames),
+                sample_rate: prepared.sample_rate,
+                frames: Arc::clone(&prepared.frames),
                 settings,
                 slice: None,
             };
@@ -104,6 +93,13 @@ impl AudioEngine {
 
         self.active_radio_tracks = handles;
         Ok(())
+    }
+
+    /// Starts all 4 looping Pocket Radio static tracks (`shSdCall(0x2b22)` / `FUN_00518680` `0x00518680`)
+    /// at initial volume `0.0` and center pan `0.5`.
+    pub fn start_radio_tracks(&mut self, tracks: [&WavEntry; 4]) -> Result<(), AudioError> {
+        let prepared = tracks.map(prepare_wav_entry_48k);
+        self.start_radio_tracks_prepared(prepared)
     }
 
     /// Updates the 4 active Pocket Radio static tracks with `shSdRadio` (`0x00291420` / `FUN_005186d0`)

@@ -1,18 +1,21 @@
 //! Asset loading and sound-ID resolution (`sddata.bin`, `voice.afs`, `sh2e/sound/extra/*.wav`)
-//! for [`MenuAudioBank`] (`SH2-61`, `SH2-62`, `SH2-167`).
+//! for [`MenuAudioBank`] (`SH2-61`, `SH2-62`, `SH2-167`, `SH2-297`).
 
-use std::collections::{HashMap, VecDeque};
+mod sddata_cache;
+mod voice_afs_cache;
+
+pub use voice_afs_cache::slice_prepared_sfx_time_range;
+
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
-use std::sync::{Arc, OnceLock};
 
 use sh2_assets::formats::sound::{
-    decode_afs_slice_to_wav, parse_afs_index, parse_sddata, WavEntry,
+    decode_afs_slice_to_wav, index_sddata_file, parse_afs_index, parse_sddata, WavEntry,
 };
 use sh2_core::AudioPackPreference;
 
-use super::{MenuAudioBank, SfxSourceRef, CORE_VOICE_AFS_INDICES, VOICE_AFS_LRU_CAPACITY};
+use super::{MenuAudioBank, SfxSourceRef, CORE_VOICE_AFS_INDICES, SDDATA_PREPARED_LRU_CAPACITY};
 use crate::dsp_resample::{prepare_wav_entry_48k, PreparedSfx};
 use crate::sfx_bank::{resolve_se_id_to_sddata_index, resolve_se_id_to_voice_afs_index};
 
@@ -31,42 +34,16 @@ impl MenuAudioBank {
         ee_root: Option<&Path>,
         source: AudioPackPreference,
     ) -> Self {
-        let mut sfx_bank = Self {
-            loaded_source: source,
-            sddata_path: None,
-            voice_afs_path: None,
-            voice_afs_index: None,
-            data_root: Some(data_root.to_path_buf()),
-            ee_root: ee_root.map(|p| p.to_path_buf()),
-            entries: Vec::new(),
-            prepared_sddata: Vec::new(),
-            voice_afs_sfx: HashMap::new(),
-            voice_afs_lru: VecDeque::new(),
-            cursor_move: None,
-            confirm: None,
-            cancel: None,
-            game_start: None,
-            save_sound: None,
-            flashlight_on: None,
-            flashlight_off: None,
-            closet_bonus_audio: None,
-            machi_steps_audio: None,
-            footstep: None,
-            step_parity: false,
-            last_footstep_handle: None,
-            active_cut_audio_handle: None,
-            active_looping_2d_handles: HashMap::new(),
-            active_spatial_handles: HashMap::new(),
-            active_spatial_voices: HashMap::new(),
-            spatial_handles_paused: false,
-        };
+        let mut sfx_bank = Self::new_empty(source, SDDATA_PREPARED_LRU_CAPACITY);
+        sfx_bank.data_root = Some(data_root.to_path_buf());
+        sfx_bank.ee_root = ee_root.map(|p| p.to_path_buf());
 
         let prefer_ee = matches!(
             source,
             AudioPackPreference::Auto | AudioPackPreference::Sh2eeLossless
         );
 
-        // 1. Load all 417 entries from `sddata.bin` according to source preference
+        // 1. Index all 417 entries in `sddata.bin` by file offset without retaining raw PCM in RAM (`SH2-297`)
         let sddata_candidates = if prefer_ee {
             [
                 ee_root.map(|p| p.join("sound/sddata.bin")),
@@ -81,33 +58,30 @@ impl MenuAudioBank {
 
         for candidate in sddata_candidates.into_iter().flatten() {
             if candidate.exists() {
-                if let Ok(bytes) = std::fs::read(&candidate) {
-                    if let Ok(bank) = parse_sddata(&bytes) {
-                        if bank.entries.len() > 297 {
-                            sfx_bank.footstep = Some(SfxSourceRef::SddataIndex(147));
-                            sfx_bank.cancel = Some(SfxSourceRef::SddataIndex(291));
-                            sfx_bank.flashlight_off = Some(SfxSourceRef::SddataIndex(292));
-                            sfx_bank.cursor_move = Some(SfxSourceRef::SddataIndex(293));
-                            sfx_bank.flashlight_on = Some(SfxSourceRef::SddataIndex(296));
-                            sfx_bank.confirm = Some(SfxSourceRef::SddataIndex(297));
-                            sfx_bank.prepared_sddata =
-                                (0..bank.entries.len()).map(|_| OnceLock::new()).collect();
-                            sfx_bank.entries = bank.entries;
-                            sfx_bank.sddata_path = Some(candidate.clone());
-                            tracing::info!(
-                                "Loaded authentic 1:1 SFX bank ({} entries, {:?}) from {:?}",
-                                sfx_bank.entries.len(),
-                                source,
-                                candidate
-                            );
-                            break;
-                        }
+                if let Ok(meta) = index_sddata_file(&candidate) {
+                    if meta.len() > 297 {
+                        sfx_bank.footstep = Some(SfxSourceRef::SddataIndex(147));
+                        sfx_bank.cancel = Some(SfxSourceRef::SddataIndex(291));
+                        sfx_bank.flashlight_off = Some(SfxSourceRef::SddataIndex(292));
+                        sfx_bank.cursor_move = Some(SfxSourceRef::SddataIndex(293));
+                        sfx_bank.flashlight_on = Some(SfxSourceRef::SddataIndex(296));
+                        sfx_bank.confirm = Some(SfxSourceRef::SddataIndex(297));
+                        sfx_bank.sddata_meta = meta;
+                        sfx_bank.sddata_path = Some(candidate.clone());
+                        tracing::info!(
+                            "Indexed authentic 1:1 SFX bank ({} entries, {:?}, LRU cap {}) from {:?}",
+                            sfx_bank.sddata_meta.len(),
+                            source,
+                            SDDATA_PREPARED_LRU_CAPACITY,
+                            candidate
+                        );
+                        break;
                     }
                 }
             }
         }
 
-        // 2. Load streamed SFX entries (`24` = g_start, `35` = save_sound, `36` = subscreen) from `voice.afs`
+        // 2. Preload core streamed SFX entries (`CORE_VOICE_AFS_INDICES`) as 48 kHz `PreparedSfx`
         let afs_candidates = if prefer_ee {
             [
                 ee_root.map(|p| p.join("sound/adx/voice/voice.afs")),
@@ -129,7 +103,6 @@ impl MenuAudioBank {
                         header_buf.truncate(n);
                         if let Ok(afs_idx) = parse_afs_index(&header_buf) {
                             sfx_bank.voice_afs_path = Some(candidate.clone());
-                            // Preload key streamed SFX entries (`CORE_VOICE_AFS_INDICES`)
                             for &entry_idx in &CORE_VOICE_AFS_INDICES {
                                 if let Some(desc) = afs_idx.get(entry_idx) {
                                     if desc.length > 0 && desc.length <= 16 * 1024 * 1024 {
@@ -142,7 +115,7 @@ impl MenuAudioBank {
                                             {
                                                 sfx_bank.insert_voice_afs_entry(
                                                     entry_idx,
-                                                    Arc::new(wav),
+                                                    prepare_wav_entry_48k(&wav),
                                                 );
                                             }
                                         }
@@ -270,113 +243,21 @@ impl MenuAudioBank {
         }
     }
 
-    /// Returns the number of loaded `sddata.bin` entries (`417` when retail/SH2:EE assets are present).
-    #[inline]
-    pub fn sddata_entry_count(&self) -> usize {
-        self.entries.len()
-    }
-
-    /// Returns the sample rate in Hz of entry `0` in `sddata.bin` (`48000` for SH2:EE lossless, `16000`/`22050` for PS2/PC).
-    #[inline]
-    pub fn primary_sample_rate(&self) -> u32 {
-        self.entries
-            .first()
-            .or_else(|| {
-                self.cursor_move
-                    .as_ref()
-                    .and_then(|src| self.resolve_source_ref(src))
-            })
-            .map(|e| e.sample_rate)
-            .unwrap_or(0)
-    }
-
-    /// Looks up a `WavEntry` by its 0-based `sddata.bin` index (`0..417`).
-    #[inline]
-    pub fn get_sddata_entry(&self, index: usize) -> Option<&WavEntry> {
-        self.entries.get(index)
-    }
-
-    /// Resolves a [`SfxSourceRef`] to its backing [`WavEntry`] without cloning PCM bytes (`SH2-179`).
-    #[inline]
-    pub fn resolve_source_ref<'a>(&'a self, src: &'a SfxSourceRef) -> Option<&'a WavEntry> {
-        match src {
-            SfxSourceRef::SddataIndex(idx) => self.get_sddata_entry(*idx),
-            SfxSourceRef::VoiceAfsIndex(idx) => self.voice_afs_sfx.get(idx).map(Arc::as_ref),
-            SfxSourceRef::ExtraWav { wav, .. } => Some(wav.as_ref()),
-        }
-    }
-
-    /// Lazily prepares and caches a 48 kHz [`PreparedSfx`] (`Arc<[Frame]>`) for `sddata.bin[index]`,
-    /// returning a zero-copy `Arc::clone` on all subsequent triggers (`SH2-179`).
-    pub fn get_or_prepare_sddata(&self, index: usize) -> Option<PreparedSfx> {
-        let wav = self.entries.get(index)?;
-        if let Some(cell) = self.prepared_sddata.get(index) {
-            return Some(cell.get_or_init(|| prepare_wav_entry_48k(wav)).clone());
-        }
-        Some(prepare_wav_entry_48k(wav))
-    }
-
-    /// Lazily prepares a 48 kHz [`PreparedSfx`] from a [`SfxSourceRef`], hitting the per-index cache
-    /// for `sddata.bin` and standalone extra WAV overrides (`SH2-179`).
+    /// Lazily prepares a 48 kHz [`PreparedSfx`] from a [`SfxSourceRef`], hitting the bounded LRU
+    /// cache for `sddata.bin`, the pre-resampled `voice.afs` LRU cache, or standalone extra WAV
+    /// overrides (`SH2-179`, `SH2-297`).
     pub fn prepare_source_ref(&self, src: &SfxSourceRef) -> Option<PreparedSfx> {
         match src {
             SfxSourceRef::SddataIndex(idx) => self.get_or_prepare_sddata(*idx),
-            SfxSourceRef::VoiceAfsIndex(idx) => self
-                .voice_afs_sfx
-                .get(idx)
-                .map(|wav| prepare_wav_entry_48k(wav)),
+            SfxSourceRef::VoiceAfsIndex(idx) => self.voice_afs_sfx.get(idx).cloned(),
             SfxSourceRef::ExtraWav { wav, prepared } => {
                 Some(prepared.get_or_init(|| prepare_wav_entry_48k(wav)).clone())
             }
         }
     }
 
-    /// Resolves any game `se_id` (`u32`, either from the 666-entry `0x8A1ED8` `sddata.bin` table or the 32-entry `0x8A1E58` `voice.afs` table).
-    pub fn resolve_se_id(&self, se_id: u32) -> Option<&WavEntry> {
-        match se_id {
-            10000 => self
-                .cursor_move
-                .as_ref()
-                .and_then(|s| self.resolve_source_ref(s))
-                .or_else(|| self.get_sddata_entry(293)),
-            10002 => self
-                .confirm
-                .as_ref()
-                .and_then(|s| self.resolve_source_ref(s))
-                .or_else(|| self.get_sddata_entry(297)),
-            10003 => self
-                .cancel
-                .as_ref()
-                .and_then(|s| self.resolve_source_ref(s))
-                .or_else(|| self.get_sddata_entry(291)),
-            10051 => self
-                .save_sound
-                .as_ref()
-                .and_then(|s| self.resolve_source_ref(s))
-                .or_else(|| self.voice_afs_sfx.get(&35).map(Arc::as_ref)),
-            15002 => self
-                .game_start
-                .as_ref()
-                .and_then(|s| self.resolve_source_ref(s))
-                .or_else(|| self.voice_afs_sfx.get(&24).map(Arc::as_ref)),
-            _ => {
-                if let Some(sd_idx) = resolve_se_id_to_sddata_index(se_id) {
-                    if let Some(wav) = self.get_sddata_entry(sd_idx) {
-                        return Some(wav);
-                    }
-                }
-                if let Some(afs_idx) = resolve_se_id_to_voice_afs_index(se_id) {
-                    if let Some(wav) = self.voice_afs_sfx.get(&afs_idx) {
-                        return Some(wav.as_ref());
-                    }
-                }
-                None
-            }
-        }
-    }
-
     /// Resolves any game `se_id` into a lazily cached 48 kHz [`PreparedSfx`] (`Arc<[Frame]>`) for
-    /// zero-copy playback (`SH2-179`).
+    /// zero-copy playback (`SH2-179`, `SH2-297`).
     pub fn resolve_prepared_se_id(&self, se_id: u32) -> Option<PreparedSfx> {
         match se_id {
             10000 => self
@@ -398,20 +279,12 @@ impl MenuAudioBank {
                 .save_sound
                 .as_ref()
                 .and_then(|s| self.prepare_source_ref(s))
-                .or_else(|| {
-                    self.voice_afs_sfx
-                        .get(&35)
-                        .map(|w| prepare_wav_entry_48k(w))
-                }),
+                .or_else(|| self.voice_afs_sfx.get(&35).cloned()),
             15002 => self
                 .game_start
                 .as_ref()
                 .and_then(|s| self.prepare_source_ref(s))
-                .or_else(|| {
-                    self.voice_afs_sfx
-                        .get(&24)
-                        .map(|w| prepare_wav_entry_48k(w))
-                }),
+                .or_else(|| self.voice_afs_sfx.get(&24).cloned()),
             _ => {
                 if let Some(sd_idx) = resolve_se_id_to_sddata_index(se_id) {
                     if let Some(prepared) = self.get_or_prepare_sddata(sd_idx) {
@@ -419,94 +292,13 @@ impl MenuAudioBank {
                     }
                 }
                 if let Some(afs_idx) = resolve_se_id_to_voice_afs_index(se_id) {
-                    if let Some(wav) = self.voice_afs_sfx.get(&afs_idx) {
-                        return Some(prepare_wav_entry_48k(wav));
+                    if let Some(prepared) = self.voice_afs_sfx.get(&afs_idx) {
+                        return Some(prepared.clone());
                     }
                 }
                 None
             }
         }
-    }
-
-    /// Returns the 4 looping Pocket Radio static waveforms from `sddata.bin[360..=363]`
-    /// (`sh2pc.exe` `FUN_00518680` `0x00518680` / `DAT_008a67cc..0x008a67dc`, `SH2-167`).
-    pub fn radio_static_wavs(&self) -> Option<[&WavEntry; 4]> {
-        let [i0, i1, i2, i3] = crate::engine::RADIO_STATIC_SDDATA_INDICES;
-        Some([
-            self.entries.get(i0)?,
-            self.entries.get(i1)?,
-            self.entries.get(i2)?,
-            self.entries.get(i3)?,
-        ])
-    }
-
-    /// Moves `entry_index` to the most-recently-used position in [`Self::voice_afs_lru`].
-    fn touch_voice_afs_lru(&mut self, entry_index: usize) {
-        if let Some(pos) = self
-            .voice_afs_lru
-            .iter()
-            .position(|&idx| idx == entry_index)
-        {
-            self.voice_afs_lru.remove(pos);
-        }
-        self.voice_afs_lru.push_back(entry_index);
-    }
-
-    /// Inserts a decoded `voice.afs` entry into [`Self::voice_afs_sfx`], enforcing
-    /// [`VOICE_AFS_LRU_CAPACITY`] by evicting the least-recently-used non-core entry (`SH2-176`).
-    pub fn insert_voice_afs_entry(&mut self, entry_index: usize, wav: Arc<WavEntry>) {
-        self.voice_afs_sfx.insert(entry_index, wav);
-        self.touch_voice_afs_lru(entry_index);
-        while self.voice_afs_sfx.len() > VOICE_AFS_LRU_CAPACITY {
-            let evict_pos = self
-                .voice_afs_lru
-                .iter()
-                .position(|idx| !CORE_VOICE_AFS_INDICES.contains(idx))
-                .unwrap_or(0);
-            if let Some(evicted_idx) = self.voice_afs_lru.remove(evict_pos) {
-                self.voice_afs_sfx.remove(&evicted_idx);
-            } else {
-                break;
-            }
-        }
-    }
-
-    /// Evicts all non-core cached `voice.afs` entries (retaining only [`CORE_VOICE_AFS_INDICES`])
-    /// to reclaim multi-MB decoded voice/SFX buffers on room or stage transitions (`SH2-176`).
-    pub fn clear_non_core_voice_afs_cache(&mut self) {
-        self.voice_afs_sfx
-            .retain(|idx, _| CORE_VOICE_AFS_INDICES.contains(idx));
-        self.voice_afs_lru
-            .retain(|idx| CORE_VOICE_AFS_INDICES.contains(idx));
-    }
-
-    /// Lazily loads and caches a single entry (`0..=158`) from `voice.afs` on disk (`SH2-62`, `SH2-176`).
-    ///
-    /// Reuses the cached [`sh2_assets::formats::sound::AfsArchiveIndex`] and returns `Arc<WavEntry>`
-    /// so repeated lookups avoid both re-parsing the AFS header and cloning multi-MB PCM buffers.
-    pub fn load_voice_afs_entry(&mut self, entry_index: usize) -> Option<Arc<WavEntry>> {
-        if let Some(cached) = self.voice_afs_sfx.get(&entry_index).cloned() {
-            self.touch_voice_afs_lru(entry_index);
-            return Some(cached);
-        }
-        let afs_path = self.voice_afs_path.as_ref()?.clone();
-        let mut file = File::open(&afs_path).ok()?;
-        if self.voice_afs_index.is_none() {
-            let mut header_buf = vec![0u8; 2048];
-            let n = file.read(&mut header_buf).ok()?;
-            header_buf.truncate(n);
-            self.voice_afs_index = Some(parse_afs_index(&header_buf).ok()?);
-        }
-        let desc = *self.voice_afs_index.as_ref()?.get(entry_index)?;
-        if desc.length == 0 || desc.length > 32 * 1024 * 1024 {
-            return None;
-        }
-        let mut slice = vec![0u8; desc.length as usize];
-        file.seek(SeekFrom::Start(desc.offset as u64)).ok()?;
-        file.read_exact(&mut slice).ok()?;
-        let wav = Arc::new(decode_afs_slice_to_wav(&slice, entry_index as u32).ok()?);
-        self.insert_voice_afs_entry(entry_index, Arc::clone(&wav));
-        Some(wav)
     }
 }
 

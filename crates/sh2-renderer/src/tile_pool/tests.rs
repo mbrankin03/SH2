@@ -1,5 +1,6 @@
 use super::*;
 use crate::RendererConfig;
+use sh2_assets::formats::map::MapFile;
 
 #[test]
 fn stale_generation_result_preserves_live_in_flight_and_upload_budget() {
@@ -10,7 +11,8 @@ fn stale_generation_result_preserves_live_in_flight_and_upload_budget() {
     let (result_tx, result_rx) = mpsc::channel::<LoadedTile>();
     let mut pool = GpuOutdoorTilePool {
         data_dir: PathBuf::new(),
-        sh2e_dir: None,
+        texture_loader: Arc::new(TextureLoader::new(PathBuf::new(), None::<PathBuf>)),
+        tex_cache: OutdoorTextureCache::new(),
         texture_quality: WorldTextureQuality::OriginalPs2,
         enable_sh2ee_world_fixes: false,
         supports_bc: false,
@@ -80,7 +82,8 @@ fn texture_quality_hot_swap_keeps_resident_tiles_visible_and_requeues_while_stat
     let (result_tx, result_rx) = mpsc::channel::<LoadedTile>();
     let mut pool = GpuOutdoorTilePool {
         data_dir: PathBuf::new(),
-        sh2e_dir: None,
+        texture_loader: Arc::new(TextureLoader::new(PathBuf::new(), None::<PathBuf>)),
+        tex_cache: OutdoorTextureCache::new(),
         texture_quality: WorldTextureQuality::OriginalPs2,
         enable_sh2ee_world_fixes: false,
         supports_bc: false,
@@ -202,7 +205,8 @@ fn rapid_toggle_and_mid_upgrade_walk_away_evicts_stale_and_late_completions() {
     let (result_tx, result_rx) = mpsc::channel::<LoadedTile>();
     let mut pool = GpuOutdoorTilePool {
         data_dir: PathBuf::new(),
-        sh2e_dir: None,
+        texture_loader: Arc::new(TextureLoader::new(PathBuf::new(), None::<PathBuf>)),
+        tex_cache: OutdoorTextureCache::new(),
         texture_quality: WorldTextureQuality::OriginalPs2,
         enable_sh2ee_world_fixes: false,
         supports_bc: false,

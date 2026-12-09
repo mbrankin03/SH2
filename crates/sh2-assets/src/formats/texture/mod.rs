@@ -21,6 +21,7 @@ mod cutaway;
 mod map_model;
 mod mipmap;
 mod overrides_4k;
+mod shared_area_cache;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -36,6 +37,7 @@ pub use mipmap::{
     compute_alpha_coverage_rgba, generate_mipmap_chain_rgba, mip_level_count_for_size,
     preserve_alpha_coverage_in_place, ALPHA_CUTOUT_MIP_REF_THRESHOLD,
 };
+pub use shared_area_cache::SharedAreaMapCache;
 
 /// Magic identifier for PS2/PC single/multi-sprite `.tex` texture containers (`0x19990901`).
 pub const TEX_MAGIC: u32 = 0x19990901;
@@ -107,6 +109,8 @@ pub struct TextureLoader {
     mod_vfs: Option<std::sync::Arc<crate::vfs::ModVfs>>,
     /// Optional denylist of world `.map` `tex_id`s skipped during 4K AI override application (`SH2-225`).
     exclude_map_tids: std::collections::HashSet<u32>,
+    /// Thread-safe 2-slot cache of parsed shared `<area>.map` texture banks (`SH2-295`).
+    shared_area_cache: SharedAreaMapCache,
 }
 
 impl TextureLoader {
@@ -122,6 +126,7 @@ impl TextureLoader {
             ai_4k_neural_pbr_dir: resolver.resolve_4k_neural_pbr_pack_dir(),
             mod_vfs: None,
             exclude_map_tids,
+            shared_area_cache: SharedAreaMapCache::new(),
         }
     }
 
@@ -140,7 +145,14 @@ impl TextureLoader {
             ai_4k_neural_pbr_dir: None,
             mod_vfs: None,
             exclude_map_tids,
+            shared_area_cache: SharedAreaMapCache::new(),
         }
+    }
+
+    /// Returns a reference to the loader's 2-slot shared `<area>.map` texture cache (`SH2-295`).
+    #[must_use]
+    pub fn shared_area_cache(&self) -> &SharedAreaMapCache {
+        &self.shared_area_cache
     }
 
     /// Adds world `.map` texture IDs to skip during 4K AI override application (`SH2-225`).

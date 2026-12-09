@@ -77,6 +77,7 @@ impl RenderContext {
 
         rpass.set_stencil_reference(1);
 
+        let mirror_geo_bg = self.mirror_geometry_bind_group();
         // Step 1: Write stencil = 1 inside the mirror surface footprint.
         let mut drew_decal_mask = false;
         if let Some(map) = gpu_map {
@@ -88,7 +89,7 @@ impl RenderContext {
                 if map.is_batch_visible_with(batch, vis_filter) {
                     if let Some(index_range) = batch.index_range() {
                         rpass.set_pipeline(&self.mirror_pipeline.map_stencil_mask_pipeline);
-                        rpass.set_bind_group(0, &self.mirror_geometry_bind_group, &[]);
+                        rpass.set_bind_group(0, &*mirror_geo_bg, &[]);
                         rpass.set_vertex_buffer(0, vbuf.slice(..));
                         rpass.set_index_buffer(ibuf.slice(..), wgpu::IndexFormat::Uint32);
                         rpass.draw_indexed(index_range, batch.base_vertex, 0..1);
@@ -99,7 +100,7 @@ impl RenderContext {
         }
         if !drew_decal_mask {
             rpass.set_pipeline(&self.mirror_pipeline.stencil_mask_pipeline);
-            rpass.set_bind_group(0, &self.mirror_geometry_bind_group, &[]);
+            rpass.set_bind_group(0, &*mirror_geo_bg, &[]);
             rpass.set_vertex_buffer(0, self.mirror_pipeline.quad_vertex_buffer.slice(..));
             rpass.set_index_buffer(
                 self.mirror_pipeline.quad_index_buffer.slice(..),
@@ -116,7 +117,7 @@ impl RenderContext {
                 map_texture_bind_groups,
                 BatchGroup::Opaque,
                 &self.geometry_pipeline.mirror_reflected_pipeline,
-                &self.mirror_geometry_bind_group,
+                &mirror_geo_bg,
                 vis_filter,
                 refl_frustum.as_ref(),
             );
@@ -149,8 +150,9 @@ impl RenderContext {
             if !has_any {
                 continue;
             }
+            let mirror_geo_bg = self.mirror_geometry_bind_group();
             let mut active_cull: Option<bool> = None;
-            rpass.set_bind_group(0, &self.mirror_geometry_bind_group, &[]);
+            rpass.set_bind_group(0, &*mirror_geo_bg, &[]);
             for (i, (mesh, matrices, texture_groups)) in skeletal_meshes.iter().enumerate() {
                 let is_reflected = super::skeletal_pass::is_reflected_skin_matrices(matrices);
                 let bone_bg = self.skeletal_bone_bind_group(i, mesh, is_reflected);

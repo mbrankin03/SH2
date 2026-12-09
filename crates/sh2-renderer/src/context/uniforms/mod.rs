@@ -432,6 +432,11 @@ impl RenderContext {
             ],
         });
 
+        let atlas_guard = self.shadow_atlas_target.read().ok();
+        let atlas_view = atlas_guard
+            .as_deref()
+            .and_then(|g| g.as_ref())
+            .map_or(&self.dummy_depth_view, |t| &t.view);
         let (fog_bind_group, post_bind_group_fog, post_bind_group_direct) =
             Self::create_compute_bind_groups(
                 &self.device,
@@ -454,9 +459,11 @@ impl RenderContext {
                 &self.cluster_grid_buffer,
                 &self.cluster_light_indices_buffer,
                 &self.shadow_atlas_uniform_buffer,
-                &self.shadow_atlas_depth_view,
+                atlas_view,
             );
-        self.fog_bind_group = fog_bind_group;
+        if let Ok(mut g) = self.fog_bind_group.write() {
+            *g = std::sync::Arc::new(fog_bind_group);
+        }
         self.post_bind_group_fog = post_bind_group_fog;
         self.post_bind_group_direct = post_bind_group_direct;
     }

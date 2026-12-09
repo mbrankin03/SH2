@@ -87,14 +87,9 @@ impl SilentHillApp {
             &state.render_ctx.device,
             state.surface_config.format,
         );
-        let blit_view = if hdr_active {
-            &state.render_ctx.hdr_output_resources.output_view
-        } else {
-            &state.render_ctx.ldr_output_view
-        };
         state.blit_bind_group = state
-            .blitter
-            .create_bind_group(&state.render_ctx.device, blit_view);
+            .render_ctx
+            .create_present_blit_bind_group(&state.blitter);
         let menu_view = state
             .menu_text_texture
             .create_view(&wgpu::TextureViewDescriptor::default());
@@ -339,14 +334,9 @@ impl ApplicationHandler for SilentHillApp {
                     }
                     state.render_ctx.resize(new_size.width, new_size.height);
                     state.resize_ui_overlays(new_size.width, new_size.height);
-                    let blit_view = if state.render_ctx.is_hdr_output_enabled() {
-                        &state.render_ctx.hdr_output_resources.output_view
-                    } else {
-                        &state.render_ctx.ldr_output_view
-                    };
                     state.blit_bind_group = state
-                        .blitter
-                        .create_bind_group(&state.render_ctx.device, blit_view);
+                        .render_ctx
+                        .create_present_blit_bind_group(&state.blitter);
                     let aspect = new_size.width as f32 / new_size.height as f32;
                     let controls_cfg = state.menu_ctrl.committed_config().controls.clone();
                     state.sim_core.set_viewport_aspect(aspect, &controls_cfg);

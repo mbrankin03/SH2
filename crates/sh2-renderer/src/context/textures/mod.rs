@@ -139,7 +139,7 @@ impl RenderContext {
     }
 
     /// Uploads a CPU-prepared [`PreparedGpuTexture`] to VRAM and returns its `TextureView`.
-    fn upload_prepared_texture_view(
+    pub(crate) fn upload_prepared_texture_view(
         &self,
         prepared: &PreparedGpuTexture,
         label: Option<&str>,
@@ -200,6 +200,36 @@ impl RenderContext {
         self.upload_prepared_texture_bind_group_with_normal(prepared, None, wrap_u, wrap_v, label)
     }
 
+    /// Creates a geometry texture bind group from already-uploaded diffuse (and optional PBR
+    /// normal+roughness) [`wgpu::TextureView`]s using the sampler selected by `(use_bilinear_1x,
+    /// wrap_u, wrap_v)` (`SH2-295`).
+    #[must_use]
+    pub(crate) fn create_texture_bind_group_from_cached_views(
+        &self,
+        diffuse_view: &wgpu::TextureView,
+        normal_view: Option<&wgpu::TextureView>,
+        use_bilinear_1x: bool,
+        wrap_u: bool,
+        wrap_v: bool,
+        label: Option<&str>,
+    ) -> Arc<wgpu::BindGroup> {
+        let sampler = if use_bilinear_1x {
+            self.bilinear_sampler_for_wrap(wrap_u, wrap_v)
+        } else {
+            self.sampler_for_wrap(wrap_u, wrap_v)
+        };
+        if let Some(norm_view) = normal_view {
+            self.create_texture_bind_group_from_views_with_sampler(
+                diffuse_view,
+                norm_view,
+                sampler,
+                label,
+            )
+        } else {
+            self.create_texture_bind_group_from_view_with_sampler(diffuse_view, sampler, label)
+        }
+    }
+
     /// Uploads a CPU-prepared diffuse [`PreparedGpuTexture`] and optional PBR normal+roughness
     /// [`PreparedGpuTexture`] directly to VRAM and returns their combined bind group (`@binding(0)`
     /// diffuse, `@binding(1)` sampler, `@binding(2)` normal+roughness).
@@ -213,23 +243,21 @@ impl RenderContext {
         label: Option<&str>,
     ) -> Arc<wgpu::BindGroup> {
         let view = self.upload_prepared_texture_view(prepared, label);
-        let sampler = if prepared.use_bilinear_1x
+        let use_bilinear_1x = prepared.use_bilinear_1x
             || normal_prepared.is_some_and(|n| n.use_bilinear_1x)
-            || prepared.mip_levels.len() <= 1
-        {
-            self.bilinear_sampler_for_wrap(wrap_u, wrap_v)
-        } else {
-            self.sampler_for_wrap(wrap_u, wrap_v)
-        };
-        if let Some(norm_prep) = normal_prepared {
+            || prepared.mip_levels.len() <= 1;
+        let norm_view = normal_prepared.map(|norm_prep| {
             let norm_label = label.map(|l| format!("{l} [Normal+Roughness]"));
-            let norm_view = self.upload_prepared_texture_view(norm_prep, norm_label.as_deref());
-            self.create_texture_bind_group_from_views_with_sampler(
-                &view, &norm_view, sampler, label,
-            )
-        } else {
-            self.create_texture_bind_group_from_view_with_sampler(&view, sampler, label)
-        }
+            self.upload_prepared_texture_view(norm_prep, norm_label.as_deref())
+        });
+        self.create_texture_bind_group_from_cached_views(
+            &view,
+            norm_view.as_ref(),
+            use_bilinear_1x,
+            wrap_u,
+            wrap_v,
+            label,
+        )
     }
 
     /// Creates a GPU diffuse + optional PBR normal/roughness texture bind group with full mipmaps

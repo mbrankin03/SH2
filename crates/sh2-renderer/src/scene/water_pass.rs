@@ -98,6 +98,7 @@ impl RenderContext {
         // Negative-determinant `mirrored_reflection_view_proj` flips CCW triangles to CW,
         // requiring CW front-face (`water_reflected_pipeline`) and inverted skeletal culling
         // (matching `mirror_pass.rs`).
+        let water_geo_bg = self.water_geometry_bind_group();
         for item in maps {
             self.draw_map_batches_for_group_with_camera(
                 &mut rpass,
@@ -105,7 +106,7 @@ impl RenderContext {
                 item.texture_bind_groups,
                 BatchGroup::Opaque,
                 &self.geometry_pipeline.water_reflected_pipeline,
-                &self.water_geometry_bind_group,
+                &water_geo_bg,
                 vis_filter,
                 refl_frustum.as_ref(),
             );
@@ -114,7 +115,7 @@ impl RenderContext {
             self.draw_skeletal_meshes_with_camera(
                 &mut rpass,
                 skeletal_meshes,
-                &self.water_geometry_bind_group,
+                &water_geo_bg,
                 true,
                 false,
             );
@@ -146,25 +147,30 @@ impl RenderContext {
             return;
         }
 
-        encoder.copy_texture_to_texture(
-            wgpu::ImageCopyTexture {
-                texture: target_texture,
-                mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
-            },
-            wgpu::ImageCopyTexture {
-                texture: &self.water_refraction_texture,
-                mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
-            },
-            wgpu::Extent3d {
-                width: self.config.width.max(1),
-                height: self.config.height.max(1),
-                depth_or_array_layers: 1,
-            },
-        );
+        self.ensure_water_refraction_allocated();
+        if let Ok(refract_guard) = self.water_refraction_target.read() {
+            if let Some(ref refract) = *refract_guard {
+                encoder.copy_texture_to_texture(
+                    wgpu::ImageCopyTexture {
+                        texture: target_texture,
+                        mip_level: 0,
+                        origin: wgpu::Origin3d::ZERO,
+                        aspect: wgpu::TextureAspect::All,
+                    },
+                    wgpu::ImageCopyTexture {
+                        texture: &refract.texture,
+                        mip_level: 0,
+                        origin: wgpu::Origin3d::ZERO,
+                        aspect: wgpu::TextureAspect::All,
+                    },
+                    wgpu::Extent3d {
+                        width: self.config.width.max(1),
+                        height: self.config.height.max(1),
+                        depth_or_array_layers: 1,
+                    },
+                );
+            }
+        }
 
         let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("Water Surface Pass (DuDv Refraction & Read-Only Depth Shoreline)"),

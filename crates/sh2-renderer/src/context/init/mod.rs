@@ -1,6 +1,6 @@
 //! [`RenderContext`] initialization (`new_headless` and `from_device`).
 
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 
 use crate::{effects, fog, pipeline, post, shadow, skeletal};
 
@@ -98,10 +98,7 @@ impl RenderContext {
             (fog_color_texture, fog_color_view),
             (ldr_output_texture, ldr_output_view),
             (prev_frame_texture, prev_frame_view),
-            (water_refraction_texture, water_refraction_view),
         ) = Self::create_offscreen_targets(&device, config.width, config.height);
-        let (gtao_color_texture, gtao_color_view) =
-            Self::create_gtao_target(&device, config.width, config.height);
 
         let geometry_pipeline =
             pipeline::GeometryPipeline::new(&device, Self::HDR_FORMAT, Self::DEPTH_FORMAT);
@@ -150,6 +147,7 @@ impl RenderContext {
             &queue,
             (shadow::PS2_DEFAULT_ROOM_SHADOW_COLOR as f32) / 128.0,
         );
+        let textures = create_initial_textures(&device, &queue, config, &shadow_blur_pipeline);
         let lens_flare_pipeline = effects::LensFlarePipeline::new(&device, Self::HDR_FORMAT);
         let spray_mist_pipeline =
             effects::SprayMistPipeline::new(&device, Self::HDR_FORMAT, Self::DEPTH_FORMAT);
@@ -157,7 +155,7 @@ impl RenderContext {
         let water_pipeline = crate::water::LakeWaterPipeline::new(
             &device,
             Self::HDR_FORMAT,
-            &water_refraction_view,
+            &textures.dummy_hdr_color_view,
             &depth_view,
             &water_utility_textures,
         );
@@ -165,7 +163,7 @@ impl RenderContext {
             &device,
             Self::HDR_FORMAT,
             &water_pipeline.reflection_view,
-            &water_refraction_view,
+            &textures.dummy_hdr_color_view,
             &depth_view,
             &water_utility_textures,
         );
@@ -173,7 +171,7 @@ impl RenderContext {
             &device,
             &queue,
             Self::HDR_FORMAT,
-            &water_refraction_view,
+            &textures.dummy_hdr_color_view,
             &depth_view,
             &water_utility_textures,
         );
@@ -194,14 +192,6 @@ impl RenderContext {
             effects::BloodEffectPipeline::new(&device, Self::HDR_FORMAT, Self::DEPTH_FORMAT);
         let gtao_pipeline = post::ContactGtaoPipeline::new(&device, &queue);
         let smaa_pipeline = post::SmaaPipeline::new(&device, &queue);
-        let smaa_resources = post::smaa::SmaaResources::new(
-            &device,
-            &smaa_pipeline,
-            config.width,
-            config.height,
-            &fog_color_view,
-            &hdr_color_view,
-        );
         let post_pipeline = post::PostProcessPipeline::new(&device, &queue);
         let hdr_output_pipeline = post::HdrOutputPipeline::new(&device, &queue);
 
@@ -213,18 +203,6 @@ impl RenderContext {
             Self::DEPTH_FORMAT,
             &buffers.camera_buffer,
         );
-        let hdr_output_resources = post::HdrOutputResources::new(
-            &device,
-            &hdr_output_pipeline,
-            config.width,
-            config.height,
-            &buffers.post_buffer,
-            &fog_color_view,
-            &hdr_color_view,
-            &post_pipeline.ps2_noise_view,
-            &post_pipeline.ps2_noise_sampler,
-        );
-        let textures = create_initial_textures(&device, &queue, config, &shadow_blur_pipeline);
 
         let bind_groups = create_initial_bind_groups(
             &device,
@@ -246,14 +224,6 @@ impl RenderContext {
             &blood_pipeline,
             &fog_particle_pipeline,
             &screen_fog_pipeline,
-        );
-
-        let gtao_bind_group = gtao_pipeline.create_bind_group(
-            &device,
-            &buffers.camera_buffer,
-            &depth_view,
-            &hdr_color_view,
-            &gtao_color_view,
         );
 
         let (fog_bind_group, post_bind_group_fog, post_bind_group_direct) =
@@ -278,7 +248,7 @@ impl RenderContext {
                 &buffers.cluster_grid_buffer,
                 &buffers.cluster_light_indices_buffer,
                 &buffers.shadow_atlas_uniform_buffer,
-                &textures.shadow_atlas_depth_view,
+                &textures.dummy_depth_view,
             );
 
         let defaults = create_default_samplers_and_textures(&device, &queue, &geometry_pipeline);
@@ -296,16 +266,14 @@ impl RenderContext {
             depth_view,
             hdr_color_texture,
             hdr_color_view,
-            gtao_color_texture,
-            gtao_color_view,
+            gtao_resources: RwLock::new(None),
             fog_color_texture,
             fog_color_view,
             ldr_output_texture,
             ldr_output_view,
             prev_frame_texture,
             prev_frame_view,
-            water_refraction_texture,
-            water_refraction_view,
+            water_refraction_target: RwLock::new(None),
             water_utility_textures,
             geometry_pipeline,
             skeletal_pipeline,
@@ -332,9 +300,9 @@ impl RenderContext {
             blood_pipeline,
             gtao_pipeline,
             smaa_pipeline,
-            smaa_resources,
+            smaa_resources: RwLock::new(None),
             hdr_output_pipeline,
-            hdr_output_resources,
+            hdr_output_resources: RwLock::new(None),
             post_pipeline,
             camera_buffer: buffers.camera_buffer,
             water_camera_buffer: buffers.water_camera_buffer,
@@ -367,10 +335,12 @@ impl RenderContext {
             debug_line_buffer: buffers.debug_line_buffer,
             shadow_depth_texture: textures.shadow_depth_texture,
             shadow_depth_view: textures.shadow_depth_view,
-            pcss_shadow_depth_texture: textures.pcss_shadow_depth_texture,
-            pcss_shadow_depth_view: textures.pcss_shadow_depth_view,
-            shadow_atlas_depth_texture: textures.shadow_atlas_depth_texture,
-            shadow_atlas_depth_view: textures.shadow_atlas_depth_view,
+            dummy_depth_texture: textures.dummy_depth_texture,
+            dummy_depth_view: textures.dummy_depth_view,
+            dummy_hdr_color_texture: textures.dummy_hdr_color_texture,
+            dummy_hdr_color_view: textures.dummy_hdr_color_view,
+            pcss_shadow_target: RwLock::new(None),
+            shadow_atlas_target: RwLock::new(None),
             stencil_depth_texture: textures.stencil_depth_texture,
             stencil_depth_view: textures.stencil_depth_view,
             shadow_mask_texture: textures.shadow_mask_texture,
@@ -390,10 +360,12 @@ impl RenderContext {
             specular_sphere_texture: textures.specular_sphere_texture,
             specular_sphere_view: textures.specular_sphere_view,
             specular_sphere_sampler: textures.specular_sphere_sampler,
-            geometry_bind_group: bind_groups.geometry_bind_group,
-            water_geometry_bind_group: bind_groups.water_geometry_bind_group,
-            mirror_geometry_bind_group: bind_groups.mirror_geometry_bind_group,
-            mirror_decal_geometry_bind_group: bind_groups.mirror_decal_geometry_bind_group,
+            geometry_bind_group: RwLock::new(bind_groups.geometry_bind_group),
+            water_geometry_bind_group: RwLock::new(bind_groups.water_geometry_bind_group),
+            mirror_geometry_bind_group: RwLock::new(bind_groups.mirror_geometry_bind_group),
+            mirror_decal_geometry_bind_group: RwLock::new(
+                bind_groups.mirror_decal_geometry_bind_group,
+            ),
             spotlight_shadow_bind_group: bind_groups.spotlight_shadow_bind_group,
             pcss_shadow_bind_group: bind_groups.pcss_shadow_bind_group,
             shadow_atlas_dynamic_bind_group: bind_groups.shadow_atlas_dynamic_bind_group,
@@ -407,12 +379,11 @@ impl RenderContext {
             blood_bind_group: bind_groups.blood_bind_group,
             fog_particle_bind_group: bind_groups.fog_particle_bind_group,
             screen_fog_bind_group: bind_groups.screen_fog_bind_group,
-            fog_bind_group,
-            gtao_bind_group,
+            fog_bind_group: RwLock::new(Arc::new(fog_bind_group)),
             post_bind_group_fog,
             post_bind_group_direct,
             skeletal_light_buffers: bind_groups.skeletal_light_buffers,
-            skeletal_light_bind_groups: bind_groups.skeletal_light_bind_groups,
+            skeletal_light_bind_groups: RwLock::new(bind_groups.skeletal_light_bind_groups),
             skeletal_light_active_slots: std::sync::atomic::AtomicUsize::new(0),
             skeletal_bone_buffers: bind_groups.skeletal_bone_buffers,
             skeletal_bone_bind_groups: bind_groups.skeletal_bone_bind_groups,

@@ -215,6 +215,33 @@ fn parse_dds_precompressed_extracts_dxt1_and_dx10_bc7_mips() {
 }
 
 #[test]
+fn parse_dds_precompressed_level0_returns_only_top_mip_matching_full_parse() {
+    // 3-mip DXT5 DDS (16x16 -> 8x8 -> 4x4) with distinct non-zero byte patterns per mip.
+    let mip0_len = 4 * 4 * 16;
+    let mip1_len = 2 * 2 * 16;
+    let mip2_len = 16;
+    let mut dds = vec![0u8; 128 + mip0_len + mip1_len + mip2_len];
+    dds[0..4].copy_from_slice(b"DDS ");
+    dds[4..8].copy_from_slice(&124u32.to_le_bytes());
+    dds[12..16].copy_from_slice(&16u32.to_le_bytes());
+    dds[16..20].copy_from_slice(&16u32.to_le_bytes());
+    dds[28..32].copy_from_slice(&3u32.to_le_bytes());
+    dds[84..88].copy_from_slice(b"DXT5");
+    dds[128..128 + mip0_len].fill(0xA5);
+    dds[128 + mip0_len..128 + mip0_len + mip1_len].fill(0x5A);
+    dds[128 + mip0_len + mip1_len..].fill(0x3C);
+
+    let full = parse_dds_precompressed(&dds).expect("full parse must keep all mips");
+    assert_eq!(full.mip_levels.len(), 3);
+
+    let top = parse_dds_precompressed_level0(&dds).expect("level0 parse must succeed");
+    assert_eq!((top.width, top.height), (16, 16));
+    assert_eq!(top.format, DdsBcFormat::Bc3);
+    assert_eq!(top.mip_levels.len(), 1);
+    assert_eq!(top.mip_levels[0], full.mip_levels[0]);
+}
+
+#[test]
 fn is_opaque_bc1_blocks_distinguishes_opaque_from_punchthrough() {
     // c0 = 0xFFFF > c1 = 0x0000 => 4-color opaque mode
     let opaque_block = [0xFF, 0xFF, 0x00, 0x00, 0, 0, 0, 0];

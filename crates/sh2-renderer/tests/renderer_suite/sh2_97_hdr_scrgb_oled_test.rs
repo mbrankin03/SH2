@@ -93,27 +93,30 @@ fn readback_hdr_scrgb_rgba32f(ctx: &RenderContext) -> Vec<[f32; 4]> {
         .create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("SH2-97 HDR Output Readback Encoder"),
         });
-    encoder.copy_texture_to_buffer(
-        wgpu::ImageCopyTexture {
-            texture: &ctx.hdr_output_resources.output_texture,
-            mip_level: 0,
-            origin: wgpu::Origin3d::ZERO,
-            aspect: wgpu::TextureAspect::All,
-        },
-        wgpu::ImageCopyBuffer {
-            buffer: &readback,
-            layout: wgpu::ImageDataLayout {
-                offset: 0,
-                bytes_per_row: Some(padded),
-                rows_per_image: Some(h),
+    ctx.with_hdr_output_resources(|hdr| {
+        encoder.copy_texture_to_buffer(
+            wgpu::ImageCopyTexture {
+                texture: &hdr.output_texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
             },
-        },
-        wgpu::Extent3d {
-            width: w,
-            height: h,
-            depth_or_array_layers: 1,
-        },
-    );
+            wgpu::ImageCopyBuffer {
+                buffer: &readback,
+                layout: wgpu::ImageDataLayout {
+                    offset: 0,
+                    bytes_per_row: Some(padded),
+                    rows_per_image: Some(h),
+                },
+            },
+            wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
+        );
+    })
+    .expect("HDR output resources must be allocated when HDR output is enabled");
     ctx.queue.submit(std::iter::once(encoder.finish()));
 
     let slice = readback.slice(..);

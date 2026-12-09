@@ -22,7 +22,7 @@ pub struct IndoorWaterPipeline {
     pub uniform_buffer: wgpu::Buffer,
     pub base_texture: wgpu::Texture,
     pub base_view: wgpu::TextureView,
-    pub bind_group: wgpu::BindGroup,
+    pub bind_group: std::sync::RwLock<wgpu::BindGroup>,
     pub vertex_buffer: wgpu::Buffer,
     pub index_buffer: wgpu::Buffer,
     pub index_count: u32,
@@ -229,7 +229,7 @@ impl IndoorWaterPipeline {
             uniform_buffer,
             base_texture,
             base_view,
-            bind_group,
+            bind_group: std::sync::RwLock::new(bind_group),
             vertex_buffer,
             index_buffer,
             index_count: init_idxs.len() as u32,
@@ -286,15 +286,15 @@ impl IndoorWaterPipeline {
         })
     }
 
-    /// Rebuilds the bind group after window resize (recreated `refraction_view` / `depth_view`).
+    /// Rebuilds the bind group after window resize or lazy water refraction target toggle.
     pub fn rebuild_bind_group(
-        &mut self,
+        &self,
         device: &wgpu::Device,
         refraction_view: &wgpu::TextureView,
         depth_view: &wgpu::TextureView,
         utility: &WaterUtilityTextures,
     ) {
-        self.bind_group = Self::create_bind_group(
+        let bg = Self::create_bind_group(
             device,
             &self.bind_group_layout,
             &self.uniform_buffer,
@@ -303,6 +303,9 @@ impl IndoorWaterPipeline {
             depth_view,
             utility,
         );
+        if let Ok(mut guard) = self.bind_group.write() {
+            *guard = bg;
+        }
     }
 
     /// Uploads a decoded retail `water02.tbn2` (or `water01.tbn2`) RGBA8 texture and rebuilds the bind group.
@@ -362,8 +365,11 @@ impl IndoorWaterPipeline {
         if self.index_count == 0 {
             return;
         }
+        let Ok(bg) = self.bind_group.read() else {
+            return;
+        };
         rpass.set_pipeline(&self.pipeline);
-        rpass.set_bind_group(0, &self.bind_group, &[]);
+        rpass.set_bind_group(0, &*bg, &[]);
         rpass.set_vertex_buffer(0, self.vertex_buffer.slice(..));
         rpass.set_index_buffer(self.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
         rpass.draw_indexed(0..self.index_count, 0, 0..1);

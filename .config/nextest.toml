@@ -50,7 +50,7 @@ slow-timeout = { period = "15s", terminate-after = 2 }
 default-filter = """
   not (package(sh2-renderer) & (kind(test) | test(skeletal_pass::tests) | test(tile_pool::tests)))
   & not (package(sh2-ui) & kind(test))
-  & not (package(sh2-app) & (test(visual) | test(cutaway) | test(e2e) | test(ob01_rail) | test(menus_and_pickups) | binary(sh2_201_playtest_overlay_visual_test) | binary(sh2_97_hdr_wizard_3d_proof_test)))
+  & not (package(sh2-app) & (test(visual) | test(cutaway) | test(e2e) | test(ob01_rail) | test(menus_and_pickups) | binary(sh2_201_playtest_overlay_visual_test) | binary(sh2_97_hdr_wizard_3d_proof_test) | binary(sh2_291_headless_sweep)))
   & not (package(sh2-audio) & test(engine_hardware))
 """
 
@@ -88,6 +88,11 @@ filter = """
 """
 test-group = "gpu-headless"
 slow-timeout = { period = "120s", terminate-after = 3 }
+
+[[profile.retail.overrides]]
+filter = "package(sh2-app) & binary(sh2_291_headless_sweep)"
+# Full-decode SH2_SWEEP_FULL_BIK=1 nightly sweep decodes all 21 .bik FMVs to EOF.
+slow-timeout = { period = "120s", terminate-after = 4 }
 
 [[profile.retail.overrides]]
 filter = "package(sh2-audio) & test(engine_hardware)"

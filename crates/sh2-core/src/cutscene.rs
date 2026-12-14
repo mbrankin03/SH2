@@ -66,7 +66,10 @@ pub use piston_kinematics::{
     CLOSET_DOOR_HIDE_START_FRAME, CLOSET_DOOR_WORLD_MATRIX, DEFAULT_PISTON_STROKE_AMPLITUDE,
     DOORWAY_PISTON_INDEX, PISTON_ARRAY_COUNT, PISTON_AXIS_DIR_TABLE, PISTON_SPEED_TABLE,
 };
-pub use player::{CutsceneActorRuntime, CutsceneCameraSnapshot, DramaDemoPlayer, DramaDemoStep};
+pub use player::{
+    CutsceneActorRuntime, CutsceneCameraSnapshot, DemoDeltaFrameHook, DemoVoiceBufferState,
+    DramaDemoPlayer, DramaDemoStep,
+};
 pub use sh2_assets::formats::demo::{
     authored_4x3_fov_radians, compute_widescreen_scr_z, CutsceneBorderMode, CutsceneWidescreenMode,
     AUTHORED_4X3_ASPECT, SH2EE_16X9_SCR_Z_ZOOM, STANDARD_16X9_ASPECT, SUPER_ULTRAWIDE_32X9_ASPECT,

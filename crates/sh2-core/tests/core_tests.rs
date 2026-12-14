@@ -51,6 +51,7 @@ mod core_suite {
     mod sh2_252_bfw_golden_path;
     mod sh2_258_apartments_playtest_fixes;
     mod sh2_281_combat_ai_audit_d3;
+    mod sh2_292_soak_bot;
     mod sh2_303_apartments_events;
     mod sh2_304_grandfather_clock_parity;
     mod sh2_305_cutaway_and_door_parity;

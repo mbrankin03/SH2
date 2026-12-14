@@ -22,6 +22,7 @@ pub mod replay;
 pub mod retail_events;
 pub mod room_name;
 pub mod save;
+pub mod soak_bot;
 pub mod stage_audio;
 pub mod stage_entry;
 pub mod stage_hooks;
@@ -68,6 +69,11 @@ pub use save::{
     CLEAR_DATA_FILENAME, LEGACY_SAVE_FORMAT_VERSION, MAX_DISPLAY_PLAY_TIME_SECS,
     MAX_RETAIL_STAGE_ID, PS2_MAX_FILES_PER_CARD, PS2_MEMORY_CARD_COUNT, QUICKSAVE_FILENAME,
     SAVE_FORMAT_VERSION,
+};
+pub use soak_bot::{
+    CldWalkingBot, CombatSoakConfig, CombatSoakHarness, CombatSoakReport, CombatSoakSpeciesResult,
+    SoakBotConfig, SoakInvariantTracker, SoakReport, SoakViolation, SoakWaypoint,
+    SoakWaypointOutcome, ALL_SOAK_ENEMY_SPECIES,
 };
 pub use stage_audio::StageAudioCoordinator;
 pub use stage_entry::{

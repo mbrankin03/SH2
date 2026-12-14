@@ -209,21 +209,62 @@ impl AppConfig {
         }
         if let Some(fs_img) = prefs.fullscreen_images {
             self.video.cutaway_aspect_mode = match fs_img {
-                1 => CutawayAspectMode::Fit4x3Pillarbox,
+                0 | 1 => CutawayAspectMode::Fit4x3Pillarbox,
                 2 | 3 => CutawayAspectMode::Fill16x9WidescreenCrop,
                 _ => self.video.cutaway_aspect_mode,
             };
         }
+        if let Some(fs_vid) = prefs.fullscreen_videos {
+            self.video.fmv_source = match fs_vid {
+                0 => FmvCutsceneSource::VanillaPc,
+                1..=3 => FmvCutsceneSource::Enhanced1080p60,
+                _ => self.video.fmv_source,
+            };
+        }
+        if let Some(rain) = prefs.rain_particles {
+            self.video.enable_enhanced_rain = rain;
+        }
+        if let Some(borders) = prefs.disable_cutscene_borders {
+            self.video.cutscene_border_mode = match borders {
+                0 => sh2_assets::formats::demo::CutsceneBorderMode::Enabled,
+                1 => sh2_assets::formats::demo::CutsceneBorderMode::Disabled,
+                2 | 3 => sh2_assets::formats::demo::CutsceneBorderMode::Auto,
+                _ => self.video.cutscene_border_mode,
+            };
+        }
+        if let Some(unused_audio) = prefs.play_unused_audio {
+            self.audio.enable_restored_cut_audio = unused_audio;
+        }
+        if let Some(chainsaw) = prefs.chainsaw_sound_fix {
+            self.audio.enable_chainsaw_sound_fix = chainsaw;
+        }
+        if let Some(disable_cross) = prefs.disable_red_cross {
+            self.game.show_low_health_cross = !disable_cross;
+        }
+        if let Some(swap_atk) = prefs.swap_light_heavy_attack {
+            self.controls.combat_input_mode = if swap_atk {
+                CombatInputMode::Sh2eeTapHold
+            } else {
+                CombatInputMode::Ps2Pressure
+            };
+        }
         if let Some(world_fixes) = prefs.enable_world_fixes {
             self.game.enable_sh2ee_world_fixes = world_fixes;
-            self.game.enable_delayed_fade_in = world_fixes;
-            self.game.enable_cutscene_unequip = world_fixes;
+            if prefs.delayed_fade_in.is_none() {
+                self.game.enable_delayed_fade_in = world_fixes;
+            }
+            if prefs.cutscene_unequip.is_none() {
+                self.game.enable_cutscene_unequip = world_fixes;
+            }
+        }
+        if let Some(delayed) = prefs.delayed_fade_in {
+            self.game.enable_delayed_fade_in = delayed;
+        }
+        if let Some(unequip) = prefs.cutscene_unequip {
+            self.game.enable_cutscene_unequip = unequip;
         }
         if let Some(tex_hack) = prefs.enable_tex_addr_hack {
             self.video.enable_enhanced_title_screen = tex_hack;
-        }
-        if prefs.fullscreen_images.is_some() {
-            self.video.fmv_source = FmvCutsceneSource::Enhanced1080p60;
         }
         true
     }
@@ -315,5 +356,44 @@ mod tests {
         );
         assert!(imported.game.enable_sh2ee_world_fixes);
         assert!(imported.sh2ee_effectively_enabled(true));
+    }
+
+    #[test]
+    fn d3d8_ini_audited_keys_map_accurately_without_side_effects() {
+        let prefs = Sh2eeD3d8IniPrefs::parse_str(
+            "FullscreenImages = 1\nFullscreenVideos = 0\nDelayedFadeIn = 0\n\
+             CutsceneUnequip = 1\nRainParticles = 1\nDisableCutsceneBorders = 2\n\
+             PlayUnusedAudio = 1\nChainsawSoundFix = 1\nDisableRedCross = 1\n\
+             SwapLightHeavyAttack = 1\nCatacombsMeatRoomFix = 1\nUnknownFutureKey2027 = 1\n",
+        );
+        assert_eq!(prefs.unknown_keys, vec!["UnknownFutureKey2027".to_string()]);
+
+        let mut cfg = AppConfig::default();
+        cfg.apply_enhanced_preset(EnhancedPreset::Ps2Authentic);
+        assert!(cfg.apply_sh2ee_d3d8_ini(&prefs, true));
+        assert_eq!(
+            cfg.video.cutaway_aspect_mode,
+            CutawayAspectMode::Fit4x3Pillarbox
+        );
+        assert_eq!(
+            cfg.video.fmv_source,
+            FmvCutsceneSource::VanillaPc,
+            "FullscreenImages=1 must not force Enhanced1080p60 when FullscreenVideos=0"
+        );
+        assert!(!cfg.game.enable_delayed_fade_in);
+        assert!(cfg.game.enable_cutscene_unequip);
+        assert!(cfg.game.enable_sh2ee_world_fixes);
+        assert!(cfg.video.enable_enhanced_rain);
+        assert_eq!(
+            cfg.video.cutscene_border_mode,
+            sh2_assets::formats::demo::CutsceneBorderMode::Auto
+        );
+        assert!(cfg.audio.enable_restored_cut_audio);
+        assert!(cfg.audio.enable_chainsaw_sound_fix);
+        assert!(!cfg.game.show_low_health_cross);
+        assert_eq!(
+            cfg.controls.combat_input_mode,
+            CombatInputMode::Sh2eeTapHold
+        );
     }
 }

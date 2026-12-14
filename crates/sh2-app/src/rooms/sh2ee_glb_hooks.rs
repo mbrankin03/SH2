@@ -16,12 +16,32 @@ use crate::state::AppState;
 fn load_glb_if_present(
     state: &AppState,
     resolver: &AssetPathResolver,
-    filename: &str,
+    stem_or_filename: &str,
     label: &str,
 ) -> Option<GlbGpuModel> {
-    let path = resolver.resolve_sh2e_model(filename)?;
-    let bytes = std::fs::read(&path).ok()?;
-    let glb = parse_glb(&bytes).ok()?;
+    let path = resolver.resolve_sh2e_model_for_stem(stem_or_filename)?;
+    let bytes = match std::fs::read(&path) {
+        Ok(b) => b,
+        Err(err) => {
+            tracing::warn!(
+                path = %path.display(),
+                error = %err,
+                "Failed to read SH2:EE .glb replacement model; falling back to vanilla retail mesh"
+            );
+            return None;
+        }
+    };
+    let glb = match parse_glb(&bytes) {
+        Ok(g) => g,
+        Err(err) => {
+            tracing::warn!(
+                path = %path.display(),
+                error = %err,
+                "SH2:EE .glb replacement model is corrupt or unsupported; falling back to vanilla retail mesh"
+            );
+            return None;
+        }
+    };
     Some(GlbGpuModel::from_glb(&state.render_ctx, glb, label))
 }
 

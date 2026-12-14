@@ -111,6 +111,7 @@ pub struct ModPackage {
 pub struct ModVfs {
     active_mods: Vec<ModPackage>,
     sh2e_dir: Option<PathBuf>,
+    sh2ee_enabled: bool,
     data_dir: PathBuf,
 }
 
@@ -126,11 +127,33 @@ impl ModVfs {
         let mut active_mods: Vec<ModPackage> =
             packages.iter().filter(|m| m.enabled).cloned().collect();
         active_mods.sort_by(|a, b| b.priority.cmp(&a.priority).then_with(|| a.id.cmp(&b.id)));
+        let sh2ee_enabled = sh2e_dir.is_some();
         Self {
             active_mods,
             sh2e_dir,
+            sh2ee_enabled,
             data_dir,
         }
+    }
+
+    /// Configures whether the `sh2e/` overlay layer is active (`SH2-302`).
+    ///
+    /// When `false` (strict 1:1 Vanilla PS2 mode), `sh2e/` is completely ignored.
+    #[must_use]
+    pub const fn with_sh2ee_enabled(mut self, enabled: bool) -> Self {
+        self.sh2ee_enabled = enabled;
+        self
+    }
+
+    /// Updates whether the `sh2e/` overlay layer is active at runtime (`SH2-302`).
+    pub fn set_sh2ee_enabled(&mut self, enabled: bool) {
+        self.sh2ee_enabled = enabled;
+    }
+
+    /// Returns `true` when both `sh2e_dir` is present and `sh2ee_enabled` is `true`.
+    #[must_use]
+    pub const fn is_sh2ee_enabled(&self) -> bool {
+        self.sh2ee_enabled && self.sh2e_dir.is_some()
     }
 
     /// Returns the active enabled mods in descending priority order (highest precedence first).
@@ -166,9 +189,42 @@ impl ModVfs {
                 }
             }
         }
-        if let Some(ref sh2e) = self.sh2e_dir {
-            if let Some(p) = resolve_in_dir_case_insensitive(sh2e, &rel) {
-                return Some(p);
+        if self.sh2ee_enabled {
+            if let Some(ref sh2e) = self.sh2e_dir {
+                if let Some(p) = resolve_in_dir_case_insensitive(sh2e, &rel) {
+                    return Some(p);
+                }
+            }
+        }
+        resolve_in_dir_case_insensitive(&self.data_dir, &rel)
+    }
+
+    /// Resolves `rel_path` across `mods/` -> `sh2e/` (if enabled) -> `data/`, transparently
+    /// discovering drop-in format upgrades (e.g., `.png`/`.dds` replacing `.tex`/`.tbn2`,
+    /// `.glb` replacing `.mdl`, `.ogg`/`.wav` replacing `.adx`) (`SH2-302`).
+    #[must_use]
+    pub fn resolve_disk_path_with_format_upgrades(
+        &self,
+        rel_path: impl AsRef<Path>,
+    ) -> Option<PathBuf> {
+        let rel = normalize_rel_path(rel_path.as_ref());
+        let candidates = format_upgrade_candidates(&rel);
+        for m in &self.active_mods {
+            if let ModSource::Directory(ref root) = m.source {
+                for cand in &candidates {
+                    if let Some(p) = resolve_mod_dir_candidates(root, cand) {
+                        return Some(p);
+                    }
+                }
+            }
+        }
+        if self.sh2ee_enabled {
+            if let Some(ref sh2e) = self.sh2e_dir {
+                for cand in &candidates {
+                    if let Some(p) = resolve_in_dir_case_insensitive(sh2e, cand) {
+                        return Some(p);
+                    }
+                }
             }
         }
         resolve_in_dir_case_insensitive(&self.data_dir, &rel)
@@ -207,10 +263,12 @@ impl ModVfs {
             return Some(bytes);
         }
         let rel = normalize_rel_path(rel_path.as_ref());
-        if let Some(ref sh2e) = self.sh2e_dir {
-            if let Some(p) = resolve_in_dir_case_insensitive(sh2e, &rel) {
-                if let Ok(bytes) = fs::read(&p) {
-                    return Some(bytes);
+        if self.sh2ee_enabled {
+            if let Some(ref sh2e) = self.sh2e_dir {
+                if let Some(p) = resolve_in_dir_case_insensitive(sh2e, &rel) {
+                    if let Ok(bytes) = fs::read(&p) {
+                        return Some(bytes);
+                    }
                 }
             }
         }
@@ -219,6 +277,91 @@ impl ModVfs {
         }
         None
     }
+
+    /// Reads raw bytes for `rel_path` with transparent drop-in format upgrade discovery
+    /// (`.png`/`.dds` for `.tex`/`.tbn2`, `.glb` for `.mdl`, `.ogg`/`.wav` for `.adx`) (`SH2-302`).
+    #[must_use]
+    pub fn read_bytes_with_format_upgrades(
+        &self,
+        rel_path: impl AsRef<Path>,
+    ) -> Option<(PathBuf, Vec<u8>)> {
+        let rel = normalize_rel_path(rel_path.as_ref());
+        let candidates = format_upgrade_candidates(&rel);
+        for m in &self.active_mods {
+            for cand in &candidates {
+                match &m.source {
+                    ModSource::Directory(root) => {
+                        if let Some(p) = resolve_mod_dir_candidates(root, cand) {
+                            if let Ok(bytes) = fs::read(&p) {
+                                return Some((p, bytes));
+                            }
+                        }
+                    }
+                    ModSource::StoredZip(zip_path) => {
+                        let cand_str = cand.to_string_lossy().replace('\\', "/");
+                        if let Some(bytes) = read_mod_zip_entry(zip_path, &cand_str) {
+                            return Some((cand.clone(), bytes));
+                        }
+                    }
+                }
+            }
+        }
+        if self.sh2ee_enabled {
+            if let Some(ref sh2e) = self.sh2e_dir {
+                for cand in &candidates {
+                    if let Some(p) = resolve_in_dir_case_insensitive(sh2e, cand) {
+                        if let Ok(bytes) = fs::read(&p) {
+                            return Some((p, bytes));
+                        }
+                    }
+                }
+            }
+        }
+        let p = resolve_in_dir_case_insensitive(&self.data_dir, &rel)?;
+        let bytes = fs::read(&p).ok()?;
+        Some((p, bytes))
+    }
+}
+
+/// Builds prioritized drop-in format upgrade candidates for `rel` (`SH2-302`).
+///
+/// For example, `pic/etc/foo.tex` yields `["pic/etc/foo.png", "pic/etc/foo.dds", "pic/etc/foo.tex"]`,
+/// and `chr/jms/hhh_jms.mdl` yields `["chr/jms/hhh_jms.glb", "model/hhh_jms.glb", "chr/jms/hhh_jms.mdl"]`.
+#[must_use]
+pub fn format_upgrade_candidates(rel: &Path) -> Vec<PathBuf> {
+    let ext = rel
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase);
+    let mut out = Vec::new();
+    match ext.as_deref() {
+        Some("tex" | "tbn2") => {
+            out.push(rel.with_extension("png"));
+            out.push(rel.with_extension("dds"));
+            out.push(rel.to_path_buf());
+        }
+        Some("mdl") => {
+            out.push(rel.with_extension("glb"));
+            if let Some(stem) = rel.file_stem().and_then(|s| s.to_str()) {
+                out.push(PathBuf::from("model").join(format!("{stem}.glb")));
+            }
+            out.push(rel.to_path_buf());
+        }
+        Some("adx") => {
+            out.push(rel.with_extension("ogg"));
+            out.push(rel.with_extension("wav"));
+            out.push(rel.to_path_buf());
+        }
+        Some("sfd" | "bik") => {
+            out.push(rel.with_extension("mp4"));
+            out.push(rel.with_extension("bik"));
+            if ext.as_deref() == Some("sfd") {
+                out.push(rel.to_path_buf());
+            }
+        }
+        _ => out.push(rel.to_path_buf()),
+    }
+    out
 }
 
 /// Returns `true` if `ext` (case-insensitive, without leading dot) is a supported SH2 mod asset extension.
@@ -247,6 +390,11 @@ pub fn is_supported_mod_asset_ext(ext: &str) -> bool {
             | "cls"
             | "cam"
             | "cld"
+            | "glb"
+            | "mes"
+            | "fcl"
+            | "kg1"
+            | "kg2"
     )
 }
 
@@ -396,7 +544,7 @@ fn collect_dir_overrides_rec(root: &Path, dir: &Path, out: &mut Vec<String>) {
     }
 }
 
-fn normalize_rel_path(rel: &Path) -> PathBuf {
+pub(crate) fn normalize_rel_path(rel: &Path) -> PathBuf {
     let s = rel.to_string_lossy().replace('\\', "/");
     let trimmed = s.trim_start_matches('/');
     let stripped = trimmed
@@ -406,7 +554,7 @@ fn normalize_rel_path(rel: &Path) -> PathBuf {
     PathBuf::from(stripped)
 }
 
-fn resolve_in_dir_case_insensitive(base: &Path, rel: &Path) -> Option<PathBuf> {
+pub(crate) fn resolve_in_dir_case_insensitive(base: &Path, rel: &Path) -> Option<PathBuf> {
     let direct = base.join(rel);
     if direct.exists() {
         return Some(direct);

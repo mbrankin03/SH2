@@ -188,6 +188,8 @@ pub struct OptionsMenu {
     pub sh2ee_footmark_present: bool,
     /// Optional parsed preferences from `<game_root>/d3d8.ini` (`SH2-256`).
     pub sh2ee_d3d8_ini_prefs: Option<sh2_assets::Sh2eeD3d8IniPrefs>,
+    /// Dynamic summary of detected `sh2e/` sub-packs for Credits & Options UI (`SH2-302`).
+    pub sh2ee_pack_summary: Option<String>,
     /// Optional localized `option_msg_<lang>.mes` table (`SH2-263`).
     pub localized_messages: Option<std::sync::Arc<sh2_assets::formats::mes::MessageTable>>,
     /// Whether the authentic PS2 `L1+R1` Extra Options chord (`option_mainmain` `0x00210d50`,
@@ -224,6 +226,7 @@ impl OptionsMenu {
             sh2ee_credits_bik_present: false,
             sh2ee_footmark_present: true,
             sh2ee_d3d8_ini_prefs: None,
+            sh2ee_pack_summary: None,
             localized_messages: None,
             extra_options_unlocked: false,
         }

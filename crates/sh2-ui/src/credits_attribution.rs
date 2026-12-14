@@ -106,6 +106,24 @@ pub fn draw_attribution_credits_screen(
     sh2ee_installed: bool,
     sh2ee_credits_bik_present: bool,
 ) {
+    draw_attribution_credits_screen_with_summary(
+        rast,
+        font,
+        sh2ee_installed,
+        sh2ee_credits_bik_present,
+        None,
+    );
+}
+
+/// Renders the in-game Credits & Attribution modal with an optional dynamic `sh2e/` pack summary
+/// (`SH2-302`).
+pub fn draw_attribution_credits_screen_with_summary(
+    rast: &mut TextRasterizer,
+    font: &AtlasFont,
+    sh2ee_installed: bool,
+    sh2ee_credits_bik_present: bool,
+    pack_summary: Option<&str>,
+) {
     let (x_offset, scale_x, scale_y) = draw_look_board_modal_frame(rast);
     let center_x = (x_offset + 256.0 * scale_x).round() as usize;
 
@@ -150,7 +168,9 @@ pub fn draw_attribution_credits_screen(
         y += section_gap;
     }
 
-    let status_line = if sh2ee_installed && sh2ee_credits_bik_present {
+    let status_line = if let Some(summary) = pack_summary.filter(|s| !s.is_empty()) {
+        format!("{summary} - {SH2EE_PROJECT_URL}")
+    } else if sh2ee_installed && sh2ee_credits_bik_present {
         format!("SH2:EE Detected (sh2e/movie/credits.bik) - {SH2EE_PROJECT_URL}")
     } else if sh2ee_installed {
         format!("SH2:EE Detected (vanilla credits.bik) - {SH2EE_PROJECT_URL}")

@@ -17,6 +17,7 @@ pub mod act2_hotel;
 pub mod act2_labyrinth_lake;
 pub mod act2_society_prison;
 pub mod bfw;
+mod cutaway_helpers;
 pub mod elevator;
 pub mod endings;
 pub mod puzzles_act1;

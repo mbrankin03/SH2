@@ -26,6 +26,7 @@ use crate::inventory::InventoryManager;
 use crate::locomotion::BOUNDARY_WALKBACK_DISTANCE_MM;
 
 use super::super::{EventFlags, ProgContext, PROG_KEY_A, PROG_KEY_B};
+use super::cutaway_helpers::{tick_cutaway_msg_prog, CutawayMsgSpec};
 use super::{tick_boundary_walkback_prog, ProgTickOut};
 
 /// Bespoke interactive handlers for Act 1 Intro & Town stages (`Stages 1, 2, 4, 5, 14`).
@@ -173,6 +174,28 @@ pub(super) fn tick_bespoke(
             }
             true
         }
+        // Stage 5 #2 (`stg_town_east.c`, `sh2pc.exe` `0x0059d0e0`): Wrench hint note cutaway
+        // (`data/pic/out/p_spana.tex` at `0x007dccd8`, crouch `0x4e21`, dimmed `msg 32` / `0x20`).
+        (5, 2) => {
+            tick_cutaway_msg_prog(
+                p,
+                down,
+                flags,
+                inventory,
+                overlay,
+                out,
+                &CutawayMsgSpec {
+                    pic: "out_p_spana",
+                    pre_msg: None,
+                    cancel_aborts_pre_msg: false,
+                    post_msg: Some(32),
+                    pickup_anim: Some(0x4e21),
+                    pre_item_get: None,
+                    complete_flags: &[],
+                },
+            );
+            true
+        }
         // Stage 5 #3 (`stg_town_east.c`, `sh2pc.exe` `0x0059d320`): Town East `cb05` blood-trail
         // & Lying Figure silhouette sighting (`vcSetEventCamParamRefView`, `PlayerEventMove`,
         // `msg 28`, `machi.dds` `demo_no = 42`, `msg 29`, `SH2-212`).
@@ -210,13 +233,14 @@ pub(super) fn tick_bespoke(
         (5, 8..=11) => super::super::runner_stage5_town::tick_stage5_town_prog(
             p, down, flags, inventory, overlay, out,
         ),
-        // Stage 14 (`stg_town_west.c`): Town West & Rosewater Park bespoke handlers (`#4, #7, #15, #17`).
+        // Stage 14 (`stg_town_west.c`): Town West & Rosewater Park bespoke handlers (`#2, #4, #7, #15, #17, #18, #21`).
         (14, _) => town_west_bespoke::tick_town_west_bespoke(
             p,
             down,
             event_move_finished,
             flags,
             inventory,
+            overlay,
             out,
         ),
         _ => false,

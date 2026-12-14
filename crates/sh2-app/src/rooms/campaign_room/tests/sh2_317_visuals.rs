@@ -153,6 +153,35 @@ fn sh2_317_save_red_fade_and_cutaways_visual_proof() {
             &dir.join("sh2_317_room208_wall_writing_cutaway.png"),
         );
     }
+
+    // 4. Representative newly wired campaign cutaways across Act 1 & Act 2 (`SH2-317`):
+    //    - Room 208 Clock Memo (`apt_clock_memo`, Stage 7 #2)
+    //    - Town West Map (`out_p_outmapw`, Stage 14 #2)
+    //    - Labyrinth Hanging Man Riddle (`dls_p_hanging_normal`, Stage 36 #3)
+    for (pic_key, out_name) in [
+        ("apt_clock_memo", "sh2_317_room208_clock_memo.png"),
+        ("out_p_outmapw", "sh2_317_town_west_map.png"),
+        ("dls_p_hanging_normal", "sh2_317_hanging_riddle.png"),
+    ] {
+        let mut comp = CutawayCompositor::new(1280, 720);
+        let mut ov = CutawayOverlayEngine::new();
+        ov.set_picture(Some(pic_key), &flags);
+        let quads = ov.evaluate_frame(&flags, &puzzle, 1, 0).to_vec();
+        comp.update(
+            &mut cache,
+            pic_key,
+            CutawayQuality::OriginalPs2,
+            CutawayAspectMode::Fit4x3Pillarbox,
+            &quads,
+        );
+        assert!(
+            comp.rasterizer.pixels.iter().any(|&b| b != 0),
+            "{pic_key} must render non-black pixels"
+        );
+        if let Some(ref dir) = proof_dir {
+            save_rasterizer_png(&comp.rasterizer, &dir.join(out_name));
+        }
+    }
 }
 
 #[test]

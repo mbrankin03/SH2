@@ -19,6 +19,7 @@ use crate::inventory::InventoryManager;
 use crate::world::MultiFloorElevatorPanel;
 
 use super::super::{EventFlags, ProgContext, PuzzleState};
+use super::cutaway_helpers::{tick_cutaway_msg_prog, CutawayMsgSpec};
 use super::{ProgTickOut, StaticProgSpec};
 
 /// Returns the binary-verified `StaticProgSpec` slice for `stage`.
@@ -51,6 +52,29 @@ pub(super) fn tick_bespoke(
     enable_sh2ee_world_fixes: bool,
     out: &mut ProgTickOut,
 ) -> bool {
+    // Stage 45 #2 (`sh2pc.exe` `0x00575aa0`): Hotel Otherworld Reading Room Crimson Ceremony book
+    // (`EvSubItemGet(0x4b = 75)` at `0x00575af8`, cutaway `data/pic/htl/p_redreling.tex` at
+    // `0x007d1118`, `anim 0x65`, dimmed `msg 1` at `0x00575bfd`).
+    if (p.stage, p.prog_no) == (45, 2) {
+        tick_cutaway_msg_prog(
+            p,
+            down,
+            flags,
+            inventory,
+            overlay,
+            out,
+            &CutawayMsgSpec {
+                pic: "htl_p_redreling",
+                pre_msg: None,
+                cancel_aborts_pre_msg: false,
+                post_msg: Some(1),
+                pickup_anim: Some(0x0065),
+                pre_item_get: Some(75),
+                complete_flags: &[],
+            },
+        );
+        return true;
+    }
     match p.stage {
         39..=42 => prog_normal::tick_normal(
             p,

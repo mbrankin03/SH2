@@ -11,6 +11,7 @@ mod blue_creek;
 mod blue_creek_handlers;
 pub mod fire_escape_key;
 mod wood_side;
+mod wood_side_cutaways;
 mod wood_side_handlers;
 
 pub use blue_creek::BLUE_CREEK_SPECS;
@@ -53,9 +54,13 @@ pub(super) fn tick_bespoke(
     out: &mut ProgTickOut,
 ) -> bool {
     match p.stage {
-        6..=9 => wood_side_handlers::tick_wood_side_bespoke(
-            p, down, held, dt, flags, puzzle, inventory, overlay, riddle, out,
-        ),
+        6..=9 => {
+            wood_side_cutaways::tick_wood_side_cutaways(
+                p, down, flags, inventory, overlay, riddle, out,
+            ) || wood_side_handlers::tick_wood_side_bespoke(
+                p, down, held, dt, flags, puzzle, inventory, overlay, riddle, out,
+            )
+        }
         10..=13 => blue_creek_handlers::tick_blue_creek_bespoke(
             p, down, flags, puzzle, inventory, overlay, riddle, out,
         ),

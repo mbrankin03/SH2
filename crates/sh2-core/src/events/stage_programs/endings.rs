@@ -68,6 +68,8 @@ pub const ENDINGS_SPECS: &[StaticProgSpec] = &[
         va: 0x0043ecf0,
         ..StaticProgSpec::BASE
     },
+    // Stage 50 #4 (`sh2pc.exe` `0x0043ed20`): In Water ending sequence (`data/demo/jisatsu_e/end_suicide_e.dds`
+    // at `0x007d1238`, `demo_no = 95`, `SE 0xeab2`, `ending_bit = 0x04`); verified NOT a `.tex` cutaway.
     StaticProgSpec {
         stage: 50,
         prog_no: 4,

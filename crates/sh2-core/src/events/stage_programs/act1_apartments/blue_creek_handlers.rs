@@ -21,6 +21,7 @@ use crate::events::stages_act1::{
 use crate::events::{EventFlags, ProgContext, PuzzleState, PROG_KEY_A, PROG_KEY_B};
 use crate::inventory::InventoryManager;
 
+use super::super::cutaway_helpers::{tick_cutaway_msg_prog, CutawayMsgSpec};
 use super::super::{puzzles_act1, ProgTickOut};
 
 /// Blue Creek Stairwell PH Boss (`0x0208`, `sub_type = 6`) spawn position (`sh2pc.exe` `0x008df310`).
@@ -45,6 +46,28 @@ pub(super) fn tick_blue_creek_bespoke(
     out: &mut ProgTickOut,
 ) -> bool {
     match (p.stage, p.prog_no) {
+        // Stage 10 #7 (`sh2pc.exe` `0x00598300`): Blue Creek 1F family photo cutaway
+        // (`data/pic/apt/p_family.tex` at `0x007cf468`, crouch `0x4e21`, `pre_msg 0`).
+        (10, 7) => {
+            tick_cutaway_msg_prog(
+                p,
+                down,
+                flags,
+                inventory,
+                overlay,
+                out,
+                &CutawayMsgSpec {
+                    pic: "apt_p_family",
+                    pre_msg: Some(0),
+                    cancel_aborts_pre_msg: false,
+                    post_msg: None,
+                    pickup_anim: Some(0x4e21),
+                    pre_item_get: None,
+                    complete_flags: &[],
+                },
+            );
+            true
+        }
         // Stage 10 #1 (`0x005986a0`): Blue Creek Room 105 5-Hole Coin Desk inspect (`flag 609`).
         // Matches `EvSubPictureDisplay` (`SLUS_202.28` `0x001aca00` / `sh2pc.exe` `0x004a3600`):
         // step `0` opens unobstructed cutaway, step `1` waits for Confirm/Cancel to display riddle

@@ -397,6 +397,14 @@ impl CampaignOrchestrator {
         None
     }
 
+    /// Returns `true` when `EventEngine` is waiting in `ev_e_step == 2` for a standalone `.mes`
+    /// message dismissal (`EventExecDoor` `0x001a9f20`, `EventExecMessage` `0x001a9cc0`,
+    /// `EventExecItem` `0x001aa260` step `2`, or `EventExecChizuFail` `0x001aae40`).
+    #[must_use]
+    pub const fn is_waiting_for_standalone_message(&self) -> bool {
+        self.event_engine.is_waiting_for_standalone_message()
+    }
+
     /// Returns `true` if `ItemEventCheck` (`SLUS_202.28` `0x001ae1f0`) matches an active stage
     /// event trigger for `item_id` at the player's current position, facing, lighting, and flags.
     #[must_use]

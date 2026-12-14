@@ -46,22 +46,31 @@ pub(super) fn tick_blue_creek_bespoke(
 ) -> bool {
     match (p.stage, p.prog_no) {
         // Stage 10 #1 (`0x005986a0`): Blue Creek Room 105 5-Hole Coin Desk inspect (`flag 609`).
+        // Matches `EvSubPictureDisplay` (`SLUS_202.28` `0x001aca00` / `sh2pc.exe` `0x004a3600`):
+        // step `0` opens unobstructed cutaway, step `1` waits for Confirm/Cancel to display riddle
+        // message (`1`/`2`/`3`), step `2` dismisses message & closes cutaway.
         (10, 1) => {
             match p.step {
                 0 => {
                     p.locked = true;
                     flags.set(609, true);
                     overlay.set_picture(Some("apt_p_desk_coin"), flags);
-                    let riddle_msg = match riddle {
-                        RiddleDifficulty::Easy => 1,
-                        RiddleDifficulty::Normal => 2,
-                        RiddleDifficulty::Hard | RiddleDifficulty::Extra => 3,
-                    };
-                    out.active_message_id = Some(riddle_msg);
                     p.step = 1;
                     out.finished = false;
                 }
                 1 => {
+                    if (down & (PROG_KEY_A | PROG_KEY_B)) != 0 {
+                        let riddle_msg = match riddle {
+                            RiddleDifficulty::Easy => 1,
+                            RiddleDifficulty::Normal => 2,
+                            RiddleDifficulty::Hard | RiddleDifficulty::Extra => 3,
+                        };
+                        out.active_message_id = Some(riddle_msg);
+                        p.step = 2;
+                    }
+                    out.finished = false;
+                }
+                2 => {
                     if (down & (PROG_KEY_A | PROG_KEY_B)) != 0 {
                         out.active_message_id = None;
                         overlay.set_picture(None, flags);
@@ -192,6 +201,9 @@ pub(super) fn tick_blue_creek_bespoke(
             true
         }
         // Stage 13 #2 (`0x00595810`): Courtyard Trash Chute `Coin [Old Man]` cutaway & pickup (`item 51`).
+        // Matches `EvSubPictureDisplay` (`SLUS_202.28` `0x001aca00` / `sh2pc.exe` `0x004a3600`):
+        // step `0` opens unobstructed cutaway, step `1` waits for Confirm/Cancel to award coin/show
+        // message (`7` or `0`), step `2` dismisses message & closes cutaway.
         (13, 2) => {
             match p.step {
                 0 => {
@@ -202,16 +214,22 @@ pub(super) fn tick_blue_creek_bespoke(
                         "apt_p_dust_out"
                     };
                     overlay.set_picture(Some(pic), flags);
-                    if act1_pickup_old_man_coin_courtyard(flags, inventory) {
-                        out.active_message_id = Some(7);
-                    } else {
-                        out.active_message_id = Some(0);
-                        p.flag_set = false;
-                    }
                     p.step = 1;
                     out.finished = false;
                 }
                 1 => {
+                    if (down & (PROG_KEY_A | PROG_KEY_B)) != 0 {
+                        if act1_pickup_old_man_coin_courtyard(flags, inventory) {
+                            out.active_message_id = Some(7);
+                        } else {
+                            out.active_message_id = Some(0);
+                            p.flag_set = false;
+                        }
+                        p.step = 2;
+                    }
+                    out.finished = false;
+                }
+                2 => {
                     if (down & (PROG_KEY_A | PROG_KEY_B)) != 0 {
                         out.active_message_id = None;
                         overlay.set_picture(None, flags);

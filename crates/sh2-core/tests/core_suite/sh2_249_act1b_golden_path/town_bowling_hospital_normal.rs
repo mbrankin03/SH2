@@ -218,31 +218,30 @@ fn sh2_249_hospital_normal_stages_18_to_21_all_4_riddle_difficulties() {
         let mut overlay = CutawayOverlayEngine::new();
         let mut elev = None;
 
-        // 1. Stage 19 #2 (`EvProgCarbonPaper`): sets `flag 613` (Easy/Normal) or `flag 183` (Hard/Extra).
+        // 1. Stage 19 #2 (`EvProgCarbonPaper`): step 0 opens `hsp_p_carbon` unobstructed,
+        //    step 1 Confirm shows memo & sets `flag 613` (Easy/Normal) or `flag 183` (Hard/Extra),
+        //    step 2 Confirm dismisses & closes.
         runner.start(19, 2, 0);
-        assert!(tick_prog(
-            &mut runner,
-            0,
-            1.0 / 60.0,
-            &mut flags,
-            &mut puzzle,
-            &mut inv,
-            &mut overlay,
-            riddle,
-            &mut elev,
-        ));
-        assert_eq!(overlay.active_picture(), Some("hsp_p_carbon"));
-        assert!(!tick_prog(
-            &mut runner,
-            PROG_KEY_A,
-            1.0 / 60.0,
-            &mut flags,
-            &mut puzzle,
-            &mut inv,
-            &mut overlay,
-            riddle,
-            &mut elev,
-        ));
+        for (idx, keys) in [0u32, PROG_KEY_A, PROG_KEY_A].into_iter().enumerate() {
+            let running = tick_prog(
+                &mut runner,
+                keys,
+                1.0 / 60.0,
+                &mut flags,
+                &mut puzzle,
+                &mut inv,
+                &mut overlay,
+                riddle,
+                &mut elev,
+            );
+            assert_eq!(running, idx < 2);
+            if idx == 0 {
+                assert_eq!(overlay.active_picture(), Some("hsp_p_carbon"));
+                assert_eq!(runner.active_message_id(), None);
+            } else if idx == 1 {
+                assert!(runner.active_message_id().is_some());
+            }
+        }
         match riddle {
             RiddleDifficulty::Easy | RiddleDifficulty::Normal => {
                 assert!(flags.get(ACT1_FLAG_CARBON_PAPER_MEMO_EASY));

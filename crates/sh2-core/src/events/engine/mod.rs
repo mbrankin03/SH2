@@ -240,6 +240,22 @@ impl EventEngine {
         self.step_state.reset();
     }
 
+    /// Returns `true` when `EventMainStandard` (`SLUS_202.28` `0x001a7b50` / `sh2pc.exe`
+    /// `0x0048e610`) is waiting in `ev_e_step == 2` for a standalone `.mes` message dismissal
+    /// (`EventExecDoor` `0x001a9f20`, `EventExecMessage` `0x001a9cc0`, `EventExecItem` `0x001aa260`
+    /// step `2`, or `EventExecChizuFail` `0x001aae40`).
+    #[must_use]
+    pub const fn is_waiting_for_standalone_message(&self) -> bool {
+        self.step_state.ev_e_step == 2
+            && matches!(
+                self.step_state.ev_m_step,
+                EventExecMode::Door
+                    | EventExecMode::Message
+                    | EventExecMode::Item
+                    | EventExecMode::MapDisabledFail
+            )
+    }
+
     /// Marks an externally-driven `EventExecMode::Program` (`StageProgramRunner`) as completed,
     /// returning the engine to [`EventExecMode::Idle`] (`EventMainStandard` `0x001a7b50`).
     pub fn finish_active_program(&mut self) {

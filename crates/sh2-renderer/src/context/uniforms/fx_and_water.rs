@@ -249,14 +249,14 @@ impl RenderContext {
             },
         );
         let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
-        self.billboard_fx_bind_groups[slot as usize] =
+        let make_bg = |label: &str, cam_buf: &wgpu::Buffer| {
             self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some(&format!("Billboard FX Bind Group ({slot:?})")),
+                label: Some(label),
                 layout: &self.billboard_fx_pipeline.bind_group_layout,
                 entries: &[
                     wgpu::BindGroupEntry {
                         binding: 0,
-                        resource: self.camera_buffer.as_entire_binding(),
+                        resource: cam_buf.as_entire_binding(),
                     },
                     wgpu::BindGroupEntry {
                         binding: 1,
@@ -267,7 +267,16 @@ impl RenderContext {
                         resource: wgpu::BindingResource::Sampler(&self.fog_noise_sampler),
                     },
                 ],
-            });
+            })
+        };
+        self.billboard_fx_bind_groups[slot as usize] = make_bg(
+            &format!("Billboard FX Bind Group ({slot:?})"),
+            &self.camera_buffer,
+        );
+        self.mirror_billboard_fx_bind_groups[slot as usize] = make_bg(
+            &format!("Mirror Billboard FX Bind Group ({slot:?})"),
+            &self.mirror_camera_buffer,
+        );
     }
 
     /// Enables and uploads Stage 4 Forest Pond water uniforms and heightfield (`HH_Class_Water_90`

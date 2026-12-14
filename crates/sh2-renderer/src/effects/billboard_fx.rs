@@ -11,8 +11,8 @@ use sh2_core::ai::creatures::insects::{
 };
 use sh2_core::effects::{
     eval_glass_piece_rgba, BrokenGlassParticle, FireEmber, FlameParticle, GlassPieceShape,
-    GlassShard, ImpactSpark, RainDrop, ShellCasing, SmokeParticle, WaterPoolRipple,
-    FLAME_UV_QUADRANTS, GLASS_PIECE_HALF_SIZE_MM, RAIN_STREAK_LEN_MM, WATER_POOL_UV_GRID,
+    GlassShard, ImpactSpark, RainDrop, SmokeParticle, WaterPoolRipple, FLAME_UV_QUADRANTS,
+    GLASS_PIECE_HALF_SIZE_MM, RAIN_STREAK_LEN_MM, WATER_POOL_UV_GRID,
 };
 
 /// Maximum simultaneous `SH2-100` FX quads (additive + alpha) in the reusable GPU buffer.
@@ -181,22 +181,6 @@ impl GpuFxQuad {
         }
     }
 
-    /// Converts a [`ShellCasing`] (`ef_cartridge.c`) into a spinning brass 3D quad.
-    #[must_use]
-    pub fn from_shell(s: &ShellCasing) -> Self {
-        let (sx, cx) = s.rot_rad.x.sin_cos();
-        let (sz, cz) = s.rot_rad.z.sin_cos();
-        let right = Vec3::new(cz * 14.0, sz * 14.0, 0.0);
-        let up = Vec3::new(-sz * cx * 6.0, cz * cx * 6.0, sx * 6.0);
-        Self {
-            pos_mode: [s.pos.x, s.pos.y, s.pos.z, 1.0],
-            basis_x: [right.x, right.y, right.z, 0.0],
-            basis_y: [up.x, up.y, up.z, 0.0],
-            uv_rect: [0.0, 0.0, 1.0, 1.0],
-            color_alpha: [0.88, 0.72, 0.28, 1.0],
-        }
-    }
-
     /// Converts an [`ImpactSpark`] (`ef_sparks.c`) into an additive spark billboard (`spark.tbn2`).
     #[must_use]
     pub fn from_spark(s: &ImpactSpark) -> Self {
@@ -322,10 +306,16 @@ impl GpuFxQuad {
     }
 }
 
-/// Depth-tested additive & alpha-blended 3D effect quad pipeline (`SH2-100`).
+/// Depth-tested additive & alpha-blended 3D effect quad pipeline (`SH2-100`), including
+/// stenciled planar-mirror variants (`Depth24PlusStencil8`, `stencil == 1`) so 3D brass shell
+/// casings (`SLUS_202.28` `efCartridgeDrawCart` `0x002230e0:647-674,781-899`, `sh2pc.exe`
+/// `FUN_004f0910` `0x004f0910:670-685,725-731`) and other FX reflect cleanly in mirror rooms
+/// (`er01`, `ap84`, `th09`).
 pub struct BillboardFxPipeline {
     pub pipeline_additive: wgpu::RenderPipeline,
     pub pipeline_alpha: wgpu::RenderPipeline,
+    pub mirror_pipeline_additive: wgpu::RenderPipeline,
+    pub mirror_pipeline_alpha: wgpu::RenderPipeline,
     pub bind_group_layout: wgpu::BindGroupLayout,
 }
 
@@ -454,7 +444,10 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
             push_constant_ranges: &[],
         });
 
-        let make_pipeline = |label: &str, blend: wgpu::BlendState| {
+        let make_pipeline = |label: &str,
+                             blend: wgpu::BlendState,
+                             target_depth_format: wgpu::TextureFormat,
+                             stencil: wgpu::StencilState| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(&pipeline_layout),
@@ -510,10 +503,10 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
                     ..Default::default()
                 },
                 depth_stencil: Some(wgpu::DepthStencilState {
-                    format: depth_format,
+                    format: target_depth_format,
                     depth_write_enabled: false,
                     depth_compare: wgpu::CompareFunction::GreaterEqual,
-                    stencil: wgpu::StencilState::default(),
+                    stencil,
                     bias: wgpu::DepthBiasState::default(),
                 }),
                 multisample: wgpu::MultisampleState::default(),
@@ -535,11 +528,43 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
             },
         };
 
+        let mirror_stencil_face = wgpu::StencilFaceState {
+            compare: wgpu::CompareFunction::Equal,
+            fail_op: wgpu::StencilOperation::Keep,
+            depth_fail_op: wgpu::StencilOperation::Keep,
+            pass_op: wgpu::StencilOperation::Keep,
+        };
+        let mirror_stencil = wgpu::StencilState {
+            front: mirror_stencil_face,
+            back: mirror_stencil_face,
+            read_mask: 0xFF,
+            write_mask: 0x00,
+        };
+
         Self {
-            pipeline_additive: make_pipeline("Billboard FX Additive Pipeline", additive_blend),
+            pipeline_additive: make_pipeline(
+                "Billboard FX Additive Pipeline",
+                additive_blend,
+                depth_format,
+                wgpu::StencilState::default(),
+            ),
             pipeline_alpha: make_pipeline(
                 "Billboard FX Alpha Pipeline",
                 wgpu::BlendState::ALPHA_BLENDING,
+                depth_format,
+                wgpu::StencilState::default(),
+            ),
+            mirror_pipeline_additive: make_pipeline(
+                "Billboard FX Mirror Additive Pipeline",
+                additive_blend,
+                wgpu::TextureFormat::Depth24PlusStencil8,
+                mirror_stencil.clone(),
+            ),
+            mirror_pipeline_alpha: make_pipeline(
+                "Billboard FX Mirror Alpha Pipeline",
+                wgpu::BlendState::ALPHA_BLENDING,
+                wgpu::TextureFormat::Depth24PlusStencil8,
+                mirror_stencil,
             ),
             bind_group_layout,
         }

@@ -192,8 +192,13 @@ pub(super) fn update_world_effects(
         fog_dt,
         cam_eye,
         view_mat,
+        effective_fog.fog_near,
         effective_fog.fog_far.max(1000.0),
-        effective_fog.fog_color[2],
+        [
+            effective_fog.fog_color[0],
+            effective_fog.fog_color[1],
+            effective_fog.fog_color[2],
+        ],
         in_drama_demo,
     );
 }

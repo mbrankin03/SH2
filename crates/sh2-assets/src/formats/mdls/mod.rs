@@ -8,7 +8,7 @@
 //! | Offset | Type | Description |
 //! |--------|------|-------------|
 //! | `0x00` | `u8`  | `no_tex` flag (non-zero when textures are externalized) |
-//! | `0x04` | `u32` | Number of embedded textures (`tex_count`) |
+//! | `0x04` | `u32` | Character/item model ID (`chara_id`, e.g. `0x0403` `i_radio`, `0x0722` `x_keygate`; `sh2pc.exe` `FUN_004ffde0` `0x004ffde0`) |
 //! | `0x08` | `u32` | Byte offset to texture table (`tex_ofs`) |
 //! | `0x10` | `u32` | Byte offset to main model header (`mdl_ofs`, typically `0x40`) |
 //!
@@ -253,6 +253,10 @@ pub struct ModelClusterTarget {
 /// Ingested representation of a complete character model (`.mdls` / `.mdl`).
 #[derive(Debug, Clone)]
 pub struct ModelFile {
+    /// Character/item model ID from MDL file header offset `0x04` (`sh2pc.exe` `FUN_00501f40`
+    /// `0x00501f40` / `FUN_004ffde0` `0x004ffde0`, e.g. `0x0403` = `i_radio.mdl`,
+    /// `0x0426` = `b_do4.mdl`, `0x0712` = `x_ringcopper.mdl`, `0x0722` = `x_keygate.mdl`).
+    pub chara_id: u32,
     /// Total number of bones in the skeleton.
     pub bone_count: usize,
     /// Parent bone index array (`parents[bone_idx] == 255` for root bones).

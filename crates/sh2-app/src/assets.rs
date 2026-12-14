@@ -13,6 +13,8 @@ pub(crate) use character::{
     prepare_character_texture_reload_cpu, CharacterAsset, CharacterTextureSource,
     PreparedCharacterAsset,
 };
+#[cfg(test)]
+pub(crate) use character_textures::prepare_character_textures_cpu;
 pub(crate) use character_textures::PreparedCharacterTextureSlot;
 pub(crate) use cutscene::{
     load_cutscene_voice_wav_for_source, open_drama_demo_session, ActiveDramaDemoSession,

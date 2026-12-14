@@ -22,6 +22,7 @@ pub(super) struct InitialBindGroups {
     pub(super) spray_mist_bind_group: wgpu::BindGroup,
     pub(super) dust_bind_group: wgpu::BindGroup,
     pub(super) billboard_fx_bind_groups: [wgpu::BindGroup; effects::FX_TEXTURE_SLOT_COUNT],
+    pub(super) mirror_billboard_fx_bind_groups: [wgpu::BindGroup; effects::FX_TEXTURE_SLOT_COUNT],
     pub(super) rain_bind_group: wgpu::BindGroup,
     pub(super) blood_bind_group: wgpu::BindGroup,
     pub(super) fog_particle_bind_group: wgpu::BindGroup,
@@ -228,15 +229,15 @@ pub(super) fn create_initial_bind_groups(
         ],
     });
 
-    let billboard_fx_bind_groups: [wgpu::BindGroup; effects::FX_TEXTURE_SLOT_COUNT] =
+    let make_billboard_fx_bgs = |label_prefix: &str, cam_buf: &wgpu::Buffer| {
         std::array::from_fn(|i| {
             device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some(&format!("Billboard FX Bind Group Slot {i}")),
+                label: Some(&format!("{label_prefix} {i}")),
                 layout: &billboard_fx_pipeline.bind_group_layout,
                 entries: &[
                     wgpu::BindGroupEntry {
                         binding: 0,
-                        resource: buffers.camera_buffer.as_entire_binding(),
+                        resource: cam_buf.as_entire_binding(),
                     },
                     wgpu::BindGroupEntry {
                         binding: 1,
@@ -248,7 +249,15 @@ pub(super) fn create_initial_bind_groups(
                     },
                 ],
             })
-        });
+        })
+    };
+    let billboard_fx_bind_groups: [wgpu::BindGroup; effects::FX_TEXTURE_SLOT_COUNT] =
+        make_billboard_fx_bgs("Billboard FX Bind Group Slot", &buffers.camera_buffer);
+    let mirror_billboard_fx_bind_groups: [wgpu::BindGroup; effects::FX_TEXTURE_SLOT_COUNT] =
+        make_billboard_fx_bgs(
+            "Mirror Billboard FX Bind Group Slot",
+            &buffers.mirror_camera_buffer,
+        );
 
     let blood_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("Effect2 Blood Bind Group"),
@@ -403,6 +412,7 @@ pub(super) fn create_initial_bind_groups(
         spray_mist_bind_group,
         dust_bind_group,
         billboard_fx_bind_groups,
+        mirror_billboard_fx_bind_groups,
         rain_bind_group,
         blood_bind_group,
         fog_particle_bind_group,

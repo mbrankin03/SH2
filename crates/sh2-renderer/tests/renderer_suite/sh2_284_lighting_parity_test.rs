@@ -66,6 +66,7 @@ fn per_model_material_specular_preserves_maria_eyes_and_detects_james() {
     assert!(!is_james_model_name("data/chr/scu/scu.mdl"));
 
     let mut model = ModelFile {
+        chara_id: 0,
         bone_count: 1,
         parents: vec![255],
         initial_matrices: vec![Mat4::IDENTITY.to_cols_array_2d()],

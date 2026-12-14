@@ -375,6 +375,7 @@ impl RenderContext {
             spray_mist_bind_group: bind_groups.spray_mist_bind_group,
             dust_bind_group: bind_groups.dust_bind_group,
             billboard_fx_bind_groups: bind_groups.billboard_fx_bind_groups,
+            mirror_billboard_fx_bind_groups: bind_groups.mirror_billboard_fx_bind_groups,
             rain_bind_group: bind_groups.rain_bind_group,
             blood_bind_group: bind_groups.blood_bind_group,
             fog_particle_bind_group: bind_groups.fog_particle_bind_group,

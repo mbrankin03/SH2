@@ -211,6 +211,7 @@ pub struct RenderContext {
     pub spray_mist_bind_group: wgpu::BindGroup,
     pub dust_bind_group: wgpu::BindGroup,
     pub billboard_fx_bind_groups: [wgpu::BindGroup; effects::FX_TEXTURE_SLOT_COUNT],
+    pub mirror_billboard_fx_bind_groups: [wgpu::BindGroup; effects::FX_TEXTURE_SLOT_COUNT],
     pub rain_bind_group: wgpu::BindGroup,
     pub blood_bind_group: wgpu::BindGroup,
     pub fog_particle_bind_group: wgpu::BindGroup,

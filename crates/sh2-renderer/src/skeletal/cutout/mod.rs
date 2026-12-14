@@ -29,12 +29,32 @@ pub fn decode_model_textures_for_inspection(model: &ModelFile) -> DecodedModelTe
     map
 }
 
+/// Returns `true` when retail `sh2pc.exe` explicitly disables `D3DRS_ALPHATESTENABLE`
+/// (`SetRenderState(0x0f, 0)`) during opaque skeletal rendering for `chara_id`.
+///
+/// Verified 1:1 from `sh2pc.exe` `FUN_004ffde0` (`0x004ffde0`, `sh2pc_004f0000.c:11157-11160`),
+/// invoked by opaque draw dispatcher `FUN_00501f40` (`0x00501f40`, `sh2pc_00500000.c:1499-1526`):
+/// - `0x0403`: `data/chr/item/i_radio.mdl` (pocket radio; embedded DXT5 `tid = 1363` has ~68% `alpha == 0` over the solid radio body)
+/// - `0x0426`: `data/chr/bg/b_do4.mdl` (hospital door)
+/// - `0x0712`: `data/chr/item/x_ringcopper.mdl` (copper ring)
+/// - `0x0722`: `data/chr/item/x_keygate.mdl` (Wood Side Apartment Gate Key; embedded DXT5 `tid = 1686` has ~82% `alpha == 0` over the solid key body)
+///
+/// These models must stay in the opaque pass (`pass_mode == 0u`, `out_alpha = 1.0`, no discard)
+/// and must bypass `alpha == 0` cutout border RGB dilation / 4K cutout refinement so their solid
+/// RGB texels are never discarded or overwritten (`SH2-306`).
+#[inline]
+#[must_use]
+pub const fn is_alpha_test_disabled_chara(chara_id: u32) -> bool {
+    matches!(chara_id, 0x0403 | 0x0426 | 0x0712 | 0x0722)
+}
+
 /// Returns `true` when an opaque stream primitive (`!prim.is_transparent`) uses genuine `alpha == 0`
 /// silhouette cutouts on its UV island (e.g., `lll_jms` `prim[23]` hair card and `lll_mar` / `lxx_mar`
 /// `tid = 1246` hair cards) and should be promoted to the two-pass `TransparentCore` +
 /// `TransparentFringe` pipeline.
 ///
 /// Returns `false` for:
+/// - models in [`is_alpha_test_disabled_chara`] (`sh2pc.exe` `FUN_004ffde0` `0x004ffde0`),
 /// - `prim.is_transparent` (`tprim` primitives already use two-pass transparency),
 /// - `prim.material_type >= 3` (PS2/PC specular & env gloss-mask submeshes such as `red.mdl` `1303`),
 /// - `prim.material_type <= 2` gloss-mask or solid submeshes with `< 5%` `alpha == 0` coverage on
@@ -45,6 +65,9 @@ pub fn is_opaque_cutout_primitive(
     prim_idx: usize,
     decoded_textures: &DecodedModelTextureMap,
 ) -> bool {
+    if is_alpha_test_disabled_chara(model.chara_id) {
+        return false;
+    }
     let Some(prim) = model.primitives.get(prim_idx) else {
         return false;
     };

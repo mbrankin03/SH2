@@ -61,6 +61,13 @@ fn env_flag_enabled(name: &str) -> bool {
     })
 }
 
+/// Returns `true` when `SH2_GOLDEN_STRICT=1` is active (missing baselines, retail assets, or
+/// headless GPU adapters must fail loudly rather than skipping silently).
+#[must_use]
+pub fn is_strict_mode() -> bool {
+    env_flag_enabled("SH2_GOLDEN_STRICT")
+}
+
 /// Walks upward from `CARGO_MANIFEST_DIR` (or cwd) to locate the Cargo workspace root.
 #[must_use]
 pub fn workspace_root() -> PathBuf {
@@ -144,7 +151,7 @@ pub fn assert_golden_rgba(
     }
 
     if !baseline_path.is_file() {
-        if env_flag_enabled("SH2_GOLDEN_STRICT") {
+        if is_strict_mode() {
             panic!(
                 "SH2_GOLDEN_STRICT=1: missing golden baseline for `{scene_id}` at {}. \
                  Run with UPDATE_GOLDEN=1 to generate baselines.",

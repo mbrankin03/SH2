@@ -57,15 +57,34 @@ pub struct GoldenSceneSpec {
 }
 
 /// Locates the retail Silent Hill 2 root directory (containing `data/`), or `None` in public CI.
+///
+/// Resolves relative `SH2_DATA` paths against [`baseline::workspace_root()`] as well as the
+/// current working directory so `cargo nextest` (which runs tests with `CWD = crates/<crate>`)
+/// always locates workspace-relative retail data paths cleanly.
 #[must_use]
 pub fn retail_game_root() -> Option<PathBuf> {
+    let ws = baseline::workspace_root();
     if let Ok(sh2_data) = std::env::var("SH2_DATA") {
-        let p = PathBuf::from(sh2_data);
-        if p.is_dir() {
-            return p.parent().map(Path::to_path_buf);
+        let raw = PathBuf::from(sh2_data.trim());
+        let candidates = if raw.is_absolute() {
+            vec![raw]
+        } else {
+            vec![raw.clone(), ws.join(&raw)]
+        };
+        for p in candidates {
+            if p.join("bg").is_dir() {
+                if let Some(parent) = p.parent() {
+                    return Some(parent.to_path_buf());
+                }
+            }
+            if p.join("data").is_dir() {
+                return Some(p);
+            }
         }
     }
     let candidates = [
+        ws.join("Silent-Hill-2-Restless-Dreams_Win_EN_Full-Rip/Silent Hill 2"),
+        ws.join("Silent-Hill-2-Restless-Dreams_Win_EN_Full-Rip"),
         PathBuf::from("../../Silent-Hill-2-Restless-Dreams_Win_EN_Full-Rip/Silent Hill 2"),
         PathBuf::from("Silent-Hill-2-Restless-Dreams_Win_EN_Full-Rip/Silent Hill 2"),
     ];
@@ -142,6 +161,12 @@ fn resolve_camera(root: &Path, spec: &GoldenSceneSpec, map: &MapFile) -> (Vec3, 
 /// Renders a list of [`GoldenSceneSpec`] scenes and asserts each against its golden SSIM baseline.
 pub fn run_golden_scene_batch(scenes: &[GoldenSceneSpec], enhanced_mode: bool) {
     let Some(root) = retail_game_root() else {
+        if baseline::is_strict_mode() {
+            panic!(
+                "SH2_GOLDEN_STRICT=1: retail Silent Hill 2 data directory not found. \
+                 Set SH2_DATA or symlink Silent-Hill-2-Restless-Dreams_Win_EN_Full-Rip."
+            );
+        }
         return;
     };
     let Some(ctx) = RenderContext::new_headless(RendererConfig {
@@ -151,6 +176,12 @@ pub fn run_golden_scene_batch(scenes: &[GoldenSceneSpec], enhanced_mode: bool) {
         enable_post: true,
         ..Default::default()
     }) else {
+        if baseline::is_strict_mode() {
+            panic!(
+                "SH2_GOLDEN_STRICT=1: failed to initialize headless wgpu RenderContext \
+                 (check GPU or Mesa Lavapipe software adapter)."
+            );
+        }
         return;
     };
 

@@ -142,6 +142,34 @@ reason = "Pending runtime wiring."
                 1,
             )
 
+    def test_rust_char_literal_quote_and_lifetimes_do_not_corrupt_lexing(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_files(
+                root,
+                {
+                    "scripts/data/parity_wiring_manifest.toml": BASE_MANIFEST,
+                    "crates/sh2-core/src/effects/quoted.rs": """
+pub fn after_char_quote_helper<'a>(s: &'a str) -> &'a str {
+    let _ = ('"', '{', '}', '\\'', '\\\\', '\\x22', '\\u{22}', b'"');
+    s
+}
+""",
+                    "crates/sh2-app/src/main.rs": """
+fn escape_html<'a>(ch: char, s: &'a str, out: &mut String) -> &'a str {
+    match ch {
+        '"' => out.push_str("&quot;"),
+        '\\'' => out.push_str("&#39;"),
+        _ => out.push(ch),
+    }
+    after_char_quote_helper(s)
+}
+""",
+                },
+            )
+            rc = checker.run_check(root, root / "scripts/data/parity_wiring_manifest.toml")
+            self.assertEqual(rc, 0)
+
 
 if __name__ == "__main__":
     unittest.main()

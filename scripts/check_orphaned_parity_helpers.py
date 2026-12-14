@@ -42,6 +42,9 @@ DEFAULT_CONSUMER_CRATES = (
 )
 
 IDENT_RE = re.compile(r"\b([A-Za-z_][A-Za-z0-9_]*)\b")
+CHAR_LIT_RE = re.compile(
+    r"b?'(?:\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F_]{1,6}\}|['\"\\nrt0])|[^'\\\n])'"
+)
 PARITY_TAG_RE = re.compile(r"@parity_wired\b")
 PUB_FN_RE = re.compile(r"^\s*pub(?:\([^)]*\))?\s+(?:const\s+)?(?:async\s+)?(?:unsafe\s+)?fn\s+([A-Za-z_][A-Za-z0-9_]*)\b")
 PUB_ITEM_RE = re.compile(
@@ -108,6 +111,19 @@ def strip_comments_and_strings(src: str) -> str:
                     out.append("\n" if src[i] == "\n" else " ")
                     i += 1
             continue
+        # Rust character / byte-character literal (`'"'`, `'{'`, `'\''`, `b'"'`, `'\u{...}'`),
+        # without confusing Rust lifetimes (`'a`, `'static`).
+        if ch == "'" or (
+            ch == "b"
+            and nxt == "'"
+            and (i == 0 or not (src[i - 1].isalnum() or src[i - 1] == "_"))
+        ):
+            m_char = CHAR_LIT_RE.match(src, i)
+            if m_char:
+                span = m_char.end() - i
+                out.append(" " * span)
+                i = m_char.end()
+                continue
         # Raw string r#"..."#
         if ch == "r" and i + 1 < n and src[i + 1] in ('"', "#"):
             j = i + 1

@@ -115,13 +115,22 @@ fn sample_save_entry(card: usize, file: usize, save_point_id: u16, secs: f64) ->
 
 #[test]
 fn golden_ssim_canonical_ui_screens() {
+    let strict = baseline::is_strict_mode();
     let resolver = AssetPathResolver::resolve();
     let loader = TextureLoader::new(&resolver.data_dir, resolver.sh2e_dir.as_deref());
-    let Ok(start00) = loader.load_texture("pic/etc/start00.tex") else {
-        return;
+    let start00 = match loader.load_texture("pic/etc/start00.tex") {
+        Ok(tex) => tex,
+        Err(e) if strict => {
+            panic!("SH2_GOLDEN_STRICT=1: missing retail UI texture `pic/etc/start00.tex`: {e:?}")
+        }
+        Err(_) => return,
     };
-    let Ok(start01e) = loader.load_texture("pic/etc/start01e.tex") else {
-        return;
+    let start01e = match loader.load_texture("pic/etc/start01e.tex") {
+        Ok(tex) => tex,
+        Err(e) if strict => {
+            panic!("SH2_GOLDEN_STRICT=1: missing retail UI texture `pic/etc/start01e.tex`: {e:?}")
+        }
+        Err(_) => return,
     };
     let font = AtlasFont::shared(None);
 
@@ -192,42 +201,50 @@ fn golden_ssim_canonical_ui_screens() {
     );
 
     // 3. Paper Map (Town East)
-    if let (Ok(outmape), Ok(outmapmark), Ok(carsol)) = (
+    match (
         loader.load_texture("pic/map/outmape.tex"),
         loader.load_texture("pic/map/outmapmark.tex"),
         loader.load_texture(CHIZU_CURSOR_TEX_PATH),
     ) {
-        let mut flags = EventFlags::new();
-        flags.set(24, true);
-        flags.set(25, true);
-        for m in CHIZU_MARKERS.iter().filter(|m| m.map_id == 2).take(12) {
-            flags.set(m.flag_id as usize, true);
+        (Ok(outmape), Ok(outmapmark), Ok(carsol)) => {
+            let mut flags = EventFlags::new();
+            flags.set(24, true);
+            flags.set(25, true);
+            for m in CHIZU_MARKERS.iter().filter(|m| m.map_id == 2).take(12) {
+                flags.set(m.flag_id as usize, true);
+            }
+            let mut viewer = PaperMapViewer::new();
+            viewer.open_at_player(2, 2, Some((0.0, 0.0)), false, false);
+            let mut rast_map = TextRasterizer::new(UI_W, UI_H);
+            draw_paper_map(
+                &viewer,
+                &flags,
+                PaperMapPlayerState {
+                    room_id: 4,
+                    pos_ps2: (-12.7, 66.0),
+                    yaw_rad: 0.4,
+                },
+                PaperMapTextures {
+                    sheet_rgba: Some((&outmape.rgba, outmape.width, outmape.height)),
+                    mark_atlas_rgba: Some((&outmapmark.rgba, outmapmark.width, outmapmark.height)),
+                    cursor_rgba: Some((&carsol.rgba, carsol.width, carsol.height)),
+                },
+                &mut rast_map,
+            );
+            assert_golden_rgba(
+                "ui_paper_map",
+                UI_W as u32,
+                UI_H as u32,
+                &rast_map.pixels,
+                GoldenTier::CpuUi,
+            );
         }
-        let mut viewer = PaperMapViewer::new();
-        viewer.open_at_player(2, 2, Some((0.0, 0.0)), false, false);
-        let mut rast_map = TextRasterizer::new(UI_W, UI_H);
-        draw_paper_map(
-            &viewer,
-            &flags,
-            PaperMapPlayerState {
-                room_id: 4,
-                pos_ps2: (-12.7, 66.0),
-                yaw_rad: 0.4,
-            },
-            PaperMapTextures {
-                sheet_rgba: Some((&outmape.rgba, outmape.width, outmape.height)),
-                mark_atlas_rgba: Some((&outmapmark.rgba, outmapmark.width, outmapmark.height)),
-                cursor_rgba: Some((&carsol.rgba, carsol.width, carsol.height)),
-            },
-            &mut rast_map,
-        );
-        assert_golden_rgba(
-            "ui_paper_map",
-            UI_W as u32,
-            UI_H as u32,
-            &rast_map.pixels,
-            GoldenTier::CpuUi,
-        );
+        _ if strict => {
+            panic!(
+                "SH2_GOLDEN_STRICT=1: missing retail Paper Map textures (`outmape.tex` / `outmapmark.tex` / `{CHIZU_CURSOR_TEX_PATH}`)"
+            );
+        }
+        _ => {}
     }
 
     // 4. Options Menu (10-Row Root)
@@ -244,34 +261,42 @@ fn golden_ssim_canonical_ui_screens() {
     );
 
     // 5. Save/Load Screen
-    if let Ok(savebg) = loader.load_texture(SAVEBG_TBN2_PATH) {
-        let mut sl = SaveLoadScreen::new(
-            SaveLoadMode::Save,
-            ScenarioKind::LetterFromSilentHeaven,
-            SaveLoadConfig::default(),
-        );
-        if let Ok(bytes) = std::fs::read(resolver.data_dir.join(MC_MSG_REL_PATH)) {
-            if let Ok(table) = parse_mes(&bytes) {
-                sl.set_mc_messages(table.messages.into_iter().map(|m| m.text).collect());
+    match loader.load_texture(SAVEBG_TBN2_PATH) {
+        Ok(savebg) => {
+            let mut sl = SaveLoadScreen::new(
+                SaveLoadMode::Save,
+                ScenarioKind::LetterFromSilentHeaven,
+                SaveLoadConfig::default(),
+            );
+            if let Ok(bytes) = std::fs::read(resolver.data_dir.join(MC_MSG_REL_PATH)) {
+                if let Ok(table) = parse_mes(&bytes) {
+                    sl.set_mc_messages(table.messages.into_iter().map(|m| m.text).collect());
+                }
             }
+            sl.set_slots(vec![
+                sample_save_entry(0, 0, 2, 1845.0),
+                sample_save_entry(0, 1, 6, 4210.0),
+            ]);
+            let mut rast_sl = TextRasterizer::new(UI_W, UI_H);
+            draw_save_load_screen(
+                &sl,
+                Some((&savebg.rgba, savebg.width, savebg.height)),
+                font,
+                &mut rast_sl,
+            );
+            assert_golden_rgba(
+                "ui_save_load_screen",
+                UI_W as u32,
+                UI_H as u32,
+                &rast_sl.pixels,
+                GoldenTier::CpuUi,
+            );
         }
-        sl.set_slots(vec![
-            sample_save_entry(0, 0, 2, 1845.0),
-            sample_save_entry(0, 1, 6, 4210.0),
-        ]);
-        let mut rast_sl = TextRasterizer::new(UI_W, UI_H);
-        draw_save_load_screen(
-            &sl,
-            Some((&savebg.rgba, savebg.width, savebg.height)),
-            font,
-            &mut rast_sl,
-        );
-        assert_golden_rgba(
-            "ui_save_load_screen",
-            UI_W as u32,
-            UI_H as u32,
-            &rast_sl.pixels,
-            GoldenTier::CpuUi,
-        );
+        Err(e) if strict => {
+            panic!(
+                "SH2_GOLDEN_STRICT=1: missing retail Save/Load texture `{SAVEBG_TBN2_PATH}`: {e:?}"
+            );
+        }
+        Err(_) => {}
     }
 }

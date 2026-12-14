@@ -284,11 +284,15 @@ fn test_sh2_152_retail_labels_non_combinable_mary_items_and_examine_pagination()
         .position(|&id| id == 0x33)
         .expect("coin 0x33 must be owned");
     screen.handle_nav(MenuNavAction::Right, &inv, &snap);
-    assert!((screen.carousel_anim_offset + 1.0).abs() < 1e-4);
+    // `SH2-318`: stepping Right kicks `carousel_anim_offset` to `+1.0` so the promoted right
+    // neighbor glides leftward into center (`ofs + carousel_anim_offset` in `panels.rs`).
+    assert!((screen.carousel_anim_offset - 1.0).abs() < 1e-4);
+    assert!(screen.carousel_scroll_locked);
     for _ in 0..20 {
         screen.tick(1.0 / 30.0, &snap);
     }
     assert!(screen.carousel_anim_offset.abs() < 0.05);
+    assert!(!screen.carousel_scroll_locked);
     screen.selected_index = screen
         .owned_items
         .iter()
@@ -490,21 +494,33 @@ fn test_inventory_mouse_carousel_scroll_wide_command_hitbox_and_empty_row_guard(
     assert_eq!(act, InventoryAction::None);
     assert_eq!(screen.focus, InventoryFocus::Carousel);
     assert_eq!(screen.selected_item_id(), Some(6));
+    for _ in 0..10 {
+        screen.tick(1.0 / 30.0, &snap);
+    }
 
     // Mouse wheel down (`steps > 0`) scrolls carousel Right -> Steel Pipe (14)
     let (w_cue, w_act) = screen.handle_mouse_wheel(1, &inv, &snap);
     assert_eq!(w_cue, MenuSoundCue::CursorMove);
     assert_eq!(w_act, InventoryAction::None);
     assert_eq!(screen.selected_item_id(), Some(14));
+    for _ in 0..10 {
+        screen.tick(1.0 / 30.0, &snap);
+    }
 
     // Clicking left of center reticle (`x = 120 < 201`) scrolls carousel Left -> Shotgun (6)
     let (l_cue, _) = screen.handle_mouse_click(120.0 * sx, 224.0 + 16.0, 640.0, 480.0, &inv, &snap);
     assert_eq!(l_cue, MenuSoundCue::CursorMove);
     assert_eq!(screen.selected_item_id(), Some(6));
+    for _ in 0..10 {
+        screen.tick(1.0 / 30.0, &snap);
+    }
 
     // Mouse wheel down back to Steel Pipe (14), then click center reticle (`x = 256`) -> CommandWindow
     screen.handle_mouse_wheel(1, &inv, &snap);
     assert_eq!(screen.selected_item_id(), Some(14));
+    for _ in 0..10 {
+        screen.tick(1.0 / 30.0, &snap);
+    }
     let (c_cue, c_act) =
         screen.handle_mouse_click(256.0 * sx, 224.0 + 16.0, 640.0, 480.0, &inv, &snap);
     assert_eq!(c_cue, MenuSoundCue::Confirm);

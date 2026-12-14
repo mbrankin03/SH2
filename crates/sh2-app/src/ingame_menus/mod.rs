@@ -23,8 +23,8 @@ pub(crate) use assets::{
 };
 use input::key_to_nav;
 pub(crate) use input::{
-    handle_key_input, handle_mouse_click, handle_mouse_move, handle_mouse_right_click,
-    handle_mouse_wheel,
+    handle_key_input, handle_key_input_with_repeat, handle_mouse_click, handle_mouse_move,
+    handle_mouse_right_click, handle_mouse_wheel,
 };
 use map_open::play_map_paper_sfx;
 #[cfg(test)]

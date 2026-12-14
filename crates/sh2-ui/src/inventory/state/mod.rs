@@ -5,6 +5,8 @@ mod submenus;
 mod tick;
 
 #[cfg(test)]
+mod carousel_nav_tests;
+#[cfg(test)]
 mod tests;
 
 use crate::inventory::health_ecg::HealthEcgState;
@@ -117,9 +119,16 @@ pub struct InventoryScreen {
     /// `sh2pc_00460000.c:4874-4876`: retail PC IDs `0x32..=0x34` = Snake / Old Man / Prisoner,
     /// shifted `+3` from `SLUS_202.28` `otn_itemmain.c:646-666` `0x2f..=0x31`).
     pub examine_coin_side: u8,
-    /// Smooth carousel angular scroll offset in slots (`sh2pc.exe` `FUN_0046bcf0`, eased to `0.0`
-    /// via `move_near(20.0, 110.0)` and clamped to `±1.5`).
+    /// Smooth carousel angular scroll offset in slots (`SLUS_202.28` `item_position` `0x001d3270` /
+    /// `sh2pc.exe` `FUN_0046bcf0`, eased to `0.0` via `move_near(20.0, 174.0)`).
+    /// Positive (`+1.0` after stepping Right) means items are gliding leftward into center;
+    /// negative (`-1.0` after stepping Left) means items are gliding rightward into center.
     pub carousel_anim_offset: f32,
+    /// Carousel scroll-in-flight lock (`SLUS_202.28` `DAT_0116e3e7` in `cur_step` `0x001cec30` /
+    /// `sh2pc.exe` `DAT_009417c3` in `FUN_00473f60` `0x00473f60`): set to `true` when stepping
+    /// Left/Right and cleared only once `item_position` (`0x001d3270:1493-1495`) settles to `0.0`.
+    /// Prevents rapid repeat, OS key-repeat, or analog stick snapback from skipping items.
+    pub carousel_scroll_locked: bool,
     /// Animated 4-edge focus reticle `[x0, y0, x1, y1]` in `512x448` PS2 space (`FUN_0046af30`).
     pub focus_rect: [f32; 4],
     /// Previous frame's `focus_rect` for `look_zanzo` (`0x001daab0`) motion-trail rendering.
@@ -177,6 +186,7 @@ impl InventoryScreen {
             examine_popup_rect: EXAMINE_POPUP_DISMISS_SLIT_RECT,
             examine_coin_side: 0,
             carousel_anim_offset: 0.0,
+            carousel_scroll_locked: false,
             focus_rect: [201.0, 159.0, 311.0, 289.0],
             prev_focus_rect: [201.0, 159.0, 311.0, 289.0],
             screen_fade_alpha: 0.0,
@@ -205,6 +215,7 @@ impl InventoryScreen {
         self.examine_popup_rect = EXAMINE_POPUP_DISMISS_SLIT_RECT;
         self.examine_coin_side = 0;
         self.carousel_anim_offset = 0.0;
+        self.carousel_scroll_locked = false;
         self.focus_rect = [201.0, 159.0, 311.0, 289.0];
         self.prev_focus_rect = self.focus_rect;
         self.focus = InventoryFocus::Carousel;
@@ -229,6 +240,8 @@ impl InventoryScreen {
     /// Closes the Status / Inventory screen.
     pub fn close(&mut self) {
         self.is_open = false;
+        self.carousel_anim_offset = 0.0;
+        self.carousel_scroll_locked = false;
         self.focus = InventoryFocus::Carousel;
         self.active_commands.clear();
         self.combine_first_item_id = None;
@@ -246,6 +259,10 @@ impl InventoryScreen {
             if inventory.has_item(id) {
                 self.owned_items.push(id);
             }
+        }
+        if self.owned_items.len() <= 1 {
+            self.carousel_anim_offset = 0.0;
+            self.carousel_scroll_locked = false;
         }
         if let Some(prev) = prev_id {
             if let Some(idx) = self.owned_items.iter().position(|&id| id == prev) {

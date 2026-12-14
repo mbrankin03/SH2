@@ -21,8 +21,19 @@ use super::{
     restore_gameplay_phase_on_memo_close,
 };
 
-/// Handles keyboard input while any single-screen in-game menu is open.
+/// Handles keyboard input while any single-screen in-game menu is open (non-repeat pulse).
 pub(crate) fn handle_key_input(state: &mut AppState, key_code: KeyCode, pressed: bool) {
+    handle_key_input_with_repeat(state, key_code, pressed, false);
+}
+
+/// Handles keyboard input while any single-screen in-game menu is open, with explicit OS
+/// key-repeat filtering so held Confirm/Cancel/toggle keys never double-fire (`SH2-318`).
+pub(crate) fn handle_key_input_with_repeat(
+    state: &mut AppState,
+    key_code: KeyCode,
+    pressed: bool,
+    repeat: bool,
+) {
     // Track held directional keys for continuous paper map panning (`ChizuControl` 307.2/384.0 px/s)
     if state.ingame_menus.map_viewer.is_open {
         match key_code {
@@ -46,7 +57,7 @@ pub(crate) fn handle_key_input(state: &mut AppState, key_code: KeyCode, pressed:
         return;
     }
 
-    if !pressed {
+    if !pressed || should_ignore_menu_key_repeat(key_code, repeat) {
         return;
     }
 
@@ -132,6 +143,24 @@ pub(crate) fn handle_key_input(state: &mut AppState, key_code: KeyCode, pressed:
             apply_inventory_action(state, action);
         }
     }
+}
+
+/// Returns `true` when an OS keyboard auto-repeat event (`repeat == true`) targets a
+/// non-directional Confirm/Cancel/toggle key and must be suppressed across all in-game menus
+/// (`Options`, `Save/Load`, `Map`, `Memo`, `Inventory`, `SH2-318`).
+pub(super) fn should_ignore_menu_key_repeat(key_code: KeyCode, repeat: bool) -> bool {
+    repeat
+        && !matches!(
+            key_code,
+            KeyCode::ArrowUp
+                | KeyCode::ArrowDown
+                | KeyCode::ArrowLeft
+                | KeyCode::ArrowRight
+                | KeyCode::KeyW
+                | KeyCode::KeyS
+                | KeyCode::KeyA
+                | KeyCode::KeyD
+        )
 }
 
 pub(super) fn key_to_nav(
@@ -314,5 +343,29 @@ pub(crate) fn handle_mouse_wheel(state: &mut AppState, steps: i32) {
     if cue != sh2_ui::options::OptionsSoundCue::None {
         state.menu_ctrl.revision = state.menu_ctrl.revision.wrapping_add(1);
         emit_menu_sound(state, MenuSoundCue::CursorMove, "Inventory Options");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::should_ignore_menu_key_repeat;
+    use winit::keyboard::KeyCode;
+
+    #[test]
+    fn test_should_ignore_menu_key_repeat_filters_non_directional_keys() {
+        assert!(!should_ignore_menu_key_repeat(KeyCode::Enter, false));
+        assert!(!should_ignore_menu_key_repeat(KeyCode::Escape, false));
+        assert!(!should_ignore_menu_key_repeat(KeyCode::KeyM, false));
+        assert!(should_ignore_menu_key_repeat(KeyCode::Enter, true));
+        assert!(should_ignore_menu_key_repeat(KeyCode::Space, true));
+        assert!(should_ignore_menu_key_repeat(KeyCode::Escape, true));
+        assert!(should_ignore_menu_key_repeat(KeyCode::KeyM, true));
+        assert!(should_ignore_menu_key_repeat(KeyCode::KeyI, true));
+        assert!(should_ignore_menu_key_repeat(KeyCode::Tab, true));
+        // Directional keys still allow repeat (throttled in Inventory by `DAT_0116e3e7`).
+        assert!(!should_ignore_menu_key_repeat(KeyCode::ArrowLeft, true));
+        assert!(!should_ignore_menu_key_repeat(KeyCode::ArrowRight, true));
+        assert!(!should_ignore_menu_key_repeat(KeyCode::KeyA, true));
+        assert!(!should_ignore_menu_key_repeat(KeyCode::KeyD, true));
     }
 }

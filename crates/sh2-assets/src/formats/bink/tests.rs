@@ -58,6 +58,25 @@ fn test_synthetic_yuv420_frame_bt601_color_bars() {
 }
 
 #[test]
+fn test_synthetic_bink_stream_reports_not_ffmpeg_backed() {
+    let header = BinkHeader {
+        magic: *b"BIKi",
+        file_size: 0,
+        frame_count: 10,
+        largest_frame_size: 0,
+        indexed_frames: 10,
+        width: 640,
+        height: 480,
+        fps_num: 30,
+        fps_den: 1,
+        video_flags: 0,
+        audio_tracks: Vec::new(),
+    };
+    let stream = BinkVideoStream::new_synthetic(header);
+    assert!(!stream.is_ffmpeg_backed());
+}
+
+#[test]
 fn test_parse_mes_synthetic() {
     // 1 message at word offset 2: control word, "Hi" (0x28 0x49 -> 'H','i'), ff fd, "A", ff ff
     let mut d = vec![1, 0, 2, 0, 0x00, 0x80];

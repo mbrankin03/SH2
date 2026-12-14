@@ -66,6 +66,14 @@ impl BinkVideoStream {
         }
     }
 
+    /// Returns `true` when this stream is actively backed by a live `ffmpeg` subprocess decoder
+    /// (rather than the synthetic color-bar fallback or a drained/closed stream).
+    #[inline]
+    #[must_use]
+    pub fn is_ffmpeg_backed(&self) -> bool {
+        self.has_decoder
+    }
+
     fn spawn_decoder(&mut self, start_seconds: f64) {
         self.kill_decoder();
         let Some(ref path) = self.path else {

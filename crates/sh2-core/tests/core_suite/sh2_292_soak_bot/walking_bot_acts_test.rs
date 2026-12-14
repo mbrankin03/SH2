@@ -148,7 +148,7 @@ fn sh2_292_act1a_room205_flashlight_walk_tank_and_analog_deterministic() {
             seed: 0x2920_010A,
             control_scheme: scheme,
             // Authored PS2 `.cam` cuts in small apartment rooms can transiently clip doorway frames;
-            // allow brief 1-second rail transitions while still enforcing finiteness & stuck checks.
+            // allow brief 3-second rail transitions while still enforcing finiteness & stuck checks.
             max_camera_obstructed_ticks: 180,
             ..Default::default()
         };
@@ -303,7 +303,7 @@ fn sh2_292_acts_1a_to_2b_and_bfw_retail_cld_walking_soak() {
                 seed: 0x2920_0000 ^ u32::from(stage_id),
                 control_scheme: scheme,
                 max_camera_obstructed_ticks: 240,
-                check_floor_support: false,
+                check_floor_support: true,
                 ..Default::default()
             };
             let mut bot = CldWalkingBot::new(cfg);

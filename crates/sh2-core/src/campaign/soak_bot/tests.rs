@@ -207,3 +207,49 @@ fn walking_bot_navigates_around_pillar_in_tank_and_analog_deterministically() {
         );
     }
 }
+
+#[test]
+fn invariant_tracker_deduplicates_consecutive_missing_floor_support() {
+    let mut runner = synthetic_runner_with_walls(Vec::new());
+    let cfg = SoakBotConfig {
+        check_camera_obstruction: false,
+        check_floor_support: true,
+        ..Default::default()
+    };
+    let mut tracker = SoakInvariantTracker::new(cfg);
+
+    // Move player outside the [-5000..5000] synthetic floor quad for 5 consecutive ticks:
+    // must record 5 total_missing_floor_ticks but only 1 deduplicated MissingFloorSupport violation.
+    runner
+        .sim
+        .snap_player_transform(Vec3::new(9000.0, 0.0, 9000.0), 0.0);
+    for tick in 1..=5 {
+        tracker.observe_tick(&runner.sim, &runner.orch, tick, false);
+    }
+    assert_eq!(tracker.total_missing_floor_ticks(), 5);
+    assert_eq!(
+        tracker
+            .violations()
+            .iter()
+            .filter(|v| matches!(v, SoakViolation::MissingFloorSupport { .. }))
+            .count(),
+        1
+    );
+
+    // Return to supported floor, then step off again: must emit a second violation on the new edge.
+    runner.sim.snap_player_transform(Vec3::ZERO, 0.0);
+    tracker.observe_tick(&runner.sim, &runner.orch, 6, false);
+    runner
+        .sim
+        .snap_player_transform(Vec3::new(9000.0, 0.0, 9000.0), 0.0);
+    tracker.observe_tick(&runner.sim, &runner.orch, 7, false);
+    assert_eq!(tracker.total_missing_floor_ticks(), 6);
+    assert_eq!(
+        tracker
+            .violations()
+            .iter()
+            .filter(|v| matches!(v, SoakViolation::MissingFloorSupport { .. }))
+            .count(),
+        2
+    );
+}

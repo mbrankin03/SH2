@@ -30,6 +30,8 @@ pub struct SoakInvariantTracker {
     consecutive_cam_obstructed_ticks: usize,
     /// Total ticks with camera sightline obstruction.
     total_cam_obstructed_ticks: u64,
+    /// Consecutive 60 Hz ticks with missing `.cld` floor support (deduplicates contiguous spans).
+    consecutive_missing_floor_ticks: usize,
     /// Total ticks with missing `.cld` floor support.
     total_missing_floor_ticks: u64,
     /// Cumulative horizontal XZ distance walked (PS2 mm).
@@ -53,6 +55,7 @@ impl SoakInvariantTracker {
             transition_locked_ticks: 0,
             consecutive_cam_obstructed_ticks: 0,
             total_cam_obstructed_ticks: 0,
+            consecutive_missing_floor_ticks: 0,
             total_missing_floor_ticks: 0,
             distance_walked_mm: 0.0,
             last_stage_room: None,
@@ -151,6 +154,7 @@ impl SoakInvariantTracker {
             self.last_stage_room = Some((stage_id, room.clone()));
             self.move_window.clear();
             self.consecutive_cam_obstructed_ticks = 0;
+            self.consecutive_missing_floor_ticks = 0;
             self.last_pos = Some(pos);
         } else if let Some(prev) = self.last_pos {
             let dx = pos.x - prev.x;
@@ -267,12 +271,17 @@ impl SoakInvariantTracker {
             );
             if floor.is_none() {
                 self.total_missing_floor_ticks += 1;
-                self.violations.push(SoakViolation::MissingFloorSupport {
-                    tick,
-                    stage_id,
-                    room: room.clone(),
-                    position_mm: pos.to_array(),
-                });
+                self.consecutive_missing_floor_ticks += 1;
+                if self.consecutive_missing_floor_ticks == 1 {
+                    self.violations.push(SoakViolation::MissingFloorSupport {
+                        tick,
+                        stage_id,
+                        room: room.clone(),
+                        position_mm: pos.to_array(),
+                    });
+                }
+            } else {
+                self.consecutive_missing_floor_ticks = 0;
             }
         }
     }

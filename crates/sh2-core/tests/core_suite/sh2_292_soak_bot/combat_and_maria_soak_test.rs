@@ -42,6 +42,17 @@ fn sh2_292_combat_soak_all_species_james_solo_and_deterministic() {
             .collect::<Vec<_>>()
     );
     assert_eq!(rep1.results.len(), 12);
+    // Standard grounded killable species that must register live Handgun hits
+    // (excluding invincible Pyramid Head, hovering MaryBoss, grapple-rush Abstract Daddy,
+    // and under-grating Mandarin).
+    let standard_killable = [
+        EnemySpecies::LyingFigure,
+        EnemySpecies::Mannequin,
+        EnemySpecies::Creeper,
+        EnemySpecies::FleshLips,
+        EnemySpecies::Eddie,
+        EnemySpecies::Nurse,
+    ];
     for r in &rep1.results {
         assert!(
             r.player_invuln_verified,
@@ -53,6 +64,14 @@ fn sh2_292_combat_soak_all_species_james_solo_and_deterministic() {
             "{:?} grapple escape not verified",
             r.species
         );
+        if standard_killable.contains(&r.species) {
+            assert!(
+                r.damage_dealt_to_enemy > 0.0,
+                "James Handgun soak must deal live damage to killable species {:?} (dealt={})",
+                r.species,
+                r.damage_dealt_to_enemy
+            );
+        }
     }
     assert_eq!(
         rep1, rep2,
@@ -119,6 +138,25 @@ fn sh2_292_combat_soak_all_species_playable_bfw_maria() {
                 .filter(|r| r.failure_reason.is_some() || !r.all_transforms_finite)
                 .collect::<Vec<_>>()
         );
+        if weapon == WeaponGrip::MariaRevolver {
+            for sp in [
+                EnemySpecies::LyingFigure,
+                EnemySpecies::Mannequin,
+                EnemySpecies::Nurse,
+            ] {
+                let res = report
+                    .results
+                    .iter()
+                    .find(|r| r.species == sp)
+                    .expect("species present in report");
+                assert!(
+                    res.damage_dealt_to_enemy > 0.0,
+                    "Playable Maria Revolver must deal live damage to {:?} (dealt={})",
+                    sp,
+                    res.damage_dealt_to_enemy
+                );
+            }
+        }
     }
 }
 

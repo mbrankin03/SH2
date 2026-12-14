@@ -118,7 +118,7 @@ pub const DEFAULT_SOAK_SEED: u32 = 0x5348_2292;
 pub const DEFAULT_STUCK_WINDOW_TICKS: usize = 120;
 
 /// Minimum horizontal XZ displacement in PS2 mm expected over [`DEFAULT_STUCK_WINDOW_TICKS`]
-/// while actively walking (`SH2-292`: James base walk is ~1300 mm/s, so < 50 mm in 1.5 s is stuck).
+/// while actively walking (`SH2-292`: James base walk is ~1300 mm/s, so < 50 mm in 2.0 s is stuck).
 pub const DEFAULT_STUCK_MIN_DISPLACEMENT_MM: f32 = 50.0;
 
 /// Default maximum consecutive ticks allowed in `RoomLoading`, `DoorTransition`, or an active

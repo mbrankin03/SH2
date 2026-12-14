@@ -235,6 +235,8 @@ impl OptionsMenu {
             }
             14 => c.enable_analog_trigger_rowing = !c.enable_analog_trigger_rowing,
             15 => c.widescreen_rail_clearance = c.widescreen_rail_clearance.toggle(),
+            16 => c.enable_modern_fps_aiming = !c.enable_modern_fps_aiming,
+            17 => c.first_person_track_event_anim_head = !c.first_person_track_event_anim_head,
             _ => return Some(OptionsSoundCue::None),
         }
         None

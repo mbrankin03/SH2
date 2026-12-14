@@ -2,6 +2,7 @@ mod cutscene_framing;
 mod extra_options_and_remap;
 mod handheld_profile;
 mod loading_screen;
+mod sh2_312_controls_ui;
 
 use super::*;
 use crate::atlas_font::AtlasFont;
@@ -323,7 +324,7 @@ fn test_sh2_93_controls_tab_camera_mode_fov_and_sway_options() {
 
     let mut menu = OptionsMenu::new(AppConfig::default());
     menu.active_tab = OptionsTab::Controls;
-    assert_eq!(menu.item_count(), 16);
+    assert_eq!(menu.item_count(), 18);
 
     // Camera Mode: ClassicPs2Rail -> OverTheShoulder -> FirstPerson
     menu.selected_index = 5;

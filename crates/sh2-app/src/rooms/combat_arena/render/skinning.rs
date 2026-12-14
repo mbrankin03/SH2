@@ -307,6 +307,15 @@ pub(super) fn evaluate_player_skinning(
                 let arm_target_pos = chosen_target
                     .filter(|t| t.is_combat_target)
                     .map(|t| t.position);
+                c.arms_pitch.manual_pitch_override =
+                    if state.sim_core.modern_camera.enable_modern_fps_aiming
+                        && state.sim_core.active_camera_mode()
+                            == sh2_core::modern_camera::GameplayCameraMode::FirstPerson
+                    {
+                        Some(-state.sim_core.modern_camera.first_person.look_pitch)
+                    } else {
+                        None
+                    };
 
                 for _ in 0..ticks_processed {
                     c.secondary_physics.step_if_enabled(

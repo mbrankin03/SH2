@@ -120,7 +120,7 @@ pub(crate) fn option_help_text(tab: OptionsTab, name: &str) -> &'static str {
         }
 
         (OptionsTab::Controls, "Movement Style") => {
-            "Character control scheme (3D Tank or 2D Directional)"
+            "3D Tank (Character-Relative) vs 2D Modern (Camera-Relative)"
         }
         (OptionsTab::Controls, "Button Prompt Glyphs") => {
             "Gamepad button prompt style (PlayStation, Xbox, Keyboard)"
@@ -155,6 +155,12 @@ pub(crate) fn option_help_text(tab: OptionsTab, name: &str) -> &'static str {
         }
         (OptionsTab::Controls, "Widescreen Rail Clearance") => {
             "Scale PS2 .cam rail wall margins for 16:9/21:9 viewports (OFF = authentic 4:3 PS2)"
+        }
+        (OptionsTab::Controls, "Modern FPS Aiming") => {
+            "FPS L2 ADS / R2 fire, smooth strafe, arm pitch & muzzle aim"
+        }
+        (OptionsTab::Controls, "FPS Event Head Tracking") => {
+            "Lower FPS camera with James's head during pickup animations"
         }
 
         (OptionsTab::Game, "Action Difficulty") => {

@@ -32,7 +32,7 @@ use crate::timing::TimingConstants;
 
 pub use first_person::{
     FirstPersonCameraRig, FirstPersonConfig, HeadBobMode, PlayerMeshVisibility,
-    FIRST_PERSON_NEAR_CLIP_UNITS, STANDARD_NEAR_CLIP_UNITS,
+    FIRST_PERSON_MAX_CONVERGENCE_DISTANCE, FIRST_PERSON_NEAR_CLIP_UNITS, STANDARD_NEAR_CLIP_UNITS,
 };
 pub use frame::{ModernCameraFrame, ModernCameraTickInput, QuickTurnPhase};
 pub use handoff::{
@@ -67,6 +67,13 @@ pub struct ModernCameraRig {
     pub ots: OtsCameraRig,
     /// Head-bone First-Person camera rig.
     pub first_person: FirstPersonCameraRig,
+    /// Native-upgrade First-Person aiming (`ControlOptions::enable_modern_fps_aiming`, `SH2-312`).
+    pub enable_modern_fps_aiming: bool,
+    /// Native-upgrade First-Person head tracking during locked event anims
+    /// (`ControlOptions::first_person_track_event_anim_head`, `SH2-312`).
+    pub first_person_track_event_anim_head: bool,
+    /// Previous-frame `R2` held state for rising-edge fire detection in modern FPS aiming (`SH2-312`).
+    pub(crate) prev_fps_r2_held: bool,
     /// `.cld` spring-arm and room bounds collision tuning.
     pub spring_config: SpringArmConfig,
     /// Cross-mode transition duration in 60 Hz ticks (`18` = `0.30 s`).
@@ -99,6 +106,9 @@ impl ModernCameraRig {
             handoff: ExternalCameraHandoff::GameplayActive,
             ots: OtsCameraRig::default(),
             first_person: FirstPersonCameraRig::default(),
+            enable_modern_fps_aiming: false,
+            first_person_track_event_anim_head: false,
+            prev_fps_r2_held: false,
             spring_config: SpringArmConfig::default(),
             mode_blend_ticks: 18,
             handoff_blend_ticks: 20,
@@ -124,6 +134,8 @@ impl ModernCameraRig {
         self.first_person.config.fov_y_degrees =
             (opts.first_person_fov_deg as f32).clamp(55.0, 100.0);
         self.first_person.head_bob_mode = HeadBobMode::from_enabled(opts.first_person_head_bob);
+        self.enable_modern_fps_aiming = opts.enable_modern_fps_aiming;
+        self.first_person_track_event_anim_head = opts.first_person_track_event_anim_head;
         let default_changed = self.last_applied_default_mode != Some(opts.default_camera_mode);
         self.last_applied_default_mode = Some(opts.default_camera_mode);
         let target_mode = if opts.camera_cycle_preset == CameraCyclePreset::ClassicOnly
@@ -251,6 +263,7 @@ impl ModernCameraRig {
             reticle: OtsReticleState::Hidden,
             aim_origin: player_pos + Vec3::new(0.0, -700.0, 0.0),
             aim_dir: fwd,
+            aim_convergence_point: None,
             flashlight_origin: crate::timing::FlashlightSweepState::compute_pocket_origin(
                 player_pos, player_yaw,
             ),
@@ -365,38 +378,52 @@ impl ModernCameraRig {
             *input
         };
 
-        let (mut base_snap, mut near_clip, aim_origin, aim_dir, mut reticle) = match self
-            .active_mode
-        {
-            GameplayCameraMode::ClassicPs2Rail => {
-                let (sy, cy) = input.player_yaw.sin_cos();
-                let fwd = Vec3::new(sy, 0.0, cy);
-                let chest = input.player_pos + Vec3::new(sy * 45.0, -700.0, cy * 45.0);
-                (
-                    *rail_snapshot,
-                    STANDARD_NEAR_CLIP_UNITS,
-                    chest,
-                    fwd,
-                    OtsReticleState::Hidden,
-                )
-            }
-            GameplayCameraMode::OverTheShoulder => {
-                let (snap, orig, dir, ret) = self.ots.tick(&gated, collision, &self.spring_config);
-                (snap, STANDARD_NEAR_CLIP_UNITS, orig, dir, ret)
-            }
-            GameplayCameraMode::FirstPerson => {
-                let (snap, orig, dir, ret) =
-                    self.first_person
-                        .tick(&gated, collision, &self.spring_config);
-                (
-                    snap,
-                    self.first_person.config.near_clip_units,
-                    orig,
-                    dir,
-                    ret,
-                )
-            }
-        };
+        let (mut base_snap, mut near_clip, aim_origin, aim_dir, aim_convergence_point, mut reticle) =
+            match self.active_mode {
+                GameplayCameraMode::ClassicPs2Rail => {
+                    let (sy, cy) = input.player_yaw.sin_cos();
+                    let fwd = Vec3::new(sy, 0.0, cy);
+                    let chest = input.player_pos + Vec3::new(sy * 45.0, -700.0, cy * 45.0);
+                    (
+                        *rail_snapshot,
+                        STANDARD_NEAR_CLIP_UNITS,
+                        chest,
+                        fwd,
+                        None,
+                        OtsReticleState::Hidden,
+                    )
+                }
+                GameplayCameraMode::OverTheShoulder => {
+                    let (snap, orig, dir, ret) =
+                        self.ots.tick(&gated, collision, &self.spring_config);
+                    (snap, STANDARD_NEAR_CLIP_UNITS, orig, dir, None, ret)
+                }
+                GameplayCameraMode::FirstPerson => {
+                    let (snap, orig, fwd, ret) =
+                        self.first_person
+                            .tick(&gated, collision, &self.spring_config);
+                    let (resolved_dir, conv_pt) = if self.enable_modern_fps_aiming {
+                        let pt = FirstPersonCameraRig::compute_center_ray_convergence_point(
+                            orig, fwd, collision,
+                        );
+                        let muzzle_est =
+                            input.player_pos + Vec3::new(0.0, -680.0, 0.0) + fwd * 200.0;
+                        let dir =
+                            FirstPersonCameraRig::converged_muzzle_direction(muzzle_est, pt, fwd);
+                        (dir, Some(pt))
+                    } else {
+                        (fwd, None)
+                    };
+                    (
+                        snap,
+                        self.first_person.config.near_clip_units,
+                        orig,
+                        resolved_dir,
+                        conv_pt,
+                        ret,
+                    )
+                }
+            };
 
         self.transition.step(&mut base_snap, &mut near_clip);
 
@@ -457,6 +484,7 @@ impl ModernCameraRig {
             reticle,
             aim_origin,
             aim_dir,
+            aim_convergence_point,
             flashlight_origin,
             flashlight_dir: beam_dir,
         };

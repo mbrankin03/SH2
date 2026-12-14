@@ -80,6 +80,11 @@ pub(super) fn tick_and_render_combat_arena_3d(
         );
     }
     super::camera_wiring::sync_player_pose_and_visibility(state);
+    if ticks_processed == 0 && !is_paused {
+        state
+            .sim_core
+            .step_first_person_head_follow_while_locked(dt.as_secs_f32());
+    }
     skinning::evaluate_cutscene_actors_skinning(state);
     skinning::evaluate_companion_maria_skinning(state, alpha);
     crate::rooms::campaign_room::boat::evaluate_campaign_boat_skinning(

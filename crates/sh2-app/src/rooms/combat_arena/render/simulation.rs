@@ -134,7 +134,25 @@ fn step_combat_arena_ticks(
             ready_held && state.combat_arena.player.weapon != sh2_core::combat::WeaponGrip::None;
         state.combat_arena.free_aim_mode = is_modern_cam;
         if is_modern_cam && is_ready_armed {
-            let (_aim_origin, aim_dir) = state.sim_core.active_aim_ray();
+            let (_aim_origin, raw_aim_dir) = state.sim_core.active_aim_ray();
+            let aim_dir = if state.sim_core.modern_camera.enable_modern_fps_aiming
+                && state.sim_core.active_camera_mode()
+                    == sh2_core::modern_camera::GameplayCameraMode::FirstPerson
+            {
+                let (muzzle_pos, _) = sh2_core::combat::james_weapon_end_ray(
+                    state.combat_arena.player.weapon,
+                    &state.combat_arena.player_bone_pose,
+                    state.combat_arena.player_position,
+                    raw_aim_dir,
+                    true,
+                );
+                state
+                    .sim_core
+                    .converged_fps_aim_dir(muzzle_pos)
+                    .unwrap_or(raw_aim_dir)
+            } else {
+                raw_aim_dir
+            };
             let norm_dir = aim_dir.normalize_or_zero();
             state.combat_arena.aim_dir_override =
                 (norm_dir.length_squared() > 1e-6).then_some(norm_dir);

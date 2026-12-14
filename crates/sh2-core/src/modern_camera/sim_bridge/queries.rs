@@ -141,6 +141,25 @@ impl SimulationCore {
         )
     }
 
+    /// Returns a parallax-free unit aim direction from `muzzle_pos` to the active First-Person
+    /// `.cld` center-ray convergence point when `ControlOptions::enable_modern_fps_aiming` is
+    /// enabled in `FirstPerson` (`SH2-312`), or `None` otherwise.
+    #[inline]
+    pub fn converged_fps_aim_dir(&self, muzzle_pos: Vec3) -> Option<Vec3> {
+        if !self.modern_camera.enable_modern_fps_aiming
+            || self.modern_camera.active_mode != GameplayCameraMode::FirstPerson
+        {
+            return None;
+        }
+        let conv_pt = self.modern_camera.curr_frame.aim_convergence_point?;
+        let forward = self.modern_camera.first_person.view_forward();
+        Some(
+            super::super::FirstPersonCameraRig::converged_muzzle_direction(
+                muzzle_pos, conv_pt, forward,
+            ),
+        )
+    }
+
     /// Returns the active subtle aiming reticle state (`SH2-93`).
     #[inline]
     pub fn active_reticle_state(&self) -> OtsReticleState {

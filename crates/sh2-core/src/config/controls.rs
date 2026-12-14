@@ -351,6 +351,19 @@ pub struct ControlOptions {
     /// Dynamic widescreen camera rail clearance scaling (`SH2-53`, `SH2-169`). Defaults to authentic 4:3 PS2 margins.
     #[serde(default)]
     pub widescreen_rail_clearance: WidescreenClearanceMode,
+    /// Native-upgrade First-Person aiming (`SH2-312`): `L2` ADS / `R2` Fire when armed in
+    /// `FirstPerson`, smooth 2D analog strafe in `look_yaw` basis (`PlayerUpdatePosition2D`
+    /// `SLUS_202.28` `0x001153d0`), manual vertical arm pitch tracking clamped to
+    /// `PlayerCheckBothArmsAngle` (`0x00109260`, `±0.8` rad weapon 3 / `±1.0` rad default),
+    /// and center-ray `.cld` eye-to-muzzle convergence. Disabled in strict 1:1 Vanilla PS2 preset.
+    #[serde(default)]
+    pub enable_modern_fps_aiming: bool,
+    /// Native-upgrade First-Person head-bone tracking during locked scripted player event
+    /// animations (`PlayerEventAnimeSet` `0x00283950`, e.g., `ITEM_PICKUP_CROUCH` `0x4e21`
+    /// in `EventExecItem` `0x001aa260` / `EvSubItemGetAndAnim` `0x001ac470`, `SH2-312`).
+    /// Disabled in strict 1:1 Vanilla PS2 preset.
+    #[serde(default)]
+    pub first_person_track_event_anim_head: bool,
 }
 
 impl ControlOptions {
@@ -388,6 +401,8 @@ impl Default for ControlOptions {
             combat_input_mode: CombatInputMode::default(),
             r2_heavy_pressure_threshold: default_r2_heavy_pressure_threshold(),
             widescreen_rail_clearance: WidescreenClearanceMode::default(),
+            enable_modern_fps_aiming: false,
+            first_person_track_event_anim_head: false,
         }
     }
 }

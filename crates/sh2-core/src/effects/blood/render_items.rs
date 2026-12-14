@@ -4,9 +4,9 @@ use super::system::BloodEffectSystem;
 use super::tables::{
     blood_color_non_subtractive_rgba_norm, blood_color_subtractive_rgb_norm, BLOOD_00_MOTION_INFO,
     BLOOD_00_SCALE_END_MM, BLOOD_00_UV_RECT, BLOOD_01_DROP_UV_RECTS, BLOOD_01_GRAVITY_MM_S2,
-    BLOOD_01_HALF_EXTENT_MM, BLOOD_01_MIST_UV_RECTS, BLOOD_02_MOTION_INFO, BLOOD_02_UV_RECTS,
-    BLOOD_FOOTMARK_BASE_ALPHA_GS, BLOOD_FOOTMARK_HALF_LENGTH_MM, BLOOD_FOOTMARK_HALF_WIDTH_MM,
-    BLOOD_FOOTMARK_UV_RECTS,
+    BLOOD_01_HALF_EXTENT_MM, BLOOD_01_MIST_UV_RECTS, BLOOD_02_MOTION_INFO,
+    BLOOD_02_RGBA_START_SCALE, BLOOD_02_UV_RECTS, BLOOD_FOOTMARK_BASE_ALPHA_GS,
+    BLOOD_FOOTMARK_HALF_LENGTH_MM, BLOOD_FOOTMARK_HALF_WIDTH_MM, BLOOD_FOOTMARK_UV_RECTS,
 };
 use super::types::{
     evaluate_blood_parabola, evaluate_three_stage_envelope, BloodQuadKind, BloodQuadRenderItem,
@@ -35,19 +35,24 @@ impl BloodEffectSystem {
             if hx <= 0.5 || hz <= 0.5 {
                 continue;
             }
-            let coag_mul = 1.0 - 0.15 * p.coagulation;
+            // `SLUS_202.28` `hh_class_blood_02.c`: `_rgba_start_list` (`0x0036e1b0`) ->
+            // `_rgba_end_list` (`0x0036e1f0`) holds GS alpha at `128.0` (`1.0`) while ramping
+            // subtractive RGB from `180/255` (`0.706`) to `255/255` (`1.0`).
+            let rgb_scale = (BLOOD_02_RGBA_START_SCALE + (1.0 - BLOOD_02_RGBA_START_SCALE) * a_t)
+                * (1.0 - 0.15 * p.coagulation);
+            let shape_variant = (p.uv_variant % BLOOD_02_UV_RECTS.len()) as u8;
             out.push(BloodQuadRenderItem {
-                kind: BloodQuadKind::FloorDecal,
+                kind: BloodQuadKind::ExpandingPool { shape_variant },
                 position_mm: p.position_mm,
                 half_extents_mm: [hx, hz],
                 yaw_rad: p.yaw_rad,
-                uv_rect: BLOOD_02_UV_RECTS[p.uv_variant % BLOOD_02_UV_RECTS.len()],
+                uv_rect: BLOOD_02_UV_RECTS[usize::from(shape_variant)],
                 color_rgb: [
-                    base_rgb[0] * coag_mul,
-                    base_rgb[1] * coag_mul,
-                    base_rgb[2] * coag_mul,
+                    base_rgb[0] * rgb_scale,
+                    base_rgb[1] * rgb_scale,
+                    base_rgb[2] * rgb_scale,
                 ],
-                alpha: (0.35 + 0.65 * a_t).clamp(0.0, 1.0),
+                alpha: 1.0,
                 subtractive,
             });
         }

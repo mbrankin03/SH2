@@ -75,10 +75,17 @@ pub struct ImpactDescriptor {
 /// Renderable blood quad classification for `sh2-renderer`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BloodQuadKind {
-    /// Camera-facing 3D billboard (`Class 5` `Blood01`).
+    /// Camera-facing 3D billboard (`Class 5` `Blood01`, `bloodtex0.tbn2`).
     Billboard,
-    /// Floor-aligned decal (`Class 10` `Blood00`, `Class 12` `Blood02`, `Class 9` `FootMark00`).
+    /// Floor-aligned `bloodtex0.tbn2` decal (`Class 10` `Blood00`, `Class 9` `FootMark00`).
     FloorDecal,
+    /// Floor-aligned expanding death blood pool (`Class 12` `Blood02`, `HH_Class_Prefix_Blood_02`
+    /// `0x00255130` -> `sh2_SpecularMappingTEX0` `0x0012f0a0` radial pool mask with organic
+    /// `0x0036e170` `_vertex_info_list` contour `shape_variant` in `0..4`).
+    ExpandingPool {
+        /// Variant index `0..4` selecting `_vertex_info_list` (`0x0036e170`) pool contour.
+        shape_variant: u8,
+    },
 }
 
 /// Renderable blood quad emitted by [`super::BloodEffectSystem::build_render_items`].

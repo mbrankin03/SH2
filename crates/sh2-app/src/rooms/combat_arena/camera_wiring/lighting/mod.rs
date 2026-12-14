@@ -15,9 +15,33 @@ use super::parse_ps2_stage_and_room;
 /// into `RenderContext` (`SH2-93`).
 pub(crate) fn update_spotlight_uniforms(state: &mut AppState, alpha: f32) {
     #[cfg(feature = "dev-tools")]
-    let (spot_pos, light_dir) = crate::photo_mode_hud::resolve_photo_flashlight_ray(state, alpha);
+    let (mut spot_pos, light_dir) =
+        crate::photo_mode_hud::resolve_photo_flashlight_ray(state, alpha);
     #[cfg(not(feature = "dev-tools"))]
-    let (spot_pos, light_dir) = state.sim_core.interpolated_flashlight_ray(alpha);
+    let (mut spot_pos, light_dir) = state.sim_core.interpolated_flashlight_ray(alpha);
+    // Exact `SLUS_202.28` `shGetJamesLightPosOriginal` (`0x0010f0c0`) / `shGetJamesLightPos_Calc_Chest`
+    // (`0x0010f0f0`): anchor the gameplay flashlight & lens flare origin to James's live bone 3
+    // left-breast pocket `(60.98, -78.37, 94.97)` mm whenever his full body is rendered (keep the
+    // eye-blended origin only when First-Person `HideHeadOnly` mode is active, or when Photo Mode
+    // overrides the flashlight).
+    #[cfg(feature = "dev-tools")]
+    let photo_override = state.photo_mode.active;
+    #[cfg(not(feature = "dev-tools"))]
+    let photo_override = false;
+    let is_fps_hide_head = state.sim_core.modern_camera.curr_frame.player_visibility
+        == sh2_core::PlayerMeshVisibility::HideHeadOnly;
+    if !photo_override && !is_fps_hide_head {
+        if let (Some(b3_pos), Some(b3_rot)) = (
+            state.combat_arena.player_bone_pose.chest_bone_pos,
+            state.combat_arena.player_bone_pose.chest_bone_rot,
+        ) {
+            let (pocket_pos, _) =
+                sh2_core::timing::FlashlightSweepState::compute_chest_bone_light_original(
+                    b3_pos, &b3_rot,
+                );
+            spot_pos = pocket_pos;
+        }
+    }
     let lighting_profile = state
         .menu_ctrl
         .options_menu

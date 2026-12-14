@@ -112,13 +112,59 @@ impl Default for FlashlightSweepState {
 }
 
 impl FlashlightSweepState {
-    /// Chest pocket vertical offset in SH2 world units (`-Y` is up; `-700.0` aligns with James's
-    /// jacket pocket below `JAMES_HEAD_OFFSET_Y = -844.6`, matching `ModernCameraRig::chest_pocket`).
+    /// James skeletal bone index for chest pocket flashlight (`SLUS_202.28`
+    /// `shGetJamesLightPos_Calc_Chest` `0x0010f0f0`, `Chacter/m3_play.c:4492-4494`:
+    /// `for (iVar4 = 0; iVar4 < 3; iVar4++) puVar7 = *puVar7;` -> bone 3).
+    pub const JAMES_CHEST_BONE_INDEX: usize = 3;
+    /// Exact local-space pocket flashlight bulb offset in James bone 3 coordinates (PS2 mm)
+    /// from `SLUS_202.28` `shGetJamesLightPos_Calc_Chest` (`0x0010f0f0`, `Chacter/m3_play.c:4511-4513`)
+    /// and `SLPM_123.45` (`Chacter/m3_play.c:3858-3860`): `(60.98, -78.37, 94.97)`.
+    pub const JAMES_POCKET_LOCAL_OFFSET_MM: Vec3 = Vec3::new(60.98, -78.37, 94.97);
+    /// Exact local-space chest spotlight target point in James bone 3 coordinates (PS2 mm)
+    /// from `SLUS_202.28` `shGetJamesLightPos_Calc_Chest` (`0x0010f0f0`, `Chacter/m3_play.c:4521-4523`):
+    /// `(-9.0, -34.0, 1117.0)`.
+    pub const JAMES_POCKET_TARGET_LOCAL_MM: Vec3 = Vec3::new(-9.0, -34.0, 1117.0);
+    /// Non-skinned fallback chest pocket vertical offset in SH2 world units (`-Y` is up; `-700.0`
+    /// aligns with James's jacket pocket below `JAMES_HEAD_OFFSET_Y = -844.6`).
     pub const CHEST_HEIGHT_OFFSET: f32 = -700.0;
-    /// Forward offset from torso centerline in SH2 world units.
-    pub const CHEST_FORWARD_OFFSET: f32 = 45.0;
+    /// Lateral left-breast pocket offset in SH2 world units (`+X` in James's local frame,
+    /// `SLUS_202.28` `shGetJamesLightPos_Calc_Chest` `0x0010f0f0`: `60.98` mm).
+    pub const CHEST_LATERAL_OFFSET: f32 = 60.98;
+    /// Forward offset from torso centerline in SH2 world units (`+Z` in James's local frame,
+    /// `SLUS_202.28` `shGetJamesLightPos_Calc_Chest` `0x0010f0f0`: `94.97` mm).
+    pub const CHEST_FORWARD_OFFSET: f32 = 94.97;
     /// Default downward beam pitch (`-0.05` rad around `+X`, so `rot * Vec3::Z` yields `+Y` downward in PS2 Y-down space).
     pub const BASE_BEAM_PITCH: f32 = -0.05;
+
+    /// Evaluates exact `SLUS_202.28` `shGetJamesLightPosOriginal` (`0x0010f0c0`) /
+    /// `shGetJamesLightPos_Calc_Chest` (`0x0010f0f0`, `Chacter/m3_play.c:4511-4579`) from James's
+    /// live world-space bone 3 (`JAMES_CHEST_BONE_INDEX`) position and 3×3 row-major rotation.
+    ///
+    /// Returns `(pocket_origin_world_mm, unit_beam_dir_world)`.
+    #[inline]
+    #[must_use]
+    pub fn compute_chest_bone_light_original(
+        bone3_world_pos: Vec3,
+        bone3_world_rot: &[[f32; 3]; 3],
+    ) -> (Vec3, Vec3) {
+        let apply = |v: Vec3| -> Vec3 {
+            Vec3::new(
+                bone3_world_rot[0][0] * v.x
+                    + bone3_world_rot[0][1] * v.y
+                    + bone3_world_rot[0][2] * v.z,
+                bone3_world_rot[1][0] * v.x
+                    + bone3_world_rot[1][1] * v.y
+                    + bone3_world_rot[1][2] * v.z,
+                bone3_world_rot[2][0] * v.x
+                    + bone3_world_rot[2][1] * v.y
+                    + bone3_world_rot[2][2] * v.z,
+            )
+        };
+        let origin = bone3_world_pos + apply(Self::JAMES_POCKET_LOCAL_OFFSET_MM);
+        let target = bone3_world_pos + apply(Self::JAMES_POCKET_TARGET_LOCAL_MM);
+        let dir = (target - origin).normalize_or(Vec3::Z);
+        (origin, dir)
+    }
 
     /// Creates a new flashlight sweep state aligned to the character's initial pose.
     pub fn new(player_position: Vec3, player_yaw: f32) -> Self {
@@ -136,14 +182,19 @@ impl FlashlightSweepState {
         }
     }
 
+    /// Computes the non-skinned fallback world-space left-breast pocket flashlight origin in PS2 mm.
+    ///
+    /// In `world_mat` (`+Z = (sin(yaw), 0, cos(yaw))`, `+Y = down`), James's left side is
+    /// `(-cos(yaw), 0, sin(yaw))` matching bone 3's local `+X` in `hhh_jms.mdl` (`SH2-307`).
     #[inline]
-    fn compute_pocket_origin(player_position: Vec3, yaw: f32) -> Vec3 {
+    #[must_use]
+    pub fn compute_pocket_origin(player_position: Vec3, yaw: f32) -> Vec3 {
         let (sy, cy) = yaw.sin_cos();
         player_position
             + Vec3::new(
-                sy * Self::CHEST_FORWARD_OFFSET,
+                -cy * Self::CHEST_LATERAL_OFFSET + sy * Self::CHEST_FORWARD_OFFSET,
                 Self::CHEST_HEIGHT_OFFSET,
-                cy * Self::CHEST_FORWARD_OFFSET,
+                sy * Self::CHEST_LATERAL_OFFSET + cy * Self::CHEST_FORWARD_OFFSET,
             )
     }
 

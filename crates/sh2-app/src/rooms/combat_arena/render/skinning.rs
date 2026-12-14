@@ -496,6 +496,12 @@ pub(super) fn evaluate_player_skinning(
                     state.combat_arena.player_bone_pose.tramp_bone_pos = Some(pos);
                     state.combat_arena.player_bone_pose.tramp_bone_rot = Some(rot);
                 }
+                if let Some((pos, rot)) = extract_world_pose(
+                    sh2_core::timing::FlashlightSweepState::JAMES_CHEST_BONE_INDEX,
+                ) {
+                    state.combat_arena.player_bone_pose.chest_bone_pos = Some(pos);
+                    state.combat_arena.player_bone_pose.chest_bone_rot = Some(rot);
+                }
             }
         }
     }

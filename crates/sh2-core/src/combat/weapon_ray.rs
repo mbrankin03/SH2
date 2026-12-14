@@ -60,6 +60,12 @@ pub struct PlayerCombatBonePose {
     pub tramp_bone_pos: Option<Vec3>,
     /// James Tramp/Stomp foot bone `0x1a` (`26`) world 3×3 row-major rotation matrix.
     pub tramp_bone_rot: Option<[[f32; 3]; 3]>,
+    /// James upper-chest bone `3` world position (PS2 mm) for `shGetJamesLightPos_Calc_Chest`
+    /// (`SLUS_202.28` `0x0010f0f0`).
+    pub chest_bone_pos: Option<Vec3>,
+    /// James upper-chest bone `3` world 3×3 row-major rotation matrix for
+    /// `shGetJamesLightPos_Calc_Chest` (`SLUS_202.28` `0x0010f0f0`).
+    pub chest_bone_rot: Option<[[f32; 3]; 3]>,
 }
 
 /// Applies a 3×3 row-major rotation matrix to a 3D vector.

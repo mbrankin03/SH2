@@ -245,7 +245,20 @@ fn sync_combat_player_animation_and_sfx(
 
 #[cfg(test)]
 mod tests {
+    use super::combat_step::resolve_controller_attack_pressure;
     use super::{drain_tick_combat_sfx, resolve_guard_inputs};
+
+    #[test]
+    fn test_resolve_controller_attack_pressure_ignores_r2_when_bound_to_aim() {
+        // PS2 Type 1/2/3: `actions[5]` (`Action`) = Cross (`0x4000`), `R2` (`0x80000`) is `Aim`.
+        // Holding R2 (`1.0`) must return `None` so digital Cross taps use the 200 ms Light/Heavy timer.
+        assert_eq!(resolve_controller_attack_pressure(1.0, 0x4000), None);
+        assert_eq!(resolve_controller_attack_pressure(0.8, 0x4000), None);
+        // Only when `R2` (`0x80000`) is explicitly bound to `Action` does R2 pressure apply.
+        assert_eq!(resolve_controller_attack_pressure(1.0, 0x80000), Some(255));
+        assert_eq!(resolve_controller_attack_pressure(0.5, 0x80000), Some(128));
+        assert_eq!(resolve_controller_attack_pressure(0.0, 0x80000), None);
+    }
 
     #[test]
     fn test_resolve_guard_inputs_merges_keyboard_and_gamepad() {

@@ -100,7 +100,12 @@ pub(crate) fn sync_continuous_weapon_sfx(
         } else {
             bank.stop_looping_se_id(sh2_core::combat::SE_HYPER_SPRAY_SHOT);
         }
-        if paused {
+        if paused
+            || (state.combat_arena.player.weapon == sh2_core::combat::WeaponGrip::Chainsaw
+                && state.combat_arena.player.mode == sh2_core::combat::CombatMode::Rebound)
+        {
+            // `SLUS_202.28` `m3_play.c:1384` & `sh2pc_00530000.c:2514`: `shSdSeStop(0x2b25)` on
+            // Chainsaw wall rebound (and pause).
             bank.stop_spatial_se(sh2_audio::SE_CHAINSAW_ATTACK);
         }
     }

@@ -80,6 +80,15 @@ pub struct CombatArena {
     pub grapple_session: Option<GrappleSession>,
     /// Pending enemy attack SFX ID emitted by `shBattleAttackByEnemy*` (`0x00122310..0x00122eb0`).
     pub pending_enemy_sfx: Option<u32>,
+    /// Heavy controller rumble triggered when a melee weapon strikes a solid wall on ANY difficulty
+    /// (`SLUS_202.28` `shBattleGetResult` `0x001233a0`, `sh_character_battle.c:1687`: `DAT_003c8379 = 4`;
+    /// `sh2pc.exe` `FUN_00544f90` `0x00544f90`, `sh2pc_00540000.c:3621`: `DAT_01fb8079 = 4`).
+    pub wall_hit_rumble_pending: bool,
+    /// True when the active melee wall strike hit an interactive/breakable event wall
+    /// (`SLUS_202.28` `shBattleEventWallHitCheck` `0x00123a50` / `sh2pc.exe` `FUN_00545380`
+    /// `0x00545380`: `*(short *)(hit_plane + 2) != 0`), enabling rebound + clank SFX on
+    /// Beginner/Easy/Normal in retail PC (`sh2pc_00530000.c:2455,2475,2509`).
+    pub event_wall_hit_active: bool,
     /// Live Pocket Radio power state (`DAT_011268ff` in `RadioNoise` `0x001ab300`), forwarded
     /// into [`AiSubsystem::update_filtered_with_collision`] / [`AiSubsystem::update_filtered`] (`SH2-167`).
     pub radio_enabled: bool,
@@ -175,6 +184,8 @@ impl CombatArena {
             grappling_enemy_idx: None,
             grapple_session: None,
             pending_enemy_sfx: None,
+            wall_hit_rumble_pending: false,
+            event_wall_hit_active: false,
             radio_enabled: true,
             flashlight_on: true,
             scratch_spray_hit_mask: Vec::with_capacity(32),
@@ -237,6 +248,8 @@ impl CombatArena {
         self.grappling_enemy_idx = None;
         self.grapple_session = None;
         self.pending_enemy_sfx = None;
+        self.wall_hit_rumble_pending = false;
+        self.event_wall_hit_active = false;
         self.ai.enemies.clear();
     }
 

@@ -105,11 +105,38 @@ impl HeadLookTracker {
         suppressed: bool,
         dt: f32,
     ) {
+        self.step_with_search_view(
+            player_eye_pos,
+            player_yaw,
+            target_world_pos,
+            None,
+            suppressed,
+            dt,
+        );
+    }
+
+    /// Steps pitch and yaw using `PlayerCheckNeckAngle` (`SLUS_202.28` `0x00108e10`,
+    /// `Chacter/m3_play.c:1502-1581`; `sh2pc.exe` `0x00535da6`, `sh2pc_00530000.c:2665-2722`).
+    ///
+    /// When `search_view_look` is `Some((stick_x, stick_y))` (Search View / L2 held and not
+    /// suppressed), manual right-stick look overrides automatic POI/enemy head tracking so
+    /// James's head turns in lockstep with the `vcMakeFarWatchTgtPos` camera look.
+    pub fn step_with_search_view(
+        &mut self,
+        player_eye_pos: Vec3,
+        player_yaw: f32,
+        target_world_pos: Option<Vec3>,
+        search_view_look: Option<(f32, f32)>,
+        suppressed: bool,
+        dt: f32,
+    ) {
         self.prev_pitch_rad = self.pitch_rad;
         self.prev_yaw_rad = self.yaw_rad;
 
         let (desired_pitch, desired_yaw) = if suppressed {
             (0.0, 0.0)
+        } else if let Some((stick_x, stick_y)) = search_view_look {
+            compute_search_view_neck_angles(stick_x, stick_y)
         } else if let Some(target) = target_world_pos {
             compute_desired_neck_angles(player_eye_pos, player_yaw, target)
         } else {
@@ -202,6 +229,25 @@ impl HeadLookTracker {
             pitch * NECK_CRANIAL_SHARE,
         );
     }
+}
+
+/// Computes Search View manual look `(desired_pitch_rad, desired_yaw_rad)` from normalized
+/// right-stick deflection `(stick_x, stick_y)` (`+1.0` = right / up), matching
+/// `PlayerCheckNeckAngle` (`SLUS_202.28` `0x00108e10`, `Chacter/m3_play.c:1564-1573`;
+/// `sh2pc.exe` `0x00535da6`, `sh2pc_00530000.c:2677-2682`):
+/// - `yaw = stick_x * 0.8` rad (`[-0.8, +0.8]`)
+/// - `pitch = stick_y * 0.5` rad upward (`stick_y >= 0`) or `stick_y * 0.4` rad downward (`[-0.4, +0.5]`)
+#[must_use]
+pub fn compute_search_view_neck_angles(stick_x: f32, stick_y: f32) -> (f32, f32) {
+    let sx = stick_x.clamp(-1.0, 1.0);
+    let sy = stick_y.clamp(-1.0, 1.0);
+    let yaw = sx * NECK_YAW_MAX_RAD;
+    let pitch = if sy >= 0.0 {
+        sy * NECK_PITCH_MAX_RAD
+    } else {
+        sy * NECK_PITCH_MIN_RAD.abs()
+    };
+    (pitch, yaw)
 }
 
 /// Computes `(desired_pitch_rad, desired_yaw_rad)` matching `PlayerCheckNeckAngle`

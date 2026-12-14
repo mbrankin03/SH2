@@ -19,7 +19,7 @@ use crate::input::{HapticFeedback, InputManager};
 use crate::locomotion::{
     LocomotionOutput, LocomotionState, PlayerEventMoveController, PlayerLocomotionController,
 };
-use crate::modern_camera::{GameplayCameraMode, ModernCameraRig};
+use crate::modern_camera::ModernCameraRig;
 use crate::scenario::{ScenarioKind, ScenarioState};
 use crate::timing::{
     lerp_angle_shortest, FlashlightSweepState, RowboatController, TimingConstants,
@@ -122,6 +122,9 @@ pub struct SimulationCore {
     /// [`Self::set_player_skeleton_pose`], composed with live `(player_position, player_yaw)` each
     /// tick to drive `vcMakeHeroHeadPos` (`SLUS_202.28` `0x0019e320`).
     pub(crate) hero_head_bone_model: Option<glam::Mat4>,
+    /// Smoothed Search View right-stick neck angles (`PlayerCheckNeckAngle` `0x00108e10` ->
+    /// `vcPreSetCharaDataForCamera` `0x0026f780`) driving `vcMakeFarWatchTgtPos` (`0x00199760`).
+    pub search_neck_look: crate::animation::HeadLookTracker,
     /// Reusable zero-allocation scratch buffer for [`Self::sync_camera_enemies_from_ai`].
     pub(crate) camera_enemy_scratch: Vec<crate::event_camera::EnemyCameraTarget>,
 }
@@ -205,6 +208,7 @@ impl SimulationCore {
             event_anim: PlayerEventAnimState::None,
             cam_event_road_locked: false,
             hero_head_bone_model: None,
+            search_neck_look: crate::animation::HeadLookTracker::default(),
             camera_enemy_scratch: Vec::with_capacity(crate::event_camera::VC_MAX_CAMERA_TARGETS),
         }
     }
@@ -373,20 +377,8 @@ impl SimulationCore {
             &self.timing,
         );
 
-        // 4. Update authentic PS2 camera with raycast wall clamping (clCheckHitEyes)
-        let active_cam_mode = self.modern_camera.active_mode;
-        let ps2_rx = if active_cam_mode == GameplayCameraMode::ClassicPs2Rail {
-            self.input.state.right_stick_x
-        } else {
-            0.0
-        };
-        let ps2_ry = if active_cam_mode == GameplayCameraMode::ClassicPs2Rail {
-            self.input.state.right_stick_y
-        } else {
-            0.0
-        };
-        self.sync_camera_crouch_and_head_bone();
-        self.tick_ps2_camera_with_stage_context(ps2_ry, ps2_rx);
+        // 4. Update authentic PS2 camera with Search View (`L2` + right stick) and stage context
+        self.sync_search_view_and_tick_ps2_camera(1.0 / 60.0);
 
         // `SLUS_202.28` `vcMoveAndSetCamera` (`0x0019df50`) and all `vc*` camera functions make
         // zero `cl*` / `clCheckHitEyes` collision calls — authored `.cam` `lim_rd` rail volumes

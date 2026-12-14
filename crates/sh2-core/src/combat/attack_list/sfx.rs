@@ -46,6 +46,9 @@ pub const SE_GREAT_KNIFE_WALL_HIT: u32 = 11037;
 pub const SE_PIPE_WALL_HIT: u32 = 11040;
 /// Chainsaw wall-rebound clank SFX (`0x2b30` = `11056`, `m3_play.c:1383`).
 pub const SE_CHAINSAW_WALL_HIT: u32 = 11056;
+/// Maria's Chinese Cleaver wall-rebound clank SFX (`0x428b` = `17035`, `sh2pc.exe` `0x005355b6`,
+/// `sh2pc_00530000.c:2521`).
+pub const SE_CLEAVER_WALL_HIT: u32 = 0x428b;
 /// Chainsaw enemy-hit flesh impact SFX (`0x2b26` = `11046`, `shBattleSetSoundDamage` `0x001207c0` L123).
 pub const SE_CHAINSAW_ENEMY_HIT: u32 = 0x2b26;
 /// Stomp / kick finishing blow enemy-hit impact SFX (`0x2b19` = `11033`, `shBattleSetSoundDamage` `0x001207c0` L130).

@@ -114,36 +114,58 @@ impl CombatArena {
             }
         }
 
-        // Authentic melee rebound (`Chacter/m3_play.c:1348-1429`):
-        // Only active on Normal (`2`) or Hard (`3`) (`DAT_0122b384 == 2 || 3`).
+        // `SLUS_202.28` `shBattleGetResult` (`0x001233a0`, `sh_character_battle.c:1682-1700`) &
+        // `sh2pc.exe` `FUN_00544f90` (`0x00544f90`, `sh2pc_00540000.c:3609-3634`):
+        // Solid melee wall contact (`case 2/3` on `!is_last_hit_frame`) triggers heavy controller
+        // rumble (`DAT_003c8379 = 4` / `DAT_01fb8079 = 4`) on ALL action difficulties.
+        let is_solid_melee = matches!(
+            self.player.weapon,
+            WeaponGrip::WoodenPlank
+                | WeaponGrip::SteelPipe
+                | WeaponGrip::Chainsaw
+                | WeaponGrip::GreatKnife
+                | WeaponGrip::MariaChineseCleaver
+        );
+        if hit_wall && !is_last_hit_frame && is_solid_melee {
+            self.wall_hit_rumble_pending = true;
+        }
+
+        // Authentic melee rebound (`SLUS_202.28` `m3_play.c:1348-1429` & `sh2pc.exe` `0x005355b6`,
+        // `sh2pc_00530000.c:2444-2525`):
+        // - Standing enemy rebound (Plank/Pipe): Normal (`2`) or Hard (`3`).
+        // - Static wall rebound + clank SFX: Hard (`3`), OR any difficulty on an interactive/event
+        //   wall (`sh2pc.exe` `FUN_00545380 != 0.0`, `event_wall_hit_active`).
         let diff = self.ai.difficulty.as_index();
-        if diff >= 2 {
-            match self.player.weapon {
-                WeaponGrip::WoodenPlank | WeaponGrip::SteelPipe => {
-                    if hit_standing_enemy {
-                        // Plank/Pipe rebound on standing enemy hit (`(enemy.flags & 4) == 0`, Normal/Hard).
-                        self.player.trigger_rebound(None);
-                    } else if hit_wall && !is_last_hit_frame && diff >= 3 {
-                        let sfx = if self.player.weapon == WeaponGrip::SteelPipe {
-                            SE_PIPE_WALL_HIT
-                        } else {
-                            SE_PLANK_WALL_HIT
-                        };
-                        self.player.trigger_rebound(Some(sfx));
-                    }
-                }
-                WeaponGrip::Chainsaw | WeaponGrip::GreatKnife
-                    if hit_wall && !is_last_hit_frame && diff >= 3 =>
-                {
-                    let sfx = if self.player.weapon == WeaponGrip::Chainsaw {
-                        SE_CHAINSAW_WALL_HIT
+        let wall_rebound_allowed =
+            hit_wall && !is_last_hit_frame && (diff >= 3 || self.event_wall_hit_active);
+        match self.player.weapon {
+            WeaponGrip::WoodenPlank | WeaponGrip::SteelPipe => {
+                if diff >= 2 && hit_standing_enemy {
+                    // Plank/Pipe rebound on standing enemy hit (`(enemy.flags & 4) == 0`, Normal/Hard).
+                    self.player.trigger_rebound(None);
+                } else if wall_rebound_allowed {
+                    let sfx = if self.player.weapon == WeaponGrip::SteelPipe {
+                        SE_PIPE_WALL_HIT
                     } else {
-                        SE_GREAT_KNIFE_WALL_HIT
+                        SE_PLANK_WALL_HIT
                     };
                     self.player.trigger_rebound(Some(sfx));
                 }
-                _ => {}
             }
+            WeaponGrip::Chainsaw | WeaponGrip::GreatKnife | WeaponGrip::MariaChineseCleaver
+                if wall_rebound_allowed =>
+            {
+                let sfx = match self.player.weapon {
+                    WeaponGrip::Chainsaw => SE_CHAINSAW_WALL_HIT,
+                    WeaponGrip::GreatKnife => SE_GREAT_KNIFE_WALL_HIT,
+                    WeaponGrip::MariaChineseCleaver => {
+                        super::super::attack_list::SE_CLEAVER_WALL_HIT
+                    }
+                    _ => unreachable!(),
+                };
+                self.player.trigger_rebound(Some(sfx));
+            }
+            _ => {}
         }
 
         hit_any_enemy || (hit_wall && !is_last_hit_frame)

@@ -67,6 +67,9 @@ jobs:
           ! cargo tree -p sh2-assets -e normal --prefix none | grep -E '^(wgpu|winit|kira|gilrs|sh2-core|sh2-renderer|sh2-audio|sh2-ui|sh2-debug|sh2-app) '
           echo "Verifying embedded binary tables (include_bytes!)..."
           python3 scripts/verify_decomp_symbols.py
+          echo "Verifying sh2-core parity helpers are wired into runtime crates (SH2-293)..."
+          python3 scripts/check_orphaned_parity_helpers.py
+          python3 -m unittest discover -s scripts -p "test_*.py"
 
       - name: PR Diff Parity Linter & Symbol-Address Verifier (AGENTS.md Layer 2)
         if: runner.os == 'Linux' && github.event_name == 'pull_request'

@@ -1,0 +1,148 @@
+//! Canonical Act 2 Vanilla PS2 golden SSIM regression scenes (`SH2-293`).
+//!
+//! Covers Brookhaven Hospital (`hp01`, `hp45`, `hp101`), Historical Society & Toluca Prison
+//! (`ps13`, `ps29`), Labyrinth (`ps66`, `ps189`), Toluca Lake (`cd01`), and Lakeview Hotel
+//! (`rr25`, `ru33`, `ru73`, `ru74`).
+
+use super::{run_golden_scene_batch, GoldenSceneSpec};
+
+/// Canonical Act 2 Vanilla PS2 room table (12 scenes).
+pub const ACT2_VANILLA_SCENES: &[GoldenSceneSpec] = &[
+    GoldenSceneSpec {
+        id: "hp01_hospital_vanilla",
+        map_rel: "bg/hp/hp01.map",
+        cam_rel: Some("bg/hp/hp01.cam"),
+        room_code: "hp01",
+        area_prefix: "HP",
+        room_no: 1,
+        is_dark: false,
+        enhanced: false,
+        camera_override: None,
+    },
+    GoldenSceneSpec {
+        id: "hp45_hospital_roof_vanilla",
+        map_rel: "bg/hp/hp45.map",
+        cam_rel: Some("bg/hp/hp45.cam"),
+        room_code: "hp45",
+        area_prefix: "HP",
+        room_no: 45,
+        is_dark: false,
+        enhanced: false,
+        camera_override: None,
+    },
+    GoldenSceneSpec {
+        id: "hp101_hospital_ow_vanilla",
+        map_rel: "bg/hp/hp101.map",
+        cam_rel: Some("bg/hp/hp101.cam"),
+        room_code: "hp101",
+        area_prefix: "HP",
+        room_no: 101,
+        is_dark: true,
+        enhanced: false,
+        camera_override: None,
+    },
+    GoldenSceneSpec {
+        id: "ps13_hist_society_vanilla",
+        map_rel: "bg/ps/ps13.map",
+        cam_rel: None,
+        room_code: "ps13",
+        area_prefix: "PS",
+        room_no: 13,
+        is_dark: true,
+        enhanced: false,
+        camera_override: None,
+    },
+    GoldenSceneSpec {
+        id: "ps29_prison_yard_vanilla",
+        map_rel: "bg/ps/ps29.map",
+        cam_rel: None,
+        room_code: "ps29",
+        area_prefix: "PS",
+        room_no: 29,
+        is_dark: true,
+        enhanced: false,
+        camera_override: None,
+    },
+    GoldenSceneSpec {
+        id: "ps66_labyrinth_cube_vanilla",
+        map_rel: "bg/ps/ps66.map",
+        cam_rel: None,
+        room_code: "ps66",
+        area_prefix: "PS",
+        room_no: 66,
+        is_dark: true,
+        enhanced: false,
+        camera_override: None,
+    },
+    GoldenSceneSpec {
+        id: "ps189_eddie_locker_vanilla",
+        map_rel: "bg/ps/ps189.map",
+        cam_rel: None,
+        room_code: "ps189",
+        area_prefix: "PS",
+        room_no: 189,
+        is_dark: true,
+        enhanced: false,
+        camera_override: None,
+    },
+    GoldenSceneSpec {
+        id: "cd01_toluca_lake_vanilla",
+        map_rel: "bg/cd/cd01.map",
+        cam_rel: None,
+        room_code: "cd01",
+        area_prefix: "CD",
+        room_no: 1,
+        is_dark: false,
+        enhanced: false,
+        camera_override: None,
+    },
+    GoldenSceneSpec {
+        id: "rr25_hotel_normal_vanilla",
+        map_rel: "bg/rr/rr25.map",
+        cam_rel: None,
+        room_code: "rr25",
+        area_prefix: "RR",
+        room_no: 25,
+        is_dark: false,
+        enhanced: false,
+        camera_override: None,
+    },
+    GoldenSceneSpec {
+        id: "ru33_hotel_ow_vanilla",
+        map_rel: "bg/ru/ru33.map",
+        cam_rel: None,
+        room_code: "ru33",
+        area_prefix: "RU",
+        room_no: 33,
+        is_dark: true,
+        enhanced: false,
+        camera_override: None,
+    },
+    GoldenSceneSpec {
+        id: "ru73_hotel_boss_vanilla",
+        map_rel: "bg/ru/ru73.map",
+        cam_rel: None,
+        room_code: "ru73",
+        area_prefix: "RU",
+        room_no: 73,
+        is_dark: true,
+        enhanced: false,
+        camera_override: None,
+    },
+    GoldenSceneSpec {
+        id: "ru74_hotel_ending_vanilla",
+        map_rel: "bg/ru/ru74.map",
+        cam_rel: None,
+        room_code: "ru74",
+        area_prefix: "RU",
+        room_no: 74,
+        is_dark: true,
+        enhanced: false,
+        camera_override: None,
+    },
+];
+
+#[test]
+fn golden_ssim_act2_vanilla_rooms() {
+    run_golden_scene_batch(ACT2_VANILLA_SCENES, false);
+}

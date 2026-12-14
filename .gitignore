@@ -40,4 +40,9 @@ mods/
 CLAUDE.md
 config.json
 reports/
+tests/golden_baselines/
+__pycache__/
+*.pyc
+
+
 

@@ -2,7 +2,7 @@
 //! backdrop and only restores, composites, and uploads dirty vertical row bands when animated
 //! [`OverlaySpriteQuad`] overlays change frame-to-frame.
 
-use crate::rooms::cutaway_blit::{clip_quad_triangles_to_viewport, ensure_cutaway_cached};
+use crate::rooms::cutaway_blit::ensure_cutaway_cached;
 use crate::rooms::cutaway_cache::CutawayLruCache;
 use sh2_assets::CutawayViewportTransform;
 use sh2_core::{CutawayAspectMode, CutawayQuality, FullscreenImageLayout, OverlaySpriteQuad};
@@ -54,19 +54,30 @@ fn union_row_spans(a: Option<(usize, usize)>, b: Option<(usize, usize)>) -> Opti
 
 #[inline]
 fn clipped_quad_row_span(
-    clipped: &[(f32, f32, f32, f32); 6],
+    tris: &[(f32, f32, f32, f32); 6],
+    cx0: f32,
+    cy0: f32,
+    cx1: f32,
+    cy1: f32,
     height: usize,
 ) -> Option<(usize, usize)> {
-    let min_y = clipped
+    let min_x = tris.iter().map(|v| v.0).fold(f32::INFINITY, f32::min);
+    let max_x = tris.iter().map(|v| v.0).fold(f32::NEG_INFINITY, f32::max);
+    if max_x <= cx0 || min_x >= cx1 {
+        return None;
+    }
+    let min_y = tris
         .iter()
         .map(|v| v.1)
         .fold(f32::INFINITY, f32::min)
+        .max(cy0)
         .floor()
         .max(0.0) as usize;
-    let max_y = (clipped
+    let max_y = (tris
         .iter()
         .map(|v| v.1)
         .fold(f32::NEG_INFINITY, f32::max)
+        .min(cy1)
         .ceil()
         .max(0.0) as usize)
         .min(height);
@@ -233,10 +244,8 @@ fn collect_clipped_active_quads(
             vp_transform.draw_width,
             vp_transform.draw_height,
         );
-        if let Some(clipped) = clip_quad_triangles_to_viewport(&tris, cx0, cy0, cx1, cy1) {
-            if let Some(span) = clipped_quad_row_span(&clipped, height) {
-                out.push((idx, clipped, span));
-            }
+        if let Some(span) = clipped_quad_row_span(&tris, cx0, cy0, cx1, cy1, height) {
+            out.push((idx, tris, span));
         }
     }
     out
@@ -253,16 +262,23 @@ fn composite_clipped_quads_and_bars(
     dirty_y0: usize,
     dirty_y1: usize,
 ) {
-    for &(quad_idx, ref clipped, _) in clipped_quads {
+    let clip_rect = [
+        fs_layout.canvas.canvas_left,
+        fs_layout.canvas.canvas_top,
+        fs_layout.canvas.canvas_right,
+        fs_layout.canvas.canvas_bottom,
+    ];
+    for &(quad_idx, ref tris, _) in clipped_quads {
         let quad = &quads[quad_idx];
         ensure_cutaway_cached(cache, quad.sheet_name, quality);
         if let Some(sheet_tex) = cache.get(quad.sheet_name, quality) {
-            rast.blit_overlay_triangles(
-                clipped,
+            rast.blit_overlay_triangles_clipped(
+                tris,
                 &sheet_tex.texture.rgba,
                 sheet_tex.texture.width,
                 sheet_tex.texture.height,
                 quad.alpha,
+                clip_rect,
             );
         }
     }

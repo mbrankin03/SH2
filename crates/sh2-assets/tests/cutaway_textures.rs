@@ -316,3 +316,54 @@ fn test_sh2_230_retail_canonical_letter_stills_and_duplicate_fallback() {
     assert_eq!((dup.texture.width, dup.texture.height), (512, 512));
     assert!(!dup.is_sh2ee_hd);
 }
+
+#[test]
+fn test_sh2_304_empty_4k_clock_hari_override_falls_back_cleanly() {
+    let resolver = AssetPathResolver::resolve();
+    if !resolver.has_ps2_pic_pack() {
+        return;
+    }
+    let loader = TextureLoader::new(&resolver.data_dir, resolver.sh2e_dir.as_ref());
+
+    // Create a temporary 4K pack root containing a 0-byte `pic/apt/clock_hari.dds` (reproducing
+    // the playtest bug where an empty override caused fallback to the 1x1 dark-blue placeholder).
+    let tmp_dir = std::env::temp_dir().join("sh2_304_empty_4k_pack_test");
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+    std::fs::create_dir_all(tmp_dir.join("pic/apt")).expect("create temp 4k pack");
+    std::fs::write(tmp_dir.join("pic/apt/clock_hari.dds"), b"").expect("write 0-byte dds");
+
+    let tex = loader
+        .load_cutaway_texture_with_tier(
+            "apt/clock_hari",
+            CutawayPackTier::Ai4kMaster,
+            Some(&tmp_dir),
+        )
+        .expect("0-byte 4K clock_hari.dds must fall back cleanly to sh2e/data");
+    assert!(
+        tex.texture.width >= 256 && tex.texture.height >= 256,
+        "fallback clock_hari must be >=256x256, got {}x{}",
+        tex.texture.width,
+        tex.texture.height
+    );
+    assert_eq!((tex.original_width, tex.original_height), (256, 256));
+    let has_transparent = tex
+        .texture
+        .rgba
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .any(|px| px[3] == 0);
+    let has_opaque = tex
+        .texture
+        .rgba
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .any(|px| px[3] >= 200);
+    assert!(
+        has_transparent && has_opaque,
+        "clock_hari.tex must have both transparent background and opaque clock hands"
+    );
+
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+}

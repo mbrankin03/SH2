@@ -98,20 +98,21 @@ pub(super) fn tick_wood_side_bespoke(
             true
         }
         // Stage 7 #5 (`0x0059c2e0`): Room 208 use Clock Key (`item 28`) + open clock face.
-        // - `0x0059c32a`: tests `flag(81)` (`0x1f7a9e8 & 0x20000`, `FLAG_APART_CLOCK_SOLVED`);
-        //   when unset, plays `SE 0x3e82` (`0x0059c37f`) and runs `EvSubItemUse0(0x1c = 28, msg 22, SE 0x3e81)`
-        //   (`0x0059c3ae..0x0059c3b7`) before opening the clock hands cutaway (`apt_clock_open`).
+        // - `ev[17]` (`0x008e1bc8`, `item = 28`, `flag_set = 80`) unlocks the glass case on first
+        //   use (`EvSubItemUse0(0x1c = 28, msg 22, SE 0x3e81)` at `0x0059c3ae..0x0059c3b7`) and
+        //   permanently sets `flag(80)` so `ev[16]` (`flag(80) == 1 && flag(82) == 0`) re-opens the
+        //   clock hands cutaway (`apt_clock_open`) directly on subsequent interactions even if the
+        //   player exits before setting `9:10` (never clear `p.flag_set`, `SH2-304`).
         (7, 5) => {
             match p.step {
                 0 => {
                     p.locked = true;
                     flags.set(77, true);
-                    if !flags.get(FLAG_APART_CLOCK_SOLVED) {
+                    if !flags.get(80) && inventory.has_item(ACT1_ITEM_CLOCK_KEY) {
                         out.sound_effects.push(0x3e82);
-                        if inventory.has_item(ACT1_ITEM_CLOCK_KEY) {
-                            inventory.item_lose(ACT1_ITEM_CLOCK_KEY);
-                            out.sound_effects.push(0x3e81);
-                        }
+                        inventory.item_lose(ACT1_ITEM_CLOCK_KEY);
+                        out.sound_effects.push(0x3e81);
+                        flags.set(80, true);
                     } else {
                         out.sound_effects.push(0x3e83);
                     }
@@ -127,11 +128,11 @@ pub(super) fn tick_wood_side_bespoke(
                     if (down & (PROG_KEY_A | PROG_KEY_B)) != 0 {
                         overlay.set_picture(None, flags);
                         if is_clock_solved(puzzle) {
+                            // `sh2pc.exe` `0x0059c781`: unlock click SE `0x426c` (+ legacy `0x2b1b`).
+                            out.sound_effects.push(0x426c);
                             out.sound_effects.push(0x2b1b);
                             flags.set(FLAG_APART_CLOCK_SOLVED, true);
                             out.requested_demo = Some(12);
-                        } else {
-                            p.flag_set = false;
                         }
                         p.locked = false;
                         out.finished = true;
@@ -143,7 +144,12 @@ pub(super) fn tick_wood_side_bespoke(
             }
             true
         }
-        // Stage 7 #6 (`0x0059a4e0`): Room 208 push clock (`0x88c0 < clock_needles < 0x8a40`, `demo 12` `tokei`).
+        // Stage 7 #6 (`0x0059a4e0`): Room 208 side of clock (`ev[22]` at `pos@0x0c0`):
+        // - `0x0059a5a5`: `msg 6` ("There is writing on the clock.")
+        // - `0x0059a5c8`: `msg 13` ("Will you push the clock?", Yes/No)
+        // - If solved (`0x88c0 < PZ_CLOCK < 0x8a40` or `FLAG_APART_CLOCK_SOLVED`): pushes clock
+        //   (`demo 12` `tokei_0b/clock_push.dds`, sets `FLAG_APART_CLOCK_PUSHED` `flag 82`).
+        // - Otherwise: `0x0059a754` `msg 14` ("No matter how hard I push, it doesn't move...").
         (7, 6) => {
             match p.step {
                 0 => {
@@ -163,6 +169,32 @@ pub(super) fn tick_wood_side_bespoke(
                     }
                 }
                 1 => {
+                    if (down & PROG_KEY_A) != 0 {
+                        out.active_message_id = Some(13);
+                        p.step = 2;
+                        out.finished = false;
+                    } else if (down & PROG_KEY_B) != 0 {
+                        out.active_message_id = None;
+                        p.locked = false;
+                        out.finished = true;
+                    } else {
+                        out.finished = false;
+                    }
+                }
+                2 => {
+                    if (down & PROG_KEY_A) != 0 {
+                        out.active_message_id = Some(14);
+                        p.step = 3;
+                        out.finished = false;
+                    } else if (down & PROG_KEY_B) != 0 {
+                        out.active_message_id = None;
+                        p.locked = false;
+                        out.finished = true;
+                    } else {
+                        out.finished = false;
+                    }
+                }
+                3 => {
                     if (down & (PROG_KEY_A | PROG_KEY_B)) != 0 {
                         out.active_message_id = None;
                         p.locked = false;

@@ -1,6 +1,6 @@
 //! Authentic binary UV and placement tables for `CutawayOverlayEngine` (`prog_overlay.c`).
 
-/// Clock hand UV table (`0x8e5c10` in `sh2pc.exe`, 64 bytes).
+/// Clock hand UV table (`0x008e2f40` in `sh2pc.exe`, 8 × 4 `u16` 12.4 fixed-point entries = 64 bytes).
 pub const OV_CLOCK_UV: [u8; 64] = [
     0, 0, 0, 0, 240, 1, 240, 11, 0, 2, 0, 0, 240, 3, 240, 9, 0, 5, 0, 0, 240, 6, 240, 7, 0, 5, 0,
     8, 240, 6, 240, 9, 0, 7, 0, 0, 240, 8, 240, 11, 0, 9, 0, 0, 240, 10, 240, 9, 0, 12, 0, 0, 240,

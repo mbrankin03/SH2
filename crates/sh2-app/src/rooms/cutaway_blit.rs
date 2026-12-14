@@ -179,6 +179,7 @@ pub(crate) fn blit_cutaway_into_rasterizer(
 
     let draw_x = vx0 + vp_transform.offset_x;
     let draw_y = vy0 + vp_transform.offset_y;
+    let clip_rect = [cx0, cy0, cx1, cy1];
     for quad in quads {
         if let Some(sheet_tex) = cache.get(quad.sheet_name, quality) {
             let tris = quad.to_viewport_triangles(
@@ -187,15 +188,14 @@ pub(crate) fn blit_cutaway_into_rasterizer(
                 vp_transform.draw_width,
                 vp_transform.draw_height,
             );
-            if let Some(clipped) = clip_quad_triangles_to_viewport(&tris, cx0, cy0, cx1, cy1) {
-                rast.blit_overlay_triangles(
-                    &clipped,
-                    &sheet_tex.texture.rgba,
-                    sheet_tex.texture.width,
-                    sheet_tex.texture.height,
-                    quad.alpha,
-                );
-            }
+            rast.blit_overlay_triangles_clipped(
+                &tris,
+                &sheet_tex.texture.rgba,
+                sheet_tex.texture.width,
+                sheet_tex.texture.height,
+                quad.alpha,
+                clip_rect,
+            );
         }
     }
 

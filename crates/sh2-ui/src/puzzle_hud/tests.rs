@@ -80,10 +80,6 @@ fn elevator_panel_hud_renders_distinct_cursor_tints_and_floor_movement() {
 fn puzzle_hud_renders_all_interactive_variants_deterministically() {
     let font = AtlasFont::shared(None);
     let variants = [
-        ActivePuzzleHudSnapshot::Clock {
-            hour: 9,
-            minute: 10,
-        },
         ActivePuzzleHudSnapshot::CoinDesk {
             cursor_slot: 2,
             selected_coin_id: 50,

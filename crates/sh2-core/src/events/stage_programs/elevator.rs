@@ -55,13 +55,6 @@ pub const FLAG_ELEVATOR_DEST_3F: usize = 23;
 /// `StageProgramRunner::active_puzzle_hud` and rendered by `sh2-ui::puzzle_hud` (`SH2-254`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ActivePuzzleHudSnapshot {
-    /// Stage 7 #6: Room 208 Grandfather Clock (`0x0059a690`).
-    Clock {
-        /// Current clock hours (`1..=12`).
-        hour: u8,
-        /// Current clock minutes (`0..=59`).
-        minute: u8,
-    },
     /// Stage 10 #2: Room 105 5-Hole Coin Desk (`0x00598a60`).
     CoinDesk {
         /// Highlighted hole index (`0..=4`).

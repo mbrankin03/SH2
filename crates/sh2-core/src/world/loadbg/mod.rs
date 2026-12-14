@@ -1,10 +1,17 @@
 //! Outdoor Multi-Tile Streaming Planner (`LoadBg/loadbg_2x2.c` & `loadbg_all.c`).
 //!
-//! Verified 1:1 against PS2 prototype `SLUS_202.28`:
-//! - `loadBgAll_SetLoadRequestOutdoor2x2` (`0x00270dd0`): 7 squared-distance priority bands
-//!   (`7500`, `8500`, `9500`, `10500`, `11500`, `12500`, `14000 mm`) + `17500 mm` prefetch cutoff.
-//! - `loadBgAll_PrepareAround` (`0x002715d0`): selects the `2x2` quadrant around the player
-//!   sorted by distance to tile border (`10000.0 - |local_offset|`).
+//! Verified 1:1 against PS2 prototype `SLUS_202.28` and retail PC `sh2pc.exe`:
+//! - `loadBgAll_SetLoadRequestOutdoor2x2` (`SLUS_202.28` `0x00270dd0`): 7 squared-distance
+//!   priority bands (`7500`, `8500`, `9500`, `10500`, `11500`, `12500`, `14000 mm`) + `17500 mm`
+//!   prefetch cutoff (`3.0625e+08` mm², also preserved in `sh2pc.exe` `FUN_00513ab0` at `0x00513f82`).
+//! - `loadBgAll_PrepareAround` (`SLUS_202.28` `0x002715d0`, `sh2pc.exe` `FUN_00513ab0` `0x00513ab0`):
+//!   - Outdoor (`BgIsOut != 0`): selects the `2x2` quadrant around the player sorted by distance to
+//!     tile border (`10000.0 - |local_offset|`).
+//!   - Indoor (`BgIsOut == 0`): evicts all outdoor resident slots via `loadBgAll_ExecLoadRequestIndoor2x2`
+//!     (`0x002714b0`) -> `loadBg2x2_CleanupNonRequest` (`0x0026fd90`) on PS2 (`_lb2x2Ctrl` fixed
+//!     scratchpad slots) and via generation-counter sweep `FUN_00513440` (`0x00513440`, 8 dynamic
+//!     slots at `0x00ac6e38`) on retail PC (`sh2pc.exe` drift: dynamic `malloc`/`free` slots +
+//!     `9e+08` mm² activation threshold for stages `1`, `4`, `17`).
 //! - Native Rust + `wgpu` upgrades (`OutdoorStreamingMode::Native5x5Grid` and
 //!   `OutdoorStreamingMode::NativeWholeTown`) pre-stream a `5x5` neighborhood or the entire
 //!   outdoor stage onto background-loaded GPU buffers while preserving `<area>GB.cam` priority.
@@ -20,7 +27,8 @@ pub const LOADBG_DIST_BANDS_MM: [f32; 7] = [
     7_500.0, 8_500.0, 9_500.0, 10_500.0, 11_500.0, 12_500.0, 14_000.0,
 ];
 
-/// Outer prefetch cutoff in PS2 mm (`0x4d920808` = `17,500.0^2`, `SLUS_202.28` `0x00270f70`).
+/// Outer prefetch cutoff in PS2 mm (`0x4d920808` = `17,500.0^2`, `SLUS_202.28` `0x00270f70`;
+/// `sh2pc.exe` `FUN_00513ab0` `0x00513f82`).
 pub const LOADBG_PREFETCH_CUTOFF_MM: f32 = 17_500.0;
 
 /// A prioritized outdoor `.map` tile load request emitted by [`OutdoorTileStreamer`].
@@ -144,7 +152,8 @@ impl OutdoorTileStreamer {
         }
     }
 
-    /// Clears all resident tracking (e.g. on stage transition).
+    /// Clears all resident tracking (e.g. on indoor stage transition, matching `SLUS_202.28`
+    /// `loadBg2x2_CleanupNonRequest` `0x0026fd90` and `sh2pc.exe` `FUN_00513440` `0x00513440`).
     pub fn reset(&mut self) {
         self.active_area = None;
         self.resident_blocks.clear();
@@ -198,14 +207,18 @@ impl OutdoorTileStreamer {
         player_z_mm: f32,
     ) -> (&TileStreamingPlan, bool) {
         let Some(area) = OutdoorArea::from_stage_id(stage_id) else {
-            let changed = self.cached_plan.area.is_some() || self.last_plan_key.is_some();
-            if changed {
-                self.last_plan_key = None;
-                self.cached_plan.area = None;
-                self.cached_plan.priority_gb_cam = None;
-                self.cached_plan.desired_blocks.clear();
-                self.cached_plan.load_queue.clear();
-                self.cached_plan.evict_blocks.clear();
+            // `SLUS_202.28` `loadBgAll_PrepareAround` (`0x002715d0`) -> `loadBgAll_ExecLoadRequestIndoor2x2`
+            // (`0x002714b0`) -> `loadBg2x2_CleanupNonRequest` (`0x0026fd90`) and `sh2pc.exe`
+            // `FUN_00513ab0` (`0x00513ab0`) -> `FUN_00513440` (`0x00513440`) evict all outdoor
+            // blocks whenever `BgIsOut(stage_id) == 0`. Clear `active_area` and `resident_blocks`
+            // alongside `cached_plan` so re-entering the same outdoor area (e.g. `cb47 -> er05 -> cb47`
+            // or `cb29/cb37 -> er09 -> cb29`) never retains stale residency (`SH2-314`).
+            if self.active_area.is_some()
+                || !self.resident_blocks.is_empty()
+                || self.cached_plan.area.is_some()
+                || self.last_plan_key.is_some()
+            {
+                self.reset();
             }
             return (&self.cached_plan, false);
         };
@@ -445,125 +458,4 @@ impl OutdoorTileStreamer {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_ps2_2x2_quadrant_and_gb_cam_priority() {
-        let mut streamer = OutdoorTileStreamer::new(OutdoorStreamingMode::ClassicPs2LoadBg2x2);
-        // Town East (`cb`, Stage 5): cell (-3, -1) is `cb28`, center (-50000, -10000).
-        // Stand slightly south-east of center -> selects 2x2 quadrant of up to 4 tiles.
-        let plan = streamer.plan(5, -48_000.0, -8_000.0);
-        assert_eq!(plan.area, Some(OutdoorArea::Cb));
-        assert_eq!(plan.priority_gb_cam, Some("bg/cb/cbGB.cam"));
-        assert!(!plan.desired_blocks.is_empty());
-        assert!(plan.desired_blocks.len() <= 4);
-        assert_eq!(plan.desired_blocks[0], 28); // cb28 is nearest
-    }
-
-    #[test]
-    fn test_native_5x5_and_whole_town_residency_modes() {
-        let mut s_5x5 = OutdoorTileStreamer::new(OutdoorStreamingMode::Native5x5Grid);
-        let plan_5x5 = s_5x5.plan(5, -50_000.0, -10_000.0);
-        assert!(plan_5x5.desired_blocks.len() > 4);
-        assert!(plan_5x5.desired_blocks.len() <= 25);
-
-        let mut s_whole = OutdoorTileStreamer::new(OutdoorStreamingMode::NativeWholeTown);
-        let plan_whole = s_whole.plan(5, -50_000.0, -10_000.0);
-        assert_eq!(
-            plan_whole.desired_blocks.len(),
-            crate::world::CB_OUTDOOR_BLOCKS.len()
-        );
-        // Nearest tile is still queued first so background streaming prioritizes the player's immediate area.
-        assert_eq!(plan_whole.load_queue[0].tile.block_no, 28);
-        assert!(plan_whole.evict_blocks.is_empty());
-    }
-
-    #[test]
-    fn test_ps2_2x2_border_distance_includes_neighbors_from_tile_center() {
-        // Standing at the exact center of `ca11` (cell (0, -1), center (10000, -10000))
-        // slightly toward (-X, -Z) selects quadrant: ca11 (0,-1), ca14 (-1,-1), ca12 (0,-2).
-        // `loadBgAll_PrepareAround` (`0x002715d0`) measures border distance (~10,000 mm < 17,500 mm),
-        // NOT center-to-center distance (20,000 mm), so adjacent tiles MUST be included.
-        let mut streamer = OutdoorTileStreamer::new(OutdoorStreamingMode::ClassicPs2LoadBg2x2);
-        let plan = streamer.plan(4, 9_900.0, -10_100.0);
-        assert_eq!(plan.area, Some(OutdoorArea::Ca));
-        assert_eq!(plan.priority_gb_cam, Some("bg/ca/caGB.cam"));
-        assert!(
-            plan.desired_blocks.contains(&11),
-            "current tile ca11 must be desired"
-        );
-        assert!(
-            plan.desired_blocks.contains(&12),
-            "south neighbor ca12 must be desired from ca11 center: {:?}",
-            plan.desired_blocks
-        );
-        assert!(
-            plan.desired_blocks.contains(&14),
-            "west neighbor ca14 must be desired from ca11 center: {:?}",
-            plan.desired_blocks
-        );
-        assert_eq!(plan.load_queue[0].tile.block_no, 11);
-        assert!(plan.load_queue[0].distance_mm < 1.0);
-        assert!(plan.load_queue[1].distance_mm < 10_000.0);
-    }
-
-    #[test]
-    fn test_mark_resident_for_area_prevents_requeue_and_enables_eviction() {
-        let mut streamer = OutdoorTileStreamer::new(OutdoorStreamingMode::ClassicPs2LoadBg2x2);
-        // Simulate synchronous entry-tile seeding of `ca11` before any `plan()` call
-        // (when `active_area` is still `None`).
-        streamer.mark_resident_for_area(OutdoorArea::Ca, 11);
-
-        // First plan in `ca11` must NOT re-queue `11` because it is already resident.
-        let plan1 = streamer.plan(4, 5_000.0, -15_000.0);
-        assert!(plan1.desired_blocks.contains(&11));
-        assert!(
-            !plan1.load_queue.iter().any(|r| r.tile.block_no == 11),
-            "seeded entry tile ca11 must not be re-queued"
-        );
-
-        // Walking far down the trail into Graveyard (`ca20`, cell (-4, -1)) must evict `11`.
-        let plan2 = streamer.plan(4, -75_000.0, -15_000.0);
-        assert!(
-            plan2.evict_blocks.contains(&11),
-            "seeded entry tile ca11 must be evicted when leaving its 2x2 quadrant, got {:?}",
-            plan2.evict_blocks
-        );
-    }
-
-    #[test]
-    fn test_force_replan_at_reemits_all_desired_tiles_while_stationary() {
-        let mut streamer = OutdoorTileStreamer::new(OutdoorStreamingMode::ClassicPs2LoadBg2x2);
-        // Initial streaming in Stage 4 Forest Trail (`ca11`, `ca12`, `ca14`).
-        let initial = streamer
-            .plan_if_changed(4, 5_000.0, -15_000.0)
-            .expect("initial outdoor plan must emit");
-        for &b in &initial.desired_blocks {
-            streamer.mark_resident(b);
-        }
-        // Drain the post-residency plan update, then verify stationary ticks return `None`.
-        let _ = streamer.plan_if_changed(4, 5_000.0, -15_000.0);
-        assert!(
-            streamer.plan_if_changed(4, 5_000.0, -15_000.0).is_none(),
-            "stationary tick with unchanged residency must not re-emit"
-        );
-
-        // Hot-swap texture quality while completely stationary -> `force_replan_at` must
-        // immediately re-emit all desired blocks in `load_queue`, nearest tile (`ca11`) first.
-        let replan = streamer.force_replan_at(4, 5_000.0, -15_000.0).expect(
-            "force_replan_at must immediately emit plan for outdoor stage while stationary",
-        );
-        assert_eq!(replan.area, Some(OutdoorArea::Ca));
-        assert_eq!(replan.desired_blocks, initial.desired_blocks);
-        let queued_blocks: Vec<u16> = replan.load_queue.iter().map(|r| r.tile.block_no).collect();
-        assert_eq!(queued_blocks, initial.desired_blocks);
-        assert_eq!(queued_blocks[0], 11);
-
-        // Subsequent stationary tick before uploads finish must not redundantly re-emit.
-        assert!(streamer.plan_if_changed(4, 5_000.0, -15_000.0).is_none());
-
-        // Indoor stages (e.g. Stage 2 Restroom `er01`) return `None`.
-        assert!(streamer.force_replan_at(2, 0.0, 0.0).is_none());
-    }
-}
+mod tests;

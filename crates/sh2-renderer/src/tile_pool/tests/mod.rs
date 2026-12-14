@@ -3,6 +3,8 @@ use crate::RendererConfig;
 use sh2_assets::formats::map::MapFile;
 use std::collections::HashMap;
 
+mod streaming_plan;
+
 #[test]
 fn stale_generation_result_preserves_live_in_flight_and_upload_budget() {
     let Some(ctx) = RenderContext::new_headless(RendererConfig::default()) else {

@@ -21,7 +21,7 @@ use std::thread::JoinHandle;
 use sh2_assets::formats::texture::TextureLoader;
 use sh2_core::collision::CollisionWorld;
 use sh2_core::config::WorldTextureQuality;
-use sh2_core::world::{OutdoorArea, TileStreamingPlan};
+use sh2_core::world::OutdoorArea;
 
 use crate::context::RenderContext;
 use crate::gpu_map::GpuMap;
@@ -194,7 +194,7 @@ impl GpuOutdoorTilePool {
 
     /// Atomically advances the pool generation counter and immediately drains any queued
     /// completions from `result_rx` so stale decoded tile payloads are freed right away (`SH2-294`).
-    fn bump_generation_and_drain(&mut self) {
+    pub(super) fn bump_generation_and_drain(&mut self) {
         self.generation.fetch_add(1, Ordering::AcqRel);
         while self.result_rx.try_recv().is_ok() {}
     }
@@ -244,84 +244,6 @@ impl GpuOutdoorTilePool {
                 collision,
             },
         );
-    }
-
-    /// Submits new tile load requests and evicts out-of-range tiles according to `plan`.
-    ///
-    /// Returns the number of newly queued background load jobs.
-    pub fn apply_plan(&mut self, plan: &TileStreamingPlan) -> usize {
-        let Some(area) = plan.area else {
-            return 0;
-        };
-
-        if self.active_area != Some(area) {
-            self.bump_generation_and_drain();
-            self.active_area = Some(area);
-            self.resident.clear();
-            self.in_flight.clear();
-            self.collision_dirty = false;
-            self.tex_cache.prune_dead();
-        }
-
-        let desired: HashSet<u16> = plan.desired_blocks.iter().copied().collect();
-        let mut evicted_collision = false;
-        let prev_resident_len = self.resident.len();
-        self.resident.retain(|&block_no, tile| {
-            let keep = desired.contains(&block_no) && !plan.evict_blocks.contains(&block_no);
-            if !keep && tile.collision.is_some() {
-                evicted_collision = true;
-            }
-            keep
-        });
-        if self.resident.len() != prev_resident_len {
-            self.tex_cache.prune_dead();
-        }
-        if evicted_collision {
-            self.collision_dirty = true;
-        }
-        self.in_flight.retain(|&(in_area, block_no)| {
-            in_area == area && desired.contains(&block_no) && !plan.evict_blocks.contains(&block_no)
-        });
-
-        let mut queued = 0usize;
-        if let Some(tx) = &self.job_tx {
-            for req in &plan.load_queue {
-                let block_no = req.tile.block_no;
-                let already_at_target_quality = self.resident.get(&block_no).is_some_and(|t| {
-                    Self::tile_matches_policy(
-                        t,
-                        self.texture_quality,
-                        self.enable_sh2ee_world_fixes,
-                    )
-                });
-                if already_at_target_quality || self.in_flight.contains(&(area, block_no)) {
-                    continue;
-                }
-                let map_name = format!("{}{:02}", area.prefix(), block_no);
-                let current_gen = self.generation.load(Ordering::Acquire);
-                if tx
-                    .send(LoadJob {
-                        generation: current_gen,
-                        area,
-                        block_no,
-                        map_rel_path: req.map_rel_path.clone(),
-                        cld_rel_path: req.tile.cld_rel_path(),
-                        map_name,
-                        data_dir: self.data_dir.clone(),
-                        texture_loader: Arc::clone(&self.texture_loader),
-                        resident_tex_keys: self.tex_cache.resident_keys_handle(),
-                        texture_quality: self.texture_quality,
-                        enable_sh2ee_world_fixes: self.enable_sh2ee_world_fixes,
-                        supports_bc: self.supports_bc,
-                    })
-                    .is_ok()
-                {
-                    self.in_flight.insert((area, block_no));
-                    queued += 1;
-                }
-            }
-        }
-        queued
     }
 
     /// Drains up to `max_uploads_per_frame` completed `.map` + `.cld` tiles from background
@@ -494,6 +416,7 @@ impl Drop for GpuOutdoorTilePool {
 }
 
 mod loader;
+mod plan;
 #[cfg(test)]
 mod tests;
 mod tex_cache;

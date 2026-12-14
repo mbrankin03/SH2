@@ -92,6 +92,10 @@ pub(crate) fn sync_continuous_weapon_sfx(
         state.combat_arena.player.continuous_weapon_sfx()
     };
 
+    let chainsaw_rebounding = state.combat_arena.player.weapon
+        == sh2_core::combat::WeaponGrip::Chainsaw
+        && state.combat_arena.player.mode == sh2_core::combat::CombatMode::Rebound;
+
     // 1. Hyper Spray continuous hiss (`0x2b27`).
     if let (Some(eng), Some(bank)) = (state.audio_engine.as_mut(), state.audio_bank.as_mut()) {
         if let Some(vol) = desired.hyper_spray_vol {
@@ -100,12 +104,7 @@ pub(crate) fn sync_continuous_weapon_sfx(
         } else {
             bank.stop_looping_se_id(sh2_core::combat::SE_HYPER_SPRAY_SHOT);
         }
-        if paused
-            || (state.combat_arena.player.weapon == sh2_core::combat::WeaponGrip::Chainsaw
-                && state.combat_arena.player.mode == sh2_core::combat::CombatMode::Rebound)
-        {
-            // `SLUS_202.28` `m3_play.c:1384` & `sh2pc_00530000.c:2514`: `shSdSeStop(0x2b25)` on
-            // Chainsaw wall rebound (and pause).
+        if paused {
             bank.stop_spatial_se(sh2_audio::SE_CHAINSAW_ATTACK);
         }
     }
@@ -124,13 +123,22 @@ pub(crate) fn sync_continuous_weapon_sfx(
         CampaignChainsawStepParams {
             player_pos_mm: player_pos,
             dt_secs,
-            attack_started_this_frame: chainsaw_attack_started,
+            // Suppress attack rev trigger if a multi-tick catch-up frame both started a swing and
+            // rebounded in the same render frame (`SLUS_202.28` `m3_play.c:1384`).
+            attack_started_this_frame: chainsaw_attack_started && !chainsaw_rebounding,
             hit_this_frame: chainsaw_hit,
             paused,
             enable_chainsaw_sound_fix,
         },
     );
     crate::audio_dispatch::dispatch_chainsaw_audio(state, out, enable_chainsaw_sound_fix);
+    if chainsaw_rebounding {
+        // `SLUS_202.28` `m3_play.c:1384` & `sh2pc_00530000.c:2514`: `shSdSeStop(0x2b25)` after
+        // dispatch so a multi-tick rebound frame never leaves the attack rev playing.
+        if let Some(bank) = state.audio_bank.as_mut() {
+            bank.stop_spatial_se(sh2_audio::SE_CHAINSAW_ATTACK);
+        }
+    }
 }
 
 #[cfg(test)]

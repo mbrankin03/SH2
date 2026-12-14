@@ -125,6 +125,10 @@ pub struct SimulationCore {
     /// Smoothed Search View right-stick neck angles (`PlayerCheckNeckAngle` `0x00108e10` ->
     /// `vcPreSetCharaDataForCamera` `0x0026f780`) driving `vcMakeFarWatchTgtPos` (`0x00199760`).
     pub search_neck_look: crate::animation::HeadLookTracker,
+    /// Set by the runtime when `CombatController::mode != CombatMode::Free` (`Raise`/`Ready`/
+    /// `Swing`/`Shot`/`Rebound`/`Lower`/`Hurt`/`Stomp`) so Search View camera and James head-look
+    /// suppress in exact lockstep (`PlayerCheckNeckAngle` `0x00108e10`, `m3_play.c:1502-1581`).
+    pub combat_search_view_suppressed: bool,
     /// Reusable zero-allocation scratch buffer for [`Self::sync_camera_enemies_from_ai`].
     pub(crate) camera_enemy_scratch: Vec<crate::event_camera::EnemyCameraTarget>,
 }
@@ -209,6 +213,7 @@ impl SimulationCore {
             cam_event_road_locked: false,
             hero_head_bone_model: None,
             search_neck_look: crate::animation::HeadLookTracker::default(),
+            combat_search_view_suppressed: false,
             camera_enemy_scratch: Vec::with_capacity(crate::event_camera::VC_MAX_CAMERA_TARGETS),
         }
     }

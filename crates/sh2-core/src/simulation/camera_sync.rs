@@ -119,7 +119,7 @@ impl SimulationCore {
     }
 
     /// Synchronizes Search View (`PlayerSearchVIewButtonCheck` `0x00110e10`,
-    /// `vcPreSetDataInVC_WORK` `0x00196ba0` `view/vc_main.c:748-754`), steps smoothed right-stick
+    /// `vcPreSetDataInVC_WORK` `0x00196be0` `view/vc_main.c:729-754`), steps smoothed right-stick
     /// neck angles (`PlayerCheckNeckAngle` `0x00108e10`, `Chacter/m3_play.c:1564-1573`), and ticks
     /// [`crate::camera::Ps2CameraController`] (`vcPreSetCharaDataForCamera` `0x0026f780`,
     /// `view/vc_play.c:37-38`).
@@ -127,12 +127,14 @@ impl SimulationCore {
         let is_classic_ps2 = self.modern_camera.active_mode
             == crate::modern_camera::GameplayCameraMode::ClassicPs2Rail;
         // `PlayerSearchVIewButtonCheck` (`0x00110e10`, `m3_play.c:5534-5546`): Search View is
-        // suppressed during cutscenes/events/combat animations (`animation_locked` / `event_anim`).
+        // suppressed during cutscenes/events/combat states (`animation_locked`, `demo_event_active`,
+        // `event_anim`, `ready_weapon_pressed`, or any non-`Free` `CombatMode`).
         let suppressed = !is_classic_ps2
             || self.animation_locked
             || self.demo_event_active
             || !matches!(self.event_anim, PlayerEventAnimState::None)
-            || self.input.state.ready_weapon_pressed;
+            || self.input.state.ready_weapon_pressed
+            || self.combat_search_view_suppressed;
         let search_active = !suppressed && self.input.state.search_view_active;
         self.camera.search_button_pressed = search_active;
 

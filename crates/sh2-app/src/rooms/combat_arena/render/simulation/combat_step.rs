@@ -133,7 +133,8 @@ pub(super) fn step_combat_arena_ticks(
             .apply_control_options(&state.menu_ctrl.options_menu.original_config.controls);
 
         // `SH2-319`: only feed `r2_analog_pressure` as `attack_pressure` when `R2` (`0x80000`) is
-        // actually bound to `Action` (`actions[5]`). On PS2 Type 1/2/3 (`actions[5] = Cross`,
+        // bound to `Action` (`actions[5]`) OR Modern FPS aiming remaps `R2 -> Attack`
+        // (`remap_gamepad_for_modern_fps_aiming` in `sh2-core`). On PS2 Type 1/2/3 (`actions[5] = Cross`,
         // `actions[10] = R2 = Aim`), holding R2 to ready a melee weapon sets `r2 = 1.0` (`255 >= 193`),
         // which previously bypassed the 200 ms tap/hold timer and forced Heavy melee on every press.
         let action_binding_mask = state
@@ -143,9 +144,13 @@ pub(super) fn step_combat_arena_ticks(
             .controls
             .ps2_bindings
             .actions[5];
+        let modern_fps_r2_is_attack = state.sim_core.modern_camera.enable_modern_fps_aiming
+            && state.sim_core.active_camera_mode()
+                == sh2_core::modern_camera::GameplayCameraMode::FirstPerson;
         let attack_pressure = resolve_controller_attack_pressure(
             state.sim_core.input.state.r2_analog_pressure,
             action_binding_mask,
+            modern_fps_r2_is_attack,
         );
         let combat_input = sh2_core::combat::CombatInputSnapshot {
             ready_held,
@@ -210,18 +215,22 @@ pub(super) fn step_combat_arena_ticks(
         }
         drain_tick_combat_sfx(&mut state.combat_arena, &mut triggered_sfx);
         // `SLUS_202.28` `shBattleGetResult` (`0x001233a0`, `sh_character_battle.c:1687`:
-        // `DAT_003c8379 = 4` / `m3_play_efect.c:1036`): heavy controller rumble on melee wall
-        // contact across ALL action difficulties.
+        // `DAT_003c8379 = 4`) -> `PlayerCheckDualShock` (`0x00286030`, `m3_play_efect.c:1036-1037`:
+        // `DSR_Entry0(1.0f, 0x34d7a0, 0)`): DSR track 0 (`0x0034d7c0`) drives `actuator_type = 0`
+        // (`Sequencer_Type_Hispeed` `0x00233050`, DualShock 2 high-speed/light motor) from
+        // `t0 = 0.0272728 s` (`0x3cdf6b33`) to `t1 = 0.0848488 s` (`0x3dadc530` ≈ `5` ticks @ 60 Hz)
+        // on melee wall contact across ALL action difficulties.
         if state.combat_arena.wall_hit_rumble_pending {
+            const WALL_HIT_RUMBLE_DURATION_TICKS: u16 = 5;
             state.combat_arena.wall_hit_rumble_pending = false;
             state
                 .sim_core
                 .input
                 .trigger_haptics(sh2_core::HapticFeedback {
-                    heavy_rumble: 1.0,
-                    light_rumble: 0.0,
+                    heavy_rumble: 0.0,
+                    light_rumble: 1.0,
                     heartbeat_pulse: 0.0,
-                    duration_ticks: 8,
+                    duration_ticks: WALL_HIT_RUMBLE_DURATION_TICKS,
                 });
         }
         gun_fx::step_and_emit_gun_fx(
@@ -350,7 +359,8 @@ pub(super) fn step_combat_arena_ticks(
 }
 
 /// Converts `r2_analog_pressure` into a PS2 `0..=255` melee attack pressure sample **only** when
-/// `R2` (`0x80000`) is bound to the `Action` slot (`ps2_bindings.actions[5]`).
+/// `R2` (`0x80000`) is bound to the `Action` slot (`ps2_bindings.actions[5]`) or Modern FPS aiming
+/// remaps `R2 -> Attack` (`modern_fps_r2_is_attack`).
 ///
 /// On standard PS2 Type 1/2/3 (`Action = Cross`, `Aim = R2`), holding `R2` to aim must return
 /// `None` so digital face-button taps use the `200 ms` Light/Heavy tap-vs-hold timer instead of
@@ -358,9 +368,11 @@ pub(super) fn step_combat_arena_ticks(
 pub(crate) fn resolve_controller_attack_pressure(
     r2_analog_pressure: f32,
     ps2_action_binding_mask: u32,
+    modern_fps_r2_is_attack: bool,
 ) -> Option<u8> {
     const PS2_PAD_R2_MASK: u32 = 0x80000;
-    if (ps2_action_binding_mask & PS2_PAD_R2_MASK) != 0 && r2_analog_pressure > 0.0 {
+    let r2_is_attack = (ps2_action_binding_mask & PS2_PAD_R2_MASK) != 0 || modern_fps_r2_is_attack;
+    if r2_is_attack && r2_analog_pressure > 0.0 {
         Some((r2_analog_pressure * 255.0).round().clamp(1.0, 255.0) as u8)
     } else {
         None

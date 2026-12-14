@@ -237,6 +237,12 @@ impl HeadLookTracker {
 /// `sh2pc.exe` `0x00535da6`, `sh2pc_00530000.c:2677-2682`):
 /// - `yaw = stick_x * 0.8` rad (`[-0.8, +0.8]`)
 /// - `pitch = stick_y * 0.5` rad upward (`stick_y >= 0`) or `stick_y * 0.4` rad downward (`[-0.4, +0.5]`)
+///
+/// Note: Both `SLUS_202.28` (`m3_play.c:1567`) and `sh2pc.exe` (`sh2pc_00530000.c:2677`) contain
+/// an original Team Silent typo that branched on yaw (`stick_x * 0.8 < 0.0`) instead of pitch when
+/// choosing `0.5` vs `0.4` immediately before clamping pitch to `[-0.4, +0.5]`. Branching on
+/// `sy >= 0.0` here intentionally preserves the symmetric upward (`+0.5`) / downward (`-0.4`) pitch
+/// range without coupling vertical sensitivity to horizontal stick sign.
 #[must_use]
 pub fn compute_search_view_neck_angles(stick_x: f32, stick_y: f32) -> (f32, f32) {
     let sx = stick_x.clamp(-1.0, 1.0);

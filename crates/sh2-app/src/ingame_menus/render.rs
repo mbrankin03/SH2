@@ -16,11 +16,16 @@ use super::assets::{ensure_examine_tex_loaded, ensure_item_messages_loaded, ensu
 
 /// Renders the Save/Load menu onto `menu_rasterizer` with `SH2-177` 64-bit state fingerprinting
 /// so 4K overlays skip redundant clears and `write_texture` uploads on static frames (`SH2-124`).
+///
+/// When `fade_overlay` is `Some((rgb, alpha))` with `alpha > 0`, composites the fullscreen
+/// colored screen fade (e.g., `mcSaveMenu` `0x00242c70` / `sh2pc.exe` `0x00453d60` `1.5s` pure-red
+/// fade-in `0xFFFF0000` or `1.5s` black exit fade-out) cleanly over the Save/Load UI.
 pub(crate) fn render_save_load_overlay(
     state: &mut AppState,
     encoder: &mut wgpu::CommandEncoder,
     surface_view: &wgpu::TextureView,
     font: &AtlasFont,
+    fade_overlay: Option<([u8; 3], u8)>,
 ) {
     let scenario = state.menu_ctrl.title_sm.selected_scenario;
     ensure_savebg_loaded(state, scenario);
@@ -57,6 +62,16 @@ pub(crate) fn render_save_load_overlay(
     } else {
         h.write_u8(0);
     }
+    let fade_rgba =
+        fade_overlay.and_then(|(rgb, a)| (a > 0).then_some([rgb[0], rgb[1], rgb[2], a]));
+    if let Some(rgba) = fade_rgba {
+        h.write_u8(1);
+        for c in rgba {
+            h.write_u8(c);
+        }
+    } else {
+        h.write_u8(0);
+    }
     let fp = h.finish();
     state.reset_hud_overlay_tint();
     let needs_redraw = state.menu_overlay_fingerprint != Some(fp);
@@ -69,6 +84,11 @@ pub(crate) fn render_save_load_overlay(
             let norm_x = (mx as f32) / state.surface_config.width.max(1) as f32;
             let norm_y = (my as f32) / state.surface_config.height.max(1) as f32;
             sh2_ui::menu::draw_pc_mouse_cursor(&mut state.menu_rasterizer, norm_x, norm_y);
+        }
+        if let Some(rgba) = fade_rgba {
+            let w = state.menu_rasterizer.width;
+            let h_px = state.menu_rasterizer.height;
+            state.menu_rasterizer.fill_rect(0, 0, w, h_px, rgba);
         }
         state.menu_overlay_fingerprint = Some(fp);
     }
@@ -127,7 +147,7 @@ pub(crate) fn render_overlay(
         }
         state.present_hud_overlay(encoder, surface_view, needs_redraw);
     } else if state.ingame_menus.save_load.is_some() {
-        render_save_load_overlay(state, encoder, surface_view, font);
+        render_save_load_overlay(state, encoder, surface_view, font, None);
     } else if state.ingame_menus.map_viewer.is_open {
         state.reset_hud_overlay_tint();
         let cur_id = state.ingame_menus.map_viewer.current_map_id;

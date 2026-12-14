@@ -18,6 +18,7 @@ pub(super) fn render_hud(
         return;
     };
     let fade_alpha = orch.fade.black_alpha();
+    let fade_rgb = orch.fade.rgb_u8();
     let phase_snapshot = orch.phase.clone();
     let play_time_secs = orch.play_time_secs;
 
@@ -56,14 +57,31 @@ pub(super) fn render_hud(
             state.present_hud_overlay(encoder, surface_view, needs_redraw);
             return;
         }
-        CampaignPhase::OverlayMenu(OverlayMenuKind::Save) => {
-            if state.ingame_menus.save_load.is_none() {
+        CampaignPhase::OverlayMenu(OverlayMenuKind::Save) | CampaignPhase::SaveMenuFadeOut => {
+            if state.ingame_menus.save_load.is_none()
+                && matches!(
+                    phase_snapshot,
+                    CampaignPhase::OverlayMenu(OverlayMenuKind::Save)
+                )
+            {
                 state.ingame_menus.save_load = Some(crate::ingame_menus::build_save_load_screen(
                     state,
                     sh2_ui::SaveLoadMode::Save,
                 ));
             }
-            crate::ingame_menus::render_save_load_overlay(state, encoder, surface_view, font);
+            let fade_u8 = if fade_alpha > 0.005 {
+                (fade_alpha.clamp(0.0, 1.0) * 255.0).round() as u8
+            } else {
+                0
+            };
+            let fade_overlay = (fade_u8 > 0).then_some((fade_rgb, fade_u8));
+            crate::ingame_menus::render_save_load_overlay(
+                state,
+                encoder,
+                surface_view,
+                font,
+                fade_overlay,
+            );
             return;
         }
         CampaignPhase::EndingCredits {
@@ -327,6 +345,11 @@ pub(super) fn render_hud(
         }
         h.write_u8(active_yes_no.map_or(0, |s| s + 1));
         h.write_u8(fade_u8);
+        if fade_u8 > 0 {
+            h.write_u8(fade_rgb[0]);
+            h.write_u8(fade_rgb[1]);
+            h.write_u8(fade_rgb[2]);
+        }
         let fp = h.finish();
 
         state.reset_hud_overlay_tint();
@@ -377,9 +400,13 @@ pub(super) fn render_hud(
             if fade_u8 > 0 {
                 let w = state.menu_rasterizer.width;
                 let h_px = state.menu_rasterizer.height;
-                state
-                    .menu_rasterizer
-                    .fill_rect(0, 0, w, h_px, [0, 0, 0, fade_u8]);
+                state.menu_rasterizer.fill_rect(
+                    0,
+                    0,
+                    w,
+                    h_px,
+                    [fade_rgb[0], fade_rgb[1], fade_rgb[2], fade_u8],
+                );
             }
             state.menu_overlay_fingerprint = Some(fp);
         }

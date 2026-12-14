@@ -10,10 +10,23 @@ use crate::simulation::SimulationCore;
 use super::super::connect::{step_connect_pipeline, ConnectRequest, ConnectStepOutcome};
 use super::super::gameplay::{run_prologue, sync_outdoor_streaming};
 use super::super::io::{CampaignEffects, CampaignTickInput};
-use super::super::state::{CampaignPhase, ConnectStep, OverlayMenuKind};
+use super::super::state::{
+    CampaignPhase, ConnectStep, FadeColor, OverlayMenuKind, SAVE_EXIT_FADE_OUT_BLACK_DURATION_SECS,
+    SAVE_FADE_IN_RED_DURATION_SECS, SAVE_RETURN_FADE_IN_BLACK_DURATION_SECS,
+};
 use super::CampaignOrchestrator;
 
 impl CampaignOrchestrator {
+    /// Begins the retail Save UI exit fade-out (`sh2pc.exe` `FUN_00453d60` `0x00453d60` case
+    /// `0xf`: `FUN_004eeab0(1, 1.5f)` black fade-out) before returning to
+    /// [`CampaignPhase::ActiveGameplay`] with `EventExecSave` step `6`'s `1.2s` black fade-in.
+    pub fn begin_save_menu_exit(&mut self) {
+        self.player_locked = true;
+        self.fade
+            .start_fade_out_colored(FadeColor::Black, SAVE_EXIT_FADE_OUT_BLACK_DURATION_SECS);
+        self.phase = CampaignPhase::SaveMenuFadeOut;
+    }
+
     /// Advances the unified campaign loop by one frame (`PlayableMain` `0x0020b3c0`), writing
     /// per-frame side effects into caller-owned `effects` (preserving `Vec` capacities across ticks).
     pub fn step_into(
@@ -71,8 +84,47 @@ impl CampaignOrchestrator {
                     self.step_active_gameplay(sim, input, dt_sec, effects);
                 } else if input.overlay_toggle == Some(kind) || input.cancel_pressed {
                     if kind == OverlayMenuKind::Save {
-                        self.active_save_point_name_id = None;
+                        if self.fade.is_fully_clear() {
+                            self.begin_save_menu_exit();
+                        }
+                    } else {
+                        if kind == OverlayMenuKind::Map {
+                            self.active_program_map_id = None;
+                        }
+                        self.phase = CampaignPhase::ActiveGameplay;
                     }
+                }
+            }
+            CampaignPhase::SavePointFadeOut { .. } => {
+                self.player_locked = true;
+                effects.fade_alpha = self.fade.black_alpha();
+                if self.fade.is_fully_black() {
+                    // `SLUS_202.28` `mcSaveMenu` case `1` (`0x00242c70`) / `sh2pc.exe`
+                    // `FUN_00453d60` (`0x00453d60`): reveal Save UI with `1.5s` pure-red
+                    // fade-in (`0xc`, `0xFFFF0000`).
+                    self.fade.start_fade_in_colored(
+                        FadeColor::Red,
+                        SAVE_FADE_IN_RED_DURATION_SECS,
+                        false,
+                    );
+                    effects.fade_alpha = self.fade.black_alpha();
+                    self.phase = CampaignPhase::OverlayMenu(OverlayMenuKind::Save);
+                }
+            }
+            CampaignPhase::SaveMenuFadeOut => {
+                self.player_locked = true;
+                effects.fade_alpha = self.fade.black_alpha();
+                if self.fade.is_fully_black() {
+                    // `SLUS_202.28` `EventExecSave` step `6` (`0x001aab10`) / `sh2pc.exe`
+                    // `FUN_0048c1d0` (`0x0048c1d0`): `FUN_004eeab0(4, 0.0)` (`1.2s` black
+                    // fade-in back to gameplay).
+                    self.active_save_point_name_id = None;
+                    self.fade.start_fade_in_colored(
+                        FadeColor::Black,
+                        SAVE_RETURN_FADE_IN_BLACK_DURATION_SECS,
+                        self.delayed_fade_in_fix,
+                    );
+                    effects.fade_alpha = self.fade.black_alpha();
                     self.phase = CampaignPhase::ActiveGameplay;
                 }
             }

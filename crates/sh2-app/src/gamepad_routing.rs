@@ -396,6 +396,8 @@ fn route_gameplay_hotkeys_or_store(state: &mut AppState, gp: GamepadSnapshot) {
             Some(
                 sh2_core::campaign::CampaignPhase::GameOverFadeOut
                     | sh2_core::campaign::CampaignPhase::GameOver
+                    | sh2_core::campaign::CampaignPhase::SavePointFadeOut { .. }
+                    | sh2_core::campaign::CampaignPhase::SaveMenuFadeOut
             )
         );
         let in_fmv_or_cutscene = state.campaign_orchestrator.as_ref().is_some_and(|o| {

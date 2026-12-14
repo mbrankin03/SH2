@@ -456,12 +456,43 @@ pub(crate) fn open_map_direct(state: &mut AppState, from_inventory: bool) {
     }
 }
 
+/// Opens a specific Area Map sheet requested by a stage program (`sh2pc.exe` `FUN_0049c580`
+/// `0x0049c580` + `FUN_0049e060` `0x0049e060`, e.g., Stage 2 `ev_prog[4]` `0x005a1830` opening
+/// South Vale East `map_id = 2` for Neely's Bar POI marking).
+pub(crate) fn open_map_by_id(state: &mut AppState, map_id: u8, play_sfx: bool) {
+    let pos = state.sim_core.scenario.player_position;
+    let room_id = resolve_live_map_room_id(
+        state.sim_core.scenario.current_stage,
+        [pos.x, pos.y, pos.z],
+        state.active_maria,
+    );
+    open_map_sheet_with_sfx(state, map_id, map_id, room_id, false, play_sfx);
+}
+
 fn open_map_sheet(
     state: &mut AppState,
     map_id: u8,
     selected_map_id: u8,
     room_id: usize,
     from_inventory: bool,
+) {
+    open_map_sheet_with_sfx(
+        state,
+        map_id,
+        selected_map_id,
+        room_id,
+        from_inventory,
+        true,
+    );
+}
+
+fn open_map_sheet_with_sfx(
+    state: &mut AppState,
+    map_id: u8,
+    selected_map_id: u8,
+    room_id: usize,
+    from_inventory: bool,
+    play_sfx: bool,
 ) {
     state.clear_held_gameplay_keys();
     state.ingame_menus.held_map_pan = [false; 4];
@@ -482,7 +513,9 @@ fn open_map_sheet(
     );
     state.ingame_menus.map_viewer.start_fade_in();
     ensure_map_sheet_loaded(state, map_id);
-    play_map_paper_sfx(state);
+    if play_sfx {
+        play_map_paper_sfx(state);
+    }
 }
 
 /// Restores [`CampaignPhase::ActiveGameplay`] when a direct Paper Map open request is rejected
@@ -495,6 +528,7 @@ pub(crate) fn restore_gameplay_phase_on_map_reject(
         orch.phase,
         sh2_core::campaign::CampaignPhase::OverlayMenu(sh2_core::campaign::OverlayMenuKind::Map)
     ) {
+        orch.active_program_map_id = None;
         orch.phase = sh2_core::campaign::CampaignPhase::ActiveGameplay;
     }
 }
@@ -510,6 +544,7 @@ pub(crate) fn restore_gameplay_phase_on_map_close(
         orch.phase,
         sh2_core::campaign::CampaignPhase::OverlayMenu(sh2_core::campaign::OverlayMenuKind::Map)
     ) {
+        orch.active_program_map_id = None;
         orch.phase = sh2_core::campaign::CampaignPhase::ActiveGameplay;
     }
     // `gamemain.c:448` (`ScreenEffectFadeStart(0x3f99999a, 4)`): fade gameplay back in

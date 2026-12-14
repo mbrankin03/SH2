@@ -75,6 +75,9 @@ pub struct StageProgramRunner {
     requested_demo_post_pose: Option<([f32; 3], f32)>,
     /// Save point ID requested to open the Save Menu (`SavePointSet` + `mode = 9`, e.g. Stage 4 Well `2`).
     open_save_point_id: Option<u16>,
+    /// Area Map sheet ID requested by a stage program (`sh2pc.exe` `FUN_0049c580` `0x0049c580`
+    /// + `FUN_0049e060` `0x0049e060`, e.g., Stage 2 `ev_prog[4]` `0x005a1830` -> `map_id = 2`).
+    open_map_id: Option<u8>,
     /// Sub-scenario / main game ending bit triggered by `p_game_end`, if any.
     triggered_ending: Option<u8>,
     /// Main ending selected by `EvProgEndingJudge` (`Stage 44 #6`, `0x00576490`), if evaluated.
@@ -143,6 +146,7 @@ impl StageProgramRunner {
         self.requested_demo_id = None;
         self.requested_demo_post_pose = None;
         self.open_save_point_id = None;
+        self.open_map_id = None;
         self.pending_walkback_delta = None;
         self.pending_player_teleport = None;
         self.pending_event_move_target = None;
@@ -165,6 +169,7 @@ impl StageProgramRunner {
         self.stop_sound_effects.clear();
         self.positional_sound_effects.clear();
         self.open_save_point_id = None;
+        self.open_map_id = None;
         self.pending_walkback_delta = None;
         self.pending_player_teleport = None;
         self.pending_event_move_target = None;
@@ -242,6 +247,12 @@ impl StageProgramRunner {
     /// Consumes and returns any save point ID requesting the Save Menu (`SavePointSet` + `mode = 9`).
     pub fn take_open_save_point_id(&mut self) -> Option<u16> {
         self.open_save_point_id.take()
+    }
+
+    /// Consumes and returns any Area Map sheet ID requested by a stage program (`FUN_0049c580`
+    /// `0x0049c580` + `FUN_0049e060` `0x0049e060`).
+    pub fn take_open_map_id(&mut self) -> Option<u8> {
+        self.open_map_id.take()
     }
 
     /// Returns any ending triggered by `p_game_end`.

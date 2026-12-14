@@ -128,6 +128,9 @@ impl StageProgramRunner {
         if let Some(save_id) = out.open_save_point_id {
             self.open_save_point_id = Some(save_id);
         }
+        if let Some(map_id) = out.open_map_id {
+            self.open_map_id = Some(map_id);
+        }
         if let Some(delta) = out.walkback_delta {
             self.pending_walkback_delta = Some(delta);
         }

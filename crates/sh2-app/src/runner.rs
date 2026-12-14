@@ -240,6 +240,8 @@ impl ApplicationHandler for SilentHillApp {
                             Some(
                                 sh2_core::campaign::CampaignPhase::GameOverFadeOut
                                     | sh2_core::campaign::CampaignPhase::GameOver
+                                    | sh2_core::campaign::CampaignPhase::SavePointFadeOut { .. }
+                                    | sh2_core::campaign::CampaignPhase::SaveMenuFadeOut
                             )
                         );
                         match key_code {

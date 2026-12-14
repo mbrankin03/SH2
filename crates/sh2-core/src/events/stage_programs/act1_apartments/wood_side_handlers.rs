@@ -1,6 +1,7 @@
 //! Act 1A Wood Side Apartments (`Stages 6..=9`) bespoke interactive `ev_prog` handlers.
 //!
 //! Disassembled 1:1 from retail `sh2pc.exe` (`0x005992d0..0x0059c500`):
+//! - Stage 7 `#1` (`0x00599d90`): Room 208 (`ap42`) wall writing cutaway (`apt_clock_name`, `msg 7`, `msg 8`, `flag 74`).
 //! - Stage 7 `#3` (`0x0059bff0`): Room 208 closed clock inspection (`apt_clock_close`, `msg 11`).
 //! - Stage 7 `#4` (`0x0059a4d0`): Retail no-op stub (`xor eax, eax; ret`).
 //! - Stage 7 `#5` (`0x0059c2e0`): Room 208 use Clock Key (`item 28`) + open clock face.
@@ -51,6 +52,63 @@ pub(super) fn tick_wood_side_bespoke(
     out: &mut ProgTickOut,
 ) -> bool {
     match (p.stage, p.prog_no) {
+        // Stage 7 #1 (`ACT1_APART_E2F_EVENT_LIST[15]`, `sh2pc.exe` `0x00599d90`): Room 208 (`ap42`)
+        // wall writing cutaway (`data/pic/apt/clock_name.tex` at `0x007cf3b8`).
+        // - `step 0` (`0x00599da8` -> `0x00599dd1` step `0xa`): lock player, anim `0x65`, `msg 7` ("What's this?").
+        // - `step 1` (`0x00599dd1` step `0xa`):
+        //   - Cancel (`PROG_KEY_B`, `0x00599dff`): clear `p.flag_set = false` (suppresses `set_flag = 74`
+        //     Memo #13, matching `DAT_01f7a954 = 0`), unlock player, finish without cutaway.
+        //   - Confirm (`PROG_KEY_A`, `0x00599df1` -> `0x00599e13` step `2`): open undimmed cutaway
+        //     `"apt_clock_name"` (`data/pic/apt/clock_name.tex`).
+        // - `step 2` (`0x00599e75` step `8`): undimmed cutaway; on Confirm or Cancel, dim 50%
+        //   (`FUN_004a2830`) and emit `msg 8` ("Henry / Mildred / Scott").
+        // - `step 3` (`0x00599ec4` step `7`): on Confirm or Cancel, clear message, hide cutaway
+        //   (triggers fade-out -> gameplay fade-in), unlock player, finish (committing `flag 74` Memo #13).
+        (7, 1) => {
+            match p.step {
+                0 => {
+                    p.locked = true;
+                    out.player_pickup_anim = Some(0x0065);
+                    out.active_message_id = Some(7);
+                    p.step = 1;
+                    out.finished = false;
+                }
+                1 => {
+                    if (down & PROG_KEY_B) != 0 {
+                        out.active_message_id = None;
+                        p.flag_set = false;
+                        p.locked = false;
+                        out.finished = true;
+                    } else if (down & PROG_KEY_A) != 0 {
+                        out.active_message_id = None;
+                        overlay.set_picture(Some("apt_clock_name"), flags);
+                        p.step = 2;
+                        out.finished = false;
+                    } else {
+                        out.finished = false;
+                    }
+                }
+                2 => {
+                    if (down & (PROG_KEY_A | PROG_KEY_B)) != 0 {
+                        out.active_message_id = Some(8);
+                        p.step = 3;
+                    }
+                    out.finished = false;
+                }
+                3 => {
+                    if (down & (PROG_KEY_A | PROG_KEY_B)) != 0 {
+                        out.active_message_id = None;
+                        overlay.set_picture(None, flags);
+                        p.locked = false;
+                        out.finished = true;
+                    } else {
+                        out.finished = false;
+                    }
+                }
+                _ => out.finished = true,
+            }
+            true
+        }
         // Stage 7 #3 (`0x0059bff0`): Room 208 closed clock inspection (`apt_clock_close`,
         // `msg 10` when `flag(82)` pushed else `msg 11`, `fontSetMes` slots 0=hour, 1=minute).
         // Matches `sh2pc.exe` `0x0059bff0` 1:1:

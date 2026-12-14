@@ -209,7 +209,28 @@ fn apply_loaded_snapshot(
     state.menu_ctrl.revision = state.menu_ctrl.revision.wrapping_add(1);
 }
 
+/// Returns `true` when Save UI input should be gated by an active screen fade (`sh2pc.exe`
+/// `FUN_00453d60` `0x00453d60` case `2`: `FUN_004eecb0() != 0` waits for the `1.5s` red fade-in
+/// or `1.5s` black exit fade-out to complete before accepting menu actions).
+fn save_load_input_blocked_by_fade(state: &AppState) -> bool {
+    state.campaign_orchestrator.as_ref().is_some_and(|orch| {
+        matches!(
+            orch.phase,
+            sh2_core::campaign::CampaignPhase::SavePointFadeOut { .. }
+                | sh2_core::campaign::CampaignPhase::SaveMenuFadeOut
+        ) || (matches!(
+            orch.phase,
+            sh2_core::campaign::CampaignPhase::OverlayMenu(
+                sh2_core::campaign::OverlayMenuKind::Save
+            )
+        ) && !orch.fade.is_fully_clear())
+    })
+}
+
 pub(super) fn handle_save_load_key(state: &mut AppState, key_code: KeyCode) {
+    if save_load_input_blocked_by_fade(state) {
+        return;
+    }
     let nav = match key_code {
         KeyCode::Delete | KeyCode::KeyX => {
             if let Some(ref mut sl) = state.ingame_menus.save_load {
@@ -261,6 +282,9 @@ pub(super) fn handle_save_load_mouse_click(
     vw: f32,
     vh: f32,
 ) {
+    if save_load_input_blocked_by_fade(state) {
+        return;
+    }
     let (changed, action) = match state.ingame_menus.save_load.as_mut() {
         Some(sl) => sl.handle_mouse_click(mouse_x, mouse_y, vw, vh),
         None => return,
@@ -272,6 +296,9 @@ pub(super) fn handle_save_load_mouse_click(
 }
 
 pub(super) fn handle_save_load_right_click(state: &mut AppState) {
+    if save_load_input_blocked_by_fade(state) {
+        return;
+    }
     let action = match state.ingame_menus.save_load.as_mut() {
         Some(sl) => sl.handle_nav(sh2_ui::menu::MenuNavAction::Cancel),
         None => return,
@@ -363,6 +390,21 @@ fn apply_save_load_action(state: &mut AppState, action: sh2_ui::SaveLoadAction) 
             }
         }
         sh2_ui::SaveLoadAction::Close => {
+            let in_campaign_save = state.campaign_orchestrator.as_ref().is_some_and(|orch| {
+                matches!(
+                    orch.phase,
+                    sh2_core::campaign::CampaignPhase::OverlayMenu(
+                        sh2_core::campaign::OverlayMenuKind::Save
+                    )
+                )
+            });
+            if in_campaign_save {
+                if let Some(ref mut orch) = state.campaign_orchestrator {
+                    orch.begin_save_menu_exit();
+                }
+                emit_menu_sound(state, MenuSoundCue::Cancel, "SaveLoad");
+                return;
+            }
             state.ingame_menus.save_load = None;
             state.ingame_menus.pending_save_thumbnail_capture = false;
             state.ingame_menus.cached_save_thumbnail = None;
@@ -373,17 +415,6 @@ fn apply_save_load_action(state: &mut AppState, action: sh2_ui::SaveLoadAction) 
                     .menu_ctrl
                     .title_sm
                     .show_phase_immediately(sh2_ui::menu::TitlePhase::MainMenu);
-            }
-            if let Some(ref mut orch) = state.campaign_orchestrator {
-                if matches!(
-                    orch.phase,
-                    sh2_core::campaign::CampaignPhase::OverlayMenu(
-                        sh2_core::campaign::OverlayMenuKind::Save
-                    )
-                ) {
-                    orch.active_save_point_name_id = None;
-                    orch.phase = sh2_core::campaign::CampaignPhase::ActiveGameplay;
-                }
             }
             emit_menu_sound(state, MenuSoundCue::Cancel, "SaveLoad");
         }

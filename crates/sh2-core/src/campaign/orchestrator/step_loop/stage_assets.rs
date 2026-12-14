@@ -27,6 +27,8 @@ impl CampaignOrchestrator {
         let keep_stage_assets_resident = match self.phase {
             CampaignPhase::ActiveGameplay
             | CampaignPhase::OverlayMenu(_)
+            | CampaignPhase::SavePointFadeOut { .. }
+            | CampaignPhase::SaveMenuFadeOut
             | CampaignPhase::DramaDemo { .. }
             | CampaignPhase::FmvPlayback { .. }
             | CampaignPhase::GameOverFadeOut => true,

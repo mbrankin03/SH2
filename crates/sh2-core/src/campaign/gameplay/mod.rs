@@ -43,6 +43,9 @@ pub(crate) enum GameplayStepOutcome {
     /// Red Square save point opened the Save screen with its `m_card_x_msg_e.mes` location ID
     /// (`SLUS_202.28` `SetSavePointName` `0x002479d0`, `MC/savedata.c:17-22`).
     OpenSavePoint(u8),
+    /// Stage program requested opening a specific Area Map sheet (`sh2pc.exe` `FUN_0049c580`
+    /// `0x0049c580` + `FUN_0049e060` `0x0049e060`, e.g., Stage 2 `ev_prog[4]` -> `map_id = 2`).
+    OpenProgramMap(u8),
     /// `EventExecMove` (`0x001aa670`) requested a door/room/stage transition.
     RequestTransition {
         current_stage: u16,

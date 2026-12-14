@@ -175,17 +175,28 @@ pub(super) fn update_listener_acoustics_and_footsteps(state: &mut AppState) {
             );
         }
         // Kick up `Effect2/hh_class_raise_dust_phenomenon_00.c` (`0x0025b2e0`) airborne dust motes
-        // on running footsteps using exact `HH_Effect_Object_Ground_Impact_Post` (`0x0025aa30`
-        // line 221: `y - 50.0`) and `HH_Class_Plural_Phenomenon_01` (`0x00286ea0` line 216,
-        // `0x0037b490`: `[0.0, -2500.0, 0.0]`).
+        // on running footsteps ONLY in retail-whitelisted rooms (`sh2pc.exe` `FUN_004c7c10`
+        // `0x004c7c10` + `HH_Class_Plural_Phenomenon_01` `0x004ebe46..0x004ec0b2`; `SLUS_202.28`
+        // `0x0025aa30` + `0x00286ea0`), using exact `y - 50.0` (`0x0025aa30:221`) and
+        // `[0.0, -2500.0, 0.0]` (`0x0037b490` / `0x0089e790`).
         if is_running {
-            let spawn_pos = p_pos
-                + glam::Vec3::new(0.0, sh2_core::lighting::GROUND_IMPACT_FOOT_Y_OFFSET_MM, 0.0);
-            let impact_vel =
-                glam::Vec3::from_array(sh2_core::lighting::PLURAL_PHENOMENON_RAISE_DUST_VEL);
-            state
-                .dust_system
-                .spawn_raise_dust(spawn_pos, impact_vel, p_pos.y);
+            let room_id = sh2_core::campaign::room_name::room_name_for_stage_pos(
+                state.sim_core.scenario.current_stage,
+                p_pos.to_array(),
+            );
+            let room_0xb8_flag = state
+                .sim_core
+                .scenario
+                .has_flag(sh2_core::lighting::RAISE_DUST_ROOM_0XB8_FLAG);
+            if sh2_core::lighting::should_emit_raise_dust(room_id, p_pos.y, room_0xb8_flag) {
+                let spawn_pos = p_pos
+                    + glam::Vec3::new(0.0, sh2_core::lighting::GROUND_IMPACT_FOOT_Y_OFFSET_MM, 0.0);
+                let impact_vel =
+                    glam::Vec3::from_array(sh2_core::lighting::PLURAL_PHENOMENON_RAISE_DUST_VEL);
+                state
+                    .dust_system
+                    .spawn_raise_dust(spawn_pos, impact_vel, p_pos.y);
+            }
         }
         // Emit `hh_class_water_pool_00.c` concentric ripples & `hh_class_water_splash_phenomenon_00.c`
         // 6-droplet radial splashes on flooded/wet footsteps (`SurfaceMaterial::Water`, `SH2-283`),

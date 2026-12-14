@@ -61,6 +61,7 @@ impl Ps2CameraController {
         self.search_yaw_offset = 0.0;
         self.search_pitch_offset = 0.0;
         self.last_move_smooth = false;
+        self.last_tick_warp_cut = true;
     }
 
     /// Neutral fallback camera placement when no `.cam` file is loaded (`SLUS_202.28`

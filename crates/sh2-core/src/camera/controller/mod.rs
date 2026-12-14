@@ -171,6 +171,10 @@ pub struct Ps2CameraController {
     pub projection_ramp: ProjectionRampState,
     /// Whether the most recent camera tick moved smoothly (`vcRetSmoothCamMvF` `0x00196360`).
     pub last_move_smooth: bool,
+    /// Whether the most recent camera tick performed an instant warp cut
+    /// (`vcSetCurNearRoadInVC_WORK` `0x00197af0` `VC_RD_WARP_IN_F`/`VC_RD_WARP_OUT_F`,
+    /// `vcWarpForFixAngCam` `0x00252980`, or `vcSetFirstCamWork` `0x00195ad0`, `SH2-309`).
+    pub last_tick_warp_cut: bool,
 }
 
 impl Default for Ps2CameraController {
@@ -214,6 +218,7 @@ impl Ps2CameraController {
             hero_head_bone_world: None,
             projection_ramp: ProjectionRampState::default(),
             last_move_smooth: true,
+            last_tick_warp_cut: false,
         }
     }
 
@@ -302,19 +307,26 @@ impl Ps2CameraController {
         crate::widescreen_rail::clamp_to_road_rail_with_config(rail, pos, is_outdoor, config)
     }
 
-    /// Returns `Some(is_warp)` when the currently active `.cam` road record is an authored
-    /// event/cinematic cut that must override modern OTS/FPS cameras (`vcRetRoadUsePriority`,
-    /// `SLUS_202.28` `0x00197a10` `view/vc_main.c:1278-1318` / `sh2pc.exe` `FUN_0051a500`
-    /// `0x0051a500` `sh2pc_00510000.c:7679-7703`):
+    /// Returns `Some(did_warp_cut_this_tick)` when the currently active `.cam` road record is an
+    /// authored event/cinematic cut that must override modern OTS/FPS cameras
+    /// (`vcRetRoadUsePriority`, `SLUS_202.28` `0x00197a10` `view/vc_main.c:1278-1318` /
+    /// `sh2pc.exe` `FUN_0051a500` `0x0051a500` `sh2pc_00510000.c:7679-7703`):
     /// - `RoadType::Event` (`2`, priority `6`), or
     /// - `RoadType::Effect` (`1`, priority `5`) with `VC_RD_WARP_IN_F` (`0x0002`).
+    ///
+    /// The returned `bool` reflects [`Self::last_tick_warp_cut`] (whether an actual warp cut
+    /// occurred on the current tick in `vcSetCurNearRoadInVC_WORK` `0x00197af0`), NOT the static
+    /// `VC_RD_WARP_IN_F` bit, so non-cut frames inside a moving event/effect rail preserve
+    /// `prev_frame` for smooth 120–240 Hz sub-frame interpolation (`SH2-309`).
     pub fn active_event_road_handoff(&self) -> Option<bool> {
         let idx = self.active_road_index?;
         let rec = self.cam_file.as_ref()?.records.get(idx)?;
-        let is_warp = (rec.flags & sh2_assets::formats::cam::VC_RD_WARP_IN_F) != 0;
+        let has_warp_in_flag = (rec.flags & sh2_assets::formats::cam::VC_RD_WARP_IN_F) != 0;
         match rec.rd_type {
-            sh2_assets::formats::cam::RoadType::Event => Some(is_warp),
-            sh2_assets::formats::cam::RoadType::Effect if is_warp => Some(true),
+            sh2_assets::formats::cam::RoadType::Event => Some(self.last_tick_warp_cut),
+            sh2_assets::formats::cam::RoadType::Effect if has_warp_in_flag => {
+                Some(self.last_tick_warp_cut)
+            }
             _ => None,
         }
     }

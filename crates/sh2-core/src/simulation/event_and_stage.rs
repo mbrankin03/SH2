@@ -293,12 +293,7 @@ impl SimulationCore {
                 &self.timing,
             );
             self.sync_camera_crouch_and_head_bone();
-            self.camera.tick(
-                self.scenario.player_position,
-                self.scenario.player_yaw,
-                0.0,
-                0.0,
-            );
+            self.tick_ps2_camera_with_stage_context(0.0, 0.0);
             if self.camera.cam_file.is_none() {
                 let eye_target = self.scenario.player_position + Vec3::new(0.0, -1200.0, 0.0);
                 let filter = crate::collision::RaycastFilter::default();

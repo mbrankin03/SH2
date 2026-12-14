@@ -261,6 +261,23 @@ impl ScriptCameraController {
         }
     }
 
+    /// Releases a plain `.mes` [`ScriptCameraMode::DialogueHold`] back to automatic `.cam`
+    /// gameplay framing without calling `vcSetFirstCamWork` (`camera.reset_to_player`).
+    ///
+    /// Ground truth: `SLUS_202.28` `EventExecMessage` (`0x001a9cc0`, `Event/event.c:1238-1271`),
+    /// `EventExecDoor` (`0x001a9f20`, `Event/event.c:1314-1382`), and `EventExecItem`
+    /// (`0x001aa260`, `Event/event.c:1389-1483`) only toggle `SCNowPlayableEventSwitch(_sh2jms)`
+    /// on message dismissal and never reset `vcWork` via `vcSetFirstCamWork` (`0x00195ad0`).
+    /// Preserves `camera.active_road_index`, `curr_snapshot`, and `prev_snapshot` (`SH2-309`).
+    pub fn release_dialogue_hold(&mut self, camera: &mut Ps2CameraController) {
+        if matches!(self.mode, ScriptCameraMode::DialogueHold { .. }) {
+            self.vc_flags &= !VC_USER_MODE_FLAGS;
+            self.mode = ScriptCameraMode::AutoGameplay;
+            self.last_output_snapshot = None;
+            camera.raw_state.flags = self.vc_flags;
+        }
+    }
+
     /// Releases `.mes` dialogue or scripted camera control back to automatic `.cam` volume framing
     /// (`vcReturnPreAutoCamWork` at `SLUS_202.28` `0x00195ea0` / `sh2pc.exe` `0x0051d520`).
     pub fn return_pre_auto_cam_work(

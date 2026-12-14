@@ -279,6 +279,7 @@ impl Ps2CameraController {
         // On an instant camera cut (`VC_RD_WARP_IN_F` / `VC_RD_WARP_OUT_F` / `vcWarpForFixAngCam`),
         // snap `prev_snapshot` to `curr_snapshot` so 120–240 Hz sub-frame interpolation does not
         // smear between the old camera volume and the new cut angle (`SH2-50`).
+        self.last_tick_warp_cut = warp_cut;
         if warp_cut {
             self.prev_snapshot = self.curr_snapshot;
         }

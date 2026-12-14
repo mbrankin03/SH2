@@ -80,6 +80,36 @@ impl SimulationCore {
         }
     }
 
+    /// Pre-tick variant of [`Self::sync_cam_event_road_handoff`] called inside
+    /// `step_modern_camera_after_ps2_rail` immediately before `ModernCameraRig::tick` so
+    /// `prev_frame` is preserved across non-cut ticks for smooth 120–240 Hz interpolation
+    /// (`SH2-309`).
+    pub(crate) fn sync_cam_event_road_handoff_for_tick(&mut self) {
+        if let Some(is_warp) = self.camera.active_event_road_handoff() {
+            let owned_by_other_script = !self.cam_event_road_locked
+                && matches!(
+                    self.modern_camera.handoff,
+                    ExternalCameraHandoff::ScriptedEventLocked { .. }
+                );
+            if !owned_by_other_script {
+                self.cam_event_road_locked = true;
+                self.modern_camera.sync_scripted_event_for_tick(
+                    Some((self.camera.curr_snapshot, is_warp)),
+                    false,
+                );
+            }
+        } else if self.cam_event_road_locked {
+            self.cam_event_road_locked = false;
+            let pos = self.scenario.player_position;
+            let yaw = self.scenario.player_yaw;
+            self.modern_camera.ots.reset_to_player(pos, yaw);
+            self.modern_camera
+                .first_person
+                .reset_to_player(self.scenario.character, pos, yaw);
+            self.modern_camera.sync_scripted_event_for_tick(None, false);
+        }
+    }
+
     /// Synchronizes 2D interactive puzzle/memo cutaway camera lock (`SH2-15` / `SH2-93`).
     pub fn sync_cutaway_handoff(&mut self, cutaway: &CutawayOverlayEngine) {
         self.modern_camera.sync_cutaway(cutaway);

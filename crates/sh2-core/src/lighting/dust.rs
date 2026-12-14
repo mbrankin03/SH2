@@ -107,17 +107,37 @@ pub const RAISE_DUST_ROOM_0XAB_MAX_Y_MM: f32 = -10.0;
 /// = bit base `480`, plus bit `22` = flag `502`).
 pub const RAISE_DUST_ROOM_0XB8_FLAG: u32 = 502;
 
-/// Returns `true` iff a footstep ground impact in `room_id` at PS2 Y-down `foot_y_mm` emits
-/// `HH_Class_Raise_Dust_Phenomenon_00` (`0x10`) per retail PC `sh2pc.exe` `FUN_004c7c10`
-/// (`0x004c7c10`) + `HH_Class_Plural_Phenomenon_01` (`0x004ebe46..0x004ec0b2`).
+/// Returns `true` iff a footstep ground impact in `room_id` with heel/toe PS2 Y-down coordinates
+/// `(foot_y_a_mm, foot_y_b_mm)` emits `HH_Class_Raise_Dust_Phenomenon_00` (`0x10`) per retail PC
+/// `sh2pc.exe` `FUN_004c7c10` (`0x004c7c10`) + `HH_Class_Plural_Phenomenon_01`
+/// (`0x004ebe46..0x004ec0b2`).
+///
+/// For room `0xab`, `sh2pc.exe` `0x004c7c10:2565` returns early only when **both** foot points
+/// satisfy `param_1[1] <= -10.0 && param_2[1] <= -10.0`, i.e., raise dust is emitted when either
+/// point is below `-10.0` in Y-down space (`> -10.0`).
 #[must_use]
-pub fn should_emit_raise_dust(room_id: u16, foot_y_mm: f32, room_0xb8_flag_set: bool) -> bool {
+pub fn should_emit_raise_dust_points(
+    room_id: u16,
+    foot_y_a_mm: f32,
+    foot_y_b_mm: f32,
+    room_0xb8_flag_set: bool,
+) -> bool {
     match room_id {
         0x7a | 0x7c | 0x7e | 0x80 | 0x82 | 0x85 | 0xb6 | 0xb7 | 0xb9 => true,
-        0xab => foot_y_mm > RAISE_DUST_ROOM_0XAB_MAX_Y_MM,
+        0xab => {
+            !(foot_y_a_mm <= RAISE_DUST_ROOM_0XAB_MAX_Y_MM
+                && foot_y_b_mm <= RAISE_DUST_ROOM_0XAB_MAX_Y_MM)
+        }
         0xb8 => room_0xb8_flag_set,
         _ => false,
     }
+}
+
+/// Single-point convenience wrapper around [`should_emit_raise_dust_points`] for callers with a
+/// single floor/foot Y coordinate `(foot_y_mm, foot_y_mm)`.
+#[must_use]
+pub fn should_emit_raise_dust(room_id: u16, foot_y_mm: f32, room_0xb8_flag_set: bool) -> bool {
+    should_emit_raise_dust_points(room_id, foot_y_mm, foot_y_mm, room_0xb8_flag_set)
 }
 
 /// Active spotlight cone parameters passed to `HH_ClassWrapper_SpotLight_ColorRatio_Calculator`

@@ -337,6 +337,17 @@ pub(crate) fn apply_dev_cheats_tick(state: &mut AppState, prev_pos: Vec3, dt_sec
         state.dev_console.cheats.free_cam.position = next_pos;
         state.dev_console.cheats.free_cam.yaw = yaw;
         state.sim_core.snap_player_transform(next_pos, yaw);
+        let stage_id = state.sim_core.scenario.current_stage;
+        let prev_room =
+            sh2_core::campaign::room_name::room_name_for_stage_pos(stage_id, prev_pos.to_array());
+        let next_room =
+            sh2_core::campaign::room_name::room_name_for_stage_pos(stage_id, next_pos.to_array());
+        if prev_room != next_room {
+            state
+                .combat_arena
+                .ai
+                .apply_room_init_insects(stage_id, next_room);
+        }
         return;
     }
 

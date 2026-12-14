@@ -16,8 +16,9 @@ use sh2_core::ai::{ActiveEnemy, AiSubsystem};
 use sh2_core::campaign::room_name::room_name_for_stage_pos;
 use sh2_core::events::EventFlags;
 use sh2_core::lighting::{
-    should_emit_raise_dust, DustSystem, PLURAL_PHENOMENON_RAISE_DUST_VEL,
-    RAISE_DUST_ROOM_0XAB_MAX_Y_MM, RAISE_DUST_ROOM_0XB8_FLAG, RAISE_DUST_ROOM_IDS,
+    should_emit_raise_dust, should_emit_raise_dust_points, DustSystem,
+    PLURAL_PHENOMENON_RAISE_DUST_VEL, RAISE_DUST_ROOM_0XAB_MAX_Y_MM, RAISE_DUST_ROOM_0XB8_FLAG,
+    RAISE_DUST_ROOM_IDS,
 };
 
 #[test]
@@ -32,7 +33,8 @@ fn sh2_316_raise_dust_whitelist_and_retail_pc_drift_gates() {
         assert!(should_emit_raise_dust(room_id, 0.0, false));
     }
 
-    // 2. Room 0xab (`sh2pc.exe` `0x004c7c10` lines 2564-2567): early return when foot_y <= -10.0.
+    // 2. Room 0xab (`sh2pc.exe` `0x004c7c10` lines 2564-2567): early return ONLY when BOTH
+    //    `param_1[1] <= -10.0 && param_2[1] <= -10.0`; emits raise dust if either point > -10.0.
     assert!(!should_emit_raise_dust(
         0xab,
         RAISE_DUST_ROOM_0XAB_MAX_Y_MM,
@@ -42,6 +44,11 @@ fn sh2_316_raise_dust_whitelist_and_retail_pc_drift_gates() {
     assert!(!should_emit_raise_dust(0xab, -500.0, true));
     assert!(should_emit_raise_dust(0xab, -9.99, false));
     assert!(should_emit_raise_dust(0xab, 0.0, false));
+    assert!(!should_emit_raise_dust_points(0xab, -10.0, -10.0, false));
+    assert!(!should_emit_raise_dust_points(0xab, -15.0, -10.0, true));
+    assert!(should_emit_raise_dust_points(0xab, -10.0, -9.99, false));
+    assert!(should_emit_raise_dust_points(0xab, -9.99, -10.0, false));
+    assert!(should_emit_raise_dust_points(0xab, 0.0, -50.0, false));
 
     // 3. Room 0xb8 (`sh2pc.exe` `0x004c7c10` lines 2569-2572): requires DAT_01f7aa1c & 0x400000 (flag 502).
     assert_eq!(RAISE_DUST_ROOM_0XB8_FLAG, 502);
@@ -136,5 +143,16 @@ fn sh2_316_ap34_ev_room_init_spawns_and_cleans_up_butterfly_room_moths() {
 
     // Non-Stage-7 room with ID `0x16` must NOT spawn Wood Side 2F moths.
     ai.apply_room_init_insects(6, ROOM_APART_E2F_BUTTERFLY_ID);
+    assert!(ai.enemies.is_empty());
+
+    // Verify Stage 7 dev-console warp / noclip position transitions into and out of `ap34`.
+    let ap30_pos = [-20_708.0, 0.0, 21_890.0];
+    let ap34_pos = [-21_719.0, -5.0, 59_050.0];
+    let r_ap30 = room_name_for_stage_pos(STAGE_APART_E2F_ID, ap30_pos);
+    let r_ap34 = room_name_for_stage_pos(STAGE_APART_E2F_ID, ap34_pos);
+    assert_ne!(r_ap30, r_ap34);
+    ai.apply_room_init_insects(STAGE_APART_E2F_ID, r_ap34);
+    assert_eq!(ai.enemies.len(), APART_E2F_INSECT_COUNT);
+    ai.apply_room_init_insects(STAGE_APART_E2F_ID, r_ap30);
     assert!(ai.enemies.is_empty());
 }

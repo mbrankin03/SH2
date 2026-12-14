@@ -53,7 +53,8 @@ pub fn event_exec_door(
         let se_id = match entry.result_kind() {
             Some(EventResultKind::DoorLocked) => {
                 if msg_id == 0xff {
-                    effects.common_message = Some(5); // "It's locked."
+                    // `common_msg_e.mes[5]`: "Now it's unlocked." (rslt == 7 `0x001a9f20` / `0x0048bd10`)
+                    effects.common_message = Some(5);
                 } else {
                     effects.stage_message = Some(msg_id as u16);
                 }
@@ -61,16 +62,19 @@ pub fn event_exec_door(
             }
             Some(EventResultKind::DoorUnlocked) => {
                 if msg_id == 0xff {
-                    effects.common_message = Some(6); // "The lock is unlocked."
+                    // `common_msg_e.mes[6]`: "It looks like the lock is broken. I can't open it."
+                    effects.common_message = Some(6);
                 } else if msg_id == 0xfe {
-                    effects.common_message = Some(7); // "The door is unlocked."
+                    // `common_msg_e.mes[7]`: "I can't get the door open."
+                    effects.common_message = Some(7);
                 } else {
                     effects.stage_message = Some(msg_id as u16);
                 }
                 door_se.unlock
             }
             _ => {
-                effects.common_message = Some(4); // "The lock is broken. I can't open this door."
+                // `common_msg_e.mes[4]`: "It's locked." (rslt == 8 `0x001a9f20` / `0x0048bd10`)
+                effects.common_message = Some(4);
                 door_se.broken
             }
         };

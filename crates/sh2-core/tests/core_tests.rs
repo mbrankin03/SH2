@@ -53,6 +53,7 @@ mod core_suite {
     mod sh2_281_combat_ai_audit_d3;
     mod sh2_303_apartments_events;
     mod sh2_304_grandfather_clock_parity;
+    mod sh2_305_cutaway_and_door_parity;
     mod sh2_74_ending_tracker_test;
     mod sh2_83_combat_cutscene_head_tracking;
     mod sh2_91_fullscreen_images_parity;

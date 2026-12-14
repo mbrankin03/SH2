@@ -53,32 +53,43 @@ pub(super) fn tick_wood_side_bespoke(
     match (p.stage, p.prog_no) {
         // Stage 7 #3 (`0x0059bff0`): Room 208 closed clock inspection (`apt_clock_close`,
         // `msg 10` when `flag(82)` pushed else `msg 11`, `fontSetMes` slots 0=hour, 1=minute).
+        // Matches `sh2pc.exe` `0x0059bff0` 1:1:
+        // - `step 0` (`0x0059c020`): lock player, load & fade into `apt_clock_close` + hands only.
+        // - `step 1` (`0x0059c0dc` step `8`): display unobstructed cutaway (no text/filter) until
+        //   Confirm/Cancel (`0x00446540`), then emit `msg 10`/`11` with `PZ_CLOCK` slots (`0x0059c124`).
+        // - `step 2` (`0x0059c124` step `0xa`): dismiss message, hide cutaway, unlock player.
         (7, 3) => {
             match p.step {
                 0 => {
                     p.locked = true;
                     flags.set(77, true);
                     overlay.set_picture(Some("apt_clock_close"), flags);
-                    // `sh2pc.exe` `0x0059c165..0x0059c1f1`:
-                    // `total_mins = (PZ_CLOCK + 0x20) >> 6`; slot 0 = `total_mins / 60`,
-                    // slot 1 = zero-padded 2-digit `total_mins % 60` (European/English).
-                    let total_mins = (u32::from(puzzle.read_u16(PZ_CLOCK)) + 0x20) >> 6;
-                    let hour = total_mins / 60;
-                    let minute = total_mins % 60;
-                    let mut slots: [Option<String>; 10] = Default::default();
-                    slots[0] = Some(format!("{hour}"));
-                    slots[1] = Some(format!("{minute:02}"));
-                    out.message_var_slots = Some(slots);
-                    // `sh2pc.exe` `0x0059c1fe..0x0059c212`: `flag(82)` (`0x1f7a9e8 & 0x40000`) -> msg 10 else msg 11.
-                    out.active_message_id = Some(if flags.get(FLAG_APART_CLOCK_PUSHED) {
-                        10
-                    } else {
-                        11
-                    });
                     p.step = 1;
                     out.finished = false;
                 }
                 1 => {
+                    if (down & (PROG_KEY_A | PROG_KEY_B)) != 0 {
+                        // `sh2pc.exe` `0x0059c165..0x0059c1f1`:
+                        // `total_mins = (PZ_CLOCK + 0x20) >> 6`; slot 0 = `total_mins / 60`,
+                        // slot 1 = zero-padded 2-digit `total_mins % 60` (European/English).
+                        let total_mins = (u32::from(puzzle.read_u16(PZ_CLOCK)) + 0x20) >> 6;
+                        let hour = total_mins / 60;
+                        let minute = total_mins % 60;
+                        let mut slots: [Option<String>; 10] = Default::default();
+                        slots[0] = Some(format!("{hour}"));
+                        slots[1] = Some(format!("{minute:02}"));
+                        out.message_var_slots = Some(slots);
+                        // `sh2pc.exe` `0x0059c1fe..0x0059c212`: `flag(82)` (`0x1f7a9e8 & 0x40000`) -> msg 10 else msg 11.
+                        out.active_message_id = Some(if flags.get(FLAG_APART_CLOCK_PUSHED) {
+                            10
+                        } else {
+                            11
+                        });
+                        p.step = 2;
+                    }
+                    out.finished = false;
+                }
+                2 => {
                     if (down & (PROG_KEY_A | PROG_KEY_B)) != 0 {
                         out.active_message_id = None;
                         overlay.set_picture(None, flags);
@@ -271,21 +282,34 @@ pub(super) fn tick_wood_side_bespoke(
             true
         }
         // Stage 7 #10 (`0x0059ade0`): 2F Trash Chute inspect (`EvProgLookDustChute`, `msg 15`, +`msg 16` on Easy).
+        // Matches `sh2pc.exe` `0x0059ade0` 1:1:
+        // - `step 0`: lock player, load & fade into `apt_p_dust_in` only (no message).
+        // - `step 1` (`0x0059ae84` step `7`): display unobstructed cutaway until Confirm/Cancel,
+        //   then emit `EvSubPictureFilter` + `EvSubMessage(15)` (`0x0059aed6`).
+        // - `step 2` (`0x0059aed6` step `0x1e`): dismiss `msg 15` -> `msg 16` on Easy (`0x0059af1c`),
+        //   or fade out & unlock on Normal/Hard/Extra.
+        // - `step 3` (`0x0059af1c` step `0x1f`): dismiss `msg 16`, fade out & unlock.
         (7, 10) => {
             let msgs = act1_look_trash_chute(riddle);
             match p.step {
                 0 => {
                     p.locked = true;
                     overlay.set_picture(Some("apt_p_dust_in"), flags);
-                    out.active_message_id = Some(i32::from(msgs[0]));
                     p.step = 1;
                     out.finished = false;
                 }
                 1 => {
                     if (down & (PROG_KEY_A | PROG_KEY_B)) != 0 {
+                        out.active_message_id = Some(i32::from(msgs[0]));
+                        p.step = 2;
+                    }
+                    out.finished = false;
+                }
+                2 => {
+                    if (down & (PROG_KEY_A | PROG_KEY_B)) != 0 {
                         if msgs.len() > 1 {
                             out.active_message_id = Some(i32::from(msgs[1]));
-                            p.step = 2;
+                            p.step = 3;
                             out.finished = false;
                         } else {
                             out.active_message_id = None;
@@ -297,7 +321,7 @@ pub(super) fn tick_wood_side_bespoke(
                         out.finished = false;
                     }
                 }
-                2 => {
+                3 => {
                     if (down & (PROG_KEY_A | PROG_KEY_B)) != 0 {
                         out.active_message_id = None;
                         overlay.set_picture(None, flags);

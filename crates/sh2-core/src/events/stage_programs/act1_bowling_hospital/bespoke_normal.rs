@@ -48,18 +48,27 @@ pub(super) fn tick_normal_bespoke(
 ) -> bool {
     match (p.stage, p.prog_no) {
         // Stage 19 #2 (`0x0058faf0`): 2F Carbon Paper memo (`EvProgCarbonPaper`).
+        // Matches `EvSubPictureDisplay` (`SLUS_202.28` `0x001aca00` / `sh2pc.exe` `0x004a3600`):
+        // step `0` opens unobstructed `hsp_p_carbon` cutaway + SE `0x4a4a`, step `1` waits for
+        // Confirm/Cancel to show memo message, step `2` dismisses message & closes cutaway.
         (19, 2) => {
             match p.step {
                 0 => {
                     p.locked = true;
-                    let (msg_id, _) = act1_read_carbon_paper_memo(riddle, puzzle, flags);
                     overlay.set_picture(Some("hsp_p_carbon"), flags);
                     out.sound_effects.push(SE_CARBON_PAPER);
-                    out.active_message_id = Some(i32::from(msg_id));
                     p.step = 1;
                     out.finished = false;
                 }
                 1 => {
+                    if (down & (PROG_KEY_A | PROG_KEY_B)) != 0 {
+                        let (msg_id, _) = act1_read_carbon_paper_memo(riddle, puzzle, flags);
+                        out.active_message_id = Some(i32::from(msg_id));
+                        p.step = 2;
+                    }
+                    out.finished = false;
+                }
+                2 => {
                     if (down & (PROG_KEY_A | PROG_KEY_B)) != 0 {
                         overlay.set_picture(None, flags);
                         out.active_message_id = None;

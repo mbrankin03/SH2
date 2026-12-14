@@ -197,6 +197,20 @@ pub(super) fn tick_and_render_3d(
     // `CampaignEffects` while `is_paused` would evict every resident NPC (wiping
     // `anim_clocks`) and every `Model_List` prop, stalling on the first unpaused frame
     // (`SH2-210`).
+    if !is_paused {
+        // Reconcile `EventEngine` (`EventExecDoor` `0x001a9f20` / `EventExecMessage` `0x001a9cc0`
+        // waiting in `ev_e_step == 2`) with `CampaignMessageState`: if no standalone message is
+        // displayed on screen (e.g. cleared or failed to resolve), immediately signal
+        // `message_dismissed` (`fontGetStatus() == -2`) so James can never remain frozen with
+        // no visible text (`SH2-305`).
+        let waiting_for_standalone_msg = state.campaign_orchestrator.as_ref().is_some_and(
+            sh2_core::campaign::CampaignOrchestrator::is_waiting_for_standalone_message,
+        );
+        if waiting_for_standalone_msg && !state.campaign_messages.has_standalone_active() {
+            tick_input.message_dismissed = true;
+        }
+    }
+
     let effects = if let Some(mut orch) = state.campaign_orchestrator.take() {
         let eff = step_campaign_orchestrator_if_unpaused(
             &mut orch,
@@ -372,17 +386,23 @@ pub(super) fn tick_and_render_3d(
         state.campaign_orchestrator.as_ref().map(|o| &o.phase),
         Some(CampaignPhase::DramaDemo { .. })
     );
-    let now_player_locked = state
-        .campaign_orchestrator
-        .as_ref()
-        .is_some_and(|o| o.player_locked);
+    let now_prog_or_move_locked = state.campaign_orchestrator.as_ref().is_some_and(|o| {
+        o.player_locked
+            && !matches!(
+                o.event_engine.step_state.ev_m_step,
+                sh2_core::events::engine::EventExecMode::Door
+                    | sh2_core::events::engine::EventExecMode::Message
+                    | sh2_core::events::engine::EventExecMode::MapDisabledFail
+            )
+    });
     if (!in_drama_demo && now_in_drama_demo)
         || (!was_fmv && is_fmv_now)
-        || (!was_player_locked && now_player_locked)
+        || (!was_player_locked && now_prog_or_move_locked)
     {
         // Match `sh2pc.exe` `FUN_005389c0` / `FUN_0053b4a0` (`0x0059d6c0..0x0059d6c8`):
-        // reset latched movement/action keys ONLY when entering a cutscene, FMV, or locked
-        // stage event program — never wipe live held movement keys on unlock (`SH2-258`).
+        // reset latched movement/action keys when entering a cutscene, FMV, or locked
+        // stage event program — never wipe live held movement keys on brief locked-door /
+        // standalone message checks (`EventExecDoor` `0x001a9f20`) or on unlock (`SH2-258`, `SH2-305`).
         state.clear_held_gameplay_keys();
     }
     if (in_drama_demo && !now_in_drama_demo) || (was_fmv && !is_fmv_now && !now_in_drama_demo) {

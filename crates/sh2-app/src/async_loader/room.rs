@@ -227,7 +227,7 @@ pub(crate) fn apply_prepared_room_load(
             let block_no =
                 sh2_renderer::GpuMap::parse_base_room_id_from_map_name(&manifest.room_id);
             let tile_cld = prepared.parsed_cld.as_ref().map(CollisionWorld::from_cld);
-            let _ = state.outdoor_tile_pool.set_texture_quality_with_fixes(
+            let quality_changed = state.outdoor_tile_pool.set_texture_quality_with_fixes(
                 active_tex_quality,
                 prepared.enable_sh2ee_world_fixes,
             );
@@ -245,7 +245,7 @@ pub(crate) fn apply_prepared_room_load(
                 tile_bind_groups,
                 tile_cld,
             );
-            Some((area, block_no))
+            Some((area, block_no, quality_changed))
         } else {
             state.outdoor_tile_pool.clear();
             None
@@ -334,7 +334,10 @@ pub(crate) fn apply_prepared_room_load(
         ls.mark_completed();
     }
     if let Some(ref mut orch) = state.campaign_orchestrator {
-        if let Some((area, block_no)) = seeded_outdoor_block {
+        if let Some((area, block_no, quality_changed)) = seeded_outdoor_block {
+            if quality_changed {
+                orch.outdoor_streamer.reset();
+            }
             orch.outdoor_streamer.mark_resident_for_area(area, block_no);
         } else {
             // Keep `OutdoorTileStreamer` in lockstep with `outdoor_tile_pool.clear()` above
@@ -346,7 +349,7 @@ pub(crate) fn apply_prepared_room_load(
         orch.notify_room_assets_loaded();
     }
     state.last_frame = std::time::Instant::now();
-    seeded_outdoor_block
+    seeded_outdoor_block.map(|(area, block_no, _)| (area, block_no))
 }
 
 fn fallback_test_room_for_stage(stage_id: u16) -> TestRoomKind {

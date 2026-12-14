@@ -8,7 +8,7 @@ use std::sync::{mpsc, Arc};
 use sh2_assets::formats::map::MapFile;
 use sh2_assets::formats::texture::TextureLoader;
 use sh2_core::config::WorldTextureQuality;
-use sh2_core::world::{OutdoorArea, TileStreamingPlan};
+use sh2_core::world::{OutdoorArea, OutdoorTileId, TileLoadRequest, TileStreamingPlan};
 
 use crate::tile_pool::loader::{LoadJob, LoadedTile};
 use crate::tile_pool::tex_cache::OutdoorTextureCache;
@@ -74,5 +74,40 @@ fn apply_plan_requeues_missing_desired_blocks_even_when_load_queue_is_empty() {
     // Re-applying the same plan while cb44 is already in_flight must not duplicate-queue it.
     let queued_again = pool.apply_plan(&stale_plan);
     assert_eq!(queued_again, 0);
+    assert!(job_rx.try_recv().is_err());
+
+    // `load_queue` entries that are evicted or outside `desired_blocks` must be skipped.
+    let contradictory_plan = TileStreamingPlan {
+        area: Some(OutdoorArea::Cb),
+        priority_gb_cam: Some("bg/cb/cbGB.cam"),
+        desired_blocks: vec![47, 44],
+        load_queue: vec![
+            TileLoadRequest {
+                tile: OutdoorTileId {
+                    area: OutdoorArea::Cb,
+                    block_no: 44,
+                    gx: -5,
+                    gz: -3,
+                },
+                map_rel_path: "bg/cb/cb44.map".to_string(),
+                distance_mm: 168.35,
+                priority_band: 0,
+            },
+            TileLoadRequest {
+                tile: OutdoorTileId {
+                    area: OutdoorArea::Cb,
+                    block_no: 29,
+                    gx: -3,
+                    gz: -2,
+                },
+                map_rel_path: "bg/cb/cb29.map".to_string(),
+                distance_mm: 20_000.0,
+                priority_band: 7,
+            },
+        ],
+        evict_blocks: vec![44],
+    };
+    let queued_contradictory = pool.apply_plan(&contradictory_plan);
+    assert_eq!(queued_contradictory, 0);
     assert!(job_rx.try_recv().is_err());
 }

@@ -251,11 +251,26 @@ fn test_sh2_314_retail_cb29_and_cb47_indoor_roundtrips_stream_and_render_full_ne
         pool.collect_draw_items(&mut draw_items);
         ctx.render_scene_multi_map(&draw_items, &[]);
         let rgba = readback_ldr_rgba8(ctx);
-        if let Ok(dir) = std::env::var("SH2_314_PROOF_DIR") {
-            let path = PathBuf::from(dir).join(png_name);
-            save_png_rgba(&path, ctx.config.width, ctx.config.height, &rgba);
+        if !png_name.is_empty() {
+            if let Ok(dir) = std::env::var("SH2_314_PROOF_DIR") {
+                let path = PathBuf::from(dir).join(png_name);
+                save_png_rgba(&path, ctx.config.width, ctx.config.height, &rgba);
+            }
         }
         rgba
+    };
+    let changed_pixel_ratio = |a: &[u8], b: &[u8]| -> f32 {
+        let total = a.len() / 4;
+        let diff = a
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(b.as_chunks::<4>().0.iter())
+            .filter(|(p, q)| {
+                p[0].abs_diff(q[0]) >= 8 || p[1].abs_diff(q[1]) >= 8 || p[2].abs_diff(q[2]) >= 8
+            })
+            .count();
+        diff as f32 / total as f32
     };
 
     let tex_loader = TextureLoader::new(&resolver.data_dir, resolver.sh2e_dir.as_deref());
@@ -278,6 +293,9 @@ fn test_sh2_314_retail_cb29_and_cb47_indoor_roundtrips_stream_and_render_full_ne
         upload_map_for_tier(&ctx, &tex_loader, "bg/cb/cb29.map", "cb29", false);
     pool.seed_tile(OutdoorArea::Cb, 29, Arc::new(cb29_gpu), cb29_bgs, None);
     streamer.mark_resident_for_area(OutdoorArea::Cb, 29);
+    let cb29_cam = glam::Vec3::new(-59_163.36, -1_387.5, -31_521.785);
+    let cb29_target = glam::Vec3::new(-59_755.35, -700.0, -30_444.125);
+    let rgba_cb29_single = render_case(&mut ctx, &pool, cb29_cam, cb29_target, "");
 
     let p1_return = streamer
         .plan_if_changed(5, cb29_pos.x, cb29_pos.z)
@@ -288,11 +306,16 @@ fn test_sh2_314_retail_cb29_and_cb47_indoor_roundtrips_stream_and_render_full_ne
     let rgba_cb29 = render_case(
         &mut ctx,
         &pool,
-        glam::Vec3::new(-59_163.36, -1_387.5, -31_521.785),
-        glam::Vec3::new(-59_755.35, -700.0, -30_444.125),
+        cb29_cam,
+        cb29_target,
         "cb29_after_er09.png",
     );
     assert!(rgba_cb29.iter().any(|&b| b > 0));
+    let cb29_delta = changed_pixel_ratio(&rgba_cb29_single, &rgba_cb29);
+    assert!(
+        cb29_delta > 0.05,
+        "streaming cb37/cb30/cb38 must fill the missing half-street (delta={cb29_delta:.3})"
+    );
 
     // Case 2 (`note_20261209_125300`): `cb47` -> indoor `er05` (Stage 2 Motor Home) -> `cb47`.
     let cb47_pos = glam::Vec3::new(-94_186.56, 0.0, -60_168.35);
@@ -308,6 +331,9 @@ fn test_sh2_314_retail_cb29_and_cb47_indoor_roundtrips_stream_and_render_full_ne
         upload_map_for_tier(&ctx, &tex_loader, "bg/cb/cb47.map", "cb47", false);
     pool.seed_tile(OutdoorArea::Cb, 47, Arc::new(cb47_gpu), cb47_bgs, None);
     streamer.mark_resident_for_area(OutdoorArea::Cb, 47);
+    let cb47_cam = glam::Vec3::new(-94_911.625, -1_353.89, -60_470.53);
+    let cb47_target = glam::Vec3::new(-94_186.56, -700.0, -60_168.35);
+    let rgba_cb47_single = render_case(&mut ctx, &pool, cb47_cam, cb47_target, "");
 
     let p2_return = streamer
         .plan_if_changed(5, cb47_pos.x, cb47_pos.z)
@@ -318,9 +344,14 @@ fn test_sh2_314_retail_cb29_and_cb47_indoor_roundtrips_stream_and_render_full_ne
     let rgba_cb47 = render_case(
         &mut ctx,
         &pool,
-        glam::Vec3::new(-94_911.625, -1_353.89, -60_470.53),
-        glam::Vec3::new(-94_186.56, -700.0, -60_168.35),
+        cb47_cam,
+        cb47_target,
         "cb47_after_er05.png",
     );
     assert!(rgba_cb47.iter().any(|&b| b > 0));
+    let cb47_delta = changed_pixel_ratio(&rgba_cb47_single, &rgba_cb47);
+    assert!(
+        cb47_delta > 0.05,
+        "streaming cb44 must fill the missing half-street after er05 exit (delta={cb47_delta:.3})"
+    );
 }

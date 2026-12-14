@@ -58,12 +58,11 @@ impl GpuOutdoorTilePool {
 
         let mut queued = 0usize;
         for req in &plan.load_queue {
-            if self.enqueue_tile_if_missing(
-                area,
-                req.tile.block_no,
-                &req.map_rel_path,
-                &req.tile.cld_rel_path(),
-            ) {
+            let block_no = req.tile.block_no;
+            if !desired.contains(&block_no) || plan.evict_blocks.contains(&block_no) {
+                continue;
+            }
+            if self.enqueue_tile_if_missing(area, block_no, Some(req.map_rel_path.as_str())) {
                 queued += 1;
             }
         }
@@ -75,12 +74,7 @@ impl GpuOutdoorTilePool {
             if plan.evict_blocks.contains(&block_no) {
                 continue;
             }
-            if self.enqueue_tile_if_missing(
-                area,
-                block_no,
-                &area.map_rel_path(block_no),
-                &area.cld_rel_path(block_no),
-            ) {
+            if self.enqueue_tile_if_missing(area, block_no, None) {
                 queued += 1;
             }
         }
@@ -91,8 +85,7 @@ impl GpuOutdoorTilePool {
         &mut self,
         area: OutdoorArea,
         block_no: u16,
-        map_rel_path: &str,
-        cld_rel_path: &str,
+        map_rel_path: Option<&str>,
     ) -> bool {
         let already_at_target_quality = self.resident.get(&block_no).is_some_and(|t| {
             Self::tile_matches_policy(t, self.texture_quality, self.enable_sh2ee_world_fixes)
@@ -103,6 +96,10 @@ impl GpuOutdoorTilePool {
         let Some(tx) = &self.job_tx else {
             return false;
         };
+        let map_rel_path = map_rel_path
+            .map(str::to_owned)
+            .unwrap_or_else(|| area.map_rel_path(block_no));
+        let cld_rel_path = area.cld_rel_path(block_no);
         let map_name = format!("{}{:02}", area.prefix(), block_no);
         let current_gen = self.generation.load(Ordering::Acquire);
         if tx
@@ -110,8 +107,8 @@ impl GpuOutdoorTilePool {
                 generation: current_gen,
                 area,
                 block_no,
-                map_rel_path: map_rel_path.to_owned(),
-                cld_rel_path: cld_rel_path.to_owned(),
+                map_rel_path,
+                cld_rel_path,
                 map_name,
                 data_dir: self.data_dir.clone(),
                 texture_loader: Arc::clone(&self.texture_loader),

@@ -9,15 +9,24 @@ pub(crate) const DEFAULT_LOG_DIRECTIVE: &str = "info,wgpu_hal::vulkan::conv=erro
 
 /// Builds a [`tracing_subscriber::EnvFilter`] from an optional `RUST_LOG` value, falling back to
 /// [`DEFAULT_LOG_DIRECTIVE`] when unset, empty, or invalid (`SH2-311`).
+///
+/// Note: a valid `RUST_LOG` value fully overrides [`DEFAULT_LOG_DIRECTIVE`] (for example,
+/// `RUST_LOG=debug` will re-enable `wgpu_hal::vulkan::conv` warnings unless
+/// `RUST_LOG=debug,wgpu_hal::vulkan::conv=error` is specified). When `RUST_LOG` is syntactically
+/// invalid, a one-line notice is printed to `stderr` before falling back.
 pub(crate) fn build_env_filter(rust_log: Option<&str>) -> tracing_subscriber::EnvFilter {
-    rust_log
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .and_then(|s| tracing_subscriber::EnvFilter::try_new(s).ok())
-        .unwrap_or_else(|| {
-            tracing_subscriber::EnvFilter::try_new(DEFAULT_LOG_DIRECTIVE)
-                .expect("DEFAULT_LOG_DIRECTIVE must be a valid EnvFilter")
-        })
+    if let Some(raw) = rust_log.map(str::trim).filter(|s| !s.is_empty()) {
+        match tracing_subscriber::EnvFilter::try_new(raw) {
+            Ok(filter) => return filter,
+            Err(err) => {
+                eprintln!(
+                    "[SH2] Invalid RUST_LOG={raw:?} ({err}); falling back to {DEFAULT_LOG_DIRECTIVE:?}."
+                );
+            }
+        }
+    }
+    tracing_subscriber::EnvFilter::try_new(DEFAULT_LOG_DIRECTIVE)
+        .expect("DEFAULT_LOG_DIRECTIVE must be a valid EnvFilter")
 }
 
 /// Returns the shared [`tracing_subscriber::EnvFilter`] respecting `RUST_LOG` when set,
@@ -236,5 +245,24 @@ mod tests {
             tracing::info!(target: "sh2_app", "allowed");
         });
         assert_eq!(fallback, vec![(Level::INFO, "sh2_app".to_string())]);
+    }
+
+    #[test]
+    fn test_sh2_311_env_filter_falls_back_on_malformed_rust_log() {
+        for invalid in ["[unclosed", "sh2_app=not_a_level"] {
+            let recorded = capture_with_filter(Some(invalid), || {
+                tracing::warn!(
+                    target: "wgpu_hal::vulkan::conv",
+                    "Unrecognized present mode 1000361000"
+                );
+                tracing::info!(target: "sh2_app", "app info allowed after fallback");
+                tracing::debug!(target: "sh2_app", "app debug suppressed after fallback");
+            });
+            assert_eq!(
+                recorded,
+                vec![(Level::INFO, "sh2_app".to_string())],
+                "malformed RUST_LOG={invalid:?} should fall back to DEFAULT_LOG_DIRECTIVE"
+            );
+        }
     }
 }

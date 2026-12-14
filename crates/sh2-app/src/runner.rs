@@ -78,7 +78,12 @@ impl SilentHillApp {
         );
         state.window = window;
         state.surface = Some(surface);
-        state.last_hdr_swapchain_request = None;
+        // `recreate_window_and_surface` already evaluated and configured the swapchain for
+        // `cfg.video.hdr_output`, so seed the cache to avoid a redundant frame-1 capability query.
+        state.last_hdr_swapchain_request = Some(cfg.video.hdr_output);
+        // Assume focused on surface resume: Wayland compositors often report `window.has_focus() == false`
+        // right after surface creation until the initial `Focused(true)` event arrives; if the window
+        // actually starts unfocused, `WindowEvent::Focused(false)` releases the wake lock cleanly.
         state.window_focused = true;
         state.wake_lock.set_active(true);
 
@@ -349,6 +354,11 @@ impl ApplicationHandler for SilentHillApp {
                     let controls_cfg = state.menu_ctrl.committed_config().controls.clone();
                     state.sim_core.set_viewport_aspect(aspect, &controls_cfg);
                 }
+            }
+            WindowEvent::Moved(_) | WindowEvent::ScaleFactorChanged { .. } => {
+                // Dragging the window across SDR/HDR monitors or changing display scale may
+                // change surface capabilities; invalidate the HDR request cache (`SH2-311`).
+                state.last_hdr_swapchain_request = None;
             }
             WindowEvent::RedrawRequested => {
                 if !self.lifecycle.should_render() {

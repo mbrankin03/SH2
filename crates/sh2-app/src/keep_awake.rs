@@ -16,11 +16,12 @@ pub(crate) trait WakeLockBackend {
     fn acquire(&mut self) -> Result<Self::Handle, String>;
 }
 
-/// Platform [`WakeLockBackend`] backed by `keepawake` on desktop targets and a no-op on Android.
+/// Platform [`WakeLockBackend`] backed by `keepawake` on desktop targets (Linux, macOS, Windows)
+/// and a no-op on other targets (e.g. Android).
 #[derive(Debug, Default)]
 pub(crate) struct SystemWakeLockBackend;
 
-#[cfg(not(target_os = "android"))]
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 impl WakeLockBackend for SystemWakeLockBackend {
     type Handle = keepawake::KeepAwake;
 
@@ -30,12 +31,13 @@ impl WakeLockBackend for SystemWakeLockBackend {
             .idle(true)
             .reason("Playing Silent Hill 2")
             .app_name("Silent Hill 2")
+            .app_reverse_domain("org.silenthill2.openport")
             .create()
             .map_err(|err| err.to_string())
     }
 }
 
-#[cfg(target_os = "android")]
+#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
 impl WakeLockBackend for SystemWakeLockBackend {
     type Handle = ();
 
@@ -61,8 +63,8 @@ impl<B: WakeLockBackend> WakeLockController<B> {
     }
 
     /// Returns `true` if a wake-lock handle is currently held.
+    #[cfg(test)]
     #[must_use]
-    #[allow(dead_code)]
     pub(crate) fn is_active(&self) -> bool {
         self.handle.is_some()
     }

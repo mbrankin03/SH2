@@ -95,6 +95,7 @@ pub(super) fn present_to_surface(
         Err(wgpu::SurfaceError::Outdated) => {
             state.frame_encoder = None;
             surface.configure(&state.render_ctx.device, &state.surface_config);
+            state.last_hdr_swapchain_request = None;
             return None;
         }
         Err(e) => {

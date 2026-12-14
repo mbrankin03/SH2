@@ -5,7 +5,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use tracing::field::{Field, Visit};
 use tracing::{Event, Subscriber};
-use tracing_subscriber::filter::LevelFilter;
 use tracing_subscriber::layer::{Context, SubscriberExt};
 use tracing_subscriber::util::SubscriberInitExt;
 use tracing_subscriber::Layer;
@@ -78,10 +77,11 @@ impl<S: Subscriber> Layer<S> for LogRingBufferLayer {
     }
 }
 
-/// Initializes `tracing` with standard console formatting plus the `SH2-43` diagnostic ring buffer.
+/// Initializes `tracing` with standard console formatting plus the `SH2-43` diagnostic ring buffer
+/// and the shared `SH2-311` [`tracing_subscriber::EnvFilter`].
 pub(crate) fn init_tracing_with_ring_buffer() {
     let _ = tracing_subscriber::registry()
-        .with(LevelFilter::INFO)
+        .with(crate::startup::default_env_filter())
         .with(tracing_subscriber::fmt::layer())
         .with(LogRingBufferLayer)
         .try_init();

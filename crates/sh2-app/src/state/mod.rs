@@ -301,6 +301,13 @@ pub(crate) struct AppState {
     pub key_zoom_out: bool,
     pub key_pan_up: bool,
     pub key_pan_down: bool,
+    /// Last `hdr_output` preference evaluated against the active `wgpu::Surface` (`SH2-311`).
+    /// Cached so an SDR-only surface does not call `surface.get_capabilities()` every frame,
+    /// and reset to `None` whenever the surface is suspended, recreated, or reconfigured.
+    pub last_hdr_swapchain_request: Option<bool>,
+    /// RAII OS display/idle sleep inhibitor held while the window is focused with an active
+    /// surface so gamepad play does not trigger monitor sleep (`SH2-311`).
+    pub wake_lock: crate::keep_awake::WakeLockGuard,
     pub window_focused: bool,
     pub cursor_grabbed_for_camera: bool,
     /// Last cursor visibility passed to `window.set_cursor_visible` so Wayland/X11 is only
@@ -385,6 +392,7 @@ pub(crate) struct AppState {
 
 #[cfg(test)]
 mod tests {
+    use super::hud_and_cursor::should_evaluate_hdr_swapchain;
     use super::AppState;
 
     #[test]
@@ -394,5 +402,55 @@ mod tests {
         assert!(AppState::should_show_os_cursor(true, true, false));
         assert!(AppState::should_show_os_cursor(true, false, true));
         assert!(AppState::should_show_os_cursor(true, true, true));
+    }
+
+    #[test]
+    fn test_sh2_311_hdr_swapchain_cache_evaluates_once_and_resets_on_toggle_or_recreate() {
+        let mut cache: Option<bool> = None;
+
+        // First frame requesting HDR on an SDR-only surface evaluates once and caches Some(true).
+        assert!(should_evaluate_hdr_swapchain(&mut cache, true, false, true));
+        assert_eq!(cache, Some(true));
+
+        // Subsequent frames with the same request skip surface.get_capabilities().
+        assert!(!should_evaluate_hdr_swapchain(
+            &mut cache, true, false, true
+        ));
+        assert!(!should_evaluate_hdr_swapchain(
+            &mut cache, true, false, true
+        ));
+
+        // Toggling HDR off updates the cache; already SDR so no capabilities query needed.
+        assert!(!should_evaluate_hdr_swapchain(
+            &mut cache, false, false, true
+        ));
+        assert_eq!(cache, Some(false));
+
+        // Toggling HDR back on re-evaluates once.
+        assert!(should_evaluate_hdr_swapchain(&mut cache, true, false, true));
+        assert_eq!(cache, Some(true));
+        assert!(!should_evaluate_hdr_swapchain(
+            &mut cache, true, false, true
+        ));
+
+        // Surface recreation resets cache to None, causing a single re-evaluation.
+        cache = None;
+        assert!(should_evaluate_hdr_swapchain(&mut cache, true, false, true));
+        assert_eq!(cache, Some(true));
+    }
+
+    #[test]
+    fn test_sh2_311_hdr_swapchain_cache_skips_when_surface_missing() {
+        let mut cache: Option<bool> = None;
+
+        // Suspended / missing surface must neither evaluate nor poison the cache.
+        assert!(!should_evaluate_hdr_swapchain(
+            &mut cache, true, false, false
+        ));
+        assert_eq!(cache, None);
+
+        // Once the surface is present, it evaluates cleanly.
+        assert!(should_evaluate_hdr_swapchain(&mut cache, true, false, true));
+        assert_eq!(cache, Some(true));
     }
 }

@@ -2,6 +2,30 @@
 
 use crate::cli::CliArgs;
 
+/// Default `tracing` filter directive suppressing `wgpu_hal::vulkan::conv` present-mode
+/// warnings (`VK_PRESENT_MODE_FIFO_LATEST_READY_EXT` = `1000361000` in `wgpu 23.0`) while
+/// keeping `info` and above for the rest of the workspace (`SH2-311`).
+pub(crate) const DEFAULT_LOG_DIRECTIVE: &str = "info,wgpu_hal::vulkan::conv=error";
+
+/// Builds a [`tracing_subscriber::EnvFilter`] from an optional `RUST_LOG` value, falling back to
+/// [`DEFAULT_LOG_DIRECTIVE`] when unset, empty, or invalid (`SH2-311`).
+pub(crate) fn build_env_filter(rust_log: Option<&str>) -> tracing_subscriber::EnvFilter {
+    rust_log
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .and_then(|s| tracing_subscriber::EnvFilter::try_new(s).ok())
+        .unwrap_or_else(|| {
+            tracing_subscriber::EnvFilter::try_new(DEFAULT_LOG_DIRECTIVE)
+                .expect("DEFAULT_LOG_DIRECTIVE must be a valid EnvFilter")
+        })
+}
+
+/// Returns the shared [`tracing_subscriber::EnvFilter`] respecting `RUST_LOG` when set,
+/// otherwise defaulting to [`DEFAULT_LOG_DIRECTIVE`] (`SH2-311`).
+pub(crate) fn default_env_filter() -> tracing_subscriber::EnvFilter {
+    build_env_filter(std::env::var("RUST_LOG").ok().as_deref())
+}
+
 /// Initialize tracing subscriber and (under `dev-tools`) the crash panic hook.
 pub(crate) fn init_tracing_and_panic_hook() {
     #[cfg(feature = "dev-tools")]
@@ -10,7 +34,11 @@ pub(crate) fn init_tracing_and_panic_hook() {
         crate::bug_reporter_hud::install_crash_panic_hook();
     }
     #[cfg(not(feature = "dev-tools"))]
-    tracing_subscriber::fmt::init();
+    {
+        let _ = tracing_subscriber::fmt()
+            .with_env_filter(default_env_filter())
+            .try_init();
+    }
     tracing::info!(
         "Starting Silent Hill 2 Open Port Interactive Playable Test with Skeletal Mesh Runtime..."
     );
@@ -122,4 +150,91 @@ pub(crate) fn configure_android_storage_paths(
         );
     }
     resolved
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{Arc, Mutex};
+
+    use tracing::{Event, Level, Subscriber};
+    use tracing_subscriber::layer::{Context, SubscriberExt};
+    use tracing_subscriber::Layer;
+
+    use super::build_env_filter;
+
+    struct CaptureLayer {
+        events: Arc<Mutex<Vec<(Level, String)>>>,
+    }
+
+    impl<S: Subscriber> Layer<S> for CaptureLayer {
+        fn on_event(&self, event: &Event<'_>, _ctx: Context<'_, S>) {
+            let meta = event.metadata();
+            self.events
+                .lock()
+                .unwrap()
+                .push((*meta.level(), meta.target().to_string()));
+        }
+    }
+
+    fn capture_with_filter(rust_log: Option<&str>, emit: impl FnOnce()) -> Vec<(Level, String)> {
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let subscriber = tracing_subscriber::registry()
+            .with(build_env_filter(rust_log))
+            .with(CaptureLayer {
+                events: Arc::clone(&events),
+            });
+        tracing::subscriber::with_default(subscriber, emit);
+        let guard = events.lock().unwrap();
+        guard.clone()
+    }
+
+    #[test]
+    fn test_sh2_311_default_env_filter_suppresses_wgpu_conv_warn_but_allows_app_logs() {
+        let recorded = capture_with_filter(None, || {
+            tracing::warn!(
+                target: "wgpu_hal::vulkan::conv",
+                "Unrecognized present mode 1000361000"
+            );
+            tracing::info!(target: "wgpu_hal::vulkan::conv", "info suppressed");
+            tracing::error!(target: "wgpu_hal::vulkan::conv", "real vulkan error");
+            tracing::info!(target: "sh2_app", "app info allowed");
+            tracing::warn!(target: "sh2_core", "core warn allowed");
+            tracing::debug!(target: "sh2_app", "app debug suppressed");
+        });
+
+        assert_eq!(
+            recorded,
+            vec![
+                (Level::ERROR, "wgpu_hal::vulkan::conv".to_string()),
+                (Level::INFO, "sh2_app".to_string()),
+                (Level::WARN, "sh2_core".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn test_sh2_311_env_filter_respects_rust_log_override_and_handles_empty() {
+        let overridden = capture_with_filter(Some("warn,wgpu_hal::vulkan::conv=warn"), || {
+            tracing::warn!(
+                target: "wgpu_hal::vulkan::conv",
+                "explicitly enabled by RUST_LOG"
+            );
+            tracing::info!(target: "sh2_app", "info suppressed by RUST_LOG=warn");
+            tracing::warn!(target: "sh2_core", "warn allowed");
+        });
+        assert_eq!(
+            overridden,
+            vec![
+                (Level::WARN, "wgpu_hal::vulkan::conv".to_string()),
+                (Level::WARN, "sh2_core".to_string()),
+            ]
+        );
+
+        // Blank RUST_LOG falls back cleanly to the default filter.
+        let fallback = capture_with_filter(Some("   "), || {
+            tracing::warn!(target: "wgpu_hal::vulkan::conv", "suppressed");
+            tracing::info!(target: "sh2_app", "allowed");
+        });
+        assert_eq!(fallback, vec![(Level::INFO, "sh2_app".to_string())]);
+    }
 }

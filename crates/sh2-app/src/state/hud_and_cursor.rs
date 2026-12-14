@@ -4,6 +4,24 @@ use sh2_ui::menu::{LaunchTarget, TestRoomKind};
 
 use super::AppState;
 
+/// Determines whether [`AppState::sync_hdr_swapchain`] needs to query Vulkan surface capabilities
+/// for `want_hdr`, caching the evaluated preference in `last_request` (`SH2-311`).
+///
+/// Prevents a per-frame `surface.get_capabilities()` spin loop (and `wgpu_hal::vulkan::conv`
+/// present-mode warning spam) when `want_hdr == true` on an SDR-only surface.
+pub(super) fn should_evaluate_hdr_swapchain(
+    last_request: &mut Option<bool>,
+    want_hdr: bool,
+    is_hdr_now: bool,
+    has_surface: bool,
+) -> bool {
+    if *last_request == Some(want_hdr) || !has_surface {
+        return false;
+    }
+    *last_request = Some(want_hdr);
+    want_hdr != is_hdr_now
+}
+
 impl AppState {
     /// Resets the menu uniform tint to opaque white without clearing `menu_rasterizer` (`SH2-177`).
     pub fn reset_hud_overlay_tint(&self) {
@@ -300,7 +318,12 @@ impl AppState {
         };
         let is_hdr_now = self.surface_config.format == wgpu::TextureFormat::Rgba16Float
             && self.render_ctx.is_hdr_output_enabled();
-        if want_hdr == is_hdr_now {
+        if !should_evaluate_hdr_swapchain(
+            &mut self.last_hdr_swapchain_request,
+            want_hdr,
+            is_hdr_now,
+            self.surface.is_some(),
+        ) {
             return;
         }
         let Some(ref surface) = self.surface else {

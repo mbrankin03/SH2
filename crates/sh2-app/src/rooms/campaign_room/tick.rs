@@ -55,6 +55,9 @@ pub(super) fn tick_and_render_3d(
         .campaign_orchestrator
         .as_ref()
         .is_some_and(|o| matches!(o.phase, CampaignPhase::DramaDemo { .. }));
+    if in_fmv_for_pad || in_drama_demo_for_pad {
+        state.sim_core.set_demo_event_active(true);
+    }
     let gp_prog_dir_held = if !is_paused {
         let mut gp = state
             .frame_gamepad_snapshot

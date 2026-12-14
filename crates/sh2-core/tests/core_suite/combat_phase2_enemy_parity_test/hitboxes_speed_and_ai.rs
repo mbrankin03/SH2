@@ -227,12 +227,13 @@ fn test_attack_speed_scaling_scu_mkn_nse_and_nurse_lunge_clip() {
     assert_eq!(mkn.sub_state, 1);
     assert!((mkn.anim.current_clip().fps - 24.0).abs() < 1e-4);
 
-    // Mannequin hesitation lasts 0.80s (24/30s), not 0.50s.
+    // Mannequin Easy hesitation lasts `enMKNSetMoveCount` (`0x001575c0`) + `enSetAnimeCount`
+    // (`0x00146b40`) = `5 * 0.5 * 0.80s = 2.00s` (120 ticks @ 60 Hz).
     mkn.state = MknState::Attack;
     mkn.sub_state = 2;
     mkn.state_timer = 0.0;
-    for _ in 0..36 {
-        // 0.60s < 0.80s
+    for _ in 0..115 {
+        // 1.92s < 2.00s
         mkn.update(
             &mkn_target,
             RoomLighting::Lit,
@@ -242,10 +243,10 @@ fn test_attack_speed_scaling_scu_mkn_nse_and_nurse_lunge_clip() {
     }
     assert_eq!(
         mkn.sub_state, 2,
-        "Mannequin must still be hesitating at 0.60s (< 0.80s)"
+        "Mannequin must still be hesitating at 1.92s (< 2.00s)"
     );
-    for _ in 0..15 {
-        // reaches 0.85s > 0.80s
+    for _ in 0..10 {
+        // reaches 2.08s > 2.00s
         mkn.update(
             &mkn_target,
             RoomLighting::Lit,

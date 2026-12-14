@@ -85,14 +85,20 @@ pub const SCU_ATTACK_SPEED_SCALE: [f32; 4] = [0.5, 0.5, 0.6, 0.8];
 /// single-loop hesitation clip duration in seconds (`15.0 / 30.0 = 0.50s`).
 pub const SCU_HESITATION_DURATION_SECS: f32 = 15.0 / 30.0;
 
-/// Computes the exact `SLUS_202.28` `enSCUSetMoveCount` (`0x00164cd0`, `en_scu.c:2250-2253`)
-/// hesitation duration in seconds: `enSetAnimeCount((int)(6.0 - mode * 0.2) << 11)` loops of
-/// `EnSCUAnime[2]` (`SCU_HESITATION_DURATION_SECS = 0.50s`).
+/// Computes the exact `SLUS_202.28` `enSCUSetMoveCount` (`0x00164cd0`, `en_scu.c:2250-2253`) /
+/// `sh2pc.exe` `FUN_004c4750` (`0x004c4750`) + `enSetAnimeCount` (`0x00146b40` / `sh2pc.exe`
+/// `FUN_004a80e0` `0x004a80e0`) deterministic (zero-sway mean of `shSway1f(-2.0, 0.5)`)
+/// hesitation duration in seconds.
+///
+/// `enSCUSetMoveCount` passes `n << 11` (`n = (int)(6.0 - mode * 0.2)`) into `enSetAnimeCount`,
+/// which computes `(param_2 * frames * 0x960) >> 12 = (n * 0.5) * (frames * 0x960)`, yielding
+/// `n * 0.5` cycles of `EnSCUAnime[2]` (`scu_anim[1]` @ `0x0038c8dc`, 15 frames @ 30 fps =
+/// `0.50s` per cycle): `[1.50s, 1.25s, 1.25s, 1.25s]` for `[Beginner, Easy, Normal, Hard]`.
 #[must_use]
 pub fn scu_hesitation_duration_secs(difficulty: DifficultyLevel) -> f32 {
     let mode = difficulty.as_index() as f32;
-    let loops = (6.0 - mode * 0.2).floor().max(1.0);
-    loops * SCU_HESITATION_DURATION_SECS
+    let half_cycles = (6.0 - mode * 0.2).floor().max(1.0);
+    (half_cycles * 0.5) * SCU_HESITATION_DURATION_SECS
 }
 
 /// Authentic `SLUS_202.28` `enSCUSetDownTime` (`0x00164c20`, table `0x002ab268`, 5 × `i16`)

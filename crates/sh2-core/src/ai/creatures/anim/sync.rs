@@ -18,7 +18,18 @@ impl CreatureAnimationController {
     /// preserves `Recovery`).
     pub fn sync_lying_figure_with_sub(&mut self, state: ScuState, sub_state: u8) {
         match state {
-            ScuState::Wander | ScuState::Precaution | ScuState::Backward => {
+            ScuState::Precaution => {
+                // `enSCUCtrlPrecaution` (`SLUS_202.28` `0x00160fe0`, `en_scu.c:501`):
+                // `enSCUAnimeReset(work, 2)` -> `EnSCUAnime[2]` (`scu_anim[1]` `aid 5001`, STAND).
+                self.transition_to(
+                    CreatureAnimStateKind::Idle,
+                    LyingFigureAnimClips::STAND,
+                    0.0,
+                    None,
+                    None,
+                );
+            }
+            ScuState::Wander | ScuState::Backward => {
                 self.transition_to(
                     CreatureAnimStateKind::Locomotion,
                     LyingFigureAnimClips::WALK,
@@ -160,7 +171,18 @@ impl CreatureAnimationController {
                     None,
                 );
             }
-            MknState::Wander | MknState::Precaution | MknState::Chase | MknState::Circle => {
+            MknState::Precaution => {
+                // `enMKNCtrlPrecaution` (`SLUS_202.28` `0x00155040`, `en_mkn.c:873`):
+                // `enMKNAnimeReset(work, 2)` -> `EnMKNAnime[2]` (`mkn_anim[1]` `aid 5101`, STAY).
+                self.transition_to(
+                    CreatureAnimStateKind::Idle,
+                    MannequinAnimClips::STAY,
+                    0.0,
+                    None,
+                    None,
+                );
+            }
+            MknState::Wander | MknState::Chase | MknState::Circle => {
                 self.transition_to(
                     CreatureAnimStateKind::Locomotion,
                     MannequinAnimClips::WALK,
@@ -293,7 +315,18 @@ impl CreatureAnimationController {
     /// `sub_state == 2` preserves `Recovery`).
     pub fn sync_nurse_with_sub(&mut self, state: NseState, sub_state: u8) {
         match state {
-            NseState::Wander | NseState::Precaution | NseState::Chase => {
+            NseState::Precaution => {
+                // `enNSECtrlPrecaution` (`SLUS_202.28` `0x00157fd0`, `en_nse.c:359`):
+                // `enNSEAnimeSet(work, 2)` -> `EnNSEAnime[2]` (`nse_anim[1]` `aid 5501`, STAND).
+                self.transition_to(
+                    CreatureAnimStateKind::Idle,
+                    NurseAnimClips::STAND,
+                    0.0,
+                    None,
+                    None,
+                );
+            }
+            NseState::Wander | NseState::Chase => {
                 self.transition_to(
                     CreatureAnimStateKind::Locomotion,
                     NurseAnimClips::TWITCH_WALK,

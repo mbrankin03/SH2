@@ -32,7 +32,24 @@ pub(super) fn tick_and_render_combat_arena_3d(
     is_paused: bool,
     is_in_game: bool,
 ) {
-    // 1. Sync host keyboard/mouse axes + handoffs & advance 60 Hz simulation, combat, and audio
+    // 1. Sync PS2/PC `SCNowDemoEventSwitch` (`0x0011e730` / `FUN_00538990` `0x00538990`, bit `0x2000`)
+    //    before stepping `sim_core` so active `DramaDemo` / `FmvPlayback` cutscenes bypass
+    //    `PlayerFunction` (`0x0010ede0`), zero fatigue/idle timers, and never loop `0x2B09`
+    //    (`SE_JAMES_TIRED_BREATH`).
+    let demo_event_active = state
+        .drama_demo_session
+        .as_ref()
+        .is_some_and(|s| s.player.locks_gameplay_input())
+        || state.campaign_orchestrator.as_ref().is_some_and(|o| {
+            matches!(
+                o.phase,
+                sh2_core::campaign::CampaignPhase::DramaDemo { .. }
+                    | sh2_core::campaign::CampaignPhase::FmvPlayback { .. }
+            )
+        });
+    state.sim_core.set_demo_event_active(demo_event_active);
+
+    // 1b. Sync host keyboard/mouse axes + handoffs & advance 60 Hz simulation, combat, and audio
     let ticks_processed = if should_step_combat_arena_simulation(is_paused, is_in_game) {
         super::camera_wiring::sync_host_input_and_handoffs(state);
         super::camera_wiring::sync_player_pose_and_visibility(state);

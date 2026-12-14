@@ -3,9 +3,11 @@ use super::*;
 impl MannequinController {
     /// Alert/hesitation state (`enMKNCtrlPrecaution`, `SLUS_202.28` `0x00155040`, `en_mkn.c:862-908`).
     ///
-    /// Turns toward the player at `enMKNGetRotSpeed` (`0x00157500`) and waits for one full
-    /// `EnMKNAnime[2]` (`mkn_anim[1]` @ `0x0038ae7c`: 24 frames @ 30 fps = `0.80s`) cycle to
-    /// complete (`*(i32*)(work + 0x14) == -1`, `en_mkn.c:877`) before evaluating
+    /// Turns toward the player at `enMKNGetRotSpeed` (`0x00157500`) and waits for
+    /// `enMKNSetMoveCount` (`0x001575c0` / `sh2pc.exe` `FUN_004c1890`) + `enSetAnimeCount`
+    /// (`0x00146b40` / `sh2pc.exe` `FUN_004a80e0`) cycles of `EnMKNAnime[2]` (`mkn_anim[1]` @
+    /// `0x0038ae7c`: 24 frames @ 30 fps = `0.80s` per cycle, `[2.40s, 2.00s, 2.00s, 2.00s]`)
+    /// to complete (`*(i32*)(work + 0x14) == -1`, `en_mkn.c:877`) before evaluating
     /// `enMKNCanSeePlayer` -> `Attack` / `Chase` / `Wander` / reset (`en_mkn.c:878-896`).
     #[allow(clippy::too_many_arguments)]
     pub(super) fn step_precaution(
@@ -13,6 +15,7 @@ impl MannequinController {
         notice: SensoryNotice,
         dist: f32,
         target_dir: f32,
+        difficulty: DifficultyLevel,
         feel_range: f32,
         rot_speed_rad_s: f32,
         dt: f32,
@@ -21,7 +24,7 @@ impl MannequinController {
             self.sub_state = 1;
         }
         self.turn_towards(target_dir, rot_speed_rad_s * dt);
-        if self.state_timer >= MKN_HESITATION_DURATION_SECS {
+        if self.state_timer >= mkn_hesitation_duration_secs(difficulty) {
             if notice == SensoryNotice::InAttackRange {
                 self.state = MknState::Attack;
                 self.sub_state = 0;
@@ -36,7 +39,7 @@ impl MannequinController {
                 self.sub_state = 0;
                 self.state_timer = 0.0;
             } else {
-                // `enMKNAnimeReset(param_1, 2)` (`en_mkn.c:890`): hold another `0.80s` cycle.
+                // `enMKNAnimeReset(param_1, 2)` (`en_mkn.c:890`): hold another `enMKNSetMoveCount` cycle.
                 self.state_timer = 0.0;
             }
         }
@@ -267,7 +270,9 @@ impl MannequinController {
                 }
             }
             _ => {
-                if self.state_timer >= MKN_HESITATION_DURATION_SECS {
+                // `enMKNCtrlAttack` (`SLUS_202.28` `0x00155620`, `en_mkn.c:1116` -> `enMKNAnimeSet(work, 2)`
+                // -> `enMKNSetMoveCount` `0x001575c0`): wait for hesitation cycles to complete.
+                if self.state_timer >= mkn_hesitation_duration_secs(difficulty) {
                     if in_range {
                         self.sub_state = 0;
                         self.state_timer = 0.0;

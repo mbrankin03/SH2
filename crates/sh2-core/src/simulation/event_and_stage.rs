@@ -166,12 +166,46 @@ impl SimulationCore {
         self.flashlight_sweep.reset(position, yaw);
     }
 
+    /// Enters or exits PS2/PC demo-event mode (`SLUS_202.28` `SCNowDemoEventSwitch` `0x0011e730`,
+    /// `Chacter/m3_sc.c:1035-1045`; `sh2pc.exe` `FUN_00538990` `0x00538990` + `FUN_0053b4a0`
+    /// `0x0053b4a0`).
+    ///
+    /// While `active` is `true` (and on `true -> false` exit), zeroes James's fatigue counter
+    /// (`_DAT_003c83f0` / `DAT_01fb80f4`), idle timer (`_DAT_003c83d4` / `DAT_01fb80d8`), and
+    /// pending exhaustion-breath / footstep latches, and exits `LocomotionState::Tired` -> `Stand`
+    /// so `SE_JAMES_TIRED_BREATH` (`0x2B09`) cannot loop during cutscenes or FMVs.
+    pub fn set_demo_event_active(&mut self, active: bool) {
+        let was_active = self.demo_event_active;
+        self.demo_event_active = active;
+        if active || was_active {
+            self.locomotion.stamina_frames = 0.0;
+            self.locomotion.still_duration = 0.0;
+            self.tired_breath_triggered_since_last_poll = false;
+            self.tired_breath_latch = false;
+            self.footstep_triggered_since_last_poll = false;
+            self.blood_footstep_triggered = false;
+            if self.locomotion.state == LocomotionState::Tired {
+                self.locomotion.state = LocomotionState::Stand;
+                self.locomotion.speed_mps = 0.0;
+                self.last_locomotion.state = LocomotionState::Stand;
+                self.last_locomotion.linear_speed = 0.0;
+            }
+            if !self.animation_locked && self.animation.state() == AnimationStateKind::Tired {
+                self.animation
+                    .transition_to(AnimationStateKind::Idle, self.locomotion_clips.idle);
+            }
+        }
+    }
+
     /// Resets playable character locomotion velocity, state, and skeletal animation to `Idle`
-    /// (`sh2pc.exe` `0x005395a0` called on cutscene exit at `0x005a078a`, `0x0059f4da`, `0x0059f5fa`).
+    /// (`sh2pc.exe` `0x005395a0` + `FUN_0053b4a0` `0x0053b4a0` called on cutscene exit at
+    /// `0x005a078a`, `0x0059f4da`, `0x0059f5fa`).
     pub fn reset_locomotion_to_idle(&mut self) {
         self.locomotion.speed_mps = 0.0;
         self.locomotion.state = LocomotionState::Stand;
         self.locomotion.direction_offset = 0.0;
+        self.locomotion.stamina_frames = 0.0;
+        self.locomotion.still_duration = 0.0;
         self.tired_breath_triggered_since_last_poll = false;
         self.tired_breath_latch = false;
         self.last_locomotion = LocomotionOutput {
@@ -198,6 +232,7 @@ impl SimulationCore {
         self.tired_breath_latch = false;
         self.flashlight_toggled_since_last_poll = None;
         self.animation_locked = false;
+        self.demo_event_active = false;
         self.cam_event_road_locked = false;
         self.event_move = crate::locomotion::PlayerEventMoveController::default();
         self.clear_event_anim();
@@ -494,6 +529,7 @@ impl SimulationCore {
             let was_stage_overlay = self.active_event_anim_overlay_path().is_some();
             self.event_anim = PlayerEventAnimState::None;
             self.animation_locked = false;
+            self.demo_event_active = false;
             self.animation.set_playback_rate_scale(1.0);
             let mode = if was_stage_overlay {
                 BlendMode::Cut

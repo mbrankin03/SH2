@@ -122,6 +122,10 @@ pub struct ModernCameraFrame {
     pub aim_origin: Vec3,
     /// Unit ranged weapon aim ray direction in SH2 world space.
     pub aim_dir: Vec3,
+    /// Optional world-space `.cld` convergence point along the center camera ray (`SH2-312`).
+    /// Populated in `FirstPerson` when `enable_modern_fps_aiming` is enabled so `james_weapon_end_ray`
+    /// converges from the evaluated muzzle bone to the crosshair hit point without eye-to-muzzle parallax.
+    pub aim_convergence_point: Option<Vec3>,
     /// World-space flashlight emitter origin in SH2 units.
     pub flashlight_origin: Vec3,
     /// Unit flashlight beam direction in SH2 world space.
@@ -138,6 +142,7 @@ impl Default for ModernCameraFrame {
             reticle: OtsReticleState::Hidden,
             aim_origin: Vec3::new(0.0, -700.0, 0.0),
             aim_dir: Vec3::Z,
+            aim_convergence_point: None,
             flashlight_origin: Vec3::new(0.0, -700.0, 45.0),
             flashlight_dir: Vec3::Z,
         }

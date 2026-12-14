@@ -133,6 +133,8 @@ impl AppConfig {
                     crate::widescreen_rail::WidescreenClearanceMode::Authentic4x3Crt;
                 self.controls.enable_analog_trigger_rowing = false;
                 self.controls.combat_input_mode = CombatInputMode::Ps2Pressure;
+                self.controls.enable_modern_fps_aiming = false;
+                self.controls.first_person_track_event_anim_head = false;
                 self.game.enable_delayed_fade_in = false;
                 self.game.enable_secondary_physics = false;
                 self.game.enable_sh2ee_world_fixes = false;
@@ -190,6 +192,8 @@ impl AppConfig {
                     crate::widescreen_rail::WidescreenClearanceMode::DynamicAspectScaled;
                 self.controls.enable_analog_trigger_rowing = false;
                 self.controls.combat_input_mode = CombatInputMode::Sh2eeTapHold;
+                self.controls.enable_modern_fps_aiming = false;
+                self.controls.first_person_track_event_anim_head = false;
                 self.game.enable_delayed_fade_in = true;
                 self.game.enable_secondary_physics = false;
                 self.game.enable_sh2ee_world_fixes = true;
@@ -247,6 +251,8 @@ impl AppConfig {
                     crate::widescreen_rail::WidescreenClearanceMode::DynamicAspectScaled;
                 self.controls.enable_analog_trigger_rowing = true;
                 self.controls.combat_input_mode = CombatInputMode::NativeZeroLatency;
+                self.controls.enable_modern_fps_aiming = true;
+                self.controls.first_person_track_event_anim_head = true;
                 self.game.enable_delayed_fade_in = true;
                 self.game.enable_secondary_physics = true;
                 self.game.enable_sh2ee_world_fixes = true;

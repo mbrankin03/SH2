@@ -19,10 +19,20 @@ use crate::scenario::PlayableCharacter;
 use super::frame::{ModernCameraTickInput, QuickTurnPhase};
 use super::head_rig::{model_to_world, CharacterHeadRigSpec};
 use super::ots::{OtsReticleState, ReticleMode};
-use super::spring_arm::{constrain_eye_in_room, SpringArmConfig};
+use super::spring_arm::{constrain_eye_in_room, sweep_ray_against_cld, SpringArmConfig};
 
 /// Default First-Person near-clip plane in SH2 world units (`8.0` units = `1.6 cm` at `500 units/m`).
 pub const FIRST_PERSON_NEAR_CLIP_UNITS: f32 = 8.0;
+
+/// Maximum `.cld` raycast distance in SH2 units (`12_000.0` = `24 m`, matching
+/// `OtsCameraConfig::default().max_convergence_distance`) for parallax-free FPS eye-to-muzzle
+/// convergence (`SH2-312`).
+pub const FIRST_PERSON_MAX_CONVERGENCE_DISTANCE: f32 = 12_000.0;
+
+/// Minimum forward distance from muzzle to convergence point in SH2 units (`10.0` = `2 cm` at
+/// `500 units/m`) before [`FirstPersonCameraRig::converged_muzzle_direction`] falls back to the
+/// camera forward vector to prevent backward or degenerate near-wall rays (`SH2-312`).
+pub const MIN_MUZZLE_CONVERGENCE_FORWARD_UNITS: f32 = 10.0;
 
 /// Standard Third-Person / PS2 Rail near-clip plane in SH2 world units (`25.0` units = `5.0 cm`).
 pub const STANDARD_NEAR_CLIP_UNITS: f32 = 25.0;
@@ -202,6 +212,44 @@ impl FirstPersonCameraRig {
         Vec3::new(sy, 0.0, cy)
     }
 
+    /// Sweeps the First-Person center camera ray `(eye -> eye + forward * FIRST_PERSON_MAX_CONVERGENCE_DISTANCE)`
+    /// against `.cld` collision geometry via [`sweep_ray_against_cld`], returning the world-space
+    /// convergence point (`SH2-312`, matching `ots.rs` convergence behavior).
+    ///
+    /// Note: This sweeps `.cld` world geometry only (matching `ots.rs`), not live enemy hitboxes;
+    /// a close-range enemy standing in front of a distant `.cld` wall converges onto the
+    /// background `.cld` surface unless enemy-capsule raycast convergence is layered on top later.
+    #[must_use]
+    pub fn compute_center_ray_convergence_point(
+        eye: Vec3,
+        forward: Vec3,
+        collision: &CollisionWorld,
+    ) -> Vec3 {
+        let dir = forward.normalize_or(Vec3::Z);
+        let far_probe = eye + dir * FIRST_PERSON_MAX_CONVERGENCE_DISTANCE;
+        let (convergence_pt, _) = sweep_ray_against_cld(eye, far_probe, collision, 0.0, 0.0);
+        convergence_pt
+    }
+
+    /// Computes a unit direction from `muzzle_pos` toward `convergence_pt` for parallax-free
+    /// First-Person firing (`SH2-312`). Falls back to `fallback_forward` if the convergence point
+    /// lies behind or within [`MIN_MUZZLE_CONVERGENCE_FORWARD_UNITS`] (`10.0` SH2 units = `2 cm`)
+    /// of the muzzle along `fallback_forward`.
+    #[must_use]
+    pub fn converged_muzzle_direction(
+        muzzle_pos: Vec3,
+        convergence_pt: Vec3,
+        fallback_forward: Vec3,
+    ) -> Vec3 {
+        let fwd = fallback_forward.normalize_or(Vec3::Z);
+        let to_hit = convergence_pt - muzzle_pos;
+        if to_hit.dot(fwd) > MIN_MUZZLE_CONVERGENCE_FORWARD_UNITS {
+            to_hit.normalize_or(fwd)
+        } else {
+            fwd
+        }
+    }
+
     /// Steps the First-Person camera for one 60 Hz tick, returning `(snapshot, aim_origin, aim_dir, reticle)`.
     ///
     /// `input` must already be gated by any cutscene/cutaway lock (see [`super::ModernCameraRig::tick`]).
@@ -211,7 +259,20 @@ impl FirstPersonCameraRig {
         collision: &CollisionWorld,
         spring_cfg: &SpringArmConfig,
     ) -> (CameraSnapshot, Vec3, Vec3, OtsReticleState) {
-        let dt = 1.0 / 60.0;
+        self.tick_with_dt(input, collision, spring_cfg, 1.0 / 60.0)
+    }
+
+    /// Steps the First-Person camera by `dt` seconds (used both at 60 Hz via [`Self::tick`] and
+    /// for frame-rate-independent head-bone tracking during locked scripted event animations in
+    /// `SimulationCore::step_first_person_head_follow_while_locked`, `SH2-312`).
+    pub fn tick_with_dt(
+        &mut self,
+        input: &ModernCameraTickInput,
+        collision: &CollisionWorld,
+        spring_cfg: &SpringArmConfig,
+        dt: f32,
+    ) -> (CameraSnapshot, Vec3, Vec3, OtsReticleState) {
+        let dt = dt.max(0.0);
         let spec = CharacterHeadRigSpec::for_character(input.character);
         self.step_look_angles(input, dt);
 
@@ -220,10 +281,13 @@ impl FirstPersonCameraRig {
         // during diagonal strafe, mouse flicks, or quick-turns, and no positional lag while running.
         let body_yaw = self.look_yaw;
         let raw_model_head = self.external_model_head.unwrap_or(spec.fallback_model_head);
-        self.smoothed_model_head = self.smoothed_model_head.lerp(
-            raw_model_head,
-            self.config.eye_anchor_smoothing.clamp(0.05, 1.0),
-        );
+        let base_smooth = self.config.eye_anchor_smoothing.clamp(0.05, 1.0);
+        let smooth_alpha = if (dt - 1.0 / 60.0).abs() < 1e-6 {
+            base_smooth
+        } else {
+            1.0 - (1.0 - base_smooth).powf((dt * 60.0).max(0.0))
+        };
+        self.smoothed_model_head = self.smoothed_model_head.lerp(raw_model_head, smooth_alpha);
         let head_joint = model_to_world(input.player_pos, body_yaw, self.smoothed_model_head);
         let model_eye = self.smoothed_model_head + spec.bind_eye_offset_from_head();
         self.smoothed_eye = model_to_world(input.player_pos, body_yaw, model_eye);

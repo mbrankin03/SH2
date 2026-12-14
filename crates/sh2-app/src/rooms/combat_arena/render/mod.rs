@@ -25,9 +25,19 @@ pub(crate) const fn should_step_combat_arena_simulation(is_paused: bool, is_in_g
     !is_paused && is_in_game
 }
 
+/// Returns `true` when First-Person locked event-animation head tracking (`SH2-312`) should
+/// step with `dt_sec`: `ticks_processed == 0` (either high-refresh sub-tick frame or live
+/// Campaign event lock where `allow_sim == false` sets `render_paused = true`) AND `dt_sec > 0.0`
+/// (which is zeroed on user pause and sync loads).
+#[inline]
+pub(crate) const fn should_step_fps_event_head_follow(ticks_processed: u32, dt_sec: f32) -> bool {
+    ticks_processed == 0 && dt_sec > 0.0
+}
+
 pub(super) fn tick_and_render_combat_arena_3d(
     state: &mut AppState,
     dt: Duration,
+    dt_sec: f32,
     _aspect: f32,
     is_paused: bool,
     is_in_game: bool,
@@ -80,6 +90,11 @@ pub(super) fn tick_and_render_combat_arena_3d(
         );
     }
     super::camera_wiring::sync_player_pose_and_visibility(state);
+    if should_step_fps_event_head_follow(ticks_processed, dt_sec) {
+        state
+            .sim_core
+            .step_first_person_head_follow_while_locked(dt_sec);
+    }
     skinning::evaluate_cutscene_actors_skinning(state);
     skinning::evaluate_companion_maria_skinning(state, alpha);
     crate::rooms::campaign_room::boat::evaluate_campaign_boat_skinning(
@@ -144,4 +159,25 @@ pub(super) fn tick_and_render_combat_arena_3d(
 
     // 5. Submit 3D map, skeletal meshes (plus full-body planar mirror reflections in RestroomStart), and optional collision wireframe overlay
     scene::submit_scene_draw(state, is_in_game, player_pos);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{should_step_combat_arena_simulation, should_step_fps_event_head_follow};
+
+    #[test]
+    fn campaign_event_lock_steps_fps_head_follow_while_user_pause_does_not() {
+        // Live Campaign item pickup: `allow_sim == false` -> `render_paused = true`, so
+        // `should_step_combat_arena_simulation(true, true) == false` (`ticks_processed == 0`),
+        // while `render_dt_sec = campaign_dt_sec > 0.0` -> head-follow MUST step.
+        assert!(!should_step_combat_arena_simulation(true, true));
+        assert!(should_step_fps_event_head_follow(0, 1.0 / 60.0));
+
+        // User Pause Menu or sync load zeroes `render_dt_sec` -> head-follow MUST NOT step.
+        assert!(!should_step_fps_event_head_follow(0, 0.0));
+        assert!(!should_step_fps_event_head_follow(0, -0.01));
+
+        // Normal 60 Hz frame where `sim_core.update(dt)` already stepped -> avoid double-stepping.
+        assert!(!should_step_fps_event_head_follow(1, 1.0 / 60.0));
+    }
 }

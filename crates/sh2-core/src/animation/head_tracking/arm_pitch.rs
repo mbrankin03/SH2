@@ -97,6 +97,12 @@ pub struct BothArmsPitchTracker {
     pub prev_pitch_rad: f32,
     /// Discrete weapon-2 elevation tier (`DAT_003c83b5`: `0` = low, `1` = mid, `2` = high).
     pub elevation_tier: u8,
+    /// Optional manual vertical aim pitch override in radians (positive = aim up, `-Y` in world
+    /// space) driven by `-first_person.look_pitch` when `ControlOptions::enable_modern_fps_aiming`
+    /// is enabled (`SH2-312`). Always clamped to the exact PS2 `PlayerCheckBothArmsAngle`
+    /// (`SLUS_202.28` `0x00109260`, `Chacter/m3_play.c:1618-1628`) bounds (`±0.8` rad for weapon 3,
+    /// `±1.0` rad for other eligible weapons).
+    pub manual_pitch_override: Option<f32>,
 }
 
 impl BothArmsPitchTracker {
@@ -115,8 +121,8 @@ impl BothArmsPitchTracker {
 
         let weapon_eligible = matches!(weapon_id, 1..=4 | 9);
         let desired = if aiming_or_attacking && weapon_eligible {
-            target_aim_pos
-                .map(|t| compute_desired_arm_pitch(player_feet_pos, t))
+            self.manual_pitch_override
+                .or_else(|| target_aim_pos.map(|t| compute_desired_arm_pitch(player_feet_pos, t)))
                 .unwrap_or(0.0)
         } else {
             0.0

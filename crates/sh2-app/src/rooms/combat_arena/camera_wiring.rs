@@ -69,6 +69,10 @@ pub(crate) fn sync_host_input_and_handoffs(state: &mut AppState) {
         .frame_gamepad_snapshot
         .take()
         .unwrap_or_else(|| state.gamepad.poll());
+    let is_armed = state.combat_arena.player.weapon != sh2_core::combat::WeaponGrip::None;
+    state
+        .sim_core
+        .remap_gamepad_snapshot_for_fps(&mut gamepad_snapshot, can_ready_weapon && is_armed);
     if !can_ready_weapon {
         gamepad_snapshot.ready_weapon_pressed = false;
     }

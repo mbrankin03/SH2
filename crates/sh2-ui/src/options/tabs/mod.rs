@@ -2,6 +2,7 @@
 
 mod adjust;
 mod adjust_graphics;
+mod display_controls;
 mod display_extra;
 
 use std::borrow::Cow;
@@ -21,7 +22,7 @@ impl OptionsMenu {
                     12
                 }
             }
-            OptionsTab::Controls => 16,
+            OptionsTab::Controls => 18,
             OptionsTab::Game => 14,
             OptionsTab::Enhanced => {
                 let credits_row = self.enhanced_credits_row_index();
@@ -411,77 +412,6 @@ impl OptionsMenu {
             12 if self.audio_pack_status.both_detected() => {
                 Some(("Audio Pack", Cow::Borrowed(a.audio_pack_source.label())))
             }
-            _ => None,
-        }
-    }
-
-    fn controls_item_display(&self, index: usize) -> Option<(&'static str, Cow<'static, str>)> {
-        let c = &self.draft_config.controls;
-        match index {
-            0 => Some((
-                "Movement Style",
-                Cow::Borrowed(if c.tank_controls {
-                    "3D Tank (Authentic)"
-                } else {
-                    "2D Directional (Modern)"
-                }),
-            )),
-            1 => Some(("Button Prompt Glyphs", Cow::Borrowed(c.glyph_style.label()))),
-            2 => Some((
-                "Stick Deadzone",
-                Cow::Owned(format!("{:.0}%", c.stick_deadzone * 100.0)),
-            )),
-            3 => Some((
-                "Stick Sensitivity",
-                Cow::Owned(format!("{:.1}x", c.stick_sensitivity)),
-            )),
-            4 => Some((
-                "Vibration Intensity",
-                Cow::Owned(format!("{:.0}%", c.vibration_intensity * 100.0)),
-            )),
-            5 => Some(("Camera Mode", Cow::Borrowed(c.default_camera_mode.label()))),
-            6 => Some((
-                "R3 Camera Cycle",
-                Cow::Borrowed(c.camera_cycle_preset.label()),
-            )),
-            7 => Some(("OTS Shoulder", Cow::Borrowed(c.ots_shoulder.label()))),
-            8 => Some(("Aiming Reticle", Cow::Borrowed(c.ots_reticle.label()))),
-            9 => Some((
-                "First-Person FOV",
-                Cow::Owned(format!("{} deg", c.first_person_fov_deg)),
-            )),
-            10 => Some((
-                "First-Person Sway",
-                Cow::Borrowed(if c.first_person_head_bob {
-                    "Subtle Sway"
-                } else {
-                    "Disabled"
-                }),
-            )),
-            11 => Some((
-                "Controller Config (PS2)",
-                Cow::Owned(format!("{} [Right/Enter]", c.ps2_bindings.preset.label())),
-            )),
-            12 => Some((
-                "Combat Input Mode",
-                Cow::Borrowed(c.combat_input_mode.label()),
-            )),
-            13 => Some((
-                "R2 Heavy Threshold",
-                Cow::Owned(format!("{:.0}%", c.r2_heavy_pressure_threshold * 100.0)),
-            )),
-            14 => Some((
-                "Analog Trigger Rowing",
-                Cow::Borrowed(if c.enable_analog_trigger_rowing {
-                    "ON (L2/R2)"
-                } else {
-                    "OFF (PS2 Sticks)"
-                }),
-            )),
-            15 => Some((
-                "Widescreen Rail Clearance",
-                Cow::Borrowed(c.widescreen_rail_clearance.label()),
-            )),
             _ => None,
         }
     }

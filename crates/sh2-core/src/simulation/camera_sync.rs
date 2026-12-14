@@ -73,4 +73,48 @@ impl SimulationCore {
                 * bone8_model
         });
     }
+
+    /// Steps [`crate::camera::Ps2CameraController`] with full [`StageEventPriorityContext`]
+    /// (`vcRetPrioStgEvnt` `SLUS_202.28` `0x00294ab0` / `sh2pc.exe` `FUN_005227c0` `0x005227c0`)
+    /// so stage-gated `RoadType::Effect` / `RoadType::Event` volumes (such as `ap30.cam` Record
+    /// `[4]` after Room 205 flashlight flag `62` = `game_flag[1] >> 30` is set) drop cleanly
+    /// from priority `5`/`6` to `0` (`SH2-309`).
+    pub(crate) fn tick_ps2_camera_with_stage_context(&mut self, neck_ang_x: f32, neck_ang_y: f32) {
+        let pos = self.scenario.player_position;
+        let yaw = self.scenario.player_yaw;
+        let glb_crd = if self.camera.stage_glb_crd() != 0 {
+            self.camera.stage_glb_crd()
+        } else {
+            crate::campaign::room_name::room_id_glb_crd(&self.scenario.current_room).unwrap_or_else(
+                || crate::campaign::room_name::stage_glb_crd(self.scenario.current_stage),
+            )
+        };
+        let block_number = crate::world::OutdoorArea::from_glb_crd(glb_crd)
+            .and_then(|area| {
+                let (gx, gz) = crate::world::OutdoorArea::world_to_grid(pos.x, pos.z);
+                area.block_no_at(gx, gz)
+            })
+            .unwrap_or(0);
+        let room_id = i32::from(crate::campaign::room_name::room_name(pos.x, pos.z, glb_crd));
+        let mut flag_words = [0u32; 32];
+        let flag_bytes = self.scenario.flags.as_bytes();
+        for (i, word) in flag_words.iter_mut().enumerate() {
+            let off = i * 4;
+            *word = u32::from_le_bytes([
+                flag_bytes[off],
+                flag_bytes[off + 1],
+                flag_bytes[off + 2],
+                flag_bytes[off + 3],
+            ]);
+        }
+        let ctx = crate::camera::road_priority::StageEventPriorityContext {
+            stage_id: glb_crd,
+            block_number,
+            room_id,
+            player_pos: pos,
+            flag_words: &flag_words,
+        };
+        self.camera
+            .tick_with_context(pos, yaw, neck_ang_x, neck_ang_y, Some(&ctx));
+    }
 }

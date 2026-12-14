@@ -54,6 +54,9 @@ pub use spring_arm::{
 pub struct ModernCameraRig {
     /// Selected gameplay camera mode (`ClassicPs2Rail`, `OverTheShoulder`, or `FirstPerson`).
     pub active_mode: GameplayCameraMode,
+    /// Most recent `ControlOptions::default_camera_mode` applied via [`Self::apply_control_options`].
+    /// Prevents unrelated option commits from resetting a live `R3`-toggled `active_mode` (`SH2-309`).
+    last_applied_default_mode: Option<GameplayCameraMode>,
     /// `R3` live camera cycle subset preset.
     pub cycle_preset: CameraCyclePreset,
     /// Cross-mode smoothstep blend state.
@@ -90,6 +93,7 @@ impl ModernCameraRig {
         let initial = ModernCameraFrame::default();
         Self {
             active_mode: GameplayCameraMode::ClassicPs2Rail,
+            last_applied_default_mode: None,
             cycle_preset: CameraCyclePreset::AllThree,
             transition: ModeTransitionState::Settled,
             handoff: ExternalCameraHandoff::GameplayActive,
@@ -120,14 +124,19 @@ impl ModernCameraRig {
         self.first_person.config.fov_y_degrees =
             (opts.first_person_fov_deg as f32).clamp(55.0, 100.0);
         self.first_person.head_bob_mode = HeadBobMode::from_enabled(opts.first_person_head_bob);
-        if opts.default_camera_mode != self.active_mode {
-            self.set_mode_smooth(
-                opts.default_camera_mode,
-                rail_snapshot,
-                character,
-                player_pos,
-                player_yaw,
-            );
+        let default_changed = self.last_applied_default_mode != Some(opts.default_camera_mode);
+        self.last_applied_default_mode = Some(opts.default_camera_mode);
+        let target_mode = if opts.camera_cycle_preset == CameraCyclePreset::ClassicOnly
+            && self.active_mode != GameplayCameraMode::ClassicPs2Rail
+        {
+            Some(GameplayCameraMode::ClassicPs2Rail)
+        } else if default_changed && opts.default_camera_mode != self.active_mode {
+            Some(opts.default_camera_mode)
+        } else {
+            None
+        };
+        if let Some(mode) = target_mode {
+            self.set_mode_smooth(mode, rail_snapshot, character, player_pos, player_yaw);
         }
     }
 
@@ -302,6 +311,27 @@ impl ModernCameraRig {
                 self.prev_frame = self.curr_frame;
             }
         }
+    }
+
+    /// Updates `self.handoff` for a scripted/event camera immediately before [`Self::tick`]
+    /// without overwriting `self.curr_frame` so [`Self::tick`] preserves the previous tick's
+    /// snapshot in `self.prev_frame` for 120–240 Hz sub-frame interpolation (`SH2-309`).
+    pub(crate) fn sync_scripted_event_for_tick(
+        &mut self,
+        active_shot: Option<(CameraSnapshot, bool)>,
+        hard_restore: bool,
+    ) {
+        let was_scripted = matches!(
+            self.handoff,
+            ExternalCameraHandoff::ScriptedEventLocked { .. }
+        );
+        let blend_ticks = if hard_restore {
+            0
+        } else {
+            self.handoff_blend_ticks
+        };
+        let adjusted = active_shot.map(|(snap, is_hard_cut)| (snap, is_hard_cut || !was_scripted));
+        self.handoff.sync_scripted_event(adjusted, blend_ticks);
     }
 
     /// Updates 2D puzzle/memo cutaway handoff (`SH2-15`) and smoothly blends back on overlay close.

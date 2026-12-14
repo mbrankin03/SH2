@@ -159,7 +159,7 @@ impl SimulationCore {
 
     /// Steps [`super::ModernCameraRig`] after the PS2 rail tick and couples the flashlight beam (`SH2-93`).
     pub(crate) fn step_modern_camera_after_ps2_rail(&mut self, locomotion_out: &LocomotionOutput) {
-        self.sync_cam_event_road_handoff();
+        self.sync_cam_event_road_handoff_for_tick();
         let mode = self.modern_camera.active_mode;
         let extra_yaw = self.input.state.mouse_look_delta_x + self.input.state.gyro_look_delta_yaw;
         let extra_pitch =

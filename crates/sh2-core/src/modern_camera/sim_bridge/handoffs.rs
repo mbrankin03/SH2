@@ -64,6 +64,18 @@ impl SimulationCore {
     /// while already `ScriptedEventLocked`). On exit from the `.cam` event volume, re-seeds
     /// `OverTheShoulder` and `FirstPerson` cleanly without resetting `Ps2CameraController`.
     pub fn sync_cam_event_road_handoff(&mut self) {
+        self.sync_cam_event_road_handoff_impl(false);
+    }
+
+    /// Pre-tick variant of [`Self::sync_cam_event_road_handoff`] called inside
+    /// `step_modern_camera_after_ps2_rail` immediately before `ModernCameraRig::tick` so
+    /// `prev_frame` is preserved across non-cut ticks for smooth 120–240 Hz interpolation
+    /// (`SH2-309`).
+    pub(crate) fn sync_cam_event_road_handoff_for_tick(&mut self) {
+        self.sync_cam_event_road_handoff_impl(true);
+    }
+
+    fn sync_cam_event_road_handoff_impl(&mut self, defer_frame_write: bool) {
         if let Some(is_warp) = self.camera.active_event_road_handoff() {
             let owned_by_other_script = !self.cam_event_road_locked
                 && matches!(
@@ -72,11 +84,26 @@ impl SimulationCore {
                 );
             if !owned_by_other_script {
                 self.cam_event_road_locked = true;
-                self.sync_scripted_event_camera(Some((self.camera.curr_snapshot, is_warp)), false);
+                let shot = Some((self.camera.curr_snapshot, is_warp));
+                if defer_frame_write {
+                    self.modern_camera.sync_scripted_event_for_tick(shot, false);
+                } else {
+                    self.sync_scripted_event_camera(shot, false);
+                }
             }
         } else if self.cam_event_road_locked {
             self.cam_event_road_locked = false;
-            self.sync_scripted_event_camera(None, false);
+            if defer_frame_write {
+                let pos = self.scenario.player_position;
+                let yaw = self.scenario.player_yaw;
+                self.modern_camera.ots.reset_to_player(pos, yaw);
+                self.modern_camera
+                    .first_person
+                    .reset_to_player(self.scenario.character, pos, yaw);
+                self.modern_camera.sync_scripted_event_for_tick(None, false);
+            } else {
+                self.sync_scripted_event_camera(None, false);
+            }
         }
     }
 

@@ -362,12 +362,7 @@ impl SimulationCore {
             0.0
         };
         self.sync_camera_crouch_and_head_bone();
-        self.camera.tick(
-            self.scenario.player_position,
-            self.scenario.player_yaw,
-            ps2_rx,
-            ps2_ry,
-        );
+        self.tick_ps2_camera_with_stage_context(ps2_ry, ps2_rx);
 
         // `SLUS_202.28` `vcMoveAndSetCamera` (`0x0019df50`) and all `vc*` camera functions make
         // zero `cl*` / `clCheckHitEyes` collision calls — authored `.cam` `lim_rd` rail volumes

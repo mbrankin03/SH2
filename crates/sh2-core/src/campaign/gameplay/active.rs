@@ -443,12 +443,12 @@ pub(crate) fn run_active_gameplay(
                 crate::event_camera::ScriptCameraMode::DialogueHold { .. }
             )
         {
-            event_camera.script_camera.return_pre_auto_cam_work(
-                crate::event_camera::ScriptTransitionKind::WarpCut,
-                &mut sim.camera,
-                sim.scenario.player_position,
-                sim.scenario.player_yaw,
-            );
+            // `EventExecMessage` (`0x001a9cc0`) / `EventExecItem` (`0x001aa260`) never call
+            // `vcSetFirstCamWork` on `fontClear()`; release `DialogueHold` without resetting
+            // `Ps2CameraController` framing or `active_road_index` (`SH2-309`).
+            event_camera
+                .script_camera
+                .release_dialogue_hold(&mut sim.camera);
         }
         effects.sound_effects.extend(ev_effects.sound_effects);
         effects

@@ -175,3 +175,152 @@ fn test_retail_outdoor_tile_pool_streams_ps2_2x2_tiles_on_background_thread() {
     assert!(pool.get(28).is_some(), "cb28 must be resident in GPU pool");
     assert!(pool.total_gpu_bytes() > 0);
 }
+
+#[test]
+fn test_sh2_314_retail_cb29_and_cb47_indoor_roundtrips_stream_and_render_full_neighborhood() {
+    use super::harness::{readback_ldr_rgba8, save_png_rgba, upload_map_for_tier};
+    use sh2_assets::TextureLoader;
+    use sh2_core::config::FogQuality;
+    use sh2_core::world::OutdoorArea;
+    use sh2_renderer::fog::FogUniforms;
+    use std::path::PathBuf;
+    use std::sync::Arc;
+
+    let resolver = AssetPathResolver::resolve();
+    if !resolver.data_dir.join("bg/cb/cb29.map").exists()
+        || !resolver.data_dir.join("bg/cb/cb37.map").exists()
+        || !resolver.data_dir.join("bg/cb/cb47.map").exists()
+        || !resolver.data_dir.join("bg/cb/cb44.map").exists()
+    {
+        return;
+    }
+
+    let cfg = RendererConfig {
+        width: 960,
+        height: 540,
+        ..RendererConfig::default()
+    };
+    let Some(mut ctx) = RenderContext::new_headless(cfg) else {
+        return;
+    };
+
+    let wait_resident = |pool: &mut GpuOutdoorTilePool,
+                         streamer: &mut OutdoorTileStreamer,
+                         ctx: &RenderContext,
+                         expected: &[u16]| {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while Instant::now() < deadline {
+            for b in pool.poll_uploads(ctx, 8) {
+                streamer.mark_resident(b);
+            }
+            if expected.iter().all(|&b| pool.get(b).is_some()) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        panic!("Timed out waiting for cb tiles {expected:?}");
+    };
+
+    let render_case = |ctx: &mut RenderContext,
+                       pool: &GpuOutdoorTilePool,
+                       cam_eye: glam::Vec3,
+                       target: glam::Vec3,
+                       png_name: &str| {
+        let view = glam::Mat4::look_at_rh(cam_eye, target, glam::Vec3::new(0.0, -1.0, 0.0));
+        let (proj, inv_proj) = ctx.perspective_projection(45.0f32.to_radians(), 25.0, 45_000.0);
+        ctx.update_camera(proj * view, inv_proj, cam_eye);
+        ctx.set_room_clear_color(false, None);
+        let light = sh2_renderer::light::SpotlightUniforms {
+            position: [cam_eye.x, cam_eye.y, cam_eye.z, 1.0],
+            direction_inner: [0.0, 1.0, 0.0, -1.0],
+            color_outer: [1.35, 1.35, 1.35, -1.0],
+            ambient_tint: [1.0, 1.0, 1.0, 2.0],
+            ..Default::default()
+        };
+        ctx.update_spotlight(&light);
+        let fog = FogUniforms::from_room_evaluation(
+            &sh2_core::fog::evaluate_room_fog(&sh2_core::fog::RoomFogContext {
+                room_id: sh2_core::fog::R_TOWN_EAST_ID,
+                ..Default::default()
+            }),
+            FogQuality::ClassicPs2,
+            false,
+        );
+        ctx.update_fog(&fog);
+        let mut draw_items = Vec::new();
+        pool.collect_draw_items(&mut draw_items);
+        ctx.render_scene_multi_map(&draw_items, &[]);
+        let rgba = readback_ldr_rgba8(ctx);
+        if let Ok(dir) = std::env::var("SH2_314_PROOF_DIR") {
+            let path = PathBuf::from(dir).join(png_name);
+            save_png_rgba(&path, ctx.config.width, ctx.config.height, &rgba);
+        }
+        rgba
+    };
+
+    let tex_loader = TextureLoader::new(&resolver.data_dir, resolver.sh2e_dir.as_deref());
+    let mut streamer = OutdoorTileStreamer::new(OutdoorStreamingMode::ClassicPs2LoadBg2x2);
+    let mut pool = GpuOutdoorTilePool::new(resolver.data_dir.clone());
+
+    // Case 1 (`note_20261209_125042`): `cb29` -> indoor `er09` (Stage 2) -> `cb29`.
+    let cb29_pos = glam::Vec3::new(-59_755.35, 0.0, -30_444.125);
+    let p1 = streamer.plan(5, cb29_pos.x, cb29_pos.z);
+    assert_eq!(p1.desired_blocks, vec![29, 37, 30, 38]);
+    pool.apply_plan(&p1);
+    wait_resident(&mut pool, &mut streamer, &ctx, &[29, 37, 30, 38]);
+
+    // Enter indoor `er09` (Stage 2) -> clears GPU pool & resets streamer residency.
+    pool.clear();
+    assert!(streamer.plan_if_changed(2, 0.0, 0.0).is_none());
+
+    // Exit back to `cb29` -> synchronously seed only `cb29`, then stream missing `[37, 30, 38]`.
+    let (cb29_gpu, cb29_bgs) =
+        upload_map_for_tier(&ctx, &tex_loader, "bg/cb/cb29.map", "cb29", false);
+    pool.seed_tile(OutdoorArea::Cb, 29, Arc::new(cb29_gpu), cb29_bgs, None);
+    streamer.mark_resident_for_area(OutdoorArea::Cb, 29);
+
+    let p1_return = streamer
+        .plan_if_changed(5, cb29_pos.x, cb29_pos.z)
+        .expect("cb29 return plan must emit");
+    assert_eq!(pool.apply_plan(&p1_return), 3);
+    wait_resident(&mut pool, &mut streamer, &ctx, &[29, 37, 30, 38]);
+    assert_eq!(pool.resident_count(), 4);
+    let rgba_cb29 = render_case(
+        &mut ctx,
+        &pool,
+        glam::Vec3::new(-59_163.36, -1_387.5, -31_521.785),
+        glam::Vec3::new(-59_755.35, -700.0, -30_444.125),
+        "cb29_after_er09.png",
+    );
+    assert!(rgba_cb29.iter().any(|&b| b > 0));
+
+    // Case 2 (`note_20261209_125300`): `cb47` -> indoor `er05` (Stage 2 Motor Home) -> `cb47`.
+    let cb47_pos = glam::Vec3::new(-94_186.56, 0.0, -60_168.35);
+    let p2 = streamer.plan(5, cb47_pos.x, cb47_pos.z);
+    assert_eq!(p2.desired_blocks, vec![47, 44]);
+    pool.apply_plan(&p2);
+    wait_resident(&mut pool, &mut streamer, &ctx, &[47, 44]);
+
+    pool.clear();
+    assert!(streamer.plan_if_changed(2, 0.0, 0.0).is_none());
+
+    let (cb47_gpu, cb47_bgs) =
+        upload_map_for_tier(&ctx, &tex_loader, "bg/cb/cb47.map", "cb47", false);
+    pool.seed_tile(OutdoorArea::Cb, 47, Arc::new(cb47_gpu), cb47_bgs, None);
+    streamer.mark_resident_for_area(OutdoorArea::Cb, 47);
+
+    let p2_return = streamer
+        .plan_if_changed(5, cb47_pos.x, cb47_pos.z)
+        .expect("cb47 return plan must emit");
+    assert_eq!(pool.apply_plan(&p2_return), 1);
+    wait_resident(&mut pool, &mut streamer, &ctx, &[47, 44]);
+    assert_eq!(pool.resident_count(), 2);
+    let rgba_cb47 = render_case(
+        &mut ctx,
+        &pool,
+        glam::Vec3::new(-94_911.625, -1_353.89, -60_470.53),
+        glam::Vec3::new(-94_186.56, -700.0, -60_168.35),
+        "cb47_after_er05.png",
+    );
+    assert!(rgba_cb47.iter().any(|&b| b > 0));
+}

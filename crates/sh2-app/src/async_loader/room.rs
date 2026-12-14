@@ -336,6 +336,12 @@ pub(crate) fn apply_prepared_room_load(
     if let Some(ref mut orch) = state.campaign_orchestrator {
         if let Some((area, block_no)) = seeded_outdoor_block {
             orch.outdoor_streamer.mark_resident_for_area(area, block_no);
+        } else {
+            // Keep `OutdoorTileStreamer` in lockstep with `outdoor_tile_pool.clear()` above
+            // (`SLUS_202.28` `loadBg2x2_CleanupNonRequest` `0x0026fd90` / `sh2pc.exe`
+            // `FUN_00513440` `0x00513440`) so returning from an indoor room never retains stale
+            // outdoor residency (`SH2-314`).
+            orch.outdoor_streamer.reset();
         }
         orch.notify_room_assets_loaded();
     }

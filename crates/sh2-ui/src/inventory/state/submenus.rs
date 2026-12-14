@@ -84,6 +84,9 @@ impl InventoryScreen {
                     CornerButton::Map => CornerButton::Memo,
                 };
                 self.focus = InventoryFocus::Corner(next);
+                if next != CornerButton::Map {
+                    self.map_too_dark_message = None;
+                }
                 (MenuSoundCue::CursorMove, InventoryAction::None)
             }
             MenuNavAction::Right => {
@@ -93,10 +96,14 @@ impl InventoryScreen {
                     CornerButton::Map => CornerButton::Option,
                 };
                 self.focus = InventoryFocus::Corner(next);
+                if next != CornerButton::Map {
+                    self.map_too_dark_message = None;
+                }
                 (MenuSoundCue::CursorMove, InventoryAction::None)
             }
             MenuNavAction::Up | MenuNavAction::Down => {
                 self.focus = InventoryFocus::Carousel;
+                self.map_too_dark_message = None;
                 (MenuSoundCue::CursorMove, InventoryAction::None)
             }
             MenuNavAction::Confirm => match btn {
@@ -112,10 +119,18 @@ impl InventoryScreen {
                     }
                 }
                 CornerButton::Map => {
-                    // `otn_itemmain.c:567` (`DAT_0116e65c = 1; DAT_0116e65d = 5`): `0.5` s fade out
-                    self.fade_transition =
-                        InventoryFadeTransition::OpeningSubscreen(CornerButton::Map);
-                    (MenuSoundCue::Confirm, InventoryAction::None)
+                    if self.map_too_dark {
+                        // Retail PC `sh2pc.exe` `cur_step` `case 4` (`0x00473fc0`,
+                        // `sh2pc_00470000.c:3516-3534`): dark room rejects inline without fading
+                        // to black; `open_map_direct` emits the single Cancel SFX `0x2713` and
+                        // displays `common_msg[2]` at `(0x2d, 0x154)`.
+                        (MenuSoundCue::None, InventoryAction::OpenMap)
+                    } else {
+                        // `otn_itemmain.c:567` (`DAT_0116e65c = 1; DAT_0116e65d = 5`): `0.5` s fade out
+                        self.fade_transition =
+                            InventoryFadeTransition::OpeningSubscreen(CornerButton::Map);
+                        (MenuSoundCue::Confirm, InventoryAction::None)
+                    }
                 }
                 CornerButton::Option => {
                     // `otn_itemmain.c:497` (`DAT_0116e65c = 1; DAT_0116e65d = 7`): `0.5` s fade out
@@ -126,6 +141,7 @@ impl InventoryScreen {
             },
             MenuNavAction::Cancel => {
                 self.focus = InventoryFocus::Carousel;
+                self.map_too_dark_message = None;
                 (MenuSoundCue::Cancel, InventoryAction::None)
             }
         }
@@ -156,6 +172,7 @@ impl InventoryScreen {
             }
             MenuNavAction::Cancel => {
                 self.focus = InventoryFocus::Carousel;
+                self.map_too_dark_message = None;
                 (MenuSoundCue::Cancel, InventoryAction::None)
             }
             MenuNavAction::Confirm => {

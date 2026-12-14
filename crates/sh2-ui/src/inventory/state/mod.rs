@@ -81,6 +81,20 @@ pub struct InventoryScreen {
     /// `"It looks like I can't use that here."` (`item_msg_e.mes[0x10]`), held in the description
     /// box until Confirm or Cancel is pressed.
     pub system_message_id: Option<usize>,
+    /// Active retail PC map-too-dark inline inventory message (`sh2pc.exe` `cur_step` `0x00473fc0`
+    /// `sh2pc_00470000.c:3528` `DAT_009419f4 = 9` -> `font_print` `0x00472a20`
+    /// `sh2pc_00470000.c:2242-2246`: `kage_font(&common_msg, 2, 0x2d, 0x154)`).
+    ///
+    /// Drawn in white `kage_font` at `(45, 340)` in the `512x448` PS2 canvas while focus stays on
+    /// [`CornerButton::Map`] (`DAT_009417a9 == 4`), and cleared automatically as soon as focus
+    /// leaves `Map` (`if (DAT_009417a9 != 4) DAT_009419f4 = 0`).
+    /// Note: `SLUS_202.28` prototype `otn_itemmain.c:565-570` lacked this dark check; retail
+    /// `sh2pc.exe` added `DAT_009419f4 = 9` so dark-room map rejection stays on Inventory.
+    pub map_too_dark_message: Option<String>,
+    /// True when the player's current room is too dark to read the map (`sh2pc.exe` `0x00473fc0`
+    /// `sh2pc_00470000.c:3516-3534`), so confirming [`CornerButton::Map`] immediately emits
+    /// `InventoryAction::OpenMap` without starting a `0.5` s fade-to-black transition.
+    pub map_too_dark: bool,
     /// Native-upgrade toggle: allow free 3D item orbit & zoom in `ExamineOverlay` (`false` = 1:1 PS2).
     pub enable_free_item_orbit: bool,
     /// Free-orbit yaw in radians when `enable_free_item_orbit` is enabled.
@@ -151,6 +165,8 @@ impl InventoryScreen {
             status_toast: None,
             status_toast_timer: 0.0,
             system_message_id: None,
+            map_too_dark_message: None,
+            map_too_dark: false,
             enable_free_item_orbit: false,
             examine_yaw_rad: 0.0,
             examine_pitch_rad: 0.0,
@@ -206,6 +222,7 @@ impl InventoryScreen {
         self.status_toast = None;
         self.status_toast_timer = 0.0;
         self.system_message_id = None;
+        self.map_too_dark_message = None;
         self.refresh_owned_items(inventory);
     }
 
@@ -218,6 +235,7 @@ impl InventoryScreen {
         self.combine_slots = [None; 3];
         self.combine_fade = 0.0;
         self.system_message_id = None;
+        self.map_too_dark_message = None;
     }
 
     /// Rebuilds `owned_items` in canonical Director's Cut catalog order (`1..=85`).
@@ -285,8 +303,25 @@ impl InventoryScreen {
     /// `Item/otn_itemmain.c:1606, 2018-2053`) in the description box until Confirm or Cancel is pressed.
     pub fn show_system_message(&mut self, msg_id: usize) {
         self.system_message_id = Some(msg_id);
+        self.map_too_dark_message = None;
         self.status_toast = None;
         self.status_toast_timer = 0.0;
+    }
+
+    /// Displays the retail PC `"It's too dark to read the map."` (`common_msg_<lang>.mes[2]`)
+    /// inline inventory message (`sh2pc.exe` `0x00473fc0` `DAT_009419f4 = 9`, `font_print`
+    /// `0x00472a20` `sh2pc_00470000.c:2242-2246`: `kage_font(&common_msg, 2, 0x2d, 0x154)`).
+    ///
+    /// Keeps focus on [`CornerButton::Map`], clears any fade-to-black scrim, and auto-clears
+    /// when focus leaves `CornerButton::Map`.
+    pub fn show_map_too_dark_message(&mut self, msg: impl Into<String>) {
+        self.focus = InventoryFocus::Corner(CornerButton::Map);
+        self.fade_transition = InventoryFadeTransition::None;
+        self.screen_fade_alpha = 0.0;
+        self.system_message_id = None;
+        self.status_toast = None;
+        self.status_toast_timer = 0.0;
+        self.map_too_dark_message = Some(msg.into());
     }
 
     /// Returns the localized (or English fallback) text for the currently active

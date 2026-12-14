@@ -32,6 +32,9 @@ pub(super) fn draw_item_footer(
     let name_x = c.xi(20.0);
     let name_y = c.yi(309.0).saturating_sub((small_px * 3) / 4);
     let desc_x = c.xi(45.0);
+    // `sh2pc.exe` `font_print` (`0x00472a20`, `sh2pc_00470000.c:2243`): `0x154 = 340`
+    // (`340 - 16 = 324.0`, matching `0x145 = 325 -> 309.0` and `0x168 = 360 -> 344.0`).
+    let map_msg_y = c.yi(324.0).saturating_sub((small_px * 3) / 4);
     let desc_y = c.yi(344.0).saturating_sub((small_px * 3) / 4);
     let line_step = ((26.0 * c.sy).round() as usize).max(small_px + 2);
     let kage_dx = (2.0 * c.sx).round().max(1.0) as usize;
@@ -42,10 +45,41 @@ pub(super) fn draw_item_footer(
     };
 
     let msgs = screen.localized_messages.as_deref();
-    // `SLUS_202.28` `font_print` (`0x001d4c00`, `Item/otn_itemmain.c:2012-2053`):
-    // when `DAT_0116e620 != 0` (`item_msg_e[0x10..=0x12]`), suppress the item name and normal
-    // description and draw the system message at `(0x2d, 0x168)` in white `kage_font`.
-    if let Some(sys_msg) = screen.active_system_message_text() {
+    // `sh2pc.exe` `font_print` (`0x00472a20`, `sh2pc_00470000.c:2237-2246`):
+    // when focus is on the bottom nav bar (`Options` / `Memo` / `Map`), item name & description
+    // are suppressed; if `DAT_009419f4 == 9` (`map_too_dark_message`), draw `common_msg[2]` at
+    // `(0x2d = 45, 0x154 = 340)` in white `kage_font`.
+    if let Some(map_msg) = screen
+        .map_too_dark_message
+        .as_deref()
+        .filter(|_| screen.focus == InventoryFocus::Corner(CornerButton::Map))
+    {
+        let mut line_y = map_msg_y;
+        for line in map_msg.lines().take(3) {
+            font.draw_line_small_aspect(
+                rasterizer,
+                line,
+                (desc_x + kage_dx, line_y + kage_dy),
+                small_px,
+                x_scale,
+                kage_shadow,
+                false,
+            );
+            font.draw_line_small_aspect(
+                rasterizer,
+                line,
+                (desc_x, line_y),
+                small_px,
+                x_scale,
+                Sh2TextColor::White,
+                true,
+            );
+            line_y += line_step;
+        }
+    } else if matches!(screen.focus, InventoryFocus::Corner(_)) {
+        // `SLUS_202.28` `font_print` (`0x001d4c00`, `otn_itemmain.c:2002-2010`) &
+        // `sh2pc.exe` (`sh2pc_00470000.c:2237-2246`): hide item name & description on bottom bar.
+    } else if let Some(sys_msg) = screen.active_system_message_text() {
         let mut line_y = desc_y;
         for line in sys_msg.lines().take(3) {
             font.draw_line_small_aspect(

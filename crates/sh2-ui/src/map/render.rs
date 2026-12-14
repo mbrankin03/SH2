@@ -10,6 +10,7 @@
 //!    from `pic/etc/carsol.tex`,
 //! 5. Pure black `SetBlackPillarBoxes` bars outside the `4:3` canvas.
 
+use crate::atlas_font::{AtlasFont, Sh2TextColor};
 use crate::fingerprint::UiFingerprintHasher;
 use crate::font::TextRasterizer;
 use crate::map::markers::{active_markers_for_map, ChizuDecodedMarker};
@@ -80,6 +81,13 @@ pub fn paper_map_render_fingerprint(
     }
     h.write_u8(viewer.transcription_alpha);
     h.write_f32(viewer.screen_fade_alpha);
+    match viewer.no_map_message.as_deref() {
+        Some(msg) => {
+            h.write_u8(1);
+            h.write_str(msg);
+        }
+        None => h.write_u8(0),
+    }
     h.write_usize(player.room_id);
     h.write_f32(player.pos_ps2.0);
     h.write_f32(player.pos_ps2.1);
@@ -454,5 +462,42 @@ fn draw_player_position_arrow(
             ];
             rasterizer.blit_overlay_triangles(&tris, atlas, aw, ah, 1.0);
         }
+    }
+}
+
+/// Renders the `ChizuMain` `case 3..4` (`SLUS_202.28` `0x001c6b90:66-70`, `sh2pc.exe` `0x0049e2e0:8622-8627`)
+/// black-screen `"I don't have a map of this area."` (`common_msg_<lang>.mes[3]`) message centered
+/// inside the 4:3 PS2 canvas using `fontMessageNum` (`Font/font.c` `0x001b9ba0`: `20x30` glyph
+/// height, `32` px line step in `512x448` virtual space, white with black drop shadow).
+pub fn draw_no_map_message(msg: &str, font: &AtlasFont, rasterizer: &mut TextRasterizer) {
+    rasterizer.fill_rect(0, 0, rasterizer.width, rasterizer.height, [0, 0, 0, 255]);
+    let vw = rasterizer.width as f32;
+    let vh = rasterizer.height as f32;
+    let clipper = MapCanvasClipper::new_4x3(vw, vh);
+    let cl = clipper.layout.canvas_left;
+    let ct = clipper.layout.canvas_top;
+    let cw = clipper.layout.canvas_right - clipper.layout.canvas_left;
+    let ch = clipper.layout.canvas_bottom - clipper.layout.canvas_top;
+
+    // `Font/font.c` (`0x001b3730`): `FontSize[0]` = `20x30`, line step `0x20 = 32` in `512x448`.
+    let scale_y = ch / 448.0;
+    let text_px = (30.0 * scale_y).round().max(12.0) as usize;
+    let line_step = (32.0 * scale_y).round().max(text_px as f32 + 2.0) as usize;
+    let line_count = msg.lines().count();
+    if line_count == 0 {
+        return;
+    }
+    let total_h = line_count * line_step;
+    let start_y = (ct + (ch - total_h as f32).max(0.0) * 0.5).round() as usize;
+    let center_x = (cl + cw * 0.5).round() as usize;
+    for (i, line) in msg.lines().enumerate() {
+        font.draw_line_centered(
+            rasterizer,
+            line,
+            (center_x, start_y + i * line_step),
+            text_px,
+            Sh2TextColor::White,
+            true,
+        );
     }
 }

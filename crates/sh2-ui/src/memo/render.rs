@@ -92,6 +92,79 @@ pub fn memo_render_fingerprint(
     h.finish()
 }
 
+/// Computes a deterministic 64-bit fingerprint for the GPU-composited Memo Reader foreground pass
+/// ([`draw_memo_reader_foreground`], `SH2-308`).
+///
+/// Unlike [`memo_render_fingerprint`], excludes `screen_fade_alpha` (handled on GPU via
+/// `draw_fullscreen_dim_scrim`) and omits `dim_alpha` whenever `layer_rgba` is `None` (the 4K
+/// backdrop brightness is modulated on GPU via `SurfaceBlitter` uniform tint, so `MemoDisplay`
+/// dimming `0x80 -> 0x40` triggers zero CPU re-rasterization or texture uploads).
+#[must_use]
+pub fn memo_foreground_render_fingerprint(
+    reader: &MemoReader,
+    has_mes_table: bool,
+    layer_rgba: Option<(&[u8], usize, usize)>,
+    ctx: Option<MemoRenderContext<'_>>,
+    viewport: (usize, usize),
+) -> u64 {
+    let mut h = UiFingerprintHasher::with_tag(0x4D45_4D4F_4647_3330);
+    h.write_usize(viewport.0);
+    h.write_usize(viewport.1);
+    h.write_bool(reader.is_open);
+    h.write_u8(reader.phase as u8);
+    h.write_usize(reader.selected_index);
+    h.write_i32(reader.disp_point);
+    h.write_usize(reader.current_page);
+    if layer_rgba.is_some() {
+        h.write_u8(reader.backdrop_brightness_ps2());
+    }
+    h.write_usize(reader.entries.len());
+    for entry in &reader.entries {
+        h.write_usize(entry.index);
+    }
+    h.write_bool(has_mes_table);
+    h.write_opt_texture(layer_rgba);
+    match ctx {
+        Some(c) => {
+            h.write_u8(1);
+            h.write_bytes(c.flags.as_bytes());
+            h.write_bytes(c.puzzle.raw());
+            h.write_u8(c.riddle as u8);
+        }
+        None => h.write_u8(0),
+    }
+    h.finish()
+}
+
+/// Renders ONLY the Memo Reader foreground (list rows + selection bar, or puzzle overlay layer
+/// quads + `.mes` text page) onto a transparent 4:3 `rasterizer` for GPU-composited presentation
+/// (`SH2-308`), avoiding per-frame CPU resampling of the 4K backdrop texture.
+pub fn draw_memo_reader_foreground(
+    reader: &MemoReader,
+    mes_table: Option<&MessageTable>,
+    layer_rgba: Option<(&[u8], usize, usize)>,
+    ctx: Option<MemoRenderContext<'_>>,
+    font: &AtlasFont,
+    rasterizer: &mut TextRasterizer,
+) {
+    if !reader.is_open {
+        return;
+    }
+    let cw = rasterizer.width as f32;
+    let ch = rasterizer.height as f32;
+    let brightness_mul = (reader.backdrop_brightness_ps2() as f32) / 128.0;
+    draw_memo_foreground_in_rect(
+        reader,
+        mes_table,
+        layer_rgba,
+        ctx,
+        (0.0, 0.0, cw, ch),
+        brightness_mul,
+        font,
+        rasterizer,
+    );
+}
+
 /// Renders the 1:1 PS2 / SH2:EE Memo List or Multi-Page Memo Reader onto `rasterizer`.
 pub fn draw_memo_reader(
     reader: &MemoReader,
@@ -132,6 +205,40 @@ pub fn draw_memo_reader(
         );
     }
 
+    // 4-5. List / Layer overlays / Text pages
+    draw_memo_foreground_in_rect(
+        reader,
+        mes_table,
+        textures.layer_rgba,
+        ctx,
+        (cl, ct, cw, ch),
+        brightness_mul,
+        font,
+        rasterizer,
+    );
+
+    // 6. Enforce pure black pillarboxes outside the 4:3 canvas
+    clipper.draw_black_pillarbox_bars(rasterizer);
+
+    // 7. `Event/memo.c:130` (`ScreenEffectFadeStart(0, 4)`) fade-in scrim
+    if reader.screen_fade_alpha > 0.001 {
+        let a = (reader.screen_fade_alpha.clamp(0.0, 1.0) * 255.0).round() as u8;
+        rasterizer.fill_rect(0, 0, rasterizer.width, rasterizer.height, [0, 0, 0, a]);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_memo_foreground_in_rect(
+    reader: &MemoReader,
+    mes_table: Option<&MessageTable>,
+    layer_rgba: Option<(&[u8], usize, usize)>,
+    ctx: Option<MemoRenderContext<'_>>,
+    canvas: (f32, f32, f32, f32),
+    brightness_mul: f32,
+    font: &AtlasFont,
+    rasterizer: &mut TextRasterizer,
+) {
+    let (cl, ct, cw, ch) = canvas;
     let scale_x = cw / PS2_MEMO_GRID_SIZE;
     let scale_y = ch / PS2_MEMO_GRID_SIZE;
     // PS2 20x30 Normal font scaled into 512x512 MemoSelect grid (`Font/font.c` 0x001b3730)
@@ -158,11 +265,10 @@ pub fn draw_memo_reader(
         }
         MemoPhase::ViewingImage | MemoPhase::ViewingText => {
             let Some(entry) = reader.selected_entry() else {
-                clipper.draw_black_pillarbox_bars(rasterizer);
                 return;
             };
             // 4. MemoPictureLayerDraw(brightness_ps2) (synchronized brightness per MemoFix.cpp)
-            if let (Some(c), Some((lrgba, lw, lh))) = (ctx, textures.layer_rgba) {
+            if let (Some(c), Some((lrgba, lw, lh))) = (ctx, layer_rgba) {
                 let (nat_w, nat_h) = match entry.index {
                     0x12 => (128.0, 128.0),        // p_safe_close2.tex
                     0x20 => (512.0, 256.0),        // p_boxnumber_2.tex
@@ -218,15 +324,6 @@ pub fn draw_memo_reader(
                 );
             }
         }
-    }
-
-    // 6. Enforce pure black pillarboxes outside the 4:3 canvas
-    clipper.draw_black_pillarbox_bars(rasterizer);
-
-    // 7. `Event/memo.c:130` (`ScreenEffectFadeStart(0, 4)`) fade-in scrim
-    if reader.screen_fade_alpha > 0.001 {
-        let a = (reader.screen_fade_alpha.clamp(0.0, 1.0) * 255.0).round() as u8;
-        rasterizer.fill_rect(0, 0, rasterizer.width, rasterizer.height, [0, 0, 0, a]);
     }
 }
 

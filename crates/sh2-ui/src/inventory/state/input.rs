@@ -180,6 +180,9 @@ impl InventoryScreen {
                 let (x0, y0, x1, y1) = btn.hitbox_512x448();
                 if ps2_x >= x0 && ps2_x <= x1 && ps2_y >= y0 && ps2_y <= y1 {
                     self.focus = InventoryFocus::Corner(btn);
+                    if btn != CornerButton::Map {
+                        self.map_too_dark_message = None;
+                    }
                     return;
                 }
             }

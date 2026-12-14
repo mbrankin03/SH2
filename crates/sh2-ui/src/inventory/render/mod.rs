@@ -132,6 +132,13 @@ pub fn inventory_render_fingerprint(
         }
         None => h.write_u8(0),
     }
+    match screen.map_too_dark_message.as_deref() {
+        Some(msg) => {
+            h.write_u8(1);
+            h.write_str(msg);
+        }
+        None => h.write_u8(0),
+    }
     h.write_usize(screen.examine_page);
     h.write_u8(screen.examine_phase as u8);
     h.write_f32(screen.examine_rgb);

@@ -131,6 +131,10 @@ pub struct PaperMapViewer {
     /// Fullscreen fade-in scrim alpha (`1.0` = solid black, `0.0` = visible; `Event/chizu.c:107`
     /// `ScreenEffectFadeStart(0, 4)`).
     pub screen_fade_alpha: f32,
+    /// Active `ChizuMain` `case 3..4` (`SLUS_202.28` `0x001c6b90` / `sh2pc.exe` `0x0049e2e0`)
+    /// black-screen centered `"I don't have a map of this area."` (`common_msg_<lang>.mes[3]`)
+    /// message shown when `ChizuPossessionCheck` fails.
+    pub no_map_message: Option<String>,
 }
 
 impl Default for PaperMapViewer {
@@ -159,6 +163,7 @@ impl PaperMapViewer {
             transcription_ticks: 0,
             transcription_alpha: TRANSCRIBE_FADE_TARGET_ALPHA,
             screen_fade_alpha: 0.0,
+            no_map_message: None,
         }
     }
 
@@ -197,6 +202,17 @@ impl PaperMapViewer {
         self.transcribing_flag_id = None;
         self.transcription_ticks = 0;
         self.transcription_alpha = TRANSCRIBE_FADE_TARGET_ALPHA;
+        self.no_map_message = None;
+    }
+
+    /// Opens `ChizuMain` in `case 3..4` (`SLUS_202.28` `0x001c6b90` / `sh2pc.exe` `0x0049e2e0`)
+    /// showing `common_msg_<lang>.mes[3]` (`"I don't have a map of this area."`) centered on a
+    /// solid black screen until Confirm or Cancel is pressed.
+    pub fn open_no_map_message(&mut self, msg: impl Into<String>, opened_from_inventory: bool) {
+        self.is_open = true;
+        self.opened_from_inventory = opened_from_inventory;
+        self.screen_fade_alpha = 0.0;
+        self.no_map_message = Some(msg.into());
     }
 
     /// Initializes `(center_x, center_y)` for `self.current_map_id` matching `ChizuMain`
@@ -221,6 +237,7 @@ impl PaperMapViewer {
         self.zoom_step = MapZoomStep::FullSheet;
         self.zoom_t = 0.0;
         self.transcription_phase = MapTranscriptionPhase::Idle;
+        self.no_map_message = None;
     }
 
     /// Triggers a 60 FPS red-pen transcription animation for `flag_id` (`MapTranscription.cpp`).
@@ -374,6 +391,18 @@ impl PaperMapViewer {
     ) -> (MenuSoundCue, PaperMapAction) {
         if !self.is_open {
             return (MenuSoundCue::None, PaperMapAction::None);
+        }
+
+        // `ChizuMain` `case 4` (`SLUS_202.28` `0x001c6b90:75-94` / `sh2pc.exe` `0x0049e2e0:8628-8645`):
+        // wait until `fontGetStatus() == -2` (Confirm or Cancel), then return to Inventory/Gameplay.
+        if self.no_map_message.is_some() {
+            return match nav {
+                MenuNavAction::Confirm | MenuNavAction::Cancel => {
+                    self.close();
+                    (MenuSoundCue::None, PaperMapAction::Close)
+                }
+                _ => (MenuSoundCue::None, PaperMapAction::None),
+            };
         }
 
         match nav {

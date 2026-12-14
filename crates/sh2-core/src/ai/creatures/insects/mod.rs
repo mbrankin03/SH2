@@ -43,6 +43,28 @@ pub const INSECT_WALL_PROBE_DIST_MM: f32 = 500.0;
 /// Wall push-back distance along wall normal in mm (`0x42480000 = 50.0` mm, `enINSCheckWall` `SLUS_202.28 0x0027e0e0`).
 pub const INSECT_WALL_PUSH_DIST_MM: f32 = 50.0;
 
+/// Stage ID for Wood Side Apartments 2F (`ApartE2f`, `EvRoomInit` `sh2pc.exe` `0x0059b9d0`).
+pub const STAGE_APART_E2F_ID: u16 = 7;
+
+/// Numeric `RoomNameJms()` ID for Room 202 / Butterfly Room (`ap34`, `sh2pc.exe` `EvRoomInit`
+/// `0x0059ba61: cmp esi, 0x16`).
+pub const ROOM_APART_E2F_BUTTERFLY_ID: u16 = 0x16;
+
+/// World-space home position `[x, y, z]` in PS2 mm passed to `enSetInsect` on entering Room 202
+/// (`ap34`, `sh2pc.exe` `0x0059ba68: push 0x008e3254`, static vector at `0x008e3254`:
+/// `[-22800.0, -700.0, 59200.0, 1.0]`).
+pub const APART_E2F_INSECT_HOME_POS_MM: [f32; 3] = [-22_800.0, -700.0, 59_200.0];
+
+/// Number of `RoomInsect` (`0x0f`) controllers spawned by `EvRoomInit` in Room 202 (`ap34`,
+/// `sh2pc.exe` `0x0059ba66: push 0x5`, `0x0059ba6d: call 0x004ab8c0`). Each controller draws 2
+/// billboards via `enEfctDrawInsect` (`0x0014f440`), yielding 10 visible flying moths.
+pub const APART_E2F_INSECT_COUNT: usize = 5;
+
+/// Per-axis random spawn scatter half-extent in PS2 mm passed to `shRandV_Scale` in `enSetInsect`
+/// (`SLUS_202.28` `0x0027d210` line 100: `0x43fa0000` = `500.0` mm; retail PC `sh2pc.exe`
+/// `0x004ab941: push 0x43fa0000`).
+pub const EN_SET_INSECT_SCATTER_MM: f32 = 500.0;
+
 /// Computes the 2×2 sprite-sheet UV rect `[u_min, v_min, u_max, v_max]` for `fly1.tbn2` frame `0..=3`
 /// (`enEfctDrawInsect` `SLUS_202.28 0x0014f440`, `u = (frame & 1) * 0.5`, `v = (frame >> 1) * 0.5`).
 #[must_use]
@@ -176,10 +198,41 @@ impl RoomInsectController {
 
     /// Spawn an ambient room moth in `Stay` mode (`enSetInsect` `SLUS 0x0027d210`).
     pub fn new_ambient_stay(id: u32, position: Vec3, yaw: f32) -> Self {
+        Self::new_ambient_stay_at(id, position, position, yaw)
+    }
+
+    /// Spawn an ambient room moth in `Stay` mode with an explicit unscattered `home_pos`
+    /// (`enSetInsect` `SLUS_202.28 0x0027d210` lines 100–112, `sh2pc.exe 0x004ab941..0x004ab9a0`:
+    /// `pos = stay_pos + shRandV_Scale(500.0)`, `home_pos = stay_pos`).
+    pub fn new_ambient_stay_at(id: u32, position: Vec3, home_pos: Vec3, yaw: f32) -> Self {
         let mut s = Self::new(id, position, yaw, false);
+        s.home_pos = home_pos;
         s.state = InsectState::Stay;
         s.speed_mm_s = 500.0;
         s
+    }
+
+    /// Spawns `count` ambient `Stay` room moths matching `enSetInsect(stay_pos, count)`
+    /// (`SLUS_202.28` `0x0027d210`, retail PC `sh2pc.exe` `0x004ab8c0`): each moth starts at
+    /// `stay_pos + scatter` (`scatter ∈ [-500.0, +500.0]^3` mm) with `home_pos = stay_pos`.
+    #[must_use]
+    pub fn spawn_en_set_insect_swarm(base_id: u32, stay_pos: Vec3, count: usize) -> Vec<Self> {
+        (0..count)
+            .map(|idx| {
+                let id = base_id.wrapping_add(idx as u32);
+                let hx = id.wrapping_mul(2_654_435_761).wrapping_add(0x9e37_79b9);
+                let hy = hx.wrapping_mul(2_246_822_519).wrapping_add(0x85eb_ca6b);
+                let hz = hy.wrapping_mul(3_266_489_917).wrapping_add(0xc2b2_ae35);
+                let unit = |h: u32| ((h as f32) / (u32::MAX as f32)) * 2.0 - 1.0;
+                let scatter = Vec3::new(
+                    unit(hx) * EN_SET_INSECT_SCATTER_MM,
+                    unit(hy) * EN_SET_INSECT_SCATTER_MM,
+                    unit(hz) * EN_SET_INSECT_SCATTER_MM,
+                );
+                let yaw = unit(hx ^ hz) * std::f32::consts::PI;
+                Self::new_ambient_stay_at(id, stay_pos + scatter, stay_pos, yaw)
+            })
+            .collect()
     }
 
     /// Advance insect AI by `dt` seconds without `.cld` wall collision (`enINSCtrlMain` `SLUS 0x0027d540`).
@@ -480,85 +533,4 @@ impl AmbientFlyController {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use sh2_assets::formats::cld::HitPolyPlane;
-
-    #[test]
-    fn test_room_insect_approach_to_escape_and_ambient_fly() {
-        let mut leader = RoomInsectController::new(1, Vec3::new(0.0, -16_800.0, 0.0), 0.0, true);
-        let player = PerceivableTarget::new(Vec3::new(0.0, -16_800.0, 100.0), 0.0, false, false);
-        leader.update(&player, None, true, 1.0 / 60.0);
-        assert_eq!(leader.state, InsectState::Escape);
-
-        let mut fly = AmbientFlyController::new(Vec3::new(0.0, -1000.0, 0.0), 0.0);
-        fly.update(10.0, 0.01, 1.0 / 60.0);
-        assert!(fly.position.y >= fly.min_y && fly.position.y <= fly.max_y);
-        assert!(fly.position.z > 0.0);
-    }
-
-    #[test]
-    fn test_en_ins_anime_exec_golden_vectors_and_uv_quadrants() {
-        // `enINSAnimeExec` (`SLUS 0x0027e270`):
-        // At `speed_q12 = 0x0400` (1024) and `dt = 1/60`:
-        // `dt_scaled = (144000.0 / 60.0) as i32 = 2400`, `delta = (1024 * 2400) >> 12 = 600`.
-        // 4 ticks = 2400 (`0x960`) -> frame 1; 16 ticks = 9600 (`0x2580`) -> wraps to 0 (frame 0).
-        let mut timer = 0i32;
-        let dt = 1.0 / 60.0;
-        for tick in 1..=16 {
-            let frame = step_insect_anime(&mut timer, INSECT_ANIM_DEFAULT_SPEED_Q12, dt);
-            let expected_timer = (tick * 600) % INSECT_ANIM_PERIOD;
-            let expected_frame = ((expected_timer / INSECT_ANIM_FRAME_DIVISOR) & 3) as u8;
-            assert_eq!(timer, expected_timer, "tick {tick}");
-            assert_eq!(frame, expected_frame, "tick {tick}");
-        }
-        assert_eq!(timer, 0);
-
-        // `enEfctDrawInsect` (`SLUS 0x0014f440`): 2×2 sprite-sheet UV quadrants.
-        assert_eq!(insect_uv_quadrant(0), [0.0, 0.0, 0.5, 0.5]);
-        assert_eq!(insect_uv_quadrant(1), [0.5, 0.0, 1.0, 0.5]);
-        assert_eq!(insect_uv_quadrant(2), [0.0, 0.5, 0.5, 1.0]);
-        assert_eq!(insect_uv_quadrant(3), [0.5, 0.5, 1.0, 1.0]);
-        assert_eq!(insect_uv_quadrant(4), insect_uv_quadrant(0));
-    }
-
-    #[test]
-    fn test_en_ins_check_wall_stay_only_and_pushback() {
-        // Vertical wall at Z = 20.0 mm, spanning X ∈ [-1000, 1000], Y ∈ [-5000, 5000].
-        let mut world = CollisionWorld::new();
-        world.raw_walls.push(HitPolyPlane {
-            kind: 1,
-            shape: 1,
-            weight: 0,
-            material: 0,
-            flg: 0,
-            p: [
-                [-1000.0, -5000.0, 20.0, 1.0],
-                [1000.0, -5000.0, 20.0, 1.0],
-                [1000.0, 5000.0, 20.0, 1.0],
-                [-1000.0, 5000.0, 20.0, 1.0],
-            ],
-        });
-
-        // Insect at (0, -1000, 0) heading +Z (yaw = 0.0) is 20 mm from wall (< 50 mm threshold).
-        let mut stay_bug =
-            RoomInsectController::new_ambient_stay(10, Vec3::new(0.0, -1000.0, 0.0), 0.0);
-        assert!(stay_bug.check_wall(&world));
-        // Pushed back 50 mm along wall normal (0, 0, -1) from hit point (0, -1000, 20) -> Z = -30 mm.
-        assert!(
-            (stay_bug.position.z - (-30.0)).abs() < 1e-2,
-            "got z={}",
-            stay_bug.position.z
-        );
-
-        // Non-Stay insect (`Approach`) must NOT invoke `enINSCheckWall` per retail PC `sh2pc 0x004abc10`.
-        let mut approach_bug =
-            RoomInsectController::new(11, Vec3::new(0.0, -1000.0, 0.0), 0.0, true);
-        let player = PerceivableTarget::new(Vec3::new(0.0, -1000.0, 5000.0), 0.0, false, false);
-        approach_bug.update_with_collision(&player, None, false, Some(&world), 1.0 / 60.0);
-        assert!(
-            approach_bug.position.z > 0.0,
-            "Approach insect must not be pushed back by Stay-only wall check"
-        );
-    }
-}
+mod tests;

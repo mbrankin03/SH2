@@ -4,42 +4,18 @@ use std::sync::{Arc, RwLock};
 
 use crate::{effects, fog, pipeline, post, shadow, skeletal};
 
+mod adapter;
 mod bind_groups;
 mod samplers;
+
+pub use adapter::select_memory_hints;
 
 use super::buffers::create_initial_buffers;
 use super::initial_textures::create_initial_textures;
 use super::{RenderContext, RendererConfig};
+use adapter::request_headless_adapter;
 use bind_groups::create_initial_bind_groups;
 use samplers::create_default_samplers_and_textures;
-
-/// Parses `SH2_FORCE_SOFTWARE_ADAPTER` values (`"1"`, `"true"`, `"yes"`, case-insensitive) to
-/// decide whether headless initialization should pin the software/fallback adapter (e.g. Mesa
-/// Lavapipe) for deterministic golden-image regression testing (`SH2-293`).
-#[must_use]
-pub fn should_force_software_adapter(raw: Option<&str>) -> bool {
-    raw.is_some_and(|v| {
-        let trimmed = v.trim();
-        trimmed == "1"
-            || trimmed.eq_ignore_ascii_case("true")
-            || trimmed.eq_ignore_ascii_case("yes")
-    })
-}
-
-/// Selects `wgpu::MemoryHints` for logical GPU device creation (`SH2-298`).
-///
-/// Uses [`wgpu::MemoryHints::MemoryUsage`] on Android (`is_android == true`) or whenever the
-/// Handheld / Low-RAM profile (`low_ram_profile == true`) is active to keep VRAM and allocator
-/// block pools lean on unified-memory / mobile GPUs. Desktop defaults to
-/// [`wgpu::MemoryHints::Performance`].
-#[must_use]
-pub fn select_memory_hints(is_android: bool, low_ram_profile: bool) -> wgpu::MemoryHints {
-    if is_android || low_ram_profile {
-        wgpu::MemoryHints::MemoryUsage
-    } else {
-        wgpu::MemoryHints::Performance
-    }
-}
 
 impl RenderContext {
     /// Creates a headless [`RenderContext`] using platform-appropriate [`wgpu::MemoryHints`].
@@ -58,29 +34,7 @@ impl RenderContext {
             ..Default::default()
         });
 
-        let force_software = should_force_software_adapter(
-            std::env::var("SH2_FORCE_SOFTWARE_ADAPTER").ok().as_deref(),
-        );
-        let adapter = if force_software {
-            pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-                power_preference: wgpu::PowerPreference::LowPower,
-                compatible_surface: None,
-                force_fallback_adapter: true,
-            }))?
-        } else {
-            pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-                power_preference: wgpu::PowerPreference::HighPerformance,
-                compatible_surface: None,
-                force_fallback_adapter: false,
-            }))
-            .or_else(|| {
-                pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-                    power_preference: wgpu::PowerPreference::LowPower,
-                    compatible_surface: None,
-                    force_fallback_adapter: true,
-                }))
-            })?
-        };
+        let adapter = request_headless_adapter(&instance)?;
 
         let adapter_features = adapter.features();
         let mut required_features = wgpu::Features::empty();
@@ -543,37 +497,5 @@ mod tests {
         );
         assert!(!ctx.lake_water_enabled.load(Ordering::Relaxed));
         assert!(!ctx.water_reflection_pass_enabled.load(Ordering::Relaxed));
-    }
-
-    #[test]
-    fn select_memory_hints_prefers_memory_usage_on_android_or_low_ram() {
-        assert!(matches!(
-            select_memory_hints(false, false),
-            wgpu::MemoryHints::Performance
-        ));
-        assert!(matches!(
-            select_memory_hints(true, false),
-            wgpu::MemoryHints::MemoryUsage
-        ));
-        assert!(matches!(
-            select_memory_hints(false, true),
-            wgpu::MemoryHints::MemoryUsage
-        ));
-        assert!(matches!(
-            select_memory_hints(true, true),
-            wgpu::MemoryHints::MemoryUsage
-        ));
-    }
-
-    #[test]
-    fn should_force_software_adapter_parses_env_values() {
-        assert!(should_force_software_adapter(Some("1")));
-        assert!(should_force_software_adapter(Some("true")));
-        assert!(should_force_software_adapter(Some("YES")));
-        assert!(should_force_software_adapter(Some(" 1 ")));
-        assert!(!should_force_software_adapter(None));
-        assert!(!should_force_software_adapter(Some("0")));
-        assert!(!should_force_software_adapter(Some("false")));
-        assert!(!should_force_software_adapter(Some("")));
     }
 }

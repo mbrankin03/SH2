@@ -26,7 +26,7 @@ use sh2_assets::formats::texture::TextureLoader;
 use sh2_renderer::light::{build_cutscene_light_uniforms, CharacterLightPool, CutsceneLightInput};
 use sh2_renderer::{RenderContext, RendererConfig};
 
-use super::harness::{mean_luma, readback_ldr_rgba8, upload_map_for_tier};
+use super::harness::{mean_luma, readback_ldr_rgba8, upload_parsed_map_for_tier};
 use baseline::{assert_golden_rgba, GoldenTier};
 
 /// Canonical render dimensions for 3D golden regression frames (exact multiples of 8).
@@ -198,7 +198,7 @@ pub fn run_golden_scene_batch(scenes: &[GoldenSceneSpec], enhanced_mode: bool) {
             .unwrap_or_else(|e| panic!("golden `{}` load {}: {e:?}", spec.id, spec.map_rel));
         let (eye, target) = resolve_camera(&root, spec, &map);
         let (gpu_map, tex_bgs) =
-            upload_map_for_tier(&ctx, &loader, spec.map_rel, spec.room_code, spec.enhanced);
+            upload_parsed_map_for_tier(&ctx, &loader, &map, spec.room_code, spec.enhanced);
 
         ctx.set_room_clear_color(spec.is_dark, None);
         let view = Mat4::look_at_rh(eye, target, Vec3::NEG_Y);

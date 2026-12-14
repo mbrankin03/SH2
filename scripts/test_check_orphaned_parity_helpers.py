@@ -170,6 +170,39 @@ fn escape_html<'a>(ch: char, s: &'a str, out: &mut String) -> &'a str {
             rc = checker.run_check(root, root / "scripts/data/parity_wiring_manifest.toml")
             self.assertEqual(rc, 0)
 
+    def test_unrelated_generic_method_name_does_not_mask_orphaned_controller(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_files(
+                root,
+                {
+                    "scripts/data/parity_wiring_manifest.toml": BASE_MANIFEST,
+                    "crates/sh2-core/src/effects/unused_ctrl.rs": """
+pub fn masked_orphan_helper() -> u8 {
+    7
+}
+pub struct UnusedShadowController;
+impl UnusedShadowController {
+    pub fn update(&mut self) -> u8 {
+        masked_orphan_helper()
+    }
+}
+""",
+                    "crates/sh2-app/src/main.rs": """
+struct Camera;
+impl Camera {
+    fn update(&mut self) {}
+}
+fn main() {
+    let mut c = Camera;
+    c.update();
+}
+""",
+                },
+            )
+            rc = checker.run_check(root, root / "scripts/data/parity_wiring_manifest.toml")
+            self.assertEqual(rc, 1)
+
 
 if __name__ == "__main__":
     unittest.main()

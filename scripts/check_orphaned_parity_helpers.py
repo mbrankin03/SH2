@@ -6,14 +6,10 @@ configured in `scripts/data/parity_wiring_manifest.toml` or tagged with `// @par
 
 Performs transitive call-graph reachability from consumer crates (`sh2-app`, `sh2-renderer`,
 `sh2-audio`, `sh2-ui`, `sh2-debug`) into `sh2-core`, stripping `#[cfg(test)]` blocks,
-`tests.rs` files, comments, string literals, and `use`/`pub use` re-exports so test-only or
-re-export-only symbols cannot falsely pass.
-
-Exits with code 1 if:
-  1. Any non-allowlisted parity helper is orphaned (0 non-test transitive consumer callers), OR
-  2. Any allowlisted entry has since been wired (stale allowlist entry — must be removed so
-     the allowlist shrinks over time), OR
-  3. Any allowlisted entry no longer exists in its declared file.
+`tests.rs` files, comments, string/char literals, and `use`/`pub use` re-exports so test-only
+or re-export-only symbols cannot falsely pass. Methods inside `impl TypeName` are owned strictly
+by `TypeName` (never by bare method names like `new`/`update`/`step`) so unrelated consumer
+calls cannot mask orphaned controllers.
 """
 
 from __future__ import annotations
@@ -22,10 +18,21 @@ import argparse
 import os
 import re
 import sys
-import tomllib
 from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
+
+try:
+    import tomllib
+except ModuleNotFoundError:  # Python 3.10 fallback (e.g. Ubuntu 22.04 self-hosted runners)
+    import tomli as tomllib  # type: ignore[no-redef]
+
+from _parity_lexer import (
+    is_test_rs_file,
+    sanitize_non_test_code,
+    strip_cfg_test_items,
+    strip_comments_and_strings,
+)
 
 DEFAULT_MANIFEST_REL = Path("scripts/data/parity_wiring_manifest.toml")
 DEFAULT_SCAN_PATHS = (
@@ -42,15 +49,13 @@ DEFAULT_CONSUMER_CRATES = (
 )
 
 IDENT_RE = re.compile(r"\b([A-Za-z_][A-Za-z0-9_]*)\b")
-CHAR_LIT_RE = re.compile(
-    r"b?'(?:\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F_]{1,6}\}|['\"\\nrt0])|[^'\\\n])'"
-)
 PARITY_TAG_RE = re.compile(r"@parity_wired\b")
-PUB_FN_RE = re.compile(r"^\s*pub(?:\([^)]*\))?\s+(?:const\s+)?(?:async\s+)?(?:unsafe\s+)?fn\s+([A-Za-z_][A-Za-z0-9_]*)\b")
+PUB_FN_RE = re.compile(
+    r"^\s*pub(?:\([^)]*\))?\s+(?:const\s+)?(?:async\s+)?(?:unsafe\s+)?fn\s+([A-Za-z_][A-Za-z0-9_]*)\b"
+)
 PUB_ITEM_RE = re.compile(
     r"^\s*pub(?:\([^)]*\))?\s+(?:(?:const\s+)?(?:async\s+)?(?:unsafe\s+)?fn|struct|enum)\s+([A-Za-z_][A-Za-z0-9_]*)\b"
 )
-ANY_FN_RE = re.compile(r"\b(?:pub(?:\([^)]*\))?\s+)?(?:const\s+)?(?:async\s+)?(?:unsafe\s+)?fn\s+([A-Za-z_][A-Za-z0-9_]*)\b")
 IMPL_RE = re.compile(
     r"\bimpl(?:<[^>]*>)?\s+(?:[A-Za-z0-9_:]+\s+for\s+)?([A-Za-z_][A-Za-z0-9_]*)"
 )
@@ -72,163 +77,6 @@ class AllowlistEntry:
     reason: str
 
 
-def is_test_rs_file(path: Path) -> bool:
-    name = path.name
-    if name in ("tests.rs", "test.rs") or name.endswith("_tests.rs") or name.endswith("_test.rs"):
-        return True
-    return "tests" in path.parts
-
-
-def strip_comments_and_strings(src: str) -> str:
-    """Replaces comments and string literals with spaces while preserving line counts."""
-    out: list[str] = []
-    i = 0
-    n = len(src)
-    while i < n:
-        ch = src[i]
-        nxt = src[i + 1] if i + 1 < n else ""
-        # Line comment
-        if ch == "/" and nxt == "/":
-            while i < n and src[i] != "\n":
-                out.append(" ")
-                i += 1
-            continue
-        # Block comment (supports nesting in Rust)
-        if ch == "/" and nxt == "*":
-            depth = 1
-            out.append("  ")
-            i += 2
-            while i < n and depth > 0:
-                if src[i] == "/" and i + 1 < n and src[i + 1] == "*":
-                    depth += 1
-                    out.append("  ")
-                    i += 2
-                elif src[i] == "*" and i + 1 < n and src[i + 1] == "/":
-                    depth -= 1
-                    out.append("  ")
-                    i += 2
-                else:
-                    out.append("\n" if src[i] == "\n" else " ")
-                    i += 1
-            continue
-        # Rust character / byte-character literal (`'"'`, `'{'`, `'\''`, `b'"'`, `'\u{...}'`),
-        # without confusing Rust lifetimes (`'a`, `'static`).
-        if ch == "'" or (
-            ch == "b"
-            and nxt == "'"
-            and (i == 0 or not (src[i - 1].isalnum() or src[i - 1] == "_"))
-        ):
-            m_char = CHAR_LIT_RE.match(src, i)
-            if m_char:
-                span = m_char.end() - i
-                out.append(" " * span)
-                i = m_char.end()
-                continue
-        # Raw string r#"..."#
-        if ch == "r" and i + 1 < n and src[i + 1] in ('"', "#"):
-            j = i + 1
-            hashes = 0
-            while j < n and src[j] == "#":
-                hashes += 1
-                j += 1
-            if j < n and src[j] == '"':
-                out.append(" " * (j - i + 1))
-                i = j + 1
-                end_seq = '"' + "#" * hashes
-                while i < n:
-                    if src.startswith(end_seq, i):
-                        out.append(" " * len(end_seq))
-                        i += len(end_seq)
-                        break
-                    out.append("\n" if src[i] == "\n" else " ")
-                    i += 1
-                continue
-        # Normal string literal
-        if ch == '"':
-            out.append(" ")
-            i += 1
-            while i < n:
-                if src[i] == "\\" and i + 1 < n:
-                    out.append("  ")
-                    i += 2
-                    continue
-                if src[i] == '"':
-                    out.append(" ")
-                    i += 1
-                    break
-                out.append("\n" if src[i] == "\n" else " ")
-                i += 1
-            continue
-        out.append(ch)
-        i += 1
-    return "".join(out)
-
-
-def strip_cfg_test_items(code: str) -> str:
-    """Removes `#[cfg(test)]` annotated modules/functions/items, preserving line numbers."""
-    out = list(code)
-    pattern = re.compile(r"#\s*\[\s*cfg\s*\(\s*test\s*\)\s*\]")
-    n = len(code)
-    pos = 0
-    while True:
-        m = pattern.search(code, pos)
-        if not m:
-            break
-        start = m.start()
-        i = m.end()
-        # Skip chained attributes like #[allow(...)]
-        while i < n:
-            while i < n and code[i].isspace():
-                i += 1
-            if i < n and code[i] == "#":
-                bracket = 0
-                while i < n:
-                    if code[i] == "[":
-                        bracket += 1
-                    elif code[i] == "]":
-                        bracket -= 1
-                        if bracket == 0:
-                            i += 1
-                            break
-                    i += 1
-                continue
-            break
-        # Find either `{ ... }` block or `;` terminator for the item
-        brace_depth = 0
-        seen_brace = False
-        while i < n:
-            c = code[i]
-            if c == "{":
-                brace_depth += 1
-                seen_brace = True
-            elif c == "}":
-                brace_depth -= 1
-                if seen_brace and brace_depth == 0:
-                    i += 1
-                    break
-            elif c == ";" and not seen_brace:
-                i += 1
-                break
-            i += 1
-        for k in range(start, min(i, n)):
-            if out[k] != "\n":
-                out[k] = " "
-        pos = i
-    return "".join(out)
-
-
-def strip_use_statements(code: str) -> str:
-    """Removes `use ...;` and `pub use ...;` statements so re-exports do not count as callers."""
-    pattern = re.compile(r"(?:^|\n)\s*(?:pub(?:\([^)]*\))?\s+)?use\b[^;]*;", re.MULTILINE)
-    return pattern.sub(lambda m: "\n" * m.group(0).count("\n"), code)
-
-
-def sanitize_non_test_code(raw: str) -> str:
-    no_comments = strip_comments_and_strings(raw)
-    no_tests = strip_cfg_test_items(no_comments)
-    return strip_use_statements(no_tests)
-
-
 def collect_audited_symbols(
     repo_root: Path,
     scan_paths: list[str],
@@ -241,18 +89,14 @@ def collect_audited_symbols(
 
     def in_scan_paths(path: Path) -> bool:
         rp = path.resolve()
-        for sp in scan_abs:
-            if rp == sp or sp in rp.parents:
-                return True
-        return False
+        return any(rp == sp or sp in rp.parents for sp in scan_abs)
 
     for rs_file in sorted(core_src.rglob("*.rs")):
         if is_test_rs_file(rs_file):
             continue
         raw = rs_file.read_text(encoding="utf-8", errors="ignore")
         rel = rs_file.relative_to(repo_root).as_posix()
-        no_comments = strip_comments_and_strings(raw)
-        no_tests = strip_cfg_test_items(no_comments)
+        no_tests = strip_cfg_test_items(strip_comments_and_strings(raw))
         raw_lines = raw.splitlines()
         code_lines = no_tests.splitlines()
 
@@ -269,9 +113,7 @@ def collect_audited_symbols(
                 m_item = PUB_ITEM_RE.match(code_line)
                 if m_item:
                     sym = m_item.group(1)
-                    found.setdefault(
-                        (rel, sym), AuditedSymbol(sym, rel, idx, "tag")
-                    )
+                    found.setdefault((rel, sym), AuditedSymbol(sym, rel, idx, "tag"))
                     tag_window = 0
                 elif code_line.strip() and not code_line.lstrip().startswith("#["):
                     tag_window -= 1
@@ -280,19 +122,17 @@ def collect_audited_symbols(
                 m_fn = PUB_FN_RE.match(code_line)
                 if m_fn:
                     sym = m_fn.group(1)
-                    found.setdefault(
-                        (rel, sym), AuditedSymbol(sym, rel, idx, "scan_path")
-                    )
+                    found.setdefault((rel, sym), AuditedSymbol(sym, rel, idx, "scan_path"))
 
-            brace_depth += code_line.count("{") - code_line.count("}")
-            if brace_depth < 0:
-                brace_depth = 0
+            brace_depth = max(0, brace_depth + code_line.count("{") - code_line.count("}"))
 
     for rel_file, sym_name in required_items:
         p = repo_root / rel_file
         line_no = 1
         if p.is_file():
-            for idx, line in enumerate(p.read_text(encoding="utf-8", errors="ignore").splitlines(), 1):
+            for idx, line in enumerate(
+                p.read_text(encoding="utf-8", errors="ignore").splitlines(), 1
+            ):
                 if re.search(rf"\b(?:fn|struct|enum)\s+{re.escape(sym_name)}\b", line):
                     line_no = idx
                     break
@@ -304,7 +144,12 @@ def collect_audited_symbols(
 
 
 def build_core_call_graph(repo_root: Path) -> dict[str, set[str]]:
-    """Builds `caller_symbol -> {referenced_identifiers}` across non-test `sh2-core/src/`."""
+    """Builds `caller_symbol -> {referenced_identifiers}` across non-test `sh2-core/src/`.
+
+    Free functions are keyed by `fn_name`. Methods inside `impl TypeName` are keyed strictly by
+    `TypeName` (never bare `fn_name`) so generic method names like `new`/`update`/`step` called
+    on unrelated types in consumer crates cannot falsely satisfy reachability.
+    """
     graph: dict[str, set[str]] = {}
     core_src = repo_root / "crates" / "sh2-core" / "src"
 
@@ -330,12 +175,13 @@ def build_core_call_graph(repo_root: Path) -> dict[str, set[str]]:
                 continue
 
             # Detect `impl ... TypeName {`
-            if code.startswith("impl", i) and (i == 0 or not (code[i - 1].isalnum() or code[i - 1] == "_")):
+            if code.startswith("impl", i) and (
+                i == 0 or not (code[i - 1].isalnum() or code[i - 1] == "_")
+            ):
                 brace_pos = code.find("{", i)
                 semi_pos = code.find(";", i)
                 if brace_pos != -1 and (semi_pos == -1 or brace_pos < semi_pos):
-                    header = code[i:brace_pos]
-                    m_impl = IMPL_RE.match(header)
+                    m_impl = IMPL_RE.match(code[i:brace_pos])
                     if m_impl:
                         impl_stack.append((brace_depth + 1, m_impl.group(1)))
                         brace_depth += 1
@@ -343,12 +189,13 @@ def build_core_call_graph(repo_root: Path) -> dict[str, set[str]]:
                         continue
 
             # Detect `fn name(...) { body }`
-            if code.startswith("fn", i) and (i == 0 or not (code[i - 1].isalnum() or code[i - 1] == "_")):
+            if code.startswith("fn", i) and (
+                i == 0 or not (code[i - 1].isalnum() or code[i - 1] == "_")
+            ):
                 if i + 2 < n and code[i + 2].isspace():
                     m_fn = re.match(r"fn\s+([A-Za-z_][A-Za-z0-9_]*)\b", code[i:])
                     if m_fn:
                         fn_name = m_fn.group(1)
-                        # Scan signature while ignoring `;` inside `[T; N]` array types
                         k = i + m_fn.end()
                         p_depth = 0
                         b_depth = 0
@@ -371,7 +218,6 @@ def build_core_call_graph(repo_root: Path) -> dict[str, set[str]]:
                                     break
                             k += 1
                         if brace_pos != -1:
-                            # Extract balanced function body
                             depth = 1
                             j = brace_pos + 1
                             while j < n and depth > 0:
@@ -383,11 +229,8 @@ def build_core_call_graph(repo_root: Path) -> dict[str, set[str]]:
                             body = code[brace_pos + 1 : max(brace_pos + 1, j - 1)]
                             idents = set(IDENT_RE.findall(body))
                             idents.discard(fn_name)
-                            owners = [fn_name]
-                            if impl_stack:
-                                owners.append(impl_stack[-1][1])
-                            for owner in owners:
-                                graph.setdefault(owner, set()).update(idents)
+                            owner = impl_stack[-1][1] if impl_stack else fn_name
+                            graph.setdefault(owner, set()).update(idents)
                             i = j
                             continue
             i += 1
@@ -467,8 +310,7 @@ def run_check(
 
     for sym in audited:
         key = (sym.rel_file, sym.name)
-        is_wired = sym.name in reachable
-        if not is_wired:
+        if sym.name not in reachable:
             if key in allow_by_key:
                 orphaned_allowed.append((sym, allow_by_key[key]))
             else:

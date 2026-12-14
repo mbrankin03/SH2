@@ -105,20 +105,17 @@ pub fn mean_luma(rgba: &[u8]) -> f32 {
     (sum / (rgba.len() / 4) as f64) as f32
 }
 
-/// Loads a retail `.map` at either original PS2 or 4K AI Master enhancement tier and uploads its
-/// geometry + material texture bind groups onto `ctx` (shared across Layer 4 visual proof tests).
+/// Uploads an already-parsed retail [`sh2_assets::formats::map::MapFile`] and its material
+/// textures onto `ctx` without re-reading `.map` from disk.
 #[must_use]
-pub fn upload_map_for_tier(
+pub fn upload_parsed_map_for_tier(
     ctx: &RenderContext,
     loader: &TextureLoader,
-    map_rel: &str,
+    map: &sh2_assets::formats::map::MapFile,
     room: &str,
     enhanced_4k: bool,
 ) -> (GpuMap, Vec<Arc<wgpu::BindGroup>>) {
-    let map = loader
-        .load_map_for_enhancement(map_rel, room, enhanced_4k, enhanced_4k)
-        .expect("load map");
-    let gpu_map = GpuMap::from_map(&ctx.device, &map);
+    let gpu_map = GpuMap::from_map(&ctx.device, map);
     let supports_bc = ctx.supports_bc_compression();
     let mut tex_bgs = Vec::with_capacity(map.materials.len());
     for (idx, mat) in map.materials.iter().enumerate() {
@@ -179,4 +176,20 @@ pub fn upload_map_for_tier(
         tex_bgs.push(bg);
     }
     (gpu_map, tex_bgs)
+}
+
+/// Loads a retail `.map` at either original PS2 or 4K AI Master enhancement tier and uploads its
+/// geometry + material texture bind groups onto `ctx` (shared across Layer 4 visual proof tests).
+#[must_use]
+pub fn upload_map_for_tier(
+    ctx: &RenderContext,
+    loader: &TextureLoader,
+    map_rel: &str,
+    room: &str,
+    enhanced_4k: bool,
+) -> (GpuMap, Vec<Arc<wgpu::BindGroup>>) {
+    let map = loader
+        .load_map_for_enhancement(map_rel, room, enhanced_4k, enhanced_4k)
+        .expect("load map");
+    upload_parsed_map_for_tier(ctx, loader, &map, room, enhanced_4k)
 }

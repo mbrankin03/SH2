@@ -264,8 +264,14 @@ pub(crate) fn option_help_text(tab: OptionsTab, name: &str) -> &'static str {
         (OptionsTab::Enhanced, "Free 3D Item Orbit") => {
             "Free 3D item orbit & zoom during Examine (Native) vs fixed PS2 Examine (1:1)"
         }
+        (OptionsTab::Enhanced, "Cutscene Unequip") => {
+            "Auto-hide James's equipped weapon during cutscenes (SH2:EE) vs Original PS2"
+        }
         (OptionsTab::Enhanced, "Font Renderer") => {
             "1:1 PS2/SH2:EE bitmap atlas (font000) vs crisp 4K vector Palatino"
+        }
+        (OptionsTab::Enhanced, "World Fixes (SH2:EE)") => {
+            "Opt-in SH2:EE world/puzzle/event fixes & sh2e/ .mes text overrides vs strict PS2 1:1"
         }
         (OptionsTab::Enhanced, "Audio Pack") => {
             "Select BGM & SFX audio source (Auto, SH2:EE 48 kHz Lossless, or Original PS2/PC)"

@@ -162,3 +162,79 @@ fn test_retail_letter_mes_all_six_languages() {
         );
     }
 }
+
+fn build_synthetic_mes(ascii: &str) -> Vec<u8> {
+    // Minimal 1-message byte-packed `.mes` table (`0x8000`, ASCII-0x20 bytes, `0xFF 0xFF 0x8000`).
+    let mut bytes = Vec::new();
+    bytes.extend_from_slice(&1u16.to_le_bytes()); // count = 1
+    bytes.extend_from_slice(&2u16.to_le_bytes()); // offset = 2 words (byte 4)
+    bytes.extend_from_slice(&0x8000u16.to_le_bytes()); // enter byte-packed mode
+    for b in ascii.bytes() {
+        bytes.push(b.saturating_sub(0x20));
+    }
+    bytes.push(0xFF);
+    bytes.push(0xFF);
+    if bytes.len() % 2 != 0 {
+        bytes.push(0x00);
+    }
+    bytes.extend_from_slice(&0x8000u16.to_le_bytes());
+    bytes
+}
+
+#[test]
+fn sh2_301_load_localized_mes_strictly_isolates_data_when_sh2ee_disabled() {
+    let dir = std::env::temp_dir().join(format!("sh2_301_mes_isolation_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let data_msg = dir.join("data/etc/message");
+    let sh2e_msg = dir.join("sh2e/etc/message");
+    std::fs::create_dir_all(&data_msg).unwrap();
+    std::fs::create_dir_all(&sh2e_msg).unwrap();
+
+    // Write distinct retail vs SH2:EE `.mes` payloads.
+    std::fs::write(
+        data_msg.join("test_msg_e.mes"),
+        build_synthetic_mes("RETAIL"),
+    )
+    .unwrap();
+    std::fs::write(
+        sh2e_msg.join("test_msg_e.mes"),
+        build_synthetic_mes("SH2EE"),
+    )
+    .unwrap();
+    // Write a sh2e-only file that does not exist in data/.
+    std::fs::write(
+        sh2e_msg.join("only_sh2e_msg_e.mes"),
+        build_synthetic_mes("SH2EE_ONLY"),
+    )
+    .unwrap();
+
+    // 1. Strict PS2 1:1 mode (`prefer_sh2ee == false`): reads retail data/ and ignores sh2e/.
+    let retail =
+        load_localized_mes_table(&[dir.as_path()], "etc/message/test_msg_e.mes", 'e', false)
+            .expect("load retail test_msg_e.mes");
+    assert_eq!(retail.get_text(0), Some("RETAIL"));
+    assert!(
+        load_localized_mes_table(
+            &[dir.as_path()],
+            "etc/message/only_sh2e_msg_e.mes",
+            'e',
+            false,
+        )
+        .is_none(),
+        "prefer_sh2ee=false must never read from sh2e/ even when missing from data/"
+    );
+
+    // 2. Opt-in SH2:EE mode (`prefer_sh2ee == true`): prefers sh2e/.
+    let ee = load_localized_mes_table(&[dir.as_path()], "etc/message/test_msg_e.mes", 'e', true)
+        .expect("load sh2e test_msg_e.mes");
+    assert_eq!(ee.get_text(0), Some("SH2EE"));
+
+    // 3. Corrupt sh2e/ `.mes` falls back cleanly to retail data/ without failing.
+    std::fs::write(sh2e_msg.join("test_msg_e.mes"), [0xFFu8]).unwrap();
+    let fallback =
+        load_localized_mes_table(&[dir.as_path()], "etc/message/test_msg_e.mes", 'e', true)
+            .expect("fallback to retail data/ on corrupt sh2e .mes");
+    assert_eq!(fallback.get_text(0), Some("RETAIL"));
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

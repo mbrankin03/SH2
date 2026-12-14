@@ -396,4 +396,18 @@ mod tests {
             CombatInputMode::Sh2eeTapHold
         );
     }
+
+    #[test]
+    fn ps2_authentic_preset_isolates_world_fixes_and_sh2ee_toggles_even_when_installed() {
+        let mut cfg = AppConfig::default();
+        cfg.apply_enhanced_preset(EnhancedPreset::Ps2Authentic);
+        assert!(!cfg.game.enable_sh2ee_world_fixes);
+        assert!(!cfg.game.enable_delayed_fade_in);
+        assert!(!cfg.game.enable_cutscene_unequip);
+        assert_eq!(cfg.video.lighting_profile, LightingProfile::Ps2Authentic);
+        assert!(
+            !cfg.sh2ee_effectively_enabled(true),
+            "PS2 Authentic (1:1 Original) must never activate SH2:EE enhancements even when sh2e/ is installed"
+        );
+    }
 }

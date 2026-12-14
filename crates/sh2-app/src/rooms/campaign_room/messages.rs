@@ -499,13 +499,13 @@ pub(crate) fn load_mes_table(rel_path: &str, prefer_sh2ee: bool) -> Option<Messa
         resolver.game_root,
         PathBuf::from("Silent-Hill-2-Restless-Dreams_Win_EN_Full-Rip/Silent Hill 2"),
     ];
-    let subdirs: [&str; 2] = if prefer_sh2ee {
-        ["sh2e", "data"]
+    let subdirs: &[&str] = if prefer_sh2ee {
+        &["sh2e", "data"]
     } else {
-        ["data", "sh2e"]
+        &["data"]
     };
     for root in &roots {
-        for sub in &subdirs {
+        for &sub in subdirs {
             let path = root.join(sub).join(rel_path);
             if let Ok(bytes) = std::fs::read(&path) {
                 if let Ok(table) = sh2_assets::formats::mes::parse_mes(&bytes) {

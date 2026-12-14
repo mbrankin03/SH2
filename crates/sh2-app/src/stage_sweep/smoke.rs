@@ -1,6 +1,6 @@
-//! Automated 58-Stage Headless Smoke & Visual Diagnostic Sweep (`--smoke-sweep-all-stages`).
+//! Automated 58-Stage Headless Smoke & SVG Floorplan Diagnostic Sweep (`--smoke-sweep-all-stages`).
 //!
-//! Iterates over all 58 retail stages (`1..=58`), resolves each stage's [`RoomLoadManifest`] and
+//! Iterates over all 58 retail stages (`1..=58`), resolves each stage's `RoomLoadManifest` and
 //! binary-derived entry pose (`resolve_canonical_stage_entry_pose`), parses the retail `.map`,
 //! `.cld`, and `.cam` files on disk, ticks [`CampaignOrchestrator`] + [`SimulationCore`] for 15
 //! frames asserting zero panics and strictly finite transforms, and writes:
@@ -56,7 +56,7 @@ impl StageSweepEntry {
     }
 }
 
-/// Aggregate summary of the 58-stage sweep.
+/// Aggregate summary of the 58-stage smoke sweep.
 #[derive(Debug, Clone)]
 pub struct StageSweepSummary {
     pub total_stages: usize,

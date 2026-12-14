@@ -116,6 +116,43 @@ pub(crate) fn handle_cli_early_exit_commands(cli_args: &CliArgs) {
             }
         }
     }
+
+    #[cfg(feature = "dev-tools")]
+    if let Some(ref out_dir) = cli_args.visual_sweep_out_dir {
+        use crate::stage_sweep::{
+            run_visual_sweep_all_rooms, CatalogFilter, VisualSweepConfig, VisualSweepMode,
+        };
+        let modes = match cli_args
+            .visual_sweep_mode
+            .as_deref()
+            .map(str::to_ascii_lowercase)
+            .as_deref()
+        {
+            Some("vanilla") => vec![VisualSweepMode::VanillaPs2],
+            Some("enhanced") => vec![VisualSweepMode::Enhanced],
+            _ => vec![VisualSweepMode::VanillaPs2, VisualSweepMode::Enhanced],
+        };
+        let cfg = VisualSweepConfig {
+            out_dir: std::path::PathBuf::from(out_dir),
+            modes,
+            filter: CatalogFilter {
+                include_rooms: cli_args.visual_sweep_rooms.clone(),
+                max_rooms: cli_args.visual_sweep_max_rooms,
+            },
+            sample_png_dir: std::env::var_os("SH2_290_PROOF_DIR").map(std::path::PathBuf::from),
+            ..VisualSweepConfig::default()
+        };
+        match run_visual_sweep_all_rooms(&cfg) {
+            Ok(summary) => {
+                println!("{summary}");
+                std::process::exit(if summary.flagged_audits == 0 { 0 } else { 1 });
+            }
+            Err(err) => {
+                eprintln!("Visual room sweep failed: {err}");
+                std::process::exit(1);
+            }
+        }
+    }
 }
 
 /// Registers Android internal & external app-private storage paths and resolves the retail

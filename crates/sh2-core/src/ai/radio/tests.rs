@@ -8,9 +8,13 @@ use super::*;
 
 #[test]
 fn test_en_set_radio_volume_species_and_state_weights() {
-    // Pyramid Head (kind 4): sub_type 0 => 1.0, non-zero sub_type => 0.0
-    assert_eq!(en_set_radio_volume(4, 0, false, false, false), 1.0);
+    // Retail PC `FUN_004a7170` (`0x004a7170`): inactive (`(chara+0x04 & 0x10) == 0`) is always 0.0,
+    // including Pyramid Head (`kind == 4`). Active Pyramid Head with `work_variant == 0` emits 1.0
+    // even if `is_alive` is false, whereas `work_variant == 1 | 2` (Hospital roof / Blue Creek) are 0.0.
+    assert_eq!(en_set_radio_volume(4, 0, false, false, false), 0.0);
+    assert_eq!(en_set_radio_volume(4, 0, true, false, false), 1.0);
     assert_eq!(en_set_radio_volume(4, 1, true, true, false), 0.0);
+    assert_eq!(en_set_radio_volume(4, 2, true, true, false), 0.0);
     // Silent bosses/enemies: Twin PH (5), Flesh Lips (7), Eddie (9), Mary (11)
     for kind in [5u8, 7, 9, 11] {
         assert_eq!(en_set_radio_volume(kind, 0, true, true, false), 0.0);
@@ -18,8 +22,10 @@ fn test_en_set_radio_volume_species_and_state_weights() {
     // Inactive or dead => 0.0
     assert_eq!(en_set_radio_volume(1, 0, false, true, false), 0.0);
     assert_eq!(en_set_radio_volume(1, 0, true, false, false), 0.0);
-    // Creeper (kind 3) => 0.5
+    // Creeper (kind 3): default => 0.5, retail PC `work_variant == 6` => 1.0 / 0.8 (`FUN_004a7170`)
     assert_eq!(en_set_radio_volume(3, 0, true, true, false), 0.5);
+    assert_eq!(en_set_radio_volume(3, 6, true, true, false), 1.0);
+    assert_eq!(en_set_radio_volume(3, 6, true, true, true), 0.8);
     // Standing normal enemy => 1.0, downed => 0.8
     assert_eq!(en_set_radio_volume(1, 0, true, true, false), 1.0);
     assert_eq!(en_set_radio_volume(1, 0, true, true, true), 0.8);

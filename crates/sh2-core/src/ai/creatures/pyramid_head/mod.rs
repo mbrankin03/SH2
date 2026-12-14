@@ -77,6 +77,13 @@ pub struct PyramidHeadController {
     /// True for passive event actor (`sub_type == 0x0c | 0x0f`, `enREDInitData` `0x0015d410:71-82`:
     /// `*(work + 2) = 4` `enREDCtrlEvent`, e.g. Stage 7 `ap50` motionless behind bars, `HP = 1_000_000.0`).
     pub is_event_actor: bool,
+    /// Runtime `enLocalWork[5]` (`SLUS_202.28` `0x0015d410`) / `enLocalWork[4]` (`sh2pc.exe` `0x004bf760`)
+    /// encounter variant mapped from raw `Enemy_List` `sub_type` (`chara+0x100` / `chara+0xec`):
+    /// - `0`: Wood Side `ap50` behind bars (`sub_type == 0x0c`) & roaming Labyrinth/Hospital (`default`)
+    ///   — emits full Pocket Radio static (`1.0f`) in `enSetRadioVolume` / `FUN_004a7170`.
+    /// - `1`: Hospital roof event (`sub_type == 0x0f`) — silent on Pocket Radio.
+    /// - `2`: Blue Creek Apartments stairwell boss (`sub_type == 6`) — silent on Pocket Radio.
+    pub work_variant: u8,
     /// Stairwell survival countdown in 60 Hz ticks (`work+0xa4` in `enREDCtrlAutomatic` `0x0015d6d0`).
     pub stairwell_timer_ticks: f32,
     /// Set by animation driver when current clip finishes (`*(i32*)(work + 0x14) == -1`).
@@ -141,6 +148,7 @@ impl PyramidHeadController {
             stats: CreatureStats::new(hp, end, 0.0),
             is_boss_encounter,
             is_event_actor: false,
+            work_variant: if is_boss_encounter { 2 } else { 0 },
             stairwell_timer_ticks,
             anim_finished: false,
             state_timer: 0.0,
@@ -154,12 +162,14 @@ impl PyramidHeadController {
         }
     }
 
-    /// Create Pyramid Head (`RED`, `0x208`) with explicit `enREDInitData` (`SLUS_202.28` `0x0015d410:70-115`)
-    /// `sub_type`:
-    /// - `0x0c` (`12`, Stage 7 `ap50` behind bars) & `0x0f` (`15`): passive `enREDCtrlEvent`
-    ///   (`is_event_actor = true`, `state = RedState::Stand`, `HP = 1_000_000.0`, `END = 1_000_000.0`).
-    /// - `6`: Blue Creek stairwell boss encounter (`is_boss_encounter = true`).
-    /// - Other: invincible roaming wanderer (`HP = 1_000_000.0`).
+    /// Create Pyramid Head (`RED`, `0x208`) with explicit `enREDInitData`
+    /// (`SLUS_202.28` `0x0015d410:70-115` / `sh2pc.exe` `0x004bf760`) `sub_type`:
+    /// - `0x0c` (`12`, Stage 7 `ap50` behind bars): passive `enREDCtrlEvent` with `work_variant = 0`
+    ///   (radio static ON), `is_event_actor = true`, `state = RedState::Stand`, `HP = END = 1_000_000.0`.
+    /// - `0x0f` (`15`, Hospital roof): passive `enREDCtrlEvent` with `work_variant = 1`
+    ///   (radio static OFF), `is_event_actor = true`, `state = RedState::Stand`, `HP = END = 1_000_000.0`.
+    /// - `6`: Blue Creek stairwell boss encounter (`is_boss_encounter = true`, `work_variant = 2`, radio static OFF).
+    /// - Other: invincible roaming wanderer (`work_variant = 0`, radio static ON, `HP = 1_000_000.0`).
     pub fn new_with_subtype(
         id: u32,
         position: Vec3,
@@ -170,6 +180,7 @@ impl PyramidHeadController {
         if matches!(sub_type, 0x0c | 0x0f) {
             let mut ctrl = Self::new_with_difficulty(id, position, yaw, difficulty, false);
             ctrl.is_event_actor = true;
+            ctrl.work_variant = if sub_type == 0x0f { 1 } else { 0 };
             ctrl.state = RedState::Stand;
             ctrl.stats = CreatureStats::new(1_000_000.0, 1_000_000.0, 0.0);
             return ctrl;

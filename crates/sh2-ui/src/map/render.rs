@@ -10,7 +10,7 @@
 //!    from `pic/etc/carsol.tex`,
 //! 5. Pure black `SetBlackPillarBoxes` bars outside the `4:3` canvas.
 
-use crate::atlas_font::{AtlasFont, Sh2TextColor};
+use crate::atlas_font::AtlasFont;
 use crate::fingerprint::UiFingerprintHasher;
 use crate::font::TextRasterizer;
 use crate::map::markers::{active_markers_for_map, ChizuDecodedMarker};
@@ -466,37 +466,33 @@ fn draw_player_position_arrow(
 }
 
 /// Renders the `ChizuMain` `case 3..4` (`SLUS_202.28` `0x001c6b90:66-70`, `sh2pc.exe` `0x0049e2e0:8622-8627`)
-/// black-screen `"I don't have a map of this area."` (`common_msg_<lang>.mes[3]`) message centered
-/// inside the 4:3 PS2 canvas using `fontMessageNum` (`Font/font.c` `0x001b9ba0`: `20x30` glyph
-/// height, `32` px line step in `512x448` virtual space, white with black drop shadow).
+/// black-screen `"I don't have a map of this area."` (`common_msg_<lang>.mes[3]`) message using the
+/// exact 1:1 `fontMessageNum` / `fontPrintStrMain` bottom-centered subtitle layout (`SLUS_202.28`
+/// `Font/font.c` `0x001b4a10:809-815`, `sh2pc.exe` `FUN_0047faa0` `0x0047faa0`: `y_gs = 0x8DC -
+/// ((n + 4) * 30) / 2`, `y_480 = 385` for 1 line, `20x30` glyph height, `x_scale = 1.25`, white
+/// with black drop shadow). `ChizuMain` does NOT call `fontAllCenter2On()` and `common_msg[3]`
+/// starts with `0x8000` (not `0xFFFA`), so PS2/PC renders it at the standard bottom subtitle Y.
 pub fn draw_no_map_message(msg: &str, font: &AtlasFont, rasterizer: &mut TextRasterizer) {
     rasterizer.fill_rect(0, 0, rasterizer.width, rasterizer.height, [0, 0, 0, 255]);
-    let vw = rasterizer.width as f32;
-    let vh = rasterizer.height as f32;
-    let clipper = MapCanvasClipper::new_4x3(vw, vh);
-    let cl = clipper.layout.canvas_left;
-    let ct = clipper.layout.canvas_top;
-    let cw = clipper.layout.canvas_right - clipper.layout.canvas_left;
-    let ch = clipper.layout.canvas_bottom - clipper.layout.canvas_top;
-
-    // `Font/font.c` (`0x001b3730`): `FontSize[0]` = `20x30`, line step `0x20 = 32` in `512x448`.
-    let scale_y = ch / 448.0;
-    let text_px = (30.0 * scale_y).round().max(12.0) as usize;
-    let line_step = (32.0 * scale_y).round().max(text_px as f32 + 2.0) as usize;
-    let line_count = msg.lines().count();
-    if line_count == 0 {
+    let lines: Vec<&str> = msg.lines().collect();
+    if lines.is_empty() {
         return;
     }
-    let total_h = line_count * line_step;
-    let start_y = (ct + (ch - total_h as f32).max(0.0) * 0.5).round() as usize;
-    let center_x = (cl + cw * 0.5).round() as usize;
-    for (i, line) in msg.lines().enumerate() {
-        font.draw_line_centered(
+
+    let layout = crate::subtitle::compute_ps2_subtitle_layout(rasterizer.height, lines.len());
+    let center_x = rasterizer.width / 2;
+    let white = crate::subtitle::PS2_SUBTITLE_COLOR_WHITE;
+    for (i, line) in lines.iter().enumerate() {
+        let line_w = font.text_width_aspect(line, layout.px_height, layout.x_scale);
+        let x = center_x.saturating_sub(line_w / 2);
+        let y = layout.top_y_px + i * layout.line_step_px;
+        font.draw_line_gradient_aspect(
             rasterizer,
             line,
-            (center_x, start_y + i * line_step),
-            text_px,
-            Sh2TextColor::White,
+            (x, y),
+            layout.px_height,
+            layout.x_scale,
+            (white, white),
             true,
         );
     }

@@ -209,26 +209,41 @@ fn test_sh2_308_chizu_no_map_owned_black_screen_parity() {
         "paper_map_render_fingerprint must reflect no_map_message"
     );
 
-    // Render centered white message on solid black background (`ChizuMain` `0x001c6b90:66-70`)
+    // Render bottom-centered white message on solid black background (`ChizuMain` `0x001c6b90:66-70`
+    // -> `fontMessageNum` -> `fontPrintStrMain` `0x001b4a10:809-815`: `y_480 = 385` for 1 line).
     let font = AtlasFont::shared(None);
     let mut raster = TextRasterizer::new(1280, 720);
     draw_no_map_message(&no_map_msg, font, &mut raster);
 
-    // Corners must be solid black
+    // Corners and vertical center must be solid black (NOT vertically centered).
     assert_eq!(&raster.pixels[0..4], &[0, 0, 0, 255]);
-    // Center band must have crisp white glyphs
-    let mut center_white_px = 0usize;
+    let mut middle_white_px = 0usize;
     for y in 310..410 {
         for x in 260..1020 {
             let i = (y * 1280 + x) * 4;
             if raster.pixels[i] > 180 && raster.pixels[i + 1] > 180 && raster.pixels[i + 2] > 180 {
-                center_white_px += 1;
+                middle_white_px += 1;
+            }
+        }
+    }
+    assert_eq!(
+        middle_white_px, 0,
+        "ChizuMain does not call fontAllCenter2On; vertical center must remain black"
+    );
+
+    // Bottom subtitle band (`y_480 = 385 -> 578 px` at 720p) must have crisp white glyphs.
+    let mut subtitle_white_px = 0usize;
+    for y in 568..640 {
+        for x in 260..1020 {
+            let i = (y * 1280 + x) * 4;
+            if raster.pixels[i] > 180 && raster.pixels[i + 1] > 180 && raster.pixels[i + 2] > 180 {
+                subtitle_white_px += 1;
             }
         }
     }
     assert!(
-        center_white_px > 150,
-        "expected centered white glyphs on black screen, got {center_white_px}"
+        subtitle_white_px > 150,
+        "expected bottom-centered white glyphs at y=385/480 on black screen, got {subtitle_white_px}"
     );
 
     // Directional keys do not dismiss; Confirm dismisses and returns to Inventory

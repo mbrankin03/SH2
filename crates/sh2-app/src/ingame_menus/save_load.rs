@@ -265,6 +265,9 @@ pub(super) fn handle_save_load_mouse_move(
     vw: f32,
     vh: f32,
 ) {
+    if save_load_input_blocked_by_fade(state) {
+        return;
+    }
     let moved = state
         .ingame_menus
         .save_load
@@ -308,6 +311,9 @@ pub(super) fn handle_save_load_right_click(state: &mut AppState) {
 }
 
 pub(super) fn handle_save_load_mouse_wheel(state: &mut AppState, steps: i32) {
+    if save_load_input_blocked_by_fade(state) {
+        return;
+    }
     let moved = state
         .ingame_menus
         .save_load

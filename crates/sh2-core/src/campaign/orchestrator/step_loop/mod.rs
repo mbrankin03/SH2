@@ -117,8 +117,12 @@ impl CampaignOrchestrator {
                 if self.fade.is_fully_black() {
                     // `SLUS_202.28` `EventExecSave` step `6` (`0x001aab10`) / `sh2pc.exe`
                     // `FUN_0048c1d0` (`0x0048c1d0`): `FUN_004eeab0(4, 0.0)` (`1.2s` black
-                    // fade-in back to gameplay).
+                    // fade-in back to gameplay) and unlock player control (`SCNowPlayableEventSwitch`).
+                    // Unlocking here also ensures `ev_prog`-driven save points (e.g., Stage 4 Well
+                    // `0x0059f2b0`, which finishes `prog_runner` before `OpenSavePoint(2)`) never
+                    // remain soft-locked after returning to `ActiveGameplay` (`SH2-317`).
                     self.active_save_point_name_id = None;
+                    self.player_locked = false;
                     self.fade.start_fade_in_colored(
                         FadeColor::Black,
                         SAVE_RETURN_FADE_IN_BLACK_DURATION_SECS,

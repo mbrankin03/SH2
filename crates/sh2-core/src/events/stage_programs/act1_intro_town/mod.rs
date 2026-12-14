@@ -90,6 +90,10 @@ pub(super) fn tick_bespoke(
         //   `msg 8` (`0x005a1a3d` step `0x20`) -> `step 5`.
         // - `step 5` (`0x005a1a3d` -> `0x005a1a67` step `0xd`): on dismiss of `msg 8`, set `flag(1510)`
         //   if `!flag(47)`, set `flag(1498)`, unlock player, finish (committing `set_flag = 644` Memo #7).
+        //
+        // Note: the animated `FUN_0049c610` (`0x0049c610`) red pen-stroke sequence on the South Vale
+        // East map is deferred; all retail POI markers (`1489, 1492, 1493, 1512`) are set immediately
+        // before opening `map_id = 2` so they render on the map sheet.
         (2, 4) => {
             match p.step {
                 0 => {

@@ -288,6 +288,15 @@ fn test_stage4_retail_end_to_end_progression_and_assets() {
     }
     assert!(matches!(orch.phase, CampaignPhase::ActiveGameplay));
     assert_eq!(orch.active_save_point_name_id, None);
+    assert!(
+        !orch.player_locked,
+        "exiting Stage 4 Well Save UI must unlock James (`SH2-317`)"
+    );
+    let eff_post_save = orch.step(&mut sim, &idle, 1.0 / 60.0);
+    assert!(
+        eff_post_save.allow_gameplay_sim,
+        "gameplay simulation must resume immediately after exiting Stage 4 Well Save UI"
+    );
 
     // Trigger Angela Graveyard Cutscene (`ev_prog[2]` `0x005a0570` -> `hakaba.bik` `0x005a0638`
     // -> `demo_no = 3`, real `haka_agl.dds`, `SH2-195`).

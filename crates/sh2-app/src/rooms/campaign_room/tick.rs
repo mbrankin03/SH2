@@ -166,6 +166,10 @@ pub(super) fn tick_and_render_3d(
         state.campaign_orchestrator.as_ref().map(|o| &o.phase),
         Some(CampaignPhase::GameOver)
     );
+    let was_save_menu_fade_out = matches!(
+        state.campaign_orchestrator.as_ref().map(|o| &o.phase),
+        Some(CampaignPhase::SaveMenuFadeOut)
+    );
     if was_game_over {
         // Confirm/Cancel during Game Over skips into smooth fade-out (`sh2pc.exe` `FUN_00497ad0`)
         // rather than hard-cutting straight to Title before `GameOverScreen` finishes fading.
@@ -305,7 +309,7 @@ pub(super) fn tick_and_render_3d(
             state.ingame_menus.gameover.tick(dt_sec);
         }
         Some(CampaignPhase::ActiveGameplay) => {
-            if state.ingame_menus.save_load.is_some() && !state.menu_ctrl.pause_menu.is_open {
+            if should_clear_save_load_on_active_gameplay(was_save_menu_fade_out) {
                 state.ingame_menus.save_load = None;
                 state.ingame_menus.pending_save_thumbnail_capture = false;
                 state.ingame_menus.cached_save_thumbnail = None;
@@ -508,4 +512,14 @@ pub(super) fn tick_and_render_3d(
     // Always discard any unconsumed per-frame gamepad snapshot (e.g., during FMV, locked
     // message frames, overlays, or transitions) so stale input never leaks into a later frame.
     state.frame_gamepad_snapshot = None;
+}
+
+/// Returns `true` only on the actual `SaveMenuFadeOut -> ActiveGameplay` phase transition so
+/// Save/Load opened from the Pause Menu (`Save Anywhere` / `Load Game`, where `pause_menu` closes
+/// while `CampaignPhase` remains `ActiveGameplay`) is never cleared on the next frame (`SH2-317`).
+#[must_use]
+pub(crate) const fn should_clear_save_load_on_active_gameplay(
+    was_save_menu_fade_out: bool,
+) -> bool {
+    was_save_menu_fade_out
 }

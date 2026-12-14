@@ -532,5 +532,8 @@ fn sh2_317_new_game_campaign_save_fade_roundtrip_smoke() {
     }
     assert_eq!(orch.phase, CampaignPhase::ActiveGameplay);
     assert_eq!(orch.active_save_point_name_id, None);
+    assert!(!orch.player_locked);
     assert_eq!(orch.fade.color(), FadeColor::Black);
+    let eff_post = orch.step(&mut sim, &idle, 1.0 / 60.0);
+    assert!(eff_post.allow_gameplay_sim);
 }

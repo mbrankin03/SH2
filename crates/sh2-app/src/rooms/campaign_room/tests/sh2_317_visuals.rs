@@ -154,3 +154,15 @@ fn sh2_317_save_red_fade_and_cutaways_visual_proof() {
         );
     }
 }
+
+#[test]
+fn sh2_317_pause_menu_save_load_not_cleared_during_active_gameplay() {
+    use crate::rooms::campaign_room::tick::should_clear_save_load_on_active_gameplay;
+
+    // Pause Menu `Save Anywhere` / `Load Game` closes `pause_menu` while `CampaignPhase` stays
+    // `ActiveGameplay` (`was_save_menu_fade_out == false`) -> must NOT clear `save_load`.
+    assert!(!should_clear_save_load_on_active_gameplay(false));
+    // Exiting a world Red Square save point transitions `SaveMenuFadeOut -> ActiveGameplay`
+    // (`was_save_menu_fade_out == true`) -> MUST clear `save_load`.
+    assert!(should_clear_save_load_on_active_gameplay(true));
+}

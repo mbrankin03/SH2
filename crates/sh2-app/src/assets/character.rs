@@ -24,6 +24,7 @@ use super::character_textures::{
 /// inactive texture tiers resident in RAM/VRAM (`SH2-181`).
 #[derive(Debug, Clone)]
 pub(crate) struct CharacterTextureSource {
+    pub chara_id: u32,
     pub base_root: PathBuf,
     pub mdl_rel_path: String,
     pub unique_tex_ids: Vec<u16>,
@@ -84,6 +85,7 @@ impl CharacterAsset {
         self.texture_bind_groups = build_character_texture_bind_groups_for_quality(
             ctx,
             self.name,
+            src.chara_id,
             &src.base_root,
             &src.mdl_rel_path,
             &src.unique_tex_ids,
@@ -204,6 +206,7 @@ pub(crate) fn prepare_character_texture_reload_cpu(
     let van_textures = load_vanilla_model_textures(&src.base_root, &src.mdl_rel_path);
     prepare_character_textures_cpu(
         character_name,
+        src.chara_id,
         &src.base_root,
         &src.mdl_rel_path,
         &src.unique_tex_ids,
@@ -351,6 +354,7 @@ pub(crate) fn prepare_character_asset_cpu(
     let prepared_textures = match (loaded_base_root.as_deref(), loaded_mdl_rel) {
         (Some(base), Some(mdl_rel)) => prepare_character_textures_cpu(
             character_name,
+            model.chara_id,
             base,
             mdl_rel,
             &unique_tex_ids,
@@ -398,6 +402,7 @@ pub(crate) fn prepare_character_asset_cpu(
     let texture_source = loaded_base_root
         .zip(loaded_mdl_rel)
         .map(|(base_root, mdl_rel)| CharacterTextureSource {
+            chara_id: model.chara_id,
             base_root,
             mdl_rel_path: mdl_rel.to_string(),
             unique_tex_ids: unique_tex_ids.clone(),

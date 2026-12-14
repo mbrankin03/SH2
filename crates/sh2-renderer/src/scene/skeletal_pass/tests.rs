@@ -79,6 +79,7 @@ fn transparent_sort_pool_isolates_multiple_non_reflected_instances_of_same_mesh(
     // Synthetic 1-bone model with 1 transparent primitive (`is_transparent = true`, 2 triangles).
     let id_mat = glam::Mat4::IDENTITY.to_cols_array_2d();
     let model = ModelFile {
+        chara_id: 0,
         bone_count: 1,
         parents: vec![255],
         initial_matrices: vec![id_mat],

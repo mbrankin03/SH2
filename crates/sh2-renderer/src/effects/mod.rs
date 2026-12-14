@@ -4,6 +4,7 @@
 
 pub mod billboard_fx;
 pub mod blood;
+pub mod cartridge;
 pub mod dust;
 pub mod gun_fx;
 pub mod lens_flare;
@@ -16,6 +17,12 @@ pub use billboard_fx::{
     FX_TEXTURE_SLOT_COUNT, MAX_GPU_FX_QUADS,
 };
 pub use blood::{blood_quad_corner_uv, BloodEffectPipeline, GpuBloodQuad, MAX_GPU_BLOOD_QUADS};
+pub use cartridge::{
+    append_shell_casing_cylinder_quads, append_single_shell_cylinder_quads,
+    evaluate_cartridge_face_rgb, evaluate_cartridge_fog_keep, shell_cylinder_dimensions,
+    ShellCasingLighting, CARTRIDGE_BASE_RGB_U8, CARTRIDGE_CYLINDER_SIDES, CARTRIDGE_FACET_DEG_STEP,
+    CARTRIDGE_FACE_RGB_STEP_U8,
+};
 pub use dust::{DustParticlePipeline, GpuDustParticle, MAX_GPU_DUST_PARTICLES};
 pub use gun_fx::{
     append_gun_fire_quads, append_gun_fx_quads, gun_fx_gs_rgba_to_norm, gun_smoke_to_quad,

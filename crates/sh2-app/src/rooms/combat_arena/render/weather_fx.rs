@@ -6,13 +6,13 @@ use crate::state::AppState;
 use glam::{Mat4, Vec3};
 use sh2_core::effects::compute_ps2_rain_alpha;
 use sh2_core::lighting::{
-    evaluate_ps2_lens_flare_4layer_into, is_lens_flare_center_visible,
+    evaluate_ps2_lens_flare_4layer_into, is_lens_flare_center_visible, resolve_room_night_or_day,
     sh_lens_flare_make_effect_target_rate, sh_lens_flare_make_screen_angle, spotlight_color_ratio,
     Ps2DirectionalLensFlareInput, LENS_FLARE_ANGLE_MIN_RAD,
 };
 use sh2_renderer::effects::{
     append_gun_fx_quads, FxTextureSlot, GpuFxQuad, GpuRainSegment, RainUniforms,
-    GUN_FX_TEXTURE_SLOT,
+    ShellCasingLighting, GUN_FX_TEXTURE_SLOT,
 };
 
 /// Steps and uploads rain particles, shattering glass shards, and the 4-layer flashlight lens
@@ -24,8 +24,9 @@ pub(crate) fn update_weather_and_lens_flare(
     dt_secs: f32,
     cam_eye: Vec3,
     view_mat: Mat4,
+    fog_near_mm: f32,
     far_clip_mm: f32,
-    ambient_b: f32,
+    fog_color_rgb: [f32; 3],
     in_drama_demo: bool,
 ) {
     let player_pos = state.sim_core.scenario.player_position;
@@ -44,11 +45,20 @@ pub(crate) fn update_weather_and_lens_flare(
         player_yaw,
         flashlight_on,
         far_clip_mm,
-        ambient_b,
+        fog_color_rgb[2],
         vw,
         vh,
     );
-    update_broken_glass(state, dt_secs, cam_eye, view_mat, player_pos);
+    update_broken_glass(
+        state,
+        dt_secs,
+        cam_eye,
+        view_mat,
+        player_pos,
+        fog_near_mm,
+        far_clip_mm,
+        fog_color_rgb,
+    );
     update_flashlight_lens_flare(
         state,
         alpha,
@@ -148,12 +158,16 @@ fn update_rain(
         .update_rain_particles(&rain_uniforms, &state.gpu_rain_scratch);
 }
 
+#[allow(clippy::too_many_arguments)]
 fn update_broken_glass(
     state: &mut AppState,
     dt_secs: f32,
     cam_eye: Vec3,
     view_mat: Mat4,
     player_pos: Vec3,
+    fog_near_mm: f32,
+    fog_far_mm: f32,
+    fog_color_rgb: [f32; 3],
 ) {
     state.glass_quad_scratch.clear();
     if !state.glass_system.is_empty() {
@@ -240,12 +254,40 @@ fn update_broken_glass(
         .original_config
         .video
         .enable_fire_heat_haze;
+    let stage_is_night = state.sim_core.scenario.has_flag(251);
+    let (draw_env, is_night) = resolve_room_night_or_day(
+        state.sim_core.scenario.current_stage,
+        state.sim_core.scenario.current_room.as_str(),
+        stage_is_night,
+    );
+    let (ambient_rgb, fog_max_gs, fog_min_gs) = if let Some(env) = draw_env {
+        let (_, _, f_max, f_min) = env.effective_fog_bounds(is_night);
+        (env.ambient, f_max, f_min)
+    } else if is_night {
+        ([0.15, 0.15, 0.15], 100.0, 255.0)
+    } else {
+        ([0.65, 0.65, 0.65], 20.0, 235.0)
+    };
+    let mut spotlight = state.dust_spotlight;
+    spotlight.enabled = spotlight.enabled && state.sim_core.scenario.is_flashlight_active();
+    let shell_lighting = ShellCasingLighting {
+        ambient_rgb,
+        is_night,
+        spotlight,
+        camera_pos: cam_eye,
+        fog_near: fog_near_mm,
+        fog_far: fog_far_mm,
+        fog_max_gs,
+        fog_min_gs,
+        fog_color_rgb,
+    };
     super::vfx::step_and_build_vfx_quads(
         &mut state.vfx,
         state.sim_core.scenario.current_room.as_str(),
         floor_y,
         dt_secs,
         enable_fire_heat_haze,
+        &shell_lighting,
     );
 
     let mut additive_batches: Vec<(FxTextureSlot, &[GpuFxQuad])> = Vec::with_capacity(4);

@@ -198,7 +198,11 @@ fn sh2_283_fire_smoke_ballistic_and_water_splash_gpu_proof() {
     let (mut gun_q, mut spark_q, mut shell_q) = (Vec::new(), Vec::new(), Vec::new());
     append_gun_fx_quads(&gun_fx, Vec3::X, Vec3::NEG_Y, &mut gun_q);
     append_impact_spark_quads(&sparks, &mut spark_q);
-    append_shell_casing_quads(&shells, &mut shell_q);
+    append_shell_casing_quads(
+        &shells,
+        &sh2_renderer::effects::ShellCasingLighting::default(),
+        &mut shell_q,
+    );
 
     ctx.update_billboard_fx_batches(
         &[

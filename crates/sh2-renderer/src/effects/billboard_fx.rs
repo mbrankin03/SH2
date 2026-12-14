@@ -11,8 +11,8 @@ use sh2_core::ai::creatures::insects::{
 };
 use sh2_core::effects::{
     eval_glass_piece_rgba, BrokenGlassParticle, FireEmber, FlameParticle, GlassPieceShape,
-    GlassShard, ImpactSpark, RainDrop, ShellCasing, SmokeParticle, WaterPoolRipple,
-    FLAME_UV_QUADRANTS, GLASS_PIECE_HALF_SIZE_MM, RAIN_STREAK_LEN_MM, WATER_POOL_UV_GRID,
+    GlassShard, ImpactSpark, RainDrop, SmokeParticle, WaterPoolRipple, FLAME_UV_QUADRANTS,
+    GLASS_PIECE_HALF_SIZE_MM, RAIN_STREAK_LEN_MM, WATER_POOL_UV_GRID,
 };
 
 /// Maximum simultaneous `SH2-100` FX quads (additive + alpha) in the reusable GPU buffer.
@@ -178,22 +178,6 @@ impl GpuFxQuad {
             basis_y: [0.0; 4],
             uv_rect: [0.0, 0.0, 1.0, 1.0],
             color_alpha: [0.55, 0.62, 0.72, 0.45],
-        }
-    }
-
-    /// Converts a [`ShellCasing`] (`ef_cartridge.c`) into a spinning brass 3D quad.
-    #[must_use]
-    pub fn from_shell(s: &ShellCasing) -> Self {
-        let (sx, cx) = s.rot_rad.x.sin_cos();
-        let (sz, cz) = s.rot_rad.z.sin_cos();
-        let right = Vec3::new(cz * 14.0, sz * 14.0, 0.0);
-        let up = Vec3::new(-sz * cx * 6.0, cz * cx * 6.0, sx * 6.0);
-        Self {
-            pos_mode: [s.pos.x, s.pos.y, s.pos.z, 1.0],
-            basis_x: [right.x, right.y, right.z, 0.0],
-            basis_y: [up.x, up.y, up.z, 0.0],
-            uv_rect: [0.0, 0.0, 1.0, 1.0],
-            color_alpha: [0.88, 0.72, 0.28, 1.0],
         }
     }
 

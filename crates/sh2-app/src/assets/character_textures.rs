@@ -171,8 +171,10 @@ pub(super) fn load_sh2e_model_textures(
 /// Prepares ONLY the single active [`WorldTextureQuality`] tier of character/enemy textures on
 /// CPU in parallel across `unique_tex_ids` (bounded to 4 workers), avoiding 16–64 MB RGBA clones
 /// and using the pre-compressed DDS fast path for 4K PBR normals (`SH2-181`, `SH2-219`).
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn prepare_character_textures_cpu(
     character_name: &'static str,
+    chara_id: u32,
     base_root: &Path,
     mdl_rel: &str,
     unique_tex_ids: &[u16],
@@ -224,6 +226,7 @@ pub(crate) fn prepare_character_textures_cpu(
                 let tidx = u32::from(unique_tex_ids[idx]);
                 let prepared = prepare_single_character_texture_slot(
                     character_name,
+                    chara_id,
                     tidx,
                     van_textures,
                     sh2e_ref,
@@ -249,8 +252,10 @@ pub(crate) fn prepare_character_textures_cpu(
         .collect()
 }
 
+#[allow(clippy::too_many_arguments)]
 fn prepare_single_character_texture_slot(
     character_name: &'static str,
+    chara_id: u32,
     tidx: u32,
     van_textures: &HashMap<u32, ModelTexture>,
     sh2e_textures: Option<&HashMap<u32, ModelTexture>>,
@@ -264,6 +269,12 @@ fn prepare_single_character_texture_slot(
     let Ok(mut rgba) = tex.to_rgba() else {
         return PreparedCharacterTextureSlot::Default;
     };
+
+    // Models in `sh2pc.exe` `FUN_004ffde0` (`0x004ffde0`, `sh2pc_004f0000.c:11157-11160`) disable
+    // `D3DRS_ALPHATESTENABLE` (`0x0403` `i_radio`, `0x0426` `b_do4`, `0x0712` `x_ringcopper`,
+    // `0x0722` `x_keygate`), so their `alpha == 0` texels are solid opaque surfaces whose RGB
+    // must NOT be overwritten by cutout border dilation or 4K cutout refinement (`SH2-306`).
+    let alpha_test_disabled = sh2_renderer::is_alpha_test_disabled_chara(chara_id);
 
     // Non-cutout character textures (such as Pyramid Head's helmet `1303`/`1307`, Great Knife `1305`,
     // Lying Figure `1282`, and Abstract Daddy `1293`) store PS2 specular/gloss intensity in the DXT5
@@ -279,12 +290,14 @@ fn prepare_single_character_texture_slot(
 
     match quality {
         WorldTextureQuality::OriginalPs2 => {
-            sh2_renderer::dilate_transparent_border_rgb(
-                tex.width as u32,
-                tex.height as u32,
-                &mut rgba,
-                2,
-            );
+            if !alpha_test_disabled {
+                sh2_renderer::dilate_transparent_border_rgb(
+                    tex.width as u32,
+                    tex.height as u32,
+                    &mut rgba,
+                    2,
+                );
+            }
             PreparedCharacterTextureSlot::Raw2d {
                 width: tex.width as u32,
                 height: tex.height as u32,
@@ -300,19 +313,21 @@ fn prepare_single_character_texture_slot(
                             px[3] = px[3].max(van_min_alpha);
                         }
                     }
-                    let sh2e_passes = sh2_renderer::scaled_border_dilation_passes(
-                        tex.width as u32,
-                        tex.height as u32,
-                        hd_tex.width as u32,
-                        hd_tex.height as u32,
-                        2,
-                    );
-                    sh2_renderer::dilate_transparent_border_rgb(
-                        hd_tex.width as u32,
-                        hd_tex.height as u32,
-                        &mut hd_rgba,
-                        sh2e_passes,
-                    );
+                    if !alpha_test_disabled {
+                        let sh2e_passes = sh2_renderer::scaled_border_dilation_passes(
+                            tex.width as u32,
+                            tex.height as u32,
+                            hd_tex.width as u32,
+                            hd_tex.height as u32,
+                            2,
+                        );
+                        sh2_renderer::dilate_transparent_border_rgb(
+                            hd_tex.width as u32,
+                            hd_tex.height as u32,
+                            &mut hd_rgba,
+                            sh2e_passes,
+                        );
+                    }
                     return PreparedCharacterTextureSlot::Raw2d {
                         width: hd_tex.width as u32,
                         height: hd_tex.height as u32,
@@ -320,12 +335,14 @@ fn prepare_single_character_texture_slot(
                         label: format!("{character_name} SH2:EE HD Texture {tidx}"),
                     };
                 }
-                sh2_renderer::dilate_transparent_border_rgb(
-                    tex.width as u32,
-                    tex.height as u32,
-                    &mut rgba,
-                    2,
-                );
+                if !alpha_test_disabled {
+                    sh2_renderer::dilate_transparent_border_rgb(
+                        tex.width as u32,
+                        tex.height as u32,
+                        &mut rgba,
+                        2,
+                    );
+                }
                 return PreparedCharacterTextureSlot::Raw2d {
                     width: tex.width as u32,
                     height: tex.height as u32,
@@ -333,14 +350,18 @@ fn prepare_single_character_texture_slot(
                     label: format!("{character_name} Vanilla Texture {tidx}"),
                 };
             }
-            sh2_renderer::dilate_transparent_border_rgb(
-                tex.width as u32,
-                tex.height as u32,
-                &mut rgba,
-                2,
-            );
+            if !alpha_test_disabled {
+                sh2_renderer::dilate_transparent_border_rgb(
+                    tex.width as u32,
+                    tex.height as u32,
+                    &mut rgba,
+                    2,
+                );
+            }
             let (hw, hh, mut hd_rgba) = upscale_hd_preview_rgba(&rgba, tex.width, tex.height);
-            sh2_renderer::dilate_transparent_border_rgb(hw, hh, &mut hd_rgba, 2);
+            if !alpha_test_disabled {
+                sh2_renderer::dilate_transparent_border_rgb(hw, hh, &mut hd_rgba, 2);
+            }
             PreparedCharacterTextureSlot::Raw2d {
                 width: hw,
                 height: hh,
@@ -368,30 +389,32 @@ fn prepare_single_character_texture_slot(
                         px[3] = px[3].max(van_min_alpha);
                     }
                 }
-                if van_min_alpha == 0 || sh2e_raw.is_some() {
-                    sh2_renderer::refine_4k_chr_texture_from_sources(
+                if !alpha_test_disabled {
+                    if van_min_alpha == 0 || sh2e_raw.is_some() {
+                        sh2_renderer::refine_4k_chr_texture_from_sources(
+                            tex.width as u32,
+                            tex.height as u32,
+                            &rgba,
+                            sh2e_raw.as_ref().map(|(w, h, b)| (*w, *h, b.as_slice())),
+                            dec.width as u32,
+                            dec.height as u32,
+                            &mut dec.rgba,
+                        );
+                    }
+                    let hd_passes = sh2_renderer::scaled_border_dilation_passes(
                         tex.width as u32,
                         tex.height as u32,
-                        &rgba,
-                        sh2e_raw.as_ref().map(|(w, h, b)| (*w, *h, b.as_slice())),
+                        dec.width as u32,
+                        dec.height as u32,
+                        2,
+                    );
+                    sh2_renderer::dilate_transparent_border_rgb(
                         dec.width as u32,
                         dec.height as u32,
                         &mut dec.rgba,
+                        hd_passes,
                     );
                 }
-                let hd_passes = sh2_renderer::scaled_border_dilation_passes(
-                    tex.width as u32,
-                    tex.height as u32,
-                    dec.width as u32,
-                    dec.height as u32,
-                    2,
-                );
-                sh2_renderer::dilate_transparent_border_rgb(
-                    dec.width as u32,
-                    dec.height as u32,
-                    &mut dec.rgba,
-                    hd_passes,
-                );
                 let normal_prepared = tex_loader.and_then(|tl| {
                     tl.load_4k_normal_dds_for_mode(tidx, prefer_neural)
                         .and_then(|dds| {
@@ -430,14 +453,16 @@ fn prepare_single_character_texture_slot(
                 };
             }
             if let Some((sw, sh, mut hd_rgba)) = sh2e_raw {
-                let sh2e_passes = sh2_renderer::scaled_border_dilation_passes(
-                    tex.width as u32,
-                    tex.height as u32,
-                    sw,
-                    sh,
-                    2,
-                );
-                sh2_renderer::dilate_transparent_border_rgb(sw, sh, &mut hd_rgba, sh2e_passes);
+                if !alpha_test_disabled {
+                    let sh2e_passes = sh2_renderer::scaled_border_dilation_passes(
+                        tex.width as u32,
+                        tex.height as u32,
+                        sw,
+                        sh,
+                        2,
+                    );
+                    sh2_renderer::dilate_transparent_border_rgb(sw, sh, &mut hd_rgba, sh2e_passes);
+                }
                 return PreparedCharacterTextureSlot::Raw2d {
                     width: sw,
                     height: sh,
@@ -445,14 +470,18 @@ fn prepare_single_character_texture_slot(
                     label: format!("{character_name} SH2:EE HD Texture {tidx}"),
                 };
             }
-            sh2_renderer::dilate_transparent_border_rgb(
-                tex.width as u32,
-                tex.height as u32,
-                &mut rgba,
-                2,
-            );
+            if !alpha_test_disabled {
+                sh2_renderer::dilate_transparent_border_rgb(
+                    tex.width as u32,
+                    tex.height as u32,
+                    &mut rgba,
+                    2,
+                );
+            }
             let (hw, hh, mut hd_rgba) = upscale_hd_preview_rgba(&rgba, tex.width, tex.height);
-            sh2_renderer::dilate_transparent_border_rgb(hw, hh, &mut hd_rgba, 2);
+            if !alpha_test_disabled {
+                sh2_renderer::dilate_transparent_border_rgb(hw, hh, &mut hd_rgba, 2);
+            }
             PreparedCharacterTextureSlot::Raw2d {
                 width: hw,
                 height: hh,
@@ -495,9 +524,11 @@ pub(crate) fn upload_prepared_character_textures(
 
 /// Builds ONLY the single active [`WorldTextureQuality`] tier of GPU diffuse texture bind groups
 /// for a character/enemy model (`SH2-181`, `SH2-219`).
+#[allow(clippy::too_many_arguments)]
 pub(super) fn build_character_texture_bind_groups_for_quality(
     ctx: &RenderContext,
     character_name: &'static str,
+    chara_id: u32,
     base_root: &Path,
     mdl_rel: &str,
     unique_tex_ids: &[u16],
@@ -506,6 +537,7 @@ pub(super) fn build_character_texture_bind_groups_for_quality(
 ) -> Vec<Arc<wgpu::BindGroup>> {
     let slots = prepare_character_textures_cpu(
         character_name,
+        chara_id,
         base_root,
         mdl_rel,
         unique_tex_ids,

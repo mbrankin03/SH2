@@ -15,7 +15,7 @@ use sh2_core::effects::{
 use sh2_renderer::effects::{
     append_fire_phenomenon_quads, append_impact_spark_quads, append_shell_casing_quads,
     append_smoke_systems_quads, append_water_pool_quads, append_water_splash_quads,
-    solid_white_fx_slot, FxTextureSlot, GpuFxQuad,
+    solid_white_fx_slot, FxTextureSlot, GpuFxQuad, ShellCasingLighting,
 };
 
 /// `HH_Effect_Object_WaterSplash_Impact_Post` (`SLUS_202.28` `0x0025adc0` line 304):
@@ -191,6 +191,7 @@ pub(crate) fn step_and_build_vfx_quads(
     floor_y_mm: f32,
     dt_secs: f32,
     enable_fire_heat_haze: bool,
+    shell_lighting: &ShellCasingLighting,
 ) {
     sync_hotel_fire_for_room(vfx, current_room);
 
@@ -220,7 +221,7 @@ pub(crate) fn step_and_build_vfx_quads(
     vfx.shell_scratch.clear();
     if !vfx.shell_casings.shells.is_empty() {
         vfx.shell_casings.step(dt_secs, floor_y_mm);
-        append_shell_casing_quads(&vfx.shell_casings, &mut vfx.shell_scratch);
+        append_shell_casing_quads(&vfx.shell_casings, shell_lighting, &mut vfx.shell_scratch);
     }
 
     vfx.spark_scratch.clear();
@@ -290,11 +291,25 @@ mod tests {
         sync_hotel_fire_for_room(&mut vfx, "ru21");
         assert!(vfx.fire_phenomenon.is_some());
 
-        step_and_build_vfx_quads(&mut vfx, "ru21", 0.0, 1.0 / 30.0, false);
+        step_and_build_vfx_quads(
+            &mut vfx,
+            "ru21",
+            0.0,
+            1.0 / 30.0,
+            false,
+            &ShellCasingLighting::default(),
+        );
         assert!(!vfx.fire_additive_scratch.is_empty());
         assert!(vfx.ember_scratch.is_empty());
 
-        step_and_build_vfx_quads(&mut vfx, "ru21", 0.0, 1.0 / 30.0, true);
+        step_and_build_vfx_quads(
+            &mut vfx,
+            "ru21",
+            0.0,
+            1.0 / 30.0,
+            true,
+            &ShellCasingLighting::default(),
+        );
         assert!(!vfx.ember_scratch.is_empty());
 
         sync_hotel_fire_for_room(&mut vfx, "ru22");

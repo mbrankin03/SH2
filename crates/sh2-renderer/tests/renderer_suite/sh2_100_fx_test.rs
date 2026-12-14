@@ -191,7 +191,12 @@ fn sh2_100_headless_fx_pipeline_vanilla_ps2_vs_native_heat_haze() {
     for d in &rain.drops {
         water_quads.push(GpuFxQuad::from_rain_drop(d));
     }
-    let mut glass_quads: Vec<GpuFxQuad> = shells.shells.iter().map(GpuFxQuad::from_shell).collect();
+    let mut glass_quads: Vec<GpuFxQuad> = Vec::new();
+    sh2_renderer::effects::append_shell_casing_quads(
+        &shells,
+        &sh2_renderer::effects::ShellCasingLighting::default(),
+        &mut glass_quads,
+    );
     for g in &glass.shards {
         glass_quads.push(GpuFxQuad::from_glass_shard(g));
     }

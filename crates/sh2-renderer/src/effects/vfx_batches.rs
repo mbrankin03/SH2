@@ -13,7 +13,7 @@ use sh2_core::effects::{
     SmokeSystem, WaterPoolSystem, WaterSplashDroplet, WaterSplashSystem,
 };
 
-use super::{FxTextureSlot, GpuFxQuad};
+use super::{append_shell_casing_cylinder_quads, FxTextureSlot, GpuFxQuad, ShellCasingLighting};
 
 /// Retail texture path bound by `HH_Class_Prefix_Flame_00..03` (`SLUS_202.28` `0x00281830`,
 /// `0x002822c0`, `_TextureInfomeation_Table[0x03]` `0x00371480`).
@@ -176,16 +176,16 @@ pub fn append_smoke_systems_quads(systems: &[SmokeSystem], alpha_out: &mut Vec<G
     }
 }
 
-/// Appends all alive brass shell casing quads from [`ShellCasingSystem`] (`Effect/ef_cartridge.c`
-/// `0x002230e0` / `0x002237b0`) into `alpha_out` (for [`FxTextureSlot::SolidWhite`], matching
-/// PS2 untextured `PRIM = 0x24` flat-shaded brass polygons).
-pub fn append_shell_casing_quads(shells: &ShellCasingSystem, alpha_out: &mut Vec<GpuFxQuad>) {
-    alpha_out.reserve(shells.shells.len());
-    for s in &shells.shells {
-        if s.alive {
-            alpha_out.push(GpuFxQuad::from_shell(s));
-        }
-    }
+/// Appends all alive 8-sided 3D brass shell casing cylinder quads from [`ShellCasingSystem`]
+/// (`Effect/ef_cartridge.c` `0x002230e0` / `0x002237b0`, `sh2pc.exe` `FUN_004f0910` /
+/// `FUN_004f0440`) into `alpha_out` (for [`FxTextureSlot::SolidWhite`], matching PS2 untextured
+/// `PRIM = 0x24` flat-shaded brass polygons, `SH2-306`).
+pub fn append_shell_casing_quads(
+    shells: &ShellCasingSystem,
+    lighting: &ShellCasingLighting,
+    alpha_out: &mut Vec<GpuFxQuad>,
+) {
+    append_shell_casing_cylinder_quads(shells, lighting, alpha_out);
 }
 
 /// Appends all active metallic bullet impact spark quads from [`ImpactSparkSystem`]
@@ -305,12 +305,12 @@ mod tests {
 
         let (mut shell_q, mut spark_q, mut pool_q, mut smoke_q) =
             (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-        append_shell_casing_quads(&shells, &mut shell_q);
+        append_shell_casing_quads(&shells, &ShellCasingLighting::default(), &mut shell_q);
         append_impact_spark_quads(&sparks, &mut spark_q);
         append_water_pool_quads(&pools, &mut pool_q);
         append_smoke_systems_quads(&[smoke], &mut smoke_q);
 
-        assert_eq!(shell_q.len(), 1);
+        assert_eq!(shell_q.len(), 8);
         assert_eq!(spark_q.len(), 2);
         assert_eq!(pool_q.len(), 1);
         assert_eq!(smoke_q.len(), 16);

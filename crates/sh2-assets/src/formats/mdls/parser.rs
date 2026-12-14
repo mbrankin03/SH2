@@ -17,6 +17,7 @@ pub fn parse_mdl(data: &[u8]) -> Result<ModelFile, AssetError> {
     }
 
     let no_tex = data[0];
+    let chara_id = read_u32(data, 4)?;
     let tex_ofs_w3 = read_u32(data, 12)? as usize;
     let tex_ofs_w2 = read_u32(data, 8)? as usize;
     let tex_ofs = if tex_ofs_w3 + 4 <= data.len()
@@ -483,6 +484,7 @@ pub fn parse_mdl(data: &[u8]) -> Result<ModelFile, AssetError> {
         .collect();
 
     Ok(ModelFile {
+        chara_id,
         bone_count,
         parents,
         initial_matrices,

@@ -2,49 +2,27 @@
 //!
 //! Creates a single [`RenderContext::new_headless`] (`640x352` = exact `40x22` grid of `16x16`
 //! tiles) and reuses it across all ~214 retail rooms in both **Vanilla PS2** and **Enhanced**
-//! modes, using a 2-slot double-buffered readback staging ring and multi-worker CPU prefetching
-//! (`super::prefetch`).
+//! modes, using a 2-slot double-buffered readback staging ring (`super::pipelined`) and
+//! multi-worker CPU prefetching (`super::prefetch`).
 
 use std::path::Path;
-use std::sync::{mpsc, Arc};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use glam::{Mat4, Vec3};
-use sh2_assets::{parse_cld, AssetPathResolver, CldFile};
-use sh2_core::collision::raycast::{clamp_camera_ray, RaycastFilter};
+use sh2_assets::{parse_cld, AssetPathResolver};
 use sh2_core::config::{OutdoorStreamingMode, WorldTextureQuality};
 use sh2_core::world::OutdoorTileStreamer;
 use sh2_renderer::mirror::PlanarMirrorSpec;
 use sh2_renderer::post::{PostUniforms, SmaaQuality};
 use sh2_renderer::{GpuMap, GpuOutdoorTilePool, MapDrawItem, RenderContext, RendererConfig};
 
-use super::catalog::{SweepRoomTarget, SweepTargetKind, SWEEP_EYE_HEIGHT_MM};
-use super::metrics::{
-    mat4_is_finite, SpatialInvariants, SweepThresholds, SWEEP_FRAME_COUNT, SWEEP_HEIGHT,
-    SWEEP_WIDTH,
-};
-use super::oscillation::RotationReprojection;
+use super::catalog::{SweepRoomTarget, SweepTargetKind};
+use super::metrics::{SweepThresholds, SWEEP_FRAME_COUNT, SWEEP_HEIGHT, SWEEP_WIDTH};
+use super::pipelined::ReadbackRing;
 use super::prefetch::{
-    configure_room_environment, finalize_audit_entry, make_error_entry, spawn_indoor_prefetcher,
-    PrefetchedIndoorRoom,
+    finalize_audit_entry, make_error_entry, spawn_indoor_prefetcher, PrefetchedIndoorRoom,
 };
 use super::report::{save_rgba_png, RoomVisualAuditEntry, VisualSweepMode};
-
-/// Micro-walk forward step per frame in PS2 world millimeters (`SH2-290`).
-const MICRO_WALK_MM_PER_TICK: f32 = 2.0;
-
-/// Deterministic yaw pan per frame in degrees (`SH2-290`).
-const MICRO_PAN_DEG_PER_TICK: f32 = 0.5;
-
-/// Look-ahead distance for computing the camera target point along the current yaw.
-const LOOK_AHEAD_MM: f32 = 2_000.0;
-
-/// Vertical FOV in degrees used by the headless sweep camera.
-const SWEEP_VFOV_DEG: f32 = 50.0;
-
-/// Downward camera pitch offset (PS2 `+Y` is down) over `LOOK_AHEAD_MM` (~8.5° downward) so
-/// ceiling-less PS2 indoor rooms frame walls & floor rather than empty sky above walls.
-const LOOK_DOWN_OFFSET_MM: f32 = 300.0;
 
 /// Default frame count re-exported for callers.
 pub const DEFAULT_SWEEP_FRAMES: usize = SWEEP_FRAME_COUNT;
@@ -52,9 +30,7 @@ pub const DEFAULT_SWEEP_FRAMES: usize = SWEEP_FRAME_COUNT;
 /// Persistent headless `wgpu` runner with a 2-slot double-buffered readback staging ring.
 pub struct HeadlessRoomHarness {
     pub ctx: RenderContext,
-    staging_ring: [wgpu::Buffer; 2],
-    padded_bytes_per_row: u32,
-    unpadded_bytes_per_row: u32,
+    readback_ring: ReadbackRing,
     resolver: AssetPathResolver,
 }
 
@@ -70,36 +46,17 @@ impl HeadlessRoomHarness {
             enable_post: true,
             ..Default::default()
         })?;
-
-        let unpadded_bytes_per_row = SWEEP_WIDTH * 4;
-        let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
-        let padded_bytes_per_row = unpadded_bytes_per_row.div_ceil(align) * align;
-        let buf_size = u64::from(padded_bytes_per_row) * u64::from(SWEEP_HEIGHT);
-
-        let make_buf = |label| {
-            ctx.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some(label),
-                size: buf_size,
-                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-                mapped_at_creation: false,
-            })
-        };
-        let staging_ring = [
-            make_buf("Sweep Readback Ring Slot 0"),
-            make_buf("Sweep Readback Ring Slot 1"),
-        ];
+        let readback_ring = ReadbackRing::new(&ctx.device);
 
         Some(Self {
             ctx,
-            staging_ring,
-            padded_bytes_per_row,
-            unpadded_bytes_per_row,
+            readback_ring,
             resolver,
         })
     }
 
-    /// Runs the full pipelined sweep across `targets` for each requested `mode`, returning all
-    /// audit entries and total frames rendered.
+    /// Runs the full pipelined sweep across `targets` for each requested `mode`, returning
+    /// deterministically sorted audit entries and total frames rendered.
     pub fn sweep_targets(
         &mut self,
         targets: &[SweepRoomTarget],
@@ -112,7 +69,15 @@ impl HeadlessRoomHarness {
         let frame_count = frame_count.max(3);
         let mut results = Vec::with_capacity(targets.len() * modes.len());
         let mut total_frames = 0usize;
-        let mut saved_sample_count = 0usize;
+
+        // Deterministically select the first 2 indoor rooms in catalog order for optional clean
+        // sample proof PNGs so multi-worker completion order never changes output filenames.
+        let sample_room_ids: Vec<&str> = targets
+            .iter()
+            .filter(|t| matches!(t.kind, SweepTargetKind::IndoorRoom))
+            .take(2)
+            .map(|t| t.room_id.as_str())
+            .collect();
 
         let indoor_jobs: Vec<(usize, VisualSweepMode)> = targets
             .iter()
@@ -139,11 +104,13 @@ impl HeadlessRoomHarness {
                     out_dir,
                 );
                 if let (Some(dir), Some(rgba)) = (sample_png_dir, sample_frame) {
-                    if saved_sample_count < 2 && entry.passed {
+                    if entry.passed
+                        && entry.mode == VisualSweepMode::VanillaPs2
+                        && sample_room_ids.contains(&entry.room_id.as_str())
+                    {
                         let fname =
                             format!("sh2_290_clean_{}_{}.png", entry.room_id, entry.mode.tag());
                         let _ = save_rgba_png(&dir.join(fname), SWEEP_WIDTH, SWEEP_HEIGHT, &rgba);
-                        saved_sample_count += 1;
                     }
                 }
                 total_frames += frames_done;
@@ -162,6 +129,14 @@ impl HeadlessRoomHarness {
                 results.push(entry);
             }
         }
+
+        // Deterministic output ordering regardless of multi-worker prefetch completion order.
+        results.sort_by(|a, b| {
+            a.is_outdoor
+                .cmp(&b.is_outdoor)
+                .then_with(|| a.target_id.cmp(&b.target_id))
+                .then_with(|| a.mode.tag().cmp(b.mode.tag()))
+        });
 
         (results, total_frames)
     }
@@ -234,28 +209,40 @@ impl HeadlessRoomHarness {
         self.configure_mode(mode);
 
         let draw_items = [MapDrawItem::new(&gpu_map, Some(&tex_bgs))];
-        let (frames, spatial, clear_rgb, reproj) = self.render_pipelined_sequence(
+        let seq = match self.readback_ring.render_pipelined_sequence(
+            &self.ctx,
             target,
             mode,
             &draw_items,
             prefetched.cld.as_ref(),
             frame_count,
-        );
+        ) {
+            Ok(seq) => seq,
+            Err(err) => {
+                self.ctx.set_planar_mirror(None);
+                return (
+                    make_error_entry(target, mode, err, t0.elapsed().as_secs_f64() * 1000.0),
+                    0,
+                    None,
+                );
+            }
+        };
         self.ctx.set_planar_mirror(None);
 
-        let sample_frame = frames.first().cloned();
+        let sample_frame = seq.frames.first().cloned();
+        let frames_len = seq.frames.len();
         let entry = finalize_audit_entry(
             target,
             mode,
-            &frames,
-            clear_rgb,
-            reproj,
-            spatial,
+            &seq.frames,
+            seq.clear_rgb,
+            seq.reproj,
+            seq.spatial,
             thresholds,
             out_dir,
             t0.elapsed().as_secs_f64() * 1000.0,
         );
-        (entry, frames.len(), sample_frame)
+        (entry, frames_len, sample_frame)
     }
 
     fn audit_outdoor_anchor(
@@ -326,175 +313,34 @@ impl HeadlessRoomHarness {
             .and_then(|rel| std::fs::read(self.resolver.data_dir.join(rel)).ok())
             .and_then(|bytes| parse_cld(&bytes).ok());
 
-        let (frames, spatial, clear_rgb, reproj) = self.render_pipelined_sequence(
+        let seq = match self.readback_ring.render_pipelined_sequence(
+            &self.ctx,
             target,
             mode,
             &draw_items,
             cld_opt.as_ref(),
             frame_count,
-        );
+        ) {
+            Ok(seq) => seq,
+            Err(err) => {
+                return (
+                    make_error_entry(target, mode, err, t0.elapsed().as_secs_f64() * 1000.0),
+                    0,
+                );
+            }
+        };
+        let frames_len = seq.frames.len();
         let entry = finalize_audit_entry(
             target,
             mode,
-            &frames,
-            clear_rgb,
-            reproj,
-            spatial,
+            &seq.frames,
+            seq.clear_rgb,
+            seq.reproj,
+            seq.spatial,
             thresholds,
             out_dir,
             t0.elapsed().as_secs_f64() * 1000.0,
         );
-        (entry, frames.len())
-    }
-
-    /// Renders `frame_count` frames with the deterministic micro-walk (`+2 mm/tick`) + yaw pan
-    /// (`+0.5°/tick`) stimulus using the 2-slot double-buffered readback staging ring.
-    fn render_pipelined_sequence(
-        &self,
-        target: &SweepRoomTarget,
-        mode: VisualSweepMode,
-        draw_items: &[MapDrawItem<'_>],
-        cld: Option<&CldFile>,
-        frame_count: usize,
-    ) -> (
-        Vec<Vec<u8>>,
-        SpatialInvariants,
-        [u8; 3],
-        Option<RotationReprojection>,
-    ) {
-        let mut frames = Vec::with_capacity(frame_count);
-        let mut matrices_finite = true;
-        let mut camera_wall_occluded = false;
-        let ray_filter = RaycastFilter::default();
-
-        let player_floor_delta_mm = cld.and_then(|c| {
-            let [px, py, pz] = target.spawn_pos_mm;
-            c.floors
-                .iter()
-                .filter_map(|tri| tri.sample_height(px, pz))
-                .map(|fy| (py - fy).abs())
-                .min_by(f32::total_cmp)
-        });
-
-        let (proj, inv_proj) =
-            self.ctx
-                .perspective_projection(SWEEP_VFOV_DEG.to_radians(), 25.0, 120_000.0);
-        let mut clear_rgb = [0u8; 3];
-        let mut first_views = [Mat4::IDENTITY; 3];
-
-        for t in 0..frame_count {
-            let yaw = target.initial_yaw_rad + (t as f32) * MICRO_PAN_DEG_PER_TICK.to_radians();
-            let walk_mm = (t as f32) * MICRO_WALK_MM_PER_TICK;
-            let base_fwd = Vec3::new(
-                target.initial_yaw_rad.sin(),
-                0.0,
-                target.initial_yaw_rad.cos(),
-            );
-            let fwd = Vec3::new(yaw.sin(), 0.0, yaw.cos());
-
-            let eye = Vec3::new(
-                target.spawn_pos_mm[0] + base_fwd.x * walk_mm,
-                target.spawn_pos_mm[1] - SWEEP_EYE_HEIGHT_MM,
-                target.spawn_pos_mm[2] + base_fwd.z * walk_mm,
-            );
-            let look_target = eye + fwd * LOOK_AHEAD_MM + Vec3::new(0.0, LOOK_DOWN_OFFSET_MM, 0.0);
-
-            if let Some(c) = cld {
-                let near_probe = eye + fwd * 250.0;
-                let clamped = clamp_camera_ray(eye, near_probe, c.walls.iter(), &ray_filter);
-                if (clamped - eye).length() < 150.0 {
-                    camera_wall_occluded = true;
-                }
-            }
-
-            let view = Mat4::look_at_rh(eye, look_target, Vec3::NEG_Y);
-            if let Some(view_slot) = first_views.get_mut(t) {
-                *view_slot = view;
-            }
-            let vp = proj * view;
-            if !mat4_is_finite(&vp) || !mat4_is_finite(&inv_proj) {
-                matrices_finite = false;
-            }
-            self.ctx.update_camera(vp, inv_proj, eye);
-            clear_rgb = configure_room_environment(&self.ctx, target, mode, eye, fwd);
-
-            let slot = t % 2;
-            let mut enc = self
-                .ctx
-                .device
-                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                    label: Some("Sweep Pipelined Frame Encoder"),
-                });
-            self.ctx.encode_scene_multi_map(&mut enc, draw_items, &[]);
-            enc.copy_texture_to_buffer(
-                wgpu::ImageCopyTexture {
-                    texture: &self.ctx.ldr_output_texture,
-                    mip_level: 0,
-                    origin: wgpu::Origin3d::ZERO,
-                    aspect: wgpu::TextureAspect::All,
-                },
-                wgpu::ImageCopyBuffer {
-                    buffer: &self.staging_ring[slot],
-                    layout: wgpu::ImageDataLayout {
-                        offset: 0,
-                        bytes_per_row: Some(self.padded_bytes_per_row),
-                        rows_per_image: Some(SWEEP_HEIGHT),
-                    },
-                },
-                wgpu::Extent3d {
-                    width: SWEEP_WIDTH,
-                    height: SWEEP_HEIGHT,
-                    depth_or_array_layers: 1,
-                },
-            );
-            self.ctx.queue.submit(std::iter::once(enc.finish()));
-
-            if t > 0 {
-                frames.push(self.read_staging_slot((t - 1) % 2));
-            }
-        }
-
-        if frame_count > 0 {
-            frames.push(self.read_staging_slot((frame_count - 1) % 2));
-        }
-
-        let spatial = SpatialInvariants {
-            player_floor_delta_mm,
-            camera_wall_occluded,
-            matrices_finite,
-        };
-        let reproj = (frame_count >= 3).then(|| {
-            RotationReprojection::from_views(
-                proj,
-                inv_proj,
-                first_views[0],
-                first_views[1],
-                first_views[2],
-            )
-        });
-        (frames, spatial, clear_rgb, reproj)
-    }
-
-    fn read_staging_slot(&self, slot: usize) -> Vec<u8> {
-        let buf = &self.staging_ring[slot];
-        let slice = buf.slice(..);
-        let (tx, rx) = mpsc::channel();
-        slice.map_async(wgpu::MapMode::Read, move |res| {
-            let _ = tx.send(res);
-        });
-        self.ctx.device.poll(wgpu::Maintain::Wait);
-        rx.recv().expect("readback channel").expect("map_async ok");
-
-        let mapped = slice.get_mapped_range();
-        let mut out = Vec::with_capacity((SWEEP_WIDTH * SWEEP_HEIGHT * 4) as usize);
-        let unpadded = self.unpadded_bytes_per_row as usize;
-        let padded = self.padded_bytes_per_row as usize;
-        for row in 0..SWEEP_HEIGHT as usize {
-            let start = row * padded;
-            out.extend_from_slice(&mapped[start..start + unpadded]);
-        }
-        drop(mapped);
-        buf.unmap();
-        out
+        (entry, frames_len)
     }
 }

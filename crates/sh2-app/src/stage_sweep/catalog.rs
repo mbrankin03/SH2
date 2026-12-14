@@ -18,6 +18,7 @@ use sh2_core::campaign::indoor_rooms::indoor_area_dir_from_glb_crd;
 use sh2_core::campaign::room_name::{room_name, stage_glb_crd};
 use sh2_core::campaign::{resolve_canonical_stage_entry_pose, resolve_stage_manifest};
 use sh2_core::collision::raycast::{clamp_camera_ray, RaycastFilter};
+use sh2_core::room_loader::stage_room_descriptor;
 use sh2_core::world::outdoor_grid::OutdoorArea;
 
 /// Camera eye height above `.cld` floor in PS2 world millimeters (PS2 `-Y` is up).
@@ -69,15 +70,60 @@ pub struct CatalogFilter {
     pub max_rooms: Option<usize>,
 }
 
-/// Maps each `Stage_Data::glb_crd` (`5..=16`) to its canonical primary retail `stage_id` (`1..=58`)
-/// by scanning `stage_glb_crd(1..=58)`.
-fn build_glb_crd_to_stage_map() -> HashMap<i32, u16> {
-    let mut map = HashMap::new();
-    for stage_id in 1..=58u16 {
-        let g = stage_glb_crd(stage_id);
-        map.entry(g).or_insert(stage_id);
+/// Lookup table mapping retail indoor rooms (including multi-stage / Otherworld areas sharing a
+/// `glb_crd` such as `ap`, `hp`, `ps`, `rr`, `ru`) to their most accurate `stage_id` (`2..=58`,
+/// skipping Stage 1 `stg_tgs_trial` which duplicates `hp01`).
+struct IndoorStageResolver {
+    exact_room: HashMap<String, u16>,
+    by_glb_crd: HashMap<i32, Vec<(u16, Option<u16>)>>,
+}
+
+impl IndoorStageResolver {
+    fn build() -> Self {
+        let mut exact_room = HashMap::new();
+        let mut by_glb_crd: HashMap<i32, Vec<(u16, Option<u16>)>> = HashMap::new();
+        for stage_id in 2..=58u16 {
+            let g = stage_glb_crd(stage_id);
+            let default_room =
+                stage_room_descriptor(stage_id).map(|d| d.default_room_id.to_ascii_lowercase());
+            let room_num = default_room.as_deref().and_then(parse_room_number);
+            if let Some(ref r) = default_room {
+                exact_room.entry(r.clone()).or_insert(stage_id);
+            }
+            by_glb_crd.entry(g).or_default().push((stage_id, room_num));
+        }
+        Self {
+            exact_room,
+            by_glb_crd,
+        }
     }
-    map
+
+    fn resolve(&self, room_id: &str, glb_crd: i32) -> u16 {
+        let lower = room_id.to_ascii_lowercase();
+        if let Some(&stage_id) = self.exact_room.get(&lower) {
+            return stage_id;
+        }
+        let Some(candidates) = self.by_glb_crd.get(&glb_crd) else {
+            return 1;
+        };
+        if let Some(target_num) = parse_room_number(&lower) {
+            if let Some(&(best_stage, _)) = candidates
+                .iter()
+                .min_by_key(|&&(_, cand_num)| cand_num.map_or(u16::MAX, |n| n.abs_diff(target_num)))
+            {
+                return best_stage;
+            }
+        }
+        candidates.first().map_or(1, |&(s, _)| s)
+    }
+}
+
+fn parse_room_number(room_id: &str) -> Option<u16> {
+    let digits: String = room_id
+        .chars()
+        .skip_while(|c| !c.is_ascii_digit())
+        .collect();
+    digits.parse::<u16>().ok()
 }
 
 /// Picks a guaranteed-safe interior spawn position and unobstructed initial yaw from `cld`
@@ -146,7 +192,7 @@ pub fn enumerate_retail_sweep_catalog(
     resolver: &AssetPathResolver,
     filter: &CatalogFilter,
 ) -> Vec<SweepRoomTarget> {
-    let glb_to_stage = build_glb_crd_to_stage_map();
+    let stage_resolver = IndoorStageResolver::build();
     let mut targets = Vec::with_capacity(230);
 
     // 1. Enumerate all indoor areas (`glb_crd` 5..=16, `SLUS_202.28` `FilesBgStageList` `0x003401e0`).
@@ -154,9 +200,8 @@ pub fn enumerate_retail_sweep_catalog(
         let Some(area_dir) = indoor_area_dir_from_glb_crd(glb_crd) else {
             continue;
         };
-        let default_stage = glb_to_stage.get(&glb_crd).copied().unwrap_or(1);
         let dir_path = resolver.data_dir.join(area_dir);
-        collect_indoor_area_targets(&dir_path, area_dir, glb_crd, default_stage, &mut targets);
+        collect_indoor_area_targets(&dir_path, area_dir, glb_crd, &stage_resolver, &mut targets);
     }
 
     // 2. Include the 3 retail cutscene rooms lacking `.cld` (`qp01` Stage 51, `qp05` Stage 52,
@@ -250,7 +295,7 @@ fn collect_indoor_area_targets(
     dir_path: &Path,
     area_dir: &str,
     glb_crd: i32,
-    default_stage: u16,
+    stage_resolver: &IndoorStageResolver,
     out: &mut Vec<SweepRoomTarget>,
 ) {
     let Ok(entries) = std::fs::read_dir(dir_path) else {
@@ -284,10 +329,11 @@ fn collect_indoor_area_targets(
             continue;
         };
         let rn = room_name(spawn_pos[0], spawn_pos[2], glb_crd);
+        let stage_id = stage_resolver.resolve(&room_id, glb_crd);
         out.push(SweepRoomTarget {
             target_id: room_id.clone(),
             room_id: room_id.clone(),
-            stage_id: default_stage,
+            stage_id,
             glb_crd,
             room_name_id: rn,
             map_rel_path: format!("{area_dir}/{room_id}.map"),

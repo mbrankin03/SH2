@@ -11,6 +11,7 @@ use sh2_core::fog::{evaluate_stage_fog_with_fixes, room_id_from_stage_code, Room
 use sh2_core::lighting::resolve_room_night_or_day;
 use sh2_renderer::fog::FogUniforms;
 use sh2_renderer::light::{SpotlightUniforms, PS2_DEFAULT_FLASHLIGHT_FAR_MM};
+use sh2_renderer::post::PS2_DEFAULT_DAY_CLEAR_RGBA;
 use sh2_renderer::{
     prepare_map_texture_from_map_tex_with_atlas_mode,
     prepare_normal_roughness_texture_cpu_with_atlas_mode,
@@ -272,9 +273,25 @@ pub(super) fn make_error_entry(
     }
 }
 
-/// Uploads deterministic room lighting (`DrawEnvData` + flashlight for night/dark rooms) and
-/// frozen-time room fog (`evaluate_stage_fog_with_fixes`) onto `ctx`, returning the expected
-/// clear-color RGB for void-ratio checks.
+/// Synthetic QA-probe flashlight inner cone cosine for illuminating dark rooms during the
+/// headless sweep (intentionally distinct from PS2 runtime `JmsSpotManager` / `0x0017ddd0`).
+const QA_SWEEP_FLASHLIGHT_INNER_COS: f32 = 0.90;
+
+/// Synthetic QA-probe flashlight outer cone cosine for the headless sweep rig.
+const QA_SWEEP_FLASHLIGHT_OUTER_COS: f32 = 0.65;
+
+/// Synthetic QA-probe neutral-warm flashlight RGB intensity for the headless sweep rig.
+const QA_SWEEP_FLASHLIGHT_COLOR_RGB: [f32; 3] = [1.5, 1.45, 1.35];
+
+/// Synthetic QA-probe camera view-space fill coefficient (`0.3 * 1.0 * 0.25 = 0.075`).
+const QA_SWEEP_FLASHLIGHT_CAMERA_FILL_K: f32 = 0.075;
+
+/// Synthetic QA-probe full-strength flashlight level (`1.0`).
+const QA_SWEEP_FLASHLIGHT_LEVEL: f32 = 1.0;
+
+/// Uploads deterministic room lighting (`DrawEnvData` + synthetic QA-probe flashlight for
+/// night/unmapped rooms) and frozen-time room fog (`evaluate_stage_fog_with_fixes`) onto `ctx`,
+/// returning the expected clear-color RGB for void-ratio checks.
 pub(super) fn configure_room_environment(
     ctx: &RenderContext,
     target: &SweepRoomTarget,
@@ -286,16 +303,26 @@ pub(super) fn configure_room_environment(
     let (draw_env, is_night) = resolve_room_night_or_day(target.stage_id, &target.room_id, false);
     ctx.set_room_clear_color(is_night, None);
 
+    let flashlight_on = is_night || draw_env.is_none();
     let mut spot = SpotlightUniforms::default();
     if let Some(env) = draw_env {
         spot.set_draw_env_constants(env, 0.0, 0.0, is_night);
     }
-    if is_night || draw_env.is_none() {
-        // Active James flashlight along camera sightline (`sh2gfw_setsp1para2LGT_blk` 0x0017ddd0).
+    if flashlight_on {
         spot.position = [eye.x, eye.y, eye.z, 1.0];
-        spot.direction_inner = [fwd.x, fwd.y, fwd.z, 0.90];
-        spot.color_outer = [1.5, 1.45, 1.35, 0.65];
-        spot.fill_and_range = [0.075, PS2_DEFAULT_FLASHLIGHT_FAR_MM, 1.0, 0.0];
+        spot.direction_inner = [fwd.x, fwd.y, fwd.z, QA_SWEEP_FLASHLIGHT_INNER_COS];
+        spot.color_outer = [
+            QA_SWEEP_FLASHLIGHT_COLOR_RGB[0],
+            QA_SWEEP_FLASHLIGHT_COLOR_RGB[1],
+            QA_SWEEP_FLASHLIGHT_COLOR_RGB[2],
+            QA_SWEEP_FLASHLIGHT_OUTER_COS,
+        ];
+        spot.fill_and_range = [
+            QA_SWEEP_FLASHLIGHT_CAMERA_FILL_K,
+            PS2_DEFAULT_FLASHLIGHT_FAR_MM,
+            QA_SWEEP_FLASHLIGHT_LEVEL,
+            0.0,
+        ];
     }
     ctx.update_spotlight(&spot);
 
@@ -306,7 +333,7 @@ pub(super) fn configure_room_environment(
             room_id: ps2_room_id,
             james_pos_y_mm: target.spawn_pos_mm[1],
             camera_pos_y_mm: eye.y,
-            flashlight_on: is_night,
+            flashlight_on,
             extended_observation_deck_range: enhanced,
             is_night_time_of_day: is_night,
         },
@@ -323,6 +350,13 @@ pub(super) fn configure_room_environment(
 
     if is_night {
         [0, 0, 0]
+    } else if fog_eval.density <= 0.0 {
+        // Matches `kari_sh2setGS_clearcolor` (`0x00175930`, `PS2_DEFAULT_DAY_CLEAR_RGBA`).
+        [
+            PS2_DEFAULT_DAY_CLEAR_RGBA[0],
+            PS2_DEFAULT_DAY_CLEAR_RGBA[1],
+            PS2_DEFAULT_DAY_CLEAR_RGBA[2],
+        ]
     } else {
         [
             (fog_u.fog_color[0].clamp(0.0, 1.0) * 255.0) as u8,

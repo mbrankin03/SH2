@@ -220,33 +220,53 @@ pub fn write_visual_sweep_reports(
     Ok(())
 }
 
+fn escape_html(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for ch in raw.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
 fn build_anomaly_gallery_html(summary: &VisualSweepSummary) -> String {
     let mut cards = String::new();
     for e in summary.entries.iter().filter(|e| !e.passed) {
         let flags: Vec<String> = e.anomalies.iter().map(|f| format!("{f:?}")).collect();
+        let target_esc = escape_html(&e.target_id);
+        let room_esc = escape_html(&e.room_id);
+        let note_html = e.note.as_deref().map_or_else(String::new, |n| {
+            format!("<div class=\"note\">{}</div>", escape_html(n))
+        });
         let imgs = match (&e.strip_png, &e.heatmap_png) {
             (Some(strip), Some(heat)) => format!(
                 "<div class=\"imgs\">\
-                   <div><div class=\"lbl\">4-Frame Contact Strip</div><img src=\"{strip}\" loading=\"lazy\"/></div>\
-                   <div><div class=\"lbl\">Amplified Magenta Diff-Heatmap (worst tile {:?})</div><img src=\"{heat}\" loading=\"lazy\"/></div>\
+                   <div><div class=\"lbl\">4-Frame Contact Strip</div><img src=\"{}\" loading=\"lazy\"/></div>\
+                   <div><div class=\"lbl\">Amplified Magenta Diff-Heatmap (worst tile {:?})</div><img src=\"{}\" loading=\"lazy\"/></div>\
                  </div>",
-                e.max_tile_coords
+                escape_html(strip),
+                e.max_tile_coords,
+                escape_html(heat),
             ),
             _ => String::new(),
         };
         cards.push_str(&format!(
             "<div class=\"card fail\">\
-               <div class=\"hdr\"><strong>{}</strong> (<code>{}</code>, stg {:02}, {:?}) — \
+               <div class=\"hdr\"><strong>{target_esc}</strong> (<code>{room_esc}</code>, stg {:02}, {:?}) — \
                <span class=\"badge\">{}</span></div>\
                <div class=\"meta\">max_tile_osc={:.2} (flagged_tiles={}) | luma p5={:.1} p50={:.1} p95={:.1} | \
                void={:.1}% | floor_dy={:?} | wall_occ={} | finite={}</div>\
-               {imgs}\
+               {note_html}{imgs}\
              </div>\n",
-            e.target_id,
-            e.room_id,
             e.stage_id,
             e.mode,
-            flags.join(", "),
+            escape_html(&flags.join(", ")),
             e.max_tile_oscillation,
             e.flagged_tile_count,
             e.luminance.p5,
@@ -273,6 +293,7 @@ fn build_anomaly_gallery_html(summary: &VisualSweepSummary) -> String {
          .hdr{{font-size:13px;margin-bottom:6px;}}\
          .badge{{color:#ff7b72;font-weight:bold;}}\
          .meta{{font-size:11px;color:#8b949e;margin-bottom:8px;}}\
+         .note{{font-size:11px;color:#ffa657;margin-bottom:8px;}}\
          .imgs{{display:flex;flex-wrap:wrap;gap:12px;}}\
          .imgs img{{max-width:100%;height:auto;border:1px solid #30363d;}}\
          .lbl{{font-size:11px;color:#c9d1d9;margin-bottom:4px;}}\

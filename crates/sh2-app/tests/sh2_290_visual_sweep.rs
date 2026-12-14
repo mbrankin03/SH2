@@ -7,10 +7,10 @@ use std::path::PathBuf;
 
 use sh2_app::stage_sweep::{
     build_four_frame_contact_strip, compute_luminance_and_void, compute_tile_oscillation,
-    enumerate_retail_sweep_catalog, evaluate_anomalies, render_amplified_magenta_heatmap,
-    rgba_to_luma_bt601, save_rgba_png, AnomalyFlag, CatalogFilter, HeadlessRoomHarness, ScreenRect,
-    SpatialInvariants, SweepThresholds, VisualSweepMode, SWEEP_FRAME_COUNT, SWEEP_HEIGHT,
-    SWEEP_WIDTH, TILE_SIZE,
+    compute_tile_oscillation_with_reprojection, enumerate_retail_sweep_catalog, evaluate_anomalies,
+    render_amplified_magenta_heatmap, rgba_to_luma_bt601, save_rgba_png, AnomalyFlag,
+    CatalogFilter, HeadlessRoomHarness, RotationReprojection, ScreenRect, SpatialInvariants,
+    SweepThresholds, VisualSweepMode, SWEEP_FRAME_COUNT, SWEEP_HEIGHT, SWEEP_WIDTH, TILE_SIZE,
 };
 use sh2_assets::AssetPathResolver;
 
@@ -267,6 +267,84 @@ fn calibration_player_capsule_aabb_mask_excludes_only_masked_region() {
         unmasked.max_tile_score > thresholds.max_tile_oscillation,
         "Unmasked oscillation must be caught (score={:.2})",
         unmasked.max_tile_score
+    );
+}
+
+#[test]
+fn calibration_rotation_reprojection_rejects_clean_yaw_pan_and_catches_injected_flicker() {
+    let thresholds = SweepThresholds::default();
+    let vfov = 50.0f32.to_radians();
+    let aspect = SWEEP_WIDTH as f32 / SWEEP_HEIGHT as f32;
+    let proj = sh2_renderer::perspective_rh_reverse_z(vfov, aspect, 25.0, 120_000.0);
+    let inv_proj = proj.inverse();
+    let yaw_step = 0.5f32.to_radians();
+
+    let view_for_t = |t: usize| -> glam::Mat4 {
+        let yaw = (t as f32) * yaw_step;
+        let fwd = glam::Vec3::new(yaw.sin(), 0.0, yaw.cos());
+        glam::Mat4::look_at_rh(glam::Vec3::ZERO, fwd * 2_000.0, glam::Vec3::NEG_Y)
+    };
+    let reproj = RotationReprojection::from_views(
+        proj,
+        inv_proj,
+        view_for_t(0),
+        view_for_t(1),
+        view_for_t(2),
+    );
+
+    // Synthesize a static high-frequency world panorama sampled along each rotating camera ray.
+    let mut clean_lumas = Vec::with_capacity(SWEEP_FRAME_COUNT);
+    for t in 0..SWEEP_FRAME_COUNT {
+        let inv_vp = (proj * view_for_t(t)).inverse();
+        let mut frame = vec![0.0f32; (SWEEP_WIDTH * SWEEP_HEIGHT) as usize];
+        for y in 0..SWEEP_HEIGHT {
+            let ndc_y = 1.0 - ((y as f32 + 0.5) / SWEEP_HEIGHT as f32) * 2.0;
+            for x in 0..SWEEP_WIDTH {
+                let ndc_x = ((x as f32 + 0.5) / SWEEP_WIDTH as f32) * 2.0 - 1.0;
+                let world = inv_vp * glam::Vec4::new(ndc_x, ndc_y, 0.5, 1.0);
+                let dir = (world.truncate() / world.w).normalize();
+                let az = dir.x.atan2(dir.z);
+                let el = dir.y.asin();
+                let pattern = 110.0 + 60.0 * (az * 40.0).sin() * (el * 24.0).cos();
+                frame[(y * SWEEP_WIDTH + x) as usize] = pattern;
+            }
+        }
+        clean_lumas.push(frame);
+    }
+
+    let clean_osc = compute_tile_oscillation_with_reprojection(
+        &clean_lumas,
+        SWEEP_WIDTH,
+        SWEEP_HEIGHT,
+        Some(reproj),
+        None,
+        &thresholds,
+    );
+    assert!(
+        clean_osc.max_tile_score <= thresholds.max_tile_oscillation,
+        "Exact RotationReprojection + 3x3 low-pass must produce 0% FP on clean yaw pan (score={:.2})",
+        clean_osc.max_tile_score
+    );
+
+    // Inject a 1-frame 16x16 dropout under the same yaw rotation -> must still be 100% detected.
+    let mut dropped = clean_lumas.clone();
+    for y in (8 * TILE_SIZE)..(9 * TILE_SIZE) {
+        for x in (18 * TILE_SIZE)..(19 * TILE_SIZE) {
+            dropped[6][(y * SWEEP_WIDTH + x) as usize] = 0.0;
+        }
+    }
+    let dropped_osc = compute_tile_oscillation_with_reprojection(
+        &dropped,
+        SWEEP_WIDTH,
+        SWEEP_HEIGHT,
+        Some(reproj),
+        None,
+        &thresholds,
+    );
+    assert!(
+        dropped_osc.max_tile_score > thresholds.max_tile_oscillation,
+        "1-frame 16x16 dropout under yaw rotation must be 100% detected (score={:.2})",
+        dropped_osc.max_tile_score
     );
 }
 

@@ -6,6 +6,7 @@ pub mod catalog;
 pub mod harness;
 pub mod metrics;
 pub mod oscillation;
+mod pipelined;
 mod prefetch;
 pub mod report;
 pub mod smoke;

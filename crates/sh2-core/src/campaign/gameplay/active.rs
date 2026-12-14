@@ -85,6 +85,12 @@ pub(crate) fn run_active_gameplay(
         CutawayFadeState::Idle => {}
         CutawayFadeState::FadingOutToCutaway { .. } => {
             *player_locked = true;
+            // `SLUS_202.28` `EvSubPictureDisplay` (`0x001aca00` step `4`) / `sh2pc.exe`
+            // `FUN_004a3600` (`0x004a3600`): never show or retain any message over the 3D
+            // viewport while fading out to black before the cutaway still is revealed.
+            effects.stage_message = None;
+            effects.common_message = None;
+            effects.clear_message = true;
             if fade.is_fully_black() {
                 if let CutawayFadeState::FadingOutToCutaway {
                     picture,
@@ -263,12 +269,17 @@ pub(crate) fn run_active_gameplay(
                 .active_picture()
                 .map(str::to_owned)
             {
-                // `EvSubPictureDisplay` step `0 -> 4`: fade 3D gameplay out to black before
-                // revealing the cutaway still and fading it in.
+                // `EvSubPictureDisplay` step `0 -> 4` (`SLUS_202.28` `0x001aca00` / `sh2pc.exe`
+                // `FUN_004a3600` `0x004a3600`): fade 3D gameplay out to black before revealing
+                // the cutaway still and fading it in. Clear any stage/common message emitted on
+                // this frame so inspection text never renders over the 3D scene prior to the still.
                 sim.scenario
                     .cutaway_overlay
                     .set_picture(None, &sim.scenario.flags);
                 *player_locked = true;
+                effects.stage_message = None;
+                effects.common_message = None;
+                effects.clear_message = true;
                 fade.start_fade_out(PS2_DEFAULT_FADE_SPEED);
                 *cutaway_fade = CutawayFadeState::FadingOutToCutaway {
                     picture,
@@ -412,13 +423,21 @@ pub(crate) fn run_active_gameplay(
         // `EventExecMessage` (`SLUS_202.28` `0x001a9cc0`, `Event/event.c:1238-1271` / `sh2pc.exe`
         // `0x0048e8e0`): hold the active `.cam` framing while a `.mes` message locks gameplay and
         // release via `vcReturnPreAutoCamWork` (`0x00195ea0` / `0x0051d520`) on `fontClear()` (`SH2-260`).
+        // `EventExecDoor` (`SLUS_202.28` `0x001a9f20` / `sh2pc.exe` `FUN_0048bd10` `0x0048bd10`)
+        // never overrides the camera, so skip `DialogueHold` for `EventExecMode::Door` and always
+        // release any lingering `DialogueHold` once `EventEngine` returns to `Idle` unlocked.
         if let Some(msg_id) = ev_effects.stage_message.or(ev_effects.common_message) {
-            if !event_camera.script_camera.is_overriding() {
+            if event_engine.step_state.ev_m_step != crate::events::engine::EventExecMode::Door
+                && !event_camera.script_camera.is_overriding()
+            {
                 event_camera
                     .script_camera
                     .begin_mes_dialogue_camera(msg_id, &mut sim.camera, None);
             }
-        } else if (ev_effects.clear_message || ev_effects.player_lock_change == Some(false))
+        } else if (ev_effects.clear_message
+            || ev_effects.player_lock_change == Some(false)
+            || (event_engine.step_state.ev_m_step == crate::events::engine::EventExecMode::Idle
+                && !*player_locked))
             && matches!(
                 event_camera.script_camera.mode,
                 crate::event_camera::ScriptCameraMode::DialogueHold { .. }

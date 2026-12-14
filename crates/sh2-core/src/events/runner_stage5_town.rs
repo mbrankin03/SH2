@@ -113,7 +113,10 @@ pub(crate) fn tick_stage5_town_prog(
 ) -> bool {
     let pressed = (down & (PROG_KEY_A | PROG_KEY_B)) != 0;
     match p.prog_no {
-        // `ev_prog[8]` (`sh2pc.exe` `0x0059dc80`): Swamp Monument `EvSubPicture` (`0x004a3600`).
+        // `ev_prog[8]` (`sh2pc.exe` `0x0059dc80`): Swamp Monument `EvSubPictureDisplay`
+        // (`SLUS_202.28` `0x001aca00` / `sh2pc.exe` `FUN_004a3600` `0x004a3600`):
+        // step `0` opens unobstructed cutaway, step `1` waits for Confirm/Cancel to display `msg 4/5`,
+        // step `2` dismisses message & closes cutaway.
         8 => {
             match p.step {
                 0 => {
@@ -124,18 +127,24 @@ pub(crate) fn tick_stage5_town_prog(
                     } else {
                         STG5_PIC_SWAMP_DEFAULT
                     };
-                    // `sh2pc.exe` `0x0059dca7..0x0059dcb9`: `((flag[1] & 0x1000) | 0x4000) >> 12`
-                    let msg_id = if flags.get(STG5_FLAG_SWAMP_MONUMENT_SEEN) {
-                        5
-                    } else {
-                        4
-                    };
                     overlay.set_picture(Some(pic_key), flags);
-                    out.active_message_id = Some(msg_id);
                     p.step = 1;
                     out.finished = false;
                 }
                 1 => {
+                    if pressed {
+                        // `sh2pc.exe` `0x0059dca7..0x0059dcb9`: `((flag[1] & 0x1000) | 0x4000) >> 12`
+                        let msg_id = if flags.get(STG5_FLAG_SWAMP_MONUMENT_SEEN) {
+                            5
+                        } else {
+                            4
+                        };
+                        out.active_message_id = Some(msg_id);
+                        p.step = 2;
+                    }
+                    out.finished = false;
+                }
+                2 => {
                     if pressed {
                         out.active_message_id = None;
                         overlay.set_picture(None, flags);

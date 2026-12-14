@@ -165,10 +165,23 @@ fn sh2_258_mes_variable_slots_word_and_byte_packed_and_clock_handler() {
     let mut overlay = CutawayOverlayEngine::new();
 
     // 9:05 = (9*60 + 5) * 64 = 34880 = 0x8840
+    // Step 0 opens `apt_clock_close` unobstructed (`0x0059c0dc` step 8); step 1 Confirm emits msg 11 (`0x0059c124`).
     puzzle.write_u16(PZ_CLOCK, (9 * 60 + 5) << 6);
     runner.start(7, 3, 0);
     assert!(runner.tick(
         0,
+        0,
+        1.0 / 60.0,
+        &mut flags,
+        &mut puzzle,
+        &mut inv,
+        &mut overlay,
+        RiddleDifficulty::Normal,
+    ));
+    assert_eq!(overlay.active_picture(), Some("apt_clock_close"));
+    assert_eq!(runner.active_message_id(), None);
+    assert!(runner.tick(
+        PROG_KEY_A,
         0,
         1.0 / 60.0,
         &mut flags,
@@ -197,7 +210,7 @@ fn sh2_258_mes_variable_slots_word_and_byte_packed_and_clock_handler() {
     }
 
     // Dismiss & re-inspect with `FLAG_APART_CLOCK_PUSHED` (`flag 82`) set -> `msg 10` (`0x0059c1fe`)
-    let _ = runner.tick(
+    assert!(!runner.tick(
         PROG_KEY_A,
         0,
         1.0 / 60.0,
@@ -206,12 +219,23 @@ fn sh2_258_mes_variable_slots_word_and_byte_packed_and_clock_handler() {
         &mut inv,
         &mut overlay,
         RiddleDifficulty::Normal,
-    );
+    ));
     flags.set(FLAG_APART_CLOCK_PUSHED, true);
     puzzle.write_u16(PZ_CLOCK, 0x8980); // 9:10
     runner.start(7, 3, 0);
     assert!(runner.tick(
         0,
+        0,
+        1.0 / 60.0,
+        &mut flags,
+        &mut puzzle,
+        &mut inv,
+        &mut overlay,
+        RiddleDifficulty::Normal,
+    ));
+    assert_eq!(runner.active_message_id(), None);
+    assert!(runner.tick(
+        PROG_KEY_A,
         0,
         1.0 / 60.0,
         &mut flags,

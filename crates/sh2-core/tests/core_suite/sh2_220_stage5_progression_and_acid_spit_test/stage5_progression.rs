@@ -72,7 +72,8 @@ fn sh2_220_stage5_ev_prog_8_swamp_cutaway_default_and_alt() {
     let mut inv = InventoryManager::new();
     let mut overlay = CutawayOverlayEngine::new();
 
-    // Default state (`!flag(251)`, `!flag(44)`): `out_p_swamp` + msg 4.
+    // Default state (`!flag(251)`, `!flag(44)`): step 0 opens `out_p_swamp` unobstructed (no msg),
+    // step 1 Confirm shows `msg 4`, step 2 Confirm dismisses & closes (`EvSubPictureDisplay` `0x004a3600`).
     runner.start(5, 8, STG5_FLAG_SWAMP_MONUMENT_SEEN as u16);
     assert!(runner.tick(
         0,
@@ -85,6 +86,17 @@ fn sh2_220_stage5_ev_prog_8_swamp_cutaway_default_and_alt() {
         RiddleDifficulty::Normal,
     ));
     assert_eq!(overlay.active_picture(), Some(STG5_PIC_SWAMP_DEFAULT));
+    assert_eq!(runner.active_message_id(), None);
+    assert!(runner.tick(
+        PROG_KEY_A,
+        0,
+        1.0 / 60.0,
+        &mut flags,
+        &mut puzzle,
+        &mut inv,
+        &mut overlay,
+        RiddleDifficulty::Normal,
+    ));
     assert_eq!(runner.active_message_id(), Some(4));
     assert!(!runner.tick(
         PROG_KEY_A,
@@ -99,7 +111,7 @@ fn sh2_220_stage5_ev_prog_8_swamp_cutaway_default_and_alt() {
     assert_eq!(overlay.active_picture(), None);
     assert!(flags.get(STG5_FLAG_SWAMP_MONUMENT_SEEN));
 
-    // Alternate state (`flag(251)`, `flag(44)`): `out_p_swamp2` + msg 5 + sets `flag(628)`.
+    // Alternate state (`flag(251)`, `flag(44)`): `out_p_swamp2` unobstructed -> Confirm shows msg 5 + sets `flag(628)`.
     flags.set(STG5_FLAG_SWAMP_ALT_CONDITION, true);
     runner.start(5, 8, STG5_FLAG_SWAMP_MONUMENT_SEEN as u16);
     assert!(runner.tick(
@@ -113,8 +125,19 @@ fn sh2_220_stage5_ev_prog_8_swamp_cutaway_default_and_alt() {
         RiddleDifficulty::Normal,
     ));
     assert_eq!(overlay.active_picture(), Some(STG5_PIC_SWAMP_ALT));
-    assert_eq!(runner.active_message_id(), Some(5));
+    assert_eq!(runner.active_message_id(), None);
     assert!(flags.get(STG5_FLAG_SWAMP_ALT_SEEN));
+    assert!(runner.tick(
+        PROG_KEY_A,
+        0,
+        1.0 / 60.0,
+        &mut flags,
+        &mut puzzle,
+        &mut inv,
+        &mut overlay,
+        RiddleDifficulty::Normal,
+    ));
+    assert_eq!(runner.active_message_id(), Some(5));
 }
 
 #[test]

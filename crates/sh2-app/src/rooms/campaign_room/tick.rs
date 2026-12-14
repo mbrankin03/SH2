@@ -55,9 +55,6 @@ pub(super) fn tick_and_render_3d(
         .campaign_orchestrator
         .as_ref()
         .is_some_and(|o| matches!(o.phase, CampaignPhase::DramaDemo { .. }));
-    if in_fmv_for_pad || in_drama_demo_for_pad {
-        state.sim_core.set_demo_event_active(true);
-    }
     let gp_prog_dir_held = if !is_paused {
         let mut gp = state
             .frame_gamepad_snapshot
@@ -398,6 +395,11 @@ pub(super) fn tick_and_render_3d(
                     | sh2_core::events::engine::EventExecMode::MapDisabledFail
             )
     });
+    if (!in_drama_demo && now_in_drama_demo) || (!was_fmv && is_fmv_now) {
+        // Mirror `SCNowDemoEventSwitch(sc, 1)` (`SLUS_202.28` `0x0011e730` / `sh2pc.exe`
+        // `FUN_00538990` `0x00538990`) immediately on cutscene/FMV entry, including non-3D frames.
+        state.sim_core.set_demo_event_active(true);
+    }
     if (!in_drama_demo && now_in_drama_demo)
         || (!was_fmv && is_fmv_now)
         || (!was_player_locked && now_prog_or_move_locked)
@@ -409,6 +411,8 @@ pub(super) fn tick_and_render_3d(
         state.clear_held_gameplay_keys();
     }
     if (in_drama_demo && !now_in_drama_demo) || (was_fmv && !is_fmv_now && !now_in_drama_demo) {
+        // Mirror `SCNowDemoEventSwitch(sc, 0)` + `sh2pc.exe` `FUN_0053b4a0` symmetrically on exit.
+        state.sim_core.set_demo_event_active(false);
         state.async_loader.pending_cutscene = None;
         state.drama_demo_session = None;
         if in_drama_demo && !now_in_drama_demo {

@@ -529,7 +529,6 @@ impl SimulationCore {
             let was_stage_overlay = self.active_event_anim_overlay_path().is_some();
             self.event_anim = PlayerEventAnimState::None;
             self.animation_locked = false;
-            self.demo_event_active = false;
             self.animation.set_playback_rate_scale(1.0);
             let mode = if was_stage_overlay {
                 BlendMode::Cut

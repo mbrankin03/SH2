@@ -4,7 +4,8 @@ use crate::animation::AnimationClip;
 pub struct LyingFigureAnimClips;
 
 impl LyingFigureAnimClips {
-    pub const STAND: AnimationClip = AnimationClip::new(0, 14, 15.0, true);
+    /// `slot 0x02` (`aid 5001`, `scu_anim[1]` @ `0x0038c8dc`: 15 frames, speed `2048` = 30 fps).
+    pub const STAND: AnimationClip = AnimationClip::new(0, 14, 30.0, true);
     pub const WALK: AnimationClip = AnimationClip::new(15, 45, 30.0, true);
     pub const PRONE_CRAWL: AnimationClip = AnimationClip::new(46, 62, 30.0, true);
     pub const ACID_SPRAY: AnimationClip = AnimationClip::new(77, 100, 30.0, false);
@@ -64,8 +65,8 @@ impl MannequinAnimClips {
 pub struct NurseAnimClips;
 
 impl NurseAnimClips {
-    /// `slot 0x00` (`aid 5501`): standing idle (`0..=16`, 15 fps).
-    pub const STAND: AnimationClip = AnimationClip::new(0, 16, 15.0, true);
+    /// `slot 0x00` / `0x02` (`aid 5501`, `nse_anim[1]` @ `0x003965bc`: 17 frames, speed `2048` = 30 fps).
+    pub const STAND: AnimationClip = AnimationClip::new(0, 16, 30.0, true);
     /// `slot 0x01` (`aid 5502`): twitch walk (`17..=50`, 30 fps).
     pub const TWITCH_WALK: AnimationClip = AnimationClip::new(17, 50, 30.0, true);
     /// `slot 0x03` (`aid 5503`, `nse_anim[3]` @ `0x003965b0`): pipe swing attack (`51..=82`, 30 fps).

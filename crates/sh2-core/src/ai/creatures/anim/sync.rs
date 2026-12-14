@@ -172,8 +172,9 @@ impl CreatureAnimationController {
                 );
             }
             MknState::Precaution => {
-                // `enMKNCtrlPrecaution` (`SLUS_202.28` `0x00155040`, `en_mkn.c:873`):
-                // `enMKNAnimeReset(work, 2)` -> `EnMKNAnime[2]` (`mkn_anim[1]` `aid 5101`, STAY).
+                // `enMKNCtrlPrecaution` (`SLUS_202.28` `0x00155040`, `en_mkn.c:874` entry
+                // `enMKNAnimeSet(work, 2)` and `en_mkn.c:890` repeat `enMKNAnimeReset(work, 2)`):
+                // `EnMKNAnime[2]` (`mkn_anim[1]` `aid 5101`, STAY).
                 self.transition_to(
                     CreatureAnimStateKind::Idle,
                     MannequinAnimClips::STAY,

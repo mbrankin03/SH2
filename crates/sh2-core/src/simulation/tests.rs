@@ -267,3 +267,22 @@ fn test_sh2_310_demo_event_zeroes_stamina_exits_tired_and_suppresses_exhaustion_
         );
     }
 }
+
+#[test]
+fn test_sh2_310_clear_event_anim_preserves_demo_event_active() {
+    // `clear_event_anim()` maps to `SCNowPlayableEventSwitch` (bit `0x4000`, `0x0011e770`)
+    // and must NOT clear `demo_event_active` (`SCNowDemoEventSwitch` bit `0x2000`, `0x0011e730`).
+    let mut sim = SimulationCore::new(ScenarioKind::LetterFromSilentHeaven);
+    sim.start_event_anim(0x4e21);
+    sim.set_demo_event_active(true);
+    assert!(sim.demo_event_active);
+    assert!(sim.animation_locked);
+
+    sim.clear_event_anim();
+
+    assert!(
+        sim.demo_event_active,
+        "clear_event_anim() must not clear SCNowDemoEventSwitch (0x2000) demo_event_active"
+    );
+    assert!(!sim.animation_locked);
+}

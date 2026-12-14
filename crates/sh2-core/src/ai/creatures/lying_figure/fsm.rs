@@ -143,7 +143,7 @@ impl LyingFigureController {
 
             ScuState::Precaution => {
                 // `enSCUCtrlPrecaution` (`SLUS_202.28` `0x00160fe0`, `en_scu.c:489-546` /
-                // `sh2pc.exe` `FUN_004c5560` `0x004c5560`):
+                // `sh2pc.exe` `FUN_004c53e0` `0x004c53e0`, `sh2pc_004c0000.c:1779-1839`):
                 // On entry (`sub_state == 0`), calls `enSCUAnimeReset(work, 2)` -> `EnSCUAnime[2]`
                 // (`STAND`) + `enSCUSetMoveCount` (`0x00164cd0`). Turns toward the player every
                 // tick at `enSCUGetRotSpeed`, and gates ALL state transitions (`Attack` / `Chase`

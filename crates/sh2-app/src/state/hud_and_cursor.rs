@@ -232,6 +232,22 @@ impl AppState {
         self.present_hud_overlay(encoder, surface_view, true);
     }
 
+    /// Applies the active QD-OLED Care pixel-orbit offset to a centered 4:3 PS2 UI viewport
+    /// (`SH2-97`, `SH2-308`), keeping GPU-blitted backdrops (e.g. Memo backdrop) and foreground
+    /// overlays pixel-aligned.
+    #[must_use]
+    pub fn ps2_ui_orbited_viewport(&self, viewport: (f32, f32, f32, f32)) -> (f32, f32, f32, f32) {
+        let (ox, oy) = self.oled_care.hud_orbit_offset_px();
+        let sw = self.surface_config.width.max(1) as f32;
+        let sh = self.surface_config.height.max(1) as f32;
+        (
+            (viewport.0 + ox).clamp(0.0, (sw - viewport.2).max(0.0)),
+            (viewport.1 + oy).clamp(0.0, (sh - viewport.3).max(0.0)),
+            viewport.2,
+            viewport.3,
+        )
+    }
+
     /// Uploads (when `upload == true`) and blits the dedicated 4:3 native-height PS2 UI rasterizer
     /// buffer into `viewport` (`ps2_ui_canvas_rect`) (`SH2-177`, `SH2-124`).
     pub fn present_inventory_overlay_in_viewport(
@@ -262,15 +278,7 @@ impl AppState {
                 },
             );
         }
-        let (ox, oy) = self.oled_care.hud_orbit_offset_px();
-        let sw = self.surface_config.width.max(1) as f32;
-        let sh = self.surface_config.height.max(1) as f32;
-        let orbited_vp = (
-            (viewport.0 + ox).clamp(0.0, (sw - viewport.2).max(0.0)),
-            (viewport.1 + oy).clamp(0.0, (sh - viewport.3).max(0.0)),
-            viewport.2,
-            viewport.3,
-        );
+        let orbited_vp = self.ps2_ui_orbited_viewport(viewport);
         self.blitter.render_with_bind_group_in_viewport(
             encoder,
             &self.inventory_bind_group,

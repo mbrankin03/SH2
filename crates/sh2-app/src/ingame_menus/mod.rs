@@ -76,6 +76,11 @@ pub(crate) struct InGameMenuState {
     pub(crate) cached_map_cursor: Option<(usize, usize, Vec<u8>)>,
     /// Cached decoded memo backdrop `(rel_path, width, height, rgba)`.
     pub(crate) cached_memo_backdrop: Option<(&'static str, usize, usize, Vec<u8>)>,
+    /// GPU-cached memo backdrop `(rel_path, bind_group, uniform_buffer)` so `MemoSelect` scrolling,
+    /// `MemoDisplay` dimming (`0x80 -> 0x40`), and `screen_fade_alpha` run at full GPU frame rate
+    /// without per-frame CPU 4K resampling (`SH2-308`).
+    pub(crate) cached_memo_backdrop_gpu:
+        Option<(&'static str, std::sync::Arc<wgpu::BindGroup>, wgpu::Buffer)>,
     /// Cached decoded memo puzzle overlay layer `(rel_path, width, height, rgba)`.
     pub(crate) cached_memo_layer: Option<(&'static str, usize, usize, Vec<u8>)>,
     /// Whether `pic/etc/itemmenu2.tex` has been attempted to load from disk.
@@ -143,6 +148,7 @@ impl InGameMenuState {
         self.cached_map_marks = None;
         self.cached_map_cursor = None;
         self.cached_memo_backdrop = None;
+        self.cached_memo_backdrop_gpu = None;
         self.cached_memo_layer = None;
     }
 
@@ -221,11 +227,19 @@ fn play_map_paper_sfx(state: &mut AppState) {
 pub(crate) fn open_inventory(state: &mut AppState) {
     state.clear_held_gameplay_keys();
     ensure_item_atlas_loaded(state);
+    reopen_inventory(state);
+    emit_menu_sound(state, MenuSoundCue::Confirm, "Inventory");
+}
+
+/// Re-opens the Inventory screen (on initial open or when returning from Map / Memo / Options)
+/// and immediately synchronizes `inventory.map_too_dark` so an immediate `Map` confirm before the
+/// first `render_overlay` frame never triggers a spurious fade-to-black (`SH2-308`).
+pub(crate) fn reopen_inventory(state: &mut AppState) {
+    state.ingame_menus.inventory.map_too_dark = is_map_too_dark_at_player(state);
     state
         .ingame_menus
         .inventory
         .open(&state.sim_core.scenario.inventory_mgr);
-    emit_menu_sound(state, MenuSoundCue::Confirm, "Inventory");
 }
 
 /// Resolves the live retail `RoomName` ID (`sh2pc.exe` `FUN_00494d70`) from `(stage_id, player_pos)`,
@@ -238,6 +252,60 @@ pub(crate) fn resolve_live_map_room_id(stage_id: u16, pos: [f32; 3], active_mari
     } else {
         stage_to_default_room_id(stage_id, active_maria)
     }
+}
+
+/// Returns `true` when the player's current room is too dark to read the map (`SLUS_202.28`
+/// `EventMain` `0x001a7810:272-274` & `sh2pc.exe` `cur_step` `0x00473fc0` `sh2pc_00470000.c:3516-3534`).
+pub(crate) fn is_map_too_dark_at_player(state: &AppState) -> bool {
+    if state.active_maria {
+        return false;
+    }
+    let pos = state.sim_core.scenario.player_position;
+    let room_id = resolve_live_map_room_id(
+        state.sim_core.scenario.current_stage,
+        [pos.x, pos.y, pos.z],
+        state.active_maria,
+    );
+    let (_, is_dark_room) = sh2_core::lighting::resolve_room_night_or_day(
+        state.sim_core.scenario.current_stage,
+        &state.sim_core.scenario.current_room,
+        state.sim_core.scenario.is_current_stage_dark(),
+    );
+    let flashlight_active = state.sim_core.scenario.is_flashlight_active();
+    let chara_bright = sh2_core::lighting::is_position_lit_by_room_lights(
+        &state.sim_core.scenario.current_room,
+        state.sim_core.scenario.is_current_stage_dark(),
+        pos,
+        state.sim_core.scenario.has_flashlight(),
+    );
+    let has_light_for_map = flashlight_active || chara_bright || room_id == 0xaa;
+    is_dark_room && !has_light_for_map
+}
+
+/// Resolves localized `data/etc/message/common_msg_<lang>.mes[msg_id]` text for map errors
+/// (`msg_id = 2` TooDark, `msg_id = 3` NoMapOwned), falling back to `fallback`.
+fn resolve_common_map_message(state: &AppState, msg_id: usize, fallback: &str) -> String {
+    let prefer_sh2ee = state
+        .menu_ctrl
+        .options_menu
+        .draft_config
+        .video
+        .texture_quality
+        != sh2_core::config::WorldTextureQuality::OriginalPs2;
+    let language = state.menu_ctrl.committed_config().game.language;
+    let resolver = sh2_assets::AssetPathResolver::resolve();
+    let fallback_root =
+        std::path::PathBuf::from("Silent-Hill-2-Restless-Dreams_Win_EN_Full-Rip/Silent Hill 2");
+    let roots = [resolver.game_root.as_path(), fallback_root.as_path()];
+    sh2_assets::formats::mes::load_localized_mes_table(
+        &roots,
+        "etc/message/common_msg_e.mes",
+        language.code(),
+        prefer_sh2ee,
+    )
+    .and_then(|table| table.get_text(msg_id).map(|s| s.trim().to_owned()))
+    .filter(|s| !s.is_empty())
+    .unwrap_or_else(|| fallback.to_owned())
 }
 
 /// Opens the Fullscreen Paper Map directly (`M` / gamepad `Triangle`) using `ChizuSelect`
@@ -254,32 +322,23 @@ pub(crate) fn open_map_direct(state: &mut AppState, from_inventory: bool) {
         [pos.x, pos.y, pos.z],
         &state.sim_core.scenario.flags,
     );
-    let (_, is_dark_room) = sh2_core::lighting::resolve_room_night_or_day(
-        state.sim_core.scenario.current_stage,
-        &state.sim_core.scenario.current_room,
-        state.sim_core.scenario.is_current_stage_dark(),
-    );
-    let flashlight_active = state.sim_core.scenario.is_flashlight_active();
-    // `SLUS_202.28` `EventMain` (`0x001a7810:272-274`) & `sh2pc.exe` (`0x0048e81b:9182`):
-    // allow map reading in dark rooms when James is illuminated by room lights
-    // (`sh2gfw_Check_CharaDarkOrBright(_sh2jms) != 0`, e.g. Wood Side 1F Lobby `ap22`), or in
-    // retail PC room `0xaa`.
-    let chara_bright = sh2_core::lighting::is_position_lit_by_room_lights(
-        &state.sim_core.scenario.current_room,
-        state.sim_core.scenario.is_current_stage_dark(),
-        pos,
-        state.sim_core.scenario.has_flashlight(),
-    );
-    let has_light_for_map = flashlight_active || chara_bright || room_id == 0xaa;
+    let too_dark = is_map_too_dark_at_player(state);
+    let is_dark_room = too_dark;
+    let has_light_for_map = !too_dark;
 
-    // Exact ChizuMain (`0x001c6b90` lines 48-54) fallback: if current area map is unowned,
-    // fall back to Map 1 (Town Overall) when flag 24 is set.
-    let target_map_id = if selected_map_id != 0
-        && chizu_possession_check(selected_map_id, &state.sim_core.scenario.flags)
-    {
+    let owns_area_map = selected_map_id != 0
+        && chizu_possession_check(selected_map_id, &state.sim_core.scenario.flags);
+    let town_fallback_id = if state.sim_core.scenario.flags.get(24) {
+        // `sh2pc.exe` `FUN_0049e2e0` (`0x0049e2e0`, `sh2pc_00490000.c:8641`):
+        // `DAT_0094d92c = (uint)(DAT_01dbc00c == 1) * 2 + 1` (Map 1 James / Map 3 Maria).
+        Some(if state.active_maria { 3 } else { 1 })
+    } else {
+        None
+    };
+    let target_map_id = if owns_area_map {
         selected_map_id
-    } else if state.sim_core.scenario.flags.get(24) {
-        1
+    } else if let Some(fb) = town_fallback_id {
+        fb
     } else if selected_map_id != 0 {
         selected_map_id
     } else if state.active_maria {
@@ -288,26 +347,55 @@ pub(crate) fn open_map_direct(state: &mut AppState, from_inventory: bool) {
         1
     };
 
+    let in_campaign = matches!(
+        state.active_launch_target,
+        sh2_ui::menu::LaunchTarget::Campaign { .. }
+    );
     match chizu_can_read_map(
         target_map_id,
         &state.sim_core.scenario.flags,
         is_dark_room,
         has_light_for_map,
     ) {
-        MapReadCheck::Allowed => open_map_sheet(
+        MapReadCheck::Allowed if owns_area_map || !in_campaign => open_map_sheet(
             state,
             target_map_id,
             selected_map_id,
             room_id,
             from_inventory,
         ),
+        MapReadCheck::Allowed => {
+            // `SLUS_202.28` `ChizuMain` `case 3..4 -> case 5` (`0x001c6b90:66-90`) &
+            // `sh2pc.exe` `FUN_0049e2e0` (`0x0049e2e0:8622-8645`): when area map is unowned but
+            // Town Overall (flag 24) is owned, display `common_msg_<lang>.mes[3]` first and open
+            // Town Overall (`1` James / `3` Maria) upon dismiss.
+            let msg = resolve_common_map_message(state, 3, "I don't have a map of this area.");
+            state.clear_held_gameplay_keys();
+            state.ingame_menus.held_map_pan = [false; 4];
+            if from_inventory {
+                state.ingame_menus.inventory.close();
+            }
+            state
+                .ingame_menus
+                .map_viewer
+                .open_no_map_message_with_fallback(
+                    msg,
+                    from_inventory,
+                    town_fallback_id,
+                    selected_map_id,
+                    state.active_maria,
+                );
+        }
         MapReadCheck::TooDark => {
             if from_inventory {
+                // Retail PC `sh2pc.exe` `cur_step` `case 4` (`0x00473fc0`,
+                // `sh2pc_00470000.c:3516-3534`) + `font_print` (`0x00472a20`,
+                // `sh2pc_00470000.c:2242-2246`): emit Cancel SFX `0x2713` and show
+                // `common_msg_<lang>.mes[2]` (`"It's too dark to read the map."`) at
+                // `(0x2d = 45, 0x154 = 340)` in white `kage_font` while cursor stays on `Map`.
                 emit_menu_sound(state, MenuSoundCue::Cancel, "Map");
-                state
-                    .ingame_menus
-                    .inventory
-                    .show_toast("It's too dark to read the map here.");
+                let msg = resolve_common_map_message(state, 2, "It's too dark to read the map.");
+                state.ingame_menus.inventory.show_map_too_dark_message(msg);
             } else {
                 // `SLUS_202.28` `EventExecChizuFail` (`0x001aae40`, `Event/event.c:1702-1725`) /
                 // `sh2pc.exe` `FUN_0048c420` (`0x0048c420`): displays `common_msg_e.mes` index 2
@@ -348,15 +436,21 @@ pub(crate) fn open_map_direct(state: &mut AppState, from_inventory: bool) {
                     from_inventory,
                 );
             } else {
-                emit_menu_sound(state, MenuSoundCue::Cancel, "Map");
+                // `SLUS_202.28` `ChizuMain` `case 3..4` (`0x001c6b90`, `Event/chizu.c:66-94`) &
+                // `sh2pc.exe` `FUN_0049e2e0` (`0x0049e2e0`, `sh2pc_00490000.c:8617-8645`):
+                // solid black screen with centered `common_msg_<lang>.mes[3]`
+                // (`"I don't have a map of this area."`) until Confirm/Cancel, then return to
+                // Inventory (if `from_inventory`) or Gameplay. No Cancel SFX on entry.
+                let msg = resolve_common_map_message(state, 3, "I don't have a map of this area.");
+                state.clear_held_gameplay_keys();
+                state.ingame_menus.held_map_pan = [false; 4];
                 if from_inventory {
-                    state
-                        .ingame_menus
-                        .inventory
-                        .show_toast("You don't have a map for this area.");
-                } else if let Some(ref mut orch) = state.campaign_orchestrator {
-                    restore_gameplay_phase_on_map_reject(orch);
+                    state.ingame_menus.inventory.close();
                 }
+                state
+                    .ingame_menus
+                    .map_viewer
+                    .open_no_map_message(msg, from_inventory);
             }
         }
     }

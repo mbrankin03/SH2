@@ -10,6 +10,7 @@
 //!    from `pic/etc/carsol.tex`,
 //! 5. Pure black `SetBlackPillarBoxes` bars outside the `4:3` canvas.
 
+use crate::atlas_font::AtlasFont;
 use crate::fingerprint::UiFingerprintHasher;
 use crate::font::TextRasterizer;
 use crate::map::markers::{active_markers_for_map, ChizuDecodedMarker};
@@ -80,6 +81,13 @@ pub fn paper_map_render_fingerprint(
     }
     h.write_u8(viewer.transcription_alpha);
     h.write_f32(viewer.screen_fade_alpha);
+    match viewer.no_map_message.as_deref() {
+        Some(msg) => {
+            h.write_u8(1);
+            h.write_str(msg);
+        }
+        None => h.write_u8(0),
+    }
     h.write_usize(player.room_id);
     h.write_f32(player.pos_ps2.0);
     h.write_f32(player.pos_ps2.1);
@@ -454,5 +462,38 @@ fn draw_player_position_arrow(
             ];
             rasterizer.blit_overlay_triangles(&tris, atlas, aw, ah, 1.0);
         }
+    }
+}
+
+/// Renders the `ChizuMain` `case 3..4` (`SLUS_202.28` `0x001c6b90:66-70`, `sh2pc.exe` `0x0049e2e0:8622-8627`)
+/// black-screen `"I don't have a map of this area."` (`common_msg_<lang>.mes[3]`) message using the
+/// exact 1:1 `fontMessageNum` / `fontPrintStrMain` bottom-centered subtitle layout (`SLUS_202.28`
+/// `Font/font.c` `0x001b4a10:809-815`, `sh2pc.exe` `FUN_0047faa0` `0x0047faa0`: `y_gs = 0x8DC -
+/// ((n + 4) * 30) / 2`, `y_480 = 385` for 1 line, `20x30` glyph height, `x_scale = 1.25`, white
+/// with black drop shadow). `ChizuMain` does NOT call `fontAllCenter2On()` and `common_msg[3]`
+/// starts with `0x8000` (not `0xFFFA`), so PS2/PC renders it at the standard bottom subtitle Y.
+pub fn draw_no_map_message(msg: &str, font: &AtlasFont, rasterizer: &mut TextRasterizer) {
+    rasterizer.fill_rect(0, 0, rasterizer.width, rasterizer.height, [0, 0, 0, 255]);
+    let lines: Vec<&str> = msg.lines().collect();
+    if lines.is_empty() {
+        return;
+    }
+
+    let layout = crate::subtitle::compute_ps2_subtitle_layout(rasterizer.height, lines.len());
+    let center_x = rasterizer.width / 2;
+    let white = crate::subtitle::PS2_SUBTITLE_COLOR_WHITE;
+    for (i, line) in lines.iter().enumerate() {
+        let line_w = font.text_width_aspect(line, layout.px_height, layout.x_scale);
+        let x = center_x.saturating_sub(line_w / 2);
+        let y = layout.top_y_px + i * layout.line_step_px;
+        font.draw_line_gradient_aspect(
+            rasterizer,
+            line,
+            (x, y),
+            layout.px_height,
+            layout.x_scale,
+            (white, white),
+            true,
+        );
     }
 }

@@ -201,6 +201,15 @@ impl InventoryScreen {
             self.examine_rgb = (self.examine_rgb - dt * 300.0).max(69.0);
         }
 
+        // `sh2pc.exe` `font_print` (`0x00472a20`, `sh2pc_00470000.c:2244-2246`):
+        // `if (DAT_009417a9 != 4) DAT_009419f4 = 0;` — clear inline map-too-dark message as soon
+        // as focus leaves `CornerButton::Map`.
+        if self.map_too_dark_message.is_some()
+            && self.focus != InventoryFocus::Corner(CornerButton::Map)
+        {
+            self.map_too_dark_message = None;
+        }
+
         if self.status_toast_timer > 0.0 {
             self.status_toast_timer = (self.status_toast_timer - dt).max(0.0);
             if self.status_toast_timer == 0.0 {

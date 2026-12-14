@@ -28,7 +28,8 @@ pub use overlays::{
     format_memo_wallet_codes, MemoLayerQuad, GURUGURU_POS_Q4, GURUGURU_TEX_UVS,
 };
 pub use render::{
-    draw_memo_reader, memo_render_fingerprint, MemoRenderContext, MemoRenderTextures,
+    draw_memo_reader, draw_memo_reader_foreground, memo_foreground_render_fingerprint,
+    memo_render_fingerprint, MemoRenderContext, MemoRenderTextures,
 };
 
 use crate::menu::{MenuNavAction, MenuSoundCue};

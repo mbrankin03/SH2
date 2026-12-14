@@ -197,19 +197,21 @@ pub fn draw_yes_no_prompt_ps2(
     let font = AtlasFont::shared(game_root);
     let yes_w = font.text_width_aspect("Yes", layout.px_height, layout.x_scale);
     let no_w = font.text_width_aspect("No", layout.px_height, layout.x_scale);
-    let pad_x = ((12.0 * layout.x_scale * scale_y).round() as usize).max(6);
+    // `SLUS_202.28` `fontPutYesNoSelectBar` (`0x001b90a0`, `Font/font.c:2595,2598`):
+    // `(((int)uVar4 >> 1) + 4) * ±0x10` -> 4.0 virtual px horizontal padding per side.
+    let pad_x = (4.0 * layout.x_scale * scale_y).round() as usize;
     let bar_h = layout.line_step_px;
 
-    let (sel_cx, sel_w) = if selected_index == 0 {
-        (yes_cx, yes_w)
-    } else {
-        (no_cx, no_w)
-    };
-    let bar_w = sel_w + pad_x * 2;
+    // `SLUS_202.28` `fontSetYesNo` (`0x001b5d00`, `Font/font.c:1112-1117`):
+    // `_DAT_0115866c = max(yes_w, no_w)` so both choices share the same bar width.
+    let sel_cx = if selected_index == 0 { yes_cx } else { no_cx };
+    let bar_w = yes_w.max(no_w) + pad_x * 2;
     let bar_x = sel_cx.saturating_sub(bar_w / 2);
-    // Mid-pulse alpha from `fontBarBlink` (`0x001b74c0`, GS `48 / 128` -> ~96..160 in 0..255).
+    // `SLUS_202.28` `fontPutYesNoSelectBar` (`0x001b90a0`, `Font/font.c:2580-2594`):
+    // pulses PS2 GS alpha in `[16..=80] / 128`; midpoint `48 / 128` -> `(48 * 255) / 128 = 95`.
     let [r, g, b] = crate::mes::YES_NO_BAR_RGB;
-    rast.fill_rect(bar_x, y, bar_w, bar_h, [r, g, b, 144]);
+    const YES_NO_BAR_MID_ALPHA_U8: u8 = ((48u16 * 255) / 128) as u8;
+    rast.fill_rect(bar_x, y, bar_w, bar_h, [r, g, b, YES_NO_BAR_MID_ALPHA_U8]);
 
     let (top_rgb, bot_rgb) = crate::mes::font_set_color(0, true);
     let top = ps2_font_rgb_to_rgba8(top_rgb);

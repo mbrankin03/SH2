@@ -187,17 +187,28 @@ impl TextureLoader {
     }
 
     /// Masks circular-wrap border bleed, zero-gutter atlas cross-seam bleed, and low-alpha AI/DXT5
-    /// fringe in an upscaled 4K cutout texture against the original retail vanilla texture's exact
-    /// alpha footprint.
+    /// fringe in an upscaled 4K cutout texture against the original retail vanilla texture's
+    /// bilinearly reconstructed alpha footprint (`SH2-149`, `SH2-315`).
     ///
     /// Only runs when `vanilla_rgba` actually contains transparent cutout texels (`alpha < 4`),
-    /// leaving opaque/non-cutout world textures untouched. Each upscaled texel `(x, y)` maps to
-    /// its containing vanilla texel `(vx, vy) = ((x * van_w) / up_w, (y * van_h) / up_h)`; if
-    /// `vanilla_rgba` has `alpha == 0` at `(vx, vy)`, the upscaled alpha is zeroed so
-    /// `MAP_ALPHA_TEST_THRESHOLD` (`0.5 / 255.0`, `SLUS_202.28` `TEST_1 = 0x5000d` / `sh2pc.exe`
-    /// `D3DRS_ALPHAREF = 0`) cleanly discards transparent borders and zero-gutter atlas seams
-    /// (such as `ob.map` `tid=4656` row `y=351 [a=0]` adjacent to `y=352 [a=255, #00FF00]` and
-    /// column `x=64 [a=0]` adjacent to `x=63 [a=255]`) without hairline or chroma-key bleed.
+    /// leaving opaque/non-cutout world textures untouched. Each upscaled texel center `(x + 0.5,
+    /// y + 0.5)` is mapped to continuous vanilla texel coordinates `(fx, fy) = ((x + 0.5) * van_w /
+    /// up_w - 0.5, (y + 0.5) * van_h / up_h - 0.5)` clamped to `[0, van - 1]`, and bilinearly
+    /// samples the vanilla binary alpha presence (`alpha > 0 ? 1.0 : 0.0`, matching PS2
+    /// `SLUS_202.28` `shGs_InitDefaultRegsEnv` `0x001909e0` `TEST_1 = 0x5000d` `ATST = NOTEQUAL,
+    /// AREF = 0` and `sh2pc.exe` `FUN_005b4cc0` `0x005b4cc0` `D3DRS_ALPHAFUNC = GREATER,
+    /// D3DRS_ALPHAREF = 0`).
+    ///
+    /// Zeroing upscaled alpha wherever the bilinear vanilla presence is `< 0.5` (the exact midpoint
+    /// isoline of `[0.0, 1.0]`):
+    /// - Eliminates `4x4` nearest-neighbor stair-stepped blockiness on upscaled foliage/ground
+    ///   cutouts (e.g. `ca11.map` `tid=2391` `4096x2048` fallen-leaf patch) by smoothly following
+    ///   diagonal and curved contours.
+    /// - Preserves exact zero-gutter horizontal/vertical atlas seam protection (e.g. `ob.map`
+    ///   `tid=4656` row `y=351 [a=0]` adjacent to `y=352 [a=255, #00FF00]`, where every upscaled
+    ///   row inside `y=351` has `fy <= 351.375` => bilinear presence `<= 0.375 < 0.5`).
+    /// - Preserves intentional semi-transparent vanilla regions (`0 < alpha < 255`) because
+    ///   presence is evaluated on `alpha > 0`, not raw alpha magnitude.
     pub fn sanitize_4k_cutout_alpha_against_vanilla(
         upscaled_rgba_or_bgra: &mut [u8],
         up_w: usize,
@@ -206,12 +217,16 @@ impl TextureLoader {
         van_w: usize,
         van_h: usize,
     ) {
-        if up_w == 0
-            || up_h == 0
-            || van_w == 0
-            || van_h == 0
-            || upscaled_rgba_or_bgra.len() < up_w * up_h * 4
-            || vanilla_rgba.len() < van_w * van_h * 4
+        let Some(up_len) = up_w.checked_mul(up_h).and_then(|n| n.checked_mul(4)) else {
+            return;
+        };
+        let Some(van_len) = van_w.checked_mul(van_h).and_then(|n| n.checked_mul(4)) else {
+            return;
+        };
+        if up_len == 0
+            || van_len == 0
+            || upscaled_rgba_or_bgra.len() < up_len
+            || vanilla_rgba.len() < van_len
         {
             return;
         }
@@ -221,14 +236,38 @@ impl TextureLoader {
             return;
         }
 
+        // Precompute horizontal bilinear sample coordinates `(x0, x1, tx)` once per column.
+        let max_vx = (van_w - 1) as f32;
+        let max_vy = (van_h - 1) as f32;
+        let scale_x = van_w as f32 / up_w as f32;
+        let scale_y = van_h as f32 / up_h as f32;
+        let x_samples: Vec<(usize, usize, f32)> = (0..up_w)
+            .map(|x| {
+                let fx = ((x as f32 + 0.5) * scale_x - 0.5).clamp(0.0, max_vx);
+                let x0 = fx.floor() as usize;
+                let x1 = (x0 + 1).min(van_w - 1);
+                (x0, x1, fx - x0 as f32)
+            })
+            .collect();
+
         for y in 0..up_h {
-            let vy = ((y * van_h) / up_h).min(van_h - 1);
-            let van_row = vy * van_w;
+            let fy = ((y as f32 + 0.5) * scale_y - 0.5).clamp(0.0, max_vy);
+            let y0 = fy.floor() as usize;
+            let y1 = (y0 + 1).min(van_h - 1);
+            let ty = fy - y0 as f32;
+            let van_row0 = y0 * van_w;
+            let van_row1 = y1 * van_w;
             let dst_row = y * up_w;
 
-            for x in 0..up_w {
-                let vx = ((x * van_w) / up_w).min(van_w - 1);
-                if vanilla_rgba[(van_row + vx) * 4 + 3] == 0 {
+            for (x, &(x0, x1, tx)) in x_samples.iter().enumerate() {
+                let a00 = f32::from(u8::from(vanilla_rgba[(van_row0 + x0) * 4 + 3] > 0));
+                let a10 = f32::from(u8::from(vanilla_rgba[(van_row0 + x1) * 4 + 3] > 0));
+                let a01 = f32::from(u8::from(vanilla_rgba[(van_row1 + x0) * 4 + 3] > 0));
+                let a11 = f32::from(u8::from(vanilla_rgba[(van_row1 + x1) * 4 + 3] > 0));
+                let top = a00 + (a10 - a00) * tx;
+                let bot = a01 + (a11 - a01) * tx;
+                let van_presence = top + (bot - top) * ty;
+                if van_presence < 0.5 {
                     upscaled_rgba_or_bgra[(dst_row + x) * 4 + 3] = 0;
                 }
             }

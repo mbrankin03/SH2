@@ -13,8 +13,9 @@ use sh2_core::config::WorldTextureQuality;
 use sh2_core::world::OutdoorArea;
 
 use crate::context::{
-    prepare_map_texture_from_map_tex, prepare_normal_roughness_texture_cpu_owned,
-    prepare_precompressed_dds_cpu, PreparedGpuTexture,
+    prepare_map_texture_from_map_tex_with_atlas_mode,
+    prepare_normal_roughness_texture_cpu_with_atlas_mode,
+    prepare_precompressed_dds_cpu_with_atlas_mode, PreparedGpuTexture,
 };
 
 use super::tex_cache::OutdoorTextureKey;
@@ -109,31 +110,44 @@ pub(super) fn spawn_tile_workers(
 }
 
 /// Prepares diffuse + optional PBR normal CPU mipmap/BC payloads for a single outdoor tile
-/// texture. Shared by background worker threads and the `poll_uploads` concurrent-eviction
-/// fallback (`SH2-295`).
+/// texture, honoring `is_packed_atlas = !wrap_u && !wrap_v` so non-wrapping `.map` atlases cap
+/// mips at `512` and use 1x bilinear filtering (`SLUS_202.28` `shGs_InitDefaultRegsEnv`
+/// `0x001909e0` `MXL = 0`, `sh2pc.exe` `FUN_00457200`/`004590c0`/`0045aaa0` `Levels = 1`,
+/// `SH2-257`, `SH2-315`). Shared by background worker threads and the `poll_uploads`
+/// concurrent-eviction fallback (`SH2-295`).
 pub(super) fn prepare_single_tile_texture_cpu(
     loader: &TextureLoader,
     tex: MapTexture,
     tid: u32,
     texture_quality: WorldTextureQuality,
     supports_bc: bool,
+    is_packed_atlas: bool,
 ) -> Option<(PreparedGpuTexture, Option<PreparedGpuTexture>)> {
-    let diffuse = prepare_map_texture_from_map_tex(tex, supports_bc)?;
+    let diffuse =
+        prepare_map_texture_from_map_tex_with_atlas_mode(tex, supports_bc, is_packed_atlas)?;
     let use_pbr = texture_quality.uses_pbr_normals();
     let prefer_neural = texture_quality.prefers_neural_pbr();
     let normal = if use_pbr && !loader.is_4k_map_tid_excluded(tid) {
         loader
             .load_4k_normal_dds_for_mode(tid, prefer_neural)
-            .and_then(|dds| prepare_precompressed_dds_cpu(dds, true, supports_bc))
+            .and_then(|dds| {
+                prepare_precompressed_dds_cpu_with_atlas_mode(
+                    dds,
+                    true,
+                    supports_bc,
+                    is_packed_atlas,
+                )
+            })
             .or_else(|| {
                 loader
                     .load_4k_normal_map_for_mode(tid, prefer_neural)
                     .map(|n| {
-                        prepare_normal_roughness_texture_cpu_owned(
+                        prepare_normal_roughness_texture_cpu_with_atlas_mode(
                             n.width as u32,
                             n.height as u32,
                             n.rgba,
                             supports_bc,
+                            is_packed_atlas,
                         )
                     })
             })
@@ -194,11 +208,13 @@ pub(super) fn process_load_job(job: LoadJob, current_generation: &AtomicU64) -> 
                 return None;
             }
             let (wrap_u, wrap_v) = map_file.texture_uv_wrap_axes(tid);
+            let is_packed_atlas = !wrap_u && !wrap_v;
             let key = OutdoorTextureKey::new(
                 job.area,
                 tid,
                 job.texture_quality,
                 job.enable_sh2ee_world_fixes,
+                is_packed_atlas,
             );
             // Skip redundant CPU mipgen/BC/normal prep if this texture is already GPU-resident
             // in the pool. Leave `tid` inside `map_file.textures` so `poll_uploads` can still
@@ -219,6 +235,7 @@ pub(super) fn process_load_job(job: LoadJob, current_generation: &AtomicU64) -> 
                     tid,
                     job.texture_quality,
                     job.supports_bc,
+                    is_packed_atlas,
                 ) {
                     prepared_textures.push(PreparedTileTexture {
                         tex_id: tid,

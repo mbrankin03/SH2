@@ -3,7 +3,7 @@
 //!
 //! Outdoor town tiles (`ca*`, `cb*`, `cc*`, `cd*`) share the majority of their diffuse/normal
 //! textures (asphalt, sidewalks, brick facades, foliage, fences) across adjacent blocks. Storing
-//! `Weak<CachedGpuTexture>` keyed by `(area, tex_id, texture_quality, enable_sh2ee_world_fixes)`
+//! `Weak<CachedGpuTexture>` keyed by `(area, tex_id, texture_quality, enable_sh2ee_world_fixes, is_packed_atlas)`
 //! and `Weak<wgpu::BindGroup>` keyed by `(tex_key, wrap_u, wrap_v)` lets tiles share heavy GPU
 //! texture VRAM even when two tiles sample the same `tex_id` with different UV wrap modes, while
 //! automatically reclaiming VRAM as soon as the last referencing tile is evicted.
@@ -16,7 +16,7 @@ use sh2_core::world::OutdoorArea;
 
 use crate::context::{PreparedGpuTexture, RenderContext};
 
-/// Cache key identifying a unique decoded/uploaded outdoor texture surface (`SH2-295`).
+/// Cache key identifying a unique decoded/uploaded outdoor texture surface (`SH2-295`, `SH2-315`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct OutdoorTextureKey {
     pub area: OutdoorArea,
@@ -25,6 +25,11 @@ pub(crate) struct OutdoorTextureKey {
     /// Normalized to `false` whenever `texture_quality != WorldTextureQuality::OriginalPs2`
     /// (matching [`super::GpuOutdoorTilePool::tile_matches_policy`]).
     pub enable_sh2ee_world_fixes: bool,
+    /// `true` when `!wrap_u && !wrap_v` so non-wrapping packed `.map` atlases (mip-capped at `512`
+    /// with 1x bilinear filtering, matching `SLUS_202.28` `shGs_InitDefaultRegsEnv` `0x001909e0`
+    /// `MXL = 0` and `sh2pc.exe` `FUN_00457200`/`004590c0`/`0045aaa0` `Levels = 1`) never share a
+    /// full-mip anisotropic GPU texture surface with a wrapping tile (`SH2-257`, `SH2-315`).
+    pub is_packed_atlas: bool,
 }
 
 impl OutdoorTextureKey {
@@ -35,6 +40,7 @@ impl OutdoorTextureKey {
         tex_id: u32,
         texture_quality: WorldTextureQuality,
         enable_sh2ee_world_fixes: bool,
+        is_packed_atlas: bool,
     ) -> Self {
         Self {
             area,
@@ -42,6 +48,7 @@ impl OutdoorTextureKey {
             texture_quality,
             enable_sh2ee_world_fixes: matches!(texture_quality, WorldTextureQuality::OriginalPs2)
                 && enable_sh2ee_world_fixes,
+            is_packed_atlas,
         }
     }
 }
@@ -208,8 +215,14 @@ impl OutdoorTextureCache {
         let mut cached_textures: Vec<Arc<CachedGpuTexture>> =
             Vec::with_capacity(prepared_textures.len());
         for pt in prepared_textures {
-            let key =
-                OutdoorTextureKey::new(area, pt.tex_id, texture_quality, enable_sh2ee_world_fixes);
+            let is_packed_atlas = !pt.wrap_u && !pt.wrap_v;
+            let key = OutdoorTextureKey::new(
+                area,
+                pt.tex_id,
+                texture_quality,
+                enable_sh2ee_world_fixes,
+                is_packed_atlas,
+            );
             let label = format!("Outdoor Tile {} Texture {}", map.name, pt.tex_id);
             let resolved = match &pt.payload {
                 super::loader::TileTexturePayload::Prepared { diffuse, normal } => {
@@ -233,6 +246,7 @@ impl OutdoorTextureCache {
                             pt.tex_id,
                             texture_quality,
                             supports_bc,
+                            is_packed_atlas,
                         )?;
                         Some(self.get_or_upload(
                             render_ctx,

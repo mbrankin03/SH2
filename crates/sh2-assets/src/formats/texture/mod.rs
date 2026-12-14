@@ -25,6 +25,8 @@ mod shared_area_cache;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_cutout_sanitize;
+#[cfg(test)]
 mod tests_native_sh2ee;
 pub(crate) mod zip_archive;
 

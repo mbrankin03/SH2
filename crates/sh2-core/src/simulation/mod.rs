@@ -103,6 +103,14 @@ pub struct SimulationCore {
     tired_breath_latch: bool,
     /// When true, locomotion state changes do not overwrite the active animation clip.
     pub animation_locked: bool,
+    /// Active demo/cutscene mode flag (`sc->flag & 0x2000`, set by `SCNowDemoEventSwitch`
+    /// `0x0011e730` in `Chacter/m3_sc.c` / `sh2pc.exe` `FUN_00538990` `0x00538990`).
+    ///
+    /// When `true`, `PlayerFunction` (`0x0010ede0`, `Chacter/m3_play.c:4272-4305`) bypasses
+    /// gameplay input, locomotion, animation, and `PlayerCheckSound` (`0x00286000`) while
+    /// zeroing fatigue (`_DAT_003c83f0` / `DAT_01fb80f4`) and idle timer (`_DAT_003c83d4` /
+    /// `DAT_01fb80d8`).
+    pub demo_event_active: bool,
     /// Active scripted player event animation override (`PlayerEventAnimeSet` `0x00283950`,
     /// `EventExecItem` `0x001aa260` / `EvSubItemGetAndAnim` `0x001ac470`).
     pub event_anim: PlayerEventAnimState,
@@ -193,6 +201,7 @@ impl SimulationCore {
             flashlight_toggled_since_last_poll: None,
             tired_breath_latch: false,
             animation_locked: false,
+            demo_event_active: false,
             event_anim: PlayerEventAnimState::None,
             cam_event_road_locked: false,
             hero_head_bone_model: None,
@@ -250,96 +259,111 @@ impl SimulationCore {
         self.prev_player_position = self.scenario.player_position;
         self.prev_player_yaw = self.scenario.player_yaw;
 
-        // 1. Poll and update gamepad state
-        self.input.update();
-
-        // 2. Handle flashlight toggle (`LightSpotOnOffCheck` @ `SLUS_202.28` `0x001aad70`,
-        //    `EventMain` `0x001a7810:264-268` / `LightSpotOnOffSet` `0x001aadd0`).
-        if self.input.state.light_toggle_pressed
-            && self.scenario.has_flashlight()
-            && !self.scenario.flags.get(272)
-        {
-            let is_on = self.scenario.toggle_flashlight();
-            self.flashlight_toggled_since_last_poll = Some(is_on);
-        }
-
-        // 3. Update character position and turning via authentic PS2 locomotion controller + SH2-93 camera bridge
-        let dt = 1.0 / 60.0;
-        let (locomotion_in, is_tank) = self.prepare_locomotion_for_camera();
-
-        let out =
-            self.locomotion
-                .update(&locomotion_in, &mut self.scenario.player_yaw, dt, is_tank);
-
-        // Apply locomotion delta with collision wall pushback and floor sampling
-        let desired_pos = self.scenario.player_position + out.delta_position;
-        self.scenario.player_position = self.collision.resolve_character_movement(
-            self.scenario.player_position,
-            desired_pos,
-            &self.collision_config,
-        );
-        if let Some(sample) = self.collision.sample_floor_surface(
-            self.scenario.player_position.x,
-            self.scenario.player_position.z,
-            self.scenario.player_position.y,
-            self.collision_config.max_step_up,
-            crate::collision::PLAYER_HEIGHT_RAY_DOWN_NORMAL,
-        ) {
-            self.active_floor_material = sample.surface;
-            self.active_floor_normal = sample.normal;
-        } else {
-            self.active_floor_normal = Vec3::new(0.0, -1.0, 0.0);
-        }
-        if out.footstep_triggered {
-            self.footstep_triggered_since_last_poll = true;
-            self.blood_footstep_triggered = true;
-        }
-        let delta_mm = (self.scenario.player_position - self.prev_player_position).length();
-        let is_running = matches!(
-            out.state,
-            LocomotionState::Run1
-                | LocomotionState::Run2
-                | LocomotionState::Run3
-                | LocomotionState::StrafeLeftRun
-                | LocomotionState::StrafeRightRun
-        );
-        self.scenario
-            .playing_info
-            .record_move_distance(delta_mm, is_running);
-        if self.scenario.current_stage == 38 {
-            self.scenario.playing_info.boat_clear_time += dt;
-        }
-        self.last_locomotion = out;
-
-        // 3b. Synchronize character animation playback rate and gait phase with locomotion output (SH2-26 / 0x531a00)
-        if !self.animation_locked {
-            let cmd = LocomotionAnimationSync::resolve(
-                self.animation.state(),
-                &out,
-                &self.locomotion_clips,
-            );
-            self.animation.apply_locomotion_command(cmd);
-        } else {
-            self.animation.set_playback_rate_scale(1.0);
-        }
-
-        // Fixed tick dt is 1/60s (approx 16.666 ms)
-        self.animation.update(Duration::from_nanos(16_666_667));
-
-        // 3b-ii. James exhausted heavy breathing (`PlayerCheckSoundUpper` `0x00284fd0` /
-        // `sh2pc.exe` `FUN_0054a1d0`: SE `0x2B09` at volume `0.3` once per `TIRED_1` loop wrap
-        // when relative frame >= `1`).
-        if self.animation.state() == AnimationStateKind::Tired {
-            let rel_frame = self.animation.relative_frame_offset().floor() as i32;
-            if rel_frame < JAMES_TIRED_BREATH_TRIGGER_FRAME {
-                self.tired_breath_latch = false;
-            } else if !self.tired_breath_latch {
-                self.tired_breath_triggered_since_last_poll = true;
-                self.tired_breath_latch = true;
-            }
-        } else {
+        // `SLUS_202.28` `PlayerFunction` (`0x0010ede0`, `Chacter/m3_play.c:4272-4305`):
+        // When `sc->flag & 0x2000` (`SCNowDemoEventSwitch` `0x0011e730`) is set during a
+        // cutscene/FMV, skip gameplay input, locomotion, animation, and `PlayerCheckSound`
+        // (`0x00286000`), and zero fatigue (`_DAT_003c83f0`) + idle timer (`_DAT_003c83d4`).
+        let out = if self.demo_event_active {
+            self.locomotion.stamina_frames = 0.0;
+            self.locomotion.still_duration = 0.0;
+            self.tired_breath_triggered_since_last_poll = false;
             self.tired_breath_latch = false;
-        }
+            self.footstep_triggered_since_last_poll = false;
+            self.blood_footstep_triggered = false;
+            self.last_locomotion
+        } else {
+            // 1. Poll and update gamepad state
+            self.input.update();
+
+            // 2. Handle flashlight toggle (`LightSpotOnOffCheck` @ `SLUS_202.28` `0x001aad70`,
+            //    `EventMain` `0x001a7810:264-268` / `LightSpotOnOffSet` `0x001aadd0`).
+            if self.input.state.light_toggle_pressed
+                && self.scenario.has_flashlight()
+                && !self.scenario.flags.get(272)
+            {
+                let is_on = self.scenario.toggle_flashlight();
+                self.flashlight_toggled_since_last_poll = Some(is_on);
+            }
+
+            // 3. Update character position and turning via authentic PS2 locomotion controller + SH2-93 camera bridge
+            let dt = 1.0 / 60.0;
+            let (locomotion_in, is_tank) = self.prepare_locomotion_for_camera();
+
+            let out =
+                self.locomotion
+                    .update(&locomotion_in, &mut self.scenario.player_yaw, dt, is_tank);
+
+            // Apply locomotion delta with collision wall pushback and floor sampling
+            let desired_pos = self.scenario.player_position + out.delta_position;
+            self.scenario.player_position = self.collision.resolve_character_movement(
+                self.scenario.player_position,
+                desired_pos,
+                &self.collision_config,
+            );
+            if let Some(sample) = self.collision.sample_floor_surface(
+                self.scenario.player_position.x,
+                self.scenario.player_position.z,
+                self.scenario.player_position.y,
+                self.collision_config.max_step_up,
+                crate::collision::PLAYER_HEIGHT_RAY_DOWN_NORMAL,
+            ) {
+                self.active_floor_material = sample.surface;
+                self.active_floor_normal = sample.normal;
+            } else {
+                self.active_floor_normal = Vec3::new(0.0, -1.0, 0.0);
+            }
+            if out.footstep_triggered {
+                self.footstep_triggered_since_last_poll = true;
+                self.blood_footstep_triggered = true;
+            }
+            let delta_mm = (self.scenario.player_position - self.prev_player_position).length();
+            let is_running = matches!(
+                out.state,
+                LocomotionState::Run1
+                    | LocomotionState::Run2
+                    | LocomotionState::Run3
+                    | LocomotionState::StrafeLeftRun
+                    | LocomotionState::StrafeRightRun
+            );
+            self.scenario
+                .playing_info
+                .record_move_distance(delta_mm, is_running);
+            if self.scenario.current_stage == 38 {
+                self.scenario.playing_info.boat_clear_time += dt;
+            }
+            self.last_locomotion = out;
+
+            // 3b. Synchronize character animation playback rate and gait phase with locomotion output (SH2-26 / 0x531a00)
+            if !self.animation_locked {
+                let cmd = LocomotionAnimationSync::resolve(
+                    self.animation.state(),
+                    &out,
+                    &self.locomotion_clips,
+                );
+                self.animation.apply_locomotion_command(cmd);
+            } else {
+                self.animation.set_playback_rate_scale(1.0);
+            }
+
+            // Fixed tick dt is 1/60s (approx 16.666 ms)
+            self.animation.update(Duration::from_nanos(16_666_667));
+
+            // 3b-ii. James exhausted heavy breathing (`PlayerCheckSoundUpper` `0x00284fd0` /
+            // `sh2pc.exe` `FUN_0054a1d0`: SE `0x2B09` at volume `0.3` once per `TIRED_1` loop wrap
+            // when relative frame >= `1`).
+            if self.animation.state() == AnimationStateKind::Tired {
+                let rel_frame = self.animation.relative_frame_offset().floor() as i32;
+                if rel_frame < JAMES_TIRED_BREATH_TRIGGER_FRAME {
+                    self.tired_breath_latch = false;
+                } else if !self.tired_breath_latch {
+                    self.tired_breath_triggered_since_last_poll = true;
+                    self.tired_breath_latch = true;
+                }
+            } else {
+                self.tired_breath_latch = false;
+            }
+            out
+        };
 
         // 3c. Step pocket flashlight sweep at 60 Hz
         self.flashlight_sweep.tick(

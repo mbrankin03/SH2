@@ -52,8 +52,25 @@ pub const MKN_REPEAT_ATTACK_PROBABILITY: [f32; 4] = [0.0, 0.0, 0.2, 0.6];
 pub const MKN_ATTACK_SPEED_SCALE: [f32; 4] = [0.5, 0.8, 1.0, 1.2];
 
 /// Authentic `SLUS_202.28` `EnMKNAnime[2]` (`mkn_anim[1]` @ `0x0038ae7c`, `aid 5101`: 24 frames at 30 fps)
-/// hesitation clip duration in seconds (`24.0 / 30.0 = 0.80s`).
+/// single-loop hesitation clip duration in seconds (`24.0 / 30.0 = 0.80s`).
 pub const MKN_HESITATION_DURATION_SECS: f32 = 24.0 / 30.0;
+
+/// Computes the exact `SLUS_202.28` `enMKNSetMoveCount` (`0x001575c0`, `en_mkn.c:1990-2000`) /
+/// `sh2pc.exe` `FUN_004c1890` (`0x004c1890`) + `enSetAnimeCount` (`0x00146b40` / `sh2pc.exe`
+/// `FUN_004a80e0` `0x004a80e0`) deterministic (zero-sway mean) hesitation duration in seconds.
+///
+/// `enMKNSetMoveCount` draws `shSway1f(-2.0, 0.5)` (`sh2pc.exe` `FUN_00448770`, symmetric
+/// zero-mean hyperbolic sway in `(-2.0, +2.0]`, giving `3..=7` half-cycles around the
+/// deterministic zero-sway mean `n = (int)(6.0 - mode * 0.2)`) and passes `n << 11` into
+/// `enSetAnimeCount`, which computes `(param_2 * frames * 0x960) >> 12 = (n * 0.5) * (frames * 0x960)`,
+/// yielding `n * 0.5` cycles of `EnMKNAnime[2]` (`mkn_anim[1]` @ `0x0038ae7c`, 24 frames @ 30 fps
+/// = `0.80s` per cycle): `[2.40s, 2.00s, 2.00s, 2.00s]` for `[Beginner, Easy, Normal, Hard]`.
+#[must_use]
+pub fn mkn_hesitation_duration_secs(difficulty: DifficultyLevel) -> f32 {
+    let mode = difficulty.as_index() as f32;
+    let half_cycles = (6.0 - mode * 0.2).floor().max(1.0);
+    (half_cycles * 0.5) * MKN_HESITATION_DURATION_SECS
+}
 
 /// Authentic `SLUS_202.28` `EnMKNAnime[1]` (`mkn_anim[2]` @ `0x0038ae88`, `aid 5102`: frames `24..=54`,
 /// 31 frames @ 30 fps) walk cycle length used for the `enMKNCtrlChase` (`0x001551a0`, `en_mkn.c:944, 951`)

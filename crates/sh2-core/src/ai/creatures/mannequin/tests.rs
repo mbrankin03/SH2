@@ -183,21 +183,22 @@ fn test_sh2_241_mannequin_reaction_window_and_walk_loop_gate() {
     );
 
     // 2. `Precaution` (`enMKNCtrlPrecaution` `0x00155040`, `en_mkn.c:873-897`) must wait for the
-    //    `0.80s` (`24 / 30`) `EnMKNAnime[2]` clip to complete before transitioning to `Attack`.
+    //    `enMKNSetMoveCount` (`0x001575c0`) + `enSetAnimeCount` (`0x00146b40`) hesitation window
+    //    (`2.00s` on Normal = `2.5` cycles of `0.80s` `EnMKNAnime[2]`) before transitioning to `Attack`.
     let mut mkn_prec = MannequinController::new(21, Vec3::ZERO, 0.0, DifficultyLevel::Normal);
     mkn_prec.state = MknState::Precaution;
     mkn_prec.sub_state = 0;
     mkn_prec.state_timer = 0.0;
     let front_close = PerceivableTarget::new(Vec3::new(0.0, 0.0, 600.0), PI, false, false);
-    for tick in 0..47 {
+    for tick in 0..119 {
         mkn_prec.update(&front_close, RoomLighting::Lit, DifficultyLevel::Normal, dt);
         assert_eq!(
             mkn_prec.state,
             MknState::Precaution,
-            "Mannequin Precaution must hold for full 0.80s clip before Attack (exited at tick {tick})"
+            "Mannequin Precaution must hold for full 2.00s enMKNSetMoveCount window before Attack (exited at tick {tick})"
         );
     }
-    // Tick 48 (`0.79999995s` in f32) -> tick 49 (`0.8167s >= 0.80s`) exits Precaution into Attack.
+    // Tick 120..=121 (`>= 2.00s`) exits Precaution into Attack.
     for _ in 0..2 {
         mkn_prec.update(&front_close, RoomLighting::Lit, DifficultyLevel::Normal, dt);
         if mkn_prec.state == MknState::Attack {

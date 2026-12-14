@@ -198,3 +198,91 @@ fn test_sh2_277_reset_for_title_menu_clears_dead_state_footsteps_and_inputs() {
     assert!(!sim.footstep_triggered_since_last_poll);
     assert!(!sim.blood_footstep_triggered);
 }
+
+#[test]
+fn test_sh2_310_demo_event_zeroes_stamina_exits_tired_and_suppresses_exhaustion_sfx() {
+    let mut sim = SimulationCore::new(ScenarioKind::LetterFromSilentHeaven);
+    // Simulate James arriving at a cutscene trigger (e.g. `cb54`) while exhausted in `Tired`.
+    sim.locomotion.stamina_frames = 550.0;
+    sim.locomotion.still_duration = 4.5;
+    sim.locomotion.state = LocomotionState::Tired;
+    sim.animation
+        .transition_to(AnimationStateKind::Tired, sim.locomotion_clips.tired);
+
+    // Sanity check: during normal gameplay, `TIRED_1` triggers `SE_JAMES_TIRED_BREATH` (`0x2B09`).
+    let mut fired_before = false;
+    for _ in 0..40 {
+        sim.tick();
+        if sim.tired_breath_triggered_since_last_poll {
+            sim.tired_breath_triggered_since_last_poll = false;
+            fired_before = true;
+            break;
+        }
+    }
+    assert!(
+        fired_before,
+        "Exhausted gameplay James must trigger SE 0x2B09 before cutscene entry"
+    );
+
+    // Enter demo-event mode (`SCNowDemoEventSwitch(sc, 1)` `0x0011e730` / `FUN_00538990`).
+    sim.tired_breath_triggered_since_last_poll = true;
+    sim.set_demo_event_active(true);
+    assert!(sim.demo_event_active);
+    assert_eq!(sim.locomotion.stamina_frames, 0.0);
+    assert_eq!(sim.locomotion.still_duration, 0.0);
+    assert_eq!(sim.locomotion.state, LocomotionState::Stand);
+    assert_eq!(sim.animation.state(), AnimationStateKind::Idle);
+    assert!(!sim.tired_breath_triggered_since_last_poll);
+
+    // Step 5 seconds (300 ticks) of active cutscene: `PlayerFunction` (`0x0010ede0`) skips
+    // locomotion/animation/`PlayerCheckSound` and keeps fatigue + idle timer zeroed.
+    sim.locomotion.stamina_frames = 400.0;
+    sim.locomotion.still_duration = 2.0;
+    for tick in 0..300 {
+        sim.tick();
+        assert_eq!(
+            sim.locomotion.stamina_frames, 0.0,
+            "stamina_frames must stay zeroed during demo event (tick {tick})"
+        );
+        assert_eq!(
+            sim.locomotion.still_duration, 0.0,
+            "still_duration must stay zeroed during demo event (tick {tick})"
+        );
+        assert!(
+            !sim.tired_breath_triggered_since_last_poll,
+            "SE 0x2B09 must never trigger during demo event (tick {tick})"
+        );
+    }
+
+    // Exit demo-event mode (`SCNowDemoEventSwitch(sc, 0)` + `sh2pc.exe` `FUN_0053b4a0`):
+    // gameplay resumes cleanly in `Stand` without lingering exhaustion breathing.
+    sim.set_demo_event_active(false);
+    assert!(!sim.demo_event_active);
+    for tick in 0..120 {
+        sim.tick();
+        assert_eq!(sim.locomotion.state, LocomotionState::Stand);
+        assert!(
+            !sim.tired_breath_triggered_since_last_poll,
+            "No stale exhaustion SFX after cutscene exit (tick {tick})"
+        );
+    }
+}
+
+#[test]
+fn test_sh2_310_clear_event_anim_preserves_demo_event_active() {
+    // `clear_event_anim()` maps to `SCNowPlayableEventSwitch` (bit `0x4000`, `0x0011e770`)
+    // and must NOT clear `demo_event_active` (`SCNowDemoEventSwitch` bit `0x2000`, `0x0011e730`).
+    let mut sim = SimulationCore::new(ScenarioKind::LetterFromSilentHeaven);
+    sim.start_event_anim(0x4e21);
+    sim.set_demo_event_active(true);
+    assert!(sim.demo_event_active);
+    assert!(sim.animation_locked);
+
+    sim.clear_event_anim();
+
+    assert!(
+        sim.demo_event_active,
+        "clear_event_anim() must not clear SCNowDemoEventSwitch (0x2000) demo_event_active"
+    );
+    assert!(!sim.animation_locked);
+}

@@ -175,7 +175,15 @@ impl MannequinController {
             }
 
             MknState::Precaution => {
-                self.step_precaution(notice, dist, target_dir, feel_range, rot_speed_rad_s, dt);
+                self.step_precaution(
+                    notice,
+                    dist,
+                    target_dir,
+                    difficulty,
+                    feel_range,
+                    rot_speed_rad_s,
+                    dt,
+                );
             }
 
             MknState::Chase => {

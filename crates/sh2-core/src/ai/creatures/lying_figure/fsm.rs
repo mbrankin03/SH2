@@ -142,9 +142,16 @@ impl LyingFigureController {
             }
 
             ScuState::Precaution => {
-                // `enSCUCtrlPrecaution` (`SLUS_202.28` `0x00160fe0` lines 508-533):
-                // Turns at `enSCUGetRotSpeed`; transitions on `enSCUCanSeePlayer` (`2`->Attack,
-                // `1` && `dist > 500.0` -> Chase, else `dist > attack_range` -> Wander).
+                // `enSCUCtrlPrecaution` (`SLUS_202.28` `0x00160fe0`, `en_scu.c:489-546` /
+                // `sh2pc.exe` `FUN_004c53e0` `0x004c53e0`, `sh2pc_004c0000.c:1779-1839`):
+                // On entry (`sub_state == 0`), calls `enSCUAnimeReset(work, 2)` -> `EnSCUAnime[2]`
+                // (`STAND`) + `enSCUSetMoveCount` (`0x00164cd0`). Turns toward the player every
+                // tick at `enSCUGetRotSpeed`, and gates ALL state transitions (`Attack` / `Chase`
+                // / `Wander` / reset) behind `*(i32*)(work + 0x14) == -1`
+                // (`scu_hesitation_duration_secs(difficulty)`).
+                if self.sub_state == 0 {
+                    self.sub_state = 1;
+                }
                 let aim_dir = if notice == SensoryNotice::None {
                     self.tribe_alert_target.map_or(target_dir, |p| {
                         (p.x - self.position.x).atan2(p.z - self.position.z)
@@ -153,26 +160,28 @@ impl LyingFigureController {
                     target_dir
                 };
                 self.turn_towards(aim_dir, rot_speed_rad_s * dt);
-                if notice == SensoryNotice::InAttackRange {
-                    self.state = ScuState::Attack;
-                    self.sub_state = 0;
-                    self.state_timer = 0.0;
-                } else if notice == SensoryNotice::VisualContact && dist > 500.0 {
-                    self.state = ScuState::Chase;
-                    self.sub_state = 0;
-                    self.state_timer = 0.0;
-                    self.path_state.init(self.yaw);
-                } else if notice == SensoryNotice::None
-                    && tribe_alert_pos.is_none()
-                    && dist > self.sensory.attack_ranges[diff_idx]
-                    // Transitional clip-end stand-in (`0.5s`): `enSCUCtrlPrecaution` (`0x00160fe0`)
-                    // checks `.anm` completion (`*(short *)(work + 0x14) == -1`) once animation
-                    // playback state is plumbed into `update()`.
-                    && self.state_timer >= 0.5
-                {
-                    self.state = ScuState::Wander;
-                    self.sub_state = 0;
-                    self.state_timer = 0.0;
+                if self.state_timer >= scu_hesitation_duration_secs(difficulty) {
+                    if notice == SensoryNotice::InAttackRange {
+                        self.state = ScuState::Attack;
+                        self.sub_state = 0;
+                        self.state_timer = 0.0;
+                    } else if notice == SensoryNotice::VisualContact && dist > 500.0 {
+                        self.state = ScuState::Chase;
+                        self.sub_state = 0;
+                        self.state_timer = 0.0;
+                        self.path_state.init(self.yaw);
+                    } else if notice == SensoryNotice::None
+                        && tribe_alert_pos.is_none()
+                        && dist > self.sensory.attack_ranges[diff_idx]
+                    {
+                        self.state = ScuState::Wander;
+                        self.sub_state = 0;
+                        self.state_timer = 0.0;
+                    } else {
+                        // `enSCUAnimeReset(param_1, 2)` (`en_scu.c:523` / `sh2pc.exe`
+                        // `sh2pc_004c0000.c:1831-1832`): hold another `enSCUSetMoveCount` cycle.
+                        self.state_timer = 0.0;
+                    }
                 }
             }
 

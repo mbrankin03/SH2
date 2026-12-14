@@ -191,6 +191,9 @@ impl OptionsMenu {
                     !self.draft_config.game.enable_free_item_orbit;
             }
             17 => {
+                if !self.sh2ee_installed {
+                    return Some(OptionsSoundCue::None);
+                }
                 self.draft_config.game.enable_cutscene_unequip =
                     !self.draft_config.game.enable_cutscene_unequip;
             }
@@ -205,7 +208,14 @@ impl OptionsMenu {
                 self.draft_config.video.font_renderer =
                     self.draft_config.video.font_renderer.toggle();
             }
-            21 if self.audio_pack_status.both_detected() => self.cycle_audio_pack_gated(forward),
+            21 => {
+                if !self.sh2ee_installed {
+                    return Some(OptionsSoundCue::None);
+                }
+                self.draft_config.game.enable_sh2ee_world_fixes =
+                    !self.draft_config.game.enable_sh2ee_world_fixes;
+            }
+            22 if self.audio_pack_status.both_detected() => self.cycle_audio_pack_gated(forward),
             idx if idx == self.enhanced_credits_row_index() => {
                 self.open_credits_attribution();
                 return Some(OptionsSoundCue::CursorMove);

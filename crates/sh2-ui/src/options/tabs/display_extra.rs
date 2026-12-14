@@ -205,7 +205,9 @@ impl OptionsMenu {
             )),
             17 => Some((
                 "Cutscene Unequip",
-                Cow::Borrowed(if self.draft_config.game.enable_cutscene_unequip {
+                Cow::Borrowed(if !self.sh2ee_installed {
+                    "LOCKED (Requires SH2:EE)"
+                } else if self.draft_config.game.enable_cutscene_unequip {
                     "ON (Hide Weapon)"
                 } else {
                     "OFF (Original PS2)"
@@ -228,7 +230,17 @@ impl OptionsMenu {
                 }),
             )),
             20 => Some(("Font Renderer", Cow::Borrowed(v.font_renderer.label()))),
-            21 if self.audio_pack_status.both_detected() => {
+            21 => Some((
+                "World Fixes (SH2:EE)",
+                Cow::Borrowed(if !self.sh2ee_installed {
+                    "LOCKED (Requires SH2:EE)"
+                } else if self.draft_config.game.enable_sh2ee_world_fixes {
+                    "ON (SH2:EE)"
+                } else {
+                    "OFF (PS2 1:1)"
+                }),
+            )),
+            22 if self.audio_pack_status.both_detected() => {
                 Some(("Audio Pack", Cow::Borrowed(a.audio_pack_source.label())))
             }
             idx if idx == self.enhanced_credits_row_index() => {

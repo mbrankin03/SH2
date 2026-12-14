@@ -127,10 +127,13 @@ pub fn localize_mes_path(en_path: &str, lang_code: char) -> String {
     }
 }
 
-/// Loads and parses a localized `.mes` table from `roots` (trying `sh2e/` before `data/` when
-/// `prefer_sh2ee` is true, or `data/` first otherwise), falling back cleanly to English (`_e.mes`)
-/// if the localized file is absent or unreadable (`SH2-262`).
+/// Loads and parses a localized `.mes` table from `roots` (`SH2-262`, `SH2-301`):
+/// - When `prefer_sh2ee` is `true`, tries `sh2e/` first and falls back to retail `data/`
+///   (logging a warning if a `sh2e/` override fails to parse).
+/// - When `prefer_sh2ee` is `false` (strict 1:1 Vanilla PS2/PC mode), reads **only** from
+///   retail `data/` and never touches `sh2e/`.
 ///
+/// Falls back cleanly to English (`_e.mes`) if the localized file is absent or unreadable.
 /// `en_rel_path` should be relative to the `data/`/`sh2e/` directory (e.g.
 /// `"etc/message/common_msg_e.mes"`), though a leading `"data/"` prefix is stripped automatically.
 #[must_use]
@@ -141,19 +144,27 @@ pub fn load_localized_mes_table(
     prefer_sh2ee: bool,
 ) -> Option<MessageTable> {
     let rel = en_rel_path.strip_prefix("data/").unwrap_or(en_rel_path);
-    let subdirs: [&str; 2] = if prefer_sh2ee {
-        ["sh2e", "data"]
+    let subdirs: &[&str] = if prefer_sh2ee {
+        &["sh2e", "data"]
     } else {
-        ["data", "sh2e"]
+        &["data"]
     };
 
     let try_load = |rel_path: &str| -> Option<MessageTable> {
         for root in roots {
-            for sub in &subdirs {
+            for &sub in subdirs {
                 let path = root.join(sub).join(rel_path);
                 if let Ok(bytes) = std::fs::read(&path) {
-                    if let Ok(table) = parse_mes(&bytes) {
-                        return Some(table);
+                    match parse_mes(&bytes) {
+                        Ok(table) => return Some(table),
+                        Err(err) if sub == "sh2e" => {
+                            tracing::warn!(
+                                path = %path.display(),
+                                error = %err,
+                                "SH2:EE .mes override failed to parse; falling back to retail data/"
+                            );
+                        }
+                        Err(_) => {}
                     }
                 }
             }

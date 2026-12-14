@@ -104,9 +104,9 @@ impl OptionsMenu {
     #[must_use]
     pub(crate) fn enhanced_credits_row_index(&self) -> usize {
         if self.audio_pack_status.both_detected() {
-            22
+            23
         } else {
-            21
+            22
         }
     }
 

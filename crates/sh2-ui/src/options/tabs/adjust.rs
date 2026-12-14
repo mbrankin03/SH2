@@ -274,6 +274,9 @@ impl OptionsMenu {
             }
             4 => self.draft_config.game.save_anywhere = !self.draft_config.game.save_anywhere,
             5 => {
+                if !self.sh2ee_installed {
+                    return Some(OptionsSoundCue::None);
+                }
                 self.draft_config.game.enable_delayed_fade_in =
                     !self.draft_config.game.enable_delayed_fade_in;
             }

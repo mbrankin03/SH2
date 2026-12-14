@@ -106,6 +106,7 @@ impl AppConfig {
                 self.video.enable_fire_heat_haze = false;
                 self.video.enable_spark_flash_lights = false;
                 self.video.enable_enhanced_rain = false;
+                self.video.enable_enhanced_title_screen = false;
                 self.video.enable_forward_fog_parallax = false;
                 self.video.contact_gtao = false;
                 self.video.clustered_lighting = false;
@@ -169,6 +170,7 @@ impl AppConfig {
                 self.video.enable_fire_heat_haze = false;
                 self.video.enable_spark_flash_lights = false;
                 self.video.enable_enhanced_rain = true;
+                self.video.enable_enhanced_title_screen = true;
                 self.video.enable_forward_fog_parallax = false;
                 self.video.contact_gtao = false;
                 self.video.clustered_lighting = false;
@@ -228,6 +230,7 @@ impl AppConfig {
                 self.video.enable_fire_heat_haze = true;
                 self.video.enable_spark_flash_lights = true;
                 self.video.enable_enhanced_rain = true;
+                self.video.enable_enhanced_title_screen = true;
                 self.video.enable_forward_fog_parallax = true;
                 self.video.contact_gtao = true;
                 self.video.clustered_lighting = true;
@@ -290,6 +293,7 @@ impl AppConfig {
             && !self.video.enable_fire_heat_haze
             && !self.video.enable_spark_flash_lights
             && !self.video.enable_enhanced_rain
+            && !self.video.enable_enhanced_title_screen
             && !self.video.enable_forward_fog_parallax
             && !self.video.contact_gtao
             && !self.video.clustered_lighting

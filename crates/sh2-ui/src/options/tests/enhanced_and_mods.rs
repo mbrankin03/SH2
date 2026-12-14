@@ -11,7 +11,7 @@ fn test_enhanced_tab_version_presets_and_custom_detection() {
 
     let mut menu = OptionsMenu::new(AppConfig::default());
     menu.active_tab = OptionsTab::Enhanced;
-    assert_eq!(menu.item_count(), 23);
+    assert_eq!(menu.item_count(), 24);
     assert!(!menu.draft_config.game.enable_secondary_physics);
     assert!(!menu.draft_config.game.enable_foot_ik);
     assert!(!menu.draft_config.game.enable_persistent_blood_decals);
@@ -232,4 +232,93 @@ fn hdr_wizard_3column_renders_and_adjusts_all_rows() {
         .filter(|p| p[3] > 0)
         .count();
     assert_eq!(non_zero, 1920 * 1080);
+}
+
+#[test]
+fn test_sh2_301_world_fixes_row_toggle_and_install_gating() {
+    use sh2_assets::Sh2eeInstallStatus;
+    use sh2_core::config::EnhancedPreset;
+
+    // 1. Without sh2e/ installed: row 21 shows LOCKED (Requires SH2:EE) and cannot be toggled.
+    let mut cfg = AppConfig::default();
+    cfg.apply_enhanced_preset(EnhancedPreset::Ps2Authentic);
+    let mut menu = OptionsMenu::new(cfg);
+    menu.set_sh2ee_install_status(&Sh2eeInstallStatus::default(), None);
+    menu.active_tab = OptionsTab::Enhanced;
+    menu.selected_index = 21;
+
+    let (label, val) = menu.item_display(21).expect("World Fixes row");
+    assert_eq!(label, "World Fixes (SH2:EE)");
+    assert_eq!(val, "LOCKED (Requires SH2:EE)");
+    assert_eq!(menu.adjust_value(1), OptionsSoundCue::None);
+    assert!(!menu.draft_config.game.enable_sh2ee_world_fixes);
+
+    // 2. With sh2e/ installed: PS2 Authentic shows OFF (PS2 1:1), toggling enables ON (SH2:EE).
+    let installed = Sh2eeInstallStatus {
+        sh2e_dir_present: true,
+        ..Sh2eeInstallStatus::default()
+    };
+    menu.set_sh2ee_install_status(&installed, None);
+    let (_, val_off) = menu.item_display(21).expect("World Fixes row");
+    assert_eq!(val_off, "OFF (PS2 1:1)");
+
+    assert_eq!(menu.adjust_value(1), OptionsSoundCue::ValueChange);
+    assert!(menu.draft_config.game.enable_sh2ee_world_fixes);
+    let (_, val_on) = menu.item_display(21).expect("World Fixes row");
+    assert_eq!(val_on, "ON (SH2:EE)");
+    assert_eq!(
+        menu.draft_config.detect_enhanced_preset(),
+        EnhancedPreset::Custom
+    );
+
+    // Toggling back returns to OFF (PS2 1:1) and restores Ps2Authentic preset detection.
+    assert_eq!(menu.adjust_value(-1), OptionsSoundCue::ValueChange);
+    assert!(!menu.draft_config.game.enable_sh2ee_world_fixes);
+    assert_eq!(
+        menu.draft_config.detect_enhanced_preset(),
+        EnhancedPreset::Ps2Authentic
+    );
+
+    // Optional Layer 4 visual proof PNG export when `SH2_PREVIEW_OUT` is set.
+    if let Ok(out_dir) = std::env::var("SH2_PREVIEW_OUT") {
+        let _ = std::fs::create_dir_all(&out_dir);
+        let font = crate::atlas_font::AtlasFont::load_embedded();
+        menu.scroll_offset = 14;
+        menu.selected_index = 21;
+
+        // Snapshot A: OFF (PS2 1:1) with sh2e/ installed
+        let mut rast_off = crate::font::TextRasterizer::new(1280, 960);
+        draw_options_screen(&menu, &font, &mut rast_off);
+        let _ = image::save_buffer(
+            format!("{out_dir}/sh2_301_world_fixes_off_ps2.png"),
+            &rast_off.pixels,
+            rast_off.width as u32,
+            rast_off.height as u32,
+            image::ColorType::Rgba8,
+        );
+
+        // Snapshot B: ON (SH2:EE)
+        menu.adjust_value(1);
+        let mut rast_on = crate::font::TextRasterizer::new(1280, 960);
+        draw_options_screen(&menu, &font, &mut rast_on);
+        let _ = image::save_buffer(
+            format!("{out_dir}/sh2_301_world_fixes_on_sh2ee.png"),
+            &rast_on.pixels,
+            rast_on.width as u32,
+            rast_on.height as u32,
+            image::ColorType::Rgba8,
+        );
+
+        // Snapshot C: LOCKED (Requires SH2:EE) when sh2e/ is absent
+        menu.set_sh2ee_install_status(&Sh2eeInstallStatus::default(), None);
+        let mut rast_locked = crate::font::TextRasterizer::new(1280, 960);
+        draw_options_screen(&menu, &font, &mut rast_locked);
+        let _ = image::save_buffer(
+            format!("{out_dir}/sh2_301_world_fixes_locked.png"),
+            &rast_locked.pixels,
+            rast_locked.width as u32,
+            rast_locked.height as u32,
+            image::ColorType::Rgba8,
+        );
+    }
 }

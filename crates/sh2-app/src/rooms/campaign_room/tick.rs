@@ -78,6 +78,14 @@ pub(super) fn tick_and_render_3d(
             prog_or_elevator_active,
             &mut gp,
         );
+        if (state.campaign_pending_input.prog_dir_down
+            & (sh2_core::events::PROG_KEY_LEFT | sh2_core::events::PROG_KEY_RIGHT))
+            != 0
+            && state.campaign_messages.toggle_yes_no_selection()
+        {
+            state.campaign_pending_input.prog_dir_down &=
+                !(sh2_core::events::PROG_KEY_LEFT | sh2_core::events::PROG_KEY_RIGHT);
+        }
         state.frame_gamepad_snapshot = Some(gp);
         dir_held
     } else {

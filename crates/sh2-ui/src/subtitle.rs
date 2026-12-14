@@ -168,6 +168,72 @@ pub fn draw_subtitle_spans_ps2(
     }
 }
 
+/// Draws the 1:1 PS2 `fontSetYesNo` (`SLUS_202.28` `0x001b5d00`) + `fontPutYesNoSelectBar`
+/// (`0x001b90a0`) `"Yes"` / `"No"` choice row directly beneath an active subtitle prompt.
+///
+/// - Horizontal offsets: `YES_NO_YES_CENTER_X = 200` (`-56` virtual px from `256` center) and
+///   `YES_NO_NO_CENTER_X = 312` (`+56` virtual px from `256` center), scaled by `x_scale = 1.25`.
+/// - Selection bar color: `YES_NO_BAR_RGB = [0x10, 0x20, 0xC0]` (`0xC02010` ABGR).
+/// - `selected_index`: `0` = `"Yes"`, `1` = `"No"`.
+pub fn draw_yes_no_prompt_ps2(
+    rast: &mut TextRasterizer,
+    game_root: Option<&Path>,
+    prompt_line_count: usize,
+    selected_index: u8,
+) {
+    let lines = prompt_line_count.max(1);
+    let layout = compute_ps2_subtitle_layout(rast.height, lines);
+    let scale_y = rast.height.max(1) as f32 / PS2_FONT_VIRTUAL_HEIGHT;
+    let y = (layout.top_y_px + lines * layout.line_step_px)
+        .min(rast.height.saturating_sub(layout.line_step_px));
+    let center_x = rast.width as f32 * 0.5;
+    let half_offset_px =
+        ((crate::mes::YES_NO_NO_CENTER_X - crate::mes::YES_NO_YES_CENTER_X) as f32 * 0.5)
+            * layout.x_scale
+            * scale_y;
+    let yes_cx = (center_x - half_offset_px).round().max(0.0) as usize;
+    let no_cx = (center_x + half_offset_px).round().max(0.0) as usize;
+
+    let font = AtlasFont::shared(game_root);
+    let yes_w = font.text_width_aspect("Yes", layout.px_height, layout.x_scale);
+    let no_w = font.text_width_aspect("No", layout.px_height, layout.x_scale);
+    let pad_x = ((12.0 * layout.x_scale * scale_y).round() as usize).max(6);
+    let bar_h = layout.line_step_px;
+
+    let (sel_cx, sel_w) = if selected_index == 0 {
+        (yes_cx, yes_w)
+    } else {
+        (no_cx, no_w)
+    };
+    let bar_w = sel_w + pad_x * 2;
+    let bar_x = sel_cx.saturating_sub(bar_w / 2);
+    // Mid-pulse alpha from `fontBarBlink` (`0x001b74c0`, GS `48 / 128` -> ~96..160 in 0..255).
+    let [r, g, b] = crate::mes::YES_NO_BAR_RGB;
+    rast.fill_rect(bar_x, y, bar_w, bar_h, [r, g, b, 144]);
+
+    let (top_rgb, bot_rgb) = crate::mes::font_set_color(0, true);
+    let top = ps2_font_rgb_to_rgba8(top_rgb);
+    let bot = ps2_font_rgb_to_rgba8(bot_rgb);
+    font.draw_line_gradient_aspect(
+        rast,
+        "Yes",
+        (yes_cx.saturating_sub(yes_w / 2), y),
+        layout.px_height,
+        layout.x_scale,
+        (top, bot),
+        true,
+    );
+    font.draw_line_gradient_aspect(
+        rast,
+        "No",
+        (no_cx.saturating_sub(no_w / 2), y),
+        layout.px_height,
+        layout.x_scale,
+        (top, bot),
+        true,
+    );
+}
+
 /// Draws a (possibly multi-line) subtitle using the exact 1:1 PS2/SH2:EE layout, glyph scale,
 /// horizontal `4:3` pixel aspect (`1.25`), line spacing (`30 / 480`), bottom safe-area anchor
 /// (`0x8DC` in `fontPrintStrMain` `0x001b4a10` / `sh2pc.exe` `0x0047faa0`), and `(+1, +1)` virtual

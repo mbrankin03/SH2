@@ -247,6 +247,7 @@ pub(super) fn render_hud(
         .campaign_messages
         .active_page_spans()
         .map(<[(u8, String)]>::to_vec);
+    let active_yes_no = state.campaign_messages.active_yes_no_selected();
 
     let active_elevator = state.sim_core.scenario.active_elevator.clone();
     let active_puzzle_hud = state.sim_core.scenario.prog_runner.active_puzzle_hud(
@@ -324,6 +325,7 @@ pub(super) fn render_hud(
         } else {
             h.write_u8(0);
         }
+        h.write_u8(active_yes_no.map_or(0, |s| s + 1));
         h.write_u8(fade_u8);
         let fp = h.finish();
 
@@ -361,6 +363,15 @@ pub(super) fn render_hud(
                     messages::draw_campaign_message_spans(&mut state.menu_rasterizer, spans);
                 } else {
                     messages::draw_campaign_message(&mut state.menu_rasterizer, text);
+                }
+                if let Some(yes_no_sel) = active_yes_no {
+                    let prompt_lines = text.split('\n').count().max(1);
+                    sh2_ui::subtitle::draw_yes_no_prompt_ps2(
+                        &mut state.menu_rasterizer,
+                        None,
+                        prompt_lines,
+                        yes_no_sel,
+                    );
                 }
             }
             if fade_u8 > 0 {

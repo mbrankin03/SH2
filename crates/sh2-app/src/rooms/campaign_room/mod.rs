@@ -83,6 +83,17 @@ pub(crate) fn apply_campaign_confirm_or_cancel(
             true
         }
         messages::MessageInputOutcome::NotActive => {
+            if let Some(choice) = campaign_messages.active_yes_no_selected() {
+                // `EvSubQuestion` (`0x004a2330`) / `fontGetYesNo` (`0x0047ed70`):
+                // Confirm with `No` (`1`) selected or Cancel routes `cancel_pressed` (`PROG_KEY_B`);
+                // Confirm with `Yes` (`0`) selected routes `action_pressed` (`PROG_KEY_A`).
+                if cancel_edge || (confirm_edge && choice != 0) {
+                    pending.cancel_pressed = true;
+                } else if confirm_edge {
+                    pending.action_pressed = true;
+                }
+                return true;
+            }
             if confirm_edge {
                 pending.action_pressed = true;
                 pending.confirm_terminal_exit = true;
@@ -375,6 +386,13 @@ impl RoomController for CampaignRoomController {
             if dir_bit != 0 {
                 if pressed {
                     if !repeat {
+                        if (dir_bit
+                            & (sh2_core::events::PROG_KEY_LEFT | sh2_core::events::PROG_KEY_RIGHT))
+                            != 0
+                            && state.campaign_messages.toggle_yes_no_selection()
+                        {
+                            return;
+                        }
                         state.campaign_pending_input.prog_dir_down |= dir_bit;
                     }
                     state.campaign_pending_input.prog_dir_held |= dir_bit;

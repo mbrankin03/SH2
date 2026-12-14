@@ -10,7 +10,7 @@
 use std::path::PathBuf;
 
 use sh2_assets::formats::mes::{
-    interpolate_mes_colored_spans, interpolate_mes_slots, MessageTable,
+    interpolate_mes_colored_spans, interpolate_mes_slots, MesLayoutOp, MesPageMeta, MessageTable,
 };
 use sh2_assets::AssetPathResolver;
 use sh2_core::config::GameLanguage;
@@ -55,10 +55,15 @@ pub(crate) struct ActiveCampaignMessage {
     pub pages: Vec<String>,
     /// Decoded colored spans (`(fontSetColor idx, text)`) per page (`fontPrintStrMain` `0x001b4a10`).
     pub colored_pages: Vec<Vec<(u8, String)>>,
+    /// Per-page `end_ctrl` and layout opcode metadata (`MesLayoutOp::YesNoPrompt`, etc.).
+    pub page_meta: Vec<MesPageMeta>,
     /// Zero-based current page index (`0..pages.len()`).
     pub page_idx: usize,
     /// `true` when driven continuously by an active `StageProgramRunner` (`ev_prog`).
     pub driven_by_program: bool,
+    /// Active Yes/No prompt selection (`Some(0)` = Yes, `Some(1)` = No) when the current page
+    /// contains [`MesLayoutOp::YesNoPrompt`] (`0xFFF5` / `0xFFF6`, `fontSetYesNo` `0x001b5d00`).
+    pub yes_no_selected: Option<u8>,
 }
 
 impl ActiveCampaignMessage {
@@ -73,7 +78,22 @@ impl ActiveCampaignMessage {
     pub fn current_page_spans(&self) -> Option<&[(u8, String)]> {
         self.colored_pages.get(self.page_idx).map(Vec::as_slice)
     }
+
+    /// Synchronizes [`Self::yes_no_selected`] from [`Self::page_meta`] for the current page
+    /// (`fontPrintStrMain` `0x001b4a10:986-995`: `0xFFF5` defaults to No=`1`, `0xFFF6` to Yes=`0`).
+    pub fn sync_yes_no_for_current_page(&mut self) {
+        self.yes_no_selected = self.page_meta.get(self.page_idx).and_then(|meta| {
+            meta.layout_ops.iter().find_map(|op| match op {
+                MesLayoutOp::YesNoPrompt { default_no } => Some(u8::from(*default_no)),
+                _ => None,
+            })
+        });
+    }
 }
+
+/// Decoded `(pages, colored_pages, page_meta)` triple returned by
+/// [`CampaignMessageState::resolve_pages_and_spans`].
+pub(crate) type ResolvedMessagePages = (Vec<String>, Vec<Vec<(u8, String)>>, Vec<MesPageMeta>);
 
 /// Cached `.mes` message tables (`common_msg_e.mes` + active stage `.mes`) and live HUD message
 /// state for unified Campaign mode (`SH2-157`).
@@ -130,20 +150,25 @@ impl CampaignMessageState {
         fallback_text: &str,
     ) {
         self.ensure_tables_loaded(stage_id, prefer_sh2ee, language);
-        let (mut pages, mut colored_pages) =
+        let (mut pages, mut colored_pages, mut page_meta) =
             self.resolve_pages_and_spans(CampaignMessageSource::Common, msg_id);
         if pages.is_empty() {
             pages.push(fallback_text.to_owned());
             colored_pages.push(vec![(0, fallback_text.to_owned())]);
+            page_meta.push(MesPageMeta::default());
         }
-        self.active = Some(ActiveCampaignMessage {
+        let mut msg = ActiveCampaignMessage {
             source: CampaignMessageSource::Common,
             msg_id,
             pages,
             colored_pages,
+            page_meta,
             page_idx: 0,
             driven_by_program: false,
-        });
+            yes_no_selected: None,
+        };
+        msg.sync_yes_no_for_current_page();
+        self.active = Some(msg);
     }
 
     /// Returns the currently visible page text for HUD rendering, if any.
@@ -160,6 +185,25 @@ impl CampaignMessageState {
         self.active
             .as_ref()
             .and_then(ActiveCampaignMessage::current_page_spans)
+    }
+
+    /// Returns the active Yes/No prompt selection (`Some(0)` = Yes, `Some(1)` = No), if the
+    /// current message page displays a `0xFFF5` / `0xFFF6` Yes/No prompt.
+    #[must_use]
+    pub fn active_yes_no_selected(&self) -> Option<u8> {
+        self.active.as_ref().and_then(|m| m.yes_no_selected)
+    }
+
+    /// Toggles the active Yes/No prompt selection (`0` <-> `1`) on Left/Right directional input.
+    /// Returns `true` if a Yes/No prompt was active and consumed the input.
+    pub fn toggle_yes_no_selection(&mut self) -> bool {
+        if let Some(ref mut cur) = self.active {
+            if let Some(ref mut sel) = cur.yes_no_selected {
+                *sel = if *sel == 0 { 1 } else { 0 };
+                return true;
+            }
+        }
+        false
     }
 
     /// Ensures `common_msg_<lang>.mes` and the active stage's `stage_*_msg_<lang>.mes` are loaded
@@ -268,7 +312,8 @@ impl CampaignMessageState {
         }
 
         self.ensure_tables_loaded(stage_id, prefer_sh2ee, language);
-        let (raw_pages, raw_colored_pages) = self.resolve_pages_and_spans(source, msg_id);
+        let (raw_pages, raw_colored_pages, page_meta) =
+            self.resolve_pages_and_spans(source, msg_id);
         let pages: Vec<String> = raw_pages
             .iter()
             .map(|p| interpolate_mes_slots(p, var_slots))
@@ -282,52 +327,59 @@ impl CampaignMessageState {
             return;
         }
 
-        self.active = Some(ActiveCampaignMessage {
+        let mut msg = ActiveCampaignMessage {
             source,
             msg_id,
             pages,
             colored_pages,
+            page_meta,
             page_idx: 0,
             driven_by_program: prog_running,
-        });
+            yes_no_selected: None,
+        };
+        msg.sync_yes_no_for_current_page();
+        self.active = Some(msg);
     }
 
     /// Handles a confirm/dismiss keypress (`KeyE` / `Enter` / `Space` / `Backspace` or gamepad
-    /// `South` / `East`) for a standalone (non-`ev_prog`) message.
+    /// `South` / `East`) for an active campaign message.
     ///
-    /// Advances to the next page when multi-page ([`MessageInputOutcome::AdvancedPage`]), or clears
-    /// the message on the final page ([`MessageInputOutcome::Dismissed`], matching PS2
-    /// `fontNextMessage` `0x001b9cb0` -> `fontGetStatus() == -2` `0x001b9e30`).
+    /// Advances to the next page when multi-page ([`MessageInputOutcome::AdvancedPage`]) for both
+    /// standalone and `ev_prog`-driven messages (so multi-page `EvSubQuestion` prompts such as
+    /// Stage 8 `#1` `stage_apart_e3fw_msg_e.mes` `msg[3]` display all pages before accepting
+    /// Yes/No), or clears standalone messages on the final page ([`MessageInputOutcome::Dismissed`],
+    /// matching PS2 `fontNextMessage` `0x001b9cb0` -> `fontGetStatus() == -2` `0x001b9e30`).
     pub fn handle_dismiss_input(&mut self) -> MessageInputOutcome {
         let Some(ref mut cur) = self.active else {
             return MessageInputOutcome::NotActive;
         };
-        if cur.driven_by_program {
-            // `StageProgramRunner` owns its own message lifecycle via `PROG_KEY_A` / `clear_message`.
-            return MessageInputOutcome::NotActive;
-        }
         if cur.page_idx + 1 < cur.pages.len() {
             cur.page_idx += 1;
-            MessageInputOutcome::AdvancedPage
-        } else {
-            self.active = None;
-            MessageInputOutcome::Dismissed
+            cur.sync_yes_no_for_current_page();
+            return MessageInputOutcome::AdvancedPage;
         }
+        if cur.driven_by_program {
+            // Final page of a `StageProgramRunner` message: caller routes Confirm/Cancel (or
+            // Yes/No choice) into `PROG_KEY_A` / `PROG_KEY_B` so `ev_prog` owns dismissal.
+            return MessageInputOutcome::NotActive;
+        }
+        self.active = None;
+        MessageInputOutcome::Dismissed
     }
 
-    /// Resolves decoded pages and colored spans for `(source, msg_id)` from the cached tables.
+    /// Resolves decoded pages, colored spans, and page metadata for `(source, msg_id)`.
     #[must_use]
     pub fn resolve_pages_and_spans(
         &self,
         source: CampaignMessageSource,
         msg_id: u16,
-    ) -> (Vec<String>, Vec<Vec<(u8, String)>>) {
+    ) -> ResolvedMessagePages {
         let table = match source {
             CampaignMessageSource::Stage => self.stage_table.as_ref().map(|(_, _, _, t)| t),
             CampaignMessageSource::Common => self.common_table.as_ref().map(|(_, _, t)| t),
         };
         let Some(msg) = table.and_then(|t| t.get(usize::from(msg_id))) else {
-            return (Vec::new(), Vec::new());
+            return (Vec::new(), Vec::new(), Vec::new());
         };
         if !msg.pages.is_empty() {
             let colored = if msg.colored_pages.len() == msg.pages.len() {
@@ -335,11 +387,20 @@ impl CampaignMessageState {
             } else {
                 msg.pages.iter().map(|p| vec![(0, p.clone())]).collect()
             };
-            (msg.pages.clone(), colored)
+            let meta = if msg.page_meta.len() == msg.pages.len() {
+                msg.page_meta.clone()
+            } else {
+                vec![MesPageMeta::default(); msg.pages.len()]
+            };
+            (msg.pages.clone(), colored, meta)
         } else if !msg.text.is_empty() {
-            (vec![msg.text.clone()], vec![vec![(0, msg.text.clone())]])
+            (
+                vec![msg.text.clone()],
+                vec![vec![(0, msg.text.clone())]],
+                vec![MesPageMeta::default()],
+            )
         } else {
-            (Vec::new(), Vec::new())
+            (Vec::new(), Vec::new(), Vec::new())
         }
     }
 }

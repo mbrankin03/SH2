@@ -8,10 +8,11 @@
 //! - Stage 7 `#8` (`0x0059a860`): Room 202 Butterfly Hole (`EvProgAnyoneInHole`, `demo 11` `ana`, Clock Key `28`).
 //! - Stage 7 `#9` (`0x0059abb0`): Room 202 Butterfly Hole re-examine (`EvProgNooneInHole`, `demo 11` `ana`, `msg 3`).
 //! - Stage 7 `#10` (`0x0059ade0`): 2F Trash Chute inspect (`EvProgLookDustChute`, `msg 15`, +`msg 16` on Easy).
-//! - Stage 7 `#11` (`0x0059b010`): 2F Trash Chute drop Canned Juice (`EvProgUseCannedJuice`, `demo 15` `kanzume`, `flag 95`).
-//! - Stage 7 `#12` (`0x0059b130`): 2F Trash Chute clear cutscene (`demo 10` `dust`).
-//! - Stage 7 `#13` (`0x0059b1f0`): Wood Side 2F hallway scream (`EvProgAnyoneCry`, `SE 0x9c49`).
+//! - Stage 7 `#11` (`0x0059b010`): 2F Trash Chute drop Canned Juice (`EvProgUseCannedJuice`, `demo 15` `dust`, `flag 95`).
+//! - Stage 7 `#12` (`0x0059b130`): Room 208 (`ap42`) dead body in front of TV (`demo 10` `kao`).
+//! - Stage 7 `#13` (`0x0059b1f0`): Wood Side 2F hallway scream (`EvProgAnyoneCry`, `SE 0x9c49`, stage anim `0x4e22`).
 //! - Stage 7 `#20` (`0x0059b980`): Wood Side 2F Room 206 thud (`EvProgMonkeyKick206`, `SE 0x9c47`).
+//! - Stage 8 `#1` (`0x00599b10`): Wood Side 3F West (`ap104`) Laura kicks key (`EvSubQuestion(3)`, `demo 9` `kagikeri`, `flag 67`).
 //! - Stage 9 `#3` (`0x005992d0`): Wood Side 3F Fire-Escape Key (`item 30`, sets `flag(1656)` on Easy only).
 
 use crate::config::RiddleDifficulty;
@@ -278,7 +279,7 @@ pub(super) fn tick_wood_side_bespoke(
             }
             true
         }
-        // Stage 7 #11 (`0x0059b010`): 2F Trash Chute Canned Juice drop (`EvProgUseCannedJuice`, `demo 15` `kanzume`).
+        // Stage 7 #11 (`0x0059b010`): 2F Trash Chute Canned Juice drop (`EvProgUseCannedJuice`, `demo 15` `dust`).
         (7, 11) => {
             if let Some(se) = act1_use_canned_juice_on_chute(flags, inventory) {
                 out.sound_effects.push(se);
@@ -289,18 +290,20 @@ pub(super) fn tick_wood_side_bespoke(
             out.finished = true;
             true
         }
-        // Stage 7 #12 (`0x0059b130`): 2F Trash Chute clear cutscene (`demo 10` `dust`).
+        // Stage 7 #12 (`0x0059b130`): Room 208 (`ap42`) dead body in front of TV (`demo 10` `kao`).
         (7, 12) => {
             out.requested_demo = Some(10);
             out.finished = true;
             true
         }
-        // Stage 7 #13 (`0x0059b1f0`): Wood Side 2F hallway scream (`EvProgAnyoneCry`, `SE 0x9c49`).
+        // Stage 7 #13 (`0x0059b1f0`): Wood Side 2F hallway scream (`EvProgAnyoneCry`, `SE 0x9c49`,
+        // `0x0059b22a`: `PlayerEventAnimeSet(0x4e22)` -> `jms_stg_apart_e2f.anm` frames `20..=87`).
         (7, 13) => {
             match p.sub {
                 0 => {
                     p.locked = true;
                     p.timer = 0.0;
+                    out.player_pickup_anim = Some(0x4e22);
                     out.sound_effects.push(0x9c49);
                     out.positional_sound_effects
                         .push((0x9c49, ANYONE_CRY_POS_MM));
@@ -334,6 +337,61 @@ pub(super) fn tick_wood_side_bespoke(
                     .push((0x9c47, MONKEY_KICK_206_POS_MM));
             }
             out.finished = true;
+            true
+        }
+        // Stage 8 #1 (`0x00599b10`): Wood Side 3F West (`ap104`) key behind bars (`kagikeri`, `demo 9`).
+        // - Step `0` (`0x599b68`): locks player, sets `flag(1655)` on Easy (`0x599b68..0x599b77`),
+        //   sets `flag(540)` (`0x599baa..0x599bb7`), plays standing pose `0x0065` (`0x599b88`),
+        //   shows `EvSubQuestion(3)` (`0x599bcc..0x599bce`, 3-page Yes/No prompt).
+        // - Step `1`:
+        //   - `Yes` (`PROG_KEY_A`, `0x599be3 -> 0x599c18 -> 0x599c66 -> 0x599c8f`): clears message
+        //     (`0x4a2350 -> 0x47eee0`), clears `flag(540)` (`0x599d06`), sets `flag(67)` (`0x599ce2`,
+        //     hides old key `0x0732` and reveals kicked key + disables `Event_List[0]`), sets
+        //     `flag(68)` if `flag(66)` Handgun is already held (`0x599ce8..0x599cf1` `FUN_00599a60`),
+        //     and launches `demo 9` (`kagikeri.dds`).
+        //   - `No` (`PROG_KEY_B`, `0x599bf7 -> 0x599d06`): clears message, clears `flag(540)`,
+        //     leaves `flag(67)` unset so James can re-examine the key later.
+        (8, 1) => {
+            match p.step {
+                0 => {
+                    p.locked = true;
+                    if riddle == RiddleDifficulty::Easy {
+                        flags.set(1655, true);
+                    }
+                    flags.set(540, true);
+                    out.player_pickup_anim = Some(0x0065);
+                    out.active_message_id = Some(3);
+                    p.step = 1;
+                    out.finished = false;
+                }
+                1 => {
+                    if (down & PROG_KEY_A) != 0 {
+                        out.active_message_id = None;
+                        flags.set(67, true);
+                        if flags.get(66) {
+                            flags.set(68, true);
+                        }
+                        flags.set(540, false);
+                        out.requested_demo = Some(9);
+                        p.locked = false;
+                        out.finished = true;
+                    } else if (down & PROG_KEY_B) != 0 {
+                        out.active_message_id = None;
+                        flags.set(540, false);
+                        p.flag_set = false;
+                        p.locked = false;
+                        out.finished = true;
+                    } else {
+                        out.finished = false;
+                    }
+                }
+                _ => {
+                    out.active_message_id = None;
+                    flags.set(540, false);
+                    p.locked = false;
+                    out.finished = true;
+                }
+            }
             true
         }
         // Stage 9 #3 (`0x005992d0`): Fire-Escape Key (`item 30`, `msg 2`); sets `flag(1656)` on Easy only.

@@ -322,6 +322,15 @@ pub fn apply_post_demo_stage_flags(demo_no: u32, flags: &mut EventFlags) {
         // `sh2pc.exe` `stg_town_east.c` `ev_prog[7]` (`0x0059db70`):
         // sets `flag(43)` (`Event_List[18]` completion -> unlocks shutter warps & street enemies).
         flags.set(crate::events::STG5_FLAG_TUNNEL_EXIT_DONE, true);
+    } else if demo_no == 9 {
+        // `sh2pc.exe` `stg_apart_e3fw.c` `ev_prog[1]` step `0x06` (`0x00599cdd..0x00599cf1`):
+        // `kagikeri` (Laura kicks key in `ap104`) sets `flag(67)` (`0x1f7a9e8 |= 0x8`, hiding the
+        // pre-kick key `0x0732` and disabling `Event_List[0]`) and calls `FUN_00599a60` (`flag(68)`)
+        // when `flag(66)` (Handgun) is already set.
+        flags.set(67, true);
+        if flags.get(66) {
+            flags.set(68, true);
+        }
     }
 }
 

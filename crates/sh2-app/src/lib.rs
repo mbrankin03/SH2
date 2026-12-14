@@ -31,7 +31,7 @@ mod photo_mode_hud;
 mod playtest_hud;
 mod rooms;
 #[cfg(feature = "dev-tools")]
-mod stage_sweep;
+pub mod stage_sweep;
 mod startup;
 mod state;
 mod window_input;

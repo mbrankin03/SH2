@@ -1,0 +1,115 @@
+//! Headless stage & 214-room visual, luminance, and 16×16-tile oscillation sweep subsystem
+//! (`--smoke-sweep-all-stages` and `--visual-sweep-all-rooms`, `SH2-290`).
+
+pub mod allowlist;
+pub mod catalog;
+pub mod harness;
+pub mod metrics;
+pub mod oscillation;
+mod prefetch;
+pub mod report;
+pub mod smoke;
+
+use std::path::PathBuf;
+use std::time::Instant;
+
+use sh2_assets::AssetPathResolver;
+
+pub use catalog::{
+    enumerate_retail_sweep_catalog, CatalogFilter, SweepRoomTarget, SweepTargetKind,
+};
+pub use harness::{HeadlessRoomHarness, DEFAULT_SWEEP_FRAMES};
+pub use metrics::{
+    compute_luminance_and_void, evaluate_anomalies, rgba_to_luma_bt601, AnomalyFlag,
+    LuminanceStats, ScreenRect, SpatialInvariants, SweepThresholds, TileOscillationResult,
+    SWEEP_FRAME_COUNT, SWEEP_HEIGHT, SWEEP_WIDTH, TILE_SIZE,
+};
+pub use oscillation::{
+    compute_tile_oscillation, compute_tile_oscillation_with_reprojection, RotationReprojection,
+};
+pub use report::{
+    build_four_frame_contact_strip, render_amplified_magenta_heatmap, save_rgba_png,
+    write_visual_sweep_reports, RoomVisualAuditEntry, VisualSweepMode, VisualSweepSummary,
+};
+pub use smoke::{run_all_58_stages_smoke_sweep, StageSweepEntry, StageSweepSummary};
+
+/// Configuration for [`run_visual_sweep_all_rooms`].
+#[derive(Debug, Clone)]
+pub struct VisualSweepConfig {
+    /// Output directory for `report.json`, `index.html`, and flagged anomaly PNGs.
+    pub out_dir: PathBuf,
+    /// Rendering modes to audit per room (default: `[VanillaPs2, Enhanced]`).
+    pub modes: Vec<VisualSweepMode>,
+    /// Consecutive micro-walk frames per `(room, mode)` (default: `16`).
+    pub frame_count: usize,
+    /// Optional room filter / cap.
+    pub filter: CatalogFilter,
+    /// Anomaly detection thresholds.
+    pub thresholds: SweepThresholds,
+    /// Optional directory to save 1–2 clean room sample PNGs for visual proof artifacts.
+    pub sample_png_dir: Option<PathBuf>,
+}
+
+impl Default for VisualSweepConfig {
+    fn default() -> Self {
+        Self {
+            out_dir: PathBuf::from("reports/sweep"),
+            modes: vec![VisualSweepMode::VanillaPs2, VisualSweepMode::Enhanced],
+            frame_count: DEFAULT_SWEEP_FRAMES,
+            filter: CatalogFilter::default(),
+            thresholds: SweepThresholds::default(),
+            sample_png_dir: None,
+        }
+    }
+}
+
+/// Runs the autonomous headless `wgpu` visual, luminance & `16x16`-tile oscillation sweep across
+/// all cataloged retail rooms and writes `report.json` + `index.html` into `config.out_dir`.
+pub fn run_visual_sweep_all_rooms(
+    config: &VisualSweepConfig,
+) -> Result<VisualSweepSummary, String> {
+    let t0 = Instant::now();
+    let resolver = AssetPathResolver::resolve();
+    let targets = enumerate_retail_sweep_catalog(&resolver, &config.filter);
+    if targets.is_empty() {
+        return Err(format!(
+            "No retail rooms discovered under {} (filter={:?})",
+            resolver.data_dir.display(),
+            config.filter
+        ));
+    }
+
+    let mut harness = HeadlessRoomHarness::new(resolver)
+        .ok_or_else(|| "No headless wgpu GPU adapter available for visual sweep".to_string())?;
+
+    let (entries, total_frames_rendered) = harness.sweep_targets(
+        &targets,
+        &config.modes,
+        config.frame_count,
+        &config.thresholds,
+        Some(&config.out_dir),
+        config.sample_png_dir.as_deref(),
+    );
+
+    let passed_audits = entries.iter().filter(|e| e.passed).count();
+    let flagged_audits = entries.len().saturating_sub(passed_audits);
+    let allowlisted_audits = entries
+        .iter()
+        .filter(|e| !e.allowlisted_anomalies.is_empty())
+        .count();
+
+    let summary = VisualSweepSummary {
+        total_rooms: targets.len(),
+        total_audits: entries.len(),
+        passed_audits,
+        flagged_audits,
+        allowlisted_audits,
+        total_frames_rendered,
+        elapsed_seconds: t0.elapsed().as_secs_f64(),
+        out_dir: config.out_dir.display().to_string(),
+        entries,
+    };
+
+    write_visual_sweep_reports(&config.out_dir, &summary)?;
+    Ok(summary)
+}

@@ -19,6 +19,14 @@ pub struct CliArgs {
     pub generate_save_pack: bool,
     /// Runs the automated 58-stage headless smoke & SVG floorplan sweep, writing `report.json` + `index.html` into the target directory.
     pub smoke_sweep_out_dir: Option<String>,
+    /// Runs the autonomous 214-room headless `wgpu` visual, luminance & `16x16`-tile oscillation sweep (`SH2-290`).
+    pub visual_sweep_out_dir: Option<String>,
+    /// Optional comma-separated room/target ID filter for `--visual-sweep-all-rooms`.
+    pub visual_sweep_rooms: Vec<String>,
+    /// Optional cap on total rooms audited by `--visual-sweep-all-rooms`.
+    pub visual_sweep_max_rooms: Option<usize>,
+    /// Optional mode selector (`"both"`, `"vanilla"`, `"enhanced"`) for `--visual-sweep-all-rooms`.
+    pub visual_sweep_mode: Option<String>,
 }
 
 impl CliArgs {
@@ -39,6 +47,10 @@ impl CliArgs {
         let mut initial_checkpoint = None;
         let mut generate_save_pack = false;
         let mut smoke_sweep_out_dir = None;
+        let mut visual_sweep_out_dir = None;
+        let mut visual_sweep_rooms = Vec::new();
+        let mut visual_sweep_max_rooms = None;
+        let mut visual_sweep_mode = None;
 
         let mut i = 1;
         while i < args.len() {
@@ -63,6 +75,69 @@ impl CliArgs {
                 } else {
                     dir.to_string()
                 });
+            } else if arg == "--visual-sweep-all-rooms" {
+                let dir = if i + 1 < args.len() && !args[i + 1].as_ref().starts_with("--") {
+                    i += 1;
+                    args[i].as_ref().to_string()
+                } else {
+                    "reports/sweep".to_string()
+                };
+                visual_sweep_out_dir = Some(dir);
+            } else if let Some(dir) = arg.strip_prefix("--visual-sweep-all-rooms=") {
+                visual_sweep_out_dir = Some(if dir.is_empty() {
+                    "reports/sweep".to_string()
+                } else {
+                    dir.to_string()
+                });
+            } else if (arg == "--sweep-rooms" || arg == "--rooms")
+                && i + 1 < args.len()
+                && !args[i + 1].as_ref().starts_with("--")
+            {
+                visual_sweep_rooms.extend(
+                    args[i + 1]
+                        .as_ref()
+                        .split(',')
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(ToString::to_string),
+                );
+                i += 1;
+            } else if let Some(rooms_str) = arg
+                .strip_prefix("--sweep-rooms=")
+                .or_else(|| arg.strip_prefix("--rooms="))
+            {
+                visual_sweep_rooms.extend(
+                    rooms_str
+                        .split(',')
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(ToString::to_string),
+                );
+            } else if (arg == "--sweep-max-rooms" || arg == "--max-rooms")
+                && i + 1 < args.len()
+                && !args[i + 1].as_ref().starts_with("--")
+            {
+                if let Ok(n) = args[i + 1].as_ref().parse::<usize>() {
+                    visual_sweep_max_rooms = Some(n);
+                }
+                i += 1;
+            } else if let Some(n_str) = arg
+                .strip_prefix("--sweep-max-rooms=")
+                .or_else(|| arg.strip_prefix("--max-rooms="))
+            {
+                if let Ok(n) = n_str.parse::<usize>() {
+                    visual_sweep_max_rooms = Some(n);
+                }
+            } else if arg == "--sweep-mode"
+                && i + 1 < args.len()
+                && !args[i + 1].as_ref().starts_with("--")
+            {
+                visual_sweep_mode = Some(args[i + 1].as_ref().to_string());
+                i += 1;
+            } else if let Some(mode_str) = arg.strip_prefix("--sweep-mode=") {
+                if !mode_str.is_empty() {
+                    visual_sweep_mode = Some(mode_str.to_string());
+                }
             } else if arg == "--stage"
                 && i + 1 < args.len()
                 && !args[i + 1].as_ref().starts_with("--")
@@ -183,6 +258,10 @@ impl CliArgs {
             initial_checkpoint,
             generate_save_pack,
             smoke_sweep_out_dir,
+            visual_sweep_out_dir,
+            visual_sweep_rooms,
+            visual_sweep_max_rooms,
+            visual_sweep_mode,
         }
     }
 

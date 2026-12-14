@@ -242,7 +242,9 @@ impl ModernCameraRig {
             reticle: OtsReticleState::Hidden,
             aim_origin: player_pos + Vec3::new(0.0, -700.0, 0.0),
             aim_dir: fwd,
-            flashlight_origin: player_pos + Vec3::new(sy * 45.0, -700.0, cy * 45.0),
+            flashlight_origin: crate::timing::FlashlightSweepState::compute_pocket_origin(
+                player_pos, player_yaw,
+            ),
             flashlight_dir: fwd,
         };
         self.prev_frame = frame;
@@ -403,8 +405,10 @@ impl ModernCameraRig {
             beam_dir = (beam_dir + Vec3::new(0.0, self.bug_room_phase.sin() * 0.035, 0.0))
                 .normalize_or(aim_dir);
         }
-        let (sy, cy) = input.player_yaw.sin_cos();
-        let chest_pocket = input.player_pos + Vec3::new(sy * 45.0, -700.0, cy * 45.0);
+        let chest_pocket = crate::timing::FlashlightSweepState::compute_pocket_origin(
+            input.player_pos,
+            input.player_yaw,
+        );
         // Only blend the flashlight emitter toward the FPS eye once the camera has arrived inside
         // James's head (`HideHeadOnly`); while transitioning from behind (`FullBody`), keep it at
         // the front chest pocket so the beam never shines onto James's back.

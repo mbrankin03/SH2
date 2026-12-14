@@ -135,6 +135,14 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let view_dir = normalize(view_vec);
     let mode = u_water.enhance_params.x;
 
+    var fog_t = 0.0;
+    if (u_water.fog_color.a > 0.001 && u_water.params.y > u_water.params.x) {
+        let fog_near = u_water.params.x;
+        let fog_far = u_water.params.y;
+        fog_t = clamp((dist - fog_near) / (fog_far - fog_near), 0.0, 1.0)
+            * clamp(u_water.fog_color.a, 0.0, 1.0);
+    }
+
     // SH2:EE `WaterEnhancement.cpp` DuDv screen refraction + scrolling caustics (`mode >= 1.0`).
     // When `0x52F6`/`0x52F7` are absent on disk (`GetTexture == nullptr`), blends untextured
     // vertex-color tint over DuDv-refracted scene color and adds scrolling caustics.
@@ -145,17 +153,46 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         let dudv_uv = in.pond_uv + vec2<f32>(u_water.enhance_params.y, u_water.enhance_params.y);
         let dudv_raw = textureSample(dudv_tex, wrap_samp, dudv_uv).rg;
         let dudv_bx2 = dudv_raw * 2.0 - vec2<f32>(1.0, 1.0);
-        let dudv_offset = dudv_bx2 * u_water.enhance_params.z;
+        // Dampen refraction offset in dense fog so distant fogged shoreline never smears.
+        let dudv_offset = dudv_bx2 * u_water.enhance_params.z * (1.0 - fog_t * 0.75);
 
         let refr_uv = clamp(screen_uv + dudv_offset, vec2<f32>(0.002, 0.002), vec2<f32>(0.998, 0.998));
         let refr_rgb = textureSample(refraction_tex, reflection_samp, refr_uv).rgb;
 
-        let caustics_uv = in.pond_uv * u_water.caustics_and_shore.y + dudv_bx2 * u_water.enhance_params.w;
-        let caustics_rgb = textureSample(caustics_tex, wrap_samp, caustics_uv).rgb;
+        // Dual counter-scrolling caustic layers eliminate static tiling webs (`SH2-307`), and
+        // `c * c` converts sRGB-authored caustic intensity into linear HDR space so `+spec_mult`
+        // matches D3D8 sRGB subtlety instead of glowing pale white through the forest fog.
+        let caustics_uv_a =
+            in.pond_uv * u_water.caustics_and_shore.y + dudv_bx2 * u_water.enhance_params.w;
+        let caustics_uv_b =
+            in.pond_uv.yx * (u_water.caustics_and_shore.y * 0.73)
+                - vec2<f32>(u_water.enhance_params.y * 0.85, -u_water.enhance_params.y * 0.65)
+                - dudv_bx2 * (u_water.enhance_params.w * 0.6);
+        let caustics_a = textureSample(caustics_tex, wrap_samp, caustics_uv_a).rgb;
+        let caustics_b = textureSample(caustics_tex, wrap_samp, caustics_uv_b).rgb;
+        let caustics_srgb = caustics_a * caustics_b * 1.4;
+        let caustics_linear = caustics_srgb * caustics_srgb * u_water.caustics_and_shore.x;
 
-        // `g_WaterPondPSBytecode` (lines 239-243): `lrp_sat r0, r0.w, r0, r1` + `mad_sat r0, r3, c6, r0`.
-        color = mix(refr_rgb, color, clamp(in.vert_rgba.a, 0.0, 1.0));
-        color = color + caustics_rgb * u_water.caustics_and_shore.x;
+        // Optional Native-Upgrade planar reflection applied to the water surface before fog.
+        if (u_water.params.z > 0.5) {
+            let normal = normalize(in.normal);
+            let refl_uv = clamp(
+                screen_uv + normal.xz * 0.045,
+                vec2<f32>(0.002, 0.002),
+                vec2<f32>(0.998, 0.998),
+            );
+            let refl_rgb = textureSample(reflection_tex, reflection_samp, refl_uv).rgb;
+            let cos_theta = clamp(dot(view_dir, normal), 0.0, 1.0);
+            let fresnel = pow(1.0 - cos_theta, 3.0);
+            let blend = clamp(fresnel * u_water.params.w, 0.0, 0.85);
+            color = mix(color, refl_rgb, blend);
+        }
+
+        // `refraction_tex` is copied from `fog_color_view` (already fogged); fog only the water's
+        // own surface tint & caustics so refracted underwater terrain is never double-fogged.
+        let fog_vis = 1.0 - fog_t;
+        let surface_fogged = mix(color, u_water.fog_color.rgb, fog_t);
+        var final_rgb = mix(refr_rgb, surface_fogged, clamp(in.vert_rgba.a, 0.0, 1.0));
         out_alpha = 1.0;
 
         // NativeEnhanced (`mode >= 1.5`): depth-buffer shoreline alpha blending (`400.0` mm exterior).
@@ -172,9 +209,12 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
             let shore_depth = max(u_water.caustics_and_shore.z, 1.0);
             out_alpha = smoothstep(0.0, shore_depth, max(scene_lin_z - water_lin_z, 0.0));
         }
+
+        final_rgb = final_rgb + caustics_linear * (fog_vis * fog_vis) * out_alpha;
+        return vec4<f32>(final_rgb, out_alpha);
     }
 
-    // Optional Native-Upgrade planar reflection (disabled in strict 1:1 Vanilla PS2 mode).
+    // Strict 1:1 Vanilla PS2 path (`mode < 0.5`), plus optional planar reflection when toggled.
     if (u_water.params.z > 0.5 && abs(in.clip_ndc.w) > 1e-4) {
         let normal = normalize(in.normal);
         let ndc_xy = in.clip_ndc.xy / in.clip_ndc.w;
@@ -191,14 +231,6 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         color = mix(color, refl_rgb, blend);
     }
 
-    var final_rgb = color;
-    if (u_water.fog_color.a > 0.001 && u_water.params.y > u_water.params.x) {
-        let fog_near = u_water.params.x;
-        let fog_far = u_water.params.y;
-        let fog_t = clamp((dist - fog_near) / (fog_far - fog_near), 0.0, 1.0)
-            * clamp(u_water.fog_color.a, 0.0, 1.0);
-        final_rgb = mix(color, u_water.fog_color.rgb, fog_t);
-    }
-
+    let final_rgb = mix(color, u_water.fog_color.rgb, fog_t);
     return vec4<f32>(final_rgb, out_alpha);
 }

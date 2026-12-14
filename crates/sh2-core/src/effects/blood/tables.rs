@@ -204,13 +204,19 @@ pub const BLOOD_02_MOTION_INFO: [[f32; 3]; 4] = [
 /// `dist_sq < min_radius_sq * 0.95`).
 pub const BLOOD_02_COLLISION_SCALE_SQ: f32 = 0.95;
 
-/// UV rects for `Blood02` pool variants in `bloodtex0.tbn2` (top-left & top-right).
+/// Full `[0.0, 0.0, 1.0, 1.0]` UV rect for `Blood02` expanding pools (`HH_Class_Prefix_Blood_02`
+/// `0x00255130` binds `sh2_SpecularMappingTEX0()` `0x0012f0a0`, NOT `bloodtex0.tbn2`, and all 4
+/// `_vertex_info_list` variants at `0x0036e170` span `U = [0.0, 1.0], V = [0.0, 1.0]`).
 pub const BLOOD_02_UV_RECTS: [[f32; 4]; 4] = [
-    [0.0, 0.0, 0.5, 0.5],
-    [0.5, 0.0, 1.0, 0.5],
-    [0.0, 0.0, 0.5, 0.5],
-    [0.5, 0.0, 1.0, 0.5],
+    [0.0, 0.0, 1.0, 1.0],
+    [0.0, 0.0, 1.0, 1.0],
+    [0.0, 0.0, 1.0, 1.0],
+    [0.0, 0.0, 1.0, 1.0],
 ];
+
+/// Exact per-channel `_rgba_start_list` (`0x0036e1b0`: `[64, 180, 150]`) to `_rgba_end_list`
+/// (`0x0036e1f0`: `[96, 255, 230]`) RGB start ratios for `Blood02` expanding death pools.
+pub const BLOOD_02_RGBA_START_RATIO: [f32; 3] = [64.0 / 96.0, 180.0 / 255.0, 150.0 / 230.0];
 
 // ============================================================================
 // Class 9: Bloody Footprints (hh_class_blood_footmark_00.c)

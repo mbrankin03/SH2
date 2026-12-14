@@ -391,11 +391,37 @@ pub fn act1_eval_alltime_and_room(
         Act1StageId::ApartE2f => {
             if room_id == ACT1_ROOM_APT_E_208 {
                 snap.clock_hand_angles_rad = Some(act1_clock_hand_angles_rad(puzzle));
-                // `0x0059ba80` (`EvSoundCallAfterLoad`): when `flag(69)` is set (`0x0059ba8a`), sets `flag(70)`
-                // and triggers ticking grandfather clock SE `0x3e80` (`16000`).
+                // `sh2pc.exe` `0x0059bc42..0x0059bd05` (`stg_apart_e2f` `EvAllTime`, room `0x18`
+                // `ap42`): mutually exclusive `EvDispControlModelEntry` (`0x004a2f10`) tables at
+                // `0x008e3264..0x008e3274` (`flag(69) == true`, 8 pairs: floor `0x0001`, walls
+                // `0x0101..0x0104`, props `0x0301/0x0303/0x0305`) vs `0x008e3274..0x008e327e`
+                // (`flag(69) == false`, 5 pairs: floor `0x0002`, wall `0x0105`, props
+                // `0x0302/0x0304/0x0306`). Without this filter, `geo=260` (`0x0104`) and `geo=261`
+                // (`0x0105`) render simultaneously on identical wall coordinates, causing wall
+                // Z-fighting flicker (`SH2-307`).
                 if flags.get(69) {
+                    snap.door_overrides.extend_from_slice(&[
+                        (0x2a, 0),
+                        (0x2b, 0),
+                        (0x2b, 1),
+                        (0x2b, 2),
+                        (0x2b, 3),
+                        (0x2d, 0),
+                        (0x2d, 2),
+                        (0x2d, 4),
+                    ]);
+                    // `0x0059ba80` (`EvSoundCallAfterLoad`): when `flag(69)` is set (`0x0059ba8a`),
+                    // sets `flag(70)` and triggers ticking grandfather clock SE `0x3e80` (`16000`).
                     flags.set(70, true);
                     snap.triggered_sound_effects.push(0x3e80);
+                } else {
+                    snap.door_overrides.extend_from_slice(&[
+                        (0x2a, 1),
+                        (0x2b, 4),
+                        (0x2d, 1),
+                        (0x2d, 3),
+                        (0x2d, 5),
+                    ]);
                 }
             }
         }

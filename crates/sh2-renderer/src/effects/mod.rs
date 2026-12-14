@@ -16,7 +16,10 @@ pub use billboard_fx::{
     BillboardFxPipeline, FxDrawBatches, FxDrawRange, FxTextureSlot, GpuFxQuad,
     FX_TEXTURE_SLOT_COUNT, MAX_GPU_FX_QUADS,
 };
-pub use blood::{blood_quad_corner_uv, BloodEffectPipeline, GpuBloodQuad, MAX_GPU_BLOOD_QUADS};
+pub use blood::{
+    blood_pool_specular_mask, blood_quad_corner_uv, BloodEffectPipeline, GpuBloodQuad,
+    BLOOD_02_POOL_SPOKE_RADII, MAX_GPU_BLOOD_QUADS,
+};
 pub use cartridge::{
     append_shell_casing_cylinder_quads, append_single_shell_cylinder_quads,
     evaluate_cartridge_face_rgb, evaluate_cartridge_fog_keep, shell_cylinder_dimensions,

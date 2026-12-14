@@ -44,6 +44,45 @@ pub fn blood_depth_fog_visibility(
     1.0 - fog_raw * density.clamp(0.0, 1.0)
 }
 
+/// Exact 8-spoke polar radius profiles extracted from `SLUS_202.28` `hh_class_blood_02.c`
+/// `_vertex_info_list` (`0x0036de70`, `0x0036def0`, `0x0036e030`, `0x0036e0d0`) at angles
+/// `0°, 45°, 90°, 135°, 180°, 225°, 270°, 315°` around `(0, 0)`.
+pub const BLOOD_02_POOL_SPOKE_RADII: [[f32; 8]; 4] = [
+    [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0],
+    [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0],
+    [0.800, 1.425, 1.675, 1.550, 0.925, 1.300, 1.300, 0.800],
+    [0.400, 1.025, 1.275, 1.150, 0.525, 0.900, 0.900, 0.400],
+];
+
+/// Evaluates the exact `SLUS_202.28` `mdl_SpecularMappingMakeTexture` (`0x0012f0c0`) radial pool
+/// mask (`pow(sqrt(clamp(1 - r^2, 0, 1)), 8.0) = (1 - r^2)^4`) warped by the organic 8-spoke
+/// `hh_class_blood_02.c` `_vertex_info_list` (`0x0036e170`) contour for `shape_variant` (`0..4`).
+///
+/// Mirrors `BloodEffectPipeline::WGSL_SHADER` for deterministic CPU unit testing (`SH2-307`).
+#[must_use]
+pub fn blood_pool_specular_mask(local_xz: [f32; 2], shape_variant: u8) -> f32 {
+    let r = (local_xz[0] * local_xz[0] + local_xz[1] * local_xz[1]).sqrt();
+    let v_idx = usize::from(shape_variant & 3);
+    let radii = &BLOOD_02_POOL_SPOKE_RADII[v_idx];
+    let spoke_r = if v_idx < 2 || r <= 1e-5 {
+        1.0
+    } else {
+        let mut ang = local_xz[1].atan2(local_xz[0]);
+        if ang < 0.0 {
+            ang += std::f32::consts::TAU;
+        }
+        let sector_f = ang * (8.0 / std::f32::consts::TAU);
+        let i0 = (sector_f.floor() as usize) & 7;
+        let i1 = (i0 + 1) & 7;
+        let frac = sector_f - sector_f.floor();
+        radii[i0] * (1.0 - frac) + radii[i1] * frac
+    };
+    let rn = r / spoke_r.max(1e-4);
+    let d = (1.0 - rn * rn).clamp(0.0, 1.0);
+    let d2 = d * d;
+    d2 * d2
+}
+
 /// Maps a normalized blood quad corner `corner = [cx, cy]` in `[-1.0, 1.0]`
 /// (`cx = ±1` -> local `±X`; `cy = +1` -> local `+Z` toes / billboard top, `cy = -1` -> `-Z` heel)
 /// to atlas coordinates `[u, v]` inside `uv_rect = [u_min, v_min, u_max, v_max]`.
@@ -66,7 +105,8 @@ pub fn blood_quad_corner_uv(corner: [f32; 2], uv_rect: [f32; 4]) -> [f32; 2] {
 pub struct GpuBloodQuad {
     /// World-space center `(x, y, z)` in PS2 mm and Y-rotation `yaw_rad` in `w`.
     pub pos_yaw: [f32; 4],
-    /// Half-extents `(hx, hz)` in PS2 mm, `is_billboard` (`1.0` or `0.0`) in `z`, `0.0` in `w`.
+    /// Half-extents `(hx, hz)` in PS2 mm, `kind_code` (`0.0`=FloorDecal, `1.0`=Billboard,
+    /// `2.0`=ExpandingPool) in `z`, and `shape_variant` (`0..3`) in `w`.
     pub extents_kind: [f32; 4],
     /// Sub-atlas UV rect `[u_min, v_min, u_max, v_max]` in `bloodtex0.tbn2`.
     pub uv_rect: [f32; 4],
@@ -78,9 +118,10 @@ impl GpuBloodQuad {
     /// Converts a [`BloodQuadRenderItem`] from `sh2-core` into a GPU instance record.
     #[must_use]
     pub fn from_render_item(item: &BloodQuadRenderItem) -> Self {
-        let is_billboard = match item.kind {
-            BloodQuadKind::Billboard => 1.0,
-            BloodQuadKind::FloorDecal => 0.0,
+        let (kind_code, shape_variant) = match item.kind {
+            BloodQuadKind::FloorDecal => (0.0, 0.0),
+            BloodQuadKind::Billboard => (1.0, 0.0),
+            BloodQuadKind::ExpandingPool { shape_variant } => (2.0, f32::from(shape_variant & 3)),
         };
         Self {
             pos_yaw: [
@@ -92,8 +133,8 @@ impl GpuBloodQuad {
             extents_kind: [
                 item.half_extents_mm[0],
                 item.half_extents_mm[1],
-                is_billboard,
-                0.0,
+                kind_code,
+                shape_variant,
             ],
             uv_rect: item.uv_rect,
             color_alpha: [
@@ -158,6 +199,7 @@ struct VertexOutput {
     @builtin(position) clip_position: vec4<f32>,
     @location(0) uv: vec2<f32>,
     @location(1) color_alpha: vec4<f32>,
+    @location(2) pool_local_and_kind: vec4<f32>,
 };
 
 @vertex
@@ -175,7 +217,11 @@ fn vs_main(@builtin(vertex_index) vid: u32, inst: InstanceInput) -> VertexOutput
     let yaw = inst.pos_yaw.w;
     let hx = inst.extents_kind.x;
     let hz = inst.extents_kind.y;
-    let is_billboard = inst.extents_kind.z > 0.5;
+    let kind_code = inst.extents_kind.z;
+    let is_billboard = kind_code > 0.5 && kind_code < 1.5;
+    let is_pool = kind_code >= 1.5;
+    // Variants 2 & 3 of `hh_class_blood_02.c` (`0x0036e030`) extend up to `1.675` along +Z.
+    let pool_pad = select(1.0, 1.7, is_pool);
 
     var world_pos: vec3<f32>;
     if (is_billboard) {
@@ -191,8 +237,8 @@ fn vs_main(@builtin(vertex_index) vid: u32, inst: InstanceInput) -> VertexOutput
     } else {
         let sin_y = sin(yaw);
         let cos_y = cos(yaw);
-        let lx = c.x * hx;
-        let lz = c.y * hz;
+        let lx = c.x * hx * pool_pad;
+        let lz = c.y * hz * pool_pad;
         let rx = lx * cos_y + lz * sin_y;
         let rz = -lx * sin_y + lz * cos_y;
         // Small -2.0 mm Y-down bias to prevent z-fighting with room floor polygons
@@ -208,6 +254,7 @@ fn vs_main(@builtin(vertex_index) vid: u32, inst: InstanceInput) -> VertexOutput
     var out: VertexOutput;
     out.clip_position = camera.view_proj * vec4<f32>(world_pos, 1.0);
     out.uv = vec2<f32>(u, v);
+    out.pool_local_and_kind = vec4<f32>(c.x * pool_pad, c.y * pool_pad, kind_code, inst.extents_kind.w);
 
     // PS2 `Object_Draw` (`hh_class_blood_00.c` `0x00253eb0`, `02.c` `0x00254ea0`, `footmark_00.c` `0x00255c20`):
     // scales RGBA by `clamp(FogParameter_A + (1/z) * FogParameter_B, 0, 255) / 255.0` using the
@@ -241,8 +288,45 @@ fn vs_main(@builtin(vertex_index) vid: u32, inst: InstanceInput) -> VertexOutput
     return out;
 }
 
+fn pool_spoke_radius(ang_rad: f32, variant: u32) -> f32 {
+    if (variant < 2u) {
+        return 1.0;
+    }
+    var r2 = array<f32, 8>(0.800, 1.425, 1.675, 1.550, 0.925, 1.300, 1.300, 0.800);
+    var r3 = array<f32, 8>(0.400, 1.025, 1.275, 1.150, 0.525, 0.900, 0.900, 0.400);
+    var a = ang_rad;
+    if (a < 0.0) {
+        a = a + 6.2831853;
+    }
+    let sector_f = a * (8.0 / 6.2831853);
+    let i0 = u32(floor(sector_f)) & 7u;
+    let i1 = (i0 + 1u) & 7u;
+    let frac = sector_f - floor(sector_f);
+    if (variant == 2u) {
+        return mix(r2[i0], r2[i1], frac);
+    }
+    return mix(r3[i0], r3[i1], frac);
+}
+
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
+    if (in.pool_local_and_kind.z >= 1.5) {
+        // `SLUS_202.28` `HH_Class_Prefix_Blood_02` (`0x00255130`) -> `sh2_SpecularMappingTEX0`
+        // (`0x0012f0a0`) / `mdl_SpecularMappingMakeTexture` (`0x0012f0c0`): `pow(sqrt(1 - r^2), 8)`.
+        let p = in.pool_local_and_kind.xy;
+        let r = length(p);
+        let variant = u32(round(in.pool_local_and_kind.w)) & 3u;
+        let spoke_r = select(pool_spoke_radius(atan2(p.y, p.x), variant), 1.0, r <= 1e-5);
+        let rn = r / max(spoke_r, 1e-4);
+        let d = clamp(1.0 - rn * rn, 0.0, 1.0);
+        let d2 = d * d;
+        let mask = d2 * d2;
+        let alpha = mask * in.color_alpha.a;
+        if (alpha < 0.004) {
+            discard;
+        }
+        return vec4<f32>(in.color_alpha.rgb, alpha);
+    }
     let tex = textureSample(blood_tex, blood_sampler, in.uv);
     let alpha = tex.a * in.color_alpha.a;
     if (alpha < 0.004) {
@@ -461,6 +545,26 @@ mod tests {
         assert_eq!(
             blood_depth_fog_visibility(10_000.0, 3000.0, 5500.0, 0.0, 1.0, 0.0, 0),
             1.0
+        );
+    }
+
+    #[test]
+    fn blood_pool_spoke_radii_match_wgsl_shader_literals() {
+        let fmt_arr = |arr: &[f32; 8]| {
+            arr.iter()
+                .map(|v| format!("{v:.3}"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let r2 = fmt_arr(&BLOOD_02_POOL_SPOKE_RADII[2]);
+        let r3 = fmt_arr(&BLOOD_02_POOL_SPOKE_RADII[3]);
+        assert!(
+            BloodEffectPipeline::WGSL_SHADER.contains(&r2),
+            "WGSL r2 spoke array out of sync with BLOOD_02_POOL_SPOKE_RADII[2]: {r2}"
+        );
+        assert!(
+            BloodEffectPipeline::WGSL_SHADER.contains(&r3),
+            "WGSL r3 spoke array out of sync with BLOOD_02_POOL_SPOKE_RADII[3]: {r3}"
         );
     }
 }

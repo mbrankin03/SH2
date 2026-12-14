@@ -21,8 +21,19 @@ use super::{
     restore_gameplay_phase_on_memo_close,
 };
 
-/// Handles keyboard input while any single-screen in-game menu is open.
+/// Handles keyboard input while any single-screen in-game menu is open (non-repeat pulse).
 pub(crate) fn handle_key_input(state: &mut AppState, key_code: KeyCode, pressed: bool) {
+    handle_key_input_with_repeat(state, key_code, pressed, false);
+}
+
+/// Handles keyboard input while any single-screen in-game menu is open, with explicit OS
+/// key-repeat filtering so held Confirm/Cancel/toggle keys never double-fire (`SH2-318`).
+pub(crate) fn handle_key_input_with_repeat(
+    state: &mut AppState,
+    key_code: KeyCode,
+    pressed: bool,
+    repeat: bool,
+) {
     // Track held directional keys for continuous paper map panning (`ChizuControl` 307.2/384.0 px/s)
     if state.ingame_menus.map_viewer.is_open {
         match key_code {
@@ -118,10 +129,15 @@ pub(crate) fn handle_key_input(state: &mut AppState, key_code: KeyCode, pressed:
 
     if state.ingame_menus.inventory.is_open {
         if key_code == KeyCode::KeyM {
-            open_map_direct(state, true);
+            if !repeat {
+                open_map_direct(state, true);
+            }
             return;
         }
         if let Some(nav) = key_to_nav(key_code, false, true) {
+            if repeat && matches!(nav, MenuNavAction::Confirm | MenuNavAction::Cancel) {
+                return;
+            }
             let snapshot = build_player_snapshot(state);
             let (cue, action) = state.ingame_menus.inventory.handle_nav(
                 nav,

@@ -13,6 +13,26 @@ use sh2_core::inventory::{
 use sh2_core::lighting::darkness::ITEM_ID_FLASHLIGHT;
 
 impl InventoryScreen {
+    /// Steps the inventory carousel by `delta` (`-1` = Left, `+1` = Right), enforcing the 1:1
+    /// PS2/PC scroll-in-flight lock (`SLUS_202.28` `cur_step` `0x001cec30`, `otn_itemmain.c:432-467`,
+    /// `DAT_0116e3e7`; `sh2pc.exe` `0x00473fc0`, `DAT_009417c3`).
+    fn step_carousel(&mut self, delta: isize) -> (MenuSoundCue, InventoryAction) {
+        if self.carousel_scroll_locked || self.owned_items.len() <= 1 {
+            return (MenuSoundCue::None, InventoryAction::None);
+        }
+        let len = self.owned_items.len() as isize;
+        self.selected_index = (self.selected_index as isize + delta).rem_euclid(len) as usize;
+        self.selected_scale = CAROUSEL_UNSELECTED_SCALE;
+        // `panels.rs` projects each slot at `ofs + carousel_anim_offset`:
+        // - Stepping Left (`delta = -1`) promotes the previous `-1` item to `ofs = 0`, so it must
+        //   start at `-1.0` and glide rightward to `0.0`.
+        // - Stepping Right (`delta = +1`) promotes the previous `+1` item to `ofs = 0`, so it must
+        //   start at `+1.0` and glide leftward to `0.0`.
+        self.carousel_anim_offset = if delta < 0 { -1.0 } else { 1.0 };
+        self.carousel_scroll_locked = true;
+        (MenuSoundCue::CursorMove, InventoryAction::None)
+    }
+
     pub(super) fn handle_carousel_nav(
         &mut self,
         nav: MenuNavAction,
@@ -20,28 +40,8 @@ impl InventoryScreen {
         snapshot: &InventoryPlayerSnapshot,
     ) -> (MenuSoundCue, InventoryAction) {
         match nav {
-            MenuNavAction::Left => {
-                if !self.owned_items.is_empty() {
-                    let len = self.owned_items.len();
-                    self.selected_index = (self.selected_index + len - 1) % len;
-                    self.selected_scale = CAROUSEL_UNSELECTED_SCALE;
-                    // `sh2pc.exe` `FUN_0046bcf0:5851`: kick smooth angular scroll clamped to `±1.5`
-                    self.carousel_anim_offset = (self.carousel_anim_offset + 1.0).clamp(-1.5, 1.5);
-                    (MenuSoundCue::CursorMove, InventoryAction::None)
-                } else {
-                    (MenuSoundCue::None, InventoryAction::None)
-                }
-            }
-            MenuNavAction::Right => {
-                if !self.owned_items.is_empty() {
-                    self.selected_index = (self.selected_index + 1) % self.owned_items.len();
-                    self.selected_scale = CAROUSEL_UNSELECTED_SCALE;
-                    self.carousel_anim_offset = (self.carousel_anim_offset - 1.0).clamp(-1.5, 1.5);
-                    (MenuSoundCue::CursorMove, InventoryAction::None)
-                } else {
-                    (MenuSoundCue::None, InventoryAction::None)
-                }
-            }
+            MenuNavAction::Left => self.step_carousel(-1),
+            MenuNavAction::Right => self.step_carousel(1),
             MenuNavAction::Up | MenuNavAction::Down => {
                 // Retail PC `sh2pc.exe` (`0x00473fc2..0x00473fd9`, `sh2pc_00470000.c:2957-2978`):
                 // pressing Up/Down from Carousel (`DAT_009417a9 == 1`) enters the center bottom-row
@@ -60,6 +60,11 @@ impl InventoryScreen {
                 }
             }
             MenuNavAction::Cancel => {
+                // `SLUS_202.28` `cur_step` (`0x001cec30`, `otn_itemmain.c:469`): closing Inventory
+                // via Cancel is gated on `DAT_0116e3e7 == 0` (carousel settled).
+                if self.carousel_scroll_locked {
+                    return (MenuSoundCue::None, InventoryAction::None);
+                }
                 // `item_fade_out` (`0x001db0e0`): smoothly fade Inventory to black over `0.5` s;
                 // `tick()` emits `Some(InventoryAction::Close)` once opaque black is reached so
                 // gameplay starts its `PlayableMain` `case 3` (`gamemain.c:448`) fade-in from black.
@@ -323,19 +328,8 @@ impl InventoryScreen {
         nav: MenuNavAction,
     ) -> (MenuSoundCue, InventoryAction) {
         match nav {
-            MenuNavAction::Left => {
-                if !self.owned_items.is_empty() {
-                    let len = self.owned_items.len();
-                    self.selected_index = (self.selected_index + len - 1) % len;
-                }
-                (MenuSoundCue::CursorMove, InventoryAction::None)
-            }
-            MenuNavAction::Right => {
-                if !self.owned_items.is_empty() {
-                    self.selected_index = (self.selected_index + 1) % self.owned_items.len();
-                }
-                (MenuSoundCue::CursorMove, InventoryAction::None)
-            }
+            MenuNavAction::Left => self.step_carousel(-1),
+            MenuNavAction::Right => self.step_carousel(1),
             MenuNavAction::Cancel => {
                 self.combine_first_item_id = None;
                 self.combine_slots = [None; 3];

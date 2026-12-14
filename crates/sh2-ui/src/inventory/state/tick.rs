@@ -124,14 +124,21 @@ impl InventoryScreen {
             }
         }
 
-        // `sh2pc.exe` `FUN_0046bcf0` (`0x0046bcf0:5847`): smooth carousel angular scroll easing
-        // via `move_near(20.0, 110.0, cur * 1000.0, 0.0) * 0.001`.
+        // `SLUS_202.28` `item_position` (`0x001d3270`, `otn_itemmain.c:1482-1495`) & `sh2pc.exe`
+        // `FUN_0046bcf0` (`0x0046bcf0:5847`): smooth carousel angular scroll easing via
+        // `move_near(div = 20.0, speed = 64.0 + 110.0 = 174.0, cur * 1000.0, 0.0) * 0.001`
+        // (`_DAT_0116e3d4 = 0x40` for digital/discrete step in `cur_step` `0x001cec30:447,464`).
+        // Clears `carousel_scroll_locked` (`DAT_0116e3e7 = 0`) only once settled to `0.0`.
         if self.carousel_anim_offset.abs() > 0.001 {
-            let next_milli = move_near(20.0, 110.0, self.carousel_anim_offset * 1000.0, 0.0, dt);
+            let next_milli = move_near(20.0, 174.0, self.carousel_anim_offset * 1000.0, 0.0, dt);
             self.carousel_anim_offset = next_milli * 0.001;
             if self.carousel_anim_offset.abs() < 0.002 {
                 self.carousel_anim_offset = 0.0;
+                self.carousel_scroll_locked = false;
             }
+        } else {
+            self.carousel_anim_offset = 0.0;
+            self.carousel_scroll_locked = false;
         }
 
         // `sh2pc.exe` `FUN_0046af30` (`0x0046af30`) + `look_zanzo` (`0x001daab0`): glide the 4-edge

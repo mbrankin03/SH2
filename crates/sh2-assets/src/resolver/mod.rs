@@ -145,19 +145,51 @@ impl AssetPathResolver {
 
     /// Resolves an asset file path relative to `data_dir` or `sh2e_dir`.
     pub fn resolve_file(&self, rel_path: impl AsRef<Path>) -> Option<PathBuf> {
-        let rel = rel_path.as_ref();
-        if let Some(ref sh2e) = self.sh2e_dir {
-            let cand = sh2e.join(rel);
-            if cand.exists() {
-                return Some(cand);
+        self.resolve_file_with_preference(rel_path, true)
+    }
+
+    /// Resolves an asset file path case-insensitively with strict Vanilla isolation (`SH2-302`):
+    /// - When `prefer_sh2ee == true`, checks `sh2e/` first and falls back to `data/`.
+    /// - When `prefer_sh2ee == false`, checks **only** `data/` and never touches `sh2e/`.
+    #[must_use]
+    pub fn resolve_file_with_preference(
+        &self,
+        rel_path: impl AsRef<Path>,
+        prefer_sh2ee: bool,
+    ) -> Option<PathBuf> {
+        let clean = crate::vfs::normalize_rel_path(rel_path.as_ref());
+        if prefer_sh2ee {
+            if let Some(ref sh2e) = self.sh2e_dir {
+                if let Some(cand) = crate::vfs::resolve_in_dir_case_insensitive(sh2e, &clean) {
+                    return Some(cand);
+                }
             }
         }
-        let cand = self.data_dir.join(rel);
-        if cand.exists() {
-            Some(cand)
-        } else {
-            None
+        crate::vfs::resolve_in_dir_case_insensitive(&self.data_dir, &clean)
+    }
+
+    /// Resolves `rel_path` with transparent drop-in format upgrade discovery (`.png`/`.dds` for
+    /// `.tex`/`.tbn2`, `.glb` for `.mdl`, `.ogg`/`.wav` for `.adx`) (`SH2-302`).
+    ///
+    /// Returns `(resolved_path, from_sh2e)`. When `prefer_sh2ee == false`, checks **only** `data/`
+    /// with the exact retail filename and ignores `sh2e/` completely.
+    #[must_use]
+    pub fn resolve_asset_with_upgrades(
+        &self,
+        rel_path: impl AsRef<Path>,
+        prefer_sh2ee: bool,
+    ) -> Option<(PathBuf, bool)> {
+        let clean = crate::vfs::normalize_rel_path(rel_path.as_ref());
+        if prefer_sh2ee {
+            if let Some(ref sh2e) = self.sh2e_dir {
+                for cand in crate::vfs::format_upgrade_candidates(&clean) {
+                    if let Some(p) = crate::vfs::resolve_in_dir_case_insensitive(sh2e, &cand) {
+                        return Some((p, true));
+                    }
+                }
+            }
         }
+        crate::vfs::resolve_in_dir_case_insensitive(&self.data_dir, &clean).map(|p| (p, false))
     }
 
     /// Returns `true` when the SH2:EE lossless audio pack (`sh2e/sound/adx/` or `sh2e/sound/sddata.bin`) is present.
@@ -324,6 +356,81 @@ impl AssetPathResolver {
     pub fn has_sh2e_model(&self, filename: &str) -> bool {
         self.resolve_sh2e_model(filename).is_some()
     }
+
+    /// Dynamically resolves a drop-in SH2:EE `.glb` replacement model by stem (e.g., `"ty3"`,
+    /// `"mon"`, `"er01"`, `"hhh_jms"`) across `sh2e/model/`, `sh2e/chr/`, and `sh2e/bg/`
+    /// case-insensitively (`SH2-302`).
+    #[must_use]
+    pub fn resolve_sh2e_model_for_stem(&self, stem: &str) -> Option<PathBuf> {
+        let normalized = stem
+            .trim()
+            .strip_suffix(".glb")
+            .or_else(|| stem.trim().strip_suffix(".GLB"))
+            .unwrap_or(stem.trim());
+        let filename = format!("{normalized}.glb");
+        if let Some(p) = self.resolve_sh2e_model(&filename) {
+            return Some(p);
+        }
+        let sh2e = self.sh2e_dir.as_deref()?;
+        let target_lower = filename.to_ascii_lowercase();
+        for sub in ["chr", "chr2", "bg", "bg2"] {
+            let root = sh2e.join(sub);
+            if root.is_dir() {
+                if let Some(found) = find_file_recursive_ci(&root, &target_lower, 3) {
+                    return Some(found);
+                }
+            }
+        }
+        None
+    }
+
+    /// Dynamically discovers all `.glb` replacement models present under `sh2e/model/`
+    /// (sorted by lowercase stem) so future SH2:EE model packs work with zero allowlists (`SH2-302`).
+    #[must_use]
+    pub fn discover_sh2e_models(&self) -> Vec<(String, PathBuf)> {
+        let Some(sh2e) = self.sh2e_dir.as_deref() else {
+            return Vec::new();
+        };
+        let model_dir = sh2e.join("model");
+        let Ok(entries) = std::fs::read_dir(&model_dir) else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if p.is_file()
+                && p.extension()
+                    .and_then(|e| e.to_str())
+                    .is_some_and(|e| e.eq_ignore_ascii_case("glb"))
+            {
+                if let Some(stem) = p.file_stem().and_then(|s| s.to_str()) {
+                    out.push((stem.to_ascii_lowercase(), p));
+                }
+            }
+        }
+        out.sort_by(|a, b| a.0.cmp(&b.0));
+        out
+    }
+}
+
+fn find_file_recursive_ci(dir: &Path, target_lower: &str, max_depth: usize) -> Option<PathBuf> {
+    let entries = std::fs::read_dir(dir).ok()?;
+    for entry in entries.flatten() {
+        let p = entry.path();
+        if p.is_file() {
+            if p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.to_ascii_lowercase() == target_lower)
+            {
+                return Some(p);
+            }
+        } else if p.is_dir() && max_depth > 0 {
+            if let Some(found) = find_file_recursive_ci(&p, target_lower, max_depth - 1) {
+                return Some(found);
+            }
+        }
+    }
+    None
 }
 
 #[cfg(test)]

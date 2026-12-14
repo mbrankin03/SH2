@@ -101,6 +101,7 @@ fn options_game_tab_gates_sh2ee_hd_when_footmark_tbn2_absent() {
         has_sound_pack: true,
         has_model_pack: false,
         has_footmark_hd: false,
+        ..Sh2eeInstallStatus::default()
     };
     menu.set_sh2ee_install_status(&partial_sh2ee, None);
     assert!(!menu.sh2ee_footmark_present);

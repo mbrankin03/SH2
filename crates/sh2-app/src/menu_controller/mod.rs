@@ -88,11 +88,15 @@ impl AppMenuController {
                 is_zip: m.source.is_zip(),
             })
             .collect();
-        let vfs = std::sync::Arc::new(sh2_assets::ModVfs::from_packages(
-            &discovered,
-            resolver.sh2e_dir.clone(),
-            resolver.data_dir.clone(),
-        ));
+        let sh2ee_active = cfg.sh2ee_effectively_enabled(resolver.has_sh2ee_install());
+        let vfs = std::sync::Arc::new(
+            sh2_assets::ModVfs::from_packages(
+                &discovered,
+                resolver.sh2e_dir.clone(),
+                resolver.data_dir.clone(),
+            )
+            .with_sh2ee_enabled(sh2ee_active),
+        );
         (vfs, mod_entries)
     }
 

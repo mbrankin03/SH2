@@ -49,8 +49,8 @@ impl AssetPathResolver {
             return Ok(None);
         };
 
-        let bytes = std::fs::read(&resolved_path)?;
-        let cam_file = crate::formats::cam::parse_cam(&bytes)?;
+        let (resolved_path, source, cam_file) =
+            self.read_and_parse_cam_with_fallback(&resolved_path, source, &relative_path)?;
 
         Ok(Some(crate::formats::cam::ResolvedCamAsset {
             room_id,
@@ -59,6 +59,45 @@ impl AssetPathResolver {
             source,
             cam_file,
         }))
+    }
+
+    /// Reads and parses a `.cam` file, logging a structured `tracing::warn!` and falling back
+    /// cleanly to retail `data/` if an SH2:EE override in `sh2e/` is malformed or unreadable (`SH2-302`).
+    fn read_and_parse_cam_with_fallback(
+        &self,
+        resolved_path: &Path,
+        source: crate::formats::cam::CamSourceKind,
+        relative_path: &str,
+    ) -> Result<
+        (
+            PathBuf,
+            crate::formats::cam::CamSourceKind,
+            crate::formats::cam::CamFile,
+        ),
+        crate::error::AssetError,
+    > {
+        let primary = std::fs::read(resolved_path)
+            .map_err(crate::error::AssetError::from)
+            .and_then(|bytes| crate::formats::cam::parse_cam(&bytes));
+        match primary {
+            Ok(cam_file) => Ok((resolved_path.to_path_buf(), source, cam_file)),
+            Err(err) if source == crate::formats::cam::CamSourceKind::Sh2eeOverride => {
+                tracing::warn!(
+                    path = %resolved_path.display(),
+                    error = %err,
+                    "SH2:EE .cam override is corrupt or unsupported; falling back to retail data/"
+                );
+                if let Some((vanilla_path, vanilla_src, _, _)) =
+                    self.resolve_cam_file(relative_path, false)
+                {
+                    let bytes = std::fs::read(&vanilla_path)?;
+                    let cam_file = crate::formats::cam::parse_cam(&bytes)?;
+                    return Ok((vanilla_path, vanilla_src, cam_file));
+                }
+                Err(err)
+            }
+            Err(err) => Err(err),
+        }
     }
 
     /// Resolves and parses the `.cam` trigger volume file for `room_or_rel_path`, prioritizing
@@ -79,17 +118,17 @@ impl AssetPathResolver {
             return Ok(None);
         };
 
-        let bytes = std::fs::read(&resolved_path)?;
-        let mut cam_file = crate::formats::cam::parse_cam(&bytes)?;
+        let (resolved_path, source, mut cam_file) =
+            self.read_and_parse_cam_with_fallback(&resolved_path, source, &relative_path)?;
 
         // If this is an outdoor town room (ca/cb/cc/cd), append global area `<area>GB.cam` fallback records if present
         if let Some(gb_rel) = crate::formats::cam::global_area_cam_rel_path(&room_id) {
-            if let Some((gb_path, _, _, _)) = self.resolve_cam_file(&gb_rel, prefer_sh2ee) {
+            if let Some((gb_path, gb_src, _, _)) = self.resolve_cam_file(&gb_rel, prefer_sh2ee) {
                 if gb_path != resolved_path {
-                    if let Ok(gb_bytes) = std::fs::read(&gb_path) {
-                        if let Ok(gb_cam) = crate::formats::cam::parse_cam(&gb_bytes) {
-                            cam_file.extend_records(gb_cam);
-                        }
+                    if let Ok((_, _, gb_cam)) =
+                        self.read_and_parse_cam_with_fallback(&gb_path, gb_src, &gb_rel)
+                    {
+                        cam_file.extend_records(gb_cam);
                     }
                 }
             }

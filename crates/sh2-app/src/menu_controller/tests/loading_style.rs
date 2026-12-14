@@ -98,6 +98,7 @@ fn test_reopen_options_menu_preserves_sh2ee_install_and_footmark_gates() {
         has_sound_pack: true,
         has_model_pack: false,
         has_footmark_hd: false,
+        ..sh2_assets::Sh2eeInstallStatus::default()
     };
     let prefs = sh2_assets::Sh2eeD3d8IniPrefs::default();
     controller

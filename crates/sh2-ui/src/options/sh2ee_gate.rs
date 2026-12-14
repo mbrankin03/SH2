@@ -53,6 +53,11 @@ impl OptionsMenu {
         } else {
             None
         };
+        self.sh2ee_pack_summary = if self.sh2ee_installed {
+            Some(status.pack_summary())
+        } else {
+            None
+        };
         if !self.sh2ee_installed {
             self.original_config.enforce_sh2ee_install_gate(false);
         }
@@ -76,6 +81,7 @@ impl OptionsMenu {
         self.sh2ee_credits_bik_present = source.sh2ee_credits_bik_present;
         self.sh2ee_footmark_present = source.sh2ee_footmark_present;
         self.sh2ee_d3d8_ini_prefs = source.sh2ee_d3d8_ini_prefs.clone();
+        self.sh2ee_pack_summary = source.sh2ee_pack_summary.clone();
         self.enforce_draft_sh2ee_gates();
     }
 
@@ -373,6 +379,7 @@ mod tests {
             has_sound_pack: true,
             has_model_pack: true,
             has_footmark_hd: true,
+            detected_subdirs: vec!["movie".into(), "pic".into(), "sound".into()],
         };
         let prefs = Sh2eeD3d8IniPrefs::parse_str(
             "EnableTexAddrHack = 1\nEnableSoftShadows = 1\nSpecularFix = 1\nCatacombsMeatRoomFix = 1\n",

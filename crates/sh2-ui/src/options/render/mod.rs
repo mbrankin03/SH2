@@ -42,11 +42,12 @@ pub fn draw_options_screen(menu: &OptionsMenu, font: &AtlasFont, rast: &mut Text
             return;
         }
         OptionsSubScreen::CreditsAttribution => {
-            crate::credits_attribution::draw_attribution_credits_screen(
+            crate::credits_attribution::draw_attribution_credits_screen_with_summary(
                 rast,
                 font,
                 menu.sh2ee_installed,
                 menu.sh2ee_credits_bik_present,
+                menu.sh2ee_pack_summary.as_deref(),
             );
             return;
         }

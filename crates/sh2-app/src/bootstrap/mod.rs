@@ -157,11 +157,15 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
     } else {
         None
     };
-    let boot_mod_vfs = std::sync::Arc::new(sh2_assets::ModVfs::from_packages(
-        &boot_mods,
-        boot_sh2e_dir.clone(),
-        boot_resolver.data_dir.clone(),
-    ));
+    let boot_sh2ee_enabled = startup_config.sh2ee_effectively_enabled(boot_sh2ee.is_installed());
+    let boot_mod_vfs = std::sync::Arc::new(
+        sh2_assets::ModVfs::from_packages(
+            &boot_mods,
+            boot_sh2e_dir.clone(),
+            boot_resolver.data_dir.clone(),
+        )
+        .with_sh2ee_enabled(boot_sh2ee_enabled),
+    );
     let tex_loader = TextureLoader::new(&boot_resolver.data_dir, boot_sh2e_dir.as_deref())
         .with_mod_vfs(boot_mod_vfs);
     let startup_prefer_sh2ee = boot_sh2ee.is_installed()

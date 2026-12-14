@@ -50,3 +50,19 @@ jobs:
           else
             cargo test --workspace
           fi
+
+      - name: Run Autonomous 212-Room Headless Visual & Flicker Sweep (SH2-290)
+        # Advisory until baseline flagged rooms are triaged; always uploads reports/sweep/
+        continue-on-error: true
+        env:
+          SH2_DATA: Silent-Hill-2-Restless-Dreams_Win_EN_Full-Rip/data
+        run: cargo run --release --bin sh2-app -- --visual-sweep-all-rooms reports/sweep
+
+      - name: Upload Visual Sweep Anomaly Report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sh2-290-visual-sweep-report
+          path: reports/sweep
+          if-no-files-found: warn
+          retention-days: 14

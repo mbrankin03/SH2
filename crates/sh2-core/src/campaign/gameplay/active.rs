@@ -248,6 +248,12 @@ pub(crate) fn run_active_gameplay(
         if let Some(anim_id) = player_pickup_anim {
             sim.start_event_anim(anim_id);
         }
+        // Advance active scripted player event animations (`0x4e21` crouch pickup, `0x4e22`
+        // Wood Side 2F `ap50` scream reaction in `EvProgAnyoneCry` `0x0059b1f0`) while an
+        // `ev_prog` holds James locked and no `PlayerEventMove` is driving locomotion.
+        if *player_locked && !sim.event_move.is_active() {
+            sim.step_event_anim(dt_sec);
+        }
         let has_next_cutaway = sim.scenario.cutaway_overlay.active_picture().is_some();
         let incar_alpha = sim.scenario.cutaway_overlay.incar_alpha();
         if !had_cutaway && has_next_cutaway {

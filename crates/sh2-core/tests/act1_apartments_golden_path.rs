@@ -89,12 +89,12 @@ fn all_11_apartment_demos_exist_in_catalog_and_on_disk() {
     let resolver = AssetPathResolver::resolve();
     let expected: &[(u16, &str)] = &[
         (9, "kagikeri"),
-        (10, "dust"),
+        (10, "kao"),
         (11, "ana"),
         (12, "tokei"),
         (13, "gero_edi"),
         (14, "sankaku1"),
-        (15, "kanzume"),
+        (15, "dust"),
         (16, "jump1"),
         (17, "kitanai"),
         (18, "knife_agl"),

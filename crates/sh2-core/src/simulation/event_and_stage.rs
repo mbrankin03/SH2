@@ -362,6 +362,11 @@ impl SimulationCore {
     ///   [`JamesStageClips::ITEM_PICKUP_CROUCH`] (frames `0..=19` @ `15.0 fps`, non-looping)
     ///   from [`JamesStageClips::STAGE_COMMON_ANM_REL_PATH`] with an immediate cut so
     ///   crossfading never samples mismatched frames across `.anm` files.
+    /// - `0x4e22` ([`JamesStageClips::APART_E2F_SCREAM_REACT_ANIM_ID`], `EvProgAnyoneCry`
+    ///   `sh2pc.exe` `0x0059b1f0` at `0x0059b22a`): plays
+    ///   [`JamesStageClips::APART_E2F_SCREAM_REACT`] (frames `20..=87` @ `30.0 fps`, non-looping,
+    ///   `sh2pc.exe` `0x008e15dc`) from [`JamesStageClips::APART_E2F_ANM_REL_PATH`] with an
+    ///   immediate cut.
     /// - `0x0065` ([`JamesStageClips::ITEM_PICKUP_STAND_ANIM_ID`]) or any other ID: plays
     ///   the character's standing idle clip (`JamesBasicClips::IDLE`).
     pub fn start_event_anim(&mut self, anim_id: u16) {
@@ -377,6 +382,12 @@ impl SimulationCore {
             self.animation.force_transition_to_with_mode(
                 AnimationStateKind::EventAction,
                 JamesStageClips::ITEM_PICKUP_CROUCH,
+                BlendMode::Cut,
+            );
+        } else if anim_id == JamesStageClips::APART_E2F_SCREAM_REACT_ANIM_ID {
+            self.animation.force_transition_to_with_mode(
+                AnimationStateKind::EventAction,
+                JamesStageClips::APART_E2F_SCREAM_REACT,
                 BlendMode::Cut,
             );
         } else {
@@ -448,7 +459,9 @@ impl SimulationCore {
     pub fn is_event_anim_finished(&self) -> bool {
         match self.event_anim {
             PlayerEventAnimState::Playing {
-                anim_id: JamesStageClips::ITEM_PICKUP_CROUCH_ANIM_ID,
+                anim_id:
+                    JamesStageClips::ITEM_PICKUP_CROUCH_ANIM_ID
+                    | JamesStageClips::APART_E2F_SCREAM_REACT_ANIM_ID,
                 ..
             } => self.animation.is_clip_finished(),
             _ => true,
@@ -456,7 +469,8 @@ impl SimulationCore {
     }
 
     /// Returns the stage `.anm` overlay relative path required by the active scripted event
-    /// animation (`Some("data/chr/jms/jms_stg_town_east.anm")` during `0x4e21` crouch pickup;
+    /// animation (`Some("data/chr/jms/jms_stg_town_east.anm")` during `0x4e21` crouch pickup,
+    /// `Some("data/chr/jms/jms_stg_apart_e2f.anm")` during `0x4e22` Wood Side 2F scream reaction;
     /// `None` otherwise), matching `PlayerGetStageAnime` (`SLUS_202.28` `0x00109f30`).
     #[must_use]
     pub fn active_event_anim_overlay_path(&self) -> Option<&'static str> {
@@ -465,6 +479,10 @@ impl SimulationCore {
                 anim_id: JamesStageClips::ITEM_PICKUP_CROUCH_ANIM_ID,
                 ..
             } => Some(JamesStageClips::STAGE_COMMON_ANM_REL_PATH),
+            PlayerEventAnimState::Playing {
+                anim_id: JamesStageClips::APART_E2F_SCREAM_REACT_ANIM_ID,
+                ..
+            } => Some(JamesStageClips::APART_E2F_ANM_REL_PATH),
             _ => None,
         }
     }

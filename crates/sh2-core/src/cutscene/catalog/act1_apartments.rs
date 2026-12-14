@@ -15,8 +15,10 @@ pub const SUBTITLES_KAGIKERI: &[SubtitleWindow] = &[
     SubtitleWindow::new(3, 565, 610),
 ];
 
-/// `demo_no == 10` (`dust` - Wood Side 2F Trash Chute inspection, `sh2pc.exe` `0x008e31cc`, `msg_start = 25`).
-pub const SUBTITLES_DUST: &[SubtitleWindow] = &[SubtitleWindow::new(0, 178, 310)];
+/// `demo_no == 10` (`kao` - Wood Side Apartments Room 208 Dead Body in Front of TV,
+/// `sh2pc.exe` Stage 7 `#12` `0x0059b130`, `DramaDemoPlayInfo` `0x008e31d4`, `adr_msg_time` `0x008e31cc`,
+/// `msg_start = 25`: `"Oh my God... Who could've..."`).
+pub const SUBTITLES_KAO: &[SubtitleWindow] = &[SubtitleWindow::new(0, 178, 310)];
 
 /// `demo_no == 13` (`gero_edi` - Wood Side Apartments Eddie Vomiting in Toilet, `sh2pc.exe` `0x008e3970`).
 pub const SUBTITLES_GERO_EDI: &[SubtitleWindow] = &[
@@ -127,18 +129,19 @@ pub(super) const DEMOS: &[DramaDemoPlayInfo] = &[
         offset_z: 0.0,
         sequence_chain: &[],
     },
-    // `sh2pc.exe` Stage 7 `#12` (`0x0059b130`), `DramaDemoPlayInfo` `0x008e31d4` (`stream_no = 0xeaa5`):
-    // Verified via `dust.dds` camera `[-102242.84, -575.21, 9828.47]` -> `ap50`.
+    // `sh2pc.exe` Stage 7 `#12` (`0x0059b130`), `DramaDemoPlayInfo` `0x008e31d4` (`stream_no = 0xeaa5`),
+    // preloaded in Stage 7 init (`0x0059b9d0..0x0059ba0d`, room `0x18` `ap42`, file list `0x007d6508`
+    // -> `0x00665494` `"data/demo/kao/kao.dds"`).
     DramaDemoPlayInfo {
         demo_no: 10,
-        id: "dust",
-        title: "Wood Side Apt 2F: Trash Chute Clear (dust)",
-        dds_path: "data/demo/dust/dust.dds",
-        stage_map_path: "bg/ap/ap50.map",
-        stage_name: "ap50",
+        id: "kao",
+        title: "Wood Side Apt Room 208: Dead Body in Front of TV (kao)",
+        dds_path: "data/demo/kao/kao.dds",
+        stage_map_path: "bg/ap/ap42.map",
+        stage_name: "ap42",
         mes_path: "data/etc/message/stage_apart_e2f_msg_e.mes",
         msg_start: 25,
-        subtitle_windows: SUBTITLES_DUST,
+        subtitle_windows: SUBTITLES_KAO,
         stream_no: 60069,
         stream_start: 13,
         anm_frame_offset: 0,
@@ -221,15 +224,16 @@ pub(super) const DEMOS: &[DramaDemoPlayInfo] = &[
         offset_z: 0.0,
         sequence_chain: &[],
     },
-    // `sh2pc.exe` Stage 7 `#11` (`0x0059b010`), `DramaDemoPlayInfo` `0x008e3154` (`stream_no = 0xea67`):
-    // Verified via `kanzume.dds` camera `[-59738.5, -203.55, -20550.95]` -> `ap10`.
+    // `sh2pc.exe` Stage 7 `#11` (`0x0059b010`), `DramaDemoPlayInfo` `0x008e3154` (`stream_no = 0xea67`),
+    // file list `0x007d1168` -> `0x0066d80c` `"data/demo/dust/dust.dds"` (with `i_juice.anm`).
+    // Verified via `dust.dds` camera `[-102242.84, -575.21, 9828.47]` -> `ap50`.
     DramaDemoPlayInfo {
         demo_no: 15,
-        id: "kanzume",
-        title: "Wood Side Apt 2F: Drop Canned Juice Down Chute (kanzume)",
-        dds_path: "data/demo/kanzume/kanzume.dds",
-        stage_map_path: "bg/ap/ap10.map",
-        stage_name: "ap10",
+        id: "dust",
+        title: "Wood Side Apt 2F: Drop Canned Juice Down Chute (dust)",
+        dds_path: "data/demo/dust/dust.dds",
+        stage_map_path: "bg/ap/ap50.map",
+        stage_name: "ap50",
         mes_path: "data/etc/message/stage_apart_e2f_msg_e.mes",
         msg_start: 0,
         subtitle_windows: &[],

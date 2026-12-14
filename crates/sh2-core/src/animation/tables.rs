@@ -161,6 +161,22 @@ impl JamesStageClips {
     /// `aid = 101`, `JamesBasicClips::IDLE`).
     pub const ITEM_PICKUP_STAND_ANIM_ID: u16 = 0x0065;
 
+    /// Stage 7 (`stg_apart_e2f.c`) stage `.anm` overlay containing James's Wood Side 2F hallway
+    /// scream reaction clip (`0x4e22` / `aid = 20002`, `sh2pc.exe` `_AnimeInfo` at `0x008e15dc`).
+    pub const APART_E2F_ANM_REL_PATH: &'static str = "data/chr/jms/jms_stg_apart_e2f.anm";
+
+    /// PS2/PC `PlayerEventAnimeSet` (`sh2pc.exe` `0x0053b160`, called from `EvProgAnyoneCry`
+    /// `0x0059b1f0` at `0x0059b22a`) animation ID for James's Wood Side 2F hallway (`ap50`)
+    /// scream reaction (`aid = 20002` / `0x4e22`).
+    pub const APART_E2F_SCREAM_REACT_ANIM_ID: u16 = 0x4e22;
+
+    /// Authentic retail PC (`sh2pc.exe` `0x008e15dc`, `jms_stg_apart_e2f.anm`) James scream
+    /// reaction clip for `EvProgAnyoneCry` (`0x0059b1f0`):
+    /// `aid = 0x4e22` (`20002`), frames `1044..=1111` -> relative `20..=87` (`len = 68`),
+    /// speed `2048` (`30.0 fps`, `2.267 s`), non-looping (`b10 = 0`).
+    pub const APART_E2F_SCREAM_REACT: AnimationClip =
+        AnimationClip::from_ps2_speed(20, 87, 2048, false);
+
     /// Authentic PS2/PC James crouching item pickup clip (`aid = 20001` / `0x4e21`):
     /// frames `0..=19` (`len = 20`), speed `1024` (`15.0 fps`), non-looping (`b9 = 4`),
     /// stored in [`Self::STAGE_COMMON_ANM_REL_PATH`] (`SLUS_202.28` `pjames_stage_anim[0]`

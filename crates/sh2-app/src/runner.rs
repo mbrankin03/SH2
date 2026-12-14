@@ -41,7 +41,9 @@ impl SilentHillApp {
         tracing::info!("[Lifecycle] Suspended: dropping wgpu::Surface while preserving sh2-core & Vulkan device.");
         state.frame_encoder = None;
         state.surface = None;
+        state.last_hdr_swapchain_request = None;
         state.window_focused = false;
+        state.wake_lock.set_active(false);
         state.clear_held_gameplay_keys();
         state.gamepad.clear_held_state();
         #[cfg(feature = "dev-tools")]
@@ -76,7 +78,14 @@ impl SilentHillApp {
         );
         state.window = window;
         state.surface = Some(surface);
+        // `recreate_window_and_surface` already evaluated and configured the swapchain for
+        // `cfg.video.hdr_output`, so seed the cache to avoid a redundant frame-1 capability query.
+        state.last_hdr_swapchain_request = Some(cfg.video.hdr_output);
+        // Assume focused on surface resume: Wayland compositors often report `window.has_focus() == false`
+        // right after surface creation until the initial `Focused(true)` event arrives; if the window
+        // actually starts unfocused, `WindowEvent::Focused(false)` releases the wake lock cleanly.
         state.window_focused = true;
+        state.wake_lock.set_active(true);
 
         let new_w = state.surface_config.width;
         let new_h = state.surface_config.height;
@@ -290,6 +299,9 @@ impl ApplicationHandler for SilentHillApp {
             }
             WindowEvent::Focused(focused) => {
                 state.window_focused = focused;
+                state
+                    .wake_lock
+                    .set_active(focused && state.surface.is_some());
                 if !focused {
                     state.clear_held_gameplay_keys();
                     #[cfg(feature = "dev-tools")]
@@ -331,6 +343,7 @@ impl ApplicationHandler for SilentHillApp {
                     state.surface_config.height = new_size.height;
                     if let Some(ref surface) = state.surface {
                         surface.configure(&state.render_ctx.device, &state.surface_config);
+                        state.last_hdr_swapchain_request = None;
                     }
                     state.render_ctx.resize(new_size.width, new_size.height);
                     state.resize_ui_overlays(new_size.width, new_size.height);
@@ -341,6 +354,11 @@ impl ApplicationHandler for SilentHillApp {
                     let controls_cfg = state.menu_ctrl.committed_config().controls.clone();
                     state.sim_core.set_viewport_aspect(aspect, &controls_cfg);
                 }
+            }
+            WindowEvent::Moved(_) | WindowEvent::ScaleFactorChanged { .. } => {
+                // Dragging the window across SDR/HDR monitors or changing display scale may
+                // change surface capabilities; invalidate the HDR request cache (`SH2-311`).
+                state.last_hdr_swapchain_request = None;
             }
             WindowEvent::RedrawRequested => {
                 if !self.lifecycle.should_render() {

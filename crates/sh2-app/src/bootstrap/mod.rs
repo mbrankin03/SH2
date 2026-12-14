@@ -465,6 +465,12 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
         key_zoom_out: false,
         key_pan_up: false,
         key_pan_down: false,
+        // `init_window_and_gpu` already evaluated `select_surface_format` for `startup_config.video.hdr_output`.
+        last_hdr_swapchain_request: Some(startup_config.video.hdr_output),
+        // Assume focused at startup: Wayland compositors often report `window.has_focus() == false`
+        // immediately after window creation until the initial `Focused(true)` event arrives; if the
+        // window starts unfocused, `WindowEvent::Focused(false)` releases the wake lock cleanly.
+        wake_lock: crate::keep_awake::WakeLockGuard::new_for_focus(true),
         window_focused: true,
         cursor_grabbed_for_camera: false,
         last_cursor_visible: None,

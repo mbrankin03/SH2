@@ -92,9 +92,10 @@ pub(super) fn present_to_surface(
     };
     let surface_texture = match surface.get_current_texture() {
         Ok(frame) => frame,
-        Err(wgpu::SurfaceError::Outdated) => {
+        Err(wgpu::SurfaceError::Outdated | wgpu::SurfaceError::Lost) => {
             state.frame_encoder = None;
             surface.configure(&state.render_ctx.device, &state.surface_config);
+            state.last_hdr_swapchain_request = None;
             return None;
         }
         Err(e) => {

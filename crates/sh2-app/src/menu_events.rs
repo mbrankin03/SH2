@@ -464,6 +464,7 @@ pub(crate) fn apply_pending_engine_config(state: &mut AppState) {
         state.surface_config.present_mode = new_present_mode;
         if let Some(ref surface) = state.surface {
             surface.configure(&state.render_ctx.device, &state.surface_config);
+            state.last_hdr_swapchain_request = None;
         }
     }
 

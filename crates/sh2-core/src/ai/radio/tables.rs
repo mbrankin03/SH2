@@ -186,8 +186,15 @@ pub const fn en_kind_from_species(species: EnemySpecies) -> u8 {
     }
 }
 
-/// Evaluates `enSetRadioVolume` (`SLUS_202.28` `Enemy/en_common.c` `0x00143890`), returning the
-/// enemy's base radio emission weight (`0.0`, `0.5`, `0.8`, or `1.0`).
+/// Evaluates `enSetRadioVolume` (`SLUS_202.28` `Enemy/en_common.c` `0x00143890` / retail
+/// `sh2pc.exe` `FUN_004a7170` `0x004a7170` in `sh2pc_004a0000.c:5111`), returning the enemy's
+/// base radio emission weight (`0.0`, `0.5`, `0.8`, or `1.0`).
+///
+/// Prototype (`SLUS_202.28` `0x00143890`) vs Retail PC (`sh2pc.exe` `0x004a7170`) drift:
+/// 1. Retail PC gates `(chara.flags & 0x10) != 0` (`is_spawned_active`) *before* the
+///    Pyramid Head (`kind == 4 && enLocalWork[4] == 0`) early return so inactive/sleeping
+///    Pyramid Head slots stay silent.
+/// 2. Retail PC exempts Creeper (`kind == 3`) `enLocalWork[4] == 6` from the `0.5` halving.
 #[inline]
 pub const fn en_set_radio_volume(
     kind: u8,
@@ -196,11 +203,13 @@ pub const fn en_set_radio_volume(
     is_alive: bool,
     is_downed: bool,
 ) -> f32 {
-    if kind == 4 && sub_type == 0 {
-        1.0
-    } else if matches!(kind, 4 | 5 | 7 | 9 | 11) || !is_spawned_active || !is_alive {
+    if !is_spawned_active {
         0.0
-    } else if kind == 3 {
+    } else if kind == 4 && sub_type == 0 {
+        1.0
+    } else if matches!(kind, 4 | 5 | 7 | 9 | 11) || !is_alive {
+        0.0
+    } else if kind == 3 && sub_type != 6 {
         0.5
     } else if !is_downed {
         1.0

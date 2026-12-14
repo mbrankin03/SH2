@@ -165,9 +165,17 @@ impl AiSubsystem {
     pub fn step_radio_only(&mut self, radio_enabled: bool, player_pos: Vec3, dt: f32) {
         self.scratch_radio_samples.clear();
         for e in &self.enemies {
+            // `enSetRadioVolume` (`SLUS_202.28` `0x00143890`) / `FUN_004a7170` (`sh2pc.exe` `0x004a7170`)
+            // reads `enLocalWork[5]`/`[4]` rather than raw `Enemy_List` `sub_type`. For Pyramid Head
+            // (`enREDInitData` `0x0015d410` / `0x004bf760`), `0x0c` & default map to `0` (static ON),
+            // `0x0f` maps to `1` (silent), and `6` maps to `2` (silent).
+            let work_variant = match &e.controller {
+                ActiveEnemy::PyramidHead(ph) => ph.work_variant,
+                _ => e.sub_type,
+            };
             self.scratch_radio_samples.push(RadioEnemySample {
                 kind: en_kind_from_species(e.species()),
-                sub_type: e.sub_type,
+                sub_type: work_variant,
                 position: e.position(),
                 is_spawned_active: !e.is_sleeping,
                 is_alive: !e.is_dead(),

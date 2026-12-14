@@ -309,3 +309,87 @@ fn test_sh2_241_enemy_cld_wall_collision_chase_crawl_hitback_and_waitcar_exempti
         );
     }
 }
+
+/// Regression test for `SH2-320`: Pyramid Head `enREDInitData` (`SLUS_202.28` `0x0015d410` /
+/// `sh2pc.exe` `0x004bf760`) maps raw `Enemy_List` `sub_type` to `enLocalWork[5]`/`[4]` (`work_variant`),
+/// which `enSetRadioVolume` (`0x00143890`) / `FUN_004a7170` (`0x004a7170`) checks for radio static:
+/// - `0x0c` (12, Wood Side `ap50` behind bars) -> `work_variant == 0` -> static ON
+/// - `0x0f` (15, Hospital roof) -> `work_variant == 1` -> silent
+/// - `6` (Blue Creek stairwell boss) -> `work_variant == 2` -> silent
+/// - `0` (Labyrinth / Hospital roaming) -> `work_variant == 0` -> static ON
+#[test]
+fn test_sh2_320_pyramid_head_subtype_work_variant_radio_parity() {
+    let ap50_player = Vec3::new(-99_356.0, -5.0, 28_769.0);
+    let ap50_ph = Vec3::new(-99_400.0, 0.0, 31_650.0);
+
+    let cases: [(i16, u8, bool); 4] = [
+        (0x0c, 0, true),  // Wood Side `ap50` behind bars: static ON
+        (0x0f, 1, false), // Hospital roof event: silent
+        (6, 2, false),    // Blue Creek stairwell boss: silent
+        (0, 0, true),     // Labyrinth / Hospital roaming: static ON
+    ];
+
+    for (raw_sub_type, expected_work_variant, expect_static) in cases {
+        let mut ai = AiSubsystem::default();
+        ai.spawn_enemy_with_variant(
+            EnemySpecies::PyramidHead,
+            5,
+            ap50_ph,
+            0.0,
+            EnemySpawnVariant {
+                sub_type: raw_sub_type,
+                ..Default::default()
+            },
+        );
+        let ActiveEnemy::PyramidHead(ph) = &ai.enemies[0].controller else {
+            panic!("expected PyramidHead controller");
+        };
+        assert_eq!(
+            ph.work_variant, expected_work_variant,
+            "raw sub_type {raw_sub_type:#x} must map to enLocalWork work_variant {expected_work_variant}"
+        );
+
+        for _ in 0..180 {
+            ai.step_radio_only(true, ap50_player, 1.0 / 60.0);
+        }
+
+        if expect_static {
+            assert!(
+                ai.radio_output.volume > 0.5,
+                "Pyramid Head sub_type {raw_sub_type:#x} must emit strong radio static at 2.88m, got {}",
+                ai.radio_output.volume
+            );
+            assert!(
+                ai.radio_output.track_volumes[3] > 0.5,
+                "Pyramid Head threat score (9) must activate track 3 static, got {:?}",
+                ai.radio_output.track_volumes
+            );
+        } else {
+            assert_eq!(
+                ai.radio_output.volume, 0.0,
+                "Pyramid Head sub_type {raw_sub_type:#x} must remain silent on Pocket Radio"
+            );
+        }
+    }
+
+    // Sleeping/inactive `0x0c` Pyramid Head must be silent (`sh2pc.exe` `FUN_004a7170` `(flags & 0x10) == 0`).
+    let mut ai_sleep = AiSubsystem::default();
+    ai_sleep.spawn_enemy_with_variant(
+        EnemySpecies::PyramidHead,
+        5,
+        ap50_ph,
+        0.0,
+        EnemySpawnVariant {
+            sub_type: 0x0c,
+            ..Default::default()
+        },
+    );
+    ai_sleep.enemies[0].is_sleeping = true;
+    for _ in 0..60 {
+        ai_sleep.step_radio_only(true, ap50_player, 1.0 / 60.0);
+    }
+    assert_eq!(
+        ai_sleep.radio_output.volume, 0.0,
+        "inactive/sleeping Pyramid Head must not emit radio static"
+    );
+}

@@ -5,6 +5,7 @@
 mod bespoke_normal;
 mod bespoke_otherworld;
 mod bowling;
+mod cutaways;
 mod hospital_normal;
 mod hospital_otherworld;
 
@@ -55,6 +56,9 @@ pub(super) fn tick_bespoke(
     enable_sh2ee_world_fixes: bool,
     out: &mut ProgTickOut,
 ) -> bool {
+    if cutaways::tick_hospital_cutaways(p, down, flags, inventory, overlay, out) {
+        return true;
+    }
     match p.stage {
         18..=21 => bespoke_normal::tick_normal_bespoke(
             p,

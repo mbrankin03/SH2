@@ -79,6 +79,8 @@ pub(super) fn sync_pocket_radio_inputs(state: &mut AppState, is_paused: bool) {
                     | sh2_core::campaign::CampaignPhase::OverlayMenu(
                         sh2_core::campaign::OverlayMenuKind::Save
                     )
+                    | sh2_core::campaign::CampaignPhase::SavePointFadeOut { .. }
+                    | sh2_core::campaign::CampaignPhase::SaveMenuFadeOut
                     | sh2_core::campaign::CampaignPhase::GameOverFadeOut
                     | sh2_core::campaign::CampaignPhase::GameOver
                     | sh2_core::campaign::CampaignPhase::EndingCredits { .. }

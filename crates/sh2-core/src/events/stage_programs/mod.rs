@@ -17,6 +17,7 @@ pub mod act2_hotel;
 pub mod act2_labyrinth_lake;
 pub mod act2_society_prison;
 pub mod bfw;
+mod cutaway_helpers;
 pub mod elevator;
 pub mod endings;
 pub mod puzzles_act1;
@@ -161,6 +162,10 @@ pub(crate) struct ProgTickOut {
     pub requested_demo_id: Option<&'static str>,
     pub requested_demo_post_pose: Option<([f32; 3], f32)>,
     pub open_save_point_id: Option<u16>,
+    /// Area Map sheet ID requested by a stage program (`sh2pc.exe` `FUN_0049c580` `0x0049c580`
+    /// and `FUN_0049e060` `0x0049e060`, e.g., Stage 2 `ev_prog[4]` `0x005a1830` opening Town East
+    /// `map_id = 2` for Neely's Bar POI marking).
+    pub open_map_id: Option<u8>,
     pub walkback_delta: Option<[f32; 3]>,
     pub player_teleport: Option<([f32; 3], f32)>,
     pub event_move_target: Option<[f32; 3]>,

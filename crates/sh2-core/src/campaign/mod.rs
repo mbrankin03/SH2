@@ -88,7 +88,9 @@ pub use stage_runtime::{
     apply_collision_wall_commands, evaluate_room_fake_spot, tick_stage_runtime,
 };
 pub use state::{
-    CampaignPhase, ConnectStep, FadeDirection, FmvExitState, OverlayMenuKind, RoomLoadTarget,
-    ScreenFadeState, MAIN_SCENARIO_START_STAGE, PS2_DEFAULT_FADE_SPEED, SE_GAME_OVER,
-    SH2EE_DELAYED_FADE_IN_START, WISH_SCENARIO_START_STAGE,
+    CampaignPhase, ConnectStep, FadeColor, FadeDirection, FmvExitState, OverlayMenuKind,
+    RoomLoadTarget, ScreenFadeState, MAIN_SCENARIO_START_STAGE, PS2_DEFAULT_FADE_SPEED,
+    SAVE_EXIT_FADE_OUT_BLACK_DURATION_SECS, SAVE_FADE_IN_RED_DURATION_SECS,
+    SAVE_FADE_OUT_RED_DURATION_SECS, SAVE_FADE_RED_RGB, SAVE_RETURN_FADE_IN_BLACK_DURATION_SECS,
+    SE_GAME_OVER, SH2EE_DELAYED_FADE_IN_START, WISH_SCENARIO_START_STAGE,
 };

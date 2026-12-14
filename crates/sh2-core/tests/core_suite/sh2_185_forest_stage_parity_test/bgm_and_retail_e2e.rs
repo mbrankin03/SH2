@@ -243,13 +243,34 @@ fn test_stage4_retail_end_to_end_progression_and_assets() {
     assert_eq!(eff_msg.stage_message, Some(STG4_MSG_WELL_SAVE as u16));
     let eff_save = orch.step(&mut sim, &press_a, 1.0 / 60.0);
     assert!(eff_save.sound_effects.contains(&STG4_SE_SAVE_CHIME));
+    // `SH2-317` (`EventExecSave` `0x001aab10` / `0x0048c1d0`): enters `1.2s` pure-red fade-out
+    // (`0xFFFF0000`) before revealing `OverlayMenu(Save)` with a `1.5s` pure-red fade-in (`0xc`).
+    assert!(matches!(
+        orch.phase,
+        CampaignPhase::SavePointFadeOut {
+            save_point_name_id: 2
+        }
+    ));
+    assert_eq!(orch.fade.color(), sh2_core::campaign::FadeColor::Red);
+    // `SH2-224`: Red Square Well Save Point propagates `save_point_name_id == 2` (`"Forest"`).
+    assert_eq!(orch.active_save_point_name_id, Some(2));
+    // Advance through 1.2s red fade-out -> Save UI + 1.5s red fade-in
+    for _ in 0..200 {
+        let _ = orch.step(&mut sim, &idle, 1.0 / 60.0);
+        if matches!(
+            orch.phase,
+            CampaignPhase::OverlayMenu(OverlayMenuKind::Save)
+        ) && orch.fade.is_fully_clear()
+        {
+            break;
+        }
+    }
     assert!(matches!(
         orch.phase,
         CampaignPhase::OverlayMenu(OverlayMenuKind::Save)
     ));
-    // `SH2-224`: Red Square Well Save Point propagates `save_point_name_id == 2` (`"Forest"`).
-    assert_eq!(orch.active_save_point_name_id, Some(2));
-    // Close Save Menu
+    assert!(orch.fade.is_fully_clear());
+    // Close Save Menu -> 1.5s black fade-out -> ActiveGameplay + 1.2s black fade-in
     let _ = orch.step(
         &mut sim,
         &CampaignTickInput {
@@ -258,8 +279,24 @@ fn test_stage4_retail_end_to_end_progression_and_assets() {
         },
         1.0 / 60.0,
     );
+    assert!(matches!(orch.phase, CampaignPhase::SaveMenuFadeOut));
+    for _ in 0..120 {
+        let _ = orch.step(&mut sim, &idle, 1.0 / 60.0);
+        if matches!(orch.phase, CampaignPhase::ActiveGameplay) {
+            break;
+        }
+    }
     assert!(matches!(orch.phase, CampaignPhase::ActiveGameplay));
     assert_eq!(orch.active_save_point_name_id, None);
+    assert!(
+        !orch.player_locked,
+        "exiting Stage 4 Well Save UI must unlock James (`SH2-317`)"
+    );
+    let eff_post_save = orch.step(&mut sim, &idle, 1.0 / 60.0);
+    assert!(
+        eff_post_save.allow_gameplay_sim,
+        "gameplay simulation must resume immediately after exiting Stage 4 Well Save UI"
+    );
 
     // Trigger Angela Graveyard Cutscene (`ev_prog[2]` `0x005a0570` -> `hakaba.bik` `0x005a0638`
     // -> `demo_no = 3`, real `haka_agl.dds`, `SH2-195`).

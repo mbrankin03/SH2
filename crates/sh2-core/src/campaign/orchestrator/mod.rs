@@ -77,6 +77,9 @@ pub struct CampaignOrchestrator {
     /// `0x002479d0`, `MC/savedata.c:17-22`; `sh2pc.exe` `FUN_00454f70` `0x00454f70`).
     /// `None` for Pause-menu Save Anywhere (which resolves to `stage_id + 0x9D`).
     pub active_save_point_name_id: Option<u8>,
+    /// Active Area Map sheet ID requested by a stage program (`sh2pc.exe` `FUN_0049c580`
+    /// `0x0049c580` + `FUN_0049e060` `0x0049e060`, e.g., Stage 2 `ev_prog[4]` -> `map_id = 2`).
+    pub active_program_map_id: Option<u8>,
     /// Reusable cached stage `Item_List` converted for `EventEngine::tick_standard` (zero alloc per tick).
     pub(super) scratch_stage_items: Vec<ItemListEntry>,
     /// Stage ID currently cached in [`Self::scratch_stage_items`].
@@ -144,6 +147,7 @@ impl CampaignOrchestrator {
             triggered_demos: HashSet::new(),
             player_locked: true,
             active_save_point_name_id: None,
+            active_program_map_id: None,
             scratch_stage_items: Vec::new(),
             cached_stage_items_id: None,
             boat_tracker: CampaignBoatTracker::default(),
@@ -190,6 +194,7 @@ impl CampaignOrchestrator {
             triggered_demos: HashSet::new(),
             player_locked: true,
             active_save_point_name_id: None,
+            active_program_map_id: None,
             scratch_stage_items: Vec::new(),
             cached_stage_items_id: None,
             boat_tracker: CampaignBoatTracker::default(),

@@ -16,5 +16,6 @@ mod sh2_303_yes_no_prompt;
 mod sh2_304_clock_visuals;
 mod sh2_305_visuals;
 mod sh2_306_props_and_casings;
+mod sh2_317_visuals;
 mod stage4_visuals;
 mod stage5_visuals;

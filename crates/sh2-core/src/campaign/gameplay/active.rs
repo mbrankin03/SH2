@@ -156,6 +156,7 @@ pub(crate) fn run_active_gameplay(
             requested_demo_id,
             requested_demo_post_pose,
             open_save_point_id,
+            open_map_id,
             ending_bit,
             player_pickup_anim,
         ) = {
@@ -247,6 +248,7 @@ pub(crate) fn run_active_gameplay(
                 scen.prog_runner.take_requested_demo_id(),
                 scen.prog_runner.take_requested_demo_post_pose(),
                 scen.prog_runner.take_open_save_point_id(),
+                scen.prog_runner.take_open_map_id(),
                 scen.prog_runner.take_triggered_ending(),
                 player_pickup_anim,
             )
@@ -286,7 +288,11 @@ pub(crate) fn run_active_gameplay(
                     incar_alpha,
                 };
             }
-        } else if had_cutaway && !has_next_cutaway && open_save_point_id.is_none() {
+        } else if had_cutaway
+            && !has_next_cutaway
+            && open_save_point_id.is_none()
+            && open_map_id.is_none()
+        {
             if let Some(picture) = sim.scenario.cutaway_overlay.take_last_cleared_picture() {
                 // `EvSubPictureDisplay` step `6 -> 0xb`: hold cutaway still while fading out
                 // to black, then hide it and fade 3D gameplay back in.
@@ -355,6 +361,9 @@ pub(crate) fn run_active_gameplay(
         }
         if let Some(save_point_id) = open_save_point_id {
             return GameplayStepOutcome::OpenSavePoint(u8::try_from(save_point_id).unwrap_or(0));
+        }
+        if let Some(map_id) = open_map_id {
+            return GameplayStepOutcome::OpenProgramMap(map_id);
         }
         if let Some(ending_bit) = ending_bit {
             return GameplayStepOutcome::TriggerEnding(ending_stage_for_clear_bit(

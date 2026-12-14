@@ -6,7 +6,9 @@ use super::super::super::gameplay::{run_active_gameplay, GameplayStepOutcome};
 use super::super::super::io::{CampaignEffects, CampaignTickInput};
 use super::super::super::room_name::room_name_for_stage_pos;
 use super::super::super::stage_runtime::tick_stage_runtime;
-use super::super::super::state::{CampaignPhase, OverlayMenuKind};
+use super::super::super::state::{
+    CampaignPhase, FadeColor, OverlayMenuKind, SAVE_FADE_OUT_RED_DURATION_SECS,
+};
 use super::super::CampaignOrchestrator;
 
 impl CampaignOrchestrator {
@@ -132,11 +134,27 @@ impl CampaignOrchestrator {
             }
             GameplayStepOutcome::OpenOverlay(kind) => {
                 self.active_save_point_name_id = None;
+                self.active_program_map_id = None;
                 self.phase = CampaignPhase::OverlayMenu(kind);
             }
+            GameplayStepOutcome::OpenProgramMap(map_id) => {
+                // `sh2pc.exe` `FUN_0049c580` (`0x0049c580`) + `FUN_0049e060` (`0x0049e060`):
+                // Stage program requested opening Area Map sheet `map_id` (e.g., Stage 2
+                // `ev_prog[4]` `0x005a1830` opening South Vale East `map_id = 2`).
+                self.active_save_point_name_id = None;
+                self.active_program_map_id = Some(map_id);
+                self.phase = CampaignPhase::OverlayMenu(OverlayMenuKind::Map);
+            }
             GameplayStepOutcome::OpenSavePoint(save_point_name_id) => {
+                // `SLUS_202.28` `EventExecSave` step `7` (`0x001aab10`) / `sh2pc.exe`
+                // `FUN_0048c1d0` (`0x0048c1d0`): start `1.2s` pure-red fade-out (`0xb`,
+                // `0xFFFF0000`) before revealing the Save UI with a `1.5s` red fade-in (`0xc`).
                 self.active_save_point_name_id = Some(save_point_name_id);
-                self.phase = CampaignPhase::OverlayMenu(OverlayMenuKind::Save);
+                self.player_locked = true;
+                self.fade
+                    .start_fade_out_colored(FadeColor::Red, SAVE_FADE_OUT_RED_DURATION_SECS);
+                effects.fade_alpha = self.fade.black_alpha();
+                self.phase = CampaignPhase::SavePointFadeOut { save_point_name_id };
             }
             GameplayStepOutcome::RequestTransition {
                 current_stage,

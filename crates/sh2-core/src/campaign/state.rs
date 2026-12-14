@@ -14,6 +14,30 @@ use crate::scenario::ScenarioKind;
 /// `0x0020dfe0..0x0020dfe8`) receives `speed == 0.0` (`0x3f99999a` = `1.2f` / sec).
 pub const PS2_DEFAULT_FADE_SPEED: f32 = 1.2;
 
+/// Red fade-out duration in seconds on Red Square save points (`EventExecSave` step `7`,
+/// `SLUS_202.28` `0x001aab10` -> `ScreenEffectFadeStart(0.0, 0xb)` / `sh2pc.exe` `0x0048c1d0`
+/// -> `FUN_004eeab0(0xb, 0.0)`, where `0.0` defaults to `1.2f` s at `0x0020dfc0` / `0x004eeab0`).
+pub const SAVE_FADE_OUT_RED_DURATION_SECS: f32 = 1.2;
+
+/// Red fade-in duration in seconds revealing the Save UI (`mcSaveMenu` case `1`,
+/// `SLUS_202.28` `0x00242c70` -> `ScreenEffectFadeStart(0x3fc00000, 0xc)` / `sh2pc.exe`
+/// `0x00453d60` -> `FUN_004eeab0(0xc, 0x3fc00000)` = `1.5f` s).
+pub const SAVE_FADE_IN_RED_DURATION_SECS: f32 = 1.5;
+
+/// Black fade-out duration in seconds when exiting the Save UI (`sh2pc.exe` `FUN_00453d60`
+/// `0x00453d60` case `0xf` -> `FUN_004eeab0(1, 0x3fc00000)` = `1.5f` s; note `SLUS_202.28`
+/// `mcMenuControl` `0x00244710` used `2.0f` / `0x40000000` with fade ID `2`).
+pub const SAVE_EXIT_FADE_OUT_BLACK_DURATION_SECS: f32 = 1.5;
+
+/// Black fade-in duration in seconds returning from the Save UI to gameplay (`EventExecSave`
+/// step `6`, `SLUS_202.28` `0x001aab10` -> `ScreenEffectFadeStart(0.0, 4)` / `sh2pc.exe`
+/// `0x0048c1d0` -> `FUN_004eeab0(4, 0.0)` -> default `1.2f` s).
+pub const SAVE_RETURN_FADE_IN_BLACK_DURATION_SECS: f32 = 1.2;
+
+/// Exact pure-red RGB color for save point fade IDs `0xb` / `0xc` (`sh2pc.exe` `0x004796dc` /
+/// `0x004796f0`: `mov edx, 0xffff0000` -> ARGB `0xFFFF0000`).
+pub const SAVE_FADE_RED_RGB: [u8; 3] = [0xFF, 0x00, 0x00];
+
 /// SH2:EE `DelayedFadeIn.cpp` (`FadeInStartValue = -0.133334f`): negative pre-roll applied to
 /// room fade-in transitions so ~4 frames of black hold hide post-connect animation/camera settle
 /// artifacts before ramping opacity to visible.
@@ -219,6 +243,17 @@ pub enum CampaignPhase {
     /// `PlayableMain` steps `5..=9` & `15`: In-game overlay screen (Map, Inventory, Options,
     /// Memo, Save, or Pause).
     OverlayMenu(OverlayMenuKind),
+    /// `EventExecSave` step `7` (`SLUS_202.28` `0x001aab10` / `sh2pc.exe` `0x0048c1d0`):
+    /// Red Square save point red fade-out (`ScreenEffectFadeStart(0.0, 0xb)` -> `1.2s`,
+    /// `0xFFFF0000`) before revealing [`OverlayMenuKind::Save`] with a `1.5s` red fade-in (`0xc`).
+    SavePointFadeOut {
+        /// Retail `SetSavePointName` location index (`Event_List` word 3 bits `14..=21`).
+        save_point_name_id: u8,
+    },
+    /// `mcSaveMenu` exit (`sh2pc.exe` `0x00453d60` case `0xf` -> `FUN_004eeab0(1, 1.5f)`):
+    /// black fade-out over the Save UI before returning to [`CampaignPhase::ActiveGameplay`]
+    /// with `EventExecSave` step `6`'s `1.2s` black fade-in (`FUN_004eeab0(4, 0.0)`).
+    SaveMenuFadeOut,
     /// `EventMain` (`0x001a7810`, `Event/event.c:312-325`): `PlayerEventDeadAnimeFinish`
     /// (`0x00283820`) completed; fading the 3D world to black (`ScreenEffectFadeStart(1.0, 1)`)
     /// before entering `GameoverMain` (`0x001c4c70`).
@@ -235,15 +270,39 @@ pub enum CampaignPhase {
     },
 }
 
+/// Screen fade tint color (`sh2pc.exe` `FUN_00479390` `0x00479667..0x00479706`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum FadeColor {
+    /// Black fade (`0xFF000000` at `0x0047966e`, fade IDs `1..=5`).
+    #[default]
+    Black,
+    /// White fade (`0xFFFFFFFF` at `0x004796a8`, fade IDs `6..=10`).
+    White,
+    /// Pure red fade (`0xFFFF0000` at `0x004796dc` / `0x004796f0`, fade IDs `0xb` / `0xc`).
+    Red,
+}
+
+impl FadeColor {
+    /// Returns the `[R, G, B]` byte triplet for compositing over the 2D HUD/overlay framebuffer.
+    #[must_use]
+    pub const fn rgb_u8(self) -> [u8; 3] {
+        match self {
+            Self::Black => [0x00, 0x00, 0x00],
+            Self::White => [0xFF, 0xFF, 0xFF],
+            Self::Red => SAVE_FADE_RED_RGB,
+        }
+    }
+}
+
 /// Direction of the campaign screen fade overlay (`ScreenEffectFadeStart` `0x0020dfc0`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum FadeDirection {
     /// No active fade; alpha stays clamped at its current value.
     #[default]
     Idle,
-    /// `ScreenEffectFadeStart(1)`: Fading out toward opaque black (`black_alpha -> 1.0`).
+    /// `ScreenEffectFadeStart(1 / 6 / 0xb)`: Fading out toward opaque fade color (`alpha -> 1.0`).
     FadeOutToBlack,
-    /// `ScreenEffectFadeStart(4)`: Fading in from black toward clear gameplay (`black_alpha -> 0.0`).
+    /// `ScreenEffectFadeStart(4 / 9 / 0xc)`: Fading in from fade color toward clear (`alpha -> 0.0`).
     FadeInFromBlack,
 }
 
@@ -252,10 +311,12 @@ pub enum FadeDirection {
 pub struct ScreenFadeState {
     /// Current active fade direction.
     pub direction: FadeDirection,
-    /// Internal progress value where `0.0` = black and `1.0` = fully visible.
+    /// Active overlay color (`Black` `0xFF000000`, `White` `0xFFFFFFFF`, or `Red` `0xFFFF0000`).
+    color: FadeColor,
+    /// Internal progress value where `0.0` = opaque fade color and `1.0` = fully visible.
     /// May start at [`SH2EE_DELAYED_FADE_IN_START`] (`-0.133334`) when SH2:EE delayed fade-in is enabled.
     visibility: f32,
-    /// Fade velocity in units per second (`PS2_DEFAULT_FADE_SPEED` = `1.2`).
+    /// Fade velocity in units per second (`PS2_DEFAULT_FADE_SPEED` = `1.2` or `1.0 / duration_secs`).
     speed: f32,
 }
 
@@ -266,11 +327,12 @@ impl Default for ScreenFadeState {
 }
 
 impl ScreenFadeState {
-    /// Creates a fully visible (transparent black overlay) fade state.
+    /// Creates a fully visible (transparent overlay) fade state.
     #[must_use]
     pub const fn new_clear() -> Self {
         Self {
             direction: FadeDirection::Idle,
+            color: FadeColor::Black,
             visibility: 1.0,
             speed: PS2_DEFAULT_FADE_SPEED,
         }
@@ -281,6 +343,7 @@ impl ScreenFadeState {
     pub const fn new_black() -> Self {
         Self {
             direction: FadeDirection::Idle,
+            color: FadeColor::Black,
             visibility: 0.0,
             speed: PS2_DEFAULT_FADE_SPEED,
         }
@@ -289,17 +352,33 @@ impl ScreenFadeState {
     /// Immediately sets screen to opaque black (`ScreenEffectFadeStart(2)`).
     pub fn set_black_immediate(&mut self) {
         self.direction = FadeDirection::Idle;
+        self.color = FadeColor::Black;
         self.visibility = 0.0;
     }
 
     /// Begins fading out to opaque black (`ScreenEffectFadeStart(1)`).
     pub fn start_fade_out(&mut self, speed: f32) {
         self.direction = FadeDirection::FadeOutToBlack;
+        self.color = FadeColor::Black;
         self.speed = if speed <= 0.0 {
             PS2_DEFAULT_FADE_SPEED
         } else {
             speed
         };
+    }
+
+    /// Begins fading out to an explicit [`FadeColor`] over `duration_secs` seconds
+    /// (`ScreenEffectFadeStart` `0x0020dfc0` / `sh2pc.exe` `FUN_004eeab0` `0x004eeab0`, where
+    /// `0.0` defaults to `1.2f` seconds).
+    pub fn start_fade_out_colored(&mut self, color: FadeColor, duration_secs: f32) {
+        let dur = if duration_secs <= 0.0 {
+            SAVE_FADE_OUT_RED_DURATION_SECS
+        } else {
+            duration_secs
+        };
+        self.direction = FadeDirection::FadeOutToBlack;
+        self.color = color;
+        self.speed = 1.0 / dur;
     }
 
     /// Begins fading in from black to visible gameplay (`ScreenEffectFadeStart(4)`).
@@ -308,6 +387,7 @@ impl ScreenFadeState {
     /// (`-0.133334f` from SH2:EE `DelayedFadeIn.cpp`) so black is held for ~4 frames before ramping.
     pub fn start_fade_in(&mut self, speed: f32, delayed_fade_in_fix: bool) {
         self.direction = FadeDirection::FadeInFromBlack;
+        self.color = FadeColor::Black;
         self.visibility = if delayed_fade_in_fix {
             SH2EE_DELAYED_FADE_IN_START
         } else {
@@ -318,6 +398,42 @@ impl ScreenFadeState {
         } else {
             speed
         };
+    }
+
+    /// Begins fading in from an explicit [`FadeColor`] to visible over `duration_secs` seconds
+    /// (`ScreenEffectFadeStart` `0x0020dfc0` / `sh2pc.exe` `FUN_004eeab0` `0x004eeab0`, e.g.,
+    /// `FUN_004eeab0(0xc, 1.5f)` for Red Square Save UI reveal).
+    pub fn start_fade_in_colored(
+        &mut self,
+        color: FadeColor,
+        duration_secs: f32,
+        delayed_fade_in_fix: bool,
+    ) {
+        let dur = if duration_secs <= 0.0 {
+            SAVE_RETURN_FADE_IN_BLACK_DURATION_SECS
+        } else {
+            duration_secs
+        };
+        self.direction = FadeDirection::FadeInFromBlack;
+        self.color = color;
+        self.visibility = if delayed_fade_in_fix {
+            SH2EE_DELAYED_FADE_IN_START
+        } else {
+            0.0
+        };
+        self.speed = 1.0 / dur;
+    }
+
+    /// Returns the active [`FadeColor`] (`Black`, `White`, or `Red`).
+    #[must_use]
+    pub const fn color(&self) -> FadeColor {
+        self.color
+    }
+
+    /// Returns the active `[R, G, B]` byte color for screen fade compositing.
+    #[must_use]
+    pub const fn rgb_u8(&self) -> [u8; 3] {
+        self.color.rgb_u8()
     }
 
     /// Advances the fade ramp by `dt_sec` seconds (`ScreenEffectManager` `0x0020df30`).

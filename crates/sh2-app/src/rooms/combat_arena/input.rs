@@ -51,6 +51,8 @@ pub(super) fn handle_combat_arena_key_input(
                 Some(
                     sh2_core::campaign::CampaignPhase::GameOverFadeOut
                         | sh2_core::campaign::CampaignPhase::GameOver
+                        | sh2_core::campaign::CampaignPhase::SavePointFadeOut { .. }
+                        | sh2_core::campaign::CampaignPhase::SaveMenuFadeOut
                 )
             );
             if death_or_gameover_locked {

@@ -46,7 +46,33 @@ jobs:
           ffmpeg -version | head -n 1
 
       - name: Verify Embedded Binary Tables & Decomp Symbol Citations
-        run: python3 scripts/verify_decomp_symbols.py
+        run: |
+          python3 scripts/verify_decomp_symbols.py
+          python3 scripts/check_orphaned_parity_helpers.py
+
+      - name: Run Golden SSIM Visual Regression Gate (SH2-293)
+        env:
+          SH2_DATA: Silent-Hill-2-Restless-Dreams_Win_EN_Full-Rip/data
+          SH2_FORCE_SOFTWARE_ADAPTER: "1"
+          SH2_GOLDEN_STRICT: "1"
+          SH2_GOLDEN_DIR: ${{ env.SH2_GOLDEN_DIR || '/mnt/sh2/golden_baselines' }}
+        run: |
+          if command -v cargo-nextest >/dev/null 2>&1; then
+            cargo nextest run --profile retail -p sh2-renderer --test renderer_tests -E 'test(golden_ssim)'
+            cargo nextest run --profile retail -p sh2-ui --test golden_ui_regression
+          else
+            cargo test -p sh2-renderer --test renderer_tests golden_ssim
+            cargo test -p sh2-ui --test golden_ui_regression
+          fi
+
+      - name: Upload Golden SSIM Failure Diffs (SH2-293)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sh2-293-golden-ssim-diffs
+          path: target/golden_diffs/
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Run Full Retail-Asset Test Suite
         env:

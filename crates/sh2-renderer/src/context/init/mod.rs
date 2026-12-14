@@ -13,6 +13,19 @@ use super::{RenderContext, RendererConfig};
 use bind_groups::create_initial_bind_groups;
 use samplers::create_default_samplers_and_textures;
 
+/// Parses `SH2_FORCE_SOFTWARE_ADAPTER` values (`"1"`, `"true"`, `"yes"`, case-insensitive) to
+/// decide whether headless initialization should pin the software/fallback adapter (e.g. Mesa
+/// Lavapipe) for deterministic golden-image regression testing (`SH2-293`).
+#[must_use]
+pub fn should_force_software_adapter(raw: Option<&str>) -> bool {
+    raw.is_some_and(|v| {
+        let trimmed = v.trim();
+        trimmed == "1"
+            || trimmed.eq_ignore_ascii_case("true")
+            || trimmed.eq_ignore_ascii_case("yes")
+    })
+}
+
 /// Selects `wgpu::MemoryHints` for logical GPU device creation (`SH2-298`).
 ///
 /// Uses [`wgpu::MemoryHints::MemoryUsage`] on Android (`is_android == true`) or whenever the
@@ -45,18 +58,29 @@ impl RenderContext {
             ..Default::default()
         });
 
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            power_preference: wgpu::PowerPreference::HighPerformance,
-            compatible_surface: None,
-            force_fallback_adapter: false,
-        }))
-        .or_else(|| {
+        let force_software = should_force_software_adapter(
+            std::env::var("SH2_FORCE_SOFTWARE_ADAPTER").ok().as_deref(),
+        );
+        let adapter = if force_software {
             pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
                 power_preference: wgpu::PowerPreference::LowPower,
                 compatible_surface: None,
                 force_fallback_adapter: true,
+            }))?
+        } else {
+            pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+                power_preference: wgpu::PowerPreference::HighPerformance,
+                compatible_surface: None,
+                force_fallback_adapter: false,
             }))
-        })?;
+            .or_else(|| {
+                pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+                    power_preference: wgpu::PowerPreference::LowPower,
+                    compatible_surface: None,
+                    force_fallback_adapter: true,
+                }))
+            })?
+        };
 
         let adapter_features = adapter.features();
         let mut required_features = wgpu::Features::empty();
@@ -83,6 +107,14 @@ impl RenderContext {
         let queue = Arc::new(queue);
 
         Some(Self::from_device(instance, adapter, device, queue, config))
+    }
+
+    /// Returns `true` when the active `wgpu` adapter is a CPU/software rasterizer (e.g. Mesa
+    /// Lavapipe or WARP), used by golden SSIM tests to select the deterministic software tier
+    /// (`SH2-293`).
+    #[must_use]
+    pub fn is_software_adapter(&self) -> bool {
+        self.adapter.get_info().device_type == wgpu::DeviceType::Cpu
     }
 
     pub fn from_device(
@@ -531,5 +563,17 @@ mod tests {
             select_memory_hints(true, true),
             wgpu::MemoryHints::MemoryUsage
         ));
+    }
+
+    #[test]
+    fn should_force_software_adapter_parses_env_values() {
+        assert!(should_force_software_adapter(Some("1")));
+        assert!(should_force_software_adapter(Some("true")));
+        assert!(should_force_software_adapter(Some("YES")));
+        assert!(should_force_software_adapter(Some(" 1 ")));
+        assert!(!should_force_software_adapter(None));
+        assert!(!should_force_software_adapter(Some("0")));
+        assert!(!should_force_software_adapter(Some("false")));
+        assert!(!should_force_software_adapter(Some("")));
     }
 }

@@ -1,0 +1,85 @@
+# Parity-Helper Runtime Wiring Manifest (`SH2-293`)
+#
+# Audited by `scripts/check_orphaned_parity_helpers.py` in CI.
+# Any public helper in `scan_paths` (or tagged `// @parity_wired` anywhere in `sh2-core/src/`)
+# must be transitively reachable from at least one runtime consumer crate (`consumer_crates`),
+# excluding `#[cfg(test)]` blocks and `use`/`pub use` re-exports.
+#
+# Entries in `[[allowlist]]` document known pre-existing orphans on `main` tracked for wiring.
+# CI FAILS if an allowlisted item becomes wired so this list shrinks monotonically over time.
+
+scan_paths = [
+    "crates/sh2-core/src/lighting/fixes",
+    "crates/sh2-core/src/cutscene/stage_fixes",
+    "crates/sh2-core/src/effects",
+]
+
+consumer_crates = [
+    "sh2-app",
+    "sh2-renderer",
+    "sh2-audio",
+    "sh2-ui",
+    "sh2-debug",
+]
+
+# Pre-existing orphaned parity helpers verified on `main` (`578adcea`):
+
+[[allowlist]]
+symbol = "evaluate_eddie_laura_cutscene"
+file = "crates/sh2-core/src/cutscene/stage_fixes/continuity.rs"
+jira = "SH2-293"
+reason = "Bowling alley Eddie/Laura cutscene continuity fix ported in sh2-core; pending runtime wiring in sh2-app cutscene runner."
+
+[[allowlist]]
+symbol = "evaluate_maria_cutscene_replacement"
+file = "crates/sh2-core/src/cutscene/stage_fixes/continuity.rs"
+jira = "SH2-293"
+reason = "Maria cutscene replacement continuity fix ported in sh2-core; pending runtime wiring in sh2-app cutscene runner."
+
+[[allowlist]]
+symbol = "observation_deck_fog_bounds_x"
+file = "crates/sh2-core/src/cutscene/stage_fixes/fog_and_entry.rs"
+jira = "SH2-293"
+reason = "Observation deck fog X-bounds helper ported in sh2-core; pending wiring in sh2-renderer/sh2-app fog particle pass."
+
+[[allowlist]]
+symbol = "observation_deck_wrap_particle_x"
+file = "crates/sh2-core/src/cutscene/stage_fixes/fog_and_entry.rs"
+jira = "SH2-293"
+reason = "Observation deck fog particle X-wrap helper ported in sh2-core; pending wiring in sh2-renderer/sh2-app fog particle pass."
+
+[[allowlist]]
+symbol = "observation_deck_border_alpha_factor"
+file = "crates/sh2-core/src/cutscene/stage_fixes/fog_and_entry.rs"
+jira = "SH2-293"
+reason = "Observation deck fog border alpha helper ported in sh2-core; pending wiring in sh2-renderer/sh2-app fog particle pass."
+
+[[allowlist]]
+symbol = "efct_decrease_alpha_step"
+file = "crates/sh2-core/src/effects/gun_fx/mod.rs"
+jira = "SH2-293"
+reason = "Standalone PS2 alpha-step parity helper ported alongside GunFxSystem; currently unit-tested only."
+
+[[allowlist]]
+symbol = "indoor_water_spec_for_room"
+file = "crates/sh2-core/src/effects/indoor_water/mod.rs"
+jira = "SH2-293"
+reason = "Indoor water room spec lookup helper; sh2-renderer currently uses IndoorWaterSystem profiles directly."
+
+[[allowlist]]
+symbol = "indoor_water_specular"
+file = "crates/sh2-core/src/effects/indoor_water/mod.rs"
+jira = "SH2-293"
+reason = "CPU reference indoor water specular helper; GPU WGSL shader computes specular directly."
+
+[[allowlist]]
+symbol = "indoor_water_spotlight_ratio"
+file = "crates/sh2-core/src/effects/indoor_water/mod.rs"
+jira = "SH2-293"
+reason = "CPU reference indoor water spotlight ratio helper; GPU WGSL shader computes spotlight attenuation directly."
+
+[[allowlist]]
+symbol = "shoreline_alpha_factor"
+file = "crates/sh2-core/src/effects/indoor_water/mod.rs"
+jira = "SH2-293"
+reason = "CPU reference indoor water shoreline alpha helper; GPU WGSL shader computes shoreline fade directly."

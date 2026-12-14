@@ -140,7 +140,11 @@ fn sh2_315_ca11_and_cb52_ground_texture_visual_parity() {
         ),
     ];
 
+    let has_4k_pack = tex_loader.load_4k_map_texture_dds(2391).is_some()
+        && tex_loader.load_4k_map_texture_dds(2497).is_some();
     let mut light_pool = CharacterLightPool::new();
+    let mut ps2_frames: std::collections::HashMap<&'static str, Vec<u8>> =
+        std::collections::HashMap::new();
     for (tier_slug, tex_quality, fog_quality, lighting_profile, sh2ee_fixes) in tiers {
         let mut streamer = OutdoorTileStreamer::new(OutdoorStreamingMode::ClassicPs2LoadBg2x2);
         let mut pool = GpuOutdoorTilePool::with_roots(
@@ -158,6 +162,11 @@ fn sh2_315_ca11_and_cb52_ground_texture_visual_parity() {
             }
             wait_until_resident(&mut pool, &mut streamer, &ctx, &[sc.primary_block], 30);
             wait_until_resident(&mut pool, &mut streamer, &ctx, &plan.desired_blocks, 30);
+            assert!(
+                pool.cached_texture_count() > 0,
+                "{} ({tier_slug}): outdoor pool must populate OutdoorTextureCache",
+                sc.slug
+            );
 
             let eye = glam::Vec3::from_array(sc.eye);
             let target = glam::Vec3::from_array(sc.target);
@@ -215,6 +224,26 @@ fn sh2_315_ca11_and_cb52_ground_texture_visual_parity() {
 
             if let Some(out) = proof_out_path(&format!("{}_{tier_slug}.png", sc.slug)) {
                 save_png_rgba(&out, w, h, &rgba);
+            }
+
+            if tier_slug == "original_ps2" {
+                ps2_frames.insert(sc.slug, rgba);
+            } else if has_4k_pack {
+                let ps2_rgba = ps2_frames
+                    .get(sc.slug)
+                    .expect("original_ps2 frame recorded before ai_4k_master");
+                let changed_pixels = ps2_rgba
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .zip(rgba.as_chunks::<4>().0.iter())
+                    .filter(|(a, b)| a != b)
+                    .count();
+                assert!(
+                    changed_pixels > 0,
+                    "{}: expected non-zero pixel delta between OriginalPs2 and Ai4kMaster when 4K packs are installed",
+                    sc.slug
+                );
             }
         }
     }

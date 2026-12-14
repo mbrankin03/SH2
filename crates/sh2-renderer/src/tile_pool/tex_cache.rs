@@ -3,7 +3,7 @@
 //!
 //! Outdoor town tiles (`ca*`, `cb*`, `cc*`, `cd*`) share the majority of their diffuse/normal
 //! textures (asphalt, sidewalks, brick facades, foliage, fences) across adjacent blocks. Storing
-//! `Weak<CachedGpuTexture>` keyed by `(area, tex_id, texture_quality, enable_sh2ee_world_fixes)`
+//! `Weak<CachedGpuTexture>` keyed by `(area, tex_id, texture_quality, enable_sh2ee_world_fixes, is_packed_atlas)`
 //! and `Weak<wgpu::BindGroup>` keyed by `(tex_key, wrap_u, wrap_v)` lets tiles share heavy GPU
 //! texture VRAM even when two tiles sample the same `tex_id` with different UV wrap modes, while
 //! automatically reclaiming VRAM as soon as the last referencing tile is evicted.

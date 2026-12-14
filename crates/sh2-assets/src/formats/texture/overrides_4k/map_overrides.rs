@@ -217,12 +217,16 @@ impl TextureLoader {
         van_w: usize,
         van_h: usize,
     ) {
-        if up_w == 0
-            || up_h == 0
-            || van_w == 0
-            || van_h == 0
-            || upscaled_rgba_or_bgra.len() < up_w * up_h * 4
-            || vanilla_rgba.len() < van_w * van_h * 4
+        let Some(up_len) = up_w.checked_mul(up_h).and_then(|n| n.checked_mul(4)) else {
+            return;
+        };
+        let Some(van_len) = van_w.checked_mul(van_h).and_then(|n| n.checked_mul(4)) else {
+            return;
+        };
+        if up_len == 0
+            || van_len == 0
+            || upscaled_rgba_or_bgra.len() < up_len
+            || vanilla_rgba.len() < van_len
         {
             return;
         }

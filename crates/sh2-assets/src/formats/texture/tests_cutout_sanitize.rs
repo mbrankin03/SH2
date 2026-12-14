@@ -73,6 +73,56 @@ fn bilinear_cutout_gating_preserves_semi_transparent_vanilla_regions() {
 }
 
 #[test]
+fn bilinear_cutout_gating_handles_boundary_dimensions_identity_and_non_integer_scales() {
+    // 1. Zero dimensions, undersized slices, and overflow dimensions must be safe no-ops.
+    let mut buf = vec![42u8; 16];
+    let van_2x2 = vec![0u8; 16];
+    TextureLoader::sanitize_4k_cutout_alpha_against_vanilla(&mut buf, 0, 2, &van_2x2, 2, 2);
+    TextureLoader::sanitize_4k_cutout_alpha_against_vanilla(&mut buf, 2, 2, &van_2x2, 0, 2);
+    TextureLoader::sanitize_4k_cutout_alpha_against_vanilla(&mut buf, 4, 4, &van_2x2, 2, 2);
+    TextureLoader::sanitize_4k_cutout_alpha_against_vanilla(
+        &mut buf,
+        usize::MAX,
+        2,
+        &van_2x2,
+        2,
+        2,
+    );
+    assert!(buf.iter().all(|&b| b == 42));
+
+    // 2. 1x1 vanilla transparent cutout (`max_vx = 0.0`, `max_vy = 0.0`) zeroes entire 4x4 target.
+    let van_1x1_zero = [0u8, 0, 0, 0];
+    let mut up_4x4 = [90u8, 120, 60, 200].repeat(4 * 4);
+    TextureLoader::sanitize_4k_cutout_alpha_against_vanilla(&mut up_4x4, 4, 4, &van_1x1_zero, 1, 1);
+    assert!(up_4x4.as_chunks::<4>().0.iter().all(|px| px[3] == 0));
+
+    // 3. 1:1 identity scaling (`up_w == van_w && up_h == van_h`): exact per-texel binary mask.
+    let van_id = vec![
+        10, 20, 30, 0, 10, 20, 30, 255, // row 0
+        10, 20, 30, 255, 10, 20, 30, 0, // row 1
+    ];
+    let mut up_id = [10u8, 20, 30, 180].repeat(2 * 2);
+    TextureLoader::sanitize_4k_cutout_alpha_against_vanilla(&mut up_id, 2, 2, &van_id, 2, 2);
+    assert_eq!([up_id[3], up_id[7], up_id[11], up_id[15]], [0, 180, 180, 0]);
+
+    // 4. Non-integer scale ratio (`2x2` -> `3x3`): left col transparent, right col opaque.
+    //    For x=0: fx = 0.5*(2/3)-0.5 = -1/6 -> clamped 0.0 -> presence 0.0 (< 0.5 -> zeroed).
+    //    For x=1: fx = 1.5*(2/3)-0.5 = 0.5  -> presence 0.5 (>= 0.5 -> preserved).
+    //    For x=2: fx = 2.5*(2/3)-0.5 = 7/6  -> clamped 1.0 -> presence 1.0 (>= 0.5 -> preserved).
+    let van_cols = vec![
+        0, 0, 0, 0, 50, 100, 50, 255, // row 0
+        0, 0, 0, 0, 50, 100, 50, 255, // row 1
+    ];
+    let mut up_3x3 = [50u8, 100, 50, 255].repeat(3 * 3);
+    TextureLoader::sanitize_4k_cutout_alpha_against_vanilla(&mut up_3x3, 3, 3, &van_cols, 2, 2);
+    for y in 0..3 {
+        assert_eq!(up_3x3[(y * 3) * 4 + 3], 0);
+        assert_eq!(up_3x3[(y * 3 + 1) * 4 + 3], 255);
+        assert_eq!(up_3x3[(y * 3 + 2) * 4 + 3], 255);
+    }
+}
+
+#[test]
 fn retail_ca11_2391_and_ob01_4656_bilinear_cutout_and_original_ps2_parity() {
     let resolver = AssetPathResolver::resolve();
     if !resolver.data_dir.join("bg/ca/ca11.map").is_file()

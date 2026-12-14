@@ -410,6 +410,10 @@ pub fn act1_eval_alltime_and_room(
                         (0x2d, 2),
                         (0x2d, 4),
                     ]);
+                    // `0x0059ba80` (`EvSoundCallAfterLoad`): when `flag(69)` is set (`0x0059ba8a`),
+                    // sets `flag(70)` and triggers ticking grandfather clock SE `0x3e80` (`16000`).
+                    flags.set(70, true);
+                    snap.triggered_sound_effects.push(0x3e80);
                 } else {
                     snap.door_overrides.extend_from_slice(&[
                         (0x2a, 1),
@@ -418,12 +422,6 @@ pub fn act1_eval_alltime_and_room(
                         (0x2d, 3),
                         (0x2d, 5),
                     ]);
-                }
-                // `0x0059ba80` (`EvSoundCallAfterLoad`): when `flag(69)` is set (`0x0059ba8a`), sets `flag(70)`
-                // and triggers ticking grandfather clock SE `0x3e80` (`16000`).
-                if flags.get(69) {
-                    flags.set(70, true);
-                    snap.triggered_sound_effects.push(0x3e80);
                 }
             }
         }

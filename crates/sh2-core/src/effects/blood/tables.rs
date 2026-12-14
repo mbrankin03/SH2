@@ -214,9 +214,9 @@ pub const BLOOD_02_UV_RECTS: [[f32; 4]; 4] = [
     [0.0, 0.0, 1.0, 1.0],
 ];
 
-/// Exact `_rgba_start_list` (`0x0036e1b0`, green channel `180/255 = 0.7059`) to `_rgba_end_list`
-/// (`0x0036e1f0`, `255/255 = 1.0`) intensity start scale for `Blood02` expanding death pools.
-pub const BLOOD_02_RGBA_START_SCALE: f32 = 180.0 / 255.0;
+/// Exact per-channel `_rgba_start_list` (`0x0036e1b0`: `[64, 180, 150]`) to `_rgba_end_list`
+/// (`0x0036e1f0`: `[96, 255, 230]`) RGB start ratios for `Blood02` expanding death pools.
+pub const BLOOD_02_RGBA_START_RATIO: [f32; 3] = [64.0 / 96.0, 180.0 / 255.0, 150.0 / 230.0];
 
 // ============================================================================
 // Class 9: Bloody Footprints (hh_class_blood_footmark_00.c)

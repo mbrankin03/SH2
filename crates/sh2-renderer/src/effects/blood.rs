@@ -547,4 +547,24 @@ mod tests {
             1.0
         );
     }
+
+    #[test]
+    fn blood_pool_spoke_radii_match_wgsl_shader_literals() {
+        let fmt_arr = |arr: &[f32; 8]| {
+            arr.iter()
+                .map(|v| format!("{v:.3}"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let r2 = fmt_arr(&BLOOD_02_POOL_SPOKE_RADII[2]);
+        let r3 = fmt_arr(&BLOOD_02_POOL_SPOKE_RADII[3]);
+        assert!(
+            BloodEffectPipeline::WGSL_SHADER.contains(&r2),
+            "WGSL r2 spoke array out of sync with BLOOD_02_POOL_SPOKE_RADII[2]: {r2}"
+        );
+        assert!(
+            BloodEffectPipeline::WGSL_SHADER.contains(&r3),
+            "WGSL r3 spoke array out of sync with BLOOD_02_POOL_SPOKE_RADII[3]: {r3}"
+        );
+    }
 }

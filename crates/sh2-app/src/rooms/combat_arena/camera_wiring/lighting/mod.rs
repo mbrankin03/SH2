@@ -23,7 +23,9 @@ pub(crate) fn update_spotlight_uniforms(state: &mut AppState, alpha: f32) {
     // (`0x0010f0f0`): anchor the gameplay flashlight & lens flare origin to James's live bone 3
     // left-breast pocket `(60.98, -78.37, 94.97)` mm whenever his full body is rendered (keep the
     // eye-blended origin only when First-Person `HideHeadOnly` mode is active, or when Photo Mode
-    // overrides the flashlight).
+    // overrides the flashlight). `light_dir` intentionally remains from `interpolated_flashlight_ray`
+    // because `shGetJamesLightPos_Calc_Chest` (`0x0010f0f0` lines 4582-4630) blends raw bone-3 dir
+    // with yaw-stabilized forward (`_DAT_003c7f78` `0.25..0.75`) and OTS/FPS aim overrides.
     #[cfg(feature = "dev-tools")]
     let photo_override = state.photo_mode.active;
     #[cfg(not(feature = "dev-tools"))]

@@ -137,3 +137,62 @@ fn test_combine_mode_enforces_carousel_scroll_lock_and_sign() {
     assert_eq!(screen.selected_item_id(), Some(1));
     assert!((screen.carousel_anim_offset + 1.0).abs() < 1e-4);
 }
+
+#[test]
+fn test_up_down_confirm_allowed_mid_scroll_and_lock_still_clears() {
+    // `SLUS_202.28` `cur_step` (`otn_itemmain.c:410-431`) & `sh2pc.exe` `FUN_00473f60`
+    // (`sh2pc_00470000.c:2958-3066`): `Up`/`Down`/`Confirm` are NOT gated by `DAT_0116e3e7`,
+    // and `tick()` must continue clearing `carousel_scroll_locked` even after focus leaves Carousel.
+    let mut inv = InventoryManager::new();
+    inv.give_raw(1, 1);
+    inv.give_raw(2, 1);
+    let snap = InventoryPlayerSnapshot::default();
+    let mut screen = InventoryScreen::new();
+    screen.open(&inv);
+    screen.screen_fade_alpha = 0.0;
+
+    screen.handle_nav(MenuNavAction::Right, &inv, &snap);
+    assert!(screen.carousel_scroll_locked);
+
+    let (up_cue, _) = screen.handle_nav(MenuNavAction::Down, &inv, &snap);
+    assert_eq!(up_cue, MenuSoundCue::CursorMove);
+    assert_eq!(screen.focus, InventoryFocus::Corner(CornerButton::Memo));
+
+    settle_carousel(&mut screen, &snap);
+    assert!(!screen.carousel_scroll_locked);
+
+    // Return to carousel, step Left, and immediately Confirm while locked -> CommandWindow opens.
+    screen.handle_nav(MenuNavAction::Up, &inv, &snap);
+    screen.handle_nav(MenuNavAction::Left, &inv, &snap);
+    assert!(screen.carousel_scroll_locked);
+    let (conf_cue, _) = screen.handle_nav(MenuNavAction::Confirm, &inv, &snap);
+    assert_eq!(conf_cue, MenuSoundCue::Confirm);
+    assert_eq!(screen.focus, InventoryFocus::CommandWindow);
+    settle_carousel(&mut screen, &snap);
+    assert!(!screen.carousel_scroll_locked);
+}
+
+#[test]
+fn test_mouse_wheel_and_side_clicks_respect_carousel_scroll_lock() {
+    let mut inv = InventoryManager::new();
+    inv.give_raw(1, 1);
+    inv.give_raw(2, 1);
+    inv.give_raw(4, 1);
+    let snap = InventoryPlayerSnapshot::default();
+    let mut screen = InventoryScreen::new();
+    screen.open(&inv);
+    screen.screen_fade_alpha = 0.0;
+    let sx = 640.0 / 512.0;
+
+    let (w1, _) = screen.handle_mouse_wheel(1, &inv, &snap);
+    assert_eq!(w1, MenuSoundCue::CursorMove);
+    assert_eq!(screen.selected_item_id(), Some(2));
+    assert!(screen.carousel_scroll_locked);
+
+    // Immediate second wheel tick and side-click are swallowed while locked.
+    let (w2, _) = screen.handle_mouse_wheel(1, &inv, &snap);
+    assert_eq!(w2, MenuSoundCue::None);
+    let (c2, _) = screen.handle_mouse_click(360.0 * sx, 224.0 + 16.0, 640.0, 480.0, &inv, &snap);
+    assert_eq!(c2, MenuSoundCue::None);
+    assert_eq!(screen.selected_item_id(), Some(2));
+}

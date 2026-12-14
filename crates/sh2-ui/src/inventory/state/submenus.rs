@@ -12,23 +12,34 @@ use sh2_core::inventory::{
 };
 use sh2_core::lighting::darkness::ITEM_ID_FLASHLIGHT;
 
+/// Discrete single-slot carousel rotation direction (`SLUS_202.28` `cur_step` `0x001cec30`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CarouselStep {
+    Left,
+    Right,
+}
+
 impl InventoryScreen {
-    /// Steps the inventory carousel by `delta` (`-1` = Left, `+1` = Right), enforcing the 1:1
-    /// PS2/PC scroll-in-flight lock (`SLUS_202.28` `cur_step` `0x001cec30`, `otn_itemmain.c:432-467`,
-    /// `DAT_0116e3e7`; `sh2pc.exe` `0x00473fc0`, `DAT_009417c3`).
-    fn step_carousel(&mut self, delta: isize) -> (MenuSoundCue, InventoryAction) {
+    /// Steps the inventory carousel by one slot in `dir`, enforcing the 1:1 PS2/PC
+    /// scroll-in-flight lock (`SLUS_202.28` `cur_step` `0x001cec30`, `otn_itemmain.c:432-467`,
+    /// `DAT_0116e3e7`; `sh2pc.exe` `FUN_00473f60` `0x00473f60`, `DAT_009417c3`).
+    fn step_carousel(&mut self, dir: CarouselStep) -> (MenuSoundCue, InventoryAction) {
         if self.carousel_scroll_locked || self.owned_items.len() <= 1 {
             return (MenuSoundCue::None, InventoryAction::None);
         }
         let len = self.owned_items.len() as isize;
+        let delta = match dir {
+            CarouselStep::Left => -1,
+            CarouselStep::Right => 1,
+        };
         self.selected_index = (self.selected_index as isize + delta).rem_euclid(len) as usize;
         self.selected_scale = CAROUSEL_UNSELECTED_SCALE;
         // `panels.rs` projects each slot at `ofs + carousel_anim_offset`:
-        // - Stepping Left (`delta = -1`) promotes the previous `-1` item to `ofs = 0`, so it must
-        //   start at `-1.0` and glide rightward to `0.0`.
-        // - Stepping Right (`delta = +1`) promotes the previous `+1` item to `ofs = 0`, so it must
-        //   start at `+1.0` and glide leftward to `0.0`.
-        self.carousel_anim_offset = if delta < 0 { -1.0 } else { 1.0 };
+        // - Stepping Left (`-1`) promotes the previous `-1` item to `ofs = 0`, so it must start
+        //   at `-1.0` and glide rightward to `0.0`.
+        // - Stepping Right (`+1`) promotes the previous `+1` item to `ofs = 0`, so it must start
+        //   at `+1.0` and glide leftward to `0.0`.
+        self.carousel_anim_offset = delta as f32;
         self.carousel_scroll_locked = true;
         (MenuSoundCue::CursorMove, InventoryAction::None)
     }
@@ -40,8 +51,8 @@ impl InventoryScreen {
         snapshot: &InventoryPlayerSnapshot,
     ) -> (MenuSoundCue, InventoryAction) {
         match nav {
-            MenuNavAction::Left => self.step_carousel(-1),
-            MenuNavAction::Right => self.step_carousel(1),
+            MenuNavAction::Left => self.step_carousel(CarouselStep::Left),
+            MenuNavAction::Right => self.step_carousel(CarouselStep::Right),
             MenuNavAction::Up | MenuNavAction::Down => {
                 // Retail PC `sh2pc.exe` (`0x00473fc2..0x00473fd9`, `sh2pc_00470000.c:2957-2978`):
                 // pressing Up/Down from Carousel (`DAT_009417a9 == 1`) enters the center bottom-row
@@ -328,8 +339,8 @@ impl InventoryScreen {
         nav: MenuNavAction,
     ) -> (MenuSoundCue, InventoryAction) {
         match nav {
-            MenuNavAction::Left => self.step_carousel(-1),
-            MenuNavAction::Right => self.step_carousel(1),
+            MenuNavAction::Left => self.step_carousel(CarouselStep::Left),
+            MenuNavAction::Right => self.step_carousel(CarouselStep::Right),
             MenuNavAction::Cancel => {
                 self.combine_first_item_id = None;
                 self.combine_slots = [None; 3];

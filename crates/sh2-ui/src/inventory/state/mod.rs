@@ -125,7 +125,7 @@ pub struct InventoryScreen {
     /// negative (`-1.0` after stepping Left) means items are gliding rightward into center.
     pub carousel_anim_offset: f32,
     /// Carousel scroll-in-flight lock (`SLUS_202.28` `DAT_0116e3e7` in `cur_step` `0x001cec30` /
-    /// `sh2pc.exe` `DAT_009417c3` in `cur_step` `0x00473fc0`): set to `true` when stepping
+    /// `sh2pc.exe` `DAT_009417c3` in `FUN_00473f60` `0x00473f60`): set to `true` when stepping
     /// Left/Right and cleared only once `item_position` (`0x001d3270:1493-1495`) settles to `0.0`.
     /// Prevents rapid repeat, OS key-repeat, or analog stick snapback from skipping items.
     pub carousel_scroll_locked: bool,
@@ -259,6 +259,10 @@ impl InventoryScreen {
             if inventory.has_item(id) {
                 self.owned_items.push(id);
             }
+        }
+        if self.owned_items.len() <= 1 {
+            self.carousel_anim_offset = 0.0;
+            self.carousel_scroll_locked = false;
         }
         if let Some(prev) = prev_id {
             if let Some(idx) = self.owned_items.iter().position(|&id| id == prev) {

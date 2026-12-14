@@ -202,7 +202,12 @@ impl ApplicationHandler for SilentHillApp {
 
                     if !state.menu_ctrl.in_game_active {
                         if state.ingame_menus.save_load.is_some() {
-                            crate::ingame_menus::handle_key_input(state, key_code, pressed);
+                            crate::ingame_menus::handle_key_input_with_repeat(
+                                state,
+                                key_code,
+                                pressed,
+                                key_event.repeat,
+                            );
                             return;
                         }
                         handle_title_menu_key_input(state, key_code, pressed);

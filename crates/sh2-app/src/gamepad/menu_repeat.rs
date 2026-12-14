@@ -20,9 +20,15 @@ pub const MENU_STICK_THRESHOLD: f32 = 0.5;
 /// (`SLUS_202.28` `titleCheckPad` `0x001c2270` inner deadzone `0x20 / 0x80 = 0.25`).
 pub const MENU_STICK_RELEASE_THRESHOLD: f32 = 0.25;
 
-/// Tracks per-direction hold timers `[Up, Down, Left, Right]` matching `padf` in `shPadSet` (`0x001c5450`).
+/// Tracks per-direction hold state and timers `[Up, Down, Left, Right]` matching `padf` in
+/// `shPadSet` (`0x001c5450`). Preserves independent 4-axis evaluation (`SH2-279`); in Inventory,
+/// mechanical opposite-axis stick snapback is additionally swallowed by the 1:1 `DAT_0116e3e7`
+/// scroll-in-flight lock (`SH2-318`).
 #[derive(Debug, Clone, Default)]
 pub struct PadMenuRepeat {
+    /// Whether each direction `[Up, Down, Left, Right]` was active on the previous `step()`.
+    /// Tracked explicitly so a `dt_sec == 0.0` frame still engages hysteresis and never double-fires.
+    held_prev: [bool; 4],
     /// Hold timers in seconds for `[Up, Down, Left, Right]`.
     timers: [f32; 4],
 }
@@ -31,6 +37,7 @@ impl PadMenuRepeat {
     /// Resets all directional hold timers (call on menu/phase transitions so held sticks
     /// or D-pad directions never double-fire into the next screen).
     pub fn reset(&mut self) {
+        self.held_prev = [false; 4];
         self.timers = [0.0; 4];
     }
 
@@ -45,7 +52,7 @@ impl PadMenuRepeat {
         ];
         let dpad_masks = [PROG_KEY_UP, PROG_KEY_DOWN, PROG_KEY_LEFT, PROG_KEY_RIGHT];
         let held = std::array::from_fn::<bool, 4, _>(|i| {
-            let thresh = if self.timers[i] > 0.0 {
+            let thresh = if self.held_prev[i] {
                 MENU_STICK_RELEASE_THRESHOLD
             } else {
                 MENU_STICK_THRESHOLD
@@ -63,11 +70,13 @@ impl PadMenuRepeat {
         let mut fired = Vec::with_capacity(2);
         for i in 0..4 {
             if !held[i] {
+                self.held_prev[i] = false;
                 self.timers[i] = 0.0;
                 continue;
             }
-            if self.timers[i] == 0.0 {
+            if !self.held_prev[i] {
                 fired.push(ACTIONS[i]);
+                self.held_prev[i] = true;
             }
             self.timers[i] += dt;
             if self.timers[i] > SH_PAD_REPEAT_INITIAL_DELAY_SECS {
@@ -101,12 +110,29 @@ mod tests {
         };
 
         assert_eq!(rep.step(&gp_high, dt), vec![MenuNavAction::Left]);
-        // Dipping to `-0.49` stays above `MENU_STICK_RELEASE_THRESHOLD` (`0.25`), so timer does NOT
-        // reset and returning to `-0.51` does NOT double-fire.
+        // Dipping to `-0.49` stays above `MENU_STICK_RELEASE_THRESHOLD` (`0.25`), so hold state
+        // does NOT reset and returning to `-0.51` does NOT double-fire.
         assert!(rep.step(&gp_jitter, dt).is_empty());
         assert!(rep.step(&gp_high, dt).is_empty());
         // Returning inside `0.25` releases cleanly; next deflection fires again.
         assert!(rep.step(&gp_released, dt).is_empty());
         assert_eq!(rep.step(&gp_high, dt), vec![MenuNavAction::Left]);
+    }
+
+    #[test]
+    fn test_zero_dt_frame_does_not_double_fire_or_drop_hysteresis() {
+        let mut rep = PadMenuRepeat::default();
+        let gp_high = GamepadSnapshot {
+            raw_left_stick_x: -0.51,
+            ..Default::default()
+        };
+        let gp_jitter = GamepadSnapshot {
+            raw_left_stick_x: -0.49,
+            ..Default::default()
+        };
+
+        assert_eq!(rep.step(&gp_high, 0.0), vec![MenuNavAction::Left]);
+        assert!(rep.step(&gp_jitter, 0.0).is_empty());
+        assert!(rep.step(&gp_high, 1.0 / 60.0).is_empty());
     }
 }

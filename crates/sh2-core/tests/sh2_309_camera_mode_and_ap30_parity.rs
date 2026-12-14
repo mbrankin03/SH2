@@ -14,14 +14,18 @@
 use std::path::PathBuf;
 
 use glam::Vec3;
-use sh2_assets::formats::cam::parse_cam;
+use sh2_assets::formats::cam::{
+    parse_cam, CamFile, RoadArea, RoadRecord, RoadType, VC_RD_WARP_IN_F,
+};
 use sh2_core::campaign::{CampaignOrchestrator, CampaignPhase, CampaignTickInput};
 use sh2_core::config::{
-    ActionDifficulty, ControlOptions, OtsShoulderSide, OutdoorStreamingMode, RiddleDifficulty,
+    ActionDifficulty, CameraCyclePreset, ControlOptions, OtsShoulderSide, OutdoorStreamingMode,
+    RiddleDifficulty,
 };
 use sh2_core::event_camera::ScriptCameraMode;
 use sh2_core::modern_camera::{ExternalCameraHandoff, GameplayCameraMode};
 use sh2_core::scenario::ScenarioKind;
+use sh2_core::world::OutdoorArea;
 use sh2_core::SimulationCore;
 
 const DT_60HZ: f32 = 1.0 / 60.0;
@@ -76,6 +80,16 @@ fn sh2_309_apply_control_options_preserves_live_r3_mode_unless_default_changes()
         GameplayCameraMode::OverTheShoulder,
         "explicit default_camera_mode change must switch active_mode"
     );
+
+    // Selecting `CameraCyclePreset::ClassicOnly` must immediately restore `ClassicPs2Rail`
+    // even when `default_camera_mode` did not change (`SH2-309`).
+    opts.camera_cycle_preset = CameraCyclePreset::ClassicOnly;
+    sim.apply_control_options(&opts);
+    assert_eq!(
+        sim.active_camera_mode(),
+        GameplayCameraMode::ClassicPs2Rail,
+        "ClassicOnly preset must immediately restore ClassicPs2Rail without requiring R3"
+    );
 }
 
 #[test]
@@ -128,6 +142,9 @@ fn sh2_309_ap50_dialogue_dismissal_preserves_cam_rail_and_camera_mode() {
 
         // Simulate `EventExecMessage` (`0x001a9cc0`) holding the camera during a `.mes` prompt,
         // then releasing on `fontClear()` while `EventEngine` is Idle and unlocked.
+        // Also verify unrelated `camera.raw_state.flags` bits (e.g. `0x0200`) are preserved.
+        const NON_USER_FLAG_BIT: u32 = 0x0200;
+        sim.camera.raw_state.flags |= NON_USER_FLAG_BIT;
         orch.event_camera
             .script_camera
             .begin_mes_dialogue_camera(10, &mut sim.camera, None);
@@ -141,6 +158,11 @@ fn sh2_309_ap50_dialogue_dismissal_preserves_cam_rail_and_camera_mode() {
         assert!(
             !orch.event_camera.script_camera.is_overriding(),
             "DialogueHold must release back to AutoGameplay"
+        );
+        assert_ne!(
+            sim.camera.raw_state.flags & NON_USER_FLAG_BIT,
+            0,
+            "release_dialogue_hold must preserve non-user camera.raw_state.flags bits"
         );
         assert_eq!(
             sim.camera.active_road_index, road_before,
@@ -330,5 +352,133 @@ fn sh2_309_ap30_effect_rail_4_cuts_on_warp_in_and_interpolates_smoothly_on_non_c
     assert!(
         saw_interpolated_motion,
         "moving across ap30.cam Record [4] must produce smooth sub-frame camera interpolation"
+    );
+}
+
+#[test]
+fn sh2_309_ap30_208hz_campaign_loop_preserves_subframe_interpolation() {
+    let ap30_path = retail_bg_path("ap/ap30.cam");
+    if !ap30_path.exists() {
+        return;
+    }
+    let ap30_bytes = std::fs::read(&ap30_path).expect("read ap30.cam");
+    let ap30_cam = parse_cam(&ap30_bytes).expect("parse ap30.cam");
+
+    let effect_entry_pos = Vec3::new(-20_493.0, 0.0, 21_464.0);
+    let mut sim = SimulationCore::new(ScenarioKind::LetterFromSilentHeaven);
+    sim.camera.set_cam_file(Some(ap30_cam));
+    sim.camera.set_stage_glb_crd(9);
+    sim.camera.active_room_id = Some("ap30".to_string());
+    sim.scenario.current_stage = 7;
+    sim.scenario.current_room = "ap30".to_string();
+    sim.snap_player_transform(effect_entry_pos, -1.5);
+    sim.reset_cameras_to_player(effect_entry_pos, -1.5);
+    sim.tick();
+    assert_eq!(sim.camera.active_road_index, Some(4));
+
+    let mut orch = CampaignOrchestrator::new_game(
+        ScenarioKind::LetterFromSilentHeaven,
+        ActionDifficulty::Normal,
+        RiddleDifficulty::Normal,
+        OutdoorStreamingMode::ClassicPs2LoadBg2x2,
+        false,
+    );
+    orch.phase = CampaignPhase::ActiveGameplay;
+    orch.player_locked = false;
+
+    // Interleave 4 render-rate `CampaignOrchestrator::step` calls (~208 FPS) per 60 Hz `sim.tick()`:
+    // repeated `sync_scripted_event_camera` calls between ticks must NOT overwrite `prev_frame`.
+    let dt_208hz = 1.0 / 208.0;
+    let mut saw_interpolated_motion = false;
+    for step in 1..=15 {
+        sim.scenario.player_position = effect_entry_pos + Vec3::new(step as f32 * 50.0, 0.0, 0.0);
+        sim.tick();
+        let prev_after_tick = sim.modern_camera.prev_frame.snapshot;
+        let curr_after_tick = sim.modern_camera.curr_frame.snapshot;
+        for _ in 0..4 {
+            let _ = orch.step(&mut sim, &CampaignTickInput::default(), dt_208hz);
+            assert_eq!(
+                sim.modern_camera.prev_frame.snapshot, prev_after_tick,
+                "tick {step}: 208 Hz CampaignOrchestrator::step must not clobber prev_frame"
+            );
+            assert_eq!(sim.modern_camera.curr_frame.snapshot, curr_after_tick);
+        }
+        if prev_after_tick.eye.distance(curr_after_tick.eye)
+            + prev_after_tick.target.distance(curr_after_tick.target)
+            > 0.01
+        {
+            saw_interpolated_motion = true;
+            let mid = sim.active_camera_snapshot(0.5);
+            assert!(
+                mid.eye
+                    .distance(prev_after_tick.eye.lerp(curr_after_tick.eye, 0.5))
+                    < 1e-3
+            );
+        }
+    }
+    assert!(
+        saw_interpolated_motion,
+        "208 Hz interleaved campaign loop in ap30 Record [4] must interpolate smoothly"
+    );
+}
+
+#[test]
+fn sh2_309_outdoor_cb_block_12_flag_47_suppresses_effect_road() {
+    // Ground truth: `SLUS_202.28` `vcRetPrioCbEvnt` (`0x00294b20`, `view/vc_prio.c:44-45`) &
+    // `sh2pc.exe` `FUN_005227c0` (`0x005227c0`, `sh2pc_00520000.c:1233-1234`):
+    // stage `2` (`cb`), `block_number == 0x12` -> `game_flag[1] >> 0xf & 1` (flag `47`).
+    let (gx, gz) = OutdoorArea::Cb
+        .grid_for_block(0x12)
+        .expect("cb block 0x12 exists in retail CB_OUTDOOR_BLOCKS");
+    let (cx, cz) = OutdoorArea::grid_cell_center_mm(gx, gz);
+    let pos = Vec3::new(cx, 0.0, cz);
+
+    let area = RoadArea {
+        x0: cx - 5000.0,
+        z0: cz + 5000.0,
+        x1: cx - 5000.0,
+        z1: cz - 5000.0,
+        x2: cx + 5000.0,
+        z2: cz - 5000.0,
+        min_hy: -5000.0,
+        max_hy: 5000.0,
+    };
+    let cam_file = CamFile {
+        records: vec![
+            RoadRecord {
+                lim_sw: area,
+                lim_rd: area,
+                rd_type: RoadType::Road,
+                ..RoadRecord::default()
+            },
+            RoadRecord {
+                lim_sw: area,
+                lim_rd: area,
+                rd_type: RoadType::Effect,
+                flags: VC_RD_WARP_IN_F,
+                ..RoadRecord::default()
+            },
+        ],
+    };
+
+    let mut sim = SimulationCore::new(ScenarioKind::LetterFromSilentHeaven);
+    sim.camera.set_cam_file(Some(cam_file));
+    sim.camera.set_stage_glb_crd(2);
+    sim.scenario.current_room = "cb18".to_string();
+    sim.snap_player_transform(pos, 0.0);
+    sim.reset_cameras_to_player(pos, 0.0);
+
+    // Flag 47 clear -> `RoadType::Effect` (Record [1], prio 5) beats `RoadType::Road` (Record [0], prio 2).
+    assert!(!sim.scenario.flags.get(47));
+    sim.tick();
+    assert_eq!(sim.camera.active_road_index, Some(1));
+
+    // Set flag 47 (`game_flag[1] >> 15`) -> `vcRetPrioCbEvnt` returns 1 -> Record [1] drops to prio 0.
+    sim.scenario.flags.set(47, true);
+    sim.tick();
+    assert_eq!(
+        sim.camera.active_road_index,
+        Some(0),
+        "cb block 0x12 flag 47 must suppress Effect Record [1] and fall back to Road Record [0]"
     );
 }

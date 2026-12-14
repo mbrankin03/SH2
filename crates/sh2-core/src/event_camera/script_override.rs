@@ -274,7 +274,7 @@ impl ScriptCameraController {
             self.vc_flags &= !VC_USER_MODE_FLAGS;
             self.mode = ScriptCameraMode::AutoGameplay;
             self.last_output_snapshot = None;
-            camera.raw_state.flags = self.vc_flags;
+            camera.raw_state.flags &= !VC_USER_MODE_FLAGS;
         }
     }
 

@@ -126,14 +126,17 @@ impl ModernCameraRig {
         self.first_person.head_bob_mode = HeadBobMode::from_enabled(opts.first_person_head_bob);
         let default_changed = self.last_applied_default_mode != Some(opts.default_camera_mode);
         self.last_applied_default_mode = Some(opts.default_camera_mode);
-        if default_changed && opts.default_camera_mode != self.active_mode {
-            self.set_mode_smooth(
-                opts.default_camera_mode,
-                rail_snapshot,
-                character,
-                player_pos,
-                player_yaw,
-            );
+        let target_mode = if opts.camera_cycle_preset == CameraCyclePreset::ClassicOnly
+            && self.active_mode != GameplayCameraMode::ClassicPs2Rail
+        {
+            Some(GameplayCameraMode::ClassicPs2Rail)
+        } else if default_changed && opts.default_camera_mode != self.active_mode {
+            Some(opts.default_camera_mode)
+        } else {
+            None
+        };
+        if let Some(mode) = target_mode {
+            self.set_mode_smooth(mode, rail_snapshot, character, player_pos, player_yaw);
         }
     }
 

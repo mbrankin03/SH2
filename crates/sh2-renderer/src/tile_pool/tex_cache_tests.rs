@@ -23,7 +23,13 @@ fn outdoor_texture_cache_shares_bind_group_on_matching_wrap_and_views_on_differi
     };
 
     let mut cache = OutdoorTextureCache::new();
-    let key = OutdoorTextureKey::new(OutdoorArea::Cb, 4242, WorldTextureQuality::Sh2eeHd, false);
+    let key = OutdoorTextureKey::new(
+        OutdoorArea::Cb,
+        4242,
+        WorldTextureQuality::Sh2eeHd,
+        false,
+        false,
+    );
     let prepared = solid_prepared([200, 150, 100, 255]);
 
     // First tile uploads with (true, true).
@@ -67,6 +73,7 @@ fn outdoor_texture_cache_shares_bind_group_on_matching_wrap_and_views_on_differi
         OutdoorArea::Cb,
         4242,
         WorldTextureQuality::OriginalPs2,
+        false,
         false,
     );
     let (tex_ps2, bg_ps2) =
@@ -263,8 +270,15 @@ fn in_place_tile_replacement_immediately_purges_old_tier_keys_from_cache() {
         777,
         WorldTextureQuality::OriginalPs2,
         false,
+        false,
     );
-    let new_key = OutdoorTextureKey::new(OutdoorArea::Cb, 777, WorldTextureQuality::Sh2eeHd, false);
+    let new_key = OutdoorTextureKey::new(
+        OutdoorArea::Cb,
+        777,
+        WorldTextureQuality::Sh2eeHd,
+        false,
+        false,
+    );
     assert_eq!(pool.cached_texture_count(), 1);
     assert!(pool
         .tex_cache
@@ -298,4 +312,143 @@ fn in_place_tile_replacement_immediately_purges_old_tier_keys_from_cache() {
         guard.contains(&new_key),
         "new Sh2eeHd key must be present in worker-visible resident_keys"
     );
+}
+
+#[test]
+fn outdoor_texture_key_separates_packed_atlas_from_wrapping_surfaces() {
+    let Some(ctx) = RenderContext::new_headless(RendererConfig::default()) else {
+        return;
+    };
+
+    let mut cache = OutdoorTextureCache::new();
+    let key_wrap = OutdoorTextureKey::new(
+        OutdoorArea::Cb,
+        2497,
+        WorldTextureQuality::Ai4kMaster,
+        false,
+        false,
+    );
+    let key_atlas = OutdoorTextureKey::new(
+        OutdoorArea::Cb,
+        2497,
+        WorldTextureQuality::Ai4kMaster,
+        false,
+        true,
+    );
+    assert_ne!(
+        key_wrap, key_atlas,
+        "packed-atlas and wrapping keys for the same tid must not collide"
+    );
+
+    let prep_wrap = solid_prepared([160, 160, 150, 255]);
+    let mut prep_atlas = solid_prepared([160, 160, 150, 255]);
+    prep_atlas.use_bilinear_1x = true;
+    prep_atlas.mip_levels.truncate(1);
+
+    let (tex_wrap, bg_wrap) =
+        cache.get_or_upload(&ctx, key_wrap, &prep_wrap, None, true, false, Some("wrap"));
+    let (tex_atlas, bg_atlas) = cache.get_or_upload(
+        &ctx,
+        key_atlas,
+        &prep_atlas,
+        None,
+        false,
+        false,
+        Some("atlas"),
+    );
+
+    assert!(
+        !Arc::ptr_eq(&tex_wrap, &tex_atlas),
+        "packed-atlas surface must not reuse wrapping GPU texture"
+    );
+    assert!(!Arc::ptr_eq(&bg_wrap, &bg_atlas));
+    assert!(!tex_wrap.use_bilinear_1x);
+    assert!(tex_atlas.use_bilinear_1x);
+    assert_eq!(cache.live_texture_count(), 2);
+}
+
+#[test]
+fn prepare_single_tile_texture_cpu_propagates_packed_atlas_mode_for_diffuse_and_normal() {
+    let resolver = sh2_assets::AssetPathResolver::resolve();
+    let loader = sh2_assets::formats::texture::TextureLoader::new(
+        &resolver.data_dir,
+        resolver.sh2e_dir.as_deref(),
+    );
+
+    // 1. Opaque 1024x1024 BC1 map texture: packed atlas caps mips at 512 (1024, 512) and uses
+    //    1x bilinear; wrapping mode keeps full mip chain and anisotropic filtering.
+    let rgba_1024 = [140u8, 135, 130, 255].repeat(1024 * 1024);
+    let bc1_1024 = sh2_assets::formats::dxt::encode_dxt_rgba(&rgba_1024, 1024, 1024, 1);
+    let make_tex = || sh2_assets::formats::map::MapTexture {
+        id: 999_999,
+        width: 1024,
+        height: 1024,
+        kind: sh2_assets::formats::map::MapTexture::KIND_DXT1,
+        data: bc1_1024.clone(),
+    };
+
+    let (diff_atlas, _) = super::loader::prepare_single_tile_texture_cpu(
+        &loader,
+        make_tex(),
+        999_999,
+        WorldTextureQuality::OriginalPs2,
+        true,
+        true,
+    )
+    .expect("packed atlas diffuse");
+    assert!(diff_atlas.use_bilinear_1x);
+    assert_eq!(
+        diff_atlas
+            .mip_levels
+            .iter()
+            .map(|m| (m.0, m.1))
+            .collect::<Vec<_>>(),
+        vec![(1024, 1024), (512, 512)]
+    );
+
+    let (diff_wrap, _) = super::loader::prepare_single_tile_texture_cpu(
+        &loader,
+        make_tex(),
+        999_999,
+        WorldTextureQuality::OriginalPs2,
+        true,
+        false,
+    )
+    .expect("wrapping diffuse");
+    assert!(!diff_wrap.use_bilinear_1x);
+    assert!(diff_wrap.mip_levels.len() > 2);
+
+    // 2. Retail `cb52.map` `tid=2497` + `normal/2497.dds`: verify `!wrap_u && !wrap_v` and that
+    //    both diffuse and 4K normal DDS cap mips at 512 with 1x bilinear filtering (`SH2-315`).
+    if resolver.data_dir.join("bg/cb/cb52.map").is_file()
+        && loader.load_4k_normal_dds_for_mode(2497, false).is_some()
+    {
+        let cb52 = loader
+            .load_map_for_enhancement("bg/cb/cb52.map", "cb52", true, true)
+            .expect("load 4k cb52");
+        let (wu, wv) = cb52.texture_uv_wrap_axes(2497);
+        assert_eq!((wu, wv), (false, false), "cb52 tid=2497 is a packed atlas");
+        let tex_2497 = cb52.textures.get(&2497).expect("cb52 tid=2497").clone();
+        let (diff, norm) = super::loader::prepare_single_tile_texture_cpu(
+            &loader,
+            tex_2497,
+            2497,
+            WorldTextureQuality::Ai4kMaster,
+            true,
+            !wu && !wv,
+        )
+        .expect("prepare cb52 tid=2497");
+        assert!(diff.use_bilinear_1x);
+        assert!(diff.mip_levels.iter().all(|m| m.0 >= 512 || m.1 >= 512));
+        let norm = norm.expect("cb52 normal/2497.dds must load in Ai4kMaster");
+        assert!(norm.use_bilinear_1x);
+        assert!(
+            norm.mip_levels.iter().all(|m| m.0 >= 512 || m.1 >= 512),
+            "cb52 normal/2497.dds mips must cap at 512 for packed atlas, got {:?}",
+            norm.mip_levels
+                .iter()
+                .map(|m| (m.0, m.1))
+                .collect::<Vec<_>>()
+        );
+    }
 }

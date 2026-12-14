@@ -37,6 +37,11 @@ test-group = "gpu-headless"
 slow-timeout = { period = "60s", terminate-after = 3 }
 
 [[profile.default.overrides]]
+filter = "package(sh2-app) & binary(sh2_291_headless_sweep)"
+# Headless .dds/.bik/.mes retail sweep runs ffmpeg decode on all 21 .bik files.
+slow-timeout = { period = "60s", terminate-after = 3 }
+
+[[profile.default.overrides]]
 filter = "package(sh2-audio) & test(engine_hardware)"
 test-group = "audio-hardware"
 # Live PipeWire/ALSA audio threads can jitter under heavy 32-thread startup load.

@@ -111,6 +111,8 @@ fn sweep_all_retail_bik_fmvs_video_audio_and_subtitles() {
             let mut tail_decoded = 0u32;
             while let Some(frame) = stream.next_frame_ref() {
                 assert_eq!(frame.y_plane.len(), expected_y);
+                assert_eq!(frame.u_plane.len(), expected_uv);
+                assert_eq!(frame.v_plane.len(), expected_uv);
                 tail_decoded += 1;
                 if tail_decoded > max_tail_frames {
                     panic!(
@@ -119,6 +121,11 @@ fn sweep_all_retail_bik_fmvs_video_audio_and_subtitles() {
                     );
                 }
             }
+            assert!(
+                tail_decoded > 0,
+                "{}: tail seek to {tail_sec:.2}s yielded 0 frames before EOF",
+                entry.filename
+            );
             total_frames_decoded += tail_decoded as usize;
         }
 
@@ -202,9 +209,10 @@ fn sweep_all_retail_bik_fmvs_video_audio_and_subtitles() {
                 Some(&bik_path),
                 lang,
             );
-            assert!(
-                active.is_some(),
-                "'{}' lang '{lang}': active_subtitle_text_for_language returned None at ntsc={mid_ntsc}",
+            assert_eq!(
+                active.as_deref(),
+                Some(first.text.as_str()),
+                "'{}' lang '{lang}': active_subtitle_text_for_language mismatch at ntsc={mid_ntsc}",
                 table.movie
             );
             total_cues_verified += cues.len();

@@ -49,34 +49,44 @@ fn is_valid_retail_root(dir: &Path) -> bool {
 pub fn require_retail_root() -> Option<PathBuf> {
     let mut candidates = Vec::new();
 
-    if let Ok(sh2_data) = std::env::var("SH2_DATA") {
-        let p = PathBuf::from(&sh2_data);
-        if p.file_name().and_then(|s| s.to_str()) == Some("data") {
-            if let Some(parent) = p.parent() {
-                candidates.push(parent.to_path_buf());
+    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let workspace_root = manifest_dir.join("../..");
+
+    let push_env_path = |candidates: &mut Vec<PathBuf>, raw: &str| {
+        let p = PathBuf::from(raw);
+        let variants: Vec<PathBuf> = if p.is_relative() {
+            vec![p.clone(), workspace_root.join(&p)]
+        } else {
+            vec![p]
+        };
+        for base in variants {
+            if base.file_name().and_then(|s| s.to_str()) == Some("data") {
+                if let Some(parent) = base.parent() {
+                    candidates.push(parent.to_path_buf());
+                }
             }
+            candidates.push(base.join("Silent Hill 2"));
+            candidates.push(base);
         }
-        candidates.push(p.clone());
-        candidates.push(p.join("Silent Hill 2"));
+    };
+
+    if let Ok(sh2_data) = std::env::var("SH2_DATA") {
+        push_env_path(&mut candidates, &sh2_data);
     }
 
     if let Ok(retail_dir) = std::env::var("SH2_RETAIL_DATA_DIR") {
-        let p = PathBuf::from(retail_dir);
-        candidates.push(p.join("Silent Hill 2"));
-        candidates.push(p);
+        push_env_path(&mut candidates, &retail_dir);
     }
 
-    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     candidates.push(PathBuf::from(
         "Silent-Hill-2-Restless-Dreams_Win_EN_Full-Rip/Silent Hill 2",
     ));
-    candidates.push(
-        manifest_dir.join("../../Silent-Hill-2-Restless-Dreams_Win_EN_Full-Rip/Silent Hill 2"),
-    );
+    candidates
+        .push(workspace_root.join("Silent-Hill-2-Restless-Dreams_Win_EN_Full-Rip/Silent Hill 2"));
     candidates.push(PathBuf::from(
         "Silent-Hill-2-Restless-Dreams_Win_EN_Full-Rip",
     ));
-    candidates.push(manifest_dir.join("../../Silent-Hill-2-Restless-Dreams_Win_EN_Full-Rip"));
+    candidates.push(workspace_root.join("Silent-Hill-2-Restless-Dreams_Win_EN_Full-Rip"));
 
     for cand in candidates {
         if is_valid_retail_root(&cand) {

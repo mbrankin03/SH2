@@ -1,8 +1,10 @@
-//! Headless sweep of all retail `.mes` files in `data/etc/message/` across all 6 languages
-//! (`e`, `f`, `g`, `i`, `s`, `j`), `MesInterpreter` + `AtlasFont` coverage, cutscene subtitle
-//! window bounds, and UI `.mes` catalogs + English fallback for `e`/`j`-only files (`SH2-291`).
+//! Headless sweep of all 437 retail `.mes` files under `data/` (`data/etc/message/` +
+//! `data/menu/mc/result_msg_extra.mes`) across all 6 languages (`e`, `f`, `g`, `i`, `s`, `j`),
+//! `MesInterpreter` + `AtlasFont` coverage, cutscene subtitle window bounds, and UI `.mes`
+//! catalogs + English fallback for `e`/`j`-only files (`SH2-291`).
 
 use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use sh2_assets::formats::mes::{
@@ -53,6 +55,25 @@ fn extract_raw_mes_word_streams(data: &[u8]) -> Vec<Vec<u16>> {
     streams
 }
 
+fn collect_mes_files_recursive(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            collect_mes_files_recursive(&path, out);
+        } else if path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.eq_ignore_ascii_case("mes"))
+            .unwrap_or(false)
+        {
+            out.push(path);
+        }
+    }
+}
+
 #[test]
 fn sweep_all_retail_mes_files_parse_interpreter_and_atlas_font() {
     let Some(root) = require_retail_root() else {
@@ -60,23 +81,13 @@ fn sweep_all_retail_mes_files_parse_interpreter_and_atlas_font() {
     };
     let t0 = Instant::now();
 
-    let msg_dir = root.join("data/etc/message");
-    let mut mes_files: Vec<_> = std::fs::read_dir(&msg_dir)
-        .expect("read data/etc/message")
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| {
-            p.extension()
-                .and_then(|e| e.to_str())
-                .map(|e| e.eq_ignore_ascii_case("mes"))
-                .unwrap_or(false)
-        })
-        .collect();
+    let mut mes_files = Vec::new();
+    collect_mes_files_recursive(&root.join("data"), &mut mes_files);
     mes_files.sort();
 
     assert!(
-        mes_files.len() >= 436,
-        "Expected at least 436 retail .mes files in data/etc/message, found {}",
+        mes_files.len() >= 437,
+        "Expected at least 437 retail .mes files under data/ (including data/menu/mc/result_msg_extra.mes), found {}",
         mes_files.len()
     );
 

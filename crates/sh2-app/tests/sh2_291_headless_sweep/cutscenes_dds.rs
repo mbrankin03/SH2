@@ -121,7 +121,7 @@ fn step_player_to_completion(
         && (info.stream_start.max(0) as usize) < base_frames
     {
         assert!(
-            saw_freeze || info.stream_start <= 0,
+            saw_freeze,
             "{label}: expected transient FreezeDeltaFrame stall when buffering at stream_start={}",
             info.stream_start
         );
@@ -351,6 +351,19 @@ fn sweep_all_cataloged_dds_cutscenes_playback_camera_voice_and_actors() {
         }
     }
 
+    assert!(
+        total_voice_streams_verified >= 70,
+        "Expected >= 70 voice.afs streams verified across 104 cataloged cutscenes, got {total_voice_streams_verified}"
+    );
+    assert!(
+        total_actors_verified >= 250,
+        "Expected >= 250 actor .mdl/.anm rigs verified across 104 cataloged cutscenes, got {total_actors_verified}"
+    );
+    assert!(
+        total_cls_verified >= 100,
+        "Expected >= 100 .cls facial morph files verified across 104 cataloged cutscenes, got {total_cls_verified}"
+    );
+
     eprintln!(
         "[SH2-291 .dds] Verified {total_cataloged} cataloged cutscenes, {total_voice_streams_verified} voice.afs indices, \
          {total_actors_verified} actor .mdl/.anm rigs (all global_anm_frame within .anm bounds), \
@@ -394,6 +407,15 @@ fn sweep_uncataloged_retail_dds_files_parse_cleanly() {
         );
         uncataloged_count += 1;
     }
+
+    // 104 cataloged entries map to 101 unique `.dds` paths on disk + 29 uncataloged = 130 total.
+    assert_eq!(
+        cataloged.len() + uncataloged_count,
+        all_dds.len(),
+        "Cataloged unique .dds paths ({}) + uncataloged ({uncataloged_count}) must equal total .dds on disk ({})",
+        cataloged.len(),
+        all_dds.len()
+    );
 
     eprintln!(
         "[SH2-291 .dds uncataloged] Parsed {uncataloged_count} uncataloged .dds files ({} total on disk)",

@@ -155,11 +155,27 @@ impl TextRasterizer {
         src_h: usize,
         alpha_mul: f32,
     ) {
-        self.rasterize_textured_triangle(
-            tris[0], tris[1], tris[2], src_rgba, src_w, src_h, alpha_mul,
+        let clip = [0.0, 0.0, self.width as f32, self.height as f32];
+        self.blit_overlay_triangles_clipped(tris, src_rgba, src_w, src_h, alpha_mul, clip);
+    }
+
+    /// Rasterizes a 6-vertex triangle pair `[(x, y, u, v); 6]` (including arbitrarily rotated quads
+    /// such as the Grandfather Clock hands or Safe Dial) clipped per-pixel to `clip_rect`
+    /// `[min_x, min_y, max_x, max_y]`.
+    pub fn blit_overlay_triangles_clipped(
+        &mut self,
+        tris: &[(f32, f32, f32, f32); 6],
+        src_rgba: &[u8],
+        src_w: usize,
+        src_h: usize,
+        alpha_mul: f32,
+        clip_rect: [f32; 4],
+    ) {
+        self.rasterize_textured_triangle_clipped(
+            tris[0], tris[1], tris[2], src_rgba, src_w, src_h, alpha_mul, clip_rect,
         );
-        self.rasterize_textured_triangle(
-            tris[3], tris[4], tris[5], src_rgba, src_w, src_h, alpha_mul,
+        self.rasterize_textured_triangle_clipped(
+            tris[3], tris[4], tris[5], src_rgba, src_w, src_h, alpha_mul, clip_rect,
         );
     }
 
@@ -175,13 +191,34 @@ impl TextRasterizer {
         src_h: usize,
         alpha_mul: f32,
     ) {
+        let clip = [0.0, 0.0, self.width as f32, self.height as f32];
+        self.rasterize_textured_triangle_clipped(
+            p0, p1, p2, src_rgba, src_w, src_h, alpha_mul, clip,
+        );
+    }
+
+    /// Rasterizes a single textured 2D triangle `p0, p1, p2` clipped to `clip_rect`
+    /// `[clip_x0, clip_y0, clip_x1, clip_y1]`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn rasterize_textured_triangle_clipped(
+        &mut self,
+        p0: (f32, f32, f32, f32),
+        p1: (f32, f32, f32, f32),
+        p2: (f32, f32, f32, f32),
+        src_rgba: &[u8],
+        src_w: usize,
+        src_h: usize,
+        alpha_mul: f32,
+        clip_rect: [f32; 4],
+    ) {
         if src_w == 0 || src_h == 0 || src_rgba.len() < src_w * src_h * 4 || alpha_mul <= 0.0 {
             return;
         }
-        let min_x = p0.0.min(p1.0).min(p2.0).floor().max(0.0) as usize;
-        let max_x = (p0.0.max(p1.0).max(p2.0).ceil().max(0.0) as usize).min(self.width);
-        let min_y = p0.1.min(p1.1).min(p2.1).floor().max(0.0) as usize;
-        let max_y = (p0.1.max(p1.1).max(p2.1).ceil().max(0.0) as usize).min(self.height);
+        let [cx0, cy0, cx1, cy1] = clip_rect;
+        let min_x = p0.0.min(p1.0).min(p2.0).max(cx0).floor().max(0.0) as usize;
+        let max_x = (p0.0.max(p1.0).max(p2.0).min(cx1).ceil().max(0.0) as usize).min(self.width);
+        let min_y = p0.1.min(p1.1).min(p2.1).max(cy0).floor().max(0.0) as usize;
+        let max_y = (p0.1.max(p1.1).max(p2.1).min(cy1).ceil().max(0.0) as usize).min(self.height);
 
         if min_x >= max_x || min_y >= max_y {
             return;
@@ -200,8 +237,14 @@ impl TextRasterizer {
 
         for y in min_y..max_y {
             let py = (y as f32) + 0.5;
+            if py < cy0 || py >= cy1 {
+                continue;
+            }
             for x in min_x..max_x {
                 let px = (x as f32) + 0.5;
+                if px < cx0 || px >= cx1 {
+                    continue;
+                }
                 let w0 = edge(p1.0, p1.1, p2.0, p2.1, px, py) * inv_area;
                 let w1 = edge(p2.0, p2.1, p0.0, p0.1, px, py) * inv_area;
                 let w2 = 1.0 - w0 - w1;

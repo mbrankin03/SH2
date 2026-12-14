@@ -72,35 +72,41 @@ impl CutawayOverlayEngine {
         });
     }
 
-    // ---------------------------------------------------------------- clock (0x59a390)
+    // ---------------------------------------------------------------- clock (`sh2pc.exe` `FUN_0059a1c0`)
+    /// Emits the four `apt/clock_hari` sprites for Room 208's Grandfather Clock cutaway (`apt_clock_close`
+    /// and `apt_clock_open`), matching `sh2pc.exe` `FUN_0059a1c0` (`0x0059a1c0..0x0059a4cf`) 1:1:
+    /// - Both closed (`eax=0`, callers `0x0059c0a1/e8/132`) and open (`eax=1`, callers `0x0059c4f7/55a`)
+    ///   share identical geometry (`hw = 16.0` at `0x006315f8`/`0x006af040`, X scale `0.8` at `0x0069f3ec`,
+    ///   pivot `(0.0, -24.0)` from `fsub ds:0x00746c40`); only the UV row base (`0..3` vs `4..7` in
+    ///   `0x008e2f40` / `OV_CLOCK_UV`) differs.
+    /// - Sprite indices (`edi = 0..4`) and painter's Z-priority (`ebx` stored to `0x01f7a78c`):
+    ///   - `0` (Second hand, `z = 5`): `tail = 48.0`, `tip = 144.0`, fixed `ang = PI/2` (`0x3fc90fdb`, 15 s).
+    ///   - `1` (Minute hand, `z = 4`): `tail = 16.0`, `tip = 144.0`, `ang = (PZ_CLOCK % 0x0f00) * (2π/3840)` (`0x00746c44`).
+    ///   - `2` (Hour hand,   `z = 3`): `tail = 16.0`, `tip = 112.0`, `ang = PZ_CLOCK * (2π/46080)` (`0x00746c48`).
+    ///   - `3` (Center cap,  `z = 6`): `tail = 16.0`, `tip = 16.0`,  `ang = 0.0`.
+    /// - Emitted back-to-front (`z = 3, 4, 5, 6` -> `[2, 1, 0, 3]`): Hour, Minute, Second, Center Cap.
     pub(super) fn draw_clock(&mut self, puzzle: &PuzzleState, open: bool) {
         let t = puzzle.read_u16(PZ_CLOCK);
-        let hour = (t as f32) * (std::f32::consts::TAU / 46080.0);
-        let min = ((t % 3840) as f32) * (std::f32::consts::TAU / 3840.0);
-        let sec = ((t & 63) as f32) * (std::f32::consts::TAU / 64.0);
-        let ang = [min, hour, sec, sec];
+        let ang_sec = std::f32::consts::FRAC_PI_2;
+        let ang_min = ((t % 0x0f00) as f32) * (std::f32::consts::TAU / 3840.0);
+        let ang_hour = (t as f32) * (std::f32::consts::TAU / 46080.0);
 
-        let (cx, cy, s) = if open {
-            (-11.0f32, -9.0f32, 1.0f32)
-        } else {
-            (-6.0f32, -26.0f32, 43.0f32 / 68.0f32)
-        };
-        let hw = [16.0 * s, 16.0 * s, 12.0 * s, 12.0 * s];
-        let ht = [192.0 * s, 160.0 * s, 128.0 * s, 0.0];
-        let hb = [0.0, 0.0, 0.0, -32.0 * s];
-        let base = if open { 16usize } else { 0usize };
+        let ang = [ang_sec, ang_min, ang_hour, 0.0f32];
+        let tip = [144.0f32, 144.0, 112.0, 16.0];
+        let tail = [48.0f32, 16.0, 16.0, 16.0];
+        let base = if open { 4usize } else { 0usize };
 
-        for i in 0..4usize {
+        for &i in &[2usize, 1, 0, 3] {
             let cs = ang[i].cos();
             let sn = ang[i].sin();
-            let x = [-hw[i], hw[i], hw[i], -hw[i]];
-            let y = [-ht[i], -ht[i], -hb[i], -hb[i]];
+            let x = [-16.0f32, 16.0, 16.0, -16.0];
+            let y = [-tip[i], -tip[i], tail[i], tail[i]];
             let mut pts = [(0.0f32, 0.0f32); 4];
             for k in 0..4 {
-                pts[k].0 = (x[k] * cs - y[k] * sn) * 0.8 + cx;
-                pts[k].1 = x[k] * sn + y[k] * cs + cy;
+                pts[k].0 = (x[k] * cs - y[k] * sn) * 0.8;
+                pts[k].1 = (x[k] * sn + y[k] * cs) - 24.0;
             }
-            let uv_ofs = (base + i * 4) * 2;
+            let uv_ofs = (base + i) * 8;
             let u0 = (read_i16(&OV_CLOCK_UV, uv_ofs) >> 4) as f32;
             let v0 = (read_i16(&OV_CLOCK_UV, uv_ofs + 2) >> 4) as f32;
             let u1 = (read_i16(&OV_CLOCK_UV, uv_ofs + 4) >> 4) as f32;

@@ -238,8 +238,27 @@ impl TextureLoader {
                 for ext in ["dds", "png"] {
                     let cand_img = root_4k.join(rel.with_extension(ext));
                     if cand_img.is_file() {
-                        let bytes = fs::read(&cand_img)?;
-                        let texture = decode_texture_bytes(&bytes, &cand_img)?;
+                        let Ok(bytes) = fs::read(&cand_img) else {
+                            continue;
+                        };
+                        if bytes.is_empty() {
+                            tracing::warn!(
+                                path = %cand_img.display(),
+                                "Skipping empty 4K cutaway override; falling back to sh2e/data"
+                            );
+                            continue;
+                        }
+                        let texture = match decode_texture_bytes(&bytes, &cand_img) {
+                            Ok(tex) => tex,
+                            Err(err) => {
+                                tracing::warn!(
+                                    path = %cand_img.display(),
+                                    error = %err,
+                                    "Skipping unreadable 4K cutaway override; falling back to sh2e/data"
+                                );
+                                continue;
+                            }
+                        };
                         let (original_width, original_height) = self
                             .resolve_in_data(&rel)
                             .and_then(probe_tex_dimensions_from_file)

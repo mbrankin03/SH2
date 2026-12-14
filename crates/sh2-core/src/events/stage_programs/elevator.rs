@@ -21,7 +21,7 @@ use crate::events::stages_act2::{
 };
 use crate::events::{
     EventFlags, ProgContext, PuzzleState, PROG_KEY_A, PROG_KEY_B, PROG_KEY_DOWN, PROG_KEY_UP,
-    PZ_CLOCK, PZ_DRUM, PZ_WHEEL,
+    PZ_DRUM, PZ_WHEEL,
 };
 use crate::inventory::InventoryManager;
 use crate::world::{ElevatorFloor, ElevatorKind, MultiFloorElevatorPanel};
@@ -55,13 +55,6 @@ pub const FLAG_ELEVATOR_DEST_3F: usize = 23;
 /// `StageProgramRunner::active_puzzle_hud` and rendered by `sh2-ui::puzzle_hud` (`SH2-254`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ActivePuzzleHudSnapshot {
-    /// Stage 7 #6: Room 208 Grandfather Clock (`0x0059a690`).
-    Clock {
-        /// Current clock hours (`1..=12`).
-        hour: u8,
-        /// Current clock minutes (`0..=59`).
-        minute: u8,
-    },
     /// Stage 10 #2: Room 105 5-Hole Coin Desk (`0x00598a60`).
     CoinDesk {
         /// Highlighted hole index (`0..=4`).
@@ -341,13 +334,9 @@ pub fn build_active_puzzle_hud(
         return None;
     }
     match (p.stage, p.prog_no) {
-        (7, 6) => {
-            let mins = puzzle.read_u16(PZ_CLOCK) >> 6;
-            let raw_hour = (mins / 60) % 12;
-            let hour = if raw_hour == 0 { 12 } else { raw_hour as u8 };
-            let minute = (mins % 60) as u8;
-            Some(ActivePuzzleHudSnapshot::Clock { hour, minute })
-        }
+        // Stage 7 #5 (`0x0059c2e0`) renders the real retail `apt_clock_open` + `apt/clock_hari`
+        // rotating hands cutaway with no debug text box; Stage 7 #6 (`0x0059a4e0`) is the side
+        // inspection/push handler (`msg 6`/`13`/`14`), not a clock-hands overlay (`SH2-304`).
         (10, 2) => {
             let mut placed = [0u8; 5];
             for (hole, slot) in placed.iter_mut().enumerate() {

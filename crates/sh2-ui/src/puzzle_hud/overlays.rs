@@ -26,15 +26,6 @@ pub fn draw_puzzle_hud(
     }
 
     match snapshot {
-        ActivePuzzleHudSnapshot::Clock { hour, minute } => {
-            let line = format!("CLOCK  {hour:02}:{minute:02}");
-            draw_compact_banner(
-                rast,
-                font,
-                &line,
-                "LEFT/RIGHT: Move Hands   E/BKSP: Confirm",
-            );
-        }
         ActivePuzzleHudSnapshot::CoinDesk {
             cursor_slot,
             selected_coin_id,

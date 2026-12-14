@@ -2,6 +2,7 @@
 //! skinning, and planar mirror reflection matrices.
 
 mod actors;
+mod sockets;
 
 pub(super) use actors::{
     evaluate_companion_maria_skinning, evaluate_cutscene_actors_skinning, evaluate_enemy_skinning,
@@ -432,36 +433,19 @@ pub(super) fn evaluate_player_skinning(
                 [0.0, 0.0, 0.0, 1.0],
             ];
 
-            state.skin_matrices_scratch.reserve(c.skin_scratch.len());
-            state.mirror_skin_matrices_scratch.clear();
             let build_mirror = state.active_test_room == TestRoomKind::RestroomStart
                 || state
                     .sim_core
                     .scenario
                     .current_room
                     .eq_ignore_ascii_case("er01");
-            if build_mirror {
-                state
-                    .mirror_skin_matrices_scratch
-                    .reserve(c.skin_scratch.len());
-            }
-            for m_skin in &c.skin_scratch {
-                let mut combined = [[0.0; 4]; 4];
-                for r in 0..4 {
-                    for col in 0..4 {
-                        combined[r][col] = world_mat[r][0] * m_skin[0][col]
-                            + world_mat[r][1] * m_skin[1][col]
-                            + world_mat[r][2] * m_skin[2][col]
-                            + world_mat[r][3] * m_skin[3][col];
-                    }
-                }
-                state.skin_matrices_scratch.push(combined);
-                if build_mirror {
-                    state
-                        .mirror_skin_matrices_scratch
-                        .push(reflect_skin_matrix_across_x(combined, ER01_MIRROR_WALL_X));
-                }
-            }
+            sockets::push_world_and_mirror_skin_matrices(
+                world_mat,
+                &c.skin_scratch,
+                build_mirror,
+                &mut state.skin_matrices_scratch,
+                &mut state.mirror_skin_matrices_scratch,
+            );
 
             // Extract right-hand weapon socket (bone `0x23` = `35`) for both James (`lll_jms.mdl`)
             // and playable Maria (`lxx_mar.mdl`, 36 bones, right hand = bone `35`).
@@ -472,99 +456,16 @@ pub(super) fn evaluate_player_skinning(
             }
 
             if !state.active_maria {
-                // Extract Kick (`0x1e` = 30) and Tramp/Stomp (`0x1a` = 26) world bone transforms
-                // for `shGetJamesFootPos` (`SLUS_202.28` `0x00110b60`).
-                let extract_world_pose = |bone_idx: usize| -> Option<(glam::Vec3, [[f32; 3]; 3])> {
-                    let local = c.pose_scratch.get(bone_idx)?;
-                    let mut m = [[0.0f32; 4]; 4];
-                    for r in 0..4 {
-                        for col in 0..4 {
-                            m[r][col] = world_mat[r][0] * local[0][col]
-                                + world_mat[r][1] * local[1][col]
-                                + world_mat[r][2] * local[2][col]
-                                + world_mat[r][3] * local[3][col];
-                        }
-                    }
-                    let pos = glam::Vec3::new(m[0][3], m[1][3], m[2][3]);
-                    let rot = [
-                        [m[0][0], m[0][1], m[0][2]],
-                        [m[1][0], m[1][1], m[1][2]],
-                        [m[2][0], m[2][1], m[2][2]],
-                    ];
-                    Some((pos, rot))
-                };
-                if let Some((pos, rot)) =
-                    extract_world_pose(sh2_core::combat::JAMES_KICK_BONE_INDEX)
-                {
-                    state.combat_arena.player_bone_pose.kick_bone_pos = Some(pos);
-                    state.combat_arena.player_bone_pose.kick_bone_rot = Some(rot);
-                }
-                if let Some((pos, rot)) =
-                    extract_world_pose(sh2_core::combat::JAMES_TRAMP_BONE_INDEX)
-                {
-                    state.combat_arena.player_bone_pose.tramp_bone_pos = Some(pos);
-                    state.combat_arena.player_bone_pose.tramp_bone_rot = Some(rot);
-                }
-                if let Some((pos, rot)) = extract_world_pose(
-                    sh2_core::timing::FlashlightSweepState::JAMES_CHEST_BONE_INDEX,
-                ) {
-                    state.combat_arena.player_bone_pose.chest_bone_pos = Some(pos);
-                    state.combat_arena.player_bone_pose.chest_bone_rot = Some(rot);
-                }
+                sockets::update_james_combat_bone_poses(
+                    world_mat,
+                    &c.pose_scratch,
+                    &mut state.combat_arena.player_bone_pose,
+                );
             }
         }
     }
 
-    // Attach the active player's equipped external weapon `.mdl` (`wp_*.mdl` for James or
-    // `data/chr2/wp/{wp_colt,wp_chinanife}.mdl` for Maria) to right-hand bone `0x23` (`35`)
-    // matching `SLUS_202.28` `Chacter/m3_wep.c` `shUpdateWeaponMatrixAfterAnime` (`0x00120120`),
-    // and publish evaluated weapon bone 0 & bone 1 world transforms for `shGetJamesWeaponPos` (`0x00120220`).
     if let Some((world_mat, hand_pose)) = weapon_attach_world {
-        if let Some(wp) = state.ensure_james_weapon_asset_mut(equipped_weapon) {
-            let socket = sh2_renderer::skeletal::SkeletalSocketKind::JamesRightHand.spec();
-            sh2_renderer::skeletal::compute_weapon_skin_matrices_from_hand_pose_into(
-                world_mat,
-                &hand_pose,
-                &wp.model.parents,
-                &wp.bind_locals,
-                &wp.model.inv_initial_matrices,
-                &socket,
-                &mut wp.skin_scratch,
-            );
-
-            let mul4 = |a: [[f32; 4]; 4], b: [[f32; 4]; 4]| -> [[f32; 4]; 4] {
-                let mut out = [[0.0f32; 4]; 4];
-                for r in 0..4 {
-                    for col in 0..4 {
-                        out[r][col] = a[r][0] * b[0][col]
-                            + a[r][1] * b[1][col]
-                            + a[r][2] * b[2][col]
-                            + a[r][3] * b[3][col];
-                    }
-                }
-                out
-            };
-            let bone0_world = mul4(world_mat, hand_pose);
-            let bone1_world = if wp.bind_locals.len() >= 2 {
-                mul4(bone0_world, wp.bind_locals[1])
-            } else {
-                bone0_world
-            };
-            state.combat_arena.player_bone_pose.weapon_bone0_pos = Some(glam::Vec3::new(
-                bone0_world[0][3],
-                bone0_world[1][3],
-                bone0_world[2][3],
-            ));
-            state.combat_arena.player_bone_pose.weapon_bone1_pos = Some(glam::Vec3::new(
-                bone1_world[0][3],
-                bone1_world[1][3],
-                bone1_world[2][3],
-            ));
-            state.combat_arena.player_bone_pose.weapon_bone1_rot = Some([
-                [bone1_world[0][0], bone1_world[0][1], bone1_world[0][2]],
-                [bone1_world[1][0], bone1_world[1][1], bone1_world[1][2]],
-                [bone1_world[2][0], bone1_world[2][1], bone1_world[2][2]],
-            ]);
-        }
+        sockets::attach_equipped_weapon_socket(state, equipped_weapon, world_mat, hand_pose);
     }
 }

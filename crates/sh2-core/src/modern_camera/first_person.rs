@@ -29,6 +29,11 @@ pub const FIRST_PERSON_NEAR_CLIP_UNITS: f32 = 8.0;
 /// convergence (`SH2-312`).
 pub const FIRST_PERSON_MAX_CONVERGENCE_DISTANCE: f32 = 12_000.0;
 
+/// Minimum forward distance from muzzle to convergence point in SH2 units (`10.0` = `2 cm` at
+/// `500 units/m`) before [`FirstPersonCameraRig::converged_muzzle_direction`] falls back to the
+/// camera forward vector to prevent backward or degenerate near-wall rays (`SH2-312`).
+pub const MIN_MUZZLE_CONVERGENCE_FORWARD_UNITS: f32 = 10.0;
+
 /// Standard Third-Person / PS2 Rail near-clip plane in SH2 world units (`25.0` units = `5.0 cm`).
 pub const STANDARD_NEAR_CLIP_UNITS: f32 = 25.0;
 
@@ -210,6 +215,10 @@ impl FirstPersonCameraRig {
     /// Sweeps the First-Person center camera ray `(eye -> eye + forward * FIRST_PERSON_MAX_CONVERGENCE_DISTANCE)`
     /// against `.cld` collision geometry via [`sweep_ray_against_cld`], returning the world-space
     /// convergence point (`SH2-312`, matching `ots.rs` convergence behavior).
+    ///
+    /// Note: This sweeps `.cld` world geometry only (matching `ots.rs`), not live enemy hitboxes;
+    /// a close-range enemy standing in front of a distant `.cld` wall converges onto the
+    /// background `.cld` surface unless enemy-capsule raycast convergence is layered on top later.
     #[must_use]
     pub fn compute_center_ray_convergence_point(
         eye: Vec3,
@@ -224,7 +233,8 @@ impl FirstPersonCameraRig {
 
     /// Computes a unit direction from `muzzle_pos` toward `convergence_pt` for parallax-free
     /// First-Person firing (`SH2-312`). Falls back to `fallback_forward` if the convergence point
-    /// lies behind or within `10.0` SH2 units (`2 cm`) of the muzzle along `fallback_forward`.
+    /// lies behind or within [`MIN_MUZZLE_CONVERGENCE_FORWARD_UNITS`] (`10.0` SH2 units = `2 cm`)
+    /// of the muzzle along `fallback_forward`.
     #[must_use]
     pub fn converged_muzzle_direction(
         muzzle_pos: Vec3,
@@ -233,7 +243,7 @@ impl FirstPersonCameraRig {
     ) -> Vec3 {
         let fwd = fallback_forward.normalize_or(Vec3::Z);
         let to_hit = convergence_pt - muzzle_pos;
-        if to_hit.dot(fwd) > 10.0 {
+        if to_hit.dot(fwd) > MIN_MUZZLE_CONVERGENCE_FORWARD_UNITS {
             to_hit.normalize_or(fwd)
         } else {
             fwd

@@ -19,12 +19,20 @@ pub const MOUSE_LOOK_RAD_PER_DOT: f32 = 0.0022;
 /// Normalized PS2 `R2` button bit (`shSysKeyNormalize` `SLUS_202.28` `0x001be820`).
 const PS2_R2_BIT: u32 = 0x80000;
 
-/// Analog trigger activation threshold for modern FPS `L2` ADS / `R2` Fire (`SH2-312`).
+/// Analog trigger digital-activation threshold (`0.25`, matching `SDL_TRIGGER_DIGITAL_THRESHOLD`,
+/// `ANDROID_TRIGGER_DIGITAL_THRESHOLD`, and PS2 DualShock 2 `0x40 / 255.0` from `SLUS_202.28`
+/// `Item/otn_option.c:139` `0x3f < lVar3`) for modern FPS `L2` ADS / `R2` Fire (`SH2-312`).
 const FPS_TRIGGER_THRESHOLD: f32 = 0.25;
 
 /// Remaps gamepad `L2 -> ADS (ready_weapon_pressed)` and `R2 -> Fire (action_pressed /
 /// action_triggered)` when `enabled` (`ControlOptions::enable_modern_fps_aiming`), `camera_mode`
 /// is [`GameplayCameraMode::FirstPerson`], and the player is `armed` (`SH2-312`).
+///
+/// Under `ControllerPreset::Type3` (`SLUS_202.28` `Item/otn_option.c` `key_type3` `0x00213750`),
+/// physical `L2`/`R2` are bound to `StepLeft`/`StepRight` (`strafe_left`/`strafe_right`) rather
+/// than `SearchView`/`Aim`; when `L2`/`R2` analog pressure or trigger bits drive modern FPS
+/// ADS/Fire, `strafe_left`/`strafe_right` are cleared so Type 3 players do not trigger accidental
+/// digital sidesteps while aiming or firing.
 ///
 /// Leaves unarmed interact, Vanilla PS2 controls, `ClassicPs2Rail`, and `OverTheShoulder`
 /// completely untouched.
@@ -50,6 +58,10 @@ pub fn remap_gamepad_for_modern_fps_aiming(
         snapshot.search_view_pressed || snapshot.l2_analog_pressure > FPS_TRIGGER_THRESHOLD;
     snapshot.ready_weapon_pressed = l2_held;
     snapshot.search_view_pressed = false;
+    if l2_held || r2_now {
+        snapshot.strafe_left = false;
+        snapshot.strafe_right = false;
+    }
     snapshot.action_pressed |= r2_now;
     snapshot.action_triggered |= r2_rising;
 }
@@ -108,6 +120,9 @@ impl SimulationCore {
         if modern_fps_strafe {
             // Smooth 2D analog strafe in `look_yaw` basis (`PlayerUpdatePosition2D` `0x001153d0`)
             // without `diag_offset` body twist or digital `PlayerSideStep` snapping (`SH2-312`).
+            // Diagonal forward+run deliberately keeps `is_aiming = true` (capped at Aim+Run
+            // 2.25 m/s) so `PlayerChangeAngleToCameraY` never twists James's torso away from
+            // `look_yaw`, while pure-forward sprint (`|lx| <= 0.21`) unlocks full `Run1..3`.
             self.locomotion.unlock_2d_camera_latch();
             let forward_only_sprint = !self.input.state.ready_weapon_pressed
                 && self.input.state.is_running
@@ -408,7 +423,6 @@ impl SimulationCore {
             &self.modern_camera.spring_config,
             dt_sec,
         );
-        self.modern_camera.prev_frame = self.modern_camera.curr_frame;
         self.modern_camera.curr_frame.snapshot = snap;
         self.modern_camera.curr_frame.near_clip =
             self.modern_camera.first_person.config.near_clip_units;
@@ -417,6 +431,10 @@ impl SimulationCore {
         self.modern_camera.curr_frame.aim_origin = orig;
         self.modern_camera.curr_frame.aim_dir = dir;
         self.modern_camera.curr_frame.aim_convergence_point = None;
+        // Because this runs at display rate with `dt_sec` while `sim_core.clock` is frozen,
+        // snap `prev_frame = curr_frame` AFTER updating so any residual `interpolation_alpha()`
+        // yields zero 1-frame lag (`SH2-312`).
+        self.modern_camera.prev_frame = self.modern_camera.curr_frame;
         true
     }
 

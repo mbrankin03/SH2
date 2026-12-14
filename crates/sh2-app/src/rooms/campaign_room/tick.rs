@@ -459,7 +459,7 @@ pub(super) fn tick_and_render_3d(
                 state.sim_core.scenario.current_stage,
                 &state.sim_core.scenario.flags,
             );
-        let (render_dt, render_dt_sec) = if performed_sync_load {
+        let (render_dt, render_dt_sec) = if performed_sync_load || is_paused {
             (Duration::ZERO, 0.0)
         } else {
             (dt, campaign_dt_sec)

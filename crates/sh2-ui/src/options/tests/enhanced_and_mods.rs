@@ -1,0 +1,235 @@
+//! Enhanced presets, Mod Manager tab, FMV source, and HDR Calibration Wizard tests.
+
+use super::super::*;
+
+#[test]
+fn test_enhanced_tab_version_presets_and_custom_detection() {
+    use sh2_core::config::{
+        EnhancedPreset, FogQuality, LightingProfile, ShadowQualityMode, SpatialAudioMode,
+        WorldTextureQuality,
+    };
+
+    let mut menu = OptionsMenu::new(AppConfig::default());
+    menu.active_tab = OptionsTab::Enhanced;
+    assert_eq!(menu.item_count(), 23);
+    assert!(!menu.draft_config.game.enable_secondary_physics);
+    assert!(!menu.draft_config.game.enable_foot_ik);
+    assert!(!menu.draft_config.game.enable_persistent_blood_decals);
+    assert!(!menu.draft_config.game.enable_unlimited_save_slots);
+    assert!(!menu.draft_config.game.enable_quicksave_autosave);
+    assert!(!menu.draft_config.game.enable_save_thumbnails);
+    assert!(!menu.draft_config.game.enable_free_item_orbit);
+    assert!(!menu.draft_config.audio.enable_dynamic_room_acoustics);
+
+    // Row 0: Version Preset snaps to PS2 Authentic (1:1 Original)
+    menu.selected_index = 0;
+    menu.adjust_value(1);
+    assert_eq!(
+        menu.draft_config.detect_enhanced_preset(),
+        EnhancedPreset::Ps2Authentic
+    );
+    assert!(!menu.draft_config.video.aces_tonemapping);
+    assert!(!menu.draft_config.game.enable_secondary_physics);
+    assert_eq!(
+        menu.draft_config.video.texture_quality,
+        WorldTextureQuality::OriginalPs2
+    );
+    assert_eq!(menu.draft_config.video.fog_quality, FogQuality::ClassicPs2);
+    assert_eq!(
+        menu.draft_config.video.shadow_quality,
+        ShadowQualityMode::ClassicPs2Stencil
+    );
+    assert_eq!(
+        menu.draft_config.video.lighting_profile,
+        LightingProfile::Ps2Authentic
+    );
+    assert_eq!(
+        menu.draft_config.audio.spatial_audio_mode,
+        SpatialAudioMode::ClassicPs2Stereo
+    );
+    assert!(!menu.draft_config.audio.enable_acoustic_occlusion);
+    assert!(!menu.draft_config.audio.enable_dynamic_room_acoustics);
+
+    // Next preset: SH2:EE
+    menu.adjust_value(1);
+    assert_eq!(
+        menu.draft_config.detect_enhanced_preset(),
+        EnhancedPreset::Sh2ee
+    );
+    assert!(!menu.draft_config.video.aces_tonemapping);
+    assert_eq!(
+        menu.draft_config.video.shadow_quality,
+        ShadowQualityMode::EnhancedEditionSoft
+    );
+
+    // Next preset: Native Enhanced
+    menu.adjust_value(1);
+    assert_eq!(
+        menu.draft_config.detect_enhanced_preset(),
+        EnhancedPreset::NativeEnhanced
+    );
+    assert!(menu.draft_config.video.aces_tonemapping);
+    assert_eq!(
+        menu.draft_config.video.shadow_quality,
+        ShadowQualityMode::NativePcss
+    );
+    assert_eq!(
+        menu.draft_config.audio.spatial_audio_mode,
+        SpatialAudioMode::BinauralHrtf
+    );
+    assert!(menu.draft_config.game.enable_secondary_physics);
+    assert!(menu.draft_config.game.enable_foot_ik);
+    assert!(menu.draft_config.game.enable_persistent_blood_decals);
+    assert!(menu.draft_config.audio.enable_dynamic_room_acoustics);
+
+    // Toggling ACES Tonemapping (row 11) switches Version Preset to Custom (Mixed)
+    menu.selected_index = 11;
+    assert_eq!(menu.item_display(11).unwrap().0, "ACES Tonemapping");
+    menu.adjust_value(1);
+    assert!(!menu.draft_config.video.aces_tonemapping);
+    assert_eq!(
+        menu.draft_config.detect_enhanced_preset(),
+        EnhancedPreset::Custom
+    );
+    menu.adjust_value(1);
+    assert!(menu.draft_config.video.aces_tonemapping);
+    assert_eq!(
+        menu.draft_config.detect_enhanced_preset(),
+        EnhancedPreset::NativeEnhanced
+    );
+
+    // Toggling Dynamic Room Acoustics (row 12) switches Version Preset to Custom (Mixed)
+    menu.selected_index = 12;
+    assert_eq!(menu.item_display(12).unwrap().0, "Dynamic Room Acoustics");
+    menu.adjust_value(1);
+    assert!(!menu.draft_config.audio.enable_dynamic_room_acoustics);
+    assert_eq!(
+        menu.draft_config.detect_enhanced_preset(),
+        EnhancedPreset::Custom
+    );
+    menu.adjust_value(1);
+    assert!(menu.draft_config.audio.enable_dynamic_room_acoustics);
+    assert_eq!(
+        menu.draft_config.detect_enhanced_preset(),
+        EnhancedPreset::NativeEnhanced
+    );
+
+    // Toggling Secondary Cloth Physics (row 10) switches Version Preset to Custom (Mixed)
+    menu.selected_index = 10;
+    menu.adjust_value(1);
+    assert!(!menu.draft_config.game.enable_secondary_physics);
+    assert_eq!(
+        menu.draft_config.detect_enhanced_preset(),
+        EnhancedPreset::Custom
+    );
+
+    // Toggling an individual setting switches Version Preset display to Custom (Mixed)
+    menu.selected_index = 4; // Shadow Mode
+    menu.adjust_value(1);
+    assert_eq!(
+        menu.draft_config.detect_enhanced_preset(),
+        EnhancedPreset::Custom
+    );
+}
+
+#[test]
+fn test_sh2_29_mods_tab_toggle_and_priority_reorder() {
+    let mut menu = OptionsMenu::new(AppConfig::default());
+    menu.set_mods(vec![
+        ModUiEntry {
+            id: "mod_a".into(),
+            name: "Mod A".into(),
+            author: "Author A".into(),
+            version: "1.0".into(),
+            description: "First mod".into(),
+            override_count: 5,
+            enabled: true,
+            priority: 2,
+            is_zip: false,
+        },
+        ModUiEntry {
+            id: "mod_b".into(),
+            name: "Mod B".into(),
+            author: "Author B".into(),
+            version: "2.0".into(),
+            description: "Second mod".into(),
+            override_count: 3,
+            enabled: true,
+            priority: 1,
+            is_zip: true,
+        },
+    ]);
+
+    menu.active_tab = OptionsTab::Mods;
+    menu.selected_index = 0;
+    assert_eq!(menu.item_count(), 2);
+    let (label, val) = menu.item_display_cow(0).unwrap();
+    assert_eq!(label, "Mod A");
+    assert!(val.contains("ENABLED") && val.contains("#1"));
+
+    // Toggle Mod A off
+    assert_eq!(menu.adjust_value(1), OptionsSoundCue::ValueChange);
+    assert!(!menu.mods[0].enabled);
+    assert!(!menu.draft_config.mods.entries[0].enabled);
+
+    // Move Mod A down in priority
+    assert_eq!(menu.move_selected_mod(1), OptionsSoundCue::ValueChange);
+    assert_eq!(menu.selected_index, 1);
+    assert_eq!(menu.mods[0].id, "mod_b");
+    assert_eq!(menu.mods[1].id, "mod_a");
+    assert!(menu.mods[0].priority > menu.mods[1].priority);
+}
+
+#[test]
+fn test_sh2_90_video_fmv_source_option_and_ps2_preset() {
+    let mut menu = OptionsMenu::new(AppConfig::default());
+    menu.active_tab = OptionsTab::Video;
+    menu.selected_index = 20;
+    let (label, val) = menu.item_display(20).unwrap();
+    assert_eq!(label, "FMV Cutscene Source");
+    assert_eq!(val, "SH2:EE 1080p60 (Bink)");
+
+    menu.adjust_value(1);
+    assert_eq!(
+        menu.draft_config.video.fmv_source,
+        sh2_core::config::FmvCutsceneSource::OgHqPs2Masters
+    );
+
+    let mut ps2_cfg = AppConfig::default();
+    ps2_cfg.apply_enhanced_preset(sh2_core::config::EnhancedPreset::Ps2Authentic);
+    assert_eq!(
+        ps2_cfg.video.fmv_source,
+        sh2_core::config::FmvCutsceneSource::VanillaPc
+    );
+}
+
+#[test]
+fn hdr_wizard_3column_renders_and_adjusts_all_rows() {
+    let font = crate::atlas_font::AtlasFont::load_embedded();
+    let mut menu = OptionsMenu::new(AppConfig::default());
+    menu.sub_screen = OptionsSubScreen::HdrCalibrationWizard;
+    menu.hdr_wizard_row = 2;
+
+    assert!(super::super::hdr_wizard::adjust_hdr_wizard_row(
+        &mut menu, 1
+    ));
+    assert_eq!(menu.draft_config.game.brightness_level, 4);
+
+    menu.hdr_wizard_row = 1;
+    assert!(super::super::hdr_wizard::adjust_hdr_wizard_row(
+        &mut menu, 1
+    ));
+    assert_eq!(menu.draft_config.video.hdr_peak_nits, 1100);
+
+    menu.hdr_wizard_row = 2;
+    let mut rast = crate::font::TextRasterizer::new(1920, 1080);
+    super::super::hdr_wizard::draw_hdr_calibration_wizard(&menu, &font, &mut rast);
+    let non_zero = rast
+        .pixels
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .filter(|p| p[3] > 0)
+        .count();
+    assert_eq!(non_zero, 1920 * 1080);
+}

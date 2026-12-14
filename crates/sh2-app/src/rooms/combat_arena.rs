@@ -81,9 +81,7 @@ impl RoomController for CombatArenaRoomController {
     ) {
         #[cfg(feature = "dev-tools")]
         story_progression_3d::tick_3d_story_progression(state, dt_sec, is_paused);
-        #[cfg(not(feature = "dev-tools"))]
-        let _ = dt_sec;
-        render::tick_and_render_combat_arena_3d(state, dt, aspect, is_paused, is_in_game);
+        render::tick_and_render_combat_arena_3d(state, dt, dt_sec, aspect, is_paused, is_in_game);
     }
 
     fn render_hud(

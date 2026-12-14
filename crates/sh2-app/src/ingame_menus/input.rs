@@ -17,7 +17,7 @@ use super::save_load::{
     handle_save_load_mouse_wheel, handle_save_load_right_click,
 };
 use super::{
-    open_map_direct, play_map_paper_sfx, restore_gameplay_phase_on_map_close,
+    open_map_direct, play_map_paper_sfx, reopen_inventory, restore_gameplay_phase_on_map_close,
     restore_gameplay_phase_on_memo_close,
 };
 
@@ -77,10 +77,7 @@ pub(crate) fn handle_key_input(state: &mut AppState, key_code: KeyCode, pressed:
                 PaperMapAction::Close => {
                     state.ingame_menus.held_map_pan = [false; 4];
                     if return_to_inv {
-                        state
-                            .ingame_menus
-                            .inventory
-                            .open(&state.sim_core.scenario.inventory_mgr);
+                        reopen_inventory(state);
                     } else if let Some(ref mut orch) = state.campaign_orchestrator {
                         restore_gameplay_phase_on_map_close(orch);
                     }
@@ -108,10 +105,7 @@ pub(crate) fn handle_key_input(state: &mut AppState, key_code: KeyCode, pressed:
                     let return_to_inv = state.ingame_menus.memo_opened_from_inventory;
                     state.ingame_menus.memo_opened_from_inventory = false;
                     if return_to_inv {
-                        state
-                            .ingame_menus
-                            .inventory
-                            .open(&state.sim_core.scenario.inventory_mgr);
+                        reopen_inventory(state);
                     } else if let Some(ref mut orch) = state.campaign_orchestrator {
                         restore_gameplay_phase_on_memo_close(orch);
                     }

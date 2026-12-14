@@ -173,10 +173,7 @@ pub(crate) fn redraw_frame(state: &mut AppState) {
         if return_to_inventory {
             state.menu_ctrl.options_menu.discard_changes();
             crate::ingame_menus::ensure_item_atlas_loaded(state);
-            state
-                .ingame_menus
-                .inventory
-                .open(&state.sim_core.scenario.inventory_mgr);
+            crate::ingame_menus::reopen_inventory(state);
         }
     }
 

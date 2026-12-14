@@ -135,6 +135,10 @@ pub struct PaperMapViewer {
     /// black-screen centered `"I don't have a map of this area."` (`common_msg_<lang>.mes[3]`)
     /// message shown when `ChizuPossessionCheck` fails.
     pub no_map_message: Option<String>,
+    /// Optional fallback map ID to open when [`Self::no_map_message`] is dismissed (`ChizuMain`
+    /// `case 4 -> case 5`: `SLUS_202.28` `0x001c6b90:82-89` Map `1` when flag `24` is set;
+    /// `sh2pc.exe` `0x0049e2e0:8636-8642` Map `1` for James or Map `3` for Maria).
+    pub fallback_map_id: Option<u8>,
 }
 
 impl Default for PaperMapViewer {
@@ -164,6 +168,7 @@ impl PaperMapViewer {
             transcription_alpha: TRANSCRIBE_FADE_TARGET_ALPHA,
             screen_fade_alpha: 0.0,
             no_map_message: None,
+            fallback_map_id: None,
         }
     }
 
@@ -203,16 +208,34 @@ impl PaperMapViewer {
         self.transcription_ticks = 0;
         self.transcription_alpha = TRANSCRIBE_FADE_TARGET_ALPHA;
         self.no_map_message = None;
+        self.fallback_map_id = None;
     }
 
     /// Opens `ChizuMain` in `case 3..4` (`SLUS_202.28` `0x001c6b90` / `sh2pc.exe` `0x0049e2e0`)
     /// showing `common_msg_<lang>.mes[3]` (`"I don't have a map of this area."`) centered on a
     /// solid black screen until Confirm or Cancel is pressed.
     pub fn open_no_map_message(&mut self, msg: impl Into<String>, opened_from_inventory: bool) {
+        self.open_no_map_message_with_fallback(msg, opened_from_inventory, None, 0, false);
+    }
+
+    /// Opens `ChizuMain` in `case 3..4` with an optional Town Overall fallback sheet (`Some(1)`
+    /// for James or `Some(3)` for Maria when flag `24` is set; `sh2pc.exe` `0x0049e2e0:8636-8642`)
+    /// that opens automatically upon dismissing the `"I don't have a map of this area."` message.
+    pub fn open_no_map_message_with_fallback(
+        &mut self,
+        msg: impl Into<String>,
+        opened_from_inventory: bool,
+        fallback_map_id: Option<u8>,
+        selected_map_id: u8,
+        is_maria_scenario: bool,
+    ) {
         self.is_open = true;
         self.opened_from_inventory = opened_from_inventory;
+        self.selected_map_id = selected_map_id;
+        self.is_maria_scenario = is_maria_scenario;
         self.screen_fade_alpha = 0.0;
         self.no_map_message = Some(msg.into());
+        self.fallback_map_id = fallback_map_id;
     }
 
     /// Initializes `(center_x, center_y)` for `self.current_map_id` matching `ChizuMain`
@@ -238,6 +261,7 @@ impl PaperMapViewer {
         self.zoom_t = 0.0;
         self.transcription_phase = MapTranscriptionPhase::Idle;
         self.no_map_message = None;
+        self.fallback_map_id = None;
     }
 
     /// Triggers a 60 FPS red-pen transcription animation for `flag_id` (`MapTranscription.cpp`).
@@ -394,12 +418,25 @@ impl PaperMapViewer {
         }
 
         // `ChizuMain` `case 4` (`SLUS_202.28` `0x001c6b90:75-94` / `sh2pc.exe` `0x0049e2e0:8628-8645`):
-        // wait until `fontGetStatus() == -2` (Confirm or Cancel), then return to Inventory/Gameplay.
+        // wait until `fontGetStatus() == -2` (Confirm or Cancel), then open Town Overall fallback
+        // (`case 5`) if flag `24` is owned, or return to Inventory/Gameplay (`case 9`/`10`).
         if self.no_map_message.is_some() {
             return match nav {
                 MenuNavAction::Confirm | MenuNavAction::Cancel => {
-                    self.close();
-                    (MenuSoundCue::None, PaperMapAction::Close)
+                    if let Some(fallback_id) = self.fallback_map_id.take() {
+                        let sel = self.selected_map_id;
+                        let maria = self.is_maria_scenario;
+                        let from_inv = self.opened_from_inventory;
+                        self.open_at_player(fallback_id, sel, None, maria, from_inv);
+                        self.start_fade_in();
+                        (
+                            MenuSoundCue::None,
+                            PaperMapAction::MapSheetChanged(fallback_id),
+                        )
+                    } else {
+                        self.close();
+                        (MenuSoundCue::None, PaperMapAction::Close)
+                    }
                 }
                 _ => (MenuSoundCue::None, PaperMapAction::None),
             };
@@ -482,85 +519,5 @@ impl PaperMapViewer {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_paper_map_zoom_pan_and_transcription_timing() {
-        let mut flags = EventFlags::new();
-        flags.set(24, true);
-        let mut viewer = PaperMapViewer::new();
-        viewer.open(1, false);
-        assert_eq!(viewer.zoom_step, MapZoomStep::FullSheet);
-        assert!((viewer.zoom_factor() - 1.0).abs() < 1e-6);
-        assert!((viewer.marker_scale() - 0.5).abs() < 1e-6);
-
-        // Zoom in at exact 1.0 / s: 30 frames = 0.5 s -> disp_rate = 0.5, zoom = 2/(2-0.5) = 4/3
-        viewer.handle_nav(MenuNavAction::Confirm, &flags);
-        assert_eq!(viewer.zoom_step, MapZoomStep::ZoomingIn);
-        for _ in 0..30 {
-            viewer.tick(1.0 / 60.0);
-        }
-        assert!((viewer.zoom_t - 0.5).abs() < 1e-4);
-        assert!((viewer.zoom_factor() - (4.0 / 3.0)).abs() < 1e-4);
-        assert!((viewer.marker_scale() - (2.0 / 3.0)).abs() < 1e-4);
-
-        // Another 30 frames -> disp_rate = 1.0, ZoomedPan, zoom = 2.0, marker_scale = 1.0
-        for _ in 0..30 {
-            viewer.tick(1.0 / 60.0);
-        }
-        assert_eq!(viewer.zoom_step, MapZoomStep::ZoomedPan);
-        assert!((viewer.zoom_factor() - 2.0).abs() < 1e-6);
-        assert!((viewer.marker_scale() - 1.0).abs() < 1e-6);
-
-        // Continuous pan at 307.2 / 384.0 px/s (5 steps of 0.1 s = 0.5 s)
-        for _ in 0..5 {
-            viewer.pan_continuous(1.0, -1.0, 0.1);
-        }
-        assert!((viewer.center_x - 153.6).abs() < 1e-3);
-        assert!((viewer.center_y - (-192.0)).abs() < 1e-3);
-
-        // Zoom out preserves (center_x, center_y)
-        viewer.handle_nav(MenuNavAction::Confirm, &flags);
-        assert_eq!(viewer.zoom_step, MapZoomStep::ZoomingOut);
-        for _ in 0..60 {
-            viewer.tick(1.0 / 60.0);
-        }
-        assert_eq!(viewer.zoom_step, MapZoomStep::FullSheet);
-        assert!((viewer.center_x - 153.6).abs() < 1e-3);
-        assert!((viewer.center_y - (-192.0)).abs() < 1e-3);
-
-        // Transcription timing (60 Hz ticks + 1.0/s zoom)
-        viewer.start_transcription(0x05ce);
-        assert_eq!(viewer.transcription_phase, MapTranscriptionPhase::WaitInit);
-        for _ in 0..220 {
-            viewer.tick(1.0 / 60.0);
-        }
-        assert_eq!(viewer.transcription_phase, MapTranscriptionPhase::Idle);
-        assert_eq!(viewer.transcription_alpha, TRANSCRIBE_FADE_TARGET_ALPHA);
-    }
-
-    #[test]
-    fn test_handle_nav_recenters_when_returning_to_selected_map_id() {
-        let mut flags = EventFlags::new();
-        // Own Wood Side Apartments map (flag 25): 4 (1F) <-> 5 (2F) via Up/Down
-        flags.set(25, true);
-        let mut viewer = PaperMapViewer::new();
-        viewer.open_at_player(4, 4, Some((42.5, -31.25)), false, false);
-        assert!((viewer.center_x - 85.0).abs() < 1e-5);
-        assert!((viewer.center_y - (-62.5)).abs() < 1e-5);
-
-        // Switch away to 2F (map 5): center resets to (0.0, 0.0)
-        let (_, action) = viewer.handle_nav(MenuNavAction::Up, &flags);
-        assert_eq!(action, PaperMapAction::MapSheetChanged(5));
-        assert_eq!(viewer.current_map_id, 5);
-        assert_eq!((viewer.center_x, viewer.center_y), (0.0, 0.0));
-
-        // Switch back onto selected_map_id (map 4): re-centers on (px * 2.0, py * 2.0)
-        let (_, action) = viewer.handle_nav(MenuNavAction::Down, &flags);
-        assert_eq!(action, PaperMapAction::MapSheetChanged(4));
-        assert_eq!(viewer.current_map_id, 4);
-        assert!((viewer.center_x - 85.0).abs() < 1e-5);
-        assert!((viewer.center_y - (-62.5)).abs() < 1e-5);
-    }
-}
+#[path = "viewer_tests.rs"]
+mod tests;

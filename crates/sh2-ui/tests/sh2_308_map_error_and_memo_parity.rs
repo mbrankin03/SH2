@@ -243,6 +243,29 @@ fn test_sh2_308_chizu_no_map_owned_black_screen_parity() {
     );
     assert!(!viewer.is_open);
     assert_eq!(viewer.no_map_message, None);
+
+    // Two-step fallback (`ChizuMain` `case 3..4 -> case 5`, `0x001c6b90:82-89` / `0x0049e2e0:8636-8642`):
+    // when Town Overall (flag 24) is owned, dismissing common_msg[3] opens Map 1 (James) or Map 3 (Maria).
+    viewer.open_no_map_message_with_fallback(&no_map_msg, true, Some(1), 4, false);
+    assert!(viewer.is_open);
+    assert_eq!(viewer.fallback_map_id, Some(1));
+    assert_eq!(
+        viewer.handle_nav(MenuNavAction::Confirm, &flags),
+        (MenuSoundCue::None, PaperMapAction::MapSheetChanged(1))
+    );
+    assert!(viewer.is_open);
+    assert_eq!(viewer.no_map_message, None);
+    assert_eq!(viewer.current_map_id, 1);
+    assert!(viewer.opened_from_inventory);
+
+    viewer.open_no_map_message_with_fallback(&no_map_msg, false, Some(3), 36, true);
+    assert_eq!(
+        viewer.handle_nav(MenuNavAction::Cancel, &flags),
+        (MenuSoundCue::None, PaperMapAction::MapSheetChanged(3))
+    );
+    assert!(viewer.is_open);
+    assert_eq!(viewer.current_map_id, 3);
+    assert!(!viewer.opened_from_inventory);
 }
 
 #[test]

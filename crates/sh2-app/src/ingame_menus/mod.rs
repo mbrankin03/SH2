@@ -227,11 +227,19 @@ fn play_map_paper_sfx(state: &mut AppState) {
 pub(crate) fn open_inventory(state: &mut AppState) {
     state.clear_held_gameplay_keys();
     ensure_item_atlas_loaded(state);
+    reopen_inventory(state);
+    emit_menu_sound(state, MenuSoundCue::Confirm, "Inventory");
+}
+
+/// Re-opens the Inventory screen (on initial open or when returning from Map / Memo / Options)
+/// and immediately synchronizes `inventory.map_too_dark` so an immediate `Map` confirm before the
+/// first `render_overlay` frame never triggers a spurious fade-to-black (`SH2-308`).
+pub(crate) fn reopen_inventory(state: &mut AppState) {
+    state.ingame_menus.inventory.map_too_dark = is_map_too_dark_at_player(state);
     state
         .ingame_menus
         .inventory
         .open(&state.sim_core.scenario.inventory_mgr);
-    emit_menu_sound(state, MenuSoundCue::Confirm, "Inventory");
 }
 
 /// Resolves the live retail `RoomName` ID (`sh2pc.exe` `FUN_00494d70`) from `(stage_id, player_pos)`,
@@ -318,14 +326,19 @@ pub(crate) fn open_map_direct(state: &mut AppState, from_inventory: bool) {
     let is_dark_room = too_dark;
     let has_light_for_map = !too_dark;
 
-    // Exact ChizuMain (`0x001c6b90` lines 48-54) fallback: if current area map is unowned,
-    // fall back to Map 1 (Town Overall) when flag 24 is set.
-    let target_map_id = if selected_map_id != 0
-        && chizu_possession_check(selected_map_id, &state.sim_core.scenario.flags)
-    {
+    let owns_area_map = selected_map_id != 0
+        && chizu_possession_check(selected_map_id, &state.sim_core.scenario.flags);
+    let town_fallback_id = if state.sim_core.scenario.flags.get(24) {
+        // `sh2pc.exe` `FUN_0049e2e0` (`0x0049e2e0`, `sh2pc_00490000.c:8641`):
+        // `DAT_0094d92c = (uint)(DAT_01dbc00c == 1) * 2 + 1` (Map 1 James / Map 3 Maria).
+        Some(if state.active_maria { 3 } else { 1 })
+    } else {
+        None
+    };
+    let target_map_id = if owns_area_map {
         selected_map_id
-    } else if state.sim_core.scenario.flags.get(24) {
-        1
+    } else if let Some(fb) = town_fallback_id {
+        fb
     } else if selected_map_id != 0 {
         selected_map_id
     } else if state.active_maria {
@@ -334,19 +347,45 @@ pub(crate) fn open_map_direct(state: &mut AppState, from_inventory: bool) {
         1
     };
 
+    let in_campaign = matches!(
+        state.active_launch_target,
+        sh2_ui::menu::LaunchTarget::Campaign { .. }
+    );
     match chizu_can_read_map(
         target_map_id,
         &state.sim_core.scenario.flags,
         is_dark_room,
         has_light_for_map,
     ) {
-        MapReadCheck::Allowed => open_map_sheet(
+        MapReadCheck::Allowed if owns_area_map || !in_campaign => open_map_sheet(
             state,
             target_map_id,
             selected_map_id,
             room_id,
             from_inventory,
         ),
+        MapReadCheck::Allowed => {
+            // `SLUS_202.28` `ChizuMain` `case 3..4 -> case 5` (`0x001c6b90:66-90`) &
+            // `sh2pc.exe` `FUN_0049e2e0` (`0x0049e2e0:8622-8645`): when area map is unowned but
+            // Town Overall (flag 24) is owned, display `common_msg_<lang>.mes[3]` first and open
+            // Town Overall (`1` James / `3` Maria) upon dismiss.
+            let msg = resolve_common_map_message(state, 3, "I don't have a map of this area.");
+            state.clear_held_gameplay_keys();
+            state.ingame_menus.held_map_pan = [false; 4];
+            if from_inventory {
+                state.ingame_menus.inventory.close();
+            }
+            state
+                .ingame_menus
+                .map_viewer
+                .open_no_map_message_with_fallback(
+                    msg,
+                    from_inventory,
+                    town_fallback_id,
+                    selected_map_id,
+                    state.active_maria,
+                );
+        }
         MapReadCheck::TooDark => {
             if from_inventory {
                 // Retail PC `sh2pc.exe` `cur_step` `case 4` (`0x00473fc0`,

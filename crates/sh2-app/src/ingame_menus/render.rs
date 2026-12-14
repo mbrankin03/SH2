@@ -238,12 +238,13 @@ pub(crate) fn render_overlay(
                 .render_ctx
                 .queue
                 .write_buffer(uniform_buf, 0, bytemuck::cast_slice(&uniforms));
+            let orbited_vp = state.ps2_ui_orbited_viewport(vp);
             state.blitter.render_with_bind_group_in_viewport(
                 encoder,
                 bg,
                 surface_view,
                 wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                vp,
+                orbited_vp,
             );
         } else {
             state.draw_fullscreen_dim_scrim(encoder, surface_view, 255);

@@ -73,6 +73,7 @@ impl AppState {
         self.blood_system.reset_all();
         self.rain_system.clear();
         self.glass_system.clear();
+        self.dust_system.clear();
         self.gun_fx_system.clear();
         sh2_core::campaign::clear_indoor_area_cache();
         self.campaign_credits_seq = None;

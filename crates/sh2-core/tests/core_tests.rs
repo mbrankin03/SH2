@@ -55,6 +55,7 @@ mod core_suite {
     mod sh2_304_grandfather_clock_parity;
     mod sh2_305_cutaway_and_door_parity;
     mod sh2_310_cutscene_and_stagger_parity;
+    mod sh2_316_apartment_vfx_parity;
     mod sh2_74_ending_tracker_test;
     mod sh2_83_combat_cutscene_head_tracking;
     mod sh2_91_fullscreen_images_parity;

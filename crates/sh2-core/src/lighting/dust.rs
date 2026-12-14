@@ -73,6 +73,73 @@ pub const DUST_UV_QUADRANTS: [[f32; 4]; 4] = [
 /// Number of dust motes spawned per `HH_Class_Raise_Dust_Phenomenon_00` (`0x0025b2e0`) burst.
 pub const RAISE_DUST_BURST_COUNT: usize = 3;
 
+/// Exact retail PC (`sh2pc.exe`) `RoomNameJms()` whitelist that emits class `0x10`
+/// (`HH_Class_Raise_Dust_Phenomenon_00` `0x0025b2e0`) on ground impacts.
+///
+/// Derived from the intersection of:
+/// - `HH_Effect_Object_Ground_Impact_Post` (`SLUS_202.28` `0x0025aa30`, retail PC `sh2pc.exe`
+///   `FUN_004c7c10` `0x004c7c10` lines 2530–2573) which posts class `2`
+///   (`HH_Class_Plural_Phenomenon_01`) for `{0x21, 0x25, 0x26, 0x62, 0x63, 0x6a, 0x7a, 0x7c, 0x7e,
+///   0x80, 0x82, 0x85, 0xab, 0xb6, 0xb7, 0xb8, 0xb9}`, and
+/// - `HH_Class_Plural_Phenomenon_01` (`SLUS_202.28` `0x00286ea0` lines 125–186, retail PC
+///   `sh2pc.exe` `0x004ebe46..0x004ec0b2`, jump table `0x004ec0e4` / `0x004ec120`) where `bVar2`
+///   (`[esp+0x10]`) stays `true` and posts class `0x10` with velocity `[0.0, -2500.0, 0.0]`
+///   (`SLUS` `0x0037b490` / `sh2pc` `0x0089e790`).
+///
+/// Prototype vs. retail PC drift:
+/// - `0xbb` was present in `SLUS_202.28` (`0x0025aa30`, `0x00286ea0`) but removed in retail
+///   `sh2pc.exe` (`0x004c7c10`, `0x004ec120`).
+/// - `0x6a` was added in retail `sh2pc.exe` `0x004c7c10` for water splash (`0x12`), but does not
+///   emit raise dust (`0x10`) in `0x004ebe46`.
+/// - `0x21`, `0x25`, `0x26`, `0x62`, `0x63` (`99`) post class `2` for ripple/splash effects, but
+///   explicitly clear `bVar2 = false` (or hit default) in `0x004ebe46` and never emit raise dust.
+/// - All Wood Side / Blue Creek Apartment rooms (including `ap30` / `0x17`) are outside this list.
+pub const RAISE_DUST_ROOM_IDS: [u16; 11] = [
+    0x7a, 0x7c, 0x7e, 0x80, 0x82, 0x85, 0xab, 0xb6, 0xb7, 0xb8, 0xb9,
+];
+
+/// Upper PS2 Y-down floor threshold in mm for room `0xab` (`sh2pc.exe` `FUN_004c7c10` `0x004c7c10`
+/// lines 2564–2567: `if (param_1[1] <= -10.0 && param_2[1] <= -10.0) return;`).
+pub const RAISE_DUST_ROOM_0XAB_MAX_Y_MM: f32 = -10.0;
+
+/// Event flag index required for room `0xb8` ground impacts (`sh2pc.exe` `FUN_004c7c10` `0x004c7c10`
+/// lines 2569–2572: `(DAT_01f7aa1c & 0x400000) != 0`; `0x01f7aa1c - 0x01f7a9e0 = 0x3c` = word 15
+/// = bit base `480`, plus bit `22` = flag `502`).
+pub const RAISE_DUST_ROOM_0XB8_FLAG: u32 = 502;
+
+/// Returns `true` iff a footstep ground impact in `room_id` with heel/toe PS2 Y-down coordinates
+/// `(foot_y_a_mm, foot_y_b_mm)` emits `HH_Class_Raise_Dust_Phenomenon_00` (`0x10`) per retail PC
+/// `sh2pc.exe` `FUN_004c7c10` (`0x004c7c10`) + `HH_Class_Plural_Phenomenon_01`
+/// (`0x004ebe46..0x004ec0b2`).
+///
+/// For room `0xab`, `sh2pc.exe` `0x004c7c10:2565` returns early only when **both** foot points
+/// satisfy `param_1[1] <= -10.0 && param_2[1] <= -10.0`, i.e., raise dust is emitted when either
+/// point is below `-10.0` in Y-down space (`> -10.0`).
+#[must_use]
+pub fn should_emit_raise_dust_points(
+    room_id: u16,
+    foot_y_a_mm: f32,
+    foot_y_b_mm: f32,
+    room_0xb8_flag_set: bool,
+) -> bool {
+    match room_id {
+        0x7a | 0x7c | 0x7e | 0x80 | 0x82 | 0x85 | 0xb6 | 0xb7 | 0xb9 => true,
+        0xab => {
+            !(foot_y_a_mm <= RAISE_DUST_ROOM_0XAB_MAX_Y_MM
+                && foot_y_b_mm <= RAISE_DUST_ROOM_0XAB_MAX_Y_MM)
+        }
+        0xb8 => room_0xb8_flag_set,
+        _ => false,
+    }
+}
+
+/// Single-point convenience wrapper around [`should_emit_raise_dust_points`] for callers with a
+/// single floor/foot Y coordinate `(foot_y_mm, foot_y_mm)`.
+#[must_use]
+pub fn should_emit_raise_dust(room_id: u16, foot_y_mm: f32, room_0xb8_flag_set: bool) -> bool {
+    should_emit_raise_dust_points(room_id, foot_y_mm, foot_y_mm, room_0xb8_flag_set)
+}
+
 /// Active spotlight cone parameters passed to `HH_ClassWrapper_SpotLight_ColorRatio_Calculator`
 /// (`0x00269840`).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -240,6 +307,11 @@ impl DustSystem {
             motes: Vec::with_capacity(MAX_DUST_MOTES),
             rng_state: 0x1357_9BDF,
         }
+    }
+
+    /// Clears all active dust motes (used on room/stage transitions and menu exit).
+    pub fn clear(&mut self) {
+        self.motes.clear();
     }
 
     fn next_rand(&mut self) -> u32 {

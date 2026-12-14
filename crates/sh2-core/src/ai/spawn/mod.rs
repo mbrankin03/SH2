@@ -22,7 +22,10 @@ use crate::ai::creatures::abstract_daddy::AbstractDaddyController;
 use crate::ai::creatures::creeper::CreeperController;
 use crate::ai::creatures::eddie::EddieController;
 use crate::ai::creatures::flesh_lips::FleshLipsController;
-use crate::ai::creatures::insects::RoomInsectController;
+use crate::ai::creatures::insects::{
+    RoomInsectController, APART_E2F_INSECT_COUNT, APART_E2F_INSECT_HOME_POS_MM,
+    ROOM_APART_E2F_BUTTERFLY_ID, STAGE_APART_E2F_ID,
+};
 use crate::ai::creatures::lying_figure::LyingFigureController;
 use crate::ai::creatures::mandarin::MandarinController;
 use crate::ai::creatures::mannequin::MannequinController;
@@ -286,6 +289,54 @@ impl AiSubsystem {
         self.clear_enemies();
         self.difficulty = ctx.difficulty;
         let _ = self.sync_manifest_spawns_with_context(spawns, stage_id, ctx);
+        self.apply_room_init_insects(stage_id, ctx.current_room_name);
+    }
+
+    /// Removes all active `RoomInsect` (`0x0f`) entries from the enemy table
+    /// (`SLUS_202.28` `enKillAllInsect` `0x0027d3d0`, retail PC `sh2pc.exe` `FUN_004ab650`
+    /// `0x004ab650`).
+    pub fn en_kill_all_insect(&mut self) {
+        self.enemies
+            .retain(|e| !matches!(e.controller, ActiveEnemy::RoomInsect(_)));
+    }
+
+    /// Spawns `count` ambient `Stay` room moths scattered by `±500.0` mm around `stay_pos`
+    /// (`SLUS_202.28` `enSetInsect` `0x0027d210`, retail PC `sh2pc.exe` `0x004ab8c0`),
+    /// respecting the 32-slot `enLocalWork` table ceiling (`0x20`).
+    pub fn en_set_insect(&mut self, stay_pos: Vec3, count: usize) {
+        const MAX_EN_LOCAL_WORK_SLOTS: usize = 0x20;
+        let available = MAX_EN_LOCAL_WORK_SLOTS.saturating_sub(self.enemies.len());
+        let to_spawn = count.min(available);
+        if to_spawn == 0 {
+            return;
+        }
+        let base_id = self
+            .enemies
+            .iter()
+            .map(EnemyActor::id)
+            .max()
+            .unwrap_or(0)
+            .saturating_add(1);
+        for ctrl in RoomInsectController::spawn_en_set_insect_swarm(base_id, stay_pos, to_spawn) {
+            self.enemies
+                .push(EnemyActor::new(ActiveEnemy::RoomInsect(ctrl)));
+        }
+    }
+
+    /// Applies retail `EvRoomInit` ambient moth spawning / cleanup
+    /// (`sh2pc.exe` `0x0059b9d0..0x0059ba76` for Stage 7 `ApartE2f`):
+    /// - Entering Room 202 / Butterfly Room (`stage_id == 7`, `room_id == 0x16` / `ap34`):
+    ///   clears stale insects and calls `enSetInsect([-22800.0, -700.0, 59200.0], 5)`
+    ///   (`0x0059ba61..0x0059ba72`, home vector at `0x008e3254`).
+    /// - Entering any other room: calls `enKillAllInsect()` (`0x0059ba1a -> 0x004ab650`).
+    pub fn apply_room_init_insects(&mut self, stage_id: u16, room_id: u16) {
+        self.en_kill_all_insect();
+        if stage_id == STAGE_APART_E2F_ID && room_id == ROOM_APART_E2F_BUTTERFLY_ID {
+            self.en_set_insect(
+                Vec3::from_array(APART_E2F_INSECT_HOME_POS_MM),
+                APART_E2F_INSECT_COUNT,
+            );
+        }
     }
 
     /// Convenience wrapper populating enemies with `(difficulty, stage_id, flags)` only.

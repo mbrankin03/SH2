@@ -23,6 +23,8 @@ pub(super) fn step_simulation_and_audio(
     dt: Duration,
     is_in_game: bool,
 ) -> u32 {
+    state.sim_core.combat_search_view_suppressed =
+        state.combat_arena.player.mode != sh2_core::CombatMode::Free;
     super::super::camera_wiring::sync_camera_enemies_for_tick(state);
     let ticks_processed = state.sim_core.update(dt);
     let combat_pad_edges = if ticks_processed > 0 {
@@ -245,7 +247,39 @@ fn sync_combat_player_animation_and_sfx(
 
 #[cfg(test)]
 mod tests {
+    use super::combat_step::resolve_controller_attack_pressure;
     use super::{drain_tick_combat_sfx, resolve_guard_inputs};
+
+    #[test]
+    fn test_resolve_controller_attack_pressure_ignores_r2_when_bound_to_aim() {
+        // PS2 Type 1/2/3: `actions[5]` (`Action`) = Cross (`0x4000`), `R2` (`0x80000`) is `Aim`.
+        // Holding R2 (`1.0`) must return `None` so digital Cross taps use the 200 ms Light/Heavy timer.
+        assert_eq!(resolve_controller_attack_pressure(1.0, 0x4000, false), None);
+        assert_eq!(resolve_controller_attack_pressure(0.8, 0x4000, false), None);
+        // Modern FPS aiming (`modern_fps_r2_is_attack == true`) remaps R2 -> Attack even when
+        // `ps2_bindings.actions[5]` is still `Cross`, so R2 analog pressure is forwarded.
+        assert_eq!(
+            resolve_controller_attack_pressure(1.0, 0x4000, true),
+            Some(255)
+        );
+        assert_eq!(
+            resolve_controller_attack_pressure(0.5, 0x4000, true),
+            Some(128)
+        );
+        // When `R2` (`0x80000`) is explicitly bound to `Action`, R2 pressure also applies.
+        assert_eq!(
+            resolve_controller_attack_pressure(1.0, 0x80000, false),
+            Some(255)
+        );
+        assert_eq!(
+            resolve_controller_attack_pressure(0.5, 0x80000, false),
+            Some(128)
+        );
+        assert_eq!(
+            resolve_controller_attack_pressure(0.0, 0x80000, false),
+            None
+        );
+    }
 
     #[test]
     fn test_resolve_guard_inputs_merges_keyboard_and_gamepad() {

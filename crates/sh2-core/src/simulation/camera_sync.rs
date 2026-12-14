@@ -117,4 +117,44 @@ impl SimulationCore {
         self.camera
             .tick_with_context(pos, yaw, neck_ang_x, neck_ang_y, Some(&ctx));
     }
+
+    /// Synchronizes Search View (`PlayerSearchVIewButtonCheck` `0x00110e10`,
+    /// `vcPreSetDataInVC_WORK` `0x00196be0` `view/vc_main.c:729-754`), steps smoothed right-stick
+    /// neck angles (`PlayerCheckNeckAngle` `0x00108e10`, `Chacter/m3_play.c:1564-1573`), and ticks
+    /// [`crate::camera::Ps2CameraController`] (`vcPreSetCharaDataForCamera` `0x0026f780`,
+    /// `view/vc_play.c:37-38`).
+    pub(crate) fn sync_search_view_and_tick_ps2_camera(&mut self, dt: f32) {
+        let is_classic_ps2 = self.modern_camera.active_mode
+            == crate::modern_camera::GameplayCameraMode::ClassicPs2Rail;
+        // `PlayerSearchVIewButtonCheck` (`0x00110e10`, `m3_play.c:5534-5546`): Search View is
+        // suppressed during cutscenes/events/combat states (`animation_locked`, `demo_event_active`,
+        // `event_anim`, `ready_weapon_pressed`, or any non-`Free` `CombatMode`).
+        let suppressed = !is_classic_ps2
+            || self.animation_locked
+            || self.demo_event_active
+            || !matches!(self.event_anim, PlayerEventAnimState::None)
+            || self.input.state.ready_weapon_pressed
+            || self.combat_search_view_suppressed;
+        let search_active = !suppressed && self.input.state.search_view_active;
+        self.camera.search_button_pressed = search_active;
+
+        let search_look = search_active.then_some((
+            self.input.state.right_stick_x,
+            self.input.state.right_stick_y,
+        ));
+        self.search_neck_look.step_with_search_view(
+            self.scenario.player_position,
+            self.scenario.player_yaw,
+            None,
+            search_look,
+            suppressed,
+            dt,
+        );
+
+        self.sync_camera_crouch_and_head_bone();
+        self.tick_ps2_camera_with_stage_context(
+            self.search_neck_look.pitch_rad,
+            self.search_neck_look.yaw_rad,
+        );
+    }
 }

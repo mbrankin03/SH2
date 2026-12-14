@@ -318,6 +318,19 @@ pub(super) fn evaluate_player_skinning(
                         None
                     };
 
+                // `PlayerCheckNeckAngle` (`SLUS_202.28` `0x00108e10`, `Chacter/m3_play.c:1564-1573`):
+                // when holding Search View (`L2`) in Classic PS2 Rail mode without combat/cutscene
+                // suppression, James's head tracks the right stick in lockstep with `vcMakeFarWatchTgtPos`.
+                let search_view_look = (!head_suppressed
+                    && state.combat_arena.player.mode == sh2_core::CombatMode::Free
+                    && state.sim_core.active_camera_mode()
+                        == sh2_core::modern_camera::GameplayCameraMode::ClassicPs2Rail
+                    && state.sim_core.input.state.search_view_active)
+                    .then_some((
+                        state.sim_core.input.state.right_stick_x,
+                        state.sim_core.input.state.right_stick_y,
+                    ));
+
                 for _ in 0..ticks_processed {
                     c.secondary_physics.step_if_enabled(
                         secondary_physics_enabled,
@@ -325,10 +338,11 @@ pub(super) fn evaluate_player_skinning(
                         auth_player_pos,
                         auth_player_yaw,
                     );
-                    c.head_look.step(
+                    c.head_look.step_with_search_view(
                         eye_pos,
                         auth_player_yaw,
                         chosen_target.map(|t| t.position),
+                        search_view_look,
                         head_suppressed,
                         dt_physics,
                     );

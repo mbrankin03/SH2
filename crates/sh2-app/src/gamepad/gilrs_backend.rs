@@ -210,6 +210,15 @@ pub(super) fn poll_gilrs_backend(
                 .button_data(Button::LeftTrigger2)
                 .map(|d| d.value().clamp(0.0, 1.0))
                 .unwrap_or_else(|| gamepad.value(Axis::LeftZ).clamp(0.0, 1.0));
+            // Analog trigger fallback matching `sdl3_backend.rs` (`SDL_TRIGGER_DIGITAL_THRESHOLD`
+            // = `0.25`, `SLUS_202.28` `Item/otn_option.c:139` `0x40 / 255.0`): some controllers
+            // report L2 only on `Axis::LeftZ` without emitting `ButtonPressed(LeftTrigger2)`.
+            const TRIGGER_DIGITAL_THRESHOLD: f32 = 0.25;
+            if (bindings.actions[9] & 0x40000) != 0
+                && snapshot.l2_analog_pressure >= TRIGGER_DIGITAL_THRESHOLD
+            {
+                snapshot.search_view_pressed = true;
+            }
             snapshot.r2_analog_pressure = gamepad
                 .button_data(Button::RightTrigger2)
                 .map(|d| d.value().clamp(0.0, 1.0))

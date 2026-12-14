@@ -125,8 +125,58 @@ impl RenderContext {
         if !skeletal_meshes.is_empty() {
             self.draw_skeletal_meshes_mirror(&mut rpass, skeletal_meshes);
         }
+        // Step 3: Reflect billboard / 3D FX quads (including 8-sided brass shell casings from
+        // `SLUS_202.28` `efCartridgeDrawCart` `0x002230e0:647-674,781-899` / `sh2pc.exe`
+        // `FUN_004f0910` `0x004f0910:670-685,725-731`) inside the mirror stencil (`stencil == 1`).
+        self.draw_billboard_fx_mirror(&mut rpass);
 
         Some(mirror_spec)
+    }
+
+    /// Renders active alpha & additive [`crate::effects::BillboardFxPipeline`] batches using
+    /// `mirror_camera_buffer` and `stencil == 1` inside the planar mirror pass.
+    pub(super) fn draw_billboard_fx_mirror<'a>(&'a self, rpass: &mut wgpu::RenderPass<'a>) {
+        if let Ok(fx_batches) = self.billboard_fx_batches.lock() {
+            if fx_batches.alpha.is_empty() && fx_batches.additive.is_empty() {
+                return;
+            }
+            let stride = std::mem::size_of::<crate::effects::GpuFxQuad>() as u64;
+            if !fx_batches.alpha.is_empty() {
+                rpass.set_pipeline(&self.billboard_fx_pipeline.mirror_pipeline_alpha);
+                for batch in &fx_batches.alpha {
+                    let byte_start = u64::from(batch.start) * stride;
+                    let byte_end = u64::from(batch.start + batch.count) * stride;
+                    rpass.set_bind_group(
+                        0,
+                        &self.mirror_billboard_fx_bind_groups[batch.slot as usize],
+                        &[],
+                    );
+                    rpass.set_vertex_buffer(
+                        0,
+                        self.billboard_fx_alpha_buffer.slice(byte_start..byte_end),
+                    );
+                    rpass.draw(0..6, 0..batch.count);
+                }
+            }
+            if !fx_batches.additive.is_empty() {
+                rpass.set_pipeline(&self.billboard_fx_pipeline.mirror_pipeline_additive);
+                for batch in &fx_batches.additive {
+                    let byte_start = u64::from(batch.start) * stride;
+                    let byte_end = u64::from(batch.start + batch.count) * stride;
+                    rpass.set_bind_group(
+                        0,
+                        &self.mirror_billboard_fx_bind_groups[batch.slot as usize],
+                        &[],
+                    );
+                    rpass.set_vertex_buffer(
+                        0,
+                        self.billboard_fx_additive_buffer
+                            .slice(byte_start..byte_end),
+                    );
+                    rpass.draw(0..6, 0..batch.count);
+                }
+            }
+        }
     }
 
     pub(super) fn draw_skeletal_meshes_mirror<'a>(

@@ -503,3 +503,66 @@ fn test_sh2_306_layer4_ap54_lit_shell_casings_offscreen_png() {
         720,
     );
 }
+
+#[test]
+fn sh2_306_shell_casings_reflect_in_ap84_planar_mirror() {
+    let Some(mut ctx) = RenderContext::new_headless(RendererConfig {
+        width: 320,
+        height: 240,
+        enable_hdr: true,
+        enable_fog: false,
+        enable_post: true,
+    }) else {
+        return;
+    };
+    // `ap84.map` (Blue Creek Room 109, `room_id == 0x24`, `MIRROR_WALL_AP84_Z_MM = -99995.0`;
+    // `SLUS_202.28` `efCartridgeDrawCart` `0x002230e0:647-674,781-899`, `sh2pc.exe` `0x004f0910`).
+    let mirror_spec = sh2_renderer::mirror::PlanarMirrorSpec::for_room(0x24)
+        .expect("room 0x24 (ap84) must have a planar mirror spec");
+    ctx.set_planar_mirror(Some(mirror_spec));
+    ctx.upload_billboard_fx_texture(solid_white_fx_slot(), &[255, 255, 255, 255], 1, 1);
+
+    // Camera faces the mirror wall (-Z); casings sit behind the camera (+Z) so they are
+    // invisible to the direct main pass and can ONLY appear via the planar mirror pass.
+    let eye = Vec3::new(59_900.0, -550.0, -99_850.0);
+    let target = Vec3::new(59_900.0, -550.0, -99_995.0);
+    let view = glam::Mat4::look_at_rh(eye, target, Vec3::NEG_Y);
+    let (proj, inv_proj) = ctx.perspective_projection(45.0_f32.to_radians(), 10.0, 15_000.0);
+    ctx.update_camera(proj * view, inv_proj, eye);
+
+    let mut shells = ShellCasingSystem::default();
+    for dx in [-18.0_f32, 0.0, 18.0] {
+        shells.shells.push(ShellCasing {
+            pos: Vec3::new(59_900.0 + dx, -550.0, -99_800.0),
+            vel: Vec3::ZERO,
+            rot_rad: Vec3::new(0.0, 0.4, 0.0),
+            ang_vel: Vec3::ZERO,
+            weapon: ShellWeaponKind::Shotgun,
+            life_ticks: 2.0,
+            moving: false,
+            alive: true,
+        });
+    }
+    let lighting = ShellCasingLighting {
+        ambient_rgb: [1.0, 1.0, 1.0],
+        is_night: false,
+        camera_pos: eye,
+        ..ShellCasingLighting::default()
+    };
+    let mut quads = Vec::new();
+    append_shell_casing_quads(&shells, &lighting, &mut quads);
+
+    ctx.update_billboard_fx_batches(&[], &[]);
+    ctx.render_scene_multi_map(&[], &[]);
+    let empty_mirror = readback_ldr(&ctx, "SH2-306 Mirror Empty");
+
+    ctx.update_billboard_fx_batches(&[], &[(solid_white_fx_slot(), &quads)]);
+    ctx.render_scene_multi_map(&[], &[]);
+    let reflected_mirror = readback_ldr(&ctx, "SH2-306 Mirror Casings");
+
+    let diff = count_diff_pixels_gt(&reflected_mirror, &empty_mirror, 15);
+    assert!(
+        diff > 20,
+        "shell casings behind camera must reflect visibly in ap84 planar mirror (diff={diff})"
+    );
+}

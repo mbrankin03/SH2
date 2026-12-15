@@ -131,6 +131,10 @@ pub struct SaveLoadScreen {
     /// Parsed `etc/message/m_card_x_msg_e.mes` strings (retail PC or SH2:EE override) for
     /// 1:1 save location names, tab label (`0x67`), and header (`0x9A`).
     pub mc_messages: Option<Vec<String>>,
+    /// Active controller button prompt theme (`controls.glyph_style`, `SH2-335`).
+    pub glyph_style: sh2_core::config::ButtonGlyphStyle,
+    /// Whether the most recent user input came from a gamepad (`SH2-335`).
+    pub gamepad_active: bool,
 }
 
 impl SaveLoadScreen {
@@ -153,6 +157,8 @@ impl SaveLoadScreen {
             status_message: None,
             slots: Vec::new(),
             mc_messages: None,
+            glyph_style: sh2_core::config::ButtonGlyphStyle::default(),
+            gamepad_active: false,
         }
     }
 
@@ -288,12 +294,20 @@ impl SaveLoadScreen {
         self.add_info_mode = self.add_info_mode.next();
     }
 
-    /// Requests deletion of the selected existing slot (`mcSaveMenu` step 9).
-    pub fn request_delete(&mut self) {
+    /// Requests deletion of the selected existing slot (`SLUS_202.28` `mcSaveMenu` `0x00242c70`
+    /// step `9` / `sh2pc.exe` `FUN_00453d60` `0x00453d60`).
+    ///
+    /// Returns `true` when an existing slot was selected and the confirmation dialog opened
+    /// (`mcSoundDecide`), or `false` when on `"New Save"`, an empty list, or a non-selection step
+    /// (`mcSoundError`).
+    pub fn request_delete(&mut self) -> bool {
         if self.step == SaveLoadStep::SelectSlot && self.cursor_row < self.active_card_slots().len()
         {
             self.yes_no = YesNoChoice::No;
             self.step = SaveLoadStep::ConfirmDelete;
+            true
+        } else {
+            false
         }
     }
 

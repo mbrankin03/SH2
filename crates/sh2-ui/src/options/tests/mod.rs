@@ -259,13 +259,13 @@ fn test_ps2_options_subscreens_and_extra_options() {
     menu.handle_subscreen_confirm();
     assert_eq!(menu.sub_screen, OptionsSubScreen::None);
 
-    // 2. Controller Config (`config_main` 0x00213a50, Type 1/2/3 + conflict check)
+    // 2. Controller Config (`config_main` 0x00213a50, Type 1/2/3 + conflict check; defaults to US/EU Type 2)
     menu.open_sub_screen(OptionsSubScreen::ControllerConfig);
-    menu.adjust_value(1); // Type 2
+    menu.adjust_value(1); // Type 2 -> Type 3
     menu.handle_subscreen_confirm();
     assert_eq!(
         menu.draft_config.controls.ps2_bindings.preset,
-        ControllerPreset::Type2
+        ControllerPreset::Type3
     );
     rast.clear();
     draw_options_screen(&menu, &font, &mut rast);

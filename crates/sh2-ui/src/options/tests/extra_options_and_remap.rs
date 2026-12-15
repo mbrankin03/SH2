@@ -62,7 +62,7 @@ fn test_non_vanilla_mode_exposes_extra_options_without_chord() {
 
 #[test]
 fn test_canonical_key_conf_and_key_conf_check_reexports_match() {
-    let mut bindings = Ps2ControllerBindings::default();
+    let mut bindings = Ps2ControllerBindings::from_preset(ControllerPreset::Type1);
     let target = subscreens::PS2_REMAPPABLE_BUTTON_BITS[0];
     assert!(subscreens::key_conf_check(
         10,

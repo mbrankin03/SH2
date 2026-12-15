@@ -456,6 +456,8 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
         mouse_left_pressed: false,
         mouse_right_pressed: false,
         last_cursor_pos: None,
+        menu_cursor: crate::state::menu_cursor::MenuCursorState::new(),
+        last_input_was_gamepad: false,
         key_forward: false,
         key_backward: false,
         key_left: false,

@@ -3,6 +3,7 @@
 mod assets_cache;
 mod bgm_routing;
 mod hud_and_cursor;
+pub(crate) mod menu_cursor;
 mod room_exit;
 mod texture_and_audio;
 mod ui_overlay_resize;
@@ -288,6 +289,11 @@ pub(crate) struct AppState {
     pub mouse_left_pressed: bool,
     pub mouse_right_pressed: bool,
     pub last_cursor_pos: Option<(f64, f64)>,
+    /// Visibility state machine for the software menu mouse cursor (`SH2-336`).
+    pub menu_cursor: menu_cursor::MenuCursorState,
+    /// Tracks whether the most recent genuine user input came from a gamepad vs keyboard/mouse
+    /// so UI prompts (e.g. Save/Load delete hint) show controller buttons dynamically (`SH2-335`).
+    pub last_input_was_gamepad: bool,
     pub key_forward: bool,
     pub key_backward: bool,
     pub key_left: bool,

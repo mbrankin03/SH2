@@ -10,6 +10,9 @@
 //! 5. Active Gameplay — `SELECT` (`0x0008`) Pause, `START` (`0x0004`) Inventory, `TRIANGLE` (`0x1000`) Map,
 //!    otherwise hand `frame_gamepad_snapshot` to Campaign / CombatArena / `SimulationCore`.
 
+mod activity;
+
+use activity::has_gamepad_activity;
 use winit::keyboard::KeyCode;
 
 use crate::menu_events::{
@@ -133,6 +136,12 @@ pub(crate) fn poll_and_route_gamepad(state: &mut AppState, dt_sec: f32) {
         return;
     }
 
+    let dz = state.menu_ctrl.committed_config().controls.stick_deadzone;
+    if has_gamepad_activity(&gp, dz) {
+        state.last_input_was_gamepad = true;
+        state.hide_software_cursor();
+    }
+
     match target {
         GamepadRouteTarget::SuppressedByOverlay => {
             state.pad_menu_repeat.reset();
@@ -165,10 +174,24 @@ fn route_save_load_gamepad(state: &mut AppState, gp: &GamepadSnapshot, dt_sec: f
     for nav in state.pad_menu_repeat.step(gp, dt_sec) {
         crate::ingame_menus::handle_key_input(state, nav_to_keycode(nav), true);
     }
+    // `SLUS_202.28` `mcSelectData` (`0x00244a50`, `MC/mc_menu.c:1009-1060`):
+    // - Cross (`_key_config`) -> Confirm (`return 1`)
+    // - Cancel -> Back (`return 2`)
+    // - Raw `SELECT` (`0x0008`, `shPadTrigger(0, 8)` even if Pause is remapped), `pause_pressed`,
+    //   or West/Square (`guard_pressed`, matching `KeyX`) -> Delete (`return 3`)
+    // - `Triangle` / North (`light_toggle_pressed`) -> cycle `add_info_mode` (`KeyCode::Tab`)
+    const PS2_PAD_SELECT_BIT: u32 = 0x0008;
     if gp.action_triggered {
         crate::ingame_menus::handle_key_input(state, KeyCode::Enter, true);
     } else if gp.cancel_triggered {
         crate::ingame_menus::handle_key_input(state, KeyCode::Escape, true);
+    } else if (gp.raw_ps2_bit_triggered & PS2_PAD_SELECT_BIT) != 0
+        || gp.pause_pressed
+        || gp.guard_pressed
+    {
+        crate::ingame_menus::handle_key_input(state, KeyCode::Delete, true);
+    } else if gp.light_toggle_pressed {
+        crate::ingame_menus::handle_key_input(state, KeyCode::Tab, true);
     }
 }
 

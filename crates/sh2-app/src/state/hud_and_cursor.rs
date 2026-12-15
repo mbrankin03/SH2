@@ -88,6 +88,31 @@ impl AppState {
         }
     }
 
+    /// Returns the physical-pixel pointer coordinates when the software menu cursor is currently
+    /// visible, or `None` when hidden during controller/keyboard navigation (`SH2-336`).
+    #[inline]
+    pub(crate) fn visible_software_cursor_pos(&self) -> Option<(f64, f64)> {
+        self.menu_cursor
+            .is_visible()
+            .then_some(self.last_cursor_pos)
+            .flatten()
+    }
+
+    /// Hides the software menu cursor and latches the current pointer position as the wake anchor
+    /// (`SH2-336`).
+    #[inline]
+    pub(crate) fn hide_software_cursor(&mut self) {
+        self.menu_cursor.hide(self.last_cursor_pos);
+    }
+
+    /// Hides the software menu cursor and clears the wake anchor so the next `CursorMoved` event
+    /// re-latches cleanly without waking (used on focus loss, OS-cursor overlay exit, and 3D
+    /// camera cursor grab transitions, `SH2-336`).
+    #[inline]
+    pub(crate) fn hide_software_cursor_reset_anchor(&mut self) {
+        self.menu_cursor.hide(None);
+    }
+
     /// Returns whether the host OS mouse cursor should be visible (`SH2-236`).
     ///
     /// Menus render their own software cursor (`sh2_ui::menu::draw_pc_mouse_cursor`) and all
@@ -128,7 +153,13 @@ impl AppState {
             && !self.ingame_menus.is_any_open()
             && !self.sim_core.modern_camera.handoff.locks_camera_controls();
 
+        let was_showing_os_cursor = self.last_cursor_visible == Some(true);
         self.set_cursor_visible_if_changed(show_os_cursor);
+        if was_showing_os_cursor && !show_os_cursor {
+            // Returning from unfocused window, Dev Console, or Bug Reporter: clear stale anchor
+            // so the first post-return `CursorMoved` re-latches without flashing the cursor.
+            self.hide_software_cursor_reset_anchor();
+        }
         if want_grab == self.cursor_grabbed_for_camera {
             return;
         }
@@ -144,11 +175,13 @@ impl AppState {
             if grabbed {
                 self.set_cursor_visible_if_changed(false);
             }
+            self.hide_software_cursor_reset_anchor();
             self.cursor_grabbed_for_camera = true;
         } else {
             let _ = self
                 .window
                 .set_cursor_grab(winit::window::CursorGrabMode::None);
+            self.hide_software_cursor_reset_anchor();
             self.cursor_grabbed_for_camera = false;
         }
     }

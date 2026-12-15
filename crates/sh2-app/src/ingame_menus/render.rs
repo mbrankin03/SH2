@@ -14,6 +14,30 @@ use sh2_ui::{draw_options_screen, AtlasFont};
 use super::actions::build_player_snapshot;
 use super::assets::{ensure_examine_tex_loaded, ensure_item_messages_loaded, ensure_savebg_loaded};
 
+/// Computes the fullscreen Save/Load fade overlay `(rgb, alpha_u8)` when the campaign orchestrator
+/// is driving a Red Square Save fade-in (`1.5s` pure-red `0xFFFF0000`, `SLUS_202.28` `mcSaveMenu`
+/// `0x00242c70`) or black exit fade-out (`1.5s` black, `SH2-335`).
+#[inline]
+pub(crate) fn compute_save_load_fade_overlay(
+    orch: Option<&sh2_core::campaign::CampaignOrchestrator>,
+) -> Option<([u8; 3], u8)> {
+    let orch = orch?;
+    if !matches!(
+        orch.phase,
+        sh2_core::campaign::CampaignPhase::OverlayMenu(sh2_core::campaign::OverlayMenuKind::Save)
+            | sh2_core::campaign::CampaignPhase::SaveMenuFadeOut
+    ) {
+        return None;
+    }
+    let alpha = orch.fade.black_alpha();
+    let fade_u8 = if alpha > 0.005 {
+        (alpha.clamp(0.0, 1.0) * 255.0).round() as u8
+    } else {
+        0
+    };
+    (fade_u8 > 0).then_some((orch.fade.rgb_u8(), fade_u8))
+}
+
 /// Renders the Save/Load menu onto `menu_rasterizer` with `SH2-177` 64-bit state fingerprinting
 /// so 4K overlays skip redundant clears and `write_texture` uploads on static frames (`SH2-124`).
 ///
@@ -29,6 +53,12 @@ pub(crate) fn render_save_load_overlay(
 ) {
     let scenario = state.menu_ctrl.title_sm.selected_scenario;
     ensure_savebg_loaded(state, scenario);
+    let glyph_style = state.menu_ctrl.committed_config().controls.glyph_style;
+    let gamepad_active = state.last_input_was_gamepad;
+    if let Some(ref mut sl) = state.ingame_menus.save_load {
+        sl.glyph_style = glyph_style;
+        sl.gamepad_active = gamepad_active;
+    }
     let bg = state
         .ingame_menus
         .cached_savebg_tex
@@ -39,7 +69,8 @@ pub(crate) fn render_save_load_overlay(
     h.write_usize(state.menu_rasterizer.height);
     h.write_u8(u8::from(font.renderer().is_vector()));
     h.write_opt_texture(bg);
-    h.write_opt_cursor(state.last_cursor_pos);
+    let cursor_pos = state.visible_software_cursor_pos();
+    h.write_opt_cursor(cursor_pos);
     h.write_u32(state.surface_config.width);
     h.write_u32(state.surface_config.height);
     if let Some(ref sl) = state.ingame_menus.save_load {
@@ -59,6 +90,8 @@ pub(crate) fn render_save_load_overlay(
             h.write_str(msg);
         }
         h.write_usize(sl.slots.len());
+        h.write_u8(sl.glyph_style as u8);
+        h.write_bool(sl.gamepad_active);
     } else {
         h.write_u8(0);
     }
@@ -80,7 +113,7 @@ pub(crate) fn render_save_load_overlay(
         if let Some(ref sl) = state.ingame_menus.save_load {
             sh2_ui::draw_save_load_screen(sl, bg, font, &mut state.menu_rasterizer);
         }
-        if let Some((mx, my)) = state.last_cursor_pos {
+        if let Some((mx, my)) = cursor_pos {
             let norm_x = (mx as f32) / state.surface_config.width.max(1) as f32;
             let norm_y = (my as f32) / state.surface_config.height.max(1) as f32;
             sh2_ui::menu::draw_pc_mouse_cursor(&mut state.menu_rasterizer, norm_x, norm_y);
@@ -121,7 +154,8 @@ pub(crate) fn render_overlay(
         h.write_f32(state.ingame_menus.options_fade_alpha);
         h.write_u32(state.surface_config.width);
         h.write_u32(state.surface_config.height);
-        h.write_opt_cursor(state.last_cursor_pos);
+        let cursor_pos = state.visible_software_cursor_pos();
+        h.write_opt_cursor(cursor_pos);
         let fp = h.finish();
         let needs_redraw = state.menu_overlay_fingerprint != Some(fp);
         if needs_redraw {
@@ -131,7 +165,7 @@ pub(crate) fn render_overlay(
                 font,
                 &mut state.menu_rasterizer,
             );
-            if let Some((mx, my)) = state.last_cursor_pos {
+            if let Some((mx, my)) = cursor_pos {
                 let norm_x = (mx as f32) / state.surface_config.width.max(1) as f32;
                 let norm_y = (my as f32) / state.surface_config.height.max(1) as f32;
                 sh2_ui::menu::draw_pc_mouse_cursor(&mut state.menu_rasterizer, norm_x, norm_y);
@@ -147,7 +181,8 @@ pub(crate) fn render_overlay(
         }
         state.present_hud_overlay(encoder, surface_view, needs_redraw);
     } else if state.ingame_menus.save_load.is_some() {
-        render_save_load_overlay(state, encoder, surface_view, font, None);
+        let fade_overlay = compute_save_load_fade_overlay(state.campaign_orchestrator.as_ref());
+        render_save_load_overlay(state, encoder, surface_view, font, fade_overlay);
     } else if state.ingame_menus.map_viewer.is_open {
         state.reset_hud_overlay_tint();
         let cur_id = state.ingame_menus.map_viewer.current_map_id;
@@ -364,7 +399,8 @@ pub(crate) fn render_overlay(
         fp_hash.write_f32(vp.1);
         fp_hash.write_f32(vp.2);
         fp_hash.write_f32(vp.3);
-        fp_hash.write_opt_cursor(state.last_cursor_pos);
+        let cursor_pos = state.visible_software_cursor_pos();
+        fp_hash.write_opt_cursor(cursor_pos);
         let fp = fp_hash.finish();
 
         let needs_redraw = state.inventory_overlay_fingerprint != Some(fp);
@@ -379,7 +415,7 @@ pub(crate) fn render_overlay(
                 font,
                 &mut state.inventory_rasterizer,
             );
-            if let Some((mx, my)) = state.last_cursor_pos {
+            if let Some((mx, my)) = cursor_pos {
                 let norm_x = (mx as f32 - vp.0) / vp.2.max(1.0);
                 let norm_y = (my as f32 - vp.1) / vp.3.max(1.0);
                 sh2_ui::menu::draw_pc_mouse_cursor(&mut state.inventory_rasterizer, norm_x, norm_y);
@@ -387,5 +423,46 @@ pub(crate) fn render_overlay(
             state.inventory_overlay_fingerprint = Some(fp);
         }
         state.present_inventory_overlay_in_viewport(encoder, surface_view, vp, needs_redraw);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sh2_core::campaign::{CampaignOrchestrator, CampaignPhase, FadeColor, OverlayMenuKind};
+    use sh2_core::config::{ActionDifficulty, OutdoorStreamingMode, RiddleDifficulty};
+    use sh2_core::scenario::ScenarioKind;
+
+    #[test]
+    fn sh2_335_compute_save_load_fade_overlay_tracks_red_and_black_save_fades() {
+        assert_eq!(compute_save_load_fade_overlay(None), None);
+
+        let mut orch = CampaignOrchestrator::new_game(
+            ScenarioKind::LetterFromSilentHeaven,
+            ActionDifficulty::Normal,
+            RiddleDifficulty::Normal,
+            OutdoorStreamingMode::default(),
+            false,
+        );
+        orch.phase = CampaignPhase::OverlayMenu(OverlayMenuKind::Save);
+        orch.fade.start_fade_in_colored(FadeColor::Red, 1.5, false);
+        let red_start = compute_save_load_fade_overlay(Some(&orch));
+        assert_eq!(red_start, Some(([255, 0, 0], 255)));
+
+        // Mid-fade (~0.75s into 1.5s red fade-in).
+        orch.tick_save_menu_fade(0.75);
+        let (rgb, alpha) = compute_save_load_fade_overlay(Some(&orch)).expect("mid red fade");
+        assert_eq!(rgb, [255, 0, 0]);
+        assert!((100..=155).contains(&alpha), "expected ~128, got {alpha}");
+
+        // Once clear, overlay disappears.
+        orch.tick_save_menu_fade(1.0);
+        assert_eq!(compute_save_load_fade_overlay(Some(&orch)), None);
+
+        // ActiveGameplay never composites a Save fade overlay.
+        orch.phase = CampaignPhase::ActiveGameplay;
+        orch.fade
+            .start_fade_in_colored(FadeColor::Black, 1.2, false);
+        assert_eq!(compute_save_load_fade_overlay(Some(&orch)), None);
     }
 }

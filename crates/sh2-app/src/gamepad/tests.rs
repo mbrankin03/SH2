@@ -269,7 +269,11 @@ fn test_sh2_279_type3_select_opens_map_not_pause() {
 
 #[test]
 fn test_sh2_279_controller_config_live_remap_and_key_conf_conflict_resolution() {
-    let mut opts = sh2_ui::OptionsMenu::new(sh2_core::config::AppConfig::default());
+    let mut cfg = sh2_core::config::AppConfig::default();
+    cfg.controls
+        .ps2_bindings
+        .apply_preset(ControllerPreset::Type1);
+    let mut opts = sh2_ui::OptionsMenu::new(cfg);
     opts.sub_screen = sh2_ui::OptionsSubScreen::ControllerConfig;
 
     // Row 13 = Pause (actions[12], optional, starts 0 in Type1): binding SELECT (0x0008) succeeds

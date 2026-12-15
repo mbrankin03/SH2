@@ -129,7 +129,7 @@ fn sh2_220_poison_fog_three_phase_kinematics_and_lying_figure_spit_emission() {
     }
     assert!(
         max_particles > 0,
-        "Lying Figure acid spit must spawn poison-fog puffs during frames 84..=92"
+        "Lying Figure acid spit must spawn poison-fog puffs during frames 87..=97 (`enSCUAnimeExec` `0x001642f0`)"
     );
 }
 

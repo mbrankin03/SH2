@@ -6,16 +6,16 @@
 //!   - **Angela Orosco (`agl.mdl` / `ragl.mdl`, `model_id = 0x107`, 75 bones):**
 //!     - `shCharacterHumanAGLAnimeSetP` (`0x001037e0` / PC `0x00540b70`)
 //!     - `pangela_anim` (`0x00389240` / PC `0x006e5a38`, `p_agl.anm`, 952 B/frame, 298 frames):
-//!       - `aid = 3901`: Walk A (`0..=63`, 64f, 30.0 fps, loop, velocity `1984.63` mm/s)
-//!       - `aid = 3903`: Walk B (`64..=132`, 69f, 30.0 fps, loop, velocity `-500.0` mm/s)
+//!       - `aid = 3901`: Walk A (`0..=63`, 64f, 30.0 fps, loop; `SubCharacter+0xa4/+0xa8` eye Y `1984.63` mm)
+//!       - `aid = 3903`: Walk B (`64..=132`, 69f, 30.0 fps, loop; `SubCharacter+0xa4/+0xa8` eye Y `-500.0` mm)
 //!       - `aid = 3904`: Idle Breathe (`133..=206`, 74f, speed `128` = `1.875` fps, loop)
 //!       - `aid = 3905`: Stair Walk (`207..=297`, 91f, speed `128` = `1.875` fps, single-shot)
 //!     - `dangela_anim` (`0x003890c0` / PC `0x006e58c4`, `aid = 3501..=3531`, `dangela_anime_adr_list` `0x002a7bd0`)
 //!   - **Eddie Dombrowski High-LOD (`hhh_edi.mdl` / `rhhh_edi.mdl`, `model_id = 0x108`, 64 bones):**
 //!     - `shCharacterHumanEDIAnimeSetP` (`0x00105020` / PC `0x00540a00`)
 //!     - `peddie_anim` (`0x0038aa90` / PC `0x006e4d70`, `p_edi.anm`, 812 B/frame, 368 frames):
-//!       - `aid = 4801`: Idle Breathe A (`0..=71`, 72f, speed `512` = `7.5` fps, loop, velocity `-242.20` mm/s)
-//!       - `aid = 4802`: Idle Breathe B (`72..=142`, 71f, speed `512` = `7.5` fps, loop, velocity `-432.20` mm/s)
+//!       - `aid = 4801`: Idle Breathe A (`0..=71`, 72f, speed `512` = `7.5` fps, loop; `SubCharacter+0xa4/+0xa8` eye Y `-242.20` mm)
+//!       - `aid = 4802`: Idle Breathe B (`72..=142`, 71f, speed `512` = `7.5` fps, loop; `SubCharacter+0xa4/+0xa8` eye Y `-432.20` mm)
 //!       - Sub-clip 3: Talk / Gesture (`143..=224`, 82f, 30.0 fps, loop)
 //!       - Sub-clip 4: Cower / Sit (`225..=297`, 73f, 30.0 fps, loop)
 //!       - Sub-clip 5: Stand Pose (`298..=365`, 68f, 30.0 fps, loop)
@@ -47,7 +47,9 @@
 //!       - `aid = 4092`: Walk B (`67..=134`, 68f, 30.0 fps, loop)
 //!     - `dmary_anim` (`0x00399130` / PC `0x006d4df4`, `aid = 4001..=4020`, `dmary_anime_adr_list` `0x0034e910`)
 
-use crate::ai::creatures::anim::{CreatureAnimStateKind, CreatureAnimationController};
+use crate::ai::creatures::anim::{
+    attack_hit_window, CreatureAnimStateKind, CreatureAnimationController, EN_ANIME_TICKS_PER_FRAME,
+};
 use crate::animation::AnimationClip;
 use serde::{Deserialize, Serialize};
 
@@ -66,10 +68,12 @@ impl AngelaAnimClips {
     /// Staircase ascent/descent motion (`aid = 3905`, frames `207..=297`, speed `128` = `1.875` fps, single-shot).
     pub const STAIR_WALK: AnimationClip = AnimationClip::new(207, 297, 1.875, false);
 
-    /// Authentic forward root velocity from `shCharacterHumanAGLAnimeSetP` (`0x44f85432` = 1984.63 mm/s -> 66.15 mm/frame at 30 fps).
-    pub const WALK_A_ROOT_MOTION_PER_FRAME: f32 = 66.15;
-    /// Secondary walk root velocity (`0x44db7592` = 1755.67 mm/s -> 58.52 mm/frame at 30 fps).
-    pub const WALK_B_ROOT_MOTION_PER_FRAME: f32 = 58.52;
+    /// Event/cutscene-driven NPC: `p_agl.anm` has `0.0 mm` root-bone displacement, and
+    /// `shCharacterHumanAGLAnimeSetP` (`SLUS_202.28` `0x001037e0`) only sets `SubCharacter+0xa4/+0xa8`
+    /// eye/head Y height (`1984.63` / `1755.67` / `-500.0` mm), not locomotion velocity.
+    pub const WALK_A_ROOT_MOTION_PER_FRAME: f32 = 0.0;
+    /// Event/cutscene-driven NPC: `p_agl.anm` has `0.0 mm` root-bone displacement (`0x001037e0`).
+    pub const WALK_B_ROOT_MOTION_PER_FRAME: f32 = 0.0;
 }
 
 /// Clip definitions for High-LOD Cutscene/NPC Eddie Dombrowski (`chr/edi/hhh_edi.mdl`, 64 bones, `p_edi.anm` 368 frames).
@@ -137,21 +141,28 @@ impl EddieBossAnimClips {
     /// Defeat cutscene clip (`d_edb_anim` `0x00395c40`, `aid = 6801`, `data/demo/killer_edi_d/lll_edi.anm`, frames `0..=75`).
     pub const DEATH_CUTSCENE: AnimationClip = AnimationClip::new(0, 75, 30.0, false);
 
-    /// Root motion per frame for Eddie Boss walk (`enEDBGetWalkSpeed`).
-    pub const WALK_ROOT_MOTION_PER_FRAME: f32 = 22.0;
-    /// Root motion per frame for Eddie Boss run (`enEDBGetRunSpeed`).
-    pub const RUN_ROOT_MOTION_PER_FRAME: f32 = 48.0;
+    /// Root motion per frame for Eddie Boss walk (`enEDBGetWalkSpeed` `SLUS_202.28` `0x0014d9f0`:
+    /// base speed `1000.0 mm/s` divided by `WALK.fps = 30.0`; difficulty table `0x002aa1c0`).
+    pub const WALK_ROOT_MOTION_PER_FRAME: f32 = 1000.0 / Self::WALK.fps;
+    /// Root motion per frame for Eddie Boss run (`enEDBGetRunSpeed` `SLUS_202.28` `0x0014da80`:
+    /// base speed `1400.0 mm/s` divided by `RUN.fps = 30.0`; difficulty table `0x002aa1e0`).
+    pub const RUN_ROOT_MOTION_PER_FRAME: f32 = 1400.0 / Self::RUN.fps;
 
-    /// Active hit window for `SHOOT_REVOLVER` (`aid = 5906`, frames `102..=106`).
-    pub const SHOOT_HIT_START: u32 = 102;
-    pub const SHOOT_HIT_END: u32 = 106;
+    /// Active hit window start for `SHOOT_REVOLVER` (`SH2_ATTACK_LIST[58]` `0x00629000`, `en_edb.c:943`: `98 + 0 = 98`).
+    pub const SHOOT_HIT_START: u32 = attack_hit_window(Self::SHOOT_REVOLVER, 58).0;
+    /// Active hit window end for `SHOOT_REVOLVER` (`SH2_ATTACK_LIST[58]` `0x00629000`, `en_edb.c:943`: `98 + 1 = 99`).
+    pub const SHOOT_HIT_END: u32 = attack_hit_window(Self::SHOOT_REVOLVER, 58).1;
 
-    /// Active hit window for `MELEE_PUNCH` (`aid = 5908`, frames `174..=182`).
-    pub const PUNCH_HIT_START: u32 = 174;
-    pub const PUNCH_HIT_END: u32 = 182;
+    /// Active hit window start for `MELEE_PUNCH` (`SH2_ATTACK_LIST[59]` `0x00629000`, `en_edb.c:1176`: `164 + 9 = 173`).
+    pub const PUNCH_HIT_START: u32 = attack_hit_window(Self::MELEE_PUNCH, 59).0;
+    /// Active hit window end for `MELEE_PUNCH` (`SH2_ATTACK_LIST[59]` `0x00629000`, `en_edb.c:1176`: `164 + 11 = 175`).
+    pub const PUNCH_HIT_END: u32 = attack_hit_window(Self::MELEE_PUNCH, 59).1;
 
-    /// Cartridge eject/reload trigger frame in `RELOAD_TURN` (`aid = 5909`, `19200 / 1024 = 18` frames into clip -> frame 215).
-    pub const RELOAD_CARTRIDGE_FRAME: u32 = 215;
+    /// Cartridge eject/reload trigger frame in `RELOAD_TURN` (`enEDBAnimeExec` `SLUS_202.28`
+    /// `0x0014d1d0`, `en_edb.c:1996`: `0x4b00` (`19200`) / `0x960` (`2400` per frame in `enAnimeExec`
+    /// `0x001463e0`) = `8` frames into clip -> `197 + 8 = 205`).
+    pub const RELOAD_CARTRIDGE_FRAME: u32 =
+        Self::RELOAD_TURN.start_frame + (0x4b00 / EN_ANIME_TICKS_PER_FRAME);
 }
 
 /// Clip definitions for Laura (`chr/lau/lau.mdl`, 89 bones, `p_lau.anm` 73 frames).
@@ -165,8 +176,9 @@ impl LauraAnimClips {
     /// Extended drama walk clip (`aid = 2902`, frames `0..=90` when bound to drama track, 30.0 fps, looping).
     pub const DRAMA_WALK: AnimationClip = AnimationClip::new(0, 90, 30.0, true);
 
-    /// Root motion per frame along local forward (`0x43fa0000` = 500.0 mm/s -> 16.67 mm/frame at 30 fps).
-    pub const WALK_ROOT_MOTION_PER_FRAME: f32 = 16.67;
+    /// Event/cutscene-driven NPC: `p_lau.anm` has `0.0 mm` root-bone displacement and
+    /// `shCharacterHumanLAUAnimeSetP` (`SLUS_202.28` `0x00105810`) defines no locomotion velocity.
+    pub const WALK_ROOT_MOTION_PER_FRAME: f32 = 0.0;
 }
 
 /// Clip definitions for Mary Shepherd-Sunderland (`chr/mry/mry.mdl`, 81 bones, `p_mry.anm` 135 frames).
@@ -180,8 +192,9 @@ impl MaryNpcAnimClips {
     /// Walk / apparition cycle B (`aid = 4092`, frames `67..=134`, 30.0 fps, looping).
     pub const WALK_B: AnimationClip = AnimationClip::new(67, 134, 30.0, true);
 
-    /// Root motion per frame (`0x43fa0000` = 500.0 mm/s -> 16.67 mm/frame at 30 fps).
-    pub const WALK_ROOT_MOTION_PER_FRAME: f32 = 16.67;
+    /// Event/cutscene-driven NPC: `p_mry.anm` has `0.0 mm` root-bone displacement and
+    /// `shCharacterHumanMRYAnimeSetP` (`SLUS_202.28` `0x002394f0`) defines no locomotion velocity.
+    pub const WALK_ROOT_MOTION_PER_FRAME: f32 = 0.0;
 }
 
 /// Story NPC state for non-combat playable/cutscene character animation synchronization.

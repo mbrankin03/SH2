@@ -2,36 +2,11 @@
 //! and hit/particle window tracking for creatures and companions (SH2-57).
 //!
 //! # Ground Truth:
-//! - PS2 prototype unstripped: `src/Enemy/en_scu.c`, `src/Enemy/en_mkn.c`, `src/Enemy/en_nse.c`, `src/Chacter/m3_maria_sub.c`
-//! - PC executable `sh2pc.exe` Director's Cut:
-//!   - `0x893130`: Lying Figure animation table (scu, 30 bones, 779 retail frames):
-//!     - Stand (idle): frames 0..=14 (loop, 15 fps)
-//!     - Walk: frames 15..=45 (loop, 30 fps, authentic root motion 13.4 units/frame = 402 units/s)
-//!     - Prone Crawl: frames 46..=62 (loop, 30 fps, authentic root motion 50.0 units/frame = 1500 units/s)
-//!     - Acid Spray Attack: frames 77..=100 (single-shot, 30 fps; particle spawn window 84..=92, damage window 85..=94)
-//!     - Flinch (light): frames 101..=120 (single-shot, 30 fps)
-//!     - Knockdown / Writhing: frames 315..=500 (single-shot, 30 fps; writhing loop 400..=500)
-//!     - Recovery: frames 501..=583 (single-shot, 30 fps)
-//!   - `0x893070`: Mannequin animation table (mkn, 17 bones, 720 retail frames):
-//!     - Stand / Stay: frames 0..=23 (loop, 15 fps)
-//!     - Walk: frames 24..=54 (loop, 30 fps, authentic root motion 19.2 units/frame = 576 units/s)
-//!     - Arm Swing Attack: frames 55..=89 (single-shot, 30 fps; hit window 65..=75)
-//!     - Kick Attack: frames 90..=124 (single-shot, 30 fps; hit window 100..=112)
-//!     - Flinch / Stagger: frames 125..=155 (single-shot, 30 fps)
-//!     - Knockdown / Writhing: frames 324..=470 (single-shot, 30 fps)
-//!     - Recovery / Writhing loop: frames 646..=677 (loop, 30 fps)
-//!   - Bubble Head Nurse animation table (nse, 30 bones, 658 retail frames):
-//!     - Stand (idle): frames 0..=17 (loop, 15 fps)
-//!     - Twitch Walk / Advance: frames 18..=48 (loop, 30 fps, erratic root motion avg 16.0 units/frame = 480 units/s)
-//!     - Pipe Swing Attack: frames 62..=98 (single-shot, 30 fps; hit window 74..=86)
-//!     - Flinch: frames 99..=125 (single-shot, 30 fps)
-//!     - Knockdown: frames 210..=310 (single-shot, 30 fps)
-//!   - Maria Companion animation table (mar, 36 bones, 851 retail frames in `lll_mar.anm`):
-//!     - Stand (idle): frames 0..=29 (loop, 15 fps)
-//!     - Walk: frames 30..=60 (loop, 30 fps, root motion 10.0 units/frame = 300 units/s)
-//!     - Run: frames 61..=85 (loop, 30 fps, root motion 20.0 units/frame = 600 units/s)
-//!     - Cower / Panic: frames 86..=120 (loop, 20 fps)
-//!     - Flinch / Downed: frames 121..=165 (single-shot, 30 fps)
+//! - PS2 prototype unstripped (`SLUS_202.28`): `src/Enemy/en_scu.c`, `src/Enemy/en_mkn.c`,
+//!   `src/Enemy/en_nse.c`, `src/Enemy/en_common.c` (`enSetTransWalk` `0x00146850`,
+//!   `EnSkeletonData` `0x002a9b60`, `enARMTrans` `0x00144730`), `src/Chacter/m3_maria_sub.c`
+//! - PC executable `sh2pc.exe` Director's Cut: `SH2_ATTACK_LIST` (`0x00629000` / `0x006ec380`)
+//!   and retail `.mdl` + `.anm` clip tables in `clips`.
 
 pub use crate::ai::npcs::{
     AngelaAnimClips, EdbState, EddieBossAnimClips, EddieNpcAnimClips, LauraAnimClips,

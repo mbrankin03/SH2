@@ -182,8 +182,8 @@ impl CreatureAnimationController {
                     FleshLipsAnimClips::KICK_THRASH,
                     0.0,
                     Some((
-                        FleshLipsAnimClips::ATTACK_HIT_START,
-                        FleshLipsAnimClips::ATTACK_HIT_END,
+                        FleshLipsAnimClips::KICK_HIT_START,
+                        FleshLipsAnimClips::KICK_HIT_END,
                     )),
                     None,
                 );
@@ -264,7 +264,10 @@ impl CreatureAnimationController {
                         CreatureAnimStateKind::AttackSecondary,
                         PyramidHeadAnimClips::OVERHEAD_EXECUTION,
                         0.0,
-                        Some((67, 71)),
+                        Some((
+                            PyramidHeadAnimClips::OVERHEAD_HIT_START,
+                            PyramidHeadAnimClips::OVERHEAD_HIT_END,
+                        )),
                         None,
                     );
                 } else {

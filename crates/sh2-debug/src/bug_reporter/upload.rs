@@ -18,7 +18,7 @@ use super::bundle::{SavedBugReport, DEFAULT_REPORTS_DIR, SH2_REPORTS_DIR_ENV};
 use super::sanitize::{sanitize_logs, sanitize_telemetry, sanitize_text};
 use super::telemetry::{BugReportKind, BugReportTelemetry};
 
-/// Default HTTPS ingest endpoint on Matthew's homelab (via Cloudflare Tunnel).
+/// Default HTTPS ingest endpoint (via Cloudflare Tunnel).
 pub const DEFAULT_REPORT_ENDPOINT_URL: &str = "https://sh2-reports.brankin.org/api/v1/ingest";
 
 /// Environment variable overriding the ingest endpoint URL.
@@ -441,7 +441,7 @@ mod tests {
         assert!(validate_endpoint_url("http://localhost.evil.com/api/v1/ingest").is_err());
         assert!(validate_endpoint_url("http://127.0.0.1.nip.io/api/v1/ingest").is_err());
         assert!(validate_endpoint_url("http://localhost@evil.com/api/v1/ingest").is_err());
-        assert!(validate_endpoint_url("http://192.168.1.147:8097/api/v1/ingest").is_err());
+        assert!(validate_endpoint_url("http://192.168.0.10:8097/api/v1/ingest").is_err());
         assert!(validate_endpoint_url("http://example.com/ingest").is_err());
     }
 

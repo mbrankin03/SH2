@@ -158,7 +158,7 @@ Expose via `RendererConfig::reflection_quality` and the options menu. Dev-consol
 | **2b** | Hi-Z + SSR compute + composite (Medium step counts) | Test scenes: wet floor + prop, edge-of-screen fade |
 | **2c** | Temporal resolve, tier gating, profiling on Thor | GPU timestamp queries per pass vs the 60 FPS budget |
 
-Per workflow, each ticket branches off `main` (`mb-u/Renderer/SH2-<num>`) and implementation happens in `~/dev/SH2`.
+Per workflow, each ticket branches off `main` (`renderer/SH2-<num>`) and implementation happens in the code repository.
 
 ## 7. Risks
 

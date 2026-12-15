@@ -51,7 +51,7 @@ pub struct ServerConfig {
     pub discord_webhook_url: Option<Zeroizing<String>>,
     /// Whether to attach decrypted `screenshot.jpg` to Discord alerts (`DISCORD_ATTACH_SCREENSHOT`).
     pub discord_attach_screenshot: bool,
-    /// Optional Jira Cloud base URL (`JIRA_BASE_URL`, e.g. `https://jauffre.atlassian.net`).
+    /// Optional Jira Cloud base URL (`JIRA_BASE_URL`, e.g. `https://your-org.atlassian.net`).
     pub jira_base_url: Option<String>,
     /// Optional Jira Cloud account email (`JIRA_EMAIL`).
     pub jira_email: Option<String>,

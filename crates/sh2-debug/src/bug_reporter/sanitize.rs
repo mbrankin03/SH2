@@ -134,7 +134,7 @@ mod tests {
     #[test]
     fn redacts_paths_across_all_four_platforms() {
         assert_eq!(
-            sanitize_text("loaded /home/matthewb/dev/SH2/save.bin"),
+            sanitize_text("loaded /home/alice/dev/SH2/save.bin"),
             "loaded <HOME>/dev/SH2/save.bin"
         );
         assert_eq!(

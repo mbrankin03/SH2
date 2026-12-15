@@ -2,8 +2,8 @@
 
 ## 1. Team Structure & Roles
 - **Engineering Manager (EM):**
-  - **Matthew (`mbrankin` / `mbrankin677@gmail.com`):** Primary EM & Project Lead.
-  - *Governance:* Final PR sign-off and architectural decisions must be approved by Matthew along with an AI peer review before merging code into `main`.
+  - **Project Lead:** Primary EM & Maintainer.
+  - *Governance:* Final PR sign-off and architectural decisions must be approved by the Project Lead along with an AI peer review before merging code into `main`.
 - **AI Agent Software Engineers:**
   - **Frontend / Rendering Engineer:** Handles `wgpu`/Vulkan pipelines, volumetric compute shaders, atmospheric lighting, and AYN Thor dual-screen swapchains.
   - **Core Simulation Engineer:** Handles game loop timing (60 Hz decoupled ticks), camera systems, physics, puzzle state machines, and *Born from a Wish* stage programs.
@@ -14,7 +14,7 @@
 ---
 
 ## 2. Scrum Methodology & Jira Guard Rails
-- **Project Tracker:** Jira Cloud (`https://jauffre.atlassian.net`)
+- **Project Tracker:** Jira Cloud (configured privately)
 - **Project Key:** `SH2` (Project: *Silent Hill 2 Open Port*)
 - **Issue Hierarchy:**
   - **Epic:** High-level project capability (e.g., *Phase 2: Prototype Ground Truth Extraction*, *Phase 4: Modern wgpu Renderer & Volumetric Atmosphere*, *Phase 6: Dual-Screen & Touch Companion UI*).
@@ -26,35 +26,35 @@
 ## 3. Git Branching & Workflow Rules
 
 ### Branch Naming Convention
-Branches **must** use developer-namespaced prefixes matching the Jira issue key:
+Branches **must** use discipline-namespaced prefixes matching the issue key:
 ```
-mb-u/<Discipline>/<JIRA-KEY>
+<discipline>/<JIRA-KEY>
 ```
 **Examples:**
-- `mb-u/Pipeline/SH2-1`
-- `mb-u/FrontEnd/SH2-5`
-- `mb-u/Core/SH2-8`
-- `mb-u/DevOps/SH2-12`
+- `pipeline/SH2-1`
+- `frontend/SH2-5`
+- `core/SH2-8`
+- `devops/SH2-12`
 
 ### Rules of Engagement
 1. **No Monolithic Commits:** Code changes must be modular, highly cohesive, loosely coupled, and split across specialized crates (`crates/sh2-*`).
 2. **Never Commit Directly to `main`:** All work goes through feature branches and Pull Requests.
 3. **Workspace Isolation (`/swarm` & Parallel Agents):**
-   - When running `/swarm` from `/home/matthewb/Documents/SH2-Port`, spawn workers with `workspace: "inherit"` (avoiding clones of multi-GB prototype/retail ISOs while preserving local read access to `SLUS_202.28`, `sh2pc.exe`, and `docs/`).
-   - Coding workers must **never** share `/home/matthewb/dev/SH2` concurrently. Each coding worker creates an isolated Git worktree off `/home/matthewb/dev/SH2`:
+   - When running `/swarm` from `<SH2_ASSETS_DIR>`, spawn workers with `workspace: "inherit"` (avoiding clones of multi-GB prototype/retail ISOs while preserving local read access to `SLUS_202.28`, `sh2pc.exe`, and `docs/`).
+   - Coding workers must **never** share `<REPO_ROOT>` concurrently. Each coding worker creates an isolated Git worktree off `<REPO_ROOT>`:
      ```bash
-     git -C /home/matthewb/dev/SH2 fetch origin main
-     git -C /home/matthewb/dev/SH2 worktree add /home/matthewb/dev/SH2-worktrees/<JIRA-KEY> -b mb-u/<Discipline>/<JIRA-KEY> origin/main
-     ln -s /home/matthewb/Documents/SH2-Port/Silent-Hill-2-Restless-Dreams_Win_EN_Full-Rip /home/matthewb/dev/SH2-worktrees/<JIRA-KEY>/Silent-Hill-2-Restless-Dreams_Win_EN_Full-Rip
+     git -C <REPO_ROOT> fetch origin main
+     git -C <REPO_ROOT> worktree add <WORKTREES_DIR>/<JIRA-KEY> -b <discipline>/<JIRA-KEY> origin/main
+     ln -s <SH2_ASSETS_DIR>/Silent-Hill-2-Restless-Dreams_Win_EN_Full-Rip <WORKTREES_DIR>/<JIRA-KEY>/Silent-Hill-2-Restless-Dreams_Win_EN_Full-Rip
      ```
-   - After pushing the branch and opening/verifying the PR, remove the worktree (`git -C /home/matthewb/dev/SH2 worktree remove /home/matthewb/dev/SH2-worktrees/<JIRA-KEY>`) so `/home/matthewb/dev/SH2` stays clean on `main`.
+   - After pushing the branch and opening/verifying the PR, remove the worktree (`git -C <REPO_ROOT> worktree remove <WORKTREES_DIR>/<JIRA-KEY>`) so `<REPO_ROOT>` stays clean on `main`.
 
 ---
 
 ## 4. Software Engineering & Code Quality Standards
 
 ### Reverse-Engineering & Zero-Guessing Ground-Truth Mandate (CRITICAL — 1:1 PARITY)
-**ABSOLUTE RULE — NEVER GUESS:** Never guess, invent, or infer constants, struct offsets, bitflags, `.cld`/`.map`/`.mdl` material IDs, attenuation curves, timing intervals, or state transitions from comments or intuition. Disassemble and verify against Team Silent's binaries and retail assets **before** writing code, and cite exact symbol names + hex addresses in `///` doc comments. Even on `native-upgrade` tickets, every interface to SH2 world/asset data (coordinate axes, `.cld` `Thru`/material semantics, bone anchors, distance bounds, event flags) must be verified 1:1 against `SLUS_202.28` / `sh2pc.exe`; if a parameter has no binary counterpart and is unspecified, ask Matthew rather than guessing.
+**ABSOLUTE RULE — NEVER GUESS:** Never guess, invent, or infer constants, struct offsets, bitflags, `.cld`/`.map`/`.mdl` material IDs, attenuation curves, timing intervals, or state transitions from comments or intuition. Disassemble and verify against Team Silent's binaries and retail assets **before** writing code, and cite exact symbol names + hex addresses in `///` doc comments. Even on `native-upgrade` tickets, every interface to SH2 world/asset data (coordinate axes, `.cld` `Thru`/material semantics, bone anchors, distance bounds, event flags) must be verified 1:1 against `SLUS_202.28` / `sh2pc.exe`; if a parameter has no binary counterpart and is unspecified, ask the Project Lead rather than guessing.
 
 When implementing game mechanics, animations, physics, FSM logic, enemy AI, damage tables, audio, or collision systems:
 1. **Primary Ground Truth: PS2 Debug Prototype ISO (`SLUS_202.28`)**:
@@ -104,4 +104,4 @@ Comprehensive verification performed:
 ### Tech Lead Review Policy & GitHub PR Comments
 - **Mandatory PR Comment:** Tech Lead subagent reviews must **always be posted as comments directly on the GitHub Pull Request** (via GitHub MCP tool `add_issue_comment`), not merely stored in Antigravity chat or scratch artifacts.
 - **Audit Trail & Documentation:** Leaving the review directly on the PR ensures easy documentation, historical traceability, and clear visibility for the Project Lead prior to merging.
-- **Never Self-Merge:** Under no circumstances should an agent self-merge a PR into `main`. Merging is reserved exclusively for the Project Lead (Matthew).
+- **Never Self-Merge:** Under no circumstances should an agent self-merge a PR into `main`. Merging is reserved exclusively for the Project Lead.

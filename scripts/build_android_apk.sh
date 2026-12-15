@@ -101,6 +101,30 @@ CARGO_NDK_ARGS=(
 )
 if [[ "${BUILD_PROFILE}" == "release" ]]; then
     CARGO_NDK_ARGS+=(--release)
+    # Remap local developer paths out of release libsh2_app.so (SH2-266).
+    # Use CARGO_ENCODED_RUSTFLAGS (handles spaces in paths) and always preserve
+    # .cargo/config.toml's Android NDK link args plus any caller RUSTFLAGS.
+    CARGO_HOME_DIR="${CARGO_HOME:-${HOME}/.cargo}"
+    RUSTUP_HOME_DIR="${RUSTUP_HOME:-${HOME}/.rustup}"
+    ANDROID_FLAGS=("-C" "link-arg=-landroid" "-C" "link-arg=-llog")
+    if [[ -n "${RUSTFLAGS:-}" ]]; then
+        # shellcheck disable=SC2206
+        ANDROID_FLAGS+=(${RUSTFLAGS})
+    fi
+    ANDROID_FLAGS+=(
+        "--remap-path-prefix=${HOME}=/build"
+        "--remap-path-prefix=${CARGO_HOME_DIR}=/cargo"
+        "--remap-path-prefix=${RUSTUP_HOME_DIR}=/rustup"
+        "--remap-path-prefix=${REPO_ROOT}=/workspace"
+    )
+    ENCODED_ANDROID_FLAGS=""
+    for flag in "${ANDROID_FLAGS[@]}"; do
+        if [[ -n "${ENCODED_ANDROID_FLAGS}" ]]; then
+            ENCODED_ANDROID_FLAGS+=$'\x1f'
+        fi
+        ENCODED_ANDROID_FLAGS+="${flag}"
+    done
+    export CARGO_ENCODED_RUSTFLAGS="${ENCODED_ANDROID_FLAGS}"
 fi
 if [[ "${ENABLE_DEV_TOOLS}" -eq 0 ]]; then
     CARGO_NDK_ARGS+=(--no-default-features)

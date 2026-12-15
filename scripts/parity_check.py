@@ -93,7 +93,13 @@ def is_audited_src(rel_path: str) -> bool:
     if any(rel_path.startswith(prefix) for prefix in EXEMPT_PREFIXES):
         return False
     base = parts[-1]
-    if base == "tests.rs" or base.endswith("_tests.rs") or "/tests/" in rel_path:
+    if (
+        base == "tests.rs"
+        or base.startswith("tests_")
+        or base.endswith("_tests.rs")
+        or base.endswith("_test.rs")
+        or "/tests/" in rel_path
+    ):
         return False
     return True
 
@@ -158,11 +164,27 @@ def emit_diagnostic(
         print(f"[{tag}] {rel_path}:{line_no}: {message}")
 
 
+INLINE_MOD_RE = re.compile(r"^\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+[a-zA-Z_][a-zA-Z0-9_]*\s*\{")
+
+
 def find_cfg_test_line(lines: list[str]) -> int:
+    """Return 1-based line of the first inline `#[cfg(test)] mod <name> {` block, or len+1."""
+    n = len(lines)
     for idx, line in enumerate(lines, start=1):
-        if "#[cfg(test)]" in line:
-            return idx
-    return len(lines) + 1
+        if "#[cfg(test)]" not in line:
+            continue
+        # Only treat `#[cfg(test)]` as the start of an inline test section when
+        # followed (within 3 lines, skipping attributes/blank lines) by `mod <ident> {`.
+        # This avoids blinding the linter on files that put `#[cfg(test)] mod tests;`
+        # or `#[cfg(test)] pub(crate) use ...;` near the top of the file.
+        for probe in range(idx, min(n, idx + 4)):
+            stripped = lines[probe].strip()
+            if not stripped or stripped.startswith("#[") or stripped.startswith("//"):
+                continue
+            if INLINE_MOD_RE.match(stripped):
+                return idx
+            break
+    return n + 1
 
 
 def audit_file_lines(
@@ -175,7 +197,7 @@ def audit_file_lines(
     test_start = find_cfg_test_line(lines)
     header_window = "\n".join(lines[:25])
     data_table_cited = is_data_table_file(rel_path) and bool(CITATION_RE.search(header_window))
-    is_assets_crate = rel_path.startswith("crates/sh2-assets/src/")
+    is_assets_format = rel_path.startswith("crates/sh2-assets/src/formats/")
 
     if not is_data_table_file(rel_path) and len(lines) > MAX_RECOMMENDED_LOC:
         findings.append(
@@ -198,13 +220,18 @@ def audit_file_lines(
         ctx_end = min(len(lines), line_no + 2)
         window = "\n".join(lines[ctx_start:ctx_end])
 
+        # Exclude the constant declaration's own code RHS from citation matching so a hex
+        # literal like `const FOO: u32 = 0x12345;` cannot self-cite; keep any trailing `//` comment.
+        inline_comment = line.split("//", 1)[1] if "//" in line else ""
+        const_window = "\n".join(lines[ctx_start : line_no - 1]) + "\n" + inline_comment
+
         m = CONST_NUM_RE.match(line)
         if m:
             const_name, raw_val = m.group(1), m.group(2).strip()
             if (
                 not TRIVIAL_LITERAL_RE.match(raw_val)
                 and not data_table_cited
-                and not CITATION_RE.search(window)
+                and not CITATION_RE.search(const_window)
             ):
                 findings.append(
                     Finding(
@@ -232,7 +259,7 @@ def audit_file_lines(
                 )
             )
 
-        if is_assets_crate and ASSETS_SH2EE_LEAK_RE.search(line):
+        if is_assets_format and ASSETS_SH2EE_LEAK_RE.search(line):
             findings.append(
                 Finding(
                     kind="assets_sh2ee_leak",

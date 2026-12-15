@@ -99,8 +99,67 @@ class ParityCheckTests(unittest.TestCase):
     def test_exempt_qa_tooling_paths_skipped(self) -> None:
         self.assertFalse(parity_check.is_audited_src("crates/sh2-app/src/stage_sweep/prefetch.rs"))
         self.assertFalse(parity_check.is_audited_src("crates/sh2-ui/src/dev_console.rs"))
-        self.assertTrue(parity_check.is_audited_src("crates/sh2-app/src/rooms/combat_arena/camera_wiring/lighting/mod.rs"))
+        self.assertFalse(
+            parity_check.is_audited_src("crates/sh2-assets/src/formats/texture/tests_native_sh2ee.rs")
+        )
+        self.assertFalse(parity_check.is_audited_src("crates/sh2-core/src/foo_test.rs"))
+        self.assertTrue(
+            parity_check.is_audited_src(
+                "crates/sh2-app/src/rooms/combat_arena/camera_wiring/lighting/mod.rs"
+            )
+        )
         self.assertTrue(parity_check.is_audited_src("crates/sh2-assets/src/formats/sound/mod.rs"))
+
+    def test_resolver_sh2ee_not_flagged_as_parser_leak(self) -> None:
+        lines = [
+            "pub const SH2EE_PROJECT_URL: &str = \"https://enhanced.townofsilenthill.com/SH2/\";",
+            "// Reads ChainsawSoundFix from d3d8.ini",
+        ]
+        findings = parity_check.audit_file_lines(
+            "crates/sh2-assets/src/resolver/sh2ee.rs",
+            lines,
+            {1, 2},
+        )
+        self.assertEqual(findings, [])
+
+    def test_top_of_file_cfg_test_mod_decl_does_not_blind_linter(self) -> None:
+        lines = [
+            "#[cfg(test)]",
+            "mod tests;",
+            "",
+            "// Uncited constant below a top-level test module declaration.",
+            "pub const MYSTERY_THRESHOLD: f32 = 0.45;",
+        ]
+        findings = parity_check.audit_file_lines(
+            "crates/sh2-app/src/assets.rs",
+            lines,
+            {5},
+        )
+        self.assertEqual([f.kind for f in findings], ["uncited_const"])
+
+    def test_hex_rhs_cannot_self_cite(self) -> None:
+        lines = [
+            "// Magic constant with no binary address.",
+            "pub const MAGIC_MASK: u32 = 0x12345;",
+        ]
+        findings = parity_check.audit_file_lines(
+            "crates/sh2-core/src/foo.rs",
+            lines,
+            {2},
+        )
+        self.assertEqual([f.kind for f in findings], ["uncited_const"])
+
+    def test_unverified_sh23ds_reference_is_caught(self) -> None:
+        lines = [
+            "// Copied shortcut from sh23ds without checking binary.",
+            "let x = 1;",
+        ]
+        findings = parity_check.audit_file_lines(
+            "crates/sh2-core/src/foo.rs",
+            lines,
+            {1},
+        )
+        self.assertEqual([f.kind for f in findings], ["unverified_sh23ds"])
 
 
 if __name__ == "__main__":

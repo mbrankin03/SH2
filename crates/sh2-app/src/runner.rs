@@ -201,6 +201,9 @@ impl ApplicationHandler for SilentHillApp {
                     }
 
                     if !state.menu_ctrl.in_game_active {
+                        if pressed {
+                            state.hide_software_cursor();
+                        }
                         if state.ingame_menus.save_load.is_some() {
                             crate::ingame_menus::handle_key_input_with_repeat(
                                 state,
@@ -219,11 +222,17 @@ impl ApplicationHandler for SilentHillApp {
                     }
 
                     if state.menu_ctrl.in_game_active && state.menu_ctrl.pause_menu.is_open {
+                        if pressed {
+                            state.hide_software_cursor();
+                        }
                         handle_pause_menu_key_input(state, key_code, pressed);
                         return;
                     }
 
                     if state.menu_ctrl.in_game_active && state.ingame_menus.is_any_open() {
+                        if pressed {
+                            state.hide_software_cursor();
+                        }
                         crate::ingame_menus::handle_key_input_with_repeat(
                             state,
                             key_code,
@@ -315,6 +324,7 @@ impl ApplicationHandler for SilentHillApp {
                     .wake_lock
                     .set_active(focused && state.surface.is_some());
                 if !focused {
+                    state.hide_software_cursor();
                     state.clear_held_gameplay_keys();
                     #[cfg(feature = "dev-tools")]
                     {

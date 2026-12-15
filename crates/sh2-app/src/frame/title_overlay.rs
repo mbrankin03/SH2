@@ -156,6 +156,34 @@ pub(super) fn render_title_menu_overlay(
         });
     }
 
+    // Main Menu -> Load renders full-viewport widescreen onto `menu_rasterizer` via the shared
+    // Save/Load overlay path (`SH2-335`), matching in-game Save/Load and keeping mouse hit-testing
+    // (`McCanvas::from_viewport_f32(win_w, win_h)`) 1:1 aligned on 16:9 / 21:9 monitors.
+    if phase == TitlePhase::LoadMenu {
+        if state.ingame_menus.save_load.is_none() {
+            crate::ingame_menus::open_save_load(state, sh2_ui::SaveLoadMode::Load);
+        }
+        if let Some(ref mut sl) = state.ingame_menus.save_load {
+            sl.tick(dt_sec);
+        }
+        let fade = state.menu_ctrl.title_sm.fade_alpha.clamp(0.0, 1.0);
+        let scrim_alpha = if fade < 0.999 {
+            ((1.0 - fade) * 255.0).round() as u8
+        } else {
+            0
+        };
+        let fade_overlay = (scrim_alpha > 0).then_some(([0u8, 0u8, 0u8], scrim_alpha));
+        let font = sh2_ui::AtlasFont::shared(None);
+        crate::ingame_menus::render_save_load_overlay(
+            state,
+            encoder,
+            surface_view,
+            font,
+            fade_overlay,
+        );
+        return;
+    }
+
     // Render dynamic 2D overlay at 1920x1440 (exact 4:3) into centered `ps2_ui_viewport()`
     // so Title, Difficulty, Options, Credits, ExitConfirm, and Loading stay 4K-sharp with zero stretch on any monitor.
     // During `SplashIntro`, only render the 2D fallback text if the `.tex` logo is unavailable on disk.
@@ -164,33 +192,21 @@ pub(super) fn render_title_menu_overlay(
             state.draw_fullscreen_dim_scrim(encoder, surface_view, 165);
         }
 
-        // Tick LoadMenu state ONCE per frame with real `dt_sec` BEFORE computing `static_fp`
-        // so blink, scroll, and status timers never freeze or double-tick (`SH2-296`).
-        if phase == TitlePhase::LoadMenu {
-            if state.ingame_menus.save_load.is_none() {
-                crate::ingame_menus::open_save_load(state, sh2_ui::SaveLoadMode::Load);
-            }
-            if let Some(ref mut sl) = state.ingame_menus.save_load {
-                sl.tick(dt_sec);
-            }
-        }
-
         // Compute state fingerprint for static/low-frequency title phases so unchanged frames skip
         // clearing, rasterizing, and uploading the 11.06 MB 1920x1440 inventory texture (`SH2-177`, `SH2-296`).
         let rast_vp = (
             state.inventory_rasterizer.width,
             state.inventory_rasterizer.height,
         );
-        let savebg_tex = state
-            .ingame_menus
-            .cached_savebg_tex
-            .as_ref()
-            .map(|(w, h, rgba)| (rgba.as_slice(), *w, *h));
+        // Omit software cursor during `TitlePhase::TransitionToGame` (`SH2:EE` `Overlay.cpp:426`, `SH2-336`).
+        let cursor_pos = if phase == TitlePhase::TransitionToGame {
+            None
+        } else {
+            state.visible_software_cursor_pos()
+        };
         let static_fp = compute_title_overlay_fingerprint(&TitleOverlayFingerprintInput {
             title_sm: &state.menu_ctrl.title_sm,
             options_menu: &state.menu_ctrl.options_menu,
-            save_load: state.ingame_menus.save_load.as_ref(),
-            savebg_tex,
             rast_vp,
             ui_vp,
             bg_vp,
@@ -198,7 +214,7 @@ pub(super) fn render_title_menu_overlay(
             enhanced_title,
             has_active_title_bg,
             has_button_sprites: state.button_sprites.is_some(),
-            last_cursor_pos: state.last_cursor_pos,
+            last_cursor_pos: cursor_pos,
         });
 
         let needs_redraw = match static_fp {
@@ -287,21 +303,6 @@ pub(super) fn render_title_menu_overlay(
                         &mut state.inventory_rasterizer,
                     );
                 }
-                TitlePhase::LoadMenu => {
-                    let bg = state
-                        .ingame_menus
-                        .cached_savebg_tex
-                        .as_ref()
-                        .map(|(w, h, rgba)| (rgba.as_slice(), *w, *h));
-                    if let Some(ref sl) = state.ingame_menus.save_load {
-                        sh2_ui::draw_save_load_screen(
-                            sl,
-                            bg,
-                            font,
-                            &mut state.inventory_rasterizer,
-                        );
-                    }
-                }
                 TitlePhase::TestRoomsSelect => {
                     sh2_ui::draw_test_rooms_screen(
                         &state.menu_ctrl.title_sm,
@@ -353,7 +354,7 @@ pub(super) fn render_title_menu_overlay(
                 }
                 _ => {}
             }
-            if let Some((mx, my)) = state.last_cursor_pos {
+            if let Some((mx, my)) = cursor_pos {
                 let norm_x = (mx as f32 - ui_vp.0) / ui_vp.2.max(1.0);
                 let norm_y = (my as f32 - ui_vp.1) / ui_vp.3.max(1.0);
                 sh2_ui::menu::draw_pc_mouse_cursor(&mut state.inventory_rasterizer, norm_x, norm_y);

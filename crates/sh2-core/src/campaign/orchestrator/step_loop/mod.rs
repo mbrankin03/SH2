@@ -362,4 +362,112 @@ impl CampaignOrchestrator {
             }
         }
     }
+
+    /// Advances only the screen-fade timer while the Red Square Save UI is open or exiting,
+    /// without stepping 3D gameplay or emitting [`CampaignEffects`] (`SH2-335`, preserving
+    /// `SH2-210` resident NPC/prop caches).
+    ///
+    /// # Ground Truth
+    /// - `SLUS_202.28` `mcSaveMenu` (`0x00242c70`, `MC/mc_menu.c:85, 110, 449, 745-762`) &
+    ///   `mcMenuControl` (`0x00244710`): ticks the `1.5s` pure-red fade-in (`0xc`) and `1.5s`
+    ///   black exit fade-out every frame while 3D gameplay is frozen.
+    /// - `sh2pc.exe` `FUN_00453d60` (`0x00453d60`, `sh2pc_00450000.c:2545, 2551-2561`): waits for
+    ///   `FUN_004eecb0() != 0` (fade complete) before dispatching `FUN_0044fcc0()` input.
+    /// - `SLUS_202.28` `EventExecSave` step `6` (`0x001aab10`) / `sh2pc.exe` `FUN_0048c1d0`
+    ///   (`0x0048c1d0`): once exit fade-out reaches black, clears `active_save_point_name_id`,
+    ///   unlocks player control, starts the `1.2s` black return fade-in
+    ///   (`SAVE_RETURN_FADE_IN_BLACK_DURATION_SECS`), and returns to [`CampaignPhase::ActiveGameplay`].
+    pub fn tick_save_menu_fade(&mut self, dt_sec: f32) {
+        if dt_sec <= 0.0
+            || !matches!(
+                self.phase,
+                CampaignPhase::OverlayMenu(OverlayMenuKind::Save) | CampaignPhase::SaveMenuFadeOut
+            )
+        {
+            return;
+        }
+        self.fade.tick(dt_sec);
+        if self.phase == CampaignPhase::SaveMenuFadeOut && self.fade.is_fully_black() {
+            self.active_save_point_name_id = None;
+            self.player_locked = false;
+            self.fade.start_fade_in_colored(
+                FadeColor::Black,
+                SAVE_RETURN_FADE_IN_BLACK_DURATION_SECS,
+                self.delayed_fade_in_fix,
+            );
+            self.phase = CampaignPhase::ActiveGameplay;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::{ActionDifficulty, OutdoorStreamingMode, RiddleDifficulty};
+    use crate::scenario::ScenarioKind;
+
+    fn test_orchestrator() -> CampaignOrchestrator {
+        CampaignOrchestrator::new_game(
+            ScenarioKind::LetterFromSilentHeaven,
+            ActionDifficulty::Normal,
+            RiddleDifficulty::Normal,
+            OutdoorStreamingMode::default(),
+            false,
+        )
+    }
+
+    #[test]
+    fn sh2_335_tick_save_menu_fade_completes_red_fade_in_and_black_exit_fade_out() {
+        let mut orch = test_orchestrator();
+        orch.phase = CampaignPhase::OverlayMenu(OverlayMenuKind::Save);
+        orch.fade
+            .start_fade_in_colored(FadeColor::Red, SAVE_FADE_IN_RED_DURATION_SECS, false);
+        assert!(!orch.fade.is_fully_clear());
+        assert_eq!(orch.fade.rgb_u8(), [255, 0, 0]);
+
+        // Zero/negative dt is a no-op.
+        let alpha_before = orch.fade.black_alpha();
+        orch.tick_save_menu_fade(0.0);
+        assert_eq!(orch.fade.black_alpha(), alpha_before);
+
+        // Advance 1.5s red fade-in to completion in 60 Hz steps.
+        for _ in 0..95 {
+            orch.tick_save_menu_fade(1.0 / 60.0);
+        }
+        assert!(
+            orch.fade.is_fully_clear(),
+            "1.5s red fade-in must clear so Save UI input unlocks"
+        );
+        assert_eq!(
+            orch.phase,
+            CampaignPhase::OverlayMenu(OverlayMenuKind::Save)
+        );
+
+        // Begin exit fade-out (`SaveMenuFadeOut`) and verify it reaches `ActiveGameplay`
+        // with `player_locked = false` and starts the 1.2s black return fade-in.
+        orch.active_save_point_name_id = Some(2);
+        orch.player_locked = true;
+        orch.begin_save_menu_exit();
+        assert_eq!(orch.phase, CampaignPhase::SaveMenuFadeOut);
+
+        for _ in 0..95 {
+            orch.tick_save_menu_fade(1.0 / 60.0);
+        }
+        assert_eq!(orch.phase, CampaignPhase::ActiveGameplay);
+        assert!(!orch.player_locked);
+        assert_eq!(orch.active_save_point_name_id, None);
+        assert_eq!(orch.fade.rgb_u8(), [0, 0, 0]);
+        assert!(!orch.fade.is_fully_clear());
+    }
+
+    #[test]
+    fn sh2_335_tick_save_menu_fade_is_noop_outside_save_phases() {
+        let mut orch = test_orchestrator();
+        orch.phase = CampaignPhase::ActiveGameplay;
+        orch.fade
+            .start_fade_in_colored(FadeColor::Black, 1.2, false);
+        let alpha_before = orch.fade.black_alpha();
+        orch.tick_save_menu_fade(0.5);
+        assert_eq!(orch.fade.black_alpha(), alpha_before);
+    }
 }

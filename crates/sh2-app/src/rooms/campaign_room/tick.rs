@@ -215,16 +215,35 @@ pub(super) fn tick_and_render_3d(
         }
     }
 
+    #[cfg(feature = "dev-tools")]
+    let photo_mode_pauses_gameplay = state.photo_mode.active
+        && (!state.photo_mode.in_cutscene || state.photo_mode.director.cutscene_paused);
+    #[cfg(not(feature = "dev-tools"))]
+    let photo_mode_pauses_gameplay = false;
+
     let effects = if let Some(mut orch) = state.campaign_orchestrator.take() {
-        let eff = step_campaign_orchestrator_if_unpaused(
-            &mut orch,
-            &mut state.sim_core,
-            &tick_input,
-            campaign_dt_sec,
-            streaming_mode,
-            delayed_fade_in,
-            is_paused,
-        );
+        let eff = if is_paused {
+            // `SLUS_202.28` `mcSaveMenu` (`0x00242c70`) / `sh2pc.exe` `FUN_00453d60`
+            // (`0x00453d60`): advance only the `1.5s` red fade-in / `1.5s` black exit fade-out
+            // while 3D gameplay is paused so the Save UI never deadlocks (`SH2-335`) and never
+            // emits empty `CampaignEffects` (`SH2-210`).
+            if !state.menu_ctrl.pause_menu.is_open && !photo_mode_pauses_gameplay && !dt.is_zero() {
+                let real_campaign_dt_sec = dt.as_secs_f32().min(2.0 / 60.0);
+                orch.delayed_fade_in_fix = delayed_fade_in;
+                orch.tick_save_menu_fade(real_campaign_dt_sec);
+            }
+            None
+        } else {
+            step_campaign_orchestrator_if_unpaused(
+                &mut orch,
+                &mut state.sim_core,
+                &tick_input,
+                campaign_dt_sec,
+                streaming_mode,
+                delayed_fade_in,
+                false,
+            )
+        };
         state.campaign_orchestrator = Some(orch);
         eff
     } else {
@@ -321,9 +340,8 @@ pub(super) fn tick_and_render_3d(
             );
         }
         Some(CampaignPhase::SaveMenuFadeOut) => {
-            if let Some(ref mut sl) = state.ingame_menus.save_load {
-                sl.tick(dt_sec);
-            }
+            // `frame/mod.rs` -> `state.ingame_menus.tick(real_dt)` already ticks `save_load`
+            // once per frame with real `dt` (`SH2-335`).
         }
         Some(CampaignPhase::OverlayMenu(OverlayMenuKind::Save)) => {
             if state.ingame_menus.save_load.is_none() {
@@ -332,9 +350,6 @@ pub(super) fn tick_and_render_3d(
                     state,
                     sh2_ui::SaveLoadMode::Save,
                 ));
-            }
-            if let Some(ref mut sl) = state.ingame_menus.save_load {
-                sl.tick(dt_sec);
             }
         }
         Some(CampaignPhase::OverlayMenu(OverlayMenuKind::Map)) => {

@@ -283,7 +283,7 @@ pub(super) fn present_to_surface(
             fp_hash.write_f32(vp.1);
             fp_hash.write_f32(vp.2);
             fp_hash.write_f32(vp.3);
-            fp_hash.write_opt_cursor(state.last_cursor_pos);
+            fp_hash.write_opt_cursor(state.visible_software_cursor_pos());
             let fp = fp_hash.finish();
 
             let needs_redraw = state.inventory_overlay_fingerprint != Some(fp);
@@ -306,7 +306,7 @@ pub(super) fn present_to_surface(
                     );
                 }
 
-                if let Some((mx, my)) = state.last_cursor_pos {
+                if let Some((mx, my)) = state.visible_software_cursor_pos() {
                     let norm_x = (mx as f32 - vp.0) / vp.2.max(1.0);
                     let norm_y = (my as f32 - vp.1) / vp.3.max(1.0);
                     sh2_ui::menu::draw_pc_mouse_cursor(

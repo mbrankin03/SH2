@@ -234,7 +234,20 @@ pub(super) fn handle_save_load_key(state: &mut AppState, key_code: KeyCode) {
     let nav = match key_code {
         KeyCode::Delete | KeyCode::KeyX => {
             if let Some(ref mut sl) = state.ingame_menus.save_load {
-                sl.request_delete();
+                if sl.step == sh2_ui::SaveLoadStep::SelectSlot {
+                    // `SLUS_202.28` `mcSaveMenu` (`0x00242c70`, `MC/mc_menu.c:157-166`) /
+                    // `sh2pc.exe` `FUN_00453d60` (`0x00453d60`): `mcSoundDecide` (`0x2712`) on an
+                    // existing slot, `mcSoundError` (`0x00247970`, `SeCall(1.0f, 0x2715, 0)`) on
+                    // `"New Save"` or empty card.
+                    if sl.request_delete() {
+                        emit_menu_sound(state, MenuSoundCue::Confirm, "SaveLoad");
+                    } else if let (Some(ref mut eng), Some(ref bank)) =
+                        (&mut state.audio_engine, &state.audio_bank)
+                    {
+                        const MC_SOUND_ERROR_SE_ID: u32 = 0x2715;
+                        let _ = bank.play_se_id(eng, MC_SOUND_ERROR_SE_ID, 1.0);
+                    }
+                }
             }
             return;
         }

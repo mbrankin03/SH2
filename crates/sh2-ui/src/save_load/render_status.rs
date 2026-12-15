@@ -286,6 +286,20 @@ pub(super) fn draw_status(
                         false,
                     );
                 }
+                // Subtle delete control hint below the 2-row slot metadata (`SH2-335`),
+                // placed at `y_512 = 480.0` inside the visible `16..=496` `McCanvas` band.
+                if screen.step == SaveLoadStep::SelectSlot {
+                    let hint_px = c.hi(20.0).max(10);
+                    font.draw_line_centered_aspect(
+                        rasterizer,
+                        "Del / Select: Delete Save",
+                        (c.xi(256.0), c.yi(480.0).saturating_sub(hint_px / 2)),
+                        hint_px,
+                        x_scale,
+                        COLOR_STATUS_GRADIENT,
+                        false,
+                    );
+                }
             } else if screen.mode == SaveLoadMode::Save {
                 // `mcDrawStatus:1735-1742`: `(0x100, 0x194)` h+v centered.
                 font.draw_line_centered_aspect(

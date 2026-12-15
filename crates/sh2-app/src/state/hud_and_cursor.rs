@@ -88,6 +88,23 @@ impl AppState {
         }
     }
 
+    /// Returns the physical-pixel pointer coordinates when the software menu cursor is currently
+    /// visible, or `None` when hidden during controller/keyboard navigation (`SH2-336`).
+    #[inline]
+    pub(crate) fn visible_software_cursor_pos(&self) -> Option<(f64, f64)> {
+        self.menu_cursor
+            .is_visible()
+            .then_some(self.last_cursor_pos)
+            .flatten()
+    }
+
+    /// Hides the software menu cursor and latches the current pointer position as the wake anchor
+    /// (`SH2-336`).
+    #[inline]
+    pub(crate) fn hide_software_cursor(&mut self) {
+        self.menu_cursor.hide(self.last_cursor_pos);
+    }
+
     /// Returns whether the host OS mouse cursor should be visible (`SH2-236`).
     ///
     /// Menus render their own software cursor (`sh2_ui::menu::draw_pc_mouse_cursor`) and all
@@ -144,6 +161,7 @@ impl AppState {
             if grabbed {
                 self.set_cursor_visible_if_changed(false);
             }
+            self.hide_software_cursor();
             self.cursor_grabbed_for_camera = true;
         } else {
             let _ = self

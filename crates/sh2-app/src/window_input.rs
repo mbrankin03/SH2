@@ -29,6 +29,7 @@ pub(crate) fn handle_mouse_input(
     }
 
     if pressed && !state.menu_ctrl.in_game_active {
+        state.menu_cursor.on_mouse_button_or_wheel();
         // Left/right click cancels Title Screen attract-mode `open.bik` (`MoviePlayOPMovie` `0x00287910`)
         if state.menu_ctrl.title_sm.attract_movie_requested
             && state.fmv_session.is_some()
@@ -110,6 +111,7 @@ pub(crate) fn handle_mouse_input(
             event_loop.exit();
         }
     } else if pressed && state.menu_ctrl.in_game_active && state.menu_ctrl.pause_menu.is_open {
+        state.menu_cursor.on_mouse_button_or_wheel();
         if button == MouseButton::Right {
             menu_events::handle_pause_menu_right_click(state);
         } else if button == MouseButton::Left {
@@ -118,6 +120,7 @@ pub(crate) fn handle_mouse_input(
             }
         }
     } else if pressed && state.menu_ctrl.in_game_active && state.ingame_menus.is_any_open() {
+        state.menu_cursor.on_mouse_button_or_wheel();
         if button == MouseButton::Right {
             if state.ingame_menus.options_from_inventory {
                 ingame_menus::handle_key_input(state, winit::keyboard::KeyCode::Escape, true);
@@ -160,19 +163,23 @@ pub(crate) fn handle_cursor_moved(state: &mut AppState, position: PhysicalPositi
         state.last_cursor_pos = Some((position.x, position.y));
         return;
     }
-    let vw = state.surface_config.width.max(1) as f32;
-    let vh = state.surface_config.height.max(1) as f32;
-    if !state.menu_ctrl.in_game_active && state.ingame_menus.save_load.is_some() {
-        ingame_menus::handle_mouse_move(state, position.x as f32, position.y as f32);
-    } else if !state.menu_ctrl.in_game_active || state.menu_ctrl.pause_menu.is_open {
-        let cue = state
-            .menu_ctrl
-            .handle_mouse_move(position.x as f32, position.y as f32, vw, vh);
-        if cue != sh2_ui::menu::MenuSoundCue::None {
-            emit_menu_sound(state, cue, "MenuHover");
+    let cursor_active = state.menu_cursor.on_cursor_moved((position.x, position.y));
+    if cursor_active {
+        let vw = state.surface_config.width.max(1) as f32;
+        let vh = state.surface_config.height.max(1) as f32;
+        if !state.menu_ctrl.in_game_active && state.ingame_menus.save_load.is_some() {
+            ingame_menus::handle_mouse_move(state, position.x as f32, position.y as f32);
+        } else if !state.menu_ctrl.in_game_active || state.menu_ctrl.pause_menu.is_open {
+            let cue =
+                state
+                    .menu_ctrl
+                    .handle_mouse_move(position.x as f32, position.y as f32, vw, vh);
+            if cue != sh2_ui::menu::MenuSoundCue::None {
+                emit_menu_sound(state, cue, "MenuHover");
+            }
+        } else if state.menu_ctrl.in_game_active && state.ingame_menus.is_any_open() {
+            ingame_menus::handle_mouse_move(state, position.x as f32, position.y as f32);
         }
-    } else if state.menu_ctrl.in_game_active && state.ingame_menus.is_any_open() {
-        ingame_menus::handle_mouse_move(state, position.x as f32, position.y as f32);
     }
     #[cfg(feature = "dev-tools")]
     if let Some((last_x, last_y)) = state.last_cursor_pos {
@@ -246,6 +253,7 @@ pub(crate) fn handle_mouse_wheel(state: &mut AppState, delta: MouseScrollDelta) 
             0
         };
         if steps != 0 {
+            state.menu_cursor.on_mouse_button_or_wheel();
             if state.ingame_menus.options_from_inventory
                 || state.ingame_menus.save_load.is_some()
                 || state.ingame_menus.inventory.is_open

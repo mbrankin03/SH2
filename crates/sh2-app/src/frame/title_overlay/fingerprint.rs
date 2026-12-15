@@ -6,8 +6,6 @@ use sh2_ui::menu::TitlePhase;
 pub(super) struct TitleOverlayFingerprintInput<'a> {
     pub title_sm: &'a sh2_ui::menu::TitleStateMachine,
     pub options_menu: &'a sh2_ui::OptionsMenu,
-    pub save_load: Option<&'a sh2_ui::SaveLoadScreen>,
-    pub savebg_tex: Option<(&'a [u8], usize, usize)>,
     pub rast_vp: (usize, usize),
     pub ui_vp: (f32, f32, f32, f32),
     pub bg_vp: (f32, f32, f32, f32),
@@ -95,38 +93,6 @@ pub(super) fn compute_title_overlay_fingerprint(
             h.write_bool(sm.extra_riddle_toggle_bit);
             Some(h.finish())
         }
-        TitlePhase::LoadMenu => {
-            let mut h = sh2_ui::UiFingerprintHasher::with_tag(0x5449_544C_454C_4F41);
-            h.write_usize(inp.rast_vp.0);
-            h.write_usize(inp.rast_vp.1);
-            h.write_f32(inp.ui_vp.0);
-            h.write_f32(inp.ui_vp.1);
-            h.write_f32(inp.ui_vp.2);
-            h.write_f32(inp.ui_vp.3);
-            h.write_opt_texture(inp.savebg_tex);
-            h.write_opt_cursor(inp.last_cursor_pos);
-            if let Some(sl) = inp.save_load {
-                h.write_u8(1);
-                h.write_u8(sl.mode as u8);
-                h.write_u8(sl.step as u8);
-                h.write_usize(sl.active_card);
-                h.write_usize(sl.cursor_row);
-                h.write_usize(sl.scroll_top);
-                h.write_u8(sl.add_info_mode as u8);
-                h.write_u8(sl.yes_no as u8);
-                h.write_u8(sl.scenario as u8);
-                h.write_i32(sh2_ui::save_load::mc_get_blink_alpha(sl.blink_phase));
-                h.write_i32((sl.scroll_anim * 255.0).round() as i32);
-                h.write_i32(sl.status_timer_frames);
-                if let Some(ref msg) = sl.status_message {
-                    h.write_str(msg);
-                }
-                h.write_usize(sl.slots.len());
-            } else {
-                h.write_u8(0);
-            }
-            Some(h.finish())
-        }
         TitlePhase::OptionsMenu => {
             let mut h = sh2_ui::UiFingerprintHasher::with_tag(0x5449_544C_454F_5054);
             h.write_u64(sh2_ui::options_render_fingerprint(
@@ -195,14 +161,12 @@ mod tests {
     fn make_input<'a>(
         title_sm: &'a sh2_ui::menu::TitleStateMachine,
         options_menu: &'a sh2_ui::OptionsMenu,
-        save_load: Option<&'a sh2_ui::SaveLoadScreen>,
         enhanced_title: bool,
+        last_cursor_pos: Option<(f64, f64)>,
     ) -> TitleOverlayFingerprintInput<'a> {
         TitleOverlayFingerprintInput {
             title_sm,
             options_menu,
-            save_load,
-            savebg_tex: None,
             rast_vp: (1920, 1440),
             ui_vp: (320.0, 0.0, 1920.0, 1440.0),
             bg_vp: (0.0, 0.0, 2560.0, 1440.0),
@@ -210,7 +174,7 @@ mod tests {
             enhanced_title,
             has_active_title_bg: true,
             has_button_sprites: true,
-            last_cursor_pos: None,
+            last_cursor_pos,
         }
     }
 
@@ -224,54 +188,41 @@ mod tests {
         // Inside a cosine plateau (`cos(0.01..0.05) * 63 + 191` truncates to `253`), a 240 Hz
         // step produces the exact same quantized `selection_pulse_u8()` so non-enhanced title
         // skips redundant 11 MB uploads.
-        let fp_a = compute_title_overlay_fingerprint(&make_input(&sm, &opts, None, false));
+        let fp_a = compute_title_overlay_fingerprint(&make_input(&sm, &opts, false, None));
         assert!(fp_a.is_some());
         sm.pulse_phase_rad = 0.05;
-        let fp_b = compute_title_overlay_fingerprint(&make_input(&sm, &opts, None, false));
+        let fp_b = compute_title_overlay_fingerprint(&make_input(&sm, &opts, false, None));
         assert_eq!(fp_a, fp_b);
 
         // Once pulse advances enough to change `selection_pulse_u8()`, fingerprint MUST change
         // even when `enhanced_title == false` so the pulse animation never freezes.
         sm.pulse_phase_rad = 1.0;
-        let fp_c = compute_title_overlay_fingerprint(&make_input(&sm, &opts, None, false));
+        let fp_c = compute_title_overlay_fingerprint(&make_input(&sm, &opts, false, None));
         assert_ne!(fp_a, fp_c);
 
         // Selection index change invalidates immediately.
         sm.main_menu_index = 1;
-        let fp_d = compute_title_overlay_fingerprint(&make_input(&sm, &opts, None, false));
+        let fp_d = compute_title_overlay_fingerprint(&make_input(&sm, &opts, false, None));
         assert_ne!(fp_c, fp_d);
 
         // Enhanced title logo pulse tracks `elapsed_timer` quantized to 8-bit alpha.
         sm.elapsed_timer = 0.0;
-        let fp_e1 = compute_title_overlay_fingerprint(&make_input(&sm, &opts, None, true));
+        let fp_e1 = compute_title_overlay_fingerprint(&make_input(&sm, &opts, true, None));
         sm.elapsed_timer = 1.5;
-        let fp_e2 = compute_title_overlay_fingerprint(&make_input(&sm, &opts, None, true));
+        let fp_e2 = compute_title_overlay_fingerprint(&make_input(&sm, &opts, true, None));
         assert_ne!(fp_e1, fp_e2);
     }
 
     #[test]
-    fn sh2_296_load_menu_fingerprint_quantizes_blink_and_tracks_cursor() {
+    fn sh2_336_title_overlay_fingerprint_changes_with_cursor_visibility() {
         let mut sm = sh2_ui::menu::TitleStateMachine::new();
-        sm.phase = TitlePhase::LoadMenu;
+        sm.phase = TitlePhase::MainMenu;
         let opts = sh2_ui::OptionsMenu::new(sh2_core::config::AppConfig::default());
-        let mut sl = sh2_ui::SaveLoadScreen::new(
-            sh2_ui::SaveLoadMode::Load,
-            sh2_core::scenario::ScenarioKind::LetterFromSilentHeaven,
-            sh2_ui::SaveLoadConfig::default(),
-        );
-        sl.blink_phase = 0.0;
-        let fp_a = compute_title_overlay_fingerprint(&make_input(&sm, &opts, Some(&sl), false));
-        assert!(fp_a.is_some());
 
-        // Tiny blink phase increment within the same `mc_get_blink_alpha` bucket (`0..=32`) keeps
-        // fingerprint stable.
-        sl.blink_phase = 0.001;
-        let fp_b = compute_title_overlay_fingerprint(&make_input(&sm, &opts, Some(&sl), false));
-        assert_eq!(fp_a, fp_b);
-
-        // Advancing blink phase into a new `mc_get_blink_alpha` bucket invalidates.
-        sl.blink_phase = 0.5;
-        let fp_c = compute_title_overlay_fingerprint(&make_input(&sm, &opts, Some(&sl), false));
-        assert_ne!(fp_a, fp_c);
+        let fp_hidden = compute_title_overlay_fingerprint(&make_input(&sm, &opts, false, None));
+        let fp_visible =
+            compute_title_overlay_fingerprint(&make_input(&sm, &opts, false, Some((960.0, 540.0))));
+        assert!(fp_hidden.is_some());
+        assert_ne!(fp_hidden, fp_visible);
     }
 }

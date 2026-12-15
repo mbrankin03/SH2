@@ -37,7 +37,17 @@ pub use shadow::{
 };
 
 use sh2_core::config::FogQuality;
-use sh2_core::fog::{Ps2FogLayerParams, RoomFogEvaluation};
+use sh2_core::fog::{ModernCameraFogCompensation, Ps2FogLayerParams, RoomFogEvaluation};
+
+/// Low 8-bit mask for [`FogUniforms::curve_type`] selecting the depth-fog falloff curve
+/// (`0` = PS2 Hyperbolic `FA/z + FB`, `1` = Exponential, `2` = Exponential Squared).
+pub const FOG_CURVE_KIND_MASK: u32 = 0xFF;
+
+/// Bit 8 (`0x100`) flag in [`FogUniforms::curve_type`] instructing GPU depth-fog shaders to
+/// evaluate radial Euclidean distance `length(world_pos - cam_pos)` instead of planar `view_z`
+/// for wide-FOV modern cameras (OTS / First-Person, `SH2-339`). Strictly `0` in `ClassicPs2Rail`
+/// and cutscenes.
+pub const FOG_CURVE_FLAG_RADIAL_DISTANCE: u32 = 1 << 8;
 
 /// Uniform buffer for the multi-layered & volumetric fog compute shader.
 ///
@@ -202,6 +212,31 @@ impl FogUniforms {
             FogQuality::ClassicPs2 => 1,
             FogQuality::ModernVolumetric => self.step_count.max(16),
         };
+    }
+
+    /// Applies modern-camera (OTS / First-Person) depth-fog bound compensation and radial
+    /// distance flag in place (`SH2-339`).
+    ///
+    /// Strictly a no-op (bit-identical) when `comp == ModernCameraFogCompensation::NONE`
+    /// (`ClassicPs2Rail`, cutscenes, external handoffs, or when disabled).
+    pub fn apply_modern_camera_compensation(&mut self, comp: &ModernCameraFogCompensation) {
+        if comp.delta_d_mm > 0.0 {
+            let (adj_near, adj_far) = sh2_core::fog::compensate_fog_bounds_for_modern_camera(
+                self.fog_near,
+                self.fog_far,
+                comp.delta_d_mm,
+                comp.min_near_mm,
+            );
+            let fog_min = self.depth_fog_params[2];
+            let fog_max = self.depth_fog_params[3];
+            self.set_depth_fog_bounds(adj_near, adj_far, fog_min, fog_max);
+        }
+        if comp.use_radial_distance {
+            self.curve_type =
+                (self.curve_type & FOG_CURVE_KIND_MASK) | FOG_CURVE_FLAG_RADIAL_DISTANCE;
+        } else {
+            self.curve_type &= FOG_CURVE_KIND_MASK;
+        }
     }
 }
 

@@ -22,6 +22,9 @@
 //!   Blue Creek Room 209 flashlight near-plane shift (`3000.0 -> 4200.0`), and Final Boss Arena
 //!   upper-scaffolding camera elevation switch (`cam_pos_y < -15750.0`).
 
+mod camera_compensation;
+#[cfg(test)]
+mod camera_compensation_tests;
 mod constants;
 mod eval;
 mod gating;
@@ -32,6 +35,7 @@ pub mod wind;
 #[cfg(test)]
 mod tests;
 
+pub use camera_compensation::*;
 pub use constants::*;
 pub use eval::*;
 pub use gating::*;

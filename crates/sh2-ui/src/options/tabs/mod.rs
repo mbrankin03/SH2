@@ -14,7 +14,7 @@ impl OptionsMenu {
     pub fn item_count(&self) -> usize {
         match self.active_tab {
             OptionsTab::Root => 11,
-            OptionsTab::Video => 38,
+            OptionsTab::Video => 39,
             OptionsTab::Audio => {
                 if self.audio_pack_status.both_detected() {
                     13
@@ -336,6 +336,14 @@ impl OptionsMenu {
                     "ON (720p / Low-VRAM)"
                 } else {
                     "OFF (Desktop)"
+                }),
+            )),
+            38 => Some((
+                "Modern Camera Fog Sync",
+                Cow::Borrowed(if v.modern_camera_fog_compensation {
+                    "ON (Match PS2 Rail)"
+                } else {
+                    "OFF (PS2 1:1)"
                 }),
             )),
             _ => None,

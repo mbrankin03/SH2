@@ -108,6 +108,7 @@ impl AppConfig {
                 self.video.enable_enhanced_rain = false;
                 self.video.enable_enhanced_title_screen = false;
                 self.video.enable_forward_fog_parallax = false;
+                self.video.modern_camera_fog_compensation = false;
                 self.video.contact_gtao = false;
                 self.video.clustered_lighting = false;
                 self.video.anti_aliasing = AntiAliasingMode::Off;
@@ -174,6 +175,7 @@ impl AppConfig {
                 self.video.enable_enhanced_rain = true;
                 self.video.enable_enhanced_title_screen = true;
                 self.video.enable_forward_fog_parallax = false;
+                self.video.modern_camera_fog_compensation = false;
                 self.video.contact_gtao = false;
                 self.video.clustered_lighting = false;
                 self.video.anti_aliasing = AntiAliasingMode::Off;
@@ -236,6 +238,7 @@ impl AppConfig {
                 self.video.enable_enhanced_rain = true;
                 self.video.enable_enhanced_title_screen = true;
                 self.video.enable_forward_fog_parallax = true;
+                self.video.modern_camera_fog_compensation = true;
                 self.video.contact_gtao = true;
                 self.video.clustered_lighting = true;
                 self.video.anti_aliasing = AntiAliasingMode::SmaaHigh;
@@ -299,6 +302,7 @@ impl AppConfig {
             && !self.video.enable_enhanced_rain
             && !self.video.enable_enhanced_title_screen
             && !self.video.enable_forward_fog_parallax
+            && !self.video.modern_camera_fog_compensation
             && !self.video.contact_gtao
             && !self.video.clustered_lighting
             && self.video.anti_aliasing == AntiAliasingMode::Off
@@ -352,6 +356,7 @@ impl AppConfig {
             && !self.video.enable_spark_flash_lights
             && self.video.enable_enhanced_rain
             && !self.video.enable_forward_fog_parallax
+            && !self.video.modern_camera_fog_compensation
             && !self.video.contact_gtao
             && !self.video.clustered_lighting
             && self.video.anti_aliasing == AntiAliasingMode::Off
@@ -405,6 +410,7 @@ impl AppConfig {
             && self.video.enable_spark_flash_lights
             && self.video.enable_enhanced_rain
             && self.video.enable_forward_fog_parallax
+            && self.video.modern_camera_fog_compensation
             && self.video.contact_gtao
             && self.video.clustered_lighting
             && self.video.anti_aliasing == AntiAliasingMode::SmaaHigh

@@ -364,19 +364,22 @@ fn fs_opaque(in: VertexOutput) -> @location(0) vec4<f32> {
 fn fs_transparent_fogged(in: VertexOutput) -> @location(0) vec4<f32> {
     let shaded = shade_geometry_fragment(in);
     let view_z = 1.0 / max(in.clip_position.w, 1e-6);
+    let curve_kind = fog.curve_type & 0xFFu;
+    let use_radial = (fog.curve_type & 0x100u) != 0u;
+    let fog_dist = select(view_z, length(in.world_pos - camera.cam_pos.xyz), use_radial);
     let fog_min = min(fog.depth_fog_params.z, fog.depth_fog_params.w);
     let fog_max = max(fog.depth_fog_params.z, fog.depth_fog_params.w);
     let span = max(1e-4, fog.fog_far - fog.fog_near);
     var base_curve: f32;
-    if (fog.curve_type == 0u && fog.fog_near > 1e-4 && fog.fog_far > fog.fog_near + 1e-4) {
+    if (curve_kind == 0u && fog.fog_near > 1e-4 && fog.fog_far > fog.fog_near + 1e-4) {
         let persp_fa = (fog.fog_far * fog.fog_near * (fog_min - fog_max)) / span;
         let persp_fb = (fog.fog_far * fog_max - fog.fog_near * fog_min) / span;
-        base_curve = clamp(persp_fa / max(view_z, 1e-4) + persp_fb, 0.0, 1.0);
+        base_curve = clamp(persp_fa / max(fog_dist, 1e-4) + persp_fb, 0.0, 1.0);
     } else {
-        let linear_t = clamp((view_z - fog.fog_near) / span, 0.0, 1.0);
-        if (fog.curve_type == 1u) {
+        let linear_t = clamp((fog_dist - fog.fog_near) / span, 0.0, 1.0);
+        if (curve_kind == 1u) {
             base_curve = clamp(mix(fog_min, fog_max, 1.0 - exp(-3.0 * linear_t)), 0.0, 1.0);
-        } else if (fog.curve_type == 2u) {
+        } else if (curve_kind == 2u) {
             base_curve = clamp(mix(fog_min, fog_max, 1.0 - exp(-4.0 * linear_t * linear_t)), 0.0, 1.0);
         } else {
             base_curve = clamp(mix(fog_min, fog_max, linear_t), 0.0, 1.0);

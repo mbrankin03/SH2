@@ -144,16 +144,17 @@ fn apply_skeletal_depth_fog(rgb: vec3<f32>, view_z: f32, env_tint_rgb: vec3<f32>
     let fog_min = min(fog.depth_fog_params.z, fog.depth_fog_params.w);
     let fog_max = max(fog.depth_fog_params.z, fog.depth_fog_params.w);
     let span = max(1e-4, fog.fog_far - fog.fog_near);
+    let curve_kind = fog.curve_type & 0xFFu;
     var base_curve: f32;
-    if (fog.curve_type == 0u && fog.fog_near > 1e-4 && fog.fog_far > fog.fog_near + 1e-4) {
+    if (curve_kind == 0u && fog.fog_near > 1e-4 && fog.fog_far > fog.fog_near + 1e-4) {
         let persp_fa = (fog.fog_far * fog.fog_near * (fog_min - fog_max)) / span;
         let persp_fb = (fog.fog_far * fog_max - fog.fog_near * fog_min) / span;
         base_curve = clamp(persp_fa / max(view_z, 1e-4) + persp_fb, 0.0, 1.0);
     } else {
         let linear_t = clamp((view_z - fog.fog_near) / span, 0.0, 1.0);
-        if (fog.curve_type == 1u) {
+        if (curve_kind == 1u) {
             base_curve = clamp(mix(fog_min, fog_max, 1.0 - exp(-3.0 * linear_t)), 0.0, 1.0);
-        } else if (fog.curve_type == 2u) {
+        } else if (curve_kind == 2u) {
             base_curve = clamp(mix(fog_min, fog_max, 1.0 - exp(-4.0 * linear_t * linear_t)), 0.0, 1.0);
         } else {
             base_curve = clamp(mix(fog_min, fog_max, linear_t), 0.0, 1.0);
@@ -369,7 +370,8 @@ fn shade_skeletal_fragment(in: VertexOutput, pass_mode: u32) -> vec4<f32> {
     if mat_type == 1u {
         var unlit_rgb = in.color.rgb * tex_color.rgb;
         if pass_mode == 2u && shade_mode == 0 {
-            unlit_rgb = apply_skeletal_depth_fog(unlit_rgb, in.view_z, env_tint_rgb);
+            let fog_dist = select(in.view_z, length(in.world_pos - camera.cam_pos.xyz), (fog.curve_type & 0x100u) != 0u);
+            unlit_rgb = apply_skeletal_depth_fog(unlit_rgb, fog_dist, env_tint_rgb);
         }
         return vec4<f32>(unlit_rgb, out_alpha);
     }
@@ -515,7 +517,8 @@ fn shade_skeletal_fragment(in: VertexOutput, pass_mode: u32) -> vec4<f32> {
 
     // Post-depth-fog `TransparentSortedFogged` (`pass_mode == 2u`, `SH2-192`, `SH2-206`):
     if (pass_mode == 2u || pass_mode == 4u) && shade_mode == 0 {
-        final_rgb = apply_skeletal_depth_fog(final_rgb, in.view_z, env_tint_rgb);
+        let fog_dist = select(in.view_z, length(in.world_pos - camera.cam_pos.xyz), (fog.curve_type & 0x100u) != 0u);
+        final_rgb = apply_skeletal_depth_fog(final_rgb, fog_dist, env_tint_rgb);
     }
 
     return vec4<f32>(final_rgb, out_alpha);

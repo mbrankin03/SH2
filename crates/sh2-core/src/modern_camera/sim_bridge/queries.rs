@@ -165,4 +165,66 @@ impl SimulationCore {
     pub fn active_reticle_state(&self) -> OtsReticleState {
         self.modern_camera.curr_frame.reticle
     }
+
+    /// Evaluates per-frame modern-camera (OTS / First-Person) depth-fog compensation (`SH2-339`).
+    ///
+    /// Steps [`Self::modern_camera_fog_damper`] against the live background `Ps2CameraController`
+    /// rail eye (`d_rail`), compares it against the instantaneous active camera eye (`d_active`),
+    /// and returns [`crate::fog::ModernCameraFogCompensation::NONE`] unconditionally whenever
+    /// compensation is disabled, a cutscene/external handoff is active, or the camera is settled
+    /// in strict 1:1 `ClassicPs2Rail`.
+    pub fn evaluate_modern_camera_fog_compensation(
+        &mut self,
+        alpha: f32,
+        dt_secs: f32,
+        cutscene_active: bool,
+        enabled: bool,
+    ) -> crate::fog::ModernCameraFogCompensation {
+        let t = alpha.clamp(0.0, 1.0);
+        let rail_eye = self
+            .camera
+            .prev_snapshot
+            .eye
+            .lerp(self.camera.curr_snapshot.eye, t);
+        let player_pos = self
+            .prev_player_position
+            .lerp(self.scenario.player_position, t);
+        let d_rail_smoothed = self.modern_camera_fog_damper.step(
+            &self.scenario.current_room,
+            player_pos,
+            rail_eye,
+            dt_secs,
+        );
+
+        let is_settled_classic_rail = self.modern_camera.active_mode
+            == GameplayCameraMode::ClassicPs2Rail
+            && matches!(self.modern_camera.transition, ModeTransitionState::Settled)
+            && matches!(
+                self.modern_camera.handoff,
+                ExternalCameraHandoff::GameplayActive
+            );
+        let is_external_override = !matches!(
+            self.modern_camera.handoff,
+            ExternalCameraHandoff::GameplayActive
+        );
+
+        if !enabled
+            || cutscene_active
+            || self.demo_event_active
+            || is_settled_classic_rail
+            || is_external_override
+        {
+            return crate::fog::ModernCameraFogCompensation::NONE;
+        }
+
+        let active_eye = self.active_camera_eye(alpha);
+        let head_pos = player_pos + Vec3::new(0.0, crate::fog::MODERN_CAMERA_HEAD_ANCHOR_Y_MM, 0.0);
+        let d_active = (active_eye - head_pos).length();
+        let delta_d_mm = (d_rail_smoothed - d_active).max(0.0);
+        crate::fog::ModernCameraFogCompensation {
+            delta_d_mm,
+            min_near_mm: crate::fog::modern_camera_min_near_mm(d_active),
+            use_radial_distance: true,
+        }
+    }
 }

@@ -97,6 +97,22 @@ pub(crate) fn update_atmosphere_fog_uniforms(
         enable_sh2ee_world_fixes,
     );
 
+    let cutscene_locks_gameplay = state
+        .drama_demo_session
+        .as_ref()
+        .is_some_and(|s| s.player.locks_gameplay_input());
+    let modern_fog_comp = state.sim_core.evaluate_modern_camera_fog_compensation(
+        alpha,
+        if menu_paused {
+            0.0
+        } else {
+            dt.as_secs_f32().clamp(0.0, 0.1)
+        },
+        cutscene_locks_gameplay,
+        video.modern_camera_fog_compensation,
+    );
+    effective_fog.apply_modern_camera_compensation(&modern_fog_comp);
+
     if let Some(ref session) = state.drama_demo_session {
         if session.player.locks_gameplay_input() {
             if let Some(rgb) = session.player.atmosphere.horizon_fog_rgb_override {

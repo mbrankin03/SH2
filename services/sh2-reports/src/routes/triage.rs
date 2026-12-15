@@ -257,7 +257,7 @@ const TRIAGE_HTML: &str = r#"<!doctype html>
   <input id="tester" placeholder="Tester" />
   <button onclick="load()">Refresh</button>
 </div>
-<table><thead><tr><th>Time (UTC)</th><th>Type</th><th>Category</th><th>Room</th><th>Tester</th><th>Jira</th><th>Note</th></tr></thead><tbody id="rows"></tbody></table>
+<table><thead><tr><th>Time (UK / GMT)</th><th>Type</th><th>Category</th><th>Room</th><th>Tester</th><th>Jira</th><th>Note</th></tr></thead><tbody id="rows"></tbody></table>
 <div id="detail"></div>
 <script>
 async function load() {
@@ -273,7 +273,7 @@ async function load() {
     const tr = document.createElement('tr');
     tr.onclick = () => show(x.report_id);
     const jiraCell = x.jira_key ? `<span class="pill">${esc(x.jira_key)}</span>` : '-';
-    tr.innerHTML = `<td>${esc(x.received_at)}</td><td><span class="pill">${esc(x.report_type)}</span></td><td>${esc(x.category)}</td><td>${esc(x.room_id||'')}</td><td>${esc(x.tester_name||'anon')}</td><td>${jiraCell}</td><td>${esc(x.note_preview||'')}</td>`;
+    tr.innerHTML = `<td>${esc(fmtUk(x.received_at))}</td><td><span class="pill">${esc(x.report_type)}</span></td><td>${esc(x.category)}</td><td>${esc(x.room_id||'')}</td><td>${esc(x.tester_name||'anon')}</td><td>${jiraCell}</td><td>${esc(x.note_preview||'')}</td>`;
     tb.appendChild(tr);
   }
 }
@@ -335,6 +335,7 @@ async function promoteJira(id) {
     slot.textContent = 'Error: ' + (d.error || r.status);
   }
 }
+function fmtUk(iso){const d=new Date(iso);return isNaN(d)?String(iso||''):d.toLocaleString('en-GB',{timeZone:'Europe/London',hour12:false});}
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 load().then(() => { if (location.hash.length > 1) show(decodeURIComponent(location.hash.slice(1))); });
 </script>

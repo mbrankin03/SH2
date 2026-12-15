@@ -17,7 +17,7 @@ pub mod weapon_tables;
 pub use clip::{
     ps2_speed_to_fps, AnimationClip, AnimationStateKind, BlendMode, BlendedFrameCursor,
     FrameCursor, PlayerEventAnimState, MODE10_GAIT_SYNC_BLEND_DURATION_SECS,
-    MODE4_POSE_BLEND_DURATION_SECS, PS2_BASE_FPS, PS2_SPEED_UNIT_30FPS,
+    MODE4_POSE_BLEND_DURATION_SECS, PS2_BASE_FPS, PS2_SPEED_UNIT_30FPS, PS2_VBLANK_HZ,
 };
 pub use foot_ik::{
     clamped_normal_alignment, model_to_world_pos, probe_foot_ground, solve_two_bone_ik_angles,
@@ -70,12 +70,10 @@ struct PreviousTransitionState {
     _state: AnimationStateKind,
     /// Outgoing animation clip.
     clip: AnimationClip,
-    /// Outgoing playhead time in seconds (used in Mode 4 pose crossfade).
+    /// Outgoing playhead time in seconds (frozen at transition start in Mode 4, phase-locked in Mode 10).
     time: f32,
-    /// Outgoing playback rate scale.
-    rate_scale: f32,
     /// Whether this transition is Mode 10 gait phase-locked (`0x531a00`), where the outgoing clip
-    /// stays locked to the incoming clip's relative frame offset `(0..len)` across 32 frames.
+    /// stays locked to the incoming clip's relative frame offset `(0..len)` across 32 VBlanks.
     gait_phase_sync: bool,
 }
 
@@ -240,7 +238,6 @@ impl CharacterAnimationController {
         let old_state = self.current_state;
         let old_clip = self.current_clip;
         let old_time = self.clip_time;
-        let old_rate_scale = self.playback_rate_scale;
         let old_rel_frame = self.relative_frame_offset();
 
         self.current_state = new_state;
@@ -257,7 +254,7 @@ impl CharacterAnimationController {
             BlendMode::GaitPhaseSync { duration_secs }
                 if old_clip.frame_count() == new_clip.frame_count() && new_clip.fps > 0.0 =>
             {
-                // Mode 10 (0x531a00): 32-frame crossfade keeping identical stride phase across 24-frame gaits
+                // Mode 10 (0x531a00): 32-VBlank crossfade keeping identical stride phase across 24-frame gaits
                 self.transition_duration = duration_secs.max(0.001);
                 self.clip_time = old_rel_frame / new_clip.fps;
                 self.blend_factor = 0.0;
@@ -265,13 +262,13 @@ impl CharacterAnimationController {
                     _state: old_state,
                     clip: old_clip,
                     time: old_time,
-                    rate_scale: old_rate_scale,
                     gait_phase_sync: true,
                 });
             }
             BlendMode::PoseCrossfade { duration_secs }
             | BlendMode::GaitPhaseSync { duration_secs } => {
-                // Mode 4 (0x538920): Standard crossfade starting incoming clip at frame 0
+                // Mode 4 (`SLUS_202.28` `0x00101f30` `anime.c:1359-1367,1403-1439`):
+                // snapshots outgoing pose at transition start and crossfades into incoming clip frame 0.
                 self.transition_duration = duration_secs.max(0.001);
                 self.clip_time = 0.0;
                 self.blend_factor = 0.0;
@@ -279,7 +276,6 @@ impl CharacterAnimationController {
                     _state: old_state,
                     clip: old_clip,
                     time: old_time,
-                    rate_scale: old_rate_scale,
                     gait_phase_sync: false,
                 });
             }
@@ -316,22 +312,16 @@ impl CharacterAnimationController {
             }
         }
 
-        // Advance previous clip time during blend to prevent frozen poses
+        // Update previous clip time during blend:
+        // - Mode 10 (`gait_phase_sync`, `anime.c:1441-1500`): lock outgoing clip's relative frame
+        //   to active clip's relative frame across the 32-VBlank stride blend.
+        // - Mode 4 (`!gait_phase_sync`, `anime.c:1359-1367,1403-1439`): freeze outgoing snapshot
+        //   pose at transition start (`prev.time` stays constant) so run legs do not keep cycling
+        //   while decelerating to Stand.
         let current_rel_frame = self.relative_frame_offset();
         if let Some(ref mut prev) = self.previous_state {
             if prev.gait_phase_sync && prev.clip.fps > 0.0 {
-                // Mode 10 (chr.c chr_pose_blend): lock outgoing clip's relative frame to active clip's relative frame
                 prev.time = current_rel_frame / prev.clip.fps;
-            } else {
-                let prev_dur = prev.clip.duration_seconds();
-                if prev_dur > 0.0 {
-                    prev.time += dt_sec * prev.rate_scale;
-                    if prev.clip.looping {
-                        prev.time %= prev_dur;
-                    } else if prev.time >= prev_dur {
-                        prev.time = prev_dur;
-                    }
-                }
             }
         }
     }
@@ -447,18 +437,8 @@ impl CharacterAnimationController {
                     let f1 = prev.clip.start_frame + ((offset + 1) % total.max(1));
                     (f0, f1, cur.2)
                 } else {
-                    let prev_dur = prev.clip.duration_seconds();
-                    let t = if prev_dur > 0.0 {
-                        let raw = prev.time + sub_dt_wall * prev.rate_scale;
-                        if prev.clip.looping {
-                            raw % prev_dur
-                        } else {
-                            raw.min(prev_dur)
-                        }
-                    } else {
-                        prev.time
-                    };
-                    Self::calc_cursor(&prev.clip, t)
+                    // Mode 4 (`anime.c:1359-1367,1403-1439`): outgoing snapshot pose stays frozen.
+                    Self::calc_cursor(&prev.clip, prev.time)
                 }
             })
         } else {

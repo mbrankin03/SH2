@@ -55,6 +55,19 @@ fn test_filter_deadzone_and_run_threshold() {
         walk_run_control: crate::config::WalkRunControlMode::Analog,
         ..Default::default()
     });
+    // Inside radial deadzone (r = sqrt(0.08^2 + 0.10^2) = 0.128 <= 0.15) -> both axes zeroed
+    mgr.set_host_gamepad_state(GamepadSnapshot {
+        connected: true,
+        raw_left_stick_x: 0.08,
+        raw_left_stick_y: 0.10,
+        ..Default::default()
+    });
+    mgr.update();
+    assert!(mgr.state.left_stick_x.abs() < f32::EPSILON);
+    assert!(mgr.state.left_stick_y.abs() < f32::EPSILON);
+    assert!(!mgr.state.is_running);
+
+    // Outside radial deadzone (`sh2pc.exe` `FUN_00457db0`): small X is preserved (no cardinal snap)
     mgr.set_host_gamepad_state(GamepadSnapshot {
         connected: true,
         raw_left_stick_x: 0.10,
@@ -62,8 +75,8 @@ fn test_filter_deadzone_and_run_threshold() {
         ..Default::default()
     });
     mgr.update();
-    assert!(mgr.state.left_stick_x.abs() < f32::EPSILON);
-    assert!((mgr.state.left_stick_y - 0.5).abs() < 1e-6);
+    assert!((mgr.state.left_stick_x - 0.10).abs() < 1e-6);
+    assert!((mgr.state.left_stick_y - 0.575).abs() < 1e-6);
     assert!(!mgr.state.is_running);
 
     mgr.set_host_gamepad_state(GamepadSnapshot {
@@ -328,4 +341,30 @@ fn test_sh2_253_view_control_search_view_l2_hold_polarity() {
     });
     mgr.update();
     assert!(!mgr.state.search_view_active);
+}
+
+#[test]
+fn sh2_338_filter_radial_deadzone_preserves_polar_angle_and_clamps_magnitude() {
+    // Inside or on deadzone -> exact (0, 0)
+    assert_eq!(filter_radial_deadzone(0.0, 0.0, 0.15), (0.0, 0.0));
+    assert_eq!(filter_radial_deadzone(0.10, 0.10, 0.15), (0.0, 0.0)); // r = 0.1414 <= 0.15
+    assert_eq!(filter_radial_deadzone(0.15, 0.0, 0.15), (0.0, 0.0));
+
+    // Outside deadzone: 16 compass angles preserve exact polar angle without cardinal snapping
+    for k in 0..16 {
+        let theta = (k as f32) * (22.5_f32).to_radians();
+        let (ox, oy) = filter_radial_deadzone(theta.cos() * 0.5, theta.sin() * 0.5, 0.15);
+        let out_r = (ox * ox + oy * oy).sqrt();
+        assert!((out_r - 0.5).abs() < 1e-6);
+        let out_theta = oy.atan2(ox).rem_euclid(std::f32::consts::TAU);
+        let diff = (out_theta - theta)
+            .abs()
+            .min(std::f32::consts::TAU - (out_theta - theta).abs());
+        assert!(diff < 1e-5, "k={k}: polar angle drifted by {diff} rad");
+    }
+
+    // Over-unit diagonal (1.0, 1.0) clamps radial magnitude to 1.0 while keeping 45 deg
+    let (ox, oy) = filter_radial_deadzone(1.0, 1.0, 0.15);
+    assert!(((ox * ox + oy * oy).sqrt() - 1.0).abs() < 1e-6);
+    assert!((ox - oy).abs() < 1e-6);
 }

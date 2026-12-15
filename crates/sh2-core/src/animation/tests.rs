@@ -178,11 +178,12 @@ fn test_sh2_26_mode10_gait_phase_sync_across_walk_strafe_and_run_stages() {
     assert_eq!(prev_cur.0, 51 + 10);
     assert!((prev_cur.2 - 0.5).abs() < 1e-3);
 
-    // Advance 16 frames at 30Hz (0.5333s = exactly 50% of the 32-frame Mode 10 crossfade)
-    controller.update(Duration::from_secs_f32(16.0 / 30.0));
+    // Advance 16 VBlanks at 60 Hz (0.2667s = exactly 50% of the 32-VBlank Mode 10 crossfade,
+    // `SLUS_202.28` `anime.c:1467-1469`: `0x80 * shGetDF()` to `0x1000` => 32 / 60.0s).
+    controller.update(Duration::from_secs_f32(16.0 / 60.0));
     let (prev_mid, run1_mid, blend_mid) = controller.evaluate_blended_cursor();
     assert!((blend_mid - 0.5).abs() < 1e-3);
-    let prev_mid = prev_mid.expect("still in 32-frame crossfade");
+    let prev_mid = prev_mid.expect("still in 32-VBlank crossfade");
     // Outgoing Walk clip and incoming Run1 clip must remain locked at the exact same relative frame offset!
     assert_eq!(
         prev_mid.0 - clips.walk.start_frame,
@@ -219,4 +220,48 @@ fn test_sh2_26_mode10_gait_phase_sync_across_walk_strafe_and_run_stages() {
     assert_eq!(controller.state(), AnimationStateKind::Run3);
     assert_eq!(controller.current_clip(), JamesBasicClips::RUN3);
     assert!((controller.relative_frame_offset() - rel_before_run2).abs() < 1e-3);
+}
+
+#[test]
+fn sh2_338_mode4_and_mode10_use_60hz_vblank_durations_and_mode4_freezes_outgoing_pose() {
+    assert!((MODE4_POSE_BLEND_DURATION_SECS - (8.0 / 60.0)).abs() < 1e-6);
+    assert!((MODE10_GAIT_SYNC_BLEND_DURATION_SECS - (32.0 / 60.0)).abs() < 1e-6);
+
+    // Start in Run3 midway through stride (frame 12.0 of 24)
+    let mut ctrl =
+        CharacterAnimationController::new(AnimationStateKind::Run3, JamesBasicClips::RUN3);
+    ctrl.update(Duration::from_secs_f32(12.0 / JamesBasicClips::RUN3.fps));
+    let frozen_cursor = ctrl.evaluate_sample_cursor();
+
+    // Transition Run3 -> Idle via Mode 4 (`MODE4_POSE_BLEND_DURATION_SECS = 8 / 60.0s`)
+    ctrl.transition_to_with_mode(
+        AnimationStateKind::Idle,
+        JamesBasicClips::IDLE,
+        BlendMode::PoseCrossfade {
+            duration_secs: MODE4_POSE_BLEND_DURATION_SECS,
+        },
+    );
+
+    // Advance 4 VBlanks (50% of Mode 4 blend): outgoing Run3 cursor MUST remain frozen!
+    ctrl.update(Duration::from_secs_f32(4.0 / 60.0));
+    let (prev_mid, _cur_mid, blend_mid) = ctrl.evaluate_blended_cursor();
+    assert!((blend_mid - 0.5).abs() < 1e-3);
+    assert_eq!(
+        prev_mid.expect("outgoing pose must exist at 50% Mode 4"),
+        frozen_cursor,
+        "Mode 4 (`anime.c:1359-1367`) must freeze outgoing Run3 snapshot pose during stop blend"
+    );
+
+    // High-refresh sub-tick interpolation (`sim_alpha = 0.5`) must ALSO keep outgoing pose frozen
+    let (prev_sub, _, _) = ctrl.evaluate_blended_cursor_at_alpha(0.5);
+    assert_eq!(
+        prev_sub.expect("outgoing pose must exist at sub-tick"),
+        frozen_cursor
+    );
+
+    // Advance remaining 4 VBlanks -> blend completes at 8 / 60.0 = 0.1333s
+    ctrl.update(Duration::from_secs_f32(4.0 / 60.0));
+    let (prev_done, _, blend_done) = ctrl.evaluate_blended_cursor();
+    assert_eq!(blend_done, 1.0);
+    assert!(prev_done.is_none());
 }

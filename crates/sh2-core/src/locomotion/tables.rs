@@ -274,3 +274,41 @@ pub(crate) const fn get_allowed_transitions(state: LocomotionState) -> u32 {
         LocomotionState::WallF | LocomotionState::Fall => state_bit(LocomotionState::Stand),
     }
 }
+
+/// Applies the 1:1 retail PC 3D/Tank mode analog stick cross-axis filter and axis rescaling.
+///
+/// Ground truth: `sh2pc.exe` `FUN_0052e4c0` (`0x0052e4c0`, `sh2pc_00520000.c:7791-7901`,
+/// `DAT_01dbc008 == 0` 3D/Tank branch):
+/// - Scales radial-filtered `[-1.0, 1.0]` axes to signed `[-127, 127]`.
+/// - Cross-axis thresholds: `c_x = (|ly| / 2).clamp(0, 64)`, `c_y = (|lx| / 2).clamp(0, 64)`.
+/// - Hard cutoff: zeroes `lx` if `|lx| < c_x`, zeroes `ly` if `|ly| < c_y`.
+/// - X rescale (`DAT_01fb8054`): floor `f_x = if c_x < 32 { 0.0 } else { c_x as f32 }`,
+///   `tx = clamp((|lx| - f_x) / (85.0 - f_x), 0.0, 1.0)` preserving sign.
+/// - Y rescale (`DAT_01fb8058`): `ty = clamp(|ly| / 100.0, 0.0, 1.0)` preserving sign
+///   (no cross-axis `c_y` subtraction on Y).
+///
+/// Drift note: `SLUS_202.28` `PlayerCheckKeyInput` (`0x00106c90`, `m3_play.c:571-674`) used
+/// an earlier per-axis `< 0x26` (`38`) deadzone, X floor threshold `< 0x13` (`19`), and `104.0`
+/// max divisor on both axes; retail PC `sh2pc.exe` moved radial deadzone to `FUN_00457db0` and
+/// retuned X/Y floors and divisors to `32` / `85.0` / `100.0`.
+pub fn filter_tank_stick_3d(stick_x: f32, stick_y: f32) -> (f32, f32) {
+    let raw_x = (stick_x.clamp(-1.0, 1.0) * 127.0) as i32;
+    let raw_y = (stick_y.clamp(-1.0, 1.0) * 127.0) as i32;
+    let abs_x = raw_x.abs();
+    let abs_y = raw_y.abs();
+
+    let c_x = (abs_y / 2).clamp(0, 64);
+    let c_y = (abs_x / 2).clamp(0, 64);
+
+    let lx = if abs_x < c_x { 0 } else { raw_x };
+    let ly = if abs_y < c_y { 0 } else { raw_y };
+
+    let f_x = if c_x < 32 { 0.0 } else { c_x as f32 };
+    let tx_mag = ((lx.abs() as f32).clamp(f_x, 85.0) - f_x) / (85.0 - f_x);
+    let tx = if lx < 0 { -tx_mag } else { tx_mag };
+
+    let ty_mag = (ly.abs() as f32).min(100.0) * 0.01;
+    let ty = if ly < 0 { -ty_mag } else { ty_mag };
+
+    (tx, ty)
+}

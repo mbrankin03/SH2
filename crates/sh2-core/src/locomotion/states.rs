@@ -53,24 +53,41 @@ impl PlayerLocomotionController {
             | LocomotionState::Alert => {
                 self.still_duration += dt;
                 self.stamina_frames = (self.stamina_frames - dt * 30.0).max(0.0);
-                // Halting deceleration (`PlayerSpeedDownToStand` 0x0021c560): 20 m/s^2 post-run, 10 m/s^2 normally
-                let decel = if self.prev_state.is_running() {
+                // Halting deceleration (`PlayerSpeedDownToStand` `0x0021c560` / `FUN_00556b60` `0x00556b60`):
+                // `20.0 m/s^2` post-run, `10.0 m/s^2` normally; zeroes `direction_offset` on stop in 3D/Tank mode.
+                let decel = if self.decelerating_from_run || self.prev_state.is_running() {
                     20.0
                 } else {
                     10.0
                 };
                 self.speed_mps = (self.speed_mps - decel * dt).max(0.0);
                 effective_speed_mps = self.speed_mps;
+                if self.speed_mps == 0.0 {
+                    self.decelerating_from_run = false;
+                    if is_tank {
+                        self.direction_offset = 0.0;
+                        snap_offset_directly = true;
+                    }
+                }
                 target_offset = self.direction_offset;
             }
             LocomotionState::TurnLeft | LocomotionState::TurnRight => {
-                let decel = if self.prev_state.is_running() {
+                // `PlayerSpeedDownToStand` (`0x0021c560` / `FUN_00556b60` `0x00556b60`):
+                // preserve `20.0 m/s^2` post-run deceleration even across `Run -> Stand -> Turn`.
+                let decel = if self.decelerating_from_run || self.prev_state.is_running() {
                     20.0
                 } else {
                     10.0
                 };
                 self.speed_mps = (self.speed_mps - decel * dt).max(0.0);
                 effective_speed_mps = self.speed_mps;
+                if self.speed_mps == 0.0 {
+                    self.decelerating_from_run = false;
+                    if is_tank {
+                        self.direction_offset = 0.0;
+                        snap_offset_directly = true;
+                    }
+                }
                 // `lower_lround_3d` (0x00116330) / `lower_lround_3d_nata` (0x00115c10)
                 if input.is_great_knife {
                     yaw_rate = if input.is_digital_input { 1.0 } else { tx };
@@ -102,6 +119,9 @@ impl PlayerLocomotionController {
                     }
                 } else {
                     self.speed_mps = ty * 1.5;
+                }
+                if self.speed_mps <= 1.5 {
+                    self.decelerating_from_run = false;
                 }
 
                 // Aim + Run speed boost (`0x00116630` lines 831-848: 1.5x capped at 2.25 m/s)

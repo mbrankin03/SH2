@@ -248,7 +248,10 @@ fn sh2_233_player_event_move_waits_for_walk_to_idle_crossfade_matching_slus_0028
     let mut finished = false;
     for _ in 0..300 {
         let done = sim.step_event_move(dt);
-        if !done && sim.event_move.is_stopped_in_stand() && sim.animation.is_transitioning() {
+        if !done
+            && sim.locomotion.state == LocomotionState::Stand
+            && sim.animation.is_transitioning()
+        {
             saw_stand_waiting_for_blend = true;
         }
         if done {

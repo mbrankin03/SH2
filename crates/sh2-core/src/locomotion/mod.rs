@@ -14,6 +14,8 @@ pub mod control_2d;
 #[cfg(test)]
 mod control_2d_tests;
 pub mod event_move;
+#[cfg(test)]
+mod sh2_338_tests;
 mod states;
 mod tables;
 #[cfg(test)]
@@ -41,14 +43,15 @@ pub use event_move::{
     EVENT_WALK_TURN_GAIN,
 };
 
-use tables::{get_allowed_transitions, state_bit};
 pub use tables::{
-    LocomotionState, DIRECTION_OFFSET_EASE_RUN_RAD_PER_SEC, DIRECTION_OFFSET_EASE_WALK_RAD_PER_SEC,
-    GREAT_KNIFE_BACK_SPEEDS, GREAT_KNIFE_QUICK_TURN_SPEED_RAD_PER_SEC, GREAT_KNIFE_STRAFE_SPEEDS,
-    GREAT_KNIFE_WALK_SPEEDS, MARIA_COMPANION_SPEED_MULTIPLIER, MIN_FOOTSTEP_INTERVAL_SECS,
-    QUICK_TURN_SPEED_RAD_PER_SEC, SH2_WORLD_UNIT_SCALE, WALL_F_MIN_SPEED_MPS,
-    WALL_F_NORMAL_DOT_THRESHOLD, WATER_SPEED_MULTIPLIER, WATER_TURN_MULTIPLIER,
+    filter_tank_stick_3d, LocomotionState, DIRECTION_OFFSET_EASE_RUN_RAD_PER_SEC,
+    DIRECTION_OFFSET_EASE_WALK_RAD_PER_SEC, GREAT_KNIFE_BACK_SPEEDS,
+    GREAT_KNIFE_QUICK_TURN_SPEED_RAD_PER_SEC, GREAT_KNIFE_STRAFE_SPEEDS, GREAT_KNIFE_WALK_SPEEDS,
+    MARIA_COMPANION_SPEED_MULTIPLIER, MIN_FOOTSTEP_INTERVAL_SECS, QUICK_TURN_SPEED_RAD_PER_SEC,
+    SH2_WORLD_UNIT_SCALE, WALL_F_MIN_SPEED_MPS, WALL_F_NORMAL_DOT_THRESHOLD,
+    WATER_SPEED_MULTIPLIER, WATER_TURN_MULTIPLIER,
 };
+use tables::{get_allowed_transitions, state_bit};
 
 pub use types::{LocomotionInput, LocomotionOutput};
 
@@ -89,6 +92,9 @@ pub struct PlayerLocomotionController {
     pub(crate) wall_f_frame: f32,
     /// Elapsed 30 fps frame counter while in `LocomotionState::Fall` (`lower_fall` `0x0021f5c0`).
     pub(crate) fall_frame: f32,
+    /// Latches `20.0 m/s^2` post-run deceleration (`PlayerSpeedDownToStand` `0x0021c560`) across
+    /// brief `Run -> Stand -> TurnLeft/TurnRight` or `Run -> Walk -> Stand` chains until stopped.
+    pub(crate) decelerating_from_run: bool,
 }
 
 impl Default for PlayerLocomotionController {
@@ -118,6 +124,7 @@ impl PlayerLocomotionController {
             footstep_cooldown: 0.0,
             wall_f_frame: 0.0,
             fall_frame: 0.0,
+            decelerating_from_run: false,
         }
     }
 
@@ -143,6 +150,21 @@ impl PlayerLocomotionController {
     pub(crate) fn enter_state(&mut self, new_state: LocomotionState) {
         if new_state == self.state {
             return;
+        }
+
+        if self.state.is_running() && !new_state.is_running() {
+            self.decelerating_from_run = true;
+        } else if !matches!(
+            new_state,
+            LocomotionState::Stand
+                | LocomotionState::Relax
+                | LocomotionState::Tired
+                | LocomotionState::Alert
+                | LocomotionState::TurnLeft
+                | LocomotionState::TurnRight
+                | LocomotionState::Walk
+        ) {
+            self.decelerating_from_run = false;
         }
 
         self.prev_state = self.state;
@@ -219,58 +241,51 @@ impl PlayerLocomotionController {
         let hp_clamped = input.health_fraction.clamp(0.0, 1.0);
         let stamina_limit = 600.0 * hp_clamped;
 
-        // 1. Analog Deadzone & Cross-Filtering (PS2 Director's Cut 0x52e110)
-        let ax = input.stick_x.abs();
-        let ay = input.stick_y.abs();
-        let dzx = if ay * 0.5 > 0.244 { ay * 0.5 } else { 0.0 };
-        let dzy = if ax * 0.5 > 0.244 { ax * 0.5 } else { 0.0 };
-
-        let mut tx = if ax > dzx {
-            (ax - dzx) / (0.67 - dzx).max(0.05)
-        } else {
-            0.0
-        };
-        let mut ty = if ay > dzy { (ay - dzy) / 0.79 } else { 0.0 };
-        tx = tx.clamp(0.0, 1.0);
-        ty = ty.clamp(0.0, 1.0);
-
-        let mut turn_dir = if tx > 0.0 {
-            if input.stick_x > 0.0 {
-                1.0
-            } else {
-                -1.0
-            }
-        } else {
-            0.0
-        };
-
-        let mut fwd = ty > 0.0 && input.stick_y > 0.0;
-        let mut back = ty > 0.0 && input.stick_y < 0.0;
+        // 1. Analog Stick Filtering: 3D/Tank (`sh2pc.exe` `FUN_0052e4c0` `0x0052e4c0`, `DAT_01dbc008 == 0`)
+        //    vs. 2D/Directional (`m3_play_2d.c` / `sh2pc.exe` `0x00547fa0`, `DAT_01dbc008 == 1`).
         let run_held = input.run_held;
-
-        let mut sl = input.strafe_left;
-        let mut sr = input.strafe_right;
-        let quick_turn = input.quick_turn_pressed || (sl && sr);
-
-        // Directional / 2D Control Scheme (`SLUS_202.28` `m3_play_2d.c` / `sh2pc.exe` `0x00547fa0`)
-        let resolved_2d = if !is_tank {
+        let (tx, ty, turn_dir, fwd, back, sl, sr, resolved_2d) = if is_tank {
+            let (signed_tx, signed_ty) = filter_tank_stick_3d(input.stick_x, input.stick_y);
+            let tx = signed_tx.abs();
+            let ty = signed_ty.abs();
+            let turn_dir = if signed_tx > 0.0 {
+                1.0
+            } else if signed_tx < 0.0 {
+                -1.0
+            } else {
+                0.0
+            };
+            let fwd = signed_ty > 0.0;
+            let back = signed_ty < 0.0;
+            (
+                tx,
+                ty,
+                turn_dir,
+                fwd,
+                back,
+                input.strafe_left,
+                input.strafe_right,
+                None,
+            )
+        } else {
             let res = self
                 .control_2d
                 .resolve_tick(input, *current_yaw, self.state);
             self.cam_locked = self.control_2d.latched;
             self.cam_lock_yaw = self.control_2d.active_read_yaw();
             self.stick_at_lock = self.control_2d.stick_angle_at_latch;
-            tx = 0.0;
-            turn_dir = 0.0;
-            ty = res.stick_mag;
-            fwd = res.fwd;
-            back = res.back;
-            sl = res.strafe_left;
-            sr = res.strafe_right;
-            Some(res)
-        } else {
-            None
+            (
+                0.0,
+                res.stick_mag,
+                0.0,
+                res.fwd,
+                res.back,
+                res.strafe_left,
+                res.strafe_right,
+                Some(res),
+            )
         };
+        let quick_turn = input.quick_turn_pressed || (sl && sr);
 
         // 2. State Resolution & Permissions (`PlayerUpdateStatusLower3D` 0x0011a430 / `Lower2D` 0x00113470)
         let can_run = run_held && !input.wall_ahead && !input.is_great_knife && !input.is_aiming;

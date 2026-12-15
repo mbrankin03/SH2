@@ -12,11 +12,22 @@ pub const PS2_SPEED_UNIT_30FPS: f32 = 2048.0;
 /// Base reference frame rate of PS2/PC `_AnimeInfo` tables (`30.0 FPS`).
 pub const PS2_BASE_FPS: f32 = 30.0;
 
-/// Duration of an 8-frame standard pose crossfade at 30 FPS (`Mode 4`, `0x538920`).
-pub const MODE4_POSE_BLEND_DURATION_SECS: f32 = 8.0 / PS2_BASE_FPS;
+/// PS2 NTSC VBlank tick rate (`60.0 Hz`) used by `shGetDF()` (`SLUS_202.28` `shSetDF` `0x00220170`,
+/// `SH2_common/sh2dt.c:25`: `_sh2DeltaTimePerFrame = (float)param_1 / 60.0`).
+pub const PS2_VBLANK_HZ: f32 = 60.0;
 
-/// Duration of a 32-frame gait-synchronized crossfade at 30 FPS (`Mode 10`, `0x531a00`).
-pub const MODE10_GAIT_SYNC_BLEND_DURATION_SECS: f32 = 32.0 / PS2_BASE_FPS;
+/// Duration of an 8-VBlank Mode 4 pose crossfade (`8 / 60.0 = 0.1333s`).
+///
+/// Ground truth: `SLUS_202.28` `shCharacterPlayingAnimeExecMain` (`0x00101f30`, `Chacter/anime.c:1356-1359`):
+/// advances blend weight by `0x200 * shGetDF()` to `0x1000` (`0x1000 / 0x200 = 8` 60 Hz VBlanks).
+pub const MODE4_POSE_BLEND_DURATION_SECS: f32 = 8.0 / PS2_VBLANK_HZ;
+
+/// Duration of a 32-VBlank Mode 10 gait-synchronized crossfade (`32 / 60.0 = 0.5333s`).
+///
+/// Ground truth: `SLUS_202.28` `shCharacterAnimeSet` (`0x0011eac0`, `Chacter/m3_sc.c:1255`) and
+/// `shCharacterPlayingAnimeExecMain` (`0x00101f30`, `Chacter/anime.c:1467-1469`):
+/// advances blend weight by `0x80 * shGetDF()` to `0x1000` (`0x1000 / 0x80 = 32` 60 Hz VBlanks).
+pub const MODE10_GAIT_SYNC_BLEND_DURATION_SECS: f32 = 32.0 / PS2_VBLANK_HZ;
 
 /// Converts an authentic PS2/PC `_AnimeInfo` fixed-point `speed` (`s16`) into frames per second.
 #[inline]

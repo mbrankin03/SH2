@@ -273,19 +273,13 @@ impl InputManager {
 
             if self.host_gamepad.connected {
                 has_gamepad_axes = true;
-                pad_lx = filter_deadzone(
+                (pad_lx, pad_ly) = filter_radial_deadzone(
                     self.host_gamepad.raw_left_stick_x,
-                    self.config.stick_deadzone,
-                );
-                pad_ly = filter_deadzone(
                     self.host_gamepad.raw_left_stick_y,
                     self.config.stick_deadzone,
                 );
-                pad_rx = filter_deadzone(
+                (pad_rx, pad_ry) = filter_radial_deadzone(
                     self.host_gamepad.raw_right_stick_x,
-                    self.config.stick_deadzone,
-                );
-                pad_ry = filter_deadzone(
                     self.host_gamepad.raw_right_stick_y,
                     self.config.stick_deadzone,
                 );

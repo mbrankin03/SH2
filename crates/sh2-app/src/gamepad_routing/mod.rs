@@ -368,8 +368,9 @@ fn route_ingame_submenu_gamepad(state: &mut AppState, gp: &GamepadSnapshot, dt_s
             .controls
             .stick_deadzone
             .clamp(0.05, 0.5);
-        let stick_x = sh2_core::input::filter_deadzone(gp.raw_left_stick_x, dz);
-        let stick_y = -sh2_core::input::filter_deadzone(gp.raw_left_stick_y, dz);
+        let (stick_x, raw_stick_y) =
+            sh2_core::input::filter_radial_deadzone(gp.raw_left_stick_x, gp.raw_left_stick_y, dz);
+        let stick_y = -raw_stick_y;
         let pan_x = (dpad_x + stick_x).clamp(-1.0, 1.0);
         let pan_y = (dpad_y + stick_y).clamp(-1.0, 1.0);
         if pan_x.abs() > 0.01 || pan_y.abs() > 0.01 {

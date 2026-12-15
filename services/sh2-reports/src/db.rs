@@ -45,6 +45,9 @@ pub struct ReportRecord {
     pub status: String,
     /// Token prefix that submitted the report (for abuse auditing, never the secret).
     pub token_prefix: String,
+    /// Jira issue key created via one-click promotion (e.g., `SH2-325`), if promoted.
+    #[serde(default)]
+    pub jira_key: Option<String>,
 }
 
 /// Filter parameters for `GET /api/v1/reports`.
@@ -86,6 +89,7 @@ pub trait ReportIndex: Send + Sync {
     fn list_reports(&self, q: &ReportQuery) -> Result<Vec<ReportRecord>, DbError>;
     fn get_report(&self, report_id: &str) -> Result<Option<ReportRecord>, DbError>;
     fn delete_report(&self, report_id: &str) -> Result<bool, DbError>;
+    fn mark_report_promoted(&self, report_id: &str, jira_key: &str) -> Result<bool, DbError>;
     fn insert_token(
         &self,
         label: &str,
@@ -139,7 +143,8 @@ impl SqliteIndex {
                 blob_bytes INTEGER NOT NULL DEFAULT 0,
                 key_id TEXT NOT NULL,
                 status TEXT NOT NULL DEFAULT 'new',
-                token_prefix TEXT NOT NULL
+                token_prefix TEXT NOT NULL,
+                jira_key TEXT
             );
             CREATE INDEX IF NOT EXISTS idx_reports_received_at ON reports(received_at DESC);
             CREATE INDEX IF NOT EXISTS idx_reports_category ON reports(category);
@@ -155,6 +160,8 @@ impl SqliteIndex {
             );
             ",
         )?;
+        // Safe migration for existing databases created before `jira_key` was added.
+        let _ = conn.execute("ALTER TABLE reports ADD COLUMN jira_key TEXT", []);
         Ok(Self {
             conn: Mutex::new(conn),
         })
@@ -168,8 +175,8 @@ impl ReportIndex for SqliteIndex {
             "INSERT INTO reports (
                 report_id, received_at, report_type, category, tester_name,
                 room_id, stage_name, build_sha, app_version, note_preview,
-                has_screenshot, blob_bytes, key_id, status, token_prefix
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+                has_screenshot, blob_bytes, key_id, status, token_prefix, jira_key
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
             params![
                 rec.report_id,
                 rec.received_at,
@@ -186,6 +193,7 @@ impl ReportIndex for SqliteIndex {
                 rec.key_id,
                 rec.status,
                 rec.token_prefix,
+                rec.jira_key,
             ],
         )?;
         Ok(())
@@ -197,7 +205,7 @@ impl ReportIndex for SqliteIndex {
         let mut stmt = conn.prepare(
             "SELECT report_id, received_at, report_type, category, tester_name,
                     room_id, stage_name, build_sha, app_version, note_preview,
-                    has_screenshot, blob_bytes, key_id, status, token_prefix
+                    has_screenshot, blob_bytes, key_id, status, token_prefix, jira_key
              FROM reports
              WHERE (?1 IS NULL OR report_type = ?1)
                AND (?2 IS NULL OR category = ?2)
@@ -232,7 +240,7 @@ impl ReportIndex for SqliteIndex {
         let mut stmt = conn.prepare(
             "SELECT report_id, received_at, report_type, category, tester_name,
                     room_id, stage_name, build_sha, app_version, note_preview,
-                    has_screenshot, blob_bytes, key_id, status, token_prefix
+                    has_screenshot, blob_bytes, key_id, status, token_prefix, jira_key
              FROM reports WHERE report_id = ?1",
         )?;
         let mut rows = stmt.query_map(params![report_id], row_to_report)?;
@@ -247,6 +255,15 @@ impl ReportIndex for SqliteIndex {
         let affected = conn.execute(
             "DELETE FROM reports WHERE report_id = ?1",
             params![report_id],
+        )?;
+        Ok(affected > 0)
+    }
+
+    fn mark_report_promoted(&self, report_id: &str, jira_key: &str) -> Result<bool, DbError> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        let affected = conn.execute(
+            "UPDATE reports SET jira_key = ?1, status = 'promoted' WHERE report_id = ?2",
+            params![jira_key, report_id],
         )?;
         Ok(affected > 0)
     }
@@ -339,5 +356,6 @@ fn row_to_report(r: &rusqlite::Row<'_>) -> rusqlite::Result<ReportRecord> {
         key_id: r.get(12)?,
         status: r.get(13)?,
         token_prefix: r.get(14)?,
+        jira_key: r.get(15)?,
     })
 }

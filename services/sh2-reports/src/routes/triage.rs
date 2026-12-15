@@ -13,6 +13,7 @@ use serde_json::{json, Value};
 
 use crate::crypto::decrypt_age;
 use crate::db::ReportQuery;
+use crate::integrations::{promote_report_to_jira, IntegrationError};
 use crate::routes::AppState;
 use crate::storage::{PlaintextBundle, StorageError};
 
@@ -131,6 +132,82 @@ pub async fn delete_report(
     }
 }
 
+/// `POST /api/v1/reports/:id/promote/jira` — one-click promotion to Jira under Epic `SH2-218`.
+pub async fn promote_jira(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+) -> (StatusCode, Json<Value>) {
+    let record = match state.db.get_report(&id) {
+        Ok(Some(r)) => r,
+        Ok(None) => {
+            return (
+                StatusCode::NOT_FOUND,
+                Json(json!({ "error": "report not found" })),
+            )
+        }
+        Err(e) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({ "error": e.to_string() })),
+            );
+        }
+    };
+
+    if let Some(existing_key) = record.jira_key {
+        let browse = state
+            .config
+            .jira_base_url
+            .as_deref()
+            .map(|b| format!("{b}/browse/{existing_key}"));
+        return (
+            StatusCode::OK,
+            Json(json!({
+                "jira_key": existing_key,
+                "url": browse,
+                "already_promoted": true,
+            })),
+        );
+    }
+
+    let bundle = match decrypt_stored_bundle(&state, &id) {
+        Ok(Some(b)) => b,
+        Ok(None) => {
+            return (
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(json!({ "error": "server private key not loaded" })),
+            );
+        }
+        Err(e) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({ "error": e })),
+            );
+        }
+    };
+
+    match promote_report_to_jira(&state.config, &record, &bundle).await {
+        Ok((jira_key, browse_url)) => {
+            let _ = state.db.mark_report_promoted(&id, &jira_key);
+            (
+                StatusCode::CREATED,
+                Json(json!({
+                    "jira_key": jira_key,
+                    "url": browse_url,
+                    "already_promoted": false,
+                })),
+            )
+        }
+        Err(IntegrationError::JiraNotConfigured) => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({ "error": IntegrationError::JiraNotConfigured.to_string() })),
+        ),
+        Err(e) => (
+            StatusCode::BAD_GATEWAY,
+            Json(json!({ "error": e.to_string() })),
+        ),
+    }
+}
+
 /// `GET /` — lightweight, zero-dependency dark-mode Admin Triage UI.
 pub async fn triage_ui() -> Html<&'static str> {
     Html(TRIAGE_HTML)
@@ -180,7 +257,7 @@ const TRIAGE_HTML: &str = r#"<!doctype html>
   <input id="tester" placeholder="Tester" />
   <button onclick="load()">Refresh</button>
 </div>
-<table><thead><tr><th>Time (UTC)</th><th>Type</th><th>Category</th><th>Room</th><th>Tester</th><th>Note</th></tr></thead><tbody id="rows"></tbody></table>
+<table><thead><tr><th>Time (UTC)</th><th>Type</th><th>Category</th><th>Room</th><th>Tester</th><th>Jira</th><th>Note</th></tr></thead><tbody id="rows"></tbody></table>
 <div id="detail"></div>
 <script>
 async function load() {
@@ -195,23 +272,41 @@ async function load() {
   for (const x of (d.reports || [])) {
     const tr = document.createElement('tr');
     tr.onclick = () => show(x.report_id);
-    tr.innerHTML = `<td>${esc(x.received_at)}</td><td><span class="pill">${esc(x.report_type)}</span></td><td>${esc(x.category)}</td><td>${esc(x.room_id||'')}</td><td>${esc(x.tester_name||'anon')}</td><td>${esc(x.note_preview||'')}</td>`;
+    const jiraCell = x.jira_key ? `<span class="pill">${esc(x.jira_key)}</span>` : '-';
+    tr.innerHTML = `<td>${esc(x.received_at)}</td><td><span class="pill">${esc(x.report_type)}</span></td><td>${esc(x.category)}</td><td>${esc(x.room_id||'')}</td><td>${esc(x.tester_name||'anon')}</td><td>${jiraCell}</td><td>${esc(x.note_preview||'')}</td>`;
     tb.appendChild(tr);
   }
 }
 async function show(id) {
+  location.hash = id;
   const r = await fetch('/api/v1/reports/' + encodeURIComponent(id));
   const d = await r.json();
   const el = document.getElementById('detail');
   el.style.display = 'block';
-  el.innerHTML = `<h3>Report ${esc(id)}</h3>`
+  const jk = d.metadata && d.metadata.jira_key;
+  const jiraBtn = jk
+    ? `<span class="pill">Jira: ${esc(jk)}</span>`
+    : `<button onclick="promoteJira('${esc(id)}')">Promote to Jira (SH2-218)</button>`;
+  el.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;"><h3>Report ${esc(id)}</h3><div id="jira-slot">${jiraBtn}</div></div>`
     + (d.has_screenshot ? `<img src="/api/v1/reports/${encodeURIComponent(id)}/screenshot" />` : '')
     + `<h4>Note</h4><pre>${esc(d.note_txt||'')}</pre>`
     + `<h4>Telemetry</h4><pre>${esc(d.telemetry_json||'')}</pre>`
     + `<h4>Logs</h4><pre>${esc(d.logs_txt||'')}</pre>`;
 }
+async function promoteJira(id) {
+  const slot = document.getElementById('jira-slot');
+  slot.textContent = 'Creating Jira ticket...';
+  const r = await fetch('/api/v1/reports/' + encodeURIComponent(id) + '/promote/jira', { method: 'POST' });
+  const d = await r.json();
+  if (r.ok && d.jira_key) {
+    slot.innerHTML = d.url ? `<a href="${esc(d.url)}" target="_blank" style="color:#78e0f0;">${esc(d.jira_key)}</a>` : `<span class="pill">${esc(d.jira_key)}</span>`;
+    load();
+  } else {
+    slot.textContent = 'Error: ' + (d.error || r.status);
+  }
+}
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
-load();
+load().then(() => { if (location.hash.length > 1) show(location.hash.slice(1)); });
 </script>
 </body>
 </html>

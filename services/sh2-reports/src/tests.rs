@@ -43,6 +43,15 @@ fn test_harness(
         rate_limit_per_min: rate_limit,
         retention_days: None,
         key_id: "test-key-1".to_string(),
+        public_base_url: "https://sh2-reports.brankin.org".to_string(),
+        discord_webhook_url: None,
+        discord_attach_screenshot: true,
+        jira_base_url: Some("https://jauffre.atlassian.net".to_string()),
+        jira_email: None,
+        jira_api_token: None,
+        jira_project_key: "SH2".to_string(),
+        jira_epic_key: "SH2-218".to_string(),
+        jira_issue_type: "Task".to_string(),
     };
 
     let db = Arc::new(SqliteIndex::open(&cfg.db_path).expect("db"));
@@ -311,4 +320,75 @@ async fn body_limit_allows_over_2mib_and_rejects_over_6mib_with_413() {
         .unwrap();
     let resp2 = app.oneshot(req2).await.unwrap();
     assert_eq!(resp2.status(), StatusCode::PAYLOAD_TOO_LARGE);
+}
+
+#[tokio::test]
+async fn discord_embed_and_jira_promotion_idempotency() {
+    let (_dir, state, pubkey, token, _prefix) = test_harness(10, 10 * 1024 * 1024);
+    let app = build_router(state.clone());
+
+    let (ct, body) = make_encrypted_multipart(&pubkey, "fog artifact in er01", true);
+    let req = Request::builder()
+        .method("POST")
+        .uri("/api/v1/ingest")
+        .header("authorization", format!("Bearer {token}"))
+        .header("content-type", &ct)
+        .body(Body::from(body))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::CREATED);
+    let v: Value =
+        serde_json::from_slice(&resp.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    let report_id = v["report_id"].as_str().unwrap().to_string();
+
+    // Unconfigured Jira credentials -> 503 Service Unavailable
+    let promo1 = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/api/v1/reports/{report_id}/promote/jira"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(promo1.status(), StatusCode::SERVICE_UNAVAILABLE);
+
+    // Once marked promoted in DB, subsequent promote call is idempotent (200 already_promoted: true)
+    assert!(state
+        .db
+        .mark_report_promoted(&report_id, "SH2-999")
+        .unwrap());
+    let promo2 = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/api/v1/reports/{report_id}/promote/jira"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(promo2.status(), StatusCode::OK);
+    let p2_json: Value =
+        serde_json::from_slice(&promo2.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    assert_eq!(p2_json["jira_key"], "SH2-999");
+    assert_eq!(p2_json["already_promoted"], true);
+
+    // Discord embed & Jira payload formatting
+    let rec = state.db.get_report(&report_id).unwrap().unwrap();
+    let discord = crate::integrations::build_discord_payload(
+        &rec,
+        "https://sh2-reports.brankin.org",
+        Some("screenshot.jpg"),
+    );
+    assert!(discord["embeds"][0]["url"]
+        .as_str()
+        .unwrap()
+        .contains(&report_id));
+    assert_eq!(
+        discord["embeds"][0]["image"]["url"],
+        "attachment://screenshot.jpg"
+    );
 }

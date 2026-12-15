@@ -23,6 +23,15 @@ services:
       MAX_STORAGE_BYTES: "5368709120"
       RATE_LIMIT_PER_MIN: "20"
       SH2_KEY_ID: "2026-12"
+      PUBLIC_BASE_URL: "https://sh2-reports.brankin.org"
+      DISCORD_WEBHOOK_URL: "${DISCORD_WEBHOOK_URL:-}"
+      DISCORD_ATTACH_SCREENSHOT: "${DISCORD_ATTACH_SCREENSHOT:-true}"
+      JIRA_BASE_URL: "${JIRA_BASE_URL:-https://jauffre.atlassian.net}"
+      JIRA_EMAIL: "${JIRA_EMAIL:-}"
+      JIRA_API_TOKEN: "${JIRA_API_TOKEN:-}"
+      JIRA_PROJECT_KEY: "${JIRA_PROJECT_KEY:-SH2}"
+      JIRA_EPIC_KEY: "${JIRA_EPIC_KEY:-SH2-218}"
+      JIRA_ISSUE_TYPE: "${JIRA_ISSUE_TYPE:-Task}"
       RUST_LOG: "sh2_reports=info,tower_http=info"
     volumes:
       - /mnt/cache/sh2-reports:/data/cache

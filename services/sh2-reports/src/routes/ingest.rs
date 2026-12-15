@@ -166,7 +166,10 @@ pub async fn handle_ingest(
         key_id: header_key_id,
         status: "new".to_string(),
         token_prefix,
+        jira_key: None,
     };
+
+    let mut discord_screenshot: Option<(Vec<u8>, &'static str)> = None;
 
     if let Some(ref identity) = state.identity {
         let plaintext = match decrypt_age(identity, &blob_bytes) {
@@ -217,7 +220,7 @@ pub async fn handle_ingest(
             );
         }
         match bundle.decode_screenshot() {
-            Ok(Some((img, _))) => {
+            Ok(Some((img, mime))) => {
                 if img.len() > DEFAULT_MAX_SCREENSHOT_BYTES {
                     return (
                         StatusCode::PAYLOAD_TOO_LARGE,
@@ -225,6 +228,9 @@ pub async fn handle_ingest(
                     );
                 }
                 rec.has_screenshot = true;
+                if state.config.discord_attach_screenshot {
+                    discord_screenshot = Some((img, mime));
+                }
             }
             Ok(None) => rec.has_screenshot = false,
             Err(e) => {
@@ -285,6 +291,21 @@ pub async fn handle_ingest(
         bytes = rec.blob_bytes,
         "ingested encrypted report"
     );
+
+    if let Some(ref webhook) = state.config.discord_webhook_url {
+        let webhook_url = webhook.to_string();
+        let rec_clone = rec.clone();
+        let public_base = state.config.public_base_url.clone();
+        tokio::spawn(async move {
+            crate::integrations::send_discord_alert(
+                webhook_url,
+                rec_clone,
+                public_base,
+                discord_screenshot,
+            )
+            .await;
+        });
+    }
 
     (
         StatusCode::CREATED,

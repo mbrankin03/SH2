@@ -45,6 +45,24 @@ pub struct ServerConfig {
     pub retention_days: Option<u32>,
     /// Optional key ID label advertised in `/api/v1/health` (`SH2_KEY_ID`, default `"2026-12"`).
     pub key_id: String,
+    /// Public triage base URL used in Discord/Jira links (`PUBLIC_BASE_URL`).
+    pub public_base_url: String,
+    /// Optional Discord webhook URL for async new-report alerts (`DISCORD_WEBHOOK_URL`).
+    pub discord_webhook_url: Option<Zeroizing<String>>,
+    /// Whether to attach decrypted `screenshot.jpg` to Discord alerts (`DISCORD_ATTACH_SCREENSHOT`).
+    pub discord_attach_screenshot: bool,
+    /// Optional Jira Cloud base URL (`JIRA_BASE_URL`, e.g. `https://jauffre.atlassian.net`).
+    pub jira_base_url: Option<String>,
+    /// Optional Jira Cloud account email (`JIRA_EMAIL`).
+    pub jira_email: Option<String>,
+    /// Optional Jira Cloud API token (`JIRA_API_TOKEN`).
+    pub jira_api_token: Option<Zeroizing<String>>,
+    /// Jira project key (`JIRA_PROJECT_KEY`, default `"SH2"`).
+    pub jira_project_key: String,
+    /// Jira parent epic key (`JIRA_EPIC_KEY`, default `"SH2-218"`).
+    pub jira_epic_key: String,
+    /// Jira issue type (`JIRA_ISSUE_TYPE`, default `"Task"`).
+    pub jira_issue_type: String,
 }
 
 impl ServerConfig {
@@ -88,6 +106,42 @@ impl ServerConfig {
             .and_then(|v| v.parse::<u32>().ok())
             .filter(|&d| d > 0);
         let key_id = std::env::var("SH2_KEY_ID").unwrap_or_else(|_| "2026-12".to_string());
+        let public_base_url = std::env::var("PUBLIC_BASE_URL")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| "https://sh2-reports.brankin.org".to_string());
+        let discord_webhook_url = std::env::var("DISCORD_WEBHOOK_URL")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .map(Zeroizing::new);
+        let discord_attach_screenshot = std::env::var("DISCORD_ATTACH_SCREENSHOT")
+            .ok()
+            .map(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"))
+            .unwrap_or(true);
+        let jira_base_url = std::env::var("JIRA_BASE_URL")
+            .ok()
+            .map(|s| s.trim().trim_end_matches('/').to_string())
+            .filter(|s| !s.is_empty());
+        let jira_email = std::env::var("JIRA_EMAIL")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        let jira_api_token = std::env::var("JIRA_API_TOKEN")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .map(Zeroizing::new);
+        let jira_project_key = std::env::var("JIRA_PROJECT_KEY")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| "SH2".to_string());
+        let jira_epic_key = std::env::var("JIRA_EPIC_KEY")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| "SH2-218".to_string());
+        let jira_issue_type = std::env::var("JIRA_ISSUE_TYPE")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| "Task".to_string());
 
         Ok(Self {
             bind_addr,
@@ -101,6 +155,15 @@ impl ServerConfig {
             rate_limit_per_min,
             retention_days,
             key_id,
+            public_base_url,
+            discord_webhook_url,
+            discord_attach_screenshot,
+            jira_base_url,
+            jira_email,
+            jira_api_token,
+            jira_project_key,
+            jira_epic_key,
+            jira_issue_type,
         })
     }
 }

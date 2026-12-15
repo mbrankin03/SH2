@@ -44,6 +44,10 @@ pub fn build_router(state: Arc<AppState>) -> Router {
             "/api/v1/reports/:id/screenshot",
             get(triage::get_screenshot),
         )
+        .route(
+            "/api/v1/reports/:id/promote/jira",
+            post(triage::promote_jira),
+        )
         .route("/api/v1/reports/:id", delete(triage::delete_report))
         .route("/", get(triage::triage_ui))
         .layer(DefaultBodyLimit::max(max_body))

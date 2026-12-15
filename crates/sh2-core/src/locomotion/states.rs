@@ -11,7 +11,8 @@ use super::control_2d::{
 use super::tables::{
     state_bit, DIRECTION_OFFSET_EASE_RUN_RAD_PER_SEC, DIRECTION_OFFSET_EASE_WALK_RAD_PER_SEC,
     GREAT_KNIFE_BACK_SPEEDS, GREAT_KNIFE_QUICK_TURN_SPEED_RAD_PER_SEC, GREAT_KNIFE_STRAFE_SPEEDS,
-    GREAT_KNIFE_WALK_SPEEDS, QUICK_TURN_SPEED_RAD_PER_SEC, WATER_TURN_MULTIPLIER,
+    GREAT_KNIFE_WALK_SPEEDS, MIN_FOOTSTEP_INTERVAL_SECS, QUICK_TURN_SPEED_RAD_PER_SEC,
+    WATER_TURN_MULTIPLIER,
 };
 use super::{LocomotionInput, LocomotionState, PlayerLocomotionController};
 
@@ -421,7 +422,7 @@ impl PlayerLocomotionController {
                 // `lower_fall` (`0x0021f5c0`, `m3_play_common.c:1508-1528`):
                 // Frames `< 0x15` (21): ramp toward `0.9 m/s` (`+2.5 m/s^2`), or `PlayerSpeedDownToStand` if `> 0.9`.
                 // Frames `>= 0x15` (21): `PlayerSpeedDownToStand` (`20.0` post-run / `10.0` normal decel).
-                let decel = if self.prev_state.is_running() {
+                let decel = if self.decelerating_from_run || self.prev_state.is_running() {
                     20.0
                 } else {
                     10.0
@@ -434,6 +435,13 @@ impl PlayerLocomotionController {
                     }
                 } else {
                     self.speed_mps = (self.speed_mps - decel * dt).max(0.0);
+                }
+                if self.speed_mps == 0.0 {
+                    self.decelerating_from_run = false;
+                    if is_tank {
+                        self.direction_offset = 0.0;
+                        snap_offset_directly = true;
+                    }
                 }
                 effective_speed_mps = self.speed_mps;
                 target_offset = self.direction_offset;
@@ -448,5 +456,58 @@ impl PlayerLocomotionController {
             yaw_rate,
             effective_speed_mps,
         }
+    }
+
+    /// Advances the 24-frame gait footstep cadence and heel-strike trigger debounce
+    /// (`sh2pc.exe` `0x54A9A0` / `0x5495C0`, `SH2:EE DoubleFootstepFix.cpp`).
+    pub(crate) fn step_footsteps(&mut self, dt: f32) -> (bool, f32) {
+        self.footstep_cooldown = (self.footstep_cooldown - dt).max(0.0);
+        let mut footstep_triggered = false;
+        let footstep_volume = if self.state.is_running() { 0.8 } else { 0.5 };
+
+        if self.state.is_moving() && self.speed_mps > 0.1 {
+            let effective_anim_fps = match self.state {
+                LocomotionState::Walk => {
+                    let ty = (self.speed_mps / 1.5).clamp(0.0, 1.0);
+                    (512.0 + 896.0 * ty) / 2048.0 * 30.0
+                }
+                LocomotionState::Back => {
+                    let ty = (self.speed_mps / 1.2).clamp(0.0, 1.0);
+                    (512.0 + 1024.0 * ty) / 2048.0 * 30.0
+                }
+                LocomotionState::StrafeLeftWalk | LocomotionState::StrafeRightWalk => 22.5,
+                LocomotionState::Run1 => 22.5,
+                LocomotionState::Run2 => 26.25,
+                LocomotionState::Run3
+                | LocomotionState::StrafeLeftRun
+                | LocomotionState::StrafeRightRun => 30.0,
+                _ => 20.625,
+            };
+            let stride_freq = effective_anim_fps / 24.0;
+            let prev_phase = self.footstep_phase;
+            self.footstep_phase += dt * stride_freq;
+
+            // Authentic heel-strike phases in the 24-frame gait cycle: frames 5 and 17.
+            const HEEL_STRIKE_1: f32 = 5.0 / 24.0;
+            const HEEL_STRIKE_2: f32 = 17.0 / 24.0;
+
+            let crossed_heel_strike = (prev_phase < HEEL_STRIKE_1
+                && self.footstep_phase >= HEEL_STRIKE_1)
+                || (prev_phase < HEEL_STRIKE_2 && self.footstep_phase >= HEEL_STRIKE_2)
+                || (self.footstep_phase >= 1.0 + HEEL_STRIKE_1);
+
+            if self.footstep_phase >= 1.0 {
+                self.footstep_phase %= 1.0;
+            }
+
+            if crossed_heel_strike && self.footstep_cooldown <= 0.0 {
+                footstep_triggered = true;
+                self.footstep_cooldown = MIN_FOOTSTEP_INTERVAL_SECS;
+            }
+        } else {
+            self.footstep_phase = 0.0;
+        }
+
+        (footstep_triggered, footstep_volume)
     }
 }

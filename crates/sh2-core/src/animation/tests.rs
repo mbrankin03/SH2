@@ -226,6 +226,7 @@ fn test_sh2_26_mode10_gait_phase_sync_across_walk_strafe_and_run_stages() {
 fn sh2_338_mode4_and_mode10_use_60hz_vblank_durations_and_mode4_freezes_outgoing_pose() {
     assert!((MODE4_POSE_BLEND_DURATION_SECS - (8.0 / 60.0)).abs() < 1e-6);
     assert!((MODE10_GAIT_SYNC_BLEND_DURATION_SECS - (32.0 / 60.0)).abs() < 1e-6);
+    assert!((MODE6_WEAPON_BLEND_DURATION_SECS - (1.0 / 60.0)).abs() < 1e-6);
 
     // Start in Run3 midway through stride (frame 12.0 of 24)
     let mut ctrl =

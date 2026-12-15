@@ -292,6 +292,9 @@ pub(crate) const fn get_allowed_transitions(state: LocomotionState) -> u32 {
 /// max divisor on both axes; retail PC `sh2pc.exe` moved radial deadzone to `FUN_00457db0` and
 /// retuned X/Y floors and divisors to `32` / `85.0` / `100.0`.
 pub fn filter_tank_stick_3d(stick_x: f32, stick_y: f32) -> (f32, f32) {
+    if !stick_x.is_finite() || !stick_y.is_finite() {
+        return (0.0, 0.0);
+    }
     let raw_x = (stick_x.clamp(-1.0, 1.0) * 127.0) as i32;
     let raw_y = (stick_y.clamp(-1.0, 1.0) * 127.0) as i32;
     let abs_x = raw_x.abs();

@@ -301,7 +301,10 @@ impl CharacterAnimationController {
             }
         }
 
-        // Advance active clip time scaled by playback_rate_scale
+        // Advance active clip time scaled by playback_rate_scale.
+        // Note: `SLUS_202.28` `case '\x03'` (`anime.c:1359-1388`) holds the incoming clip at frame 0
+        // until the 8-VBlank Mode 4 pose blend finishes; advancing `clip_time` smoothly during Mode 4
+        // is a pre-existing high-refresh interpolation behavior preserved here.
         let clip_dur = self.current_clip.duration_seconds();
         if clip_dur > 0.0 {
             self.clip_time += dt_sec * self.playback_rate_scale;

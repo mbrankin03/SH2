@@ -104,6 +104,10 @@ pub const STICK_2D_ACTIVE_EPSILON: f32 = 1.0 / 127.0;
 
 /// Analog full-tilt normalization divisor (`100.0 / 127.0`, `sh2pc.exe` `FUN_0052e4c0`
 /// `0x0052e4c0`, `sh2pc_00520000.c:7791,7881-7896`).
+///
+/// Drift note: `sh2pc.exe` `FUN_0052e4c0` / `FUN_0052e0d0` (`sh2pc_00520000.c:7642-7657,7867-7896`)
+/// divides X by `85.0` and Y by `100.0` before `sqrt(tx^2 + ty^2)`; dividing radial magnitude
+/// isotropically by `100.0 / 127.0` gives uniform 360-degree walk sensitivity without elliptical skew.
 pub const STICK_2D_FULL_TILT: f32 = 100.0 / 127.0;
 
 /// 2D aiming movement quadrant (`DAT_003c8225` in `SLUS_202.28` `0x00113470` / `DAT_01fb7f25` in `sh2pc.exe` `0x00547fa0`).

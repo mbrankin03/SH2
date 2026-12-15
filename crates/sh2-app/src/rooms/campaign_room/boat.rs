@@ -69,13 +69,23 @@ fn build_rowboat_input(state: &AppState) -> RowboatInput {
     let mut left_trigger = 0.0f32;
     let mut right_trigger = 0.0f32;
     if let Some(ref gp) = state.frame_gamepad_snapshot {
-        if gp.raw_left_stick_x.abs() + gp.raw_left_stick_y.abs() > 0.05 {
-            lx = gp.raw_left_stick_x;
-            ly = gp.raw_left_stick_y;
+        let dz = state
+            .menu_ctrl
+            .committed_config()
+            .controls
+            .stick_deadzone
+            .clamp(0.0, 0.5);
+        let (glx, gly) =
+            sh2_core::input::filter_radial_deadzone(gp.raw_left_stick_x, gp.raw_left_stick_y, dz);
+        if (glx, gly) != (0.0, 0.0) {
+            lx = glx;
+            ly = gly;
         }
-        if gp.raw_right_stick_x.abs() + gp.raw_right_stick_y.abs() > 0.05 {
-            rx = gp.raw_right_stick_x;
-            ry = gp.raw_right_stick_y;
+        let (grx, gry) =
+            sh2_core::input::filter_radial_deadzone(gp.raw_right_stick_x, gp.raw_right_stick_y, dz);
+        if (grx, gry) != (0.0, 0.0) {
+            rx = grx;
+            ry = gry;
         }
         left_trigger = gp.l2_analog_pressure.clamp(0.0, 1.0);
         if gp.strafe_left {

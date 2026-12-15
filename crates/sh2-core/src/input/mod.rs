@@ -310,9 +310,11 @@ impl InputManager {
             self.state.left_stick_y = (pad_ly + self.host_move[1]).clamp(-1.0, 1.0);
             self.state.right_stick_x = (pad_rx + self.host_look[0]).clamp(-1.0, 1.0);
             self.state.right_stick_y = (pad_ry + self.host_look[1]).clamp(-1.0, 1.0);
-            // `SLUS_202.28` `PlayerCheckKeyInputDash` (`0x00106c60`, `DAT_0122b392`):
-            // `Normal` = run while Run/Square held; `Reverse` = XOR 1 (auto-run, hold Run to walk);
-            // `Analog` (`sh2pc.exe` `0x01dbc002 == 2`) = stick magnitude >= `run_threshold` or keyboard Run.
+            // `SLUS_202.28` `PlayerCheckKeyInputDash` (`0x00106c60`, `DAT_0122b392`) & `sh2pc.exe`
+            // `FUN_0052e4c0` (`0x0052e4c0`, `sh2pc_00520000.c:7968-7980`, `DAT_01dbc002`):
+            // `Normal` (`0`) = run while Run/Square held; `Analog` (`1`) = stick magnitude >= threshold
+            // (retail PC `110 / 127 ≈ 0.866`; configurable via `run_threshold`) or keyboard Run;
+            // `Reverse` (`2`) = XOR 1 (auto-run, hold Run to walk).
             let effective_run = match self.config.walk_run_control {
                 crate::config::WalkRunControlMode::Normal => run_btn,
                 crate::config::WalkRunControlMode::Reverse => !run_btn,

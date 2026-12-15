@@ -85,15 +85,21 @@ pub struct PlayerLocomotionController {
     /// Dynamic allowed state transition bitmask.
     pub(crate) allowed_states: u32,
     /// Footstep phase counter (0.0 to 1.0 cycle).
-    footstep_phase: f32,
+    pub(crate) footstep_phase: f32,
     /// Minimum inter-step debounce timer in seconds (`SH2:EE DoubleFootstepFix.cpp` mitigation).
-    footstep_cooldown: f32,
+    pub(crate) footstep_cooldown: f32,
     /// Elapsed 30 fps frame counter while in `LocomotionState::WallF` (`lower_wall_f_3d` `0x0011a170`).
     pub(crate) wall_f_frame: f32,
     /// Elapsed 30 fps frame counter while in `LocomotionState::Fall` (`lower_fall` `0x0021f5c0`).
     pub(crate) fall_frame: f32,
     /// Latches `20.0 m/s^2` post-run deceleration (`PlayerSpeedDownToStand` `0x0021c560`) across
-    /// brief `Run -> Stand -> TurnLeft/TurnRight` or `Run -> Walk -> Stand` chains until stopped.
+    /// brief `Run -> Stand -> TurnLeft/TurnRight`, `Run -> Walk -> Stand`, or `Run -> Fall` chains
+    /// until stopped (`speed_mps == 0.0`) or genuine walk speed (`<= 1.5 m/s`).
+    ///
+    /// Parity note: raw `SLUS_202.28` (`0x0021c560`) / `sh2pc.exe` (`0x00556b60`) only inspect
+    /// `prev_state` (`DAT_003c7f59` / `DAT_01fb7cf4`); latching across halting/walk-decel transitions
+    /// is an intentional fix for `SH2-338` preventing 1-tick transitions from halving decel to `10 m/s^2`
+    /// while preserving `10.0 m/s^2` on `Run -> Back`/`StrafeWalk`/`QuickTurn`/`WallF`.
     pub(crate) decelerating_from_run: bool,
 }
 
@@ -152,9 +158,7 @@ impl PlayerLocomotionController {
             return;
         }
 
-        if self.state.is_running() && !new_state.is_running() {
-            self.decelerating_from_run = true;
-        } else if !matches!(
+        let keeps_run_decel = matches!(
             new_state,
             LocomotionState::Stand
                 | LocomotionState::Relax
@@ -163,7 +167,11 @@ impl PlayerLocomotionController {
                 | LocomotionState::TurnLeft
                 | LocomotionState::TurnRight
                 | LocomotionState::Walk
-        ) {
+                | LocomotionState::Fall
+        );
+        if self.state.is_running() && keeps_run_decel {
+            self.decelerating_from_run = true;
+        } else if !keeps_run_decel {
             self.decelerating_from_run = false;
         }
 
@@ -480,58 +488,7 @@ impl PlayerLocomotionController {
         let delta_y = input.fall_velocity * SH2_WORLD_UNIT_SCALE;
         let delta_position = Vec3::new(delta_x, delta_y, delta_z);
 
-        // Footstep timing & acoustic volume (`sh2pc.exe` 0x54A9A0 / 0x5495C0 24-frame gait cycle
-        // with heel strikes at relative frames 5 and 17, plus SH2:EE DoubleFootstepFix.cpp debounce)
-        self.footstep_cooldown = (self.footstep_cooldown - dt).max(0.0);
-        let mut footstep_triggered = false;
-        let footstep_volume = if self.state.is_running() { 0.8 } else { 0.5 };
-
-        if self.state.is_moving() && self.speed_mps > 0.1 {
-            // Compute effective playback FPS matching `LocomotionAnimationSync` (`0x54c186` / `0x6ceac4`).
-            // Every movement clip (`Walk`, `Back`, `StrafeWalk`, `Run1..3`, `StrafeRun`) is a 24-frame
-            // full stride cycle with two heel strikes per cycle (at frames 5 and 17, i.e., every 12 frames).
-            let effective_anim_fps = match self.state {
-                LocomotionState::Walk => {
-                    let ty = (self.speed_mps / 1.5).clamp(0.0, 1.0);
-                    (512.0 + 896.0 * ty) / 2048.0 * 30.0
-                }
-                LocomotionState::Back => {
-                    let ty = (self.speed_mps / 1.2).clamp(0.0, 1.0);
-                    (512.0 + 1024.0 * ty) / 2048.0 * 30.0
-                }
-                LocomotionState::StrafeLeftWalk | LocomotionState::StrafeRightWalk => 22.5,
-                LocomotionState::Run1 => 22.5,
-                LocomotionState::Run2 => 26.25,
-                LocomotionState::Run3
-                | LocomotionState::StrafeLeftRun
-                | LocomotionState::StrafeRightRun => 30.0,
-                _ => 20.625,
-            };
-            let stride_freq = effective_anim_fps / 24.0;
-            let prev_phase = self.footstep_phase;
-            self.footstep_phase += dt * stride_freq;
-
-            // Trigger footsteps at the two authentic heel-strike phases of the 24-frame cycle:
-            // frame 5 / 24 (0.20833) and frame 17 / 24 (0.70833).
-            const HEEL_STRIKE_1: f32 = 5.0 / 24.0;
-            const HEEL_STRIKE_2: f32 = 17.0 / 24.0;
-
-            let crossed_heel_strike = (prev_phase < HEEL_STRIKE_1
-                && self.footstep_phase >= HEEL_STRIKE_1)
-                || (prev_phase < HEEL_STRIKE_2 && self.footstep_phase >= HEEL_STRIKE_2)
-                || (self.footstep_phase >= 1.0 + HEEL_STRIKE_1);
-
-            if self.footstep_phase >= 1.0 {
-                self.footstep_phase %= 1.0;
-            }
-
-            if crossed_heel_strike && self.footstep_cooldown <= 0.0 {
-                footstep_triggered = true;
-                self.footstep_cooldown = MIN_FOOTSTEP_INTERVAL_SECS;
-            }
-        } else {
-            self.footstep_phase = 0.0;
-        }
+        let (footstep_triggered, footstep_volume) = self.step_footsteps(dt);
 
         let turn_speed = if dt > 0.0 {
             wrap_angle(*current_yaw - initial_yaw) / dt

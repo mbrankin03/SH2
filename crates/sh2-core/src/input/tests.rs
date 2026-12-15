@@ -43,13 +43,14 @@ fn test_controller_config_and_deadzone() {
 
 #[test]
 fn test_filter_deadzone_and_run_threshold() {
-    assert!((filter_deadzone(0.10, 0.15)).abs() < f32::EPSILON);
-    assert!((filter_deadzone(-0.14, 0.15)).abs() < f32::EPSILON);
-    assert!((filter_deadzone(1.0, 0.15) - 1.0).abs() < 1e-6);
-    assert!((filter_deadzone(-1.0, 0.15) + 1.0).abs() < 1e-6);
+    assert_eq!(filter_radial_deadzone(0.10, 0.0, 0.15), (0.0, 0.0));
+    assert_eq!(filter_radial_deadzone(-0.14, 0.0, 0.15), (0.0, 0.0));
+    assert_eq!(filter_radial_deadzone(1.0, 0.0, 0.15), (1.0, 0.0));
+    assert_eq!(filter_radial_deadzone(-1.0, 0.0, 0.15), (-1.0, 0.0));
 
-    let mid = filter_deadzone(0.575, 0.15);
-    assert!((mid - 0.5).abs() < 1e-6);
+    let (mid_x, mid_y) = filter_radial_deadzone(0.575, 0.0, 0.15);
+    assert!((mid_x - 0.575).abs() < 1e-6);
+    assert!(mid_y.abs() < f32::EPSILON);
 
     let mut mgr = InputManager::new(ControllerConfig {
         walk_run_control: crate::config::WalkRunControlMode::Analog,
@@ -367,4 +368,10 @@ fn sh2_338_filter_radial_deadzone_preserves_polar_angle_and_clamps_magnitude() {
     let (ox, oy) = filter_radial_deadzone(1.0, 1.0, 0.15);
     assert!(((ox * ox + oy * oy).sqrt() - 1.0).abs() < 1e-6);
     assert!((ox - oy).abs() < 1e-6);
+
+    // Non-finite (NaN / Inf) inputs must never propagate NaN
+    assert_eq!(filter_radial_deadzone(f32::NAN, 0.5, 0.15), (0.0, 0.0));
+    assert_eq!(filter_radial_deadzone(0.5, f32::NAN, 0.15), (0.0, 0.0));
+    assert_eq!(filter_radial_deadzone(f32::INFINITY, 0.0, 0.15), (0.0, 0.0));
+    assert_eq!(filter_radial_deadzone(0.5, 0.0, f32::NAN), (0.5, 0.0));
 }

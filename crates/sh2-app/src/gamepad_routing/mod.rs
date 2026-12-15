@@ -367,7 +367,7 @@ fn route_ingame_submenu_gamepad(state: &mut AppState, gp: &GamepadSnapshot, dt_s
             .committed_config()
             .controls
             .stick_deadzone
-            .clamp(0.05, 0.5);
+            .clamp(0.0, 0.5);
         let (stick_x, raw_stick_y) =
             sh2_core::input::filter_radial_deadzone(gp.raw_left_stick_x, gp.raw_left_stick_y, dz);
         let stick_y = -raw_stick_y;

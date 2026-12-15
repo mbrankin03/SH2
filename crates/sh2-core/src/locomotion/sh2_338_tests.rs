@@ -138,6 +138,19 @@ fn sh2_338_tank_3d_cross_filter_matches_sh2pc_0052e4c0_golden_vectors() {
     let (tx, ty) = filter_tank_stick_3d(-50.5 / 127.0, -50.5 / 127.0);
     assert!((tx + (50.0 / 85.0)).abs() < 1e-6);
     assert!((ty + 0.50).abs() < 1e-6);
+
+    // 7. Exact c_x == 32 boundary (`abs_y == 64` -> `f_x = 32.0`): raw_x == 0 stays 0.0;
+    //    raw_x == 32 yields 0.0; raw_x == 58 -> (58 - 32) / (85 - 32) = 26 / 53.
+    assert_eq!(filter_tank_stick_3d(0.0, 64.5 / 127.0).0, 0.0);
+    assert_eq!(filter_tank_stick_3d(32.5 / 127.0, 64.5 / 127.0).0, 0.0);
+    let (tx_b, ty_b) = filter_tank_stick_3d(58.5 / 127.0, 64.5 / 127.0);
+    assert!((tx_b - (26.0 / 53.0)).abs() < 1e-6);
+    assert!((ty_b - 0.64).abs() < 1e-6);
+
+    // 8. Non-finite (`NaN`/`Inf`) and out-of-range (`> 1.0`) safety
+    assert_eq!(filter_tank_stick_3d(f32::NAN, 1.0), (0.0, 0.0));
+    assert_eq!(filter_tank_stick_3d(0.5, f32::INFINITY), (0.0, 0.0));
+    assert_eq!(filter_tank_stick_3d(2.0, 0.0), (1.0, 0.0));
 }
 
 #[test]
@@ -255,4 +268,60 @@ fn sh2_338_run3_walk_1tick_stand_preserves_20_mps2_decel_while_normal_walk_uses_
         (walk_decel - 10.0).abs() < 0.1,
         "Normal Walk->Stand must decelerate at 10.0 m/s^2, got {walk_decel:.2}"
     );
+}
+
+#[test]
+fn sh2_338_run_to_back_or_strafe_clears_run_decel_and_run_to_fall_preserves_20_mps2() {
+    let dt = 1.0 / 60.0;
+    let mut yaw = 0.0_f32;
+
+    // 1. Run3 -> Back -> Stand must NOT leak 20 m/s^2 (must clear latch and use 10 m/s^2)
+    let mut back_ctrl = PlayerLocomotionController::new();
+    back_ctrl.enter_state(LocomotionState::Run3);
+    back_ctrl.speed_mps = 4.4;
+    back_ctrl.enter_state(LocomotionState::Back);
+    assert!(
+        !back_ctrl.decelerating_from_run,
+        "Run -> Back must clear decelerating_from_run"
+    );
+    back_ctrl.speed_mps = 1.2;
+    back_ctrl.update(&LocomotionInput::default(), &mut yaw, dt, true);
+    assert_eq!(back_ctrl.state, LocomotionState::Stand);
+    let back_decel = (1.2 - back_ctrl.speed_mps) / dt;
+    assert!(
+        (back_decel - 10.0).abs() < 0.1,
+        "Back -> Stand must decelerate at 10.0 m/s^2, got {back_decel:.2}"
+    );
+
+    // 2. Run3 -> StrafeLeftWalk -> Stand must clear latch and use 10 m/s^2
+    let mut strafe_ctrl = PlayerLocomotionController::new();
+    strafe_ctrl.enter_state(LocomotionState::Run3);
+    strafe_ctrl.speed_mps = 4.4;
+    strafe_ctrl.enter_state(LocomotionState::StrafeLeftWalk);
+    assert!(
+        !strafe_ctrl.decelerating_from_run,
+        "Run -> StrafeLeftWalk must clear decelerating_from_run"
+    );
+
+    // 3. Run3 -> Fall preserves 20 m/s^2 post-run decel and zeroes direction_offset on stop in Tank mode
+    let mut fall_ctrl = PlayerLocomotionController::new();
+    fall_ctrl.enter_state(LocomotionState::Run3);
+    fall_ctrl.speed_mps = 4.0;
+    fall_ctrl.direction_offset = PI * 0.25;
+    fall_ctrl.enter_state(LocomotionState::Fall);
+    assert!(fall_ctrl.decelerating_from_run);
+    fall_ctrl.fall_frame = 22.0; // past frame 21 into full PlayerSpeedDownToStand
+    let before = fall_ctrl.speed_mps;
+    fall_ctrl.update(&LocomotionInput::default(), &mut yaw, dt, true);
+    let fall_decel = (before - fall_ctrl.speed_mps) / dt;
+    assert!(
+        (fall_decel - 20.0).abs() < 0.1,
+        "Run3 -> Fall must decelerate at 20.0 m/s^2, got {fall_decel:.2}"
+    );
+    for _ in 0..20 {
+        fall_ctrl.update(&LocomotionInput::default(), &mut yaw, dt, true);
+    }
+    assert_eq!(fall_ctrl.speed_mps, 0.0);
+    assert_eq!(fall_ctrl.direction_offset, 0.0);
+    assert!(!fall_ctrl.decelerating_from_run);
 }

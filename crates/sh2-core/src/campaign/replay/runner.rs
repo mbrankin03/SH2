@@ -1,8 +1,8 @@
 //! Deterministic headless replay runner for `.replay` input traces and waypoint scripts (`SH2-327`).
 //!
 //! Drives authentic 60 Hz [`SimulationCore`], [`CampaignOrchestrator`], [`GoldenPathRunner`],
-//! [`AiSubsystem`], and (when configured) [`CombatArena`] against real retail `.cld`/`.cam`/`.fcl`/
-//! `.mes` assets with zero GPU, windowing, or audio dependencies.
+//! [`crate::ai::AiSubsystem`], and (when configured) [`CombatArena`] against real retail
+//! `.cld`/`.cam`/`.fcl`/`.mes` assets with zero GPU, windowing, or audio dependencies.
 
 use glam::Vec3;
 use sh2_assets::AssetPathResolver;
@@ -23,14 +23,16 @@ use crate::campaign::orchestrator::CampaignOrchestrator;
 use crate::campaign::stage_entry::resolve_canonical_stage_entry_pose;
 use crate::campaign::state::CampaignPhase;
 
-/// Fixed 60 Hz simulation timestep matching `SimulationCore::tick()` (`1.0 / 60.0` s).
+/// Fixed 60 Hz simulation timestep matching `SimulationCore::tick()` (`1.0 / 60.0` s,
+/// derived from PS2 NTSC 60 Hz frame step `GameTimerCountUp` `SLUS_202.28` `0x002902d0`).
 pub const REPLAY_FIXED_DT_SEC: f32 = 1.0 / 60.0;
 
-/// Heading alignment threshold (radians) below which waypoint steering walks/runs forward while
-/// refining yaw through `SimulationCore::tick()`.
+/// Heading alignment threshold (radians, `~20°`, native-upgrade test-harness steering constant)
+/// below which waypoint steering walks/runs forward while refining yaw through `SimulationCore::tick()`.
 const WAYPOINT_FORWARD_ALIGN_RAD: f32 = 0.35;
 
-/// Default connect frame budget for draining initial `connectMain` loading steps.
+/// Default connect frame budget (60 Hz ticks, native-upgrade test-harness timeout) for draining
+/// initial `connectMain` (`SLUS_202.28` `0x0020bf80`) loading steps.
 const DEFAULT_CONNECT_BUDGET: usize = 90;
 
 /// Configuration for [`CampaignReplayRunner::run_with_state_dump`].

@@ -8,20 +8,38 @@ use crate::state::AppState;
 use sh2_audio::{play_menu_sound, SoundCueKind};
 use sh2_core::{drama_demo_catalog_get, drama_demo_catalog_len};
 
+/// Returns `true` while a `DramaDemo` cutscene locks gameplay input — including the async load
+/// window where `CampaignPhase::DramaDemo` is active while `pending_cutscene.is_some()` and
+/// `drama_demo_session` is still `None` (`SH2-340`).
+#[must_use]
+pub(crate) fn is_cutscene_input_locked(
+    drama_demo_locks_input: bool,
+    campaign_phase: Option<&sh2_core::campaign::CampaignPhase>,
+) -> bool {
+    drama_demo_locks_input
+        || matches!(
+            campaign_phase,
+            Some(sh2_core::campaign::CampaignPhase::DramaDemo { .. })
+        )
+}
+
 pub(super) fn handle_combat_arena_key_input(
     state: &mut AppState,
     key_code: KeyCode,
     pressed: bool,
     repeat: bool,
 ) {
-    // When an in-engine real-time 3D cutscene (`DramaDemoPlayer`) is active, lock gameplay
-    // locomotion and pause menu (`SH2-63`); allow `Escape` / `Enter` to skip (`DramaDemoSkipLast`)
-    // or `,` / `.` to cycle the cutscene catalog.
-    if state
+    // When an in-engine real-time 3D cutscene (`DramaDemoPlayer`) is active or loading async,
+    // lock gameplay locomotion and pause menu (`SH2-63`, `SH2-340`); allow `Escape` / `Backspace`
+    // / `Enter` to skip (`DramaDemoSkipLast`) or `,` / `.` to cycle the cutscene catalog.
+    let drama_demo_locks = state
         .drama_demo_session
         .as_ref()
-        .is_some_and(|s| s.player.locks_gameplay_input())
-    {
+        .is_some_and(|s| s.player.locks_gameplay_input());
+    if is_cutscene_input_locked(
+        drama_demo_locks,
+        state.campaign_orchestrator.as_ref().map(|o| &o.phase),
+    ) {
         handle_cutscene_locked_input(state, key_code, pressed, repeat);
         return;
     }
@@ -42,7 +60,8 @@ pub(super) fn handle_combat_arena_key_input(
     match key_code {
         KeyCode::Escape | KeyCode::Backspace if pressed => {
             // `SLUS_202.28` `EventMain` (`0x001a7810`, `Event/event.c:258-302`): suppress Pause
-            // menu during player death collapse, Game Over fade-out, or Game Over screen (`SH2-226`).
+            // menu during player death collapse, Game Over, Save fade, or room/door transitions
+            // (`SH2-226`, `SH2-340`).
             let death_or_gameover_locked = matches!(
                 state.combat_arena.player.mode,
                 sh2_core::combat::CombatMode::Dying | sh2_core::combat::CombatMode::Dead
@@ -53,6 +72,8 @@ pub(super) fn handle_combat_arena_key_input(
                         | sh2_core::campaign::CampaignPhase::GameOver
                         | sh2_core::campaign::CampaignPhase::SavePointFadeOut { .. }
                         | sh2_core::campaign::CampaignPhase::SaveMenuFadeOut
+                        | sh2_core::campaign::CampaignPhase::DoorTransition { .. }
+                        | sh2_core::campaign::CampaignPhase::RoomLoading { .. }
                 )
             );
             if death_or_gameover_locked {

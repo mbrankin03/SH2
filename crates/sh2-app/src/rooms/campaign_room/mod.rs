@@ -106,19 +106,59 @@ pub(crate) fn apply_campaign_confirm_or_cancel(
     }
 }
 
-/// Applies a polled [`sh2_core::GamepadSnapshot`] to Campaign Confirm/Cancel input and suppresses
-/// consumed action/cancel buttons from leaking into `CombatArenaRoomController` on the same frame
-/// (e.g., when dismissing a message unlocks the player on that tick, `SH2-213`).
+/// Clears discrete button edges on a [`sh2_core::GamepadSnapshot`] consumed during an active
+/// FMV or `DramaDemo` cutscene so no button edges (`START`/`B`/`A`/`SELECT`/etc.) can leak into
+/// `CombatArenaRoomController` on the same frame when the cutscene exits to `ActiveGameplay`
+/// (`SH2-340`).
+fn clear_cutscene_gamepad_edges(gp: &mut sh2_core::GamepadSnapshot) {
+    gp.action_pressed = false;
+    gp.action_triggered = false;
+    gp.cancel_pressed = false;
+    gp.cancel_triggered = false;
+    gp.skip_pressed = false;
+    gp.inventory_pressed = false;
+    gp.start_triggered = false;
+    gp.pause_pressed = false;
+    gp.map_pressed = false;
+    gp.light_toggle_pressed = false;
+    gp.quick_turn_pressed = false;
+    gp.camera_mode_cycle_pressed = false;
+    gp.shoulder_swap_pressed = false;
+    gp.guard_pressed = false;
+    gp.dpad_triggered_mask = 0;
+    gp.l1_triggered = false;
+    gp.r1_triggered = false;
+    gp.raw_ps2_bit_triggered = 0;
+}
+
+/// Applies a polled [`sh2_core::GamepadSnapshot`] to Campaign Confirm/Cancel/Skip input and
+/// suppresses consumed action/cancel/skip buttons from leaking into `CombatArenaRoomController`
+/// on the same frame (e.g., when skipping a `DramaDemo` or dismissing a message unlocks the
+/// player on that tick, `SH2-213`, `SH2-340`).
 pub(crate) fn apply_campaign_gamepad_snapshot(
     campaign_messages: &mut messages::CampaignMessageState,
     pending: &mut sh2_core::campaign::CampaignTickInput,
     in_fmv: bool,
+    in_drama_demo: bool,
     gp: &mut sh2_core::GamepadSnapshot,
 ) -> bool {
+    if in_fmv || in_drama_demo {
+        // `sh2pc.exe` `EvSubDemo` (`FUN_004a2110` `0x004a2110`, `sh2pc_004a0000.c:1445`):
+        // skip (`START` / `skip_pressed`) and `B`/`Circle` (`cancel_triggered`) skip `DramaDemo`
+        // (FMV additionally accepts `A`/`Cross` `action_triggered`). Scrub all discrete button
+        // edges on `gp` so zero edges leak into the first gameplay frame (`SH2-340`).
+        let skip_triggered =
+            gp.skip_pressed || gp.cancel_triggered || (in_fmv && gp.action_triggered);
+        if skip_triggered {
+            pending.cancel_pressed = true;
+        }
+        clear_cutscene_gamepad_edges(gp);
+        return skip_triggered;
+    }
     let consumed = apply_campaign_confirm_or_cancel(
         campaign_messages,
         pending,
-        in_fmv,
+        false,
         gp.action_triggered,
         gp.cancel_triggered,
     );

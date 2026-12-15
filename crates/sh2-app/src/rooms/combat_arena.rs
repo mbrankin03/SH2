@@ -7,7 +7,7 @@
 
 pub(crate) mod camera_wiring;
 mod hud;
-mod input;
+pub(crate) mod input;
 pub(crate) mod render;
 #[cfg(feature = "dev-tools")]
 pub(crate) mod story_input;

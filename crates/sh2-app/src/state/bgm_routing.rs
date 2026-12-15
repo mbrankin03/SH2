@@ -5,6 +5,35 @@ use sh2_ui::menu::{LaunchTarget, TestRoomKind};
 
 use super::AppState;
 
+/// Resolves `sh2pc.exe` `DAT_00932194 & 0x40` (`EvBgmControl` event-mode gate) for Campaign mode.
+///
+/// Ground truth:
+/// - `EventMain` (`FUN_0048e800`, `0x0048e800`, `sh2pc_00480000.c:9027`): clears bit `0x40`
+///   unconditionally at the top of every frame (`DAT_00932194 &= 0xffffff3f`).
+/// - `EvSubDemo` (`FUN_004a2110`, `0x004a2110`, `sh2pc_004a0000.c:1411`): sets bit `0x40`
+///   (`DAT_00932194 |= 0x40`) — the **only** site in `sh2pc.exe` that asserts `0x40`.
+/// - Non-demo stage `ev_prog` scripts such as Stage 3 `out_p_incar` (`ev_prog[2]`, `0x005a09b0`)
+///   never set `0x00932194 & 0x40`, so Stage 3 `EvBgmControl` (`0x005a1390..0x005a13b8`) must
+///   stay on `(flag_5e4 >> 4) & 1` (`0` = Calm `T2+T4`) instead of re-entering `tenbou` Track 1
+///   (`4`) when `tenbou` was skipped before frame `1400.0` (`SH2-340`).
+/// - Also held during `DoorTransition` into Stage 3 (`ob01`) before `tenbou` (`flag(33)` = `0x21`)
+///   has played so `ob01` Calm tracks cannot bleed in before frame 0 (`SH2-160`).
+#[must_use]
+pub(crate) fn compute_campaign_event_mode_active(
+    stage_id: u32,
+    phase: Option<&sh2_core::campaign::CampaignPhase>,
+    tenbou_completed: bool,
+    drama_demo_active: bool,
+) -> bool {
+    let in_campaign_demo_or_pending_tenbou = phase.is_some_and(|p| {
+        matches!(p, sh2_core::campaign::CampaignPhase::DramaDemo { .. })
+            || (stage_id == 3
+                && !tenbou_completed
+                && matches!(p, sh2_core::campaign::CampaignPhase::DoorTransition { .. }))
+    });
+    in_campaign_demo_or_pending_tenbou || drama_demo_active
+}
+
 impl AppState {
     /// Maps the active Campaign [`ScenarioState`] (or [`TestRoomKind`] / user stage override)
     /// to a retail Silent Hill 2 stage ID and [`BgmEventFlags`] so `SeBgmChange` (`0x00515fd0`)
@@ -23,26 +52,14 @@ impl AppState {
             let stage_id = self
                 .bgm_stage_override
                 .unwrap_or_else(|| u32::from(self.sim_core.scenario.current_stage));
-            // Match `sh2pc.exe` `0x00932194 & 0x40` (`EvBgmControl` event-mode gate): asserted
-            // while any `DramaDemo` or stage `ev_prog` is active, and while transitioning into
-            // Stage 3 (`ob01`) before `tenbou` (`flag(33)` = `0x21`) has played so `ob01` Calm
-            // ambient tracks (`Tracks 2..4`) cannot bleed into `tenbou` before frame 0 (`SH2-160`).
-            let in_campaign_demo_or_pending_tenbou =
-                self.campaign_orchestrator.as_ref().is_some_and(|o| {
-                    matches!(o.phase, sh2_core::campaign::CampaignPhase::DramaDemo { .. })
-                        || (stage_id == 3
-                            && !self.sim_core.scenario.has_flag(0x0021)
-                            && matches!(
-                                o.phase,
-                                sh2_core::campaign::CampaignPhase::DoorTransition { .. }
-                            ))
-                });
-            let event_mode_active = in_campaign_demo_or_pending_tenbou
-                || self.sim_core.scenario.prog_runner.is_running()
-                || self
-                    .drama_demo_session
+            let event_mode_active = compute_campaign_event_mode_active(
+                stage_id,
+                self.campaign_orchestrator.as_ref().map(|o| &o.phase),
+                self.sim_core.scenario.has_flag(0x0021),
+                self.drama_demo_session
                     .as_ref()
-                    .is_some_and(|s| s.player.step != sh2_core::cutscene::DramaDemoStep::Finished);
+                    .is_some_and(|s| s.player.step != sh2_core::cutscene::DramaDemoStep::Finished),
+            );
             let hotel_music_box_active = stage_id == 40
                 && self
                     .sim_core

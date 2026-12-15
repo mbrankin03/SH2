@@ -60,9 +60,6 @@ pub(super) fn tick_and_render_3d(
             .frame_gamepad_snapshot
             .take()
             .unwrap_or_else(|| state.gamepad.poll());
-        if gp.skip_pressed && (in_fmv_for_pad || in_drama_demo_for_pad) {
-            state.campaign_pending_input.cancel_pressed = true;
-        }
         let prog_or_elevator_active = cutaway::has_active_cutaway(state)
             || state.sim_core.scenario.prog_runner.is_running()
             || state.sim_core.scenario.active_elevator.is_some();
@@ -70,6 +67,7 @@ pub(super) fn tick_and_render_3d(
             &mut state.campaign_messages,
             &mut state.campaign_pending_input,
             in_fmv_for_pad,
+            in_drama_demo_for_pad,
             &mut gp,
         );
         let dir_held = apply_campaign_gamepad_directions(

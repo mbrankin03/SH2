@@ -488,3 +488,25 @@ fn test_stage4_forest_bgm_zones_and_angela_demo3_ev_bgm_control() {
     assert_eq!(pick_bgm_page(4, 0, &post_flags), 3);
     assert_eq!(eval_stage_ev_bgm_control(4, 0, &post_flags), 1);
 }
+
+#[test]
+fn test_sh2_340_stage3_out_p_incar_bgm_control_stays_calm_with_flag_517_unset_or_set() {
+    // Ground truth (`sh2pc.exe` `0x005a1390..0x005a13b8`, `EventMain` `0x0048e800`,
+    // `EvSubDemo` `0x004a2110`, `out_p_incar` `0x005a09b0`):
+    // Non-demo `ev_prog`s never set `DAT_00932194 & 0x40` (`event_mode_active = false`), so
+    // `out_p_incar` keeps `eval_stage_ev_bgm_control(3) == 0` (Calm `T2+T4`, Track 1 `Off`)
+    // whether `tenbou` was skipped early (`flag(517) == 0`) or watched past frame 1400 (`flag(517) == 1`).
+    for flag_517 in [false, true] {
+        let mut flag_bytes = [0u8; 2048];
+        flag_bytes[33 >> 3] |= 1u8 << (33 & 7);
+        if flag_517 {
+            flag_bytes[517 >> 3] |= 1u8 << (517 & 7);
+        }
+        let flags = BgmEventFlags::from_event_flag_bytes(&flag_bytes, false, false, false);
+        assert_eq!(eval_stage_ev_bgm_control(3, 0, &flags), 0);
+        let eval = evaluate_sound_areas(3, Vec3::new(15_411.0, -32.0, -4_630.0), 0);
+        assert_eq!(eval.track_fades[1], (0, 0));
+        assert_ne!(eval.track_fades[2], (0, 0));
+        assert_ne!(eval.track_fades[4], (0, 0));
+    }
+}

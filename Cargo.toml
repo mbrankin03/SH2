@@ -8,6 +8,9 @@ members = [
     "crates/sh2-debug",
     "crates/sh2-app",
 ]
+exclude = [
+    "services/sh2-reports",
+]
 resolver = "2"
 
 [workspace.package]

@@ -13,12 +13,19 @@ pub mod subclips;
 pub mod visualizer;
 
 pub use bug_reporter::{
-    cached_crash_telemetry, recent_log_lines, record_log_line, resolve_reports_root,
-    try_cached_crash_telemetry, try_recent_log_lines, update_cached_crash_telemetry,
+    build_sanitized_payload, cached_crash_telemetry, encode_multipart_form,
+    mark_pending_crash_upload, recent_log_lines, record_log_line, resolve_endpoint_url,
+    resolve_ingest_token, resolve_public_key, resolve_reports_root,
+    resolve_reports_root_cross_platform, sanitize_logs, sanitize_telemetry, sanitize_text,
+    spawn_async_report_upload, spawn_pending_crash_sweep, try_cached_crash_telemetry,
+    try_recent_log_lines, update_cached_crash_telemetry, validate_endpoint_url,
     write_bug_report_bundle, write_crash_report_bundle, BugReportCategory, BugReportError,
-    BugReportKind, BugReportTelemetry, BugReporterModalState, LogRingBuffer, SavedBugReport,
-    UtcTimestamp, BUG_REPORT_MAX_NOTE_LEN, BUG_REPORT_TOAST_DURATION_SECS, DEFAULT_REPORTS_DIR,
-    LOG_RING_BUFFER_CAPACITY, SH2_REPORTS_DIR_ENV,
+    BugReportKind, BugReportTelemetry, BugReporterModalState, EncryptedBundlePayload,
+    LogRingBuffer, ReportUploadConfig, SavedBugReport, UploadError, UploadOutcome, UtcTimestamp,
+    BUG_REPORT_MAX_NOTE_LEN, BUG_REPORT_TOAST_DURATION_SECS, DEFAULT_REPORTS_DIR,
+    DEFAULT_REPORT_ENDPOINT_URL, LOG_RING_BUFFER_CAPACITY, PENDING_UPLOAD_MARKER,
+    REPORT_TOKEN_FILENAME, SH2_REPORTS_DIR_ENV, SH2_REPORT_ENDPOINT_ENV, SH2_REPORT_PUBKEY_ENV,
+    SH2_REPORT_TOKEN_ENV,
 };
 
 pub use dev_console::{

@@ -301,6 +301,15 @@ pub(crate) fn option_help_text(tab: OptionsTab, name: &str) -> &'static str {
         (OptionsTab::Debug, "Developer Console & Cheats") => {
             "Enable Dev Console GUI (`), checkpoint warper, & hotkeys (F4 Noclip, F6 God, F7 Speed, F8 Keys, F9 Skip)"
         }
+        (OptionsTab::Debug, "Bug Report Upload (Opt-In)") => {
+            "Opt-in E2E-encrypted background upload of F10 playtest bundles (OFF = strictly local, zero network)"
+        }
+        (OptionsTab::Debug, "Crash Dump Upload (Opt-In)") => {
+            "Opt-in next-launch E2E-encrypted upload of saved panic crash bundles (OFF by default)"
+        }
+        (OptionsTab::Debug, "Keep Local Reports") => {
+            "Keep local report bundles on disk after confirmed upload, or auto-delete to save disk space"
+        }
 
         _ => "Adjust option settings",
     }

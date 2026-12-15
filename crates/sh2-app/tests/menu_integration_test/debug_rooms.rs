@@ -20,7 +20,30 @@ fn test_options_debug_tab_and_loading_screen_selection() {
     controller.options_menu.active_tab = OptionsTab::Debug;
     controller.options_menu.selected_index = 0;
     assert_eq!(controller.options_menu.active_tab, OptionsTab::Debug);
-    assert_eq!(controller.options_menu.item_count(), 10);
+    assert_eq!(controller.options_menu.item_count(), 13);
+
+    // Rows 10..=12 (SH2-313): strict opt-in report & crash upload toggles + local cleanup toggle
+    assert_eq!(
+        controller.options_menu.item_display(10).unwrap(),
+        (
+            "Bug Report Upload (Opt-In)",
+            std::borrow::Cow::Borrowed("OFF (LOCAL ONLY)")
+        )
+    );
+    assert_eq!(
+        controller.options_menu.item_display(11).unwrap(),
+        (
+            "Crash Dump Upload (Opt-In)",
+            std::borrow::Cow::Borrowed("OFF")
+        )
+    );
+    assert_eq!(
+        controller.options_menu.item_display(12).unwrap(),
+        (
+            "Keep Local Reports",
+            std::borrow::Cow::Borrowed("KEEP AFTER UPLOAD")
+        )
+    );
 
     // Row 8: Ending Tracker HUD defaults to OFF (vanilla untouched) and cycles Off -> Minimal -> Detailed -> Off
     assert_eq!(

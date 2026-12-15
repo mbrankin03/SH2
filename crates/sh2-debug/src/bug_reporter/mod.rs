@@ -7,7 +7,10 @@
 
 pub mod bundle;
 pub mod log_buffer;
+pub mod multipart;
+pub mod sanitize;
 pub mod telemetry;
+pub mod upload;
 
 use std::path::PathBuf;
 
@@ -19,9 +22,18 @@ pub use log_buffer::{
     recent_log_lines, record_log_line, try_recent_log_lines, LogRingBuffer,
     LOG_RING_BUFFER_CAPACITY,
 };
+pub use multipart::encode_multipart_form;
+pub use sanitize::{sanitize_logs, sanitize_telemetry, sanitize_text};
 pub use telemetry::{
     cached_crash_telemetry, try_cached_crash_telemetry, update_cached_crash_telemetry,
     BugReportCategory, BugReportKind, BugReportTelemetry, UtcTimestamp,
+};
+pub use upload::{
+    build_sanitized_payload, mark_pending_crash_upload, resolve_endpoint_url, resolve_ingest_token,
+    resolve_public_key, resolve_reports_root_cross_platform, spawn_async_report_upload,
+    spawn_pending_crash_sweep, validate_endpoint_url, EncryptedBundlePayload, ReportUploadConfig,
+    UploadError, UploadOutcome, DEFAULT_REPORT_ENDPOINT_URL, PENDING_UPLOAD_MARKER,
+    REPORT_TOKEN_FILENAME, SH2_REPORT_ENDPOINT_ENV, SH2_REPORT_PUBKEY_ENV, SH2_REPORT_TOKEN_ENV,
 };
 
 /// Maximum printable ASCII characters accepted in the 1-line playtest note input box.

@@ -337,6 +337,30 @@ impl OptionsMenu {
                     "OFF"
                 }),
             )),
+            10 => Some((
+                "Bug Report Upload (Opt-In)",
+                Cow::Borrowed(if d.report_upload_enabled {
+                    "ON (E2E ENCRYPTED)"
+                } else {
+                    "OFF (LOCAL ONLY)"
+                }),
+            )),
+            11 => Some((
+                "Crash Dump Upload (Opt-In)",
+                Cow::Borrowed(if d.crash_upload_enabled {
+                    "ON (NEXT LAUNCH)"
+                } else {
+                    "OFF"
+                }),
+            )),
+            12 => Some((
+                "Keep Local Reports",
+                Cow::Borrowed(if d.keep_local_reports_after_upload {
+                    "KEEP AFTER UPLOAD"
+                } else {
+                    "DELETE AFTER UPLOAD"
+                }),
+            )),
             _ => None,
         }
     }

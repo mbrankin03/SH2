@@ -1,0 +1,98 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sh2-reports
+  labels:
+    app: sh2-reports
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: sh2-reports
+  template:
+    metadata:
+      labels:
+        app: sh2-reports
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        fsGroup: 1000
+      containers:
+        - name: sh2-reports
+          image: ghcr.io/mbrankin03/sh2-reports:latest
+          ports:
+            - containerPort: 8097
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          env:
+            - name: BIND_ADDR
+              value: "0.0.0.0:8097"
+            - name: MAX_BODY_BYTES
+              value: "6291456"
+            - name: MAX_STORAGE_BYTES
+              value: "5368709120"
+            - name: RATE_LIMIT_PER_MIN
+              value: "20"
+            - name: SH2_TOKEN_PEPPER
+              valueFrom:
+                secretKeyRef:
+                  name: sh2-reports-secrets
+                  key: token-pepper
+            - name: SH2_PRIVATE_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: sh2-reports-secrets
+                  key: age-private-key
+          livenessProbe:
+            httpGet:
+              path: /api/v1/health
+              port: 8097
+            initialDelaySeconds: 5
+            periodSeconds: 15
+          readinessProbe:
+            httpGet:
+              path: /api/v1/ready
+              port: 8097
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: "25m"
+              memory: "32Mi"
+            limits:
+              cpu: "500m"
+              memory: "256Mi"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: sh2-reports
+spec:
+  selector:
+    app: sh2-reports
+  ports:
+    - port: 80
+      targetPort: 8097
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: sh2-reports
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: sh2-reports
+  minReplicas: 1
+  maxReplicas: 10
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70

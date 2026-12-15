@@ -136,16 +136,17 @@ fn eval_depth_curve(dist_mm: f32) -> f32 {
     let fog_min = min(fog.depth_fog_params.z, fog.depth_fog_params.w);
     let fog_max = max(fog.depth_fog_params.z, fog.depth_fog_params.w);
     let span = max(1e-4, fog.fog_far - fog.fog_near);
-    if (fog.curve_type == 0u && fog.fog_near > 1e-4 && fog.fog_far > fog.fog_near + 1e-4) {
+    let curve_kind = fog.curve_type & 0xFFu;
+    if (curve_kind == 0u && fog.fog_near > 1e-4 && fog.fog_far > fog.fog_near + 1e-4) {
         let persp_fa = (fog.fog_far * fog.fog_near * (fog_min - fog_max)) / span;
         let persp_fb = (fog.fog_far * fog_max - fog.fog_near * fog_min) / span;
         let hyp = persp_fa / max(dist_mm, 1e-4) + persp_fb;
         return clamp(hyp, 0.0, 1.0);
     }
     let linear_t = clamp((dist_mm - fog.fog_near) / span, 0.0, 1.0);
-    if (fog.curve_type == 1u) {
+    if (curve_kind == 1u) {
         return clamp(mix(fog_min, fog_max, 1.0 - exp(-3.0 * linear_t)), 0.0, 1.0);
-    } else if (fog.curve_type == 2u) {
+    } else if (curve_kind == 2u) {
         return clamp(mix(fog_min, fog_max, 1.0 - exp(-4.0 * linear_t * linear_t)), 0.0, 1.0);
     }
     return clamp(mix(fog_min, fog_max, linear_t), 0.0, 1.0);
@@ -179,11 +180,15 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     var soft_fade: f32 = 1.0;
     let is_sky = depth_val <= 1e-7;
     var scene_view_z: f32 = fog.fog_far;
+    var ray_secant: f32 = 1.0;
+    let uv = (vec2<f32>(px) + 0.5) / vec2<f32>(dims);
+    let ray_clip = vec4<f32>(uv.x * 2.0 - 1.0, (1.0 - uv.y) * 2.0 - 1.0, select(depth_val, 0.5, is_sky), 1.0);
+    let view_pos_h = camera.inv_proj * ray_clip;
+    let view_pos = view_pos_h.xyz / max(1e-7, abs(view_pos_h.w));
+    let ray_view_z = abs(view_pos.z);
+    ray_secant = length(view_pos) / max(ray_view_z, 1e-4);
     if (!is_sky) {
-        let uv = (vec2<f32>(px) + 0.5) / vec2<f32>(dims);
-        let clip_pos = vec4<f32>(uv.x * 2.0 - 1.0, (1.0 - uv.y) * 2.0 - 1.0, depth_val, 1.0);
-        let view_pos_h = camera.inv_proj * clip_pos;
-        scene_view_z = abs(view_pos_h.z / max(1e-7, abs(view_pos_h.w)));
+        scene_view_z = ray_view_z;
         let frag_view_z = in.view_z_radius.x;
         let fade_range = max(in.view_z_radius.y, 1.0);
         soft_fade = clamp((scene_view_z - frag_view_z) / fade_range, 0.0, 1.0);
@@ -200,9 +205,11 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     // (Note: omits `SpotlightUniforms` bind group; outdoor stages use `ambient_tint = [1, 1, 1]`.)
     var rgb = in.color_alpha.rgb * texel.rgb;
     let effective_density = clamp(fog.density * fog.fog_color.a, 0.0, 2.0);
+    let use_radial = (fog.curve_type & 0x100u) != 0u;
+    let radial_scale = select(1.0, ray_secant, use_radial);
     if (fog.fog_far > fog.fog_near + 1.0 && effective_density > 0.001) {
-        let frag_curve = eval_depth_curve(in.view_z_radius.x);
-        let bg_curve = select(eval_depth_curve(scene_view_z), 1.0, is_sky);
+        let frag_curve = eval_depth_curve(in.view_z_radius.x * radial_scale);
+        let bg_curve = select(eval_depth_curve(scene_view_z * radial_scale), 1.0, is_sky);
         let far_blend = clamp(max(frag_curve, bg_curve) * effective_density, 0.0, 1.0);
         rgb = mix(rgb, fog.fog_color.rgb, far_blend);
     }

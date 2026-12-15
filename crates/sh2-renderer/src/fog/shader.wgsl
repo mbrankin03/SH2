@@ -122,7 +122,8 @@ fn eval_depth_curve(dist_mm: f32) -> f32 {
     let fog_min = min(fog.depth_fog_params.z, fog.depth_fog_params.w);
     let fog_max = max(fog.depth_fog_params.z, fog.depth_fog_params.w);
     let span = max(1e-4, fog.fog_far - fog.fog_near);
-    if (fog.curve_type == 0u && fog.fog_near > 1e-4 && fog.fog_far > fog.fog_near + 1e-4) {
+    let curve_kind = fog.curve_type & 0xFFu;
+    if (curve_kind == 0u && fog.fog_near > 1e-4 && fog.fog_far > fog.fog_near + 1e-4) {
         // Exact `sh2gfw_Set_DepthFog` (`SLUS_202.28` `0x00175df0`) / `FUN_00458b80` (`sh2pc.exe` `0x00458b80`)
         // computed from `(fog_near, fog_far, fog_min, fog_max)` so direct uniform updates stay in lockstep.
         let persp_fa = (fog.fog_far * fog.fog_near * (fog_min - fog_max)) / span;
@@ -131,9 +132,9 @@ fn eval_depth_curve(dist_mm: f32) -> f32 {
         return clamp(hyp, 0.0, 1.0);
     }
     let linear_t = clamp((dist_mm - fog.fog_near) / span, 0.0, 1.0);
-    if (fog.curve_type == 1u) {
+    if (curve_kind == 1u) {
         return clamp(mix(fog_min, fog_max, 1.0 - exp(-3.0 * linear_t)), 0.0, 1.0);
-    } else if (fog.curve_type == 2u) {
+    } else if (curve_kind == 2u) {
         return clamp(mix(fog_min, fog_max, 1.0 - exp(-4.0 * linear_t * linear_t)), 0.0, 1.0);
     }
     return clamp(mix(fog_min, fog_max, linear_t), 0.0, 1.0);
@@ -341,16 +342,21 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
     var inscatter_rgb = vec3<f32>(0.0);
 
     let is_classic_ps2 = !volumetric_mode || fog.step_count <= 1u;
+    let curve_kind = fog.curve_type & 0xFFu;
+    let use_radial = (fog.curve_type & 0x100u) != 0u;
+    let fog_depth = select(view_z, world_dist, use_radial);
 
     if (is_classic_ps2) {
         // 1:1 Classic PS2/PC analytical depth-fog (`sh2gfw_Set_DepthFog` `FA/z + FB` @ `0x00175df0`,
-        // `sh2pc.exe` `VS[1..4]` `0x008ef700..0x008ef940` using view-space `z = clip.w`).
-        let base_curve = eval_depth_curve(view_z);
+        // `sh2pc.exe` `VS[1..4]` `0x008ef700..0x008ef940` using view-space `z = clip.w`; optional
+        // radial Euclidean `world_dist` when `FOG_CURVE_FLAG_RADIAL_DISTANCE` is set for wide-FOV
+        // modern cameras, `SH2-339`).
+        let base_curve = eval_depth_curve(fog_depth);
         fog_factor = clamp(base_curve * effective_density, 0.0, 1.0);
     } else {
         // ModernVolumetric (`VideoOptions::fog_quality = ModernVolumetric`, `SH2-153`):
         // Exact Beer-Lambert raymarching whose differential optical depth `d_tau = -ln((1 - f1)/(1 - f0))`
-        // telescopes identically to Classic PS2 `eval_depth_curve(view_z) * effective_density` when
+        // telescopes identically to Classic PS2 `eval_depth_curve(fog_depth) * effective_density` when
         // noise modulation is unity, preventing white fog-wall blowout on `ca11`/`wp01` and all rooms.
         let steps = clamp(fog.step_count, 4u, 64u);
         let fog_min = min(fog.depth_fog_params.z, fog.depth_fog_params.w);
@@ -358,7 +364,7 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
         let span = max(1e-4, fog.fog_far - fog.fog_near);
         var z_zero = fog.fog_near;
         var z_full = fog.fog_far;
-        if (fog.curve_type == 0u && fog.fog_near > 1e-4 && fog.fog_far > fog.fog_near + 1e-4) {
+        if (curve_kind == 0u && fog.fog_near > 1e-4 && fog.fog_far > fog.fog_near + 1e-4) {
             let persp_fa = (fog.fog_far * fog.fog_near * (fog_min - fog_max)) / span;
             let persp_fb = (fog.fog_far * fog_max - fog.fog_near * fog_min) / span;
             if (persp_fa < -1e-4 && persp_fb > 1e-4) {
@@ -367,15 +373,16 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
             if (persp_fa < -1e-4 && persp_fb > 1.0 + 1e-4) {
                 z_full = persp_fa / (1.0 - persp_fb);
             } else {
-                z_full = max(fog.fog_far, view_z);
+                z_full = max(fog.fog_far, fog_depth);
             }
         }
-        let z_end = min(view_z, z_full);
+        let z_end = min(fog_depth, z_full);
         let z_start = min(z_zero, z_end);
         let z_span = max(0.0, z_end - z_start);
         let dz = z_span / f32(steps);
         let jitter = interleaved_gradient_noise(vec2<f32>(pixel_coords));
-        let ray_per_z = world_dist / max(view_z, 1e-4);
+        let ray_per_z = select(world_dist / max(view_z, 1e-4), 1.0, use_radial);
+        let view_z_per_step = select(1.0, view_z / max(world_dist, 1e-4), use_radial);
 
         // Initialize transmittance at `z_start` (`eval_depth_curve(z_zero) == 0.0`, `SH2-194`).
         let f_start = clamp(eval_depth_curve(z_start) * effective_density, 0.0, 0.9999);
@@ -432,7 +439,7 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
             if (allow_volumetric_scatter) {
                 let scatter = eval_clustered_volumetric_scatter(
                     uv,
-                    z_sample,
+                    z_sample * view_z_per_step,
                     sample_world,
                     ray_dir,
                 );

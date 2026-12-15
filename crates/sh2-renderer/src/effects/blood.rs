@@ -28,13 +28,14 @@ pub fn blood_depth_fog_visibility(
     let fmin = fog_min.min(fog_max);
     let fmax = fog_min.max(fog_max);
     let span = (fog_far_mm - fog_near_mm).max(1e-4);
-    let fog_raw = if curve_type == 0 && fog_near_mm > 1e-4 && fog_far_mm > fog_near_mm + 1e-4 {
+    let curve_kind = curve_type & crate::fog::FOG_CURVE_KIND_MASK;
+    let fog_raw = if curve_kind == 0 && fog_near_mm > 1e-4 && fog_far_mm > fog_near_mm + 1e-4 {
         let persp_fa = (fog_far_mm * fog_near_mm * (fmin - fmax)) / span;
         let persp_fb = (fog_far_mm * fmax - fog_near_mm * fmin) / span;
         (persp_fa / z_mm.max(1e-4) + persp_fb).clamp(0.0, 1.0)
     } else {
         let linear_t = ((z_mm - fog_near_mm) / span).clamp(0.0, 1.0);
-        let curved = match curve_type {
+        let curved = match curve_kind {
             1 => fmin + (fmax - fmin) * (1.0 - (-3.0 * linear_t).exp()),
             2 => fmin + (fmax - fmin) * (1.0 - (-4.0 * linear_t * linear_t).exp()),
             _ => fmin + (fmax - fmin) * linear_t,
@@ -262,21 +263,23 @@ fn vs_main(@builtin(vertex_index) vid: u32, inst: InstanceInput) -> VertexOutput
     // clamped to `[0.0, 1.0]` (`SH2-194`, `SH2-243`), drawn post-`FogComputePipeline` onto
     // `fog_color_view` so blood is never double-fogged and renders above `BatchGroup::Decal`.
     var fog_vis = 1.0;
-    let z = out.clip_position.w;
+    let curve_kind = fog.curve_type & 0xFFu;
+    let use_radial = (fog.curve_type & 0x100u) != 0u;
+    let z = select(out.clip_position.w, length(world_pos - camera.cam_pos.xyz), use_radial);
     if (fog.density > 0.0001 && z > 0.001) {
         let fog_min = min(fog.depth_fog_params.z, fog.depth_fog_params.w);
         let fog_max = max(fog.depth_fog_params.z, fog.depth_fog_params.w);
         let span = max(1e-4, fog.fog_far - fog.fog_near);
         var fog_raw = 0.0;
-        if (fog.curve_type == 0u && fog.fog_near > 1e-4 && fog.fog_far > fog.fog_near + 1e-4) {
+        if (curve_kind == 0u && fog.fog_near > 1e-4 && fog.fog_far > fog.fog_near + 1e-4) {
             let persp_fa = (fog.fog_far * fog.fog_near * (fog_min - fog_max)) / span;
             let persp_fb = (fog.fog_far * fog_max - fog.fog_near * fog_min) / span;
             fog_raw = clamp(persp_fa / max(z, 1e-4) + persp_fb, 0.0, 1.0);
         } else {
             let linear_t = clamp((z - fog.fog_near) / span, 0.0, 1.0);
-            if (fog.curve_type == 1u) {
+            if (curve_kind == 1u) {
                 fog_raw = clamp(mix(fog_min, fog_max, 1.0 - exp(-3.0 * linear_t)), 0.0, 1.0);
-            } else if (fog.curve_type == 2u) {
+            } else if (curve_kind == 2u) {
                 fog_raw = clamp(mix(fog_min, fog_max, 1.0 - exp(-4.0 * linear_t * linear_t)), 0.0, 1.0);
             } else {
                 fog_raw = clamp(mix(fog_min, fog_max, linear_t), 0.0, 1.0);

@@ -45,6 +45,8 @@ pub struct SimulationCore {
     pub camera: Ps2CameraController,
     /// Toggleable Over-the-Shoulder 3D & First-Person camera orchestrator (`SH2-93`).
     pub modern_camera: ModernCameraRig,
+    /// Exponential damper tracking background PS2 Rail eye distance for modern-camera fog parity (`SH2-339`).
+    pub modern_camera_fog_damper: crate::fog::ModernCameraFogDamper,
     /// Active look sensitivity multiplier applied to OTS and First-Person cameras (`SH2-93`).
     pub stick_sensitivity: f32,
     /// Active scenario state (James / Maria).
@@ -173,6 +175,7 @@ impl SimulationCore {
             clock: EngineClock::new(60),
             camera,
             modern_camera,
+            modern_camera_fog_damper: crate::fog::ModernCameraFogDamper::default(),
             stick_sensitivity: 1.0,
             scenario,
             prev_player_position: init_pos,

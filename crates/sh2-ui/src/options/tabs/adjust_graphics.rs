@@ -122,6 +122,10 @@ impl OptionsMenu {
                     self.draft_config.apply_handheld_low_ram_profile();
                 }
             }
+            38 => {
+                self.draft_config.video.modern_camera_fog_compensation =
+                    !self.draft_config.video.modern_camera_fog_compensation;
+            }
             _ => return Some(OptionsSoundCue::None),
         }
         None

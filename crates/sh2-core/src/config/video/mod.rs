@@ -104,6 +104,12 @@ pub struct VideoOptions {
     /// scrolling couples strictly to view-space `X`/`Y` displacement and wind.
     #[serde(default)]
     pub enable_forward_fog_parallax: bool,
+    /// Compensate depth-fog bounds and radial distance for modern OTS / First-Person cameras
+    /// so world-space fog density matches the PS2 Rail camera (`native-upgrade`, `SH2-339`).
+    /// Always bypassed in `ClassicPs2Rail` and cutscenes; `false` in `Ps2Authentic`/`Sh2ee`,
+    /// `true` in `NativeEnhanced`.
+    #[serde(default)]
+    pub modern_camera_fog_compensation: bool,
     /// Subtle screen-space grime Contact GTAO (`native-upgrade`, `SH2-102`).
     /// Disabled (`false`) in `Ps2Authentic` and `Sh2ee`; enabled (`true`) in `NativeEnhanced`.
     #[serde(default)]
@@ -215,6 +221,7 @@ impl Default for VideoOptions {
             enable_spark_flash_lights: false,
             enable_enhanced_rain: false,
             enable_forward_fog_parallax: false,
+            modern_camera_fog_compensation: false,
             contact_gtao: false,
             clustered_lighting: false,
             anti_aliasing: AntiAliasingMode::default(),

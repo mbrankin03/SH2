@@ -208,3 +208,60 @@ fn compare_dumps_pinpoints_exact_tick_and_field_for_pos_flags_inventory_and_enem
     assert_eq!(div.tick, 1);
     assert_eq!(div.field, "inventory[item_id=13]");
 }
+
+#[test]
+fn snapshot_finiteness_checks_camera_target_and_enemy_fields_and_rejects_future_format_version() {
+    let mut snap = TickStateSnapshot {
+        tick: 0,
+        stage_id: 18,
+        room_id: "hp01".to_string(),
+        phase: "ActiveGameplay".to_string(),
+        player_pos_mm: [0.0, 0.0, 0.0],
+        player_yaw_rad: 0.0,
+        player_hp: 100.0,
+        floor_material: "Tile".to_string(),
+        camera_slot: Some(0),
+        camera_eye_mm: [0.0, -1700.0, -3000.0],
+        camera_target_mm: [0.0, -1700.0, 0.0],
+        flashlight_on: false,
+        radio_on: false,
+        enemies: vec![EnemyTickSnapshot {
+            id: 1,
+            species: "Nurse".to_string(),
+            hp: 400.0,
+            endurance: 100.0,
+            pos_mm: [0.0, 0.0, 1600.0],
+            yaw_rad: std::f32::consts::PI,
+            is_dead: false,
+            is_sleeping: false,
+            is_grappling: false,
+            state_tag: "Idle".to_string(),
+        }],
+        event_flags_set: vec![],
+        inventory: vec![],
+    };
+    assert!(snap.all_floats_finite());
+
+    snap.camera_target_mm[1] = f32::NAN;
+    assert!(!snap.all_floats_finite());
+    snap.camera_target_mm[1] = -1700.0;
+    assert!(snap.all_floats_finite());
+
+    snap.enemies[0].hp = f32::INFINITY;
+    assert!(!snap.all_floats_finite());
+
+    // Reject unknown future format_version on load_from_file.
+    let tmp =
+        std::env::temp_dir().join(format!("sh2_327_future_ver_{}.replay", std::process::id()));
+    let mut future_rec = find_built_in_route("er01_restroom_explore")
+        .expect("built-in route")
+        .recording;
+    future_rec.format_version = REPLAY_FORMAT_VERSION + 1;
+    future_rec.save_to_file(&tmp).expect("write future replay");
+    let err = ReplayRecording::load_from_file(&tmp).expect_err("must reject future format_version");
+    assert!(
+        matches!(err, ReplayError::InvalidSpec(_)),
+        "expected InvalidSpec, got {err:?}"
+    );
+    let _ = std::fs::remove_file(&tmp);
+}

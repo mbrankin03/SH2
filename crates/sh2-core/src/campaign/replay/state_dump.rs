@@ -117,6 +117,23 @@ pub struct ReplayStateDump {
 }
 
 impl TickStateSnapshot {
+    /// Returns `true` iff every floating-point field in this snapshot (player pose/HP, camera
+    /// eye/target, and every active enemy's HP/endurance/pose) is strictly finite.
+    #[must_use]
+    pub fn all_floats_finite(&self) -> bool {
+        self.player_pos_mm.iter().all(|v| v.is_finite())
+            && self.player_yaw_rad.is_finite()
+            && self.player_hp.is_finite()
+            && self.camera_eye_mm.iter().all(|v| v.is_finite())
+            && self.camera_target_mm.iter().all(|v| v.is_finite())
+            && self.enemies.iter().all(|e| {
+                e.hp.is_finite()
+                    && e.endurance.is_finite()
+                    && e.pos_mm.iter().all(|v| v.is_finite())
+                    && e.yaw_rad.is_finite()
+            })
+    }
+
     /// Captures a canonical, deterministic snapshot from the live headless simulation subsystems.
     #[must_use]
     pub fn capture(
@@ -272,7 +289,7 @@ pub fn decode_dump_gzip(bytes: &[u8]) -> Result<ReplayStateDump, ReplayError> {
     Ok(serde_json::from_slice(&json_bytes)?)
 }
 
-/// Writes `dump` to `path` (gzip with `mtime = 0` when `path` ends with `.gz`, otherwise compact JSON).
+/// Writes `dump` to `path` (gzip with `mtime = 0` when `path` ends with `.gz`, otherwise pretty-printed JSON).
 pub fn write_dump_file(path: &Path, dump: &ReplayStateDump) -> Result<(), ReplayError> {
     if let Some(parent) = path.parent() {
         if !parent.as_os_str().is_empty() {

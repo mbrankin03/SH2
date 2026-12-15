@@ -228,14 +228,7 @@ impl CampaignReplayRunner {
             let ai_ref = combat_arena.as_ref().map_or(&runner.ai, |arena| &arena.ai);
             let snapshot =
                 TickStateSnapshot::capture(tick, &runner.sim, &runner.orch.phase, ai_ref);
-
-            let p = runner.sim.scenario.player_position;
-            let cam = runner.sim.camera.curr_snapshot.eye;
-            if !p.is_finite()
-                || !cam.is_finite()
-                || !runner.sim.scenario.player_yaw.is_finite()
-                || !runner.sim.scenario.health.is_finite()
-            {
+            if !snapshot.all_floats_finite() {
                 all_finite = false;
             }
             ticks.push(snapshot);

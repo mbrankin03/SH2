@@ -273,6 +273,12 @@ impl ReplayRecording {
             source,
         })?;
         let rec: Self = serde_json::from_str(&raw)?;
+        if rec.format_version == 0 || rec.format_version > REPLAY_FORMAT_VERSION {
+            return Err(ReplayError::InvalidSpec(format!(
+                "unsupported replay format_version {} (supported: 1..={REPLAY_FORMAT_VERSION})",
+                rec.format_version
+            )));
+        }
         if !(1..=58).contains(&rec.start_stage_id) {
             return Err(ReplayError::InvalidSpec(format!(
                 "start_stage_id {} out of retail range 1..=58",

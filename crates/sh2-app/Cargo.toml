@@ -14,8 +14,10 @@ name = "sh2-app"
 path = "src/main.rs"
 
 [features]
-default = ["dev-tools"]
+default = ["dev-tools", "report-upload"]
 dev-tools = ["dep:sh2-debug", "dep:image"]
+# Enables strictly opt-in E2E-encrypted report uploads (SH2-313); omit for 100% offline builds.
+report-upload = ["dev-tools", "sh2-debug?/report-upload"]
 # Enables extern "C" linking to vendored libadrenotools on Android NDK builds (SH2-299).
 android-adrenotools = []
 

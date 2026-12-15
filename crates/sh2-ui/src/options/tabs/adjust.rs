@@ -360,6 +360,18 @@ impl OptionsMenu {
                 self.draft_config.debug.enable_photo_mode =
                     !self.draft_config.debug.enable_photo_mode;
             }
+            10 => {
+                self.draft_config.debug.report_upload_enabled =
+                    !self.draft_config.debug.report_upload_enabled;
+            }
+            11 => {
+                self.draft_config.debug.crash_upload_enabled =
+                    !self.draft_config.debug.crash_upload_enabled;
+            }
+            12 => {
+                self.draft_config.debug.keep_local_reports_after_upload =
+                    !self.draft_config.debug.keep_local_reports_after_upload;
+            }
             _ => return Some(OptionsSoundCue::None),
         }
         None

@@ -9,7 +9,9 @@ use tracing_subscriber::layer::{Context, SubscriberExt};
 use tracing_subscriber::util::SubscriberInitExt;
 use tracing_subscriber::Layer;
 
-use sh2_debug::{record_log_line, resolve_reports_root, write_crash_report_bundle, UtcTimestamp};
+use sh2_debug::{
+    mark_pending_crash_upload, record_log_line, write_crash_report_bundle, UtcTimestamp,
+};
 
 /// `tracing_subscriber::Layer` that mirrors every log event into `sh2_debug`'s bounded
 /// in-memory ring buffer so bug and crash bundles include the last 200 engine log lines.
@@ -111,8 +113,12 @@ pub(crate) fn install_crash_panic_hook() {
                 .map(|loc| format!("{}:{}:{}", loc.file(), loc.line(), loc.column()));
 
             let dump_result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                let root = resolve_reports_root();
-                write_crash_report_bundle(&root, &payload, location.as_deref())
+                let root = super::upload_dispatch::resolve_platform_reports_root();
+                let saved = write_crash_report_bundle(&root, &payload, location.as_deref())?;
+                if super::upload_dispatch::is_crash_upload_opted_in() {
+                    let _ = mark_pending_crash_upload(&saved.bundle_dir);
+                }
+                Ok::<_, sh2_debug::BugReportError>(saved)
             }));
 
             match dump_result {

@@ -8,13 +8,15 @@ pub(crate) mod capture;
 pub(crate) mod input;
 pub(crate) mod render;
 pub(crate) mod tracing_layer;
+pub(crate) mod upload_dispatch;
 
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use sh2_debug::{
-    recent_log_lines, resolve_reports_root, update_cached_crash_telemetry, write_bug_report_bundle,
-    BugReportCategory, BugReportKind, BugReportTelemetry, UtcTimestamp,
-    BUG_REPORT_TOAST_DURATION_SECS, LOG_RING_BUFFER_CAPACITY,
+    recent_log_lines, update_cached_crash_telemetry, write_bug_report_bundle, BugReportCategory,
+    BugReportKind, BugReportTelemetry, UploadOutcome, UtcTimestamp, BUG_REPORT_TOAST_DURATION_SECS,
+    LOG_RING_BUFFER_CAPACITY,
 };
 
 use crate::state::AppState;
@@ -28,6 +30,7 @@ pub(crate) use self::input::{
 };
 pub(crate) use self::render::render_bug_reporter_if_active;
 pub(crate) use self::tracing_layer::{init_tracing_with_ring_buffer, install_crash_panic_hook};
+pub(crate) use self::upload_dispatch::poll_pending_report_upload;
 
 /// Throttle interval (`500 ms` = 2 Hz) for updating the global crash-hook telemetry cache.
 const CRASH_TELEMETRY_CACHE_INTERVAL: Duration = Duration::from_millis(500);
@@ -40,6 +43,8 @@ pub(crate) struct BugReporterHudState {
     pub captured_frame: Option<CapturedFrame>,
     pub last_crash_cache_update: Option<Instant>,
     pub modifiers: winit::keyboard::ModifiersState,
+    pub pending_upload_rx: Option<mpsc::Receiver<UploadOutcome>>,
+    pub crash_sweep_started: bool,
 }
 
 /// Collects a full [`BugReportTelemetry`] snapshot from live [`AppState`].
@@ -174,7 +179,7 @@ pub(crate) fn submit_active_bug_report(state: &mut AppState) {
         );
 
     let logs = recent_log_lines(LOG_RING_BUFFER_CAPACITY);
-    let reports_root = resolve_reports_root();
+    let reports_root = self::upload_dispatch::resolve_platform_reports_root();
     match write_bug_report_bundle(&reports_root, &telemetry, &logs, img_bytes.as_deref()) {
         Ok(saved) => {
             tracing::info!(
@@ -182,6 +187,9 @@ pub(crate) fn submit_active_bug_report(state: &mut AppState) {
                 saved.bundle_dir.display()
             );
             state.bug_reporter.finish_saved(&saved);
+            self::upload_dispatch::maybe_dispatch_async_upload(
+                state, saved, telemetry, logs, img_bytes,
+            );
         }
         Err(err) => {
             tracing::error!("[SH2-43 BugReporter] Failed to save report bundle: {err}");
@@ -216,7 +224,7 @@ pub(crate) fn handle_dev_console_report_command(state: &mut AppState, inline_not
         note,
     );
     let logs = recent_log_lines(LOG_RING_BUFFER_CAPACITY);
-    let reports_root = resolve_reports_root();
+    let reports_root = self::upload_dispatch::resolve_platform_reports_root();
     match write_bug_report_bundle(&reports_root, &telemetry, &logs, None) {
         Ok(saved) => {
             state.bug_reporter.finish_saved(&saved);
@@ -224,6 +232,7 @@ pub(crate) fn handle_dev_console_report_command(state: &mut AppState, inline_not
                 "Saved playtest report -> {}",
                 saved.bundle_dir.display()
             ));
+            self::upload_dispatch::maybe_dispatch_async_upload(state, saved, telemetry, logs, None);
         }
         Err(err) => {
             state

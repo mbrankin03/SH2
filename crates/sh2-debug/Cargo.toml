@@ -6,6 +6,12 @@ authors.workspace = true
 license.workspace = true
 repository.workspace = true
 
+[features]
+default = ["report-upload"]
+# Enables strictly opt-in HTTPS + age E2E-encrypted bug/crash report upload (SH2-313).
+# Disable with `--no-default-features` to compile a 100% network-free binary.
+report-upload = ["dep:ureq", "dep:age", "dep:base64"]
+
 [dependencies]
 sh2-assets = { workspace = true }
 sh2-core = { workspace = true }
@@ -16,6 +22,9 @@ serde_json = { workspace = true }
 thiserror = { workspace = true }
 log = { workspace = true }
 tracing = { workspace = true }
+ureq = { version = "2.12", default-features = false, features = ["tls"], optional = true }
+age = { version = "0.11", default-features = false, optional = true }
+base64 = { version = "0.22", optional = true }
 
 [lints]
 workspace = true

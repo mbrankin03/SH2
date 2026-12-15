@@ -151,6 +151,8 @@ impl AppConfig {
                 self.debug.instant_room_transitions = false;
                 self.debug.enable_dev_console = false;
                 self.debug.enable_photo_mode = false;
+                self.debug.report_upload_enabled = false;
+                self.debug.crash_upload_enabled = false;
             }
             EnhancedPreset::Sh2ee => {
                 self.video.handheld_low_ram_mode = false;
@@ -211,6 +213,8 @@ impl AppConfig {
                 self.debug.instant_room_transitions = false;
                 self.debug.enable_dev_console = false;
                 self.debug.enable_photo_mode = false;
+                self.debug.report_upload_enabled = false;
+                self.debug.crash_upload_enabled = false;
             }
             EnhancedPreset::NativeEnhanced => {
                 self.video.handheld_low_ram_mode = false;

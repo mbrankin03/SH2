@@ -127,6 +127,31 @@ pub struct DebugOptions {
     /// `SH2-89`). Off by default for strict 1:1 Vanilla PS2 parity (`AGENTS.md` §3.4).
     #[serde(default)]
     pub enable_photo_mode: bool,
+    /// Strict opt-in toggle for asynchronous E2E-encrypted upload of `F10` playtest bug reports
+    /// (`SH2-313`). Default `false` (zero network traffic until explicitly enabled; forced `false`
+    /// in `EnhancedPreset::Ps2Authentic`).
+    #[serde(default)]
+    pub report_upload_enabled: bool,
+    /// Strict opt-in toggle for next-launch asynchronous upload of `.pending_upload` crash bundles
+    /// (`SH2-313`, `panic = "abort"` safe). Default `false` (forced `false` in `Ps2Authentic`).
+    #[serde(default)]
+    pub crash_upload_enabled: bool,
+    /// When `true` (default), local report bundles under `reports/` are kept on disk after a
+    /// confirmed remote upload; when `false`, the local bundle folder is deleted after `201 Created`
+    /// so disk usage never balloons (failed/offline uploads are always preserved locally, `SH2-313`).
+    #[serde(default = "default_true")]
+    pub keep_local_reports_after_upload: bool,
+    /// Optional custom HTTPS ingest endpoint URL override (`SH2-313`). When `None`, defaults to
+    /// `SH2_REPORT_ENDPOINT` env var or `https://sh2-reports.brankin.org/api/v1/ingest`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub report_endpoint_url: Option<String>,
+    /// Optional `age` X25519 public key (`age1...`) override for E2E sealed-box encryption
+    /// (`SH2-313`). When `None`, resolves `SH2_REPORT_PUBKEY` env var.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub report_public_key: Option<String>,
+    /// Optional tester alias attached to uploaded reports (`SH2-313`). Blank/`None` = anonymous.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub report_tester_name: Option<String>,
 }
 
 impl Default for DebugOptions {
@@ -141,6 +166,12 @@ impl Default for DebugOptions {
             enable_dev_console: false,
             ending_tracker_mode: EndingTrackerMode::Off,
             enable_photo_mode: false,
+            report_upload_enabled: false,
+            crash_upload_enabled: false,
+            keep_local_reports_after_upload: true,
+            report_endpoint_url: None,
+            report_public_key: None,
+            report_tester_name: None,
         }
     }
 }

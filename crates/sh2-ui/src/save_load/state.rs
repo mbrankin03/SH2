@@ -131,6 +131,10 @@ pub struct SaveLoadScreen {
     /// Parsed `etc/message/m_card_x_msg_e.mes` strings (retail PC or SH2:EE override) for
     /// 1:1 save location names, tab label (`0x67`), and header (`0x9A`).
     pub mc_messages: Option<Vec<String>>,
+    /// Active controller button prompt theme (`controls.glyph_style`, `SH2-335`).
+    pub glyph_style: sh2_core::config::ButtonGlyphStyle,
+    /// Whether the most recent user input came from a gamepad (`SH2-335`).
+    pub gamepad_active: bool,
 }
 
 impl SaveLoadScreen {
@@ -153,6 +157,8 @@ impl SaveLoadScreen {
             status_message: None,
             slots: Vec::new(),
             mc_messages: None,
+            glyph_style: sh2_core::config::ButtonGlyphStyle::default(),
+            gamepad_active: false,
         }
     }
 

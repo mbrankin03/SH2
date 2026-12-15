@@ -53,6 +53,12 @@ pub(crate) fn render_save_load_overlay(
 ) {
     let scenario = state.menu_ctrl.title_sm.selected_scenario;
     ensure_savebg_loaded(state, scenario);
+    let glyph_style = state.menu_ctrl.committed_config().controls.glyph_style;
+    let gamepad_active = state.last_input_was_gamepad;
+    if let Some(ref mut sl) = state.ingame_menus.save_load {
+        sl.glyph_style = glyph_style;
+        sl.gamepad_active = gamepad_active;
+    }
     let bg = state
         .ingame_menus
         .cached_savebg_tex
@@ -84,6 +90,8 @@ pub(crate) fn render_save_load_overlay(
             h.write_str(msg);
         }
         h.write_usize(sl.slots.len());
+        h.write_u8(sl.glyph_style as u8);
+        h.write_bool(sl.gamepad_active);
     } else {
         h.write_u8(0);
     }

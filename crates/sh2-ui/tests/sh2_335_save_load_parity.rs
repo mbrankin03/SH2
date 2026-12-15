@@ -12,10 +12,14 @@ use std::path::PathBuf;
 
 use sh2_assets::{AssetPathResolver, TextureLoader};
 use sh2_core::campaign::{CampaignSaveSnapshot, SaveSlotEntry, SaveSlotKind, SAVE_FORMAT_VERSION};
-use sh2_core::config::{ActionDifficulty, RiddleDifficulty};
+use sh2_core::config::{
+    ActionDifficulty, ButtonGlyphStyle, ControllerPreset, Ps2ControllerBindings, RiddleDifficulty,
+};
 use sh2_core::events::ClearData;
 use sh2_core::scenario::ScenarioKind;
-use sh2_ui::save_load::{draw_save_load_screen, McCanvas, SaveLoadConfig, SAVEBG_TBN2_PATH};
+use sh2_ui::save_load::{
+    draw_save_load_screen, save_load_delete_hint, McCanvas, SaveLoadConfig, SAVEBG_TBN2_PATH,
+};
 use sh2_ui::{AtlasFont, SaveLoadMode, SaveLoadScreen, SaveLoadStep, TextRasterizer, YesNoChoice};
 
 fn sample_slot(file_index: usize, save_point_id: u16, save_count: u32) -> SaveSlotEntry {
@@ -92,6 +96,42 @@ fn sh2_335_request_delete_returns_bool_for_audio_feedback() {
         SaveLoadConfig::default(),
     );
     assert!(!empty_load.request_delete());
+}
+
+#[test]
+fn sh2_335_delete_hint_adapts_to_gamepad_and_glyph_style_and_defaults_to_us_type2() {
+    // Keyboard/mouse active -> always shows keyboard bindings.
+    assert_eq!(
+        save_load_delete_hint(false, ButtonGlyphStyle::PlayStation),
+        "Del / X: Delete Save"
+    );
+    assert_eq!(
+        save_load_delete_hint(false, ButtonGlyphStyle::Xbox),
+        "Del / X: Delete Save"
+    );
+
+    // Controller active -> adapts to `controls.glyph_style` (`SELECT` 0x0008).
+    assert_eq!(
+        save_load_delete_hint(true, ButtonGlyphStyle::PlayStation),
+        "Select: Delete Save"
+    );
+    assert_eq!(
+        save_load_delete_hint(true, ButtonGlyphStyle::Xbox),
+        "View: Delete Save"
+    );
+    assert_eq!(
+        save_load_delete_hint(true, ButtonGlyphStyle::HandheldThor),
+        "Select: Delete Save"
+    );
+
+    // Default controller preset matches 1:1 US/EU `SLUS_202.28` `shPadInit` (`0x001c5320`):
+    // Type 2 (`Enter = 0x4000` Cross/A, `Cancel = 0x8000` Square/X, `Light = 0x2000` Circle/B).
+    assert_eq!(ControllerPreset::default(), ControllerPreset::Type2);
+    let defs = Ps2ControllerBindings::default();
+    assert_eq!(defs.preset, ControllerPreset::Type2);
+    assert_eq!(defs.actions[0], 0x4000); // Enter = Cross
+    assert_eq!(defs.actions[1], 0x8000); // Cancel = Square
+    assert_eq!(defs.actions[7], 0x2000); // Light = Circle
 }
 
 #[test]

@@ -202,6 +202,7 @@ impl ApplicationHandler for SilentHillApp {
 
                     if !state.menu_ctrl.in_game_active {
                         if pressed {
+                            state.last_input_was_gamepad = false;
                             state.hide_software_cursor();
                         }
                         if state.ingame_menus.save_load.is_some() {
@@ -223,6 +224,7 @@ impl ApplicationHandler for SilentHillApp {
 
                     if state.menu_ctrl.in_game_active && state.menu_ctrl.pause_menu.is_open {
                         if pressed {
+                            state.last_input_was_gamepad = false;
                             state.hide_software_cursor();
                         }
                         handle_pause_menu_key_input(state, key_code, pressed);
@@ -231,6 +233,7 @@ impl ApplicationHandler for SilentHillApp {
 
                     if state.menu_ctrl.in_game_active && state.ingame_menus.is_any_open() {
                         if pressed {
+                            state.last_input_was_gamepad = false;
                             state.hide_software_cursor();
                         }
                         crate::ingame_menus::handle_key_input_with_repeat(
@@ -243,6 +246,7 @@ impl ApplicationHandler for SilentHillApp {
                     }
 
                     if pressed {
+                        state.last_input_was_gamepad = false;
                         state.hide_software_cursor();
                     }
 

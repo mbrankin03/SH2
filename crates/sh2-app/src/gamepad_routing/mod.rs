@@ -138,6 +138,7 @@ pub(crate) fn poll_and_route_gamepad(state: &mut AppState, dt_sec: f32) {
 
     let dz = state.menu_ctrl.committed_config().controls.stick_deadzone;
     if has_gamepad_activity(&gp, dz) {
+        state.last_input_was_gamepad = true;
         state.hide_software_cursor();
     }
 

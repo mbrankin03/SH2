@@ -114,12 +114,16 @@ impl ButtonGlyphStyle {
 
 /// PS2 Controller Config preset (`Item/otn_option.c` `key_type1` `0x00213610`,
 /// `key_type2` `0x002136b0`, `key_type3` `0x00213750`).
+///
+/// Defaults to [`Self::Type2`], matching Western `SLUS_202.28` `shPadInit` (`0x001c5320`,
+/// `SH2_common/pad.c:39-44`: Cross/South = Enter & Action, Square/West = Cancel & Run/Guard,
+/// Circle/East = Light, Triangle/North = Map, Select = Pause/Save Delete).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum ControllerPreset {
-    /// Preset Type 1 (`key_type1` `0x00213610`).
-    #[default]
+    /// Preset Type 1 (`key_type1` `0x00213610`, Japanese PS2 layout: Circle = Enter, Cross = Cancel).
     Type1 = 1,
-    /// Preset Type 2 (`key_type2` `0x002136b0`).
+    /// Preset Type 2 (`key_type2` `0x002136b0`, US/EU PS2 `shPadInit` default: Cross = Enter, Square = Cancel).
+    #[default]
     Type2 = 2,
     /// Preset Type 3 (`key_type3` `0x00213750`).
     Type3 = 3,
@@ -204,7 +208,7 @@ pub struct Ps2ControllerBindings {
 
 impl Default for Ps2ControllerBindings {
     fn default() -> Self {
-        Self::from_preset(ControllerPreset::Type1)
+        Self::from_preset(ControllerPreset::Type2)
     }
 }
 

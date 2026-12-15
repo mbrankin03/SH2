@@ -29,6 +29,7 @@ pub(crate) fn handle_mouse_input(
     }
 
     if pressed && !state.menu_ctrl.in_game_active {
+        state.last_input_was_gamepad = false;
         state.menu_cursor.on_mouse_button_or_wheel();
         // Left/right click cancels Title Screen attract-mode `open.bik` (`MoviePlayOPMovie` `0x00287910`)
         if state.menu_ctrl.title_sm.attract_movie_requested
@@ -111,6 +112,7 @@ pub(crate) fn handle_mouse_input(
             event_loop.exit();
         }
     } else if pressed && state.menu_ctrl.in_game_active && state.menu_ctrl.pause_menu.is_open {
+        state.last_input_was_gamepad = false;
         state.menu_cursor.on_mouse_button_or_wheel();
         if button == MouseButton::Right {
             menu_events::handle_pause_menu_right_click(state);
@@ -120,6 +122,7 @@ pub(crate) fn handle_mouse_input(
             }
         }
     } else if pressed && state.menu_ctrl.in_game_active && state.ingame_menus.is_any_open() {
+        state.last_input_was_gamepad = false;
         state.menu_cursor.on_mouse_button_or_wheel();
         if button == MouseButton::Right {
             if state.ingame_menus.options_from_inventory {
@@ -183,6 +186,7 @@ pub(crate) fn handle_cursor_moved(state: &mut AppState, position: PhysicalPositi
     let cursor_active =
         accept_menu_cursor && state.menu_cursor.on_cursor_moved((position.x, position.y));
     if cursor_active {
+        state.last_input_was_gamepad = false;
         let vw = state.surface_config.width.max(1) as f32;
         let vh = state.surface_config.height.max(1) as f32;
         if !state.menu_ctrl.in_game_active && state.ingame_menus.save_load.is_some() {
@@ -271,6 +275,7 @@ pub(crate) fn handle_mouse_wheel(state: &mut AppState, delta: MouseScrollDelta) 
             0
         };
         if steps != 0 {
+            state.last_input_was_gamepad = false;
             state.menu_cursor.on_mouse_button_or_wheel();
             if state.ingame_menus.options_from_inventory
                 || state.ingame_menus.save_load.is_some()

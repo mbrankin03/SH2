@@ -12,7 +12,22 @@ use super::canvas::{gs_channel_to_u8, McCanvas};
 use super::state::{SaveLoadMode, SaveLoadScreen, SaveLoadStep, YesNoChoice};
 use crate::atlas_font::{AtlasFont, Sh2TextColor};
 use crate::font::TextRasterizer;
-use sh2_core::config::{ActionDifficulty, RiddleDifficulty};
+use sh2_core::config::{ActionDifficulty, ButtonGlyphStyle, RiddleDifficulty};
+
+/// Returns the dynamic Save/Load delete control hint matching the active input device and
+/// [`ButtonGlyphStyle`] (`SH2-335`, `SLUS_202.28` `mcSelectData` `0x00244a50` `shPadTrigger(0, 8)`).
+#[must_use]
+pub const fn save_load_delete_hint(gamepad_active: bool, style: ButtonGlyphStyle) -> &'static str {
+    if gamepad_active {
+        match style {
+            ButtonGlyphStyle::PlayStation => "Select: Delete Save",
+            ButtonGlyphStyle::Xbox => "View: Delete Save",
+            ButtonGlyphStyle::HandheldThor => "Select: Delete Save",
+        }
+    } else {
+        "Del / X: Delete Save"
+    }
+}
 
 /// `mcDrawWarning` (`0x00246bd0:1643`): warning/empty text `(0x80, 0x80, 0x20, 0x80)`.
 const COLOR_WARNING_YELLOW: Sh2TextColor = Sh2TextColor::Custom {
@@ -287,12 +302,14 @@ pub(super) fn draw_status(
                     );
                 }
                 // Subtle delete control hint below the 2-row slot metadata (`SH2-335`),
-                // placed at `y_512 = 480.0` inside the visible `16..=496` `McCanvas` band.
+                // placed at `y_512 = 480.0` inside the visible `16..=496` `McCanvas` band,
+                // dynamically adapting to controller vs keyboard/mouse + `glyph_style`.
                 if screen.step == SaveLoadStep::SelectSlot {
                     let hint_px = c.hi(20.0).max(10);
+                    let hint = save_load_delete_hint(screen.gamepad_active, screen.glyph_style);
                     font.draw_line_centered_aspect(
                         rasterizer,
-                        "Del / Select: Delete Save",
+                        hint,
                         (c.xi(256.0), c.yi(480.0).saturating_sub(hint_px / 2)),
                         hint_px,
                         x_scale,

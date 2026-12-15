@@ -74,7 +74,10 @@ impl ServerConfig {
             std::env::var("SH2_TOKEN_PEPPER")
                 .ok()
                 .filter(|s| s.len() >= 16)
-                .unwrap_or_else(|| "dev-insecure-pepper-change-in-prod".to_string()),
+                .ok_or_else(|| {
+                    "SH2_TOKEN_PEPPER must be set and at least 16 characters (refusing insecure default)"
+                        .to_string()
+                })?,
         );
 
         let max_body_bytes = parse_env_usize("MAX_BODY_BYTES", DEFAULT_MAX_BODY_BYTES);

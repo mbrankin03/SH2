@@ -6,6 +6,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
@@ -105,15 +106,18 @@ pub trait BlobStore: Send + Sync {
 pub struct LocalFsStore {
     root: PathBuf,
     max_storage_bytes: u64,
+    used_bytes: AtomicU64,
 }
 
 impl LocalFsStore {
-    /// Creates a new [`LocalFsStore`], ensuring `root` exists.
+    /// Creates a new [`LocalFsStore`], ensuring `root` exists and seeding the atomic usage counter.
     pub fn new(root: PathBuf, max_storage_bytes: u64) -> Result<Self, StorageError> {
         fs::create_dir_all(&root)?;
+        let initial_used = Self::compute_dir_size(&root);
         Ok(Self {
             root,
             max_storage_bytes,
+            used_bytes: AtomicU64::new(initial_used),
         })
     }
 
@@ -148,23 +152,50 @@ impl LocalFsStore {
 
 impl BlobStore for LocalFsStore {
     fn put_encrypted_bundle(&self, report_id: &str, bytes: &[u8]) -> Result<u64, StorageError> {
-        let used = Self::compute_dir_size(&self.root);
         let incoming = bytes.len() as u64;
-        if used.saturating_add(incoming) > self.max_storage_bytes {
-            return Err(StorageError::QuotaExceeded {
-                used_bytes: used,
-                limit_bytes: self.max_storage_bytes,
-            });
+        // Atomically reserve quota bytes (O(1), prevents TOCTOU race under concurrent uploads).
+        let mut current = self.used_bytes.load(Ordering::Relaxed);
+        loop {
+            let next = current.saturating_add(incoming);
+            if next > self.max_storage_bytes {
+                return Err(StorageError::QuotaExceeded {
+                    used_bytes: current,
+                    limit_bytes: self.max_storage_bytes,
+                });
+            }
+            match self.used_bytes.compare_exchange_weak(
+                current,
+                next,
+                Ordering::AcqRel,
+                Ordering::Relaxed,
+            ) {
+                Ok(_) => break,
+                Err(actual) => current = actual,
+            }
         }
 
-        let dir = self.safe_bundle_dir(report_id)?;
-        fs::create_dir_all(&dir)?;
+        let dir = match self.safe_bundle_dir(report_id) {
+            Ok(d) => d,
+            Err(e) => {
+                self.used_bytes.fetch_sub(incoming, Ordering::AcqRel);
+                return Err(e);
+            }
+        };
+        if let Err(e) = fs::create_dir_all(&dir) {
+            self.used_bytes.fetch_sub(incoming, Ordering::AcqRel);
+            return Err(e.into());
+        }
 
         // Atomic write: write to temp file in same directory, then rename.
         let tmp_path = dir.join("bundle.enc.tmp");
         let final_path = dir.join("bundle.enc");
-        fs::write(&tmp_path, bytes)?;
-        fs::rename(&tmp_path, &final_path)?;
+        if let Err(e) =
+            fs::write(&tmp_path, bytes).and_then(|()| fs::rename(&tmp_path, &final_path))
+        {
+            let _ = fs::remove_file(&tmp_path);
+            self.used_bytes.fetch_sub(incoming, Ordering::AcqRel);
+            return Err(e.into());
+        }
         Ok(incoming)
     }
 
@@ -179,7 +210,12 @@ impl BlobStore for LocalFsStore {
     fn delete_bundle(&self, report_id: &str) -> Result<(), StorageError> {
         let dir = self.safe_bundle_dir(report_id)?;
         if dir.exists() {
+            let freed = Self::compute_dir_size(&dir);
             fs::remove_dir_all(dir)?;
+            self.used_bytes.fetch_sub(
+                freed.min(self.used_bytes.load(Ordering::Relaxed)),
+                Ordering::AcqRel,
+            );
         }
         Ok(())
     }

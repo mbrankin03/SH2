@@ -79,7 +79,7 @@ pub(crate) fn maybe_dispatch_async_upload(
     };
 
     let rx = spawn_async_report_upload(saved, telemetry, logs, screenshot_bytes, cfg);
-    state.bug_reporter_hud.pending_upload_rx = Some(rx);
+    state.bug_reporter_hud.pending_upload_rxs.push(rx);
 }
 
 /// Polls any in-flight background upload and triggers the one-time next-launch crash sweep.
@@ -97,34 +97,32 @@ pub(crate) fn poll_pending_report_upload(state: &mut AppState) {
         }
     }
 
-    let Some(ref rx) = state.bug_reporter_hud.pending_upload_rx else {
-        return;
-    };
-    match rx.try_recv() {
-        Ok(UploadOutcome::Uploaded {
-            report_id,
-            local_deleted,
-        }) => {
-            let short_id: String = report_id.chars().take(8).collect();
-            let suffix = if local_deleted { " (LOCAL PRUNED)" } else { "" };
-            tracing::info!("[SH2-313] Uploaded report #{report_id}{suffix}");
-            state.bug_reporter.set_toast(
-                format!("UPLOADED #{short_id}{suffix}"),
-                BUG_REPORT_TOAST_DURATION_SECS,
-            );
-            state.bug_reporter_hud.pending_upload_rx = None;
-        }
-        Ok(UploadOutcome::Failed(err)) => {
-            tracing::warn!("[SH2-313] Report upload failed (preserved locally): {err}");
-            state.bug_reporter.set_toast(
-                "SAVED LOCALLY (UPLOAD FAILED)",
-                BUG_REPORT_TOAST_DURATION_SECS,
-            );
-            state.bug_reporter_hud.pending_upload_rx = None;
-        }
-        Err(std::sync::mpsc::TryRecvError::Empty) => {}
-        Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-            state.bug_reporter_hud.pending_upload_rx = None;
-        }
+    let mut completed_toast: Option<String> = None;
+    state
+        .bug_reporter_hud
+        .pending_upload_rxs
+        .retain(|rx| match rx.try_recv() {
+            Ok(UploadOutcome::Uploaded {
+                report_id,
+                local_deleted,
+            }) => {
+                let short_id: String = report_id.chars().take(8).collect();
+                let suffix = if local_deleted { " (LOCAL PRUNED)" } else { "" };
+                tracing::info!("[SH2-313] Uploaded report #{report_id}{suffix}");
+                completed_toast = Some(format!("UPLOADED #{short_id}{suffix}"));
+                false
+            }
+            Ok(UploadOutcome::Failed(err)) => {
+                tracing::warn!("[SH2-313] Report upload failed (preserved locally): {err}");
+                completed_toast = Some("SAVED LOCALLY (UPLOAD FAILED)".to_string());
+                false
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => true,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => false,
+        });
+    if let Some(msg) = completed_toast {
+        state
+            .bug_reporter
+            .set_toast(msg, BUG_REPORT_TOAST_DURATION_SECS);
     }
 }

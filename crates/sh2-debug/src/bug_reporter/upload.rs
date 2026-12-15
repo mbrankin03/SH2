@@ -188,17 +188,28 @@ pub fn resolve_public_key(config_override: Option<&str>) -> Option<String> {
 }
 
 /// Enforces `https://` for all remote endpoints; permits `http://127.0.0.1` / `http://localhost`
-/// solely for local development and automated integration tests.
+/// solely for local development and automated integration tests (rejecting prefix-bypass hosts
+/// like `http://localhost.evil.com` or `@` userinfo smuggling).
 pub fn validate_endpoint_url(url: &str) -> Result<(), UploadError> {
     let trimmed = url.trim();
-    if trimmed.starts_with("https://")
-        || trimmed.starts_with("http://127.0.0.1")
-        || trimmed.starts_with("http://localhost")
-    {
-        Ok(())
-    } else {
-        Err(UploadError::InsecureEndpoint(trimmed.to_string()))
+    if let Some(rest) = trimmed.strip_prefix("https://") {
+        let authority = rest.split('/').next().unwrap_or("");
+        if !authority.is_empty() && !authority.contains('@') {
+            return Ok(());
+        }
+        return Err(UploadError::InsecureEndpoint(trimmed.to_string()));
     }
+    if let Some(rest) = trimmed.strip_prefix("http://") {
+        let authority = rest.split('/').next().unwrap_or("");
+        if authority.contains('@') {
+            return Err(UploadError::InsecureEndpoint(trimmed.to_string()));
+        }
+        let host = authority.split(':').next().unwrap_or("");
+        if host == "127.0.0.1" || host == "localhost" {
+            return Ok(());
+        }
+    }
+    Err(UploadError::InsecureEndpoint(trimmed.to_string()))
 }
 
 /// Drops a 0-byte `.pending_upload` marker inside `bundle_dir` so next launch uploads it.
@@ -425,8 +436,51 @@ mod tests {
         assert!(validate_endpoint_url("https://sh2-reports.brankin.org/api/v1/ingest").is_ok());
         assert!(validate_endpoint_url("http://127.0.0.1:8097/api/v1/ingest").is_ok());
         assert!(validate_endpoint_url("http://localhost:8097/api/v1/ingest").is_ok());
+        assert!(validate_endpoint_url("http://localhost/api/v1/ingest").is_ok());
+        // Prefix-bypass & userinfo smuggling must be rejected:
+        assert!(validate_endpoint_url("http://localhost.evil.com/api/v1/ingest").is_err());
+        assert!(validate_endpoint_url("http://127.0.0.1.nip.io/api/v1/ingest").is_err());
+        assert!(validate_endpoint_url("http://localhost@evil.com/api/v1/ingest").is_err());
         assert!(validate_endpoint_url("http://192.168.1.147:8097/api/v1/ingest").is_err());
         assert!(validate_endpoint_url("http://example.com/ingest").is_err());
+    }
+
+    #[test]
+    fn failed_upload_preserves_local_bundle_even_when_keep_local_is_false() {
+        let dir = std::env::temp_dir().join("sh2_313_offline_preserve_test");
+        let _ = fs::remove_dir_all(&dir);
+        let saved = super::super::bundle::write_bug_report_bundle(
+            &dir,
+            &BugReportTelemetry::default(),
+            &["test log".to_string()],
+            None,
+        )
+        .expect("write local bundle");
+        assert!(saved.bundle_dir.exists());
+
+        let cfg = ReportUploadConfig {
+            endpoint_url: "http://example.invalid/ingest".to_string(),
+            token: "sh2_ingest_test".to_string(),
+            public_key: "age1invalid".to_string(),
+            tester_name: None,
+            keep_local_after_upload: false,
+            app_version: "0.1.0".to_string(),
+            build_sha: None,
+        };
+        let rx = spawn_async_report_upload(
+            saved.clone(),
+            BugReportTelemetry::default(),
+            vec!["test log".to_string()],
+            None,
+            cfg,
+        );
+        let outcome = rx.recv().expect("outcome");
+        assert!(matches!(outcome, UploadOutcome::Failed(_)));
+        assert!(
+            saved.bundle_dir.exists(),
+            "local bundle must never be deleted on failed/offline upload"
+        );
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

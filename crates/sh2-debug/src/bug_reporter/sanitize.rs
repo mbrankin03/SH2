@@ -28,6 +28,12 @@ pub fn sanitize_telemetry(telemetry: &BugReportTelemetry) -> BugReportTelemetry 
     if clean.options.game.save_dir_override.is_some() {
         clean.options.game.save_dir_override = Some("<REDACTED>".to_string());
     }
+    if clean.options.debug.report_endpoint_url.is_some() {
+        clean.options.debug.report_endpoint_url = Some("<REDACTED>".to_string());
+    }
+    if clean.options.debug.report_public_key.is_some() {
+        clean.options.debug.report_public_key = Some("<REDACTED>".to_string());
+    }
     clean.note = sanitize_text(&clean.note);
     if let Some(ref msg) = clean.panic_message {
         clean.panic_message = Some(sanitize_text(msg));
@@ -158,10 +164,20 @@ mod tests {
     fn sanitize_telemetry_redacts_save_override_and_panic_paths() {
         let mut t = BugReportTelemetry::default();
         t.options.game.save_dir_override = Some("/home/alice/secret_saves".to_string());
+        t.options.debug.report_endpoint_url = Some("https://private.example/ingest".to_string());
+        t.options.debug.report_public_key = Some("age1examplekey".to_string());
         t.panic_location = Some("/home/alice/src/main.rs:42:1".to_string());
         let clean = sanitize_telemetry(&t);
         assert_eq!(
             clean.options.game.save_dir_override.as_deref(),
+            Some("<REDACTED>")
+        );
+        assert_eq!(
+            clean.options.debug.report_endpoint_url.as_deref(),
+            Some("<REDACTED>")
+        );
+        assert_eq!(
+            clean.options.debug.report_public_key.as_deref(),
             Some("<REDACTED>")
         );
         assert_eq!(

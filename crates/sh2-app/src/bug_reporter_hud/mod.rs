@@ -43,7 +43,7 @@ pub(crate) struct BugReporterHudState {
     pub captured_frame: Option<CapturedFrame>,
     pub last_crash_cache_update: Option<Instant>,
     pub modifiers: winit::keyboard::ModifiersState,
-    pub pending_upload_rx: Option<mpsc::Receiver<UploadOutcome>>,
+    pub pending_upload_rxs: Vec<mpsc::Receiver<UploadOutcome>>,
     pub crash_sweep_started: bool,
 }
 

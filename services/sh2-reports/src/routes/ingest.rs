@@ -70,21 +70,33 @@ pub async fn handle_ingest(
         );
     }
 
-    // 3. Parse multipart fields (bounded by RequestBodyLimitLayer).
+    // 3. Parse multipart fields (explicit error propagation so >MAX_BODY_BYTES returns 413).
     let mut encrypted_blob: Option<Vec<u8>> = None;
     let mut header_report_type = String::from("playtest_note");
     let mut header_category = String::from("other");
     let mut header_key_id = state.config.key_id.clone();
 
-    while let Ok(Some(field)) = multipart.next_field().await {
+    loop {
+        let field = match multipart.next_field().await {
+            Ok(Some(f)) => f,
+            Ok(None) => break,
+            Err(e) => {
+                return (
+                    e.status(),
+                    Json(json!({ "error": format!("multipart error: {}", e.body_text()) })),
+                );
+            }
+        };
         let name = field.name().unwrap_or_default().to_string();
         match name.as_str() {
             "bundle_enc" => match field.bytes().await {
                 Ok(b) => encrypted_blob = Some(b.to_vec()),
                 Err(e) => {
                     return (
-                        StatusCode::BAD_REQUEST,
-                        Json(json!({ "error": format!("failed reading bundle_enc: {e}") })),
+                        e.status(),
+                        Json(
+                            json!({ "error": format!("failed reading bundle_enc: {}", e.body_text()) }),
+                        ),
                     );
                 }
             },
@@ -179,10 +191,29 @@ pub async fn handle_ingest(
         };
         if bundle.telemetry_json.len() > DEFAULT_MAX_TEXT_BYTES
             || bundle.logs_txt.len() > DEFAULT_MAX_TEXT_BYTES
+            || bundle.note_txt.len() > 2048
         {
             return (
                 StatusCode::PAYLOAD_TOO_LARGE,
-                Json(json!({ "error": "telemetry or logs exceed 256 KiB cap" })),
+                Json(json!({ "error": "telemetry/logs exceed 256 KiB or note exceeds 2 KiB cap" })),
+            );
+        }
+        if bundle.report_type != "playtest_note" && bundle.report_type != "crash" {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({ "error": "invalid report_type in decrypted bundle" })),
+            );
+        }
+        let clean_category: String = bundle
+            .category
+            .chars()
+            .filter(|ch| ch.is_ascii_alphanumeric() || *ch == '_')
+            .take(32)
+            .collect();
+        if clean_category.is_empty() {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({ "error": "invalid category in decrypted bundle" })),
             );
         }
         match bundle.decode_screenshot() {
@@ -205,7 +236,7 @@ pub async fn handle_ingest(
         }
 
         rec.report_type = bundle.report_type;
-        rec.category = bundle.category;
+        rec.category = clean_category;
         rec.tester_name = bundle.tester_name.filter(|s| !s.trim().is_empty());
         rec.build_sha = bundle.build_sha.filter(|s| !s.trim().is_empty());
         rec.app_version = bundle.app_version.filter(|s| !s.trim().is_empty());

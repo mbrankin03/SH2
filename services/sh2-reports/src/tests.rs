@@ -265,3 +265,50 @@ async fn rate_limiting_and_storage_quota_enforced() {
     let resp = app2.oneshot(req).await.unwrap();
     assert_eq!(resp.status(), StatusCode::INSUFFICIENT_STORAGE);
 }
+
+#[tokio::test]
+async fn body_limit_allows_over_2mib_and_rejects_over_6mib_with_413() {
+    let (_dir, state, pubkey, token, _prefix) = test_harness(10, 50 * 1024 * 1024);
+    let app = build_router(state);
+
+    // 2.2 MiB JPEG payload -> exceeds Axum's default 2 MiB limit, must succeed with 201 Created
+    let mut big_jpeg = vec![0xFF, 0xD8, 0xFF, 0xE0];
+    big_jpeg.resize(2_200_000, 0x42);
+    let bundle = PlaintextBundle {
+        schema_version: 1,
+        report_type: "playtest_note".to_string(),
+        category: "rendering".to_string(),
+        tester_name: None,
+        build_sha: None,
+        app_version: None,
+        telemetry_json: r#"{"room_id":"ob01"}"#.to_string(),
+        logs_txt: "ok\n".to_string(),
+        note_txt: "large screenshot".to_string(),
+        screenshot_b64: Some(STANDARD.encode(&big_jpeg)),
+    };
+    let ct_bytes = encrypt_age(&pubkey, &serde_json::to_vec(&bundle).unwrap()).unwrap();
+    assert!(ct_bytes.len() > 2 * 1024 * 1024);
+    let (ct, body) = build_multipart_body(&ct_bytes);
+    let req = Request::builder()
+        .method("POST")
+        .uri("/api/v1/ingest")
+        .header("authorization", format!("Bearer {token}"))
+        .header("content-type", &ct)
+        .body(Body::from(body))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::CREATED);
+
+    // > 6 MiB body -> must return 413 Payload Too Large (not swallowed into 400)
+    let huge = vec![0xABu8; 6 * 1024 * 1024 + 4096];
+    let (ct2, body2) = build_multipart_body(&huge);
+    let req2 = Request::builder()
+        .method("POST")
+        .uri("/api/v1/ingest")
+        .header("authorization", format!("Bearer {token}"))
+        .header("content-type", &ct2)
+        .body(Body::from(body2))
+        .unwrap();
+    let resp2 = app.oneshot(req2).await.unwrap();
+    assert_eq!(resp2.status(), StatusCode::PAYLOAD_TOO_LARGE);
+}

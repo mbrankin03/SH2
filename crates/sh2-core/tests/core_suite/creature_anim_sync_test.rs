@@ -123,7 +123,7 @@ fn test_lying_figure_fsm_to_skeletal_sync() {
     expected_acid.fps *= 0.6; // `enSCUGetAttackSpeed` (`0x00164a60`) Normal full HP = 0.6x (18.0 fps)
     assert_eq!(scu.anim.current_clip(), expected_acid);
 
-    // Advance 0.5s at 18.0 fps (~9 frames -> frame 86) -> inside particle/hit windows (84..=94)
+    // Advance 0.5s at 18.0 fps (~9 frames -> frame 86) -> inside damage window (`SH2_ATTACK_LIST[42]` `86..=99`)
     scu.anim.update(0.5, 0.0);
     assert!(scu.anim.is_in_hit_window() || scu.anim.is_in_particle_window());
 
@@ -415,7 +415,7 @@ fn test_sh2_34_npc_and_eddie_boss_state_synchronization() {
     assert_eq!(agl.state(), CreatureAnimStateKind::Locomotion);
     assert_eq!(agl.current_clip(), AngelaAnimClips::WALK_A);
     agl.update(0.25, 0.0);
-    assert!(agl.root_motion_delta().z > 0.0);
+    assert_eq!(agl.root_motion_delta().z, 0.0);
 
     // 2. Eddie High-LOD NPC dialogue & cower synchronization
     let mut edi_npc = CreatureAnimationController::new_eddie_npc();
@@ -436,24 +436,24 @@ fn test_sh2_34_npc_and_eddie_boss_state_synchronization() {
     edb.update(0.2, 0.0);
     assert!(edb.root_motion_delta().z > 0.0);
 
-    // Shoot revolver (frames 98..=121, hit window 102..=106)
+    // Shoot revolver (`aid 5906`, frames `98..=121`, `SH2_ATTACK_LIST[58]` `0..=1` -> `98..=99`)
     edb.sync_eddie_boss(EdbState::ShootRevolver);
     assert_eq!(edb.state(), CreatureAnimStateKind::AttackPrimary);
     assert_eq!(edb.current_clip(), EddieBossAnimClips::SHOOT_REVOLVER);
-    edb.update(5.0 / 30.0, 0.0); // frame 103
+    edb.update(1.0 / 30.0, 0.0); // frame 99
     assert!(edb.is_in_hit_window());
 
-    // Melee punch (frames 164..=196 at 22.5 fps, hit window 174..=182)
+    // Melee punch (`aid 5908`, frames `164..=196` at 22.5 fps, `SH2_ATTACK_LIST[59]` `9..=11` -> `173..=175`)
     edb.sync_eddie_boss(EdbState::MeleePunch);
     assert_eq!(edb.state(), CreatureAnimStateKind::AttackSecondary);
     assert_eq!(edb.current_clip(), EddieBossAnimClips::MELEE_PUNCH);
-    edb.update(12.0 / 22.5, 0.0); // frame 176
+    edb.update(10.0 / 22.5, 0.0); // frame 174
     assert!(edb.is_in_hit_window());
 
-    // Reload turn (frames 197..=256 at 30 fps, cartridge event at 215..=217)
+    // Reload turn (`aid 5909`, frames `197..=256` at 30 fps, `enEDBAnimeExec` `0x4b00/0x960 = 8` -> `205..=207`)
     edb.sync_eddie_boss(EdbState::ReloadTurn);
     assert_eq!(edb.state(), CreatureAnimStateKind::Recovery);
-    edb.update(19.0 / 30.0, 0.0); // frame 216
+    edb.update(9.0 / 30.0, 0.0); // frame 206
     assert!(edb.is_in_particle_window());
 
     // Directional damage reactions (5910..=5921)
@@ -466,15 +466,15 @@ fn test_sh2_34_npc_and_eddie_boss_state_synchronization() {
         );
     }
 
-    // 4. Laura & Mary NPC locomotion synchronization
+    // 4. Laura & Mary NPC locomotion synchronization (event/cutscene-driven -> 0.0 root motion)
     let mut lau = CreatureAnimationController::new_laura();
     lau.sync_laura(NpcAnimState::WalkPrimary);
     lau.update(0.1, 0.0);
-    assert!(lau.root_motion_delta().z > 0.0);
+    assert_eq!(lau.root_motion_delta().z, 0.0);
 
     let mut mry = CreatureAnimationController::new_mary_npc();
     mry.sync_mary_npc(NpcAnimState::WalkSecondary);
     assert_eq!(mry.current_clip(), MaryNpcAnimClips::WALK_B);
     mry.update(0.1, 0.0);
-    assert!(mry.root_motion_delta().z > 0.0);
+    assert_eq!(mry.root_motion_delta().z, 0.0);
 }

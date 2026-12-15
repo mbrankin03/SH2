@@ -1,4 +1,25 @@
 use crate::animation::AnimationClip;
+use crate::combat::attack_list::SH2_ATTACK_LIST;
+
+/// `enAnimeExec` (`SLUS_202.28` `0x001463e0` / `sh2pc.exe` `0x004a7d50`) fixed-point sub-frame
+/// ticks per 30 Hz animation frame (`0x960 = 2400`).
+pub const EN_ANIME_TICKS_PER_FRAME: u32 = 0x960;
+
+/// Compute the inclusive absolute `.anm` hit-window `(start_frame, end_frame)` for `clip` directly
+/// from `SH2_ATTACK_LIST[attack_list_index]` (`sh2pc.exe` `0x00629000` / `0x006ec380`).
+///
+/// In `SLUS_202.28` (`shBattleAttackByEnemySlash` `0x00122310`, `shBattleAttackByEnemyStrike`
+/// `0x00122550`, `shBattleAttackByEnemyFog` `0x00122950`, `shBattleAttackByEnemyShot` `0x00122eb0`),
+/// `sh2_attack_list[idx]` stores `first_hit_frame` (`+0x20`) and `last_hit_frame` (`+0x21`) as
+/// inclusive clip-relative 30 Hz frames. Adding `clip.start_frame` yields the absolute `.anm`
+/// frame bounds checked by [`super::CreatureAnimationController::is_in_hit_window`].
+pub const fn attack_hit_window(clip: AnimationClip, attack_list_index: usize) -> (u32, u32) {
+    let spec = &SH2_ATTACK_LIST[attack_list_index];
+    (
+        clip.start_frame + spec.first_hit_frame as u32,
+        clip.start_frame + spec.last_hit_frame as u32,
+    )
+}
 
 /// Clip definitions for Lying Figure (`chr/scu`, 30 bones, `EnSCUAnime` `0x002aaba0` / `scu_anim` `0x0038c8d0`).
 pub struct LyingFigureAnimClips;
@@ -20,15 +41,29 @@ impl LyingFigureAnimClips {
     /// `slot 0x1a` (`aid 5033`): static dead / downed-hit pose face-down (`367..=367`, 30 fps).
     pub const DEAD: AnimationClip = AnimationClip::new(367, 367, 30.0, false);
 
-    /// Authentic root motion per frame in units along local forward (+Z in model space).
-    pub const WALK_ROOT_MOTION_PER_FRAME: f32 = 13.4;
-    pub const CRAWL_ROOT_MOTION_PER_FRAME: f32 = 50.0; // 1500 units/s at 30 fps
+    /// Foot-planted walk stride per frame along local forward (+Z in PS2 world mm), measured from
+    /// retail `scu.mdl` + `scu.anm` frames `15..=45` (31 frames) via `enSetTransWalk`
+    /// (`SLUS_202.28` `0x00146850`) + `EnSkeletonData[1]` (`0x002a9b68`: foot bones `20, 21`):
+    /// `389.49 mm / 31 frames = 12.564 mm/frame` (`376.92 mm/s` at 30 fps).
+    pub const WALK_ROOT_MOTION_PER_FRAME: f32 = 389.49 / 31.0;
+    /// Prone crawl forward displacement per frame (`enSCUGetCrawlSpeed` `SLUS_202.28` `0x00164740`,
+    /// base speed `1500.0 mm/s` at 30 fps = `50.0 mm/frame`; difficulty table `0x002ab130`).
+    pub const CRAWL_ROOT_MOTION_PER_FRAME: f32 = 1500.0 / Self::PRONE_CRAWL.fps;
 
-    /// Keyframe ranges for acid spray particle spawning and combat damage window.
-    pub const ACID_SPRAY_SPAWN_FRAME_START: u32 = 84;
-    pub const ACID_SPRAY_SPAWN_FRAME_END: u32 = 92;
-    pub const ACID_SPRAY_DAMAGE_FRAME_START: u32 = 85;
-    pub const ACID_SPRAY_DAMAGE_FRAME_END: u32 = 94;
+    /// Acid spray poison-fog particle spawn start frame (`enSCUAnimeExec` `SLUS_202.28` `0x001642f0`
+    /// / `sh2pc.exe` `0x004c4170`: timer threshold `24000` / `0x5dc0` divided by `0x960` = `10`
+    /// clip-relative frames -> `77 + 10 = 87`).
+    pub const ACID_SPRAY_SPAWN_FRAME_START: u32 =
+        Self::ACID_SPRAY.start_frame + (0x5dc0 / EN_ANIME_TICKS_PER_FRAME);
+    /// Acid spray poison-fog particle spawn end frame (`enSCUAnimeExec` `SLUS_202.28` `0x001642f0`
+    /// / `sh2pc.exe` `0x004c4170`: timer threshold `48000` / `0xbb80` divided by `0x960` = `20`
+    /// clip-relative frames -> `77 + 20 = 97`).
+    pub const ACID_SPRAY_SPAWN_FRAME_END: u32 =
+        Self::ACID_SPRAY.start_frame + (0xbb80 / EN_ANIME_TICKS_PER_FRAME);
+    /// Acid spray damage window start frame (`SH2_ATTACK_LIST[42]` `0x00629000`: `77 + 9 = 86`).
+    pub const ACID_SPRAY_DAMAGE_FRAME_START: u32 = attack_hit_window(Self::ACID_SPRAY, 42).0;
+    /// Acid spray damage window end frame (`SH2_ATTACK_LIST[42]` `0x00629000`: `77 + 22 = 99`).
+    pub const ACID_SPRAY_DAMAGE_FRAME_END: u32 = attack_hit_window(Self::ACID_SPRAY, 42).1;
 }
 
 /// Clip definitions for Mannequin (`chr/mkn`, 17 bones, `EnMKNAnime` `0x002aa400` / `mkn_anim` `0x0038ae70`).
@@ -51,14 +86,19 @@ impl MannequinAnimClips {
     /// `slot 0x1a` (`aid 5134`): static dead / downed-hit pose (`371..=371`, 30 fps).
     pub const DEAD: AnimationClip = AnimationClip::new(371, 371, 30.0, false);
 
-    /// Authentic root motion per frame: 19.2 units/frame (576 units/s at 30 fps).
-    pub const WALK_ROOT_MOTION_PER_FRAME: f32 = 19.2;
+    /// Foot-planted walk stride per frame in PS2 world mm, measured from retail `mkn.mdl` +
+    /// `mkn.anm` frames `24..=54` (31 frames) via `enSetTransWalk` (`SLUS_202.28` `0x00146850`) +
+    /// `EnSkeletonData[2]` (`0x002a9b70`: foot bones `15, 16`): `566.53 mm / 31 = 18.275 mm/frame`.
+    pub const WALK_ROOT_MOTION_PER_FRAME: f32 = 566.53 / 31.0;
 
-    /// Keyframe ranges for arm swing and kick attacks.
-    pub const ARM_SWING_HIT_START: u32 = 65;
-    pub const ARM_SWING_HIT_END: u32 = 75;
-    pub const KICK_HIT_START: u32 = 100;
-    pub const KICK_HIT_END: u32 = 112;
+    /// Arm swing hit window start frame (`SH2_ATTACK_LIST[44]` `0x00629000`: `55 + 19 = 74`).
+    pub const ARM_SWING_HIT_START: u32 = attack_hit_window(Self::ARM_SWING, 44).0;
+    /// Arm swing hit window end frame (`SH2_ATTACK_LIST[44]` `0x00629000`: `55 + 22 = 77`).
+    pub const ARM_SWING_HIT_END: u32 = attack_hit_window(Self::ARM_SWING, 44).1;
+    /// Kick hit window start frame (`SH2_ATTACK_LIST[45]` `0x00629000`: `90 + 19 = 109`).
+    pub const KICK_HIT_START: u32 = attack_hit_window(Self::KICK, 45).0;
+    /// Kick hit window end frame (`SH2_ATTACK_LIST[45]` `0x00629000`: `90 + 22 = 112`).
+    pub const KICK_HIT_END: u32 = attack_hit_window(Self::KICK, 45).1;
 }
 
 /// Clip definitions for Bubble Head Nurse (`chr/nse`, 30 bones, `EnNSEAnime` `0x002aa610` / `nse_anim` `0x003965b0`).
@@ -84,15 +124,19 @@ impl NurseAnimClips {
     /// `slot 0x1a` (`aid 5526`): static dead / downed-hit pose (`418..=418`, 30 fps).
     pub const DEAD: AnimationClip = AnimationClip::new(418, 418, 30.0, false);
 
-    /// Authentic root motion per frame average for twitch walk: 16.0 units/frame (480 units/s).
-    pub const WALK_ROOT_MOTION_PER_FRAME: f32 = 16.0;
+    /// Foot-planted twitch-walk stride per frame in PS2 world mm, measured from retail `nse.mdl` +
+    /// `nse.anm` frames `17..=50` (34 frames) via `enSetTransWalk` (`SLUS_202.28` `0x00146850`) +
+    /// `EnSkeletonData[6]` (`0x002a9b90`: foot bones `12, 13`): `343.57 mm / 34 = 10.105 mm/frame`.
+    pub const WALK_ROOT_MOTION_PER_FRAME: f32 = 343.57 / 34.0;
 
-    /// Keyframe range for pipe swing attack strike (`slot 0x03`, frames `51..=82`).
-    pub const PIPE_SWING_HIT_START: u32 = 62;
-    pub const PIPE_SWING_HIT_END: u32 = 74;
-    /// Keyframe range for lunge pipe swing strike (`slot 0x04`, `SH2_ATTACK_LIST[47]` frames `13..=16` -> `96..=99`).
-    pub const LUNGE_SWING_HIT_START: u32 = 96;
-    pub const LUNGE_SWING_HIT_END: u32 = 99;
+    /// Pipe swing hit window start frame (`SH2_ATTACK_LIST[46]` `0x00629000`: `51 + 15 = 66`; `[48]` identical).
+    pub const PIPE_SWING_HIT_START: u32 = attack_hit_window(Self::PIPE_SWING, 46).0;
+    /// Pipe swing hit window end frame (`SH2_ATTACK_LIST[46]` `0x00629000`: `51 + 18 = 69`; `[48]` identical).
+    pub const PIPE_SWING_HIT_END: u32 = attack_hit_window(Self::PIPE_SWING, 46).1;
+    /// Lunge pipe swing hit window start frame (`SH2_ATTACK_LIST[47]` `0x00629000`: `83 + 13 = 96`; `[49]` identical).
+    pub const LUNGE_SWING_HIT_START: u32 = attack_hit_window(Self::LUNGE_SWING, 47).0;
+    /// Lunge pipe swing hit window end frame (`SH2_ATTACK_LIST[47]` `0x00629000`: `83 + 16 = 99`; `[49]` identical).
+    pub const LUNGE_SWING_HIT_END: u32 = attack_hit_window(Self::LUNGE_SWING, 47).1;
 }
 
 /// Clip definitions for Maria companion (`chr/mar`, 36 bones, `lll_mar.anm`,
@@ -115,8 +159,14 @@ impl MariaAnimClips {
     /// `pmaria_anim[14]` (`0x00397138`, `id = 0x18`): Heavy damage / downed (`264..=293`, `speed = 512`, one-shot).
     pub const DOWNED_HEAVY: AnimationClip = AnimationClip::from_ps2_speed(264, 293, 512, false);
 
-    pub const WALK_ROOT_MOTION_PER_FRAME: f32 = 10.0; // 300 units/s
-    pub const RUN_ROOT_MOTION_PER_FRAME: f32 = 20.0; // 600 units/s
+    /// Maria companion walk displacement per frame in PS2 world mm (`mar_sub_walk` `SLUS_202.28`
+    /// `0x002253d0`: target `speed = 1.4` × `500.0` in `MariaUpdatePosition` `0x00227a30` =
+    /// `700.0 mm/s`, divided by `WALK.fps = 22.5`).
+    pub const WALK_ROOT_MOTION_PER_FRAME: f32 = (1.4 * 500.0) / Self::WALK.fps;
+    /// Maria companion run displacement per frame in PS2 world mm (`mar_sub_run` `SLUS_202.28`
+    /// `0x00225540`: target `speed = 3.5` × `500.0` in `MariaUpdatePosition` `0x00227a30` =
+    /// `1750.0 mm/s`, divided by `RUN.fps = 26.25`).
+    pub const RUN_ROOT_MOTION_PER_FRAME: f32 = (3.5 * 500.0) / Self::RUN.fps;
 }
 
 /// Clip definitions for Pyramid Head (`chr/red`, 45 bones, `red.anm`).
@@ -139,9 +189,18 @@ impl PyramidHeadAnimClips {
     /// Release after grab/struggle breakout (frames 295..=305, 30 fps).
     pub const CHOKE_RELEASE: AnimationClip = AnimationClip::new(295, 305, 30.0, false);
 
-    pub const WALK_ROOT_MOTION_PER_FRAME: f32 = 14.3; // 429 units/s
-    pub const ATTACK_HIT_START: u32 = 45;
-    pub const ATTACK_HIT_END: u32 = 70;
+    /// Foot-planted walk stride per frame in PS2 world mm, measured from retail `red.mdl` +
+    /// `red.anm` frames `0..=29` (30 frames) via `enSetTransWalk` (`SLUS_202.28` `0x00146850`) +
+    /// `EnSkeletonData[4]` (`0x002a9b80`: foot bones `12, 13`): `410.63 mm / 30 = 13.688 mm/frame`.
+    pub const WALK_ROOT_MOTION_PER_FRAME: f32 = 410.63 / 30.0;
+    /// Great Knife horizontal swing hit window start frame (`SH2_ATTACK_LIST[50]` `0x00629000`: `30 + 21 = 51`).
+    pub const ATTACK_HIT_START: u32 = attack_hit_window(Self::KNIFE_SWING, 50).0;
+    /// Great Knife horizontal swing hit window end frame (`SH2_ATTACK_LIST[50]` `0x00629000`: `30 + 27 = 57`).
+    pub const ATTACK_HIT_END: u32 = attack_hit_window(Self::KNIFE_SWING, 50).1;
+    /// Great Knife overhead execution hit window start frame (`SH2_ATTACK_LIST[51]` `0x00629000`: `97 + 67 = 164`).
+    pub const OVERHEAD_HIT_START: u32 = attack_hit_window(Self::OVERHEAD_EXECUTION, 51).0;
+    /// Great Knife overhead execution hit window end frame (`SH2_ATTACK_LIST[51]` `0x00629000`: `97 + 71 = 168`).
+    pub const OVERHEAD_HIT_END: u32 = attack_hit_window(Self::OVERHEAD_EXECUTION, 51).1;
 }
 
 /// Clip definitions for Abstract Daddy (`chr/pap`, 29 bones, `pap.anm`, 686 frames).
@@ -168,9 +227,14 @@ impl AbstractDaddyAnimClips {
     /// Final death collapse (frames 604..=621, 30 fps).
     pub const DEATH: AnimationClip = AnimationClip::new(604, 621, 30.0, false);
 
-    pub const WALK_ROOT_MOTION_PER_FRAME: f32 = 20.8; // 624 units/s
-    pub const ATTACK_HIT_START: u32 = 56;
-    pub const ATTACK_HIT_END: u32 = 68;
+    /// Foot-planted walk stride per frame in PS2 world mm, measured from retail `pap.mdl` +
+    /// `pap.anm` frames `22..=49` (28 frames) via `enSetTransWalk` (`SLUS_202.28` `0x00146850`) +
+    /// `EnSkeletonData[8]` (`0x002a9ba0`: foot bones `20, 24`): `563.99 mm / 28 = 20.142 mm/frame`.
+    pub const WALK_ROOT_MOTION_PER_FRAME: f32 = 563.99 / 28.0;
+    /// Forward lunge grab hit window start frame (`SH2_ATTACK_LIST[63]` `0x00629000`: `50 + 0 = 50`).
+    pub const ATTACK_HIT_START: u32 = attack_hit_window(Self::LUNGE_GRAB, 63).0;
+    /// Forward lunge grab hit window end frame (`SH2_ATTACK_LIST[63]` `0x00629000`: `50 + 19 = 69`).
+    pub const ATTACK_HIT_END: u32 = attack_hit_window(Self::LUNGE_GRAB, 63).1;
 }
 
 /// Clip definitions for Flesh Lips (`chr/ike`, 16 bones, `ike.anm`, 541 frames).
@@ -195,9 +259,18 @@ impl FleshLipsAnimClips {
     /// Falling death from ceiling rails (frames 494..=516, 30 fps).
     pub const FALL_DEATH: AnimationClip = AnimationClip::new(494, 516, 30.0, false);
 
-    pub const SWING_ROOT_MOTION_PER_FRAME: f32 = 12.0; // 360 units/s
-    pub const ATTACK_HIT_START: u32 = 28;
-    pub const ATTACK_HIT_END: u32 = 32;
+    /// Ceiling rail glide displacement per frame in PS2 world mm (`enIKEGetMoveSpeed` `SLUS_202.28`
+    /// `0x00153280`: base speed `500.0 mm/s` divided by `GLIDE_ADVANCE.fps = 30.0`; difficulty
+    /// table `0x002aa3e0`).
+    pub const SWING_ROOT_MOTION_PER_FRAME: f32 = 500.0 / Self::GLIDE_ADVANCE.fps;
+    /// Grab descend hit window start frame (`SH2_ATTACK_LIST[60]` `0x00629000`: `23 + 28 = 51`).
+    pub const ATTACK_HIT_START: u32 = attack_hit_window(Self::GRAB_DESCEND, 60).0;
+    /// Grab descend hit window end frame (`SH2_ATTACK_LIST[60]` `0x00629000`: `23 + 31 = 54`).
+    pub const ATTACK_HIT_END: u32 = attack_hit_window(Self::GRAB_DESCEND, 60).1;
+    /// Ceiling kick/lunge hit window start frame (`SH2_ATTACK_LIST[62]` `0x00629000`, `en_ike.c:739`: `466 + 11 = 477`).
+    pub const KICK_HIT_START: u32 = attack_hit_window(Self::KICK_THRASH, 62).0;
+    /// Ceiling kick/lunge hit window end frame (`SH2_ATTACK_LIST[62]` `0x00629000`, `en_ike.c:739`: `466 + 14 = 480`).
+    pub const KICK_HIT_END: u32 = attack_hit_window(Self::KICK_THRASH, 62).1;
 }
 
 /// Clip definitions for Mandarin (`chr/arm`, 15 bones, `arm.anm`, 405 frames).
@@ -216,9 +289,16 @@ impl MandarinAnimClips {
     /// Death fall / drop (frames 273..=338, 30 fps).
     pub const KNOCKDOWN: AnimationClip = AnimationClip::new(273, 338, 30.0, false);
 
-    pub const CRAWL_ROOT_MOTION_PER_FRAME: f32 = 19.5; // ~590 units/step
-    pub const ATTACK_HIT_START: u32 = 88;
-    pub const ATTACK_HIT_END: u32 = 96;
+    /// Hand-planted crawl displacement per frame in PS2 world mm, measured from retail `arm.mdl` +
+    /// `arm.anm` frames `49..=65` (17 frames) via `enARMTrans` (`SLUS_202.28` `0x00144730`) +
+    /// `enARMGetHandPos` (`0x0023aa10`, bones `11, 12`, local `x = 550.0 mm`): `597.42 mm / 17 = 35.142 mm/frame`.
+    pub const CRAWL_ROOT_MOTION_PER_FRAME: f32 = 597.42 / 17.0;
+    /// Tentacle strike hit window start frame (`SH2_ATTACK_LIST[70]` / `[71]` `0x00629000`,
+    /// `en_arm.c:337,340`: `83 + 0 = 83`; note `[62]` is Flesh Lips, not Mandarin).
+    pub const ATTACK_HIT_START: u32 = attack_hit_window(Self::TENTACLE_STRIKE, 70).0;
+    /// Tentacle strike hit window end frame (`SH2_ATTACK_LIST[70]` / `[71]` `0x00629000`,
+    /// `en_arm.c:337,340`: `83 + 16 = 99`).
+    pub const ATTACK_HIT_END: u32 = attack_hit_window(Self::TENTACLE_STRIKE, 70).1;
 }
 
 /// Clip definitions for Creeper cockroach swarm (`chr/tyu`, 22 bones, `tyu.anm`, 8 frames;
@@ -239,7 +319,9 @@ impl CreeperAnimClips {
     /// Non-looping 8-frame bite clip alias (`0..=7`, speed `2048` = `30.0 fps`).
     pub const BITE: AnimationClip = AnimationClip::from_ps2_speed(0, 7, 2048, false);
 
-    pub const SCUTTLE_ROOT_MOTION_PER_FRAME: f32 = 40.0; // 1200 units/s
+    /// Scuttle displacement per frame in PS2 world mm (`enTYUGetSpeed` `SLUS_202.28` `0x00167bf0`:
+    /// base speed `1250.0 mm/s` divided by `SCUTTLE.fps = 30.0`; difficulty table `0x002ab350`).
+    pub const SCUTTLE_ROOT_MOTION_PER_FRAME: f32 = 1250.0 / Self::SCUTTLE.fps;
 }
 
 /// Clip definitions for Mary / Maria Final Boss (`chr/bos`, 45 bones, `bos.anm`, 228 frames).
@@ -266,7 +348,12 @@ impl MaryBossAnimClips {
     /// Defeated body on floor (frames 197..=227, 30 fps, PS2 aid 5809).
     pub const FLOOR_BODY: AnimationClip = AnimationClip::new(197, 227, 30.0, true);
 
-    pub const HOVER_ROOT_MOTION_PER_FRAME: f32 = 14.0; // 420 units/s
-    pub const ATTACK_HIT_START: u32 = 64;
-    pub const ATTACK_HIT_END: u32 = 72;
+    /// Hover glide displacement per frame in PS2 world mm (`enBOSGetMoveSpeed` `SLUS_202.28`
+    /// `0x00141270`: base speed `500.0 mm/s` divided by `HOVER_IDLE.fps = 15.0`; difficulty table
+    /// `0x002a9b10`).
+    pub const HOVER_ROOT_MOTION_PER_FRAME: f32 = 500.0 / Self::HOVER_IDLE.fps;
+    /// Strangle lunge catch hit window start frame (`SH2_ATTACK_LIST[65]` `0x00629000`: `59 + 11 = 70`).
+    pub const ATTACK_HIT_START: u32 = attack_hit_window(Self::LUNGE_CATCH, 65).0;
+    /// Strangle lunge catch hit window end frame (`SH2_ATTACK_LIST[65]` `0x00629000`: `59 + 14 = 73`).
+    pub const ATTACK_HIT_END: u32 = attack_hit_window(Self::LUNGE_CATCH, 65).1;
 }

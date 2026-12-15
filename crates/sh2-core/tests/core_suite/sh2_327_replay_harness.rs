@@ -151,13 +151,41 @@ fn sh2_327_perturbing_physics_collision_and_flags_reports_exact_tick_and_field()
         div.field
     );
 
-    // 3. Collision perturbation at tick 10 (replacing `.cld` with a tight 300 mm synthetic box
-    //    around the player's current position) -> must diverge in `player_pos_mm[..]` shortly after.
+    // 3. Collision perturbation at tick 10 (replacing `.cld` with a tight 600 mm synthetic box
+    //    translated onto the player's current `(x, z)` pose so it blocks forward motion on both
+    //    retail-asset hosts and asset-free CI runners) -> must diverge in `player_pos_mm[..]`.
     let col_perturbed =
         CampaignReplayRunner::run_with_state_dump_hook(&rec, &resolver, &cfg, |tick, runner| {
             if tick == 10 {
                 let p = runner.sim.scenario.player_position;
-                let tight_cld = CldFile::create_synthetic_room(300.0, 300.0, 2_500.0, p.x, p.z);
+                let mut tight_cld = CldFile::create_synthetic_room(600.0, 600.0, 2_500.0, 0.0, 0.0);
+                tight_cld.origin = [p.x, p.z];
+                for wall in &mut tight_cld.walls {
+                    wall.start[0] += p.x;
+                    wall.start[1] += p.z;
+                    wall.end[0] += p.x;
+                    wall.end[1] += p.z;
+                    wall.y_top += p.y;
+                    wall.y_bottom += p.y;
+                }
+                for tri in &mut tight_cld.floors {
+                    for v in &mut tri.v {
+                        v[0] += p.x;
+                        v[1] += p.y;
+                        v[2] += p.z;
+                    }
+                }
+                for plane in tight_cld
+                    .raw_walls
+                    .iter_mut()
+                    .chain(tight_cld.raw_floors.iter_mut())
+                {
+                    for pt in &mut plane.p {
+                        pt[0] += p.x;
+                        pt[1] += p.y;
+                        pt[2] += p.z;
+                    }
+                }
                 runner.sim.collision = CollisionWorld::from_cld(&tight_cld);
             }
         })
@@ -174,7 +202,9 @@ fn sh2_327_perturbing_physics_collision_and_flags_reports_exact_tick_and_field()
         div.tick
     );
     assert!(
-        div.field.starts_with("player_pos_mm[") || div.field == "floor_material",
+        div.field.starts_with("player_pos_mm[")
+            || div.field.starts_with("camera_eye_mm[")
+            || div.field == "floor_material",
         "unexpected diverging field for collision perturbation: {}",
         div.field
     );

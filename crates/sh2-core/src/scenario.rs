@@ -7,8 +7,9 @@
 use crate::config::{ActionDifficulty, RiddleDifficulty};
 use crate::cutaway::CutawayOverlayEngine;
 use crate::events::{
-    init_new_game, init_new_game_wish, light_spot_on_off_check, ClearData, EventFlags, PuzzleState,
-    Sh2Rng, StageProgramRunner,
+    event_result_move_position, init_new_game, init_new_game_wish, light_spot_on_off_check,
+    ClearData, EventFlags, PuzzleState, Sh2Rng, StageProgramRunner, StageTableAct2, STAGE_WISH_1F,
+    STAGE_WISH_BF, STAGE_WISH_END, STAGE_WISH_HEAVEN,
 };
 use crate::inventory::InventoryManager;
 use crate::lighting::{FLAG_WOODSIDE_FLASHLIGHT_PICKUP, ITEM_ID_FLASHLIGHT};
@@ -16,7 +17,6 @@ use crate::room_loader::default_room_id_for_stage;
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
-use std::f32::consts::PI;
 
 /// Active playable game scenario.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -211,14 +211,16 @@ impl ScenarioState {
                 event_flags.insert(5);
                 event_flags.insert(24);
 
+                let base_hp = player_base_max_hp(scenario, ActionDifficulty::Normal);
+
                 Self {
                     scenario,
                     current_stage: 53, // Heaven's Night bar
                     stage_name: "Heaven's Night",
                     current_room: "th09".to_string(),
                     character: PlayableCharacter::Maria,
-                    health: 100.0,
-                    max_health: 100.0,
+                    health: base_hp,
+                    max_health: base_hp,
                     flashlight_on: false,
                     radio_on: false,
                     inventory: vec![GameItem {
@@ -458,50 +460,50 @@ impl ScenarioState {
     }
 
     /// Advance Maria's Born from a Wish scenario stage progression.
+    ///
+    /// Stage 53 uses `prog_wish.c` initial spawn `(59622.3, 0.0, 20308.75, -PI/2)`.
+    /// Stages 54–58 derive exact entry `(pos, yaw)` directly from the retail `sh2pc.exe`
+    /// `Event_List` / `ev_pos` stage-change tables (`STAGE_WISH_HEAVEN` `0x008c5de0`,
+    /// `STAGE_WISH_END` `0x008c5970`, `STAGE_WISH_1F` `0x008c4548`, `STAGE_WISH_BF` `0x008c2978`)
+    /// via `EventResultMovePosition` (`sh2pc.exe` `0x0048b780`).
     pub fn progress_wish_stage(&mut self, target_stage: u16) -> Result<(), &'static str> {
         if self.scenario != ScenarioKind::BornFromAWish {
             return Err("Cannot progress Born from a Wish while playing Letter from Silent Heaven");
         }
 
-        match target_stage {
-            53 => self.transition_stage(
+        if target_stage == 53 {
+            self.transition_stage(
                 53,
                 "Heaven's Night",
                 Vec3::new(59622.3, 0.0, 20308.75),
-                -1.5707964,
-            ),
-            54 => self.transition_stage(
-                54,
-                "Town West / Rosewater Park",
-                Vec3::new(32100.0, 0.0, 15400.0),
-                PI,
-            ),
-            55 => self.transition_stage(
-                55,
-                "Baldwin Mansion 1F",
-                Vec3::new(24500.0, 0.0, 12000.0),
-                0.0,
-            ),
-            56 => self.transition_stage(
-                56,
-                "Baldwin Mansion 2F / Attic",
-                Vec3::new(24500.0, -3200.0, 12000.0),
-                0.0,
-            ),
-            57 => self.transition_stage(
-                57,
-                "Baldwin Mansion Basement",
-                Vec3::new(18000.0, 0.0, 8500.0),
-                1.5707964,
-            ),
-            58 => self.transition_stage(
-                58,
-                "Blue Creek Apartments",
-                Vec3::new(24500.0, 0.0, 12000.0),
-                0.0,
-            ),
-            _ => return Err("Invalid stage ID for Born from a Wish (valid: 53-58)"),
+                -std::f32::consts::FRAC_PI_2,
+            );
+            return Ok(());
         }
+
+        let (stage_name, source_table, ev_index): (&'static str, &StageTableAct2, usize) =
+            match target_stage {
+                54 => ("Town West / Rosewater Park", &STAGE_WISH_HEAVEN, 3),
+                55 => ("Baldwin Mansion 1F", &STAGE_WISH_END, 1),
+                56 => ("Baldwin Mansion 2F / Attic", &STAGE_WISH_1F, 12),
+                57 => ("Baldwin Mansion Basement", &STAGE_WISH_1F, 37),
+                58 => ("Blue Creek Apartments", &STAGE_WISH_BF, 14),
+                _ => return Err("Invalid stage ID for Born from a Wish (valid: 53-58)"),
+            };
+
+        let entry = source_table.event_list[ev_index];
+        let dest_shape = entry
+            .dest_shape_kind()
+            .ok_or("Missing destination shape in retail Born from a Wish ev_list")?;
+        let (pos, yaw) = event_result_move_position(
+            source_table.pos_list,
+            entry.dest_ev_pos_offset(),
+            dest_shape,
+            self.player_yaw,
+        )
+        .ok_or("Failed to decode retail Born from a Wish ev_pos spawn")?;
+
+        self.transition_stage(target_stage, stage_name, Vec3::from_array(pos), yaw);
         Ok(())
     }
 }
@@ -523,11 +525,20 @@ mod tests {
         let mut state = ScenarioState::new(ScenarioKind::BornFromAWish);
         assert_eq!(state.character, PlayableCharacter::Maria);
         assert_eq!(state.current_stage, 53);
+        // Maria starts at 80.0 HP on Normal (`shCharacterMariaWorkInitAtGameStart` `0x002205b0`)
+        assert!((state.health - 80.0).abs() < 1e-4);
+        assert!((state.max_health - 80.0).abs() < 1e-4);
 
-        // Stage 53 -> 55 (Baldwin Mansion)
-        assert!(state.progress_wish_stage(55).is_ok());
-        assert_eq!(state.current_stage, 55);
-        assert_eq!(state.stage_name, "Baldwin Mansion 1F");
+        // Verify all stages 54..=58 decode distinct retail `sh2pc.exe` `ev_pos` spawns
+        for stage in 54..=58 {
+            assert!(state.progress_wish_stage(stage).is_ok());
+            assert_eq!(state.current_stage, stage);
+            assert!(state.player_position.is_finite());
+            assert!(
+                (state.player_position.x - 24500.0).abs() > 1.0,
+                "stage {stage} must not use legacy placeholder x=24500.0"
+            );
+        }
 
         // Invalid stage check
         assert!(state.progress_wish_stage(99).is_err());

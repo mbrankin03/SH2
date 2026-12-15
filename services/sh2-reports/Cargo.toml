@@ -2,7 +2,7 @@
 name = "sh2-reports"
 version = "0.1.0"
 edition = "2021"
-authors = ["Matthew Brankin <mbrankin677@gmail.com>"]
+authors = ["SH2 Open Port Contributors"]
 license = "MIT OR Apache-2.0"
 description = "Centralized, E2E-encrypted, horizontally scalable bug & crash report ingestion server for Silent Hill 2 Open Port (SH2-313)."
 

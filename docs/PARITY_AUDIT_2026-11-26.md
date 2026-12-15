@@ -1,7 +1,7 @@
 # Silent Hill 2 Open Port — Repo-Wide 1:1 Binary Parity Audit (v2)
 
 **Date:** 2026-11-26  
-**Codebase Audited:** `/home/matthewb/dev/SH2` @ `c07f748` (post-PR #138; +69 PRs since `PARITY_AUDIT_2026-11-20.md`)  
+**Codebase Audited:** `<REPO_ROOT>` @ `c07f748` (post-PR #138; +69 PRs since `PARITY_AUDIT_2026-11-20.md`)  
 **Ground-Truth Sources (`docs/decomp/`):**
 - `SLUS_202.28` (Jul 13, 2001 PS2 Prototype, `docs/decomp/slus/`): 5,195 functions / 335 `.c` files
 - `SLPM_123.45` (E3 2001 Trial PS2, `docs/decomp/slpm/`): 3,751 functions / 292 `.c` files

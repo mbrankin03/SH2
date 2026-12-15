@@ -26,7 +26,7 @@ use sh2_renderer::{
 };
 
 const RETAIL_ROOT: &str = "../../Silent-Hill-2-Restless-Dreams_Win_EN_Full-Rip/Silent Hill 2";
-/// Matthew's `er01` playtest transform (`PLAYER POS`, `YAW = -2.00 rad`) plus the origin.
+/// Restroom (`er01`) playtest transform (`PLAYER POS`, `YAW = -2.00 rad`) plus the origin.
 const PLACEMENTS: [(Vec3, f32); 2] = [(Vec3::ZERO, 0.0), (Vec3::new(-19225.8, 0.0, 20359.1), -2.0)];
 /// Kept geometry closer than this to the eye inside the frustum would fill the screen / clip open.
 const MIN_VISIBLE_DEPTH_UNITS: f32 = 20.0;

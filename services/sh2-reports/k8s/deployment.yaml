@@ -20,7 +20,7 @@ spec:
         fsGroup: 1000
       containers:
         - name: sh2-reports
-          image: ghcr.io/mbrankin03/sh2-reports:latest
+          image: sh2-reports:latest
           ports:
             - containerPort: 8097
           securityContext:

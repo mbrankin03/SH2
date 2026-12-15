@@ -2,7 +2,7 @@ name: CI Pipeline
 
 on:
   push:
-    branches: [ "main", "mb-u/**" ]
+    branches: [ "main" ]
   pull_request:
     branches: [ "main" ]
 
@@ -59,8 +59,8 @@ jobs:
           set -euo pipefail
           echo "Scanning for forbidden Box::leak usage..."
           ! grep -rn "Box::leak" crates/
-          echo "Scanning for hardcoded developer /home/ paths..."
-          ! grep -rn "/home/" crates/
+          echo "Running repository-wide privacy and anonymity guardrail (SH2-266)..."
+          python3 scripts/check_privacy.py
           echo "Verifying sh2-core crate boundaries (no presentation/windowing/audio deps)..."
           ! cargo tree -p sh2-core -e normal --prefix none | grep -E '^(wgpu|winit|kira|gilrs|sh2-renderer|sh2-audio|sh2-ui|sh2-debug|sh2-app) '
           echo "Verifying sh2-assets crate boundaries (pure binary parsers only)..."

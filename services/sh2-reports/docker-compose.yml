@@ -26,7 +26,7 @@ services:
       PUBLIC_BASE_URL: "https://sh2-reports.brankin.org"
       DISCORD_WEBHOOK_URL: "${DISCORD_WEBHOOK_URL:-}"
       DISCORD_ATTACH_SCREENSHOT: "${DISCORD_ATTACH_SCREENSHOT:-true}"
-      JIRA_BASE_URL: "${JIRA_BASE_URL:-https://jauffre.atlassian.net}"
+      JIRA_BASE_URL: "${JIRA_BASE_URL:-}"
       JIRA_EMAIL: "${JIRA_EMAIL:-}"
       JIRA_API_TOKEN: "${JIRA_API_TOKEN:-}"
       JIRA_PROJECT_KEY: "${JIRA_PROJECT_KEY:-SH2}"

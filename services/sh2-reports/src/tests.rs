@@ -46,7 +46,7 @@ fn test_harness(
         public_base_url: "https://sh2-reports.brankin.org".to_string(),
         discord_webhook_url: None,
         discord_attach_screenshot: true,
-        jira_base_url: Some("https://jauffre.atlassian.net".to_string()),
+        jira_base_url: Some("https://jira.example.invalid".to_string()),
         jira_email: None,
         jira_api_token: None,
         jira_project_key: "SH2".to_string(),

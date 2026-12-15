@@ -402,8 +402,15 @@ fn apply_save_load_action(state: &mut AppState, action: sh2_ui::SaveLoadAction) 
             file_index,
         } => {
             if repo.delete_slot(card_index, file_index).is_ok() {
+                let remaining = repo.scan_slots(unlimited, quick_auto);
+                let avail = if remaining.is_empty() {
+                    sh2_ui::menu::SaveAvailability::None
+                } else {
+                    sh2_ui::menu::SaveAvailability::LoadAndContinue
+                };
+                state.menu_ctrl.title_sm.set_save_availability(avail);
                 if let Some(ref mut sl) = state.ingame_menus.save_load {
-                    sl.set_slots(repo.scan_slots(unlimited, quick_auto));
+                    sl.set_slots(remaining);
                 }
                 emit_menu_sound(state, MenuSoundCue::Confirm, "SaveLoad");
             }

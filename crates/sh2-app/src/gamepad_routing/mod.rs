@@ -10,6 +10,9 @@
 //! 5. Active Gameplay — `SELECT` (`0x0008`) Pause, `START` (`0x0004`) Inventory, `TRIANGLE` (`0x1000`) Map,
 //!    otherwise hand `frame_gamepad_snapshot` to Campaign / CombatArena / `SimulationCore`.
 
+mod activity;
+
+use activity::has_gamepad_activity;
 use winit::keyboard::KeyCode;
 
 use crate::menu_events::{
@@ -80,49 +83,6 @@ const fn nav_to_keycode(nav: MenuNavAction) -> KeyCode {
         MenuNavAction::Confirm => KeyCode::Enter,
         MenuNavAction::Cancel => KeyCode::Escape,
     }
-}
-
-/// Analog trigger press threshold matching `SLUS_202.28` `titleCheckPad` (`0x001c2270`,
-/// `0x20 / 0x80 = 0.25`) and `sdl3_backend.rs` / `gilrs_backend.rs` (`TRIGGER_DIGITAL_THRESHOLD`).
-const GAMEPAD_TRIGGER_ACTIVITY_THRESHOLD: f32 = 0.25;
-
-/// Returns `true` when the polled [`GamepadSnapshot`] contains any genuine button, D-pad,
-/// trigger, or stick deflection beyond `deadzone` (`SH2-336`).
-///
-/// Used to auto-hide the software menu mouse cursor on active controller input without reacting
-/// to idle stick drift inside the configured deadzone.
-#[must_use]
-pub(crate) fn has_gamepad_activity(gp: &GamepadSnapshot, deadzone: f32) -> bool {
-    gp.raw_ps2_bit_triggered != 0
-        || gp.dpad_held_mask != 0
-        || gp.dpad_triggered_mask != 0
-        || gp.action_triggered
-        || gp.action_pressed
-        || gp.cancel_triggered
-        || gp.cancel_pressed
-        || gp.ready_weapon_pressed
-        || gp.strafe_left
-        || gp.strafe_right
-        || gp.light_toggle_pressed
-        || gp.map_pressed
-        || gp.inventory_pressed
-        || gp.quick_turn_pressed
-        || gp.camera_mode_cycle_pressed
-        || gp.shoulder_swap_pressed
-        || gp.guard_pressed
-        || gp.guard_held
-        || gp.search_view_pressed
-        || gp.pause_pressed
-        || gp.skip_pressed
-        || gp.start_triggered
-        || gp.l1_triggered
-        || gp.r1_triggered
-        || gp.l2_analog_pressure >= GAMEPAD_TRIGGER_ACTIVITY_THRESHOLD
-        || gp.r2_analog_pressure >= GAMEPAD_TRIGGER_ACTIVITY_THRESHOLD
-        || sh2_core::input::filter_deadzone(gp.raw_left_stick_x, deadzone) != 0.0
-        || sh2_core::input::filter_deadzone(gp.raw_left_stick_y, deadzone) != 0.0
-        || sh2_core::input::filter_deadzone(gp.raw_right_stick_x, deadzone) != 0.0
-        || sh2_core::input::filter_deadzone(gp.raw_right_stick_y, deadzone) != 0.0
 }
 
 /// Polls the active gamepad backend once per frame and routes inputs across all screens (`SH2-279`).
@@ -216,13 +176,18 @@ fn route_save_load_gamepad(state: &mut AppState, gp: &GamepadSnapshot, dt_sec: f
     // `SLUS_202.28` `mcSelectData` (`0x00244a50`, `MC/mc_menu.c:1009-1060`):
     // - Cross (`_key_config`) -> Confirm (`return 1`)
     // - Cancel -> Back (`return 2`)
-    // - `SELECT` (`0x0008`, `pause_pressed`) or West/Square (`guard_pressed`, matching `KeyX`) -> Delete (`return 3`)
+    // - Raw `SELECT` (`0x0008`, `shPadTrigger(0, 8)` even if Pause is remapped), `pause_pressed`,
+    //   or West/Square (`guard_pressed`, matching `KeyX`) -> Delete (`return 3`)
     // - `Triangle` / North (`light_toggle_pressed`) -> cycle `add_info_mode` (`KeyCode::Tab`)
+    const PS2_PAD_SELECT_BIT: u32 = 0x0008;
     if gp.action_triggered {
         crate::ingame_menus::handle_key_input(state, KeyCode::Enter, true);
     } else if gp.cancel_triggered {
         crate::ingame_menus::handle_key_input(state, KeyCode::Escape, true);
-    } else if gp.pause_pressed || gp.guard_pressed {
+    } else if (gp.raw_ps2_bit_triggered & PS2_PAD_SELECT_BIT) != 0
+        || gp.pause_pressed
+        || gp.guard_pressed
+    {
         crate::ingame_menus::handle_key_input(state, KeyCode::Delete, true);
     } else if gp.light_toggle_pressed {
         crate::ingame_menus::handle_key_input(state, KeyCode::Tab, true);
@@ -527,56 +492,5 @@ mod tests {
             classify_gamepad_target(false, false, true, false, false, false),
             GamepadRouteTarget::Gameplay
         );
-    }
-
-    #[test]
-    fn sh2_336_has_gamepad_activity_ignores_idle_and_drift_but_detects_real_input() {
-        let idle = GamepadSnapshot {
-            connected: true,
-            ..GamepadSnapshot::default()
-        };
-        assert!(!has_gamepad_activity(&idle, 0.15));
-
-        // Stick drift inside deadzone + light trigger noise below 0.25 stay idle.
-        let drift = GamepadSnapshot {
-            connected: true,
-            raw_left_stick_x: 0.12,
-            raw_left_stick_y: -0.14,
-            raw_right_stick_x: 0.08,
-            l2_analog_pressure: 0.10,
-            r2_analog_pressure: 0.20,
-            ..GamepadSnapshot::default()
-        };
-        assert!(!has_gamepad_activity(&drift, 0.15));
-
-        // Stick past deadzone counts as activity.
-        let stick_active = GamepadSnapshot {
-            raw_left_stick_y: -0.40,
-            ..drift
-        };
-        assert!(has_gamepad_activity(&stick_active, 0.15));
-
-        // Button / D-pad / trigger press counts as activity.
-        assert!(has_gamepad_activity(
-            &GamepadSnapshot {
-                action_triggered: true,
-                ..idle
-            },
-            0.15
-        ));
-        assert!(has_gamepad_activity(
-            &GamepadSnapshot {
-                dpad_triggered_mask: 1,
-                ..idle
-            },
-            0.15
-        ));
-        assert!(has_gamepad_activity(
-            &GamepadSnapshot {
-                r2_analog_pressure: 0.30,
-                ..idle
-            },
-            0.15
-        ));
     }
 }

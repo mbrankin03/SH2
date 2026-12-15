@@ -163,7 +163,25 @@ pub(crate) fn handle_cursor_moved(state: &mut AppState, position: PhysicalPositi
         state.last_cursor_pos = Some((position.x, position.y));
         return;
     }
-    let cursor_active = state.menu_cursor.on_cursor_moved((position.x, position.y));
+    #[cfg(feature = "dev-tools")]
+    let (dev_console_open, bug_reporter_open, photo_mode_active) = (
+        state.dev_console.is_open,
+        state.bug_reporter.is_open,
+        state.photo_mode.active,
+    );
+    #[cfg(not(feature = "dev-tools"))]
+    let (dev_console_open, bug_reporter_open, photo_mode_active) = (false, false, false);
+
+    let accept_menu_cursor = crate::state::menu_cursor::should_accept_menu_cursor_motion(
+        state.menu_ctrl.in_game_active,
+        state.menu_ctrl.pause_menu.is_open,
+        state.ingame_menus.is_any_open(),
+        dev_console_open,
+        bug_reporter_open,
+        photo_mode_active,
+    );
+    let cursor_active =
+        accept_menu_cursor && state.menu_cursor.on_cursor_moved((position.x, position.y));
     if cursor_active {
         let vw = state.surface_config.width.max(1) as f32;
         let vh = state.surface_config.height.max(1) as f32;

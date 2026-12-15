@@ -242,6 +242,10 @@ impl ApplicationHandler for SilentHillApp {
                         return;
                     }
 
+                    if pressed {
+                        state.hide_software_cursor();
+                    }
+
                     if pressed
                         && !key_event.repeat
                         && state.menu_ctrl.in_game_active
@@ -324,7 +328,7 @@ impl ApplicationHandler for SilentHillApp {
                     .wake_lock
                     .set_active(focused && state.surface.is_some());
                 if !focused {
-                    state.hide_software_cursor();
+                    state.hide_software_cursor_reset_anchor();
                     state.clear_held_gameplay_keys();
                     #[cfg(feature = "dev-tools")]
                     {

@@ -99,6 +99,28 @@ impl MenuCursorState {
     }
 }
 
+/// Returns `true` only when a software-cursor menu surface is actively accepting pointer hover
+/// and no OS-cursor or 3D-camera overlay (Dev Console, Bug Reporter, Photo Mode) owns the pointer
+/// (`SH2-336`).
+///
+/// Prevents `CursorMoved` events during Classic-camera 3D gameplay, Photo Mode, Dev Console, or
+/// Bug Reporter from waking the software menu cursor in the background.
+#[inline]
+#[must_use]
+pub(crate) const fn should_accept_menu_cursor_motion(
+    in_game_active: bool,
+    pause_menu_open: bool,
+    ingame_menu_open: bool,
+    dev_console_open: bool,
+    bug_reporter_open: bool,
+    photo_mode_active: bool,
+) -> bool {
+    !dev_console_open
+        && !bug_reporter_open
+        && !photo_mode_active
+        && (!in_game_active || pause_menu_open || ingame_menu_open)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -141,6 +163,57 @@ mod tests {
         // 5.0 px diagonal (3-4-5 triangle >= 4.0 px) wakes immediately.
         assert!(cursor.on_cursor_moved((103.0, 204.0)));
         assert!(cursor.is_visible());
+    }
+
+    #[test]
+    fn sh2_336_hide_without_anchor_relatches_cleanly_after_alt_tab_focus_regain() {
+        let mut cursor = MenuCursorState::new();
+        cursor.on_mouse_button_or_wheel();
+        assert!(cursor.is_visible());
+
+        // Alt-Tab focus loss clears the anchor so a distant post-Alt-Tab pointer coordinate
+        // re-latches on the first focus-regain `CursorMoved` instead of flashing the cursor.
+        cursor.hide(None);
+        assert!(!cursor.is_visible());
+
+        assert!(!cursor.on_cursor_moved((1500.0, 900.0)));
+        assert!(!cursor.is_visible());
+
+        // Small jitter around the new focus-regain position stays hidden.
+        assert!(!cursor.on_cursor_moved((1502.0, 901.0)));
+        assert!(!cursor.is_visible());
+
+        // Intentional motion >= 4.0 px from the new anchor wakes cleanly.
+        assert!(cursor.on_cursor_moved((1504.0, 900.0)));
+        assert!(cursor.is_visible());
+    }
+
+    #[test]
+    fn sh2_336_non_menu_contexts_do_not_accept_menu_cursor_motion() {
+        // Title / Pause / In-game menus accept cursor motion.
+        assert!(should_accept_menu_cursor_motion(
+            false, false, false, false, false, false
+        ));
+        assert!(should_accept_menu_cursor_motion(
+            true, true, false, false, false, false
+        ));
+        assert!(should_accept_menu_cursor_motion(
+            true, false, true, false, false, false
+        ));
+
+        // 3D gameplay (no menu open), Dev Console, Bug Reporter, and Photo Mode do not.
+        assert!(!should_accept_menu_cursor_motion(
+            true, false, false, false, false, false
+        ));
+        assert!(!should_accept_menu_cursor_motion(
+            false, false, false, true, false, false
+        ));
+        assert!(!should_accept_menu_cursor_motion(
+            true, true, false, false, true, false
+        ));
+        assert!(!should_accept_menu_cursor_motion(
+            true, false, false, false, false, true
+        ));
     }
 
     #[test]

@@ -369,8 +369,11 @@ impl CampaignOrchestrator {
     ///
     /// # Ground Truth
     /// - `SLUS_202.28` `mcSaveMenu` (`0x00242c70`, `MC/mc_menu.c:85, 110, 449, 745-762`) &
-    ///   `mcMenuControl` (`0x00244710`): ticks the `1.5s` pure-red fade-in (`0xc`) and `1.5s`
-    ///   black exit fade-out every frame while 3D gameplay is frozen.
+    ///   `mcMenuControl` (`0x00244710`, `MC/mc_menu.c:757`): ticks the `1.5s` pure-red fade-in
+    ///   (`0xc`, `0x3fc00000`) and exit fade-out every frame while 3D gameplay is frozen.
+    ///   Prototype-vs-retail drift: `SLUS_202.28` `mcMenuControl` used `2.0f` (`0x40000000`) for
+    ///   the exit fade-out, whereas retail PC `sh2pc.exe` `FUN_00453d60` (`0x00453d60`, case `0xf`)
+    ///   retuned it to `1.5f` (`1.5s`).
     /// - `sh2pc.exe` `FUN_00453d60` (`0x00453d60`, `sh2pc_00450000.c:2545, 2551-2561`): waits for
     ///   `FUN_004eecb0() != 0` (fade complete) before dispatching `FUN_0044fcc0()` input.
     /// - `SLUS_202.28` `EventExecSave` step `6` (`0x001aab10`) / `sh2pc.exe` `FUN_0048c1d0`

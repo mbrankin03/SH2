@@ -6,7 +6,7 @@
 //!   `src/Enemy/en_nse.c`, `src/Enemy/en_common.c` (`enSetTransWalk` `0x00146850`,
 //!   `EnSkeletonData` `0x002a9b60`, `enARMTrans` `0x00144730`), `src/Chacter/m3_maria_sub.c`
 //! - PC executable `sh2pc.exe` Director's Cut: `SH2_ATTACK_LIST` (`0x00629000` / `0x006ec380`)
-//!   and retail `.mdl` + `.anm` clip tables in [`clips`].
+//!   and retail `.mdl` + `.anm` clip tables in `clips`.
 
 pub use crate::ai::npcs::{
     AngelaAnimClips, EdbState, EddieBossAnimClips, EddieNpcAnimClips, LauraAnimClips,

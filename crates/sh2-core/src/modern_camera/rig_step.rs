@@ -210,12 +210,24 @@ impl ModernCameraRig {
             PlayerMeshVisibility::FullBody
         };
 
-        let mut beam_dir = aim_dir;
+        let beam_dir = aim_dir;
         if input.in_bug_room {
-            self.bug_room_phase =
-                (self.bug_room_phase + timing.bug_room_flashlight_rate) % std::f32::consts::TAU;
-            beam_dir = (beam_dir + Vec3::new(0.0, self.bug_room_phase.sin() * 0.035, 0.0))
-                .normalize_or(aim_dir);
+            // Exact `sh2pc.exe` `FUN_0050aa60` (`0x0050aa60:7073-7082`): linear battery intensity
+            // drain (`7.0 -> < 0.002`) without altering beam pitch.
+            self.bug_room_battery_intensity -= timing.bug_room_flashlight_rate;
+            if self.bug_room_battery_intensity
+                < crate::timing::FlashlightSweepState::BUG_ROOM_BATTERY_CUTOFF_INTENSITY
+            {
+                self.bug_room_battery_intensity =
+                    crate::timing::FlashlightSweepState::BUG_ROOM_BATTERY_MAX_INTENSITY;
+                self.bug_room_forced_off = true;
+            } else {
+                self.bug_room_forced_off = false;
+            }
+        } else {
+            self.bug_room_battery_intensity =
+                crate::timing::FlashlightSweepState::BUG_ROOM_BATTERY_MAX_INTENSITY;
+            self.bug_room_forced_off = false;
         }
         let chest_pocket = crate::timing::FlashlightSweepState::compute_pocket_origin(
             input.player_pos,

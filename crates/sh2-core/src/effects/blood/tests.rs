@@ -273,3 +273,43 @@ fn blood_room_archives_lru_and_emitter_caps_enforced() {
     assert_eq!(sys.archived_room_count(), 0);
     assert_eq!(sys.active_emitter_counts(), (0, 0));
 }
+
+#[test]
+fn sh2_345_blood_splash_cone_strict_floor_hit_and_stain_fade_parity() {
+    // 1. Gunshot splash speed (`0x0025a8d0`: 2000.0 mm/s) + `Object_Initialize`/`Impact_Parameter_Calculator`
+    // (`0x00256370` / `0x00256510`) cone spread and `ch==1` `-500.0` Y impulse.
+    let mut sys = BloodEffectSystem::new();
+    let cfg = BloodSystemConfig::default();
+    sys.post_hit_splash(Vec3::new(0.0, -900.0, 0.0), Vec3::ZERO);
+    sys.step(BLOOD_DT_60HZ, |_| 0.0, Vec3::ZERO, 0.0, false, cfg);
+    assert!(
+        sys.active_counts().0 >= 2,
+        "ch==0 mist and ch==1 drop must emit on first tick"
+    );
+
+    // 2. Strict `HH_Class_Blood_01` (`0x002548e0:270`) floor check (`world_pos.y > floor_y`)
+    // without any fabricated `elapsed_sec > 0.02` delay: a falling drop already below floor
+    // converts to a FloorStain on its very first step.
+    let mut floor_sys = BloodEffectSystem::new();
+    floor_sys.post_impact(ImpactDescriptor {
+        kind: ImpactKind::BloodParticle,
+        position_mm: Vec3::new(0.0, 1.0, 0.0),
+        velocity_mm_s: Vec3::new(0.0, 100.0, 0.0),
+        yaw_rad: 0.0,
+        mode: 1,
+    });
+    floor_sys.step(0.005, |_| 0.0, Vec3::ZERO, 0.0, false, cfg);
+    assert_eq!(floor_sys.active_counts().0, 0);
+    assert_eq!(floor_sys.active_counts().1, 1);
+
+    // 3. `HH_Class_Blood_00` (`0x002541a0:236`) fade rate: after 30.0s hold, decrements 1.0/128.0
+    // per 30 Hz tick (`30.0 / 128.0 = 0.234375 / s`), so after 2.0s fade it is still > 0.5 alpha
+    // (the old guessed `0.5/s` would have deleted it at 2.0s) and expires by 4.3s.
+    for _ in 0..30 {
+        floor_sys.step(1.0, |_| 0.0, Vec3::ZERO, 0.0, false, cfg);
+    }
+    floor_sys.step(2.0, |_| 0.0, Vec3::ZERO, 0.0, false, cfg);
+    assert_eq!(floor_sys.active_counts().1, 1);
+    floor_sys.step(2.4, |_| 0.0, Vec3::ZERO, 0.0, false, cfg);
+    assert_eq!(floor_sys.active_counts().1, 0);
+}

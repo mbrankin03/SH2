@@ -23,7 +23,8 @@ pub struct TimingConstants {
     pub water_drain_rate: f32,
     /// Water filling step rising rate (SH2:EE WaterRisOvrd = 5.333333492f).
     pub water_rise_rate: f32,
-    /// Bug room flashlight oscillation frequency modifier (SH2:EE BugRoomFlashlightOvrd = 0.093333332985f).
+    /// Bug room dying-flashlight linear battery drain per 60 Hz tick (`sh2pc.exe` `FUN_0050aa60`
+    /// `0x0050aa60`: `0.18666667f` at 30 Hz; SH2:EE `BugRoomFlashlightOvrd = 0.093333332985f` at 60 Hz).
     pub bug_room_flashlight_rate: f32,
     /// Flashlight click/toggle cycle delay in ticks (SH2:EE FlashlightOnOvrd = 0x78 = 120 ticks at 60 Hz).
     pub flashlight_toggle_ticks: u16,
@@ -35,7 +36,8 @@ pub struct TimingConstants {
     pub bullet_shell_rate: f32,
     /// Toluca lake rowboat physics propulsion factor per stroke at 60 Hz.
     pub boat_rowing_impulse: f32,
-    /// Flashlight pocket-mount angular sweep smoothing factor per 60 Hz tick.
+    /// Flashlight angular smoothing factor per 60 Hz tick (`SLUS_202.28` `close_to_angle_target`
+    /// `0x00111160`, `Chacter/m3_play.c:4544-4545, 5664`: `30.0 / (3.0915928 * 60.0) = 0.16172895`).
     pub flashlight_sweep_rate: f32,
 }
 
@@ -53,7 +55,7 @@ impl Default for TimingConstants {
             fog_animation_rate: 0.5,
             bullet_shell_rate: 2.0,
             boat_rowing_impulse: 1.0,
-            flashlight_sweep_rate: 0.28,
+            flashlight_sweep_rate: 30.0 / (3.091_592_8 * 60.0),
         }
     }
 }
@@ -99,8 +101,11 @@ pub struct FlashlightSweepState {
     pub beam_yaw: f32,
     /// Smoothed flashlight pitch angle in radians.
     pub beam_pitch: f32,
-    /// Bug room oscillation phase accumulator (advanced at 60 Hz by `bug_room_flashlight_rate`).
-    pub bug_room_phase: f32,
+    /// Bug room dying-flashlight battery intensity (`sh2pc.exe` `FUN_0050aa60` `0x0050aa60`:
+    /// drains from `7.0` down to `< 0.002` by `bug_room_flashlight_rate` per 60 Hz tick).
+    pub bug_room_battery_intensity: f32,
+    /// Set to `true` on the tick the Bug Room battery hits `< 0.002` and triggers `sh2gfw_ForceOff_JmsSPOT` (`0x0050a670`).
+    pub bug_room_forced_off: bool,
     /// Remaining toggle cooldown ticks (`FlashlightOnOvrd = 120` ticks at 60 Hz during battery replacement).
     pub toggle_cooldown_ticks: u16,
 }
@@ -124,17 +129,25 @@ impl FlashlightSweepState {
     /// from `SLUS_202.28` `shGetJamesLightPos_Calc_Chest` (`0x0010f0f0`, `Chacter/m3_play.c:4521-4523`):
     /// `(-9.0, -34.0, 1117.0)`.
     pub const JAMES_POCKET_TARGET_LOCAL_MM: Vec3 = Vec3::new(-9.0, -34.0, 1117.0);
-    /// Non-skinned fallback chest pocket vertical offset in SH2 world units (`-Y` is up; `-700.0`
-    /// aligns with James's jacket pocket below `JAMES_HEAD_OFFSET_Y = -844.6`).
-    pub const CHEST_HEIGHT_OFFSET: f32 = -700.0;
+    /// Non-skinned fallback chest pocket vertical offset in PS2 mm (`-Y` is up; exact `hhh_jms.mdl`
+    /// `initial_matrices[3]` × `JAMES_POCKET_LOCAL_OFFSET_MM` = `(-78.37, -693.52, +46.44)`,
+    /// `SLUS_202.28` `shGetJamesLightPos_Calc_Chest` `0x0010f0f0`).
+    pub const CHEST_HEIGHT_OFFSET: f32 = -693.52;
     /// Lateral left-breast pocket offset in SH2 world units (`+X` in James's local frame,
     /// `SLUS_202.28` `shGetJamesLightPos_Calc_Chest` `0x0010f0f0`: `60.98` mm).
     pub const CHEST_LATERAL_OFFSET: f32 = 60.98;
     /// Forward offset from torso centerline in SH2 world units (`+Z` in James's local frame,
     /// `SLUS_202.28` `shGetJamesLightPos_Calc_Chest` `0x0010f0f0`: `94.97` mm).
     pub const CHEST_FORWARD_OFFSET: f32 = 94.97;
-    /// Default downward beam pitch (`-0.05` rad around `+X`, so `rot * Vec3::Z` yields `+Y` downward in PS2 Y-down space).
-    pub const BASE_BEAM_PITCH: f32 = -0.05;
+    /// Exact local downward beam pitch (`-atan2(44.37, hypot(-69.98, 1022.03)) = -0.04328535` rad
+    /// around `+X`, so `rot * Vec3::Z` yields `+Y` downward in PS2 Y-down space) derived from
+    /// `JAMES_POCKET_LOCAL_OFFSET_MM` -> `JAMES_POCKET_TARGET_LOCAL_MM` (`SLUS_202.28` `0x0010f0f0`).
+    pub const BASE_BEAM_PITCH: f32 = -0.043_285_35;
+    /// Initial/reset Bug Room flashlight battery intensity (`SLUS_202.28` `sh2gfw_ALLInit_SpotMan`
+    /// `0x0028e0b0`: `0x40e00000` = `7.0`; `sh2pc.exe` `FUN_0050aa60` `0x0050aa60:7080`).
+    pub const BUG_ROOM_BATTERY_MAX_INTENSITY: f32 = 7.0;
+    /// Bug Room flashlight battery cutoff intensity (`sh2pc.exe` `FUN_0050aa60` `0x0050aa60:7074`: `0.002`).
+    pub const BUG_ROOM_BATTERY_CUTOFF_INTENSITY: f32 = 0.002;
 
     /// Evaluates exact `SLUS_202.28` `shGetJamesLightPosOriginal` (`0x0010f0c0`) /
     /// `shGetJamesLightPos_Calc_Chest` (`0x0010f0f0`, `Chacter/m3_play.c:4511-4579`) from James's
@@ -177,7 +190,8 @@ impl FlashlightSweepState {
             curr_orientation: orient,
             beam_yaw: player_yaw,
             beam_pitch: Self::BASE_BEAM_PITCH,
-            bug_room_phase: 0.0,
+            bug_room_battery_intensity: Self::BUG_ROOM_BATTERY_MAX_INTENSITY,
+            bug_room_forced_off: false,
             toggle_cooldown_ticks: 0,
         }
     }
@@ -227,11 +241,20 @@ impl FlashlightSweepState {
         let sweep = constants.flashlight_sweep_rate.clamp(0.01, 1.0);
         self.beam_yaw = lerp_angle_shortest(self.beam_yaw, player_yaw, sweep);
 
-        let mut target_pitch = Self::BASE_BEAM_PITCH;
+        let target_pitch = Self::BASE_BEAM_PITCH;
         if in_bug_room {
-            self.bug_room_phase =
-                (self.bug_room_phase + constants.bug_room_flashlight_rate) % std::f32::consts::TAU;
-            target_pitch += self.bug_room_phase.sin() * 0.035;
+            // Exact `sh2pc.exe` `FUN_0050aa60` (`0x0050aa60:7073-7082`): linear battery intensity
+            // drain (`7.0 -> < 0.002`), resetting to `7.0` and triggering `sh2gfw_ForceOff_JmsSPOT`.
+            self.bug_room_battery_intensity -= constants.bug_room_flashlight_rate;
+            if self.bug_room_battery_intensity < Self::BUG_ROOM_BATTERY_CUTOFF_INTENSITY {
+                self.bug_room_battery_intensity = Self::BUG_ROOM_BATTERY_MAX_INTENSITY;
+                self.bug_room_forced_off = true;
+            } else {
+                self.bug_room_forced_off = false;
+            }
+        } else {
+            self.bug_room_battery_intensity = Self::BUG_ROOM_BATTERY_MAX_INTENSITY;
+            self.bug_room_forced_off = false;
         }
         self.beam_pitch += (target_pitch - self.beam_pitch) * sweep;
 
@@ -299,5 +322,34 @@ mod tests {
         let (orig_1, dir_1) = fl.interpolated_ray(1.0);
         assert!((orig_half.z - 0.5 * (orig_0.z + orig_1.z)).abs() < 1e-3);
         assert!(dir_half.x > dir_0.x && dir_half.x < dir_1.x);
+    }
+
+    #[test]
+    fn sh2_345_flashlight_sweep_pitch_and_bug_room_battery_drain_parity() {
+        let constants = TimingConstants::default();
+        // `SLUS_202.28` `close_to_angle_target` (`0x00111160`): 30 / (3.0915928 * 60)
+        assert!((constants.flashlight_sweep_rate - 30.0 / (3.091_592_8 * 60.0)).abs() < 1e-6);
+        // `hhh_jms.mdl` bone 3 rest-pose pocket Y
+        assert!((FlashlightSweepState::CHEST_HEIGHT_OFFSET - (-693.52)).abs() < 1e-4);
+        // Exact `-atan2(44.37, hypot(-69.98, 1022.03))` from `0x0010f0f0` pocket -> target
+        let expected_pitch = -44.37_f32.atan2((-69.98_f32).hypot(1022.03));
+        assert!((FlashlightSweepState::BASE_BEAM_PITCH - expected_pitch).abs() < 1e-6);
+
+        // `sh2pc.exe` `FUN_0050aa60` (`0x0050aa60`): linear battery drain from 7.0 by 0.09333333
+        // per 60 Hz tick without any sinusoidal pitch oscillation; hits < 0.002 on tick 75.
+        let mut fl = FlashlightSweepState::new(Vec3::ZERO, 0.0);
+        let initial_pitch = fl.beam_pitch;
+        let mut forced_off_tick = None;
+        for tick in 1..=80 {
+            fl.tick(Vec3::ZERO, 0.0, true, &constants);
+            assert!(
+                (fl.beam_pitch - initial_pitch).abs() < 1e-6,
+                "Bug room battery drain must not oscillate beam pitch"
+            );
+            if fl.bug_room_forced_off && forced_off_tick.is_none() {
+                forced_off_tick = Some(tick);
+            }
+        }
+        assert_eq!(forced_off_tick, Some(75));
     }
 }

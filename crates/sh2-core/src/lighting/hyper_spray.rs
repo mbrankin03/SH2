@@ -10,6 +10,37 @@ pub const MAX_SPRAY_PARTICLES: usize = 128;
 /// Authentic PS2 Hyper Spray lifetime in 30 Hz frames (`0x00121e44`: `addiu $7, $zero, 0x0c` = 12 frames = 0.40 s).
 pub const HYPER_SPRAY_LIFETIME_30HZ: f32 = 12.0;
 
+/// Authentic PS2 Hyper Spray full-pressure center-ray reach in PS2 mm (`SLUS_202.28`
+/// `sh2_attack_list[8..=9]` `0x0038cb90`: `min_range = -125.0`, `max_range = 1000.0`;
+/// `shBattleAttackByHumanFog` `0x00121a40:864`: center ray `+150.0` -> `1150.0 - (-125.0) = 1275.0`).
+pub const HYPER_SPRAY_FULL_REACH_MM: f32 = 1275.0;
+
+/// Player Hyper Spray per-axis velocity jitter amplitude in PS2 mm (`SLUS_202.28` `Enemy/en_effect.c`
+/// `enEfctSetSpray` `0x0014fa70:871-876`: `shSway1f(-50.0, 1.0)`).
+pub const HYPER_SPRAY_JITTER_MM: f32 = 50.0;
+
+/// Player Hyper Spray integer 30 Hz phase thresholds derived from `param_4 = 12` (`0x0c`) in
+/// `SLUS_202.28` `enEfctSetSpray` (`0x0014fa70:894-899`) & `enEfctMoveSpray` (`0x0014fcb0:957,984,1006`):
+/// - Phase 0: `0..3` ticks (`(int)(12 * 0.3) = 3`)
+/// - Phase 1: `3..7` ticks (`(int)(12 * 0.6) = 7`, divisor `(int)(12 * 0.3) = 3`)
+/// - Phase 2: `7..14` ticks (`7 << 1 = 14`, divisor `7`)
+pub const HYPER_SPRAY_PHASE0_TICKS_30HZ: f32 = 3.0;
+pub const HYPER_SPRAY_PHASE1_END_TICKS_30HZ: f32 = 7.0;
+pub const HYPER_SPRAY_PHASE1_DIV_TICKS_30HZ: f32 = 3.0;
+pub const HYPER_SPRAY_TOTAL_TICKS_30HZ: f32 = 14.0;
+
+/// Player Hyper Spray downward gravity in PS2 mm/s during phases 1 & 2 (`SLUS_202.28` `Enemy/en_effect.c`
+/// `enEfctMoveSpray` `0x0014fcb0:945, 973`: `+ shGetDT() * 100.0`; `sh2pc.exe` `0x006a91ec` = `100.0`).
+pub const HYPER_SPRAY_GRAVITY_MM_S: f32 = 100.0;
+
+/// Player Hyper Spray peak alpha (`0x20 / 0x80` = `32.0 / 128.0` = `0.25`, `SLUS_202.28`
+/// `Enemy/en_effect.c` `enEfctMoveSpray` `0x0014fcb0:951, 979, 1000`; `sh2pc.exe` `0x0069c538` = `32.0`).
+pub const HYPER_SPRAY_MAX_ALPHA: f32 = 32.0 / 128.0;
+
+/// Player Hyper Spray billboard world radius scale (`total_len * 0.25 * scale`, `SLUS_202.28`
+/// `Enemy/en_effect.c` `enEfctDrawSpray` `0x00150000:1065`).
+pub const HYPER_SPRAY_RADIUS_SCALE: f32 = 0.25;
+
 /// Lying Figure (`scu`) acid-spit vertical origin offset in PS2 mm (Y-down; `SLUS_202.28`
 /// `Enemy/en_scu.c` `enSCUAnimeExec` `0x001642f0` line 1891: `pos.y - 700.0`).
 pub const POISON_FOG_ORIGIN_Y_OFFSET_MM: f32 = -700.0;
@@ -152,13 +183,28 @@ pub struct SprayParticle {
 }
 
 impl SprayParticle {
-    /// Returns the current lifecycle phase (`0.6 / 0.3 / 0.3` split from `enEfctSetSpray`).
+    /// Returns the current lifecycle phase (`enEfctSetSpray` `0x0014fa70` & `enEfctMoveSpray` `0x0014fcb0`:
+    /// Hyper Spray `0..3 / 3..7 / 7..14` 30 Hz ticks; Poison Fog `0..6 / 6..12 / 12..22` 30 Hz ticks).
     #[must_use]
     pub fn phase(&self) -> SprayParticlePhase {
         let t = (self.age_secs / self.lifetime_secs.max(1e-4)).clamp(0.0, 1.0);
-        if t < 0.5 {
+        let (p0_end, p1_end) = if self.is_hyper_spray {
+            (
+                HYPER_SPRAY_PHASE0_TICKS_30HZ / HYPER_SPRAY_TOTAL_TICKS_30HZ,
+                HYPER_SPRAY_PHASE1_END_TICKS_30HZ / HYPER_SPRAY_TOTAL_TICKS_30HZ,
+            )
+        } else {
+            let total = POISON_FOG_PHASE0_TICKS_30HZ
+                + POISON_FOG_PHASE1_TICKS_30HZ
+                + POISON_FOG_PHASE2_TICKS_30HZ;
+            (
+                POISON_FOG_PHASE0_TICKS_30HZ / total,
+                (POISON_FOG_PHASE0_TICKS_30HZ + POISON_FOG_PHASE1_TICKS_30HZ) / total,
+            )
+        };
+        if t < p0_end {
             SprayParticlePhase::Expand
-        } else if t < 0.75 {
+        } else if t < p1_end {
             SprayParticlePhase::Linger
         } else {
             SprayParticlePhase::Dissipate
@@ -231,13 +277,14 @@ impl HyperSprayEmitter {
         }
 
         let dir = forward_dir.normalize_or(Vec3::NEG_Z);
-        // `enEfctSetSpray` @ `0x0014fae8`: `shSway1f(-50.0, 1.0)` jitter per axis
+        // `shBattleAttackByHumanFog` (`0x00121a40:864`) + `enEfctSetSpray` (`0x0014fa70:871-876`):
+        // `aim_vel = dir * 1275.0` + `shSway1f(-50.0, 1.0)` jitter per axis.
         let jitter = Vec3::new(
-            self.next_signed() * 50.0,
-            self.next_signed() * 50.0,
-            self.next_signed() * 50.0,
+            self.next_signed() * HYPER_SPRAY_JITTER_MM,
+            self.next_signed() * HYPER_SPRAY_JITTER_MM,
+            self.next_signed() * HYPER_SPRAY_JITTER_MM,
         );
-        let velocity = dir * 240.0 + jitter;
+        let velocity = dir * HYPER_SPRAY_FULL_REACH_MM + jitter;
 
         let mut rgb = tier.rgb();
         if dark_world {
@@ -249,18 +296,19 @@ impl HyperSprayEmitter {
             rgb = [rgb[0] * scale, rgb[1] * scale, rgb[2] * scale];
         }
 
-        let lifetime_secs = (HYPER_SPRAY_LIFETIME_30HZ * 1.2) / 30.0; // 0.6 + 0.3 + 0.3 = 1.2x
-        let rotation = self.next_unit() * std::f32::consts::TAU;
+        // `enEfctSetSpray` (`0x0014fa70:894`) & `enEfctMoveSpray` (`0x0014fcb0:957`):
+        // `t_half = (int)(12 * 0.6) = 7`, total lifetime = `t_half << 1 = 14` ticks @ 30 Hz.
+        let lifetime_secs = HYPER_SPRAY_TOTAL_TICKS_30HZ / 30.0;
         let uv_origin = [self.next_unit(), self.next_unit()];
         self.particles.push(SprayParticle {
             position: origin,
             velocity,
-            radius_mm: 95.0,
-            rotation,
+            radius_mm: 0.0,
+            rotation: 0.0,
             age_secs: 0.0,
             lifetime_secs,
             color_rgb: rgb,
-            alpha: 0.85,
+            alpha: 0.0,
             uv_origin,
             uv_radius: HYPER_SPRAY_UV_RADIUS,
             is_hyper_spray: true,
@@ -329,29 +377,32 @@ impl HyperSprayEmitter {
     }
 
     /// Advances all active spray particles by `dt_seconds` (`enEfctMoveSpray` @ `0x0014fcb0`,
-    /// `enEfctMovePoisonFog` @ `0x0014eb70`, `sh2pc.exe` `0x4a3f60`, SH2:EE `SprayEffect.cpp`).
+    /// `enEfctMovePoisonFog` @ `0x0014eb70`, `sh2pc.exe` `0x4a43f0`, SH2:EE `SprayEffect.cpp`).
     pub fn update(&mut self, dt_seconds: f32) {
         self.poison_fog_tick_parity = !self.poison_fog_tick_parity;
         let dt = dt_seconds.max(0.0);
-        let ticks_60hz = dt * 60.0;
         let t0_dur = POISON_FOG_PHASE0_TICKS_30HZ / 30.0;
         let t1_dur = POISON_FOG_PHASE1_TICKS_30HZ / 30.0;
         let t2_dur = POISON_FOG_PHASE2_TICKS_30HZ / 30.0;
+        let hs_t0_end = HYPER_SPRAY_PHASE0_TICKS_30HZ / 30.0;
+        let hs_t1_end = HYPER_SPRAY_PHASE1_END_TICKS_30HZ / 30.0;
+        let hs_t1_div = HYPER_SPRAY_PHASE1_DIV_TICKS_30HZ / 30.0;
+        let hs_t2_div = HYPER_SPRAY_PHASE1_END_TICKS_30HZ / 30.0;
 
         self.particles.retain_mut(|p| {
             p.age_secs += dt;
             if p.age_secs >= p.lifetime_secs {
                 return false;
             }
+            let total_len = p.velocity.length();
+            let dir = if total_len > 1e-4 {
+                p.velocity / total_len
+            } else {
+                Vec3::ZERO
+            };
             if !p.is_hyper_spray {
                 // Exact 1:1 `enEfctMovePoisonFog` (`SLUS_202.28` `0x0014eb70` lines 397–484)
                 // + `enEfctDrawPoisonFog` (`0x0014efa0` line 532):
-                let total_len = p.velocity.length();
-                let dir = if total_len > 1e-4 {
-                    p.velocity / total_len
-                } else {
-                    Vec3::ZERO
-                };
                 let (speed_per_sec, apply_gravity, scale, alpha) = if p.age_secs < t0_dur {
                     let frac = (p.age_secs / t0_dur).clamp(0.0, 1.0);
                     (
@@ -386,25 +437,39 @@ impl HyperSprayEmitter {
                 return true;
             }
 
-            let speed_factor = match p.phase() {
-                SprayParticlePhase::Expand | SprayParticlePhase::Linger => {
-                    HYPER_SPRAY_SPEED_FACTOR_0_1
-                }
-                SprayParticlePhase::Dissipate => HYPER_SPRAY_SPEED_FACTOR_2,
-            };
-
-            p.position += p.velocity * (speed_factor * ticks_60hz);
-            // Gentle upward billow in PS2 Y-down space
-            p.position.y -= SPRAY_Y_ADJUST_60HZ * 0.05 * ticks_60hz;
-            p.radius_mm += 260.0 * dt;
-            p.rotation += 0.9 * dt;
-
-            let t = (p.age_secs / p.lifetime_secs).clamp(0.0, 1.0);
-            p.alpha = if t < 0.25 {
-                (t / 0.25) * 0.85
+            // Exact 1:1 `enEfctMoveSpray` (`SLUS_202.28` `0x0014fcb0:934-1009`, `sh2pc.exe`
+            // `0x004a43f0`) + `enEfctDrawSpray` (`0x00150000:1065`):
+            let (speed_per_sec, apply_gravity, scale, alpha) = if p.age_secs < hs_t0_end {
+                let frac = (p.age_secs / hs_t0_end).clamp(0.0, 1.0);
+                (
+                    (total_len * 0.3) / hs_t0_end,
+                    false,
+                    frac * 0.2,
+                    frac * HYPER_SPRAY_MAX_ALPHA,
+                )
+            } else if p.age_secs < hs_t1_end {
+                let frac = (p.age_secs - hs_t0_end) / hs_t1_div;
+                (
+                    (total_len * 0.3) / hs_t1_div,
+                    true,
+                    frac * 0.2 + 0.2,
+                    HYPER_SPRAY_MAX_ALPHA,
+                )
             } else {
-                ((1.0 - t) / 0.75) * 0.85
+                let frac = ((p.age_secs - hs_t1_end) / hs_t2_div).clamp(0.0, 1.0);
+                (
+                    (total_len * 0.5) / hs_t2_div,
+                    true,
+                    frac * 0.4 + 0.4,
+                    (1.0 - frac) * HYPER_SPRAY_MAX_ALPHA,
+                )
             };
+            p.position += dir * (speed_per_sec * dt);
+            if apply_gravity {
+                p.position.y += HYPER_SPRAY_GRAVITY_MM_S * dt;
+            }
+            p.radius_mm = total_len * HYPER_SPRAY_RADIUS_SCALE * scale;
+            p.alpha = alpha;
             true
         });
     }
@@ -472,5 +537,52 @@ mod tests {
 
         emitter.update(1.0);
         assert!(emitter.particles().is_empty());
+    }
+
+    #[test]
+    fn sh2_345_hyper_spray_exact_slus_202_28_phases_gravity_and_radius() {
+        let mut emitter = HyperSprayEmitter::new();
+        emitter.spawn_hyper_spray(
+            Vec3::ZERO,
+            Vec3::Z,
+            HyperSprayColorTier::White,
+            false,
+            true,
+            false,
+        );
+        let p0 = emitter.particles()[0];
+        let total_len = p0.velocity.length();
+        // `shBattleAttackByHumanFog` (`0x00121a40:864`) 1275.0 mm ± 50.0 mm per-axis jitter
+        assert!((total_len - HYPER_SPRAY_FULL_REACH_MM).abs() < 90.0);
+        assert!((p0.lifetime_secs - 14.0 / 30.0).abs() < 1e-6);
+        assert_eq!(p0.rotation, 0.0);
+        assert_eq!(p0.radius_mm, 0.0);
+        assert_eq!(p0.alpha, 0.0);
+
+        // Mid phase 0 (1.5 / 30 s = 0.05 s): frac = 0.5 -> alpha = 0.125, scale = 0.1, no gravity
+        emitter.update(0.05);
+        let p = emitter.particles()[0];
+        assert_eq!(p.phase(), SprayParticlePhase::Expand);
+        assert!((p.alpha - 0.125).abs() < 1e-5);
+        assert!((p.radius_mm - total_len * 0.25 * 0.1).abs() < 1e-3);
+        assert_eq!(p.rotation, 0.0);
+
+        // Phase 1 (5 / 30 s): alpha = 0.25 (`32/128`), downward gravity active (+Y in PS2 Y-down)
+        let y_before_p1 = p.position.y;
+        emitter.update(3.5 / 30.0);
+        let p = emitter.particles()[0];
+        assert_eq!(p.phase(), SprayParticlePhase::Linger);
+        assert!((p.alpha - HYPER_SPRAY_MAX_ALPHA).abs() < 1e-5);
+        // Velocity Y jitter could be slightly negative, but gravity adds +100 * (3.5/30) = +11.67 mm
+        let vel_y_contrib =
+            (p.velocity.y / total_len) * (total_len * 0.3 / (3.0 / 30.0)) * (3.5 / 30.0);
+        assert!((p.position.y - (y_before_p1 + vel_y_contrib + 100.0 * (3.5 / 30.0))).abs() < 1e-2);
+
+        // Phase 2 (10.5 / 30 s -> halfway through 7..14 ticks): alpha = 0.125, scale = 0.6
+        emitter.update(5.5 / 30.0);
+        let p = emitter.particles()[0];
+        assert_eq!(p.phase(), SprayParticlePhase::Dissipate);
+        assert!((p.alpha - 0.125).abs() < 1e-5);
+        assert!((p.radius_mm - total_len * 0.25 * 0.6).abs() < 1e-2);
     }
 }

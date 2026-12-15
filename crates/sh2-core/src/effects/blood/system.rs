@@ -5,19 +5,20 @@ use std::collections::{HashMap, VecDeque};
 use glam::Vec3;
 
 use super::entities::{
-    next_lcg_f32, next_lcg_u32, BloodFootmark, BloodParticle, BloodPoolEmitter, BloodSplashEmitter,
-    ExpandingPool, FloorStain, RoomBloodArchive, MAX_ARCHIVED_BLOOD_ROOMS, MAX_BLOOD_POOL_EMITTERS,
-    MAX_BLOOD_SPLASH_EMITTERS,
+    compute_splash_particle_velocity, next_lcg_f32, next_lcg_u32, BloodFootmark, BloodParticle,
+    BloodPoolEmitter, BloodSplashEmitter, ExpandingPool, FloorStain, RoomBloodArchive,
+    MAX_ARCHIVED_BLOOD_ROOMS, MAX_BLOOD_POOL_EMITTERS, MAX_BLOOD_SPLASH_EMITTERS,
 };
 use super::tables::{
-    BLOOD_00_HOLD_DURATION_SEC, BLOOD_00_SCALE_END_MM, BLOOD_01_ALPHA_END_GS,
-    BLOOD_01_ALPHA_START_GS, BLOOD_01_GRAVITY_MM_S2, BLOOD_01_LIFETIME_SEC, BLOOD_01_SCALE_END,
-    BLOOD_01_SCALE_START, BLOOD_01_VEL_XZ_SCALE, BLOOD_01_VEL_Y_SCALE, BLOOD_02_SCALE_END_MM,
-    BLOOD_02_UV_RECTS, BLOOD_DT_30HZ, BLOOD_FOOTMARK_FADE_PER_30HZ, BLOOD_FOOTMARK_HOLD_SEC,
-    BLOOD_FOOTMARK_STANCE_OFFSET_MM, BLOOD_POOL_00_MIN_OFFSET_MM, BLOOD_POOL_00_OFFSET_RANGE_MM,
-    BLOOD_POOL_00_TIME_TABLE, BLOOD_SPLASH_00_DISCHARGE_TIME, BLOOD_SPLASH_00_DURATION_SEC,
-    BLOOD_SPLASH_00_FULL_NUMBER, BLOOD_STICK_MAX_LIFETIME_SEC, EN_EFCT_BLOOD_POOL_Y_OFFSET_MM,
-    MAX_BLOODY_STEPS, SH2EE_BLOOD_SIZE_SCALE,
+    BLOOD_00_FADE_RATE_PER_SEC, BLOOD_00_HOLD_DURATION_SEC, BLOOD_00_SCALE_END_MM,
+    BLOOD_01_ALPHA_END_GS, BLOOD_01_ALPHA_START_GS, BLOOD_01_GRAVITY_MM_S2, BLOOD_01_LIFETIME_SEC,
+    BLOOD_01_SCALE_END, BLOOD_01_SCALE_START, BLOOD_01_VEL_XZ_SCALE, BLOOD_01_VEL_Y_SCALE,
+    BLOOD_02_SCALE_END_MM, BLOOD_02_UV_RECTS, BLOOD_DT_30HZ, BLOOD_FOOTMARK_FADE_PER_30HZ,
+    BLOOD_FOOTMARK_HOLD_SEC, BLOOD_FOOTMARK_STANCE_OFFSET_MM, BLOOD_POOL_00_MIN_OFFSET_MM,
+    BLOOD_POOL_00_OFFSET_RANGE_MM, BLOOD_POOL_00_TIME_TABLE, BLOOD_SPLASH_00_DISCHARGE_TIME,
+    BLOOD_SPLASH_00_DURATION_SEC, BLOOD_SPLASH_00_FULL_NUMBER, BLOOD_SPLASH_GUNSHOT_SPEED_MM_S,
+    BLOOD_STICK_MAX_LIFETIME_SEC, EN_EFCT_BLOOD_POOL_Y_OFFSET_MM, MAX_BLOODY_STEPS,
+    SH2EE_BLOOD_SIZE_SCALE,
 };
 use super::types::{
     evaluate_blood_parabola, BloodSystemConfig, ImpactDescriptor, ImpactKind, MAX_BLOOD_DROPS,
@@ -182,17 +183,15 @@ impl BloodEffectSystem {
         });
     }
 
-    /// `HH_Effect_Object_Blood_Splash_Impact_Post` (`0x0025a8d0`).
+    /// `SLUS_202.28` `HH_Effect_Object_Blood_Splash_Impact_Post` (`0x0025a8d0`,
+    /// `Effect2/hh_class_object_execute.c:168-171`): normalizes `hit_dir` and scales by
+    /// `BLOOD_SPLASH_GUNSHOT_SPEED_MM_S` (`0x44fa0000` = `2000.0` mm/s).
     pub fn post_hit_splash(&mut self, hit_pos_mm: Vec3, hit_dir: Vec3) {
-        let dir = if hit_dir.length_squared() > 1e-6 {
-            hit_dir.normalize()
-        } else {
-            Vec3::new(0.0, -0.3, 1.0).normalize()
-        };
+        let dir = hit_dir.normalize_or(Vec3::Z);
         self.post_impact(ImpactDescriptor {
             kind: ImpactKind::BloodSplashEmitter,
             position_mm: hit_pos_mm,
-            velocity_mm_s: dir * 2000.0,
+            velocity_mm_s: dir * BLOOD_SPLASH_GUNSHOT_SPEED_MM_S,
             yaw_rad: 0.0,
             mode: 0,
         });
@@ -327,13 +326,7 @@ impl BloodEffectSystem {
                 while emitter.elapsed_sec >= emitter.next_emit_sec[ch]
                     && emitter.emitted_count[ch] < BLOOD_SPLASH_00_FULL_NUMBER[ch]
                 {
-                    let spread_x = (next_lcg_f32(rng) - 0.5) * 900.0;
-                    let spread_z = (next_lcg_f32(rng) - 0.5) * 900.0;
-                    let base_vel = if ch == 1 {
-                        Vec3::new(spread_x, -500.0, spread_z)
-                    } else {
-                        emitter.velocity_mm_s + Vec3::new(spread_x, -250.0, spread_z)
-                    };
+                    let base_vel = compute_splash_particle_velocity(emitter.velocity_mm_s, ch, rng);
                     self.scratch_new_particles.push(ImpactDescriptor {
                         kind: ImpactKind::BloodParticle,
                         position_mm: emitter.origin_mm,
@@ -397,8 +390,10 @@ impl BloodEffectSystem {
             let world_pos = p.origin_mm
                 + evaluate_blood_parabola(p.vel_mm_s, BLOOD_01_GRAVITY_MM_S2, p.elapsed_sec);
             if p.mode == 1 {
+                // `SLUS_202.28` `HH_Class_Blood_01` (`0x002548e0`, `Effect2/hh_class_blood_01.c:270`):
+                // `if (0.0 < fStack_4c + *(float *)(iVar3 + 0x14))` -> strict `world_pos.y > floor_y`.
                 let floor_y = floor_y_at_xz(world_pos);
-                if world_pos.y >= floor_y && p.elapsed_sec > 0.02 {
+                if world_pos.y > floor_y {
                     self.pending_impacts.push(ImpactDescriptor {
                         kind: ImpactKind::FloorStain,
                         position_mm: Vec3::new(world_pos.x, floor_y, world_pos.z),
@@ -427,7 +422,9 @@ impl BloodEffectSystem {
         for s in &mut self.stains {
             s.elapsed_sec += dt_sec;
             if !config.persistent_room_decals && s.elapsed_sec > BLOOD_00_HOLD_DURATION_SEC {
-                s.fade_alpha = (s.fade_alpha - dt_sec * 0.5).max(0.0);
+                // `SLUS_202.28` `HH_Class_Blood_00` (`0x002541a0:236`): `-1.0` GS alpha per 30 Hz
+                // tick from `_rgba_end_list` (`0x0036da00`) alpha `128.0`.
+                s.fade_alpha = (s.fade_alpha - dt_sec * BLOOD_00_FADE_RATE_PER_SEC).max(0.0);
             }
         }
         if !config.persistent_room_decals {

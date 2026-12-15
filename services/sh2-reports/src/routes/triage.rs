@@ -254,15 +254,15 @@ const TRIAGE_HTML: &str = r#"<!doctype html>
   <select id="kind"><option value="">All types</option><option value="playtest_note">Playtest Note</option><option value="crash">Crash</option></select>
   <select id="cat"><option value="">All categories</option><option>rendering</option><option>camera</option><option>audio</option><option>cutscene</option><option>combat</option><option>ui</option><option>collision</option><option>crash</option><option>other</option></select>
   <input id="room" placeholder="Room (e.g. er01)" />
-  <input id="tester" placeholder="Tester" />
+  <input id="device" placeholder="Device (e.g. linux, android, 4080)" />
   <button onclick="load()">Refresh</button>
 </div>
-<table><thead><tr><th>Time (UK / GMT)</th><th>Type</th><th>Category</th><th>Room</th><th>Tester</th><th>Jira</th><th>Note</th></tr></thead><tbody id="rows"></tbody></table>
+<table><thead><tr><th>Time (UK / GMT)</th><th>Type</th><th>Category</th><th>Room</th><th>Device</th><th>Jira</th><th>Note</th></tr></thead><tbody id="rows"></tbody></table>
 <div id="detail"></div>
 <script>
 async function load() {
   const p = new URLSearchParams();
-  for (const [k,id] of [['report_type','kind'],['category','cat'],['room_id','room'],['tester_name','tester']]) {
+  for (const [k,id] of [['report_type','kind'],['category','cat'],['room_id','room'],['device','device']]) {
     const v = document.getElementById(id).value.trim(); if (v) p.set(k, v);
   }
   const r = await fetch('/api/v1/reports?' + p.toString());
@@ -273,7 +273,7 @@ async function load() {
     const tr = document.createElement('tr');
     tr.onclick = () => show(x.report_id);
     const jiraCell = x.jira_key ? `<span class="pill">${esc(x.jira_key)}</span>` : '-';
-    tr.innerHTML = `<td>${esc(fmtUk(x.received_at))}</td><td><span class="pill">${esc(x.report_type)}</span></td><td>${esc(x.category)}</td><td>${esc(x.room_id||'')}</td><td>${esc(x.tester_name||'anon')}</td><td>${jiraCell}</td><td>${esc(x.note_preview||'')}</td>`;
+    tr.innerHTML = `<td>${esc(fmtUk(x.received_at))}</td><td><span class="pill">${esc(x.report_type)}</span></td><td>${esc(x.category)}</td><td>${esc(x.room_id||'')}</td><td>${esc(x.device||'-')}</td><td>${jiraCell}</td><td>${esc(x.note_preview||'')}</td>`;
     tb.appendChild(tr);
   }
 }

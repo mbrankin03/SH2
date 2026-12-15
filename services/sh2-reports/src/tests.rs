@@ -85,7 +85,7 @@ fn make_encrypted_multipart(public_key: &str, note: &str, with_jpeg: bool) -> (S
         tester_name: Some("alice".to_string()),
         build_sha: Some("deadbeef".to_string()),
         app_version: Some("0.1.0".to_string()),
-        telemetry_json: r#"{"room_id":"er01","stage_name":"Restroom"}"#.to_string(),
+        telemetry_json: r#"{"room_id":"er01","stage_name":"Restroom","os":"linux","arch":"x86_64","gpu_adapter":"NVIDIA GeForce RTX 4080"}"#.to_string(),
         logs_txt: "INFO engine started\n".to_string(),
         note_txt: note.to_string(),
         screenshot_b64: with_jpeg.then(|| STANDARD.encode(&jpeg_bytes)),

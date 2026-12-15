@@ -64,7 +64,7 @@ pub fn build_discord_payload(
         "description": desc,
         "color": color,
         "fields": [
-            { "name": "Tester", "value": rec.tester_name.as_deref().unwrap_or("anon"), "inline": true },
+            { "name": "Device", "value": rec.device.as_deref().unwrap_or("-"), "inline": true },
             { "name": "Stage", "value": rec.stage_name.as_deref().unwrap_or("-"), "inline": true },
             { "name": "Build", "value": rec.build_sha.as_deref().unwrap_or("-"), "inline": true }
         ],
@@ -197,14 +197,14 @@ pub fn build_jira_issue_body(
         .join("\n");
 
     let desc_text = format!(
-        "Promoted from SH2-313 Playtest Report {}\nTriage UI: {}\nType: {} | Category: {} | Room: {} ({})\nTester: {} | Build: {} | Received: {}\n\n--- Tester Note ---\n{}\n\n--- Recent Logs (tail) ---\n{}",
+        "Promoted from SH2-313 Playtest Report {}\nTriage UI: {}\nType: {} | Category: {} | Room: {} ({})\nDevice: {} | Build: {} | Received: {}\n\n--- Tester Note ---\n{}\n\n--- Recent Logs (tail) ---\n{}",
         rec.report_id,
         triage_url,
         rec.report_type,
         rec.category,
         rec.room_id.as_deref().unwrap_or("-"),
         rec.stage_name.as_deref().unwrap_or("-"),
-        rec.tester_name.as_deref().unwrap_or("anon"),
+        rec.device.as_deref().unwrap_or("-"),
         rec.build_sha.as_deref().unwrap_or("-"),
         rec.received_at,
         bundle.note_txt,

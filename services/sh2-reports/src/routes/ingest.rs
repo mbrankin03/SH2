@@ -156,6 +156,7 @@ pub async fn handle_ingest(
         report_type: header_report_type,
         category: header_category,
         tester_name: None,
+        device: None,
         room_id: None,
         stage_name: None,
         build_sha: None,
@@ -257,6 +258,7 @@ pub async fn handle_ingest(
                 .get("stage_name")
                 .and_then(Value::as_str)
                 .map(String::from);
+            rec.device = format_device_summary(&telem_val);
         }
     }
 
@@ -314,6 +316,33 @@ pub async fn handle_ingest(
             "received_at": rec.received_at,
         })),
     )
+}
+
+fn format_device_summary(telem: &Value) -> Option<String> {
+    let os = telem.get("os").and_then(Value::as_str).unwrap_or("").trim();
+    let arch = telem
+        .get("arch")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
+    let gpu = telem
+        .get("gpu_adapter")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
+    let platform = match (os.is_empty(), arch.is_empty()) {
+        (false, false) => format!("{os}/{arch}"),
+        (false, true) => os.to_string(),
+        (true, false) => arch.to_string(),
+        (true, true) => String::new(),
+    };
+    let summary = match (platform.is_empty(), gpu.is_empty()) {
+        (false, false) => format!("{platform} • {gpu}"),
+        (false, true) => platform,
+        (true, false) => gpu.to_string(),
+        (true, true) => return None,
+    };
+    Some(summary.chars().take(96).collect())
 }
 
 fn extract_bearer(headers: &HeaderMap) -> Option<&str> {

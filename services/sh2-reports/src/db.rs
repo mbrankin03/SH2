@@ -25,6 +25,9 @@ pub struct ReportRecord {
     pub category: String,
     /// Optional tester alias (blank/None = anonymous).
     pub tester_name: Option<String>,
+    /// Concise device summary (`<os>/<arch> • <gpu_adapter>`, e.g. `linux/x86_64 • RTX 4080`).
+    #[serde(default)]
+    pub device: Option<String>,
     /// Stage/room ID extracted from telemetry (if decrypted at ingest).
     pub room_id: Option<String>,
     /// Stage name extracted from telemetry (if decrypted at ingest).
@@ -57,6 +60,7 @@ pub struct ReportQuery {
     pub category: Option<String>,
     pub room_id: Option<String>,
     pub tester_name: Option<String>,
+    pub device: Option<String>,
     pub build_sha: Option<String>,
     pub status: Option<String>,
     pub limit: Option<u32>,
@@ -144,7 +148,8 @@ impl SqliteIndex {
                 key_id TEXT NOT NULL,
                 status TEXT NOT NULL DEFAULT 'new',
                 token_prefix TEXT NOT NULL,
-                jira_key TEXT
+                jira_key TEXT,
+                device TEXT
             );
             CREATE INDEX IF NOT EXISTS idx_reports_received_at ON reports(received_at DESC);
             CREATE INDEX IF NOT EXISTS idx_reports_category ON reports(category);
@@ -160,8 +165,9 @@ impl SqliteIndex {
             );
             ",
         )?;
-        // Safe migration for existing databases created before `jira_key` was added.
+        // Safe migrations for existing databases created before `jira_key` / `device` were added.
         let _ = conn.execute("ALTER TABLE reports ADD COLUMN jira_key TEXT", []);
+        let _ = conn.execute("ALTER TABLE reports ADD COLUMN device TEXT", []);
         Ok(Self {
             conn: Mutex::new(conn),
         })
@@ -175,8 +181,8 @@ impl ReportIndex for SqliteIndex {
             "INSERT INTO reports (
                 report_id, received_at, report_type, category, tester_name,
                 room_id, stage_name, build_sha, app_version, note_preview,
-                has_screenshot, blob_bytes, key_id, status, token_prefix, jira_key
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
+                has_screenshot, blob_bytes, key_id, status, token_prefix, jira_key, device
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
             params![
                 rec.report_id,
                 rec.received_at,
@@ -194,6 +200,7 @@ impl ReportIndex for SqliteIndex {
                 rec.status,
                 rec.token_prefix,
                 rec.jira_key,
+                rec.device,
             ],
         )?;
         Ok(())
@@ -202,10 +209,16 @@ impl ReportIndex for SqliteIndex {
     fn list_reports(&self, q: &ReportQuery) -> Result<Vec<ReportRecord>, DbError> {
         let conn = self.conn.lock().expect("db mutex poisoned");
         let limit = q.limit.unwrap_or(100).min(500) as i64;
+        let device_like = q
+            .device
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| format!("%{}%", s.to_ascii_lowercase()));
         let mut stmt = conn.prepare(
             "SELECT report_id, received_at, report_type, category, tester_name,
                     room_id, stage_name, build_sha, app_version, note_preview,
-                    has_screenshot, blob_bytes, key_id, status, token_prefix, jira_key
+                    has_screenshot, blob_bytes, key_id, status, token_prefix, jira_key, device
              FROM reports
              WHERE (?1 IS NULL OR report_type = ?1)
                AND (?2 IS NULL OR category = ?2)
@@ -213,8 +226,9 @@ impl ReportIndex for SqliteIndex {
                AND (?4 IS NULL OR tester_name = ?4)
                AND (?5 IS NULL OR build_sha = ?5)
                AND (?6 IS NULL OR status = ?6)
+               AND (?7 IS NULL OR LOWER(COALESCE(device, '')) LIKE ?7)
              ORDER BY received_at DESC
-             LIMIT ?7",
+             LIMIT ?8",
         )?;
         let rows = stmt.query_map(
             params![
@@ -224,6 +238,7 @@ impl ReportIndex for SqliteIndex {
                 q.tester_name,
                 q.build_sha,
                 q.status,
+                device_like,
                 limit
             ],
             row_to_report,
@@ -240,7 +255,7 @@ impl ReportIndex for SqliteIndex {
         let mut stmt = conn.prepare(
             "SELECT report_id, received_at, report_type, category, tester_name,
                     room_id, stage_name, build_sha, app_version, note_preview,
-                    has_screenshot, blob_bytes, key_id, status, token_prefix, jira_key
+                    has_screenshot, blob_bytes, key_id, status, token_prefix, jira_key, device
              FROM reports WHERE report_id = ?1",
         )?;
         let mut rows = stmt.query_map(params![report_id], row_to_report)?;
@@ -357,5 +372,6 @@ fn row_to_report(r: &rusqlite::Row<'_>) -> rusqlite::Result<ReportRecord> {
         status: r.get(13)?,
         token_prefix: r.get(14)?,
         jira_key: r.get(15)?,
+        device: r.get(16)?,
     })
 }

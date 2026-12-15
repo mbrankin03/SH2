@@ -27,7 +27,7 @@ sh2-assets = { path = "crates/sh2-assets" }
 sh2-renderer = { path = "crates/sh2-renderer" }
 sh2-audio = { path = "crates/sh2-audio" }
 sh2-ui = { path = "crates/sh2-ui" }
-sh2-debug = { path = "crates/sh2-debug" }
+sh2-debug = { path = "crates/sh2-debug", default-features = false }
 
 # Common utilities & math
 glam = "0.29"
@@ -39,7 +39,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 bitflags = "2.6"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
-lru = "0.12"
+lru = "0.19"
 
 # Rendering & Windowing
 wgpu = "23.0"

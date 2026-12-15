@@ -6,6 +6,8 @@ use std::io::{Read, Write};
 use std::path::Path;
 
 use age::secrecy::ExposeSecret;
+// Keep existing `age1...` X25519 key compatibility for deployed `sh2-reports` instances.
+#[allow(deprecated)]
 use age::x25519::{Identity, Recipient};
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
@@ -49,6 +51,7 @@ pub struct GeneratedKeypair {
 
 /// Generates a fresh `age` X25519 keypair from `OsRng`.
 pub fn generate_keypair() -> GeneratedKeypair {
+    #[allow(deprecated)]
     let identity = Identity::generate();
     let public_key = identity.to_public().to_string();
     let private_key = Zeroizing::new(identity.to_string().expose_secret().to_string());
@@ -87,6 +90,7 @@ pub fn load_identity(
 
 /// Encrypts `plaintext` to an `age` X25519 `public_key` (`age1...`) using a fresh ephemeral key.
 pub fn encrypt_age(public_key: &str, plaintext: &[u8]) -> Result<Vec<u8>, CryptoError> {
+    #[allow(deprecated)]
     let recipient: Recipient = public_key
         .trim()
         .parse()

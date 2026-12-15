@@ -5,6 +5,7 @@ edition.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
+publish = false
 
 [features]
 default = ["report-upload"]
@@ -23,7 +24,7 @@ thiserror = { workspace = true }
 log = { workspace = true }
 tracing = { workspace = true }
 ureq = { version = "2.12", default-features = false, features = ["tls"], optional = true }
-age = { version = "0.11", default-features = false, optional = true }
+age = { version = "0.13", default-features = false, features = ["legacy"], optional = true }
 base64 = { version = "0.22", optional = true }
 
 [lints]

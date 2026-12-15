@@ -463,7 +463,7 @@ mod tests {
             &CutsceneLightInput {
                 draw_env: Some(bw01_env),
                 demo_lights: &[demo_pt, demo_spot],
-                ambient_tint: [1.0, 1.0, 1.0, 0.55],
+                ambient_tint: [1.0, 1.0, 1.0, sh2_core::CLOSET_DARKENED_AMBIENT_SCALE],
                 base_amb_scale: 1.0,
                 is_dark_room: true,
                 cam_eye: Vec3::ZERO,
@@ -473,7 +473,7 @@ mod tests {
         );
         // Demo spotlight suppressed -> falls back to Parallel3 (`position[3] == 0.0`), not Spot1Parallel2 (`1.0`).
         assert_eq!(u.position[3], 0.0);
-        assert!((u.ambient_tint[3] - 0.55).abs() < 1e-6);
+        assert!((u.ambient_tint[3] - sh2_core::CLOSET_DARKENED_AMBIENT_SCALE).abs() < 1e-6);
         // `DrawEnvData` (`BW_DrawEnvData` `0x00363820`) and `.dds` point light remain populated.
         assert!(
             u.map_ambient_c19[0] > 0.0

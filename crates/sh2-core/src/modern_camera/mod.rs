@@ -77,8 +77,11 @@ pub struct ModernCameraRig {
     pub mode_blend_ticks: u16,
     /// Cutscene / cutaway handoff blend duration in 60 Hz ticks (`20` = `0.33 s`).
     pub handoff_blend_ticks: u16,
-    /// Bug-room flashlight oscillation accumulator in radians.
-    pub bug_room_phase: f32,
+    /// Bug-room dying-flashlight battery intensity (`sh2pc.exe` `FUN_0050aa60` `0x0050aa60`:
+    /// drains linearly from `7.0` down to `< 0.002` at `bug_room_flashlight_rate` per 60 Hz tick).
+    pub bug_room_battery_intensity: f32,
+    /// True on the tick the Bug Room battery hits `< 0.002` and triggers `sh2gfw_ForceOff_JmsSPOT`.
+    pub bug_room_forced_off: bool,
     /// Previous 60 Hz tick output frame for 120–240 Hz sub-frame interpolation.
     pub prev_frame: ModernCameraFrame,
     /// Current 60 Hz tick output frame.
@@ -109,7 +112,9 @@ impl ModernCameraRig {
             spring_config: SpringArmConfig::default(),
             mode_blend_ticks: 18,
             handoff_blend_ticks: 20,
-            bug_room_phase: 0.0,
+            bug_room_battery_intensity:
+                crate::timing::FlashlightSweepState::BUG_ROOM_BATTERY_MAX_INTENSITY,
+            bug_room_forced_off: false,
             prev_frame: initial,
             curr_frame: initial,
         }

@@ -24,11 +24,12 @@ pub use anim_info::{
     find_drama_demo_anim_info, DramaDemoAnimInfo, DEMO_LIGHT_DECAY_RAMP, DRAMA_DEMO_ANIM_INFO,
 };
 pub use atmosphere::{
-    resolve_cutscene_room_id, AtmosphereEvalInput, AtmosphereGradingEvaluation,
-    ScreenTransitionState, TreeLightingMode, CLOSET_DARKENED_AMBIENT_SCALE,
-    CS_APT_RPT_FIGHT_DEMO_NO, CS_END_LEAVE_LETTER_DEMO_NO, CS_END_MARIA_LETTER_DEMO_NO,
-    HOTEL_ROOM_312_SUNSET_TINT_RGB, MARIA_ENDING_HORIZON_FOG_RGB, R_HTL_RM_312_ID,
-    R_LAB_BOTTOM_D_ID, R_LAB_TOP_H_ID, TIME_OF_DAY_APARTMENT_DAY, TIME_OF_DAY_CLOSET_DARKENED,
+    draw_env_time_of_day_scale, resolve_cutscene_room_id, AtmosphereEvalInput,
+    AtmosphereGradingEvaluation, ScreenTransitionState, TreeLightingMode,
+    CLOSET_DARKENED_AMBIENT_SCALE, CS_APT_RPT_FIGHT_DEMO_NO, CS_END_LEAVE_LETTER_DEMO_NO,
+    CS_END_MARIA_LETTER_DEMO_NO, DRAW_ENV_TIME_OF_DAY_LUT, HOTEL_ROOM_312_SUNSET_TINT_RGB,
+    MARIA_ENDING_HORIZON_FOG_RGB, R_HTL_RM_312_ID, R_LAB_BOTTOM_D_ID, R_LAB_TOP_H_ID,
+    TIME_OF_DAY_APARTMENT_DAY, TIME_OF_DAY_CLOSET_DARKENED,
 };
 pub use catalog::{
     drama_demo_catalog_get, drama_demo_catalog_len, drama_demo_catalog_position_by_id,

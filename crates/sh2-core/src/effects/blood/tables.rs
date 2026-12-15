@@ -124,6 +124,24 @@ pub const BLOOD_01_DROP_UV_RECTS: [[f32; 4]; 4] = [
 // Class 11: Hit Spray Emitter (hh_class_blood_splash_phenomenon_00.c)
 // ============================================================================
 
+/// Gunshot splash speed in PS2 mm/s (`SLUS_202.28` `HH_Effect_Object_Blood_Splash_Impact_Post`
+/// `0x0025a8d0`, `Effect2/hh_class_object_execute.c:170`: `0x44fa0000` = `2000.0`).
+pub const BLOOD_SPLASH_GUNSHOT_SPEED_MM_S: f32 = 2000.0;
+
+/// Channel 1 (falling drop) base upward Y velocity in PS2 mm/s (`SLUS_202.28`
+/// `HH_Class_Blood_Splash_Phenomenon_00` `0x00256ba0`, `Effect2/hh_class_blood_splash_phenomenon_00.c:224`:
+/// `0xc3fa0000` = `-500.0`).
+pub const BLOOD_SPLASH_CH1_BASE_VEL_Y_MM_S: f32 = -500.0;
+
+/// Yaw spread pitch multiplier (`4.0`) and base cone angle (`0.17453292` rad = 10 deg) in
+/// `SLUS_202.28` `Effect2/hh_class_blood_splash_phenomenon_00.c` `Object_Initialize` (`0x00256370:33`).
+pub const BLOOD_SPLASH_YAW_SPREAD_PITCH_MULT: f32 = 4.0;
+pub const BLOOD_SPLASH_YAW_SPREAD_BASE_RAD: f32 = 0.174_532_92;
+
+/// Pitch spread half-angle (`0x3ec90fdb` = `pi / 8` = `22.5` deg) in `SLUS_202.28`
+/// `Effect2/hh_class_blood_splash_phenomenon_00.c` `Object_Initialize` (`0x00256370:39`).
+pub const BLOOD_SPLASH_PITCH_SPREAD_HALF_RAD: f32 = std::f32::consts::FRAC_PI_8;
+
 /// Active duration of `HH_Class_Blood_Splash_Phenomenon_00` (`0x00256ba0` line 240: `0.5 < t`).
 pub const BLOOD_SPLASH_00_DURATION_SEC: f32 = 0.5;
 
@@ -139,6 +157,16 @@ pub const BLOOD_SPLASH_00_DISCHARGE_TIME: [f32; 2] = [0.01, 0.133_333_34];
 
 /// Hold duration in seconds before fade-out (`HH_Class_Blood_00` `0x002541a0`: `30.0`).
 pub const BLOOD_00_HOLD_DURATION_SEC: f32 = 30.0;
+
+/// End GS alpha (`128.0`) in `SLUS_202.28` `Effect2/hh_class_blood_00.c` `_rgba_end_list` (`0x0036da00`).
+pub const BLOOD_00_END_ALPHA_GS: f32 = 128.0;
+
+/// Per-30 Hz tick GS alpha decrement (`1.0`) in `SLUS_202.28` `HH_Class_Blood_00` (`0x002541a0:236`).
+pub const BLOOD_00_FADE_PER_30HZ_GS: f32 = 1.0;
+
+/// Normalized floor-stain alpha fade rate per second (`(1.0 / 128.0) / BLOOD_DT_30HZ` = `0.234375 / s`).
+pub const BLOOD_00_FADE_RATE_PER_SEC: f32 =
+    (BLOOD_00_FADE_PER_30HZ_GS / BLOOD_00_END_ALPHA_GS) / BLOOD_DT_30HZ;
 
 /// Scale end list in mm (`_scale_end_list` @ `0x0036da90`, first 5 variants).
 pub const BLOOD_00_SCALE_END_MM: [[f32; 2]; 5] = [

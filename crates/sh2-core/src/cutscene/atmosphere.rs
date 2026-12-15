@@ -70,15 +70,40 @@ pub fn resolve_cutscene_room_id(demo_no: u16, stage_name: &str) -> u32 {
     }
 }
 
-/// Default daytime `TimeOfDay` preset (`11` at `0x009428E2` in `ClosetCutscene.cpp:240`).
+/// Exact `sh2pc.exe` power-of-two ambient/light scale LUT at `0x007f4120..0x007f4164`, indexed by
+/// `DAT_009428e2`..`DAT_009428e7` in `FUN_00479da0` (`0x00479f26..0x00479f6e`):
+/// `2^(8 - idx)` for `idx = 0..=16`, and `0.0` at `idx = 17`.
+pub const DRAW_ENV_TIME_OF_DAY_LUT: [f32; 18] = [
+    256.0, 128.0, 64.0, 32.0, 16.0, 8.0, 4.0, 2.0, 1.0, 0.5, 0.25, 0.125, 0.0625, 0.03125,
+    0.015625, 0.0078125, 0.00390625, 0.0,
+];
+
+/// Returns the exact `sh2pc.exe` `0x007f4120` power-of-two scale factor for `TimeOfDay` preset `preset`
+/// (`FUN_00479da0` `0x00479f34`: `fld dword ptr [ecx*4 + 0x7f4120]`).
+#[inline]
+#[must_use]
+pub const fn draw_env_time_of_day_scale(preset: u8) -> f32 {
+    if (preset as usize) < DRAW_ENV_TIME_OF_DAY_LUT.len() {
+        DRAW_ENV_TIME_OF_DAY_LUT[preset as usize]
+    } else {
+        0.0
+    }
+}
+
+/// Default daytime `TimeOfDay` preset (`11` at `0x009428e2`, `FUN_00479900` `0x004799db`,
+/// `ClosetCutscene.cpp:157`; LUT scale `0.125`).
 pub const TIME_OF_DAY_APARTMENT_DAY: u8 = 11;
 
-/// Darkened interior closet `TimeOfDay` preset (`15` at `0x009428E2` in `ClosetCutscene.cpp:236`)
-/// applied during `CS_APT_RPT_CLOSET` (`demo_no = 14`) so foreground closet bars are properly darkened.
+/// Darkened interior closet `TimeOfDay` preset (`15` at `0x009428e2`, `ClosetCutscene.cpp:150`;
+/// LUT scale `0.0078125`) applied during `CS_APT_RPT_CLOSET` (`demo_no = 14`).
 pub const TIME_OF_DAY_CLOSET_DARKENED: u8 = 15;
 
-/// Ambient intensity multiplier (`0.55`) corresponding to `TimeOfDay = 15` inside the Room 307 closet.
-pub const CLOSET_DARKENED_AMBIENT_SCALE: f32 = 0.55;
+/// Exact relative ambient multiplier (`0.0078125 / 0.125 = 0.0625` = `1 / 16`) when `DAT_009428e2`
+/// switches from `TIME_OF_DAY_APARTMENT_DAY` (`11`) to `TIME_OF_DAY_CLOSET_DARKENED` (`15`) in
+/// `sh2pc.exe` `FUN_00479da0` (`0x00479f26..0x00479f6e`).
+pub const CLOSET_DARKENED_AMBIENT_SCALE: f32 = DRAW_ENV_TIME_OF_DAY_LUT
+    [TIME_OF_DAY_CLOSET_DARKENED as usize]
+    / DRAW_ENV_TIME_OF_DAY_LUT[TIME_OF_DAY_APARTMENT_DAY as usize];
 
 /// Warm PS2 sunset world ambient/vertex color `RGB(255, 255, 227)` (`Ambient_Yu` at `0x00942C50`
 /// in `TreeLighting.cpp:209..214`) for Lakeview Hotel Room 312 before watching the VHS tape.
@@ -248,5 +273,24 @@ impl AtmosphereGradingEvaluation {
             flashlight_suppressed: closet_fix.flashlight_suppressed,
             far_clip_override,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sh2_345_draw_env_time_of_day_lut_and_closet_ambient_scale_parity() {
+        // `sh2pc.exe` `0x007f4120`: exact 2^(8 - idx) LUT for 0..=16, 0.0 at 17
+        for i in 0u8..=16 {
+            let expected = 2.0_f32.powi(8 - i32::from(i));
+            assert!((draw_env_time_of_day_scale(i) - expected).abs() < 1e-7);
+        }
+        assert_eq!(draw_env_time_of_day_scale(17), 0.0);
+        assert_eq!(draw_env_time_of_day_scale(255), 0.0);
+        assert!((draw_env_time_of_day_scale(TIME_OF_DAY_APARTMENT_DAY) - 0.125).abs() < 1e-7);
+        assert!((draw_env_time_of_day_scale(TIME_OF_DAY_CLOSET_DARKENED) - 0.0078125).abs() < 1e-7);
+        assert!((CLOSET_DARKENED_AMBIENT_SCALE - 0.0625).abs() < 1e-7);
     }
 }

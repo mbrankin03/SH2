@@ -8,6 +8,7 @@ use std::time::Duration;
 use reqwest::multipart::{Form, Part};
 use serde_json::{json, Value};
 use thiserror::Error;
+use zeroize::Zeroizing;
 
 use crate::config::ServerConfig;
 use crate::db::ReportRecord;
@@ -81,7 +82,7 @@ pub fn build_discord_payload(
 /// Asynchronously posts a Discord webhook notification for a newly ingested report.
 /// Errors are logged and never block or fail `POST /api/v1/ingest`.
 pub async fn send_discord_alert(
-    webhook_url: String,
+    webhook_url: Zeroizing<String>,
     rec: ReportRecord,
     public_base_url: String,
     screenshot: Option<(Vec<u8>, &'static str)>,
@@ -118,10 +119,18 @@ pub async fn send_discord_alert(
         let form = Form::new()
             .text("payload_json", payload_str)
             .part("files[0]", part);
-        client.post(&webhook_url).multipart(form).send().await
+        client
+            .post(webhook_url.as_str())
+            .multipart(form)
+            .send()
+            .await
     } else {
         let payload = build_discord_payload(&rec, &public_base_url, None);
-        client.post(&webhook_url).json(&payload).send().await
+        client
+            .post(webhook_url.as_str())
+            .json(&payload)
+            .send()
+            .await
     };
 
     match result {
@@ -134,7 +143,7 @@ pub async fn send_discord_alert(
             tracing::warn!(report_id = %rec.report_id, %status, body = %body, "Discord webhook returned non-2xx");
         }
         Err(e) => {
-            tracing::warn!(report_id = %rec.report_id, "Discord webhook failed: {e}");
+            tracing::warn!(report_id = %rec.report_id, error = %e.without_url(), "Discord webhook failed");
         }
     }
 }

@@ -112,8 +112,14 @@ impl ServerConfig {
             .unwrap_or_else(|| "https://sh2-reports.brankin.org".to_string());
         let discord_webhook_url = std::env::var("DISCORD_WEBHOOK_URL")
             .ok()
-            .filter(|s| !s.trim().is_empty())
-            .map(Zeroizing::new);
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        if let Some(ref url) = discord_webhook_url {
+            if !url.starts_with("https://") {
+                return Err("DISCORD_WEBHOOK_URL must use https://".to_string());
+            }
+        }
+        let discord_webhook_url = discord_webhook_url.map(Zeroizing::new);
         let discord_attach_screenshot = std::env::var("DISCORD_ATTACH_SCREENSHOT")
             .ok()
             .map(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"))
@@ -122,6 +128,11 @@ impl ServerConfig {
             .ok()
             .map(|s| s.trim().trim_end_matches('/').to_string())
             .filter(|s| !s.is_empty());
+        if let Some(ref url) = jira_base_url {
+            if !url.starts_with("https://") {
+                return Err("JIRA_BASE_URL must use https://".to_string());
+            }
+        }
         let jira_email = std::env::var("JIRA_EMAIL")
             .ok()
             .map(|s| s.trim().to_string())

@@ -278,20 +278,36 @@ async function load() {
   }
 }
 async function show(id) {
-  location.hash = id;
   const r = await fetch('/api/v1/reports/' + encodeURIComponent(id));
-  const d = await r.json();
   const el = document.getElementById('detail');
+  if (!r.ok) {
+    el.style.display = 'block';
+    el.textContent = 'Report not found.';
+    return;
+  }
+  const d = await r.json();
+  const reportId = d.metadata && d.metadata.report_id ? String(d.metadata.report_id) : '';
+  if (!reportId) return;
+  location.hash = encodeURIComponent(reportId);
   el.style.display = 'block';
   const jk = d.metadata && d.metadata.jira_key;
-  const jiraBtn = jk
-    ? `<span class="pill">Jira: ${esc(jk)}</span>`
-    : `<button onclick="promoteJira('${esc(id)}')">Promote to Jira (SH2-218)</button>`;
-  el.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;"><h3>Report ${esc(id)}</h3><div id="jira-slot">${jiraBtn}</div></div>`
-    + (d.has_screenshot ? `<img src="/api/v1/reports/${encodeURIComponent(id)}/screenshot" />` : '')
+  el.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;"><h3>Report ${esc(reportId)}</h3><div id="jira-slot"></div></div>`
+    + (d.has_screenshot ? `<img src="/api/v1/reports/${encodeURIComponent(reportId)}/screenshot" />` : '')
     + `<h4>Note</h4><pre>${esc(d.note_txt||'')}</pre>`
     + `<h4>Telemetry</h4><pre>${esc(d.telemetry_json||'')}</pre>`
     + `<h4>Logs</h4><pre>${esc(d.logs_txt||'')}</pre>`;
+  const slot = document.getElementById('jira-slot');
+  if (jk) {
+    const span = document.createElement('span');
+    span.className = 'pill';
+    span.textContent = 'Jira: ' + jk;
+    slot.appendChild(span);
+  } else {
+    const btn = document.createElement('button');
+    btn.textContent = 'Promote to Jira (SH2-218)';
+    btn.addEventListener('click', () => promoteJira(reportId));
+    slot.appendChild(btn);
+  }
 }
 async function promoteJira(id) {
   const slot = document.getElementById('jira-slot');
@@ -299,14 +315,28 @@ async function promoteJira(id) {
   const r = await fetch('/api/v1/reports/' + encodeURIComponent(id) + '/promote/jira', { method: 'POST' });
   const d = await r.json();
   if (r.ok && d.jira_key) {
-    slot.innerHTML = d.url ? `<a href="${esc(d.url)}" target="_blank" style="color:#78e0f0;">${esc(d.jira_key)}</a>` : `<span class="pill">${esc(d.jira_key)}</span>`;
+    slot.textContent = '';
+    if (d.url) {
+      const a = document.createElement('a');
+      a.href = d.url;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      a.style.color = '#78e0f0';
+      a.textContent = d.jira_key;
+      slot.appendChild(a);
+    } else {
+      const span = document.createElement('span');
+      span.className = 'pill';
+      span.textContent = d.jira_key;
+      slot.appendChild(span);
+    }
     load();
   } else {
     slot.textContent = 'Error: ' + (d.error || r.status);
   }
 }
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
-load().then(() => { if (location.hash.length > 1) show(location.hash.slice(1)); });
+load().then(() => { if (location.hash.length > 1) show(decodeURIComponent(location.hash.slice(1))); });
 </script>
 </body>
 </html>

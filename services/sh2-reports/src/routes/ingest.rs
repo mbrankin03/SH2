@@ -293,7 +293,7 @@ pub async fn handle_ingest(
     );
 
     if let Some(ref webhook) = state.config.discord_webhook_url {
-        let webhook_url = webhook.to_string();
+        let webhook_url = webhook.clone();
         let rec_clone = rec.clone();
         let public_base = state.config.public_base_url.clone();
         tokio::spawn(async move {

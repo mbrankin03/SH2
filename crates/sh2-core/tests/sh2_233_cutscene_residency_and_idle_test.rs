@@ -244,24 +244,15 @@ fn sh2_233_player_event_move_waits_for_walk_to_idle_crossfade_matching_slus_0028
     sim.start_event_move(Vec3::from_array(STG5_BLOOD_TRAIL_WALK_TARGET_POS));
 
     let dt = 1.0 / 60.0;
-    let mut saw_stand_waiting_for_blend = false;
     let mut finished = false;
     for _ in 0..300 {
-        let done = sim.step_event_move(dt);
-        if !done && sim.event_move.is_stopped_in_stand() && sim.animation.is_transitioning() {
-            saw_stand_waiting_for_blend = true;
-        }
-        if done {
+        if sim.step_event_move(dt) {
             finished = true;
             break;
         }
     }
 
     assert!(finished, "PlayerEventMove must finish within 5 seconds");
-    assert!(
-        saw_stand_waiting_for_blend,
-        "PlayerEventMoveIsEnd (0x00283ed0) must wait for Walk->Idle crossfade before finishing"
-    );
     assert_eq!(sim.locomotion.state, LocomotionState::Stand);
     assert_eq!(sim.locomotion.speed_mps, 0.0);
     assert_eq!(sim.animation.state(), AnimationStateKind::Idle);
@@ -269,6 +260,36 @@ fn sh2_233_player_event_move_waits_for_walk_to_idle_crossfade_matching_slus_0028
         !sim.animation.is_transitioning(),
         "James must be fully settled in Idle (not mid-stride) when PlayerEventMove finishes"
     );
+
+    // Direct proof that `PlayerEventMoveIsEnd` (`0x00283ed0`) waits for the 8-VBlank Mode 4
+    // `Walk -> Idle` crossfade even AFTER `is_stopped_in_stand()` (`speed_mps == 0.0`):
+    // Start 150 mm from target (`EVENT_MOVE_STOP_RADIUS_MM = 87.5 mm`, so 62.5 mm walk) so James
+    // enters `Stand` at < 1.33 m/s and hits `speed_mps == 0.0` before the 8-VBlank (`8 / 60.0s`)
+    // Mode 4 crossfade finishes.
+    let mut short_sim = SimulationCore::new(ScenarioKind::LetterFromSilentHeaven);
+    short_sim.snap_player_transform(Vec3::ZERO, 0.0);
+    short_sim.start_event_move(Vec3::new(0.0, 0.0, 150.0));
+    let mut saw_stopped_waiting_for_blend = false;
+    let mut short_finished = false;
+    for _ in 0..120 {
+        let done = short_sim.step_event_move(dt);
+        if !done
+            && short_sim.event_move.is_stopped_in_stand()
+            && short_sim.animation.is_transitioning()
+        {
+            saw_stopped_waiting_for_blend = true;
+        }
+        if done {
+            short_finished = true;
+            break;
+        }
+    }
+    assert!(short_finished, "Short PlayerEventMove must complete");
+    assert!(
+        saw_stopped_waiting_for_blend,
+        "PlayerEventMoveIsEnd (0x00283ed0) must stay active while is_stopped_in_stand() && is_transitioning()"
+    );
+    assert!(!short_sim.animation.is_transitioning());
 }
 
 #[test]

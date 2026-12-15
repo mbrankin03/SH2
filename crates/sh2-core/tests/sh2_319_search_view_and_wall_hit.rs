@@ -105,8 +105,11 @@ fn test_simulation_core_wires_search_view_button_and_smoothed_neck_to_ps2_camera
         sim.update(Duration::from_nanos(16_666_667));
     }
     assert!(sim.camera.search_button_pressed);
-    assert!(sim.search_neck_look.yaw_rad > 0.7);
-    assert!(sim.search_neck_look.pitch_rad > 0.4);
+    // Radial deadzone (`sh2pc.exe` `FUN_00457db0`) clamps `(1.0, 1.0)` onto the unit circle
+    // `(0.7071, 0.7071)`, so `yaw_rad` converges to `0.7071 * 0.8 ≈ 0.566 rad` and
+    // `pitch_rad` converges to `0.7071 * 0.5 ≈ 0.354 rad`.
+    assert!(sim.search_neck_look.yaw_rad > 0.50);
+    assert!(sim.search_neck_look.pitch_rad > 0.30);
 
     // Release L2 -> camera search_button_pressed drops and neck angles return toward 0
     sim.input.set_host_gamepad_state(GamepadSnapshot {

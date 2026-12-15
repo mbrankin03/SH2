@@ -38,10 +38,10 @@ const PERTURB_HOLD_TICKS: usize = 24;
 /// Maximum ticks spent aligning facing yaw on arrival before pressing Interact (`SH2-292`).
 const APPROACH_ALIGN_MAX_TICKS: usize = 45;
 
-/// Minimal Analog 2D stick magnitude just above `STICK_2D_DEADZONE` (`0.2`, `sh2pc.exe` `0x0052e110`)
+/// Minimal Analog 2D stick magnitude well above `STICK_2D_ACTIVE_EPSILON` (`1 / 127`, `sh2pc.exe` `0x0052e4c0`)
 /// used for `approach_yaw_rad` facing alignment: triggers full-rate `PlayerChangeAngleToCameraY`
 /// (`SLUS_202.28` `0x00111370` / `sh2pc.exe` `0x00546b10`) turning while minimizing translational
-/// creep (`stick_mag = 0.22 / 0.79 ≈ 0.278` of walk speed, zero running, `SH2-292`).
+/// creep (`stick_mag = 0.22 / (100 / 127) ≈ 0.279` of walk speed, zero running, `SH2-292`).
 const ANALOG_ALIGN_STICK_MAG: f32 = 0.22;
 
 /// Autonomous `.cld`-walking campaign soak bot (`SH2-292`).
@@ -195,8 +195,8 @@ impl CldWalkingBot {
                 let cam_yaw = active_2d_camera_yaw(sim);
                 let rel = normalize_angle(desired_yaw - cam_yaw);
                 // When aligning facing yaw on arrival (`!allow_forward`), apply a minimal stick
-                // tilt (`ANALOG_ALIGN_STICK_MAG = 0.22`, just above `STICK_2D_DEADZONE = 0.2`
-                // from `sh2pc.exe` `0x0052e110`) so `PlayerChangeAngleToCameraY` (`0x00111370`)
+                // tilt (`ANALOG_ALIGN_STICK_MAG = 0.22`, above `STICK_2D_ACTIVE_EPSILON = 1 / 127`
+                // from `sh2pc.exe` `0x0052e4c0`) so `PlayerChangeAngleToCameraY` (`0x00111370`)
                 // rotates cleanly without overshooting past the door/pickup trigger.
                 let mag = if allow_forward {
                     1.0

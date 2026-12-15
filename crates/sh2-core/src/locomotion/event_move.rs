@@ -288,6 +288,8 @@ impl PlayerEventMoveController {
             };
             if next_state != self.state {
                 if next_state == EventMoveState::Stand {
+                    // Matches literal `SLUS_202.28` `PlayerSpeedDownToStand` (`DAT_003c7f59`):
+                    // scripted `EventMove` steps smoothly through `Walk` before `Stand`.
                     self.came_from_run = self.state == EventMoveState::Run;
                 }
                 self.prev_state = self.state;

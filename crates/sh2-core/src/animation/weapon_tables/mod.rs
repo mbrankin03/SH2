@@ -32,11 +32,16 @@ pub use resolver::{
     resolve_player_combat_anim, resolve_rebound_clip_from_impact, stage_james_gameplay_model_path,
 };
 
-use super::clip::{AnimationClip, AnimationStateKind, BlendMode, PS2_BASE_FPS};
+use super::clip::{AnimationClip, AnimationStateKind, BlendMode, PS2_VBLANK_HZ};
 use crate::combat::WeaponGrip;
 
-/// Authentic PS2 6-frame blend (`uVar11 = 6` in `PlayerCheckAnimeUpper` `0x00109f90`).
-pub const MODE6_WEAPON_BLEND_DURATION_SECS: f32 = 6.0 / PS2_BASE_FPS;
+/// Authentic PS2 Mode 6 weapon-action snap blend (`1 / 60.0 = 0.01667s`, 1 VBlank).
+///
+/// Ground truth: `SLUS_202.28` `PlayerCheckAnimeUpper` (`0x00109f90`, `Chacter/m3_play.c:2490`)
+/// passes `param_3 = 6` to `shCharacterAnimeSet` (`0x0011eac0`). In `shCharacterPlayingAnimeExecMain`
+/// (`0x00101f30`, `Chacter/anime.c:1404-1439,1350-1358`), `case '\x06'` snapshots the outgoing pose
+/// and decrements mode to `5`, and `case '\x05'` sets step `0x1000` to complete in 1 VBlank.
+pub const MODE6_WEAPON_BLEND_DURATION_SECS: f32 = 1.0 / PS2_VBLANK_HZ;
 
 /// Authentic retail asset paths and PS2/PC model metadata for an equipped James weapon.
 ///

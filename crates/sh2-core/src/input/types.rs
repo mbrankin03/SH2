@@ -235,15 +235,33 @@ pub struct GamepadSnapshot {
     pub raw_ps2_bit_triggered: u32,
 }
 
-/// Applies symmetric radial-axis deadzone filtering with linear rescaling to `[-1.0, 1.0]`.
+/// Applies circular (radial) 2D stick deadzone filtering preserving exact polar angle `atan2(y, x)`
+/// and clamped radial magnitude `min(r, 1.0)` with zero cardinal/axial snapping.
+///
+/// Ground truth: `sh2pc.exe` `FUN_00457db0` (`0x00457db0`, `sh2pc_00450000.c:5226-5267`), which
+/// computes `r = sqrt(x^2 + y^2) / 32768.0`, zeroes both axes when `r <= deadzone`, clamps
+/// `r = min(r, 1.0)`, and reconstructs `(cos(theta) * r, sin(theta) * r)` directly from
+/// `theta = atan2(y, x)` without linear rescaling.
+///
+/// Drift note: `sh2pc.exe` `0x00457db0` hardcodes a `0.4` (`40%`) radial deadzone; our port
+/// exposes `stick_deadzone` (default `0.15`, user-configurable `0%..50%` in Options) and guards
+/// against non-finite (`NaN`/`Inf`) inputs.
 #[inline]
-pub fn filter_deadzone(val: f32, deadzone: f32) -> f32 {
-    if val.abs() < deadzone {
-        0.0
-    } else {
-        let sign = val.signum();
-        (val.abs() - deadzone) / (1.0 - deadzone) * sign
+pub fn filter_radial_deadzone(x: f32, y: f32, deadzone: f32) -> (f32, f32) {
+    if !x.is_finite() || !y.is_finite() {
+        return (0.0, 0.0);
     }
+    let r = (x * x + y * y).sqrt();
+    let dz = if deadzone.is_finite() {
+        deadzone.clamp(0.0, 0.99)
+    } else {
+        0.0
+    };
+    if !r.is_finite() || r <= dz {
+        return (0.0, 0.0);
+    }
+    let scale = r.min(1.0) / r;
+    (x * scale, y * scale)
 }
 
 /// Latched rising-edge combat triggers accumulated across all 60 Hz ticks processed since the

@@ -39,10 +39,16 @@ pub(crate) fn has_gamepad_activity(gp: &GamepadSnapshot, deadzone: f32) -> bool 
         || gp.r1_triggered
         || gp.l2_analog_pressure >= GAMEPAD_TRIGGER_ACTIVITY_THRESHOLD
         || gp.r2_analog_pressure >= GAMEPAD_TRIGGER_ACTIVITY_THRESHOLD
-        || sh2_core::input::filter_deadzone(gp.raw_left_stick_x, deadzone) != 0.0
-        || sh2_core::input::filter_deadzone(gp.raw_left_stick_y, deadzone) != 0.0
-        || sh2_core::input::filter_deadzone(gp.raw_right_stick_x, deadzone) != 0.0
-        || sh2_core::input::filter_deadzone(gp.raw_right_stick_y, deadzone) != 0.0
+        || sh2_core::input::filter_radial_deadzone(
+            gp.raw_left_stick_x,
+            gp.raw_left_stick_y,
+            deadzone,
+        ) != (0.0, 0.0)
+        || sh2_core::input::filter_radial_deadzone(
+            gp.raw_right_stick_x,
+            gp.raw_right_stick_y,
+            deadzone,
+        ) != (0.0, 0.0)
 }
 
 #[cfg(test)]
@@ -57,11 +63,12 @@ mod tests {
         };
         assert!(!has_gamepad_activity(&idle, 0.15));
 
-        // Stick drift inside deadzone + light trigger noise below 0.25 stay idle.
+        // Stick drift inside radial deadzone (r = sqrt(0.09^2 + 0.10^2) = 0.1345 <= 0.15)
+        // + light trigger noise below 0.25 stay idle.
         let drift = GamepadSnapshot {
             connected: true,
-            raw_left_stick_x: 0.12,
-            raw_left_stick_y: -0.14,
+            raw_left_stick_x: 0.09,
+            raw_left_stick_y: -0.10,
             raw_right_stick_x: 0.08,
             l2_analog_pressure: 0.10,
             r2_analog_pressure: 0.20,

@@ -256,29 +256,28 @@ impl ApplicationHandler for SilentHillApp {
                         && state.is_3d_gameplay_room()
                     {
                         // `SLUS_202.28` `EventMain` (`0x001a7810`, `Event/event.c:258-302`):
-                        // suppress Inventory and Map hotkeys while player is dying/dead or in
-                        // Game Over fade/screen so players cannot heal out of death (`SH2-226`).
-                        let death_or_gameover_locked = matches!(
+                        // suppress Inventory and Map hotkeys while player is dying/dead, in
+                        // Game Over / Save fade, in FMV/DramaDemo, or during DoorTransition /
+                        // RoomLoading (`SH2-226`, `SH2-340`).
+                        let hotkeys_suppressed = matches!(
                             state.combat_arena.player.mode,
                             sh2_core::combat::CombatMode::Dying
                                 | sh2_core::combat::CombatMode::Dead
-                        ) || matches!(
-                            state.campaign_orchestrator.as_ref().map(|o| &o.phase),
-                            Some(
-                                sh2_core::campaign::CampaignPhase::GameOverFadeOut
-                                    | sh2_core::campaign::CampaignPhase::GameOver
-                                    | sh2_core::campaign::CampaignPhase::SavePointFadeOut { .. }
-                                    | sh2_core::campaign::CampaignPhase::SaveMenuFadeOut
-                            )
-                        );
+                        ) || state
+                            .drama_demo_session
+                            .as_ref()
+                            .is_some_and(|s| s.player.locks_gameplay_input())
+                            || crate::gamepad_routing::suppresses_gameplay_hotkeys_for_phase(
+                                state.campaign_orchestrator.as_ref().map(|o| &o.phase),
+                            );
                         match key_code {
                             winit::keyboard::KeyCode::Tab | winit::keyboard::KeyCode::KeyI
-                                if !death_or_gameover_locked =>
+                                if !hotkeys_suppressed =>
                             {
                                 crate::ingame_menus::open_inventory(state);
                                 return;
                             }
-                            winit::keyboard::KeyCode::KeyM if !death_or_gameover_locked => {
+                            winit::keyboard::KeyCode::KeyM if !hotkeys_suppressed => {
                                 crate::ingame_menus::open_map_direct(state, false);
                                 return;
                             }

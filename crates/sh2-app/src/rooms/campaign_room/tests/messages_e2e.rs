@@ -503,7 +503,8 @@ fn test_sh2_213_gamepad_confirm_edge_triggers_and_dismisses_campaign_message() {
     apply_gilrs_button(&mut held, &mut snap2, Button::South, true);
     assert!(snap2.action_pressed);
     assert!(snap2.action_triggered);
-    let consumed2 = apply_campaign_gamepad_snapshot(&mut hud, &mut pending, false, &mut snap2);
+    let consumed2 =
+        apply_campaign_gamepad_snapshot(&mut hud, &mut pending, false, false, &mut snap2);
     assert!(consumed2);
     assert!(!pending.action_pressed);
     assert!(pending.message_dismissed);

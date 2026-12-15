@@ -8,6 +8,8 @@ mod room_exit;
 mod texture_and_audio;
 mod ui_overlay_resize;
 
+#[cfg(test)]
+pub(crate) use bgm_routing::compute_campaign_event_mode_active;
 pub(crate) use ui_overlay_resize::compute_ui_overlay_sizes;
 
 use std::collections::HashMap;

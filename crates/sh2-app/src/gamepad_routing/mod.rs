@@ -408,37 +408,47 @@ fn route_ingame_submenu_gamepad(state: &mut AppState, gp: &GamepadSnapshot, dt_s
     }
 }
 
+/// Returns `true` when gameplay Pause/Inventory/Map hotkeys (`START`/`SELECT`) must be
+/// suppressed for the active [`sh2_core::campaign::CampaignPhase`] (`SLUS_202.28` `EventMain`
+/// `0x001a7810` / `sh2pc.exe` `FUN_0048e800` `0x0048e800`, `SH2-340`).
+#[must_use]
+pub(crate) fn suppresses_gameplay_hotkeys_for_phase(
+    phase: Option<&sh2_core::campaign::CampaignPhase>,
+) -> bool {
+    matches!(
+        phase,
+        Some(
+            sh2_core::campaign::CampaignPhase::FmvPlayback { .. }
+                | sh2_core::campaign::CampaignPhase::DramaDemo { .. }
+                | sh2_core::campaign::CampaignPhase::DoorTransition { .. }
+                | sh2_core::campaign::CampaignPhase::RoomLoading { .. }
+                | sh2_core::campaign::CampaignPhase::GameOverFadeOut
+                | sh2_core::campaign::CampaignPhase::GameOver
+                | sh2_core::campaign::CampaignPhase::SavePointFadeOut { .. }
+                | sh2_core::campaign::CampaignPhase::SaveMenuFadeOut
+        )
+    )
+}
+
 fn route_gameplay_hotkeys_or_store(state: &mut AppState, gp: GamepadSnapshot) {
     if state.is_3d_gameplay_room() {
         // `SLUS_202.28` `EventMain` (`0x001a7810`, `Event/event.c:258-302`):
-        // suppress Inventory/Map hotkeys while player is dying/dead or in Game Over.
-        let death_or_gameover_locked = matches!(
+        // suppress Pause/Inventory/Map hotkeys while player is dying/dead, in Game Over,
+        // in FMV/DramaDemo, or during DoorTransition/RoomLoading (`SH2-340`).
+        let hotkeys_suppressed = matches!(
             state.combat_arena.player.mode,
             sh2_core::combat::CombatMode::Dying | sh2_core::combat::CombatMode::Dead
-        ) || matches!(
+        ) || suppresses_gameplay_hotkeys_for_phase(
             state.campaign_orchestrator.as_ref().map(|o| &o.phase),
-            Some(
-                sh2_core::campaign::CampaignPhase::GameOverFadeOut
-                    | sh2_core::campaign::CampaignPhase::GameOver
-                    | sh2_core::campaign::CampaignPhase::SavePointFadeOut { .. }
-                    | sh2_core::campaign::CampaignPhase::SaveMenuFadeOut
-            )
         );
-        let in_fmv_or_cutscene = state.campaign_orchestrator.as_ref().is_some_and(|o| {
-            matches!(
-                o.phase,
-                sh2_core::campaign::CampaignPhase::FmvPlayback { .. }
-                    | sh2_core::campaign::CampaignPhase::DramaDemo { .. }
-            )
-        });
 
         // `SLUS_202.28` `gamemain.c:462-464`: check Pause (`SELECT` `0x0008`) BEFORE `EventMain`.
-        if gp.pause_pressed && !death_or_gameover_locked && !in_fmv_or_cutscene {
+        if gp.pause_pressed && !hotkeys_suppressed {
             crate::rooms::dispatch_key_input(state, KeyCode::Escape, true, false);
             state.frame_gamepad_snapshot = None;
             return;
         }
-        if !death_or_gameover_locked && !in_fmv_or_cutscene {
+        if !hotkeys_suppressed {
             if gp.inventory_pressed {
                 crate::ingame_menus::open_inventory(state);
                 state.frame_gamepad_snapshot = None;

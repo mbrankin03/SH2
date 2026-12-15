@@ -130,8 +130,14 @@ jobs:
       - name: Verify Offline Feature Isolation & Zero Tracked Executables
         run: |
           set -euo pipefail
-          echo "Verifying --no-default-features compiles 100% network-free (no ureq/age)..."
-          ! cargo tree -p sh2-app --no-default-features -i ureq >/dev/null 2>&1
-          ! cargo tree -p sh2-app --no-default-features -i age >/dev/null 2>&1
+          echo "Verifying --no-default-features compiles 100% network-free (no ureq/rustls/age/reqwest)..."
+          OFFLINE_TREE="$(cargo tree -p sh2-app --no-default-features -e normal --prefix none)"
+          if printf '%s\n' "$OFFLINE_TREE" | grep -E '^(ureq|rustls|age|reqwest) '; then
+            echo "::error::Networking/HTTP crate leaked into sh2-app --no-default-features build!" >&2
+            exit 1
+          fi
           echo "Verifying zero executable or native library binaries are tracked in git..."
-          ! git ls-files | grep -iE '\.(exe|dll|so|dylib|a|lib|o|obj|apk|dex|jar|class|wasm|elf|dmg|pkg|msi|bat|cmd|ps1|vbs|pyc)$'
+          if git ls-files | grep -iE '\.(exe|dll|so|dylib|a|lib|o|obj|apk|dex|jar|class|wasm|elf|dmg|pkg|msi|bat|cmd|ps1|vbs|pyc)$'; then
+            echo "::error::Forbidden executable or native library binary is tracked in git!" >&2
+            exit 1
+          fi

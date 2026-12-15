@@ -1,0 +1,996 @@
+{
+  "format_version": 1,
+  "name": "hp_brookhaven_combat",
+  "seed": 846200837,
+  "start_stage_id": 18,
+  "start_room_override": "hp01",
+  "start_pos_mm": null,
+  "start_yaw_rad": null,
+  "control_scheme": "Tank",
+  "action_difficulty": "Normal",
+  "riddle_difficulty": "Normal",
+  "initial_flags": [],
+  "initial_items": [
+    [
+      0,
+      2
+    ],
+    [
+      3,
+      1
+    ],
+    [
+      13,
+      30
+    ]
+  ],
+  "combat_setup": {
+    "weapon": "Handgun",
+    "enemies": [
+      {
+        "species": "Nurse",
+        "offset_mm": [
+          0.0,
+          0.0,
+          1600.0
+        ],
+        "yaw_rad": 3.1415927
+      },
+      {
+        "species": "LyingFigure",
+        "offset_mm": [
+          700.0,
+          0.0,
+          2200.0
+        ],
+        "yaw_rad": 3.1415927
+      }
+    ]
+  },
+  "frames": [
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true,
+      "attack_triggered": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true,
+      "attack_triggered": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true,
+      "attack_triggered": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.6,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.6,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.6,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.6,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.6,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.6,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.6,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.6,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.6,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.6,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.6,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.6,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.6,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "attack_triggered": true
+    },
+    {
+      "forward": 0.6,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.6,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.6,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.6,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.6,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true,
+      "attack_triggered": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true,
+      "attack_triggered": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "aim_held": true
+    }
+  ]
+}

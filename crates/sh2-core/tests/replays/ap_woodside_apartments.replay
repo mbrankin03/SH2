@@ -1,0 +1,881 @@
+{
+  "format_version": 1,
+  "name": "ap_woodside_apartments",
+  "seed": 846200836,
+  "start_stage_id": 7,
+  "start_room_override": "ap30",
+  "start_pos_mm": [
+    -20000.0,
+    0.0,
+    20800.0
+  ],
+  "start_yaw_rad": 3.1415927,
+  "control_scheme": "AnalogDirectional",
+  "action_difficulty": "Normal",
+  "riddle_difficulty": "Normal",
+  "initial_flags": [
+    32,
+    33
+  ],
+  "initial_items": [
+    [
+      20,
+      1
+    ],
+    [
+      21,
+      1
+    ],
+    [
+      24,
+      1
+    ],
+    [
+      25,
+      1
+    ]
+  ],
+  "frames": [
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false,
+      "flashlight_toggle": true
+    },
+    {
+      "forward": 1.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 1.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 1.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 1.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 1.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 1.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 1.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 1.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 1.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 1.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 1.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 1.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 1.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 1.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 1.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 1.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 1.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 1.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 1.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 1.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 1.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 1.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 1.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 1.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 1.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 1.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 1.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 1.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 1.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 1.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 1.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 1.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 1.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 1.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 1.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 1.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 1.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 1.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 1.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 1.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.7,
+      "turn": 0.7,
+      "run": true,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.7,
+      "turn": 0.7,
+      "run": true,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.7,
+      "turn": 0.7,
+      "run": true,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.7,
+      "turn": 0.7,
+      "run": true,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.7,
+      "turn": 0.7,
+      "run": true,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.7,
+      "turn": 0.7,
+      "run": true,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.7,
+      "turn": 0.7,
+      "run": true,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.7,
+      "turn": 0.7,
+      "run": true,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.7,
+      "turn": 0.7,
+      "run": true,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.7,
+      "turn": 0.7,
+      "run": true,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.7,
+      "turn": 0.7,
+      "run": true,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.7,
+      "turn": 0.7,
+      "run": true,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.7,
+      "turn": 0.7,
+      "run": true,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.7,
+      "turn": 0.7,
+      "run": true,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.7,
+      "turn": 0.7,
+      "run": true,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.7,
+      "turn": 0.7,
+      "run": true,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.7,
+      "turn": 0.7,
+      "run": true,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.7,
+      "turn": 0.7,
+      "run": true,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.7,
+      "turn": 0.7,
+      "run": true,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.7,
+      "turn": 0.7,
+      "run": true,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.7,
+      "turn": 0.7,
+      "run": true,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.7,
+      "turn": 0.7,
+      "run": true,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.7,
+      "turn": 0.7,
+      "run": true,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.7,
+      "turn": 0.7,
+      "run": true,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.7,
+      "turn": 0.7,
+      "run": true,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.7,
+      "turn": 0.7,
+      "run": true,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.7,
+      "turn": 0.7,
+      "run": true,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.7,
+      "turn": 0.7,
+      "run": true,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.7,
+      "turn": 0.7,
+      "run": true,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.7,
+      "turn": 0.7,
+      "run": true,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.7,
+      "turn": 0.7,
+      "run": true,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.7,
+      "turn": 0.7,
+      "run": true,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.7,
+      "turn": 0.7,
+      "run": true,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.7,
+      "turn": 0.7,
+      "run": true,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.7,
+      "turn": 0.7,
+      "run": true,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.7,
+      "turn": 0.7,
+      "run": true,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.7,
+      "turn": 0.7,
+      "run": true,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.7,
+      "turn": 0.7,
+      "run": true,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.7,
+      "turn": 0.7,
+      "run": true,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.7,
+      "turn": 0.7,
+      "run": true,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": true,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    },
+    {
+      "forward": 0.0,
+      "turn": 0.0,
+      "run": false,
+      "action_pressed": false,
+      "skip_cutscene": false
+    }
+  ]
+}

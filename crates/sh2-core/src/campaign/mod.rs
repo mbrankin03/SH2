@@ -60,8 +60,14 @@ pub use npc_spawns::{
 pub use orchestrator::CampaignOrchestrator;
 pub use prop_transform::{build_prop_world_matrix, prop_uses_world_screen_ry_pi};
 pub use replay::{
-    CampaignReplayRecorder, CampaignReplayRunner, ReplayInputFrame, ReplayOutcome, ReplayRecording,
-    WaypointGoal, WaypointOutcome,
+    built_in_replay_routes, compare_dumps, decode_dump_gzip, encode_dump_gzip, find_built_in_route,
+    fnv1a_64_hex, read_dump_file, verify_double_run_determinism, write_dump_file, BuiltInRouteSpec,
+    CampaignReplayRecorder, CampaignReplayRunner, DeterminismCheckReport, EnemyTickSnapshot,
+    ReplayCombatSetup, ReplayCompareReport, ReplayControlScheme, ReplayDumpExecution,
+    ReplayEnemySpawn, ReplayEnemySpecies, ReplayError, ReplayInputFrame, ReplayOutcome,
+    ReplayRecording, ReplayRunConfig, ReplayStateDump, ReplayWeaponKind, StateDivergence,
+    TickStateSnapshot, WaypointGoal, WaypointOutcome, DEFAULT_REPLAY_SEED, REPLAY_FIXED_DT_SEC,
+    REPLAY_FORMAT_VERSION, STATE_DUMP_SCHEMA_VERSION,
 };
 pub use save::{
     validate_save_data, CampaignSaveSnapshot, ClearDataProfile, SaveSlotEntry, SaveSlotKind,

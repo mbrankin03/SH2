@@ -3587,6 +3587,7 @@ version = "0.1.0"
 dependencies = [
  "bitflags 2.13.2",
  "bytemuck",
+ "flate2",
  "glam",
  "serde",
  "serde_json",

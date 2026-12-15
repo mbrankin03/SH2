@@ -16,6 +16,11 @@ tracing = { workspace = true }
 bitflags = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+flate2 = { workspace = true }
+
+[[bin]]
+name = "sh2-replay"
+path = "src/bin/sh2_replay.rs"
 
 [lints]
 workspace = true

@@ -42,7 +42,7 @@ gilrs = { workspace = true }
 libloading = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-flate2 = "1.0"
+flate2 = { workspace = true }
 smallvec = "1"
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg"], optional = true }
 

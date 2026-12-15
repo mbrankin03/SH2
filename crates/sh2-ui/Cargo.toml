@@ -5,11 +5,12 @@ edition.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
+publish = false
 
 [dependencies]
 sh2-core = { workspace = true }
 sh2-assets = { workspace = true }
-sh2-debug = { workspace = true }
+sh2-debug = { workspace = true, default-features = false }
 glam = { workspace = true }
 thiserror = { workspace = true }
 log = { workspace = true }

@@ -102,15 +102,42 @@ jobs:
         run: cargo test --workspace --doc
 
   security-audit:
-    name: Dependency Security Audit
+    name: Security & Supply-Chain Audit (Linux, Windows, macOS, Android)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install cargo-audit
-        uses: taiki-e/install-action@cargo-audit
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
 
-      - name: Run cargo-audit on Cargo.lock (advisory report)
-        continue-on-error: true
-        run: cargo audit
+      - name: Install cargo-audit and cargo-deny
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit,cargo-deny
+
+      - name: Run cargo-deny (advisories, bans, licenses & sources across all 4 target platforms)
+        run: |
+          cargo deny check
+          (cd services/sh2-reports && cargo deny --config ../../deny.toml check)
+
+      - name: Run cargo-audit on workspace and sh2-reports Cargo.lock
+        run: |
+          # RUSTSEC-2026-0293 (`ringbuf 0.3.3` via `kira 0.9.6`) is documented and mitigated in deny.toml.
+          cargo audit --ignore RUSTSEC-2026-0293
+          (cd services/sh2-reports && cargo audit)
+
+      - name: Verify Offline Feature Isolation & Zero Tracked Executables
+        run: |
+          set -euo pipefail
+          echo "Verifying --no-default-features compiles 100% network-free (no ureq/rustls/age/reqwest)..."
+          OFFLINE_TREE="$(cargo tree -p sh2-app --no-default-features -e normal --prefix none)"
+          if printf '%s\n' "$OFFLINE_TREE" | grep -E '^(ureq|rustls|age|reqwest) '; then
+            echo "::error::Networking/HTTP crate leaked into sh2-app --no-default-features build!" >&2
+            exit 1
+          fi
+          echo "Verifying zero executable or native library binaries are tracked in git..."
+          if git ls-files | grep -iE '\.(exe|dll|so|dylib|a|lib|o|obj|apk|dex|jar|class|wasm|elf|dmg|pkg|msi|bat|cmd|ps1|vbs|pyc)$'; then
+            echo "::error::Forbidden executable or native library binary is tracked in git!" >&2
+            exit 1
+          fi

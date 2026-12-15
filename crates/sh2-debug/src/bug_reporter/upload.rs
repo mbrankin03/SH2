@@ -268,6 +268,8 @@ pub fn encrypt_payload_age(
     payload: &EncryptedBundlePayload,
 ) -> Result<Vec<u8>, UploadError> {
     use std::io::Write as _;
+    // Keep existing `age1...` X25519 recipient compatibility with deployed `sh2-reports` servers.
+    #[allow(deprecated)]
     let recipient: age::x25519::Recipient = public_key
         .trim()
         .parse()
@@ -493,6 +495,7 @@ mod tests {
     #[cfg(feature = "report-upload")]
     #[test]
     fn encrypt_payload_age_succeeds_with_valid_x25519_key() {
+        #[allow(deprecated)]
         let id = age::x25519::Identity::generate();
         let pubkey = id.to_public().to_string();
         let cfg = ReportUploadConfig {

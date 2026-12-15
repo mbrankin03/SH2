@@ -1,0 +1,56 @@
+# Supply-chain, vulnerability, license, and source verification policy (`SH2-321`).
+# Evaluates the full dependency graph across all four supported target platforms:
+#   - Linux x86_64 (`x86_64-unknown-linux-gnu`)
+#   - Windows x86_64 (`x86_64-pc-windows-msvc`)
+#   - macOS Apple Silicon (`aarch64-apple-darwin`)
+#   - Android ARM64 (`aarch64-linux-android`)
+
+[graph]
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "x86_64-pc-windows-msvc",
+    "aarch64-apple-darwin",
+    "aarch64-linux-android",
+]
+all-features = true
+
+[advisories]
+version = 2
+yanked = "deny"
+ignore = [
+    # `ringbuf 0.3.3` is pinned transitively by `kira 0.9.6`.
+    # Only triggers when an element's `Drop::drop` panics inside `Consumer::skip` / `Consumer::clear`.
+    # Mitigated: `sh2-audio` ring buffers hold POD audio frames/commands with non-panicking `Drop`,
+    # and `[profile.release]` compiles with `panic = "abort"`. Tracked for future `kira` upgrade.
+    { id = "RUSTSEC-2026-0293", reason = "Pinned by kira 0.9.6; POD audio frames cannot panic on drop and release uses panic=abort" },
+]
+
+[licenses]
+version = 2
+confidence-threshold = 0.8
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    "CC0-1.0",
+    "MPL-2.0",
+    "CDLA-Permissive-2.0",
+]
+
+[bans]
+multiple-versions = "allow"
+wildcards = "deny"
+allow-wildcard-paths = true
+highlight = "all"
+
+[sources]
+# Strictly require all crates to come from official crates.io only — zero git or custom registries.
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

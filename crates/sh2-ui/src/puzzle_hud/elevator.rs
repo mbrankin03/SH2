@@ -46,11 +46,17 @@ pub fn elevator_cursor_ps2_pos(panel: &MultiFloorElevatorPanel) -> (f32, f32) {
         .copied()
         .unwrap_or(panel.current_floor);
     match panel.kind {
+        // Both `hsp/p_h_elevator.tex` (`FUN_0058c650` `0x008d7b44`) and `hsp/p_h_elevator_2.tex`
+        // (`FUN_00588420` `0x008d56ec`) carry 5 buttons `[3F, 2F, 1F, Open <|> , Close >|<]` and
+        // have no dedicated Roof or B1 button. Map `Roof` (Hospital Normal top entry) to button
+        // `3` (`HOSPITAL_ELEVATOR_BTN_CENTERS[0]`) so Hospital Normal never opens pointing at
+        // `<|>` Door Open, while `Basement1` (Hospital Otherworld bottom entry) maps to `<|>`
+        // (`HOSPITAL_ELEVATOR_BTN_CENTERS[3]`, exit on current floor).
         ElevatorKind::HospitalNormal | ElevatorKind::HospitalOtherworld => match floor {
-            ElevatorFloor::Floor3 => HOSPITAL_ELEVATOR_BTN_CENTERS[0],
+            ElevatorFloor::Floor3 | ElevatorFloor::Roof => HOSPITAL_ELEVATOR_BTN_CENTERS[0],
             ElevatorFloor::Floor2 => HOSPITAL_ELEVATOR_BTN_CENTERS[1],
             ElevatorFloor::Floor1 => HOSPITAL_ELEVATOR_BTN_CENTERS[2],
-            ElevatorFloor::Roof | ElevatorFloor::Basement1 => HOSPITAL_ELEVATOR_BTN_CENTERS[3],
+            ElevatorFloor::Basement1 => HOSPITAL_ELEVATOR_BTN_CENTERS[3],
         },
         ElevatorKind::HotelEmployee => match floor {
             ElevatorFloor::Floor3 | ElevatorFloor::Roof => HOTEL_ELEVATOR_BTN_CENTERS[0],

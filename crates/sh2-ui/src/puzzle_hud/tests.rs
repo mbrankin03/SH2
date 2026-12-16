@@ -96,10 +96,11 @@ fn cutaway_cursor_rect_maps_ps2_bounds_for_1280x720() {
 fn elevator_cursor_positions_match_sh2pc_button_tables() {
     let mut hsp =
         MultiFloorElevatorPanel::new(ElevatorKind::HospitalNormal, ElevatorFloor::Floor3, false);
-    // Available floors: [Roof, Floor3, Floor2, Floor1]
+    // Available floors: [Roof, Floor3, Floor2, Floor1]. `hsp/p_h_elevator.tex` has [3, 2, 1, <|>],
+    // so `Roof` (index 0) points to the topmost floor button `3` rather than `<|>` Door Open.
     assert_eq!(
         elevator_cursor_ps2_pos(&hsp),
-        HOSPITAL_ELEVATOR_BTN_CENTERS[3]
+        HOSPITAL_ELEVATOR_BTN_CENTERS[0]
     );
     hsp.move_cursor(1); // Floor3
     assert_eq!(
@@ -115,6 +116,22 @@ fn elevator_cursor_positions_match_sh2pc_button_tables() {
     assert_eq!(
         elevator_cursor_ps2_pos(&hsp),
         HOSPITAL_ELEVATOR_BTN_CENTERS[2]
+    );
+
+    let mut hsp_ow = MultiFloorElevatorPanel::new(
+        ElevatorKind::HospitalOtherworld,
+        ElevatorFloor::Floor3,
+        false,
+    );
+    // Available floors: [Floor3, Floor2, Floor1, Basement1].
+    assert_eq!(
+        elevator_cursor_ps2_pos(&hsp_ow),
+        HOSPITAL_ELEVATOR_BTN_CENTERS[0]
+    );
+    hsp_ow.move_cursor(3); // Basement1 -> `<|>` Door Open (index 3)
+    assert_eq!(
+        elevator_cursor_ps2_pos(&hsp_ow),
+        HOSPITAL_ELEVATOR_BTN_CENTERS[3]
     );
 
     let mut htl =

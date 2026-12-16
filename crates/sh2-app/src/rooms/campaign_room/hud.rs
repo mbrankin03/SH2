@@ -323,7 +323,7 @@ pub(super) fn render_hud(
         } else {
             None
         };
-        let cutaway_cursor_rect = if has_interactive_overlay {
+        let cutaway_cursor_rect = if has_cutaway && has_interactive_overlay {
             cutaway::active_cutaway_cursor_rect(
                 state,
                 state.menu_rasterizer.width,

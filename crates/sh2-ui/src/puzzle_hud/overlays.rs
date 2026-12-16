@@ -43,18 +43,19 @@ pub const HOSPITAL_KEYPAD_CENTERS: [(f32, f32); 9] = [
 ];
 
 /// Delusion 3 Roach Room 3×3 keypad button centers `(x, y)` in PS2 `[-256..+256]` cutaway space,
-/// computed as `(x0 + 16, y0 + 25)` of the `32×50` tiles in `sh2pc.exe` `0x00586180..0x005862af`
-/// over `dls/p_panelrun.tex` (`0x005873d4` calls `FUN_004a2a50(0)` -> Gray tint `0x00808080`).
+/// computed as `(x0 + 16.0, y0 + 20.0)` of the `32×40` rendered button tiles (`0x200 >> 4 × 0x280 >> 4`,
+/// `sh2pc.exe` `FUN_00586180`, `docs/decomp/sh2pc/sh2pc_00580000.c:503,509`) over
+/// `dls/p_panelrun.tex` (`0x005873d4` calls `FUN_004a2a50(0)` -> Gray tint `0x00808080`).
 pub const ROACH_KEYPAD_CENTERS: [(f32, f32); 9] = [
-    (-18.0625, 9.25),    // 1: (-545/16 + 16, -252/16 + 25)
-    (9.0625, 6.3125),    // 2: (-111/16 + 16, -299/16 + 25)
-    (37.9375, 6.5),      // 3: (351/16 + 16, -296/16 + 25)
-    (-20.5625, 45.8125), // 4: (-585/16 + 16, 333/16 + 25)
-    (9.8125, 43.875),    // 5: (-99/16 + 16, 302/16 + 25)
-    (38.8125, 42.875),   // 6: (365/16 + 16, 286/16 + 25)
-    (-19.9375, 84.6875), // 7: (-575/16 + 16, 955/16 + 25)
-    (9.1875, 82.9375),   // 8: (-109/16 + 16, 927/16 + 25)
-    (38.125, 81.375),    // 9: (354/16 + 16, 902/16 + 25)
+    (-18.0625, 4.25),    // 1: (-545/16 + 16, -252/16 + 20)
+    (9.0625, 1.3125),    // 2: (-111/16 + 16, -299/16 + 20)
+    (37.9375, 1.5),      // 3: (351/16 + 16, -296/16 + 20)
+    (-20.5625, 40.8125), // 4: (-585/16 + 16, 333/16 + 20)
+    (9.8125, 38.875),    // 5: (-99/16 + 16, 302/16 + 20)
+    (38.8125, 37.875),   // 6: (365/16 + 16, 286/16 + 20)
+    (-19.9375, 79.6875), // 7: (-575/16 + 16, 955/16 + 20)
+    (9.1875, 77.9375),   // 8: (-109/16 + 16, 927/16 + 20)
+    (38.125, 76.375),    // 9: (354/16 + 16, 902/16 + 20)
 ];
 
 /// Brookhaven Hospital 2F S14 Louise Box 3×3 keypad button centers `(x, y)` in PS2 `[-256..+256]`
@@ -73,8 +74,10 @@ pub const LOUISE_BOX_KEYPAD_CENTERS: [(f32, f32); 9] = [
 ];
 
 /// Brookhaven Hospital 2F S14 Louise Box 4-wheel rotary lock centers `(x, y)` in PS2
-/// `[-256..+256]` cutaway space, derived from `sh2pc.exe` `OV_BOX` (`0x008db678`, offset `40..56`,
-/// `i16` 12.4 fixed-point top-left + `(32, 24)` half-size of `64×48` wheel tiles).
+/// `[-256..+256]` cutaway space, derived from `OV_BOX` offset `40..56` (`0x008d89a8` in
+/// `sh2pc.exe` 1.0 `FUN_0058e020` / `0x008db678` in Director's Cut 1.1; hit-test polygons at
+/// `0x008d8aec` in `FUN_0058e430`), `i16` 12.4 fixed-point top-left + `(32, 24)` half-size of
+/// `64×48` wheel tiles.
 pub const LOUISE_BOX_WHEEL_CENTERS: [(f32, f32); 4] = [
     (-116.9375, 44.5625),  // Wheel 0: (-2383/16 + 32, 329/16 + 24)
     (-121.25, 66.0),       // Wheel 1: (-2452/16 + 32, 672/16 + 24)

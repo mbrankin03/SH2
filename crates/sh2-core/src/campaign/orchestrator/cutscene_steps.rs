@@ -184,9 +184,15 @@ impl CampaignOrchestrator {
             sim.camera.prev_snapshot.fov_y = fov_y;
         }
 
-        self.player_locked = false;
+        // Preserve player lock when a stage `ev_prog` coroutine remains active across the demo
+        // (e.g. `EvProgAnyoneInHole` `0x0059a860` / `EvProgWalletInToilet` `0x00597540` / Stage 5
+        // `ev_prog[3]` `0x0059d5cf`) so there is zero 1-frame unlocked gameplay window before the
+        // post-cutscene item-get or message beat resumes on the next `ActiveGameplay` tick.
+        let prog_keeps_lock =
+            sim.scenario.prog_runner.is_running() && sim.scenario.prog_runner.is_player_locked();
+        self.player_locked = prog_keeps_lock;
         self.phase = CampaignPhase::ActiveGameplay;
-        effects.allow_gameplay_sim = true;
+        effects.allow_gameplay_sim = !prog_keeps_lock;
     }
 
     pub(super) fn step_fmv_playback(

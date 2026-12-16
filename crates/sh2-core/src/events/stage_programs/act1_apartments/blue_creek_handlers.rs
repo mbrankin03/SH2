@@ -112,20 +112,30 @@ pub(super) fn tick_blue_creek_bespoke(
             puzzles_act1::tick_coin_desk(p, down, flags, inventory, overlay, riddle, out);
             true
         }
-        // Stage 11 #5 (`0x00597540`): Blue Creek Room 203 Toilet Wallet (`EvProgWalletInToilet`, `demo 17` `kitanai`).
+        // Stage 11 #5 (`sh2pc.exe` `0x00597540..0x00597787`): Blue Creek Room 203 Toilet Wallet
+        // (`EvProgWalletInToilet`, `demo 17` `kitanai`):
+        // - Step `0` (`0x0059755b`): lock player, standing anim `0x65`, show `EvSubQuestion(2)` (`0x005975a0`).
+        // - Step `1` (`0x005975ae`):
+        //   - Yes (`PROG_KEY_A`, `0x005975ec..0x00597636`): clear `msg 2` and play `kitanai.dds`
+        //     (`demo 17`) BEFORE setting `flag(102)` or displaying the safe combination (`msg 3`).
+        //   - No (`PROG_KEY_B`, `0x005975cb`): clear `msg 2`, cancel `p.flag_set`, unlock & finish.
+        // - Step `2` (resumes on the first `ActiveGameplay` tick after `kitanai.dds` finishes or
+        //   skips; `0x005976c9..0x0059773f`): set `flag(102)` (`0x1f7a9ec |= 0x40`) via
+        //   `act1_interact_toilet_wallet` and display the wallet safe-code message (`msg 3`).
+        // - Step `3` (`0x0059776b..0x00597787`): dismiss message, unlock player, finish.
         (11, 5) => {
             match p.step {
                 0 => {
                     p.locked = true;
+                    out.player_pickup_anim = Some(0x0065);
                     out.active_message_id = Some(2);
                     p.step = 1;
                     out.finished = false;
                 }
                 1 => {
                     if (down & PROG_KEY_A) != 0 {
-                        let res = act1_interact_toilet_wallet(true, riddle, puzzle, flags);
+                        out.active_message_id = None;
                         out.requested_demo = Some(17);
-                        out.active_message_id = Some(i32::from(res.message_id));
                         p.step = 2;
                         out.finished = false;
                     } else if (down & PROG_KEY_B) != 0 {
@@ -138,6 +148,13 @@ pub(super) fn tick_blue_creek_bespoke(
                     }
                 }
                 2 => {
+                    p.locked = true;
+                    let res = act1_interact_toilet_wallet(true, riddle, puzzle, flags);
+                    out.active_message_id = Some(i32::from(res.message_id));
+                    p.step = 3;
+                    out.finished = false;
+                }
+                3 => {
                     if (down & (PROG_KEY_A | PROG_KEY_B)) != 0 {
                         out.active_message_id = None;
                         p.locked = false;

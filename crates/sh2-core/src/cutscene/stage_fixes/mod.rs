@@ -136,7 +136,11 @@ impl ClosetCutsceneFixState {
         if demo_no != CS_APT_RPT_CLOSET_DEMO_NO {
             return Self::default();
         }
-        let mannequin_despawned = scene_frame >= CLOSET_MANNEQUIN_FIXED_DESPAWN_FRAME;
+        // Retail `sh2pc.exe` `0x0059990f..0x0059995f`: hides `kind == 0x201, id == 0` (`mkn_1_pos`
+        // ONLY — never `mkn_2_pos` `id == 1`) strictly within `(360.0, 1696.0)` (patched by
+        // SH2:EE `FogAdjustments.cpp:347-350` to `(359.0, 1695.0)`).
+        let mannequin_despawned = scene_frame > CLOSET_MANNEQUIN_FIXED_DESPAWN_FRAME
+            && scene_frame < CLOSET_BLURRED_BARS_FIXED_DESPAWN_FRAME;
         let at_bars_hide_cam = (camera_pos_x - CLOSET_BLURRED_BARS_HIDE_CAM_X).abs() < 1.0;
         let blurred_bars_hidden =
             scene_frame >= CLOSET_BLURRED_BARS_FIXED_DESPAWN_FRAME || at_bars_hide_cam;
@@ -160,19 +164,19 @@ impl ClosetCutsceneFixState {
 
     /// Returns `true` if a specific `.dds` actor slot should be hidden by `ClosetCutsceneFix`.
     ///
-    /// Note (`SH2-355`): `ClosetCutscene.cpp:33-56` (`ClosetCutsceneObject`) and
-    /// `FogAdjustments.cpp:446` (`RPTClosetCutsceneBlurredBarsDespawn`) target only the **2D
-    /// blurred closet-bars post-process overlay** (`blurred_bars_hidden`), **not** the 3D
-    /// animated wardrobe/closet prop (`b_doo_pos` / `b_doo.mdl`), which remains visible
-    /// throughout `sankaku.dds` (`0..2576`) so James hides inside a solid wardrobe.
+    /// Ground truth (`sh2pc.exe` `0x0059990f..0x0059995f`):
+    /// - Clears draw bit `0x10` (`flag &= ~0x10`) ONLY on `kind == 0x201, id == 0` (`mkn_1_pos`)
+    ///   when `360.0 < _demo_frame < 1696.0` (SH2:EE `359.0 < _demo_frame < 1695.0`).
+    /// - **Never** hides `id == 1` (`mkn_2_pos`, the Mannequin Pyramid Head interacts with) and
+    ///   **never** hides `b_doo_pos` (`b_doo.mdl`, the 3D wardrobe prop — `ClosetCutscene.cpp:33-56`
+    ///   targets only the 2D blurred-bars overlay).
     #[inline]
     pub fn should_hide_actor(&self, actor_name: &str) -> bool {
         if !self.active {
             return false;
         }
         let clean = actor_name.trim_matches('\0').trim();
-        self.mannequin_despawned
-            && (clean.eq_ignore_ascii_case("mkn_1_pos") || clean.eq_ignore_ascii_case("mkn_2_pos"))
+        self.mannequin_despawned && clean.eq_ignore_ascii_case("mkn_1_pos")
     }
 }
 

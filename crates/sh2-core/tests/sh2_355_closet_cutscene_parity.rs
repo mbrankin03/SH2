@@ -70,10 +70,52 @@ fn sh2_355_wardrobe_b_doo_pos_remains_visible_past_frame_1695_and_at_bars_cam() 
         16.0 / 9.0,
     );
     assert!(at_bars_cam.blurred_bars_hidden);
+    // `sh2pc.exe` `0x0059990f..0x0059995f`: hides `id == 0` (`mkn_1_pos`) ONLY within
+    // `(359.0, 1695.0)`, NEVER `id == 1` (`mkn_2_pos`), and NEVER `b_doo_pos`.
+    let at_434 =
+        ClosetCutsceneFixState::evaluate(CS_APT_RPT_CLOSET_DEMO_NO, 434.6, -20_500.0, 16.0 / 9.0);
+    assert!(at_434.mannequin_despawned);
+    assert!(at_434.should_hide_actor("mkn_1_pos"));
     assert!(
-        !at_bars_cam.should_hide_actor("b_doo_pos"),
-        "3D wardrobe b_doo_pos must remain visible at CLOSET_BLURRED_BARS_HIDE_CAM_X"
+        !at_434.should_hide_actor("mkn_2_pos"),
+        "sh2pc.exe 0x00599949 checks id == 0 (mkn_1_pos) ONLY; mkn_2_pos must stay visible"
     );
+    assert!(
+        !at_1695.mannequin_despawned,
+        "sh2pc.exe 0x00599928 stops hiding mkn_1_pos at >= 1696.0 (SH2:EE 1695.0)"
+    );
+    assert!(!at_1695.should_hide_actor("mkn_1_pos"));
+    assert!(!at_1695.should_hide_actor("mkn_2_pos"));
+
+    let sankaku_path =
+        "../../Silent-Hill-2-Restless-Dreams_Win_EN_Full-Rip/Silent Hill 2/data/demo/sankaku1/sankaku.dds";
+    if std::path::Path::new(sankaku_path).exists() {
+        let info = find_drama_demo_by_no(CS_APT_RPT_CLOSET_DEMO_NO).unwrap();
+        let dds = sh2_assets::formats::demo::parse_demo_dds(&std::fs::read(sankaku_path).unwrap())
+            .unwrap();
+        let mut player = sh2_core::cutscene::DramaDemoPlayer::new(*info, dds, false);
+        for &f in &[434.6f32, 600.0] {
+            player.seek_to_frame(f, false);
+            let mkn1 = player
+                .actors
+                .iter()
+                .find(|a| a.actor_name == "mkn_1_pos")
+                .expect("mkn_1_pos in sankaku.dds");
+            let mkn2 = player
+                .actors
+                .iter()
+                .find(|a| a.actor_name == "mkn_2_pos")
+                .expect("mkn_2_pos in sankaku.dds");
+            assert!(
+                !mkn1.visible,
+                "mkn_1_pos (id=0) hidden in (359, 1695) at frame {f}"
+            );
+            assert!(
+                mkn2.visible,
+                "mkn_2_pos (id=1) must remain visible while PH drags it at frame {f}"
+            );
+        }
+    }
 }
 
 #[test]

@@ -322,7 +322,8 @@ fn sh2_354_blue_creek_toilet_wallet_sets_flag102_and_msg3_only_after_kitanai_dds
         assert!(matches!(orch.phase, CampaignPhase::ActiveGameplay));
         assert!(!fx_end.allow_gameplay_sim);
 
-        // Step 2 (`0x005976c9..0x0059773f`): sets `flag(102)` and shows wallet safe code `msg 3`.
+        // Step 2 (`0x005976c9..0x00597716`): shows wallet safe code `msg 3`; `flag(102)` is
+        // NOT set yet until dismissal (`0x0059771b..0x00597734`).
         let mut fx_msg = CampaignEffects::default();
         orch.step_into(
             &mut sim,
@@ -330,10 +331,13 @@ fn sh2_354_blue_creek_toilet_wallet_sets_flag102_and_msg3_only_after_kitanai_dds
             1.0 / 60.0,
             &mut fx_msg,
         );
-        assert!(sim.scenario.flags.get(ACT1_FLAG_WALLET_PULLED_FROM_TOILET));
         assert_eq!(fx_msg.stage_message, Some(3));
+        assert!(
+            !sim.scenario.flags.get(ACT1_FLAG_WALLET_PULLED_FROM_TOILET),
+            "flag(102) must be committed on msg 3 dismiss (`0x00597734`), not before"
+        );
 
-        // Step 3 (`0x0059776b`): dismiss `msg 3` -> unlock & finish.
+        // Step 3 (`0x0059771b..0x00597787`): dismiss `msg 3` -> commit `flag(102)`, unlock & finish.
         let mut fx_done = CampaignEffects::default();
         orch.step_into(
             &mut sim,
@@ -345,7 +349,80 @@ fn sh2_354_blue_creek_toilet_wallet_sets_flag102_and_msg3_only_after_kitanai_dds
             &mut fx_done,
         );
         assert!(fx_done.clear_message);
+        assert!(sim.scenario.flags.get(ACT1_FLAG_WALLET_PULLED_FROM_TOILET));
         assert!(!sim.scenario.prog_runner.is_running());
         assert!(fx_done.allow_gameplay_sim);
+    }
+}
+
+#[test]
+fn sh2_354_butterfly_hole_and_toilet_wallet_cancel_path_does_not_launch_demo_or_grant() {
+    // 1. Stage 7 #8 (`EvProgAnyoneInHole` `0x0059a8ed`): declining `EvSubQuestion(2)` with No
+    //    (`cancel_pressed` -> `PROG_KEY_B`) must NOT launch `ana.dds`, grant Clock Key (`28`),
+    //    or set `flag(79)` / `flag(540)`.
+    {
+        let (mut orch, mut sim) = new_campaign_at_stage(7);
+        sim.scenario.prog_runner.start(7, 8, 79);
+
+        let mut fx0 = CampaignEffects::default();
+        orch.step_into(
+            &mut sim,
+            &CampaignTickInput::default(),
+            1.0 / 60.0,
+            &mut fx0,
+        );
+        assert_eq!(fx0.stage_message, Some(2));
+
+        let mut fx_no = CampaignEffects::default();
+        orch.step_into(
+            &mut sim,
+            &CampaignTickInput {
+                cancel_pressed: true,
+                ..CampaignTickInput::default()
+            },
+            1.0 / 60.0,
+            &mut fx_no,
+        );
+        assert!(matches!(orch.phase, CampaignPhase::ActiveGameplay));
+        assert!(fx_no.clear_message);
+        assert_eq!(fx_no.stage_message, None);
+        assert!(!sim.scenario.inventory_mgr.has_item(ACT1_ITEM_CLOCK_KEY));
+        assert!(!sim.scenario.flags.get(ACT1_FLAG_BUTTERFLY_HOLE_TAKEN));
+        assert!(!sim.scenario.flags.get(540));
+        assert!(!sim.scenario.prog_runner.is_running());
+        assert!(fx_no.allow_gameplay_sim);
+    }
+
+    // 2. Stage 11 #5 (`EvProgWalletInToilet` `0x005975cb`): declining `EvSubQuestion(2)` with No
+    //    (`cancel_pressed` -> `PROG_KEY_B`) must NOT launch `kitanai.dds` or set `flag(102)`.
+    {
+        let (mut orch, mut sim) = new_campaign_at_stage(11);
+        sim.scenario.prog_runner.start(11, 5, 102);
+
+        let mut fx0 = CampaignEffects::default();
+        orch.step_into(
+            &mut sim,
+            &CampaignTickInput::default(),
+            1.0 / 60.0,
+            &mut fx0,
+        );
+        assert_eq!(fx0.stage_message, Some(2));
+
+        let mut fx_no = CampaignEffects::default();
+        orch.step_into(
+            &mut sim,
+            &CampaignTickInput {
+                cancel_pressed: true,
+                ..CampaignTickInput::default()
+            },
+            1.0 / 60.0,
+            &mut fx_no,
+        );
+        assert!(matches!(orch.phase, CampaignPhase::ActiveGameplay));
+        assert!(fx_no.clear_message);
+        assert_eq!(fx_no.stage_message, None);
+        assert!(!sim.scenario.flags.get(ACT1_FLAG_WALLET_PULLED_FROM_TOILET));
+        assert!(!sim.scenario.prog_runner.is_running());
+        assert!(fx_no.allow_gameplay_sim);
     }
 }

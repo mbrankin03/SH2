@@ -16,7 +16,8 @@ use crate::campaign::{ScriptedEnemyDespawn, ScriptedEnemySpawn};
 use crate::config::RiddleDifficulty;
 use crate::cutaway::CutawayOverlayEngine;
 use crate::events::stages_act1::{
-    act1_interact_toilet_wallet, act1_pickup_old_man_coin_courtyard, ACT1_FLAG_CANNED_JUICE_DROPPED,
+    act1_interact_toilet_wallet, act1_pickup_old_man_coin_courtyard,
+    ACT1_FLAG_CANNED_JUICE_DROPPED, ACT1_FLAG_WALLET_PULLED_FROM_TOILET,
 };
 use crate::events::{EventFlags, ProgContext, PuzzleState, PROG_KEY_A, PROG_KEY_B};
 use crate::inventory::InventoryManager;
@@ -120,9 +121,10 @@ pub(super) fn tick_blue_creek_bespoke(
         //     (`demo 17`) BEFORE setting `flag(102)` or displaying the safe combination (`msg 3`).
         //   - No (`PROG_KEY_B`, `0x005975cb`): clear `msg 2`, cancel `p.flag_set`, unlock & finish.
         // - Step `2` (resumes on the first `ActiveGameplay` tick after `kitanai.dds` finishes or
-        //   skips; `0x005976c9..0x0059773f`): set `flag(102)` (`0x1f7a9ec |= 0x40`) via
-        //   `act1_interact_toilet_wallet` and display the wallet safe-code message (`msg 3`).
-        // - Step `3` (`0x0059776b..0x00597787`): dismiss message, unlock player, finish.
+        //   skips; `0x005976c9..0x00597716`): display the wallet safe-code message (`msg 3`) via
+        //   `0x004a2870` while keeping `flag(102)` unset until dismissal.
+        // - Step `3` (`0x0059771b..0x00597787`): on A/B dismiss (`0x0047ed70 != -1`), clear message,
+        //   set `flag(102)` (`0x1f7a9ec |= 0x40` at `0x00597734`), unlock player, finish.
         (11, 5) => {
             match p.step {
                 0 => {
@@ -149,14 +151,19 @@ pub(super) fn tick_blue_creek_bespoke(
                 }
                 2 => {
                     p.locked = true;
-                    let res = act1_interact_toilet_wallet(true, riddle, puzzle, flags);
-                    out.active_message_id = Some(i32::from(res.message_id));
+                    let msg_id = if flags.get(ACT1_FLAG_WALLET_PULLED_FROM_TOILET) {
+                        4
+                    } else {
+                        3
+                    };
+                    out.active_message_id = Some(msg_id);
                     p.step = 3;
                     out.finished = false;
                 }
                 3 => {
                     if (down & (PROG_KEY_A | PROG_KEY_B)) != 0 {
                         out.active_message_id = None;
+                        flags.set(ACT1_FLAG_WALLET_PULLED_FROM_TOILET, true);
                         p.locked = false;
                         out.finished = true;
                     } else {

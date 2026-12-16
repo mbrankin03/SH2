@@ -112,7 +112,8 @@ pub(super) fn tick_wood_side_bespoke(
             true
         }
         // Stage 7 #9 (`sh2pc.exe` `0x0059abb0..0x0059ad9d`, `EvProgNooneInHole`, `demo 11` `ana`, `msg 3`):
-        // - Step `0` (`0x0059abcd..0x0059ac76`): lock player, play `ana.dds` (`demo 11`) first.
+        // - Step `0` (`0x0059abcd..0x0059ac76`): lock player, standing anim `0x65` (`0x0059abdb`),
+        //   play `ana.dds` (`demo 11`) first.
         // - Step `1` (resumes after `ana.dds` finishes or skips; `0x0059ace4` / `0x0059ad0c`):
         //   emit `EvSubMessage(3)`.
         // - Step `2` (`0x0059ad32..0x0059ad9d`): dismiss `msg 3`, unlock player, finish.
@@ -120,6 +121,7 @@ pub(super) fn tick_wood_side_bespoke(
             match p.step {
                 0 => {
                     p.locked = true;
+                    out.player_pickup_anim = Some(0x0065);
                     out.active_message_id = None;
                     out.requested_demo = Some(11);
                     p.step = 1;

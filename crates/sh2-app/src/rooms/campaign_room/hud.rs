@@ -297,6 +297,9 @@ pub(super) fn render_hud(
         if show_red_cross && !has_cutaway {
             crate::ingame_menus::ensure_red_cross_tex_loaded(state);
         }
+        if has_interactive_overlay {
+            crate::ingame_menus::ensure_carsol_tex_loaded(state);
+        }
         let fade_u8 = if fade_alpha > 0.005 {
             (fade_alpha.clamp(0.0, 1.0) * 255.0).round() as u8
         } else {
@@ -308,6 +311,24 @@ pub(super) fn render_hud(
                 .cached_red_cross_tex
                 .as_ref()
                 .map(|(w, h, rgba)| (rgba.as_slice(), *w, *h))
+        } else {
+            None
+        };
+        let carsol_tex = if has_interactive_overlay {
+            state
+                .ingame_menus
+                .cached_map_cursor
+                .as_ref()
+                .map(|(w, h, rgba)| (rgba.as_slice(), *w, *h))
+        } else {
+            None
+        };
+        let cutaway_cursor_rect = if has_cutaway && has_interactive_overlay {
+            cutaway::active_cutaway_cursor_rect(
+                state,
+                state.menu_rasterizer.width,
+                state.menu_rasterizer.height,
+            )
         } else {
             None
         };
@@ -323,9 +344,23 @@ pub(super) fn render_hud(
         if let Some(ref panel) = active_elevator {
             h.write_u8(1);
             h.write_str(&format!("{panel:?}"));
+            h.write_opt_texture(carsol_tex);
+            if let Some(r) = cutaway_cursor_rect {
+                h.write_u32(r.offset_x.to_bits());
+                h.write_u32(r.offset_y.to_bits());
+                h.write_u32(r.draw_width.to_bits());
+                h.write_u32(r.draw_height.to_bits());
+            }
         } else if let Some(ref puzzle_hud) = active_puzzle_hud {
             h.write_u8(2);
             h.write_str(&format!("{puzzle_hud:?}"));
+            h.write_opt_texture(carsol_tex);
+            if let Some(r) = cutaway_cursor_rect {
+                h.write_u32(r.offset_x.to_bits());
+                h.write_u32(r.offset_y.to_bits());
+                h.write_u32(r.draw_width.to_bits());
+                h.write_u32(r.draw_height.to_bits());
+            }
         } else {
             h.write_u8(0);
         }
@@ -363,9 +398,19 @@ pub(super) fn render_hud(
                     .draw(rc_tex, &mut state.menu_rasterizer);
             }
             if let Some(ref panel) = active_elevator {
-                sh2_ui::draw_elevator_panel_hud(panel, font, &mut state.menu_rasterizer);
+                sh2_ui::draw_elevator_panel_hud(
+                    panel,
+                    carsol_tex,
+                    cutaway_cursor_rect,
+                    &mut state.menu_rasterizer,
+                );
             } else if let Some(ref puzzle_hud) = active_puzzle_hud {
-                sh2_ui::draw_puzzle_hud(puzzle_hud, font, &mut state.menu_rasterizer);
+                sh2_ui::draw_puzzle_hud(
+                    puzzle_hud,
+                    carsol_tex,
+                    cutaway_cursor_rect,
+                    &mut state.menu_rasterizer,
+                );
             }
             if let Some(ref text) = active_msg {
                 // Exact 1:1 `EvSubPictureFilter` (`0x001acdf0`) + `EvSubPictureEnd` (`0x001ace70`,

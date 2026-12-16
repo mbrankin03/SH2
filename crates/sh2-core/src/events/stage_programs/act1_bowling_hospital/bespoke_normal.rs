@@ -168,7 +168,7 @@ pub(super) fn tick_normal_bespoke(
         }
         // Stage 20 #11 (`0x0058f910` / `0x0058ea40`): Brookhaven 3F Patient Wing Keypad (`EvProgSetPassNumberT`).
         (20, 11) => {
-            puzzles_act1::tick_hospital_wing_keypad(p, down, flags, riddle, out);
+            puzzles_act1::tick_hospital_wing_keypad(p, down, flags, riddle, overlay, out);
             true
         }
         // Stage 21 #1 (`0x0058d2b0` / `0x0058c650`): Brookhaven Hospital Normal Elevator Panel.

@@ -82,7 +82,7 @@ pub(super) fn tick_bespoke(
         _ => {}
     }
     match p.stage {
-        28..=30 => society_delusion::tick_bespoke(p, down, flags, puzzle, inventory, out),
+        28..=30 => society_delusion::tick_bespoke(p, down, flags, puzzle, inventory, overlay, out),
         31..=33 => prison::tick_bespoke(p, down, flags, inventory, overlay, out),
         _ => false,
     }

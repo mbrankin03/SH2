@@ -98,7 +98,9 @@ pub use playtest_overlay::{
     draw_playtest_overlay, draw_playtest_overlay_at, measure_playtest_overlay, PlaytestOverlayRect,
     PLAYTEST_OVERLAY_MARGIN_PX,
 };
-pub use puzzle_hud::{draw_elevator_panel_hud, draw_puzzle_hud, gs_tint_to_rgba};
+pub use puzzle_hud::{
+    draw_elevator_panel_hud, draw_puzzle_hud, gs_tint_to_rgba, CutawayCursorRect, CARSOL_TEX_PATH,
+};
 pub use results::{draw_results_screen, results_render_fingerprint, ResultsRowData, ResultsScreen};
 pub use save_load::{
     draw_save_load_screen, SaveAddInfoMode, SaveLoadAction, SaveLoadConfig, SaveLoadMode,

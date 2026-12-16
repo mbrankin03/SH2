@@ -69,7 +69,8 @@ impl CombatArena {
         &self,
         collision: Option<&CollisionWorld>,
     ) -> bool {
-        let p_eye = self.player_position + Vec3::new(0.0, -1000.0, 0.0);
+        let p_eye = self.player_position
+            + Vec3::new(0.0, crate::combat::FALLBACK_WEAPON_CHEST_Y_OFFSET_MM, 0.0);
         self.find_stomp_target_with_los(|enemy_pos| {
             Self::has_clear_los(p_eye, enemy_pos + Vec3::new(0.0, -300.0, 0.0), collision)
         })
@@ -127,7 +128,8 @@ impl CombatArena {
             self.locked_target_idx = None;
             return;
         }
-        let p_eye = self.player_position + Vec3::new(0.0, -1000.0, 0.0);
+        let p_eye = self.player_position
+            + Vec3::new(0.0, crate::combat::FALLBACK_WEAPON_CHEST_Y_OFFSET_MM, 0.0);
         match self.player.mode {
             CombatMode::Stomp => {
                 // `lower_kick` (`0x0021f480` L1461): turn toward the downed stomp target.

@@ -47,6 +47,7 @@ pub use tables::{
     filter_tank_stick_3d, LocomotionState, DIRECTION_OFFSET_EASE_RUN_RAD_PER_SEC,
     DIRECTION_OFFSET_EASE_WALK_RAD_PER_SEC, GREAT_KNIFE_BACK_SPEEDS,
     GREAT_KNIFE_QUICK_TURN_SPEED_RAD_PER_SEC, GREAT_KNIFE_STRAFE_SPEEDS, GREAT_KNIFE_WALK_SPEEDS,
+    HEEL_STRIKE_FRAMES_GREAT_KNIFE, HEEL_STRIKE_FRAMES_STANDARD, HEEL_STRIKE_FRAMES_TURN,
     MARIA_COMPANION_SPEED_MULTIPLIER, MIN_FOOTSTEP_INTERVAL_SECS, QUICK_TURN_SPEED_RAD_PER_SEC,
     SH2_WORLD_UNIT_SCALE, WALL_F_MIN_SPEED_MPS, WALL_F_NORMAL_DOT_THRESHOLD,
     WATER_SPEED_MULTIPLIER, WATER_TURN_MULTIPLIER,
@@ -88,6 +89,9 @@ pub struct PlayerLocomotionController {
     pub(crate) footstep_phase: f32,
     /// Minimum inter-step debounce timer in seconds (`SH2:EE DoubleFootstepFix.cpp` mitigation).
     pub(crate) footstep_cooldown: f32,
+    /// When `true`, gates `MIN_FOOTSTEP_INTERVAL_SECS` (`SH2:EE DoubleFootstepFix.cpp`) active.
+    /// Defaults to `false` (strict 1:1 Vanilla PS2 `PlayerCheckSoundLower` `0x002843f0`).
+    pub enable_double_footstep_fix: bool,
     /// Elapsed 30 fps frame counter while in `LocomotionState::WallF` (`lower_wall_f_3d` `0x0011a170`).
     pub(crate) wall_f_frame: f32,
     /// Elapsed 30 fps frame counter while in `LocomotionState::Fall` (`lower_fall` `0x0021f5c0`).
@@ -128,6 +132,7 @@ impl PlayerLocomotionController {
             allowed_states: get_allowed_transitions(LocomotionState::Stand),
             footstep_phase: 0.0,
             footstep_cooldown: 0.0,
+            enable_double_footstep_fix: false,
             wall_f_frame: 0.0,
             fall_frame: 0.0,
             decelerating_from_run: false,
@@ -488,7 +493,11 @@ impl PlayerLocomotionController {
         let delta_y = input.fall_velocity * SH2_WORLD_UNIT_SCALE;
         let delta_position = Vec3::new(delta_x, delta_y, delta_z);
 
-        let (footstep_triggered, footstep_volume) = self.step_footsteps(dt);
+        let (footstep_triggered, footstep_volume) = self.step_footsteps(
+            dt,
+            input.is_great_knife,
+            self.enable_double_footstep_fix || input.enable_double_footstep_fix,
+        );
 
         let turn_speed = if dt > 0.0 {
             wrap_angle(*current_yaw - initial_yaw) / dt

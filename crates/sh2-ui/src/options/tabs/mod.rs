@@ -17,9 +17,9 @@ impl OptionsMenu {
             OptionsTab::Video => 39,
             OptionsTab::Audio => {
                 if self.audio_pack_status.both_detected() {
-                    13
+                    14
                 } else {
-                    12
+                    13
                 }
             }
             OptionsTab::Controls => 18,
@@ -417,7 +417,15 @@ impl OptionsMenu {
                     "OFF (Vanilla)"
                 }),
             )),
-            12 if self.audio_pack_status.both_detected() => {
+            12 => Some((
+                "Double Footstep Fix",
+                Cow::Borrowed(if a.enable_double_footstep_fix {
+                    "ON (SH2:EE 0.20s)"
+                } else {
+                    "OFF (Vanilla PS2)"
+                }),
+            )),
+            13 if self.audio_pack_status.both_detected() => {
                 Some(("Audio Pack", Cow::Borrowed(a.audio_pack_source.label())))
             }
             _ => None,

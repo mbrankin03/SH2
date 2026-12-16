@@ -11,7 +11,8 @@ use super::control_2d::{
 use super::tables::{
     state_bit, DIRECTION_OFFSET_EASE_RUN_RAD_PER_SEC, DIRECTION_OFFSET_EASE_WALK_RAD_PER_SEC,
     GREAT_KNIFE_BACK_SPEEDS, GREAT_KNIFE_QUICK_TURN_SPEED_RAD_PER_SEC, GREAT_KNIFE_STRAFE_SPEEDS,
-    GREAT_KNIFE_WALK_SPEEDS, MIN_FOOTSTEP_INTERVAL_SECS, QUICK_TURN_SPEED_RAD_PER_SEC,
+    GREAT_KNIFE_WALK_SPEEDS, HEEL_STRIKE_FRAMES_GREAT_KNIFE, HEEL_STRIKE_FRAMES_STANDARD,
+    HEEL_STRIKE_FRAMES_TURN, MIN_FOOTSTEP_INTERVAL_SECS, QUICK_TURN_SPEED_RAD_PER_SEC,
     WATER_TURN_MULTIPLIER,
 };
 use super::{LocomotionInput, LocomotionState, PlayerLocomotionController};
@@ -458,14 +459,30 @@ impl PlayerLocomotionController {
         }
     }
 
-    /// Advances the 24-frame gait footstep cadence and heel-strike trigger debounce
-    /// (`sh2pc.exe` `0x54A9A0` / `0x5495C0`, `SH2:EE DoubleFootstepFix.cpp`).
-    pub(crate) fn step_footsteps(&mut self, dt: f32) -> (bool, f32) {
+    /// Advances the 24-frame gait footstep cadence (`SLUS_202.28` `Chacter/m3_play_efect.c`
+    /// `PlayerCheckSoundLower` `0x002843f0:254-272`, `sh2pc.exe` `0x54A9A0` / `0x5495C0`).
+    ///
+    /// - `TurnLeft` / `TurnRight` (`DAT_003c7f51 == 6 || 7`): heel-strike frames `6` & `13` (`0xd`), volume `0.5`.
+    /// - Moving states (`8..=16`) with Great Knife (`DAT_003c8408 == 8`): heel-strike frames `3` & `14` (`0xe`).
+    /// - Moving states (`8..=16`) standard: heel-strike frames `5` & `17` (`0x11`).
+    /// - Volume: `0.8` (`0x3f4ccccd`) when running (`10 < DAT_003c7f51`), `0.5` (`0x3f000000`) otherwise.
+    /// - `enable_double_footstep_fix`: gates the `0.20 s` `SH2:EE DoubleFootstepFix.cpp` cooldown
+    ///   (off in strict 1:1 Vanilla PS2 mode).
+    pub(crate) fn step_footsteps(
+        &mut self,
+        dt: f32,
+        is_great_knife: bool,
+        enable_double_footstep_fix: bool,
+    ) -> (bool, f32) {
         self.footstep_cooldown = (self.footstep_cooldown - dt).max(0.0);
         let mut footstep_triggered = false;
         let footstep_volume = if self.state.is_running() { 0.8 } else { 0.5 };
+        let is_turning_in_place = matches!(
+            self.state,
+            LocomotionState::TurnLeft | LocomotionState::TurnRight
+        );
 
-        if self.state.is_moving() && self.speed_mps > 0.1 {
+        if (self.state.is_moving() && self.speed_mps > 0.1) || is_turning_in_place {
             let effective_anim_fps = match self.state {
                 LocomotionState::Walk => {
                     let ty = (self.speed_mps / 1.5).clamp(0.0, 1.0);
@@ -487,22 +504,31 @@ impl PlayerLocomotionController {
             let prev_phase = self.footstep_phase;
             self.footstep_phase += dt * stride_freq;
 
-            // Authentic heel-strike phases in the 24-frame gait cycle: frames 5 and 17.
-            const HEEL_STRIKE_1: f32 = 5.0 / 24.0;
-            const HEEL_STRIKE_2: f32 = 17.0 / 24.0;
+            let [frame1, frame2] = if is_turning_in_place {
+                HEEL_STRIKE_FRAMES_TURN
+            } else if is_great_knife {
+                HEEL_STRIKE_FRAMES_GREAT_KNIFE
+            } else {
+                HEEL_STRIKE_FRAMES_STANDARD
+            };
+            let heel_strike_1 = frame1 / 24.0;
+            let heel_strike_2 = frame2 / 24.0;
 
-            let crossed_heel_strike = (prev_phase < HEEL_STRIKE_1
-                && self.footstep_phase >= HEEL_STRIKE_1)
-                || (prev_phase < HEEL_STRIKE_2 && self.footstep_phase >= HEEL_STRIKE_2)
-                || (self.footstep_phase >= 1.0 + HEEL_STRIKE_1);
+            let crossed_heel_strike = (prev_phase < heel_strike_1
+                && self.footstep_phase >= heel_strike_1)
+                || (prev_phase < heel_strike_2 && self.footstep_phase >= heel_strike_2)
+                || (self.footstep_phase >= 1.0 + heel_strike_1);
 
             if self.footstep_phase >= 1.0 {
                 self.footstep_phase %= 1.0;
             }
 
-            if crossed_heel_strike && self.footstep_cooldown <= 0.0 {
+            let cooldown_ok = !enable_double_footstep_fix || self.footstep_cooldown <= 0.0;
+            if crossed_heel_strike && cooldown_ok {
                 footstep_triggered = true;
-                self.footstep_cooldown = MIN_FOOTSTEP_INTERVAL_SECS;
+                if enable_double_footstep_fix {
+                    self.footstep_cooldown = MIN_FOOTSTEP_INTERVAL_SECS;
+                }
             }
         } else {
             self.footstep_phase = 0.0;

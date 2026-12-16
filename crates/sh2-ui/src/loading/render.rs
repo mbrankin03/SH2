@@ -7,7 +7,9 @@ use super::{
     FootstepPrint, LoadingScreen, LoadingScreenMode, FOOTSTEP_UV_MAX, FOOTSTEP_UV_MIN,
     NOW_LOADING_NORM_X, NOW_LOADING_NORM_Y,
 };
-use crate::atlas_font::{AtlasFont, Sh2TextColor};
+use crate::atlas_font::{
+    AtlasFont, Sh2TextColor, PS2_FONT_ATLAS_CELL_HEIGHT_VIRTUAL, PS2_NORMAL_FONT_HEIGHT,
+};
 use crate::font::TextRasterizer;
 
 impl LoadingScreen {
@@ -51,10 +53,14 @@ impl LoadingScreen {
             draw_footstep_silhouette(rast, sprite, scr_x, scr_y, step, print_scale);
         }
 
-        // `"NOW LOADING..."` (`common_msg_e.mes` ID 25) at `(480/640 * W, 424/480 * H)`, `fontWide(16, 24)`
+        // `"NOW LOADING..."` (`common_msg_e.mes` ID 25) at `(480/640 * W, 424/480 * H)`,
+        // `sh2pc.exe` `FUN_00406be0`: `fontCrushOn()` + `fontWide(16, 24)` (`0x10, 0x18`).
+        // Scale `24` virtual glyph px by the `32/30` atlas cell-to-glyph ratio (`compute_ps2_subtitle_layout`).
         let text_x = (rast.width as f32 * NOW_LOADING_NORM_X).round() as usize;
         let text_y = (rast.height as f32 * NOW_LOADING_NORM_Y).round() as usize;
-        let text_h = (24.0 * scale_y * 0.7).round().max(11.0) as usize;
+        let small_cell_h =
+            PS2_FONT_ATLAS_CELL_HEIGHT_VIRTUAL * (24.0 / PS2_NORMAL_FONT_HEIGHT as f32);
+        let text_h = (small_cell_h * scale_y).round().max(11.0) as usize;
 
         if self.load_completed
             && self.elapsed_seconds >= self.min_duration
@@ -98,8 +104,12 @@ impl LoadingScreen {
         if alpha_u8 > 0 {
             let text_x = (self.ps2_text_x_512 as f32 * scale_x).round().max(0.0) as usize;
             let text_y = (self.ps2_text_y_480 as f32 * scale_y).round().max(0.0) as usize;
-            // `\h` half-size font in `SLUS_202.28` (`0x39c5e0` = `"\c\hNow loading"`).
-            let text_h = (24.0 * scale_y * 0.7).round().max(11.0) as usize;
+            // `SLUS_202.28` `NowLoadingDraw` (`0x00299170`) draws `0x39c5e0` = `"\c\hNow loading"`
+            // with `FontSize[0]` (`20×30`, `PS2_FONT_ATLAS_CELL_HEIGHT_VIRTUAL = 32.0`); `\h`
+            // (`dicSetStr` `0x00171220:193-194`) selects half-width ASCII mode, not reduced height.
+            let text_h = (PS2_FONT_ATLAS_CELL_HEIGHT_VIRTUAL * scale_y)
+                .round()
+                .max(11.0) as usize;
             let col = [255, 255, 255, alpha_u8];
             font.draw_line_centered(
                 rast,

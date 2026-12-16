@@ -78,10 +78,30 @@ pub const GREAT_KNIFE_STRAFE_SPEEDS: [f32; 24] = [
     0.0, 0.0, 0.225, 0.675, 0.9, 1.2, 1.35, 1.05,
 ];
 
+/// Authentic standard locomotion heel-strike frames (`5` and `17` / `0x11` in the 24-frame cycle).
+///
+/// Ground truth: `SLUS_202.28` `Chacter/m3_play_efect.c` `PlayerCheckSoundLower` (`0x002843f0:266-267`),
+/// used for `Back`, `Walk`, `StrafeLeftWalk`, `StrafeRightWalk`, `Run1..3`, `StrafeLeftRun`, and
+/// `StrafeRightRun` when not carrying the Great Knife (`DAT_003c8408 != 8`).
+pub const HEEL_STRIKE_FRAMES_STANDARD: [f32; 2] = [5.0, 17.0];
+
+/// Authentic Great Knife (`DAT_003c8408 == 8`) heel-strike frames (`3` and `14` / `0x0e` in the
+/// 24-frame cycle).
+///
+/// Ground truth: `SLUS_202.28` `Chacter/m3_play_efect.c` `PlayerCheckSoundLower` (`0x002843f0:261-263`).
+pub const HEEL_STRIKE_FRAMES_GREAT_KNIFE: [f32; 2] = [3.0, 14.0];
+
+/// Authentic in-place turn (`TurnLeft` / `TurnRight`, `DAT_003c7f51 == 6 || 7`) heel-strike frames
+/// (`6` and `13` / `0x0d` in the 24-frame cycle).
+///
+/// Ground truth: `SLUS_202.28` `Chacter/m3_play_efect.c` `PlayerCheckSoundLower` (`0x002843f0:254-256`).
+pub const HEEL_STRIKE_FRAMES_TURN: [f32; 2] = [6.0, 13.0];
+
 /// Minimum time interval in seconds between consecutive footstep triggers (`SH2:EE DoubleFootstepFix.cpp` mitigation).
 ///
-/// Prevents the double-footstep glitch when transitioning rapidly between `Stand`, `Walk`, and `Run`
-/// or when gait phase crosses a threshold on adjacent animation transition frames.
+/// Gated behind [`crate::config::AudioOptions::enable_double_footstep_fix`] (defaults to `false`
+/// for strict 1:1 Vanilla PS2/PC parity, since `SLUS_202.28` `PlayerCheckSoundLower` `0x002843f0`
+/// has no inter-step cooldown).
 pub const MIN_FOOTSTEP_INTERVAL_SECS: f32 = 0.20;
 
 /// Locomotion state flags matching PS2 lower-body state machine.

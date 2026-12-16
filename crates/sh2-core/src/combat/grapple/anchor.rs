@@ -24,72 +24,87 @@ pub struct GrappleAnchor {
 }
 
 impl GrappleAnchor {
-    /// Retrieve the authentic PS2 grapple anchor configuration for a creature species.
-    pub const fn for_species(species: BestiaryId) -> Self {
+    /// Returns the authentic PS2 grapple anchor for species that possess a Type-6 hugging/grapple
+    /// attack in `SLUS_202.28` (`PlayerCheckHuggingAttack` `0x00110070`, `Chacter/m3_play.c:5010-5028`;
+    /// `PlayerMove` `0x0021f7a8..0x0021fc18`, `Chacter/m3_play_common.c:1612-1630`; `hugging_pos[5]`
+    /// at `0x0034c200`).
+    ///
+    /// Returns `None` for `LyingFigure`, `Mannequin`, `BubbleHeadNurse`, `Mandarin`, and `Creeper`,
+    /// which have no `PlayerCheckHuggedPos` / Type-6 hug attacks in `SLUS_202.28` or `sh2pc.exe`.
+    #[must_use]
+    pub const fn try_for_species(species: BestiaryId) -> Option<Self> {
         match species {
-            BestiaryId::LyingFigure => Self {
-                forward_dist: 450.0,
-                lateral_dist: 0.0,
-                vertical_offset: 0.0,
-                default_height_offset: 0.0,
-                struggle_clip: JamesBasicClips::STRUGGLE_TORSO,
-            },
-            BestiaryId::Mannequin | BestiaryId::BubbleHeadNurse => Self {
-                forward_dist: 400.0,
-                lateral_dist: 0.0,
-                vertical_offset: 0.0,
-                default_height_offset: 0.0,
-                struggle_clip: JamesBasicClips::STRUGGLE_TORSO,
-            },
-            BestiaryId::PyramidHead => Self {
+            BestiaryId::PyramidHead => Some(Self {
                 forward_dist: PS2_HUGGING_POS[1][2],
                 lateral_dist: PS2_HUGGING_POS[1][0],
                 vertical_offset: 0.0,
                 default_height_offset: 0.0,
                 struggle_clip: JamesBasicClips::STRUGGLE_CHOKE_LIFT,
-            },
-            BestiaryId::AbstractDaddy => Self {
+            }),
+            BestiaryId::AbstractDaddy => Some(Self {
                 forward_dist: PS2_HUGGING_POS[2][2],
                 lateral_dist: PS2_HUGGING_POS[2][0],
                 vertical_offset: 0.0,
                 default_height_offset: 0.0,
                 struggle_clip: JamesBasicClips::STRUGGLE_DADDY,
-            },
-            BestiaryId::FleshLips => Self {
+            }),
+            BestiaryId::FleshLips => Some(Self {
                 forward_dist: PS2_HUGGING_POS[0][2],
                 lateral_dist: PS2_HUGGING_POS[0][0],
                 vertical_offset: -PS2_HUGGING_POS[0][1],
                 default_height_offset: -PS2_HUGGING_POS[0][1],
                 struggle_clip: JamesBasicClips::STRUGGLE_OVERHEAD,
-            },
+            }),
+            BestiaryId::MaryBoss => Some(Self {
+                forward_dist: PS2_HUGGING_POS[4][2],
+                lateral_dist: PS2_HUGGING_POS[4][0],
+                vertical_offset: -PS2_HUGGING_POS[4][1],
+                default_height_offset: -PS2_HUGGING_POS[4][1],
+                struggle_clip: JamesBasicClips::STRUGGLE_CHOKE_MARY,
+            }),
+            BestiaryId::LyingFigure
+            | BestiaryId::Mannequin
+            | BestiaryId::BubbleHeadNurse
+            | BestiaryId::Mandarin
+            | BestiaryId::Creeper => None,
+        }
+    }
+
+    /// Retrieve the authentic PS2 grapple anchor configuration for a creature species.
+    ///
+    /// Species with Type-6 hug attacks (`PyramidHead`, `AbstractDaddy`, `FleshLips`, `MaryBoss`)
+    /// use exact `SLUS_202.28` `hugging_pos[5]` (`0x0034c200`) vectors. Non-grappling species
+    /// (`LyingFigure`, `Mannequin`, `BubbleHeadNurse`, `Mandarin`, `Creeper`) have no hug attack in
+    /// `PlayerCheckHuggingAttack` (`0x00110070`) and therefore report zero grapple offset
+    /// (`forward_dist = 0.0`, `lateral_dist = 0.0`), preserving only baseline render elevation.
+    pub const fn for_species(species: BestiaryId) -> Self {
+        if let Some(anchor) = Self::try_for_species(species) {
+            return anchor;
+        }
+        match species {
             BestiaryId::Mandarin => Self {
-                forward_dist: 450.0,
+                forward_dist: 0.0,
                 lateral_dist: 0.0,
-                vertical_offset: -1000.0,
-                default_height_offset: -1000.0,
+                vertical_offset: 0.0,
+                default_height_offset: 0.0,
                 struggle_clip: JamesBasicClips::STRUGGLE_TORSO,
             },
             BestiaryId::Creeper => Self {
-                forward_dist: 80.0,
+                forward_dist: 0.0,
                 lateral_dist: 0.0,
                 vertical_offset: 0.0,
                 default_height_offset: 0.0,
                 struggle_clip: JamesBasicClips::STRUGGLE_LEG,
             },
-            BestiaryId::MaryBoss => Self {
-                forward_dist: PS2_HUGGING_POS[4][2],
-                lateral_dist: PS2_HUGGING_POS[4][0],
-                vertical_offset: -PS2_HUGGING_POS[4][1],
-                default_height_offset: -1496.4872,
-                struggle_clip: JamesBasicClips::STRUGGLE_CHOKE_MARY,
-            },
+            _ => Self::default_fallback(),
         }
     }
 
-    /// Default fallback anchor for unspecified creature IDs.
+    /// Zero-offset fallback anchor for non-grappling or unspecified creature IDs
+    /// (`SLUS_202.28` `PlayerCheckHuggingAttack` `0x00110070` returns immediately for non-hug IDs).
     pub const fn default_fallback() -> Self {
         Self {
-            forward_dist: 250.0,
+            forward_dist: 0.0,
             lateral_dist: 0.0,
             vertical_offset: 0.0,
             default_height_offset: 0.0,

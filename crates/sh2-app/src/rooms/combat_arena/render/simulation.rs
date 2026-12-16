@@ -25,6 +25,12 @@ pub(super) fn step_simulation_and_audio(
 ) -> u32 {
     state.sim_core.combat_search_view_suppressed =
         state.combat_arena.player.mode != sh2_core::CombatMode::Free;
+    state.sim_core.locomotion.enable_double_footstep_fix = state
+        .menu_ctrl
+        .options_menu
+        .original_config
+        .audio
+        .enable_double_footstep_fix;
     super::super::camera_wiring::sync_camera_enemies_for_tick(state);
     let ticks_processed = state.sim_core.update(dt);
     let combat_pad_edges = if ticks_processed > 0 {

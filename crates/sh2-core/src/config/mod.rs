@@ -128,6 +128,7 @@ impl AppConfig {
                 self.audio.enable_dynamic_room_acoustics = false;
                 self.audio.enable_restored_cut_audio = false;
                 self.audio.enable_chainsaw_sound_fix = false;
+                self.audio.enable_double_footstep_fix = false;
                 self.audio.audio_pack_source = AudioPackPreference::Ps2Original;
                 self.controls.default_camera_mode = GameplayCameraMode::ClassicPs2Rail;
                 self.controls.camera_cycle_preset = CameraCyclePreset::ClassicOnly;
@@ -191,6 +192,7 @@ impl AppConfig {
                 self.audio.enable_dynamic_room_acoustics = false;
                 self.audio.enable_restored_cut_audio = true;
                 self.audio.enable_chainsaw_sound_fix = true;
+                self.audio.enable_double_footstep_fix = true;
                 self.audio.audio_pack_source = AudioPackPreference::Sh2eeLossless;
                 self.controls.default_camera_mode = GameplayCameraMode::ClassicPs2Rail;
                 self.controls.camera_cycle_preset = CameraCyclePreset::ClassicOnly;
@@ -254,6 +256,7 @@ impl AppConfig {
                 self.audio.enable_dynamic_room_acoustics = true;
                 self.audio.enable_restored_cut_audio = true;
                 self.audio.enable_chainsaw_sound_fix = true;
+                self.audio.enable_double_footstep_fix = true;
                 self.audio.audio_pack_source = AudioPackPreference::Auto;
                 self.controls.default_camera_mode = GameplayCameraMode::OverTheShoulder;
                 self.controls.camera_cycle_preset = CameraCyclePreset::AllThree;
@@ -320,6 +323,7 @@ impl AppConfig {
             && !self.audio.enable_dynamic_room_acoustics
             && !self.audio.enable_restored_cut_audio
             && !self.audio.enable_chainsaw_sound_fix
+            && !self.audio.enable_double_footstep_fix
             && self.controls.default_camera_mode == GameplayCameraMode::ClassicPs2Rail
             && !self.controls.enable_analog_trigger_rowing
             && self.controls.combat_input_mode == CombatInputMode::Ps2Pressure
@@ -374,6 +378,7 @@ impl AppConfig {
             && !self.audio.enable_dynamic_room_acoustics
             && self.audio.enable_restored_cut_audio
             && self.audio.enable_chainsaw_sound_fix
+            && self.audio.enable_double_footstep_fix
             && self.controls.default_camera_mode == GameplayCameraMode::ClassicPs2Rail
             && !self.controls.enable_analog_trigger_rowing
             && self.controls.combat_input_mode == CombatInputMode::Sh2eeTapHold
@@ -428,6 +433,7 @@ impl AppConfig {
             && self.audio.enable_dynamic_room_acoustics
             && self.audio.enable_restored_cut_audio
             && self.audio.enable_chainsaw_sound_fix
+            && self.audio.enable_double_footstep_fix
             && self.controls.default_camera_mode == GameplayCameraMode::OverTheShoulder
             && self.controls.enable_analog_trigger_rowing
             && self.controls.combat_input_mode == CombatInputMode::NativeZeroLatency

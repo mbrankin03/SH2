@@ -233,7 +233,8 @@ impl CombatArena {
         let feet_x = self.player_position.x + forward.x * 250.0;
         let feet_z = self.player_position.z + forward.z * 250.0;
         let player_y = self.player_position.y;
-        let p_eye = self.player_position + Vec3::new(0.0, -1000.0, 0.0);
+        let p_eye = self.player_position
+            + Vec3::new(0.0, crate::combat::FALLBACK_WEAPON_CHEST_Y_OFFSET_MM, 0.0);
 
         for idx in 0..self.ai.enemies.len() {
             if isolated_idx.is_some_and(|only| only != idx) {

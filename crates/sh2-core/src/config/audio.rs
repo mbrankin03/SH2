@@ -316,6 +316,13 @@ pub struct AudioOptions {
     /// Defaults to `false` for strict 1:1 Vanilla PS2/PC parity.
     #[serde(default)]
     pub enable_chainsaw_sound_fix: bool,
+    /// Enable SH2:EE Double Footstep Fix (`Patches/DoubleFootstepFix.cpp`, `SH2-351`): enforces a
+    /// `0.20 s` minimum inter-step cooldown to prevent double-footstep triggers across rapid
+    /// `Stand`/`Walk`/`Run` gait transitions.
+    /// Defaults to `false` for strict 1:1 Vanilla PS2/PC parity (`SLUS_202.28`
+    /// `PlayerCheckSoundLower` `0x002843f0` has no cooldown).
+    #[serde(default)]
+    pub enable_double_footstep_fix: bool,
 }
 
 impl Default for AudioOptions {
@@ -334,6 +341,7 @@ impl Default for AudioOptions {
             audio_pack_source: AudioPackSource::default(),
             enable_restored_cut_audio: false,
             enable_chainsaw_sound_fix: false,
+            enable_double_footstep_fix: false,
         }
     }
 }

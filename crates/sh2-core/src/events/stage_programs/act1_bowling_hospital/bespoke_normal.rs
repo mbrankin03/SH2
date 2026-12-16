@@ -149,7 +149,9 @@ pub(super) fn tick_normal_bespoke(
         // Stage 20 #8 (`0x0058dee0`): Shower Drain key fishing with Hair+Needle combo `87` (`EvProgFishKey`).
         (20, 8) => {
             p.locked = true;
-            match act1_interact_shower_drain(Some(ACT1_COMBO_HAIR_AND_NEEDLE), flags, inventory) {
+            match p.with_pre_consumed_item(inventory, |inv| {
+                act1_interact_shower_drain(Some(ACT1_COMBO_HAIR_AND_NEEDLE), flags, inv)
+            }) {
                 Act1ShowerDrainOutcome::FishedElevatorKey => {
                     out.requested_demo = Some(37);
                 }

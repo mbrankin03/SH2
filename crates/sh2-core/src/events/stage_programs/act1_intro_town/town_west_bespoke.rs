@@ -171,7 +171,11 @@ pub(super) fn tick_town_west_bespoke(
             match p.step {
                 0 => {
                     p.locked = true;
-                    if !inventory.has_item(TOWN_WEST_ITEM_WRENCH) {
+                    // `ACT1_TOWN_WEST_EVENT_LIST[22]` has `consume_item == 1` (`item 58` Wrench),
+                    // so `EventEngine::step` pre-consumes it before `ev_prog[17]` starts (`SH2-352`).
+                    if !p.was_item_pre_consumed(TOWN_WEST_ITEM_WRENCH)
+                        && !inventory.has_item(TOWN_WEST_ITEM_WRENCH)
+                    {
                         p.flag_set = false;
                         p.locked = false;
                         out.finished = true;
@@ -180,6 +184,7 @@ pub(super) fn tick_town_west_bespoke(
                     out.player_pickup_anim = Some(0x4e21);
                     overlay.set_picture(Some("out_statuebox"), flags);
                     inventory.item_lose(TOWN_WEST_ITEM_WRENCH);
+                    p.triggered_item_consumed = false;
                     out.active_message_id = Some(73);
                     p.step = 1;
                     out.finished = false;

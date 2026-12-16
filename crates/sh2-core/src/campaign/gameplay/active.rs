@@ -468,10 +468,12 @@ pub(crate) fn run_active_gameplay(
             .extend(ev_effects.positional_sounds);
 
         if let Some(prog_no) = ev_effects.active_prog_index {
-            sim.scenario.prog_runner.start(
+            sim.scenario.prog_runner.start_with_item(
                 stage_id as u8,
                 prog_no,
                 ev_effects.active_prog_completion_flag,
+                ev_effects.active_prog_triggered_item,
+                ev_effects.active_prog_item_consumed,
             );
             *player_locked = sim.scenario.prog_runner.is_player_locked();
         }

@@ -266,24 +266,27 @@ pub(crate) fn tick_louise_box(
             p.locked = true;
             p.work = [0, 0, 0, 0];
             overlay.set_picture(Some("hsp_p_box"), flags);
-            // Automatically unlock chain key locks if James already carries Purple Bull / Lapis Eye / Combo.
+            // Automatically unlock chain key locks if James carries or just used (`consume_item == 1`)
+            // Purple Bull (`35`), Lapis Eye (`36`), or Combo (`86`) (`SH2-352`).
             let mut st = Act1LouiseBoxState::new();
-            for item_id in [
-                ACT1_COMBO_BULL_AND_LAPIS_KEYS,
-                ACT1_ITEM_PURPLE_BULL_KEY,
-                ACT1_ITEM_LAPIS_EYE_KEY,
-            ] {
-                let before_k1 = flags.get(ACT1_FLAG_LOUISE_KEY1_OPEN);
-                let before_k2 = flags.get(ACT1_FLAG_LOUISE_KEY2_OPEN);
-                if st.use_key(item_id, flags, inventory) {
-                    if !before_k1 && flags.get(ACT1_FLAG_LOUISE_KEY1_OPEN) {
-                        out.sound_effects.push(ACT1_SE_LOUISE_KEY1_UNLOCK);
-                    }
-                    if !before_k2 && flags.get(ACT1_FLAG_LOUISE_KEY2_OPEN) {
-                        out.sound_effects.push(ACT1_SE_LOUISE_KEY2_UNLOCK);
+            p.with_pre_consumed_item(inventory, |inv| {
+                for item_id in [
+                    ACT1_COMBO_BULL_AND_LAPIS_KEYS,
+                    ACT1_ITEM_PURPLE_BULL_KEY,
+                    ACT1_ITEM_LAPIS_EYE_KEY,
+                ] {
+                    let before_k1 = flags.get(ACT1_FLAG_LOUISE_KEY1_OPEN);
+                    let before_k2 = flags.get(ACT1_FLAG_LOUISE_KEY2_OPEN);
+                    if st.use_key(item_id, flags, inv) {
+                        if !before_k1 && flags.get(ACT1_FLAG_LOUISE_KEY1_OPEN) {
+                            out.sound_effects.push(ACT1_SE_LOUISE_KEY1_UNLOCK);
+                        }
+                        if !before_k2 && flags.get(ACT1_FLAG_LOUISE_KEY2_OPEN) {
+                            out.sound_effects.push(ACT1_SE_LOUISE_KEY2_UNLOCK);
+                        }
                     }
                 }
-            }
+            });
             p.step = 1;
             out.finished = false;
         }

@@ -65,13 +65,15 @@ const SEQ_DOG_EPILOGUE: &[CutsceneSequenceStep] = &[
 /// (`sh2pc.exe` `0x008c82f4`, `0x007b13f8`, `0x007b1488`, `0x007b2040`, `0x008e7b5c`,
 /// `0x007b0634`, `0x007b0770`, `0x008c5fa4`).
 pub const ACT2B_DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &[
+    // `sh2pc.exe` Stage 44 (`0x00575f76`, `DramaDemoPlayInfo` `0x008c82f4`, `stream_no = 60115`):
+    // Twin Pyramid Head Lobby confrontation (`data/demo/red_taiketsu/red_taiketsu.dds`, `SH2-353`).
     DramaDemoPlayInfo {
         demo_no: 84,
-        id: "mar_2dead",
-        title: "Hotel 1F Otherworld: Twin Pyramid Head Intro (mar_2dead)",
-        dds_path: "data/demo/mar_2dead/mar_2dead.dds",
-        stage_map_path: "bg/ru/ru33.map",
-        stage_name: "ru33",
+        id: "red_taiketsu",
+        title: "Hotel 1F Otherworld: Twin Pyramid Head Intro (red_taiketsu)",
+        dds_path: "data/demo/red_taiketsu/red_taiketsu.dds",
+        stage_map_path: "bg/ru/ru25.map",
+        stage_name: "ru25",
         mes_path: "data/etc/message/stage_hotel_1f_b_msg_e.mes",
         msg_start: 9,
         subtitle_windows: &[],
@@ -104,8 +106,8 @@ pub const ACT2B_DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &[
         id: "mry_yarinaoshi_e",
         title: "Leave Ending: Mary Bedside Farewell (mry_yarinaoshi_e)",
         dds_path: "data/demo/mry_yarinaoshi_e/mry_yarinaoshi_e.dds",
-        stage_map_path: "bg/ru/ru73.map",
-        stage_name: "ru73",
+        stage_map_path: "bg/ru/ru25.map",
+        stage_name: "ru25",
         mes_path: "data/etc/message/stage_end_recovery_msg_e.mes",
         msg_start: 14,
         subtitle_windows: &[],
@@ -189,8 +191,8 @@ pub const ACT2B_DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &[
         id: "jisatsu_e",
         title: "In Water Ending: Bedside Farewell & Drive (end_suicide_e)",
         dds_path: "data/demo/jisatsu_e/end_suicide_e.dds",
-        stage_map_path: "bg/ru/ru73.map",
-        stage_name: "ru73",
+        stage_map_path: "bg/ru/ru25.map",
+        stage_name: "ru25",
         mes_path: "data/etc/message/stage_end_suicide_msg_e.mes",
         msg_start: 13,
         subtitle_windows: &[],

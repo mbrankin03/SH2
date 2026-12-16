@@ -31,10 +31,28 @@ pub struct ProgContext {
     pub answer: i32,
     /// Per-program scratch registers (`work[4]`).
     pub work: [i32; 4],
+    /// Item ID that triggered this program (`EventListElement(ev_p, 10)` in `SLUS_202.28`
+    /// `EventCheck` `0x001a8330` / `sh2pc.exe` `0x0048e2d8`), if started by an item trigger.
+    pub triggered_item_id: Option<u8>,
+    /// `true` when `EventEngine::step` already removed `triggered_item_id` (`consume_item == 1`)
+    /// before starting this program (`SH2-352`).
+    pub triggered_item_consumed: bool,
 }
 
 impl ProgContext {
     pub fn new(stage: u8, prog_no: u8, completion_flag: u16) -> Self {
+        Self::new_with_item(stage, prog_no, completion_flag, None, false)
+    }
+
+    /// Creates a new program context recording any item trigger metadata latched by
+    /// `EventEngine::step` (`SLUS_202.28` `0x001a8330` / `sh2pc.exe` `0x0048e2d8`).
+    pub fn new_with_item(
+        stage: u8,
+        prog_no: u8,
+        completion_flag: u16,
+        triggered_item_id: Option<u8>,
+        triggered_item_consumed: bool,
+    ) -> Self {
         Self {
             stage,
             prog_no,
@@ -46,6 +64,67 @@ impl ProgContext {
             timer: 0.0,
             answer: 0,
             work: [0; 4],
+            triggered_item_id,
+            triggered_item_consumed,
+        }
+    }
+
+    /// Returns `true` if `item_id` was already consumed by `EventEngine::step`
+    /// (`consume_item == 1` in `EventCheck` `0x001a8330` / `0x0048e2d8`) before `ev_prog` started.
+    #[inline]
+    pub const fn was_item_pre_consumed(&self, item_id: u8) -> bool {
+        self.triggered_item_consumed && matches!(self.triggered_item_id, Some(id) if id == item_id)
+    }
+
+    /// Restores any pre-consumed item back into `inventory` for the duration of `f` so pure
+    /// riddle helpers that expect to verify and consume the item via `has_item`/`item_lose` work
+    /// seamlessly whether called directly in unit tests or via `EventEngine` (`consume_item == 1`).
+    ///
+    /// Guarantees the pre-consumed item is never left duplicated if `f` does not consume it.
+    pub fn with_pre_consumed_item<R>(
+        &mut self,
+        inventory: &mut InventoryManager,
+        f: impl FnOnce(&mut InventoryManager) -> R,
+    ) -> R {
+        let restored = if self.triggered_item_consumed {
+            self.triggered_item_consumed = false;
+            self.triggered_item_id.map(|id| {
+                inventory.restore_consumed_item(id);
+                let is_combo = (crate::inventory::FIRST_COMBO_ITEM_ID
+                    ..=crate::inventory::LAST_COMBO_ITEM_ID)
+                    .contains(&id);
+                (id, is_combo, inventory.count(id))
+            })
+        } else {
+            None
+        };
+        let res = f(inventory);
+        if let Some((id, is_combo, count_after_restore)) = restored {
+            // If `f` did not consume the temporarily restored item/combo, remove it again so
+            // `EventCheck`'s `consume_item == 1` removal stays 1:1 with retail without double-
+            // consuming stackable items when the player carries >= 2 units.
+            let still_unconsumed = if is_combo {
+                inventory.owns_combo_parts(id)
+            } else {
+                inventory.count(id) >= count_after_restore
+            };
+            if still_unconsumed {
+                inventory.item_lose(id);
+            }
+        }
+        res
+    }
+
+    /// Transfers any pre-consumed item (or virtual combo `86..=96`) back into `inventory` once
+    /// (clearing `triggered_item_consumed`) for interactive multi-step puzzle screens (e.g. Music
+    /// Box, Prison Scaffold, BFW Gravestone) where the puzzle UI itself consumes on placement and
+    /// returns unplaced items on cancel.
+    pub fn restore_pre_consumed_item_for_puzzle(&mut self, inventory: &mut InventoryManager) {
+        if self.triggered_item_consumed {
+            self.triggered_item_consumed = false;
+            if let Some(id) = self.triggered_item_id {
+                inventory.restore_consumed_item(id);
+            }
         }
     }
 }
@@ -136,7 +215,26 @@ impl StageProgramRunner {
 
     /// Starts stage program `(stage, prog_no)` with `completion_flag` (`rslt1 & 0x3fff`).
     pub fn start(&mut self, stage: u8, prog_no: u8, completion_flag: u16) {
-        self.active = Some(ProgContext::new(stage, prog_no, completion_flag));
+        self.start_with_item(stage, prog_no, completion_flag, None, false);
+    }
+
+    /// Starts stage program `(stage, prog_no)` with `completion_flag` (`rslt1 & 0x3fff`) and
+    /// item-trigger metadata from `EventEngine::step` (`SLUS_202.28` `0x001a8330`).
+    pub fn start_with_item(
+        &mut self,
+        stage: u8,
+        prog_no: u8,
+        completion_flag: u16,
+        triggered_item_id: Option<u8>,
+        triggered_item_consumed: bool,
+    ) {
+        self.active = Some(ProgContext::new_with_item(
+            stage,
+            prog_no,
+            completion_flag,
+            triggered_item_id,
+            triggered_item_consumed,
+        ));
         self.active_message_id = None;
         self.message_var_slots = Default::default();
         self.sound_effects.clear();

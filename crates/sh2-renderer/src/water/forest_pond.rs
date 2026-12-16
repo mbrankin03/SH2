@@ -442,3 +442,59 @@ impl ForestPondWaterPipeline {
         rpass.draw_indexed(0..self.index_count, 0, 0..1);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    fn eval_water_hyperbolic_fog(view_z: f32, fog_near: f32, fog_far: f32) -> f32 {
+        let span = (fog_far - fog_near).max(1e-4);
+        if fog_near > 1e-4 && fog_far > fog_near + 1e-4 {
+            let persp_fa = -(fog_far * fog_near) / span;
+            let persp_fb = fog_far / span;
+            (persp_fa / view_z.max(1e-4) + persp_fb).clamp(0.0, 1.0)
+        } else {
+            ((view_z - fog_near) / span).clamp(0.0, 1.0)
+        }
+    }
+
+    #[test]
+    fn all_three_water_shaders_use_ps2_hyperbolic_view_z_depth_fog() {
+        let shaders = [
+            ("shader.wgsl", include_str!("shader.wgsl")),
+            ("forest_pond.wgsl", include_str!("forest_pond.wgsl")),
+            ("indoor_water.wgsl", include_str!("indoor_water.wgsl")),
+        ];
+        for (name, src) in shaders {
+            assert!(
+                src.contains(
+                    "fn ps2_hyperbolic_depth_fog(view_z: f32, fog_near: f32, fog_far: f32) -> f32"
+                ),
+                "{name} must define ps2_hyperbolic_depth_fog"
+            );
+            assert!(
+                src.contains("let view_z = abs(in.clip_ndc.w);")
+                    && src.contains("ps2_hyperbolic_depth_fog(view_z,"),
+                "{name} must evaluate hyperbolic fog from view_z = abs(in.clip_ndc.w)"
+            );
+            assert!(
+                !src.contains("(dist - fog_") && !src.contains("(dist - u_water.fog_"),
+                "{name} must not use linear Euclidean dist for water depth fog (SH2-349)"
+            );
+        }
+
+        // Golden-vector agreement with `SLUS_202.28` `sh2gfw_Set_DepthFog` (`0x00175df0`):
+        let (near, far) = (1_000.0f32, 10_000.0f32);
+        let coeffs = crate::fog::DepthFogCoeffs::from_ps2_params(far, near, 1.0, 0.0);
+        let harmonic_mid = 2.0 * near * far / (near + far);
+        for (z, expected) in [(near, 0.0), (harmonic_mid, 0.5), (far, 1.0)] {
+            let w = eval_water_hyperbolic_fog(z, near, far);
+            let gs = (coeffs.persp_fa / z + coeffs.persp_fb).clamp(0.0, 1.0);
+            assert!(
+                (w - expected).abs() < 1e-5,
+                "z={z}: w={w} expected={expected}"
+            );
+            assert!((w - gs).abs() < 1e-5, "z={z}: w={w} gs={gs}");
+        }
+        // Degenerate `fog_near == 0.0` falls back cleanly to linear `[0, 1]`.
+        assert!((eval_water_hyperbolic_fog(500.0, 0.0, 1000.0) - 0.5).abs() < 1e-5);
+    }
+}

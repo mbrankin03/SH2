@@ -10,15 +10,16 @@ use std::collections::HashMap;
 /// Maximum simultaneous character `.kg1` shadow casters per frame (`sh2pc.exe` `0x5aad70`).
 pub const MAX_KG1_SHADOW_CASTERS: usize = 4;
 
-/// Default background `.kg2` shadow volume extrusion distance in PS2 world mm (`6000.0` mm,
-/// `SLUS_202.28` `default_env_bg` `0x00375bc8` / `sh2shd_get_shadow_env_bg` `0x0027e310`,
-/// `sh2pc.exe` `sh2pc_005a0000.c:4784`).
-pub const DEFAULT_BG_SHADOW_EXTRUDE_DIST_MM: f32 = 6_000.0;
+/// Default background `.kg2` shadow volume extrusion distance in PS2 world mm (`6000.0` mm),
+/// derived directly from [`super::shadow_env::DEFAULT_ENV_BG`] (`SLUS_202.28` `default_env_bg`
+/// `0x00375bc8` / `sh2shd_get_shadow_env_bg` `0x0027e310`).
+pub const DEFAULT_BG_SHADOW_EXTRUDE_DIST_MM: f32 = super::shadow_env::DEFAULT_ENV_BG.dist_mm;
 
-/// Default character `.kg1` shadow volume extrusion distance in PS2 world mm (`4000.0` mm,
-/// `SLUS_202.28` `default_env_chr` `0x00375bd0` / `sh2shd_get_shadow_env_chr` `0x0027e7c0`,
-/// `sh2pc.exe` `sh2pc_005a0000.c:4865`).
-pub const DEFAULT_CHR_SHADOW_EXTRUDE_DIST_MM: f32 = 4_000.0;
+/// Default character `.kg1` shadow volume extrusion distance in PS2 world mm (`4000.0` mm),
+/// derived directly from [`super::shadow_env::DEFAULT_ENV_CHR`] (`SLUS_202.28` `default_env_chr`
+/// `0x00375bd0` / `sh2shd_get_shadow_env_chr` `0x0027e7c0`; `sh2pc.exe` `FUN_005aaf60`
+/// `0x005aaf60`, `sh2pc_005a0000.c:4784` `0x457a0000`).
+pub const DEFAULT_CHR_SHADOW_EXTRUDE_DIST_MM: f32 = super::shadow_env::DEFAULT_ENV_CHR.dist_mm;
 
 /// Default shadow volume extrusion distance in PS2 world mm (`6000.0` mm, alias of
 /// [`DEFAULT_BG_SHADOW_EXTRUDE_DIST_MM`] from `SLUS_202.28` `default_env_bg` `0x00375bc8`).
@@ -35,10 +36,11 @@ pub const DROP_SHADOW_FLOOR_BIAS_MM: f32 = 10.0;
 /// `0x005a7560`, `sh2pc_005a0000.c:2193`: `local_6c = local_9c - 16.0`).
 pub const PC_DROP_SHADOW_FLOOR_BIAS_MM: f32 = 16.0;
 
-/// Default parallel drop-shadow light direction pointing from overhead toward the floor in PS2
-/// Y-down space (`SLUS_202.28` `_1871` `0x002b96c0` = `(1000.0, -10000.0, 1000.0)` from floor
-/// toward light, negated along Y to point toward the floor).
-pub const PS2_DEFAULT_DROP_SHADOW_LIGHT_DIR: [f32; 3] = [1_000.0, 10_000.0, 1_000.0];
+/// Default parallel drop-shadow light direction pointing from overhead light toward the floor in
+/// PS2 Y-down space (`-_1871` from `SLUS_202.28` `0x002b96c0` = `-(1000.0, -10000.0, 1000.0)` =
+/// `(-1000.0, 10000.0, -1000.0)`), matching `sceVu0DropShadowMatrix` (`0x00208d08`) / `sh2pc.exe`
+/// `FUN_005a4b50` (`0x005a4b50`) where `L_x / L_y = -0.1` and `L_z / L_y = -0.1`.
+pub const PS2_DEFAULT_DROP_SHADOW_LIGHT_DIR: [f32; 3] = [-1_000.0, 10_000.0, -1_000.0];
 
 /// Compact 16-byte vertex for shadow volume and drop-shadow GPU buffers.
 ///
@@ -435,5 +437,63 @@ mod tests {
         assert!(expected_t > 2500.0);
         assert!((verts[0].position[0] - expected_x).abs() < 1e-2);
         assert!((verts[0].position[1] - target_y).abs() < 1e-3);
+    }
+
+    #[test]
+    fn extrude_dist_guard_rejects_non_positive_or_non_finite_and_preserves_small_positive() {
+        let kg = single_quad_kg();
+        let mats = [Mat4::IDENTITY.to_cols_array_2d()];
+        let light = Vec3::new(0.0, 0.0, 1000.0);
+
+        for bad in [0.0, -100.0, f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            assert!(
+                extrude_kg1_stencil_volume(&kg, &mats, light, bad).is_empty(),
+                "kg1 must emit 0 verts for bad extrude_dist_mm={bad}"
+            );
+            assert!(
+                extrude_kg2_stencil_volume(&kg, light, bad).is_empty(),
+                "kg2 must emit 0 verts for bad extrude_dist_mm={bad}"
+            );
+        }
+
+        // Small positive distance (`100.0 < 500.0`) must NOT be clamped up to `500.0`.
+        let small = extrude_kg1_stencil_volume(&kg, &mats, light, 100.0);
+        assert_eq!(small.len(), 36);
+        let min_z = small
+            .iter()
+            .map(|v| v.position[2])
+            .fold(f32::INFINITY, f32::min);
+        assert!(
+            min_z > -150.0 && min_z < -50.0,
+            "expected ~-100 mm extrusion without 500 mm clamp, got min_z={min_z}"
+        );
+    }
+
+    #[test]
+    fn flatten_kg1_drop_shadow_fallback_matches_negated_slus_1871_slope() {
+        let kg = single_quad_kg();
+        let mats = [Mat4::IDENTITY.to_cols_array_2d()];
+        let floor_y = 1000.0;
+        let target_y = floor_y - DROP_SHADOW_FLOOR_BIAS_MM;
+
+        for degenerate_dir in [Vec3::ZERO, Vec3::new(1.0, 0.0, 0.0)] {
+            let verts = flatten_kg1_drop_shadow(&kg, &mats, floor_y, degenerate_dir);
+            assert_eq!(verts.len(), 6);
+            // First vertex is `(-100, -100, 0)`. With `_1871 = (1000, -10000, 1000)`,
+            // `L_x / L_y = -0.1`, `L_z / L_y = -0.1`, so `dx = dz = -0.1 * (target_y - (-100))`.
+            let dy = target_y - (-100.0);
+            let expected_x = -100.0 + (-0.1) * dy;
+            let expected_z = 0.0 + (-0.1) * dy;
+            assert!(
+                (verts[0].position[0] - expected_x).abs() < 1e-3,
+                "expected x={expected_x}, got {}",
+                verts[0].position[0]
+            );
+            assert!(
+                (verts[0].position[2] - expected_z).abs() < 1e-3,
+                "expected z={expected_z}, got {}",
+                verts[0].position[2]
+            );
+        }
     }
 }

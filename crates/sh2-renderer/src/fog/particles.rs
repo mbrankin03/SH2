@@ -154,6 +154,10 @@ fn eval_depth_curve(dist_mm: f32) -> f32 {
 
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
+    // Sample `fog_tex` unconditionally in uniform control flow before any non-uniform `discard`
+    // (WGSL §14.3 Uniformity Analysis; `SH2-349`).
+    let texel = textureSample(fog_tex, fog_sampler, in.uv);
+
     // `fog.layer_transparencies.z`: `0.0` = `FogQuality::ClassicPs2`, `1.0` = `ModernVolumetric`
     // (`fog/mod.rs`).
     let is_modern = fog.layer_transparencies.z > 0.5;
@@ -178,7 +182,6 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
             discard;
         }
     }
-    let texel = textureSample(fog_tex, fog_sampler, in.uv);
 
     // Exact Reverse-Z hardware depth occlusion against `depth_tex` (`in.clip_pos.z <= depth_val`
     // discards occluded fragments behind geometry, matching PS2 `TEST_1 = 0x50000` `ZTE=1, ZTST=2`
@@ -404,6 +407,14 @@ mod tests {
         assert!(
             src.contains("if (alpha < (0.5 / 255.0))"),
             "alpha test must match sh2pc.exe FUN_00486fc0 D3DCMP_GREATER AREF=0 (0.5 / 255.0)"
+        );
+        let sample_pos = src
+            .find("textureSample(fog_tex")
+            .expect("fog_tex textureSample present");
+        let discard_pos = src.find("discard;").expect("discard present");
+        assert!(
+            sample_pos < discard_pos,
+            "textureSample(fog_tex) must execute in uniform control flow before any discard (WGSL §14.3)"
         );
     }
 }

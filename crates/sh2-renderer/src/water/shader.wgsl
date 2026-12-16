@@ -134,8 +134,10 @@ fn ps2_specular(view_dir: vec3<f32>, light_dir: vec3<f32>, normal: vec3<f32>) ->
 }
 
 // PS2 GS hyperbolic view-Z depth fog (`SLUS_202.28` `sh2gfw_Set_DepthFog` `0x00175df0`,
-// `HH_ClassWrapper_FogParameter_A_Get`/`B_Get` `0x002696f0`/`0x00269740`, `hh_class_water_80.c`;
-// `sh2pc.exe` `FUN_00458b80` `0x00458b80`): `clamp(FA / view_z + FB, 0.0, 1.0)`.
+// `HH_ClassWrapper_FogParameter_A_Get`/`B_Get` `0x002696f0`/`0x00269740`, `hh_class_water_80.c`
+// `Object_Draw` `0x002961c0`; `sh2pc.exe` `FUN_00458b80` `0x00458b80`):
+// evaluates `clamp(FA / view_z + FB, 0.0, 1.0)` for the `(fog_min = 0.0, fog_max = 1.0)`
+// specialization (scaled by `clamp(u_water.fog_color.a, 0.0, 1.0)`).
 fn ps2_hyperbolic_depth_fog(view_z: f32, fog_near: f32, fog_far: f32) -> f32 {
     let span = max(fog_far - fog_near, 1e-4);
     if (fog_near > 1e-4 && fog_far > fog_near + 1e-4) {

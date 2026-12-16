@@ -132,9 +132,8 @@ impl PreparedCharacterAsset {
             .map(|s| s.mdl_rel_path.as_str())
             .unwrap_or(self.name);
         let mut gpu_mesh = ctx.compile_skeletal_mesh_named(&self.model, model_name);
-        // Release CPU texture payload buffers ONLY AFTER `compile_skeletal_mesh` has run
-        // `is_opaque_cutout_primitive` (`SH2-181`, `SH2-258`) so alpha-cutout opaque primitives
-        // like `b_clo.mdl` `OPAQUE[4]` (`1432.dds` clock hands) enter the cutout pass.
+        // Release CPU texture payload buffers after `compile_skeletal_mesh_named` has inspected
+        // `model.is_dxt4_texture` (`SH2-181`, `SH2-348`).
         self.model.textures.clear();
         self.model.textures.shrink_to_fit();
         let texture_bind_groups = upload_prepared_character_textures(ctx, &self.prepared_textures);
@@ -385,8 +384,7 @@ pub(crate) fn prepare_character_asset_cpu(
 
     let texture_count = model.textures.len();
     // Retain `model.textures` until `PreparedCharacterAsset::upload_to_gpu` finishes
-    // `compile_skeletal_mesh` so alpha-cutout inspection (`is_opaque_cutout_primitive`) sees
-    // the decoded DDS alpha channel (`SH2-258`).
+    // `compile_skeletal_mesh_named` so `is_dxt4_texture` metadata is available (`SH2-103`, `SH2-348`).
 
     tracing::info!(
         "Loaded model '{}' (tier={:?}): bones={}, primitives={}, vertices={}, textures={}, anm_frames={}",

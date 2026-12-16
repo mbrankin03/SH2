@@ -133,9 +133,9 @@ const PS2_ALPHA_TEST_THRESHOLD: f32 = 0.5 / 255.0;
 // Evaluates exact PS2/PC depth fog (`SLUS_202.28` `sh2gfw_Set_DepthFog` `0x00175df0`,
 // `sh2_Model_MakeMatrixParams` `0x001281d0`, `MakeCalcPartPacket` `0x0012a130`;
 // `sh2pc.exe` `FUN_00458b80` `0x00458b80`, `FUN_00503800` `0x00503800` `D3DRS_FOGENABLE = 1`)
-// at a transparent fragment's own `view_z` for post-depth-fog `TransparentSortedFogged`
-// (`pass_mode == 2u`), clamping to `[0.0, 1.0]` identically to `FogComputePipeline::eval_depth_curve`
-// (`SH2-194`, `SH2-197`, `SH2-206`).
+// at a transparent fragment's own `view_z` for post-depth-fog `TransparentSortedFogged` /
+// `TransparentSortedFoggedFringe` (`pass_mode == 2u || pass_mode == 4u`), clamping to `[0.0, 1.0]`
+// identically to `FogComputePipeline::eval_depth_curve` (`SH2-194`, `SH2-197`, `SH2-206`).
 fn apply_skeletal_depth_fog(rgb: vec3<f32>, view_z: f32, env_tint_rgb: vec3<f32>) -> vec3<f32> {
     let effective_density = clamp(fog.density * fog.fog_color.a, 0.0, 2.0);
     if effective_density <= 1e-4 {
@@ -199,9 +199,14 @@ fn perturb_skeletal_normal_cotangent(
 }
 
 // `pass_mode`:
-// 0u = Opaque pass (`is_transparent == false`; `sh2pc.exe` `0x00500008` `ALPHATESTENABLE = 0`)
-// 1u = Single-pass 4096-bucket back-to-front sorted transparent pass (`alpha_u8 >= 1`, writes depth)
-// 2u = Post-depth-fog single-pass sorted transparent pass (`alpha_u8 >= 1`, writes depth, in-shader depth fog)
+// 0u = Opaque pass (`is_transparent == false`; `SLUS_202.28` `InitEnv1` `0x002a9780`
+//      `TEST_1 = 0x5000d` / `sh2pc.exe` `FUN_004ffde0` `0x004ffde0` `alpha > 0`, disabled when
+//      `material._reserved.w < 0.5` for `chara_id` in `{0x0403, 0x0426, 0x0712, 0x0722}`)
+// 1u = 4096-bucket back-to-front sorted transparent pass (`alpha > 0` single-pass in Vanilla PS2,
+//      `alpha >= 0.5` core pass in Enhanced/4K; `depth_write_enabled = true`)
+// 2u = Post-depth-fog 4096-bucket sorted transparent pass (in-shader depth fog)
+// 3u = Enhanced/4K fringe pass (`PS2_ALPHA_TEST_THRESHOLD <= alpha < 0.5`, no Z-write; disabled in Vanilla PS2)
+// 4u = Post-depth-fog Enhanced/4K fringe pass (in-shader depth fog; disabled in Vanilla PS2)
 fn shade_skeletal_fragment(in: VertexOutput, pass_mode: u32) -> vec4<f32> {
     // Sample diffuse + optional PBR normal/roughness and screen-space derivatives unconditionally
     // in uniform control flow before any early returns so derivative evaluation satisfies strict WGSL uniformity.
@@ -238,19 +243,27 @@ fn shade_skeletal_fragment(in: VertexOutput, pass_mode: u32) -> vec4<f32> {
         has_pbr_normal,
     );
 
-    // Two-pass 4096-bucket back-to-front sorted hair alpha partitioning (`SH2-206`, `SH2-223`):
-    // - `pass_mode == 1u / 2u` (Core, `depth_write_enabled = true`): keeps dense hair strands
-    //   (`tex_color.a >= 0.5`, PS2 GS `AREF = 0x80` midpoint) and writes their Z so background
-    //   depth fog and 3D fog particles never bleed through hair.
-    // - `pass_mode == 3u / 4u` (Fringe, `depth_write_enabled = false`): keeps outer wispy hair
-    //   fringes (`PS2_ALPHA_TEST_THRESHOLD <= tex_color.a < 0.5`) without writing Z so translucent
-    //   fringe triangles never hardware Z-cull denser hair cards behind them.
-    if pass_mode == 1u || pass_mode == 2u {
-        if tex_color.a < 0.5 {
+    // Vanilla PS2 (`Ps2Authentic`, `pcss_u.params.w > 0.99 || <= 0.01`):
+    // - `pass_mode == 0u` (Opaque): `TEST_1 = 0x5000d` (`ATST = GREATER, AREF = 0`, `SLUS_202.28`
+    //   `InitEnv1` `0x002a9780` & `sh2pc.exe` `FUN_004ffde0` `0x004ffde0`), bypassed when
+    //   `material._reserved.w < 0.5` for the 4 retail alpha-test-disabled `chara_id` models.
+    // - `pass_mode == 1u / 2u` (TransparentSorted): single-pass `ATST = GREATER, AREF = 0`
+    //   (`sh2pc.exe` `FUN_00503800` `0x00503800`, `depth_write_enabled = true`, NO `0.5` split).
+    // - `pass_mode == 3u / 4u` (Fringe): disabled in Vanilla PS2 (`SH2-348`).
+    // Enhanced/4K (`EnhancedEdition` / `NativeEnhanced`): keeps the two-pass `0.5` core/fringe split
+    // so 4K upscaled hair fringes blend without Z-culling denser cards behind them (`SH2-223`).
+    let is_vanilla_ps2 = pcss_u.params.w > 0.99 || pcss_u.params.w <= 0.01;
+    if pass_mode == 0u {
+        if material._reserved.w > 0.5 && tex_color.a < PS2_ALPHA_TEST_THRESHOLD {
+            discard;
+        }
+    } else if pass_mode == 1u || pass_mode == 2u {
+        let min_alpha = select(0.5, PS2_ALPHA_TEST_THRESHOLD, is_vanilla_ps2);
+        if tex_color.a < min_alpha {
             discard;
         }
     } else if pass_mode == 3u || pass_mode == 4u {
-        if tex_color.a < PS2_ALPHA_TEST_THRESHOLD || tex_color.a >= 0.5 {
+        if is_vanilla_ps2 || tex_color.a < PS2_ALPHA_TEST_THRESHOLD || tex_color.a >= 0.5 {
             discard;
         }
     }
@@ -366,10 +379,10 @@ fn shade_skeletal_fragment(in: VertexOutput, pass_mode: u32) -> vec4<f32> {
 
     // Material Type 1 (`SLUS_202.28` `DrawPart1` `0x12d934` / `MakeCalcPartPacket` `0x0012a130` /
     // `sh2pc.exe` `0x501586` & `FUN_00503800` `0x00503800`): unlit full-bright, still subject to
-    // depth fog in `pass_mode == 2u` (`TransparentSortedFogged`).
+    // depth fog in `pass_mode == 2u || pass_mode == 4u` (post-depth-fog sorted transparent passes).
     if mat_type == 1u {
         var unlit_rgb = in.color.rgb * tex_color.rgb;
-        if pass_mode == 2u && shade_mode == 0 {
+        if (pass_mode == 2u || pass_mode == 4u) && shade_mode == 0 {
             let fog_dist = select(in.view_z, length(in.world_pos - camera.cam_pos.xyz), (fog.curve_type & 0x100u) != 0u);
             unlit_rgb = apply_skeletal_depth_fog(unlit_rgb, fog_dist, env_tint_rgb);
         }
@@ -515,7 +528,7 @@ fn shade_skeletal_fragment(in: VertexOutput, pass_mode: u32) -> vec4<f32> {
         final_rgb = final_rgb + door_spec_color * (spec_lut * grime_mask * fl_mask) * env_tint_rgb;
     }
 
-    // Post-depth-fog `TransparentSortedFogged` (`pass_mode == 2u`, `SH2-192`, `SH2-206`):
+    // Post-depth-fog `TransparentSortedFogged` / `TransparentSortedFoggedFringe` (`pass_mode == 2u || 4u`, `SH2-192`, `SH2-206`):
     if (pass_mode == 2u || pass_mode == 4u) && shade_mode == 0 {
         let fog_dist = select(in.view_z, length(in.world_pos - camera.cam_pos.xyz), (fog.curve_type & 0x100u) != 0u);
         final_rgb = apply_skeletal_depth_fog(final_rgb, fog_dist, env_tint_rgb);

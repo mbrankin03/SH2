@@ -3,9 +3,24 @@
 
 use crate::{effects, shadow, RenderContext};
 
+/// Returns `true` when `pcss_params` (`PcssShadowUniforms::params`) indicates strict Vanilla PS2
+/// (`Ps2Authentic`, `params[3] > 0.99`) or a zero-initialized buffer (`params[3] <= 0.01`), where
+/// character transparent hair uses single-pass `ATST = GREATER, AREF = 0` (`SLUS_202.28` `InitEnv1`
+/// `0x002a9780` / `sh2pc.exe` `FUN_00503800` `0x00503800`) instead of the Enhanced two-pass `0.5`
+/// core/fringe split (`SH2-348`).
+#[inline]
+#[must_use]
+pub(crate) fn is_vanilla_ps2_pcss_params(params: [f32; 4]) -> bool {
+    params[3] > 0.99 || params[3] <= 0.01
+}
+
 impl RenderContext {
     /// Configures Native PCSS vs Classic PS2 / SH2:EE Stencil shadow mode, shadow opacity,
     /// and SH2:EE `SpecularFix` scaling (`SH2-81`).
+    ///
+    /// Note (`SH2-348`): `specular_scale` (`params[3]`) also discriminates strict Vanilla PS2
+    /// (`Ps2Authentic` = `1.0`, single-pass `alpha > 0` hair) from Enhanced/4K
+    /// (`EnhancedEdition` / `NativeEnhanced` = `0.5`, two-pass `0.5` hair core/fringe split).
     pub fn update_shadow_config(
         &self,
         shadow_mode: sh2_core::config::ShadowQualityMode,
@@ -34,6 +49,18 @@ impl RenderContext {
         };
         self.queue
             .write_buffer(&self.shadow_darken_buffer, 0, bytemuck::bytes_of(&darken_u));
+    }
+
+    /// Returns `true` when the active lighting profile is strict Vanilla PS2 (`Ps2Authentic`,
+    /// `params[3] > 0.99`) or zero-initialized (`params[3] <= 0.01`), where character transparent
+    /// hair uses single-pass `ATST = GREATER, AREF = 0` (`SLUS_202.28` `InitEnv1` `0x002a9780` /
+    /// `sh2pc.exe` `FUN_00503800` `0x00503800`) instead of the Enhanced two-pass `0.5` core/fringe
+    /// split (`SH2-348`).
+    pub(crate) fn is_vanilla_ps2_lighting(&self) -> bool {
+        self.last_pcss_params
+            .lock()
+            .map(|p| is_vanilla_ps2_pcss_params(*p))
+            .unwrap_or(true)
     }
 
     /// Uploads extruded `.kg1`/`.kg2` stencil shadow volume vertices and/or flattened floor

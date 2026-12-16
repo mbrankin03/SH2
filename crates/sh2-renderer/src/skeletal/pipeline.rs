@@ -12,23 +12,24 @@ use super::shader::WGSL_SKINNING_SHADER;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SkeletalPassStage {
     /// Opaque submeshes (`is_transparent == false`): depth-write enabled, `BlendState::REPLACE`,
-    /// no alpha test (`sh2pc.exe` `0x00500008` `D3DRS_ALPHATESTENABLE = 0`).
+    /// hardware `alpha > 0` alpha-test (`SLUS_202.28` `InitEnv1` `0x002a9780` `TEST_1 = 0x5000d` /
+    /// `sh2pc.exe` `FUN_004ffde0` `0x004ffde0`, bypassed via `_reserved[3] = 0.0` for the 4 exempt
+    /// `chara_id` models `0x0403 | 0x0426 | 0x0712 | 0x0722`).
     Opaque,
-    /// Core pass of the two-pass 4096-bucket back-to-front sorted transparent hair/eyelash render
-    /// (`is_transparent == true`, `alpha >= 0.5`, `depth_write_enabled: true`, `SH2-206`, `SH2-223`).
+    /// Primary 4096-bucket back-to-front sorted transparent hair/eyelash pass
+    /// (`is_transparent == true`, `depth_write_enabled: true`): single-pass `alpha > 0` in Vanilla
+    /// PS2 (`SH2-348`), or `alpha >= 0.5` core pass in Enhanced/4K (`SH2-206`, `SH2-223`).
     TransparentSorted,
-    /// Fringe pass of the two-pass 4096-bucket back-to-front sorted transparent hair/eyelash render
-    /// (`is_transparent == true`, `0.5/255 <= alpha < 0.5`, `depth_write_enabled: false`, `SH2-223`):
-    /// blends outer low-alpha hair fringes without writing Z so they never Z-cull denser hair cards
-    /// behind them.
+    /// Enhanced/4K fringe pass (`is_transparent == true`, `0.5/255 <= alpha < 0.5`,
+    /// `depth_write_enabled: false`, `SH2-223`): skipped in Vanilla PS2 mode (`SH2-348`).
     TransparentSortedFringe,
-    /// Post-depth-fog core pass of the two-pass 4096-bucket back-to-front sorted transparent
-    /// hair/eyelash render (`is_transparent == true`, `alpha >= 0.5`, `depth_write_enabled: true`,
-    /// in-shader depth fog, `SH2-192`, `SH2-206`, `SH2-223`).
+    /// Post-depth-fog primary 4096-bucket back-to-front sorted transparent hair/eyelash pass
+    /// (`is_transparent == true`, `depth_write_enabled: true`, in-shader depth fog; single-pass
+    /// `alpha > 0` in Vanilla PS2, `alpha >= 0.5` core in Enhanced/4K).
     TransparentSortedFogged,
-    /// Post-depth-fog fringe pass of the two-pass 4096-bucket back-to-front sorted transparent
-    /// hair/eyelash render (`is_transparent == true`, `0.5/255 <= alpha < 0.5`,
-    /// `depth_write_enabled: false`, in-shader depth fog, `SH2-223`).
+    /// Post-depth-fog Enhanced/4K fringe pass (`is_transparent == true`,
+    /// `0.5/255 <= alpha < 0.5`, `depth_write_enabled: false`, in-shader depth fog; skipped in
+    /// Vanilla PS2 mode, `SH2-348`).
     TransparentSortedFoggedFringe,
 }
 
@@ -178,7 +179,7 @@ impl SkeletalPipeline {
         let opaque_pipelines =
             build_cull_triplet("Opaque", "fs_opaque", wgpu::BlendState::REPLACE, true);
         let transparent_sorted_pipelines = build_cull_triplet(
-            "Transparent Sorted Core",
+            "Transparent Sorted",
             "fs_transparent_sorted",
             wgpu::BlendState::ALPHA_BLENDING,
             true,
@@ -190,7 +191,7 @@ impl SkeletalPipeline {
             false,
         );
         let transparent_sorted_fogged_pipelines = build_cull_triplet(
-            "Transparent Sorted Fogged Core",
+            "Transparent Sorted Fogged",
             "fs_transparent_sorted_fogged",
             wgpu::BlendState::ALPHA_BLENDING,
             true,
@@ -266,7 +267,7 @@ impl SkeletalPipeline {
         let mirror_opaque_pipelines =
             build_mirror_pair("Opaque", "fs_opaque", wgpu::BlendState::REPLACE, true);
         let mirror_transparent_sorted_pipelines = build_mirror_pair(
-            "Transparent Sorted Core",
+            "Transparent Sorted",
             "fs_transparent_sorted",
             wgpu::BlendState::ALPHA_BLENDING,
             true,

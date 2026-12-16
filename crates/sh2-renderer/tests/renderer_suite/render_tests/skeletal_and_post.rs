@@ -157,12 +157,12 @@ fn test_sh2_37_bestiary_materials_hair_and_specular_pipeline() {
 
     for (rel, expect_specular, expect_transparent) in [
         ("data/chr/jms/hhh_jms.mdl", true, true),
-        ("data/chr/jms/lll_jms.mdl", true, true),
+        ("data/chr/jms/lll_jms.mdl", true, false),
         ("data/chr/red/red.mdl", true, false),
         ("data/chr/oni/oni.mdl", true, false),
         ("data/chr/mar/hhh_mar.mdl", true, true),
-        ("data/chr/mar/lll_mar.mdl", true, true),
-        ("data/chr2/mar/lxx_mar.mdl", true, true),
+        ("data/chr/mar/lll_mar.mdl", true, false),
+        ("data/chr2/mar/lxx_mar.mdl", true, false),
     ] {
         let mdl =
             parse_mdl(&std::fs::read(format!("{root}/{rel}")).expect("read mdl")).expect("parse");
@@ -176,37 +176,24 @@ fn test_sh2_37_bestiary_materials_hair_and_specular_pipeline() {
         assert_eq!(
             gpu_mesh.primitives.iter().any(|p| p.is_transparent),
             expect_transparent,
-            "Unexpected two-pass transparent hair/cutout presence in {rel}"
+            "Unexpected .mdl tprim transparent stream presence in {rel}"
         );
 
-        // Verify Maria's `tid = 1245` gloss-mask fingernails stay opaque while `tid = 1246` hair cards
-        // on `lll_mar` / `lxx_mar` (and `prim[23]` on `lll_jms`) promote to two-pass alpha.
-        if rel == "data/chr/jms/lll_jms.mdl" {
-            assert!(
-                gpu_mesh.primitives[23].is_transparent,
-                "lll_jms prim[23] hair card must promote to two-pass transparency"
+        // Verify `.mdl` opaque vs transparent stream split matches `SLUS_202.28` `DrawParts1` /
+        // `DrawParts0` and `sh2pc.exe` `FUN_00501f40` / `FUN_00504e00` 1:1 without heuristic
+        // UV-island promotion (`SH2-348`): low-LOD cutout hair cards (`lll_jms` `prim[23]`,
+        // `lll_mar`/`lxx_mar` `tid = 1246`) stay in the opaque stream and punch through natively
+        // via `fs_opaque` `alpha > 0` (`TEST_1 = 0x5000d`).
+        for (k, (gpu_p, mdl_p)) in gpu_mesh
+            .primitives
+            .iter()
+            .zip(mdl.primitives.iter())
+            .enumerate()
+        {
+            assert_eq!(
+                gpu_p.is_transparent, mdl_p.is_transparent,
+                "{rel} prim[{k}] must match .mdl is_transparent stream 1:1"
             );
-            assert!(!gpu_mesh.primitives[0].is_transparent);
-        }
-        if rel == "data/chr/mar/lll_mar.mdl" {
-            assert!(!gpu_mesh.primitives[11].is_transparent);
-            assert!(!gpu_mesh.primitives[12].is_transparent);
-            for k in [19, 20, 21, 22, 24, 25] {
-                assert!(
-                    gpu_mesh.primitives[k].is_transparent,
-                    "lll_mar prim[{k}] hair card must promote to two-pass transparency"
-                );
-            }
-        }
-        if rel == "data/chr2/mar/lxx_mar.mdl" {
-            assert!(!gpu_mesh.primitives[14].is_transparent);
-            assert!(!gpu_mesh.primitives[15].is_transparent);
-            for k in [24, 25, 26, 27, 29, 30] {
-                assert!(
-                    gpu_mesh.primitives[k].is_transparent,
-                    "lxx_mar prim[{k}] hair card must promote to two-pass transparency"
-                );
-            }
         }
 
         for prim in &gpu_mesh.primitives {

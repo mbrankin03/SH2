@@ -23,9 +23,11 @@ use sh2_core::lighting::{resolve_room_night_or_day, DustSpotlightParams};
 use sh2_renderer::effects::{
     append_shell_casing_quads, solid_white_fx_slot, GpuFxQuad, ShellCasingLighting,
 };
+use sh2_renderer::skeletal::{
+    pack_aligned_material_buffer_for_model_named, SkeletalMaterialUniforms,
+};
 use sh2_renderer::{
-    decode_model_textures_for_inspection, is_alpha_test_disabled_chara, is_opaque_cutout_primitive,
-    MapDrawItem, RenderContext, RendererConfig, SkeletalDrawItem,
+    is_alpha_test_disabled_chara, MapDrawItem, RenderContext, RendererConfig, SkeletalDrawItem,
 };
 
 use super::harness::{
@@ -61,12 +63,17 @@ fn test_sh2_306_alpha_test_disabled_models_and_texture_prep() {
         );
         assert!(is_alpha_test_disabled_chara(model.chara_id));
 
-        let decoded = decode_model_textures_for_inspection(&model);
+        let (mat_bytes, mat_offsets) =
+            pack_aligned_material_buffer_for_model_named(&model, rel_path, 256);
+        let elem_size = std::mem::size_of::<SkeletalMaterialUniforms>();
         for (prim_idx, prim) in model.primitives.iter().enumerate() {
             if !prim.is_transparent {
-                assert!(
-                    !is_opaque_cutout_primitive(&model, prim_idx, &decoded),
-                    "{rel_path} prim[{prim_idx}] must remain opaque (not promoted to cutout)"
+                let off = mat_offsets[prim_idx] as usize;
+                let mat: &SkeletalMaterialUniforms =
+                    bytemuck::from_bytes(&mat_bytes[off..off + elem_size]);
+                assert_eq!(
+                    mat._reserved[3], 0.0,
+                    "{rel_path} prim[{prim_idx}] must set opaque alpha-test flag = 0.0 (`sh2pc.exe` `FUN_004ffde0`)"
                 );
             }
         }

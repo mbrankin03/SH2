@@ -285,7 +285,12 @@ pub(super) fn configure_room_environment(
     let flashlight_on = is_night || draw_env.is_none();
     let mut spot = SpotlightUniforms::default();
     if let Some(env) = draw_env {
-        spot.set_draw_env_constants(env, 0.0, 0.0, is_night);
+        let profile = if enhanced {
+            sh2_core::config::LightingProfile::NativeEnhanced
+        } else {
+            sh2_core::config::LightingProfile::Ps2Authentic
+        };
+        spot.set_draw_env_constants(env, 0.0, 0.0, is_night, profile);
     }
     if flashlight_on {
         spot.position = [eye.x, eye.y, eye.z, 1.0];

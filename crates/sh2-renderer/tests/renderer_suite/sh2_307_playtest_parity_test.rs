@@ -283,7 +283,7 @@ fn sh2_307_ap30_flashlight_pocket_origin_visual_proof() {
         ..Default::default()
     };
     if let Some(ref e) = env {
-        spot.set_draw_env_constants(e, 0.0, 1.0, true);
+        spot.set_draw_env_constants(e, 0.0, 1.0, true, LightingProfile::NativeEnhanced);
     }
     ctx.update_spotlight(&spot);
 

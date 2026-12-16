@@ -98,7 +98,13 @@ fn test_sh2_347_er01_daytime_and_ap30_flashlight_parity_visual() {
         },
     ];
     u_er01.set_parallel_lights(&aux);
-    u_er01.set_draw_env_constants(&er01_env, 0.0, 0.0, er01_is_night);
+    u_er01.set_draw_env_constants(
+        &er01_env,
+        0.0,
+        0.0,
+        er01_is_night,
+        LightingProfile::Ps2Authentic,
+    );
     ctx.update_spotlight(&u_er01);
     ctx.render_scene(
         Some(&er01_assets.gpu_map),
@@ -188,7 +194,7 @@ fn test_sh2_347_er01_daytime_and_ap30_flashlight_parity_visual() {
             darkness.flashlight_reach_mm,
             false,
         );
-        u_spot.set_draw_env_constants(&ap_env, 0.0, 0.0, ap_is_night);
+        u_spot.set_draw_env_constants(&ap_env, 0.0, 0.0, ap_is_night, profile);
         ctx.update_spotlight(&u_spot);
         ctx.render_scene(
             Some(&ap30_assets.gpu_map),

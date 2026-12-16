@@ -168,7 +168,13 @@ fn sh2_361_offscreen_cb05_ground_and_ap92_door109_visual_proof() {
         ..Default::default()
     };
     if let Some(env) = sh2_core::lighting::lookup_draw_env("CB", 5) {
-        cb_spot.set_draw_env_constants(env, 0.0, 0.0, false);
+        cb_spot.set_draw_env_constants(
+            env,
+            0.0,
+            0.0,
+            false,
+            sh2_core::config::LightingProfile::Ps2Authentic,
+        );
     }
     ctx.update_spotlight(&cb_spot);
 
@@ -204,7 +210,13 @@ fn sh2_361_offscreen_cb05_ground_and_ap92_door109_visual_proof() {
     };
     ap_spot.set_ps2_falloff(1500.0, 6000.0, false);
     if let Some(env) = sh2_core::lighting::lookup_draw_env("AP", 92) {
-        ap_spot.set_draw_env_constants(env, 0.0, 0.0, true);
+        ap_spot.set_draw_env_constants(
+            env,
+            0.0,
+            0.0,
+            true,
+            sh2_core::config::LightingProfile::Ps2Authentic,
+        );
     }
     ctx.update_spotlight(&ap_spot);
 

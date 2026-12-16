@@ -199,7 +199,13 @@ fn sh2_103_ap01_window_and_hp01_hospital_door_visual_proof() {
         ..Default::default()
     };
     if let Some(env) = lookup_draw_env("AP", 1) {
-        spot_on.set_draw_env_constants(env, 0.0, 0.5, true);
+        spot_on.set_draw_env_constants(
+            env,
+            0.0,
+            0.5,
+            true,
+            sh2_core::config::LightingProfile::EnhancedEdition,
+        );
     }
     spot_on.set_ps2_falloff(1500.0, 6000.0, false);
     spot_on.set_flashlight_reflection(true, 0x06, [0, 0, 0], HOSPITAL_DOOR_BRIGHTNESS_DIVISOR);
@@ -295,7 +301,13 @@ fn sh2_103_ap01_window_and_hp01_hospital_door_visual_proof() {
         ..Default::default()
     };
     if let Some(env) = lookup_draw_env("HP", 1) {
-        hp_spot.set_draw_env_constants(env, 0.0, 0.5, true);
+        hp_spot.set_draw_env_constants(
+            env,
+            0.0,
+            0.5,
+            true,
+            sh2_core::config::LightingProfile::EnhancedEdition,
+        );
     }
     hp_spot.set_ps2_falloff(1500.0, 6000.0, false);
     hp_spot.set_flashlight_reflection(true, 0x0B, [0, 0, 0], HOSPITAL_DOOR_BRIGHTNESS_DIVISOR);

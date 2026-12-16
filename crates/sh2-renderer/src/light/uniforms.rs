@@ -178,7 +178,8 @@ pub struct SpotlightUniforms {
     /// Room/cutscene world ambient tint RGB (`xyz`) and combined ambient intensity scale (`w`).
     pub ambient_tint: [f32; 4],
     /// Camera view-space directional fill & range calibration:
-    /// - `x`: `camera_fill_k = 0.3 * s_flash_level * 0.25` (`sh2pc.exe` `0x50b036`, `0x89ffd8`)
+    /// - `x`: `camera_fill_k = 0.3 * s_flash_level * 0.25` (`sh2pc.exe` `FUN_0050ab80` `0x0050ab80`,
+    ///   instr `0x0050b036`, `0x89ffd8`; BG `.map`-only parallel light, ignored by `Model3` `skinning.wgsl`)
     /// - `y`: flashlight far cutoff in PS2 mm (`6000.0` PS2 / `8500.0` SH2:EE)
     /// - `z`: active `s_flash_level` (`0.0`, `0.3`, `0.75`, `1.0`, `sh2pc.exe` `0x89ffc0`)
     /// - `w`: hyperbolic falloff blend (`0.0` = linear `0x0017ddd0`, `1.0` = hyperbolic `UpdateFParam` `0x00126170`)
@@ -226,8 +227,10 @@ pub struct SpotlightUniforms {
     pub map_vertex_ambient_c22: [f32; 4],
     /// `SLUS_202.28` `Model3UpdateGlobalAmbient` (`0x00128e70`) / `sh2pc.exe` `FUN_0050dd00`
     /// (`0x0050dd00:8924-8936`) character global ambient:
-    /// `DrawEnvData.ambient * 2.0 * DAT_002ad9e0 + 0.3 * min(dark_trim, 1.0)`.
-    /// `w = 1.0` enables exact `Model3` character ambient in `skeletal/shader.rs`.
+    /// `DrawEnvData.ambient * 2.0 * DAT_002ad9e0` (`LightingProfile::Ps2Authentic` and
+    /// `LightingProfile::NativeEnhanced`), plus `+ 0.3 * min(dark_trim, 1.0)` in retail PC
+    /// `LightingProfile::EnhancedEdition`.
+    /// `w = 1.0` enables exact `Model3` character ambient in `skeletal/skinning.wgsl`.
     pub char_global_ambient: [f32; 4],
     /// SH2:EE grimy window & hospital door flashlight specular glint (`FlashlightReflection.cpp`, `SH2-103`):
     /// - `x`: window specular enable (`1.0` when SH2:EE active and not daytime outdoor, `0.0` in Vanilla PS2)
@@ -340,12 +343,23 @@ impl SpotlightUniforms {
     /// (`0x0050dd00:8919-8937`), `map_ambient_c19` already incorporates `(0.5 + 0.25 * dark_trim)`
     /// via `(env.ambient * 4.0 + gun_light * 2.0 + dark_trim * 2.0 * env.ambient) * 0.125`, while
     /// `map_vertex_ambient_c22` and `char_global_ambient` are never multiplied by `dark_scale`.
+    ///
+    /// Prototype-vs-retail PC drift (`SH2-360`):
+    /// - `SLUS_202.28` `Model3UpdateGlobalAmbient` (`0x00128e70`, `Chacter_Draw/model3_sub_n.c:216-223`)
+    ///   computes `env.ambient * 2.0 * DAT_002ad9e0` with NO `+ 0.3 * min(dark_trim, 1.0)` add.
+    /// - Retail PC `sh2pc.exe` `FUN_0050dd00` (`0x0050dd00:8928-8935`, `DAT_008a0074 = 0.3f`)
+    ///   added `+ 0.3 * min(dark_trim, 1.0)`.
+    ///
+    /// Under `LightingProfile::Ps2Authentic` and `LightingProfile::NativeEnhanced`, `trim_add` is
+    /// omitted for strict PS2 `SLUS_202.28` `0x00128e70` dark-room character visibility; retail PC
+    /// `LightingProfile::EnhancedEdition` retains the `sh2pc.exe` `0x0050dd00` add.
     pub fn set_draw_env_constants(
         &mut self,
         env: &sh2_core::lighting::DrawEnvData,
         gun_light: f32,
         dark_trim: f32,
         is_dark_room: bool,
+        lighting_profile: sh2_core::config::LightingProfile,
     ) {
         let gun2 = gun_light * 2.0;
         let trim2 = dark_trim * 2.0;
@@ -384,13 +398,20 @@ impl SpotlightUniforms {
 
         // `SLUS_202.28` `Set_DrawEnvData` (`0x00251060:259-270`) + `Model3UpdateGlobalAmbient`
         // (`0x00128e70:219-221`) & `sh2pc.exe` `FUN_0050dd00` (`0x0050dd00:8924-8935`):
-        // `char_amb = (env.ambient * 2.0) * DAT_002ad9e0 + 0.3 * min(dark_trim, 1.0)`.
+        // `char_amb = (env.ambient * 2.0) * DAT_002ad9e0` (PS2 `Ps2Authentic` & `NativeEnhanced`),
+        // plus `0.3 * min(dark_trim, 1.0)` in retail PC `EnhancedEdition`.
         let stage_mult = if env.stage_id < 5 && !is_dark_room {
             PS2_CHAR_AMBIENT_OUTDOOR_DAY_MULT
         } else {
             PS2_CHAR_AMBIENT_INDOOR_MULT
         };
-        let trim_add = PS2_CHAR_DARK_TRIM_ADD * dark_trim.min(1.0);
+        let trim_add = match lighting_profile {
+            sh2_core::config::LightingProfile::EnhancedEdition => {
+                PS2_CHAR_DARK_TRIM_ADD * dark_trim.min(1.0)
+            }
+            sh2_core::config::LightingProfile::Ps2Authentic
+            | sh2_core::config::LightingProfile::NativeEnhanced => 0.0,
+        };
         self.char_global_ambient = [
             env.ambient[0] * 2.0 * stage_mult + trim_add,
             env.ambient[1] * 2.0 * stage_mult + trim_add,
@@ -485,7 +506,13 @@ mod tests {
     fn test_draw_env_constants_match_sh2pc_00479da0_and_slus_00128e70() {
         let er01 = sh2_core::lighting::lookup_draw_env("ER", 1).expect("ER room 1 DrawEnvData");
         let mut u = SpotlightUniforms::default();
-        u.set_draw_env_constants(er01, 0.0, 0.0, false);
+        u.set_draw_env_constants(
+            er01,
+            0.0,
+            0.0,
+            false,
+            sh2_core::config::LightingProfile::Ps2Authentic,
+        );
 
         // `FUN_00479da0` (`0x00479da0`) + `FUN_0047a090` (`0x0047a090`):
         // - c19 = (0.5 * 4.0) * 0.125 = 0.25
@@ -512,7 +539,14 @@ mod tests {
         // - `FUN_0050dd00` (`0x0050dd00:8924-8935`):
         //   char_global_ambient = (0.15 * 2.0 * 1.05) + 0.3 * 0.5 = 0.315 + 0.15 = 0.465 (NEVER multiplied by dark_scale)
         let ap18 = sh2_core::lighting::lookup_draw_env("AP", 18).expect("AP room 18 DrawEnvData");
-        u.set_draw_env_constants(ap18, 0.0, 0.5, true);
+        // Retail PC (`EnhancedEdition`): includes `sh2pc.exe` `FUN_0050dd00` `+ 0.3 * min(dark_trim, 1.0)`.
+        u.set_draw_env_constants(
+            ap18,
+            0.0,
+            0.5,
+            true,
+            sh2_core::config::LightingProfile::EnhancedEdition,
+        );
         let expected_c19 = (0.15 * 4.0 + 2.0 * 0.5 * 0.15) * 0.125;
         let expected_c21 = (0.045 + 2.0 * 0.5 * 0.045) * 0.0625;
         let expected_char_amb = 0.15 * 2.0 * 1.05 + 0.3 * 0.5;
@@ -520,5 +554,15 @@ mod tests {
         assert!((u.map_base_ambient_c21[0] - expected_c21).abs() < 1e-6);
         assert!((u.map_vertex_ambient_c22[0] - 1.0).abs() < 1e-6);
         assert!((u.char_global_ambient[0] - expected_char_amb).abs() < 1e-5);
+
+        // PS2 formula (`Ps2Authentic` & `NativeEnhanced`): omits retail PC `dark_trim` add per
+        // `SLUS_202.28` `Model3UpdateGlobalAmbient` (`0x00128e70`).
+        for profile in [
+            sh2_core::config::LightingProfile::Ps2Authentic,
+            sh2_core::config::LightingProfile::NativeEnhanced,
+        ] {
+            u.set_draw_env_constants(ap18, 0.0, 0.5, true, profile);
+            assert!((u.char_global_ambient[0] - 0.15 * 2.0 * 1.05).abs() < 1e-5);
+        }
     }
 }

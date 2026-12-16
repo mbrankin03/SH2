@@ -277,7 +277,14 @@ pub fn build_cutscene_light_uniforms(
         env_alpha_u8,
     );
     if let Some(env) = input.draw_env {
-        u.set_draw_env_constants(env, 0.0, 0.0, input.is_dark_room);
+        // Cutscenes always pass `dark_trim = 0.0`, so `trim_add` is 0.0 under every profile.
+        u.set_draw_env_constants(
+            env,
+            0.0,
+            0.0,
+            input.is_dark_room,
+            sh2_core::config::LightingProfile::Ps2Authentic,
+        );
     }
     u
 }

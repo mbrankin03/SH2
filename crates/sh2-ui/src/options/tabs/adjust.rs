@@ -158,7 +158,8 @@ impl OptionsMenu {
             9 => a.enable_restored_cut_audio = !a.enable_restored_cut_audio,
             10 => a.enable_dynamic_room_acoustics = !a.enable_dynamic_room_acoustics,
             11 => a.enable_chainsaw_sound_fix = !a.enable_chainsaw_sound_fix,
-            12 if self.audio_pack_status.both_detected() => self.cycle_audio_pack_gated(forward),
+            12 => a.enable_double_footstep_fix = !a.enable_double_footstep_fix,
+            13 if self.audio_pack_status.both_detected() => self.cycle_audio_pack_gated(forward),
             _ => return Some(OptionsSoundCue::None),
         }
         None

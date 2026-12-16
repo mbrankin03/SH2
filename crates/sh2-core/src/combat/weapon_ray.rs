@@ -36,6 +36,21 @@ pub const JAMES_KICK_LOCAL_DIR: Vec3 = Vec3::new(400.0, 80.0, 540.0);
 /// Local-space stomp/tramp foot ray direction `_3577[1]` (`SLUS_202.28` `0x002a8e90`).
 pub const JAMES_TRAMP_LOCAL_DIR: Vec3 = Vec3::new(677.0, -10.0, 79.0);
 
+/// Non-skinned fallback upper-chest / weapon-origin vertical offset in PS2 mm (`-Y` is up).
+///
+/// Single verified source of truth derived directly from retail `hhh_jms.mdl`
+/// `initial_matrices[3]` × `JAMES_POCKET_LOCAL_OFFSET_MM` (`FlashlightSweepState::CHEST_HEIGHT_OFFSET`
+/// = `-693.52`, `SLUS_202.28` `shGetJamesLightPos_Calc_Chest` `0x0010f0f0`). Used only when no
+/// evaluated skeletal bone pose (`PlayerCombatBonePose`) is available (e.g., headless unit tests).
+pub const FALLBACK_WEAPON_CHEST_Y_OFFSET_MM: f32 =
+    crate::timing::FlashlightSweepState::CHEST_HEIGHT_OFFSET;
+
+/// Non-skinned fallback forward weapon-origin reach in PS2 mm (`200.0` mm = `JAMES_MOVE_RADIUS`
+/// `175.0` + `PLAYER_BASE_FORWARD_OFFSET` `25.0`, `SLUS_202.28` `PlayerSetColumn_SetTarget`
+/// `0x00107d40`). Places the fallback ray origin on the front perimeter of James's movement column.
+pub const FALLBACK_WEAPON_FORWARD_OFFSET_MM: f32 = crate::collision::character::JAMES_MOVE_RADIUS
+    + crate::collision::character::PLAYER_BASE_FORWARD_OFFSET;
+
 /// Exact 5-ray interpolation weights `clswPerc` (`SLUS_202.28` `0x002a9980`, `clCheckHitSwordWeapon` `0x001363f0`).
 pub const CLSW_PERC: [f32; 5] = [1.0, 0.7, 0.5, 0.3, 0.0];
 
@@ -106,7 +121,7 @@ pub const fn weapon_local_dir_890(weapon: WeaponGrip) -> Vec3 {
 ///
 /// When `pose` has both `weapon_bone0_pos` and `weapon_bone1_pos`, returns
 /// `(bone0, normalize(bone1 - bone0))`. Otherwise falls back to
-/// `(player_pos + (0, -1000, 0) + aim_dir * 200, aim_dir)`.
+/// `(player_pos + (0, FALLBACK_WEAPON_CHEST_Y_OFFSET_MM, 0) + aim_dir * FALLBACK_WEAPON_FORWARD_OFFSET_MM, aim_dir)`.
 #[must_use]
 pub fn james_weapon_start_ray(
     pose: &PlayerCombatBonePose,
@@ -126,7 +141,9 @@ pub fn james_weapon_start_ray(
             return (b0, diff / len_sq.sqrt());
         }
     }
-    let origin = player_pos + Vec3::new(0.0, -1000.0, 0.0) + fallback_dir * 200.0;
+    let origin = player_pos
+        + Vec3::new(0.0, FALLBACK_WEAPON_CHEST_Y_OFFSET_MM, 0.0)
+        + fallback_dir * FALLBACK_WEAPON_FORWARD_OFFSET_MM;
     (origin, fallback_dir)
 }
 
@@ -135,7 +152,7 @@ pub fn james_weapon_start_ray(
 ///
 /// When `pose` has `weapon_bone1_pos` and `weapon_bone1_rot` (and not overridden by modern free-aim),
 /// transforms `_890[weapon]` by `weapon_bone1_rot` and normalizes. Otherwise uses `aim_dir` with
-/// fallback muzzle origin `player_pos + (0, -1100, 0) + aim_dir * 200`.
+/// fallback muzzle origin `player_pos + (0, FALLBACK_WEAPON_CHEST_Y_OFFSET_MM, 0) + aim_dir * FALLBACK_WEAPON_FORWARD_OFFSET_MM`.
 #[must_use]
 pub fn james_weapon_end_ray(
     weapon: WeaponGrip,
@@ -161,7 +178,9 @@ pub fn james_weapon_end_ray(
             return (b1_pos, world_dir / len_sq.sqrt());
         }
     }
-    let origin = player_pos + Vec3::new(0.0, -1100.0, 0.0) + fallback_dir * 200.0;
+    let origin = player_pos
+        + Vec3::new(0.0, FALLBACK_WEAPON_CHEST_Y_OFFSET_MM, 0.0)
+        + fallback_dir * FALLBACK_WEAPON_FORWARD_OFFSET_MM;
     (origin, fallback_dir)
 }
 

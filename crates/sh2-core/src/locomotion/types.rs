@@ -66,6 +66,9 @@ pub struct LocomotionInput {
     /// When `true`, reverses horizontal tank turning while walking backward (`SLUS_202.28`
     /// `Chacter/m3_play_3d.c` `lower_back_3d` `0x00116c70`, `DAT_0122b391` Retreat Turn = Reverse).
     pub retreat_turn_reverse: bool,
+    /// When `true`, enables the SH2:EE `DoubleFootstepFix.cpp` `0.20 s` inter-step cooldown
+    /// (`AudioOptions::enable_double_footstep_fix`). Defaults to `false` (strict 1:1 Vanilla PS2).
+    pub enable_double_footstep_fix: bool,
 }
 
 impl Default for LocomotionInput {
@@ -97,6 +100,7 @@ impl Default for LocomotionInput {
             lower_anim_finished: false,
             fall_velocity: 0.0,
             retreat_turn_reverse: false,
+            enable_double_footstep_fix: false,
         }
     }
 }

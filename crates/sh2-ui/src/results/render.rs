@@ -1,7 +1,9 @@
 //! Renderer for the 10-Star Post-Game Results Screen (`SH2_common/result.c` `ResultMain` `0x00293e40`).
 
 use super::state::ResultsScreen;
-use crate::atlas_font::{AtlasFont, Sh2TextColor};
+use crate::atlas_font::{
+    AtlasFont, Sh2TextColor, PS2_FONT_ATLAS_CELL_HEIGHT_VIRTUAL, PS2_NORMAL_FONT_HEIGHT,
+};
 use crate::fingerprint::UiFingerprintHasher;
 use crate::font::TextRasterizer;
 
@@ -15,19 +17,17 @@ pub const RESULT_VALUE_X_512: f32 = 256.0;
 pub const RESULT_ROW_Y0_512: f32 = 72.0;
 /// Row pitch in `512x480` space (`0x1a = 26` at `0x00293e40`).
 pub const RESULT_ROW_PITCH_512: f32 = 26.0;
+/// Retail star glyph code in `ResultMain` (`0x00293e40`, `SH2_common/result.c:325,332,340`: `0x138` = `312` = `'★'`).
+pub const RESULT_STAR_GLYPH_ID: u16 = 0x138;
+/// Unicode character mapping to [`RESULT_STAR_GLYPH_ID`] (`0x138`) in `charmap_table.rs`.
+pub const RESULT_STAR_CHAR: char = '★';
 
-/// PS2 `fontSetColor(7)` Blue->Green header gradient (`0x002baec0`).
-const COLOR_HEADER_BLUE_GREEN: Sh2TextColor = Sh2TextColor::Custom {
-    top: [128, 128, 255, 255],
-    bottom: [128, 255, 128, 255],
-};
-/// PS2 `fontSetColor(10)` White->Dark Grey label gradient (`0x002baec0`).
-const COLOR_LABEL_WHITE_GREY: Sh2TextColor = Sh2TextColor::Custom {
-    top: [230, 230, 230, 255],
-    bottom: [96, 96, 96, 255],
-};
-/// PS2 `color2()` / `fontSetColor(4)` Yellow (`0x002baec0`).
-const COLOR_MAX_YELLOW: Sh2TextColor = Sh2TextColor::GoldSelected;
+/// PS2 `fontSetColor(7)` Blue->Green header gradient (`0x002baec0[7]`, `sh2pc.exe` `0x0047e7f0`).
+const COLOR_HEADER_BLUE_GREEN: Sh2TextColor = Sh2TextColor::from_ps2_palette(7, true);
+/// PS2 `fontSetColor(10)` White->Dark Grey label gradient (`0x002baec0[10]`, `sh2pc.exe` `0x0047e7f0`).
+const COLOR_LABEL_WHITE_GREY: Sh2TextColor = Sh2TextColor::from_ps2_palette(10, true);
+/// PS2 `color2()` / `fontSetColor(4)` Yellow (`0x002baec0[4]`, `sh2pc.exe` `0x0047e7f0`).
+const COLOR_MAX_YELLOW: Sh2TextColor = Sh2TextColor::from_ps2_palette(4, true);
 
 /// Computes a deterministic 64-bit state fingerprint for [`draw_results_screen`] (`SH2-177`).
 #[must_use]
@@ -62,8 +62,13 @@ pub fn draw_results_screen(
     let xi = |x: f32| (x * sx).round().max(0.0) as usize;
     let yi = |y: f32| (y * sy).round().max(0.0) as usize;
 
-    let title_px = ((24.0 * sy).round() as usize).max(14);
-    let row_px = ((16.0 * sy).round() as usize).max(10);
+    // `ResultMain` (`0x00293e40`):
+    // - Header `"RESULTS"` & Big Stars use `FontSize[0]` (`20×30`, `fontCrushOff` `0x001b9f80`).
+    // - All 15 stat rows & Small Stars use `FontSize[1]` (`16×24`, `fontCrushOn` `0x001b9f60`).
+    let normal_cell_h = PS2_FONT_ATLAS_CELL_HEIGHT_VIRTUAL;
+    let small_cell_h = PS2_FONT_ATLAS_CELL_HEIGHT_VIRTUAL * (24.0 / PS2_NORMAL_FONT_HEIGHT as f32);
+    let title_px = (normal_cell_h * sy).round().max(12.0) as usize;
+    let row_px = (small_cell_h * sy).round().max(10.0) as usize;
 
     // Header `"RESULTS"` (`fontSetColor(7)` Blue->Green gradient, `font_print(0, 0x100, 0x20, 1)`).
     font.draw_line_centered(
@@ -102,73 +107,52 @@ pub fn draw_results_screen(
         }
     }
 
-    // Row 14 (`Your Rank`): Big Stars (`total / 10`) + Small Stars (`total % 10`) in `fontSetColor(4)` Yellow
-    // (`0x138` star glyph in `ResultMain` `0x00293e40`).
+    // Row 14 (`Your Rank`): Retail glyph `0x138` (`'★'`) in `fontSetColor(4)` Yellow
+    // (`ResultMain` `0x00293e40`, `SH2_common/result.c:321-345`):
+    // - `total < 10`: `fontCrushOn()` (`16×24`), `y = 0x1b4` (`436`).
+    // - `total >= 10`: Big Stars (`total / 10`) with `fontCrushOff()` (`20×30`) at `y = 0x1b0` (`432`),
+    //   and Small Stars (`total % 10`, if non-zero) with `fontCrushOn()` (`16×24`) at `y = 0x1ca` (`458`).
     let big = screen.breakdown.big_stars() as usize;
     let small = screen.breakdown.small_stars() as usize;
+    let star_ch = if font.glyph_count() > usize::from(RESULT_STAR_GLYPH_ID) {
+        RESULT_STAR_CHAR
+    } else {
+        '*'
+    };
     if screen.breakdown.total_points < 10 {
-        let r = (7.0 * sy).max(4.0);
-        let pitch = (16.0 * sx).max(9.0);
-        let cy = (444.0 * sy).round();
-        for i in 0..small {
-            let cx = (value_x as f32) + r + (i as f32) * pitch;
-            draw_five_point_star(rasterizer, cx, cy, r, [255, 220, 72, 255]);
+        if small > 0 {
+            let stars: String = std::iter::repeat_n(star_ch, small).collect();
+            font.draw_line_styled(
+                rasterizer,
+                &stars,
+                (value_x, yi(0x1b4 as f32)),
+                row_px,
+                COLOR_MAX_YELLOW,
+                true,
+            );
         }
     } else {
-        let big_r = (10.0 * sy).max(6.0);
-        let big_pitch = (22.0 * sx).max(12.0);
-        let big_cy = (442.0 * sy).round();
-        for i in 0..big {
-            let cx = (value_x as f32) + big_r + (i as f32) * big_pitch;
-            draw_five_point_star(rasterizer, cx, big_cy, big_r, [255, 220, 72, 255]);
+        if big > 0 {
+            let big_stars: String = std::iter::repeat_n(star_ch, big).collect();
+            font.draw_line_styled(
+                rasterizer,
+                &big_stars,
+                (value_x, yi(0x1b0 as f32)),
+                title_px,
+                COLOR_MAX_YELLOW,
+                true,
+            );
         }
         if small > 0 {
-            let small_r = (6.5 * sy).max(4.0);
-            let small_pitch = (15.0 * sx).max(9.0);
-            let small_cy = (464.0 * sy).round();
-            for i in 0..small {
-                let cx = (value_x as f32) + small_r + (i as f32) * small_pitch;
-                draw_five_point_star(rasterizer, cx, small_cy, small_r, [255, 220, 72, 255]);
-            }
+            let small_stars: String = std::iter::repeat_n(star_ch, small).collect();
+            font.draw_line_styled(
+                rasterizer,
+                &small_stars,
+                (value_x, yi(0x1ca as f32)),
+                row_px,
+                COLOR_MAX_YELLOW,
+                true,
+            );
         }
     }
-}
-
-/// Rasterizes a 5-pointed star (`0x138` glyph in `ResultMain` `0x00293e40`) centered at `(cx, cy)`.
-fn draw_five_point_star(rast: &mut TextRasterizer, cx: f32, cy: f32, outer_r: f32, color: [u8; 4]) {
-    let inner_r = outer_r * 0.4;
-    let mut verts = [(0.0f32, 0.0f32); 10];
-    for (i, v) in verts.iter_mut().enumerate() {
-        let angle = -std::f32::consts::FRAC_PI_2 + (i as f32) * (std::f32::consts::PI / 5.0);
-        let r = if i % 2 == 0 { outer_r } else { inner_r };
-        *v = (cx + r * angle.cos(), cy + r * angle.sin());
-    }
-    let min_x = ((cx - outer_r).floor().max(0.0) as usize).min(rast.width);
-    let max_x = ((cx + outer_r).ceil().max(0.0) as usize).min(rast.width);
-    let min_y = ((cy - outer_r).floor().max(0.0) as usize).min(rast.height);
-    let max_y = ((cy + outer_r).ceil().max(0.0) as usize).min(rast.height);
-
-    for py in min_y..max_y {
-        let y = py as f32 + 0.5;
-        for px in min_x..max_x {
-            let x = px as f32 + 0.5;
-            if point_in_polygon(x, y, &verts) {
-                rast.blend_pixel(px, py, color);
-            }
-        }
-    }
-}
-
-fn point_in_polygon(x: f32, y: f32, poly: &[(f32, f32)]) -> bool {
-    let mut inside = false;
-    let mut j = poly.len() - 1;
-    for i in 0..poly.len() {
-        let (xi, yi) = poly[i];
-        let (xj, yj) = poly[j];
-        if ((yi > y) != (yj > y)) && (x < (xj - xi) * (y - yi) / (yj - yi) + xi) {
-            inside = !inside;
-        }
-        j = i;
-    }
-    inside
 }

@@ -29,8 +29,9 @@ pub use draw_env_fixes::{
 pub use shadows::{
     bfaw_attic_shadow_cutoff_y, bfaw_attic_shadow_cutoff_y_gated, sh2ee_room_shadow_opacity_u8,
     should_disable_cutscene_shadows, should_suppress_room312_balcony_shadow, ShadowChapter,
-    ShadowFadeController, ShadowFadePhase, SH2EE_DEFAULT_SHADOW_OPACITY_U8,
-    SH2EE_SHADOW_FADE_IN_FRAMES_30HZ, SH2EE_SHADOW_FADE_OUT_FRAMES_30HZ,
+    ShadowFadeController, ShadowFadePhase, PS2_DEFAULT_SHADOW_ALPHA_GS, PS2_DEFAULT_SHADOW_OPACITY,
+    PS2_GS_ALPHA_UNIT, SH2EE_DEFAULT_SHADOW_OPACITY_U8, SH2EE_SHADOW_FADE_IN_FRAMES_30HZ,
+    SH2EE_SHADOW_FADE_OUT_FRAMES_30HZ,
 };
 pub use transitions::{
     lighting_transition_mode, should_disable_cutscene_flashlight, SpotLightTransitionMode,

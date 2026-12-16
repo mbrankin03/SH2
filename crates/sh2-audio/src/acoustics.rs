@@ -9,7 +9,9 @@
 use glam::Vec3;
 use sh2_assets::{AreaSizeType, CamFile, RoadRecord, RoadType};
 
-/// Environmental reverb preset matching original PS2 / PC acoustics.
+/// Modern `native-upgrade` heuristic environmental reverb preset (gated behind
+/// `AudioOptions::enable_dynamic_room_acoustics`; NOT present in original PS2 `SLUS_202.28` or
+/// retail PC `sh2pc.exe`, where SFX output is dry [`Self::Off`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum EnvironmentalPreset {
     /// Dry direct sound with no reverb (default / outdoor open area).

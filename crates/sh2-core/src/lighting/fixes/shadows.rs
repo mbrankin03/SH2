@@ -4,6 +4,22 @@
 
 use crate::config::ShadowQualityMode;
 
+/// Authentic PlayStation 2 default stencil-shadow GS alpha (`0x50` = `80` in PS2 GS `0..=128`
+/// alpha space, `SLUS_202.28` `GFW/sh2_DrawEnvData.c` `Get_NowRoomShadowColor` `0x00250ee0` ->
+/// `0x2adb30[3]` passed to `sh2gfw_Set_FilterData` `0x00175f90`).
+pub const PS2_DEFAULT_SHADOW_ALPHA_GS: u8 = 0x50;
+
+/// PS2 GS unity alpha denominator (`0x80` = `128.0`, `GFW/sh2_shadow_filters.c`
+/// `shdw_Composite_Shadow` `0x001761e0`: `ALPHA_1 = 0x8000000046` -> `Cd * (1 - As / 128)`).
+pub const PS2_GS_ALPHA_UNIT: f32 = 128.0;
+
+/// Exact Vanilla PS2 stencil-shadow darkening opacity (`0x50 / 0x80 = 80 / 128 = 0.625`).
+///
+/// Prototype vs. SH2:EE PC drift: `SLUS_202.28` `Get_NowRoomShadowColor` (`0x00250ee0`) defaults
+/// to GS alpha `0x50` (`0.625`), whereas SH2:EE PC (`IDirect3DDevice8.cpp:4366`) uses `170 / 255`
+/// (`~0.6667`).
+pub const PS2_DEFAULT_SHADOW_OPACITY: f32 = PS2_DEFAULT_SHADOW_ALPHA_GS as f32 / PS2_GS_ALPHA_UNIT;
+
 /// Default SH2:EE soft-shadow opacity (`170 / 255`, `IDirect3DDevice8.cpp:4366`).
 pub const SH2EE_DEFAULT_SHADOW_OPACITY_U8: u8 = 170;
 
@@ -135,9 +151,7 @@ impl ShadowFadeController {
         room_id: u32,
     ) -> f32 {
         match shadow_mode {
-            ShadowQualityMode::ClassicPs2Stencil => {
-                f32::from(SH2EE_DEFAULT_SHADOW_OPACITY_U8) / 255.0
-            }
+            ShadowQualityMode::ClassicPs2Stencil => PS2_DEFAULT_SHADOW_OPACITY,
             ShadowQualityMode::EnhancedEditionSoft | ShadowQualityMode::NativePcss => {
                 let base = f32::from(sh2ee_room_shadow_opacity_u8(chapter, room_id)) / 255.0;
                 (base * self.intensity).clamp(0.0, 1.0)

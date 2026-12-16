@@ -30,8 +30,8 @@ use glam::Vec3;
 use std::f32::consts::PI;
 
 use super::{
-    wrap_angle, LocomotionOutput, LocomotionState, MIN_FOOTSTEP_INTERVAL_SECS,
-    SH2_WORLD_UNIT_SCALE, WATER_SPEED_MULTIPLIER,
+    wrap_angle, LocomotionOutput, LocomotionState, HEEL_STRIKE_FRAMES_STANDARD,
+    MIN_FOOTSTEP_INTERVAL_SECS, SH2_WORLD_UNIT_SCALE, WATER_SPEED_MULTIPLIER,
 };
 
 /// Retail boundary turn-back offset distance in PS2 mm (`sh2pc.exe` `0x0062d230 = 500.0f`).
@@ -158,8 +158,12 @@ pub struct PlayerEventMoveController {
     came_from_run: bool,
     /// Normalized 24-frame walk/run gait phase for footstep triggers during auto-walk.
     footstep_phase: f32,
-    /// Inter-step debounce timer in seconds (`SH2:EE DoubleFootstepFix.cpp`).
+    /// Inter-step debounce timer in seconds (`SH2:EE DoubleFootstepFix.cpp`, gated by
+    /// `enable_double_footstep_fix`).
     footstep_cooldown: f32,
+    /// When `true`, gates `MIN_FOOTSTEP_INTERVAL_SECS` (`SH2:EE DoubleFootstepFix.cpp`) active.
+    /// Defaults to `false` (strict 1:1 Vanilla PS2 `PlayerCheckSoundLower` `0x002843f0`).
+    pub enable_double_footstep_fix: bool,
 }
 
 impl PlayerEventMoveController {
@@ -366,17 +370,21 @@ impl PlayerEventMoveController {
             };
             let prev_phase = self.footstep_phase;
             self.footstep_phase += dt * (effective_anim_fps / 24.0);
-            const HEEL_STRIKE_1: f32 = 5.0 / 24.0;
-            const HEEL_STRIKE_2: f32 = 17.0 / 24.0;
-            let crossed = (prev_phase < HEEL_STRIKE_1 && self.footstep_phase >= HEEL_STRIKE_1)
-                || (prev_phase < HEEL_STRIKE_2 && self.footstep_phase >= HEEL_STRIKE_2)
-                || (self.footstep_phase >= 1.0 + HEEL_STRIKE_1);
+            let [frame1, frame2] = HEEL_STRIKE_FRAMES_STANDARD;
+            let heel_strike_1 = frame1 / 24.0;
+            let heel_strike_2 = frame2 / 24.0;
+            let crossed = (prev_phase < heel_strike_1 && self.footstep_phase >= heel_strike_1)
+                || (prev_phase < heel_strike_2 && self.footstep_phase >= heel_strike_2)
+                || (self.footstep_phase >= 1.0 + heel_strike_1);
             if self.footstep_phase >= 1.0 {
                 self.footstep_phase %= 1.0;
             }
-            if crossed && self.footstep_cooldown <= 0.0 {
+            let cooldown_ok = !self.enable_double_footstep_fix || self.footstep_cooldown <= 0.0;
+            if crossed && cooldown_ok {
                 footstep_triggered = true;
-                self.footstep_cooldown = MIN_FOOTSTEP_INTERVAL_SECS;
+                if self.enable_double_footstep_fix {
+                    self.footstep_cooldown = MIN_FOOTSTEP_INTERVAL_SECS;
+                }
             }
         } else {
             self.footstep_phase = 0.0;
@@ -405,6 +413,39 @@ impl PlayerEventMoveController {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn event_move_double_footstep_fix_gates_cooldown() {
+        let floor_n = Vec3::new(0.0, -1.0, 0.0);
+        let target = Vec3::new(0.0, 0.0, 10_000.0);
+        let dt = 1.0 / 60.0;
+
+        for (enable_fix, expected_second_step) in [(false, true), (true, false)] {
+            let mut em = PlayerEventMoveController::new();
+            em.enable_double_footstep_fix = enable_fix;
+            em.start(target);
+            let mut yaw = 0.0f32;
+            let mut first_fired = false;
+            for _ in 0..30 {
+                if em
+                    .step_with_anim_ready(Vec3::ZERO, &mut yaw, false, floor_n, dt, false)
+                    .footstep_triggered
+                {
+                    first_fired = true;
+                    break;
+                }
+            }
+            assert!(first_fired, "first EventMove heel-strike must fire");
+
+            // Simulate a rapid phase re-crossing 1 tick (`0.0167 s < 0.20 s`) later.
+            em.footstep_phase = (HEEL_STRIKE_FRAMES_STANDARD[0] - 0.1) / 24.0;
+            let out = em.step_with_anim_ready(Vec3::ZERO, &mut yaw, false, floor_n, dt, false);
+            assert_eq!(
+                out.footstep_triggered, expected_second_step,
+                "enable_double_footstep_fix={enable_fix} mismatch"
+            );
+        }
+    }
 
     #[test]
     fn close_to_angle_target_matches_slus_00111160_and_never_overshoots() {

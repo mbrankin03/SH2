@@ -15,16 +15,16 @@ use super::{
     PlayerMeshVisibility, STANDARD_NEAR_CLIP_UNITS,
 };
 
-/// Fallback chest-height Y offset in SH2 world mm (`+Y` down; matches `ots.rs` chest origin
-/// `-680.0`) used to estimate the FPS muzzle origin inside [`ModernCameraRig::tick`] when no
-/// evaluated weapon bone pose is supplied. Live combat refines this using the exact
-/// `james_weapon_end_ray` bone muzzle via `SimulationCore::converged_fps_aim_dir` (`SH2-312`).
-const FALLBACK_MUZZLE_CHEST_Y_OFFSET_MM: f32 = -680.0;
+/// Fallback chest-height Y offset in SH2 world mm (`+Y` down; single verified source of truth
+/// [`crate::combat::FALLBACK_WEAPON_CHEST_Y_OFFSET_MM`] = `-693.52` from `hhh_jms.mdl` bone 3,
+/// `SLUS_202.28` `shGetJamesLightPos_Calc_Chest` `0x0010f0f0`) used to estimate the FPS muzzle
+/// origin inside [`ModernCameraRig::tick`] when no evaluated weapon bone pose is supplied.
+const FALLBACK_MUZZLE_CHEST_Y_OFFSET_MM: f32 = crate::combat::FALLBACK_WEAPON_CHEST_Y_OFFSET_MM;
 
-/// Fallback forward muzzle reach in SH2 world mm (`200.0` mm = `40 cm` at `500 units/m`, matching
-/// `james_weapon_end_ray`'s fallback `player_pos + ... + fallback_dir * 200.0` in `weapon_ray.rs`)
-/// used inside [`ModernCameraRig::tick`] when no evaluated weapon bone pose is available (`SH2-312`).
-const FALLBACK_MUZZLE_FORWARD_REACH_MM: f32 = 200.0;
+/// Fallback forward muzzle reach in SH2 world mm (`200.0` mm, single verified source of truth
+/// [`crate::combat::FALLBACK_WEAPON_FORWARD_OFFSET_MM`] = `JAMES_MOVE_RADIUS + PLAYER_BASE_FORWARD_OFFSET`,
+/// `SLUS_202.28` `PlayerSetColumn_SetTarget` `0x00107d40`).
+const FALLBACK_MUZZLE_FORWARD_REACH_MM: f32 = crate::combat::FALLBACK_WEAPON_FORWARD_OFFSET_MM;
 
 impl ModernCameraRig {
     /// Updates scripted `.dds` cutscene camera handoff (`SH2-63`) and restores `active_mode` on completion.

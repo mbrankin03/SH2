@@ -44,45 +44,79 @@ pub use crate::subtitle::{
     PS2_SUBTITLE_COLOR_WHITE, PS2_SUBTITLE_Y_ANCHOR_GS,
 };
 
-/// Authentic Silent Hill 2 text color palette from retail engine `0x47eca0` color table.
-/// Each palette entry defines a `(top_color, bottom_color)` RGBA pair for two-tone gradient shading.
+/// Converts a PS2 GS `0..=0x80` (`0..=128` unity) color or alpha channel to 8-bit `0..=255`.
+///
+/// Matches `SLUS_202.28` `Font/font.c` `fontFlush` (`0x001b7530`) where GS texture modulation uses
+/// `0x80` as `1.0` (`min(gs * 255 / 128, 255)`).
+#[inline]
+#[must_use]
+pub const fn ps2_gs_channel_to_u8(gs: u8) -> u8 {
+    let scaled = (gs as u16 * 255) / 128;
+    if scaled > 255 {
+        255
+    } else {
+        scaled as u8
+    }
+}
+
+/// Authentic Silent Hill 2 text color palette from `SLUS_202.28` `fontSetColor` (`0x001b73a0`,
+/// table `@1369` at `0x002baec0`) and retail PC `sh2pc.exe` `FUN_0047e7f0` (`0x0047e7f0`).
+///
+/// Each palette entry defines a `(top_color, bottom_color)` RGBA pair for two-tone gradient
+/// shading, converted from PS2 GS `0..=128` (`0x80` = unity) via [`ps2_gs_channel_to_u8`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Sh2TextColor {
-    /// Index 0: Pure / Crisp White
+    /// `fontSetColor(0)` (`0x002baec0[0]`): Pure White `(128,128,128)` GS -> `[255,255,255]`.
     White,
-    /// Selected interactive menu item: Authentic vibrant Amber / Gold highlight.
+    /// `fontSetColor(4)` (`0x002baec0[4]`): Yellow `(128,128,48)` GS -> `[255,255,95]`.
     GoldSelected,
-    /// Unselected interactive menu item: Authentic dim Silver / White with subtle drop gradient.
+    /// `fontSetColor(10)` (`0x002baec0[10]` / `sh2pc.exe` `0x0047e7f0`): White -> Dark Grey
+    /// gradient `(128,128,128) -> (32,32,32)` GS -> `[255,255,255] -> [63,63,63]`.
     SilverUnselected,
-    /// Header / Title: Amber / Gold header
+    /// `fontSetColor(14)` (`0x002baec0[14]`): Bright Yellow `(248,248,16)` GS -> `[255,255,31]`.
     AmberHeader,
-    /// Muted prompt footer / instructions: Subtle gray
+    /// `fontSetColor(1)` (`0x002baec0[1]`): Muted Blue-Grey `(96,96,128)` GS -> `[191,191,255]`.
     MutedFooter,
-    /// Cyan info / stats
+    /// `fontSetColor(5)` (`0x002baec0[5]`): Cyan `(48,128,128)` GS -> `[95,255,255]`.
     Cyan,
-    /// Green status / playback
+    /// `fontSetColor(3)` (`0x002baec0[3]`): Green `(96,128,96)` GS -> `[191,255,191]`.
     Green,
-    /// Custom RGBA pair
+    /// Custom RGBA pair.
     Custom { top: [u8; 4], bottom: [u8; 4] },
 }
 
 impl Sh2TextColor {
+    /// Builds a [`Sh2TextColor::Custom`] directly from the exact 17-entry `fontSetColor` table
+    /// (`SLUS_202.28` `0x002baec0`, `sh2pc.exe` `0x0047e7f0`) via [`crate::mes::font_set_color`].
+    #[must_use]
+    pub const fn from_ps2_palette(index: u8, retail_pc_palette: bool) -> Self {
+        let (top, bot) = crate::mes::font_set_color(index, retail_pc_palette);
+        Self::Custom {
+            top: [
+                ps2_gs_channel_to_u8(top[0]),
+                ps2_gs_channel_to_u8(top[1]),
+                ps2_gs_channel_to_u8(top[2]),
+                255,
+            ],
+            bottom: [
+                ps2_gs_channel_to_u8(bot[0]),
+                ps2_gs_channel_to_u8(bot[1]),
+                ps2_gs_channel_to_u8(bot[2]),
+                255,
+            ],
+        }
+    }
+
     /// Returns the `(top_color, bottom_color)` RGBA values for this color style.
     pub const fn to_gradient(self) -> ([u8; 4], [u8; 4]) {
         match self {
-            Self::White => ([255, 255, 255, 255], [255, 255, 255, 255]),
-            // Authentic SH2 selected menu item: bright gold top fading into warm amber bottom
-            Self::GoldSelected => ([255, 230, 90, 255], [220, 160, 30, 255]),
-            // Authentic SH2 unselected menu item: silver-white top fading into soft shadow gray bottom
-            Self::SilverUnselected => ([210, 210, 215, 220], [140, 140, 145, 200]),
-            // Amber title header
-            Self::AmberHeader => ([255, 215, 70, 255], [230, 170, 40, 255]),
-            // Muted footer prompt text
-            Self::MutedFooter => ([160, 160, 165, 210], [120, 120, 125, 190]),
-            // Cyan debug / info
-            Self::Cyan => ([120, 225, 245, 255], [70, 170, 210, 255]),
-            // Green debug / status
-            Self::Green => ([120, 240, 140, 255], [70, 190, 90, 255]),
+            Self::White => Self::from_ps2_palette(0, true).to_gradient(),
+            Self::GoldSelected => Self::from_ps2_palette(4, true).to_gradient(),
+            Self::SilverUnselected => Self::from_ps2_palette(10, true).to_gradient(),
+            Self::AmberHeader => Self::from_ps2_palette(14, true).to_gradient(),
+            Self::MutedFooter => Self::from_ps2_palette(1, true).to_gradient(),
+            Self::Cyan => Self::from_ps2_palette(5, true).to_gradient(),
+            Self::Green => Self::from_ps2_palette(3, true).to_gradient(),
             Self::Custom { top, bottom } => (top, bottom),
         }
     }

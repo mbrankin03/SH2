@@ -72,6 +72,10 @@ fn test_bgm_streaming_and_looping() {
 fn test_dialogue_subtitles_and_ducking() {
     if let Ok(mut engine) = AudioEngine::new() {
         let adx_voice = make_test_adx(44100, false);
+        let voice_secs = adx_voice.frames.len() as f64 / adx_voice.header.sample_rate as f64;
+        let half_frames = ((voice_secs * 60.0) / 2.0)
+            .round()
+            .clamp(1.0, 0x0FFF as f64) as u16;
         let message = DialogueMessage {
             id: 0,
             pages: vec![
@@ -79,7 +83,16 @@ fn test_dialogue_subtitles_and_ducking() {
                 "Could you really be in this town?".to_string(),
             ],
             colored_pages: Vec::new(),
-            page_meta: Vec::new(),
+            page_meta: vec![
+                sh2_assets::formats::mes::MesPageMeta::from_end_ctrl(
+                    0x2000 | half_frames,
+                    Vec::new(),
+                ),
+                sh2_assets::formats::mes::MesPageMeta::from_end_ctrl(
+                    0xA000 | half_frames,
+                    Vec::new(),
+                ),
+            ],
             text: "Mary...\x0cCould you really be in this town?".to_string(),
         };
 

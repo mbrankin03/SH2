@@ -55,6 +55,7 @@ impl AppConfig {
                 FilmGrainStyle::Sh2EeVirtualScaled | FilmGrainStyle::Sh2EeNative128px
             )
             || self.audio.audio_pack_source == AudioPackPreference::Sh2eeLossless
+            || self.audio.enable_double_footstep_fix
             || self.controls.combat_input_mode == CombatInputMode::Sh2eeTapHold
             || self.game.loading_screen_style == LoadingScreenStyle::RetailFootstepsSh2eeHd
     }
@@ -112,6 +113,7 @@ impl AppConfig {
         ) {
             self.audio.audio_pack_source = AudioPackPreference::Ps2Original;
         }
+        self.audio.enable_double_footstep_fix = false;
         if self.controls.combat_input_mode == CombatInputMode::Sh2eeTapHold {
             self.controls.combat_input_mode = CombatInputMode::Ps2Pressure;
         }

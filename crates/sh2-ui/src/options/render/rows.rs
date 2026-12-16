@@ -115,12 +115,17 @@ pub(super) fn draw_options_rows(
     let pop_dx = (2.0 * scale_x).round().max(1.0) as usize;
     let pop_dy = (2.0 * scale_y).round().max(1.0) as usize;
 
-    // `option_font` (`0x0021a320`) unselected pass color (`alpha = 0x60` soft grey).
-    // Selected rows omit the bright-grey unselected pass and draw only the crisp `(-2, -2)`
-    // full-alpha pass with a subtle dark drop shadow so thin HD vector glyphs never ghost.
+    // `option_font` (`SLUS_202.28` `0x0021a320`, `Item/otn_option.c:2996-3001` & `sh2pc.exe`
+    // `FUN_004613a0` `0x004613a0`): unselected pass uses `fontSetColorDirect(0x3f, 0x3f, 0x3f, 0x60)`
+    // in PS2 GS `0..=0x80` (`0x80` = unity) space -> `0x3f * 255 / 128 = 125` (`0x7d`),
+    // `0x60 * 255 / 128 = 191` (`0xbf`, 75% opacity).
+    // Selected rows draw only the crisp `(-2, -2)` full-alpha pass with a subtle dark drop shadow
+    // so thin HD vector glyphs never ghost.
+    let unsel_rgb = crate::atlas_font::ps2_gs_channel_to_u8(0x3f);
+    let unsel_alpha = crate::atlas_font::ps2_gs_channel_to_u8(0x60);
     let unselected_color = Sh2TextColor::Custom {
-        top: [0x90, 0x90, 0x90, 0x60],
-        bottom: [0x90, 0x90, 0x90, 0x60],
+        top: [unsel_rgb, unsel_rgb, unsel_rgb, unsel_alpha],
+        bottom: [unsel_rgb, unsel_rgb, unsel_rgb, unsel_alpha],
     };
     let dirty_unselected_color = Sh2TextColor::Custom {
         top: [0xe8, 0xc8, 0x70, 0xb8],

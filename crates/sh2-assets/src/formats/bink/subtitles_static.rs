@@ -14,27 +14,12 @@ pub struct FmvSubtitleCue {
 }
 
 /// Subtitle cues for cutscenes that lack retail `.mes` subtitles or when testing without retail assets.
-/// Dialogue FMVs use exact frame timings matching the retail PS2/PC engine. Cutscenes without spoken
-/// dialogue (e.g. `toilet` mirror scene, `water` car scene) have no subtitles in retail Silent Hill 2.
+/// Dialogue FMVs use exact frame timings matching the retail PS2/PC engine. Cutscenes without
+/// subtitles in retail Silent Hill 2 (e.g. `open` attract movie per `SLUS_202.28` `MoviePlayOPMovie`
+/// `0x00287910:209` `movieSetSubTitleData(0, 0, 0)`, `toilet` mirror scene, `water` car scene)
+/// return an empty slice.
 pub fn fmv_subtitles_for_movie(movie_id: &str) -> &'static [FmvSubtitleCue] {
     match movie_id {
-        "open" => &[
-            FmvSubtitleCue {
-                start_ntsc_frame: 120,
-                end_ntsc_frame: 280,
-                text: "In my 'restless dreams', I see that town. Silent Hill.",
-            },
-            FmvSubtitleCue {
-                start_ntsc_frame: 300,
-                end_ntsc_frame: 470,
-                text: "You promised you'd take me there again someday. But you never did.",
-            },
-            FmvSubtitleCue {
-                start_ntsc_frame: 520,
-                end_ntsc_frame: 680,
-                text: "Well, I'm alone there now... In our 'special place'... Waiting for you...",
-            },
-        ],
         "hakaba" => &[
             FmvSubtitleCue {
                 start_ntsc_frame: 564,
@@ -475,4 +460,19 @@ pub fn active_subtitle_for_frame(
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn open_attract_fmv_has_no_subtitles_per_movie_play_op_movie() {
+        // `SLUS_202.28` `movie/movie_main.c` `MoviePlayOPMovie` (`0x00287910:209`):
+        // `movieSetSubTitleData(0, 0, 0)` — opening attract movie has zero subtitles.
+        assert!(fmv_subtitles_for_movie("open").is_empty());
+        assert!(fmv_subtitles_for_movie("toilet").is_empty());
+        assert!(!fmv_subtitles_for_movie("hakaba").is_empty());
+        assert!(!fmv_subtitles_for_movie("deai").is_empty());
+    }
 }

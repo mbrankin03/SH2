@@ -84,8 +84,9 @@ pub use targeting::{
 };
 pub use weapon_ray::{
     generate_sword_sweep_rays, james_foot_ray, james_weapon_end_ray, james_weapon_start_ray,
-    weapon_local_dir_890, PlayerCombatBonePose, CLSW_PERC, JAMES_KICK_BONE_INDEX,
-    JAMES_KICK_LOCAL_DIR, JAMES_TRAMP_BONE_INDEX, JAMES_TRAMP_LOCAL_DIR,
+    weapon_local_dir_890, PlayerCombatBonePose, CLSW_PERC, FALLBACK_WEAPON_CHEST_Y_OFFSET_MM,
+    FALLBACK_WEAPON_FORWARD_OFFSET_MM, JAMES_KICK_BONE_INDEX, JAMES_KICK_LOCAL_DIR,
+    JAMES_TRAMP_BONE_INDEX, JAMES_TRAMP_LOCAL_DIR,
 };
 
 #[cfg(test)]

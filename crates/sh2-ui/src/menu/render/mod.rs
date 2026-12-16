@@ -88,13 +88,19 @@ pub fn draw_pulsing_title_logo_with_style(
     ui_vp: (f32, f32, f32, f32),
     enhanced_style: bool,
 ) {
+    // `SLUS_202.28` `TitleSprChgColor[0]` (`0x0033baa0`, `titleDrawTitle` `0x001c3490`,
+    // `titleChangeColor` `0x001c4740`): `start_rgba = (255, 255, 255, 128)`,
+    // `end_rgba = (38, 38, 38, 8)` (PS2 GS `0..=128` alpha), `period = 7.5 s`.
     const PERIOD_SECS: f32 = 7.5;
+    const START_RGB: f32 = 255.0;
+    const END_RGB: f32 = 38.0;
+    const START_ALPHA_GS: f32 = 128.0;
+    const END_ALPHA_GS: f32 = 8.0;
     let phase = (sm.elapsed_timer % PERIOD_SECS) / PERIOD_SECS;
-    // Smooth cosine cycle: 0 -> 1 -> 0 over 7.5s, dropping to alpha=0.0 at trough so the
-    // pure black letters in `start00.tex` show completely.
+    // Smooth periodic cycle `0 -> 1 -> 0` over `7.5 s` between `TitleSprChgColor[0]` endpoints.
     let s = 0.5 - 0.5 * (phase * std::f32::consts::TAU).cos();
-    let rgb = 1.0 - s * 0.90;
-    let alpha = 1.0 - s;
+    let rgb = (START_RGB + s * (END_RGB - START_RGB)) / START_RGB;
+    let alpha = (START_ALPHA_GS + s * (END_ALPHA_GS - START_ALPHA_GS)) / START_ALPHA_GS;
 
     let (u0, v0, u1, v1) = bg_uv_rect;
     let du = (u1 - u0).max(1e-4);
@@ -196,7 +202,7 @@ pub fn draw_title_screen(
             let pulse = sm.selection_pulse_alpha();
             if let Some(atlas) = button_sprites {
                 let rect = AuthenticButtonSprite::StartPrompt.atlas_rect();
-                let scale = vp.hd_sprite_scale() * 1.1;
+                let scale = vp.hd_sprite_scale();
                 let w = (rect.width as f32 * scale) as i32;
                 let (cx, py) = vp.centered_to_px(0.0, 152.0);
                 atlas.blit_sprite(

@@ -18,5 +18,6 @@ mod sh2_305_visuals;
 mod sh2_306_props_and_casings;
 mod sh2_317_visuals;
 mod sh2_340_tenbou_skip;
+mod sh2_347_lighting_parity_visual;
 mod stage4_visuals;
 mod stage5_visuals;

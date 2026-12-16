@@ -28,10 +28,11 @@ pub use character_light::{
 };
 pub use darkness::{
     darkness_room_id_from_code, env_ee_room_level, env_flash_off_level_for_map,
-    evaluate_room_darkness, packed_map_id_from_draw_env, room_ids, RoomDarknessInput,
-    RoomDarknessModulation, AMBIENT_SCALE_BASE, AMBIENT_SCALE_FLASH_COEFF, CAMERA_FILL_BASE,
-    CAMERA_FILL_NORM, FLASH_LEVEL_OFF_POST_PICKUP, FLASH_LEVEL_OFF_PRE_PICKUP, FLASH_LEVEL_ON,
-    FLASH_LEVEL_ROOM_MID, ITEM_ID_FLASHLIGHT, PS2_FLASHLIGHT_COLOR_SCALE,
+    evaluate_ps2_flashlight_rgb, evaluate_room_darkness, packed_map_id_from_draw_env, room_ids,
+    RoomDarknessInput, RoomDarknessModulation, AMBIENT_SCALE_BASE, AMBIENT_SCALE_FLASH_COEFF,
+    CAMERA_FILL_BASE, CAMERA_FILL_NORM, FLASH_LEVEL_OFF_POST_PICKUP, FLASH_LEVEL_OFF_PRE_PICKUP,
+    FLASH_LEVEL_ON, FLASH_LEVEL_ROOM_MID, ITEM_ID_FLASHLIGHT, PS2_DEFAULT_FLASHLIGHT_COLOR_RGB,
+    PS2_FLASHLIGHT_COLOR_SCALE, PS2_FLASHLIGHT_INNER_COS, SH2PC_MAP_LIGHT_SHIFT_SCALE,
 };
 pub use draw_env::{
     env_flash_off_level, lookup_draw_env, lookup_draw_env_for_time, resolve_room_far_clip_mm,

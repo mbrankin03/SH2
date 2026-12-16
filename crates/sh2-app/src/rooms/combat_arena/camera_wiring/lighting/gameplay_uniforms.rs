@@ -75,14 +75,22 @@ pub(super) fn build_gameplay_spotlight_uniforms(
 
     let mut u = if pool.spot_active {
         // Flashlight ON (including 30-frame turn-on ramp, 6-frame turn-off ramp, and LCG flicker):
-        // 1-spot + 2-parallel (`sh2gfw_setsp1para2LGT_blk` @ 0x0017ddd0, `Calculate_Jms_Spot` @ 0x0028e940).
-        let fl_mul =
-            sh2_core::lighting::flashlight_wall_brightness_multiplier(video.lighting_profile)
-                * pool.spot_gain;
+        // 1-spot + 2-parallel (`sh2gfw_setsp1para2LGT_blk` @ 0x0017ddd0, `Calculate_Jms_Spot` @ 0x0028e940,
+        // `sh2pc.exe` `FUN_0047a420` @ 0x0047a420 & `FUN_005b3b00` @ 0x005b3b00).
+        let fl_rgb = sh2_core::lighting::evaluate_ps2_flashlight_rgb(
+            ctx.draw_env.as_ref(),
+            pool.spot_gain,
+            video.lighting_profile,
+        );
         let mut u = SpotlightUniforms {
             position: [ctx.spot_pos.x, ctx.spot_pos.y, ctx.spot_pos.z, 1.0],
-            direction_inner: [ctx.light_dir.x, ctx.light_dir.y, ctx.light_dir.z, 0.90],
-            color_outer: [1.18 * fl_mul, 1.12 * fl_mul, 0.96 * fl_mul, ctx.outer_cos],
+            direction_inner: [
+                ctx.light_dir.x,
+                ctx.light_dir.y,
+                ctx.light_dir.z,
+                sh2_core::lighting::PS2_FLASHLIGHT_INNER_COS,
+            ],
+            color_outer: [fl_rgb[0], fl_rgb[1], fl_rgb[2], ctx.outer_cos],
             ambient_tint: [
                 ctx.ambient_tint[0],
                 ctx.ambient_tint[1],
@@ -200,7 +208,12 @@ pub(super) fn build_gameplay_spotlight_uniforms(
         // authentic `s_flash_level` ambient modulation, `DARK_Hosei` trim, and aux parallels.
         let mut u = SpotlightUniforms {
             position: [ctx.spot_pos.x, ctx.spot_pos.y, ctx.spot_pos.z, 1.0],
-            direction_inner: [ctx.light_dir.x, ctx.light_dir.y, ctx.light_dir.z, 0.90],
+            direction_inner: [
+                ctx.light_dir.x,
+                ctx.light_dir.y,
+                ctx.light_dir.z,
+                sh2_core::lighting::PS2_FLASHLIGHT_INNER_COS,
+            ],
             color_outer: [0.0, 0.0, 0.0, ctx.outer_cos],
             ambient_tint: [
                 ctx.ambient_tint[0],

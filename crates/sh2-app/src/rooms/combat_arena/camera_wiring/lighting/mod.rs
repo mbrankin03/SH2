@@ -94,26 +94,24 @@ pub(crate) fn update_spotlight_uniforms(state: &mut AppState, alpha: f32) {
         .unwrap_or(state.sim_core.scenario.current_room.as_str());
     let effective_room_owned = effective_room_code.to_string();
     let (stage_code, room_num) = parse_ps2_stage_and_room(effective_room_code);
-    let draw_env = sh2_core::lighting::lookup_draw_env(stage_code, room_num).map(|raw| {
-        sh2_core::lighting::apply_draw_env_fixes(raw, effective_room_code, video.lighting_profile)
-    });
-    let (env_amb_rgb, outer_cos, packed_map_id, world_color_rgb) = if let Some(env) = draw_env {
+    let stage_is_night = state.sim_core.scenario.has_flag(251);
+    let (draw_env, is_dark_room) = resolve_room_draw_env_and_night_mode(
+        stage_code,
+        room_num,
+        effective_room_code,
+        stage_is_night,
+        state.sim_core.scenario.scenario,
+        video.lighting_profile,
+    );
+    let (outer_cos, packed_map_id, world_color_rgb) = if let Some(env) = draw_env {
         (
-            env.ambient,
-            env.flashlight_outer_rad.cos().clamp(0.45, 0.92),
+            env.flashlight_outer_rad.cos(),
             sh2_core::lighting::packed_map_id_from_draw_env(&env),
             Some(env.clear_color_rgb),
         )
     } else {
-        (
-            [0.15, 0.15, 0.15],
-            std::f32::consts::FRAC_PI_4.cos(),
-            None,
-            None,
-        )
+        (std::f32::consts::FRAC_PI_4.cos(), None, None)
     };
-    let env_lum = env_amb_rgb[0].max(env_amb_rgb[1]).max(env_amb_rgb[2]);
-    let is_dark_room = env_lum < 0.45;
     let enemy_reveal_scale = sh2_core::lighting::evaluate_enemy_reveal_lighting(
         active_demo_snapshot
             .as_ref()
@@ -125,12 +123,7 @@ pub(crate) fn update_spotlight_uniforms(state: &mut AppState, alpha: f32) {
         state.jms_spot_man.spot_on,
         video.lighting_profile,
     );
-    let raw_amb_scale = (env_lum * 2.2).clamp(0.25, 2.2);
-    let base_amb_scale = if enemy_reveal_scale < 1.0 {
-        (raw_amb_scale * enemy_reveal_scale).max(sh2_core::lighting::ENEMY_REVEAL_MIN_LEVEL)
-    } else {
-        raw_amb_scale
-    };
+    let base_amb_scale = resolve_base_ambient_scale(enemy_reveal_scale);
 
     let is_demo_active = active_demo_snapshot.is_some();
     let demo_meta = active_demo_snapshot.as_ref().map(
@@ -349,4 +342,149 @@ fn sync_shadows_dust_and_clustered(
             spot_uniforms,
         },
     );
+}
+
+/// Resolves `(draw_env, is_night_or_day)` matching `SLUS_202.28` `Set_DrawEnvData` (`0x00251060`,
+/// `GFW/sh2_DrawEnvData.c:220-252`) -> `SetLightMode` (`0x0017e1c0`) -> `sh2gfw_Get_NightOrDay`
+/// (`0x0017e1a0`) and retail `sh2pc.exe` `FUN_0047c2d0` (`0x0047c2d0:9270-9325`).
+///
+/// - For Town East (`"CB"`) and Town West (`"CC"`): retail PC Born From a Wish (`DAT_01dbc00c == 1`)
+///   forces Daytime (`0xFFFFFFFE`); otherwise Event Flag `251` (`_DAT_0112644c >> 0x1b & 1` /
+///   `DAT_01f7a9fc & 0x8000000`) selects Night (`0xFFFF`) vs Day (`0xFFFE`).
+/// - For East Restroom / Outdoor Interior (`"ER"`): Event Flag `251` selects Night vs Day entry.
+/// - For all other stages: `DrawEnvData.shadow_darkness` (`+0x09`) directly determines
+///   `sh2gfw_Get_NightOrDay() != 0` via [`sh2_core::lighting::draw_env_is_night_or_day`].
+pub(crate) fn resolve_room_draw_env_and_night_mode(
+    stage_code: &str,
+    room_num: u16,
+    effective_room_code: &str,
+    stage_is_night: bool,
+    scenario: sh2_core::scenario::ScenarioKind,
+    lighting_profile: sh2_core::config::LightingProfile,
+) -> (Option<sh2_core::lighting::DrawEnvData>, bool) {
+    let is_bfw_town = scenario == sh2_core::scenario::ScenarioKind::BornFromAWish
+        && (stage_code.eq_ignore_ascii_case("CB") || stage_code.eq_ignore_ascii_case("CC"));
+    let lookup_night = stage_is_night && !is_bfw_town;
+    let draw_env = sh2_core::lighting::lookup_draw_env_for_time(stage_code, room_num, lookup_night)
+        .map(|raw| {
+            sh2_core::lighting::apply_draw_env_fixes(raw, effective_room_code, lighting_profile)
+        });
+    let is_dark_room = draw_env
+        .as_ref()
+        .map_or(lookup_night, sh2_core::lighting::draw_env_is_night_or_day);
+    (draw_env, is_dark_room)
+}
+
+/// Computes the normalized ambient multiplier (`1.0` in strict Vanilla PS2, or clamped
+/// `EnemyRevealLighting` scale when active in Enhanced/Native modes).
+///
+/// Actual per-room ambient brightness comes 1:1 from `DrawEnvData.ambient` via
+/// `SpotlightUniforms::set_draw_env_constants` (`sh2pc.exe` `FUN_0047a090` / `FUN_00479da0`
+/// and `SLUS_202.28` `Model3UpdateGlobalAmbient` `0x00128e70`), with zero invented scale factors.
+#[inline]
+pub(crate) fn resolve_base_ambient_scale(enemy_reveal_scale: f32) -> f32 {
+    if enemy_reveal_scale < 1.0 {
+        enemy_reveal_scale.max(sh2_core::lighting::ENEMY_REVEAL_MIN_LEVEL)
+    } else {
+        1.0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sh2_core::config::LightingProfile;
+    use sh2_core::scenario::ScenarioKind;
+
+    #[test]
+    fn night_or_day_uses_draw_env_shadow_darkness_not_ambient_luminance() {
+        // `HP[2]` rm=125 (`amb = 0.50`, `shadow_darkness = 1`), `RR[19]` rm=91 (`amb = 0.65`,
+        // `shadow_darkness = 1`), `RU[2]` rm=21 (`amb = 0.60`, `shadow_darkness = 1`) are all
+        // Night (`sh2gfw_Get_NightOrDay() == 1`) despite ambient >= 0.45.
+        for (stage, room, code) in [("HP", 125, "hp125"), ("RR", 91, "rr91"), ("RU", 21, "ru21")] {
+            let (env, is_night) = resolve_room_draw_env_and_night_mode(
+                stage,
+                room,
+                code,
+                false,
+                ScenarioKind::LetterFromSilentHeaven,
+                LightingProfile::Ps2Authentic,
+            );
+            assert!(env.is_some(), "{code} must resolve DrawEnvData");
+            assert!(is_night, "{code} must be Night (shadow_darkness == 1)");
+        }
+
+        // `RU[10]` rm=73 (Final Boss Rooftop: `amb = 0.15`, `shadow_darkness = 0`) is Day
+        // (`sh2gfw_Get_NightOrDay() == 0`) despite ambient < 0.45.
+        let (ru73, ru73_night) = resolve_room_draw_env_and_night_mode(
+            "RU",
+            73,
+            "ru73",
+            false,
+            ScenarioKind::LetterFromSilentHeaven,
+            LightingProfile::Ps2Authentic,
+        );
+        assert!(ru73.is_some());
+        assert!(!ru73_night, "ru73 must be Day (shadow_darkness == 0)");
+
+        // Restroom `er01` is Day (`shadow_darkness == 0`); Wood Side `ap18` is Night (`== 1`).
+        let (_, er01_night) = resolve_room_draw_env_and_night_mode(
+            "ER",
+            1,
+            "er01",
+            false,
+            ScenarioKind::LetterFromSilentHeaven,
+            LightingProfile::Ps2Authentic,
+        );
+        assert!(!er01_night);
+        let (_, ap18_night) = resolve_room_draw_env_and_night_mode(
+            "AP",
+            18,
+            "ap18",
+            false,
+            ScenarioKind::LetterFromSilentHeaven,
+            LightingProfile::Ps2Authentic,
+        );
+        assert!(ap18_night);
+
+        // Town East `CB` obeys Flag 251 (`stage_is_night`), except Born From a Wish forces Day
+        // (`sh2pc.exe` `FUN_0047c2d0` `0x0047c2d0:9271-9279`).
+        let (_, cb_day) = resolve_room_draw_env_and_night_mode(
+            "CB",
+            54,
+            "cb54",
+            false,
+            ScenarioKind::LetterFromSilentHeaven,
+            LightingProfile::Ps2Authentic,
+        );
+        assert!(!cb_day);
+        let (_, cb_night) = resolve_room_draw_env_and_night_mode(
+            "CB",
+            54,
+            "cb54",
+            true,
+            ScenarioKind::LetterFromSilentHeaven,
+            LightingProfile::Ps2Authentic,
+        );
+        assert!(cb_night);
+        let (_, cb_bfw) = resolve_room_draw_env_and_night_mode(
+            "CB",
+            54,
+            "cb54",
+            true,
+            ScenarioKind::BornFromAWish,
+            LightingProfile::Ps2Authentic,
+        );
+        assert!(!cb_bfw);
+    }
+
+    #[test]
+    fn base_ambient_scale_has_no_heuristic_multiplier() {
+        assert!((resolve_base_ambient_scale(1.0) - 1.0).abs() < 1e-6);
+        assert!((resolve_base_ambient_scale(0.7) - 0.7).abs() < 1e-6);
+        assert!(
+            (resolve_base_ambient_scale(0.01) - sh2_core::lighting::ENEMY_REVEAL_MIN_LEVEL).abs()
+                < 1e-6
+        );
+    }
 }

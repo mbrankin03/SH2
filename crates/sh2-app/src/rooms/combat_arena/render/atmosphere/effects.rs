@@ -39,20 +39,11 @@ pub(super) fn update_world_effects(
     // Step `Effect2/hh_class_blood_*.c` Impact Queue Blood System (`SH2-79`)
     let blood_steps = curr_sim_tick.saturating_sub(state.last_blood_tick).min(6) as u32;
     state.last_blood_tick = curr_sim_tick;
+    let game_cfg = &state.menu_ctrl.options_menu.original_config.game;
     let blood_cfg = sh2_core::effects::BloodSystemConfig {
-        blood_color: state
-            .menu_ctrl
-            .options_menu
-            .original_config
-            .game
-            .blood_color,
-        blood_size_scale: sh2_core::effects::SH2EE_BLOOD_SIZE_SCALE,
-        persistent_room_decals: state
-            .menu_ctrl
-            .options_menu
-            .original_config
-            .game
-            .enable_persistent_blood_decals,
+        blood_color: game_cfg.blood_color,
+        blood_size_scale: resolve_blood_size_scale(game_cfg.enable_sh2ee_world_fixes),
+        persistent_room_decals: game_cfg.enable_persistent_blood_decals,
         non_subtractive_fallback: false,
     };
     let footstep_now = state.sim_core.blood_footstep_triggered;
@@ -341,4 +332,30 @@ pub(crate) fn update_post_process_uniforms(
             photo_params: [vignette_strength, 0.0, 0.0, 0.0],
             ..sh2_renderer::post::PostUniforms::default()
         });
+}
+
+/// Resolves the blood decal size scale, gating `SH2EE_BLOOD_SIZE_SCALE` (`BloodSize.cpp`
+/// `SetBloodSize` `0x004ce246`) behind `enable_sh2ee_world_fixes` so strict 1:1 Vanilla PS2
+/// always uses `1.0`.
+#[inline]
+pub(crate) const fn resolve_blood_size_scale(enable_sh2ee_world_fixes: bool) -> f32 {
+    if enable_sh2ee_world_fixes {
+        sh2_core::effects::SH2EE_BLOOD_SIZE_SCALE
+    } else {
+        1.0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn blood_size_scale_gates_sh2ee_patch_behind_world_fixes_toggle() {
+        assert!((resolve_blood_size_scale(false) - 1.0).abs() < 1e-6);
+        assert!(
+            (resolve_blood_size_scale(true) - sh2_core::effects::SH2EE_BLOOD_SIZE_SCALE).abs()
+                < 1e-6
+        );
+    }
 }

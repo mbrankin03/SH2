@@ -1,33 +1,12 @@
-//! Opaque cutout hair/fringe card detection and `alpha == 0` border RGB dilation (`SH2-37`).
+//! Alpha-test exemption table (`sh2pc.exe` `FUN_004ffde0` `0x004ffde0`) and `alpha == 0` border
+//! RGB dilation / 4K cutout texture refinement (`SH2-37`, `SH2-306`, `SH2-348`).
 //!
-//! Low-LOD gameplay models (`lll_jms.mdl` `prim[23]`, `lll_mar.mdl` `prim[19..22, 24..25]`, and
-//! `lxx_mar.mdl` `prim[24..27, 29..30]`) store cutout hair cards in the opaque `prim` stream
-//! (`material_type == 2`, `is_transparent == false`) with `(0, 0, 0, 0)` punch-through texels,
-//! whereas Maria's fingernails (`tid = 1245`, `prim[14..15]` / `prim[11..12]`), Lying Figure
-//! (`tid = 1282`), and Abstract Daddy (`tid = 1293`) store non-zero PS2 specular gloss values in
-//! `alpha` (`a0 == 0` across their UV islands, matching `sh2pc.exe` `0x00500008` `ALPHATESTENABLE = 0`).
-
-use std::collections::HashMap;
-
-use sh2_assets::formats::mdls::ModelFile;
-
-/// Cached `(width, height, rgba8_bytes)` decoded embedded textures keyed by `texture_id`.
-pub type DecodedModelTextureMap = HashMap<u32, (usize, usize, Vec<u8>)>;
-
-/// Decodes all embedded textures in `model` once for fast UV-island cutout classification.
-pub fn decode_model_textures_for_inspection(model: &ModelFile) -> DecodedModelTextureMap {
-    let mut map = HashMap::with_capacity(model.textures.len());
-    for (&tid, tex) in &model.textures {
-        if tex.width > 0 && tex.height > 0 {
-            if let Ok(rgba) = tex.to_rgba() {
-                if rgba.len() == tex.width * tex.height * 4 {
-                    map.insert(tid, (tex.width, tex.height, rgba));
-                }
-            }
-        }
-    }
-    map
-}
+//! Opaque primitives (`is_transparent == false`) run with hardware `alpha > 0` alpha-test in
+//! `fs_opaque` (`SLUS_202.28` `InitEnv1` `0x0012c6d0` -> `0x002a9780` `TEST_1 = 0x5000d`;
+//! `sh2pc.exe` `FUN_004ffde0` `0x004ffde0` `D3DRS_ALPHATESTENABLE = 1, D3DCMP_GREATER, AREF = 0`),
+//! except for the 4 retail `chara_id` models listed in [`is_alpha_test_disabled_chara`].
+//! Low-LOD cutout hair cards (`lll_jms` `prim[23]`, `lll_mar`/`lxx_mar` `tid = 1246`, `b_clo`
+//! clock hands) punch through natively in `Opaque` without heuristic UV-island promotion.
 
 /// Returns `true` when retail `sh2pc.exe` explicitly disables `D3DRS_ALPHATESTENABLE`
 /// (`SetRenderState(0x0f, 0)`) during opaque skeletal rendering for `chara_id`.
@@ -39,97 +18,13 @@ pub fn decode_model_textures_for_inspection(model: &ModelFile) -> DecodedModelTe
 /// - `0x0712`: `data/chr/item/x_ringcopper.mdl` (copper ring)
 /// - `0x0722`: `data/chr/item/x_keygate.mdl` (Wood Side Apartment Gate Key; embedded DXT5 `tid = 1686` has ~82% `alpha == 0` over the solid key body)
 ///
-/// These models must stay in the opaque pass (`pass_mode == 0u`, `out_alpha = 1.0`, no discard)
-/// and must bypass `alpha == 0` cutout border RGB dilation / 4K cutout refinement so their solid
-/// RGB texels are never discarded or overwritten (`SH2-306`).
+/// These models set `SkeletalMaterialUniforms::_reserved[3] = 0.0` (bypassing `alpha > 0` discard
+/// in `fs_opaque`) and bypass `alpha == 0` cutout border RGB dilation / 4K cutout refinement so
+/// their solid RGB texels are never discarded or overwritten (`SH2-306`, `SH2-348`).
 #[inline]
 #[must_use]
 pub const fn is_alpha_test_disabled_chara(chara_id: u32) -> bool {
     matches!(chara_id, 0x0403 | 0x0426 | 0x0712 | 0x0722)
-}
-
-/// Returns `true` when an opaque stream primitive (`!prim.is_transparent`) uses genuine `alpha == 0`
-/// silhouette cutouts on its UV island (e.g., `lll_jms` `prim[23]` hair card and `lll_mar` / `lxx_mar`
-/// `tid = 1246` hair cards) and should be promoted to the two-pass `TransparentCore` +
-/// `TransparentFringe` pipeline.
-///
-/// Returns `false` for:
-/// - models in [`is_alpha_test_disabled_chara`] (`sh2pc.exe` `FUN_004ffde0` `0x004ffde0`),
-/// - `prim.is_transparent` (`tprim` primitives already use two-pass transparency),
-/// - `prim.material_type >= 3` (PS2/PC specular & env gloss-mask submeshes such as `red.mdl` `1303`),
-/// - `prim.material_type <= 2` gloss-mask or solid submeshes with `< 5%` `alpha == 0` coverage on
-///   their UV triangles (protecting Maria's `1245` fingernails, `scu.mdl` `1282`, `pap.mdl` `1293`,
-///   and minor `< 2%` UV-seam grazes on solid clothing such as `hhh_mar` `prim[21]`).
-pub fn is_opaque_cutout_primitive(
-    model: &ModelFile,
-    prim_idx: usize,
-    decoded_textures: &DecodedModelTextureMap,
-) -> bool {
-    if is_alpha_test_disabled_chara(model.chara_id) {
-        return false;
-    }
-    let Some(prim) = model.primitives.get(prim_idx) else {
-        return false;
-    };
-    if prim.is_transparent || prim.material_type >= 3 {
-        return false;
-    }
-
-    let tid = prim.texture_index as u32;
-    if model.is_dxt4_texture(tid) {
-        return false;
-    }
-    if let Some((w, h, rgba)) = decoded_textures.get(&tid) {
-        let tris = model.primitive_triangles(prim_idx);
-        let mut total_samples = 0usize;
-        let mut zero_alpha_samples = 0usize;
-        let mut solid_alpha_samples = 0usize;
-
-        for &[i0, i1, i2] in &tris {
-            let (Some(&uv0), Some(&uv1), Some(&uv2)) = (
-                model.vertices.uvs.get(i0 as usize),
-                model.vertices.uvs.get(i1 as usize),
-                model.vertices.uvs.get(i2 as usize),
-            ) else {
-                continue;
-            };
-            let centroid = [
-                (uv0[0] + uv1[0] + uv2[0]) * (1.0 / 3.0),
-                (uv0[1] + uv1[1] + uv2[1]) * (1.0 / 3.0),
-            ];
-
-            for uv in [uv0, uv1, uv2, centroid] {
-                let u_wrapped = uv[0].rem_euclid(1.0);
-                let v_wrapped = uv[1].rem_euclid(1.0);
-                let px = ((u_wrapped * (*w as f32)) as usize).min(w.saturating_sub(1));
-                let py = ((v_wrapped * (*h as f32)) as usize).min(h.saturating_sub(1));
-                let alpha = rgba[(py * (*w) + px) * 4 + 3];
-                total_samples += 1;
-                if alpha == 0 {
-                    zero_alpha_samples += 1;
-                } else if alpha >= 240 {
-                    solid_alpha_samples += 1;
-                }
-            }
-        }
-
-        return total_samples > 0
-            && solid_alpha_samples > 0
-            && zero_alpha_samples * 20 >= total_samples;
-    }
-
-    // Fallback for unhydrated `no_tex = 1` models when embedded textures were not pre-attached:
-    // double-sided (`backface_culling == 0`) non-specular primitives that do not share a texture ID
-    // with any `material_type >= 3` gloss-mask submesh (e.g., `rlll_mar` / `rlxx_mar` `tid = 1246`).
-    if model.textures.is_empty() && prim.backface_culling == 0 {
-        let shares_gloss_tex = model
-            .primitives
-            .iter()
-            .any(|other| other.texture_index == prim.texture_index && other.material_type >= 3);
-        return !shares_gloss_tex;
-    }
-
-    false
 }
 
 /// Dilates RGB colors from non-zero-alpha (`A > 0`) pixels outward into adjacent fully transparent

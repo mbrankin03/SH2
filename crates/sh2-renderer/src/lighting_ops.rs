@@ -36,6 +36,17 @@ impl RenderContext {
             .write_buffer(&self.shadow_darken_buffer, 0, bytemuck::bytes_of(&darken_u));
     }
 
+    /// Returns `true` when the active lighting profile is strict Vanilla PS2 (`Ps2Authentic`,
+    /// `params[3] > 0.99`), where character transparent hair uses single-pass `ATST = GREATER,
+    /// AREF = 0` (`SLUS_202.28` `InitEnv1` `0x002a9780` / `sh2pc.exe` `FUN_00503800` `0x00503800`)
+    /// instead of the Enhanced two-pass `0.5` core/fringe split (`SH2-348`).
+    pub(crate) fn is_vanilla_ps2_lighting(&self) -> bool {
+        self.last_pcss_params
+            .lock()
+            .map(|p| p[3] > 0.99 || p[3] <= 0.01)
+            .unwrap_or(true)
+    }
+
     /// Uploads extruded `.kg1`/`.kg2` stencil shadow volume vertices and/or flattened floor
     /// drop-shadow vertices (`0x445540` / `0x5a7c90`) for the next frame (`SH2-81`).
     pub fn update_shadow_volumes(

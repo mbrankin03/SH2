@@ -184,12 +184,19 @@ impl RenderContext {
         rpass: &mut wgpu::RenderPass<'a>,
         skeletal_meshes: &'a [SkeletalDrawItem<'a>],
     ) {
-        let stages = [
-            SkeletalPassStage::Opaque,
-            SkeletalPassStage::TransparentSorted,
-            SkeletalPassStage::TransparentSortedFringe,
-        ];
-        for stage in stages {
+        let stages: &[SkeletalPassStage] = if self.is_vanilla_ps2_lighting() {
+            &[
+                SkeletalPassStage::Opaque,
+                SkeletalPassStage::TransparentSorted,
+            ]
+        } else {
+            &[
+                SkeletalPassStage::Opaque,
+                SkeletalPassStage::TransparentSorted,
+                SkeletalPassStage::TransparentSortedFringe,
+            ]
+        };
+        for &stage in stages {
             let want_transparent = stage != SkeletalPassStage::Opaque;
             let has_any = skeletal_meshes.iter().any(|(mesh, _, _)| {
                 mesh.primitives

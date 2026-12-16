@@ -14,7 +14,6 @@ use sh2_core::PlayerMeshVisibility;
 use wgpu::util::DeviceExt;
 
 use super::body_region::{cranial_bone_mask, partition_first_person_triangles};
-use super::cutout::{decode_model_textures_for_inspection, is_opaque_cutout_primitive};
 use super::material::{
     is_default_active_pose, is_james_model_name, pack_aligned_material_buffer_for_model_named,
     SkeletalMaterialUniforms,
@@ -100,7 +99,6 @@ impl GpuSkeletalMesh {
         let min_align = device.limits().min_uniform_buffer_offset_alignment;
         let (material_bytes, material_offsets) =
             pack_aligned_material_buffer_for_model_named(model, model_name, min_align);
-        let decoded_textures = decode_model_textures_for_inspection(model);
 
         let mut indices: Vec<u32> = Vec::new();
         let mut prim_batches = Vec::with_capacity(model.primitives.len());
@@ -119,8 +117,11 @@ impl GpuSkeletalMesh {
             let index_count = (indices.len() as u32) - first_index;
 
             let is_active = is_default_active_pose(model, pr.pose_index);
-            let uses_transparent_ot =
-                pr.is_transparent || is_opaque_cutout_primitive(model, k, &decoded_textures);
+            // Match `.mdl` opaque vs transparent stream split 1:1 (`SLUS_202.28` `DrawParts1`
+            // `0x0012db60` / `DrawParts0` `0x0012bc40`; `sh2pc.exe` `FUN_00501f40` / `FUN_00504e00`).
+            // Opaque alpha-cutout cards punch through natively in `fs_opaque` via `alpha > 0`
+            // (`InitEnv1` `0x002a9780` `TEST_1 = 0x5000d`, `SH2-348`).
+            let uses_transparent_ot = pr.is_transparent;
 
             if uses_transparent_ot {
                 if let Ok(prim_u16) = u16::try_from(k) {

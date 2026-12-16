@@ -223,6 +223,11 @@ impl RenderContext {
         // `0x00504310`, `SH2-192`, `SH2-206`).
         let stages: &[SkeletalPassStage] = if self.config.enable_fog {
             &[SkeletalPassStage::Opaque]
+        } else if self.is_vanilla_ps2_lighting() {
+            &[
+                SkeletalPassStage::Opaque,
+                SkeletalPassStage::TransparentSorted,
+            ]
         } else {
             &[
                 SkeletalPassStage::Opaque,
@@ -258,17 +263,15 @@ impl RenderContext {
         skeletal_meshes: &'a [SkeletalDrawItem<'a>],
     ) {
         let geo_bg = self.geometry_bind_group();
-        self.draw_skeletal_meshes_stages(
-            rpass,
-            skeletal_meshes,
-            &geo_bg,
-            false,
-            true,
+        let stages: &[SkeletalPassStage] = if self.is_vanilla_ps2_lighting() {
+            &[SkeletalPassStage::TransparentSortedFogged]
+        } else {
             &[
                 SkeletalPassStage::TransparentSortedFogged,
                 SkeletalPassStage::TransparentSortedFoggedFringe,
-            ],
-        );
+            ]
+        };
+        self.draw_skeletal_meshes_stages(rpass, skeletal_meshes, &geo_bg, false, true, stages);
     }
 
     /// Draws skeletal meshes into a `Depth32Float` render pass using `common_bind_group` at
@@ -283,17 +286,25 @@ impl RenderContext {
         invert_winding: bool,
         use_per_char_light_slots: bool,
     ) {
+        let stages: &[SkeletalPassStage] = if self.is_vanilla_ps2_lighting() {
+            &[
+                SkeletalPassStage::Opaque,
+                SkeletalPassStage::TransparentSorted,
+            ]
+        } else {
+            &[
+                SkeletalPassStage::Opaque,
+                SkeletalPassStage::TransparentSorted,
+                SkeletalPassStage::TransparentSortedFringe,
+            ]
+        };
         self.draw_skeletal_meshes_stages(
             rpass,
             skeletal_meshes,
             common_bind_group,
             invert_winding,
             use_per_char_light_slots,
-            &[
-                SkeletalPassStage::Opaque,
-                SkeletalPassStage::TransparentSorted,
-                SkeletalPassStage::TransparentSortedFringe,
-            ],
+            stages,
         );
     }
 

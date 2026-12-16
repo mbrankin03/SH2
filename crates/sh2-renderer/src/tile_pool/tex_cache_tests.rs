@@ -418,8 +418,9 @@ fn prepare_single_tile_texture_cpu_propagates_packed_atlas_mode_for_diffuse_and_
     assert!(!diff_wrap.use_bilinear_1x);
     assert!(diff_wrap.mip_levels.len() > 2);
 
-    // 2. Retail `cb52.map` `tid=2497` + `normal/2497.dds`: verify `!wrap_u && !wrap_v` and that
-    //    both diffuse and 4K normal DDS cap mips at 512 with 1x bilinear filtering (`SH2-315`).
+    // 2. Retail `cb52.map` `tid=2497`: verify `!wrap_u && !wrap_v` caps diffuse mips at 512 with
+    //    1x bilinear filtering (`SH2-315`) and suppresses whole-atlas 4K PBR normal map binding
+    //    to prevent lit bevel seams across zero-gutter sub-tile borders (`SH2-361`).
     if resolver.data_dir.join("bg/cb/cb52.map").is_file()
         && loader.load_4k_normal_dds_for_mode(2497, false).is_some()
     {
@@ -440,15 +441,9 @@ fn prepare_single_tile_texture_cpu_propagates_packed_atlas_mode_for_diffuse_and_
         .expect("prepare cb52 tid=2497");
         assert!(diff.use_bilinear_1x);
         assert!(diff.mip_levels.iter().all(|m| m.0 >= 512 || m.1 >= 512));
-        let norm = norm.expect("cb52 normal/2497.dds must load in Ai4kMaster");
-        assert!(norm.use_bilinear_1x);
         assert!(
-            norm.mip_levels.iter().all(|m| m.0 >= 512 || m.1 >= 512),
-            "cb52 normal/2497.dds mips must cap at 512 for packed atlas, got {:?}",
-            norm.mip_levels
-                .iter()
-                .map(|m| (m.0, m.1))
-                .collect::<Vec<_>>()
+            norm.is_none(),
+            "cb52 packed atlas tid=2497 must suppress whole-atlas 4K PBR normal map (SH2-361)"
         );
     }
 }

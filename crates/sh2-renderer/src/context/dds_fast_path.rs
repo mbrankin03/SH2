@@ -5,14 +5,50 @@ use sh2_assets::formats::dxt::{
     decode_dxt, encode_dxt_rgba, is_opaque_bc1_blocks, DdsBcFormat, PrecompressedDds,
 };
 use sh2_assets::formats::map::MapTexture;
-use sh2_assets::formats::texture::generate_mipmap_chain_rgba;
+use sh2_assets::formats::texture::{generate_mipmap_chain_rgba, TextureLoader};
 
 use super::textures::{
     downsample_rgba8_to_max_dim, generate_normal_roughness_mipmap_chain_rgba,
     prepare_map_texture_cpu_with_atlas_mode, prepare_mipmapped_texture_cpu_owned,
+    prepare_normal_roughness_texture_cpu_owned,
     prepare_normal_roughness_texture_cpu_with_atlas_mode, PreparedGpuTexture,
     TextureCompressionLayout, MAP_CUTOUT_NATIVE_MIP_FLOOR, RGBA8_FALLBACK_MAX_DIM,
 };
+
+/// Loads and prepares an optional 4K PBR normal+roughness map for a `.map` texture ID (`SH2-361`).
+///
+/// Suppresses whole-atlas 4K PBR normal maps when `is_packed_atlas` is `true` (`!wrap_u && !wrap_v`)
+/// or when `tid` is on the 4K exclusion list: zero-gutter packed `.map` atlases (such as `cb05`
+/// `tid=2497` and `ap92` `tid=2290`) produce border normal spikes that turn into lit bevel seams
+/// under `PBR_WORLD_NORMAL_XY_SCALE` (`1.5`) + rotated cotangent frames. Wrapping `.map` surfaces
+/// (`is_packed_atlas == false`) continue to load DDS-first / RGBA-fallback PBR normals normally.
+#[must_use]
+pub fn prepare_4k_map_normal_cpu(
+    loader: &TextureLoader,
+    tid: u32,
+    prefer_neural: bool,
+    supports_bc: bool,
+    is_packed_atlas: bool,
+) -> Option<PreparedGpuTexture> {
+    if is_packed_atlas || loader.is_4k_map_tid_excluded(tid) {
+        return None;
+    }
+    loader
+        .load_4k_normal_dds_for_mode(tid, prefer_neural)
+        .and_then(|dds| prepare_precompressed_dds_cpu(dds, true, supports_bc))
+        .or_else(|| {
+            loader
+                .load_4k_normal_map_for_mode(tid, prefer_neural)
+                .map(|n| {
+                    prepare_normal_roughness_texture_cpu_owned(
+                        n.width as u32,
+                        n.height as u32,
+                        n.rgba,
+                        supports_bc,
+                    )
+                })
+        })
+}
 
 /// Prepares a pre-compressed `.dds` surface (`BC1`, `BC3`, or `BC7`) for GPU upload (`SH2-219`):
 ///

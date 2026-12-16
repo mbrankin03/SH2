@@ -4,7 +4,7 @@
 use kira::sound::static_sound::StaticSoundHandle;
 use sh2_core::SurfaceMaterial;
 
-use super::{slice_prepared_sfx_time_range, synthesize_fallback_cue, MenuAudioBank, SoundCueKind};
+use super::{slice_prepared_sfx_time_range, MenuAudioBank, SoundCueKind};
 use crate::beta_audio_catalog::{
     CutSfxCatalogEntry, LAURA_LETTER_VOICEOVER_SLICES, VOICE_AFS_LAURA_LETTER_INDEX,
 };
@@ -23,7 +23,10 @@ impl MenuAudioBank {
             let handle = engine.play_prepared_sfx_2d(&prepared, volume)?;
             Ok(Some(handle))
         } else {
-            synthesize_fallback_cue(engine, SoundCueKind::Footstep)
+            tracing::warn!(
+                "[MenuAudioBank] Missing sddata.bin entry index={index}; skipping SFX playback"
+            );
+            Ok(None)
         }
     }
 
@@ -38,7 +41,10 @@ impl MenuAudioBank {
             let handle = engine.play_prepared_sfx_2d(&prepared, volume)?;
             Ok(Some(handle))
         } else {
-            synthesize_fallback_cue(engine, SoundCueKind::Confirm)
+            tracing::warn!(
+                "[MenuAudioBank] Unresolved se_id={se_id} (0x{se_id:04X}); skipping SFX playback"
+            );
+            Ok(None)
         }
     }
 
@@ -211,8 +217,9 @@ impl MenuAudioBank {
             self.last_footstep_handle = Some(handle);
             Ok((chosen_idx, None))
         } else {
-            let handle = synthesize_fallback_cue(engine, SoundCueKind::Footstep)?;
-            self.last_footstep_handle = handle;
+            tracing::warn!(
+                "[MenuAudioBank] Missing footstep sddata.bin[{chosen_idx}] for material={material:?}; skipping"
+            );
             Ok((chosen_idx, None))
         }
     }
@@ -254,8 +261,11 @@ impl MenuAudioBank {
             let handle = engine.play_prepared_sfx_2d(&prepared, 1.0)?;
             Ok(Some(handle))
         } else {
-            // Fallback synthetic generator if asset was unavailable
-            synthesize_fallback_cue(engine, cue)
+            tracing::warn!(
+                "[MenuAudioBank] Missing retail asset for menu cue {:?}; skipping playback",
+                cue
+            );
+            Ok(None)
         }
     }
 
@@ -297,8 +307,9 @@ impl MenuAudioBank {
             }
         }
 
-        let handle = synthesize_fallback_cue(engine, SoundCueKind::Confirm)?;
-        self.active_cut_audio_handle = handle;
+        tracing::warn!(
+            "[MenuAudioBank] Missing voice.afs[{VOICE_AFS_LAURA_LETTER_INDEX}] for Laura letter slice {page_index}; skipping"
+        );
         Ok(None)
     }
 
@@ -368,8 +379,10 @@ impl MenuAudioBank {
             }
         }
 
-        let handle = synthesize_fallback_cue(engine, SoundCueKind::Confirm)?;
-        self.active_cut_audio_handle = handle;
+        tracing::warn!(
+            "[MenuAudioBank] Missing retail asset for cut catalog entry '{}'; skipping",
+            entry.title
+        );
         Ok(None)
     }
 }
@@ -438,5 +451,60 @@ mod tests {
         bank.stop_all_looping_se();
         assert!(!bank.is_looping_2d_se_playing(0x4DB8));
         assert!(bank.active_looping_2d_handles.is_empty());
+    }
+
+    #[test]
+    fn missing_or_unresolved_bank_lookups_return_none_headlessly() {
+        // Pure headless regression test (runs unconditionally on CI without an audio device):
+        // verifies that missing `sddata`, unresolved `se_id`, and absent menu/footstep slots
+        // resolve to `None` rather than substituting any fallback asset (`SH2-346`).
+        let bank = empty_bank();
+        assert!(bank.get_or_prepare_sddata(9999).is_none());
+        assert!(bank.resolve_prepared_se_id(0xDEAD).is_none());
+        assert!(bank.footstep.is_none());
+        assert!(bank.confirm.is_none());
+        assert!(bank.cursor_move.is_none());
+        assert!(bank.cancel.is_none());
+    }
+
+    #[test]
+    fn missing_or_unresolved_sfx_returns_none_without_synthetic_beep() {
+        // `AudioEngine` is concrete over `kira::DefaultBackend` (`cpal`) and requires a host
+        // audio device; skip gracefully on headless runners (headless lookup coverage is enforced
+        // by `missing_or_unresolved_bank_lookups_return_none_headlessly`).
+        let Ok(mut engine) = AudioEngine::new() else {
+            return;
+        };
+        let mut bank = empty_bank();
+
+        // Missing sddata index -> Ok(None), no synthetic sine-wave beep (`SH2-346`)
+        let sd = bank
+            .play_sddata_index(&mut engine, 9999, 1.0)
+            .expect("missing sddata must not error");
+        assert!(sd.is_none());
+
+        // Unresolved se_id -> Ok(None), no synthetic Confirm beep (`SH2-346`)
+        let se = bank
+            .play_se_id(&mut engine, 0xDEAD, 1.0)
+            .expect("unresolved se_id must not error");
+        assert!(se.is_none());
+
+        // Missing footstep asset -> Ok((idx, None)) and `last_footstep_handle` stays None (`SH2-346`)
+        let (_, foot) = bank
+            .play_footstep(&mut engine, false, SurfaceMaterial::Concrete, false, 1.0)
+            .expect("missing footstep must not error");
+        assert!(foot.is_none());
+        assert!(bank.last_footstep_handle.is_none());
+
+        // Missing menu cue on empty bank and `None` bank -> Ok(None) (`SH2-346`)
+        assert!(bank
+            .play(&mut engine, SoundCueKind::Confirm)
+            .expect("missing cue")
+            .is_none());
+        assert!(
+            crate::menu_sfx::play_menu_sound(&mut engine, None, SoundCueKind::Confirm)
+                .expect("none bank")
+                .is_none()
+        );
     }
 }

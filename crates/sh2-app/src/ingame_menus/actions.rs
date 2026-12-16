@@ -71,7 +71,7 @@ pub(crate) fn play_options_volume_or_cursor_sfx(state: &mut AppState) {
     };
     if is_volume_row {
         if let (Some(ref mut eng), Some(ref bank)) = (&mut state.audio_engine, &state.audio_bank) {
-            if bank.play_se_id(eng, OPTION_VOLUME_SE_ID, 1.0).is_ok() {
+            if matches!(bank.play_se_id(eng, OPTION_VOLUME_SE_ID, 1.0), Ok(Some(_))) {
                 return;
             }
         }

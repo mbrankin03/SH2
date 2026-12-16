@@ -194,7 +194,9 @@ fn test_sh2_61_dual_sddata_loop_flags_and_voice_afs_parsing() {
         assert_eq!(ee_bank.entries.len(), 417);
         assert_eq!(ee_bank.entries[0].sample_rate, 48000);
 
-        // Both banks must mark entries 350..=366 and 416 as looping, and chainsaw (352) has loop_start > 0
+        // Both banks must mark entries 350..=366 and 416 as looping. Pure `sh2-assets` parsing
+        // must NOT unconditionally mutate `sddata[352].loop_start` with SH2:EE `ChainsawSoundFix`
+        // (`SH2-346`); retail `data/sound/sddata.bin[352]` has no `smpl` loop_start override (`0`).
         for idx in (350..=366).chain(std::iter::once(416)) {
             assert!(
                 orig_bank.entries[idx].loops,
@@ -205,8 +207,9 @@ fn test_sh2_61_dual_sddata_loop_flags_and_voice_afs_parsing() {
                 "sh2e/sound/sddata.bin[{idx}] must loop"
             );
         }
-        assert!(orig_bank.entries[352].loop_start > 0);
-        assert!(ee_bank.entries[352].loop_start > 0);
+        assert_eq!(orig_bank.entries[352].loop_start, 0);
+        assert!(orig_bank.entries[352].loop_end > 0);
+        assert!(ee_bank.entries[352].loop_end > 0);
     }
 
     // 4. Verify `voice.afs` index & entry decoding (e.g., Save Point chime `35` = `0x2743` and Game Start `24` = `0x3A9A`)

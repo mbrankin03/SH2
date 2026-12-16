@@ -221,9 +221,9 @@ fn parse_single_wav_meta_reader<R: Read + Seek>(
         loop_end = total_frames;
     }
 
-    // Pure 1:1 binary parse: do NOT apply SH2:EE `ChainsawSoundFix` loop_start overrides here
-    // (`SH2-346`); `sh2-audio::slice_chainsaw_wav` applies that fix exclusively when
-    // `enable_chainsaw_sound_fix` is enabled.
+    // Pure 1:1 binary parse: preserve the raw `sddata.bin` `loop_start` untouched (`SH2-346`);
+    // optional runtime chainsaw loop slicing is applied solely in `sh2-audio::slice_chainsaw_wav`
+    // when `enable_chainsaw_sound_fix` is enabled.
     if loops && loop_end <= loop_start && bytes_per_sample > 0 {
         loop_end = total_frames;
     }

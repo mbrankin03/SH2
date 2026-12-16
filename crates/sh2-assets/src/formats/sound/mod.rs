@@ -209,9 +209,9 @@ pub fn parse_sddata(data: &[u8]) -> Result<SoundBank, AssetError> {
             let bytes_per_sample =
                 (entry.channels.max(1) as u32) * ((entry.bits_per_sample.max(8) as u32) / 8);
 
-            // Pure 1:1 binary parse: do NOT apply SH2:EE `ChainsawSoundFix` loop_start overrides
-            // here (`SH2-346`); `sh2-audio::slice_chainsaw_wav` applies that fix exclusively when
-            // `enable_chainsaw_sound_fix` is enabled.
+            // Pure 1:1 binary parse: preserve the raw `sddata.bin` `loop_start` untouched
+            // (`SH2-346`); optional runtime chainsaw loop slicing is applied solely in
+            // `sh2-audio::slice_chainsaw_wav` when `enable_chainsaw_sound_fix` is enabled.
             if entry.loops && entry.loop_end <= entry.loop_start && bytes_per_sample > 0 {
                 entry.loop_end = (entry.data.len() as u32) / bytes_per_sample;
             }

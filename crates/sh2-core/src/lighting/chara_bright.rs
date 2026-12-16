@@ -239,10 +239,81 @@ pub fn is_bg_spot_active_for_room(room_code: &str, has_flashlight: bool) -> bool
     }
 }
 
-/// Resolves `(draw_env, is_night_or_day)` for the active stage/room using `DrawEnvData` `+0x09`
-/// (`sh2gfw_Get_NightOrDay`), falling back to the stage's canonical default room if `room_code`
-/// carries a stale prefix from a previous stage (e.g. `"er01"` after switching `current_stage` to
-/// Stage 7 Apartments) and to `stage_is_night` when no `DrawEnvData` table matches.
+/// Resolves raw `(&'static DrawEnvData, is_night_or_day)` matching `SLUS_202.28`
+/// `Set_DrawEnvData` (`0x00251060`, `GFW/sh2_DrawEnvData.c:220-252`) -> `SetLightMode`
+/// (`0x0017e1c0`) -> `sh2gfw_Get_NightOrDay` (`0x0017e1a0`) and retail `sh2pc.exe`
+/// `FUN_0047c2d0` (`0x0047c2d0:9270-9325`):
+///
+/// - Town East (`"CB"`, `uVar3 == 2`) & Town West (`"CC"`, `uVar3 == 3`): Born From a Wish
+///   (`DAT_01dbc00c == 1`) forces Daytime (`SetLightMode(0)`, `0xFFFFFFFE`); otherwise Event Flag
+///   `251` (`_DAT_0112644c >> 0x1b & 1` / `DAT_01f7a9fc & 0x8000000`) directly drives both
+///   `SetLightMode` and the Day/Night wildcard lookup.
+/// - East Restroom / Outdoor Interior (`"ER"`, `uVar3 == 6`): Event Flag `251` directly drives
+///   `SetLightMode(0)` / `SetLightMode(1)` even when the fallback `ER_DrawEnvData[3]` (`0xFFFF`)
+///   entry has `shadow_darkness == 0`.
+/// - All other stages: `DrawEnvData.shadow_darkness` (`+0x09`) directly determines
+///   `SetLightMode` (`sh2gfw_Get_NightOrDay() != 0`) via [`draw_env_is_night_or_day`].
+#[must_use]
+fn resolve_raw_draw_env_and_night_mode(
+    stage_code: &str,
+    room_num: u16,
+    stage_is_night: bool,
+    scenario: crate::scenario::ScenarioKind,
+) -> (Option<&'static DrawEnvData>, bool) {
+    let is_town = stage_code.eq_ignore_ascii_case("CB") || stage_code.eq_ignore_ascii_case("CC");
+    let is_er = stage_code.eq_ignore_ascii_case("ER");
+    let is_bfw_town = scenario == crate::scenario::ScenarioKind::BornFromAWish && is_town;
+    let lookup_night = stage_is_night && !is_bfw_town;
+    let draw_env = lookup_draw_env_for_time(stage_code, room_num, lookup_night);
+    let is_night = if is_town || is_er {
+        lookup_night
+    } else {
+        draw_env.map_or(lookup_night, draw_env_is_night_or_day)
+    };
+    (draw_env, is_night)
+}
+
+/// Resolves `(draw_env, is_night_or_day)` with [`crate::lighting::apply_draw_env_fixes`] applied,
+/// matching `SLUS_202.28` `Set_DrawEnvData` (`0x00251060:220-252`) -> `sh2gfw_Get_NightOrDay`
+/// (`0x0017e1a0`) and `sh2pc.exe` `FUN_0047c2d0` (`0x0047c2d0:9270-9325`).
+#[must_use]
+pub fn resolve_room_draw_env_and_night_mode(
+    stage_code: &str,
+    room_num: u16,
+    effective_room_code: &str,
+    stage_is_night: bool,
+    scenario: crate::scenario::ScenarioKind,
+    lighting_profile: crate::config::LightingProfile,
+) -> (Option<DrawEnvData>, bool) {
+    let (raw_env, is_night) =
+        resolve_raw_draw_env_and_night_mode(stage_code, room_num, stage_is_night, scenario);
+    let draw_env = raw_env.map(|raw| {
+        crate::lighting::apply_draw_env_fixes(raw, effective_room_code, lighting_profile)
+    });
+    (draw_env, is_night)
+}
+
+/// Computes the normalized ambient multiplier (`1.0` in strict Vanilla PS2, or clamped
+/// `EnemyRevealLighting` scale when active in Enhanced/Native modes).
+///
+/// Actual per-room ambient brightness comes 1:1 from `DrawEnvData.ambient` via
+/// `SpotlightUniforms::set_draw_env_constants` (`sh2pc.exe` `FUN_0047a090` / `FUN_00479da0`
+/// and `SLUS_202.28` `Model3UpdateGlobalAmbient` `0x00128e70`), with zero invented scale factors.
+#[inline]
+#[must_use]
+pub fn resolve_base_ambient_scale(enemy_reveal_scale: f32) -> f32 {
+    if enemy_reveal_scale < 1.0 {
+        enemy_reveal_scale.max(crate::lighting::ENEMY_REVEAL_MIN_LEVEL)
+    } else {
+        1.0
+    }
+}
+
+/// Resolves `(draw_env, is_night_or_day)` for the active stage/room using exact `Set_DrawEnvData`
+/// (`0x00251060`) / `FUN_0047c2d0` (`0x0047c2d0`) `SetLightMode` rules (`sh2gfw_Get_NightOrDay`),
+/// falling back to the stage's canonical default room if `room_code` carries a stale prefix from a
+/// previous stage (e.g. `"er01"` after switching `current_stage` to Stage 7 Apartments) and to
+/// `stage_is_night` when no `DrawEnvData` table matches.
 #[must_use]
 pub fn resolve_room_night_or_day(
     stage_id: u16,
@@ -260,9 +331,15 @@ pub fn resolve_room_night_or_day(
         }
         None => room_code,
     };
-    let draw_env = lookup_draw_env_by_room_code(effective_room, stage_is_night);
-    let is_night = draw_env.map_or(stage_is_night, draw_env_is_night_or_day);
-    (draw_env, is_night)
+    let Some((prefix, room_no)) = parse_room_code_for_draw_env(effective_room) else {
+        return (None, stage_is_night);
+    };
+    resolve_raw_draw_env_and_night_mode(
+        prefix,
+        room_no,
+        stage_is_night,
+        crate::scenario::ScenarioKind::LetterFromSilentHeaven,
+    )
 }
 
 /// Evaluates whether a character or item at `target_pos` (PS2 world mm) is lit by room point/spot
@@ -280,4 +357,107 @@ pub fn is_position_lit_by_room_lights(
     };
     let bg_spot_active = is_bg_spot_active_for_room(room_code, has_flashlight);
     sh2gfw_check_chara_dark_or_bright(target_pos, draw_env, bg_spot_active)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::LightingProfile;
+    use crate::scenario::ScenarioKind;
+
+    #[test]
+    fn night_or_day_matches_set_draw_env_data_00251060_and_fun_0047c2d0() {
+        // `HP[2]` rm=125 (`amb=0.50, sd=1`), `RR[19]` rm=91 (`amb=0.65, sd=1`), `RU[2]` rm=21
+        // (`amb=0.60, sd=1`) are Night (`sh2gfw_Get_NightOrDay() == 1`) despite ambient >= 0.45.
+        for (stage, room, code) in [("HP", 125, "hp125"), ("RR", 91, "rr91"), ("RU", 21, "ru21")] {
+            let (env, is_night) = resolve_room_draw_env_and_night_mode(
+                stage,
+                room,
+                code,
+                false,
+                ScenarioKind::LetterFromSilentHeaven,
+                LightingProfile::Ps2Authentic,
+            );
+            assert!(env.is_some(), "{code} must resolve DrawEnvData");
+            assert!(is_night, "{code} must be Night (shadow_darkness == 1)");
+        }
+
+        // `RU[10]` rm=73 Final Boss Rooftop (`amb=0.15, sd=0`) is Day despite ambient < 0.45.
+        let (ru73, ru73_night) = resolve_room_draw_env_and_night_mode(
+            "RU",
+            73,
+            "ru73",
+            false,
+            ScenarioKind::LetterFromSilentHeaven,
+            LightingProfile::Ps2Authentic,
+        );
+        assert!(ru73.is_some());
+        assert!(!ru73_night, "ru73 must be Day (shadow_darkness == 0)");
+
+        // Stage `ER` (`uVar3 == 6`) sets `SetLightMode` directly from Flag 251 (`stage_is_night`),
+        // even when `ER_DrawEnvData[3]` (`0xFFFF`) fallback has `shadow_darkness == 0`.
+        let (_, er01_day) = resolve_room_draw_env_and_night_mode(
+            "ER",
+            1,
+            "er01",
+            false,
+            ScenarioKind::LetterFromSilentHeaven,
+            LightingProfile::Ps2Authentic,
+        );
+        assert!(!er01_day);
+        let (_, er01_night) = resolve_room_draw_env_and_night_mode(
+            "ER",
+            1,
+            "er01",
+            true,
+            ScenarioKind::LetterFromSilentHeaven,
+            LightingProfile::Ps2Authentic,
+        );
+        assert!(
+            er01_night,
+            "ER with Flag 251 set must be Night per Set_DrawEnvData 0x00251060:241"
+        );
+        let (_, er01_night_unified) = resolve_room_night_or_day(6, "er01", true);
+        assert!(er01_night_unified);
+
+        // `CB`/`CC` obey Flag 251 in Main Scenario, while Born From a Wish forces Day
+        // (`sh2pc.exe` `FUN_0047c2d0` `0x0047c2d0:9271-9279`).
+        let (_, cb_day) = resolve_room_draw_env_and_night_mode(
+            "CB",
+            54,
+            "cb54",
+            false,
+            ScenarioKind::LetterFromSilentHeaven,
+            LightingProfile::Ps2Authentic,
+        );
+        assert!(!cb_day);
+        let (_, cb_night) = resolve_room_draw_env_and_night_mode(
+            "CB",
+            54,
+            "cb54",
+            true,
+            ScenarioKind::LetterFromSilentHeaven,
+            LightingProfile::Ps2Authentic,
+        );
+        assert!(cb_night);
+        let (_, cb_bfw) = resolve_room_draw_env_and_night_mode(
+            "CB",
+            54,
+            "cb54",
+            true,
+            ScenarioKind::BornFromAWish,
+            LightingProfile::Ps2Authentic,
+        );
+        assert!(!cb_bfw);
+    }
+
+    #[test]
+    fn base_ambient_scale_has_no_heuristic_multiplier() {
+        assert!((resolve_base_ambient_scale(1.0) - 1.0).abs() < 1e-6);
+        assert!((resolve_base_ambient_scale(0.7) - 0.7).abs() < 1e-6);
+        assert!(
+            (resolve_base_ambient_scale(0.01) - crate::lighting::ENEMY_REVEAL_MIN_LEVEL).abs()
+                < 1e-6
+        );
+    }
 }

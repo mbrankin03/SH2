@@ -4,8 +4,6 @@
 mod clustered_lights;
 mod lighting;
 
-#[cfg(test)]
-pub(crate) use lighting::{resolve_base_ambient_scale, resolve_room_draw_env_and_night_mode};
 pub(crate) use lighting::{update_spotlight_uniforms, RuntimeShadowPassState};
 
 use crate::state::AppState;

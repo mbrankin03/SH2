@@ -18,7 +18,6 @@ use super::tables::{
     BLOOD_POOL_00_OFFSET_RANGE_MM, BLOOD_POOL_00_TIME_TABLE, BLOOD_SPLASH_00_DISCHARGE_TIME,
     BLOOD_SPLASH_00_DURATION_SEC, BLOOD_SPLASH_00_FULL_NUMBER, BLOOD_SPLASH_GUNSHOT_SPEED_MM_S,
     BLOOD_STICK_MAX_LIFETIME_SEC, EN_EFCT_BLOOD_POOL_Y_OFFSET_MM, MAX_BLOODY_STEPS,
-    SH2EE_BLOOD_SIZE_SCALE,
 };
 use super::types::{
     evaluate_blood_parabola, BloodSystemConfig, ImpactDescriptor, ImpactKind, MAX_BLOOD_DROPS,
@@ -44,6 +43,7 @@ pub struct BloodEffectSystem {
     scratch_new_particles: Vec<ImpactDescriptor>,
     scratch_new_pools: Vec<ImpactDescriptor>,
     scratch_pending_drain: Vec<ImpactDescriptor>,
+    last_blood_size_scale: f32,
 }
 
 impl Default for BloodEffectSystem {
@@ -73,6 +73,7 @@ impl BloodEffectSystem {
             scratch_new_particles: Vec::new(),
             scratch_new_pools: Vec::new(),
             scratch_pending_drain: Vec::new(),
+            last_blood_size_scale: 1.0,
         }
     }
 
@@ -281,7 +282,7 @@ impl BloodEffectSystem {
                     variant,
                     uv_variant,
                     elapsed_sec: 0.0,
-                    size_scale: SH2EE_BLOOD_SIZE_SCALE,
+                    size_scale: self.last_blood_size_scale,
                     coagulation: 0.0,
                 });
             }
@@ -318,6 +319,7 @@ impl BloodEffectSystem {
         if dt_sec <= 0.0 {
             return;
         }
+        self.last_blood_size_scale = config.blood_size_scale;
 
         self.scratch_new_particles.clear();
         let rng = &mut self.rng_state;

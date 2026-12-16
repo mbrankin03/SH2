@@ -26,7 +26,7 @@ pub use tables::{
     EN_EFCT_BLOOD_POOL_Y_OFFSET_MM, MAX_BLOODY_STEPS, SH2EE_BLOOD_SIZE_SCALE,
 };
 pub use types::{
-    evaluate_blood_parabola, evaluate_three_stage_envelope, BloodColorMode, BloodQuadKind,
-    BloodQuadRenderItem, BloodSystemConfig, ImpactDescriptor, ImpactKind, MAX_BLOOD_DROPS,
-    MAX_BLOOD_FOOTMARKS, MAX_BLOOD_POOLS, MAX_BLOOD_STAINS,
+    evaluate_blood_parabola, evaluate_three_stage_envelope, resolve_blood_size_scale,
+    BloodColorMode, BloodQuadKind, BloodQuadRenderItem, BloodSystemConfig, ImpactDescriptor,
+    ImpactKind, MAX_BLOOD_DROPS, MAX_BLOOD_FOOTMARKS, MAX_BLOOD_POOLS, MAX_BLOOD_STAINS,
 };

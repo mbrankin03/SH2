@@ -21,10 +21,11 @@ pub mod indoor_water;
 pub mod water_rain;
 
 pub use blood::{
-    blood_color_non_subtractive_rgba_norm, blood_color_subtractive_rgb_norm, BloodColorMode,
-    BloodEffectSystem, BloodQuadKind, BloodQuadRenderItem, BloodSystemConfig, ImpactDescriptor,
-    ImpactKind, MAX_BLOODY_STEPS, MAX_BLOOD_DROPS, MAX_BLOOD_FOOTMARKS, MAX_BLOOD_POOLS,
-    MAX_BLOOD_STAINS, SH2EE_BLOOD_SIZE_SCALE,
+    blood_color_non_subtractive_rgba_norm, blood_color_subtractive_rgb_norm,
+    resolve_blood_size_scale, BloodColorMode, BloodEffectSystem, BloodQuadKind,
+    BloodQuadRenderItem, BloodSystemConfig, ImpactDescriptor, ImpactKind, MAX_BLOODY_STEPS,
+    MAX_BLOOD_DROPS, MAX_BLOOD_FOOTMARKS, MAX_BLOOD_POOLS, MAX_BLOOD_STAINS,
+    SH2EE_BLOOD_SIZE_SCALE,
 };
 pub use boatmask::{
     boatmask_world_matrix_from_row_major, build_boatmask_grid_mesh, BoatMaskVertex, BOATMASK_DIV_I,

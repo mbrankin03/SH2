@@ -197,7 +197,7 @@ pub(super) fn sync_flashlight_and_character_pool(
                     glam::Vec3::from_array(bg.position),
                     glam::Vec3::from_array(bg.direction),
                     bg_color,
-                    bg.cos_outer.clamp(0.45, 0.96),
+                    bg.cos_outer,
                     (bg.near_dist, bg.far_dist),
                 );
             }

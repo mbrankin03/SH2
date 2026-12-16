@@ -9,15 +9,12 @@ use sh2_assets::AssetPathResolver;
 use sh2_core::config::{LightingProfile, WorldTextureQuality};
 use sh2_core::lighting::{
     evaluate_ps2_flashlight_rgb, evaluate_room_darkness, packed_map_id_from_draw_env,
-    RoomDarknessInput, ShadowChapter, PS2_FLASHLIGHT_INNER_COS,
+    resolve_base_ambient_scale, resolve_room_draw_env_and_night_mode, RoomDarknessInput,
+    ShadowChapter, PS2_FLASHLIGHT_INNER_COS,
 };
 use sh2_core::scenario::ScenarioKind;
 use sh2_renderer::light::{ParallelLightParams, SpotlightUniforms, PS2_DEFAULT_FLASHLIGHT_NEAR_MM};
 use sh2_renderer::{RenderContext, RendererConfig};
-
-use crate::rooms::combat_arena::camera_wiring::{
-    resolve_base_ambient_scale, resolve_room_draw_env_and_night_mode,
-};
 
 use super::harness::{readback_ldr, save_preview_png_in_env_dir, setup_classic_ps2_fog};
 

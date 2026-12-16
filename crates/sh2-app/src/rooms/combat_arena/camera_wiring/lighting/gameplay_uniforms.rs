@@ -168,8 +168,8 @@ pub(super) fn build_gameplay_spotlight_uniforms(
         // `0x00175700`, `sh2pc.exe` `0x0059bae0` Room 205 `ap30` glowing dress beam at
         // `[-20000, -720, 20000]` mm + permanent `ru05`/`ru09` spotlights `0x0047c910`).
         let scale = sh2_core::lighting::PS2_FLASHLIGHT_COLOR_SCALE;
-        let bg_outer = bg.cos_outer.clamp(0.45, 0.96);
-        let bg_inner = (bg_outer + 0.12).min(0.98);
+        let bg_outer = bg.cos_outer;
+        let bg_inner = sh2_core::lighting::PS2_FLASHLIGHT_INNER_COS;
         let mut u = SpotlightUniforms {
             position: [bg.position[0], bg.position[1], bg.position[2], 1.0],
             direction_inner: [bg.direction[0], bg.direction[1], bg.direction[2], bg_inner],

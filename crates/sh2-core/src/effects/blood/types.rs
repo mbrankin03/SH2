@@ -33,11 +33,24 @@ pub struct BloodSystemConfig {
     pub non_subtractive_fallback: bool,
 }
 
+/// Resolves the blood decal size scale, gating `SH2EE_BLOOD_SIZE_SCALE` (`BloodSize.cpp`
+/// `SetBloodSize` `0x004ce246`) behind `enable_sh2ee_world_fixes` so strict 1:1 Vanilla PS2
+/// always uses `1.0`.
+#[inline]
+#[must_use]
+pub const fn resolve_blood_size_scale(enable_sh2ee_world_fixes: bool) -> f32 {
+    if enable_sh2ee_world_fixes {
+        SH2EE_BLOOD_SIZE_SCALE
+    } else {
+        1.0
+    }
+}
+
 impl Default for BloodSystemConfig {
     fn default() -> Self {
         Self {
             blood_color: BloodColor::Normal,
-            blood_size_scale: SH2EE_BLOOD_SIZE_SCALE,
+            blood_size_scale: resolve_blood_size_scale(false),
             persistent_room_decals: false,
             non_subtractive_fallback: false,
         }

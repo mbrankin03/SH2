@@ -215,12 +215,12 @@ impl RenderContext {
         skeletal_meshes: &'a [SkeletalDrawItem<'a>],
     ) {
         // When screen-space `FogComputePipeline` is enabled, Pass 1 draws `Opaque` skeletal
-        // submeshes only; ALL transparent `tprim` hair/eyelash triangles (`alpha_u8 >= 1`) render
-        // together in a single 4096-bucket back-to-front sorted post-depth-fog pass
-        // (`TransparentSortedFogged`, `depth_write_enabled: true`) immediately after
+        // submeshes only; transparent `tprim` hair/eyelash triangles render in the post-depth-fog
+        // 4096-bucket back-to-front sorted pass (`TransparentSortedFogged` single-pass in Vanilla
+        // PS2, plus `TransparentSortedFoggedFringe` in Enhanced/4K) immediately after
         // `FogComputePipeline` and BEFORE `FogParticlePipeline` + `ScreenFogPipeline`
         // (`SLUS_202.28` `0x0012bd50` / `0x002a9580`, `sh2pc.exe` `0x00503800` / `0x005041c0` /
-        // `0x00504310`, `SH2-192`, `SH2-206`).
+        // `0x00504310`, `SH2-192`, `SH2-206`, `SH2-348`).
         let stages: &[SkeletalPassStage] = if self.config.enable_fog {
             &[SkeletalPassStage::Opaque]
         } else if self.is_vanilla_ps2_lighting() {
@@ -254,9 +254,10 @@ impl RenderContext {
     }
 
     /// Draws all 4096-bucket back-to-front sorted skeletal transparent hair/eyelash triangles
-    /// (`alpha_u8 >= 1`, `depth_write_enabled: true`) into `fog_color_view` immediately after
-    /// `FogComputePipeline` and BEFORE `FogParticlePipeline`, evaluating depth fog in-shader at
-    /// each fragment's own `view_z` (`SH2-192`, `SH2-206`).
+    /// into `fog_color_view` immediately after `FogComputePipeline` and BEFORE `FogParticlePipeline`,
+    /// evaluating depth fog in-shader at each fragment's own `view_z` (single-pass
+    /// `TransparentSortedFogged` in Vanilla PS2, plus `TransparentSortedFoggedFringe` in Enhanced/4K;
+    /// `SH2-192`, `SH2-206`, `SH2-348`).
     pub(super) fn draw_skeletal_transparent_post_fog<'a>(
         &'a self,
         rpass: &mut wgpu::RenderPass<'a>,

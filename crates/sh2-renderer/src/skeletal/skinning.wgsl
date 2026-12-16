@@ -133,9 +133,9 @@ const PS2_ALPHA_TEST_THRESHOLD: f32 = 0.5 / 255.0;
 // Evaluates exact PS2/PC depth fog (`SLUS_202.28` `sh2gfw_Set_DepthFog` `0x00175df0`,
 // `sh2_Model_MakeMatrixParams` `0x001281d0`, `MakeCalcPartPacket` `0x0012a130`;
 // `sh2pc.exe` `FUN_00458b80` `0x00458b80`, `FUN_00503800` `0x00503800` `D3DRS_FOGENABLE = 1`)
-// at a transparent fragment's own `view_z` for post-depth-fog `TransparentSortedFogged`
-// (`pass_mode == 2u`), clamping to `[0.0, 1.0]` identically to `FogComputePipeline::eval_depth_curve`
-// (`SH2-194`, `SH2-197`, `SH2-206`).
+// at a transparent fragment's own `view_z` for post-depth-fog `TransparentSortedFogged` /
+// `TransparentSortedFoggedFringe` (`pass_mode == 2u || pass_mode == 4u`), clamping to `[0.0, 1.0]`
+// identically to `FogComputePipeline::eval_depth_curve` (`SH2-194`, `SH2-197`, `SH2-206`).
 fn apply_skeletal_depth_fog(rgb: vec3<f32>, view_z: f32, env_tint_rgb: vec3<f32>) -> vec3<f32> {
     let effective_density = clamp(fog.density * fog.fog_color.a, 0.0, 2.0);
     if effective_density <= 1e-4 {
@@ -379,7 +379,7 @@ fn shade_skeletal_fragment(in: VertexOutput, pass_mode: u32) -> vec4<f32> {
 
     // Material Type 1 (`SLUS_202.28` `DrawPart1` `0x12d934` / `MakeCalcPartPacket` `0x0012a130` /
     // `sh2pc.exe` `0x501586` & `FUN_00503800` `0x00503800`): unlit full-bright, still subject to
-    // depth fog in `pass_mode == 2u` (`TransparentSortedFogged`).
+    // depth fog in `pass_mode == 2u || pass_mode == 4u` (post-depth-fog sorted transparent passes).
     if mat_type == 1u {
         var unlit_rgb = in.color.rgb * tex_color.rgb;
         if (pass_mode == 2u || pass_mode == 4u) && shade_mode == 0 {
@@ -528,7 +528,7 @@ fn shade_skeletal_fragment(in: VertexOutput, pass_mode: u32) -> vec4<f32> {
         final_rgb = final_rgb + door_spec_color * (spec_lut * grime_mask * fl_mask) * env_tint_rgb;
     }
 
-    // Post-depth-fog `TransparentSortedFogged` (`pass_mode == 2u`, `SH2-192`, `SH2-206`):
+    // Post-depth-fog `TransparentSortedFogged` / `TransparentSortedFoggedFringe` (`pass_mode == 2u || 4u`, `SH2-192`, `SH2-206`):
     if (pass_mode == 2u || pass_mode == 4u) && shade_mode == 0 {
         let fog_dist = select(in.view_z, length(in.world_pos - camera.cam_pos.xyz), (fog.curve_type & 0x100u) != 0u);
         final_rgb = apply_skeletal_depth_fog(final_rgb, fog_dist, env_tint_rgb);

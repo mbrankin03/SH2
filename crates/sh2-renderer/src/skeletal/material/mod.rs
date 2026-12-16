@@ -237,8 +237,10 @@ pub fn is_james_model_name(model_name: &str) -> bool {
 
 /// Packs per-primitive [`SkeletalMaterialUniforms`] for `model`, tagging primitives whose texture
 /// is an SH2:EE `D3DFMT_DXT4` (`fmt == 3`) hospital glass door texture (`b_d01.mdl`, `b_do4.mdl`,
-/// `b_dor.mdl`) via `_reserved[1] = 1.0` (`FlashlightReflection.cpp:150`, `SH2-103`) and per-model/
-/// per-material SH2:EE `SpecularFix` scale (`Patches/Specular.cpp:68-100`) via `_reserved[2]`.
+/// `b_dor.mdl`) via `_reserved[1] = 1.0` (`FlashlightReflection.cpp:150`, `SH2-103`), per-model/
+/// per-material SH2:EE `SpecularFix` scale (`Patches/Specular.cpp:68-100`) via `_reserved[2]`, and
+/// opaque `alpha > 0` alpha-test enable via `_reserved[3]` (`0.0` for `is_alpha_test_disabled_chara`,
+/// `1.0` otherwise; `sh2pc.exe` `FUN_004ffde0` `0x004ffde0`, `SH2-348`).
 pub fn pack_aligned_material_buffer_for_model(
     model: &ModelFile,
     min_alignment: u32,
@@ -249,7 +251,8 @@ pub fn pack_aligned_material_buffer_for_model(
 /// Named variant of [`pack_aligned_material_buffer_for_model`] that evaluates
 /// [`sh2_core::lighting::specular_intensity_scale`] per primitive against `model_name` and
 /// `material_index` (preserving `1.0` specular on Maria's eyes `_mar` mat `3` / `dmr` mat `1`
-/// while halving other character speculars to `0.5` when SH2:EE `SpecularFix` is active).
+/// while halving other character speculars to `0.5` when SH2:EE `SpecularFix` is active) and sets
+/// `_reserved[3]` (`1.0` default / `0.0` for `is_alpha_test_disabled_chara(model.chara_id)`).
 pub fn pack_aligned_material_buffer_for_model_named(
     model: &ModelFile,
     model_name: &str,
@@ -446,109 +449,4 @@ pub fn discover_pose_presets(model: &ModelFile) -> Vec<PoseVariantPreset> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn sample_prim(mtype: u8, cull: u32, spec: [f32; 3], spec_scale: f32) -> ModelPrimitive {
-        ModelPrimitive {
-            bone_indices: vec![0],
-            pair_indices: vec![],
-            texture_index: 0,
-            start: 0,
-            length: 3,
-            pose_index: 0,
-            material_type: mtype,
-            backface_culling: cull,
-            diffuse: [0.7, 0.7, 0.7],
-            ambient: [0.3, 0.3, 0.3],
-            specular: spec,
-            specular_scale: spec_scale,
-            envmap_coeff: 0,
-            is_transparent: false,
-        }
-    }
-
-    #[test]
-    fn material_uniform_normalizes_ps2_specular_and_shininess() {
-        // Pyramid Head `red.mdl` `prim[0]` (`material_type == 4`, `specular_scale == 4.68`, `spec ~= 82.43`)
-        let red_helmet = sample_prim(4, 1, [82.43, 83.84, 82.43], 4.68);
-        let u = SkeletalMaterialUniforms::from_primitive(&red_helmet);
-        assert_eq!(u.diffuse_mtype[3], 4.0);
-        assert_eq!(u.specular_cull[3], 1.0);
-        assert!((u.specular_cull[0] - 82.43 / 128.0).abs() < 1e-5);
-        assert!((u.ambient_shininess[3] - 4.68).abs() < 1e-5);
-
-        // James `hhh_jms.mdl` `prim[1]` eyes (`material_type == 4`, `specular_scale == 3.25`)
-        let jms_eyes = sample_prim(4, 1, [128.0, 128.0, 128.0], 3.25);
-        let u_jms_eyes = SkeletalMaterialUniforms::from_primitive(&jms_eyes);
-        assert!((u_jms_eyes.ambient_shininess[3] - 3.25).abs() < 1e-5);
-
-        // Non-positive or non-finite `specular_scale` falls back to `DEFAULT_SPECULAR_UV_SCALE` (`0.5`).
-        let zero_spec = sample_prim(4, 1, [128.0, 128.0, 128.0], 0.0);
-        assert_eq!(
-            SkeletalMaterialUniforms::from_primitive(&zero_spec).ambient_shininess[3],
-            DEFAULT_SPECULAR_UV_SCALE
-        );
-        let nan_spec = sample_prim(4, 1, [128.0, 128.0, 128.0], f32::NAN);
-        assert_eq!(
-            SkeletalMaterialUniforms::from_primitive(&nan_spec).ambient_shininess[3],
-            DEFAULT_SPECULAR_UV_SCALE
-        );
-
-        // Maria `hhh_mar.mdl` `prim[3]` eyes (`specular == 384.0` -> unclamped `384.0 / 128.0 = 3.0`,
-        // matching `sh2pc.exe` `FUN_00501540` `0x00501a47` & `SLUS_202.28` `MakeSpecularPacket` `0x0012d090`)
-        let mar_eyes = sample_prim(4, 1, [384.0, 384.0, 384.0], 3.25);
-        let u_eyes = SkeletalMaterialUniforms::from_primitive(&mar_eyes);
-        assert!((u_eyes.specular_cull[0] - 3.0).abs() < 1e-6);
-        assert!((u_eyes.specular_cull[1] - 3.0).abs() < 1e-6);
-        assert!((u_eyes.specular_cull[2] - 3.0).abs() < 1e-6);
-
-        // `material_type == 2` and `3` must zero specular even if raw bytes are non-zero (`arm.mdl`, `tyu.mdl`)
-        let mut arm_prim = sample_prim(3, 0, [85.38, 83.20, 84.61], 0.0);
-        arm_prim.envmap_coeff = 0x40;
-        let u_arm = SkeletalMaterialUniforms::from_primitive(&arm_prim);
-        assert_eq!(u_arm.specular_cull, [0.0, 0.0, 0.0, 0.0]);
-        assert!((u_arm._reserved[0] - 0.5).abs() < 1e-6);
-    }
-
-    #[test]
-    fn packed_material_buffer_respects_256_byte_alignment() {
-        let prims = vec![
-            sample_prim(2, 1, [0.0; 3], 0.0),
-            sample_prim(4, 0, [128.0; 3], 3.25),
-        ];
-        let (bytes, offsets) = pack_aligned_material_buffer(&prims, 256);
-        assert_eq!(offsets, vec![0, 256]);
-        assert_eq!(bytes.len(), 512);
-    }
-
-    #[test]
-    fn gs_alpha_test_matches_slus_002a9780_and_sh2pc_00503800() {
-        let atest = GsAlphaTest::from_gs_test_1(PS2_GS_TEST_ALPHA_GREATER_ZERO);
-        assert!(atest.enabled);
-        assert_eq!(atest.atst, 6);
-        assert_eq!(atest.aref, 0);
-        assert_eq!(atest.afail, 0);
-        assert!(!atest.passes(0));
-        assert!(atest.passes(1));
-        assert!(atest.passes(255));
-
-        let opaque = GsAlphaTest::from_gs_test_1(PS2_GS_TEST_OPAQUE_NO_ATEST);
-        assert!(!opaque.enabled);
-        assert!(opaque.passes(0));
-        assert!(opaque.passes(128));
-
-        // Verify normalized UNORM threshold matches `alpha_u8 > 0` across all 256 8-bit values:
-        for a in 0u8..=255 {
-            let norm = (a as f32) / 255.0;
-            assert_eq!(norm >= PS2_ALPHA_TEST_THRESHOLD, atest.passes(a));
-        }
-
-        // Verify WGSL shader uses the exact PS2 alpha-test constant (`alpha_u8 > 0`, `SH2-206`, `SH2-348`)
-        // in both opaque (`pass_mode == 0u`) and Vanilla PS2 sorted transparent (`pass_mode == 1u/2u`) paths.
-        assert!(super::super::shader::WGSL_SKINNING_SHADER.contains("PS2_ALPHA_TEST_THRESHOLD"));
-        assert!(!super::super::shader::WGSL_SKINNING_SHADER.contains("PS2_ALPHA_OPAQUE_THRESHOLD"));
-        assert!(!super::super::shader::WGSL_SKINNING_SHADER.contains("tex_color.a < 0.90"));
-        assert!(!super::super::shader::WGSL_SKINNING_SHADER.contains("tex_color.a >= 0.90"));
-    }
-}
+mod tests;

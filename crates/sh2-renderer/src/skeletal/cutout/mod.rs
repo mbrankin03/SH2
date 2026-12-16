@@ -255,8 +255,8 @@ pub fn refine_4k_chr_texture_from_sources(
     // Exact 8-bit UNORM midpoints:
     // - `BINARY_ALPHA_ISOCONTOUR = 127.5` (`255.0 * 0.5`): 0.5 level-set of the bilinearly
     //   reconstructed vanilla `{0, 255}` binary silhouette mask, producing smooth unbroken 4K hair
-    //   strands that match vanilla's exact `{0, 255}` alpha distribution (passing `TransparentCore`
-    //   `>= PS2_ALPHA_OPAQUE_THRESHOLD` without DXT5 stipple shredding).
+    //   strands that match vanilla's exact `{0, 255}` alpha distribution (passing `fs_opaque` /
+    //   `TransparentSorted` `>= PS2_ALPHA_TEST_THRESHOLD` and Enhanced `>= 0.5` without DXT5 stipple shredding).
     // - `TRANSPARENT_OUTSIDE_EPS = 0.5` (`PS2_ALPHA_TEST_THRESHOLD * 255.0`): strictly `0` across
     //   all four surrounding vanilla texels (`SLUS_202.28` `TEST_1 = 0x5000d` `ATST=GREATER, AREF=0`).
     const BINARY_ALPHA_ISOCONTOUR: f32 = 127.5;

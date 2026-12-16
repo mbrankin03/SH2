@@ -179,7 +179,7 @@ impl SkeletalPipeline {
         let opaque_pipelines =
             build_cull_triplet("Opaque", "fs_opaque", wgpu::BlendState::REPLACE, true);
         let transparent_sorted_pipelines = build_cull_triplet(
-            "Transparent Sorted Core",
+            "Transparent Sorted",
             "fs_transparent_sorted",
             wgpu::BlendState::ALPHA_BLENDING,
             true,
@@ -191,7 +191,7 @@ impl SkeletalPipeline {
             false,
         );
         let transparent_sorted_fogged_pipelines = build_cull_triplet(
-            "Transparent Sorted Fogged Core",
+            "Transparent Sorted Fogged",
             "fs_transparent_sorted_fogged",
             wgpu::BlendState::ALPHA_BLENDING,
             true,
@@ -267,7 +267,7 @@ impl SkeletalPipeline {
         let mirror_opaque_pipelines =
             build_mirror_pair("Opaque", "fs_opaque", wgpu::BlendState::REPLACE, true);
         let mirror_transparent_sorted_pipelines = build_mirror_pair(
-            "Transparent Sorted Core",
+            "Transparent Sorted",
             "fs_transparent_sorted",
             wgpu::BlendState::ALPHA_BLENDING,
             true,

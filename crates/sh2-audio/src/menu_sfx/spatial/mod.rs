@@ -6,7 +6,7 @@ use sh2_assets::formats::sound::WavEntry;
 use sh2_core::collision::CollisionWorld;
 use sh2_core::listener_head_position;
 
-use super::{synthesize_fallback_cue, MenuAudioBank, SoundCueKind};
+use super::MenuAudioBank;
 use crate::engine::set_static_handle_paused_idempotent;
 use crate::hrtf::compute_listener_spherical_angles;
 use crate::occlusion::{evaluate_world_occlusion, OcclusionDspParams};
@@ -321,7 +321,9 @@ impl MenuAudioBank {
             let handle = engine.play_prepared_sfx_spatial_3d(&prepared, init)?;
             Ok((eval, occlusion, Some(handle)))
         } else {
-            let _ = synthesize_fallback_cue(engine, SoundCueKind::Footstep)?;
+            tracing::warn!(
+                "[MenuAudioBank] Unresolved 3D se_id={se_id} (0x{se_id:04X}); skipping spatial playback"
+            );
             Ok((eval, occlusion, None))
         }
     }

@@ -221,18 +221,9 @@ fn parse_single_wav_meta_reader<R: Read + Seek>(
         loop_end = total_frames;
     }
 
-    // Chainsaw idle loop (`sddata[352]`, internal ID `0x1642`) skips its startup rev transient
-    // (`ChainsawSoundFix.cpp`: `0x4796` bytes at 16 kHz or `0x12180` bytes at 48 kHz).
-    if idx == 352 && loops && loop_start == 0 {
-        let skip_bytes: u32 = if sample_rate >= 44100 {
-            0x12180
-        } else {
-            0x4796
-        };
-        if skip_bytes < pcm_byte_len && bytes_per_sample > 0 {
-            loop_start = skip_bytes / bytes_per_sample;
-        }
-    }
+    // Pure 1:1 binary parse: do NOT apply SH2:EE `ChainsawSoundFix` loop_start overrides here
+    // (`SH2-346`); `sh2-audio::slice_chainsaw_wav` applies that fix exclusively when
+    // `enable_chainsaw_sound_fix` is enabled.
     if loops && loop_end <= loop_start && bytes_per_sample > 0 {
         loop_end = total_frames;
     }

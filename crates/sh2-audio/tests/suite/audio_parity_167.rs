@@ -209,6 +209,46 @@ fn test_sh2_167_chainsaw_wav_slicing() {
 }
 
 #[test]
+fn test_sh2_346_retail_sddata_352_vanilla_untouched_and_fix_gated_in_audio() {
+    use sh2_assets::formats::sound::{index_sddata_file, read_sddata_entry_from_path};
+    use std::path::Path;
+
+    let retail_sddata = Path::new(
+        "../../Silent-Hill-2-Restless-Dreams_Win_EN_Full-Rip/Silent Hill 2/data/sound/sddata.bin",
+    );
+    if !retail_sddata.exists() {
+        return;
+    }
+
+    let metas = index_sddata_file(retail_sddata).expect("index retail sddata.bin");
+    assert_eq!(metas.len(), 417);
+    let meta_352 = metas[352];
+    assert!(meta_352.loops, "sddata[352] must loop");
+    assert_eq!(
+        meta_352.loop_start, 0,
+        "sh2-assets must NOT unconditionally mutate sddata[352].loop_start"
+    );
+
+    let raw_352 =
+        read_sddata_entry_from_path(retail_sddata, &meta_352).expect("read retail sddata[352]");
+    assert_eq!(raw_352.loop_start, 0);
+
+    // Vanilla PS2/PC (`enable_chainsaw_sound_fix == false`): completely untouched
+    let vanilla = slice_chainsaw_wav(&raw_352, SE_CHAINSAW_IDLE_LOOP, false, false);
+    assert_eq!(vanilla.data.len(), raw_352.data.len());
+    assert_eq!(vanilla.loop_start, 0);
+
+    // Enhanced (`enable_chainsaw_sound_fix == true`): trims exact `ChainsawSoundFix.cpp` transient
+    let fixed = slice_chainsaw_wav(&raw_352, SE_CHAINSAW_IDLE_LOOP, false, true);
+    let expected_trim = if raw_352.sample_rate == 48_000 {
+        0x12180
+    } else {
+        0x4796
+    };
+    assert_eq!(fixed.data.len(), raw_352.data.len() - expected_trim);
+}
+
+#[test]
 fn test_sh2_167_se2d_manager_retail_fun_00516b90_parity() {
     let mut pool = SePoolManager::default();
     let listener_a7 = SeListenerContext {

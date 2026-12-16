@@ -209,19 +209,9 @@ pub fn parse_sddata(data: &[u8]) -> Result<SoundBank, AssetError> {
             let bytes_per_sample =
                 (entry.channels.max(1) as u32) * ((entry.bits_per_sample.max(8) as u32) / 8);
 
-            // Chainsaw idle loop (`sddata[352]`, internal ID `0x1642`) skips its startup rev transient
-            // when looping (`ChainsawSoundFix.cpp`: `0x4796` bytes at 16 kHz or `0x12180` bytes at 48 kHz).
-            if idx == 352 && entry.loops && entry.loop_start == 0 {
-                let skip_bytes: u32 = if entry.sample_rate >= 44100 {
-                    0x12180
-                } else {
-                    0x4796
-                };
-                if (skip_bytes as usize) < entry.data.len() && bytes_per_sample > 0 {
-                    entry.loop_start = skip_bytes / bytes_per_sample;
-                }
-            }
-
+            // Pure 1:1 binary parse: do NOT apply SH2:EE `ChainsawSoundFix` loop_start overrides
+            // here (`SH2-346`); `sh2-audio::slice_chainsaw_wav` applies that fix exclusively when
+            // `enable_chainsaw_sound_fix` is enabled.
             if entry.loops && entry.loop_end <= entry.loop_start && bytes_per_sample > 0 {
                 entry.loop_end = (entry.data.len() as u32) / bytes_per_sample;
             }

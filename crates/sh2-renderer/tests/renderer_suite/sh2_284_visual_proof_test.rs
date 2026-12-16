@@ -68,7 +68,7 @@ fn sh2_284_offscreen_visual_proof_screen_fog_tint_halogen_and_jms_gun_light() {
     set_cam(&ctx, ob_eye, ob_target, 58.0);
     let mut ob_spot = SpotlightUniforms::default();
     if let Some(env) = sh2_core::lighting::lookup_draw_env("OB", 1) {
-        ob_spot.set_draw_env_constants(env, 0.0, 0.0, false);
+        ob_spot.set_draw_env_constants(env, 0.0, 0.0, false, LightingProfile::Ps2Authentic);
     }
     ctx.update_spotlight(&ob_spot);
 
@@ -276,7 +276,7 @@ fn sh2_284_offscreen_visual_proof_screen_fog_tint_halogen_and_jms_gun_light() {
         ..Default::default()
     };
     if let Some(env) = sh2_core::lighting::lookup_draw_env("AP", 26) {
-        ap_spot.set_draw_env_constants(env, 0.0, 0.0, true);
+        ap_spot.set_draw_env_constants(env, 0.0, 0.0, true, LightingProfile::Ps2Authentic);
     }
     ap_spot.set_halogen_fullbright_mode3(false);
     ctx.update_spotlight(&ap_spot);

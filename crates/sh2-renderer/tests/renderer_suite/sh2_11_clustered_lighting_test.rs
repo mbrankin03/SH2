@@ -92,7 +92,13 @@ fn sh2_11_ap30_room205_vanilla_parity_and_clustered_atlas_god_rays() {
         ..SpotlightUniforms::default()
     };
     spot_u.set_ps2_falloff(PS2_DEFAULT_FLASHLIGHT_NEAR_MM, 8500.0, false);
-    spot_u.set_draw_env_constants(&env_ps2, 0.0, 0.0, true);
+    spot_u.set_draw_env_constants(
+        &env_ps2,
+        0.0,
+        0.0,
+        true,
+        sh2_core::config::LightingProfile::Ps2Authentic,
+    );
     ctx.update_spotlight(&spot_u);
 
     // 1. Strict 1:1 Vanilla PS2 baseline (`clustered_lighting = false`, ClassicPs2 fog, no volumetric god rays)

@@ -349,7 +349,10 @@ fn shade_skeletal_fragment(in: VertexOutput, pass_mode: u32) -> vec4<f32> {
             }
         }
     }
-    let camera_fill = vec3<f32>(spotlight.fill_and_range.x * max(dot(norm, view_dir), 0.0));
+    // Note: `spotlight.fill_and_range.x` (`camera_fill_k = 0.3 * s_flash_level * 0.25`) is strictly
+    // a BG `.map` parallel light (`SLUS_202.28` `Programed_Light_Set` `0x0028eaf0:513` ->
+    // `sh2gfw_Set_PallarelLight(..., 1)`; `sh2pc.exe` `FUN_0050ab80` `0x0050ab80:7238-7249` /
+    // `0x0050b036` -> `FUN_0047b210(..., 1)`) and is NEVER applied to `Model3` character shading (`SH2-360`).
     let gun_boost = vec3<f32>(spotlight.gun_and_dark_trim.x);
     let dark_trim_scale = 1.0 + spotlight.gun_and_dark_trim.y * spotlight.gun_and_dark_trim.z;
 
@@ -392,14 +395,14 @@ fn shade_skeletal_fragment(in: VertexOutput, pass_mode: u32) -> vec4<f32> {
     // Exact `sh2pc.exe` `FUN_00501540` (`0x00501540` lines 1194-1199: `D3DTSS_COLOROP = D3DTOP_MODULATE [4]`,
     // `1.0x`) paired with `SLUS_202.28` `Model3UpdateGlobalAmbient` (`0x00128e70`) / `sh2pc.exe` `FUN_0050dd00`
     // (`0x0050dd00:8924-8935`, which already embeds the `2.0x` PS2 GS scale in `char_global_ambient`):
-    // `oD0 = clamp(material.ambient * (char_global_ambient + gun_boost) + material.diffuse * (spot_diffuse + camera_fill), 0, 1)`.
+    // `oD0 = clamp(material.ambient * (char_global_ambient + gun_boost) + material.diffuse * spot_diffuse, 0, 1)`.
     let mat_diffuse = material.diffuse_mtype.xyz * 2.0;
     let mat_ambient = material.ambient_shininess.xyz * 2.0;
 
-    let legacy_game_diffuse_light = (mat_ambient * (base_ambient * env_ambient_scale * dark_trim_scale + gun_boost) + mat_diffuse * (spot_diffuse + camera_fill)) * env_tint_rgb;
+    let legacy_game_diffuse_light = (mat_ambient * (base_ambient * env_ambient_scale * dark_trim_scale + gun_boost) + mat_diffuse * spot_diffuse) * env_tint_rgb;
     let model3_od0 = clamp(
         material.ambient_shininess.xyz * (spotlight.char_global_ambient.xyz + gun_boost)
-            + material.diffuse_mtype.xyz * (spot_diffuse + camera_fill),
+            + material.diffuse_mtype.xyz * spot_diffuse,
         vec3<f32>(0.0),
         vec3<f32>(1.0),
     );

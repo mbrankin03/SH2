@@ -241,7 +241,13 @@ pub(super) fn build_gameplay_spotlight_uniforms(
     };
 
     if let Some(ref env) = ctx.draw_env {
-        u.set_draw_env_constants(env, pool.gun_light, pool.dark_trim, ctx.is_dark_room);
+        u.set_draw_env_constants(
+            env,
+            pool.gun_light,
+            pool.dark_trim,
+            ctx.is_dark_room,
+            video.lighting_profile,
+        );
     }
 
     // SH2:EE grimy window & hospital glass door flashlight specular glint (`SH2-103`, `SH2-256`).

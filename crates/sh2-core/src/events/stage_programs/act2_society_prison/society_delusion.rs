@@ -3,6 +3,7 @@
 
 use std::f32::consts::FRAC_PI_2;
 
+use crate::cutaway::CutawayOverlayEngine;
 use crate::events::stages_act2::{
     FLAG_DELUSION3_BUG_DOOR_LOCKED, FLAG_DELUSION3_SPIRAL_KEY_USED, FLAG_FLASHLIGHT_BATTERY_DEAD,
     ITEM_DRY_CELL_BATTERY, ITEM_SPIRAL_WRITING_KEY,
@@ -153,6 +154,7 @@ pub(super) fn tick_bespoke(
     flags: &mut EventFlags,
     puzzle: &mut PuzzleState,
     inventory: &mut InventoryManager,
+    overlay: &mut CutawayOverlayEngine,
     out: &mut ProgTickOut,
 ) -> bool {
     match (p.stage, p.prog_no) {
@@ -173,7 +175,7 @@ pub(super) fn tick_bespoke(
         }
         // Stage 30 `#4`: Delusion 3 Roach Room 3x3 Keypad (`sh2pc.exe` `0x005872a0` / `0x00586910`).
         (30, 4) => {
-            puzzles_act2::tick_roach_keypad(p, down, flags, puzzle, out);
+            puzzles_act2::tick_roach_keypad(p, down, flags, puzzle, overlay, out);
             true
         }
         // Stage 30 `#5` (`0x005869e0`): Use Spiral-writing key (`41`) on floor grate -> SE `0x2b39`,

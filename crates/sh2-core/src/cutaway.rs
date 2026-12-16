@@ -9,6 +9,7 @@ use crate::events::{EventFlags, PuzzleState};
 mod draw;
 mod fullscreen;
 mod pillarbox;
+mod roach_keypad;
 mod tables;
 pub use fullscreen::{
     is_cutaway_widescreen_scalable, CutawayAspectMode, FullscreenImageLayout,
@@ -59,6 +60,8 @@ pub enum OverlayKind {
     Manacles,
     /// Observation deck car seat Silent Hill map (`out_p_incar` + `out/p_incar_map`).
     InCar,
+    /// Delusion 3 Roach Room 3×3 keypad (`dls_p_panelrun` + `dls/p_panelrun_btn`).
+    RoachKeypad,
     /// Memo examine overlay (`0x12`, `0x20`, `0x21`, `0x23`, `0x29`, `0x35`, `0x36`).
     Memo(u8),
 }
@@ -243,6 +246,7 @@ impl CutawayOverlayEngine {
                 self.manacles_alpha = if flags.get(277) { 1.0 } else { 0.0 };
                 (OverlayKind::Manacles, Some("dls/p_manacles_off"))
             }
+            "dls_p_panelrun" => (OverlayKind::RoachKeypad, Some("dls/p_panelrun_btn")),
             "out_p_incar" => {
                 self.incar_alpha = if flags.get(24) { 0.0 } else { 1.0 };
                 (OverlayKind::InCar, Some("out/p_incar_map"))
@@ -389,6 +393,7 @@ impl CutawayOverlayEngine {
             OverlayKind::Marker => self.draw_marker(flags, riddle_difficulty),
             OverlayKind::Elevator => self.draw_elevator(&OV_ELEVATOR, extra),
             OverlayKind::Elevator2 => self.draw_elevator(&OV_ELEVATOR2, extra),
+            OverlayKind::RoachKeypad => self.draw_roach_keypad(puzzle, extra),
             OverlayKind::Manacles => {
                 if self.manacles_alpha > 0.0 {
                     self.emit_rect(

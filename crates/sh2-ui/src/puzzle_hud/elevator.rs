@@ -1,137 +1,85 @@
-//! Multi-floor elevator floor-selection HUD (`SH2-254`).
+//! Multi-floor elevator cutaway cursor overlay (`SH2-350`).
 //!
-//! Renders the interactive floor-select button list and highlighted cursor frame tinted using
-//! `sh2pc.exe` `FUN_004a2a50` (`0x004a2e29..0x004a2e78`) / `ElevatorCursorColorFix.cpp`
-//! (`MultiFloorElevatorPanel::cursor_color.gs_tint_rgb()`).
+//! Renders ONLY the retail `data/pic/etc/carsol.tex` pointer sprite (`SLUS_202.28`
+//! `EvSubPictureCursor` `0x001ad010`, `sh2pc.exe` `FUN_004a2a50` `0x004a2a50`) at the exact
+//! `sh2pc.exe` elevator button center coordinates over the active retail cutaway
+//! (`hsp/p_h_elevator.tex`, `hsp/p_h_elevator_2.tex`, `htl/p_htl_elevator.tex`,
+//! `htl/p_htl_elevator_2.tex`) and `hsp/p_h_elevator_botan.tex` lit button overlays, tinted by
+//! `MultiFloorElevatorPanel::cursor_color.gs_tint_rgb()` (`ElevatorCursorColorFix.cpp`).
 
 use sh2_core::world::{ElevatorFloor, ElevatorKind, MultiFloorElevatorPanel};
 
-use crate::atlas_font::{AtlasFont, Sh2TextColor};
 use crate::font::TextRasterizer;
 
-/// Converts a PS2 GS 128-based RGB tint (`0x00RRGGBB`, where `0x80` = 1.0 unity modulation in
-/// `sh2pc.exe` `FUN_004a2a50` `0x004a2e29..0x004a2e78`) into an 8-bit `[R, G, B, alpha]` color.
+use super::cursor::{draw_carsol_pointer, CutawayCursorRect};
+
+/// Brookhaven Hospital Normal & Otherworld elevator button centers `(x, y)` in PS2 `[-256..+256]`
+/// cutaway space (`sh2pc.exe` `FUN_0058c650` `0x008d7b44` and `FUN_00588420` `0x008d56ec`,
+/// 5 × `i16` pairs: `[3F, 2F, 1F, Open, Close]`).
+pub const HOSPITAL_ELEVATOR_BTN_CENTERS: [(f32, f32); 5] = [
+    (57.0, -128.0), // 0: 3F (`0x008d7b44`: 57, -128)
+    (57.0, -75.0),  // 1: 2F (`0x008d7b48`: 57, -75)
+    (57.0, -22.0),  // 2: 1F (`0x008d7b4c`: 57, -22)
+    (29.0, 128.0),  // 3: Open / `<|>` (`0x008d7b50`: 29, 128)
+    (85.0, 128.0),  // 4: Close / `>|<` (`0x008d7b54`: 85, 128)
+];
+
+/// Lakeview Hotel Employee Elevator (Normal & Otherworld) button centers `(x, y)` in PS2
+/// `[-256..+256]` cutaway space (`sh2pc.exe` `FUN_00579290` `0x008ca550` and `FUN_00577370`
+/// `0x008c8cdc`, 6 × `f32` pairs: `[3F, 2F, 1F, B1, Open, Close]`).
+pub const HOTEL_ELEVATOR_BTN_CENTERS: [(f32, f32); 6] = [
+    (107.0, -89.6), // 0: 3F (`0x008ca550`)
+    (107.0, -30.7), // 1: 2F (`0x008ca558`)
+    (107.0, 26.7),  // 2: 1F (`0x008ca560`)
+    (107.0, 82.2),  // 3: B1 (`0x008ca568`)
+    (67.2, 171.9),  // 4: Open (`0x008ca570`)
+    (129.1, 171.9), // 5: Close (`0x008ca578`)
+];
+
+/// Returns the exact PS2 `[-256..+256]` cursor center `(x, y)` for `panel`'s currently
+/// highlighted floor button (`sh2pc.exe` `0x008d7b44` / `0x008d56ec` / `0x008ca550` / `0x008c8cdc`).
 #[must_use]
-pub const fn gs_tint_to_rgba(gs_rgb: u32, alpha: u8) -> [u8; 4] {
-    const fn scale_ch(ch: u32) -> u8 {
-        let v = ch * 2;
-        if v > 255 {
-            255
-        } else {
-            v as u8
-        }
-    }
-    let r = scale_ch((gs_rgb >> 16) & 0xff);
-    let g = scale_ch((gs_rgb >> 8) & 0xff);
-    let b = scale_ch(gs_rgb & 0xff);
-    [r, g, b, alpha]
-}
-
-const fn floor_label(floor: ElevatorFloor) -> &'static str {
-    match floor {
-        ElevatorFloor::Roof => "RF",
-        ElevatorFloor::Floor3 => "3F",
-        ElevatorFloor::Floor2 => "2F",
-        ElevatorFloor::Floor1 => "1F",
-        ElevatorFloor::Basement1 => "B1",
+pub fn elevator_cursor_ps2_pos(panel: &MultiFloorElevatorPanel) -> (f32, f32) {
+    let floors = panel.available_floors();
+    let floor = floors
+        .get(panel.cursor_index)
+        .copied()
+        .unwrap_or(panel.current_floor);
+    match panel.kind {
+        ElevatorKind::HospitalNormal | ElevatorKind::HospitalOtherworld => match floor {
+            ElevatorFloor::Floor3 => HOSPITAL_ELEVATOR_BTN_CENTERS[0],
+            ElevatorFloor::Floor2 => HOSPITAL_ELEVATOR_BTN_CENTERS[1],
+            ElevatorFloor::Floor1 => HOSPITAL_ELEVATOR_BTN_CENTERS[2],
+            ElevatorFloor::Roof | ElevatorFloor::Basement1 => HOSPITAL_ELEVATOR_BTN_CENTERS[3],
+        },
+        ElevatorKind::HotelEmployee => match floor {
+            ElevatorFloor::Floor3 | ElevatorFloor::Roof => HOTEL_ELEVATOR_BTN_CENTERS[0],
+            ElevatorFloor::Floor2 => HOTEL_ELEVATOR_BTN_CENTERS[1],
+            ElevatorFloor::Floor1 => HOTEL_ELEVATOR_BTN_CENTERS[2],
+            ElevatorFloor::Basement1 => HOTEL_ELEVATOR_BTN_CENTERS[3],
+        },
     }
 }
 
-const fn elevator_title(kind: ElevatorKind) -> &'static str {
-    match kind {
-        ElevatorKind::HospitalNormal => "HOSPITAL ELEVATOR",
-        ElevatorKind::HospitalOtherworld => "ELEVATOR",
-        ElevatorKind::HotelEmployee => "EMPLOYEE ELEVATOR",
-    }
-}
-
-/// Draws the live campaign [`MultiFloorElevatorPanel`] floor-selection overlay into `rast`.
+/// Draws the retail `data/pic/etc/carsol.tex` elevator pointer cursor for `panel` into `rast`,
+/// aligned 1:1 with `cutaway_rect` (defaulting to standard `4:3` PS2 cutaway framing if `None`).
 pub fn draw_elevator_panel_hud(
     panel: &MultiFloorElevatorPanel,
-    font: &AtlasFont,
+    carsol_tex: Option<(&[u8], usize, usize)>,
+    cutaway_rect: Option<CutawayCursorRect>,
     rast: &mut TextRasterizer,
 ) {
-    let w = rast.width;
-    let h = rast.height;
-    if w < 160 || h < 120 {
+    if rast.width < 160 || rast.height < 120 {
         return;
     }
-
-    let scale = (h as f32 / 720.0).max(0.5);
-    let sp = |v: f32| (v * scale).round().max(1.0) as usize;
-    let panel_w = (w / 4).clamp(sp(240.0), sp(340.0));
-    let floors = panel.available_floors();
-    let row_h = sp(46.0);
-    let header_h = sp(48.0);
-    let footer_h = sp(34.0);
-    let panel_h = header_h + floors.len() * row_h + footer_h + sp(16.0);
-    let x0 = w.saturating_sub(panel_w).saturating_sub(w / 14);
-    let y0 = h.saturating_sub(panel_h) / 2;
-
-    let tint_border = gs_tint_to_rgba(panel.cursor_color.gs_tint_rgb(), 245);
-    let tint_fill = gs_tint_to_rgba(panel.cursor_color.gs_tint_rgb(), 72);
-
-    // Translucent dark slate backing box
-    rast.fill_rect(x0, y0, panel_w, panel_h, [10, 12, 16, 210]);
-    rast.draw_rect_outline(x0, y0, panel_w, panel_h, sp(2.0), [140, 145, 155, 190]);
-
-    // Header title
-    font.draw_line_centered(
+    let rect = cutaway_rect
+        .unwrap_or_else(|| CutawayCursorRect::for_ps2_4x3_viewport(rast.width, rast.height));
+    let pos = elevator_cursor_ps2_pos(panel);
+    draw_carsol_pointer(
         rast,
-        elevator_title(panel.kind),
-        (x0 + panel_w / 2, y0 + sp(14.0)),
-        sp(20.0),
-        Sh2TextColor::White,
-        true,
-    );
-
-    // Floor button rows
-    let pad_x = sp(18.0);
-    let row_gap = sp(8.0);
-    for (idx, &floor) in floors.iter().enumerate() {
-        let ry = y0 + header_h + idx * row_h;
-        let rx = x0 + pad_x;
-        let rw = panel_w.saturating_sub(pad_x * 2);
-        let rh = row_h.saturating_sub(row_gap);
-        let selected = idx == panel.cursor_index;
-        let is_current = floor == panel.current_floor;
-
-        if selected {
-            rast.fill_rect(rx, ry, rw, rh, tint_fill);
-            rast.draw_rect_outline(rx, ry, rw, rh, sp(3.0), tint_border);
-        } else {
-            rast.fill_rect(rx, ry, rw, rh, [24, 28, 34, 180]);
-            rast.draw_rect_outline(rx, ry, rw, rh, sp(1.0), [90, 96, 108, 160]);
-        }
-
-        let label = if is_current {
-            format!("{}  [CURRENT]", floor_label(floor))
-        } else {
-            floor_label(floor).to_string()
-        };
-        let color = if selected {
-            tint_border
-        } else {
-            [215, 220, 228, 235]
-        };
-        font.draw_line(
-            rast,
-            &label,
-            (rx + pad_x, ry + row_gap),
-            sp(22.0),
-            color,
-            true,
-        );
-    }
-
-    // Controls footer
-    let fy = y0 + panel_h - footer_h + sp(4.0);
-    font.draw_line_centered(
-        rast,
-        "UP/DOWN: Floor   E: Press   BKSP: Exit",
-        (x0 + panel_w / 2, fy),
-        sp(15.0),
-        Sh2TextColor::MutedFooter,
-        true,
+        carsol_tex,
+        rect,
+        pos,
+        panel.cursor_color.gs_tint_rgb(),
     );
 }

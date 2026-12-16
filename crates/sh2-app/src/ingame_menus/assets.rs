@@ -252,6 +252,20 @@ pub(crate) fn ensure_red_cross_tex_loaded(state: &mut AppState) {
     }
 }
 
+/// Lazily loads `pic/etc/carsol.tex` (`SLUS_202.28` `0x003a1c20`, `sh2pc.exe` `0x0068ffc4`)
+/// for interactive puzzle & elevator cutaway pointers (`SH2-350`), reusing `cached_map_cursor`.
+pub(crate) fn ensure_carsol_tex_loaded(state: &mut AppState) {
+    if state.ingame_menus.cached_map_cursor.is_some() {
+        return;
+    }
+    let (prefer_sh2ee, apply_4k) = quality_flags(state);
+    let loader = mod_aware_loader(state);
+    if let Ok(tex) = loader.load_texture_for_quality(CHIZU_CURSOR_TEX_PATH, prefer_sh2ee, apply_4k)
+    {
+        state.ingame_menus.cached_map_cursor = Some((tex.width, tex.height, tex.rgba));
+    }
+}
+
 /// Lazily loads `menu/mc/savebg.tbn2` (Main) or `menu/mc/savebg2.tbn2` (Born from a Wish, `0x0044b3e0`).
 pub(crate) fn ensure_savebg_loaded(
     state: &mut AppState,

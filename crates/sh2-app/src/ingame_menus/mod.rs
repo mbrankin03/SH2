@@ -19,7 +19,8 @@ mod tests;
 pub(crate) use actions::{apply_inventory_action, build_player_snapshot};
 use assets::ensure_memo_assets_loaded;
 pub(crate) use assets::{
-    ensure_gameover_tex_loaded, ensure_item_atlas_loaded, ensure_red_cross_tex_loaded,
+    ensure_carsol_tex_loaded, ensure_gameover_tex_loaded, ensure_item_atlas_loaded,
+    ensure_red_cross_tex_loaded,
 };
 use input::key_to_nav;
 pub(crate) use input::{

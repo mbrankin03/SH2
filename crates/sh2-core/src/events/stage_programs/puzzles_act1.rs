@@ -164,17 +164,20 @@ pub(crate) fn tick_hospital_wing_keypad(
     down: u32,
     flags: &mut EventFlags,
     riddle: RiddleDifficulty,
+    overlay: &mut CutawayOverlayEngine,
     out: &mut ProgTickOut,
 ) {
     match p.step {
         0 => {
             p.locked = true;
             p.work = [0, 0, 0, 0];
+            overlay.set_picture(Some("hsp_p_panel"), flags);
             p.step = 1;
             out.finished = false;
         }
         1 => {
             if (down & PROG_KEY_B) != 0 {
+                overlay.set_picture(None, flags);
                 p.flag_set = false;
                 p.locked = false;
                 out.finished = true;
@@ -199,6 +202,7 @@ pub(crate) fn tick_hospital_wing_keypad(
                         | (u32::from(kp.digits[2]) << 8)
                         | (u32::from(kp.digits[3]) << 12)) as i32;
                     if solved {
+                        overlay.set_picture(None, flags);
                         out.sound_effects.push(ACT1_SE_WING_KEYPAD_UNLOCK);
                         p.locked = false;
                         out.finished = true;
@@ -209,6 +213,7 @@ pub(crate) fn tick_hospital_wing_keypad(
             out.finished = false;
         }
         _ => {
+            overlay.set_picture(None, flags);
             p.locked = false;
             out.finished = true;
         }

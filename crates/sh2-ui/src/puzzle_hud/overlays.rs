@@ -1,495 +1,179 @@
-//! Interactive puzzle cursor, digit, dial, wheel, and slot HUD overlays (`SH2-254`).
+//! Interactive puzzle cutaway cursor overlay (`SH2-350`).
+//!
+//! Replaces procedural dark-slate boxes and debug keyboard prompt banners with the authentic
+//! retail `data/pic/etc/carsol.tex` pointer sprite (`SLUS_202.28` `EvSubPictureCursor`
+//! `0x001ad010`, `sh2pc.exe` `FUN_004a2a50` `0x004a2a50`) positioned at the exact retail button
+//! and slot centers verified from `sh2pc.exe`.
+//!
+//! Puzzles that have NO `FUN_004a2a50` cursor in retail `sh2pc.exe` (`SafeDial`, `PrisonGallows`,
+//! `LabyrinthCube`, `Hangman`, `MusicBox`, `Room312Vcr`, `BaldwinTombstone`) emit nothing here,
+//! leaving the authentic retail cutaway `.tex` + `CutawayOverlayEngine` sprites or 3D room
+//! completely unobstructed.
 
 use sh2_core::events::stage_programs::ActivePuzzleHudSnapshot;
 
-use crate::atlas_font::{AtlasFont, Sh2TextColor};
 use crate::font::TextRasterizer;
 
-const PANEL_BG: [u8; 4] = [10, 12, 16, 205];
-const PANEL_BORDER: [u8; 4] = [150, 155, 165, 195];
-const CURSOR_BORDER: [u8; 4] = [235, 215, 130, 245];
-const CURSOR_FILL: [u8; 4] = [225, 195, 105, 68];
-const LIT_FILL: [u8; 4] = [170, 205, 235, 80];
-const TEXT_BRIGHT: [u8; 4] = [235, 238, 244, 245];
-const TEXT_DIM: [u8; 4] = [165, 172, 184, 225];
+use super::cursor::{draw_carsol_pointer, CutawayCursorRect, PS2_GS_TINT_GRAY, PS2_GS_TINT_GREEN};
 
-/// Draws the active interactive puzzle HUD overlay for `snapshot` into `rast`.
-pub fn draw_puzzle_hud(
-    snapshot: &ActivePuzzleHudSnapshot,
-    font: &AtlasFont,
-    rast: &mut TextRasterizer,
-) {
-    let w = rast.width;
-    let h = rast.height;
-    if w < 160 || h < 120 {
-        return;
-    }
+/// Room 105 5-Hole Coin Desk slot centers `(x, y)` in PS2 `[-256..+256]` cutaway space, derived
+/// from the midpoints of `sh2pc.exe` `0x00597ce0` `EE_XY` (`cutaway/draw.rs:150-156`, 12.4
+/// fixed-point rects over `apt/p_desk_coin.tex`; `0x00598aa0` calls `FUN_004a2a50(0)`).
+pub const COIN_DESK_CENTERS: [(f32, f32); 5] = [
+    (-164.0625, -10.8125), // Hole 0: [-3160..-2090, -708..362] / 16
+    (-78.4375, -9.1875),   // Hole 1: [-1790..-720, -682..388] / 16
+    (7.5625, -7.1875),     // Hole 2: [-414..656, -650..420] / 16
+    (93.5625, -4.8125),    // Hole 3: [962..2032, -612..458] / 16
+    (180.1875, -2.8125),   // Hole 4: [2348..3418, -580..490] / 16
+];
 
+/// Brookhaven Hospital 3F Patient Wing 3×3 keypad button centers `(x, y)` in PS2 `[-256..+256]`
+/// cutaway space (`sh2pc.exe` `FUN_0058ea40` `0x008d8b28`, 9 × `i32` pairs over `hsp/p_panel.tex`;
+/// `0x0058f9e0` / `0x0058ea25` calls `FUN_004a2a50(4)` -> Green tint `0x00608060`).
+pub const HOSPITAL_KEYPAD_CENTERS: [(f32, f32); 9] = [
+    (-23.0, -23.0), // 1
+    (-4.0, -23.0),  // 2
+    (17.0, -22.0),  // 3
+    (-24.0, 12.0),  // 4
+    (-4.0, 13.0),   // 5
+    (16.0, 13.0),   // 6
+    (-24.0, 48.0),  // 7
+    (-4.0, 49.0),   // 8
+    (16.0, 49.0),   // 9
+];
+
+/// Delusion 3 Roach Room 3×3 keypad button centers `(x, y)` in PS2 `[-256..+256]` cutaway space,
+/// computed as `(x0 + 16, y0 + 25)` of the `32×50` tiles in `sh2pc.exe` `0x00586180..0x005862af`
+/// over `dls/p_panelrun.tex` (`0x005873d4` calls `FUN_004a2a50(0)` -> Gray tint `0x00808080`).
+pub const ROACH_KEYPAD_CENTERS: [(f32, f32); 9] = [
+    (-18.0625, 9.25),    // 1: (-545/16 + 16, -252/16 + 25)
+    (9.0625, 6.3125),    // 2: (-111/16 + 16, -299/16 + 25)
+    (37.9375, 6.5),      // 3: (351/16 + 16, -296/16 + 25)
+    (-20.5625, 45.8125), // 4: (-585/16 + 16, 333/16 + 25)
+    (9.8125, 43.875),    // 5: (-99/16 + 16, 302/16 + 25)
+    (38.8125, 42.875),   // 6: (365/16 + 16, 286/16 + 25)
+    (-19.9375, 84.6875), // 7: (-575/16 + 16, 955/16 + 25)
+    (9.1875, 82.9375),   // 8: (-109/16 + 16, 927/16 + 25)
+    (38.125, 81.375),    // 9: (354/16 + 16, 902/16 + 25)
+];
+
+/// Brookhaven Hospital 2F S14 Louise Box 3×3 keypad button centers `(x, y)` in PS2 `[-256..+256]`
+/// cutaway space (`sh2pc.exe` `0x008d8b00` in `0x0058e430`, 9 × `i16` 12.4 fixed-point pairs over
+/// `hsp/p_box.tex`; `0x0058f374` calls `FUN_004a2a50(0)` -> Gray tint `0x00808080`).
+pub const LOUISE_BOX_KEYPAD_CENTERS: [(f32, f32); 9] = [
+    (64.625, 125.5625),  // 1: (0x040a, 0x07d9) / 16
+    (80.625, 110.375),   // 2: (0x050a, 0x06e6) / 16
+    (96.625, 93.5625),   // 3: (0x060a, 0x05d9) / 16
+    (81.25, 151.9375),   // 4: (0x0514, 0x097f) / 16
+    (97.25, 135.1875),   // 5: (0x0614, 0x0873) / 16
+    (113.875, 119.1875), // 6: (0x071e, 0x0773) / 16
+    (97.875, 178.375),   // 7: (0x061e, 0x0b26) / 16
+    (114.5, 162.375),    // 8: (0x0728, 0x0a26) / 16
+    (130.5, 146.375),    // 9: (0x0828, 0x0926) / 16
+];
+
+/// Brookhaven Hospital 2F S14 Louise Box 4-wheel rotary lock centers `(x, y)` in PS2
+/// `[-256..+256]` cutaway space, derived from `sh2pc.exe` `OV_BOX` (`0x008db678`, offset `40..56`,
+/// `i16` 12.4 fixed-point top-left + `(32, 24)` half-size of `64×48` wheel tiles).
+pub const LOUISE_BOX_WHEEL_CENTERS: [(f32, f32); 4] = [
+    (-116.9375, 44.5625),  // Wheel 0: (-2383/16 + 32, 329/16 + 24)
+    (-121.25, 66.0),       // Wheel 1: (-2452/16 + 32, 672/16 + 24)
+    (-124.8125, 86.125),   // Wheel 2: (-2509/16 + 32, 994/16 + 24)
+    (-128.9375, 107.5625), // Wheel 3: (-2575/16 + 32, 1337/16 + 24)
+];
+
+/// Hospital 3F Otherworld Trick-or-Treat Quiz Chest 3×3 button centers `(x, y)` in PS2
+/// `[-256..+256]` cutaway space, derived from `sh2pc.exe` `0x00589820` (`cutaway/draw.rs:292-302`,
+/// 12.4 fixed-point top-left + `(15, 15)` half-size of `30×30` buttons over `hsp/p_quiz.tex`;
+/// `0x0058a5da` calls `FUN_004a2a50(0)` -> Gray tint `0x00808080`).
+pub const QUIZ_CHEST_CENTERS: [(f32, f32); 9] = [
+    (-1.375, -112.0625), // Q1-1: (-262/16 + 15, -2033/16 + 15)
+    (17.4375, -106.0),   // Q1-2: (39/16 + 15, -1936/16 + 15)
+    (35.8125, -99.9375), // Q1-3: (333/16 + 15, -1839/16 + 15)
+    (-11.375, -95.875),  // Q2-1: (-422/16 + 15, -1774/16 + 15)
+    (8.1875, -90.125),   // Q2-2: (-109/16 + 15, -1682/16 + 15)
+    (26.375, -83.0625),  // Q2-3: (182/16 + 15, -1569/16 + 15)
+    (-21.875, -76.8125), // Q3-1: (-590/16 + 15, -1469/16 + 15)
+    (-3.625, -71.3125),  // Q3-2: (-298/16 + 15, -1381/16 + 15)
+    (17.0, -63.25),      // Q3-3: (32/16 + 15, -1252/16 + 15)
+];
+
+/// Lakeview Hotel Room 204 4-Drum Briefcase drum centers `(x, y)` in PS2 `[-256..+256]` cutaway
+/// space (`sh2pc.exe` `0x00579be0`: `x = [d * 34.0 - 64.0 .. (d + 1) * 34.0 - 64.0]` with `34.0`
+/// at `0x007144f8` and `64.0` at `0x0069f394`, `y = -5.0` at `0x007144f0`; `0x0057aefd` calls
+/// `FUN_004a2a50(0)` -> Gray tint `0x00808080`).
+pub const BRIEFCASE_DRUM_CENTERS: [(f32, f32); 4] = [
+    (-47.0, -5.0), // Drum 0: [-64, -30] midpoint
+    (-13.0, -5.0), // Drum 1: [-30, +4] midpoint
+    (21.0, -5.0),  // Drum 2: [+4, +38] midpoint
+    (55.0, -5.0),  // Drum 3: [+38, +72] midpoint
+];
+
+/// Returns `Some(((ps2_x, ps2_y), gs_tint_rgb))` for interactive puzzles that render the retail
+/// `data/pic/etc/carsol.tex` pointer via `FUN_004a2a50` (`EvSubPictureCursor`), or `None` for
+/// puzzles that render no 2D pointer overlay in retail `sh2pc.exe`.
+#[must_use]
+pub fn puzzle_cursor_spec(snapshot: &ActivePuzzleHudSnapshot) -> Option<((f32, f32), u32)> {
     match snapshot {
-        ActivePuzzleHudSnapshot::CoinDesk {
-            cursor_slot,
-            selected_coin_id,
-            placed,
-        } => {
-            let coin_name = match *selected_coin_id {
-                50 => "Snake",
-                51 => "Old Man",
-                52 => "Prisoner",
-                _ => "None",
-            };
-            let mut slots = String::new();
-            for (i, &id) in placed.iter().enumerate() {
-                let tag = match id {
-                    50 => "S",
-                    51 => "O",
-                    52 => "P",
-                    _ => "_",
-                };
-                if i == *cursor_slot {
-                    slots.push_str(&format!("[{tag}] "));
-                } else {
-                    slots.push_str(&format!(" {tag}  "));
-                }
-            }
-            let title = format!("COIN DESK  {slots} | Coin: {coin_name}");
-            draw_compact_banner(
-                rast,
-                font,
-                &title,
-                "LEFT/RIGHT: Hole   UP/DOWN: Coin   E: Place   BKSP: Exit",
-            );
+        ActivePuzzleHudSnapshot::CoinDesk { cursor_slot, .. } => {
+            let pos = COIN_DESK_CENTERS[(*cursor_slot).min(4)];
+            Some((pos, PS2_GS_TINT_GRAY))
         }
-        ActivePuzzleHudSnapshot::SafeDial {
-            dial_pos,
-            matched_steps,
-        } => {
-            let title = format!(
-                "SAFE DIAL  Pos: {:02}  Steps: {}/4",
-                dial_pos + 1,
-                matched_steps
-            );
-            draw_compact_banner(
-                rast,
-                font,
-                &title,
-                "LEFT/RIGHT: Turn Dial   E: Open   BKSP: Exit",
-            );
+        ActivePuzzleHudSnapshot::HospitalKeypad { cursor, .. } => {
+            let pos = HOSPITAL_KEYPAD_CENTERS[(*cursor).min(8)];
+            Some((pos, PS2_GS_TINT_GREEN))
         }
-        ActivePuzzleHudSnapshot::HospitalKeypad { cursor, digits } => {
-            let mut buf = String::new();
-            for &d in digits {
-                if d == 0 {
-                    buf.push('-');
-                } else {
-                    buf.push((b'0' + d) as char);
-                }
-            }
-            draw_keypad_3x3(
-                rast,
-                font,
-                &format!("KEYPAD  [{buf}]"),
-                *cursor,
-                None,
-                "ARROWS: Move   E: Press   BKSP: Exit",
-            );
-        }
-        ActivePuzzleHudSnapshot::RoachKeypad {
-            cursor,
-            entered_len,
-            lit_buttons,
-        } => {
-            draw_keypad_3x3(
-                rast,
-                font,
-                &format!("BUG ROOM KEYPAD  ({entered_len}/3)"),
-                *cursor,
-                Some(*lit_buttons),
-                "ARROWS: Move   E: Press   BKSP: Exit",
-            );
+        ActivePuzzleHudSnapshot::RoachKeypad { cursor, .. } => {
+            let pos = ROACH_KEYPAD_CENTERS[(*cursor).min(8)];
+            Some((pos, PS2_GS_TINT_GRAY))
         }
         ActivePuzzleHudSnapshot::LouiseBox {
-            wheel_mode,
-            cursor,
-            keypad_digits,
-            wheels,
-            locks_open,
+            wheel_mode, cursor, ..
         } => {
-            let mode = if *wheel_mode { "WHEELS" } else { "KEYPAD" };
-            let locks = format!(
-                "K1:{} K2:{} W:{} P:{}",
-                if locks_open[0] { "OK" } else { "--" },
-                if locks_open[1] { "OK" } else { "--" },
-                if locks_open[2] { "OK" } else { "--" },
-                if locks_open[3] { "OK" } else { "--" },
-            );
-            let detail = if *wheel_mode {
-                format!(
-                    "Wheels [{}{}{}{}] (Sel {})",
-                    wheels[0],
-                    wheels[1],
-                    wheels[2],
-                    wheels[3],
-                    cursor + 1
-                )
+            let pos = if *wheel_mode {
+                LOUISE_BOX_WHEEL_CENTERS[(*cursor).min(3)]
             } else {
-                let d: String = keypad_digits
-                    .iter()
-                    .map(|&v| if v == 0 { '-' } else { (b'0' + v) as char })
-                    .collect();
-                format!("Keypad [{d}] (Digit {})", cursor + 1)
+                LOUISE_BOX_KEYPAD_CENTERS[(*cursor).min(8)]
             };
-            draw_compact_banner(
-                rast,
-                font,
-                &format!("LOUISE BOX ({mode})  {detail}  {locks}"),
-                "UP/DOWN: Mode   LEFT/RIGHT: Select   E: Act   BKSP: Exit",
-            );
+            Some((pos, PS2_GS_TINT_GRAY))
         }
-        ActivePuzzleHudSnapshot::QuizChest { row, col, answers } => {
-            draw_quiz_grid(rast, font, *row, *col, *answers);
+        ActivePuzzleHudSnapshot::QuizChest { row, col, .. } => {
+            let idx = (*row).min(2) * 3 + (*col).min(2);
+            Some((QUIZ_CHEST_CENTERS[idx], PS2_GS_TINT_GRAY))
         }
-        ActivePuzzleHudSnapshot::PrisonGallows { cursor, mounted } => {
-            let names = ["Oppressor", "Gluttonous Pig", "Seductress"];
-            let status: String = (0..3)
-                .map(|i| {
-                    let mark = if mounted[i] { "SET" } else { "---" };
-                    if i == *cursor {
-                        format!("[{}:{mark}] ", names[i])
-                    } else {
-                        format!(" {}:{mark}  ", names[i])
-                    }
-                })
-                .collect();
-            draw_compact_banner(
-                rast,
-                font,
-                &format!("GALLOWS  {status}"),
-                "LEFT/RIGHT: Tablet   E: Mount   BKSP: Exit",
-            );
+        ActivePuzzleHudSnapshot::BriefcaseDrums { cursor, .. } => {
+            let pos = BRIEFCASE_DRUM_CENTERS[(*cursor).min(3)];
+            Some((pos, PS2_GS_TINT_GRAY))
         }
-        ActivePuzzleHudSnapshot::LabyrinthCube {
-            plane,
-            roll,
-            passage_open,
-            maria_path_open,
-        } => {
-            let door = if *maria_path_open {
-                "MARIA PATH OPEN"
-            } else if *passage_open {
-                "PASSAGE OPEN"
-            } else {
-                "CLOSED"
-            };
-            draw_compact_banner(
-                rast,
-                font,
-                &format!("ROTATING CUBE  Plane:{plane} Roll:{roll}  [{door}]"),
-                "ARROWS: Rotate 90 deg   E/BKSP: Exit",
-            );
-        }
-        ActivePuzzleHudSnapshot::Hangman {
-            cursor,
-            pull_mode,
-            pulled,
-        } => {
-            let mode = if *pull_mode {
-                "PULL NOOSE"
-            } else {
-                "INSPECT CORPSE"
-            };
-            let slots: String = (0..6)
-                .map(|i| {
-                    let s = if pulled[i] { "X" } else { &(i + 1).to_string() };
-                    if i == *cursor {
-                        format!("[{s}]")
-                    } else {
-                        format!(" {s} ")
-                    }
-                })
-                .collect();
-            draw_compact_banner(
-                rast,
-                font,
-                &format!("HANGED MEN ({mode})  {slots}"),
-                "LEFT/RIGHT: Slot   E: Confirm   BKSP: Exit",
-            );
-        }
-        ActivePuzzleHudSnapshot::MusicBox {
-            cursor,
-            selected_item_id,
-            seats,
-        } => {
-            let box_label = |id: u8| match id {
-                67 => "Mermaid",
-                68 => "Cinderella",
-                69 => "SnowWhite",
-                _ => "Empty",
-            };
-            let mut line = String::from("MUSIC BOX  ");
-            for (i, &id) in seats.iter().enumerate() {
-                let s = box_label(id);
-                if i == *cursor {
-                    line.push_str(&format!("[{s}] "));
-                } else {
-                    line.push_str(&format!(" {s}  "));
-                }
-            }
-            if *cursor == 3 {
-                line.push_str("[PLAY]");
-            } else {
-                line.push_str(" PLAY ");
-            }
-            line.push_str(&format!(" | Hand: {}", box_label(*selected_item_id)));
-            draw_compact_banner(
-                rast,
-                font,
-                &line,
-                "LEFT/RIGHT: Slot/Play   UP/DOWN: Box   E: Place/Play   BKSP: Exit",
-            );
-        }
-        ActivePuzzleHudSnapshot::BriefcaseDrums {
-            cursor,
-            letters,
-            hint_word,
-        } => {
-            let mut s = String::from("BRIEFCASE  ");
-            for (i, &ch) in letters.iter().enumerate() {
-                let c = (ch as char).to_ascii_uppercase();
-                if i == *cursor {
-                    s.push_str(&format!("[{c}] "));
-                } else {
-                    s.push_str(&format!(" {c}  "));
-                }
-            }
-            if let Some(hint) = hint_word {
-                s.push_str(&format!(" (Photo: {})", hint.to_ascii_uppercase()));
-            }
-            draw_compact_banner(
-                rast,
-                font,
-                &s,
-                "LEFT/RIGHT: Drum   UP/DOWN/E: Turn   BKSP: Exit",
-            );
-        }
-        ActivePuzzleHudSnapshot::Room312Vcr { has_videotape } => {
-            let status = if *has_videotape {
-                "ROOM 312 VCR  [Videotape Ready]"
-            } else {
-                "ROOM 312 VCR  [No Videotape]"
-            };
-            draw_compact_banner(rast, font, status, "E: Insert Tape   BKSP: Exit");
-        }
-        ActivePuzzleHudSnapshot::BaldwinTombstone {
-            cursor_board,
-            pending_rotation,
-            placed,
-        } => {
-            let names = ["White", "Black", "Red"];
-            let mut s = String::from("TOMBSTONE  ");
-            for (i, name) in names.iter().enumerate() {
-                let mark = if placed[i] { "SET" } else { "---" };
-                if i == *cursor_board {
-                    s.push_str(&format!("[{name}:{mark}] "));
-                } else {
-                    s.push_str(&format!(" {name}:{mark}  "));
-                }
-            }
-            s.push_str(&format!(" Rot: {} deg", u16::from(*pending_rotation) * 90));
-            draw_compact_banner(
-                rast,
-                font,
-                &s,
-                "LEFT/RIGHT: Board   UP/DOWN: Rotate   E: Place   BKSP: Exit",
-            );
-        }
+        // Retail `sh2pc.exe` draws NO `FUN_004a2a50` pointer cursor or HUD banner on these
+        // puzzles; their retail cutaway `.tex` + `CutawayOverlayEngine` sprites (or 3D room
+        // geometry) are the complete 1:1 visual presentation.
+        ActivePuzzleHudSnapshot::SafeDial { .. }
+        | ActivePuzzleHudSnapshot::PrisonGallows { .. }
+        | ActivePuzzleHudSnapshot::LabyrinthCube { .. }
+        | ActivePuzzleHudSnapshot::Hangman { .. }
+        | ActivePuzzleHudSnapshot::MusicBox { .. }
+        | ActivePuzzleHudSnapshot::Room312Vcr { .. }
+        | ActivePuzzleHudSnapshot::BaldwinTombstone { .. } => None,
     }
 }
 
-fn draw_compact_banner(rast: &mut TextRasterizer, font: &AtlasFont, title: &str, hint: &str) {
-    let w = rast.width;
-    let h = rast.height;
-    let scale = (h as f32 / 720.0).max(0.5);
-    let sp = |v: f32| (v * scale).round().max(1.0) as usize;
-    let box_w = (w * 7 / 10)
-        .clamp(sp(440.0), sp(820.0))
-        .min(w.saturating_sub(sp(24.0)));
-    let box_h = sp(74.0);
-    let x0 = w.saturating_sub(box_w) / 2;
-    let y0 = h.saturating_sub(box_h).saturating_sub(sp(28.0));
-
-    rast.fill_rect(x0, y0, box_w, box_h, PANEL_BG);
-    rast.draw_rect_outline(x0, y0, box_w, box_h, sp(2.0), PANEL_BORDER);
-    font.draw_line_centered(
-        rast,
-        title,
-        (x0 + box_w / 2, y0 + sp(12.0)),
-        sp(20.0),
-        Sh2TextColor::White,
-        true,
-    );
-    font.draw_line_centered(
-        rast,
-        hint,
-        (x0 + box_w / 2, y0 + sp(44.0)),
-        sp(15.0),
-        Sh2TextColor::MutedFooter,
-        true,
-    );
-}
-
-fn draw_keypad_3x3(
+/// Draws the active interactive puzzle's retail `data/pic/etc/carsol.tex` pointer cursor into
+/// `rast`, aligned 1:1 with `cutaway_rect` (defaulting to standard `4:3` PS2 cutaway framing if
+/// `None`).
+pub fn draw_puzzle_hud(
+    snapshot: &ActivePuzzleHudSnapshot,
+    carsol_tex: Option<(&[u8], usize, usize)>,
+    cutaway_rect: Option<CutawayCursorRect>,
     rast: &mut TextRasterizer,
-    font: &AtlasFont,
-    title: &str,
-    cursor: usize,
-    lit_buttons: Option<[u8; 3]>,
-    hint: &str,
 ) {
-    let w = rast.width;
-    let h = rast.height;
-    let scale = (h as f32 / 720.0).max(0.5);
-    let sp = |v: f32| (v * scale).round().max(1.0) as usize;
-    let cell = sp(58.0);
-    let gap = sp(10.0);
-    let grid = cell * 3 + gap * 2;
-    let panel_w = (grid + sp(64.0)).max(sp(280.0));
-    let panel_h = grid + sp(108.0);
-    let x0 = w.saturating_sub(panel_w) / 2;
-    let y0 = h.saturating_sub(panel_h) / 2;
-
-    rast.fill_rect(x0, y0, panel_w, panel_h, PANEL_BG);
-    rast.draw_rect_outline(x0, y0, panel_w, panel_h, sp(2.0), PANEL_BORDER);
-    font.draw_line_centered(
-        rast,
-        title,
-        (x0 + panel_w / 2, y0 + sp(14.0)),
-        sp(20.0),
-        Sh2TextColor::White,
-        true,
-    );
-
-    let gx = x0 + (panel_w - grid) / 2;
-    let gy = y0 + sp(50.0);
-    for idx in 0..9usize {
-        let r = idx / 3;
-        let c = idx % 3;
-        let cx = gx + c * (cell + gap);
-        let cy = gy + r * (cell + gap);
-        let is_cursor = idx == cursor;
-        let is_lit = lit_buttons.is_some_and(|lit| lit.contains(&(idx as u8)));
-
-        if is_cursor {
-            rast.fill_rect(cx, cy, cell, cell, CURSOR_FILL);
-            rast.draw_rect_outline(cx, cy, cell, cell, sp(3.0), CURSOR_BORDER);
-        } else if is_lit {
-            rast.fill_rect(cx, cy, cell, cell, LIT_FILL);
-            rast.draw_rect_outline(cx, cy, cell, cell, sp(2.0), [190, 220, 250, 220]);
-        } else {
-            rast.fill_rect(cx, cy, cell, cell, [26, 30, 38, 185]);
-            rast.draw_rect_outline(cx, cy, cell, cell, sp(1.0), [96, 102, 114, 170]);
-        }
-        let digit = format!("{}", idx + 1);
-        let color = if is_cursor {
-            CURSOR_BORDER
-        } else {
-            TEXT_BRIGHT
-        };
-        font.draw_line(
-            rast,
-            &digit,
-            (cx + cell / 2 - sp(7.0), cy + sp(16.0)),
-            sp(24.0),
-            color,
-            true,
-        );
+    if rast.width < 160 || rast.height < 120 {
+        return;
     }
-
-    font.draw_line_centered(
-        rast,
-        hint,
-        (x0 + panel_w / 2, y0 + panel_h - sp(28.0)),
-        sp(14.0),
-        Sh2TextColor::MutedFooter,
-        true,
-    );
-}
-
-fn draw_quiz_grid(
-    rast: &mut TextRasterizer,
-    font: &AtlasFont,
-    sel_row: usize,
-    sel_col: usize,
-    answers: [u8; 3],
-) {
-    let w = rast.width;
-    let h = rast.height;
-    let scale = (h as f32 / 720.0).max(0.5);
-    let sp = |v: f32| (v * scale).round().max(1.0) as usize;
-    let panel_w = sp(340.0);
-    let panel_h = sp(220.0);
-    let x0 = w.saturating_sub(panel_w).saturating_sub(sp(36.0));
-    let y0 = h.saturating_sub(panel_h) / 2;
-
-    rast.fill_rect(x0, y0, panel_w, panel_h, PANEL_BG);
-    rast.draw_rect_outline(x0, y0, panel_w, panel_h, sp(2.0), PANEL_BORDER);
-    font.draw_line_centered(
-        rast,
-        "TRICK OR TREAT QUIZ",
-        (x0 + panel_w / 2, y0 + sp(12.0)),
-        sp(19.0),
-        Sh2TextColor::White,
-        true,
-    );
-
-    let cell_w = sp(62.0);
-    let cell_h = sp(34.0);
-    let row_step = sp(44.0);
-    let col_step = sp(78.0);
-    for (r, &selected_answer) in answers.iter().enumerate() {
-        let ry = y0 + sp(48.0) + r * row_step;
-        font.draw_line(
-            rast,
-            &format!("Q{}", r + 1),
-            (x0 + sp(22.0), ry + sp(8.0)),
-            sp(20.0),
-            TEXT_DIM,
-            true,
-        );
-        for c in 0..3usize {
-            let cx = x0 + col_step + c * col_step;
-            let is_cursor = r == sel_row && c == sel_col;
-            let is_pressed = selected_answer == (c + 1) as u8;
-            if is_cursor {
-                rast.fill_rect(cx, ry, cell_w, cell_h, CURSOR_FILL);
-                rast.draw_rect_outline(cx, ry, cell_w, cell_h, sp(3.0), CURSOR_BORDER);
-            } else if is_pressed {
-                rast.fill_rect(cx, ry, cell_w, cell_h, LIT_FILL);
-                rast.draw_rect_outline(cx, ry, cell_w, cell_h, sp(2.0), [190, 225, 250, 220]);
-            } else {
-                rast.fill_rect(cx, ry, cell_w, cell_h, [24, 28, 36, 180]);
-                rast.draw_rect_outline(cx, ry, cell_w, cell_h, sp(1.0), [90, 96, 108, 160]);
-            }
-            font.draw_line(
-                rast,
-                &format!("{}", c + 1),
-                (cx + sp(24.0), ry + sp(6.0)),
-                sp(20.0),
-                if is_cursor {
-                    CURSOR_BORDER
-                } else {
-                    TEXT_BRIGHT
-                },
-                true,
-            );
-        }
-    }
-
-    font.draw_line_centered(
-        rast,
-        "ARROWS: Select   E: Press   BKSP: Exit",
-        (x0 + panel_w / 2, y0 + panel_h - sp(28.0)),
-        sp(14.0),
-        Sh2TextColor::MutedFooter,
-        true,
-    );
+    let Some((pos, tint_rgb)) = puzzle_cursor_spec(snapshot) else {
+        return;
+    };
+    let rect = cutaway_rect
+        .unwrap_or_else(|| CutawayCursorRect::for_ps2_4x3_viewport(rast.width, rast.height));
+    draw_carsol_pointer(rast, carsol_tex, rect, pos, tint_rgb);
 }

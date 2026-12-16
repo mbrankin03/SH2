@@ -39,17 +39,20 @@ pub(crate) fn tick_roach_keypad(
     down: u32,
     flags: &mut EventFlags,
     puzzle: &PuzzleState,
+    overlay: &mut CutawayOverlayEngine,
     out: &mut ProgTickOut,
 ) {
     match p.step {
         0 => {
             p.locked = true;
             p.work = [0, 0, 0, 0];
+            overlay.set_picture(Some("dls_p_panelrun"), flags);
             p.step = 1;
             out.finished = false;
         }
         1 => {
             if (down & PROG_KEY_B) != 0 {
+                overlay.set_picture(None, flags);
                 p.flag_set = false;
                 p.locked = false;
                 out.finished = true;
@@ -79,6 +82,7 @@ pub(crate) fn tick_roach_keypad(
                         p.work[2] = i32::from(digits_entered);
                     }
                     RoachKeypadOutcome::Unlocked { se_id } => {
+                        overlay.set_picture(None, flags);
                         out.sound_effects.push(se_id);
                         p.work[1] = 0;
                         p.work[2] = 0;
@@ -97,6 +101,7 @@ pub(crate) fn tick_roach_keypad(
             out.finished = false;
         }
         _ => {
+            overlay.set_picture(None, flags);
             p.locked = false;
             out.finished = true;
         }

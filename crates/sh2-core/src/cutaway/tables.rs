@@ -161,8 +161,9 @@ pub const OV_ELEVATOR2: [u8; 96] = [
     0, 48, 252, 255, 255, 208, 255, 255, 255, 176, 5, 0, 0,
 ];
 
-/// Original PS2/PC dimensions `(width, height)` for all 17 overlay sprite sheets (`pics.py` `SHEETS`).
-pub const SHEET_ORIGINAL_DIMENSIONS: [(&str, (u32, u32)); 17] = [
+/// Original PS2/PC dimensions `(width, height)` for all 18 overlay sprite sheets (`pics.py` `SHEETS`
+/// + `dls/p_panelrun_btn` `sh2pc.exe` `0x00586180`).
+pub const SHEET_ORIGINAL_DIMENSIONS: [(&str, (u32, u32)); 18] = [
     ("apt/clock_hari", (256, 256)),
     ("apt/p_safe_close2", (128, 128)),
     ("apt/p_desk_coin_coin", (64, 256)),
@@ -180,6 +181,7 @@ pub const SHEET_ORIGINAL_DIMENSIONS: [(&str, (u32, u32)); 17] = [
     ("hsp/p_female_ring", (64, 64)),
     ("dls/p_tablet_plate", (256, 256)),
     ("out/p_incar_map", (256, 256)),
+    ("dls/p_panelrun_btn", (256, 256)),
 ];
 
 /// Looks up the original PS2/PC texel dimensions `(width, height)` for an overlay sprite sheet.

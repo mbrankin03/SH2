@@ -224,6 +224,26 @@ pub(crate) fn render_cutaway_frame_into_rasterizer(
     )
 }
 
+/// Returns the active native cutaway's `512×512` projection rect scaled into `(hud_w, hud_h)`
+/// so `sh2-ui::puzzle_hud` positions `carsol.tex` pixel-locked to the underlying cutaway (`SH2-350`).
+#[must_use]
+pub(crate) fn active_cutaway_cursor_rect(
+    state: &AppState,
+    hud_w: usize,
+    hud_h: usize,
+) -> Option<sh2_ui::CutawayCursorRect> {
+    let surface = state.native_cutaway_surface.as_ref()?;
+    let vp = surface.compositor.viewport_transform();
+    let sx = (hud_w as f32) / (surface.width.max(1) as f32);
+    let sy = (hud_h as f32) / (surface.height.max(1) as f32);
+    Some(sh2_ui::CutawayCursorRect {
+        offset_x: vp.offset_x * sx,
+        offset_y: vp.offset_y * sy,
+        draw_width: vp.draw_width * sx,
+        draw_height: vp.draw_height * sy,
+    })
+}
+
 /// Renders the active `state.sim_core.scenario.cutaway_overlay` at full native window resolution
 /// (`state.surface_config.width x state.surface_config.height`, clamped to `3840x2160`) and blits
 /// it edge-to-edge onto `surface_view` (`SH2-162`).
@@ -243,11 +263,25 @@ pub(crate) fn render_campaign_cutaway_native(
         return;
     };
 
-    // Ensure `frame_sprites` are up-to-date for the current flags/puzzle/alpha/elevator state.
+    // Ensure `frame_sprites` are up-to-date for the current flags/puzzle/alpha/elevator/roach state.
     let riddle_idx = riddle_level_index(state.sim_core.scenario.riddle_difficulty);
-    let floor_mask = sh2_core::events::stage_programs::elevator_floor_mask(
-        state.sim_core.scenario.active_elevator.as_ref(),
-    );
+    let extra = if base_pic == "dls_p_panelrun" {
+        match state.sim_core.scenario.prog_runner.active_puzzle_hud(
+            &state.sim_core.scenario.flags,
+            &state.sim_core.scenario.puzzle_state,
+            &state.sim_core.scenario.inventory_mgr,
+        ) {
+            Some(sh2_core::events::stage_programs::ActivePuzzleHudSnapshot::RoachKeypad {
+                entered_len,
+                ..
+            }) => i32::from(entered_len),
+            _ => 0,
+        }
+    } else {
+        sh2_core::events::stage_programs::elevator_floor_mask(
+            state.sim_core.scenario.active_elevator.as_ref(),
+        )
+    };
     let quads = state
         .sim_core
         .scenario
@@ -256,7 +290,7 @@ pub(crate) fn render_campaign_cutaway_native(
             &state.sim_core.scenario.flags,
             &state.sim_core.scenario.puzzle_state,
             riddle_idx,
-            floor_mask,
+            extra,
         )
         .to_vec();
 

@@ -99,6 +99,12 @@ pub(crate) struct CutawayCompositor {
 }
 
 impl CutawayCompositor {
+    /// Returns the cached `512×512` cutaway draw rectangle inside this compositor's surface.
+    #[must_use]
+    pub(crate) fn viewport_transform(&self) -> CutawayViewportTransform {
+        self.base_vp_transform
+    }
+
     pub(crate) fn new(width: u32, height: u32) -> Self {
         Self {
             rasterizer: TextRasterizer::new(width as usize, height as usize),

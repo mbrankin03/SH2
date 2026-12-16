@@ -258,10 +258,12 @@ fn apply_director_voice_resync_on_resume(state: &mut AppState) {
         .as_ref()
         .and_then(|s| state.photo_mode.director.take_pending_voice_sync(&s.player));
 
-    if let Some(ref mut session) = state.drama_demo_session {
-        session
-            .closet_gunshot_tracker
-            .sync_for_scrub(session.player.scene_frame);
+    if pending_sync.is_some() {
+        if let Some(ref mut session) = state.drama_demo_session {
+            session
+                .closet_gunshot_tracker
+                .sync_for_scrub(session.player.scene_frame);
+        }
     }
     match pending_sync {
         None | Some(sh2_debug::DirectorVoiceSync::NoVoiceStream) => {

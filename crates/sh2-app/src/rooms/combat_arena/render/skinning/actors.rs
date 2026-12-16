@@ -86,6 +86,8 @@ pub(crate) fn evaluate_cutscene_actors_skinning(state: &mut AppState) {
         .player
         .scene_frame
         .clamp(0.0, session.player.max_scene_frame());
+    session.cached_james_chest_light = None;
+    session.cached_handgun_muzzle_ray = None;
     for (idx, (actor, asset_opt)) in session
         .player
         .actors

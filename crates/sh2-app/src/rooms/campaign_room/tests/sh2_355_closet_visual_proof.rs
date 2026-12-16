@@ -21,7 +21,9 @@ use sh2_core::cutscene::{
 use sh2_core::effects::{FxRng, GunFxSystem, GunFxWeaponKind};
 use sh2_core::lighting::{evaluate_ps2_flashlight_rgb, lookup_draw_env, PS2_FLASHLIGHT_INNER_COS};
 use sh2_core::timing::FlashlightSweepState;
-use sh2_renderer::effects::{append_gun_fx_quads, GpuFxQuad, GUN_FX_TEXTURE_SLOT};
+use sh2_renderer::effects::{
+    append_gun_fx_quads, GpuFxQuad, GUN_FX_ATLAS_PATH, GUN_FX_TEXTURE_SLOT,
+};
 use sh2_renderer::light::{
     build_cutscene_light_uniforms_with_extras, CharacterLightPool, CutsceneJamesFlashlight,
     CutsceneLightInput, JmsSpotManager, PS2_DEFAULT_FLASHLIGHT_FAR_MM,
@@ -228,6 +230,21 @@ fn sh2_355_closet_cutscene_visual_proof() {
         return;
     };
     ctx.set_room_clear_color(true, None);
+    // Mirror runtime bootstrap (`bootstrap/ui_and_fx.rs:53-70`): upload authentic retail PS2
+    // `data/pic/effect/playable0.tbn2` (`EFCTSetAlphaEnvironment` `0x0013d710`,
+    // `_TextureInfomeation_Table[0]`) to `GUN_FX_TEXTURE_SLOT` so GunFire & GunSmoke render
+    // with the real 8x8 muzzle-flash/smoke atlas instead of white fallback quads.
+    let tex_loader =
+        sh2_assets::TextureLoader::new(&resolver.data_dir, resolver.sh2e_dir.as_deref());
+    let gun_fx_tex = tex_loader
+        .load_texture_for_quality(GUN_FX_ATLAS_PATH, false, false)
+        .expect("decode retail playable0.tbn2 GunFire/GunSmoke atlas");
+    ctx.upload_billboard_fx_texture(
+        GUN_FX_TEXTURE_SLOT,
+        &gun_fx_tex.rgba,
+        gun_fx_tex.width as u32,
+        gun_fx_tex.height as u32,
+    );
     let idx = drama_demo_catalog_position_by_id("sankaku1").expect("sankaku1 in catalog");
     let mut session = open_drama_demo_session(
         &ctx,

@@ -1,21 +1,26 @@
 //! Layer 3 deterministic unit & retail-asset parity tests for `SH2-355`
 //! (Room 307 closet cutscene `sankaku1` / `ap18`, Stage 9 `stg_apart_e3fe.c`).
 
-use sh2_core::ai::creatures::mannequin::MknState;
-use sh2_core::ai::creatures::EnemySpecies;
+use sh2_core::ai::creatures::mannequin::{MannequinController, MknState};
+use sh2_core::ai::creatures::reaction_tables::mkn_clip_for_slot;
+use sh2_core::ai::creatures::{EnemySpecies, StagePlace};
+use sh2_core::ai::sensory::{DifficultyLevel, PerceivableTarget, RoomLighting};
 use sh2_core::ai::spawn::{evaluate_enemy_entry_condition, EnemySpawnConditionContext};
 use sh2_core::ai::AiSubsystem;
 use sh2_core::campaign::cutscene_handoff::{
-    apply_post_demo_stage_effects, apply_post_demo_stage_flags, STG9_CLOSET_DEAD_MKN_1_POS_MM,
-    STG9_CLOSET_DEAD_MKN_2_POS_MM, STG9_CLOSET_DEAD_MKN_YAW_RAD, STG9_FLAG_CLOSET_CUTSCENE_DONE,
+    apply_post_demo_stage_effects, apply_post_demo_stage_flags, DramaDemoTrigger,
+    STG9_CLOSET_DEAD_MKN_1_POS_MM, STG9_CLOSET_DEAD_MKN_2_POS_MM, STG9_CLOSET_DEAD_MKN_YAW_RAD,
+    STG9_FLAG_CLOSET_CUTSCENE_DONE,
 };
-use sh2_core::campaign::CampaignEffects;
+use sh2_core::campaign::{CampaignEffects, CampaignOrchestrator, CampaignPhase, CampaignTickInput};
+use sh2_core::config::OutdoorStreamingMode;
 use sh2_core::cutscene::{
     compute_demo_handgun_muzzle_ray, demo_pyramid_head_has_great_knife, find_drama_demo_by_no,
     ClosetCutsceneFixState, ClosetGunshotTracker, CLOSET_BLURRED_BARS_FIXED_DESPAWN_FRAME,
     CLOSET_BLURRED_BARS_HIDE_CAM_X, CLOSET_HANDGUN_MUZZLE_LOCAL_ORIGIN,
     CLOSET_HANDGUN_MUZZLE_LOCAL_TIP, CLOSET_HANDGUN_SHOT_FRAMES, CS_APT_RPT_CLOSET_DEMO_NO,
 };
+use sh2_core::event_camera::PostSequenceRestorePolicy;
 use sh2_core::events::stages_act1::decode_act1_enemy_spawn;
 use sh2_core::events::stages_act1::tables_apart_e3f::ACT1_APART_E3FE_ENEMY_LIST;
 use sh2_core::events::EventFlags;
@@ -200,20 +205,107 @@ fn sh2_355_post_demo_14_sets_flag_91_and_spawns_two_dead_mannequins_in_ap18() {
         STG9_CLOSET_DEAD_MKN_2_POS_MM
     );
 
-    // Applying the scripted spawns to `AiSubsystem` creates 2 dead (`MknState::Dying`, HP=0) Mannequins.
+    // Applying the scripted spawns to `AiSubsystem` creates 2 dead (`MknState::Dying`, HP=0) Mannequins
+    // with distinct `enMKNInitData` (`0x00153410`) corpse poses: `slot 0x1e` (`716..=717`) for
+    // `status == 13` (`id == 6`) and `slot 0x1f` (`718..=719`) for `status == 14` (`id == 7`).
     let mut ai = AiSubsystem::default();
     for spawn in &effects.scripted_enemy_spawns {
         ai.apply_scripted_enemy_spawn(spawn);
     }
     assert_eq!(ai.enemies.len(), 2);
-    for enemy in &ai.enemies {
+    let expected_slots = [(6_u32, 0x1e_u8, 716_u32, 717_u32), (7, 0x1f, 718, 719)];
+    let target = PerceivableTarget::new(glam::Vec3::ZERO, 0.0, true, false);
+    for (enemy, &(expected_id, slot, start_f, end_f)) in ai.enemies.iter_mut().zip(&expected_slots)
+    {
+        assert_eq!(enemy.id(), expected_id);
         assert_eq!(enemy.species(), EnemySpecies::Mannequin);
         assert!(enemy.is_dead(), "Room 307 mannequins must spawn dead");
-        if let sh2_core::ai::ActiveEnemy::Mannequin(ref mkn) = enemy.controller {
+        if let sh2_core::ai::ActiveEnemy::Mannequin(ref mut mkn) = enemy.controller {
             assert_eq!(mkn.state, MknState::Dying);
             assert_eq!(mkn.stats.health, 0.0);
+            let expected_clip = mkn_clip_for_slot(slot);
+            assert_eq!(expected_clip.start_frame, start_f);
+            assert_eq!(expected_clip.end_frame, end_f);
+            assert_eq!(mkn.anim.current_clip(), expected_clip);
+            // Ticking the dead mannequin must preserve its distinct `0x1e`/`0x1f` corpse clip.
+            mkn.update(
+                &target,
+                RoomLighting::NightIndoorLightOn,
+                DifficultyLevel::Normal,
+                1.0 / 60.0,
+            );
+            assert_eq!(mkn.anim.current_clip(), expected_clip);
         } else {
             panic!("expected Mannequin controller");
         }
+    }
+    // Sanity check: `status == 5` uses `slot 0x1a` (`aid 5134`, `371..=371`).
+    let mkn_status5 = MannequinController::new_with_subtype(
+        99,
+        glam::Vec3::ZERO,
+        0.0,
+        DifficultyLevel::Normal,
+        5,
+        StagePlace::Stage9,
+    );
+    assert_eq!(mkn_status5.anim.current_clip(), mkn_clip_for_slot(0x1a));
+}
+
+#[test]
+fn sh2_355_orchestrator_demo_14_complete_and_skip_set_flag_91_and_spawn_dead_mannequins() {
+    for skip in [false, true] {
+        let mut sim = SimulationCore::new(ScenarioKind::LetterFromSilentHeaven);
+        sim.scenario.current_stage = 9;
+        let mut orch = CampaignOrchestrator::from_saved_stage(
+            9,
+            None,
+            [0.0; 3],
+            0.0,
+            OutdoorStreamingMode::default(),
+            false,
+        );
+        let mut start_effects = CampaignEffects::default();
+        orch.start_drama_demo(
+            DramaDemoTrigger {
+                demo_no: u32::from(CS_APT_RPT_CLOSET_DEMO_NO),
+                demo_id: Some("sankaku1"),
+                post_pos: None,
+                post_yaw: None,
+                restore_policy: PostSequenceRestorePolicy::ReevaluateAtPlayerPose,
+            },
+            &mut start_effects,
+        );
+        assert!(matches!(
+            orch.phase,
+            CampaignPhase::DramaDemo { demo_no: 14, .. }
+        ));
+
+        let effects = orch.step(
+            &mut sim,
+            &CampaignTickInput {
+                cancel_pressed: skip,
+                drama_demo_finished: !skip,
+                ..Default::default()
+            },
+            1.0 / 60.0,
+        );
+
+        assert!(
+            matches!(orch.phase, CampaignPhase::ActiveGameplay),
+            "demo_no 14 (skip={skip}) must return to ActiveGameplay"
+        );
+        assert!(
+            sim.scenario.flags.get(STG9_FLAG_CLOSET_CUTSCENE_DONE),
+            "demo_no 14 (skip={skip}) must set flag(91)"
+        );
+        assert_eq!(
+            effects.scripted_enemy_spawns.len(),
+            2,
+            "demo_no 14 (skip={skip}) must emit 2 dead Mannequin spawns"
+        );
+        assert_eq!(effects.scripted_enemy_spawns[0].id, 6);
+        assert_eq!(effects.scripted_enemy_spawns[0].sub_type, 13);
+        assert_eq!(effects.scripted_enemy_spawns[1].id, 7);
+        assert_eq!(effects.scripted_enemy_spawns[1].sub_type, 14);
     }
 }

@@ -10,11 +10,35 @@ use std::collections::HashMap;
 /// Maximum simultaneous character `.kg1` shadow casters per frame (`sh2pc.exe` `0x5aad70`).
 pub const MAX_KG1_SHADOW_CASTERS: usize = 4;
 
-/// Default spotlight shadow volume extrusion distance in PS2 world mm (`12.0 m`).
-pub const DEFAULT_SHADOW_EXTRUDE_DIST_MM: f32 = 12_000.0;
+/// Default background `.kg2` shadow volume extrusion distance in PS2 world mm (`6000.0` mm,
+/// `SLUS_202.28` `default_env_bg` `0x00375bc8` / `sh2shd_get_shadow_env_bg` `0x0027e310`,
+/// `sh2pc.exe` `sh2pc_005a0000.c:4784`).
+pub const DEFAULT_BG_SHADOW_EXTRUDE_DIST_MM: f32 = 6_000.0;
 
-/// Small Y-upward offset (in PS2 Y-down space: `-2.0` mm) to prevent drop-shadow Z-fighting on floors.
-pub const DROP_SHADOW_FLOOR_BIAS_MM: f32 = 2.0;
+/// Default character `.kg1` shadow volume extrusion distance in PS2 world mm (`4000.0` mm,
+/// `SLUS_202.28` `default_env_chr` `0x00375bd0` / `sh2shd_get_shadow_env_chr` `0x0027e7c0`,
+/// `sh2pc.exe` `sh2pc_005a0000.c:4865`).
+pub const DEFAULT_CHR_SHADOW_EXTRUDE_DIST_MM: f32 = 4_000.0;
+
+/// Default shadow volume extrusion distance in PS2 world mm (`6000.0` mm, alias of
+/// [`DEFAULT_BG_SHADOW_EXTRUDE_DIST_MM`] from `SLUS_202.28` `default_env_bg` `0x00375bc8`).
+pub const DEFAULT_SHADOW_EXTRUDE_DIST_MM: f32 = DEFAULT_BG_SHADOW_EXTRUDE_DIST_MM;
+
+/// PS2 drop-shadow floor Y-upward offset (`10.0` mm in PS2 Y-down space: `floor_y - 10.0`,
+/// `SLUS_202.28` `sh2shd_renew_drop_shadow_man` `0x001a4eb0`, `sh2shd_shadow_model.c:1525`).
+///
+/// Prototype-vs-retail drift: retail PC `sh2pc.exe` `FUN_005a7560` (`0x005a7560`,
+/// `sh2pc_005a0000.c:2193`) increases this bias to `16.0` mm ([`PC_DROP_SHADOW_FLOOR_BIAS_MM`]).
+pub const DROP_SHADOW_FLOOR_BIAS_MM: f32 = 10.0;
+
+/// Retail PC drop-shadow floor Y-upward offset (`16.0` mm, `sh2pc.exe` `FUN_005a7560`
+/// `0x005a7560`, `sh2pc_005a0000.c:2193`: `local_6c = local_9c - 16.0`).
+pub const PC_DROP_SHADOW_FLOOR_BIAS_MM: f32 = 16.0;
+
+/// Default parallel drop-shadow light direction pointing from overhead toward the floor in PS2
+/// Y-down space (`SLUS_202.28` `_1871` `0x002b96c0` = `(1000.0, -10000.0, 1000.0)` from floor
+/// toward light, negated along Y to point toward the floor).
+pub const PS2_DEFAULT_DROP_SHADOW_LIGHT_DIR: [f32; 3] = [1_000.0, 10_000.0, 1_000.0];
 
 /// Compact 16-byte vertex for shadow volume and drop-shadow GPU buffers.
 ///
@@ -101,7 +125,10 @@ pub fn extrude_kg1_stencil_volume_filtered_into(
     scratch: &mut ShadowVolumeScratch,
     out: &mut Vec<ShadowVolumeVertex>,
 ) {
-    let dist = extrude_dist_mm.max(500.0);
+    if !extrude_dist_mm.is_finite() || extrude_dist_mm <= 0.0 {
+        return;
+    }
+    let dist = extrude_dist_mm;
 
     for part in &kg.parts {
         if excluded_parts.contains(&part.bone_or_object_id) {
@@ -153,7 +180,10 @@ pub fn extrude_kg2_stencil_volume_filtered_into(
     scratch: &mut ShadowVolumeScratch,
     out: &mut Vec<ShadowVolumeVertex>,
 ) {
-    let dist = extrude_dist_mm.max(500.0);
+    if !extrude_dist_mm.is_finite() || extrude_dist_mm <= 0.0 {
+        return;
+    }
+    let dist = extrude_dist_mm;
 
     for part in &kg.parts {
         if excluded_objects.contains(&part.bone_or_object_id) {
@@ -197,12 +227,16 @@ pub fn flatten_kg1_drop_shadow_with_height_alpha(
     excluded_parts: &[u16],
 ) -> Vec<ShadowVolumeVertex> {
     let mut out = Vec::new();
-    let dir = light_dir.normalize_or(Vec3::Y);
-    // Avoid grazing-angle infinity by clamping vertical slope
-    let dy = if dir.y.abs() < 0.25 {
-        0.25f32.copysign(if dir.y == 0.0 { 1.0 } else { dir.y })
+    let default_dir = Vec3::from_array(PS2_DEFAULT_DROP_SHADOW_LIGHT_DIR).normalize();
+    let raw_dir = light_dir.normalize_or(default_dir);
+    // Exact `SLUS_202.28` `sceVu0DropShadowMatrix` (`0x00208d08`) / `sh2shd_make_drop_shadow_plane`
+    // (`0x001a5660`) & `sh2pc.exe` `FUN_005a4b50` (`0x005a4b50`) planar projection: no `0.25`
+    // slope floor and no `[-1500, 2500]` clamp; only fall back to `_1871` (`0x002b96c0`) if the
+    // light ray is mathematically parallel to the horizontal floor (`|dir.y| <= 1e-6`).
+    let dir = if raw_dir.y.abs() <= 1e-6 {
+        default_dir
     } else {
-        dir.y
+        raw_dir
     };
     let target_y = floor_y - DROP_SHADOW_FLOOR_BIAS_MM;
     let height_range = chara_id.and_then(|id| {
@@ -226,8 +260,8 @@ pub fn flatten_kg1_drop_shadow_with_height_alpha(
                     let alpha = height_range.map_or(1.0, |(high_y, low_y)| {
                         super::draw_order::evaluate_drop_shadow_height_alpha(wp.y, high_y, low_y)
                     });
-                    // Project along light_dir onto y = target_y
-                    let t = ((floor_y - wp.y) / dy).clamp(-1500.0, 2500.0);
+                    // Exact parallel planar projection onto `y = target_y` (`sceVu0DropShadowMatrix` `0x00208d08`)
+                    let t = (target_y - wp.y) / dir.y;
                     let px = wp.x + dir.x * t;
                     let pz = wp.z + dir.z * t;
                     out.push(ShadowVolumeVertex {
@@ -378,5 +412,28 @@ mod tests {
         for v in &verts {
             assert!((v.position[1] - (500.0 - DROP_SHADOW_FLOOR_BIAS_MM)).abs() < 1e-3);
         }
+        assert_eq!(DROP_SHADOW_FLOOR_BIAS_MM, 10.0);
+        assert_eq!(PC_DROP_SHADOW_FLOOR_BIAS_MM, 16.0);
+        assert_eq!(DEFAULT_BG_SHADOW_EXTRUDE_DIST_MM, 6_000.0);
+        assert_eq!(DEFAULT_CHR_SHADOW_EXTRUDE_DIST_MM, 4_000.0);
+    }
+
+    #[test]
+    fn flatten_kg1_drop_shadow_matches_unclamped_sce_vu0_drop_shadow_matrix() {
+        let kg = single_quad_kg();
+        let mats = [Mat4::IDENTITY.to_cols_array_2d()];
+        // Grazing light angle (`dir.y = 0.1 < 0.25`) and `floor_y = 5000.0` (`t > 2500.0`):
+        // must project cleanly via `sceVu0DropShadowMatrix` (`0x00208d08`) without the old
+        // `0.25` slope floor or `[-1500, 2500]` clamp (`SH2-349`).
+        let light_dir = Vec3::new(1.0, 0.1, 0.0);
+        let dir = light_dir.normalize();
+        let floor_y = 5000.0;
+        let target_y = floor_y - DROP_SHADOW_FLOOR_BIAS_MM;
+        let verts = flatten_kg1_drop_shadow(&kg, &mats, floor_y, light_dir);
+        let expected_t = (target_y - (-100.0)) / dir.y;
+        let expected_x = -100.0 + dir.x * expected_t;
+        assert!(expected_t > 2500.0);
+        assert!((verts[0].position[0] - expected_x).abs() < 1e-2);
+        assert!((verts[0].position[1] - target_y).abs() < 1e-3);
     }
 }

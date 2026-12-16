@@ -94,26 +94,24 @@ pub(crate) fn update_spotlight_uniforms(state: &mut AppState, alpha: f32) {
         .unwrap_or(state.sim_core.scenario.current_room.as_str());
     let effective_room_owned = effective_room_code.to_string();
     let (stage_code, room_num) = parse_ps2_stage_and_room(effective_room_code);
-    let draw_env = sh2_core::lighting::lookup_draw_env(stage_code, room_num).map(|raw| {
-        sh2_core::lighting::apply_draw_env_fixes(raw, effective_room_code, video.lighting_profile)
-    });
-    let (env_amb_rgb, outer_cos, packed_map_id, world_color_rgb) = if let Some(env) = draw_env {
+    let stage_is_night = state.sim_core.scenario.has_flag(251);
+    let (draw_env, is_dark_room) = sh2_core::lighting::resolve_room_draw_env_and_night_mode(
+        stage_code,
+        room_num,
+        effective_room_code,
+        stage_is_night,
+        state.sim_core.scenario.scenario,
+        video.lighting_profile,
+    );
+    let (outer_cos, packed_map_id, world_color_rgb) = if let Some(env) = draw_env {
         (
-            env.ambient,
-            env.flashlight_outer_rad.cos().clamp(0.45, 0.92),
+            env.flashlight_outer_rad.cos(),
             sh2_core::lighting::packed_map_id_from_draw_env(&env),
             Some(env.clear_color_rgb),
         )
     } else {
-        (
-            [0.15, 0.15, 0.15],
-            std::f32::consts::FRAC_PI_4.cos(),
-            None,
-            None,
-        )
+        (std::f32::consts::FRAC_PI_4.cos(), None, None)
     };
-    let env_lum = env_amb_rgb[0].max(env_amb_rgb[1]).max(env_amb_rgb[2]);
-    let is_dark_room = env_lum < 0.45;
     let enemy_reveal_scale = sh2_core::lighting::evaluate_enemy_reveal_lighting(
         active_demo_snapshot
             .as_ref()
@@ -125,12 +123,7 @@ pub(crate) fn update_spotlight_uniforms(state: &mut AppState, alpha: f32) {
         state.jms_spot_man.spot_on,
         video.lighting_profile,
     );
-    let raw_amb_scale = (env_lum * 2.2).clamp(0.25, 2.2);
-    let base_amb_scale = if enemy_reveal_scale < 1.0 {
-        (raw_amb_scale * enemy_reveal_scale).max(sh2_core::lighting::ENEMY_REVEAL_MIN_LEVEL)
-    } else {
-        raw_amb_scale
-    };
+    let base_amb_scale = sh2_core::lighting::resolve_base_ambient_scale(enemy_reveal_scale);
 
     let is_demo_active = active_demo_snapshot.is_some();
     let demo_meta = active_demo_snapshot.as_ref().map(

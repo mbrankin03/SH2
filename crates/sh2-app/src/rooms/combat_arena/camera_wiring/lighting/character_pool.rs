@@ -145,7 +145,13 @@ pub(super) fn sync_flashlight_and_character_pool(
     );
 
     if spot_active {
-        let spot_color = glam::Vec3::new(1.18, 1.12, 0.96) * spot_gain;
+        // Exact `SLUS_202.28` `DrawEnvData.flashlight_color` (`SetupDrawEnvData` `0x00251370:305`)
+        // + `Calculate_Jms_Spot` (`0x0028e940:402-404`) + `sh2pc.exe` `FUN_0047a420` (`0x0047a420:8121`).
+        let spot_color = glam::Vec3::from_array(sh2_core::lighting::evaluate_ps2_flashlight_rgb(
+            draw_env.as_ref(),
+            spot_gain,
+            lighting_profile,
+        ));
         match transition_mode {
             sh2_core::lighting::SpotLightTransitionMode::Point => {
                 // `Patches/LightingTransition.cpp:35-72` (`sh2pc.exe` `0x0050D6F0`):
@@ -191,7 +197,7 @@ pub(super) fn sync_flashlight_and_character_pool(
                     glam::Vec3::from_array(bg.position),
                     glam::Vec3::from_array(bg.direction),
                     bg_color,
-                    bg.cos_outer.clamp(0.45, 0.96),
+                    bg.cos_outer,
                     (bg.near_dist, bg.far_dist),
                 );
             }

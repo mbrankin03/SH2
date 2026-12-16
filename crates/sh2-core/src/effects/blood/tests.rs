@@ -313,3 +313,24 @@ fn sh2_345_blood_splash_cone_strict_floor_hit_and_stain_fade_parity() {
     floor_sys.step(2.4, |_| 0.0, Vec3::ZERO, 0.0, false, cfg);
     assert_eq!(floor_sys.active_counts().1, 0);
 }
+
+#[test]
+fn blood_size_scale_gates_sh2ee_and_propagates_to_expanding_pools() {
+    assert!((resolve_blood_size_scale(false) - 1.0).abs() < 1e-6);
+    assert!((resolve_blood_size_scale(true) - SH2EE_BLOOD_SIZE_SCALE).abs() < 1e-6);
+
+    let mut sys = BloodEffectSystem::new();
+    let custom_cfg = BloodSystemConfig {
+        blood_size_scale: 0.75,
+        ..BloodSystemConfig::default()
+    };
+    sys.step(BLOOD_DT_60HZ, |_| 0.0, Vec3::ZERO, 0.0, false, custom_cfg);
+    sys.post_impact(ImpactDescriptor {
+        kind: ImpactKind::ExpandingPool,
+        position_mm: Vec3::ZERO,
+        velocity_mm_s: Vec3::ZERO,
+        yaw_rad: 0.0,
+        mode: 0,
+    });
+    assert!((sys.pools[0].size_scale - 0.75).abs() < 1e-6);
+}

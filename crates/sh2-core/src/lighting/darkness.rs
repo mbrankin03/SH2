@@ -67,6 +67,47 @@ pub const CAMERA_FILL_NORM: f32 = 0.25;
 pub const PS2_FLASHLIGHT_COLOR_SCALE: f32 =
     SH2EE_FLASHLIGHT_BRIGHTNESS_MUL / PC_ENVIRONMENT_BRIGHTNESS_MUL;
 
+/// Default PS2 James flashlight RGB color (`[7.0, 7.0, 7.0]`) from `SLUS_202.28`
+/// `sh2gfw_ALLInit_SpotMan` (`0x0028e0b0:52`, `DAT_0037b534 = 0x40e00000 = 7.0f`),
+/// `Calculate_Jms_Spot` (`0x0028e940:402-404`), and `SetupDrawEnvData` (`0x00251370:305`,
+/// `DrawEnvData+0x70`).
+pub const PS2_DEFAULT_FLASHLIGHT_COLOR_RGB: [f32; 3] = [7.0, 7.0, 7.0];
+
+/// Exact PS2/PC spotlight inner cone cosine (`1.0`) from `sh2pc.exe` `FUN_0047a420`
+/// (`0x0047a420:8136`) -> `FUN_005b3b00` (`0x005b3b00:1450`, `param_2 = 0.0` ->
+/// `cos(0.0 * 0.5) = 1.0`), matching `SLUS_202.28` `sh2gfw_setsp1para2LGT_blk`
+/// (`0x0017ddd0:624`, single `-cos(outer_rad)` ramp to `1.0`).
+pub const PS2_FLASHLIGHT_INNER_COS: f32 = 1.0;
+
+/// Exact `sh2pc.exe` `.map` light shift-table scale (`DAT_007f4120[12] = 0.0625f` = `1/16`,
+/// `FUN_0047a420` `0x0047a420:8121`, `DAT_009428e7 = 0xc`).
+pub const SH2PC_MAP_LIGHT_SHIFT_SCALE: f32 = 0.0625;
+
+/// Computes the calibrated linear RGB color for James's pocket flashlight from `DrawEnvData`
+/// (`+0x70..+0x7b`, `SLUS_202.28` `SetupDrawEnvData` `0x00251370:305`), `Calculate_Jms_Spot`
+/// (`0x0028e940:402-404`, `DAT_0037b534 = 7.0f`), `sh2pc.exe` `FUN_0047a420`
+/// (`0x0047a420:8121-8125`, `DAT_007f4120[12] = 0.0625f`), and `EnhancedFlashlight.cpp:49`
+/// (`SH2EE_FLASHLIGHT_BRIGHTNESS_MUL = 1.2f`).
+///
+/// In `sh2pc.exe` `VS[5]` (`0x008ef230`), `r3 = (diffuse + c19) * v5` and `oD0 = 2.0 * r3`,
+/// where `diffuse = flashlight_color * fl_mul * 0.0625`. Because `geometry.wgsl` applies
+/// `bg_primary = primary_diffuse * 0.5` before `oD0 = 2.0 * r3` (and `skinning.wgsl` consumes
+/// `spot_diffuse` at `1.0x`), multiplying by `2.0 * fl_mul * 0.0625` (= `0.15` for `fl_mul = 1.2`)
+/// yields exact 1:1 `oD0` output (`[1.05, 1.05, 1.05]` in standard rooms with `[7.0; 3]`,
+/// `[0.735, 0.735, 0.735]` in Prison `PS` / Heaven's Night `TH` with `[4.9; 3]`).
+#[inline]
+#[must_use]
+pub fn evaluate_ps2_flashlight_rgb(
+    draw_env: Option<&DrawEnvData>,
+    spot_gain: f32,
+    lighting_profile: LightingProfile,
+) -> [f32; 3] {
+    let base = draw_env.map_or(PS2_DEFAULT_FLASHLIGHT_COLOR_RGB, |e| e.flashlight_color);
+    let fl_mul = crate::lighting::flashlight_wall_brightness_multiplier(lighting_profile);
+    let scale = 2.0 * fl_mul * SH2PC_MAP_LIGHT_SHIFT_SCALE * spot_gain;
+    [base[0] * scale, base[1] * scale, base[2] * scale]
+}
+
 /// Retail SH2 Room IDs referenced by `LightingPatch.cpp:119-143` (`Patches/Patches.h:162-172,367-368`).
 pub mod room_ids {
     /// East South Vale streets (`Patches/Patches.h:162`).
@@ -423,5 +464,33 @@ mod tests {
             Some(room_ids::R_MAN_BLUE_CREEK_ENTRANCE)
         );
         assert_eq!(darkness_room_id_from_code("ap34"), None);
+    }
+
+    #[test]
+    fn evaluate_ps2_flashlight_rgb_matches_draw_env_and_calculate_jms_spot() {
+        // Default (`None`, `SLUS_202.28` `DAT_0037b534 = 7.0f`, `0x0028e0b0`):
+        // `7.0 * 2.0 * 1.2 * 0.0625 * 1.0 = 1.05`.
+        let def = evaluate_ps2_flashlight_rgb(None, 1.0, LightingProfile::Ps2Authentic);
+        for c in def {
+            assert!((c - 1.05).abs() < 1e-6, "expected 1.05, got {c}");
+        }
+
+        // Standard room (`AP_DrawEnvData[0]`, `flashlight_color = [7.0, 7.0, 7.0]`) at half ramp:
+        let ap18 = crate::lighting::lookup_draw_env("AP", 18).expect("AP 18");
+        let half = evaluate_ps2_flashlight_rgb(Some(ap18), 0.5, LightingProfile::Ps2Authentic);
+        for c in half {
+            assert!((c - 0.525).abs() < 1e-6, "expected 0.525, got {c}");
+        }
+
+        // Prison (`PS_DrawEnvData[0]`, `flashlight_color = [4.9, 4.9, 4.9]`):
+        // `4.9 * 2.0 * 1.2 * 0.0625 * 1.0 = 0.735`.
+        let ps1 = crate::lighting::lookup_draw_env("PS", 1).expect("PS 1");
+        let ps_rgb = evaluate_ps2_flashlight_rgb(Some(ps1), 1.0, LightingProfile::Ps2Authentic);
+        for c in ps_rgb {
+            assert!((c - 0.735).abs() < 1e-6, "expected 0.735, got {c}");
+        }
+
+        // Inner cone cosine (`sh2pc.exe` `FUN_005b3b00` `0x005b3b00:1450`, `cos(0.0 * 0.5) = 1.0`).
+        assert!((PS2_FLASHLIGHT_INNER_COS - 1.0).abs() < 1e-6);
     }
 }

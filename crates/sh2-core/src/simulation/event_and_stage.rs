@@ -271,6 +271,7 @@ impl SimulationCore {
             return true;
         }
         let dt = dt_sec.max(0.0);
+        self.event_move.enable_double_footstep_fix = self.locomotion.enable_double_footstep_fix;
         let out = self.event_move.step_with_anim_ready(
             self.scenario.player_position,
             &mut self.scenario.player_yaw,

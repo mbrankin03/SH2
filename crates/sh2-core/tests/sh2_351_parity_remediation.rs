@@ -130,6 +130,63 @@ fn finding1_heel_strike_frames_great_knife_and_turn_in_place() {
 }
 
 #[test]
+fn finding1_double_footstep_fix_throttles_rapid_steps_only_when_enabled() {
+    // 1. `PlayerLocomotionController`: trigger a footstep, briefly drop to Stand (resetting
+    //    `footstep_phase = 0.0`), then re-enter Great Knife Walk (frame 3/24 ≈ 0.14 s < 0.20 s).
+    //    When `enable_double_footstep_fix == false` (Vanilla PS2), BOTH footsteps fire.
+    //    When `enable_double_footstep_fix == true` (SH2:EE), the second rapid step is throttled.
+    let run_rapid_sequence = |enable_fix: bool| -> usize {
+        let mut ctrl = PlayerLocomotionController::new();
+        ctrl.enable_double_footstep_fix = enable_fix;
+        let mut yaw = 0.0f32;
+        let dt = 1.0 / 60.0;
+        let gk_walk = LocomotionInput {
+            stick_y: 1.0,
+            is_digital_input: true,
+            is_great_knife: true,
+            // `GREAT_KNIFE_WALK_SPEEDS[8] = 1.425 m/s` -> `effective_anim_fps ≈ 20.0 fps`
+            // -> frame `3/24` heel-strike occurs at `3 / 20.0 = 0.150 s` (9 ticks < 0.20 s cooldown).
+            anim_frame: 8,
+            ..Default::default()
+        };
+        let stand = LocomotionInput::default();
+
+        let mut steps = 0usize;
+        // Walk until first heel-strike fires.
+        for _ in 0..30 {
+            if ctrl.update(&gk_walk, &mut yaw, dt, true).footstep_triggered {
+                steps += 1;
+                break;
+            }
+        }
+        assert_eq!(steps, 1, "first heel-strike must fire");
+
+        // 1 tick in Stand resets `footstep_phase = 0.0` (simulating rapid Stand/Walk re-entry).
+        ctrl.update(&stand, &mut yaw, dt, true);
+
+        // Immediately resume Great Knife walk for 10 ticks (~0.167 s < 0.20 s cooldown), enough
+        // to cross frame 3/24 (`~0.14 s`) while still inside `MIN_FOOTSTEP_INTERVAL_SECS`.
+        for _ in 0..10 {
+            if ctrl.update(&gk_walk, &mut yaw, dt, true).footstep_triggered {
+                steps += 1;
+            }
+        }
+        steps
+    };
+
+    assert_eq!(
+        run_rapid_sequence(false),
+        2,
+        "Vanilla PS2 (`enable_double_footstep_fix == false`) must allow rapid re-entry footstep"
+    );
+    assert_eq!(
+        run_rapid_sequence(true),
+        1,
+        "SH2:EE (`enable_double_footstep_fix == true`) must throttle second step within 0.20 s"
+    );
+}
+
+#[test]
 fn finding2_grapple_anchors_match_ps2_hugging_pos_and_reject_non_grapplers() {
     // Only the 4 authentic `PlayerCheckHuggingAttack` (`0x00110070`) species return `Some`.
     let ph = GrappleAnchor::try_for_species(BestiaryId::PyramidHead).unwrap();

@@ -13,6 +13,12 @@ impl AudioDebugRoomController {
     pub(super) fn step_audio_simulation(state: &mut AppState, dt: Duration, is_in_game: bool) {
         crate::rooms::combat_arena::camera_wiring::sync_host_input_and_handoffs(state);
         crate::rooms::combat_arena::camera_wiring::sync_player_pose_and_visibility(state);
+        state.sim_core.locomotion.enable_double_footstep_fix = state
+            .menu_ctrl
+            .options_menu
+            .original_config
+            .audio
+            .enable_double_footstep_fix;
         let ticks = state.sim_core.update(dt);
         if ticks > 0 {
             let p_pos = state.sim_core.scenario.player_position;

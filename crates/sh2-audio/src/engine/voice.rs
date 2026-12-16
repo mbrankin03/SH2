@@ -65,6 +65,7 @@ impl AudioEngine {
             voice_id,
             total_duration,
             elapsed: Duration::ZERO,
+            page_elapsed: Duration::ZERO,
             current_page_index: 0,
             is_finished: false,
         });
@@ -254,5 +255,20 @@ impl AudioEngine {
     /// Returns the currently active dialogue and subtitle text, if playing.
     pub fn active_dialogue(&self) -> Option<&ActiveDialogue> {
         self.active_dialogue.as_ref()
+    }
+
+    /// Manually advances the active dialogue to the next `.mes` page (`SLUS_202.28`
+    /// `fontPushButton` `0x001b9900`) and clears `active_dialogue` if the final page completes.
+    pub fn advance_dialogue_page(&mut self) {
+        if let Some(ref mut dialogue) = self.active_dialogue {
+            dialogue.advance_page();
+        }
+        if self
+            .active_dialogue
+            .as_ref()
+            .is_some_and(|dialogue| dialogue.is_finished)
+        {
+            self.active_dialogue = None;
+        }
     }
 }

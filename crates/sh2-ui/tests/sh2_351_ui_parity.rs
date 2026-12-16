@@ -13,12 +13,16 @@
 use std::path::PathBuf;
 
 use sh2_assets::formats::mes::char_to_sh2_glyph;
+use sh2_assets::{AssetPathResolver, TextureLoader};
 use sh2_core::config::{ActionDifficulty, AppConfig, RiddleDifficulty};
 use sh2_core::endings::{PlayingInfo, RankingRuleset};
 use sh2_ui::atlas_font::{ps2_gs_channel_to_u8, AtlasFont, Sh2TextColor};
+use sh2_ui::button_atlas::ButtonSpriteSheet;
 use sh2_ui::font::TextRasterizer;
 use sh2_ui::loading::{LoadingScreen, LoadingScreenMode};
-use sh2_ui::menu::{draw_title_screen, TitlePhase, TitleStateMachine};
+use sh2_ui::menu::{
+    draw_pulsing_title_logo_for_bg, draw_title_screen, TitlePhase, TitleStateMachine,
+};
 use sh2_ui::options::{draw_options_screen, OptionsMenu, OptionsTab};
 use sh2_ui::results::{draw_results_screen, ResultsScreen, RESULT_STAR_CHAR, RESULT_STAR_GLYPH_ID};
 
@@ -138,10 +142,12 @@ fn sh2_351_results_star_uses_retail_glyph_0x138_and_renders_snapshot() {
 fn sh2_351_render_options_loading_and_title_snapshots() {
     let font = AtlasFont::shared(None);
 
-    // 1. Options Audio tab (unselected GS 0x3f/0x60 -> [125,125,125,191] + new Double Footstep Fix row).
+    // 1. Options Audio tab (unselected GS 0x3f/0x60 -> [125,125,125,191] + new Double Footstep Fix row
+    //    scrolled into view and visibly highlighted).
     let mut opts = OptionsMenu::new(AppConfig::default());
     opts.active_tab = OptionsTab::Audio;
     opts.selected_index = 12; // Highlight "Double Footstep Fix"
+    opts.scroll_offset = 4; // Scroll rows 4..13 into view so row 12 is visibly highlighted
     let mut rast_opts = TextRasterizer::new(800, 600);
     rast_opts.fill_rect(0, 0, 800, 600, [14, 14, 18, 255]);
     draw_options_screen(&opts, font, &mut rast_opts);
@@ -167,12 +173,45 @@ fn sh2_351_render_options_loading_and_title_snapshots() {
     load_ps2.render(font, &mut rast_load_ps2);
     save_snapshot_if_requested("loading_ps2_now_loading_jitter.png", &rast_load_ps2);
 
-    // 4. Title screen prompt (`StartPrompt` `1.0x` scale without `1.1x` multiplier).
+    // 4. Title screen logo (`TitleSprChgColor[0]` `0x0033baa0`) + retail `StartPrompt` sprite at `1.0x` scale.
     let mut title_sm = TitleStateMachine::new();
     title_sm.phase = TitlePhase::TitleLogo;
     title_sm.elapsed_timer = 1.5;
     let mut rast_title = TextRasterizer::new(640, 480);
-    rast_title.fill_rect(0, 0, 640, 480, [10, 12, 16, 255]);
-    draw_title_screen(&title_sm, None, font, &mut rast_title);
+    let resolver = AssetPathResolver::resolve();
+    let loader = TextureLoader::new(&resolver.data_dir, resolver.sh2e_dir.as_deref());
+    if let (Ok(start00), Ok(start01e)) = (
+        loader.load_texture("pic/etc/start00.tex"),
+        loader.load_texture("pic/etc/start01e.tex"),
+    ) {
+        for y in 0..rast_title.height {
+            let sy = ((y as f32 / rast_title.height as f32) * start00.height as f32)
+                .floor()
+                .min((start00.height - 1) as f32) as usize;
+            for x in 0..rast_title.width {
+                let sx = ((x as f32 / rast_title.width as f32) * start00.width as f32)
+                    .floor()
+                    .min((start00.width - 1) as f32) as usize;
+                let src = (sy * start00.width + sx) * 4;
+                let dst = (y * rast_title.width + x) * 4;
+                rast_title.pixels[dst..dst + 4].copy_from_slice(&start00.rgba[src..src + 4]);
+            }
+        }
+        let atlas = ButtonSpriteSheet::new(start01e.width, start01e.height, start01e.rgba);
+        let full_vp = (0.0f32, 0.0f32, 640.0f32, 480.0f32);
+        let full_uv = (0.0f32, 0.0f32, 1.0f32, 1.0f32);
+        draw_pulsing_title_logo_for_bg(
+            &title_sm,
+            &atlas,
+            &mut rast_title,
+            full_uv,
+            full_vp,
+            full_vp,
+        );
+        draw_title_screen(&title_sm, Some(&atlas), font, &mut rast_title);
+    } else {
+        rast_title.fill_rect(0, 0, 640, 480, [10, 12, 16, 255]);
+        draw_title_screen(&title_sm, None, font, &mut rast_title);
+    }
     save_snapshot_if_requested("title_logo_start_prompt.png", &rast_title);
 }

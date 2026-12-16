@@ -24,8 +24,11 @@ pub struct ActiveDialogue {
     pub voice_id: Option<u32>,
     /// Total duration of the voice line.
     pub total_duration: Duration,
-    /// Elapsed playback time in seconds.
+    /// Elapsed playback time in seconds across the whole dialogue.
     pub elapsed: Duration,
+    /// Elapsed time on the current `.mes` page (`SLUS_202.28` `fontEachTurn` `0x001b93a0:2686-2690`
+    /// per-page `_DAT_01157cf0` countdown). Reset on every page transition.
+    pub page_elapsed: Duration,
     /// Index of the current active page of subtitle text.
     pub current_page_index: usize,
     /// Whether this dialogue has completed playback.
@@ -48,6 +51,7 @@ impl ActiveDialogue {
         if self.is_finished {
             return;
         }
+        self.page_elapsed = Duration::ZERO;
         if self.current_page_index + 1 < self.message.pages.len() {
             self.current_page_index += 1;
         } else {
@@ -55,12 +59,13 @@ impl ActiveDialogue {
         }
     }
 
-    /// Advances the dialogue timer and updates the active subtitle page using exact `.mes`
-    /// `end_ctrl` auto-advance timings (`SLUS_202.28` `fontNextMessage` `0x001b9cb0:2963-2970` &
-    /// `fontEachTurn` `0x001b93a0:2685-2700`).
+    /// Advances the dialogue timer and updates the active subtitle page using exact per-page
+    /// `.mes` `end_ctrl` auto-advance timings (`SLUS_202.28` `fontNextMessage` `0x001b9cb0:2963-2970`
+    /// & `fontEachTurn` `0x001b93a0:2685-2700`).
     ///
     /// Pages with `MesPageMeta::auto_advance_frames == Some(frames)` advance after `frames / 60.0`
-    /// seconds. Pages with `auto_advance_frames == None` (wait modes `0`/`1`, or messages without
+    /// seconds on that page (via `page_elapsed`, matching `_DAT_01157cf0` per-page countdown).
+    /// Pages with `auto_advance_frames == None` (wait modes `0`/`1`, or messages without
     /// `page_meta`) hold on the current page until [`Self::advance_page`] or `total_duration` ends.
     pub fn update(&mut self, dt: Duration) {
         if self.is_finished {
@@ -77,34 +82,31 @@ impl ActiveDialogue {
             return;
         }
 
-        // Walk cumulative 60 Hz `auto_advance_frames` from page 0 per `fontEachTurn` (`0x001b93a0`).
-        // Stop at the first page whose cumulative duration has not elapsed or whose `end_ctrl`
-        // specifies manual wait (`auto_advance_frames == None`, modes 0/1).
-        let elapsed_secs = self.elapsed.as_secs_f64();
-        let mut cumulative_secs = 0.0_f64;
-        let last_idx = self.message.pages.len() - 1;
-        let mut target_idx = 0usize;
+        self.page_elapsed += dt;
 
-        for idx in 0..=last_idx {
-            target_idx = idx;
-            let Some(meta) = self.message.page_meta.get(idx) else {
+        // Advance per-page using `_DAT_01157cf0` (`end_ctrl & 0x0FFF` @ 60 Hz) per `fontEachTurn`
+        // (`0x001b93a0:2686-2699`). Using per-page `page_elapsed` ensures timed pages following a
+        // manual-confirm page (`0x1000`) always receive their full countdown after `advance_page()`.
+        let last_idx = self.message.pages.len() - 1;
+        while self.current_page_index <= last_idx {
+            let Some(meta) = self.message.page_meta.get(self.current_page_index) else {
                 break;
             };
             let Some(frames) = meta.auto_advance_frames else {
                 // Modes `0` and `1`: `_DAT_01157cf0 = 0xFFFF` (manual confirmation wait).
                 break;
             };
-            cumulative_secs += f64::from(frames) / MES_AUTO_ADVANCE_HZ;
-            if elapsed_secs < cumulative_secs {
+            let page_dur = Duration::from_secs_f64(f64::from(frames) / MES_AUTO_ADVANCE_HZ);
+            if self.page_elapsed < page_dur {
                 break;
             }
-            if meta.is_last_page || idx == last_idx {
+            self.page_elapsed -= page_dur;
+            if meta.is_last_page || self.current_page_index == last_idx {
                 self.is_finished = true;
                 return;
             }
+            self.current_page_index += 1;
         }
-
-        self.current_page_index = target_idx.max(self.current_page_index).min(last_idx);
     }
 }
 
@@ -126,6 +128,7 @@ mod tests {
             voice_id: None,
             total_duration: Duration::from_secs_f64(total_secs),
             elapsed: Duration::ZERO,
+            page_elapsed: Duration::ZERO,
             current_page_index: 0,
             is_finished: false,
         }
@@ -184,5 +187,31 @@ mod tests {
         dlg.advance_page();
         assert_eq!(dlg.current_page_index, 1);
         assert!(!dlg.is_finished);
+    }
+
+    #[test]
+    fn manual_confirm_page_followed_by_timed_page_gets_full_countdown() {
+        // Page 0: manual-confirm (`0x1000`); Page 1: timed last page (`0xA000 | 90` = 1.50 s).
+        let metas = vec![
+            MesPageMeta::from_end_ctrl(0x1000, Vec::new()),
+            MesPageMeta::from_end_ctrl(0xA000 | 90, Vec::new()),
+        ];
+        let mut dlg = sample_dialogue(metas, 20.0);
+
+        // Hold on manual page 0 for 5.0 s, then confirm.
+        dlg.update(Duration::from_secs_f64(5.0));
+        assert_eq!(dlg.current_page_index, 0);
+        dlg.advance_page();
+        assert_eq!(dlg.current_page_index, 1);
+        assert_eq!(dlg.page_elapsed, Duration::ZERO);
+
+        // Page 1 must remain visible for its full 1.50 s countdown (not expire immediately).
+        dlg.update(Duration::from_secs_f64(1.40));
+        assert_eq!(dlg.current_page_index, 1);
+        assert!(!dlg.is_finished);
+
+        // At 1.55 s on Page 1 -> finishes cleanly.
+        dlg.update(Duration::from_secs_f64(0.15));
+        assert!(dlg.is_finished);
     }
 }

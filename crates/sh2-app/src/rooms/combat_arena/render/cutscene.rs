@@ -50,8 +50,11 @@ pub(super) fn step_cutscene_player(
         let mut voice_to_play: Option<(u16, usize, Option<sh2_assets::WavEntry>)> = None;
         let mut stop_voice_now = false;
         let mut finished_handoff = None;
+        let mut closet_gunshot_ray: Option<(glam::Vec3, glam::Vec3)> = None;
+        let mut demo_is_active = false;
 
         if let Some(ref mut session) = state.drama_demo_session {
+            demo_is_active = true;
             let mode = session.player.widescreen_mode;
             session.player.set_viewport_dimensions(
                 state.surface_config.width as f32,
@@ -61,6 +64,24 @@ pub(super) fn step_cutscene_player(
             session
                 .player
                 .tick_with_voice_sync(dt.as_secs_f32(), subs_enabled, voice_pos_secs);
+            // Fire Stage 9 `ev_prog[1]` (`0x005990ca..0x005990fe`, table `0x008e0f60`) 8-shot
+            // closet handgun muzzle flash (`FUN_00545bc0` -> `FUN_004f0200` + `FUN_0050a2f0`).
+            if session
+                .closet_gunshot_tracker
+                .advance(session.player.info.demo_no, session.player.scene_frame)
+                > 0
+            {
+                let fallback_pos = session
+                    .player
+                    .player_handoff_transform()
+                    .map(|(p, _)| p + glam::Vec3::new(0.0, -1200.0, 0.0))
+                    .unwrap_or(state.sim_core.scenario.player_position);
+                closet_gunshot_ray = Some(
+                    session
+                        .cached_handgun_muzzle_ray
+                        .unwrap_or((fallback_pos, glam::Vec3::Z)),
+                );
+            }
             // Fire mid-cutscene stage hooks (e.g. `stg_ovservation.c` `0x005a0936..0x005a0955`:
             // sets `flag(517)` / `flag_620 |= 0x20` once `tenbou` passes frame `1400.0`, switching
             // `EvBgmControl` `0x005a1390` from Situation `4` to `14` Mute so `forest/bgm_114_b.aix`
@@ -109,6 +130,23 @@ pub(super) fn step_cutscene_player(
             }
         }
 
+        if demo_is_active {
+            state.gun_fx_system.step(dt.as_secs_f32());
+            state.jms_spot_man.propagate_gun_light();
+            if let Some((muzzle_pos, muzzle_dir)) = closet_gunshot_ray {
+                let flashlight_lit = state.sim_core.scenario.has_flashlight()
+                    && state.sim_core.scenario.flashlight_on;
+                state.gun_fx_system.spawn_gunshot(
+                    muzzle_pos,
+                    muzzle_dir,
+                    sh2_core::effects::GunFxWeaponKind::Handgun,
+                    false,
+                    flashlight_lit,
+                    &mut state.fx_rng,
+                );
+                state.jms_spot_man.trigger_gun_light();
+            }
+        }
         if let Some((demo_no, afs_idx, preloaded)) = voice_to_play {
             let loaded_on_demand = preloaded.is_none();
             let wav_opt = preloaded.or_else(|| {
@@ -220,6 +258,11 @@ fn apply_director_voice_resync_on_resume(state: &mut AppState) {
         .as_ref()
         .and_then(|s| state.photo_mode.director.take_pending_voice_sync(&s.player));
 
+    if let Some(ref mut session) = state.drama_demo_session {
+        session
+            .closet_gunshot_tracker
+            .sync_for_scrub(session.player.scene_frame);
+    }
     match pending_sync {
         None | Some(sh2_debug::DirectorVoiceSync::NoVoiceStream) => {
             if let Some(ref mut eng) = state.audio_engine {

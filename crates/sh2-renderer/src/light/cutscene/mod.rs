@@ -9,10 +9,16 @@
 //! - `Chacter_Draw/sh2gfw_model_light.c` `sh2gfw_set_CommonCharacterLight` (`0x00130d20` lines 982–1125):
 //!   - Populates room `DrawEnvData` directional (`0..3`) and point (`3..7`) lights first, then overlays
 //!     `.dds` parallel lights on slots `1..=2` and appends up to 3 `.dds` demo point lights.
-//! - `GFW/sh2gfw_LightSet.c` `sh2gfw_LightSet_ForBG` (`0x0017daf0` lines 493–534):
+//! - `GFW/sh2gfw_LightSet.c` `sh2gfw_LightSet_ForBG` (`0x0017daf0` lines 493–534) &
+//!   `sh2gfw_Store_SpotLight` (`0x0017dcd0` lines 541–565):
 //!   - Lit rooms (`sh2gfw_Get_NightOrDay() == 0`) use `Parallel3` (`sh2gfw_setparal3LGT_blk` `0x0017d7f0`).
 //!   - Dark rooms (`sh2gfw_Get_NightOrDay() != 0`) use `Spot1Parallel2` (`sh2gfw_setsp1para2LGT_blk`
-//!     `0x0017ddd0`) when a `.dds` spotlight is active, otherwise `Parallel3`.
+//!     `0x0017ddd0`) when a `.dds` spotlight is active **or** when James's pocket flashlight is ON
+//!     (`sh2gfw_Check_JmsSpotOnOff() != 0 && LightSpotOnOffCheck() != 0`, anchored via
+//!     `shGetJamesLightPosOriginal` `0x0010f0c0`), otherwise `Parallel3`.
+
+#[cfg(test)]
+mod tests;
 
 use glam::Vec3;
 use sh2_assets::formats::demo::{DemoLightKind, DemoLightState};
@@ -59,12 +65,46 @@ pub struct CutsceneLightInput<'a> {
     pub flashlight_suppressed: bool,
 }
 
+/// James's live chest-bone pocket flashlight (`SLUS_202.28` `sh2gfw_Store_SpotLight` `0x0017dcd0`
+/// -> `shGetJamesLightPosOriginal` `0x0010f0c0`), used in dark-room cutscenes whenever no `.dds`
+/// spotlight overrides it (`active_demo_spot.is_none()`) and the flashlight is ON.
+#[derive(Debug, Clone, Copy)]
+pub struct CutsceneJamesFlashlight {
+    /// World-space pocket origin in PS2 mm (bone 3 + `(60.98, -78.37, 94.97)` mm).
+    pub position: Vec3,
+    /// Unit world-space beam direction from bone 3 forward.
+    pub direction: Vec3,
+    /// Linear PS2 flashlight RGB color (`evaluate_ps2_flashlight_rgb`).
+    pub color_rgb: [f32; 3],
+    /// Cosine of inner spotlight cone angle (`PS2_FLASHLIGHT_INNER_COS`).
+    pub inner_cos: f32,
+    /// Cosine of outer spotlight cone angle (`DrawEnvData::flashlight_outer_rad.cos()`).
+    pub outer_cos: f32,
+    /// PS2 linear distance attenuation near bound in mm (`PS2_DEFAULT_FLASHLIGHT_NEAR_MM`).
+    pub near_mm: f32,
+    /// PS2 linear distance attenuation far bound in mm (`flashlight_reach_mm`).
+    pub far_mm: f32,
+}
+
 /// Builds 1:1 PS2 [`SpotlightUniforms`] for an active in-engine `.dds` cutscene by populating
 /// `pool` with room `DrawEnvData` lights first and layering active `.dds` lights on top, matching
 /// `sh2gfw_set_CommonCharacterLight` (`0x00130d20`) and `sh2gfw_LightSet_ForBG` (`0x0017daf0`).
 pub fn build_cutscene_light_uniforms(
     pool: &mut CharacterLightPool,
     input: &CutsceneLightInput<'_>,
+) -> SpotlightUniforms {
+    build_cutscene_light_uniforms_with_extras(pool, input, None, 0.0)
+}
+
+/// Extended entry point for [`build_cutscene_light_uniforms`] that also accepts James's live
+/// chest-bone pocket flashlight (`sh2gfw_Store_SpotLight` `0x0017dcd0` ->
+/// `shGetJamesLightPosOriginal` `0x0010f0c0`) and active gunshot flash intensity
+/// (`sh2gfw_Set_JmsGunLight` `0x0028e220` / `sh2gfw_Get_GunLight` `0x0028e290`).
+pub fn build_cutscene_light_uniforms_with_extras(
+    pool: &mut CharacterLightPool,
+    input: &CutsceneLightInput<'_>,
+    james_flashlight: Option<&CutsceneJamesFlashlight>,
+    gun_light: f32,
 ) -> SpotlightUniforms {
     let scaled_ambient_tint = [
         input.ambient_tint[0],
@@ -256,6 +296,30 @@ pub fn build_cutscene_light_uniforms(
                 ps2_falloff_params: compute_ps2_falloff_params(near_mm, far_mm),
                 ..Default::default()
             }
+        } else if !input.flashlight_suppressed {
+            if let Some(fl) = james_flashlight {
+                let dir = fl.direction.normalize_or(Vec3::Z);
+                SpotlightUniforms {
+                    position: [fl.position.x, fl.position.y, fl.position.z, 1.0],
+                    direction_inner: [dir.x, dir.y, dir.z, fl.inner_cos],
+                    color_outer: [
+                        fl.color_rgb[0],
+                        fl.color_rgb[1],
+                        fl.color_rgb[2],
+                        fl.outer_cos,
+                    ],
+                    ambient_tint: scaled_ambient_tint,
+                    fill_and_range: [0.0, fl.far_mm, 0.0, 0.0],
+                    ps2_falloff_params: compute_ps2_falloff_params(fl.near_mm, fl.far_mm),
+                    ..Default::default()
+                }
+            } else {
+                build_parallel3_primary_uniforms(
+                    pool_parallels[0],
+                    input.actor_pos,
+                    scaled_ambient_tint,
+                )
+            }
         } else {
             build_parallel3_primary_uniforms(
                 pool_parallels[0],
@@ -269,7 +333,7 @@ pub fn build_cutscene_light_uniforms(
 
     u.set_parallel_lights(&aux_parallels);
     u.set_demo_point_lights(&extra_points);
-    u.set_gun_and_dark_trim(0.0, 0.0, input.is_dark_room);
+    u.set_gun_and_dark_trim(gun_light, 0.0, input.is_dark_room);
     u.set_reflection(
         refl_dir.to_array(),
         pool.reflection_brightness(),
@@ -277,10 +341,11 @@ pub fn build_cutscene_light_uniforms(
         env_alpha_u8,
     );
     if let Some(env) = input.draw_env {
-        // Cutscenes always pass `dark_trim = 0.0`, so `trim_add` is 0.0 under every profile.
+        // Cutscenes always pass `dark_trim = 0.0`, while `gun_light` (`sh2gfw_Get_GunLight`
+        // `0x0028e290`) adds `gun_light * 2.0` to ambient per `sh2gfw_setsp1para2LGT_blk` (`0x0017ddd0:633`).
         u.set_draw_env_constants(
             env,
-            0.0,
+            gun_light,
             0.0,
             input.is_dark_room,
             sh2_core::config::LightingProfile::Ps2Authentic,
@@ -311,186 +376,5 @@ fn build_parallel3_primary_uniforms(
         ambient_tint,
         fill_and_range: [0.0, 1_000_000.0, 0.0, 0.0],
         ..Default::default()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn first_toilet_er01_with_zero_dds_lights_preserves_room_draw_env_lights() {
-        let er01_env = sh2_core::lighting::lookup_draw_env("er", 1)
-            .expect("ER_DRAW_ENV_DATA room 1 must exist");
-        let mut pool = CharacterLightPool::new();
-        let u = build_cutscene_light_uniforms(
-            &mut pool,
-            &CutsceneLightInput {
-                draw_env: Some(er01_env),
-                demo_lights: &[],
-                ambient_tint: [1.0, 1.0, 1.0, 1.0],
-                base_amb_scale: 1.1,
-                is_dark_room: false,
-                cam_eye: Vec3::new(-19650.0, -1100.0, 18750.0),
-                actor_pos: Vec3::new(-19500.0, -900.0, 18700.0),
-                flashlight_suppressed: false,
-            },
-        );
-
-        // Primary parallel light (`ER_DRAW_ENV_DATA[2].directional_lights[0]` = `[0.5, 0.5, 0.5]`)
-        assert!(
-            (u.color_outer[0] - 0.5 * CHARACTER_POOL_LINEAR_SCALE).abs() < 1e-4,
-            "er01 primary directional light must be preserved in first_toilet: {:?}",
-            u.color_outer
-        );
-        assert_eq!(u.direction_inner[3], -1.0);
-        assert_eq!(u.color_outer[3], -1.0);
-
-        // Overhead restroom ceiling point light (`[1.8, 2.0, 2.0]` at `[-19250, -1450, 19750]`)
-        assert!(
-            u.point_colors[0][3] > u.point_positions[0][3],
-            "er01 overhead point light must be active in first_toilet"
-        );
-        assert!((u.point_positions[0][0] - (-19250.0)).abs() < 1e-2);
-        assert!(
-            (u.point_colors[0][1] - 2.0 * CHARACTER_POOL_LINEAR_SCALE).abs() < 1e-4,
-            "er01 point light green channel must match gameplay scale"
-        );
-        assert!(
-            u.reflection_color[3] > 0.0,
-            "daytime reflection highlight must be active in er01 cutscene"
-        );
-    }
-
-    #[test]
-    fn dds_directional_light_overrides_parallel_slot_1_while_keeping_room_slot_0() {
-        let er01_env = sh2_core::lighting::lookup_draw_env("er", 1)
-            .expect("ER_DRAW_ENV_DATA room 1 must exist");
-        let demo_dir = DemoLightState {
-            kind: DemoLightKind::Directional,
-            visible: true,
-            position: [0.0, -1000.0, 0.0],
-            color: [1.0, 0.8, 0.6],
-            ..Default::default()
-        };
-        let mut pool = CharacterLightPool::new();
-        let u = build_cutscene_light_uniforms(
-            &mut pool,
-            &CutsceneLightInput {
-                draw_env: Some(er01_env),
-                demo_lights: &[demo_dir],
-                ambient_tint: [1.0, 1.0, 1.0, 1.0],
-                base_amb_scale: 1.1,
-                is_dark_room: false,
-                cam_eye: Vec3::new(-19650.0, -1100.0, 18750.0),
-                actor_pos: Vec3::new(-19500.0, -900.0, 18700.0),
-                flashlight_suppressed: false,
-            },
-        );
-
-        // Slot 0 remains `er01` DrawEnvData `[0.5, 0.5, 0.5]`
-        assert!((u.color_outer[0] - 0.5 * CHARACTER_POOL_LINEAR_SCALE).abs() < 1e-4);
-        // Slot 1 receives `.dds` directional light `[1.0, 0.8, 0.6]` (`demoview.c:548`)
-        assert!(u.parallel_dirs[1][3] > 0.5);
-        assert!((u.parallel_colors[1][0] - 1.0 * CHARACTER_POOL_LINEAR_SCALE).abs() < 1e-4);
-        assert!((u.parallel_colors[1][1] - 0.8 * CHARACTER_POOL_LINEAR_SCALE).abs() < 1e-4);
-    }
-
-    #[test]
-    fn dds_point_and_spot_lights_apply_in_dark_room_cutscene() {
-        let demo_spot = DemoLightState {
-            kind: DemoLightKind::Spot,
-            visible: true,
-            position: [0.0, -1500.0, 1000.0],
-            interest: [0.0, -1000.0, 0.0],
-            color: [1.2, 1.0, 0.8],
-            decay: [500.0, 6000.0],
-            cone: [0.4, 0.7],
-        };
-        let demo_pt = DemoLightState {
-            kind: DemoLightKind::Point,
-            visible: true,
-            position: [500.0, -1200.0, 0.0],
-            color: [0.9, 0.9, 1.0],
-            decay: [300.0, 4000.0],
-            ..Default::default()
-        };
-        let mut pool = CharacterLightPool::new();
-        let u = build_cutscene_light_uniforms(
-            &mut pool,
-            &CutsceneLightInput {
-                draw_env: None,
-                demo_lights: &[demo_pt, demo_spot],
-                ambient_tint: [1.0, 1.0, 1.0, 1.0],
-                base_amb_scale: 0.4,
-                is_dark_room: true,
-                cam_eye: Vec3::new(0.0, -1500.0, 2000.0),
-                actor_pos: Vec3::new(0.0, -900.0, 0.0),
-                flashlight_suppressed: false,
-            },
-        );
-
-        assert_eq!(
-            u.position[3], 1.0,
-            "dark room with .dds spot uses Spot1Parallel2"
-        );
-        assert!(u.color_outer[3] > 0.0, "spot outer cosine must be positive");
-        assert!((u.color_outer[0] - 1.2 * CHARACTER_POOL_LINEAR_SCALE).abs() < 1e-4);
-        assert!(
-            u.point_colors[0][3] > u.point_positions[0][3],
-            ".dds point light must populate extra_points[0]"
-        );
-        assert!((u.point_colors[0][2] - 1.0 * CHARACTER_POOL_LINEAR_SCALE).abs() < 1e-4);
-    }
-
-    #[test]
-    fn flashlight_suppression_blocks_demo_spot_while_preserving_draw_env_and_dds_lights() {
-        let bw01_env = sh2_core::lighting::lookup_draw_env("bw", 1)
-            .expect("BW_DRAW_ENV_DATA room 1 (`0x00363820`) must exist");
-        let demo_spot = DemoLightState {
-            kind: DemoLightKind::Spot,
-            visible: true,
-            position: [0.0, -1500.0, 1000.0],
-            interest: [0.0, -1000.0, 0.0],
-            color: [1.2, 1.0, 0.8],
-            decay: [500.0, 6000.0],
-            cone: [0.4, 0.7],
-        };
-        let demo_pt = DemoLightState {
-            kind: DemoLightKind::Point,
-            visible: true,
-            position: [500.0, -1200.0, 0.0],
-            color: [0.9, 0.9, 1.0],
-            decay: [300.0, 4000.0],
-            ..Default::default()
-        };
-        let mut pool = CharacterLightPool::new();
-        let u = build_cutscene_light_uniforms(
-            &mut pool,
-            &CutsceneLightInput {
-                draw_env: Some(bw01_env),
-                demo_lights: &[demo_pt, demo_spot],
-                ambient_tint: [1.0, 1.0, 1.0, sh2_core::CLOSET_DARKENED_AMBIENT_SCALE],
-                base_amb_scale: 1.0,
-                is_dark_room: true,
-                cam_eye: Vec3::ZERO,
-                actor_pos: Vec3::ZERO,
-                flashlight_suppressed: true,
-            },
-        );
-        // Demo spotlight suppressed -> falls back to Parallel3 (`position[3] == 0.0`), not Spot1Parallel2 (`1.0`).
-        assert_eq!(u.position[3], 0.0);
-        assert!((u.ambient_tint[3] - sh2_core::CLOSET_DARKENED_AMBIENT_SCALE).abs() < 1e-6);
-        // `DrawEnvData` (`BW_DrawEnvData` `0x00363820`) and `.dds` point light remain populated.
-        assert!(
-            u.map_ambient_c19[0] > 0.0
-                || u.map_ambient_c19[1] > 0.0
-                || u.map_ambient_c19[2] > 0.0,
-            "set_draw_env_constants must still populate map_ambient_c19 when flashlight_suppressed=true"
-        );
-        assert!(
-            u.point_colors[0][3] > u.point_positions[0][3],
-            ".dds point light must remain active when flashlight_suppressed=true"
-        );
     }
 }

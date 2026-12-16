@@ -240,6 +240,11 @@ impl MannequinController {
             // Mirror `enMKNCtrlMannequin2` `sub_state == 0` (`0x00153e40`, `en_mkn.c:453`)
             // immediately on spawn so frame 0 renders prone (`slot 0x1b`, frame 355).
             ctrl.anim.sync_mannequin_with_sub(MknState::Event, 0, false);
+        } else if initial_state == MknState::Dying {
+            // Mirror `enMKNInitData` `case 5 | 0xd | 0xe` (`SLUS_202.28` `0x00153410`,
+            // `en_mkn.c:114-154`): immediately enter the dead corpse pose on frame 0 so
+            // pre-placed corpses (e.g. Stage 9 Room 307 `id=6/7`, `status=13/14`) render lying down.
+            ctrl.anim.sync_mannequin_with_sub(MknState::Dying, 0, false);
         }
         ctrl
     }

@@ -39,7 +39,8 @@ pub use clustered::{
     WGSL_CLUSTERED_LIGHT_FUNCTIONS,
 };
 pub use cutscene::{
-    build_cutscene_light_uniforms, CutsceneLightInput, CHARACTER_POOL_LINEAR_SCALE,
+    build_cutscene_light_uniforms, build_cutscene_light_uniforms_with_extras,
+    CutsceneJamesFlashlight, CutsceneLightInput, CHARACTER_POOL_LINEAR_SCALE,
 };
 pub use flashlight_reflection::{
     eval_flashlight_grime_specular, hospital_door_flashlight_intensity,

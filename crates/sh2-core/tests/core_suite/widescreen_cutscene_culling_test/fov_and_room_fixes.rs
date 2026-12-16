@@ -250,7 +250,9 @@ fn test_room_307_closet_cutscene_fix_sankaku1_wp_closet() {
         SUPER_ULTRAWIDE_32X9_ASPECT,
     );
     assert!(fix_bars_cam.blurred_bars_hidden);
-    assert!(fix_bars_cam.should_hide_actor("b_doo_pos"));
+    // `SH2-355`: `blurred_bars_hidden` hides only the 2D blurred-bars post-process overlay
+    // (`ClosetCutsceneObject` in `ClosetCutscene.cpp:33-56`), never the 3D wardrobe prop `b_doo_pos`.
+    assert!(!fix_bars_cam.should_hide_actor("b_doo_pos"));
     assert!(fix_bars_cam.first_person_blur_overlay_active);
     assert!(
         (fix_bars_cam.blur_overlay_width_scale
@@ -267,7 +269,7 @@ fn test_room_307_closet_cutscene_fix_sankaku1_wp_closet() {
         ULTRAWIDE_21X9_ASPECT,
     );
     assert!(fix_1695.blurred_bars_hidden);
-    assert!(fix_1695.should_hide_actor("b_doo_pos"));
+    assert!(!fix_1695.should_hide_actor("b_doo_pos"));
 
     // 3. Verify Flashlight suppression at camera_pos_x == -22256.61133
     let fix_flash = ClosetCutsceneFixState::evaluate(

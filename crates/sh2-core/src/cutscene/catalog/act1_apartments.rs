@@ -207,6 +207,7 @@ pub(super) const DEMOS: &[DramaDemoPlayInfo] = &[
         sequence_chain: &[],
     },
     // `sh2pc.exe` Stage 9 `#1` (`0x00599020`), `DramaDemoPlayInfo` `0x008e0e68`:
+    // `+0x18 = 0xead2 (60114)`, `+0x1c = 0x41800000 (16.0f)`.
     DramaDemoPlayInfo {
         demo_no: 14,
         id: "sankaku1",
@@ -218,7 +219,7 @@ pub(super) const DEMOS: &[DramaDemoPlayInfo] = &[
         msg_start: 0,
         subtitle_windows: SUBTITLES_SANKAKU1,
         stream_no: 60114,
-        stream_start: 18,
+        stream_start: 16,
         anm_frame_offset: 0,
         offset_x: 0.0,
         offset_z: 0.0,

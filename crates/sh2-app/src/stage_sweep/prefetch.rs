@@ -13,9 +13,8 @@ use sh2_renderer::fog::FogUniforms;
 use sh2_renderer::light::{SpotlightUniforms, PS2_DEFAULT_FLASHLIGHT_FAR_MM};
 use sh2_renderer::post::PS2_DEFAULT_DAY_CLEAR_RGBA;
 use sh2_renderer::{
-    prepare_map_texture_from_map_tex_with_atlas_mode,
-    prepare_normal_roughness_texture_cpu_with_atlas_mode,
-    prepare_precompressed_dds_cpu_with_atlas_mode, PreparedGpuTexture, RenderContext,
+    prepare_4k_map_normal_cpu, prepare_map_texture_from_map_tex_with_atlas_mode,
+    PreparedGpuTexture, RenderContext,
 };
 
 use super::allowlist::filter_allowlisted_anomalies;
@@ -133,28 +132,8 @@ fn prepare_materials_cpu(
                 supports_bc,
                 is_packed_atlas,
             )?;
-            let norm_prep = if enhanced_4k && !loader.is_4k_map_tid_excluded(tid) {
-                loader
-                    .load_4k_normal_dds_for_mode(tid, false)
-                    .and_then(|dds| {
-                        prepare_precompressed_dds_cpu_with_atlas_mode(
-                            dds,
-                            true,
-                            supports_bc,
-                            is_packed_atlas,
-                        )
-                    })
-                    .or_else(|| {
-                        loader.load_4k_normal_map_for_mode(tid, false).map(|n| {
-                            prepare_normal_roughness_texture_cpu_with_atlas_mode(
-                                n.width as u32,
-                                n.height as u32,
-                                n.rgba,
-                                supports_bc,
-                                is_packed_atlas,
-                            )
-                        })
-                    })
+            let norm_prep = if enhanced_4k {
+                prepare_4k_map_normal_cpu(loader, tid, false, supports_bc, is_packed_atlas)
             } else {
                 None
             };

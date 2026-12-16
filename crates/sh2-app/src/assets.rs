@@ -523,32 +523,15 @@ fn prepare_map_textures_cpu(
                             is_packed_atlas,
                         )
                     {
-                        let normal = pbr_loader_ref
-                            .filter(|tl| !tl.is_4k_map_tid_excluded(tex_id))
-                            .and_then(|tl| {
-                                tl.load_4k_normal_dds_for_mode(tex_id, prefer_neural)
-                                    .and_then(|dds| {
-                                        sh2_renderer::prepare_precompressed_dds_cpu_with_atlas_mode(
-                                            dds,
-                                            true,
-                                            supports_bc,
-                                            is_packed_atlas,
-                                        )
-                                    })
-                                    .or_else(|| {
-                                        tl.load_4k_normal_map_for_mode(tex_id, prefer_neural).map(
-                                            |n| {
-                                                sh2_renderer::prepare_normal_roughness_texture_cpu_with_atlas_mode(
-                                                    n.width as u32,
-                                                    n.height as u32,
-                                                    n.rgba,
-                                                    supports_bc,
-                                                    is_packed_atlas,
-                                                )
-                                            },
-                                        )
-                                    })
-                            });
+                        let normal = pbr_loader_ref.and_then(|tl| {
+                            sh2_renderer::prepare_4k_map_normal_cpu(
+                                tl,
+                                tex_id,
+                                prefer_neural,
+                                supports_bc,
+                                is_packed_atlas,
+                            )
+                        });
                         if let Ok(mut guard) = prepared_map.lock() {
                             guard.push(PreparedMapTexEntry {
                                 m_idx,

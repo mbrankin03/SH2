@@ -25,11 +25,12 @@ mod shader_validation_tests;
 pub use blitter::SurfaceBlitter;
 pub use context::{
     downsample_rgba8_to_max_dim, generate_normal_roughness_mipmap_chain_rgba,
-    perspective_rh_reverse_z, prepare_astc_texture_cpu, prepare_map_texture_cpu,
-    prepare_map_texture_cpu_owned, prepare_map_texture_cpu_with_atlas_mode,
-    prepare_map_texture_from_map_tex, prepare_map_texture_from_map_tex_with_atlas_mode,
-    prepare_mipmapped_texture_cpu, prepare_mipmapped_texture_cpu_owned,
-    prepare_normal_roughness_texture_cpu, prepare_normal_roughness_texture_cpu_owned,
+    perspective_rh_reverse_z, prepare_4k_map_normal_cpu, prepare_astc_texture_cpu,
+    prepare_map_texture_cpu, prepare_map_texture_cpu_owned,
+    prepare_map_texture_cpu_with_atlas_mode, prepare_map_texture_from_map_tex,
+    prepare_map_texture_from_map_tex_with_atlas_mode, prepare_mipmapped_texture_cpu,
+    prepare_mipmapped_texture_cpu_owned, prepare_normal_roughness_texture_cpu,
+    prepare_normal_roughness_texture_cpu_owned,
     prepare_normal_roughness_texture_cpu_with_atlas_mode, prepare_precompressed_dds_cpu,
     prepare_precompressed_dds_cpu_with_atlas_mode, select_memory_hints, PreparedGpuTexture,
     RenderContext, RendererConfig, SkeletalDrawItem, TextureCompressionLayout,

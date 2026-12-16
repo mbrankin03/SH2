@@ -4,8 +4,9 @@
 //!   `0x0050b036` -> `FUN_0047b210(..., 1)`) from `Model3` character shading in `skinning.wgsl`.
 //! - Gates the retail PC `+ 0.3 * min(dark_trim, 1.0)` character ambient boost (`sh2pc.exe`
 //!   `FUN_0050dd00` `0x0050dd00:8928-8935`, `DAT_008a0074 = 0.3f`) off in
-//!   `LightingProfile::Ps2Authentic` for strict `SLUS_202.28` `Model3UpdateGlobalAmbient`
-//!   (`0x00128e70`, `Chacter_Draw/model3_sub_n.c:216-223`) parity.
+//!   `LightingProfile::Ps2Authentic` and `LightingProfile::NativeEnhanced` for strict `SLUS_202.28`
+//!   `Model3UpdateGlobalAmbient` (`0x00128e70`, `Chacter_Draw/model3_sub_n.c:216-223`) parity
+//!   (retaining it only in retail PC `LightingProfile::EnhancedEdition`).
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -37,27 +38,33 @@ fn sh2_360_ap104_char_global_ambient_ps2_vs_retail_pc_parity() {
 
     let expected_ps2 = 0.15 * 2.0 * PS2_CHAR_AMBIENT_INDOOR_MULT; // 0.315
     for dark_trim in [0.0_f32, 0.3, 0.5, 1.0, 1.5] {
-        let mut u_ps2 = SpotlightUniforms::default();
-        u_ps2.set_draw_env_constants(ap104, 0.0, dark_trim, true, LightingProfile::Ps2Authentic);
-        assert!(
-            (u_ps2.char_global_ambient[0] - expected_ps2).abs() < 1e-6,
-            "Ps2Authentic must match SLUS_202.28 0x00128e70 (0.315) at dark_trim={dark_trim}, got {}",
-            u_ps2.char_global_ambient[0]
-        );
-
-        let expected_pc = expected_ps2 + PS2_CHAR_DARK_TRIM_ADD * dark_trim.min(1.0);
         for profile in [
-            LightingProfile::EnhancedEdition,
+            LightingProfile::Ps2Authentic,
             LightingProfile::NativeEnhanced,
         ] {
-            let mut u_pc = SpotlightUniforms::default();
-            u_pc.set_draw_env_constants(ap104, 0.0, dark_trim, true, profile);
+            let mut u_ps2 = SpotlightUniforms::default();
+            u_ps2.set_draw_env_constants(ap104, 0.0, dark_trim, true, profile);
             assert!(
-                (u_pc.char_global_ambient[0] - expected_pc).abs() < 1e-6,
-                "{profile:?} must match sh2pc.exe 0x0050dd00 ({expected_pc}) at dark_trim={dark_trim}, got {}",
-                u_pc.char_global_ambient[0]
+                (u_ps2.char_global_ambient[0] - expected_ps2).abs() < 1e-6,
+                "{profile:?} must match SLUS_202.28 0x00128e70 (0.315) at dark_trim={dark_trim}, got {}",
+                u_ps2.char_global_ambient[0]
             );
         }
+
+        let expected_pc = expected_ps2 + PS2_CHAR_DARK_TRIM_ADD * dark_trim.min(1.0);
+        let mut u_ee = SpotlightUniforms::default();
+        u_ee.set_draw_env_constants(
+            ap104,
+            0.0,
+            dark_trim,
+            true,
+            LightingProfile::EnhancedEdition,
+        );
+        assert!(
+            (u_ee.char_global_ambient[0] - expected_pc).abs() < 1e-6,
+            "EnhancedEdition must match sh2pc.exe 0x0050dd00 ({expected_pc}) at dark_trim={dark_trim}, got {}",
+            u_ee.char_global_ambient[0]
+        );
     }
 }
 
@@ -192,8 +199,9 @@ fn sh2_360_offscreen_ap104_dark_character_no_camera_fill_double_dip() {
         "camera_fill_k must NOT alter Model3 character shading in skinning.wgsl (max_diff={max_diff})"
     );
 
-    // 2. Full scene (`ap104.map` + James): `Ps2Authentic` (no +0.3*dark_trim) must be darker
-    // than `NativeEnhanced` (`sh2pc.exe` `FUN_0050dd00` +0.09 dark_trim add).
+    // 2. Full scene (`ap104.map` + James): `Ps2Authentic` and `NativeEnhanced` both use the darker
+    //    PS2 `SLUS_202.28` `0x00128e70` formula (`0.315`, no +0.3*dark_trim), matching identically
+    //    and rendering darker than retail PC `EnhancedEdition` (`sh2pc.exe` `FUN_0050dd00` +0.09).
     ctx.update_spotlight(&build_dark_spot(0.0225, 0.3, LightingProfile::Ps2Authentic));
     ctx.render_scene(Some(&ap_map), Some(&ap_bgs), &chars);
     let scene_ps2 = readback_ldr_rgba8(&ctx);
@@ -204,13 +212,25 @@ fn sh2_360_offscreen_ap104_dark_character_no_camera_fill_double_dip() {
         LightingProfile::NativeEnhanced,
     ));
     ctx.render_scene(Some(&ap_map), Some(&ap_bgs), &chars);
-    let scene_pc = readback_ldr_rgba8(&ctx);
+    let scene_ne = readback_ldr_rgba8(&ctx);
+    assert_eq!(
+        scene_ps2, scene_ne,
+        "NativeEnhanced must match Ps2Authentic (SLUS_202.28 0x00128e70) in dark ap104"
+    );
+
+    ctx.update_spotlight(&build_dark_spot(
+        0.0225,
+        0.3,
+        LightingProfile::EnhancedEdition,
+    ));
+    ctx.render_scene(Some(&ap_map), Some(&ap_bgs), &chars);
+    let scene_ee = readback_ldr_rgba8(&ctx);
 
     let ps2_luma = luma_sum(&scene_ps2);
-    let pc_luma = luma_sum(&scene_pc);
+    let ee_luma = luma_sum(&scene_ee);
     assert!(
-        ps2_luma < pc_luma,
-        "Ps2Authentic (SLUS_202.28 0x00128e70) must render James darker than NativeEnhanced (sh2pc.exe 0x0050dd00): ps2={ps2_luma:.1}, pc={pc_luma:.1}"
+        ps2_luma < ee_luma,
+        "Ps2Authentic/NativeEnhanced (SLUS_202.28 0x00128e70) must render James darker than EnhancedEdition (sh2pc.exe 0x0050dd00): ps2={ps2_luma:.1}, ee={ee_luma:.1}"
     );
 
     if let Some(ref dir) = proof_dir {
@@ -224,7 +244,13 @@ fn sh2_360_offscreen_ap104_dark_character_no_camera_fill_double_dip() {
             &dir.join("sh2_360_ap104_native_enhanced.png"),
             w,
             h,
-            &scene_pc,
+            &scene_ne,
+        );
+        save_png_rgba(
+            &dir.join("sh2_360_ap104_enhanced_edition.png"),
+            w,
+            h,
+            &scene_ee,
         );
     }
 }

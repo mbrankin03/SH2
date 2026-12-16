@@ -84,6 +84,7 @@ pub use volume::{
     extrude_kg1_stencil_volume_filtered_into, extrude_kg2_stencil_volume,
     extrude_kg2_stencil_volume_filtered_into, extrude_kg2_stencil_volume_into,
     flatten_kg1_drop_shadow, flatten_kg1_drop_shadow_with_height_alpha, ShadowVolumeScratch,
-    ShadowVolumeVertex, DEFAULT_SHADOW_EXTRUDE_DIST_MM, DROP_SHADOW_FLOOR_BIAS_MM,
-    MAX_KG1_SHADOW_CASTERS,
+    ShadowVolumeVertex, DEFAULT_BG_SHADOW_EXTRUDE_DIST_MM, DEFAULT_CHR_SHADOW_EXTRUDE_DIST_MM,
+    DEFAULT_SHADOW_EXTRUDE_DIST_MM, DROP_SHADOW_FLOOR_BIAS_MM, MAX_KG1_SHADOW_CASTERS,
+    PC_DROP_SHADOW_FLOOR_BIAS_MM, PS2_DEFAULT_DROP_SHADOW_LIGHT_DIR,
 };

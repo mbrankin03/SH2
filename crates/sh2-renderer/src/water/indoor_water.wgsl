@@ -135,11 +135,26 @@ fn vs_main(in: VertexInput) -> VertexOutput {
     return out;
 }
 
+// PS2 GS hyperbolic view-Z depth fog (`SLUS_202.28` `sh2gfw_Set_DepthFog` `0x00175df0`,
+// `HH_ClassWrapper_FogParameter_A_Get`/`B_Get` `0x002696f0`/`0x00269740`, `hh_class_water_00..30.c`
+// `Object_Draw` `0x0025bd00..0x00266f30`; `sh2pc.exe` `FUN_00458b80` `0x00458b80`):
+// evaluates `clamp(FA / view_z + FB, 0.0, 1.0)` for the `(fog_min = 0.0, fog_max = 1.0)`
+// specialization (scaled by `clamp(u_water.fog_color.a, 0.0, 1.0)`).
+fn ps2_hyperbolic_depth_fog(view_z: f32, fog_near: f32, fog_far: f32) -> f32 {
+    let span = max(fog_far - fog_near, 1e-4);
+    if (fog_near > 1e-4 && fog_far > fog_near + 1e-4) {
+        let persp_fa = -(fog_far * fog_near) / span;
+        let persp_fb = fog_far / span;
+        return clamp(persp_fa / max(view_z, 1e-4) + persp_fb, 0.0, 1.0);
+    }
+    return clamp((view_z - fog_near) / span, 0.0, 1.0);
+}
+
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let mode = u_water.enhance_params.x;
     let base_uv = in.uv;
-    let dist = length(u_water.cam_pos_and_flash.xyz - in.world_pos);
+    let view_z = abs(in.clip_ndc.w);
 
     var color: vec3<f32>;
     var out_alpha: f32;
@@ -171,7 +186,11 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         let tinted = base_sample * in.vert_rgba;
         let blend_alpha = clamp(tinted.a, 0.0, 1.0);
         color = clamp(mix(refr_sample, tinted.rgb, blend_alpha), vec3<f32>(0.0), vec3<f32>(10.0));
-        color = color + caustics_sample * u_water.caustics_and_shore.x;
+        // SH2:EE `WaterEnhancement.cpp` (`g_WaterPSBytecode`) evaluates `r0 + caustics * spec_mult`
+        // in D3D8 sRGB space; apply the addition in sRGB space and convert back to linear HDR (`gamma = 2.2`).
+        let base_srgb = pow(max(color, vec3<f32>(0.0)), vec3<f32>(1.0 / 2.2));
+        let lit_srgb = base_srgb + caustics_sample * u_water.caustics_and_shore.x;
+        color = pow(max(lit_srgb, vec3<f32>(0.0)), vec3<f32>(2.2));
         out_alpha = 1.0;
 
         // NativeEnhanced (`mode >= 1.5`): depth-buffer shoreline alpha blending (`150.0` mm indoor).
@@ -193,11 +212,8 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
 
     var final_rgb = color;
     if (u_water.fog_color.a > 0.001 && u_water.fog_and_uv.y > u_water.fog_and_uv.x) {
-        let fog_t = clamp(
-            (dist - u_water.fog_and_uv.x) / (u_water.fog_and_uv.y - u_water.fog_and_uv.x),
-            0.0,
-            1.0,
-        ) * clamp(u_water.fog_color.a, 0.0, 1.0);
+        let fog_t = ps2_hyperbolic_depth_fog(view_z, u_water.fog_and_uv.x, u_water.fog_and_uv.y)
+            * clamp(u_water.fog_color.a, 0.0, 1.0);
         final_rgb = mix(color, u_water.fog_color.rgb, fog_t);
     }
 

@@ -133,11 +133,26 @@ fn ps2_specular(view_dir: vec3<f32>, light_dir: vec3<f32>, normal: vec3<f32>) ->
     return 1.0 - (1.0 - cos_v) / 0.06030798;
 }
 
+// PS2 GS hyperbolic view-Z depth fog (`SLUS_202.28` `sh2gfw_Set_DepthFog` `0x00175df0`,
+// `HH_ClassWrapper_FogParameter_A_Get`/`B_Get` `0x002696f0`/`0x00269740`, `hh_class_water_80.c`
+// `Object_Draw` `0x002961c0`; `sh2pc.exe` `FUN_00458b80` `0x00458b80`):
+// evaluates `clamp(FA / view_z + FB, 0.0, 1.0)` for the `(fog_min = 0.0, fog_max = 1.0)`
+// specialization (scaled by `clamp(u_water.fog_color.a, 0.0, 1.0)`).
+fn ps2_hyperbolic_depth_fog(view_z: f32, fog_near: f32, fog_far: f32) -> f32 {
+    let span = max(fog_far - fog_near, 1e-4);
+    if (fog_near > 1e-4 && fog_far > fog_near + 1e-4) {
+        let persp_fa = -(fog_far * fog_near) / span;
+        let persp_fb = fog_far / span;
+        return clamp(persp_fa / max(view_z, 1e-4) + persp_fb, 0.0, 1.0);
+    }
+    return clamp((view_z - fog_near) / span, 0.0, 1.0);
+}
+
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let view_vec = u_water.cam_pos.xyz - in.world_pos;
-    let dist = length(view_vec);
     let view_dir = normalize(view_vec);
+    let view_z = abs(in.clip_ndc.w);
     let light_dir = normalize(u_water.light_dir.xyz);
     let mode = u_water.enhance_params.x;
 
@@ -165,11 +180,23 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         let refr_uv = clamp(screen_uv + dudv_offset, vec2<f32>(0.002, 0.002), vec2<f32>(0.998, 0.998));
         let refr_rgb = textureSample(refraction_tex, reflection_samp, refr_uv).rgb;
 
-        let caustics_uv = in.lake_uv * u_water.caustics_and_shore.y + dudv_bx2 * u_water.enhance_params.w;
-        let caustics_rgb = textureSample(caustics_tex, wrap_samp, caustics_uv).rgb;
+        // Dual counter-scrolling caustic layers (matching `forest_pond.wgsl` `SH2-307` — SH2:EE
+        // `WaterEnhancement.cpp:562` uses the same `g_WaterPondPSHandle` for both `R_FOREST_CEMETERY`
+        // and `R_TOWN_LAKE`) eliminate static Voronoi honeycomb webs and convert sRGB-authored
+        // caustics into subtle linear HDR highlights.
+        let caustics_uv_a =
+            in.lake_uv * u_water.caustics_and_shore.y + dudv_bx2 * u_water.enhance_params.w;
+        let caustics_uv_b =
+            in.lake_uv.yx * (u_water.caustics_and_shore.y * 0.73)
+                - vec2<f32>(u_water.enhance_params.y * 0.85, -u_water.enhance_params.y * 0.65)
+                - dudv_bx2 * (u_water.enhance_params.w * 0.6);
+        let caustics_a = textureSample(caustics_tex, wrap_samp, caustics_uv_a).rgb;
+        let caustics_b = textureSample(caustics_tex, wrap_samp, caustics_uv_b).rgb;
+        let caustics_srgb = caustics_a * caustics_b * 1.4;
+        let caustics_linear = caustics_srgb * caustics_srgb * u_water.caustics_and_shore.x;
 
         color = mix(refr_rgb, color, clamp(u_water.water_tint.a, 0.0, 1.0));
-        color = color + caustics_rgb * u_water.caustics_and_shore.x;
+        color = color + caustics_linear;
         out_alpha = 1.0;
 
         // NativeEnhanced (`mode >= 1.5`): depth-buffer shoreline blending (`400.0` mm exterior).
@@ -205,7 +232,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     if (u_water.fog_color.a > 0.001 && u_water.fog_and_spec.y > u_water.fog_and_spec.x) {
         let fog_start = u_water.fog_and_spec.x;
         let fog_end = u_water.fog_and_spec.y;
-        let fog_t = clamp((dist - fog_start) / (fog_end - fog_start), 0.0, 1.0)
+        let fog_t = ps2_hyperbolic_depth_fog(view_z, fog_start, fog_end)
             * clamp(u_water.fog_color.a, 0.0, 1.0);
         final_rgb = mix(color, u_water.fog_color.rgb, fog_t);
     }

@@ -126,20 +126,35 @@ fn vs_main(in: VertexInput) -> VertexOutput {
     return out;
 }
 
+// PS2 GS hyperbolic view-Z depth fog (`SLUS_202.28` `sh2gfw_Set_DepthFog` `0x00175df0`,
+// `HH_ClassWrapper_FogParameter_A_Get`/`B_Get` `0x002696f0`/`0x00269740`, `hh_class_water_90.c`
+// `Object_Draw` `0x00297230`; `sh2pc.exe` `FUN_00458b80` `0x00458b80`):
+// evaluates `clamp(FA / view_z + FB, 0.0, 1.0)` for the `(fog_min = 0.0, fog_max = 1.0)`
+// specialization (scaled by `clamp(u_water.fog_color.a, 0.0, 1.0)`).
+fn ps2_hyperbolic_depth_fog(view_z: f32, fog_near: f32, fog_far: f32) -> f32 {
+    let span = max(fog_far - fog_near, 1e-4);
+    if (fog_near > 1e-4 && fog_far > fog_near + 1e-4) {
+        let persp_fa = -(fog_far * fog_near) / span;
+        let persp_fb = fog_far / span;
+        return clamp(persp_fa / max(view_z, 1e-4) + persp_fb, 0.0, 1.0);
+    }
+    return clamp((view_z - fog_near) / span, 0.0, 1.0);
+}
+
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     var color = in.vert_rgba.rgb;
     var out_alpha = in.vert_rgba.a;
     let view_vec = u_water.cam_pos.xyz - in.world_pos;
-    let dist = length(view_vec);
     let view_dir = normalize(view_vec);
+    let view_z = abs(in.clip_ndc.w);
     let mode = u_water.enhance_params.x;
 
     var fog_t = 0.0;
     if (u_water.fog_color.a > 0.001 && u_water.params.y > u_water.params.x) {
         let fog_near = u_water.params.x;
         let fog_far = u_water.params.y;
-        fog_t = clamp((dist - fog_near) / (fog_far - fog_near), 0.0, 1.0)
+        fog_t = ps2_hyperbolic_depth_fog(view_z, fog_near, fog_far)
             * clamp(u_water.fog_color.a, 0.0, 1.0);
     }
 

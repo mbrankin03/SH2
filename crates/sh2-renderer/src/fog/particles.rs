@@ -154,67 +154,85 @@ fn eval_depth_curve(dist_mm: f32) -> f32 {
 
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
-    let r2 = dot(in.local_pos, in.local_pos);
-    if (r2 >= 1.0) {
-        discard;
-    }
-    let radial = 1.0 - r2;
+    // Sample `fog_tex` unconditionally in uniform control flow before any non-uniform `discard`
+    // (WGSL §14.3 Uniformity Analysis; `SH2-349`).
     let texel = textureSample(fog_tex, fog_sampler, in.uv);
 
-    // Exact Reverse-Z depth occlusion against `depth_tex` (`in.clip_pos.z <= depth_val` discards
-    // occluded fragments behind geometry such as hair/walls/fences, preserving `SH2-206`),
-    // plus soft-particle intersection fade over `fade_range = in.view_z_radius.y` (`FogEnv.size`
-    // from retail `.fcl +0x04`) and background depth-fog matching (`sh2gfw_Set_DepthFog`
-    // `0x00175df0` `depth_fog_params` = `[persp_fa, persp_fb, fog_min, fog_max]`) in BOTH
-    // `ClassicPs2` and `ModernVolumetric`.
-    // Without these on `ClassicPs2`, 300 mm billboards in `ca12` (`caGB.fcl env[7]`, `500` sprites
-    // in a `+/-1500 mm` cube at `view_z = 500..3500 mm`, `subdiv = 0`) hard-slice through the well,
-    // gazebo posts, roof, and fence rails and remain ~1.7x-3.6x brighter (`fog.tex` ~`0.48..1.00`)
-    // than `0x46` `FOGCOL` (`0.2745`) when silhouetted against saturated horizon/trees (`SH2-234`).
+    // `fog.layer_transparencies.z`: `0.0` = `FogQuality::ClassicPs2`, `1.0` = `ModernVolumetric`
+    // (`fog/mod.rs`).
+    let is_modern = fog.layer_transparencies.z > 0.5;
+
+    // Mask evaluation:
+    // - `ClassicPs2`: 1:1 PS2/PC 6-vertex Gouraud Triangle Fan (`SLUS_202.28` `fog_set_defpacket`
+    //   `0x00168880` `PRIM = 0x5d`, `fogMakePacket` `0x0016bb70` `Fog/fog.c:2478-2606`;
+    //   `sh2pc.exe` `FUN_004896e0` `0x004896e0`): center vertex has full alpha, all 4 perimeter
+    //   corners have alpha `0` (`uVar7 & 0xffffff`), interpolating linearly as an L-inf pyramid
+    //   `1.0 - max(|x|, |y|)` across `local_pos in [-1, 1]^2`.
+    // - `ModernVolumetric`: circular paraboloid `1.0 - r^2` (`native-upgrade`).
+    var mask: f32;
+    if (is_modern) {
+        let r2 = dot(in.local_pos, in.local_pos);
+        if (r2 >= 1.0) {
+            discard;
+        }
+        mask = 1.0 - r2;
+    } else {
+        mask = 1.0 - max(abs(in.local_pos.x), abs(in.local_pos.y));
+        if (mask <= 0.0) {
+            discard;
+        }
+    }
+
+    // Exact Reverse-Z hardware depth occlusion against `depth_tex` (`in.clip_pos.z <= depth_val`
+    // discards occluded fragments behind geometry, matching PS2 `TEST_1 = 0x50000` `ZTE=1, ZTST=2`
+    // and PC `D3DRS_ZENABLE=1, D3DRS_ZWRITEENABLE=0`).
     let dims = textureDimensions(depth_tex);
     let px = clamp(vec2<i32>(in.clip_pos.xy), vec2<i32>(0), vec2<i32>(dims) - vec2<i32>(1));
     let depth_val = textureLoad(depth_tex, px, 0).r;
     if (in.clip_pos.z <= depth_val) {
         discard;
     }
-    var soft_fade: f32 = 1.0;
-    let is_sky = depth_val <= 1e-7;
-    var scene_view_z: f32 = fog.fog_far;
-    var ray_secant: f32 = 1.0;
-    let uv = (vec2<f32>(px) + 0.5) / vec2<f32>(dims);
-    let ray_clip = vec4<f32>(uv.x * 2.0 - 1.0, (1.0 - uv.y) * 2.0 - 1.0, select(depth_val, 0.5, is_sky), 1.0);
-    let view_pos_h = camera.inv_proj * ray_clip;
-    let view_pos = view_pos_h.xyz / max(1e-7, abs(view_pos_h.w));
-    let ray_view_z = abs(view_pos.z);
-    ray_secant = length(view_pos) / max(ray_view_z, 1e-4);
-    if (!is_sky) {
-        scene_view_z = ray_view_z;
-        let frag_view_z = in.view_z_radius.x;
-        let fade_range = max(in.view_z_radius.y, 1.0);
-        soft_fade = clamp((scene_view_z - frag_view_z) / fade_range, 0.0, 1.0);
-    }
 
     // Exact `sh2pc.exe` `FUN_00486fc0` (`0x00486fc0`, `sh2pc_00480000.c:4285-4290`):
-    // `D3DTSS_COLOROP = D3DTOP_MODULATE2X (5)` with `diffuse.rgb = 0x80/255` -> `texel.rgb * in.color_alpha.rgb`
-    // (preserving `fog.tex`'s ~0.48 soft-gray mist tone instead of pure white),
-    // and `D3DTSS_ALPHAOP = D3DTOP_MODULATE (4)` with `D3DBLEND_SRCALPHA`.
-    // Blend particle mist toward `fog.fog_color.rgb` using the active `sh2gfw_Set_DepthFog`
-    // (`0x00175df0`) saturation behind the fragment (`bg_curve`) and at the fragment (`frag_curve`),
-    // so mist silhouetted against already-saturated horizon fog (`FOGCOL`) never forms a
-    // glowing bright slab or sharp `ca12`/`cb64` clipping edge (`SH2-229`, `SH2-234`).
-    // (Note: omits `SpotlightUniforms` bind group; outdoor stages use `ambient_tint = [1, 1, 1]`.)
+    // `D3DTSS_COLOROP = D3DTOP_MODULATE2X (5)` with `diffuse.rgb = 0x80/255` -> `texel.rgb * in.color_alpha.rgb`,
+    // `D3DTSS_ALPHAOP = D3DTOP_MODULATE (4)` with `D3DBLEND_SRCALPHA`, and `D3DRS_FOGENABLE = 0`
+    // (`SLUS_202.28` `fog_set_defpacket` `0x00168880` `PRIM = 0x5d`, `FGE = 0`).
     var rgb = in.color_alpha.rgb * texel.rgb;
-    let effective_density = clamp(fog.density * fog.fog_color.a, 0.0, 2.0);
-    let use_radial = (fog.curve_type & 0x100u) != 0u;
-    let radial_scale = select(1.0, ray_secant, use_radial);
-    if (fog.fog_far > fog.fog_near + 1.0 && effective_density > 0.001) {
-        let frag_curve = eval_depth_curve(in.view_z_radius.x * radial_scale);
-        let bg_curve = select(eval_depth_curve(scene_view_z * radial_scale), 1.0, is_sky);
-        let far_blend = clamp(max(frag_curve, bg_curve) * effective_density, 0.0, 1.0);
-        rgb = mix(rgb, fog.fog_color.rgb, far_blend);
+    var soft_fade: f32 = 1.0;
+
+    // `ModernVolumetric` (`native-upgrade`) ONLY: hardware depth-buffer soft-particle intersection
+    // fade and background depth-fog horizon blend (`SH2-349`: gated out of `ClassicPs2`).
+    if (is_modern) {
+        let is_sky = depth_val <= 1e-7;
+        var scene_view_z: f32 = fog.fog_far;
+        let uv = (vec2<f32>(px) + 0.5) / vec2<f32>(dims);
+        let ray_clip = vec4<f32>(uv.x * 2.0 - 1.0, (1.0 - uv.y) * 2.0 - 1.0, select(depth_val, 0.5, is_sky), 1.0);
+        let view_pos_h = camera.inv_proj * ray_clip;
+        let view_pos = view_pos_h.xyz / max(1e-7, abs(view_pos_h.w));
+        let ray_view_z = abs(view_pos.z);
+        let ray_secant = length(view_pos) / max(ray_view_z, 1e-4);
+        if (!is_sky) {
+            scene_view_z = ray_view_z;
+            let frag_view_z = in.view_z_radius.x;
+            let fade_range = max(in.view_z_radius.y, 1.0);
+            soft_fade = clamp((scene_view_z - frag_view_z) / fade_range, 0.0, 1.0);
+        }
+
+        let effective_density = clamp(fog.density * fog.fog_color.a, 0.0, 2.0);
+        let use_radial = (fog.curve_type & 0x100u) != 0u;
+        let radial_scale = select(1.0, ray_secant, use_radial);
+        if (fog.fog_far > fog.fog_near + 1.0 && effective_density > 0.001) {
+            let frag_curve = eval_depth_curve(in.view_z_radius.x * radial_scale);
+            let bg_curve = select(eval_depth_curve(scene_view_z * radial_scale), 1.0, is_sky);
+            let far_blend = clamp(max(frag_curve, bg_curve) * effective_density, 0.0, 1.0);
+            rgb = mix(rgb, fog.fog_color.rgb, far_blend);
+        }
     }
-    let alpha = radial * texel.r * in.color_alpha.a * soft_fade;
-    if (alpha < 0.003) {
+
+    let alpha = mask * texel.r * in.color_alpha.a * soft_fade;
+    // Exact `sh2pc.exe` `FUN_00486fc0` (`0x00486fc0`): `D3DRS_ALPHATESTENABLE = 1`,
+    // `D3DRS_ALPHAFUNC = D3DCMP_GREATER (5)`, `D3DRS_ALPHAREF = 0` (`alpha_u8 > 0` = `0.5 / 255.0`).
+    if (alpha < (0.5 / 255.0)) {
         discard;
     }
     return vec4<f32>(rgb, alpha);
@@ -360,7 +378,7 @@ mod tests {
     }
 
     #[test]
-    fn particle_shader_applies_soft_fade_and_depth_fog_horizon_blend_in_classic_and_modern() {
+    fn particle_shader_gates_soft_fade_and_horizon_blend_out_of_classic_ps2() {
         let src = FogParticlePipeline::WGSL_PARTICLE_SHADER;
         assert!(
             src.contains("depth_fog_params: vec4<f32>"),
@@ -371,17 +389,32 @@ mod tests {
             "Reverse-Z hardware depth discard must protect occluded fragments (SH2-206)"
         );
         assert!(
-            !src.contains("if (fog.layer_transparencies.z > 0.5 && depth_val > 1e-7)"),
-            "soft_fade must NOT be gated off in FogQuality::ClassicPs2 (SH2-234)"
+            src.contains("let is_modern = fog.layer_transparencies.z > 0.5;")
+                && src.contains("mask = 1.0 - max(abs(in.local_pos.x), abs(in.local_pos.y));"),
+            "ClassicPs2 must use the exact PS2/PC 6-vertex Gouraud Triangle Fan L-inf pyramid mask (SLUS_202.28 fogMakePacket 0x0016bb70)"
+        );
+        assert!(
+            src.contains("if (is_modern) {\n        let is_sky = depth_val <= 1e-7;"),
+            "soft_fade and horizon far_blend must be gated strictly to ModernVolumetric (SH2-349)"
         );
         assert!(
             src.contains("fn eval_depth_curve(dist_mm: f32) -> f32")
-                && src.contains("let persp_fa = (fog.fog_far * fog.fog_near * (fog_min - fog_max)) / span;"),
-            "particles.rs must recompute sh2gfw_Set_DepthFog curve in-shader from fog_near/fog_far in lockstep with fog/shader.wgsl"
+                && src.contains(
+                    "let persp_fa = (fog.fog_far * fog.fog_near * (fog_min - fog_max)) / span;"
+                ),
+            "particles.rs must recompute sh2gfw_Set_DepthFog curve in-shader for ModernVolumetric"
         );
         assert!(
-            !src.contains("if (fog.layer_transparencies.z > 0.5 && fog.fog_far"),
-            "horizon far_blend must apply in both ClassicPs2 and ModernVolumetric (SH2-234)"
+            src.contains("if (alpha < (0.5 / 255.0))"),
+            "alpha test must match sh2pc.exe FUN_00486fc0 D3DCMP_GREATER AREF=0 (0.5 / 255.0)"
+        );
+        let sample_pos = src
+            .find("textureSample(fog_tex")
+            .expect("fog_tex textureSample present");
+        let discard_pos = src.find("discard;").expect("discard present");
+        assert!(
+            sample_pos < discard_pos,
+            "textureSample(fog_tex) must execute in uniform control flow before any discard (WGSL §14.3)"
         );
     }
 }

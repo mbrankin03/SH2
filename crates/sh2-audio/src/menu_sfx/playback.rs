@@ -454,7 +454,24 @@ mod tests {
     }
 
     #[test]
+    fn missing_or_unresolved_bank_lookups_return_none_headlessly() {
+        // Pure headless regression test (runs unconditionally on CI without an audio device):
+        // verifies that missing `sddata`, unresolved `se_id`, and absent menu/footstep slots
+        // resolve to `None` rather than substituting any fallback asset (`SH2-346`).
+        let bank = empty_bank();
+        assert!(bank.get_or_prepare_sddata(9999).is_none());
+        assert!(bank.resolve_prepared_se_id(0xDEAD).is_none());
+        assert!(bank.footstep.is_none());
+        assert!(bank.confirm.is_none());
+        assert!(bank.cursor_move.is_none());
+        assert!(bank.cancel.is_none());
+    }
+
+    #[test]
     fn missing_or_unresolved_sfx_returns_none_without_synthetic_beep() {
+        // `AudioEngine` is concrete over `kira::DefaultBackend` (`cpal`) and requires a host
+        // audio device; skip gracefully on headless runners (headless lookup coverage is enforced
+        // by `missing_or_unresolved_bank_lookups_return_none_headlessly`).
         let Ok(mut engine) = AudioEngine::new() else {
             return;
         };

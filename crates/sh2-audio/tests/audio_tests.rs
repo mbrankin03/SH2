@@ -21,6 +21,8 @@ mod audio_parity_167;
 mod beta_cut_audio;
 #[path = "suite/bgm_parity.rs"]
 mod bgm_parity;
+#[path = "suite/cutscene_bgm_tests.rs"]
+mod cutscene_bgm_tests;
 #[path = "suite/dsp_and_looping.rs"]
 mod dsp_and_looping;
 #[cfg(not(target_os = "windows"))]

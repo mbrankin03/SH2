@@ -180,16 +180,23 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         let refr_uv = clamp(screen_uv + dudv_offset, vec2<f32>(0.002, 0.002), vec2<f32>(0.998, 0.998));
         let refr_rgb = textureSample(refraction_tex, reflection_samp, refr_uv).rgb;
 
-        let caustics_uv = in.lake_uv * u_water.caustics_and_shore.y + dudv_bx2 * u_water.enhance_params.w;
-        let caustics_rgb = textureSample(caustics_tex, wrap_samp, caustics_uv).rgb;
+        // Dual counter-scrolling caustic layers (matching `forest_pond.wgsl` `SH2-307` — SH2:EE
+        // `WaterEnhancement.cpp:562` uses the same `g_WaterPondPSHandle` for both `R_FOREST_CEMETERY`
+        // and `R_TOWN_LAKE`) eliminate static Voronoi honeycomb webs and convert sRGB-authored
+        // caustics into subtle linear HDR highlights.
+        let caustics_uv_a =
+            in.lake_uv * u_water.caustics_and_shore.y + dudv_bx2 * u_water.enhance_params.w;
+        let caustics_uv_b =
+            in.lake_uv.yx * (u_water.caustics_and_shore.y * 0.73)
+                - vec2<f32>(u_water.enhance_params.y * 0.85, -u_water.enhance_params.y * 0.65)
+                - dudv_bx2 * (u_water.enhance_params.w * 0.6);
+        let caustics_a = textureSample(caustics_tex, wrap_samp, caustics_uv_a).rgb;
+        let caustics_b = textureSample(caustics_tex, wrap_samp, caustics_uv_b).rgb;
+        let caustics_srgb = caustics_a * caustics_b * 1.4;
+        let caustics_linear = caustics_srgb * caustics_srgb * u_water.caustics_and_shore.x;
 
         color = mix(refr_rgb, color, clamp(u_water.water_tint.a, 0.0, 1.0));
-        // SH2:EE `WaterEnhancement.cpp` (`g_WaterPondPSBytecode`) evaluates `r0 + caustics * spec_mult`
-        // in D3D8 sRGB space; convert linear HDR `color` -> sRGB before adding sRGB `caustics_rgb * spec_mult`
-        // and back to linear HDR (`gamma = 2.2`) so lake caustics do not blow up ~4x under HDR gamma.
-        let base_srgb = pow(max(color, vec3<f32>(0.0)), vec3<f32>(1.0 / 2.2));
-        let lit_srgb = base_srgb + caustics_rgb * u_water.caustics_and_shore.x;
-        color = pow(max(lit_srgb, vec3<f32>(0.0)), vec3<f32>(2.2));
+        color = color + caustics_linear;
         out_alpha = 1.0;
 
         // NativeEnhanced (`mode >= 1.5`): depth-buffer shoreline blending (`400.0` mm exterior).

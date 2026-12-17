@@ -111,31 +111,30 @@ pub(super) fn tick_otherworld(
             p.locked = true;
             let left_occupied =
                 flags.get(FLAG_EGG_RUST_PLACED_LEFT) || flags.get(FLAG_EGG_SCARLET_PLACED_LEFT);
-            let preferred_egg = match usize::from(p.completion_flag) {
-                crate::events::stages_act2::FLAG_SCARLET_EGG_INSERTED => Some(ITEM_SCARLET_EGG),
-                crate::events::stages_act2::FLAG_RUST_EGG_INSERTED => Some(ITEM_RUST_COLORED_EGG),
-                _ => None,
-            };
-            let egg_id = preferred_egg
-                .filter(|&id| inventory.has_item(id))
-                .or_else(|| {
-                    if inventory.has_item(ITEM_RUST_COLORED_EGG) {
+            let preferred_egg = p
+                .triggered_item_id
+                .or(match usize::from(p.completion_flag) {
+                    crate::events::stages_act2::FLAG_SCARLET_EGG_INSERTED => Some(ITEM_SCARLET_EGG),
+                    crate::events::stages_act2::FLAG_RUST_EGG_INSERTED => {
                         Some(ITEM_RUST_COLORED_EGG)
-                    } else if inventory.has_item(ITEM_SCARLET_EGG) {
+                    }
+                    _ => None,
+                });
+            let result = p.with_pre_consumed_item(inventory, |inv| {
+                let egg_id = preferred_egg.filter(|&id| inv.has_item(id)).or_else(|| {
+                    if inv.has_item(ITEM_RUST_COLORED_EGG) {
+                        Some(ITEM_RUST_COLORED_EGG)
+                    } else if inv.has_item(ITEM_SCARLET_EGG) {
                         Some(ITEM_SCARLET_EGG)
                     } else {
                         None
                     }
                 });
-            if let Some(id) = egg_id {
-                if let Some((_both_placed, se_id)) =
-                    apply_otherworld_hotel_egg(id, left_occupied, flags, inventory)
-                {
-                    out.sound_effects.push(se_id);
-                    out.active_message_id = Some(1);
-                } else {
-                    p.flag_set = false;
-                }
+                egg_id.and_then(|id| apply_otherworld_hotel_egg(id, left_occupied, flags, inv))
+            });
+            if let Some((_both_placed, se_id)) = result {
+                out.sound_effects.push(se_id);
+                out.active_message_id = Some(1);
             } else {
                 out.active_message_id = Some(1);
                 p.flag_set = false;
@@ -182,7 +181,7 @@ pub(super) fn tick_otherworld(
         // Stage 46 #1 (`0x00575910`): 3F Observation Room Dog Key (`EvProgUseDogKey`, `item 25`, `flag 516`).
         (46, 1) => {
             p.locked = true;
-            if apply_hotel_dog_key(flags, inventory) {
+            if p.with_pre_consumed_item(inventory, |inv| apply_hotel_dog_key(flags, inv)) {
                 out.sound_effects.push(SE_DOG_KEY_DOOR);
                 out.active_message_id = Some(3);
             } else {

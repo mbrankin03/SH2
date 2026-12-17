@@ -136,14 +136,16 @@ pub(super) fn tick_otherworld_bespoke(
         (25, 1) => {
             p.locked = true;
             let mut unlocked_now = false;
-            for item_id in [
-                ACT1_COMBO_COPPER_AND_LEAD_RINGS,
-                ACT1_ITEM_COPPER_RING,
-                ACT1_ITEM_LEAD_RING,
-            ] {
-                let (_, unlocked) = act1_place_ring_on_angel_door(item_id, flags, inventory);
-                unlocked_now |= unlocked;
-            }
+            p.with_pre_consumed_item(inventory, |inv| {
+                for item_id in [
+                    ACT1_COMBO_COPPER_AND_LEAD_RINGS,
+                    ACT1_ITEM_COPPER_RING,
+                    ACT1_ITEM_LEAD_RING,
+                ] {
+                    let (_, unlocked) = act1_place_ring_on_angel_door(item_id, flags, inv);
+                    unlocked_now |= unlocked;
+                }
+            });
             if unlocked_now {
                 out.sound_effects.push(ACT1_SE_ANGEL_DOOR_UNLOCK);
             }

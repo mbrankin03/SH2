@@ -175,8 +175,8 @@ fn sweep_all_cataloged_dds_cutscenes_playback_camera_voice_and_actors() {
 
     let total_cataloged = drama_demo_catalog_len();
     assert_eq!(
-        total_cataloged, 104,
-        "Expected 104 cataloged .dds cutscenes across all 5 catalogs"
+        total_cataloged, 106,
+        "Expected 106 cataloged .dds cutscenes across all 5 catalogs"
     );
 
     // Load voice.afs index once to verify every voice_afs_index() bound.

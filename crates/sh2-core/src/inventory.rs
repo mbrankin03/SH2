@@ -282,6 +282,26 @@ impl InventoryManager {
         self.counts[item_id as usize] = (cur + delta).clamp(0, MAX_ITEM_STACK as i32) as u16;
     }
 
+    /// Restores a single item (or the constituent parts of a virtual combo `86..=96` from
+    /// `ITEM_COMBOS`) that was pre-consumed by `EventEngine::step` (`EventCheck` `0x001a8330` /
+    /// `0x0048e2d8`, `consume_item == 1`) so stage riddle helpers can verify and consume it cleanly
+    /// without double-consume softlocks (`SH2-352`).
+    pub fn restore_consumed_item(&mut self, item_id: u8) {
+        if (FIRST_COMBO_ITEM_ID..=LAST_COMBO_ITEM_ID).contains(&item_id) {
+            if let Some(combo) = ITEM_COMBOS.iter().find(|c| c.result_id == item_id) {
+                if combo.consumes_parts_on_use {
+                    for &part in &combo.parts {
+                        if part != 0 {
+                            self.give_raw(part, 1);
+                        }
+                    }
+                }
+            }
+            return;
+        }
+        self.give_raw(item_id, 1);
+    }
+
     /// Sets the `Bullet Adjust` ammo pickup multiplier (`SLUS_202.28` `Event/item.c` `ItemGet`
     /// `0x001ad8d0`, `DAT_0122b395` / `sh2pc.exe` `0x49e310`, `SH2-253`).
     ///

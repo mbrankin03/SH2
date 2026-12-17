@@ -381,7 +381,9 @@ fn route_ingame_submenu_gamepad(state: &mut AppState, gp: &GamepadSnapshot, dt_s
         }
         if gp.action_triggered {
             crate::ingame_menus::handle_key_input(state, KeyCode::Enter, true);
-        } else if gp.cancel_triggered || gp.map_pressed {
+        } else if gp.cancel_triggered
+            || (gp.map_pressed && state.ingame_menus.map_viewer.no_map_message.is_none())
+        {
             crate::ingame_menus::handle_key_input(state, KeyCode::Escape, true);
             state.pad_menu_repeat.reset();
         }

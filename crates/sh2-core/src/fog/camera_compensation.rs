@@ -13,7 +13,7 @@
 //! - **Vanilla PS2 Isolation**: Strict `ClassicPs2Rail` (settled) and all cutscenes / scripted camera
 //!   overrides MUST bypass compensation unconditionally (`delta_d_mm = 0.0`, `use_radial_distance = false`).
 
-use glam::Vec3;
+use glam::{Vec2, Vec3};
 
 /// Vertical offset from James's feet to his shoulder/head pivot in SH2 world mm (`+Y` downward),
 /// matching [`crate::modern_camera::OtsCameraConfig::default`] (`-745.0` = `1.49 m` up).
@@ -73,6 +73,23 @@ impl ModernCameraFogCompensation {
 impl Default for ModernCameraFogCompensation {
     fn default() -> Self {
         Self::NONE
+    }
+}
+
+/// Computes the horizontal (XZ-plane) distance in SH2 world mm between a camera eye and the
+/// player's position (`SH2-357`).
+///
+/// Using horizontal XZ distance instead of 3D Euclidean distance prevents elevated overhead PS2
+/// rail cameras (such as `ca13` cam #1, elevated `1143 mm` above James's head) from inflating
+/// `d_rail` with vertical height and over-shifting `fog_near..fog_far` inward in OTS/FPS.
+#[inline]
+#[must_use]
+pub fn horizontal_camera_distance_mm(eye_mm: Vec3, player_pos_mm: Vec3) -> f32 {
+    let dist = Vec2::new(eye_mm.x - player_pos_mm.x, eye_mm.z - player_pos_mm.z).length();
+    if dist.is_finite() {
+        dist
+    } else {
+        0.0
     }
 }
 
@@ -187,7 +204,8 @@ impl ModernCameraFogDamper {
     }
 
     /// Steps the damper by `dt_secs` using the live PS2 Rail eye `rail_eye_mm` and player feet
-    /// position `player_pos_mm`, returning the smoothed `d_rail` in SH2 world mm.
+    /// position `player_pos_mm`, returning the smoothed horizontal XZ `d_rail` in SH2 world mm
+    /// (`SH2-357`).
     ///
     /// Snaps immediately on first sample, room change, or player teleport (`> 5000 mm`).
     pub fn step(
@@ -197,13 +215,7 @@ impl ModernCameraFogDamper {
         rail_eye_mm: Vec3,
         dt_secs: f32,
     ) -> f32 {
-        let head_pos = player_pos_mm + Vec3::new(0.0, MODERN_CAMERA_HEAD_ANCHOR_Y_MM, 0.0);
-        let raw_rail_dist = (rail_eye_mm - head_pos).length();
-        let raw_rail_dist = if raw_rail_dist.is_finite() {
-            raw_rail_dist
-        } else {
-            0.0
-        };
+        let raw_rail_dist = horizontal_camera_distance_mm(rail_eye_mm, player_pos_mm);
 
         let room_changed = self.last_room_id != room_id;
         let teleported = self.last_player_pos.is_some_and(|prev| {

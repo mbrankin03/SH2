@@ -215,8 +215,11 @@ fn shade_geometry_fragment(in: VertexOutput) -> vec4<f32> {
     }
     diffuse = diffuse + aux_parallel_diffuse;
 
-    // Up to 3 demo/room point lights (`sh2gfw_Set_DemoPointLight` `0x0017d600`) in Vanilla/SH2:EE,
-    // or full Clustered Forward+ multi-light grid with 4096x4096 shadow atlas PCSS (`SH2-11`).
+    // Clustered Forward+ multi-light grid (`SH2-11`, gated by `cluster_u.counts.y != 0u`).
+    // In Vanilla PS2 / EnhancedEdition (`cluster_u.counts.y == 0u`), BG `.map` geometry NEVER
+    // evaluates character-only `spotlight.point_positions` (`SLUS_202.28` `sh2gfw_LightSet_ForBG`
+    // `0x0017daf0` & `sh2pc.exe` `FUN_0047b3c0` `0x0047b3c0` never call `sh2gfw_Get_DemoPointLight`
+    // `0x0017d680`, which is character-only in `Chacter_Draw/sh2gfw_model_light.c:1116`, `SH2-356`).
     var point_diffuse = vec3<f32>(0.0, 0.0, 0.0);
     if (cluster_u.counts.y != 0u) {
         let frag_view_z = 1.0 / max(in.clip_position.w, 1e-6);
@@ -228,19 +231,6 @@ fn shade_geometry_fragment(in: VertexOutput) -> vec4<f32> {
             geom_norm,
             has_normal,
         );
-    } else {
-        for (var pti: u32 = 0u; pti < 3u; pti = pti + 1u) {
-            let pt_pos_near = spotlight.point_positions[pti];
-            let pt_col_far = spotlight.point_colors[pti];
-            if (pt_col_far.w > pt_pos_near.w + 1e-3) {
-                let pt_vec = pt_pos_near.xyz - in.world_pos;
-                let pt_dist = length(pt_vec);
-                let pt_dir = select(vec3<f32>(0.0, 1.0, 0.0), pt_vec / pt_dist, pt_dist > 1e-4);
-                let pt_atten = clamp((pt_col_far.w - pt_dist) / max(pt_col_far.w - pt_pos_near.w, 1e-4), 0.0, 1.0);
-                let pt_ndotl = select(1.0, max(dot(norm, pt_dir), 0.0), has_normal);
-                point_diffuse = point_diffuse + pt_col_far.xyz * (pt_ndotl * pt_atten);
-            }
-        }
     }
     diffuse = diffuse + point_diffuse;
 
@@ -264,10 +254,9 @@ fn shade_geometry_fragment(in: VertexOutput) -> vec4<f32> {
 
     if (shade_mode == 0 && spotlight.map_ambient_c19.w > 0.5) {
         // Exact `sh2pc.exe` `.map` `VS[1..8]` (`0x008ef230..0x008efb68`) + `FUN_005b2d40` (`D3DTOP_MODULATE`):
-        // - Parallel & demo point light colors (`sh2gfw_Set_DemoPointLight` `0x0017d600`) are scaled
-        //   by `4.0 * DAT_007f4120[0xc] = 0.25` (`FUN_0047a420:8121-8125`). Note that
-        //   `sh2gfw_Get_DemoPointLight` (`0x0017d680`) is character-only in `SLUS_202.28`
-        //   (`sh2gfw_model_light.c:1116`), so `point_positions` must remain zeroed during normal gameplay rooms.
+        // - Parallel & clustered room point light colors are scaled by `4.0 * DAT_007f4120[0xc] = 0.25`
+        //   (`FUN_0047a420:8121-8125`). Character-only `.dds` `DemoPointLight` (`sh2gfw_Get_DemoPointLight`
+        //   `0x0017d680`, `sh2gfw_model_light.c:1116`) is excluded from both Vanilla and Clustered BG shading.
         // - Flashlight spotlight (`!is_primary_parallel`) is scaled by `0.5` to invert `2.0 * r3` (`oD0 = 2.0 * r3`).
         let base_shader_mode = in.shader_mode & 0xffu;
         let is_dxt4_grime_glass = (in.shader_mode & 0x100u) != 0u;

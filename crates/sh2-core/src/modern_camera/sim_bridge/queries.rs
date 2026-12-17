@@ -218,12 +218,13 @@ impl SimulationCore {
         }
 
         let active_eye = self.active_camera_eye(alpha);
+        let d_active_xz = crate::fog::horizontal_camera_distance_mm(active_eye, player_pos);
         let head_pos = player_pos + Vec3::new(0.0, crate::fog::MODERN_CAMERA_HEAD_ANCHOR_Y_MM, 0.0);
-        let d_active = (active_eye - head_pos).length();
-        let delta_d_mm = (d_rail_smoothed - d_active).max(0.0);
+        let d_active_3d = (active_eye - head_pos).length();
+        let delta_d_mm = (d_rail_smoothed - d_active_xz).max(0.0);
         crate::fog::ModernCameraFogCompensation {
             delta_d_mm,
-            min_near_mm: crate::fog::modern_camera_min_near_mm(d_active),
+            min_near_mm: crate::fog::modern_camera_min_near_mm(d_active_3d),
             use_radial_distance: true,
         }
     }

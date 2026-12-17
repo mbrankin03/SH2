@@ -328,8 +328,11 @@ fn first_toilet_dof_dual_plane_separation_and_exit_cleanup() {
                     "Frame 1 9-pass Swap_Soft must strongly blur far background vs sharp near urinal (fg_diff={fg_diff:.3}, bg_diff={bg_diff:.3})"
                 );
             } else {
+                // With character-only `point_positions` excluded from Vanilla BG `.map` (`SH2-356`,
+                // `sh2gfw_LightSet_ForBG` `0x0017daf0`), the urinal ROI is lit strictly by `er01`
+                // `DrawEnvData` parallels/ambient (`fg_diff ≈ 0.66` vs `bg_diff == 0.0`).
                 assert!(
-                    fg_diff > 0.75,
+                    fg_diff > 0.5,
                     "Frame 615 9-pass Swap_Soft must strongly blur foreground urinal (fg_diff={fg_diff:.3})"
                 );
                 assert_eq!(

@@ -20,5 +20,6 @@ mod sh2_317_visuals;
 mod sh2_340_tenbou_skip;
 mod sh2_347_lighting_parity_visual;
 mod sh2_355_closet_visual_proof;
+mod sh2_356_357_visual_proof;
 mod stage4_visuals;
 mod stage5_visuals;

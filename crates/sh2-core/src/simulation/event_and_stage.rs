@@ -185,8 +185,7 @@ impl SimulationCore {
             self.footstep_triggered_since_last_poll = false;
             self.blood_footstep_triggered = false;
             if self.locomotion.state == LocomotionState::Tired {
-                self.locomotion.state = LocomotionState::Stand;
-                self.locomotion.speed_mps = 0.0;
+                self.locomotion.reset_to_stand();
                 self.last_locomotion.state = LocomotionState::Stand;
                 self.last_locomotion.linear_speed = 0.0;
             }
@@ -201,9 +200,7 @@ impl SimulationCore {
     /// (`sh2pc.exe` `0x005395a0` + `FUN_0053b4a0` `0x0053b4a0` called on cutscene exit at
     /// `0x005a078a`, `0x0059f4da`, `0x0059f5fa`).
     pub fn reset_locomotion_to_idle(&mut self) {
-        self.locomotion.speed_mps = 0.0;
-        self.locomotion.state = LocomotionState::Stand;
-        self.locomotion.direction_offset = 0.0;
+        self.locomotion.reset_to_stand();
         self.locomotion.stamina_frames = 0.0;
         self.locomotion.still_duration = 0.0;
         self.tired_breath_triggered_since_last_poll = false;
@@ -256,9 +253,7 @@ impl SimulationCore {
     /// sequence toward `target_pos` (in PS2 mm), zeroing normal locomotion velocity so James pivots
     /// cleanly from rest (`PlayerEventAnimeSet(0x65)`) instead of carrying prior sprint momentum.
     pub fn start_event_move(&mut self, target_pos: Vec3) {
-        self.locomotion.speed_mps = 0.0;
-        self.locomotion.state = LocomotionState::Stand;
-        self.locomotion.direction_offset = 0.0;
+        self.locomotion.reset_to_stand();
         self.event_move.start(target_pos);
     }
 
@@ -303,8 +298,8 @@ impl SimulationCore {
         self.prev_player_position = self.scenario.player_position;
         self.prev_player_yaw = self.scenario.player_yaw;
 
-        self.locomotion.state = out.state;
-        self.locomotion.speed_mps = self.event_move.speed_mps();
+        self.locomotion
+            .sync_external_state(out.state, self.event_move.speed_mps());
         self.last_locomotion = out;
 
         if out.footstep_triggered {
@@ -358,9 +353,7 @@ impl SimulationCore {
     /// `Walk/Run -> Idle` crossfade) advancing while gameplay input is locked during a stage event
     /// message (`SLUS_202.28` `PlayableMain` `0x0020b3c0` / `sh2pc.exe` `0x00538920`, `SH2-233`).
     pub fn tick_locked_event_idle(&mut self, dt_sec: f32) {
-        self.locomotion.speed_mps = 0.0;
-        self.locomotion.state = LocomotionState::Stand;
-        self.locomotion.direction_offset = 0.0;
+        self.locomotion.reset_to_stand();
         self.last_locomotion = LocomotionOutput {
             delta_position: Vec3::ZERO,
             turn_speed_rad_per_sec: 0.0,
@@ -401,9 +394,7 @@ impl SimulationCore {
     /// - `0x0065` ([`JamesStageClips::ITEM_PICKUP_STAND_ANIM_ID`]) or any other ID: plays
     ///   the character's standing idle clip (`JamesBasicClips::IDLE`).
     pub fn start_event_anim(&mut self, anim_id: u16) {
-        self.locomotion.speed_mps = 0.0;
-        self.locomotion.state = LocomotionState::Stand;
-        self.locomotion.direction_offset = 0.0;
+        self.locomotion.reset_to_stand();
         self.event_anim = PlayerEventAnimState::Playing {
             anim_id,
             paused: false,

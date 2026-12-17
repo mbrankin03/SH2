@@ -12,7 +12,9 @@ use crate::events::stageparts::{
     stageparts_tick, DisplayControlList, MapPartVisibilityFilter, StagePartsContext,
     StagePartsState,
 };
-use crate::events::stages_act1::{act1_eval_alltime_and_room, Act1StageId, Act1VanillaFixesConfig};
+use crate::events::stages_act1::{
+    act1_eval_alltime_and_room_with_demo, Act1StageId, Act1VanillaFixesConfig,
+};
 use crate::lighting::{lookup_draw_env, DrawEnvBgSpotlight};
 use crate::simulation::SimulationCore;
 
@@ -247,6 +249,83 @@ pub fn apply_collision_wall_commands(
     }
 }
 
+/// Evaluates the unified `.map` `geo_id` display-control visibility filter (`stageparts_tick` +
+/// Act 1 `EvAllTimeFunc` `door_overrides` + `horror_triggers` `ModelStateCommand` entries)
+/// matching `sh2pc.exe` `EvDispControlModelExec` (`0x004a2f60`) -> `SetDispOnOffMask`
+/// (`0x005b4760`).
+///
+/// Called both during `ActiveGameplay` (via [`tick_stage_runtime`]) and during resident
+/// non-gameplay phases such as `DramaDemo` (`stage_assets.rs`, `SH2-362`) so mutually-exclusive
+/// coplanar `geo_id` variants (e.g. `ap42` TV-off/TV-on walls during `kao.dds`) stay filtered.
+#[allow(clippy::too_many_arguments)]
+pub fn evaluate_map_visibility_filter(
+    sim: &SimulationCore,
+    stage_parts: &mut StagePartsState,
+    stage_id: u16,
+    numeric_room: u16,
+    cutscene_id: u16,
+    dt_sec: f32,
+    enable_sh2ee_fixes: bool,
+    horror_model_states: &[ModelStateCommand],
+) -> Option<MapPartVisibilityFilter> {
+    let has_blue_gem = sim.scenario.inventory_mgr.has_item(ITEM_ID_BLUE_GEM);
+    let sp_out = stageparts_tick(
+        stage_parts,
+        &StagePartsContext {
+            stage_id,
+            room_id: numeric_room,
+            player_y_mm: sim.scenario.player_position.y,
+            cutscene_id,
+            dt_secs: dt_sec,
+            flags: &sim.scenario.flags,
+            has_blue_gem,
+            enable_sh2ee_fixes,
+        },
+    );
+
+    let mut list = DisplayControlList::new();
+    for entry in sp_out.display_list.entries() {
+        for bit in 0..16 {
+            if (entry.bitmask & (1u16 << bit)) != 0 {
+                list.entry(entry.stage_id, entry.room_id, bit);
+            }
+        }
+        if entry.bitmask == 0 {
+            list.entry(entry.stage_id, entry.room_id, -1);
+        }
+    }
+
+    if let Some(act1) = Act1StageId::from_raw(stage_id as u8) {
+        let mut flags_snapshot = sim.scenario.flags.clone();
+        let snap = act1_eval_alltime_and_room_with_demo(
+            act1,
+            numeric_room as u8,
+            sim.scenario.player_position.to_array(),
+            0,
+            sim.scenario.flashlight_on,
+            sim.scenario.has_flashlight(),
+            Act1VanillaFixesConfig::default(),
+            &mut flags_snapshot,
+            &sim.scenario.puzzle_state,
+            cutscene_id != 0,
+        );
+        for &(geo_id, state) in &snap.door_overrides {
+            list.entry(stage_id, u16::from(geo_id), i32::from(state));
+        }
+    }
+
+    for &cmd in horror_model_states {
+        list.entry(stage_id, u16::from(cmd.model_id), i32::from(cmd.state));
+    }
+
+    let filter: MapPartVisibilityFilter = list.exec();
+    if filter.masks().is_empty() {
+        None
+    } else {
+        Some(filter)
+    }
+}
+
 /// Evaluates unified per-frame stage runtime hooks (`stageparts_tick`, `act1` `door_overrides`,
 /// `horror_triggers` `model_states` + `collision_commands`, `StageModelManager::tick`, and
 /// `DrawEnvData` Room 205 / `ru05` / `ru09` BG fake spotlights).
@@ -270,61 +349,16 @@ pub fn tick_stage_runtime(
     //    a) `stageparts_tick` (all stages: Town traffic lights + story/puzzle switches),
     //    b) Act 1 `EvAllTimeFunc` `door_overrides` (non-mutating snapshot),
     //    c) `horror_triggers` `ModelStateCommand` entries (`EvDispControlModelEntry` `0x004a2f10`).
-    let has_blue_gem = sim.scenario.inventory_mgr.has_item(ITEM_ID_BLUE_GEM);
-    let sp_out = stageparts_tick(
+    effects.map_visibility_filter = evaluate_map_visibility_filter(
+        sim,
         stage_parts,
-        &StagePartsContext {
-            stage_id,
-            room_id: numeric_room,
-            player_y_mm: sim.scenario.player_position.y,
-            cutscene_id: 0,
-            dt_secs: dt_sec,
-            flags: &sim.scenario.flags,
-            has_blue_gem,
-            enable_sh2ee_fixes,
-        },
+        stage_id,
+        numeric_room,
+        0,
+        dt_sec,
+        enable_sh2ee_fixes,
+        horror_model_states,
     );
-
-    let mut list = DisplayControlList::new();
-    for entry in sp_out.display_list.entries() {
-        for bit in 0..16 {
-            if (entry.bitmask & (1u16 << bit)) != 0 {
-                list.entry(entry.stage_id, entry.room_id, bit);
-            }
-        }
-        if entry.bitmask == 0 {
-            list.entry(entry.stage_id, entry.room_id, -1);
-        }
-    }
-
-    if let Some(act1) = Act1StageId::from_raw(stage_id as u8) {
-        let mut flags_snapshot = sim.scenario.flags.clone();
-        let snap = act1_eval_alltime_and_room(
-            act1,
-            numeric_room as u8,
-            sim.scenario.player_position.to_array(),
-            0,
-            sim.scenario.flashlight_on,
-            sim.scenario.has_flashlight(),
-            Act1VanillaFixesConfig::default(),
-            &mut flags_snapshot,
-            &sim.scenario.puzzle_state,
-        );
-        for &(geo_id, state) in &snap.door_overrides {
-            list.entry(stage_id, u16::from(geo_id), i32::from(state));
-        }
-    }
-
-    for &cmd in horror_model_states {
-        list.entry(stage_id, u16::from(cmd.model_id), i32::from(cmd.state));
-    }
-
-    let filter: MapPartVisibilityFilter = list.exec();
-    effects.map_visibility_filter = if filter.masks().is_empty() {
-        None
-    } else {
-        Some(filter)
-    };
 
     // 3. Tick animated stage-placed `.mdl` props (`stagemdl.c`).
     let mdl_out = stage_models.tick(&StageModelTickInput {

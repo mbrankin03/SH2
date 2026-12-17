@@ -29,10 +29,11 @@ fn event_flags_fingerprint(flags: &sh2_core::EventFlags) -> u64 {
 ///
 /// - In live campaign mode (`state.campaign_orchestrator.is_some()`): forwards the unified
 ///   [`sh2_core::events::stageparts::MapPartVisibilityFilter`] emitted by `sh2-core::campaign`
-///   (`stageparts_tick` + Act 1 `door_overrides` + `horror_triggers` `model_states`).
-/// - During cutscenes (`cutscene_active`): clears gameplay display-control overrides.
-/// - In standalone test rooms (no `CampaignOrchestrator`): evaluates Act 1 `door_overrides`
-///   guarded by a dirty key `(cutscene_active, stage, room_id, flags_hash)`.
+///   (`stageparts_tick` + Act 1 `door_overrides` + `horror_triggers` `model_states`), including
+///   during `DramaDemo` cutscenes (`sh2pc.exe` `stg_apart_e2f` `EvAllTime` `0x0059bc42..0x0059bd05`
+///   -> `EvDispControlModelExec` `0x004a2f60` -> `SetDispOnOffMask` `0x005b4760`, `SH2-362`).
+/// - In standalone test rooms (no `CampaignOrchestrator`): clears overrides during cutscenes,
+///   otherwise evaluates Act 1 `door_overrides` guarded by `(cutscene_active, stage, room_id, flags_hash)`.
 pub(super) fn sync_map_geo_visibility_overrides(
     state: &mut AppState,
     is_ob01: bool,
@@ -40,19 +41,21 @@ pub(super) fn sync_map_geo_visibility_overrides(
     cutscene_active: bool,
     player_pos: glam::Vec3,
 ) {
+    if state.campaign_orchestrator.is_some() {
+        // Unified campaign visibility filter is synced directly from `CampaignEffects` in
+        // `campaign_room/effects.rs` (persisting across `DramaDemo` cutscenes per `sh2pc.exe`
+        // `SetDispOnOffMask` `0x005b4760` so mutually-exclusive coplanar `geo_id` variants like
+        // `ap42` TV-off/TV-on walls never Z-fight during `kao.dds`, `SH2-362`); clear the
+        // standalone dirty key so any future test room re-evaluates cleanly.
+        state.last_map_geo_vis_key = None;
+        return;
+    }
+
     if cutscene_active {
         if state.last_map_geo_vis_key != Some((true, None, 0, 0)) {
             state.last_map_geo_vis_key = Some((true, None, 0, 0));
             state.render_ctx.set_map_visibility_filter(None);
         }
-        return;
-    }
-
-    if state.campaign_orchestrator.is_some() {
-        // Unified campaign visibility filter is synced directly from `CampaignEffects` in
-        // `campaign_room/effects.rs`; clear the standalone dirty key so any future test room
-        // re-evaluates cleanly.
-        state.last_map_geo_vis_key = None;
         return;
     }
 

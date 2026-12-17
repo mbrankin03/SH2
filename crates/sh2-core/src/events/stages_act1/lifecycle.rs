@@ -341,7 +341,8 @@ pub fn act1_apply_ph_battle_end(flags: &mut EventFlags) {
     flags.set(526, true);
 }
 
-/// Evaluates `EvRoomInit`, `EvSoundCallAfterLoad`, and `EvAllTimeFunc` for an Act 1 stage & room.
+/// Evaluates `EvRoomInit`, `EvSoundCallAfterLoad`, and `EvAllTimeFunc` for an Act 1 stage & room
+/// during active gameplay (`demo_active = false`).
 #[allow(clippy::too_many_arguments)]
 pub fn act1_eval_alltime_and_room(
     stage: Act1StageId,
@@ -353,6 +354,37 @@ pub fn act1_eval_alltime_and_room(
     fixes: Act1VanillaFixesConfig,
     flags: &mut EventFlags,
     puzzle: &PuzzleState,
+) -> Act1LifecycleSnapshot {
+    act1_eval_alltime_and_room_with_demo(
+        stage,
+        room_id,
+        player_pos_mm,
+        active_bgm_id,
+        event_flashlight_on,
+        player_status_flashlight_on,
+        fixes,
+        flags,
+        puzzle,
+        false,
+    )
+}
+
+/// Evaluates `EvRoomInit`, `EvSoundCallAfterLoad`, and `EvAllTimeFunc` for an Act 1 stage & room,
+/// passing `demo_active` (`DAT_00932194 & 0x40`) so cutscene-gated display-control entries such as
+/// `Act1StageId::Forest` group `0x0a` (`ca10`, `sh2pc.exe` `0x0059fcf0`) stay visible during
+/// `DramaDemo` cutscenes (`SH2-362`).
+#[allow(clippy::too_many_arguments)]
+pub fn act1_eval_alltime_and_room_with_demo(
+    stage: Act1StageId,
+    room_id: u8,
+    player_pos_mm: [f32; 3],
+    active_bgm_id: u32,
+    event_flashlight_on: bool,
+    player_status_flashlight_on: bool,
+    fixes: Act1VanillaFixesConfig,
+    flags: &mut EventFlags,
+    puzzle: &PuzzleState,
+    demo_active: bool,
 ) -> Act1LifecycleSnapshot {
     let mut snap = Act1LifecycleSnapshot {
         bgm_control_mask: act1_eval_bgm_control(stage, flags, active_bgm_id),
@@ -383,10 +415,11 @@ pub fn act1_eval_alltime_and_room(
             }
             // `0x0059fcf0` (`EvAllTime`): `EvDispControlModelEntry` (`0x004a2f10`) for:
             // - group `0x14` (`ca20`): `0` when `flag(12)` (NG+ log pile), `-1` on first playthrough.
-            // - group `0x0a` (`ca10`): `-1` during gameplay (`0` only when `DAT_00932194 & 0x40` demo active).
+            // - group `0x0a` (`ca10`): `-1` during gameplay (`0` when `DAT_00932194 & 0x40` demo active).
             snap.door_overrides
                 .push((0x14, if flags.get(12) { 0 } else { -1 }));
-            snap.door_overrides.push((0x0a, -1));
+            snap.door_overrides
+                .push((0x0a, if demo_active { 0 } else { -1 }));
         }
         Act1StageId::ApartE2f => {
             if room_id == ACT1_ROOM_APT_E_208 {

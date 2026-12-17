@@ -51,6 +51,7 @@ pub(crate) fn update_weather_and_lens_flare(
     );
     update_broken_glass(
         state,
+        alpha,
         dt_secs,
         cam_eye,
         view_mat,
@@ -161,6 +162,7 @@ fn update_rain(
 #[allow(clippy::too_many_arguments)]
 fn update_broken_glass(
     state: &mut AppState,
+    alpha: f32,
     dt_secs: f32,
     cam_eye: Vec3,
     view_mat: Mat4,
@@ -216,7 +218,7 @@ fn update_broken_glass(
             continue;
         }
         if let sh2_core::ai::ActiveEnemy::RoomInsect(ref ctrl) = enemy.controller {
-            let pair = GpuFxQuad::from_room_insect_pair(ctrl);
+            let pair = GpuFxQuad::from_room_insect_pair_interpolated(ctrl, alpha);
             state.insect_quad_scratch.extend_from_slice(&pair);
         }
     }

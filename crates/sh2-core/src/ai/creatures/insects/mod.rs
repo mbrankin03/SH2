@@ -12,11 +12,31 @@
 //!   - `enINSMove` (`0x004abc10`): wall check only in `Stay` (`state == 4`).
 //!   - Sound `0x49b2` volume `0.6 -> 1.0` (`0x004abf3e`).
 
+mod ambient_fly;
+
+pub use ambient_fly::{sh_sway_1f, AmbientFlyController};
+
 use crate::ai::creatures::{xz_dist, CreatureStats};
 use crate::ai::sensory::{normalize_angle, PerceivableTarget};
 use crate::collision::CollisionWorld;
 use glam::{Mat3, Vec3};
 use serde::{Deserialize, Serialize};
+
+/// Discrete 30 Hz spring-recurrence tick interval (`enINSMove` `SLUS_202.28` `0x0027de00` /
+/// `sh2pc.exe` `FUN_004abc10` `0x004abc10`, executed once per 30 Hz game frame).
+pub const INSECT_SPRING_TICK_SECS: f32 = 1.0 / 30.0;
+
+/// Vertical & speed-acceleration `shSway1f` turbulence amplitude (`0xc37a0000 = -250.0`,
+/// `enINSMove` `SLUS_202.28` `0x0027de00` lines 485 & 495 / `sh2pc.exe` `0x004abc10` lines 8421 & 8439).
+pub const INSECT_SWAY_VEL_AMP: f32 = -250.0;
+
+/// Companion orbit-radius `shSway1f` turbulence amplitude (`0xc0a00000 = -5.0`,
+/// `enINSMove` `SLUS_202.28` `0x0027de00` line 530 / `sh2pc.exe` `0x004abc10` line 8482).
+pub const INSECT_SWAY_WING_AMP: f32 = -5.0;
+
+/// Hyperbolic `shSway1f` sharpness parameter (`0x3dcccccd = 0.1`,
+/// `enINSMove` `SLUS_202.28` `0x0027de00` / `sh2pc.exe` `0x004abc10`).
+pub const INSECT_SWAY_SHARPNESS: f32 = 0.1;
 
 /// Insect billboard size in PS2 world mm (`enSetSize(0x42480000)` = `50.0` mm in
 /// `enINSInitData` `SLUS_202.28 0x0027d0b0` & `enSetInsect` `0x0027d210`).
@@ -119,6 +139,10 @@ pub enum InsectState {
 pub struct RoomInsectController {
     pub id: u32,
     pub position: Vec3,
+    /// Previous fixed-tick primary position for high-refresh render interpolation (`SH2-362`).
+    pub prev_position: Vec3,
+    /// Previous fixed-tick companion position for high-refresh render interpolation (`SH2-362`).
+    pub prev_companion_position: Vec3,
     pub home_pos: Vec3,
     pub yaw: f32,
     pub state: InsectState,
@@ -128,11 +152,18 @@ pub struct RoomInsectController {
     pub accel_speed: f32,
     pub speed_acc: f32,
     pub vel_y: f32,
+    /// Per-frame world velocity integrated by `enMoveExec` (`+0x30..+0x3c`, zeroed by
+    /// `enINSCheckWall` `0x0027e0e0` / `0x004aba60` without zeroing `speed_mm_s`).
+    pub frame_vel: Vec3,
     pub ang_vel: f32,
     pub timer_ticks: f32,
     pub escape_idx: usize,
     pub wing_amp: f32,
     pub wing_vel: f32,
+    /// Deterministic per-moth LCG seed for `shSway1f` (`SLUS_202.28` `0x0016f080` / `sh2pc` `0x00448770`).
+    pub rng_seed: u32,
+    /// Accumulator normalizing the 30 Hz `enINSMove` spring recurrence when stepped at 60 Hz (`SH2-362`).
+    spring_accum_secs: f32,
     /// 2×2 sprite-sheet animation timer (`+0x14`, period `0x2580`, `enINSAnimeExec` `0x0027e270`).
     pub anim_timer: i32,
     /// Q12 sprite-sheet animation speed (`+0x0c`, default `0x0400`, `enINSInitData` `0x0027d0b0`).
@@ -158,9 +189,21 @@ impl RoomInsectController {
         let unit = |h: u32| ((h as f32) / (u32::MAX as f32)) * 2.0 - 1.0;
         let init_timer = ((h1 >> 4) as i32).rem_euclid(INSECT_ANIM_PERIOD);
         let init_frame = ((init_timer / INSECT_ANIM_FRAME_DIVISOR) & 3) as u8;
+        let orbit_angles = Vec3::new(
+            unit(h1) * std::f32::consts::PI,
+            unit(h2) * std::f32::consts::PI,
+            unit(h3) * std::f32::consts::PI,
+        );
+        let wing_amp = 25.0;
+        let init_rot = Mat3::from_rotation_x(orbit_angles.x)
+            * Mat3::from_rotation_y(orbit_angles.y)
+            * Mat3::from_rotation_z(orbit_angles.z);
+        let init_companion = position + init_rot * Vec3::splat(wing_amp);
         Self {
             id,
             position,
+            prev_position: position,
+            prev_companion_position: init_companion,
             home_pos: position,
             yaw: normalize_angle(yaw),
             state: if is_leader {
@@ -174,19 +217,18 @@ impl RoomInsectController {
             accel_speed: 500.0,
             speed_acc: 0.0,
             vel_y: 0.0,
+            frame_vel: Vec3::ZERO,
             ang_vel: 0.0,
             timer_ticks: 15.0,
             escape_idx: 0,
-            wing_amp: 25.0,
+            wing_amp,
             wing_vel: 0.0,
+            rng_seed: (h1 ^ h2 ^ h3 ^ 0x1357_9bdf) & 0x7fff_ffff,
+            spring_accum_secs: INSECT_SPRING_TICK_SECS,
             anim_timer: init_timer,
             anim_speed_q12: INSECT_ANIM_DEFAULT_SPEED_Q12,
             anim_frame: init_frame,
-            orbit_angles: Vec3::new(
-                unit(h1) * std::f32::consts::PI,
-                unit(h2) * std::f32::consts::PI,
-                unit(h3) * std::f32::consts::PI,
-            ),
+            orbit_angles,
             orbit_ang_vel: Vec3::new(
                 unit(h2 ^ 0x5555_aaaa) * 4.0 * std::f32::consts::PI,
                 unit(h3 ^ 0xaaaa_5555) * 4.0 * std::f32::consts::PI,
@@ -257,6 +299,8 @@ impl RoomInsectController {
         collision: Option<&CollisionWorld>,
         dt: f32,
     ) {
+        self.prev_position = self.position;
+        self.prev_companion_position = self.companion_position();
         let ticks = dt * 60.0;
 
         match self.state {
@@ -334,7 +378,15 @@ impl RoomInsectController {
             }
 
             InsectState::Stay => {
-                if target.is_flashlight_on {
+                // `enINSCtrlStay` (`SLUS_202.28` `0x0027dc70` lines 445–464): only fly toward
+                // `player_pos + forward * 600mm` when the flashlight is on AND `enCheckHitEyes`
+                // (`0x00145540`) reports unobstructed line-of-sight (`< 0.0`, no wall hit).
+                let has_los = collision.is_none_or(|world| {
+                    world
+                        .check_hit_eyes_only_wall(self.position, target.position)
+                        .is_none()
+                });
+                if target.is_flashlight_on && has_los {
                     let goal = Vec3::new(
                         target.position.x + target.yaw.sin() * 600.0,
                         self.home_pos.y,
@@ -344,21 +396,26 @@ impl RoomInsectController {
                 } else {
                     self.move_spring(0.9, 0.087_266_46, 500.0, self.home_pos, dt);
                 }
-                // `enINSCtrlStay` `0x0027dc70`: triples vertical velocity (`vel.y *= 3.0`).
-                self.position.y += self.vel_y * 2.0 * dt;
             }
         }
 
-        // Retail PC `sh2pc.exe` `FUN_004abc10` (`0x004abc10`, line 8487): gate `enINSCheckWall`
-        // (`SLUS 0x0027e0e0` / `sh2pc 0x004aba60`) strictly to `InsectState::Stay` (`state == 4`).
+        // Retail PC `sh2pc.exe` `FUN_004abc10` (`0x004abc10`, line 8487): `enINSCheckWall`
+        // (`SLUS 0x0027e0e0` / `sh2pc 0x004aba60`) runs inside `enINSMove` BEFORE `enMoveExec`
+        // (`SLUS 0x0027d540` line 246) and is gated strictly to `InsectState::Stay` (`state == 4`).
         if self.state == InsectState::Stay {
             if let Some(world) = collision {
                 self.check_wall(world);
             }
+            // `enINSCtrlStay` (`SLUS 0x0027dc70` line 466): triples vertical frame velocity
+            // (`vel.y *= 3.0`) after `enINSMove` / `enINSCheckWall` and before `enMoveExec`.
+            self.frame_vel.y *= 3.0;
         }
 
         // `enINSAnimeExec` (`SLUS 0x0027e270`): advance 2×2 `fly1.tbn2` sprite-sheet frame.
         self.tick_anime(dt);
+
+        // `enMoveExec` (`SLUS 0x0027d540` line 246): integrate position from `frame_vel` (`+0x30..+0x3c`).
+        self.position += self.frame_vel * dt;
     }
 
     /// Advances the 2×2 sprite-sheet frame ticker (`enINSAnimeExec` `SLUS_202.28 0x0027e270`).
@@ -382,6 +439,19 @@ impl RoomInsectController {
             * Mat3::from_rotation_y(self.orbit_angles.y)
             * Mat3::from_rotation_z(self.orbit_angles.z);
         self.position + rot * Vec3::splat(self.wing_amp)
+    }
+
+    /// Returns `(primary_pos, companion_pos)` linearly interpolated between the previous and
+    /// current fixed simulation tick by `alpha ∈ [0, 1]` for jitter-free high-refresh rendering
+    /// (`SH2-362`).
+    #[must_use]
+    pub fn interpolated_positions(&self, alpha: f32) -> (Vec3, Vec3) {
+        let t = alpha.clamp(0.0, 1.0);
+        (
+            self.prev_position.lerp(self.position, t),
+            self.prev_companion_position
+                .lerp(self.companion_position(), t),
+        )
     }
 
     /// Raycasts `±500.0` mm along `self.yaw` against `.cld` walls and pushes back `50.0` mm
@@ -415,12 +485,18 @@ impl RoomInsectController {
             return false;
         }
         self.position = pushed_pos;
-        self.vel_y = 0.0;
-        self.speed_mm_s = 0.0;
+        // `enINSCheckWall` (`SLUS 0x0027e0e0` lines 606–609 / `sh2pc 0x004aba60` lines 8393–8396):
+        // zeroes the frame velocity vector (`+0x30..+0x3c`) before `enMoveExec`, leaving
+        // `speed_mm_s` (`+0xc8`) intact so the next tick does not snap from `0` to `min_s`.
+        self.frame_vel = Vec3::ZERO;
         true
     }
 
-    /// Spring-damper flight step (`enINSMove` `SLUS 0x0027de00`).
+    /// Spring-damper flight step (`enINSMove` `SLUS 0x0027de00` / `sh2pc 0x004abc10`).
+    ///
+    /// Steps the 30 Hz discrete spring recurrences (with all 3 `shSway1f` turbulence terms) at
+    /// [`INSECT_SPRING_TICK_SECS`] (`1/30 s`) and writes `self.frame_vel` (`+0x30..+0x3c`) for
+    /// `enMoveExec` (`SLUS 0x0027d540` line 246).
     fn move_spring(
         &mut self,
         damp: f32,
@@ -429,31 +505,70 @@ impl RoomInsectController {
         target_pos: Vec3,
         dt: f32,
     ) {
-        let ticks = dt * 60.0;
-        let dx = target_pos.x - self.position.x;
-        let dz = target_pos.z - self.position.z;
-        let dir = dx.atan2(dz);
+        self.spring_accum_secs += dt.max(0.0);
+        let mut ran_step = false;
+        while self.spring_accum_secs >= INSECT_SPRING_TICK_SECS {
+            self.spring_accum_secs -= INSECT_SPRING_TICK_SECS;
+            ran_step = true;
 
-        self.vel_y = (self.vel_y - (self.position.y - target_pos.y) * 0.05) * 0.95;
-        self.ang_vel = normalize_angle(dir - self.yaw) * 0.1 + self.ang_vel * damp;
-        let desired = normalize_angle(self.yaw + self.ang_vel);
-        let step =
-            normalize_angle(desired - self.yaw).clamp(-turn_speed * ticks, turn_speed * ticks);
-        self.yaw = normalize_angle(self.yaw + step);
+            let dx = target_pos.x - self.position.x;
+            let dz = target_pos.z - self.position.z;
+            let dir = dx.atan2(dz);
 
-        self.speed_acc = (self.speed_acc - (self.speed_mm_s - target_speed) * 0.1) * 0.98;
-        let min_s = target_speed * 0.5;
-        let max_s = target_speed * 2.0;
-        let next_s = self.speed_mm_s + self.speed_acc;
-        if next_s < min_s || next_s > max_s {
-            self.speed_mm_s = next_s.clamp(min_s, max_s);
-            self.speed_acc = 0.0;
-        } else {
-            self.speed_mm_s = next_s;
+            // `enINSMove` line 485 (`sh2pc` line 8421): `shSway1f(-250.0, 0.1)` on `vel_y`.
+            let sway_y = sh_sway_1f(
+                &mut self.rng_seed,
+                INSECT_SWAY_VEL_AMP,
+                INSECT_SWAY_SHARPNESS,
+            );
+            self.vel_y = ((self.vel_y + sway_y) - (self.position.y - target_pos.y) * 0.05) * 0.95;
+
+            // `enINSMove` lines 490–494 + `enMoveAngle` (`0x00143980`: `turn_speed * 60.0 * dt`).
+            self.ang_vel = normalize_angle(dir - self.yaw) * 0.1 + self.ang_vel * damp;
+            let desired = normalize_angle(self.yaw + self.ang_vel);
+            let max_turn = turn_speed * 60.0 * INSECT_SPRING_TICK_SECS;
+            let step = normalize_angle(desired - self.yaw).clamp(-max_turn, max_turn);
+            self.yaw = normalize_angle(self.yaw + step);
+
+            // `enINSMove` line 495 (`sh2pc` line 8439): `shSway1f(-250.0, 0.1)` on `speed_acc`.
+            let sway_spd = sh_sway_1f(
+                &mut self.rng_seed,
+                INSECT_SWAY_VEL_AMP,
+                INSECT_SWAY_SHARPNESS,
+            );
+            self.speed_acc =
+                ((self.speed_acc + sway_spd) - (self.speed_mm_s - target_speed) * 0.1) * 0.98;
+            let min_s = target_speed * 0.5;
+            let max_s = target_speed * 2.0;
+            let next_s = self.speed_mm_s + self.speed_acc;
+            if next_s < min_s || next_s > max_s {
+                self.speed_mm_s = next_s.clamp(min_s, max_s);
+                self.speed_acc = 0.0;
+            } else {
+                self.speed_mm_s = next_s;
+            }
+
+            // `enINSMove` line 530 (`sh2pc` line 8482): `shSway1f(-5.0, 0.1)` on `wing_vel`.
+            let sway_wing = sh_sway_1f(
+                &mut self.rng_seed,
+                INSECT_SWAY_WING_AMP,
+                INSECT_SWAY_SHARPNESS,
+            );
+            self.wing_vel = ((self.wing_vel + sway_wing) - (self.wing_amp - 25.0) * 0.05) * 0.95;
+            self.wing_amp += self.wing_vel;
         }
 
-        self.wing_vel = (self.wing_vel - (self.wing_amp - 25.0) * 0.05) * 0.95;
-        self.wing_amp += self.wing_vel;
+        // Refresh `frame_vel` (`+0x30..+0x3c`) so `enMoveExec` integrates smoothly every tick.
+        if ran_step || self.frame_vel == Vec3::ZERO {
+            self.frame_vel = Vec3::new(
+                self.yaw.sin() * self.speed_mm_s,
+                self.vel_y,
+                self.yaw.cos() * self.speed_mm_s,
+            );
+        } else {
+            // Keep `frame_vel.y` un-tripled before `Stay` applies `* 3.0`.
+            self.frame_vel.y = self.vel_y;
+        }
 
         // `enINSMove` (`0x0027de00`, lines 512–529): advance 3D companion orbit Euler angles.
         self.orbit_angles = Vec3::new(
@@ -461,74 +576,6 @@ impl RoomInsectController {
             normalize_angle(self.orbit_angles.y + self.orbit_ang_vel.y * dt),
             normalize_angle(self.orbit_angles.z + self.orbit_ang_vel.z * dt),
         );
-
-        self.position.x += self.yaw.sin() * self.speed_mm_s * dt;
-        self.position.y += self.vel_y * dt;
-        self.position.z += self.yaw.cos() * self.speed_mm_s * dt;
-    }
-}
-
-/// Ambient Fly / Moth controller (`en_fly.c`: `flyInit` `0x001db2a0`, `flyMove` `0x001db3c0` / `sh2pc 0x005b6eb0`).
-#[derive(Debug, Clone)]
-pub struct AmbientFlyController {
-    pub position: Vec3,
-    pub base_y: f32,
-    pub min_y: f32,
-    pub max_y: f32,
-    pub yaw: f32,
-    pub vel_y: f32,
-    pub yaw_acc: f32,
-    pub yaw_off: f32,
-    /// 2×2 sprite-sheet animation timer (`enINSAnimeExec` `0x0027e270`).
-    pub anim_timer: i32,
-    /// Q12 animation speed (`0x0400` default).
-    pub anim_speed_q12: i16,
-    /// Current 2×2 `fly1.tbn2` quadrant index `0..=3`.
-    pub anim_frame: u8,
-}
-
-impl AmbientFlyController {
-    /// Initialize ambient fly (`flyInit` `SLUS 0x001db2a0`).
-    pub fn new(position: Vec3, initial_yaw: f32) -> Self {
-        Self {
-            position,
-            base_y: position.y,
-            min_y: position.y - 500.0,
-            max_y: position.y + 500.0,
-            yaw: normalize_angle(initial_yaw),
-            vel_y: 0.0,
-            yaw_acc: 0.0,
-            yaw_off: 0.0,
-            anim_timer: 0,
-            anim_speed_q12: INSECT_ANIM_DEFAULT_SPEED_Q12,
-            anim_frame: 0,
-        }
-    }
-
-    /// Execute one tick of `flyMove` (`SLUS 0x001db3c0` / `sh2pc 0x005b6eb0`, 0% drift).
-    ///
-    /// - `sway_y`: sample in `[-25.0, 25.0]` matching `shSway1f(-25.0, 0.1)`.
-    /// - `sway_yaw`: sample in `[-0.034906585, 0.034906585]` (`±2°`) matching `shSway1f(-0.034906585, 0.1)`.
-    pub fn update(&mut self, sway_y: f32, sway_yaw: f32, dt: f32) {
-        self.vel_y = ((self.vel_y + sway_y) - (self.position.y - self.base_y) * 0.01) * 0.95;
-        self.position.y = (self.position.y + self.vel_y).clamp(self.min_y, self.max_y);
-
-        self.yaw_acc = ((self.yaw_acc + sway_yaw) - self.yaw_off * 0.01) * 0.95;
-        self.yaw_off = (self.yaw_off + self.yaw_acc) * 0.95;
-
-        let step = self.yaw_off.clamp(-0.261_799_4, 0.261_799_4);
-        self.yaw = normalize_angle(self.yaw + step);
-
-        // Moves at 1500.0 mm/s (`flyMove` `0x001db3c0` / `0x005b6eb0`).
-        self.position.x += self.yaw.sin() * (dt * 1500.0);
-        self.position.z += self.yaw.cos() * (dt * 1500.0);
-        self.anim_frame = step_insect_anime(&mut self.anim_timer, self.anim_speed_q12, dt);
-    }
-
-    /// Returns the active 2×2 `fly1.tbn2` UV quadrant `[u_min, v_min, u_max, v_max]`.
-    #[must_use]
-    pub const fn uv_quadrant(&self) -> [f32; 4] {
-        insect_uv_quadrant(self.anim_frame)
     }
 }
 

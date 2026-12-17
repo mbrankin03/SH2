@@ -299,6 +299,20 @@ impl GpuFxQuad {
         ]
     }
 
+    /// Converts a [`RoomInsectController`] into its dual billboard pair linearly interpolated
+    /// between the previous and current fixed simulation tick by `alpha ∈ [0, 1]` (`SH2-362`).
+    #[must_use]
+    pub fn from_room_insect_pair_interpolated(
+        ctrl: &RoomInsectController,
+        alpha: f32,
+    ) -> [Self; 2] {
+        let (primary, companion) = ctrl.interpolated_positions(alpha);
+        [
+            Self::from_insect(primary, ctrl.anim_frame),
+            Self::from_insect(companion, ctrl.anim_frame),
+        ]
+    }
+
     /// Converts an [`AmbientFlyController`] (`en_fly.c`) into a `fly1.tbn2` billboard quad.
     #[must_use]
     pub fn from_ambient_fly(fly: &AmbientFlyController) -> Self {

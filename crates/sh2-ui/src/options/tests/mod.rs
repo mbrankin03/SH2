@@ -20,7 +20,7 @@ fn test_options_tab_switching_and_editing() {
     menu.navigate_vertical(1); // Advanced Options
     assert!(menu.enter_submenu());
     assert_eq!(menu.active_tab, OptionsTab::Video);
-    assert_eq!(menu.item_count(), 39);
+    assert_eq!(menu.item_count(), 40);
 
     // Verify Font Renderer toggle (index 34, `SH2-124`)
     menu.selected_index = 34;

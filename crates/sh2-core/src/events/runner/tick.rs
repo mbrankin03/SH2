@@ -74,6 +74,8 @@ impl StageProgramRunner {
         active_elevator: Option<&mut Option<MultiFloorElevatorPanel>>,
     ) -> bool {
         self.sound_effects.clear();
+        self.looping_se_starts.clear();
+        self.looping_se_volumes.clear();
         self.stop_sound_effects.clear();
         self.positional_sound_effects.clear();
         self.scripted_enemy_spawns.clear();
@@ -114,6 +116,8 @@ impl StageProgramRunner {
             self.message_var_slots = slots;
         }
         self.sound_effects.extend(out.sound_effects);
+        self.looping_se_starts.extend(out.looping_se_starts);
+        self.looping_se_volumes.extend(out.looping_se_volumes);
         self.stop_sound_effects.extend(out.stop_sound_effects);
         self.positional_sound_effects
             .extend(out.positional_sound_effects);

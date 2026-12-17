@@ -35,6 +35,9 @@ pub(crate) struct ActiveDramaDemoSession {
     pub loaded_sh2ee_world_fixes: bool,
     /// Stateful 8-shot handgun flash tracker for Stage 9 `sankaku1` (`demo_no == 14`, `0x008e0f60`).
     pub closet_gunshot_tracker: sh2_core::ClosetGunshotTracker,
+    /// One-shot guard for Stage 7 `ev_prog[6]` (`sh2pc.exe` `0x0059a6c4..0x0059a6f6`, `demo_no == 12`
+    /// `clock_push.dds`): fires `SeCallPos(0x3e84, 1.0f, 0x8e3028, 0)` once `scene_frame > 30.0` (`SH2-369`).
+    pub clock_push_se_fired: bool,
     /// Cached world-space `(muzzle_pos_mm, muzzle_dir)` from `i_handgun_pos` bone 0 (`FUN_00545bc0`).
     pub cached_handgun_muzzle_ray: Option<(glam::Vec3, glam::Vec3)>,
     /// Cached world-space `(pocket_pos_mm, pocket_dir)` from `hhh_jms_pos` bone 3
@@ -253,6 +256,7 @@ pub(crate) fn open_drama_demo_session(
         loaded_quality: quality,
         loaded_sh2ee_world_fixes: enable_sh2ee_world_fixes,
         closet_gunshot_tracker: sh2_core::ClosetGunshotTracker::default(),
+        clock_push_se_fired: false,
         cached_handgun_muzzle_ray: None,
         cached_james_chest_light: None,
         catalog_index: idx,

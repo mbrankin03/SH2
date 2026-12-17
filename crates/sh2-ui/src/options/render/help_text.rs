@@ -30,6 +30,9 @@ pub(crate) fn option_help_text(tab: OptionsTab, name: &str) -> &'static str {
         (OptionsTab::Video, "Display Mode") => {
             "Display window mode (Windowed, Borderless, Fullscreen) [Applies on Save]"
         }
+        (OptionsTab::Video, "Display / Monitor") => {
+            "Select target display monitor for fullscreen or windowed output [Applies on Save]"
+        }
         (OptionsTab::Video, "V-Sync") => "Synchronize frame rate with display refresh rate",
         (OptionsTab::Video, "Frame Rate Cap") => "Maximum frame rate limit for game simulation",
         (OptionsTab::Video, "Fog Quality") => "Volumetric 3D fog raymarching and density quality",

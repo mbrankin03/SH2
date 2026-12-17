@@ -14,7 +14,7 @@ impl OptionsMenu {
     pub fn item_count(&self) -> usize {
         match self.active_tab {
             OptionsTab::Root => 11,
-            OptionsTab::Video => 39,
+            OptionsTab::Video => 40,
             OptionsTab::Audio => {
                 if self.audio_pack_status.both_detected() {
                     14
@@ -345,6 +345,14 @@ impl OptionsMenu {
                 } else {
                     "OFF (PS2 1:1)"
                 }),
+            )),
+            39 => Some((
+                "Display / Monitor",
+                Cow::Owned(
+                    v.display_monitor
+                        .clone()
+                        .unwrap_or_else(|| "Auto (Primary)".into()),
+                ),
             )),
             _ => None,
         }

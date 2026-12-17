@@ -317,10 +317,12 @@ pub(crate) fn dispatch_campaign_stage_audio(
     }
 
     // 5. One-shot 2D SFX (`shSdCall` / `SeCall`).
+    // Use `play_se_id_mut` so `voice.afs`-backed SEs (e.g. `0x3E83` clock mechanism at
+    // `voice.afs[19]`, `SH2-369`) are lazily decoded on demand instead of logging unresolved.
     if !effects.sound_effects.is_empty() {
-        if let (Some(eng), Some(bank)) = (state.audio_engine.as_mut(), state.audio_bank.as_ref()) {
+        if let (Some(eng), Some(bank)) = (state.audio_engine.as_mut(), state.audio_bank.as_mut()) {
             for &se_id in &effects.sound_effects {
-                let _ = bank.play_se_id(eng, se_id, 1.0);
+                let _ = bank.play_se_id_mut(eng, se_id, 1.0);
             }
         }
     }

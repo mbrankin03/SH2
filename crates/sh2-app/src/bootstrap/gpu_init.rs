@@ -17,10 +17,43 @@ pub(super) struct GpuSurfaceBundle {
     pub(super) blit_bind_group: wgpu::BindGroup,
 }
 
+/// Enumerates connected display monitor names for the `SH2-370` `[Display / Monitor]` selector,
+/// always placing `"Auto (Primary)"` first and deduplicating identical OS names.
+pub(crate) fn enumerate_display_monitors_from_iter(
+    monitors: impl Iterator<Item = winit::monitor::MonitorHandle>,
+) -> Vec<String> {
+    let mut names = vec!["Auto (Primary)".to_string()];
+    for mon in monitors {
+        if let Some(name) = mon.name() {
+            if !name.is_empty() && !names.contains(&name) {
+                names.push(name);
+            }
+        }
+    }
+    names
+}
+
+/// Resolves a configured [`sh2_core::config::VideoOptions::display_monitor`] name to a live
+/// `winit` [`winit::monitor::MonitorHandle`] (`SH2-370`), returning `None` for `"Auto (Primary)"`
+/// or if the monitor is no longer connected.
+pub(crate) fn resolve_target_monitor(
+    monitors: impl Iterator<Item = winit::monitor::MonitorHandle>,
+    selected: Option<&str>,
+) -> Option<winit::monitor::MonitorHandle> {
+    let target = selected.filter(|s| !s.is_empty() && *s != "Auto (Primary)")?;
+    monitors
+        .into_iter()
+        .find(|m| m.name().as_deref() == Some(target))
+}
+
 pub(super) fn init_window_and_gpu(
     event_loop: &ActiveEventLoop,
     startup_config: &sh2_core::config::AppConfig,
 ) -> GpuSurfaceBundle {
+    let target_monitor = resolve_target_monitor(
+        event_loop.available_monitors(),
+        startup_config.video.display_monitor.as_deref(),
+    );
     let mut window_attributes = Window::default_attributes()
         .with_title("Silent Hill 2 Open Port - Interactive Character & Skeletal Animation")
         .with_inner_size(winit::dpi::LogicalSize::new(1280.0, 720.0))
@@ -30,8 +63,10 @@ pub(super) fn init_window_and_gpu(
         sh2_core::config::WindowDisplayMode::BorderlessFullscreen
             | sh2_core::config::WindowDisplayMode::ExclusiveFullscreen
     ) {
-        window_attributes =
-            window_attributes.with_fullscreen(Some(winit::window::Fullscreen::Borderless(None)));
+        window_attributes = window_attributes
+            .with_fullscreen(Some(winit::window::Fullscreen::Borderless(target_monitor)));
+    } else if let Some(mon) = target_monitor {
+        window_attributes = window_attributes.with_position(mon.position());
     }
 
     let window = Arc::new(event_loop.create_window(window_attributes).unwrap());
@@ -183,6 +218,10 @@ pub(crate) fn recreate_window_and_surface(
     surface_config: &mut wgpu::SurfaceConfiguration,
     startup_config: &sh2_core::config::AppConfig,
 ) -> (Arc<Window>, wgpu::Surface<'static>, bool) {
+    let target_monitor = resolve_target_monitor(
+        event_loop.available_monitors(),
+        startup_config.video.display_monitor.as_deref(),
+    );
     let mut window_attributes = Window::default_attributes()
         .with_title("Silent Hill 2 Open Port - Interactive Character & Skeletal Animation")
         .with_inner_size(winit::dpi::LogicalSize::new(1280.0, 720.0))
@@ -192,8 +231,10 @@ pub(crate) fn recreate_window_and_surface(
         sh2_core::config::WindowDisplayMode::BorderlessFullscreen
             | sh2_core::config::WindowDisplayMode::ExclusiveFullscreen
     ) {
-        window_attributes =
-            window_attributes.with_fullscreen(Some(winit::window::Fullscreen::Borderless(None)));
+        window_attributes = window_attributes
+            .with_fullscreen(Some(winit::window::Fullscreen::Borderless(target_monitor)));
+    } else if let Some(mon) = target_monitor {
+        window_attributes = window_attributes.with_position(mon.position());
     }
 
     let window = Arc::new(

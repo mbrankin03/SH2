@@ -164,6 +164,8 @@ pub struct OptionsMenu {
     pub is_dirty: bool,
     /// Discovered host audio output devices (e.g. "Default", "Speakers", "Headphones").
     pub audio_devices: Vec<String>,
+    /// Discovered host display monitors (`MonitorHandle::name()`, `SH2-370`).
+    pub display_monitors: Vec<String>,
     /// Filesystem detection status for SH2:EE Lossless (`sh2e/sound/`) and Original PS2/PC (`data/sound/`) audio packs (`SH2-59`).
     pub audio_pack_status: AudioPackDetectionStatus,
     /// Active PS2 Options subscreen (`bright_main` / `config_main` / `UnsavedChangesPrompt` / `HdrCalibrationWizard`).
@@ -214,6 +216,7 @@ impl OptionsMenu {
             original_config: config,
             is_dirty: false,
             audio_devices: vec!["Default (System)".into()],
+            display_monitors: vec!["Auto (Primary)".into()],
             audio_pack_status,
             sub_screen: OptionsSubScreen::None,
             hdr_wizard_row: 0,

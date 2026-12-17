@@ -107,6 +107,14 @@ pub(crate) struct InGameMenuState {
     pub(crate) cached_red_cross_tex: Option<(usize, usize, Vec<u8>)>,
     pub(crate) savebg_tex_loaded: Option<sh2_core::scenario::ScenarioKind>,
     pub(crate) cached_savebg_tex: Option<(usize, usize, Vec<u8>)>,
+    /// GPU-cached `savebg.tbn2` / `savebg2.tbn2` backdrop `(scenario, bind_group, uniform_buffer)`
+    /// (`SH2-368`, `mcDrawBG` `0x00247310` / `sh2pc.exe` `FUN_0044b490`) so 4K Save/Load browsing
+    /// runs at full swapchain FPS without per-frame 8.3M-pixel CPU background resampling.
+    pub(crate) cached_savebg_gpu: Option<(
+        sh2_core::scenario::ScenarioKind,
+        std::sync::Arc<wgpu::BindGroup>,
+        wgpu::Buffer,
+    )>,
     /// Cached parsed `etc/message/m_card_x_msg_<lang>.mes` strings keyed by
     /// `(enable_sh2ee_world_fixes, language)` (`SH2-262`).
     pub(crate) cached_mc_messages: Option<(bool, sh2_core::config::GameLanguage, Vec<String>)>,

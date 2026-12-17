@@ -67,6 +67,7 @@ pub(super) fn step_cutscene_player(
         let mut stop_voice_now = false;
         let mut finished_handoff = None;
         let mut closet_gunshot_ray: Option<(glam::Vec3, glam::Vec3)> = None;
+        let mut clock_push_se_to_play: Option<u32> = None;
         let mut demo_is_active = false;
 
         if let Some(ref mut session) = state.drama_demo_session {
@@ -97,6 +98,16 @@ pub(super) fn step_cutscene_player(
                         .cached_handgun_muzzle_ray
                         .unwrap_or((fallback_pos, glam::Vec3::Z)),
                 );
+            }
+            // Stage 7 `ev_prog[6]` (`sh2pc.exe` `0x0059a6c4..0x0059a6f6`): during `DramaDemo #12`
+            // (`clock_push.dds`), fire `SeCallPos(0x3e84, 1.0f, 0x8e3028, 0)` once `scene_frame > 30.0`
+            // (`0x6388a8 = 30.0f`, `sddata.bin[32]`, `SH2-369`).
+            if session.player.info.demo_no == 12
+                && !session.clock_push_se_fired
+                && session.player.scene_frame > 30.0
+            {
+                session.clock_push_se_fired = true;
+                clock_push_se_to_play = Some(0x3e84);
             }
             // Fire mid-cutscene stage hooks (e.g. `stg_ovservation.c` `0x005a0936..0x005a0955`:
             // sets `flag(517)` / `flag_620 |= 0x20` once `tenbou` passes frame `1400.0`, switching
@@ -164,6 +175,13 @@ pub(super) fn step_cutscene_player(
                     &mut state.fx_rng,
                 );
                 state.jms_spot_man.trigger_gun_light();
+            }
+        }
+        if let Some(se_id) = clock_push_se_to_play {
+            if let (Some(eng), Some(bank)) =
+                (state.audio_engine.as_mut(), state.audio_bank.as_mut())
+            {
+                let _ = bank.play_se_id_mut(eng, se_id, 1.0);
             }
         }
         if let Some((demo_no, afs_idx, preloaded)) = voice_to_play {
@@ -282,6 +300,7 @@ fn apply_director_voice_resync_on_resume(state: &mut AppState) {
             session
                 .closet_gunshot_tracker
                 .sync_for_scrub(session.player.scene_frame);
+            session.clock_push_se_fired = session.player.scene_frame > 30.0;
         }
     }
     match pending_sync {

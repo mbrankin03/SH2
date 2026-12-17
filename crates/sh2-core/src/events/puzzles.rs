@@ -66,17 +66,24 @@ pub fn is_clock_solved(puzzle: &PuzzleState) -> bool {
     (0x88c1..=0x8a3f).contains(&t)
 }
 
-/// Steps the Apartment Room 208 clock hands by input (`held` D-Pad Left/Right), returning any
-/// tick sound effect (`0x2b0a` or `0x2b0b`) triggered during the step.
+/// Steps the Apartment Room 208 clock hands by input (`held` D-Pad Left/Right), returning
+/// `true` while the player is actively turning the hands (`sh2pc.exe` Stage 7 #5 `0x0059c2e0`).
+///
+/// Audio parity (`SH2-369`): retail `0x0059c2e0` does **not** trigger per-tick one-shot SEs
+/// (`0x2b0a`/`0x2b0b` are James's damage screams in `SLUS_202.28` `Chacter/m3_play_efect.c:746-764`);
+/// instead, the caller (`wood_side_clock.rs`) starts looping `0x3e83` (`voice.afs[19]`) on entry
+/// and gates its volume via `ADXT_SetOutVol` (`0x00514ca0` -> `0x0055cc60`: `0` dB while turning,
+/// `-960` = `-96.0` dB muted while idle).
 pub fn step_clock_needles(
     puzzle: &mut PuzzleState,
     held_keys: u32,
     dt: f32,
     accel_timer: &mut f32,
-) -> Option<u32> {
+) -> bool {
     let before = puzzle.read_u16(PZ_CLOCK);
     let mut t = before as i32;
-    if (held_keys & (PROG_KEY_LEFT | PROG_KEY_RIGHT)) != 0 {
+    let is_turning = (held_keys & (PROG_KEY_LEFT | PROG_KEY_RIGHT)) != 0;
+    if is_turning {
         *accel_timer += dt;
         let step = if *accel_timer >= 2.0 {
             64
@@ -96,16 +103,7 @@ pub fn step_clock_needles(
     }
     let after = t as u16;
     puzzle.write_u16(PZ_CLOCK, after);
-
-    if (before >> 4) != (after >> 4) {
-        Some(if ((after >> 4) & 1) != 0 {
-            0x2b0a
-        } else {
-            0x2b0b
-        })
-    } else {
-        None
-    }
+    is_turning
 }
 
 /// Evaluates whether the Apartment Room 105 five-slot coin desk matches the active riddle

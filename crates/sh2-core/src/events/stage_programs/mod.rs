@@ -183,6 +183,8 @@ pub(crate) struct ProgTickOut {
     /// variable substitution slots emitted for `0xFFE0..=0xFFE9` placeholders.
     pub message_var_slots: Option<[Option<String>; 10]>,
     pub sound_effects: Vec<u32>,
+    pub looping_se_starts: Vec<(u32, f32)>,
+    pub looping_se_volumes: Vec<(u32, f32)>,
     pub stop_sound_effects: Vec<u32>,
     pub positional_sound_effects: Vec<(u32, [f32; 3])>,
     pub requested_demo: Option<u32>,

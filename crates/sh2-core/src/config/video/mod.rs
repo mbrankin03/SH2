@@ -46,6 +46,10 @@ pub const HDR_CONTRAST_DEFAULT: f32 = 1.00;
 pub struct VideoOptions {
     pub resolution: InternalResolution,
     pub display_mode: WindowDisplayMode,
+    /// Optional target display monitor name (`MonitorHandle::name()`, `SH2-370`).
+    /// `None` (default) selects `"Auto (Primary)"`. Untouched by `Ps2Authentic`.
+    #[serde(default)]
+    pub display_monitor: Option<String>,
     pub vsync: bool,
     pub framerate_cap: FrameRateCap,
     pub fog_quality: FogQuality,
@@ -199,6 +203,7 @@ impl Default for VideoOptions {
         Self {
             resolution: InternalResolution::default(),
             display_mode: WindowDisplayMode::default(),
+            display_monitor: None,
             vsync: true,
             framerate_cap: FrameRateCap::default(),
             fog_quality: FogQuality::default(),

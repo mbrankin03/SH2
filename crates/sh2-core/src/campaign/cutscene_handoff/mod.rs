@@ -2,6 +2,14 @@
 //! (`EvSubMovieStart` `0x001ad780`) trigger evaluation & zero-smear post-cutscene camera handoff
 //! (`shCharacterSetPosAfterDemo` `0x0011f770` + `VC_RD_WARP_IN_F`).
 
+mod stage_effects;
+
+pub use stage_effects::{
+    apply_post_demo_stage_effects, apply_post_demo_stage_flags,
+    apply_post_demo_stage_flags_with_rng, tick_demo_stage_hooks, STG9_CLOSET_DEAD_MKN_1_POS_MM,
+    STG9_CLOSET_DEAD_MKN_2_POS_MM, STG9_CLOSET_DEAD_MKN_YAW_RAD, STG9_FLAG_CLOSET_CUTSCENE_DONE,
+};
+
 use std::collections::HashSet;
 
 use glam::Vec3;
@@ -280,159 +288,6 @@ pub const AUTO_STAGE_DEMO_RULES: &[AutoDemoRule] = &[
         post_yaw: Some(TENBOU_POST_YAW),
     },
 ];
-
-/// Evaluates per-frame mid-cutscene stage hooks during an active `DramaDemo`.
-///
-/// For `tenbou` (`demo_no == 2`, `stg_ovservation.c` `0x005a0936..0x005a0955`), sets
-/// `flag(517)` (`0x01f7aa20 |= 0x20`) as soon as `demo_frame > 1400.0` (`0x006b61d8`),
-/// causing `EvBgmControl` (`0x005a1390`) to switch from `0x04` to `0x0e`.
-pub fn tick_demo_stage_hooks(demo_no: u32, demo_frame: Option<f32>, flags: &mut EventFlags) {
-    if demo_no == CS_OB_VIEW_NEIGHBORHOOD_DEMO_NO as u32
-        && demo_frame.is_some_and(|frame| frame > TENBOU_BGM_SWITCH_FRAME)
-    {
-        flags.set(TENBOU_BGM_SWITCH_FLAG, true);
-    }
-}
-
-/// Applies stage-specific post-cutscene flag writes when a `DramaDemo` finishes or is skipped.
-///
-/// - `tenbou` (`demo_no == 2`, `stg_ovservation.c` `0x005a08b7..0x005a08d8`): sets
-///   `flag(1504)` (`0x01f7aa9c |= 0x1`) and `flag(1553)` (`0x01f7aaa0 |= 0x20000`).
-/// - `haka_agl` (`demo_no == 3`, `stg_forest.c` `0x005a07a0..0x005a07b0`): sets `flag(36)`
-///   (`ACT1_FOREST_EVENT_LIST[12..=17]` completion flag).
-pub fn apply_post_demo_stage_flags(demo_no: u32, flags: &mut EventFlags) {
-    if demo_no == CS_OB_VIEW_NEIGHBORHOOD_DEMO_NO as u32 {
-        flags.set(TENBOU_POST_FLAG_A, true);
-        flags.set(TENBOU_POST_FLAG_B, true);
-    } else if demo_no == crate::events::STG4_ANGELA_GRAVE_DEMO_NO {
-        flags.set(crate::events::STG4_FLAG_ANGELA_MET, true);
-    } else if demo_no == crate::events::STG5_FIRST_BATTLE_DEMO_NO {
-        // `sh2pc.exe` `stg_town_east.c` `ev_prog[5]` (`0x0059d948..0x0059d953`):
-        // sets `flag(40)` (`Event_List[21]` completion) and `flag(518)` (`0x01f7aa20 |= 0x40`).
-        flags.set(crate::events::STG5_FLAG_FIRST_BATTLE_STARTED, true);
-        flags.set(crate::events::STG5_FLAG_FIRST_BATTLE_ACTIVE, true);
-    } else if demo_no == crate::events::STG5_FIRST_BATTLE_AFTER_DEMO_NO {
-        // `sh2pc.exe` `stg_town_east.c` `ev_prog[6]` (`0x0059db0b..0x0059db27`):
-        // clears `flag(518)` (`0x01f7aa20 &= ~0x40`), sets `flag(41)` (`0x01f7a9e4 |= 0x200`)
-        // and `flag(42)` (`Event_List[22]` completion -> lifts tunnel exit barrier).
-        flags.set(crate::events::STG5_FLAG_FIRST_BATTLE_ACTIVE, false);
-        flags.set(crate::events::STG5_FLAG_FIRST_SCU_DEFEATED, true);
-        flags.set(crate::events::STG5_FLAG_FIRST_BATTLE_AFTER_DONE, true);
-    } else if demo_no == crate::events::STG5_FIRST_BATTLE_EXIT_DEMO_NO {
-        // `sh2pc.exe` `stg_town_east.c` `ev_prog[7]` (`0x0059db70`):
-        // sets `flag(43)` (`Event_List[18]` completion -> unlocks shutter warps & street enemies).
-        flags.set(crate::events::STG5_FLAG_TUNNEL_EXIT_DONE, true);
-    } else if demo_no == 9 {
-        // `sh2pc.exe` `stg_apart_e3fw.c` `ev_prog[1]` step `0x06` (`0x00599cdd..0x00599cf1`):
-        // `kagikeri` (Laura kicks key in `ap104`) sets `flag(67)` (`0x1f7a9e8 |= 0x8`, hiding the
-        // pre-kick key `0x0732` and disabling `Event_List[0]`) and calls `FUN_00599a60` (`flag(68)`)
-        // when `flag(66)` (Handgun) is already set.
-        flags.set(67, true);
-        if flags.get(66) {
-            flags.set(68, true);
-        }
-    }
-}
-
-/// Applies non-flag post-cutscene gameplay side effects (inventory item grants, weapon auto-equip,
-/// radio activation, and scripted enemy spawns) when a `DramaDemo` finishes or is skipped.
-///
-/// - Stage 5 `ev_prog[5]` (`demo_no == 6`, `saisho_c.dds`, `sh2pc.exe` `0x0059d86e..0x0059d962`):
-///   - `FUN_0049e7a0(0x0d)` (`0x0059d89a`): grants Wooden Plank (`13`)
-///   - `FUN_0049e7a0(0x13)` (`0x0059d8a1`): grants Pocket Radio (`19`) and turns radio on
-///   - `mov byte ptr [0x01f7a809], 0x0d` (`0x0059d8c2`): auto-equips Wooden Plank
-///   - `FUN_0048f890(0x200, 4, 0, 0x8e6c28, 0x8e6c38, 0x10)` (`0x0059d939`): spawns hostile
-///     First Lying Figure (`id=4, sub_type=0x10`) at `(47239.11, 0.0, 51215.22)`, yaw `-2.7488914`.
-pub fn apply_post_demo_stage_effects(
-    demo_no: u32,
-    sim: &mut SimulationCore,
-    effects: &mut super::io::CampaignEffects,
-) {
-    if demo_no == crate::events::STG5_FIRST_BATTLE_DEMO_NO {
-        if !sim
-            .scenario
-            .inventory_mgr
-            .has_item(crate::events::STG5_ITEM_WOODEN_PLANK)
-        {
-            sim.scenario.add_item(
-                u16::from(crate::events::STG5_ITEM_WOODEN_PLANK),
-                "Wooden plank",
-                1,
-            );
-        }
-        if !sim
-            .scenario
-            .inventory_mgr
-            .has_item(crate::events::STG5_ITEM_RADIO)
-        {
-            sim.scenario
-                .add_item(u16::from(crate::events::STG5_ITEM_RADIO), "Radio", 1);
-        }
-        sim.scenario.radio_on = true;
-        effects.equip_weapon = Some(crate::combat::WeaponGrip::WoodenPlank);
-        effects
-            .scripted_enemy_spawns
-            .push(super::io::ScriptedEnemySpawn {
-                kind: crate::events::STG5_FIRST_SCU_KIND,
-                id: crate::events::STG5_FIRST_SCU_ID,
-                position_mm: crate::events::STG5_FIRST_SCU_SPAWN_POS,
-                yaw_rad: crate::events::STG5_FIRST_SCU_SPAWN_YAW,
-                sub_type: crate::events::STG5_FIRST_SCU_SUBTYPE,
-            });
-    } else if demo_no == 76 && sim.scenario.current_stage == super::boat_state::STAGE_LAKE_ID {
-        // Stage 38 `ev_prog[1]` (`sh2pc.exe` `0x0057db50` step `0xd`): after boarding demo `76`,
-        // set `flag(379)` + `flag(654)` and snap James & rowboat onto Toluca Lake (`0x008cc9b8`).
-        sim.scenario
-            .flags
-            .set(super::boat_state::FLAG_LAKE_BOARDED_BOAT, true);
-        sim.scenario
-            .flags
-            .set(crate::boat::FLAG_ENTERED_ROWBOAT, true);
-        let pos = Vec3::from_array(super::boat_state::LAKE_BOAT_ROW_START_POS_MM);
-        let yaw = super::boat_state::LAKE_BOAT_ROW_START_YAW_RAD;
-        sim.snap_player_transform(pos, yaw);
-        sim.rowboat = crate::boat::RowboatController::new(pos, yaw);
-    } else if demo_no == 77 && sim.scenario.current_stage == super::boat_state::STAGE_LAKE_ID {
-        // Stage 38 `ev_prog[2]` (`sh2pc.exe` `0x0057dc70` step `0xd`): after hotel dock demo `77`,
-        // set `flag(381)`, disembark James onto Hotel dock (`0x008cca1c`), park boat (`0x008cca0c`).
-        sim.scenario
-            .flags
-            .set(super::boat_state::FLAG_LAKE_ARRIVED_HOTEL, true);
-        let james_pos = Vec3::from_array(super::boat_state::LAKE_JAMES_HOTEL_DISEMBARK_POS_MM);
-        let james_yaw = super::boat_state::LAKE_JAMES_HOTEL_DISEMBARK_YAW_RAD;
-        sim.snap_player_transform(james_pos, james_yaw);
-        let boat_pos = Vec3::from_array(super::boat_state::LAKE_BOAT_HOTEL_PARKED_POS_MM);
-        sim.rowboat = crate::boat::RowboatController::new(
-            boat_pos,
-            super::boat_state::LAKE_BOAT_HOTEL_PARKED_YAW_RAD,
-        );
-    }
-}
-
-/// Applies stage-specific post-cutscene flag writes including RNG-driven flags:
-/// - All deterministic writes in [`apply_post_demo_stage_flags`], plus
-/// - `haka_agl` (`demo_no == 3`, `stg_forest.c` `0x005a07a0..0x005a07a9`): 50% RNG coin flip
-///   (`(rand() & 1) != 0`) setting `flag(37)` (`0x01f7a9e4 |= 0x20`) to pick Angela's next
-///   post-cutscene graveyard conversation branch (`ev_prog[3]` vs `ev_prog[4]`).
-/// - `haka_agl_h` / `haka_agl_i` (`demo_no == 4`, `stg_forest.c` `0x0059f52e..0x0059f553` &
-///   `0x0059f64e..0x0059f673`): re-rolls `flag(37)` (`(rand() & 1) != 0`, setting or clearing bit 5).
-pub fn apply_post_demo_stage_flags_with_rng(
-    demo_no: u32,
-    flags: &mut EventFlags,
-    rng: &mut crate::events::Sh2Rng,
-) {
-    apply_post_demo_stage_flags(demo_no, flags);
-    if demo_no == crate::events::STG4_ANGELA_GRAVE_DEMO_NO {
-        if (rng.next_i32() & 1) != 0 {
-            flags.set(crate::events::STG4_FLAG_ANGELA_TALK_VARIANT, true);
-        }
-    } else if demo_no == crate::events::STG4_ANGELA_TALK_DEMO_NO {
-        flags.set(
-            crate::events::STG4_FLAG_ANGELA_TALK_VARIANT,
-            (rng.next_i32() & 1) != 0,
-        );
-    }
-}
 
 /// Evaluates whether the current `stage_id` has an unplayed automatic stage-entry FMV
 /// (`sh2pc.exe` `0x005a14a0` `stg_toilet` `ev_prog[1]`: plays `toilet.bik` before `first_toilet`).

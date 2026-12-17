@@ -136,7 +136,11 @@ impl ClosetCutsceneFixState {
         if demo_no != CS_APT_RPT_CLOSET_DEMO_NO {
             return Self::default();
         }
-        let mannequin_despawned = scene_frame >= CLOSET_MANNEQUIN_FIXED_DESPAWN_FRAME;
+        // Retail `sh2pc.exe` `0x0059990f..0x0059995f`: hides `kind == 0x201, id == 0` (`mkn_1_pos`
+        // ONLY — never `mkn_2_pos` `id == 1`) strictly within `(360.0, 1696.0)` (patched by
+        // SH2:EE `FogAdjustments.cpp:347-350` to `(359.0, 1695.0)`).
+        let mannequin_despawned = scene_frame > CLOSET_MANNEQUIN_FIXED_DESPAWN_FRAME
+            && scene_frame < CLOSET_BLURRED_BARS_FIXED_DESPAWN_FRAME;
         let at_bars_hide_cam = (camera_pos_x - CLOSET_BLURRED_BARS_HIDE_CAM_X).abs() < 1.0;
         let blurred_bars_hidden =
             scene_frame >= CLOSET_BLURRED_BARS_FIXED_DESPAWN_FRAME || at_bars_hide_cam;
@@ -159,21 +163,120 @@ impl ClosetCutsceneFixState {
     }
 
     /// Returns `true` if a specific `.dds` actor slot should be hidden by `ClosetCutsceneFix`.
+    ///
+    /// Ground truth (`sh2pc.exe` `0x0059990f..0x0059995f`):
+    /// - Clears draw bit `0x10` (`flag &= ~0x10`) ONLY on `kind == 0x201, id == 0` (`mkn_1_pos`)
+    ///   when `360.0 < _demo_frame < 1696.0` (SH2:EE `359.0 < _demo_frame < 1695.0`).
+    /// - **Never** hides `id == 1` (`mkn_2_pos`, the Mannequin Pyramid Head interacts with) and
+    ///   **never** hides `b_doo_pos` (`b_doo.mdl`, the 3D wardrobe prop — `ClosetCutscene.cpp:33-56`
+    ///   targets only the 2D blurred-bars overlay).
     #[inline]
     pub fn should_hide_actor(&self, actor_name: &str) -> bool {
         if !self.active {
             return false;
         }
         let clean = actor_name.trim_matches('\0').trim();
-        if self.mannequin_despawned
-            && (clean.eq_ignore_ascii_case("mkn_1_pos") || clean.eq_ignore_ascii_case("mkn_2_pos"))
-        {
-            return true;
+        self.mannequin_despawned && clean.eq_ignore_ascii_case("mkn_1_pos")
+    }
+}
+
+/// Retail `sh2pc.exe` Stage 9 `ev_prog[1]` (`0x005990ca..0x005990fe`, table `0x008e0f60`)
+/// 8 handgun shot frame timestamps during `sankaku1` (`demo_no == 14`, `sankaku.dds`).
+///
+/// Each time `scene_frame > CLOSET_HANDGUN_SHOT_FRAMES[shot_idx]` (`fcomp` + `test ah, 0x41`),
+/// retail `sh2pc.exe` calls `FUN_00545bc0(0)` (`0x00545bc0`) -> `FUN_004f0200` (`SetGunFire` +
+/// `SetGunSmoke`) + `FUN_0050a2f0` (`sh2gfw_Set_JmsGunLight` `SLUS_202.28` `0x0028e220`) and
+/// increments `shot_idx` (`ds:0x1d83aac`).
+pub const CLOSET_HANDGUN_SHOT_FRAMES: [f32; 8] = [
+    f32::from_bits(0x44f3_3ae1), // 1945.84
+    f32::from_bits(0x44f4_bfae), // 1957.99
+    f32::from_bits(0x44f6_1f0a), // 1968.97
+    f32::from_bits(0x44f7_7e66), // 1979.95
+    f32::from_bits(0x44f8_ec29), // 1991.38
+    f32::from_bits(0x44fa_89ec), // 2004.31
+    f32::from_bits(0x44fc_1852), // 2016.76
+    f32::from_bits(0x44fd_74cd), // 2027.65
+];
+
+/// Local-space handgun muzzle origin `(81.0, 77.0, 0.0)` mm in `i_handgun` (`0x040d`) bone 0 space
+/// (`sh2pc.exe` `FUN_00545bc0` `0x00545c3b..0x00545c53`: `0x42a20000`, `0x429a0000`, `0.0`).
+pub const CLOSET_HANDGUN_MUZZLE_LOCAL_ORIGIN: [f32; 3] = [
+    f32::from_bits(0x42a2_0000), // 81.0
+    f32::from_bits(0x429a_0000), // 77.0
+    0.0,
+];
+
+/// Local-space handgun muzzle forward target `(81.0, 500.0, 0.0)` mm in `i_handgun` (`0x040d`) bone 0
+/// space (`sh2pc.exe` `FUN_00545bc0` `0x00545bce..0x00545be6`: `0x42a20000`, `0x43fa0000`, `0.0`).
+pub const CLOSET_HANDGUN_MUZZLE_LOCAL_TIP: [f32; 3] = [
+    f32::from_bits(0x42a2_0000), // 81.0
+    f32::from_bits(0x43fa_0000), // 500.0
+    0.0,
+];
+
+/// Computes the world-space `(muzzle_pos_mm, muzzle_dir)` ray from `i_handgun` (`0x040d`) bone 0's
+/// combined row-major world transform (`actor_world * bone0_pose`), reproducing `sh2pc.exe`
+/// `FUN_00545bc0` (`0x00545bc0..0x00545d68`) 1:1.
+#[must_use]
+pub fn compute_demo_handgun_muzzle_ray(
+    handgun_world_bone0: &[[f32; 4]; 4],
+) -> (glam::Vec3, glam::Vec3) {
+    let apply = |p: [f32; 3]| -> glam::Vec3 {
+        glam::Vec3::new(
+            handgun_world_bone0[0][0] * p[0]
+                + handgun_world_bone0[0][1] * p[1]
+                + handgun_world_bone0[0][2] * p[2]
+                + handgun_world_bone0[0][3],
+            handgun_world_bone0[1][0] * p[0]
+                + handgun_world_bone0[1][1] * p[1]
+                + handgun_world_bone0[1][2] * p[2]
+                + handgun_world_bone0[1][3],
+            handgun_world_bone0[2][0] * p[0]
+                + handgun_world_bone0[2][1] * p[1]
+                + handgun_world_bone0[2][2] * p[2]
+                + handgun_world_bone0[2][3],
+        )
+    };
+    let origin = apply(CLOSET_HANDGUN_MUZZLE_LOCAL_ORIGIN);
+    let tip = apply(CLOSET_HANDGUN_MUZZLE_LOCAL_TIP);
+    let dir = (tip - origin).normalize_or(glam::Vec3::Z);
+    (origin, dir)
+}
+
+/// Stateful per-session tracker mirroring `sh2pc.exe` Stage 9 `ev_prog[1]` `ds:0x1d83aac`
+/// (`0x005990ca..0x005990fe`) for the 8 handgun shots fired from the closet in `sankaku.dds`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ClosetGunshotTracker {
+    /// Index of the next unfired shot in [`CLOSET_HANDGUN_SHOT_FRAMES`] (`0..=8`).
+    pub next_shot_idx: usize,
+}
+
+impl ClosetGunshotTracker {
+    /// Advances the tracker for `(demo_no, scene_frame)`, returning the number of handgun shots
+    /// triggered on this tick (`0` outside `demo_no == 14` or between shot timestamps; `1` when
+    /// `scene_frame > CLOSET_HANDGUN_SHOT_FRAMES[next_shot_idx]`).
+    pub fn advance(&mut self, demo_no: u16, scene_frame: f32) -> usize {
+        if demo_no != CS_APT_RPT_CLOSET_DEMO_NO {
+            return 0;
         }
-        if self.blurred_bars_hidden && clean.eq_ignore_ascii_case("b_doo_pos") {
-            return true;
+        let mut fired = 0usize;
+        while let Some(&threshold) = CLOSET_HANDGUN_SHOT_FRAMES.get(self.next_shot_idx) {
+            if scene_frame > threshold {
+                self.next_shot_idx += 1;
+                fired += 1;
+            } else {
+                break;
+            }
         }
-        false
+        fired
+    }
+
+    /// Resets the shot cursor (e.g. when scrubbing backward in the Director Inspector).
+    pub fn sync_for_scrub(&mut self, scene_frame: f32) {
+        self.next_shot_idx = CLOSET_HANDGUN_SHOT_FRAMES
+            .iter()
+            .take_while(|&&t| scene_frame > t)
+            .count();
     }
 }
 

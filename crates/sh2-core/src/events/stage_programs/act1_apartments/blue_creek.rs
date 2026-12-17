@@ -76,7 +76,8 @@ pub const BLUE_CREEK_SPECS: &[StaticProgSpec] = &[
         prog_no: 1,
         va: 0x00596a40,
         msg_id: Some(0),
-        clears_flag_set: true,
+        se_ids: &[0x4a3c],
+        flags_set: &[1698],
         locks_player: true,
         ..StaticProgSpec::BASE
     },

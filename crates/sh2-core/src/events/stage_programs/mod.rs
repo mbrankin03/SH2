@@ -179,6 +179,10 @@ impl StaticProgSpec {
 pub(crate) struct ProgTickOut {
     pub finished: bool,
     pub active_message_id: Option<i32>,
+    /// Active shared `common_msg_<lang>.mes` index displayed via `fontMessageNum(&common_msg, id)`
+    /// (`sh2pc.exe` `0x00480800(&0x01f4f380, id)`), e.g., Stage 11 `ev_prog[1]` (`0x00596a8b`)
+    /// showing `common_msg[4]` before `stage_apart_w2f_msg[0..=1]`.
+    pub active_common_message_id: Option<u16>,
     /// Dynamic `fontSetMes(0..=9, str)` (`SLUS_202.28` `0x001b9850` / `sh2pc.exe` `0x0047f8c0`)
     /// variable substitution slots emitted for `0xFFE0..=0xFFE9` placeholders.
     pub message_var_slots: Option<[Option<String>; 10]>,
@@ -299,6 +303,7 @@ pub(crate) fn dispatch_stage_program(
     held: u32,
     dt: f32,
     active_message_id: Option<i32>,
+    active_common_message_id: Option<u16>,
     event_move_finished: bool,
     flags: &mut EventFlags,
     puzzle: &mut PuzzleState,
@@ -315,6 +320,7 @@ pub(crate) fn dispatch_stage_program(
 ) -> ProgTickOut {
     let mut out = ProgTickOut {
         active_message_id,
+        active_common_message_id,
         ..ProgTickOut::default()
     };
 

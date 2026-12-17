@@ -115,7 +115,18 @@ impl CutawayOverlayEngine {
         }
     }
 
-    // ---------------------------------------------------------------- safe (0x5957a0)
+    // ---------------------------------------------------------------- safe (`0x002317c0` / `0x00499250`)
+    /// Emits the rotating safe dial sprite (`apt/p_safe_close2`) for Blue Creek Room 203's
+    /// Safe cutaway (`apt_p_safe_close`), matching `SLUS_202.28` `MemoPictureLayerDrawSafeLock`
+    /// (`0x002317c0`, `Event/memo.c:588-698`) and `sh2pc.exe` `FUN_00499250`
+    /// (`0x00499250..0x004994cb`, `.rdata` `0x006ae2f0..0x006ae308` & `0x0069f394..0x0069f3ec`) 1:1:
+    /// - 5-bit dial position read from `EventFlags` bits `103..=107` (`0x67..=0x6b`).
+    /// - Angle: `theta = -((pos + 1) as f32) * (TAU / 20.0)` (`0x006ae300 = 0.3141592741012573`).
+    /// - Local corners: `(-80.0, -64.0)`, `(80.0, -64.0)`, `(80.0, 64.0)`, `(-80.0, 64.0)`
+    ///   (`0x006ae2fc = -80.0`, `0x0069f3d0 = 80.0`, `0x006ae2f8 = -64.0`, `0x0069f394 = 64.0`).
+    /// - Transform: `x = (cx * cos - cy * sin) * 0.8 - 14.5`, `y = (cx * sin + cy * cos) - 4.75`
+    ///   (`0x0069f3ec = 0.8`, `0x006ae2f4 = 14.5`, `0x006ae2f0 = 4.75`).
+    /// - UV: `[0.0, 0.0, 127.0, 127.0]` (`0x7f0 >> 4` PS2 / `0x44fe0000 = 2032.0 / 16.0` PC).
     pub(super) fn draw_safe(&mut self, flags: &EventFlags) {
         let mut pos = 0i32;
         for b in 0..5usize {
@@ -123,21 +134,21 @@ impl CutawayOverlayEngine {
                 pos |= 1 << b;
             }
         }
-        let a = (-pos as f32) * (std::f32::consts::TAU / 20.0);
+        let a = -((pos + 1) as f32) * (std::f32::consts::TAU / 20.0);
         let cs = a.cos();
         let sn = a.sin();
         let c = [
-            (-64.0f32, -64.0f32),
-            (64.0, -64.0),
-            (64.0, 64.0),
-            (-64.0, 64.0),
+            (-80.0f32, -64.0f32),
+            (80.0, -64.0),
+            (80.0, 64.0),
+            (-80.0, 64.0),
         ];
         let mut pts = [(0.0f32, 0.0f32); 4];
         for k in 0..4 {
-            pts[k].0 = (c[k].0 * cs - c[k].1 * sn) * 0.8 - 1.0;
-            pts[k].1 = c[k].0 * sn + c[k].1 * cs - 2.0;
+            pts[k].0 = (c[k].0 * cs - c[k].1 * sn) * 0.8 - 14.5;
+            pts[k].1 = (c[k].0 * sn + c[k].1 * cs) - 4.75;
         }
-        self.emit_quad("apt/p_safe_close2", pts, 0.0, 0.0, 128.0, 128.0, 1.0);
+        self.emit_quad("apt/p_safe_close2", pts, 0.0, 0.0, 127.0, 127.0, 1.0);
     }
 
     // ---------------------------------------------------------------- coins (0x597ce0)

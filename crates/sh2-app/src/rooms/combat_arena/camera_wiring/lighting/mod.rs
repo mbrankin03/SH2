@@ -151,12 +151,48 @@ pub(crate) fn update_spotlight_uniforms(state: &mut AppState, alpha: f32) {
     {
         // `SLUS_202.28` `sh2gfw_LightSet_ForBG` (`0x0017daf0`) & `sh2gfw_Store_SpotLight`
         // (`0x0017dcd0` -> `shGetJamesLightPosOriginal` `0x0010f0c0`): in dark rooms with no
-        // `.dds` spotlight override, James's chest-bone flashlight remains active when ON.
-        let jms_flashlight = if is_dark_room
+        // `.dds` spotlight override, James's chest-bone flashlight remains active when ON, and
+        // `sh2pc.exe` `FUN_0047a090` (`0x0047a090`) dark-room ambient modulation
+        // (`0.5 + 0.25 * s_flash_level`) applies identically to gameplay (`SH2-356`).
+        let chapter = match state.sim_core.scenario.scenario {
+            sh2_core::scenario::ScenarioKind::LetterFromSilentHeaven => {
+                sh2_core::lighting::ShadowChapter::MainScenario
+            }
+            sh2_core::scenario::ScenarioKind::BornFromAWish => {
+                sh2_core::lighting::ShadowChapter::BornFromAWish
+            }
+        };
+        let has_flashlight = state.sim_core.scenario.has_flashlight();
+        let has_visible_demo_spot = !flashlight_suppressed
+            && demo_lights.iter().any(|dl| {
+                dl.kind == sh2_assets::formats::demo::DemoLightKind::Spot
+                    && dl.visible
+                    && dl.color[0].max(dl.color[1]).max(dl.color[2]) > 1e-4
+            });
+        let jms_flashlight_on = is_dark_room
             && !flashlight_suppressed
-            && state.sim_core.scenario.has_flashlight()
-            && state.sim_core.scenario.flashlight_on
-        {
+            && has_flashlight
+            && state.sim_core.scenario.flashlight_on;
+        let darkness =
+            sh2_core::lighting::evaluate_room_darkness(&sh2_core::lighting::RoomDarknessInput {
+                packed_map_id,
+                room_id: sh2_core::lighting::darkness_room_id_from_code(&effective_room_owned),
+                chapter,
+                is_dark_room,
+                has_flashlight,
+                flashlight_on: has_visible_demo_spot || jms_flashlight_on,
+                flag_625_set: state.sim_core.scenario.has_flag(u32::from(
+                    sh2_core::lighting::FLAG_WOODSIDE_FLASHLIGHT_PICKUP,
+                )),
+                world_color_rgb,
+                lighting_profile: video.lighting_profile,
+            });
+        let cutscene_amb_scale = if is_dark_room {
+            base_amb_scale * darkness.ambient_scale
+        } else {
+            base_amb_scale
+        };
+        let jms_flashlight = if jms_flashlight_on {
             let (fl_pos, fl_dir) = cached_james_chest_light.unwrap_or((spot_pos, light_dir));
             let fl_rgb = sh2_core::lighting::evaluate_ps2_flashlight_rgb(
                 draw_env.as_ref(),
@@ -170,7 +206,7 @@ pub(crate) fn update_spotlight_uniforms(state: &mut AppState, alpha: f32) {
                 inner_cos: sh2_core::lighting::PS2_FLASHLIGHT_INNER_COS,
                 outer_cos,
                 near_mm: sh2_renderer::light::PS2_DEFAULT_FLASHLIGHT_NEAR_MM,
-                far_mm: sh2_renderer::light::PS2_DEFAULT_FLASHLIGHT_FAR_MM,
+                far_mm: darkness.flashlight_reach_mm,
             })
         } else {
             None
@@ -179,13 +215,13 @@ pub(crate) fn update_spotlight_uniforms(state: &mut AppState, alpha: f32) {
         state
             .render_ctx
             .update_jms_gun_light(state.jms_spot_man.jms_gun_light());
-        sh2_renderer::light::build_cutscene_light_uniforms_with_extras(
+        let mut u = sh2_renderer::light::build_cutscene_light_uniforms_with_extras(
             &mut state.char_light_pool,
             &sh2_renderer::light::CutsceneLightInput {
                 draw_env: draw_env.as_ref(),
                 demo_lights: &demo_lights,
                 ambient_tint,
-                base_amb_scale,
+                base_amb_scale: cutscene_amb_scale,
                 is_dark_room,
                 cam_eye,
                 actor_pos,
@@ -193,7 +229,12 @@ pub(crate) fn update_spotlight_uniforms(state: &mut AppState, alpha: f32) {
             },
             jms_flashlight.as_ref(),
             gun_light,
-        )
+        );
+        if is_dark_room {
+            u.fill_and_range[0] = darkness.camera_fill_k;
+            u.fill_and_range[2] = darkness.flash_level;
+        }
+        u
     } else {
         gameplay_uniforms::build_gameplay_spotlight_uniforms(
             state,

@@ -336,17 +336,22 @@ fn shade_skeletal_fragment(in: VertexOutput, pass_mode: u32) -> vec4<f32> {
             norm,
             true,
         );
-    } else {
-        for (var pti: u32 = 0u; pti < 3u; pti = pti + 1u) {
-            let pt_pos_near = spotlight.point_positions[pti];
-            let pt_col_far = spotlight.point_colors[pti];
-            if (pt_col_far.w > pt_pos_near.w + 1e-3) {
-                let pt_vec = pt_pos_near.xyz - in.world_pos;
-                let pt_dist = length(pt_vec);
-                let pt_dir = select(vec3<f32>(0.0, 1.0, 0.0), pt_vec / pt_dist, pt_dist > 1e-4);
-                let pt_atten = clamp((pt_col_far.w - pt_dist) / max(pt_col_far.w - pt_pos_near.w, 1e-4), 0.0, 1.0);
-                spot_diffuse = spot_diffuse + pt_col_far.xyz * (max(dot(norm, pt_dir), 0.0) * pt_atten);
-            }
+    }
+    // Always evaluate character-only `CharacterLightPool` / `.dds` `DemoPointLight` slots
+    // (`SLUS_202.28` `sh2gfw_Get_DemoPointLight` `0x0017d680`, `sh2gfw_model_light.c:1116`).
+    // `prepare_skeletal_light_slots` leaves `point_positions` zeroed during gameplay when
+    // `clustered_lighting` is enabled (since `sync_clustered_lights` uploads room `draw_env`
+    // point lights into `cluster_lights`), while cutscenes exclude `.dds` `DemoLightKind::Point`
+    // and `draw_env` points from `cluster_lights` so there is zero double-counting (`SH2-356`).
+    for (var pti: u32 = 0u; pti < 3u; pti = pti + 1u) {
+        let pt_pos_near = spotlight.point_positions[pti];
+        let pt_col_far = spotlight.point_colors[pti];
+        if (pt_col_far.w > pt_pos_near.w + 1e-3) {
+            let pt_vec = pt_pos_near.xyz - in.world_pos;
+            let pt_dist = length(pt_vec);
+            let pt_dir = select(vec3<f32>(0.0, 1.0, 0.0), pt_vec / pt_dist, pt_dist > 1e-4);
+            let pt_atten = clamp((pt_col_far.w - pt_dist) / max(pt_col_far.w - pt_pos_near.w, 1e-4), 0.0, 1.0);
+            spot_diffuse = spot_diffuse + pt_col_far.xyz * (max(dot(norm, pt_dir), 0.0) * pt_atten);
         }
     }
     // Note: `spotlight.fill_and_range.x` (`camera_fill_k = 0.3 * s_flash_level * 0.25`) is strictly

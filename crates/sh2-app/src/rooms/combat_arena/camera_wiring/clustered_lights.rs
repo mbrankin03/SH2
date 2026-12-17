@@ -85,17 +85,13 @@ pub(super) fn sync_clustered_lights(
             }
             match dl.kind {
                 DemoLightKind::Point => {
-                    let near = dl.decay[0].max(0.0);
-                    let far = dl.decay[1].max(near + 500.0);
-                    lights.push(ClusteredLightInput {
-                        kind: ClusterLightKind::Point,
-                        position_mm: dl.position,
-                        color: dl.color,
-                        near_mm: near,
-                        far_mm: far,
-                        casts_shadow: false,
-                        ..Default::default()
-                    });
+                    // `SLUS_202.28` `sh2gfw_Set_DemoPointLight` (`0x0017d600`) ->
+                    // `sh2gfw_Get_DemoPointLight` (`0x0017d680`, called ONLY in
+                    // `Chacter_Draw/sh2gfw_model_light.c:1116`): `.dds` point lights are
+                    // character-only and are NEVER applied to BG `.map` geometry by
+                    // `sh2gfw_LightSet_ForBG` (`0x0017daf0`) / `sh2pc.exe` `FUN_0047b3c0`
+                    // (`0x0047b3c0`). Characters receive them via `SpotlightUniforms::point_positions`
+                    // in `skinning.wgsl` (`SH2-356`).
                 }
                 DemoLightKind::Spot => {
                     // `build_cutscene_light_uniforms` (`cutscene.rs:157`) already placed the first

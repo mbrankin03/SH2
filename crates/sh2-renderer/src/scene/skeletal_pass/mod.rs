@@ -42,6 +42,7 @@ impl RenderContext {
             .map(|g| *g)
             .unwrap_or_default();
 
+        let clustered_lighting_enabled = self.is_clustered_lighting_enabled();
         let count = skeletal_meshes.len().min(Self::MAX_SKELETAL_LIGHT_SLOTS);
         let mut scratch_pool = pool_snapshot
             .as_ref()
@@ -63,6 +64,7 @@ impl RenderContext {
                     char_pos,
                     *is_night,
                     *is_cutscene,
+                    clustered_lighting_enabled,
                 )
             } else {
                 base_uniforms

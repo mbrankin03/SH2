@@ -164,3 +164,67 @@ fn transparent_sort_pool_isolates_multiple_non_reflected_instances_of_same_mesh(
     );
     assert_eq!(runs_1[0].index_count, 6);
 }
+
+#[test]
+fn sh2_356_clustered_gameplay_zeroes_character_point_slots_but_cutscene_and_vanilla_preserve_them()
+{
+    let mut base_pool = crate::light::CharacterLightPool::new();
+    base_pool.set_point(
+        3,
+        glam::Vec3::new(100.0, -500.0, 200.0),
+        glam::Vec3::new(0.8, 0.7, 0.6),
+        200.0,
+        3000.0,
+    );
+    let base_u = crate::light::SpotlightUniforms::default();
+    let mut scratch = base_pool.clone();
+    let char_pos = glam::Vec3::new(100.0, 0.0, 200.0);
+
+    // 1. Vanilla gameplay (`clustered = false, is_cutscene = false`): populates `point_positions`.
+    let vanilla_gp = apply_character_light_pool_to_uniforms_with_scratch(
+        base_u,
+        &base_pool,
+        &mut scratch,
+        char_pos,
+        true,
+        false,
+        false,
+    );
+    assert!(
+        vanilla_gp.point_colors[0][3] > vanilla_gp.point_positions[0][3],
+        "Vanilla gameplay must populate per-character room point light"
+    );
+
+    // 2. NativeEnhanced gameplay (`clustered = true, is_cutscene = false`): zeroes `point_positions`
+    //    because `sync_clustered_lights` already uploads room `draw_env` point lights.
+    let clustered_gp = apply_character_light_pool_to_uniforms_with_scratch(
+        base_u,
+        &base_pool,
+        &mut scratch,
+        char_pos,
+        true,
+        false,
+        true,
+    );
+    assert_eq!(
+        clustered_gp.point_positions, [[0.0; 4]; 3],
+        "Clustered gameplay must zero point_positions to prevent 2x double-lighting in skinning.wgsl"
+    );
+    assert_eq!(clustered_gp.point_colors, [[0.0; 4]; 3]);
+
+    // 3. NativeEnhanced cutscene (`clustered = true, is_cutscene = true`): preserves character-only
+    //    `.dds`/room point lights since `sync_clustered_lights` excludes them during cutscenes.
+    let clustered_cs = apply_character_light_pool_to_uniforms_with_scratch(
+        base_u,
+        &base_pool,
+        &mut scratch,
+        char_pos,
+        true,
+        true,
+        true,
+    );
+    assert!(
+        clustered_cs.point_colors[0][3] > clustered_cs.point_positions[0][3],
+        "Clustered cutscene must preserve character-only point lights"
+    );
+}

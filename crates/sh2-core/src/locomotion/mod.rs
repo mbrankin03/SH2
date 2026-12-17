@@ -144,6 +144,32 @@ impl PlayerLocomotionController {
         *self = Self::new();
     }
 
+    /// Resets locomotion state and velocity to `Stand` while refreshing `allowed_states`
+    /// (`lower_flg_on` `SLUS_202.28` `0x00106400` / `sh2pc.exe` `0x005395a0`) so turning and
+    /// backing transitions are immediately available after cutscenes or event locks (`SH2-356`, `SH2-363`).
+    pub fn reset_to_stand(&mut self) {
+        self.prev_state = self.state;
+        self.state = LocomotionState::Stand;
+        self.speed_mps = 0.0;
+        self.direction_offset = 0.0;
+        self.decelerating_from_run = false;
+        self.allowed_states = get_allowed_transitions(LocomotionState::Stand);
+    }
+
+    /// Synchronizes locomotion state and speed from an external scripted driver (`PlayerEventMove`)
+    /// while keeping `allowed_states` (`lower_flg_on` `0x00106400`) consistent with `state`.
+    pub fn sync_external_state(&mut self, state: LocomotionState, speed_mps: f32) {
+        if self.state != state {
+            self.prev_state = self.state;
+            self.state = state;
+        }
+        self.allowed_states = get_allowed_transitions(state);
+        self.speed_mps = speed_mps;
+        if state == LocomotionState::Stand {
+            self.decelerating_from_run = false;
+        }
+    }
+
     /// Unlocks the 2D camera-cut yaw latch (used by free-orbit modern camera modes).
     #[inline]
     pub fn unlock_2d_camera_latch(&mut self) {

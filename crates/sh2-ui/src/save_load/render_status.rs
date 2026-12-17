@@ -43,24 +43,24 @@ pub const fn save_load_control_hint(
     match step {
         SaveLoadStep::SelectSlot => match (mode, can_delete, gamepad_active, style) {
             (SaveLoadMode::Save, true, true, ButtonGlyphStyle::PlayStation) => {
-                "Cross: Save   Circle: Back   Select: Delete"
+                "Cross: Save   Circle: Back   Square: Delete"
             }
-            (SaveLoadMode::Save, true, true, ButtonGlyphStyle::Xbox) => {
-                "A: Save   B: Back   View: Delete"
-            }
-            (SaveLoadMode::Save, true, true, ButtonGlyphStyle::HandheldThor) => {
-                "A: Save   B: Back   Select: Delete"
-            }
+            (
+                SaveLoadMode::Save,
+                true,
+                true,
+                ButtonGlyphStyle::Xbox | ButtonGlyphStyle::HandheldThor,
+            ) => "A: Save   B: Back   X: Delete",
             (SaveLoadMode::Save, true, false, _) => "Enter: Save   Esc: Back   Del: Delete",
             (SaveLoadMode::Load, true, true, ButtonGlyphStyle::PlayStation) => {
-                "Cross: Load   Circle: Back   Select: Delete"
+                "Cross: Load   Circle: Back   Square: Delete"
             }
-            (SaveLoadMode::Load, true, true, ButtonGlyphStyle::Xbox) => {
-                "A: Load   B: Back   View: Delete"
-            }
-            (SaveLoadMode::Load, true, true, ButtonGlyphStyle::HandheldThor) => {
-                "A: Load   B: Back   Select: Delete"
-            }
+            (
+                SaveLoadMode::Load,
+                true,
+                true,
+                ButtonGlyphStyle::Xbox | ButtonGlyphStyle::HandheldThor,
+            ) => "A: Load   B: Back   X: Delete",
             (SaveLoadMode::Load, true, false, _) => "Enter: Load   Esc: Back   Del: Delete",
             (SaveLoadMode::Save, false, true, ButtonGlyphStyle::PlayStation) => {
                 "Cross: Save   Circle: Back"

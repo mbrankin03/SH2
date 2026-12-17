@@ -63,7 +63,7 @@ fn sh2_368_save_load_control_hints_include_confirm_cancel_and_delete() {
         SaveLoadStep::SelectSlot,
         true,
     );
-    assert_eq!(xbox_save, "A: Save   B: Back   View: Delete");
+    assert_eq!(xbox_save, "A: Save   B: Back   X: Delete");
 
     let ps_load = save_load_control_hint(
         true,
@@ -72,7 +72,7 @@ fn sh2_368_save_load_control_hints_include_confirm_cancel_and_delete() {
         SaveLoadStep::SelectSlot,
         true,
     );
-    assert_eq!(ps_load, "Cross: Load   Circle: Back   Select: Delete");
+    assert_eq!(ps_load, "Cross: Load   Circle: Back   Square: Delete");
 
     let xbox_empty = save_load_control_hint(
         true,

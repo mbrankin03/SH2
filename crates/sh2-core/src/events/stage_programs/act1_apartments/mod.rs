@@ -11,6 +11,7 @@ mod blue_creek;
 mod blue_creek_handlers;
 pub mod fire_escape_key;
 mod wood_side;
+mod wood_side_clock;
 mod wood_side_cutaways;
 mod wood_side_handlers;
 
@@ -57,8 +58,10 @@ pub(super) fn tick_bespoke(
         6..=9 => {
             wood_side_cutaways::tick_wood_side_cutaways(
                 p, down, flags, inventory, overlay, riddle, out,
+            ) || wood_side_clock::tick_wood_side_clock_bespoke(
+                p, down, held, dt, flags, puzzle, inventory, overlay, out,
             ) || wood_side_handlers::tick_wood_side_bespoke(
-                p, down, held, dt, flags, puzzle, inventory, overlay, riddle, out,
+                p, down, dt, flags, inventory, overlay, riddle, out,
             )
         }
         10..=13 => blue_creek_handlers::tick_blue_creek_bespoke(

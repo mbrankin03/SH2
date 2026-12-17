@@ -8,6 +8,22 @@ use sh2_core::{
     drama_demo_catalog_position_for_stage, CutsceneCameraSnapshot, CutsceneSequenceStep,
 };
 
+/// Returns `true` when `step_cutscene_player` should mirror the active `.dds` player actor's
+/// root transform into `sim_core.scenario.player_position` during playback.
+///
+/// In retail PS2 (`SLUS_202.28` `DramaDemoInit` `0x001b1130`, `DdsPlay` `0x001b1980`) and PC
+/// (`sh2pc.exe` `DramaDemoMain` `0x004a2110`, Stage 7 `ev_prog[12]` `0x0059b130..0x0059b1ef`),
+/// `.dds` cutscenes animate a separate demo character (`0x102`/`0x103`) while gameplay James
+/// (`0x1fb7c80`) is hidden (`0x00538990(player, 1)`) and left at his pre-cutscene gameplay pose
+/// unless the stage `ev_prog` explicitly calls `CharaSetPos` (`0x005396c0` -> `post_pos: Some`).
+/// Campaign mode (`is_campaign == true`) therefore never overwrites `sim_core.scenario.player_position`
+/// with `.dds` actor root coordinates (such as `kao.dds` `hhl_jms_pos` at elevated `Y = -557.7 mm`),
+/// while standalone debug cutscene preview (`is_campaign == false`) still mirrors the demo actor.
+#[must_use]
+pub(crate) const fn should_mirror_demo_actor_to_sim_player(is_campaign: bool) -> bool {
+    !is_campaign
+}
+
 pub(super) fn step_cutscene_player(
     state: &mut AppState,
     dt: Duration,
@@ -105,13 +121,16 @@ pub(super) fn step_cutscene_player(
                 session.player.pending_voice_stop = false;
                 stop_voice_now = true;
             }
-            if let Some((mut actor_pos, actor_yaw)) = session.player.player_handoff_transform() {
-                actor_pos.y = state
-                    .sim_core
-                    .collision
-                    .sample_floor_height(actor_pos.x, actor_pos.z, actor_pos.y, 1500.0, 1500.0)
-                    .unwrap_or(actor_pos.y);
-                state.sim_core.snap_player_transform(actor_pos, actor_yaw);
+            if should_mirror_demo_actor_to_sim_player(is_campaign) {
+                if let Some((mut actor_pos, actor_yaw)) = session.player.player_handoff_transform()
+                {
+                    actor_pos.y = state
+                        .sim_core
+                        .collision
+                        .sample_floor_height(actor_pos.x, actor_pos.z, actor_pos.y, 1500.0, 1500.0)
+                        .unwrap_or(actor_pos.y);
+                    state.sim_core.snap_player_transform(actor_pos, actor_yaw);
+                }
             }
             if !session.player.locks_gameplay_input() {
                 if is_campaign {
@@ -331,5 +350,20 @@ fn apply_director_voice_resync_on_resume(state: &mut AppState) {
                 session.player.pending_voice_stop = false;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::should_mirror_demo_actor_to_sim_player;
+
+    #[test]
+    fn sh2_354_campaign_cutscenes_never_mirror_demo_actor_root_into_sim_player() {
+        // Retail `SLUS_202.28` `DramaDemoInit` (`0x001b1130`) / `sh2pc.exe` Stage 7 `ev_prog[12]`
+        // (`0x0059b130`): Campaign cutscenes leave gameplay James (`0x1fb7c80`) untouched unless
+        // `CharaSetPos` (`post_pos: Some`) is explicitly invoked on exit.
+        assert!(!should_mirror_demo_actor_to_sim_player(true));
+        // Standalone Debug Cutscene Viewer (non-Campaign) still mirrors the demo actor pose.
+        assert!(should_mirror_demo_actor_to_sim_player(false));
     }
 }

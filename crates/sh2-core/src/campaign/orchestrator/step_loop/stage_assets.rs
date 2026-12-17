@@ -12,6 +12,7 @@ use super::super::super::io::CampaignEffects;
 use super::super::super::npc_spawns::evaluate_stage_room_npcs_into;
 use super::super::super::room_name::room_name_for_stage_pos;
 use super::super::super::stage_props::evaluate_stage_model_props_for_room_into;
+use super::super::super::stage_runtime::evaluate_map_visibility_filter;
 use super::super::super::state::CampaignPhase;
 use super::super::CampaignOrchestrator;
 
@@ -22,6 +23,7 @@ impl CampaignOrchestrator {
     pub(super) fn sync_resident_stage_assets(
         &mut self,
         sim: &mut SimulationCore,
+        enable_sh2ee_world_fixes: bool,
         effects: &mut CampaignEffects,
     ) {
         let keep_stage_assets_resident = match self.phase {
@@ -137,6 +139,38 @@ impl CampaignOrchestrator {
                     roll_rad: 0.0,
                 });
             }
+        }
+
+        // Preserve `.map` `geo_id` display-control visibility filtering across resident
+        // non-gameplay phases (`DramaDemo`, `OverlayMenu`, save fades) matching `sh2pc.exe`
+        // `EvDispControlModelExec` (`0x004a2f60`) -> `SetDispOnOffMask` (`0x005b4760`) so
+        // mutually-exclusive coplanar `geo_id` variants (e.g. Room 208 `ap42` TV-off/TV-on walls
+        // during `kao.dds`) never render simultaneously (`SH2-362`).
+        if effects.map_visibility_filter.is_none() {
+            let mut numeric_room = current_room_name.unwrap_or_else(|| {
+                room_name_for_stage_pos(
+                    sim.scenario.current_stage,
+                    sim.scenario.player_position.to_array(),
+                )
+            });
+            if numeric_room == 0 {
+                numeric_room =
+                    crate::fog::room_id_from_stage_code(&sim.scenario.current_room) as u16;
+            }
+            let cutscene_id = match self.phase {
+                CampaignPhase::DramaDemo { demo_no, .. } => demo_no as u16,
+                _ => 0,
+            };
+            effects.map_visibility_filter = evaluate_map_visibility_filter(
+                sim,
+                &mut self.stage_parts,
+                sim.scenario.current_stage,
+                numeric_room,
+                cutscene_id,
+                0.0,
+                enable_sh2ee_world_fixes,
+                &[],
+            );
         }
     }
 }

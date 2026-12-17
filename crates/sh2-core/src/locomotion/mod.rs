@@ -327,6 +327,13 @@ impl PlayerLocomotionController {
         let quick_turn = input.quick_turn_pressed || (sl && sr);
 
         // 2. State Resolution & Permissions (`PlayerUpdateStatusLower3D` 0x0011a430 / `Lower2D` 0x00113470)
+        // `SLUS_202.28` `lower_stand` (`0x0021d220`, `Chacter/m3_play_common.c:632`) /
+        // `lower_flg_on` (`0x00106400`): every tick in `Stand` keeps all standing transitions
+        // (`TurnLeft`, `TurnRight`, `Back`, `Walk`, `Run1`, `QuickTurn*`, `Strafe*`) enabled
+        // (`SH2-363`).
+        if self.state == LocomotionState::Stand {
+            self.allowed_states = get_allowed_transitions(LocomotionState::Stand);
+        }
         let can_run = run_held && !input.wall_ahead && !input.is_great_knife && !input.is_aiming;
 
         let mut desired_state = None;

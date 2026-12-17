@@ -330,7 +330,7 @@ impl CampaignOrchestrator {
             ));
         }
 
-        self.sync_resident_stage_assets(sim, effects);
+        self.sync_resident_stage_assets(sim, input.enable_sh2ee_world_fixes, effects);
         effects.fade_alpha = self.fade.black_alpha();
     }
 

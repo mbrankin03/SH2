@@ -246,6 +246,10 @@ impl MannequinController {
                             self.stats.no_damage = true;
                             self.anim_finished = false;
                             self.sub_state = 2;
+                            // `enMKNCtrlMannequin2` (`SLUS_202.28` `0x00153e40`, `en_mkn.c:440-441`):
+                            // `enSoundCall(1.0, (int)(shRandF() * 4.0) + 0x30d9, pos)` (`0x30d9..=0x30dc`).
+                            let variant = ((self.attack_roll.clamp(0.0, 0.9999) * 4.0) as u32) & 3;
+                            self.pending_wake_sfx = Some(0x30d9 + variant);
                         }
                     }
                     _ => {

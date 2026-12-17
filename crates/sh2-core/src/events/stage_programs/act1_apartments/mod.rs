@@ -28,7 +28,7 @@ use crate::cutaway::CutawayOverlayEngine;
 use crate::inventory::InventoryManager;
 
 use super::super::{EventFlags, ProgContext, PuzzleState};
-use super::{ProgTickOut, StaticProgSpec};
+use super::{PickupAnimContext, ProgTickOut, StaticProgSpec};
 
 /// Returns the binary-verified `StaticProgSpec` slice for `stage`.
 #[must_use]
@@ -52,6 +52,7 @@ pub(super) fn tick_bespoke(
     inventory: &mut InventoryManager,
     overlay: &mut CutawayOverlayEngine,
     riddle: RiddleDifficulty,
+    pickup_anim_ctx: PickupAnimContext,
     out: &mut ProgTickOut,
 ) -> bool {
     match p.stage {
@@ -61,7 +62,15 @@ pub(super) fn tick_bespoke(
             ) || wood_side_clock::tick_wood_side_clock_bespoke(
                 p, down, held, dt, flags, puzzle, inventory, overlay, out,
             ) || wood_side_handlers::tick_wood_side_bespoke(
-                p, down, dt, flags, inventory, overlay, riddle, out,
+                p,
+                down,
+                dt,
+                flags,
+                inventory,
+                overlay,
+                riddle,
+                pickup_anim_ctx,
+                out,
             )
         }
         10..=13 => blue_creek_handlers::tick_blue_creek_bespoke(

@@ -146,6 +146,12 @@ pub(crate) fn run_active_gameplay(
         if sim.event_move.is_active() && sim.step_event_move(dt_sec) {
             sim.scenario.prog_runner.notify_event_move_finished();
         }
+        let pickup_anim_ctx = crate::events::stage_programs::PickupAnimContext {
+            player_y: sim.scenario.player_position.y,
+            anim_success_frame: sim.is_event_anim_at_success_frame(),
+            anim_ended: sim.is_event_anim_finished(),
+            live_sim: true,
+        };
         let (
             still_running,
             walkback_delta,
@@ -159,11 +165,13 @@ pub(crate) fn run_active_gameplay(
             open_map_id,
             ending_bit,
             player_pickup_anim,
+            player_anim_signal,
         ) = {
             let scen = &mut sim.scenario;
             let prev_prog_msg = scen.prog_runner.active_message_id();
             scen.prog_runner
                 .set_sh2ee_world_fixes(input.enable_sh2ee_world_fixes);
+            scen.prog_runner.set_pickup_anim_context(pickup_anim_ctx);
             let still_running = scen.prog_runner.tick_with_campaign(
                 down,
                 held,
@@ -202,6 +210,7 @@ pub(crate) fn run_active_gameplay(
             }
             scen.sync_legacy_views();
             let player_pickup_anim = scen.prog_runner.take_player_pickup_anim();
+            let player_anim_signal = scen.prog_runner.take_player_anim_signal();
             effects
                 .sound_effects
                 .extend_from_slice(scen.prog_runner.sound_effects());
@@ -251,10 +260,16 @@ pub(crate) fn run_active_gameplay(
                 scen.prog_runner.take_open_map_id(),
                 scen.prog_runner.take_triggered_ending(),
                 player_pickup_anim,
+                player_anim_signal,
             )
         };
         if let Some(anim_id) = player_pickup_anim {
             sim.start_event_anim(anim_id);
+        }
+        match player_anim_signal {
+            Some(crate::events::engine::PlayerAnimSignal::Pause) => sim.pause_event_anim(),
+            Some(crate::events::engine::PlayerAnimSignal::Restart) => sim.restart_event_anim(),
+            None => {}
         }
         // Advance active scripted player event animations (`0x4e21` crouch pickup, `0x4e22`
         // Wood Side 2F `ap50` scream reaction in `EvProgAnyoneCry` `0x0059b1f0`) while an

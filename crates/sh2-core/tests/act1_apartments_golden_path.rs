@@ -264,7 +264,13 @@ fn act1_apartments_golden_path_all_four_riddle_difficulties() {
         assert_eq!(h.prog.take_enemy_wake_kind(), Some((2, 1)));
         ai.apply_enemy_wake_kind(2, 1);
         match &ai.enemies[0].controller {
-            ActiveEnemy::Mannequin(m) => assert_eq!(m.state, MknState::Chase),
+            ActiveEnemy::Mannequin(m) => {
+                // `enMKNCtrlMannequin2` (`0x00153e40`, `en_mkn.c:434-450`): `FUN_004a8be0(2, 1)`
+                // sets `event_triggered` so the mannequin plays stand-up clip `0x17` (`471..=514`)
+                // in `MknState::Event` (`sub_state = 2`) before transitioning to `Precaution`.
+                assert_eq!(m.state, MknState::Event);
+                assert!(m.event_triggered);
+            }
             _ => panic!("expected Mannequin"),
         }
         h.run(7, 15, &[PROG_KEY_A, PROG_KEY_A]);

@@ -14,7 +14,7 @@ use crate::events::sub::{
 use crate::inventory::InventoryManager;
 
 use super::super::{EventFlags, ProgContext, PROG_KEY_A, PROG_KEY_B};
-use super::{ProgTickOut, StaticProgSpec};
+use super::{PickupAnimContext, ProgTickOut, StaticProgSpec};
 
 /// Retail PC `item_to_chara` sub-character lookup table (`sh2pc.exe` `0x0088fa58`, 86 `u16`
 /// entries covering item IDs `0x00..=0x55`).
@@ -106,18 +106,108 @@ fn forward_sub_effects(fx: EventEngineEffects, p: &mut ProgContext, out: &mut Pr
     if let Some(anim) = fx.player_pickup_anim {
         out.player_pickup_anim = Some(anim);
     }
+    if let Some(sig) = fx.player_anim_signal {
+        out.player_anim_signal = Some(sig);
+    }
     if let Some((chr_id, _)) = fx.deleted_item_model {
         out.deleted_item_model = Some(chr_id);
     }
 }
 
+/// Looks up the live world Y coordinate (in PS2 mm, `+Y` down) of a stage pickup sub-character
+/// (`shCharacterGetSubCharacter(item_to_chara[item_id])` in `SLUS_202.28` `EvSubItemGetAndAnim`
+/// `0x001ac470` / `sh2pc.exe` `FUN_004a2440`) from `Stage_Data::mdl_list`.
+///
+/// Prefers an entry currently visible under `flags` (`model_list_entry_visible`), falling back
+/// to the first matching `kind == item_chara_id` entry if visibility flags already toggled on
+/// dismiss, or `None` when `item_chara_id == 0` or the stage has no matching sub-character.
+pub(crate) fn lookup_stage_item_y(
+    stage: u8,
+    item_chara_id: i32,
+    flags: &EventFlags,
+) -> Option<f32> {
+    if item_chara_id == 0 {
+        return None;
+    }
+    let entries = crate::campaign::stage_props::stage_model_list(u16::from(stage));
+    let mut fallback_y: Option<f32> = None;
+    for entry in entries {
+        if i32::from(entry.kind as u16) == item_chara_id {
+            if crate::campaign::stage_props::model_list_entry_visible(entry, flags) {
+                return Some(entry.pos[1]);
+            }
+            if fallback_y.is_none() {
+                fallback_y = Some(entry.pos[1]);
+            }
+        }
+    }
+    fallback_y
+}
+
+/// Runs one frame of `EvSubItemGetAndAnim` (`SLUS_202.28` `0x001ac470`, `sh2pc.exe` `0x004a2440`)
+/// using live [`PickupAnimContext`] and stage `Model_List` Y coordinates, returning `true` once
+/// the full crouch/stand pickup sequence (`0 -> 9 -> 10 -> 3 -> 8 -> 11` or `0 -> 10 -> 3 -> 11`)
+/// completes.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn tick_item_get_and_anim(
+    p: &mut ProgContext,
+    item_id: u8,
+    msg_id: u16,
+    dismissed: bool,
+    pickup_anim_ctx: PickupAnimContext,
+    flags: &EventFlags,
+    inventory: &mut InventoryManager,
+    out: &mut ProgTickOut,
+) -> bool {
+    let item_chara_id = retail_item_to_chara(item_id);
+    let item_y = lookup_stage_item_y(p.stage, item_chara_id, flags);
+    let mut state = EventStepState {
+        ev_s_step: p.sub,
+        ev_prog_flag_set: p.flag_set,
+        ..EventStepState::new()
+    };
+    let mut fx = EventEngineEffects::default();
+    let input = EvSubItemGetAndAnimInput {
+        item_id,
+        msg_id,
+        item_chara_id,
+        player_y: pickup_anim_ctx.player_y,
+        item_y,
+        anim_success_frame: pickup_anim_ctx.anim_success_frame,
+        anim_ended: pickup_anim_ctx.anim_ended,
+        message_dismissed: dismissed,
+    };
+    let mut done = ev_sub_item_get_and_anim(&input, &mut state, inventory, &mut fx);
+    // Headless unit tests (`!live_sim`) advance immediately through step 9 when `anim_success_frame`
+    // is pre-satisfied; live gameplay strictly waits for `SimulationCore` frame 9 (`0x002838c0`).
+    if !done && !pickup_anim_ctx.live_sim && state.ev_s_step == 9 && input.anim_success_frame {
+        done = ev_sub_item_get_and_anim(&input, &mut state, inventory, &mut fx);
+    }
+    // Step `0 -> 10` (standing) or `9 -> 10` (crouch reached frame 9) immediately displays the
+    // message + plays `SE_ID_ITEM_GET` (`0x2b21`) on the same tick.
+    if !done && state.ev_s_step == 10 {
+        done = ev_sub_item_get_and_anim(&input, &mut state, inventory, &mut fx);
+    }
+    // Headless unit tests (`!live_sim`) also advance `8 -> 11` cleanly when `anim_ended` is true,
+    // leaving step `0xb` to complete on the next tick just like `EvSubItemGetAndAnim` (`0x001ac470`).
+    if !done && !pickup_anim_ctx.live_sim && state.ev_s_step == 8 && input.anim_ended {
+        done = ev_sub_item_get_and_anim(&input, &mut state, inventory, &mut fx);
+    }
+    p.sub = state.ev_s_step;
+    p.flag_set = state.ev_prog_flag_set;
+    forward_sub_effects(fx, p, out);
+    done
+}
+
 /// Executes a [`StaticProgSpec`] coroutine for one frame using Team Silent's standard
 /// `event_sub.c` step flows (`SLUS_202.28` `0x001abf50..0x001accc0`, `sh2pc.exe`
 /// `0x004a22d0..0x004a3800`).
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn tick_static_prog_spec(
     spec: &StaticProgSpec,
     p: &mut ProgContext,
     down: u32,
+    pickup_anim_ctx: PickupAnimContext,
     flags: &mut EventFlags,
     inventory: &mut InventoryManager,
     overlay: &mut CutawayOverlayEngine,
@@ -131,37 +221,26 @@ pub(crate) fn tick_static_prog_spec(
     // 1. `EvSubItemGet` (`0x004a23a0`) / `EvSubItemGetAndAnim` (`0x004a2440`).
     if let Some(ig) = spec.item_get {
         let msg_id = spec.msg_id.unwrap_or(0).max(0) as u16;
-        let item_chara_id = retail_item_to_chara(ig.item_id);
-        let mut state = EventStepState {
-            ev_s_step: p.sub,
-            ev_prog_flag_set: p.flag_set,
-            ..EventStepState::new()
-        };
-        let mut fx = EventEngineEffects::default();
         let done = if ig.and_anim {
-            // Standing pickup (`player_y - item_y = 200.0 >= 100.0 mm`) preserves `item_y.is_some()`
-            // so `deleted_item_model` is emitted on dismiss while playing `ANIM_ID_PICKUP_STAND`
-            // (`0x0065`) and `SE_ID_ITEM_GET` (`0x2b21`).
-            let input = EvSubItemGetAndAnimInput {
-                item_id: ig.item_id,
+            tick_item_get_and_anim(
+                p,
+                ig.item_id,
                 msg_id,
-                item_chara_id,
-                player_y: 0.0,
-                item_y: (item_chara_id != 0).then_some(-200.0),
-                anim_success_frame: true,
-                anim_ended: true,
-                message_dismissed: dismissed,
-            };
-            let d = ev_sub_item_get_and_anim(&input, &mut state, inventory, &mut fx);
-            // Step `0 -> 10` sets pickup anim and immediately transitions into message display on
-            // the same frame so callers/UI observe `active_message_id` + `SE_ID_ITEM_GET` right away.
-            if !d && state.ev_s_step == 10 {
-                ev_sub_item_get_and_anim(&input, &mut state, inventory, &mut fx)
-            } else {
-                d
-            }
+                dismissed,
+                pickup_anim_ctx,
+                flags,
+                inventory,
+                out,
+            )
         } else {
-            ev_sub_item_get(
+            let item_chara_id = retail_item_to_chara(ig.item_id);
+            let mut state = EventStepState {
+                ev_s_step: p.sub,
+                ev_prog_flag_set: p.flag_set,
+                ..EventStepState::new()
+            };
+            let mut fx = EventEngineEffects::default();
+            let d = ev_sub_item_get(
                 ig.item_id,
                 item_chara_id,
                 msg_id,
@@ -169,11 +248,12 @@ pub(crate) fn tick_static_prog_spec(
                 &mut state,
                 inventory,
                 &mut fx,
-            )
+            );
+            p.sub = state.ev_s_step;
+            p.flag_set = state.ev_prog_flag_set;
+            forward_sub_effects(fx, p, out);
+            d
         };
-        p.sub = state.ev_s_step;
-        p.flag_set = state.ev_prog_flag_set;
-        forward_sub_effects(fx, p, out);
         if done {
             apply_completion_side_effects(spec, flags, out);
             p.locked = false;

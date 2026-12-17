@@ -197,23 +197,33 @@ impl AiSubsystem {
 
     /// Applies an event-triggered enemy wake / substate command (`sh2pc.exe` `FUN_004a8be0(kind, arg)`).
     ///
-    /// - `(2, 1)` (`Stage 7 #14` `0x0059b2f0` Room 205 Flashlight pickup): wakes dormant
-    ///   Mannequins (`MknState::Stay` / `MknState::Event`) into active pursuit (`MknState::Chase`)
-    ///   and clears sleep.
+    /// - `(2, 1)` (`Stage 7 #14` `0x0059b2f0` Room 205 Flashlight pickup): sets `work[5] = 7` on
+    ///   dormant Mannequins (`MknState::Event`), triggering `enMKNCtrlMannequin2` (`0x00153e40`,
+    ///   `Enemy/en_mkn.c:434-450`) `sub_state = 2` stand-up animation (`slot 0x17`, frames
+    ///   `471..=514`) and wake SFX (`0x30d9..=0x30dc`) before entering `Precaution`; wakes
+    ///   `MknState::Stay` Mannequins cleanly as well.
     /// - `(4, arg)` (`0x004a8cc9`, Stage 27 `stg_hospital_pass` `#2..=#5`): writes chase speed
     ///   tier `arg` (`0..=3`) to `PyramidHeadController::sub_state` on every active Pyramid Head.
     pub fn apply_enemy_wake_kind(&mut self, kind: u8, arg: u8) {
         if kind == 2 && arg != 0 {
             for actor in &mut self.enemies {
                 if let ActiveEnemy::Mannequin(mkn) = &mut actor.controller {
-                    if matches!(
-                        mkn.state,
-                        creatures::mannequin::MknState::Stay
-                            | creatures::mannequin::MknState::Event
-                    ) {
-                        mkn.event_dead_flag = false;
-                        mkn.state = creatures::mannequin::MknState::Chase;
-                        actor.is_sleeping = false;
+                    match mkn.state {
+                        creatures::mannequin::MknState::Event => {
+                            // `enMKNCtrlMannequin2` (`SLUS_202.28` `0x00153e40`, `en_mkn.c:434-450`):
+                            // `FUN_004a8be0(2, 1)` sets `work[5] = 7` (`event_triggered = true`),
+                            // letting `step_fsm` play `enMKNAnimeSet(0x17)` (`471..=514`) + wake
+                            // SFX `0x30d9..=0x30dc` before transitioning to `MknState::Precaution`.
+                            mkn.event_triggered = true;
+                            actor.is_sleeping = false;
+                        }
+                        creatures::mannequin::MknState::Stay => {
+                            mkn.event_dead_flag = false;
+                            mkn.state = creatures::mannequin::MknState::Precaution;
+                            mkn.sub_state = 0;
+                            actor.is_sleeping = false;
+                        }
+                        _ => {}
                     }
                 }
             }

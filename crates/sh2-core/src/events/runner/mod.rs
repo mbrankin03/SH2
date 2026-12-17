@@ -195,6 +195,11 @@ pub struct StageProgramRunner {
     /// Player event pickup animation ID (`0x4e21` crouch / `0x0065` stand) emitted by
     /// `EvSubItemGetAndAnim` (`0x004a2440`).
     pending_player_pickup_anim: Option<u16>,
+    /// Pause/Restart signal (`shCharacterAnimePause` / `shCharacterAnimeRestart`) emitted by
+    /// `EvSubItemGetAndAnim` (`0x001ac470` / `0x004a2440`).
+    pending_player_anim_signal: Option<super::engine::PlayerAnimSignal>,
+    /// Live player Y & crouch-pickup animation completion telemetry supplied by `SimulationCore`.
+    pickup_anim_ctx: super::stage_programs::PickupAnimContext,
     /// World pickup sub-character ID (`item_to_chara[id]` at `0x0088fa58`) deleted on item pickup.
     pending_deleted_item_model: Option<i32>,
     /// Enemy wake command `(kind, arg)` emitted by `FUN_004a8be0(kind, arg)` (e.g. `(2, 1)` waking
@@ -254,6 +259,7 @@ impl StageProgramRunner {
         self.event_move_finished = false;
         self.pending_enable_flashlight = None;
         self.pending_player_pickup_anim = None;
+        self.pending_player_anim_signal = None;
         self.pending_deleted_item_model = None;
         self.pending_enemy_wake_kind = None;
         self.pending_apply_roof_ph_push = false;
@@ -277,6 +283,7 @@ impl StageProgramRunner {
         self.event_move_finished = false;
         self.pending_enable_flashlight = None;
         self.pending_player_pickup_anim = None;
+        self.pending_player_anim_signal = None;
         self.pending_deleted_item_model = None;
         self.pending_enemy_wake_kind = None;
         self.pending_apply_roof_ph_push = false;
@@ -418,6 +425,18 @@ impl StageProgramRunner {
     /// Consumes and returns any player event pickup animation ID (`0x4e21` / `0x0065`).
     pub fn take_player_pickup_anim(&mut self) -> Option<u16> {
         self.pending_player_pickup_anim.take()
+    }
+
+    /// Consumes and returns any pause/restart animation signal (`shCharacterAnimePause` /
+    /// `shCharacterAnimeRestart`) emitted by `EvSubItemGetAndAnim`.
+    pub fn take_player_anim_signal(&mut self) -> Option<super::engine::PlayerAnimSignal> {
+        self.pending_player_anim_signal.take()
+    }
+
+    /// Updates live player Y and crouch-pickup animation frame state from `SimulationCore`
+    /// (`EvSubItemGetAndAnim` `0x001ac470` / `0x004a2440`).
+    pub fn set_pickup_anim_context(&mut self, ctx: super::stage_programs::PickupAnimContext) {
+        self.pickup_anim_ctx = ctx;
     }
 
     /// Consumes and returns any deleted world pickup sub-character ID (`item_to_chara[id]`).

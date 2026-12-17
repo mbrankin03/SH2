@@ -105,6 +105,9 @@ pub struct EyeRayHit {
     pub dist_sq: f32,
     /// Raw `.cld` plane material (`0` for columns/characters).
     pub material: u32,
+    /// Interactive/event wall ID from `_CL_HITPOLY_PLANE` / `_CL_HITPOLY_COLUMN` `+0x02`
+    /// (`SLUS_202.28` `shBattleGetResult` `0x001233a0`, `sh2pc.exe` `FUN_00544f90` `0x00544f90`).
+    pub wall_id: u16,
     /// Character ID when `kind == EyeHitKind::Character`.
     pub character_id: Option<CharacterId>,
 }

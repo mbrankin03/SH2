@@ -220,6 +220,7 @@ fn test_cl_check_column_to_bg_column_hit() {
     let bg_col = HitPolyColumn {
         kind: 1,
         shape: 3,
+        wall_id: 0,
         weight: 4,
         material: 7,
         flg: 0,

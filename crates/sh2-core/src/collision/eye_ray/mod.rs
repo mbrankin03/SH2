@@ -241,6 +241,7 @@ impl CollisionWorld {
                         t,
                         dist_sq,
                         material: 0,
+                        wall_id: 0,
                         character_id: Some(c.id),
                     });
                 }

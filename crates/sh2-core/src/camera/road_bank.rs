@@ -243,27 +243,19 @@ impl OutdoorCamBank {
 
     /// Rebuilds the flattened merged [`CamFile`] and parallel `flat_origins` table.
     ///
-    /// Order:
-    /// 1. `primary_tile_id` (if resident in `tile_slots`)
+    /// Order (under `vcGetNearestNEAR_ROAD_DATA` `0x001988b0` `<=` tie-breaking, later records win):
+    /// 1. Resident `global_slot` (`<area>GB.cam`, lowest tie-break precedence)
     /// 2. Remaining resident `tile_slots` sorted lexicographically by room ID
-    /// 3. Resident `global_slot` (`<area>GB.cam`)
+    /// 3. `primary_tile_id` (if resident in `tile_slots`, highest tie-break precedence)
     pub fn build_merged_cam(&mut self, primary_tile_id: Option<&str>) -> Option<CamFile> {
         self.flat_origins.clear();
         let mut records = Vec::new();
 
-        // 1. Active tile first (highest tie-break precedence and index-0 compatibility),
-        //    also promoting it to MRU so subsequent LRU eviction never drops the active tile.
-        if let Some(primary) = primary_tile_id {
-            self.touch_tile(primary);
-            if let Some(slot) = self
-                .tile_slots
-                .iter()
-                .find(|s| s.key.id().eq_ignore_ascii_case(primary))
-            {
-                for (local_idx, rec) in slot.cam_file.records.iter().enumerate() {
-                    records.push(rec.clone());
-                    self.flat_origins.push((slot.key.clone(), local_idx));
-                }
+        // 1. Global `<area>GB.cam` first (lowest tie-break precedence under `<=`).
+        if let Some(ref global) = self.global_slot {
+            for (local_idx, rec) in global.cam_file.records.iter().enumerate() {
+                records.push(rec.clone());
+                self.flat_origins.push((global.key.clone(), local_idx));
             }
         }
 
@@ -285,11 +277,19 @@ impl OutdoorCamBank {
             }
         }
 
-        // 3. Global `<area>GB.cam` last (lowest tie-break precedence at equal priority & distance).
-        if let Some(ref global) = self.global_slot {
-            for (local_idx, rec) in global.cam_file.records.iter().enumerate() {
-                records.push(rec.clone());
-                self.flat_origins.push((global.key.clone(), local_idx));
+        // 3. Active tile last (highest tie-break precedence under `vcGetNearestNEAR_ROAD_DATA`
+        //    `<=`), also promoting it to MRU so subsequent LRU eviction never drops the active tile.
+        if let Some(primary) = primary_tile_id {
+            self.touch_tile(primary);
+            if let Some(slot) = self
+                .tile_slots
+                .iter()
+                .find(|s| s.key.id().eq_ignore_ascii_case(primary))
+            {
+                for (local_idx, rec) in slot.cam_file.records.iter().enumerate() {
+                    records.push(rec.clone());
+                    self.flat_origins.push((slot.key.clone(), local_idx));
+                }
             }
         }
 

@@ -221,6 +221,12 @@ pub(crate) fn apply_prepared_room_load(
         .as_ref()
         .map(CollisionWorld::from_cld)
         .unwrap_or_else(|| find_cld_file_for_room(fallback_test_room_for_stage(manifest.stage_id)));
+    // `SLUS_202.28` `connectRoomInit` (`0x0020be10`): snap player Y onto the freshly loaded `.cld`
+    // floor before finalizing camera init so multi-floor rooms (e.g. `ap10` 2F at `-1610 mm`)
+    // never start on a 1F `.cam` record and pan upward on tick 1 (`SH2-365`).
+    state
+        .sim_core
+        .ground_player_and_reset_cameras_on_room_load();
 
     let seeded_outdoor_block = if manifest.is_outdoor {
         if let Some(area) = sh2_core::world::OutdoorArea::from_stage_id(manifest.stage_id) {

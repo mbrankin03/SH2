@@ -223,6 +223,7 @@ fn sh2_362_stay_moth_los_gate_and_pre_integration_wall_push() {
     world.raw_walls.push(HitPolyPlane {
         kind: 1,
         shape: 1,
+        wall_id: 0,
         weight: 0,
         material: 0,
         flg: 0,

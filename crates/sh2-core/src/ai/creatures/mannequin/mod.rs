@@ -130,6 +130,9 @@ pub struct MannequinController {
     pub repeat_attack_roll: f32,
     /// Set by `enEventDriven(2)` to wake a mannequin in [`MknState::Event`] (`enMKNCtrlMannequin2` `0x00153e40`).
     pub event_triggered: bool,
+    /// One-shot wake SFX (`0x30d9..=0x30dc`) emitted when [`MknState::Event`] transitions
+    /// `sub_state 1 -> 2` (`SLUS_202.28` `enMKNCtrlMannequin2` `0x00153e40`, `en_mkn.c:440-441`).
+    pub pending_wake_sfx: Option<u32>,
     /// Mirrors `enFlagSetDead` / `enFlagResetDead` while dormant in [`MknState::Event`] (`sub_state`
     /// `0 | 1`, `SLUS_202.28` `enMKNCtrlMannequin2` `0x00153e40`, `en_mkn.c:439,455`).
     /// Keeps the Room 205 (`ap30`) mannequin radio-silent and untargetable until flashlight pickup.
@@ -226,6 +229,7 @@ impl MannequinController {
             attack_roll: 0.0,
             repeat_attack_roll: 0.5,
             event_triggered: false,
+            pending_wake_sfx: None,
             event_dead_flag: initial_state == MknState::Event,
             anim_finished: false,
             vel_y: 0.0,

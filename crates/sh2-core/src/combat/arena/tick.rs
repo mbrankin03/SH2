@@ -58,6 +58,7 @@ impl CombatArena {
         );
 
         for idx in 0..self.ai.enemies.len() {
+            self.drain_enemy_wake_sfx(idx);
             if !is_in_grapple {
                 self.check_enemy_grapple_initiation(idx);
             }
@@ -126,6 +127,7 @@ impl CombatArena {
             dt,
         );
 
+        self.drain_enemy_wake_sfx(isolated_idx);
         if !is_in_grapple {
             self.check_enemy_grapple_initiation(isolated_idx);
         }
@@ -133,6 +135,16 @@ impl CombatArena {
 
         self.process_grapple_lifecycle(dt);
         self.resolve_single_enemy_player_separation(isolated_idx);
+    }
+
+    /// Drains any one-shot wake SFX (`enMKNCtrlMannequin2` `0x00153e40`, `0x30d9..=0x30dc`)
+    /// queued by `self.ai.enemies[idx]` into [`Self::pending_enemy_sfx`].
+    fn drain_enemy_wake_sfx(&mut self, idx: usize) {
+        if let crate::ai::ActiveEnemy::Mannequin(mkn) = &mut self.ai.enemies[idx].controller {
+            if let Some(sfx) = mkn.pending_wake_sfx.take() {
+                self.pending_enemy_sfx = Some(sfx);
+            }
+        }
     }
 
     /// Dispatch an active enemy attack against James via `shBattleAttackByEnemy{Slash,Strike,Fog,Hug,Needle,Shot}`

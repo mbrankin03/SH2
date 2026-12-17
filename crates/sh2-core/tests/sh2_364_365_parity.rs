@@ -139,10 +139,49 @@ fn sh2_364_melee_wall_rebound_difficulty_gate_and_event_wall_id_wiring() {
 
     // 3. Interactive/event wall (`wall_id != 0`) on Normal (`diff == 2`): triggers rebound + clank
     //    SFX via `EyeRayHit::wall_id` -> `event_wall_hit_active` (`sh2pc.exe` `FUN_00544f90` / `FUN_00545380`).
-    let (normal_event, _, saw_event) = swing_plank_into_wall(DifficultyLevel::Normal, 7);
+    let (mut normal_event, _, saw_event) = swing_plank_into_wall(DifficultyLevel::Normal, 7);
     assert!(saw_event);
     assert_eq!(normal_event.player.mode, CombatMode::Rebound);
     assert_eq!(normal_event.player.pending_sfx, Some(SE_PLANK_WALL_HIT));
+
+    // 4. Regression: after rebounding off an event wall (`wall_id = 7`), a subsequent swing into
+    //    a static wall (`wall_id = 0`) on Normal MUST clear `event_wall_hit_active` and NOT rebound
+    //    (`shBattleInitAttackQueue` `0x00123720` + `shBattleGetResult` `0x001233a0`).
+    let static_world = make_wall_world(0);
+    let ready = CombatInputSnapshot {
+        ready_held: true,
+        difficulty: DifficultyLevel::Normal.as_index() as u8,
+        ..Default::default()
+    };
+    for _ in 0..90 {
+        normal_event.tick_with_collision_input(ready, Some(&static_world), 1.0 / 60.0);
+        if normal_event.player.mode == CombatMode::Ready {
+            break;
+        }
+    }
+    assert_eq!(normal_event.player.mode, CombatMode::Ready);
+    normal_event.player.pending_sfx = None;
+    normal_event.tick_with_collision_input(
+        CombatInputSnapshot {
+            action_pressed: true,
+            action_held: true,
+            ..ready
+        },
+        Some(&static_world),
+        1.0 / 60.0,
+    );
+    let mut saw_second_rebound = false;
+    for _ in 0..60 {
+        normal_event.tick_with_collision_input(ready, Some(&static_world), 1.0 / 60.0);
+        if normal_event.player.mode == CombatMode::Rebound {
+            saw_second_rebound = true;
+        }
+    }
+    assert!(!normal_event.event_wall_hit_active);
+    assert!(
+        !saw_second_rebound,
+        "Static wall after an event wall must NOT inherit event_wall_hit_active on Normal"
+    );
 }
 
 #[test]

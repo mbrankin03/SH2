@@ -7,7 +7,7 @@
 //!    wall-hit SFX (`0x428b`).
 
 use glam::Vec3;
-use sh2_assets::formats::cld::WallSegment;
+use sh2_assets::formats::cld::{HitPolyPlane, WallSegment};
 use sh2_core::ai::sensory::DifficultyLevel;
 use sh2_core::animation::{
     compute_search_view_neck_angles, HeadLookTracker, NECK_PITCH_MAX_RAD, NECK_PITCH_MIN_RAD,
@@ -255,27 +255,42 @@ fn test_melee_wall_hit_rumble_rebound_and_sfx_across_difficulties_and_weapons() 
         "static wall on Normal difficulty must not rebound"
     );
 
-    // 2. Normal difficulty interactive/event wall (`sh2pc.exe` `FUN_00545380`): rebounds + plays SFX
+    // 2. Normal difficulty interactive/event wall (`sh2pc.exe` `FUN_00544f90` / `FUN_00545380`,
+    //    `_CL_HITPOLY_PLANE` `+0x02` `wall_id != 0`): rebounds + plays SFX
+    let mut event_wall_world = CollisionWorld::new();
+    event_wall_world.raw_walls.push(HitPolyPlane {
+        kind: 1,
+        shape: 1,
+        wall_id: 1,
+        weight: 0,
+        material: 0,
+        flg: 0,
+        p: [
+            [-2000.0, 0.0, 400.0, 1.0],
+            [-2000.0, -2500.0, 400.0, 1.0],
+            [2000.0, -2500.0, 400.0, 1.0],
+            [2000.0, 0.0, 400.0, 1.0],
+        ],
+    });
     let mut event_arena = CombatArena::new();
     event_arena.ai.enemies.clear();
     event_arena.ai.difficulty = DifficultyLevel::Normal;
-    event_arena.event_wall_hit_active = true;
     event_arena.player.weapon = WeaponGrip::WoodenPlank;
     event_arena.player.combat_input_mode = CombatInputMode::Ps2Pressure;
-    enter_ready(&mut event_arena, ready, Some(&wall_world));
+    enter_ready(&mut event_arena, ready, Some(&event_wall_world));
     event_arena.tick_with_collision_input(
         CombatInputSnapshot {
             action_pressed: true,
             action_held: true,
             ..ready
         },
-        Some(&wall_world),
+        Some(&event_wall_world),
         1.0 / 60.0,
     );
     let mut saw_event_rebound = false;
     let mut saw_plank_sfx = false;
     for _ in 0..60 {
-        event_arena.tick_with_collision_input(ready, Some(&wall_world), 1.0 / 60.0);
+        event_arena.tick_with_collision_input(ready, Some(&event_wall_world), 1.0 / 60.0);
         if event_arena.player.mode == CombatMode::Rebound {
             saw_event_rebound = true;
         }

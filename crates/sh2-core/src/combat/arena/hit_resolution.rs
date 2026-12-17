@@ -22,6 +22,12 @@ impl CombatArena {
         let is_thrust = atk.kind == 6; // Great Knife / Chainsaw (`clCheckHitSwordWeaponThrust`)
         let is_last_hit_frame = hit_frame == atk.last_hit_frame; // `DAT_003c8208` (`0x00121370` L682)
 
+        // `SLUS_202.28` `shBattleInitAttackQueue` (`0x00123720`, `sh_character_battle.c:1729`) &
+        // `shBattleGetResult` (`0x001233a0`, `sh_character_battle.c:1692-1698`): clear
+        // `_sh2_battle_wall_hit` each sweep so static walls (`wall_id == 0`) never inherit a
+        // prior interactive/event wall (`wall_id != 0`) hit.
+        self.event_wall_hit_active = false;
+
         let mut hit_any_enemy = false;
         let mut hit_standing_enemy = false;
         let mut hit_wall = false;

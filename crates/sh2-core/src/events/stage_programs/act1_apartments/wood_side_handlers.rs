@@ -322,8 +322,12 @@ pub(super) fn tick_wood_side_bespoke(
             true
         }
         // Stage 9 #3 (`0x005992d0`): Fire-Escape Key (`item 30`, `msg 2`) via `EvSubItemGetAndAnim`
-        // (`SLUS_202.28` `0x001ac470`, `sh2pc.exe` `0x004a2440`); sets `flag(1656)` on Easy only.
+        // (`SLUS_202.28` `0x001ac470`, `sh2pc.exe` `0x004a2440`); sets `flag(1656)` on Easy before
+        // `FUN_004a2440(0x1e, 2)` (`0x005992d0`).
         (9, 3) => {
+            if riddle == RiddleDifficulty::Easy {
+                flags.set(1656, true);
+            }
             let dismissed = (down & (PROG_KEY_A | PROG_KEY_B)) != 0;
             let done = super::super::static_runner::tick_item_get_and_anim(
                 p,
@@ -336,9 +340,6 @@ pub(super) fn tick_wood_side_bespoke(
                 out,
             );
             if done {
-                if riddle == RiddleDifficulty::Easy {
-                    flags.set(1656, true);
-                }
                 p.locked = false;
                 out.finished = true;
             } else {

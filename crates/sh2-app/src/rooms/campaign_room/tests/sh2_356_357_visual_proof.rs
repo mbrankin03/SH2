@@ -361,26 +361,29 @@ fn sh2_357_ca13_horizontal_xz_fog_visual_proof() {
         ModernCameraFogCompensation::NONE,
         "sh2_357_ca13_rail.png",
     );
+    let head_pos = player_pos + Vec3::new(0.0, sh2_core::fog::MODERN_CAMERA_HEAD_ANCHOR_Y_MM, 0.0);
     let d_ots_xz = horizontal_camera_distance_mm(ots_eye, player_pos);
+    let d_ots_3d = (ots_eye - head_pos).length();
     let ots_rgba = render_cam(
         ots_eye,
         ots_eye + look_dir * 2000.0,
         55.0,
         ModernCameraFogCompensation {
             delta_d_mm: (d_rail_xz - d_ots_xz).max(0.0),
-            min_near_mm: modern_camera_min_near_mm(d_ots_xz),
+            min_near_mm: modern_camera_min_near_mm(d_ots_3d),
             use_radial_distance: true,
         },
         "sh2_357_ca13_ots_xz.png",
     );
     let d_fps_xz = horizontal_camera_distance_mm(fps_eye, player_pos);
+    let d_fps_3d = (fps_eye - head_pos).length();
     let fps_rgba = render_cam(
         fps_eye,
         fps_eye + look_dir * 2000.0,
         100.0,
         ModernCameraFogCompensation {
             delta_d_mm: (d_rail_xz - d_fps_xz).max(0.0),
-            min_near_mm: modern_camera_min_near_mm(d_fps_xz),
+            min_near_mm: modern_camera_min_near_mm(d_fps_3d),
             use_radial_distance: true,
         },
         "sh2_357_ca13_fps_xz.png",

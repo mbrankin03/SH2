@@ -162,8 +162,8 @@ impl PlayerLocomotionController {
         if self.state != state {
             self.prev_state = self.state;
             self.state = state;
-            self.allowed_states = get_allowed_transitions(state);
         }
+        self.allowed_states = get_allowed_transitions(state);
         self.speed_mps = speed_mps;
         if state == LocomotionState::Stand {
             self.decelerating_from_run = false;

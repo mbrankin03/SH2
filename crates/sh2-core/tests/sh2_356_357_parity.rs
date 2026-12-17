@@ -139,8 +139,11 @@ fn sh2_357_ca13_horizontal_xz_eliminates_overhead_camera_fog_inflation() {
         "expected horizontal d_rail_xz ~1161.90 mm, got {d_rail_xz:.2}"
     );
 
+    let head_pos = player_pos + Vec3::new(0.0, sh2_core::fog::MODERN_CAMERA_HEAD_ANCHOR_Y_MM, 0.0);
     let d_ots_xz = horizontal_camera_distance_mm(ots_eye, player_pos);
     let d_fps_xz = horizontal_camera_distance_mm(fps_eye, player_pos);
+    let d_ots_3d = (ots_eye - head_pos).length();
+    let d_fps_3d = (fps_eye - head_pos).length();
     assert!((d_ots_xz - 654.01).abs() < 1.0);
     assert!((d_fps_xz - 46.97).abs() < 1.0);
 
@@ -148,7 +151,7 @@ fn sh2_357_ca13_horizontal_xz_eliminates_overhead_camera_fog_inflation() {
         3000.0,
         5500.0,
         (d_rail_xz - d_ots_xz).max(0.0),
-        modern_camera_min_near_mm(d_ots_xz),
+        modern_camera_min_near_mm(d_ots_3d),
     );
     assert!(
         (ots_near - 2492.1).abs() < 2.0 && (ots_far - 4992.1).abs() < 2.0,
@@ -159,7 +162,7 @@ fn sh2_357_ca13_horizontal_xz_eliminates_overhead_camera_fog_inflation() {
         3000.0,
         5500.0,
         (d_rail_xz - d_fps_xz).max(0.0),
-        modern_camera_min_near_mm(d_fps_xz),
+        modern_camera_min_near_mm(d_fps_3d),
     );
     assert!(
         (fps_near - 1885.1).abs() < 2.0 && (fps_far - 4385.1).abs() < 2.0,

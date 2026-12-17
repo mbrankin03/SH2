@@ -107,11 +107,17 @@ pub(crate) fn apply_character_light_pool_to_uniforms(
         char_pos,
         is_night,
         is_cutscene,
+        false,
     )
 }
 
 /// Evaluates `Model3UpdateLightEnv` (`SLUS_202.28` `0x00128e00`) using a caller-owned
 /// `scratch_pool` so multi-character passes reuse a single [`CharacterLightPool`] (`SH2-296`).
+///
+/// When `clustered_lighting_enabled` is `true` and `is_cutscene` is `false`, `u.point_positions`
+/// and `u.point_colors` are left zeroed because `sync_clustered_lights` already uploads room
+/// `DrawEnvData::point_lights` into the Clustered Forward+ light buffer (`SH2-356`, preventing 2x
+/// double-lighting on skeletal characters in `NativeEnhanced` gameplay).
 pub(crate) fn apply_character_light_pool_to_uniforms_with_scratch(
     base_uniforms: SpotlightUniforms,
     base_pool: &CharacterLightPool,
@@ -119,6 +125,7 @@ pub(crate) fn apply_character_light_pool_to_uniforms_with_scratch(
     char_pos: glam::Vec3,
     is_night: bool,
     is_cutscene: bool,
+    clustered_lighting_enabled: bool,
 ) -> SpotlightUniforms {
     scratch_pool.clone_from(base_pool);
     scratch_pool.update_fake_lights(char_pos);
@@ -152,28 +159,35 @@ pub(crate) fn apply_character_light_pool_to_uniforms_with_scratch(
         }
     }
     // Apply top-3 per-character point lights (`UpdateExtras` `0x00127360`).
+    // During normal gameplay (`!is_cutscene`) with Clustered Forward+ enabled, `sync_clustered_lights`
+    // already uploads room `DrawEnvData::point_lights` into `cluster_lights`, so leave
+    // `u.point_positions`/`u.point_colors` zeroed to prevent 2x double-lighting in `skinning.wgsl`
+    // (`SH2-356`). During cutscenes (`is_cutscene == true`), `sync_clustered_lights` excludes `.dds`
+    // `DemoLightKind::Point` and skips `draw_env`, so `u.point_positions` carries character-only points.
     u.point_positions = [[0.0; 4]; 3];
     u.point_colors = [[0.0; 4]; 3];
-    let mut pt_out = 0usize;
-    for ei in 0..pool.valid_extra_count() {
-        if pt_out >= 3 {
-            break;
-        }
-        if let Some(entry) = pool.nth_valid_extra(ei) {
-            if entry.kind == CharacterLightType::Point {
-                u.point_positions[pt_out] = [
-                    entry.world_pos.x,
-                    entry.world_pos.y,
-                    entry.world_pos.z,
-                    entry.falloff_near_mm,
-                ];
-                u.point_colors[pt_out] = [
-                    entry.color.x * CHARACTER_POOL_LINEAR_SCALE,
-                    entry.color.y * CHARACTER_POOL_LINEAR_SCALE,
-                    entry.color.z * CHARACTER_POOL_LINEAR_SCALE,
-                    entry.falloff_far_mm,
-                ];
-                pt_out += 1;
+    if !clustered_lighting_enabled || is_cutscene {
+        let mut pt_out = 0usize;
+        for ei in 0..pool.valid_extra_count() {
+            if pt_out >= 3 {
+                break;
+            }
+            if let Some(entry) = pool.nth_valid_extra(ei) {
+                if entry.kind == CharacterLightType::Point {
+                    u.point_positions[pt_out] = [
+                        entry.world_pos.x,
+                        entry.world_pos.y,
+                        entry.world_pos.z,
+                        entry.falloff_near_mm,
+                    ];
+                    u.point_colors[pt_out] = [
+                        entry.color.x * CHARACTER_POOL_LINEAR_SCALE,
+                        entry.color.y * CHARACTER_POOL_LINEAR_SCALE,
+                        entry.color.z * CHARACTER_POOL_LINEAR_SCALE,
+                        entry.falloff_far_mm,
+                    ];
+                    pt_out += 1;
+                }
             }
         }
     }

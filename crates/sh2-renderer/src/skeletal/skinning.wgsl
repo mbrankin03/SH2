@@ -339,9 +339,10 @@ fn shade_skeletal_fragment(in: VertexOutput, pass_mode: u32) -> vec4<f32> {
     }
     // Always evaluate character-only `CharacterLightPool` / `.dds` `DemoPointLight` slots
     // (`SLUS_202.28` `sh2gfw_Get_DemoPointLight` `0x0017d680`, `sh2gfw_model_light.c:1116`).
-    // Gameplay keeps `point_positions` zeroed and `sync_clustered_lights` excludes `.dds`
-    // `DemoLightKind::Point` (and room `draw_env` points during cutscenes), so there is zero
-    // double-counting when `cluster_u.counts.y != 0u` (`SH2-356`).
+    // `prepare_skeletal_light_slots` leaves `point_positions` zeroed during gameplay when
+    // `clustered_lighting` is enabled (since `sync_clustered_lights` uploads room `draw_env`
+    // point lights into `cluster_lights`), while cutscenes exclude `.dds` `DemoLightKind::Point`
+    // and `draw_env` points from `cluster_lights` so there is zero double-counting (`SH2-356`).
     for (var pti: u32 = 0u; pti < 3u; pti = pti + 1u) {
         let pt_pos_near = spotlight.point_positions[pti];
         let pt_col_far = spotlight.point_colors[pti];

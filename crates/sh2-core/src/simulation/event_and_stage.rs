@@ -201,6 +201,7 @@ impl SimulationCore {
     /// `0x005a078a`, `0x0059f4da`, `0x0059f5fa`).
     pub fn reset_locomotion_to_idle(&mut self) {
         self.locomotion.reset_to_stand();
+        self.locomotion.unlock_2d_camera_latch();
         self.locomotion.stamina_frames = 0.0;
         self.locomotion.still_duration = 0.0;
         self.tired_breath_triggered_since_last_poll = false;

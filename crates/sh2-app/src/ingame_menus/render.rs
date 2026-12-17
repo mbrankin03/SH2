@@ -133,9 +133,9 @@ pub(crate) fn render_save_load_overlay(
         h.write_u8(sl.add_info_mode as u8);
         h.write_u8(sl.yes_no as u8);
         h.write_u8(sl.scenario as u8);
-        // Quantize `mcGetBlinkAlpha` (`0..=32`) to 4-unit steps so the 4K foreground overlay
-        // re-uploads at ~15 Hz instead of 60 Hz while preserving the smooth amber pulse (`SH2-368`).
-        h.write_i32(sh2_ui::save_load::mc_get_blink_alpha(sl.blink_phase) & !3);
+        // Preserve exact 1:1 `mcGetBlinkAlpha` (`SLUS_202.28` `0x00245440`, `0..=32`) smoothness
+        // now that 8.3M-pixel `savebg.tbn2` resampling is offloaded to the GPU (`SH2-368`).
+        h.write_i32(sh2_ui::save_load::mc_get_blink_alpha(sl.blink_phase));
         h.write_i32((sl.scroll_anim * 255.0).round() as i32);
         h.write_i32(sl.status_timer_frames);
         if let Some(ref msg) = sl.status_message {

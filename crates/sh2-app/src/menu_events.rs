@@ -407,94 +407,13 @@ pub(crate) fn apply_pending_engine_config(state: &mut AppState) {
         }
     };
 
-    // Only call window fullscreen / resize APIs when the mode, target monitor, or window size
-    // actually changed, avoiding unnecessary compositor modeset/swapchain hiccups when only
-    // toggling texture packs (`SH2-219`, `SH2-370`).
-    state.menu_ctrl.options_menu.set_display_monitors(
-        crate::bootstrap::gpu_init::enumerate_display_monitors_from_iter(
-            state.window.available_monitors(),
-        ),
+    let monitors = crate::bootstrap::gpu_init::apply_display_mode_and_monitor(
+        &state.window,
+        &cfg.video,
+        target_w,
+        target_h,
     );
-    let target_monitor = crate::bootstrap::gpu_init::resolve_target_monitor(
-        state.window.available_monitors(),
-        cfg.video.display_monitor.as_deref(),
-    );
-    let cur_monitor_name = state.window.current_monitor().and_then(|m| m.name());
-    let target_monitor_name = target_monitor.as_ref().and_then(|m| m.name());
-    let monitor_changed = target_monitor_name.is_some() && cur_monitor_name != target_monitor_name;
-
-    let cur_fullscreen = state.window.fullscreen();
-    let cur_size = state.window.inner_size();
-    match cfg.video.display_mode {
-        sh2_core::config::WindowDisplayMode::BorderlessFullscreen => {
-            if monitor_changed
-                || !matches!(
-                    cur_fullscreen,
-                    Some(winit::window::Fullscreen::Borderless(_))
-                )
-            {
-                state
-                    .window
-                    .set_fullscreen(Some(winit::window::Fullscreen::Borderless(target_monitor)));
-            }
-        }
-        sh2_core::config::WindowDisplayMode::ExclusiveFullscreen => {
-            let already_matching = !monitor_changed
-                && matches!(
-                    cur_fullscreen,
-                    Some(winit::window::Fullscreen::Exclusive(ref vm))
-                        if vm.size().width == target_w && vm.size().height == target_h
-                );
-            if !already_matching {
-                let monitor = target_monitor
-                    .clone()
-                    .or_else(|| state.window.current_monitor());
-                let is_wayland =
-                    cfg!(target_os = "linux") && std::env::var_os("WAYLAND_DISPLAY").is_some();
-                let video_mode = if is_wayland {
-                    // `winit` ignores `Fullscreen::Exclusive` on Wayland; fall back to
-                    // `Fullscreen::Borderless(target_monitor)` so monitor selection works.
-                    None
-                } else {
-                    monitor.and_then(|m| {
-                        m.video_modes()
-                            .find(|vm| vm.size().width == target_w && vm.size().height == target_h)
-                    })
-                };
-                if let Some(vm) = video_mode {
-                    state
-                        .window
-                        .set_fullscreen(Some(winit::window::Fullscreen::Exclusive(vm)));
-                } else if monitor_changed
-                    || !matches!(
-                        cur_fullscreen,
-                        Some(winit::window::Fullscreen::Borderless(_))
-                    )
-                {
-                    state
-                        .window
-                        .set_fullscreen(Some(winit::window::Fullscreen::Borderless(
-                            target_monitor,
-                        )));
-                }
-            }
-        }
-        sh2_core::config::WindowDisplayMode::Windowed => {
-            if cur_fullscreen.is_some() {
-                state.window.set_fullscreen(None);
-            }
-            if monitor_changed {
-                if let Some(mon) = target_monitor {
-                    state.window.set_outer_position(mon.position());
-                }
-            }
-            if cur_size.width != target_w || cur_size.height != target_h {
-                let _ = state
-                    .window
-                    .request_inner_size(winit::dpi::PhysicalSize::new(target_w, target_h));
-            }
-        }
-    }
+    state.menu_ctrl.options_menu.set_display_monitors(monitors);
 
     if state.surface_config.present_mode != new_present_mode {
         state.surface_config.present_mode = new_present_mode;

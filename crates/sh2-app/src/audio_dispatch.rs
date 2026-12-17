@@ -316,9 +316,30 @@ pub(crate) fn dispatch_campaign_stage_audio(
         dispatch_se_pool_actions(state, &vol_actions);
     }
 
+    // 4b. Direct ADXT-gated looping 2D SEs (`SeCall` `0x00515580` + `ADXT_SetOutVol`
+    //     `0x00514ca0` -> `0x0055cc60`, e.g. Room 208 clock mechanism `0x3E83`, `SH2-369`),
+    //     bypassing `Se2dManager`'s 2.0s `duck_fade` and `SE_2D_SLEW_RATE_PER_SEC` ramp.
+    if !effects.adxt_looping_se_starts.is_empty() {
+        if let (Some(eng), Some(bank)) = (state.audio_engine.as_mut(), state.audio_bank.as_mut()) {
+            for &(se_id, volume) in &effects.adxt_looping_se_starts {
+                if se_id != 0 {
+                    let _ = bank.play_looping_se_id(eng, se_id, volume);
+                }
+            }
+        }
+    }
+    if !effects.adxt_looping_se_volumes.is_empty() {
+        if let (Some(eng), Some(bank)) = (state.audio_engine.as_ref(), state.audio_bank.as_mut()) {
+            for &(se_id, volume) in &effects.adxt_looping_se_volumes {
+                if se_id != 0 {
+                    let _ = bank.set_looping_se_volume(eng, se_id, volume);
+                }
+            }
+        }
+    }
+
     // 5. One-shot 2D SFX (`shSdCall` / `SeCall`).
-    // Use `play_se_id_mut` so `voice.afs`-backed SEs (e.g. `0x3E83` clock mechanism at
-    // `voice.afs[19]`, `SH2-369`) are lazily decoded on demand instead of logging unresolved.
+    // Use `play_se_id_mut` so `voice.afs`-backed one-shot SEs decode lazily on demand (`SH2-369`).
     if !effects.sound_effects.is_empty() {
         if let (Some(eng), Some(bank)) = (state.audio_engine.as_mut(), state.audio_bank.as_mut()) {
             for &se_id in &effects.sound_effects {

@@ -243,7 +243,7 @@ pub(super) fn tick_bespoke(
         }
         // Stage 34 `#7`: Wire Cutter gate (`sh2pc.exe` `0x00582810`, `demo 65` `harigane.dds`)
         (34, 7) => {
-            if !apply_labyrinth_wire_cutter(flags, inventory) {
+            if !p.with_pre_consumed_item(inventory, |inv| apply_labyrinth_wire_cutter(flags, inv)) {
                 flags.set(FLAG_LABYRINTH_WIRE_CUT, true);
                 flags.set(FLAG_LABYRINTH_SPARK_DEACTIVATED, true);
             }
@@ -287,10 +287,12 @@ pub(super) fn tick_bespoke(
         }
         // Stage 36 `#7`: Key of "Persecuted" handcuffs (`sh2pc.exe` `0x0057fb80`, `demo 70` `kaiten.dds`)
         (36, 7) => {
-            let se = apply_key_of_persecuted(flags, inventory).unwrap_or_else(|| {
-                flags.set(FLAG_HANGMAN_HANDCUFFS_UNLOCKED, true);
-                SE_FALSE_CHARGE_KEY_UNLOCK
-            });
+            let se = p
+                .with_pre_consumed_item(inventory, |inv| apply_key_of_persecuted(flags, inv))
+                .unwrap_or_else(|| {
+                    flags.set(FLAG_HANGMAN_HANDCUFFS_UNLOCKED, true);
+                    SE_FALSE_CHARGE_KEY_UNLOCK
+                });
             out.sound_effects.push(se);
             out.requested_demo = Some(70);
             p.locked = false;

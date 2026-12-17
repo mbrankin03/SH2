@@ -240,6 +240,21 @@ impl MannequinController {
             // Mirror `enMKNCtrlMannequin2` `sub_state == 0` (`0x00153e40`, `en_mkn.c:453`)
             // immediately on spawn so frame 0 renders prone (`slot 0x1b`, frame 355).
             ctrl.anim.sync_mannequin_with_sub(MknState::Event, 0, false);
+        } else if initial_state == MknState::Dying {
+            // Mirror `enMKNInitData` (`SLUS_202.28` `0x00153410`, `en_mkn.c:114-154`):
+            // - `case 0xd` (`status == 13`): `enMKNAnimeSet(work, 0x1e)` (`aid 5131`, `716..=717`)
+            // - `case 0xe` (`status == 14`): `enMKNAnimeSet(work, 0x1f)` (`aid 5132`, `718..=719`)
+            // - `case 5` (`status == 5`): `enMKNAnimeSet(work, 0x1a)` (`aid 5134`, `371..=371`)
+            let dead_slot = match subtype {
+                13 => 0x1e,
+                14 => 0x1f,
+                _ => 0x1a,
+            };
+            ctrl.anim = CreatureAnimationController::new(
+                CreatureAnimStateKind::Knockdown,
+                mkn_clip_for_slot(dead_slot),
+                0.0,
+            );
         }
         ctrl
     }

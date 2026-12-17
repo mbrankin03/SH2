@@ -128,6 +128,7 @@ pub(crate) fn tick_prison_gallows(
         0 => {
             p.locked = true;
             p.work = [0, 0, 0, 0];
+            p.restore_pre_consumed_item_for_puzzle(inventory);
             overlay.set_picture(Some("dls_p_tablet"), flags);
             p.step = 1;
             out.finished = false;
@@ -344,6 +345,7 @@ pub(crate) fn tick_hotel_music_box(
         0 => {
             p.locked = true;
             p.work = [0, 0, 0, 0];
+            p.restore_pre_consumed_item_for_puzzle(inventory);
             p.step = 1;
             out.finished = false;
         }
@@ -482,6 +484,7 @@ pub(crate) fn tick_room312_vcr(
     match p.step {
         0 => {
             p.locked = true;
+            p.restore_pre_consumed_item_for_puzzle(inventory);
             overlay.set_picture(Some("htl_p_video"), flags);
             p.step = 1;
             out.finished = false;

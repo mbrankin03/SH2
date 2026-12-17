@@ -159,9 +159,16 @@ pub(super) fn tick_wood_side_clock_bespoke(
                 0 => {
                     p.locked = true;
                     flags.set(77, true);
-                    if !flags.get(80) && inventory.has_item(ACT1_ITEM_CLOCK_KEY) {
+                    // `EventCheck` (`SLUS_202.28` `0x001a8330` / `sh2pc.exe` `0x0048e2d8`) already
+                    // consumes Clock Key (`item 28`) when `ACT1_APART_E2F_EVENT_LIST[17]` fires
+                    // (`consume_item == 1`), so check `was_item_pre_consumed` as well (`SH2-352`).
+                    if !flags.get(80)
+                        && (p.was_item_pre_consumed(ACT1_ITEM_CLOCK_KEY)
+                            || inventory.has_item(ACT1_ITEM_CLOCK_KEY))
+                    {
                         out.sound_effects.push(0x3e82);
                         inventory.item_lose(ACT1_ITEM_CLOCK_KEY);
+                        p.triggered_item_consumed = false;
                         out.sound_effects.push(0x3e81);
                         flags.set(80, true);
                     } else {

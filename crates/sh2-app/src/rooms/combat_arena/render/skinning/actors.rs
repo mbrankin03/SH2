@@ -86,6 +86,8 @@ pub(crate) fn evaluate_cutscene_actors_skinning(state: &mut AppState) {
         .player
         .scene_frame
         .clamp(0.0, session.player.max_scene_frame());
+    session.cached_james_chest_light = None;
+    session.cached_handgun_muzzle_ray = None;
     for (idx, (actor, asset_opt)) in session
         .player
         .actors
@@ -102,11 +104,27 @@ pub(crate) fn evaluate_cutscene_actors_skinning(state: &mut AppState) {
         // `DemoJamesCheckModelParts` (`SLUS_202.28` `0x00104514`): hide pocket flashlight (`0x15` = 21)
         // on cutscene James when the player does not possess the flashlight item yet, and apply
         // `CutsceneUnequip` (`RemoveWeaponFromCutscene.cpp`) to right-hand weapon pose.
-        if actor.actor_name.to_ascii_lowercase().contains("jms") {
+        let lower_name = actor.actor_name.to_ascii_lowercase();
+        let is_james = lower_name.contains("jms");
+        let is_pyramid_head = actor.anim_info.is_some_and(|info| info.kind_id == 0x0208)
+            || lower_name.starts_with("red");
+        let is_handgun = actor.anim_info.is_some_and(|info| info.kind_id == 0x040d)
+            || lower_name.contains("handgun");
+        if is_james {
             asset.gpu_mesh.set_pose_visible(0x15, has_flashlight);
             asset
                 .gpu_mesh
                 .set_right_hand_pose(cutscene_jms_right_hand_pose);
+        }
+        // `shCharacterSetWeaponRED` (`SLUS_202.28` `0x0011caf0` / `sh2pc.exe` `FUN_0053d780`
+        // `0x0053d780`, called with `0` at Stage 9 `0x0059909a` during `sankaku1` `demo_no == 14`):
+        // hide Great Knife (`pose_index == 3`) on `red.mdl` during unarmed-PH cutscenes.
+        if is_pyramid_head {
+            sh2_renderer::skeletal::set_enemy_weapon_visible(
+                &mut asset.gpu_mesh,
+                sh2_renderer::skeletal::EnemyModelKey::Red,
+                sh2_core::demo_pyramid_head_has_great_knife(session.player.info.demo_no),
+            );
         }
 
         // 1. Evaluate `.cls` facial morph cluster weights & upload morphed vertices if present (`clani.c`)
@@ -153,6 +171,29 @@ pub(crate) fn evaluate_cutscene_actors_skinning(state: &mut AppState) {
         );
 
         let world_mat = actor.world_matrix_row_major();
+        if is_james {
+            if let Some(bone3) = asset.pose_scratch.get(3) {
+                let wb3 = sh2_assets::formats::anm::mat4_mul(world_mat, *bone3);
+                let b3_pos = glam::Vec3::new(wb3[0][3], wb3[1][3], wb3[2][3]);
+                let b3_rot = [
+                    [wb3[0][0], wb3[0][1], wb3[0][2]],
+                    [wb3[1][0], wb3[1][1], wb3[1][2]],
+                    [wb3[2][0], wb3[2][1], wb3[2][2]],
+                ];
+                session.cached_james_chest_light = Some(
+                    sh2_core::timing::FlashlightSweepState::compute_chest_bone_light_original(
+                        b3_pos, &b3_rot,
+                    ),
+                );
+            }
+        }
+        if is_handgun {
+            if let Some(bone0) = asset.pose_scratch.first() {
+                let wb0 = sh2_assets::formats::anm::mat4_mul(world_mat, *bone0);
+                session.cached_handgun_muzzle_ray =
+                    Some(sh2_core::compute_demo_handgun_muzzle_ray(&wb0));
+            }
+        }
         if let Some(mirror_buf) = session.actor_mirror_skin_scratch.get_mut(idx) {
             mirror_buf.clear();
             if build_mirror {

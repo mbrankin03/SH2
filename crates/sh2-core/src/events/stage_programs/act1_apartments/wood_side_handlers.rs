@@ -201,8 +201,12 @@ pub(super) fn tick_wood_side_bespoke(
             true
         }
         // Stage 7 #11 (`0x0059b010`): 2F Trash Chute Canned Juice drop (`EvProgUseCannedJuice`, `demo 15` `dust`).
+        // `EventCheck` (`0x001a8330` / `0x0048e2d8`) pre-consumes `item 49` (`consume_item == 1`);
+        // `EvProgUseCannedJuice` (`0x0059b010..0x0059b127`) never re-checks inventory (`SH2-352`).
         (7, 11) => {
-            if let Some(se) = act1_use_canned_juice_on_chute(flags, inventory) {
+            if let Some(se) = p
+                .with_pre_consumed_item(inventory, |inv| act1_use_canned_juice_on_chute(flags, inv))
+            {
                 out.sound_effects.push(se);
                 out.requested_demo = Some(15);
             } else {

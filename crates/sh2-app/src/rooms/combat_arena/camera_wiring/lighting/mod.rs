@@ -80,17 +80,18 @@ pub(crate) fn update_spotlight_uniforms(state: &mut AppState, alpha: f32) {
                 u32::from(s.player.info.demo_no),
                 s.player.scene_frame,
                 angela_z_mm,
+                s.cached_james_chest_light,
             )
         });
     let ambient_tint = active_demo_snapshot
         .as_ref()
-        .map(|(_, tint, _, _, _, _, _, _, _)| *tint)
+        .map(|(_, tint, _, _, _, _, _, _, _, _)| *tint)
         .unwrap_or([1.0, 1.0, 1.0, 1.0]);
 
     let video = &state.menu_ctrl.options_menu.original_config.video;
     let effective_room_code = active_demo_snapshot
         .as_ref()
-        .map(|(stage, _, _, _, _, _, _, _, _)| *stage)
+        .map(|(stage, _, _, _, _, _, _, _, _, _)| *stage)
         .unwrap_or(state.sim_core.scenario.current_room.as_str());
     let effective_room_owned = effective_room_code.to_string();
     let (stage_code, room_num) = parse_ps2_stage_and_room(effective_room_code);
@@ -115,10 +116,10 @@ pub(crate) fn update_spotlight_uniforms(state: &mut AppState, alpha: f32) {
     let enemy_reveal_scale = sh2_core::lighting::evaluate_enemy_reveal_lighting(
         active_demo_snapshot
             .as_ref()
-            .map(|(_, _, _, _, _, _, d, _, _)| *d),
+            .map(|(_, _, _, _, _, _, d, _, _, _)| *d),
         active_demo_snapshot
             .as_ref()
-            .map_or(0.0, |(_, _, _, _, _, _, _, f, _)| *f),
+            .map_or(0.0, |(_, _, _, _, _, _, _, f, _, _)| *f),
         effective_room_code,
         state.jms_spot_man.spot_on,
         video.lighting_profile,
@@ -127,49 +128,90 @@ pub(crate) fn update_spotlight_uniforms(state: &mut AppState, alpha: f32) {
 
     let is_demo_active = active_demo_snapshot.is_some();
     let demo_meta = active_demo_snapshot.as_ref().map(
-        |(_, _, cam_eye, _, _, _, demo_id, demo_frame, angela_z)| {
+        |(_, _, cam_eye, _, _, _, demo_id, demo_frame, angela_z, _)| {
             (*demo_id, *demo_frame, *angela_z, *cam_eye)
         },
     );
     let demo_lights_for_clustered: Option<Vec<sh2_assets::formats::demo::DemoLightState>> =
         active_demo_snapshot
             .as_ref()
-            .map(|(_, _, _, _, _, lights, _, _, _)| lights.clone());
-    let mut spot_uniforms =
-        if let Some((_, _, cam_eye, actor_pos, flashlight_suppressed, demo_lights, _, _, _)) =
-            active_demo_snapshot
+            .map(|(_, _, _, _, _, lights, _, _, _, _)| lights.clone());
+    let mut spot_uniforms = if let Some((
+        _,
+        _,
+        cam_eye,
+        actor_pos,
+        flashlight_suppressed,
+        demo_lights,
+        _,
+        _,
+        _,
+        cached_james_chest_light,
+    )) = active_demo_snapshot
+    {
+        // `SLUS_202.28` `sh2gfw_LightSet_ForBG` (`0x0017daf0`) & `sh2gfw_Store_SpotLight`
+        // (`0x0017dcd0` -> `shGetJamesLightPosOriginal` `0x0010f0c0`): in dark rooms with no
+        // `.dds` spotlight override, James's chest-bone flashlight remains active when ON.
+        let jms_flashlight = if is_dark_room
+            && !flashlight_suppressed
+            && state.sim_core.scenario.has_flashlight()
+            && state.sim_core.scenario.flashlight_on
         {
-            sh2_renderer::light::build_cutscene_light_uniforms(
-                &mut state.char_light_pool,
-                &sh2_renderer::light::CutsceneLightInput {
-                    draw_env: draw_env.as_ref(),
-                    demo_lights: &demo_lights,
-                    ambient_tint,
-                    base_amb_scale,
-                    is_dark_room,
-                    cam_eye,
-                    actor_pos,
-                    flashlight_suppressed,
-                },
-            )
+            let (fl_pos, fl_dir) = cached_james_chest_light.unwrap_or((spot_pos, light_dir));
+            let fl_rgb = sh2_core::lighting::evaluate_ps2_flashlight_rgb(
+                draw_env.as_ref(),
+                1.0,
+                video.lighting_profile,
+            );
+            Some(sh2_renderer::light::CutsceneJamesFlashlight {
+                position: fl_pos,
+                direction: fl_dir,
+                color_rgb: fl_rgb,
+                inner_cos: sh2_core::lighting::PS2_FLASHLIGHT_INNER_COS,
+                outer_cos,
+                near_mm: sh2_renderer::light::PS2_DEFAULT_FLASHLIGHT_NEAR_MM,
+                far_mm: sh2_renderer::light::PS2_DEFAULT_FLASHLIGHT_FAR_MM,
+            })
         } else {
-            gameplay_uniforms::build_gameplay_spotlight_uniforms(
-                state,
-                alpha,
-                gameplay_uniforms::GameplaySpotlightContext {
-                    spot_pos,
-                    light_dir,
-                    ambient_tint,
-                    room_num,
-                    draw_env,
-                    outer_cos,
-                    packed_map_id,
-                    world_color_rgb,
-                    is_dark_room,
-                    base_amb_scale,
-                },
-            )
+            None
         };
+        let gun_light = state.jms_spot_man.gun_light();
+        state
+            .render_ctx
+            .update_jms_gun_light(state.jms_spot_man.jms_gun_light());
+        sh2_renderer::light::build_cutscene_light_uniforms_with_extras(
+            &mut state.char_light_pool,
+            &sh2_renderer::light::CutsceneLightInput {
+                draw_env: draw_env.as_ref(),
+                demo_lights: &demo_lights,
+                ambient_tint,
+                base_amb_scale,
+                is_dark_room,
+                cam_eye,
+                actor_pos,
+                flashlight_suppressed,
+            },
+            jms_flashlight.as_ref(),
+            gun_light,
+        )
+    } else {
+        gameplay_uniforms::build_gameplay_spotlight_uniforms(
+            state,
+            alpha,
+            gameplay_uniforms::GameplaySpotlightContext {
+                spot_pos,
+                light_dir,
+                ambient_tint,
+                room_num,
+                draw_env,
+                outer_cos,
+                packed_map_id,
+                world_color_rgb,
+                is_dark_room,
+                base_amb_scale,
+            },
+        )
+    };
 
     let halogen_fullbright = lighting_profile != sh2_core::config::LightingProfile::Ps2Authentic
         && sh2_core::lighting::is_halogen_fullbright_room(&effective_room_owned);

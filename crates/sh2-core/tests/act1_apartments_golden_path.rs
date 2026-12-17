@@ -95,7 +95,7 @@ fn all_11_apartment_demos_exist_in_catalog_and_on_disk() {
         (13, "gero_edi"),
         (14, "sankaku1"),
         (15, "dust"),
-        (16, "jump1"),
+        (16, "tobira_a"),
         (17, "kitanai"),
         (18, "knife_agl"),
         (19, "ap_boss"),

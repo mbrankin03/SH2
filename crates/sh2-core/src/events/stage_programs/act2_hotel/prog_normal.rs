@@ -71,7 +71,7 @@ pub(super) fn tick_normal(
         // Stage 39 #4 (`0x0057d3a0`): Bar Venus Tears Can Opener (`70`) -> Lightbulb (`71`), `flag 385`.
         (39, 4) => {
             p.locked = true;
-            if apply_bar_can_opener(flags, inventory) {
+            if p.with_pre_consumed_item(inventory, |inv| apply_bar_can_opener(flags, inv)) {
                 out.requested_demo = Some(79);
                 out.sound_effects.push(SE_BAR_CAN_OPEN);
                 out.active_message_id = Some(3);
@@ -85,7 +85,7 @@ pub(super) fn tick_normal(
         // Stage 39 #5 (`0x0057d880`): Bar Venus Tears Lightbulb (`71`) -> `flag 386`.
         (39, 5) => {
             p.locked = true;
-            if apply_bar_lightbulb(flags, inventory) {
+            if p.with_pre_consumed_item(inventory, |inv| apply_bar_lightbulb(flags, inv)) {
                 out.sound_effects.push(SE_BAR_LIGHTBULB_USE);
                 out.active_message_id = Some(12);
             } else {
@@ -98,7 +98,7 @@ pub(super) fn tick_normal(
         // Stage 39 #6 (`0x0057d8b0`): Bar Venus Tears exit Bar Key (`46`) -> `flag 387`.
         (39, 6) => {
             p.locked = true;
-            if apply_bar_key(flags, inventory) {
+            if p.with_pre_consumed_item(inventory, |inv| apply_bar_key(flags, inv)) {
                 out.sound_effects.push(SE_BAR_DOOR_UNLOCK);
                 out.active_message_id = Some(11);
             } else {
@@ -185,7 +185,7 @@ pub(super) fn tick_normal(
         // Stage 41 #7 (`0x0057aac0`): Cloakroom Fish Key (`47`) -> Room 204 Key (`44`).
         (41, 7) => {
             p.locked = true;
-            if apply_cloakroom_fish_key(flags, inventory) {
+            if p.with_pre_consumed_item(inventory, |inv| apply_cloakroom_fish_key(flags, inv)) {
                 out.sound_effects.push(SE_FISH_KEY_USE);
                 out.sound_effects.push(SE_FISH_KEY_OPEN);
                 out.active_message_id = Some(12);
@@ -204,7 +204,9 @@ pub(super) fn tick_normal(
         // Stage 41 #11 (`0x0057b020`): Room 202 Thinner (`66`) on marker-defaced photo -> `flag 412`.
         (41, 11) => {
             p.locked = true;
-            if apply_room202_thinner(flags, inventory).is_some() {
+            if p.with_pre_consumed_item(inventory, |inv| apply_room202_thinner(flags, inv))
+                .is_some()
+            {
                 out.sound_effects.push(SE_THINNER_WIPE);
                 out.active_message_id = Some(5);
             } else {

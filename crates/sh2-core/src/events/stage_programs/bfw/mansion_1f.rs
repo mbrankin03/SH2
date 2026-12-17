@@ -203,6 +203,7 @@ fn tick_gravestone_puzzle(
         0 => {
             p.locked = true;
             p.work = [0, 0, 0, 0];
+            p.restore_pre_consumed_item_for_puzzle(inventory);
             overlay.set_picture(Some("add_p_teien"), flags);
             p.step = 1;
             out.finished = false;

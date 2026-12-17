@@ -88,20 +88,22 @@ pub use special_fx::{
     TOILET_DOF_STEP_PARAM, TOILET_DOF_STEP_PS2_PX,
 };
 pub use stage_fixes::{
-    closet_cutscene_exit_camera_fov, closet_spawn_override, evaluate_eddie_laura_cutscene,
-    evaluate_hei_lau_widescreen_entry, evaluate_maria_cutscene_replacement,
-    evaluate_meeting_maria_fog_counters, observation_deck_border_alpha_factor,
-    observation_deck_fog_bounds_x, observation_deck_wrap_particle_x,
-    resolve_closet_post_cutscene_spawn, ClosetCutsceneFixState, EddieLauraCutsceneState,
-    FinalBossRoomFixState, HeiLauWidescreenEntryState, MariaCutsceneReplacementState,
-    PistonRoomFixState, APT_307_CLOSET_SPAWN_POS_X, APT_307_CLOSET_SPAWN_POS_Z_SH2EE,
+    closet_cutscene_exit_camera_fov, closet_spawn_override, compute_demo_handgun_muzzle_ray,
+    evaluate_eddie_laura_cutscene, evaluate_hei_lau_widescreen_entry,
+    evaluate_maria_cutscene_replacement, evaluate_meeting_maria_fog_counters,
+    observation_deck_border_alpha_factor, observation_deck_fog_bounds_x,
+    observation_deck_wrap_particle_x, resolve_closet_post_cutscene_spawn, ClosetCutsceneFixState,
+    ClosetGunshotTracker, EddieLauraCutsceneState, FinalBossRoomFixState,
+    HeiLauWidescreenEntryState, MariaCutsceneReplacementState, PistonRoomFixState,
+    APT_307_CLOSET_SPAWN_POS_X, APT_307_CLOSET_SPAWN_POS_Z_SH2EE,
     APT_307_CLOSET_SPAWN_POS_Z_VANILLA, APT_307_CLOSET_SPAWN_ROT_X_SH2EE,
     APT_307_CLOSET_SPAWN_YAW_VANILLA, CLOSET_BLURRED_BARS_FIXED_DESPAWN_FRAME,
     CLOSET_BLURRED_BARS_HIDE_CAM_X, CLOSET_BLURRED_BARS_ORIG_DESPAWN_FRAME,
     CLOSET_DISABLE_FLASHLIGHT_CAM_X, CLOSET_DISABLE_SHADOW_CAM_X, CLOSET_EXIT_CAMERA_FOV_SH2EE,
-    CLOSET_MANNEQUIN_FIXED_DESPAWN_FRAME, CLOSET_MANNEQUIN_ORIG_DESPAWN_FRAME,
-    CS_APT_RPT_CLOSET_DEMO_NO, CS_BOWL_LAURA_EDDIE_ID, CS_HTL_ALT_RPT_BOSS_INTRO_ID,
-    CS_OB_VIEW_NEIGHBORHOOD_DEMO_NO, CS_OUT_LAURA_ON_WALL_DEMO_NO,
+    CLOSET_HANDGUN_MUZZLE_LOCAL_ORIGIN, CLOSET_HANDGUN_MUZZLE_LOCAL_TIP,
+    CLOSET_HANDGUN_SHOT_FRAMES, CLOSET_MANNEQUIN_FIXED_DESPAWN_FRAME,
+    CLOSET_MANNEQUIN_ORIG_DESPAWN_FRAME, CS_APT_RPT_CLOSET_DEMO_NO, CS_BOWL_LAURA_EDDIE_ID,
+    CS_HTL_ALT_RPT_BOSS_INTRO_ID, CS_OB_VIEW_NEIGHBORHOOD_DEMO_NO, CS_OUT_LAURA_ON_WALL_DEMO_NO,
     CS_PS_ANGELA_BOSS_FINISH_DEMO_NO, CS_TOWN_WEST_MARIA_MEET_DEMO_NO,
     EDDIE_LAURA_CUTSCENE_FADE_START_FRAME, EDDIE_LAURA_SECOND_HALF_OFFSET_FRAMES,
     FINAL_BOSS_EXTENDED_DRAW_DISTANCE, FINAL_BOSS_JAMES_ELEVATION_THRESHOLD_Y,
@@ -151,6 +153,20 @@ pub const fn effective_right_hand_pose(
     } else {
         weapon.right_hand_pose_index()
     }
+}
+
+/// Returns whether Pyramid Head (`red.mdl`, `0x208`) has his Great Knife (`pose_index == 3`)
+/// equipped during an in-engine `.dds` cutscene.
+///
+/// Verified against `SLUS_202.28` `Chacter/m3_red.c` `shCharacterSetWeaponRED` (`0x0011caf0`,
+/// `sh2gfw_Set_JMSequip(param_1, 0, 0, param_2 == 0 ? 0 : 3)`) and all retail `sh2pc.exe` callers
+/// of `FUN_0053d780` (`0x0053d780`):
+/// - `0x0059909a` (Stage 9 `ev_prog[1]`, `demo_no == 14` `sankaku1` Room 307 Closet Cutscene):
+///   calls `FUN_0053d780(red_chara, 0)` -> unarmed (`false`, hides Great Knife `pose_index == 3`).
+/// - `0x00596200` (Stage 12 `apart_stair` boss intro): calls `FUN_0053d780(red_chara, 1)` -> armed (`true`).
+#[must_use]
+pub const fn demo_pyramid_head_has_great_knife(demo_no: u16) -> bool {
+    demo_no != CS_APT_RPT_CLOSET_DEMO_NO
 }
 
 #[cfg(test)]

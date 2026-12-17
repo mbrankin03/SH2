@@ -98,6 +98,12 @@ pub struct EventStepState {
     pub pending_move_prog_index: u8,
     /// Pending `result_flag` latched during `EventExecMove` step 0 for `MovePlusProgram` (`rslt == 5`).
     pub pending_move_prog_flag: u16,
+    /// Required item ID from `ev_p->cond` (`EventListElement(puVar10, 10)` in `SLUS_202.28`
+    /// `EventCheck` `0x001a8330` / `sh2pc.exe` `0x0048e2d8`) for item-triggered events (`5..=10`).
+    pub pending_prog_triggered_item: Option<u8>,
+    /// `true` when `EventEngine::step` already called `inventory.item_lose(required_item_id)`
+    /// (`consume_item == 1`) before starting `ev_prog`.
+    pub pending_prog_item_consumed: bool,
 }
 
 impl Default for EventStepState {
@@ -125,6 +131,8 @@ impl EventStepState {
             result_move_rot_y: 0.0,
             pending_move_prog_index: 0,
             pending_move_prog_flag: 0,
+            pending_prog_triggered_item: None,
+            pending_prog_item_consumed: false,
         }
     }
 
@@ -220,6 +228,10 @@ pub struct EventEngineEffects {
     pub active_prog_index: Option<u8>,
     /// Completion flag (`rslt1 & 0x3fff`) passed to `StageProgramRunner::start` for `Program`.
     pub active_prog_completion_flag: u16,
+    /// Item ID that triggered `Program` (`EventListElement(ev_p, 10)` in `SLUS_202.28` `0x001a8330`).
+    pub active_prog_triggered_item: Option<u8>,
+    /// `true` if `EventEngine::step` already consumed `active_prog_triggered_item` (`consume_item == 1`).
+    pub active_prog_item_consumed: bool,
 }
 
 /// High-level `EventMainStandard` (`SLUS_202.28` `0x001a7b50`, `sh2pc.exe` `0x0048e610`)
@@ -267,6 +279,8 @@ impl EventEngine {
             self.step_state.ev_work_no = None;
             self.step_state.pending_move_prog_index = 0;
             self.step_state.pending_move_prog_flag = 0;
+            self.step_state.pending_prog_triggered_item = None;
+            self.step_state.pending_prog_item_consumed = false;
         }
     }
 
@@ -314,13 +328,16 @@ impl EventEngine {
 
                             // `SLUS_202.28` `0x001a8330`, `sh2pc.exe` `0x0048e2d8`:
                             // `consume_item` (`(cond >> 3) & 1`) applies to triggers `5..=10`.
-                            if entry
+                            let supports_item = entry
                                 .trigger_kind()
-                                .is_some_and(EventTriggerKind::supports_consume_item)
-                                && entry.consume_item()
-                            {
+                                .is_some_and(EventTriggerKind::supports_consume_item);
+                            let consumed = supports_item && entry.consume_item();
+                            if consumed {
                                 inventory.item_lose(entry.required_item_id());
                             }
+                            self.step_state.pending_prog_triggered_item =
+                                supports_item.then_some(entry.required_item_id());
+                            self.step_state.pending_prog_item_consumed = consumed;
 
                             self.step_state.ev_m_step = match entry.result_kind() {
                                 Some(EventResultKind::FlagSet | EventResultKind::FlagClear) => {
@@ -404,6 +421,10 @@ impl EventEngine {
                         effects.active_prog_index = Some(self.step_state.pending_move_prog_index);
                         effects.active_prog_completion_flag =
                             self.step_state.pending_move_prog_flag;
+                        effects.active_prog_triggered_item =
+                            self.step_state.pending_prog_triggered_item;
+                        effects.active_prog_item_consumed =
+                            self.step_state.pending_prog_item_consumed;
                         if prog_finished {
                             let result_flag = self.step_state.pending_move_prog_flag as usize;
                             if self.step_state.ev_prog_flag_set && result_flag != 0 {
@@ -502,6 +523,8 @@ impl EventEngine {
             self.step_state.ev_work_no = None;
             self.step_state.pending_move_prog_index = 0;
             self.step_state.pending_move_prog_flag = 0;
+            self.step_state.pending_prog_triggered_item = None;
+            self.step_state.pending_prog_item_consumed = false;
         }
 
         effects

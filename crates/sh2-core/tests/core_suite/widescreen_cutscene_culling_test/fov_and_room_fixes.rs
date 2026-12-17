@@ -221,7 +221,9 @@ fn test_room_307_closet_cutscene_fix_sankaku1_wp_closet() {
     assert_eq!(info.demo_no, CS_APT_RPT_CLOSET_DEMO_NO);
     assert_eq!(info.id, "sankaku1");
 
-    // 1. Verify Mannequin despawn threshold (359.0 instead of 360.0)
+    // 1. Verify Mannequin #1 (`id == 0`, `mkn_1_pos`) despawn window (`sh2pc.exe`
+    //    `0x0059990f..0x0059995f`: `360.0 < frame < 1696.0`, SH2:EE `359.0 < frame < 1695.0`;
+    //    `0x00599949` checks `id == 0` ONLY, so `mkn_2_pos` stays visible while PH drags it).
     let fix_358 = ClosetCutsceneFixState::evaluate(
         CS_APT_RPT_CLOSET_DEMO_NO,
         358.5,
@@ -230,16 +232,17 @@ fn test_room_307_closet_cutscene_fix_sankaku1_wp_closet() {
     );
     assert!(!fix_358.mannequin_despawned);
     assert!(!fix_358.should_hide_actor("mkn_1_pos"));
+    assert!(!fix_358.should_hide_actor("mkn_2_pos"));
 
     let fix_359 = ClosetCutsceneFixState::evaluate(
         CS_APT_RPT_CLOSET_DEMO_NO,
-        CLOSET_MANNEQUIN_FIXED_DESPAWN_FRAME,
+        CLOSET_MANNEQUIN_FIXED_DESPAWN_FRAME + 0.2,
         -20500.0,
         ULTRAWIDE_21X9_ASPECT,
     );
     assert!(fix_359.mannequin_despawned);
     assert!(fix_359.should_hide_actor("mkn_1_pos"));
-    assert!(fix_359.should_hide_actor("mkn_2_pos"));
+    assert!(!fix_359.should_hide_actor("mkn_2_pos"));
 
     // 2. Verify Blurred Bars despawn at frame 1695.0 and at camera_pos_x == -21376.56445,
     // plus first-person blur ultrawide stretch and grain-above-blur ordering
@@ -250,7 +253,9 @@ fn test_room_307_closet_cutscene_fix_sankaku1_wp_closet() {
         SUPER_ULTRAWIDE_32X9_ASPECT,
     );
     assert!(fix_bars_cam.blurred_bars_hidden);
-    assert!(fix_bars_cam.should_hide_actor("b_doo_pos"));
+    // `SH2-355`: `blurred_bars_hidden` hides only the 2D blurred-bars post-process overlay
+    // (`ClosetCutsceneObject` in `ClosetCutscene.cpp:33-56`), never the 3D wardrobe prop `b_doo_pos`.
+    assert!(!fix_bars_cam.should_hide_actor("b_doo_pos"));
     assert!(fix_bars_cam.first_person_blur_overlay_active);
     assert!(
         (fix_bars_cam.blur_overlay_width_scale
@@ -267,7 +272,7 @@ fn test_room_307_closet_cutscene_fix_sankaku1_wp_closet() {
         ULTRAWIDE_21X9_ASPECT,
     );
     assert!(fix_1695.blurred_bars_hidden);
-    assert!(fix_1695.should_hide_actor("b_doo_pos"));
+    assert!(!fix_1695.should_hide_actor("b_doo_pos"));
 
     // 3. Verify Flashlight suppression at camera_pos_x == -22256.61133
     let fix_flash = ClosetCutsceneFixState::evaluate(
@@ -291,14 +296,26 @@ fn test_room_307_closet_cutscene_fix_sankaku1_wp_closet() {
         );
         player.seek_to_frame(359.2, false);
         assert!(player.closet_fix.mannequin_despawned);
+        assert!(player.closet_fix.should_hide_actor("mkn_1_pos"));
+        assert!(!player.closet_fix.should_hide_actor("mkn_2_pos"));
         for actor in &player.actors {
-            if actor.actor_name == "mkn_1_pos" || actor.actor_name == "mkn_2_pos" {
+            if actor.actor_name == "mkn_1_pos" {
                 assert!(
                     !actor.visible,
-                    "Mannequin must be despawned at frame 359.2 in sankaku1"
+                    "mkn_1_pos (id == 0) must be hidden in (359.0, 1695.0) per sh2pc.exe 0x00599949"
                 );
             }
         }
+        player.seek_to_frame(434.6, false);
+        let mkn2 = player
+            .actors
+            .iter()
+            .find(|a| a.actor_name == "mkn_2_pos")
+            .expect("mkn_2_pos in sankaku.dds");
+        assert!(
+            mkn2.visible,
+            "mkn_2_pos (id == 1) must stay visible while Pyramid Head drags it at frame 434.6"
+        );
     }
 }
 

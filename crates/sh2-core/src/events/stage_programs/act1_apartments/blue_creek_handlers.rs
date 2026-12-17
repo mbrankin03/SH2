@@ -10,7 +10,7 @@
 //! - Stage 12 `#6` (`0x005962f0`): Blue Creek Stairwell water drain SE `0x2716`.
 //! - Stage 12 `#7` (`0x00596310`): Blue Creek Stairwell post-boss PH retreat & water drain (`flags 148, 149`).
 //! - Stage 13 `#2` (`0x00595810`): Wood Side Courtyard Trash Chute `Coin [Old Man]` (`item 51`, `flags 96, 118`).
-//! - Stage 13 `#4`/`#5` (`0x00595bc0`/`0x00595d80`): Courtyard Fire-Escape jump (`demo 16` `jump1`).
+//! - Stage 13 `#4`/`#5` (`0x00595bc0`/`0x00595d80`): Courtyard Fire-Escape jump (`demo 16` `tobira_a`/`tobira_b`/`tobira_c`).
 
 use crate::campaign::{ScriptedEnemyDespawn, ScriptedEnemySpawn};
 use crate::config::RiddleDifficulty;
@@ -290,24 +290,41 @@ pub(super) fn tick_blue_creek_bespoke(
             }
             true
         }
-        // Stage 13 #4 (`0x00595bc0`): Courtyard Fire-Escape jump prompt (`demo 16` `jump1`, `msg 4`).
+        // Stage 13 #4 (`sh2pc.exe` `0x00595bc0..0x00595d48`, Wood Side -> Blue Creek):
+        // - First crossing (`!flag(97)`, `0x01f7a9ec & 2 == 0` at `0x00595c24`):
+        //   plays `tobira_a.dds` (`0x008dea1c`) -> `EvSubMessage(4)` (`0x00595c9a`, *"There is no
+        //   fire escape outside the door."*) -> `tobira_b.dds` (`0x008dea44`) -> sets `flag(97)`.
+        //   (Note: `0x00595c5f..0x00595c84` short-circuits to step `0xd` if the player cancels
+        //   `tobira_a` mid-cutscene; `StageProgramRunner` does not yet receive a cutscene-skipped
+        //   signal so step `1` always proceeds to `EvSubMessage(4)` after `tobira_a` returns.)
+        // - Repeat crossing (`flag(97)` already set): plays `tobira_b.dds` directly (`SH2-353`).
         (13, 4) => {
             match p.step {
                 0 => {
                     p.locked = true;
-                    out.active_message_id = Some(4);
-                    p.step = 1;
-                    out.finished = false;
-                }
-                1 => {
-                    if (down & PROG_KEY_A) != 0 {
-                        out.active_message_id = None;
+                    if !flags.get(97) {
                         out.requested_demo = Some(16);
+                        out.requested_demo_id = Some("tobira_a");
+                        p.step = 1;
+                        out.finished = false;
+                    } else {
+                        out.requested_demo = Some(16);
+                        out.requested_demo_id = Some("tobira_b");
                         p.locked = false;
                         out.finished = true;
-                    } else if (down & PROG_KEY_B) != 0 {
+                    }
+                }
+                1 => {
+                    out.active_message_id = Some(4);
+                    p.step = 2;
+                    out.finished = false;
+                }
+                2 => {
+                    if (down & (PROG_KEY_A | PROG_KEY_B)) != 0 {
                         out.active_message_id = None;
-                        p.flag_set = false;
+                        out.requested_demo = Some(16);
+                        out.requested_demo_id = Some("tobira_b");
+                        flags.set(97, true);
                         p.locked = false;
                         out.finished = true;
                     } else {
@@ -318,9 +335,11 @@ pub(super) fn tick_blue_creek_bespoke(
             }
             true
         }
-        // Stage 13 #5 (`0x00595d80..0x00595e79`): Courtyard Fire-Escape jump direct (`demo 16` `jump1`).
+        // Stage 13 #5 (`sh2pc.exe` `0x00595d80..0x00595e79`, Blue Creek -> Wood Side):
+        // Plays `tobira_c.dds` (`0x008dea98`, `demo_no = 16`, `stream_no = 60124`, `stream_start = 18`).
         (13, 5) => {
             out.requested_demo = Some(16);
+            out.requested_demo_id = Some("tobira_c");
             out.finished = true;
             true
         }

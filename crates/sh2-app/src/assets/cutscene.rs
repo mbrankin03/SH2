@@ -33,6 +33,13 @@ pub(crate) struct ActiveDramaDemoSession {
     pub loaded_quality: WorldTextureQuality,
     /// Whether native-res `sh2e/` parity fixes were active when this cutscene stage map loaded (`SH2-270`).
     pub loaded_sh2ee_world_fixes: bool,
+    /// Stateful 8-shot handgun flash tracker for Stage 9 `sankaku1` (`demo_no == 14`, `0x008e0f60`).
+    pub closet_gunshot_tracker: sh2_core::ClosetGunshotTracker,
+    /// Cached world-space `(muzzle_pos_mm, muzzle_dir)` from `i_handgun_pos` bone 0 (`FUN_00545bc0`).
+    pub cached_handgun_muzzle_ray: Option<(glam::Vec3, glam::Vec3)>,
+    /// Cached world-space `(pocket_pos_mm, pocket_dir)` from `hhh_jms_pos` bone 3
+    /// (`SLUS_202.28` `shGetJamesLightPosOriginal` `0x0010f0c0`).
+    pub cached_james_chest_light: Option<(glam::Vec3, glam::Vec3)>,
     #[allow(dead_code)]
     pub catalog_index: usize,
 }
@@ -245,6 +252,9 @@ pub(crate) fn open_drama_demo_session(
         companion_stage_maps,
         loaded_quality: quality,
         loaded_sh2ee_world_fixes: enable_sh2ee_world_fixes,
+        closet_gunshot_tracker: sh2_core::ClosetGunshotTracker::default(),
+        cached_handgun_muzzle_ray: None,
+        cached_james_chest_light: None,
         catalog_index: idx,
     })
 }

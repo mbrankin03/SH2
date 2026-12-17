@@ -150,6 +150,8 @@ pub fn event_exec_move_step3(state: &mut EventStepState, effects: &mut EventEngi
         state.set_e_step(2);
         effects.active_prog_index = Some(state.pending_move_prog_index);
         effects.active_prog_completion_flag = state.pending_move_prog_flag;
+        effects.active_prog_triggered_item = state.pending_prog_triggered_item;
+        effects.active_prog_item_consumed = state.pending_prog_item_consumed;
         false
     } else {
         true

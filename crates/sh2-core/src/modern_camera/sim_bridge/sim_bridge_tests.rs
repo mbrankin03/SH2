@@ -25,7 +25,13 @@ fn test_sh2_93_simulation_r3_ots_fps_flashlight_and_visibility() {
     }
     let (_fl_orig, fl_dir) = sim.interpolated_flashlight_ray(1.0);
     let (_aim_orig, aim_dir) = sim.active_aim_ray();
-    assert!((fl_dir - aim_dir).length() < 1e-3);
+    let (sy, cy) = sim.scenario.player_yaw.sin_cos();
+    let james_fwd = Vec3::new(sy, 0.0, cy);
+    assert!(
+        fl_dir.dot(james_fwd) > 0.99,
+        "SH2-359: OTS flashlight must follow James's chest facing ({james_fwd:?}), got {fl_dir:?}"
+    );
+    assert!(aim_dir.is_finite());
     assert!(sim.active_view_matrix(0.5).is_finite());
 
     sim.input.press_camera_mode_cycle();
@@ -33,6 +39,9 @@ fn test_sh2_93_simulation_r3_ots_fps_flashlight_and_visibility() {
         sim.tick();
     }
     assert_eq!(sim.active_camera_mode(), GameplayCameraMode::FirstPerson);
+    let (_fp_fl_orig, fp_fl_dir) = sim.interpolated_flashlight_ray(1.0);
+    let (_fp_aim_orig, fp_aim_dir) = sim.active_aim_ray();
+    assert!((fp_fl_dir - fp_aim_dir).length() < 1e-3);
     assert_eq!(
         sim.player_mesh_visibility(),
         PlayerMeshVisibility::HideHeadOnly
@@ -273,4 +282,62 @@ fn test_sh2_65_handoff_player_after_cutscene_grounds_dds_root_offset_to_cld_floo
     );
     assert!((sim.prev_player_position.y).abs() < 1e-4);
     assert!((sim.scenario.player_yaw - 3.0).abs() < 1e-4);
+}
+
+#[test]
+fn test_sh2_359_ots_flashlight_follows_james_facing_not_camera_when_turned_opposite() {
+    let mut sim = SimulationCore::new(ScenarioKind::LetterFromSilentHeaven);
+    let ap30_pos = Vec3::new(-20_102.752, 0.0, 21_400.773);
+    let james_yaw = 49.852_737_f32.to_radians();
+    let james_fwd = Vec3::new(james_yaw.sin(), 0.0, james_yaw.cos());
+    sim.snap_player_transform(ap30_pos, james_yaw);
+
+    // Activate Over-the-Shoulder and orbit camera 180° opposite James (camera looks toward wall behind him)
+    sim.modern_camera.active_mode = GameplayCameraMode::OverTheShoulder;
+    sim.modern_camera.reset_to_player(
+        sim.scenario.character,
+        ap30_pos,
+        james_yaw + std::f32::consts::PI,
+        &sim.camera.curr_snapshot,
+    );
+
+    for _ in 0..30 {
+        sim.tick();
+    }
+
+    let (_, ray_dir) = sim.interpolated_flashlight_ray(1.0);
+    let frame = sim.modern_camera.curr_frame;
+    assert!(
+        ray_dir.dot(james_fwd) > 0.98,
+        "OTS flashlight must shine along James's chest facing ({james_fwd:?}), got {ray_dir:?}"
+    );
+    assert!(
+        ray_dir.dot(frame.aim_dir) < -0.90,
+        "OTS flashlight must NOT shine backward along opposite OTS camera aim_dir ({:?}), got {ray_dir:?}",
+        frame.aim_dir
+    );
+    assert!(
+        (frame.flashlight_dir - james_fwd).length() < 1e-4,
+        "ModernCameraFrame::flashlight_dir in OTS must match James's facing"
+    );
+
+    // First-Person mode locks player_yaw to look_yaw and couples flashlight pitch/yaw to aim_dir
+    sim.modern_camera.active_mode = GameplayCameraMode::FirstPerson;
+    sim.modern_camera.reset_to_player(
+        sim.scenario.character,
+        ap30_pos,
+        james_yaw,
+        &sim.camera.curr_snapshot,
+    );
+    sim.modern_camera.first_person.look_pitch = -0.25;
+    for _ in 0..5 {
+        sim.tick();
+    }
+    let (_, fp_dir) = sim.interpolated_flashlight_ray(1.0);
+    let fp_frame = sim.modern_camera.curr_frame;
+    assert!(
+        fp_dir.dot(fp_frame.aim_dir) > 0.99,
+        "First-Person flashlight must follow camera aim_dir ({:?}), got {fp_dir:?}",
+        fp_frame.aim_dir
+    );
 }

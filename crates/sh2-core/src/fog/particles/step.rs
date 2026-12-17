@@ -142,6 +142,7 @@ impl FogParticleVolume {
                     p.grid_jitter = self.rng.rand_v_scale(0.5);
                     p.alpha_raw = 0.0;
                     p.alpha_vel = 0.0;
+                    p.clamped_alpha_raw = 0.0;
                     p.hit_count = 0;
                     p.fading_out = false;
                 }
@@ -405,6 +406,7 @@ impl FogParticleVolume {
                 clamped_alpha *= ((rz - p.local_pos[2]) * INV_FOG_BORDER_FADE_MM).clamp(0.0, 1.0);
             }
 
+            p.clamped_alpha_raw = clamped_alpha;
             p.alpha = if base_alpha > 0.0 {
                 (clamped_alpha / base_alpha).clamp(0.0, 1.0)
             } else {

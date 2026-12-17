@@ -281,7 +281,12 @@ impl SimulationCore {
             // player transform (`SH2-212`).
             self.scenario.player_yaw = self.modern_camera.first_person.look_yaw;
         }
-        if mode.is_modern() && !external_or_event_locked {
+        // Only couple `flashlight_sweep` to camera `aim_dir` in First-Person mode (where James's
+        // body yaw is locked to `first_person.look_yaw`). In Over-the-Shoulder mode, James can face
+        // any direction relative to the camera (including toward it), so `FlashlightSweepState::tick`
+        // (`simulation/mod.rs:381`, driven by `player_yaw` per `shGetJamesLightPos_Calc_Chest`
+        // `0x0010f0f0`) owns the chest-pocket flashlight origin and direction (`SH2-359`).
+        if mode == GameplayCameraMode::FirstPerson && !external_or_event_locked {
             self.flashlight_sweep.curr_origin = frame.flashlight_origin;
             self.flashlight_sweep.curr_orientation =
                 beam_quat_from_direction(frame.flashlight_dir, self.scenario.player_yaw);

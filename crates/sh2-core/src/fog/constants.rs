@@ -285,18 +285,20 @@ pub fn evaluate_ps2_particle_y_and_alpha(
     )
 }
 
-/// Evaluates the final normalized D3D8 `SRCALPHA` sprite alpha (`0.0..=1.0`) for a 1:1
-/// [`super::FogParticleVolume`] particle whose `world_y_mm` and `base_alpha` already include
-/// `fog_part_alp` (`0x0016b9a0`) and `fog_part_clamp` (`0x0016ba50`) vertical/horizontal fades.
+/// Evaluates the final normalized D3D8 `SRCALPHA` sprite alpha (`0.0..=1.0`) directly from a
+/// particle's raw PS2/PC border-faded alpha (`clamped_alpha_raw ∈ 0.0..=127.0`, `particle[0x12]` /
+/// `+0x48` written by `fog_part_clamp` `0x0016ba50` / `FUN_00486d10:4253`).
 ///
-/// Applies the exact `fogMakePacket` (`0x0016bb70`, `Fog/fog.c:2338-2339`) / `FUN_004896e0`
-/// (`sh2pc_00480000.c:5678, 5684, 5701-5720`) floor-proximity fade and `fog_alpha_u8 / 255.0` scale.
+/// Matches `SLUS_202.28` `fogMakePacket` (`0x0016bb70`, `Fog/fog.c:2338-2339,2590-2597`) and
+/// `sh2pc.exe` `FUN_004896e0` (`0x004896e0`, `sh2pc_00480000.c:5678,5684,5701-5720`): uses the
+/// particle's own spring-damped `clamped_alpha_raw` (`0x80 * clamped_alpha_raw * (1/128) / 255`)
+/// rather than re-multiplying by live `env.alpha_u8`, so `.fcl` zone transitions smoothly relax
+/// via `fog_part_alp` (`0x0016b9a0` / `FUN_00486c30`) without snapping all living particles.
 #[must_use]
 #[inline]
-pub fn evaluate_ps2_particle_floor_alpha(
+pub fn evaluate_ps2_particle_raw_floor_alpha(
     world_y_mm: f32,
-    base_alpha: f32,
-    fog_alpha_u8: u8,
+    clamped_alpha_raw: f32,
     floor_y_mm: Option<f32>,
     particle_size_mm: f32,
 ) -> f32 {
@@ -312,7 +314,30 @@ pub fn evaluate_ps2_particle_floor_alpha(
     } else {
         1.0
     };
-    base_alpha * floor_fade * (f32::from(fog_alpha_u8) / 255.0)
+    (clamped_alpha_raw.clamp(0.0, 255.0) / 255.0) * floor_fade
+}
+
+/// Evaluates the final normalized D3D8 `SRCALPHA` sprite alpha (`0.0..=1.0`) for a 1:1
+/// [`super::FogParticleVolume`] particle whose `world_y_mm` and `base_alpha` already include
+/// `fog_part_alp` (`0x0016b9a0`) and `fog_part_clamp` (`0x0016ba50`) vertical/horizontal fades.
+///
+/// Applies the exact `fogMakePacket` (`0x0016bb70`, `Fog/fog.c:2338-2339`) / `FUN_004896e0`
+/// (`sh2pc_00480000.c:5678, 5684, 5701-5720`) floor-proximity fade and `fog_alpha_u8 / 255.0` scale.
+#[must_use]
+#[inline]
+pub fn evaluate_ps2_particle_floor_alpha(
+    world_y_mm: f32,
+    base_alpha: f32,
+    fog_alpha_u8: u8,
+    floor_y_mm: Option<f32>,
+    particle_size_mm: f32,
+) -> f32 {
+    evaluate_ps2_particle_raw_floor_alpha(
+        world_y_mm,
+        base_alpha * f32::from(fog_alpha_u8),
+        floor_y_mm,
+        particle_size_mm,
+    )
 }
 
 /// Evaluates the exact `ob01` (`R_OBSV_DECK`) valley-mist particle world-space Y (PS2 mm) and

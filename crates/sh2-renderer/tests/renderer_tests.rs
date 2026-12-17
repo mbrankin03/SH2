@@ -63,6 +63,7 @@ mod renderer_suite {
     mod sh2_32_volumetric_fog_test;
     mod sh2_339_modern_camera_fog_parity_test;
     mod sh2_33_darkness_modulation_test;
+    mod sh2_358_359_playtest_parity_test;
     mod sh2_35_enemy_models_test;
     mod sh2_360_dark_character_parity_test;
     mod sh2_361_packed_atlas_seam_test;

@@ -210,7 +210,18 @@ impl ModernCameraRig {
             PlayerMeshVisibility::FullBody
         };
 
-        let beam_dir = aim_dir;
+        // Exact `SLUS_202.28` `shGetJamesLightPos_Calc_Chest` (`0x0010f0f0`, `Chacter/m3_play.c:4584-4628`)
+        // & `shGetJamesLightPosOriginal` (`0x0010f0c0`): the chest-pocket flashlight always points
+        // along James's body/chest facing direction (`player_yaw`), never backward through him along
+        // an OTS camera orbit vector (`SH2-359`). In First-Person mode `player_yaw` is locked to
+        // `first_person.look_yaw`, so camera `aim_dir` matches James's facing direction + pitch.
+        let beam_dir = match self.active_mode {
+            GameplayCameraMode::FirstPerson => aim_dir,
+            GameplayCameraMode::ClassicPs2Rail | GameplayCameraMode::OverTheShoulder => {
+                let (sy, cy) = input.player_yaw.sin_cos();
+                Vec3::new(sy, 0.0, cy)
+            }
+        };
         if input.in_bug_room {
             // Exact `sh2pc.exe` `FUN_0050aa60` (`0x0050aa60:7073-7082`): linear battery intensity
             // drain (`7.0 -> < 0.002`) without altering beam pitch.

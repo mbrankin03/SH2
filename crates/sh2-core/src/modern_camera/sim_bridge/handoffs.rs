@@ -131,6 +131,30 @@ impl SimulationCore {
             .accumulate_mouse_look(dx_dots * rad_per_dot, dy_dots * rad_per_dot);
     }
 
+    /// Grounds `scenario.player_position.y` onto the freshly loaded `.cld` floor and re-snaps
+    /// both PS2 and Modern cameras immediately after async room `.cld` installation, matching
+    /// `SLUS_202.28` `connectRoomInit` (`0x0020be10`, `connect.c:49,60,69-70`: `map_DATA_LOAD` ->
+    /// `PlayerInitOnConnect` -> `vcInitCamera` / `loadBgCAM_vcReset`).
+    ///
+    /// Prevents multi-floor stairwell rooms (e.g. `ap10` 2F at `Y = -1610 mm`) from initializing
+    /// on a lower-floor `.cam` record before `.cld` floor snapping and panning upward on tick 1.
+    pub fn ground_player_and_reset_cameras_on_room_load(&mut self) {
+        let mut pos = self.scenario.player_position;
+        let yaw = self.scenario.player_yaw;
+        let cfg = crate::collision::CollisionConfig::default();
+        if let Some(floor_y) = self.collision.sample_floor_height(
+            pos.x,
+            pos.z,
+            pos.y,
+            cfg.max_step_up,
+            crate::collision::PLAYER_HEIGHT_RAY_DOWN_NORMAL,
+        ) {
+            pos.y = floor_y;
+            self.snap_player_transform(pos, yaw);
+        }
+        self.reset_cameras_to_player(pos, yaw);
+    }
+
     /// Resets both `Ps2CameraController` and `ModernCameraRig` immediately to `(pos, yaw)` on room cuts
     /// or debug teleports (`SH2-93`).
     pub fn reset_cameras_to_player(&mut self, pos: Vec3, yaw: f32) {

@@ -34,6 +34,22 @@ fn read_i32_le(data: &[u8], offset: usize) -> Result<i32, AssetError> {
 }
 
 #[inline]
+fn read_u16_le(data: &[u8], offset: usize) -> Result<u16, AssetError> {
+    let bytes: [u8; 2] = data
+        .get(offset..offset + 2)
+        .ok_or(AssetError::BufferUnderflow {
+            required: offset + 2,
+            available: data.len(),
+        })?
+        .try_into()
+        .map_err(|_| AssetError::BufferUnderflow {
+            required: offset + 2,
+            available: data.len(),
+        })?;
+    Ok(u16::from_le_bytes(bytes))
+}
+
+#[inline]
 fn read_u32_le(data: &[u8], offset: usize) -> Result<u32, AssetError> {
     let bytes: [u8; 4] = data
         .get(offset..offset + 4)
@@ -102,6 +118,7 @@ fn parse_plane_array(
         let p_ofs = ofs + i * HitPolyPlane::BYTE_SIZE;
         let kind = data[p_ofs];
         let shape = data[p_ofs + 1];
+        let wall_id = read_u16_le(data, p_ofs + 2)?;
         let weight = read_u32_le(data, p_ofs + 4)?;
         let material = read_u32_le(data, p_ofs + 8)?;
         let flg = read_i32_le(data, p_ofs + 12)?;
@@ -116,6 +133,7 @@ fn parse_plane_array(
         planes.push(HitPolyPlane {
             kind,
             shape,
+            wall_id,
             weight,
             material,
             flg,
@@ -151,6 +169,7 @@ fn parse_column_array(
         let c_ofs = ofs + i * HitPolyColumn::BYTE_SIZE;
         let kind = data[c_ofs];
         let shape = data[c_ofs + 1];
+        let wall_id = read_u16_le(data, c_ofs + 2)?;
         let weight = read_u32_le(data, c_ofs + 4)?;
         let material = read_u32_le(data, c_ofs + 8)?;
         let flg = read_i32_le(data, c_ofs + 12)?;
@@ -162,6 +181,7 @@ fn parse_column_array(
         columns.push(HitPolyColumn {
             kind,
             shape,
+            wall_id,
             weight,
             material,
             flg,

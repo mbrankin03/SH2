@@ -100,7 +100,9 @@ impl Ps2CameraController {
                         } else if prio < b.priority {
                             b.signed_dist_mm > 0.0 && signed_dist < b.signed_dist_mm
                         } else {
-                            signed_dist < b.signed_dist_mm
+                            // `SLUS_202.28` `vcGetNearestNEAR_ROAD_DATA` (`0x001988b0`,
+                            // `view/vc_main.c:1791`): `fVar4 <= fVar1` lets later records win ties.
+                            signed_dist <= b.signed_dist_mm
                         }
                     }
                 };

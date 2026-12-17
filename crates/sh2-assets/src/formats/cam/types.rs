@@ -271,13 +271,16 @@ impl CamFile {
 
             let prio = rec.rd_type.priority();
 
+            // `SLUS_202.28` `vcGetNearestNEAR_ROAD_DATA` (`0x001988b0`, `view/vc_main.c:1791`):
+            // non-strict `fVar4 <= fVar1` tie-breaking lets later records win on overlapping
+            // XZ/Y zones (e.g., `ap10.cam` 1F `rec[2]` vs 2F `rec[6]` at `Y = -1600`).
             if inside {
-                if prio > best_prio || (prio == best_prio && dist < best_dist) {
+                if prio > best_prio || (prio == best_prio && dist <= best_dist) {
                     best_record = Some(rec);
                     best_prio = prio;
                     best_dist = dist;
                 }
-            } else if best_prio <= 0 && dist < best_dist {
+            } else if best_prio <= 0 && dist <= best_dist {
                 best_record = Some(rec);
                 best_dist = dist;
             }

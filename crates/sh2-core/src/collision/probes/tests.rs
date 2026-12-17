@@ -7,6 +7,7 @@ fn make_floor_quad(y: f32, half: f32, material: u32) -> HitPolyPlane {
     HitPolyPlane {
         kind: 0,
         shape: 1,
+        wall_id: 0,
         weight: 0,
         material,
         flg: 0,
@@ -23,6 +24,7 @@ fn make_wall_quad(z: f32, half_x: f32, y_top: f32, y_bottom: f32, material: u32)
     HitPolyPlane {
         kind: 1,
         shape: 1,
+        wall_id: 0,
         weight: 0,
         material,
         flg: 0,
@@ -167,6 +169,7 @@ fn test_player_probes_and_cl_check_hit_eyes_modes() {
     world.columns.push(HitPolyColumn {
         kind: 0,
         shape: 0,
+        wall_id: 0,
         weight: 0,
         material: 0,
         flg: 0,

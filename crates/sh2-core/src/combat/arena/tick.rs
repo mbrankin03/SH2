@@ -58,6 +58,11 @@ impl CombatArena {
         );
 
         for idx in 0..self.ai.enemies.len() {
+            if let crate::ai::ActiveEnemy::Mannequin(mkn) = &mut self.ai.enemies[idx].controller {
+                if let Some(sfx) = mkn.pending_wake_sfx.take() {
+                    self.pending_enemy_sfx = Some(sfx);
+                }
+            }
             if !is_in_grapple {
                 self.check_enemy_grapple_initiation(idx);
             }

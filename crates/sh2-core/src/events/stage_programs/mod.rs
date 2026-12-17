@@ -41,6 +41,33 @@ use crate::inventory::InventoryManager;
 use crate::world::MultiFloorElevatorPanel;
 
 use super::{EventFlags, ProgContext, PuzzleState, PROG_KEY_A, PROG_KEY_B};
+use crate::events::engine::PlayerAnimSignal;
+
+/// Live player pickup animation telemetry threaded from `SimulationCore` into
+/// `EvSubItemGetAndAnim` (`SLUS_202.28` `0x001ac470`, `sh2pc.exe` `0x004a2440`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PickupAnimContext {
+    /// Live player Y in PS2 world mm (`_sh2jms + 0x24` PS2 / `+ 0x20` PC).
+    pub player_y: f32,
+    /// `true` when `PlayerEventAnimeSuccessFrame()` (`0x002838c0`) has reached frame `9`.
+    pub anim_success_frame: bool,
+    /// `true` when `shCharacterAnimeIsEnd(_sh2jms)` has finished frame `19`.
+    pub anim_ended: bool,
+    /// `true` when driven by live `SimulationCore` frame stepping; `false` in headless
+    /// unit tests that tick `StageProgramRunner` directly without stepping `SimulationCore`.
+    pub live_sim: bool,
+}
+
+impl Default for PickupAnimContext {
+    fn default() -> Self {
+        Self {
+            player_y: 0.0,
+            anim_success_frame: true,
+            anim_ended: true,
+            live_sim: false,
+        }
+    }
+}
 
 /// Binary-verified `EvSubItemGet` (`sh2pc.exe` `0x004a23a0`) or `EvSubItemGetAndAnim`
 /// (`sh2pc.exe` `0x004a2440`) descriptor embedded in [`StaticProgSpec`].
@@ -178,6 +205,9 @@ pub(crate) struct ProgTickOut {
     pub enable_flashlight: Option<bool>,
     /// Player pickup animation ID (`0x4e21` crouch / `0x0065` stand) emitted by `EvSubItemGetAndAnim`.
     pub player_pickup_anim: Option<u16>,
+    /// Pause/Restart signal (`shCharacterAnimePause` / `shCharacterAnimeRestart`) emitted by
+    /// `EvSubItemGetAndAnim` (`0x001ac470` / `0x004a2440`).
+    pub player_anim_signal: Option<PlayerAnimSignal>,
     /// World pickup sub-character ID (`item_to_chara[id]` at `0x0088fa58`) deleted on item pickup.
     pub deleted_item_model: Option<i32>,
     /// Enemy wake command `(kind, arg)` emitted by `FUN_004a8be0(kind, arg)`.
@@ -281,6 +311,7 @@ pub(crate) fn dispatch_stage_program(
     hotel_cupboard: &mut super::stages_act2::ElevatorCupboardState,
     ufo_slideshow: &mut Option<crate::endings::UfoSlideShowPlayer>,
     enable_sh2ee_world_fixes: bool,
+    pickup_anim_ctx: PickupAnimContext,
 ) -> ProgTickOut {
     let mut out = ProgTickOut {
         active_message_id,
@@ -345,7 +376,17 @@ pub(crate) fn dispatch_stage_program(
             &mut out,
         ),
         6..=13 => act1_apartments::tick_bespoke(
-            p, down, held, dt, flags, puzzle, inventory, overlay, riddle, &mut out,
+            p,
+            down,
+            held,
+            dt,
+            flags,
+            puzzle,
+            inventory,
+            overlay,
+            riddle,
+            pickup_anim_ctx,
+            &mut out,
         ),
         15..=27 => act1_bowling_hospital::tick_bespoke(
             p,
@@ -393,7 +434,16 @@ pub(crate) fn dispatch_stage_program(
     }
 
     if let Some(spec) = find_static_prog_spec(p.stage, p.prog_no) {
-        static_runner::tick_static_prog_spec(spec, p, down, flags, inventory, overlay, &mut out);
+        static_runner::tick_static_prog_spec(
+            spec,
+            p,
+            down,
+            pickup_anim_ctx,
+            flags,
+            inventory,
+            overlay,
+            &mut out,
+        );
         return out;
     }
 

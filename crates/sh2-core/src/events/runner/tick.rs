@@ -103,6 +103,7 @@ impl StageProgramRunner {
                 &mut self.hotel_cupboard,
                 &mut self.ufo_slideshow,
                 self.enable_sh2ee_world_fixes,
+                self.pickup_anim_ctx,
             );
             let floor_mask =
                 stage_programs::elevator_floor_mask(active_elevator.and_then(|slot| slot.as_ref()));
@@ -157,6 +158,9 @@ impl StageProgramRunner {
         }
         if let Some(anim) = out.player_pickup_anim {
             self.pending_player_pickup_anim = Some(anim);
+        }
+        if let Some(sig) = out.player_anim_signal {
+            self.pending_player_anim_signal = Some(sig);
         }
         if let Some(chr_id) = out.deleted_item_model {
             self.pending_deleted_item_model = Some(chr_id);

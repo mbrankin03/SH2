@@ -28,9 +28,9 @@ impl CombatArena {
         let mut hit_mask = [false; 32];
 
         for (seg_start, seg_end) in rays {
-            let wall_t = collision
-                .and_then(|w| w.check_hit_eyes(seg_start, seg_end, EyeRayMode::NoThru, None, &[]))
-                .map(|h| h.t);
+            let wall_hit = collision
+                .and_then(|w| w.check_hit_eyes(seg_start, seg_end, EyeRayMode::NoThru, None, &[]));
+            let wall_t = wall_hit.map(|h| h.t);
 
             let mut ray_hit_enemy = false;
             let mut closest_enemy: Option<(usize, f32)> = None;
@@ -69,8 +69,15 @@ impl CombatArena {
                     // `clCheckHitSwordWeapon` (`0x001363f0` L1704) stops on first hit ray.
                     break;
                 }
-            } else if wall_t.is_some() {
+            } else if let Some(wh) = wall_hit {
                 hit_wall = true;
+                // `SLUS_202.28` `shBattleGetResult` (`0x001233a0`, `sh_character_battle.c:1692`) &
+                // `sh2pc.exe` `FUN_00544f90` (`0x00544f90`, `sh2pc_00540000.c:3627`):
+                // `*(short *)(hit_plane + 2) != 0` sets `_sh2_battle_wall_hit` (`FUN_00545380`),
+                // enabling interactive/event wall rebound + clank SFX on all action difficulties.
+                if wh.wall_id != 0 {
+                    self.event_wall_hit_active = true;
+                }
                 if !is_thrust {
                     break;
                 }

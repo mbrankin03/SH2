@@ -209,14 +209,9 @@ fn test_binary_cam_flags_0x0020_0x0040_and_retail_room_enemy_switching() {
     // Retail `cb54.cam` (First Lying Figure tunnel) and `ap42.cam` (`RoadType::Event`).
     let mut tunnel_cam = Ps2CameraController::new();
     if tunnel_cam.load_room_cam("cb54", false) {
-        if let Some(ref mut cf) = tunnel_cam.cam_file {
-            let mut combat_rec = cf.records[0].clone();
-            combat_rec.flags |= VC_RD_USE_NEAR_ENEMY_F | VC_RD_WARP_IN_F;
-            combat_rec.projection = 384.0;
-            cf.records[0].flags |= VC_RD_USE_NO_ENEMY_F;
-            cf.records.push(combat_rec);
-        }
         let tunnel_pos = Vec3::new(47_000.0, 0.0, 50_500.0);
+        // Resolve the authentic calm record at `tunnel_pos` under `vcGetNearestNEAR_ROAD_DATA`
+        // (`0x001988b0` `<=` tie-breaking) before tagging it `VC_RD_USE_NO_ENEMY_F`.
         framing.reset_camera_with_enemies(
             &mut tunnel_cam,
             tunnel_pos,
@@ -224,7 +219,24 @@ fn test_binary_cam_flags_0x0020_0x0040_and_retail_room_enemy_switching() {
             PlayerCameraSuppression::Active,
             &[],
         );
-        assert_eq!(tunnel_cam.active_road_index, Some(0));
+        let calm_idx = tunnel_cam
+            .active_road_index
+            .expect("cb54 must select an active record at tunnel_pos");
+        if let Some(ref mut cf) = tunnel_cam.cam_file {
+            let mut combat_rec = cf.records[calm_idx].clone();
+            combat_rec.flags |= VC_RD_USE_NEAR_ENEMY_F | VC_RD_WARP_IN_F;
+            combat_rec.projection = 384.0;
+            cf.records[calm_idx].flags |= VC_RD_USE_NO_ENEMY_F;
+            cf.records.push(combat_rec);
+        }
+        framing.reset_camera_with_enemies(
+            &mut tunnel_cam,
+            tunnel_pos,
+            0.0,
+            PlayerCameraSuppression::Active,
+            &[],
+        );
+        assert_eq!(tunnel_cam.active_road_index, Some(calm_idx));
         let calm_fov = tunnel_cam.curr_snapshot.fov_y;
 
         let tunnel_enemy = alive_enemy(0, 47_000.0, 46_000.0, true);

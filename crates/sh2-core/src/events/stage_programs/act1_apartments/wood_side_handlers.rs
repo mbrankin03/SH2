@@ -20,8 +20,7 @@ use crate::events::stages_act1::{
 use crate::events::{EventFlags, ProgContext, PROG_KEY_A, PROG_KEY_B};
 use crate::inventory::InventoryManager;
 
-use super::super::static_runner::retail_item_to_chara;
-use super::super::ProgTickOut;
+use super::super::{PickupAnimContext, ProgTickOut};
 
 /// Positional SE `0x9c49` (`EvProgAnyoneCry`, `sh2pc.exe` `0x0059b1f0`) coordinates in PS2 mm.
 const ANYONE_CRY_POS_MM: [f32; 3] = [-99_400.0, -500.0, 26_400.0];
@@ -38,6 +37,7 @@ pub(super) fn tick_wood_side_bespoke(
     inventory: &mut InventoryManager,
     overlay: &mut CutawayOverlayEngine,
     riddle: RiddleDifficulty,
+    pickup_anim_ctx: PickupAnimContext,
     out: &mut ProgTickOut,
 ) -> bool {
     match (p.stage, p.prog_no) {
@@ -321,31 +321,29 @@ pub(super) fn tick_wood_side_bespoke(
             }
             true
         }
-        // Stage 9 #3 (`0x005992d0`): Fire-Escape Key (`item 30`, `msg 2`); sets `flag(1656)` on Easy only.
+        // Stage 9 #3 (`0x005992d0`): Fire-Escape Key (`item 30`, `msg 2`) via `EvSubItemGetAndAnim`
+        // (`SLUS_202.28` `0x001ac470`, `sh2pc.exe` `0x004a2440`); sets `flag(1656)` on Easy only.
         (9, 3) => {
-            match p.step {
-                0 => {
-                    p.locked = true;
-                    if riddle == RiddleDifficulty::Easy {
-                        flags.set(1656, true);
-                    }
-                    inventory.item_get_now(ACT1_ITEM_FIRE_ESCAPE_KEY);
-                    out.player_pickup_anim = Some(0x4e21);
-                    out.deleted_item_model = Some(retail_item_to_chara(ACT1_ITEM_FIRE_ESCAPE_KEY));
-                    out.active_message_id = Some(2);
-                    p.step = 1;
-                    out.finished = false;
+            let dismissed = (down & (PROG_KEY_A | PROG_KEY_B)) != 0;
+            let done = super::super::static_runner::tick_item_get_and_anim(
+                p,
+                ACT1_ITEM_FIRE_ESCAPE_KEY,
+                2,
+                dismissed,
+                pickup_anim_ctx,
+                flags,
+                inventory,
+                out,
+            );
+            if done {
+                if riddle == RiddleDifficulty::Easy {
+                    flags.set(1656, true);
                 }
-                1 => {
-                    if (down & (PROG_KEY_A | PROG_KEY_B)) != 0 {
-                        out.active_message_id = None;
-                        p.locked = false;
-                        out.finished = true;
-                    } else {
-                        out.finished = false;
-                    }
-                }
-                _ => out.finished = true,
+                p.locked = false;
+                out.finished = true;
+            } else {
+                p.locked = true;
+                out.finished = false;
             }
             true
         }

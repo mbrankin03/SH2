@@ -23,6 +23,7 @@ fn brute_test_planes(
                     t,
                     dist_sq,
                     material: plane.material,
+                    wall_id: plane.wall_id,
                     character_id: None,
                 });
             }
@@ -49,6 +50,7 @@ fn brute_test_columns(
                     t,
                     dist_sq,
                     material: 0,
+                    wall_id: col.wall_id,
                     character_id: None,
                 });
             }

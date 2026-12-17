@@ -35,6 +35,7 @@ impl CollisionWorld {
                     t,
                     dist_sq,
                     material: plane.material,
+                    wall_id: plane.wall_id,
                     character_id: None,
                 });
             }
@@ -106,6 +107,7 @@ impl CollisionWorld {
                     t,
                     dist_sq,
                     material: tri.material,
+                    wall_id: 0,
                     character_id: None,
                 });
             }
@@ -132,6 +134,7 @@ impl CollisionWorld {
                     t,
                     dist_sq,
                     material: 0,
+                    wall_id: col.wall_id,
                     character_id: None,
                 });
             }
@@ -276,6 +279,7 @@ impl CollisionWorld {
                             t,
                             dist_sq,
                             material: w.material,
+                            wall_id: 0,
                             character_id: None,
                         });
                     }
@@ -353,6 +357,7 @@ impl CollisionWorld {
                         t,
                         dist_sq,
                         material: dw.segment.material,
+                        wall_id: 0,
                         character_id: None,
                     });
                 }
@@ -374,6 +379,7 @@ impl CollisionWorld {
                         t,
                         dist_sq,
                         material: ew.material,
+                        wall_id: 0,
                         character_id: None,
                     });
                 }

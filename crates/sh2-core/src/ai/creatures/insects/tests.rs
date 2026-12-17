@@ -46,6 +46,7 @@ fn test_en_ins_check_wall_stay_only_and_pushback() {
     world.raw_walls.push(HitPolyPlane {
         kind: 1,
         shape: 1,
+        wall_id: 0,
         weight: 0,
         material: 0,
         flg: 0,

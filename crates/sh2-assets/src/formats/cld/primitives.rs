@@ -7,6 +7,10 @@ pub struct HitPolyPlane {
     pub kind: u8,
     /// Polygon shape (`0` = triangle using `p[0..3]`, `1` = quad using `p[0..4]`).
     pub shape: u8,
+    /// Interactive/event wall identifier (`+0x02`, checked as `*(short *)(hit_plane + 2) != 0` by
+    /// `SLUS_202.28` `shBattleGetResult` `0x001233a0` and `sh2pc.exe` `FUN_00544f90` `0x00544f90`
+    /// to trigger melee wall-rebound + clank SFX on all action difficulties).
+    pub wall_id: u16,
     /// Collision weight (`+0x04`).
     pub weight: u32,
     /// Surface / thru material ID (`+0x08`).
@@ -55,6 +59,7 @@ impl HitPolyPlane {
         Self {
             kind: 1,
             shape: 1,
+            wall_id: 0,
             weight: 0,
             material: seg.material,
             flg: 0,
@@ -78,6 +83,8 @@ pub struct HitPolyColumn {
     pub kind: u8,
     /// Shape ID (`3` = vertical cylinder).
     pub shape: u8,
+    /// Interactive/event column identifier (`+0x02` in `_CL_HITPOLY_COLUMN`).
+    pub wall_id: u16,
     /// Collision weight (`+0x04`).
     pub weight: u32,
     /// Surface material ID (`+0x08`).

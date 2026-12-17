@@ -169,6 +169,7 @@ pub(crate) fn run_active_gameplay(
         ) = {
             let scen = &mut sim.scenario;
             let prev_prog_msg = scen.prog_runner.active_message_id();
+            let prev_prog_common_msg = scen.prog_runner.active_common_message_id();
             scen.prog_runner
                 .set_sh2ee_world_fixes(input.enable_sh2ee_world_fixes);
             scen.prog_runner.set_pickup_anim_context(pickup_anim_ctx);
@@ -239,7 +240,13 @@ pub(crate) fn run_active_gameplay(
                     effects.stage_message = Some(msg_id as u16);
                     effects.message_var_slots = scen.prog_runner.message_var_slots().clone();
                 }
-            } else if !still_running || prev_prog_msg.is_some() || requested_demo.is_some() {
+            } else if let Some(common_id) = scen.prog_runner.active_common_message_id() {
+                effects.common_message = Some(common_id);
+            } else if !still_running
+                || prev_prog_msg.is_some()
+                || prev_prog_common_msg.is_some()
+                || requested_demo.is_some()
+            {
                 // Match `sh2pc.exe` `0x0059d446 -> 0x47eee0` (`fontClear()`): clear an active
                 // stage-program subtitle as soon as the program drops `active_message_id` from
                 // `Some(_)` to `None` mid-program (e.g. Stage 5 `ev_prog[3]` clearing *"Are these

@@ -137,6 +137,8 @@ pub struct StageProgramRunner {
     active: Option<ProgContext>,
     /// Currently displayed stage message ID (`-1` if none).
     active_message_id: Option<i32>,
+    /// Currently displayed `common_msg_<lang>.mes` index (`fontMessageNum(&common_msg, id)`).
+    active_common_message_id: Option<u16>,
     /// Active `fontSetMes(0..=9, str)` (`0x001b9850`) substitution strings for `0xFFE0..=0xFFE9`.
     message_var_slots: [Option<String>; 10],
     /// Sound effects queued during the current frame (`p_se`).
@@ -241,6 +243,7 @@ impl StageProgramRunner {
             triggered_item_consumed,
         ));
         self.active_message_id = None;
+        self.active_common_message_id = None;
         self.message_var_slots = Default::default();
         self.sound_effects.clear();
         self.stop_sound_effects.clear();
@@ -269,6 +272,7 @@ impl StageProgramRunner {
     pub fn abort(&mut self, overlay: &mut CutawayOverlayEngine, flags: &EventFlags) {
         self.active = None;
         self.active_message_id = None;
+        self.active_common_message_id = None;
         self.message_var_slots = Default::default();
         self.stop_sound_effects.clear();
         self.positional_sound_effects.clear();
@@ -327,6 +331,11 @@ impl StageProgramRunner {
     /// Returns the currently open stage message ID, if any.
     pub fn active_message_id(&self) -> Option<i32> {
         self.active_message_id
+    }
+
+    /// Returns the currently open `common_msg_<lang>.mes` ID, if any.
+    pub fn active_common_message_id(&self) -> Option<u16> {
+        self.active_common_message_id
     }
 
     /// Returns the current `fontSetMes(0..=9, str)` (`0x001b9850`) substitution slots.

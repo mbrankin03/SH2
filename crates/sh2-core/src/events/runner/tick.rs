@@ -91,6 +91,7 @@ impl StageProgramRunner {
                 held,
                 dt,
                 self.active_message_id,
+                self.active_common_message_id,
                 event_move_finished,
                 flags,
                 puzzle,
@@ -110,6 +111,7 @@ impl StageProgramRunner {
             (out, floor_mask)
         };
         self.active_message_id = out.active_message_id;
+        self.active_common_message_id = out.active_common_message_id;
         if let Some(slots) = out.message_var_slots {
             self.message_var_slots = slots;
         }

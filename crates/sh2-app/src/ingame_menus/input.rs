@@ -72,7 +72,12 @@ pub(crate) fn handle_key_input_with_repeat(
     }
 
     if state.ingame_menus.map_viewer.is_open {
-        let nav = key_to_nav(key_code, true, false);
+        // `SLUS_202.28` `ChizuMain` `case 4` (`0x001c6b90`) + `fontEachTurn` (`0x001b93a0`,
+        // `Font/font.c:2672-2679`): while `"I don't have a map of this area."` is showing, only
+        // Confirm (`_key_config`) and Cancel (`_DAT_0116db14`) are polled — Map (`_DAT_0116db54`)
+        // is ignored until the map sheet itself is open (`ChizuControl` `0x001c8360:745-748`).
+        let close_on_m = state.ingame_menus.map_viewer.no_map_message.is_none();
+        let nav = key_to_nav(key_code, close_on_m, false);
         if let Some(nav) = nav {
             let return_to_inv = state.ingame_menus.map_viewer.opened_from_inventory;
             let (cue, action) = state
@@ -348,8 +353,26 @@ pub(crate) fn handle_mouse_wheel(state: &mut AppState, steps: i32) {
 
 #[cfg(test)]
 mod tests {
-    use super::should_ignore_menu_key_repeat;
+    use super::{key_to_nav, should_ignore_menu_key_repeat};
+    use sh2_ui::menu::MenuNavAction;
     use winit::keyboard::KeyCode;
+
+    #[test]
+    fn test_key_to_nav_ignores_map_key_when_no_map_message_active() {
+        assert_eq!(key_to_nav(KeyCode::KeyM, false, false), None);
+        assert_eq!(
+            key_to_nav(KeyCode::KeyM, true, false),
+            Some(MenuNavAction::Cancel)
+        );
+        assert_eq!(
+            key_to_nav(KeyCode::Enter, false, false),
+            Some(MenuNavAction::Confirm)
+        );
+        assert_eq!(
+            key_to_nav(KeyCode::Escape, false, false),
+            Some(MenuNavAction::Cancel)
+        );
+    }
 
     #[test]
     fn test_should_ignore_menu_key_repeat_filters_non_directional_keys() {

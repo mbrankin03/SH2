@@ -33,6 +33,13 @@ const STAIR_PH_BOSS_YAW_RAD: f32 = -1.374_44;
 const STAIR_SCU_POS_MM: [f32; 3] = [100_242.95, -1_731.02, -100_380.95];
 /// Blue Creek Stairwell water drain SE (`sh2pc.exe` `0x005962f6`).
 const SE_STAIR_WATER_DRAIN: u32 = 0x2716;
+/// Blue Creek 2F Room 209 locked-door SE (`sh2pc.exe` `0x00596a7b`).
+const SE_BLUE_CREEK_ROOM209_LOCKED: u32 = 0x4a3c;
+/// Blue Creek 2F Room 209 locked-door 3D SE position (`sh2pc.exe` `.data` `0x008dfa7c`).
+const BLUE_CREEK_ROOM209_SE_POS_MM: [f32; 3] = [99_584.99, -500.0, -12_452.445];
+/// Blue Creek 2F Room 209 locked-door map mark flag (`sh2pc.exe` `0x00596a73`: `0x01f7aab4 |= 0x4`,
+/// `(0x01f7aab4 - 0x01f7a9e0) * 8 + 2 = 1698`).
+const FLAG_BLUE_CREEK_ROOM209_LOCKED_MARK: usize = 1698;
 
 /// Bespoke interactive handlers for Blue Creek Apartments & Courtyard (`Stages 10..=13`).
 #[allow(clippy::too_many_arguments)]
@@ -111,6 +118,59 @@ pub(super) fn tick_blue_creek_bespoke(
         // Stage 10 #2 (`0x00598a60` / `0x00597cd0`): Blue Creek Room 105 5-Hole Coin Desk puzzle.
         (10, 2) => {
             puzzles_act1::tick_coin_desk(p, down, flags, inventory, overlay, riddle, out);
+            true
+        }
+        // Stage 11 #1 (`sh2pc.exe` `0x00596a40..0x00596b64`): Blue Creek 2F Room 209 locked door
+        // & attached note (`ap96`, `Event_List` `flag_set = 111` Memo; retail SH2 has no 2D
+        // cutaway `.tex` for this note):
+        // - Step `0` (`0x00596a58`): lock player (`FUN_005389c0`), set locked-door map mark
+        //   `flag(1698)` (`0x01f7aab4 |= 0x4`), play 3D SE `0x4a3c` at `0x008dfa7c`, show
+        //   `common_msg[4]` (`FUN_00480800(&0x01f4f380, 4)`).
+        // - Step `1` (`0x00596ab1`, `ev_step = 0x1e`): wait for `fontGetStatus() == -2` (Confirm
+        //   or Cancel); on dismiss clear `common_msg[4]` and advance to `stage_apart_w2f_msg[0]`
+        //   ("There's a note stuck on the door."). Note: `DAT_01f7ae84` checked at `0x00596abb` is
+        //   the enemy-damage interrupt flag (`FUN_0048ba20`), not Cancel.
+        // - Step `2` (`0x00596b00`, `ev_step = 0x1f`): `EvSubMessage(0)` -> advance to
+        //   `stage_apart_w2f_msg[1]` (full Room 209 note text).
+        // - Step `3` (`0x00596b25`, `ev_step = 0x20`): `EvSubMessage(1)` -> unlock player
+        //   (`0x00596b4e`) and finish so `StageProgramRunner` commits `flag(111)` (Memo).
+        (11, 1) => {
+            match p.step {
+                0 => {
+                    p.locked = true;
+                    flags.set(FLAG_BLUE_CREEK_ROOM209_LOCKED_MARK, true);
+                    out.positional_sound_effects
+                        .push((SE_BLUE_CREEK_ROOM209_LOCKED, BLUE_CREEK_ROOM209_SE_POS_MM));
+                    out.active_common_message_id = Some(4);
+                    p.step = 1;
+                    out.finished = false;
+                }
+                1 => {
+                    if (down & (PROG_KEY_A | PROG_KEY_B)) != 0 {
+                        out.active_common_message_id = None;
+                        out.active_message_id = Some(0);
+                        p.step = 2;
+                    }
+                    out.finished = false;
+                }
+                2 => {
+                    if (down & (PROG_KEY_A | PROG_KEY_B)) != 0 {
+                        out.active_message_id = Some(1);
+                        p.step = 3;
+                    }
+                    out.finished = false;
+                }
+                3 => {
+                    if (down & (PROG_KEY_A | PROG_KEY_B)) != 0 {
+                        out.active_message_id = None;
+                        p.locked = false;
+                        out.finished = true;
+                    } else {
+                        out.finished = false;
+                    }
+                }
+                _ => out.finished = true,
+            }
             true
         }
         // Stage 11 #5 (`sh2pc.exe` `0x00597540..0x00597787`): Blue Creek Room 203 Toilet Wallet

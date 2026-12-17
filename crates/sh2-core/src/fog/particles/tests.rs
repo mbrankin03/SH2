@@ -345,3 +345,50 @@ fn sh2_358_zone_alpha_transition_relaxes_smoothly_without_1frame_snap() {
         "clamped_alpha_raw should smoothly settle toward zone 2 (alpha=8): settled={mean_raw_settled:.2}"
     );
 }
+
+#[test]
+fn sh2_358_subdiv_change_ca12_graveyard_preserves_existing_particles_without_wipe() {
+    // Retail `caGB.fcl` `env[0]` (`subdiv=1, part_num=400, area=2000, alpha=16`) ->
+    // `env[7]` (Graveyard `ca12`: `subdiv=0, part_num=500, area=1500, alpha=16`).
+    // `fogSetEnvironment` (`0x00168dd0`, `Fog/fog.c:240,279,322-324`) & `FUN_00488f40`
+    // (`sh2pc_00480000.c:5144,5167,5179-5181`) MUST NOT wipe particles when only `subdiv` changes.
+    let env0 = FogEnvParams {
+        part_num: 400,
+        range_x_mm: 2000.0,
+        range_z_mm: 2000.0,
+        size_mm: 400.0,
+        flags: 0x08,
+        subdiv: 1,
+        alpha_u8: 16,
+        ..FogEnvParams::default()
+    };
+    let mut vol = FogParticleVolume::from_env(env0);
+    for _ in 0..5 {
+        vol.step_ps2(1.0 / 60.0, None, [0.0, 0.0, 0.0], [0.0, 0.0, 0.0], 200.0);
+    }
+    let before_positions: Vec<[f32; 3]> = vol.particles().iter().map(|p| p.local_pos).collect();
+
+    let env7 = FogEnvParams {
+        part_num: 500,
+        range_x_mm: 1500.0,
+        range_z_mm: 1500.0,
+        size_mm: 300.0,
+        flags: 0x08,
+        subdiv: 0,
+        alpha_u8: 16,
+        ..FogEnvParams::default()
+    };
+    vol.set_environment(env7, false);
+
+    assert_eq!(vol.particles().len(), 500);
+    for (i, p) in vol.particles()[..400].iter().enumerate() {
+        assert_eq!(
+            p.local_pos, before_positions[i],
+            "existing particle {i} must not be wiped on subdiv 1 -> 0 transition"
+        );
+    }
+    for p in &vol.particles()[400..500] {
+        assert_eq!(p.alpha_raw, 0.0);
+        assert_eq!(p.clamped_alpha_raw, 0.0);
+    }
+}

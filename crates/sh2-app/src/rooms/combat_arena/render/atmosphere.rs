@@ -267,10 +267,9 @@ pub(crate) fn update_atmosphere_fog_uniforms(
             .fog_particle_scratch
             .extend(state.fog_particles.particles().iter().map(|p| {
                 let wy = anchor[1] + p.local_pos[1];
-                let alpha = sh2_core::fog::evaluate_ps2_particle_floor_alpha(
+                let alpha = sh2_core::fog::evaluate_ps2_particle_raw_floor_alpha(
                     wy,
-                    p.alpha,
-                    active_alpha_u8,
+                    p.clamped_alpha_raw,
                     floor_y,
                     env_params.size_mm,
                 );

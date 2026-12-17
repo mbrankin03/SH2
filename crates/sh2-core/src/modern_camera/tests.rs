@@ -140,10 +140,11 @@ fn test_ots_orbit_shoulder_swap_weapon_aim_and_flashlight_convergence() {
         "Aiming narrows FOV"
     );
     assert!(matches!(aimed.reticle, OtsReticleState::SubtleDot { .. }));
-    // Flashlight & ranged aim ray follow the OTS pitched/yawed look direction (+X > 0, -Y < 0)
+    // Ranged aim ray follows the OTS pitched/yawed look direction (+X > 0, -Y < 0), while the
+    // chest-pocket flashlight stays anchored to James's body facing (`player_yaw == 0` -> +Z, `SH2-359`).
     assert!(aimed.aim_dir.x > 0.05);
     assert!(aimed.aim_dir.y < -0.02);
-    assert!((aimed.flashlight_dir - aimed.aim_dir).length() < 1e-4);
+    assert!((aimed.flashlight_dir - Vec3::Z).length() < 1e-4);
 }
 
 #[test]

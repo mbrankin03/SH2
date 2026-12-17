@@ -196,3 +196,152 @@ fn volumetric_wind_drift_curves_smoothly_without_snap_when_wind_rotates() {
         "volumetric wind drift should continue advancing smoothly: step_dist={step_dist:.6}"
     );
 }
+
+#[test]
+fn sh2_358_set_environment_preserves_particles_on_small_area_change_and_resizes_incrementally() {
+    // Retail `caGB.fcl` zone 3 (`ca24`) -> zone 2 (`ca26`): area 1500 -> 2000 (+500 mm <= 2000 mm).
+    // `SLUS_202.28` `fogSetEnvironment` (`0x00168dd0`, `Fog/fog.c:240,322-324`) & `sh2pc.exe`
+    // `FUN_00488f40` (`sh2pc_00480000.c:5144,5179-5181`) must NOT call `fogInitParticle()`.
+    let mut vol = FogParticleVolume::new(400, 1500.0, 1500.0);
+    let zone3 = FogEnvParams {
+        part_num: 400,
+        range_x_mm: 1500.0,
+        range_z_mm: 1500.0,
+        size_mm: 400.0,
+        alpha_u8: 6,
+        subdiv: 1,
+        ..FogEnvParams::default()
+    };
+    vol.set_environment(zone3, false);
+    for _ in 0..5 {
+        vol.step_ps2(1.0 / 60.0, None, [0.0, 0.0, 0.0], [0.0, 0.0, 0.0], 200.0);
+    }
+    let before_positions: Vec<[f32; 3]> = vol.particles().iter().map(|p| p.local_pos).collect();
+    let before_alphas: Vec<f32> = vol.particles().iter().map(|p| p.alpha_raw).collect();
+
+    let zone2 = FogEnvParams {
+        part_num: 400,
+        range_x_mm: 2000.0,
+        range_z_mm: 2000.0,
+        size_mm: 350.0,
+        alpha_u8: 8,
+        subdiv: 1,
+        ..FogEnvParams::default()
+    };
+    vol.set_environment(zone2, false);
+
+    assert_eq!(vol.particles().len(), 400);
+    for (i, p) in vol.particles().iter().enumerate() {
+        assert_eq!(
+            p.local_pos, before_positions[i],
+            "particle {i} must not be wiped on +500 mm area change"
+        );
+        assert_eq!(p.alpha_raw, before_alphas[i]);
+        assert!((p.radius_mm - 350.0).abs() < 1e-4);
+    }
+
+    // `fogSetPartNum` (`0x0016c450`): shrink 400 -> 300 preserves first 300 particles
+    let mut shrunk = zone2;
+    shrunk.part_num = 300;
+    vol.set_environment(shrunk, false);
+    assert_eq!(vol.particles().len(), 300);
+    assert_eq!(vol.particles()[0].local_pos, before_positions[0]);
+
+    // `fogSetPartNum` (`0x0016c450`): grow 300 -> 350 preserves 0..300 and spawns 300..350 at alpha 0
+    let mut grown = zone2;
+    grown.part_num = 350;
+    vol.set_environment(grown, false);
+    assert_eq!(vol.particles().len(), 350);
+    assert_eq!(vol.particles()[0].local_pos, before_positions[0]);
+    for p in &vol.particles()[300..350] {
+        assert_eq!(p.alpha_raw, 0.0);
+        assert_eq!(p.clamped_alpha_raw, 0.0);
+    }
+
+    // Area expansion > +2000 mm (`2000 -> 4500`) DOES trigger `fogInitParticle()` (`Fog/fog.c:240`)
+    let mut huge = grown;
+    huge.range_x_mm = 4500.0;
+    huge.range_z_mm = 4500.0;
+    huge.alpha_u8 = 16;
+    vol.set_environment(huge, false);
+    assert_eq!(vol.particles().len(), 350);
+    assert!((vol.particles()[349].alpha_raw - 16.0).abs() < 1e-4);
+}
+
+#[test]
+fn sh2_358_zone_alpha_transition_relaxes_smoothly_without_1frame_snap() {
+    // Retail `caGB.fcl` `ca21`: zone 0 (`alpha=16, area=2000, size=400`) -> zone 2 (`alpha=8, area=2000, size=350`).
+    let mut vol = FogParticleVolume::new(400, 2000.0, 2000.0);
+    let zone0 = FogEnvParams {
+        part_num: 400,
+        range_x_mm: 2000.0,
+        range_z_mm: 2000.0,
+        size_mm: 400.0,
+        flags: 0x08,
+        subdiv: 1,
+        alpha_u8: 16,
+        ..FogEnvParams::default()
+    };
+    vol.set_environment(zone0, false);
+    for _ in 0..30 {
+        vol.step_ps2(1.0 / 60.0, None, [0.0, 0.0, 0.0], [0.0, 0.0, 0.0], 200.0);
+    }
+    let mean_raw_before: f32 = vol
+        .particles()
+        .iter()
+        .map(|p| p.clamped_alpha_raw)
+        .sum::<f32>()
+        / (vol.particles().len() as f32);
+
+    // Cross into zone 2 (`alpha_u8 = 8`) and advance 1 frame
+    let zone2 = FogEnvParams {
+        part_num: 400,
+        range_x_mm: 2000.0,
+        range_z_mm: 2000.0,
+        size_mm: 350.0,
+        flags: 0x00,
+        subdiv: 1,
+        alpha_u8: 8,
+        ..FogEnvParams::default()
+    };
+    vol.set_environment(zone2, false);
+    vol.step_ps2(1.0 / 60.0, None, [0.0, 0.0, 0.0], [0.0, 0.0, 0.0], 200.0);
+    let mean_raw_frame1: f32 = vol
+        .particles()
+        .iter()
+        .map(|p| p.clamped_alpha_raw)
+        .sum::<f32>()
+        / (vol.particles().len() as f32);
+
+    // Frame 1 must NOT snap to half opacity (delta < 1.5 raw units, not ~7 raw units!)
+    assert!(
+        (mean_raw_before - mean_raw_frame1).abs() < 1.5,
+        "1-frame alpha pop detected: before={mean_raw_before:.2}, frame1={mean_raw_frame1:.2}"
+    );
+    // Render alpha via `evaluate_ps2_particle_raw_floor_alpha` must preserve the smooth raw alpha
+    let render_alpha_frame1 = crate::fog::evaluate_ps2_particle_raw_floor_alpha(
+        -500.0,
+        mean_raw_frame1,
+        Some(0.0),
+        350.0,
+    );
+    assert!(
+        render_alpha_frame1 > (10.0 / 255.0),
+        "frame-1 rendered alpha snapped prematurely to zone 2: {render_alpha_frame1:.4}"
+    );
+
+    // After 90 frames (1.5 s), spring-damper (`fog_part_alp`) smoothly relaxes toward zone 2 (~8 raw)
+    for _ in 0..90 {
+        vol.step_ps2(1.0 / 60.0, None, [0.0, 0.0, 0.0], [0.0, 0.0, 0.0], 200.0);
+    }
+    let mean_raw_settled: f32 = vol
+        .particles()
+        .iter()
+        .map(|p| p.clamped_alpha_raw)
+        .sum::<f32>()
+        / (vol.particles().len() as f32);
+    assert!(
+        mean_raw_settled < mean_raw_frame1 - 2.0 && mean_raw_settled > 4.0,
+        "clamped_alpha_raw should smoothly settle toward zone 2 (alpha=8): settled={mean_raw_settled:.2}"
+    );
+}

@@ -125,6 +125,10 @@ pub struct FogParticle {
     pub alpha_raw: f32,
     /// Alpha spring velocity (`unaff_ESI[0x15]`, `fog_part_alp`).
     pub alpha_vel: f32,
+    /// Border-faded raw PS2/PC particle alpha in `0.0..=127.0` (`unaff_ESI[0x12]` / `+0x48`,
+    /// written by `fog_part_clamp` `0x0016ba50` / `FUN_00486d10:4253` and consumed directly by
+    /// `fogMakePacket` `0x0016bb70` / `FUN_004896e0:5684` without re-scaling by live `env.alpha_u8`).
+    pub clamped_alpha_raw: f32,
     /// Evaluated normalized border-faded alpha in `0.0..=1.0` (`clamped_alpha / base_alpha`).
     pub alpha: f32,
     /// Collision hit counter (`unaff_ESI[0x16]`, `fog_part_obj`).
@@ -268,10 +272,46 @@ impl FogParticleVolume {
                 radius_mm: self.env.size_mm,
                 alpha_raw: base_alpha,
                 alpha_vel: 0.0,
+                clamped_alpha_raw: base_alpha,
                 alpha: if base_alpha > 0.0 { 1.0 } else { 0.0 },
                 hit_count: 0,
                 fading_out: false,
             });
+        }
+    }
+
+    /// Spawns a single new particle starting at `alpha_raw = 0.0` so incremental `fogSetPartNum`
+    /// growth fades in smoothly via `fog_part_alp` (`SLUS_202.28` `fogSetPartNum` `0x0016c450` ->
+    /// `fog_part_newpos` `0x00169f40`; `sh2pc.exe` `FUN_00487550` `sh2pc_00480000.c:4436-4440`).
+    fn spawn_fade_in_particle(&mut self) -> FogParticle {
+        let rx = self.env.range_x_mm;
+        let rz = self.env.range_z_mm;
+        let y_span = if self.env.subdiv == 0 {
+            rz
+        } else {
+            (2.0 * rz) / ((1u32 << (self.env.subdiv & 0x1f)) as f32)
+        };
+        let pos_rand = self.rng.rand_v_scale(1.0);
+        let x = pos_rand[0] * rx;
+        let y = if self.env.subdiv == 0 {
+            pos_rand[1] * rz
+        } else {
+            -pos_rand[1].abs() * y_span
+        };
+        let z = pos_rand[2] * rz;
+        let vel = self.rng.rand_v_scale(1.0);
+        let jitter = self.rng.rand_v_scale(0.5);
+        FogParticle {
+            local_pos: [x, y, z],
+            velocity: vel,
+            grid_jitter: jitter,
+            radius_mm: self.env.size_mm,
+            alpha_raw: 0.0,
+            alpha_vel: 0.0,
+            clamped_alpha_raw: 0.0,
+            alpha: 0.0,
+            hit_count: 0,
+            fading_out: false,
         }
     }
 
@@ -292,23 +332,23 @@ impl FogParticleVolume {
     }
 
     /// Applies an active `.fcl` `FogEnvParams` preset (`fogSetEnvironment` `0x00168dd0`,
-    /// `FUN_00488f40` `0x00488f40`).
+    /// `FUN_00488f40` `0x00488f40`) and incremental `fogSetPartNum` (`0x0016c450`, `FUN_00487550`
+    /// `0x00487550`).
     ///
     /// Automatically triggers `fogChangeWind` when `wind_type` changes (or `fogInitWind` when
     /// `reset_wind_on_type_change` is `true`, e.g., Observation Deck stage 5), updates particle
-    /// count/size/repulsion/alpha/subdiv, and re-initializes particles if `area` expands by > 2000 mm
-    /// (`Fog/fog.c:240,322-324`).
+    /// count incrementally without wiping existing particles, and ONLY re-initializes all particles
+    /// (`fogInitParticle` `0x00169d90`) when `area` expands by `> 2000.0 mm` (`Fog/fog.c:240,322-324`,
+    /// `sh2pc_00480000.c:5144,5179-5181`).
     pub fn set_environment(&mut self, mut next: FogEnvParams, reset_wind_on_type_change: bool) {
         next.part_num = next.part_num.min(OBSERVATION_DECK_FOG_PARTICLE_MAX);
         next.range_x_mm = next.range_x_mm.max(OBSERVATION_DECK_FOG_BORDER_WIDTH + 1.0);
         next.range_z_mm = next.range_z_mm.max(OBSERVATION_DECK_FOG_BORDER_WIDTH + 1.0);
 
-        let area_expanded = next.range_z_mm > self.env.range_z_mm + 2000.0;
+        let area_expanded = next.range_z_mm > self.env.range_z_mm + 2000.0
+            || next.range_x_mm > self.env.range_x_mm + 2000.0;
+        let subdiv_changed = next.subdiv != self.env.subdiv;
         let wind_changed = next.wind_type != self.env.wind_type;
-        let count_or_extent_changed = next.part_num != self.particles.len()
-            || (next.range_x_mm - self.env.range_x_mm).abs() > 1.0
-            || (next.range_z_mm - self.env.range_z_mm).abs() > 1.0
-            || next.subdiv != self.env.subdiv;
 
         self.env = next;
 
@@ -324,9 +364,21 @@ impl FogParticleVolume {
             }
         }
 
-        if area_expanded || count_or_extent_changed {
+        if area_expanded || subdiv_changed {
             self.init_particles();
         } else {
+            // Exact `fogSetPartNum` (`0x0016c450`, `Fog/fog.c:2733-2755`) / `FUN_00487550`
+            // (`0x00487550`, `sh2pc_00480000.c:4417-4446`): preserve existing particles on
+            // shrink/grow instead of wiping the whole volume.
+            if next.part_num < self.particles.len() {
+                self.particles.truncate(next.part_num);
+            } else if next.part_num > self.particles.len() {
+                let to_add = next.part_num - self.particles.len();
+                for _ in 0..to_add {
+                    let spawned = self.spawn_fade_in_particle();
+                    self.particles.push(spawned);
+                }
+            }
             for p in &mut self.particles {
                 p.radius_mm = next.size_mm;
             }

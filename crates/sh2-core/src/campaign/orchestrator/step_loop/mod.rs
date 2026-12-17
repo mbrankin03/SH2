@@ -46,6 +46,8 @@ impl CampaignOrchestrator {
         effects.sound_effects.clear();
         effects.looping_se_starts.clear();
         effects.looping_se_volumes.clear();
+        effects.adxt_looping_se_starts.clear();
+        effects.adxt_looping_se_volumes.clear();
         effects.stop_sound_effects.clear();
         effects.positional_sounds.clear();
         effects.stage_positional_sounds.clear();

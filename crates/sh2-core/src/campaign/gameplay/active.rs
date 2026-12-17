@@ -216,6 +216,12 @@ pub(crate) fn run_active_gameplay(
                 .sound_effects
                 .extend_from_slice(scen.prog_runner.sound_effects());
             effects
+                .adxt_looping_se_starts
+                .extend_from_slice(scen.prog_runner.looping_se_starts());
+            effects
+                .adxt_looping_se_volumes
+                .extend_from_slice(scen.prog_runner.looping_se_volumes());
+            effects
                 .stop_sound_effects
                 .extend_from_slice(scen.prog_runner.stop_sound_effects());
             effects

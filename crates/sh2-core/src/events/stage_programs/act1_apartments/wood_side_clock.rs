@@ -171,27 +171,46 @@ pub(super) fn tick_wood_side_clock_bespoke(
                         p.triggered_item_consumed = false;
                         out.sound_effects.push(0x3e81);
                         flags.set(80, true);
-                    } else {
-                        out.sound_effects.push(0x3e83);
                     }
+                    // `sh2pc.exe` `0x0059c516`: `SeCall(0x3e83, 1.0f, 0)` + `0x0059c525`:
+                    // `ADXT_SetOutVol(0x3e83, -960)` (`0x00514ca0` -> `0x0055cc60`, `-96.0 dB`
+                    // muted while idle; `SH2-369`).
+                    out.looping_se_starts.push((0x3e83, 0.0));
                     overlay.set_picture(Some("apt_clock_open"), flags);
+                    p.sub = 0;
                     p.timer = 0.0;
                     p.step = 1;
                     out.finished = false;
                 }
                 1 => {
-                    if let Some(se) = step_clock_needles(puzzle, held, dt, &mut p.timer) {
-                        out.sound_effects.push(se);
+                    let is_turning = step_clock_needles(puzzle, held, dt, &mut p.timer);
+                    if is_turning && p.sub == 0 {
+                        // `sh2pc.exe` `0x0059c796..0x0059c7c9`: `ADXT_SetOutVol(0x3e83, 0)` (`0 dB`).
+                        p.sub = 1;
+                        out.looping_se_volumes.push((0x3e83, 1.0));
+                    } else if !is_turning && p.sub != 0 {
+                        // `sh2pc.exe` `0x0059c74f..0x0059c794`: `ADXT_SetOutVol(0x3e83, -960)` mute,
+                        // and if hands stopped inside `9:10` (`0x88c0 < PZ_CLOCK < 0x8a40`), fire
+                        // unlock click `SeCall(0x426c, 1.0f, 0)` (`0x0059c781`).
+                        p.sub = 0;
+                        out.looping_se_volumes.push((0x3e83, 0.0));
+                        if is_clock_solved(puzzle) {
+                            out.sound_effects.push(0x426c);
+                        }
                     }
                     if (down & (PROG_KEY_A | PROG_KEY_B)) != 0 {
+                        // `sh2pc.exe` `0x0059c7f4..0x0059c804`: `SeStop(0x3e83)` on exit.
+                        out.stop_sound_effects.push(0x3e83);
                         overlay.set_picture(None, flags);
                         if is_clock_solved(puzzle) {
-                            // `sh2pc.exe` `0x0059c781`: unlock click SE `0x426c` (+ legacy `0x2b1b`).
-                            out.sound_effects.push(0x426c);
-                            out.sound_effects.push(0x2b1b);
+                            if p.sub != 0 {
+                                // Hands were still held when exiting on `9:10`: emit unlock click.
+                                out.sound_effects.push(0x426c);
+                            }
                             flags.set(FLAG_APART_CLOCK_SOLVED, true);
                             out.requested_demo = Some(12);
                         }
+                        p.sub = 0;
                         p.locked = false;
                         out.finished = true;
                     } else {

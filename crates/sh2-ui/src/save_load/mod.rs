@@ -27,9 +27,10 @@ pub use messages::{
     MC_MSG_SAVED_GAMES_TAB_ID, MC_MSG_SAVE_FILES_HEADER_ID, MC_MSG_STAGE_BASE_OFFSET,
 };
 pub use render::{
-    draw_save_load_screen, SAVEBG2_TBN2_PATH, SAVEBG_TBN2_PATH, TAG_CURVE_1, TAG_CURVE_2,
+    draw_save_load_foreground, draw_save_load_screen, savebg_cover_uv_rect, SAVEBG2_TBN2_PATH,
+    SAVEBG_TBN2_PATH, TAG_CURVE_1, TAG_CURVE_2,
 };
-pub use render_status::save_load_delete_hint;
+pub use render_status::{save_load_control_hint, save_load_delete_hint};
 pub use state::{
     mc_get_blink_alpha, SaveAddInfoMode, SaveLoadAction, SaveLoadConfig, SaveLoadMode,
     SaveLoadScreen, SaveLoadStep, YesNoChoice, MC_VISIBLE_ROWS,

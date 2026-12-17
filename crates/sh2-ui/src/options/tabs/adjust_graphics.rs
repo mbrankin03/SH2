@@ -126,6 +126,34 @@ impl OptionsMenu {
                 self.draft_config.video.modern_camera_fog_compensation =
                     !self.draft_config.video.modern_camera_fog_compensation;
             }
+            39 => {
+                if !self.display_monitors.is_empty() {
+                    let cur_name = self
+                        .draft_config
+                        .video
+                        .display_monitor
+                        .as_deref()
+                        .unwrap_or("Auto (Primary)");
+                    let cur_idx = self
+                        .display_monitors
+                        .iter()
+                        .position(|m| m == cur_name)
+                        .unwrap_or(0);
+                    let next_idx = if forward {
+                        (cur_idx + 1) % self.display_monitors.len()
+                    } else if cur_idx == 0 {
+                        self.display_monitors.len() - 1
+                    } else {
+                        cur_idx - 1
+                    };
+                    let chosen = &self.display_monitors[next_idx];
+                    self.draft_config.video.display_monitor = if chosen == "Auto (Primary)" {
+                        None
+                    } else {
+                        Some(chosen.clone())
+                    };
+                }
+            }
             _ => return Some(OptionsSoundCue::None),
         }
         None

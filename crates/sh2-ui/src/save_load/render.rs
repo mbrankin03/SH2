@@ -44,17 +44,32 @@ const COLOR_TAB_ACTIVE: Sh2TextColor = Sh2TextColor::Custom {
     ],
 };
 
-/// Renders the 1:1 Retail PC `MC/mc_menu.c` Save/Load screen onto `rasterizer`.
+/// Renders the 1:1 Retail PC `MC/mc_menu.c` Save/Load screen onto `rasterizer`, including
+/// software CPU resampling of `savebg.tbn2` (used by headless/offline snapshot tests).
 pub fn draw_save_load_screen(
     screen: &SaveLoadScreen,
     savebg_rgba: Option<(&[u8], usize, usize)>,
     font: &AtlasFont,
     rasterizer: &mut TextRasterizer,
 ) {
-    let c = McCanvas::from_viewport(rasterizer.width, rasterizer.height);
-
     // 1. `mcDrawBG` (`0x00247310`) / `FUN_0044b490`: dimmed `savebg.tbn2` cover-fill.
     draw_bg(rasterizer, savebg_rgba);
+    // 2-4. Foreground folder frame, slots, and bottom status/prompts.
+    draw_save_load_foreground(screen, font, rasterizer);
+}
+
+/// Renders ONLY the Save/Load foreground (folder frame, save slots, blinking amber highlight,
+/// status metadata, and control prompts) onto a transparent `rasterizer` (`SH2-368`).
+///
+/// Pair this with a GPU-blitted `savebg.tbn2` background (`mcDrawBG` `0x00247310` /
+/// `sh2pc.exe` `FUN_0044b490`, using [`savebg_cover_uv_rect`]) so 4K Save/Load browsing runs
+/// at full swapchain FPS without per-frame 8.3M-pixel CPU background resampling.
+pub fn draw_save_load_foreground(
+    screen: &SaveLoadScreen,
+    font: &AtlasFont,
+    rasterizer: &mut TextRasterizer,
+) {
+    let c = McCanvas::from_viewport(rasterizer.width, rasterizer.height);
 
     // 2. `mcDrawFrame` (`0x00245770`) / `FUN_0044de20`: single PC folder tab & outline.
     draw_frame(screen, &c, font, rasterizer);
@@ -65,6 +80,27 @@ pub fn draw_save_load_screen(
 
     // 4. `mcDrawStatus` (`0x00246c30`) / `FUN_00450e70`: bottom stats or Yes/No confirmation.
     draw_status(screen, &c, font, rasterizer, sel_alpha);
+}
+
+/// Computes the aspect-preserving cover-fill UV rect `[u_min, v_min, u_max, v_max]` for
+/// `savebg.tbn2` (`mcDrawBG` `0x00247310` / `FUN_0044b490`), shared between CPU `draw_bg`
+/// and GPU `SurfaceBlitter` (`SH2-368`).
+#[must_use]
+pub fn savebg_cover_uv_rect(dst_w: usize, dst_h: usize, src_w: usize, src_h: usize) -> [f32; 4] {
+    if src_w == 0 || src_h == 0 || dst_w == 0 || dst_h == 0 {
+        return [0.0, 0.0, 1.0, 1.0];
+    }
+    let dst_aspect = dst_w as f32 / dst_h as f32;
+    let src_aspect = src_w as f32 / src_h as f32;
+    if dst_aspect > src_aspect {
+        let vis_v = src_aspect / dst_aspect;
+        let v0 = (1.0 - vis_v) * 0.5;
+        [0.0, v0, 1.0, v0 + vis_v]
+    } else {
+        let vis_u = dst_aspect / src_aspect;
+        let u0 = (1.0 - vis_u) * 0.5;
+        [u0, 0.0, u0 + vis_u, 1.0]
+    }
 }
 
 /// Computes the blinking amber highlight alpha from `mcDrawSlot:1437-1439`
@@ -86,15 +122,9 @@ fn draw_bg(dst: &mut TextRasterizer, savebg_rgba: Option<(&[u8], usize, usize)>)
     if src_w == 0 || src_h == 0 || dst.width == 0 || dst.height == 0 {
         return;
     }
-    let dst_aspect = dst.width as f32 / dst.height as f32;
-    let src_aspect = src_w as f32 / src_h as f32;
-    let (u0, u_span, v0, v_span) = if dst_aspect > src_aspect {
-        let vis_v = src_aspect / dst_aspect;
-        (0.0, 1.0, (1.0 - vis_v) * 0.5, vis_v)
-    } else {
-        let vis_u = dst_aspect / src_aspect;
-        ((1.0 - vis_u) * 0.5, vis_u, 0.0, 1.0)
-    };
+    let [u0, v0, u1, v1] = savebg_cover_uv_rect(dst.width, dst.height, src_w, src_h);
+    let u_span = u1 - u0;
+    let v_span = v1 - v0;
     let dw = dst.width;
     let dh = dst.height;
     let src_stride = src_w * 4;

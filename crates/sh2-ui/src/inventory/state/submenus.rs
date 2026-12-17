@@ -124,13 +124,17 @@ impl InventoryScreen {
             }
             MenuNavAction::Confirm => match btn {
                 CornerButton::Memo => {
-                    // Gate on `MemoCommandCheck` (`0x00230570`); fade out over `0.5` s (`otn_itemmain.c:530`)
+                    // Retail PC `sh2pc.exe` `FUN_00473f60` `case 3` (`0x004746c7..0x004746ee`,
+                    // `sh2pc_00470000.c:3443-3456`): bottom row is `Options | Memo | Map` (unlike
+                    // `SLUS_202.28` `otn_itemmain.c:529,556` `Options | Map | Memo` which blocked
+                    // navigating right onto Memo). Confirming dimmed `Memo` when `MemoCommandCheck`
+                    // (`0x00230570` / `0x00498de0`) returns `0` plays only Cancel/error SFX `0x2713`
+                    // with NO toast text (`SH2-368`).
                     if snapshot.has_any_memo {
                         self.fade_transition =
                             InventoryFadeTransition::OpeningSubscreen(CornerButton::Memo);
                         (MenuSoundCue::Confirm, InventoryAction::None)
                     } else {
-                        self.show_toast("No memos collected yet.");
                         (MenuSoundCue::Cancel, InventoryAction::None)
                     }
                 }

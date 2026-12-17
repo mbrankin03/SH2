@@ -171,6 +171,13 @@ pub struct CampaignEffects {
     pub looping_se_starts: Vec<(u32, f32)>,
     /// Live volume modulations `(se_id, volume)` for active looping 2D ambient SEs (`SeVolume` `0x00516d50`).
     pub looping_se_volumes: Vec<(u32, f32)>,
+    /// Direct ADXT-gated looping 2D SE starts `(se_id, initial_volume)` (`SeCall` `0x00515580` +
+    /// `ADXT_SetOutVol` `0x00514ca0` -> `0x0055cc60`, e.g. Room 208 clock `0x3E83`), bypassing
+    /// `Se2dManager`'s 2.0s `duck_fade` & `SE_2D_SLEW_RATE_PER_SEC` ramp (`SH2-369`).
+    pub adxt_looping_se_starts: Vec<(u32, f32)>,
+    /// Instantaneous ADXT-gated looping 2D SE volume updates `(se_id, volume)` (`ADXT_SetOutVol`,
+    /// `SH2-369`).
+    pub adxt_looping_se_volumes: Vec<(u32, f32)>,
     /// Sound effect IDs to stop (`SeStop` `0x00193a80` / `0x00515f10`, e.g. `0x4268`, `0x9c86`).
     pub stop_sound_effects: Vec<u32>,
     /// 3D positional sound effects emitted by `EventEngine` (`SeCallPos`).

@@ -29,6 +29,69 @@ pub const fn save_load_delete_hint(gamepad_active: bool, style: ButtonGlyphStyle
     }
 }
 
+/// Returns the full Save/Load bottom control prompt line (Confirm + Back + optional Delete)
+/// matching the active input device, [`ButtonGlyphStyle`], [`SaveLoadMode`], and [`SaveLoadStep`]
+/// (`SH2-368`, `SLUS_202.28` `mcSelectData` `0x00244a50` confirm/cancel/delete `shPadTrigger(0, 8)`).
+#[must_use]
+pub const fn save_load_control_hint(
+    gamepad_active: bool,
+    style: ButtonGlyphStyle,
+    mode: SaveLoadMode,
+    step: SaveLoadStep,
+    can_delete: bool,
+) -> &'static str {
+    match step {
+        SaveLoadStep::SelectSlot => match (mode, can_delete, gamepad_active, style) {
+            (SaveLoadMode::Save, true, true, ButtonGlyphStyle::PlayStation) => {
+                "Cross: Save   Circle: Back   Square: Delete"
+            }
+            (
+                SaveLoadMode::Save,
+                true,
+                true,
+                ButtonGlyphStyle::Xbox | ButtonGlyphStyle::HandheldThor,
+            ) => "A: Save   B: Back   X: Delete",
+            (SaveLoadMode::Save, true, false, _) => "Enter: Save   Esc: Back   Del: Delete",
+            (SaveLoadMode::Load, true, true, ButtonGlyphStyle::PlayStation) => {
+                "Cross: Load   Circle: Back   Square: Delete"
+            }
+            (
+                SaveLoadMode::Load,
+                true,
+                true,
+                ButtonGlyphStyle::Xbox | ButtonGlyphStyle::HandheldThor,
+            ) => "A: Load   B: Back   X: Delete",
+            (SaveLoadMode::Load, true, false, _) => "Enter: Load   Esc: Back   Del: Delete",
+            (SaveLoadMode::Save, false, true, ButtonGlyphStyle::PlayStation) => {
+                "Cross: Save   Circle: Back"
+            }
+            (SaveLoadMode::Save, false, true, _) => "A: Save   B: Back",
+            (SaveLoadMode::Save, false, false, _) => "Enter: Save   Esc: Back",
+            (SaveLoadMode::Load, false, true, ButtonGlyphStyle::PlayStation) => {
+                "Cross: Load   Circle: Back"
+            }
+            (SaveLoadMode::Load, false, true, _) => "A: Load   B: Back",
+            (SaveLoadMode::Load, false, false, _) => "Enter: Load   Esc: Back",
+        },
+        SaveLoadStep::ConfirmOverwrite | SaveLoadStep::ConfirmDelete => {
+            if gamepad_active {
+                match style {
+                    ButtonGlyphStyle::PlayStation => "Cross: Confirm   Circle: Cancel",
+                    ButtonGlyphStyle::Xbox | ButtonGlyphStyle::HandheldThor => {
+                        "A: Confirm   B: Cancel"
+                    }
+                }
+            } else {
+                "Enter: Confirm   Esc: Cancel"
+            }
+        }
+        SaveLoadStep::SaveDone
+        | SaveLoadStep::DeleteDone
+        | SaveLoadStep::LoadDone
+        | SaveLoadStep::LoadError => "",
+    }
+}
+
 /// `mcDrawWarning` (`0x00246bd0:1643`): warning/empty text `(0x80, 0x80, 0x20, 0x80)`.
 const COLOR_WARNING_YELLOW: Sh2TextColor = Sh2TextColor::Custom {
     top: [
@@ -168,6 +231,25 @@ pub(super) fn draw_status(
                     sel_alpha,
                 ],
             );
+            let hint = save_load_control_hint(
+                screen.gamepad_active,
+                screen.glyph_style,
+                screen.mode,
+                screen.step,
+                false,
+            );
+            if !hint.is_empty() {
+                let hint_px = c.hi(18.0).max(10);
+                font.draw_line_centered_aspect(
+                    rasterizer,
+                    hint,
+                    (c.xi(256.0), c.yi(486.0).saturating_sub(hint_px / 2)),
+                    hint_px,
+                    x_scale,
+                    COLOR_STATUS_GRADIENT,
+                    false,
+                );
+            }
         }
         SaveLoadStep::SaveDone => {
             font.draw_line_centered_aspect(
@@ -301,16 +383,22 @@ pub(super) fn draw_status(
                         false,
                     );
                 }
-                // Subtle delete control hint below the 2-row slot metadata (`SH2-335`),
-                // placed at `y_512 = 480.0` inside the visible `16..=496` `McCanvas` band,
-                // dynamically adapting to controller vs keyboard/mouse + `glyph_style`.
+                // Bottom control prompt bar (Confirm + Back + Delete) below the 2-row slot metadata
+                // (`SH2-335`, `SH2-368`), placed at `y_512 = 482.0` inside the visible `16..=496`
+                // `McCanvas` band, dynamically adapting to controller vs keyboard/mouse + `glyph_style`.
                 if screen.step == SaveLoadStep::SelectSlot {
                     let hint_px = c.hi(20.0).max(10);
-                    let hint = save_load_delete_hint(screen.gamepad_active, screen.glyph_style);
+                    let hint = save_load_control_hint(
+                        screen.gamepad_active,
+                        screen.glyph_style,
+                        screen.mode,
+                        screen.step,
+                        true,
+                    );
                     font.draw_line_centered_aspect(
                         rasterizer,
                         hint,
-                        (c.xi(256.0), c.yi(480.0).saturating_sub(hint_px / 2)),
+                        (c.xi(256.0), c.yi(482.0).saturating_sub(hint_px / 2)),
                         hint_px,
                         x_scale,
                         COLOR_STATUS_GRADIENT,
@@ -326,6 +414,43 @@ pub(super) fn draw_status(
                     normal_px,
                     x_scale,
                     Sh2TextColor::White,
+                    false,
+                );
+                if screen.step == SaveLoadStep::SelectSlot {
+                    let hint_px = c.hi(20.0).max(10);
+                    let hint = save_load_control_hint(
+                        screen.gamepad_active,
+                        screen.glyph_style,
+                        screen.mode,
+                        screen.step,
+                        false,
+                    );
+                    font.draw_line_centered_aspect(
+                        rasterizer,
+                        hint,
+                        (c.xi(256.0), c.yi(482.0).saturating_sub(hint_px / 2)),
+                        hint_px,
+                        x_scale,
+                        COLOR_STATUS_GRADIENT,
+                        false,
+                    );
+                }
+            } else if screen.step == SaveLoadStep::SelectSlot {
+                let hint_px = c.hi(20.0).max(10);
+                let hint = save_load_control_hint(
+                    screen.gamepad_active,
+                    screen.glyph_style,
+                    screen.mode,
+                    screen.step,
+                    false,
+                );
+                font.draw_line_centered_aspect(
+                    rasterizer,
+                    hint,
+                    (c.xi(256.0), c.yi(482.0).saturating_sub(hint_px / 2)),
+                    hint_px,
+                    x_scale,
+                    COLOR_STATUS_GRADIENT,
                     false,
                 );
             }

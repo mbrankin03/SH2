@@ -407,58 +407,13 @@ pub(crate) fn apply_pending_engine_config(state: &mut AppState) {
         }
     };
 
-    // Only call window fullscreen / resize APIs when the mode or window size actually changed,
-    // avoiding unnecessary compositor modeset/swapchain hiccups when only toggling texture packs (`SH2-219`).
-    let cur_fullscreen = state.window.fullscreen();
-    let cur_size = state.window.inner_size();
-    match cfg.video.display_mode {
-        sh2_core::config::WindowDisplayMode::BorderlessFullscreen => {
-            if !matches!(
-                cur_fullscreen,
-                Some(winit::window::Fullscreen::Borderless(_))
-            ) {
-                state
-                    .window
-                    .set_fullscreen(Some(winit::window::Fullscreen::Borderless(None)));
-            }
-        }
-        sh2_core::config::WindowDisplayMode::ExclusiveFullscreen => {
-            let already_matching = matches!(
-                cur_fullscreen,
-                Some(winit::window::Fullscreen::Exclusive(ref vm))
-                    if vm.size().width == target_w && vm.size().height == target_h
-            );
-            if !already_matching {
-                let monitor = state.window.current_monitor();
-                let video_mode = monitor.and_then(|m| {
-                    m.video_modes()
-                        .find(|vm| vm.size().width == target_w && vm.size().height == target_h)
-                });
-                if let Some(vm) = video_mode {
-                    state
-                        .window
-                        .set_fullscreen(Some(winit::window::Fullscreen::Exclusive(vm)));
-                } else if !matches!(
-                    cur_fullscreen,
-                    Some(winit::window::Fullscreen::Borderless(_))
-                ) {
-                    state
-                        .window
-                        .set_fullscreen(Some(winit::window::Fullscreen::Borderless(None)));
-                }
-            }
-        }
-        sh2_core::config::WindowDisplayMode::Windowed => {
-            if cur_fullscreen.is_some() {
-                state.window.set_fullscreen(None);
-            }
-            if cur_size.width != target_w || cur_size.height != target_h {
-                let _ = state
-                    .window
-                    .request_inner_size(winit::dpi::PhysicalSize::new(target_w, target_h));
-            }
-        }
-    }
+    let monitors = crate::bootstrap::gpu_init::apply_display_mode_and_monitor(
+        &state.window,
+        &cfg.video,
+        target_w,
+        target_h,
+    );
+    state.menu_ctrl.options_menu.set_display_monitors(monitors);
 
     if state.surface_config.present_mode != new_present_mode {
         state.surface_config.present_mode = new_present_mode;

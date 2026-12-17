@@ -193,7 +193,7 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
     );
 
     let audio_menu = init_menu_and_audio(&resolver, &mut sim_core, cli);
-    let menu_ctrl = audio_menu.menu_ctrl;
+    let mut menu_ctrl = audio_menu.menu_ctrl;
     let init_aspect = surface_config.width.max(1) as f32 / surface_config.height.max(1) as f32;
     sim_core.set_viewport_aspect(
         init_aspect,
@@ -207,6 +207,11 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
     #[allow(unused_variables)]
     let initial_audio_pack = audio_menu.initial_audio_pack;
 
+    menu_ctrl
+        .options_menu
+        .set_display_monitors(gpu_init::enumerate_display_monitors_from_iter(
+            event_loop.available_monitors(),
+        ));
     let fmv_pipeline = FmvVideoPipeline::new(&device, RenderContext::OUTPUT_FORMAT);
     let initial_fps_cap = menu_ctrl.options_menu.original_config.video.framerate_cap;
     let initial_collision_wireframe = menu_ctrl

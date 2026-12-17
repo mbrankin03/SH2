@@ -19,6 +19,7 @@ impl AppMenuController {
     /// across Title, Pause, and Inventory entry points (`SH2-256`, `SH2-76`).
     pub fn reopen_options_menu(&mut self) {
         let existing_mods = self.options_menu.mods.clone();
+        let existing_monitors = self.options_menu.display_monitors.clone();
         let fresh_devices = sh2_audio::AudioEngine::enumerate_output_devices();
         let mut reopened = OptionsMenu::new_with_audio_packs(
             self.options_menu.original_config.clone(),
@@ -27,6 +28,7 @@ impl AppMenuController {
         reopened.inherit_sh2ee_state_from(&self.options_menu);
         reopened.set_localized_messages(self.options_menu.localized_messages.clone());
         reopened.set_audio_devices(fresh_devices);
+        reopened.set_display_monitors(existing_monitors);
         reopened.set_mods(existing_mods);
         self.options_menu = reopened;
     }

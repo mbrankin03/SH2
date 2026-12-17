@@ -59,16 +59,66 @@ pub(crate) fn render_save_load_overlay(
         sl.glyph_style = glyph_style;
         sl.gamepad_active = gamepad_active;
     }
-    let bg = state
-        .ingame_menus
-        .cached_savebg_tex
-        .as_ref()
-        .map(|(w, h, rgba)| (rgba.as_slice(), *w, *h));
+    // 1. GPU-accelerated `mcDrawBG` (`0x00247310` / `sh2pc.exe` `FUN_0044b490`): upload
+    //    `savebg.tbn2` once per scenario and blit fullscreen with `0x40/0x80` (`0.5×` sRGB)
+    //    brightness modulation & cover-fill UV crop (`SH2-368`), eliminating per-frame 8.3M-pixel
+    //    CPU resampling at 4K.
+    if let Some((bw, bh, ref rgba)) = state.ingame_menus.cached_savebg_tex {
+        let needs_gpu_upload = !state
+            .ingame_menus
+            .cached_savebg_gpu
+            .as_ref()
+            .is_some_and(|(sc, _, _)| *sc == scenario);
+        if needs_gpu_upload {
+            let uniform_buf = state
+                .render_ctx
+                .device
+                .create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("SaveBG Uniform Buffer"),
+                    size: std::mem::size_of::<[f32; 8]>() as u64,
+                    usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                });
+            let bg = state.render_ctx.create_blitter_bind_group(
+                &state.blitter,
+                bw as u32,
+                bh as u32,
+                rgba,
+                &uniform_buf,
+                Some("SaveBG GPU Texture"),
+            );
+            state.ingame_menus.cached_savebg_gpu = Some((scenario, bg, uniform_buf));
+        }
+        if let Some((_, ref bg, ref uniform_buf)) = state.ingame_menus.cached_savebg_gpu {
+            let [u0, v0, u1, v1] = sh2_ui::save_load::savebg_cover_uv_rect(
+                state.surface_config.width.max(1) as usize,
+                state.surface_config.height.max(1) as usize,
+                bw,
+                bh,
+            );
+            // PS2 GS `0x40/0x80 = 0.5×` sRGB modulation converted to linear for sRGB blitter.
+            let tint = (f32::from(0x40_u8) / f32::from(0x80_u8)).powf(2.2);
+            let uniforms = [tint, tint, tint, 1.0f32, u0, v0, u1, v1];
+            state
+                .render_ctx
+                .queue
+                .write_buffer(uniform_buf, 0, bytemuck::cast_slice(&uniforms));
+            state.blitter.render_with_bind_group_and_load_op(
+                encoder,
+                bg,
+                surface_view,
+                wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+            );
+        }
+    } else {
+        state.ingame_menus.cached_savebg_gpu = None;
+        state.draw_fullscreen_dim_scrim(encoder, surface_view, 255);
+    }
+
     let mut h = sh2_ui::UiFingerprintHasher::with_tag(0x5341_5645_4C4F_4144);
     h.write_usize(state.menu_rasterizer.width);
     h.write_usize(state.menu_rasterizer.height);
     h.write_u8(u8::from(font.renderer().is_vector()));
-    h.write_opt_texture(bg);
     let cursor_pos = state.visible_software_cursor_pos();
     h.write_opt_cursor(cursor_pos);
     h.write_u32(state.surface_config.width);
@@ -83,6 +133,8 @@ pub(crate) fn render_save_load_overlay(
         h.write_u8(sl.add_info_mode as u8);
         h.write_u8(sl.yes_no as u8);
         h.write_u8(sl.scenario as u8);
+        // Preserve exact 1:1 `mcGetBlinkAlpha` (`SLUS_202.28` `0x00245440`, `0..=32`) smoothness
+        // now that 8.3M-pixel `savebg.tbn2` resampling is offloaded to the GPU (`SH2-368`).
         h.write_i32(sh2_ui::save_load::mc_get_blink_alpha(sl.blink_phase));
         h.write_i32((sl.scroll_anim * 255.0).round() as i32);
         h.write_i32(sl.status_timer_frames);
@@ -111,7 +163,7 @@ pub(crate) fn render_save_load_overlay(
     if needs_redraw {
         state.menu_rasterizer.clear();
         if let Some(ref sl) = state.ingame_menus.save_load {
-            sh2_ui::draw_save_load_screen(sl, bg, font, &mut state.menu_rasterizer);
+            sh2_ui::save_load::draw_save_load_foreground(sl, font, &mut state.menu_rasterizer);
         }
         if let Some((mx, my)) = cursor_pos {
             let norm_x = (mx as f32) / state.surface_config.width.max(1) as f32;

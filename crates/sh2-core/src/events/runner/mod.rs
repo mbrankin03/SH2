@@ -143,6 +143,10 @@ pub struct StageProgramRunner {
     message_var_slots: [Option<String>; 10],
     /// Sound effects queued during the current frame (`p_se`).
     sound_effects: Vec<u32>,
+    /// Looping 2D SE starts `(se_id, initial_volume)` queued during the current frame (`SH2-369`).
+    looping_se_starts: Vec<(u32, f32)>,
+    /// Live looping 2D SE volume updates `(se_id, volume)` queued during the current frame (`SH2-369`).
+    looping_se_volumes: Vec<(u32, f32)>,
     /// Sound effects requested to stop during the current frame (`SeStop`, e.g. `0x4268`).
     stop_sound_effects: Vec<u32>,
     /// 3D positional sound effects queued during the current frame (`SeCallPos`, e.g. `0x426b`).
@@ -246,6 +250,8 @@ impl StageProgramRunner {
         self.active_common_message_id = None;
         self.message_var_slots = Default::default();
         self.sound_effects.clear();
+        self.looping_se_starts.clear();
+        self.looping_se_volumes.clear();
         self.stop_sound_effects.clear();
         self.positional_sound_effects.clear();
         self.requested_demo = None;
@@ -274,6 +280,8 @@ impl StageProgramRunner {
         self.active_message_id = None;
         self.active_common_message_id = None;
         self.message_var_slots = Default::default();
+        self.looping_se_starts.clear();
+        self.looping_se_volumes.clear();
         self.stop_sound_effects.clear();
         self.positional_sound_effects.clear();
         self.open_save_point_id = None;
@@ -346,6 +354,16 @@ impl StageProgramRunner {
     /// Returns the sound effects triggered during the last `tick`.
     pub fn sound_effects(&self) -> &[u32] {
         &self.sound_effects
+    }
+
+    /// Returns looping 2D SE starts `(se_id, initial_volume)` queued during the last `tick`.
+    pub fn looping_se_starts(&self) -> &[(u32, f32)] {
+        &self.looping_se_starts
+    }
+
+    /// Returns looping 2D SE volume updates `(se_id, volume)` queued during the last `tick`.
+    pub fn looping_se_volumes(&self) -> &[(u32, f32)] {
+        &self.looping_se_volumes
     }
 
     /// Returns sound effect IDs requested to stop (`SeStop`) during the last `tick`.

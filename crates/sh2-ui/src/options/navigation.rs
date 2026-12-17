@@ -300,6 +300,14 @@ impl OptionsMenu {
         self.audio_devices = devices;
     }
 
+    /// Sets the list of available host display monitors (`SH2-370`).
+    pub fn set_display_monitors(&mut self, mut monitors: Vec<String>) {
+        if !monitors.iter().any(|m| m == "Auto (Primary)") {
+            monitors.insert(0, "Auto (Primary)".into());
+        }
+        self.display_monitors = monitors;
+    }
+
     /// Navigate up / down within active tab or active PS2 subscreen.
     pub fn navigate_vertical(&mut self, delta: i32) -> OptionsSoundCue {
         match self.sub_screen {

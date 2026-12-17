@@ -102,6 +102,32 @@ pub(super) fn draw_item_footer(
             );
             line_y += line_step;
         }
+    } else if let Some(ref toast) = screen.status_toast {
+        // Render inventory status feedback (e.g. combine/ammo messages) in the same `fontCrushOn`
+        // footer band (`0x2d = 45, 0x154 = 340`) as `map_too_dark_message` with uncapped `small_px`
+        // scaling so it stays crisp at 4K and never collides with the bottom `Options` bar (`SH2-368`).
+        let mut line_y = map_msg_y;
+        for line in toast.lines().take(3) {
+            font.draw_line_small_aspect(
+                rasterizer,
+                line,
+                (desc_x + kage_dx, line_y + kage_dy),
+                small_px,
+                x_scale,
+                kage_shadow,
+                false,
+            );
+            font.draw_line_small_aspect(
+                rasterizer,
+                line,
+                (desc_x, line_y),
+                small_px,
+                x_scale,
+                Sh2TextColor::White,
+                true,
+            );
+            line_y += line_step;
+        }
     } else if let Some(meta) = screen.selected_item_id().and_then(item_metadata) {
         let loc_name = localized_strings::item_name(msgs, meta.id, meta.name);
         let loc_desc = localized_strings::item_description(msgs, meta.id, meta.description);
@@ -145,18 +171,6 @@ pub(super) fn draw_item_footer(
             );
             line_y += line_step;
         }
-    }
-
-    if let Some(ref toast) = screen.status_toast {
-        font.draw_line_styled_aspect(
-            rasterizer,
-            toast,
-            (desc_x, c.yi(395.0)),
-            ((16.0 * c.sy).round() as usize).clamp(10, 22),
-            x_scale,
-            Sh2TextColor::Green,
-            true,
-        );
     }
 }
 

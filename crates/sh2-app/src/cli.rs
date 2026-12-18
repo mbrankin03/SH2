@@ -27,6 +27,10 @@ pub struct CliArgs {
     pub visual_sweep_max_rooms: Option<usize>,
     /// Optional mode selector (`"both"`, `"vanilla"`, `"enhanced"`) for `--visual-sweep-all-rooms`.
     pub visual_sweep_mode: Option<String>,
+    /// Runs the headless UI, Cutaway & Menu SFX visual contact-sheet sweep (`--ui-sweep`, `SH2-382`).
+    pub ui_sweep_out_dir: Option<String>,
+    /// Runs the headless 6-frame enemy motion-strip & gliding-invariant sweep (`--enemy-sweep`, `SH2-382`).
+    pub enemy_sweep_out_dir: Option<String>,
 }
 
 impl CliArgs {
@@ -51,6 +55,8 @@ impl CliArgs {
         let mut visual_sweep_rooms = Vec::new();
         let mut visual_sweep_max_rooms = None;
         let mut visual_sweep_mode = None;
+        let mut ui_sweep_out_dir = None;
+        let mut enemy_sweep_out_dir = None;
 
         let mut i = 1;
         while i < args.len() {
@@ -86,6 +92,34 @@ impl CliArgs {
             } else if let Some(dir) = arg.strip_prefix("--visual-sweep-all-rooms=") {
                 visual_sweep_out_dir = Some(if dir.is_empty() {
                     "reports/sweep".to_string()
+                } else {
+                    dir.to_string()
+                });
+            } else if arg == "--ui-sweep" {
+                let dir = if i + 1 < args.len() && !args[i + 1].as_ref().starts_with("--") {
+                    i += 1;
+                    args[i].as_ref().to_string()
+                } else {
+                    "reports/ui_sweep".to_string()
+                };
+                ui_sweep_out_dir = Some(dir);
+            } else if let Some(dir) = arg.strip_prefix("--ui-sweep=") {
+                ui_sweep_out_dir = Some(if dir.is_empty() {
+                    "reports/ui_sweep".to_string()
+                } else {
+                    dir.to_string()
+                });
+            } else if arg == "--enemy-sweep" {
+                let dir = if i + 1 < args.len() && !args[i + 1].as_ref().starts_with("--") {
+                    i += 1;
+                    args[i].as_ref().to_string()
+                } else {
+                    "reports/enemy_sweep".to_string()
+                };
+                enemy_sweep_out_dir = Some(dir);
+            } else if let Some(dir) = arg.strip_prefix("--enemy-sweep=") {
+                enemy_sweep_out_dir = Some(if dir.is_empty() {
+                    "reports/enemy_sweep".to_string()
                 } else {
                     dir.to_string()
                 });
@@ -290,6 +324,8 @@ impl CliArgs {
             visual_sweep_rooms,
             visual_sweep_max_rooms,
             visual_sweep_mode,
+            ui_sweep_out_dir,
+            enemy_sweep_out_dir,
         }
     }
 
@@ -368,5 +404,30 @@ mod tests {
         );
         assert_eq!(default_dir.visual_sweep_max_rooms, None);
         assert_eq!(default_dir.visual_sweep_mode, None);
+    }
+
+    #[test]
+    fn parses_ui_sweep_and_enemy_sweep_flags() {
+        let defaults = CliArgs::parse_from_slice(&["sh2-app", "--ui-sweep", "--enemy-sweep"]);
+        assert_eq!(
+            defaults.ui_sweep_out_dir.as_deref(),
+            Some("reports/ui_sweep")
+        );
+        assert_eq!(
+            defaults.enemy_sweep_out_dir.as_deref(),
+            Some("reports/enemy_sweep")
+        );
+
+        let explicit = CliArgs::parse_from_slice(&[
+            "sh2-app",
+            "--ui-sweep",
+            "target/ui_out",
+            "--enemy-sweep=target/enemy_out",
+        ]);
+        assert_eq!(explicit.ui_sweep_out_dir.as_deref(), Some("target/ui_out"));
+        assert_eq!(
+            explicit.enemy_sweep_out_dir.as_deref(),
+            Some("target/enemy_out")
+        );
     }
 }

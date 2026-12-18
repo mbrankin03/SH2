@@ -220,7 +220,8 @@ pub fn write_visual_sweep_reports(
     Ok(())
 }
 
-fn escape_html(raw: &str) -> String {
+/// Escapes HTML special characters (`&`, `<`, `>`, `"`, `'`) for safe embedding in sweep galleries.
+pub(crate) fn escape_html(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
     for ch in raw.chars() {
         match ch {

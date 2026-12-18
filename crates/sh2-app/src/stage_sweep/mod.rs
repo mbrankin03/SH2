@@ -2,6 +2,7 @@
 //! (`--smoke-sweep-all-stages` and `--visual-sweep-all-rooms`, `SH2-290`).
 
 pub mod allowlist;
+pub mod campaign_sweep;
 pub mod catalog;
 pub mod enemy_sweep;
 pub mod harness;
@@ -18,6 +19,7 @@ use std::time::Instant;
 
 use sh2_assets::AssetPathResolver;
 
+pub use campaign_sweep::{run_campaign_sweep, CampaignSweepConfig, CampaignSweepSummary};
 pub use catalog::{
     enumerate_retail_sweep_catalog, CatalogFilter, SweepRoomTarget, SweepTargetKind,
 };

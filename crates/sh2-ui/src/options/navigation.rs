@@ -143,7 +143,11 @@ impl OptionsMenu {
                 return Some(self.move_selected_mod(1));
             }
         }
-        let dir = if ps2_x < 245.0 { -1 } else { 1 };
+        // `option_font` (`0x0021a320`): selected value column starts at `x = 0x10c` (`268.0`),
+        // with the `<` (`allow_l`) arrow immediately to its left (`250.0..264.0`). Treat clicks
+        // on the label OR directly on `<` (`ps2_x < 268.0`) as backward (`-1`), and clicks on the
+        // value or `>` arrow (`ps2_x >= 268.0`) as forward (`+1`) (`SH2-385`).
+        let dir = if ps2_x < 268.0 { -1 } else { 1 };
         Some(self.adjust_value(dir))
     }
 

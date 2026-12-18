@@ -341,7 +341,7 @@ impl CreatureAnimationController {
     /// Synchronize Twin Pyramid Head (`chr/oni`, `enONIAnimeExec` `en_oni.c`) animation from FSM state.
     pub fn sync_twin_pyramid_head(&mut self, ctrl: &TwinPyramidHeadController) {
         match ctrl.state {
-            OniState::Wait | OniState::Confuse | OniState::Suicide => {
+            OniState::Wait | OniState::Confuse => {
                 self.transition_to(
                     CreatureAnimStateKind::Idle,
                     PyramidHeadAnimClips::STAND,
@@ -349,6 +349,27 @@ impl CreatureAnimationController {
                     None,
                     None,
                 );
+            }
+            OniState::Suicide => {
+                // `enONICtrlSuicide` (`SLUS_202.28` `0x0022ac80`): sub_state 0..=1 walks to
+                // `ONI_SUICIDE_POINTS` in the center of `ru25`, then stands for suicide cutscene.
+                if ctrl.sub_state <= 1 {
+                    self.transition_to(
+                        CreatureAnimStateKind::Locomotion,
+                        PyramidHeadAnimClips::WALK,
+                        PyramidHeadAnimClips::WALK_ROOT_MOTION_PER_FRAME,
+                        None,
+                        None,
+                    );
+                } else {
+                    self.transition_to(
+                        CreatureAnimStateKind::Idle,
+                        PyramidHeadAnimClips::STAND,
+                        0.0,
+                        None,
+                        None,
+                    );
+                }
             }
             OniState::Wander | OniState::Chase | OniState::BothAttack | OniState::Berserk => {
                 self.transition_to(

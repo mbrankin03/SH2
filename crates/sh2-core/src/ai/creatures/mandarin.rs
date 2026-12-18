@@ -108,9 +108,16 @@ impl MandarinController {
     }
 
     /// Compute authentic animation speed rate (`enARMGetMoveSpeed` `SLUS 0x0023ab30`).
+    ///
+    /// Uses `chara+0x16c` = HP percentage `(hp / max_hp) * 100.0` (`en_common.c:743`), NOT raw HP.
     pub fn move_speed_rate(&self, difficulty: DifficultyLevel, player_dist_mm: f32) -> f32 {
         let far_boost = if player_dist_mm > 5000.0 { 4.0 } else { 1.0 };
-        ARM_MOVE_SPEED_MULT[difficulty.as_index()] * (self.stats.health / 250.0 + 0.6) * far_boost
+        let hp_pct = if self.stats.max_health > 0.0 {
+            (self.stats.health / self.stats.max_health) * 100.0
+        } else {
+            0.0
+        };
+        ARM_MOVE_SPEED_MULT[difficulty.as_index()] * (hp_pct / 250.0 + 0.6) * far_boost
     }
 
     /// World position ahead used for the retail PC grating floor probe (`sh2pc 0x004ace60`: `500.0` mm).

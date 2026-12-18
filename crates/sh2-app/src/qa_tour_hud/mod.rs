@@ -6,7 +6,9 @@ mod render;
 
 use std::str::FromStr;
 
-use sh2_core::campaign::{CampaignEffects, CampaignPhase, DramaDemoTrigger};
+use sh2_core::campaign::{
+    CampaignEffects, CampaignOrchestrator, CampaignPhase, DramaDemoTrigger, PS2_DEFAULT_FADE_SPEED,
+};
 use sh2_core::combat::{CombatController, CombatMode, WeaponGrip};
 use sh2_core::cutscene::find_drama_demo_by_id;
 use sh2_core::event_camera::PostSequenceRestorePolicy;
@@ -197,6 +199,17 @@ pub(crate) fn load_current_qa_tour_stop(state: &mut AppState) {
     tracing::info!("[QA Tour] {progress_label}");
 }
 
+/// Initiates a QA tour `DramaDemo` cutscene after `RoomLoading` completes, starting fade-in from
+/// the initial black screen so the cutscene never renders behind a stuck `black_alpha() == 1.0` veil.
+fn start_cutscene_with_fade_in(
+    orch: &mut CampaignOrchestrator,
+    trigger: DramaDemoTrigger,
+    effects: &mut CampaignEffects,
+) {
+    orch.fade.start_fade_in(PS2_DEFAULT_FADE_SPEED, false);
+    orch.start_drama_demo(trigger, effects);
+}
+
 /// Applies deferred `--qa-tour` scripted boss spawns (plus GPU enemy model uploads) and
 /// `DramaDemo` cutscene launch immediately after `apply_prepared_room` completes `RoomLoading`.
 pub(crate) fn apply_pending_post_room_load(state: &mut AppState) {
@@ -234,8 +247,9 @@ pub(crate) fn apply_pending_post_room_load(state: &mut AppState) {
                 restore_policy: PostSequenceRestorePolicy::ReevaluateAtPlayerPose,
             };
             let mut effects = CampaignEffects::default();
+            state.loading_screen = None;
             if let Some(ref mut orch) = state.campaign_orchestrator {
-                orch.start_drama_demo(trigger, &mut effects);
+                start_cutscene_with_fade_in(orch, trigger, &mut effects);
             }
             let _ =
                 crate::rooms::campaign_room::CampaignRoomController::apply_effects(state, effects);
@@ -326,7 +340,13 @@ pub(crate) fn handle_qa_tour_gamepad(state: &mut AppState, gp: &GamepadSnapshot)
 
 #[cfg(test)]
 mod tests {
-    use super::should_accept_qa_tour_input;
+    use sh2_core::campaign::{
+        CampaignEffects, CampaignOrchestrator, DramaDemoTrigger, ScreenFadeState,
+    };
+    use sh2_core::config::OutdoorStreamingMode;
+    use sh2_core::event_camera::PostSequenceRestorePolicy;
+
+    use super::{should_accept_qa_tour_input, start_cutscene_with_fade_in};
 
     #[test]
     fn qa_tour_input_gate_blocks_all_menus_and_overlays() {
@@ -351,5 +371,34 @@ mod tests {
         assert!(!should_accept_qa_tour_input(
             true, false, false, false, false, true
         ));
+    }
+
+    #[test]
+    fn qa_tour_cutscene_launch_clears_initial_black_fade_screen() {
+        let mut orch = CampaignOrchestrator::from_saved_stage(
+            3,
+            Some("ob01".to_string()),
+            [0.0, 0.0, 0.0],
+            0.0,
+            OutdoorStreamingMode::default(),
+            false,
+        );
+        assert_eq!(orch.fade.black_alpha(), 1.0);
+
+        let mut effects = CampaignEffects::default();
+        start_cutscene_with_fade_in(
+            &mut orch,
+            DramaDemoTrigger {
+                demo_no: 2,
+                demo_id: Some("tenbou"),
+                post_pos: Some([0.0, 0.0, 0.0]),
+                post_yaw: Some(0.0),
+                restore_policy: PostSequenceRestorePolicy::ReevaluateAtPlayerPose,
+            },
+            &mut effects,
+        );
+        assert_ne!(orch.fade, ScreenFadeState::new_black());
+        orch.fade.tick(1.0);
+        assert_eq!(orch.fade.black_alpha(), 0.0);
     }
 }

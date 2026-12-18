@@ -142,6 +142,16 @@ pub(crate) fn poll_and_route_gamepad(state: &mut AppState, dt_sec: f32) {
         state.hide_software_cursor();
     }
 
+    #[cfg(feature = "dev-tools")]
+    if target == GamepadRouteTarget::Gameplay
+        && !state.photo_mode.active
+        && crate::repro_hud::handle_repro_gamepad(state, &gp)
+    {
+        state.pad_menu_repeat.reset();
+        state.frame_gamepad_snapshot = None;
+        return;
+    }
+
     match target {
         GamepadRouteTarget::SuppressedByOverlay => {
             state.pad_menu_repeat.reset();

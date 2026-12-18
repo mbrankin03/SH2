@@ -380,6 +380,9 @@ pub(crate) struct AppState {
     /// E3 2001 Rosetta Stone (`SLPM_123.45`) live fog/light/gamma/noise tuners (`SH2-288`).
     #[cfg(feature = "dev-tools")]
     pub rosetta_tuner: sh2_debug::RosettaTunerState,
+    /// Batch playtest/crash report reproduction queue & lazy banner surface (`--repro`; `SH2-378`).
+    #[cfg(feature = "dev-tools")]
+    pub repro_hud: crate::repro_hud::ReproHudState,
     /// Active `--qa-tour` interactive guided QA playlist session (`None` during normal gameplay; `SH2-379`).
     #[cfg(feature = "dev-tools")]
     pub qa_tour: Option<sh2_debug::QaTourSession>,

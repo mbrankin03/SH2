@@ -231,6 +231,8 @@ pub(super) fn present_to_surface(
                 &mut encoder,
                 &surface_view,
             );
+            #[cfg(feature = "dev-tools")]
+            crate::repro_hud::render_repro_banner_if_active(state, &mut encoder, &surface_view);
             crate::ending_tracker_hud::render_ending_tracker_if_enabled(
                 state,
                 &mut encoder,

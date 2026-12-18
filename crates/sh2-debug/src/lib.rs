@@ -10,6 +10,7 @@ pub mod model_viewer;
 pub mod photo_mode;
 pub mod playtest_overlay;
 pub mod qa_tour;
+pub mod repro_queue;
 pub mod rosetta_tuner;
 pub mod subclips;
 pub mod visualizer;
@@ -67,6 +68,9 @@ pub use qa_tour::{
     ParseQaTourPlaylistError, QaTourPlaylistKind, QaTourSession, QaTourStop, ALL_QA_TOUR_PLAYLISTS,
     STOPS_BLUECREEK, STOPS_BOSSES, STOPS_CAMPAIGN, STOPS_CUTSCENES, STOPS_HOSPITAL, STOPS_HOTEL,
     STOPS_LABYRINTH, STOPS_PRISON, STOPS_TOWN, STOPS_WOODSIDE,
+};
+pub use repro_queue::{
+    parse_repro_camera_mode, ReproEntry, ReproQueue, ReproQueueError, REPRO_TELEMETRY_FILENAME,
 };
 pub use rosetta_tuner::{
     parse_rosetta_command, RosettaAmbiFogTuner, RosettaCommand, RosettaFogTuner, RosettaGammaTuner,

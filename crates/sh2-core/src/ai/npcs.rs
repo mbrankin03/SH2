@@ -103,24 +103,30 @@ impl EddieNpcAnimClips {
 pub struct EddieBossAnimClips;
 
 impl EddieBossAnimClips {
-    /// Standing idle (`aid = 5901`, frames `0..=9`, speed `384` = `5.625` fps, looping).
-    pub const STAND: AnimationClip = AnimationClip::new(0, 9, 5.625, true);
-    /// Walk forward (`aid = 5902`, frames `10..=33`, 30.0 fps, looping; footstep SE `18200` on frames 14 & 26).
-    pub const WALK: AnimationClip = AnimationClip::new(10, 33, 30.0, true);
-    /// Run / rush (`aid = 5903`, frames `34..=57`, 30.0 fps, looping; footstep SE `18200` on frames 39 & 51).
-    pub const RUN: AnimationClip = AnimationClip::new(34, 57, 30.0, true);
-    /// Aim revolver while stepping left (`aid = 5904`, frames `58..=77`, 30.0 fps, single-shot).
-    pub const AIM_STEP_LEFT: AnimationClip = AnimationClip::new(58, 77, 30.0, false);
-    /// Aim revolver while stepping right (`aid = 5905`, frames `78..=97`, 30.0 fps, single-shot).
-    pub const AIM_STEP_RIGHT: AnimationClip = AnimationClip::new(78, 97, 30.0, false);
-    /// Fire revolver (`aid = 5906`, frames `98..=121`, 30.0 fps, single-shot; `enEDBCtrlShoot`).
-    pub const SHOOT_REVOLVER: AnimationClip = AnimationClip::new(98, 121, 30.0, false);
-    /// Post-shot recoil & aim hold (`aid = 5907`, frames `122..=163`, 30.0 fps, single-shot; `enEDBCtrlShoot`).
-    pub const AIM_HOLD_RECOIL: AnimationClip = AnimationClip::new(122, 163, 30.0, false);
-    /// Close-range revolver melee punch (`aid = 5908`, frames `164..=196`, speed `1536` = `22.5` fps, single-shot; `enEDBCtrlPunch`).
-    pub const MELEE_PUNCH: AnimationClip = AnimationClip::new(164, 196, 22.5, false);
-    /// Reload revolver / catch breath (`aid = 5909`, frames `197..=256`, 30.0 fps, single-shot; triggers `enEDBSetCartridge`).
-    pub const RELOAD_TURN: AnimationClip = AnimationClip::new(197, 256, 30.0, false);
+    /// Standing idle (`EnEDBAnime[1]` `aid = 5901`, frames `0..=9`, speed `384` = `5.625` fps, looping).
+    pub const STAND: AnimationClip = AnimationClip::from_ps2_speed(0, 9, 384, true);
+    /// Walk forward (`EnEDBAnime[2]` `aid = 5902`, frames `10..=33`, `30.0` fps, looping; footstep SE `18200` on frames 14 & 26).
+    pub const WALK: AnimationClip = AnimationClip::from_ps2_speed(10, 33, 2048, true);
+    /// Run / rush (`EnEDBAnime[3]` `aid = 5903`, frames `34..=57`, `30.0` fps, looping; footstep SE `18200` on frames 39 & 51).
+    pub const RUN: AnimationClip = AnimationClip::from_ps2_speed(34, 57, 2048, true);
+    /// Turn left in place (`EnEDBAnime[4]` `aid = 5904`, frames `58..=77`, `30.0` fps, `+240°/s` in `enEDBAnimeExec`).
+    pub const TURN_LEFT: AnimationClip = AnimationClip::from_ps2_speed(58, 77, 2048, false);
+    /// Legacy alias for `TURN_LEFT` (`aid = 5904`).
+    pub const AIM_STEP_LEFT: AnimationClip = Self::TURN_LEFT;
+    /// Turn right in place (`EnEDBAnime[5]` `aid = 5905`, frames `78..=97`, `30.0` fps, `-240°/s` in `enEDBAnimeExec`).
+    pub const TURN_RIGHT: AnimationClip = AnimationClip::from_ps2_speed(78, 97, 2048, false);
+    /// Legacy alias for `TURN_RIGHT` (`aid = 5905`).
+    pub const AIM_STEP_RIGHT: AnimationClip = Self::TURN_RIGHT;
+    /// Draw / aim revolver (`EnEDBAnime[6]` `aid = 5906`, frames `98..=121`, `30.0` fps, single-shot; `enEDBCtrlShoot sub 2/4`).
+    pub const AIM_DRAW: AnimationClip = AnimationClip::from_ps2_speed(98, 121, 2048, false);
+    /// Fire revolver (`EnEDBAnime[7]` `aid = 5907`, frames `122..=163`, `30.0` fps, single-shot; `enEDBCtrlShoot sub 3`, `SH2_ATTACK_LIST[58]`).
+    pub const SHOOT_REVOLVER: AnimationClip = AnimationClip::from_ps2_speed(122, 163, 2048, false);
+    /// Legacy alias for `AIM_DRAW` (`aid = 5906`).
+    pub const AIM_HOLD_RECOIL: AnimationClip = Self::AIM_DRAW;
+    /// Close-range revolver melee punch (`EnEDBAnime[8]` `aid = 5908`, frames `164..=196`, PC speed `1536` = `22.5` fps; `enEDBCtrlPunch`).
+    pub const MELEE_PUNCH: AnimationClip = AnimationClip::from_ps2_speed(164, 196, 1536, false);
+    /// Reload revolver / catch breath (`EnEDBAnime[9]` `aid = 5909`, frames `197..=256`, `30.0` fps; triggers `enEDBSetCartridge`).
+    pub const RELOAD_TURN: AnimationClip = AnimationClip::from_ps2_speed(197, 256, 2048, false);
 
     /// Directional damage reaction clips (`aid = 5910..=5921`, 12 clips × 15 frames `257..=436`, 30.0 fps, single-shot).
     pub const DAMAGE_CLIPS: [AnimationClip; 12] = [

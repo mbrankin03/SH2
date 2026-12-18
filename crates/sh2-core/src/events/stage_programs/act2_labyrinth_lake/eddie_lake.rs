@@ -150,7 +150,8 @@ pub(super) fn tick_bespoke(
             out.finished = true;
             true
         }
-        // Stage 37 `#3` (`0x0057ef80`, `demo 74`): Eddie Room 2 intro + scripted spawn (`0x205`, `0x0e`)
+        // Stage 37 `#3` (`0x0057ef80`, `demo 74`): Eddie Room 2 intro + scripted spawn (`0x205`,
+        // `sh2pc 0x0057f008`: `status/sub_type = 6` -> `phase = 1`, `id = 0x0e`).
         (37, 3) => {
             out.requested_demo = Some(74);
             out.requested_demo_post_pose = Some(EDDIE_R2_POST_INTRO_JAMES_POSE);
@@ -159,7 +160,7 @@ pub(super) fn tick_bespoke(
                 id: 1,
                 position_mm: EDDIE_R2_SPAWN_POS_MM,
                 yaw_rad: EDDIE_R2_SPAWN_YAW_RAD,
-                sub_type: 0x0e,
+                sub_type: 6,
             });
             p.locked = false;
             out.finished = true;

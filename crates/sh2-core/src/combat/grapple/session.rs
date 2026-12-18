@@ -6,7 +6,7 @@
 //! - `shBattleHuggedHuman` (`0x00124db0`): Validates hold status and triggers breakout recoil
 
 use super::anchor::compute_creature_grapple_transform;
-use super::tables::{get_grapple_spec, BestiaryId, GrappleSpec};
+use super::tables::{get_grapple_spec_for_attack, BestiaryId, GrappleSpec};
 use crate::ai::creatures::anim::CreatureAnimStateKind;
 use crate::ai::EnemyActor;
 use crate::animation::AnimationClip;
@@ -64,7 +64,11 @@ impl GrappleSession {
         difficulty: usize,
     ) -> Option<Self> {
         let species = BestiaryId::from_species(enemy.species())?;
-        let spec = *get_grapple_spec(species)?;
+        let active_atk = enemy.active_attack_id();
+        let spec = *get_grapple_spec_for_attack(species, active_atk)?;
+        if !matches!(active_atk, Some(id) if id == spec.strike_id || id == spec.hug_id) {
+            return None;
+        }
 
         if !enemy.is_attacking()
             || enemy.is_dead()

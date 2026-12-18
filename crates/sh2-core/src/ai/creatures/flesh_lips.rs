@@ -89,6 +89,9 @@ pub struct FleshLipsController {
     /// Repeated shotgun hit counter (`work+0xbf` in `enIKECtrlDamage` `0x00152670`).
     pub shotgun_hit_cnt: u8,
     pub is_hugging_player: bool,
+    /// True when the current `Attack` grab connected (`enIKECtrlAttack` `sub 4` plays `RELEASE`
+    /// `aid 5606` if true, else `GRAB_WHIFF` `aid 5604`).
+    pub was_grab_hit: bool,
     pub active_attack_id: Option<u16>,
     /// Set ONLY when the last alive Flesh Lips completes its death exit (`_DAT_005524a4 < 1`, `_DAT_01f7a9f8 |= 0x40000`).
     pub battle_cleared_event: bool,
@@ -117,6 +120,7 @@ impl FleshLipsController {
             swing_phase: 0.0,
             shotgun_hit_cnt: 0,
             is_hugging_player: false,
+            was_grab_hit: false,
             active_attack_id: None,
             battle_cleared_event: false,
         }
@@ -245,16 +249,18 @@ impl FleshLipsController {
                 let path_ang = normalize_angle(self.yaw + f32::from(self.dir_quad) * FRAC_PI_2);
                 self.position.x += path_ang.sin() * speed * dt;
                 self.position.z += path_ang.cos() * speed * dt;
-                // Keep Flesh Lips inside the `hp37` Examination Room ceiling grid
-                // (`enIKECtrlMove` `SLUS_202.28` `0x00151160`, matching `appearance_point[7]`
+                // Keep Flesh Lips inside the `hp37` Examination Room ceiling grid when spawned in
+                // `hp37` (`enIKECtrlMove` `SLUS_202.28` `0x00151160`, matching `appearance_point[7]`
                 // `0x002aa300`: `x in [-141100, -138900]`, `z in [-21500, -18500]`).
-                if self.position.x < -141_100.0 || self.position.x > -138_900.0 {
-                    self.position.x = self.position.x.clamp(-141_100.0, -138_900.0);
-                    self.dir_quad = (self.dir_quad + 2) & 3;
-                }
-                if self.position.z < -21_500.0 || self.position.z > -18_500.0 {
-                    self.position.z = self.position.z.clamp(-21_500.0, -18_500.0);
-                    self.dir_quad = (self.dir_quad + 2) & 3;
+                if self.position.x < -100_000.0 {
+                    if self.position.x < -141_100.0 || self.position.x > -138_900.0 {
+                        self.position.x = self.position.x.clamp(-141_100.0, -138_900.0);
+                        self.dir_quad = (self.dir_quad + 2) & 3;
+                    }
+                    if self.position.z < -21_500.0 || self.position.z > -18_500.0 {
+                        self.position.z = self.position.z.clamp(-21_500.0, -18_500.0);
+                        self.dir_quad = (self.dir_quad + 2) & 3;
+                    }
                 }
 
                 match self.can_see_player_move(target.position, other_attacking) {
@@ -335,6 +341,7 @@ impl FleshLipsController {
 
             IkeState::Attack => match self.sub_state {
                 0 => {
+                    self.was_grab_hit = false;
                     self.anim_finished = false;
                     self.sub_state = 1;
                 }
@@ -343,7 +350,23 @@ impl FleshLipsController {
                     if self.anim_finished {
                         self.anim_finished = false;
                         self.shotgun_hit_cnt = 0;
-                        self.sub_state = if self.is_hugging_player { 3 } else { 4 };
+                        if self.is_hugging_player {
+                            self.was_grab_hit = true;
+                            // `enIKECtrlAttack` `sub 2`: grab latch (`slot 3`, `55..=69` @ 15 fps).
+                            self.sub_state = 2;
+                        } else {
+                            self.sub_state = 4;
+                        }
+                    }
+                }
+                2 => {
+                    self.active_attack_id = Some(IKE_ATTACK_ID_HUG_PC);
+                    if !self.is_hugging_player {
+                        self.anim_finished = false;
+                        self.sub_state = 4;
+                    } else if self.anim_finished {
+                        self.anim_finished = false;
+                        self.sub_state = 3;
                     }
                 }
                 3 => {
@@ -408,16 +431,25 @@ impl FleshLipsController {
                         || self.position.z < -20_500.0
                         || self.position.z > -19_300.0;
                     if outside {
-                        if self.sub_state == 2 {
-                            // Retail PC `0x004b9df0`: 10-tick delay for the LAST Flesh Lips before setting `0x40000`.
-                            self.timer_ticks = 10.0;
-                            self.sub_state = 6;
-                        } else {
-                            self.sub_state = 3;
-                        }
+                        self.anim_finished = false;
+                        // `sub 3` = earlier Flesh Lips `FALL_DEATH`, `sub 4` = last Flesh Lips `FALL_DEATH` -> 10-tick delay.
+                        self.sub_state = if self.sub_state == 2 { 4 } else { 3 };
                     } else {
-                        self.position.x += self.yaw.sin() * speed * dt;
-                        self.position.z += self.yaw.cos() * speed * dt;
+                        let move_yaw = self.yaw + f32::from(self.dir_quad) * FRAC_PI_2;
+                        self.position.x += move_yaw.sin() * speed * dt;
+                        self.position.z += move_yaw.cos() * speed * dt;
+                    }
+                }
+                3 => {
+                    if self.anim_finished {
+                        self.sub_state = 5;
+                    }
+                }
+                4 => {
+                    if self.anim_finished {
+                        // Retail PC `0x004b9df0`: 10-tick delay for the LAST Flesh Lips before setting `0x40000`.
+                        self.timer_ticks = 10.0;
+                        self.sub_state = 6;
                     }
                 }
                 6 => {
@@ -525,9 +557,12 @@ mod tests {
         }
         assert!(!ike.battle_cleared_event);
 
-        // Last Flesh Lips (`other_alive_count == 0`) DOES set battle_cleared_event after 10 ticks.
+        // Last Flesh Lips (`other_alive_count == 0`) waits for `FALL_DEATH` (`sub 4`), then sets `battle_cleared_event` after 10 ticks.
         ike.transition(IkeState::Dead);
         for _ in 0..15 {
+            if ike.sub_state == 4 {
+                ike.anim_finished = true;
+            }
             ike.update(&target, 0, false, DifficultyLevel::Normal, 1.0 / 60.0);
         }
         assert!(ike.battle_cleared_event);

@@ -214,9 +214,9 @@ fn test_sh2_343_boss_anim_sync_overhead_and_flesh_lips_kick_hit_windows() {
     red_anim.update(1.0 / 30.0, 0.0); // frame 169 (past window)
     assert!(!red_anim.is_in_hit_window());
 
-    // Flesh Lips Kick Thrash (`466..=493`, `SH2_ATTACK_LIST[62]` `11..=14` -> `477..=480`).
+    // Flesh Lips Kick Thrash (`466..=493`, `SH2_ATTACK_LIST[62]` `11..=14` -> `477..=480`, `IkeState::Attack2`).
     let mut ike = FleshLipsController::new(2, Vec3::ZERO, 0.0, DifficultyLevel::Normal);
-    ike.state = IkeState::Kick;
+    ike.state = IkeState::Attack2;
     let mut ike_anim = CreatureAnimationController::new_flesh_lips();
     ike_anim.sync_flesh_lips(&ike);
     ike_anim.update(10.0 / 30.0, 0.0); // frame 476 (1 frame before window)

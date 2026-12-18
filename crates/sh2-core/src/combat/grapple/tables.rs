@@ -169,8 +169,9 @@ pub const SPEC_FLESH_LIPS: GrappleSpec = GrappleSpec {
     // Retail PC `sh2_attack_list[61].max_range` (`sh2pc.exe` `0x00629000`).
     grab_range: 250.0,
     hold_dps: 6.0,
-    creature_hold_clip: AnimationClip::new(87, 110, 30.0, true),
-    creature_breakout_clip: Some(AnimationClip::new(111, 140, 15.0, false)),
+    creature_hold_clip: AnimationClip::from_ps2_speed(87, 110, 2048, true),
+    // `ike_anim` `aid 5606` (`SLUS 0x0038aac0` / `sh2pc 0x006b2574`): `111..=125` @ `2048` (30.0 fps).
+    creature_breakout_clip: Some(AnimationClip::from_ps2_speed(111, 125, 2048, false)),
     james_struggle_clip: JamesStageClips::FLESH_LIPS_CEILING_CHOKE_LOOP,
     james_breakout_clip: JamesStageClips::FLESH_LIPS_CHOKE_RELEASE,
     anchor_offset: Vec3::new(
@@ -274,10 +275,26 @@ pub const SPEC_PYRAMID_HEAD: GrappleSpec = GrappleSpec {
 /// Lying Figure, Mannequin, Nurse, Mandarin, and Creeper do NOT have hug grapples.
 #[inline]
 pub const fn get_grapple_spec(species: BestiaryId) -> Option<&'static GrappleSpec> {
+    get_grapple_spec_for_attack(species, None)
+}
+
+/// Lookup the authentic grapple specification for `(species, retail_attack_id)`.
+///
+/// Dispatches `SPEC_MARY_MOTH_SWARM` (`68`/`69`, `1.5 DPS`, `sh2pc.exe` `0x005340b0` col 4)
+/// when Mary Boss grabs James via her moth swarm (`enBOSCtrlGenerate` `0x00140090`), and
+/// `SPEC_MARY_BOSS` (`65`/`66`, `6.0 DPS`, col 3) for her tentacle choke.
+#[inline]
+pub const fn get_grapple_spec_for_attack(
+    species: BestiaryId,
+    attack_id: Option<u32>,
+) -> Option<&'static GrappleSpec> {
     match species {
         BestiaryId::FleshLips => Some(&SPEC_FLESH_LIPS),
         BestiaryId::AbstractDaddy => Some(&SPEC_ABSTRACT_DADDY),
-        BestiaryId::MaryBoss => Some(&SPEC_MARY_BOSS),
+        BestiaryId::MaryBoss => match attack_id {
+            Some(68 | 69) => Some(&SPEC_MARY_MOTH_SWARM),
+            _ => Some(&SPEC_MARY_BOSS),
+        },
         BestiaryId::PyramidHead => Some(&SPEC_PYRAMID_HEAD),
         _ => None,
     }

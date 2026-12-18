@@ -23,8 +23,8 @@ pub mod tables;
 pub use anchor::{compute_creature_grapple_transform, compute_grapple_coupling, GrappleAnchor};
 pub use session::{GrapplePhase, GrappleSession};
 pub use tables::{
-    get_grapple_spec, BestiaryId, GrappleFacingMode, GrappleSpec, PS2_HUGGING_POS,
-    PS2_HURIHODOKI_TIMER, SPEC_ABSTRACT_DADDY, SPEC_FLESH_LIPS, SPEC_MARY_BOSS,
+    get_grapple_spec, get_grapple_spec_for_attack, BestiaryId, GrappleFacingMode, GrappleSpec,
+    PS2_HUGGING_POS, PS2_HURIHODOKI_TIMER, SPEC_ABSTRACT_DADDY, SPEC_FLESH_LIPS, SPEC_MARY_BOSS,
     SPEC_MARY_MOTH_SWARM, SPEC_PYRAMID_HEAD,
 };
 

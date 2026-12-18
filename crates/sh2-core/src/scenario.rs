@@ -261,6 +261,11 @@ impl ScenarioState {
                 .insert(crate::events::STG5_FLAG_FIRST_SCU_DEFEATED as u32);
             self.boss_events.first_tunnel_scu_defeated = true;
         }
+        if events.ph_battle_end_started && !self.boss_events.ph_battle_end_started {
+            // `enREDCtrlBattleEnd` (`SLUS_202.28` `0x0015eeb0:921`): `_DAT_01126440 |= 0x10000` -> `flag(146)`.
+            self.set_flag(146);
+            self.boss_events.ph_battle_end_started = true;
+        }
         if events.ph_battle_end_complete && !self.boss_events.ph_battle_end_complete {
             crate::events::stages_act1::act1_apply_ph_battle_end(&mut self.flags);
             self.event_flags.insert(148);

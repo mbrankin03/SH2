@@ -39,6 +39,7 @@ impl TwinPyramidHeadController {
         if self.variant == 2 && self.state != OniState::Suicide {
             self.survival_timer_sec = (self.survival_timer_sec - dt).max(0.0);
             if self.survival_timer_sec <= 0.0
+                || partner.is_some_and(|p| p.state == OniState::Suicide)
                 || (self.stats.health <= 0.0 && partner.is_none_or(|p| p.is_dead))
             {
                 self.transition(OniState::Suicide);
@@ -159,6 +160,8 @@ impl TwinPyramidHeadController {
 
             OniState::Attack => {
                 self.active_attack_id = Some(ONI_ATTACK_ID_SPEAR_THRUST_PC);
+                self.anim_speed_q12 =
+                    (self.speed_scale() * super::ONI_ATTACK_SPEED_MULT_PC[idx] * 4096.0) as i16;
                 if idx > 2 || dist < 500.0 {
                     self.turn_towards(player_dir, rot_step);
                 }
@@ -171,34 +174,39 @@ impl TwinPyramidHeadController {
                 }
             }
 
-            OniState::Attack3 => match self.sub_state {
-                0 => {
-                    self.anim_finished = false;
-                    self.sub_state = 1;
-                }
-                1 => {
-                    if self.anim_finished {
+            OniState::Attack3 => {
+                self.anim_speed_q12 =
+                    (self.speed_scale() * super::ONI_ATTACK_SPEED_MULT_PC[idx] * 4096.0) as i16;
+                match self.sub_state {
+                    0 => {
                         self.anim_finished = false;
-                        self.spin_loops_remaining = roll_oni_spin_loops(self.spin_loop_rand_bits);
-                        self.sub_state = 2;
+                        self.sub_state = 1;
                     }
-                }
-                2 => {
-                    self.active_attack_id = Some(ONI_ATTACK_ID_SPEAR_SPIN_PC);
-                    if self.anim_finished {
-                        self.anim_finished = false;
-                        self.spin_loops_remaining = self.spin_loops_remaining.saturating_sub(1);
-                        if self.spin_loops_remaining == 0 || dist > 2500.0 {
-                            self.sub_state = 3;
+                    1 => {
+                        if self.anim_finished {
+                            self.anim_finished = false;
+                            self.spin_loops_remaining =
+                                roll_oni_spin_loops(self.spin_loop_rand_bits);
+                            self.sub_state = 2;
+                        }
+                    }
+                    2 => {
+                        self.active_attack_id = Some(ONI_ATTACK_ID_SPEAR_SPIN_PC);
+                        if self.anim_finished {
+                            self.anim_finished = false;
+                            self.spin_loops_remaining = self.spin_loops_remaining.saturating_sub(1);
+                            if self.spin_loops_remaining == 0 || dist > 2500.0 {
+                                self.sub_state = 3;
+                            }
+                        }
+                    }
+                    _ => {
+                        if self.anim_finished {
+                            self.transition(OniState::Chase);
                         }
                     }
                 }
-                _ => {
-                    if self.anim_finished {
-                        self.transition(OniState::Chase);
-                    }
-                }
-            },
+            }
 
             OniState::Damage => {
                 if self.anim_finished {
@@ -231,13 +239,26 @@ impl TwinPyramidHeadController {
                         self.sub_state = 1;
                         let gdx = goal_pos.x - self.position.x;
                         let gdz = goal_pos.z - self.position.z;
-                        if xz_dist(self.position, goal_pos) < 50.0 {
+                        // `enONICtrlSuicide` (`SLUS 0x0022ac80`): thrust if player blocks path.
+                        if dist < 1250.0
+                            && normalize_angle(player_dir - self.yaw).abs() < 0.174_532_92
+                        {
+                            self.anim_finished = false;
+                            self.sub_state = 2;
+                        } else if xz_dist(self.position, goal_pos) < 50.0 {
                             self.position = goal_pos;
                             self.sub_state = 3;
                         } else {
                             self.turn_towards(gdx.atan2(gdz), rot_step);
                             self.anim_speed_q12 = 4096;
                             self.apply_root_motion();
+                        }
+                    }
+                    2 => {
+                        self.active_attack_id = Some(ONI_ATTACK_ID_SPEAR_THRUST_PC);
+                        if self.anim_finished {
+                            self.anim_finished = false;
+                            self.sub_state = 1;
                         }
                     }
                     3 => {
@@ -309,7 +330,11 @@ impl TwinPyramidHeadController {
             0.0
         };
 
-        if !matches!(damage_kind, 1 | 2 | 0x0c | 0x0d) {
+        if self.stats.health <= 0.0 {
+            self.state = OniState::Damage;
+            self.sub_state = 1;
+            self.anim_finished = false;
+        } else if !matches!(damage_kind, 1 | 2 | 0x0c | 0x0d) {
             self.slow_timer_ticks = ONI_SLOW_TIME_PC[idx];
             if self.stats.endurance <= 0.0 && self.state != OniState::Attack3 {
                 self.stats.endurance = self.stats.max_endurance;

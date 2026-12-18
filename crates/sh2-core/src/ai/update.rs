@@ -99,9 +99,11 @@ impl AiSubsystem {
                         .push((t.id, t.snapshot(player_pos)));
                 }
                 ActiveEnemy::FleshLips(f) => {
+                    // `enIKECountActive` (`SLUS_202.28` `0x00152b20`): counts only active
+                    // Flesh Lips (`state != Wait && state != Dead`), NOT waiting ceiling spawns.
                     self.scratch_flesh_lips_info.push((
                         f.id,
-                        f.stats.health > 0.0,
+                        !matches!(f.state, IkeState::Wait | IkeState::Dead),
                         matches!(f.state, IkeState::Attack | IkeState::Attack2),
                     ));
                 }
@@ -434,10 +436,9 @@ impl AiSubsystem {
                 }
             }
         } else if let Some((spawn_pos, spawn_yaw)) = mary_swarm_spawn {
-            // `enBOSCtrlGenerate` (`0x00140090`): spawn RoomInsect swarm (leader + followers up to 32 slots).
+            // `enBOSCtrlGenerate` (`0x00140090`): spawn RoomInsect swarm up to the 32-slot `enLocalWork` cap.
             let available_slots = 32usize.saturating_sub(self.enemies.len());
-            let spawn_count = available_slots.min(16);
-            for _ in 0..spawn_count {
+            for _ in 0..available_slots {
                 let id = self.next_dynamic_id;
                 self.next_dynamic_id = self.next_dynamic_id.wrapping_add(1);
                 self.spawn_enemy(EnemySpecies::RoomInsect, id, spawn_pos, spawn_yaw);

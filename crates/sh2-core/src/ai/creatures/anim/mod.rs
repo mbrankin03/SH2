@@ -117,6 +117,15 @@ impl CreatureAnimationController {
         )
     }
 
+    /// Factory for Twin Pyramid Head (`chr/oni`, `oni.anm`) controller.
+    pub fn new_twin_pyramid_head() -> Self {
+        Self::new(
+            CreatureAnimStateKind::Idle,
+            TwinPyramidHeadAnimClips::STAND,
+            0.0,
+        )
+    }
+
     /// Factory for Abstract Daddy controller.
     pub fn new_abstract_daddy() -> Self {
         Self::new(

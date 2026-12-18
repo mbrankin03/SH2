@@ -183,9 +183,18 @@ impl ActiveEnemy {
             Self::AbstractDaddy(e) => e.stats.health <= 0.0,
             Self::FleshLips(e) => e.stats.health <= 0.0,
             Self::Mandarin(e) => e.stats.health <= 0.0,
-            Self::Eddie(e) => e.stats.health <= 0.0,
-            Self::TwinPyramidHead(e) => e.stats.health <= 0.0,
-            Self::MaryBoss(e) => e.stats.health <= 0.0,
+            Self::Eddie(e) => {
+                e.state == crate::ai::creatures::eddie::EdbState::Dead || e.room1_escaped_event
+            }
+            Self::TwinPyramidHead(e) => {
+                e.state == crate::ai::creatures::twin_pyramid_head::OniState::Dead
+                    || e.suicide_cutscene_ready
+            }
+            Self::MaryBoss(e) => {
+                e.phase1_cleared_event
+                    || e.ending_triggered_event
+                    || (e.state == crate::ai::creatures::mary::BosState::Dead && !e.is_phase2_floor)
+            }
             Self::RoomInsect(e) => e.stats.health <= 0.0,
         }
     }
@@ -211,13 +220,13 @@ impl ActiveEnemy {
             Self::AbstractDaddy(e) => {
                 e.state == crate::ai::creatures::abstract_daddy::PapState::Down
             }
+            Self::MaryBoss(e) => e.is_phase2_floor,
             Self::Creeper(_)
             | Self::PyramidHead(_)
             | Self::FleshLips(_)
             | Self::Mandarin(_)
             | Self::Eddie(_)
             | Self::TwinPyramidHead(_)
-            | Self::MaryBoss(_)
             | Self::RoomInsect(_) => false,
         }
     }

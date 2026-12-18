@@ -244,7 +244,9 @@ fn test_e_h1_abstract_daddy_rush_armor_and_boss_last_move_event() {
         ActiveEnemy::AbstractDaddy(ref e) if e.state == PapState::LastMove
     ));
 
-    for _ in 0..90 {
+    // Boss death plays at `0x200 / 4096` (`0.125×`) slow-mo (`enPAPCtrlDamage` `en_pap.c:830`),
+    // so the 32-frame knockdown clip finishes in ~520 ticks at 60 Hz.
+    for _ in 0..550 {
         ai.update(Vec3::ZERO, 0.0, true, false, false, DT_60HZ);
     }
     let events = ai.consume_boss_events();

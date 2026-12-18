@@ -297,7 +297,8 @@ mod tests {
         filter.set_room_mask(0x52, 1 << 0);
         assert!(filter.is_batch_visible(0x50, 2, 1));
         assert!(!filter.is_batch_visible(0x50, 2, 2));
-        assert!(!filter.is_batch_visible(0x50, 1, 1));
+        // Untouched sub-room 0x51 defaults to visible (`SetDispOnOffMask` `0x005b47a0`).
+        assert!(filter.is_batch_visible(0x50, 1, 1));
         // Base geometry in any sub-room offset is always visible.
         assert!(filter.is_batch_visible(0x50, 1, 0));
     }

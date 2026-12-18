@@ -72,7 +72,55 @@ impl EnemyActor {
         if self.controller.anim().is_none() {
             let yaw = self.yaw();
             self.sync_fallback_anim_only();
-            self.fallback_anim.update(dt, yaw);
+            // Apply authentic PS2/PC Q12 animation playback speed scaling (`work+0xc / 4096.0`):
+            // - `enREDGetWalkSpeed`/`enREDGetAttackSpeed` (`0x0015ffa0`/`0x004bf060`)
+            // - `enPAPGetWalkSpeed` + boss death `0x200` slow-mo (`en_pap.c:830`)
+            // - `enONIGetWalkSpeed`/`enONIGetAttackSpeed` (`0x004bc0a0`/`0x004bc110`)
+            // - `enEDBGetSpeed` + death `0x200` slow-mo (`en_edb.c`)
+            // - `enBOSAnimeExec` (`0x001411c0`): `0.25×` slow-mo on `5802` frames `12..=14` (`71..=73`)
+            let cur_frame = self.fallback_anim.current_frame_index();
+            let anim_speed_mult = match &self.controller {
+                ActiveEnemy::PyramidHead(e) => (e.anim_speed_q12 / 4096.0).clamp(0.125, 2.0),
+                ActiveEnemy::AbstractDaddy(e) => {
+                    if e.is_boss && e.state == PapState::LastMove {
+                        0.125
+                    } else if matches!(
+                        e.state,
+                        PapState::Wander | PapState::Straight | PapState::Chase | PapState::Rush
+                    ) {
+                        (f32::from(e.anim_speed_q12) / 4096.0).clamp(0.125, 2.0)
+                    } else {
+                        1.0
+                    }
+                }
+                ActiveEnemy::TwinPyramidHead(e) => {
+                    (f32::from(e.anim_speed_q12) / 4096.0).clamp(0.125, 2.0)
+                }
+                ActiveEnemy::Eddie(e) => {
+                    if e.state == EdbState::Dead {
+                        0.125
+                    } else if e.state == EdbState::Shoot
+                        && e.sub_state == 2
+                        && e.stats.health >= e.stats.max_health
+                    {
+                        // Retail PC `sh2pc.exe 0x004b34a0:1318`: Eddie's first full-HP aim runs at
+                        // `1/3×` speed so James has time to raise his weapon on encounter start.
+                        (e.speed_scale / 3.0).clamp(0.1, 2.0)
+                    } else {
+                        e.speed_scale.clamp(0.1, 2.0)
+                    }
+                }
+                ActiveEnemy::MaryBoss(e)
+                    if e.state == BosState::Attack
+                        && e.sub_state == 1
+                        && !e.is_hugging_player
+                        && (71..=73).contains(&cur_frame) =>
+                {
+                    0.25
+                }
+                _ => 1.0,
+            };
+            self.fallback_anim.update(dt * anim_speed_mult, yaw);
         }
         if self.is_downed() && !self.is_dead() {
             let species = self.species();
@@ -180,22 +228,37 @@ impl EnemyActor {
             }
             ActiveEnemy::PyramidHead(e) => {
                 e.state = if attacking {
+                    e.sub_state = 1;
+                    e.active_attack_id =
+                        Some(crate::ai::creatures::pyramid_head::RED_ATTACK_ID_SEIZE_PC);
                     RedState::Grab
                 } else {
+                    e.sub_state = 0;
+                    e.active_attack_id = None;
                     RedState::Chase
                 };
             }
             ActiveEnemy::AbstractDaddy(e) => {
                 e.state = if attacking {
+                    e.sub_state = 1;
+                    e.active_attack_id =
+                        Some(crate::ai::creatures::abstract_daddy::PAP_ATTACK_ID_GRAB_PC);
                     PapState::Attack
                 } else {
+                    e.sub_state = 0;
+                    e.active_attack_id = None;
                     PapState::Chase
                 };
             }
             ActiveEnemy::FleshLips(e) => {
                 e.state = if attacking {
+                    e.sub_state = 1;
+                    e.active_attack_id =
+                        Some(crate::ai::creatures::flesh_lips::IKE_ATTACK_ID_GRAB_PC);
                     IkeState::Attack
                 } else {
+                    e.sub_state = 0;
+                    e.active_attack_id = None;
                     IkeState::Chase
                 };
             }
@@ -205,22 +268,37 @@ impl EnemyActor {
             }
             ActiveEnemy::Eddie(e) => {
                 e.state = if attacking {
+                    e.sub_state = 3;
+                    e.active_attack_id = Some(crate::ai::creatures::eddie::EDB_ATTACK_ID_PUNCH_PC);
                     EdbState::Punch
                 } else {
+                    e.sub_state = 0;
+                    e.active_attack_id = None;
                     EdbState::Approach
                 };
             }
             ActiveEnemy::TwinPyramidHead(e) => {
                 e.state = if attacking {
+                    e.sub_state = 1;
+                    e.active_attack_id = Some(
+                        crate::ai::creatures::twin_pyramid_head::ONI_ATTACK_ID_SPEAR_THRUST_PC,
+                    );
                     OniState::Attack
                 } else {
+                    e.sub_state = 0;
+                    e.active_attack_id = None;
                     OniState::Chase
                 };
             }
             ActiveEnemy::MaryBoss(e) => {
                 e.state = if attacking {
+                    e.sub_state = 1;
+                    e.active_attack_id =
+                        Some(crate::ai::creatures::mary::BOS_ATTACK_ID_STRANGLE_GRAB_PC);
                     BosState::Attack
                 } else {
+                    e.sub_state = 0;
+                    e.active_attack_id = None;
                     BosState::Approach
                 };
             }

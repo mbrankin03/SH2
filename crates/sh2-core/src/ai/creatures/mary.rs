@@ -84,6 +84,9 @@ pub struct MaryBossController {
     pub last_bullet_timer_ticks: f32,
     pub moth_swarm_active: bool,
     pub is_hugging_player: bool,
+    /// True when the current `Attack` strangle grab connected (`enBOSCtrlAttack` `sub 4` plays
+    /// `RELEASE` `aid 5805` if true, else `MISS_RECOVERY` `aid 5806`).
+    pub was_grab_hit: bool,
     pub active_attack_id: Option<u16>,
     /// Set on Phase 1 defeat (`_DAT_0112646c |= 0x4000000`).
     pub phase1_cleared_event: bool,
@@ -124,6 +127,7 @@ impl MaryBossController {
             last_bullet_timer_ticks: if idx < 3 { 1800.0 } else { 18_000.0 },
             moth_swarm_active: false,
             is_hugging_player: false,
+            was_grab_hit: false,
             active_attack_id: None,
             phase1_cleared_event: false,
             ending_triggered_event: false,
@@ -202,13 +206,27 @@ impl MaryBossController {
         match self.state {
             BosState::Approach => {
                 self.hover_mode = 0;
+                // `enBOSCtrlApproach` (`SLUS 0x0013fcb0` L183-190): `enCheckPlayerHitEyes` flips
+                // target behind James when he looks directly at Mary.
+                let dir_from_player = (-dx).atan2(-dz);
+                let looking_at_mary = normalize_angle(target.yaw - dir_from_player).cos() >= 0.0;
+                let offset = if looking_at_mary {
+                    -BOS_APPROACH_OFFSET_PC_MM
+                } else {
+                    BOS_APPROACH_OFFSET_PC_MM
+                };
                 let goal = Vec3::new(
-                    target.position.x + target.yaw.sin() * BOS_APPROACH_OFFSET_PC_MM,
+                    target.position.x + target.yaw.sin() * offset,
                     self.position.y,
-                    target.position.z + target.yaw.cos() * BOS_APPROACH_OFFSET_PC_MM,
+                    target.position.z + target.yaw.cos() * offset,
                 );
                 let gdir = (goal.x - self.position.x).atan2(goal.z - self.position.z);
                 ang_accel = normalize_angle(gdir - self.move_angle) * 0.05;
+
+                // Retail PC `FUN_004b4940` (`0x004b4940`): descend toward James when hovering high and close.
+                if self.position.y < -16_950.0 && dist < 750.0 {
+                    self.vel_y_hover = 500.0;
+                }
 
                 match self.can_attack_player(target) {
                     2 => {
@@ -278,6 +296,7 @@ impl MaryBossController {
 
             BosState::Attack => match self.sub_state {
                 0 => {
+                    self.was_grab_hit = false;
                     self.hover_mode = 2;
                     self.anim_finished = false;
                     self.sub_state = 1;
@@ -293,7 +312,23 @@ impl MaryBossController {
                     self.position.z += (lunge.z - self.position.z) * (dt * 4.0).min(1.0);
                     if self.anim_finished {
                         self.anim_finished = false;
-                        self.sub_state = if self.is_hugging_player { 3 } else { 4 };
+                        if self.is_hugging_player {
+                            self.was_grab_hit = true;
+                            // `enBOSCtrlAttack` `sub 2`: lift/carry (`slot 3`, `74..=88` @ PC 22.5 fps).
+                            self.sub_state = 2;
+                        } else {
+                            self.sub_state = 4;
+                        }
+                    }
+                }
+                2 => {
+                    self.active_attack_id = Some(BOS_ATTACK_ID_STRANGLE_HUG_PC);
+                    if !self.is_hugging_player {
+                        self.anim_finished = false;
+                        self.sub_state = 4;
+                    } else if self.anim_finished {
+                        self.anim_finished = false;
+                        self.sub_state = 3;
                     }
                 }
                 3 => {
@@ -305,8 +340,11 @@ impl MaryBossController {
                 }
                 _ => {
                     if self.anim_finished {
+                        // `enBOSResetSpeed` (`SLUS 0x00140ba0`): zero all hover kinematics.
                         self.hover_mode = 0;
                         self.cur_horiz_speed = 0.0;
+                        self.vel_y_hover = 0.0;
+                        self.ang_vel = 0.0;
                         self.transition(BosState::Distance);
                     }
                 }

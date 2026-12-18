@@ -31,6 +31,15 @@ impl EnemyActor {
         difficulty: DifficultyLevel,
         knockdown_roll: f32,
     ) -> Option<(u32, f32)> {
+        if let Some(boss_overflow) = super::boss_damage::try_receive_boss_hit(
+            self,
+            atk,
+            attack_dir_xz,
+            difficulty,
+            knockdown_roll,
+        ) {
+            return boss_overflow;
+        }
         if self.is_dead()
             || matches!(&self.controller, ActiveEnemy::LyingFigure(e) if e.is_event_actor)
         {
@@ -186,6 +195,11 @@ impl EnemyActor {
         color: HyperSprayColor,
         difficulty: DifficultyLevel,
     ) -> bool {
+        if let Some(handled) =
+            super::boss_damage::try_receive_boss_hyper_spray(self, atk, color, difficulty)
+        {
+            return handled;
+        }
         if self.is_dead() {
             return false;
         }
@@ -304,6 +318,36 @@ impl EnemyActor {
             EnemyReactionKind::Flinch
         };
         self.apply_post_damage_state_with_reaction(dead, downed, reaction, retail_attack_id, 0.0);
+    }
+
+    /// Restart the exact directional `SLUS_202.28` / `sh2pc.exe` reaction animation clip without
+    /// mutating inner FSM state (used by [`super::boss_damage`] after calling each boss's own
+    /// 1:1 `receive_hit` handler).
+    pub(super) fn apply_reaction_clip(
+        &mut self,
+        reaction: EnemyReactionKind,
+        retail_attack_id: u32,
+        rel_angle_rad: f32,
+    ) {
+        let species = self.species();
+        let (clip, next_lie_dir) = resolve_enemy_reaction_clip(
+            species,
+            reaction,
+            retail_attack_id,
+            rel_angle_rad,
+            self.lie_dir,
+        );
+        self.lie_dir = next_lie_dir;
+        let target_anim_state = match reaction {
+            EnemyReactionKind::Flinch => CreatureAnimStateKind::Flinch,
+            EnemyReactionKind::KnockdownFall
+            | EnemyReactionKind::FloorWrithe
+            | EnemyReactionKind::DownedHit
+            | EnemyReactionKind::Death => CreatureAnimStateKind::Knockdown,
+            EnemyReactionKind::Recovery => CreatureAnimStateKind::Recovery,
+        };
+        self.anim_mut()
+            .restart_transition_to(target_anim_state, clip, 0.0, None, None);
     }
 
     /// Synchronize inner controller FSM state AND restart the exact directional

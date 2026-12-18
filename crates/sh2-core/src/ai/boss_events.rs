@@ -17,6 +17,8 @@ pub struct AiBossEvents {
     /// Stage 5 Vachss Rd tunnel First Lying Figure (`sub_type = 0x10`) defeated (`enSCUCtrlDamage`
     /// `SLUS_202.28` `0x00162bf0:1247`: `_DAT_01126434 |= 0x200` -> `flag(41)`).
     pub first_tunnel_scu_defeated: bool,
+    /// Pyramid Head 1st encounter began stairwell retreat (`enREDCtrlBattleEnd` `0x0015eeb0:921`, `flag 146`).
+    pub ph_battle_end_started: bool,
     /// Pyramid Head 1st encounter retreated down flooded stairwell (`enREDCtrlBattleEnd` `0x0015eeb0`).
     pub ph_battle_end_complete: bool,
     /// Last Flesh Lips defeated (`enIKECtrlDead` `0x001522b0`).
@@ -69,6 +71,19 @@ impl AiSubsystem {
                 if let ActiveEnemy::TwinPyramidHead(partner) = &mut other.controller {
                     if partner.id != hit_id {
                         partner.stats.health = (partner.stats.health - overflow).max(0.0);
+                        if partner.stats.health <= 0.0
+                            && !matches!(
+                                partner.state,
+                                crate::ai::creatures::twin_pyramid_head::OniState::Suicide
+                                    | crate::ai::creatures::twin_pyramid_head::OniState::Dead
+                            )
+                        {
+                            partner.state =
+                                crate::ai::creatures::twin_pyramid_head::OniState::Damage;
+                            partner.sub_state = 1;
+                            partner.anim_finished = false;
+                            partner.active_attack_id = None;
+                        }
                         break;
                     }
                 }
@@ -105,8 +120,14 @@ impl AiSubsystem {
                     events.first_tunnel_scu_defeated = true;
                     e.first_tunnel_defeated_event = false;
                 }
-                ActiveEnemy::PyramidHead(e) if e.battle_end_complete => {
-                    events.ph_battle_end_complete = true;
+                ActiveEnemy::PyramidHead(e) => {
+                    if e.battle_end_started {
+                        events.ph_battle_end_started = true;
+                        e.battle_end_started = false;
+                    }
+                    if e.battle_end_complete {
+                        events.ph_battle_end_complete = true;
+                    }
                 }
                 ActiveEnemy::FleshLips(e) if e.battle_cleared_event => {
                     events.flesh_lips_battle_cleared = true;

@@ -287,6 +287,8 @@ impl AbstractDaddyController {
             }
 
             PapState::Chase => {
+                // `enPAPCtrlChase` (`SLUS 0x0015ac10` L517): runs `enPAPAutoRecovery`.
+                self.stats.update(dt);
                 self.turn_towards(player_dir, rot_step);
                 self.anim_speed_q12 = (self.walk_speed_scale(difficulty) * 4096.0) as i16;
                 if see == 2 {
@@ -301,6 +303,8 @@ impl AbstractDaddyController {
             }
 
             PapState::Rush => {
+                // `enPAPCtrlRush` (`SLUS 0x0015ae80` L598): runs `enPAPAutoRecovery`.
+                self.stats.update(dt);
                 if self.sub_state == 0 {
                     self.radius_mm = 200.0;
                     self.timer_ticks = PAP_RUSH_DURATION_TICKS;
@@ -322,53 +326,57 @@ impl AbstractDaddyController {
                 self.apply_root_motion();
             }
 
-            PapState::Attack => match self.sub_state {
-                0 => {
-                    self.radius_mm = 150.0;
-                    self.anim_finished = false;
-                    self.sub_state = 1;
-                }
-                1 => {
-                    self.active_attack_id = Some(PAP_ATTACK_ID_GRAB_PC);
-                    // Rotates toward player at 0.05235988 rad/f (`3°`, `enPAPCtrlAttack` `0x0015b160`).
-                    self.turn_towards(player_dir, 0.052_359_88 * ticks);
-                    if self.is_hugging_player {
-                        self.radius_mm = 0.0;
-                        let target_pos = Vec3::new(
-                            target.position.x - player_dir.sin() * 150.0,
-                            self.position.y,
-                            target.position.z - player_dir.cos() * 150.0,
-                        );
-                        let pull = (target_pos - self.position) * 4.0;
-                        self.position.x += pull.x * dt;
-                        self.position.z += pull.z * dt;
-                    }
-                    if self.anim_finished {
+            PapState::Attack => {
+                // `enPAPCtrlAttack` (`SLUS 0x0015b160` L755): runs `enPAPAutoRecovery`.
+                self.stats.update(dt);
+                match self.sub_state {
+                    0 => {
+                        self.radius_mm = 150.0;
                         self.anim_finished = false;
-                        self.sub_state = if self.is_hugging_player { 2 } else { 4 };
+                        self.sub_state = 1;
+                    }
+                    1 => {
+                        self.active_attack_id = Some(PAP_ATTACK_ID_GRAB_PC);
+                        // Rotates toward player at 0.05235988 rad/f (`3°`, `enPAPCtrlAttack` `0x0015b160`).
+                        self.turn_towards(player_dir, 0.052_359_88 * ticks);
+                        if self.is_hugging_player {
+                            self.radius_mm = 0.0;
+                            let target_pos = Vec3::new(
+                                target.position.x - player_dir.sin() * 150.0,
+                                self.position.y,
+                                target.position.z - player_dir.cos() * 150.0,
+                            );
+                            let pull = (target_pos - self.position) * 4.0;
+                            self.position.x += pull.x * dt;
+                            self.position.z += pull.z * dt;
+                        }
+                        if self.anim_finished {
+                            self.anim_finished = false;
+                            self.sub_state = if self.is_hugging_player { 2 } else { 4 };
+                        }
+                    }
+                    2 => {
+                        self.active_attack_id = Some(PAP_ATTACK_ID_HUG_PC);
+                        if !self.is_hugging_player {
+                            self.anim_finished = false;
+                            self.sub_state = 3;
+                        }
+                    }
+                    3 => {
+                        // Recoil at -500.0 mm/s (`enPAPCtrlAttack` `SLUS 0x0015b160`).
+                        self.position.x -= self.yaw.sin() * 500.0 * dt;
+                        self.position.z -= self.yaw.cos() * 500.0 * dt;
+                        if self.anim_finished {
+                            self.finish_attack();
+                        }
+                    }
+                    _ => {
+                        if self.anim_finished {
+                            self.finish_attack();
+                        }
                     }
                 }
-                2 => {
-                    self.active_attack_id = Some(PAP_ATTACK_ID_HUG_PC);
-                    if !self.is_hugging_player {
-                        self.anim_finished = false;
-                        self.sub_state = 3;
-                    }
-                }
-                3 => {
-                    // Recoil at -500.0 mm/s (`enPAPCtrlAttack` `SLUS 0x0015b160`).
-                    self.position.x -= self.yaw.sin() * 500.0 * dt;
-                    self.position.z -= self.yaw.cos() * 500.0 * dt;
-                    if self.anim_finished {
-                        self.finish_attack();
-                    }
-                }
-                _ => {
-                    if self.anim_finished {
-                        self.finish_attack();
-                    }
-                }
-            },
+            }
 
             PapState::Damage => {
                 if self.anim_finished {
@@ -395,8 +403,8 @@ impl AbstractDaddyController {
                 }
             }
 
-            PapState::Down => {
-                if self.sub_state == 0 {
+            PapState::Down => match self.sub_state {
+                0 => {
                     self.radius_mm = 300.0;
                     if self.stats.health <= 0.0 {
                         if self.is_boss {
@@ -406,28 +414,38 @@ impl AbstractDaddyController {
                         }
                         return;
                     }
-                    // Uses `enPAPSetDownTime` (`SLUS 0x0015ce10`: `PAP_BOSS_DOWN_TICKS` / `PAP_REGULAR_DOWN_TICKS`).
+                    // `enPAPCtrlDown` (`SLUS 0x0015baf0:914-915` / `sh2pc 0x004b7be0:2745-2746`):
+                    // Boss passes `0` to `enSetTimer` (stands back up immediately); regular uses `PAP_REGULAR_DOWN_TICKS`.
                     self.timer_ticks = if self.is_boss {
-                        PAP_BOSS_DOWN_TICKS[idx] as f32
+                        0.0
                     } else {
                         PAP_REGULAR_DOWN_TICKS[idx] as f32
                     };
                     self.sub_state = 1;
                 }
-                self.timer_ticks -= ticks;
-                if self.timer_ticks <= 0.0 {
-                    if idx == 0 && !self.is_boss {
-                        // Retail PC `0x004b7be0` Beginner fix (SLUS erroneously wrote 0x0b).
-                        self.stats.health = 0.0;
-                        self.stats.endurance = 0.0;
-                        self.transition(PapState::Dying);
-                    } else {
+                1 => {
+                    self.timer_ticks -= ticks;
+                    if self.timer_ticks <= 0.0 {
+                        if idx == 0 && !self.is_boss {
+                            // Retail PC `0x004b7be0` Beginner fix (SLUS erroneously wrote 0x0b).
+                            self.stats.health = 0.0;
+                            self.stats.endurance = 0.0;
+                            self.transition(PapState::Dying);
+                        } else {
+                            // `enPAPCtrlDown` `sub_state 2`: play `slot 0x17` (`GET_UP` `522..=554`) with `NoDamage`.
+                            self.anim_finished = false;
+                            self.sub_state = 2;
+                        }
+                    }
+                }
+                _ => {
+                    if self.anim_finished {
                         self.radius_mm = 400.0;
                         self.stats.health = (self.stats.health + 100.0).min(self.stats.max_health);
                         self.transition(PapState::Chase);
                     }
                 }
-            }
+            },
 
             PapState::LastMove => {
                 if self.anim_finished {

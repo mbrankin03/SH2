@@ -201,16 +201,6 @@ impl ApplicationHandler for SilentHillApp {
                         return;
                     }
 
-                    #[cfg(feature = "dev-tools")]
-                    if crate::repro_hud::handle_repro_key_event(
-                        state,
-                        key_code,
-                        pressed,
-                        key_event.repeat,
-                    ) {
-                        return;
-                    }
-
                     if !state.menu_ctrl.in_game_active {
                         if pressed {
                             state.last_input_was_gamepad = false;
@@ -259,6 +249,16 @@ impl ApplicationHandler for SilentHillApp {
                     if pressed {
                         state.last_input_was_gamepad = false;
                         state.hide_software_cursor();
+                    }
+
+                    #[cfg(feature = "dev-tools")]
+                    if crate::repro_hud::handle_repro_key_event(
+                        state,
+                        key_code,
+                        pressed,
+                        key_event.repeat,
+                    ) {
+                        return;
                     }
 
                     if pressed

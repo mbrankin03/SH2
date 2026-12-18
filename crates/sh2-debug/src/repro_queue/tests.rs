@@ -335,5 +335,25 @@ fn parses_camera_modes_and_formats_ascii_hud_lines() {
     assert!(lines[1].is_ascii());
     assert!(lines[2].contains("PgUp/PgDn"));
 
+    // Non-ASCII characters in room_id must also be sanitized to printable ASCII in the header.
+    let non_ascii_bundle = root.join("note_non_ascii_room");
+    fs::create_dir_all(&non_ascii_bundle).unwrap();
+    fs::write(
+        non_ascii_bundle.join(REPRO_TELEMETRY_FILENAME),
+        sample_real_schema_json(
+            "note_non_ascii_room",
+            "2026-12-18T00:21:00Z",
+            7,
+            "ap34—é",
+            "header sanitize check",
+            "PS2 Rail",
+        ),
+    )
+    .unwrap();
+    let q_ascii = ReproQueue::load(&non_ascii_bundle).unwrap();
+    let ascii_lines = q_ascii.hud_banner_lines(40);
+    assert!(ascii_lines[0].is_ascii());
+    assert_eq!(ascii_lines[0], "REPRO [1/1] STG 7 (ap34-?) [RENDERING]");
+
     let _ = fs::remove_dir_all(&root);
 }

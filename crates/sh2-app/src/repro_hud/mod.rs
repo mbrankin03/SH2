@@ -141,10 +141,17 @@ pub(crate) fn warp_to_current_repro_entry(state: &mut AppState) {
     tracing::info!("[Repro] Warping to {}", banner);
 
     if let Some(cfg) = entry.options {
+        let target_quality = cfg.video.texture_quality;
         state.menu_ctrl.options_menu.original_config = cfg.clone();
         state.menu_ctrl.options_menu.draft_config = cfg.clone();
         state.menu_ctrl.config_applied_pending = Some(cfg);
         crate::menu_events::apply_pending_engine_config(state);
+        // `apply_pending_engine_config` queues an async texture reload that `warp_to_stage_raw`
+        // (`start_session` -> `cancel_active_preserving_prewarm`) would discard before updating
+        // `loaded_texture_quality` / `loaded_sh2ee_world_fixes`. Clear `active_map_source` so we
+        // skip redundantly reloading the outgoing map, then synchronously commit the target tier.
+        state.active_map_source = crate::state::ActiveMapSource::None;
+        state.apply_texture_quality(target_quality);
     }
 
     let stage_id = entry.stage_id.unwrap_or(1).clamp(1, 58);
@@ -165,6 +172,12 @@ pub(crate) fn warp_to_current_repro_entry(state: &mut AppState) {
         yaw_rad,
         scenario,
     );
+
+    if entry.active_cutscene.is_none() {
+        if let Some(ref mut orch) = state.campaign_orchestrator {
+            suppress_auto_stage_cutscenes(orch, stage_id);
+        }
+    }
 
     if let Some(shoulder) = entry.ots_shoulder {
         state.sim_core.modern_camera.ots.shoulder_side = shoulder;
@@ -191,16 +204,58 @@ pub(crate) fn step_repro_queue(state: &mut AppState, forward: bool) {
     warp_to_current_repro_entry(state);
 }
 
-/// Handles `PageDown` (Next) and `PageUp` (Prev) when `--repro` is active.
+/// Returns `true` only during active gameplay when menus and Photo Mode are closed, so
+/// `PageUp`/`PageDown` and gamepad `LB/RB+Select` never hijack menu navigation or Photo Mode.
+#[inline]
+#[must_use]
+pub(crate) const fn should_accept_repro_input(
+    in_game_active: bool,
+    pause_menu_open: bool,
+    ingame_menu_open: bool,
+    photo_mode_active: bool,
+) -> bool {
+    in_game_active && !pause_menu_open && !ingame_menu_open && !photo_mode_active
+}
+
+/// Marks automatic stage-entry FMV/DramaDemo triggers for `stage_id` as already triggered
+/// on `orch` so booting a gameplay repro bundle (`active_cutscene.is_none()`) on scripted
+/// stages (e.g. Stage 2 `er01`) drops directly into `player_pos_mm` instead of launching
+/// `toilet.bik` or an intro cutscene (`SH2-378`).
+pub(crate) fn suppress_auto_stage_cutscenes(
+    orch: &mut sh2_core::campaign::CampaignOrchestrator,
+    stage_id: u16,
+) {
+    if stage_id == 2 {
+        orch.triggered_demos
+            .insert(u32::from(sh2_core::cutscene::CS_INTRO_BATHROOM_DEMO_NO));
+    }
+    for rule in sh2_core::campaign::AUTO_STAGE_DEMO_RULES {
+        if rule.stage_id == stage_id {
+            orch.triggered_demos.insert(rule.demo_no);
+        }
+    }
+}
+
+/// Handles `PageDown` (Next) and `PageUp` (Prev) during active gameplay when `--repro` is active.
 ///
-/// Returns `true` if the key event was consumed. No-op (`false`) when `--repro` is inactive.
+/// Returns `true` if the key event was consumed. No-op (`false`) when `--repro` is inactive or
+/// while menus or Photo Mode are open.
 pub(crate) fn handle_repro_key_event(
     state: &mut AppState,
     key_code: KeyCode,
     pressed: bool,
     repeat: bool,
 ) -> bool {
-    if !state.repro_hud.is_active() || !pressed || repeat {
+    if !state.repro_hud.is_active()
+        || !pressed
+        || repeat
+        || !should_accept_repro_input(
+            state.menu_ctrl.in_game_active,
+            state.menu_ctrl.pause_menu.is_open,
+            state.ingame_menus.is_any_open(),
+            state.photo_mode.active,
+        )
+    {
         return false;
     }
     match key_code {
@@ -326,4 +381,43 @@ pub(crate) fn render_repro_banner_if_active(
         wgpu::LoadOp::Load,
         (vp_x, vp_y, vp_w, vp_h),
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use sh2_core::campaign::cutscene_handoff::evaluate_auto_stage_fmv;
+    use sh2_core::campaign::{evaluate_auto_stage_demo, CampaignOrchestrator};
+    use sh2_core::config::OutdoorStreamingMode;
+    use sh2_core::events::EventFlags;
+
+    use super::{should_accept_repro_input, suppress_auto_stage_cutscenes};
+
+    #[test]
+    fn repro_input_is_only_accepted_during_active_gameplay_outside_menus_and_photo_mode() {
+        assert!(should_accept_repro_input(true, false, false, false));
+        assert!(!should_accept_repro_input(false, false, false, false));
+        assert!(!should_accept_repro_input(true, true, false, false));
+        assert!(!should_accept_repro_input(true, false, true, false));
+        assert!(!should_accept_repro_input(true, false, false, true));
+    }
+
+    #[test]
+    fn suppress_auto_stage_cutscenes_prevents_stage2_intro_fmv_and_demo() {
+        let mut orch = CampaignOrchestrator::from_saved_stage(
+            2,
+            Some("er01".to_string()),
+            [0.0, 0.0, 0.0],
+            0.0,
+            OutdoorStreamingMode::ClassicPs2LoadBg2x2,
+            true,
+        );
+        let flags = EventFlags::new();
+        assert!(evaluate_auto_stage_fmv(2, &flags, &orch.triggered_demos).is_some());
+        assert!(evaluate_auto_stage_demo(2, &flags, &orch.triggered_demos).is_some());
+
+        suppress_auto_stage_cutscenes(&mut orch, 2);
+
+        assert!(evaluate_auto_stage_fmv(2, &flags, &orch.triggered_demos).is_none());
+        assert!(evaluate_auto_stage_demo(2, &flags, &orch.triggered_demos).is_none());
+    }
 }

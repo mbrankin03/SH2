@@ -72,6 +72,7 @@ struct RawReproTelemetry {
     player_pos_mm: [f32; 3],
     player_yaw_deg: f32,
     camera_mode: String,
+    active_cutscene: Option<String>,
     options: Option<serde_json::Value>,
     panic_message: Option<String>,
 }
@@ -107,6 +108,8 @@ pub struct ReproEntry {
     pub camera_mode: GameplayCameraMode,
     /// Optional Over-the-Shoulder side when [`Self::camera_mode`] is [`GameplayCameraMode::OverTheShoulder`].
     pub ots_shoulder: Option<OtsShoulderSide>,
+    /// Active cutscene/FMV identifier recorded in `telemetry.json`, if a cutscene was playing.
+    pub active_cutscene: Option<String>,
     /// Full [`AppConfig`] snapshot captured in the bundle, if present.
     pub options: Option<AppConfig>,
     /// Panic message payload (populated for crash bundles).
@@ -344,7 +347,7 @@ impl ReproQueue {
         let total = self.entries.len();
         let header = format!(
             "REPRO [{pos}/{total}] {} [{}]",
-            entry.location_label(),
+            sanitize_ascii_single_line(&entry.location_label()),
             entry.category.label()
         );
         let raw_note = sanitize_ascii_single_line(entry.display_note());
@@ -410,6 +413,10 @@ fn load_single_telemetry(
         },
     };
 
+    let active_cutscene = parsed
+        .active_cutscene
+        .and_then(|s| (!s.trim().is_empty()).then_some(s));
+
     Ok(ReproEntry {
         bundle_dir,
         report_id,
@@ -425,6 +432,7 @@ fn load_single_telemetry(
         camera_mode_raw: parsed.camera_mode,
         camera_mode,
         ots_shoulder,
+        active_cutscene,
         options,
         panic_message: parsed.panic_message,
     })

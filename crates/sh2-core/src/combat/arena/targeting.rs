@@ -195,21 +195,8 @@ impl CombatArena {
                             }
                         }
                     } else {
-                        // Use each enemy's actual vertical hitbox midpoint (`FleshLips` hangs at
-                        // `y = -1640..=-990` mm -> `-1315` mm; adding `-900` to `pos.y` would
-                        // aim at `-2540` mm above the ceiling and fail LOS!).
-                        self.acquire_auto_aim_target(max_range, |enemy_pos| {
-                            let target_y = if enemy_pos.y < -1000.0 {
-                                enemy_pos.y + 325.0
-                            } else {
-                                enemy_pos.y - 900.0
-                            };
-                            Self::has_clear_los(
-                                p_eye,
-                                Vec3::new(enemy_pos.x, target_y, enemy_pos.z),
-                                collision,
-                            )
-                        });
+                        self.locked_target_idx = self
+                            .acquire_auto_aim_target_with_hitbox_los(max_range, p_eye, collision);
                     }
                 }
                 self.step_auto_aim_turn(dt);
@@ -223,6 +210,43 @@ impl CombatArena {
             }
             CombatMode::Recover | CombatMode::Rebound | CombatMode::Reload | CombatMode::Held => {}
         }
+    }
+
+    /// Acquire the primary auto-aim target (`shBattleGetTargetEnemy`, `0x00124390`) using each
+    /// enemy's exact `enSetHitColumn` (`0x001440c0`) `hitbox()` vertical midpoint for `.cld` LOS
+    /// so grounded enemies on upper floors (`ap88` `y = -1705`, `ru73` `y = -15600`) AND ceiling
+    /// enemies (`hp37` Flesh Lips `y = -1640..=-990`) both resolve cleanly with zero heuristics.
+    fn acquire_auto_aim_target_with_hitbox_los(
+        &self,
+        max_range: f32,
+        p_eye: Vec3,
+        collision: Option<&CollisionWorld>,
+    ) -> Option<usize> {
+        let mut best_upright: Option<(usize, f32)> = None;
+        let mut best_downed: Option<(usize, f32)> = None;
+        for (idx, e) in self.ai.enemies.iter().enumerate() {
+            if e.is_dead() {
+                continue;
+            }
+            let pos = e.position();
+            let dist = (pos - self.player_position).length();
+            if dist > max_range {
+                continue;
+            }
+            let hb = e.hitbox();
+            let los_target = Vec3::new(pos.x, 0.5 * (hb.top_y + hb.bottom_y), pos.z);
+            if !Self::has_clear_los(p_eye, los_target, collision) {
+                continue;
+            }
+            if !e.is_downed() {
+                if best_upright.is_none_or(|(_, d)| dist < d) {
+                    best_upright = Some((idx, dist));
+                }
+            } else if best_downed.is_none_or(|(_, d)| dist < d) {
+                best_downed = Some((idx, dist));
+            }
+        }
+        best_upright.or(best_downed).map(|(idx, _)| idx)
     }
 
     /// Acquire the primary auto-aim target (`shBattleGetTargetEnemy`, `0x00124390`).

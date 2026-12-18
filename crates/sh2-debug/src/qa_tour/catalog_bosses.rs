@@ -85,14 +85,18 @@ const BOSS_MARY_FINAL_SPAWNS: &[ScriptedEnemySpawn] = &[ScriptedEnemySpawn {
     sub_type: 0,
 }];
 
+/// Stage 22 `#2` (`sh2pc.exe` `0x0058b580`, vector at `0x008d7330`): Flesh Lips boss arena (`hp37`)
+/// James entry pose inside the Examination Room directly facing the 3 Flesh Lips spawns.
+const FLESH_LIPS_BOSS_JAMES_POSE: ([f32; 3], f32) = ([-140_000.0, 0.0, -21_600.0], 0.0);
+
 /// Curated playlist of all 7 Silent Hill 2 boss fights (including Eddie Phase 1 & Phase 2).
 pub const STOPS_BOSSES: &[QaTourStop] = &[
     QaTourStop {
         id: "boss-ph-stairwell",
-        title: "Pyramid Head Stairwell (ap108)",
+        title: "Pyramid Head Stairwell (ap88)",
         what_to_check: "PH Great Knife swings, timer retreat & siren drain",
         stage_id: 12,
-        room_id: Some("ap108"),
+        room_id: Some("ap88"),
         spawn_pos_override: None,
         cutscene_id: None,
         drop_into_gameplay_after_cutscene: false,
@@ -104,11 +108,11 @@ pub const STOPS_BOSSES: &[QaTourStop] = &[
     },
     QaTourStop {
         id: "boss-flesh-lips",
-        title: "Flesh Lips x3 (hp178)",
+        title: "Flesh Lips x3 (hp37)",
         what_to_check: "Ceiling cage swoops, grab struggle & shotgun stagger",
         stage_id: 22,
-        room_id: Some("hp178"),
-        spawn_pos_override: None,
+        room_id: Some("hp37"),
+        spawn_pos_override: Some(FLESH_LIPS_BOSS_JAMES_POSE),
         cutscene_id: None,
         drop_into_gameplay_after_cutscene: false,
         pre_grant_items: GEAR_HOSPITAL,
@@ -149,10 +153,10 @@ pub const STOPS_BOSSES: &[QaTourStop] = &[
     },
     QaTourStop {
         id: "boss-eddie-2",
-        title: "Eddie Phase 2 — Locker 2 (ps189)",
+        title: "Eddie Phase 2 — Locker 2 (ps193)",
         what_to_check: "Hanging meat cover, aggressive revolver AI & defeat",
         stage_id: 37,
-        room_id: Some("ps189"),
+        room_id: Some("ps193"),
         spawn_pos_override: Some(EDDIE_R2_POST_INTRO_JAMES_POSE),
         cutscene_id: None,
         drop_into_gameplay_after_cutscene: false,

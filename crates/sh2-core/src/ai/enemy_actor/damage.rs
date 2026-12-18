@@ -149,6 +149,9 @@ impl EnemyActor {
             if let ActiveEnemy::LyingFigure(e) = &mut self.controller {
                 e.sub_state = 3;
             }
+        } else if species == EnemySpecies::PyramidHead {
+            // `enREDSetDamage` (`SLUS_202.28` `0x0015f480`): Pyramid Head is immune to gun/melee
+            // flinch and knockdown — never set `flinch_timer` or reset his active animation clip.
         } else if self.stats().should_knockdown(knockdown_roll) {
             let down_secs = self.down_time_seconds(difficulty);
             self.stats_mut().down_timer = down_secs;

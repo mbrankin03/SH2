@@ -74,10 +74,11 @@ impl CampaignStageModelCache {
             if let std::collections::hash_map::Entry::Vacant(vac) =
                 self.shared_assets.entry(model.kind)
             {
+                let data_prefixed = format!("data/{}", model.asset_rel_path);
                 let loaded = load_character_asset(
                     ctx,
                     model.asset_rel_path,
-                    &[model.asset_rel_path],
+                    &[data_prefixed.as_str(), model.asset_rel_path],
                     &[],
                     quality,
                 );

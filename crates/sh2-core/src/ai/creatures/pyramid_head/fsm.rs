@@ -111,7 +111,7 @@ impl PyramidHeadController {
                         self.state_timer = 0.0;
                         return;
                     }
-                    if dist < 1500.0 && angle_diff < 0.122_173_05 {
+                    if dist < 900.0 && angle_diff < 0.122_173_05 {
                         self.active_attack_id = Some(RED_ATTACK_ID_CLEAVE_PC);
                         self.anim_finished = false;
                         self.state = RedState::Attack;

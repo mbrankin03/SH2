@@ -173,12 +173,18 @@ impl GrappleSession {
         self.anime_counter += dt * 30.0; // 30Hz anime counter
 
         // Maintain horizontal physical anchoring coupling (PlayerCheckHuggedPos) during latch and hold.
-        // Keep enemy.position.y on the floor plane (player_pos.y) so 3D hitboxes stay floor-aligned and
-        // visual rendering applies GrappleAnchor::vertical_offset exactly once without double-offsetting.
+        // Preserve authentic PS2 vertical elevation for ceiling/hover bosses (`FleshLips` `-1640 mm`
+        // `enIKEInitData` `0x00150b50`, `MaryBoss` rooftop hover `0x007b1388`) so they never drop
+        // into the floor (`player_pos.y = 0.0`) during or after a grapple (`SH2-385`).
         if self.phase == GrapplePhase::Latching || self.phase == GrapplePhase::Holding {
             let (creature_pos, creature_yaw) =
                 compute_creature_grapple_transform(self.species, player_pos, player_yaw);
-            enemy.set_position(Vec3::new(creature_pos.x, player_pos.y, creature_pos.z));
+            let keep_y = match enemy.species() {
+                crate::ai::creatures::EnemySpecies::FleshLips
+                | crate::ai::creatures::EnemySpecies::MaryBoss => enemy.position().y,
+                _ => player_pos.y,
+            };
+            enemy.set_position(Vec3::new(creature_pos.x, keep_y, creature_pos.z));
             enemy.set_yaw(creature_yaw);
             enemy.is_grappling_player = true;
         }

@@ -8,25 +8,15 @@ pub(super) struct TitleOverlayFingerprintInput<'a> {
     pub options_menu: &'a sh2_ui::OptionsMenu,
     pub rast_vp: (usize, usize),
     pub ui_vp: (f32, f32, f32, f32),
-    pub bg_vp: (f32, f32, f32, f32),
-    pub bg_uv_rect: (f32, f32, f32, f32),
     pub enhanced_title: bool,
     pub has_active_title_bg: bool,
     pub has_button_sprites: bool,
-    pub last_cursor_pos: Option<(f64, f64)>,
 }
 
-/// Quantizes the 7.5s pulsing title logo alpha (`draw_pulsing_title_logo_with_style`,
-/// `SLUS_202.28` `titleChangeColor` `0x001c4740`) to 8-bit `0..=255` for dirty-checking.
-#[inline]
-fn title_logo_pulse_u8(elapsed_timer: f32) -> u8 {
-    const PERIOD_SECS: f32 = 7.5;
-    let phase = (elapsed_timer % PERIOD_SECS) / PERIOD_SECS;
-    let s = 0.5 - 0.5 * (phase * std::f32::consts::TAU).cos();
-    ((1.0 - s) * 255.0).round().clamp(0.0, 255.0) as u8
-}
-
-/// Writes viewport, cursor, and pulsing-logo parameters shared by pulsing title screens.
+/// Writes viewport and pulsing-button parameters shared by title screens (`SH2-385`).
+///
+/// The pulsing Title Logo (`TitleSpr[0]`) and PC software mouse cursor are composited directly
+/// on the GPU via `title_overlay::gpu_layers`, so neither invalidates the CPU overlay buffer.
 #[inline]
 fn hash_pulsing_title_common(
     h: &mut sh2_ui::UiFingerprintHasher,
@@ -41,19 +31,9 @@ fn hash_pulsing_title_common(
     h.write_bool(inp.enhanced_title);
     h.write_bool(inp.has_active_title_bg);
     h.write_bool(inp.has_button_sprites);
-    h.write_u8(inp.title_sm.selection_pulse_u8());
-    if inp.enhanced_title && inp.has_active_title_bg && inp.has_button_sprites {
-        h.write_u8(title_logo_pulse_u8(inp.title_sm.elapsed_timer));
-        h.write_f32(inp.bg_vp.0);
-        h.write_f32(inp.bg_vp.1);
-        h.write_f32(inp.bg_vp.2);
-        h.write_f32(inp.bg_vp.3);
-        h.write_f32(inp.bg_uv_rect.0);
-        h.write_f32(inp.bg_uv_rect.1);
-        h.write_f32(inp.bg_uv_rect.2);
-        h.write_f32(inp.bg_uv_rect.3);
-    }
-    h.write_opt_cursor(inp.last_cursor_pos);
+    // Quantize the gentle selection glow pulse to 64 levels (`>> 2`) so 4K/240Hz menus stay
+    // silky smooth without uploading 23 MB on every 4 ms frame (`SH2-385`).
+    h.write_u8(inp.title_sm.selection_pulse_u8() >> 2);
 }
 
 /// Computes a 64-bit state fingerprint for title overlay phases so unchanged 240 Hz frames skip
@@ -103,7 +83,6 @@ pub(super) fn compute_title_overlay_fingerprint(
             h.write_f32(inp.ui_vp.1);
             h.write_f32(inp.ui_vp.2);
             h.write_f32(inp.ui_vp.3);
-            h.write_opt_cursor(inp.last_cursor_pos);
             Some(h.finish())
         }
         TitlePhase::TestRoomsSelect => {
@@ -115,7 +94,6 @@ pub(super) fn compute_title_overlay_fingerprint(
             h.write_f32(inp.ui_vp.1);
             h.write_f32(inp.ui_vp.2);
             h.write_f32(inp.ui_vp.3);
-            h.write_opt_cursor(inp.last_cursor_pos);
             Some(h.finish())
         }
         TitlePhase::Credits => {
@@ -135,7 +113,6 @@ pub(super) fn compute_title_overlay_fingerprint(
             h.write_f32(inp.ui_vp.1);
             h.write_f32(inp.ui_vp.2);
             h.write_f32(inp.ui_vp.3);
-            h.write_opt_cursor(inp.last_cursor_pos);
             Some(h.finish())
         }
         TitlePhase::ExitConfirm => {
@@ -147,7 +124,6 @@ pub(super) fn compute_title_overlay_fingerprint(
             h.write_f32(inp.ui_vp.1);
             h.write_f32(inp.ui_vp.2);
             h.write_f32(inp.ui_vp.3);
-            h.write_opt_cursor(inp.last_cursor_pos);
             Some(h.finish())
         }
         _ => None,
@@ -162,19 +138,15 @@ mod tests {
         title_sm: &'a sh2_ui::menu::TitleStateMachine,
         options_menu: &'a sh2_ui::OptionsMenu,
         enhanced_title: bool,
-        last_cursor_pos: Option<(f64, f64)>,
     ) -> TitleOverlayFingerprintInput<'a> {
         TitleOverlayFingerprintInput {
             title_sm,
             options_menu,
             rast_vp: (1920, 1440),
             ui_vp: (320.0, 0.0, 1920.0, 1440.0),
-            bg_vp: (0.0, 0.0, 2560.0, 1440.0),
-            bg_uv_rect: (0.0, 0.1, 1.0, 0.9),
             enhanced_title,
             has_active_title_bg: true,
             has_button_sprites: true,
-            last_cursor_pos,
         }
     }
 
@@ -185,44 +157,30 @@ mod tests {
         sm.pulse_phase_rad = 0.01;
         let opts = sh2_ui::OptionsMenu::new(sh2_core::config::AppConfig::default());
 
-        // Inside a cosine plateau (`cos(0.01..0.05) * 63 + 191` truncates to `253`), a 240 Hz
-        // step produces the exact same quantized `selection_pulse_u8()` so non-enhanced title
-        // skips redundant 11 MB uploads.
-        let fp_a = compute_title_overlay_fingerprint(&make_input(&sm, &opts, false, None));
+        // Inside a cosine plateau, a 240 Hz step produces the exact same quantized
+        // `selection_pulse_u8() >> 2` so idle frames skip redundant 23 MB 4K uploads.
+        let fp_a = compute_title_overlay_fingerprint(&make_input(&sm, &opts, false));
         assert!(fp_a.is_some());
         sm.pulse_phase_rad = 0.05;
-        let fp_b = compute_title_overlay_fingerprint(&make_input(&sm, &opts, false, None));
+        let fp_b = compute_title_overlay_fingerprint(&make_input(&sm, &opts, false));
         assert_eq!(fp_a, fp_b);
 
-        // Once pulse advances enough to change `selection_pulse_u8()`, fingerprint MUST change
-        // even when `enhanced_title == false` so the pulse animation never freezes.
+        // Once pulse advances enough to change `selection_pulse_u8() >> 2`, fingerprint MUST change.
         sm.pulse_phase_rad = 1.0;
-        let fp_c = compute_title_overlay_fingerprint(&make_input(&sm, &opts, false, None));
+        let fp_c = compute_title_overlay_fingerprint(&make_input(&sm, &opts, false));
         assert_ne!(fp_a, fp_c);
 
         // Selection index change invalidates immediately.
         sm.main_menu_index = 1;
-        let fp_d = compute_title_overlay_fingerprint(&make_input(&sm, &opts, false, None));
+        let fp_d = compute_title_overlay_fingerprint(&make_input(&sm, &opts, false));
         assert_ne!(fp_c, fp_d);
 
-        // Enhanced title logo pulse tracks `elapsed_timer` quantized to 8-bit alpha.
+        // Enhanced title logo pulse is composited on the GPU (`SH2-385`), so `elapsed_timer`
+        // alone must NOT trigger a 23 MB CPU overlay re-rasterization.
         sm.elapsed_timer = 0.0;
-        let fp_e1 = compute_title_overlay_fingerprint(&make_input(&sm, &opts, true, None));
+        let fp_e1 = compute_title_overlay_fingerprint(&make_input(&sm, &opts, true));
         sm.elapsed_timer = 1.5;
-        let fp_e2 = compute_title_overlay_fingerprint(&make_input(&sm, &opts, true, None));
-        assert_ne!(fp_e1, fp_e2);
-    }
-
-    #[test]
-    fn sh2_336_title_overlay_fingerprint_changes_with_cursor_visibility() {
-        let mut sm = sh2_ui::menu::TitleStateMachine::new();
-        sm.phase = TitlePhase::MainMenu;
-        let opts = sh2_ui::OptionsMenu::new(sh2_core::config::AppConfig::default());
-
-        let fp_hidden = compute_title_overlay_fingerprint(&make_input(&sm, &opts, false, None));
-        let fp_visible =
-            compute_title_overlay_fingerprint(&make_input(&sm, &opts, false, Some((960.0, 540.0))));
-        assert!(fp_hidden.is_some());
-        assert_ne!(fp_hidden, fp_visible);
+        let fp_e2 = compute_title_overlay_fingerprint(&make_input(&sm, &opts, true));
+        assert_eq!(fp_e1, fp_e2);
     }
 }

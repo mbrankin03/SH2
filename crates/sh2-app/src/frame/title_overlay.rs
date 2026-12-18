@@ -1,9 +1,14 @@
 //! Title screen, loading screen, scenario select, and options menu 2D overlay rendering.
 
 mod fingerprint;
+mod gpu_layers;
 
 use crate::state::AppState;
 use fingerprint::{compute_title_overlay_fingerprint, TitleOverlayFingerprintInput};
+pub(crate) use gpu_layers::{
+    render_pulsing_title_logo_gpu, render_software_cursor_gpu, SoftwareCursorGpuSurface,
+    TitleLogoGpuSurface,
+};
 use sh2_ui::menu::TitlePhase;
 
 pub(super) fn render_title_menu_overlay(
@@ -209,12 +214,9 @@ pub(super) fn render_title_menu_overlay(
             options_menu: &state.menu_ctrl.options_menu,
             rast_vp,
             ui_vp,
-            bg_vp,
-            bg_uv_rect: (u0, v0, u1, v1),
             enhanced_title,
             has_active_title_bg,
             has_button_sprites: state.button_sprites.is_some(),
-            last_cursor_pos: cursor_pos,
         });
 
         let needs_redraw = match static_fp {
@@ -231,22 +233,6 @@ pub(super) fn render_title_menu_overlay(
                 | TitlePhase::MainMenu
                 | TitlePhase::Credits
                 | TitlePhase::ExitConfirm => {
-                    if has_active_title_bg
-                        && enhanced_title
-                        && matches!(phase, TitlePhase::TitleLogo | TitlePhase::MainMenu)
-                    {
-                        if let Some(ref atlas) = state.button_sprites {
-                            sh2_ui::menu::draw_pulsing_title_logo_with_style(
-                                &state.menu_ctrl.title_sm,
-                                atlas,
-                                &mut state.inventory_rasterizer,
-                                (u0, v0, u1, v1),
-                                bg_vp,
-                                ui_vp,
-                                true,
-                            );
-                        }
-                    }
                     sh2_ui::draw_title_screen(
                         &state.menu_ctrl.title_sm,
                         state.button_sprites.as_ref(),
@@ -255,19 +241,6 @@ pub(super) fn render_title_menu_overlay(
                     );
                 }
                 TitlePhase::ScenarioSelect => {
-                    if has_active_title_bg && enhanced_title {
-                        if let Some(ref atlas) = state.button_sprites {
-                            sh2_ui::menu::draw_pulsing_title_logo_with_style(
-                                &state.menu_ctrl.title_sm,
-                                atlas,
-                                &mut state.inventory_rasterizer,
-                                (u0, v0, u1, v1),
-                                bg_vp,
-                                ui_vp,
-                                true,
-                            );
-                        }
-                    }
                     sh2_ui::draw_scenario_selection(
                         &state.menu_ctrl.title_sm,
                         state.button_sprites.as_ref(),
@@ -276,19 +249,6 @@ pub(super) fn render_title_menu_overlay(
                     );
                 }
                 TitlePhase::ActionDifficultySelect | TitlePhase::RiddleDifficultySelect => {
-                    if has_active_title_bg && enhanced_title {
-                        if let Some(ref atlas) = state.button_sprites {
-                            sh2_ui::menu::draw_pulsing_title_logo_with_style(
-                                &state.menu_ctrl.title_sm,
-                                atlas,
-                                &mut state.inventory_rasterizer,
-                                (u0, v0, u1, v1),
-                                bg_vp,
-                                ui_vp,
-                                true,
-                            );
-                        }
-                    }
                     sh2_ui::draw_difficulty_selection(
                         &state.menu_ctrl.title_sm,
                         state.button_sprites.as_ref(),
@@ -318,19 +278,6 @@ pub(super) fn render_title_menu_overlay(
                         // Retail PS2 `titleFadeOutNewGame` (`SLUS_202.28` `0x001c2ec0`,
                         // `Event/title.c:943-960`): keep drawing `titleDrawTitle()` +
                         // `titleDrawSubMenu()` while `fade_alpha` ramps smoothly to 0.0 over 2.0s.
-                        if has_active_title_bg && enhanced_title {
-                            if let Some(ref atlas) = state.button_sprites {
-                                sh2_ui::menu::draw_pulsing_title_logo_with_style(
-                                    &state.menu_ctrl.title_sm,
-                                    atlas,
-                                    &mut state.inventory_rasterizer,
-                                    (u0, v0, u1, v1),
-                                    bg_vp,
-                                    ui_vp,
-                                    true,
-                                );
-                            }
-                        }
                         sh2_ui::draw_difficulty_selection(
                             &state.menu_ctrl.title_sm,
                             state.button_sprites.as_ref(),
@@ -354,15 +301,32 @@ pub(super) fn render_title_menu_overlay(
                 }
                 _ => {}
             }
-            if let Some((mx, my)) = cursor_pos {
-                let norm_x = (mx as f32 - ui_vp.0) / ui_vp.2.max(1.0);
-                let norm_y = (my as f32 - ui_vp.1) / ui_vp.3.max(1.0);
-                sh2_ui::menu::draw_pc_mouse_cursor(&mut state.inventory_rasterizer, norm_x, norm_y);
-            }
             state.inventory_overlay_fingerprint = static_fp;
         }
 
+        let draw_gpu_pulsing_logo = has_active_title_bg
+            && enhanced_title
+            && (matches!(
+                phase,
+                TitlePhase::TitleLogo
+                    | TitlePhase::MainMenu
+                    | TitlePhase::ScenarioSelect
+                    | TitlePhase::ActionDifficultySelect
+                    | TitlePhase::RiddleDifficultySelect
+            ) || is_new_game_fade_out);
+        if draw_gpu_pulsing_logo {
+            render_pulsing_title_logo_gpu(
+                state,
+                encoder,
+                surface_view,
+                (u0, v0, u1, v1),
+                bg_vp,
+                fade_alpha,
+            );
+        }
+
         state.present_inventory_overlay_in_viewport(encoder, surface_view, ui_vp, needs_redraw);
+        render_software_cursor_gpu(state, encoder, surface_view, cursor_pos);
         let fade = state.menu_ctrl.title_sm.fade_alpha.clamp(0.0, 1.0);
         if fade < 0.999 && (phase != TitlePhase::TransitionToGame || is_new_game_fade_out) {
             let scrim_alpha = ((1.0 - fade) * 255.0).round() as u8;

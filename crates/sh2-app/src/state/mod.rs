@@ -147,6 +147,10 @@ pub(crate) struct AppState {
     pub maria: Option<CharacterAsset>,
     /// Lazy-loaded live Maria companion asset (`0x0105`, `data/chr/mar/lll_mar.mdl` + `lll_mar.anm`).
     pub companion_maria: Option<CharacterAsset>,
+    /// Lazy GPU texture + uniform tint for the pulsing Title Logo (`SH2-385`).
+    pub title_logo_gpu: Option<crate::frame::title_overlay::TitleLogoGpuSurface>,
+    /// Lazy 52×76 GPU texture for the PC software mouse cursor (`SH2-385`).
+    pub software_cursor_gpu: Option<crate::frame::title_overlay::SoftwareCursorGpuSurface>,
     /// Lazy-loaded Stage 38 Toluca Lake rowboat asset (`0x010b`, `data/chr/boat/boat.mdl` + `boat.anm`).
     pub campaign_boat_asset: Option<CharacterAsset>,
     /// Latest Stage 38 rowboat render/lifecycle state emitted by `CampaignOrchestrator`.

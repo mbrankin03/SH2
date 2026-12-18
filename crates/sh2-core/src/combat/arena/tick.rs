@@ -233,7 +233,14 @@ impl CombatArena {
 
         if outcome.hit_player {
             if outcome.is_hug {
-                self.check_enemy_grapple_initiation(enemy_idx);
+                if outcome.damage_ap > 0.0 && !self.player.god_mode {
+                    self.player.health = (self.player.health - outcome.damage_ap).max(0.0);
+                }
+                if self.player.health <= 0.0 && !self.player.god_mode {
+                    self.player.enter_dying();
+                } else {
+                    self.initiate_grapple_from_hit(enemy_idx);
+                }
             } else if outcome.instant_kill {
                 self.player.apply_instant_kill();
             } else if outcome.guarded {

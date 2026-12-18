@@ -173,6 +173,10 @@ pub(super) fn create_initial_bind_groups(
                 binding: 1,
                 resource: wgpu::BindingResource::Sampler(&textures.fog_noise_sampler),
             },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: wgpu::BindingResource::TextureView(depth_view),
+            },
         ],
     });
 

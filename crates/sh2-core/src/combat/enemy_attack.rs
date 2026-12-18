@@ -329,6 +329,16 @@ pub fn dispatch_enemy_attack_ex(
                         guard_input,
                         difficulty,
                     );
+                    // `PlayerCheckDamage` (`SLUS_202.28` `0x00108560`, `m3_play.c:5011-5025`) +
+                    // `sh2pc.exe` `0x005340b0`: the 5 grab-initiating Strike IDs (`53` PH, `60`
+                    // Flesh Lips, `63` Abstract Daddy, `65` Mary Tentacle, `68` Mary Moth) deal
+                    // their initial strike AP and immediately enter the Type-6 hug grapple.
+                    if outcome.hit_player
+                        && !outcome.guarded
+                        && matches!(atk.id, 53 | 60 | 63 | 65 | 68)
+                    {
+                        outcome.is_hug = true;
+                    }
                 }
             }
         }

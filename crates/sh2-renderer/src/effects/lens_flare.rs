@@ -166,6 +166,10 @@ pub struct GpuLensFlareQuad {
     pub uv_rect: [f32; 4],
     /// Additive linear RGBA tint.
     pub color: [f32; 4],
+    /// Light-source screen UV and Reverse-Z NDC depth `[center_u, center_v, light_ndc_z, enabled]`
+    /// for 1:1 GPU Z-buffer occlusion (`shLensFlareLightCenterIsVisible` `SLUS_202.28` `0x00187090`,
+    /// `Lens/lens_flare.c:63`: `light_z < zbuffer_pixel` => occluded).
+    pub center_depth: [f32; 4],
 }
 
 impl GpuLensFlareQuad {
@@ -178,7 +182,16 @@ impl GpuLensFlareQuad {
             corners_bot: [cx - hw, cy - hh, cx + hw, cy - hh],
             uv_rect,
             color,
+            center_depth: [0.5, 0.5, 1.0, 0.0],
         }
+    }
+
+    /// Attaches the light center's projected UV and Reverse-Z NDC depth for GPU Z-buffer occlusion
+    /// (`shLensFlareLightCenterIsVisible` `SLUS_202.28` `0x00187090`).
+    #[must_use]
+    pub const fn with_center_depth(mut self, center_uv: [f32; 2], light_ndc_z: f32) -> Self {
+        self.center_depth = [center_uv[0], center_uv[1], light_ndc_z, 1.0];
+        self
     }
 
     /// Returns the axis-aligned half-extents `[half_w, half_h]` of this quad in NDC.
@@ -208,6 +221,7 @@ impl From<LensFlareQuad> for GpuLensFlareQuad {
             ],
             uv_rect: [q.uv_min[0], q.uv_min[1], q.uv_max[0], q.uv_max[1]],
             color: q.color_rgba,
+            center_depth: [0.5, 0.5, 1.0, 0.0],
         }
     }
 }
@@ -222,18 +236,21 @@ impl LensFlarePipeline {
     pub(crate) const WGSL_SHADER: &'static str = r#"
 @group(0) @binding(0) var flare_tex: texture_2d<f32>;
 @group(0) @binding(1) var flare_sampler: sampler;
+@group(0) @binding(2) var scene_depth: texture_depth_2d;
 
 struct InstanceInput {
     @location(0) corners_top: vec4<f32>,
     @location(1) corners_bot: vec4<f32>,
     @location(2) uv_rect: vec4<f32>,
     @location(3) color: vec4<f32>,
+    @location(4) center_depth: vec4<f32>,
 };
 
 struct VertexOutput {
     @builtin(position) clip_position: vec4<f32>,
     @location(0) uv: vec2<f32>,
     @location(1) color: vec4<f32>,
+    @location(2) center_depth: vec4<f32>,
 };
 
 @vertex
@@ -260,11 +277,26 @@ fn vs_main(@builtin(vertex_index) vid: u32, inst: InstanceInput) -> VertexOutput
     out.clip_position = vec4<f32>(pos, 0.0, 1.0);
     out.uv = uv;
     out.color = inst.color;
+    out.center_depth = inst.center_depth;
     return out;
 }
 
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
+    if (in.center_depth.w > 0.5) {
+        let dims = vec2<i32>(textureDimensions(scene_depth));
+        let px = clamp(
+            vec2<i32>(in.center_depth.xy * vec2<f32>(dims)),
+            vec2<i32>(0),
+            dims - vec2<i32>(1),
+        );
+        // Reverse-Z (`1.0` near, `0.0` far): matches `shLensFlareLightCenterIsVisible`
+        // (`SLUS_202.28` `0x00187090`, `Lens/lens_flare.c:63`: `light_z < zbuffer_pixel`).
+        let z_buf = textureLoad(scene_depth, px, 0);
+        if (in.center_depth.z < z_buf) {
+            discard;
+        }
+    }
     let sample_rgba = textureSample(flare_tex, flare_sampler, in.uv);
     let rgb = sample_rgba.rgb * in.color.rgb * sample_rgba.a;
     return vec4<f32>(rgb, sample_rgba.a * in.color.a);
@@ -299,6 +331,16 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
                         ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                         count: None,
                     },
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 2,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Texture {
+                            sample_type: wgpu::TextureSampleType::Depth,
+                            view_dimension: wgpu::TextureViewDimension::D2,
+                            multisampled: false,
+                        },
+                        count: None,
+                    },
                 ],
             });
 
@@ -330,6 +372,11 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
                 wgpu::VertexAttribute {
                     offset: 48,
                     shader_location: 3,
+                    format: wgpu::VertexFormat::Float32x4,
+                },
+                wgpu::VertexAttribute {
+                    offset: 64,
+                    shader_location: 4,
                     format: wgpu::VertexFormat::Float32x4,
                 },
             ],

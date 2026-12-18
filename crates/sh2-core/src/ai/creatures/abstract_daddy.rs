@@ -349,6 +349,10 @@ impl AbstractDaddyController {
                             let pull = (target_pos - self.position) * 4.0;
                             self.position.x += pull.x * dt;
                             self.position.z += pull.z * dt;
+                        } else {
+                            // `enPAPCtrlAttack` (`0x0015b160`) + `enMoveExec` (`0x00143aa0`):
+                            // advance forward along lunge root motion while reaching for James.
+                            self.apply_root_motion();
                         }
                         if self.anim_finished {
                             self.anim_finished = false;

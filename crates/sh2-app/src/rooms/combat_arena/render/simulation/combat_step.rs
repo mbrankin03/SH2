@@ -70,7 +70,12 @@ pub(super) fn step_combat_arena_ticks(
             state.combat_arena.player.weapon,
             false,
         );
-        state.combat_arena.player_position = state.sim_core.scenario.player_position;
+        // While held in a boss grapple (`CombatMode::Held`), `PlayerCheckHuggedPos` (`0x0021bdc0`)
+        // owns James's 3D world position (including Y elevation for Flesh Lips / PH / Mary), so do
+        // not overwrite `combat_arena.player_position` with `sim_core`'s floor-snapped position.
+        if state.combat_arena.player.mode != sh2_core::combat::CombatMode::Held {
+            state.combat_arena.player_position = state.sim_core.scenario.player_position;
+        }
         state.combat_arena.flashlight_on = state.sim_core.scenario.flashlight_on;
         let is_modern_cam = state.sim_core.active_camera_mode().is_modern();
         let is_ready_armed =

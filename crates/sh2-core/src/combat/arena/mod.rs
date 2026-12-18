@@ -306,15 +306,44 @@ impl CombatArena {
         false
     }
 
-    /// Advance active grapple session lifecycle and maintain creature anchoring.
+    /// Initiate a grapple session directly from a connected grab Strike/Hug hit
+    /// (`PlayerCheckDamage` `SLUS_202.28` `0x00108560`, `m3_play.c:5011-5025`).
+    pub fn initiate_grapple_from_hit(&mut self, enemy_idx: usize) -> bool {
+        let is_god_mode = self.player.god_mode;
+        let is_dying_or_dead =
+            self.player.mode == CombatMode::Dead || self.player.mode == CombatMode::Dying;
+        if is_god_mode || is_dying_or_dead || self.grapple_session.is_some() {
+            return false;
+        }
+
+        let diff_idx = self.ai.difficulty.as_index();
+        if let Some(enemy) = self.ai.enemies.get_mut(enemy_idx) {
+            let player_p = self.player_position;
+            if let Some(session) = GrappleSession::initiate_from_hit(
+                enemy_idx,
+                enemy,
+                &mut self.player,
+                player_p,
+                &mut self.player_yaw,
+                diff_idx,
+            ) {
+                self.grappling_enemy_idx = Some(enemy_idx);
+                self.grapple_session = Some(session);
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Advance active grapple session lifecycle and pull James into `PlayerCheckHuggedPos`.
     pub fn process_grapple_lifecycle(&mut self, dt: f32) {
         if let Some(session) = &mut self.grapple_session {
-            session.update(
+            session.update_with_player_transform(
                 dt,
                 &mut self.player,
                 &mut self.ai.enemies,
-                self.player_position,
-                self.player_yaw,
+                &mut self.player_position,
+                &mut self.player_yaw,
             );
             self.grappling_enemy_idx = Some(session.enemy_idx);
             if session.is_finished() {

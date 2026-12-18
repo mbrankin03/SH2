@@ -87,6 +87,48 @@ impl GrappleSession {
             return None;
         }
 
+        Self::bind_session(
+            enemy_idx, species, spec, enemy, player, dx, dz, player_yaw, difficulty,
+        )
+    }
+
+    /// Initiate a grapple session directly after `shBattleAttackByEnemyStrike` (`0x00122550`) or
+    /// `shBattleAttackByEnemyHug` (`0x00122b90`) has already verified hit-cylinder contact
+    /// (`PlayerCheckDamage` `SLUS_202.28` `0x00108560`, `m3_play.c:5011-5025`).
+    pub fn initiate_from_hit(
+        enemy_idx: usize,
+        enemy: &mut EnemyActor,
+        player: &mut CombatController,
+        player_pos: Vec3,
+        player_yaw: &mut f32,
+        difficulty: usize,
+    ) -> Option<Self> {
+        let species = BestiaryId::from_species(enemy.species())?;
+        let active_atk = enemy.active_attack_id();
+        let spec = *get_grapple_spec_for_attack(species, active_atk)?;
+        if enemy.is_dead() || enemy.is_downed() || enemy.stats().flinch_timer > 0.0 {
+            return None;
+        }
+        let e_pos = enemy.position();
+        let dx = e_pos.x - player_pos.x;
+        let dz = e_pos.z - player_pos.z;
+        Self::bind_session(
+            enemy_idx, species, spec, enemy, player, dx, dz, player_yaw, difficulty,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn bind_session(
+        enemy_idx: usize,
+        species: BestiaryId,
+        spec: GrappleSpec,
+        enemy: &mut EnemyActor,
+        player: &mut CombatController,
+        dx: f32,
+        dz: f32,
+        player_yaw: &mut f32,
+        difficulty: usize,
+    ) -> Option<Self> {
         if player.mode == CombatMode::Held || player.invulnerability_timer > 0.0 {
             return None;
         }
@@ -130,9 +172,69 @@ impl GrappleSession {
         }
     }
 
-    /// Advance the grapple session by `dt` seconds.
-    ///
-    /// Manages anchoring, damage over time, animation synchrony, and phase transitions.
+    /// Advance the grapple session by `dt` seconds and pull James smoothly into the authentic
+    /// `PlayerCheckHuggedPos` (`SLUS_202.28` `0x0021bdc0`, `m3_play_common.c:54-100`) anchor
+    /// relative to the grabbing enemy (`PS2_HUGGING_POS[5]` at `0x0034c200`, slew `500.0 mm/s`).
+    pub fn update_with_player_transform(
+        &mut self,
+        dt: f32,
+        player: &mut CombatController,
+        enemies: &mut [EnemyActor],
+        player_pos: &mut Vec3,
+        player_yaw: &mut f32,
+    ) {
+        if self.phase == GrapplePhase::Latching || self.phase == GrapplePhase::Holding {
+            if let Some(enemy) = enemies.get(self.enemy_idx) {
+                if BestiaryId::from_species(enemy.species()) == Some(self.species) {
+                    let h = match self.species {
+                        BestiaryId::FleshLips => super::tables::PS2_HUGGING_POS[0],
+                        BestiaryId::PyramidHead => super::tables::PS2_HUGGING_POS[1],
+                        BestiaryId::AbstractDaddy => super::tables::PS2_HUGGING_POS[2],
+                        BestiaryId::MaryBoss => super::tables::PS2_HUGGING_POS[4],
+                        _ => [0.0; 4],
+                    };
+                    let e_pos = enemy.position();
+                    let e_yaw = enemy.yaw();
+                    let (sin_e, cos_e) = e_yaw.sin_cos();
+                    let target_x = e_pos.x + h[0] * cos_e + h[2] * sin_e;
+                    let target_y = e_pos.y + h[1];
+                    let target_z = e_pos.z - h[0] * sin_e + h[2] * cos_e;
+                    let step = 500.0 * dt;
+                    let close = |target: f32, cur: f32| -> f32 {
+                        let d = target - cur;
+                        if d.abs() <= step {
+                            target
+                        } else {
+                            cur + d.signum() * step
+                        }
+                    };
+                    player_pos.x = close(target_x, player_pos.x);
+                    player_pos.y = close(target_y, player_pos.y);
+                    player_pos.z = close(target_z, player_pos.z);
+                    // `PlayerCheckHuggedPos` `0x0021bdc0` L89: face enemy (`enemy.yaw + PI`).
+                    let mut target_yaw = e_yaw + std::f32::consts::PI;
+                    while target_yaw > std::f32::consts::PI {
+                        target_yaw -= std::f32::consts::TAU;
+                    }
+                    while target_yaw < -std::f32::consts::PI {
+                        target_yaw += std::f32::consts::TAU;
+                    }
+                    let mut dyaw = target_yaw - *player_yaw;
+                    while dyaw > std::f32::consts::PI {
+                        dyaw -= std::f32::consts::TAU;
+                    }
+                    while dyaw < -std::f32::consts::PI {
+                        dyaw += std::f32::consts::TAU;
+                    }
+                    let yaw_step = std::f32::consts::TAU * dt;
+                    *player_yaw += dyaw.clamp(-yaw_step, yaw_step);
+                }
+            }
+        }
+        self.update_inner(dt, player, enemies, *player_pos, *player_yaw, false);
+    }
+
+    /// Advance the grapple session by `dt` seconds (legacy signature used by headless unit tests).
     pub fn update(
         &mut self,
         dt: f32,
@@ -140,6 +242,18 @@ impl GrappleSession {
         enemies: &mut [EnemyActor],
         player_pos: Vec3,
         player_yaw: f32,
+    ) {
+        self.update_inner(dt, player, enemies, player_pos, player_yaw, true);
+    }
+
+    fn update_inner(
+        &mut self,
+        dt: f32,
+        player: &mut CombatController,
+        enemies: &mut [EnemyActor],
+        player_pos: Vec3,
+        player_yaw: f32,
+        move_enemy_instead_of_player: bool,
     ) {
         if self.phase == GrapplePhase::Terminated {
             return;
@@ -181,15 +295,17 @@ impl GrappleSession {
         // `enIKEInitData` `0x00150b50`, `MaryBoss` rooftop hover `0x007b1388`) so they never drop
         // into the floor (`player_pos.y = 0.0`) during or after a grapple (`SH2-385`).
         if self.phase == GrapplePhase::Latching || self.phase == GrapplePhase::Holding {
-            let (creature_pos, creature_yaw) =
-                compute_creature_grapple_transform(self.species, player_pos, player_yaw);
-            let keep_y = match enemy.species() {
-                crate::ai::creatures::EnemySpecies::FleshLips
-                | crate::ai::creatures::EnemySpecies::MaryBoss => enemy.position().y,
-                _ => player_pos.y,
-            };
-            enemy.set_position(Vec3::new(creature_pos.x, keep_y, creature_pos.z));
-            enemy.set_yaw(creature_yaw);
+            if move_enemy_instead_of_player {
+                let (creature_pos, creature_yaw) =
+                    compute_creature_grapple_transform(self.species, player_pos, player_yaw);
+                let keep_y = match enemy.species() {
+                    crate::ai::creatures::EnemySpecies::FleshLips
+                    | crate::ai::creatures::EnemySpecies::MaryBoss => enemy.position().y,
+                    _ => player_pos.y,
+                };
+                enemy.set_position(Vec3::new(creature_pos.x, keep_y, creature_pos.z));
+                enemy.set_yaw(creature_yaw);
+            }
             enemy.is_grappling_player = true;
         }
 

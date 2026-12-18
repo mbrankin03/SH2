@@ -33,6 +33,9 @@ pub struct StageModelManager {
     pub labyrinth_cube: LabyrinthCubeState,
     /// Labyrinth Elevator Gates & Cabin descent state (`Stage 35/36`).
     pub labyrinth_elevator: LabyrinthElevatorState,
+    /// Per-bone sinusoidal phase angles in radians for Abstract Daddy room wall pistons
+    /// (`Stage 35`, `ps97`, `0x051f` `cda.mdl`, `sh2pc.exe` `0x01d83570..0x01d835d0`).
+    pub abstract_daddy_piston_phases: [f32; 24],
 }
 
 impl StageModelManager {
@@ -200,6 +203,40 @@ impl StageModelManager {
                         rotation_rad: [0.0, 0.0, 0.0],
                     }],
                 });
+
+                // Stage 35 (`ps97`): Abstract Daddy room 24-bone wall pistons (`0x051f`, `cda.mdl`,
+                // `sh2pc.exe` `stage_labyrinth_e` `EvAllTime` `0x005814a3..0x0058156b`).
+                if input.stage_id == 35 {
+                    let mut overrides = Vec::with_capacity(24);
+                    for (i, phase) in self.abstract_daddy_piston_phases.iter_mut().enumerate() {
+                        *phase = (*phase
+                            + dt * ABSTRACT_DADDY_PISTON_SPEEDS[i]
+                                * ABSTRACT_DADDY_PISTON_SPEED_SCALE)
+                            .rem_euclid(TAU);
+                        let disp = (phase.sin() + 1.0) * ABSTRACT_DADDY_PISTON_AMPLITUDE_MM;
+                        let translation_mm = match ABSTRACT_DADDY_PISTON_DIRS[i] {
+                            0 => [disp, 0.0, 0.0],
+                            1 => [-disp, 0.0, 0.0],
+                            2 => [0.0, 0.0, disp],
+                            _ => [0.0, 0.0, -disp],
+                        };
+                        overrides.push(BoneTransformOverride {
+                            bone_index: i as u8,
+                            translation_mm,
+                            rotation_rad: [0.0, 0.0, 0.0],
+                        });
+                    }
+                    out.instances.push(StageModelInstance {
+                        kind: StageModelKind::AbstractDaddyPistons,
+                        model_kind_id: MODEL_KIND_ABSTRACT_DADDY_PISTONS,
+                        asset_rel_path: StageModelKind::AbstractDaddyPistons.asset_rel_path(),
+                        visible: true,
+                        position_mm: ABSTRACT_DADDY_PISTONS_POS_MM,
+                        rotation_rad: [0.0, 0.0, 0.0],
+                        anim_id: None,
+                        bone_overrides: overrides,
+                    });
+                }
 
                 // Stage 36 also hosts the Labyrinth Rotating Cube Room (`0x0522`, `sh2pc.exe` `0x00582bd0`).
                 if input.stage_id == 36 {

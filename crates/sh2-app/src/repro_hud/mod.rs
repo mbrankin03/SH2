@@ -16,9 +16,13 @@ use sh2_ui::TextRasterizer;
 use crate::cli::CliArgs;
 use crate::state::AppState;
 
+/// Horizontal padding (px) for the `native-upgrade` `--repro` debug banner HUD.
 const PANEL_PAD_X: usize = 10;
+/// Vertical padding (px) for the `native-upgrade` `--repro` debug banner HUD.
 const PANEL_PAD_Y: usize = 6;
+/// Line advance (px) for the `native-upgrade` `--repro` debug banner HUD.
 const LINE_STEP_Y: usize = 12;
+/// Maximum note characters per line for the `native-upgrade` `--repro` debug banner HUD.
 const MAX_NOTE_CHARS: usize = 76;
 
 const PANEL_BG_COLOR: [u8; 4] = [12, 14, 20, 224];

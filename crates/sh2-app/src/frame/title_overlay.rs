@@ -98,8 +98,8 @@ pub(super) fn render_title_menu_overlay(
         state.ps2_ui_viewport()
     };
     // Aspect-preserving UV framing for `sh2e/pic/etc/start00.tex` (`2732×2048` = 4:3):
-    // - Up to 16:9 (`MAX_CROP_ASPECT`), crop vertically to fill cleanly without stretching.
-    // - Wider than 16:9 (21:9, 2.6:1, 32:9 ultrawide), center the 16:9 title art cleanly on
+    // - Up to 21:9 (`MAX_CROP_ASPECT = 2.15`), crop vertically to fill cleanly without stretching.
+    // - Wider than 21:9 (2.6:1, 32:9 super-ultrawide), center the cropped title art cleanly on
     //   pure black (`u = 0..1`, no `ClampToEdge` edge-streaking) so the baked "SILENT HILL 2"
     //   logo stays 1:1 proportional to the UI menu font (`native-upgrade`, SH2-385).
     const TEX_ASPECT: f32 = 2732.0 / 2048.0;
@@ -322,14 +322,7 @@ pub(super) fn render_title_menu_overlay(
                     | TitlePhase::RiddleDifficultySelect
             ) || is_new_game_fade_out);
         if draw_gpu_pulsing_logo {
-            render_pulsing_title_logo_gpu(
-                state,
-                encoder,
-                surface_view,
-                (u0, v0, u1, v1),
-                bg_vp,
-                fade_alpha,
-            );
+            render_pulsing_title_logo_gpu(state, encoder, surface_view, (u0, v0, u1, v1), bg_vp);
         }
 
         state.present_inventory_overlay_in_viewport(encoder, surface_view, ui_vp, needs_redraw);

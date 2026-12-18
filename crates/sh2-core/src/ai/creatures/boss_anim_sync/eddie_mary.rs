@@ -24,42 +24,47 @@ impl CreatureAnimationController {
                 // `enBOSCtrlAttack` (`SLUS 0x00140450`):
                 // - `sub 0|1`: `LUNGE_CATCH` (slot 2, `59..=73`, hit `70..=73`)
                 // - `sub 2`: `LIFT_CARRY` (slot 3, `74..=88` @ PC 22.5 fps)
-                // - `sub 3` (or `is_hugging_player`): `CHOKE_HOLD` (slot 4, `89..=112`)
+                // - `sub 3`: `CHOKE_HOLD` (slot 4, `89..=112`)
                 // - `sub >= 4`: `RELEASE` (slot 5, `113..=136`) if grabbed, else `MISS_RECOVERY` (slot 6, `137..=145`)
-                if ctrl.is_hugging_player || ctrl.sub_state == 3 {
-                    self.transition_to(
-                        CreatureAnimStateKind::AttackSecondary,
-                        MaryBossAnimClips::CHOKE_HOLD,
-                        0.0,
-                        None,
-                        None,
-                    );
-                } else if ctrl.sub_state == 2 {
-                    self.transition_to(
-                        CreatureAnimStateKind::AttackSecondary,
-                        MaryBossAnimClips::LIFT_CARRY,
-                        0.0,
-                        None,
-                        None,
-                    );
-                } else if ctrl.sub_state >= 4 {
-                    let clip = if ctrl.was_grab_hit {
-                        MaryBossAnimClips::RELEASE
-                    } else {
-                        MaryBossAnimClips::MISS_RECOVERY
-                    };
-                    self.transition_to(CreatureAnimStateKind::Recovery, clip, 0.0, None, None);
-                } else {
-                    self.transition_to(
-                        CreatureAnimStateKind::AttackPrimary,
-                        MaryBossAnimClips::LUNGE_CATCH,
-                        0.0,
-                        Some((
-                            MaryBossAnimClips::ATTACK_HIT_START,
-                            MaryBossAnimClips::ATTACK_HIT_END,
-                        )),
-                        None,
-                    );
+                match ctrl.sub_state {
+                    2 => {
+                        self.transition_to(
+                            CreatureAnimStateKind::AttackSecondary,
+                            MaryBossAnimClips::LIFT_CARRY,
+                            0.0,
+                            None,
+                            None,
+                        );
+                    }
+                    3 => {
+                        self.transition_to(
+                            CreatureAnimStateKind::AttackSecondary,
+                            MaryBossAnimClips::CHOKE_HOLD,
+                            0.0,
+                            None,
+                            None,
+                        );
+                    }
+                    4.. => {
+                        let clip = if ctrl.was_grab_hit {
+                            MaryBossAnimClips::RELEASE
+                        } else {
+                            MaryBossAnimClips::MISS_RECOVERY
+                        };
+                        self.transition_to(CreatureAnimStateKind::Recovery, clip, 0.0, None, None);
+                    }
+                    _ => {
+                        self.transition_to(
+                            CreatureAnimStateKind::AttackPrimary,
+                            MaryBossAnimClips::LUNGE_CATCH,
+                            0.0,
+                            Some((
+                                MaryBossAnimClips::ATTACK_HIT_START,
+                                MaryBossAnimClips::ATTACK_HIT_END,
+                            )),
+                            None,
+                        );
+                    }
                 }
             }
             BosState::Attack2 => {

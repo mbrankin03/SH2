@@ -202,42 +202,47 @@ impl CreatureAnimationController {
                 // `enIKECtrlAttack` (`SLUS 0x00151f70`):
                 // - `sub 0|1`: `GRAB_DESCEND` (slot 2, `23..=54`, hit `51..=54`)
                 // - `sub 2`: `GRAB_LATCH` (slot 3, `55..=69` @ 15 fps)
-                // - `sub 3` (or `is_hugging_player`): `CHOKE_HOLD` (slot 4, `87..=110`)
+                // - `sub 3`: `CHOKE_HOLD` (slot 4, `87..=110`)
                 // - `sub 4`: `RELEASE` (slot 5, `111..=125`) if breakout, else `GRAB_WHIFF` (slot 6, `71..=86`)
-                if ctrl.is_hugging_player || ctrl.sub_state == 3 {
-                    self.transition_to(
-                        CreatureAnimStateKind::AttackSecondary,
-                        FleshLipsAnimClips::CHOKE_HOLD,
-                        0.0,
-                        None,
-                        None,
-                    );
-                } else if ctrl.sub_state == 2 {
-                    self.transition_to(
-                        CreatureAnimStateKind::AttackSecondary,
-                        FleshLipsAnimClips::GRAB_LATCH,
-                        0.0,
-                        None,
-                        None,
-                    );
-                } else if ctrl.sub_state >= 4 {
-                    let clip = if ctrl.was_grab_hit {
-                        FleshLipsAnimClips::RELEASE
-                    } else {
-                        FleshLipsAnimClips::GRAB_WHIFF
-                    };
-                    self.transition_to(CreatureAnimStateKind::Recovery, clip, 0.0, None, None);
-                } else {
-                    self.transition_to(
-                        CreatureAnimStateKind::AttackPrimary,
-                        FleshLipsAnimClips::GRAB_DESCEND,
-                        0.0,
-                        Some((
-                            FleshLipsAnimClips::ATTACK_HIT_START,
-                            FleshLipsAnimClips::ATTACK_HIT_END,
-                        )),
-                        None,
-                    );
+                match ctrl.sub_state {
+                    2 => {
+                        self.transition_to(
+                            CreatureAnimStateKind::AttackSecondary,
+                            FleshLipsAnimClips::GRAB_LATCH,
+                            0.0,
+                            None,
+                            None,
+                        );
+                    }
+                    3 => {
+                        self.transition_to(
+                            CreatureAnimStateKind::AttackSecondary,
+                            FleshLipsAnimClips::CHOKE_HOLD,
+                            0.0,
+                            None,
+                            None,
+                        );
+                    }
+                    4.. => {
+                        let clip = if ctrl.was_grab_hit {
+                            FleshLipsAnimClips::RELEASE
+                        } else {
+                            FleshLipsAnimClips::GRAB_WHIFF
+                        };
+                        self.transition_to(CreatureAnimStateKind::Recovery, clip, 0.0, None, None);
+                    }
+                    _ => {
+                        self.transition_to(
+                            CreatureAnimStateKind::AttackPrimary,
+                            FleshLipsAnimClips::GRAB_DESCEND,
+                            0.0,
+                            Some((
+                                FleshLipsAnimClips::ATTACK_HIT_START,
+                                FleshLipsAnimClips::ATTACK_HIT_END,
+                            )),
+                            None,
+                        );
+                    }
                 }
             }
             IkeState::Attack2 => {

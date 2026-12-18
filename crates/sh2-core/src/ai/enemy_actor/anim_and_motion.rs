@@ -82,7 +82,13 @@ impl EnemyActor {
             // - `enBOSAnimeExec` (`0x001411c0`): `0.25×` slow-mo on `5802` frames `12..=14` (`71..=73`)
             let cur_frame = self.fallback_anim.current_frame_index();
             let anim_speed_mult = match &self.controller {
-                ActiveEnemy::PyramidHead(e) => (e.anim_speed_q12 / 4096.0).clamp(0.125, 2.0),
+                ActiveEnemy::PyramidHead(e) => {
+                    if matches!(e.state, RedState::Chase | RedState::Attack) {
+                        (e.anim_speed_q12 / 4096.0).clamp(0.125, 2.0)
+                    } else {
+                        1.0
+                    }
+                }
                 ActiveEnemy::AbstractDaddy(e) => {
                     if e.is_boss && e.state == PapState::LastMove {
                         0.125
@@ -96,7 +102,20 @@ impl EnemyActor {
                     }
                 }
                 ActiveEnemy::TwinPyramidHead(e) => {
-                    (f32::from(e.anim_speed_q12) / 4096.0).clamp(0.125, 2.0)
+                    if matches!(
+                        e.state,
+                        OniState::Wander
+                            | OniState::Chase
+                            | OniState::BothAttack
+                            | OniState::Berserk
+                            | OniState::Attack
+                            | OniState::Attack3
+                            | OniState::Suicide
+                    ) {
+                        (f32::from(e.anim_speed_q12) / 4096.0).clamp(0.125, 2.0)
+                    } else {
+                        1.0
+                    }
                 }
                 ActiveEnemy::Eddie(e) => {
                     if e.state == EdbState::Dead {

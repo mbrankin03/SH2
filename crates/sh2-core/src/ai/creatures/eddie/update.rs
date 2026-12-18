@@ -30,7 +30,6 @@ impl EddieController {
 
         match self.state {
             EdbState::Approach => {
-                self.stats.update(dt);
                 if see == 2 && dist >= 1000.0 {
                     self.transition(EdbState::Shoot);
                     return;

@@ -135,9 +135,6 @@ pub fn draw_pulsing_title_logo_with_style(
     // `SLUS_202.28` `TitleSprChgColor[0]` (`0x0033baa0`, `titleDrawTitle` `0x001c3490`,
     // `titleChangeColor` `0x001c4740`): `start_rgba = (255, 255, 255, 128)`,
     // `end_rgba = (38, 38, 38, 8)` (PS2 GS `0..=128` alpha), `period = 7.5 s`.
-    // `SLUS_202.28` `TitleSprChgColor[0]` (`0x0033baa0`, `titleDrawTitle` `0x001c3490`,
-    // `titleChangeColor` `0x001c4740`): `start_rgba = (255, 255, 255, 128)`,
-    // `end_rgba = (38, 38, 38, 8)` (PS2 GS `0..=128` alpha), `period = 7.5 s`.
     const PERIOD_SECS: f32 = 7.5;
     const START_RGB: f32 = 255.0;
     const END_RGB: f32 = 38.0;

@@ -93,13 +93,13 @@ impl TitleLogoGpuSurface {
 }
 
 /// Blits the pulsing enhanced `SILENT HILL 2` title logo directly on the GPU (`SH2-385`).
+/// Global fade-in/fade-out is handled uniformly by the fullscreen scrim in `title_overlay.rs`.
 pub(crate) fn render_pulsing_title_logo_gpu(
     state: &mut AppState,
     encoder: &mut wgpu::CommandEncoder,
     surface_view: &wgpu::TextureView,
     bg_uv_rect: (f32, f32, f32, f32),
     bg_vp: (f32, f32, f32, f32),
-    fade_alpha: f32,
 ) {
     if state.title_logo_gpu.is_none() {
         state.title_logo_gpu = TitleLogoGpuSurface::from_button_sprites(state);
@@ -107,16 +107,11 @@ pub(crate) fn render_pulsing_title_logo_gpu(
     let Some(ref logo_gpu) = state.title_logo_gpu else {
         return;
     };
-    let (mut tint, logo_vp) = sh2_ui::menu::pulsing_title_logo_gpu_params(
+    let (tint, logo_vp) = sh2_ui::menu::pulsing_title_logo_gpu_params(
         state.menu_ctrl.title_sm.elapsed_timer,
         bg_uv_rect,
         bg_vp,
     );
-    let fade = fade_alpha.clamp(0.0, 1.0);
-    tint[0] *= fade;
-    tint[1] *= fade;
-    tint[2] *= fade;
-    tint[3] *= fade;
     let uniforms: [f32; 8] = [tint[0], tint[1], tint[2], tint[3], 0.0, 0.0, 1.0, 1.0];
     state.render_ctx.queue.write_buffer(
         &logo_gpu.uniform_buffer,

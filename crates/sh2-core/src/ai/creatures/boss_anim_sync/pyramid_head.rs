@@ -165,43 +165,48 @@ impl CreatureAnimationController {
                 // `enREDCtrlSeize` (`SLUS 0x0015e7d0` / `sh2pc 0x004c0530`):
                 // - `sub_state 0..=1`: `SEIZE_REACH` (slot 6, `245..=255`, hit `253..=255`)
                 // - `sub_state 2`: `CHOKE_LIFT` (slot 7, `256..=270` @ 15 fps)
-                // - `sub_state 3` (or `is_hugging_player`): `CHOKE_HOLD` (slot 8, `271..=294`)
+                // - `sub_state 3`: `CHOKE_HOLD` (slot 8, `271..=294`)
                 // - `sub_state >= 4`: `CHOKE_RELEASE` (slot 9, `295..=305`)
-                if ctrl.is_hugging_player || ctrl.sub_state == 3 {
-                    self.transition_to(
-                        CreatureAnimStateKind::AttackSecondary,
-                        PyramidHeadAnimClips::CHOKE_HOLD,
-                        0.0,
-                        None,
-                        None,
-                    );
-                } else if ctrl.sub_state == 2 {
-                    self.transition_to(
-                        CreatureAnimStateKind::AttackSecondary,
-                        PyramidHeadAnimClips::CHOKE_LIFT,
-                        0.0,
-                        None,
-                        None,
-                    );
-                } else if ctrl.sub_state >= 4 {
-                    self.transition_to(
-                        CreatureAnimStateKind::Recovery,
-                        PyramidHeadAnimClips::CHOKE_RELEASE,
-                        0.0,
-                        None,
-                        None,
-                    );
-                } else {
-                    self.transition_to(
-                        CreatureAnimStateKind::AttackPrimary,
-                        PyramidHeadAnimClips::SEIZE_REACH,
-                        0.0,
-                        Some((
-                            PyramidHeadAnimClips::SEIZE_HIT_START,
-                            PyramidHeadAnimClips::SEIZE_HIT_END,
-                        )),
-                        None,
-                    );
+                match ctrl.sub_state {
+                    2 => {
+                        self.transition_to(
+                            CreatureAnimStateKind::AttackSecondary,
+                            PyramidHeadAnimClips::CHOKE_LIFT,
+                            0.0,
+                            None,
+                            None,
+                        );
+                    }
+                    3 => {
+                        self.transition_to(
+                            CreatureAnimStateKind::AttackSecondary,
+                            PyramidHeadAnimClips::CHOKE_HOLD,
+                            0.0,
+                            None,
+                            None,
+                        );
+                    }
+                    4.. => {
+                        self.transition_to(
+                            CreatureAnimStateKind::Recovery,
+                            PyramidHeadAnimClips::CHOKE_RELEASE,
+                            0.0,
+                            None,
+                            None,
+                        );
+                    }
+                    _ => {
+                        self.transition_to(
+                            CreatureAnimStateKind::AttackPrimary,
+                            PyramidHeadAnimClips::SEIZE_REACH,
+                            0.0,
+                            Some((
+                                PyramidHeadAnimClips::SEIZE_HIT_START,
+                                PyramidHeadAnimClips::SEIZE_HIT_END,
+                            )),
+                            None,
+                        );
+                    }
                 }
             }
         }

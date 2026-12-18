@@ -220,11 +220,12 @@ pub fn dispatch_enemy_attack_ex(
 
     let forward = Vec3::new(enemy_yaw.sin(), 0.0, enemy_yaw.cos());
     let enemy_size = EnemySize::standing_for(species);
-    // `enSetHitColumn` (`SLUS_202.28` `0x001440c0`): ceiling-hanging `FleshLips` (`pos.y = -1640`)
-    // extends downward (`+Y` into James's `[-1700, 0]` hitbox), whereas grounded enemies extend `-Y`.
+    // `enSetHitColumn` (`SLUS_202.28` `0x001440c0`): ceiling/hovering bosses (`FleshLips`
+    // `enIKEInitData` `0x001500b0` `center_y = 300`, `MaryBoss` `enBOSInitData` `0x0013fa10`
+    // `center_y = 100`) extend downward (`+Y` into James's `[-1700, 0]` hitbox), whereas grounded
+    // enemies extend `-Y`.
     let fallback_y_offset = match species {
-        EnemySpecies::FleshLips => enemy_size.center_y,
-        EnemySpecies::MaryBoss => 200.0,
+        EnemySpecies::FleshLips | EnemySpecies::MaryBoss => enemy_size.center_y,
         _ => -enemy_size.center_y,
     };
     // When skeletal bone matrices are absent, extend `effective_max_range` by the `+500 mm`

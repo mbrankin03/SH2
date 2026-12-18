@@ -345,6 +345,14 @@ pub(crate) struct AppState {
     /// Interactive Developer Console GUI state & playtest cheats (`Options -> Debug` or `--dev`).
     #[cfg(feature = "dev-tools")]
     pub dev_console: sh2_debug::DevConsoleState,
+    /// `--dev` speed-playtest assists (Skeleton Key, Sim Speed / Fast-Forward, God Mode, 1-Hit Kill; `SH2-380`).
+    /// Strictly inert unless `dev_console.enabled` is true.
+    #[cfg(feature = "dev-tools")]
+    pub dev_assists: sh2_debug::DevPlaytestAssists,
+    /// Tracks whether the previous cutscene tick ran under `--dev` fast-forward (`> 1.0x`) so
+    /// releasing fast-forward resyncs voice audio to `scene_frame` instead of snapping backwards.
+    #[cfg(feature = "dev-tools")]
+    pub cutscene_ff_was_active: bool,
     /// Preserves CLI `--dev` / `--checkpoint` / `--stage` override across unrelated Options saves.
     #[cfg(feature = "dev-tools")]
     pub cli_force_dev_console: bool,

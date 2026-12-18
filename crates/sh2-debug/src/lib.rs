@@ -2,6 +2,7 @@
 
 pub mod bug_reporter;
 pub mod camera;
+pub mod dev_assists;
 pub mod dev_console;
 pub mod fmv_viewer;
 pub mod grapple_viewer;
@@ -29,6 +30,11 @@ pub use bug_reporter::{
     SH2_REPORT_TOKEN_ENV,
 };
 
+pub use dev_assists::{
+    compute_cutscene_end_frame, compute_cutscene_seek_frame, scale_frame_dt_secs,
+    DevPlaytestAssists, DEV_ASSIST_SPEED_LEVELS, DEV_CUTSCENE_END_LEAD_SECS,
+    DEV_CUTSCENE_NATIVE_FPS, DEV_FAST_FORWARD_MULTIPLIER, DEV_MAX_SCALED_FRAME_DT_SECS,
+};
 pub use dev_console::{
     find_checkpoint, generate_checkpoint_save_pack, parse_dev_command, CheckpointPreset,
     DevCheatsState, DevCommand, DevConsoleState, DevConsoleTab, COMMAND_HELP,

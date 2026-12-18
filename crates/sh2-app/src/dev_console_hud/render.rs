@@ -82,7 +82,13 @@ pub(crate) fn render_dev_console_if_open(
             || surf.last_stage_id != stage_id
             || surf.last_room_id != room_id;
         if needs_refresh {
-            draw_dev_console_gui(&state.dev_console, stage_id, &room_id, &mut surf.rasterizer);
+            draw_dev_console_gui(
+                &state.dev_console,
+                &state.dev_assists,
+                stage_id,
+                &room_id,
+                &mut surf.rasterizer,
+            );
             state.render_ctx.queue.write_texture(
                 wgpu::ImageCopyTexture {
                     texture: &surf.texture,

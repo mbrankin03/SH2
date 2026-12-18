@@ -425,6 +425,7 @@ pub(crate) fn run_active_gameplay(
             draw_env,
             bg_spot_active,
             action_difficulty: sim.scenario.action_difficulty,
+            dev_skeleton_key: input.dev_skeleton_key,
             ..EventEvalInput::default()
         };
 

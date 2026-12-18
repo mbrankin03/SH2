@@ -8,7 +8,10 @@
 //! - Bottom output log and interactive command-line prompt (`> _`).
 
 use sh2_core::room_loader::stage_room_descriptor;
-use sh2_debug::{DevConsoleState, DevConsoleTab, COMMAND_HELP, HOTKEY_HELP, PLAYTEST_CHECKPOINTS};
+use sh2_debug::{
+    DevConsoleState, DevConsoleTab, DevPlaytestAssists, COMMAND_HELP, HOTKEY_HELP,
+    PLAYTEST_CHECKPOINTS,
+};
 
 use crate::font::TextRasterizer;
 
@@ -41,6 +44,7 @@ const TEXT_RED: [u8; 4] = [255, 128, 128, 255];
 /// `DEV_CONSOLE_HEIGHT`).
 pub fn draw_dev_console_gui(
     console: &DevConsoleState,
+    assists: &DevPlaytestAssists,
     current_stage_id: Option<u16>,
     current_room_id: &str,
     rasterizer: &mut TextRasterizer,
@@ -73,21 +77,29 @@ pub fn draw_dev_console_gui(
     };
     draw_shadow_text(rasterizer, 320, 12, &stage_badge, TEXT_CYAN);
 
-    // Live cheat status pills on the top right
+    // Live cheat & playtest assist status pills on the top right
     let noclip_txt = if console.cheats.noclip {
-        "[F4 NOCLIP:ON]"
+        "[F4 NC:ON]"
     } else {
-        "[F4 NOCLIP:OFF]"
+        "[F4 NC:OFF]"
     };
-    let god_txt = if console.cheats.god_mode {
+    let god_on = assists.god_mode_active(console.enabled);
+    let god_txt = if god_on {
         "[F6 GOD:ON]"
     } else {
         "[F6 GOD:OFF]"
     };
-    let spd_txt = format!("[F7 SPD:{:.0}x]", console.cheats.speed_multiplier);
+    let scale = assists.effective_time_scale(console.enabled);
+    let spd_txt = if assists.fast_forward_held && console.enabled {
+        format!("[FF:{scale:.0}x]")
+    } else {
+        format!("[F7 SPD:{scale:.0}x]")
+    };
+    let skel_on = assists.skeleton_key_active(console.enabled);
+    let ohk_on = assists.one_hit_kill_active(console.enabled);
     draw_shadow_text(
         rasterizer,
-        525,
+        468,
         12,
         noclip_txt,
         if console.cheats.noclip {
@@ -98,25 +110,35 @@ pub fn draw_dev_console_gui(
     );
     draw_shadow_text(
         rasterizer,
-        665,
+        566,
         12,
         god_txt,
-        if console.cheats.god_mode {
-            TEXT_GREEN
+        if god_on { TEXT_GREEN } else { TEXT_MUTED },
+    );
+    draw_shadow_text(
+        rasterizer,
+        670,
+        12,
+        &spd_txt,
+        if scale > 1.05 {
+            TEXT_ACCENT
         } else {
             TEXT_MUTED
         },
     );
     draw_shadow_text(
         rasterizer,
-        780,
+        782,
         12,
-        &spd_txt,
-        if console.cheats.speed_multiplier > 1.05 {
-            TEXT_ACCENT
-        } else {
-            TEXT_MUTED
-        },
+        if skel_on { "[SKEL:ON]" } else { "[SKEL:OFF]" },
+        if skel_on { TEXT_GREEN } else { TEXT_MUTED },
+    );
+    draw_shadow_text(
+        rasterizer,
+        872,
+        12,
+        if ohk_on { "[OHK:ON]" } else { "[OHK:OFF]" },
+        if ohk_on { TEXT_RED } else { TEXT_MUTED },
     );
     fill_rect(rasterizer, 2, header_h + 2, w - 4, 1, DIVIDER_COLOR);
 
@@ -438,7 +460,8 @@ mod tests {
         console.input_buffer = "cp hospital-1f".to_string();
 
         let mut rast = TextRasterizer::new(DEV_CONSOLE_WIDTH, DEV_CONSOLE_HEIGHT);
-        draw_dev_console_gui(&console, Some(6), "ap01", &mut rast);
+        let assists = DevPlaytestAssists::default();
+        draw_dev_console_gui(&console, &assists, Some(6), "ap01", &mut rast);
 
         let non_zero = rast
             .pixels

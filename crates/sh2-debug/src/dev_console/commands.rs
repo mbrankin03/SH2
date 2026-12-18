@@ -22,8 +22,16 @@ pub const COMMAND_HELP: &[(&str, &str)] = &[
     ),
     ("god [on|off]", "Toggle God Mode invincibility (Hotkey: F6)"),
     (
-        "speed <1|2|4>",
-        "Set player move speed multiplier (Hotkey: F7)",
+        "ohk [on|off]",
+        "Toggle 1-Hit Kill (bosses die in 1 hit; standing foes down in 1 hit)",
+    ),
+    (
+        "skeleton [on|off]",
+        "Toggle Skeleton Key locked-door bypass",
+    ),
+    (
+        "speed <1|2|3|4>",
+        "Set sim speed multiplier (F7 cycle, hold \\ for 4x)",
     ),
     ("keys", "Grant all retail Event_List keys for stage (F8)"),
     (
@@ -32,6 +40,14 @@ pub const COMMAND_HELP: &[(&str, &str)] = &[
     ),
     ("flag <id> [0|1]", "Inspect or set an EventFlags bit"),
     ("skip", "Skip active FMV or DramaDemo cutscene (F9)"),
+    (
+        "cutscene_end",
+        "Jump active DramaDemo to final ~2s (Hotkey: End)",
+    ),
+    (
+        "cutscene_seek <0..100>",
+        "Scrub active DramaDemo to target percent",
+    ),
     ("heal", "Restore James/Maria HP to 100%"),
     ("savepack", "Write all 24 checkpoints into save slots"),
     (
@@ -54,9 +70,11 @@ pub const HOTKEY_HELP: &[(&str, &str)] = &[
     ("F3", "Toggle Playtest Telemetry Overlay"),
     ("F4", "Toggle Noclip / Free-Cam (WASD + Q/E + Shift)"),
     ("F6", "Toggle God Mode (Full HP / Invincible)"),
-    ("F7", "Cycle Movement Speed (1x -> 2x -> 4x)"),
+    ("F7", "Cycle Sim Speed (1x -> 2x -> 3x -> 4x)"),
+    ("\\ (Backslash)", "Hold for 4x Fast-Forward"),
     ("F8", "Give All Stage Keys (retail Event_List items)"),
     ("F9", "Skip Active Cutscene / FMV"),
+    ("End", "Jump Active Cutscene to Final ~2s"),
     ("F10", "Playtest Bug Reporter (screenshot + note)"),
 ];
 
@@ -73,6 +91,8 @@ pub enum DevCommand {
     LoadRoom(String),
     Noclip(Option<bool>),
     GodMode(Option<bool>),
+    OneHitKill(Option<bool>),
+    SkeletonKey(Option<bool>),
     Speed(Option<f32>),
     GiveStageKeys,
     GiveItem {
@@ -84,6 +104,8 @@ pub enum DevCommand {
         value: Option<bool>,
     },
     SkipCutscene,
+    CutsceneEnd,
+    CutsceneSeek(f32),
     Heal,
     GenerateSavePack,
     Report(Option<String>),
@@ -149,6 +171,12 @@ pub fn parse_dev_command(line: &str) -> Result<DevCommand, String> {
             Ok(DevCommand::Noclip(parse_opt_bool(parts.get(1).copied())?))
         }
         "god" | "godmode" => Ok(DevCommand::GodMode(parse_opt_bool(parts.get(1).copied())?)),
+        "ohk" | "onehit" | "one-hit" => Ok(DevCommand::OneHitKill(parse_opt_bool(
+            parts.get(1).copied(),
+        )?)),
+        "skeleton" | "skeletonkey" | "skel" => Ok(DevCommand::SkeletonKey(parse_opt_bool(
+            parts.get(1).copied(),
+        )?)),
         "speed" => {
             if parts.len() < 2 {
                 Ok(DevCommand::Speed(None))
@@ -157,6 +185,12 @@ pub fn parse_dev_command(line: &str) -> Result<DevCommand, String> {
                     .trim_end_matches('x')
                     .parse()
                     .map_err(|_| format!("Invalid speed multiplier '{}'", parts[1]))?;
+                if !mult.is_finite() || !(1.0..=4.0).contains(&mult) {
+                    return Err(format!(
+                        "Speed multiplier '{}' out of range (expected 1, 2, 3, or 4)",
+                        parts[1]
+                    ));
+                }
                 Ok(DevCommand::Speed(Some(mult)))
             }
         }
@@ -186,6 +220,20 @@ pub fn parse_dev_command(line: &str) -> Result<DevCommand, String> {
             Ok(DevCommand::Flag { flag_id, value })
         }
         "skip" | "skip-cutscene" => Ok(DevCommand::SkipCutscene),
+        "cutscene_end" | "cutscene-end" | "cs_end" => Ok(DevCommand::CutsceneEnd),
+        "cutscene_seek" | "cutscene-seek" | "cs_seek" => {
+            if parts.len() < 2 {
+                return Err("Usage: cutscene_seek <0..100> (percent)".to_string());
+            }
+            let pct: f32 = parts[1]
+                .trim_end_matches('%')
+                .parse()
+                .map_err(|_| format!("Invalid cutscene percent '{}'", parts[1]))?;
+            if !pct.is_finite() {
+                return Err(format!("Invalid cutscene percent '{}'", parts[1]));
+            }
+            Ok(DevCommand::CutsceneSeek(pct.clamp(0.0, 100.0)))
+        }
         "heal" | "fullhp" => Ok(DevCommand::Heal),
         "savepack" | "save-pack" => Ok(DevCommand::GenerateSavePack),
         "report" | "bug" | "note" => {
@@ -265,12 +313,46 @@ mod tests {
             parse_dev_command("savepack").unwrap(),
             DevCommand::GenerateSavePack
         );
+        assert_eq!(
+            parse_dev_command("skeleton").unwrap(),
+            DevCommand::SkeletonKey(None)
+        );
+        assert_eq!(
+            parse_dev_command("skeleton on").unwrap(),
+            DevCommand::SkeletonKey(Some(true))
+        );
+        assert_eq!(
+            parse_dev_command("ohk").unwrap(),
+            DevCommand::OneHitKill(None)
+        );
+        assert_eq!(
+            parse_dev_command("onehit off").unwrap(),
+            DevCommand::OneHitKill(Some(false))
+        );
+        assert_eq!(
+            parse_dev_command("speed 3").unwrap(),
+            DevCommand::Speed(Some(3.0))
+        );
+        assert_eq!(
+            parse_dev_command("cutscene_end").unwrap(),
+            DevCommand::CutsceneEnd
+        );
+        assert_eq!(
+            parse_dev_command("cutscene_seek 75%").unwrap(),
+            DevCommand::CutsceneSeek(75.0)
+        );
+        assert_eq!(
+            parse_dev_command("cutscene_seek 150").unwrap(),
+            DevCommand::CutsceneSeek(100.0)
+        );
     }
 
     #[test]
     fn rejects_invalid_stage_ids() {
         assert!(parse_dev_command("warp 0").is_err());
         assert!(parse_dev_command("warp 59").is_err());
+        assert!(parse_dev_command("speed 9").is_err());
+        assert!(parse_dev_command("cutscene_seek").is_err());
         assert!(parse_dev_command("unknown_cmd").is_err());
     }
 }

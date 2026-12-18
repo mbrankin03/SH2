@@ -3,6 +3,7 @@
 
 pub mod allowlist;
 pub mod catalog;
+pub mod enemy_sweep;
 pub mod harness;
 pub mod metrics;
 pub mod oscillation;
@@ -10,6 +11,7 @@ mod pipelined;
 mod prefetch;
 pub mod report;
 pub mod smoke;
+pub mod ui_sweep;
 
 use std::path::PathBuf;
 use std::time::Instant;
@@ -19,6 +21,7 @@ use sh2_assets::AssetPathResolver;
 pub use catalog::{
     enumerate_retail_sweep_catalog, CatalogFilter, SweepRoomTarget, SweepTargetKind,
 };
+pub use enemy_sweep::{run_enemy_sweep, EnemyClipAuditEntry, EnemySweepConfig, EnemySweepSummary};
 pub use harness::{HeadlessRoomHarness, DEFAULT_SWEEP_FRAMES};
 pub use metrics::{
     compute_luminance_and_void, evaluate_anomalies, rgba_to_luma_bt601, AnomalyFlag,
@@ -33,6 +36,7 @@ pub use report::{
     write_visual_sweep_reports, RoomVisualAuditEntry, VisualSweepMode, VisualSweepSummary,
 };
 pub use smoke::{run_all_58_stages_smoke_sweep, StageSweepEntry, StageSweepSummary};
+pub use ui_sweep::{run_ui_sweep, UiScreenAuditEntry, UiSweepConfig, UiSweepSummary};
 
 /// Configuration for [`run_visual_sweep_all_rooms`].
 #[derive(Debug, Clone)]

@@ -45,6 +45,32 @@ pub(crate) fn sync_dev_assists_to_combat(
     combat_arena.ai.dev_one_hit_kill = assists.one_hit_kill_active(dev_enabled);
 }
 
+/// Returns `true` when a `--dev` cutscene fast-forward (`> 1.0x`) has just transitioned back to
+/// `1.0x` so the active cutscene voice stream must be seek-resynced to `scene_frame` before
+/// `tick_with_voice_buffer_sync` compares against the hardware audio clock (`SH2-380`).
+#[must_use]
+pub(crate) const fn should_resync_cutscene_voice_after_fast_forward(
+    was_fast_forwarding: bool,
+    is_fast_forwarding: bool,
+) -> bool {
+    was_fast_forwarding && !is_fast_forwarding
+}
+
+/// Resynchronizes the active `DramaDemo` voice stream to the player's current `scene_frame`
+/// (used when releasing fast-forward so voiced cutscenes do not snap backwards to the 1.0x clock).
+pub(crate) fn resync_active_cutscene_voice_to_scene_frame(state: &mut AppState) {
+    let Some(voice_sync) = state.drama_demo_session.as_ref().map(|session| {
+        compute_director_voice_sync(
+            session.player.info.stream_no,
+            session.player.info.stream_start,
+            session.player.scene_frame,
+        )
+    }) else {
+        return;
+    };
+    apply_cutscene_voice_sync(state, voice_sync);
+}
+
 /// Scrubs the currently active `DramaDemo` cutscene to `target_frame` (clamped to
 /// `0.0..=max_scene_frame()`) and resyncs voice audio and stage-specific cutscene trackers.
 ///
@@ -249,5 +275,17 @@ mod tests {
             resolve_dev_frame_dt(Duration::from_secs_f32(0.1), true, &assists);
         assert_eq!(scale, sh2_debug::DEV_FAST_FORWARD_MULTIPLIER);
         assert_eq!(dt_sec, sh2_debug::DEV_MAX_SCALED_FRAME_DT_SECS);
+    }
+
+    #[test]
+    fn cutscene_voice_resync_triggers_only_on_fast_forward_release() {
+        assert!(!should_resync_cutscene_voice_after_fast_forward(
+            false, false
+        ));
+        assert!(!should_resync_cutscene_voice_after_fast_forward(
+            false, true
+        ));
+        assert!(!should_resync_cutscene_voice_after_fast_forward(true, true));
+        assert!(should_resync_cutscene_voice_after_fast_forward(true, false));
     }
 }

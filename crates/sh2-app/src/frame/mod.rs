@@ -128,6 +128,10 @@ pub(crate) fn redraw_frame(state: &mut AppState) {
         || dev_console_open
         || photo_mode_pauses_gameplay
         || (is_in_game && (state.menu_ctrl.pause_menu.is_open || state.ingame_menus.is_any_open()));
+    #[cfg(feature = "dev-tools")]
+    if is_paused || !is_in_game {
+        state.dev_assists.fast_forward_held = false;
+    }
 
     let is_fmv_viewer_room = is_in_game
         && matches!(

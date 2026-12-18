@@ -504,6 +504,8 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
         #[cfg(feature = "dev-tools")]
         dev_assists: sh2_debug::DevPlaytestAssists::default(),
         #[cfg(feature = "dev-tools")]
+        cutscene_ff_was_active: false,
+        #[cfg(feature = "dev-tools")]
         cli_force_dev_console: cli.enable_dev_console,
         #[cfg(feature = "dev-tools")]
         dev_console_surface: None,

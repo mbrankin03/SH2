@@ -349,6 +349,10 @@ pub(crate) struct AppState {
     /// Strictly inert unless `dev_console.enabled` is true.
     #[cfg(feature = "dev-tools")]
     pub dev_assists: sh2_debug::DevPlaytestAssists,
+    /// Tracks whether the previous cutscene tick ran under `--dev` fast-forward (`> 1.0x`) so
+    /// releasing fast-forward resyncs voice audio to `scene_frame` instead of snapping backwards.
+    #[cfg(feature = "dev-tools")]
+    pub cutscene_ff_was_active: bool,
     /// Preserves CLI `--dev` / `--checkpoint` / `--stage` override across unrelated Options saves.
     #[cfg(feature = "dev-tools")]
     pub cli_force_dev_console: bool,

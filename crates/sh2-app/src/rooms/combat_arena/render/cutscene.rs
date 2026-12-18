@@ -60,13 +60,31 @@ pub(super) fn step_cutscene_player(
         let is_campaign = state.campaign_orchestrator.is_some();
         let subs_enabled = state.menu_ctrl.options_menu.original_config.game.subtitles;
         #[cfg(feature = "dev-tools")]
-        let dev_fast_forward = state
-            .dev_assists
-            .effective_time_scale(state.dev_console.enabled)
-            > 1.01;
+        let (dev_fast_forward, resynced_voice_this_frame) = {
+            let is_ff = state
+                .dev_assists
+                .effective_time_scale(state.dev_console.enabled)
+                > 1.01;
+            let mut resynced = false;
+            if state.drama_demo_session.is_some() {
+                if crate::dev_console_hud::assists::should_resync_cutscene_voice_after_fast_forward(
+                    state.cutscene_ff_was_active,
+                    is_ff,
+                ) {
+                    crate::dev_console_hud::assists::resync_active_cutscene_voice_to_scene_frame(
+                        state,
+                    );
+                    resynced = true;
+                }
+                state.cutscene_ff_was_active = is_ff;
+            } else {
+                state.cutscene_ff_was_active = false;
+            }
+            (is_ff, resynced)
+        };
         #[cfg(not(feature = "dev-tools"))]
-        let dev_fast_forward = false;
-        let voice_pos_secs = if dev_fast_forward {
+        let (dev_fast_forward, resynced_voice_this_frame) = (false, false);
+        let voice_pos_secs = if dev_fast_forward || resynced_voice_this_frame {
             None
         } else {
             state

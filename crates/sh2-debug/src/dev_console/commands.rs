@@ -23,7 +23,7 @@ pub const COMMAND_HELP: &[(&str, &str)] = &[
     ("god [on|off]", "Toggle God Mode invincibility (Hotkey: F6)"),
     (
         "ohk [on|off]",
-        "Toggle 1-Hit Kill lethal enemy hits (alias: onehit)",
+        "Toggle 1-Hit Kill (bosses die in 1 hit; standing foes down in 1 hit)",
     ),
     (
         "skeleton [on|off]",

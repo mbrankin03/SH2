@@ -153,6 +153,44 @@ pub(crate) fn handle_cli_early_exit_commands(cli_args: &CliArgs) {
             }
         }
     }
+
+    #[cfg(feature = "dev-tools")]
+    if let Some(ref out_dir) = cli_args.ui_sweep_out_dir {
+        use crate::stage_sweep::{run_ui_sweep, UiSweepConfig};
+        let cfg = UiSweepConfig {
+            out_dir: std::path::PathBuf::from(out_dir),
+            ..UiSweepConfig::default()
+        };
+        match run_ui_sweep(&cfg) {
+            Ok(summary) => {
+                println!("{summary}");
+                std::process::exit(if summary.all_passed() { 0 } else { 1 });
+            }
+            Err(err) => {
+                eprintln!("UI sweep failed: {err}");
+                std::process::exit(1);
+            }
+        }
+    }
+
+    #[cfg(feature = "dev-tools")]
+    if let Some(ref out_dir) = cli_args.enemy_sweep_out_dir {
+        use crate::stage_sweep::{run_enemy_sweep, EnemySweepConfig};
+        let cfg = EnemySweepConfig {
+            out_dir: std::path::PathBuf::from(out_dir),
+            ..EnemySweepConfig::default()
+        };
+        match run_enemy_sweep(&cfg) {
+            Ok(summary) => {
+                println!("{summary}");
+                std::process::exit(if summary.all_passed() { 0 } else { 1 });
+            }
+            Err(err) => {
+                eprintln!("Enemy motion sweep failed: {err}");
+                std::process::exit(1);
+            }
+        }
+    }
 }
 
 /// Registers Android internal & external app-private storage paths and resolves the retail

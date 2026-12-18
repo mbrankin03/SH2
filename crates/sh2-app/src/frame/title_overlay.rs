@@ -103,11 +103,14 @@ pub(super) fn render_title_menu_overlay(
     //   pure black (`u = 0..1`, no `ClampToEdge` edge-streaking) so the baked "SILENT HILL 2"
     //   logo stays 1:1 proportional to the UI menu font (`native-upgrade`, SH2-385).
     const TEX_ASPECT: f32 = 2732.0 / 2048.0;
-    const MAX_CROP_ASPECT: f32 = 16.0 / 9.0;
+    // Allow clean vertical cropping up to 21:9 (`2.15`, `v_span >= 0.62`) so 16:9 monitors (both
+    // fullscreen and maximized with taskbar, ~1.85) and 21:9 ultrawide fill edge-to-edge with zero
+    // black bars while keeping the baked "SILENT HILL 2" logo cleanly framed (`SH2-385`).
+    const MAX_CROP_ASPECT: f32 = 2.15;
     let win_aspect = win_w / win_h;
     let (u0, v0, u1, v1) = if win_aspect >= TEX_ASPECT {
         let clamped_aspect = win_aspect.min(MAX_CROP_ASPECT);
-        let v_span = (TEX_ASPECT / clamped_aspect).clamp(0.75, 1.0);
+        let v_span = (TEX_ASPECT / clamped_aspect).clamp(0.62, 1.0);
         let pad = (1.0 - v_span) * 0.5;
         (0.0f32, pad, 1.0f32, 1.0 - pad)
     } else {

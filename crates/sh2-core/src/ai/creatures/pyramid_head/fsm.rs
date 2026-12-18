@@ -200,7 +200,8 @@ impl PyramidHeadController {
                 }
                 // `enREDCtrlAttack` (`SLUS_202.28` `0x0015e590:648-651`): completes on `anim_finished`,
                 // transitioning to `Leave` if boss HP reached `0.0` mid-swing.
-                if self.anim_finished || self.state_timer >= 4.5 {
+                // Safety ceiling `18.0s` (120f cleave at min `0.25×` endurance speed = `16.0s`).
+                if self.anim_finished || self.state_timer >= 18.0 {
                     self.anim_finished = false;
                     self.active_attack_id = None;
                     self.state = if self.is_boss_encounter && self.stats.health <= 0.0 {

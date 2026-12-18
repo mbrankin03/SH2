@@ -273,11 +273,20 @@ impl EnemyActor {
                 ActiveEnemy::LyingFigure(e)
                     if matches!(e.state, ScuState::Crawl | ScuState::WaitCar)
             );
-        if is_prone {
+        let mut sz = if is_prone {
             EnemySize::downed_for(self.species())
         } else {
             EnemySize::standing_for(self.species())
+        };
+        // Dynamic `enSetNewSize` overrides verified 1:1 from `en_pap.c` (`Attack` 150mm / `Rush`
+        // 200mm / `Down` 300mm / `hugging` 0mm — required so Abstract Daddy closes inside 400mm
+        // grapple range!) and `en_edb.c` (`Shoot sub 2` aiming 250mm).
+        match &self.controller {
+            ActiveEnemy::AbstractDaddy(e) => sz.radius = e.radius_mm,
+            ActiveEnemy::Eddie(e) => sz.radius = e.radius_mm,
+            _ => {}
         }
+        sz
     }
 
     /// Returns `true` when this enemy registers a grounded world collision cylinder with

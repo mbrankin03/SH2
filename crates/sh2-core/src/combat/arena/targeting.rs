@@ -172,22 +172,32 @@ impl CombatArena {
                     if let Some(only) = isolated_idx {
                         if let Some(e) = self.ai.enemies.get(only) {
                             let dist = (e.position() - self.player_position).length();
+                            let hb = e.hitbox();
+                            let los_target = Vec3::new(
+                                e.position().x,
+                                0.5 * (hb.top_y + hb.bottom_y),
+                                e.position().z,
+                            );
                             if !e.is_dead()
                                 && dist <= max_range
-                                && Self::has_clear_los(
-                                    p_eye,
-                                    e.position() + Vec3::new(0.0, -900.0, 0.0),
-                                    collision,
-                                )
+                                && Self::has_clear_los(p_eye, los_target, collision)
                             {
                                 self.locked_target_idx = Some(only);
                             }
                         }
                     } else {
+                        // Use each enemy's actual vertical hitbox midpoint (`FleshLips` hangs at
+                        // `y = -1640..=-990` mm -> `-1315` mm; adding `-900` to `pos.y` would
+                        // aim at `-2540` mm above the ceiling and fail LOS!).
                         self.acquire_auto_aim_target(max_range, |enemy_pos| {
+                            let target_y = if enemy_pos.y < -1000.0 {
+                                enemy_pos.y + 325.0
+                            } else {
+                                enemy_pos.y - 900.0
+                            };
                             Self::has_clear_los(
                                 p_eye,
-                                enemy_pos + Vec3::new(0.0, -900.0, 0.0),
+                                Vec3::new(enemy_pos.x, target_y, enemy_pos.z),
                                 collision,
                             )
                         });

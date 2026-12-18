@@ -47,9 +47,11 @@ pub fn build_campaign_sweep_html(summary: &CampaignSweepSummary) -> String {
     let mut door_fail_rows = String::new();
     for e in summary.doors.entries.iter().filter(|e| !e.passed) {
         let notes = html_escape(&e.notes.join("; "));
-        let floor_txt = match e.sampled_floor_y_mm {
-            Some(y) => format!("OK ({y:.1})"),
-            None => "MISS".to_string(),
+        let floor_txt = match (e.sampled_floor_y_mm, e.floor_valid, e.within_step_snap) {
+            (Some(y), _, true) => format!("OK ({y:.1}, snap)"),
+            (Some(y), _, false) => format!("OK ({y:.1}, >100mm)"),
+            (None, true, _) => "EXEMPT".to_string(),
+            (None, false, _) => "MISS".to_string(),
         };
         let cam_txt = match (e.cam_loaded, e.cam_road_index) {
             (false, _) => "N/A".to_string(),
@@ -258,5 +260,6 @@ mod tests {
             std::fs::read_to_string(out_dir.join("index.html")).expect("index.html readable");
         assert!(html.contains("SH2 Campaign Sweep Report"));
         assert!(html.contains("All door &amp; warp transitions passed!"));
+        let _ = std::fs::remove_dir_all(&out_dir);
     }
 }

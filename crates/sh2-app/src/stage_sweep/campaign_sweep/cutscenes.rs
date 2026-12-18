@@ -33,10 +33,20 @@ use sh2_core::cutscene::{
     CS_APT_RPT_CLOSET_DEMO_NO,
 };
 use sh2_core::event_camera::PostSequenceRestorePolicy;
+use sh2_core::events::stages_act1::Act1StageId;
 use sh2_core::scenario::ScenarioKind;
 use sh2_core::simulation::SimulationCore;
 
 use super::doors::evaluate_floor_ground;
+
+/// Retail Stage 38 (`stg_boat.c`) `ev_prog[1]` (`sh2pc.exe` `0x0057db50`) boat boarding `demo_no`.
+const DEMO_NO_BOAT_BOARD: u16 = 76;
+/// Retail Stage 38 (`stg_boat.c`) `ev_prog[2]` (`sh2pc.exe` `0x0057dc70`) hotel dock `demo_no`.
+const DEMO_NO_BOAT_DOCK: u16 = 77;
+/// First *Born from a Wish* stage ID (`Act2StageId::WishHeavensNight` = `53`, `sh2pc.exe` `0x008c5de0`).
+const STAGE_BFW_FIRST_ID: u16 = 53;
+/// Maximum 60 Hz ticks allowed for post-cutscene fades and chained transitions to settle.
+const CUTSCENE_SETTLE_MAX_TICKS: usize = 90;
 
 /// Audit record for a single cataloged DramaDemo cutscene.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -118,11 +128,12 @@ pub fn resolve_cutscene_post_pose(
         }
     }
     if info.demo_no == CS_APT_RPT_CLOSET_DEMO_NO {
+        let stage_id = u16::from(Act1StageId::ApartE3fe as u8);
         let (pos, yaw) = resolve_closet_post_cutscene_spawn(false);
-        let cld = resolve_post_pose_cld_path(9, pos, info.stage_map_path);
-        return Some((9, cld, pos, yaw));
+        let cld = resolve_post_pose_cld_path(stage_id, pos, info.stage_map_path);
+        return Some((stage_id, cld, pos, yaw));
     }
-    if info.demo_no == 76 {
+    if info.demo_no == DEMO_NO_BOAT_BOARD {
         let cld = resolve_post_pose_cld_path(
             STAGE_LAKE_ID,
             LAKE_BOAT_ROW_START_POS_MM,
@@ -135,7 +146,7 @@ pub fn resolve_cutscene_post_pose(
             LAKE_BOAT_ROW_START_YAW_RAD,
         ));
     }
-    if info.demo_no == 77 {
+    if info.demo_no == DEMO_NO_BOAT_DOCK {
         let cld = resolve_post_pose_cld_path(
             STAGE_LAKE_ID,
             LAKE_JAMES_HOTEL_DISEMBARK_POS_MM,
@@ -151,16 +162,17 @@ pub fn resolve_cutscene_post_pose(
     None
 }
 
-/// Runs a headless `CampaignOrchestrator` DramaDemo exit simulation for `demo_no` to verify that
-/// finishing the cutscene cleanly unlocks player input, leaves strictly finite transforms, and
-/// emits a consistent BGM/ambient audio state.
-pub fn simulate_cutscene_exit_handoff(
+/// Runs a single headless `CampaignOrchestrator` DramaDemo exit path (`use_skip = false` for
+/// natural `drama_demo_finished`, `use_skip = true` for user `cancel_pressed`) and steps ticks
+/// until fades and any chained FMV/demo steps settle.
+fn simulate_single_cutscene_exit_path(
     demo_no: u16,
     stage_id: u16,
     post_pos: Option<[f32; 3]>,
     post_yaw: Option<f32>,
+    use_skip: bool,
 ) -> Result<(), String> {
-    let scenario = if stage_id >= 53 {
+    let scenario = if stage_id >= STAGE_BFW_FIRST_ID {
         ScenarioKind::BornFromAWish
     } else {
         ScenarioKind::LetterFromSilentHeaven
@@ -177,7 +189,6 @@ pub fn simulate_cutscene_exit_handoff(
         false,
     );
 
-    // Settle initial room load so orchestrator is ready.
     for _ in 0..15 {
         let eff = orch.step(&mut sim, &CampaignTickInput::default(), 1.0 / 60.0);
         if eff.load_room.is_some() {
@@ -185,7 +196,6 @@ pub fn simulate_cutscene_exit_handoff(
         }
     }
 
-    // Enter DramaDemo phase directly and signal natural completion.
     orch.phase = CampaignPhase::DramaDemo {
         demo_no: u32::from(demo_no),
         post_pos,
@@ -194,47 +204,92 @@ pub fn simulate_cutscene_exit_handoff(
         chain_cursor: 0,
     };
 
-    let finish_input = CampaignTickInput {
-        drama_demo_finished: true,
-        ..CampaignTickInput::default()
+    let mode_label = if use_skip { "skip" } else { "finish" };
+    let trigger_input = if use_skip {
+        CampaignTickInput {
+            cancel_pressed: true,
+            ..CampaignTickInput::default()
+        }
+    } else {
+        CampaignTickInput {
+            drama_demo_finished: true,
+            ..CampaignTickInput::default()
+        }
     };
-    let eff = orch.step(&mut sim, &finish_input, 1.0 / 60.0);
 
-    // Must not remain stuck in the same DramaDemo phase after completion.
-    if let CampaignPhase::DramaDemo {
-        demo_no: still_no,
-        chain_cursor,
-        ..
-    } = orch.phase
-    {
-        if still_no == u32::from(demo_no) && chain_cursor == 0 {
+    for tick in 0..CUTSCENE_SETTLE_MAX_TICKS {
+        let input = if tick == 0 {
+            trigger_input.clone()
+        } else {
+            match orch.phase {
+                CampaignPhase::DramaDemo { .. } => CampaignTickInput {
+                    drama_demo_finished: true,
+                    ..CampaignTickInput::default()
+                },
+                CampaignPhase::FmvPlayback { .. } => CampaignTickInput {
+                    fmv_finished: true,
+                    ..CampaignTickInput::default()
+                },
+                _ => CampaignTickInput::default(),
+            }
+        };
+        let eff = orch.step(&mut sim, &input, 1.0 / 60.0);
+        if eff.load_room.is_some() {
+            orch.notify_room_assets_loaded();
+        }
+        if eff.bgm_stage_id == Some(0) {
             return Err(format!(
-                "DramaDemo {demo_no} remained stuck in DramaDemo phase after drama_demo_finished"
+                "Invalid BGM stage ID 0 emitted by DramaDemo {demo_no} ({mode_label})"
             ));
+        }
+        if !orch.fade.black_alpha().is_finite() {
+            return Err(format!(
+                "Non-finite fade alpha after DramaDemo {demo_no} ({mode_label})"
+            ));
+        }
+
+        let settled = matches!(
+            orch.phase,
+            CampaignPhase::ActiveGameplay | CampaignPhase::EndingCredits { .. }
+        ) && !orch.fade.is_fully_black();
+        if settled {
+            break;
         }
     }
 
-    // Verify transforms remain strictly finite.
+    if !matches!(
+        orch.phase,
+        CampaignPhase::ActiveGameplay | CampaignPhase::EndingCredits { .. }
+    ) {
+        return Err(format!(
+            "DramaDemo {demo_no} ({mode_label}) did not settle to ActiveGameplay/EndingCredits (stuck in {:?})",
+            orch.phase
+        ));
+    }
+
     let p = sim.scenario.player_position;
     let cam = sim.camera.curr_snapshot;
     if !p.is_finite() || !sim.scenario.player_yaw.is_finite() || !cam.eye.is_finite() {
         return Err(format!(
-            "Non-finite transform after DramaDemo {demo_no} exit (player={p:?}, cam={:?})",
+            "Non-finite transform after DramaDemo {demo_no} ({mode_label}) (player={p:?}, cam={:?})",
             cam.eye
         ));
     }
 
-    // Verify BGM transition does not simultaneously emit conflicting play & stop for the same stage
-    // or invalid NaN fade state.
-    if !orch.fade.black_alpha().is_finite() {
-        return Err(format!("Non-finite fade alpha after DramaDemo {demo_no}"));
-    }
-    if eff.bgm_stage_id == Some(0) {
-        return Err(format!(
-            "Invalid BGM stage ID 0 emitted by DramaDemo {demo_no}"
-        ));
-    }
+    Ok(())
+}
 
+/// Runs headless `CampaignOrchestrator` DramaDemo exit simulations for BOTH natural completion
+/// (`drama_demo_finished: true`) and user skip (`cancel_pressed: true`) to verify clean input
+/// unlock, settled fades/chains, strictly finite transforms, and valid BGM state.
+pub fn simulate_cutscene_exit_handoff(
+    demo_no: u16,
+    stage_id: u16,
+    post_pos: Option<[f32; 3]>,
+    post_yaw: Option<f32>,
+) -> Result<(), String> {
+    simulate_single_cutscene_exit_path(demo_no, stage_id, post_pos, post_yaw, false)?;
+    simulate_single_cutscene_exit_path(demo_no, stage_id, post_pos, post_yaw, true)?;
     Ok(())
 }
 
@@ -348,8 +403,10 @@ pub fn audit_all_cutscenes(resolver: &AssetPathResolver) -> CutsceneAuditSummary
             }
         });
 
-        // 4. Simulate headless DramaDemo exit handoff.
-        let sim_stage = post_pose.as_ref().map_or(2, |(s, _, _, _)| *s);
+        // 4. Simulate headless DramaDemo exit handoff (both natural finish and user skip).
+        let sim_stage = post_pose
+            .as_ref()
+            .map_or(u16::from(Act1StageId::Toilet as u8), |(s, _, _, _)| *s);
         let sim_pos = post_pose.as_ref().map(|(_, _, p, _)| *p);
         let sim_yaw = post_pose.as_ref().map(|(_, _, _, y)| *y);
         let exit_handoff_ok =
@@ -406,19 +463,28 @@ pub fn audit_all_cutscenes(resolver: &AssetPathResolver) -> CutsceneAuditSummary
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sh2_core::campaign::cutscene_handoff::{TENBOU_POST_POS, TENBOU_POST_YAW};
+    use sh2_core::cutscene::{CS_INTRO_BATHROOM_DEMO_NO, CS_OB_VIEW_NEIGHBORHOOD_DEMO_NO};
 
     #[test]
     fn simulated_cutscene_exit_unlocks_input_for_intro_demos() {
+        let toilet_rule = AUTO_STAGE_DEMO_RULES
+            .iter()
+            .find(|r| r.demo_no == u32::from(CS_INTRO_BATHROOM_DEMO_NO))
+            .expect("first_toilet auto demo rule");
         assert!(simulate_cutscene_exit_handoff(
-            1,
-            2,
-            Some([-19_606.6, 0.0, 20_429.55]),
-            Some(-std::f32::consts::FRAC_PI_2)
+            CS_INTRO_BATHROOM_DEMO_NO,
+            toilet_rule.stage_id,
+            toilet_rule.post_pos,
+            toilet_rule.post_yaw,
         )
         .is_ok());
-        assert!(
-            simulate_cutscene_exit_handoff(2, 3, Some([19_350.25, 0.0, -507.74]), Some(0.0))
-                .is_ok()
-        );
+        assert!(simulate_cutscene_exit_handoff(
+            CS_OB_VIEW_NEIGHBORHOOD_DEMO_NO,
+            u16::from(Act1StageId::Observation as u8),
+            Some(TENBOU_POST_POS),
+            Some(TENBOU_POST_YAW),
+        )
+        .is_ok());
     }
 }

@@ -28,16 +28,14 @@ use sh2_core::collision::{
 };
 use sh2_core::events::is_connected_stage_pair;
 use sh2_core::events::triggers::event_result_move_position;
+use sh2_core::fog::room_id_from_stage_code;
 use sh2_core::types::{EventDestShapeKind, EventResultKind};
+use sh2_core::STAGE_END_DOG_ID;
 
 use super::super::catalog::{SweepRoomTarget, SweepTargetKind};
 use super::super::harness::HeadlessRoomHarness;
 use super::super::metrics::SweepThresholds;
 use super::super::report::VisualSweepMode;
-
-/// Stage `52` (`stg_end_dog`, `bg/qp/qp05`) is a non-playable ending cutscene room with no `.cld`
-/// file on the retail disc.
-const STAGE_END_DOG_ID: u16 = 52;
 
 /// Maximum number of non-flagged warps sampled when `--campaign-sweep-gpu` is enabled.
 const GPU_SAMPLE_WARP_LIMIT: usize = 8;
@@ -166,7 +164,7 @@ pub fn audit_all_door_transitions(
     enable_gpu_check: bool,
 ) -> DoorAuditSummary {
     let mut cld_cache: HashMap<String, Option<CollisionWorld>> = HashMap::new();
-    let mut cam_cache: HashMap<String, Option<CamFile>> = HashMap::new();
+    let mut cam_cache: HashMap<String, Result<Option<CamFile>, String>> = HashMap::new();
     let mut entries = Vec::new();
 
     for source_stage_id in 1..=58u16 {
@@ -195,7 +193,15 @@ pub fn audit_all_door_transitions(
             };
 
             let mut notes = Vec::new();
-            let dest_shape = ev.dest_shape_kind().unwrap_or(EventDestShapeKind::Point);
+            let dest_shape = match ev.dest_shape_kind() {
+                Some(shape) => shape,
+                None => {
+                    notes.push(format!(
+                        "dest_shape_kind() was None for Stg {source_stage_id} ev[{event_index}], falling back to Point"
+                    ));
+                    EventDestShapeKind::Point
+                }
+            };
             let decoded =
                 event_result_move_position(ev_pos, ev.dest_ev_pos_offset(), dest_shape, 0.0);
 
@@ -264,57 +270,75 @@ pub fn audit_all_door_transitions(
                 })
                 .as_ref();
 
-            let (cld_loaded, floor_valid, sampled_floor_y_mm, within_step_snap) =
-                if dest_stage_id == STAGE_END_DOG_ID {
-                    (true, true, None, true)
-                } else if let Some(world) = cld_opt {
-                    let (valid, y, snap) = evaluate_floor_ground(world, dest_stage_id, dest_pos_mm);
-                    if !valid {
-                        notes.push(format!(
-                            "No .cld floor triangle at ({:.1}, {:.1}, {:.1}) in {}",
-                            dest_pos_mm[0], dest_pos_mm[1], dest_pos_mm[2], manifest.cld_rel_path
-                        ));
-                    }
-                    (true, valid, y, snap)
-                } else {
+            let (cld_loaded, floor_valid, sampled_floor_y_mm, within_step_snap) = if dest_stage_id
+                == STAGE_END_DOG_ID
+            {
+                (true, true, None, true)
+            } else if let Some(world) = cld_opt {
+                let (valid, y, snap) = evaluate_floor_ground(world, dest_stage_id, dest_pos_mm);
+                if !valid {
                     notes.push(format!(
-                        "Missing/unparseable CLD: {}",
-                        manifest.cld_rel_path
+                        "No .cld floor triangle at ({:.1}, {:.1}, {:.1}) in {}",
+                        dest_pos_mm[0], dest_pos_mm[1], dest_pos_mm[2], manifest.cld_rel_path
                     ));
-                    (false, false, None, false)
-                };
+                } else if !snap {
+                    if let Some(floor_y) = y {
+                        notes.push(format!(
+                                "Floor delta exceeds PS2 {:.0}mm step snap (spawn_y={:.1}, floor_y={:.1}, delta={:.1} mm)",
+                                PLAYER_STEP_SNAP_THRESHOLD_MM,
+                                dest_pos_mm[1],
+                                floor_y,
+                                (floor_y - dest_pos_mm[1]).abs()
+                            ));
+                    }
+                }
+                (true, valid, y, snap)
+            } else {
+                notes.push(format!(
+                    "Missing/unparseable CLD: {}",
+                    manifest.cld_rel_path
+                ));
+                (false, false, None, false)
+            };
 
             // 2. Load & evaluate destination `.cam` road slot.
-            let cam_opt = cam_cache
+            let cam_res = cam_cache
                 .entry(manifest.room_id.clone())
                 .or_insert_with(|| {
                     resolver
                         .load_cam_for_room(&manifest.room_id, true)
-                        .ok()
-                        .flatten()
-                        .map(|r| r.cam_file)
-                })
-                .as_ref();
+                        .map(|opt| opt.map(|r| r.cam_file))
+                        .map_err(|err| err.to_string())
+                });
 
-            let (cam_loaded, cam_slot_valid, cam_road_index) = if let Some(cam_file) = cam_opt {
-                if cam_file.records.is_empty() {
-                    notes.push(format!("Empty .cam file for room {}", manifest.room_id));
-                    (true, false, None)
-                } else {
-                    let (valid, idx) =
-                        evaluate_cam_slot(cam_file, dest_stage_id, dest_pos_mm, dest_yaw_rad);
-                    if !valid {
-                        notes.push(format!(
-                            "No active .cam slot resolved at ({:.1}, {:.1}, {:.1}) in {}",
-                            dest_pos_mm[0], dest_pos_mm[1], dest_pos_mm[2], manifest.room_id
-                        ));
+            let (cam_loaded, cam_slot_valid, cam_road_index) = match cam_res {
+                Ok(Some(cam_file)) => {
+                    if cam_file.records.is_empty() {
+                        notes.push(format!("Empty .cam file for room {}", manifest.room_id));
+                        (true, false, None)
+                    } else {
+                        let (valid, idx) =
+                            evaluate_cam_slot(cam_file, dest_stage_id, dest_pos_mm, dest_yaw_rad);
+                        if !valid {
+                            notes.push(format!(
+                                "No active .cam slot resolved at ({:.1}, {:.1}, {:.1}) in {}",
+                                dest_pos_mm[0], dest_pos_mm[1], dest_pos_mm[2], manifest.room_id
+                            ));
+                        }
+                        (true, valid, idx)
                     }
-                    (true, valid, idx)
                 }
-            } else {
-                // Some retail rooms have no standalone .cam file; only fail .cam slot check when
-                // a .cam exists.
-                (false, true, None)
+                Ok(None) => {
+                    // Some retail rooms have no standalone .cam file; exempt when absent on disc.
+                    (false, true, None)
+                }
+                Err(err) => {
+                    notes.push(format!(
+                        "CAM parse/load error for room {}: {err}",
+                        manifest.room_id
+                    ));
+                    (false, false, None)
+                }
             };
 
             let passed = coords_finite
@@ -356,10 +380,7 @@ pub fn audit_all_door_transitions(
     let passed_count = entries.iter().filter(|e| e.passed).count();
     let failed_count = entries.len().saturating_sub(passed_count);
     let floor_failure_count = entries.iter().filter(|e| !e.floor_valid).count();
-    let cam_failure_count = entries
-        .iter()
-        .filter(|e| e.cam_loaded && !e.cam_slot_valid)
-        .count();
+    let cam_failure_count = entries.iter().filter(|e| !e.cam_slot_valid).count();
 
     DoorAuditSummary {
         total_transitions: entries.len(),
@@ -405,9 +426,22 @@ fn run_optional_gpu_warp_checks(
     let mut checked = 0usize;
     for idx in indices_to_check {
         let entry = &entries[idx];
-        let manifest =
-            resolve_stage_manifest(entry.dest_stage_id, Some(&entry.dest_room_id), false, false);
+        let is_connected = entry.source_stage_id != entry.dest_stage_id
+            && is_connected_stage_pair(entry.source_stage_id as u8, entry.dest_stage_id as u8);
+        let manifest = resolve_stage_manifest(
+            entry.dest_stage_id,
+            Some(&entry.dest_room_id),
+            is_connected,
+            false,
+        );
         let glb_crd = sh2_core::campaign::room_name::stage_glb_crd(entry.dest_stage_id);
+        let mut room_name_id = sh2_core::campaign::room_name::room_name_for_stage_pos(
+            entry.dest_stage_id,
+            entry.dest_pos_mm,
+        );
+        if room_name_id == 0 {
+            room_name_id = room_id_from_stage_code(&manifest.room_id) as u16;
+        }
         let kind =
             match sh2_core::world::outdoor_grid::OutdoorArea::from_stage_id(entry.dest_stage_id) {
                 Some(area) => SweepTargetKind::OutdoorStage { area },
@@ -418,7 +452,7 @@ fn run_optional_gpu_warp_checks(
             room_id: manifest.room_id.clone(),
             stage_id: entry.dest_stage_id,
             glb_crd,
-            room_name_id: 0,
+            room_name_id,
             map_rel_path: manifest.map_rel_path,
             cld_rel_path: Some(manifest.cld_rel_path),
             spawn_pos_mm: entry.dest_pos_mm,

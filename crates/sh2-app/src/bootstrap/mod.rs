@@ -510,6 +510,8 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
         #[cfg(feature = "dev-tools")]
         dev_console_surface: None,
         #[cfg(feature = "dev-tools")]
+        qa_launcher: crate::dev_console_hud::QaLauncherRuntime::default(),
+        #[cfg(feature = "dev-tools")]
         active_fog_telemetry: crate::playtest_hud::ActiveFogTelemetry::default(),
         #[cfg(feature = "dev-tools")]
         frame_phase_telemetry: crate::playtest_hud::FramePhaseTelemetry::default(),

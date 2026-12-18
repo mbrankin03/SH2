@@ -1,5 +1,6 @@
 //! Typed Developer Console command parser and GUI command/hotkey help tables.
 
+use crate::qa_launcher::QaSweepKind;
 use crate::rosetta_tuner::{parse_rosetta_command, RosettaCommand};
 
 /// Command reference rows displayed directly inside the Dev Console GUI.
@@ -59,6 +60,18 @@ pub const COMMAND_HELP: &[(&str, &str)] = &[
         "E3 SLPM_123.45 live fog/light/gamma/noise tuners",
     ),
     (
+        "tour <playlist|next|prev|stop>",
+        "Launch or control a guided QA tour in-game",
+    ),
+    (
+        "repro <path|next|prev|stop>",
+        "Load or control an F10 repro queue in-game",
+    ),
+    (
+        "sweep <campaign|ui|enemy>",
+        "Run a headless QA sweep in the background",
+    ),
+    (
         "clear / help",
         "Clear console output or reprint command list",
     ),
@@ -110,6 +123,9 @@ pub enum DevCommand {
     GenerateSavePack,
     Report(Option<String>),
     Rosetta(RosettaCommand),
+    QaTour(String),
+    Repro(String),
+    Sweep(QaSweepKind),
 }
 
 fn parse_opt_bool(arg: Option<&str>) -> Result<Option<bool>, String> {
@@ -244,6 +260,29 @@ pub fn parse_dev_command(line: &str) -> Result<DevCommand, String> {
             }
         }
         "rosetta" => Ok(DevCommand::Rosetta(parse_rosetta_command(&parts[1..])?)),
+        "tour" | "qa-tour" | "qatour" => {
+            if parts.len() < 2 {
+                return Err("Usage: tour <playlist|next|prev|stop> (e.g. tour bosses)".to_string());
+            }
+            Ok(DevCommand::QaTour(parts[1..].join(" ")))
+        }
+        "repro" => {
+            if parts.len() < 2 {
+                return Err("Usage: repro <reports/YYYY-MM-DD|next|prev|stop>".to_string());
+            }
+            Ok(DevCommand::Repro(parts[1..].join(" ")))
+        }
+        "sweep" => {
+            let Some(arg) = parts.get(1) else {
+                return Err("Usage: sweep <campaign|ui|enemy>".to_string());
+            };
+            let Some(kind) = QaSweepKind::parse_keyword(arg) else {
+                return Err(format!(
+                    "Unknown sweep '{arg}': expected campaign, ui, or enemy"
+                ));
+            };
+            Ok(DevCommand::Sweep(kind))
+        }
         _ => Err(format!(
             "Unknown command '{cmd}'. Type 'help' for command list."
         )),
@@ -344,6 +383,26 @@ mod tests {
         assert_eq!(
             parse_dev_command("cutscene_seek 150").unwrap(),
             DevCommand::CutsceneSeek(100.0)
+        );
+        assert_eq!(
+            parse_dev_command("tour bosses").unwrap(),
+            DevCommand::QaTour("bosses".to_string())
+        );
+        assert_eq!(
+            parse_dev_command("repro reports/2026-12-18").unwrap(),
+            DevCommand::Repro("reports/2026-12-18".to_string())
+        );
+        assert_eq!(
+            parse_dev_command("sweep campaign").unwrap(),
+            DevCommand::Sweep(QaSweepKind::Campaign)
+        );
+        assert_eq!(
+            parse_dev_command("sweep ui").unwrap(),
+            DevCommand::Sweep(QaSweepKind::Ui)
+        );
+        assert_eq!(
+            parse_dev_command("sweep enemy").unwrap(),
+            DevCommand::Sweep(QaSweepKind::Enemy)
         );
     }
 

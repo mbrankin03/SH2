@@ -359,6 +359,9 @@ pub(crate) struct AppState {
     /// Lazy GPU surface for the Developer Console GUI (`None` while closed).
     #[cfg(feature = "dev-tools")]
     pub dev_console_surface: Option<crate::dev_console_hud::DevConsoleSurface>,
+    /// In-game `--dev` QA Launcher state & background sweep worker channel (`SH2-383`).
+    #[cfg(feature = "dev-tools")]
+    pub qa_launcher: crate::dev_console_hud::QaLauncherRuntime,
     /// Live `.fcl` `FogEnv` zone index and effective depth-fog near/far recorded per frame.
     #[cfg(feature = "dev-tools")]
     pub active_fog_telemetry: crate::playtest_hud::ActiveFogTelemetry,

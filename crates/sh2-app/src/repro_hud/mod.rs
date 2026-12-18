@@ -81,6 +81,7 @@ impl ReproBannerSurface {
 #[derive(Default)]
 pub(crate) struct ReproHudState {
     queue: Option<ReproQueue>,
+    source_path: Option<std::path::PathBuf>,
     surface: Option<ReproBannerSurface>,
     dirty: bool,
 }
@@ -93,12 +94,56 @@ impl ReproHudState {
         self.queue.is_some()
     }
 
+    /// Returns a compact read-only summary for the in-game QA Launcher (`SH2-383`).
+    #[must_use]
+    pub(crate) fn active_summary(&self) -> Option<sh2_debug::ReproActiveSummary> {
+        let q = self.queue.as_ref()?;
+        let cur = q.current();
+        Some(sh2_debug::ReproActiveSummary {
+            source_path: self
+                .source_path
+                .clone()
+                .unwrap_or_else(|| cur.bundle_dir.clone()),
+            current_index: q.current_index(),
+            total_entries: q.len(),
+            banner_line: q.banner_line(),
+            current_note: cur.display_note().to_string(),
+        })
+    }
+
+    /// Clears the active repro queue and releases its banner surface.
+    pub(crate) fn clear(&mut self) {
+        self.queue = None;
+        self.source_path = None;
+        self.surface = None;
+        self.dirty = false;
+    }
+
     /// Releases the cached GPU banner surface (e.g. on swapchain suspension); it will
     /// lazily reallocate on the next active frame.
     pub(crate) fn drop_surface(&mut self) {
         self.surface = None;
         self.dirty = true;
     }
+}
+
+/// Loads a `--repro` verification queue from `path` and warps immediately into entry `[1/N]`.
+pub(crate) fn load_repro_queue_from_path(
+    state: &mut AppState,
+    path: &std::path::Path,
+) -> Result<usize, String> {
+    let queue = ReproQueue::load(path).map_err(|err| err.to_string())?;
+    let count = queue.len();
+    tracing::info!(
+        "[Repro] Loaded {} report bundle(s) from '{}'",
+        count,
+        path.display()
+    );
+    state.repro_hud.queue = Some(queue);
+    state.repro_hud.source_path = Some(path.to_path_buf());
+    state.repro_hud.dirty = true;
+    warp_to_current_repro_entry(state);
+    Ok(count)
 }
 
 /// Loads `--repro <path>` during `bootstrap_app_state` and warps immediately into entry `[1/N]`.
@@ -108,18 +153,8 @@ pub(crate) fn apply_cli_repro_boot(state: &mut AppState, cli: &CliArgs) -> bool 
     let Some(ref repro_path) = cli.repro_path else {
         return false;
     };
-    match ReproQueue::load(repro_path) {
-        Ok(queue) => {
-            tracing::info!(
-                "[Repro] Loaded {} report bundle(s) from '{}'",
-                queue.len(),
-                repro_path
-            );
-            state.repro_hud.queue = Some(queue);
-            state.repro_hud.dirty = true;
-            warp_to_current_repro_entry(state);
-            true
-        }
+    match load_repro_queue_from_path(state, std::path::Path::new(repro_path)) {
+        Ok(_) => true,
         Err(err) => {
             tracing::error!(
                 "[Repro] Failed to load --repro queue from '{}': {}",

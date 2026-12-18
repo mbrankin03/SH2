@@ -249,6 +249,18 @@ pub(crate) fn execute_dev_command(state: &mut AppState, cmd: DevCommand) {
             let msg = state.rosetta_tuner.apply_command(sub);
             state.dev_console.push_log(msg);
         }
+        DevCommand::QaTour(arg) => {
+            super::qa_launcher::execute_tour_text_command(state, &arg);
+        }
+        DevCommand::Repro(arg) => {
+            super::qa_launcher::execute_repro_text_command(state, &arg);
+        }
+        DevCommand::Sweep(kind) => {
+            super::qa_launcher::execute_qa_launcher_action(
+                state,
+                sh2_debug::QaLauncherAction::RunSweep(kind),
+            );
+        }
     }
 }
 

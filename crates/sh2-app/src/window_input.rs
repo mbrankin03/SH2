@@ -21,6 +21,12 @@ pub(crate) fn handle_mouse_input(
         crate::bug_reporter_hud::handle_bug_reporter_mouse_click(state, button, pressed);
         return;
     }
+    #[cfg(feature = "dev-tools")]
+    if state.dev_console.enabled && state.dev_console.is_open {
+        let pressed = element_state == ElementState::Pressed;
+        crate::dev_console_hud::handle_dev_console_mouse_click(state, button, pressed);
+        return;
+    }
     let pressed = element_state == ElementState::Pressed;
     if button == MouseButton::Left {
         state.mouse_left_pressed = pressed;
@@ -253,6 +259,13 @@ pub(crate) fn handle_mouse_wheel(state: &mut AppState, delta: MouseScrollDelta) 
         MouseScrollDelta::LineDelta(_, y) => y,
         MouseScrollDelta::PixelDelta(pos) => (pos.y as f32) / 36.0,
     };
+    #[cfg(feature = "dev-tools")]
+    if state.dev_console.enabled && state.dev_console.is_open {
+        if raw_lines.abs() >= 0.1 {
+            crate::dev_console_hud::handle_dev_console_mouse_wheel(state, raw_lines);
+        }
+        return;
+    }
     if !state.menu_ctrl.in_game_active
         || (state.menu_ctrl.pause_menu.is_open
             && state.menu_ctrl.pause_menu.sub_phase == sh2_ui::pause::PauseSubPhase::InOptionsMenu)

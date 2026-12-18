@@ -9,6 +9,7 @@ pub mod grapple_viewer;
 pub mod model_viewer;
 pub mod photo_mode;
 pub mod playtest_overlay;
+pub mod qa_launcher;
 pub mod qa_tour;
 pub mod repro_queue;
 pub mod rosetta_tuner;
@@ -63,6 +64,11 @@ pub use playtest_overlay::{
     PlaytestCameraMode, PlaytestFramePhasesMs, PlaytestLineTone, PlaytestOverlayLine,
     PlaytestOverlaySnapshot, PlaytestOverlayState, PlaytestPlayerLifeState,
     PLAYTEST_MAX_DISPLAYED_SE_IDS, PLAYTEST_MAX_DISPLAYED_TILES,
+};
+pub use qa_launcher::{
+    discover_repro_session_folders, QaBadgeTone, QaLauncherAction, QaLauncherContext,
+    QaLauncherRow, QaLauncherSection, QaLauncherState, QaSweepKind, QaSweepStatus,
+    ReproActiveSummary, ReproSessionFolder, ALL_QA_LAUNCHER_SECTIONS, ALL_QA_SWEEPS,
 };
 pub use qa_tour::{
     ParseQaTourPlaylistError, QaTourPlaylistKind, QaTourSession, QaTourStop, ALL_QA_TOUR_PLAYLISTS,

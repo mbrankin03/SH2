@@ -14,9 +14,8 @@ use sh2_core::events::stage_programs::act2_labyrinth_lake::labyrinth::{
 };
 
 use crate::dev_console::checkpoints::act_flags::{
-    FLAGS_NIGHT_TOWN, FLAGS_POST_ROOM312_TAPE, FLAGS_POST_WOODSIDE_FLASHLIGHT,
-    FLAG_INTRO_TENBOU_DONE, FLAG_INTRO_TOILET_DONE, FLAG_MET_MARIA_ROSEWATER,
-    FLAG_TENBOU_BGM_SWITCH, FLAG_TENBOU_POST_A, FLAG_TENBOU_POST_B,
+    FLAGS_NIGHT_TOWN, FLAGS_POST_ROOM312_TAPE, FLAG_INTRO_TENBOU_DONE, FLAG_INTRO_TOILET_DONE,
+    FLAG_MET_MARIA_ROSEWATER, FLAG_TENBOU_BGM_SWITCH, FLAG_TENBOU_POST_A, FLAG_TENBOU_POST_B,
     FLAG_WOODSIDE_FLASHLIGHT_PICKUP, GEAR_APARTMENTS, GEAR_HOSPITAL, GEAR_LATE_GAME, ITEM_HANDGUN,
     ITEM_HUNTING_RIFLE, ITEM_SHOTGUN,
 };
@@ -31,6 +30,19 @@ const BOSS_PH_STAIRWELL_SPAWNS: &[ScriptedEnemySpawn] = &[ScriptedEnemySpawn {
     yaw_rad: -1.374_44,
     sub_type: 6,
 }];
+
+/// Blue Creek Stairwell Pyramid Head Boss active flags (`FLAGS_POST_WOODSIDE_FLASHLIGHT` +
+/// `flag(529)` which arms the `Act1StageId::ApartStair` boss theme/siren in `EvBgmControl`
+/// `sh2pc.exe` `0x00596640`).
+const FLAGS_PH_STAIRWELL_BOSS: &[usize] = &[
+    FLAG_INTRO_TOILET_DONE,
+    FLAG_INTRO_TENBOU_DONE,
+    FLAG_TENBOU_BGM_SWITCH,
+    FLAG_TENBOU_POST_A,
+    FLAG_TENBOU_POST_B,
+    FLAG_WOODSIDE_FLASHLIGHT_PICKUP,
+    529,
+];
 
 /// Brookhaven Otherworld Flesh Lips active flags (without `FLAG_MARIA_ACCOMPANYING` since Maria
 /// is separated from James during the Examination Room boss fight; sets boss-active `flag 521`
@@ -131,7 +143,7 @@ pub const STOPS_BOSSES: &[QaTourStop] = &[
         cutscene_id: None,
         drop_into_gameplay_after_cutscene: false,
         pre_grant_items: GEAR_APARTMENTS,
-        pre_set_flags: FLAGS_POST_WOODSIDE_FLASHLIGHT,
+        pre_set_flags: FLAGS_PH_STAIRWELL_BOSS,
         flashlight_on: Some(true),
         weapon_equip: Some(ITEM_HANDGUN),
         scripted_boss_spawns: BOSS_PH_STAIRWELL_SPAWNS,

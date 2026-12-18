@@ -14,6 +14,7 @@ use crate::ai::creatures::abstract_daddy::{AbstractDaddyController, PapState};
 use crate::ai::creatures::anim::{
     AbstractDaddyAnimClips, CreatureAnimStateKind, CreatureAnimationController, EddieBossAnimClips,
     FleshLipsAnimClips, MandarinAnimClips, MaryBossAnimClips, PyramidHeadAnimClips,
+    TwinPyramidHeadAnimClips,
 };
 use crate::ai::creatures::eddie::{EdbState, EddieController};
 use crate::ai::creatures::flesh_lips::{FleshLipsController, IkeState};
@@ -23,7 +24,6 @@ use crate::ai::creatures::pyramid_head::{
     PyramidHeadController, RedState, RED_ATTACK_ID_CLEAVE_PC,
 };
 use crate::ai::creatures::twin_pyramid_head::{OniState, TwinPyramidHeadController};
-use crate::animation::AnimationClip;
 
 impl CreatureAnimationController {
     /// Synchronize Abstract Daddy (`chr/pap`, `enPAPAnimeExec` `en_pap.c`) animation from FSM state.
@@ -338,13 +338,14 @@ impl CreatureAnimationController {
         }
     }
 
-    /// Synchronize Twin Pyramid Head (`chr/oni`, `enONIAnimeExec` `en_oni.c`) animation from FSM state.
+    /// Synchronize Twin Pyramid Head (`chr/oni`, `enONIAnimeExec` `en_oni.c`) animation from FSM state,
+    /// using authentic `SLUS_202.28` `EnONIAnime` (`0x0034c690`) -> `oni_anim` (`0x00396ea0`) clips.
     pub fn sync_twin_pyramid_head(&mut self, ctrl: &TwinPyramidHeadController) {
         match ctrl.state {
             OniState::Wait | OniState::Confuse => {
                 self.transition_to(
                     CreatureAnimStateKind::Idle,
-                    PyramidHeadAnimClips::STAND,
+                    TwinPyramidHeadAnimClips::STAND,
                     0.0,
                     None,
                     None,
@@ -352,19 +353,19 @@ impl CreatureAnimationController {
             }
             OniState::Suicide => {
                 // `enONICtrlSuicide` (`SLUS_202.28` `0x0022ac80`): sub_state 0..=1 walks to
-                // `ONI_SUICIDE_POINTS` in the center of `ru25`, then stands for suicide cutscene.
+                // `ONI_SUICIDE_POINTS` in the center of `ru25`, then enters suicide pose.
                 if ctrl.sub_state <= 1 {
                     self.transition_to(
                         CreatureAnimStateKind::Locomotion,
-                        PyramidHeadAnimClips::WALK,
-                        PyramidHeadAnimClips::WALK_ROOT_MOTION_PER_FRAME,
+                        TwinPyramidHeadAnimClips::WALK,
+                        TwinPyramidHeadAnimClips::WALK_ROOT_MOTION_PER_FRAME,
                         None,
                         None,
                     );
                 } else {
                     self.transition_to(
                         CreatureAnimStateKind::Idle,
-                        PyramidHeadAnimClips::STAND,
+                        TwinPyramidHeadAnimClips::SUICIDE,
                         0.0,
                         None,
                         None,
@@ -374,8 +375,8 @@ impl CreatureAnimationController {
             OniState::Wander | OniState::Chase | OniState::BothAttack | OniState::Berserk => {
                 self.transition_to(
                     CreatureAnimStateKind::Locomotion,
-                    PyramidHeadAnimClips::WALK,
-                    PyramidHeadAnimClips::WALK_ROOT_MOTION_PER_FRAME,
+                    TwinPyramidHeadAnimClips::WALK,
+                    TwinPyramidHeadAnimClips::WALK_ROOT_MOTION_PER_FRAME,
                     None,
                     None,
                 );
@@ -383,32 +384,48 @@ impl CreatureAnimationController {
             OniState::Attack => {
                 self.transition_to(
                     CreatureAnimStateKind::AttackPrimary,
-                    PyramidHeadAnimClips::KNIFE_SWING,
+                    TwinPyramidHeadAnimClips::SPEAR_THRUST,
                     0.0,
                     Some((
-                        PyramidHeadAnimClips::ATTACK_HIT_START,
-                        PyramidHeadAnimClips::ATTACK_HIT_END,
+                        TwinPyramidHeadAnimClips::THRUST_HIT_START,
+                        TwinPyramidHeadAnimClips::THRUST_HIT_END,
                     )),
                     None,
                 );
             }
-            OniState::Attack3 => {
-                self.transition_to(
+            OniState::Attack3 => match ctrl.sub_state {
+                // `enONICtrlAttack3` (`SLUS_202.28` `0x0022a2f0`):
+                // sub 0..=1 = wind-up (`SPIN_START`), sub 2 = spin (`SPIN_LOOP`), sub >= 3 = recovery (`SPIN_END`).
+                0..=1 => self.transition_to(
                     CreatureAnimStateKind::AttackSecondary,
-                    PyramidHeadAnimClips::OVERHEAD_EXECUTION,
+                    TwinPyramidHeadAnimClips::SPIN_START,
+                    0.0,
+                    None,
+                    None,
+                ),
+                2 => self.transition_to(
+                    CreatureAnimStateKind::AttackPrimary,
+                    TwinPyramidHeadAnimClips::SPIN_LOOP,
                     0.0,
                     Some((
-                        PyramidHeadAnimClips::ATTACK_HIT_START,
-                        PyramidHeadAnimClips::ATTACK_HIT_END,
+                        TwinPyramidHeadAnimClips::SPIN_HIT_START,
+                        TwinPyramidHeadAnimClips::SPIN_HIT_END,
                     )),
                     None,
-                );
-            }
+                ),
+                _ => self.transition_to(
+                    CreatureAnimStateKind::AttackSecondary,
+                    TwinPyramidHeadAnimClips::SPIN_END,
+                    0.0,
+                    None,
+                    None,
+                ),
+            },
             OniState::Damage => {
                 if self.state() != CreatureAnimStateKind::Flinch {
                     self.transition_to(
                         CreatureAnimStateKind::Flinch,
-                        AnimationClip::new(306, 323, 30.0, false),
+                        TwinPyramidHeadAnimClips::DAMAGE,
                         0.0,
                         None,
                         None,
@@ -419,7 +436,7 @@ impl CreatureAnimationController {
                 if self.state() != CreatureAnimStateKind::Knockdown {
                     self.transition_to(
                         CreatureAnimStateKind::Knockdown,
-                        AnimationClip::new(306, 306, 30.0, false),
+                        TwinPyramidHeadAnimClips::DEAD,
                         0.0,
                         None,
                         None,

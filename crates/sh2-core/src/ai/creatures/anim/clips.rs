@@ -203,6 +203,42 @@ impl PyramidHeadAnimClips {
     pub const OVERHEAD_HIT_END: u32 = attack_hit_window(Self::OVERHEAD_EXECUTION, 51).1;
 }
 
+/// Clip definitions for Twin Pyramid Heads / Spear PH (`chr/oni`, `oni.anm`, 360 frames).
+///
+/// Keyframe ranges extracted 1:1 from `SLUS_202.28` `EnONIAnime` (`0x0034c690`) -> `oni_anim`
+/// (`0x00396ea0`, `enONIAnimeSet` `0x0022b970`, `m3_oni.c:133`).
+pub struct TwinPyramidHeadAnimClips;
+
+impl TwinPyramidHeadAnimClips {
+    /// Standing idle (`EnONIAnime[0]` `0x1519`, frames `0..=17`, 30 fps, looping).
+    pub const STAND: AnimationClip = AnimationClip::new(0, 17, 30.0, true);
+    /// Forward spear march (`EnONIAnime[1]` `0x151a`, frames `18..=63`, 30 fps, looping).
+    pub const WALK: AnimationClip = AnimationClip::new(18, 63, 30.0, true);
+    /// Spear thrust (`EnONIAnime[3]` `0x151b`, frames `64..=102`, 30 fps, single-shot).
+    pub const SPEAR_THRUST: AnimationClip = AnimationClip::new(64, 102, 30.0, false);
+    /// Flinch damage (`EnONIAnime[7]` `0x151c`, frames `103..=127`, 30 fps, single-shot).
+    pub const DAMAGE: AnimationClip = AnimationClip::new(103, 127, 30.0, false);
+    /// Spear spin wind-up (`EnONIAnime[5]` `0x1521`, frames `223..=235`, 30 fps, single-shot).
+    pub const SPIN_START: AnimationClip = AnimationClip::new(223, 235, 30.0, false);
+    /// Spear spin loop (`EnONIAnime[4]` `0x1522`, frames `236..=264`, 30 fps, single-shot per loop).
+    pub const SPIN_LOOP: AnimationClip = AnimationClip::new(236, 264, 30.0, false);
+    /// Spear spin recovery (`EnONIAnime[6]` `0x1523`, frames `265..=277`, 30 fps, single-shot).
+    pub const SPIN_END: AnimationClip = AnimationClip::new(265, 277, 30.0, false);
+    /// Suicide pose (`EnONIAnime[12]` `0x1524`, frames `278..=306`, 30 fps, single-shot).
+    pub const SUICIDE: AnimationClip = AnimationClip::new(278, 306, 30.0, false);
+    /// Dead pose (`EnONIAnime[15]` `0x1527`, frames `358..=359`, 30 fps, single-shot).
+    pub const DEAD: AnimationClip = AnimationClip::new(358, 359, 30.0, false);
+
+    /// Foot-planted walk stride per frame in PS2 world mm (`WALK` 46 frames).
+    pub const WALK_ROOT_MOTION_PER_FRAME: f32 = PyramidHeadAnimClips::WALK_ROOT_MOTION_PER_FRAME;
+    /// Spear thrust hit window (`SH2_ATTACK_LIST[55]` `0x37` `0x00629000`: `64 + 17..=23`).
+    pub const THRUST_HIT_START: u32 = attack_hit_window(Self::SPEAR_THRUST, 55).0;
+    pub const THRUST_HIT_END: u32 = attack_hit_window(Self::SPEAR_THRUST, 55).1;
+    /// Spear spin hit window (`SH2_ATTACK_LIST[56]` `0x38` `0x00629000`: `236 + 0..=28`).
+    pub const SPIN_HIT_START: u32 = attack_hit_window(Self::SPIN_LOOP, 56).0;
+    pub const SPIN_HIT_END: u32 = attack_hit_window(Self::SPIN_LOOP, 56).1;
+}
+
 /// Clip definitions for Abstract Daddy (`chr/pap`, 29 bones, `pap.anm`, 686 frames).
 /// Keyframe ranges correspond 1:1 with authentic PS2/PC `PAP_ANIM` (0x892d90, `pap_anim` 0x6e0018).
 pub struct AbstractDaddyAnimClips;

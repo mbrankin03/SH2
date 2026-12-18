@@ -1,7 +1,7 @@
 //! Headless CPU UI & cutaway renderer orchestrator for `--ui-sweep` (`SH2-382`).
 //!
 //! Renders retail Silent Hill 2 Memo cutaways and Paper Maps directly, and delegates Puzzle
-//! Cutaways, Inventory, and Save/Load screens to [`super::cutaways`].
+//! Cutaways, Inventory, and Save/Load screens to `super::cutaways`.
 
 use std::path::Path;
 

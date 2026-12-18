@@ -1,6 +1,9 @@
 //! GPU surface management and swapchain blitting for the Developer Console GUI overlay.
 
-use sh2_ui::{draw_dev_console_gui, TextRasterizer, DEV_CONSOLE_HEIGHT, DEV_CONSOLE_WIDTH};
+use sh2_ui::{
+    dev_console_viewport_rect, draw_dev_console_gui_with_qa, TextRasterizer, DEV_CONSOLE_HEIGHT,
+    DEV_CONSOLE_WIDTH,
+};
 
 use crate::state::AppState;
 
@@ -82,9 +85,17 @@ pub(crate) fn render_dev_console_if_open(
             || surf.last_stage_id != stage_id
             || surf.last_room_id != room_id;
         if needs_refresh {
-            draw_dev_console_gui(
+            let qa_ctx = sh2_debug::QaLauncherContext {
+                dev_enabled: state.dev_console.enabled,
+                active_tour: state.qa_tour.as_ref(),
+                active_repro: state.repro_hud.active_summary(),
+                assists: &state.dev_assists,
+                cutscene_active: state.drama_demo_session.is_some(),
+            };
+            draw_dev_console_gui_with_qa(
                 &state.dev_console,
-                &state.dev_assists,
+                &state.qa_launcher.launcher,
+                &qa_ctx,
                 stage_id,
                 &room_id,
                 &mut surf.rasterizer,
@@ -120,13 +131,7 @@ pub(crate) fn render_dev_console_if_open(
 
     let win_w = state.surface_config.width.max(1) as f32;
     let win_h = state.surface_config.height.max(1) as f32;
-    let scale = ((win_w * 0.92) / (surf.width as f32))
-        .min((win_h * 0.90) / (surf.height as f32))
-        .clamp(0.5, 1.5);
-    let draw_w = (surf.width as f32 * scale).min(win_w);
-    let draw_h = (surf.height as f32 * scale).min(win_h);
-    let vx = ((win_w - draw_w) * 0.5).max(0.0);
-    let vy = ((win_h - draw_h) * 0.5).max(0.0);
+    let (vx, vy, draw_w, draw_h) = dev_console_viewport_rect(win_w, win_h);
 
     state.blitter.render_ldr_with_bind_group_in_viewport(
         encoder,

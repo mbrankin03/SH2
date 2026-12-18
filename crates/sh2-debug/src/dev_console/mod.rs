@@ -17,7 +17,7 @@ pub use save_pack::{
     build_checkpoint_save_snapshot, generate_act_start_save_pack, generate_checkpoint_save_pack,
 };
 
-/// Active tab inside the Developer Console GUI (`[Tab]` or `1`/`2`/`3` when input is empty).
+/// Active tab inside the Developer Console GUI (`[Tab]` or `1`/`2`/`3`/`4` when input is empty).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum DevConsoleTab {
     /// Curated 24 story checkpoints spanning Act 1, Act 2, Bosses, and Born From a Wish.
@@ -27,16 +27,30 @@ pub enum DevConsoleTab {
     Stages,
     /// Full command reference and global hotkey cheat-sheet.
     Commands,
+    /// In-game QA Launcher for Tours, F10 Repro Queues, Speed Assists, and Sweeps (`SH2-383`).
+    QaLauncher,
 }
 
 impl DevConsoleTab {
-    /// Cycles to the next tab (`Checkpoints -> Stages -> Commands -> Checkpoints`).
+    /// Cycles to the next tab (`Checkpoints -> Stages -> Commands -> QaLauncher -> Checkpoints`).
     #[must_use]
     pub const fn next(self) -> Self {
         match self {
             Self::Checkpoints => Self::Stages,
             Self::Stages => Self::Commands,
-            Self::Commands => Self::Checkpoints,
+            Self::Commands => Self::QaLauncher,
+            Self::QaLauncher => Self::Checkpoints,
+        }
+    }
+
+    /// Cycles to the previous tab (`Checkpoints -> QaLauncher -> Commands -> Stages -> Checkpoints`).
+    #[must_use]
+    pub const fn prev(self) -> Self {
+        match self {
+            Self::Checkpoints => Self::QaLauncher,
+            Self::Stages => Self::Checkpoints,
+            Self::Commands => Self::Stages,
+            Self::QaLauncher => Self::Commands,
         }
     }
 
@@ -47,6 +61,7 @@ impl DevConsoleTab {
             Self::Checkpoints => "CHECKPOINTS",
             Self::Stages => "STAGES (1-58)",
             Self::Commands => "COMMANDS & HOTKEYS",
+            Self::QaLauncher => "QA LAUNCHER",
         }
     }
 }
@@ -143,13 +158,19 @@ impl DevConsoleState {
         self.set_tab(self.active_tab.next());
     }
 
-    /// Number of selectable rows on the active tab.
+    /// Cycles to the previous GUI tab.
+    pub fn cycle_tab_prev(&mut self) {
+        self.set_tab(self.active_tab.prev());
+    }
+
+    /// Number of selectable rows on the active tab (`QaLauncher` rows are supplied dynamically).
     #[must_use]
     pub fn current_list_len(&self) -> usize {
         match self.active_tab {
             DevConsoleTab::Checkpoints => PLAYTEST_CHECKPOINTS.len(),
             DevConsoleTab::Stages => 58,
             DevConsoleTab::Commands => COMMAND_HELP.len(),
+            DevConsoleTab::QaLauncher => 0,
         }
     }
 
@@ -157,10 +178,18 @@ impl DevConsoleState {
     /// for a viewport of `visible_rows`.
     pub fn move_selection(&mut self, delta: isize, visible_rows: usize) {
         let len = self.current_list_len();
-        if len == 0 {
+        self.move_selection_with_len(delta, visible_rows, len);
+    }
+
+    /// Moves the selection cursor by `delta` within a dynamic `list_len` (used by `QaLauncher`).
+    pub fn move_selection_with_len(&mut self, delta: isize, visible_rows: usize, list_len: usize) {
+        if list_len == 0 {
+            self.selected_index = 0;
+            self.scroll_offset = 0;
             return;
         }
-        let next = (self.selected_index as isize + delta).rem_euclid(len as isize) as usize;
+        let clamped_cur = self.selected_index.min(list_len.saturating_sub(1));
+        let next = (clamped_cur as isize + delta).rem_euclid(list_len as isize) as usize;
         self.selected_index = next;
         let vis = visible_rows.max(1);
         if self.selected_index < self.scroll_offset {
@@ -169,6 +198,24 @@ impl DevConsoleState {
             self.scroll_offset = self.selected_index + 1 - vis;
         }
         self.mark_dirty();
+    }
+
+    /// Clamps `selected_index` and `scroll_offset` to fit a dynamic `list_len`.
+    pub fn clamp_selection(&mut self, list_len: usize, visible_rows: usize) {
+        if list_len == 0 {
+            self.selected_index = 0;
+            self.scroll_offset = 0;
+            return;
+        }
+        let vis = visible_rows.max(1);
+        if self.selected_index >= list_len {
+            self.selected_index = list_len - 1;
+        }
+        if self.selected_index < self.scroll_offset {
+            self.scroll_offset = self.selected_index;
+        } else if self.selected_index >= self.scroll_offset + vis {
+            self.scroll_offset = self.selected_index + 1 - vis;
+        }
     }
 
     /// Appends a printable ASCII character to the command input buffer.
@@ -228,6 +275,7 @@ impl DevConsoleState {
                 }))
             }
             DevConsoleTab::Commands => Some(Ok(DevCommand::Help)),
+            DevConsoleTab::QaLauncher => None,
         }
     }
 

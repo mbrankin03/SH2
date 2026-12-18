@@ -154,6 +154,13 @@ pub(crate) fn poll_and_route_gamepad(state: &mut AppState, dt_sec: f32) {
 
     match target {
         GamepadRouteTarget::SuppressedByOverlay => {
+            #[cfg(feature = "dev-tools")]
+            if !bug_reporter_open && dev_console_open {
+                crate::dev_console_hud::handle_dev_console_gamepad(state, &gp, dt_sec);
+            } else {
+                state.pad_menu_repeat.reset();
+            }
+            #[cfg(not(feature = "dev-tools"))]
             state.pad_menu_repeat.reset();
             state.frame_gamepad_snapshot = None;
         }

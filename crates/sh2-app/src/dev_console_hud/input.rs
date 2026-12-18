@@ -4,11 +4,13 @@ use winit::event::{ElementState, KeyEvent};
 use winit::keyboard::{KeyCode, PhysicalKey};
 
 use sh2_debug::{DevCommand, DevConsoleTab};
-use sh2_ui::DEV_CONSOLE_VISIBLE_ROWS;
 
 use crate::state::AppState;
 
 use super::exec::execute_dev_command;
+use super::qa_launcher::{
+    activate_selected_qa_row, active_console_list_metrics, set_qa_launcher_section,
+};
 
 /// Returns `true` when `--dev` gameplay assist hotkeys (`\` Fast-Forward hold, `End` cutscene
 /// jump-to-end) are allowed to activate (live in-game session with no menu or overlay open).
@@ -92,7 +94,9 @@ pub(crate) fn handle_global_dev_hotkeys(
             state.clear_held_gameplay_keys();
             state.dev_console.cheats.noclip_ascend = false;
             state.dev_console.cheats.noclip_descend = false;
-            if !opened {
+            if opened {
+                state.qa_launcher.launcher.refresh_repro_folders();
+            } else {
                 state.dev_console_surface = None;
             }
             state.sync_cursor_grab_for_camera();
@@ -155,30 +159,45 @@ pub(crate) fn handle_dev_console_key_event(state: &mut AppState, key_event: &Key
             }
             KeyCode::Tab => {
                 state.dev_console.cycle_tab();
+                if state.dev_console.active_tab == DevConsoleTab::QaLauncher {
+                    state.qa_launcher.launcher.refresh_repro_folders();
+                }
                 return true;
             }
             KeyCode::ArrowUp => {
-                state
-                    .dev_console
-                    .move_selection(-1, DEV_CONSOLE_VISIBLE_ROWS);
+                let (len, vis) = active_console_list_metrics(state);
+                state.dev_console.move_selection_with_len(-1, vis, len);
                 return true;
             }
             KeyCode::ArrowDown => {
-                state
-                    .dev_console
-                    .move_selection(1, DEV_CONSOLE_VISIBLE_ROWS);
+                let (len, vis) = active_console_list_metrics(state);
+                state.dev_console.move_selection_with_len(1, vis, len);
+                return true;
+            }
+            KeyCode::ArrowLeft
+                if state.dev_console.active_tab == DevConsoleTab::QaLauncher
+                    && state.dev_console.input_buffer.is_empty() =>
+            {
+                let prev = state.qa_launcher.launcher.active_section.prev();
+                set_qa_launcher_section(state, prev);
+                return true;
+            }
+            KeyCode::ArrowRight
+                if state.dev_console.active_tab == DevConsoleTab::QaLauncher
+                    && state.dev_console.input_buffer.is_empty() =>
+            {
+                let next = state.qa_launcher.launcher.active_section.next();
+                set_qa_launcher_section(state, next);
                 return true;
             }
             KeyCode::PageUp => {
-                state
-                    .dev_console
-                    .move_selection(-8, DEV_CONSOLE_VISIBLE_ROWS);
+                let (len, vis) = active_console_list_metrics(state);
+                state.dev_console.move_selection_with_len(-8, vis, len);
                 return true;
             }
             KeyCode::PageDown => {
-                state
-                    .dev_console
-                    .move_selection(8, DEV_CONSOLE_VISIBLE_ROWS);
+                let (len, vis) = active_console_list_metrics(state);
+                state.dev_console.move_selection_with_len(8, vis, len);
                 return true;
             }
             KeyCode::Backspace => {
@@ -186,6 +205,12 @@ pub(crate) fn handle_dev_console_key_event(state: &mut AppState, key_event: &Key
                 return true;
             }
             KeyCode::Enter | KeyCode::NumpadEnter => {
+                if state.dev_console.input_buffer.trim().is_empty()
+                    && state.dev_console.active_tab == DevConsoleTab::QaLauncher
+                {
+                    activate_selected_qa_row(state);
+                    return true;
+                }
                 if let Some(res) = state.dev_console.submit() {
                     match res {
                         Ok(cmd) => execute_dev_command(state, cmd),
@@ -204,6 +229,11 @@ pub(crate) fn handle_dev_console_key_event(state: &mut AppState, key_event: &Key
             }
             KeyCode::Digit3 if state.dev_console.input_buffer.is_empty() => {
                 state.dev_console.set_tab(DevConsoleTab::Commands);
+                return true;
+            }
+            KeyCode::Digit4 if state.dev_console.input_buffer.is_empty() => {
+                state.qa_launcher.launcher.refresh_repro_folders();
+                state.dev_console.set_tab(DevConsoleTab::QaLauncher);
                 return true;
             }
             _ => {}

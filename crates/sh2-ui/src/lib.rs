@@ -42,7 +42,9 @@ pub use credits_attribution::{
     draw_attribution_credits_screen, ATTRIBUTION_CREDITS_SECTIONS, SH2EE_CREDITS_BIK_DURATION_SECS,
 };
 pub use dev_console::{
-    draw_dev_console_gui, DEV_CONSOLE_HEIGHT, DEV_CONSOLE_VISIBLE_ROWS, DEV_CONSOLE_WIDTH,
+    dev_console_viewport_rect, draw_dev_console_gui, draw_dev_console_gui_with_qa,
+    hit_test_dev_console, window_to_dev_console_coords, DevConsoleHitTarget, DEV_CONSOLE_HEIGHT,
+    DEV_CONSOLE_QA_VISIBLE_ROWS, DEV_CONSOLE_VISIBLE_ROWS, DEV_CONSOLE_WIDTH,
 };
 pub use ending_tracker::{
     draw_ending_tracker, draw_ending_tracker_at, measure_ending_tracker, EndingTrackerRect,

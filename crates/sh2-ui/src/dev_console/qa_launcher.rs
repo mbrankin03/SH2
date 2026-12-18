@@ -14,7 +14,7 @@ use super::{
     TEXT_GREEN, TEXT_MUTED, TEXT_RED, TEXT_WHITE,
 };
 
-/// Number of list rows visible in the QA Launcher left pane below its sub-tab strip.
+/// Number of list rows visible in the `native-upgrade` QA Launcher left pane below its sub-tab strip.
 pub const DEV_CONSOLE_QA_VISIBLE_ROWS: usize = 17;
 
 /// Interactive click target returned by [`hit_test_dev_console`].

@@ -23,19 +23,24 @@ pub use qa_launcher::{
     DevConsoleHitTarget, DEV_CONSOLE_QA_VISIBLE_ROWS,
 };
 
-/// Logical pixel width of the Developer Console GUI surface.
+/// Logical pixel width of the `native-upgrade` Developer Console GUI surface (no PS2 counterpart).
 pub const DEV_CONSOLE_WIDTH: usize = 960;
 
-/// Logical pixel height of the Developer Console GUI surface.
+/// Logical pixel height of the `native-upgrade` Developer Console GUI surface (no PS2 counterpart).
 pub const DEV_CONSOLE_HEIGHT: usize = 540;
 
-/// Number of list rows visible in the left scrollable pane on Tabs 1–3.
+/// Number of list rows visible in the `native-upgrade` left scrollable pane on Tabs 1–3.
 pub const DEV_CONSOLE_VISIBLE_ROWS: usize = 18;
 
+/// Header bar height (px) for the `native-upgrade` Developer Console GUI layout.
 pub(crate) const HEADER_H: usize = 32;
+/// Top Y offset (px) for the `native-upgrade` main tab strip (`math-derived` from `HEADER_H`).
 pub(crate) const TAB_Y: usize = HEADER_H + 8;
+/// Top Y offset (px) for the `native-upgrade` split-pane body (`math-derived` from `TAB_Y`).
 pub(crate) const BODY_Y: usize = TAB_Y + 22;
+/// Footer height (px) for the `native-upgrade` output log and command prompt box.
 pub(crate) const FOOTER_H: usize = 112;
+/// Row advance height (px) for the `native-upgrade` scrollable selector lists.
 pub(crate) const ROW_H: usize = 18;
 
 pub(crate) const BG_COLOR: [u8; 4] = [11, 14, 20, 236];

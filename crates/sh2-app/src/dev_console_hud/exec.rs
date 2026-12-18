@@ -19,7 +19,7 @@ pub(crate) fn execute_dev_command(state: &mut AppState, cmd: DevCommand) {
         DevCommand::Help => {
             state.dev_console.set_tab(DevConsoleTab::Commands);
             state.dev_console.push_log(
-                "Commands: cp <name>, warp <1..58> [x y z], room <code>, keys, give <id> [qty], flag <id> [0|1], noclip, god, speed <1|2|4>, skip, heal, savepack",
+                "Commands: cp <name>, warp <1..58>, room <code>, keys, skeleton, god, ohk, speed <1|2|3|4>, cutscene_end, cutscene_seek <pct>, noclip, skip, heal",
             );
         }
         DevCommand::Clear => {
@@ -97,10 +97,15 @@ pub(crate) fn execute_dev_command(state: &mut AppState, cmd: DevCommand) {
             ));
         }
         DevCommand::GodMode(explicit) => {
-            let next = explicit.unwrap_or(!state.dev_console.cheats.god_mode);
+            let next = explicit.unwrap_or(!state.dev_assists.god_mode);
+            state.dev_assists.god_mode = next;
             state.dev_console.cheats.god_mode = next;
-            state.combat_arena.player.god_mode = next;
-            if next {
+            super::assists::sync_dev_assists_to_combat(
+                state.dev_console.enabled,
+                &state.dev_assists,
+                &mut state.combat_arena,
+            );
+            if next && state.dev_console.enabled {
                 state.sim_core.scenario.health = state.sim_core.scenario.max_health;
                 state.combat_arena.player.health = state.sim_core.scenario.health;
                 state.combat_arena.player.max_health = state.sim_core.scenario.max_health;
@@ -117,14 +122,40 @@ pub(crate) fn execute_dev_command(state: &mut AppState, cmd: DevCommand) {
                 if next { "ON" } else { "OFF" }
             ));
         }
+        DevCommand::OneHitKill(explicit) => {
+            let next = explicit.unwrap_or(!state.dev_assists.one_hit_kill);
+            state.dev_assists.one_hit_kill = next;
+            super::assists::sync_dev_assists_to_combat(
+                state.dev_console.enabled,
+                &state.dev_assists,
+                &mut state.combat_arena,
+            );
+            state.dev_console.push_log(format!(
+                "1-Hit Kill [ohk]: {}",
+                if next { "ON" } else { "OFF" }
+            ));
+        }
+        DevCommand::SkeletonKey(explicit) => {
+            let next = explicit.unwrap_or(!state.dev_assists.skeleton_key);
+            state.dev_assists.skeleton_key = next;
+            state.dev_console.push_log(format!(
+                "Skeleton Key [skeleton]: {}",
+                if next {
+                    "ON (locked doors bypassed)"
+                } else {
+                    "OFF"
+                }
+            ));
+        }
         DevCommand::Speed(explicit) => {
             let mult = match explicit {
-                Some(m) => state.dev_console.cheats.set_speed_multiplier(m),
-                None => state.dev_console.cheats.cycle_speed_multiplier(),
+                Some(m) => state.dev_assists.set_sim_speed_multiplier(m),
+                None => state.dev_assists.cycle_sim_speed_multiplier(),
             };
+            state.dev_console.cheats.speed_multiplier = mult;
             state
                 .dev_console
-                .push_log(format!("Move Speed [F7]: {mult:.1}x"));
+                .push_log(format!("Sim Speed [F7]: {mult:.0}x (hold \\ for 4x)"));
         }
         DevCommand::GiveStageKeys => {
             let stage_id = state.sim_core.scenario.current_stage.clamp(1, 58);
@@ -175,6 +206,12 @@ pub(crate) fn execute_dev_command(state: &mut AppState, cmd: DevCommand) {
             state
                 .dev_console
                 .push_log("Skip Cutscene/FMV [F9] requested.");
+        }
+        DevCommand::CutsceneEnd => {
+            super::assists::jump_active_cutscene_to_end(state);
+        }
+        DevCommand::CutsceneSeek(pct) => {
+            super::assists::seek_active_cutscene_percent(state, pct);
         }
         DevCommand::Heal => {
             state.sim_core.scenario.health = state.sim_core.scenario.max_health;
@@ -290,21 +327,26 @@ pub(crate) fn warp_to_stage_raw(
     state.menu_ctrl.revision = state.menu_ctrl.revision.wrapping_add(1);
 }
 
-/// Applies active playtest cheats (God Mode, Noclip free-fly, Speed Multiplier) on the current tick.
+/// Applies active playtest cheats & assists (God Mode, 1-Hit Kill, Noclip free-fly) on the current tick.
 pub(crate) fn apply_dev_cheats_tick(state: &mut AppState, prev_pos: Vec3, dt_sec: f32) {
-    if !state.dev_console.enabled || !state.dev_console.cheats.any_active() {
+    let dev_enabled = state.dev_console.enabled;
+    super::assists::sync_dev_assists_to_combat(
+        dev_enabled,
+        &state.dev_assists,
+        &mut state.combat_arena,
+    );
+    if !dev_enabled {
         return;
     }
 
-    if state.dev_console.cheats.god_mode {
+    if state.dev_assists.god_mode_active(true) {
         state.sim_core.scenario.health = state.sim_core.scenario.max_health;
-        state.combat_arena.player.god_mode = true;
         state.combat_arena.player.health = state.sim_core.scenario.health;
     }
 
     if state.dev_console.cheats.noclip && !state.dev_console.is_open {
         let base_speed = state.dev_console.cheats.free_cam.speed.max(4_000.0);
-        let speed_mm_per_sec = base_speed * state.dev_console.cheats.speed_multiplier;
+        let speed_mm_per_sec = base_speed * state.dev_assists.effective_time_scale(true);
         let boost = if state.key_run_held { 2.5 } else { 1.0 };
         let step = speed_mm_per_sec * boost * dt_sec.clamp(0.0, 0.1);
         let yaw = state.sim_core.scenario.player_yaw;
@@ -347,25 +389,6 @@ pub(crate) fn apply_dev_cheats_tick(state: &mut AppState, prev_pos: Vec3, dt_sec
                 .combat_arena
                 .ai
                 .apply_room_init_insects(stage_id, next_room);
-        }
-        return;
-    }
-
-    let mult = state.dev_console.cheats.speed_multiplier;
-    if mult > 1.05 {
-        let cur_pos = state.sim_core.scenario.player_position;
-        let disp = cur_pos - prev_pos;
-        let horiz = Vec3::new(disp.x, 0.0, disp.z);
-        if horiz.length_squared() > 1e-4 && horiz.length() < 400.0 {
-            let desired = cur_pos + horiz * (mult - 1.0);
-            // Resolve boosted displacement through `.cld` collision so 2x/4x never clips walls.
-            let collided = state.sim_core.collision.resolve_character_movement(
-                cur_pos,
-                desired,
-                &state.sim_core.collision_config,
-            );
-            let yaw = state.sim_core.scenario.player_yaw;
-            state.sim_core.snap_player_transform(collided, yaw);
         }
     }
 }

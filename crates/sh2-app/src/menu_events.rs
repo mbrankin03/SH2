@@ -465,7 +465,13 @@ pub(crate) fn apply_pending_engine_config(state: &mut AppState) {
         if !dev_enabled {
             state.dev_console_surface = None;
             state.rosetta_tuner.active = false;
+            state.dev_assists.reset_to_vanilla();
         }
+        crate::dev_console_hud::sync_dev_assists_to_combat(
+            dev_enabled,
+            &state.dev_assists,
+            &mut state.combat_arena,
+        );
     }
     tracing::info!(
         "[Options] Synced Controls & Camera: Mode={:?}, Cycle={:?}, Shoulder={:?}, Reticle={:?}, FpsFov={}°, Sway={}",

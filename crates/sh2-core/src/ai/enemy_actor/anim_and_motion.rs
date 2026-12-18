@@ -17,23 +17,25 @@ impl EnemyActor {
         }
     }
 
-    /// Feed per-tick skeletal root-motion displacement (`fallback_anim.root_motion_delta().length()`,
-    /// scaled by `anim_speed_q12 / 4096.0`) into `root_motion_mm` for bosses driven by skeletal
-    /// locomotion (`AbstractDaddy`, `Mandarin`, `TwinPyramidHead`; `enMoveExec` `SLUS_202.28` `0x00143aa0`).
+    /// Feed per-tick skeletal root-motion displacement (`fallback_anim.root_motion_delta().length()`)
+    /// into `root_motion_mm` for bosses driven by skeletal locomotion (`AbstractDaddy`, `Mandarin`,
+    /// `TwinPyramidHead`; `enMoveExec` `SLUS_202.28` `0x00143aa0`).
+    ///
+    /// Note: `tick_fallback_anim` already scales `dt` by `anim_speed_q12 / 4096.0` for
+    /// `AbstractDaddy` and `TwinPyramidHead`, so `base_mm` is already Q12-scaled (only `Mandarin`
+    /// still multiplies by `anim_speed_q12 / 4096.0` here).
     pub fn feed_boss_root_motion(&mut self) {
         let base_mm = self.fallback_anim.root_motion_delta().length();
         match &mut self.controller {
             ActiveEnemy::AbstractDaddy(e) => {
-                let scale = (f32::from(e.anim_speed_q12) / 4096.0).max(0.0);
-                e.root_motion_mm = base_mm * scale;
+                e.root_motion_mm = base_mm;
             }
             ActiveEnemy::Mandarin(e) => {
                 let scale = (f32::from(e.anim_speed_q12) / 4096.0).max(0.0);
                 e.root_motion_mm = base_mm * scale;
             }
             ActiveEnemy::TwinPyramidHead(e) => {
-                let scale = (f32::from(e.anim_speed_q12) / 4096.0).max(0.0);
-                e.root_motion_mm = base_mm * scale;
+                e.root_motion_mm = base_mm;
             }
             _ => {}
         }

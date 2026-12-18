@@ -273,10 +273,12 @@ impl FleshLipsController {
             IkeState::Chase => {
                 // Rotates at 0.017453292 rad/f (`1°`, `enIKECtrlChase` `0x001516a0`).
                 self.turn_towards(player_dir, 0.017_453_292 * ticks);
-                self.position.x =
-                    (self.position.x + self.yaw.sin() * speed * dt).clamp(-141_100.0, -138_900.0);
-                self.position.z =
-                    (self.position.z + self.yaw.cos() * speed * dt).clamp(-21_500.0, -18_500.0);
+                self.position.x += self.yaw.sin() * speed * dt;
+                self.position.z += self.yaw.cos() * speed * dt;
+                if self.position.x < -100_000.0 {
+                    self.position.x = self.position.x.clamp(-141_100.0, -138_900.0);
+                    self.position.z = self.position.z.clamp(-21_500.0, -18_500.0);
+                }
 
                 match self.can_see_player_chase(target.position, other_attacking, difficulty) {
                     3 => self.transition(IkeState::Attack2),

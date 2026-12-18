@@ -3,7 +3,6 @@
 //! Drops James directly into every boss encounter with stage-appropriate weapons, ammo,
 //! healing items, story flags, and binary-verified boss spawns from `sh2-core::events::stage_programs`.
 
-use sh2_core::ai::creatures::mary::{BOS_BED_OBSTACLE_PC, BOS_HOVER_CENTER_Y_MM};
 use sh2_core::campaign::ScriptedEnemySpawn;
 use sh2_core::events::stage_programs::act1_bowling_hospital::STAGE22_FLESH_LIPS_SPAWNS;
 use sh2_core::events::stage_programs::act2_labyrinth_lake::eddie_lake::{
@@ -74,16 +73,14 @@ const BOSS_EDDIE_PHASE2_SPAWNS: &[ScriptedEnemySpawn] = &[ScriptedEnemySpawn {
     sub_type: 0x0e,
 }];
 
-/// Lakeview Hotel Roof Mary/Maria Final Boss (`0x0206`, hovering at `BOS_HOVER_CENTER_Y_MM` above
-/// `BOS_BED_OBSTACLE_PC`, `SLUS_202.28` `enBOSMoveExec` `0x00140df0` / `sh2pc.exe` `0x00890050`).
+/// Lakeview Hotel Roof Mary/Maria Final Boss (`0x0206`, `id = 0x11`, `sub_type = 0`) exact spawn
+/// from `sh2pc.exe` `stage_end_recovery` `ev_prog[1]` (`0x0043fce9..0x0043fd01`, `call 0x48f890`:
+/// position vector at `0x007b1388` = `[57098.6015625, -16920.6953125, 57825.5]`, zero-initialized
+/// `.bss` rotation vector at `0x009329b8` -> `yaw_rad = 0.0`).
 const BOSS_MARY_FINAL_SPAWNS: &[ScriptedEnemySpawn] = &[ScriptedEnemySpawn {
     kind: 0x0206,
-    id: 0,
-    position_mm: [
-        BOS_BED_OBSTACLE_PC.0.x,
-        BOS_HOVER_CENTER_Y_MM,
-        BOS_BED_OBSTACLE_PC.0.z,
-    ],
+    id: 0x11,
+    position_mm: [57_098.6, -16_920.695, 57_825.5],
     yaw_rad: 0.0,
     sub_type: 0,
 }];

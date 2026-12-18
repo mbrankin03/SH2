@@ -7,7 +7,8 @@ use crate::dev_console::checkpoints::act_flags::{
 };
 
 use super::catalog_campaign::{
-    gameplay_stop, TOWN_WEST_NIGHT_CC50_POSE, WOODSIDE_ROOM205_AP30_POSE,
+    gameplay_stop, TOWN_WEST_NIGHT_CC50_POSE, WOODSIDE_ROOM202_AP34_POSE,
+    WOODSIDE_ROOM205_AP30_POSE,
 };
 use super::QaTourStop;
 
@@ -131,7 +132,7 @@ pub const STOPS_WOODSIDE: &[QaTourStop] = &[
         "Moth/butterfly swarm, wall hole & flashlight illumination",
         7,
         Some("ap34"),
-        None,
+        Some(WOODSIDE_ROOM202_AP34_POSE),
         GEAR_APARTMENTS,
         FLAGS_POST_WOODSIDE_FLASHLIGHT,
         Some(true),

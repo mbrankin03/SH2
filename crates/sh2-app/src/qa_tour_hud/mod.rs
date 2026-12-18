@@ -6,8 +6,8 @@ mod render;
 
 use std::str::FromStr;
 
-use sh2_core::campaign::{CampaignEffects, DramaDemoTrigger};
-use sh2_core::combat::{CombatMode, WeaponGrip};
+use sh2_core::campaign::{CampaignEffects, CampaignPhase, DramaDemoTrigger};
+use sh2_core::combat::{CombatController, CombatMode, WeaponGrip};
 use sh2_core::cutscene::find_drama_demo_by_id;
 use sh2_core::event_camera::PostSequenceRestorePolicy;
 use sh2_core::events::{EventFlags, PROG_KEY_LEFT, PROG_KEY_RIGHT};
@@ -21,21 +21,32 @@ use crate::state::AppState;
 
 pub(crate) use render::{render_qa_tour_hud_if_active, QaTourSurface};
 
-/// Maps a verified retail `ITEM_CATALOG` weapon item ID (`4, 6, 8, 10, 12..=17`) to [`WeaponGrip`].
-fn weapon_grip_from_item_id(item_id: u8) -> Option<WeaponGrip> {
-    match item_id {
-        4 => Some(WeaponGrip::Handgun),
-        6 => Some(WeaponGrip::Shotgun),
-        8 => Some(WeaponGrip::HuntingRifle),
-        10 => Some(WeaponGrip::MariaRevolver),
-        12 => Some(WeaponGrip::HyperSpray),
-        13 => Some(WeaponGrip::WoodenPlank),
-        14 => Some(WeaponGrip::SteelPipe),
-        15 => Some(WeaponGrip::GreatKnife),
-        16 => Some(WeaponGrip::Chainsaw),
-        17 => Some(WeaponGrip::MariaChineseCleaver),
-        _ => None,
-    }
+/// Firearm grips and their indices in `CombatController::{loaded_rounds, spare_rounds}`.
+const FIREARM_SLOTS: [(usize, WeaponGrip); 4] = [
+    (0, WeaponGrip::Handgun),
+    (1, WeaponGrip::Shotgun),
+    (2, WeaponGrip::HuntingRifle),
+    (3, WeaponGrip::MariaRevolver),
+];
+
+/// Pure input gate ensuring `--qa-tour` shortcuts never fire while Title/Pause/In-Game menus,
+/// Photo Mode, Bug Reporter, or Dev Console are open.
+#[inline]
+#[must_use]
+pub(crate) const fn should_accept_qa_tour_input(
+    in_game_active: bool,
+    pause_menu_open: bool,
+    ingame_menu_open: bool,
+    photo_mode_active: bool,
+    bug_reporter_open: bool,
+    dev_console_open: bool,
+) -> bool {
+    in_game_active
+        && !pause_menu_open
+        && !ingame_menu_open
+        && !photo_mode_active
+        && !bug_reporter_open
+        && !dev_console_open
 }
 
 /// Initializes a `--qa-tour` session from the CLI playlist argument and boots directly into Stop 1.
@@ -52,9 +63,41 @@ pub(crate) fn start_qa_tour_from_cli(state: &mut AppState, playlist_arg: &str) {
     }
 }
 
+/// Resets `CombatController` magazine & spare ammo arrays and loads each granted firearm's
+/// magazine from `InventoryManager`, then syncs legacy scenario inventory views.
+fn reset_and_sync_combat_ammo(state: &mut AppState) {
+    state.combat_arena.player.loaded_rounds = [0; 4];
+    state.combat_arena.player.spare_rounds = [0; 4];
+
+    for (slot_idx, grip) in FIREARM_SLOTS {
+        let Some(weapon_id) = grip.item_id().map(|id| id as u8) else {
+            continue;
+        };
+        let Some(ammo_id) = grip.ammo_item_id().map(|id| id as u8) else {
+            continue;
+        };
+        if !state.sim_core.scenario.inventory_mgr.has_item(weapon_id) {
+            continue;
+        }
+        let avail = u32::from(state.sim_core.scenario.inventory_mgr.count(ammo_id));
+        let loaded = state.combat_arena.player.load_magazine_rounds(grip, avail);
+        if loaded > 0 {
+            state
+                .sim_core
+                .scenario
+                .inventory_mgr
+                .give_raw(ammo_id, -(loaded as i32));
+        }
+        state.combat_arena.player.spare_rounds[slot_idx] =
+            u32::from(state.sim_core.scenario.inventory_mgr.count(ammo_id));
+    }
+
+    state.sim_core.scenario.sync_legacy_views();
+}
+
 /// Loads the currently selected [`QaTourStop`](sh2_debug::QaTourStop) cleanly (even mid-cutscene or
-/// mid-boss-fight), resetting flags/inventory, loading stage/room, spawning bosses, and starting
-/// any configured DramaDemo cutscene.
+/// mid-boss-fight), resetting flags/inventory/ammo, loading stage/room, and queuing post-room-load
+/// boss spawns and DramaDemo cutscenes until async `RoomLoading` finishes.
 pub(crate) fn load_current_qa_tour_stop(state: &mut AppState) {
     let Some((stop, progress_label)) = state
         .qa_tour
@@ -115,12 +158,16 @@ pub(crate) fn load_current_qa_tour_stop(state: &mut AppState) {
         scenario,
     );
 
-    // Re-apply explicit flashlight & weapon loadout after `CampaignRoomController::start_session`.
+    // Re-apply explicit flashlight, weapon loadout, and magazine/spare ammo after `start_session`.
     if let Some(on) = stop.flashlight_on {
         state.sim_core.scenario.flashlight_on = on;
         state.combat_arena.flashlight_on = on;
     }
-    if let Some(grip) = stop.weapon_equip.and_then(weapon_grip_from_item_id) {
+    reset_and_sync_combat_ammo(state);
+    if let Some(grip) = stop
+        .weapon_equip
+        .and_then(CombatController::weapon_grip_from_item_id)
+    {
         state.combat_arena.player.weapon = grip;
         let _ = state.ensure_james_weapon_asset_mut(grip);
         if state.active_maria {
@@ -134,7 +181,39 @@ pub(crate) fn load_current_qa_tour_stop(state: &mut AppState) {
         state.combat_arena.player.weapon = WeaponGrip::None;
     }
 
-    // Inject binary-verified scripted boss spawns for Boss Fights stops.
+    // Defer scripted boss spawns & DramaDemo start until `apply_prepared_room` finishes
+    // `RoomLoading` so neither enemy spawns/GPU models nor the room manifest are wiped.
+    state.qa_tour_pending_post_load = true;
+    let still_loading_room = matches!(
+        state.campaign_orchestrator.as_ref().map(|o| &o.phase),
+        Some(CampaignPhase::RoomLoading { .. })
+    );
+    if !still_loading_room {
+        apply_pending_post_room_load(state);
+    }
+
+    // Force corner HUD banner re-rasterization on the next frame.
+    state.qa_tour_surface = None;
+    tracing::info!("[QA Tour] {progress_label}");
+}
+
+/// Applies deferred `--qa-tour` scripted boss spawns (plus GPU enemy model uploads) and
+/// `DramaDemo` cutscene launch immediately after `apply_prepared_room` completes `RoomLoading`.
+pub(crate) fn apply_pending_post_room_load(state: &mut AppState) {
+    if !state.qa_tour_pending_post_load {
+        return;
+    }
+    state.qa_tour_pending_post_load = false;
+
+    let Some(stop) = state.qa_tour.as_ref().map(QaTourSession::current) else {
+        return;
+    };
+
+    if let Some(on) = stop.flashlight_on {
+        state.sim_core.scenario.flashlight_on = on;
+        state.combat_arena.flashlight_on = on;
+    }
+
     for spawn in stop.scripted_boss_spawns {
         state.combat_arena.ai.apply_scripted_enemy_spawn(spawn);
         if let Some((species, _)) =
@@ -144,9 +223,9 @@ pub(crate) fn load_current_qa_tour_stop(state: &mut AppState) {
         }
     }
 
-    // Launch DramaDemo cutscene immediately for Cutscenes stops (dropping into gameplay after EOF).
     if let Some(cs_id) = stop.cutscene_id {
         if let Some(info) = find_drama_demo_by_id(cs_id) {
+            let (pos, yaw) = stop.resolve_spawn_pose();
             let trigger = DramaDemoTrigger {
                 demo_no: u32::from(info.demo_no),
                 demo_id: Some(info.id),
@@ -167,15 +246,12 @@ pub(crate) fn load_current_qa_tour_stop(state: &mut AppState) {
             );
         }
     }
-
-    // Force corner HUD banner re-rasterization on the next frame.
-    state.qa_tour_surface = None;
-    tracing::info!("[QA Tour] {progress_label}");
 }
 
 /// Handles `PageDown` (Next stop) and `PageUp` (Prev stop) while a `--qa-tour` session is active.
 ///
-/// Returns `true` if the key event was consumed. Does nothing when `state.qa_tour.is_none()`.
+/// Returns `true` if the key event was consumed. Does nothing when `state.qa_tour.is_none()` or
+/// when any menu, Photo Mode, Bug Reporter, or Dev Console is open.
 pub(crate) fn handle_qa_tour_key(
     state: &mut AppState,
     key_code: KeyCode,
@@ -183,6 +259,16 @@ pub(crate) fn handle_qa_tour_key(
     repeat: bool,
 ) -> bool {
     if state.qa_tour.is_none() || !pressed || repeat {
+        return false;
+    }
+    if !should_accept_qa_tour_input(
+        state.menu_ctrl.in_game_active,
+        state.menu_ctrl.pause_menu.is_open,
+        state.ingame_menus.is_any_open(),
+        state.photo_mode.active,
+        state.bug_reporter.is_open,
+        state.dev_console.is_open,
+    ) {
         return false;
     }
     match key_code {
@@ -211,6 +297,16 @@ pub(crate) fn handle_qa_tour_gamepad(state: &mut AppState, gp: &GamepadSnapshot)
     if state.qa_tour.is_none() || !(gp.strafe_left && gp.strafe_right) {
         return false;
     }
+    if !should_accept_qa_tour_input(
+        state.menu_ctrl.in_game_active,
+        state.menu_ctrl.pause_menu.is_open,
+        state.ingame_menus.is_any_open(),
+        state.photo_mode.active,
+        state.bug_reporter.is_open,
+        state.dev_console.is_open,
+    ) {
+        return false;
+    }
     if (gp.dpad_triggered_mask & PROG_KEY_RIGHT) != 0 {
         if let Some(ref mut session) = state.qa_tour {
             session.next();
@@ -226,4 +322,34 @@ pub(crate) fn handle_qa_tour_gamepad(state: &mut AppState, gp: &GamepadSnapshot)
         return true;
     }
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::should_accept_qa_tour_input;
+
+    #[test]
+    fn qa_tour_input_gate_blocks_all_menus_and_overlays() {
+        assert!(should_accept_qa_tour_input(
+            true, false, false, false, false, false
+        ));
+        assert!(!should_accept_qa_tour_input(
+            false, false, false, false, false, false
+        ));
+        assert!(!should_accept_qa_tour_input(
+            true, true, false, false, false, false
+        ));
+        assert!(!should_accept_qa_tour_input(
+            true, false, true, false, false, false
+        ));
+        assert!(!should_accept_qa_tour_input(
+            true, false, false, true, false, false
+        ));
+        assert!(!should_accept_qa_tour_input(
+            true, false, false, false, true, false
+        ));
+        assert!(!should_accept_qa_tour_input(
+            true, false, false, false, false, true
+        ));
+    }
 }

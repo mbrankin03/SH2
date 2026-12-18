@@ -375,6 +375,9 @@ pub(crate) struct AppState {
     /// Active `--qa-tour` interactive guided QA playlist session (`None` during normal gameplay; `SH2-379`).
     #[cfg(feature = "dev-tools")]
     pub qa_tour: Option<sh2_debug::QaTourSession>,
+    /// Deferred post-`RoomLoading` hook for `--qa-tour` boss spawns and `DramaDemo` start (`SH2-379`).
+    #[cfg(feature = "dev-tools")]
+    pub qa_tour_pending_post_load: bool,
     /// Lazy GPU texture surface for the `--qa-tour` corner HUD banner (`None` while inactive; `SH2-379`).
     #[cfg(feature = "dev-tools")]
     pub qa_tour_surface: Option<crate::qa_tour_hud::QaTourSurface>,

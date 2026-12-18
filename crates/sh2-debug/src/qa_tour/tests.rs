@@ -129,6 +129,27 @@ fn woodside_room_205_stop_preserves_authentic_no_flashlight_state() {
 }
 
 #[test]
+fn woodside_room_202_ap34_stops_land_inside_butterfly_room_bounds() {
+    use sh2_core::ai::creatures::insects::ROOM_APART_E2F_BUTTERFLY_ID;
+    use sh2_core::campaign::room_name::room_name_for_stage_pos;
+
+    for playlist in [QaTourPlaylistKind::Campaign, QaTourPlaylistKind::WoodSide] {
+        let stop = playlist
+            .stops()
+            .iter()
+            .find(|s| s.room_id == Some("ap34"))
+            .expect("Room 202 ap34 stop must exist");
+        let (pos, _) = stop.resolve_spawn_pose();
+        assert_eq!(
+            room_name_for_stage_pos(stop.stage_id, pos),
+            ROOM_APART_E2F_BUTTERFLY_ID,
+            "Room 202 stop '{}' must spawn inside Room 202 (0x16), got pos={pos:?}",
+            stop.id
+        );
+    }
+}
+
+#[test]
 fn session_navigation_wraps_cleanly_and_formats_labels() {
     let mut session = QaTourSession::new(QaTourPlaylistKind::BlueCreek);
     assert_eq!(session.len(), 3);

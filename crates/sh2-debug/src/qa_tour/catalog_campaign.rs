@@ -6,6 +6,8 @@
 
 use std::f32::consts::PI;
 
+use sh2_core::ai::creatures::insects::APART_E2F_INSECT_HOME_POS_MM;
+
 use crate::dev_console::checkpoints::act_flags::{
     FLAGS_NIGHT_TOWN, FLAGS_POST_INTRO, FLAGS_POST_ROOM312_TAPE, FLAGS_POST_ROSEWATER_MARIA,
     FLAGS_POST_WOODSIDE_FLASHLIGHT, GEAR_APARTMENTS, GEAR_HOSPITAL, GEAR_LATE_GAME, GEAR_OPENING,
@@ -17,6 +19,18 @@ use super::QaTourStop;
 /// Binary-verified Wood Side Room 205 (`ap30`) spawn pose (`crates/sh2-core/src/campaign/replay/routes.rs`,
 /// `stg_apart_e2f` `sh2pc.exe` `0x008e2d88`).
 pub(super) const WOODSIDE_ROOM205_AP30_POSE: ([f32; 3], f32) = ([-20_000.0, 0.0, 20_800.0], PI);
+
+/// Binary-verified Wood Side Room 202 / Butterfly Room (`ap34`, `room_name == 0x16`) floor spawn
+/// pose derived from `APART_E2F_INSECT_HOME_POS_MM` (`sh2pc.exe` `EvRoomInit` `0x0059ba68` /
+/// `0x008e3254`: `[-22800.0, -700.0, 59200.0]`).
+pub(super) const WOODSIDE_ROOM202_AP34_POSE: ([f32; 3], f32) = (
+    [
+        APART_E2F_INSECT_HOME_POS_MM[0],
+        0.0,
+        APART_E2F_INSECT_HOME_POS_MM[2],
+    ],
+    0.0,
+);
 
 /// Binary-verified Stage 14 `cc50` spawn pose outside Brookhaven Hospital (`sh2pc.exe` `0x008da6b0`,
 /// `Stage 14 ev[11]` -> `(-98875.0, 0.0, 42068.2)`).
@@ -122,7 +136,7 @@ pub const STOPS_CAMPAIGN: &[QaTourStop] = &[
         "Butterfly/moth swarm insects, flashlight shadow & wall hole",
         7,
         Some("ap34"),
-        None,
+        Some(WOODSIDE_ROOM202_AP34_POSE),
         GEAR_APARTMENTS,
         FLAGS_POST_WOODSIDE_FLASHLIGHT,
         Some(true),

@@ -522,6 +522,8 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
         #[cfg(feature = "dev-tools")]
         qa_tour: None,
         #[cfg(feature = "dev-tools")]
+        qa_tour_pending_post_load: false,
+        #[cfg(feature = "dev-tools")]
         qa_tour_surface: None,
         skin_matrices_scratch: Vec::with_capacity(128),
         mirror_skin_matrices_scratch: Vec::with_capacity(128),

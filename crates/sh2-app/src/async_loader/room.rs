@@ -355,6 +355,8 @@ pub(crate) fn apply_prepared_room_load(
         }
         orch.notify_room_assets_loaded();
     }
+    #[cfg(feature = "dev-tools")]
+    crate::qa_tour_hud::apply_pending_post_room_load(state);
     state.last_frame = std::time::Instant::now();
     seeded_outdoor_block.map(|(area, block_no, _)| (area, block_no))
 }

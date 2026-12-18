@@ -523,6 +523,12 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
         photo_mode_hud: crate::photo_mode_hud::PhotoModeHudState::default(),
         #[cfg(feature = "dev-tools")]
         rosetta_tuner: sh2_debug::RosettaTunerState::default(),
+        #[cfg(feature = "dev-tools")]
+        qa_tour: None,
+        #[cfg(feature = "dev-tools")]
+        qa_tour_pending_post_load: false,
+        #[cfg(feature = "dev-tools")]
+        qa_tour_surface: None,
         skin_matrices_scratch: Vec::with_capacity(128),
         mirror_skin_matrices_scratch: Vec::with_capacity(128),
         enemy_skin_snapshots_scratch: Vec::with_capacity(32),
@@ -544,7 +550,9 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
     state.apply_texture_quality(configured_tex_quality);
     #[cfg(feature = "dev-tools")]
     {
-        if let Some(ref cp_query) = cli.initial_checkpoint {
+        if let Some(ref tour_playlist) = cli.qa_tour_playlist {
+            crate::qa_tour_hud::start_qa_tour_from_cli(&mut state, tour_playlist);
+        } else if let Some(ref cp_query) = cli.initial_checkpoint {
             crate::dev_console_hud::execute_dev_command(
                 &mut state,
                 sh2_debug::DevCommand::Checkpoint(cp_query.clone()),

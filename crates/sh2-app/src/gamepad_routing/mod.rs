@@ -433,6 +433,12 @@ pub(crate) fn suppresses_gameplay_hotkeys_for_phase(
 }
 
 fn route_gameplay_hotkeys_or_store(state: &mut AppState, gp: GamepadSnapshot) {
+    #[cfg(feature = "dev-tools")]
+    if crate::qa_tour_hud::handle_qa_tour_gamepad(state, &gp) {
+        state.frame_gamepad_snapshot = None;
+        return;
+    }
+
     if state.is_3d_gameplay_room() {
         // `SLUS_202.28` `EventMain` (`0x001a7810`, `Event/event.c:258-302`):
         // suppress Pause/Inventory/Map hotkeys while player is dying/dead, in Game Over,

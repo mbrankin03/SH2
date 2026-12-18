@@ -372,6 +372,12 @@ pub(crate) struct AppState {
     /// E3 2001 Rosetta Stone (`SLPM_123.45`) live fog/light/gamma/noise tuners (`SH2-288`).
     #[cfg(feature = "dev-tools")]
     pub rosetta_tuner: sh2_debug::RosettaTunerState,
+    /// Active `--qa-tour` interactive guided QA playlist session (`None` during normal gameplay; `SH2-379`).
+    #[cfg(feature = "dev-tools")]
+    pub qa_tour: Option<sh2_debug::QaTourSession>,
+    /// Lazy GPU texture surface for the `--qa-tour` corner HUD banner (`None` while inactive; `SH2-379`).
+    #[cfg(feature = "dev-tools")]
+    pub qa_tour_surface: Option<crate::qa_tour_hud::QaTourSurface>,
     pub skin_matrices_scratch: Vec<[[f32; 4]; 4]>,
     pub mirror_skin_matrices_scratch: Vec<[[f32; 4]; 4]>,
     /// Reusable per-frame enemy skinning snapshots and skinned matrix slots (`SH2-296`).

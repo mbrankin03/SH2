@@ -181,6 +181,16 @@ impl ApplicationHandler for SilentHillApp {
                     }
 
                     #[cfg(feature = "dev-tools")]
+                    if crate::qa_tour_hud::handle_qa_tour_key(
+                        state,
+                        key_code,
+                        pressed,
+                        key_event.repeat,
+                    ) {
+                        return;
+                    }
+
+                    #[cfg(feature = "dev-tools")]
                     if crate::dev_console_hud::handle_global_dev_hotkeys(
                         state,
                         key_code,

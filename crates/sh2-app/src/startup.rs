@@ -84,6 +84,12 @@ pub(crate) fn handle_cli_early_exit_commands(cli_args: &CliArgs) {
     }
 
     #[cfg(feature = "dev-tools")]
+    if cli_args.qa_tour_list {
+        print!("{}", sh2_debug::QaTourPlaylistKind::format_playlist_list());
+        std::process::exit(0);
+    }
+
+    #[cfg(feature = "dev-tools")]
     if cli_args.generate_save_pack {
         let cfg_path = std::path::Path::new("config.json");
         let cfg = sh2_core::config::AppConfig::load_from_file(cfg_path);

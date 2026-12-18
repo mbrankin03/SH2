@@ -236,6 +236,8 @@ pub(super) fn present_to_surface(
                 &mut encoder,
                 &surface_view,
             );
+            #[cfg(feature = "dev-tools")]
+            crate::qa_tour_hud::render_qa_tour_hud_if_active(state, &mut encoder, &surface_view);
         }
 
         // If single-screen Status/Inventory, Paper Map, or Memo Reader is active, render it

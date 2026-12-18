@@ -4,8 +4,7 @@
 //! using `sh2-core`'s stage programs, `DrawEnvData` fake-spotlight evaluator, `sh2-app`'s live
 //! clustered-light builder, lifecycle hooks, and post-cutscene flag writers:
 //! 1. Room 205 (`ap30`) Flashlight pickup (`ev_prog[14]`) suppresses BOTH `evaluate_room_fake_spot`
-//!    AND `sh2-app`'s live `build_clustered_light_inputs` BG spotlight (`sh2pc.exe`
-//!    `0x0059bae0..0x0059bafd`, `SH2-374`).
+//!    AND `sh2-app`'s live `build_clustered_light_inputs` BG spotlight (`stg_apart_e2f`, `SH2-374`).
 //! 2. Wood Side Room 202 Butterfly Hole (`ev_prog[8]`) grants Clock Key (`ACT1_ITEM_CLOCK_KEY`)
 //!    and sets `ACT1_FLAG_BUTTERFLY_HOLE_TAKEN`.
 //! 3. Wood Side Courtyard Canned Juice (`ev_prog[4]`) & `ACT1_FLAG_CANNED_JUICE_DROPPED` advances
@@ -48,19 +47,19 @@ use sh2_renderer::light::{ClusterLightKind, SpotlightUniforms};
 
 use crate::rooms::combat_arena::camera_wiring::clustered_lights::build_clustered_light_inputs;
 
-/// Retail Room `0x17` (`ap30`, Wood Side Room 205) numeric room ID (`sh2pc.exe` `0x0059bae1`).
+/// Retail Room `0x17` (`ap30`, Wood Side Room 205) numeric room ID (`stg_apart_e2f.c`, `sh2-core` `stages_act1`).
 const ROOM_APART_E2F_ROOM205_ID: u16 = 0x17;
-/// Retail Stage 7 (`stg_apart_e2f.c`) `ev_prog[14]` (`sh2pc.exe` `0x0059b490`): Room 205 Flashlight pickup.
+/// Retail Stage 7 (`stg_apart_e2f.c`) `ev_prog[14]`: Room 205 Flashlight pickup (`sh2-core` `stages_act1`).
 const STG7_PROG_FLASHLIGHT_PICKUP: u8 = 14;
-/// Retail Stage 7 (`stg_apart_e2f.c`) `ev_prog[8]` (`sh2pc.exe` `0x0059ae50`): Room 202 Butterfly Hole.
+/// Retail Stage 7 (`stg_apart_e2f.c`) `ev_prog[8]`: Room 202 Butterfly Hole (`sh2-core` `stages_act1`).
 const STG7_PROG_BUTTERFLY_HOLE: u8 = 8;
-/// Retail Stage 12 (`stg_apart_stair.c`) `ev_prog[4]` (`sh2pc.exe` `0x00596430`): Canned Juice pickup.
+/// Retail Stage 12 (`stg_apart_stair.c`) `ev_prog[4]`: Canned Juice pickup (`sh2-core` `stages_act1`).
 const STG12_PROG_CANNED_JUICE: u8 = 4;
 /// Retail `ITEM_CATALOG` ID for the Pocket Flashlight (`sh2pc.exe` `0x01f7a7e0 & 0x40000`).
 const ITEM_ID_FLASHLIGHT: u8 = 18;
 /// Retail Stage 7 `ev_prog[14]` `FUN_004a8be0(2, 1)` Mannequin wake `(kind, wake_flag)` pair.
 const MKN_WAKE_KIND_PAIR: (u8, u8) = (2, 1);
-/// Retail Stage 13 (`stg_apart_out.c`) courtyard numeric room ID (`0x05`, `sh2pc.exe` `0x005958a0`).
+/// Retail Stage 13 (`stg_apart_out.c`) courtyard numeric room ID (`0x05`, `sh2-core` `stages_act1`).
 const ROOM_APART_OUT_COURTYARD_ID: u8 = 0x05;
 /// Retail `ApartOut` trash chute map model ID (`0x2e`, `sh2pc.exe` `stg_apart_out.c`).
 const MODEL_APART_OUT_TRASH_CHUTE: u8 = 0x2e;
@@ -72,7 +71,7 @@ const FLAG_APART_LOBBY_MODEL_HIDE: usize = 25;
 const ROOM_BLUE_CREEK_STAIR_ID: u8 = 0x20;
 const MODEL_BLUE_CREEK_DOOR: u8 = 0x6e;
 const FLAG_BLUE_CREEK_MODEL_HIDE: usize = 26;
-/// Retail Stage 8 (`stg_apart_e3fw.c`) `kagikeri` `demo_no` (`9`, `sh2pc.exe` `0x00599b10`) & completion flag (`67`).
+/// Retail Stage 8 (`stg_apart_e3fw.c`) `kagikeri` `demo_no` (`9`) & completion flag (`67`, `sh2-core` `stages_act1`).
 const DEMO_NO_KAGIKERI: u32 = 9;
 const FLAG_KAGIKERI_DONE: usize = 67;
 
@@ -134,7 +133,7 @@ fn run_stage_prog(
 }
 
 /// Check 1: Room 205 (`ap30`) Flashlight pickup suppresses BOTH `evaluate_room_fake_spot` AND
-/// `sh2-app`'s live `build_clustered_light_inputs` BG spotlight (`sh2pc.exe` `0x0059bae0..0x0059bafd`).
+/// `sh2-app`'s live `build_clustered_light_inputs` BG spotlight (`stg_apart_e2f`, `SH2-374`).
 fn check_room205_flashlight_spotlight() -> ProgressionFlagCheckEntry {
     let stage_id = u16::from(Act1StageId::ApartE2f as u8);
     let before = evaluate_room_fake_spot(stage_id, "ap30", ROOM_APART_E2F_ROOM205_ID, false);

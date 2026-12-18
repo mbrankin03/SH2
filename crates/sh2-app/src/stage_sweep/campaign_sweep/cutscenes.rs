@@ -39,9 +39,9 @@ use sh2_core::simulation::SimulationCore;
 
 use super::doors::evaluate_floor_ground;
 
-/// Retail Stage 38 (`stg_boat.c`) `ev_prog[1]` (`sh2pc.exe` `0x0057db50`) boat boarding `demo_no`.
+/// Retail Stage 38 (`stg_boat.c`) `ev_prog[1]` boat boarding `demo_no` (`sh2-core` DramaDemo catalog).
 const DEMO_NO_BOAT_BOARD: u16 = 76;
-/// Retail Stage 38 (`stg_boat.c`) `ev_prog[2]` (`sh2pc.exe` `0x0057dc70`) hotel dock `demo_no`.
+/// Retail Stage 38 (`stg_boat.c`) `ev_prog[2]` hotel dock `demo_no` (`sh2-core` DramaDemo catalog).
 const DEMO_NO_BOAT_DOCK: u16 = 77;
 /// First *Born from a Wish* stage ID (`Act2StageId::WishHeavensNight` = `53`, `sh2pc.exe` `0x008c5de0`).
 const STAGE_BFW_FIRST_ID: u16 = 53;

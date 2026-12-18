@@ -6,6 +6,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use super::checks::{FramingBorderMetrics, SfxDispatchCheckEntry, UiAnomalyFlag};
+use crate::stage_sweep::report::escape_html;
 
 /// Single rendered resolution variant of a UI / cutaway screen.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -113,21 +114,6 @@ pub fn write_ui_sweep_reports(out_dir: &Path, summary: &UiSweepSummary) -> Resul
         .map_err(|e| format!("Failed writing ui_sweep index.html: {e}"))?;
 
     Ok(())
-}
-
-fn escape_html(raw: &str) -> String {
-    let mut out = String::with_capacity(raw.len());
-    for ch in raw.chars() {
-        match ch {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            '\'' => out.push_str("&#39;"),
-            _ => out.push(ch),
-        }
-    }
-    out
 }
 
 fn build_ui_contact_sheet_html(summary: &UiSweepSummary) -> String {

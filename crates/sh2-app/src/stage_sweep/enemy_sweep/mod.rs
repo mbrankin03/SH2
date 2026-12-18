@@ -20,8 +20,8 @@ use sh2_assets::AssetPathResolver;
 use sh2_renderer::{RenderContext, RendererConfig};
 
 pub use gliding::{
-    check_clip_gliding, evaluate_gliding_from_poses, pose_max_bone_delta, GlidingCheckConfig,
-    GlidingCheckResult,
+    check_clip_gliding, check_live_controller_gliding, evaluate_controller_gliding,
+    evaluate_gliding_from_poses, pose_max_bone_delta, GlidingCheckConfig, GlidingCheckResult,
 };
 pub use render::{enemy_clip_catalog, enemy_display_name, EnemyClipSpec};
 pub use report::{write_enemy_sweep_reports, EnemyClipAuditEntry, EnemySweepSummary};
@@ -150,8 +150,13 @@ pub fn run_enemy_sweep(config: &EnemySweepConfig) -> Result<EnemySweepSummary, S
         let (gpu_mesh, tex_bgs) = render::compile_enemy_gpu_mesh(&ctx, &model);
         render::configure_enemy_studio_camera(&ctx, &model);
 
+        let live_loco_gliding =
+            check_live_controller_gliding(spec.key, &model, &bind_locals, &anm, &config.gliding);
+        let mut live_checked = false;
+
         for clip_spec in enemy_clip_catalog(spec.key, anm.frames.len()) {
-            let (strip_w, strip_h, strip_rgba, silhouette_px) = render::render_enemy_motion_strip(
+            let strip_rel = format!("strips/{}_{}.png", spec.code, clip_spec.label);
+            let render_res = render::render_enemy_motion_strip(
                 &ctx,
                 &staging,
                 &model,
@@ -162,39 +167,65 @@ pub fn run_enemy_sweep(config: &EnemySweepConfig) -> Result<EnemySweepSummary, S
                 clip_spec.clip,
                 config.strip_frames,
             );
-            let strip_rel = format!("strips/{}_{}.png", spec.code, clip_spec.label);
-            let save_res = save_rgba_png(
-                &config.out_dir.join(&strip_rel),
-                strip_w,
-                strip_h,
-                &strip_rgba,
-            );
 
-            let gliding_res = check_clip_gliding(
-                &model,
-                &bind_locals,
-                &anm,
-                clip_spec.clip,
-                clip_spec.root_motion_mm_per_frame,
-                &config.gliding,
-            );
+            let gliding_res = if clip_spec.is_locomotion && !live_checked {
+                live_checked = true;
+                // Flag gliding if EITHER the raw clip OR the live `CreatureAnimationController`
+                // locomotion sync exhibits static bones with world displacement (`SH2-373`).
+                let raw = check_clip_gliding(
+                    &model,
+                    &bind_locals,
+                    &anm,
+                    clip_spec.clip,
+                    clip_spec.root_motion_mm_per_frame,
+                    &config.gliding,
+                );
+                if live_loco_gliding.is_gliding {
+                    live_loco_gliding
+                } else {
+                    raw
+                }
+            } else {
+                check_clip_gliding(
+                    &model,
+                    &bind_locals,
+                    &anm,
+                    clip_spec.clip,
+                    clip_spec.root_motion_mm_per_frame,
+                    &config.gliding,
+                )
+            };
 
             let mut note = None;
             let mut passed = true;
-            if let Err(err) = save_res {
-                passed = false;
-                note = Some(err);
-            } else if silhouette_px < 40 {
-                passed = false;
-                note = Some(format!(
-                    "Invisible/empty render silhouette ({silhouette_px} non-bg pixels)"
-                ));
-            } else if clip_spec.is_locomotion && gliding_res.is_gliding {
-                passed = false;
-                note = Some(format!(
-                    "GLIDING INVARIANT VIOLATION: root displaced {:.1}mm while max_bone_delta={:.4}",
-                    gliding_res.total_root_displacement_mm, gliding_res.max_bone_delta
-                ));
+            match render_res {
+                Err(err) => {
+                    passed = false;
+                    note = Some(err);
+                }
+                Ok((strip_w, strip_h, strip_rgba, silhouette_px)) => {
+                    let save_res = save_rgba_png(
+                        &config.out_dir.join(&strip_rel),
+                        strip_w,
+                        strip_h,
+                        &strip_rgba,
+                    );
+                    if let Err(err) = save_res {
+                        passed = false;
+                        note = Some(err);
+                    } else if silhouette_px < 40 {
+                        passed = false;
+                        note = Some(format!(
+                            "Invisible/empty render silhouette ({silhouette_px} non-bg pixels)"
+                        ));
+                    } else if clip_spec.is_locomotion && gliding_res.is_gliding {
+                        passed = false;
+                        note = Some(format!(
+                            "GLIDING INVARIANT VIOLATION: root displaced {:.1}mm while max_bone_delta={:.4}",
+                            gliding_res.total_root_displacement_mm, gliding_res.max_bone_delta
+                        ));
+                    }
+                }
             }
 
             clips_out.push(EnemyClipAuditEntry {

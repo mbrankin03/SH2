@@ -6,6 +6,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use super::gliding::GlidingCheckResult;
+use crate::stage_sweep::report::escape_html;
 
 /// Audit record for one `(enemy, animation_clip)` 6-frame motion strip.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -95,21 +96,6 @@ pub fn write_enemy_sweep_reports(
         .map_err(|e| format!("Failed writing enemy_sweep index.html: {e}"))?;
 
     Ok(())
-}
-
-fn escape_html(raw: &str) -> String {
-    let mut out = String::with_capacity(raw.len());
-    for ch in raw.chars() {
-        match ch {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            '\'' => out.push_str("&#39;"),
-            _ => out.push(ch),
-        }
-    }
-    out
 }
 
 fn build_enemy_motion_gallery_html(summary: &EnemySweepSummary) -> String {

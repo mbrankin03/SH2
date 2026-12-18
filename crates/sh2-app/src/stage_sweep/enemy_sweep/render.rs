@@ -9,6 +9,7 @@ use sh2_core::ai::creatures::anim::{
     AbstractDaddyAnimClips, CreeperAnimClips, FleshLipsAnimClips, LyingFigureAnimClips,
     MandarinAnimClips, MannequinAnimClips, MaryBossAnimClips, NurseAnimClips, PyramidHeadAnimClips,
 };
+use sh2_core::ai::npcs::EddieBossAnimClips;
 use sh2_core::animation::AnimationClip;
 use sh2_renderer::fog::FogUniforms;
 use sh2_renderer::light::SpotlightUniforms;
@@ -140,20 +141,38 @@ pub fn enemy_clip_catalog(key: EnemyModelKey, anm_frame_count: usize) -> Vec<Ene
                 root_motion_mm_per_frame: 0.0,
             },
         ],
-        EnemyModelKey::Oni => vec![
-            EnemyClipSpec {
-                label: "walk",
-                clip: clamp(AnimationClip::new(0, 29, 30.0, true)),
-                is_locomotion: true,
-                root_motion_mm_per_frame: PyramidHeadAnimClips::WALK_ROOT_MOTION_PER_FRAME,
-            },
-            EnemyClipSpec {
-                label: "spear_attack",
-                clip: clamp(AnimationClip::new(30, 80, 30.0, false)),
-                is_locomotion: false,
-                root_motion_mm_per_frame: 0.0,
-            },
-        ],
+        EnemyModelKey::Oni => {
+            // Verified 1:1 from `SLUS_202.28` `oni_anim` (`0x00396ea0`):
+            // - `[1]` (`aid 5401`, 18 frames, speed `2048` = 30 fps): Idle `0..=17`
+            // - `[2]` (`aid 5402`, 46 frames, speed `2048` = 30 fps): Walk `18..=63`
+            // - `[3]` (`aid 5403`, 39 frames, speed `2048` = 30 fps): Spear Attack `64..=102`
+            // Foot-planted stride uses `enONIGetWalkSpeed` (`0x0022bcd0`, Normal `0x0034c868 = 1.0`)
+            // and `CreatureAnimationController::sync_twin_pyramid_head` (`boss_anim_sync.rs:319`).
+            const ONI_IDLE: AnimationClip = AnimationClip::from_ps2_speed(0, 17, 2048, true);
+            const ONI_WALK: AnimationClip = AnimationClip::from_ps2_speed(18, 63, 2048, true);
+            const ONI_SPEAR_ATTACK: AnimationClip =
+                AnimationClip::from_ps2_speed(64, 102, 2048, false);
+            vec![
+                EnemyClipSpec {
+                    label: "idle",
+                    clip: clamp(ONI_IDLE),
+                    is_locomotion: false,
+                    root_motion_mm_per_frame: 0.0,
+                },
+                EnemyClipSpec {
+                    label: "walk",
+                    clip: clamp(ONI_WALK),
+                    is_locomotion: true,
+                    root_motion_mm_per_frame: PyramidHeadAnimClips::WALK_ROOT_MOTION_PER_FRAME,
+                },
+                EnemyClipSpec {
+                    label: "spear_attack",
+                    clip: clamp(ONI_SPEAR_ATTACK),
+                    is_locomotion: false,
+                    root_motion_mm_per_frame: 0.0,
+                },
+            ]
+        }
         EnemyModelKey::Pap => vec![
             EnemyClipSpec {
                 label: "walk",
@@ -226,14 +245,20 @@ pub fn enemy_clip_catalog(key: EnemyModelKey, anm_frame_count: usize) -> Vec<Ene
         ],
         EnemyModelKey::Edi => vec![
             EnemyClipSpec {
-                label: "walk_cycle",
-                clip: clamp(AnimationClip::new(0, 29, 30.0, true)),
+                label: "walk",
+                clip: clamp(EddieBossAnimClips::WALK),
                 is_locomotion: true,
-                root_motion_mm_per_frame: 12.0,
+                root_motion_mm_per_frame: EddieBossAnimClips::WALK_ROOT_MOTION_PER_FRAME,
             },
             EnemyClipSpec {
-                label: "action",
-                clip: clamp(AnimationClip::new(30, 65, 30.0, false)),
+                label: "shoot_revolver",
+                clip: clamp(EddieBossAnimClips::SHOOT_REVOLVER),
+                is_locomotion: false,
+                root_motion_mm_per_frame: 0.0,
+            },
+            EnemyClipSpec {
+                label: "melee_punch",
+                clip: clamp(EddieBossAnimClips::MELEE_PUNCH),
                 is_locomotion: false,
                 root_motion_mm_per_frame: 0.0,
             },
@@ -341,7 +366,10 @@ pub(super) fn render_enemy_motion_strip(
     tex_bgs: &[Arc<wgpu::BindGroup>],
     clip: AnimationClip,
     strip_frames: usize,
-) -> (u32, u32, Vec<u8>, usize) {
+) -> Result<(u32, u32, Vec<u8>, usize), String> {
+    if anm.frames.is_empty() {
+        return Err("Animation file contains 0 frames".to_string());
+    }
     let w = ctx.config.width;
     let h = ctx.config.height;
     let count = strip_frames.max(1);
@@ -349,7 +377,7 @@ pub(super) fn render_enemy_motion_strip(
     let mut strip_rgba = vec![0u8; (strip_w * h * 4) as usize];
     let row_bytes = (w * 4) as usize;
     let strip_row_bytes = (strip_w * 4) as usize;
-    let last_valid = anm.frames.len().saturating_sub(1);
+    let last_valid = anm.frames.len() - 1;
     let start = (clip.start_frame as usize).min(last_valid);
     let end = (clip.end_frame as usize).min(last_valid).max(start);
 
@@ -362,12 +390,16 @@ pub(super) fn render_enemy_motion_strip(
             (slot as f32) / ((count - 1) as f32)
         };
         let fi = (start + ((t * (end - start) as f32).round() as usize)).min(last_valid);
-        let pose = evaluate_pose(&model.parents, bind_locals, &anm.frames[fi]);
+        let frame_data = anm
+            .frames
+            .get(fi)
+            .ok_or_else(|| format!("Animation frame index {fi} out of bounds"))?;
+        let pose = evaluate_pose(&model.parents, bind_locals, frame_data);
         let skin = compute_skin_matrices_with_inv(&pose, &model.inv_initial_matrices);
         let draws = [(gpu_mesh, skin.as_slice(), Some(tex_bgs))];
         ctx.render_scene(None, None, &draws);
 
-        let frame = readback_ldr_rgba(ctx, staging);
+        let frame = readback_ldr_rgba(ctx, staging)?;
         let bg = [frame[0], frame[1], frame[2]];
         let lit = frame
             .as_chunks::<4>()
@@ -394,7 +426,7 @@ pub(super) fn render_enemy_motion_strip(
         }
     }
 
-    (strip_w, h, strip_rgba, max_silhouette_px)
+    Ok((strip_w, h, strip_rgba, max_silhouette_px))
 }
 
 /// Allocates a reusable GPU->CPU readback staging buffer for `ctx.ldr_output_texture`.
@@ -408,7 +440,7 @@ pub(super) fn create_readback_staging(ctx: &RenderContext) -> wgpu::Buffer {
     })
 }
 
-fn readback_ldr_rgba(ctx: &RenderContext, staging: &wgpu::Buffer) -> Vec<u8> {
+fn readback_ldr_rgba(ctx: &RenderContext, staging: &wgpu::Buffer) -> Result<Vec<u8>, String> {
     let w = ctx.config.width;
     let h = ctx.config.height;
     let unpadded_bpr = w * 4;
@@ -448,7 +480,9 @@ fn readback_ldr_rgba(ctx: &RenderContext, staging: &wgpu::Buffer) -> Vec<u8> {
         let _ = tx.send(res);
     });
     ctx.device.poll(wgpu::Maintain::Wait);
-    let _ = rx.recv();
+    rx.recv()
+        .map_err(|e| format!("GPU readback channel closed before map_async completed: {e}"))?
+        .map_err(|e| format!("GPU staging buffer map_async failed: {e:?}"))?;
 
     let mapped = slice.get_mapped_range();
     let mut out = Vec::with_capacity((w * h * 4) as usize);
@@ -458,5 +492,5 @@ fn readback_ldr_rgba(ctx: &RenderContext, staging: &wgpu::Buffer) -> Vec<u8> {
     }
     drop(mapped);
     staging.unmap();
-    out
+    Ok(out)
 }

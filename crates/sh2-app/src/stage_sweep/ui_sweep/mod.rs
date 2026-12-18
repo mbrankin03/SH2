@@ -6,6 +6,7 @@
 //! dispatch/resolution checks, and writes `report.json` + `index.html`.
 
 pub mod checks;
+mod cutaways;
 pub mod render;
 pub mod report;
 

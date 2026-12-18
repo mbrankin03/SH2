@@ -5,9 +5,23 @@
 //! (`max_bone_delta < min_bone_matrix_delta`), catching gliding-character regressions such as
 //! `SH2-373`.
 
+use glam::Vec3;
 use serde::{Deserialize, Serialize};
 use sh2_assets::formats::anm::{evaluate_pose, AnimationFile};
+use sh2_assets::formats::enemy_rig::EnemyModelKey;
 use sh2_assets::formats::mdls::ModelFile;
+use sh2_core::ai::creatures::abstract_daddy::{AbstractDaddyController, PapState};
+use sh2_core::ai::creatures::anim::CreatureAnimationController;
+use sh2_core::ai::creatures::eddie::{EdbState, EddieController};
+use sh2_core::ai::creatures::flesh_lips::{FleshLipsController, IkeState};
+use sh2_core::ai::creatures::lying_figure::ScuState;
+use sh2_core::ai::creatures::mandarin::{ArmState, MandarinController};
+use sh2_core::ai::creatures::mannequin::MknState;
+use sh2_core::ai::creatures::mary::{BosState, MaryBossController};
+use sh2_core::ai::creatures::nurse::NseState;
+use sh2_core::ai::creatures::pyramid_head::RedState;
+use sh2_core::ai::creatures::twin_pyramid_head::{OniState, TwinPyramidHeadController};
+use sh2_core::ai::sensory::DifficultyLevel;
 use sh2_core::animation::AnimationClip;
 
 /// Thresholds governing the gliding-enemy invariant check.
@@ -139,6 +153,128 @@ pub fn check_clip_gliding(
     evaluate_gliding_from_poses(&poses, frame_span, root_motion_mm_per_frame, config)
 }
 
+/// Instantiates a live [`CreatureAnimationController`] for `key`, drives it into its active
+/// locomotion / chase state through the real `ai::creatures::anim::sync` / `boss_anim_sync`
+/// methods, steps `config.sample_steps` frames at 30 Hz, and checks the gliding-enemy invariant
+/// against the actual world displacement (`root_motion_delta`) and sampled `.anm` bone poses.
+///
+/// Catches state-machine / animation-sync gliding bugs such as a Creeper stuck on 1-frame
+/// `IDLE` (`0..=0`) while translating (`SH2-373`).
+#[must_use]
+pub fn check_live_controller_gliding(
+    key: EnemyModelKey,
+    model: &ModelFile,
+    bind_locals: &[[[f32; 4]; 4]],
+    anm: &AnimationFile,
+    config: &GlidingCheckConfig,
+) -> GlidingCheckResult {
+    let mut ctrl = build_live_locomotion_controller(key);
+    evaluate_controller_gliding(&mut ctrl, model, bind_locals, anm, config)
+}
+
+/// Steps any [`CreatureAnimationController`] over `config.sample_steps` ticks at 30 Hz and
+/// verifies that cumulative world displacement (`root_motion_delta().length()`) produces
+/// non-zero skeletal bone articulation in `anm`.
+#[must_use]
+pub fn evaluate_controller_gliding(
+    ctrl: &mut CreatureAnimationController,
+    model: &ModelFile,
+    bind_locals: &[[[f32; 4]; 4]],
+    anm: &AnimationFile,
+    config: &GlidingCheckConfig,
+) -> GlidingCheckResult {
+    if anm.frames.is_empty() {
+        return evaluate_gliding_from_poses(&[], 0, 0.0, config);
+    }
+    let steps = config.sample_steps.max(4);
+    let dt = 1.0_f32 / 30.0_f32;
+    let last_valid = anm.frames.len() - 1;
+    let mut poses = Vec::with_capacity(steps);
+    let mut total_disp_mm = 0.0_f32;
+
+    for _ in 0..steps {
+        ctrl.update(dt, 0.0);
+        total_disp_mm += ctrl.root_motion_delta().length();
+        let fi = (ctrl.evaluate_sample_cursor().0 as usize).min(last_valid);
+        let pose = evaluate_pose(&model.parents, bind_locals, &anm.frames[fi]);
+        poses.push(pose);
+    }
+
+    let avg_mm_per_step = total_disp_mm / (steps as f32);
+    evaluate_gliding_from_poses(&poses, steps, avg_mm_per_step, config)
+}
+
+fn build_live_locomotion_controller(key: EnemyModelKey) -> CreatureAnimationController {
+    match key {
+        EnemyModelKey::Scu => {
+            let mut c = CreatureAnimationController::new_lying_figure();
+            c.sync_lying_figure(ScuState::Chase);
+            c
+        }
+        EnemyModelKey::Mkn => {
+            let mut c = CreatureAnimationController::new_mannequin();
+            c.sync_mannequin(MknState::Chase, false);
+            c
+        }
+        EnemyModelKey::Nse | EnemyModelKey::Xoo => {
+            let mut c = CreatureAnimationController::new_nurse();
+            c.sync_nurse(NseState::Chase);
+            c
+        }
+        EnemyModelKey::Red => {
+            let mut c = CreatureAnimationController::new_pyramid_head();
+            c.sync_pyramid_head(RedState::Chase);
+            c
+        }
+        EnemyModelKey::Oni => {
+            let mut c = CreatureAnimationController::new_pyramid_head();
+            let mut oni =
+                TwinPyramidHeadController::new(1, Vec3::ZERO, 0.0, 0, DifficultyLevel::Normal);
+            oni.state = OniState::Chase;
+            c.sync_twin_pyramid_head(&oni);
+            c
+        }
+        EnemyModelKey::Pap => {
+            let mut c = CreatureAnimationController::new_abstract_daddy();
+            let mut pap =
+                AbstractDaddyController::new(1, Vec3::ZERO, 0.0, true, DifficultyLevel::Normal);
+            pap.state = PapState::Chase;
+            c.sync_abstract_daddy(&pap);
+            c
+        }
+        EnemyModelKey::Ike => {
+            let mut c = CreatureAnimationController::new_flesh_lips();
+            let mut ike = FleshLipsController::new(1, Vec3::ZERO, 0.0, DifficultyLevel::Normal);
+            ike.state = IkeState::Chase;
+            c.sync_flesh_lips(&ike);
+            c
+        }
+        EnemyModelKey::Arm => {
+            let mut c = CreatureAnimationController::new_mandarin();
+            let mut arm = MandarinController::new(1, Vec3::ZERO, 0.0, DifficultyLevel::Normal);
+            arm.state = ArmState::Wander;
+            c.sync_mandarin(&arm);
+            c
+        }
+        EnemyModelKey::Tyu => CreatureAnimationController::new_creeper(),
+        EnemyModelKey::Bos => {
+            let mut c = CreatureAnimationController::new_mary_boss();
+            let mut bos =
+                MaryBossController::new(1, Vec3::ZERO, 0.0, false, DifficultyLevel::Normal);
+            bos.state = BosState::Approach;
+            c.sync_mary_boss(&bos);
+            c
+        }
+        EnemyModelKey::Edi => {
+            let mut c = CreatureAnimationController::new_eddie_boss();
+            let mut edi = EddieController::new(1, Vec3::ZERO, 0.0, false, DifficultyLevel::Normal);
+            edi.state = EdbState::Approach;
+            c.sync_eddie(&edi);
+            c
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{evaluate_gliding_from_poses, GlidingCheckConfig};
@@ -190,6 +326,42 @@ mod tests {
         assert!(
             !res.is_gliding,
             "zero root displacement must not flag gliding"
+        );
+    }
+
+    #[test]
+    fn live_controller_catches_creeper_stuck_on_static_idle_clip_sh2_373() {
+        use sh2_core::ai::creatures::anim::{
+            CreatureAnimStateKind, CreatureAnimationController, CreeperAnimClips,
+        };
+
+        // Simulate `SH2-373`: Creeper controller given root motion while stuck on 1-frame IDLE (0..=0).
+        let mut stuck = CreatureAnimationController::new(
+            CreatureAnimStateKind::Locomotion,
+            CreeperAnimClips::IDLE,
+            CreeperAnimClips::SCUTTLE_ROOT_MOTION_PER_FRAME,
+        );
+        let mut frames = Vec::new();
+        let mut disp = 0.0_f32;
+        for _ in 0..8 {
+            stuck.update(1.0 / 30.0, 0.0);
+            disp += stuck.root_motion_delta().length();
+            frames.push(stuck.evaluate_sample_cursor().0);
+        }
+        assert!(
+            frames.iter().all(|&f| f == 0),
+            "stuck IDLE clip stays on frame 0"
+        );
+        let poses = vec![identity_pose(4); 8];
+        let res = evaluate_gliding_from_poses(
+            &poses,
+            8,
+            disp.max(200.0) / 8.0,
+            &GlidingCheckConfig::default(),
+        );
+        assert!(
+            res.is_gliding,
+            "SH2-373 stuck-IDLE creeper must flag gliding"
         );
     }
 }

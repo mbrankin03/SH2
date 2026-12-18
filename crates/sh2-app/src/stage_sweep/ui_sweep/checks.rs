@@ -11,6 +11,8 @@ use serde::{Deserialize, Serialize};
 use sh2_assets::AssetPathResolver;
 use sh2_audio::MenuAudioBank;
 use sh2_core::events::EventFlags;
+use sh2_core::InventoryManager;
+use sh2_ui::inventory::{CornerButton, InventoryFocus, InventoryPlayerSnapshot, InventoryScreen};
 use sh2_ui::map::{PaperMapViewer, CHIZU_PAPER_SE_ID};
 use sh2_ui::memo::MemoReader;
 use sh2_ui::menu::{MenuNavAction, MenuSoundCue, SaveAvailability, TitlePhase, TitleStateMachine};
@@ -290,7 +292,71 @@ pub fn run_menu_sfx_dispatch_checks(resolver: &AssetPathResolver) -> Vec<SfxDisp
     let (map_cancel, _) = map.handle_nav(MenuNavAction::Cancel, &flags);
     push_cue_check(&mut results, "map:Cancel", MenuSoundCue::Cancel, map_cancel);
 
+    // 6. Live `ingame_menus` routing path checks (`trace_inventory_nav_sfx_dispatch`):
+    //    verifies single-SFX emission and catches duplicate Confirm dispatches like `SH2-372`.
+    let mut inv_mgr = InventoryManager::new();
+    inv_mgr.restore_items(&[(1, 1), (4, 1), (6, 1)]);
+    let mut inv_screen = InventoryScreen::new();
+    inv_screen.open(&inv_mgr);
+    let inv_snap = InventoryPlayerSnapshot {
+        hp: 100.0,
+        max_hp: 100.0,
+        has_any_memo: true,
+        ..Default::default()
+    };
+
+    let (carousel_cues, _) = crate::ingame_menus::trace_inventory_nav_sfx_dispatch(
+        &mut inv_screen,
+        &inv_mgr,
+        &inv_snap,
+        MenuNavAction::Right,
+    );
+    results.push(evaluate_single_sfx_dispatch(
+        "ingame_menus:InventoryCarouselRight",
+        MenuSoundCue::CursorMove,
+        &carousel_cues,
+    ));
+
+    inv_screen.focus = InventoryFocus::Corner(CornerButton::Memo);
+    let (open_memo_cues, _) = crate::ingame_menus::trace_inventory_nav_sfx_dispatch(
+        &mut inv_screen,
+        &inv_mgr,
+        &inv_snap,
+        MenuNavAction::Confirm,
+    );
+    results.push(evaluate_single_sfx_dispatch(
+        "ingame_menus:InventoryOpenMemo(SH2-372)",
+        MenuSoundCue::Confirm,
+        &open_memo_cues,
+    ));
+
     results
+}
+
+/// Evaluates a collected slice of emitted [`MenuSoundCue`]s against an expected single cue,
+/// flagging duplicate emissions (e.g. `[Confirm, Confirm]`, `SH2-372`) or missing/mismatched cues.
+#[must_use]
+pub fn evaluate_single_sfx_dispatch(
+    name: &str,
+    expected: MenuSoundCue,
+    emitted: &[MenuSoundCue],
+) -> SfxDispatchCheckEntry {
+    let passed = emitted.len() == 1 && emitted[0] == expected;
+    let observed = if emitted.is_empty() {
+        "None (0 cues)".to_string()
+    } else if emitted.len() > 1 {
+        format!("DUPLICATE ({} cues): {emitted:?}", emitted.len())
+    } else {
+        format!("{:?}", emitted[0])
+    };
+    SfxDispatchCheckEntry {
+        check_name: name.to_string(),
+        expected_se_id: None,
+        expected_cue: format!("single {expected:?}"),
+        observed,
+        passed,
+        flag: (!passed).then_some(UiAnomalyFlag::SfxDispatchMismatch),
+    }
 }
 
 fn push_cue_check(
@@ -383,5 +449,28 @@ mod tests {
         let metrics = analyze_frame_borders(&frame, 640, 480);
         let flags = evaluate_ui_framing(&metrics, 640, 480, false);
         assert!(flags.is_empty());
+    }
+
+    #[test]
+    fn detects_duplicate_confirm_sfx_dispatch_sh2_372() {
+        use super::evaluate_single_sfx_dispatch;
+        use sh2_ui::menu::MenuSoundCue;
+
+        let dup = evaluate_single_sfx_dispatch(
+            "ingame_menus:InventoryOpenMemo",
+            MenuSoundCue::Confirm,
+            &[MenuSoundCue::Confirm, MenuSoundCue::Confirm],
+        );
+        assert!(!dup.passed);
+        assert_eq!(dup.flag, Some(UiAnomalyFlag::SfxDispatchMismatch));
+        assert!(dup.observed.contains("DUPLICATE"));
+
+        let single = evaluate_single_sfx_dispatch(
+            "ingame_menus:InventoryCarouselRight",
+            MenuSoundCue::CursorMove,
+            &[MenuSoundCue::CursorMove],
+        );
+        assert!(single.passed);
+        assert_eq!(single.flag, None);
     }
 }

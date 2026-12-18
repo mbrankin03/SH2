@@ -171,6 +171,43 @@ pub(crate) fn handle_options_from_inventory_key(state: &mut AppState, key_code: 
     emit_menu_sound(state, sound, "Inventory Options");
 }
 
+/// Returns any secondary [`MenuSoundCue`] emitted by `apply_inventory_action` after
+/// `InventoryScreen::handle_nav` already emitted its primary cue (`ingame_menus/mod.rs:280`).
+///
+/// Shared between `open_memo_reader` and `--ui-sweep` SFX dispatch auditing (`SH2-382`) so
+/// duplicate-emission regressions like `SH2-372` are detected through the live dispatch path.
+pub(crate) const fn inventory_action_secondary_sound(
+    action: &InventoryAction,
+) -> Option<MenuSoundCue> {
+    match action {
+        InventoryAction::OpenMemo => Some(MenuSoundCue::Confirm),
+        _ => None,
+    }
+}
+
+/// Executes one `InventoryScreen::handle_nav` step through the exact `ingame_menus` sound
+/// dispatch sequence (`input.rs:142-148` + `apply_inventory_action`), collecting every non-`None`
+/// [`MenuSoundCue`] emitted for a single navigation action (`SH2-382`).
+#[cfg(feature = "dev-tools")]
+pub(crate) fn trace_inventory_nav_sfx_dispatch(
+    inventory: &mut sh2_ui::inventory::InventoryScreen,
+    inv_mgr: &sh2_core::InventoryManager,
+    snapshot: &sh2_ui::inventory::InventoryPlayerSnapshot,
+    nav: sh2_ui::menu::MenuNavAction,
+) -> (Vec<MenuSoundCue>, InventoryAction) {
+    let (primary_cue, action) = inventory.handle_nav(nav, inv_mgr, snapshot);
+    let mut emitted = Vec::new();
+    if primary_cue != MenuSoundCue::None {
+        emitted.push(primary_cue);
+    }
+    if let Some(secondary) = inventory_action_secondary_sound(&action) {
+        if secondary != MenuSoundCue::None {
+            emitted.push(secondary);
+        }
+    }
+    (emitted, action)
+}
+
 pub(crate) fn apply_inventory_action(state: &mut AppState, action: InventoryAction) {
     match action {
         InventoryAction::None => {}

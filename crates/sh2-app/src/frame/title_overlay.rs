@@ -97,13 +97,23 @@ pub(super) fn render_title_menu_overlay(
     } else {
         state.ps2_ui_viewport()
     };
-    // Aspect-preserving UV crop for `sh2e/pic/etc/start00.tex` (`2732×2048` = 4:3) so it fills
-    // 4:3, 16:9, 21:9, and 32:9 ultrawide windows natively without horizontal stretching or
-    // black pillarbars (`native-upgrade`, SH2-385).
+    // Aspect-preserving UV framing for `sh2e/pic/etc/start00.tex` (`2732×2048` = 4:3):
+    // - Up to 16:9 (`MAX_CROP_ASPECT`), crop vertically to fill cleanly without stretching.
+    // - Wider than 16:9 (21:9, 2.6:1, 32:9 ultrawide), hold the 16:9 vertical scale so the baked
+    //   "SILENT HILL 2" title logo stays 1:1 proportional to the UI menu font (never over-zoomed
+    //   or clipped at the top) and extend U beyond `[0, 1]` using the blitter's `ClampToEdge`
+    //   sampler so the dark edge mist fills the ultrawide wings seamlessly (`native-upgrade`, SH2-385).
     const TEX_ASPECT: f32 = 2732.0 / 2048.0;
+    const MAX_CROP_ASPECT: f32 = 16.0 / 9.0;
     let win_aspect = win_w / win_h;
-    let (u0, v0, u1, v1) = if win_aspect >= TEX_ASPECT {
-        let v_span = (TEX_ASPECT / win_aspect).clamp(0.45, 1.0);
+    let (u0, v0, u1, v1) = if win_aspect > MAX_CROP_ASPECT {
+        let v_span = (TEX_ASPECT / MAX_CROP_ASPECT).clamp(0.75, 1.0);
+        let v_pad = (1.0 - v_span) * 0.5;
+        let u_span = win_aspect / MAX_CROP_ASPECT;
+        let u_pad = (1.0 - u_span) * 0.5;
+        (u_pad, v_pad, 1.0 - u_pad, 1.0 - v_pad)
+    } else if win_aspect >= TEX_ASPECT {
+        let v_span = (TEX_ASPECT / win_aspect).clamp(0.75, 1.0);
         let pad = (1.0 - v_span) * 0.5;
         (0.0f32, pad, 1.0f32, 1.0 - pad)
     } else {

@@ -19,6 +19,10 @@ pub struct CliArgs {
     pub generate_save_pack: bool,
     /// Runs the automated 58-stage headless smoke & SVG floorplan sweep, writing `report.json` + `index.html` into the target directory.
     pub smoke_sweep_out_dir: Option<String>,
+    /// Runs the automated campaign sweep (door/warp transitions, DramaDemo cutscene exits, and progression flags, `SH2-381`).
+    pub campaign_sweep_out_dir: Option<String>,
+    /// Enables optional headless GPU non-void frame checks during `--campaign-sweep`.
+    pub campaign_sweep_gpu: bool,
     /// Runs the autonomous 214-room headless `wgpu` visual, luminance & `16x16`-tile oscillation sweep (`SH2-290`).
     pub visual_sweep_out_dir: Option<String>,
     /// Optional comma-separated room/target ID filter for `--visual-sweep-all-rooms`.
@@ -58,6 +62,8 @@ impl CliArgs {
         let mut initial_checkpoint = None;
         let mut generate_save_pack = false;
         let mut smoke_sweep_out_dir = None;
+        let mut campaign_sweep_out_dir = None;
+        let mut campaign_sweep_gpu = false;
         let mut visual_sweep_out_dir = None;
         let mut visual_sweep_rooms = Vec::new();
         let mut visual_sweep_max_rooms = None;
@@ -105,6 +111,22 @@ impl CliArgs {
                 } else {
                     dir.to_string()
                 });
+            } else if arg == "--campaign-sweep" {
+                let dir = if i + 1 < args.len() && !args[i + 1].as_ref().starts_with("--") {
+                    i += 1;
+                    args[i].as_ref().to_string()
+                } else {
+                    "target/campaign_sweep".to_string()
+                };
+                campaign_sweep_out_dir = Some(dir);
+            } else if let Some(dir) = arg.strip_prefix("--campaign-sweep=") {
+                campaign_sweep_out_dir = Some(if dir.is_empty() {
+                    "target/campaign_sweep".to_string()
+                } else {
+                    dir.to_string()
+                });
+            } else if arg == "--campaign-sweep-gpu" {
+                campaign_sweep_gpu = true;
             } else if arg == "--visual-sweep-all-rooms" {
                 let dir = if i + 1 < args.len() && !args[i + 1].as_ref().starts_with("--") {
                     i += 1;
@@ -354,6 +376,8 @@ impl CliArgs {
             initial_checkpoint,
             generate_save_pack,
             smoke_sweep_out_dir,
+            campaign_sweep_out_dir,
+            campaign_sweep_gpu,
             visual_sweep_out_dir,
             visual_sweep_rooms,
             visual_sweep_max_rooms,
@@ -463,6 +487,35 @@ mod tests {
 
         let empty_equals = CliArgs::parse_from_slice(&["sh2-app", "--repro="]);
         assert_eq!(empty_equals.repro_path, None);
+    }
+
+    #[test]
+    fn parses_campaign_sweep_flags() {
+        let explicit = CliArgs::parse_from_slice(&[
+            "sh2-app",
+            "--campaign-sweep",
+            "reports/campaign",
+            "--campaign-sweep-gpu",
+        ]);
+        assert_eq!(
+            explicit.campaign_sweep_out_dir.as_deref(),
+            Some("reports/campaign")
+        );
+        assert!(explicit.campaign_sweep_gpu);
+
+        let eq_form = CliArgs::parse_from_slice(&["sh2-app", "--campaign-sweep=target/out_dir"]);
+        assert_eq!(
+            eq_form.campaign_sweep_out_dir.as_deref(),
+            Some("target/out_dir")
+        );
+        assert!(!eq_form.campaign_sweep_gpu);
+
+        let default_form = CliArgs::parse_from_slice(&["sh2-app", "--campaign-sweep"]);
+        assert_eq!(
+            default_form.campaign_sweep_out_dir.as_deref(),
+            Some("target/campaign_sweep")
+        );
+        assert!(!default_form.campaign_sweep_gpu);
     }
 
     #[test]

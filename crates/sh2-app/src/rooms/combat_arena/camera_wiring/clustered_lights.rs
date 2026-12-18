@@ -28,6 +28,68 @@ pub(super) fn sync_clustered_lights(
     }
     let hero_pcss_shadows = video.shadow_quality == sh2_core::config::ShadowQualityMode::NativePcss;
 
+    let mut lights = build_clustered_light_inputs(
+        spot_uniforms,
+        draw_env,
+        demo_lights,
+        has_active_spotlight_cone,
+        is_james_chest_flashlight,
+        shadow_opacity,
+        hero_pcss_shadows,
+    );
+
+    // 5. Optional native-upgrade VFX dynamic point lights (strictly gated off in Vanilla PS2 mode,
+    // `SH2-283`): Angela staircase flickering fire bounce (`enable_fire_heat_haze`) and metallic
+    // bullet impact spark micro-flashes (`enable_spark_flash_lights`).
+    let video_cfg = &state.menu_ctrl.options_menu.original_config.video;
+    if video_cfg.enable_fire_heat_haze {
+        if let Some(fire_light) = state
+            .vfx
+            .fire_phenomenon
+            .as_ref()
+            .and_then(|f| f.flickering_point_light(true))
+        {
+            lights.push(ClusteredLightInput {
+                kind: ClusterLightKind::Point,
+                position_mm: fire_light.position,
+                color: fire_light.color,
+                near_mm: fire_light.near_mm,
+                far_mm: fire_light.far_mm,
+                casts_shadow: false,
+                ..Default::default()
+            });
+        }
+    }
+    if video_cfg.enable_spark_flash_lights {
+        for fl in state.vfx.impact_sparks.active_flash_lights(true) {
+            lights.push(ClusteredLightInput {
+                kind: ClusterLightKind::Point,
+                position_mm: fl.position,
+                color: fl.color,
+                near_mm: fl.near_mm,
+                far_mm: fl.far_mm,
+                casts_shadow: false,
+                ..Default::default()
+            });
+        }
+    }
+
+    state.render_ctx.update_clustered_lights(&lights);
+}
+
+/// Pure builder assembling binary-sourced clustered light inputs (primary spotlight, `.dds`
+/// cutscene lights, `DrawEnvData` BG spotlights, and room point lights) without requiring a live
+/// GPU context.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn build_clustered_light_inputs(
+    spot_uniforms: &SpotlightUniforms,
+    draw_env: Option<&DrawEnvData>,
+    demo_lights: Option<&[DemoLightState]>,
+    has_active_spotlight_cone: bool,
+    is_james_chest_flashlight: bool,
+    shadow_opacity: f32,
+    hero_pcss_shadows: bool,
+) -> Vec<ClusteredLightInput> {
     let mut lights = Vec::with_capacity(16);
 
     // 1. Hero Slot 0 (`2048x2048`): primary forward spotlight cone (James flashlight or active BG/demo spot)
@@ -188,41 +250,5 @@ pub(super) fn sync_clustered_lights(
         }
     }
 
-    // 5. Optional native-upgrade VFX dynamic point lights (strictly gated off in Vanilla PS2 mode,
-    // `SH2-283`): Angela staircase flickering fire bounce (`enable_fire_heat_haze`) and metallic
-    // bullet impact spark micro-flashes (`enable_spark_flash_lights`).
-    let video_cfg = &state.menu_ctrl.options_menu.original_config.video;
-    if video_cfg.enable_fire_heat_haze {
-        if let Some(fire_light) = state
-            .vfx
-            .fire_phenomenon
-            .as_ref()
-            .and_then(|f| f.flickering_point_light(true))
-        {
-            lights.push(ClusteredLightInput {
-                kind: ClusterLightKind::Point,
-                position_mm: fire_light.position,
-                color: fire_light.color,
-                near_mm: fire_light.near_mm,
-                far_mm: fire_light.far_mm,
-                casts_shadow: false,
-                ..Default::default()
-            });
-        }
-    }
-    if video_cfg.enable_spark_flash_lights {
-        for fl in state.vfx.impact_sparks.active_flash_lights(true) {
-            lights.push(ClusteredLightInput {
-                kind: ClusterLightKind::Point,
-                position_mm: fl.position,
-                color: fl.color,
-                near_mm: fl.near_mm,
-                far_mm: fl.far_mm,
-                casts_shadow: false,
-                ..Default::default()
-            });
-        }
-    }
-
-    state.render_ctx.update_clustered_lights(&lights);
+    lights
 }

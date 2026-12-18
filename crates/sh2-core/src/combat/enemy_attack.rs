@@ -448,11 +448,21 @@ pub fn dispatch_enemy_attack_ex(
             // `shBattleAttackByEnemyShot` (`0x00122eb0`): single-shot firearm ray.
             if in_window && !work.hit_already {
                 work.hit_already = true;
+                let mut eff_max = atk.max_range;
                 if species == EnemySpecies::Eddie {
                     outcome.sfx_id = Some(0x4719);
+                    // `enNIKInitData` (`0x0014dd40`): hanging meat slabs in `ps193` block Eddie's bullets!
+                    if let Some(meat_dist) = crate::ai::creatures::eddie::ray_nearest_eddie_meat_hit(
+                        attack_origin,
+                        attack_dir,
+                        atk.min_range,
+                        eff_max,
+                    ) {
+                        eff_max = meat_dist;
+                    }
                 }
                 if player_hitbox
-                    .intersects_ray(attack_origin, attack_dir, atk.min_range, atk.max_range)
+                    .intersects_ray(attack_origin, attack_dir, atk.min_range, eff_max)
                     .is_some()
                 {
                     apply_hit_with_guard(

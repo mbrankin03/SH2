@@ -230,6 +230,35 @@ fn boss4_eddie_live_pipeline_room1_flee_and_shoot_clip_parity() {
         ai.enemies[0].controller,
         ActiveEnemy::Eddie(ref e) if e.state == EdbState::Escape2
     ));
+
+    // `enNIK` (`SLUS 0x0014dd40` / `nik_pos_data` `0x002a9d80`): hanging meat slab in `ps193`
+    // blocks Eddie's revolver bullet (`shBattleAttackByEnemyShot`) when James hides behind it!
+    let meat = sh2_core::ai::creatures::eddie::NIK_MEAT_POSITIONS_MM[6]; // (140200, -2000, -99800.35)
+    let eddie_pos = Vec3::new(meat.x, 0.0, meat.z + 1000.0);
+    let james_pos = Vec3::new(meat.x, 0.0, meat.z - 1000.0);
+    let shot_atk = get_attack_spec(58).unwrap();
+    let mut work = sh2_core::combat::enemy_attack::EnemyAttackWork::default();
+    let mut guard = sh2_core::combat::targeting::GuardState::default();
+    let outcome = sh2_core::combat::enemy_attack::dispatch_enemy_attack_ex(
+        EnemySpecies::Eddie,
+        shot_atk,
+        &mut work,
+        0,
+        eddie_pos,
+        std::f32::consts::PI, // facing -Z toward meat and James
+        james_pos,
+        0.0,
+        &mut guard,
+        sh2_core::combat::enemy_attack::EnemyAttackGuardInput::default(),
+        2,
+        false,
+        0,
+        None,
+    );
+    assert!(
+        !outcome.hit_player,
+        "Hanging meat slab at nik_pos_data[6] must block Eddie's revolver shot"
+    );
 }
 
 #[test]

@@ -99,20 +99,29 @@ impl CombatArena {
         max_range: f32,
         collision: Option<&CollisionWorld>,
     ) -> f32 {
-        let Some(world) = collision else {
-            return max_range;
-        };
         let span = max_range - min_range;
         if span <= 0.0 {
             return max_range;
         }
-        let seg_start = origin + dir * min_range;
-        let seg_end = origin + dir * max_range;
-        if let Some(hit) = world.check_hit_eyes(seg_start, seg_end, EyeRayMode::Thru, None, &[]) {
-            (min_range + hit.t * span).clamp(min_range, max_range)
+        let mut clamped = if let Some(world) = collision {
+            let seg_start = origin + dir * min_range;
+            let seg_end = origin + dir * max_range;
+            if let Some(hit) = world.check_hit_eyes(seg_start, seg_end, EyeRayMode::Thru, None, &[])
+            {
+                (min_range + hit.t * span).clamp(min_range, max_range)
+            } else {
+                max_range
+            }
         } else {
             max_range
+        };
+        // `enNIKInitData` (`0x0014dd40`): `ps193` hanging meat slabs also block player bullets.
+        if let Some(meat_dist) =
+            crate::ai::creatures::eddie::ray_nearest_eddie_meat_hit(origin, dir, min_range, clamped)
+        {
+            clamped = clamped.min(meat_dist);
         }
+        clamped
     }
 
     /// Updates runtime auto-aim target lock & yaw turning (`upper_hold` `0x0021e120` L1034,

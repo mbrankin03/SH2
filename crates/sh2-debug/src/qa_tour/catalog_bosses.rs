@@ -33,7 +33,7 @@ const BOSS_PH_STAIRWELL_SPAWNS: &[ScriptedEnemySpawn] = &[ScriptedEnemySpawn {
 }];
 
 /// Brookhaven Otherworld Flesh Lips active flags (`FLAGS_POST_ROSEWATER_MARIA` + boss-active `flag 521`
-/// from `sh2pc.exe` `0x0058b580`).
+/// from `sh2-core` Brookhaven Otherworld `stg_hospital_2f_b` boss arena setup).
 const FLAGS_FLESH_LIPS_BOSS: &[usize] = &[
     FLAG_INTRO_TOILET_DONE,
     FLAG_INTRO_TENBOU_DONE,
@@ -74,7 +74,7 @@ const BOSS_EDDIE_PHASE2_SPAWNS: &[ScriptedEnemySpawn] = &[ScriptedEnemySpawn {
 }];
 
 /// Lakeview Hotel Roof Mary/Maria Final Boss (`0x0206`, `id = 0x11`, `sub_type = 0`) exact spawn
-/// from `sh2pc.exe` `stage_end_recovery` `ev_prog[1]` (`0x0043fce9..0x0043fd01`, `call 0x48f890`:
+/// from `sh2pc.exe` `stage_end_recovery` `ev_prog[1]` (`CharaWorkCreate` `0x0048f890`:
 /// position vector at `0x007b1388` = `[57098.6015625, -16920.6953125, 57825.5]`, zero-initialized
 /// `.bss` rotation vector at `0x009329b8` -> `yaw_rad = 0.0`).
 const BOSS_MARY_FINAL_SPAWNS: &[ScriptedEnemySpawn] = &[ScriptedEnemySpawn {

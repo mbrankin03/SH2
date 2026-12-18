@@ -21,8 +21,8 @@ use super::QaTourStop;
 pub(super) const WOODSIDE_ROOM205_AP30_POSE: ([f32; 3], f32) = ([-20_000.0, 0.0, 20_800.0], PI);
 
 /// Binary-verified Wood Side Room 202 / Butterfly Room (`ap34`, `room_name == 0x16`) floor spawn
-/// pose derived from `APART_E2F_INSECT_HOME_POS_MM` (`sh2pc.exe` `EvRoomInit` `0x0059ba68` /
-/// `0x008e3254`: `[-22800.0, -700.0, 59200.0]`).
+/// pose derived from `APART_E2F_INSECT_HOME_POS_MM` (`sh2pc.exe` `.rdata` table `0x008e3254`:
+/// `[-22800.0, -700.0, 59200.0]`).
 pub(super) const WOODSIDE_ROOM202_AP34_POSE: ([f32; 3], f32) = (
     [
         APART_E2F_INSECT_HOME_POS_MM[0],

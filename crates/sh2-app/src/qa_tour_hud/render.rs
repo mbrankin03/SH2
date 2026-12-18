@@ -6,10 +6,15 @@ use sh2_ui::TextRasterizer;
 
 use crate::state::AppState;
 
+/// Horizontal padding (px) for the `native-upgrade` `--qa-tour` corner HUD banner.
 const BANNER_PAD_X: usize = 10;
+/// Vertical padding (px) for the `native-upgrade` `--qa-tour` corner HUD banner.
 const BANNER_PAD_Y: usize = 7;
+/// Line spacing (px) for the `native-upgrade` `--qa-tour` corner HUD banner.
 const LINE_GAP_Y: usize = 5;
+/// Monospace bitmap glyph width (px) for the `native-upgrade` `--qa-tour` corner HUD banner.
 const GLYPH_W: usize = 8;
+/// Monospace bitmap glyph height (px) for the `native-upgrade` `--qa-tour` corner HUD banner.
 const GLYPH_H: usize = 16;
 const COLOR_BG: [u8; 4] = [10, 12, 16, 212];
 const COLOR_BORDER: [u8; 4] = [195, 162, 88, 220];

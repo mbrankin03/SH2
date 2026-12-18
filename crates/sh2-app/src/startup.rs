@@ -118,6 +118,24 @@ pub(crate) fn handle_cli_early_exit_commands(cli_args: &CliArgs) {
     }
 
     #[cfg(feature = "dev-tools")]
+    if let Some(ref out_dir) = cli_args.campaign_sweep_out_dir {
+        let cfg = crate::stage_sweep::CampaignSweepConfig {
+            out_dir: std::path::PathBuf::from(out_dir),
+            enable_gpu_check: cli_args.campaign_sweep_gpu,
+        };
+        match crate::stage_sweep::run_campaign_sweep(&cfg) {
+            Ok(summary) => {
+                println!("{summary}");
+                std::process::exit(if summary.total_failed() == 0 { 0 } else { 1 });
+            }
+            Err(err) => {
+                eprintln!("Campaign sweep failed: {err}");
+                std::process::exit(1);
+            }
+        }
+    }
+
+    #[cfg(feature = "dev-tools")]
     if let Some(ref out_dir) = cli_args.visual_sweep_out_dir {
         use crate::stage_sweep::{
             run_visual_sweep_all_rooms, CatalogFilter, VisualSweepConfig, VisualSweepMode,

@@ -244,6 +244,36 @@ pub fn evaluate_room_fog_with_fixes(
                 final_boss_upper_override: false,
             }
         }
+        R_EDI_BOSS_CORRIDOR_ID | R_EDI_BOSS_RM_1_ID | R_EDI_BOSS_RM_2_ID => {
+            // Exact `SLUS_202.28` `fogSetCollision` (`0x0016c8a0`, `Fog/fogdata.c:29-46, 150-157,
+            // 191-194`): rooms `0x8e` (`ps185`), `0x8f` (`ps189`), and `0x90` (`ps193`) load
+            // `data/bg/ps/psGB.fcl` AND enable `fog_blow` (`_DAT_00581538 |= 0x100`), rendering
+            // cold-storage 3D mist particles over indoor nighttime depth fog.
+            RoomFogEvaluation {
+                fog_color: [0.0, 0.0, 0.0, 1.0],
+                fog_near_mm: PS2_NIGHTTIME_DEFAULT_FOG_NEAR_MM,
+                fog_far_mm: PS2_NIGHTTIME_DEFAULT_FOG_FAR_MM,
+                fog_min: PS2_NIGHTTIME_DEFAULT_FOG_MIN_NORM,
+                fog_max: PS2_NIGHTTIME_DEFAULT_FOG_MAX_NORM,
+                density: 1.0,
+                curve: FogFalloffCurve::Linear,
+                speed_mult,
+                grid_repulsion_override,
+                layers: base_layers,
+                particle_count: PS2_DEFAULT_FOG_PARTICLE_COUNT,
+                particle_range_x_mm: PS2_DEFAULT_FOG_VOLUME_HALF_EXTENT_MM,
+                particle_range_z_mm: PS2_DEFAULT_FOG_VOLUME_HALF_EXTENT_MM,
+                particle_fixed_y_mm: None,
+                particle_size_mm: PS2_DEFAULT_FOG_PARTICLE_SIZE_MM,
+                particle_subdiv: PS2_DEFAULT_FOG_ENV_SUBDIV,
+                particle_alpha_u8: PS2_DEFAULT_FOG_ENV_ALPHA_U8,
+                particle_floor_follow: false,
+                particle_color_rgb: PS2_FOG_PARTICLE_MIST_RGB,
+                james_fog_influence_mm,
+                outdoor_layers_enabled: true,
+                final_boss_upper_override: false,
+            }
+        }
         R_APT_W_RM_208_209_ID => {
             // `AP_DrawEnvData` Nighttime defaults (`0x00251370:373-390`) + SH2:EE `FogAdjustments.cpp:38-39`
             // flashlight near-plane shift (`3000.0` -> `4200.0`).

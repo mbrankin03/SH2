@@ -123,8 +123,15 @@ impl FleshLipsController {
     }
 
     /// Compute authentic hover movement speed in mm/s (`enIKEGetMoveSpeed` `SLUS 0x00153280`).
+    ///
+    /// Uses `chara+0x16c` = HP percentage `(hp / max_hp) * 100.0` (`en_common.c:743`), NOT raw HP.
     pub fn move_speed_mm_s(&self, difficulty: DifficultyLevel) -> f32 {
-        IKE_MOVE_SPEED_MULT[difficulty.as_index()] * (self.stats.health / 500.0 + 0.8) * 500.0
+        let hp_pct = if self.stats.max_health > 0.0 {
+            (self.stats.health / self.stats.max_health) * 100.0
+        } else {
+            0.0
+        };
+        IKE_MOVE_SPEED_MULT[difficulty.as_index()] * (hp_pct / 500.0 + 0.8) * 500.0
     }
 
     /// Evaluate `enIKECanSeePlayer` (`SLUS 0x00152f50`) with `enIKECheckOther2` (`0x00152c60`) mutual-exclusion.
@@ -238,6 +245,17 @@ impl FleshLipsController {
                 let path_ang = normalize_angle(self.yaw + f32::from(self.dir_quad) * FRAC_PI_2);
                 self.position.x += path_ang.sin() * speed * dt;
                 self.position.z += path_ang.cos() * speed * dt;
+                // Keep Flesh Lips inside the `hp37` Examination Room ceiling grid
+                // (`enIKECtrlMove` `SLUS_202.28` `0x00151160`, matching `appearance_point[7]`
+                // `0x002aa300`: `x in [-141100, -138900]`, `z in [-21500, -18500]`).
+                if self.position.x < -141_100.0 || self.position.x > -138_900.0 {
+                    self.position.x = self.position.x.clamp(-141_100.0, -138_900.0);
+                    self.dir_quad = (self.dir_quad + 2) & 3;
+                }
+                if self.position.z < -21_500.0 || self.position.z > -18_500.0 {
+                    self.position.z = self.position.z.clamp(-21_500.0, -18_500.0);
+                    self.dir_quad = (self.dir_quad + 2) & 3;
+                }
 
                 match self.can_see_player_move(target.position, other_attacking) {
                     2 => self.transition(IkeState::Attack),
@@ -249,8 +267,10 @@ impl FleshLipsController {
             IkeState::Chase => {
                 // Rotates at 0.017453292 rad/f (`1°`, `enIKECtrlChase` `0x001516a0`).
                 self.turn_towards(player_dir, 0.017_453_292 * ticks);
-                self.position.x += self.yaw.sin() * speed * dt;
-                self.position.z += self.yaw.cos() * speed * dt;
+                self.position.x =
+                    (self.position.x + self.yaw.sin() * speed * dt).clamp(-141_100.0, -138_900.0);
+                self.position.z =
+                    (self.position.z + self.yaw.cos() * speed * dt).clamp(-21_500.0, -18_500.0);
 
                 match self.can_see_player_chase(target.position, other_attacking, difficulty) {
                     3 => self.transition(IkeState::Attack2),

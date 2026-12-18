@@ -75,7 +75,14 @@ impl EnemyActor {
         if !rush_lethal {
             self.stats_mut().reduce_hp(scaled_ap);
         }
-        if atk.sp > 0.0 {
+        // `enREDSetDamage` (`SLUS_202.28` `0x0015f480`) & `enONISetDamage` (`0x0022b370`):
+        // Pyramid Head and Twin Pyramid Heads never receive `enSetHitBack` knockback when shot.
+        if atk.sp > 0.0
+            && !matches!(
+                species,
+                EnemySpecies::PyramidHead | EnemySpecies::TwinPyramidHead
+            )
+        {
             self.stats_mut().set_hit_back(attack_dir_xz, atk.sp);
         }
         // `enGetDamageMotion` (`0x00145c40` L3183–3224) & `enGetDownMotion` (`0x00145f00` L3250–3254):

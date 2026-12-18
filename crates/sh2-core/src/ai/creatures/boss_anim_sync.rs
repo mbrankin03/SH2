@@ -240,7 +240,7 @@ impl CreatureAnimationController {
     /// `67..=71` are reached) when `active_attack_id == Some(51)` (`RED_ATTACK_ID_CLEAVE_PC`).
     pub fn sync_pyramid_head_controller(&mut self, ctrl: &PyramidHeadController) {
         match ctrl.state {
-            RedState::Stand | RedState::Confuse | RedState::Leave => {
+            RedState::Stand | RedState::Confuse => {
                 self.transition_to(
                     CreatureAnimStateKind::Idle,
                     PyramidHeadAnimClips::STAND,
@@ -249,6 +249,44 @@ impl CreatureAnimationController {
                     None,
                 );
             }
+            RedState::Leave => match ctrl.sub_state {
+                // `enREDCtrlBattleEnd` (`SLUS_202.28` `0x0015eeb0` / `sh2pc 0x004c0a70`):
+                // sub 2 = swing counter-attack, sub 3 = cleave counter-attack, sub >= 4 = walk down stairs.
+                2 => self.transition_to(
+                    CreatureAnimStateKind::AttackPrimary,
+                    PyramidHeadAnimClips::KNIFE_SWING,
+                    0.0,
+                    Some((
+                        PyramidHeadAnimClips::ATTACK_HIT_START,
+                        PyramidHeadAnimClips::ATTACK_HIT_END,
+                    )),
+                    None,
+                ),
+                3 => self.transition_to(
+                    CreatureAnimStateKind::AttackSecondary,
+                    PyramidHeadAnimClips::OVERHEAD_EXECUTION,
+                    0.0,
+                    Some((
+                        PyramidHeadAnimClips::OVERHEAD_HIT_START,
+                        PyramidHeadAnimClips::OVERHEAD_HIT_END,
+                    )),
+                    None,
+                ),
+                s if s >= 4 => self.transition_to(
+                    CreatureAnimStateKind::Locomotion,
+                    PyramidHeadAnimClips::WALK,
+                    PyramidHeadAnimClips::WALK_ROOT_MOTION_PER_FRAME,
+                    None,
+                    None,
+                ),
+                _ => self.transition_to(
+                    CreatureAnimStateKind::Idle,
+                    PyramidHeadAnimClips::STAND,
+                    0.0,
+                    None,
+                    None,
+                ),
+            },
             RedState::Wander | RedState::Chase | RedState::Hunt | RedState::Stairs => {
                 self.transition_to(
                     CreatureAnimStateKind::Locomotion,
@@ -421,13 +459,31 @@ impl CreatureAnimationController {
     pub fn sync_eddie(&mut self, ctrl: &EddieController) {
         match ctrl.state {
             EdbState::Hidden => {
-                self.transition_to(
-                    CreatureAnimStateKind::Idle,
-                    EddieBossAnimClips::STAND,
-                    0.0,
-                    None,
-                    None,
-                );
+                if ctrl.sub_state == 4 {
+                    self.transition_to(
+                        CreatureAnimStateKind::AttackSecondary,
+                        EddieBossAnimClips::RELOAD_TURN,
+                        0.0,
+                        None,
+                        None,
+                    );
+                } else if ctrl.sub_state == 1 {
+                    self.transition_to(
+                        CreatureAnimStateKind::Locomotion,
+                        EddieBossAnimClips::RUN,
+                        0.0,
+                        None,
+                        None,
+                    );
+                } else {
+                    self.transition_to(
+                        CreatureAnimStateKind::Idle,
+                        EddieBossAnimClips::STAND,
+                        0.0,
+                        None,
+                        None,
+                    );
+                }
             }
             EdbState::Approach | EdbState::Search => {
                 self.transition_to(
@@ -439,31 +495,67 @@ impl CreatureAnimationController {
                 );
             }
             EdbState::Away | EdbState::Escape | EdbState::Escape2 => {
-                self.transition_to(
-                    CreatureAnimStateKind::Locomotion,
-                    EddieBossAnimClips::RUN,
+                if ctrl.state == EdbState::Escape && ctrl.sub_state == 3 {
+                    self.transition_to(
+                        CreatureAnimStateKind::AttackSecondary,
+                        EddieBossAnimClips::RELOAD_TURN,
+                        0.0,
+                        None,
+                        None,
+                    );
+                } else {
+                    self.transition_to(
+                        CreatureAnimStateKind::Locomotion,
+                        EddieBossAnimClips::RUN,
+                        0.0,
+                        None,
+                        None,
+                    );
+                }
+            }
+            EdbState::Shoot => match ctrl.sub_state {
+                // `enEDBCtrlShoot` (`SLUS_202.28` `0x0014a920` / `sh2pc 0x004b34a0`):
+                // sub 2 = aim (`AIM_STEP_LEFT`), sub 3 = fire (`SHOOT_REVOLVER`), sub >= 4 = reload (`RELOAD_TURN`).
+                0..=2 => self.transition_to(
+                    CreatureAnimStateKind::AttackSecondary,
+                    EddieBossAnimClips::AIM_STEP_LEFT,
                     0.0,
                     None,
                     None,
-                );
-            }
-            EdbState::Shoot => {
-                self.transition_to(
+                ),
+                3 => self.transition_to(
                     CreatureAnimStateKind::AttackPrimary,
                     EddieBossAnimClips::SHOOT_REVOLVER,
                     0.0,
                     None,
                     None,
-                );
-            }
-            EdbState::Punch => {
-                self.transition_to(
-                    CreatureAnimStateKind::AttackSecondary,
-                    EddieBossAnimClips::MELEE_PUNCH,
+                ),
+                _ => self.transition_to(
+                    CreatureAnimStateKind::Flinch,
+                    EddieBossAnimClips::RELOAD_TURN,
                     0.0,
                     None,
                     None,
-                );
+                ),
+            },
+            EdbState::Punch => {
+                if ctrl.sub_state <= 1 {
+                    self.transition_to(
+                        CreatureAnimStateKind::Locomotion,
+                        EddieBossAnimClips::RUN,
+                        0.0,
+                        None,
+                        None,
+                    );
+                } else {
+                    self.transition_to(
+                        CreatureAnimStateKind::AttackSecondary,
+                        EddieBossAnimClips::MELEE_PUNCH,
+                        0.0,
+                        None,
+                        None,
+                    );
+                }
             }
             EdbState::Damage => {
                 if self.state() != CreatureAnimStateKind::Flinch {

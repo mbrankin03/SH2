@@ -183,10 +183,17 @@ impl AbstractDaddyController {
     }
 
     /// Compute authentic walk speed scale (`enPAPGetWalkSpeed` `SLUS 0x0015cc70`).
+    ///
+    /// Uses `chara+0x16c` = HP percentage `(hp / max_hp) * 100.0` (`en_common.c:743`), NOT raw HP.
     pub fn walk_speed_scale(&self, difficulty: DifficultyLevel) -> f32 {
         let idx = difficulty.as_index();
         let boss_factor = if self.is_boss { 0.5 } else { 1.0 };
-        PAP_WALK_SPEED_MULT[idx] * (self.stats.health / 200.0 + 0.5) * boss_factor
+        let hp_pct = if self.stats.max_health > 0.0 {
+            (self.stats.health / self.stats.max_health) * 100.0
+        } else {
+            0.0
+        };
+        PAP_WALK_SPEED_MULT[idx] * (hp_pct / 200.0 + 0.5) * boss_factor
     }
 
     /// Evaluate sight and grab reach (`enPAPCanSeePlayer` `SLUS 0x0015c690`).

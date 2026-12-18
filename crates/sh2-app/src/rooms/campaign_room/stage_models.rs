@@ -146,7 +146,6 @@ impl CampaignStageModelCache {
             let bone_count = shared.model.bone_count.max(1);
             let root_cols =
                 build_prop_world_matrix(model.model_kind_id, model.position_mm, model.rotation_rad);
-            let root_mat = glam::Mat4::from_cols_array_2d(&root_cols);
 
             inst.skin_scratch.clear();
             inst.skin_scratch.resize(bone_count, root_cols);
@@ -154,16 +153,32 @@ impl CampaignStageModelCache {
             for ov in &model.bone_overrides {
                 let idx = usize::from(ov.bone_index);
                 if idx < bone_count {
-                    let local_t =
-                        glam::Mat4::from_translation(glam::Vec3::from_array(ov.translation_mm));
-                    let local_r = glam::Mat4::from_euler(
-                        glam::EulerRot::YXZ,
-                        ov.rotation_rad[1],
-                        ov.rotation_rad[0],
-                        ov.rotation_rad[2],
-                    );
-                    let bone_world = root_mat * local_t * local_r;
-                    inst.skin_scratch[idx] = bone_world.to_cols_array_2d();
+                    // `build_prop_world_matrix` & `skin_scratch` are ROW-MAJOR (`[row][col]` with
+                    // translation in column 3, matching `props.rs` & `actors.rs`). Compose in
+                    // row-major space so `translation_mm` shifts the bone's actual translation
+                    // column rather than the transposed bottom row (`SH2-385`).
+                    let (sx, cx) = ov.rotation_rad[0].sin_cos();
+                    let (sy, cy) = ov.rotation_rad[1].sin_cos();
+                    let (sz, cz) = ov.rotation_rad[2].sin_cos();
+                    // YXZ Euler rotation matrix in row-major order + translation in column 3.
+                    let local_mat: [[f32; 4]; 4] = [
+                        [
+                            cy * cz + sy * sx * sz,
+                            -cy * sz + sy * sx * cz,
+                            sy * cx,
+                            ov.translation_mm[0],
+                        ],
+                        [cx * sz, cx * cz, -sx, ov.translation_mm[1]],
+                        [
+                            -sy * cz + cy * sx * sz,
+                            sy * sz + cy * sx * cz,
+                            cy * cx,
+                            ov.translation_mm[2],
+                        ],
+                        [0.0, 0.0, 0.0, 1.0],
+                    ];
+                    inst.skin_scratch[idx] =
+                        sh2_assets::formats::anm::mat4_mul(root_cols, local_mat);
                 }
             }
         }

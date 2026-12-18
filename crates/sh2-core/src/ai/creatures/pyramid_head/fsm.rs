@@ -113,6 +113,7 @@ impl PyramidHeadController {
                     }
                     if dist < 1500.0 && angle_diff < 0.122_173_05 {
                         self.active_attack_id = Some(RED_ATTACK_ID_CLEAVE_PC);
+                        self.anim_finished = false;
                         self.state = RedState::Attack;
                         self.sub_state = 0;
                         self.state_timer = 0.0;
@@ -120,6 +121,7 @@ impl PyramidHeadController {
                     }
                     if dist < 900.0 && angle_diff < 0.174_532_92 {
                         self.active_attack_id = Some(RED_ATTACK_ID_SWING_PC);
+                        self.anim_finished = false;
                         self.state = RedState::Attack;
                         self.sub_state = 0;
                         self.state_timer = 0.0;
@@ -154,7 +156,11 @@ impl PyramidHeadController {
                 if difficulty == DifficultyLevel::Hard {
                     self.turn_towards(target_dir, 0.017_453_292 * dt * 60.0);
                 }
-                if self.state_timer >= 2.2 {
+                // `enREDCtrlAttack` (`SLUS_202.28` `0x0015e420`): completes when animation finishes
+                // (`*(i32*)(work + 0x14) == -1`), with a 4.5s safety ceiling for headless unit tests
+                // without an animation driver.
+                if self.anim_finished || self.state_timer >= 4.5 {
+                    self.anim_finished = false;
                     self.active_attack_id = None;
                     self.state = RedState::Chase;
                     self.sub_state = 0;

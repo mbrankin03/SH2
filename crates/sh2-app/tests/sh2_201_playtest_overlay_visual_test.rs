@@ -244,6 +244,7 @@ fn playtest_overlay_visual_parity_dark_indoor_er01_and_bright_fog_ob01() {
         frame_time_ms: 16.67,
         frame_phases_ms: sh2_debug::PlaytestFramePhasesMs::default(),
         present_mode: "AutoNoVsync".to_string(),
+        active_dev_assists: Vec::new(),
     };
     let (er01_on, er01_rect) = composite_overlay(&er01_vanilla, w as usize, h as usize, &er01_snap);
     assert!(er01_rect.width > 350 && er01_rect.width < 640);
@@ -350,6 +351,7 @@ fn playtest_overlay_visual_parity_dark_indoor_er01_and_bright_fog_ob01() {
         frame_time_ms: 16.67,
         frame_phases_ms: sh2_debug::PlaytestFramePhasesMs::default(),
         present_mode: "AutoNoVsync".to_string(),
+        active_dev_assists: Vec::new(),
     };
     let (ob01_on, ob01_rect) = composite_overlay(&ob01_vanilla, w as usize, h as usize, &ob01_snap);
     assert!(ob01_rect.width > 350 && ob01_rect.width < 640);

@@ -145,6 +145,9 @@ pub struct CampaignTickInput {
     /// Currently playing stage ambient / horror SE IDs reported by `sh2-app` for `SeCheck`
     /// (`sh2pc.exe` `0x00515890`) queries in `ForestAmbientState` and `StageEventDispatcher`.
     pub active_stage_se_ids: Vec<u32>,
+    /// `--dev` Skeleton Key playtest assist (`SH2-380`): bypasses locked progression door checks
+    /// in `EventCheck` when `true`. Always `false` in normal Vanilla PS2 gameplay.
+    pub dev_skeleton_key: bool,
 }
 
 /// Pure side-effect commands emitted by [`CampaignOrchestrator::step`](super::CampaignOrchestrator::step)

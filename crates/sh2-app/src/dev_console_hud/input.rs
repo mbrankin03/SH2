@@ -10,8 +10,27 @@ use crate::state::AppState;
 
 use super::exec::execute_dev_command;
 
-/// Handles global developer hotkeys (`Backquote`, `F4`, `F6`, `F7`, `F8`, `F9`) and Noclip
-/// vertical flight keys (`Q`/`E`) when Dev Mode is enabled.
+/// Returns `true` when `--dev` gameplay assist hotkeys (`\` Fast-Forward hold, `End` cutscene
+/// jump-to-end) are allowed to activate (live in-game session with no menu or overlay open).
+#[must_use]
+pub(crate) const fn allow_dev_assist_gameplay_hotkeys(
+    in_game_active: bool,
+    pause_menu_open: bool,
+    ingame_menus_open: bool,
+    dev_console_open: bool,
+    photo_mode_active: bool,
+    bug_reporter_open: bool,
+) -> bool {
+    in_game_active
+        && !pause_menu_open
+        && !ingame_menus_open
+        && !dev_console_open
+        && !photo_mode_active
+        && !bug_reporter_open
+}
+
+/// Handles global developer hotkeys (`Backquote`, `F4`, `F6`, `F7`, `F8`, `F9`, `End`, `\`) and
+/// Noclip vertical flight keys (`Q`/`E`) when Dev Mode is enabled.
 ///
 /// Returns `true` if the key event was consumed.
 pub(crate) fn handle_global_dev_hotkeys(
@@ -21,6 +40,30 @@ pub(crate) fn handle_global_dev_hotkeys(
     repeat: bool,
 ) -> bool {
     if !state.dev_console.enabled {
+        return false;
+    }
+
+    let can_use_assist_hotkeys = allow_dev_assist_gameplay_hotkeys(
+        state.menu_ctrl.in_game_active,
+        state.menu_ctrl.pause_menu.is_open,
+        state.ingame_menus.is_any_open(),
+        state.dev_console.is_open,
+        state.photo_mode.active,
+        state.bug_reporter.is_open,
+    );
+
+    // Track temporary 4.0x Fast-Forward hold (`\`) only during active gameplay with no menu/overlay
+    // open, while always clearing `fast_forward_held` on key release so it can never stick `true`.
+    if key_code == KeyCode::Backslash {
+        if !pressed {
+            let was_held = state.dev_assists.fast_forward_held;
+            state.dev_assists.fast_forward_held = false;
+            return was_held || can_use_assist_hotkeys;
+        }
+        if can_use_assist_hotkeys {
+            state.dev_assists.fast_forward_held = true;
+            return true;
+        }
         return false;
     }
 
@@ -77,6 +120,10 @@ pub(crate) fn handle_global_dev_hotkeys(
         }
         KeyCode::F9 => {
             execute_dev_command(state, DevCommand::SkipCutscene);
+            true
+        }
+        KeyCode::End if can_use_assist_hotkeys && state.drama_demo_session.is_some() => {
+            execute_dev_command(state, DevCommand::CutsceneEnd);
             true
         }
         _ => false,
@@ -172,4 +219,34 @@ pub(crate) fn handle_dev_console_key_event(state: &mut AppState, key_event: &Key
     }
 
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::allow_dev_assist_gameplay_hotkeys;
+
+    #[test]
+    fn assist_hotkeys_require_live_unobstructed_gameplay() {
+        assert!(allow_dev_assist_gameplay_hotkeys(
+            true, false, false, false, false, false
+        ));
+        assert!(!allow_dev_assist_gameplay_hotkeys(
+            false, false, false, false, false, false
+        ));
+        assert!(!allow_dev_assist_gameplay_hotkeys(
+            true, true, false, false, false, false
+        ));
+        assert!(!allow_dev_assist_gameplay_hotkeys(
+            true, false, true, false, false, false
+        ));
+        assert!(!allow_dev_assist_gameplay_hotkeys(
+            true, false, false, true, false, false
+        ));
+        assert!(!allow_dev_assist_gameplay_hotkeys(
+            true, false, false, false, true, false
+        ));
+        assert!(!allow_dev_assist_gameplay_hotkeys(
+            true, false, false, false, false, true
+        ));
+    }
 }

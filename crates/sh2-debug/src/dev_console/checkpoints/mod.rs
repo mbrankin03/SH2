@@ -6,7 +6,7 @@
 //! dynamically via `sh2_core::campaign::resolve_canonical_stage_entry_pose` (or an explicit
 //! binary-verified `spawn_pos_override` such as Stage 14 `cc50` outside Brookhaven Hospital).
 
-mod act_flags;
+pub(crate) mod act_flags;
 mod presets;
 
 use sh2_core::campaign::resolve_canonical_stage_entry_pose;

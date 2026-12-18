@@ -2,12 +2,14 @@
 
 pub mod bug_reporter;
 pub mod camera;
+pub mod dev_assists;
 pub mod dev_console;
 pub mod fmv_viewer;
 pub mod grapple_viewer;
 pub mod model_viewer;
 pub mod photo_mode;
 pub mod playtest_overlay;
+pub mod qa_tour;
 pub mod repro_queue;
 pub mod rosetta_tuner;
 pub mod subclips;
@@ -29,6 +31,11 @@ pub use bug_reporter::{
     SH2_REPORT_TOKEN_ENV,
 };
 
+pub use dev_assists::{
+    compute_cutscene_end_frame, compute_cutscene_seek_frame, scale_frame_dt_secs,
+    DevPlaytestAssists, DEV_ASSIST_SPEED_LEVELS, DEV_CUTSCENE_END_LEAD_SECS,
+    DEV_CUTSCENE_NATIVE_FPS, DEV_FAST_FORWARD_MULTIPLIER, DEV_MAX_SCALED_FRAME_DT_SECS,
+};
 pub use dev_console::{
     find_checkpoint, generate_checkpoint_save_pack, parse_dev_command, CheckpointPreset,
     DevCheatsState, DevCommand, DevConsoleState, DevConsoleTab, COMMAND_HELP,
@@ -56,6 +63,11 @@ pub use playtest_overlay::{
     PlaytestCameraMode, PlaytestFramePhasesMs, PlaytestLineTone, PlaytestOverlayLine,
     PlaytestOverlaySnapshot, PlaytestOverlayState, PlaytestPlayerLifeState,
     PLAYTEST_MAX_DISPLAYED_SE_IDS, PLAYTEST_MAX_DISPLAYED_TILES,
+};
+pub use qa_tour::{
+    ParseQaTourPlaylistError, QaTourPlaylistKind, QaTourSession, QaTourStop, ALL_QA_TOUR_PLAYLISTS,
+    STOPS_BLUECREEK, STOPS_BOSSES, STOPS_CAMPAIGN, STOPS_CUTSCENES, STOPS_HOSPITAL, STOPS_HOTEL,
+    STOPS_LABYRINTH, STOPS_PRISON, STOPS_TOWN, STOPS_WOODSIDE,
 };
 pub use repro_queue::{
     parse_repro_camera_mode, ReproEntry, ReproQueue, ReproQueueError, REPRO_TELEMETRY_FILENAME,

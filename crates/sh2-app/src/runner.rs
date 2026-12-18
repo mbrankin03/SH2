@@ -257,6 +257,11 @@ impl ApplicationHandler for SilentHillApp {
                         key_code,
                         pressed,
                         key_event.repeat,
+                    ) || crate::qa_tour_hud::handle_qa_tour_key(
+                        state,
+                        key_code,
+                        pressed,
+                        key_event.repeat,
                     ) {
                         return;
                     }

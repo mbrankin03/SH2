@@ -212,6 +212,7 @@ mod tests {
             frame_time_ms: 16.67,
             frame_phases_ms: sh2_debug::PlaytestFramePhasesMs::default(),
             present_mode: "AutoNoVsync".to_string(),
+            active_dev_assists: Vec::new(),
         }
     }
 
@@ -314,6 +315,7 @@ mod tests {
                 submit_present_ms: 0.90,
             },
             present_mode: "AutoNoVsync".to_string(),
+            active_dev_assists: Vec::new(),
         };
         let lines = snap.format_lines();
         let (measured_w, measured_h) = measure_playtest_overlay(&lines, 1);

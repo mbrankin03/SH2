@@ -34,6 +34,7 @@ fn sample_forest_snapshot() -> PlaytestOverlaySnapshot {
             submit_present_ms: 0.25,
         },
         present_mode: "AutoNoVsync".to_string(),
+        active_dev_assists: Vec::new(),
     }
 }
 
@@ -125,6 +126,7 @@ fn handles_indoor_empty_tiles_empty_se_negative_coords_and_missing_slots() {
         frame_time_ms: 0.0,
         frame_phases_ms: PlaytestFramePhasesMs::default(),
         present_mode: String::new(),
+        active_dev_assists: Vec::new(),
     };
 
     assert_eq!(snap.fps(), 0.0);
@@ -201,4 +203,17 @@ fn formats_player_hp_tiers_and_death_states() {
 
     snap.player_life_state = PlaytestPlayerLifeState::Dead;
     assert_eq!(snap.format_lines()[4].text, "HP: 0.0/100.0 (Dead | Dead)");
+}
+
+#[test]
+fn formats_active_dev_assists_line_only_when_non_empty() {
+    let mut snap = sample_forest_snapshot();
+    assert!(!snap
+        .format_lines()
+        .iter()
+        .any(|l| l.text.starts_with("ASSISTS:")));
+
+    snap.active_dev_assists = vec!["SKEL".to_string(), "FF:4x".to_string(), "OHK".to_string()];
+    let lines = snap.format_lines();
+    assert_eq!(lines.last().unwrap().text, "ASSISTS: [SKEL] [FF:4x] [OHK]");
 }

@@ -189,6 +189,9 @@ pub struct PlaytestOverlaySnapshot {
     pub frame_phases_ms: PlaytestFramePhasesMs,
     /// Active swapchain `wgpu::PresentMode` label (e.g. `"AutoNoVsync"`, `"AutoVsync"`, `"Fifo"`).
     pub present_mode: String,
+    /// Concise active `--dev` speed-playtest assist badges (`SKEL`, `SPD:2x`, `FF:4x`, `GOD`, `OHK`).
+    /// Always empty when `--dev` / `enable_dev_console` is disabled (`SH2-380`).
+    pub active_dev_assists: Vec<String>,
 }
 
 impl PlaytestOverlaySnapshot {
@@ -384,6 +387,19 @@ impl PlaytestOverlaySnapshot {
                 "PERF: sim {sim_ms:.2} | 3D {enc_ms:.2} | HUD {hud_ms:.2} | pres {pres_ms:.2} ms | {pm_label}"
             ),
         });
+
+        if !self.active_dev_assists.is_empty() {
+            let joined = self
+                .active_dev_assists
+                .iter()
+                .map(|b| format!("[{}]", sanitize_ascii(b)))
+                .collect::<Vec<_>>()
+                .join(" ");
+            lines.push(PlaytestOverlayLine {
+                tone: PlaytestLineTone::Header,
+                text: format!("ASSISTS: {joined}"),
+            });
+        }
 
         lines
     }

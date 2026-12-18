@@ -86,6 +86,9 @@ pub struct AiSubsystem {
     pub player_spraying: bool,
     /// Player collision radius in mm (`enGetPlayerSize()`, `200.0` mm for James).
     pub player_radius_mm: f32,
+    /// `--dev` 1-Hit Kill playtest assist (`SH2-380`): when `true`, any enemy hit deals lethal
+    /// damage (`100_000.0` AP). Always `false` in normal Vanilla PS2 gameplay.
+    pub dev_one_hit_kill: bool,
     /// Deterministic LCG state (`shRandI` equivalent for `TwinPyramidHead` spin-loop rolls).
     rng_state: u32,
     /// Accumulated phase for `MaryBoss` hover sway (`shSway1f(-250.0, 0.1)` `enBOSMoveExec` `0x00140df0`).
@@ -121,6 +124,7 @@ impl Default for AiSubsystem {
             player_ammo_empty: false,
             player_spraying: false,
             player_radius_mm: 200.0,
+            dev_one_hit_kill: false,
             rng_state: 0x1999_0901,
             sway_phase: 0.0,
             next_dynamic_id: 10_000,

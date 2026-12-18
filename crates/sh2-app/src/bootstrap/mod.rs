@@ -502,6 +502,10 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
         #[cfg(feature = "dev-tools")]
         dev_console: sh2_debug::DevConsoleState::new(initial_dev_console),
         #[cfg(feature = "dev-tools")]
+        dev_assists: sh2_debug::DevPlaytestAssists::default(),
+        #[cfg(feature = "dev-tools")]
+        cutscene_ff_was_active: false,
+        #[cfg(feature = "dev-tools")]
         cli_force_dev_console: cli.enable_dev_console,
         #[cfg(feature = "dev-tools")]
         dev_console_surface: None,
@@ -521,6 +525,12 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
         rosetta_tuner: sh2_debug::RosettaTunerState::default(),
         #[cfg(feature = "dev-tools")]
         repro_hud: crate::repro_hud::ReproHudState::default(),
+        #[cfg(feature = "dev-tools")]
+        qa_tour: None,
+        #[cfg(feature = "dev-tools")]
+        qa_tour_pending_post_load: false,
+        #[cfg(feature = "dev-tools")]
+        qa_tour_surface: None,
         skin_matrices_scratch: Vec::with_capacity(128),
         mirror_skin_matrices_scratch: Vec::with_capacity(128),
         enemy_skin_snapshots_scratch: Vec::with_capacity(32),
@@ -544,6 +554,8 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
     {
         if crate::repro_hud::apply_cli_repro_boot(&mut state, cli) {
             // Repro queue booted directly into entry [1/N].
+        } else if let Some(ref tour_playlist) = cli.qa_tour_playlist {
+            crate::qa_tour_hud::start_qa_tour_from_cli(&mut state, tour_playlist);
         } else if let Some(ref cp_query) = cli.initial_checkpoint {
             crate::dev_console_hud::execute_dev_command(
                 &mut state,

@@ -50,12 +50,21 @@ impl AiSubsystem {
             .wrapping_add(1_013_904_223);
         let knockdown_roll = ((self.rng_state >> 8) as f32) * (1.0 / 16_777_216.0);
         let difficulty = self.difficulty;
+        let one_hit_kill = self.dev_one_hit_kill;
+        let mut lethal_atk = *atk;
+        if one_hit_kill {
+            lethal_atk.ap = lethal_atk.ap.max(100_000.0);
+        }
+        let effective_atk = if one_hit_kill { &lethal_atk } else { atk };
         let Some(enemy) = self.enemies.get_mut(enemy_idx) else {
             return;
         };
-        if let Some((hit_id, overflow)) =
-            enemy.receive_hit_with_overflow_and_rng(atk, attack_dir_xz, difficulty, knockdown_roll)
-        {
+        if let Some((hit_id, overflow)) = enemy.receive_hit_with_overflow_and_rng(
+            effective_atk,
+            attack_dir_xz,
+            difficulty,
+            knockdown_roll,
+        ) {
             for other in &mut self.enemies {
                 if let ActiveEnemy::TwinPyramidHead(partner) = &mut other.controller {
                     if partner.id != hit_id {
@@ -75,10 +84,16 @@ impl AiSubsystem {
         color: crate::combat::attack_list::HyperSprayColor,
     ) -> bool {
         let difficulty = self.difficulty;
+        let one_hit_kill = self.dev_one_hit_kill;
+        let mut lethal_atk = *atk;
+        if one_hit_kill {
+            lethal_atk.ap = lethal_atk.ap.max(100_000.0);
+        }
+        let effective_atk = if one_hit_kill { &lethal_atk } else { atk };
         let Some(enemy) = self.enemies.get_mut(enemy_idx) else {
             return false;
         };
-        enemy.receive_hyper_spray_hit(atk, color, difficulty)
+        enemy.receive_hyper_spray_hit(effective_atk, color, difficulty)
     }
 
     /// Poll and clear one-shot boss completion events emitted by active boss controllers.
@@ -129,5 +144,44 @@ impl AiSubsystem {
             }
         }
         events
+    }
+}
+
+#[cfg(test)]
+mod one_hit_kill_tests {
+    use super::*;
+    use crate::ai::creatures::lying_figure::LyingFigureController;
+    use crate::ai::enemy_actor::EnemyActor;
+    use crate::ai::sensory::DifficultyLevel;
+    use crate::combat::attack_list::SH2_ATTACK_LIST;
+    use glam::Vec3;
+
+    #[test]
+    fn one_hit_kill_is_inert_by_default_and_lethal_when_enabled() {
+        let handgun_atk = &SH2_ATTACK_LIST[1]; // Handgun shot
+
+        let mut vanilla_ai = AiSubsystem::default();
+        assert!(!vanilla_ai.dev_one_hit_kill);
+        vanilla_ai
+            .enemies
+            .push(EnemyActor::new(ActiveEnemy::LyingFigure(
+                LyingFigureController::new(1, Vec3::ZERO, 0.0, DifficultyLevel::Normal),
+            )));
+        let hp_before = vanilla_ai.enemies[0].stats().health;
+        vanilla_ai.apply_hit_to_enemy(0, handgun_atk, [0.0, 1.0]);
+        assert!(vanilla_ai.enemies[0].stats().health > 0.0);
+        assert!(vanilla_ai.enemies[0].stats().health < hp_before);
+
+        let mut ohk_ai = AiSubsystem {
+            dev_one_hit_kill: true,
+            ..Default::default()
+        };
+        ohk_ai
+            .enemies
+            .push(EnemyActor::new(ActiveEnemy::LyingFigure(
+                LyingFigureController::new(2, Vec3::ZERO, 0.0, DifficultyLevel::Normal),
+            )));
+        ohk_ai.apply_hit_to_enemy(0, handgun_atk, [0.0, 1.0]);
+        assert!(ohk_ai.enemies[0].stats().health <= 0.0);
     }
 }

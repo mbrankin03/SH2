@@ -1,0 +1,196 @@
+//! Curated Boss Fights QA Tour catalog (`SH2-379`).
+//!
+//! Drops James directly into every boss encounter with stage-appropriate weapons, ammo,
+//! healing items, story flags, and binary-verified boss spawns from `sh2-core::events::stage_programs`.
+
+use sh2_core::campaign::ScriptedEnemySpawn;
+use sh2_core::events::stage_programs::act1_bowling_hospital::STAGE22_FLESH_LIPS_SPAWNS;
+use sh2_core::events::stage_programs::act2_labyrinth_lake::eddie_lake::{
+    EDDIE_R1_POST_INTRO_JAMES_POSE, EDDIE_R1_SPAWN_POS_MM, EDDIE_R1_SPAWN_YAW_RAD,
+    EDDIE_R2_POST_INTRO_JAMES_POSE, EDDIE_R2_SPAWN_POS_MM, EDDIE_R2_SPAWN_YAW_RAD,
+};
+use sh2_core::events::stage_programs::act2_labyrinth_lake::labyrinth::{
+    ABSTRACT_DADDY_POST_INTRO_JAMES_POSE, ABSTRACT_DADDY_SPAWN_POS_MM, ABSTRACT_DADDY_SPAWN_YAW_RAD,
+};
+
+use crate::dev_console::checkpoints::act_flags::{
+    FLAGS_NIGHT_TOWN, FLAGS_POST_ROOM312_TAPE, FLAGS_POST_WOODSIDE_FLASHLIGHT,
+    FLAG_INTRO_TENBOU_DONE, FLAG_INTRO_TOILET_DONE, FLAG_MARIA_ACCOMPANYING,
+    FLAG_MET_MARIA_ROSEWATER, FLAG_TENBOU_BGM_SWITCH, FLAG_TENBOU_POST_A, FLAG_TENBOU_POST_B,
+    FLAG_WOODSIDE_FLASHLIGHT_PICKUP, GEAR_APARTMENTS, GEAR_HOSPITAL, GEAR_LATE_GAME, ITEM_HANDGUN,
+    ITEM_HUNTING_RIFLE, ITEM_SHOTGUN,
+};
+
+use super::QaTourStop;
+
+/// Blue Creek Stairwell Pyramid Head Boss (`0x0208`, `sub_type = 6`, `sh2pc.exe` `0x008df310`).
+const BOSS_PH_STAIRWELL_SPAWNS: &[ScriptedEnemySpawn] = &[ScriptedEnemySpawn {
+    kind: 0x0208,
+    id: 0,
+    position_mm: [99_846.15, -2_202.74, -100_531.95],
+    yaw_rad: -1.374_44,
+    sub_type: 6,
+}];
+
+/// Brookhaven Otherworld Flesh Lips active flags (`FLAGS_POST_ROSEWATER_MARIA` + boss-active `flag 521`
+/// from `sh2-core` Brookhaven Otherworld `stg_hospital_2f_b` boss arena setup).
+const FLAGS_FLESH_LIPS_BOSS: &[usize] = &[
+    FLAG_INTRO_TOILET_DONE,
+    FLAG_INTRO_TENBOU_DONE,
+    FLAG_TENBOU_BGM_SWITCH,
+    FLAG_TENBOU_POST_A,
+    FLAG_TENBOU_POST_B,
+    FLAG_WOODSIDE_FLASHLIGHT_PICKUP,
+    FLAG_MET_MARIA_ROSEWATER,
+    FLAG_MARIA_ACCOMPANYING,
+    521,
+];
+
+/// Labyrinth East Abstract Daddy Boss (`0x0204`, `sub_type = 0x0d`, `sh2pc.exe` `0x008d0378`).
+const BOSS_ABSTRACT_DADDY_SPAWNS: &[ScriptedEnemySpawn] = &[ScriptedEnemySpawn {
+    kind: 0x0204,
+    id: 0,
+    position_mm: ABSTRACT_DADDY_SPAWN_POS_MM,
+    yaw_rad: ABSTRACT_DADDY_SPAWN_YAW_RAD,
+    sub_type: 0x0d,
+}];
+
+/// Meat Locker Eddie Phase 1 Boss (`0x0205`, `sub_type = 0x0e`, `id = 0`, `sh2pc.exe` `0x008cd1b0`).
+const BOSS_EDDIE_PHASE1_SPAWNS: &[ScriptedEnemySpawn] = &[ScriptedEnemySpawn {
+    kind: 0x0205,
+    id: 0,
+    position_mm: EDDIE_R1_SPAWN_POS_MM,
+    yaw_rad: EDDIE_R1_SPAWN_YAW_RAD,
+    sub_type: 0x0e,
+}];
+
+/// Meat Locker Eddie Phase 2 Boss (`0x0205`, `sub_type = 0x0e`, `id = 1`, `sh2pc.exe` `0x008cd3a8`).
+const BOSS_EDDIE_PHASE2_SPAWNS: &[ScriptedEnemySpawn] = &[ScriptedEnemySpawn {
+    kind: 0x0205,
+    id: 1,
+    position_mm: EDDIE_R2_SPAWN_POS_MM,
+    yaw_rad: EDDIE_R2_SPAWN_YAW_RAD,
+    sub_type: 0x0e,
+}];
+
+/// Lakeview Hotel Roof Mary/Maria Final Boss (`0x0206`, `id = 0x11`, `sub_type = 0`) exact spawn
+/// from `sh2pc.exe` `stage_end_recovery` `ev_prog[1]` (`CharaWorkCreate` `0x0048f890`:
+/// position vector at `0x007b1388` = `[57098.6015625, -16920.6953125, 57825.5]`, zero-initialized
+/// `.bss` rotation vector at `0x009329b8` -> `yaw_rad = 0.0`).
+const BOSS_MARY_FINAL_SPAWNS: &[ScriptedEnemySpawn] = &[ScriptedEnemySpawn {
+    kind: 0x0206,
+    id: 0x11,
+    position_mm: [57_098.6, -16_920.695, 57_825.5],
+    yaw_rad: 0.0,
+    sub_type: 0,
+}];
+
+/// Curated playlist of all 7 Silent Hill 2 boss fights (including Eddie Phase 1 & Phase 2).
+pub const STOPS_BOSSES: &[QaTourStop] = &[
+    QaTourStop {
+        id: "boss-ph-stairwell",
+        title: "Pyramid Head Stairwell (ap108)",
+        what_to_check: "PH Great Knife swings, timer retreat & siren drain",
+        stage_id: 12,
+        room_id: Some("ap108"),
+        spawn_pos_override: None,
+        cutscene_id: None,
+        drop_into_gameplay_after_cutscene: false,
+        pre_grant_items: GEAR_APARTMENTS,
+        pre_set_flags: FLAGS_POST_WOODSIDE_FLASHLIGHT,
+        flashlight_on: Some(true),
+        weapon_equip: Some(ITEM_HANDGUN),
+        scripted_boss_spawns: BOSS_PH_STAIRWELL_SPAWNS,
+    },
+    QaTourStop {
+        id: "boss-flesh-lips",
+        title: "Flesh Lips x3 (hp178)",
+        what_to_check: "Ceiling cage swoops, grab struggle & shotgun stagger",
+        stage_id: 22,
+        room_id: Some("hp178"),
+        spawn_pos_override: None,
+        cutscene_id: None,
+        drop_into_gameplay_after_cutscene: false,
+        pre_grant_items: GEAR_HOSPITAL,
+        pre_set_flags: FLAGS_FLESH_LIPS_BOSS,
+        flashlight_on: Some(true),
+        weapon_equip: Some(ITEM_SHOTGUN),
+        scripted_boss_spawns: &STAGE22_FLESH_LIPS_SPAWNS,
+    },
+    QaTourStop {
+        id: "boss-abstract-daddy",
+        title: "Abstract Daddy (ps97)",
+        what_to_check: "Tight room pathing, charge grab & shotgun knockback",
+        stage_id: 35,
+        room_id: Some("ps97"),
+        spawn_pos_override: Some(ABSTRACT_DADDY_POST_INTRO_JAMES_POSE),
+        cutscene_id: None,
+        drop_into_gameplay_after_cutscene: false,
+        pre_grant_items: GEAR_LATE_GAME,
+        pre_set_flags: FLAGS_NIGHT_TOWN,
+        flashlight_on: Some(true),
+        weapon_equip: Some(ITEM_SHOTGUN),
+        scripted_boss_spawns: BOSS_ABSTRACT_DADDY_SPAWNS,
+    },
+    QaTourStop {
+        id: "boss-eddie-1",
+        title: "Eddie Phase 1 — Locker 1 (ps189)",
+        what_to_check: "Revolver shots, melee rush & Phase 1 escape threshold",
+        stage_id: 37,
+        room_id: Some("ps189"),
+        spawn_pos_override: Some(EDDIE_R1_POST_INTRO_JAMES_POSE),
+        cutscene_id: None,
+        drop_into_gameplay_after_cutscene: false,
+        pre_grant_items: GEAR_LATE_GAME,
+        pre_set_flags: FLAGS_NIGHT_TOWN,
+        flashlight_on: Some(true),
+        weapon_equip: Some(ITEM_SHOTGUN),
+        scripted_boss_spawns: BOSS_EDDIE_PHASE1_SPAWNS,
+    },
+    QaTourStop {
+        id: "boss-eddie-2",
+        title: "Eddie Phase 2 — Locker 2 (ps189)",
+        what_to_check: "Hanging meat cover, aggressive revolver AI & defeat",
+        stage_id: 37,
+        room_id: Some("ps189"),
+        spawn_pos_override: Some(EDDIE_R2_POST_INTRO_JAMES_POSE),
+        cutscene_id: None,
+        drop_into_gameplay_after_cutscene: false,
+        pre_grant_items: GEAR_LATE_GAME,
+        pre_set_flags: FLAGS_NIGHT_TOWN,
+        flashlight_on: Some(true),
+        weapon_equip: Some(ITEM_HUNTING_RIFLE),
+        scripted_boss_spawns: BOSS_EDDIE_PHASE2_SPAWNS,
+    },
+    // Stage 44 (`stg_hotel_1f_b`) retail Enemy_List already spawns both Twin Pyramid Heads (521).
+    QaTourStop {
+        id: "boss-twin-ph",
+        title: "Twin Pyramid Heads (ru33)",
+        what_to_check: "Dual spear thrusts, 0.75x HP overflow & suicide trigger",
+        stage_id: 44,
+        room_id: Some("ru33"),
+        spawn_pos_override: None,
+        cutscene_id: None,
+        drop_into_gameplay_after_cutscene: false,
+        pre_grant_items: GEAR_LATE_GAME,
+        pre_set_flags: FLAGS_POST_ROOM312_TAPE,
+        flashlight_on: Some(true),
+        weapon_equip: Some(ITEM_HUNTING_RIFLE),
+        scripted_boss_spawns: &[],
+    },
+    QaTourStop {
+        id: "boss-mary-maria",
+        title: "Mary / Maria Final Boss (ru73)",
+        what_to_check: "Hover spring-damper, moth swarm & tentacle strangle",
+        stage_id: 48,
+        room_id: Some("ru73"),
+        spawn_pos_override: None,
+        cutscene_id: None,
+        drop_into_gameplay_after_cutscene: false,
+        pre_grant_items: GEAR_LATE_GAME,
+        pre_set_flags: FLAGS_POST_ROOM312_TAPE,
+        flashlight_on: Some(true),
+        weapon_equip: Some(ITEM_HUNTING_RIFLE),
+        scripted_boss_spawns: BOSS_MARY_FINAL_SPAWNS,
+    },
+];

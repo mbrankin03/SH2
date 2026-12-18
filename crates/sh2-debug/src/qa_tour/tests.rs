@@ -211,3 +211,35 @@ fn cli_playlist_parsing_supports_canonical_names_aliases_and_errors() {
     assert!(list_text.contains("cutscenes"));
     assert!(list_text.contains("bosses"));
 }
+
+#[test]
+fn every_qa_tour_stop_room_id_matches_spawn_pose_room() {
+    let mut mismatches = Vec::new();
+    for &kind in ALL_QA_TOUR_PLAYLISTS {
+        for stop in kind.stops() {
+            let (pos, _yaw) = stop.resolve_spawn_pose();
+            if let Some(resolved) =
+                sh2_core::campaign::resolve_room_id_for_stage_pos(stop.stage_id, pos)
+            {
+                if let Some(override_room) = stop.room_id {
+                    if override_room != resolved {
+                        mismatches.push(format!(
+                            "{}/{} (stg {}): room_id={:?} != resolved={:?} at pos={:?}",
+                            kind.cli_name(),
+                            stop.id,
+                            stop.stage_id,
+                            override_room,
+                            resolved,
+                            pos
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        mismatches.is_empty(),
+        "QA Tour stops with room_id mismatching spawn pose:\n{}",
+        mismatches.join("\n")
+    );
+}

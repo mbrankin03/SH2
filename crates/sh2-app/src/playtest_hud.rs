@@ -318,6 +318,7 @@ pub(crate) fn build_playtest_snapshot(state: &AppState) -> PlaytestOverlaySnapsh
         frame_time_ms: state.frame_pacer.ema_frame_time_ms,
         frame_phases_ms: state.frame_phase_telemetry.snapshot(),
         present_mode: present_mode_label(state.surface_config.present_mode).to_string(),
+        active_dev_assists: state.dev_assists.active_badges(state.dev_console.enabled),
     }
 }
 

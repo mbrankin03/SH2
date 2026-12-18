@@ -4,10 +4,12 @@
 //! Strictly gated behind `state.dev_console.enabled` (`Options -> Debug -> Developer Console & Cheats`
 //! or `--dev`), keeping strict 1:1 Vanilla PS2 play completely untouched (`AGENTS.md` §3.4).
 
+pub(crate) mod assists;
 mod exec;
 mod input;
 mod render;
 
+pub(crate) use assists::{resolve_dev_frame_dt, sync_dev_assists_to_combat};
 pub(crate) use exec::{apply_dev_cheats_tick, execute_dev_command};
 pub(crate) use input::{handle_dev_console_key_event, handle_global_dev_hotkeys};
 pub(crate) use render::{render_dev_console_if_open, DevConsoleSurface};

@@ -24,6 +24,12 @@ pub(crate) fn handle_global_dev_hotkeys(
         return false;
     }
 
+    // Track temporary 4.0x Fast-Forward hold (`\`) while Dev Mode is enabled and console is closed.
+    if !state.dev_console.is_open && key_code == KeyCode::Backslash {
+        state.dev_assists.fast_forward_held = pressed;
+        return true;
+    }
+
     // Track dedicated Q/E vertical flight keys while Noclip is active (works in Campaign mode).
     if state.dev_console.cheats.noclip && !state.dev_console.is_open {
         match key_code {
@@ -77,6 +83,10 @@ pub(crate) fn handle_global_dev_hotkeys(
         }
         KeyCode::F9 => {
             execute_dev_command(state, DevCommand::SkipCutscene);
+            true
+        }
+        KeyCode::End if state.drama_demo_session.is_some() && !state.dev_console.is_open => {
+            execute_dev_command(state, DevCommand::CutsceneEnd);
             true
         }
         _ => false,

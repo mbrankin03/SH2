@@ -222,15 +222,28 @@ pub(crate) fn redraw_frame(state: &mut AppState) {
     {
         #[cfg(feature = "dev-tools")]
         let prev_player_pos = state.sim_core.scenario.player_position;
-        let effective_dt = if bug_reporter_open || dev_console_open {
+        let raw_effective_dt = if bug_reporter_open || dev_console_open {
             std::time::Duration::ZERO
         } else {
             dt
         };
+        #[cfg(feature = "dev-tools")]
+        let (effective_dt, room_dt_sec) = if is_paused {
+            (raw_effective_dt, 0.0)
+        } else {
+            let (scaled_dt, scaled_sec, _scale) = crate::dev_console_hud::resolve_dev_frame_dt(
+                raw_effective_dt,
+                state.dev_console.enabled,
+                &state.dev_assists,
+            );
+            (scaled_dt, scaled_sec)
+        };
+        #[cfg(not(feature = "dev-tools"))]
+        let (effective_dt, room_dt_sec) = (raw_effective_dt, dt_sec);
         rooms::dispatch_tick_and_render_3d(
             state,
             effective_dt,
-            dt_sec,
+            room_dt_sec,
             aspect,
             grain_pct,
             is_paused,

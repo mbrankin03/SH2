@@ -59,10 +59,21 @@ pub(super) fn step_cutscene_player(
     {
         let is_campaign = state.campaign_orchestrator.is_some();
         let subs_enabled = state.menu_ctrl.options_menu.original_config.game.subtitles;
-        let voice_pos_secs = state
-            .audio_engine
-            .as_ref()
-            .and_then(|eng| eng.voice_playback_position_secs());
+        #[cfg(feature = "dev-tools")]
+        let dev_fast_forward = state
+            .dev_assists
+            .effective_time_scale(state.dev_console.enabled)
+            > 1.01;
+        #[cfg(not(feature = "dev-tools"))]
+        let dev_fast_forward = false;
+        let voice_pos_secs = if dev_fast_forward {
+            None
+        } else {
+            state
+                .audio_engine
+                .as_ref()
+                .and_then(|eng| eng.voice_playback_position_secs())
+        };
         let mut voice_to_play: Option<(u16, usize, Option<sh2_assets::WavEntry>)> = None;
         let mut stop_voice_now = false;
         let mut finished_handoff = None;

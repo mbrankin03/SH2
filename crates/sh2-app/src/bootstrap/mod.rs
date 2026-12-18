@@ -519,6 +519,8 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
         photo_mode_hud: crate::photo_mode_hud::PhotoModeHudState::default(),
         #[cfg(feature = "dev-tools")]
         rosetta_tuner: sh2_debug::RosettaTunerState::default(),
+        #[cfg(feature = "dev-tools")]
+        repro_hud: crate::repro_hud::ReproHudState::default(),
         skin_matrices_scratch: Vec::with_capacity(128),
         mirror_skin_matrices_scratch: Vec::with_capacity(128),
         enemy_skin_snapshots_scratch: Vec::with_capacity(32),
@@ -540,7 +542,9 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
     state.apply_texture_quality(configured_tex_quality);
     #[cfg(feature = "dev-tools")]
     {
-        if let Some(ref cp_query) = cli.initial_checkpoint {
+        if crate::repro_hud::apply_cli_repro_boot(&mut state, cli) {
+            // Repro queue booted directly into entry [1/N].
+        } else if let Some(ref cp_query) = cli.initial_checkpoint {
             crate::dev_console_hud::execute_dev_command(
                 &mut state,
                 sh2_debug::DevCommand::Checkpoint(cp_query.clone()),

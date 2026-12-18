@@ -27,6 +27,8 @@ pub struct CliArgs {
     pub visual_sweep_max_rooms: Option<usize>,
     /// Optional mode selector (`"both"`, `"vanilla"`, `"enhanced"`) for `--visual-sweep-all-rooms`.
     pub visual_sweep_mode: Option<String>,
+    /// Boots into a batch playtest/crash reproduction queue loaded from a bundle or session directory (`SH2-378`).
+    pub repro_path: Option<String>,
 }
 
 impl CliArgs {
@@ -51,6 +53,7 @@ impl CliArgs {
         let mut visual_sweep_rooms = Vec::new();
         let mut visual_sweep_max_rooms = None;
         let mut visual_sweep_mode = None;
+        let mut repro_path = None;
 
         let mut i = 1;
         while i < args.len() {
@@ -199,6 +202,16 @@ impl CliArgs {
                     initial_checkpoint = Some(cp_str.to_string());
                     enable_dev_console = true;
                 }
+            } else if arg == "--repro"
+                && i + 1 < args.len()
+                && !args[i + 1].as_ref().starts_with("--")
+            {
+                repro_path = Some(args[i + 1].as_ref().to_string());
+                i += 1;
+            } else if let Some(repro_str) = arg.strip_prefix("--repro=") {
+                if !repro_str.is_empty() {
+                    repro_path = Some(repro_str.to_string());
+                }
             } else if arg == "--test-fog" {
                 initial_fog_debug = true;
                 if initial_test_room.is_none() {
@@ -290,6 +303,7 @@ impl CliArgs {
             visual_sweep_rooms,
             visual_sweep_max_rooms,
             visual_sweep_mode,
+            repro_path,
         }
     }
 
@@ -368,5 +382,27 @@ mod tests {
         );
         assert_eq!(default_dir.visual_sweep_max_rooms, None);
         assert_eq!(default_dir.visual_sweep_mode, None);
+    }
+
+    #[test]
+    fn parses_repro_flag_space_and_equals_forms() {
+        let space_form = CliArgs::parse_from_slice(&["sh2-app", "--repro", "reports/2026-12-18"]);
+        assert_eq!(space_form.repro_path.as_deref(), Some("reports/2026-12-18"));
+
+        let equals_form = CliArgs::parse_from_slice(&[
+            "sh2-app",
+            "--repro=reports/2026-12-18/note_20261218_001203_memo",
+        ]);
+        assert_eq!(
+            equals_form.repro_path.as_deref(),
+            Some("reports/2026-12-18/note_20261218_001203_memo")
+        );
+
+        let missing_value = CliArgs::parse_from_slice(&["sh2-app", "--repro", "--dev"]);
+        assert_eq!(missing_value.repro_path, None);
+        assert!(missing_value.enable_dev_console);
+
+        let empty_equals = CliArgs::parse_from_slice(&["sh2-app", "--repro="]);
+        assert_eq!(empty_equals.repro_path, None);
     }
 }

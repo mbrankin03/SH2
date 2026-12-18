@@ -49,6 +49,7 @@ impl SilentHillApp {
         #[cfg(feature = "dev-tools")]
         {
             state.bug_reporter_hud.modifiers = winit::keyboard::ModifiersState::empty();
+            state.repro_hud.drop_surface();
         }
         if let Some(ref mut audio) = state.audio_engine {
             let master_vol = state
@@ -192,6 +193,16 @@ impl ApplicationHandler for SilentHillApp {
 
                     #[cfg(feature = "dev-tools")]
                     if crate::photo_mode_hud::handle_photo_mode_key(
+                        state,
+                        key_code,
+                        pressed,
+                        key_event.repeat,
+                    ) {
+                        return;
+                    }
+
+                    #[cfg(feature = "dev-tools")]
+                    if crate::repro_hud::handle_repro_key_event(
                         state,
                         key_code,
                         pressed,

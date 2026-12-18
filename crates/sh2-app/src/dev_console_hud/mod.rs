@@ -8,6 +8,6 @@ mod exec;
 mod input;
 mod render;
 
-pub(crate) use exec::{apply_dev_cheats_tick, execute_dev_command};
+pub(crate) use exec::{apply_dev_cheats_tick, execute_dev_command, warp_to_stage_raw};
 pub(crate) use input::{handle_dev_console_key_event, handle_global_dev_hotkeys};
 pub(crate) use render::{render_dev_console_if_open, DevConsoleSurface};

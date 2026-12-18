@@ -17,7 +17,9 @@ pub use shapes::{
 use crate::config::ActionDifficulty;
 use crate::inventory::InventoryManager;
 use crate::lighting::{sh2gfw_check_chara_dark_or_bright, DrawEnvData};
-use crate::types::{EventListEntry, EventShapeKind, EventTriggerKind, ItemListEntry};
+use crate::types::{
+    EventListEntry, EventResultKind, EventShapeKind, EventTriggerKind, ItemListEntry,
+};
 
 use super::EventFlags;
 
@@ -116,6 +118,10 @@ pub struct EventEvalInput {
     pub action_difficulty: ActionDifficulty,
     /// `true` if player controls/stamina allow search interactions (`param_1 != 0`).
     pub player_can_search: bool,
+    /// `--dev` Skeleton Key playtest assist (`SH2-380`): when `true`, action-pressing a locked
+    /// progression door falls back to any spatially matching `Move` / `MovePlusProgram` entry
+    /// regardless of flag/key requirements. Always `false` in Vanilla PS2 gameplay.
+    pub dev_skeleton_key: bool,
 }
 
 impl Default for EventEvalInput {
@@ -131,6 +137,7 @@ impl Default for EventEvalInput {
             bg_spot_active: false,
             action_difficulty: ActionDifficulty::Normal,
             player_can_search: true,
+            dev_skeleton_key: false,
         }
     }
 }
@@ -286,13 +293,41 @@ pub fn event_check(
     inventory: &InventoryManager,
     input: &EventEvalInput,
 ) -> Option<usize> {
+    let mut matched: Option<usize> = None;
     for (idx, entry) in ev_list.iter().enumerate() {
         if entry.is_sentinel() {
             break;
         }
         if evaluate_event_entry(entry, ev_pos, flags, inventory, input) {
-            return Some(idx);
+            matched = Some(idx);
+            break;
         }
+    }
+
+    // `--dev` Skeleton Key (`SH2-380`): when enabled and the player presses Action on a locked
+    // progression door (whose normal match is `DoorLocked`/`DoorBroken`/`DoorUnlocked`/`Message`
+    // or `None`), bypass flag/key requirements if a spatially matching `Move`/`MovePlusProgram`
+    // entry exists at the same door volume. Completely skipped when `!input.dev_skeleton_key`.
+    if input.dev_skeleton_key
+        && input.action_pressed
+        && input.player_can_search
+        && input.used_item_id.is_none()
+    {
+        let already_move = matched.and_then(|idx| ev_list.get(idx)).is_some_and(|e| {
+            matches!(
+                e.result_kind(),
+                Some(EventResultKind::Move | EventResultKind::MovePlusProgram)
+            )
+        });
+        if !already_move {
+            if let Some(move_idx) = find_skeleton_key_move_entry(ev_list, ev_pos, input) {
+                return Some(move_idx);
+            }
+        }
+    }
+
+    if matched.is_some() {
+        return matched;
     }
 
     if input.used_item_id.is_none() && input.action_pressed && input.player_can_search {
@@ -318,4 +353,107 @@ pub fn event_check(
     }
 
     None
+}
+
+/// Scans `ev_list` for an action-triggered `Move` / `MovePlusProgram` entry whose spatial trigger
+/// shape matches the player's current pose, ignoring flag and key-item requirements (`SH2-380`).
+fn find_skeleton_key_move_entry(
+    ev_list: &[EventListEntry],
+    ev_pos: &[u8],
+    input: &EventEvalInput,
+) -> Option<usize> {
+    for (idx, entry) in ev_list.iter().enumerate() {
+        if entry.is_sentinel() {
+            break;
+        }
+        if !matches!(
+            entry.result_kind(),
+            Some(EventResultKind::Move | EventResultKind::MovePlusProgram)
+        ) {
+            continue;
+        }
+        if !matches!(
+            entry.trigger_kind(),
+            Some(
+                EventTriggerKind::Action
+                    | EventTriggerKind::ActionHasItem
+                    | EventTriggerKind::ActionHasItemOrUseItem
+            )
+        ) {
+            continue;
+        }
+        let Some(shape) = entry.shape_kind() else {
+            continue;
+        };
+        let offset = entry.ev_pos_offset();
+        let spatial_ok = if is_area_shape(shape) {
+            event_check_in(ev_pos, offset, shape, input.player_pos)
+        } else {
+            event_check_look(ev_pos, offset, shape, input.player_pos, input.player_rot_y)
+        };
+        if spatial_ok {
+            return Some(idx);
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod skeleton_key_tests {
+    use super::*;
+
+    /// Encodes a 10-byte `EventShapeKind::Point` record (`f32 x0, i16 y_hi16, f32 z0`).
+    fn make_point_ev_pos(x0: f32, z0: f32) -> Vec<u8> {
+        let mut bytes = Vec::with_capacity(10);
+        bytes.extend_from_slice(&x0.to_le_bytes());
+        bytes.extend_from_slice(&0i16.to_le_bytes());
+        bytes.extend_from_slice(&z0.to_le_bytes());
+        bytes
+    }
+
+    #[test]
+    fn skeleton_key_bypasses_locked_door_only_when_enabled() {
+        // `EventShapeKind::Point` (`0`) at `(0, 0, 200)` mm directly in front of player at origin.
+        let ev_pos = make_point_ev_pos(0.0, 200.0);
+        // Entry 0: DoorLocked when flag 42 is CLEAR (trigger=2 Action, shape=0 Point, rslt=7 DoorLocked).
+        let locked_door = EventListEntry {
+            flag: 42 << 16, // flag_0 = 42, expected_set = false
+            cond: (EventTriggerKind::Action as u32) << 28,
+            rslt0: (EventResultKind::DoorLocked as u32) << 28,
+            rslt1: 0,
+        };
+        // Entry 1: Move when flag 42 is SET (trigger=2 Action, shape=0 Point, rslt=4 Move).
+        let unlocked_move = EventListEntry {
+            flag: (1u32 << 31) | (42 << 16), // flag_0 = 42, expected_set = true
+            cond: (EventTriggerKind::Action as u32) << 28,
+            rslt0: (EventResultKind::Move as u32) << 28,
+            rslt1: 0,
+        };
+        let ev_list = [locked_door, unlocked_move];
+        let flags = EventFlags::new();
+        let inv = InventoryManager::new();
+
+        // Vanilla (`dev_skeleton_key == false`): hits DoorLocked (index 0).
+        let vanilla_input = EventEvalInput {
+            player_pos: [0.0, 0.0, 0.0],
+            player_rot_y: 0.0,
+            action_pressed: true,
+            dev_skeleton_key: false,
+            ..EventEvalInput::default()
+        };
+        assert_eq!(
+            event_check(&ev_list, &[], &ev_pos, &flags, &inv, &vanilla_input),
+            Some(0)
+        );
+
+        // `--dev` Skeleton Key (`dev_skeleton_key == true`): bypasses to Move (index 1).
+        let skel_input = EventEvalInput {
+            dev_skeleton_key: true,
+            ..vanilla_input
+        };
+        assert_eq!(
+            event_check(&ev_list, &[], &ev_pos, &flags, &inv, &skel_input),
+            Some(1)
+        );
+    }
 }

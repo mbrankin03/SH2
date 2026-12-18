@@ -146,6 +146,12 @@ pub(super) fn tick_and_render_3d(
     tick_input.fmv_finished =
         state.fmv_session.is_none() && state.async_loader.pending_fmv.is_none() && was_fmv_playing;
     tick_input.active_stage_se_ids = crate::audio_dispatch::collect_active_stage_se_ids(state);
+    #[cfg(feature = "dev-tools")]
+    {
+        tick_input.dev_skeleton_key = state
+            .dev_assists
+            .skeleton_key_active(state.dev_console.enabled);
+    }
     // `SLUS_202.28` `PlayerEventDeadAnimeFinish` (`0x00283820`, `DAT_003c8410 == 2`):
     // while `CombatMode::Dying` is playing, hold off Game Over fade-out until collapse finishes.
     tick_input.player_death_anim_in_progress =
@@ -189,7 +195,14 @@ pub(super) fn tick_and_render_3d(
 
     // Clamp single-frame campaign delta to PS2 `shSetDF(2)` (`2.0 / 60.0` s, `SLUS_202.28`
     // `0x00220170`) so any OS/load hiccup cannot consume an entire fade ramp in one tick.
-    let campaign_dt_sec = dt_sec.min(2.0 / 60.0);
+    // Under `--dev` speed-playtest fast-forward (`SH2-380`), scale the cap proportionally.
+    #[cfg(feature = "dev-tools")]
+    let dev_time_scale = state
+        .dev_assists
+        .effective_time_scale(state.dev_console.enabled);
+    #[cfg(not(feature = "dev-tools"))]
+    let dev_time_scale = 1.0_f32;
+    let campaign_dt_sec = dt_sec.min((2.0 / 60.0) * dev_time_scale);
     // Only step `CampaignOrchestrator` and apply its `CampaignEffects` when `!is_paused`.
     // In `SLUS_202.28` `PlayableMain` (`0x0020b3c0`, `gamemain.c:462-636`), `ChizuMain`
     // (`0x001c6b90`, `Event/chizu.c:23-165`), `PauseDisp` (`0x00298bb0`, `pause.c:89-217`),

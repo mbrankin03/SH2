@@ -29,6 +29,8 @@ mod menu_events;
 mod photo_mode_hud;
 #[cfg(feature = "dev-tools")]
 mod playtest_hud;
+#[cfg(feature = "dev-tools")]
+mod qa_tour_hud;
 mod rooms;
 #[cfg(feature = "dev-tools")]
 pub mod stage_sweep;

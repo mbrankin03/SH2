@@ -77,6 +77,10 @@ impl AppState {
         self.key_zoom_out = false;
         self.key_pan_up = false;
         self.key_pan_down = false;
+        #[cfg(feature = "dev-tools")]
+        {
+            self.dev_assists.fast_forward_held = false;
+        }
         self.sim_core.input.clear_host_keyboard_state();
     }
 

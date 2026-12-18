@@ -15,7 +15,7 @@ use sh2_ui::LoadingScreen;
 use super::CampaignRoomController;
 
 impl CampaignRoomController {
-    pub(super) fn apply_effects(state: &mut AppState, effects: CampaignEffects) -> bool {
+    pub(crate) fn apply_effects(state: &mut AppState, effects: CampaignEffects) -> bool {
         let mut performed_sync_load = false;
         if let Some(ref label) = effects.show_loading_screen {
             state.loading_screen =

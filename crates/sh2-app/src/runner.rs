@@ -250,6 +250,16 @@ impl ApplicationHandler for SilentHillApp {
                         state.hide_software_cursor();
                     }
 
+                    #[cfg(feature = "dev-tools")]
+                    if crate::qa_tour_hud::handle_qa_tour_key(
+                        state,
+                        key_code,
+                        pressed,
+                        key_event.repeat,
+                    ) {
+                        return;
+                    }
+
                     if pressed
                         && !key_event.repeat
                         && state.menu_ctrl.in_game_active

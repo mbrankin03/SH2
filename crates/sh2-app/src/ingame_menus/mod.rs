@@ -16,6 +16,8 @@ mod save_load;
 #[cfg(test)]
 mod tests;
 
+#[cfg(feature = "dev-tools")]
+pub(crate) use actions::trace_inventory_nav_sfx_dispatch;
 pub(crate) use actions::{apply_inventory_action, build_player_snapshot};
 use assets::ensure_memo_assets_loaded;
 pub(crate) use assets::{
@@ -277,5 +279,9 @@ pub(crate) fn open_memo_reader(state: &mut AppState, from_inventory: bool) {
         .memo_reader
         .open(&state.sim_core.scenario.flags);
     state.ingame_menus.memo_reader.start_fade_in();
-    emit_menu_sound(state, MenuSoundCue::Confirm, "Memo");
+    if let Some(cue) =
+        actions::inventory_action_secondary_sound(&sh2_ui::inventory::InventoryAction::OpenMemo)
+    {
+        emit_menu_sound(state, cue, "Memo");
+    }
 }

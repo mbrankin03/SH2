@@ -15,8 +15,8 @@ use sh2_core::events::stage_programs::act2_labyrinth_lake::labyrinth::{
 
 use crate::dev_console::checkpoints::act_flags::{
     FLAGS_NIGHT_TOWN, FLAGS_POST_ROOM312_TAPE, FLAGS_POST_WOODSIDE_FLASHLIGHT,
-    FLAG_INTRO_TENBOU_DONE, FLAG_INTRO_TOILET_DONE, FLAG_MARIA_ACCOMPANYING,
-    FLAG_MET_MARIA_ROSEWATER, FLAG_TENBOU_BGM_SWITCH, FLAG_TENBOU_POST_A, FLAG_TENBOU_POST_B,
+    FLAG_INTRO_TENBOU_DONE, FLAG_INTRO_TOILET_DONE, FLAG_MET_MARIA_ROSEWATER,
+    FLAG_TENBOU_BGM_SWITCH, FLAG_TENBOU_POST_A, FLAG_TENBOU_POST_B,
     FLAG_WOODSIDE_FLASHLIGHT_PICKUP, GEAR_APARTMENTS, GEAR_HOSPITAL, GEAR_LATE_GAME, ITEM_HANDGUN,
     ITEM_HUNTING_RIFLE, ITEM_SHOTGUN,
 };
@@ -32,8 +32,9 @@ const BOSS_PH_STAIRWELL_SPAWNS: &[ScriptedEnemySpawn] = &[ScriptedEnemySpawn {
     sub_type: 6,
 }];
 
-/// Brookhaven Otherworld Flesh Lips active flags (`FLAGS_POST_ROSEWATER_MARIA` + boss-active `flag 521`
-/// from `sh2-core` Brookhaven Otherworld `stg_hospital_2f_b` boss arena setup).
+/// Brookhaven Otherworld Flesh Lips active flags (without `FLAG_MARIA_ACCOMPANYING` since Maria
+/// is separated from James during the Examination Room boss fight; sets boss-active `flag 521`
+/// from `sh2pc.exe` Stage 22 `#2` `0x0058b580`).
 const FLAGS_FLESH_LIPS_BOSS: &[usize] = &[
     FLAG_INTRO_TOILET_DONE,
     FLAG_INTRO_TENBOU_DONE,
@@ -42,17 +43,17 @@ const FLAGS_FLESH_LIPS_BOSS: &[usize] = &[
     FLAG_TENBOU_POST_B,
     FLAG_WOODSIDE_FLASHLIGHT_PICKUP,
     FLAG_MET_MARIA_ROSEWATER,
-    FLAG_MARIA_ACCOMPANYING,
     521,
 ];
 
-/// Labyrinth East Abstract Daddy Boss (`0x0204`, `sub_type = 0x0d`, `sh2pc.exe` `0x008d0378`).
+/// Labyrinth East Abstract Daddy Boss (`0x0204`, `sub_type = 6` active boss per `enPAPInitData`
+/// `SLUS_202.28` `0x0015a060:78-115` / `sh2pc.exe` `0x004b6874`, NOT `0x0d` passive event actor).
 const BOSS_ABSTRACT_DADDY_SPAWNS: &[ScriptedEnemySpawn] = &[ScriptedEnemySpawn {
     kind: 0x0204,
     id: 0,
     position_mm: ABSTRACT_DADDY_SPAWN_POS_MM,
     yaw_rad: ABSTRACT_DADDY_SPAWN_YAW_RAD,
-    sub_type: 0x0d,
+    sub_type: 6,
 }];
 
 /// Meat Locker Eddie Phase 1 Boss (`0x0205`, `sub_type = 0x0e`, `id = 0`, `sh2pc.exe` `0x008cd1b0`).
@@ -72,6 +73,35 @@ const BOSS_EDDIE_PHASE2_SPAWNS: &[ScriptedEnemySpawn] = &[ScriptedEnemySpawn {
     yaw_rad: EDDIE_R2_SPAWN_YAW_RAD,
     sub_type: 0x0e,
 }];
+
+/// Lakeview Hotel 1F Lobby Twin Pyramid Heads (`0x0209`, `sub_type = 6`, IDs `0x0f`/`0x10`)
+/// exact post-intro boss spawns from `sh2pc.exe` `stage_hotel_1f_b` `ev_prog[1]` (`0x00575e80`,
+/// vectors at `0x008c8380..0x008c83b0`).
+const BOSS_TWIN_PH_SPAWNS: &[ScriptedEnemySpawn] = &[
+    ScriptedEnemySpawn {
+        kind: 0x0209,
+        id: 0x0f,
+        position_mm: [-21_322.65, -25.0, 22_699.85],
+        yaw_rad: 2.7489,
+        sub_type: 6,
+    },
+    ScriptedEnemySpawn {
+        kind: 0x0209,
+        id: 0x10,
+        position_mm: [-18_625.65, -25.0, 22_746.05],
+        yaw_rad: -2.7489,
+        sub_type: 6,
+    },
+];
+
+/// Lakeview Hotel 1F Lobby (`ru25`) post-intro James pose for Twin Pyramid Heads from
+/// `sh2pc.exe` `stage_hotel_1f_b` `ev_prog[1]` (`0x00575edc..0x00575f22`, vector at `0x008c8370`).
+const TWIN_PH_BOSS_JAMES_POSE: ([f32; 3], f32) = ([-20_022.0, -25.0, 21_740.25], 0.0);
+
+/// Lakeview Hotel Roof (`ru73`) rooftop arena entry James pose facing Mary/Maria Final Boss,
+/// decoded from `sh2pc.exe` `stage_end_recovery` `pos_list` (`0x007b0ac0` + `0x52`:
+/// `x = 56400.0`, `y = -15600.0`, `z = 56000.0`).
+const MARY_FINAL_BOSS_JAMES_POSE: ([f32; 3], f32) = ([56_400.0, -15_600.0, 56_000.0], 0.0);
 
 /// Lakeview Hotel Roof Mary/Maria Final Boss (`0x0206`, `id = 0x11`, `sub_type = 0`) exact spawn
 /// from `sh2pc.exe` `stage_end_recovery` `ev_prog[1]` (`CharaWorkCreate` `0x0048f890`:
@@ -166,21 +196,21 @@ pub const STOPS_BOSSES: &[QaTourStop] = &[
         weapon_equip: Some(ITEM_HUNTING_RIFLE),
         scripted_boss_spawns: BOSS_EDDIE_PHASE2_SPAWNS,
     },
-    // Stage 44 (`stg_hotel_1f_b`) retail Enemy_List already spawns both Twin Pyramid Heads (521).
+    // Stage 44 (`stg_hotel_1f_b`) Lobby (`ru25`): post-intro Twin Pyramid Heads (`sub_type = 6`).
     QaTourStop {
         id: "boss-twin-ph",
-        title: "Twin Pyramid Heads (ru33)",
+        title: "Twin Pyramid Heads (ru25)",
         what_to_check: "Dual spear thrusts, 0.75x HP overflow & suicide trigger",
         stage_id: 44,
-        room_id: Some("ru33"),
-        spawn_pos_override: None,
+        room_id: Some("ru25"),
+        spawn_pos_override: Some(TWIN_PH_BOSS_JAMES_POSE),
         cutscene_id: None,
         drop_into_gameplay_after_cutscene: false,
         pre_grant_items: GEAR_LATE_GAME,
         pre_set_flags: FLAGS_POST_ROOM312_TAPE,
         flashlight_on: Some(true),
         weapon_equip: Some(ITEM_HUNTING_RIFLE),
-        scripted_boss_spawns: &[],
+        scripted_boss_spawns: BOSS_TWIN_PH_SPAWNS,
     },
     QaTourStop {
         id: "boss-mary-maria",
@@ -188,7 +218,7 @@ pub const STOPS_BOSSES: &[QaTourStop] = &[
         what_to_check: "Hover spring-damper, moth swarm & tentacle strangle",
         stage_id: 48,
         room_id: Some("ru73"),
-        spawn_pos_override: None,
+        spawn_pos_override: Some(MARY_FINAL_BOSS_JAMES_POSE),
         cutscene_id: None,
         drop_into_gameplay_after_cutscene: false,
         pre_grant_items: GEAR_LATE_GAME,

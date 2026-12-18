@@ -98,12 +98,12 @@ pub(super) fn render_title_menu_overlay(
         state.ps2_ui_viewport()
     };
     // Aspect-preserving UV crop for `sh2e/pic/etc/start00.tex` (`2732×2048` = 4:3) so it fills
-    // 4:3, 16:9, and 21:9 natively without horizontal stretching or black bars.
+    // 4:3, 16:9, 21:9, and 32:9 ultrawide windows natively without horizontal stretching or
+    // black pillarbars (`native-upgrade`, SH2-385).
     const TEX_ASPECT: f32 = 2732.0 / 2048.0;
     let win_aspect = win_w / win_h;
     let (u0, v0, u1, v1) = if win_aspect >= TEX_ASPECT {
-        let clamped_aspect = win_aspect.min(2.15);
-        let v_span = (TEX_ASPECT / clamped_aspect).clamp(0.62, 1.0);
+        let v_span = (TEX_ASPECT / win_aspect).clamp(0.45, 1.0);
         let pad = (1.0 - v_span) * 0.5;
         (0.0f32, pad, 1.0f32, 1.0 - pad)
     } else {
@@ -118,13 +118,7 @@ pub(super) fn render_title_menu_overlay(
         bytemuck::cast_slice(&bg_uniforms),
     );
 
-    let bg_w = if win_aspect > 2.15 {
-        win_h * 2.15
-    } else {
-        win_w
-    };
-    let bg_x = (win_w - bg_w) * 0.5;
-    let bg_vp = (bg_x, 0.0, bg_w, win_h);
+    let bg_vp = (0.0, 0.0, win_w, win_h);
 
     if let Some(bg) = bg_to_draw {
         if phase == TitlePhase::SplashIntro {

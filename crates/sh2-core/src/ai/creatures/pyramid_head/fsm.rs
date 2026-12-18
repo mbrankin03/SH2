@@ -85,16 +85,63 @@ impl PyramidHeadController {
                     };
                 self.turn_towards(steer_dir, 1.8 * dt);
 
-                // Overhead execution swing reach: 1800 units (cleave `0x33` in lunge cone, swing `0x32` close)
-                if dist <= 1800.0 && (wall_source.is_empty() || notice != SensoryNotice::None) {
-                    self.active_attack_id = Some(if notice == SensoryNotice::InLungeRange {
-                        RED_ATTACK_ID_CLEAVE_PC
-                    } else {
-                        RED_ATTACK_ID_SWING_PC
-                    });
-                    self.state = RedState::Attack;
-                    self.state_timer = 0.0;
-                    return;
+                // Exact `enREDCanSeePlayer` (`SLUS_202.28` `0x0015f530:1106-1147`):
+                // Never attack through a wall (`enCheckPath2` must be clear) and enforce
+                // authentic reach + facing-cone cutoffs instead of swinging blindly at 1800 mm:
+                // - Seize (`5`): boss stairwell && `dist < 500.0` && `|angle| < 30°` (`0.5235988`)
+                // - Cleave (`2`): `dist < 1500.0` && `|angle| < 7°` (`0.12217305`)
+                // - Swing (`3`): `dist < 900.0` && `|angle| < 10°` (`0.17453292`)
+                let los_clear = wall_source.is_empty()
+                    || check_path_ray_with_source(
+                        self.position,
+                        target.position,
+                        150.0,
+                        wall_source,
+                        forbidden,
+                    ) < 0.0;
+                if los_clear {
+                    let angle_diff = normalize_angle(target_dir - self.yaw).abs();
+                    if self.is_boss_encounter
+                        && dist < 500.0
+                        && angle_diff < std::f32::consts::FRAC_PI_6
+                    {
+                        self.active_attack_id = Some(RED_ATTACK_ID_SEIZE_PC);
+                        self.state = RedState::Grab;
+                        self.sub_state = 0;
+                        self.state_timer = 0.0;
+                        return;
+                    }
+                    if dist < 1500.0 && angle_diff < 0.122_173_05 {
+                        self.active_attack_id = Some(RED_ATTACK_ID_CLEAVE_PC);
+                        self.state = RedState::Attack;
+                        self.sub_state = 0;
+                        self.state_timer = 0.0;
+                        return;
+                    }
+                    if dist < 900.0 && angle_diff < 0.174_532_92 {
+                        self.active_attack_id = Some(RED_ATTACK_ID_SWING_PC);
+                        self.state = RedState::Attack;
+                        self.sub_state = 0;
+                        self.state_timer = 0.0;
+                        return;
+                    }
+                }
+
+                // Exact `enREDCtrlChase` (`SLUS_202.28` `0x0015dbc0:390-408`): follow James onto/off
+                // the Blue Creek stairwell landing (`z > -99300.0`).
+                if self.is_boss_encounter {
+                    if target.position.z > -99_300.0 {
+                        self.state = RedState::Stairs;
+                        self.sub_state = 0;
+                        self.state_timer = 0.0;
+                        return;
+                    }
+                    if self.position.z > -99_300.0 && target.position.z < -99_300.0 {
+                        self.state = RedState::Stairs;
+                        self.sub_state = if self.position.x > 99_200.0 { 5 } else { 6 };
+                        self.state_timer = 0.0;
+                        return;
+                    }
                 }
 
                 // Slow unstoppable march (340 units/s) dragging Great Knife
@@ -108,6 +155,7 @@ impl PyramidHeadController {
                     self.turn_towards(target_dir, 0.017_453_292 * dt * 60.0);
                 }
                 if self.state_timer >= 2.2 {
+                    self.active_attack_id = None;
                     self.state = RedState::Chase;
                     self.sub_state = 0;
                     self.state_timer = 0.0;

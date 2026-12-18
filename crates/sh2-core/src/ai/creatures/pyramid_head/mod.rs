@@ -311,4 +311,47 @@ mod tests {
         );
         assert!(red.battle_end_complete);
     }
+
+    #[test]
+    fn pyramid_head_enforces_en_red_can_see_player_cone_and_reach() {
+        let mut red = PyramidHeadController::new(1, Vec3::new(100_000.0, -1700.0, -101_000.0), 0.0);
+        red.state = RedState::Chase;
+
+        // 1600 mm directly ahead (> 1500 mm cleave reach) -> must keep chasing, not swing.
+        let far_player =
+            PerceivableTarget::new(Vec3::new(100_000.0, -1700.0, -99_400.0), 0.0, true, false);
+        red.update(
+            &far_player,
+            RoomLighting::Lit,
+            DifficultyLevel::Normal,
+            1.0 / 60.0,
+        );
+        assert_eq!(red.state, RedState::Chase);
+
+        // 1200 mm off to the side (90° > 7° cleave cone) -> must turn and chase, not swing.
+        red.position = Vec3::new(100_000.0, -1700.0, -101_000.0);
+        red.yaw = 0.0;
+        let side_player =
+            PerceivableTarget::new(Vec3::new(101_200.0, -1700.0, -101_000.0), 0.0, true, false);
+        red.update(
+            &side_player,
+            RoomLighting::Lit,
+            DifficultyLevel::Normal,
+            1.0 / 60.0,
+        );
+        assert_eq!(red.state, RedState::Chase);
+
+        // 800 mm directly ahead (0° < 10° swing cone, < 900 mm) -> transitions to Attack.
+        red.position = Vec3::new(100_000.0, -1700.0, -101_000.0);
+        red.yaw = 0.0;
+        let close_player =
+            PerceivableTarget::new(Vec3::new(100_000.0, -1700.0, -100_200.0), 0.0, true, false);
+        red.update(
+            &close_player,
+            RoomLighting::Lit,
+            DifficultyLevel::Normal,
+            1.0 / 60.0,
+        );
+        assert_eq!(red.state, RedState::Attack);
+    }
 }

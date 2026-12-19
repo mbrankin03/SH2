@@ -31,6 +31,15 @@ impl EnemyActor {
         difficulty: DifficultyLevel,
         knockdown_roll: f32,
     ) -> Option<(u32, f32)> {
+        if let Some(boss_overflow) = super::boss_damage::try_receive_boss_hit(
+            self,
+            atk,
+            attack_dir_xz,
+            difficulty,
+            knockdown_roll,
+        ) {
+            return boss_overflow;
+        }
         if self.is_dead()
             || matches!(&self.controller, ActiveEnemy::LyingFigure(e) if e.is_event_actor)
         {
@@ -75,7 +84,14 @@ impl EnemyActor {
         if !rush_lethal {
             self.stats_mut().reduce_hp(scaled_ap);
         }
-        if atk.sp > 0.0 {
+        // `enREDSetDamage` (`SLUS_202.28` `0x0015f480`) & `enONISetDamage` (`0x0022b370`):
+        // Pyramid Head and Twin Pyramid Heads never receive `enSetHitBack` knockback when shot.
+        if atk.sp > 0.0
+            && !matches!(
+                species,
+                EnemySpecies::PyramidHead | EnemySpecies::TwinPyramidHead
+            )
+        {
             self.stats_mut().set_hit_back(attack_dir_xz, atk.sp);
         }
         // `enGetDamageMotion` (`0x00145c40` L3183–3224) & `enGetDownMotion` (`0x00145f00` L3250–3254):
@@ -142,6 +158,9 @@ impl EnemyActor {
             if let ActiveEnemy::LyingFigure(e) = &mut self.controller {
                 e.sub_state = 3;
             }
+        } else if species == EnemySpecies::PyramidHead {
+            // `enREDSetDamage` (`SLUS_202.28` `0x0015f480`): Pyramid Head is immune to gun/melee
+            // flinch and knockdown — never set `flinch_timer` or reset his active animation clip.
         } else if self.stats().should_knockdown(knockdown_roll) {
             let down_secs = self.down_time_seconds(difficulty);
             self.stats_mut().down_timer = down_secs;
@@ -176,6 +195,11 @@ impl EnemyActor {
         color: HyperSprayColor,
         difficulty: DifficultyLevel,
     ) -> bool {
+        if let Some(handled) =
+            super::boss_damage::try_receive_boss_hyper_spray(self, atk, color, difficulty)
+        {
+            return handled;
+        }
         if self.is_dead() {
             return false;
         }
@@ -294,6 +318,36 @@ impl EnemyActor {
             EnemyReactionKind::Flinch
         };
         self.apply_post_damage_state_with_reaction(dead, downed, reaction, retail_attack_id, 0.0);
+    }
+
+    /// Restart the exact directional `SLUS_202.28` / `sh2pc.exe` reaction animation clip without
+    /// mutating inner FSM state (used by [`super::boss_damage`] after calling each boss's own
+    /// 1:1 `receive_hit` handler).
+    pub(super) fn apply_reaction_clip(
+        &mut self,
+        reaction: EnemyReactionKind,
+        retail_attack_id: u32,
+        rel_angle_rad: f32,
+    ) {
+        let species = self.species();
+        let (clip, next_lie_dir) = resolve_enemy_reaction_clip(
+            species,
+            reaction,
+            retail_attack_id,
+            rel_angle_rad,
+            self.lie_dir,
+        );
+        self.lie_dir = next_lie_dir;
+        let target_anim_state = match reaction {
+            EnemyReactionKind::Flinch => CreatureAnimStateKind::Flinch,
+            EnemyReactionKind::KnockdownFall
+            | EnemyReactionKind::FloorWrithe
+            | EnemyReactionKind::DownedHit
+            | EnemyReactionKind::Death => CreatureAnimStateKind::Knockdown,
+            EnemyReactionKind::Recovery => CreatureAnimStateKind::Recovery,
+        };
+        self.anim_mut()
+            .restart_transition_to(target_anim_state, clip, 0.0, None, None);
     }
 
     /// Synchronize inner controller FSM state AND restart the exact directional

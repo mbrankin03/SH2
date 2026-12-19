@@ -4,7 +4,7 @@ pub(crate) mod capture;
 mod present;
 mod room_loader;
 mod title_fmv_and_loading;
-mod title_overlay;
+pub(crate) mod title_overlay;
 
 use std::time::Instant;
 

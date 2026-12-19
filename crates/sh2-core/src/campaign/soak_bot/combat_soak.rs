@@ -192,10 +192,15 @@ impl CombatSoakHarness {
         } else {
             1400.0 + rng.next_f32() * 600.0
         };
+        let spawn_y = if species == EnemySpecies::FleshLips {
+            crate::ai::creatures::flesh_lips::IKE_ACTIVE_Y_MM
+        } else {
+            0.0
+        };
         arena.ai.spawn_enemy(
             species,
             1,
-            Vec3::new(0.0, 0.0, spawn_dist),
+            Vec3::new(0.0, spawn_y, spawn_dist),
             std::f32::consts::PI,
         );
         if species == EnemySpecies::TwinPyramidHead {

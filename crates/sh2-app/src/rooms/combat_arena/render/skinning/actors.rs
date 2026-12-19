@@ -344,16 +344,27 @@ pub(crate) fn evaluate_enemy_skinning(state: &mut AppState, alpha: f32) {
                 );
 
                 let (es, ec_yaw) = enemy_yaw.sin_cos();
-                let y_offset = bestiary_id_for_species(enemy_species)
-                    .map(|species| {
-                        let anchor = sh2_core::combat::GrappleAnchor::for_species(species);
-                        if is_grappling {
-                            anchor.vertical_offset
-                        } else {
-                            anchor.default_height_offset
-                        }
-                    })
-                    .unwrap_or(0.0);
+                // In standalone Combat Arena (`is_combat_arena`), enemies spawn at `y = 0.0` so
+                // ceiling/hover species need `default_height_offset` (`-PS2_HUGGING_POS[i][1]`).
+                // In live campaign (`!is_combat_arena`), `FleshLipsController` (`-1640.0` mm,
+                // `enIKEInitData` `0x00150b50`) and `MaryBossController` (`-16920.7` mm,
+                // `stage_end_recovery` `0x007b1388`) already maintain their authentic PS2 world Y
+                // coordinate — adding `default_height_offset` again double-offsets them through
+                // the ceiling (`SH2-385`).
+                let y_offset = if is_combat_arena {
+                    bestiary_id_for_species(enemy_species)
+                        .map(|species| {
+                            let anchor = sh2_core::combat::GrappleAnchor::for_species(species);
+                            if is_grappling {
+                                anchor.vertical_offset
+                            } else {
+                                anchor.default_height_offset
+                            }
+                        })
+                        .unwrap_or(0.0)
+                } else {
+                    0.0
+                };
                 let ey = enemy_pos.y + y_offset;
                 let world_mat = [
                     [ec_yaw, 0.0, es, enemy_pos.x],

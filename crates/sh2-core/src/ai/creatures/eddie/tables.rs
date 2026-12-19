@@ -42,6 +42,67 @@ pub const EDB_ROOM2_CORNERS: [Vec3; 6] = [
     Vec3::new(142_500.0, 0.0, -97_000.0),
 ];
 
+/// Hanging meat slab collision cylinder radius (`200.0` mm) and height (`2000.0` mm)
+/// (`enNIKInitData` `SLUS_202.28` `0x0014dd40` / `sh2pc 0x004b12b0`: `enSetSize(200, 2000, 1250, 1250)`).
+pub const NIK_MEAT_RADIUS_MM: f32 = 200.0;
+pub const NIK_MEAT_HEIGHT_MM: f32 = 2000.0;
+
+/// Exact 11 hanging meat carcass positions in `ps193` (Eddie Boss Room 2) extracted 1:1 from
+/// `SLUS_202.28` `nik_pos_data` (`0x002a9d80`, stride `0x40`, translation at `+0x00`).
+pub const NIK_MEAT_POSITIONS_MM: [Vec3; 11] = [
+    Vec3::new(138_900.0, -2000.0, -97_760.61),
+    Vec3::new(140_200.0, -2000.0, -97_561.61),
+    Vec3::new(141_500.0, -2000.0, -96_916.05),
+    Vec3::new(138_900.0, -2000.0, -98_986.56),
+    Vec3::new(141_500.0, -2000.0, -98_202.31),
+    Vec3::new(138_900.0, -2000.0, -100_236.04),
+    Vec3::new(140_200.0, -2000.0, -99_800.35),
+    Vec3::new(141_500.0, -2000.0, -101_270.47),
+    Vec3::new(138_900.0, -2000.0, -102_965.66),
+    Vec3::new(140_200.0, -2000.0, -102_423.51),
+    Vec3::new(141_500.0, -2000.0, -102_587.93),
+];
+
+/// Returns the 11 `enNIK` hanging meat slab positions when `pos` is inside `ps193` (Eddie Room 2),
+/// or an empty slice everywhere else (zero-allocation).
+#[inline]
+pub fn eddie_meat_obstacles_for_pos(pos: Vec3) -> &'static [Vec3] {
+    if (137_000.0..=144_000.0).contains(&pos.x) && (-106_000.0..=-94_000.0).contains(&pos.z) {
+        &NIK_MEAT_POSITIONS_MM
+    } else {
+        &[]
+    }
+}
+
+/// Returns the closest hit distance along ray `(origin, dir)` in `[min_range, max_range]` against
+/// the 11 `ps193` `enNIK` hanging meat cylinders (`radius = 200 mm`, `y in [-2000, 0]`).
+pub fn ray_nearest_eddie_meat_hit(
+    origin: Vec3,
+    dir: Vec3,
+    min_range: f32,
+    max_range: f32,
+) -> Option<f32> {
+    let meats = eddie_meat_obstacles_for_pos(origin);
+    if meats.is_empty() {
+        return None;
+    }
+    let mut best: Option<f32> = None;
+    for &m in meats {
+        let hb = crate::combat::hitboxes::CombatHitbox::new_y_range(
+            m,
+            NIK_MEAT_RADIUS_MM,
+            -NIK_MEAT_HEIGHT_MM,
+            0.0,
+        );
+        if let Some(d) = hb.intersects_ray(origin, dir, min_range, max_range) {
+            if best.is_none_or(|b| d < b) {
+                best = Some(d);
+            }
+        }
+    }
+    best
+}
+
 /// Hanging meat slab pendulum physics (`enNIKCtrlMain` `SLUS 0x0014ddd0`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct HangingMeatPendulum {

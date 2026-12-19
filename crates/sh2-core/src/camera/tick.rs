@@ -66,6 +66,15 @@ impl Ps2CameraController {
         // Select best candidate road using `vcSetNearRoadAryByCharaPos` (`0x00197310`, oriented
         // `lim_sw`, `0x40`/`0x20` enemy flags, `0x80` merge flag, Y-excess), `vcRetRoadUsePriority`
         // (`0x00197a10`), and `vcSetCurNearRoadInVC_WORK` hysteresis (`0x00197af0`).
+        // Exact `SLUS_202.28` `vc_main.c:1102, 1128`: tests `vcWork+0x1a0..0x1ac` (`watch_tgt_pos`,
+        // torso/head height `player_pos.y - 937.5` mm = `CHARA_TOP_HEIGHT_MM`) against
+        // `lim_sw.y_bounds()` so rooftop arenas (`ru73.cam` `cam[0]` `y=[-15950..-21500]` at
+        // `player_pos.y = -15600`) select the rooftop camera instead of the stairwell beneath it.
+        let road_test_pos = Vec3::new(
+            player_pos.x,
+            player_pos.y - crate::camera::CHARA_TOP_HEIGHT_MM,
+            player_pos.z,
+        );
         let selected_road = self.cam_file.as_ref().and_then(|cam_file| {
             let mut best: Option<road_priority::RoadSelectionCandidate<'_>> = None;
             let mut old_cand: Option<road_priority::RoadSelectionCandidate<'_>> = None;
@@ -79,7 +88,7 @@ impl Ps2CameraController {
                     self.search_button_pressed,
                     stg_evnt_ctx,
                 );
-                let signed_dist = road_priority::signed_xz_dist_from_lim_sw(rec, player_pos);
+                let signed_dist = road_priority::signed_xz_dist_from_lim_sw(rec, road_test_pos);
                 let cand = road_priority::RoadSelectionCandidate {
                     index: idx,
                     record: rec,

@@ -30,6 +30,7 @@ use crate::combat::hitboxes::CombatHitbox;
 use glam::Vec3;
 
 mod anim_and_motion;
+mod boss_damage;
 mod damage;
 
 /// Single unified enemy slot owned by [`crate::ai::AiSubsystem`].
@@ -76,16 +77,14 @@ impl EnemyActor {
             ActiveEnemy::Mannequin(_) => CreatureAnimationController::new_mannequin(),
             ActiveEnemy::Nurse(_) => CreatureAnimationController::new_nurse(),
             ActiveEnemy::Creeper(_) => CreatureAnimationController::new_creeper(),
-            ActiveEnemy::PyramidHead(_) | ActiveEnemy::TwinPyramidHead(_) => {
-                CreatureAnimationController::new_pyramid_head()
-            }
+            ActiveEnemy::PyramidHead(_) => CreatureAnimationController::new_pyramid_head(),
+            ActiveEnemy::TwinPyramidHead(_) => CreatureAnimationController::new_twin_pyramid_head(),
             ActiveEnemy::AbstractDaddy(_) => CreatureAnimationController::new_abstract_daddy(),
             ActiveEnemy::FleshLips(_) => CreatureAnimationController::new_flesh_lips(),
             ActiveEnemy::Mandarin(_) => CreatureAnimationController::new_mandarin(),
             ActiveEnemy::MaryBoss(_) => CreatureAnimationController::new_mary_boss(),
-            ActiveEnemy::Eddie(_) | ActiveEnemy::RoomInsect(_) => {
-                CreatureAnimationController::new_lying_figure()
-            }
+            ActiveEnemy::Eddie(_) => CreatureAnimationController::new_eddie_boss(),
+            ActiveEnemy::RoomInsect(_) => CreatureAnimationController::new_lying_figure(),
         };
         Self {
             controller,
@@ -274,11 +273,20 @@ impl EnemyActor {
                 ActiveEnemy::LyingFigure(e)
                     if matches!(e.state, ScuState::Crawl | ScuState::WaitCar)
             );
-        if is_prone {
+        let mut sz = if is_prone {
             EnemySize::downed_for(self.species())
         } else {
             EnemySize::standing_for(self.species())
+        };
+        // Dynamic `enSetNewSize` overrides verified 1:1 from `en_pap.c` (`Attack` 150mm / `Rush`
+        // 200mm / `Down` 300mm / `hugging` 0mm — required so Abstract Daddy closes inside 400mm
+        // grapple range!) and `en_edb.c` (`Shoot sub 2` aiming 250mm).
+        match &self.controller {
+            ActiveEnemy::AbstractDaddy(e) => sz.radius = e.radius_mm,
+            ActiveEnemy::Eddie(e) => sz.radius = e.radius_mm,
+            _ => {}
         }
+        sz
     }
 
     /// Returns `true` when this enemy registers a grounded world collision cylinder with
@@ -309,9 +317,9 @@ impl EnemyActor {
             | ActiveEnemy::Mandarin(_)
             | ActiveEnemy::MaryBoss(_)
             | ActiveEnemy::RoomInsect(_) => false,
+            ActiveEnemy::PyramidHead(e) => !(e.state == RedState::Leave && e.sub_state >= 6),
             ActiveEnemy::Nurse(_)
             | ActiveEnemy::Creeper(_)
-            | ActiveEnemy::PyramidHead(_)
             | ActiveEnemy::AbstractDaddy(_)
             | ActiveEnemy::Eddie(_)
             | ActiveEnemy::TwinPyramidHead(_) => true,
@@ -371,21 +379,13 @@ impl EnemyActor {
             ActiveEnemy::Mannequin(e) => e.state == MknState::Attack && e.sub_state == 1,
             ActiveEnemy::Nurse(e) => e.state == NseState::Attack && e.sub_state == 1,
             ActiveEnemy::Creeper(e) => e.state == TyuState::Attack,
-            ActiveEnemy::PyramidHead(e) => matches!(e.state, RedState::Attack | RedState::Grab),
-            ActiveEnemy::AbstractDaddy(e) => e.state == PapState::Attack,
-            ActiveEnemy::FleshLips(e) => matches!(
-                e.state,
-                IkeState::Kick | IkeState::Swing | IkeState::Attack | IkeState::Attack2
-            ),
+            ActiveEnemy::PyramidHead(e) => e.active_attack_id.is_some(),
+            ActiveEnemy::AbstractDaddy(e) => e.active_attack_id.is_some(),
+            ActiveEnemy::FleshLips(e) => e.active_attack_id.is_some(),
             ActiveEnemy::Mandarin(e) => e.active_hand.is_some(),
-            ActiveEnemy::Eddie(e) => matches!(e.state, EdbState::Shoot | EdbState::Punch),
-            ActiveEnemy::TwinPyramidHead(e) => {
-                matches!(
-                    e.state,
-                    OniState::Attack | OniState::Attack3 | OniState::BothAttack
-                )
-            }
-            ActiveEnemy::MaryBoss(e) => matches!(e.state, BosState::Attack | BosState::Attack2),
+            ActiveEnemy::Eddie(e) => e.active_attack_id.is_some(),
+            ActiveEnemy::TwinPyramidHead(e) => e.active_attack_id.is_some(),
+            ActiveEnemy::MaryBoss(e) => e.active_attack_id.is_some(),
             ActiveEnemy::RoomInsect(e) => e.state == InsectState::Attack,
         }
     }
@@ -471,24 +471,16 @@ impl EnemyActor {
             ActiveEnemy::Mannequin(e) => Some(if e.is_kick_next { 45 } else { 44 }),
             ActiveEnemy::Nurse(e) => Some(u32::from(e.active_attack_id())),
             ActiveEnemy::Creeper(_) => Some(57),
-            ActiveEnemy::PyramidHead(e) => e.active_attack_id.map(u32::from).or(Some(50)),
-            ActiveEnemy::AbstractDaddy(e) => e.active_attack_id.map(u32::from).or(Some(63)),
-            ActiveEnemy::FleshLips(e) => e.active_attack_id.map(u32::from).or(Some(60)),
+            ActiveEnemy::PyramidHead(e) => e.active_attack_id.map(u32::from),
+            ActiveEnemy::AbstractDaddy(e) => e.active_attack_id.map(u32::from),
+            ActiveEnemy::FleshLips(e) => e.active_attack_id.map(u32::from),
             ActiveEnemy::Mandarin(e) => e
                 .active_attack_id
                 .map(u32::from)
                 .or_else(|| e.active_hand.map(|h| if h == 0 { 70 } else { 71 })),
-            ActiveEnemy::Eddie(e) => e.active_attack_id.map(u32::from).or(Some(match e.state {
-                EdbState::Shoot => 58,
-                _ => 59,
-            })),
-            ActiveEnemy::TwinPyramidHead(e) => {
-                e.active_attack_id.map(u32::from).or(Some(match e.state {
-                    OniState::Attack3 => 56,
-                    _ => 55,
-                }))
-            }
-            ActiveEnemy::MaryBoss(e) => e.active_attack_id.map(u32::from).or(Some(65)),
+            ActiveEnemy::Eddie(e) => e.active_attack_id.map(u32::from),
+            ActiveEnemy::TwinPyramidHead(e) => e.active_attack_id.map(u32::from),
+            ActiveEnemy::MaryBoss(e) => e.active_attack_id.map(u32::from),
             ActiveEnemy::RoomInsect(_) => None,
         }
     }

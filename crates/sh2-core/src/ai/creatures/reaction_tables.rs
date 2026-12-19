@@ -372,16 +372,28 @@ pub fn resolve_enemy_reaction_clip(
             (pap_clip_for_slot(slot), next_lie)
         }
         EnemySpecies::FleshLips => {
-            // `EnIKEAnime` (`0x002aa2a0`) / `ike_anim` (`0x0038aac0`):
-            // slot 0x08 (`5607`: 126..=144) light flinch, slot 0x0c (`5611`: 202..=234) heavy flinch,
-            // slot 0x14 (`5620`: 494..=516) falling death from ceiling rails.
+            // `enIKEGetDamageMotion` (`SLUS 0x00152de0` / `sh2pc 0x004b87f0`):
+            // - Handgun (`1 | 2`): `5607..=5610` (`126..=201`, 19f each)
+            // - Shotgun/Rifle (`4 | 6`): `5611..=5614` (`202..=333`, 33f each)
+            // - Melee/Heavy (`0xc..=0x11 | 0x15 | 0x16 | 0x3e`): `5615..=5618` (`334..=465`, 33f each)
+            // - Death (`slot 0x14`, `5620`): `494..=516`
             let clip = match kind {
                 EnemyReactionKind::Flinch => {
                     let atk = normalize_attack_id_for_reaction(retail_attack_id);
-                    if matches!(atk, 0x04 | 0x06 | 0x0e | 0x11 | 0x15 | 0x16) {
-                        AnimationClip::from_ps2_speed(202, 234, 2048, false)
+                    let front_off: u32 = if rel_angle_rad.abs() <= std::f32::consts::FRAC_PI_2 {
+                        0
                     } else {
-                        AnimationClip::from_ps2_speed(126, 144, 2048, false)
+                        1
+                    };
+                    if matches!(atk, 0x0c..=0x11 | 0x15 | 0x16 | 0x3e) {
+                        let start = 334 + front_off * 33;
+                        AnimationClip::from_ps2_speed(start, start + 32, 2048, false)
+                    } else if matches!(atk, 0x04 | 0x06) {
+                        let start = 202 + front_off * 33;
+                        AnimationClip::from_ps2_speed(start, start + 32, 2048, false)
+                    } else {
+                        let start = 126 + front_off * 19;
+                        AnimationClip::from_ps2_speed(start, start + 18, 2048, false)
                     }
                 }
                 EnemyReactionKind::KnockdownFall
@@ -414,21 +426,14 @@ pub fn resolve_enemy_reaction_clip(
             (clip, lie)
         }
         EnemySpecies::MaryBoss => {
-            // `EnBOSAnime` (`0x002a9a60`) / `bos_anim` (`0x00396d20`):
-            // slot 0x06 (`5806`: 137..=145) flinch, slot 0x08 (`5807`: 146..=172) heavy stagger,
-            // slot 0x07 (`5808`: 173..=196) death fall, slot 0x09 (`5809`: 197..=227) floor body.
+            // `EnBOSAnime` (`SLUS 0x002a9a60` / `sh2pc 0x00890028`) & `bos_anim` (`0x00396d20`):
+            // - slot 8 (`5807`: `146..=172`): Damage Flinch (`enBOSCheckDamage`) AND Phase 1 Death (`enBOSCtrlDead`)
+            // - slot 9 (`5809`: `197..=227`): Phase 2 floor body
+            // (Note: slot 6 `5806` is Attack Miss Recovery, slot 7 `5808` is Tentacle Whip Attack!)
             let clip = match kind {
-                EnemyReactionKind::Flinch => {
-                    let atk = normalize_attack_id_for_reaction(retail_attack_id);
-                    if matches!(atk, 0x04 | 0x06 | 0x0e | 0x11 | 0x15 | 0x16) {
-                        AnimationClip::from_ps2_speed(146, 172, 2048, false)
-                    } else {
-                        AnimationClip::from_ps2_speed(137, 145, 2048, false)
-                    }
-                }
-                EnemyReactionKind::KnockdownFall | EnemyReactionKind::Death => {
-                    AnimationClip::from_ps2_speed(173, 196, 2048, false)
-                }
+                EnemyReactionKind::Flinch
+                | EnemyReactionKind::KnockdownFall
+                | EnemyReactionKind::Death => AnimationClip::from_ps2_speed(146, 172, 2048, false),
                 EnemyReactionKind::FloorWrithe | EnemyReactionKind::DownedHit => {
                     AnimationClip::from_ps2_speed(197, 227, 2048, true)
                 }
@@ -438,23 +443,47 @@ pub fn resolve_enemy_reaction_clip(
         }
         EnemySpecies::PyramidHead => {
             // `EnREDAnime` (`0x002aa9a0`) / `red_anim` (`0x0038c5f0`):
-            // slot 0x06 (`5306`: 245..=255) brief recoil flinch, slot 0x02 (`5310`: 306..=323) stand.
-            let clip = match kind {
-                EnemyReactionKind::Flinch | EnemyReactionKind::DownedHit => {
-                    AnimationClip::from_ps2_speed(245, 255, 2048, false)
-                }
-                _ => AnimationClip::from_ps2_speed(306, 323, 2048, true),
-            };
+            // Pyramid Head never flinches (`enREDSetDamage` `0x0015f480`); fallback to `STAND` (`5310`).
+            let clip = AnimationClip::from_ps2_speed(306, 323, 2048, true);
             (clip, lie)
         }
         EnemySpecies::TwinPyramidHead => {
-            // `oni_anim` (`0x00396ea0`, PC `0x2b22e0`, 100% byte-identical):
-            // `5409` (`223..=235`) recoil flinch, `5414` (`336..=357`) collapse/death,
-            // `5415` (`358..=359`) dead static pose.
+            // `enONIGetDamageMotion` (`SLUS 0x0022b170` / `sh2pc 0x004bbda0`) -> `EnONIAnime[7..=14]`:
+            // - Shotgun/Rifle (`4 | 6`): back `5404` (`103..=127`), front `5405` (`128..=149`)
+            // - Plank/Pipe heavy (`0x0e | 0x11`): `5406` (`150..=171`)
+            // - Pipe stab (`0x12`): back `5407` (`172..=200`), front `5408` (`201..=222`)
+            // - Great Knife horiz (`0x13 | 0x14`): left `5412` (`278..=306`), right `5413` (`307..=335`)
+            // - Great Knife overhead (`0x15 | 0x16`): `5414` (`336..=357`)
+            // - Dead (`slot 15`, `5415`): `358..=359`
             let clip = match kind {
-                EnemyReactionKind::Flinch => AnimationClip::from_ps2_speed(223, 235, 2048, false),
-                EnemyReactionKind::KnockdownFall => {
-                    AnimationClip::from_ps2_speed(336, 357, 2048, false)
+                EnemyReactionKind::Flinch | EnemyReactionKind::KnockdownFall => {
+                    let atk = normalize_attack_id_for_reaction(retail_attack_id);
+                    let is_front = rel_angle_rad.abs() <= std::f32::consts::FRAC_PI_2;
+                    match atk {
+                        0x0e | 0x11 => AnimationClip::from_ps2_speed(150, 171, 2048, false),
+                        0x12 => {
+                            if is_front {
+                                AnimationClip::from_ps2_speed(201, 222, 2048, false)
+                            } else {
+                                AnimationClip::from_ps2_speed(172, 200, 2048, false)
+                            }
+                        }
+                        0x13 | 0x14 => {
+                            if rel_angle_rad < 0.0 {
+                                AnimationClip::from_ps2_speed(278, 306, 2048, false)
+                            } else {
+                                AnimationClip::from_ps2_speed(307, 335, 2048, false)
+                            }
+                        }
+                        0x15 | 0x16 => AnimationClip::from_ps2_speed(336, 357, 2048, false),
+                        _ => {
+                            if is_front {
+                                AnimationClip::from_ps2_speed(128, 149, 2048, false)
+                            } else {
+                                AnimationClip::from_ps2_speed(103, 127, 2048, false)
+                            }
+                        }
+                    }
                 }
                 EnemyReactionKind::FloorWrithe
                 | EnemyReactionKind::DownedHit
@@ -464,13 +493,39 @@ pub fn resolve_enemy_reaction_clip(
             (clip, lie)
         }
         EnemySpecies::Eddie => {
-            // `edb_anim` (`0x00395b30`): `5910` (`257..=271`) flinch, `5909` (`197..=256`) collapse.
+            // `enEDBGetDamageMotion` (`SLUS 0x0014cb10`) -> `EnEDBAnime[10..=21]` (`aid 5910..=5921`,
+            // 12 clips × 15 frames `257..=436`, 30.0 fps):
+            // - `1, 2, 4, 6` -> base 0 (`5910..=5913`)
+            // - `0x0c..=0x11, 0x13..=0x17` -> base 4 (`5914..=5917`)
+            // - `0x12, 0x18` -> base 8 (`5918..=5921`)
+            // (NEVER `5909`, which is Revolver Reload!)
             let clip = match kind {
-                EnemyReactionKind::Flinch => AnimationClip::from_ps2_speed(257, 271, 2048, false),
-                EnemyReactionKind::KnockdownFall
+                EnemyReactionKind::Flinch
+                | EnemyReactionKind::KnockdownFall
                 | EnemyReactionKind::FloorWrithe
                 | EnemyReactionKind::DownedHit
-                | EnemyReactionKind::Death => AnimationClip::from_ps2_speed(197, 256, 2048, false),
+                | EnemyReactionKind::Death => {
+                    let atk = normalize_attack_id_for_reaction(retail_attack_id);
+                    let tier: u32 = match atk {
+                        0x12 | 0x18 => 8,
+                        0x0c..=0x11 | 0x13..=0x17 => 4,
+                        _ => 0,
+                    };
+                    // Front (`|ang| <= 120°`) vs Back (`+1`), heavy/death uses `+2` offset.
+                    let dir_off: u32 = if rel_angle_rad.abs() <= 2.094_395_2 {
+                        0
+                    } else {
+                        1
+                    };
+                    let heavy_off: u32 = if matches!(kind, EnemyReactionKind::Death) {
+                        2
+                    } else {
+                        0
+                    };
+                    let idx = (tier + dir_off + heavy_off).min(11);
+                    let start = 257 + idx * 15;
+                    AnimationClip::from_ps2_speed(start, start + 14, 2048, false)
+                }
                 EnemyReactionKind::Recovery => AnimationClip::from_ps2_speed(0, 9, 384, true),
             };
             (clip, lie)

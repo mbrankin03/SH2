@@ -52,11 +52,24 @@ pub const RED_AP_BATTLE_END_POINTS: [Vec3; 6] = [
     Vec3::new(98_800.0, 0.0, -98_620.0),
 ];
 
-/// Retail PC Pyramid Head Great Knife & seize/choke attack IDs (`+6` over SLUS `0x2c..0x30`, `sh2pc 0x004c03a0`/`0x004c0530`).
+/// Retail PC Pyramid Head Great Knife, shove & seize/choke attack IDs (`+6` over SLUS `0x2c..0x30`, `sh2pc 0x004c03a0`/`0x004c0530`).
 pub const RED_ATTACK_ID_SWING_PC: u16 = 0x32;
 pub const RED_ATTACK_ID_CLEAVE_PC: u16 = 0x33;
+/// Close-range shove / quick-swing (`SH2_ATTACK_LIST[52]` `0x34`, SLUS `0x2e`, `EnREDAnime[5]` `aid 5305`).
+pub const RED_ATTACK_ID_SHOVE_PC: u16 = 0x34;
 pub const RED_ATTACK_ID_SEIZE_PC: u16 = 0x35;
 pub const RED_ATTACK_ID_CHOKE_PC: u16 = 0x36;
+
+/// Difficulty-indexed slow timer in 60 Hz ticks before `+200.0/s` endurance recovery (`enREDSetSlowTime` `SLUS 0x001601c0`: `[180, 90, 60, 30, 1] << 1`).
+pub const RED_SLOW_TIME_TICKS: [f32; 5] = [360.0, 180.0, 120.0, 60.0, 2.0];
+/// Difficulty-indexed walk speed multipliers (`enREDGetWalkSpeed` `SLUS 0x0015ffa0`).
+pub const RED_WALK_SPEED_MULT: [f32; 5] = [0.3, 0.5, 0.8, 1.0, 1.2];
+/// Retail PC difficulty-indexed attack speed multipliers (`enREDGetAttackSpeed` `sh2pc 0x004bf060`).
+pub const RED_ATTACK_SPEED_MULT_PC: [f32; 5] = [0.5, 0.8, 1.0, 1.2, 1.5];
+/// Difficulty-indexed rotation speed multipliers (`enREDGetRotSpeed` `SLUS 0x00160160`, × `0.05235988` rad/tick).
+pub const RED_ROT_SPEED_MULT: [f32; 5] = [0.5, 0.7, 1.0, 1.5, 2.0];
+/// Difficulty-indexed feel range in mm (`enREDGetFeelRange` `SLUS 0x001600e0`, × `0.75` in dark world).
+pub const RED_FEEL_RANGE_MM: [f32; 5] = [1000.0, 1500.0, 2000.0, 2500.0, 4000.0];
 
 /// Blue Creek Apartments stairwell survival timer (`work+0xa4` in `enREDInitData` `SLUS 0x0015d410`).
 /// - Easy/Normal/Hard (`mode < 3`): `0x2a30` = `10800` ticks (180 s at 60 Hz).
@@ -97,8 +110,19 @@ pub struct PyramidHeadController {
     pub confuse_friendly_target: Option<Vec3>,
     /// Active attack ID (e.g. `0x35` seize, `0x36` choke).
     pub active_attack_id: Option<u16>,
+    /// Set when [`RedState::Leave`] begins (`_DAT_01126440 |= 0x10000`, `enREDCtrlBattleEnd` `0x0015eeb0:921`).
+    pub battle_end_started: bool,
     /// Set when [`RedState::Leave`] reaches `ap_boss_end_point[5]` (`_DAT_01126440 |= 0x40000`).
     pub battle_end_complete: bool,
+    /// Consecutive attack counter (`work+0xa0`, `enREDInitData`: `0` for boss, `2` for non-boss;
+    /// overhead cleave `51` requires `attack_count >= 3` per `enREDCanSeePlayer` `0x0015f530`).
+    pub attack_count: u8,
+    /// Slow timer in 60 Hz ticks before `+200.0/s` endurance recovery (`enREDSetSlowTime` `0x001601c0`).
+    pub slow_timer_ticks: f32,
+    /// Q12 animation playback speed (`work+0xc`, `4096.0` = `1.0×`, `enREDGetWalkSpeed`/`enREDGetAttackSpeed`).
+    pub anim_speed_q12: f32,
+    /// Accumulated root-motion forward displacement in mm (`enSetTransWalk` `0x00146850`).
+    pub root_motion_mm: f32,
     /// Obstacle-avoidance pathfinding state (`enInitPath` `0x00144aa0` / `enSetPath` `0x00144ae0`).
     pub path_state: EnemyPathState,
     pub sensory: SensoryProfile,
@@ -143,7 +167,13 @@ impl PyramidHeadController {
             id,
             position,
             yaw,
-            state: RedState::Wander,
+            // `enREDInitData` (`SLUS_202.28` `0x0015d410:86`): boss `sub_type == 6` starts in
+            // `RedState::Chase` (`*(work+3) = 1`), non-boss starts in `RedState::Wander` (`0`).
+            state: if is_boss_encounter {
+                RedState::Chase
+            } else {
+                RedState::Wander
+            },
             sub_state: 0,
             stats: CreatureStats::new(hp, end, 0.0),
             is_boss_encounter,
@@ -156,7 +186,12 @@ impl PyramidHeadController {
             is_hugging_player: false,
             confuse_friendly_target: None,
             active_attack_id: None,
+            battle_end_started: false,
             battle_end_complete: false,
+            attack_count: if is_boss_encounter { 0 } else { 2 },
+            slow_timer_ticks: 0.0,
+            anim_speed_q12: 4096.0,
+            root_motion_mm: 0.0,
             path_state: EnemyPathState::new(yaw),
             sensory: SensoryProfile::pyramid_head(),
         }
@@ -310,5 +345,48 @@ mod tests {
             1.0 / 60.0,
         );
         assert!(red.battle_end_complete);
+    }
+
+    #[test]
+    fn pyramid_head_enforces_en_red_can_see_player_cone_and_reach() {
+        let mut red = PyramidHeadController::new(1, Vec3::new(100_000.0, -1700.0, -101_000.0), 0.0);
+        red.state = RedState::Chase;
+
+        // 1600 mm directly ahead (> 1500 mm cleave reach) -> must keep chasing, not swing.
+        let far_player =
+            PerceivableTarget::new(Vec3::new(100_000.0, -1700.0, -99_400.0), 0.0, true, false);
+        red.update(
+            &far_player,
+            RoomLighting::Lit,
+            DifficultyLevel::Normal,
+            1.0 / 60.0,
+        );
+        assert_eq!(red.state, RedState::Chase);
+
+        // 1200 mm off to the side (90° > 7° cleave cone) -> must turn and chase, not swing.
+        red.position = Vec3::new(100_000.0, -1700.0, -101_000.0);
+        red.yaw = 0.0;
+        let side_player =
+            PerceivableTarget::new(Vec3::new(101_200.0, -1700.0, -101_000.0), 0.0, true, false);
+        red.update(
+            &side_player,
+            RoomLighting::Lit,
+            DifficultyLevel::Normal,
+            1.0 / 60.0,
+        );
+        assert_eq!(red.state, RedState::Chase);
+
+        // 800 mm directly ahead (0° < 10° swing cone, < 900 mm) -> transitions to Attack.
+        red.position = Vec3::new(100_000.0, -1700.0, -101_000.0);
+        red.yaw = 0.0;
+        let close_player =
+            PerceivableTarget::new(Vec3::new(100_000.0, -1700.0, -100_200.0), 0.0, true, false);
+        red.update(
+            &close_player,
+            RoomLighting::Lit,
+            DifficultyLevel::Normal,
+            1.0 / 60.0,
+        );
+        assert_eq!(red.state, RedState::Attack);
     }
 }

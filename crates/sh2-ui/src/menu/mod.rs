@@ -21,6 +21,7 @@ pub use boot::{
 pub use render::{
     draw_difficulty_selection, draw_pc_mouse_cursor, draw_pulsing_title_logo_for_bg,
     draw_pulsing_title_logo_with_style, draw_scenario_selection, draw_title_screen,
+    pulsing_title_logo_gpu_params,
 };
 pub use state::{
     TitleStateMachine, ACTION_DIFFICULTY_ROWS, RIDDLE_DIFFICULTY_ROWS, TITLE_ATTRACT_TIMEOUT_SECS,

@@ -29,12 +29,49 @@ impl ShotgunClips {
     pub const RAISE: AnimationClip = AnimationClip::from_ps2_speed(722, 736, 2048, false);
     /// `id=252` (`0x0fc`): Lower shotgun level (`722..=736`, speed `-1792` = `-26.25 fps` reverse).
     pub const LOWER: AnimationClip = AnimationClip::from_ps2_speed(722, 736, -1792, false);
-    /// `id=251` end-pose hold (`736..=736`): Aiming ready stance.
+    /// `id=251` end-pose hold (`736..=736`): Aiming ready stance (level / mid).
     pub const READY_HOLD: AnimationClip = AnimationClip::from_ps2_speed(736, 736, 2048, true);
-    /// `id=253` (`0x0fd`): Fire shotgun + pump (`736..=786`, speed `+1792` = `26.25 fps`).
+    /// `id=253` (`0x0fd`): Fire shotgun + pump level (`736..=786`, speed `+1792` = `26.25 fps`).
     pub const SHOT: AnimationClip = AnimationClip::from_ps2_speed(736, 786, 1792, false);
+    /// `id=254` (`0x0fe`): Raise shotgun high (`787..=801`, speed `+2048` = `30.0 fps`; `DAT_003c83b5 == 2`).
+    pub const RAISE_HIGH: AnimationClip = AnimationClip::from_ps2_speed(787, 801, 2048, false);
+    /// `id=255` (`0x0ff`): Lower shotgun high (`787..=801`, speed `-2048` = `-30.0 fps` reverse).
+    pub const LOWER_HIGH: AnimationClip = AnimationClip::from_ps2_speed(787, 801, -2048, false);
+    /// `id=254` end-pose hold (`801..=801`): High-aim ready stance (`> 0.2 rad`, e.g. Flesh Lips / Mary).
+    pub const READY_HOLD_HIGH: AnimationClip = AnimationClip::from_ps2_speed(801, 801, 2048, true);
+    /// `id=256` (`0x100`): Fire shotgun + pump high (`801..=851`, speed `+1792` = `26.25 fps`).
+    pub const SHOT_HIGH: AnimationClip = AnimationClip::from_ps2_speed(801, 851, 1792, false);
+    /// `id=257` (`0x101`): Raise shotgun low (`852..=866`, speed `+2048` = `30.0 fps`; `DAT_003c83b5 == 0`).
+    pub const RAISE_LOW: AnimationClip = AnimationClip::from_ps2_speed(852, 866, 2048, false);
+    /// `id=258` (`0x102`): Lower shotgun low (`852..=866`, speed `-2048` = `-30.0 fps` reverse).
+    pub const LOWER_LOW: AnimationClip = AnimationClip::from_ps2_speed(852, 866, -2048, false);
+    /// `id=257` end-pose hold (`866..=866`): Low-aim ready stance (`< -0.5 rad`, e.g. Creeper / downed).
+    pub const READY_HOLD_LOW: AnimationClip = AnimationClip::from_ps2_speed(866, 866, 2048, true);
+    /// `id=259` (`0x103`): Fire shotgun + pump low (`866..=916`, speed `+1792` = `26.25 fps`).
+    pub const SHOT_LOW: AnimationClip = AnimationClip::from_ps2_speed(866, 916, 1792, false);
     /// `id=260` (`0x104`): Reload shotgun (`917..=956`, speed `+1536` = `22.5 fps`).
     pub const RELOAD: AnimationClip = AnimationClip::from_ps2_speed(917, 956, 1536, false);
+
+    /// Select the elevation-tier Shotgun clip (`DAT_003c83b5`: `0` = low, `1` = mid, `2` = high)
+    /// matching `PlayerCheckAnimeUpper` (`SLUS_202.28` `0x00109f90`, `m3_play.c:2515-2552,2716-2725`).
+    #[must_use]
+    pub const fn clip_for_elevation(
+        mode: crate::combat::CombatMode,
+        elevation_tier: u8,
+    ) -> Option<AnimationClip> {
+        use crate::combat::CombatMode;
+        match (mode, elevation_tier) {
+            (CombatMode::Raise, 2) => Some(Self::RAISE_HIGH),
+            (CombatMode::Ready, 2) => Some(Self::READY_HOLD_HIGH),
+            (CombatMode::Shot, 2) => Some(Self::SHOT_HIGH),
+            (CombatMode::Lower, 2) => Some(Self::LOWER_HIGH),
+            (CombatMode::Raise, 0) => Some(Self::RAISE_LOW),
+            (CombatMode::Ready, 0) => Some(Self::READY_HOLD_LOW),
+            (CombatMode::Shot, 0) => Some(Self::SHOT_LOW),
+            (CombatMode::Lower, 0) => Some(Self::LOWER_LOW),
+            _ => None,
+        }
+    }
 }
 
 /// Hunting Rifle clips (`pjames_rg_anim` @ `SLUS_202.28` `0x0038b540` / `sh2pc.exe` `0x237eb4`).

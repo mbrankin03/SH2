@@ -170,24 +170,32 @@ impl MariaAnimClips {
 }
 
 /// Clip definitions for Pyramid Head (`chr/red`, 45 bones, `red.anm`).
-/// Keyframe ranges correspond 1:1 with authentic PS2/PC `RED_ANIM` (0x892fa0, `red_anim` 0x6dfc70).
+/// Keyframe ranges & speeds verified 1:1 with `SLUS_202.28` `EnREDAnime` (`0x002aa9a0`) /
+/// `red_anim` (`0x0038c5f0`) and retail PC `sh2pc.exe` (`0x008903b8` / `0x006b2204`, 0 diffs).
 pub struct PyramidHeadAnimClips;
 
 impl PyramidHeadAnimClips {
-    /// Authentic standing idle (frames 306..=323, 15 fps).
-    pub const STAND: AnimationClip = AnimationClip::new(306, 323, 15.0, true);
-    /// Authentic walking stride (frames 0..=29, 30 fps).
-    pub const WALK: AnimationClip = AnimationClip::new(0, 29, 30.0, true);
-    /// Great Knife heavy horizontal/cleave swing (frames 30..=96, 30 fps).
-    pub const KNIFE_SWING: AnimationClip = AnimationClip::new(30, 96, 30.0, false);
-    /// Great Knife overhead execution swing (frames 97..=216, 30 fps).
-    pub const OVERHEAD_EXECUTION: AnimationClip = AnimationClip::new(97, 216, 30.0, false);
-    /// One-handed neck grab lift (frames 256..=270, 15 fps).
-    pub const CHOKE_LIFT: AnimationClip = AnimationClip::new(256, 270, 15.0, false);
-    /// Authentic looping choke hold while James struggles (frames 271..=294, 30 fps, looping).
-    pub const CHOKE_HOLD: AnimationClip = AnimationClip::new(271, 294, 30.0, true);
-    /// Release after grab/struggle breakout (frames 295..=305, 30 fps).
-    pub const CHOKE_RELEASE: AnimationClip = AnimationClip::new(295, 305, 30.0, false);
+    /// Authentic standing idle (`EnREDAnime[2]` `aid 5310`, frames `306..=323`, speed `2048` = `30.0` fps).
+    pub const STAND: AnimationClip = AnimationClip::from_ps2_speed(306, 323, 2048, true);
+    /// Authentic walking stride (`EnREDAnime[1]` `aid 5302`, frames `0..=29`, speed `1280` = `18.75` fps).
+    pub const WALK: AnimationClip = AnimationClip::from_ps2_speed(0, 29, 1280, true);
+    /// Great Knife heavy horizontal/cleave swing (`EnREDAnime[3]` `aid 5303`, frames `30..=96`, `30.0` fps).
+    pub const KNIFE_SWING: AnimationClip = AnimationClip::from_ps2_speed(30, 96, 2048, false);
+    /// Great Knife overhead execution swing (`EnREDAnime[4]` `aid 5304`, frames `97..=216`, `30.0` fps).
+    pub const OVERHEAD_EXECUTION: AnimationClip =
+        AnimationClip::from_ps2_speed(97, 216, 2048, false);
+    /// Close-range shove / quick-swing (`EnREDAnime[5]` `aid 5305`, frames `217..=244`, `30.0` fps).
+    pub const SHOVE: AnimationClip = AnimationClip::from_ps2_speed(217, 244, 2048, false);
+    /// Seize grab reach-out (`EnREDAnime[6]` `aid 5306`, frames `245..=255`, `30.0` fps; `enREDCtrlSeize sub 0/1`).
+    pub const SEIZE_REACH: AnimationClip = AnimationClip::from_ps2_speed(245, 255, 2048, false);
+    /// One-handed neck grab lift (`EnREDAnime[7]` `aid 5307`, frames `256..=270`, speed `1024` = `15.0` fps).
+    pub const CHOKE_LIFT: AnimationClip = AnimationClip::from_ps2_speed(256, 270, 1024, false);
+    /// Authentic looping choke hold while James struggles (`EnREDAnime[8]` `aid 5308`, frames `271..=294`, `30.0` fps).
+    pub const CHOKE_HOLD: AnimationClip = AnimationClip::from_ps2_speed(271, 294, 2048, true);
+    /// Release after grab/struggle breakout (`EnREDAnime[9]` `aid 5309`, frames `295..=305`, `30.0` fps).
+    pub const CHOKE_RELEASE: AnimationClip = AnimationClip::from_ps2_speed(295, 305, 2048, false);
+    /// Event idle behind bars (`EnREDAnime[10]` `aid 5311`, frames `324..=372`, `30.0` fps; `enREDCtrlEvent`).
+    pub const EVENT_IDLE_BARS: AnimationClip = AnimationClip::from_ps2_speed(324, 372, 2048, true);
 
     /// Foot-planted walk stride per frame in PS2 world mm, measured from retail `red.mdl` +
     /// `red.anm` frames `0..=29` (30 frames) via `enSetTransWalk` (`SLUS_202.28` `0x00146850`) +
@@ -201,31 +209,109 @@ impl PyramidHeadAnimClips {
     pub const OVERHEAD_HIT_START: u32 = attack_hit_window(Self::OVERHEAD_EXECUTION, 51).0;
     /// Great Knife overhead execution hit window end frame (`SH2_ATTACK_LIST[51]` `0x00629000`: `97 + 71 = 168`).
     pub const OVERHEAD_HIT_END: u32 = attack_hit_window(Self::OVERHEAD_EXECUTION, 51).1;
+    /// Close-range shove hit window (`SH2_ATTACK_LIST[52]` `0x34` `0x00629000`: `217 + 7..=10 = 224..=227`).
+    pub const SHOVE_HIT_START: u32 = attack_hit_window(Self::SHOVE, 52).0;
+    pub const SHOVE_HIT_END: u32 = attack_hit_window(Self::SHOVE, 52).1;
+    /// Seize grab reach hit window (`SH2_ATTACK_LIST[53]` `0x35` `0x00629000`: `245 + 8..=10 = 253..=255`).
+    pub const SEIZE_HIT_START: u32 = attack_hit_window(Self::SEIZE_REACH, 53).0;
+    pub const SEIZE_HIT_END: u32 = attack_hit_window(Self::SEIZE_REACH, 53).1;
+}
+
+/// Clip definitions for Twin Pyramid Heads / Spear PH (`chr/oni`, `oni.anm`, 360 frames).
+///
+/// Keyframe ranges & speeds verified 1:1 from `SLUS_202.28` `EnONIAnime` (`0x0034c690`) /
+/// `oni_anim` (`0x00396ea0`) and retail PC `sh2pc.exe` (`0x00890270` / `0x006b22ec`, 0 diffs).
+pub struct TwinPyramidHeadAnimClips;
+
+impl TwinPyramidHeadAnimClips {
+    /// Standing idle (`EnONIAnime[0/2]` `aid 5401`, frames `0..=17`, `30.0` fps, looping).
+    pub const STAND: AnimationClip = AnimationClip::from_ps2_speed(0, 17, 2048, true);
+    /// Forward spear march (`EnONIAnime[1]` `aid 5402`, frames `18..=63`, `30.0` fps, looping).
+    pub const WALK: AnimationClip = AnimationClip::from_ps2_speed(18, 63, 2048, true);
+    /// Spear thrust (`EnONIAnime[3]` `aid 5403`, frames `64..=102`, `30.0` fps, single-shot).
+    pub const SPEAR_THRUST: AnimationClip = AnimationClip::from_ps2_speed(64, 102, 2048, false);
+    /// Flinch damage: Shotgun/Rifle back (`EnONIAnime[7]` `aid 5404`, frames `103..=127`, `30.0` fps).
+    pub const DAMAGE: AnimationClip = AnimationClip::from_ps2_speed(103, 127, 2048, false);
+    /// Flinch damage: Shotgun/Rifle front (`EnONIAnime[8]` `aid 5405`, frames `128..=149`, `30.0` fps).
+    pub const DAMAGE_SHOT_FRONT: AnimationClip =
+        AnimationClip::from_ps2_speed(128, 149, 2048, false);
+    /// Flinch damage: Plank/Pipe heavy (`EnONIAnime[9]` `aid 5406`, frames `150..=171`, `30.0` fps).
+    pub const DAMAGE_MELEE_HEAVY: AnimationClip =
+        AnimationClip::from_ps2_speed(150, 171, 2048, false);
+    /// Flinch damage: Pipe stab back (`EnONIAnime[10]` `aid 5407`, frames `172..=200`, `30.0` fps).
+    pub const DAMAGE_STAB_BACK: AnimationClip =
+        AnimationClip::from_ps2_speed(172, 200, 2048, false);
+    /// Flinch damage: Pipe stab front (`EnONIAnime[11]` `aid 5408`, frames `201..=222`, `30.0` fps).
+    pub const DAMAGE_STAB_FRONT: AnimationClip =
+        AnimationClip::from_ps2_speed(201, 222, 2048, false);
+    /// Spear spin wind-up (`EnONIAnime[5]` `aid 5409`, frames `223..=235`, `30.0` fps, single-shot).
+    pub const SPIN_START: AnimationClip = AnimationClip::from_ps2_speed(223, 235, 2048, false);
+    /// Spear spin loop (`EnONIAnime[4]` `aid 5410`, frames `236..=264`, `30.0` fps).
+    pub const SPIN_LOOP: AnimationClip = AnimationClip::from_ps2_speed(236, 264, 2048, false);
+    /// Spear spin recovery (`EnONIAnime[6]` `aid 5411`, frames `265..=277`, `30.0` fps, single-shot).
+    pub const SPIN_END: AnimationClip = AnimationClip::from_ps2_speed(265, 277, 2048, false);
+    /// Flinch damage: Great Knife horiz left (`EnONIAnime[12]` `aid 5412`, frames `278..=306`).
+    pub const DAMAGE_KNIFE_LEFT: AnimationClip =
+        AnimationClip::from_ps2_speed(278, 306, 2048, false);
+    /// Flinch damage: Great Knife horiz right (`EnONIAnime[13]` `aid 5413`, frames `307..=335`).
+    pub const DAMAGE_KNIFE_RIGHT: AnimationClip =
+        AnimationClip::from_ps2_speed(307, 335, 2048, false);
+    /// Flinch damage: Great Knife overhead (`EnONIAnime[14]` `aid 5414`, frames `336..=357`).
+    pub const DAMAGE_KNIFE_OVERHEAD: AnimationClip =
+        AnimationClip::from_ps2_speed(336, 357, 2048, false);
+    /// Suicide arrival stand (`EnONIAnime[2]` `aid 5401`, frames `0..=17`, `enONICtrlSuicide` `0x0022ac80:1170`).
+    pub const SUICIDE: AnimationClip = Self::STAND;
+    /// Dead static pose (`EnONIAnime[15]` `aid 5415`, frames `358..=359`, `30.0` fps).
+    pub const DEAD: AnimationClip = AnimationClip::from_ps2_speed(358, 359, 2048, false);
+
+    /// Foot-planted walk stride per frame in PS2 world mm (`WALK` 46 frames).
+    pub const WALK_ROOT_MOTION_PER_FRAME: f32 = PyramidHeadAnimClips::WALK_ROOT_MOTION_PER_FRAME;
+    /// Spear thrust hit window (`SH2_ATTACK_LIST[55]` `0x37` `0x00629000`: `64 + 17..=23`).
+    pub const THRUST_HIT_START: u32 = attack_hit_window(Self::SPEAR_THRUST, 55).0;
+    pub const THRUST_HIT_END: u32 = attack_hit_window(Self::SPEAR_THRUST, 55).1;
+    /// Spear spin hit window (`SH2_ATTACK_LIST[56]` `0x38` `0x00629000`: `236 + 0..=28`).
+    pub const SPIN_HIT_START: u32 = attack_hit_window(Self::SPIN_LOOP, 56).0;
+    pub const SPIN_HIT_END: u32 = attack_hit_window(Self::SPIN_LOOP, 56).1;
 }
 
 /// Clip definitions for Abstract Daddy (`chr/pap`, 29 bones, `pap.anm`, 686 frames).
-/// Keyframe ranges correspond 1:1 with authentic PS2/PC `PAP_ANIM` (0x892d90, `pap_anim` 0x6e0018).
+/// Verified 1:1 with `SLUS_202.28` `EnPAPAnime` (`0x002aa7b0`) / `pap_anim` (`0x0038b080`)
+/// and retail PC `sh2pc.exe` (`0x00890070` / `0x006b2704`, all 28 clips `speed = 2048` = `30.0` fps).
 pub struct AbstractDaddyAnimClips;
 
 impl AbstractDaddyAnimClips {
-    /// Authentic standing idle breathing (frames 0..=21, 15 fps).
-    pub const STAND: AnimationClip = AnimationClip::new(0, 21, 15.0, true);
-    /// Authentic forward walk / stalk (frames 22..=49, 30 fps).
-    pub const WALK: AnimationClip = AnimationClip::new(22, 49, 30.0, true);
-    /// Forward lunge attack grab (frames 50..=69, 30 fps).
-    pub const LUNGE_GRAB: AnimationClip = AnimationClip::new(50, 69, 30.0, false);
-    /// Authentic looping struggle hold while smothering/strangling James (frames 70..=93, 30 fps, looping).
-    pub const STRUGGLE_HOLD: AnimationClip = AnimationClip::new(70, 93, 30.0, true);
-    /// Breakout recoil / release after James breaks free (frames 94..=113, 30 fps).
-    pub const STRUGGLE_RELEASE: AnimationClip = AnimationClip::new(94, 113, 30.0, false);
-    /// Flinch from light weapon impact (frames 114..=126, 30 fps).
-    pub const FLINCH: AnimationClip = AnimationClip::new(114, 126, 30.0, false);
-    /// Stagger / heavy flinch (frames 127..=155, 30 fps).
-    pub const HEAVY_FLINCH: AnimationClip = AnimationClip::new(127, 155, 30.0, false);
-    /// Knockdown collapse onto floor (frames 294..=325, 30 fps).
-    pub const KNOCKDOWN: AnimationClip = AnimationClip::new(294, 325, 30.0, false);
-    /// Final death collapse (frames 604..=621, 30 fps).
-    pub const DEATH: AnimationClip = AnimationClip::new(604, 621, 30.0, false);
+    /// Authentic standing idle breathing (`EnPAPAnime[2]` `aid 5701`, frames `0..=21`, `30.0` fps).
+    pub const STAND: AnimationClip = AnimationClip::from_ps2_speed(0, 21, 2048, true);
+    /// Authentic forward walk / stalk (`EnPAPAnime[1]` `aid 5702`, frames `22..=49`, `30.0` fps).
+    pub const WALK: AnimationClip = AnimationClip::from_ps2_speed(22, 49, 2048, true);
+    /// Forward lunge attack grab (`EnPAPAnime[0x1c]` `aid 5703`, frames `50..=69`, `30.0` fps).
+    pub const LUNGE_GRAB: AnimationClip = AnimationClip::from_ps2_speed(50, 69, 2048, false);
+    /// Authentic looping struggle hold (`EnPAPAnime[3]` `aid 5704`, frames `70..=93`, `30.0` fps).
+    pub const STRUGGLE_HOLD: AnimationClip = AnimationClip::from_ps2_speed(70, 93, 2048, true);
+    /// Breakout recoil / release (`EnPAPAnime[0x1d]` `aid 5705`, frames `94..=113`, `30.0` fps).
+    pub const STRUGGLE_RELEASE: AnimationClip = AnimationClip::from_ps2_speed(94, 113, 2048, false);
+    /// Flinch from light weapon impact (`aid 5706`, frames `114..=126`, `30.0` fps).
+    pub const FLINCH: AnimationClip = AnimationClip::from_ps2_speed(114, 126, 2048, false);
+    /// Stagger / heavy flinch (`aid 5707`, frames `127..=155`, `30.0` fps).
+    pub const HEAVY_FLINCH: AnimationClip = AnimationClip::from_ps2_speed(127, 155, 2048, false);
+    /// Knockdown collapse onto floor (`frames 294..=325`, `30.0` fps).
+    pub const KNOCKDOWN: AnimationClip = AnimationClip::from_ps2_speed(294, 325, 2048, false);
+    /// Get-up recovery from floor (`EnPAPAnime[0x17]` `aid 5722`, frames `522..=554`, `30.0` fps).
+    pub const GET_UP: AnimationClip = AnimationClip::from_ps2_speed(522, 554, 2048, false);
+    /// Floor writhe / Angela-room event pose (`EnPAPAnime[0x19]` `aid 5723`, frames `555..=572`, `30.0` fps).
+    pub const FLOOR_WRITHE: AnimationClip = AnimationClip::from_ps2_speed(555, 572, 2048, true);
+    /// 180° quick-turn (`EnPAPAnime[0x1e]` `aid 5724`, frames `573..=603`, `30.0` fps).
+    pub const QUICK_TURN: AnimationClip = AnimationClip::from_ps2_speed(573, 603, 2048, false);
+    /// Final death collapse (`EnPAPAnime[0x1b]` `aid 5725`, frames `604..=621`, `30.0` fps).
+    pub const DEATH: AnimationClip = AnimationClip::from_ps2_speed(604, 621, 2048, false);
+    /// Rear lunge grab (`EnPAPAnime[0x1f]` `aid 5726`, frames `622..=641`, `30.0` fps).
+    pub const REAR_LUNGE_GRAB: AnimationClip = AnimationClip::from_ps2_speed(622, 641, 2048, false);
+    /// Rear smother hold (`EnPAPAnime[4]` `aid 5727`, frames `642..=665`, `30.0` fps).
+    pub const REAR_STRUGGLE_HOLD: AnimationClip =
+        AnimationClip::from_ps2_speed(642, 665, 2048, true);
+    /// Rear smother release (`EnPAPAnime[0x20]` `aid 5728`, frames `666..=685`, `30.0` fps).
+    pub const REAR_STRUGGLE_RELEASE: AnimationClip =
+        AnimationClip::from_ps2_speed(666, 685, 2048, false);
 
     /// Foot-planted walk stride per frame in PS2 world mm, measured from retail `pap.mdl` +
     /// `pap.anm` frames `22..=49` (28 frames) via `enSetTransWalk` (`SLUS_202.28` `0x00146850`) +
@@ -238,26 +324,31 @@ impl AbstractDaddyAnimClips {
 }
 
 /// Clip definitions for Flesh Lips (`chr/ike`, 16 bones, `ike.anm`, 541 frames).
-/// Keyframe ranges correspond 1:1 with authentic PS2/PC `IKE_ANIM` (0x892ce0, `ike_anim` 0x6de2a8).
+/// Verified 1:1 with `SLUS_202.28` `EnIKEAnime` (`0x002aa2a0`) / `ike_anim` (`0x0038aac0`)
+/// and retail PC `sh2pc.exe` (`0x008900f8` / `0x006b2574`).
 pub struct FleshLipsAnimClips;
 
 impl FleshLipsAnimClips {
-    /// Authentic hanging idle with swaying legs (frames 0..=22, 15 fps).
-    pub const HANG_IDLE: AnimationClip = AnimationClip::new(0, 22, 15.0, true);
-    /// Ceiling rail gliding approach (frames 0..=22, 30 fps).
-    pub const GLIDE_ADVANCE: AnimationClip = AnimationClip::new(0, 22, 30.0, true);
-    /// Attack grab: legs descend to grab James by the throat (frames 23..=54, 30 fps).
-    pub const GRAB_DESCEND: AnimationClip = AnimationClip::new(23, 54, 30.0, false);
-    /// Authentic looping choke hold while straddling and strangling James (frames 87..=110, 30 fps, looping).
-    pub const CHOKE_HOLD: AnimationClip = AnimationClip::new(87, 110, 30.0, true);
-    /// Release after struggle breakout (frames 111..=125, 30 fps).
-    pub const RELEASE: AnimationClip = AnimationClip::new(111, 125, 30.0, false);
-    /// Ceiling kick thrash (frames 466..=493, 30 fps).
-    pub const KICK_THRASH: AnimationClip = AnimationClip::new(466, 493, 30.0, false);
-    /// Flinch from gunfire (frames 126..=144, 30 fps).
-    pub const FLINCH: AnimationClip = AnimationClip::new(126, 144, 30.0, false);
-    /// Falling death from ceiling rails (frames 494..=516, 30 fps).
-    pub const FALL_DEATH: AnimationClip = AnimationClip::new(494, 516, 30.0, false);
+    /// Authentic hanging idle with swaying legs (`EnIKEAnime[0/1]` `aid 5601`, frames `0..=22`, `30.0` fps).
+    pub const HANG_IDLE: AnimationClip = AnimationClip::from_ps2_speed(0, 22, 2048, true);
+    /// Ceiling rail gliding approach (`EnIKEAnime[1]` `aid 5601`, frames `0..=22`, `30.0` fps).
+    pub const GLIDE_ADVANCE: AnimationClip = AnimationClip::from_ps2_speed(0, 22, 2048, true);
+    /// Attack grab: legs descend to grab James (`EnIKEAnime[2]` `aid 5602`, frames `23..=54`, `30.0` fps).
+    pub const GRAB_DESCEND: AnimationClip = AnimationClip::from_ps2_speed(23, 54, 2048, false);
+    /// Grab latch / lift (`EnIKEAnime[3]` `aid 5603`, PC frames `55..=69`, speed `1024` = `15.0` fps).
+    pub const GRAB_LATCH: AnimationClip = AnimationClip::from_ps2_speed(55, 69, 1024, false);
+    /// Grab miss / whiff recovery (`EnIKEAnime[6]` `aid 5604`, frames `71..=86`, `30.0` fps).
+    pub const GRAB_WHIFF: AnimationClip = AnimationClip::from_ps2_speed(71, 86, 2048, false);
+    /// Authentic looping choke hold (`EnIKEAnime[4]` `aid 5605`, frames `87..=110`, `30.0` fps).
+    pub const CHOKE_HOLD: AnimationClip = AnimationClip::from_ps2_speed(87, 110, 2048, true);
+    /// Release after struggle breakout (`EnIKEAnime[5]` `aid 5606`, frames `111..=125`, `30.0` fps).
+    pub const RELEASE: AnimationClip = AnimationClip::from_ps2_speed(111, 125, 2048, false);
+    /// Ceiling kick thrash (`EnIKEAnime[7]` `aid 5619`, frames `466..=493`, `30.0` fps; `IkeState::Attack2`).
+    pub const KICK_THRASH: AnimationClip = AnimationClip::from_ps2_speed(466, 493, 2048, false);
+    /// Flinch from gunfire (`EnIKEAnime[8]` `aid 5607`, frames `126..=144`, `30.0` fps).
+    pub const FLINCH: AnimationClip = AnimationClip::from_ps2_speed(126, 144, 2048, false);
+    /// Falling death from ceiling rails (`EnIKEAnime[0x14]` `aid 5620`, frames `494..=516`, `30.0` fps).
+    pub const FALL_DEATH: AnimationClip = AnimationClip::from_ps2_speed(494, 516, 2048, false);
 
     /// Ceiling rail glide displacement per frame in PS2 world mm (`enIKEGetMoveSpeed` `SLUS_202.28`
     /// `0x00153280`: base speed `500.0 mm/s` divided by `GLIDE_ADVANCE.fps = 30.0`; difficulty
@@ -325,35 +416,43 @@ impl CreeperAnimClips {
 }
 
 /// Clip definitions for Mary / Maria Final Boss (`chr/bos`, 45 bones, `bos.anm`, 228 frames).
-/// Keyframe ranges correspond 1:1 with authentic PS2/PC `BOS_ANIM` (0x892e80, `bos_anim` 0x6de5b8).
+/// Verified 1:1 with `SLUS_202.28` `EnBOSAnime` (`0x002a9a60`) / `bos_anim` (`0x00396d20`)
+/// and retail PC `sh2pc.exe` (`0x00890028` / `0x006b2a9c`).
 pub struct MaryBossAnimClips;
 
 impl MaryBossAnimClips {
-    /// Authentic hovering idle in cage (frames 0..=58, 15 fps).
-    pub const HOVER_IDLE: AnimationClip = AnimationClip::new(0, 58, 15.0, true);
-    /// Forward lunge to catch James (frames 59..=73, 30 fps, PS2 aid 5802).
-    pub const LUNGE_CATCH: AnimationClip = AnimationClip::new(59, 73, 30.0, false);
-    /// Lift / carry James upward (frames 74..=88, 15 fps, speed 1024, PS2 aid 5803).
-    pub const LIFT_CARRY: AnimationClip = AnimationClip::new(74, 88, 15.0, false);
-    /// Authentic looping choke hold while strangling James (frames 89..=112, 30 fps, looping, PS2 aid 5804).
-    pub const CHOKE_HOLD: AnimationClip = AnimationClip::new(89, 112, 30.0, true);
-    /// Release after struggle breakout (frames 113..=136, 30 fps, PS2 aid 5805).
-    pub const RELEASE: AnimationClip = AnimationClip::new(113, 136, 30.0, false);
-    /// Flinch reaction (frames 137..=145, 30 fps, PS2 aid 5806).
-    pub const FLINCH: AnimationClip = AnimationClip::new(137, 145, 30.0, false);
-    /// Stagger reaction (frames 146..=172, 30 fps, PS2 aid 5807).
-    pub const STAGGER: AnimationClip = AnimationClip::new(146, 172, 30.0, false);
-    /// Death fall (frames 173..=196, 30 fps, PS2 aid 5808).
-    pub const DEATH_FALL: AnimationClip = AnimationClip::new(173, 196, 30.0, false);
-    /// Defeated body on floor (frames 197..=227, 30 fps, PS2 aid 5809).
-    pub const FLOOR_BODY: AnimationClip = AnimationClip::new(197, 227, 30.0, true);
+    /// Authentic hovering idle in cage (`EnBOSAnime[0/1]` `aid 5801`, frames `0..=58`, `30.0` fps).
+    pub const HOVER_IDLE: AnimationClip = AnimationClip::from_ps2_speed(0, 58, 2048, true);
+    /// Forward lunge to catch James (`EnBOSAnime[2]` `aid 5802`, frames `59..=73`, `30.0` fps).
+    pub const LUNGE_CATCH: AnimationClip = AnimationClip::from_ps2_speed(59, 73, 2048, false);
+    /// Lift / carry James upward (`EnBOSAnime[3]` `aid 5803`, frames `74..=88`, PC speed `1536` = `22.5` fps).
+    pub const LIFT_CARRY: AnimationClip = AnimationClip::from_ps2_speed(74, 88, 1536, false);
+    /// Authentic looping choke hold (`EnBOSAnime[4]` `aid 5804`, frames `89..=112`, `30.0` fps).
+    pub const CHOKE_HOLD: AnimationClip = AnimationClip::from_ps2_speed(89, 112, 2048, true);
+    /// Release after struggle breakout (`EnBOSAnime[5]` `aid 5805`, frames `113..=136`, `30.0` fps).
+    pub const RELEASE: AnimationClip = AnimationClip::from_ps2_speed(113, 136, 2048, false);
+    /// Strangle miss recovery (`EnBOSAnime[6]` `aid 5806`, frames `137..=145`, `30.0` fps; `enBOSCtrlAttack sub 1 miss`).
+    pub const MISS_RECOVERY: AnimationClip = AnimationClip::from_ps2_speed(137, 145, 2048, false);
+    /// Damage flinch & Phase 1 death (`EnBOSAnime[8]` `aid 5807`, frames `146..=172`, `30.0` fps; `enBOSCheckDamage` / PC `enBOSCtrlDead`).
+    pub const FLINCH: AnimationClip = AnimationClip::from_ps2_speed(146, 172, 2048, false);
+    /// Alias for `EnBOSAnime[8]` (`aid 5807`, frames `146..=172`, `30.0` fps).
+    pub const STAGGER: AnimationClip = Self::FLINCH;
+    /// Phase 1 death animation (`EnBOSAnime[8]` `aid 5807`, frames `146..=172`, `30.0` fps).
+    pub const DEATH_FALL: AnimationClip = Self::FLINCH;
+    /// Tentacle whip attack (`EnBOSAnime[7]` `aid 5808`, frames `173..=196`, `30.0` fps; `enBOSCtrlAttack2` `0x00140720`).
+    pub const TENTACLE_WHIP: AnimationClip = AnimationClip::from_ps2_speed(173, 196, 2048, false);
+    /// Defeated Phase 2 body on floor (`EnBOSAnime[9]` `aid 5809`, frames `197..=227`, `30.0` fps).
+    pub const FLOOR_BODY: AnimationClip = AnimationClip::from_ps2_speed(197, 227, 2048, true);
 
     /// Hover glide displacement per frame in PS2 world mm (`enBOSGetMoveSpeed` `SLUS_202.28`
-    /// `0x00141270`: base speed `500.0 mm/s` divided by `HOVER_IDLE.fps = 15.0`; difficulty table
+    /// `0x00141270`: base speed `500.0 mm/s` divided by `HOVER_IDLE.fps = 30.0`; difficulty table
     /// `0x002a9b10`).
     pub const HOVER_ROOT_MOTION_PER_FRAME: f32 = 500.0 / Self::HOVER_IDLE.fps;
     /// Strangle lunge catch hit window start frame (`SH2_ATTACK_LIST[65]` `0x00629000`: `59 + 11 = 70`).
     pub const ATTACK_HIT_START: u32 = attack_hit_window(Self::LUNGE_CATCH, 65).0;
     /// Strangle lunge catch hit window end frame (`SH2_ATTACK_LIST[65]` `0x00629000`: `59 + 14 = 73`).
     pub const ATTACK_HIT_END: u32 = attack_hit_window(Self::LUNGE_CATCH, 65).1;
+    /// Tentacle whip hit window (`SH2_ATTACK_LIST[67]` `0x43` `0x00629000`: `173 + 7..=9 = 180..=182`).
+    pub const TENTACLE_HIT_START: u32 = attack_hit_window(Self::TENTACLE_WHIP, 67).0;
+    pub const TENTACLE_HIT_END: u32 = attack_hit_window(Self::TENTACLE_WHIP, 67).1;
 }

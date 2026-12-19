@@ -197,28 +197,37 @@ fn test_grapple_binding_anchor_and_breakout_recoil() {
 
     arena.player_position = Vec3::ZERO;
     arena.player_yaw = 0.0;
-    arena.ai.enemies[pap_idx].snap_pose(Vec3::new(0.0, 0.0, 400.0), 0.0);
+    // Place Abstract Daddy facing James (`yaw = PI`) at `z = 400.0 mm`.
+    arena.ai.enemies[pap_idx].snap_pose(Vec3::new(0.0, 0.0, 400.0), std::f32::consts::PI);
     arena.ai.enemies[pap_idx].set_attacking(true);
 
-    arena.tick(false, false, false, dt);
+    // Tick 6 times (`0.2s` @ `500 mm/s` = `100 mm` travel): `PlayerCheckHuggedPos` (`0x0021bdc0`)
+    // pulls James smoothly to `enemy.pos + RotY(PI) * PS2_HUGGING_POS[2]` (`z = 400 - 328.0524`).
+    for _ in 0..6 {
+        arena.tick(false, false, false, dt);
+    }
 
     assert_eq!(arena.player.mode, CombatMode::Held);
     assert_eq!(arena.grappling_enemy_idx, Some(pap_idx));
     assert!(arena.ai.enemies[pap_idx].is_grappling_player);
 
-    let pap_z = arena.ai.enemies[pap_idx].position().z;
-    assert!((pap_z - 328.0524).abs() < 1e-2, "Pap Z was {}", pap_z);
+    let sep_z = (arena.ai.enemies[pap_idx].position().z - arena.player_position.z).abs();
+    assert!(
+        (sep_z - 328.0524).abs() < 1e-2,
+        "Expected PlayerCheckHuggedPos separation 328.0524 mm, got {sep_z}"
+    );
 
     // 30 presses at 30 Hz drain the 1.0s Normal Abstract Daddy hold gauge
     arena.player.process_struggle_inputs(30, dt, false);
     assert_eq!(arena.player.mode, CombatMode::Hurt);
 
+    let pap_z_before_recoil = arena.ai.enemies[pap_idx].position().z;
     arena.tick(false, false, false, dt);
 
     assert!(arena.grappling_enemy_idx.is_none());
     assert!(!arena.ai.enemies[pap_idx].is_grappling_player);
     assert!(!arena.ai.enemies[pap_idx].is_attacking());
-    assert!(arena.ai.enemies[pap_idx].position().z > 328.0524 + 200.0);
+    assert!(arena.ai.enemies[pap_idx].position().z > pap_z_before_recoil + 200.0);
     assert!(arena.ai.enemies[pap_idx].stats().flinch_timer > 0.0);
 }
 

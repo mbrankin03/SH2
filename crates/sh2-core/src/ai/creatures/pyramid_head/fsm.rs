@@ -12,6 +12,16 @@ impl PyramidHeadController {
         path_sway_sample: f32,
         dt: f32,
     ) {
+        // `enREDCtrlAutomatic` (`SLUS_202.28` `0x0015d6d0` L168-176):
+        // Decrement `slow_timer_ticks`; once `<= 0`, regenerate endurance at `+200.0/s`.
+        let ticks = dt * 60.0;
+        let idx = difficulty.as_index();
+        if self.slow_timer_ticks > 0.0 {
+            self.slow_timer_ticks = (self.slow_timer_ticks - ticks).max(0.0);
+        } else {
+            self.stats.endurance =
+                (self.stats.endurance + dt * 200.0).min(self.stats.max_endurance);
+        }
         self.stats.update(dt);
         self.state_timer += dt;
 
@@ -21,6 +31,17 @@ impl PyramidHeadController {
             self.active_attack_id = None;
             return;
         }
+
+        // `enREDGetSpeed` (`0x0015ff60`): `(endurance / max_endurance) * 0.75 + 0.25`.
+        let end_ratio = if self.stats.max_endurance > 0.0 {
+            (self.stats.endurance / self.stats.max_endurance).clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        let speed_scale = end_ratio * 0.75 + 0.25;
+        let walk_q12 = RED_WALK_SPEED_MULT[idx] * speed_scale * 4096.0;
+        let rot_step = RED_ROT_SPEED_MULT[idx] * 0.052_359_88 * ticks;
+        let walk_mm_s = 340.0 * RED_WALK_SPEED_MULT[idx] * speed_scale;
 
         // `enREDCtrlAutomatic` (`SLUS_202.28` `0x0015d6d0`):
         // When `variant == 2` (`is_boss_encounter`) and `state != Leave` (`7`), decrement `work+0xa4`
@@ -83,32 +104,111 @@ impl PyramidHeadController {
                     } else {
                         target_dir
                     };
-                self.turn_towards(steer_dir, 1.8 * dt);
+                self.turn_towards(steer_dir, rot_step);
+                self.anim_speed_q12 = walk_q12;
 
-                // Overhead execution swing reach: 1800 units (cleave `0x33` in lunge cone, swing `0x32` close)
-                if dist <= 1800.0 && (wall_source.is_empty() || notice != SensoryNotice::None) {
-                    self.active_attack_id = Some(if notice == SensoryNotice::InLungeRange {
-                        RED_ATTACK_ID_CLEAVE_PC
-                    } else {
-                        RED_ATTACK_ID_SWING_PC
-                    });
-                    self.state = RedState::Attack;
-                    self.state_timer = 0.0;
-                    return;
+                // Exact `enREDCanSeePlayer` (`SLUS_202.28` `0x0015f530` / `sh2pc 0x004bf340`):
+                // Never attack through a wall (`enCheckPath2` must be clear):
+                // - Seize (`5`): boss stairwell && `dist < 500.0` && `|angle| < 30°` (`0.5235988`)
+                // - Shove (`4`, `0x34`): `dist < 500.0` && `-40° < signed_angle < +30°`
+                // - Cleave (`2`, `0x33`): `attack_count >= 3` && `dist < 1500.0` && `|angle| < 7°` (`0.12217305`)
+                // - Swing (`3`, `0x32`): `dist < 900.0` && `|angle| < 10°` (`0.17453292`)
+                let los_clear = wall_source.is_empty()
+                    || check_path_ray_with_source(
+                        self.position,
+                        target.position,
+                        150.0,
+                        wall_source,
+                        forbidden,
+                    ) < 0.0;
+                if los_clear {
+                    let signed_angle = normalize_angle(target_dir - self.yaw);
+                    let angle_diff = signed_angle.abs();
+                    if self.is_boss_encounter
+                        && dist < 500.0
+                        && angle_diff < std::f32::consts::FRAC_PI_6
+                    {
+                        self.active_attack_id = Some(RED_ATTACK_ID_SEIZE_PC);
+                        self.state = RedState::Grab;
+                        self.sub_state = 0;
+                        self.state_timer = 0.0;
+                        return;
+                    }
+                    if dist < 500.0
+                        && signed_angle > -0.698_131_7
+                        && signed_angle < std::f32::consts::FRAC_PI_6
+                    {
+                        self.active_attack_id = Some(RED_ATTACK_ID_SHOVE_PC);
+                        self.attack_count = self.attack_count.saturating_add(1);
+                        self.anim_finished = false;
+                        self.state = RedState::Attack;
+                        self.sub_state = 0;
+                        self.state_timer = 0.0;
+                        return;
+                    }
+                    if self.attack_count >= 3 && dist < 1500.0 && angle_diff < 0.122_173_05 {
+                        self.active_attack_id = Some(RED_ATTACK_ID_CLEAVE_PC);
+                        self.attack_count = self.attack_count.saturating_add(1);
+                        self.anim_finished = false;
+                        self.state = RedState::Attack;
+                        self.sub_state = 0;
+                        self.state_timer = 0.0;
+                        return;
+                    }
+                    if dist < 900.0 && angle_diff < 0.174_532_92 {
+                        self.active_attack_id = Some(RED_ATTACK_ID_SWING_PC);
+                        self.attack_count = self.attack_count.saturating_add(1);
+                        self.anim_finished = false;
+                        self.state = RedState::Attack;
+                        self.sub_state = 0;
+                        self.state_timer = 0.0;
+                        return;
+                    }
                 }
 
-                // Slow unstoppable march (340 units/s) dragging Great Knife
-                self.position.x += self.yaw.sin() * 340.0 * dt;
-                self.position.z += self.yaw.cos() * 340.0 * dt;
+                // Exact `enREDCtrlChase` (`SLUS_202.28` `0x0015dbc0:390-408`): follow James onto/off
+                // the Blue Creek stairwell landing (`z > -99300.0`).
+                if self.is_boss_encounter {
+                    if target.position.z > -99_300.0 {
+                        self.state = RedState::Stairs;
+                        self.sub_state = 0;
+                        self.state_timer = 0.0;
+                        return;
+                    }
+                    if self.position.z > -99_300.0 && target.position.z < -99_300.0 {
+                        self.state = RedState::Stairs;
+                        self.sub_state = if self.position.x > 99_200.0 { 5 } else { 6 };
+                        self.state_timer = 0.0;
+                        return;
+                    }
+                }
+
+                self.position.x += self.yaw.sin() * walk_mm_s * dt;
+                self.position.z += self.yaw.cos() * walk_mm_s * dt;
             }
 
             RedState::Attack => {
-                // Retail PC `0x004c03a0`: tracks player at 1°/tick (`0.017453292` rad) on Hard during cleave.
-                if difficulty == DifficultyLevel::Hard {
-                    self.turn_towards(target_dir, 0.017_453_292 * dt * 60.0);
+                self.anim_speed_q12 = RED_ATTACK_SPEED_MULT_PC[idx] * speed_scale * 4096.0;
+                // Retail PC `0x004c03a0:222-234`: Cleave tracks at `1°/tick` on Hard; non-cleave
+                // swings (`50`/`52`) track at `enREDGetRotSpeed()` on all difficulties.
+                if self.active_attack_id == Some(RED_ATTACK_ID_CLEAVE_PC) {
+                    if difficulty == DifficultyLevel::Hard {
+                        self.turn_towards(target_dir, 0.017_453_292 * ticks);
+                    }
+                } else {
+                    self.turn_towards(target_dir, rot_step);
                 }
-                if self.state_timer >= 2.2 {
-                    self.state = RedState::Chase;
+                // `enREDCtrlAttack` (`SLUS_202.28` `0x0015e590:648-651`): completes on `anim_finished`,
+                // transitioning to `Leave` if boss HP reached `0.0` mid-swing.
+                // Safety ceiling `18.0s` (120f cleave at min `0.25×` endurance speed = `16.0s`).
+                if self.anim_finished || self.state_timer >= 18.0 {
+                    self.anim_finished = false;
+                    self.active_attack_id = None;
+                    self.state = if self.is_boss_encounter && self.stats.health <= 0.0 {
+                        RedState::Leave
+                    } else {
+                        RedState::Chase
+                    };
                     self.sub_state = 0;
                     self.state_timer = 0.0;
                 }
@@ -146,6 +246,14 @@ impl PyramidHeadController {
                     && dist < 1500.0
                     && normalize_angle(target_dir - self.yaw).abs() < 0.122_173_05
                 {
+                    // `enREDCtrlStair` (`SLUS 0x0015e0a0`): swing (`50`) if `attack_count < 3`, else cleave (`51`).
+                    self.active_attack_id = Some(if self.attack_count >= 3 {
+                        RED_ATTACK_ID_CLEAVE_PC
+                    } else {
+                        RED_ATTACK_ID_SWING_PC
+                    });
+                    self.attack_count = self.attack_count.saturating_add(1);
+                    self.anim_finished = false;
                     self.state = RedState::Attack;
                     self.sub_state = 0;
                     self.state_timer = 0.0;
@@ -182,7 +290,8 @@ impl PyramidHeadController {
             }
 
             RedState::Grab => {
-                // `enREDCtrlSeize` (`SLUS 0x0015e7d0` / `sh2pc 0x004c0530`): reach (`0x35`), choke (`0x36`), release.
+                // `enREDCtrlSeize` (`SLUS 0x0015e7d0` / `sh2pc 0x004c0530`):
+                // `sub 1` reach (`0x35`), `sub 2` lift (`CHOKE_LIFT`), `sub 3` choke (`0x36`), `sub 4` release.
                 self.active_attack_id = None;
                 match self.sub_state {
                     0 => {
@@ -192,10 +301,20 @@ impl PyramidHeadController {
                     1 => {
                         self.active_attack_id = Some(RED_ATTACK_ID_SEIZE_PC);
                         // Tracks player at 10°/tick (`0.17453292` rad/tick, `0x0015e7d0`).
-                        self.turn_towards(target_dir, 0.174_532_92 * dt * 60.0);
+                        self.turn_towards(target_dir, 0.174_532_92 * ticks);
                         if self.anim_finished {
                             self.anim_finished = false;
-                            self.sub_state = if self.is_hugging_player { 3 } else { 4 };
+                            self.sub_state = if self.is_hugging_player { 2 } else { 4 };
+                        }
+                    }
+                    2 => {
+                        self.active_attack_id = Some(RED_ATTACK_ID_CHOKE_PC);
+                        if !self.is_hugging_player || !target.is_alive {
+                            self.anim_finished = false;
+                            self.sub_state = 4;
+                        } else if self.anim_finished {
+                            self.anim_finished = false;
+                            self.sub_state = 3;
                         }
                     }
                     3 => {
@@ -243,10 +362,11 @@ impl PyramidHeadController {
                         }
                     }
                     4 | 5 => {
+                        self.active_attack_id = Some(RED_ATTACK_ID_SWING_PC);
                         if let Some(other) = self.confuse_friendly_target {
                             let odx = other.x - self.position.x;
                             let odz = other.z - self.position.z;
-                            self.turn_towards(odx.atan2(odz), 1.8 * dt);
+                            self.turn_towards(odx.atan2(odz), rot_step);
                         }
                         if self.anim_finished {
                             self.anim_finished = false;
@@ -271,11 +391,12 @@ impl PyramidHeadController {
                 self.active_attack_id = None;
                 match self.sub_state {
                     0 => {
+                        self.battle_end_started = true;
                         self.timer_ticks = 300.0;
                         self.sub_state = 1;
                     }
                     1 => {
-                        self.turn_towards(target_dir, 1.8 * dt);
+                        self.turn_towards(target_dir, rot_step);
                         if target.position.z > -99_400.0 && dist < 1500.0 {
                             // Retail PC `0x004c0a70`: stair-guard counter-attack sub 2 (swing) vs sub 3 (cleave).
                             self.anim_finished = false;

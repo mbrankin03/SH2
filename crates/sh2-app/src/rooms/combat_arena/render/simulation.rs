@@ -159,6 +159,40 @@ fn sync_combat_player_animation_and_sfx(
                 is_heavy,
                 shoulder_side,
             ) {
+                // `PlayerCheckBothArmsAngle` (`0x00109260`, `m3_play.c:1629-1639`) +
+                // `PlayerCheckAnimeUpper` (`0x00109f90`, `m3_play.c:2515-2552,2716-2725`):
+                // Shotgun uses 3 discrete elevation tiers (`DAT_003c83b5`: 0=low, 1=mid, 2=high).
+                if !state.active_maria && weapon == sh2_core::combat::WeaponGrip::Shotgun {
+                    let shotgun_tier = state
+                        .combat_arena
+                        .locked_target_idx
+                        .and_then(|idx| state.combat_arena.ai.enemies.get(idx))
+                        .filter(|e| !e.is_dead())
+                        .map_or(1u8, |enemy| {
+                            let pos = enemy.position();
+                            let hb = enemy.hitbox();
+                            let aim_pos =
+                                glam::Vec3::new(pos.x, 0.5 * (hb.top_y + hb.bottom_y), pos.z);
+                            let pitch = sh2_core::animation::compute_desired_arm_pitch(
+                                state.combat_arena.player_position,
+                                aim_pos,
+                            );
+                            if pitch > sh2_core::animation::head_tracking::ARM_PITCH_TIER_HIGH_RAD {
+                                2
+                            } else if pitch
+                                < sh2_core::animation::head_tracking::ARM_PITCH_TIER_LOW_RAD
+                            {
+                                0
+                            } else {
+                                1
+                            }
+                        });
+                    if let Some(elev_clip) =
+                        sh2_core::animation::ShotgunClips::clip_for_elevation(mode, shotgun_tier)
+                    {
+                        cmd.clip = elev_clip;
+                    }
+                }
                 if state.active_maria
                     && matches!(
                         mode,

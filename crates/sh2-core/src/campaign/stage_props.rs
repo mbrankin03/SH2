@@ -302,7 +302,9 @@ pub fn evaluate_stage_model_props_for_room_into(
 
     for (idx, entry) in entries.iter().enumerate() {
         let kind = entry.kind as u16;
-        if kind == 0 || !model_list_entry_visible(entry, flags) {
+        // `0x051f` (`cda.mdl` Abstract Daddy 24-bone wall pistons) is driven dynamically by
+        // `StageModelManager` (`sh2pc.exe` `0x005814a3..0x0058156b`), so skip static duplication.
+        if kind == 0 || kind == 0x051f || !model_list_entry_visible(entry, flags) {
             continue;
         }
         let pos = [entry.pos[0], entry.pos[1], entry.pos[2]];

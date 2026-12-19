@@ -243,3 +243,41 @@ fn every_qa_tour_stop_room_id_matches_spawn_pose_room() {
         mismatches.join("\n")
     );
 }
+
+#[test]
+fn boss_tour_catalog_parity_guards() {
+    use crate::dev_console::checkpoints::act_flags::FLAG_MARIA_ACCOMPANYING;
+    let stops = QaTourPlaylistKind::Bosses.stops();
+
+    let flesh_lips = stops.iter().find(|s| s.id == "boss-flesh-lips").unwrap();
+    assert!(
+        !flesh_lips.pre_set_flags.contains(&FLAG_MARIA_ACCOMPANYING),
+        "Maria must not accompany James in hp37 Flesh Lips boss fight"
+    );
+
+    let daddy = stops
+        .iter()
+        .find(|s| s.id == "boss-abstract-daddy")
+        .unwrap();
+    assert_eq!(daddy.scripted_boss_spawns.len(), 1);
+    assert_eq!(
+        daddy.scripted_boss_spawns[0].sub_type, 6,
+        "Abstract Daddy boss must use active boss sub_type=6, not 0x0d event actor"
+    );
+
+    let twin_ph = stops.iter().find(|s| s.id == "boss-twin-ph").unwrap();
+    assert_eq!(twin_ph.room_id, Some("ru25"));
+    assert_eq!(twin_ph.scripted_boss_spawns.len(), 2);
+    assert!(twin_ph
+        .scripted_boss_spawns
+        .iter()
+        .all(|sp| sp.kind == 0x0209 && sp.sub_type == 6));
+
+    let mary = stops.iter().find(|s| s.id == "boss-mary-maria").unwrap();
+    let (mary_pos, _) = mary.resolve_spawn_pose();
+    assert!(
+        mary_pos[1] <= -15_000.0,
+        "Mary Final Boss James pose must spawn on ru73 rooftop, got y={}",
+        mary_pos[1]
+    );
+}

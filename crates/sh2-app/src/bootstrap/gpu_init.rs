@@ -34,22 +34,24 @@ pub(crate) fn enumerate_display_monitors_from_iter(
 }
 
 /// Resolves a configured [`sh2_core::config::VideoOptions::display_monitor`] name to a live
-/// `winit` [`winit::monitor::MonitorHandle`] (`SH2-370`).
+/// `winit` [`winit::monitor::MonitorHandle`] (`SH2-370`, `SH2-385`).
 ///
-/// When `selected` is `None` or `"Auto (Primary)"`, returns `primary_monitor` so switching back
-/// from a secondary monitor restores the window to the primary display.
+/// When `selected` is `None` or `"Auto (Primary)"`, returns `primary_monitor`, falling back to
+/// the first enumerated monitor on Wayland where `window.primary_monitor()` is `None` so
+/// switching back to `"Auto (Primary)"` still targets a concrete `wl_output`.
 pub(crate) fn resolve_target_monitor(
     monitors: impl Iterator<Item = winit::monitor::MonitorHandle>,
     primary_monitor: Option<winit::monitor::MonitorHandle>,
     selected: Option<&str>,
 ) -> Option<winit::monitor::MonitorHandle> {
+    let all: Vec<winit::monitor::MonitorHandle> = monitors.into_iter().collect();
+    let fallback = primary_monitor.or_else(|| all.first().cloned());
     let Some(target) = selected.filter(|s| !s.is_empty() && *s != "Auto (Primary)") else {
-        return primary_monitor;
+        return fallback;
     };
-    monitors
-        .into_iter()
+    all.into_iter()
         .find(|m| m.name().as_deref() == Some(target))
-        .or(primary_monitor)
+        .or(fallback)
 }
 
 /// Applies [`sh2_core::config::WindowDisplayMode`], target resolution, and
@@ -78,6 +80,17 @@ pub(crate) fn apply_display_mode_and_monitor(
 
     let cur_fullscreen = window.fullscreen();
     let cur_size = window.inner_size();
+    let is_wayland = cfg!(target_os = "linux") && std::env::var_os("WAYLAND_DISPLAY").is_some();
+    tracing::info!(
+        "[Display] Applying mode={:?}, monitor={:?} -> target={:?} (current={:?}, changed={}, wayland={}, detected={:?})",
+        video.display_mode,
+        video.display_monitor,
+        target_monitor_name,
+        cur_monitor_name,
+        monitor_changed,
+        is_wayland,
+        monitors
+    );
     match video.display_mode {
         sh2_core::config::WindowDisplayMode::BorderlessFullscreen => {
             if monitor_changed
@@ -86,6 +99,12 @@ pub(crate) fn apply_display_mode_and_monitor(
                     Some(winit::window::Fullscreen::Borderless(_))
                 )
             {
+                // On Wayland (KWin / Mutter), changing the target `wl_output` while already
+                // fullscreen requires clearing fullscreen first so the compositor re-binds the
+                // surface to the new output (`SH2-385`).
+                if monitor_changed && cur_fullscreen.is_some() {
+                    window.set_fullscreen(None);
+                }
                 window.set_fullscreen(Some(winit::window::Fullscreen::Borderless(target_monitor)));
             }
         }
@@ -98,8 +117,6 @@ pub(crate) fn apply_display_mode_and_monitor(
                 );
             if !already_matching {
                 let monitor = target_monitor.clone().or_else(|| window.current_monitor());
-                let is_wayland =
-                    cfg!(target_os = "linux") && std::env::var_os("WAYLAND_DISPLAY").is_some();
                 let video_mode = if is_wayland {
                     None
                 } else {
@@ -109,6 +126,9 @@ pub(crate) fn apply_display_mode_and_monitor(
                     })
                 };
                 if let Some(vm) = video_mode {
+                    if monitor_changed && cur_fullscreen.is_some() {
+                        window.set_fullscreen(None);
+                    }
                     window.set_fullscreen(Some(winit::window::Fullscreen::Exclusive(vm)));
                 } else if monitor_changed
                     || !matches!(
@@ -116,6 +136,9 @@ pub(crate) fn apply_display_mode_and_monitor(
                         Some(winit::window::Fullscreen::Borderless(_))
                     )
                 {
+                    if monitor_changed && cur_fullscreen.is_some() {
+                        window.set_fullscreen(None);
+                    }
                     window.set_fullscreen(Some(winit::window::Fullscreen::Borderless(
                         target_monitor,
                     )));
@@ -127,7 +150,12 @@ pub(crate) fn apply_display_mode_and_monitor(
                 window.set_fullscreen(None);
             }
             if monitor_changed {
-                if let Some(mon) = target_monitor {
+                if is_wayland {
+                    tracing::info!(
+                        "[Display] Wayland xdg-shell ignores client window repositioning in Windowed mode; switch Display Mode to Borderless or Fullscreen to move onto {:?}",
+                        target_monitor_name
+                    );
+                } else if let Some(mon) = target_monitor {
                     window.set_outer_position(mon.position());
                 }
             }

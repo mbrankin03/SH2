@@ -124,11 +124,6 @@ pub(crate) fn update_atmosphere_fog_uniforms(
         }
     }
 
-    let fog_rgb = [
-        effective_fog.fog_color[0],
-        effective_fog.fog_color[1],
-        effective_fog.fog_color[2],
-    ];
     state.fog_particle_scratch.clear();
 
     // Evaluate active `.fcl` zone (`fogSetAreaEnvironment` `0x0016e4a0`), step 1:1 PS2 wind &
@@ -369,6 +364,9 @@ pub(crate) fn update_atmosphere_fog_uniforms(
 
     // Step 1:1 `Fog/fog_blow.c` (`0x00274ca0..0x00275480`) steam-vent particles for indoor
     // meat-locker / Eddie boss rooms (`0x8e`, `0x8f`, `0x90`) on fixed 60 Hz ticks.
+    // Use `room_eval.particle_color_rgb` (`PS2_FOG_PARTICLE_MIST_RGB`) rather than depth-fog
+    // `fog_rgb` (which is `[0.0, 0.0, 0.0]` black for indoor rooms, making steam-vent mist
+    // invisible in `ps189`/`ps193`, `SH2-385`).
     if state.fog_blow_system.active_room_id != ps2_room_id {
         state.fog_blow_system.set_room(ps2_room_id);
     }
@@ -381,9 +379,10 @@ pub(crate) fn update_atmosphere_fog_uniforms(
         for _ in 0..blow_frame_steps {
             state.fog_blow_system.tick(1.0 / 60.0, 1, player_pos);
         }
-        state
-            .fog_blow_system
-            .write_gpu_instances(fog_rgb, &mut state.fog_particle_scratch);
+        state.fog_blow_system.write_gpu_instances(
+            room_eval.particle_color_rgb,
+            &mut state.fog_particle_scratch,
+        );
     }
 
     state

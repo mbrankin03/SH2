@@ -189,6 +189,27 @@ fn sh2_370_display_monitor_selector_cycles_and_persists_in_config() {
     menu.adjust_value(1);
     assert_eq!(menu.draft_config.video.display_monitor, None);
 
+    // Clicking directly on the `<` left arrow (`ps2_x = 258.0`, just left of value column `268.0`)
+    // on row 39 (`scroll_offset = 30`, visible row 9 -> `ps2_y = 81 + 9 * 27 = 324.0`) must cycle
+    // backward (`Auto (Primary) -> HDMI-A-1 -> DP-1`), while clicking `>= 268.0` cycles forward (`SH2-385`).
+    menu.scroll_offset = 30;
+    menu.selected_index = 39;
+    menu.handle_mouse_click(258.0, 328.0);
+    assert_eq!(
+        menu.draft_config.video.display_monitor.as_deref(),
+        Some("HDMI-A-1")
+    );
+    menu.handle_mouse_click(258.0, 328.0);
+    assert_eq!(
+        menu.draft_config.video.display_monitor.as_deref(),
+        Some("DP-1")
+    );
+    menu.handle_mouse_click(320.0, 328.0);
+    assert_eq!(
+        menu.draft_config.video.display_monitor.as_deref(),
+        Some("HDMI-A-1")
+    );
+
     // Disk persistence round-trip via AppConfig::save_to_file / load_from_file
     cfg.video.display_monitor = Some("DP-1".into());
     let tmp = std::env::temp_dir().join("sh2_370_monitor_config_test.json");

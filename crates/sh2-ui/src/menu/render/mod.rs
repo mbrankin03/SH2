@@ -61,6 +61,50 @@ impl Viewport43 {
     }
 }
 
+/// Computes the exact `(tint_rgba, screen_viewport)` for GPU-composited rendering of the
+/// enhanced `SILENT HILL 2` pulsing title logo (`TitleSpr[0]` in `start01e.tex`, `2048×384`)
+/// locked pixel-for-pixel onto `sh2e/pic/etc/start00.tex` (`2732×2048`).
+///
+/// Uses `SLUS_202.28` `TitleSprChgColor[0]` (`0x0033baa0`, `titleDrawTitle` `0x001c3490`,
+/// `titleChangeColor` `0x001c4740`, `7.5 s` period) so the 4K title screen composites at 240 Hz
+/// on the GPU with zero per-frame CPU rasterization (`SH2-385`).
+#[must_use]
+pub fn pulsing_title_logo_gpu_params(
+    elapsed_timer: f32,
+    bg_uv_rect: (f32, f32, f32, f32),
+    bg_vp: (f32, f32, f32, f32),
+) -> ([f32; 4], (f32, f32, f32, f32)) {
+    // `SLUS_202.28` `TitleSprChgColor[0]` (`0x0033baa0`, `titleDrawTitle` `0x001c3490`,
+    // `titleChangeColor` `0x001c4740`): `start_rgba = (255, 255, 255, 128)`,
+    // `end_rgba = (38, 38, 38, 8)` (PS2 GS `0..=128` alpha), `period = 7.5 s`.
+    const PERIOD_SECS: f32 = 7.5;
+    const START_RGB: f32 = 255.0;
+    const END_RGB: f32 = 38.0;
+    const START_ALPHA_GS: f32 = 128.0;
+    const END_ALPHA_GS: f32 = 8.0;
+    let phase = (elapsed_timer % PERIOD_SECS) / PERIOD_SECS;
+    let s = 0.5 - 0.5 * (phase * std::f32::consts::TAU).cos();
+    let rgb = (START_RGB + s * (END_RGB - START_RGB)) / START_RGB;
+    let alpha = (START_ALPHA_GS + s * (END_ALPHA_GS - START_ALPHA_GS)) / START_ALPHA_GS;
+
+    let (u0, v0, u1, v1) = bg_uv_rect;
+    let du = (u1 - u0).max(1e-4);
+    let dv = (v1 - v0).max(1e-4);
+    let norm_x = ((342.0 / 2732.0) - u0) / du;
+    let norm_w = (2048.0 / 2732.0) / du;
+    let norm_y = ((566.5 / 2048.0) - v0) / dv;
+    let norm_h = (528.0 / 2048.0) / dv;
+
+    let (bg_x, bg_y, bg_w, bg_h) = bg_vp;
+    let logo_vp = (
+        bg_x + norm_x * bg_w,
+        bg_y + norm_y * bg_h,
+        norm_w * bg_w,
+        norm_h * bg_h,
+    );
+    ([rgb, rgb, rgb, alpha], logo_vp)
+}
+
 /// Draws the animated `SILENT HILL 2` title logo overlay (`TitleSpr[0]` in `start01e.tex`)
 /// locked pixel-for-pixel onto `sh2e/pic/etc/start00.tex` (`2732×2048`) at any window aspect.
 ///

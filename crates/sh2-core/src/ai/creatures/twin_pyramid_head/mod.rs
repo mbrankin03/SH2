@@ -33,7 +33,9 @@ pub const ONI_WALK_SPEED_MULT_PC: [f32; 5] = [0.6, 0.8, 1.0, 1.0, 1.0];
 pub const ONI_ROT_SPEED_MULT_PC: [f32; 5] = [0.5, 0.7, 1.0, 1.2, 1.5];
 /// Retail PC slow-timer ticks before `+200.0/s` endurance recovery (`sh2pc 0x004bc220`).
 pub const ONI_SLOW_TIME_PC: [f32; 5] = [180.0, 90.0, 60.0, 40.0, 30.0];
-/// Retail PC survival countdown in seconds per twin (`sh2pc 0x004bc425`).
+/// Retail PC attack speed multipliers (`enONIGetAttackSpeed` `sh2pc 0x004bc110`).
+pub const ONI_ATTACK_SPEED_MULT_PC: [f32; 5] = [0.75, 0.8, 1.0, 1.0, 1.0];
+/// Retail PC survival countdown in seconds per twin (`sh2pc 0x004bc425`: 60/180/300/3600/3600 s).
 pub const ONI_SURVIVAL_TIMER_SEC_PC: [f32; 5] = [60.0, 180.0, 300.0, 3600.0, 3600.0];
 
 /// Retail PC spear attack IDs (`+6` over SLUS `0x31`/`0x32`).
@@ -145,7 +147,7 @@ impl TwinPyramidHeadController {
             confuse_timer_ticks: 0.0,
             spin_loops_remaining: 0,
             spin_loop_rand_bits: 0,
-            survival_timer_sec: ONI_SURVIVAL_TIMER_SEC_PC[idx] * 2.0,
+            survival_timer_sec: ONI_SURVIVAL_TIMER_SEC_PC[idx],
             active_attack_id: None,
             suicide_cutscene_ready: false,
         }

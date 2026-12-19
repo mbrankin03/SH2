@@ -169,8 +169,14 @@ impl MapPartVisibilityFilter {
             return false;
         }
         let target_room = loaded_base_room_id.saturating_add(u16::from(part_group));
-        let mask = self.room_masks.get(&target_room).copied().unwrap_or(0);
-        (mask & (1u16 << bit)) != 0
+        // Exact `sh2pc.exe` `SetDispOnOffMask` (`0x005b47a0..0x005b47a6`):
+        // Only rooms explicitly present in `room_masks` have their variant bits updated;
+        // untouched rooms retain their initial loaded `visible = 1` state (e.g. `hp37.map`
+        // `geo_id = 0x201` Examination Room door).
+        match self.room_masks.get(&target_room).copied() {
+            Some(mask) => (mask & (1u16 << bit)) != 0,
+            None => true,
+        }
     }
 }
 
@@ -291,7 +297,8 @@ mod tests {
         filter.set_room_mask(0x52, 1 << 0);
         assert!(filter.is_batch_visible(0x50, 2, 1));
         assert!(!filter.is_batch_visible(0x50, 2, 2));
-        assert!(!filter.is_batch_visible(0x50, 1, 1));
+        // Untouched sub-room 0x51 defaults to visible (`SetDispOnOffMask` `0x005b47a0`).
+        assert!(filter.is_batch_visible(0x50, 1, 1));
         // Base geometry in any sub-room offset is always visible.
         assert!(filter.is_batch_visible(0x50, 1, 0));
     }

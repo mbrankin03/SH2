@@ -62,6 +62,7 @@ mod core_suite {
     mod sh2_327_replay_harness;
     mod sh2_343_creature_anim_parity_test;
     mod sh2_354_room208_and_wallhole;
+    mod sh2_385_boss_live_pipeline_parity_test;
     mod sh2_74_ending_tracker_test;
     mod sh2_83_combat_cutscene_head_tracking;
     mod sh2_91_fullscreen_images_parity;

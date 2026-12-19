@@ -284,30 +284,63 @@ pub(super) fn evaluate_player_skinning(
                             .is_none()
                     },
                 );
+                // `PlayerCheckNeckAngle` (`0x00108e10` L1524-1538) + `PlayerCheckBothArmsAngle`
+                // (`0x00109260` L1598-1614): locked combat target (`_DAT_003c83c4`) takes priority
+                // over the passive search-area target (`_DAT_003c83c8`) for both head and arms.
+                let locked_enemy = state
+                    .combat_arena
+                    .locked_target_idx
+                    .and_then(|idx| state.combat_arena.ai.enemies.get(idx))
+                    .filter(|e| !e.is_dead());
+                let locked_head_pos = locked_enemy.map(|enemy| {
+                    let mut pos = enemy.position();
+                    pos.y += sh2_core::animation::enemy_look_target_y_offset_mm(
+                        enemy.species(),
+                        enemy.is_downed(),
+                    );
+                    pos
+                });
+                let locked_arm_pos = locked_enemy.map(|enemy| {
+                    let pos = enemy.position();
+                    let hb = enemy.hitbox();
+                    glam::Vec3::new(pos.x, 0.5 * (hb.top_y + hb.bottom_y), pos.z)
+                });
                 let is_cutscene = state
                     .drama_demo_session
                     .as_ref()
                     .is_some_and(|s| s.player.locks_gameplay_input());
-                let is_combat_ready_with_target = state.combat_arena.player.mode
-                    == sh2_core::CombatMode::Ready
-                    && chosen_target.is_some_and(|t| t.is_combat_target);
+                let is_combat_aiming_with_target = matches!(
+                    state.combat_arena.player.mode,
+                    sh2_core::CombatMode::Raise
+                        | sh2_core::CombatMode::Ready
+                        | sh2_core::CombatMode::Shot
+                ) && (locked_head_pos.is_some()
+                    || chosen_target.is_some_and(|t| t.is_combat_target));
                 let head_suppressed = is_cutscene
                     || (state.combat_arena.player.mode != sh2_core::CombatMode::Free
-                        && !is_combat_ready_with_target);
+                        && !is_combat_aiming_with_target);
 
                 let arm_weapon_id = state.combat_arena.player.weapon as u8;
                 let arm_aiming_or_attacking = !is_cutscene
                     && matches!(
                         state.combat_arena.player.mode,
-                        sh2_core::CombatMode::Ready
+                        sh2_core::CombatMode::Raise
+                            | sh2_core::CombatMode::Ready
                             | sh2_core::CombatMode::Shot
                             | sh2_core::CombatMode::Swing
                             | sh2_core::CombatMode::Rebound
                             | sh2_core::CombatMode::Recover
                     );
-                let arm_target_pos = chosen_target
-                    .filter(|t| t.is_combat_target)
-                    .map(|t| t.position);
+                let arm_target_pos = locked_arm_pos.or_else(|| {
+                    chosen_target
+                        .filter(|t| t.is_combat_target)
+                        .map(|t| t.position)
+                });
+                let head_target_pos = if is_combat_aiming_with_target {
+                    locked_head_pos.or_else(|| chosen_target.map(|t| t.position))
+                } else {
+                    chosen_target.map(|t| t.position)
+                };
                 c.arms_pitch.manual_pitch_override =
                     if state.sim_core.modern_camera.enable_modern_fps_aiming
                         && state.sim_core.active_camera_mode()
@@ -341,7 +374,7 @@ pub(super) fn evaluate_player_skinning(
                     c.head_look.step_with_search_view(
                         eye_pos,
                         auth_player_yaw,
-                        chosen_target.map(|t| t.position),
+                        head_target_pos,
                         search_view_look,
                         head_suppressed,
                         dt_physics,
@@ -430,12 +463,11 @@ pub(super) fn evaluate_player_skinning(
                 &mut c.skin_scratch,
             );
 
-            let james_grapple_y_offset = if grappling_enemy_id == Some(4) {
-                if has_apart_stair_anm {
-                    sh2_core::combat::PS2_HUGGING_POS[1][1]
-                } else {
-                    -550.0
-                }
+            // `PlayerCheckHuggedPos` (`0x0021bdc0`) now drives `player_pos.y` directly during
+            // `CombatMode::Held` for all 4 boss grapples; only apply the fallback `-550 mm` lift
+            // when `jms_stg_apart_stair.anm` is absent on disk.
+            let james_grapple_y_offset = if grappling_enemy_id == Some(4) && !has_apart_stair_anm {
+                -550.0
             } else {
                 0.0
             };

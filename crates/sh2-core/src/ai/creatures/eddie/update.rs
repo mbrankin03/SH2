@@ -22,9 +22,14 @@ impl EddieController {
             0.0
         };
 
+        // `enEDBAutoRecovery` (`SLUS 0x0014d950` / `sh2pc 0x004b0fc0`): runs across all 8 active
+        // states (`Approach`, `Away`, `Hidden`, `Escape`, `Search`, `Shoot`, `Punch`, `Escape2`).
+        if !matches!(self.state, EdbState::Damage | EdbState::Dead) {
+            self.stats.update(dt);
+        }
+
         match self.state {
             EdbState::Approach => {
-                self.stats.update(dt);
                 if see == 2 && dist >= 1000.0 {
                     self.transition(EdbState::Shoot);
                     return;
@@ -301,17 +306,68 @@ impl EddieController {
             }
 
             EdbState::Escape2 => {
+                // `enEDBCtrlEscape2` (`SLUS 0x0014c2b0` / `sh2pc 0x004b4220`):
+                // Runs to `EDB_ROOM1_DOOR_POS`, punching if James gets in melee (`see == 3`) or
+                // aiming/shooting if James blocks the door (`dist(player, door) < 350 mm` on PC).
                 let ddx = EDB_ROOM1_DOOR_POS.x - self.position.x;
                 let ddz = EDB_ROOM1_DOOR_POS.z - self.position.z;
                 let door_dist = xz_dist(self.position, EDB_ROOM1_DOOR_POS);
                 let door_dir = ddx.atan2(ddz);
-                if door_dist < 500.0 && normalize_angle(door_dir - self.yaw).abs() < FRAC_PI_2 {
-                    self.room1_escaped_event = true;
-                    return;
+                let player_blocks_door = xz_dist(target.position, EDB_ROOM1_DOOR_POS) < 350.0;
+                match self.sub_state {
+                    2 => {
+                        self.turn_towards(player_dir, EDB_TURN_STEP_RAD * ticks);
+                        self.active_attack_id = Some(EDB_ATTACK_ID_PUNCH_PC);
+                        if self.anim_finished {
+                            self.anim_finished = false;
+                            self.sub_state = 0;
+                        }
+                    }
+                    3 => {
+                        if self.anim_finished {
+                            self.anim_finished = false;
+                            self.ammo = 6;
+                            self.sub_state = 0;
+                        }
+                    }
+                    5 => {
+                        let aim_rot = EDB_TURN_STEP_RAD * EDB_AIM_ROT_MULT_PC[idx] * ticks;
+                        self.turn_towards(player_dir, aim_rot);
+                        if self.anim_finished {
+                            self.anim_finished = false;
+                            self.ammo = self.ammo.saturating_sub(1);
+                            self.sub_state = 6;
+                        }
+                    }
+                    6 => {
+                        self.active_attack_id = Some(EDB_ATTACK_ID_SHOOT_PC);
+                        if self.anim_finished {
+                            self.anim_finished = false;
+                            self.sub_state = 0;
+                        }
+                    }
+                    _ => {
+                        if door_dist < 500.0
+                            && normalize_angle(door_dir - self.yaw).abs() < FRAC_PI_2
+                        {
+                            self.room1_escaped_event = true;
+                            return;
+                        }
+                        if see == 3 {
+                            self.anim_finished = false;
+                            self.sub_state = 2;
+                            return;
+                        }
+                        if player_blocks_door && door_dist < 1500.0 {
+                            self.anim_finished = false;
+                            self.sub_state = if self.ammo == 0 { 3 } else { 5 };
+                            return;
+                        }
+                        self.turn_towards(door_dir, EDB_TURN_STEP_RAD * ticks);
+                        self.position.x += self.yaw.sin() * 1400.0 * dt;
+                        self.position.z += self.yaw.cos() * 1400.0 * dt;
+                    }
                 }
-                self.turn_towards(door_dir, EDB_TURN_STEP_RAD * ticks);
-                self.position.x += self.yaw.sin() * 1400.0 * dt;
-                self.position.z += self.yaw.cos() * 1400.0 * dt;
             }
 
             EdbState::Dead => {

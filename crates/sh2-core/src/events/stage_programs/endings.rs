@@ -107,17 +107,24 @@ pub const ENDINGS_SPECS: &[StaticProgSpec] = &[
 
 use super::super::{EventFlags, ProgContext};
 use super::ProgTickOut;
+use crate::campaign::{ScriptedEnemyDespawn, ScriptedEnemySpawn};
 
 /// Retail Dog Ending `DramaDemo` number (`sh2pc.exe` `0x00574496`: `push $0x8c5fa4; call 0x4a2110`,
 /// `*(u32*)0x008c5fa4 == 0x62` = `98`).
 pub const DOG_ENDING_DEMO_NO: u32 = 0x62;
 
+/// Lakeview Hotel Roof (`ru73`) Mary/Maria Final Boss Phase 1 spawn (`sh2pc.exe` `stage_end_recovery`
+/// `ev_prog[1]` `0x0043fc70`, `CharaWorkCreate` `0x0048f890`, vector `0x007b1388`).
+pub const MARY_PHASE1_SPAWN_POS_MM: [f32; 3] = [57_098.6, -16_920.695, 57_825.5];
+/// Lakeview Hotel Roof (`ru73`) Mary/Maria Final Boss Phase 2 floor execution spawn (`sub_type = 0x0d`,
+/// `enBOSInitData` `0x0013fa10`, rooftop floor `y = -15600.0` mm).
+pub const MARY_PHASE2_SPAWN_POS_MM: [f32; 3] = [57_098.6, -15_600.0, 57_825.5];
+
 /// Bespoke handlers for Main Scenario Ending Stages (`Stages 48..=52`).
 ///
-/// Stages `48..=51` (`Leave`, `Maria`, `In Water`, `Rebirth`) run directly through [`ENDINGS_SPECS`]
-/// so pre-boss and ending `DramaDemo` cutscenes (`87, 88, 89, 91, 94, 95, 96`) and SFX (`0xeab2`)
-/// are preserved 1:1; only terminal ending coroutines (`Stage 50 #4` `0x0043f244` -> `0x04` and
-/// `Stage 52 #1` `0x005745ba` -> `0x10`) emit `triggered_ending`.
+/// Stages `48..=51` (`Leave`, `Maria`, `In Water`, `Rebirth`) emit the pre-boss intro demos
+/// (`88, 91, 94, 96`) + Phase 1 Mary Boss spawn (`0x0206`, `sub_type = 0`), and mid-fight fall
+/// demo (`87`) + Phase 1 despawn + Phase 2 floor Mary spawn (`0x0206`, `sub_type = 0x0d`).
 pub(super) fn tick_bespoke(
     p: &mut ProgContext,
     _down: u32,
@@ -125,6 +132,45 @@ pub(super) fn tick_bespoke(
     out: &mut ProgTickOut,
 ) -> bool {
     match (p.stage, p.prog_no) {
+        // Stages 48..=51 `#1`: Pre-boss intro demo + Phase 1 Mary Boss (`0x0206`, `sub_type = 0`).
+        (48..=51, 1) => {
+            p.locked = true;
+            out.requested_demo = Some(match p.stage {
+                48 => 88,
+                49 => 91,
+                50 => 94,
+                _ => 96,
+            });
+            out.scripted_enemy_spawns.push(ScriptedEnemySpawn {
+                kind: 0x0206,
+                id: 0x11,
+                position_mm: MARY_PHASE1_SPAWN_POS_MM,
+                yaw_rad: 0.0,
+                sub_type: 0,
+            });
+            p.locked = false;
+            out.finished = true;
+            true
+        }
+        // Stages 48..=51 `#2`: Phase 1 defeat fall (`demo 87`) -> despawn Phase 1, spawn Phase 2 floor Mary (`0x0d`).
+        (48..=51, 2) => {
+            p.locked = true;
+            out.scripted_enemy_despawns.push(ScriptedEnemyDespawn {
+                kind: 0x0206,
+                id: 0x11,
+            });
+            out.requested_demo = Some(87);
+            out.scripted_enemy_spawns.push(ScriptedEnemySpawn {
+                kind: 0x0206,
+                id: 0x11,
+                position_mm: MARY_PHASE2_SPAWN_POS_MM,
+                yaw_rad: 0.0,
+                sub_type: 0x0d,
+            });
+            p.locked = false;
+            out.finished = true;
+            true
+        }
         // Stage 52 #1 (`stage_end_dog` / Dog Ending lever coroutine, `sh2pc.exe` `0x00574430..0x005745c9`):
         // Step 0 (`0x57447b`): lock player, request Dog Room cutscene `demo_no = 98` (`0x62`),
         // record `ClearData::ENDING_DOG` (`0x10`, `0x005745ba: push $0x10; call 0x48d330`).

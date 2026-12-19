@@ -99,20 +99,29 @@ impl CombatArena {
         max_range: f32,
         collision: Option<&CollisionWorld>,
     ) -> f32 {
-        let Some(world) = collision else {
-            return max_range;
-        };
         let span = max_range - min_range;
         if span <= 0.0 {
             return max_range;
         }
-        let seg_start = origin + dir * min_range;
-        let seg_end = origin + dir * max_range;
-        if let Some(hit) = world.check_hit_eyes(seg_start, seg_end, EyeRayMode::Thru, None, &[]) {
-            (min_range + hit.t * span).clamp(min_range, max_range)
+        let mut clamped = if let Some(world) = collision {
+            let seg_start = origin + dir * min_range;
+            let seg_end = origin + dir * max_range;
+            if let Some(hit) = world.check_hit_eyes(seg_start, seg_end, EyeRayMode::Thru, None, &[])
+            {
+                (min_range + hit.t * span).clamp(min_range, max_range)
+            } else {
+                max_range
+            }
         } else {
             max_range
+        };
+        // `enNIKInitData` (`0x0014dd40`): `ps193` hanging meat slabs also block player bullets.
+        if let Some(meat_dist) =
+            crate::ai::creatures::eddie::ray_nearest_eddie_meat_hit(origin, dir, min_range, clamped)
+        {
+            clamped = clamped.min(meat_dist);
         }
+        clamped
     }
 
     /// Updates runtime auto-aim target lock & yaw turning (`upper_hold` `0x0021e120` L1034,
@@ -172,25 +181,22 @@ impl CombatArena {
                     if let Some(only) = isolated_idx {
                         if let Some(e) = self.ai.enemies.get(only) {
                             let dist = (e.position() - self.player_position).length();
+                            let hb = e.hitbox();
+                            let los_target = Vec3::new(
+                                e.position().x,
+                                0.5 * (hb.top_y + hb.bottom_y),
+                                e.position().z,
+                            );
                             if !e.is_dead()
                                 && dist <= max_range
-                                && Self::has_clear_los(
-                                    p_eye,
-                                    e.position() + Vec3::new(0.0, -900.0, 0.0),
-                                    collision,
-                                )
+                                && Self::has_clear_los(p_eye, los_target, collision)
                             {
                                 self.locked_target_idx = Some(only);
                             }
                         }
                     } else {
-                        self.acquire_auto_aim_target(max_range, |enemy_pos| {
-                            Self::has_clear_los(
-                                p_eye,
-                                enemy_pos + Vec3::new(0.0, -900.0, 0.0),
-                                collision,
-                            )
-                        });
+                        self.locked_target_idx = self
+                            .acquire_auto_aim_target_with_hitbox_los(max_range, p_eye, collision);
                     }
                 }
                 self.step_auto_aim_turn(dt);
@@ -204,6 +210,43 @@ impl CombatArena {
             }
             CombatMode::Recover | CombatMode::Rebound | CombatMode::Reload | CombatMode::Held => {}
         }
+    }
+
+    /// Acquire the primary auto-aim target (`shBattleGetTargetEnemy`, `0x00124390`) using each
+    /// enemy's exact `enSetHitColumn` (`0x001440c0`) `hitbox()` vertical midpoint for `.cld` LOS
+    /// so grounded enemies on upper floors (`ap88` `y = -1705`, `ru73` `y = -15600`) AND ceiling
+    /// enemies (`hp37` Flesh Lips `y = -1640..=-990`) both resolve cleanly with zero heuristics.
+    fn acquire_auto_aim_target_with_hitbox_los(
+        &self,
+        max_range: f32,
+        p_eye: Vec3,
+        collision: Option<&CollisionWorld>,
+    ) -> Option<usize> {
+        let mut best_upright: Option<(usize, f32)> = None;
+        let mut best_downed: Option<(usize, f32)> = None;
+        for (idx, e) in self.ai.enemies.iter().enumerate() {
+            if e.is_dead() {
+                continue;
+            }
+            let pos = e.position();
+            let dist = (pos - self.player_position).length();
+            if dist > max_range {
+                continue;
+            }
+            let hb = e.hitbox();
+            let los_target = Vec3::new(pos.x, 0.5 * (hb.top_y + hb.bottom_y), pos.z);
+            if !Self::has_clear_los(p_eye, los_target, collision) {
+                continue;
+            }
+            if !e.is_downed() {
+                if best_upright.is_none_or(|(_, d)| dist < d) {
+                    best_upright = Some((idx, dist));
+                }
+            } else if best_downed.is_none_or(|(_, d)| dist < d) {
+                best_downed = Some((idx, dist));
+            }
+        }
+        best_upright.or(best_downed).map(|(idx, _)| idx)
     }
 
     /// Acquire the primary auto-aim target (`shBattleGetTargetEnemy`, `0x00124390`).

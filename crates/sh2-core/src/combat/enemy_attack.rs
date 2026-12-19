@@ -220,8 +220,30 @@ pub fn dispatch_enemy_attack_ex(
 
     let forward = Vec3::new(enemy_yaw.sin(), 0.0, enemy_yaw.cos());
     let enemy_size = EnemySize::standing_for(species);
+    // `enSetHitColumn` (`SLUS_202.28` `0x001440c0`): ceiling/hovering bosses (`FleshLips`
+    // `enIKEInitData` `0x001500b0` `center_y = 300`, `MaryBoss` `enBOSInitData` `0x0013fa10`
+    // `center_y = 100`) extend downward (`+Y` into James's `[-1700, 0]` hitbox), whereas grounded
+    // enemies extend `-Y`.
+    let fallback_y_offset = match species {
+        EnemySpecies::FleshLips | EnemySpecies::MaryBoss => enemy_size.center_y,
+        _ => -enemy_size.center_y,
+    };
+    // When skeletal bone matrices are absent, extend `effective_max_range` by the `+500 mm`
+    // weapon-bone length (`shGetEnemyREDAttackPos` `0x0011ccd0` / `shGetEnemyONIAttackPos`
+    // `0x00221340`) without shifting `fallback_origin` past point-blank targets.
+    let weapon_reach_offset = if bone_world_matrices.is_none() {
+        match (species, atk.id) {
+            (EnemySpecies::TwinPyramidHead, 55 | 56) | (EnemySpecies::PyramidHead, 50 | 51) => {
+                500.0
+            }
+            _ => 0.0,
+        }
+    } else {
+        0.0
+    };
+    let effective_max_range = atk.max_range + weapon_reach_offset;
     let fallback_origin =
-        enemy_pos + Vec3::new(0.0, -enemy_size.center_y, 0.0) + forward * enemy_size.radius;
+        enemy_pos + Vec3::new(0.0, fallback_y_offset, 0.0) + forward * enemy_size.radius;
     // Resolve bone-driven attack origin/direction via `shGetEnemyAttackStartPos` (`0x00122150`)
     // when skeletal bone matrices are provided, otherwise fall back to `enSetSize` (`0x001426e0`).
     let (attack_origin, attack_dir) = bone_world_matrices
@@ -253,7 +275,7 @@ pub fn dispatch_enemy_attack_ex(
                 attack_origin,
                 attack_dir,
                 atk.min_range,
-                atk.max_range,
+                effective_max_range,
                 work.prev_weapon_tip,
             );
             work.prev_weapon_tip = Some(quad.curr_tip);
@@ -286,7 +308,7 @@ pub fn dispatch_enemy_attack_ex(
                 attack_origin,
                 attack_dir,
                 atk.min_range,
-                atk.max_range,
+                effective_max_range,
                 prev_tip,
             );
             work.prev_weapon_tip = Some(quad.curr_tip);
@@ -307,6 +329,16 @@ pub fn dispatch_enemy_attack_ex(
                         guard_input,
                         difficulty,
                     );
+                    // `PlayerCheckDamage` (`SLUS_202.28` `0x00108560`, `m3_play.c:5011-5025`) +
+                    // `sh2pc.exe` `0x005340b0`: the 5 grab-initiating Strike IDs (`53` PH, `60`
+                    // Flesh Lips, `63` Abstract Daddy, `65` Mary Tentacle, `68` Mary Moth) deal
+                    // their initial strike AP and immediately enter the Type-6 hug grapple.
+                    if outcome.hit_player
+                        && !outcome.guarded
+                        && matches!(atk.id, 53 | 60 | 63 | 65 | 68)
+                    {
+                        outcome.is_hug = true;
+                    }
                 }
             }
         }
@@ -367,7 +399,7 @@ pub fn dispatch_enemy_attack_ex(
                 attack_origin,
                 attack_dir,
                 atk.min_range,
-                atk.max_range,
+                effective_max_range,
                 prev_tip,
             );
             work.prev_weapon_tip = Some(quad.curr_tip);
@@ -427,11 +459,21 @@ pub fn dispatch_enemy_attack_ex(
             // `shBattleAttackByEnemyShot` (`0x00122eb0`): single-shot firearm ray.
             if in_window && !work.hit_already {
                 work.hit_already = true;
+                let mut eff_max = atk.max_range;
                 if species == EnemySpecies::Eddie {
                     outcome.sfx_id = Some(0x4719);
+                    // `enNIKInitData` (`0x0014dd40`): hanging meat slabs in `ps193` block Eddie's bullets!
+                    if let Some(meat_dist) = crate::ai::creatures::eddie::ray_nearest_eddie_meat_hit(
+                        attack_origin,
+                        attack_dir,
+                        atk.min_range,
+                        eff_max,
+                    ) {
+                        eff_max = meat_dist;
+                    }
                 }
                 if player_hitbox
-                    .intersects_ray(attack_origin, attack_dir, atk.min_range, atk.max_range)
+                    .intersects_ray(attack_origin, attack_dir, atk.min_range, eff_max)
                     .is_some()
                 {
                     apply_hit_with_guard(

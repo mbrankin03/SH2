@@ -373,9 +373,22 @@ fn update_flashlight_lens_flare(
             rate,
             &mut state.lens_flare_scratch,
         );
+        // Project `flash_pos` into Reverse-Z NDC so `LensFlarePipeline::fs_main` performs the
+        // exact GPU Z-buffer occlusion check of `shLensFlareLightCenterIsVisible` (`0x00187090`,
+        // `Lens/lens_flare.c:63`), hiding the flare whenever James's arm or any mesh occludes it.
+        let clip = proj_mat * view_mat * flash_pos.extend(1.0);
+        let (center_uv, light_ndc_z) = if clip.w > 1e-5 {
+            let ndc = clip.truncate() / clip.w;
+            ([ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5], ndc.z)
+        } else {
+            ([0.5, 0.5], 0.0)
+        };
         state.gpu_lens_flare_scratch.clear();
         for q in &state.lens_flare_scratch {
-            state.gpu_lens_flare_scratch.push((*q).into());
+            state.gpu_lens_flare_scratch.push(
+                sh2_renderer::effects::GpuLensFlareQuad::from(*q)
+                    .with_center_depth(center_uv, light_ndc_z),
+            );
         }
         state
             .render_ctx

@@ -233,7 +233,14 @@ impl CombatArena {
 
         if outcome.hit_player {
             if outcome.is_hug {
-                self.check_enemy_grapple_initiation(enemy_idx);
+                if outcome.damage_ap > 0.0 && !self.player.god_mode {
+                    self.player.health = (self.player.health - outcome.damage_ap).max(0.0);
+                }
+                if self.player.health <= 0.0 && !self.player.god_mode {
+                    self.player.enter_dying();
+                } else {
+                    self.initiate_grapple_from_hit(enemy_idx);
+                }
             } else if outcome.instant_kill {
                 self.player.apply_instant_kill();
             } else if outcome.guarded {
@@ -342,6 +349,59 @@ impl CombatArena {
     pub fn resolve_character_separations(&mut self) {
         for idx in 0..self.ai.enemies.len() {
             self.resolve_single_enemy_player_separation(idx);
+        }
+
+        // `enNIKInitData` (`SLUS_202.28` `0x0014dd40` / `nik_pos_data` `0x002a9d80`):
+        // Push James and grounded actors cleanly around the 11 hanging meat cylinders (`r = 200 mm`)
+        // in `ps193` (Eddie Boss Room 2).
+        let meats = crate::ai::creatures::eddie::eddie_meat_obstacles_for_pos(self.player_position);
+        if !meats.is_empty() {
+            let player_min =
+                self.ai.player_radius_mm + crate::ai::creatures::eddie::NIK_MEAT_RADIUS_MM;
+            for &meat in meats {
+                let dx = self.player_position.x - meat.x;
+                let dz = self.player_position.z - meat.z;
+                let dist_sq = dx * dx + dz * dz;
+                if dist_sq < player_min * player_min {
+                    let dist = dist_sq.sqrt();
+                    let (nx, nz) = if dist > 1e-4 {
+                        (dx / dist, dz / dist)
+                    } else {
+                        (1.0, 0.0)
+                    };
+                    let pen = player_min - dist;
+                    self.player_position.x += nx * pen;
+                    self.player_position.z += nz * pen;
+                }
+            }
+            for enemy in &mut self.ai.enemies {
+                if enemy.is_dead() || !enemy.should_resolve_world_collision() {
+                    continue;
+                }
+                let e_min = enemy.size().radius + crate::ai::creatures::eddie::NIK_MEAT_RADIUS_MM;
+                let mut e_pos = enemy.position();
+                let mut moved = false;
+                for &meat in meats {
+                    let dx = e_pos.x - meat.x;
+                    let dz = e_pos.z - meat.z;
+                    let dist_sq = dx * dx + dz * dz;
+                    if dist_sq < e_min * e_min {
+                        let dist = dist_sq.sqrt();
+                        let (nx, nz) = if dist > 1e-4 {
+                            (dx / dist, dz / dist)
+                        } else {
+                            (1.0, 0.0)
+                        };
+                        let pen = e_min - dist;
+                        e_pos.x += nx * pen;
+                        e_pos.z += nz * pen;
+                        moved = true;
+                    }
+                }
+                if moved {
+                    enemy.set_position(e_pos);
+                }
+            }
         }
 
         // James-to-Maria cylinder separation & bump detection (`MariaTouchJamesCheck` `0x00226190`,

@@ -126,12 +126,84 @@ fn golden_hh_class_water_10_to_15_area_info_specular_and_spotlight() {
             .len(),
         4
     );
-    assert_eq!(
-        indoor_water_spec_for_room(ROOM_HTL_ALT_EMPLOYEE_STAIRS)
-            .unwrap()
-            .amb_alpha,
-        128.0
-    );
+    // `SLUS_202.28` `0x370910[35]` = `Water_13` -> `0xAB` (`amb_alpha = 32.0`, `hbstair00.tbn2`)
+    // `SLUS_202.28` `0x370910[36]` = `Water_14` -> `0xB8` (`amb_alpha = 128.0`, `passba00.tbn2`)
+    let stairs = indoor_water_spec_for_room(ROOM_HTL_ALT_EMPLOYEE_STAIRS).unwrap();
+    assert_eq!(stairs.amb_alpha, 32.0);
+    assert_eq!(stairs.areas[0].origin_mm, [-101_200.0, -320.0, -20_600.0]);
+    assert_eq!(stairs.texture_rel_path, "pic/effect/hbstair00.tbn2");
+
+    let elevator = indoor_water_spec_for_room(ROOM_HTL_ALT_ELEVATOR).unwrap();
+    assert_eq!(elevator.amb_alpha, 128.0);
+    assert_eq!(elevator.areas[0].origin_mm, [-18_800.0, -360.0, -57_200.0]);
+    assert_eq!(elevator.texture_rel_path, "pic/effect/passba00.tbn2");
+
+    // `HH_Class_Water_10` (`0xBB`): Y cull when `player_y < -6000.0` mm (`0x0025fa00:390`).
+    assert!(WATER_10_FINAL_BOSS.is_visible_for_player_y(-5_999.0));
+    assert!(!WATER_10_FINAL_BOSS.is_visible_for_player_y(-6_001.0));
+
+    // All 7 Historical Society & Labyrinth rooms (`Water_01, 03, 04, 06, 07, 08, 09`).
+    let lab_expected = [
+        (
+            ROOM_STRANGE_AREA_2_B,
+            5,
+            "pic/effect/gesui01.tbn2",
+            WATER_01_COS_BETA_MIN,
+            60.0,
+        ),
+        (
+            ROOM_LAB_BOTTOM_E,
+            4,
+            "pic/effect/psground02.tbn2",
+            WATER_03_04_COS_BETA_MIN,
+            40.0,
+        ),
+        (
+            ROOM_LAB_BOTTOM_I,
+            7,
+            "pic/effect/psground02.tbn2",
+            WATER_03_04_COS_BETA_MIN,
+            40.0,
+        ),
+        (
+            ROOM_LAB_BOTTOM_H,
+            8,
+            "pic/effect/psground02.tbn2",
+            WATER_06_07_COS_BETA_MIN,
+            40.0,
+        ),
+        (
+            ROOM_LAB_BOTTOM_G,
+            7,
+            "pic/effect/psground02.tbn2",
+            WATER_06_07_COS_BETA_MIN,
+            40.0,
+        ),
+        (
+            ROOM_LAB_BOTTOM_F,
+            7,
+            "pic/effect/psground02.tbn2",
+            INDOOR_WATER_COS_BETA_MIN,
+            40.0,
+        ),
+        (
+            ROOM_LAB_BOTTOM_C,
+            3,
+            "pic/effect/psground02.tbn2",
+            INDOOR_WATER_COS_BETA_MIN,
+            40.0,
+        ),
+    ];
+    for (room_id, area_cnt, tex, cos_min, amb_a) in lab_expected {
+        let spec = indoor_water_spec_for_room(room_id).expect("labyrinth/society spec must exist");
+        assert_eq!(spec.areas.len(), area_cnt, "room {room_id:#x}");
+        assert_eq!(spec.texture_rel_path, tex, "room {room_id:#x}");
+        assert!(
+            (spec.cos_beta_min - cos_min).abs() < 1e-6,
+            "room {room_id:#x}"
+        );
+        assert_eq!(spec.amb_alpha, amb_a, "room {room_id:#x}");
+    }
 
     let n = Vec3::new(0.0, -1.0, 0.0);
     let l = Vec3::new(0.0, -1.0, 0.0);

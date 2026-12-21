@@ -179,6 +179,19 @@ pub(super) fn update_world_effects(
         state.render_ctx.disable_forest_water();
     }
 
+    // Step & upload Stage 38 Toluca Lake (`HH_Class_Water_80`) and all 13 indoor flooded rooms
+    // (`HH_Class_Water_01, 03..09, 10..15`, `SH2-394`).
+    let water_room_id = super::water::resolve_water_room_id(state, ps2_room_id, player_pos);
+    super::water::update_toluca_lake_water(
+        state,
+        curr_sim_tick,
+        water_room_id,
+        player_pos,
+        in_drama_demo,
+        effective_fog,
+    );
+    super::water::update_indoor_room_water(state, water_room_id, player_pos, effective_fog);
+
     super::super::weather_fx::update_weather_and_lens_flare(
         state,
         alpha,

@@ -153,6 +153,16 @@ impl RenderContext {
             &depth_view,
             &water_utility_textures,
         );
+        let toluca_water_pipeline = crate::water::ForestPondWaterPipeline::new_with_grid(
+            &device,
+            Self::HDR_FORMAT,
+            &water_pipeline.reflection_view,
+            &textures.dummy_hdr_color_view,
+            &depth_view,
+            &water_utility_textures,
+            sh2_core::effects::LAKE_WATER_GRID_NX,
+            sh2_core::effects::LAKE_WATER_GRID_NZ,
+        );
         let indoor_water_pipeline = crate::water::IndoorWaterPipeline::new(
             &device,
             &queue,
@@ -277,6 +287,7 @@ impl RenderContext {
             spray_mist_pipeline,
             water_pipeline,
             forest_water_pipeline,
+            toluca_water_pipeline,
             indoor_water_pipeline,
             boatmask_pipeline,
             mirror_pipeline,
@@ -412,6 +423,7 @@ impl RenderContext {
             last_cluster_frustum_key: std::sync::Mutex::new([0; 6]),
             lake_water_enabled: std::sync::atomic::AtomicBool::new(false),
             forest_water_enabled: std::sync::atomic::AtomicBool::new(false),
+            toluca_water_enabled: std::sync::atomic::AtomicBool::new(false),
             indoor_water_enabled: std::sync::atomic::AtomicBool::new(false),
             boatmask_enabled: std::sync::atomic::AtomicBool::new(false),
             water_reflection_pass_enabled: std::sync::atomic::AtomicBool::new(false),

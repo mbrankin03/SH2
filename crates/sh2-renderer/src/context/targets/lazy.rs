@@ -237,6 +237,13 @@ impl RenderContext {
             &self.depth_view,
             &self.water_utility_textures,
         );
+        self.toluca_water_pipeline.rebuild_bind_group(
+            &self.device,
+            &self.water_pipeline.reflection_view,
+            refraction_view,
+            &self.depth_view,
+            &self.water_utility_textures,
+        );
         self.indoor_water_pipeline.rebuild_bind_group(
             &self.device,
             refraction_view,
@@ -265,6 +272,7 @@ impl RenderContext {
     pub(crate) fn release_water_refraction_if_unused(&self) {
         if self.lake_water_enabled.load(Ordering::Relaxed)
             || self.forest_water_enabled.load(Ordering::Relaxed)
+            || self.toluca_water_enabled.load(Ordering::Relaxed)
             || self.indoor_water_enabled.load(Ordering::Relaxed)
         {
             return;

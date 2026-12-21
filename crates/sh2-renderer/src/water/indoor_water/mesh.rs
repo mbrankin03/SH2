@@ -156,7 +156,7 @@ impl IndoorWaterUniforms {
                 dudv_scale,
                 dudv_spec_scale,
             ],
-            caustics_and_shore: [spec_mult, spec_uv_mult, shore_mm, 0.0],
+            caustics_and_shore: [spec_mult, spec_uv_mult, shore_mm, spec.cos_beta_min],
             ..Self::default()
         }
     }

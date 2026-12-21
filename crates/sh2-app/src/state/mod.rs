@@ -244,6 +244,10 @@ pub(crate) struct AppState {
     pub gpu_lens_flare_scratch: Vec<sh2_renderer::effects::GpuLensFlareQuad>,
     /// Stage 4 Forest / Cemetery pond water surface simulation (`HH_Class_Water_90` `0x00297ce0`, `SH2-199`).
     pub forest_water_sim: sh2_core::effects::ForestPondWaterSim,
+    /// Stage 38 Toluca Lake water surface simulation (`HH_Class_Water_80` `0x00296b90` / `sh2pc.exe` `0x004d56a0`, `SH2-394`).
+    pub toluca_water_sim: sh2_core::effects::TolucaLakeWaterSim,
+    /// Cached `(room_id, water_enhanced_render)` for lazy indoor water mesh & `.tbn2` upload (`SH2-394`).
+    pub active_indoor_water_key: Option<(u32, bool)>,
     pub blood_item_scratch: Vec<sh2_core::effects::BloodQuadRenderItem>,
     pub blood_quad_scratch: Vec<sh2_renderer::effects::GpuBloodQuad>,
     pub jms_spot_man: sh2_renderer::light::JmsSpotManager,
@@ -256,6 +260,7 @@ pub(crate) struct AppState {
     pub last_dust_tick: u64,
     pub last_blood_tick: u64,
     pub last_forest_water_tick: u64,
+    pub last_toluca_water_tick: u64,
     pub menu_ctrl: AppMenuController,
     pub ingame_menus: crate::ingame_menus::InGameMenuState,
     /// Active campaign ending credits sequence (`EndingCreditsSequence`).

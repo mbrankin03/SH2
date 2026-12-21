@@ -11,8 +11,7 @@ use sh2_core::effects::{
     FOREST_WATER_AMBIENT_ALPHA, FOREST_WATER_AMBIENT_RGB, FOREST_WATER_DEFAULT_SPOTLIGHT_RGB,
     FOREST_WATER_GRID_NX, FOREST_WATER_GRID_NZ, FOREST_WATER_GRID_SPACING_MM,
     FOREST_WATER_LIGHT_ALPHA, FOREST_WATER_LIGHT_BASE_RGB, FOREST_WATER_LIGHT_DIR,
-    FOREST_WATER_ORIGIN_MM, FOREST_WATER_VERTEX_COUNT, WATER_SHORELINE_DEPTH_EXTERIOR_MM,
-    WATER_WORLD_SCALE,
+    FOREST_WATER_ORIGIN_MM, WATER_SHORELINE_DEPTH_EXTERIOR_MM, WATER_WORLD_SCALE,
 };
 use wgpu::util::DeviceExt;
 
@@ -110,6 +109,8 @@ pub struct ForestPondWaterPipeline {
     pub vertex_buffer: wgpu::Buffer,
     pub index_buffer: wgpu::Buffer,
     pub index_count: u32,
+    pub grid_nx: usize,
+    pub grid_nz: usize,
 }
 
 impl ForestPondWaterPipeline {
@@ -123,20 +124,49 @@ impl ForestPondWaterPipeline {
         depth_view: &wgpu::TextureView,
         utility: &WaterUtilityTextures,
     ) -> Self {
+        Self::new_with_grid(
+            device,
+            hdr_format,
+            reflection_view,
+            refraction_view,
+            depth_view,
+            utility,
+            FOREST_WATER_GRID_NX,
+            FOREST_WATER_GRID_NZ,
+        )
+    }
+
+    /// Creates a wave-grid water pipeline (`HH_Class_Water_90` 52×34 or `HH_Class_Water_80` 35×35)
+    /// sharing the planar reflection target and DuDv/caustics utility textures (`SH2-199`, `SH2-394`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn new_with_grid(
+        device: &wgpu::Device,
+        hdr_format: wgpu::TextureFormat,
+        reflection_view: &wgpu::TextureView,
+        refraction_view: &wgpu::TextureView,
+        depth_view: &wgpu::TextureView,
+        utility: &WaterUtilityTextures,
+        grid_nx: usize,
+        grid_nz: usize,
+    ) -> Self {
+        let grid_nx = grid_nx.max(2);
+        let grid_nz = grid_nz.max(2);
+        let vertex_count = grid_nx * grid_nz;
+
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("Stage 4 Forest Pond Water Shader"),
+            label: Some("Wave-Grid Water Shader (Water_90 / Water_80)"),
             source: wgpu::ShaderSource::Wgsl(include_str!("forest_pond.wgsl").into()),
         });
 
         let uniform_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("Forest Pond Water Uniforms"),
+            label: Some("Wave-Grid Water Uniforms"),
             contents: bytemuck::bytes_of(&ForestWaterUniforms::default()),
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
 
-        let zero_heights = vec![0.0f32; FOREST_WATER_VERTEX_COUNT];
+        let zero_heights = vec![0.0f32; vertex_count];
         let grid_height_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("Forest Pond Water Height Buffer"),
+            label: Some("Wave-Grid Water Height Buffer"),
             contents: bytemuck::cast_slice(&zero_heights),
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
         });
@@ -291,34 +321,33 @@ impl ForestPondWaterPipeline {
             cache: None,
         });
 
-        // Build 52×34 vertex grid (`HH_Class_Water_90` `0x00297230`: 33 strips × 51 quads = 3366 tris).
-        let mut vertices = Vec::with_capacity(FOREST_WATER_VERTEX_COUNT);
-        for gz in 0..FOREST_WATER_GRID_NZ {
-            for gx in 0..FOREST_WATER_GRID_NX {
+        // Build `grid_nx × grid_nz` vertex grid (`HH_Class_Water_90` 52×34 or `HH_Class_Water_80` 35×35).
+        let mut vertices = Vec::with_capacity(vertex_count);
+        for gz in 0..grid_nz {
+            for gx in 0..grid_nx {
                 vertices.push(ForestWaterVertex {
                     grid_xy: [gx as u32, gz as u32],
                 });
             }
         }
-        let mut indices =
-            Vec::with_capacity((FOREST_WATER_GRID_NX - 1) * (FOREST_WATER_GRID_NZ - 1) * 6);
-        for gz in 0..(FOREST_WATER_GRID_NZ - 1) {
-            for gx in 0..(FOREST_WATER_GRID_NX - 1) {
-                let i0 = (gx + gz * FOREST_WATER_GRID_NX) as u16;
+        let mut indices = Vec::with_capacity((grid_nx - 1) * (grid_nz - 1) * 6);
+        for gz in 0..(grid_nz - 1) {
+            for gx in 0..(grid_nx - 1) {
+                let i0 = (gx + gz * grid_nx) as u16;
                 let i1 = i0 + 1;
-                let i2 = i0 + FOREST_WATER_GRID_NX as u16;
+                let i2 = i0 + grid_nx as u16;
                 let i3 = i2 + 1;
                 indices.extend_from_slice(&[i0, i2, i1, i1, i2, i3]);
             }
         }
 
         let vertex_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("Forest Pond Water Vertex Buffer"),
+            label: Some("Wave-Grid Water Vertex Buffer"),
             contents: bytemuck::cast_slice(&vertices),
             usage: wgpu::BufferUsages::VERTEX,
         });
         let index_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("Forest Pond Water Index Buffer"),
+            label: Some("Wave-Grid Water Index Buffer"),
             contents: bytemuck::cast_slice(&indices),
             usage: wgpu::BufferUsages::INDEX,
         });
@@ -332,6 +361,8 @@ impl ForestPondWaterPipeline {
             vertex_buffer,
             index_buffer,
             index_count: indices.len() as u32,
+            grid_nx,
+            grid_nz,
         }
     }
 
@@ -419,9 +450,9 @@ impl ForestPondWaterPipeline {
         queue.write_buffer(&self.uniform_buffer, 0, bytemuck::bytes_of(uniforms));
     }
 
-    /// Uploads the 52×34 `ForestPondWaterSim` heightfield (`HH_Class_Water_90` `0x00297ce0`).
+    /// Uploads the wave heightfield (`52×34` for `Water_90` or `35×35` for `Water_80`).
     pub fn update_heights(&self, queue: &wgpu::Queue, heights_mm: &[f32]) {
-        if heights_mm.len() == FOREST_WATER_VERTEX_COUNT {
+        if heights_mm.len() == self.grid_nx * self.grid_nz {
             queue.write_buffer(
                 &self.grid_height_buffer,
                 0,

@@ -68,15 +68,16 @@ struct VertexOutput {
     @location(3) clip_ndc: vec4<f32>,
 };
 
-// `SLUS_202.28` `hh_class_water_11..15.c` `Specular_Calculator` (`0x00260080`): cos_beta_min = 0.991444.
-fn ps2_indoor_specular(view_dir: vec3<f32>, light_dir: vec3<f32>, normal: vec3<f32>) -> f32 {
+// `SLUS_202.28` `hh_class_water_01..15.c` `Specular_Calculator` (`0x0025c990..0x00265020`).
+fn ps2_indoor_specular(view_dir: vec3<f32>, light_dir: vec3<f32>, normal: vec3<f32>, cos_beta_min: f32) -> f32 {
+    let cutoff = select(0.991444, cos_beta_min, cos_beta_min > 0.0 && cos_beta_min < 1.0);
     let n_dot_l = abs(dot(light_dir, normal));
     let reflected = normalize(normal * (2.0 * n_dot_l) - light_dir);
     let cos_v = abs(dot(reflected, view_dir));
-    if (cos_v < 0.991444) {
+    if (cos_v < cutoff) {
         return 0.0;
     }
-    return clamp(1.0 - (1.0 - cos_v) / (1.0 - 0.991444), 0.0, 1.0);
+    return clamp(1.0 - (1.0 - cos_v) / max(1.0 - cutoff, 1e-6), 0.0, 1.0);
 }
 
 fn linearize_view_z(ndc_xy: vec2<f32>, ndc_z: f32) -> f32 {
@@ -120,7 +121,7 @@ fn vs_main(in: VertexInput) -> VertexOutput {
         if (abs(in.wave_height_mm) > 0.001) {
             let view_dir = normalize(u_water.cam_pos_and_flash.xyz - world);
             let light_dir = normalize(u_water.spot_dir_and_range.xyz);
-            let spec_ratio = ps2_indoor_specular(view_dir, light_dir, vec3<f32>(0.0, -1.0, 0.0));
+            let spec_ratio = ps2_indoor_specular(view_dir, light_dir, vec3<f32>(0.0, -1.0, 0.0), u_water.caustics_and_shore.w);
             rgba_255 = clamp(rgba_255 + u_water.specular_rgba * spec_ratio, vec4<f32>(0.0), vec4<f32>(255.0));
         }
     }

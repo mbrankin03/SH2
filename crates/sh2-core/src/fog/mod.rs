@@ -33,6 +33,8 @@ mod types;
 pub mod wind;
 
 #[cfg(test)]
+mod sh2_392_tests;
+#[cfg(test)]
 mod tests;
 
 pub use camera_compensation::*;

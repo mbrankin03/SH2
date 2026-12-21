@@ -93,8 +93,19 @@ pub struct DrawEnvData {
     /// Room shadow darkness byte (`+0x09`; `0` triggers floor drop-shadow flattening instead of
     /// spotlight stencil shadow volumes, `sh2pc.exe` `0x5a7c90`).
     pub shadow_darkness: u8,
-    /// Framebuffer clear color RGB (`+0x08..+0x0b` legacy packed slice).
+    /// Framebuffer clear color RGB (`+0x08..+0x0b` legacy packed slice; use
+    /// [`Self::effective_fog_color_rgb`] / [`Self::effective_clear_color_rgba`] for authentic
+    /// `+0x9c` / `+0x1a0` `SetupDrawEnvData` colors).
     pub clear_color_rgb: [u8; 3],
+    /// Custom fog & clear-color intensity multiplier (`+0x9c`, `SetupDrawEnvData`
+    /// `0x00251370:357,385`, `sh2pc.exe` `FUN_0047b990:9146,9181`). When `0.0`, PS2/PC uses the
+    /// default Day (`0x46`) or Night (`0x00`) `FOGCOL` / `clearcolor`.
+    pub fog_color_scale: f32,
+    /// Custom unscaled RGBA fog / particle color vector (`+0x1a0..+0x1af`, `SetupDrawEnvData`
+    /// `0x00251370:364,392,423-427`, `sh2pc.exe` `FUN_0047b990:9156-9162,9230-9236`). Multiplied
+    /// by [`Self::fog_color_scale`] for `FOGCOL` / `clearcolor`, and passed unscaled to
+    /// `fogSetColor` (`0x00487510`) when `fog_color_rgba[0] != 0.0` (excluding `0x0010_001d`).
+    pub fog_color_rgba: [f32; 4],
     /// 3 directional lights (`+0x10..+0x6f`).
     pub directional_lights: [DrawEnvDirectionalLight; 3],
     /// Flashlight spotlight RGB color (`+0x70..+0x7b`).
@@ -140,6 +151,85 @@ pub struct DrawEnvData {
 }
 
 impl DrawEnvData {
+    /// Returns the packed PS2/PC `NowMapId` (`(stage_id << 16) | room_no`, `DrawEnvData+0x00`).
+    #[inline]
+    #[must_use]
+    pub const fn packed_map_id(&self) -> u32 {
+        ((self.stage_id as u32) << 16) | (self.room_no as u32)
+    }
+
+    /// Resolves `FOGCOL` RGB (`DAT_002adab0` / `DAT_00942c20..22`) matching `SLUS_202.28`
+    /// `SetupDrawEnvData` (`0x00251370:357-399,420-422`) and `sh2pc.exe` `FUN_0047b990`
+    /// (`0x0047b990:9146-9205`, disassembly `0x0047c0ac..0x0047c11c`).
+    #[inline]
+    #[must_use]
+    pub fn effective_fog_color_rgb(&self, is_night: bool) -> [u8; 3] {
+        if self.fog_color_scale == 0.0 {
+            if is_night {
+                [0x00, 0x00, 0x00]
+            } else {
+                [0x46, 0x46, 0x46]
+            }
+        } else {
+            [
+                (self.fog_color_rgba[0] * self.fog_color_scale) as i32 as u8,
+                (self.fog_color_rgba[1] * self.fog_color_scale) as i32 as u8,
+                (self.fog_color_rgba[2] * self.fog_color_scale) as i32 as u8,
+            ]
+        }
+    }
+
+    /// Resolves framebuffer `clearcolor` RGBA (`DAT_002adae0..e3` / `DAT_00942c50..53`) matching
+    /// `SLUS_202.28` `SetupDrawEnvData` (`0x00251370:357-399,429`) and retail `sh2pc.exe`
+    /// `FUN_0047b990` (`0x0047b990:9146-9215,9239`, including Born From a Wish `FOG_ROOM` overrides).
+    #[inline]
+    #[must_use]
+    pub fn effective_clear_color_rgba(
+        &self,
+        is_night: bool,
+        is_bfw: bool,
+        is_fog_room: bool,
+    ) -> [u8; 4] {
+        if self.fog_color_scale == 0.0 {
+            if !is_night {
+                [0x46, 0x46, 0x46, 0x40]
+            } else if is_bfw && is_fog_room {
+                [0x46, 0x46, 0x46, 0x7c]
+            } else {
+                [0x00, 0x00, 0x00, 0x7c]
+            }
+        } else if is_night && is_bfw && is_fog_room && self.packed_map_id() != 0x0010_0031 {
+            [0x5a, 0x5a, 0x5a, 0x5a]
+        } else {
+            [
+                (self.fog_color_rgba[0] * self.fog_color_scale) as i32 as u8,
+                (self.fog_color_rgba[1] * self.fog_color_scale) as i32 as u8,
+                (self.fog_color_rgba[2] * self.fog_color_scale) as i32 as u8,
+                (self.fog_color_rgba[3] * self.fog_color_scale) as i32 as u8,
+            ]
+        }
+    }
+
+    /// Resolves the custom `fogSetColor` RGBA (`SLUS_202.28` `SetupDrawEnvData` `0x00251370:423-427`,
+    /// `sh2pc.exe` `FUN_0047b990:9230-9237`, `0x00487510`) passed to the 3D fog particle renderer.
+    ///
+    /// Returns `None` when `+0x1a0 == 0.0` or on `0x0010_001d` (`ma29`, whose 5th point light
+    /// overlaps `+0x1a0`, explicitly skipped by `sh2pc.exe` `0x0047c1b6`).
+    #[inline]
+    #[must_use]
+    pub fn effective_fog_particle_color_rgba(&self) -> Option<[u8; 4]> {
+        if self.fog_color_rgba[0] != 0.0 && self.packed_map_id() != 0x0010_001d {
+            Some([
+                (self.fog_color_rgba[0] as i32) as u8,
+                (self.fog_color_rgba[1] as i32) as u8,
+                (self.fog_color_rgba[2] as i32) as u8,
+                (self.fog_color_rgba[3] as i32) as u8,
+            ])
+        } else {
+            None
+        }
+    }
+
     /// Returns `true` when this room uses flattened floor drop shadows rather than spotlight
     /// stencil volumes (`shadow_darkness == 0`, `sh2pc.exe` `0x5a7c90`).
     #[inline]
@@ -342,173 +432,5 @@ pub fn lookup_draw_env(stage_code: &str, room_index: u16) -> Option<&'static Dra
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn env_flash_off_level_matches_0x50a010() {
-        assert_eq!(env_flash_off_level(false, false), 1.0);
-        assert_eq!(env_flash_off_level(true, false), 0.3);
-        assert_eq!(env_flash_off_level(false, true), 0.3);
-        assert_eq!(env_flash_off_level(true, true), 0.3);
-    }
-
-    #[test]
-    fn lookup_draw_env_resolves_ob_er_ap_from_slus_202_28() {
-        let ob = lookup_draw_env("OB", 0).expect("OB_DrawEnvData");
-        assert!((ob.ambient[0] - 0.9).abs() < 1e-4);
-        assert!((ob.flashlight_range - 6000.0).abs() < 1e-2);
-        assert!((ob.fog_far - 33000.0).abs() < 1e-2);
-        // `SetupDrawEnvData` (`0x00251370:344-385`): `OB_DrawEnvData` fog_max (+0xa8) = 40.0, fog_min (+0xac) = 230.0
-        assert!((ob.fog_max - 40.0).abs() < 1e-4);
-        assert!((ob.fog_min - 230.0).abs() < 1e-4);
-        let (_eff_far, _eff_near, eff_max, eff_min) = ob.effective_fog_bounds(false);
-        assert!((eff_max - 40.0).abs() < 1e-4);
-        assert!((eff_min - 230.0).abs() < 1e-4);
-
-        // ER_DrawEnvData[0] is room_no=9, stage_id=6, point_light_count=1
-        let er = lookup_draw_env("ER", 9).expect("ER_DrawEnvData room 9");
-        assert_eq!(er.room_no, 9);
-        assert_eq!(er.stage_id, 6);
-        assert!((er.ambient[0] - 0.65).abs() < 1e-4);
-        assert_eq!(er.active_point_lights().len(), 1);
-        assert!(er.active_point_lights()[0].is_active());
-
-        // AP_DrawEnvData[0] is room_no=18, stage_id=9; room 12 must NOT match room 18!
-        let ap18 = lookup_draw_env("AP", 18).expect("AP_DrawEnvData room 18");
-        assert_eq!(ap18.room_no, 18);
-        assert!((ap18.ambient[0] - 0.15).abs() < 1e-4);
-        assert_eq!(ap18.shadow_darkness, 1);
-
-        let ap12 = lookup_draw_env("AP", 12).expect("AP_DrawEnvData fallback");
-        assert_ne!(ap12.room_no, 18);
-
-        // `CA_DrawEnvData` (`0x00361b10` / `0x007f41d0`): ca14 exact vs wildcard ca11/ca20
-        let ca14 = lookup_draw_env("CA", 14).expect("CA_DrawEnvData room 14");
-        assert_eq!(ca14.room_no, 14);
-        assert!((ca14.ambient[0] - 0.9).abs() < 1e-4);
-        assert!((ca14.fog_near - 10_000.0).abs() < 1e-2);
-        assert!((ca14.fog_far - 17_635.0).abs() < 1e-2);
-
-        let ca11 = lookup_draw_env("CA", 11).expect("CA_DrawEnvData wildcard");
-        assert_eq!(ca11.room_no, DRAW_ENV_ROOM_WILDCARD);
-        assert!((ca11.ambient[0] - 0.65).abs() < 1e-4);
-        assert_eq!(ca11.shadow_darkness, 0);
-        assert_eq!(
-            ca11.effective_fog_bounds(false),
-            (5500.0, 3000.0, 20.0, 235.0)
-        );
-
-        // `CB_DrawEnvData` (`0x00361ef0` / `0x007f45b0`): Daytime `0xFFFE` vs Nighttime `0xFFFF`
-        let cb54_day = lookup_draw_env("CB", 54).expect("CB_DrawEnvData daytime");
-        assert_eq!(cb54_day.room_no, DRAW_ENV_ROOM_DAYTIME_WILDCARD);
-        assert!((cb54_day.ambient[0] - 0.65).abs() < 1e-4);
-        assert_eq!(cb54_day.shadow_darkness, 0);
-
-        let cb54_night = lookup_draw_env_for_time("CB", 54, true).expect("CB_DrawEnvData night");
-        assert_eq!(cb54_night.room_no, DRAW_ENV_ROOM_WILDCARD);
-        assert!((cb54_night.ambient[0] - 0.15).abs() < 1e-4);
-        assert_eq!(cb54_night.shadow_darkness, 1);
-    }
-
-    #[test]
-    fn lookup_draw_env_for_time_er_day_night_shadow_darkness_parity() {
-        // `Set_DrawEnvData` (`0x00251060:232-247`) & `FUN_0047c2d0` (`0x0047c2d0:9299-9316`):
-        // ER (`uVar3 == 6`) matches `room_no` AND `shadow_darkness` (`+0x09`) == 0 (Day) / 1 (Night).
-        let er9_day = lookup_draw_env_for_time("ER", 9, false).expect("ER room 9 day");
-        assert_eq!(er9_day.room_no, 9);
-        assert_eq!(er9_day.stage_id, 6);
-        assert_eq!(er9_day.shadow_darkness, 0);
-        assert!((er9_day.ambient[0] - 0.65).abs() < 1e-4);
-
-        let er9_night = lookup_draw_env_for_time("ER", 9, true).expect("ER room 9 night");
-        assert_eq!(er9_night.room_no, 9);
-        assert_eq!(er9_night.stage_id, 6);
-        assert_eq!(er9_night.shadow_darkness, 1);
-        assert!((er9_night.ambient[0] - 0.15).abs() < 1e-4);
-
-        // Room 1 has only a Daytime (`shadow_darkness == 0`) entry in `ER_DrawEnvData`; Nighttime
-        // scans to the `0xFFFF` wildcard sentinel (`0x00251060:242-245`, `0x0047c2d0:9311-9314`).
-        let er1_day = lookup_draw_env_for_time("ER", 1, false).expect("ER room 1 day");
-        assert_eq!(er1_day.room_no, 1);
-        assert_eq!(er1_day.shadow_darkness, 0);
-        assert!((er1_day.ambient[0] - 0.5).abs() < 1e-4);
-
-        let er1_night = lookup_draw_env_for_time("ER", 1, true).expect("ER room 1 night fallback");
-        assert_eq!(er1_night.room_no, DRAW_ENV_ROOM_WILDCARD);
-        assert_eq!(er1_night.shadow_darkness, 0);
-
-        // Verify OB, CA, CB, CC behavior remains unchanged across Day/Night.
-        let ob_day = lookup_draw_env_for_time("OB", 0, false).expect("OB day");
-        let ob_night = lookup_draw_env_for_time("OB", 0, true).expect("OB night");
-        assert_eq!(ob_day, ob_night);
-        assert!((ob_day.ambient[0] - 0.9).abs() < 1e-4);
-
-        let ca14_day = lookup_draw_env_for_time("CA", 14, false).expect("CA 14 day");
-        let ca14_night = lookup_draw_env_for_time("CA", 14, true).expect("CA 14 night");
-        assert_eq!(ca14_day, ca14_night);
-        assert_eq!(ca14_day.room_no, 14);
-
-        let cb_day = lookup_draw_env_for_time("CB", 54, false).expect("CB day");
-        let cb_night = lookup_draw_env_for_time("CB", 54, true).expect("CB night");
-        assert_eq!(cb_day.room_no, DRAW_ENV_ROOM_DAYTIME_WILDCARD);
-        assert_eq!(cb_day.shadow_darkness, 0);
-        assert_eq!(cb_night.room_no, DRAW_ENV_ROOM_WILDCARD);
-        assert_eq!(cb_night.shadow_darkness, 1);
-
-        let cc_day = lookup_draw_env_for_time("CC", 49, false).expect("CC day");
-        let cc_night = lookup_draw_env_for_time("CC", 49, true).expect("CC night");
-        assert_eq!(cc_day.room_no, DRAW_ENV_ROOM_DAYTIME_WILDCARD);
-        assert_eq!(cc_day.shadow_darkness, 0);
-        assert_eq!(cc_night.room_no, DRAW_ENV_ROOM_WILDCARD);
-        assert_eq!(cc_night.shadow_darkness, 1);
-    }
-
-    #[test]
-    fn effective_far_clip_matches_setup_draw_env_data_and_sh2ee_toggle() {
-        // Forest Trail `ca11` (`CA_DrawEnvData[1]`, `clip_far == 0.0`) and Town East `cb54`
-        // (`CB_DrawEnvData[0]`, `clip_far == 0.0`) default to `7500.0` mm (`SetupDrawEnvData`
-        // `0x00251370:414,417`, `sh2pc.exe` `0x0047c199`) in Vanilla PS2 mode and `11_000.0` mm
-        // (`Patches/DrawDistance.cpp:90`) when SH2:EE fixes are enabled.
-        let ca11 = lookup_draw_env("CA", 11).expect("CA 11");
-        assert_eq!(ca11.effective_far_clip_mm(false), 7500.0);
-        assert_eq!(ca11.effective_far_clip_mm(true), 11_000.0);
-
-        let cb54 = lookup_draw_env("CB", 54).expect("CB 54");
-        assert_eq!(cb54.effective_far_clip_mm(false), 7500.0);
-        assert_eq!(cb54.effective_far_clip_mm(true), 11_000.0);
-
-        let cc49 = lookup_draw_env("CC", 49).expect("CC 49");
-        assert_eq!(cc49.effective_far_clip_mm(false), 7500.0);
-        assert_eq!(cc49.effective_far_clip_mm(true), 11_000.0);
-
-        // Explicit per-room `clip_far > 0.0` entries (`CA_DrawEnvData[0]` `ca14 = 18_000.0`,
-        // `OB_DrawEnvData[0]` `ob01 = 34_000.0`) are preserved verbatim in both modes.
-        let ca14 = lookup_draw_env("CA", 14).expect("CA 14");
-        assert_eq!(ca14.effective_far_clip_mm(false), 18_000.0);
-        assert_eq!(ca14.effective_far_clip_mm(true), 18_000.0);
-
-        let ob01 = lookup_draw_env("OB", 0).expect("OB 0");
-        assert_eq!(ob01.effective_far_clip_mm(false), 34_000.0);
-        assert_eq!(ob01.effective_far_clip_mm(true), 34_000.0);
-
-        // Cutscene override (`30_000.0` mm Final Boss), non-positive override defensive fallthrough,
-        // and synthetic fallback (`150_000.0` mm).
-        assert_eq!(
-            resolve_room_far_clip_mm(Some(ca11), Some(30_000.0), false, 150_000.0),
-            30_000.0
-        );
-        assert_eq!(
-            resolve_room_far_clip_mm(Some(ca11), Some(0.0), false, 150_000.0),
-            7500.0
-        );
-        assert_eq!(
-            resolve_room_far_clip_mm(Some(ca11), Some(-10.0), true, 150_000.0),
-            11_000.0
-        );
-        assert_eq!(
-            resolve_room_far_clip_mm(None, None, false, 150_000.0),
-            150_000.0
-        );
-    }
-}
+#[path = "draw_env_tests.rs"]
+mod tests;

@@ -15,14 +15,42 @@ fn blue_creek_209_updates_fog_near_and_depth_coeffs_per_frame() {
     let base = FogUniforms::default();
     let video = VideoOptions::default();
 
+    let main_scenario = sh2_core::scenario::ScenarioKind::LetterFromSilentHeaven;
     let (off_fog, off_eval) = evaluate_effective_room_fog(
-        &base, "ap28", room_id, 0.0, -500.0, false, false, &video, true,
+        &base,
+        "ap28",
+        room_id,
+        0.0,
+        -500.0,
+        false,
+        false,
+        main_scenario,
+        &video,
+        true,
     );
     let (on_fog, _on_eval) = evaluate_effective_room_fog(
-        &base, "ap28", room_id, 0.0, -500.0, true, false, &video, true,
+        &base,
+        "ap28",
+        room_id,
+        0.0,
+        -500.0,
+        true,
+        false,
+        main_scenario,
+        &video,
+        true,
     );
     let (vanilla_on_fog, _vanilla_eval) = evaluate_effective_room_fog(
-        &base, "ap28", room_id, 0.0, -500.0, true, false, &video, false,
+        &base,
+        "ap28",
+        room_id,
+        0.0,
+        -500.0,
+        true,
+        false,
+        main_scenario,
+        &video,
+        false,
     );
 
     assert!(!off_eval.outdoor_layers_enabled);
@@ -39,11 +67,30 @@ fn final_boss_arena_updates_fog_uniforms_above_camera_y_threshold() {
     let base = FogUniforms::default();
     let video = VideoOptions::default();
 
+    let main_scenario = sh2_core::scenario::ScenarioKind::LetterFromSilentHeaven;
     let (lower_fog, lower_eval) = evaluate_effective_room_fog(
-        &base, "ru73", room_id, 0.0, -12000.0, true, false, &video, true,
+        &base,
+        "ru73",
+        room_id,
+        0.0,
+        -12000.0,
+        true,
+        false,
+        main_scenario,
+        &video,
+        true,
     );
     let (upper_fog, upper_eval) = evaluate_effective_room_fog(
-        &base, "ru73", room_id, 0.0, -16000.0, true, false, &video, true,
+        &base,
+        "ru73",
+        room_id,
+        0.0,
+        -16000.0,
+        true,
+        false,
+        main_scenario,
+        &video,
+        true,
     );
 
     assert!(!lower_eval.final_boss_upper_override);
@@ -72,10 +119,13 @@ fn eddie_meat_locker_rooms_resolve_and_reach_fog_blow_system() {
             -500.0,
             true,
             false,
+            sh2_core::scenario::ScenarioKind::LetterFromSilentHeaven,
             &VideoOptions::default(),
             true,
         );
-        assert!(!eval.outdoor_layers_enabled);
+        // `SH2-392`: `ps185`/`ps189`/`ps193` are `FOG_ROOM` (`0x001a0760`) and run BOTH
+        // `psGB.fcl` 3D cold-storage mist particles AND `FogBlowSystem` steam vents.
+        assert!(eval.outdoor_layers_enabled);
         assert!(fog.density > 0.0);
         blow.set_room(room_id);
         assert_eq!(blow.active_room_id, expected_id);
@@ -115,6 +165,7 @@ fn sh2_238_indoor_rooms_never_inherit_observation_deck_grey_fog_or_fcl() {
             -800.0,
             false,
             false,
+            sh2_core::scenario::ScenarioKind::LetterFromSilentHeaven,
             &video,
             true,
         );
@@ -130,11 +181,17 @@ fn sh2_238_indoor_rooms_never_inherit_observation_deck_grey_fog_or_fcl() {
             eval.particle_count, 0,
             "{indoor_room} must have zero outdoor fog particles"
         );
-        assert_eq!(
-            fog.fog_color,
-            [0.0, 0.0, 0.0, 1.0],
-            "{indoor_room} must fade to pitch-black darkness, not grey"
-        );
+        if indoor_room == "ma01" {
+            // Retail `MA_DrawEnvData[0]` (`0x00800d40`): `+0x9c = 0.1172`, `+0x1a0 = 128` -> `[15, 15, 15]`
+            let expected = [15.0 / 255.0, 15.0 / 255.0, 15.0 / 255.0, 1.0];
+            assert_eq!(fog.fog_color, expected);
+        } else {
+            assert_eq!(
+                fog.fog_color,
+                [0.0, 0.0, 0.0, 1.0],
+                "{indoor_room} must fade to pitch-black darkness, not grey"
+            );
+        }
         if let Some(room_no) = indoor_room
             .strip_prefix("ap")
             .and_then(|s| s.parse::<u16>().ok())
@@ -153,6 +210,12 @@ fn sh2_238_indoor_rooms_never_inherit_observation_deck_grey_fog_or_fcl() {
     );
     // Non-fcl indoor room must NOT load `obGB.fcl`.
     let mut cache = None;
-    assert!(load_or_get_stage_fcl(&mut cache, "ap50", TestRoomKind::ObservationDeck).is_none());
-    assert!(load_or_get_stage_fcl(&mut cache, "ap22", TestRoomKind::ObservationDeck).is_none());
+    assert!(
+        load_or_get_stage_fcl(&mut cache, "ap50", [0.0; 3], TestRoomKind::ObservationDeck)
+            .is_none()
+    );
+    assert!(
+        load_or_get_stage_fcl(&mut cache, "ap22", [0.0; 3], TestRoomKind::ObservationDeck)
+            .is_none()
+    );
 }

@@ -415,7 +415,8 @@ fn sh2_238_bg_is_out_and_fog_room_match_slus_and_sh2pc() {
     // Exact `FOG_ROOM` (`0x001a0760` + `sh2pc.exe` `0x004763c0` BFaW `0x10xxxx`).
     assert_eq!(FOG_ROOM_PACKED_MAP_IDS.len(), 19);
     for fog_rm in [
-        "ob01", "ap07", "ap72", "rr41", "rr71", "ru53", "ru73", "ma13", "ma85",
+        "ob01", "ap07", "ap72", "ps185", "ps189", "ps193", "ed01", "ed02", "rr41", "rr71", "ru53",
+        "ru73", "ma13", "ma85",
     ] {
         assert!(is_fog_room_stage_code(fog_rm), "{fog_rm} must be FOG_ROOM");
         assert!(
@@ -426,8 +427,8 @@ fn sh2_238_bg_is_out_and_fog_room_match_slus_and_sh2pc() {
 
     // Indoor non-FOG_ROOM rooms across the entire game must NEVER enable 2D/3D outdoor fog.
     for indoor in [
-        "er01", "ap01", "ap22", "ap28", "ap30", "ap50", "hp01", "hp50", "ps01", "ps70", "ps185",
-        "ps189", "ps193", "rr01", "rr91", "ru01", "bw01", "th01", "ma01", "ma02",
+        "er01", "ap01", "ap22", "ap28", "ap30", "ap50", "hp01", "hp50", "ps01", "ps70", "rr01",
+        "rr91", "ru01", "bw01", "th01", "ma01", "ma02",
     ] {
         assert!(!is_bg_out_stage_code(indoor), "{indoor} is not BgIsOut");
         assert!(
@@ -456,11 +457,19 @@ fn sh2_238_evaluate_stage_fog_gives_pitch_black_indoor_darkness_game_wide() {
             eval.particle_count, 0,
             "{indoor} must have 0 outdoor particles"
         );
-        assert_eq!(
-            eval.fog_color,
-            [0.0, 0.0, 0.0, 1.0],
-            "{indoor} must use pitch-black nighttime fog color"
-        );
+        if indoor == "ma01" {
+            // Retail `MA_DrawEnvData[0]` (`0x00800d40`): `+0x9c = 0.1172`, `+0x1a0 = 128` -> `[15, 15, 15]`
+            assert_eq!(
+                eval.fog_color,
+                [15.0 / 255.0, 15.0 / 255.0, 15.0 / 255.0, 1.0]
+            );
+        } else {
+            assert_eq!(
+                eval.fog_color,
+                [0.0, 0.0, 0.0, 1.0],
+                "{indoor} must use pitch-black nighttime fog color"
+            );
+        }
     }
 }
 

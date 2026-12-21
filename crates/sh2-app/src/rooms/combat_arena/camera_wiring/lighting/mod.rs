@@ -108,7 +108,7 @@ pub(crate) fn update_spotlight_uniforms(state: &mut AppState, alpha: f32) {
         (
             env.flashlight_outer_rad.cos(),
             sh2_core::lighting::packed_map_id_from_draw_env(&env),
-            Some(env.clear_color_rgb),
+            Some(env.effective_fog_color_rgb(is_dark_room)),
         )
     } else {
         (std::f32::consts::FRAC_PI_4.cos(), None, None)
@@ -385,13 +385,18 @@ fn sync_shadows_dust_and_clustered(
         opacity,
     );
 
-    // Sync SH2-136 PS2 room clear color (`0x00175930` / `SetupDrawEnvData` `0x00251370:357-399`),
-    // soft stencil shadow blur (`0x001767e0`), dual GS composite mode (`0x00175f90`), and
-    // `Check_DrawOrder` (`0x001a08a0`). Note: `DrawEnvData::clear_color_rgb` in `draw_env_tables.rs`
-    // holds header bytes `+0x08..+0x0b` (not `+0x1a0`), so pass `None` to use the exact
-    // `SetupDrawEnvData` defaults (`[0x46, 0x46, 0x46, 0x40]` Day / `[0x00, 0x00, 0x00, 0x7c]` Night).
+    // Sync SH2-136 / SH2-392 PS2/PC room clear color (`SLUS_202.28` `SetupDrawEnvData`
+    // `0x00251370:357-399,429`, `sh2pc.exe` `FUN_0047b990:9146-9215,9239`), soft stencil shadow
+    // blur (`0x001767e0`), dual GS composite mode (`0x00175f90`), and `Check_DrawOrder` (`0x001a08a0`).
     let _ = world_color_rgb;
-    state.render_ctx.set_room_clear_color(is_dark_room, None);
+    let is_bfw =
+        state.sim_core.scenario.scenario == sh2_core::scenario::ScenarioKind::BornFromAWish;
+    let is_fog_room = sh2_core::fog::is_fog_room_stage_code(effective_room_code);
+    let effective_clear_rgba =
+        draw_env.map(|env| env.effective_clear_color_rgba(is_dark_room, is_bfw, is_fog_room));
+    state
+        .render_ctx
+        .set_room_clear_color(is_dark_room, effective_clear_rgba);
     state.render_ctx.set_soft_shadow_blur_enabled(
         effective_shadow_mode != sh2_core::config::ShadowQualityMode::NativePcss,
     );

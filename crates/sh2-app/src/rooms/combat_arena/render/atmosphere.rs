@@ -93,6 +93,7 @@ pub(crate) fn update_atmosphere_fog_uniforms(
         cam_eye.y,
         state.sim_core.scenario.is_flashlight_active(),
         is_night_time_of_day,
+        state.sim_core.scenario.scenario,
         video,
         enable_sh2ee_world_fixes,
     );
@@ -136,6 +137,7 @@ pub(crate) fn update_atmosphere_fog_uniforms(
         let env_params = if let Some(fcl) = load_or_get_stage_fcl(
             &mut state.cached_stage_fcl,
             &state.sim_core.scenario.current_room,
+            [player_pos.x, player_pos.y, player_pos.z],
             state.active_test_room,
         ) {
             if let Some((env_idx, fcl_env)) = fcl.evaluate_area_env(player_pos.x, player_pos.z) {

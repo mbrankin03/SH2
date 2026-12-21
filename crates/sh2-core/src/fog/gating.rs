@@ -2,7 +2,7 @@
 //! `sh2pc.exe` `FUN_004763c0` `0x004763c0`, `Spack_All_Draw` `0x001a0630`) and per-room
 //! `DrawEnvData` fog resolution (`SetupDrawEnvData` `0x00251370`) (`SH2-238`).
 
-use crate::lighting::{lookup_draw_env_for_time, DrawEnvData};
+use crate::lighting::{resolve_raw_draw_env_and_night_mode, DrawEnvData};
 
 use super::constants::{
     PS2_DAYTIME_DEFAULT_FOG_COLOR_F32, R_APT_E_COURTYARD_ID, R_APT_W_RM_208_209_ID,
@@ -99,34 +99,30 @@ pub fn is_fog_room_packed_map_id(packed_map_id: u32) -> bool {
 }
 
 /// Returns `true` if `stage_code` is a `FOG_ROOM` (`SLUS_202.28` `0x001a0760` + `sh2pc.exe`
-/// `FUN_004763c0` `0x004763c0`), including the Wood Side Courtyard alias `"ap07"`.
+/// `FUN_004763c0` `0x004763c0`), including legacy checkpoint aliases `"ap07"`, `"ed01"`, `"ed02"`.
 #[must_use]
 pub fn is_fog_room_stage_code(stage_code: &str) -> bool {
     let lower = stage_code.trim().to_ascii_lowercase();
-    if lower == "ap07" {
+    if matches!(lower.as_str(), "ap07" | "ed01" | "ed02") {
         return true;
     }
     packed_map_id_from_stage_code(&lower).is_some_and(is_fog_room_packed_map_id)
 }
 
-/// Returns `true` if `stage_code` should render outdoor 3D `.fcl` mist particles and the 2D
+/// Returns `true` if `stage_code` should render outdoor/room 3D `.fcl` mist particles and the 2D
 /// `fog_view_screen_fog` (`0x0016c1c0`) fullscreen overlay, matching `Spack_All_Draw`
 /// (`SLUS_202.28` `0x001a0630`, `sh2gfw_drawloop_main.c:367-381`):
 ///
 /// - Daytime (`!is_dark_room`, `DAT_002ada80 == 1`): `BgIsOut() || FOG_ROOM()`.
 /// - Nighttime (`is_dark_room`, `DAT_002ada80 != 1`): `FOG_ROOM()` only.
-/// - Excludes Eddie meat-locker rooms (`ps185`, `ps189`, `ps193`, `ed01`, `ed02`), which use
-///   `Fog/fog_blow.c` (`FogBlowSystem`) rather than outdoor `.fcl`/`fog_view_screen_fog` mist,
-///   and `rr91`/`hp99` (Hotel Room 312 cutscene room, `density == 0.0`).
+/// - Includes Eddie meat-locker rooms (`ps185`, `ps189`, `ps193`, `ed01`, `ed02`), which run
+///   **both** `psGB.fcl` 3D fog particles and `Fog/fog_blow.c` steam vents (`SLUS_202.28`
+///   `FOG_ROOM` `0x001a0760`, `fogSetCollision` `0x0016c8a0:191-194`, `sh2pc.exe` `0x0048472b`).
+/// - Excludes `rr91`/`hp99` (Hotel Room 312 cutscene room, `density == 0.0`).
 #[must_use]
 pub fn should_enable_outdoor_fog_layers(stage_code: &str, is_dark_room: bool) -> bool {
     let lower = stage_code.trim().to_ascii_lowercase();
-    if lower.is_empty()
-        || matches!(
-            lower.as_str(),
-            "ps185" | "ps189" | "ps193" | "ed01" | "ed02" | "rr91" | "hp99"
-        )
-    {
+    if lower.is_empty() || matches!(lower.as_str(), "rr91" | "hp99") {
         return false;
     }
     if is_dark_room {
@@ -165,15 +161,42 @@ pub fn apply_stage_draw_env_fog(
         eval.particle_count = 0;
     }
 
-    if is_generic_room {
-        if let Some(env) = draw_env {
+    if let Some(env) = draw_env {
+        // Exact `fogSetColor` (`SLUS_202.28` `0x00251370:423-427`, `sh2pc.exe` `0x0047b990:9230-9237`):
+        // PS2 GS `0x80` (`128`) is unity modulation `[1.0, 1.0, 1.0]` of `fog.tex`.
+        if let Some([r, g, b, _a]) = env.effective_fog_particle_color_rgba() {
+            eval.particle_color_rgb = [
+                f32::from(r) / 128.0,
+                f32::from(g) / 128.0,
+                f32::from(b) / 128.0,
+            ];
+        }
+        // Apply custom `+0x9c * +0x1a0` `FOGCOL` whenever set (e.g. `ca14`, `cc*`, `ap72`,
+        // `rr41`/`rr71`/`rr91`, `ru29..ru73`, `ma*`), or full generic `DrawEnvData` fog bounds.
+        if is_generic_room {
             let (fog_far, fog_near, fog_max_u8, fog_min_u8) =
                 env.effective_fog_bounds(is_dark_room);
             eval.fog_near_mm = fog_near;
             eval.fog_far_mm = fog_far;
             eval.fog_min = ((255.0 - fog_min_u8) / 255.0).clamp(0.0, 1.0);
             eval.fog_max = ((255.0 - fog_max_u8) / 255.0).clamp(0.0, 1.0);
+            let [r, g, b] = env.effective_fog_color_rgb(is_dark_room);
+            eval.fog_color = [
+                f32::from(r) / 255.0,
+                f32::from(g) / 255.0,
+                f32::from(b) / 255.0,
+                1.0,
+            ];
+        } else if env.fog_color_scale != 0.0 && eval.fog_color[0] > 0.0 {
+            let [r, g, b] = env.effective_fog_color_rgb(is_dark_room);
+            eval.fog_color = [
+                f32::from(r) / 255.0,
+                f32::from(g) / 255.0,
+                f32::from(b) / 255.0,
+                1.0,
+            ];
         }
+    } else if is_generic_room {
         eval.fog_color = if is_dark_room {
             [0.0, 0.0, 0.0, 1.0]
         } else {
@@ -187,14 +210,15 @@ pub fn apply_stage_draw_env_fog(
     }
 }
 
-/// Evaluates game-wide 1:1 PS2/PC room fog for `stage_code` across all 58 stages (`SH2-238`),
-/// combining [`evaluate_room_fog_with_fixes`] with retail [`DrawEnvData`] lookup
-/// (`SetupDrawEnvData` `0x00251370`) and exact `Spack_All_Draw` (`0x001a0630`) `BgIsOut` /
-/// `FOG_ROOM` outdoor-layer gating.
+/// Evaluates game-wide 1:1 PS2/PC room fog for `stage_code` and `scenario` across all 58 stages
+/// (`SH2-238`, `SH2-392`), combining [`evaluate_room_fog_with_fixes`] with retail [`DrawEnvData`]
+/// lookup (`Set_DrawEnvData` `0x00251060:220-252`, `sh2pc.exe` `FUN_0047c2d0:9270-9325`) and exact
+/// `Spack_All_Draw` (`0x001a0630`) `BgIsOut` / `FOG_ROOM` outdoor-layer gating.
 #[must_use]
-pub fn evaluate_stage_fog_with_fixes(
+pub fn evaluate_stage_fog_for_scenario(
     stage_code: &str,
     ctx: &RoomFogContext,
+    scenario: crate::scenario::ScenarioKind,
     enable_sh2ee_world_fixes: bool,
 ) -> RoomFogEvaluation {
     let mut eval = evaluate_room_fog_with_fixes(ctx, enable_sh2ee_world_fixes);
@@ -203,24 +227,24 @@ pub fn evaluate_stage_fog_with_fixes(
         return eval;
     }
 
-    let draw_env = trimmed
+    // Exact 1:1 `Set_DrawEnvData` (`0x00251060:220-252`) / `sh2pc.exe` `FUN_0047c2d0`
+    // (`0x0047c2d0:9270-9325`) `SetLightMode` resolution (`+0x09` `shadow_darkness` + Flag 251 +
+    // BFWA Town Daytime override), replacing the legacy `ambient < 0.45` heuristic (`SH2-392`).
+    let (draw_env, is_dark_room) = if let Some((prefix, room_no)) = trimmed
         .get(..2)
         .zip(trimmed.get(2..).and_then(|s| s.parse::<u16>().ok()))
-        .and_then(|(prefix, room_no)| {
-            lookup_draw_env_for_time(prefix, room_no, ctx.is_night_time_of_day)
-        });
-
-    let is_dark_room = if let Some(env) = draw_env {
-        env.ambient[0].max(env.ambient[1]).max(env.ambient[2]) < 0.45
+    {
+        resolve_raw_draw_env_and_night_mode(prefix, room_no, ctx.is_night_time_of_day, scenario)
     } else if ctx.is_night_time_of_day {
-        true
+        (None, true)
     } else {
-        !is_bg_out_stage_code(trimmed)
+        let fallback_dark = !is_bg_out_stage_code(trimmed)
             && !trimmed.eq_ignore_ascii_case("ob01")
-            && !trimmed.eq_ignore_ascii_case("er01")
+            && !trimmed.eq_ignore_ascii_case("er01");
+        (None, fallback_dark)
     };
 
-    let is_nighttime_outdoor = ctx.is_night_time_of_day && is_bg_out_stage_code(trimmed);
+    let is_nighttime_outdoor = is_dark_room && is_bg_out_stage_code(trimmed);
     let is_generic_room = is_nighttime_outdoor
         || !matches!(
             ctx.room_id,
@@ -237,4 +261,26 @@ pub fn evaluate_stage_fog_with_fixes(
 
     apply_stage_draw_env_fog(&mut eval, trimmed, draw_env, is_dark_room, is_generic_room);
     eval
+}
+
+/// Evaluates game-wide 1:1 PS2/PC room fog for `stage_code` across all 58 stages (`SH2-238`,
+/// `SH2-392`). Automatically uses [`crate::scenario::ScenarioKind::BornFromAWish`] for `ma*`
+/// rooms and [`crate::scenario::ScenarioKind::LetterFromSilentHeaven`] otherwise; call
+/// [`evaluate_stage_fog_for_scenario`] when running Born From a Wish in Town West (`cb*`/`cc*`).
+#[must_use]
+pub fn evaluate_stage_fog_with_fixes(
+    stage_code: &str,
+    ctx: &RoomFogContext,
+    enable_sh2ee_world_fixes: bool,
+) -> RoomFogEvaluation {
+    let scenario = if stage_code
+        .trim()
+        .get(..2)
+        .is_some_and(|p| p.eq_ignore_ascii_case("ma"))
+    {
+        crate::scenario::ScenarioKind::BornFromAWish
+    } else {
+        crate::scenario::ScenarioKind::LetterFromSilentHeaven
+    };
+    evaluate_stage_fog_for_scenario(stage_code, ctx, scenario, enable_sh2ee_world_fixes)
 }

@@ -15,12 +15,12 @@ use super::draw_env::{
     DrawEnvBgSpotlight, DrawEnvData, DrawEnvDirectionalLight, DrawEnvPointLight,
 };
 
-/// Stage table entry binding a 2-letter PS2 stage code to its `SLUS_202.28` `DrawEnvData` slice.
+/// Stage table entry binding a 2-letter PS2 stage code to its retail `sh2pc.exe` `DrawEnvData` slice.
 #[derive(Debug, Clone, Copy)]
 pub struct StageDrawEnvTable {
-    /// 2-letter PS2 stage code (e.g. `"OB"`, `"ER"`, `"AP"`, `"HP"`, `"PS"`, `"RR"`).
+    /// 2-letter PS2 stage code (e.g. `"OB"`, `"ER"`, `"AP"`, `"HP"`, `"PS"`, `"RR"`, `"MA"`).
     pub stage_code: &'static str,
-    /// Original `SLUS_202.28` symbol virtual address.
+    /// Retail `sh2pc.exe` table virtual address (`0x008037e0` pointer table).
     pub elf_vaddr: u32,
     /// Verbatim room environment entries for this stage.
     pub entries: &'static [DrawEnvData],
@@ -94,7 +94,7 @@ fn read_vec3_le(bytes: &[u8], offset: usize) -> [f32; 3] {
     ]
 }
 
-/// Decodes one 420-byte packed little-endian `DrawEnvData` record.
+/// Decodes one 440-byte packed little-endian `DrawEnvData` record.
 fn decode_draw_env_record(chunk: &[u8; DRAW_ENV_RECORD_BYTES]) -> DrawEnvData {
     let room_no = read_u16_le(chunk, 0);
     let stage_id = read_u16_le(chunk, 2);

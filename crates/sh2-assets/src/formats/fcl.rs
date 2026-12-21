@@ -364,7 +364,7 @@ pub fn fcl_rel_path_for_stage_pos(
             return Some("data/bg/cc/park.fcl");
         }
         let in_ccnw =
-            (x < -55_000.0 && z > 55_000.0) || (prev_ccnw && z > 40_000.0 && x < -50_000.0);
+            (x <= -55_000.0 && z > 55_000.0) || (prev_ccnw && z > 40_000.0 && x <= -50_000.0);
         if in_ccnw {
             return Some("data/bg/cc/ccnw.fcl");
         }

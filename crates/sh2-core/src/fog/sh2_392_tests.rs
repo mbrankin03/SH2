@@ -43,6 +43,34 @@ fn sh2_392_dark_room_uses_shadow_darkness_not_ambient_threshold() {
         ru73_upper.particle_color_rgb,
         [160.0 / 128.0, 160.0 / 128.0, 160.0 / 128.0]
     );
+
+    // `ru73` lower arena (`camera_pos_y_mm = -12_000.0`) and `ap72` (`R_APT_E_COURTYARD_ID`)
+    // must also receive their unconditional `+0x9c * +0x1a0` `FOGCOL` (`0x00251370:357-399`).
+    let ru73_lower = evaluate_stage_fog_with_fixes(
+        "ru73",
+        &RoomFogContext {
+            room_id: R_FINAL_BOSS_RM_ID,
+            camera_pos_y_mm: -12_000.0,
+            ..Default::default()
+        },
+        false,
+    );
+    assert_eq!(
+        ru73_lower.fog_color,
+        [100.0 / 255.0, 100.0 / 255.0, 100.0 / 255.0, 1.0]
+    );
+    let ap72 = evaluate_stage_fog_with_fixes(
+        "ap72",
+        &RoomFogContext {
+            room_id: crate::fog::R_APT_E_COURTYARD_ID,
+            ..Default::default()
+        },
+        false,
+    );
+    assert_eq!(
+        ap72.fog_color,
+        [80.0 / 255.0, 80.0 / 255.0, 80.0 / 255.0, 1.0]
+    );
 }
 
 #[test]

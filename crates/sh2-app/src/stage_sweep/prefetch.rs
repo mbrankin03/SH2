@@ -338,7 +338,9 @@ pub(super) fn configure_room_environment(
     fog_u.time = 0.0;
     ctx.update_fog(&fog_u);
 
-    if is_night {
+    if let Some(c) = clear_rgba {
+        [c[0], c[1], c[2]]
+    } else if is_night {
         [0, 0, 0]
     } else if fog_eval.density <= 0.0 {
         // Matches `kari_sh2setGS_clearcolor` (`0x00175930`, `PS2_DEFAULT_DAY_CLEAR_RGBA`).

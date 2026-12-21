@@ -187,7 +187,9 @@ pub fn apply_stage_draw_env_fog(
                 f32::from(b) / 255.0,
                 1.0,
             ];
-        } else if env.fog_color_scale != 0.0 && eval.fog_color[0] > 0.0 {
+        } else if env.fog_color_scale != 0.0 {
+            // `SLUS_202.28` `SetupDrawEnvData` (`0x00251370:357-399`) & `sh2pc.exe` `FUN_0047b990`
+            // (`9146-9205`): `+0x9c != 0.0` unconditionally sets `FOGCOL` regardless of Day/Night.
             let [r, g, b] = env.effective_fog_color_rgb(is_dark_room);
             eval.fog_color = [
                 f32::from(r) / 255.0,

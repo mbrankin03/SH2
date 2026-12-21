@@ -95,7 +95,12 @@ fn final_boss_arena_updates_fog_uniforms_above_camera_y_threshold() {
 
     assert!(!lower_eval.final_boss_upper_override);
     assert!(upper_eval.final_boss_upper_override);
-    assert_ne!(lower_fog.fog_color, upper_fog.fog_color);
+    // Both lower and upper `ru73` share retail `RU[15]` `0x64` (`100/255`) storm-gray `FOGCOL`.
+    assert_eq!(
+        lower_fog.fog_color,
+        [100.0 / 255.0, 100.0 / 255.0, 100.0 / 255.0, 1.0]
+    );
+    assert_eq!(upper_fog.fog_color, lower_fog.fog_color);
     assert!(upper_fog.fog_far > lower_fog.fog_far);
     assert_ne!(lower_fog.density, upper_fog.density);
     assert_ne!(lower_fog.depth_fog_params, upper_fog.depth_fog_params);

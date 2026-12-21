@@ -254,7 +254,7 @@ pub fn is_bg_spot_active_for_room(room_code: &str, has_flashlight: bool) -> bool
 /// - All other stages: `DrawEnvData.shadow_darkness` (`+0x09`) directly determines
 ///   `SetLightMode` (`sh2gfw_Get_NightOrDay() != 0`) via [`draw_env_is_night_or_day`].
 #[must_use]
-fn resolve_raw_draw_env_and_night_mode(
+pub fn resolve_raw_draw_env_and_night_mode(
     stage_code: &str,
     room_num: u16,
     stage_is_night: bool,

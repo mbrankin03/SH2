@@ -15,7 +15,8 @@ pub use chara_bright::{
     calc_bg_spot_influence, calc_distance_attenuation, calc_point_light_influence,
     draw_env_is_night_or_day, is_bg_spot_active_for_room, is_position_lit_by_room_lights,
     lookup_draw_env_by_room_code, max_room_chara_light_influence, parse_room_code_for_draw_env,
-    resolve_base_ambient_scale, resolve_room_draw_env_and_night_mode, resolve_room_night_or_day,
+    resolve_base_ambient_scale, resolve_raw_draw_env_and_night_mode,
+    resolve_room_draw_env_and_night_mode, resolve_room_night_or_day,
     sh2gfw_check_chara_dark_or_bright, update_light_intensity, CHARA_BRIGHT_THRESHOLD,
     CHARA_LIGHT_BOUNDING_RADIUS_MM, LIGHT_INTENSITY_LUMA_WEIGHTS, SPOT_SPREAD_BIAS_SCALE,
 };

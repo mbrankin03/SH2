@@ -62,8 +62,8 @@ pub use demo::{
 };
 pub use dxt::{decode_dds_file, decode_dxt, encode_dds_rgba, encode_dxt_rgba};
 pub use fcl::{
-    fcl_rel_path_for_stage, parse_fcl, FclAreaZone, FclFile, FclFogEnv, FclHeader,
-    FCL_AREA_RECORD_BYTES, FCL_COORD_SCALE_MM, FCL_ENV_RECORD_BYTES, FCL_HEADER_BYTES,
+    fcl_rel_path_for_stage, fcl_rel_path_for_stage_pos, parse_fcl, FclAreaZone, FclFile, FclFogEnv,
+    FclHeader, FCL_AREA_RECORD_BYTES, FCL_COORD_SCALE_MM, FCL_ENV_RECORD_BYTES, FCL_HEADER_BYTES,
 };
 pub use glb::{
     parse_glb, GlbAnimTrack, GlbInterpolation, GlbMesh, GlbModel, GlbNode, GlbNodeLocalTransform,

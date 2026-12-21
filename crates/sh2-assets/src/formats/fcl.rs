@@ -306,8 +306,9 @@ pub fn parse_fcl(bytes: &[u8]) -> Result<FclFile, AssetError> {
 }
 
 /// Maps a lowercase stage/room code (e.g. `"ob01"`, `"ca11"`, `"wp01"`, `"cb54"`, `"cc01"`,
-/// `"cd01"`, `"ps189"`, `"rr91"`) to its retail `.fcl` relative path under `data/bg/`
-/// (`fogSetCollision` `SLUS_202.28` `0x0016c8a0`, `Fog/fogdata.c:187-223`).
+/// `"cd01"`, `"ap72"`, `"ps189"`, `"rr91"`, `"ru53"`, `"ru73"`, `"qp05"`, `"ma13"`) to its retail
+/// `.fcl` relative path (`fogSetCollision` `SLUS_202.28` `0x0016c8a0`, `Fog/fogdata.c:187-223`;
+/// `sh2pc.exe` `sh2pc_00480000.c:2522-2780`).
 #[must_use]
 pub fn fcl_rel_path_for_stage(stage_code: &str) -> Option<&'static str> {
     let lower = stage_code.to_ascii_lowercase();
@@ -321,13 +322,63 @@ pub fn fcl_rel_path_for_stage(stage_code: &str) -> Option<&'static str> {
         Some("data/bg/cc/ccGB.fcl")
     } else if lower.starts_with("cd") {
         Some("data/bg/cd/cdGB.fcl")
-    } else if lower.starts_with("ps") || lower.starts_with("ed") {
+    } else if matches!(
+        lower.as_str(),
+        "ps185" | "ps189" | "ps193" | "ed01" | "ed02"
+    ) {
         Some("data/bg/ps/psGB.fcl")
-    } else if lower.starts_with("rr") || lower.starts_with("hp") {
+    } else if matches!(
+        lower.as_str(),
+        "ap72" | "ap07" | "rr41" | "rr71" | "rr91" | "hp99" | "ru53" | "ru73" | "qp05"
+    ) {
         Some("data/bg/rr/rrGB.fcl")
+    } else if matches!(
+        lower.as_str(),
+        "ma13" | "ma21" | "ma29" | "ma49" | "ma53" | "ma61" | "ma81" | "ma85"
+    ) {
+        Some("data/bg2/ma/maGB.fcl")
     } else {
         None
     }
+}
+
+/// Position-aware 1:1 port of `fogSetCollision` (`sh2pc.exe` `sh2pc_00480000.c:2522-2780`)
+/// resolving stage `.fcl` files including Rosewater Park (`park.fcl`), Town West NW (`ccnw.fcl`),
+/// and `ru73` rooftop altitude gating (`player_y < -12_450.0` mm).
+#[must_use]
+pub fn fcl_rel_path_for_stage_pos(
+    stage_code: &str,
+    player_pos_mm: [f32; 3],
+    prev_fcl_rel: Option<&str>,
+) -> Option<&'static str> {
+    let lower = stage_code.trim().to_ascii_lowercase();
+    if lower.starts_with("cc") || matches!(lower.as_str(), "tw11" | "tw12") {
+        let x = player_pos_mm[0];
+        let z = player_pos_mm[2];
+        let prev_park = prev_fcl_rel == Some("data/bg/cc/park.fcl");
+        let prev_ccnw = prev_fcl_rel == Some("data/bg/cc/ccnw.fcl");
+        // `sh2pc_00480000.c:2523-2534`: Rosewater Park (`case 100` -> `park.fcl`) vs
+        // Town West NW (`case 0x65` -> `ccnw.fcl`) vs default `ccGB.fcl`.
+        let in_park = x > -40_000.0 && (z >= 80_000.0 || (prev_park && z > 65_500.0));
+        if in_park {
+            return Some("data/bg/cc/park.fcl");
+        }
+        let in_ccnw =
+            (x <= -55_000.0 && z > 55_000.0) || (prev_ccnw && z > 40_000.0 && x <= -50_000.0);
+        if in_ccnw {
+            return Some("data/bg/cc/ccnw.fcl");
+        }
+        return Some("data/bg/cc/ccGB.fcl");
+    }
+    if lower == "ru73" {
+        // `sh2pc_00480000.c:2583`: `if ((iVar9 == 0xbb) && (*(float *)(DAT_01fb7c80 + 0x20) < -12450.0))`
+        return if player_pos_mm[1] < -12_450.0 {
+            Some("data/bg/rr/rrGB.fcl")
+        } else {
+            None
+        };
+    }
+    fcl_rel_path_for_stage(&lower)
 }
 
 #[cfg(test)]
@@ -441,5 +492,57 @@ mod tests {
         assert_eq!(cc.evaluate_area_env(-500_000.0, -500_000.0).unwrap().0, 0);
         assert_eq!(cc.evaluate_area_env(0.0, 0.0).unwrap().0, 4);
         assert_eq!(cc.evaluate_area_env(20_000.0, 47_500.0).unwrap().0, 1);
+
+        // Retail Born From a Wish `data/bg2/ma/maGB.fcl` (`sh2pc_00480000.c:2766`)
+        let ma_path = bg.join("../bg2/ma/maGB.fcl");
+        let ma = parse_fcl(&std::fs::read(&ma_path).unwrap()).unwrap();
+        assert!(!ma.envs.is_empty());
+    }
+
+    #[test]
+    fn fcl_rel_path_for_stage_pos_matches_sh2pc_00484540() {
+        assert_eq!(fcl_rel_path_for_stage("ap72"), Some("data/bg/rr/rrGB.fcl"));
+        assert_eq!(fcl_rel_path_for_stage("ru53"), Some("data/bg/rr/rrGB.fcl"));
+        assert_eq!(fcl_rel_path_for_stage("qp05"), Some("data/bg/rr/rrGB.fcl"));
+        assert_eq!(fcl_rel_path_for_stage("ma13"), Some("data/bg2/ma/maGB.fcl"));
+        assert_eq!(fcl_rel_path_for_stage("ma01"), None);
+        assert_eq!(fcl_rel_path_for_stage("ps189"), Some("data/bg/ps/psGB.fcl"));
+        assert_eq!(fcl_rel_path_for_stage("ps01"), None);
+
+        // `ru73` altitude gating (`y < -12450.0`, `sh2pc_00480000.c:2583`)
+        assert_eq!(
+            fcl_rel_path_for_stage_pos("ru73", [0.0, -10_000.0, 0.0], None),
+            None
+        );
+        assert_eq!(
+            fcl_rel_path_for_stage_pos("ru73", [0.0, -15_600.0, 0.0], None),
+            Some("data/bg/rr/rrGB.fcl")
+        );
+
+        // Town West (`cc*`): Rosewater Park (`park.fcl`) & NW (`ccnw.fcl`) with hysteresis
+        assert_eq!(
+            fcl_rel_path_for_stage_pos("cc01", [0.0, 0.0, 85_000.0], None),
+            Some("data/bg/cc/park.fcl")
+        );
+        assert_eq!(
+            fcl_rel_path_for_stage_pos("cc01", [0.0, 0.0, 70_000.0], Some("data/bg/cc/park.fcl")),
+            Some("data/bg/cc/park.fcl")
+        );
+        assert_eq!(
+            fcl_rel_path_for_stage_pos("cc01", [-60_000.0, 0.0, 60_000.0], None),
+            Some("data/bg/cc/ccnw.fcl")
+        );
+        assert_eq!(
+            fcl_rel_path_for_stage_pos(
+                "cc01",
+                [-52_000.0, 0.0, 45_000.0],
+                Some("data/bg/cc/ccnw.fcl")
+            ),
+            Some("data/bg/cc/ccnw.fcl")
+        );
+        assert_eq!(
+            fcl_rel_path_for_stage_pos("cc01", [0.0, 0.0, 0.0], None),
+            Some("data/bg/cc/ccGB.fcl")
+        );
     }
 }

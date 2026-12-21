@@ -3,7 +3,7 @@
 
 use sh2_core::config::VideoOptions;
 use sh2_core::fog::{
-    evaluate_stage_fog_with_fixes, room_id_from_stage_code, RoomFogContext, RoomFogEvaluation,
+    evaluate_stage_fog_for_scenario, room_id_from_stage_code, RoomFogContext, RoomFogEvaluation,
     R_OBSV_DECK_ID,
 };
 use sh2_renderer::fog::FogUniforms;
@@ -40,10 +40,11 @@ pub(crate) fn evaluate_effective_room_fog(
     camera_pos_y_mm: f32,
     flashlight_on: bool,
     is_night_time_of_day: bool,
+    scenario: sh2_core::scenario::ScenarioKind,
     video: &VideoOptions,
     enable_sh2ee_world_fixes: bool,
 ) -> (FogUniforms, RoomFogEvaluation) {
-    let room_eval = evaluate_stage_fog_with_fixes(
+    let room_eval = evaluate_stage_fog_for_scenario(
         current_room,
         &RoomFogContext {
             room_id: ps2_room_id,
@@ -53,6 +54,7 @@ pub(crate) fn evaluate_effective_room_fog(
             extended_observation_deck_range: enable_sh2ee_world_fixes,
             is_night_time_of_day,
         },
+        scenario,
         enable_sh2ee_world_fixes,
     );
     let mut effective_fog = *base_fog;
@@ -72,9 +74,11 @@ pub(crate) fn evaluate_effective_room_fog(
 pub(super) fn load_or_get_stage_fcl<'a>(
     cache: &'a mut Option<(String, Option<sh2_assets::FclFile>)>,
     current_room: &str,
+    player_pos_mm: [f32; 3],
     active_test_room: TestRoomKind,
 ) -> Option<&'a sh2_assets::FclFile> {
     let trimmed = current_room.trim();
+    let prev_rel = cache.as_ref().map(|(rel, _)| rel.as_str());
     let fcl_rel = if trimmed.is_empty() {
         if matches!(
             active_test_room,
@@ -85,7 +89,7 @@ pub(super) fn load_or_get_stage_fcl<'a>(
             None
         }
     } else {
-        sh2_assets::fcl_rel_path_for_stage(trimmed)
+        sh2_assets::fcl_rel_path_for_stage_pos(trimmed, player_pos_mm, prev_rel)
     }?;
 
     let needs_load = match cache.as_ref() {

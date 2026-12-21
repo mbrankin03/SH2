@@ -1,0 +1,189 @@
+//! Unit tests for retail `sh2pc.exe` `DrawEnvData` lookup, `+0x9c`/`+0x1a0` fog/clear colors,
+//! and far-clip resolution (`SH2-392`).
+
+use super::*;
+
+#[test]
+fn env_flash_off_level_matches_0x50a010() {
+    assert_eq!(env_flash_off_level(false, false), 1.0);
+    assert_eq!(env_flash_off_level(true, false), 0.3);
+    assert_eq!(env_flash_off_level(false, true), 0.3);
+    assert_eq!(env_flash_off_level(true, true), 0.3);
+}
+
+#[test]
+fn lookup_draw_env_resolves_ob_er_ap_ca_cb_from_retail_sh2pc() {
+    let ob = lookup_draw_env("OB", 0).expect("OB_DrawEnvData");
+    assert!((ob.ambient[0] - 0.9).abs() < 1e-4);
+    assert!((ob.flashlight_range - 6000.0).abs() < 1e-2);
+    assert!((ob.fog_far - 33000.0).abs() < 1e-2);
+    assert!((ob.fog_max - 40.0).abs() < 1e-4);
+    assert!((ob.fog_min - 230.0).abs() < 1e-4);
+    assert_eq!(ob.effective_fog_color_rgb(false), [0x46, 0x46, 0x46]);
+    assert_eq!(
+        ob.effective_clear_color_rgba(false, false, true),
+        [0x46, 0x46, 0x46, 0x40]
+    );
+    assert_eq!(ob.effective_fog_particle_color_rgba(), None);
+
+    // Retail `sh2pc.exe` `ER_DrawEnvData[0]` (`0x007f5720`): room_no=9, stage_id=6, sd=0,
+    // ambient=0.30 (drifted from 0.65 in prototype `SLUS_202.28`).
+    let er = lookup_draw_env("ER", 9).expect("ER_DrawEnvData room 9");
+    assert_eq!(er.room_no, 9);
+    assert_eq!(er.stage_id, 6);
+    assert!((er.ambient[0] - 0.30).abs() < 1e-4);
+    assert_eq!(er.active_point_lights().len(), 1);
+    assert!(er.active_point_lights()[0].is_active());
+
+    let ap18 = lookup_draw_env("AP", 18).expect("AP_DrawEnvData room 18");
+    assert_eq!(ap18.room_no, 18);
+    assert!((ap18.ambient[0] - 0.15).abs() < 1e-4);
+    assert_eq!(ap18.shadow_darkness, 1);
+
+    let ap12 = lookup_draw_env("AP", 12).expect("AP_DrawEnvData fallback");
+    assert_ne!(ap12.room_no, 18);
+
+    // `CA_DrawEnvData[0]` (`0x007f41d0`): ca14 custom `+0x9c = 2.4265`, `+0x1a0 = (68, 68, 68, 188)`.
+    let ca14 = lookup_draw_env("CA", 14).expect("CA_DrawEnvData room 14");
+    assert_eq!(ca14.room_no, 14);
+    assert!((ca14.ambient[0] - 0.9).abs() < 1e-4);
+    assert!((ca14.fog_near - 10_000.0).abs() < 1e-2);
+    assert!((ca14.fog_far - 17_635.0).abs() < 1e-2);
+    assert_eq!(ca14.effective_fog_color_rgb(false), [165, 165, 165]);
+    assert_eq!(
+        ca14.effective_fog_particle_color_rgba(),
+        Some([68, 68, 68, 188])
+    );
+
+    let ca11 = lookup_draw_env("CA", 11).expect("CA_DrawEnvData wildcard");
+    assert_eq!(ca11.room_no, DRAW_ENV_ROOM_WILDCARD);
+    assert!((ca11.ambient[0] - 0.65).abs() < 1e-4);
+    assert_eq!(ca11.shadow_darkness, 0);
+    assert_eq!(
+        ca11.effective_fog_bounds(false),
+        (5500.0, 3000.0, 20.0, 235.0)
+    );
+
+    let cb54_day = lookup_draw_env("CB", 54).expect("CB_DrawEnvData daytime");
+    assert_eq!(cb54_day.room_no, DRAW_ENV_ROOM_DAYTIME_WILDCARD);
+    assert!((cb54_day.ambient[0] - 0.65).abs() < 1e-4);
+    assert_eq!(cb54_day.shadow_darkness, 0);
+
+    let cb54_night = lookup_draw_env_for_time("CB", 54, true).expect("CB_DrawEnvData night");
+    assert_eq!(cb54_night.room_no, DRAW_ENV_ROOM_WILDCARD);
+    assert!((cb54_night.ambient[0] - 0.15).abs() < 1e-4);
+    assert_eq!(cb54_night.shadow_darkness, 1);
+}
+
+#[test]
+fn lookup_draw_env_for_time_er_day_night_shadow_darkness_parity() {
+    // Retail `sh2pc.exe` `ER_DrawEnvData` (`0x007f5720`, 5 records):
+    // [0]=room 9 (sd=0), [1]=room 13 (sd=1), [2]=room 1 (sd=0), [3]=room 5 (sd=1), [4]=0xFFFF (sd=0).
+    let er9_day = lookup_draw_env_for_time("ER", 9, false).expect("ER room 9 day");
+    assert_eq!(er9_day.room_no, 9);
+    assert_eq!(er9_day.shadow_darkness, 0);
+
+    // Room 13 has a Nighttime (`sd=1`) entry; Room 9 at Night scans to `0xFFFF` wildcard.
+    let er13_night = lookup_draw_env_for_time("ER", 13, true).expect("ER room 13 night");
+    assert_eq!(er13_night.room_no, 13);
+    assert_eq!(er13_night.shadow_darkness, 1);
+    assert!((er13_night.ambient[0] - 0.15).abs() < 1e-4);
+
+    let er9_night = lookup_draw_env_for_time("ER", 9, true).expect("ER room 9 night fallback");
+    assert_eq!(er9_night.room_no, DRAW_ENV_ROOM_WILDCARD);
+
+    let er1_day = lookup_draw_env_for_time("ER", 1, false).expect("ER room 1 day");
+    assert_eq!(er1_day.room_no, 1);
+    assert_eq!(er1_day.shadow_darkness, 0);
+    assert!((er1_day.ambient[0] - 0.5).abs() < 1e-4);
+
+    let er5_night = lookup_draw_env_for_time("ER", 5, true).expect("ER room 5 night");
+    assert_eq!(er5_night.room_no, 5);
+    assert_eq!(er5_night.shadow_darkness, 1);
+}
+
+#[test]
+fn draw_env_custom_fog_clear_and_particle_colors_match_sh2pc_0047b990() {
+    // `RU[15]` (`ru73`, Final Boss Rooftop): `sd=0`, `+0x9c = 0.625`, `+0x1a0 = (160, 160, 160, 160)`
+    // -> `FOGCOL = (100, 100, 100) = 0x64`, `clearcolor = (100, 100, 100, 100)`.
+    let ru73 = lookup_draw_env("RU", 73).expect("RU_DrawEnvData room 73");
+    assert_eq!(ru73.room_no, 73);
+    assert_eq!(ru73.shadow_darkness, 0);
+    assert_eq!(ru73.effective_fog_color_rgb(false), [0x64, 0x64, 0x64]);
+    assert_eq!(
+        ru73.effective_clear_color_rgba(false, false, true),
+        [0x64, 0x64, 0x64, 0x64]
+    );
+    assert_eq!(
+        ru73.effective_fog_particle_color_rgba(),
+        Some([160, 160, 160, 160])
+    );
+
+    // `PS[16]` (`ps189`) & `PS[17]` (`ps193`, Eddie Meat Locker): `+0x9c = 0.0`,
+    // `+0x1a0 = (127, 177, 127, 127)` -> black depth fog/clear, cold greenish mist particles.
+    for room in [189, 193] {
+        let ps = lookup_draw_env("PS", room).expect("PS meat locker");
+        assert_eq!(ps.room_no, room);
+        assert_eq!(ps.effective_fog_color_rgb(true), [0, 0, 0]);
+        assert_eq!(
+            ps.effective_clear_color_rgba(true, false, true),
+            [0, 0, 0, 0x7c]
+        );
+        assert_eq!(
+            ps.effective_fog_particle_color_rgba(),
+            Some([127, 177, 127, 127])
+        );
+    }
+
+    // `MA[4]` (`ma29`, `0x10001d`): 5th point light overlaps `+0x1a0`, explicitly skipped by `sh2pc.exe` `0x0047c1b6`.
+    let ma29 = lookup_draw_env("MA", 29).expect("MA room 29");
+    assert_eq!(ma29.packed_map_id(), 0x0010_001d);
+    assert_eq!(ma29.effective_fog_particle_color_rgba(), None);
+
+    // Born From a Wish `FOG_ROOM` clearcolor rules (`sh2pc.exe` `FUN_0047b990:9185-9215`):
+    // - `ma13` (`+0x9c != 0`, `!= 0x100031`) -> `[0x5a, 0x5a, 0x5a, 0x5a]`
+    // - `ma49` (`0x100031`) -> uses scaled `+0x1a0 * +0x9c` (`[15, 15, 15, 15]`)
+    let ma13 = lookup_draw_env("MA", 13).expect("MA room 13");
+    assert_eq!(
+        ma13.effective_clear_color_rgba(true, true, true),
+        [0x5a, 0x5a, 0x5a, 0x5a]
+    );
+    let ma49 = lookup_draw_env("MA", 49).expect("MA room 49");
+    assert_eq!(ma49.packed_map_id(), 0x0010_0031);
+    assert_eq!(
+        ma49.effective_clear_color_rgba(true, true, true),
+        [15, 15, 15, 15]
+    );
+}
+
+#[test]
+fn effective_far_clip_matches_setup_draw_env_data_and_sh2ee_toggle() {
+    let ca11 = lookup_draw_env("CA", 11).expect("CA 11");
+    assert_eq!(ca11.effective_far_clip_mm(false), 7500.0);
+    assert_eq!(ca11.effective_far_clip_mm(true), 11_000.0);
+
+    let ca14 = lookup_draw_env("CA", 14).expect("CA 14");
+    assert_eq!(ca14.effective_far_clip_mm(false), 18_000.0);
+    assert_eq!(ca14.effective_far_clip_mm(true), 18_000.0);
+
+    let ob01 = lookup_draw_env("OB", 0).expect("OB 0");
+    assert_eq!(ob01.effective_far_clip_mm(false), 34_000.0);
+    assert_eq!(ob01.effective_far_clip_mm(true), 34_000.0);
+
+    assert_eq!(
+        resolve_room_far_clip_mm(Some(ca11), Some(30_000.0), false, 150_000.0),
+        30_000.0
+    );
+    assert_eq!(
+        resolve_room_far_clip_mm(Some(ca11), Some(0.0), false, 150_000.0),
+        7500.0
+    );
+    assert_eq!(
+        resolve_room_far_clip_mm(Some(ca11), Some(-10.0), true, 150_000.0),
+        11_000.0
+    );
+    assert_eq!(
+        resolve_room_far_clip_mm(None, None, false, 150_000.0),
+        150_000.0
+    );
+}

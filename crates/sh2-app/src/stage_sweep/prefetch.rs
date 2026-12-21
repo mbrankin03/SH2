@@ -280,7 +280,13 @@ pub(super) fn configure_room_environment(
 ) -> [u8; 3] {
     let enhanced = mode == VisualSweepMode::Enhanced;
     let (draw_env, is_night) = resolve_room_night_or_day(target.stage_id, &target.room_id, false);
-    ctx.set_room_clear_color(is_night, None);
+    let is_bfw = target
+        .room_id
+        .get(..2)
+        .is_some_and(|p| p.eq_ignore_ascii_case("ma"));
+    let is_fog_room = sh2_core::fog::is_fog_room_stage_code(&target.room_id);
+    let clear_rgba = draw_env.map(|e| e.effective_clear_color_rgba(is_night, is_bfw, is_fog_room));
+    ctx.set_room_clear_color(is_night, clear_rgba);
 
     let flashlight_on = is_night || draw_env.is_none();
     let mut spot = SpotlightUniforms::default();
@@ -332,7 +338,9 @@ pub(super) fn configure_room_environment(
     fog_u.time = 0.0;
     ctx.update_fog(&fog_u);
 
-    if is_night {
+    if let Some(c) = clear_rgba {
+        [c[0], c[1], c[2]]
+    } else if is_night {
         [0, 0, 0]
     } else if fog_eval.density <= 0.0 {
         // Matches `kari_sh2setGS_clearcolor` (`0x00175930`, `PS2_DEFAULT_DAY_CLEAR_RGBA`).

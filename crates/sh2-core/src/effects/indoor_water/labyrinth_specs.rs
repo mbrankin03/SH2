@@ -24,11 +24,11 @@ use super::{IndoorWaterAreaRect, IndoorWaterRoomSpec, INDOOR_WATER_COS_BETA_MIN}
 /// `SLUS_202.28` `hh_class_water_01.c` `cos_beta_min$72` (`0x0036f208`): `cos(15 deg) ≈ 0.965925`.
 pub const WATER_01_COS_BETA_MIN: f32 = 0.965_925;
 
-/// `SLUS_202.28` `hh_class_water_03.c` (`0x00275b80:105`) & `hh_class_water_04.c` (`0x00276fa0:115`):
+/// `SLUS_202.28` `hh_class_water_03.c` (`0x00275b80:105`) & `hh_class_water_04.c` (`0x00276f40:115`):
 /// `cos(25 deg) ≈ 0.906307`.
 pub const WATER_03_04_COS_BETA_MIN: f32 = 0.906_307;
 
-/// `SLUS_202.28` `hh_class_water_06.c` (`0x002783c0:121`) & `hh_class_water_07.c` (`0x002797e0:115`):
+/// `SLUS_202.28` `hh_class_water_06.c` (`0x002783b0:121`) & `hh_class_water_07.c` (`0x002797f0:115`):
 /// `cos(20 deg) ≈ 0.939692`.
 pub const WATER_06_07_COS_BETA_MIN: f32 = 0.939_692;
 

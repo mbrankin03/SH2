@@ -187,11 +187,11 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         let tinted = base_sample * in.vert_rgba;
         let blend_alpha = clamp(tinted.a, 0.0, 1.0);
         color = clamp(mix(refr_sample, tinted.rgb, blend_alpha), vec3<f32>(0.0), vec3<f32>(10.0));
-        // SH2:EE `WaterEnhancement.cpp` (`g_WaterPSBytecode`) evaluates `r0 + caustics * spec_mult`
-        // in D3D8 sRGB space; apply the addition in sRGB space and convert back to linear HDR (`gamma = 2.2`).
-        let base_srgb = pow(max(color, vec3<f32>(0.0)), vec3<f32>(1.0 / 2.2));
-        let lit_srgb = base_srgb + caustics_sample * u_water.caustics_and_shore.x;
-        color = pow(max(lit_srgb, vec3<f32>(0.0)), vec3<f32>(2.2));
+        // SH2:EE `WaterEnhancement.cpp` (`g_WaterPSBytecode`) adds subtle caustics scaled by
+        // `spec_mult`; attenuate by local water illumination so dark unlit corners do not glow.
+        let light_atten = clamp(dot(in.vert_rgba.rgb, vec3<f32>(0.299, 0.587, 0.114)) * 2.0, 0.0, 1.0);
+        let caustics_lin = pow(max(caustics_sample, vec3<f32>(0.0)), vec3<f32>(2.2));
+        color = color + caustics_lin * (u_water.caustics_and_shore.x * 0.35 * light_atten);
         out_alpha = 1.0;
 
         // NativeEnhanced (`mode >= 1.5`): depth-buffer shoreline alpha blending (`150.0` mm indoor).

@@ -125,11 +125,10 @@ pub fn generate_procedural_caustics_128_rgba8() -> (u32, u32, Vec<u8>) {
                 }
             }
 
-            // Sharp bright caustic filaments along Voronoi cell boundaries (`d2 - d1 -> 0`).
+            // Fine, subtle caustic filaments along Voronoi cell boundaries (`d2 - d1 -> 0`).
             let edge = (d2 - d1).clamp(0.0, 1.0);
-            let ridge = (1.0 - (edge / 0.28).clamp(0.0, 1.0)).powf(2.4);
-            let glow = (d1 * 0.45).clamp(0.0, 0.25);
-            let lum = ((ridge * 0.92 + glow * 0.25).clamp(0.0, 1.0) * 255.0).round() as u8;
+            let ridge = (1.0 - (edge / 0.14).clamp(0.0, 1.0)).powf(3.2);
+            let lum = ((ridge * 0.85).clamp(0.0, 1.0) * 255.0).round() as u8;
             rgba.push(lum);
             rgba.push(lum);
             rgba.push(lum);

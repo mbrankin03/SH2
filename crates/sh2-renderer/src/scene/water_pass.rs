@@ -23,6 +23,9 @@ impl RenderContext {
             .load(std::sync::atomic::Ordering::Relaxed)
             || self
                 .forest_water_enabled
+                .load(std::sync::atomic::Ordering::Relaxed)
+            || self
+                .toluca_water_enabled
                 .load(std::sync::atomic::Ordering::Relaxed);
         if !any_water
             || !self
@@ -131,6 +134,9 @@ impl RenderContext {
                 .forest_water_enabled
                 .load(std::sync::atomic::Ordering::Relaxed)
             || self
+                .toluca_water_enabled
+                .load(std::sync::atomic::Ordering::Relaxed)
+            || self
                 .indoor_water_enabled
                 .load(std::sync::atomic::Ordering::Relaxed)
     }
@@ -153,10 +159,13 @@ impl RenderContext {
         let draw_forest = self
             .forest_water_enabled
             .load(std::sync::atomic::Ordering::Relaxed);
+        let draw_toluca = self
+            .toluca_water_enabled
+            .load(std::sync::atomic::Ordering::Relaxed);
         let draw_indoor = self
             .indoor_water_enabled
             .load(std::sync::atomic::Ordering::Relaxed);
-        if !draw_lake && !draw_forest && !draw_indoor {
+        if !draw_lake && !draw_forest && !draw_toluca && !draw_indoor {
             return;
         }
 
@@ -208,6 +217,9 @@ impl RenderContext {
         }
         if draw_forest {
             self.forest_water_pipeline.draw(&mut rpass);
+        }
+        if draw_toluca {
+            self.toluca_water_pipeline.draw(&mut rpass);
         }
         if draw_indoor {
             self.indoor_water_pipeline.draw(&mut rpass);

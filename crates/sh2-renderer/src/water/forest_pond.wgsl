@@ -42,7 +42,7 @@ struct ForestWaterUniforms {
 };
 
 @group(0) @binding(0) var<uniform> u_water: ForestWaterUniforms;
-@group(0) @binding(1) var<storage, read> grid_heights: array<f32, 1768>;
+@group(0) @binding(1) var<storage, read> grid_heights: array<f32>;
 @group(0) @binding(2) var reflection_tex: texture_2d<f32>;
 @group(0) @binding(3) var reflection_samp: sampler;
 @group(0) @binding(4) var refraction_tex: texture_2d<f32>;
@@ -64,13 +64,21 @@ struct VertexOutput {
     @location(4) pond_uv: vec2<f32>,
 };
 
-const GRID_NX: u32 = 52u;
-const GRID_NZ: u32 = 34u;
+const DEFAULT_GRID_NX: u32 = 52u;
+const DEFAULT_GRID_NZ: u32 = 34u;
 
-fn sample_height(gx: u32, gz: u32) -> f32 {
-    let cx = min(gx, GRID_NX - 1u);
-    let cz = min(gz, GRID_NZ - 1u);
-    return grid_heights[cx + cz * GRID_NX];
+fn active_grid_nx() -> u32 {
+    return select(DEFAULT_GRID_NX, u32(u_water.cam_pos.w), u_water.cam_pos.w >= 2.0);
+}
+
+fn active_grid_nz() -> u32 {
+    return select(DEFAULT_GRID_NZ, u32(u_water.light_dir.w), u_water.light_dir.w >= 2.0);
+}
+
+fn sample_height(gx: u32, gz: u32, grid_nx: u32, grid_nz: u32) -> f32 {
+    let cx = min(gx, grid_nx - 1u);
+    let cz = min(gz, grid_nz - 1u);
+    return grid_heights[cx + cz * grid_nx];
 }
 
 fn linearize_view_z(ndc_xy: vec2<f32>, ndc_z: f32) -> f32 {
@@ -85,14 +93,16 @@ fn vs_main(in: VertexInput) -> VertexOutput {
     let gz = in.grid_xy.y;
     let spacing = u_water.origin_spacing.w;
 
-    let h00 = sample_height(gx, gz);
+    let grid_nx = active_grid_nx();
+    let grid_nz = active_grid_nz();
+    let h00 = sample_height(gx, gz, grid_nx, grid_nz);
     // Exact `Object_Draw` (`0x00297230` lines 163-180) forward-difference tangent cross product.
-    let gx1 = select(gx + 1u, gx - 1u, gx == GRID_NX - 1u);
-    let gz1 = select(gz + 1u, gz - 1u, gz == GRID_NZ - 1u);
-    let dx_sign = select(1.0, -1.0, gx == GRID_NX - 1u);
-    let dz_sign = select(1.0, -1.0, gz == GRID_NZ - 1u);
-    let h10 = sample_height(gx1, gz);
-    let h01 = sample_height(gx, gz1);
+    let gx1 = select(gx + 1u, gx - 1u, gx == grid_nx - 1u);
+    let gz1 = select(gz + 1u, gz - 1u, gz == grid_nz - 1u);
+    let dx_sign = select(1.0, -1.0, gx == grid_nx - 1u);
+    let dz_sign = select(1.0, -1.0, gz == grid_nz - 1u);
+    let h10 = sample_height(gx1, gz, grid_nx, grid_nz);
+    let h01 = sample_height(gx, gz1, grid_nx, grid_nz);
 
     let e1 = normalize(vec3<f32>(spacing * dx_sign, h10 - h00, 0.0)) * dx_sign;
     let e2 = normalize(vec3<f32>(0.0, h01 - h00, spacing * dz_sign)) * dz_sign;

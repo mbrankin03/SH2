@@ -113,6 +113,8 @@ pub struct RenderContext {
     pub water_pipeline: water::LakeWaterPipeline,
     /// Stage 4 Forest / Cemetery pond water surface pipeline (`HH_Class_Water_90` `0x00297230`, `SH2-199`).
     pub forest_water_pipeline: water::ForestPondWaterPipeline,
+    /// Stage 38 Toluca Lake water surface pipeline (`HH_Class_Water_80` `0x00296b90` / `sh2pc.exe` `0x004d56a0`, `SH2-394`).
+    pub toluca_water_pipeline: water::ForestPondWaterPipeline,
     /// Flooded Lakeview Hotel Basement & indoor water pipeline (`HH_Class_Water_10..15`, `SH2-104`).
     pub indoor_water_pipeline: water::IndoorWaterPipeline,
     /// Toluca Lake rowboat interior water depth-occlusion mask (`Effect2/hh_class_boatmask.c`, `SH2-283`).
@@ -297,6 +299,7 @@ pub struct RenderContext {
     pub lake_water_enabled: std::sync::atomic::AtomicBool,
     /// True when the Stage 4 Forest / Cemetery pond (`HH_Class_Water_90` `0x00297ce0`, `SH2-199`) is active.
     pub forest_water_enabled: std::sync::atomic::AtomicBool,
+    pub toluca_water_enabled: std::sync::atomic::AtomicBool,
     /// True when a Flooded Hotel Basement / indoor water surface (`HH_Class_Water_10..15`, `SH2-104`) is active.
     pub indoor_water_enabled: std::sync::atomic::AtomicBool,
     /// True when the Stage 38 Toluca Lake rowboat interior water occlusion mask (`hh_class_boatmask.c`, `SH2-283`) is active.

@@ -61,12 +61,6 @@ jira = "SH2-293"
 reason = "Standalone PS2 alpha-step parity helper ported alongside GunFxSystem; currently unit-tested only."
 
 [[allowlist]]
-symbol = "indoor_water_spec_for_room"
-file = "crates/sh2-core/src/effects/indoor_water/mod.rs"
-jira = "SH2-293"
-reason = "Indoor water room spec lookup helper; sh2-renderer currently uses IndoorWaterSystem profiles directly."
-
-[[allowlist]]
 symbol = "indoor_water_specular"
 file = "crates/sh2-core/src/effects/indoor_water/mod.rs"
 jira = "SH2-293"

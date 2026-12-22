@@ -5,6 +5,7 @@ mod effects;
 mod fog_params;
 #[cfg(test)]
 mod tests;
+mod water;
 
 pub(crate) use effects::update_post_process_uniforms;
 pub(crate) use fog_params::{evaluate_effective_room_fog, resolve_ps2_room_id};

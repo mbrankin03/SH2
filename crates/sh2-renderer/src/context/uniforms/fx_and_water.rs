@@ -315,6 +315,48 @@ impl RenderContext {
         self.release_water_refraction_if_unused();
     }
 
+    /// Enables and uploads Stage 38 Toluca Lake water uniforms and 35×35 heightfield
+    /// (`HH_Class_Water_80` `0x00296b90` / `sh2pc.exe` `FUN_004d56a0`, `SH2-394`), populating
+    /// `view_proj`, `inv_proj`, and `cam_pos` from `last_camera_uniforms` and packing `(35, 35)`
+    /// into `cam_pos.w` and `light_dir.w`.
+    pub fn update_toluca_water(
+        &self,
+        mut uniforms: crate::water::ForestWaterUniforms,
+        heights_mm: &[f32],
+        enable_reflections: bool,
+    ) {
+        if let Ok(cam) = self.last_camera_uniforms.lock() {
+            uniforms.view_proj = cam.view_proj;
+            uniforms.inv_proj = cam.inv_proj;
+            uniforms.cam_pos[0] = cam.cam_pos[0];
+            uniforms.cam_pos[1] = cam.cam_pos[1];
+            uniforms.cam_pos[2] = cam.cam_pos[2];
+        }
+        uniforms.cam_pos[3] = sh2_core::effects::LAKE_WATER_GRID_NX as f32;
+        uniforms.light_dir[3] = sh2_core::effects::LAKE_WATER_GRID_NZ as f32;
+        uniforms.params[2] = if enable_reflections { 1.0 } else { 0.0 };
+        self.toluca_water_pipeline
+            .update_uniforms(&self.queue, &uniforms);
+        self.toluca_water_pipeline
+            .update_heights(&self.queue, heights_mm);
+        self.water_plane_height_mm.store(
+            uniforms.origin_spacing[1].to_bits(),
+            std::sync::atomic::Ordering::Relaxed,
+        );
+        self.toluca_water_enabled
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+        self.ensure_water_refraction_allocated();
+        self.water_reflection_pass_enabled
+            .store(enable_reflections, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Disables the Stage 38 Toluca Lake water pass when outside `R_TOWN_LAKE` or culled.
+    pub fn disable_toluca_water(&self) {
+        self.toluca_water_enabled
+            .store(false, std::sync::atomic::Ordering::Relaxed);
+        self.release_water_refraction_if_unused();
+    }
+
     /// Enables and uploads Flooded Hotel Basement / indoor water uniforms (`HH_Class_Water_10..15`,
     /// `SH2-104`), populating `view_proj`, `inv_proj`, and camera position from `last_camera_uniforms`.
     pub fn update_indoor_water(&self, mut uniforms: crate::water::IndoorWaterUniforms) {

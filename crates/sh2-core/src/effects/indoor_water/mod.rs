@@ -107,7 +107,7 @@ pub const fn indoor_water_spec_for_room(room_id: u32) -> Option<&'static IndoorW
 
 /// Evaluates `SLUS_202.28` `hh_class_water_*.c` `Specular_Calculator` with a custom `cos_beta_min`.
 #[must_use]
-pub fn indoor_water_specular_with_cutoff(
+fn indoor_water_specular_with_cutoff(
     view_dir: Vec3,
     light_dir: Vec3,
     normal: Vec3,

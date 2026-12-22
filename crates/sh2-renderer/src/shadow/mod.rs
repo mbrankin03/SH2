@@ -10,6 +10,7 @@
 //!   skeletal self-shadowing) with contact-hardening penumbras.
 
 pub mod atlas;
+pub mod bg_shadow;
 pub mod blur;
 pub mod draw_order;
 pub mod outdoor_parallel;
@@ -26,6 +27,11 @@ pub use atlas::{
     ShadowAtlasRect, ShadowAtlasSlotGpu, ShadowAtlasUniforms, ShadowTileSize,
     MAX_SHADOW_ATLAS_SLOTS, SHADOW_ATLAS_MIN_TILE, SHADOW_ATLAS_PASS_UNIFORM_STRIDE,
     SHADOW_ATLAS_SIZE, WGSL_SHADOW_ATLAS_FUNCTIONS,
+};
+pub use bg_shadow::{
+    bg_kg2_part_extrude_dist_mm, bg_kg2_strip_enabled, build_bg_kg2_shadow_volumes,
+    get_spot_camera_angle, BgShadowBuildInput, BgShadowBuildResult, BG_KG2_SKIP_HEADER_TYPE,
+    BG_PARALLEL_VIRTUAL_LIGHT_DIST_MM, MAX_BG_KG2_MAPS,
 };
 pub use blur::{
     evaluate_ps2_shadow_color, ShadowBlurPipeline, ShadowBlurUniforms, ShadowCompositeMode,

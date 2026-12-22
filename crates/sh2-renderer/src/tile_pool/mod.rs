@@ -118,6 +118,12 @@ impl GpuOutdoorTilePool {
         self.active_area
     }
 
+    /// Iterates over the numeric block indices currently resident in the pool (e.g. `54` for `cb54`).
+    #[inline]
+    pub fn resident_block_nos(&self) -> impl Iterator<Item = u16> + '_ {
+        self.resident.keys().copied()
+    }
+
     /// Returns the currently configured [`WorldTextureQuality`] tier for newly streamed tiles.
     #[inline]
     #[must_use]

@@ -141,7 +141,7 @@ pub fn extrude_kg1_stencil_volume_filtered_into(
             .get(bone_idx)
             .map(Mat4::from_cols_array_2d)
             .unwrap_or(Mat4::IDENTITY);
-        extrude_part_triangles(part, mat, light_pos, dist, &mut scratch.edge_counts, out);
+        extrude_part_triangles(part, mat, light_pos, dist, |_| true, scratch, out);
     }
 }
 
@@ -196,7 +196,7 @@ pub fn extrude_kg2_stencil_volume_filtered_into(
         } else {
             Mat4::IDENTITY
         };
-        extrude_part_triangles(part, mat, light_pos, dist, &mut scratch.edge_counts, out);
+        extrude_part_triangles(part, mat, light_pos, dist, |_| true, scratch, out);
     }
 }
 
@@ -278,19 +278,24 @@ pub fn flatten_kg1_drop_shadow_with_height_alpha(
     out
 }
 
-fn extrude_part_triangles(
+pub(super) fn extrude_part_triangles(
     part: &sh2_assets::formats::kg::KgPart,
     mat: Mat4,
     light_pos: Vec3,
     extrude_dist: f32,
-    edge_counts: &mut HashMap<(QuantizedPos, QuantizedPos), (Vec3, Vec3, i32)>,
+    strip_filter: impl Fn(u16) -> bool,
+    scratch: &mut ShadowVolumeScratch,
     out: &mut Vec<ShadowVolumeVertex>,
 ) {
     // Collect light-facing triangles and count directed silhouette edges.
     // An edge (a -> b) cancelled by a neighbor's (b -> a) is interior; uncancelled edges form the silhouette!
+    let edge_counts = &mut scratch.edge_counts;
     edge_counts.clear();
 
     for strip in &part.strips {
+        if !strip_filter(strip.strip_type) {
+            continue;
+        }
         for tri in strip.to_triangles() {
             let v0 = mat.transform_point3(Vec3::from_array(tri.vertices[0]));
             let v1 = mat.transform_point3(Vec3::from_array(tri.vertices[1]));

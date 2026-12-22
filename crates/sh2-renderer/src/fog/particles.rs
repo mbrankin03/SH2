@@ -28,6 +28,9 @@ impl Default for GpuFogParticle {
 /// Instanced billboard render pipeline for localized 3D proximity fog sprites.
 pub struct FogParticlePipeline {
     pub pipeline: wgpu::RenderPipeline,
+    /// Stenciled planar mirror fog particle pipeline (`Depth24PlusStencil8`, `stencil == 1`,
+    /// hardware Reverse-Z depth test via `fs_main_mirror`, `SH2-397`).
+    pub mirror_pipeline: wgpu::RenderPipeline,
     pub bind_group_layout: wgpu::BindGroupLayout,
 }
 
@@ -237,6 +240,33 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     }
     return vec4<f32>(rgb, alpha);
 }
+
+// Stenciled planar mirror variant (`SH2-397`): relies on hardware Reverse-Z depth test and
+// `stencil == 1` against `stencil_depth_view` instead of sampling `depth_tex`.
+@fragment
+fn fs_main_mirror(in: VertexOutput) -> @location(0) vec4<f32> {
+    let texel = textureSample(fog_tex, fog_sampler, in.uv);
+    let is_modern = fog.layer_transparencies.z > 0.5;
+    var mask: f32;
+    if (is_modern) {
+        let r2 = dot(in.local_pos, in.local_pos);
+        if (r2 >= 1.0) {
+            discard;
+        }
+        mask = 1.0 - r2;
+    } else {
+        mask = 1.0 - max(abs(in.local_pos.x), abs(in.local_pos.y));
+        if (mask <= 0.0) {
+            discard;
+        }
+    }
+    let rgb = in.color_alpha.rgb * texel.rgb;
+    let alpha = mask * texel.r * in.color_alpha.a;
+    if (alpha < (0.5 / 255.0)) {
+        discard;
+    }
+    return vec4<f32>(rgb, alpha);
+}
 "#;
 
     /// Creates the instanced alpha-blended billboard pipeline for localized 3D proximity fog sprites.
@@ -360,8 +390,60 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
             cache: None,
         });
 
+        let stencil_equal_keep = wgpu::StencilFaceState {
+            compare: wgpu::CompareFunction::Equal,
+            fail_op: wgpu::StencilOperation::Keep,
+            depth_fail_op: wgpu::StencilOperation::Keep,
+            pass_op: wgpu::StencilOperation::Keep,
+        };
+        let mirror_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("Fog Particle Billboard Mirror Pipeline"),
+            layout: Some(&pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_main"),
+                buffers: &instance_layout,
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_main_mirror"),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: color_format,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: Default::default(),
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                strip_index_format: None,
+                front_face: wgpu::FrontFace::Ccw,
+                cull_mode: None,
+                polygon_mode: wgpu::PolygonMode::Fill,
+                unclipped_depth: false,
+                conservative: false,
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: crate::shadow::StencilShadowPipeline::STENCIL_FORMAT,
+                depth_write_enabled: false,
+                depth_compare: wgpu::CompareFunction::GreaterEqual,
+                stencil: wgpu::StencilState {
+                    front: stencil_equal_keep,
+                    back: stencil_equal_keep,
+                    read_mask: 0xff,
+                    write_mask: 0x00,
+                },
+                bias: wgpu::DepthBiasState::default(),
+            }),
+            multisample: wgpu::MultisampleState::default(),
+            multiview: None,
+            cache: None,
+        });
+
         Self {
             pipeline,
+            mirror_pipeline,
             bind_group_layout,
         }
     }

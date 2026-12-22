@@ -251,4 +251,33 @@ impl CampaignNpcAssetCache {
             }
         }
     }
+
+    /// Iterates over active campaign NPCs that have both a loaded `.kg1` shadow model and an
+    /// evaluated bone pose for PS2 `sh2shd_add_char` (`0x001a20b0`, `SH2-397`).
+    pub fn iter_shadow_casters(
+        &self,
+    ) -> impl Iterator<
+        Item = (
+            u16,
+            glam::Vec3,
+            f32,
+            &sh2_assets::formats::kg::KgFile,
+            &[[[f32; 4]; 4]],
+        ),
+    > + '_ {
+        self.active_npcs.iter().filter_map(|npc| {
+            let asset = self.assets.get(&(npc.kind, npc.anm_rel_path))?.as_ref()?;
+            let kg1 = asset.kg1.as_ref()?;
+            if asset.pose_scratch.is_empty() {
+                return None;
+            }
+            Some((
+                npc.chara_kind,
+                glam::Vec3::from_array(npc.position_mm),
+                npc.yaw_rad,
+                kg1,
+                asset.pose_scratch.as_slice(),
+            ))
+        })
+    }
 }

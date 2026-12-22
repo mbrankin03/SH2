@@ -1,0 +1,476 @@
+//! Runtime PS2 `.kg1` character & `.kg2` static room/outdoor stencil & drop-shadow pass dispatch
+//! (`sh2shd_shadow_env.c` + `sh2shd_shadow_model.c`, `SH2-268`, `SH2-397`).
+//!
+//! Keeps `sh2-app` thin by delegating all PS2 room/cutscene shadow environment queries,
+//! suppression worklists, self-shadow light calculations, and `.kg1`/`.kg2` extrusion/flattening
+//! to `sh2_renderer::shadow`.
+
+mod casters;
+mod kg2_cache;
+#[cfg(test)]
+mod tests;
+
+use glam::Vec3;
+use sh2_assets::formats::kg::KgFile;
+use sh2_core::config::ShadowQualityMode;
+use sh2_renderer::light::SpotlightUniforms;
+use sh2_renderer::shadow::{
+    build_bg_kg2_shadow_volumes, sh2shd_get_demo_drop_shadow_env, sh2shd_get_drop_shadow_env,
+    sh2shd_get_shadow_env_bg, BgShadowBuildInput, BgShadowBuildResult, CharacterShadowBuildResult,
+    ShadowEnvEntry, ShadowOffWork, ShadowVolumeScratch, ShadowVolumeVertex, DEFAULT_ENV_BG,
+    MAX_BG_KG2_MAPS,
+};
+
+use smallvec::SmallVec;
+
+use crate::state::AppState;
+
+use casters::{
+    append_character_caster, append_secondary_character_shadows,
+    build_world_bone_matrices_col_major, CasterFrameParams,
+};
+use kg2_cache::Kg2RoomCache;
+
+/// Reusable per-frame CPU state & scratch buffers for PS2 `.kg1`/`.kg2` shadow-pass dispatch
+/// (`SH2-268`, `SH2-397`).
+pub(crate) struct RuntimeShadowPassState {
+    pub shadow_off: ShadowOffWork,
+    pub scratch: ShadowVolumeScratch,
+    pub bone_matrices_scratch: Vec<[[f32; 4]; 4]>,
+    pub stencil_verts_scratch: Vec<ShadowVolumeVertex>,
+    pub drop_verts_scratch: Vec<ShadowVolumeVertex>,
+    /// Lazy cache of parsed static room & outdoor `.kg2` shadow models (`SH2-397`).
+    pub kg2_cache: Kg2RoomCache,
+    /// Reusable list of active `.kg2` room/tile codes for the current frame.
+    pub active_kg2_codes_scratch: Vec<String>,
+    /// Most recently evaluated `sh2shd_get_shadow_env_bg` (`0x0027e310`) entry for the active room.
+    pub last_bg_env: ShadowEnvEntry,
+    /// Most recently evaluated [`BgShadowBuildResult`] for static `.kg2` shadows (`SH2-397`).
+    pub last_bg_result: Option<BgShadowBuildResult>,
+    /// Most recently evaluated [`CharacterShadowBuildResult`] for the active player character.
+    pub last_character_result: Option<CharacterShadowBuildResult>,
+    /// Total `.kg1` character casters extruded during the most recent frame (`SH2-397`).
+    pub last_char_caster_count: usize,
+}
+
+impl Default for RuntimeShadowPassState {
+    fn default() -> Self {
+        Self {
+            shadow_off: ShadowOffWork::default(),
+            scratch: ShadowVolumeScratch::default(),
+            bone_matrices_scratch: Vec::with_capacity(64),
+            stencil_verts_scratch: Vec::with_capacity(4096),
+            drop_verts_scratch: Vec::with_capacity(2048),
+            kg2_cache: Kg2RoomCache::default(),
+            active_kg2_codes_scratch: Vec::with_capacity(MAX_BG_KG2_MAPS),
+            last_bg_env: DEFAULT_ENV_BG,
+            last_bg_result: None,
+            last_character_result: None,
+            last_char_caster_count: 0,
+        }
+    }
+}
+
+/// Inputs required by [`sync_runtime_shadow_volumes`] for the current frame.
+pub(super) struct ShadowPassContext<'a> {
+    pub effective_room_code: &'a str,
+    pub packed_map_id: Option<u32>,
+    pub sh2ee_room_id: u32,
+    pub sh2ee_shadow_fixes_enabled: bool,
+    pub effective_shadow_mode: ShadowQualityMode,
+    pub opacity: f32,
+    pub has_active_spotlight_cone: bool,
+    pub jms_spot_on: bool,
+    pub demo_id: u32,
+    pub demo_frame: f32,
+    pub angela_z_mm: f32,
+    pub cam_eye: Vec3,
+    pub spot_uniforms: &'a SpotlightUniforms,
+}
+
+/// Resolves live PS2 `EventProgressCheck()` (`SLUS_202.28` `0x001aaf00`) from the active campaign
+/// orchestrator's `EventFlags` and `Stage_Data::glb_crd` (`SH2-397`).
+///
+/// Returns `0` when outside Campaign mode (e.g. standalone Test Rooms).
+#[must_use]
+pub(super) fn resolve_live_event_progress(
+    state: &AppState,
+    effective_room_code: &str,
+    room_id: i16,
+    player_pos: Vec3,
+) -> i32 {
+    let glb_crd = state
+        .campaign_orchestrator
+        .as_ref()
+        .and_then(|orch| orch.active_manifest.as_ref())
+        .map(|m| sh2_core::campaign::room_name::stage_glb_crd(m.stage_id))
+        .filter(|&g| g != 0)
+        .or_else(|| sh2_core::campaign::room_name::room_id_glb_crd(effective_room_code))
+        .unwrap_or(0);
+    sh2_core::events::event_progress_check(
+        glb_crd,
+        room_id as u8,
+        player_pos.to_array(),
+        &state.sim_core.scenario.flags,
+    )
+}
+
+/// Evaluates `ShadowOffWork`, `sh2shd_get_shadow_env_bg`, `sh2shd_get_drop_shadow_env`, and
+/// `build_character_shadow_volumes` for the active primary character, populating `shadow_pass`'s
+/// vertex scratch buffers and returning `(drop_enabled, bg_env)`.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn evaluate_runtime_shadow_pass(
+    shadow_pass: &mut RuntimeShadowPassState,
+    kg: Option<&KgFile>,
+    chara_id: u16,
+    stage_id: i16,
+    room_id: i16,
+    demo_id: u32,
+    demo_frame: f32,
+    angela_z_mm: f32,
+    event_progress: i32,
+    jms_spot_on: bool,
+    has_active_spotlight_cone: bool,
+    chara_pos_mm: Vec3,
+    ground_y_mm: f32,
+    view_pos_mm: Vec3,
+    light_pos_mm: Vec3,
+    drop_light_dir: Vec3,
+) -> (bool, ShadowEnvEntry) {
+    shadow_pass.shadow_off.reset();
+    if demo_id > 0 {
+        shadow_pass
+            .shadow_off
+            .apply_demo_rules(demo_id as i32, demo_frame, angela_z_mm);
+    } else {
+        shadow_pass
+            .shadow_off
+            .apply_gameplay_rules(stage_id, room_id, view_pos_mm, chara_pos_mm.z);
+    }
+
+    let bg_env = sh2shd_get_shadow_env_bg(
+        stage_id,
+        room_id,
+        event_progress,
+        jms_spot_on,
+        chara_pos_mm.z,
+        view_pos_mm.y,
+    );
+    shadow_pass.last_bg_env = bg_env;
+
+    let drop_env = if demo_id > 0 {
+        sh2shd_get_demo_drop_shadow_env(demo_id as i32)
+    } else {
+        sh2shd_get_drop_shadow_env(stage_id, room_id, chara_pos_mm.x, chara_pos_mm.z)
+    };
+    let drop_enabled = drop_env.enable != 0;
+
+    shadow_pass.stencil_verts_scratch.clear();
+    shadow_pass.drop_verts_scratch.clear();
+    shadow_pass.last_character_result = None;
+    shadow_pass.last_bg_result = None;
+    shadow_pass.last_char_caster_count = 0;
+
+    let Some(kg) = kg else {
+        return (drop_enabled, bg_env);
+    };
+    if shadow_pass.bone_matrices_scratch.is_empty() {
+        return (drop_enabled, bg_env);
+    }
+
+    let params = CasterFrameParams {
+        stage_id,
+        room_id,
+        demo_id,
+        demo_frame,
+        angela_z_mm,
+        event_progress,
+        jms_spot_on,
+        has_active_spotlight_cone,
+        view_pos_mm,
+        light_pos_mm,
+        drop_light_dir,
+    };
+    let result = append_character_caster(
+        kg,
+        &shadow_pass.bone_matrices_scratch,
+        chara_id,
+        0,
+        chara_pos_mm,
+        ground_y_mm,
+        &params,
+        &mut shadow_pass.shadow_off,
+        &mut shadow_pass.scratch,
+        &mut shadow_pass.stencil_verts_scratch,
+        &mut shadow_pass.drop_verts_scratch,
+    );
+    shadow_pass.last_character_result = Some(result);
+    shadow_pass.last_char_caster_count = 1;
+    (drop_enabled, bg_env)
+}
+
+/// Evaluates SH2:EE room- and cutscene-level shadow suppression fixes (`Room312Shadow.cpp:32-53`,
+/// `AtticShadowFixes.cpp:73-83`, and `DisableShadowCutscene.cpp:44-46`) gated on
+/// `sh2ee_shadow_fixes_enabled` so strict 1:1 Vanilla PS2 mode is never affected (`SH2-284`,
+/// `SH2-285`).
+#[must_use]
+pub(super) fn should_suppress_sh2ee_room_shadow(
+    effective_room_code: &str,
+    sh2ee_room_id: u32,
+    demo_id: u32,
+    cam_eye_x: f32,
+    cam_eye_y: f32,
+    sh2ee_shadow_fixes_enabled: bool,
+) -> bool {
+    if !sh2ee_shadow_fixes_enabled {
+        return false;
+    }
+    if demo_id > 0 && sh2_core::lighting::should_disable_cutscene_shadows(demo_id, cam_eye_x) {
+        return true;
+    }
+    if sh2_core::lighting::should_suppress_room312_balcony_shadow(
+        effective_room_code,
+        sh2ee_room_id,
+    ) {
+        return true;
+    }
+    sh2_core::lighting::bfaw_attic_shadow_cutoff_y_gated(
+        sh2ee_room_id,
+        cam_eye_y,
+        sh2ee_shadow_fixes_enabled,
+    ) < 0.0
+}
+
+/// Collects active room / outdoor `.kg2` codes (up to [`MAX_BG_KG2_MAPS`] = 4) for the current
+/// frame, preferring resident outdoor tiles when the outdoor tile pool is active.
+fn collect_active_kg2_codes(state: &mut AppState, effective_room_code: &str) {
+    let codes = &mut state.shadow_pass.active_kg2_codes_scratch;
+    codes.clear();
+    if state.active_map_source == crate::state::ActiveMapSource::Campaign {
+        if let Some(area) = state.outdoor_tile_pool.active_area() {
+            let prefix = area.prefix();
+            for block_no in state.outdoor_tile_pool.resident_block_nos() {
+                if codes.len() >= MAX_BG_KG2_MAPS {
+                    break;
+                }
+                codes.push(format!("{prefix}{block_no:02}"));
+            }
+        }
+    }
+    if codes.is_empty() && !effective_room_code.is_empty() {
+        codes.push(effective_room_code.to_ascii_lowercase());
+    }
+}
+
+/// Evaluates the PS2 `sh2shd` shadow environment & suppression rules for the current frame and
+/// uploads active `.kg1` (player + enemies + NPCs) & `.kg2` (static room/outdoor) stencil and
+/// drop shadow vertices into `RenderContext` (`SH2-268`, `SH2-397`).
+pub(super) fn sync_runtime_shadow_volumes(state: &mut AppState, ctx: ShadowPassContext<'_>) {
+    let packed = ctx
+        .packed_map_id
+        .or_else(|| sh2_core::fog::packed_map_id_from_stage_code(ctx.effective_room_code))
+        .unwrap_or(0);
+    let stage_id = ((packed >> 16) & 0xFFFF) as i16;
+    let room_id = (packed & 0xFFFF) as i16;
+    let player_pos = state.sim_core.scenario.player_position;
+    let event_progress =
+        resolve_live_event_progress(state, ctx.effective_room_code, room_id, player_pos);
+
+    if ctx.effective_shadow_mode == ShadowQualityMode::NativePcss {
+        // Native PCSS renders directional shadows directly from the spotlight depth map; still
+        // keep `shadow_off` & `last_bg_env` current while clearing classic stencil/drop buffers.
+        state.shadow_pass.shadow_off.reset();
+        if ctx.demo_id > 0 {
+            state.shadow_pass.shadow_off.apply_demo_rules(
+                ctx.demo_id as i32,
+                ctx.demo_frame,
+                ctx.angela_z_mm,
+            );
+        } else {
+            state.shadow_pass.shadow_off.apply_gameplay_rules(
+                stage_id,
+                room_id,
+                ctx.cam_eye,
+                player_pos.z,
+            );
+        }
+        state.shadow_pass.last_bg_env = sh2shd_get_shadow_env_bg(
+            stage_id,
+            room_id,
+            event_progress,
+            ctx.jms_spot_on,
+            player_pos.z,
+            ctx.cam_eye.y,
+        );
+        state.shadow_pass.last_bg_result = None;
+        state.shadow_pass.last_character_result = None;
+        state.shadow_pass.last_char_caster_count = 0;
+        state
+            .render_ctx
+            .update_shadow_volumes(&[], &[], ctx.opacity);
+        return;
+    }
+
+    let player_yaw = state.sim_core.scenario.player_yaw;
+    let ground_y_mm = state
+        .sim_core
+        .collision
+        .sample_floor_surface(
+            player_pos.x,
+            player_pos.z,
+            player_pos.y - 300.0,
+            2000.0,
+            1.0,
+        )
+        .map_or(player_pos.y, |s| s.height_y);
+
+    // During cutscenes (`demo_id > 0`), drama actors (including cutscene James) are extruded by
+    // `append_secondary_character_shadows`; during gameplay, extrude the active player first.
+    let (kg_opt, has_pose) = if ctx.demo_id > 0 {
+        state.shadow_pass.bone_matrices_scratch.clear();
+        (None, false)
+    } else {
+        let active_char = if state.active_maria {
+            state.maria.as_ref().or(state.character.as_ref())
+        } else {
+            state.character.as_ref().or(state.maria.as_ref())
+        };
+        match active_char {
+            Some(c) if c.kg1.is_some() && !c.pose_scratch.is_empty() => {
+                build_world_bone_matrices_col_major(
+                    player_pos,
+                    player_yaw,
+                    &c.pose_scratch,
+                    &mut state.shadow_pass.bone_matrices_scratch,
+                );
+                (c.kg1.as_ref(), true)
+            }
+            _ => {
+                state.shadow_pass.bone_matrices_scratch.clear();
+                (None, false)
+            }
+        }
+    };
+
+    let chara_id: u16 = if state.active_maria {
+        0x105
+    } else if ctx.demo_id > 0 {
+        0x103
+    } else {
+        0x100
+    };
+    let light_pos_mm = Vec3::new(
+        ctx.spot_uniforms.position[0],
+        ctx.spot_uniforms.position[1],
+        ctx.spot_uniforms.position[2],
+    );
+    let drop_light_dir = Vec3::new(
+        ctx.spot_uniforms.direction_inner[0],
+        ctx.spot_uniforms.direction_inner[1],
+        ctx.spot_uniforms.direction_inner[2],
+    )
+    .normalize_or(Vec3::Y);
+
+    let (drop_enabled, _bg_env) = evaluate_runtime_shadow_pass(
+        &mut state.shadow_pass,
+        if has_pose { kg_opt } else { None },
+        chara_id,
+        stage_id,
+        room_id,
+        ctx.demo_id,
+        ctx.demo_frame,
+        ctx.angela_z_mm,
+        event_progress,
+        ctx.jms_spot_on,
+        ctx.has_active_spotlight_cone,
+        player_pos,
+        ground_y_mm,
+        ctx.cam_eye,
+        light_pos_mm,
+        drop_light_dir,
+    );
+
+    // Extrude secondary `.kg1` casters (companion Maria, active enemies, campaign NPCs, or drama
+    // cutscene cast; `sh2shd_add_char` `0x001a20b0`, `SH2-397`).
+    let caster_params = CasterFrameParams {
+        stage_id,
+        room_id,
+        demo_id: ctx.demo_id,
+        demo_frame: ctx.demo_frame,
+        angela_z_mm: ctx.angela_z_mm,
+        event_progress,
+        jms_spot_on: ctx.jms_spot_on,
+        has_active_spotlight_cone: ctx.has_active_spotlight_cone,
+        view_pos_mm: ctx.cam_eye,
+        light_pos_mm,
+        drop_light_dir,
+    };
+    let total_casters = append_secondary_character_shadows(
+        state,
+        &caster_params,
+        state.shadow_pass.last_char_caster_count,
+    );
+    state.shadow_pass.last_char_caster_count = total_casters;
+
+    // Extrude static room & outdoor `.kg2` stencil shadow volumes (`sh2shd_add_map` `0x001a2990`,
+    // `make_bg_reftag_pool_and_kick_packet_for_{spot,parallel}` `0x001a4270`/`0x001a4670`, `SH2-397`).
+    collect_active_kg2_codes(state, ctx.effective_room_code);
+    {
+        let sp = &mut state.shadow_pass;
+        sp.kg2_cache.ensure_loaded(&sp.active_kg2_codes_scratch);
+        let mut kg2_refs: SmallVec<[&KgFile; MAX_BG_KG2_MAPS]> = SmallVec::new();
+        for code in &sp.active_kg2_codes_scratch {
+            if kg2_refs.len() >= MAX_BG_KG2_MAPS {
+                break;
+            }
+            if let Some(kg2) = sp.kg2_cache.get(code) {
+                kg2_refs.push(kg2);
+            }
+        }
+        if !kg2_refs.is_empty() {
+            let bg_res = build_bg_kg2_shadow_volumes(
+                &BgShadowBuildInput {
+                    kg2_maps: &kg2_refs,
+                    stage_id,
+                    room_id,
+                    drama_demo_number: ctx.demo_id,
+                    demo_frame: ctx.demo_frame,
+                    event_progress,
+                    jms_spot_on: ctx.jms_spot_on,
+                    is_spotlight: ctx.has_active_spotlight_cone,
+                    jms_z_mm: player_pos.z,
+                    view_pos_mm: ctx.cam_eye,
+                    light_pos_mm,
+                    light_dir: drop_light_dir,
+                },
+                &sp.shadow_off,
+                &mut sp.scratch,
+                &mut sp.stencil_verts_scratch,
+            );
+            sp.last_bg_env = bg_res.bg_env;
+            sp.last_bg_result = Some(bg_res);
+        }
+    }
+
+    let suppress_sh2ee = should_suppress_sh2ee_room_shadow(
+        ctx.effective_room_code,
+        ctx.sh2ee_room_id,
+        ctx.demo_id,
+        ctx.cam_eye.x,
+        ctx.cam_eye.y,
+        ctx.sh2ee_shadow_fixes_enabled,
+    );
+    let stencil_slice: &[ShadowVolumeVertex] = if suppress_sh2ee {
+        &[]
+    } else {
+        &state.shadow_pass.stencil_verts_scratch
+    };
+    let drop_slice: &[ShadowVolumeVertex] = if drop_enabled && !suppress_sh2ee {
+        &state.shadow_pass.drop_verts_scratch
+    } else {
+        &[]
+    };
+    state
+        .render_ctx
+        .update_shadow_volumes(stencil_slice, drop_slice, ctx.opacity);
+}

@@ -109,7 +109,8 @@ impl RenderContext {
             rpass.draw_indexed(0..6, 0, 0..1);
         }
 
-        // Step 2: Render reflected opaque map geometry & skeletal meshes where stencil == 1.
+        // Step 2: Render reflected opaque map geometry, skeletal meshes, decals, and
+        // semi-transparent batches where stencil == 1 (`SH2-101`, `SH2-397`).
         if let Some(map) = gpu_map {
             self.draw_map_batches_for_group_with_camera(
                 &mut rpass,
@@ -125,12 +126,96 @@ impl RenderContext {
         if !skeletal_meshes.is_empty() {
             self.draw_skeletal_meshes_mirror(&mut rpass, skeletal_meshes);
         }
-        // Step 3: Reflect billboard / 3D FX quads (including 8-sided brass shell casings from
-        // `SLUS_202.28` `efCartridgeDrawCart` `0x002230e0:647-674,781-899` / `sh2pc.exe`
-        // `FUN_004f0910` `0x004f0910:670-685,725-731`) inside the mirror stencil (`stencil == 1`).
+        if let Some(map) = gpu_map {
+            self.draw_map_batches_for_group_with_camera(
+                &mut rpass,
+                map,
+                map_texture_bind_groups,
+                BatchGroup::Decal,
+                &self.geometry_pipeline.mirror_decal_pipeline,
+                &mirror_geo_bg,
+                vis_filter,
+                refl_frustum.as_ref(),
+            );
+            self.draw_map_batches_for_group_with_camera(
+                &mut rpass,
+                map,
+                map_texture_bind_groups,
+                BatchGroup::Transparent,
+                &self.geometry_pipeline.mirror_transparent_pipeline,
+                &mirror_geo_bg,
+                vis_filter,
+                refl_frustum.as_ref(),
+            );
+        }
+        // Step 3: Reflect blood decals, airborne dust motes, 3D proximity fog particles, and
+        // billboard / 3D FX quads inside the mirror stencil (`stencil == 1`, `SH2-397`).
+        self.draw_blood_mirror(&mut rpass);
+        self.draw_dust_mirror(&mut rpass);
+        self.draw_fog_particles_mirror(&mut rpass);
         self.draw_billboard_fx_mirror(&mut rpass);
 
         Some(mirror_spec)
+    }
+
+    /// Renders active `Effect2` blood decals/pools/footprints inside the planar mirror pass
+    /// (`stencil == 1`, `mirror_camera_buffer`, `SH2-397`).
+    pub(super) fn draw_blood_mirror<'a>(&'a self, rpass: &mut wgpu::RenderPass<'a>) {
+        let blood_count = self
+            .blood_quad_count
+            .load(std::sync::atomic::Ordering::Relaxed);
+        if blood_count == 0 {
+            return;
+        }
+        let byte_len = (blood_count as usize * std::mem::size_of::<crate::effects::GpuBloodQuad>())
+            as wgpu::BufferAddress;
+        let pipe = if self
+            .blood_subtractive_mode
+            .load(std::sync::atomic::Ordering::Relaxed)
+        {
+            &self.blood_pipeline.mirror_subtractive_pipeline
+        } else {
+            &self.blood_pipeline.mirror_alpha_pipeline
+        };
+        rpass.set_pipeline(pipe);
+        rpass.set_bind_group(0, &self.mirror_blood_bind_group, &[]);
+        rpass.set_vertex_buffer(0, self.blood_buffer.slice(0..byte_len));
+        rpass.draw(0..6, 0..blood_count);
+    }
+
+    /// Renders active airborne dust motes (`hh_class_dust_00.c`) inside the planar mirror pass
+    /// (`stencil == 1`, `mirror_camera_buffer`, `SH2-397`).
+    pub(super) fn draw_dust_mirror<'a>(&'a self, rpass: &mut wgpu::RenderPass<'a>) {
+        let dust_count = self
+            .dust_particle_count
+            .load(std::sync::atomic::Ordering::Relaxed);
+        if dust_count == 0 {
+            return;
+        }
+        let byte_len = (dust_count as usize
+            * std::mem::size_of::<crate::effects::GpuDustParticle>())
+            as wgpu::BufferAddress;
+        rpass.set_pipeline(&self.dust_pipeline.mirror_pipeline);
+        rpass.set_bind_group(0, &self.mirror_dust_bind_group, &[]);
+        rpass.set_vertex_buffer(0, self.dust_buffer.slice(0..byte_len));
+        rpass.draw(0..6, 0..dust_count);
+    }
+
+    /// Renders active 3D proximity fog particle billboards (`fogMakePacket` `0x0016bb70`) inside
+    /// the planar mirror pass (`stencil == 1`, hardware Reverse-Z depth test, `SH2-397`).
+    pub(super) fn draw_fog_particles_mirror<'a>(&'a self, rpass: &mut wgpu::RenderPass<'a>) {
+        let particle_count = self
+            .fog_particle_count
+            .load(std::sync::atomic::Ordering::Relaxed);
+        if particle_count == 0 {
+            return;
+        }
+        let byte_len = (particle_count as usize * std::mem::size_of::<crate::fog::GpuFogParticle>())
+            as wgpu::BufferAddress;
+        rpass.set_pipeline(&self.fog_particle_pipeline.mirror_pipeline);
+        rpass.set_bind_group(0, &self.mirror_fog_particle_bind_group, &[]);
+        rpass.set_vertex_buffer(0, self.fog_particle_buffer.slice(0..byte_len));
+        rpass.draw(0..6, 0..particle_count);
     }
 
     /// Renders active alpha & additive [`crate::effects::BillboardFxPipeline`] batches using

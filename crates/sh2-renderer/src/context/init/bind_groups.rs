@@ -21,11 +21,14 @@ pub(super) struct InitialBindGroups {
     pub(super) lens_flare_bind_group: wgpu::BindGroup,
     pub(super) spray_mist_bind_group: wgpu::BindGroup,
     pub(super) dust_bind_group: wgpu::BindGroup,
+    pub(super) mirror_dust_bind_group: wgpu::BindGroup,
     pub(super) billboard_fx_bind_groups: [wgpu::BindGroup; effects::FX_TEXTURE_SLOT_COUNT],
     pub(super) mirror_billboard_fx_bind_groups: [wgpu::BindGroup; effects::FX_TEXTURE_SLOT_COUNT],
     pub(super) rain_bind_group: wgpu::BindGroup,
     pub(super) blood_bind_group: wgpu::BindGroup,
+    pub(super) mirror_blood_bind_group: wgpu::BindGroup,
     pub(super) fog_particle_bind_group: wgpu::BindGroup,
+    pub(super) mirror_fog_particle_bind_group: wgpu::BindGroup,
     pub(super) screen_fog_bind_group: wgpu::BindGroup,
     pub(super) skeletal_light_buffers: Vec<wgpu::Buffer>,
     pub(super) skeletal_light_bind_groups: Vec<Arc<wgpu::BindGroup>>,
@@ -214,24 +217,31 @@ pub(super) fn create_initial_bind_groups(
         ],
     });
 
-    let dust_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("Airborne Dust Mote Bind Group"),
-        layout: &dust_pipeline.bind_group_layout,
-        entries: &[
-            wgpu::BindGroupEntry {
-                binding: 0,
-                resource: buffers.camera_buffer.as_entire_binding(),
-            },
-            wgpu::BindGroupEntry {
-                binding: 1,
-                resource: wgpu::BindingResource::TextureView(&textures.dust_view),
-            },
-            wgpu::BindGroupEntry {
-                binding: 2,
-                resource: wgpu::BindingResource::Sampler(&textures.fog_noise_sampler),
-            },
-        ],
-    });
+    let make_dust_bg = |label: &str, cam_buf: &wgpu::Buffer| {
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some(label),
+            layout: &dust_pipeline.bind_group_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: cam_buf.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&textures.dust_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::Sampler(&textures.fog_noise_sampler),
+                },
+            ],
+        })
+    };
+    let dust_bind_group = make_dust_bg("Airborne Dust Mote Bind Group", &buffers.camera_buffer);
+    let mirror_dust_bind_group = make_dust_bg(
+        "Mirror Airborne Dust Mote Bind Group",
+        &buffers.mirror_camera_buffer,
+    );
 
     let make_billboard_fx_bgs = |label_prefix: &str, cam_buf: &wgpu::Buffer| {
         std::array::from_fn(|i| {
@@ -263,55 +273,70 @@ pub(super) fn create_initial_bind_groups(
             &buffers.mirror_camera_buffer,
         );
 
-    let blood_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("Effect2 Blood Bind Group"),
-        layout: &blood_pipeline.bind_group_layout,
-        entries: &[
-            wgpu::BindGroupEntry {
-                binding: 0,
-                resource: buffers.camera_buffer.as_entire_binding(),
-            },
-            wgpu::BindGroupEntry {
-                binding: 1,
-                resource: wgpu::BindingResource::TextureView(&textures.blood_view),
-            },
-            wgpu::BindGroupEntry {
-                binding: 2,
-                resource: wgpu::BindingResource::Sampler(&textures.fog_noise_sampler),
-            },
-            wgpu::BindGroupEntry {
-                binding: 3,
-                resource: buffers.fog_buffer.as_entire_binding(),
-            },
-        ],
-    });
+    let make_blood_bg = |label: &str, cam_buf: &wgpu::Buffer| {
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some(label),
+            layout: &blood_pipeline.bind_group_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: cam_buf.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&textures.blood_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::Sampler(&textures.fog_noise_sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: buffers.fog_buffer.as_entire_binding(),
+                },
+            ],
+        })
+    };
+    let blood_bind_group = make_blood_bg("Effect2 Blood Bind Group", &buffers.camera_buffer);
+    let mirror_blood_bind_group = make_blood_bg(
+        "Mirror Effect2 Blood Bind Group",
+        &buffers.mirror_camera_buffer,
+    );
 
-    let fog_particle_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("Fog Particle Bind Group"),
-        layout: &fog_particle_pipeline.bind_group_layout,
-        entries: &[
-            wgpu::BindGroupEntry {
-                binding: 0,
-                resource: buffers.camera_buffer.as_entire_binding(),
-            },
-            wgpu::BindGroupEntry {
-                binding: 1,
-                resource: wgpu::BindingResource::TextureView(&textures.fog_noise_view),
-            },
-            wgpu::BindGroupEntry {
-                binding: 2,
-                resource: wgpu::BindingResource::Sampler(&textures.fog_noise_sampler),
-            },
-            wgpu::BindGroupEntry {
-                binding: 3,
-                resource: wgpu::BindingResource::TextureView(depth_view),
-            },
-            wgpu::BindGroupEntry {
-                binding: 4,
-                resource: buffers.fog_buffer.as_entire_binding(),
-            },
-        ],
-    });
+    let make_fog_particle_bg = |label: &str, cam_buf: &wgpu::Buffer| {
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some(label),
+            layout: &fog_particle_pipeline.bind_group_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: cam_buf.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&textures.fog_noise_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::Sampler(&textures.fog_noise_sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::TextureView(depth_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: buffers.fog_buffer.as_entire_binding(),
+                },
+            ],
+        })
+    };
+    let fog_particle_bind_group =
+        make_fog_particle_bg("Fog Particle Bind Group", &buffers.camera_buffer);
+    let mirror_fog_particle_bind_group = make_fog_particle_bg(
+        "Mirror Fog Particle Bind Group",
+        &buffers.mirror_camera_buffer,
+    );
 
     let screen_fog_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("Screen Fog Bind Group"),
@@ -415,11 +440,14 @@ pub(super) fn create_initial_bind_groups(
         lens_flare_bind_group,
         spray_mist_bind_group,
         dust_bind_group,
+        mirror_dust_bind_group,
         billboard_fx_bind_groups,
         mirror_billboard_fx_bind_groups,
         rain_bind_group,
         blood_bind_group,
+        mirror_blood_bind_group,
         fog_particle_bind_group,
+        mirror_fog_particle_bind_group,
         screen_fog_bind_group,
         skeletal_light_buffers,
         skeletal_light_bind_groups,

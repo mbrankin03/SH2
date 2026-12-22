@@ -49,6 +49,8 @@ impl GpuDustParticle {
 /// Depth-tested, alpha-blended 3D billboard pipeline for `hh_class_dust_00.c` airborne dust motes.
 pub struct DustParticlePipeline {
     pub pipeline: wgpu::RenderPipeline,
+    /// Stenciled planar mirror airborne dust mote pipeline (`Depth24PlusStencil8`, `stencil == 1`, `SH2-397`).
+    pub mirror_pipeline: wgpu::RenderPipeline,
     pub bind_group_layout: wgpu::BindGroupLayout,
 }
 
@@ -195,43 +197,68 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
             ],
         }];
 
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("Airborne Dust Mote Pipeline"),
-            layout: Some(&layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs_main"),
-                buffers: &instance_vb,
-                compilation_options: Default::default(),
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs_main"),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: hdr_color_format,
-                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-                compilation_options: Default::default(),
-            }),
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleList,
-                ..Default::default()
-            },
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: depth_format,
-                depth_write_enabled: false,
-                depth_compare: wgpu::CompareFunction::GreaterEqual,
-                stencil: wgpu::StencilState::default(),
-                bias: wgpu::DepthBiasState::default(),
-            }),
-            multisample: wgpu::MultisampleState::default(),
-            multiview: None,
-            cache: None,
-        });
+        let stencil_equal_keep = wgpu::StencilFaceState {
+            compare: wgpu::CompareFunction::Equal,
+            fail_op: wgpu::StencilOperation::Keep,
+            depth_fail_op: wgpu::StencilOperation::Keep,
+            pass_op: wgpu::StencilOperation::Keep,
+        };
+        let make_pipeline = |label: &'static str, mirror: bool| {
+            let (fmt, stencil) = if mirror {
+                (
+                    crate::shadow::StencilShadowPipeline::STENCIL_FORMAT,
+                    wgpu::StencilState {
+                        front: stencil_equal_keep,
+                        back: stencil_equal_keep,
+                        read_mask: 0xff,
+                        write_mask: 0x00,
+                    },
+                )
+            } else {
+                (depth_format, wgpu::StencilState::default())
+            };
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(&layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vs_main"),
+                    buffers: &instance_vb,
+                    compilation_options: Default::default(),
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some("fs_main"),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: hdr_color_format,
+                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                    compilation_options: Default::default(),
+                }),
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleList,
+                    ..Default::default()
+                },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: fmt,
+                    depth_write_enabled: false,
+                    depth_compare: wgpu::CompareFunction::GreaterEqual,
+                    stencil,
+                    bias: wgpu::DepthBiasState::default(),
+                }),
+                multisample: wgpu::MultisampleState::default(),
+                multiview: None,
+                cache: None,
+            })
+        };
+
+        let pipeline = make_pipeline("Airborne Dust Mote Pipeline", false);
+        let mirror_pipeline = make_pipeline("Airborne Dust Mote Mirror Pipeline", true);
 
         Self {
             pipeline,
+            mirror_pipeline,
             bind_group_layout,
         }
     }

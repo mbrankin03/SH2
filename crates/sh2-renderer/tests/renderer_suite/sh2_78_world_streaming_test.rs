@@ -102,13 +102,24 @@ fn test_retail_music_box_org_mdl_matches_stagemdl_figurine_bones() {
         return;
     }
 
-    // Verify all 5 stage-placed `.mdl` prop paths exist in retail `data/`.
+    // Verify all 16 stage-placed `.mdl` prop paths (and optional `.anm` paths) exist in retail `data/`.
     for kind in [
         StageModelKind::HotelMusicBox,
+        StageModelKind::HotelKey3F,
         StageModelKind::LabyrinthRotatingCube,
+        StageModelKind::LabyrinthFan,
         StageModelKind::LabyrinthElevatorGate,
+        StageModelKind::LabyrinthRope,
+        StageModelKind::LabyrinthCage,
+        StageModelKind::HotelEmployeeElevator,
+        StageModelKind::HotelOtherworldElevator,
+        StageModelKind::RooftopBedFrame,
+        StageModelKind::BfwMansionDoor,
+        StageModelKind::BfwStatueIntact,
+        StageModelKind::BfwStatueMoved,
         StageModelKind::OldManCoin,
         StageModelKind::MariaRestingRoomS3,
+        StageModelKind::AbstractDaddyPistons,
     ] {
         let abs = resolver.data_dir.join(kind.asset_rel_path());
         assert!(
@@ -116,6 +127,14 @@ fn test_retail_music_box_org_mdl_matches_stagemdl_figurine_bones() {
             "Retail stage model asset missing on disk: {}",
             abs.display()
         );
+        if let Some(anm_rel) = kind.anm_rel_path() {
+            let anm_abs = resolver.data_dir.join(anm_rel);
+            assert!(
+                anm_abs.exists(),
+                "Retail stage model .anm missing on disk: {}",
+                anm_abs.display()
+            );
+        }
     }
 
     let bytes = std::fs::read(&org_path).expect("read org.mdl");

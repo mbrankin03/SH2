@@ -26,5 +26,6 @@ mod sh2_366_visual_proof;
 mod sh2_392_draw_env_fog_visual_proof;
 mod sh2_393_stage_predraw_visual_proof;
 mod sh2_394_water_visual_proof;
+mod sh2_395_stagemdl_visual_proof;
 mod stage4_visuals;
 mod stage5_visuals;

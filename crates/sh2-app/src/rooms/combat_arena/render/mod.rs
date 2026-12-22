@@ -114,7 +114,9 @@ pub(super) fn tick_and_render_combat_arena_3d(
     state
         .campaign_stage_props
         .evaluate_transforms_with_clock(Some(clock_bone_z));
-    state.campaign_stage_models.evaluate_transforms();
+    state
+        .campaign_stage_models
+        .evaluate_transforms(dt.as_secs_f32(), is_paused);
     state.campaign_pickups.evaluate_transforms();
 
     // Upload active Lying Figure acid-spit & Hyper Spray mist billboards (`enEfctDrawPoisonFog`

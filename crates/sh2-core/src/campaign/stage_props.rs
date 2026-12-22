@@ -273,6 +273,30 @@ pub fn stage_model_list(stage_id: u16) -> &'static [ModelListEntry] {
     }
 }
 
+/// Returns `true` if `(stage_id, kind)` is dynamically animated and emitted by
+/// [`crate::events::stagemdl::StageModelManager`] so static `Model_List` spawning skips it
+/// and never double-renders the prop (`SH2-395`).
+#[must_use]
+pub const fn is_dynamically_driven_stage_model(stage_id: u16, kind: u16) -> bool {
+    matches!(
+        (stage_id, kind),
+        // Stage 34 (`labyrinth_w`): Rotating Cube (`0x0522`), Fan (`0x0523`), Elevator Gate (`0x0530`)
+        (34, 0x0522 | 0x0523 | 0x0530)
+        // Stage 35 (`labyrinth_e`): Abstract Daddy 24-bone wall pistons (`0x051f`)
+        | (35, 0x051f)
+        // Stage 36 (`labyrinth_n`): 6 Hanging Noose Ropes (`0x041c`) & Prisoner Cage (`0x043a`)
+        | (36, 0x041c | 0x043a)
+        // Stage 40 (`hotel_1f_f`): Lobby Music Box (`0x0524`) & 3F Corridor Key (`0x0747`)
+        | (40, 0x0524 | 0x0747)
+        // Stage 41 (`hotel_2f_f`): Employee Elevator (`0x0556`)
+        | (41, 0x0556)
+        // Stage 43 (`hotel_bf_b`): Otherworld Hotel Elevator (`0x0519`)
+        | (43, 0x0519)
+        // Stage 55 (`wish_1f`): BFW Baldwin Mansion Door (`0x0572`) & Statue swap (`0x0566`/`0x0567`)
+        | (55, 0x0572 | 0x0566 | 0x0567)
+    )
+}
+
 /// Evaluates all visible `Stage_Data::mdl_list` props for `(stage_id, flags, current_room_name)`
 /// across all 58 retail stages (`1..=58`) into `out` (`SH2-246`).
 ///
@@ -302,9 +326,10 @@ pub fn evaluate_stage_model_props_for_room_into(
 
     for (idx, entry) in entries.iter().enumerate() {
         let kind = entry.kind as u16;
-        // `0x051f` (`cda.mdl` Abstract Daddy 24-bone wall pistons) is driven dynamically by
-        // `StageModelManager` (`sh2pc.exe` `0x005814a3..0x0058156b`), so skip static duplication.
-        if kind == 0 || kind == 0x051f || !model_list_entry_visible(entry, flags) {
+        if kind == 0
+            || is_dynamically_driven_stage_model(stage_id, kind)
+            || !model_list_entry_visible(entry, flags)
+        {
             continue;
         }
         let pos = [entry.pos[0], entry.pos[1], entry.pos[2]];

@@ -6,16 +6,17 @@
 //! gated behind `video.enable_fire_heat_haze` and `video.enable_spark_flash_lights`.
 
 use glam::Vec3;
+use sh2_core::ai::creatures::insects::AmbientFlyController;
 use sh2_core::collision::{CollisionWorld, EyeRayMode};
 use sh2_core::combat::{WeaponGrip, SH2_ATTACK_LIST};
 use sh2_core::effects::{
     FirePhenomenon, FxRng, ImpactSparkSystem, ShellCasingSystem, ShellWeaponKind, SmokeSystem,
-    WaterPoolSystem, WaterSplashSystem,
+    SquashedCreeperDecalSystem, WaterPoolSystem, WaterSplashSystem,
 };
 use sh2_renderer::effects::{
     append_fire_phenomenon_quads, append_impact_spark_quads, append_shell_casing_quads,
-    append_smoke_systems_quads, append_water_pool_quads, append_water_splash_quads,
-    solid_white_fx_slot, FxTextureSlot, GpuFxQuad, ShellCasingLighting,
+    append_smoke_systems_quads, append_squashed_creeper_quads, append_water_pool_quads,
+    append_water_splash_quads, solid_white_fx_slot, FxTextureSlot, GpuFxQuad, ShellCasingLighting,
 };
 
 /// `HH_Effect_Object_WaterSplash_Impact_Post` (`SLUS_202.28` `0x0025adc0` line 304):
@@ -43,6 +44,16 @@ pub(crate) struct RuntimeVfxState {
     pub water_pools: WaterPoolSystem,
     /// Active 6-droplet radial water splashes (`Effect2/hh_class_water_splash_phenomenon_00.c`).
     pub water_splashes: WaterSplashSystem,
+    /// Persistent room-scoped squashed Creeper 2D decals (`enEfctSetTYU2D` `0x00150590`).
+    pub squashed_creepers: SquashedCreeperDecalSystem,
+    /// Enemy IDs of Creepers that have already emitted a squashed 2D decal in the current room.
+    pub squashed_creeper_ids: Vec<u32>,
+    /// Ambient room flies (`Enemy/en_fly.c` `0x001db2a0`, `stg_tgs_trial.c:1555`).
+    pub ambient_flies: Vec<AmbientFlyController>,
+    /// Room code for which `ambient_flies` were spawned.
+    pub ambient_fly_room_code: String,
+    /// Prevents re-triggering `EFCTSetDramaDemoAngelaPapa` (`0x0013c360`) on subsequent cutscene frames.
+    pub angela_papa_glass_triggered: bool,
 
     pub fire_additive_scratch: Vec<GpuFxQuad>,
     pub fire_dark_smoke_scratch: Vec<GpuFxQuad>,
@@ -52,6 +63,7 @@ pub(crate) struct RuntimeVfxState {
     pub spark_scratch: Vec<GpuFxQuad>,
     pub water_pool_scratch: Vec<GpuFxQuad>,
     pub water_splash_scratch: Vec<GpuFxQuad>,
+    pub squashed_creeper_scratch: Vec<GpuFxQuad>,
 }
 
 impl RuntimeVfxState {
@@ -65,6 +77,11 @@ impl RuntimeVfxState {
         self.impact_sparks.flashes.clear();
         self.water_pools.ripples.clear();
         self.water_splashes.droplets.clear();
+        self.squashed_creepers.clear();
+        self.squashed_creeper_ids.clear();
+        self.ambient_flies.clear();
+        self.ambient_fly_room_code.clear();
+        self.angela_papa_glass_triggered = false;
     }
 }
 
@@ -241,6 +258,15 @@ pub(crate) fn step_and_build_vfx_quads(
         vfx.water_splashes.step(dt_secs);
         append_water_splash_quads(&vfx.water_splashes, &mut vfx.water_splash_scratch);
     }
+
+    vfx.squashed_creeper_scratch.clear();
+    if !vfx.squashed_creepers.is_empty() {
+        append_squashed_creeper_quads(
+            &vfx.squashed_creepers,
+            shell_lighting,
+            &mut vfx.squashed_creeper_scratch,
+        );
+    }
 }
 
 /// Appends non-empty [`RuntimeVfxState`] GPU batches into `additive_batches` and `alpha_batches`.
@@ -274,6 +300,12 @@ pub(crate) fn push_vfx_draw_batches<'a>(
     }
     if !vfx.water_pool_scratch.is_empty() {
         alpha_batches.push((FxTextureSlot::Water, &vfx.water_pool_scratch));
+    }
+    if !vfx.squashed_creeper_scratch.is_empty() {
+        alpha_batches.push((
+            FxTextureSlot::SquashedCreeper,
+            &vfx.squashed_creeper_scratch,
+        ));
     }
 }
 

@@ -10,7 +10,8 @@
 
 use sh2_core::effects::{
     FirePhenomenon, FlameClassKind, FlameEmitter, ImpactSparkSystem, ShellCasingSystem,
-    SmokeSystem, WaterPoolSystem, WaterSplashDroplet, WaterSplashSystem,
+    SmokeSystem, SquashedCreeperDecal, SquashedCreeperDecalSystem, WaterPoolSystem,
+    WaterSplashDroplet, WaterSplashSystem, SQUASHED_CREEPER_HALF_EXTENT_MM,
 };
 
 use super::{append_shell_casing_cylinder_quads, FxTextureSlot, GpuFxQuad, ShellCasingLighting};
@@ -222,6 +223,38 @@ pub fn append_water_splash_quads(splashes: &WaterSplashSystem, additive_out: &mu
         if d.age < d.life {
             additive_out.push(water_splash_droplet_to_quad(d));
         }
+    }
+}
+
+/// Appends all active squashed Creeper 2D floor decal quads from [`SquashedCreeperDecalSystem`]
+/// (`enEfctDrawTYU2D` `SLUS_202.28` `0x00150630`) into `alpha_out` (for
+/// [`FxTextureSlot::SquashedCreeper`], `pic/effect/msi00.tbn2`).
+pub fn append_squashed_creeper_quads(
+    system: &SquashedCreeperDecalSystem,
+    lighting: &ShellCasingLighting,
+    alpha_out: &mut Vec<GpuFxQuad>,
+) {
+    alpha_out.reserve(system.decals.len());
+    for decal in &system.decals {
+        let rot = glam::Mat3::from_rotation_y(decal.rot_rad.y)
+            * glam::Mat3::from_rotation_x(decal.rot_rad.x)
+            * glam::Mat3::from_rotation_z(decal.rot_rad.z);
+        let right = rot * glam::Vec3::new(SQUASHED_CREEPER_HALF_EXTENT_MM, 0.0, 0.0);
+        let forward = rot * glam::Vec3::new(0.0, 0.0, SQUASHED_CREEPER_HALF_EXTENT_MM);
+        let spot_ratio = if lighting.spotlight.enabled {
+            sh2_core::lighting::spotlight_color_ratio(&lighting.spotlight, decal.pos_mm)
+        } else {
+            0.0
+        };
+        let color_alpha =
+            SquashedCreeperDecal::eval_lit_rgba(lighting.ambient_rgb, [1.0, 1.0, 1.0], spot_ratio);
+        alpha_out.push(GpuFxQuad {
+            pos_mode: [decal.pos_mm.x, decal.pos_mm.y, decal.pos_mm.z, 1.0],
+            basis_x: [right.x, right.y, right.z, 0.0],
+            basis_y: [forward.x, forward.y, forward.z, 0.0],
+            uv_rect: [0.0, 0.0, 1.0, 1.0],
+            color_alpha,
+        });
     }
 }
 

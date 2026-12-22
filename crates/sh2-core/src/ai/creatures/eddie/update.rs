@@ -195,6 +195,7 @@ impl EddieController {
                 0 => {
                     self.anim_finished = false;
                     if self.ammo == 0 {
+                        self.cartridge_eject_fx_event = true;
                         self.sub_state = 5;
                     } else {
                         self.add_afford(idx);
@@ -210,6 +211,7 @@ impl EddieController {
                         self.anim_finished = false;
                         self.ammo = self.ammo.saturating_sub(1);
                         self.punch_count = 0;
+                        self.gun_fire_fx_event = true;
                         self.sub_state = 3;
                     }
                 }
@@ -336,6 +338,7 @@ impl EddieController {
                         if self.anim_finished {
                             self.anim_finished = false;
                             self.ammo = self.ammo.saturating_sub(1);
+                            self.gun_fire_fx_event = true;
                             self.sub_state = 6;
                         }
                     }
@@ -360,7 +363,12 @@ impl EddieController {
                         }
                         if player_blocks_door && door_dist < 1500.0 {
                             self.anim_finished = false;
-                            self.sub_state = if self.ammo == 0 { 3 } else { 5 };
+                            if self.ammo == 0 {
+                                self.cartridge_eject_fx_event = true;
+                                self.sub_state = 3;
+                            } else {
+                                self.sub_state = 5;
+                            }
                             return;
                         }
                         self.turn_towards(door_dir, EDB_TURN_STEP_RAD * ticks);

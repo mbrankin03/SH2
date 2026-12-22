@@ -484,5 +484,8 @@ impl Ps2FadeKind {
     }
 }
 
+pub mod dark_blur;
+pub use dark_blur::{FilterDarkBlurParams, RR91_GLOW_SOFT_PARAMS};
+
 #[cfg(test)]
 mod tests;

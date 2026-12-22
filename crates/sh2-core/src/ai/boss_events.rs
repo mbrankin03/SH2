@@ -111,6 +111,48 @@ impl AiSubsystem {
         enemy.receive_hyper_spray_hit(effective_atk, color, difficulty)
     }
 
+    /// Returns `true` when any active boss is in a PS2 `enSetBlur()` (`SLUS_202.28` `0x00146c30`
+    /// -> `sh2gfw_Set_FilterBlur(0x60)` `0x0017ae50`) gameplay death/slow-motion blur window.
+    ///
+    /// Covers all 4 binary callers of `enSetBlur()` in `SLUS_202.28` (`en_common.c:3695`):
+    /// - **Abstract Daddy Boss** (`en_pap.c`): `enPAPCtrlDamage` (`0x0015b580:830-835`) when
+    ///   `is_boss && hp <= 0.0`, and `enPAPCtrlDown` (`0x0015baf0:922-926,1057-1061`) -> `LastMove`,
+    ///   cleared by `enResetFilter()` in `enPAPCtrlLastMove` (`0x0015c430:1154-1155`).
+    /// - **Flesh Lips** (`en_ike.c`): `enIKECtrlDead` (`0x00153a70:906-909`) when the last Flesh
+    ///   Lips dies (`sub_state` in `{2, 4, 6}` before `battle_cleared_event` at `sub_state == 7`).
+    /// - **Eddie Boss Room 2** (`en_edb.c`): `enEDBCtrlDead` (`0x0014c750:1521-1532`), active for
+    ///   `0x5a` (`90`) 30 Hz ticks until `enResetFilter()` clears it.
+    /// - **Mary/Maria Final Boss** (`en_bos.c`): `enBOSCtrlDead` (`0x00140820:591-600`) Phase 1
+    ///   death, active for `0x3c` (`60`) 30 Hz ticks until `enResetFilter()` clears it.
+    #[must_use]
+    pub fn is_boss_death_blur_active(&self) -> bool {
+        use crate::ai::creatures::abstract_daddy::PapState;
+        use crate::ai::creatures::eddie::EdbState;
+        use crate::ai::creatures::flesh_lips::IkeState;
+        use crate::ai::creatures::mary::BosState;
+
+        self.enemies.iter().any(|enemy| match &enemy.controller {
+            ActiveEnemy::AbstractDaddy(e) => {
+                e.is_boss
+                    && ((e.state == PapState::Damage && e.stats.health <= 0.0)
+                        || e.state == PapState::LastMove)
+            }
+            ActiveEnemy::FleshLips(e) => {
+                e.state == IkeState::Dead && matches!(e.sub_state, 2 | 4 | 6)
+            }
+            ActiveEnemy::Eddie(e) => {
+                e.state == EdbState::Dead && e.sub_state == 1 && e.timer_ticks > 0.0
+            }
+            ActiveEnemy::MaryBoss(e) => {
+                !e.is_phase2_floor
+                    && e.state == BosState::Dead
+                    && e.sub_state == 1
+                    && e.timer_ticks > 0.0
+            }
+            _ => false,
+        })
+    }
+
     /// Poll and clear one-shot boss completion events emitted by active boss controllers.
     pub fn consume_boss_events(&mut self) -> AiBossEvents {
         let mut events = AiBossEvents::default();
@@ -165,6 +207,70 @@ impl AiSubsystem {
             }
         }
         events
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ai::creatures::abstract_daddy::{AbstractDaddyController, PapState};
+    use crate::ai::creatures::eddie::{EdbState, EddieController};
+    use crate::ai::creatures::flesh_lips::{FleshLipsController, IkeState};
+    use crate::ai::creatures::mary::{BosState, MaryBossController};
+    use crate::ai::enemy_actor::EnemyActor;
+    use crate::ai::DifficultyLevel;
+    use glam::Vec3;
+
+    #[test]
+    fn boss_death_blur_matches_all_four_slus_en_set_blur_callers() {
+        let mut ai = AiSubsystem::default();
+        assert!(!ai.is_boss_death_blur_active());
+
+        // 1. Abstract Daddy Boss (`en_pap.c:832,923,1058`): only when `is_boss == true`.
+        let mut pap =
+            AbstractDaddyController::new(1, Vec3::ZERO, 0.0, true, DifficultyLevel::Normal);
+        pap.state = PapState::LastMove;
+        ai.enemies = vec![EnemyActor::new(ActiveEnemy::AbstractDaddy(pap))];
+        assert!(ai.is_boss_death_blur_active());
+        if let ActiveEnemy::AbstractDaddy(ref mut e) = ai.enemies[0].controller {
+            e.is_boss = false;
+        }
+        assert!(!ai.is_boss_death_blur_active());
+
+        // 2. Flesh Lips (`en_ike.c:907`): `IkeState::Dead` with `sub_state in {2, 4, 6}`.
+        let mut ike = FleshLipsController::new(2, Vec3::ZERO, 0.0, DifficultyLevel::Normal);
+        ike.state = IkeState::Dead;
+        ike.sub_state = 2;
+        ai.enemies = vec![EnemyActor::new(ActiveEnemy::FleshLips(ike))];
+        assert!(ai.is_boss_death_blur_active());
+        if let ActiveEnemy::FleshLips(ref mut e) = ai.enemies[0].controller {
+            e.sub_state = 7;
+        }
+        assert!(!ai.is_boss_death_blur_active());
+
+        // 3. Eddie Room 2 (`en_edb.c:1524`): `EdbState::Dead`, `sub_state == 1`, `timer_ticks > 0`.
+        let mut edb = EddieController::new(3, Vec3::ZERO, 0.0, true, DifficultyLevel::Normal);
+        edb.state = EdbState::Dead;
+        edb.sub_state = 1;
+        edb.timer_ticks = 90.0;
+        ai.enemies = vec![EnemyActor::new(ActiveEnemy::Eddie(edb))];
+        assert!(ai.is_boss_death_blur_active());
+        if let ActiveEnemy::Eddie(ref mut e) = ai.enemies[0].controller {
+            e.timer_ticks = 0.0;
+        }
+        assert!(!ai.is_boss_death_blur_active());
+
+        // 4. Mary/Maria Final Boss Phase 1 (`en_bos.c:593`): `!is_phase2_floor`, `Dead`, `sub 1`, `timer > 0`.
+        let mut bos = MaryBossController::new(4, Vec3::ZERO, 0.0, false, DifficultyLevel::Normal);
+        bos.state = BosState::Dead;
+        bos.sub_state = 1;
+        bos.timer_ticks = 60.0;
+        ai.enemies = vec![EnemyActor::new(ActiveEnemy::MaryBoss(bos))];
+        assert!(ai.is_boss_death_blur_active());
+        if let ActiveEnemy::MaryBoss(ref mut e) = ai.enemies[0].controller {
+            e.is_phase2_floor = true;
+        }
+        assert!(!ai.is_boss_death_blur_active());
     }
 }
 

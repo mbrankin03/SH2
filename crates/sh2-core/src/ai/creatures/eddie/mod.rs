@@ -75,6 +75,10 @@ pub struct EddieController {
     pub room1_escaped_event: bool,
     /// Set when Room 2 death finishes (`_DAT_0112645c |= 0x400000`).
     pub room2_dead_event: bool,
+    /// One-shot VFX event: Eddie fired revolver (`enEDBSetGunFire` `0x0014d780` -> `EFCTSetGunFireEddie` `0x0013c0d0`).
+    pub gun_fire_fx_event: bool,
+    /// One-shot VFX event: Eddie ejected 6 revolver casings on reload (`enEDBSetCartridge` `0x0014d8a0` -> `EFCTSetDischargeCartridgeEddie` `0x00222940`).
+    pub cartridge_eject_fx_event: bool,
 }
 
 impl EddieController {
@@ -117,7 +121,42 @@ impl EddieController {
             active_attack_id: None,
             room1_escaped_event: false,
             room2_dead_event: false,
+            gun_fire_fx_event: false,
+            cartridge_eject_fx_event: false,
         }
+    }
+
+    /// Computes Eddie's revolver muzzle world position and horizontal aim direction
+    /// (`enEDBSetGunFire` `SLUS_202.28` `0x0014d780`, `Enemy/en_edb.c:2081-2132`):
+    /// midpoint of bones `0x1e` (`30`) and `0x1f` (`31`), plus local `(0.0, -75.0, +225.0)` mm,
+    /// rotated by Eddie's Y yaw (`+0x34`) and added to `self.position` (`+0x20`).
+    #[must_use]
+    pub fn gun_fire_world_pose(&self, bone_30_local: Vec3, bone_31_local: Vec3) -> (Vec3, Vec3) {
+        let local = (bone_30_local + bone_31_local) * 0.5 + Vec3::new(0.0, -75.0, 225.0);
+        let (sin_y, cos_y) = self.yaw.sin_cos();
+        let rotated = Vec3::new(
+            local.x * cos_y + local.z * sin_y,
+            local.y,
+            -local.x * sin_y + local.z * cos_y,
+        );
+        let dir = Vec3::new(rotated.x, 0.0, rotated.z).normalize_or(Vec3::new(sin_y, 0.0, cos_y));
+        (self.position + rotated, dir)
+    }
+
+    /// Computes Eddie's revolver reload casing ejection world position
+    /// (`enEDBSetCartridge` `SLUS_202.28` `0x0014d8a0`, `Enemy/en_edb.c:2137-2161`):
+    /// bone `0x1f` (`31`) plus local `(0.0, -40.0, +60.0)` mm, rotated by Eddie's Y yaw (`+0x34`)
+    /// and added to `self.position` (`+0x20`).
+    #[must_use]
+    pub fn cartridge_eject_world_pos(&self, bone_31_local: Vec3) -> Vec3 {
+        let local = bone_31_local + Vec3::new(0.0, -40.0, 60.0);
+        let (sin_y, cos_y) = self.yaw.sin_cos();
+        let rotated = Vec3::new(
+            local.x * cos_y + local.z * sin_y,
+            local.y,
+            -local.x * sin_y + local.z * cos_y,
+        );
+        self.position + rotated
     }
 
     /// Walk speed in mm/s (`enEDBGetWalkSpeed` `SLUS 0x0014d9f0` / `sh2pc 0x004b1050`).

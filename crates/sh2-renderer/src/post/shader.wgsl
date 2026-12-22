@@ -30,6 +30,7 @@ const POST_FLAG_FIRE_HEAT_HAZE: u32 = 4u;
 const POST_FLAG_SH2EE_NOISE: u32 = 8u;
 const POST_FLAG_FILTER_RETAIN: u32 = 16u;
 const POST_FLAG_VIRTUAL_PS2_GRAIN: u32 = 32u;
+const POST_FLAG_DARK_BLUR: u32 = 64u;
 
 // PS2 `sh2gfw_SendDraw_Noise` (`0x00177f30`) & `Noise_and_FontDraw` (`0x0019ff70`) GS constants:
 // - `noise_clut` (`0x002ab5c0`): 16-entry PSMT4 CLUT with RGB = `0x00` or `0x18` (`24 / 255.0`).
@@ -233,13 +234,22 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
         hdr_color = acc;
     }
 
-    // 0c. PS2 `sh2gfw_Filter_Blur` (`0x00177440` / `enSetBlur` `0x00146c30` `param_2 = 0x60`):
-    //     Temporal previous-frame feedback (`sh2gfw_GetNowDispFBP`) blended with GS `ALPHA_1 = 0x44`
-    //     (`A=Cs, B=Cd, C=As, D=Cd` => `dst = mix(dst, prev_frame, As / 128.0)`).
+    // 0c. PS2 `sh2gfw_Filter_Blur` (`0x00177440` / `enSetBlur` `0x00146c30` `param_2 = 0x60`)
+    //     and `sh2gfw_Filter_Dark_Blur` (`0x00177680`, `TEST_1 = (aref << 4) | 0x38007`, `ATST = 3 LEQUAL`):
+    //     Temporal previous-frame feedback (`sh2gfw_GetNowDispFBP`) blended with GS `ALPHA_1 = 0x44` / `0x64`
+    //     (`dst = mix(dst, prev_frame, alpha)`). When `POST_FLAG_DARK_BLUR` is set, only pixels with
+    //     PS2 luminance (`0.3*R + 0.6*G + 0.1*B`) `<= photo_params.y` (`aref / 255.0`) retain trails.
     if (post.motion_blur_strength > 0.001 && post.frame_count > 0u) {
         let mb_alpha = clamp(post.motion_blur_strength, 0.0, 1.0);
-        let prev_rgb = textureLoad(prev_frame_in, pixel_coords, 0).rgb;
-        hdr_color = mix(hdr_color, prev_rgb, mb_alpha);
+        var apply_blur = true;
+        if ((post.flags & POST_FLAG_DARK_BLUR) != 0u) {
+            let luma = dot(hdr_color, vec3<f32>(0.3, 0.6, 0.1));
+            apply_blur = luma <= post.photo_params.y;
+        }
+        if (apply_blur) {
+            let prev_rgb = textureLoad(prev_frame_in, pixel_coords, 0).rgb;
+            hdr_color = mix(hdr_color, prev_rgb, mb_alpha);
+        }
     }
 
     // 1. Optional ACES tonemapping (`native-upgrade`) vs strict 1:1 Vanilla PS2 linear clamp

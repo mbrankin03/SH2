@@ -68,6 +68,7 @@ mod renderer_suite {
     mod sh2_360_dark_character_parity_test;
     mod sh2_361_packed_atlas_seam_test;
     mod sh2_397_shadows_and_mirror_visual_proof;
+    mod sh2_398_vfx_and_post_visual_proof;
     mod sh2_78_world_streaming_test;
     mod sh2_79_blood_effects_test;
     mod sh2_80_lake_water_test;

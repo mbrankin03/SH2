@@ -271,6 +271,7 @@ pub(crate) fn redraw_frame(state: &mut AppState) {
         rooms::combat_arena::render::update_post_process_uniforms(
             state,
             grain_intensity,
+            dt_sec,
             is_viewer,
             is_grapple_room,
         );

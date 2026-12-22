@@ -15,7 +15,10 @@
 //! - `BoatMaskPipeline` <- `pic/effect/boatmask.tbn2` (`_TextureInfomeation_Table[0x14]`)
 
 use sh2_assets::formats::TextureLoader;
-use sh2_core::effects::{BOATMASK_TEXTURE_FALLBACK_PATH, BOATMASK_TEXTURE_PATH};
+use sh2_core::effects::{
+    BOATMASK_TEXTURE_FALLBACK_PATH, BOATMASK_TEXTURE_PATH, SQUASHED_CREEPER_TEX_FALLBACK_PATH,
+    SQUASHED_CREEPER_TEX_PATH,
+};
 use sh2_renderer::effects::{
     FxTextureSlot, FIRE_FX_ATLAS_FALLBACK_PATH, FIRE_FX_ATLAS_PATH, SPARK_FX_ATLAS_PATH,
     WATER_POOL_FX_ATLAS_FALLBACK_PATH, WATER_POOL_FX_ATLAS_PATH, WATER_SPLASH_FX_ATLAS_PATH,
@@ -45,7 +48,7 @@ pub(super) fn upload_vfx_sheets_and_boatmask(
     prefer_sh2ee: bool,
     apply_4k: bool,
 ) {
-    let fx_slots: [(FxTextureSlot, &str, &[&str]); 4] = [
+    let fx_slots: [(FxTextureSlot, &str, &[&str]); 5] = [
         (
             FxTextureSlot::Fire,
             "Fire",
@@ -75,6 +78,14 @@ pub(super) fn upload_vfx_sheets_and_boatmask(
             FxTextureSlot::Spark,
             "ImpactSpark",
             &[SPARK_FX_ATLAS_PATH, "etc/effect/spark.tbn2"],
+        ),
+        (
+            FxTextureSlot::SquashedCreeper,
+            "SquashedCreeper",
+            &[
+                SQUASHED_CREEPER_TEX_PATH,
+                SQUASHED_CREEPER_TEX_FALLBACK_PATH,
+            ],
         ),
     ];
 

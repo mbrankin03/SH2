@@ -14,6 +14,7 @@ pub mod blood;
 pub mod boatmask;
 pub mod broken_glass;
 pub mod combat_fx;
+pub mod creeper_decal;
 pub mod fire_smoke;
 pub mod forest_water;
 pub mod gun_fx;
@@ -49,7 +50,12 @@ pub use broken_glass::{
 };
 pub use combat_fx::{
     ImpactSpark, ImpactSparkSystem, ShellCasing, ShellCasingSystem, ShellWeaponKind,
-    SparkFlashLight,
+    SparkFlashLight, EDDIE_REVOLVER_CASING_COUNT,
+};
+pub use creeper_decal::{
+    SquashedCreeperDecal, SquashedCreeperDecalSystem, MAX_SQUASHED_CREEPER_DECALS,
+    SQUASHED_CREEPER_HALF_EXTENT_MM, SQUASHED_CREEPER_TEX_FALLBACK_PATH,
+    SQUASHED_CREEPER_TEX_INDEX, SQUASHED_CREEPER_TEX_PATH, SQUASHED_CREEPER_Y_OFFSET_MM,
 };
 pub use fire_smoke::{
     FireEmber, FirePhenomenon, FlameClassKind, FlameEmitter, FlameInitParams, FlameParticle,

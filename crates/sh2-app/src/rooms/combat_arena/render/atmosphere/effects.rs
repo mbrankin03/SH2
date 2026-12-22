@@ -209,16 +209,20 @@ pub(super) fn update_world_effects(
     );
 }
 
-/// Uploads per-frame post-processing uniforms (DoF, film grain, brightness, tonemapping) to GPU.
+/// Uploads per-frame post-processing uniforms (DoF, `enSetBlur` boss motion blur, `Swap_GlowSoft`
+/// Room 312 bloom, `POST_FLAG_FIRE_HEAT_HAZE`, `POST_FLAG_FILTER_RETAIN`, film grain, brightness,
+/// and tonemapping) to GPU (`SH2-105`, `SH2-136`, `SH2-398`).
 pub(crate) fn update_post_process_uniforms(
     state: &mut AppState,
     grain_intensity: f32,
+    dt_sec: f32,
     is_viewer: bool,
     is_grapple_room: bool,
 ) {
     let det_fog_time = state.fog_uniforms.time;
     let video = &state.menu_ctrl.options_menu.original_config.video;
     let dof_enabled = video.depth_of_field;
+    let current_room = state.sim_core.scenario.current_room.as_str();
     let (dof_tap_offset_px, dof_strength, dof_focus_params, motion_blur_strength) =
         if is_viewer || is_grapple_room {
             ([1.0 / 3.0, 2.0 / 3.0], 0.0, [0.0; 4], 0.0)
@@ -249,7 +253,30 @@ pub(crate) fn update_post_process_uniforms(
                 )
             }
         } else {
-            ([1.0 / 3.0, 2.0 / 3.0], 0.0, [0.0; 4], 0.0)
+            // Gameplay `enSetBlur()` (`SLUS_202.28` `0x00146c30` -> `sh2gfw_Set_FilterBlur(0x60)`
+            // `0x0017ae50`) for boss deaths (`en_pap`, `en_ike`, `en_edb`, `en_bos`).
+            let gameplay_blur = if state.combat_arena.ai.is_boss_death_blur_active() {
+                sh2_renderer::post::ps2_filter_blur_alpha_for_dt(
+                    sh2_renderer::post::PS2_FILTER_BLUR_EN_ALPHA_U8,
+                    dt_sec,
+                )
+            } else {
+                0.0
+            };
+            ([1.0 / 3.0, 2.0 / 3.0], 0.0, [0.0; 4], gameplay_blur)
+        };
+
+    // Hotel Room 312 (`rr91`, `sh2pc.exe` `0x00578f80`) PS2 `sh2gfw_Swap_GlowSoft` (`0x00178d60`).
+    let (glow_threshold, glow_strength, glow_step_px) =
+        if !is_viewer && !is_grapple_room && current_room.eq_ignore_ascii_case("rr91") {
+            let p = sh2_renderer::post::RR91_GLOW_SOFT_PARAMS;
+            (
+                f32::from(p.aref) / 255.0,
+                f32::from(p.blend_alpha) / 128.0,
+                p.step_param as f32 * 0.25,
+            )
+        } else {
+            (0.0, 0.0, 0.0)
         };
 
     let in_hdr_wizard =
@@ -265,6 +292,31 @@ pub(crate) fn update_post_process_uniforms(
     let mut post_flags = sh2_renderer::post::POST_FLAG_PS2_LCG_NOISE;
     if video.aces_tonemapping {
         post_flags |= sh2_renderer::post::POST_FLAG_ACES_TONEMAP;
+    }
+    // `native-upgrade` refractive fire heat haze in Angela's burning staircase (`ru21`),
+    // strictly gated behind `video.enable_fire_heat_haze` (cleared in Vanilla PS2 mode).
+    if !is_viewer
+        && !is_grapple_room
+        && super::super::vfx::is_hotel_fire_room(current_room)
+        && video.enable_fire_heat_haze
+    {
+        post_flags |= sh2_renderer::post::POST_FLAG_FIRE_HEAT_HAZE;
+    }
+    // PS2 `sh2gfw_Set_PauseRetain` (`0x0017ae90`, `pause.c:108,213`) -> `sh2gfw_Filter_Retain`
+    // (`0x00179b10`): freezes the displayed framebuffer while the in-game Pause menu is open
+    // (disabled while Options/HDR Wizard/Photo Mode/Dev Console is open so live previews update).
+    #[cfg(feature = "dev-tools")]
+    let pause_retain_blocked_by_dev =
+        state.photo_mode.active || state.bug_reporter.is_open || state.dev_console.is_open;
+    #[cfg(not(feature = "dev-tools"))]
+    let pause_retain_blocked_by_dev = false;
+    if !is_viewer
+        && !is_grapple_room
+        && !pause_retain_blocked_by_dev
+        && state.menu_ctrl.pause_menu.is_open
+        && state.menu_ctrl.pause_menu.sub_phase != sh2_ui::pause::PauseSubPhase::InOptionsMenu
+    {
+        post_flags |= sh2_renderer::post::POST_FLAG_FILTER_RETAIN;
     }
     match video.film_grain_style {
         sh2_core::config::FilmGrainStyle::Ps2Classic448p => {}
@@ -343,6 +395,9 @@ pub(crate) fn update_post_process_uniforms(
             dof_strength,
             motion_blur_strength,
             flags: post_flags,
+            glow_threshold,
+            glow_strength,
+            glow_step_px,
             dof_focus_params,
             photo_params: [vignette_strength, 0.0, 0.0, 0.0],
             ..sh2_renderer::post::PostUniforms::default()

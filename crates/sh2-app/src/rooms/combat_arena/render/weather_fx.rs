@@ -36,6 +36,8 @@ pub(crate) fn update_weather_and_lens_flare(
     let vh = state.render_ctx.config.height.max(1) as f32;
     let aspect = vw / vh;
 
+    super::vfx_spawners::poll_runtime_vfx_spawners(state, dt_secs);
+
     update_rain(
         state,
         dt_secs,
@@ -222,6 +224,10 @@ fn update_broken_glass(
             state.insect_quad_scratch.extend_from_slice(&pair);
         }
     }
+    super::vfx_spawners::append_ambient_fly_quads(
+        &state.vfx.ambient_flies,
+        &mut state.insect_quad_scratch,
+    );
 
     // Collect active `Effect/ef_stage.c` GunFire (12-vane) & GunSmoke (3-layer) additive quads
     // into `GUN_FX_TEXTURE_SLOT` (`FxTextureSlot::Smoke`, `playable0.tbn2`, `SH2-268`).

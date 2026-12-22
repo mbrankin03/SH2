@@ -7,6 +7,7 @@ mod scene;
 mod simulation;
 pub(crate) mod skinning;
 pub(crate) mod vfx;
+pub(crate) mod vfx_spawners;
 mod visibility;
 mod weather_fx;
 
@@ -155,7 +156,7 @@ pub(super) fn tick_and_render_combat_arena_3d(
         .video
         .grain_intensity as f32)
         / 100.0;
-    update_post_process_uniforms(state, grain_intensity, false, false);
+    update_post_process_uniforms(state, grain_intensity, dt_sec, false, false);
 
     // 5. Submit 3D map, skeletal meshes (plus full-body planar mirror reflections in RestroomStart), and optional collision wireframe overlay
     scene::submit_scene_draw(state, is_in_game, player_pos);

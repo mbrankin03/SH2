@@ -60,6 +60,10 @@ pub struct ShellCasingSystem {
     pub shells: Vec<ShellCasing>,
 }
 
+/// Number of revolver casings ejected simultaneously by Eddie (`EFCTSetDischargeCartridgeEddie`
+/// `SLUS_202.28` `0x00222940`, `ef_cartridge.c:219`: `for (iVar6 = 0; iVar6 < 6; iVar6++)`).
+pub const EDDIE_REVOLVER_CASING_COUNT: usize = 6;
+
 impl ShellCasingSystem {
     /// Spawns an ejected shell casing (`EFCTSetDischargeCartridge` `0x00222420`).
     pub fn spawn_shell(&mut self, origin: Vec3, weapon: ShellWeaponKind, rng: &mut FxRng) {
@@ -89,6 +93,43 @@ impl ShellCasingSystem {
             moving: true,
             alive: true,
         });
+    }
+
+    /// Spawns 6 ejected revolver shell casings for Eddie's reload (`EFCTSetDischargeCartridgeEddie`
+    /// `SLUS_202.28` `0x00222940`, `Effect/ef_cartridge.c:191-285`):
+    /// - Vertical spawn jitter: `pos.y += (shRandF() - 0.5) * 500.0 / 5.0` (`±50.0` mm)
+    /// - Local horizontal velocity: `vx, vz = (shRandF() - 0.5) * 500.0 / 3.0`, `vy = 0.0`,
+    ///   rotated around Y by `yaw`
+    /// - Angular velocity: `(shRandF() - 9.075712, 0.0, shRandF() + 7.330383)` rad/s
+    /// - Lifetime: `2.0` seconds (`shGetFPS() * 2.0`), `ShellWeaponKind::Handgun` (`1`).
+    pub fn spawn_eddie_revolver_casings(&mut self, origin: Vec3, yaw: f32, rng: &mut FxRng) {
+        let (sin_y, cos_y) = yaw.sin_cos();
+        for _ in 0..EDDIE_REVOLVER_CASING_COUNT {
+            let y_jitter = ((rng.next_f32() - 0.5) * 500.0) / 5.0;
+            let ang_x = rng.next_f32() - 9.075_712;
+            let ang_z = rng.next_f32() + 7.330_383;
+            let vx_local = ((rng.next_f32() - 0.5) * 500.0) / 3.0;
+            let vz_local = ((rng.next_f32() - 0.5) * 500.0) / 3.0;
+            let vel = Vec3::new(
+                vx_local * cos_y + vz_local * sin_y,
+                0.0,
+                -vx_local * sin_y + vz_local * cos_y,
+            );
+            if self.shells.len() >= MAX_SHELL_CASINGS {
+                let excess = self.shells.len() + 1 - MAX_SHELL_CASINGS;
+                self.shells.drain(0..excess);
+            }
+            self.shells.push(ShellCasing {
+                pos: Vec3::new(origin.x, origin.y + y_jitter, origin.z),
+                vel,
+                rot_rad: Vec3::ZERO,
+                ang_vel: Vec3::new(ang_x, 0.0, ang_z),
+                weapon: ShellWeaponKind::Handgun,
+                life_ticks: 2.0,
+                moving: true,
+                alive: true,
+            });
+        }
     }
 
     /// Steps shell physics against `floor_y_mm` (`efCartridgeDischargeDisp` `0x00222bf0`).
@@ -316,5 +357,20 @@ mod tests {
         }
         assert_eq!(sparks.sparks.len(), MAX_IMPACT_SPARKS);
         assert_eq!(sparks.flashes.len(), MAX_IMPACT_SPARK_FLASHES);
+    }
+
+    #[test]
+    fn eddie_revolver_casings_spawn_six_shells_per_slus_00222940() {
+        let mut rng = FxRng::new(0xED01);
+        let mut sys = ShellCasingSystem::default();
+        let origin = Vec3::new(1000.0, -900.0, 2000.0);
+        sys.spawn_eddie_revolver_casings(origin, 0.5, &mut rng);
+        assert_eq!(sys.shells.len(), EDDIE_REVOLVER_CASING_COUNT);
+        for s in &sys.shells {
+            assert_eq!(s.weapon, ShellWeaponKind::Handgun);
+            assert!((s.life_ticks - 2.0).abs() < 1e-6);
+            assert!((s.pos.y - origin.y).abs() <= 50.0 + 1e-4);
+            assert_eq!(s.vel.y, 0.0);
+        }
     }
 }

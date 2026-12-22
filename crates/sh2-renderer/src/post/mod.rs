@@ -30,12 +30,12 @@ pub use hdr_wizard_scenes::{
 pub use ps2_filters::{
     compute_swap_soft_9pass_kernel_7x7, compute_swap_tap_offsets_12_4,
     decode_ps2_noise_clut_128x128, ps2_brightness_byte, ps2_brightness_scale,
-    ps2_filter_blur_alpha_for_dt, sample_ps2_noise_tiled_4x4, FilterRetainState, Ps2FadeKind,
-    Ps2NoiseGenerator, SwapGlowSoftParams, SwapSoftParams, SwapSoftTestMode,
-    GS_FILTER_RETAIN_ALPHA_1, PS2_BRIGHTNESS_LUT_U8, PS2_BRIGHTNESS_NEUTRAL_U8,
+    ps2_filter_blur_alpha_for_dt, sample_ps2_noise_tiled_4x4, FilterDarkBlurParams,
+    FilterRetainState, Ps2FadeKind, Ps2NoiseGenerator, SwapGlowSoftParams, SwapSoftParams,
+    SwapSoftTestMode, GS_FILTER_RETAIN_ALPHA_1, PS2_BRIGHTNESS_LUT_U8, PS2_BRIGHTNESS_NEUTRAL_U8,
     PS2_FILTER_BLUR_EN_ALPHA_U8, PS2_FILTER_CMD_PAUSE_RETAIN, PS2_NOISE_BLEND_FIX,
     PS2_NOISE_CLUT_RGB, PS2_NOISE_LCG_INC, PS2_NOISE_LCG_MUL, PS2_NOISE_TEX_SIZE,
-    PS2_NOISE_TILE_GRID, PS2_NOISE_VERTEX_RGB,
+    PS2_NOISE_TILE_GRID, PS2_NOISE_VERTEX_RGB, RR91_GLOW_SOFT_PARAMS,
 };
 pub use smaa::{compute_smaa_trapezoid_area, SmaaPipeline, SmaaQuality, SmaaUniforms};
 
@@ -65,6 +65,11 @@ pub const POST_FLAG_FILTER_RETAIN: u32 = 1 << 4;
 /// SH2:EE warm `0xde99` film grain (`1/7.4` attenuation) in resolution-independent virtual PS2
 /// `448p` texel coordinates with a soft 5-tap bilinear kernel (`native-upgrade`, `SH2-86`).
 pub const POST_FLAG_VIRTUAL_PS2_GRAIN: u32 = 1 << 5;
+
+/// Bitflag in [`PostUniforms::flags`]: gates temporal motion blur (`motion_blur_strength`) by
+/// PS2 `sh2gfw_Filter_Dark_Blur` (`SLUS_202.28` `0x00177680`, `TEST_1 = (aref << 4) | 0x38007`,
+/// `ATST = 3 LEQUAL`) using `photo_params[1]` as the normalized darkness threshold (`aref / 255.0`).
+pub const POST_FLAG_DARK_BLUR: u32 = 1 << 6;
 
 /// Uniform buffer payload passed to the post-processing compute shader (`SH2-105`, `SH2-136`, `SH2-89`).
 ///

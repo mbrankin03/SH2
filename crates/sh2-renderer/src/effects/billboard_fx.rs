@@ -19,7 +19,7 @@ use sh2_core::effects::{
 pub const MAX_GPU_FX_QUADS: usize = 2048;
 
 /// Number of per-sheet texture bind-group slots for [`BillboardFxPipeline`].
-pub const FX_TEXTURE_SLOT_COUNT: usize = 8;
+pub const FX_TEXTURE_SLOT_COUNT: usize = 9;
 
 /// Texture sheet slot for [`BillboardFxPipeline`] per-batch bind-group switching.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,6 +36,9 @@ pub enum FxTextureSlot {
     /// Untextured 1×1 opaque white texture for flat-shaded brass shell casings (`ef_cartridge.c`
     /// `PRIM = 0x24`) and native-upgrade fire embers (`SH2-283`).
     SolidWhite = 7,
+    /// `data/pic/effect/msi00.tbn2` squashed Creeper 2D floor decal (`enEfctSetTYU2DTex`
+    /// `SLUS_202.28` `0x00150b10` index `0x13`, `SH2-398`).
+    SquashedCreeper = 8,
 }
 
 /// Recorded draw range `(slot, first_instance, instance_count)` for a single `.tbn2` sheet.

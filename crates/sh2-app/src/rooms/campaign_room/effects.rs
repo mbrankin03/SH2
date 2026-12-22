@@ -147,9 +147,24 @@ impl CampaignRoomController {
             &effects.active_stage_props,
             active_tex_quality,
         );
+        // Exclude any `StageModelInstance` whose `model_kind_id` is already owned by
+        // `effects.active_npcs` (e.g. Stage 20 Maria Resting Room S3 `0x0106`, where
+        // `campaign_npcs` renders her `0x0d49` pose and casts her `.kg1` shadow volume)
+        // so the model is never double-rendered (`SH2-395`).
+        let deduped_stage_models: Vec<_> = effects
+            .active_stage_models
+            .iter()
+            .filter(|m| {
+                !effects
+                    .active_npcs
+                    .iter()
+                    .any(|npc| npc.chara_kind == m.model_kind_id)
+            })
+            .cloned()
+            .collect();
         performed_sync_load |= state.campaign_stage_models.sync_active_models(
             &state.render_ctx,
-            &effects.active_stage_models,
+            &deduped_stage_models,
             active_tex_quality,
         );
         performed_sync_load |= state.campaign_pickups.sync_active_pickups(

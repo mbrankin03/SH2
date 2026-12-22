@@ -1,6 +1,8 @@
-//! Thin GPU asset cache & per-bone transform driver for animated stage-placed `.mdl` props
-//! (`stagemdl.c`: Hotel Lobby Music Box `0x0524`, Labyrinth Rotating Cube `0x0522`, Labyrinth
-//! Elevator Gate `0x0530`, Wood Side Old Man Coin `0x071f`, Maria Resting S3 `0x0106`).
+//! Thin GPU asset cache & per-bone transform / skeletal animation driver for animated stage-placed
+//! `.mdl` props (`stagemdl.c`: Hotel Lobby Music Box `0x0524` & Key `0x0747`, Labyrinth Rotating
+//! Cube `0x0522`, Elevator Gate `0x0530`, Fan `0x0523`, Ropes `0x041c`, Cage `0x043a`, Hotel
+//! Elevators `0x0556`/`0x0519`, Rooftop Bed/Frame `0x0517`, BFW Mansion `0x0572`/`0x0566`/`0x0567`,
+//! Wood Side Old Man Coin `0x071f`, Maria Resting S3 `0x0106` with `0x0d49`).
 //!
 //! Consumes pure [`StageModelInstance`] descriptors emitted by `sh2-core::campaign` without
 //! duplicating any stage/flag/puzzle domain logic inside `sh2-app` (`AGENTS.md` §1).
@@ -8,7 +10,10 @@
 use std::collections::HashMap;
 
 use crate::assets::{load_character_asset, CharacterAsset};
-use sh2_core::campaign::build_prop_world_matrix;
+use sh2_assets::formats::anm::{
+    compute_skin_matrices_with_inv_into, evaluate_pose_into, interpolate_frames_into,
+};
+use sh2_core::campaign::{build_prop_world_matrix, npc_anim_clip_for_id, CampaignNpcKind};
 use sh2_core::config::WorldTextureQuality;
 use sh2_core::events::stagemdl::{StageModelInstance, StageModelKind};
 use sh2_renderer::RenderContext;
@@ -17,16 +22,19 @@ use sh2_renderer::RenderContext;
 struct StageModelGpuState {
     gpu_mesh: sh2_renderer::GpuSkeletalMesh,
     skin_scratch: Vec<[[f32; 4]; 4]>,
+    /// Per-instance `(last_anim_id, elapsed_secs)` animation clock for skeletally animated stage
+    /// models (e.g. Stage 20 Maria Resting Room S3 `0x0106`, `anim_id = 0x0d49`).
+    anim_clock: Option<(u16, f32)>,
 }
 
 /// Lazy-loaded GPU asset cache & per-bone transform evaluator for active `stagemdl.c` instances.
 pub(crate) struct CampaignStageModelCache {
     /// Active stage model descriptors synchronized from `CampaignEffects::active_stage_models`.
     pub active_models: Vec<StageModelInstance>,
-    /// Shared `.mdl` GPU assets keyed by [`StageModelKind`].
+    /// Shared `.mdl` (and optional `.anm`) GPU assets keyed by [`StageModelKind`].
     shared_assets: HashMap<StageModelKind, Option<CharacterAsset>>,
-    /// Per-kind lightweight `GpuSkeletalMesh` handles + skinning matrix buffers.
-    instances: HashMap<StageModelKind, StageModelGpuState>,
+    /// Per-`(kind, instance_id)` lightweight `GpuSkeletalMesh` handles + skinning matrix buffers.
+    instances: HashMap<(StageModelKind, u8), StageModelGpuState>,
 }
 
 impl CampaignStageModelCache {
@@ -41,7 +49,7 @@ impl CampaignStageModelCache {
     }
 
     /// Synchronizes active animated stage models from `sh2-core`, lazy-loading any newly visible
-    /// `.mdl` asset once and evicting unused kinds when leaving a stage.
+    /// `.mdl` (and optional `.anm`) asset once and evicting unused kinds when leaving a stage.
     ///
     /// Returns `true` iff at least one `.mdl` synchronously loaded from disk.
     pub fn sync_active_models(
@@ -55,10 +63,10 @@ impl CampaignStageModelCache {
             self.active_models.extend_from_slice(models);
         }
 
-        self.instances.retain(|&kind, _| {
+        self.instances.retain(|&(kind, inst_id), _| {
             self.active_models
                 .iter()
-                .any(|m| m.kind == kind && m.visible)
+                .any(|m| m.kind == kind && m.instance_id == inst_id && m.visible)
         });
         self.shared_assets.retain(|&kind, _| {
             self.active_models
@@ -75,27 +83,33 @@ impl CampaignStageModelCache {
                 self.shared_assets.entry(model.kind)
             {
                 let data_prefixed = format!("data/{}", model.asset_rel_path);
+                let anm_data_prefixed = model.anm_rel_path.map(|p| format!("data/{p}"));
+                let anm_candidates: Vec<&str> = match (&anm_data_prefixed, model.anm_rel_path) {
+                    (Some(prefixed), Some(raw)) => vec![prefixed.as_str(), raw],
+                    _ => Vec::new(),
+                };
                 let loaded = load_character_asset(
                     ctx,
                     model.asset_rel_path,
                     &[data_prefixed.as_str(), model.asset_rel_path],
-                    &[],
+                    &anm_candidates,
                     quality,
                 );
                 if loaded.is_some() {
                     loaded_any = true;
                     tracing::info!(
-                        "[Campaign StageModel] Loaded {:?} ({:#06x} {})",
+                        "[Campaign StageModel] Loaded {:?} ({:#06x} {}, anm={:?})",
                         model.kind,
                         model.model_kind_id,
                         model.asset_rel_path,
+                        model.anm_rel_path,
                     );
                 }
                 vac.insert(loaded);
             }
 
-            if let std::collections::hash_map::Entry::Vacant(vac) = self.instances.entry(model.kind)
-            {
+            let inst_key = (model.kind, model.instance_id);
+            if let std::collections::hash_map::Entry::Vacant(vac) = self.instances.entry(inst_key) {
                 if let Some(Some(shared)) = self.shared_assets.get(&model.kind) {
                     let gpu_mesh = shared
                         .gpu_mesh
@@ -103,6 +117,7 @@ impl CampaignStageModelCache {
                     vac.insert(StageModelGpuState {
                         gpu_mesh,
                         skin_scratch: Vec::new(),
+                        anim_clock: None,
                     });
                 }
             }
@@ -128,9 +143,13 @@ impl CampaignStageModelCache {
         self.shared_assets.clear();
     }
 
-    /// Evaluates world-space skinning matrices for each visible [`StageModelInstance`],
-    /// applying every [`sh2_core::events::stagemdl::BoneTransformOverride`] onto its target bone.
-    pub fn evaluate_transforms(&mut self) {
+    /// Evaluates world-space skinning matrices for each visible [`StageModelInstance`]:
+    /// - When `model.anim_id` is `Some(anim_id)` and a matching `.anm` track is loaded (e.g.
+    ///   Stage 20 Maria Resting Room S3 `0x0106`, `anim_id = 0x0d49`, `p_hhh_mar_anim[1]`),
+    ///   samples the 1:1 `shAnimeInfo` clip instead of rendering a T-pose (`SH2-395`).
+    /// - Otherwise applies every [`sh2_core::events::stagemdl::BoneTransformOverride`] onto its
+    ///   target bone in row-major space.
+    pub fn evaluate_transforms(&mut self, dt_sec: f32, is_paused: bool) {
         if self.active_models.is_empty() {
             return;
         }
@@ -138,15 +157,59 @@ impl CampaignStageModelCache {
             if !model.visible {
                 continue;
             }
-            let Some(Some(shared)) = self.shared_assets.get(&model.kind) else {
+            let Some(Some(shared)) = self.shared_assets.get_mut(&model.kind) else {
                 continue;
             };
-            let Some(inst) = self.instances.get_mut(&model.kind) else {
+            let Some(inst) = self.instances.get_mut(&(model.kind, model.instance_id)) else {
                 continue;
             };
             let bone_count = shared.model.bone_count.max(1);
             let root_cols =
                 build_prop_world_matrix(model.model_kind_id, model.position_mm, model.rotation_rad);
+
+            if let Some(anim_id) = model.anim_id {
+                let frame_count = shared.anm.frames.len();
+                if frame_count > 0 {
+                    let elapsed_secs = match &mut inst.anim_clock {
+                        Some((last_id, elapsed)) if *last_id == anim_id => {
+                            if !is_paused && dt_sec > 0.0 {
+                                *elapsed += dt_sec;
+                            }
+                            *elapsed
+                        }
+                        slot => {
+                            *slot = Some((anim_id, 0.0));
+                            0.0
+                        }
+                    };
+                    let clip = match CampaignNpcKind::from_chara_kind(model.model_kind_id) {
+                        Some(npc_kind) => npc_anim_clip_for_id(npc_kind, anim_id),
+                        None => npc_anim_clip_for_id(CampaignNpcKind::Maria, anim_id),
+                    };
+                    let (f0, f1, frac) = clip.sample_at(elapsed_secs, frame_count);
+                    interpolate_frames_into(
+                        &shared.anm.frames[f0],
+                        &shared.anm.frames[f1],
+                        frac,
+                        &mut shared.frame_scratch_a,
+                    );
+                    evaluate_pose_into(
+                        &shared.model.parents,
+                        &shared.bind_locals,
+                        &shared.frame_scratch_a,
+                        &mut shared.pose_scratch,
+                    );
+                    compute_skin_matrices_with_inv_into(
+                        &shared.pose_scratch,
+                        &shared.model.inv_initial_matrices,
+                        &mut inst.skin_scratch,
+                    );
+                    for m_skin in &mut inst.skin_scratch {
+                        *m_skin = sh2_assets::formats::anm::mat4_mul(root_cols, *m_skin);
+                    }
+                    continue;
+                }
+            }
 
             inst.skin_scratch.clear();
             inst.skin_scratch.resize(bone_count, root_cols);
@@ -178,8 +241,21 @@ impl CampaignStageModelCache {
                         ],
                         [0.0, 0.0, 0.0, 1.0],
                     ];
-                    inst.skin_scratch[idx] =
-                        sh2_assets::formats::anm::mat4_mul(root_cols, local_mat);
+                    // Compose around the bone's bind-pose pivot (`initial * local * inv_initial`)
+                    // so rotational overrides (e.g. `cub.mdl` bone 1 head pitch, `org.mdl` lid &
+                    // princess figurines) pivot at their joint center rather than the model origin.
+                    let pivoted = if let (Some(&init_m), Some(&inv_m)) = (
+                        shared.model.initial_matrices.get(idx),
+                        shared.model.inv_initial_matrices.get(idx),
+                    ) {
+                        sh2_assets::formats::anm::mat4_mul(
+                            sh2_assets::formats::anm::mat4_mul(init_m, local_mat),
+                            inv_m,
+                        )
+                    } else {
+                        local_mat
+                    };
+                    inst.skin_scratch[idx] = sh2_assets::formats::anm::mat4_mul(root_cols, pivoted);
                 }
             }
         }
@@ -196,7 +272,7 @@ impl CampaignStageModelCache {
             }
             if let (Some(Some(shared)), Some(inst)) = (
                 self.shared_assets.get(&model.kind),
-                self.instances.get(&model.kind),
+                self.instances.get(&(model.kind, model.instance_id)),
             ) {
                 if !inst.skin_scratch.is_empty() {
                     out.extend(std::iter::once((

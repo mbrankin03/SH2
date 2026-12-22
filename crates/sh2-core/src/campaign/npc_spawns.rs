@@ -213,6 +213,15 @@ pub const fn npc_anim_clip_for_id(kind: CampaignNpcKind, anim_id: u16) -> NpcAni
             fps: fps_from_q12(2048),
             looping: true,
         },
+        // `sh2pc.exe` `FUN_005410a0` (`0x005410a0`) / `SLUS_202.28` `shCharacterHumanDMARAnimeSetP`
+        // (`0x00104d40`), `p_hhh_mar_anim[1]` @ `0x006e754c`:
+        // `(0x0d49, 72, 2048, 0, 71, 1)` -> frames `0..=71`, `speed_q12 = 2048` (`15.0` fps), looping.
+        (CampaignNpcKind::Maria, 0x0d49) => NpcAnimClip {
+            start_frame: 0,
+            end_frame: 71,
+            fps: fps_from_q12(2048),
+            looping: true,
+        },
         // `sh2pc.exe` `FUN_0053bc50` (`0x0053bc50`) `shAnimeInfo` @ `0x006db06c`:
         // `(10285, 71, 512, 0, 70, 1)` -> frames `0..=70`, `speed_q12 = 512` (`3.75` fps), looping.
         (CampaignNpcKind::PizzaBox, 0x282d) => NpcAnimClip {
@@ -333,12 +342,13 @@ pub fn evaluate_stage_room_npcs_into(
             yaw_rad: STG15_EDDIE_YAW_RAD,
         });
     } else if stage_id == 20 && flags.get(FLAG_MARIA_RESTING_ROOM_S3) {
-        // Stage 20 (`stg_hospital_3f_f.c`, `sh2pc.exe` `0x0058ee0f`): Maria resting on bed in
-        // Brookhaven Hospital Room S3 (`0x0106`, `flag(186)`, `anim_id = 0x0d49`).
+        // Stage 20 (`stg_hospital_3f_f.c`, `sh2pc.exe` `0x0058ee0f`, `0x008d8bbc`): Maria resting
+        // on bed in Brookhaven Hospital Room S3 (`0x0106`, `flag(186)`, `anim_id = 0x0d49`,
+        // `data/demo/mar_hagureru/hhh_mar.anm`).
         out.push(CampaignNpcSpawn {
             kind: CampaignNpcKind::Maria,
             chara_kind: MODEL_KIND_MARIA_RESTING,
-            anm_rel_path: CampaignNpcKind::Maria.anm_rel_path(),
+            anm_rel_path: "data/demo/mar_hagureru/hhh_mar.anm",
             anim_id: MARIA_ROOM_S3_ANIM_ID,
             anim_clip: npc_anim_clip_for_id(CampaignNpcKind::Maria, MARIA_ROOM_S3_ANIM_ID),
             position_mm: MARIA_ROOM_S3_POS_MM,

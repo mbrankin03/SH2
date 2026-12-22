@@ -9,8 +9,10 @@ use std::path::PathBuf;
 use sh2_assets::formats::kg::{parse_kg2, KgFile};
 use sh2_renderer::shadow::MAX_BG_KG2_MAPS;
 
-/// Maximum cached `.kg2` entries (present or missing probes) before evicting stale rooms.
-const MAX_CACHED_KG2_ENTRIES: usize = 32;
+/// Maximum cached `.kg2` entries (present or missing probes) before evicting stale rooms
+/// (`math-derived` `native-upgrade` host CPU cache budget: `8 * MAX_BG_KG2_MAPS` = 32 entries,
+/// derived from `MAX_BG_KG2_MAPS = 4` in `SLUS_202.28` `sh2shd_add_map` `0x001a2990`).
+const MAX_CACHED_KG2_ENTRIES: usize = MAX_BG_KG2_MAPS * 8;
 
 /// Maps a canonical room or outdoor tile code (e.g. `"ap06"`, `"rr01"`, `"cb54"`) to its retail
 /// relative `.kg2` path (`"data/bg/ap/ap06.kg2"`).

@@ -60,12 +60,18 @@ pub fn evaluate_room_fake_spot(
         return lookup_draw_env("AP", 30).and_then(|env| env.bg_spotlight);
     }
 
-    // Permanent BG spotlights exempt from `FUN_0047c910` (`0xd0005` = `ru05`, `0xd0009` = `ru09`).
+    // Permanent BG spotlights exempt from `FUN_0047c910` (`0xd0005` = `ru05`, `0xd0009` = `ru09`,
+    // and all Born From a Wish `0x10xxxx` `ma*` rooms: `sh2pc_00470000.c:9577`).
     if room_code.eq_ignore_ascii_case("ru05") {
         return lookup_draw_env("RU", 5).and_then(|env| env.bg_spotlight);
     }
     if room_code.eq_ignore_ascii_case("ru09") {
         return lookup_draw_env("RU", 9).and_then(|env| env.bg_spotlight);
+    }
+    if let Some((prefix, ma_room_no)) = crate::lighting::parse_room_code_for_draw_env(room_code) {
+        if prefix.eq_ignore_ascii_case("ma") {
+            return lookup_draw_env("MA", ma_room_no).and_then(|env| env.bg_spotlight);
+        }
     }
 
     None

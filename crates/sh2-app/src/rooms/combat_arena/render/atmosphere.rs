@@ -86,7 +86,7 @@ pub(crate) fn update_atmosphere_fog_uniforms(
         .game
         .enable_sh2ee_world_fixes;
     let is_night_time_of_day = state.sim_core.scenario.has_flag(251);
-    let (mut effective_fog, room_eval) = evaluate_effective_room_fog(
+    let (mut effective_fog, mut room_eval) = evaluate_effective_room_fog(
         &state.fog_uniforms,
         &state.sim_core.scenario.current_room,
         ps2_room_id,
@@ -98,6 +98,27 @@ pub(crate) fn update_atmosphere_fog_uniforms(
         video,
         enable_sh2ee_world_fixes,
     );
+    // Apply retail `sh2pc.exe` per-stage `PreDraw` dynamic fog overrides (`SH2-393`: Town West
+    // sunset, `ob01`/`ca*`/`cb*`/`cc*`/`cd*`, and Night Town camera-depth `fog_near` `0x0047c7a0`).
+    if let Some(ref ov) = state.last_stage_predraw.fog_override {
+        let near = ov.fog_near_mm.unwrap_or(effective_fog.fog_near);
+        let far = ov.fog_far_mm.unwrap_or(effective_fog.fog_far);
+        let fog_min = ov.fog_min_gs.map_or(room_eval.fog_min, |gs| {
+            ((255.0 - gs) / 255.0).clamp(0.0, 1.0)
+        });
+        let fog_max = ov.fog_max_gs.map_or(room_eval.fog_max, |gs| {
+            ((255.0 - gs) / 255.0).clamp(0.0, 1.0)
+        });
+        effective_fog.set_depth_fog_bounds(near, far, fog_min, fog_max);
+        if let Some([r, g, b]) = ov.fog_color_rgb {
+            effective_fog.fog_color[0] = f32::from(r) / 255.0;
+            effective_fog.fog_color[1] = f32::from(g) / 255.0;
+            effective_fog.fog_color[2] = f32::from(b) / 255.0;
+        }
+        if let Some(rgb) = ov.particle_color_rgb {
+            room_eval.particle_color_rgb = rgb;
+        }
+    }
 
     let cutscene_locks_gameplay = state
         .drama_demo_session

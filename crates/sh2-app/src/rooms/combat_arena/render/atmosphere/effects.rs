@@ -266,18 +266,32 @@ pub(crate) fn update_post_process_uniforms(
             ([1.0 / 3.0, 2.0 / 3.0], 0.0, [0.0; 4], gameplay_blur)
         };
 
-    // Hotel Room 312 (`rr91`, `sh2pc.exe` `0x00578f80`) PS2 `sh2gfw_Swap_GlowSoft` (`0x00178d60`).
-    let (glow_threshold, glow_strength, glow_step_px) =
-        if !is_viewer && !is_grapple_room && current_room.eq_ignore_ascii_case("rr91") {
+    // Stage `Exec_PostDraw_OVfunc` 2D glow filters (`SH2-393`, `SH2-398`):
+    // - Hotel Room 312 (`rr91`, `sh2pc.exe` `0x00578f80`): `sh2gfw_Swap_GlowSoft` (`0x00178d60`).
+    // - Angela's burning staircase (`ru21`, `demo_id == 0x53`, `sh2pc.exe` `0x005755c0` ->
+    //   `0x004782e0(64, 64)` -> `FUN_00478cd0`): thresholded additive glow (`aref = 128`, `alpha = 64`).
+    let active_post_filter = if is_viewer || is_grapple_room {
+        sh2_core::lighting::stage_draw_hooks::StagePostDrawFilter::None
+    } else if current_room.eq_ignore_ascii_case("rr91") {
+        sh2_core::lighting::stage_draw_hooks::StagePostDrawFilter::Rr91GlowSoft
+    } else {
+        state.last_stage_predraw.post_filter
+    };
+    let (glow_threshold, glow_strength, glow_step_px) = match active_post_filter {
+        sh2_core::lighting::stage_draw_hooks::StagePostDrawFilter::Rr91GlowSoft => {
             let p = sh2_renderer::post::RR91_GLOW_SOFT_PARAMS;
             (
                 f32::from(p.aref) / 255.0,
                 f32::from(p.blend_alpha) / 128.0,
                 p.step_param as f32 * 0.25,
             )
-        } else {
-            (0.0, 0.0, 0.0)
-        };
+        }
+        sh2_core::lighting::stage_draw_hooks::StagePostDrawFilter::Ru21FireGlow {
+            aref,
+            blend_alpha,
+        } => (f32::from(aref) / 255.0, f32::from(blend_alpha) / 128.0, 1.0),
+        sh2_core::lighting::stage_draw_hooks::StagePostDrawFilter::None => (0.0, 0.0, 0.0),
+    };
 
     let in_hdr_wizard =
         state.menu_ctrl.options_menu.sub_screen == sh2_ui::OptionsSubScreen::HdrCalibrationWizard;

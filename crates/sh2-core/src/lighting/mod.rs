@@ -10,6 +10,7 @@ pub mod dust;
 pub mod fixes;
 pub mod hyper_spray;
 pub mod lens_flare;
+pub mod stage_draw_hooks;
 
 pub use chara_bright::{
     calc_bg_spot_influence, calc_distance_attenuation, calc_point_light_influence,

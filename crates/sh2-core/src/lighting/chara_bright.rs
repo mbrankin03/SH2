@@ -228,14 +228,21 @@ pub fn lookup_draw_env_by_room_code(
 /// Returns `true` when the active room's `DrawEnvData` BG spotlight (`+0x08`) is currently active
 /// (`SLUS_202.28` `sh2gde_CheckSpot_JmsOrBG` `0x00175700`, `sh2pc.exe` `0x0059bae0` / `0x0047c910`):
 /// - `ap30` (Wood Side Room 205): active only before flashlight pickup (`!has_flashlight`).
-/// - `ru05` / `ru09` (Lakeview Hotel Otherworld): permanently active.
+/// - `ru05` / `ru09` (Lakeview Hotel Otherworld): permanently active (`*piVar1 != 0xd0005 && != 0xd0009`).
+/// - `ma*` (Born From a Wish Baldwin Mansion, `0x10xxxx`): permanently exempt from `FUN_0047c910`
+///   reset (`(*puVar2 & 0xff0000) != 0x100000`, `sh2pc_00470000.c:9577`).
 #[inline]
 #[must_use]
 pub fn is_bg_spot_active_for_room(room_code: &str, has_flashlight: bool) -> bool {
     if room_code.eq_ignore_ascii_case("ap30") {
         !has_flashlight
+    } else if room_code.eq_ignore_ascii_case("ru05") || room_code.eq_ignore_ascii_case("ru09") {
+        true
     } else {
-        room_code.eq_ignore_ascii_case("ru05") || room_code.eq_ignore_ascii_case("ru09")
+        room_code
+            .trim()
+            .get(..2)
+            .is_some_and(|p| p.eq_ignore_ascii_case("ma"))
     }
 }
 
@@ -288,7 +295,10 @@ pub fn resolve_room_draw_env_and_night_mode(
     let (raw_env, is_night) =
         resolve_raw_draw_env_and_night_mode(stage_code, room_num, stage_is_night, scenario);
     let draw_env = raw_env.map(|raw| {
-        crate::lighting::apply_draw_env_fixes(raw, effective_room_code, lighting_profile)
+        let mut env =
+            crate::lighting::apply_draw_env_fixes(raw, effective_room_code, lighting_profile);
+        crate::lighting::stage_draw_hooks::apply_bfwa_apartment_ambient_rescale(&mut env, scenario);
+        env
     });
     (draw_env, is_night)
 }

@@ -246,17 +246,21 @@ impl DrawEnvData {
         &self.point_lights[..count]
     }
 
-    /// Resolves `(fog_far, fog_near, fog_max, fog_min)` matching `SLUS_202.28` `SetupDrawEnvData`
+    /// Resolves `(fog_far, fog_near, fog_max, fog_min)` matching retail `sh2pc.exe`
+    /// `FUN_0047b990` (`sh2pc_00470000.c:9134-9180`) and `SLUS_202.28` `SetupDrawEnvData`
     /// (`0x00251370`, `GFW/sh2_DrawEnvData.c:344-385`).
     ///
-    /// When `self.fog_far == 0.0`, returns the PS2 Day (`5500.0, 3000.0, 20.0, 235.0`) or Night
-    /// (`8000.0, 3000.0, 100.0, 255.0`) defaults. Otherwise returns the verbatim per-room table values.
+    /// Prototype vs. Retail PC drift:
+    /// - Daytime default (`fog_far == 0.0`, `!is_night`): `(5500.0, 3000.0, 20.0, 235.0)` (identical).
+    /// - Nighttime default (`fog_far == 0.0`, `is_night`): retail `sh2pc.exe` (`FUN_0047b990:9176-9179`)
+    ///   uses `(7500.0, 3000.0, 0.0, 255.0)` (`0x45ea6000`, `0x453b8000`, `0.0`, `0x437f0000`),
+    ///   whereas prototype `SLUS_202.28` had `(8000.0, 3000.0, 100.0, 255.0)`.
     #[inline]
     #[must_use]
     pub const fn effective_fog_bounds(&self, is_night: bool) -> (f32, f32, f32, f32) {
         if self.fog_far == 0.0 {
             if is_night {
-                (8000.0, 3000.0, 100.0, 255.0)
+                (7500.0, 3000.0, 0.0, 255.0)
             } else {
                 (5500.0, 3000.0, 20.0, 235.0)
             }

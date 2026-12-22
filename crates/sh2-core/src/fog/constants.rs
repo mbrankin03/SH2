@@ -85,15 +85,17 @@ pub const PS2_DAYTIME_DEFAULT_FOG_MAX_NORM: f32 = (255.0 - 20.0) / 255.0;
 /// Exact PS2/PC nighttime default fog near distance in mm (`0x453b8000 = 3000.0f`) written by
 /// `SetupDrawEnvData` (`SLUS_202.28` `0x00251370:376`, `sh2pc.exe` `sh2pc_00470000.c:9177`).
 pub const PS2_NIGHTTIME_DEFAULT_FOG_NEAR_MM: f32 = 3_000.0;
-/// Exact PS2 nighttime default fog far distance in mm (`8000.0f`) written by `SetupDrawEnvData`
-/// (`SLUS_202.28` `0x00251370:375`; note `sh2pc.exe` `sh2pc_00470000.c:9176` drifted to `0x45ea6000 = 7500.0f`).
-pub const PS2_NIGHTTIME_DEFAULT_FOG_FAR_MM: f32 = 8_000.0;
+/// Exact retail `sh2pc.exe` nighttime default fog far distance in mm (`0x45ea6000 = 7500.0f`)
+/// written by `FUN_0047b990` (`sh2pc_00470000.c:9176`; prototype `SLUS_202.28` `0x00251370:375`
+/// had `8000.0f`).
+pub const PS2_NIGHTTIME_DEFAULT_FOG_FAR_MM: f32 = 7_500.0;
 /// Exact PS2/PC nighttime default normalized minimum depth-fog blend factor (`1.0 - 255.0 / 255.0 = 0.0`)
 /// from `SetupDrawEnvData` (`0x437f0000 = 255.0` at `SLUS_202.28` `0x00251370:378`, `sh2pc.exe` `sh2pc_00470000.c:9179`).
 pub const PS2_NIGHTTIME_DEFAULT_FOG_MIN_NORM: f32 = 0.0;
-/// Exact PS2 nighttime default normalized maximum depth-fog blend factor (`1.0 - 100.0 / 255.0 = 155.0 / 255.0`)
-/// from `SetupDrawEnvData` (`0x42c80000 = 100.0` at `SLUS_202.28` `0x00251370:377`; `sh2pc.exe` `sh2pc_00470000.c:9178` drifted to `0.0` -> `1.0`).
-pub const PS2_NIGHTTIME_DEFAULT_FOG_MAX_NORM: f32 = (255.0 - 100.0) / 255.0;
+/// Exact retail `sh2pc.exe` nighttime default normalized maximum depth-fog blend factor
+/// (`1.0 - 0.0 / 255.0 = 1.0`) from `FUN_0047b990` (`sh2pc_00470000.c:9178`, `_DAT_00942c38 = 0`;
+/// prototype `SLUS_202.28` `0x00251370:377` had `0x42c80000 = 100.0`).
+pub const PS2_NIGHTTIME_DEFAULT_FOG_MAX_NORM: f32 = 1.0;
 /// Exact retail `data/bg/ca/caGB.fcl` default `FogEnv[0]` (`0x1100`, `fogSetAreaEnvironment` `0x0016e4a0:878`):
 /// `particle_count = 400` (`0x0190`), `area = 2000 mm` (`0x07d0`), `size = 400 mm` (`0x0190`), `alpha = 16` (`0x10`).
 pub const CA_FOG_ENV_PARTICLE_COUNT: usize = 400;

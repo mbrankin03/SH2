@@ -83,7 +83,7 @@ pub(super) fn sync_flashlight_and_character_pool(
                     .set_parallel(i, glam::Vec3::from_array(dl.direction), col);
             }
         }
-        for (i, pt) in env.point_lights.iter().take(4).enumerate() {
+        for (i, pt) in env.active_point_lights().iter().take(4).enumerate() {
             let col = glam::Vec3::from_array(pt.color);
             // Allow `far_dist == near_dist > 0` (e.g. SH2:EE `rr83` `500.0 == 500.0`);
             // `compute_ps2_falloff_params` guards `denom.abs() < 1e-4` safely.

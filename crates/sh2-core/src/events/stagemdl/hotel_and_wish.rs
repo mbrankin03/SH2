@@ -56,16 +56,23 @@ pub(super) fn tick_stage40_hotel_lobby(
             mgr.music_box.lid_angle_rad = PI;
         }
 
-        // Bones 6, 7, 8 (`sh2pc.exe` `0x0057b5a6..0x0057b720`): `+5*PI*dt/dur` on [0, 0.1*dur],
-        // `-5*PI*dt/dur` on [0.9*dur, dur], resets to 0.0 at `t >= dur`.
+        // Bones 6, 7 (`sh2pc.exe` `0x0057b5a6..0x0057b6c2`): `+5*PI*dt/dur` on [0, 0.1*dur],
+        // `-5*PI*dt/dur` on (0.9*dur, dur); Bone 8 (`0x0057b78f`, `sh2pc_00570000.c:1788-1805`)
+        // spins opposite (`-5*PI*dt/dur` on [0, 0.1*dur], `+5*PI*dt/dur` on (0.9*dur, dur)).
         if t <= t_open_end {
-            for angle in &mut mgr.music_box.figurine_angles_rad {
-                *angle = (*angle + base_omega * dt).rem_euclid(TAU);
-            }
+            mgr.music_box.figurine_angles_rad[0] =
+                (mgr.music_box.figurine_angles_rad[0] + base_omega * dt).rem_euclid(TAU);
+            mgr.music_box.figurine_angles_rad[1] =
+                (mgr.music_box.figurine_angles_rad[1] + base_omega * dt).rem_euclid(TAU);
+            mgr.music_box.figurine_angles_rad[2] =
+                (mgr.music_box.figurine_angles_rad[2] - base_omega * dt).rem_euclid(TAU);
         } else if t >= t_close_start && t <= dur {
-            for angle in &mut mgr.music_box.figurine_angles_rad {
-                *angle = (*angle - base_omega * dt).rem_euclid(TAU);
-            }
+            mgr.music_box.figurine_angles_rad[0] =
+                (mgr.music_box.figurine_angles_rad[0] - base_omega * dt).rem_euclid(TAU);
+            mgr.music_box.figurine_angles_rad[1] =
+                (mgr.music_box.figurine_angles_rad[1] - base_omega * dt).rem_euclid(TAU);
+            mgr.music_box.figurine_angles_rad[2] =
+                (mgr.music_box.figurine_angles_rad[2] + base_omega * dt).rem_euclid(TAU);
         }
 
         // 3F Corridor Key (`0x0747`, `sh2pc.exe` `FUN_0057b3f0` `0x0057b96a..0x0057ba50`):
@@ -121,15 +128,16 @@ pub(super) fn tick_stage40_hotel_lobby(
         anim_id: None,
         bone_overrides: vec![
             // Cylinder/base bone 0 (`sh2pc.exe` `0x0057b4d9`) & lid/crank bone 2 (`0x0057b588`)
+            // (`FUN_0057b3f0` `sh2pc_00570000.c:1728,1746` writes `local_1c` = `rot.y`).
             BoneTransformOverride {
                 bone_index: 0,
                 translation_mm: [0.0, 0.0, 0.0],
-                rotation_rad: [mgr.music_box.cylinder_angle_rad, 0.0, 0.0],
+                rotation_rad: [0.0, mgr.music_box.cylinder_angle_rad, 0.0],
             },
             BoneTransformOverride {
                 bone_index: 2,
                 translation_mm: [0.0, 0.0, 0.0],
-                rotation_rad: [mgr.music_box.lid_angle_rad, 0.0, 0.0],
+                rotation_rad: [0.0, mgr.music_box.lid_angle_rad, 0.0],
             },
             // 3 Princess figurines: bones 6, 7, 8 (`sh2pc.exe` `0x0057b646`, `0x0057b658`, `0x0057b713`)
             BoneTransformOverride {

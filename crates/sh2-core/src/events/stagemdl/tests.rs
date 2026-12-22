@@ -16,17 +16,24 @@ fn tick_input(stage_id: u16, dt_secs: f32, flags: &EventFlags) -> StageModelTick
 }
 
 #[test]
-fn test_old_man_coin_fix_requires_flag_0x5f() {
+fn test_old_man_coin_fix_requires_flag_0x5f_and_hides_on_pickup_flag_118() {
     let mut mgr = StageModelManager::new();
     let mut flags = EventFlags::new();
 
     let out_before = mgr.tick(&tick_input(13, 1.0 / 60.0, &flags));
     assert_eq!(out_before.instances.len(), 1);
     assert!(!out_before.instances[0].visible);
+    assert!((out_before.instances[0].rotation_rad[0] - OLD_MAN_COIN_YAW_RAD).abs() < 1e-5);
+    assert_eq!(out_before.instances[0].rotation_rad[1], 0.0);
 
     flags.set(FLAG_CANNED_JUICE_USED, true);
     let out_after = mgr.tick(&tick_input(13, 1.0 / 60.0, &flags));
     assert!(out_after.instances[0].visible);
+
+    // Once picked up (`flag(118)` set, `sh2pc.exe` `0x008de900` `flag_0 = 118`), coin hides.
+    flags.set(FLAG_OLD_MAN_COIN_TAKEN, true);
+    let out_taken = mgr.tick(&tick_input(13, 1.0 / 60.0, &flags));
+    assert!(!out_taken.instances[0].visible);
 }
 
 #[test]
@@ -162,6 +169,22 @@ fn test_hotel_music_box_and_key3f_orbit_match_sh2pc_0x57b3f0() {
     assert_eq!(key.bone_overrides[0].bone_index, 0);
     assert!(key.bone_overrides[0].rotation_rad[2] > 0.0);
 
+    // Verify bone 0/2 write `rot.y` and bone 8 spins opposite to bones 6 & 7 (`FUN_0057b3f0`).
+    let mut mgr_open = StageModelManager::new();
+    mgr_open.start_music_box(10.0);
+    let out_open = mgr_open.tick(&tick_input(40, 0.5, &EventFlags::new()));
+    let mbox_open = &out_open.instances[0];
+    assert_eq!(mbox_open.bone_overrides[0].rotation_rad[0], 0.0);
+    assert!(mbox_open.bone_overrides[0].rotation_rad[1] > 0.0);
+    assert_eq!(mbox_open.bone_overrides[1].rotation_rad[0], 0.0);
+    assert!(
+        (mbox_open.bone_overrides[2].rotation_rad[1]
+            - (std::f32::consts::TAU - mbox_open.bone_overrides[4].rotation_rad[1]))
+            .abs()
+            < 1e-4,
+        "Bone 8 must spin opposite to Bone 6"
+    );
+
     // After Flag 398 (key picked up) + Flag 472 (solved): key hidden at post-solve position.
     flags.set(FLAG_HOTEL_MUSIC_BOX_SOLVED, true);
     flags.set(FLAG_HOTEL_KEY_3F_TAKEN, true);
@@ -250,7 +273,8 @@ fn test_labyrinth_cube_alignment_table_matches_pc_0x8d14d4() {
 fn test_static_stage_props_excludes_all_dynamic_stagemdl_kinds_no_double_render() {
     let flags = EventFlags::new();
     for (stage_id, excluded) in [
-        (34u16, &[0x0522u16, 0x0523, 0x0530][..]),
+        (13u16, &[0x071fu16][..]),
+        (34, &[0x0522, 0x0523, 0x0530]),
         (35, &[0x051f]),
         (36, &[0x041c, 0x043a]),
         (40, &[0x0524, 0x0747]),

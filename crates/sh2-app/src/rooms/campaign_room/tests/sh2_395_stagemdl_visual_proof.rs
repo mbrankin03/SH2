@@ -68,6 +68,21 @@ fn sh2_395_layer4_maria_room_s3_evaluates_0x0d49_pose_not_tpose() {
     });
     assert_eq!(out.instances.len(), 1);
 
+    // Verify Stage 20 Maria (`0x0106`) is owned by `evaluate_stage_room_npcs` so the
+    // `effects.rs` NPC-ownership dedup filter drops `0x0106` from `campaign_stage_models`
+    // and never double-renders Maria in live gameplay.
+    let active_npcs = sh2_core::campaign::evaluate_stage_room_npcs(20, &flags);
+    assert!(active_npcs.iter().any(|n| n.chara_kind == 0x0106));
+    let deduped: Vec<_> = out
+        .instances
+        .iter()
+        .filter(|m| !active_npcs.iter().any(|n| n.chara_kind == m.model_kind_id))
+        .collect();
+    assert!(
+        deduped.is_empty(),
+        "Stage 20 Maria 0x0106 must not be rendered by both campaign_npcs and campaign_stage_models"
+    );
+
     // 1. T-pose reference (same model with `anim_id = None`).
     let mut tpose_models = out.instances.clone();
     tpose_models[0].anim_id = None;

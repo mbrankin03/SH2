@@ -54,6 +54,8 @@ pub const ABSTRACT_DADDY_PISTON_SPEED_SCALE: f32 = 3.0;
 /// Piston sinusoidal half-stroke amplitude in mm (`212.5` mm -> `[0..425]` mm stroke, `sh2pc.exe` `0x0071d390`).
 pub const ABSTRACT_DADDY_PISTON_AMPLITUDE_MM: f32 = 212.5;
 
+/// Flag `118`: Old Man Coin (`0x071f`) picked up in Stage 13 courtyard (`tables_apart_stair_out.rs:179`, `sh2pc.exe` `0x008de900` `flag_0 = 118`).
+pub const FLAG_OLD_MAN_COIN_TAKEN: usize = 118;
 /// Flag `186` (`0xba`): Maria is resting on the bed in Brookhaven Hospital Room S3 (`Stage 20`).
 pub const FLAG_MARIA_RESTING_ROOM_S3: usize = 186;
 /// Flag `355` (`0x163`): First of 6 pulled Labyrinth noose rope flags (`355..=360`, `sh2pc.exe` `0x00580210`).

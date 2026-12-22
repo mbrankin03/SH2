@@ -280,8 +280,10 @@ pub fn stage_model_list(stage_id: u16) -> &'static [ModelListEntry] {
 pub const fn is_dynamically_driven_stage_model(stage_id: u16, kind: u16) -> bool {
     matches!(
         (stage_id, kind),
+        // Stage 13 (`apart_stair_out`): Old Man Coin (`0x071f`, SH2:EE `OldManCoinFix`, Flag 95 & 118)
+        (13, 0x071f)
         // Stage 34 (`labyrinth_w`): Rotating Cube (`0x0522`), Fan (`0x0523`), Elevator Gate (`0x0530`)
-        (34, 0x0522 | 0x0523 | 0x0530)
+        | (34, 0x0522 | 0x0523 | 0x0530)
         // Stage 35 (`labyrinth_e`): Abstract Daddy 24-bone wall pistons (`0x051f`)
         | (35, 0x051f)
         // Stage 36 (`labyrinth_n`): 6 Hanging Noose Ropes (`0x041c`) & Prisoner Cage (`0x043a`)

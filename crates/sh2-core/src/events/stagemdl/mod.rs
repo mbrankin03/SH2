@@ -121,13 +121,12 @@ impl StageModelManager {
         match input.stage_id {
             // Stage 13: Blue Creek / Wood Side exterior — Old Man Coin in garbage chute
             13 => {
-                // SH2:EE `OldManCoinFix` (`Patches/OldManCoinFix.cpp:24`):
-                // Only visible after Flag 0x5f (canned juice used in 2F laundry chute).
-                let visible = if input.enable_sh2ee_fixes {
-                    input.flags.get(FLAG_CANNED_JUICE_USED)
-                } else {
-                    true
-                };
+                // Retail `sh2pc.exe` `0x008de900` hides `0x071f` once picked up (`flag_0 = 118`).
+                // SH2:EE `OldManCoinFix` (`Patches/OldManCoinFix.cpp:24`) additionally gates
+                // visibility on Flag `0x5f` (`95`, canned juice used in 2F laundry chute).
+                let not_taken = !input.flags.get(FLAG_OLD_MAN_COIN_TAKEN);
+                let visible = not_taken
+                    && (!input.enable_sh2ee_fixes || input.flags.get(FLAG_CANNED_JUICE_USED));
                 out.instances.push(StageModelInstance {
                     kind: StageModelKind::OldManCoin,
                     instance_id: 0,
@@ -136,7 +135,8 @@ impl StageModelManager {
                     anm_rel_path: None,
                     visible,
                     position_mm: OLD_MAN_COIN_POS_MM,
-                    rotation_rad: [0.0, OLD_MAN_COIN_YAW_RAD, 0.0],
+                    // `sh2pc.exe` `0x008de900 + 0x18`: `rot.x = 1.960796` (`0x3ffafb5d`).
+                    rotation_rad: [OLD_MAN_COIN_YAW_RAD, 0.0, 0.0],
                     anim_id: None,
                     bone_overrides: Vec::new(),
                 });

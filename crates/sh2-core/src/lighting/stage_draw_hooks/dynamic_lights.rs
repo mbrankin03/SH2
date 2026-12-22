@@ -1,0 +1,260 @@
+//! Dynamic per-stage directional lights from retail `sh2pc.exe` `Exec_PreDraw_OVfunc`:
+//! - Angela's burning staircase (`ru21`, `0x00575670`) dual Verlet harmonic-oscillator fire lights
+//! - Labyrinth (`ps89` `0x005835f0`, `ps93/173/177/181` `0x005817c0`, `ps137` `0x00580760`)
+//! - Blue Creek Stairwell (`ap88`, `0x005966c0`)
+//! - Town East Daytime (`cb*`, `0x0059eab0`)
+//! - Otherworld Hotel 2F (`ru41/45/49/57`, `0x00575db0`)
+
+use super::{
+    DynamicDirectionalLightOverride, StageDrawHookState, StagePreDrawInput, StagePreDrawOutput,
+    MAP_ID_RU21,
+};
+
+/// Verlet `dt^2` step scalar for `ru21` fire lights (`sh2pc.exe` `0x0070ae40 = 0x3a11a1f5`).
+pub const RU21_VERLET_DT2: f32 = f32::from_bits(0x3a11_a1f5);
+
+/// `ru21` fire light 1 equilibrium direction (`sh2pc.exe` `0x008c6ee0`).
+const RU21_EQ_1: [f32; 3] = [-0.8, 0.2, 0.25];
+/// `ru21` fire light 2 equilibrium direction (`sh2pc.exe` `0x008c6ef0`).
+const RU21_EQ_2: [f32; 3] = [0.8, -0.1, 0.3];
+/// `ru21` fire light 1 initial position (`sh2pc.exe` `0x008c6f00`).
+const RU21_INIT_1: [f32; 3] = [-0.6, 0.35, -0.1];
+/// `ru21` fire light 2 initial position (`sh2pc.exe` `0x008c6f10`).
+const RU21_INIT_2: [f32; 3] = [0.55, 0.4, -0.05];
+/// `ru21` fire light 1 spring stiffness per axis (`sh2pc.exe` `0x008c6f40`).
+const RU21_K_1: [f32; 3] = [70.0, 40.5, 70.0];
+/// `ru21` fire light 2 spring stiffness per axis (`sh2pc.exe` `0x008c6f50`).
+const RU21_K_2: [f32; 3] = [85.0, 90.0, 40.0];
+
+/// `ru21` fire directional light 1 RGB color (`sh2pc.exe` `0x008c6f60`, slot `1`).
+pub const RU21_FIRE_LIGHT_1_COLOR: [f32; 3] = [0.6, 0.4, 0.3];
+/// `ru21` fire directional light 2 RGB color (`sh2pc.exe` `0x008c6f70`, slot `2`).
+pub const RU21_FIRE_LIGHT_2_COLOR: [f32; 3] = [0.5, 0.3, 0.1];
+
+/// Labyrinth camera-tracking directional light RGB (`sh2pc.exe` `0x008d11b8`, `0x008d0590`, `0x008cee60`).
+pub const LABYRINTH_TRACK_LIGHT_COLOR: [f32; 3] = [0.6, 0.6, 0.6];
+/// Blue Creek Stairwell `ap88` camera-tracking directional light RGB (`sh2pc.exe` `0x008df118`).
+pub const STAIRWELL_TRACK_LIGHT_COLOR: [f32; 3] = [0.3, 0.3, 0.3];
+
+/// Town East (`cb*`) Daytime directional light 1 direction (`sh2pc.exe` `0x008e6e18`).
+pub const TOWN_EAST_DAY_LIGHT_DIR: [f32; 3] = [-0.948391, 0.1168, 0.2948];
+/// Town East (`cb*`) Daytime directional light 1 RGB color (`sh2pc.exe` `0x008e6e28`).
+pub const TOWN_EAST_DAY_LIGHT_COLOR: [f32; 3] = [0.45, 0.45, 0.40];
+
+/// Otherworld Hotel 2F (`ru41`/`ru45`/`ru49`/`ru57`) directional light 2 direction (`sh2pc.exe` `0x008c7aa4`).
+pub const HOTEL2F_DYNAMIC_LIGHT_DIR: [f32; 3] = [0.1, 0.9, 0.1];
+/// Otherworld Hotel 2F (`ru41`/`ru45`/`ru49`/`ru57`) directional light 2 RGB color (`sh2pc.exe` `0x008c7a94`).
+pub const HOTEL2F_DYNAMIC_LIGHT_COLOR: [f32; 3] = [0.4, 0.4, 0.4];
+
+/// Camera-tracking angular step numerator (`sh2pc.exe` `0x0069e7e8 = 0.1`).
+const TRACK_STEP_NUM: f32 = 0.1;
+/// Camera-tracking denominator bias (`sh2pc.exe` `0x006315bc = 2.0`).
+const TRACK_DOT_BIAS: f32 = 2.0;
+/// Camera-tracking minimum step deadzone (`sh2pc.exe` `0x006c10ac = 0.0333`).
+const TRACK_STEP_DEADZONE: f32 = 0.0333;
+
+/// Dual 2nd-order Verlet harmonic oscillator driving Angela's burning staircase (`ru21`)
+/// flickering directional fire lights (`sh2pc.exe` `0x00575670`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Ru21FireLightState {
+    cur1: [f32; 3],
+    prev1: [f32; 3],
+    cur2: [f32; 3],
+    prev2: [f32; 3],
+}
+
+impl Default for Ru21FireLightState {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Ru21FireLightState {
+    /// Initializes both oscillators to exact retail `sh2pc.exe` `.data` values (`0x008c6f00..38`).
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            cur1: RU21_INIT_1,
+            prev1: RU21_INIT_1,
+            cur2: RU21_INIT_2,
+            prev2: RU21_INIT_2,
+        }
+    }
+
+    /// Advances both Verlet oscillators by one 30 Hz PS2 draw tick (`sh2pc.exe` `0x00575670`),
+    /// returning normalized `(dir_light_1, dir_light_2)`.
+    pub fn step(&mut self) -> ([f32; 3], [f32; 3]) {
+        let mut next1 = [0.0f32; 3];
+        let mut next2 = [0.0f32; 3];
+        for i in 0..3 {
+            next1[i] = 2.0 * self.cur1[i]
+                - self.prev1[i]
+                - (self.cur1[i] - RU21_EQ_1[i]) * RU21_K_1[i] * RU21_VERLET_DT2;
+            next2[i] = 2.0 * self.cur2[i]
+                - self.prev2[i]
+                - (self.cur2[i] - RU21_EQ_2[i]) * RU21_K_2[i] * RU21_VERLET_DT2;
+        }
+        self.prev1 = self.cur1;
+        self.cur1 = next1;
+        self.prev2 = self.cur2;
+        self.cur2 = next2;
+        (normalize_or_unit(self.cur1), normalize_or_unit(self.cur2))
+    }
+
+    /// Returns the current normalized `(dir_light_1, dir_light_2)` without advancing state.
+    #[must_use]
+    pub fn directions(&self) -> ([f32; 3], [f32; 3]) {
+        (normalize_or_unit(self.cur1), normalize_or_unit(self.cur2))
+    }
+}
+
+/// Smooth camera-tracking directional light used by Labyrinth (`0x005835f0`, `0x005817c0`,
+/// `0x00580760`) and Blue Creek Stairwell `ap88` (`0x005966c0`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CameraTrackDirLightState {
+    dir: [f32; 3],
+    /// When `true` (Labyrinth), adds `+1.0` to Y before normalizing (`0x008d11d4 = 1.0`).
+    /// When `false` (`ap88` Stairwell), normalizes directly (`0x00596835..5f`).
+    add_downward_y_bias: bool,
+}
+
+impl CameraTrackDirLightState {
+    /// Initializes direction to `[1.0, 0.0, 0.0]` (`sh2pc.exe` `0x008d11f8 = 1.0`).
+    #[must_use]
+    pub const fn new(add_downward_y_bias: bool) -> Self {
+        Self {
+            dir: [1.0, 0.0, 0.0],
+            add_downward_y_bias,
+        }
+    }
+
+    /// Advances one 30 Hz step toward `cam_forward` (`FUN_0047d8e0`), matching `0x00583675..0x00583768`.
+    pub fn step(&mut self, cam_forward: [f32; 3]) -> [f32; 3] {
+        let target = normalize_or_unit(cam_forward);
+        let prev = self.dir;
+        // `axis = normalize(cross(target, prev))`
+        let axis = normalize_or_zero(cross(target, prev));
+        // `tangent = cross(prev, axis)`
+        let tangent = cross(prev, axis);
+        let dot = prev[0] * target[0] + prev[1] * target[1] + prev[2] * target[2];
+        let raw_step = TRACK_STEP_NUM / (dot + TRACK_DOT_BIAS);
+        let step = if raw_step <= TRACK_STEP_DEADZONE {
+            0.0
+        } else {
+            raw_step
+        };
+        let y_bias = if self.add_downward_y_bias { 1.0 } else { 0.0 };
+        let next = [
+            prev[0] + tangent[0] * step,
+            prev[1] + tangent[1] * step + y_bias,
+            prev[2] + tangent[2] * step,
+        ];
+        self.dir = normalize_or_unit(next);
+        self.dir
+    }
+
+    /// Returns the current tracked directional light vector.
+    #[must_use]
+    pub const fn direction(&self) -> [f32; 3] {
+        self.dir
+    }
+}
+
+/// Applies Labyrinth (`0x005835f0`, `0x005817c0`, `0x00580760`) dynamic directional light `PreDraw`.
+pub(super) fn apply_labyrinth_predraw(
+    state: &mut StageDrawHookState,
+    input: &StagePreDrawInput,
+    out: &mut StagePreDrawOutput,
+) {
+    let tracked = match input.packed_map_id {
+        // `0x005835f0`: `ps89` (`0x000b_0059`)
+        0x000b_0059 => Some(&mut state.lab_ps89),
+        // `0x005817c0`: `ps93` (`0x5d`), `ps173` (`0xad`), `ps177` (`0xb1`), `ps181` (`0xb5`) (gameplay only)
+        0x000b_005d | 0x000b_00ad | 0x000b_00b1 | 0x000b_00b5 if input.demo_id == 0 => {
+            Some(&mut state.lab_main)
+        }
+        // `0x00580760`: `ps137` (`0x000b_0089`)
+        0x000b_0089 => Some(&mut state.lab_ps137),
+        _ => None,
+    };
+    if let Some(tracker) = tracked {
+        for _ in 0..input.ticks_30hz {
+            tracker.step(input.cam_forward);
+        }
+        out.dir_lights[2] = Some(DynamicDirectionalLightOverride {
+            slot: 2,
+            direction: tracker.direction(),
+            color: LABYRINTH_TRACK_LIGHT_COLOR,
+        });
+    }
+}
+
+/// Applies Otherworld Hotel (`ru21` `0x00575670` & 2F `ru41/45/49/57` `0x00575db0`) `PreDraw`.
+pub(super) fn apply_otherworld_hotel_predraw(
+    state: &mut StageDrawHookState,
+    input: &StagePreDrawInput,
+    out: &mut StagePreDrawOutput,
+) {
+    if input.packed_map_id == MAP_ID_RU21 {
+        for _ in 0..input.ticks_30hz {
+            state.ru21_fire.step();
+        }
+        let (d1, d2) = state.ru21_fire.directions();
+        out.dir_lights[1] = Some(DynamicDirectionalLightOverride {
+            slot: 1,
+            direction: d1,
+            color: RU21_FIRE_LIGHT_1_COLOR,
+        });
+        out.dir_lights[2] = Some(DynamicDirectionalLightOverride {
+            slot: 2,
+            direction: d2,
+            color: RU21_FIRE_LIGHT_2_COLOR,
+        });
+        return;
+    }
+
+    // `0x00575db0`: Otherworld Hotel 2F (`ru41` `0x29`, `ru45` `0x2d`, `ru49` `0x31`, `ru57` `0x39`)
+    if input.demo_id == 0
+        && matches!(
+            input.packed_map_id,
+            0x000d_0029 | 0x000d_002d | 0x000d_0031 | 0x000d_0039
+        )
+    {
+        out.dir_lights[2] = Some(DynamicDirectionalLightOverride {
+            slot: 2,
+            direction: HOTEL2F_DYNAMIC_LIGHT_DIR,
+            color: HOTEL2F_DYNAMIC_LIGHT_COLOR,
+        });
+    }
+}
+
+#[inline]
+fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+
+#[inline]
+fn normalize_or_unit(v: [f32; 3]) -> [f32; 3] {
+    let len_sq = v[0] * v[0] + v[1] * v[1] + v[2] * v[2];
+    if len_sq > 1e-12 {
+        let inv = len_sq.sqrt().recip();
+        [v[0] * inv, v[1] * inv, v[2] * inv]
+    } else {
+        [1.0, 0.0, 0.0]
+    }
+}
+
+#[inline]
+fn normalize_or_zero(v: [f32; 3]) -> [f32; 3] {
+    let len_sq = v[0] * v[0] + v[1] * v[1] + v[2] * v[2];
+    if len_sq > 1e-12 {
+        let inv = len_sq.sqrt().recip();
+        [v[0] * inv, v[1] * inv, v[2] * inv]
+    } else {
+        [0.0, 0.0, 0.0]
+    }
+}

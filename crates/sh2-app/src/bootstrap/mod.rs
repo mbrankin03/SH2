@@ -418,6 +418,8 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
         blood_quad_scratch: Vec::with_capacity(sh2_renderer::effects::MAX_GPU_BLOOD_QUADS),
         jms_spot_man: sh2_renderer::light::JmsSpotManager::new(),
         char_light_pool: sh2_renderer::light::CharacterLightPool::new(),
+        stage_draw_hooks: sh2_core::lighting::stage_draw_hooks::StageDrawHookState::default(),
+        last_stage_predraw: sh2_core::lighting::stage_draw_hooks::StagePreDrawOutput::default(),
         shadow_pass: crate::rooms::combat_arena::camera_wiring::RuntimeShadowPassState::default(),
         last_fog_time: 0.0,
         last_fog_blow_tick: 0,

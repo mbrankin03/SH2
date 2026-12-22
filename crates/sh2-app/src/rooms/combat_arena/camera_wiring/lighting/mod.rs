@@ -4,6 +4,7 @@
 mod character_pool;
 mod gameplay_uniforms;
 mod shadow_volumes;
+mod stage_hooks;
 
 pub(crate) use shadow_volumes::RuntimeShadowPassState;
 
@@ -96,7 +97,7 @@ pub(crate) fn update_spotlight_uniforms(state: &mut AppState, alpha: f32) {
     let effective_room_owned = effective_room_code.to_string();
     let (stage_code, room_num) = parse_ps2_stage_and_room(effective_room_code);
     let stage_is_night = state.sim_core.scenario.has_flag(251);
-    let (draw_env, is_dark_room) = sh2_core::lighting::resolve_room_draw_env_and_night_mode(
+    let (mut draw_env, is_dark_room) = sh2_core::lighting::resolve_room_draw_env_and_night_mode(
         stage_code,
         room_num,
         effective_room_code,
@@ -104,14 +105,43 @@ pub(crate) fn update_spotlight_uniforms(state: &mut AppState, alpha: f32) {
         state.sim_core.scenario.scenario,
         video.lighting_profile,
     );
+    let initial_packed_map_id = draw_env
+        .as_ref()
+        .and_then(sh2_core::lighting::packed_map_id_from_draw_env);
+    let (pre_demo_id, pre_demo_frame, pre_cam_eye) = active_demo_snapshot
+        .as_ref()
+        .map(|(_, _, cam_eye, _, _, _, d, f, _, _)| (*d, *f, *cam_eye))
+        .unwrap_or_else(|| (0, 0.0, state.sim_core.active_camera_eye(alpha)));
+    let stage_predraw = stage_hooks::evaluate_runtime_stage_predraw(
+        state,
+        alpha,
+        &effective_room_owned,
+        initial_packed_map_id,
+        is_dark_room,
+        pre_demo_id,
+        pre_demo_frame,
+        pre_cam_eye,
+    );
+    if let Some(ref mut env) = draw_env {
+        stage_predraw.apply_to_draw_env(env);
+    }
+    let video = &state.menu_ctrl.options_menu.original_config.video;
     let (outer_cos, packed_map_id, world_color_rgb) = if let Some(env) = draw_env {
         (
             env.flashlight_outer_rad.cos(),
             sh2_core::lighting::packed_map_id_from_draw_env(&env),
-            Some(env.effective_fog_color_rgb(is_dark_room)),
+            Some(
+                stage_predraw
+                    .clear_color_rgb_override
+                    .unwrap_or_else(|| env.effective_fog_color_rgb(is_dark_room)),
+            ),
         )
     } else {
-        (std::f32::consts::FRAC_PI_4.cos(), None, None)
+        (
+            std::f32::consts::FRAC_PI_4.cos(),
+            None,
+            stage_predraw.clear_color_rgb_override,
+        )
     };
     let enemy_reveal_scale = sh2_core::lighting::evaluate_enemy_reveal_lighting(
         active_demo_snapshot
@@ -120,7 +150,7 @@ pub(crate) fn update_spotlight_uniforms(state: &mut AppState, alpha: f32) {
         active_demo_snapshot
             .as_ref()
             .map_or(0.0, |(_, _, _, _, _, _, _, f, _, _)| *f),
-        effective_room_code,
+        &effective_room_owned,
         state.jms_spot_man.spot_on,
         video.lighting_profile,
     );
@@ -392,8 +422,14 @@ fn sync_shadows_dust_and_clustered(
     let is_bfw =
         state.sim_core.scenario.scenario == sh2_core::scenario::ScenarioKind::BornFromAWish;
     let is_fog_room = sh2_core::fog::is_fog_room_stage_code(effective_room_code);
-    let effective_clear_rgba =
-        draw_env.map(|env| env.effective_clear_color_rgba(is_dark_room, is_bfw, is_fog_room));
+    let effective_clear_rgba = match (
+        draw_env.map(|env| env.effective_clear_color_rgba(is_dark_room, is_bfw, is_fog_room)),
+        state.last_stage_predraw.clear_color_rgb_override,
+    ) {
+        (Some([_, _, _, a]), Some([r, g, b])) => Some([r, g, b, a]),
+        (None, Some([r, g, b])) => Some([r, g, b, if is_dark_room { 0x7c } else { 0x40 }]),
+        (clear, None) => clear,
+    };
     state
         .render_ctx
         .set_room_clear_color(is_dark_room, effective_clear_rgba);

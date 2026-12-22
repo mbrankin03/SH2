@@ -181,9 +181,10 @@ fn sh2_186_ca_and_cb_draw_env_lighting_parity_vanilla_vs_enhanced() {
     assert!((cb54_night.ambient[0] - 0.15).abs() < 1e-4);
     assert!((cb54_night.ambient_scale - 31.5).abs() < 1e-4);
     assert_eq!(cb54_night.shadow_darkness, 1);
+    // Retail `sh2pc.exe` `FUN_0047b990:9176-9179`: Night default is `(7500.0, 3000.0, 0.0, 255.0)`.
     assert_eq!(
         cb54_night.effective_fog_bounds(true),
-        (8000.0, 3000.0, 100.0, 255.0)
+        (7500.0, 3000.0, 0.0, 255.0)
     );
 }
 

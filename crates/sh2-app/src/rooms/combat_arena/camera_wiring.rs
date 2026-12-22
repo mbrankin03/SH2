@@ -240,8 +240,14 @@ pub(crate) fn update_camera_uniforms(
         .unwrap_or(state.sim_core.scenario.current_room.as_str());
     let (stage_code, room_num) = parse_ps2_stage_and_room(effective_room_code);
     let draw_env = sh2_core::lighting::lookup_draw_env(stage_code, room_num);
-    let cutscene_far_clip_override =
-        active_demo.and_then(|s| s.player.atmosphere.far_clip_override);
+    let cutscene_far_clip_override = active_demo
+        .and_then(|s| s.player.atmosphere.far_clip_override)
+        .or_else(|| {
+            state
+                .last_stage_predraw
+                .fog_override
+                .and_then(|ov| ov.clip_far_mm)
+        });
     let enable_sh2ee_world_fixes = state
         .menu_ctrl
         .options_menu

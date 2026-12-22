@@ -252,6 +252,10 @@ pub(crate) struct AppState {
     pub blood_quad_scratch: Vec<sh2_renderer::effects::GpuBloodQuad>,
     pub jms_spot_man: sh2_renderer::light::JmsSpotManager,
     pub char_light_pool: sh2_renderer::light::CharacterLightPool,
+    /// Persistent state for retail `sh2pc.exe` per-stage `PreDraw`/`PostDraw` lighting & fog hooks (`SH2-393`).
+    pub stage_draw_hooks: sh2_core::lighting::stage_draw_hooks::StageDrawHookState,
+    /// Most recently evaluated per-stage `PreDraw`/`PostDraw` output shared across lighting, fog, and post-FX (`SH2-393`).
+    pub last_stage_predraw: sh2_core::lighting::stage_draw_hooks::StagePreDrawOutput,
     /// Reusable per-frame PS2 `.kg1` stencil/drop shadow pass state & scratch (`SH2-268`).
     pub shadow_pass: crate::rooms::combat_arena::camera_wiring::RuntimeShadowPassState,
     pub last_fog_time: f32,

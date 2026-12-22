@@ -143,11 +143,11 @@ pub(super) fn tick_and_render_combat_arena_3d(
     #[cfg(feature = "dev-tools")]
     state.frame_phase_telemetry.mark_encode_3d_start();
 
-    // 4. Upload active camera (PS2 Rail / OTS / First-Person / Cutscene), look-coupled flashlight,
-    //    fog, and post-processing uniforms BEFORE `submit_scene_draw` so `dispatch_compute_passes`
-    //    sees Frame N's exact `POST_FLAG_FILTER_RETAIN` / `motion_blur_strength` state (`SH2-225`).
-    super::camera_wiring::update_camera_uniforms(state, alpha, cutscene_camera_override);
+    // 4. Upload look-coupled flashlight & stage `PreDraw` hooks BEFORE camera uniforms so
+    //    `camera_wiring` reads Frame N's exact `StageFogOverride::clip_far_mm` (`SH2-393`),
+    //    followed by fog and post-processing uniforms (`SH2-225`).
     super::camera_wiring::update_spotlight_uniforms(state, alpha);
+    super::camera_wiring::update_camera_uniforms(state, alpha, cutscene_camera_override);
     update_atmosphere_fog_uniforms(state, alpha, dt);
     let grain_intensity = (state
         .menu_ctrl

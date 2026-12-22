@@ -18,7 +18,7 @@ fn town_west_sunset_300s_golden_vectors() {
     assert!((s0.dir_light_1_color[0] - 0.45).abs() < 1e-5);
     assert!((s0.dir_light_1_color[1] - 0.45).abs() < 1e-5);
     assert!((s0.dir_light_1_color[2] - 0.40).abs() < 1e-5);
-    assert_eq!(s0.fog_and_clear_rgb, [0x46, 0x46, 0x46]);
+    assert_eq!(s0.fog_and_clear_rgb, [0x7d, 0x7d, 0x7d]);
     assert_eq!(s0.particle_color_rgb, [1.0, 1.0, 1.0]);
 
     // `t = 1.0` (`elapsed = 300s`, `0x00594fa0`): full warm amber sunset
@@ -307,11 +307,20 @@ fn stage_fog_controllers_ob01_ca_cb_cd_golden_vectors() {
     assert_eq!(ob_dir.color, [1.25, 1.25, 1.25]);
 
     // `ca*` Forest Trail (`0x005a02b0`): `event_progress == 2` at origin -> `17635 / 10000 / 21 / 234 / 20000`
-    let (ca0, ca_dir) = evaluate_ca_forest_fog(0, 2, [0.0, 0.0, 0.0]).expect("ca0");
-    assert!((ca0.fog_far_mm.unwrap() - 17_635.0).abs() < 1e-2);
-    assert!((ca0.fog_near_mm.unwrap() - 10_000.0).abs() < 1e-2);
-    assert!((ca0.clip_far_mm.unwrap() - 20_000.0).abs() < 1e-2);
-    assert!(ca_dir.is_some());
+    let ca0 = evaluate_ca_forest_fog(0, 2, [0.0, 0.0, 0.0]).expect("ca0");
+    assert!((ca0.fog.fog_far_mm.unwrap() - 17_635.0).abs() < 1e-2);
+    assert!((ca0.fog.fog_near_mm.unwrap() - 10_000.0).abs() < 1e-2);
+    assert!((ca0.fog.clip_far_mm.unwrap() - 20_000.0).abs() < 1e-2);
+    assert!(ca0.dir_light.is_some());
+
+    // `ca*` demo `0x5a` (`0x005a042a..0x005a0521`)
+    let ca5a = evaluate_ca_forest_fog(0x5a, 0, [0.0; 3]).expect("ca demo 0x5a");
+    assert_eq!(ca5a.fog.fog_far_mm, Some(29_000.0));
+    assert_eq!(ca5a.fog.fog_near_mm, Some(3_800.0));
+    assert_eq!(ca5a.fog.clip_far_mm, Some(30_000.0));
+    assert_eq!(ca5a.ambient_rgb, Some([1.0, 0.9, 0.8]));
+    assert_eq!(ca5a.clear_color_rgb, Some([105, 93, 90]));
+    assert_eq!(ca5a.dir_light.unwrap().color, [1.85, 1.2, 0.95]);
 
     // `cb*` Town East (`0x0059eab0`): `demo_id == 5` at frame `115` -> `6900 / 3500`
     let cb5 = evaluate_cb_town_east_fog(false, 5, 115.0, 0, [0.0; 3]).expect("cb demo 5");

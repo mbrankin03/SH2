@@ -53,8 +53,8 @@ const SUNSET_PARTICLE_START: [f32; 4] = [128.0, 128.0, 128.0, 128.0];
 /// Town West sunset 3D fog particle end RGBA (`sh2pc.exe` `0x008de58c..98`).
 const SUNSET_PARTICLE_END: [f32; 4] = [133.0, 117.0, 101.0, 154.0];
 
-/// Town West sunset `FOGCOL` / `clearcolor` start RGB (`sh2pc.exe` `0x006bcda0 = 70.0 = 0x46`).
-const SUNSET_FOGCOL_START: f32 = 70.0;
+/// Town West sunset `FOGCOL` / `clearcolor` start RGB (`sh2pc.exe` `0x006bcda0 = 125.0 = 0x7d`).
+const SUNSET_FOGCOL_START: f32 = 125.0;
 /// Town West sunset `FOGCOL` / `clearcolor` end RGB (`sh2pc.exe` `0x008de59c..a4`).
 const SUNSET_FOGCOL_END: [f32; 3] = [89.6, 76.8, 64.0];
 

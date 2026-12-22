@@ -101,15 +101,61 @@ pub fn evaluate_ob01_cutscene_fog(
     Some((fog, OB01_DEMO5D_FOGCOL_RGB, dir))
 }
 
-/// Evaluates `sh2pc.exe` `0x005a03d0` -> `FUN_005a02b0(dist, 2000.0)` (Forest Trail / Cemetery `ca*`).
+/// Forest Trail `ca*` demo `0x5a` (`0x005a042a..0x005a0521`) directional light 1 direction (`0x008e7860`).
+const CA_DEMO5A_DIR_LIGHT_1_DIR: [f32; 3] = [-0.46, 0.478, 0.748];
+/// Forest Trail `ca*` demo `0x5a` (`0x005a042a..0x005a0521`) directional light 1 color (`0x008e7894`).
+const CA_DEMO5A_DIR_LIGHT_1_COLOR: [f32; 3] = [1.85, 1.2, 0.95];
+/// Forest Trail `ca*` demo `0x5a` (`0x005a042a..0x005a0521`) ambient RGB (`0x008e7884`).
+pub const CA_DEMO5A_AMBIENT_RGB: [f32; 3] = [1.0, 0.9, 0.8];
+/// Forest Trail `ca*` demo `0x5a` (`0x005a042a..0x005a0521`) `FOGCOL` & `clearcolor` RGB (`0x008e787c`).
+pub const CA_DEMO5A_FOGCOL_RGB: [u8; 3] = [105, 93, 90];
+/// Forest Trail `ca*` demo `0x5a` (`0x005a042a..0x005a0521`) `fogSetColor` particle RGB (`0x008e7880..82`).
+const CA_DEMO5A_PARTICLE_RGB: [f32; 3] = [133.0 / 128.0, 117.0 / 128.0, 101.0 / 128.0];
+
+/// Output of [`evaluate_ca_forest_fog`] (`sh2pc.exe` `0x005a03d0` / `0x005a02b0` / `0x005a042a`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CaForestFogOutput {
+    /// Dynamic fog & far-clip override.
+    pub fog: StageFogOverride,
+    /// Optional directional light 1 override.
+    pub dir_light: Option<DynamicDirectionalLightOverride>,
+    /// Optional ambient RGB override (`demo_id == 0x5a`).
+    pub ambient_rgb: Option<[f32; 3]>,
+    /// Optional `clearcolor` RGB override (`demo_id == 0x5a`).
+    pub clear_color_rgb: Option<[u8; 3]>,
+}
+
+/// Evaluates `sh2pc.exe` `0x005a03d0` -> `FUN_005a02b0(dist, 2000.0)` and `demo_id == 0x5a`
+/// (`0x005a042a..0x005a0521`) for Forest Trail / Cemetery (`ca*`).
 #[must_use]
 pub fn evaluate_ca_forest_fog(
     demo_id: u32,
     event_progress: i32,
     cam_pos_mm: [f32; 3],
-) -> Option<(StageFogOverride, Option<DynamicDirectionalLightOverride>)> {
-    if demo_id == 3 || demo_id == 4 || demo_id == 0x5a {
+) -> Option<CaForestFogOutput> {
+    if demo_id == 3 || demo_id == 4 {
         return None;
+    }
+    if demo_id == 0x5a {
+        let fog = StageFogOverride {
+            fog_far_mm: Some(29_000.0),
+            fog_near_mm: Some(3_800.0),
+            clip_far_mm: Some(30_000.0),
+            fog_color_rgb: Some(CA_DEMO5A_FOGCOL_RGB),
+            particle_color_rgb: Some(CA_DEMO5A_PARTICLE_RGB),
+            ..Default::default()
+        };
+        let dir = DynamicDirectionalLightOverride {
+            slot: 1,
+            direction: CA_DEMO5A_DIR_LIGHT_1_DIR,
+            color: CA_DEMO5A_DIR_LIGHT_1_COLOR,
+        };
+        return Some(CaForestFogOutput {
+            fog,
+            dir_light: Some(dir),
+            ambient_rgb: Some(CA_DEMO5A_AMBIENT_RGB),
+            clear_color_rgb: Some(CA_DEMO5A_FOGCOL_RGB),
+        });
     }
     let raw_param1 = if event_progress == 2 {
         (cam_pos_mm[0] * cam_pos_mm[0]
@@ -140,7 +186,12 @@ pub fn evaluate_ca_forest_fog(
         direction: CA_FOREST_DIR_LIGHT_1_DIR,
         color: CA_FOREST_DIR_LIGHT_1_COLOR,
     };
-    Some((fog, Some(dir)))
+    Some(CaForestFogOutput {
+        fog,
+        dir_light: Some(dir),
+        ambient_rgb: None,
+        clear_color_rgb: None,
+    })
 }
 
 /// Evaluates `sh2pc.exe` `0x0059eab0` (Town East `cb*` dynamic fog controller).

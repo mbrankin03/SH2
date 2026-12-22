@@ -323,14 +323,20 @@ pub fn evaluate_stage_predraw_hooks(
     }
 
     match area_id {
-        // Area 1: Forest Trail & Cemetery (`ca*`, `0x005a03d0` -> `0x005a02b0`)
+        // Area 1: Forest Trail & Cemetery (`ca*`, `0x005a03d0` -> `0x005a02b0` & `demo_id == 0x5a`)
         0x01 => {
-            if let Some((fog_ov, dir_ov)) =
+            if let Some(ca) =
                 evaluate_ca_forest_fog(input.demo_id, input.event_progress, input.cam_pos_mm)
             {
-                out.fog_override = Some(fog_ov);
-                if let Some(d) = dir_ov {
+                out.fog_override = Some(ca.fog);
+                if let Some(d) = ca.dir_light {
                     out.dir_lights[d.slot] = Some(d);
+                }
+                if let Some(amb) = ca.ambient_rgb {
+                    out.ambient_override = Some(amb);
+                }
+                if let Some(clear_rgb) = ca.clear_color_rgb {
+                    out.clear_color_rgb_override = Some(clear_rgb);
                 }
             }
         }

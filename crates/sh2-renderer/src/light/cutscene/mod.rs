@@ -135,7 +135,7 @@ pub fn build_cutscene_light_uniforms_with_extras(
                 pool.set_parallel(i, Vec3::from_array(dl.direction), col);
             }
         }
-        for pt in env.point_lights.iter().take(4) {
+        for pt in env.active_point_lights().iter().take(4) {
             let col = Vec3::from_array(pt.color);
             if col.max_element() > 1e-4 && pt.far_dist > pt.near_dist {
                 pool.set_point(

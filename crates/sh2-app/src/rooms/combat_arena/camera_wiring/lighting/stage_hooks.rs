@@ -56,7 +56,10 @@ pub(super) fn evaluate_runtime_stage_predraw(
         room_id,
         player_pos,
     );
-    let play_time_secs = state.sim_core.deterministic_fog_time(alpha);
+    let play_time_secs = state.campaign_orchestrator.as_ref().map_or_else(
+        || state.sim_core.deterministic_fog_time(alpha),
+        |o| o.play_time_secs as f32,
+    );
 
     let input = StagePreDrawInput {
         packed_map_id: map_id,

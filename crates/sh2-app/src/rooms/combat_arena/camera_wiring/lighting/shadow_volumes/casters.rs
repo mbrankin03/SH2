@@ -1,0 +1,325 @@
+//! Multi-character `.kg1` stencil & drop-shadow extrusion (`sh2shd_add_char` `0x001a20b0`,
+//! `sh2shd_exe_drop_shadow` `0x001a4890`, `SH2-397`).
+//!
+//! Handles the active player (James/Maria), companion Maria (`0x0105`), active enemies
+//! (`0x0200..=0x020a`), live campaign NPCs (`0x0104..=0x0108`), and cutscene DramaDemo actors
+//! within the PS2 16-caster limit (`_DAT_011254be < 0x10`).
+
+use glam::{Mat4, Vec3};
+use sh2_assets::formats::kg::KgFile;
+use sh2_renderer::shadow::{
+    build_character_shadow_volumes, sh2shd_get_demo_jms_shadow_env, CharacterShadowBuildInput,
+    CharacterShadowBuildResult, ShadowOffWork, ShadowVolumeScratch, ShadowVolumeVertex,
+};
+
+use crate::state::AppState;
+
+/// Maximum simultaneous character `.kg1` shadow casters per frame on PS2
+/// (`SLUS_202.28` `sh2shd_add_char` `0x001a20b0:298`: `if (_DAT_011254be < 0x10)`).
+pub(super) const MAX_PS2_SHADOW_CHAR_CASTERS: usize = 16;
+
+/// Converts row-major `(world_mat, pose_scratch[i])` into column-major world bone transforms
+/// matching `extrude_kg1_stencil_volume_filtered_into` & `compute_drop_shadow_height_range`.
+pub(super) fn build_world_bone_matrices_col_major(
+    pos: Vec3,
+    yaw: f32,
+    pose_scratch: &[[[f32; 4]; 4]],
+    out: &mut Vec<[[f32; 4]; 4]>,
+) {
+    let (s, c_yaw) = yaw.sin_cos();
+    let world_row = [
+        [c_yaw, 0.0, s, pos.x],
+        [0.0, 1.0, 0.0, pos.y],
+        [-s, 0.0, c_yaw, pos.z],
+        [0.0, 0.0, 0.0, 1.0],
+    ];
+    build_world_bone_matrices_from_row_major(&world_row, pose_scratch, out);
+}
+
+/// Converts a prebuilt row-major world matrix + `pose_scratch[i]` into column-major world bone
+/// transforms.
+pub(super) fn build_world_bone_matrices_from_row_major(
+    world_row: &[[f32; 4]; 4],
+    pose_scratch: &[[[f32; 4]; 4]],
+    out: &mut Vec<[[f32; 4]; 4]>,
+) {
+    out.clear();
+    let world_col = Mat4::from_cols_array_2d(world_row).transpose();
+    out.reserve(pose_scratch.len());
+    for local_row in pose_scratch {
+        let local_col = Mat4::from_cols_array_2d(local_row).transpose();
+        out.push((world_col * local_col).to_cols_array_2d());
+    }
+}
+
+/// Shared frame parameters passed to [`append_character_caster`].
+pub(super) struct CasterFrameParams {
+    pub stage_id: i16,
+    pub room_id: i16,
+    pub demo_id: u32,
+    pub demo_frame: f32,
+    pub angela_z_mm: f32,
+    pub event_progress: i32,
+    pub jms_spot_on: bool,
+    pub has_active_spotlight_cone: bool,
+    pub view_pos_mm: Vec3,
+    pub light_pos_mm: Vec3,
+    pub drop_light_dir: Vec3,
+}
+
+/// Evaluates [`build_character_shadow_volumes`] for a single character caster (`sh2shd_add_char`
+/// `0x001a20b0`) and appends its stencil & drop shadow vertices into the shared frame buffers.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn append_character_caster(
+    kg: &KgFile,
+    bone_matrices: &[[[f32; 4]; 4]],
+    chara_id: u16,
+    sub_id: i16,
+    chara_pos_mm: Vec3,
+    ground_y_mm: f32,
+    params: &CasterFrameParams,
+    shadow_off: &mut ShadowOffWork,
+    scratch: &mut ShadowVolumeScratch,
+    stencil_out: &mut Vec<ShadowVolumeVertex>,
+    drop_out: &mut Vec<ShadowVolumeVertex>,
+) -> CharacterShadowBuildResult {
+    let is_james = (0x100..=0x103).contains(&chara_id);
+    let base_caller_type = if params.has_active_spotlight_cone {
+        0
+    } else {
+        4
+    };
+    let caller_shadow_type = if params.demo_id > 0 && is_james {
+        let demo_env = sh2shd_get_demo_jms_shadow_env(
+            params.demo_id as i32,
+            params.demo_frame,
+            params.angela_z_mm,
+        );
+        if demo_env.shadow_type != -1 {
+            demo_env.shadow_type
+        } else {
+            base_caller_type
+        }
+    } else {
+        base_caller_type
+    };
+
+    let input = CharacterShadowBuildInput {
+        kg,
+        bone_matrices,
+        chara_id,
+        sub_id,
+        stage_id: params.stage_id,
+        room_id: params.room_id,
+        caller_shadow_type,
+        drama_demo_number: params.demo_id,
+        event_progress: params.event_progress,
+        jms_spot_on: params.jms_spot_on,
+        chara_pos_mm,
+        ground_y_mm,
+        view_pos_mm: params.view_pos_mm,
+        light_pos_mm: params.light_pos_mm,
+        drop_light_dir: params.drop_light_dir,
+    };
+    build_character_shadow_volumes(&input, shadow_off, scratch, stencil_out, drop_out)
+}
+
+#[inline]
+fn sample_ground_y(state: &AppState, pos: Vec3) -> f32 {
+    state
+        .sim_core
+        .collision
+        .sample_floor_surface(pos.x, pos.z, pos.y - 300.0, 2000.0, 1.0)
+        .map_or(pos.y, |s| s.height_y)
+}
+
+/// Appends `.kg1` stencil & drop shadows for all secondary characters in the active scene:
+/// - Cutscene DramaDemo actors (`demo_id > 0`), OR during gameplay:
+///   - Companion Maria (`0x0105`, `state.companion_maria`)
+///   - Active enemies (`state.skinned_enemies_scratch[..state.skinned_enemies_count]`)
+///   - Active live campaign NPCs (`state.campaign_npcs`)
+///
+/// Respects the PS2 16-caster limit (`MAX_PS2_SHADOW_CHAR_CASTERS`, `0x001a20b0:298`).
+pub(super) fn append_secondary_character_shadows(
+    state: &mut AppState,
+    params: &CasterFrameParams,
+    initial_caster_count: usize,
+) -> usize {
+    let mut casters = initial_caster_count;
+
+    // Cutscene multi-actor pass (`DramaDemoNumber() > 0`): extrude every visible drama actor's `.kg1`.
+    if params.demo_id > 0 {
+        let mut bone_buf = std::mem::take(&mut state.shadow_pass.bone_matrices_scratch);
+        let mut shadow_off = std::mem::take(&mut state.shadow_pass.shadow_off);
+        let mut scratch = std::mem::take(&mut state.shadow_pass.scratch);
+        let mut stencil_buf = std::mem::take(&mut state.shadow_pass.stencil_verts_scratch);
+        let mut drop_buf = std::mem::take(&mut state.shadow_pass.drop_verts_scratch);
+
+        if let Some(ref session) = state.drama_demo_session {
+            for (actor, asset_opt) in session
+                .player
+                .actors
+                .iter()
+                .zip(session.actor_assets.iter())
+            {
+                if casters >= MAX_PS2_SHADOW_CHAR_CASTERS {
+                    break;
+                }
+                if !actor.visible {
+                    continue;
+                }
+                let Some(asset) = asset_opt.as_ref() else {
+                    continue;
+                };
+                let Some(ref kg1) = asset.kg1 else {
+                    continue;
+                };
+                if asset.pose_scratch.is_empty() {
+                    continue;
+                }
+                let chara_id = actor.anim_info.map_or(0x0103, |info| info.kind_id);
+                let world_row = actor.world_matrix_row_major();
+                let actor_pos = Vec3::new(world_row[0][3], world_row[1][3], world_row[2][3]);
+                let ground_y = sample_ground_y(state, actor_pos);
+                build_world_bone_matrices_from_row_major(
+                    &world_row,
+                    &asset.pose_scratch,
+                    &mut bone_buf,
+                );
+                let _ = append_character_caster(
+                    kg1,
+                    &bone_buf,
+                    chara_id,
+                    0,
+                    actor_pos,
+                    ground_y,
+                    params,
+                    &mut shadow_off,
+                    &mut scratch,
+                    &mut stencil_buf,
+                    &mut drop_buf,
+                );
+                casters += 1;
+            }
+        }
+
+        state.shadow_pass.bone_matrices_scratch = bone_buf;
+        state.shadow_pass.shadow_off = shadow_off;
+        state.shadow_pass.scratch = scratch;
+        state.shadow_pass.stencil_verts_scratch = stencil_buf;
+        state.shadow_pass.drop_verts_scratch = drop_buf;
+        return casters;
+    }
+
+    // Gameplay secondary casters: borrow `state` immutably by moving scratch buffers out briefly.
+    let mut bone_buf = std::mem::take(&mut state.shadow_pass.bone_matrices_scratch);
+    let mut shadow_off = std::mem::take(&mut state.shadow_pass.shadow_off);
+    let mut scratch = std::mem::take(&mut state.shadow_pass.scratch);
+    let mut stencil_buf = std::mem::take(&mut state.shadow_pass.stencil_verts_scratch);
+    let mut drop_buf = std::mem::take(&mut state.shadow_pass.drop_verts_scratch);
+
+    // 1. Live companion Maria (`0x0105`, `lll_mar.kg1`)
+    if casters < MAX_PS2_SHADOW_CHAR_CASTERS
+        && !state.active_maria
+        && state.combat_arena.ai.maria.is_present
+    {
+        if let Some(ref mar) = state.companion_maria {
+            if let Some(ref kg1) = mar.kg1 {
+                if !mar.pose_scratch.is_empty() {
+                    let mar_pos = state.combat_arena.ai.maria.position;
+                    let mar_yaw = state.combat_arena.ai.maria.yaw;
+                    let ground_y = sample_ground_y(state, mar_pos);
+                    build_world_bone_matrices_col_major(
+                        mar_pos,
+                        mar_yaw,
+                        &mar.pose_scratch,
+                        &mut bone_buf,
+                    );
+                    let _ = append_character_caster(
+                        kg1,
+                        &bone_buf,
+                        0x0105,
+                        0,
+                        mar_pos,
+                        ground_y,
+                        params,
+                        &mut shadow_off,
+                        &mut scratch,
+                        &mut stencil_buf,
+                        &mut drop_buf,
+                    );
+                    casters += 1;
+                }
+            }
+        }
+    }
+
+    // 2. Active enemies (`0x0200..=0x020a`, `scu.kg1`, `mkn.kg1`, `nse.kg1`, `red.kg1`, ...)
+    let skinned_enemies = &state.skinned_enemies_scratch[..state.skinned_enemies_count];
+    for skinned in skinned_enemies {
+        if casters >= MAX_PS2_SHADOW_CHAR_CASTERS {
+            break;
+        }
+        if skinned.world_bone_matrices.is_empty() {
+            continue;
+        }
+        let Some(ea) = state
+            .enemy_asset_for_species(skinned.species, false)
+            .or_else(|| state.enemy_asset(skinned.enemy_id))
+        else {
+            continue;
+        };
+        let Some(ref kg1) = ea.kg1 else {
+            continue;
+        };
+        let ground_y = sample_ground_y(state, skinned.pos);
+        let _ = append_character_caster(
+            kg1,
+            &skinned.world_bone_matrices,
+            skinned.species as u16,
+            0,
+            skinned.pos,
+            ground_y,
+            params,
+            &mut shadow_off,
+            &mut scratch,
+            &mut stencil_buf,
+            &mut drop_buf,
+        );
+        casters += 1;
+    }
+
+    // 3. Active live campaign NPCs (`0x0107` Angela, `0x0108` Laura, `0x0106` Eddie, etc.)
+    if state.active_map_source == crate::state::ActiveMapSource::Campaign {
+        for (chara_id, npc_pos, npc_yaw, kg1, pose_scratch) in
+            state.campaign_npcs.iter_shadow_casters()
+        {
+            if casters >= MAX_PS2_SHADOW_CHAR_CASTERS {
+                break;
+            }
+            let ground_y = sample_ground_y(state, npc_pos);
+            build_world_bone_matrices_col_major(npc_pos, npc_yaw, pose_scratch, &mut bone_buf);
+            let _ = append_character_caster(
+                kg1,
+                &bone_buf,
+                chara_id,
+                0,
+                npc_pos,
+                ground_y,
+                params,
+                &mut shadow_off,
+                &mut scratch,
+                &mut stencil_buf,
+                &mut drop_buf,
+            );
+            casters += 1;
+        }
+    }
+
+    state.shadow_pass.bone_matrices_scratch = bone_buf;
+    state.shadow_pass.shadow_off = shadow_off;
+    state.shadow_pass.scratch = scratch;
+    state.shadow_pass.stencil_verts_scratch = stencil_buf;
+    state.shadow_pass.drop_verts_scratch = drop_buf;
+    casters
+}

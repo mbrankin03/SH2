@@ -153,6 +153,8 @@ impl GpuBloodQuad {
 pub struct BloodEffectPipeline {
     pub subtractive_pipeline: wgpu::RenderPipeline,
     pub alpha_pipeline: wgpu::RenderPipeline,
+    pub mirror_subtractive_pipeline: wgpu::RenderPipeline,
+    pub mirror_alpha_pipeline: wgpu::RenderPipeline,
     pub bind_group_layout: wgpu::BindGroupLayout,
 }
 
@@ -437,7 +439,26 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
             alpha: wgpu::BlendComponent::OVER,
         };
 
-        let make_pipeline = |label: &'static str, blend: wgpu::BlendState| {
+        let stencil_equal_keep = wgpu::StencilFaceState {
+            compare: wgpu::CompareFunction::Equal,
+            fail_op: wgpu::StencilOperation::Keep,
+            depth_fail_op: wgpu::StencilOperation::Keep,
+            pass_op: wgpu::StencilOperation::Keep,
+        };
+        let make_pipeline = |label: &'static str, blend: wgpu::BlendState, mirror: bool| {
+            let (fmt, stencil) = if mirror {
+                (
+                    crate::shadow::StencilShadowPipeline::STENCIL_FORMAT,
+                    wgpu::StencilState {
+                        front: stencil_equal_keep,
+                        back: stencil_equal_keep,
+                        read_mask: 0xff,
+                        write_mask: 0x00,
+                    },
+                )
+            } else {
+                (depth_format, wgpu::StencilState::default())
+            };
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(&pipeline_layout),
@@ -463,10 +484,10 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
                     ..Default::default()
                 },
                 depth_stencil: Some(wgpu::DepthStencilState {
-                    format: depth_format,
+                    format: fmt,
                     depth_write_enabled: false,
                     depth_compare: wgpu::CompareFunction::GreaterEqual,
-                    stencil: wgpu::StencilState::default(),
+                    stencil,
                     bias: wgpu::DepthBiasState::default(),
                 }),
                 multisample: wgpu::MultisampleState::default(),
@@ -478,96 +499,34 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         let subtractive_pipeline = make_pipeline(
             "Effect2 Blood Subtractive Pipeline (0x8000000042)",
             subtractive_blend,
+            false,
         );
         let alpha_pipeline = make_pipeline(
             "Effect2 Blood Alpha Fallback Pipeline",
             wgpu::BlendState::ALPHA_BLENDING,
+            false,
+        );
+        let mirror_subtractive_pipeline = make_pipeline(
+            "Effect2 Blood Mirror Subtractive Pipeline (0x8000000042)",
+            subtractive_blend,
+            true,
+        );
+        let mirror_alpha_pipeline = make_pipeline(
+            "Effect2 Blood Mirror Alpha Fallback Pipeline",
+            wgpu::BlendState::ALPHA_BLENDING,
+            true,
         );
 
         Self {
             subtractive_pipeline,
             alpha_pipeline,
+            mirror_subtractive_pipeline,
+            mirror_alpha_pipeline,
             bind_group_layout,
         }
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use sh2_core::effects::blood::BLOOD_FOOTMARK_UV_RECTS;
-
-    #[test]
-    fn blood_quad_corner_uv_matches_slus_vertex_info_and_stq_tables() {
-        // Verify WGSL shader uses the same V-flip formula (`0.5 - c.y * 0.5`) as the pure helper.
-        assert!(
-            BloodEffectPipeline::WGSL_SHADER
-                .contains("let v = mix(inst.uv_rect.y, inst.uv_rect.w, 0.5 - c.y * 0.5);"),
-            "WGSL_SHADER must match blood_quad_corner_uv V-flip mapping"
-        );
-
-        // SLUS_202.28 _vertex_info_list (0x0036e620) + _square_0x_stq_list (0x0036e4c0..0x0036e5b0):
-        //   v0 (-110, 0, +120) -> corner (-1, +1) (+Z toes) -> (u_min, v_min)
-        //   v1 (-110, 0, -120) -> corner (-1, -1) (-Z heel) -> (u_min, v_max)
-        //   v2 (+110, 0, +120) -> corner (+1, +1) (+Z toes) -> (u_max, v_min)
-        //   v3 (+110, 0, -120) -> corner (+1, -1) (-Z heel) -> (u_max, v_max)
-        for side_rects in &BLOOD_FOOTMARK_UV_RECTS {
-            for &uv_rect in side_rects {
-                let [u_min, v_min, u_max, v_max] = uv_rect;
-                assert_eq!(blood_quad_corner_uv([-1.0, 1.0], uv_rect), [u_min, v_min]);
-                assert_eq!(blood_quad_corner_uv([-1.0, -1.0], uv_rect), [u_min, v_max]);
-                assert_eq!(blood_quad_corner_uv([1.0, 1.0], uv_rect), [u_max, v_min]);
-                assert_eq!(blood_quad_corner_uv([1.0, -1.0], uv_rect), [u_max, v_max]);
-            }
-        }
-    }
-
-    #[test]
-    fn blood_depth_fog_visibility_matches_sh2gfw_set_depth_fog_cb54_bounds() {
-        // `cb54` Vachss Rd tunnel: `fog_near = 3000 mm`, `fog_far = 5500 mm`, `curve_type = 0`
-        // (PS2 hyperbolic `sh2gfw_Set_DepthFog` `0x00175df0`).
-        let near_vis = blood_depth_fog_visibility(2500.0, 3000.0, 5500.0, 0.0, 1.0, 1.0, 0);
-        assert!(
-            (near_vis - 1.0).abs() < 1e-5,
-            "closer than fog_near must have full visibility (got {near_vis})"
-        );
-        let mid_vis = blood_depth_fog_visibility(4000.0, 3000.0, 5500.0, 0.0, 1.0, 1.0, 0);
-        assert!(
-            mid_vis > 0.35 && mid_vis < 0.55,
-            "mid-band hyperbolic visibility should decay smoothly (got {mid_vis})"
-        );
-        let far_vis = blood_depth_fog_visibility(5500.0, 3000.0, 5500.0, 0.0, 1.0, 1.0, 0);
-        assert!(
-            far_vis.abs() < 1e-5,
-            "at fog_far visibility must reach 0.0 (got {far_vis})"
-        );
-        // Reversed (fog_min > fog_max) arguments must remain safely ordered & clamped to [0, 1].
-        let rev_mid = blood_depth_fog_visibility(4000.0, 3000.0, 5500.0, 1.0, 0.0, 1.0, 0);
-        assert!((rev_mid - mid_vis).abs() < 1e-5);
-        // Disabled fog (`density == 0`) always returns 1.0.
-        assert_eq!(
-            blood_depth_fog_visibility(10_000.0, 3000.0, 5500.0, 0.0, 1.0, 0.0, 0),
-            1.0
-        );
-    }
-
-    #[test]
-    fn blood_pool_spoke_radii_match_wgsl_shader_literals() {
-        let fmt_arr = |arr: &[f32; 8]| {
-            arr.iter()
-                .map(|v| format!("{v:.3}"))
-                .collect::<Vec<_>>()
-                .join(", ")
-        };
-        let r2 = fmt_arr(&BLOOD_02_POOL_SPOKE_RADII[2]);
-        let r3 = fmt_arr(&BLOOD_02_POOL_SPOKE_RADII[3]);
-        assert!(
-            BloodEffectPipeline::WGSL_SHADER.contains(&r2),
-            "WGSL r2 spoke array out of sync with BLOOD_02_POOL_SPOKE_RADII[2]: {r2}"
-        );
-        assert!(
-            BloodEffectPipeline::WGSL_SHADER.contains(&r3),
-            "WGSL r3 spoke array out of sync with BLOOD_02_POOL_SPOKE_RADII[3]: {r3}"
-        );
-    }
-}
+#[path = "blood_tests.rs"]
+mod tests;

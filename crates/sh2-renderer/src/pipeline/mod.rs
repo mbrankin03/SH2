@@ -1,6 +1,7 @@
 //! Geometry rendering pipeline for level meshes (.map) with Depth32Float & HDR (Rgba16Float).
 
 mod debug_line;
+mod reflected;
 mod state;
 pub use debug_line::DebugLinePipeline;
 pub use state::{
@@ -12,6 +13,10 @@ pub struct GeometryPipeline {
     pub pipeline: wgpu::RenderPipeline,
     /// Stenciled planar mirror reflected opaque pipeline (`FrontFace::Cw`, `Depth24PlusStencil8`, `stencil == 1`).
     pub mirror_reflected_pipeline: wgpu::RenderPipeline,
+    /// Stenciled planar mirror reflected coplanar decal pipeline (`FrontFace::Cw`, `Depth24PlusStencil8`, `stencil == 1`, `SH2-397`).
+    pub mirror_decal_pipeline: wgpu::RenderPipeline,
+    /// Stenciled planar mirror reflected semi-transparent pipeline (`FrontFace::Cw`, `Depth24PlusStencil8`, `stencil == 1`, `SH2-397`).
+    pub mirror_transparent_pipeline: wgpu::RenderPipeline,
     /// Planar water reflection opaque pipeline (`FrontFace::Cw`, `Depth32Float`, no stencil) for
     /// negative-determinant `mirrored_reflection_view_proj` (`SH2-80` / `SH2-168`).
     pub water_reflected_pipeline: wgpu::RenderPipeline,
@@ -455,89 +460,24 @@ impl GeometryPipeline {
                 cache: None,
             });
 
-        let stencil_equal_keep = wgpu::StencilFaceState {
-            compare: wgpu::CompareFunction::Equal,
-            fail_op: wgpu::StencilOperation::Keep,
-            depth_fail_op: wgpu::StencilOperation::Keep,
-            pass_op: wgpu::StencilOperation::Keep,
-        };
-        let mut mirror_primitive = primitive_state;
-        mirror_primitive.front_face = wgpu::FrontFace::Cw;
-        let mirror_reflected_pipeline =
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("Geometry Stenciled Mirror Reflected Pipeline"),
-                layout: Some(&pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some("vs_main"),
-                    buffers: &vertex_buffer_layout,
-                    compilation_options: Default::default(),
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some("fs_opaque"),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: color_format,
-                        blend: Some(wgpu::BlendState::REPLACE),
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                    compilation_options: Default::default(),
-                }),
-                primitive: mirror_primitive,
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    format: crate::shadow::StencilShadowPipeline::STENCIL_FORMAT,
-                    depth_write_enabled: true,
-                    depth_compare: wgpu::CompareFunction::GreaterEqual,
-                    stencil: wgpu::StencilState {
-                        front: stencil_equal_keep,
-                        back: stencil_equal_keep,
-                        read_mask: 0xff,
-                        write_mask: 0x00,
-                    },
-                    bias: wgpu::DepthBiasState::default(),
-                }),
-                multisample: wgpu::MultisampleState::default(),
-                multiview: None,
-                cache: None,
-            });
-
-        let water_reflected_pipeline =
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("Geometry Planar Water Reflected Pipeline"),
-                layout: Some(&pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some("vs_main"),
-                    buffers: &vertex_buffer_layout,
-                    compilation_options: Default::default(),
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some("fs_opaque"),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: color_format,
-                        blend: Some(wgpu::BlendState::REPLACE),
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                    compilation_options: Default::default(),
-                }),
-                primitive: mirror_primitive,
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    format: depth_format,
-                    depth_write_enabled: true,
-                    depth_compare: wgpu::CompareFunction::GreaterEqual,
-                    stencil: wgpu::StencilState::default(),
-                    bias: wgpu::DepthBiasState::default(),
-                }),
-                multisample: wgpu::MultisampleState::default(),
-                multiview: None,
-                cache: None,
-            });
+        let reflected = reflected::create_reflected_geometry_pipelines(
+            device,
+            &pipeline_layout,
+            &shader,
+            &vertex_buffer_layout,
+            color_format,
+            depth_format,
+            primitive_state,
+            decal_state,
+            transparent_state,
+        );
 
         Self {
             pipeline,
-            mirror_reflected_pipeline,
-            water_reflected_pipeline,
+            mirror_reflected_pipeline: reflected.mirror_reflected_pipeline,
+            mirror_decal_pipeline: reflected.mirror_decal_pipeline,
+            mirror_transparent_pipeline: reflected.mirror_transparent_pipeline,
+            water_reflected_pipeline: reflected.water_reflected_pipeline,
             decal_pipeline,
             decal_fogged_pipeline,
             transparent_pipeline,

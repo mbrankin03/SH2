@@ -197,28 +197,35 @@ impl RenderContext {
         );
         self.blood_view = tex.create_view(&wgpu::TextureViewDescriptor::default());
         self.blood_texture = tex;
-        self.blood_bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("Effect2 Blood Bind Group"),
-            layout: &self.blood_pipeline.bind_group_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: self.camera_buffer.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(&self.blood_view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::Sampler(&self.fog_noise_sampler),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: self.fog_buffer.as_entire_binding(),
-                },
-            ],
-        });
+        let make_blood_bg = |label: &str, cam_buf: &wgpu::Buffer| {
+            self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some(label),
+                layout: &self.blood_pipeline.bind_group_layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: cam_buf.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::TextureView(&self.blood_view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: wgpu::BindingResource::Sampler(&self.fog_noise_sampler),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 3,
+                        resource: self.fog_buffer.as_entire_binding(),
+                    },
+                ],
+            })
+        };
+        self.blood_bind_group = make_blood_bg("Effect2 Blood Bind Group", &self.camera_buffer);
+        self.mirror_blood_bind_group = make_blood_bg(
+            "Mirror Effect2 Blood Bind Group",
+            &self.mirror_camera_buffer,
+        );
     }
 
     /// Replaces the lens flare atlas texture with decoded RGBA8 data from retail `lens_flare.tbn2`.
@@ -387,24 +394,31 @@ impl RenderContext {
         );
         self.dust_view = tex.create_view(&wgpu::TextureViewDescriptor::default());
         self.dust_texture = tex;
-        self.dust_bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("Airborne Dust Mote Bind Group"),
-            layout: &self.dust_pipeline.bind_group_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: self.camera_buffer.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(&self.dust_view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::Sampler(&self.fog_noise_sampler),
-                },
-            ],
-        });
+        let make_dust_bg = |label: &str, cam_buf: &wgpu::Buffer| {
+            self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some(label),
+                layout: &self.dust_pipeline.bind_group_layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: cam_buf.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::TextureView(&self.dust_view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: wgpu::BindingResource::Sampler(&self.fog_noise_sampler),
+                    },
+                ],
+            })
+        };
+        self.dust_bind_group = make_dust_bg("Airborne Dust Mote Bind Group", &self.camera_buffer);
+        self.mirror_dust_bind_group = make_dust_bg(
+            "Mirror Airborne Dust Mote Bind Group",
+            &self.mirror_camera_buffer,
+        );
     }
 
     /// Enables or disables Clustered Forward+ multi-light shading, `4096x4096` shadow atlas,

@@ -28,7 +28,12 @@ pub(crate) struct EnemySkinSnapshot {
 pub(crate) struct SkinnedEnemyDraw {
     pub enemy_id: u32,
     pub species: sh2_core::ai::creatures::EnemySpecies,
+    pub pos: glam::Vec3,
+    pub yaw: f32,
     pub skin_matrices: Vec<[[f32; 4]; 4]>,
+    /// Column-major world-space bone transforms (`world_mat * pose_scratch[i]`) for PS2 `.kg1`
+    /// stencil & drop-shadow extrusion (`sh2shd_add_char` `0x001a20b0`, `SH2-397`).
+    pub world_bone_matrices: Vec<[[f32; 4]; 4]>,
 }
 
 /// Maps an [`sh2_core::ai::creatures::EnemySpecies`] to its [`sh2_core::combat::BestiaryId`]
@@ -389,14 +394,27 @@ pub(crate) fn evaluate_enemy_skinning(state: &mut AppState, alpha: f32) {
                     skinned_scratch.push(SkinnedEnemyDraw {
                         enemy_id,
                         species: enemy_species,
+                        pos: glam::Vec3::ZERO,
+                        yaw: 0.0,
                         skin_matrices: Vec::new(),
+                        world_bone_matrices: Vec::new(),
                     });
                 }
                 let slot = &mut skinned_scratch[out_idx];
                 slot.enemy_id = enemy_id;
                 slot.species = enemy_species;
+                slot.pos = glam::Vec3::new(enemy_pos.x, ey, enemy_pos.z);
+                slot.yaw = enemy_yaw;
                 slot.skin_matrices.clear();
                 slot.skin_matrices.extend_from_slice(&ea.skin_scratch);
+                slot.world_bone_matrices.clear();
+                let world_col = glam::Mat4::from_cols_array_2d(&world_mat).transpose();
+                slot.world_bone_matrices.reserve(ea.pose_scratch.len());
+                for local_row in &ea.pose_scratch {
+                    let local_col = glam::Mat4::from_cols_array_2d(local_row).transpose();
+                    slot.world_bone_matrices
+                        .push((world_col * local_col).to_cols_array_2d());
+                }
                 out_idx += 1;
             }
         }

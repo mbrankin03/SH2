@@ -386,32 +386,38 @@ impl RenderContext {
         self.fog_noise_view = tex.create_view(&wgpu::TextureViewDescriptor::default());
         self.fog_noise_texture = tex;
 
-        self.fog_particle_bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("Fog Particle Bind Group"),
-            layout: &self.fog_particle_pipeline.bind_group_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: self.camera_buffer.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(&self.fog_noise_view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::Sampler(&self.fog_noise_sampler),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: wgpu::BindingResource::TextureView(&self.depth_view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 4,
-                    resource: self.fog_buffer.as_entire_binding(),
-                },
-            ],
-        });
+        let make_fog_particle_bg = |label: &str, cam_buf: &wgpu::Buffer| {
+            self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some(label),
+                layout: &self.fog_particle_pipeline.bind_group_layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: cam_buf.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::TextureView(&self.fog_noise_view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: wgpu::BindingResource::Sampler(&self.fog_noise_sampler),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 3,
+                        resource: wgpu::BindingResource::TextureView(&self.depth_view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 4,
+                        resource: self.fog_buffer.as_entire_binding(),
+                    },
+                ],
+            })
+        };
+        self.fog_particle_bind_group =
+            make_fog_particle_bg("Fog Particle Bind Group", &self.camera_buffer);
+        self.mirror_fog_particle_bind_group =
+            make_fog_particle_bg("Mirror Fog Particle Bind Group", &self.mirror_camera_buffer);
 
         self.screen_fog_bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("Screen Fog Bind Group"),

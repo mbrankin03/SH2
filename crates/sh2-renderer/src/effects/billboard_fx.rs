@@ -18,7 +18,9 @@ use sh2_core::effects::{
 /// Maximum simultaneous `SH2-100` FX quads (additive + alpha) in the reusable GPU buffer.
 pub const MAX_GPU_FX_QUADS: usize = 2048;
 
-/// Number of per-sheet texture bind-group slots for [`BillboardFxPipeline`].
+/// Number of per-sheet texture bind-group slots for [`BillboardFxPipeline`] (`math-derived`:
+/// cardinality of [`FxTextureSlot`], covering `SLUS_202.28` `_TextureInfomeation_Table`
+/// `0x00371420` effect sheets plus `SolidWhite`).
 pub const FX_TEXTURE_SLOT_COUNT: usize = 9;
 
 /// Texture sheet slot for [`BillboardFxPipeline`] per-batch bind-group switching.

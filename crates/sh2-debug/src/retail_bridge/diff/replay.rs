@@ -8,6 +8,10 @@ use std::collections::BTreeSet;
 use std::time::Duration;
 
 use glam::Vec3;
+use sh2_assets::formats::cld::parse_cld;
+use sh2_assets::AssetPathResolver;
+use sh2_core::campaign::room_area_dir;
+use sh2_core::collision::CollisionWorld;
 use sh2_core::config::AppConfig;
 use sh2_core::event_camera::ps2_projection_from_fov_y;
 use sh2_core::events::{PROG_KEY_DOWN, PROG_KEY_LEFT, PROG_KEY_RIGHT, PROG_KEY_UP};
@@ -381,6 +385,8 @@ pub fn run_headless_trace_diff(
         .map(|p| p.yaw_rad)
         .unwrap_or(sim.scenario.player_yaw);
 
+    let resolver = AssetPathResolver::resolve();
+    let mut current_stage_id = first.stage_id;
     if first.stage_id > 0 {
         sim.transition_stage_with_camera(
             u16::from(first.stage_id),
@@ -390,13 +396,14 @@ pub fn run_headless_trace_diff(
             start_yaw,
             false,
         );
+        load_room_cld_into_sim(&mut sim, &resolver);
     } else {
         sim.snap_player_transform(start_pos, start_yaw);
         sim.camera.reset_to_player(start_pos, start_yaw);
     }
 
     let sample_hz = trace.header.sample_hz.max(1);
-    let frame_dt = Duration::from_secs_f64(1.0 / f64::from(sample_hz));
+    let fallback_frame_dt = Duration::from_secs_f64(1.0 / f64::from(sample_hz));
 
     let mut divergences = Vec::new();
     let mut first_divergence: Option<FrameDivergence> = None;
@@ -404,17 +411,48 @@ pub fn run_headless_trace_diff(
     let mut max_yaw_err_deg = 0.0f32;
     let mut max_cam_eye_err_mm = 0.0f32;
     let mut prev_input: Option<&MirroredInput> = None;
+    let mut prev_elapsed_ms = first.elapsed_ms;
 
     for (idx, retail) in trace.frames.iter().enumerate() {
         if idx > 0 {
-            if let Some(ref input) = retail.input {
-                let snap = retail_input_to_gamepad_snapshot(input, prev_input);
-                sim.input.set_host_gamepad_state(snap);
+            if retail.stage_id > 0 && retail.stage_id != current_stage_id {
+                current_stage_id = retail.stage_id;
+                let entry_pos = retail
+                    .player
+                    .as_ref()
+                    .map(|p| Vec3::from_array(p.pos_mm))
+                    .unwrap_or(sim.scenario.player_position);
+                let entry_yaw = retail
+                    .player
+                    .as_ref()
+                    .map(|p| p.yaw_rad)
+                    .unwrap_or(sim.scenario.player_yaw);
+                sim.transition_stage_with_camera(
+                    u16::from(retail.stage_id),
+                    "trace_transition",
+                    None,
+                    entry_pos,
+                    entry_yaw,
+                    false,
+                );
+                load_room_cld_into_sim(&mut sim, &resolver);
             } else {
-                sim.input.set_host_gamepad_state(GamepadSnapshot::default());
+                if let Some(ref input) = retail.input {
+                    let snap = retail_input_to_gamepad_snapshot(input, prev_input);
+                    sim.input.set_host_gamepad_state(snap);
+                } else {
+                    sim.input.set_host_gamepad_state(GamepadSnapshot::default());
+                }
+                let dt = if retail.elapsed_ms > prev_elapsed_ms {
+                    let delta_ms = (retail.elapsed_ms - prev_elapsed_ms).min(250);
+                    Duration::from_millis(delta_ms)
+                } else {
+                    fallback_frame_dt
+                };
+                sim.update(dt);
             }
-            sim.update(frame_dt);
         }
+        prev_elapsed_ms = retail.elapsed_ms;
         prev_input = retail.input.as_ref();
 
         let port_state = extract_port_frame_state(&sim);
@@ -445,6 +483,19 @@ pub fn run_headless_trace_diff(
         max_yaw_err_deg,
         max_cam_eye_err_mm,
     })
+}
+
+fn load_room_cld_into_sim(sim: &mut SimulationCore, resolver: &AssetPathResolver) {
+    let room = sim.scenario.current_room.as_str();
+    let area = room_area_dir(room);
+    let rel = format!("bg/{area}/{room}.cld");
+    if let Some(path) = resolver.resolve_file(&rel) {
+        if let Ok(bytes) = std::fs::read(&path) {
+            if let Ok(cld) = parse_cld(&bytes) {
+                sim.collision = CollisionWorld::from_cld(&cld);
+            }
+        }
+    }
 }
 
 fn extract_port_frame_state(sim: &SimulationCore) -> PortFrameState {

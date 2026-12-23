@@ -104,6 +104,11 @@ pub struct GamepadInputState {
     pub right_stick_y: f32,
     /// Run button held or stick magnitude exceeding run threshold.
     pub is_running: bool,
+    /// `true` when movement originates from digital D-pad or keyboard keys rather than an analog
+    /// stick (`SLUS_202.28` `DAT_003c836a == 0` / `sh2pc.exe` `FUN_0052e4c0` `0x0052e4c0`,
+    /// `sh2pc_00520000.c:7955-7962` `DAT_01fb806a == 0`), enabling `lower_walk_3d`'s `2.5 m/s²`
+    /// digital walk-start ramp instead of instantaneous analog stick speed.
+    pub is_digital_input: bool,
     /// Action / Inspect / Attack button rising-edge trigger this tick (`PlayerCheckKeyInputTrgAttack`,
     /// `SLUS_202.28` `0x001068d0` — single-tick pulse, not held).
     pub action_triggered: bool,

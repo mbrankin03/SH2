@@ -105,18 +105,28 @@ pub fn find_running_sh2pc_pid() -> Result<u32> {
     Err(BridgeError::ProcessNotFound)
 }
 
-/// Inspect `/proc/<pid>/maps` to find the on-disk `sh2pc.exe` path and whether `d3d8.dll` is loaded.
-#[cfg(target_os = "linux")]
-pub fn inspect_linux_process_env(
-    pid: u32,
-    fallback_exe: Option<&Path>,
-) -> Result<RetailEnvironmentInfo> {
-    let maps = std::fs::read_to_string(format!("/proc/{pid}/maps"))?;
+/// Extract the full mapped pathname column from a `/proc/<pid>/maps` line, preserving spaces
+/// (e.g., `.../Silent Hill 2/sh2pc.exe`) and stripping any trailing `" (deleted)"` suffix.
+pub fn parse_proc_maps_pathname(line: &str) -> Option<&str> {
+    let mut rest = line.trim_start();
+    for _ in 0..5 {
+        let ws = rest.find(char::is_whitespace)?;
+        rest = rest[ws..].trim_start();
+    }
+    if rest.is_empty() {
+        return None;
+    }
+    let path = rest.strip_suffix(" (deleted)").unwrap_or(rest).trim_end();
+    (!path.is_empty()).then_some(path)
+}
+
+/// Scan `/proc/<pid>/maps` contents for the mapped `sh2pc.exe` path and non-Wine `d3d8.dll`.
+pub fn parse_proc_maps_sh2(maps: &str) -> (Option<PathBuf>, bool) {
     let mut exe_path: Option<PathBuf> = None;
     let mut sh2ee_loaded = false;
 
     for line in maps.lines() {
-        if let Some(path_str) = line.split_whitespace().nth(5) {
+        if let Some(path_str) = parse_proc_maps_pathname(line) {
             let lower = path_str.to_ascii_lowercase();
             if lower.ends_with("sh2pc.exe") && exe_path.is_none() {
                 exe_path = Some(PathBuf::from(path_str));
@@ -126,6 +136,17 @@ pub fn inspect_linux_process_env(
             }
         }
     }
+    (exe_path, sh2ee_loaded)
+}
+
+/// Inspect `/proc/<pid>/maps` to find the on-disk `sh2pc.exe` path and whether `d3d8.dll` is loaded.
+#[cfg(target_os = "linux")]
+pub fn inspect_linux_process_env(
+    pid: u32,
+    fallback_exe: Option<&Path>,
+) -> Result<RetailEnvironmentInfo> {
+    let maps = std::fs::read_to_string(format!("/proc/{pid}/maps"))?;
+    let (exe_path, sh2ee_loaded) = parse_proc_maps_sh2(&maps);
 
     let resolved_exe = exe_path
         .or_else(|| fallback_exe.map(Path::to_path_buf))
@@ -184,5 +205,20 @@ EnhancedFlashlight = 0
             Some("0")
         );
         assert!(!flags.contains_key("UnrelatedSetting"));
+    }
+
+    #[test]
+    fn parses_proc_maps_paths_with_spaces_and_deleted_suffix() {
+        let maps = "\
+00400000-00629000 r-xp 00001000 00:2e 12345                              /mnt/games/Silent Hill 2/sh2pc.exe
+10000000-10b7b000 r-xp 00001000 00:2e 12346                              /mnt/games/Silent Hill 2/d3d8.dll (deleted)
+7f000000-7f001000 rw-p 00000000 00:00 0
+";
+        let (exe, sh2ee) = parse_proc_maps_sh2(maps);
+        assert_eq!(
+            exe,
+            Some(PathBuf::from("/mnt/games/Silent Hill 2/sh2pc.exe"))
+        );
+        assert!(sh2ee);
     }
 }

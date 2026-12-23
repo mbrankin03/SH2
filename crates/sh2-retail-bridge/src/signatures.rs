@@ -122,8 +122,9 @@ pub struct ResolvedAddresses {
     pub camera_eye_xyz: u32,
     /// `[f32; 3]` live `vcWork.watch_pos` target (`cam_pos_y + 0x38`, v1.0 `0x01F81278`).
     pub camera_target_xyz: u32,
-    /// `[f32; 2]` live `vcWork.cam_mv_ang_y/x` (`cam_pos_y + 0x50`, v1.0 `0x01F81290`).
-    pub camera_angles_yx: u32,
+    /// `[f32; 2]` live `vcWork.cam_mv_ang_x` (pitch) and `cam_mv_ang_y` (yaw) (`FUN_00519aa0`,
+    /// `cam_pos_y + 0x50`, v1.0 `0x01F81290` = pitch, `0x01F81294` = yaw).
+    pub camera_angles_xy: u32,
 
     // --- Fog ---
     /// `f32` depth-fog near plane (`FogAdjustments.cpp`, v1.0 `0x00942C34`).
@@ -199,7 +200,7 @@ pub fn resolve_addresses(pe: &PeImage) -> Result<ResolvedAddresses> {
         -0x0D,
     )?;
 
-    // ActionDifficulty & RiddleDifficulty (`Common.cpp:GetActionDifficultyPointer`)
+    // ActionDifficulty & RiddleDifficulty (`Common.cpp:Get{Action,Riddle}DifficultyPointer`)
     let action_difficulty = resolve_ptr(
         pe,
         "ActionDifficulty",
@@ -207,7 +208,13 @@ pub fn resolve_addresses(pe: &PeImage) -> Result<ResolvedAddresses> {
         &[0x83, 0xC4, 0x18, 0x83, 0xF8, 0x1C, 0x74, 0x25],
         0x0A,
     )?;
-    let riddle_difficulty = action_difficulty.wrapping_add(1);
+    let riddle_difficulty = resolve_ptr(
+        pe,
+        "RiddleDifficulty",
+        &[0x0046_BF90, 0x0046_C230, 0x0046_C440],
+        &[0xEB, 0x27, 0x66, 0x3D, 0x32, 0x00, 0x75, 0x11],
+        0x0A,
+    )?;
 
     // CutsceneID / Pos / Timer (`Common.cpp`)
     let cutscene_id = resolve_ptr_with_prefix(
@@ -284,11 +291,11 @@ pub fn resolve_addresses(pe: &PeImage) -> Result<ResolvedAddresses> {
     let subchar_active_head = subchar_pool_base.wrapping_add(0x5984);
     let subchar_active_count = subchar_pool_base.wrapping_add(0x598C);
 
-    // PlayerWork.player (`FUN_00533e50`: `A1 <ptr> 83 C0 1C C3`)
+    // PlayerWork.player (`FUN_00533e50`: `A1 <ptr> 83 C0 1C C3`; pattern starts at +5 = 0x00533E55)
     let player_ptr = resolve_ptr(
         pe,
         "PlayerWork.player",
-        &[0x0053_3E50, 0x0053_4180, 0x0053_3AA0],
+        &[0x0053_3E55, 0x0053_4185, 0x0053_3AA5],
         &[0x83, 0xC0, 0x1C, 0xC3, 0x90, 0x90, 0x90],
         -0x04,
     )?;
@@ -328,7 +335,7 @@ pub fn resolve_addresses(pe: &PeImage) -> Result<ResolvedAddresses> {
     )?;
     let camera_eye_xyz = camera_pos_y.wrapping_sub(4);
     let camera_target_xyz = camera_pos_y.wrapping_add(0x38);
-    let camera_angles_yx = camera_pos_y.wrapping_add(0x50);
+    let camera_angles_xy = camera_pos_y.wrapping_add(0x50);
 
     // Fog (`FogAdjustments.cpp`)
     let fog_near = resolve_ptr(
@@ -410,7 +417,7 @@ pub fn resolve_addresses(pe: &PeImage) -> Result<ResolvedAddresses> {
         camera_fov,
         camera_eye_xyz,
         camera_target_xyz,
-        camera_angles_yx,
+        camera_angles_xy,
         fog_near,
         fog_far,
         new_env_fog_rgb,

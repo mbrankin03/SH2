@@ -58,6 +58,10 @@ pub enum BridgeError {
     /// Operation is only supported on Linux (Wine `process_vm_readv`).
     #[error("live process attachment is only supported on Linux")]
     UnsupportedPlatform,
+
+    /// Invalid or missing CLI arguments.
+    #[error("invalid arguments: {0}")]
+    InvalidArgs(String),
 }
 
 /// Convenience `Result` alias for `sh2-retail-bridge`.

@@ -1,19 +1,30 @@
 //! CLI entrypoint for `sh2-retail-bridge` (`verify-pe`, `inspect`, `record`).
 
+use std::path::Path;
+
+use sh2_retail_bridge::pe::PeImage;
+use sh2_retail_bridge::signatures::resolve_addresses;
+use sh2_retail_bridge::{BridgeError, Result};
+
+#[cfg(target_os = "linux")]
 use std::fs::File;
+#[cfg(target_os = "linux")]
 use std::io::BufWriter;
-use std::path::{Path, PathBuf};
+#[cfg(target_os = "linux")]
+use std::path::PathBuf;
+#[cfg(target_os = "linux")]
 use std::time::{Duration, Instant};
 
+#[cfg(target_os = "linux")]
 use sh2_retail_bridge::env::{find_running_sh2pc_pid, inspect_linux_process_env};
-use sh2_retail_bridge::pe::PeImage;
+#[cfg(target_os = "linux")]
 use sh2_retail_bridge::poller::RetailPoller;
-use sh2_retail_bridge::process::launch_wine_sh2pc;
+#[cfg(target_os = "linux")]
+use sh2_retail_bridge::process::{launch_wine_sh2pc, LinuxProcessReader};
+#[cfg(target_os = "linux")]
 use sh2_retail_bridge::schema::{
     GoldenTraceHeader, GoldenTraceWriter, RetailFrameSnapshot, RETAIL_BRIDGE_SCHEMA_VERSION,
 };
-use sh2_retail_bridge::signatures::resolve_addresses;
-use sh2_retail_bridge::Result;
 
 fn main() {
     if let Err(err) = run() {
@@ -33,7 +44,9 @@ fn run() -> Result<()> {
         "verify-pe" => {
             let Some(path) = args.get(1) else {
                 print_usage();
-                return Ok(());
+                return Err(BridgeError::InvalidArgs(
+                    "verify-pe requires <path/to/sh2pc.exe>".into(),
+                ));
             };
             cmd_verify_pe(Path::new(path))
         }
@@ -44,9 +57,10 @@ fn run() -> Result<()> {
             Ok(())
         }
         other => {
-            eprintln!("unknown subcommand: {other}");
             print_usage();
-            Ok(())
+            Err(BridgeError::InvalidArgs(format!(
+                "unknown subcommand `{other}`"
+            )))
         }
     }
 }
@@ -78,6 +92,12 @@ fn format_addresses_hex(val: &serde_json::Value) -> serde_json::Value {
     }
 }
 
+#[cfg(not(target_os = "linux"))]
+fn cmd_live(_args: &[String], _record_mode: bool) -> Result<()> {
+    Err(BridgeError::UnsupportedPlatform)
+}
+
+#[cfg(target_os = "linux")]
 fn cmd_live(args: &[String], record_mode: bool) -> Result<()> {
     let mut pid_opt: Option<u32> = None;
     let mut launch_path: Option<PathBuf> = None;
@@ -91,35 +111,46 @@ fn cmd_live(args: &[String], record_mode: bool) -> Result<()> {
         match args[i].as_str() {
             "--pid" => {
                 i += 1;
-                if let Some(v) = args.get(i) {
-                    pid_opt = v.parse().ok();
-                }
+                let v = args
+                    .get(i)
+                    .ok_or_else(|| BridgeError::InvalidArgs("--pid requires a value".into()))?;
+                pid_opt =
+                    Some(v.parse().map_err(|_| {
+                        BridgeError::InvalidArgs(format!("invalid --pid value `{v}`"))
+                    })?);
             }
             "--launch" => {
                 i += 1;
-                if let Some(v) = args.get(i) {
-                    launch_path = Some(PathBuf::from(v));
-                }
+                let v = args
+                    .get(i)
+                    .ok_or_else(|| BridgeError::InvalidArgs("--launch requires a path".into()))?;
+                launch_path = Some(PathBuf::from(v));
             }
             "--out" => {
                 i += 1;
-                if let Some(v) = args.get(i) {
-                    out_path = Some(PathBuf::from(v));
-                }
+                let v = args
+                    .get(i)
+                    .ok_or_else(|| BridgeError::InvalidArgs("--out requires a path".into()))?;
+                out_path = Some(PathBuf::from(v));
             }
             "--hz" => {
                 i += 1;
-                if let Some(v) = args.get(i) {
-                    if let Ok(parsed) = v.parse::<u32>() {
-                        hz = parsed.clamp(1, 120);
-                    }
-                }
+                let v = args
+                    .get(i)
+                    .ok_or_else(|| BridgeError::InvalidArgs("--hz requires a number".into()))?;
+                let parsed: u32 = v
+                    .parse()
+                    .map_err(|_| BridgeError::InvalidArgs(format!("invalid --hz value `{v}`")))?;
+                hz = parsed.clamp(1, 120);
             }
             "--frames" => {
                 i += 1;
-                if let Some(v) = args.get(i) {
-                    max_frames = v.parse().ok();
-                }
+                let v = args
+                    .get(i)
+                    .ok_or_else(|| BridgeError::InvalidArgs("--frames requires a number".into()))?;
+                max_frames = Some(v.parse().map_err(|_| {
+                    BridgeError::InvalidArgs(format!("invalid --frames value `{v}`"))
+                })?);
             }
             "--once" => {
                 max_frames = Some(1);
@@ -127,7 +158,11 @@ fn cmd_live(args: &[String], record_mode: bool) -> Result<()> {
             "--vanilla" => {
                 disable_sh2ee = true;
             }
-            _ => {}
+            other => {
+                return Err(BridgeError::InvalidArgs(format!(
+                    "unrecognized flag `{other}`"
+                )));
+            }
         }
         i += 1;
     }
@@ -149,70 +184,63 @@ fn cmd_live(args: &[String], record_mode: bool) -> Result<()> {
     let pe = PeImage::parse(pe_bytes)?;
     let addrs = resolve_addresses(&pe)?;
     let poller = RetailPoller::new(addrs.clone());
+    let reader = LinuxProcessReader::new(pid);
 
-    #[cfg(target_os = "linux")]
-    let reader = sh2_retail_bridge::process::LinuxProcessReader::new(pid);
-    #[cfg(not(target_os = "linux"))]
-    return Err(sh2_retail_bridge::BridgeError::UnsupportedPlatform);
+    let badge = if env_info.sh2ee_loaded {
+        "SH2:EE ACTIVE"
+    } else {
+        "VANILLA sh2pc.exe"
+    };
+    eprintln!(
+        "Attached to PID {pid} ({:?}, MD5 {}, {badge}, {} Hz)",
+        addrs.version, addrs.binary_md5, hz
+    );
 
-    #[cfg(target_os = "linux")]
-    {
-        let badge = if env_info.sh2ee_loaded {
-            "SH2:EE ACTIVE"
-        } else {
-            "VANILLA sh2pc.exe"
+    let mut trace_writer = if record_mode {
+        let path = out_path.unwrap_or_else(|| PathBuf::from("retail_trace.jsonl"));
+        let file = File::create(&path)?;
+        let header = GoldenTraceHeader {
+            record_type: "header".to_string(),
+            schema_version: RETAIL_BRIDGE_SCHEMA_VERSION,
+            game_version: addrs.version,
+            binary_md5: addrs.binary_md5.clone(),
+            sample_hz: hz,
+            environment: env_info,
         };
-        eprintln!(
-            "Attached to PID {pid} ({:?}, MD5 {}, {badge}, {} Hz)",
-            addrs.version, addrs.binary_md5, hz
-        );
+        eprintln!("Recording Golden Trace to {}", path.display());
+        Some(GoldenTraceWriter::start(BufWriter::new(file), &header)?)
+    } else {
+        None
+    };
 
-        let mut trace_writer = if record_mode {
-            let path = out_path.unwrap_or_else(|| PathBuf::from("retail_trace.jsonl"));
-            let file = File::create(&path)?;
-            let header = GoldenTraceHeader {
-                record_type: "header".to_string(),
-                schema_version: RETAIL_BRIDGE_SCHEMA_VERSION,
-                game_version: addrs.version,
-                binary_md5: addrs.binary_md5.clone(),
-                sample_hz: hz,
-                environment: env_info,
-            };
-            eprintln!("Recording Golden Trace to {}", path.display());
-            Some(GoldenTraceWriter::start(BufWriter::new(file), &header)?)
-        } else {
-            None
-        };
+    let start = Instant::now();
+    let interval = Duration::from_secs_f64(1.0 / f64::from(hz));
+    let mut frame_idx = 0u64;
 
-        let start = Instant::now();
-        let interval = Duration::from_secs_f64(1.0 / f64::from(hz));
-        let mut frame_idx = 0u64;
-
-        loop {
-            let elapsed_ms = start.elapsed().as_millis() as u64;
-            let snap = poller.poll_snapshot(&reader, frame_idx, elapsed_ms)?;
-            if let Some(ref mut writer) = trace_writer {
-                writer.write_frame(snap)?;
-            } else {
-                print_compact_snapshot(&snap);
-            }
-            frame_idx += 1;
-            if let Some(limit) = max_frames {
-                if frame_idx >= limit {
-                    break;
-                }
-            }
-            std::thread::sleep(interval);
-        }
-
+    loop {
+        let elapsed_ms = start.elapsed().as_millis() as u64;
+        let snap = poller.poll_snapshot(&reader, frame_idx, elapsed_ms)?;
         if let Some(ref mut writer) = trace_writer {
-            writer.flush()?;
+            writer.write_frame(snap)?;
+        } else {
+            print_compact_snapshot(&snap);
         }
-        Ok(())
+        frame_idx += 1;
+        if let Some(limit) = max_frames {
+            if frame_idx >= limit {
+                break;
+            }
+        }
+        std::thread::sleep(interval);
     }
+
+    if let Some(ref mut writer) = trace_writer {
+        writer.flush()?;
+    }
+    Ok(())
 }
 
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[cfg(target_os = "linux")]
 fn print_compact_snapshot(s: &RetailFrameSnapshot) {
     let (px, py, pz, yaw, hp) = s
         .player
@@ -240,6 +268,7 @@ fn print_compact_snapshot(s: &RetailFrameSnapshot) {
     );
 }
 
+#[cfg(target_os = "linux")]
 fn wait_for_sh2pc_pid(timeout: Duration) -> Result<u32> {
     let deadline = Instant::now() + timeout;
     loop {

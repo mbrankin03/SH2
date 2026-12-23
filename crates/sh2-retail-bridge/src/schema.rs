@@ -37,8 +37,9 @@ pub struct RetailCameraSnapshot {
     pub eye_mm: [f32; 3],
     /// Live camera look-at target in PS2 mm (`vcWork.watch_pos`).
     pub target_mm: [f32; 3],
-    /// Camera yaw and pitch angles in radians (`vcWork.cam_mv_ang_y`, `cam_mv_ang_x`).
-    pub angles_yx_rad: [f32; 2],
+    /// Camera pitch (`ang_x`, `0x01F81290`) and yaw (`ang_y`, `0x01F81294`) angles in radians
+    /// (`FUN_00519aa0`).
+    pub angles_xy_rad: [f32; 2],
     /// Active camera FOV (`CameraFOV`).
     pub fov: f32,
 }

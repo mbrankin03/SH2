@@ -50,14 +50,11 @@ pub trait MemoryReader {
         Ok(f32::from_le_bytes(b))
     }
 
-    /// Read `N` contiguous little-endian `f32` values starting at `va`.
+    /// Read `N` contiguous little-endian `f32` values starting at `va` without heap allocation.
     fn read_f32_array<const N: usize>(&self, va: u32) -> Result<[f32; N]> {
-        let mut raw = vec![0u8; N * 4];
-        self.read_bytes(va, &mut raw)?;
         let mut out = [0.0f32; N];
         for (i, slot) in out.iter_mut().enumerate() {
-            let o = i * 4;
-            *slot = f32::from_le_bytes([raw[o], raw[o + 1], raw[o + 2], raw[o + 3]]);
+            *slot = self.read_f32(va.wrapping_add((i as u32) * 4))?;
         }
         Ok(out)
     }

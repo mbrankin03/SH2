@@ -61,7 +61,7 @@ impl RetailPoller {
         let camera = RetailCameraSnapshot {
             eye_mm: mem.read_f32_array::<3>(a.camera_eye_xyz)?,
             target_mm: mem.read_f32_array::<3>(a.camera_target_xyz)?,
-            angles_yx_rad: mem.read_f32_array::<2>(a.camera_angles_yx)?,
+            angles_xy_rad: mem.read_f32_array::<2>(a.camera_angles_xy)?,
             fov: mem.read_f32(a.camera_fov)?,
         };
         let fog = RetailFogSnapshot {

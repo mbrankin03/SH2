@@ -19,14 +19,15 @@ use sh2_retail_bridge::signatures::{
 };
 
 fn retail_sh2pc_path() -> Option<PathBuf> {
-    let candidates = [
-        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../Silent-Hill-2-Restless-Dreams_Win_EN_Full-Rip/Silent Hill 2/sh2pc.exe"),
-        PathBuf::from(
-            "/home/matthewb/Documents/SH2-Port/Silent-Hill-2-Restless-Dreams_Win_EN_Full-Rip/Silent Hill 2/sh2pc.exe",
-        ),
-    ];
-    candidates.into_iter().find(|p| p.is_file())
+    if let Ok(env_path) = std::env::var("SH2PC_EXE_PATH") {
+        let p = PathBuf::from(env_path);
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    let workspace_rip = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../Silent-Hill-2-Restless-Dreams_Win_EN_Full-Rip/Silent Hill 2/sh2pc.exe");
+    workspace_rip.is_file().then_some(workspace_rip)
 }
 
 fn phase0_v10_reference_addrs() -> ResolvedAddresses {
@@ -57,7 +58,7 @@ fn phase0_v10_reference_addrs() -> ResolvedAddresses {
         camera_fov: 0x01F8_0FC0,
         camera_eye_xyz: 0x01F8_123C,
         camera_target_xyz: 0x01F8_1278,
-        camera_angles_yx: 0x01F8_1290,
+        camera_angles_xy: 0x01F8_1290,
         fog_near: 0x0094_2C34,
         fog_far: 0x0094_2C30,
         new_env_fog_rgb: 0x0094_2C20,
@@ -243,8 +244,8 @@ fn build_populated_mock_memory(addrs: &ResolvedAddresses) -> MockMemory {
     mem.write_f32(addrs.camera_target_xyz, 0.0);
     mem.write_f32(addrs.camera_target_xyz + 4, -1200.0);
     mem.write_f32(addrs.camera_target_xyz + 8, 4000.0);
-    mem.write_f32(addrs.camera_angles_yx, 0.25);
-    mem.write_f32(addrs.camera_angles_yx + 4, -0.1);
+    mem.write_f32(addrs.camera_angles_xy, -0.1);
+    mem.write_f32(addrs.camera_angles_xy + 4, 0.25);
     mem.write_f32(addrs.camera_fov, 43.0);
 
     mem.write_f32(addrs.fog_near, 800.0);

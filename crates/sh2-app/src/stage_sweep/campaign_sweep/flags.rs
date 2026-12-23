@@ -41,7 +41,7 @@ use sh2_core::events::{
     STG5_FLAG_FIRST_BATTLE_STARTED,
 };
 use sh2_core::inventory::InventoryManager;
-use sh2_core::lighting::lookup_draw_env;
+use sh2_core::lighting::{is_bg_spot_active_for_room, lookup_draw_env};
 use sh2_core::{CutawayOverlayEngine, Sh2Rng};
 use sh2_renderer::light::{ClusterLightKind, SpotlightUniforms};
 
@@ -157,23 +157,35 @@ fn check_room205_flashlight_spotlight() -> ProgressionFlagCheckEntry {
                 evaluate_room_fake_spot(stage_id, "ap30", ROOM_APART_E2F_ROOM205_ID, has_flashlight);
 
             // Exercise the live `sh2-app` clustered light builder with `AP_DrawEnvData[3]` (`ap30`)
-            // and player flashlight turned off (`has_active_spotlight_cone = false`) after pickup:
-            // no secondary `ClusterLightKind::Spot` should be emitted once the fake spotlight is
-            // extinguished (`SH2-374`).
+            // both BEFORE pickup (`has_flashlight = false`, active) and AFTER pickup with player
+            // flashlight turned off (`has_active_spotlight_cone = false`, suppressed, `SH2-374`).
             let ap30_env = lookup_draw_env("AP", 30);
+            let before_clustered_spot = build_clustered_light_inputs(
+                &SpotlightUniforms::default(),
+                ap30_env,
+                None,
+                false,
+                false,
+                is_bg_spot_active_for_room("ap30", false),
+                1.0,
+                false,
+            )
+            .iter()
+            .any(|l| matches!(l.kind, ClusterLightKind::Spot));
             let clustered_lights = build_clustered_light_inputs(
                 &SpotlightUniforms::default(),
                 ap30_env,
                 None,
                 false,
                 false,
+                is_bg_spot_active_for_room("ap30", has_flashlight),
                 1.0,
                 false,
             );
             let clustered_bg_spot_active = clustered_lights
                 .iter()
                 .any(|l| matches!(l.kind, ClusterLightKind::Spot));
-            let clustered_suppressed = !clustered_bg_spot_active;
+            let clustered_suppressed = before_clustered_spot && !clustered_bg_spot_active;
 
             let passed = before.is_some()
                 && has_flashlight
@@ -455,20 +467,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn declarative_progression_flag_checks_run_and_pass_non_sh2_374_invariants() {
+    fn declarative_progression_flag_checks_all_pass_including_sh2_374() {
         let summary = audit_progression_flags();
         assert_eq!(summary.total_checks, 6);
+        assert_eq!(summary.passed_count, 6);
         for entry in &summary.entries {
-            if entry.check_id == "ap30_flashlight_spotlight" {
-                // Exercises live `clustered_lights.rs` (`SH2-374`); assert diagnostic detail is populated.
-                assert!(entry.detail.contains("clustered_bg_spot_active="));
-            } else {
-                assert!(
-                    entry.passed,
-                    "Progression flag check '{}' failed: {}",
-                    entry.check_id, entry.detail
-                );
-            }
+            assert!(
+                entry.passed,
+                "Progression flag check '{}' failed: {}",
+                entry.check_id, entry.detail
+            );
         }
     }
 }

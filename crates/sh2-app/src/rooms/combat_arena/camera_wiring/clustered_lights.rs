@@ -11,6 +11,7 @@ use crate::state::AppState;
 
 /// Synchronizes `VideoOptions::clustered_lighting` and uploads the active binary-sourced light
 /// list for the Clustered Forward+ grid, `4096x4096` shadow atlas, and multi-light god rays.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn sync_clustered_lights(
     state: &AppState,
     spot_uniforms: &SpotlightUniforms,
@@ -18,6 +19,7 @@ pub(super) fn sync_clustered_lights(
     demo_lights: Option<&[DemoLightState]>,
     has_active_spotlight_cone: bool,
     is_james_chest_flashlight: bool,
+    bg_spot_active: bool,
     shadow_opacity: f32,
 ) {
     let video = &state.menu_ctrl.options_menu.original_config.video;
@@ -34,6 +36,7 @@ pub(super) fn sync_clustered_lights(
         demo_lights,
         has_active_spotlight_cone,
         is_james_chest_flashlight,
+        bg_spot_active,
         shadow_opacity,
         hero_pcss_shadows,
     );
@@ -87,6 +90,7 @@ pub(crate) fn build_clustered_light_inputs(
     demo_lights: Option<&[DemoLightState]>,
     has_active_spotlight_cone: bool,
     is_james_chest_flashlight: bool,
+    bg_spot_active: bool,
     shadow_opacity: f32,
     hero_pcss_shadows: bool,
 ) -> Vec<ClusteredLightInput> {
@@ -194,43 +198,48 @@ pub(crate) fn build_clustered_light_inputs(
             }
         }
     } else if let Some(env) = draw_env {
-        // 3. Secondary `DrawEnvData` BG spotlight (`bg_spot_mode != 0xff`, e.g. `ap30`, `ru05`, `ru09`)
-        if let Some(bg) = env.bg_spotlight {
-            let same_as_primary = has_active_spotlight_cone
-                && (glam::Vec3::from_array(bg.position)
-                    - glam::Vec3::new(
-                        spot_uniforms.position[0],
-                        spot_uniforms.position[1],
-                        spot_uniforms.position[2],
-                    ))
-                .length_squared()
-                    < 1.0;
-            if !same_as_primary && bg.far_dist > bg.near_dist {
-                let outer_cos = bg.cos_outer.clamp(0.45, 0.96);
-                let inner_cos = (outer_cos + 0.08).min(0.99);
-                lights.push(ClusteredLightInput {
-                    kind: ClusterLightKind::Spot,
-                    position_mm: bg.position,
-                    direction: bg.direction,
-                    color: [
-                        bg.color[0] * sh2_core::lighting::PS2_FLASHLIGHT_COLOR_SCALE,
-                        bg.color[1] * sh2_core::lighting::PS2_FLASHLIGHT_COLOR_SCALE,
-                        bg.color[2] * sh2_core::lighting::PS2_FLASHLIGHT_COLOR_SCALE,
-                    ],
-                    near_mm: bg.near_dist,
-                    far_mm: bg.far_dist,
-                    inner_cos,
-                    outer_cos,
-                    casts_shadow: true,
-                    shadow_tile_size: ShadowTileSize::Medium1024,
-                    shadow_near_mm: 100.0,
-                    shadow_opacity,
-                    include_skeletal_shadows: true,
-                    skip_skeletal_index: None,
-                    casts_volumetric: true,
-                    volumetric_gain: 1.0,
-                    is_primary_flashlight: false,
-                });
+        // 3. Secondary `DrawEnvData` BG spotlight (`bg_spot_mode != 0xff`, e.g. `ap30`, `ru05`, `ru09`),
+        // gated 1:1 by `is_bg_spot_active_for_room` (`sh2pc.exe` `FUN_0047c910` `0x0047c910` +
+        // `stg_apart_e2f` `0x0059bae0`, `SH2-374`) so `ap30` Room 205's mannequin fake spotlight is
+        // suppressed once James picks up the flashlight.
+        if bg_spot_active {
+            if let Some(bg) = env.bg_spotlight {
+                let same_as_primary = has_active_spotlight_cone
+                    && (glam::Vec3::from_array(bg.position)
+                        - glam::Vec3::new(
+                            spot_uniforms.position[0],
+                            spot_uniforms.position[1],
+                            spot_uniforms.position[2],
+                        ))
+                    .length_squared()
+                        < 1.0;
+                if !same_as_primary && bg.far_dist > bg.near_dist {
+                    let outer_cos = bg.cos_outer.clamp(0.45, 0.96);
+                    let inner_cos = (outer_cos + 0.08).min(0.99);
+                    lights.push(ClusteredLightInput {
+                        kind: ClusterLightKind::Spot,
+                        position_mm: bg.position,
+                        direction: bg.direction,
+                        color: [
+                            bg.color[0] * sh2_core::lighting::PS2_FLASHLIGHT_COLOR_SCALE,
+                            bg.color[1] * sh2_core::lighting::PS2_FLASHLIGHT_COLOR_SCALE,
+                            bg.color[2] * sh2_core::lighting::PS2_FLASHLIGHT_COLOR_SCALE,
+                        ],
+                        near_mm: bg.near_dist,
+                        far_mm: bg.far_dist,
+                        inner_cos,
+                        outer_cos,
+                        casts_shadow: true,
+                        shadow_tile_size: ShadowTileSize::Medium1024,
+                        shadow_near_mm: 100.0,
+                        shadow_opacity,
+                        include_skeletal_shadows: true,
+                        skip_skeletal_index: None,
+                        casts_volumetric: true,
+                        volumetric_gain: 1.0,
+                        is_primary_flashlight: false,
+                    });
+                }
             }
         }
 

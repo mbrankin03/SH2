@@ -302,6 +302,11 @@ impl MockMemory {
         self.write_bytes_raw(va, bytes);
     }
 
+    /// Write raw bytes via interior mutability (for shared mock reader/writer unit tests).
+    pub fn write_bytes_interior(&self, va: u32, bytes: &[u8]) {
+        self.write_bytes_raw(va, bytes);
+    }
+
     fn write_bytes_raw(&self, va: u32, bytes: &[u8]) {
         let mut regions = self.regions.borrow_mut();
         for (base, data) in regions.iter_mut() {

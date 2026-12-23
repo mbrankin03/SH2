@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 
 use eframe::egui;
 
+use crate::control::{ControlServer, DEFAULT_CONTROL_PORT};
 use crate::env::{find_running_sh2pc_pid, inspect_linux_process_env, RetailEnvironmentInfo};
 use crate::mirror::{RetailMirrorSender, DEFAULT_MIRROR_PORT};
 use crate::pe::PeImage;
@@ -84,6 +85,7 @@ struct RetailTrainerApp {
     mirror_enabled: bool,
     mirror_target_str: String,
     mirror_sender: Option<RetailMirrorSender>,
+    control_server: Option<ControlServer>,
 
     active_tab: TrainerTab,
     status_line: String,
@@ -128,6 +130,11 @@ impl RetailTrainerApp {
             mirror_enabled: false,
             mirror_target_str: format!("127.0.0.1:{DEFAULT_MIRROR_PORT}"),
             mirror_sender: None,
+            control_server: ControlServer::bind(SocketAddr::from((
+                [127, 0, 0, 1],
+                DEFAULT_CONTROL_PORT,
+            )))
+            .ok(),
             active_tab: TrainerTab::Warp,
             status_line: "Not attached — click Attach or Launch Wine".to_string(),
             last_error: None,
@@ -194,6 +201,12 @@ impl RetailTrainerApp {
             return;
         };
         sess.writer.set_armed(self.write_mode_armed);
+        if let Some(ref srv) = self.control_server {
+            srv.poll_once(&sess.poller, &sess.reader, &mut sess.writer, |w, armed| {
+                w.set_armed(armed);
+            });
+            sess.writer.set_armed(self.write_mode_armed);
+        }
 
         // 120 Hz lightweight SFX poll to catch short one-shot sound effects.
         if now.duration_since(self.last_audio_poll_at) >= Duration::from_millis(8) {

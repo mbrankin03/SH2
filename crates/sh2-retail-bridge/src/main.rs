@@ -18,13 +18,15 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 #[cfg(target_os = "linux")]
+use sh2_retail_bridge::control::{ControlServer, DEFAULT_CONTROL_PORT};
+#[cfg(target_os = "linux")]
 use sh2_retail_bridge::env::{find_running_sh2pc_pid, inspect_linux_process_env};
 #[cfg(target_os = "linux")]
 use sh2_retail_bridge::mirror::{RetailMirrorSender, DEFAULT_MIRROR_PORT};
 #[cfg(target_os = "linux")]
 use sh2_retail_bridge::poller::RetailPoller;
 #[cfg(target_os = "linux")]
-use sh2_retail_bridge::process::{launch_wine_sh2pc, LinuxProcessReader};
+use sh2_retail_bridge::process::{launch_wine_sh2pc, LinuxProcessReader, LinuxProcessWriter};
 #[cfg(target_os = "linux")]
 use sh2_retail_bridge::schema::{
     GoldenTraceHeader, GoldenTraceWriter, RetailFrameSnapshot, RETAIL_BRIDGE_SCHEMA_VERSION,
@@ -119,6 +121,7 @@ fn cmd_live(args: &[String], mode: LiveMode) -> Result<()> {
     let mut launch_path: Option<PathBuf> = None;
     let mut out_path: Option<PathBuf> = None;
     let mut mirror_target: SocketAddr = SocketAddr::from(([127, 0, 0, 1], DEFAULT_MIRROR_PORT));
+    let mut control_addr: SocketAddr = SocketAddr::from(([127, 0, 0, 1], DEFAULT_CONTROL_PORT));
     let mut hz: u32 = if mode == LiveMode::Inspect { 30 } else { 60 };
     let mut max_frames: Option<u64> = None;
     let mut disable_sh2ee = false;
@@ -157,6 +160,15 @@ fn cmd_live(args: &[String], mode: LiveMode) -> Result<()> {
                 })?;
                 mirror_target = v.parse().map_err(|_| {
                     BridgeError::InvalidArgs(format!("invalid --target socket address `{v}`"))
+                })?;
+            }
+            "--control" => {
+                i += 1;
+                let v = args.get(i).ok_or_else(|| {
+                    BridgeError::InvalidArgs("--control requires host:port".into())
+                })?;
+                control_addr = v.parse().map_err(|_| {
+                    BridgeError::InvalidArgs(format!("invalid --control socket address `{v}`"))
                 })?;
             }
             "--hz" => {
@@ -215,6 +227,17 @@ fn cmd_live(args: &[String], mode: LiveMode) -> Result<()> {
     let addrs = resolve_addresses(&pe)?;
     let poller = RetailPoller::new(addrs.clone());
     let reader = LinuxProcessReader::new(pid);
+    let mut control_writer = LinuxProcessWriter::new(pid);
+    let control_server = match ControlServer::bind(control_addr) {
+        Ok(srv) => {
+            eprintln!("Control RPC listening on {}", srv.local_addr());
+            Some(srv)
+        }
+        Err(err) => {
+            eprintln!("Control RPC unavailable on {control_addr} ({err}) — continuing without RPC");
+            None
+        }
+    };
 
     if launch_path.is_some() {
         wait_for_first_poll(&poller, &reader, Duration::from_secs(30))?;
@@ -265,6 +288,11 @@ fn cmd_live(args: &[String], mode: LiveMode) -> Result<()> {
 
     let mut consecutive_read_errors = 0u32;
     loop {
+        if let Some(ref srv) = control_server {
+            srv.poll_once(&poller, &reader, &mut control_writer, |w, armed| {
+                w.set_armed(armed);
+            });
+        }
         let elapsed_ms = start.elapsed().as_millis() as u64;
         let snap = match poller.poll_snapshot(&reader, frame_idx, elapsed_ms) {
             Ok(s) => {

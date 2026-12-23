@@ -1,14 +1,25 @@
 //! Scriptable headless CLI subcommands for `sh2-retail-bridge` (`effect2`, `flags`, `item-flag`,
 //! `warp`, `set-hp`, `set-camera`, `flashlight`, `SH2-402`).
 //!
-//! All write subcommands strictly require `--arm-write` to arm `LinuxProcessWriter`
-//! (`process_vm_writev`); omitting `--arm-write` fails with [`BridgeError::WriteModeDisarmed`].
+//! When a parent `sh2-retail-bridge` session (`mirror`, `inspect`, `record`, or `trainer`) is
+//! running on `127.0.0.1:47203` (overridable via `--control <host:port>`), commands automatically
+//! execute through that parent process so `process_vm_readv`/`writev` works under default Linux
+//! Yama `ptrace_scope = 1` with zero `sysctl` changes. Otherwise they attach directly via PID.
+//!
+//! All write operations strictly require `--arm-write`.
 
 #[cfg(target_os = "linux")]
 use std::collections::BTreeMap;
 #[cfg(target_os = "linux")]
+use std::net::SocketAddr;
+#[cfg(target_os = "linux")]
 use std::path::PathBuf;
 
+#[cfg(target_os = "linux")]
+use crate::control::{
+    execute_request, try_send_control_request, ControlRequest, ControlResponse,
+    DEFAULT_CONTROL_PORT,
+};
 #[cfg(target_os = "linux")]
 use crate::env::{find_running_sh2pc_pid, inspect_linux_process_env};
 #[cfg(target_os = "linux")]
@@ -18,12 +29,9 @@ use crate::poller::RetailPoller;
 #[cfg(target_os = "linux")]
 use crate::process::{LinuxProcessReader, LinuxProcessWriter};
 #[cfg(target_os = "linux")]
-use crate::signatures::{resolve_addresses, GAME_FLAG_BYTES};
+use crate::signatures::resolve_addresses;
 #[cfg(target_os = "linux")]
-use crate::trainer::{
-    get_bit, import_playtest_telemetry_json, set_actor_hp, set_flashlight, set_game_flag_bit,
-    set_item_flag_bit, teleport_player, trigger_stage_room_warp, write_camera_pose,
-};
+use crate::trainer::import_playtest_telemetry_json;
 use crate::{BridgeError, Result};
 
 /// Dispatch one of the headless trainer CLI subcommands.
@@ -50,10 +58,25 @@ pub fn dispatch_cli_trainer(cmd: &str, args: &[String]) -> Result<()> {
 }
 
 #[cfg(target_os = "linux")]
-fn attach_for_cli(
+fn run_request(
     pid_opt: Option<u32>,
-    arm_write: bool,
-) -> Result<(RetailPoller, LinuxProcessReader, LinuxProcessWriter)> {
+    control_opt: Option<SocketAddr>,
+    req: ControlRequest,
+) -> Result<ControlResponse> {
+    let should_try_control = control_opt.is_some() || pid_opt.is_none();
+    if should_try_control {
+        let addr =
+            control_opt.unwrap_or_else(|| SocketAddr::from(([127, 0, 0, 1], DEFAULT_CONTROL_PORT)));
+        if let Some(resp) = try_send_control_request(addr, &req)? {
+            return Ok(resp);
+        }
+        if control_opt.is_some() {
+            return Err(BridgeError::InvalidArgs(format!(
+                "no sh2-retail-bridge control server listening on {addr}"
+            )));
+        }
+    }
+
     let pid = match pid_opt {
         Some(p) => p,
         None => find_running_sh2pc_pid()?,
@@ -65,13 +88,32 @@ fn attach_for_cli(
     let poller = RetailPoller::new(addrs);
     let reader = LinuxProcessReader::new(pid);
     let mut writer = LinuxProcessWriter::new(pid);
-    writer.set_armed(arm_write);
-    Ok((poller, reader, writer))
+    Ok(execute_request(
+        req,
+        &poller,
+        &reader,
+        &mut writer,
+        &mut |w, a| {
+            w.set_armed(a);
+        },
+    ))
+}
+
+#[cfg(target_os = "linux")]
+fn unwrap_ok_message(resp: ControlResponse) -> Result<String> {
+    match resp {
+        ControlResponse::Ok { message } => Ok(message),
+        ControlResponse::Err { error } => Err(BridgeError::InvalidArgs(error)),
+        other => Err(BridgeError::InvalidArgs(format!(
+            "unexpected control response: {other:?}"
+        ))),
+    }
 }
 
 #[cfg(target_os = "linux")]
 fn cmd_effect2(args: &[String]) -> Result<()> {
     let mut pid_opt = None;
+    let mut control_opt = None;
     let mut filter: Option<String> = None;
     let mut as_json = false;
     let mut i = 0;
@@ -81,12 +123,16 @@ fn cmd_effect2(args: &[String]) -> Result<()> {
                 i += 1;
                 pid_opt = Some(parse_u32_arg(args.get(i), "--pid")?);
             }
+            "--control" => {
+                i += 1;
+                control_opt = Some(parse_socket_arg(args.get(i), "--control")?);
+            }
             "--filter" => {
                 i += 1;
                 filter = Some(
                     args.get(i)
                         .ok_or_else(|| BridgeError::InvalidArgs("--filter requires text".into()))?
-                        .to_ascii_lowercase(),
+                        .clone(),
                 );
             }
             "--json" => as_json = true,
@@ -99,20 +145,20 @@ fn cmd_effect2(args: &[String]) -> Result<()> {
         i += 1;
     }
 
-    let (poller, reader, _) = attach_for_cli(pid_opt, false)?;
-    let mut instances = poller.poll_effect2(&reader)?;
-    if let Some(ref q) = filter {
-        instances.retain(|inst| {
-            inst.class_name.to_ascii_lowercase().contains(q)
-                || inst.class_id.to_string().contains(q)
-        });
-    }
+    let instances = match run_request(pid_opt, control_opt, ControlRequest::Effect2 { filter })? {
+        ControlResponse::Effect2 { instances } => instances,
+        ControlResponse::Err { error } => return Err(BridgeError::InvalidArgs(error)),
+        other => {
+            return Err(BridgeError::InvalidArgs(format!(
+                "unexpected response: {other:?}"
+            )));
+        }
+    };
 
     if as_json {
         println!("{}", serde_json::to_string_pretty(&instances)?);
         return Ok(());
     }
-
     let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
     for inst in &instances {
         *counts.entry(inst.class_name.as_str()).or_insert(0) += 1;
@@ -139,8 +185,9 @@ fn cmd_effect2(args: &[String]) -> Result<()> {
 #[cfg(target_os = "linux")]
 fn cmd_flags(args: &[String], is_item_flag: bool) -> Result<()> {
     let mut pid_opt = None;
+    let mut control_opt = None;
     let mut bit_opt: Option<usize> = None;
-    let mut set_val: Option<bool> = None;
+    let mut set_value: Option<bool> = None;
     let mut only_set = false;
     let mut arm_write = false;
     let mut i = 0;
@@ -149,6 +196,10 @@ fn cmd_flags(args: &[String], is_item_flag: bool) -> Result<()> {
             "--pid" => {
                 i += 1;
                 pid_opt = Some(parse_u32_arg(args.get(i), "--pid")?);
+            }
+            "--control" => {
+                i += 1;
+                control_opt = Some(parse_socket_arg(args.get(i), "--control")?);
             }
             "--bit" => {
                 i += 1;
@@ -162,7 +213,7 @@ fn cmd_flags(args: &[String], is_item_flag: bool) -> Result<()> {
                 let raw = args
                     .get(i)
                     .ok_or_else(|| BridgeError::InvalidArgs("--set requires 0 or 1".into()))?;
-                set_val = Some(parse_bool_flag(raw)?);
+                set_value = Some(parse_bool_flag(raw)?);
             }
             "--only-set" => only_set = true,
             "--arm-write" => arm_write = true,
@@ -175,49 +226,37 @@ fn cmd_flags(args: &[String], is_item_flag: bool) -> Result<()> {
         i += 1;
     }
 
-    let (poller, reader, writer) = attach_for_cli(pid_opt, arm_write)?;
-    if let Some(val) = set_val {
-        let bit = bit_opt
-            .ok_or_else(|| BridgeError::InvalidArgs("--set requires --bit <index|0xHEX>".into()))?;
-        if is_item_flag {
-            set_item_flag_bit(&reader, &writer, poller.addrs(), bit, val)?;
-            println!("item_flag[{bit} / 0x{bit:02X}] = {}", u8::from(val));
-        } else {
-            set_game_flag_bit(&reader, &writer, poller.addrs(), bit, val)?;
-            println!("game_flag[{bit} / 0x{bit:04X}] = {}", u8::from(val));
-        }
-        return Ok(());
+    if !is_item_flag && bit_opt.is_none() && set_value.is_none() && !only_set {
+        return Err(BridgeError::InvalidArgs(
+            "specify --bit <N|0xHEX> or --only-set".into(),
+        ));
     }
 
-    if is_item_flag {
-        let items = poller.poll_item_flags(&reader)?;
-        if let Some(bit) = bit_opt {
-            println!(
-                "item_flag[{bit} / 0x{bit:02X}] = {}",
-                u8::from(get_bit(&items, bit))
-            );
-        } else {
-            let set_bits: Vec<usize> = (0..items.len() * 8)
-                .filter(|&b| get_bit(&items, b))
-                .collect();
-            println!("Set item_flag bits ({}): {:?}", set_bits.len(), set_bits);
+    let resp = run_request(
+        pid_opt,
+        control_opt,
+        ControlRequest::Flags {
+            is_item_flag,
+            bit: bit_opt,
+            set_value,
+            arm_write,
+        },
+    )?;
+    match resp {
+        ControlResponse::Ok { message } => println!("{message}"),
+        ControlResponse::FlagBits { set_bits } => {
+            let label = if is_item_flag {
+                "item_flag"
+            } else {
+                "game_flag"
+            };
+            println!("Set {label} bits ({}): {:?}", set_bits.len(), set_bits);
         }
-    } else {
-        let flags = poller.poll_game_flags(&reader)?;
-        if let Some(bit) = bit_opt {
-            println!(
-                "game_flag[{bit} / 0x{bit:04X}] = {}",
-                u8::from(get_bit(&flags, bit))
-            );
-        } else if only_set {
-            let set_bits: Vec<usize> = (0..GAME_FLAG_BYTES * 8)
-                .filter(|&b| get_bit(&flags, b))
-                .collect();
-            println!("Set game_flag bits ({}): {:?}", set_bits.len(), set_bits);
-        } else {
-            return Err(BridgeError::InvalidArgs(
-                "specify --bit <N|0xHEX> or --only-set".into(),
-            ));
+        ControlResponse::Err { error } => return Err(BridgeError::InvalidArgs(error)),
+        other => {
+            return Err(BridgeError::InvalidArgs(format!(
+                "unexpected response: {other:?}"
+            )));
         }
     }
     Ok(())
@@ -226,7 +265,8 @@ fn cmd_flags(args: &[String], is_item_flag: bool) -> Result<()> {
 #[cfg(target_os = "linux")]
 fn cmd_warp(args: &[String]) -> Result<()> {
     let mut pid_opt = None;
-    let mut stage_opt: Option<u8> = None;
+    let mut control_opt = None;
+    let mut target_stage_id: Option<u8> = None;
     let mut pos_opt: Option<[f32; 3]> = None;
     let mut yaw_opt: Option<f32> = None;
     let mut report_path: Option<PathBuf> = None;
@@ -239,10 +279,14 @@ fn cmd_warp(args: &[String]) -> Result<()> {
                 i += 1;
                 pid_opt = Some(parse_u32_arg(args.get(i), "--pid")?);
             }
+            "--control" => {
+                i += 1;
+                control_opt = Some(parse_socket_arg(args.get(i), "--control")?);
+            }
             "--stage" => {
                 i += 1;
                 let v = parse_u32_arg(args.get(i), "--stage")?;
-                stage_opt = Some(
+                target_stage_id = Some(
                     u8::try_from(v)
                         .map_err(|_| BridgeError::InvalidArgs("--stage must be 1..=58".into()))?,
                 );
@@ -278,8 +322,8 @@ fn cmd_warp(args: &[String]) -> Result<()> {
 
     if let Some(ref path) = report_path {
         let imp = import_playtest_telemetry_json(path)?;
-        if stage_opt.is_none() {
-            stage_opt = imp.stage_id;
+        if target_stage_id.is_none() {
+            target_stage_id = imp.stage_id;
         }
         if pos_opt.is_none() {
             pos_opt = Some(imp.player_pos_mm);
@@ -292,42 +336,27 @@ fn cmd_warp(args: &[String]) -> Result<()> {
     let pos_mm = pos_opt.ok_or_else(|| {
         BridgeError::InvalidArgs("warp requires --pos <x,y,z> or --report <telemetry.json>".into())
     })?;
-    let yaw_rad = yaw_opt.unwrap_or(0.0);
-
-    let (poller, reader, writer) = attach_for_cli(pid_opt, arm_write)?;
-    if in_place {
-        let player_va = poller
-            .read_player_va(&reader)?
-            .ok_or_else(|| BridgeError::InvalidArgs("no active player SubCharacter".into()))?;
-        teleport_player(&writer, player_va, pos_mm, yaw_rad)?;
-        println!(
-            "Teleported player in-place -> ({:.1}, {:.1}, {:.1}) mm yaw={:.3}",
-            pos_mm[0], pos_mm[1], pos_mm[2], yaw_rad
-        );
-    } else {
-        let cur_stage = poller.poll_snapshot(&reader, 0, 0)?.stage_id;
-        let target_stage = stage_opt.unwrap_or(cur_stage);
-        trigger_stage_room_warp(
-            &writer,
-            poller.addrs(),
-            cur_stage,
-            target_stage,
+    let resp = run_request(
+        pid_opt,
+        control_opt,
+        ControlRequest::Warp {
+            target_stage_id,
             pos_mm,
-            yaw_rad,
-        )?;
-        println!(
-            "Triggered clean warp -> stage={} pos=({:.1}, {:.1}, {:.1}) mm yaw={:.3}",
-            target_stage, pos_mm[0], pos_mm[1], pos_mm[2], yaw_rad
-        );
-    }
+            yaw_rad: yaw_opt.unwrap_or(0.0),
+            in_place,
+            arm_write,
+        },
+    )?;
+    println!("{}", unwrap_ok_message(resp)?);
     Ok(())
 }
 
 #[cfg(target_os = "linux")]
 fn cmd_set_hp(args: &[String]) -> Result<()> {
     let mut pid_opt = None;
+    let mut control_opt = None;
     let mut target_player = false;
-    let mut slot_opt: Option<i32> = None;
+    let mut slot: Option<i32> = None;
     let mut hp_opt: Option<f32> = None;
     let mut arm_write = false;
     let mut i = 0;
@@ -337,10 +366,14 @@ fn cmd_set_hp(args: &[String]) -> Result<()> {
                 i += 1;
                 pid_opt = Some(parse_u32_arg(args.get(i), "--pid")?);
             }
+            "--control" => {
+                i += 1;
+                control_opt = Some(parse_socket_arg(args.get(i), "--control")?);
+            }
             "--player" => target_player = true,
             "--slot" => {
                 i += 1;
-                slot_opt = Some(parse_u32_arg(args.get(i), "--slot")? as i32);
+                slot = Some(parse_u32_arg(args.get(i), "--slot")? as i32);
             }
             "--hp" => {
                 i += 1;
@@ -357,31 +390,27 @@ fn cmd_set_hp(args: &[String]) -> Result<()> {
     }
 
     let hp = hp_opt.ok_or_else(|| BridgeError::InvalidArgs("set-hp requires --hp <f32>".into()))?;
-    let (poller, reader, writer) = attach_for_cli(pid_opt, arm_write)?;
-    let va = if target_player {
-        poller
-            .read_player_va(&reader)?
-            .ok_or_else(|| BridgeError::InvalidArgs("no active player SubCharacter".into()))?
-    } else if let Some(slot) = slot_opt {
-        poller
-            .subchar_slot_va(slot)
-            .ok_or_else(|| BridgeError::InvalidArgs(format!("slot {slot} out of range 0..32")))?
-    } else {
-        return Err(BridgeError::InvalidArgs(
-            "set-hp requires --player or --slot <0..31>".into(),
-        ));
-    };
-    set_actor_hp(&writer, va, hp, target_player)?;
-    println!("Set SubCharacter @ 0x{va:08X} HP = {hp:.1}");
+    let resp = run_request(
+        pid_opt,
+        control_opt,
+        ControlRequest::SetHp {
+            target_player,
+            slot,
+            hp,
+            arm_write,
+        },
+    )?;
+    println!("{}", unwrap_ok_message(resp)?);
     Ok(())
 }
 
 #[cfg(target_os = "linux")]
 fn cmd_set_camera(args: &[String]) -> Result<()> {
     let mut pid_opt = None;
+    let mut control_opt = None;
     let mut eye_opt: Option<[f32; 3]> = None;
     let mut target_opt: Option<[f32; 3]> = None;
-    let mut fov_opt: Option<f32> = None;
+    let mut fov: Option<f32> = None;
     let mut arm_write = false;
     let mut i = 0;
     while i < args.len() {
@@ -389,6 +418,10 @@ fn cmd_set_camera(args: &[String]) -> Result<()> {
             "--pid" => {
                 i += 1;
                 pid_opt = Some(parse_u32_arg(args.get(i), "--pid")?);
+            }
+            "--control" => {
+                i += 1;
+                control_opt = Some(parse_socket_arg(args.get(i), "--control")?);
             }
             "--eye" => {
                 i += 1;
@@ -406,7 +439,7 @@ fn cmd_set_camera(args: &[String]) -> Result<()> {
             }
             "--fov" => {
                 i += 1;
-                fov_opt = Some(parse_f32_arg(args.get(i), "--fov")?);
+                fov = Some(parse_f32_arg(args.get(i), "--fov")?);
             }
             "--arm-write" => arm_write = true,
             other => {
@@ -418,23 +451,28 @@ fn cmd_set_camera(args: &[String]) -> Result<()> {
         i += 1;
     }
 
-    let eye = eye_opt
+    let eye_mm = eye_opt
         .ok_or_else(|| BridgeError::InvalidArgs("set-camera requires --eye x,y,z".into()))?;
-    let target = target_opt
+    let target_mm = target_opt
         .ok_or_else(|| BridgeError::InvalidArgs("set-camera requires --target x,y,z".into()))?;
-    let (poller, reader, writer) = attach_for_cli(pid_opt, arm_write)?;
-    let fov = match fov_opt {
-        Some(f) => f,
-        None => poller.poll_snapshot(&reader, 0, 0)?.camera.fov,
-    };
-    write_camera_pose(&writer, poller.addrs(), eye, target, fov)?;
-    println!("Wrote vcWork camera eye={eye:?} target={target:?} fov(scr_z)={fov:.1}");
+    let resp = run_request(
+        pid_opt,
+        control_opt,
+        ControlRequest::SetCamera {
+            eye_mm,
+            target_mm,
+            fov,
+            arm_write,
+        },
+    )?;
+    println!("{}", unwrap_ok_message(resp)?);
     Ok(())
 }
 
 #[cfg(target_os = "linux")]
 fn cmd_flashlight(args: &[String]) -> Result<()> {
     let mut pid_opt = None;
+    let mut control_opt = None;
     let mut on_opt: Option<bool> = None;
     let mut arm_write = false;
     let mut i = 0;
@@ -443,6 +481,10 @@ fn cmd_flashlight(args: &[String]) -> Result<()> {
             "--pid" => {
                 i += 1;
                 pid_opt = Some(parse_u32_arg(args.get(i), "--pid")?);
+            }
+            "--control" => {
+                i += 1;
+                control_opt = Some(parse_socket_arg(args.get(i), "--control")?);
             }
             "--arm-write" => arm_write = true,
             "on" | "1" | "true" => on_opt = Some(true),
@@ -457,9 +499,12 @@ fn cmd_flashlight(args: &[String]) -> Result<()> {
     }
     let on = on_opt
         .ok_or_else(|| BridgeError::InvalidArgs("flashlight requires `on` or `off`".into()))?;
-    let (poller, _, writer) = attach_for_cli(pid_opt, arm_write)?;
-    set_flashlight(&writer, poller.addrs(), on)?;
-    println!("FlashlightSwitch = {}", if on { "ON" } else { "OFF" });
+    let resp = run_request(
+        pid_opt,
+        control_opt,
+        ControlRequest::Flashlight { on, arm_write },
+    )?;
+    println!("{}", unwrap_ok_message(resp)?);
     Ok(())
 }
 
@@ -525,6 +570,13 @@ fn parse_f32_arg(arg: Option<&String>, flag: &str) -> Result<f32> {
     let v = arg.ok_or_else(|| BridgeError::InvalidArgs(format!("{flag} requires a float")))?;
     v.parse::<f32>()
         .map_err(|_| BridgeError::InvalidArgs(format!("invalid {flag} value `{v}`")))
+}
+
+#[cfg(target_os = "linux")]
+fn parse_socket_arg(arg: Option<&String>, flag: &str) -> Result<SocketAddr> {
+    let v = arg.ok_or_else(|| BridgeError::InvalidArgs(format!("{flag} requires host:port")))?;
+    v.parse::<SocketAddr>()
+        .map_err(|_| BridgeError::InvalidArgs(format!("invalid {flag} address `{v}`")))
 }
 
 #[cfg(test)]

@@ -11,6 +11,7 @@
 pub mod boat_state;
 pub(crate) mod connect;
 pub mod cutscene_handoff;
+pub mod dynamic_collision;
 pub(crate) mod gameplay;
 pub mod golden_path;
 pub mod indoor_rooms;
@@ -44,6 +45,7 @@ pub use cutscene_handoff::{
     ending_stage_for_demo_no, evaluate_auto_stage_demo, pre_demo_fmv_for_demo_no, AutoDemoRule,
     DramaDemoTrigger, FmvTrigger, PreDemoFmvRule, AUTO_STAGE_DEMO_RULES, PRE_DEMO_FMV_RULES,
 };
+pub use dynamic_collision::{apply_collision_wall_commands, apply_stage_dynamic_collision};
 pub use golden_path::{
     GoldenPathAction, GoldenPathAssertion, GoldenPathError, GoldenPathReport, GoldenPathRunner,
     GOLDEN_PATH_DT_60HZ,
@@ -96,9 +98,7 @@ pub use stage_props::{
     evaluate_stage_model_props_into, model_list_entry_visible, stage_model_list,
     stage_prop_mdl_rel_path, CampaignStagePropSpawn,
 };
-pub use stage_runtime::{
-    apply_collision_wall_commands, evaluate_room_fake_spot, tick_stage_runtime,
-};
+pub use stage_runtime::{evaluate_room_fake_spot, tick_stage_runtime};
 pub use state::{
     CampaignPhase, ConnectStep, FadeColor, FadeDirection, FmvExitState, OverlayMenuKind,
     RoomLoadTarget, ScreenFadeState, MAIN_SCENARIO_START_STAGE, PS2_DEFAULT_FADE_SPEED,

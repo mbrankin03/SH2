@@ -154,6 +154,8 @@ fn prison_south_invisible_prisoner_ritual_emitter_and_cell_bars_timer() {
     flags.set(FLAG_PRISON_S_BARS_ACTIVE, true);
     flags.set(FLAG_PRISON_S_BARS_COUNTING, true);
     flags.set(FLAG_PRISON_S_BARS_BOOST, true);
+    // Item 0x070d (`ACT2_PRISON_S_MODEL_LIST`, flag 285) picked up -> state -1 (`0x00584689`)
+    flags.set(285, true);
     let ctx_bars = StageHookContext {
         stage: StageId::PrisonS,
         room_id: 0x68,

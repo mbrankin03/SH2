@@ -8,7 +8,7 @@ use super::{
     FLAG_PRISON_BATHROOM_KNOCKED, FLAG_PRISON_BF_ROOM77_OPEN, FLAG_PRISON_N_ROOM66_WALL,
     FLAG_PRISON_S_BARS_ACTIVE, FLAG_PRISON_S_BARS_BOOST, FLAG_PRISON_S_BARS_COUNTING,
     FLAG_SOCIETY_ROOM5C_TRIGGERED, SE_PRISON_BATHROOM_STALL_BANG, SE_PRISON_INVISIBLE_PRISONER,
-    SE_PRISON_ROOM68_MECHANISM, SE_SOCIETY_ROOM_5C_HORROR, SE_SOCIETY_STAIRCASE_AMBIENT,
+    SE_SOCIETY_ROOM_5C_HORROR, SE_SOCIETY_STAIRCASE_AMBIENT,
 };
 
 impl StageEventDispatcher {
@@ -87,13 +87,10 @@ impl StageEventDispatcher {
         }
 
         match ctx.room_id {
-            // 0x584691..0x5846be: Room 0x68
+            // 0x584684..0x5846a5: Room 0x68 (`shCharacterSearch(0x70d, 0) != NULL` -> 0 else -1;
+            // item `0x070d` in `ACT2_PRISON_S_MODEL_LIST` `0x008d2568` is present while `!flag(285)`).
             0x68 => {
-                let state = if ctx.is_se_playing(SE_PRISON_ROOM68_MECHANISM) {
-                    -1
-                } else {
-                    0
-                };
+                let state = if !flags.get(285) { 0 } else { -1 };
                 out.model_states.push(ModelStateCommand {
                     model_id: 0x1d,
                     state,

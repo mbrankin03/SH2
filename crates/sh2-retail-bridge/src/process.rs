@@ -116,6 +116,14 @@ pub trait MemoryWriter {
 ///
 /// Automatically disables Wine Mono/Gecko installer popups (`mscoree,mshtml=`).
 pub fn launch_wine_sh2pc(exe_path: &Path, disable_sh2ee: bool) -> Result<Child> {
+    // Adopt orphaned Wine grandchildren (`sh2pc.exe`) as direct children of this process so
+    // `process_vm_readv`/`writev` works under default Linux Yama `ptrace_scope = 1` without
+    // `setcap` or global `sysctl` changes.
+    #[cfg(target_os = "linux")]
+    unsafe {
+        let _ = libc::prctl(libc::PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0);
+    }
+
     let mut cmd = Command::new("wine");
     cmd.arg(exe_path);
     if let Some(dir) = exe_path.parent() {

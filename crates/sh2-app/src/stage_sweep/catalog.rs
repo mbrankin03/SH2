@@ -13,7 +13,8 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use glam::Vec3;
-use sh2_assets::{parse_cld, AssetPathResolver, CldFile};
+use sh2_assets::{parse_cam, parse_cld, AssetPathResolver, CamFile, CldFile};
+use sh2_core::camera::CHARA_FALLBACK_HEAD_HEIGHT_MM;
 use sh2_core::campaign::indoor_rooms::indoor_area_dir_from_glb_crd;
 use sh2_core::campaign::room_name::{room_name, stage_glb_crd};
 use sh2_core::campaign::{resolve_canonical_stage_entry_pose, resolve_stage_manifest};
@@ -21,8 +22,13 @@ use sh2_core::collision::raycast::{clamp_camera_ray, RaycastFilter};
 use sh2_core::room_loader::stage_room_descriptor;
 use sh2_core::world::outdoor_grid::OutdoorArea;
 
-/// Camera eye height above `.cld` floor in PS2 world millimeters (PS2 `-Y` is up).
-pub const SWEEP_EYE_HEIGHT_MM: f32 = 1_500.0;
+/// Camera eye height above `.cld` floor in PS2 world millimeters (PS2 `-Y` is up), matching
+/// Team Silent's 1:1 standing player head height (`950.0` mm, `SLUS_202.28` `vcMoveAndSetCamera`
+/// `0x0019df50` `view/vc_util.c:219` / `sh2pc.exe` `FUN_005193a0` `0x005193a0`
+/// `sh2pc_00510000.c:7090`). Using the 1:1 head height keeps the sweep camera inside
+/// single-story `1250 mm` rooms (e.g. Blue Creek Apartments `ap76`/`ap80`, `Y = [-1250, 0]`)
+/// so `.cld` sightline probes intersect room walls rather than flying over the ceiling.
+pub const SWEEP_EYE_HEIGHT_MM: f32 = CHARA_FALLBACK_HEAD_HEIGHT_MM;
 
 /// Sightline probe length in PS2 world millimeters used to choose an unobstructed camera yaw.
 const SIGHTLINE_PROBE_MM: f32 = 4_000.0;
@@ -129,17 +135,40 @@ fn parse_room_number(room_id: &str) -> Option<u16> {
 /// Picks a guaranteed-safe interior spawn position and unobstructed initial yaw from `cld`
 /// floor triangles and wall segments (`clCheckHitEyeVectorWall` `0x00139b90`).
 ///
-/// Evaluates candidate floor triangle centroids (up to 64 evenly sampled triangles), preferring
-/// centroids with the largest minimum and maximum unobstructed eye-ray clearance.
+/// Convenience wrapper over [`derive_safe_spawn_from_cld_with_cam`] with no `.cam` filter.
 #[must_use]
 pub fn derive_safe_spawn_from_cld(cld: &CldFile) -> Option<([f32; 3], f32)> {
+    derive_safe_spawn_from_cld_with_cam(cld, None)
+}
+
+/// Picks a guaranteed-safe interior spawn position and unobstructed initial yaw from `cld`
+/// floor triangles and wall segments (`clCheckHitEyeVectorWall` `0x00139b90`), optionally
+/// constrained to Team Silent's 1:1 playable `.cam` `lim_sw` trigger volumes (`SLUS_202.28`
+/// `vcGetXZSumDistFromLimArea` `0x0019d980`).
+///
+/// Evaluates candidate floor triangle centroids (up to 64 evenly sampled triangles), preferring
+/// centroids inside a `.cam` `lim_sw` volume that are enclosed by `.cld` walls (avoiding
+/// unwalled exterior floor strips outside L-shaped rooms such as `ap76`/`ap80`).
+#[must_use]
+pub fn derive_safe_spawn_from_cld_with_cam(
+    cld: &CldFile,
+    cam: Option<&CamFile>,
+) -> Option<([f32; 3], f32)> {
     if cld.floors.is_empty() {
         return None;
     }
 
+    struct SpawnCandidate {
+        in_cam_area: bool,
+        is_enclosed: bool,
+        score: f32,
+        pos: [f32; 3],
+        yaw: f32,
+    }
+
     let filter = RaycastFilter::default();
     let step = (cld.floors.len() / 64).max(1);
-    let mut best: Option<(f32, [f32; 3], f32)> = None;
+    let mut best: Option<SpawnCandidate> = None;
 
     for tri in cld.floors.iter().step_by(step) {
         let cx = (tri.v[0][0] + tri.v[1][0] + tri.v[2][0]) / 3.0;
@@ -154,10 +183,19 @@ pub fn derive_safe_spawn_from_cld(cld: &CldFile) -> Option<([f32; 3], f32)> {
             continue;
         }
 
+        let in_cam_area = cam.is_some_and(|c| {
+            c.records
+                .iter()
+                .any(|r| r.lim_sw.xz_sum_dist_from_lim_area(cx, cz, false).0 <= 0.0)
+        });
+
         let eye = Vec3::new(cx, floor_y - SWEEP_EYE_HEIGHT_MM, cz);
-        let mut best_yaw = 0.0f32;
-        let mut max_clear = 0.0f32;
+        let mut best_any_yaw = 0.0f32;
+        let mut max_any_clear = 0.0f32;
+        let mut best_wall_yaw = 0.0f32;
+        let mut max_wall_clear = 0.0f32;
         let mut min_clear = SIGHTLINE_PROBE_MM;
+        let mut wall_hits = 0u32;
 
         for dir_idx in 0..8u32 {
             let yaw = (dir_idx as f32) * std::f32::consts::FRAC_PI_4;
@@ -168,22 +206,45 @@ pub fn derive_safe_spawn_from_cld(cld: &CldFile) -> Option<([f32; 3], f32)> {
             );
             let clamped = clamp_camera_ray(eye, probe, cld.walls.iter(), &filter);
             let dist = (clamped - eye).length();
-            if dist > max_clear {
-                max_clear = dist;
-                best_yaw = yaw;
+            if dist < SIGHTLINE_PROBE_MM - 1.0 {
+                wall_hits += 1;
+                if dist > max_wall_clear {
+                    max_wall_clear = dist;
+                    best_wall_yaw = yaw;
+                }
+            }
+            if dist > max_any_clear {
+                max_any_clear = dist;
+                best_any_yaw = yaw;
             }
             min_clear = min_clear.min(dist);
         }
 
+        let (best_yaw, sightline_clear) = if wall_hits > 0 {
+            (best_wall_yaw, max_wall_clear)
+        } else {
+            (best_any_yaw, max_any_clear)
+        };
+        let is_enclosed = wall_hits >= 4;
         // Score favors spacious interior centroids (both good clearance around the spawn and a
         // long sightline down the room).
-        let score = max_clear + 0.5 * min_clear;
-        if best.is_none_or(|(best_score, _, _)| score > best_score) {
-            best = Some((score, [cx, floor_y, cz], best_yaw));
+        let score = sightline_clear + 0.5 * min_clear;
+        let is_better = best.as_ref().is_none_or(|b| {
+            (in_cam_area, is_enclosed) > (b.in_cam_area, b.is_enclosed)
+                || ((in_cam_area, is_enclosed) == (b.in_cam_area, b.is_enclosed) && score > b.score)
+        });
+        if is_better {
+            best = Some(SpawnCandidate {
+                in_cam_area,
+                is_enclosed,
+                score,
+                pos: [cx, floor_y, cz],
+                yaw: best_yaw,
+            });
         }
     }
 
-    best.map(|(_, pos, yaw)| (pos, yaw))
+    best.map(|b| (b.pos, b.yaw))
 }
 
 /// Enumerates all ~214 playable retail indoor rooms plus outdoor stage anchors under `resolver`.
@@ -325,7 +386,12 @@ fn collect_indoor_area_targets(
         let Ok(cld) = parse_cld(&cld_bytes) else {
             continue;
         };
-        let Some((spawn_pos, initial_yaw)) = derive_safe_spawn_from_cld(&cld) else {
+        let cam = std::fs::read(dir_path.join(format!("{room_id}.cam")))
+            .ok()
+            .and_then(|bytes| parse_cam(&bytes).ok());
+        let Some((spawn_pos, initial_yaw)) =
+            derive_safe_spawn_from_cld_with_cam(&cld, cam.as_ref())
+        else {
             continue;
         };
         let rn = room_name(spawn_pos[0], spawn_pos[2], glb_crd);
@@ -342,5 +408,55 @@ fn collect_indoor_area_targets(
             initial_yaw_rad: initial_yaw,
             kind: SweepTargetKind::IndoorRoom,
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sweep_eye_height_matches_ps2_chara_fallback_head_height() {
+        assert_eq!(SWEEP_EYE_HEIGHT_MM, CHARA_FALLBACK_HEAD_HEIGHT_MM);
+        assert_eq!(SWEEP_EYE_HEIGHT_MM, 950.0);
+    }
+
+    #[test]
+    fn retail_ap76_and_ap80_spawns_sit_below_1250mm_ceiling_and_see_walls() {
+        let resolver = AssetPathResolver::resolve();
+        if !resolver.data_dir.is_dir() {
+            return;
+        }
+        let filter = RaycastFilter::default();
+        for stem in ["bg/ap/ap76", "bg/ap/ap80"] {
+            let Ok(bytes) = std::fs::read(resolver.data_dir.join(format!("{stem}.cld"))) else {
+                continue;
+            };
+            let cld = parse_cld(&bytes).expect("retail apartment .cld must parse");
+            let cam = std::fs::read(resolver.data_dir.join(format!("{stem}.cam")))
+                .ok()
+                .and_then(|b| parse_cam(&b).ok());
+            let (spawn_pos, yaw) = derive_safe_spawn_from_cld_with_cam(&cld, cam.as_ref())
+                .expect("safe spawn must be derived");
+            let eye = Vec3::new(
+                spawn_pos[0],
+                spawn_pos[1] - SWEEP_EYE_HEIGHT_MM,
+                spawn_pos[2],
+            );
+            // Eye must sit strictly below the 1250 mm single-story ceiling (PS2 -Y is up).
+            assert!(
+                eye.y > -1_250.0 && eye.y < 0.0,
+                "{stem}: eye.y={} must be inside [-1250, 0]",
+                eye.y
+            );
+            // Forward sightline must intersect the room enclosure (proving we spawned inside
+            // the room and below the `.cld` wall top rather than in an unwalled exterior strip).
+            let fwd = Vec3::new(yaw.sin(), 0.0, yaw.cos());
+            let clamped = clamp_camera_ray(eye, eye + fwd * 10_000.0, cld.walls.iter(), &filter);
+            assert!(
+                (clamped - eye).length() < 10_000.0,
+                "{stem}: forward sightline from {eye:?} yaw={yaw} missed all .cld walls"
+            );
+        }
     }
 }

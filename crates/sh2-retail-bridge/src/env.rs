@@ -1,0 +1,188 @@
+//! Wine process discovery, SH2:EE (`d3d8.dll`) load detection, and `d3d8.ini` parity parsing.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+use crate::{BridgeError, Result};
+
+/// Subset of `d3d8.ini` flags that materially affect visual/audio parity against Vanilla PS2/PC.
+pub const PARITY_SENSITIVE_EE_KEYS: &[&str] = &[
+    "FogFix",
+    "Fog2DFix",
+    "RoomLightingFix",
+    "EnhancedFlashlight",
+    "HotelWater",
+    "WaterEnhancedRender",
+    "DrawDistance",
+    "CatacombsMeatRoomFix",
+    "FixFinalBossRoom",
+    "Room312ShadowFix",
+    "PistonRoomFix",
+    "WoodsideRoom205Fix",
+    "d3d8to9",
+];
+
+/// Detected retail runtime environment (Vanilla `sh2pc.exe` vs. SH2:EE).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RetailEnvironmentInfo {
+    /// Linux PID of `sh2pc.exe` running under Wine (if attached).
+    pub pid: Option<u32>,
+    /// On-disk path to `sh2pc.exe`.
+    pub exe_path: PathBuf,
+    /// Whether `d3d8.dll` (SH2:EE) is loaded in the live process maps (or present next to exe).
+    pub sh2ee_loaded: bool,
+    /// Parsed parity-sensitive settings from `d3d8.ini` (empty when Vanilla / no `d3d8.ini`).
+    pub sh2ee_flags: BTreeMap<String, String>,
+}
+
+/// Parse `d3d8.ini` text and extract parity-sensitive SH2:EE flags.
+pub fn parse_d3d8_ini(ini_text: &str) -> BTreeMap<String, String> {
+    let mut flags = BTreeMap::new();
+    for raw_line in ini_text.lines() {
+        let line = raw_line.trim();
+        if line.is_empty()
+            || line.starts_with(';')
+            || line.starts_with('#')
+            || line.starts_with('[')
+        {
+            continue;
+        }
+        let Some((key_raw, val_raw)) = line.split_once('=') else {
+            continue;
+        };
+        let key = key_raw.trim();
+        if !PARITY_SENSITIVE_EE_KEYS
+            .iter()
+            .any(|k| k.eq_ignore_ascii_case(key))
+        {
+            continue;
+        }
+        let val = val_raw
+            .split([';', '#'])
+            .next()
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        flags.insert(key.to_string(), val);
+    }
+    flags
+}
+
+/// Load `d3d8.ini` next to `exe_path`, if present.
+pub fn load_d3d8_ini_next_to(exe_path: &Path) -> BTreeMap<String, String> {
+    let Some(dir) = exe_path.parent() else {
+        return BTreeMap::new();
+    };
+    let ini_path = dir.join("d3d8.ini");
+    match std::fs::read_to_string(ini_path) {
+        Ok(text) => parse_d3d8_ini(&text),
+        Err(_) => BTreeMap::new(),
+    }
+}
+
+/// Discover a running `sh2pc.exe` PID under Wine by scanning `/proc/<pid>/cmdline`.
+#[cfg(target_os = "linux")]
+pub fn find_running_sh2pc_pid() -> Result<u32> {
+    let proc_dir = std::fs::read_dir("/proc")?;
+    for entry in proc_dir.flatten() {
+        let Ok(name) = entry.file_name().into_string() else {
+            continue;
+        };
+        let Ok(pid) = name.parse::<u32>() else {
+            continue;
+        };
+        let cmdline_path = entry.path().join("cmdline");
+        let Ok(raw) = std::fs::read(cmdline_path) else {
+            continue;
+        };
+        let cmd = String::from_utf8_lossy(&raw).to_ascii_lowercase();
+        if cmd.contains("sh2pc.exe") && !cmd.contains("sh2-retail-bridge") {
+            return Ok(pid);
+        }
+    }
+    Err(BridgeError::ProcessNotFound)
+}
+
+/// Inspect `/proc/<pid>/maps` to find the on-disk `sh2pc.exe` path and whether `d3d8.dll` is loaded.
+#[cfg(target_os = "linux")]
+pub fn inspect_linux_process_env(
+    pid: u32,
+    fallback_exe: Option<&Path>,
+) -> Result<RetailEnvironmentInfo> {
+    let maps = std::fs::read_to_string(format!("/proc/{pid}/maps"))?;
+    let mut exe_path: Option<PathBuf> = None;
+    let mut sh2ee_loaded = false;
+
+    for line in maps.lines() {
+        if let Some(path_str) = line.split_whitespace().nth(5) {
+            let lower = path_str.to_ascii_lowercase();
+            if lower.ends_with("sh2pc.exe") && exe_path.is_none() {
+                exe_path = Some(PathBuf::from(path_str));
+            }
+            if lower.ends_with("/d3d8.dll") && !lower.contains("/wine/") {
+                sh2ee_loaded = true;
+            }
+        }
+    }
+
+    let resolved_exe = exe_path
+        .or_else(|| fallback_exe.map(Path::to_path_buf))
+        .ok_or_else(|| {
+            BridgeError::InvalidPe(format!(
+                "could not locate sh2pc.exe mapping in /proc/{pid}/maps"
+            ))
+        })?;
+
+    let sh2ee_flags = if sh2ee_loaded {
+        load_d3d8_ini_next_to(&resolved_exe)
+    } else {
+        BTreeMap::new()
+    };
+
+    Ok(RetailEnvironmentInfo {
+        pid: Some(pid),
+        exe_path: resolved_exe,
+        sh2ee_loaded,
+        sh2ee_flags,
+    })
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn find_running_sh2pc_pid() -> Result<u32> {
+    Err(BridgeError::UnsupportedPlatform)
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn inspect_linux_process_env(
+    _pid: u32,
+    _fallback_exe: Option<&Path>,
+) -> Result<RetailEnvironmentInfo> {
+    Err(BridgeError::UnsupportedPlatform)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_parity_sensitive_d3d8_ini_keys() {
+        let sample = "\
+[MAIN]
+; Comment
+FogFix = 1 ; inline comment
+RoomLightingFix = 1
+UnrelatedSetting = 42
+EnhancedFlashlight = 0
+";
+        let flags = parse_d3d8_ini(sample);
+        assert_eq!(flags.get("FogFix").map(String::as_str), Some("1"));
+        assert_eq!(flags.get("RoomLightingFix").map(String::as_str), Some("1"));
+        assert_eq!(
+            flags.get("EnhancedFlashlight").map(String::as_str),
+            Some("0")
+        );
+        assert!(!flags.contains_key("UnrelatedSetting"));
+    }
+}

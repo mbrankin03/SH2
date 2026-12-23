@@ -1,0 +1,231 @@
+//! CLI entrypoint for `sh2-retail-bridge` (`verify-pe`, `inspect`, `record`).
+
+use std::fs::File;
+use std::io::BufWriter;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use sh2_retail_bridge::env::{find_running_sh2pc_pid, inspect_linux_process_env};
+use sh2_retail_bridge::pe::PeImage;
+use sh2_retail_bridge::poller::RetailPoller;
+use sh2_retail_bridge::process::launch_wine_sh2pc;
+use sh2_retail_bridge::schema::{
+    GoldenTraceHeader, GoldenTraceWriter, RetailFrameSnapshot, RETAIL_BRIDGE_SCHEMA_VERSION,
+};
+use sh2_retail_bridge::signatures::resolve_addresses;
+use sh2_retail_bridge::Result;
+
+fn main() {
+    if let Err(err) = run() {
+        eprintln!("sh2-retail-bridge error: {err}");
+        std::process::exit(1);
+    }
+}
+
+fn run() -> Result<()> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let Some(cmd) = args.first().map(String::as_str) else {
+        print_usage();
+        return Ok(());
+    };
+
+    match cmd {
+        "verify-pe" => {
+            let Some(path) = args.get(1) else {
+                print_usage();
+                return Ok(());
+            };
+            cmd_verify_pe(Path::new(path))
+        }
+        "inspect" => cmd_live(&args[1..], false),
+        "record" => cmd_live(&args[1..], true),
+        "-h" | "--help" | "help" => {
+            print_usage();
+            Ok(())
+        }
+        other => {
+            eprintln!("unknown subcommand: {other}");
+            print_usage();
+            Ok(())
+        }
+    }
+}
+
+fn cmd_verify_pe(path: &Path) -> Result<()> {
+    let bytes = std::fs::read(path)?;
+    let pe = PeImage::parse(bytes)?;
+    let addrs = resolve_addresses(&pe)?;
+    println!("{}", serde_json::to_string_pretty(&addrs)?);
+    Ok(())
+}
+
+fn cmd_live(args: &[String], record_mode: bool) -> Result<()> {
+    let mut pid_opt: Option<u32> = None;
+    let mut launch_path: Option<PathBuf> = None;
+    let mut out_path: Option<PathBuf> = None;
+    let mut hz: u32 = 30;
+    let mut max_frames: Option<u64> = None;
+    let mut disable_sh2ee = false;
+
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--pid" => {
+                i += 1;
+                if let Some(v) = args.get(i) {
+                    pid_opt = v.parse().ok();
+                }
+            }
+            "--launch" => {
+                i += 1;
+                if let Some(v) = args.get(i) {
+                    launch_path = Some(PathBuf::from(v));
+                }
+            }
+            "--out" => {
+                i += 1;
+                if let Some(v) = args.get(i) {
+                    out_path = Some(PathBuf::from(v));
+                }
+            }
+            "--hz" => {
+                i += 1;
+                if let Some(v) = args.get(i) {
+                    if let Ok(parsed) = v.parse::<u32>() {
+                        hz = parsed.clamp(1, 120);
+                    }
+                }
+            }
+            "--frames" => {
+                i += 1;
+                if let Some(v) = args.get(i) {
+                    max_frames = v.parse().ok();
+                }
+            }
+            "--once" => {
+                max_frames = Some(1);
+            }
+            "--vanilla" => {
+                disable_sh2ee = true;
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+
+    let _child = if let Some(ref exe) = launch_path {
+        let child = launch_wine_sh2pc(exe, disable_sh2ee)?;
+        std::thread::sleep(Duration::from_secs(2));
+        Some(child)
+    } else {
+        None
+    };
+
+    let pid = match pid_opt {
+        Some(p) => p,
+        None => find_running_sh2pc_pid()?,
+    };
+    let env_info = inspect_linux_process_env(pid, launch_path.as_deref())?;
+    let pe_bytes = std::fs::read(&env_info.exe_path)?;
+    let pe = PeImage::parse(pe_bytes)?;
+    let addrs = resolve_addresses(&pe)?;
+    let poller = RetailPoller::new(addrs.clone());
+
+    #[cfg(target_os = "linux")]
+    let reader = sh2_retail_bridge::process::LinuxProcessReader::new(pid);
+    #[cfg(not(target_os = "linux"))]
+    return Err(sh2_retail_bridge::BridgeError::UnsupportedPlatform);
+
+    #[cfg(target_os = "linux")]
+    {
+        let badge = if env_info.sh2ee_loaded {
+            "SH2:EE ACTIVE"
+        } else {
+            "VANILLA sh2pc.exe"
+        };
+        eprintln!(
+            "Attached to PID {pid} ({:?}, MD5 {}, {badge}, {} Hz)",
+            addrs.version, addrs.binary_md5, hz
+        );
+
+        let mut trace_writer = if record_mode {
+            let path = out_path.unwrap_or_else(|| PathBuf::from("retail_trace.jsonl"));
+            let file = File::create(&path)?;
+            let header = GoldenTraceHeader {
+                record_type: "header".to_string(),
+                schema_version: RETAIL_BRIDGE_SCHEMA_VERSION,
+                game_version: addrs.version,
+                binary_md5: addrs.binary_md5.clone(),
+                sample_hz: hz,
+                environment: env_info,
+            };
+            eprintln!("Recording Golden Trace to {}", path.display());
+            Some(GoldenTraceWriter::start(BufWriter::new(file), &header)?)
+        } else {
+            None
+        };
+
+        let start = Instant::now();
+        let interval = Duration::from_secs_f64(1.0 / f64::from(hz));
+        let mut frame_idx = 0u64;
+
+        loop {
+            let elapsed_ms = start.elapsed().as_millis() as u64;
+            let snap = poller.poll_snapshot(&reader, frame_idx, elapsed_ms)?;
+            if let Some(ref mut writer) = trace_writer {
+                writer.write_frame(snap)?;
+            } else {
+                print_compact_snapshot(&snap);
+            }
+            frame_idx += 1;
+            if let Some(limit) = max_frames {
+                if frame_idx >= limit {
+                    break;
+                }
+            }
+            std::thread::sleep(interval);
+        }
+
+        if let Some(ref mut writer) = trace_writer {
+            writer.flush()?;
+        }
+        Ok(())
+    }
+}
+
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn print_compact_snapshot(s: &RetailFrameSnapshot) {
+    let (px, py, pz, yaw, hp) = s
+        .player
+        .as_ref()
+        .map(|p| (p.pos_mm[0], p.pos_mm[1], p.pos_mm[2], p.yaw_rad, p.hp))
+        .unwrap_or((0.0, 0.0, 0.0, 0.0, 0.0));
+    println!(
+        "[#{:05} {:>6}ms] room={:#04x} ev={} ch={} pos=({:.1},{:.1},{:.1}) yaw={:.2} hp={:.1} actors={} cam_fov={:.1} fog=({:.0}..{:.0}) se3d={} se2d={}",
+        s.frame_idx,
+        s.elapsed_ms,
+        s.room_id,
+        s.event_index,
+        s.chapter_id,
+        px,
+        py,
+        pz,
+        yaw,
+        hp,
+        s.actors.len(),
+        s.camera.fov,
+        s.fog.near,
+        s.fog.far,
+        s.audio.se_3d_channels.len(),
+        s.audio.se_2d_channels.len(),
+    );
+}
+
+fn print_usage() {
+    println!(
+        "Usage:
+  sh2-retail-bridge verify-pe <path/to/sh2pc.exe>
+  sh2-retail-bridge inspect [--pid <PID> | --launch <path/to/sh2pc.exe>] [--vanilla] [--hz <30>] [--once | --frames <N>]
+  sh2-retail-bridge record  --out <trace.jsonl> [--pid <PID> | --launch <path/to/sh2pc.exe>] [--vanilla] [--hz <60>] [--frames <N>]"
+    );
+}

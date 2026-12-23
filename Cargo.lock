@@ -3633,6 +3633,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "sh2-retail-bridge"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "sh2-ui"
 version = "0.1.0"
 dependencies = [

@@ -1,0 +1,196 @@
+//! Versioned snapshot and Golden Trace (`JSONL`) schemas for `sh2-retail-bridge`.
+
+use std::io::Write;
+
+use serde::{Deserialize, Serialize};
+
+use crate::env::RetailEnvironmentInfo;
+use crate::signatures::GameVersion;
+use crate::Result;
+
+/// Schema version for `RetailFrameSnapshot` and `GoldenTraceHeader`.
+pub const RETAIL_BRIDGE_SCHEMA_VERSION: u32 = 1;
+
+/// Snapshot of a single active `SubCharacter` actor (`0x01FB1000`, stride `0x2CC`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RetailActorSnapshot {
+    /// Pool slot index (`+0x000`, `0..31`).
+    pub index: i32,
+    /// Primary status bitfield (`+0x004`).
+    pub status: u32,
+    /// Archetype / kind ID (`+0x010`, e.g., `0x10e` = Maria, `0x200..0x20d` = enemies).
+    pub kind: i16,
+    /// World position in PS2 millimeters (`+0x01C`, `[X, Y, Z]`).
+    pub pos_mm: [f32; 3],
+    /// Facing yaw in radians (`+0x030`).
+    pub yaw_rad: f32,
+    /// Current HP (`+0x13C`).
+    pub hp: f32,
+    /// Pending damage this tick (`+0x11C`).
+    pub pending_damage: f32,
+}
+
+/// Snapshot of `vcWork` camera state (`0x01F8123C..94`, FOV `0x01F80FC0`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RetailCameraSnapshot {
+    /// Live camera eye position in PS2 mm (`vcWork.cam_pos`).
+    pub eye_mm: [f32; 3],
+    /// Live camera look-at target in PS2 mm (`vcWork.watch_pos`).
+    pub target_mm: [f32; 3],
+    /// Camera yaw and pitch angles in radians (`vcWork.cam_mv_ang_y`, `cam_mv_ang_x`).
+    pub angles_yx_rad: [f32; 2],
+    /// Active camera FOV (`CameraFOV`).
+    pub fov: f32,
+}
+
+/// Snapshot of active depth-fog parameters (`0x00942C20..34`, `0x01F7D634`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RetailFogSnapshot {
+    /// Depth-fog near plane (`FogNear`, `0x00942C34`).
+    pub near: f32,
+    /// Depth-fog far plane (`FogFar`, `0x00942C30`).
+    pub far: f32,
+    /// Active environment fog RGB (`NewEnvFogRGB`, `0x00942C20`).
+    pub active_rgb: u32,
+    /// Base environment fog RGB (`OriginalEnvFogRGB`, `0x01F7D634`).
+    pub base_rgb: u32,
+    /// Fog animation speed (`FogSpeed`, `0x01F7A68C`).
+    pub speed: f32,
+}
+
+/// Snapshot of an active 3D positional SFX channel (`se_3d_channel_data`, 8 slots × `0x20`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RetailSe3dChannel {
+    /// Channel slot index (`0..8`).
+    pub slot: u8,
+    /// Sound effect ID (`+0x00`, non-zero when active).
+    pub se_id: i32,
+    /// 3D world position (`+0x0C..+0x17`, PS2 mm).
+    pub pos_mm: [f32; 3],
+    /// Volume / radius parameter (`+0x1C`).
+    pub volume_param: f32,
+}
+
+/// Snapshot of an active 2D/ambient SFX channel (`se_2d_manage_data`, 4 slots × `0x28`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RetailSe2dChannel {
+    /// Channel slot index (`0..4`).
+    pub slot: u8,
+    /// Sound effect ID (`+0x00`, non-zero when active).
+    pub se_id: i32,
+    /// Timer / volume parameter (`+0x20`).
+    pub timer_param: f32,
+}
+
+/// Snapshot of active retail audio channels (`SeCallReset` tables).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RetailAudioSnapshot {
+    /// Active 3D channel count (`_se_3d_channel_number`).
+    pub se_3d_active_count: i32,
+    /// Active 3D positional SFX channels (only populated slots with `se_id != 0`).
+    pub se_3d_channels: Vec<RetailSe3dChannel>,
+    /// Active 2D/ambient SFX channels (only populated slots with `se_id != 0`).
+    pub se_2d_channels: Vec<RetailSe2dChannel>,
+}
+
+/// Complete single-tick telemetry snapshot read from live `sh2pc.exe` memory.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RetailFrameSnapshot {
+    /// Monotonic frame/poll sequence number.
+    pub frame_idx: u64,
+    /// Elapsed milliseconds since poll/record start.
+    pub elapsed_ms: u64,
+    /// Active room ID (`RoomID`, `0x01FB7DAC`).
+    pub room_id: u32,
+    /// Active stage/event index (`EventIndex`, `0x00932178`).
+    pub event_index: u8,
+    /// Active campaign chapter (`ChapterID`, `0x01DBC00C`).
+    pub chapter_id: u8,
+    /// Fade/transition state (`TransitionState`, `0x01F7D490`).
+    pub transition_state: u32,
+    /// Action difficulty (`0..=4`).
+    pub action_difficulty: i8,
+    /// Riddle difficulty (`0..=4`).
+    pub riddle_difficulty: i8,
+    /// Active cutscene ID (`0` = none).
+    pub cutscene_id: u32,
+    /// Cutscene playback position.
+    pub cutscene_pos: f32,
+    /// Cutscene timer.
+    pub cutscene_timer: f32,
+    /// Flashlight switch (`0` = off, non-zero = on).
+    pub flashlight_on: bool,
+    /// Inventory screen state (`0` = gameplay).
+    pub inventory_status: u8,
+    /// Player dying/dead state (`0` = alive, `1` = dying, `2` = dead).
+    pub player_is_dying: u8,
+    /// Processed analog X input byte (`0x01FB7F18`).
+    pub player_analog_x: u8,
+    /// Active player (`SubCharacter` pointed to by `PlayerWork.player`).
+    pub player: Option<RetailActorSnapshot>,
+    /// All active `SubCharacter` actors (including player and enemies).
+    pub actors: Vec<RetailActorSnapshot>,
+    /// Live `vcWork` camera snapshot.
+    pub camera: RetailCameraSnapshot,
+    /// Live depth-fog snapshot.
+    pub fog: RetailFogSnapshot,
+    /// Live SFX channel snapshot.
+    pub audio: RetailAudioSnapshot,
+}
+
+/// First line of a Golden Trace `.jsonl` file capturing binary and environment metadata.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GoldenTraceHeader {
+    /// Always `"header"` to distinguish from `"frame"` lines in `.jsonl`.
+    pub record_type: String,
+    /// Wire/file schema version (`RETAIL_BRIDGE_SCHEMA_VERSION`).
+    pub schema_version: u32,
+    /// Detected `sh2pc.exe` binary version.
+    pub game_version: GameVersion,
+    /// Lowercase hex MD5 digest of `sh2pc.exe`.
+    pub binary_md5: String,
+    /// Target poll rate in Hz (e.g., 30 or 60).
+    pub sample_hz: u32,
+    /// Retail runtime environment (Vanilla vs. SH2:EE + active `d3d8.ini` flags).
+    pub environment: RetailEnvironmentInfo,
+}
+
+/// Per-frame line in a Golden Trace `.jsonl` file.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GoldenTraceFrame {
+    /// Always `"frame"`.
+    pub record_type: String,
+    /// Captured telemetry snapshot.
+    pub snapshot: RetailFrameSnapshot,
+}
+
+/// Streaming writer for Golden Trace `.jsonl` files.
+pub struct GoldenTraceWriter<W: Write> {
+    writer: W,
+}
+
+impl<W: Write> GoldenTraceWriter<W> {
+    /// Write the initial `GoldenTraceHeader` line and return the trace writer.
+    pub fn start(mut writer: W, header: &GoldenTraceHeader) -> Result<Self> {
+        serde_json::to_writer(&mut writer, header)?;
+        writer.write_all(b"\n")?;
+        Ok(Self { writer })
+    }
+
+    /// Append a single `RetailFrameSnapshot` as one JSONL record.
+    pub fn write_frame(&mut self, snapshot: RetailFrameSnapshot) -> Result<()> {
+        let rec = GoldenTraceFrame {
+            record_type: "frame".to_string(),
+            snapshot,
+        };
+        serde_json::to_writer(&mut self.writer, &rec)?;
+        self.writer.write_all(b"\n")?;
+        Ok(())
+    }
+
+    /// Flush buffered JSONL records to disk.
+    pub fn flush(&mut self) -> Result<()> {
+        self.writer.flush()?;
+        Ok(())
+    }
+}

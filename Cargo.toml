@@ -7,6 +7,7 @@ members = [
     "crates/sh2-ui",
     "crates/sh2-debug",
     "crates/sh2-app",
+    "crates/sh2-retail-bridge",
 ]
 exclude = [
     "services/sh2-reports",

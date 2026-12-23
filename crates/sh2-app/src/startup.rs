@@ -215,6 +215,84 @@ pub(crate) fn handle_cli_early_exit_commands(cli_args: &CliArgs) {
             }
         }
     }
+
+    #[cfg(feature = "dev-tools")]
+    if let Some(ref trace_path) = cli_args.diff_trace_path {
+        use sh2_debug::retail_bridge::diff::{
+            load_golden_trace_jsonl, run_headless_trace_diff, strict_vanilla_parity_config,
+            TraceDiffTolerances,
+        };
+        let cfg = match cli_args.diff_trace_config_path {
+            Some(ref cfg_path) => {
+                let raw = match std::fs::read_to_string(cfg_path) {
+                    Ok(s) => s,
+                    Err(err) => {
+                        eprintln!("Failed to read --diff-config `{cfg_path}`: {err}");
+                        std::process::exit(1);
+                    }
+                };
+                match serde_json::from_str::<sh2_core::config::AppConfig>(&raw) {
+                    Ok(c) => c,
+                    Err(err) => {
+                        eprintln!("Invalid JSON in --diff-config `{cfg_path}`: {err}");
+                        std::process::exit(1);
+                    }
+                }
+            }
+            None => strict_vanilla_parity_config(),
+        };
+        let parse_non_neg_tol = |flag: &str, raw: &str| -> f32 {
+            match raw.parse::<f32>() {
+                Ok(v) if v.is_finite() && v >= 0.0 => v,
+                _ => {
+                    eprintln!("Invalid {flag} value `{raw}` (expected finite non-negative float)");
+                    std::process::exit(1);
+                }
+            }
+        };
+        let mut tol = TraceDiffTolerances::simulation_core_headless();
+        if let Some(ref raw) = cli_args.diff_trace_pos_tol_mm {
+            tol.pos_mm = parse_non_neg_tol("--diff-pos-tol", raw);
+        }
+        if let Some(ref raw) = cli_args.diff_trace_yaw_tol_deg {
+            tol.yaw_deg = parse_non_neg_tol("--diff-yaw-tol", raw);
+        }
+        if let Some(ref raw) = cli_args.diff_trace_cam_tol_mm {
+            let v = parse_non_neg_tol("--diff-cam-tol", raw);
+            tol.camera_eye_mm = v;
+            tol.camera_target_mm = v;
+        }
+        let trace = match load_golden_trace_jsonl(std::path::Path::new(trace_path)) {
+            Ok(t) => t,
+            Err(err) => {
+                eprintln!("Golden trace diff failed to load `{trace_path}`: {err}");
+                std::process::exit(1);
+            }
+        };
+        match run_headless_trace_diff(&trace, trace_path.as_str(), &cfg, &tol) {
+            Ok(report) => {
+                print!("{report}");
+                if let Some(ref json_out) = cli_args.diff_trace_json_out {
+                    let json = match serde_json::to_string_pretty(&report) {
+                        Ok(j) => j,
+                        Err(err) => {
+                            eprintln!("Failed to serialize diff report JSON: {err}");
+                            std::process::exit(1);
+                        }
+                    };
+                    if let Err(err) = std::fs::write(json_out, json) {
+                        eprintln!("Failed to write diff JSON to `{json_out}`: {err}");
+                        std::process::exit(1);
+                    }
+                }
+                std::process::exit(if report.passed { 0 } else { 1 });
+            }
+            Err(err) => {
+                eprintln!("Golden trace diff failed: {err}");
+                std::process::exit(1);
+            }
+        }
+    }
 }
 
 /// Registers Android internal & external app-private storage paths and resolves the retail

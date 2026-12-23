@@ -124,6 +124,8 @@ pub struct ResolvedAddresses {
     pub se_3d_channel_max: u32,
     /// `i32` `_se_3d_channel_number` (`FUN_00515d60`, v1.0 `0x01D7EABC`).
     pub se_3d_channel_number: u32,
+    /// `i32` active BGM track/page ID `BgmNow` (`FUN_00515990` `0x00515990`, v1.0 `0x01F80BC0`).
+    pub bgm_current_id: u32,
 
     // --- Effect2 (`hh_class_manager`, `FUN_004cabb0`) ---
     /// `Object_Group_Info` manager block (`FUN_004cabb0`, v1.0 `0x009635B0`).
@@ -393,6 +395,15 @@ pub fn resolve_addresses(pe: &PeImage) -> Result<ResolvedAddresses> {
     let se_3d_channel_number = read_u32_at_delta(pe, "se_3d_channel_number", se_reset_va, 0x27)?;
     let se_3d_channel_data = read_u32_at_delta(pe, "se_3d_channel_data", se_reset_va, 0x30)?;
 
+    // Active BGM ID (`FUN_00515990` `0x00515990`: `mov ecx,[esp+4]; mov eax,[ecx*8+...]; cmp [BgmNow], eax`)
+    let bgm_set_va = find_by_hints(
+        pe,
+        "BgmSet",
+        &[0x0051_5990, 0x0051_5CC0, 0x0051_55E0],
+        &[0x8B, 0x4C, 0x24, 0x04, 0x8B, 0x04, 0xCD],
+    )?;
+    let bgm_current_id = read_u32_at_delta(pe, "BgmNow", bgm_set_va, 0x0D)?;
+
     // Effect2 (`FUN_004cabb0` `Effect_Object_Initialize` @ `0x004CABE9`: `push 0x258; push <heads>`)
     let effect2_va = find_by_hints(
         pe,
@@ -446,6 +457,7 @@ pub fn resolve_addresses(pe: &PeImage) -> Result<ResolvedAddresses> {
         se_2d_manage_data,
         se_3d_channel_max,
         se_3d_channel_number,
+        bgm_current_id,
         effect2_object_group_info,
         effect2_hierarchy_heads,
         effect2_instance_table,

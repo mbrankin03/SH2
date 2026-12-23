@@ -62,6 +62,8 @@ fn run() -> Result<()> {
         "trainer" | "ui" => cmd_trainer(&args[1..]),
         "actors" | "effect2" | "flags" | "item-flag" | "warp" | "set-hp" | "set-camera"
         | "flashlight" => sh2_retail_bridge::cli_trainer::dispatch_cli_trainer(cmd, &args[1..]),
+        "warp-capture" => sh2_retail_bridge::warp_capture::dispatch_warp_capture(&args[1..]),
+        "compare-sweep" => sh2_retail_bridge::warp_capture::dispatch_compare_sweep(&args[1..]),
         "-h" | "--help" | "help" => {
             print_usage();
             Ok(())
@@ -497,6 +499,8 @@ fn print_usage() {
   sh2-retail-bridge warp       --arm-write [--pid <PID>] (--stage <1..58> --pos <x,y,z> [--yaw <rad>] | --report <telemetry.json>) [--in-place]
   sh2-retail-bridge set-hp     --arm-write [--pid <PID>] (--player | --slot <0..31>) --hp <f32>
   sh2-retail-bridge set-camera --arm-write [--pid <PID>] --eye <x,y,z> --target <x,y,z> [--fov <scr_z>]
-  sh2-retail-bridge flashlight --arm-write [--pid <PID>] <on|off>"
+  sh2-retail-bridge flashlight --arm-write [--pid <PID>] <on|off>
+  sh2-retail-bridge warp-capture --arm-write (--plan <plan.json> | --from-sweep <report.json>) --out-dir <dir> [--capture-cmd \"<cmd> {{out}}\"]
+  sh2-retail-bridge compare-sweep --retail-dir <dir> --sweep-dir <reports/sweep> [--out <diff.json>]"
     );
 }

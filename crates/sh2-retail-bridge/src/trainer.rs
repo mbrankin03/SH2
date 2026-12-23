@@ -263,6 +263,7 @@ mod tests {
             se_2d_manage_data: 0x01D7_EBD8,
             se_3d_channel_max: 0x01F8_0BA0,
             se_3d_channel_number: 0x01D7_EABC,
+            bgm_current_id: 0x01F8_0BC0,
             effect2_object_group_info: 0x0096_35B0,
             effect2_hierarchy_heads: 0x0096_34C8,
             effect2_instance_table: 0x0095_62F8,

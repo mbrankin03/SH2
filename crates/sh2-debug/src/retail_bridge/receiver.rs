@@ -318,10 +318,13 @@ mod tests {
                     speed: 1.0,
                 },
                 audio: MirroredAudio {
+                    bgm_id: 0,
                     se_3d_active_count: 0,
                     se_3d_channels: vec![],
                     se_2d_channels: vec![],
                 },
+                input: None,
+                effect2: vec![],
             },
         }
     }

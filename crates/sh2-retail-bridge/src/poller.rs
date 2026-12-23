@@ -3,7 +3,8 @@
 use crate::process::MemoryReader;
 use crate::schema::{
     RetailActorSnapshot, RetailAudioSnapshot, RetailCameraSnapshot, RetailEffect2Instance,
-    RetailFogSnapshot, RetailFrameSnapshot, RetailSe2dChannel, RetailSe3dChannel,
+    RetailFogSnapshot, RetailFrameSnapshot, RetailInputSnapshot, RetailSe2dChannel,
+    RetailSe3dChannel,
 };
 use crate::signatures::{
     effect2_class_name, ResolvedAddresses, ANIME_TABLE_OFF_ID, ANIME_TABLE_OFF_START_FRAME,
@@ -79,6 +80,8 @@ impl RetailPoller {
             speed: mem.read_f32(a.fog_speed)?,
         };
         let audio = self.poll_audio_only(mem)?;
+        let input = self.poll_input_block(mem);
+        let effect2 = self.poll_effect2(mem).unwrap_or_default();
 
         Ok(RetailFrameSnapshot {
             frame_idx,
@@ -102,11 +105,39 @@ impl RetailPoller {
             camera,
             fog,
             audio,
+            input,
+            effect2,
         })
     }
 
-    /// Poll only the small 2D/3D SFX tables (suitable for 120 Hz event logging in the Trainer UI).
+    /// Poll the 32-byte processed player input block (`FUN_0052e4c0` `0x0052e4c0`,
+    /// `0x01FB7F0C..0x01FB7F2B` = `PlayerAnalogX - 0x0C`).
+    pub fn poll_input_block<M: MemoryReader>(&self, mem: &M) -> Option<RetailInputSnapshot> {
+        let base = self.addrs.player_analog_x.wrapping_sub(0x0C);
+        let mut raw = [0u8; 0x20];
+        mem.read_bytes(base, &mut raw).ok()?;
+        Some(RetailInputSnapshot {
+            action_pressed: raw[0x00] != 0,
+            run_held: raw[0x01] != 0,
+            action_held: raw[0x02] != 0,
+            aim_held: raw[0x06] != 0,
+            search_view_held: raw[0x07] != 0,
+            stick_x: raw[0x0C] as i8,
+            stick_y: raw[0x0D] as i8,
+            rstick_x: raw[0x0E] as i8,
+            rstick_y: raw[0x0F] as i8,
+            dpad_up: raw[0x10] != 0,
+            dpad_down: raw[0x11] != 0,
+            dpad_left: raw[0x12] != 0,
+            dpad_right: raw[0x13] != 0,
+            strafe_left: raw[0x1A] != 0,
+            strafe_right: raw[0x1B] != 0,
+        })
+    }
+
+    /// Poll only the small 2D/3D SFX tables + `BgmNow` (suitable for 120 Hz event logging in the Trainer UI).
     pub fn poll_audio_only<M: MemoryReader>(&self, mem: &M) -> Result<RetailAudioSnapshot> {
+        let bgm_id = mem.read_i32(self.addrs.bgm_current_id).unwrap_or(0);
         let se_3d_active_count = mem.read_i32(self.addrs.se_3d_channel_number)?;
         let mut se_3d_channels = Vec::new();
         for slot in 0..SE_3D_SLOTS {
@@ -145,6 +176,7 @@ impl RetailPoller {
         }
 
         Ok(RetailAudioSnapshot {
+            bgm_id,
             se_3d_active_count,
             se_3d_channels,
             se_2d_channels,

@@ -109,15 +109,54 @@ pub struct RetailSe2dChannel {
     pub timer_param: f32,
 }
 
-/// Snapshot of active retail audio channels (`SeCallReset` tables).
+/// Snapshot of active retail audio channels (`SeCallReset` tables + `BgmNow`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RetailAudioSnapshot {
+    /// Active BGM track/page ID (`DAT_01f80bc0` `BgmNow`, `FUN_00515990` `0x00515990`).
+    #[serde(default)]
+    pub bgm_id: i32,
     /// Active 3D channel count (`_se_3d_channel_number`).
     pub se_3d_active_count: i32,
     /// Active 3D positional SFX channels (only populated slots with `se_id != 0`).
     pub se_3d_channels: Vec<RetailSe3dChannel>,
     /// Active 2D/ambient SFX channels (only populated slots with `se_id != 0`).
     pub se_2d_channels: Vec<RetailSe2dChannel>,
+}
+
+/// Processed player input block (`FUN_0052e4c0` `0x0052e4c0`, 32-byte `key_now` struct at
+/// `0x01FB7F0C..0x01FB7F2B` = `PlayerAnalogX - 0x0C`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RetailInputSnapshot {
+    /// Left analog stick X (`+0x0C` = `0x01FB7F18`, `i8`: negative = left, positive = right).
+    pub stick_x: i8,
+    /// Left analog stick Y (`+0x0D` = `0x01FB7F19`, `i8`: negative = forward, positive = backward).
+    pub stick_y: i8,
+    /// Right analog stick X (`+0x0E` = `0x01FB7F1A`, `i8`).
+    pub rstick_x: i8,
+    /// Right analog stick Y (`+0x0F` = `0x01FB7F1B`, `i8`).
+    pub rstick_y: i8,
+    /// D-pad / keyboard forward (`+0x10` = `0x01FB7F1C`).
+    pub dpad_up: bool,
+    /// D-pad / keyboard backward (`+0x11` = `0x01FB7F1D`).
+    pub dpad_down: bool,
+    /// D-pad / keyboard turn left (`+0x12` = `0x01FB7F1E`).
+    pub dpad_left: bool,
+    /// D-pad / keyboard turn right (`+0x13` = `0x01FB7F1F`).
+    pub dpad_right: bool,
+    /// Action / confirm rising-edge trigger (`+0x00` = `0x01FB7F0C`).
+    pub action_pressed: bool,
+    /// Run held (`+0x01` = `0x01FB7F0D`).
+    pub run_held: bool,
+    /// Action / attack held (`+0x02` = `0x01FB7F0E`).
+    pub action_held: bool,
+    /// Ready weapon / aim (`R2`) held (`+0x06` = `0x01FB7F12`).
+    pub aim_held: bool,
+    /// Search View (`L2`) held (`+0x07` = `0x01FB7F13`, `FUN_00534660`).
+    pub search_view_held: bool,
+    /// Strafe left (`L1`) held (`+0x1A` = `0x01FB7F26`).
+    pub strafe_left: bool,
+    /// Strafe right (`R1`) held (`+0x1B` = `0x01FB7F27`).
+    pub strafe_right: bool,
 }
 
 /// Complete single-tick telemetry snapshot read from live `sh2pc.exe` memory.
@@ -164,8 +203,14 @@ pub struct RetailFrameSnapshot {
     pub camera: RetailCameraSnapshot,
     /// Live depth-fog snapshot.
     pub fog: RetailFogSnapshot,
-    /// Live SFX channel snapshot.
+    /// Live SFX & BGM channel snapshot.
     pub audio: RetailAudioSnapshot,
+    /// Processed 32-byte retail player input block (`0x01FB7F0C..0x01FB7F2B`), when readable.
+    #[serde(default)]
+    pub input: Option<RetailInputSnapshot>,
+    /// Active `Effect2` (`hh_class_manager`) VFX instances, when initialized.
+    #[serde(default)]
+    pub effect2: Vec<RetailEffect2Instance>,
 }
 
 /// First line of a Golden Trace `.jsonl` file capturing binary and environment metadata.

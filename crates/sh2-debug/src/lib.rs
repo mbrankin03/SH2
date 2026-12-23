@@ -80,11 +80,16 @@ pub use repro_queue::{
     parse_repro_camera_mode, ReproEntry, ReproQueue, ReproQueueError, REPRO_TELEMETRY_FILENAME,
 };
 pub use retail_bridge::{
-    build_config_for_mirror_mode, compute_mirror_deltas, format_mirror_hud_lines,
-    MirrorCameraSource, MirrorConnectionStatus, MirrorDeltaMetrics, MirrorVisualMode,
-    MirroredActor, MirroredAudio, MirroredCamera, MirroredFog, MirroredSe2dChannel,
-    MirroredSe3dChannel, MirroredSnapshot, RetailMirrorPacket, RetailMirrorReceiver,
-    RetailParityBundleData, DEFAULT_RETAIL_MIRROR_PORT, RETAIL_MIRROR_SCHEMA_VERSION,
+    build_config_for_mirror_mode, compare_frame, compute_mirror_deltas, format_mirror_hud_lines,
+    load_golden_trace_jsonl, parse_golden_trace_jsonl, retail_input_to_gamepad_snapshot,
+    run_headless_trace_diff, strict_vanilla_parity_config, validate_vanilla_parity_config,
+    FrameDivergence, GoldenTraceFile, GoldenTraceHeader, MirrorCameraSource,
+    MirrorConnectionStatus, MirrorDeltaMetrics, MirrorVisualMode, MirroredActor, MirroredAudio,
+    MirroredCamera, MirroredEffect2Instance, MirroredFog, MirroredInput, MirroredSe2dChannel,
+    MirroredSe3dChannel, MirroredSnapshot, PortEnemyState, PortFrameState, RetailMirrorPacket,
+    RetailMirrorReceiver, RetailParityBundleData, TraceDiffError, TraceDiffReport,
+    TraceDiffTolerances, TraceEnvironmentInfo, TraceSubsystem, DEFAULT_RETAIL_MIRROR_PORT,
+    RETAIL_MIRROR_SCHEMA_VERSION,
 };
 pub use rosetta_tuner::{
     parse_rosetta_command, RosettaAmbiFogTuner, RosettaCommand, RosettaFogTuner, RosettaGammaTuner,

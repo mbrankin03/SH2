@@ -84,7 +84,7 @@ pub use retail_bridge::{
     MirrorCameraSource, MirrorConnectionStatus, MirrorDeltaMetrics, MirrorVisualMode,
     MirroredActor, MirroredAudio, MirroredCamera, MirroredFog, MirroredSe2dChannel,
     MirroredSe3dChannel, MirroredSnapshot, RetailMirrorPacket, RetailMirrorReceiver,
-    DEFAULT_RETAIL_MIRROR_PORT, RETAIL_MIRROR_SCHEMA_VERSION,
+    RetailParityBundleData, DEFAULT_RETAIL_MIRROR_PORT, RETAIL_MIRROR_SCHEMA_VERSION,
 };
 pub use rosetta_tuner::{
     parse_rosetta_command, RosettaAmbiFogTuner, RosettaCommand, RosettaFogTuner, RosettaGammaTuner,

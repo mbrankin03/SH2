@@ -23,7 +23,7 @@ pub enum MirrorConnectionStatus {
 }
 
 /// Live comparison deltas between retail `sh2pc.exe` and local `sh2-app` state.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct MirrorDeltaMetrics {
     /// Euclidean player position delta in PS2 millimeters.
     pub delta_pos_mm: f32,
@@ -35,6 +35,20 @@ pub struct MirrorDeltaMetrics {
     pub delta_fog_near_mm: f32,
     /// Depth-fog far plane delta (`local - retail`) in PS2 millimeters.
     pub delta_fog_far_mm: f32,
+}
+
+/// Retail mirror context attached to `F10` Playtest Bug Reporter bundles when `--mirror-retail`
+/// is active (`SH2-402`), serialized both inside `telemetry.json` and as `retail_snapshot.json`.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct RetailParityBundleData {
+    /// Active visual parity mode label (`VanillaPs2`, `Sh2eeMatched`, or `ModernPreview`).
+    pub visual_mode: String,
+    /// Active camera source label (`RetailMirrored` or `LocalVcCalc`).
+    pub camera_source: String,
+    /// Live local-vs-retail comparison deltas at the moment `F10` was pressed.
+    pub deltas: MirrorDeltaMetrics,
+    /// Complete mirrored retail packet captured at the moment `F10` was pressed.
+    pub retail_packet: RetailMirrorPacket,
 }
 
 /// Non-blocking localhost UDP receiver draining packets each frame and keeping the newest state.
@@ -285,6 +299,9 @@ mod tests {
                     yaw_rad: 1.5,
                     hp: 100.0,
                     pending_damage: 0.0,
+                    anim_clip_id: 0,
+                    anim_frame_abs: 0.0,
+                    anim_frame_rel: 0.0,
                 }),
                 actors: vec![],
                 camera: MirroredCamera {

@@ -13,5 +13,5 @@ pub use packet::{
 pub use profile::{build_config_for_mirror_mode, MirrorCameraSource, MirrorVisualMode};
 pub use receiver::{
     compute_mirror_deltas, format_mirror_hud_lines, MirrorConnectionStatus, MirrorDeltaMetrics,
-    RetailMirrorReceiver,
+    RetailMirrorReceiver, RetailParityBundleData,
 };

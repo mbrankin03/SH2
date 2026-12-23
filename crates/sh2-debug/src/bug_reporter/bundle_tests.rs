@@ -200,3 +200,86 @@ fn format_note_txt_handles_empty_and_partial_gpu_driver_fields() {
     let note_both = format_note_txt(&telemetry, None);
     assert!(note_both.contains("RTX 4080 (Vulkan) [NVIDIA / 570.124]\n"));
 }
+
+#[test]
+fn write_bundle_writes_retail_snapshot_json_when_parity_active() {
+    use crate::retail_bridge::{
+        MirrorDeltaMetrics, MirroredAudio, MirroredCamera, MirroredFog, MirroredSnapshot,
+        RetailMirrorPacket, RetailParityBundleData, RETAIL_MIRROR_SCHEMA_VERSION,
+    };
+
+    let tmp = std::env::temp_dir().join(format!("sh2_parity_bundle_test_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&tmp);
+
+    let parity = RetailParityBundleData {
+        visual_mode: "VANILLA PS2 PARITY (1:1)".to_string(),
+        camera_source: "RETAIL CAMERA".to_string(),
+        deltas: MirrorDeltaMetrics {
+            delta_pos_mm: 0.5,
+            delta_cam_eye_mm: 1.2,
+            delta_fov_deg: 0.0,
+            delta_fog_near_mm: 0.0,
+            delta_fog_far_mm: 0.0,
+        },
+        retail_packet: RetailMirrorPacket {
+            schema_version: RETAIL_MIRROR_SCHEMA_VERSION,
+            game_version: "V10".to_string(),
+            sh2ee_loaded: false,
+            snapshot: MirroredSnapshot {
+                frame_idx: 42,
+                elapsed_ms: 700,
+                stage_id: 1,
+                room_id: 1,
+                event_index: 4,
+                chapter_id: 0,
+                transition_state: 0,
+                action_difficulty: 1,
+                riddle_difficulty: 1,
+                cutscene_id: 0,
+                cutscene_pos: 0.0,
+                cutscene_timer: 0.0,
+                flashlight_on: false,
+                inventory_status: 0,
+                player_is_dying: 0,
+                player_analog_x: 128,
+                player: None,
+                actors: vec![],
+                camera: MirroredCamera {
+                    eye_mm: [0.0, -1500.0, 2000.0],
+                    target_mm: [0.0, -1200.0, 0.0],
+                    angles_xy_rad: [0.0, 0.0],
+                    fov: 448.0,
+                },
+                fog: MirroredFog {
+                    near: 800.0,
+                    far: 18000.0,
+                    active_rgb: 0x0080_8080,
+                    base_rgb: 0x0080_8080,
+                    speed: 1.0,
+                },
+                audio: MirroredAudio {
+                    se_3d_active_count: 0,
+                    se_3d_channels: vec![],
+                    se_2d_channels: vec![],
+                },
+            },
+        },
+    };
+
+    let telemetry = BugReportTelemetry {
+        report_id: "note_20261223_120000".to_string(),
+        timestamp_utc: "2026-12-23T12:00:00Z".to_string(),
+        retail_parity: Some(parity.clone()),
+        ..BugReportTelemetry::default()
+    };
+
+    let saved = write_bug_report_bundle(&tmp, &telemetry, &[], None).expect("write parity bundle");
+    let retail_path = saved.bundle_dir.join("retail_snapshot.json");
+    assert!(retail_path.is_file(), "retail_snapshot.json must exist");
+    let parsed: RetailParityBundleData =
+        serde_json::from_str(&fs::read_to_string(&retail_path).expect("read retail_snapshot.json"))
+            .expect("parse retail_snapshot.json");
+    assert_eq!(parsed, parity);
+
+    let _ = fs::remove_dir_all(&tmp);
+}

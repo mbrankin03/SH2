@@ -25,6 +25,15 @@ pub struct MirroredActor {
     pub hp: f32,
     /// Pending hit damage (`+0x11C`).
     pub pending_damage: f32,
+    /// Base-layer active animation clip ID (`FUN_005394f0`).
+    #[serde(default)]
+    pub anim_clip_id: i16,
+    /// Base-layer absolute `.anm` frame index + Q12 fractional offset (`+0x24C` / `+0x238`).
+    #[serde(default)]
+    pub anim_frame_abs: f32,
+    /// Base-layer clip-relative frame offset (`FUN_00539360`).
+    #[serde(default)]
+    pub anim_frame_rel: f32,
 }
 
 /// Mirrored `vcWork` camera state (`0x01F8123C..94`, FOV `0x01F80FC0`).

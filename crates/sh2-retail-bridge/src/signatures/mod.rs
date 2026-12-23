@@ -4,49 +4,18 @@
 //! `37caa31bdb473d9019be2491bd8dc914`), `Silent-Hill-2-Enhancements/Patches/Common.cpp`,
 //! `Patches/FogAdjustments.cpp`, and `docs/decomp/sh2pc/`.
 
+pub mod constants;
+mod scan;
+
+pub use constants::*;
+
 use serde::{Deserialize, Serialize};
 
 use crate::md5::digest_hex;
 use crate::pe::PeImage;
-use crate::{BridgeError, Result};
+use crate::Result;
 
-/// Known retail PC `sh2pc.exe` binary MD5 for North America v1.0 (`SH2V_10`).
-pub const SH2PC_V10_MD5: &str = "37caa31bdb473d9019be2491bd8dc914";
-
-/// `SubCharacter` pool slot count in `sh2pc.exe` (`FUN_00538050`, `iVar3 = 0x1f`, 32 slots).
-pub const SUBCHAR_POOL_SLOTS: usize = 32;
-
-/// `SubCharacter` slot stride in `sh2pc.exe` (MSVC 4-byte packing: `0xB3 * 4 = 0x2CC` bytes).
-pub const SUBCHAR_STRIDE: u32 = 0x2CC;
-
-/// Offset of `SubCharacter.index` (`i32`) inside a `sh2pc.exe` slot (`FUN_00538050`).
-pub const SUBCHAR_OFF_INDEX: u32 = 0x000;
-/// Offset of `SubCharacter.status` (`u32`) inside a `sh2pc.exe` slot (`FUN_005349c0`).
-pub const SUBCHAR_OFF_STATUS: u32 = 0x004;
-/// Offset of `SubCharacter.kind` (`i16`) inside a `sh2pc.exe` slot (`FUN_005380a0`).
-pub const SUBCHAR_OFF_KIND: u32 = 0x010;
-/// Offset of `SubCharacter.pos` (`[f32; 4]`, PS2 mm) inside a `sh2pc.exe` slot (`FUN_00533e50`).
-pub const SUBCHAR_OFF_POS: u32 = 0x01C;
-/// Offset of `SubCharacter.rot` (`[f32; 4]`, radians; yaw = `+0x030`) (`sh2pc_00530000.c`).
-pub const SUBCHAR_OFF_ROT: u32 = 0x02C;
-/// Offset of `SubCharacter.battle.damage` (`f32`) (`FUN_00535480`).
-pub const SUBCHAR_OFF_DAMAGE: u32 = 0x11C;
-/// Offset of `SubCharacter.battle.hp` (`f32`) (`FUN_00535480`).
-pub const SUBCHAR_OFF_HP: u32 = 0x13C;
-/// Offset of `SubCharacter.next` (`SubCharacter*`) (`FUN_00538050`, `puVar1[0x65]`).
-pub const SUBCHAR_OFF_NEXT: u32 = 0x194;
-
-/// `se_3d_channel_data` slot count in `sh2pc.exe` (`FUN_00515d60` `SeCallReset`: 8 slots).
-pub const SE_3D_SLOTS: usize = 8;
-/// `se_3d_channel_data` slot stride in `sh2pc.exe` (`FUN_00515d60`: `0x20` bytes).
-pub const SE_3D_STRIDE: u32 = 0x20;
-/// `se_2d_manage_data` slot count in `sh2pc.exe` (`FUN_00515d60`: 4 slots).
-pub const SE_2D_SLOTS: usize = 4;
-/// `se_2d_manage_data` slot stride in `sh2pc.exe` (`FUN_00515d60`: `0x28` bytes).
-pub const SE_2D_STRIDE: u32 = 0x28;
-
-/// Byte length of `GameFlagBitfield` (`ev_flag`) (`0x01F7A9E0..0x01F7ADE0` = `0x400` bytes = 8192 bits).
-pub const GAME_FLAG_BYTES: usize = 0x400;
+use self::scan::{find_by_hints, read_u32_at_delta, resolve_ptr, resolve_ptr_with_prefix};
 
 /// Detected `sh2pc.exe` retail binary version.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -69,13 +38,19 @@ pub struct ResolvedAddresses {
     /// Lowercase hex MD5 digest of `sh2pc.exe`.
     pub binary_md5: String,
 
-    // --- Stage / Room / Cutscene / Flags ---
+    // --- Stage / Room / Warp / Cutscene / Flags ---
     /// `u8` active 1-based retail stage ID (`1..=58`, `stg_overlay.c` `FUN_00495130`, v1.0 `0x01DBBF80`).
     pub stage_id: u32,
     /// `u32` active room ID (`Common.cpp:GetRoomIDPointer`, v1.0 `0x01FB7DAC`).
     pub room_id: u32,
     /// `u8` active stage/event index (`Common.cpp:GetEventIndexPointer`, v1.0 `0x00932178`).
     pub event_index: u32,
+    /// `u32` stage-load substep (`FUN_004017e0`, `event_index + 4`, v1.0 `0x0093217C`).
+    pub stage_load_substep: u32,
+    /// `[f32; 3]` stage-load spawn position (`FUN_004017e0` -> `FUN_005396c0`, v1.0 `0x01DB9610`).
+    pub warp_spawn_pos: u32,
+    /// `f32` stage-load spawn yaw radians (`FUN_004017e0` -> `FUN_005396c0`, v1.0 `0x01DB961C`).
+    pub warp_spawn_yaw: u32,
     /// `u32` fade/transition state (`Common.cpp:GetTransitionStatePointer`, v1.0 `0x01F7D490`).
     pub transition_state: u32,
     /// `u8` active campaign chapter (`Common.cpp:GetChapterIDPointer`, v1.0 `0x01DBC00C`).
@@ -149,9 +124,15 @@ pub struct ResolvedAddresses {
     pub se_3d_channel_max: u32,
     /// `i32` `_se_3d_channel_number` (`FUN_00515d60`, v1.0 `0x01D7EABC`).
     pub se_3d_channel_number: u32,
-}
 
-const SEARCH_WINDOW: u32 = 0x2000;
+    // --- Effect2 (`hh_class_manager`, `FUN_004cabb0`) ---
+    /// `Object_Group_Info` manager block (`FUN_004cabb0`, v1.0 `0x009635B0`).
+    pub effect2_object_group_info: u32,
+    /// `HH_Object_Instance*` per-class linked-list head table (`0x39` entries, v1.0 `0x009634C8`).
+    pub effect2_hierarchy_heads: u32,
+    /// `HH_Object_Instance[600]` instance pool base (stride `0x58`, v1.0 `0x009562F8`).
+    pub effect2_instance_table: u32,
+}
 
 /// Resolve all verified global VAs dynamically from `pe`'s `.text` section.
 pub fn resolve_addresses(pe: &PeImage) -> Result<ResolvedAddresses> {
@@ -162,7 +143,7 @@ pub fn resolve_addresses(pe: &PeImage) -> Result<ResolvedAddresses> {
         GameVersion::Unknown
     };
 
-    // StageID (`stg_overlay.c` `FUN_00495130` @ `0x00495130`: `0F B6 05 <ptr> E8 84 FD FF FF A3`)
+    // StageID (`stg_overlay.c` `FUN_00495130` @ `0x00495130`)
     let stage_id = resolve_ptr(
         pe,
         "StageID",
@@ -190,6 +171,17 @@ pub fn resolve_addresses(pe: &PeImage) -> Result<ResolvedAddresses> {
         -0x35,
     )?;
 
+    // Safe Stage/Room Warp (`FUN_004017e0` @ `0x00401856`: `add esp, 0xc; inc eax; xor esi, esi; jmp +0x7b`)
+    let warp_va = find_by_hints(
+        pe,
+        "WarpSpawn",
+        &[0x0040_1856, 0x0040_1880],
+        &[0x83, 0xC4, 0x0C, 0x40, 0x33, 0xF6, 0xEB, 0x7B],
+    )?;
+    let warp_spawn_yaw = read_u32_at_delta(pe, "WarpSpawnYaw", warp_va, -0x1B)?;
+    let warp_spawn_pos = read_u32_at_delta(pe, "WarpSpawnPos", warp_va, -0x0F)?;
+    let stage_load_substep = read_u32_at_delta(pe, "StageLoadSubstep", warp_va, -0x04)?;
+
     // TransitionState (`Common.cpp:GetTransitionStatePointer`)
     let transition_state = resolve_ptr(
         pe,
@@ -211,7 +203,7 @@ pub fn resolve_addresses(pe: &PeImage) -> Result<ResolvedAddresses> {
         -0x0D,
     )?;
 
-    // ActionDifficulty & RiddleDifficulty (`Common.cpp:Get{Action,Riddle}DifficultyPointer`)
+    // ActionDifficulty & RiddleDifficulty (`Common.cpp`)
     let action_difficulty = resolve_ptr(
         pe,
         "ActionDifficulty",
@@ -302,7 +294,7 @@ pub fn resolve_addresses(pe: &PeImage) -> Result<ResolvedAddresses> {
     let subchar_active_head = subchar_pool_base.wrapping_add(0x5984);
     let subchar_active_count = subchar_pool_base.wrapping_add(0x598C);
 
-    // PlayerWork.player (`FUN_00533e50`: `A1 <ptr> 83 C0 1C C3`; pattern starts at +5 = 0x00533E55)
+    // PlayerWork.player (`FUN_00533e50`)
     let player_ptr = resolve_ptr(
         pe,
         "PlayerWork.player",
@@ -327,7 +319,7 @@ pub fn resolve_addresses(pe: &PeImage) -> Result<ResolvedAddresses> {
         0x26,
     )?;
 
-    // Camera (`Common.cpp:GetCameraFOVPointer`, `GetInGameCameraPosYPointer`, `FUN_00519aa0`)
+    // Camera (`Common.cpp`, `FUN_00519aa0`)
     let camera_fov = resolve_ptr(
         pe,
         "CameraFOV",
@@ -401,12 +393,27 @@ pub fn resolve_addresses(pe: &PeImage) -> Result<ResolvedAddresses> {
     let se_3d_channel_number = read_u32_at_delta(pe, "se_3d_channel_number", se_reset_va, 0x27)?;
     let se_3d_channel_data = read_u32_at_delta(pe, "se_3d_channel_data", se_reset_va, 0x30)?;
 
+    // Effect2 (`FUN_004cabb0` `Effect_Object_Initialize` @ `0x004CABE9`: `push 0x258; push <heads>`)
+    let effect2_va = find_by_hints(
+        pe,
+        "Effect2ObjectInitialize",
+        &[0x004C_ABE9, 0x004C_AE89, 0x004C_B099],
+        &[0x68, 0x58, 0x02, 0x00, 0x00, 0x68],
+    )?;
+    let effect2_hierarchy_heads = read_u32_at_delta(pe, "Effect2HierarchyHeads", effect2_va, 0x06)?;
+    let effect2_instance_table = read_u32_at_delta(pe, "Effect2InstanceTable", effect2_va, 0x0B)?;
+    let effect2_object_group_info =
+        read_u32_at_delta(pe, "Effect2ObjectGroupInfo", effect2_va, 0x10)?;
+
     Ok(ResolvedAddresses {
         version,
         binary_md5,
         stage_id,
         room_id,
         event_index,
+        stage_load_substep,
+        warp_spawn_pos,
+        warp_spawn_yaw,
         transition_state,
         chapter_id,
         action_difficulty,
@@ -439,64 +446,8 @@ pub fn resolve_addresses(pe: &PeImage) -> Result<ResolvedAddresses> {
         se_2d_manage_data,
         se_3d_channel_max,
         se_3d_channel_number,
+        effect2_object_group_info,
+        effect2_hierarchy_heads,
+        effect2_instance_table,
     })
-}
-
-fn find_by_hints(pe: &PeImage, symbol: &'static str, hints: &[u32], pattern: &[u8]) -> Result<u32> {
-    for &hint in hints {
-        if let Some(va) = pe.find_unique_near_va(hint, SEARCH_WINDOW, pattern) {
-            return Ok(va);
-        }
-    }
-    Err(BridgeError::SignatureNotFound {
-        symbol,
-        reason: format!("pattern not uniquely matched near hints {:08X?}", hints),
-    })
-}
-
-fn read_u32_at_delta(pe: &PeImage, symbol: &'static str, base_va: u32, delta: i32) -> Result<u32> {
-    let target_va = base_va.wrapping_add(delta as u32);
-    pe.read_u32_va(target_va)
-        .ok_or_else(|| BridgeError::SignatureNotFound {
-            symbol,
-            reason: format!("unmapped target VA 0x{target_va:08X}"),
-        })
-}
-
-fn resolve_ptr(
-    pe: &PeImage,
-    symbol: &'static str,
-    hints: &[u32],
-    pattern: &[u8],
-    delta: i32,
-) -> Result<u32> {
-    let va = find_by_hints(pe, symbol, hints, pattern)?;
-    read_u32_at_delta(pe, symbol, va, delta)
-}
-
-fn resolve_ptr_with_prefix(
-    pe: &PeImage,
-    symbol: &'static str,
-    hints: &[u32],
-    pattern: &[u8],
-    delta: i32,
-    prefix: &[u8],
-) -> Result<u32> {
-    let va = find_by_hints(pe, symbol, hints, pattern)?;
-    let check_va = va.wrapping_add(delta as u32);
-    let actual =
-        pe.read_bytes_va(check_va, prefix.len())
-            .ok_or_else(|| BridgeError::SignatureNotFound {
-                symbol,
-                reason: format!("unmapped prefix VA 0x{check_va:08X}"),
-            })?;
-    if actual != prefix {
-        return Err(BridgeError::SignatureNotFound {
-            symbol,
-            reason: format!(
-                "prefix mismatch at 0x{check_va:08X}: expected {prefix:02X?}, got {actual:02X?}"
-            ),
-        });
-    }
-    read_u32_at_delta(pe, symbol, check_va, prefix.len() as i32)
 }

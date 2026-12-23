@@ -28,6 +28,32 @@ pub struct RetailActorSnapshot {
     pub hp: f32,
     /// Pending damage this tick (`+0x11C`).
     pub pending_damage: f32,
+    /// Base-layer active animation clip ID (`*(i16*)(*(u32*)(subchar + 0x258) + 0x00)`,
+    /// `FUN_005394f0`).
+    #[serde(default)]
+    pub anim_clip_id: i16,
+    /// Base-layer absolute `.anm` frame index + Q12 fractional offset (`+0x24C` / `+0x238`,
+    /// `FUN_00539360`, `FUN_00539480`).
+    #[serde(default)]
+    pub anim_frame_abs: f32,
+    /// Base-layer clip-relative frame offset (`anim_frame_abs - start_frame`, `FUN_00539360`).
+    #[serde(default)]
+    pub anim_frame_rel: f32,
+}
+
+/// Snapshot of an active `Effect2` (`hh_class_manager`) VFX instance (`0x009562F8`, stride `0x58`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RetailEffect2Instance {
+    /// Class descriptor index (`0..57`, `+0x00`, `FUN_004cb0d0`).
+    pub class_id: u32,
+    /// Human-readable class name verified from `SLUS_202.28` `0x00370560`.
+    pub class_name: String,
+    /// Instance handle (`+0x04`).
+    pub handle: u32,
+    /// World position in PS2 millimeters (`+0x10..+0x1B`, `hh_class_blood_00.c:151`).
+    pub pos_mm: [f32; 3],
+    /// Elapsed instance lifetime in seconds (`+0x4C`, `InstanceManager:141`).
+    pub timer_s: f32,
 }
 
 /// Snapshot of `vcWork` camera state (`0x01F8123C..94`, FOV `0x01F80FC0`).

@@ -18,13 +18,15 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 #[cfg(target_os = "linux")]
+use sh2_retail_bridge::control::{ControlServer, DEFAULT_CONTROL_PORT};
+#[cfg(target_os = "linux")]
 use sh2_retail_bridge::env::{find_running_sh2pc_pid, inspect_linux_process_env};
 #[cfg(target_os = "linux")]
 use sh2_retail_bridge::mirror::{RetailMirrorSender, DEFAULT_MIRROR_PORT};
 #[cfg(target_os = "linux")]
 use sh2_retail_bridge::poller::RetailPoller;
 #[cfg(target_os = "linux")]
-use sh2_retail_bridge::process::{launch_wine_sh2pc, LinuxProcessReader};
+use sh2_retail_bridge::process::{launch_wine_sh2pc, LinuxProcessReader, LinuxProcessWriter};
 #[cfg(target_os = "linux")]
 use sh2_retail_bridge::schema::{
     GoldenTraceHeader, GoldenTraceWriter, RetailFrameSnapshot, RETAIL_BRIDGE_SCHEMA_VERSION,
@@ -57,6 +59,9 @@ fn run() -> Result<()> {
         "inspect" => cmd_live(&args[1..], LiveMode::Inspect),
         "record" => cmd_live(&args[1..], LiveMode::Record),
         "mirror" => cmd_live(&args[1..], LiveMode::Mirror),
+        "trainer" | "ui" => cmd_trainer(&args[1..]),
+        "actors" | "effect2" | "flags" | "item-flag" | "warp" | "set-hp" | "set-camera"
+        | "flashlight" => sh2_retail_bridge::cli_trainer::dispatch_cli_trainer(cmd, &args[1..]),
         "-h" | "--help" | "help" => {
             print_usage();
             Ok(())
@@ -115,6 +120,7 @@ fn cmd_live(args: &[String], mode: LiveMode) -> Result<()> {
     let mut launch_path: Option<PathBuf> = None;
     let mut out_path: Option<PathBuf> = None;
     let mut mirror_target: SocketAddr = SocketAddr::from(([127, 0, 0, 1], DEFAULT_MIRROR_PORT));
+    let mut control_addr: SocketAddr = SocketAddr::from(([127, 0, 0, 1], DEFAULT_CONTROL_PORT));
     let mut hz: u32 = if mode == LiveMode::Inspect { 30 } else { 60 };
     let mut max_frames: Option<u64> = None;
     let mut disable_sh2ee = false;
@@ -153,6 +159,15 @@ fn cmd_live(args: &[String], mode: LiveMode) -> Result<()> {
                 })?;
                 mirror_target = v.parse().map_err(|_| {
                     BridgeError::InvalidArgs(format!("invalid --target socket address `{v}`"))
+                })?;
+            }
+            "--control" => {
+                i += 1;
+                let v = args.get(i).ok_or_else(|| {
+                    BridgeError::InvalidArgs("--control requires host:port".into())
+                })?;
+                control_addr = v.parse().map_err(|_| {
+                    BridgeError::InvalidArgs(format!("invalid --control socket address `{v}`"))
                 })?;
             }
             "--hz" => {
@@ -211,6 +226,17 @@ fn cmd_live(args: &[String], mode: LiveMode) -> Result<()> {
     let addrs = resolve_addresses(&pe)?;
     let poller = RetailPoller::new(addrs.clone());
     let reader = LinuxProcessReader::new(pid);
+    let mut control_writer = LinuxProcessWriter::new(pid);
+    let control_server = match ControlServer::bind(control_addr) {
+        Ok(srv) => {
+            eprintln!("Control RPC listening on {}", srv.local_addr());
+            Some(srv)
+        }
+        Err(err) => {
+            eprintln!("Control RPC unavailable on {control_addr} ({err}) — continuing without RPC");
+            None
+        }
+    };
 
     if launch_path.is_some() {
         wait_for_first_poll(&poller, &reader, Duration::from_secs(30))?;
@@ -261,6 +287,11 @@ fn cmd_live(args: &[String], mode: LiveMode) -> Result<()> {
 
     let mut consecutive_read_errors = 0u32;
     loop {
+        if let Some(ref srv) = control_server {
+            srv.poll_once(&poller, &reader, &mut control_writer, |w, armed| {
+                w.set_armed(armed);
+            });
+        }
         let elapsed_ms = start.elapsed().as_millis() as u64;
         let snap = match poller.poll_snapshot(&reader, frame_idx, elapsed_ms) {
             Ok(s) => {
@@ -316,13 +347,23 @@ fn cmd_live(args: &[String], mode: LiveMode) -> Result<()> {
 
 #[cfg(target_os = "linux")]
 fn print_compact_snapshot(s: &RetailFrameSnapshot) {
-    let (px, py, pz, yaw, hp) = s
+    let (px, py, pz, yaw, hp, clip, frame) = s
         .player
         .as_ref()
-        .map(|p| (p.pos_mm[0], p.pos_mm[1], p.pos_mm[2], p.yaw_rad, p.hp))
-        .unwrap_or((0.0, 0.0, 0.0, 0.0, 0.0));
+        .map(|p| {
+            (
+                p.pos_mm[0],
+                p.pos_mm[1],
+                p.pos_mm[2],
+                p.yaw_rad,
+                p.hp,
+                p.anim_clip_id,
+                p.anim_frame_abs,
+            )
+        })
+        .unwrap_or((0.0, 0.0, 0.0, 0.0, 0.0, 0, 0.0));
     println!(
-        "[#{:05} {:>6}ms] room={:#04x} ev={} ch={} pos=({:.1},{:.1},{:.1}) yaw={:.2} hp={:.1} actors={} cam_fov={:.1} fog=({:.0}..{:.0}) se3d={} se2d={}",
+        "[#{:05} {:>6}ms] room={:#04x} ev={} ch={} pos=({:.1},{:.1},{:.1}) yaw={:.2} hp={:.1} anim={}:{:.2} actors={} cam_fov={:.1} fog=({:.0}..{:.0}) se3d={} se2d={}",
         s.frame_idx,
         s.elapsed_ms,
         s.room_id,
@@ -333,6 +374,8 @@ fn print_compact_snapshot(s: &RetailFrameSnapshot) {
         pz,
         yaw,
         hp,
+        clip,
+        frame,
         s.actors.len(),
         s.camera.fov,
         s.fog.near,
@@ -397,12 +440,63 @@ fn wait_for_first_poll(
     }
 }
 
+#[cfg(not(all(target_os = "linux", feature = "gui")))]
+fn cmd_trainer(_args: &[String]) -> Result<()> {
+    Err(BridgeError::UnsupportedPlatform)
+}
+
+#[cfg(all(target_os = "linux", feature = "gui"))]
+fn cmd_trainer(args: &[String]) -> Result<()> {
+    let mut pid_opt: Option<u32> = None;
+    let mut launch_path: Option<PathBuf> = None;
+    let mut disable_sh2ee = false;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--pid" => {
+                i += 1;
+                let v = args
+                    .get(i)
+                    .ok_or_else(|| BridgeError::InvalidArgs("--pid requires a value".into()))?;
+                pid_opt =
+                    Some(v.parse().map_err(|_| {
+                        BridgeError::InvalidArgs(format!("invalid --pid value `{v}`"))
+                    })?);
+            }
+            "--launch" => {
+                i += 1;
+                let v = args
+                    .get(i)
+                    .ok_or_else(|| BridgeError::InvalidArgs("--launch requires a path".into()))?;
+                launch_path = Some(PathBuf::from(v));
+            }
+            "--vanilla" => disable_sh2ee = true,
+            other => {
+                return Err(BridgeError::InvalidArgs(format!(
+                    "unrecognized flag `{other}`"
+                )));
+            }
+        }
+        i += 1;
+    }
+    sh2_retail_bridge::ui::launch_trainer_ui(pid_opt, launch_path, disable_sh2ee)
+}
+
 fn print_usage() {
     println!(
         "Usage:
   sh2-retail-bridge verify-pe <path/to/sh2pc.exe>
   sh2-retail-bridge inspect [--pid <PID> | --launch <path/to/sh2pc.exe>] [--vanilla] [--hz <30>] [--once | --frames <N>]
   sh2-retail-bridge record  --out <trace.jsonl> [--pid <PID> | --launch <path/to/sh2pc.exe>] [--vanilla] [--hz <60>] [--frames <N>]
-  sh2-retail-bridge mirror  [--target <127.0.0.1:47202>] [--pid <PID> | --launch <path/to/sh2pc.exe>] [--vanilla] [--hz <60>] [--frames <N>]"
+  sh2-retail-bridge mirror  [--target <127.0.0.1:47202>] [--pid <PID> | --launch <path/to/sh2pc.exe>] [--vanilla] [--hz <60>] [--frames <N>]
+  sh2-retail-bridge trainer    [--pid <PID>] [--launch <path/to/sh2pc.exe>] [--vanilla]
+  sh2-retail-bridge actors     [--pid <PID>] [--control <host:port>] [--json]
+  sh2-retail-bridge effect2    [--pid <PID>] [--control <host:port>] [--filter <substr>] [--json]
+  sh2-retail-bridge flags      [--pid <PID>] (--bit <N|0xHEX> | --only-set) [--set <0|1> --arm-write]
+  sh2-retail-bridge item-flag  [--pid <PID>] [--bit <N|0xHEX>] [--set <0|1> --arm-write]
+  sh2-retail-bridge warp       --arm-write [--pid <PID>] (--stage <1..58> --pos <x,y,z> [--yaw <rad>] | --report <telemetry.json>) [--in-place]
+  sh2-retail-bridge set-hp     --arm-write [--pid <PID>] (--player | --slot <0..31>) --hp <f32>
+  sh2-retail-bridge set-camera --arm-write [--pid <PID>] --eye <x,y,z> --target <x,y,z> [--fov <scr_z>]
+  sh2-retail-bridge flashlight --arm-write [--pid <PID>] <on|off>"
     );
 }

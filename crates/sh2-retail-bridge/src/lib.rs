@@ -4,6 +4,8 @@
 //! All addresses and struct offsets are verified against `sh2pc.exe` (PE32 x86, `SH2V_10`),
 //! `docs/decomp/sh2pc/`, and `Silent-Hill-2-Enhancements/Patches/Common.cpp`.
 
+pub mod cli_trainer;
+pub mod control;
 pub mod env;
 pub mod md5;
 pub mod mirror;
@@ -12,6 +14,9 @@ pub mod poller;
 pub mod process;
 pub mod schema;
 pub mod signatures;
+pub mod trainer;
+#[cfg(all(target_os = "linux", feature = "gui"))]
+pub mod ui;
 
 use thiserror::Error;
 
@@ -44,6 +49,21 @@ pub enum BridgeError {
     /// Memory read failed (e.g., `EPERM` from Yama `ptrace_scope` or unmapped virtual address).
     #[error("memory read failed at 0x{va:08X} ({len} bytes): {reason}")]
     MemoryRead {
+        /// 32-bit virtual address inside `sh2pc.exe`.
+        va: u32,
+        /// Requested byte length.
+        len: usize,
+        /// OS error detail or actionable permissions hint.
+        reason: String,
+    },
+
+    /// Attempted to write to `sh2pc.exe` while Write Mode is disarmed.
+    #[error("write mode is disarmed — explicitly arm Write Mode before mutating retail memory")]
+    WriteModeDisarmed,
+
+    /// Memory write failed (`process_vm_writev`).
+    #[error("memory write failed at 0x{va:08X} ({len} bytes): {reason}")]
+    MemoryWrite {
         /// 32-bit virtual address inside `sh2pc.exe`.
         va: u32,
         /// Requested byte length.

@@ -323,6 +323,12 @@ impl StageEventDispatcher {
                 // 0x596480: clears flag(87)
                 flags.set(87, false);
             }
+            StageId::ApartE3fe => {
+                // `SLUS_202.28` `connectRoomInit` (`0x0020be10`) resets `vcWork` via
+                // `vcInitCamera()` (`0x0019dd90`), so clear Room `0x13` (`ap18`) scripted camera
+                // tracking whenever entering any room in Stage 9 (`SH2-371`).
+                self.apart_e3fe_cam_active = false;
+            }
             _ => {}
         }
     }

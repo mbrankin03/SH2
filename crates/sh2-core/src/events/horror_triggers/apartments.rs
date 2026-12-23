@@ -220,6 +220,12 @@ impl StageEventDispatcher {
         flags: &mut EventFlags,
         out: &mut StageHookOutput,
     ) {
+        // Defense-in-depth: if Room `0x13` (`ap18`) was exited (e.g. into `0x1f` `ap104`) while
+        // its scripted camera was active without an intervening `on_room_init`, release it (`SH2-371`).
+        if ctx.room_id != 0x13 && self.apart_e3fe_cam_active {
+            self.apart_e3fe_cam_active = false;
+            out.camera_override = Some(CameraOverrideCommand::Release);
+        }
         match ctx.room_id {
             // 0x599339..0x599414: Room 0x1f (3F East Corridor walking footsteps)
             0x1f => {

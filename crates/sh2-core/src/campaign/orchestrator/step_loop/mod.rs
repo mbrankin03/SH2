@@ -221,6 +221,7 @@ impl CampaignOrchestrator {
                     let outcome = step_connect_pipeline(
                         sim,
                         &mut self.event_engine,
+                        &mut self.event_camera,
                         &mut self.horror_triggers,
                         &mut self.stage_audio,
                         &mut self.rng,
@@ -279,6 +280,7 @@ impl CampaignOrchestrator {
                         let outcome = step_connect_pipeline(
                             sim,
                             &mut self.event_engine,
+                            &mut self.event_camera,
                             &mut self.horror_triggers,
                             &mut self.stage_audio,
                             &mut self.rng,

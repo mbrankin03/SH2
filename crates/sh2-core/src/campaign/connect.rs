@@ -5,6 +5,7 @@ use std::collections::HashSet;
 
 use glam::Vec3;
 
+use crate::event_camera::EventCameraSystem;
 use crate::events::engine::{EventEngine, StageTransitionCommand};
 use crate::events::horror_triggers::StageEventDispatcher;
 use crate::events::Sh2Rng;
@@ -57,6 +58,7 @@ pub(crate) enum ConnectStepOutcome {
 pub(crate) fn step_connect_pipeline(
     sim: &mut SimulationCore,
     event_engine: &mut EventEngine,
+    event_camera: &mut EventCameraSystem,
     horror_triggers: &mut StageEventDispatcher,
     stage_audio: &mut StageAudioCoordinator,
     rng: &mut Sh2Rng,
@@ -149,6 +151,11 @@ pub(crate) fn step_connect_pipeline(
                     req.show_loading_screen,
                 )
             });
+            // `SLUS_202.28` `connectRoomInit` (`0x0020be10`, `connect.c:69-70`):
+            // unconditionally calls `vcInitCamera()` (`0x0019dd90`) -> `vcInitVCSystem()`
+            // (`0x001959e0`) before `loadBgCAM_vcReset()`, clearing any prior room's scripted
+            // camera override (`VC_USER_CAM_F | VC_USER_WATCH_F`, `SH2-371`).
+            event_camera.reset_for_room_init();
             if let Some(cmd) = req.door_command {
                 let _ = sim.apply_stage_transition(&cmd, Some(&manifest.room_id), req.prefer_sh2ee);
             } else {

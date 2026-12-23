@@ -6,7 +6,7 @@ use std::fs::File;
 use std::io::BufWriter;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::mpsc::{self, Receiver};
+use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::Duration;
 
 use eframe::egui;
@@ -86,18 +86,28 @@ impl ParityToolsTabState {
     }
 
     /// Poll completion messages from any running background job (`--diff-trace`, `warp-capture`,
-    /// or `compare-sweep`).
+    /// or `compare-sweep`). Always clears `job_running` on channel disconnect so a worker exit or
+    /// panic can never wedge the UI buttons.
     pub fn poll_background_job(&mut self) {
         let Some(ref rx) = self.job_rx else {
             return;
         };
-        while let Ok(msg) = rx.try_recv() {
-            if !self.output_log.is_empty() {
-                self.output_log.push('\n');
-            }
-            self.output_log.push_str(&msg);
-            if msg.starts_with("[DONE]") || msg.starts_with("[ERROR]") {
-                self.job_running = false;
+        loop {
+            match rx.try_recv() {
+                Ok(msg) => {
+                    if !self.output_log.is_empty() {
+                        self.output_log.push('\n');
+                    }
+                    self.output_log.push_str(&msg);
+                    if msg.starts_with("[DONE]") || msg.starts_with("[ERROR]") {
+                        self.job_running = false;
+                    }
+                }
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => {
+                    self.job_running = false;
+                    break;
+                }
             }
         }
         if !self.job_running {
@@ -114,6 +124,9 @@ impl ParityToolsTabState {
         write_mode_armed: bool,
     ) {
         self.poll_background_job();
+        if self.job_running {
+            ui.ctx().request_repaint();
+        }
 
         egui::ScrollArea::vertical().show(ui, |ui| {
             self.draw_trace_diff_section(ui, session, poll_hz);

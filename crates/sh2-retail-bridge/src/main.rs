@@ -259,22 +259,43 @@ fn cmd_live(args: &[String], mode: LiveMode) -> Result<()> {
     let interval = Duration::from_secs_f64(1.0 / f64::from(hz));
     let mut frame_idx = 0u64;
 
+    let mut consecutive_read_errors = 0u32;
     loop {
         let elapsed_ms = start.elapsed().as_millis() as u64;
         let snap = match poller.poll_snapshot(&reader, frame_idx, elapsed_ms) {
-            Ok(s) => s,
+            Ok(s) => {
+                consecutive_read_errors = 0;
+                s
+            }
             Err(BridgeError::MemoryRead { ref reason, .. })
                 if reason.contains("No such process") =>
             {
                 eprintln!("sh2pc.exe exited — stopping retail bridge cleanly.");
                 break;
             }
+            Err(BridgeError::MemoryRead { ref reason, .. })
+                if reason.contains("Operation not permitted") =>
+            {
+                return Err(BridgeError::MemoryRead {
+                    va: 0,
+                    len: 0,
+                    reason: reason.clone(),
+                });
+            }
+            Err(err) if mode == LiveMode::Mirror => {
+                consecutive_read_errors = consecutive_read_errors.saturating_add(1);
+                if consecutive_read_errors == 1 || consecutive_read_errors.is_multiple_of(60) {
+                    eprintln!("transient mirror read error (retrying): {err}");
+                }
+                std::thread::sleep(interval);
+                continue;
+            }
             Err(err) => return Err(err),
         };
         if let Some(ref mut writer) = trace_writer {
             writer.write_frame(snap)?;
         } else if let Some(ref sender) = mirror_sender {
-            let _ = sender.send_snapshot(addrs.version, sh2ee_loaded, snap)?;
+            let _ = sender.send_snapshot(addrs.version, sh2ee_loaded, snap);
         } else {
             print_compact_snapshot(&snap);
         }

@@ -382,11 +382,12 @@ pub(crate) fn evaluate_enemy_skinning(state: &mut AppState, alpha: f32) {
                 };
                 let ey = enemy_pos.y + y_offset;
                 let world_mat = if rot_x != 0.0 || rot_z != 0.0 {
-                    // `enTYUCheckNearWall` (`0x00167090`) & `enTYUCtrlOnCeiling` (`0x00166050`):
-                    // apply PS2 `rot[0]` (`rot_x`) and `rot[2]` (`rot_z`) wall/ceiling orientation.
+                    // `sceVu0RotMatrix` (`SLUS_202.28` `0x002089b0`) / `UpdateMatrix` (`0x0011d200`):
+                    // `R_x(rot_x) * R_y(yaw) * R_z(rot_z)` (`EulerRot::XYZ`) for `enTYUCheckNearWall`
+                    // (`0x00167090`) & `enTYUCtrlOnCeiling` (`0x00166050`).
                     let m =
                         glam::Mat4::from_translation(glam::Vec3::new(enemy_pos.x, ey, enemy_pos.z))
-                            * glam::Mat4::from_euler(glam::EulerRot::YXZ, enemy_yaw, rot_x, rot_z);
+                            * glam::Mat4::from_euler(glam::EulerRot::XYZ, rot_x, enemy_yaw, rot_z);
                     m.transpose().to_cols_array_2d()
                 } else {
                     [

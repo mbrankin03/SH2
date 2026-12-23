@@ -1,6 +1,6 @@
 use super::{
-    check_hit_eyes, is_lit_by_flashlight, normalize_angle, DifficultyLevel, PerceivableTarget,
-    RoomLighting, SensoryNotice, SensoryProfile,
+    check_hit_eyes, intersect_segment_xz_t, is_lit_by_flashlight, normalize_angle, DifficultyLevel,
+    PerceivableTarget, RoomLighting, SensoryNotice, SensoryProfile,
 };
 use crate::collision::CollisionWorld;
 use glam::Vec3;
@@ -62,6 +62,51 @@ impl AiWallSource<'_> {
         match self {
             Self::Slice(w) => check_hit_eyes(eye_from, eye_to, w),
             Self::World(c) => c.check_ai_los(eye_from, eye_to),
+        }
+    }
+
+    /// Evaluates `clCheckHitEyesOnlyWall` (`SLUS_202.28` `enTYUCheckNearWall` `0x00167090`) and
+    /// returns `(hit_pos, outward_normal_xz)` for the closest wall hit along `from -> to`.
+    pub fn check_hit_eyes_only_wall(self, from: Vec3, to: Vec3) -> Option<(Vec3, [f32; 2])> {
+        let ray_y = (from.y + to.y) * 0.5;
+        let scan = |iter: &mut dyn Iterator<Item = &WallSegment>| -> Option<(Vec3, [f32; 2])> {
+            let mut best: Option<(f32, [f32; 2])> = None;
+            for w in iter {
+                if w.group == 2 || !(w.y_top <= ray_y && ray_y <= w.y_bottom) {
+                    continue;
+                }
+                if let Some(t) = intersect_segment_xz_t(from.x, from.z, to.x, to.z, w) {
+                    if t > 0.0 && t < 1.0 && best.is_none_or(|(bt, _)| t < bt) {
+                        let ex = w.end[0] - w.start[0];
+                        let ez = w.end[1] - w.start[1];
+                        let len = (ex * ex + ez * ez).sqrt();
+                        if len > 1e-4 {
+                            let mut nx = -ez / len;
+                            let mut nz = ex / len;
+                            // Orient normal to face the ray origin (`from`).
+                            let hx = from.x + (to.x - from.x) * t;
+                            let hz = from.z + (to.z - from.z) * t;
+                            if nx * (from.x - hx) + nz * (from.z - hz) < 0.0 {
+                                nx = -nx;
+                                nz = -nz;
+                            }
+                            best = Some((t, [nx, nz]));
+                        }
+                    }
+                }
+            }
+            best.map(|(t, n)| (from + (to - from) * t, n))
+        };
+        match self {
+            Self::Slice(w) => scan(&mut w.iter()),
+            Self::World(c) => scan(
+                &mut c.walls.iter().chain(c.extra_walls.iter()).chain(
+                    c.dynamic_walls
+                        .iter()
+                        .filter(|d| d.active)
+                        .map(|d| &d.segment),
+                ),
+            ),
         }
     }
 }

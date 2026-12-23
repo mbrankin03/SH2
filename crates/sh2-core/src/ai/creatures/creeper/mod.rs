@@ -7,6 +7,8 @@
 //! - `enTYUCtrlAutomatic` (`0x00165220`): 9-state FSM:
 //!   `0 = Straight`, `1 = Chase`, `2 = Gathering`, `3 = Escape`, `4 = OnWall`,
 //!   `5 = OnCeiling`, `6 = Attack`, `7 = Down`, `8 = Dead`.
+//! - `enTYUCheckNearWall` (`0x00167090`): 4-ray `500.0` mm `.cld` wall probe, offsets `50.0` mm
+//!   from hit surface, sets `rot_x = PI/2`, `yaw = 0`, `rot_z = PI - atan2(nx, nz)`.
 //! - `enTYUCanSeePlayer` (`0x001679c0`): Beginner (`mode == 0`) returns `0`; `dist < 150.0 &&
 //!   angle < PI/3` (`1.0471976`) returns `2` (Attack); else `dist <= TYU_SEE_RANGE[mode]`
 //!   (`[0.0, 500.0, 600.0, 750.0]`, `0x2ab330`) returns `1` (Chase).
@@ -22,10 +24,13 @@ use crate::ai::creatures::anim::{
     CreatureAnimStateKind, CreatureAnimationController, CreeperAnimClips,
 };
 use crate::ai::creatures::CreatureStats;
-use crate::ai::sensory::{normalize_angle, DifficultyLevel, PerceivableTarget};
+use crate::ai::sensory::{normalize_angle, AiWallSource, DifficultyLevel, PerceivableTarget};
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_3, PI};
+
+#[cfg(test)]
+mod tests;
 
 /// Sight detection ranges by difficulty (`enTYUCanSeePlayer` `SLUS_202.28` `0x001679c0`, `0x2ab330`).
 pub const TYU_SEE_RANGE_MM: [f32; 4] = [0.0, 500.0, 600.0, 750.0];
@@ -45,10 +50,10 @@ pub const TYU_BASE_SPEED_MM_S: f32 = 1250.0;
 /// Attack duration in 60 Hz ticks (`enTYUSetAttackTime` `SLUS_202.28` `0x00167c50`, `0x2ab368`).
 pub const TYU_ATTACK_TIME_TICKS: [i16; 4] = [60, 40, 30, 20];
 
-/// Hit-stop duration in 60 Hz ticks when endurance > 0 (`enTYUSetStopTime` `0x00167cb0`, `0x2ab378`).
+/// Hit-stop duration in 60 Hz ticks when endurance > 0 (`enTYUSetStopTime` `SLUS_202.28` `0x00167cb0`, `0x2ab378`).
 pub const TYU_STOP_TIME_TICKS: [i16; 4] = [60, 40, 30, 20];
 
-/// Knockdown duration in 60 Hz ticks when endurance <= 0 (`enTYUSetDownTime` `0x00167d10`, `0x2ab388`).
+/// Knockdown duration in 60 Hz ticks when endurance <= 0 (`enTYUSetDownTime` `SLUS_202.28` `0x00167d10`, `0x2ab388`).
 pub const TYU_DOWN_TIME_TICKS: [i16; 4] = [600, 500, 400, 300];
 
 /// Death fade timer in 60 Hz ticks when not instant-death (`enTYUCtrlDown` `0x00166330` lines 804, 825, 887).
@@ -62,6 +67,12 @@ pub const TYU_ATTACK_RANGE_MM: f32 = 150.0;
 
 /// Melee attack half-angle cone in radians (`PI / 3 = 1.0471976`, `enTYUCanSeePlayer` `0x001679c0` line 1587).
 pub const TYU_ATTACK_HALF_ANGLE_RAD: f32 = FRAC_PI_3;
+
+/// Wall-probe ray half-length (`0x43fa0000 = 500.0` mm, `enTYUCheckNearWall` `SLUS 0x00167090:1217`).
+pub const TYU_WALL_PROBE_HALF_LEN_MM: f32 = 500.0;
+
+/// Wall surface standoff distance (`0x42480000 = 50.0` mm, `enTYUCheckNearWall` `SLUS 0x00167090:1240`).
+pub const TYU_WALL_OFFSET_MM: f32 = 50.0;
 
 /// Authentic 9-state Creeper FSM (`enTYUCtrlAutomatic` `SLUS_202.28` `0x00165220`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
@@ -92,6 +103,9 @@ pub struct CreeperController {
     pub id: u32,
     pub position: Vec3,
     pub yaw: f32,
+    /// Wall roll angle `chara->rot[2]` (`PI - atan2(wall_nx, wall_nz)`) computed by
+    /// `enTYUCheckNearWall` (`SLUS_202.28` `0x00167090:1383-1385`) when clinging to a vertical wall.
+    pub wall_rot_z: f32,
     pub state: TyuState,
     /// Sub-state byte (`*(i8*)(work + 4)` in `en_tyu.c`).
     pub sub_state: i8,
@@ -142,6 +156,7 @@ impl CreeperController {
             id,
             position,
             yaw,
+            wall_rot_z: 0.0,
             state: initial_state,
             sub_state: 0,
             subtype,
@@ -196,11 +211,66 @@ impl CreeperController {
     #[must_use]
     pub fn orientation_xz(&self) -> (f32, f32) {
         match self.state {
-            TyuState::OnWall => (FRAC_PI_2, 0.0),
+            TyuState::OnWall => (FRAC_PI_2, self.wall_rot_z),
             TyuState::OnCeiling => (0.0, PI),
             TyuState::Down if self.sub_state < 0 => (FRAC_PI_2, PI),
             _ => (0.0, 0.0),
         }
+    }
+
+    /// Authentic 4-ray `.cld` wall-normal probe (`enTYUCheckNearWall` `SLUS_202.28`
+    /// `0x00167090:1215-1388`): casts 4 orthogonal `±500.0` mm rays around `self.position`, picks
+    /// the closest wall hit, snaps `self.position` `50.0` mm off the wall surface, and sets
+    /// `self.wall_rot_z = normalize_angle(PI - atan2(nx, nz))` + `self.yaw = 0.0`.
+    pub fn probe_near_wall(&mut self, wall_source: AiWallSource<'_>) -> bool {
+        if wall_source.is_empty() {
+            return false;
+        }
+        let vx = self.yaw.sin() * TYU_WALL_PROBE_HALF_LEN_MM;
+        let vz = self.yaw.cos() * TYU_WALL_PROBE_HALF_LEN_MM;
+        let p = self.position;
+        let rays = [
+            (
+                Vec3::new(p.x - vx, p.y, p.z - vz),
+                Vec3::new(p.x + vx, p.y, p.z + vz),
+            ),
+            (
+                Vec3::new(p.x + vz, p.y, p.z - vx),
+                Vec3::new(p.x - vz, p.y, p.z + vx),
+            ),
+            (
+                Vec3::new(p.x - vz, p.y, p.z + vx),
+                Vec3::new(p.x + vz, p.y, p.z - vx),
+            ),
+            (
+                Vec3::new(p.x + vx, p.y, p.z + vz),
+                Vec3::new(p.x - vx, p.y, p.z - vz),
+            ),
+        ];
+
+        let mut best: Option<(f32, Vec3, [f32; 2])> = None;
+        for (from, to) in rays {
+            if let Some((hit, normal)) = wall_source.check_hit_eyes_only_wall(from, to) {
+                let dist = ((p.x - hit.x).powi(2) + (p.z - hit.z).powi(2)).sqrt();
+                if best.is_none_or(|(bd, _, _)| dist < bd) {
+                    best = Some((dist, hit, normal));
+                }
+            }
+        }
+        let Some((_, hit, mut normal)) = best else {
+            return false;
+        };
+        // Orient wall normal outward toward the Creeper's side of the wall (`enTYUCheckNearWall`
+        // `0x00167090`: snaps `50.0` mm away from the wall toward the creature).
+        if normal[0] * (p.x - hit.x) + normal[1] * (p.z - hit.z) < 0.0 {
+            normal[0] = -normal[0];
+            normal[1] = -normal[1];
+        }
+        self.position.x = hit.x + normal[0] * TYU_WALL_OFFSET_MM;
+        self.position.z = hit.z + normal[1] * TYU_WALL_OFFSET_MM;
+        self.yaw = 0.0;
+        self.wall_rot_z = normalize_angle(PI - normal[0].atan2(normal[1]));
+        true
     }
 
     /// Evaluates `enTYUCanSeePlayer` (`SLUS_202.28` `0x001679c0` lines 1561-1600):
@@ -226,8 +296,19 @@ impl CreeperController {
         }
     }
 
-    /// Steps one tick of `enTYUCtrlAutomatic` (`SLUS_202.28` `0x00165220`).
+    /// Steps one tick of `enTYUCtrlAutomatic` (`SLUS_202.28` `0x00165220`) without `.cld` walls.
     pub fn update(&mut self, target: &PerceivableTarget, dt: f32) {
+        self.update_with_wall_source(target, AiWallSource::Slice(&[]), dt);
+    }
+
+    /// Steps one tick of `enTYUCtrlAutomatic` (`SLUS_202.28` `0x00165220`) with `.cld` wall probing
+    /// (`enTYUCheckNearWall` `0x00167090`).
+    pub fn update_with_wall_source(
+        &mut self,
+        target: &PerceivableTarget,
+        wall_source: AiWallSource<'_>,
+        dt: f32,
+    ) {
         if self.state == TyuState::Dead {
             return;
         }
@@ -237,7 +318,6 @@ impl CreeperController {
         let dx = target.position.x - self.position.x;
         let dz = target.position.z - self.position.z;
         let player_dir = dx.atan2(dz);
-
         let mut anim_speed_scale = TYU_SPEED_SCALE[self.difficulty.as_index()];
 
         match self.state {
@@ -324,13 +404,25 @@ impl CreeperController {
             }
 
             TyuState::OnWall => {
-                // `enTYUCtrlOnWall` (`0x00165d80` lines 649-655): climb vertically, turn back if > 2000mm above player
+                // `enTYUCtrlOnWall` (`0x00165d80` lines 597-657): probe nearest wall on `sub_state == 0`,
+                // climb vertically, turn back if > 2000 mm above player, and dismount onto floor.
+                if self.sub_state == 0 {
+                    if self.probe_near_wall(wall_source) || wall_source.is_empty() {
+                        self.sub_state = 1;
+                    } else if self.subtype == 3 {
+                        self.subtype = 2;
+                        self.state = TyuState::Straight;
+                        self.sub_state = 0;
+                    }
+                }
                 if self.position.y < target.position.y - 2000.0 {
-                    self.yaw = std::f32::consts::PI;
+                    self.yaw = PI;
                 }
                 self.position.y += self.yaw.cos() * self.speed * dt;
                 if self.position.y >= target.position.y {
                     self.position.y = target.position.y;
+                    self.yaw = normalize_angle(PI - self.wall_rot_z);
+                    self.wall_rot_z = 0.0;
                     self.subtype = 2;
                     self.state = TyuState::Straight;
                     self.sub_state = 0;
@@ -384,9 +476,8 @@ impl CreeperController {
                     self.position.y += 1500.0 * dt;
                     if self.position.y >= target.position.y {
                         self.position.y = target.position.y;
+                        self.wall_rot_z = 0.0;
                         self.subtype = if self.subtype == 3 { 2 } else { 0 };
-                        // `sub_state == -1` was a lethal wall/ceiling fall -> enter dying countdown (`2`);
-                        // `sub_state == -2` was a non-lethal wall/ceiling fall -> enter stunned recovery (`1`).
                         self.sub_state = if self.sub_state == -1 { 2 } else { 1 };
                     }
                 } else {
@@ -415,8 +506,7 @@ impl CreeperController {
         // `enTYUCtrlAutomatic` (`SLUS_202.28` `0x00165220` L165) calls `enTYUAnimeExec(work)`
         // (`0x00167bc0`) every tick. `enTYUCtrlDown` (`0x00166330` L875) pauses animation via
         // `enAnimePause` on grounded entry (`sub_state >= 0`) and restarts on recovery (`L845`),
-        // while continuing to play during wall/ceiling falls (`sub_state < 0`). `enTYUCtrlDead`
-        // (`0x00166870` L942) pauses via `enAnimePause`.
+        // while continuing to play during wall/ceiling falls (`sub_state < 0`).
         let anim_active = match self.state {
             TyuState::Straight
             | TyuState::Chase
@@ -429,9 +519,6 @@ impl CreeperController {
             TyuState::Dead => false,
         };
         if anim_active {
-            // `enTYUCtrlDown` (`0x00166330` L845) calls `enAnimeRestart` on the original looping
-            // `SCUTTLE` clip (`aid 5202`, `0..=7`); ensure damage reaction clips never leave the
-            // Creeper stuck on a non-looping `0..=1` pose while moving (`SH2-373`).
             self.anim.transition_to(
                 CreatureAnimStateKind::Locomotion,
                 CreeperAnimClips::SCUTTLE,
@@ -451,14 +538,7 @@ impl CreeperController {
 
     /// Applies post-damage FSM state transitions (`enTYUCtrlDown` `SLUS_202.28` `0x00166330`
     /// lines 857–904) assuming `self.stats.health` and `self.stats.endurance` have already been
-    /// reduced by the caller (e.g. `EnemyActor::receive_hit_with_overflow_and_rng` or
-    /// [`Self::receive_damage`]):
-    /// - If hit while `OnWall` / `OnCeiling`: enters `Down` with `sub_state = -1` (lethal) or `-2`
-    ///   (non-lethal) to fall at `1500.0` mm/s (`0x44bb8000`).
-    /// - If `health <= 0`: `instant_death` (`enCheckInstantDeath` `0x001426a0`, retail `31..=40`)
-    ///   transitions to `Dead`, otherwise enters `Down` (`sub_state = 2`, `TYU_DEATH_TIMER_TICKS = 300`).
-    /// - If alive: sets `TYU_DOWN_TIME_TICKS` when `endurance <= 0` else `TYU_STOP_TIME_TICKS`,
-    ///   `sub_state = 1` (or `-2` when elevated).
+    /// reduced by the caller.
     pub fn apply_post_damage_fsm(&mut self, instant_death: bool) {
         if self.state == TyuState::Dead {
             return;
@@ -471,8 +551,6 @@ impl CreeperController {
                 self.sub_state = 0;
             } else {
                 self.state = TyuState::Down;
-                // Per `en_tyu.c:659-663, 714-718, 885-904`: lethal non-instant hit while on
-                // wall/ceiling falls first (`sub_state = -1`) before the `300`-tick death countdown.
                 self.sub_state = if was_elevated { -1 } else { 2 };
                 self.timer_ticks = TYU_DEATH_TIMER_TICKS as f32;
             }
@@ -505,85 +583,8 @@ impl CreeperController {
         self.apply_post_damage_fsm(instant_death);
     }
 
-    /// Convenience wrapper applying a standard melee stomp/hit (`ap = 100.0, sp = 100.0`) without
-    /// bypassing HP (fixes the legacy insta-kill stub).
+    /// Convenience wrapper applying a standard melee stomp/hit (`ap = 100.0, sp = 100.0`).
     pub fn receive_hit(&mut self) {
         self.receive_damage(100.0, 100.0, false);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn creeper_respects_hp_and_down_recovery_from_en_tyu() {
-        let mut tyu =
-            CreeperController::new_with_difficulty(1, Vec3::ZERO, 0.0, DifficultyLevel::Normal);
-        assert_eq!(tyu.stats.health, 400.0);
-        assert_eq!(tyu.stats.endurance, 150.0);
-        assert_eq!(tyu.state, TyuState::Straight);
-
-        // Non-lethal hit enters Down (sub_state = 1, stop timer = 30 ticks) — NOT instant death!
-        tyu.receive_damage(100.0, 50.0, false);
-        assert_eq!(tyu.state, TyuState::Down);
-        assert_eq!(tyu.sub_state, 1);
-        assert_eq!(tyu.stats.health, 300.0);
-        assert_eq!(tyu.timer_ticks, 30.0);
-
-        // After 30 ticks with endurance > 0, recovers to Chase
-        let target = PerceivableTarget::new(Vec3::new(0.0, 0.0, 400.0), 0.0, false, false);
-        for _ in 0..31 {
-            tyu.update(&target, 1.0 / 60.0);
-        }
-        assert_eq!(tyu.state, TyuState::Chase);
-
-        // Knockdown (endurance <= 0) uses 400-tick down timer and recovers +100 HP into Escape
-        tyu.receive_damage(150.0, 200.0, false);
-        assert_eq!(tyu.state, TyuState::Down);
-        assert_eq!(tyu.timer_ticks, 400.0);
-        for _ in 0..401 {
-            tyu.update(&target, 1.0 / 60.0);
-        }
-        assert_eq!(tyu.state, TyuState::Escape);
-        assert_eq!(tyu.stats.health, 250.0);
-    }
-
-    #[test]
-    fn creeper_attack_and_escape_match_en_tyu_can_see_player() {
-        let mut tyu =
-            CreeperController::new_with_difficulty(2, Vec3::ZERO, 0.0, DifficultyLevel::Normal);
-        // Within 150mm & forward cone -> Attack
-        let close = PerceivableTarget::new(Vec3::new(0.0, 0.0, 120.0), 0.0, false, false);
-        assert_eq!(tyu.can_see_player(&close), 2);
-        tyu.update(&close, 1.0 / 60.0);
-        assert_eq!(tyu.state, TyuState::Attack);
-        // Attack lasts 30 ticks on Normal, then transitions to Escape (repeat_roll 0.5 >= 0.1)
-        for _ in 0..32 {
-            tyu.update(&close, 1.0 / 60.0);
-        }
-        assert_eq!(tyu.state, TyuState::Escape);
-    }
-
-    #[test]
-    fn creeper_lethal_wall_hit_falls_before_dying_countdown() {
-        let mut tyu = CreeperController::new_with_difficulty(
-            3,
-            Vec3::new(0.0, -500.0, 0.0),
-            0.0,
-            DifficultyLevel::Normal,
-        );
-        tyu.state = TyuState::OnWall;
-        tyu.receive_damage(1000.0, 100.0, false);
-        assert_eq!(tyu.state, TyuState::Down);
-        assert_eq!(tyu.sub_state, -1);
-
-        let floor_target = PerceivableTarget::new(Vec3::ZERO, 0.0, false, false);
-        // Falls at 1500 mm/s from y = -500 to y = 0 -> lands into sub_state == 2 (dying countdown)
-        for _ in 0..30 {
-            tyu.update(&floor_target, 1.0 / 60.0);
-        }
-        assert_eq!(tyu.position.y, 0.0);
-        assert_eq!(tyu.sub_state, 2);
     }
 }

@@ -138,7 +138,8 @@ fn mul_row_major(a: &[[f32; 4]; 4], b: &[[f32; 4]; 4]) -> [[f32; 4]; 4] {
 }
 
 fn world_mat_euler(pos: Vec3, yaw: f32, rot_x: f32, rot_z: f32) -> [[f32; 4]; 4] {
-    let m = Mat4::from_translation(pos) * Mat4::from_euler(EulerRot::YXZ, yaw, rot_x, rot_z);
+    // `sceVu0RotMatrix` (`SLUS_202.28` `0x002089b0`): `R_x(rot_x) * R_y(yaw) * R_z(rot_z)`.
+    let m = Mat4::from_translation(pos) * Mat4::from_euler(EulerRot::XYZ, rot_x, yaw, rot_z);
     m.transpose().to_cols_array_2d()
 }
 

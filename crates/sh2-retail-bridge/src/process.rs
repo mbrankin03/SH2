@@ -65,15 +65,20 @@ pub trait MemoryReader {
 
 /// Launch `wine <sh2pc.exe>` as a direct child process (allows `process_vm_readv` under default
 /// Linux Yama `ptrace_scope = 1` without root privileges or sysctl changes).
+///
+/// Automatically disables Wine Mono/Gecko installer popups (`mscoree,mshtml=`).
 pub fn launch_wine_sh2pc(exe_path: &Path, disable_sh2ee: bool) -> Result<Child> {
     let mut cmd = Command::new("wine");
     cmd.arg(exe_path);
     if let Some(dir) = exe_path.parent() {
         cmd.current_dir(dir);
     }
-    if disable_sh2ee {
-        cmd.env("WINEDLLOVERRIDES", "d3d8=b");
-    }
+    let overrides = if disable_sh2ee {
+        "mscoree,mshtml=;d3d8=b"
+    } else {
+        "mscoree,mshtml=;d3d8=n,b"
+    };
+    cmd.env("WINEDLLOVERRIDES", overrides);
     Ok(cmd.spawn()?)
 }
 

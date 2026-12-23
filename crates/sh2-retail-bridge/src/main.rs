@@ -55,8 +55,27 @@ fn cmd_verify_pe(path: &Path) -> Result<()> {
     let bytes = std::fs::read(path)?;
     let pe = PeImage::parse(bytes)?;
     let addrs = resolve_addresses(&pe)?;
-    println!("{}", serde_json::to_string_pretty(&addrs)?);
+    let val = serde_json::to_value(&addrs)?;
+    let formatted = format_addresses_hex(&val);
+    println!("{}", serde_json::to_string_pretty(&formatted)?);
     Ok(())
+}
+
+fn format_addresses_hex(val: &serde_json::Value) -> serde_json::Value {
+    match val {
+        serde_json::Value::Object(map) => {
+            let mut out = serde_json::Map::new();
+            for (k, v) in map {
+                let nv = match v.as_u64() {
+                    Some(n) => serde_json::Value::String(format!("0x{n:08X}")),
+                    None => v.clone(),
+                };
+                out.insert(k.clone(), nv);
+            }
+            serde_json::Value::Object(out)
+        }
+        other => other.clone(),
+    }
 }
 
 fn cmd_live(args: &[String], record_mode: bool) -> Result<()> {
@@ -114,15 +133,15 @@ fn cmd_live(args: &[String], record_mode: bool) -> Result<()> {
     }
 
     let _child = if let Some(ref exe) = launch_path {
-        let child = launch_wine_sh2pc(exe, disable_sh2ee)?;
-        std::thread::sleep(Duration::from_secs(2));
-        Some(child)
+        eprintln!("Launching Wine sh2pc.exe (waiting for process)...");
+        Some(launch_wine_sh2pc(exe, disable_sh2ee)?)
     } else {
         None
     };
 
     let pid = match pid_opt {
         Some(p) => p,
+        None if launch_path.is_some() => wait_for_sh2pc_pid(Duration::from_secs(20))?,
         None => find_running_sh2pc_pid()?,
     };
     let env_info = inspect_linux_process_env(pid, launch_path.as_deref())?;
@@ -219,6 +238,19 @@ fn print_compact_snapshot(s: &RetailFrameSnapshot) {
         s.audio.se_3d_channels.len(),
         s.audio.se_2d_channels.len(),
     );
+}
+
+fn wait_for_sh2pc_pid(timeout: Duration) -> Result<u32> {
+    let deadline = Instant::now() + timeout;
+    loop {
+        if let Ok(pid) = find_running_sh2pc_pid() {
+            return Ok(pid);
+        }
+        if Instant::now() >= deadline {
+            return find_running_sh2pc_pid();
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    }
 }
 
 fn print_usage() {

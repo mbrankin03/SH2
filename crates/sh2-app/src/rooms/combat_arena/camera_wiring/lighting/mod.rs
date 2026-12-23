@@ -405,6 +405,10 @@ fn sync_shadows_dust_and_clustered(
         is_james_chest_flashlight && has_active_spotlight_cone,
         std::sync::atomic::Ordering::Relaxed,
     );
+    let bg_spot_active = sh2_core::lighting::is_bg_spot_active_for_room(
+        effective_room_code,
+        state.sim_core.scenario.has_flashlight(),
+    );
     super::clustered_lights::sync_clustered_lights(
         state,
         spot_uniforms,
@@ -412,6 +416,7 @@ fn sync_shadows_dust_and_clustered(
         demo_lights_for_clustered,
         has_active_spotlight_cone,
         is_james_chest_flashlight,
+        bg_spot_active,
         opacity,
     );
 

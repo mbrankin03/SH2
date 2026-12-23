@@ -43,6 +43,7 @@ impl SimulationCore {
             }
         }
         self.camera.reset_to_player(spawn_pos, spawn_yaw);
+        self.cam_event_road_locked = false;
         self.modern_camera.reset_to_player(
             self.scenario.character,
             spawn_pos,
@@ -78,6 +79,7 @@ impl SimulationCore {
             self.camera.set_stage_glb_crd(glb_crd);
         }
         self.camera.reset_to_player(spawn_pos, spawn_yaw);
+        self.cam_event_road_locked = false;
         self.modern_camera.reset_to_player(
             self.scenario.character,
             spawn_pos,
@@ -142,6 +144,7 @@ impl SimulationCore {
             // Intra-room coordinate warp or door cut within the currently loaded room `.cam`
             self.snap_player_transform(spawn_pos, spawn_yaw);
             self.camera.reset_to_player(spawn_pos, spawn_yaw);
+            self.cam_event_road_locked = false;
             self.modern_camera.reset_to_player(
                 self.scenario.character,
                 spawn_pos,

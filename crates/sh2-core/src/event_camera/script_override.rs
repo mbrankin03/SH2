@@ -42,6 +42,19 @@ impl ScriptCameraController {
         Self::default()
     }
 
+    /// Resets all scripted camera overrides, dialogue holds, projection ramps, and `_VC_FLAGS`
+    /// back to idle `AutoGameplay` (`SLUS_202.28` `connectRoomInit` `0x0020be10` -> `vcInitCamera`
+    /// `0x0019dd90` -> `vcInitVCSystem` `0x001959e0` & `vcSetProjectionValue(0)` `0x0019db80`).
+    ///
+    /// Prevents room-scoped scripted overrides (such as Wood Side Room 307 `APART_E3FE_ROOM13_CAMERA`)
+    /// from surviving across door/stage transitions into a new room (`SH2-371`).
+    pub fn reset(&mut self) {
+        self.mode = ScriptCameraMode::AutoGameplay;
+        self.projection = ProjectionTransitionState::Idle;
+        self.vc_flags = 0;
+        self.last_output_snapshot = None;
+    }
+
     /// Returns `true` while a scripted shot or `.mes` dialogue hold owns the camera.
     #[inline]
     pub const fn is_overriding(&self) -> bool {

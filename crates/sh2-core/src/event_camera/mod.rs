@@ -83,6 +83,13 @@ impl EventCameraSystem {
         Self::default()
     }
 
+    /// Resets room-scoped scripted camera overrides on `connectRoomInit` (`SLUS_202.28`
+    /// `0x0020be10`, `docs/decomp/slus/connect.c:69-70` -> `vcInitCamera` `0x0019dd90`,
+    /// `docs/decomp/slus/view/vc_util.c:23-35` -> `vcInitVCSystem` `0x001959e0`).
+    pub fn reset_for_room_init(&mut self) {
+        self.script_camera.reset();
+    }
+
     /// Returns the highest-priority subsystem currently driving the camera.
     #[inline]
     pub const fn active_authority(&self) -> EventCameraAuthority {

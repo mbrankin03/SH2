@@ -215,6 +215,68 @@ pub(crate) fn handle_cli_early_exit_commands(cli_args: &CliArgs) {
             }
         }
     }
+
+    #[cfg(feature = "dev-tools")]
+    if let Some(ref trace_path) = cli_args.diff_trace_path {
+        use sh2_debug::retail_bridge::diff::{
+            load_golden_trace_jsonl, run_headless_trace_diff, strict_vanilla_parity_config,
+            TraceDiffTolerances,
+        };
+        let cfg = match cli_args.diff_trace_config_path {
+            Some(ref cfg_path) => {
+                sh2_core::config::AppConfig::load_from_file(std::path::Path::new(cfg_path))
+            }
+            None => strict_vanilla_parity_config(),
+        };
+        let mut tol = TraceDiffTolerances::default();
+        if let Some(v) = cli_args
+            .diff_trace_pos_tol_mm
+            .as_deref()
+            .and_then(|s| s.parse::<f32>().ok())
+        {
+            tol.pos_mm = v;
+        }
+        if let Some(v) = cli_args
+            .diff_trace_yaw_tol_deg
+            .as_deref()
+            .and_then(|s| s.parse::<f32>().ok())
+        {
+            tol.yaw_deg = v;
+        }
+        if let Some(v) = cli_args
+            .diff_trace_cam_tol_mm
+            .as_deref()
+            .and_then(|s| s.parse::<f32>().ok())
+        {
+            tol.camera_eye_mm = v;
+            tol.camera_target_mm = v;
+        }
+        let trace = match load_golden_trace_jsonl(std::path::Path::new(trace_path)) {
+            Ok(t) => t,
+            Err(err) => {
+                eprintln!("Golden trace diff failed to load `{trace_path}`: {err}");
+                std::process::exit(1);
+            }
+        };
+        match run_headless_trace_diff(&trace, trace_path.as_str(), &cfg, &tol) {
+            Ok(report) => {
+                print!("{report}");
+                if let Some(ref json_out) = cli_args.diff_trace_json_out {
+                    if let Ok(json) = serde_json::to_string_pretty(&report) {
+                        if let Err(err) = std::fs::write(json_out, json) {
+                            eprintln!("Failed to write diff JSON to `{json_out}`: {err}");
+                            std::process::exit(1);
+                        }
+                    }
+                }
+                std::process::exit(if report.passed { 0 } else { 1 });
+            }
+            Err(err) => {
+                eprintln!("Golden trace diff failed: {err}");
+                std::process::exit(1);
+            }
+        }
+    }
 }
 
 /// Registers Android internal & external app-private storage paths and resolves the retail

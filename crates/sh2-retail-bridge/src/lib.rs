@@ -17,6 +17,7 @@ pub mod signatures;
 pub mod trainer;
 #[cfg(all(target_os = "linux", feature = "gui"))]
 pub mod ui;
+pub mod warp_capture;
 
 use thiserror::Error;
 

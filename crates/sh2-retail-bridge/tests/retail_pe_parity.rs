@@ -72,6 +72,7 @@ fn phase0_v10_reference_addrs() -> ResolvedAddresses {
         se_2d_manage_data: 0x01D7_EBD8,
         se_3d_channel_max: 0x01F8_0BA0,
         se_3d_channel_number: 0x01D7_EABC,
+        bgm_current_id: 0x01F8_0BC0,
         effect2_object_group_info: 0x0096_35B0,
         effect2_hierarchy_heads: 0x0096_34C8,
         effect2_instance_table: 0x0095_62F8,
@@ -139,7 +140,11 @@ fn polls_mock_sh2pc_memory_and_writes_jsonl_trace() {
     mem.write_f32(enemy_va + SUBCHAR_OFF_DAMAGE, 12.0);
     mem.write_u32(enemy_va + SUBCHAR_OFF_NEXT, 0);
 
-    // Populate one 3D SFX and one 2D SFX
+    // Populate one 3D SFX, one 2D SFX, active BGM ID, and player input block (`0x01FB7F0C..2B`)
+    mem.write_u32(addrs.bgm_current_id, 47);
+    let input_base = addrs.player_analog_x.wrapping_sub(0x0C);
+    mem.write_bytes(input_base + 0x01, &[1]); // run_held
+    mem.write_bytes(input_base + 0x0D, &[(-100i8) as u8]); // stick_y forward
     mem.write_u32(addrs.se_3d_channel_number, 1);
     mem.write_u32(addrs.se_3d_channel_data, 10042);
     mem.write_f32(addrs.se_3d_channel_data + 0x0C, 100.0);
@@ -164,10 +169,14 @@ fn polls_mock_sh2pc_memory_and_writes_jsonl_trace() {
     assert_eq!(snap.camera.fov, 43.0);
     assert_eq!(snap.fog.near, 800.0);
     assert_eq!(snap.fog.far, 18000.0);
+    assert_eq!(snap.audio.bgm_id, 47);
     assert_eq!(snap.audio.se_3d_channels.len(), 1);
     assert_eq!(snap.audio.se_3d_channels[0].se_id, 10042);
     assert_eq!(snap.audio.se_2d_channels.len(), 1);
     assert_eq!(snap.audio.se_2d_channels[0].se_id, 20001);
+    let inp = snap.input.expect("polled 32-byte input block");
+    assert!(inp.run_held);
+    assert_eq!(inp.stick_y, -100);
 
     // Roundtrip through GoldenTraceWriter JSONL
     let mut buf = Vec::new();
@@ -313,7 +322,9 @@ fn build_populated_mock_memory(addrs: &ResolvedAddresses) -> MockMemory {
     mem.write_bytes(addrs.flashlight_switch, &[1]);
     mem.write_bytes(addrs.inventory_status, &[0]);
     mem.write_bytes(addrs.player_is_dying, &[0]);
+    mem.insert(addrs.player_analog_x.wrapping_sub(0x0C), vec![0u8; 0x20]);
     mem.write_bytes(addrs.player_analog_x, &[128]);
+    mem.write_u32(addrs.bgm_current_id, 0);
     mem.write_u32(addrs.player_ptr, 0);
     mem.write_u32(addrs.subchar_active_head, 0);
     mem.write_u32(addrs.se_3d_channel_number, 0);

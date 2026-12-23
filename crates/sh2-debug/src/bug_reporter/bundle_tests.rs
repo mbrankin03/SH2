@@ -258,10 +258,13 @@ fn write_bundle_writes_retail_snapshot_json_when_parity_active() {
                     speed: 1.0,
                 },
                 audio: MirroredAudio {
+                    bgm_id: 0,
                     se_3d_active_count: 0,
                     se_3d_channels: vec![],
                     se_2d_channels: vec![],
                 },
+                input: None,
+                effect2: vec![],
             },
         },
     };

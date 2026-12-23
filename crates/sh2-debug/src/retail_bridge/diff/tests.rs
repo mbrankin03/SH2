@@ -1,0 +1,292 @@
+//! Unit tests for `sh2-debug::retail_bridge::diff` (`SH2-403`).
+
+use sh2_core::config::{AppConfig, EnhancedPreset, FogQuality, GameplayCameraMode};
+
+use crate::retail_bridge::packet::{
+    MirroredActor, MirroredAudio, MirroredCamera, MirroredEffect2Instance, MirroredFog,
+    MirroredInput, MirroredSe2dChannel, MirroredSe3dChannel, MirroredSnapshot,
+    RETAIL_MIRROR_SCHEMA_VERSION,
+};
+
+use super::{
+    compare_frame, parse_golden_trace_jsonl, retail_input_to_gamepad_snapshot,
+    run_headless_trace_diff, strict_vanilla_parity_config, validate_vanilla_parity_config,
+    GoldenTraceFile, GoldenTraceHeader, PortEnemyState, PortFrameState, TraceDiffError,
+    TraceDiffTolerances, TraceEnvironmentInfo, TraceSubsystem,
+};
+
+fn sample_snapshot(frame_idx: u64, pos_mm: [f32; 3], yaw_rad: f32) -> MirroredSnapshot {
+    MirroredSnapshot {
+        frame_idx,
+        elapsed_ms: frame_idx * 16,
+        stage_id: 2,
+        room_id: 0x01,
+        event_index: 3,
+        chapter_id: 0,
+        transition_state: 0,
+        action_difficulty: 1,
+        riddle_difficulty: 1,
+        cutscene_id: 0,
+        cutscene_pos: 0.0,
+        cutscene_timer: 0.0,
+        flashlight_on: false,
+        inventory_status: 0,
+        player_is_dying: 0,
+        player_analog_x: 0,
+        player: Some(MirroredActor {
+            index: 0,
+            status: 1,
+            kind: 0x0100,
+            pos_mm,
+            yaw_rad,
+            hp: 100.0,
+            pending_damage: 0.0,
+            anim_clip_id: 0,
+            anim_frame_abs: 0.0,
+            anim_frame_rel: 0.0,
+        }),
+        actors: vec![],
+        camera: MirroredCamera {
+            eye_mm: [0.0, -1700.0, -3000.0],
+            target_mm: [0.0, -1700.0, 0.0],
+            angles_xy_rad: [0.0, 0.0],
+            fov: 448.0,
+        },
+        fog: MirroredFog {
+            near: 800.0,
+            far: 18000.0,
+            active_rgb: 0,
+            base_rgb: 0,
+            speed: 1.0,
+        },
+        audio: MirroredAudio {
+            bgm_id: 0,
+            se_3d_active_count: 0,
+            se_3d_channels: vec![],
+            se_2d_channels: vec![],
+        },
+        input: Some(MirroredInput::default()),
+        effect2: vec![],
+    }
+}
+
+fn sample_header(sh2ee_loaded: bool) -> GoldenTraceHeader {
+    GoldenTraceHeader {
+        record_type: "header".to_string(),
+        schema_version: RETAIL_MIRROR_SCHEMA_VERSION,
+        game_version: "V10".to_string(),
+        binary_md5: "37caa31bdb473d9019be2491bd8dc914".to_string(),
+        sample_hz: 60,
+        environment: TraceEnvironmentInfo {
+            pid: Some(4242),
+            exe_path: "sh2pc.exe".to_string(),
+            sh2ee_loaded,
+            sh2ee_flags: Default::default(),
+        },
+    }
+}
+
+#[test]
+fn vanilla_parity_guard_accepts_ps2_authentic_and_rejects_modern_overrides() {
+    let valid = strict_vanilla_parity_config();
+    assert!(validate_vanilla_parity_config(&valid).is_ok());
+
+    let mut enhanced = AppConfig::default();
+    enhanced.apply_enhanced_preset(EnhancedPreset::NativeEnhanced);
+    let err = validate_vanilla_parity_config(&enhanced).expect_err("must reject NativeEnhanced");
+    match err {
+        TraceDiffError::VanillaParityViolation(v) => {
+            assert!(v.len() >= 4, "expected multiple violations, got {v:?}");
+        }
+        other => panic!("unexpected error: {other:?}"),
+    }
+
+    let mut single_override = strict_vanilla_parity_config();
+    single_override.game.enable_foot_ik = true;
+    single_override.controls.default_camera_mode = GameplayCameraMode::OverTheShoulder;
+    single_override.video.fog_quality = FogQuality::ModernVolumetric;
+    let err = validate_vanilla_parity_config(&single_override).expect_err("must reject overrides");
+    match err {
+        TraceDiffError::VanillaParityViolation(v) => assert_eq!(v.len(), 3),
+        other => panic!("unexpected error: {other:?}"),
+    }
+}
+
+#[test]
+fn parses_jsonl_golden_trace_and_rejects_invalid_schema() {
+    let hdr = serde_json::to_string(&sample_header(false)).unwrap();
+    let f0 = serde_json::json!({
+        "record_type": "frame",
+        "snapshot": sample_snapshot(0, [100.0, 0.0, 200.0], 0.25),
+    });
+    let text = format!("{hdr}\n{f0}\n");
+    let parsed = parse_golden_trace_jsonl(&text).expect("valid trace");
+    assert_eq!(parsed.header.sample_hz, 60);
+    assert_eq!(parsed.frames.len(), 1);
+    assert_eq!(parsed.frames[0].player.as_ref().unwrap().pos_mm[0], 100.0);
+
+    let bad_ver = text.replace("\"schema_version\":1", "\"schema_version\":99");
+    assert!(matches!(
+        parse_golden_trace_jsonl(&bad_ver),
+        Err(TraceDiffError::UnsupportedSchemaVersion(99))
+    ));
+}
+
+#[test]
+fn compare_frame_detects_all_subsystem_divergences_and_handles_angle_wrap() {
+    let mut retail = sample_snapshot(12, [100.0, 0.0, 200.0], std::f32::consts::PI - 0.002);
+    retail.actors.push(MirroredActor {
+        index: 1,
+        status: 0x05,
+        kind: 0x0200,
+        pos_mm: [500.0, 0.0, 500.0],
+        yaw_rad: 0.0,
+        hp: 320.0,
+        pending_damage: 0.0,
+        anim_clip_id: 0,
+        anim_frame_abs: 0.0,
+        anim_frame_rel: 0.0,
+    });
+    retail.audio.bgm_id = 47;
+    retail.audio.se_2d_channels.push(MirroredSe2dChannel {
+        slot: 0,
+        se_id: 10001,
+        timer_param: 1.0,
+    });
+    retail.audio.se_3d_channels.push(MirroredSe3dChannel {
+        slot: 0,
+        se_id: 20002,
+        pos_mm: [0.0, 0.0, 0.0],
+        volume_param: 1.0,
+    });
+    retail.effect2.push(MirroredEffect2Instance {
+        class_id: 23,
+        class_name: "Water_00".to_string(),
+        handle: 1,
+        pos_mm: [0.0, 0.0, 0.0],
+        timer_s: 0.5,
+    });
+
+    // Matching state (with yaw wrapped across ±PI by only ~0.23 deg < 0.5 deg tol)
+    let matching_port = PortFrameState {
+        room_id: 0x01,
+        player_pos_mm: [100.4, 0.0, 200.0],
+        player_yaw_rad: -std::f32::consts::PI + 0.002,
+        camera_eye_mm: [0.0, -1700.0, -3000.0],
+        camera_target_mm: [0.0, -1700.0, 0.0],
+        camera_fov_scr_z: 448.0,
+        enemies: vec![PortEnemyState {
+            kind: 0x0200,
+            status: 0x05,
+            hp: 320.05,
+        }],
+        bgm_id: 47,
+        active_se_ids: vec![10001, 20002],
+        active_effect2_class_ids: vec![23],
+    };
+    let tol = TraceDiffTolerances::default();
+    let (divs, pos_err, yaw_err, cam_err) = compare_frame(&retail, &matching_port, &tol);
+    assert!(divs.is_empty(), "expected zero divergences, got {divs:?}");
+    assert!(pos_err < 0.5);
+    assert!(yaw_err < 0.5);
+    assert!(cam_err < 0.1);
+
+    // Divergent state across every subsystem
+    let divergent_port = PortFrameState {
+        room_id: 0x02,
+        player_pos_mm: [105.0, 0.0, 200.0],
+        player_yaw_rad: 0.0,
+        camera_eye_mm: [20.0, -1700.0, -3000.0],
+        camera_target_mm: [0.0, -1700.0, 25.0],
+        camera_fov_scr_z: 500.0,
+        enemies: vec![PortEnemyState {
+            kind: 0x0200,
+            status: 0x09,
+            hp: 300.0,
+        }],
+        bgm_id: 3,
+        active_se_ids: vec![10001],
+        active_effect2_class_ids: vec![],
+    };
+    let (divs, _, _, _) = compare_frame(&retail, &divergent_port, &tol);
+    let subsystems: Vec<TraceSubsystem> = divs.iter().map(|d| d.subsystem).collect();
+    for expected in [
+        TraceSubsystem::RoomId,
+        TraceSubsystem::Position,
+        TraceSubsystem::Yaw,
+        TraceSubsystem::CameraEye,
+        TraceSubsystem::CameraTarget,
+        TraceSubsystem::CameraFov,
+        TraceSubsystem::EnemyState,
+        TraceSubsystem::EnemyHp,
+        TraceSubsystem::AudioBgm,
+        TraceSubsystem::AudioSe,
+        TraceSubsystem::Effect2,
+    ] {
+        assert!(
+            subsystems.contains(&expected),
+            "missing expected divergence {expected:?} in {subsystems:?}"
+        );
+    }
+}
+
+#[test]
+fn retail_input_conversion_matches_sh2pc_axis_polarity_and_quick_turn_edge() {
+    let input = MirroredInput {
+        stick_x: 85,
+        stick_y: -100, // negative = forward in sh2pc.exe
+        run_held: true,
+        strafe_left: true,
+        strafe_right: true,
+        ..MirroredInput::default()
+    };
+    let snap = retail_input_to_gamepad_snapshot(&input, None);
+    assert!((snap.raw_left_stick_x - 1.0).abs() < 1e-5);
+    assert!((snap.raw_left_stick_y - 1.0).abs() < 1e-5);
+    assert!(snap.guard_held);
+    assert!(snap.quick_turn_pressed);
+
+    // Holding both strafe buttons on the next frame must not re-fire quick_turn_pressed
+    let snap2 = retail_input_to_gamepad_snapshot(&input, Some(&input));
+    assert!(!snap2.quick_turn_pressed);
+}
+
+#[test]
+fn headless_trace_diff_fails_fast_on_modern_config_and_pinpoints_first_divergence() {
+    let trace = GoldenTraceFile {
+        header: sample_header(false),
+        frames: vec![
+            sample_snapshot(0, [0.0, 0.0, 0.0], 0.0),
+            sample_snapshot(1, [0.0, 0.0, 0.0], 0.0),
+            sample_snapshot(2, [50.0, 0.0, 0.0], 0.0), // injected 50 mm jump on frame 2
+        ],
+    };
+
+    // Fail-fast on non-vanilla config
+    let mut bad_cfg = strict_vanilla_parity_config();
+    bad_cfg.video.volumetric_light = true;
+    assert!(matches!(
+        run_headless_trace_diff(
+            &trace,
+            "test.jsonl",
+            &bad_cfg,
+            &TraceDiffTolerances::default()
+        ),
+        Err(TraceDiffError::VanillaParityViolation(_))
+    ));
+
+    // Strict vanilla config runs and pinpoints exact frame #2 position divergence
+    let cfg = strict_vanilla_parity_config();
+    let tol = TraceDiffTolerances {
+        check_camera: false,
+        check_room_id: false,
+        ..TraceDiffTolerances::default()
+    };
+    let report = run_headless_trace_diff(&trace, "test.jsonl", &cfg, &tol).expect("replay ok");
+    assert!(!report.passed);
+    assert_eq!(report.frames_replayed, 3);
+    let first = report.first_divergence.expect("first divergence");
+    assert_eq!(first.frame_idx, 2);
+    assert_eq!(first.subsystem, TraceSubsystem::Position);
+    assert!(report.max_pos_err_mm >= 49.0);
+}

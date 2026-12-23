@@ -56,6 +56,11 @@ cargo build --release -p sh2-app -p sh2-retail-bridge
 APP_BIN="$REPO_ROOT/target/release/sh2-app"
 BRIDGE_BIN="$REPO_ROOT/target/release/sh2-retail-bridge"
 
+# Ensure no stale mirror processes from a previous run are still holding the UDP port.
+pkill -f "sh2-app --mirror-retail=$PORT" 2>/dev/null || true
+pkill -f "sh2-retail-bridge mirror" 2>/dev/null || true
+sleep 0.2
+
 APP_PID=""
 BRIDGE_PID=""
 cleanup() {

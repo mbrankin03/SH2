@@ -213,7 +213,7 @@ fn cmd_live(args: &[String], mode: LiveMode) -> Result<()> {
     let reader = LinuxProcessReader::new(pid);
 
     if launch_path.is_some() {
-        wait_for_first_poll(&poller, &reader, Duration::from_secs(15))?;
+        wait_for_first_poll(&poller, &reader, Duration::from_secs(30))?;
     }
 
     let badge = if env_info.sh2ee_loaded {

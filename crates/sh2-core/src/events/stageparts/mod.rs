@@ -190,8 +190,13 @@ pub struct StagePartsContext<'a> {
     /// Player world Y coordinate in PS2 mm (Y-down, `*(f32*)(player + 0x20)` in `sh2pc.exe`
     /// `stg_end_recovery` `EvAllTime` `0x00440968..0x00440a8a`).
     pub player_y_mm: f32,
+    /// Player world XZ coordinates in PS2 mm (`*(f32*)(player + 0x1c)`, `*(f32*)(player + 0x24)`
+    /// in `sh2pc.exe` `stg_wish_town` `0x00573d95..0x00573e78`).
+    pub player_pos_xz: [f32; 2],
     /// Active cutscene ID (`0` when no cutscene is playing; matches `demo_number()`).
     pub cutscene_id: u16,
+    /// Active cutscene frame (`DAT_01f7a7b8` in `sh2pc.exe` `0x005813e2` & `0x0058006e`).
+    pub cutscene_frame: f32,
     /// Delta time in seconds for this tick (e.g. `1.0 / 60.0`).
     pub dt_secs: f32,
     /// Global `16384`-bit story progression flag bank.

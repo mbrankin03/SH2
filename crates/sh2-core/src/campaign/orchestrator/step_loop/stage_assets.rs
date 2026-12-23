@@ -24,6 +24,7 @@ impl CampaignOrchestrator {
         &mut self,
         sim: &mut SimulationCore,
         enable_sh2ee_world_fixes: bool,
+        drama_demo_frame: Option<f32>,
         effects: &mut CampaignEffects,
     ) {
         let keep_stage_assets_resident = match self.phase {
@@ -161,12 +162,14 @@ impl CampaignOrchestrator {
                 CampaignPhase::DramaDemo { demo_no, .. } => demo_no as u16,
                 _ => 0,
             };
+            let cutscene_frame = drama_demo_frame.unwrap_or(0.0);
             effects.map_visibility_filter = evaluate_map_visibility_filter(
                 sim,
                 &mut self.stage_parts,
                 sim.scenario.current_stage,
                 numeric_room,
                 cutscene_id,
+                cutscene_frame,
                 0.0,
                 enable_sh2ee_world_fixes,
                 &[],

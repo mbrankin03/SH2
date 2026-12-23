@@ -30,6 +30,8 @@ pub struct RetailMirrorRuntime {
     last_hud_summary: String,
     /// Last applied `(stage_id, room_id)` pair for automatic stage/room following.
     last_synced_stage_room: Option<(u16, u32)>,
+    /// Whether the first packet diagnostic line has been logged.
+    logged_first_packet: bool,
 }
 
 /// Initialize [`RetailMirrorRuntime`] if `--mirror-retail` was requested, and override
@@ -54,6 +56,7 @@ pub(crate) fn init_retail_mirror(
                 user_saved_config,
                 last_hud_summary: String::new(),
                 last_synced_stage_room: None,
+                logged_first_packet: false,
             })
         }
         Err(err) => {
@@ -88,6 +91,7 @@ fn apply_mirror_config_to_menu(
 /// Poll incoming retail UDP packets once per frame, auto-sync stage/room, mirror James's pose,
 /// and log live deltas.
 pub(crate) fn step_retail_mirror_frame(state: &mut AppState) {
+    let in_game = state.menu_ctrl.in_game_active;
     let (updated, pkt, pending_warp) = {
         let Some(ref mut mirror) = state.retail_mirror else {
             return;
@@ -98,11 +102,20 @@ pub(crate) fn step_retail_mirror_frame(state: &mut AppState) {
         };
         let stage_id = u16::from(pkt.snapshot.stage_id);
         let room_id = pkt.snapshot.room_id;
-        let warp = if updated
-            && (1..=58).contains(&stage_id)
-            && pkt.snapshot.transition_state == 0
-            && mirror.last_synced_stage_room != Some((stage_id, room_id))
-        {
+        if !mirror.logged_first_packet {
+            mirror.logged_first_packet = true;
+            tracing::info!(
+                "[SH2 RETAIL MIRROR] First packet received: stage={} room={:#04x} transition={} sh2ee={}",
+                stage_id,
+                room_id,
+                pkt.snapshot.transition_state,
+                pkt.sh2ee_loaded
+            );
+        }
+        let stage_valid = (1..=58).contains(&stage_id);
+        let changed = !in_game || mirror.last_synced_stage_room != Some((stage_id, room_id));
+        let ready = !in_game || pkt.snapshot.transition_state == 0;
+        let warp = if updated && stage_valid && changed && ready {
             mirror.last_synced_stage_room = Some((stage_id, room_id));
             Some((stage_id, room_id))
         } else {

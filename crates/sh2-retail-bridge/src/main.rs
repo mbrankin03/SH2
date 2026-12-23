@@ -201,12 +201,20 @@ fn cmd_live(args: &[String], mode: LiveMode) -> Result<()> {
         None if launch_path.is_some() => wait_for_sh2pc_pid(Duration::from_secs(20))?,
         None => find_running_sh2pc_pid()?,
     };
-    let env_info = inspect_linux_process_env(pid, launch_path.as_deref())?;
+    let env_info = if launch_path.is_some() {
+        wait_for_sh2pc_env(pid, launch_path.as_deref(), Duration::from_secs(15))?
+    } else {
+        inspect_linux_process_env(pid, launch_path.as_deref())?
+    };
     let pe_bytes = std::fs::read(&env_info.exe_path)?;
     let pe = PeImage::parse(pe_bytes)?;
     let addrs = resolve_addresses(&pe)?;
     let poller = RetailPoller::new(addrs.clone());
     let reader = LinuxProcessReader::new(pid);
+
+    if launch_path.is_some() {
+        wait_for_first_poll(&poller, &reader, Duration::from_secs(15))?;
+    }
 
     let badge = if env_info.sh2ee_loaded {
         "SH2:EE ACTIVE"
@@ -315,6 +323,47 @@ fn wait_for_sh2pc_pid(timeout: Duration) -> Result<u32> {
             return find_running_sh2pc_pid();
         }
         std::thread::sleep(Duration::from_millis(250));
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn wait_for_sh2pc_env(
+    pid: u32,
+    fallback_exe: Option<&Path>,
+    timeout: Duration,
+) -> Result<sh2_retail_bridge::env::RetailEnvironmentInfo> {
+    let deadline = Instant::now() + timeout;
+    loop {
+        if let Ok(info) = inspect_linux_process_env(pid, fallback_exe) {
+            return Ok(info);
+        }
+        if Instant::now() >= deadline {
+            return inspect_linux_process_env(pid, fallback_exe);
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn wait_for_first_poll(
+    poller: &RetailPoller,
+    reader: &LinuxProcessReader,
+    timeout: Duration,
+) -> Result<()> {
+    let deadline = Instant::now() + timeout;
+    loop {
+        match poller.poll_snapshot(reader, 0, 0) {
+            Ok(_) => return Ok(()),
+            Err(BridgeError::MemoryRead { ref reason, .. })
+                if reason.contains("Operation not permitted") =>
+            {
+                return poller.poll_snapshot(reader, 0, 0).map(|_| ());
+            }
+            Err(_) if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(200));
+            }
+            Err(err) => return Err(err),
+        }
     }
 }
 

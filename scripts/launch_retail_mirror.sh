@@ -69,8 +69,15 @@ echo "Starting sh2-app --mirror-retail=$PORT (F11: Visual Mode, F12: Retail vs L
 APP_PID=$!
 
 echo "Starting sh2-retail-bridge mirror -> 127.0.0.1:$PORT ($HZ Hz)..."
-"$BRIDGE_BIN" mirror \
-    --target "127.0.0.1:$PORT" \
-    --launch "$SH2PC_EXE" \
-    --hz "$HZ" \
-    "${VANILLA_FLAG[@]}"
+if pgrep -fi "sh2pc\.exe" >/dev/null 2>&1; then
+    echo "Detected running sh2pc.exe — attaching directly (no duplicate Wine launch)."
+    "$BRIDGE_BIN" mirror \
+        --target "127.0.0.1:$PORT" \
+        --hz "$HZ"
+else
+    "$BRIDGE_BIN" mirror \
+        --target "127.0.0.1:$PORT" \
+        --launch "$SH2PC_EXE" \
+        --hz "$HZ" \
+        "${VANILLA_FLAG[@]}"
+fi

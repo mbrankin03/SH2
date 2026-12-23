@@ -13,9 +13,11 @@ mod tests;
 
 use crate::events::stageparts::{DisplayControlList, StagePartsContext};
 
-/// Flag `0x31` (49): James entered the Wood Side Apartments gate (`kEnteredApartmentGate`).
+/// Flag `0x31` (49): James entered the Wood Side Apartments gate (`sh2pc.exe` `0x01f7a9e4 & 0x20000`
+/// at `0x0059f026`, SH2:EE `kEnteredApartmentGate` in `Patches/MapMeshToggle.cpp:186`).
 pub const FLAG_ENTERED_APARTMENT_GATE: usize = 0x31;
-/// Flag `0x55` (85): James met Eddie in Wood Side Room 101 (`kMetEddieGameFlag`).
+/// Flag `0x55` (85): James met Eddie in Wood Side Room 101 (`sh2pc.exe` `flag_work` `0x01f7a9e0`,
+/// bit 85, SH2:EE `kMetEddieGameFlag` in `Patches/MapMeshToggle.cpp:56`).
 pub const FLAG_MET_EDDIE: usize = 0x55;
 /// Flag `0x5f` (95): Canned juice / Wood Side gate event flag (`0x01f7a9e8` bit 31 at `sh2pc.exe` `0x00595ea5`
 /// and `kCannedJuiceGameFlag` in `Patches/OldManCoinFix.cpp:24`).
@@ -39,12 +41,15 @@ pub const FLAG_USED_BLUE_GEM_FIRST: usize = 0x2d5;
 /// Flag `0x2d6` (726): Blue Gem used second time at Toluca Lake dock (`kUsedBlueGemSecondTimeGameFlag`).
 pub const FLAG_USED_BLUE_GEM_SECOND: usize = 0x2d6;
 
-/// Cutscene ID: Otherworld Hospital Lobby post-chase elevator (`CS_HSP_ALT_RPT_CHASE_3`).
+/// Cutscene ID: Otherworld Hospital Lobby post-chase elevator (`sh2pc.exe` `demo_number()`
+/// `0x004a02b0`, SH2:EE `CS_HSP_ALT_RPT_CHASE_3` in `Patches/MapMeshToggle.cpp:45`).
 pub const CS_HSP_ALT_RPT_CHASE_3: u16 = 0x3b;
-/// Cutscene ID: Toluca Lake Rebirth ending epilogue (`CS_END_REBIRTH_EPILOGUE`).
+/// Cutscene ID: Toluca Lake Rebirth ending epilogue (`sh2pc.exe` `demo_number()` `0x004a02b0`,
+/// SH2:EE `CS_END_REBIRTH_EPILOGUE` in `Patches/MapMeshToggle.cpp:97`).
 pub const CS_END_REBIRTH_EPILOGUE: u16 = 0x54;
 
-/// Room ID: Texxon Gas / Neely's Motorhome (`R_MOTORHOME`, `Patches/MapMeshToggle.cpp:188`).
+/// Room ID: Texxon Gas / Neely's Motorhome (`sh2pc.exe` `GetRoomNo()` `0x00494d70`,
+/// SH2:EE `R_MOTORHOME` in `Patches/MapMeshToggle.cpp:188`).
 pub const R_MOTORHOME: u16 = 0x05;
 /// Room ID: Toluca Prison South cell block (`0x66`, `sh2pc.exe` `0x005859f0`).
 pub const R_PRISON_SOUTH_CELLS: u16 = 0x66;

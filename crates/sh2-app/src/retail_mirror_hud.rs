@@ -151,6 +151,9 @@ pub(crate) fn step_retail_mirror_frame(state: &mut AppState) {
             state, stage_id, room_code, player_pos, player_yaw, scenario,
         );
     } else if updated {
+        if pkt.snapshot.cutscene_id == 0 {
+            skip_local_cutscene_if_active(state);
+        }
         if let Some(ref player) = pkt.snapshot.player {
             state
                 .sim_core
@@ -179,6 +182,36 @@ pub(crate) fn step_retail_mirror_frame(state: &mut AppState) {
             tracing::info!("{summary}");
             mirror.last_hud_summary = summary;
         }
+    }
+}
+
+fn skip_local_cutscene_if_active(state: &mut AppState) {
+    let mut skipped = false;
+    if let Some(mut session) = state.drama_demo_session.take() {
+        session.player.skip();
+        state.sim_core.sync_cutscene_handoff(None);
+        skipped = true;
+    }
+    if state.fmv_session.take().is_some() {
+        state.async_loader.pending_fmv = None;
+        skipped = true;
+    }
+    if let Some(ref mut orch) = state.campaign_orchestrator {
+        if matches!(
+            orch.phase,
+            sh2_core::campaign::CampaignPhase::FmvPlayback { .. }
+                | sh2_core::campaign::CampaignPhase::DramaDemo { .. }
+        ) {
+            orch.phase = sh2_core::campaign::CampaignPhase::ActiveGameplay;
+            state.sim_core.sync_cutscene_handoff(None);
+            skipped = true;
+        }
+    }
+    if skipped {
+        if let Some(ref mut eng) = state.audio_engine {
+            eng.stop_voice(std::time::Duration::from_millis(40));
+        }
+        tracing::info!("[SH2 RETAIL MIRROR] Retail cutscene_id=0 — skipped local FMV/DramaDemo to match gameplay.");
     }
 }
 

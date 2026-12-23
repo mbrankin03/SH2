@@ -205,8 +205,23 @@ pub(crate) fn update_camera_uniforms(
     #[cfg(not(feature = "dev-tools"))]
     let photo_cam_override: Option<(glam::Mat4, f32, glam::Vec3, f32)> = None;
 
+    #[cfg(feature = "dev-tools")]
+    let mirror_cam_override =
+        crate::retail_mirror_hud::active_mirror_camera_override(state).map(|c| {
+            (
+                c.view_matrix(),
+                c.fov_y_radians,
+                c.eye,
+                STANDARD_NEAR_CLIP_UNITS,
+            )
+        });
+    #[cfg(not(feature = "dev-tools"))]
+    let mirror_cam_override: Option<(glam::Mat4, f32, glam::Vec3, f32)> = None;
+
     let (view, fov, cam_pos, near_clip) = if let Some(photo_cam) = photo_cam_override {
         photo_cam
+    } else if let Some(mirror_cam) = mirror_cam_override {
+        mirror_cam
     } else {
         match cutscene_camera_override {
             Some(cs_cam)

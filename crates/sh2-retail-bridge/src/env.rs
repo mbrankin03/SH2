@@ -82,6 +82,17 @@ pub fn load_d3d8_ini_next_to(exe_path: &Path) -> BTreeMap<String, String> {
     }
 }
 
+/// Returns `true` when raw `/proc/<pid>/cmdline` bytes belong to the actual Wine `sh2pc.exe`
+/// process (`argv[0]` ends with `sh2pc.exe`, e.g. `Z:\...\sh2pc.exe`), ignoring transient `wine`
+/// wrapper processes whose `argv[0]` is `wine` and `argv[1]` is the path.
+pub fn is_sh2pc_cmdline(raw_cmdline: &[u8]) -> bool {
+    let Some(argv0_bytes) = raw_cmdline.split(|&b| b == 0).next() else {
+        return false;
+    };
+    let argv0 = String::from_utf8_lossy(argv0_bytes).to_ascii_lowercase();
+    argv0.ends_with("sh2pc.exe") && !argv0.contains("sh2-retail-bridge")
+}
+
 /// Discover a running `sh2pc.exe` PID under Wine by scanning `/proc/<pid>/cmdline`.
 #[cfg(target_os = "linux")]
 pub fn find_running_sh2pc_pid() -> Result<u32> {
@@ -97,8 +108,7 @@ pub fn find_running_sh2pc_pid() -> Result<u32> {
         let Ok(raw) = std::fs::read(cmdline_path) else {
             continue;
         };
-        let cmd = String::from_utf8_lossy(&raw).to_ascii_lowercase();
-        if cmd.contains("sh2pc.exe") && !cmd.contains("sh2-retail-bridge") {
+        if is_sh2pc_cmdline(&raw) {
             return Ok(pid);
         }
     }
@@ -220,5 +230,16 @@ EnhancedFlashlight = 0
             Some(PathBuf::from("/mnt/games/Silent Hill 2/sh2pc.exe"))
         );
         assert!(sh2ee);
+    }
+
+    #[test]
+    fn cmdline_matcher_ignores_wine_wrapper_and_matches_real_sh2pc_argv0() {
+        assert!(!is_sh2pc_cmdline(
+            b"wine\0/mnt/games/Silent Hill 2/sh2pc.exe\0"
+        ));
+        assert!(!is_sh2pc_cmdline(
+            b"sh2-retail-bridge\0mirror\0--launch\0sh2pc.exe\0"
+        ));
+        assert!(is_sh2pc_cmdline(b"Z:\\games\\Silent Hill 2\\sh2pc.exe\0"));
     }
 }

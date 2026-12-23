@@ -70,6 +70,8 @@ pub struct ResolvedAddresses {
     pub binary_md5: String,
 
     // --- Stage / Room / Cutscene / Flags ---
+    /// `u8` active 1-based retail stage ID (`1..=58`, `stg_overlay.c` `FUN_00495130`, v1.0 `0x01DBBF80`).
+    pub stage_id: u32,
     /// `u32` active room ID (`Common.cpp:GetRoomIDPointer`, v1.0 `0x01FB7DAC`).
     pub room_id: u32,
     /// `u8` active stage/event index (`Common.cpp:GetEventIndexPointer`, v1.0 `0x00932178`).
@@ -159,6 +161,15 @@ pub fn resolve_addresses(pe: &PeImage) -> Result<ResolvedAddresses> {
     } else {
         GameVersion::Unknown
     };
+
+    // StageID (`stg_overlay.c` `FUN_00495130` @ `0x00495130`: `0F B6 05 <ptr> E8 84 FD FF FF A3`)
+    let stage_id = resolve_ptr(
+        pe,
+        "StageID",
+        &[0x0049_5137, 0x0049_53D7, 0x0049_55E7],
+        &[0xE8, 0x84, 0xFD, 0xFF, 0xFF, 0xA3],
+        -0x04,
+    )?;
 
     // RoomID (`Common.cpp:GetRoomIDPointer`: 0x0052A4A0 + 0xD7, prefix 83 3D)
     let room_id = resolve_ptr_with_prefix(
@@ -393,6 +404,7 @@ pub fn resolve_addresses(pe: &PeImage) -> Result<ResolvedAddresses> {
     Ok(ResolvedAddresses {
         version,
         binary_md5,
+        stage_id,
         room_id,
         event_index,
         transition_state,

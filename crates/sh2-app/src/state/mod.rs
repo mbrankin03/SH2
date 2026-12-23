@@ -399,6 +399,9 @@ pub(crate) struct AppState {
     /// Batch playtest/crash report reproduction queue & lazy banner surface (`--repro`; `SH2-378`).
     #[cfg(feature = "dev-tools")]
     pub repro_hud: crate::repro_hud::ReproHudState,
+    /// Live Retail Shadow Mirror UDP receiver & parity mode state (`--mirror-retail`; `SH2-401`).
+    #[cfg(feature = "dev-tools")]
+    pub retail_mirror: Option<crate::retail_mirror_hud::RetailMirrorRuntime>,
     /// Active `--qa-tour` interactive guided QA playlist session (`None` during normal gameplay; `SH2-379`).
     #[cfg(feature = "dev-tools")]
     pub qa_tour: Option<sh2_debug::QaTourSession>,

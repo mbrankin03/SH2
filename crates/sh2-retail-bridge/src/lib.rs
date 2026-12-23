@@ -6,6 +6,7 @@
 
 pub mod env;
 pub mod md5;
+pub mod mirror;
 pub mod pe;
 pub mod poller;
 pub mod process;

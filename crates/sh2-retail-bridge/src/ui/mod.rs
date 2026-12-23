@@ -8,6 +8,7 @@ mod audio_vfx;
 mod camera_fog;
 mod enemies;
 mod flags;
+mod parity_tools;
 mod warp;
 
 use std::net::SocketAddr;
@@ -31,6 +32,7 @@ use self::audio_vfx::AudioVfxTabState;
 use self::camera_fog::CameraFogTabState;
 use self::enemies::EnemiesTabState;
 use self::flags::FlagsTabState;
+use self::parity_tools::ParityToolsTabState;
 use self::warp::WarpTabState;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,6 +42,7 @@ enum TrainerTab {
     Enemies,
     CameraFog,
     AudioVfx,
+    ParityTools,
 }
 
 struct AttachedSession {
@@ -106,6 +109,7 @@ struct RetailTrainerApp {
     enemies_tab: EnemiesTabState,
     camera_fog_tab: CameraFogTabState,
     audio_vfx_tab: AudioVfxTabState,
+    parity_tools_tab: ParityToolsTabState,
 }
 
 impl RetailTrainerApp {
@@ -154,6 +158,7 @@ impl RetailTrainerApp {
             enemies_tab: EnemiesTabState::default(),
             camera_fog_tab: CameraFogTabState::default(),
             audio_vfx_tab: AudioVfxTabState::default(),
+            parity_tools_tab: ParityToolsTabState::default(),
         }
     }
 
@@ -266,6 +271,9 @@ impl RetailTrainerApp {
                 if self.write_mode_armed {
                     self.apply_continuous_assists(&snap);
                 }
+
+                // Feed live Golden Trace recorder when active on the Trace Diff & Capture tab.
+                self.parity_tools_tab.on_polled_snapshot(&snap);
 
                 self.latest_snapshot = Some(snap);
             }
@@ -429,6 +437,11 @@ impl eframe::App for RetailTrainerApp {
                     TrainerTab::AudioVfx,
                     "Audio & Effect2 VFX",
                 );
+                ui.selectable_value(
+                    &mut self.active_tab,
+                    TrainerTab::ParityTools,
+                    "Trace Diff & Capture",
+                );
             });
         });
 
@@ -471,6 +484,10 @@ impl eframe::App for RetailTrainerApp {
                 }
                 TrainerTab::AudioVfx => {
                     self.audio_vfx_tab.draw(ui, snap, &self.latest_effect2);
+                }
+                TrainerTab::ParityTools => {
+                    self.parity_tools_tab
+                        .draw(ui, session, self.poll_hz, self.write_mode_armed);
                 }
             }
         });

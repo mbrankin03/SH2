@@ -49,12 +49,12 @@ fn test_sh2_26_simulation_locomotion_animation_sync() {
     let walk_rel_phase = sim.animation.relative_frame_offset();
     assert!(walk_rel_phase > 2.0);
 
-    // 3. Engage Run (`is_running = true`) -> transitions to Run 1 with Mode 10 gait phase sync
+    // 3. Engage Run (`is_running = true`) from Walk -> transitions directly to Run2 (`DAT_006cf690[9] = 0x000dbe01`) with Mode 10 gait phase sync
     sim.input.state.is_running = true;
     sim.tick();
-    assert_eq!(sim.animation.state(), AnimationStateKind::Run);
+    assert_eq!(sim.animation.state(), AnimationStateKind::Run2);
     assert!(sim.animation.is_gait_phase_synced_blend());
-    assert!((sim.animation.effective_fps() - 22.5).abs() < 1e-3);
+    assert!((sim.animation.effective_fps() - 26.25).abs() < 1e-3);
     // Relative frame offset advances smoothly from `walk_rel_phase` rather than resetting to 0.0
     assert!(sim.animation.relative_frame_offset() > walk_rel_phase);
 

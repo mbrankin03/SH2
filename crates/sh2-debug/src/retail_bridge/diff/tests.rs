@@ -296,3 +296,47 @@ fn headless_trace_diff_fails_fast_on_modern_config_and_pinpoints_first_divergenc
     assert_eq!(first.subsystem, TraceSubsystem::Position);
     assert!(report.max_pos_err_mm >= 49.0);
 }
+
+#[test]
+fn digital_dpad_uses_walk_ramp_and_analog_stick_uses_instant_speed() {
+    use sh2_core::scenario::ScenarioKind;
+    use sh2_core::SimulationCore;
+
+    // Digital D-pad forward (`DAT_01fb806a == 0`): 2.5 m/s^2 ramp (verified 5.34 mm on live sh2pc.exe)
+    let mut sim_digital = SimulationCore::new(ScenarioKind::LetterFromSilentHeaven);
+    sim_digital.input.config.stick_deadzone = 0.0;
+    sim_digital.snap_player_transform(glam::Vec3::ZERO, 0.0);
+    let dpad_in = MirroredInput {
+        dpad_up: true,
+        ..MirroredInput::default()
+    };
+    sim_digital
+        .input
+        .set_host_gamepad_state(retail_input_to_gamepad_snapshot(&dpad_in, None));
+    sim_digital.tick();
+    assert!(sim_digital.input.state.is_digital_input);
+    let digital_step = sim_digital.scenario.player_position.length();
+    assert!(
+        (digital_step - 5.347).abs() < 0.05,
+        "digital walk tick 1 should match retail sh2pc.exe (~5.35 mm), got {digital_step:.3} mm"
+    );
+
+    // Pure analog stick forward (`DAT_01fb806a == 1`): instant 1.5 m/s -> 12.5 mm on tick 1
+    let mut sim_analog = SimulationCore::new(ScenarioKind::LetterFromSilentHeaven);
+    sim_analog.input.config.stick_deadzone = 0.0;
+    sim_analog.snap_player_transform(glam::Vec3::ZERO, 0.0);
+    let analog_in = MirroredInput {
+        stick_y: -100,
+        ..MirroredInput::default()
+    };
+    sim_analog
+        .input
+        .set_host_gamepad_state(retail_input_to_gamepad_snapshot(&analog_in, None));
+    sim_analog.tick();
+    assert!(!sim_analog.input.state.is_digital_input);
+    let analog_step = sim_analog.scenario.player_position.length();
+    assert!(
+        (analog_step - 12.5).abs() < 0.25,
+        "analog walk tick 1 should be ~12.5 mm, got {analog_step:.3} mm"
+    );
+}

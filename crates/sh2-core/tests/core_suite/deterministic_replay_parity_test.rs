@@ -126,12 +126,15 @@ fn deterministic_60hz_replay_hash_parity() {
 
     // Golden checkpoint hashes pinned for the current 1:1 PS2/PC simulation parity baseline
     // (updated in SH2-338 for `sh2pc.exe` `FUN_0052e4c0` 3D cross-filter, `PlayerSpeedDownToStand`
-    // `20.0 m/s^2` decel + `direction_offset` reset, and 60 Hz Mode 4/10 crossfade durations).
+    // `20.0 m/s^2` decel + `direction_offset` reset, and 60 Hz Mode 4/10 crossfade durations;
+    // updated after live SH2-403 retail trace diff wired `FUN_0052e4c0` `DAT_01fb806a == 0`
+    // digital keyboard/D-pad `2.5 m/s^2` walk ramp and `FUN_0052de30` `DAT_006cf690[9] = 0x000dbe01`
+    // `Walk -> Run2` (`2.5 m/s`) direct transition into `SimulationCore`).
     // Purely in-memory (independent of retail assets on disk).
     const EXPECTED_CHECKPOINTS: [u64; 3] = [
-        0x4f80_1760_45b5_2ea2,
-        0x79fe_570c_b405_0832,
-        0xf500_ee55_1578_d135,
+        0x58e3_0d6a_44ac_cb03,
+        0xa139_bf5b_18d9_9089,
+        0x6efc_ebee_0f89_4b9b,
     ];
     assert_eq!(
         run_a, EXPECTED_CHECKPOINTS,

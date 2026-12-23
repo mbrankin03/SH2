@@ -144,6 +144,7 @@ impl SimulationCore {
                 camera_move_smooth: true,
                 search_view_active: false,
                 is_aiming: !forward_only_sprint,
+                is_digital_input: self.input.state.is_digital_input,
                 retreat_turn_reverse: self.input.config.retreat_turn
                     == crate::config::RetreatTurnMode::Reverse,
                 ..Default::default()
@@ -176,6 +177,7 @@ impl SimulationCore {
                 is_maria_follower: false,
                 floor_normal: self.active_floor_normal,
                 camera_yaw: self.scenario.player_yaw,
+                is_digital_input: self.input.state.is_digital_input,
                 ..Default::default()
             };
             (input, true)
@@ -236,6 +238,7 @@ impl SimulationCore {
                 search_view_active: mode == GameplayCameraMode::ClassicPs2Rail
                     && self.input.state.search_view_active,
                 is_aiming: self.input.state.ready_weapon_pressed,
+                is_digital_input: self.input.state.is_digital_input,
                 retreat_turn_reverse: self.input.config.retreat_turn
                     == crate::config::RetreatTurnMode::Reverse,
                 ..Default::default()

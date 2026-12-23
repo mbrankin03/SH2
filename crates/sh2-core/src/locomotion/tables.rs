@@ -220,12 +220,16 @@ pub(crate) const fn get_allowed_transitions(state: LocomotionState) -> u32 {
                 | state_bit(LocomotionState::QuickTurnLeft)
                 | state_bit(LocomotionState::QuickTurnRight)
         }
+        // `sh2pc.exe` `FUN_0052de30` (`0x0052de30`) `DAT_006cf690[9] = 0x000dbe01`:
+        // includes `Run2` (`bit 0x0d` = `0x2000`) so pressing Run while already walking enters
+        // `Run2` (`2.5 m/s`, anim `107`) directly rather than starting at `Run1` (`1.5 m/s`).
         LocomotionState::Walk => {
             state_bit(LocomotionState::Stand)
                 | state_bit(LocomotionState::Walk)
                 | state_bit(LocomotionState::StrafeLeftWalk)
                 | state_bit(LocomotionState::StrafeRightWalk)
                 | state_bit(LocomotionState::Run1)
+                | state_bit(LocomotionState::Run2)
                 | state_bit(LocomotionState::StrafeLeftRun)
                 | state_bit(LocomotionState::StrafeRightRun)
                 | state_bit(LocomotionState::QuickTurnLeft)

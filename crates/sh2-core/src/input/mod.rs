@@ -303,6 +303,17 @@ impl InputManager {
             crate::config::ViewControlMode::Reverse => !raw_search,
         };
 
+        if self.host_active || self.host_gamepad_active {
+            let dpad_active = self.host_gamepad_active && self.host_gamepad.dpad_held_mask != 0;
+            let kb_move_active =
+                self.host_active && (self.host_move[0] != 0.0 || self.host_move[1] != 0.0);
+            let analog_stick_active = has_gamepad_axes && (pad_lx != 0.0 || pad_ly != 0.0);
+            // `sh2pc.exe` `FUN_0052e4c0` (`0x0052e4c0`, `sh2pc_00520000.c:7955-7962`, `DAT_01fb806a`):
+            // analog mode (`is_digital_input = false`) only when all digital directional inputs are
+            // idle and the analog stick is deflected; otherwise digital mode (`DAT_01fb806a == 0`).
+            self.state.is_digital_input = dpad_active || kb_move_active || !analog_stick_active;
+        }
+
         let run_btn = (self.host_active && self.host_run)
             || (self.host_gamepad_active && self.host_gamepad.guard_held);
         if self.host_active {

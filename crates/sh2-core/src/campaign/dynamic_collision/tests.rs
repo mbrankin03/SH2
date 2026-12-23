@@ -225,3 +225,45 @@ fn test_tick_stage_runtime_wires_stageparts_and_dynamic_collision_end_to_end() {
         Some(0b11_1111)
     );
 }
+
+#[test]
+fn test_evaluate_map_visibility_filter_forwards_live_cutscene_frame() {
+    use crate::campaign::stage_runtime::evaluate_map_visibility_filter;
+    use crate::events::stageparts::StagePartsState;
+    use crate::scenario::ScenarioKind;
+    use crate::simulation::SimulationCore;
+
+    let sim = SimulationCore::new(ScenarioKind::default());
+    let mut sp = StagePartsState::default();
+
+    // Stage 35 Room 0x8a cutscene 0x44 (`sh2pc.exe` `0x005813e2..0x00581406`):
+    // frame < 951.0 -> hidden (0); 951.0..=1651.0 -> 0x63=0b11, 0x64=0b11_1111; > 1651.0 -> hidden.
+    let before =
+        evaluate_map_visibility_filter(&sim, &mut sp, 35, 0x8a, 0x44, 950.0, 0.0, false, &[])
+            .expect("stage 35 filter");
+    assert_eq!(before.room_mask(0x63), Some(0));
+    assert_eq!(before.room_mask(0x64), Some(0));
+
+    let during =
+        evaluate_map_visibility_filter(&sim, &mut sp, 35, 0x8a, 0x44, 951.0, 0.0, false, &[])
+            .expect("stage 35 filter");
+    assert_eq!(during.room_mask(0x63), Some(0b11));
+    assert_eq!(during.room_mask(0x64), Some(0b11_1111));
+
+    let after =
+        evaluate_map_visibility_filter(&sim, &mut sp, 35, 0x8a, 0x44, 1652.0, 0.0, false, &[])
+            .expect("stage 35 filter");
+    assert_eq!(after.room_mask(0x63), Some(0));
+
+    // Stage 36 Room 0x89 (`sh2pc.exe` `0x0058006e..0x00580088`, threshold 830.0):
+    let s36_before =
+        evaluate_map_visibility_filter(&sim, &mut sp, 36, 0x89, 1, 829.0, 0.0, false, &[])
+            .expect("stage 36 filter");
+    assert_eq!(s36_before.room_mask(0x56), None);
+    assert_eq!(s36_before.room_mask(0x55), Some(1 << 0));
+
+    let s36_at = evaluate_map_visibility_filter(&sim, &mut sp, 36, 0x89, 1, 830.0, 0.0, false, &[])
+        .expect("stage 36 filter");
+    assert_eq!(s36_at.room_mask(0x56), Some(1 << 0));
+    assert_eq!(s36_at.room_mask(0x55), Some(1 << 0));
+}

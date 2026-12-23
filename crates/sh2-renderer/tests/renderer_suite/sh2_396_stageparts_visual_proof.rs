@@ -268,6 +268,11 @@ fn sh2_396_stageparts_labyrinth_ps109_and_ps125_visual_proof() {
         render_map_state(&mut ctx, &mut ps125_gpu, &ps125_bgs, eye2, c2, 125, vis34_b);
 
     assert!(mean_luma(&rgba34_a) > 2.0 && mean_luma(&rgba34_b) > 2.0);
+    let diff125 = mean_abs_diff(&rgba34_a, &rgba34_b);
+    assert!(
+        diff125 > 0.05,
+        "Flag 330 SetDispOnOffMask toggle must visibly change ps125.map render (diff={diff125:.4})"
+    );
     if let Some(ref dir) = out_dir {
         save_png_rgba(
             &dir.join("sh2_396_ps125_flag330_off.png"),

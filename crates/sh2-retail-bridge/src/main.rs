@@ -60,9 +60,8 @@ fn run() -> Result<()> {
         "record" => cmd_live(&args[1..], LiveMode::Record),
         "mirror" => cmd_live(&args[1..], LiveMode::Mirror),
         "trainer" | "ui" => cmd_trainer(&args[1..]),
-        "effect2" | "flags" | "item-flag" | "warp" | "set-hp" | "set-camera" | "flashlight" => {
-            sh2_retail_bridge::cli_trainer::dispatch_cli_trainer(cmd, &args[1..])
-        }
+        "actors" | "effect2" | "flags" | "item-flag" | "warp" | "set-hp" | "set-camera"
+        | "flashlight" => sh2_retail_bridge::cli_trainer::dispatch_cli_trainer(cmd, &args[1..]),
         "-h" | "--help" | "help" => {
             print_usage();
             Ok(())
@@ -348,13 +347,23 @@ fn cmd_live(args: &[String], mode: LiveMode) -> Result<()> {
 
 #[cfg(target_os = "linux")]
 fn print_compact_snapshot(s: &RetailFrameSnapshot) {
-    let (px, py, pz, yaw, hp) = s
+    let (px, py, pz, yaw, hp, clip, frame) = s
         .player
         .as_ref()
-        .map(|p| (p.pos_mm[0], p.pos_mm[1], p.pos_mm[2], p.yaw_rad, p.hp))
-        .unwrap_or((0.0, 0.0, 0.0, 0.0, 0.0));
+        .map(|p| {
+            (
+                p.pos_mm[0],
+                p.pos_mm[1],
+                p.pos_mm[2],
+                p.yaw_rad,
+                p.hp,
+                p.anim_clip_id,
+                p.anim_frame_abs,
+            )
+        })
+        .unwrap_or((0.0, 0.0, 0.0, 0.0, 0.0, 0, 0.0));
     println!(
-        "[#{:05} {:>6}ms] room={:#04x} ev={} ch={} pos=({:.1},{:.1},{:.1}) yaw={:.2} hp={:.1} actors={} cam_fov={:.1} fog=({:.0}..{:.0}) se3d={} se2d={}",
+        "[#{:05} {:>6}ms] room={:#04x} ev={} ch={} pos=({:.1},{:.1},{:.1}) yaw={:.2} hp={:.1} anim={}:{:.2} actors={} cam_fov={:.1} fog=({:.0}..{:.0}) se3d={} se2d={}",
         s.frame_idx,
         s.elapsed_ms,
         s.room_id,
@@ -365,6 +374,8 @@ fn print_compact_snapshot(s: &RetailFrameSnapshot) {
         pz,
         yaw,
         hp,
+        clip,
+        frame,
         s.actors.len(),
         s.camera.fov,
         s.fog.near,
@@ -479,7 +490,8 @@ fn print_usage() {
   sh2-retail-bridge record  --out <trace.jsonl> [--pid <PID> | --launch <path/to/sh2pc.exe>] [--vanilla] [--hz <60>] [--frames <N>]
   sh2-retail-bridge mirror  [--target <127.0.0.1:47202>] [--pid <PID> | --launch <path/to/sh2pc.exe>] [--vanilla] [--hz <60>] [--frames <N>]
   sh2-retail-bridge trainer    [--pid <PID>] [--launch <path/to/sh2pc.exe>] [--vanilla]
-  sh2-retail-bridge effect2    [--pid <PID>] [--filter <substr>] [--json]
+  sh2-retail-bridge actors     [--pid <PID>] [--control <host:port>] [--json]
+  sh2-retail-bridge effect2    [--pid <PID>] [--control <host:port>] [--filter <substr>] [--json]
   sh2-retail-bridge flags      [--pid <PID>] (--bit <N|0xHEX> | --only-set) [--set <0|1> --arm-write]
   sh2-retail-bridge item-flag  [--pid <PID>] [--bit <N|0xHEX>] [--set <0|1> --arm-write]
   sh2-retail-bridge warp       --arm-write [--pid <PID>] (--stage <1..58> --pos <x,y,z> [--yaw <rad>] | --report <telemetry.json>) [--in-place]

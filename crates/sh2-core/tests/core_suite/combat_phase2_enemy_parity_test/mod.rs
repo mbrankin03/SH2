@@ -35,3 +35,4 @@ const DT_60HZ: f32 = 1.0 / 60.0;
 
 mod hitboxes_speed_and_ai;
 mod reactions_and_bosses;
+mod regular_enemy_anim_parity;

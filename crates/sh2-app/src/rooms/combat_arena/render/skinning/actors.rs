@@ -17,6 +17,8 @@ pub(crate) struct EnemySkinSnapshot {
     pub species: sh2_core::ai::creatures::EnemySpecies,
     pub pos: glam::Vec3,
     pub yaw: f32,
+    pub rot_x: f32,
+    pub rot_z: f32,
     pub is_grappling: bool,
     pub prev_cursor: Option<(u32, u32, f32)>,
     pub cur_cursor: (u32, u32, f32),
@@ -247,12 +249,15 @@ pub(crate) fn evaluate_enemy_skinning(state: &mut AppState, alpha: f32) {
         let active_idx = state.combat_enemy_idx % state.combat_arena.ai.enemies.len();
         let enemy = &state.combat_arena.ai.enemies[active_idx];
         let (enemy_pos, enemy_yaw) = enemy.interpolated_pose(alpha);
+        let (rot_x, rot_z) = enemy.orientation_xz();
         let (prev_cursor, cur_cursor, blend) = enemy.anim().evaluate_blended_cursor_at_alpha(alpha);
         state.enemy_skin_snapshots_scratch.push(EnemySkinSnapshot {
             enemy_id: enemy.id(),
             species: enemy.species(),
             pos: enemy_pos,
             yaw: enemy_yaw,
+            rot_x,
+            rot_z,
             is_grappling: enemy.is_grappling_player,
             prev_cursor,
             cur_cursor,
@@ -279,6 +284,7 @@ pub(crate) fn evaluate_enemy_skinning(state: &mut AppState, alpha: f32) {
             .take(SH2CHARA_SUB_POOL_MAX)
         {
             let (enemy_pos, enemy_yaw) = enemy.interpolated_pose(alpha);
+            let (rot_x, rot_z) = enemy.orientation_xz();
             let (prev_cursor, cur_cursor, blend) =
                 enemy.anim().evaluate_blended_cursor_at_alpha(alpha);
             state.enemy_skin_snapshots_scratch.push(EnemySkinSnapshot {
@@ -286,6 +292,8 @@ pub(crate) fn evaluate_enemy_skinning(state: &mut AppState, alpha: f32) {
                 species: enemy.species(),
                 pos: enemy_pos,
                 yaw: enemy_yaw,
+                rot_x,
+                rot_z,
                 is_grappling: enemy.is_grappling_player,
                 prev_cursor,
                 cur_cursor,
@@ -303,6 +311,8 @@ pub(crate) fn evaluate_enemy_skinning(state: &mut AppState, alpha: f32) {
         let enemy_species = snap.species;
         let enemy_pos = snap.pos;
         let enemy_yaw = snap.yaw;
+        let rot_x = snap.rot_x;
+        let rot_z = snap.rot_z;
         let is_grappling = snap.is_grappling;
         let prev_cursor = snap.prev_cursor;
         let cur_cursor = snap.cur_cursor;
@@ -371,12 +381,21 @@ pub(crate) fn evaluate_enemy_skinning(state: &mut AppState, alpha: f32) {
                     0.0
                 };
                 let ey = enemy_pos.y + y_offset;
-                let world_mat = [
-                    [ec_yaw, 0.0, es, enemy_pos.x],
-                    [0.0, 1.0, 0.0, ey],
-                    [-es, 0.0, ec_yaw, enemy_pos.z],
-                    [0.0, 0.0, 0.0, 1.0],
-                ];
+                let world_mat = if rot_x != 0.0 || rot_z != 0.0 {
+                    // `enTYUCheckNearWall` (`0x00167090`) & `enTYUCtrlOnCeiling` (`0x00166050`):
+                    // apply PS2 `rot[0]` (`rot_x`) and `rot[2]` (`rot_z`) wall/ceiling orientation.
+                    let m =
+                        glam::Mat4::from_translation(glam::Vec3::new(enemy_pos.x, ey, enemy_pos.z))
+                            * glam::Mat4::from_euler(glam::EulerRot::YXZ, enemy_yaw, rot_x, rot_z);
+                    m.transpose().to_cols_array_2d()
+                } else {
+                    [
+                        [ec_yaw, 0.0, es, enemy_pos.x],
+                        [0.0, 1.0, 0.0, ey],
+                        [-es, 0.0, ec_yaw, enemy_pos.z],
+                        [0.0, 0.0, 0.0, 1.0],
+                    ]
+                };
 
                 for m_skin in &mut ea.skin_scratch {
                     let orig = *m_skin;

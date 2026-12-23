@@ -52,6 +52,25 @@ impl EnemyActor {
                 .check_damage(species, atk.id as u16, atk.ap, was_downed, None)?;
         let proto_atk = normalize_attack_id_for_reaction(atk.id);
 
+        // `enARMCtrlDamage` (`SLUS_202.28` `0x0023a000`, `en_arm.c:386-442`):
+        // Route directly into `MandarinController::receive_hit` so Mandarin plays its directional
+        // flinch clip in `ArmState::Damage` (`sub_state = 1`) before transitioning to `ArmState::Dead`
+        // on clip finish (`en_arm.c:407-430`) rather than jumping straight to `Dead`.
+        if let ActiveEnemy::Mandarin(e) = &mut self.controller {
+            let was_damage = e.state == ArmState::Damage;
+            e.receive_hit(scaled_ap);
+            self.attack_work.init();
+            self.maria_attack_work.init();
+            if atk.sp > 0.0 && !matches!(proto_atk, 0x12 | 0x17 | 0x18) {
+                e.stats.set_hit_back(attack_dir_xz, atk.sp);
+            }
+            if !was_damage {
+                let rel_angle = relative_hit_angle_rad(attack_dir_xz, e.yaw);
+                self.apply_reaction_clip(EnemyReactionKind::Flinch, atk.id, rel_angle);
+            }
+            return None;
+        }
+
         // `enPAPCtrlRush` (`SLUS_202.28` `0x0015ae80` lines 540–551):
         // Light hits (`1 | 2`, Handgun) during Rush deal `0.4×` damage without interrupting Rush
         // unless HP reaches `0.0`.

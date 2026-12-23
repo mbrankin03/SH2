@@ -22,8 +22,7 @@ impl EnemyActor {
     /// `TwinPyramidHead`; `enMoveExec` `SLUS_202.28` `0x00143aa0`).
     ///
     /// Note: `tick_fallback_anim` already scales `dt` by `anim_speed_q12 / 4096.0` for
-    /// `AbstractDaddy` and `TwinPyramidHead`, so `base_mm` is already Q12-scaled (only `Mandarin`
-    /// still multiplies by `anim_speed_q12 / 4096.0` here).
+    /// `AbstractDaddy`, `Mandarin`, and `TwinPyramidHead`, so `base_mm` is already Q12-scaled.
     pub fn feed_boss_root_motion(&mut self) {
         let base_mm = self.fallback_anim.root_motion_delta().length();
         match &mut self.controller {
@@ -31,8 +30,7 @@ impl EnemyActor {
                 e.root_motion_mm = base_mm;
             }
             ActiveEnemy::Mandarin(e) => {
-                let scale = (f32::from(e.anim_speed_q12) / 4096.0).max(0.0);
-                e.root_motion_mm = base_mm * scale;
+                e.root_motion_mm = base_mm;
             }
             ActiveEnemy::TwinPyramidHead(e) => {
                 e.root_motion_mm = base_mm;
@@ -129,6 +127,15 @@ impl EnemyActor {
                         (e.speed_scale / 3.0).clamp(0.1, 2.0)
                     } else {
                         e.speed_scale.clamp(0.1, 2.0)
+                    }
+                }
+                ActiveEnemy::Mandarin(e) => {
+                    // `enARMGetMoveSpeed` (`SLUS_202.28` `0x0023ab30`): Q12 anim speed
+                    // `mult[mode] * (hp_pct / 250.0 + 0.6) * (dist > 5000 ? 4.0 : 1.0)` (max `6.0`).
+                    if matches!(e.state, ArmState::Wander | ArmState::Turn) {
+                        (f32::from(e.anim_speed_q12) / 4096.0).clamp(0.125, 6.0)
+                    } else {
+                        1.0
                     }
                 }
                 ActiveEnemy::MaryBoss(e)
@@ -285,6 +292,12 @@ impl EnemyActor {
             }
             ActiveEnemy::Mandarin(e) => {
                 e.active_hand = if attacking { Some(0) } else { None };
+                e.sub_state = if attacking { 3 } else { 1 };
+                e.active_attack_id = if attacking {
+                    Some(crate::ai::creatures::mandarin::ARM_ATTACK_ID_LEFT_PC)
+                } else {
+                    None
+                };
                 e.state = ArmState::Wander;
             }
             ActiveEnemy::Eddie(e) => {

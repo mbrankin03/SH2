@@ -18,12 +18,14 @@
 //!   `300` ticks unless instant-death; on recovery adds `+100.0` HP (`0x42c80000`) and enters
 //!   `Escape` if endurance `<= 0` else `Chase`.
 
-use crate::ai::creatures::anim::CreatureAnimationController;
+use crate::ai::creatures::anim::{
+    CreatureAnimStateKind, CreatureAnimationController, CreeperAnimClips,
+};
 use crate::ai::creatures::CreatureStats;
 use crate::ai::sensory::{normalize_angle, DifficultyLevel, PerceivableTarget};
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
-use std::f32::consts::{FRAC_PI_2, FRAC_PI_3};
+use std::f32::consts::{FRAC_PI_2, FRAC_PI_3, PI};
 
 /// Sight detection ranges by difficulty (`enTYUCanSeePlayer` `SLUS_202.28` `0x001679c0`, `0x2ab330`).
 pub const TYU_SEE_RANGE_MM: [f32; 4] = [0.0, 500.0, 600.0, 750.0];
@@ -188,6 +190,19 @@ impl CreeperController {
         ctrl
     }
 
+    /// Authentic PS2 pitch (`rot_x`) and roll (`rot_z`) orientation in radians for wall/ceiling
+    /// states (`enTYUCheckNearWall` `0x00167090:1380-1385`, `enTYUCtrlOnCeiling` `0x00166050:687-690`,
+    /// `enTYUCtrlDown` `0x00166330:901-902`).
+    #[must_use]
+    pub fn orientation_xz(&self) -> (f32, f32) {
+        match self.state {
+            TyuState::OnWall => (FRAC_PI_2, 0.0),
+            TyuState::OnCeiling => (0.0, PI),
+            TyuState::Down if self.sub_state < 0 => (FRAC_PI_2, PI),
+            _ => (0.0, 0.0),
+        }
+    }
+
     /// Evaluates `enTYUCanSeePlayer` (`SLUS_202.28` `0x001679c0` lines 1561-1600):
     /// - `0`: not detected (always `0` on Beginner `mode == 0`)
     /// - `1`: within `TYU_SEE_RANGE_MM[mode]` -> `Chase`
@@ -223,6 +238,8 @@ impl CreeperController {
         let dz = target.position.z - self.position.z;
         let player_dir = dx.atan2(dz);
 
+        let mut anim_speed_scale = TYU_SPEED_SCALE[self.difficulty.as_index()];
+
         match self.state {
             TyuState::Straight => {
                 // `enTYUCtrlStraight` (`0x001653f0`)
@@ -252,6 +269,7 @@ impl CreeperController {
                 let speed_rate = normalize_angle(player_dir - self.yaw)
                     .cos()
                     .clamp(0.25, 1.0);
+                anim_speed_scale *= speed_rate;
                 self.position.x += self.yaw.sin() * self.speed * speed_rate * dt;
                 self.position.z += self.yaw.cos() * self.speed * speed_rate * dt;
                 match self.can_see_player(target) {
@@ -411,7 +429,17 @@ impl CreeperController {
             TyuState::Dead => false,
         };
         if anim_active {
-            self.anim.update(dt, self.yaw);
+            // `enTYUCtrlDown` (`0x00166330` L845) calls `enAnimeRestart` on the original looping
+            // `SCUTTLE` clip (`aid 5202`, `0..=7`); ensure damage reaction clips never leave the
+            // Creeper stuck on a non-looping `0..=1` pose while moving (`SH2-373`).
+            self.anim.transition_to(
+                CreatureAnimStateKind::Locomotion,
+                CreeperAnimClips::SCUTTLE,
+                CreeperAnimClips::SCUTTLE_ROOT_MOTION_PER_FRAME,
+                None,
+                None,
+            );
+            self.anim.update(dt * anim_speed_scale, self.yaw);
         }
     }
 

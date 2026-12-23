@@ -263,9 +263,17 @@ impl NurseController {
         );
 
         // `enExecTask` (`0x001413f0`) + `enNSEAnimeExec`: unconditionally synchronize and advance
-        // skeletal animation every tick across all states (including `Damage`, `Down`, `Dying`).
+        // skeletal animation every tick across all states (including `Damage`, `Down`, `Dying`),
+        // scaled by `enNSEGetWalkSpeed` (`0x00159b00`) × `speed_mod` so footwork stays locked to
+        // world locomotion (`SH2-399`; `Attack` already scales `clip.fps`).
         self.anim.sync_nurse_with_sub(self.state, self.sub_state);
-        self.anim.update(dt, self.yaw);
+        let anim_speed_scale = match self.state {
+            NseState::Wander | NseState::Chase => {
+                self.speed_mod * nse_walk_speed_scale(difficulty, self.stats.hp_rate)
+            }
+            _ => 1.0,
+        };
+        self.anim.update(dt * anim_speed_scale, self.yaw);
     }
 
     /// Authentic `enNSEGetAttackSpeed` (`SLUS_202.28` `0x00159c70`, `en_nse.c:1152`) playback speed scale.

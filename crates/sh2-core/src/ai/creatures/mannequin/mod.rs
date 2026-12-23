@@ -324,10 +324,18 @@ impl MannequinController {
         );
 
         // `enExecTask` (`0x001413f0`) + `enMKNAnimeExec`: unconditionally synchronize and advance
-        // skeletal animation every tick across all states (including `Damage`, `Down`, `Dying`).
+        // skeletal animation every tick across all states (including `Damage`, `Down`, `Dying`),
+        // scaled by `enMKNGetWalkSpeed` (`0x00157290`) so footwork stays locked to world locomotion
+        // (`SH2-399`; `Attack` already scales `clip.fps`).
         self.anim
             .sync_mannequin_with_sub(self.state, self.sub_state, self.is_kick_next);
-        self.anim.update(dt, self.yaw);
+        let anim_speed_scale = match self.state {
+            MknState::Wander | MknState::Chase | MknState::Circle => {
+                mkn_walk_speed_scale(difficulty, self.stats.hp_rate)
+            }
+            _ => 1.0,
+        };
+        self.anim.update(dt * anim_speed_scale, self.yaw);
     }
 
     /// Authentic `enMKNGetAttackSpeed` (`SLUS_202.28` `0x00157460`, `en_mkn.c:1932`) playback speed scale.

@@ -122,7 +122,10 @@ impl RetailTrainerApp {
             launch_exe_input: initial_launch_exe
                 .map(|p| p.display().to_string())
                 .unwrap_or_else(|| {
-                    "/home/matthewb/Documents/SH2-Port/Silent-Hill-2-Restless-Dreams_Win_EN_Full-Rip/Silent Hill 2/sh2pc.exe".to_string()
+                    std::env::var("SH2PC_EXE_PATH").unwrap_or_else(|_| {
+                        "Silent-Hill-2-Restless-Dreams_Win_EN_Full-Rip/Silent Hill 2/sh2pc.exe"
+                            .to_string()
+                    })
                 }),
             disable_sh2ee,
             write_mode_armed: false,

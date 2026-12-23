@@ -29,7 +29,7 @@ impl WarpTabState {
     pub(super) fn new() -> Self {
         let reports_root = std::env::var("SH2_REPORTS_DIR")
             .map(PathBuf::from)
-            .unwrap_or_else(|_| PathBuf::from("/home/matthewb/dev/SH2/reports"));
+            .unwrap_or_else(|_| PathBuf::from("reports"));
         let mut s = Self {
             target_stage_id: 1,
             pos_mm: [0.0, 0.0, 0.0],
@@ -212,7 +212,7 @@ impl WarpTabState {
             ui.add(
                 egui::TextEdit::singleline(&mut self.report_path_input)
                     .desired_width(480.0)
-                    .hint_text("/home/matthewb/dev/SH2/reports/YYYY-MM-DD/.../telemetry.json"),
+                    .hint_text("reports/YYYY-MM-DD/.../telemetry.json"),
             );
             if ui.button("Load JSON").clicked() {
                 let p = PathBuf::from(self.report_path_input.trim());

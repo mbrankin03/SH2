@@ -125,7 +125,10 @@ pub(super) fn evaluate_player_skinning(
     let auth_player_pos = state.sim_core.scenario.player_position;
     let auth_player_yaw = state.sim_core.scenario.player_yaw;
 
+    #[cfg(feature = "dev-tools")]
     let mirror_anim_cursor = crate::retail_mirror_hud::active_mirror_player_anim_cursor(state);
+    #[cfg(not(feature = "dev-tools"))]
+    let mirror_anim_cursor: Option<(u32, u32, f32)> = None;
     let mut active_char = if state.active_maria {
         state.maria.as_mut().or(state.character.as_mut())
     } else {

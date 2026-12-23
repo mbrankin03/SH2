@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 authors.workspace = true
 license.workspace = true
+publish = false
 description = "Linux-native read-only memory bridge, PE signature resolver, live inspector, and Golden Trace recorder for retail sh2pc.exe under Wine."
 
 [features]
@@ -18,7 +19,7 @@ thiserror.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"
-eframe = { version = "0.29", optional = true }
+eframe = { version = "0.29", default-features = false, features = ["glow", "x11", "wayland", "default_fonts"], optional = true }
 
 [lints]
 workspace = true

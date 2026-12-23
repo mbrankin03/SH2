@@ -4,6 +4,7 @@
 //! All addresses and struct offsets are verified against `sh2pc.exe` (PE32 x86, `SH2V_10`),
 //! `docs/decomp/sh2pc/`, and `Silent-Hill-2-Enhancements/Patches/Common.cpp`.
 
+pub mod cli_trainer;
 pub mod env;
 pub mod md5;
 pub mod mirror;

@@ -58,6 +58,9 @@ fn run() -> Result<()> {
         "record" => cmd_live(&args[1..], LiveMode::Record),
         "mirror" => cmd_live(&args[1..], LiveMode::Mirror),
         "trainer" | "ui" => cmd_trainer(&args[1..]),
+        "effect2" | "flags" | "item-flag" | "warp" | "set-hp" | "set-camera" | "flashlight" => {
+            sh2_retail_bridge::cli_trainer::dispatch_cli_trainer(cmd, &args[1..])
+        }
         "-h" | "--help" | "help" => {
             print_usage();
             Ok(())
@@ -447,6 +450,13 @@ fn print_usage() {
   sh2-retail-bridge inspect [--pid <PID> | --launch <path/to/sh2pc.exe>] [--vanilla] [--hz <30>] [--once | --frames <N>]
   sh2-retail-bridge record  --out <trace.jsonl> [--pid <PID> | --launch <path/to/sh2pc.exe>] [--vanilla] [--hz <60>] [--frames <N>]
   sh2-retail-bridge mirror  [--target <127.0.0.1:47202>] [--pid <PID> | --launch <path/to/sh2pc.exe>] [--vanilla] [--hz <60>] [--frames <N>]
-  sh2-retail-bridge trainer [--pid <PID>] [--launch <path/to/sh2pc.exe>] [--vanilla]"
+  sh2-retail-bridge trainer    [--pid <PID>] [--launch <path/to/sh2pc.exe>] [--vanilla]
+  sh2-retail-bridge effect2    [--pid <PID>] [--filter <substr>] [--json]
+  sh2-retail-bridge flags      [--pid <PID>] (--bit <N|0xHEX> | --only-set) [--set <0|1> --arm-write]
+  sh2-retail-bridge item-flag  [--pid <PID>] [--bit <N|0xHEX>] [--set <0|1> --arm-write]
+  sh2-retail-bridge warp       --arm-write [--pid <PID>] (--stage <1..58> --pos <x,y,z> [--yaw <rad>] | --report <telemetry.json>) [--in-place]
+  sh2-retail-bridge set-hp     --arm-write [--pid <PID>] (--player | --slot <0..31>) --hp <f32>
+  sh2-retail-bridge set-camera --arm-write [--pid <PID>] --eye <x,y,z> --target <x,y,z> [--fov <scr_z>]
+  sh2-retail-bridge flashlight --arm-write [--pid <PID>] <on|off>"
     );
 }

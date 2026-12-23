@@ -173,7 +173,7 @@ impl MemoryReader for LinuxProcessReader {
             let err = std::io::Error::last_os_error();
             let reason = if err.raw_os_error() == Some(libc::EPERM) {
                 format!(
-                    "{err} (hint: launch via `sh2-retail-bridge --launch <sh2pc.exe>` to work under Yama ptrace_scope=1)"
+                    "{err} (Yama ptrace_scope=1 blocks reading Wine-reparented sh2pc.exe; run `sudo setcap cap_sys_ptrace=eip <sh2-retail-bridge>` or `sudo sysctl -w kernel.yama.ptrace_scope=0`)"
                 )
             } else {
                 err.to_string()

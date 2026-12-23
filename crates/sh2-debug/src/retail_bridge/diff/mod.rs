@@ -103,6 +103,23 @@ impl Default for TraceDiffTolerances {
     }
 }
 
+impl TraceDiffTolerances {
+    /// Preset scoped to the subsystems directly driven by headless [`sh2_core::SimulationCore`]
+    /// (player position, yaw, `vc_calc` camera eye/target/FOV, and stage/room ID), disabling
+    /// checks for subsystems not instantiated in standalone `SimulationCore` replay (enemy AI,
+    /// BGM/SE mixer, `Effect2` pool).
+    #[must_use]
+    pub fn simulation_core_headless() -> Self {
+        Self {
+            check_enemies: false,
+            check_audio_bgm: false,
+            check_audio_se: false,
+            check_effect2: false,
+            ..Self::default()
+        }
+    }
+}
+
 /// Engine subsystem that diverged between retail `sh2pc.exe` and headless `sh2-core`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum TraceSubsystem {

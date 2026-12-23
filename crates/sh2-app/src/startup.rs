@@ -224,30 +224,41 @@ pub(crate) fn handle_cli_early_exit_commands(cli_args: &CliArgs) {
         };
         let cfg = match cli_args.diff_trace_config_path {
             Some(ref cfg_path) => {
-                sh2_core::config::AppConfig::load_from_file(std::path::Path::new(cfg_path))
+                let raw = match std::fs::read_to_string(cfg_path) {
+                    Ok(s) => s,
+                    Err(err) => {
+                        eprintln!("Failed to read --diff-config `{cfg_path}`: {err}");
+                        std::process::exit(1);
+                    }
+                };
+                match serde_json::from_str::<sh2_core::config::AppConfig>(&raw) {
+                    Ok(c) => c,
+                    Err(err) => {
+                        eprintln!("Invalid JSON in --diff-config `{cfg_path}`: {err}");
+                        std::process::exit(1);
+                    }
+                }
             }
             None => strict_vanilla_parity_config(),
         };
-        let mut tol = TraceDiffTolerances::default();
-        if let Some(v) = cli_args
-            .diff_trace_pos_tol_mm
-            .as_deref()
-            .and_then(|s| s.parse::<f32>().ok())
-        {
-            tol.pos_mm = v;
+        let parse_non_neg_tol = |flag: &str, raw: &str| -> f32 {
+            match raw.parse::<f32>() {
+                Ok(v) if v.is_finite() && v >= 0.0 => v,
+                _ => {
+                    eprintln!("Invalid {flag} value `{raw}` (expected finite non-negative float)");
+                    std::process::exit(1);
+                }
+            }
+        };
+        let mut tol = TraceDiffTolerances::simulation_core_headless();
+        if let Some(ref raw) = cli_args.diff_trace_pos_tol_mm {
+            tol.pos_mm = parse_non_neg_tol("--diff-pos-tol", raw);
         }
-        if let Some(v) = cli_args
-            .diff_trace_yaw_tol_deg
-            .as_deref()
-            .and_then(|s| s.parse::<f32>().ok())
-        {
-            tol.yaw_deg = v;
+        if let Some(ref raw) = cli_args.diff_trace_yaw_tol_deg {
+            tol.yaw_deg = parse_non_neg_tol("--diff-yaw-tol", raw);
         }
-        if let Some(v) = cli_args
-            .diff_trace_cam_tol_mm
-            .as_deref()
-            .and_then(|s| s.parse::<f32>().ok())
-        {
+        if let Some(ref raw) = cli_args.diff_trace_cam_tol_mm {
+            let v = parse_non_neg_tol("--diff-cam-tol", raw);
             tol.camera_eye_mm = v;
             tol.camera_target_mm = v;
         }
@@ -262,11 +273,16 @@ pub(crate) fn handle_cli_early_exit_commands(cli_args: &CliArgs) {
             Ok(report) => {
                 print!("{report}");
                 if let Some(ref json_out) = cli_args.diff_trace_json_out {
-                    if let Ok(json) = serde_json::to_string_pretty(&report) {
-                        if let Err(err) = std::fs::write(json_out, json) {
-                            eprintln!("Failed to write diff JSON to `{json_out}`: {err}");
+                    let json = match serde_json::to_string_pretty(&report) {
+                        Ok(j) => j,
+                        Err(err) => {
+                            eprintln!("Failed to serialize diff report JSON: {err}");
                             std::process::exit(1);
                         }
+                    };
+                    if let Err(err) = std::fs::write(json_out, json) {
+                        eprintln!("Failed to write diff JSON to `{json_out}`: {err}");
+                        std::process::exit(1);
                     }
                 }
                 std::process::exit(if report.passed { 0 } else { 1 });

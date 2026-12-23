@@ -90,10 +90,35 @@ pub struct RetailCaptureManifest {
     pub entries: Vec<CapturedReferenceEntry>,
 }
 
-/// Load a [`WarpCapturePlan`] from a JSON file.
+/// Validate that `target_id` is non-empty and contains only safe filename characters
+/// (`[A-Za-z0-9_-]`), preventing path traversal (`../`) and shell metacharacter injection.
+pub fn validate_target_id(target_id: &str) -> Result<()> {
+    if target_id.is_empty()
+        || !target_id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+    {
+        return Err(BridgeError::InvalidArgs(format!(
+            "invalid target_id `{target_id}` (only ASCII alphanumeric, `_`, and `-` allowed)"
+        )));
+    }
+    Ok(())
+}
+
+/// Safely quote a path string for POSIX `sh -c` interpolation (`'...'` with `'\''` escaping).
+#[must_use]
+pub fn posix_shell_quote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "'\\''"))
+}
+
+/// Load and validate a [`WarpCapturePlan`] from a JSON file.
 pub fn load_plan_from_json(path: &Path) -> Result<WarpCapturePlan> {
     let text = std::fs::read_to_string(path)?;
-    Ok(serde_json::from_str(&text)?)
+    let plan: WarpCapturePlan = serde_json::from_str(&text)?;
+    for target in &plan.targets {
+        validate_target_id(&target.target_id)?;
+    }
+    Ok(plan)
 }
 
 /// Minimal view of `reports/sweep/report.json` entries used to build a matching retail capture plan.
@@ -392,18 +417,21 @@ pub fn dispatch_warp_capture(args: &[String]) -> Result<()> {
         )?;
         std::thread::sleep(Duration::from_millis(plan.settle_ms));
 
+        let post_warp = poller.poll_snapshot(&reader, idx as u64, 0)?;
         if let (Some(eye), Some(tgt)) = (target.camera_eye_mm, target.camera_target_mm) {
-            let fov = target.camera_fov.unwrap_or(cur.camera.fov);
+            let fov = target.camera_fov.unwrap_or(post_warp.camera.fov);
             write_camera_pose(&writer, &addrs, eye, tgt, fov)?;
             std::thread::sleep(Duration::from_millis(120));
         }
 
         let settled = poller.poll_snapshot(&reader, idx as u64, 0)?;
+        validate_target_id(&target.target_id)?;
         let png_file = format!("{}_retail.png", target.target_id);
         let png_path = out_dir.join(&png_file);
 
         if let Some(ref tpl) = capture_cmd_tpl {
-            let cmd_str = tpl.replace("{out}", &png_path.display().to_string());
+            let quoted_out = posix_shell_quote(&png_path.display().to_string());
+            let cmd_str = tpl.replace("{out}", &quoted_out);
             let status = Command::new("sh").arg("-c").arg(&cmd_str).status()?;
             if !status.success() {
                 return Err(BridgeError::InvalidArgs(format!(

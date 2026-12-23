@@ -103,11 +103,17 @@ fn vanilla_parity_guard_accepts_ps2_authentic_and_rejects_modern_overrides() {
 
     let mut single_override = strict_vanilla_parity_config();
     single_override.game.enable_foot_ik = true;
+    single_override.game.enable_sh2ee_world_fixes = true;
     single_override.controls.default_camera_mode = GameplayCameraMode::OverTheShoulder;
+    single_override.controls.widescreen_rail_clearance =
+        sh2_core::widescreen_rail::WidescreenClearanceMode::DynamicAspectScaled;
+    single_override.controls.combat_input_mode =
+        sh2_core::config::CombatInputMode::NativeZeroLatency;
     single_override.video.fog_quality = FogQuality::ModernVolumetric;
+    single_override.debug.instant_room_transitions = true;
     let err = validate_vanilla_parity_config(&single_override).expect_err("must reject overrides");
     match err {
-        TraceDiffError::VanillaParityViolation(v) => assert_eq!(v.len(), 3),
+        TraceDiffError::VanillaParityViolation(v) => assert_eq!(v.len(), 7),
         other => panic!("unexpected error: {other:?}"),
     }
 }

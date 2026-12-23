@@ -176,7 +176,7 @@ pub fn compare_frame(
     let mut yaw_err_deg = 0.0f32;
     if let Some(ref player) = retail.player {
         pos_err_mm = vec3_dist_mm(player.pos_mm, port.player_pos_mm);
-        if pos_err_mm > tol.pos_mm {
+        if exceeds_tol(pos_err_mm, tol.pos_mm) {
             divs.push(FrameDivergence {
                 frame_idx,
                 elapsed_ms,
@@ -189,7 +189,7 @@ pub fn compare_frame(
         }
 
         yaw_err_deg = shortest_angle_delta_deg(player.yaw_rad, port.player_yaw_rad);
-        if yaw_err_deg > tol.yaw_deg {
+        if exceeds_tol(yaw_err_deg, tol.yaw_deg) {
             divs.push(FrameDivergence {
                 frame_idx,
                 elapsed_ms,
@@ -206,7 +206,7 @@ pub fn compare_frame(
     let mut cam_eye_err_mm = 0.0f32;
     if tol.check_camera {
         cam_eye_err_mm = vec3_dist_mm(retail.camera.eye_mm, port.camera_eye_mm);
-        if cam_eye_err_mm > tol.camera_eye_mm {
+        if exceeds_tol(cam_eye_err_mm, tol.camera_eye_mm) {
             divs.push(FrameDivergence {
                 frame_idx,
                 elapsed_ms,
@@ -219,7 +219,7 @@ pub fn compare_frame(
         }
 
         let target_err_mm = vec3_dist_mm(retail.camera.target_mm, port.camera_target_mm);
-        if target_err_mm > tol.camera_target_mm {
+        if exceeds_tol(target_err_mm, tol.camera_target_mm) {
             divs.push(FrameDivergence {
                 frame_idx,
                 elapsed_ms,
@@ -233,7 +233,7 @@ pub fn compare_frame(
 
         if retail.camera.fov > 0.0 {
             let fov_err = (retail.camera.fov - port.camera_fov_scr_z).abs();
-            if fov_err > tol.camera_fov_scr_z {
+            if exceeds_tol(fov_err, tol.camera_fov_scr_z) {
                 divs.push(FrameDivergence {
                     frame_idx,
                     elapsed_ms,
@@ -274,7 +274,7 @@ pub fn compare_frame(
                     });
                 }
                 let hp_err = (r.hp - p.hp).abs();
-                if hp_err > tol.enemy_hp {
+                if exceeds_tol(hp_err, tol.enemy_hp) {
                     divs.push(FrameDivergence {
                         frame_idx,
                         elapsed_ms,
@@ -417,7 +417,7 @@ pub fn run_headless_trace_diff(
         }
         prev_input = retail.input.as_ref();
 
-        let port_state = extract_port_frame_state(&sim, retail.room_id);
+        let port_state = extract_port_frame_state(&sim);
         let (frame_divs, pos_err, yaw_err, cam_err) = compare_frame(retail, &port_state, tol);
         max_pos_err_mm = max_pos_err_mm.max(pos_err);
         max_yaw_err_deg = max_yaw_err_deg.max(yaw_err);
@@ -447,14 +447,9 @@ pub fn run_headless_trace_diff(
     })
 }
 
-fn extract_port_frame_state(sim: &SimulationCore, fallback_room_id: u32) -> PortFrameState {
+fn extract_port_frame_state(sim: &SimulationCore) -> PortFrameState {
     let cam = &sim.camera.curr_snapshot;
-    let resolved = sh2_core::fog::room_id_from_stage_code(&sim.scenario.current_room);
-    let room_id = if resolved != 0 {
-        resolved
-    } else {
-        fallback_room_id
-    };
+    let room_id = sh2_core::fog::room_id_from_stage_code(&sim.scenario.current_room);
     PortFrameState {
         room_id,
         player_pos_mm: sim.scenario.player_position.to_array(),
@@ -467,6 +462,11 @@ fn extract_port_frame_state(sim: &SimulationCore, fallback_room_id: u32) -> Port
         active_se_ids: Vec::new(),
         active_effect2_class_ids: Vec::new(),
     }
+}
+
+#[inline]
+fn exceeds_tol(err: f32, tol: f32) -> bool {
+    !err.is_finite() || err > tol
 }
 
 fn vec3_dist_mm(a: [f32; 3], b: [f32; 3]) -> f32 {

@@ -134,8 +134,8 @@ pub fn compare_png_pair(retail_path: &Path, sweep_path: &Path) -> Result<ImageDi
     })
 }
 
-/// Compare every `<target_id>_retail.png` in `retail_dir` against matching PNGs in `sweep_dir`
-/// (`<target_id>_vanilla.png`, `<target_id>_vanilla_strip.png`, or `<target_id>.png`).
+/// Compare every `<target_id>_retail.png` in `retail_dir` against matching Vanilla PS2 PNGs in
+/// `sweep_dir` (`<target_id>_vanilla.png` or `<target_id>.png`).
 pub fn compare_retail_against_sweep_dir(
     retail_dir: &Path,
     sweep_dir: &Path,
@@ -157,7 +157,6 @@ pub fn compare_retail_against_sweep_dir(
         let candidates = [
             sweep_dir.join(format!("{target_id}_vanilla.png")),
             sweep_dir.join(format!("{target_id}.png")),
-            sweep_dir.join(format!("{target_id}_enhanced.png")),
         ];
         let Some(sweep_path) = candidates.into_iter().find(|p| p.is_file()) else {
             continue;

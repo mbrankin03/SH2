@@ -103,3 +103,17 @@ fn compares_identical_and_shifted_png_pairs_and_sweep_directory() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn rejects_unsafe_target_ids_and_quotes_shell_paths() {
+    use super::{posix_shell_quote, validate_target_id};
+
+    assert!(validate_target_id("er01_restroom-1").is_ok());
+    assert!(validate_target_id("").is_err());
+    assert!(validate_target_id("../evil").is_err());
+    assert!(validate_target_id("er01;rm -rf /").is_err());
+    assert_eq!(
+        posix_shell_quote("/tmp/a b/it's.png"),
+        "'/tmp/a b/it'\\''s.png'"
+    );
+}

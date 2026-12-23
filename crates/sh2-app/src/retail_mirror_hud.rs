@@ -14,7 +14,7 @@ use sh2_core::config::AppConfig;
 use sh2_core::cutscene::CutsceneCameraSnapshot;
 use sh2_debug::{
     build_config_for_mirror_mode, compute_mirror_deltas, format_mirror_hud_lines,
-    MirrorCameraSource, MirrorVisualMode, RetailMirrorReceiver,
+    MirrorCameraSource, MirrorVisualMode, RetailMirrorReceiver, RetailParityBundleData,
 };
 use winit::keyboard::KeyCode;
 
@@ -277,4 +277,43 @@ pub(crate) fn handle_retail_mirror_key(
         }
         _ => false,
     }
+}
+
+/// Return a 1:1 retail player `.anm` frame cursor `(frame_a, frame_b, frac)` when `--mirror-retail`
+/// is active and the latest retail packet reports a valid base-layer `SubCharacter` animation
+/// frame (`FUN_00539360` / `FUN_00539480`, `SH2-402`).
+pub(crate) fn active_mirror_player_anim_cursor(state: &AppState) -> Option<(u32, u32, f32)> {
+    let mirror = state.retail_mirror.as_ref()?;
+    let pkt = mirror.receiver.latest()?;
+    let player = pkt.snapshot.player.as_ref()?;
+    let abs = player.anim_frame_abs;
+    if !abs.is_finite() || abs < 0.0 || (player.anim_clip_id == 0 && abs == 0.0) {
+        return None;
+    }
+    let f0 = abs.floor() as u32;
+    let frac = (abs - f0 as f32).clamp(0.0, 1.0);
+    Some((f0, f0.saturating_add(1), frac))
+}
+
+/// Snapshot the active retail mirror packet and live comparison deltas for attachment to an `F10`
+/// Playtest Bug Reporter bundle (`SH2-402`).
+pub(crate) fn build_retail_parity_bundle_data(state: &AppState) -> Option<RetailParityBundleData> {
+    let mirror = state.retail_mirror.as_ref()?;
+    let pkt = mirror.receiver.latest()?.clone();
+    let (local_pos, _) = state.sim_core.interpolated_player_pose(1.0);
+    let cam_snap = state.sim_core.active_camera_snapshot(1.0);
+    let deltas = compute_mirror_deltas(
+        &pkt,
+        local_pos.to_array(),
+        cam_snap.eye.to_array(),
+        cam_snap.fov_y.to_degrees(),
+        state.active_fog_telemetry.fog_near_mm,
+        state.active_fog_telemetry.fog_far_mm,
+    );
+    Some(RetailParityBundleData {
+        visual_mode: mirror.receiver.visual_mode().hud_badge().to_string(),
+        camera_source: mirror.receiver.camera_source().label().to_string(),
+        deltas,
+        retail_packet: pkt,
+    })
 }

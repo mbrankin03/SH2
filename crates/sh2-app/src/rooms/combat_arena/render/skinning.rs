@@ -125,6 +125,7 @@ pub(super) fn evaluate_player_skinning(
     let auth_player_pos = state.sim_core.scenario.player_position;
     let auth_player_yaw = state.sim_core.scenario.player_yaw;
 
+    let mirror_anim_cursor = crate::retail_mirror_hud::active_mirror_player_anim_cursor(state);
     let mut active_char = if state.active_maria {
         state.maria.as_mut().or(state.character.as_mut())
     } else {
@@ -135,16 +136,24 @@ pub(super) fn evaluate_player_skinning(
     type Mat4Row = [[f32; 4]; 4];
     let mut weapon_attach_world: Option<(Mat4Row, Mat4Row)> = None;
     if let Some(ref mut c) = active_char {
-        let (prev_cursor, cur_cursor, blend) = state
-            .sim_core
-            .animation
-            .evaluate_blended_cursor_at_alpha(alpha);
+        let (prev_cursor, cur_cursor, blend) = if let Some(mirror_cur) = mirror_anim_cursor {
+            (None, mirror_cur, 1.0)
+        } else {
+            state
+                .sim_core
+                .animation
+                .evaluate_blended_cursor_at_alpha(alpha)
+        };
 
-        let active_anm = active_stage_anm_overlay
-            .or(active_weapon_anm_rel)
-            .and_then(|rel| state.james_anm_cache.get(rel))
-            .and_then(|opt| opt.as_ref())
-            .unwrap_or(&c.anm);
+        let active_anm = if mirror_anim_cursor.is_some() {
+            &c.anm
+        } else {
+            active_stage_anm_overlay
+                .or(active_weapon_anm_rel)
+                .and_then(|rel| state.james_anm_cache.get(rel))
+                .and_then(|opt| opt.as_ref())
+                .unwrap_or(&c.anm)
+        };
 
         let frame_count = active_anm.frames.len();
         if frame_count > 0 {

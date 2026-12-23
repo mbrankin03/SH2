@@ -37,6 +37,9 @@ fn phase0_v10_reference_addrs() -> ResolvedAddresses {
         stage_id: 0x01DB_BF80,
         room_id: 0x01FB_7DAC,
         event_index: 0x0093_2178,
+        stage_load_substep: 0x0093_217C,
+        warp_spawn_pos: 0x01DB_9610,
+        warp_spawn_yaw: 0x01DB_961C,
         transition_state: 0x01F7_D490,
         chapter_id: 0x01DB_C00C,
         action_difficulty: 0x01DB_BFF4,
@@ -69,6 +72,9 @@ fn phase0_v10_reference_addrs() -> ResolvedAddresses {
         se_2d_manage_data: 0x01D7_EBD8,
         se_3d_channel_max: 0x01F8_0BA0,
         se_3d_channel_number: 0x01D7_EABC,
+        effect2_object_group_info: 0x0096_35B0,
+        effect2_hierarchy_heads: 0x0096_34C8,
+        effect2_instance_table: 0x0095_62F8,
     }
 }
 
@@ -204,6 +210,78 @@ fn subchar_active_list_handles_cycle_without_infinite_loop() {
     let poller = RetailPoller::new(addrs);
     let snap = poller.poll_snapshot(&mem, 0, 0).expect("cycle-safe poll");
     assert_eq!(snap.actors.len(), 2);
+}
+
+#[test]
+fn polls_effect2_pool_and_subchar_animation_frame() {
+    use sh2_retail_bridge::signatures::{
+        ANIME_TABLE_OFF_ID, ANIME_TABLE_OFF_START_FRAME, EFFECT2_CLASS_COUNT,
+        EFFECT2_GROUP_OFF_INITIALIZED, EFFECT2_INSTANCE_MAX, EFFECT2_INSTANCE_STRIDE,
+        EFFECT2_INST_OFF_CLASS_ID, EFFECT2_INST_OFF_HANDLE, EFFECT2_INST_OFF_NEXT,
+        EFFECT2_INST_OFF_POS, EFFECT2_INST_OFF_TIMER, SUBCHAR_OFF_ANIM_FRAME_Q12,
+        SUBCHAR_OFF_ANIM_KEYFRAME_A, SUBCHAR_OFF_ANIM_TABLE_PTR,
+    };
+
+    let addrs = phase0_v10_reference_addrs();
+    let mut mem = build_populated_mock_memory(&addrs);
+
+    // SubCharacter base-layer animation (clip 0x0161, start_frame 100, keyframe 112.5)
+    let james_va = addrs.subchar_pool_base;
+    let anime_entry_va = 0x006C_E8DCu32;
+    mem.write_u32(addrs.player_ptr, james_va);
+    mem.write_u32(addrs.subchar_active_head, james_va);
+    mem.write_u32(james_va + SUBCHAR_OFF_ANIM_FRAME_Q12, (112 << 12) | 0x800);
+    mem.write_bytes(
+        james_va + SUBCHAR_OFF_ANIM_KEYFRAME_A,
+        &112u16.to_le_bytes(),
+    );
+    mem.write_u32(james_va + SUBCHAR_OFF_ANIM_TABLE_PTR, anime_entry_va);
+    mem.write_bytes(
+        anime_entry_va + ANIME_TABLE_OFF_ID,
+        &0x0161i16.to_le_bytes(),
+    );
+    mem.write_bytes(
+        anime_entry_va + ANIME_TABLE_OFF_START_FRAME,
+        &100u16.to_le_bytes(),
+    );
+
+    // Effect2 pool: initialized = 1, class 23 (Water_00) has 1 active instance
+    mem.write_u32(
+        addrs.effect2_object_group_info + EFFECT2_GROUP_OFF_INITIALIZED,
+        1,
+    );
+    mem.insert(
+        addrs.effect2_hierarchy_heads,
+        vec![0u8; EFFECT2_CLASS_COUNT * 4],
+    );
+    mem.insert(
+        addrs.effect2_instance_table,
+        vec![0u8; EFFECT2_INSTANCE_MAX * EFFECT2_INSTANCE_STRIDE as usize],
+    );
+    let inst_va = addrs.effect2_instance_table + 5 * EFFECT2_INSTANCE_STRIDE;
+    mem.write_u32(addrs.effect2_hierarchy_heads + 23 * 4, inst_va);
+    mem.write_u32(inst_va + EFFECT2_INST_OFF_CLASS_ID, 23);
+    mem.write_u32(inst_va + EFFECT2_INST_OFF_HANDLE, 42);
+    mem.write_f32(inst_va + EFFECT2_INST_OFF_POS, 1200.0);
+    mem.write_f32(inst_va + EFFECT2_INST_OFF_POS + 4, -500.0);
+    mem.write_f32(inst_va + EFFECT2_INST_OFF_POS + 8, 3400.0);
+    mem.write_f32(inst_va + EFFECT2_INST_OFF_TIMER, 1.25);
+    mem.write_u32(inst_va + EFFECT2_INST_OFF_NEXT, 0);
+
+    let poller = RetailPoller::new(addrs);
+    let snap = poller.poll_snapshot(&mem, 1, 16).expect("poll snapshot");
+    let player = snap.player.expect("player");
+    assert_eq!(player.anim_clip_id, 0x0161);
+    assert!((player.anim_frame_abs - 112.5).abs() < 1e-4);
+    assert!((player.anim_frame_rel - 12.5).abs() < 1e-4);
+
+    let fx = poller.poll_effect2(&mem).expect("poll effect2");
+    assert_eq!(fx.len(), 1);
+    assert_eq!(fx[0].class_id, 23);
+    assert_eq!(fx[0].class_name, "Water_00");
+    assert_eq!(fx[0].handle, 42);
+    assert_eq!(fx[0].pos_mm, [1200.0, -500.0, 3400.0]);
+    assert!((fx[0].timer_s - 1.25).abs() < 1e-6);
 }
 
 fn build_populated_mock_memory(addrs: &ResolvedAddresses) -> MockMemory {

@@ -99,6 +99,7 @@ pub(crate) fn build_bug_report_telemetry(
     telemetry.wgpu_backend = format!("{:?}", adapter_info.backend);
     telemetry.window_size = [state.surface_config.width, state.surface_config.height];
     telemetry.options = state.menu_ctrl.options_menu.original_config.clone();
+    telemetry.retail_parity = crate::retail_mirror_hud::build_retail_parity_bundle_data(state);
 
     telemetry
 }

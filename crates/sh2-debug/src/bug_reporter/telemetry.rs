@@ -204,6 +204,10 @@ pub struct BugReportTelemetry {
     pub panic_message: Option<String>,
     /// Panic source file/line/column (populated only for `BugReportKind::Crash`).
     pub panic_location: Option<String>,
+    /// Optional retail mirror snapshot + live parity deltas attached when `F10` is pressed
+    /// during `--mirror-retail` (`SH2-402`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retail_parity: Option<crate::retail_bridge::RetailParityBundleData>,
 }
 
 impl Default for BugReportTelemetry {
@@ -251,6 +255,7 @@ impl Default for BugReportTelemetry {
             options: AppConfig::default(),
             panic_message: None,
             panic_location: None,
+            retail_parity: None,
         }
     }
 }

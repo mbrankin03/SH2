@@ -134,6 +134,16 @@ pub fn write_bug_report_bundle(
         source,
     })?;
 
+    // 1b. retail_snapshot.json (Parity-Aware F10 bundle when --mirror-retail is active, SH2-402)
+    if let Some(ref retail_parity) = final_telemetry.retail_parity {
+        let retail_path = bundle_dir.join("retail_snapshot.json");
+        let retail_json = serde_json::to_string_pretty(retail_parity)?;
+        fs::write(&retail_path, retail_json).map_err(|source| BugReportError::Io {
+            path: retail_path,
+            source,
+        })?;
+    }
+
     // 2. logs.txt
     let logs_path = bundle_dir.join("logs.txt");
     let logs_body = if logs.is_empty() {

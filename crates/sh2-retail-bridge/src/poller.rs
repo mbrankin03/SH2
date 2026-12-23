@@ -2,11 +2,17 @@
 
 use crate::process::MemoryReader;
 use crate::schema::{
-    RetailActorSnapshot, RetailAudioSnapshot, RetailCameraSnapshot, RetailFogSnapshot,
-    RetailFrameSnapshot, RetailSe2dChannel, RetailSe3dChannel,
+    RetailActorSnapshot, RetailAudioSnapshot, RetailCameraSnapshot, RetailEffect2Instance,
+    RetailFogSnapshot, RetailFrameSnapshot, RetailSe2dChannel, RetailSe3dChannel,
 };
 use crate::signatures::{
-    ResolvedAddresses, SE_2D_SLOTS, SE_2D_STRIDE, SE_3D_SLOTS, SE_3D_STRIDE, SUBCHAR_OFF_DAMAGE,
+    effect2_class_name, ResolvedAddresses, ANIME_TABLE_OFF_ID, ANIME_TABLE_OFF_START_FRAME,
+    EFFECT2_CLASS_COUNT, EFFECT2_GROUP_OFF_INITIALIZED, EFFECT2_INSTANCE_MAX,
+    EFFECT2_INSTANCE_STRIDE, EFFECT2_INST_OFF_CLASS_ID, EFFECT2_INST_OFF_HANDLE,
+    EFFECT2_INST_OFF_NEXT, EFFECT2_INST_OFF_POS, EFFECT2_INST_OFF_TIMER, GAME_FLAG_BYTES,
+    ITEM_FLAG_BYTES, SE_2D_SLOTS, SE_2D_STRIDE, SE_3D_SLOTS, SE_3D_STRIDE,
+    SUBCHAR_OFF_ANIM_FRAME_Q12, SUBCHAR_OFF_ANIM_KEYFRAME_A, SUBCHAR_OFF_ANIM_PREV_TABLE_PTR,
+    SUBCHAR_OFF_ANIM_TABLE_PTR, SUBCHAR_OFF_ANIM_TRANSITION_STATE, SUBCHAR_OFF_DAMAGE,
     SUBCHAR_OFF_HP, SUBCHAR_OFF_INDEX, SUBCHAR_OFF_KIND, SUBCHAR_OFF_NEXT, SUBCHAR_OFF_POS,
     SUBCHAR_OFF_ROT, SUBCHAR_OFF_STATUS, SUBCHAR_POOL_SLOTS, SUBCHAR_STRIDE,
 };
@@ -72,7 +78,7 @@ impl RetailPoller {
             base_rgb: mem.read_u32(a.original_env_fog_rgb)?,
             speed: mem.read_f32(a.fog_speed)?,
         };
-        let audio = self.read_audio(mem)?;
+        let audio = self.poll_audio_only(mem)?;
 
         Ok(RetailFrameSnapshot {
             frame_idx,
@@ -99,30 +105,8 @@ impl RetailPoller {
         })
     }
 
-    fn is_valid_subchar_va(&self, va: u32) -> bool {
-        let base = self.addrs.subchar_pool_base;
-        let end = base.saturating_add((SUBCHAR_POOL_SLOTS as u32) * SUBCHAR_STRIDE);
-        va >= base && va < end && (va - base).is_multiple_of(SUBCHAR_STRIDE)
-    }
-
-    fn read_active_actors<M: MemoryReader>(&self, mem: &M) -> Result<Vec<RetailActorSnapshot>> {
-        let mut actors = Vec::new();
-        let mut cursor = mem.read_u32(self.addrs.subchar_active_head)?;
-        let mut visited = [false; SUBCHAR_POOL_SLOTS];
-
-        while self.is_valid_subchar_va(cursor) {
-            let slot = ((cursor - self.addrs.subchar_pool_base) / SUBCHAR_STRIDE) as usize;
-            if visited[slot] {
-                break;
-            }
-            visited[slot] = true;
-            actors.push(read_subchar(mem, cursor)?);
-            cursor = mem.read_u32(cursor.wrapping_add(SUBCHAR_OFF_NEXT))?;
-        }
-        Ok(actors)
-    }
-
-    fn read_audio<M: MemoryReader>(&self, mem: &M) -> Result<RetailAudioSnapshot> {
+    /// Poll only the small 2D/3D SFX tables (suitable for 120 Hz event logging in the Trainer UI).
+    pub fn poll_audio_only<M: MemoryReader>(&self, mem: &M) -> Result<RetailAudioSnapshot> {
         let se_3d_active_count = mem.read_i32(self.addrs.se_3d_channel_number)?;
         let mut se_3d_channels = Vec::new();
         for slot in 0..SE_3D_SLOTS {
@@ -166,6 +150,123 @@ impl RetailPoller {
             se_2d_channels,
         })
     }
+
+    /// Read the full `GameFlagBitfield` (`ev_flag`, 1024 bytes = 8192 bits, `0x01F7A9E0`).
+    pub fn poll_game_flags<M: MemoryReader>(&self, mem: &M) -> Result<[u8; GAME_FLAG_BYTES]> {
+        let mut buf = [0u8; GAME_FLAG_BYTES];
+        mem.read_bytes(self.addrs.game_flag_bitfield, &mut buf)?;
+        Ok(buf)
+    }
+
+    /// Read the `ItemFlagBitfield` (32 bytes = 256 bits, `0x01F7A7E0`).
+    pub fn poll_item_flags<M: MemoryReader>(&self, mem: &M) -> Result<[u8; ITEM_FLAG_BYTES]> {
+        let mut buf = [0u8; ITEM_FLAG_BYTES];
+        mem.read_bytes(self.addrs.item_flag_bitfield, &mut buf)?;
+        Ok(buf)
+    }
+
+    /// Poll all active `Effect2` (`hh_class_manager`, `FUN_004cabb0`) instances across all 57
+    /// classes by walking `effect2_hierarchy_heads[0..0x39]`.
+    pub fn poll_effect2<M: MemoryReader>(&self, mem: &M) -> Result<Vec<RetailEffect2Instance>> {
+        let init_va = self
+            .addrs
+            .effect2_object_group_info
+            .wrapping_add(EFFECT2_GROUP_OFF_INITIALIZED);
+        if mem.read_u32(init_va)? == 0 {
+            return Ok(Vec::new());
+        }
+
+        let pool_base = self.addrs.effect2_instance_table;
+        let pool_end =
+            pool_base.saturating_add((EFFECT2_INSTANCE_MAX as u32) * EFFECT2_INSTANCE_STRIDE);
+
+        let mut head_bytes = [0u8; EFFECT2_CLASS_COUNT * 4];
+        mem.read_bytes(self.addrs.effect2_hierarchy_heads, &mut head_bytes)?;
+
+        let mut visited = [false; EFFECT2_INSTANCE_MAX];
+        let mut out = Vec::new();
+        for class_idx in 0..EFFECT2_CLASS_COUNT {
+            let mut cursor = u32::from_le_bytes([
+                head_bytes[class_idx * 4],
+                head_bytes[class_idx * 4 + 1],
+                head_bytes[class_idx * 4 + 2],
+                head_bytes[class_idx * 4 + 3],
+            ]);
+            while cursor >= pool_base
+                && cursor < pool_end
+                && (cursor - pool_base).is_multiple_of(EFFECT2_INSTANCE_STRIDE)
+            {
+                let slot = ((cursor - pool_base) / EFFECT2_INSTANCE_STRIDE) as usize;
+                if visited[slot] {
+                    break;
+                }
+                visited[slot] = true;
+
+                let class_id = mem.read_u32(cursor.wrapping_add(EFFECT2_INST_OFF_CLASS_ID))?;
+                let handle = mem.read_u32(cursor.wrapping_add(EFFECT2_INST_OFF_HANDLE))?;
+                let pos_mm = mem.read_f32_array::<3>(cursor.wrapping_add(EFFECT2_INST_OFF_POS))?;
+                let timer_s = mem.read_f32(cursor.wrapping_add(EFFECT2_INST_OFF_TIMER))?;
+                let next = mem.read_u32(cursor.wrapping_add(EFFECT2_INST_OFF_NEXT))?;
+
+                let class_name = if class_id < 48 {
+                    effect2_class_name(class_id).to_string()
+                } else {
+                    format!("Class_{class_id:02}")
+                };
+                out.push(RetailEffect2Instance {
+                    class_id,
+                    class_name,
+                    handle,
+                    pos_mm,
+                    timer_s,
+                });
+                cursor = next;
+            }
+        }
+        Ok(out)
+    }
+
+    /// Return the current active player `SubCharacter` virtual address if valid.
+    pub fn read_player_va<M: MemoryReader>(&self, mem: &M) -> Result<Option<u32>> {
+        let va = mem.read_u32(self.addrs.player_ptr)?;
+        Ok(self.is_valid_subchar_va(va).then_some(va))
+    }
+
+    /// Return the `SubCharacter` pool virtual address for a given slot index (`0..32`).
+    pub fn subchar_slot_va(&self, slot: i32) -> Option<u32> {
+        if (0..SUBCHAR_POOL_SLOTS as i32).contains(&slot) {
+            Some(
+                self.addrs
+                    .subchar_pool_base
+                    .wrapping_add((slot as u32) * SUBCHAR_STRIDE),
+            )
+        } else {
+            None
+        }
+    }
+
+    fn is_valid_subchar_va(&self, va: u32) -> bool {
+        let base = self.addrs.subchar_pool_base;
+        let end = base.saturating_add((SUBCHAR_POOL_SLOTS as u32) * SUBCHAR_STRIDE);
+        va >= base && va < end && (va - base).is_multiple_of(SUBCHAR_STRIDE)
+    }
+
+    fn read_active_actors<M: MemoryReader>(&self, mem: &M) -> Result<Vec<RetailActorSnapshot>> {
+        let mut actors = Vec::new();
+        let mut cursor = mem.read_u32(self.addrs.subchar_active_head)?;
+        let mut visited = [false; SUBCHAR_POOL_SLOTS];
+
+        while self.is_valid_subchar_va(cursor) {
+            let slot = ((cursor - self.addrs.subchar_pool_base) / SUBCHAR_STRIDE) as usize;
+            if visited[slot] {
+                break;
+            }
+            visited[slot] = true;
+            actors.push(read_subchar(mem, cursor)?);
+            cursor = mem.read_u32(cursor.wrapping_add(SUBCHAR_OFF_NEXT))?;
+        }
+        Ok(actors)
+    }
 }
 
 fn read_subchar<M: MemoryReader>(mem: &M, base_va: u32) -> Result<RetailActorSnapshot> {
@@ -177,6 +278,8 @@ fn read_subchar<M: MemoryReader>(mem: &M, base_va: u32) -> Result<RetailActorSna
     let pending_damage = mem.read_f32(base_va.wrapping_add(SUBCHAR_OFF_DAMAGE))?;
     let hp = mem.read_f32(base_va.wrapping_add(SUBCHAR_OFF_HP))?;
 
+    let (anim_clip_id, anim_frame_abs, anim_frame_rel) = read_subchar_anim(mem, base_va);
+
     Ok(RetailActorSnapshot {
         index,
         status,
@@ -185,5 +288,45 @@ fn read_subchar<M: MemoryReader>(mem: &M, base_va: u32) -> Result<RetailActorSna
         yaw_rad,
         hp,
         pending_damage,
+        anim_clip_id,
+        anim_frame_abs,
+        anim_frame_rel,
     })
+}
+
+/// Read base-layer skeletal animation clip ID and absolute/relative `.anm` frame from
+/// `SubCharacter + 0x220` (`FUN_00539360`, `FUN_00539480`, `FUN_005394f0`).
+fn read_subchar_anim<M: MemoryReader>(mem: &M, base_va: u32) -> (i16, f32, f32) {
+    let frame_q12 = mem
+        .read_u32(base_va.wrapping_add(SUBCHAR_OFF_ANIM_FRAME_Q12))
+        .unwrap_or(0);
+    let keyframe_a = mem
+        .read_u16(base_va.wrapping_add(SUBCHAR_OFF_ANIM_KEYFRAME_A))
+        .unwrap_or(0);
+    let trans_state = mem
+        .read_u8(base_va.wrapping_add(SUBCHAR_OFF_ANIM_TRANSITION_STATE))
+        .unwrap_or(0);
+    let table_ptr_off = if trans_state == 0x0A {
+        SUBCHAR_OFF_ANIM_PREV_TABLE_PTR
+    } else {
+        SUBCHAR_OFF_ANIM_TABLE_PTR
+    };
+    let table_ptr = mem
+        .read_u32(base_va.wrapping_add(table_ptr_off))
+        .unwrap_or(0);
+
+    let frac = (frame_q12 & 0x0FFF) as f32 / 4096.0;
+    let abs_frame = f32::from(keyframe_a) + frac;
+
+    if table_ptr < 0x0040_0000 {
+        return (0, abs_frame, 0.0);
+    }
+    let clip_id = mem
+        .read_i16(table_ptr.wrapping_add(ANIME_TABLE_OFF_ID))
+        .unwrap_or(0);
+    let start_frame = mem
+        .read_u16(table_ptr.wrapping_add(ANIME_TABLE_OFF_START_FRAME))
+        .unwrap_or(0);
+    let rel_frame = (f32::from(keyframe_a) - f32::from(start_frame)).max(0.0) + frac;
+    (clip_id, abs_frame, rel_frame)
 }

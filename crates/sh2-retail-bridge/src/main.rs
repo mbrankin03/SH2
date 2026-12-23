@@ -57,6 +57,7 @@ fn run() -> Result<()> {
         "inspect" => cmd_live(&args[1..], LiveMode::Inspect),
         "record" => cmd_live(&args[1..], LiveMode::Record),
         "mirror" => cmd_live(&args[1..], LiveMode::Mirror),
+        "trainer" | "ui" => cmd_trainer(&args[1..]),
         "-h" | "--help" | "help" => {
             print_usage();
             Ok(())
@@ -397,12 +398,55 @@ fn wait_for_first_poll(
     }
 }
 
+#[cfg(not(all(target_os = "linux", feature = "gui")))]
+fn cmd_trainer(_args: &[String]) -> Result<()> {
+    Err(BridgeError::UnsupportedPlatform)
+}
+
+#[cfg(all(target_os = "linux", feature = "gui"))]
+fn cmd_trainer(args: &[String]) -> Result<()> {
+    let mut pid_opt: Option<u32> = None;
+    let mut launch_path: Option<PathBuf> = None;
+    let mut disable_sh2ee = false;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--pid" => {
+                i += 1;
+                let v = args
+                    .get(i)
+                    .ok_or_else(|| BridgeError::InvalidArgs("--pid requires a value".into()))?;
+                pid_opt =
+                    Some(v.parse().map_err(|_| {
+                        BridgeError::InvalidArgs(format!("invalid --pid value `{v}`"))
+                    })?);
+            }
+            "--launch" => {
+                i += 1;
+                let v = args
+                    .get(i)
+                    .ok_or_else(|| BridgeError::InvalidArgs("--launch requires a path".into()))?;
+                launch_path = Some(PathBuf::from(v));
+            }
+            "--vanilla" => disable_sh2ee = true,
+            other => {
+                return Err(BridgeError::InvalidArgs(format!(
+                    "unrecognized flag `{other}`"
+                )));
+            }
+        }
+        i += 1;
+    }
+    sh2_retail_bridge::ui::launch_trainer_ui(pid_opt, launch_path, disable_sh2ee)
+}
+
 fn print_usage() {
     println!(
         "Usage:
   sh2-retail-bridge verify-pe <path/to/sh2pc.exe>
   sh2-retail-bridge inspect [--pid <PID> | --launch <path/to/sh2pc.exe>] [--vanilla] [--hz <30>] [--once | --frames <N>]
   sh2-retail-bridge record  --out <trace.jsonl> [--pid <PID> | --launch <path/to/sh2pc.exe>] [--vanilla] [--hz <60>] [--frames <N>]
-  sh2-retail-bridge mirror  [--target <127.0.0.1:47202>] [--pid <PID> | --launch <path/to/sh2pc.exe>] [--vanilla] [--hz <60>] [--frames <N>]"
+  sh2-retail-bridge mirror  [--target <127.0.0.1:47202>] [--pid <PID> | --launch <path/to/sh2pc.exe>] [--vanilla] [--hz <60>] [--frames <N>]
+  sh2-retail-bridge trainer [--pid <PID>] [--launch <path/to/sh2pc.exe>] [--vanilla]"
     );
 }

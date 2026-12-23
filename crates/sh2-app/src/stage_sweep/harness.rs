@@ -9,9 +9,14 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use glam::Vec3;
 use sh2_assets::{parse_cld, AssetPathResolver};
+use sh2_core::campaign::stage_runtime::evaluate_map_visibility_filter;
 use sh2_core::config::{OutdoorStreamingMode, WorldTextureQuality};
+use sh2_core::events::stageparts::{MapPartVisibilityFilter, StagePartsState};
+use sh2_core::scenario::ScenarioKind;
 use sh2_core::world::OutdoorTileStreamer;
+use sh2_core::SimulationCore;
 use sh2_renderer::mirror::PlanarMirrorSpec;
 use sh2_renderer::post::{PostUniforms, SmaaQuality};
 use sh2_renderer::{GpuMap, GpuOutdoorTilePool, MapDrawItem, RenderContext, RendererConfig};
@@ -206,6 +211,8 @@ impl HeadlessRoomHarness {
         let mirror_spec =
             PlanarMirrorSpec::for_room_and_gpu_map(u32::from(target.room_name_id), &gpu_map);
         self.ctx.set_planar_mirror(mirror_spec);
+        self.ctx
+            .set_map_visibility_filter(evaluate_sweep_visibility_filter(target, mode));
         self.configure_mode(mode);
 
         let draw_items = [MapDrawItem::new(&gpu_map, Some(&tex_bgs))];
@@ -220,6 +227,7 @@ impl HeadlessRoomHarness {
             Ok(seq) => seq,
             Err(err) => {
                 self.ctx.set_planar_mirror(None);
+                self.ctx.set_map_visibility_filter(None);
                 return (
                     make_error_entry(target, mode, err, t0.elapsed().as_secs_f64() * 1000.0),
                     0,
@@ -228,6 +236,7 @@ impl HeadlessRoomHarness {
             }
         };
         self.ctx.set_planar_mirror(None);
+        self.ctx.set_map_visibility_filter(None);
 
         let sample_frame = seq.frames.first().cloned();
         let frames_len = seq.frames.len();
@@ -292,10 +301,13 @@ impl HeadlessRoomHarness {
         }
 
         self.ctx.set_planar_mirror(None);
+        self.ctx
+            .set_map_visibility_filter(evaluate_sweep_visibility_filter(target, mode));
         self.configure_mode(mode);
         let mut draw_items = Vec::new();
         pool.collect_draw_items(&mut draw_items);
         if draw_items.is_empty() {
+            self.ctx.set_map_visibility_filter(None);
             return (
                 make_error_entry(
                     target,
@@ -323,12 +335,14 @@ impl HeadlessRoomHarness {
         ) {
             Ok(seq) => seq,
             Err(err) => {
+                self.ctx.set_map_visibility_filter(None);
                 return (
                     make_error_entry(target, mode, err, t0.elapsed().as_secs_f64() * 1000.0),
                     0,
                 );
             }
         };
+        self.ctx.set_map_visibility_filter(None);
         let frames_len = seq.frames.len();
         let entry = finalize_audit_entry(
             target,
@@ -343,4 +357,34 @@ impl HeadlessRoomHarness {
         );
         (entry, frames_len)
     }
+}
+
+/// Evaluates the 1:1 `SetDispOnOffMask` (`sh2pc.exe` `0x005b4760`) / `EvDispControlModelExec`
+/// (`0x004a2f60`) visibility filter for a sweep target using a clean default campaign state so
+/// mutually-exclusive coplanar `.map` `geo_id` variants (e.g. `ap42` TV-off/TV-on walls
+/// `0x0104`/`0x0105` and floors `0x0001`/`0x0002`) are never rendered simultaneously.
+fn evaluate_sweep_visibility_filter(
+    target: &SweepRoomTarget,
+    mode: VisualSweepMode,
+) -> Option<MapPartVisibilityFilter> {
+    let scenario = if target.stage_id >= 53 {
+        ScenarioKind::BornFromAWish
+    } else {
+        ScenarioKind::LetterFromSilentHeaven
+    };
+    let mut sim = SimulationCore::new(scenario);
+    sim.scenario.current_stage = target.stage_id;
+    sim.scenario.player_position = Vec3::from_array(target.spawn_pos_mm);
+    let mut stage_parts = StagePartsState::default();
+    evaluate_map_visibility_filter(
+        &sim,
+        &mut stage_parts,
+        target.stage_id,
+        target.room_name_id,
+        0,
+        0.0,
+        0.0,
+        mode == VisualSweepMode::Enhanced,
+        &[],
+    )
 }

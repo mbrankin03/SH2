@@ -7,7 +7,8 @@ use std::time::{Duration, Instant};
 use crate::retail_bridge::packet::{RetailMirrorPacket, RETAIL_MIRROR_SCHEMA_VERSION};
 use crate::retail_bridge::profile::{MirrorCameraSource, MirrorVisualMode};
 
-const STALE_TIMEOUT: Duration = Duration::from_secs(2);
+/// Duration after which a silent retail mirror stream is marked [`MirrorConnectionStatus::Stale`].
+pub const STALE_TIMEOUT: Duration = Duration::from_secs(2);
 const UDP_RECV_BUF_BYTES: usize = 65_535;
 
 /// Live connection state of the retail mirror UDP receiver.

@@ -50,6 +50,26 @@ jobs:
           python3 scripts/verify_decomp_symbols.py
           python3 scripts/check_orphaned_parity_helpers.py
 
+      - name: Verify Retail Bridge PE Signatures (SH2-400)
+        run: |
+          SH2PC="Silent-Hill-2-Restless-Dreams_Win_EN_Full-Rip/Silent Hill 2/sh2pc.exe"
+          if [ -f "$SH2PC" ]; then
+            cargo run --release -p sh2-retail-bridge -- verify-pe "$SH2PC"
+          else
+            echo "::warning::sh2pc.exe not found at $SH2PC; skipping PE signature verification"
+          fi
+
+      - name: Run Golden Trace Parity Diff (SH2-403)
+        env:
+          SH2_DATA: ${{ github.workspace }}/Silent-Hill-2-Restless-Dreams_Win_EN_Full-Rip/data
+        run: |
+          TRACE="${SH2_GOLDEN_TRACE:-/mnt/sh2/golden_traces/retail_trace.jsonl}"
+          if [ -f "$TRACE" ]; then
+            cargo run --release --bin sh2-app -- --diff-trace "$TRACE" --diff-out reports/golden_trace_diff.json
+          else
+            echo "No golden trace at $TRACE; skipping --diff-trace"
+          fi
+
       - name: Run Golden SSIM Visual Regression Gate (SH2-293)
         env:
           SH2_DATA: ${{ github.workspace }}/Silent-Hill-2-Restless-Dreams_Win_EN_Full-Rip/data

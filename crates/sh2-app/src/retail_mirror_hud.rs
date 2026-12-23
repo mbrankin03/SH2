@@ -1,0 +1,172 @@
+//! Thin `sh2-app` runtime hook for Live Retail Shadow Mirror (`--mirror-retail [port]`, `SH2-401`).
+//!
+//! All UDP packet parsing, `VanillaParity` profile isolation, and delta math live in
+//! `sh2_debug::retail_bridge`. This module only wires the receiver into `AppState`:
+//! - Forces `MirrorVisualMode::VanillaPs2` (`EnhancedPreset::Ps2Authentic`) on startup so modern
+//!   `native-upgrade` features never cause false parity diffs.
+//! - Applies mirrored retail player `(x, y, z, yaw)` via `sim_core.snap_player_transform`.
+//! - Supplies `CutsceneCameraSnapshot` from retail `vcWork` when `MirrorCameraSource::RetailMirrored`
+//!   is selected (`F12` toggles `RetailMirrored` ↔ `LocalVcCalc`).
+//! - Cycles the 3-way visual profile on `F11` (`VanillaPs2` → `Sh2eeMatched` → `ModernPreview`).
+
+use glam::Vec3;
+use sh2_core::config::AppConfig;
+use sh2_core::cutscene::CutsceneCameraSnapshot;
+use sh2_debug::{
+    build_config_for_mirror_mode, compute_mirror_deltas, format_mirror_hud_lines,
+    MirrorCameraSource, MirrorVisualMode, RetailMirrorReceiver,
+};
+use winit::keyboard::KeyCode;
+
+use crate::state::AppState;
+
+/// Runtime state attached to [`AppState`] when `--mirror-retail` is active.
+pub struct RetailMirrorRuntime {
+    /// Non-blocking UDP receiver bound to `127.0.0.1:<port>`.
+    pub receiver: RetailMirrorReceiver,
+    /// Snapshot of the user's saved `AppConfig` before `VanillaPs2` parity override was applied.
+    pub user_saved_config: AppConfig,
+    /// Last logged HUD status string (prevents spamming logs every frame).
+    last_hud_summary: String,
+    /// Last applied retail room ID (for logging room changes).
+    last_retail_room_id: Option<u32>,
+}
+
+/// Initialize [`RetailMirrorRuntime`] if `--mirror-retail` was requested, and override
+/// `startup_config` to strict [`MirrorVisualMode::VanillaPs2`] (`EnhancedPreset::Ps2Authentic`).
+pub(crate) fn init_retail_mirror(
+    port: Option<u16>,
+    startup_config: &mut AppConfig,
+) -> Option<RetailMirrorRuntime> {
+    let port = port?;
+    let user_saved_config = startup_config.clone();
+    *startup_config =
+        build_config_for_mirror_mode(MirrorVisualMode::VanillaPs2, &user_saved_config);
+    match RetailMirrorReceiver::bind(port) {
+        Ok(receiver) => {
+            tracing::info!(
+                "[SH2 RETAIL MIRROR] Bound UDP 127.0.0.1:{} | {} | F11: Cycle Visual Mode | F12: Toggle Camera Source",
+                receiver.port(),
+                receiver.visual_mode().hud_badge()
+            );
+            Some(RetailMirrorRuntime {
+                receiver,
+                user_saved_config,
+                last_hud_summary: String::new(),
+                last_retail_room_id: None,
+            })
+        }
+        Err(err) => {
+            tracing::error!("[SH2 RETAIL MIRROR] Failed to bind UDP 127.0.0.1:{port}: {err}");
+            None
+        }
+    }
+}
+
+/// Poll incoming retail UDP packets once per frame, mirror James's pose, and log live deltas.
+pub(crate) fn step_retail_mirror_frame(state: &mut AppState) {
+    let Some(ref mut mirror) = state.retail_mirror else {
+        return;
+    };
+    let updated = mirror.receiver.poll();
+    let Some(pkt) = mirror.receiver.latest().cloned() else {
+        return;
+    };
+
+    if updated {
+        if let Some(ref player) = pkt.snapshot.player {
+            state
+                .sim_core
+                .snap_player_transform(Vec3::from_array(player.pos_mm), player.yaw_rad);
+        }
+        if mirror.last_retail_room_id != Some(pkt.snapshot.room_id) {
+            mirror.last_retail_room_id = Some(pkt.snapshot.room_id);
+            tracing::info!(
+                "[SH2 RETAIL MIRROR] Retail room changed -> {:#04x} (ev={} ch={})",
+                pkt.snapshot.room_id,
+                pkt.snapshot.event_index,
+                pkt.snapshot.chapter_id
+            );
+        }
+    }
+
+    let (local_pos, _) = state.sim_core.interpolated_player_pose(1.0);
+    let cam_snap = state.sim_core.active_camera_snapshot(1.0);
+    let local_eye = cam_snap.eye;
+    let local_fov = cam_snap.fov_y.to_degrees();
+    let local_fog_near = state.active_fog_telemetry.fog_near_mm;
+    let local_fog_far = state.active_fog_telemetry.fog_far_mm;
+    let deltas = compute_mirror_deltas(
+        &pkt,
+        local_pos.to_array(),
+        local_eye.to_array(),
+        local_fov,
+        local_fog_near,
+        local_fog_far,
+    );
+    let lines = format_mirror_hud_lines(&mirror.receiver, Some(&deltas));
+    let summary = lines.join(" | ");
+    if summary != mirror.last_hud_summary && pkt.snapshot.frame_idx.is_multiple_of(30) {
+        tracing::info!("{summary}");
+        mirror.last_hud_summary = summary;
+    }
+}
+
+/// Build a [`CutsceneCameraSnapshot`] from the latest retail `vcWork` camera when
+/// [`MirrorCameraSource::RetailMirrored`] is active.
+pub(crate) fn active_mirror_camera_override(state: &AppState) -> Option<CutsceneCameraSnapshot> {
+    let mirror = state.retail_mirror.as_ref()?;
+    if mirror.receiver.camera_source() != MirrorCameraSource::RetailMirrored {
+        return None;
+    }
+    let pkt = mirror.receiver.latest()?;
+    let cam = &pkt.snapshot.camera;
+    let fov_deg = if cam.fov.is_finite() && (10.0..=140.0).contains(&cam.fov) {
+        cam.fov
+    } else {
+        43.0
+    };
+    Some(CutsceneCameraSnapshot {
+        eye: Vec3::from_array(cam.eye_mm),
+        interest: Vec3::from_array(cam.target_mm),
+        roll_radians: 0.0,
+        plane: 300.0,
+        fov_y_radians: fov_deg.to_radians(),
+        is_hard_cut: true,
+    })
+}
+
+/// Handle `F11` (cycle 3-way visual mode) and `F12` (toggle retail vs local `vc_calc` camera)
+/// when `--mirror-retail` is active. Returns `true` if the key was consumed.
+pub(crate) fn handle_retail_mirror_key(
+    state: &mut AppState,
+    key_code: KeyCode,
+    pressed: bool,
+    repeat: bool,
+) -> bool {
+    if !pressed || repeat {
+        return false;
+    }
+    let Some(ref mut mirror) = state.retail_mirror else {
+        return false;
+    };
+    match key_code {
+        KeyCode::F11 => {
+            let mode = mirror.receiver.cycle_visual_mode();
+            let cfg = build_config_for_mirror_mode(mode, &mirror.user_saved_config);
+            state.menu_ctrl.config_applied_pending = Some(cfg);
+            tracing::info!(
+                "[SH2 RETAIL MIRROR] Visual mode -> {} (parity_valid={})",
+                mode.hud_badge(),
+                mode.is_parity_valid()
+            );
+            true
+        }
+        KeyCode::F12 => {
+            let src = mirror.receiver.toggle_camera_source();
+            tracing::info!("[SH2 RETAIL MIRROR] Camera source -> {}", src.label());
+            true
+        }
+        _ => false,
+    }
+}

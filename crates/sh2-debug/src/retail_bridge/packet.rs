@@ -1,0 +1,149 @@
+//! Wire packet types received over localhost UDP from `sh2-retail-bridge mirror`.
+
+use serde::{Deserialize, Serialize};
+
+/// Default localhost UDP port for live retail shadow mirroring (`127.0.0.1:47202`).
+pub const DEFAULT_RETAIL_MIRROR_PORT: u16 = 47_202;
+
+/// Expected wire schema version (`sh2-retail-bridge::schema::RETAIL_BRIDGE_SCHEMA_VERSION`).
+pub const RETAIL_MIRROR_SCHEMA_VERSION: u32 = 1;
+
+/// Mirrored `SubCharacter` actor (`sh2pc.exe` `0x01FB1000`, stride `0x2CC`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MirroredActor {
+    /// Pool slot index (`0..31`).
+    pub index: i32,
+    /// Primary status bitfield (`+0x004`).
+    pub status: u32,
+    /// Archetype / kind ID (`+0x010`).
+    pub kind: i16,
+    /// World position in PS2 millimeters (`+0x01C`).
+    pub pos_mm: [f32; 3],
+    /// Facing yaw in radians (`+0x030`).
+    pub yaw_rad: f32,
+    /// Current HP (`+0x13C`).
+    pub hp: f32,
+    /// Pending hit damage (`+0x11C`).
+    pub pending_damage: f32,
+}
+
+/// Mirrored `vcWork` camera state (`0x01F8123C..94`, FOV `0x01F80FC0`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MirroredCamera {
+    /// Camera eye in PS2 mm.
+    pub eye_mm: [f32; 3],
+    /// Camera look-at target in PS2 mm.
+    pub target_mm: [f32; 3],
+    /// Camera pitch (`ang_x` @ `0x01F81290`) and yaw (`ang_y` @ `0x01F81294`) in radians.
+    pub angles_xy_rad: [f32; 2],
+    /// Active camera FOV.
+    pub fov: f32,
+}
+
+/// Mirrored depth-fog parameters (`0x00942C20..34`, `0x01F7D634`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MirroredFog {
+    /// Depth-fog near plane (`0x00942C34`).
+    pub near: f32,
+    /// Depth-fog far plane (`0x00942C30`).
+    pub far: f32,
+    /// Active environment fog RGB (`0x00942C20`).
+    pub active_rgb: u32,
+    /// Base environment fog RGB (`0x01F7D634`).
+    pub base_rgb: u32,
+    /// Fog animation speed (`0x01F7A68C`).
+    pub speed: f32,
+}
+
+/// Mirrored 3D positional SFX channel (`se_3d_channel_data`, 8 slots × `0x20`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MirroredSe3dChannel {
+    /// Channel slot index (`0..8`).
+    pub slot: u8,
+    /// Sound effect ID.
+    pub se_id: i32,
+    /// World position in PS2 mm.
+    pub pos_mm: [f32; 3],
+    /// Volume / radius parameter.
+    pub volume_param: f32,
+}
+
+/// Mirrored 2D/ambient SFX channel (`se_2d_manage_data`, 4 slots × `0x28`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MirroredSe2dChannel {
+    /// Channel slot index (`0..4`).
+    pub slot: u8,
+    /// Sound effect ID.
+    pub se_id: i32,
+    /// Timer / volume parameter.
+    pub timer_param: f32,
+}
+
+/// Mirrored active retail audio channels.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MirroredAudio {
+    /// Active 3D SFX channel count.
+    pub se_3d_active_count: i32,
+    /// Populated 3D SFX slots.
+    pub se_3d_channels: Vec<MirroredSe3dChannel>,
+    /// Populated 2D SFX slots.
+    pub se_2d_channels: Vec<MirroredSe2dChannel>,
+}
+
+/// Complete single-frame telemetry snapshot streamed from `sh2-retail-bridge`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MirroredSnapshot {
+    /// Monotonic frame sequence number.
+    pub frame_idx: u64,
+    /// Elapsed milliseconds since mirror start.
+    pub elapsed_ms: u64,
+    /// Active room ID (`RoomID`, `0x01FB7DAC`).
+    pub room_id: u32,
+    /// Active stage/event index (`EventIndex`, `0x00932178`).
+    pub event_index: u8,
+    /// Active campaign chapter (`ChapterID`, `0x01DBC00C`).
+    pub chapter_id: u8,
+    /// Fade/transition state (`TransitionState`, `0x01F7D490`).
+    pub transition_state: u32,
+    /// Action difficulty (`0..=4`).
+    pub action_difficulty: i8,
+    /// Riddle difficulty (`0..=4`).
+    pub riddle_difficulty: i8,
+    /// Active cutscene ID (`0` = none).
+    pub cutscene_id: u32,
+    /// Cutscene playback position.
+    pub cutscene_pos: f32,
+    /// Cutscene timer.
+    pub cutscene_timer: f32,
+    /// Flashlight on/off.
+    pub flashlight_on: bool,
+    /// Inventory screen state (`0` = gameplay).
+    pub inventory_status: u8,
+    /// Player dying/dead state (`0` = alive, `1` = dying, `2` = dead).
+    pub player_is_dying: u8,
+    /// Processed analog X input byte.
+    pub player_analog_x: u8,
+    /// Active player `SubCharacter`, if valid.
+    pub player: Option<MirroredActor>,
+    /// All active `SubCharacter` actors.
+    pub actors: Vec<MirroredActor>,
+    /// Live `vcWork` camera snapshot.
+    pub camera: MirroredCamera,
+    /// Live depth-fog snapshot.
+    pub fog: MirroredFog,
+    /// Live SFX snapshot.
+    pub audio: MirroredAudio,
+}
+
+/// UDP datagram envelope sent by `sh2-retail-bridge mirror`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RetailMirrorPacket {
+    /// Wire schema version (must equal [`RETAIL_MIRROR_SCHEMA_VERSION`]).
+    pub schema_version: u32,
+    /// Detected `sh2pc.exe` binary version label (`"V10"`, `"V11"`, `"Dc"`, `"Unknown"`).
+    pub game_version: String,
+    /// Whether SH2:EE (`d3d8.dll`) is active in the retail process.
+    pub sh2ee_loaded: bool,
+    /// Live snapshot polled from `sh2pc.exe`.
+    pub snapshot: MirroredSnapshot,
+}

@@ -115,6 +115,7 @@ pub(crate) fn redraw_frame(state: &mut AppState) {
     {
         state.bug_reporter.tick_toast(dt.as_secs_f32());
         crate::bug_reporter_hud::poll_pending_report_upload(state);
+        crate::retail_mirror_hud::step_retail_mirror_frame(state);
         crate::photo_mode_hud::step_photo_mode_frame(state, dt.as_secs_f32());
         crate::bug_reporter_hud::maybe_refresh_crash_telemetry_cache(state);
     }

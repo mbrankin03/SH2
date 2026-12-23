@@ -42,6 +42,8 @@ pub struct CliArgs {
     pub qa_tour_list: bool,
     /// Boots into a batch playtest/crash reproduction queue loaded from a bundle or session directory (`SH2-378`).
     pub repro_path: Option<String>,
+    /// Enables Live Retail Shadow Mirror receiver on localhost UDP port (`--mirror-retail [port]`; `SH2-401`).
+    pub mirror_retail_port: Option<u16>,
 }
 
 impl CliArgs {
@@ -73,6 +75,7 @@ impl CliArgs {
         let mut qa_tour_playlist = None;
         let mut qa_tour_list = false;
         let mut repro_path = None;
+        let mut mirror_retail_port = None;
 
         let mut i = 1;
         while i < args.len() {
@@ -289,6 +292,21 @@ impl CliArgs {
                 if !repro_str.is_empty() {
                     repro_path = Some(repro_str.to_string());
                 }
+            } else if arg == "--mirror-retail" {
+                let mut port = 47_202u16;
+                if i + 1 < args.len() && !args[i + 1].as_ref().starts_with("--") {
+                    if let Ok(p) = args[i + 1].as_ref().parse::<u16>() {
+                        port = p;
+                        i += 1;
+                    }
+                }
+                mirror_retail_port = Some(port);
+                enable_dev_console = true;
+            } else if let Some(port_str) = arg.strip_prefix("--mirror-retail=") {
+                if let Ok(p) = port_str.parse::<u16>() {
+                    mirror_retail_port = Some(p);
+                    enable_dev_console = true;
+                }
             } else if arg == "--test-fog" {
                 initial_fog_debug = true;
                 if initial_test_room.is_none() {
@@ -387,6 +405,7 @@ impl CliArgs {
             qa_tour_playlist,
             qa_tour_list,
             repro_path,
+            mirror_retail_port,
         }
     }
 
@@ -557,5 +576,16 @@ mod tests {
             explicit.enemy_sweep_out_dir.as_deref(),
             Some("target/enemy_out")
         );
+    }
+
+    #[test]
+    fn parses_mirror_retail_port_variants() {
+        let def = CliArgs::parse_from_slice(&["sh2-app", "--mirror-retail"]);
+        assert_eq!(def.mirror_retail_port, Some(47_202));
+        assert!(def.enable_dev_console);
+        let spaced = CliArgs::parse_from_slice(&["sh2-app", "--mirror-retail", "48000"]);
+        assert_eq!(spaced.mirror_retail_port, Some(48_000));
+        let eq = CliArgs::parse_from_slice(&["sh2-app", "--mirror-retail=49000"]);
+        assert_eq!(eq.mirror_retail_port, Some(49_000));
     }
 }

@@ -192,6 +192,16 @@ impl ApplicationHandler for SilentHillApp {
                     }
 
                     #[cfg(feature = "dev-tools")]
+                    if crate::retail_mirror_hud::handle_retail_mirror_key(
+                        state,
+                        key_code,
+                        pressed,
+                        key_event.repeat,
+                    ) {
+                        return;
+                    }
+
+                    #[cfg(feature = "dev-tools")]
                     if crate::photo_mode_hud::handle_photo_mode_key(
                         state,
                         key_code,

@@ -42,10 +42,14 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
         crate::save_paths::SavePlatform::current(),
         crate::save_paths::android_files_dir(),
     );
-    let startup_config = sh2_core::config::AppConfig::load_for_install(
+    #[cfg_attr(not(feature = "dev-tools"), allow(unused_mut))]
+    let mut startup_config = sh2_core::config::AppConfig::load_for_install(
         &boot_config_path.to_string_lossy(),
         boot_sh2ee.is_installed(),
     );
+    #[cfg(feature = "dev-tools")]
+    let retail_mirror =
+        crate::retail_mirror_hud::init_retail_mirror(cli.mirror_retail_port, &mut startup_config);
     let gpu = init_window_and_gpu(event_loop, &startup_config);
     let window = gpu.window;
     let surface = gpu.surface;
@@ -534,6 +538,8 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
         rosetta_tuner: sh2_debug::RosettaTunerState::default(),
         #[cfg(feature = "dev-tools")]
         repro_hud: crate::repro_hud::ReproHudState::default(),
+        #[cfg(feature = "dev-tools")]
+        retail_mirror,
         #[cfg(feature = "dev-tools")]
         qa_tour: None,
         #[cfg(feature = "dev-tools")]

@@ -11,12 +11,16 @@ use std::fs::File;
 #[cfg(target_os = "linux")]
 use std::io::BufWriter;
 #[cfg(target_os = "linux")]
+use std::net::SocketAddr;
+#[cfg(target_os = "linux")]
 use std::path::PathBuf;
 #[cfg(target_os = "linux")]
 use std::time::{Duration, Instant};
 
 #[cfg(target_os = "linux")]
 use sh2_retail_bridge::env::{find_running_sh2pc_pid, inspect_linux_process_env};
+#[cfg(target_os = "linux")]
+use sh2_retail_bridge::mirror::{RetailMirrorSender, DEFAULT_MIRROR_PORT};
 #[cfg(target_os = "linux")]
 use sh2_retail_bridge::poller::RetailPoller;
 #[cfg(target_os = "linux")]
@@ -50,8 +54,9 @@ fn run() -> Result<()> {
             };
             cmd_verify_pe(Path::new(path))
         }
-        "inspect" => cmd_live(&args[1..], false),
-        "record" => cmd_live(&args[1..], true),
+        "inspect" => cmd_live(&args[1..], LiveMode::Inspect),
+        "record" => cmd_live(&args[1..], LiveMode::Record),
+        "mirror" => cmd_live(&args[1..], LiveMode::Mirror),
         "-h" | "--help" | "help" => {
             print_usage();
             Ok(())
@@ -92,17 +97,25 @@ fn format_addresses_hex(val: &serde_json::Value) -> serde_json::Value {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LiveMode {
+    Inspect,
+    Record,
+    Mirror,
+}
+
 #[cfg(not(target_os = "linux"))]
-fn cmd_live(_args: &[String], _record_mode: bool) -> Result<()> {
+fn cmd_live(_args: &[String], _mode: LiveMode) -> Result<()> {
     Err(BridgeError::UnsupportedPlatform)
 }
 
 #[cfg(target_os = "linux")]
-fn cmd_live(args: &[String], record_mode: bool) -> Result<()> {
+fn cmd_live(args: &[String], mode: LiveMode) -> Result<()> {
     let mut pid_opt: Option<u32> = None;
     let mut launch_path: Option<PathBuf> = None;
     let mut out_path: Option<PathBuf> = None;
-    let mut hz: u32 = 30;
+    let mut mirror_target: SocketAddr = SocketAddr::from(([127, 0, 0, 1], DEFAULT_MIRROR_PORT));
+    let mut hz: u32 = if mode == LiveMode::Inspect { 30 } else { 60 };
     let mut max_frames: Option<u64> = None;
     let mut disable_sh2ee = false;
 
@@ -132,6 +145,15 @@ fn cmd_live(args: &[String], record_mode: bool) -> Result<()> {
                     .get(i)
                     .ok_or_else(|| BridgeError::InvalidArgs("--out requires a path".into()))?;
                 out_path = Some(PathBuf::from(v));
+            }
+            "--target" => {
+                i += 1;
+                let v = args.get(i).ok_or_else(|| {
+                    BridgeError::InvalidArgs("--target requires host:port".into())
+                })?;
+                mirror_target = v.parse().map_err(|_| {
+                    BridgeError::InvalidArgs(format!("invalid --target socket address `{v}`"))
+                })?;
             }
             "--hz" => {
                 i += 1;
@@ -196,7 +218,8 @@ fn cmd_live(args: &[String], record_mode: bool) -> Result<()> {
         addrs.version, addrs.binary_md5, hz
     );
 
-    let mut trace_writer = if record_mode {
+    let sh2ee_loaded = env_info.sh2ee_loaded;
+    let mut trace_writer = if mode == LiveMode::Record {
         let path = out_path.unwrap_or_else(|| PathBuf::from("retail_trace.jsonl"));
         let file = File::create(&path)?;
         let header = GoldenTraceHeader {
@@ -213,6 +236,17 @@ fn cmd_live(args: &[String], record_mode: bool) -> Result<()> {
         None
     };
 
+    let mirror_sender = if mode == LiveMode::Mirror {
+        let sender = RetailMirrorSender::bind(mirror_target)?;
+        eprintln!(
+            "Streaming live retail snapshots to UDP {} ({hz} Hz)",
+            sender.target()
+        );
+        Some(sender)
+    } else {
+        None
+    };
+
     let start = Instant::now();
     let interval = Duration::from_secs_f64(1.0 / f64::from(hz));
     let mut frame_idx = 0u64;
@@ -222,6 +256,8 @@ fn cmd_live(args: &[String], record_mode: bool) -> Result<()> {
         let snap = poller.poll_snapshot(&reader, frame_idx, elapsed_ms)?;
         if let Some(ref mut writer) = trace_writer {
             writer.write_frame(snap)?;
+        } else if let Some(ref sender) = mirror_sender {
+            let _ = sender.send_snapshot(addrs.version, sh2ee_loaded, snap)?;
         } else {
             print_compact_snapshot(&snap);
         }
@@ -287,6 +323,7 @@ fn print_usage() {
         "Usage:
   sh2-retail-bridge verify-pe <path/to/sh2pc.exe>
   sh2-retail-bridge inspect [--pid <PID> | --launch <path/to/sh2pc.exe>] [--vanilla] [--hz <30>] [--once | --frames <N>]
-  sh2-retail-bridge record  --out <trace.jsonl> [--pid <PID> | --launch <path/to/sh2pc.exe>] [--vanilla] [--hz <60>] [--frames <N>]"
+  sh2-retail-bridge record  --out <trace.jsonl> [--pid <PID> | --launch <path/to/sh2pc.exe>] [--vanilla] [--hz <60>] [--frames <N>]
+  sh2-retail-bridge mirror  [--target <127.0.0.1:47202>] [--pid <PID> | --launch <path/to/sh2pc.exe>] [--vanilla] [--hz <60>] [--frames <N>]"
     );
 }

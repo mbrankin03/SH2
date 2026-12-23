@@ -12,6 +12,7 @@ pub mod playtest_overlay;
 pub mod qa_launcher;
 pub mod qa_tour;
 pub mod repro_queue;
+pub mod retail_bridge;
 pub mod rosetta_tuner;
 pub mod subclips;
 pub mod visualizer;
@@ -77,6 +78,13 @@ pub use qa_tour::{
 };
 pub use repro_queue::{
     parse_repro_camera_mode, ReproEntry, ReproQueue, ReproQueueError, REPRO_TELEMETRY_FILENAME,
+};
+pub use retail_bridge::{
+    build_config_for_mirror_mode, compute_mirror_deltas, format_mirror_hud_lines,
+    MirrorCameraSource, MirrorConnectionStatus, MirrorDeltaMetrics, MirrorVisualMode,
+    MirroredActor, MirroredAudio, MirroredCamera, MirroredFog, MirroredSe2dChannel,
+    MirroredSe3dChannel, MirroredSnapshot, RetailMirrorPacket, RetailMirrorReceiver,
+    DEFAULT_RETAIL_MIRROR_PORT, RETAIL_MIRROR_SCHEMA_VERSION,
 };
 pub use rosetta_tuner::{
     parse_rosetta_command, RosettaAmbiFogTuner, RosettaCommand, RosettaFogTuner, RosettaGammaTuner,

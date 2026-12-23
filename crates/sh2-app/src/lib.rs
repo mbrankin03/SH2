@@ -33,6 +33,8 @@ mod playtest_hud;
 mod qa_tour_hud;
 #[cfg(feature = "dev-tools")]
 mod repro_hud;
+#[cfg(feature = "dev-tools")]
+mod retail_mirror_hud;
 mod rooms;
 #[cfg(feature = "dev-tools")]
 pub mod stage_sweep;

@@ -148,6 +148,9 @@ pub(super) fn tick_and_render_combat_arena_3d(
     // 4. Upload look-coupled flashlight & stage `PreDraw` hooks BEFORE camera uniforms so
     //    `camera_wiring` reads Frame N's exact `StageFogOverride::clip_far_mm` (`SH2-393`),
     //    followed by fog and post-processing uniforms (`SH2-225`).
+    #[cfg(feature = "dev-tools")]
+    let cutscene_camera_override = cutscene_camera_override
+        .or_else(|| crate::retail_mirror_hud::active_mirror_camera_override(state));
     super::camera_wiring::update_spotlight_uniforms(state, alpha);
     super::camera_wiring::update_camera_uniforms(state, alpha, cutscene_camera_override);
     update_atmosphere_fog_uniforms(state, alpha, dt);

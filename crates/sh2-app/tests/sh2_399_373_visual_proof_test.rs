@@ -428,4 +428,111 @@ fn sh2_399_and_sh2_373_gpu_visual_proof() {
             &stitch_strip(384, 384, &[&mkn_fall, &mkn_land, &mkn_stand]),
         );
     }
+
+    if let Some(motion_dir) = std::env::var_os("SH2_399_MOTION_DIR").map(PathBuf::from) {
+        let _ = std::fs::create_dir_all(&motion_dir);
+
+        // Motion 1: Mandarin live hand-over-hand crawl (`CRAWL` <-> `CRAWL_RIGHT`, 30 fps)
+        let mut arm_ai = AiSubsystem::default();
+        arm_ai.difficulty = DifficultyLevel::Normal;
+        arm_ai.enemies.push(EnemyActor::new(ActiveEnemy::Mandarin(
+            MandarinController::new(100, Vec3::ZERO, 0.0, DifficultyLevel::Normal),
+        )));
+        for frame in 0..70usize {
+            for _ in 0..2 {
+                arm_ai.update(Vec3::new(0.0, 0.0, 4000.0), 0.0, true, false, false, dt);
+            }
+            let e = &arm_ai.enemies[0];
+            let pos = e.position();
+            let fi = (e.anim().current_frame_index() as usize) % arm_anm.frames.len();
+            configure_studio_lighting(
+                &ctx,
+                Vec3::new(pos.x + 1900.0, -350.0, pos.z + 2400.0),
+                Vec3::new(pos.x, 650.0, pos.z),
+            );
+            let pose = evaluate_pose(&arm_mdl.parents, &arm_bind, &arm_anm.frames[fi]);
+            let mut skin = compute_skin_matrices_with_inv(&pose, &arm_mdl.inv_initial_matrices);
+            let wm = world_mat_euler(pos, e.yaw(), 0.0, 0.0);
+            for m in &mut skin {
+                *m = mul_row_major(&wm, m);
+            }
+            ctx.render_scene(None, None, &[(&arm_gpu, skin.as_slice(), Some(&arm_bgs))]);
+            save_png(
+                &motion_dir.join(format!("mandarin_{frame:03}.png")),
+                384,
+                384,
+                &readback_ldr_rgba(&ctx),
+            );
+        }
+
+        // Motion 2: Creeper post-damage hit-stop -> recovered `SCUTTLE` chase (`SH2-373`, 30 fps)
+        let mut bug = EnemyActor::new(ActiveEnemy::Creeper(
+            CreeperController::new_with_difficulty(101, Vec3::ZERO, 0.0, DifficultyLevel::Normal),
+        ));
+        bug.receive_hit(get_attack_spec(1).unwrap(), [0.0, 1.0]);
+        let bug_target = PerceivableTarget::new(Vec3::new(0.0, 0.0, 500.0), 0.0, false, false);
+        for frame in 0..55usize {
+            for _ in 0..2 {
+                if let ActiveEnemy::Creeper(ref mut c) = bug.controller {
+                    c.update(&bug_target, dt);
+                }
+            }
+            let pos = bug.position();
+            let fi = (bug.anim().current_frame_index() as usize) % tyu_anm.frames.len();
+            configure_studio_lighting(
+                &ctx,
+                Vec3::new(pos.x + 360.0, -240.0, pos.z + 360.0),
+                Vec3::new(pos.x, -20.0, pos.z),
+            );
+            let pose = evaluate_pose(&tyu_mdl.parents, &tyu_bind, &tyu_anm.frames[fi]);
+            let mut skin = compute_skin_matrices_with_inv(&pose, &tyu_mdl.inv_initial_matrices);
+            let (rx, rz) = bug.orientation_xz();
+            let wm = world_mat_euler(pos, bug.yaw(), rx, rz);
+            for m in &mut skin {
+                *m = mul_row_major(&wm, m);
+            }
+            ctx.render_scene(None, None, &[(&tyu_gpu, skin.as_slice(), Some(&tyu_bgs))]);
+            save_png(
+                &motion_dir.join(format!("creeper_{frame:03}.png")),
+                384,
+                384,
+                &readback_ldr_rgba(&ctx),
+            );
+        }
+
+        // Motion 3: Mannequin `MknState::Fall` (`0x1c` -> `0x1d` -> `0x17` -> `Chase`, 30 fps)
+        let mut fall_mkn = MannequinController::new(
+            102,
+            Vec3::new(0.0, -1800.0, 0.0),
+            0.0,
+            DifficultyLevel::Normal,
+        );
+        fall_mkn.state = MknState::Fall;
+        let fall_target = PerceivableTarget::new(Vec3::new(0.0, 0.0, 1400.0), 0.0, false, false);
+        for frame in 0..85usize {
+            for _ in 0..2 {
+                fall_mkn.update(&fall_target, RoomLighting::Lit, DifficultyLevel::Normal, dt);
+            }
+            let pos = fall_mkn.position;
+            let fi = (fall_mkn.anim.current_frame_index() as usize) % mkn_anm.frames.len();
+            configure_studio_lighting(
+                &ctx,
+                Vec3::new(pos.x + 1900.0, -1100.0, pos.z + 2400.0),
+                Vec3::new(pos.x, -850.0, pos.z),
+            );
+            let pose = evaluate_pose(&mkn_mdl.parents, &mkn_bind, &mkn_anm.frames[fi]);
+            let mut skin = compute_skin_matrices_with_inv(&pose, &mkn_mdl.inv_initial_matrices);
+            let wm = world_mat_euler(pos, fall_mkn.yaw, 0.0, 0.0);
+            for m in &mut skin {
+                *m = mul_row_major(&wm, m);
+            }
+            ctx.render_scene(None, None, &[(&mkn_gpu, skin.as_slice(), Some(&mkn_bgs))]);
+            save_png(
+                &motion_dir.join(format!("mannequin_{frame:03}.png")),
+                384,
+                384,
+                &readback_ldr_rgba(&ctx),
+            );
+        }
+    }
 }

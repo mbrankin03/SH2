@@ -1,0 +1,18 @@
+[package]
+name = "sh2-retail-bridge"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "Linux-native read-only memory bridge, PE signature resolver, live inspector, and Golden Trace recorder for retail sh2pc.exe under Wine."
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+
+[lints]
+workspace = true

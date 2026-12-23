@@ -104,7 +104,11 @@ pub fn trigger_stage_room_warp<W: MemoryWriter>(
     } else {
         0
     };
+    // `sh2pc.exe` `0x00402e58` (`LAB_0040323b`): `DAT_00932174` (`event_index - 4`) must be
+    // `0x0D` (In-Game mode) so warping works autonomously even from the Logo/Title Screen.
+    writer.write_u32(addrs.event_index.wrapping_sub(4), 0x0d)?;
     writer.write_u32(addrs.stage_load_substep, substep)?;
+    writer.write_u32(addrs.event_index.wrapping_add(8), 0)?;
     writer.write_u32(addrs.event_index, 1)?;
     Ok(())
 }

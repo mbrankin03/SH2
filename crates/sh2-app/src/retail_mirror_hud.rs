@@ -28,8 +28,8 @@ pub struct RetailMirrorRuntime {
     pub user_saved_config: AppConfig,
     /// Last logged HUD status string (prevents spamming logs every frame).
     last_hud_summary: String,
-    /// Last applied retail room ID (for logging room changes).
-    last_retail_room_id: Option<u32>,
+    /// Last applied `(stage_id, room_id)` pair for automatic stage/room following.
+    last_synced_stage_room: Option<(u16, u32)>,
 }
 
 /// Initialize [`RetailMirrorRuntime`] if `--mirror-retail` was requested, and override
@@ -53,7 +53,7 @@ pub(crate) fn init_retail_mirror(
                 receiver,
                 user_saved_config,
                 last_hud_summary: String::new(),
-                last_retail_room_id: None,
+                last_synced_stage_room: None,
             })
         }
         Err(err) => {
@@ -85,30 +85,63 @@ fn apply_mirror_config_to_menu(
     menu_ctrl.config_applied_pending = Some(cfg.clone());
 }
 
-/// Poll incoming retail UDP packets once per frame, mirror James's pose, and log live deltas.
+/// Poll incoming retail UDP packets once per frame, auto-sync stage/room, mirror James's pose,
+/// and log live deltas.
 pub(crate) fn step_retail_mirror_frame(state: &mut AppState) {
-    let Some(ref mut mirror) = state.retail_mirror else {
-        return;
-    };
-    let updated = mirror.receiver.poll();
-    let Some(pkt) = mirror.receiver.latest().cloned() else {
-        return;
+    let (updated, pkt, pending_warp) = {
+        let Some(ref mut mirror) = state.retail_mirror else {
+            return;
+        };
+        let updated = mirror.receiver.poll();
+        let Some(pkt) = mirror.receiver.latest().cloned() else {
+            return;
+        };
+        let stage_id = u16::from(pkt.snapshot.stage_id);
+        let room_id = pkt.snapshot.room_id;
+        let warp = if updated
+            && (1..=58).contains(&stage_id)
+            && pkt.snapshot.transition_state == 0
+            && mirror.last_synced_stage_room != Some((stage_id, room_id))
+        {
+            mirror.last_synced_stage_room = Some((stage_id, room_id));
+            Some((stage_id, room_id))
+        } else {
+            None
+        };
+        (updated, pkt, warp)
     };
 
-    if updated {
+    if let Some((stage_id, room_id)) = pending_warp {
+        let player_pos = pkt
+            .snapshot
+            .player
+            .as_ref()
+            .map(|p| p.pos_mm)
+            .unwrap_or([0.0, 0.0, 0.0]);
+        let player_yaw = pkt
+            .snapshot
+            .player
+            .as_ref()
+            .map(|p| p.yaw_rad)
+            .unwrap_or(0.0);
+        let room_code =
+            sh2_core::campaign::stage_loader::resolve_room_id_for_stage_pos(stage_id, player_pos);
+        let scenario = if stage_id >= 53 {
+            sh2_core::ScenarioKind::BornFromAWish
+        } else {
+            sh2_core::ScenarioKind::LetterFromSilentHeaven
+        };
+        tracing::info!(
+            "[SH2 RETAIL MIRROR] Auto-syncing stage={stage_id} room={room_id:#04x} ({room_code:?})"
+        );
+        crate::dev_console_hud::warp_to_stage_raw(
+            state, stage_id, room_code, player_pos, player_yaw, scenario,
+        );
+    } else if updated {
         if let Some(ref player) = pkt.snapshot.player {
             state
                 .sim_core
                 .snap_player_transform(Vec3::from_array(player.pos_mm), player.yaw_rad);
-        }
-        if mirror.last_retail_room_id != Some(pkt.snapshot.room_id) {
-            mirror.last_retail_room_id = Some(pkt.snapshot.room_id);
-            tracing::info!(
-                "[SH2 RETAIL MIRROR] Retail room changed -> {:#04x} (ev={} ch={})",
-                pkt.snapshot.room_id,
-                pkt.snapshot.event_index,
-                pkt.snapshot.chapter_id
-            );
         }
     }
 
@@ -126,11 +159,13 @@ pub(crate) fn step_retail_mirror_frame(state: &mut AppState) {
         local_fog_near,
         local_fog_far,
     );
-    let lines = format_mirror_hud_lines(&mirror.receiver, Some(&deltas));
-    let summary = lines.join(" | ");
-    if summary != mirror.last_hud_summary && pkt.snapshot.frame_idx.is_multiple_of(30) {
-        tracing::info!("{summary}");
-        mirror.last_hud_summary = summary;
+    if let Some(ref mut mirror) = state.retail_mirror {
+        let lines = format_mirror_hud_lines(&mirror.receiver, Some(&deltas));
+        let summary = lines.join(" | ");
+        if summary != mirror.last_hud_summary && pkt.snapshot.frame_idx.is_multiple_of(30) {
+            tracing::info!("{summary}");
+            mirror.last_hud_summary = summary;
+        }
     }
 }
 

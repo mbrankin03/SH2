@@ -98,6 +98,9 @@ pub struct MirroredSnapshot {
     pub frame_idx: u64,
     /// Elapsed milliseconds since mirror start.
     pub elapsed_ms: u64,
+    /// Active 1-based retail stage ID (`1..=58`, `stg_overlay.c` `0x01DBBF80`).
+    #[serde(default)]
+    pub stage_id: u8,
     /// Active room ID (`RoomID`, `0x01FB7DAC`).
     pub room_id: u32,
     /// Active stage/event index (`EventIndex`, `0x00932178`).

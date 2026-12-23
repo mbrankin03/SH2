@@ -214,8 +214,9 @@ pub fn format_mirror_hud_lines(
                 "LIVE"
             };
             lines.push(format!(
-                "{state_tag} | {retail_env} ({}) | room={:#04x} ev={} ch={} actors={} se3d={} se2d={}",
+                "{state_tag} | {retail_env} ({}) | stg={} room={:#04x} ev={} ch={} actors={} se3d={} se2d={}",
                 pkt.game_version,
+                pkt.snapshot.stage_id,
                 pkt.snapshot.room_id,
                 pkt.snapshot.event_index,
                 pkt.snapshot.chapter_id,
@@ -261,6 +262,7 @@ mod tests {
             snapshot: MirroredSnapshot {
                 frame_idx,
                 elapsed_ms: frame_idx * 16,
+                stage_id: 3,
                 room_id: 0x05,
                 event_index: 1,
                 chapter_id: 0,

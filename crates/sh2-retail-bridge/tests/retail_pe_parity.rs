@@ -34,6 +34,7 @@ fn phase0_v10_reference_addrs() -> ResolvedAddresses {
     ResolvedAddresses {
         version: GameVersion::V10,
         binary_md5: SH2PC_V10_MD5.to_string(),
+        stage_id: 0x01DB_BF80,
         room_id: 0x01FB_7DAC,
         event_index: 0x0093_2178,
         transition_state: 0x01F7_D490,
@@ -221,6 +222,7 @@ fn build_populated_mock_memory(addrs: &ResolvedAddresses) -> MockMemory {
     );
     mem.insert(addrs.camera_eye_xyz, vec![0u8; 0x60]);
 
+    mem.write_bytes(addrs.stage_id, &[3]);
     mem.write_u32(addrs.room_id, 0x1A);
     mem.write_bytes(addrs.event_index, &[3]);
     mem.write_bytes(addrs.chapter_id, &[1]);

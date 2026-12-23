@@ -36,6 +36,7 @@ impl RetailPoller {
         elapsed_ms: u64,
     ) -> Result<RetailFrameSnapshot> {
         let a = &self.addrs;
+        let stage_id = mem.read_u8(a.stage_id)?;
         let room_id = mem.read_u32(a.room_id)?;
         let event_index = mem.read_u8(a.event_index)?;
         let chapter_id = mem.read_u8(a.chapter_id)?;
@@ -76,6 +77,7 @@ impl RetailPoller {
         Ok(RetailFrameSnapshot {
             frame_idx,
             elapsed_ms,
+            stage_id,
             room_id,
             event_index,
             chapter_id,

@@ -165,7 +165,11 @@ pub fn compute_mirror_deltas(
         .map(|p| dist3(local_player_mm, p.pos_mm))
         .unwrap_or(0.0);
     let delta_cam_eye_mm = dist3(local_cam_eye_mm, retail.snapshot.camera.eye_mm);
-    let delta_fov_deg = local_fov_deg - retail.snapshot.camera.fov;
+    let retail_fov_deg = sh2_core::camera::kinematics::fov_y_from_ps2_projection_unclamped(
+        retail.snapshot.camera.fov,
+    )
+    .to_degrees();
+    let delta_fov_deg = local_fov_deg - retail_fov_deg;
     let delta_fog_near_mm = local_fog_near_mm - retail.snapshot.fog.near;
     let delta_fog_far_mm = local_fog_far_mm - retail.snapshot.fog.far;
     MirrorDeltaMetrics {
@@ -284,7 +288,7 @@ mod tests {
                     eye_mm: [100.0, -1500.0, 2200.0],
                     target_mm: [100.0, -1200.0, 200.0],
                     angles_xy_rad: [0.0, 0.0],
-                    fov: 43.0,
+                    fov: 448.0,
                 },
                 fog: MirroredFog {
                     near: 800.0,
@@ -330,11 +334,13 @@ mod tests {
         let latest = rx.latest().expect("latest packet");
         assert_eq!(latest.snapshot.frame_idx, 3);
 
+        let retail_fov_deg =
+            sh2_core::camera::kinematics::fov_y_from_ps2_projection_unclamped(448.0).to_degrees();
         let d = compute_mirror_deltas(
             latest,
             [103.0, 0.0, 204.0],
             [100.0, -1500.0, 2200.0],
-            45.0,
+            retail_fov_deg + 2.0,
             1000.0,
             18_000.0,
         );

@@ -36,7 +36,8 @@ pub struct MirroredCamera {
     pub target_mm: [f32; 3],
     /// Camera pitch (`ang_x` @ `0x01F81290`) and yaw (`ang_y` @ `0x01F81294`) in radians.
     pub angles_xy_rad: [f32; 2],
-    /// Active camera FOV.
+    /// PS2/PC projection focal distance `scr_z` in pixels (`0x01F80FC0`, default `448.0`;
+    /// `fov_y_rad = 2 * atan2(256.0, scr_z)` ≈ `59.49°`, `FUN_0045b2a0` / `ChangeClosetSpawn.cpp`).
     pub fov: f32,
 }
 

@@ -63,6 +63,28 @@ pub(crate) fn init_retail_mirror(
     }
 }
 
+/// Apply `startup_config` (already forced to `VanillaPs2` when `--mirror-retail` is active) to
+/// `menu_ctrl.options_menu` so runtime render/fog/lighting/audio flags do not revert to the disk
+/// `sh2_config.json` loaded inside `init_menu_and_audio`.
+pub(crate) fn sync_retail_mirror_boot_config(
+    retail_mirror: Option<&RetailMirrorRuntime>,
+    menu_ctrl: &mut crate::menu_controller::AppMenuController,
+    startup_config: &AppConfig,
+) {
+    if retail_mirror.is_some() {
+        apply_mirror_config_to_menu(menu_ctrl, startup_config);
+    }
+}
+
+fn apply_mirror_config_to_menu(
+    menu_ctrl: &mut crate::menu_controller::AppMenuController,
+    cfg: &AppConfig,
+) {
+    menu_ctrl.options_menu.original_config = cfg.clone();
+    menu_ctrl.options_menu.draft_config = cfg.clone();
+    menu_ctrl.config_applied_pending = Some(cfg.clone());
+}
+
 /// Poll incoming retail UDP packets once per frame, mirror James's pose, and log live deltas.
 pub(crate) fn step_retail_mirror_frame(state: &mut AppState) {
     let Some(ref mut mirror) = state.retail_mirror else {
@@ -114,6 +136,10 @@ pub(crate) fn step_retail_mirror_frame(state: &mut AppState) {
 
 /// Build a [`CutsceneCameraSnapshot`] from the latest retail `vcWork` camera when
 /// [`MirrorCameraSource::RetailMirrored`] is active.
+///
+/// Converts `sh2pc.exe` `CameraFOV` (`0x01F80FC0`, PS2 projection focal distance `scr_z` in
+/// pixels; default `448.0` per `FUN_0045b2a0` / `ChangeClosetSpawn.cpp:63`) via
+/// [`sh2_core::camera::kinematics::fov_y_from_ps2_projection_unclamped`].
 pub(crate) fn active_mirror_camera_override(state: &AppState) -> Option<CutsceneCameraSnapshot> {
     let mirror = state.retail_mirror.as_ref()?;
     if mirror.receiver.camera_source() != MirrorCameraSource::RetailMirrored {
@@ -121,17 +147,18 @@ pub(crate) fn active_mirror_camera_override(state: &AppState) -> Option<Cutscene
     }
     let pkt = mirror.receiver.latest()?;
     let cam = &pkt.snapshot.camera;
-    let fov_deg = if cam.fov.is_finite() && (10.0..=140.0).contains(&cam.fov) {
+    let scr_z = if cam.fov.is_finite() && cam.fov > 1.0 {
         cam.fov
     } else {
-        43.0
+        sh2_core::camera::kinematics::PS2_DEFAULT_PROJECTION_SCR_Z
     };
+    let fov_y_radians = sh2_core::camera::kinematics::fov_y_from_ps2_projection_unclamped(scr_z);
     Some(CutsceneCameraSnapshot {
         eye: Vec3::from_array(cam.eye_mm),
         interest: Vec3::from_array(cam.target_mm),
         roll_radians: 0.0,
-        plane: 300.0,
-        fov_y_radians: fov_deg.to_radians(),
+        plane: scr_z,
+        fov_y_radians,
         is_hard_cut: true,
     })
 }
@@ -154,7 +181,7 @@ pub(crate) fn handle_retail_mirror_key(
         KeyCode::F11 => {
             let mode = mirror.receiver.cycle_visual_mode();
             let cfg = build_config_for_mirror_mode(mode, &mirror.user_saved_config);
-            state.menu_ctrl.config_applied_pending = Some(cfg);
+            apply_mirror_config_to_menu(&mut state.menu_ctrl, &cfg);
             tracing::info!(
                 "[SH2 RETAIL MIRROR] Visual mode -> {} (parity_valid={})",
                 mode.hud_badge(),

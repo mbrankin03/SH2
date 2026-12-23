@@ -66,3 +66,24 @@ impl RetailMirrorSender {
         self.send(&packet)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn game_version_serializes_as_plain_string_for_sh2_debug_wire_compat() {
+        assert_eq!(
+            serde_json::to_string(&GameVersion::V10).expect("serialize V10"),
+            "\"V10\""
+        );
+        assert_eq!(
+            serde_json::to_string(&GameVersion::V11).expect("serialize V11"),
+            "\"V11\""
+        );
+        assert_eq!(
+            serde_json::to_string(&GameVersion::Dc).expect("serialize Dc"),
+            "\"Dc\""
+        );
+    }
+}

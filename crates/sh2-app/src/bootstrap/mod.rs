@@ -198,6 +198,12 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
 
     let audio_menu = init_menu_and_audio(&resolver, &mut sim_core, cli);
     let mut menu_ctrl = audio_menu.menu_ctrl;
+    #[cfg(feature = "dev-tools")]
+    crate::retail_mirror_hud::sync_retail_mirror_boot_config(
+        retail_mirror.as_ref(),
+        &mut menu_ctrl,
+        &startup_config,
+    );
     let init_aspect = surface_config.width.max(1) as f32 / surface_config.height.max(1) as f32;
     sim_core.set_viewport_aspect(
         init_aspect,

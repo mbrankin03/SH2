@@ -261,7 +261,16 @@ fn cmd_live(args: &[String], mode: LiveMode) -> Result<()> {
 
     loop {
         let elapsed_ms = start.elapsed().as_millis() as u64;
-        let snap = poller.poll_snapshot(&reader, frame_idx, elapsed_ms)?;
+        let snap = match poller.poll_snapshot(&reader, frame_idx, elapsed_ms) {
+            Ok(s) => s,
+            Err(BridgeError::MemoryRead { ref reason, .. })
+                if reason.contains("No such process") =>
+            {
+                eprintln!("sh2pc.exe exited — stopping retail bridge cleanly.");
+                break;
+            }
+            Err(err) => return Err(err),
+        };
         if let Some(ref mut writer) = trace_writer {
             writer.write_frame(snap)?;
         } else if let Some(ref sender) = mirror_sender {

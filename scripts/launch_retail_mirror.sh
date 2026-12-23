@@ -57,10 +57,14 @@ APP_BIN="$REPO_ROOT/target/release/sh2-app"
 BRIDGE_BIN="$REPO_ROOT/target/release/sh2-retail-bridge"
 
 APP_PID=""
+BRIDGE_PID=""
 cleanup() {
-    if [[ -n "$APP_PID" ]] && kill -0 "$APP_PID" 2>/dev/null; then
-        kill "$APP_PID" 2>/dev/null || true
-    fi
+    for p in "$BRIDGE_PID" "$APP_PID"; do
+        if [[ -n "$p" ]] && kill -0 "$p" 2>/dev/null; then
+            kill "$p" 2>/dev/null || true
+        fi
+    done
+    wait 2>/dev/null || true
 }
 trap cleanup EXIT INT TERM
 
@@ -73,11 +77,15 @@ if pgrep -fi "sh2pc\.exe" >/dev/null 2>&1; then
     echo "Detected running sh2pc.exe — attaching directly (no duplicate Wine launch)."
     "$BRIDGE_BIN" mirror \
         --target "127.0.0.1:$PORT" \
-        --hz "$HZ"
+        --hz "$HZ" &
 else
     "$BRIDGE_BIN" mirror \
         --target "127.0.0.1:$PORT" \
         --launch "$SH2PC_EXE" \
         --hz "$HZ" \
-        "${VANILLA_FLAG[@]}"
+        "${VANILLA_FLAG[@]}" &
 fi
+BRIDGE_PID=$!
+
+# Return the terminal cleanly as soon as either sh2-app or sh2pc.exe/bridge exits.
+wait -n "$APP_PID" "$BRIDGE_PID" 2>/dev/null || true

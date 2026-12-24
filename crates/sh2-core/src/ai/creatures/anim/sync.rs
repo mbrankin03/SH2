@@ -294,7 +294,26 @@ impl CreatureAnimationController {
                     );
                 }
             }
-            MknState::Fall | MknState::Fall2 | MknState::Confuse => {
+            MknState::Fall | MknState::Fall2 => {
+                // `enMKNInitData` (`0x00153410` L129,138), `enMKNCtrlWaitFall` (`0x00154010`
+                // L500,566,576), `enMKNCtrlWaitJump` (`0x00154590` L625,668,678):
+                // - `sub_state 0|1`: `slot 0x1c` (`aid 5129`, `694..=708`, airborne fall/jump).
+                // - `sub_state 2`: `slot 0x1d` (`aid 5130`, `709..=715`, landing impact).
+                // - `sub_state >= 3`: `slot 0x17` (`aid 5121`, `471..=514`, stand-up recovery).
+                let (state_kind, slot) = match sub_state {
+                    0 | 1 => (CreatureAnimStateKind::Knockdown, 0x1c),
+                    2 => (CreatureAnimStateKind::Knockdown, 0x1d),
+                    _ => (CreatureAnimStateKind::Recovery, 0x17),
+                };
+                self.transition_to(
+                    state_kind,
+                    crate::ai::creatures::reaction_tables::mkn_clip_for_slot(slot),
+                    0.0,
+                    None,
+                    None,
+                );
+            }
+            MknState::Confuse => {
                 self.transition_to(
                     CreatureAnimStateKind::Idle,
                     MannequinAnimClips::STAY,

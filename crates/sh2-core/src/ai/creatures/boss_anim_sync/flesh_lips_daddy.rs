@@ -126,21 +126,53 @@ impl CreatureAnimationController {
     pub fn sync_mandarin(&mut self, ctrl: &MandarinController) {
         match ctrl.state {
             ArmState::Wander | ArmState::Turn => {
-                if ctrl.state == ArmState::Wander && ctrl.sub_state == 3 {
+                if ctrl.active_hand.is_none() {
+                    // `enARMInitData` (`SLUS 0x002396b0:58`): initial hanging idle (`EnARMAnime[1]`, `0..=48`).
                     self.transition_to(
-                        CreatureAnimStateKind::AttackPrimary,
-                        MandarinAnimClips::TENTACLE_STRIKE,
+                        CreatureAnimStateKind::Idle,
+                        MandarinAnimClips::HANG_IDLE,
                         0.0,
-                        Some((
-                            MandarinAnimClips::ATTACK_HIT_START,
-                            MandarinAnimClips::ATTACK_HIT_END,
-                        )),
+                        None,
                         None,
                     );
+                } else if ctrl.active_attack_id.is_some() {
+                    // `enARMCtrlWander` (`0x00239a00:262`) & `enARMCtrlTurn` (`0x00239d50:328`):
+                    // alternates left (`EnARMAnime[4]` `83..=99`) and right (`EnARMAnime[5]` `100..=116`).
+                    if ctrl.active_hand == Some(1) {
+                        self.transition_to(
+                            CreatureAnimStateKind::AttackSecondary,
+                            MandarinAnimClips::TENTACLE_STRIKE_RIGHT,
+                            0.0,
+                            Some((
+                                MandarinAnimClips::ATTACK_RIGHT_HIT_START,
+                                MandarinAnimClips::ATTACK_RIGHT_HIT_END,
+                            )),
+                            None,
+                        );
+                    } else {
+                        self.transition_to(
+                            CreatureAnimStateKind::AttackPrimary,
+                            MandarinAnimClips::TENTACLE_STRIKE,
+                            0.0,
+                            Some((
+                                MandarinAnimClips::ATTACK_HIT_START,
+                                MandarinAnimClips::ATTACK_HIT_END,
+                            )),
+                            None,
+                        );
+                    }
                 } else {
+                    // `enARMCtrlWander` (`0x00239a00:259`) & `enARMCtrlTurn` (`0x00239d50:332`):
+                    // alternates non-looping left (`EnARMAnime[2]` `49..=65`) and right
+                    // (`EnARMAnime[3]` `66..=82`) hand-over-hand crawl steps.
+                    let clip = if ctrl.active_hand == Some(1) {
+                        MandarinAnimClips::CRAWL_RIGHT
+                    } else {
+                        MandarinAnimClips::CRAWL
+                    };
                     self.transition_to(
                         CreatureAnimStateKind::Locomotion,
-                        MandarinAnimClips::CRAWL,
+                        clip,
                         MandarinAnimClips::CRAWL_ROOT_MOTION_PER_FRAME,
                         None,
                         None,

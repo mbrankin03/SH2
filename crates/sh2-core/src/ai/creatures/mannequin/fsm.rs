@@ -297,11 +297,19 @@ impl MannequinController {
                             self.sub_state = 2;
                         }
                     }
-                    _ => {
+                    2 => {
                         self.timer_ticks -= dt * 60.0;
-                        if self.timer_ticks <= 0.0 {
+                        if self.timer_ticks <= 0.0 && self.anim.is_clip_finished() {
+                            // `enMKNCtrlWaitFall` (`0x00154010` L499-506): stand-up `slot 0x17`.
                             self.stats.health =
                                 (self.stats.health + 100.0).min(self.stats.max_health);
+                            self.anim_finished = false;
+                            self.sub_state = 3;
+                        }
+                    }
+                    _ => {
+                        if self.anim_finished || self.anim.is_clip_finished() {
+                            self.anim_finished = false;
                             self.state = MknState::Chase;
                             self.sub_state = 0;
                             self.state_timer = 0.0;
@@ -331,11 +339,19 @@ impl MannequinController {
                             self.sub_state = 2;
                         }
                     }
-                    _ => {
+                    2 => {
                         self.timer_ticks -= dt * 60.0;
-                        if self.timer_ticks <= 0.0 {
+                        if self.timer_ticks <= 0.0 && self.anim.is_clip_finished() {
+                            // `enMKNCtrlWaitFall` (`0x00154010` L499-506): stand-up `slot 0x17`.
                             self.stats.health =
                                 (self.stats.health + 100.0).min(self.stats.max_health);
+                            self.anim_finished = false;
+                            self.sub_state = 3;
+                        }
+                    }
+                    _ => {
+                        if self.anim_finished || self.anim.is_clip_finished() {
+                            self.anim_finished = false;
                             self.state = MknState::Chase;
                             self.sub_state = 0;
                             self.state_timer = 0.0;

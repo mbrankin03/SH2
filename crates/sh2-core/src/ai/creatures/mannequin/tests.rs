@@ -38,7 +38,7 @@ fn test_mannequin_event_fall_jump_and_confuse_friendly_fire() {
     );
     mkn.state = MknState::Fall;
     let player = PerceivableTarget::new(Vec3::new(0.0, 0.0, 2500.0), 0.0, false, false);
-    for _ in 0..80 {
+    for _ in 0..200 {
         mkn.update(
             &player,
             RoomLighting::Lit,
@@ -57,7 +57,7 @@ fn test_mannequin_event_fall_jump_and_confuse_friendly_fire() {
         DifficultyLevel::Normal,
     );
     jumper.state = MknState::Fall2;
-    for _ in 0..160 {
+    for _ in 0..260 {
         jumper.update(
             &player,
             RoomLighting::Lit,

@@ -365,31 +365,40 @@ impl FleshLipsAnimClips {
 }
 
 /// Clip definitions for Mandarin (`chr/arm`, 15 bones, `arm.anm`, 405 frames).
-/// Keyframe ranges correspond 1:1 with authentic PS2/PC `ARM_ANIM` (0x892e20, `arm_anim` 0x6df9a0).
+/// Keyframe ranges & speeds verified 1:1 with `SLUS_202.28` `EnARMAnime` (`0x0034e9d0`) /
+/// `arm_anim` (`0x00399080`) and retail PC `sh2pc.exe` `arm_anim` (`0x006b29e4`, 0 diffs).
 pub struct MandarinAnimClips;
 
 impl MandarinAnimClips {
-    /// Hanging idle below floor grates (frames 0..=48, 15 fps).
-    pub const HANG_IDLE: AnimationClip = AnimationClip::new(0, 48, 15.0, true);
-    /// Hand-over-hand under-grate crawl step 1 (frames 49..=65, 30 fps).
-    pub const CRAWL: AnimationClip = AnimationClip::new(49, 65, 30.0, true);
-    /// Tentacle strike upwards through floor grate (frames 83..=99, 30 fps).
-    pub const TENTACLE_STRIKE: AnimationClip = AnimationClip::new(83, 99, 30.0, false);
-    /// Flinch (frames 117..=132, 30 fps).
-    pub const FLINCH: AnimationClip = AnimationClip::new(117, 132, 30.0, false);
-    /// Death fall / drop (frames 273..=338, 30 fps).
-    pub const KNOCKDOWN: AnimationClip = AnimationClip::new(273, 338, 30.0, false);
+    /// Hanging idle below floor grates (`EnARMAnime[1]` `aid 5251`, `0..=48`, speed `2048` = `30.0` fps, looping).
+    pub const HANG_IDLE: AnimationClip = AnimationClip::from_ps2_speed(0, 48, 2048, true);
+    /// Left-hand under-grate crawl step (`EnARMAnime[2]` `aid 5252`, `49..=65`, `30.0` fps, non-looping;
+    /// `enARMCtrlWander` `0x00239a00` & `enARMCtrlTurn` `0x00239d50` advance on `*(i32*)(work+0x14) == -1`).
+    pub const CRAWL: AnimationClip = AnimationClip::from_ps2_speed(49, 65, 2048, false);
+    /// Right-hand under-grate crawl step (`EnARMAnime[3]` `aid 5253`, `66..=82`, `30.0` fps, non-looping).
+    pub const CRAWL_RIGHT: AnimationClip = AnimationClip::from_ps2_speed(66, 82, 2048, false);
+    /// Left-hand tentacle strike upwards through floor grate (`EnARMAnime[4]` `aid 5254`, `83..=99`, `30.0` fps).
+    pub const TENTACLE_STRIKE: AnimationClip = AnimationClip::from_ps2_speed(83, 99, 2048, false);
+    /// Right-hand tentacle strike upwards through floor grate (`EnARMAnime[5]` `aid 5255`, `100..=116`, `30.0` fps).
+    pub const TENTACLE_STRIKE_RIGHT: AnimationClip =
+        AnimationClip::from_ps2_speed(100, 116, 2048, false);
+    /// Flinch (`EnARMAnime[6]` `aid 5256`, `117..=132`, `30.0` fps).
+    pub const FLINCH: AnimationClip = AnimationClip::from_ps2_speed(117, 132, 2048, false);
+    /// Death fall / drop (`EnARMAnime[12]` `aid 5262`, `273..=338`, `30.0` fps).
+    pub const KNOCKDOWN: AnimationClip = AnimationClip::from_ps2_speed(273, 338, 2048, false);
 
     /// Hand-planted crawl displacement per frame in PS2 world mm, measured from retail `arm.mdl` +
     /// `arm.anm` frames `49..=65` (17 frames) via `enARMTrans` (`SLUS_202.28` `0x00144730`) +
     /// `enARMGetHandPos` (`0x0023aa10`, bones `11, 12`, local `x = 550.0 mm`): `597.42 mm / 17 = 35.142 mm/frame`.
     pub const CRAWL_ROOT_MOTION_PER_FRAME: f32 = 597.42 / 17.0;
-    /// Tentacle strike hit window start frame (`SH2_ATTACK_LIST[70]` / `[71]` `0x00629000`,
-    /// `en_arm.c:337,340`: `83 + 0 = 83`; note `[62]` is Flesh Lips, not Mandarin).
+    /// Left tentacle strike hit window start frame (`SH2_ATTACK_LIST[70]` `0x00629000`, `en_arm.c:337`: `83 + 0 = 83`).
     pub const ATTACK_HIT_START: u32 = attack_hit_window(Self::TENTACLE_STRIKE, 70).0;
-    /// Tentacle strike hit window end frame (`SH2_ATTACK_LIST[70]` / `[71]` `0x00629000`,
-    /// `en_arm.c:337,340`: `83 + 16 = 99`).
+    /// Left tentacle strike hit window end frame (`SH2_ATTACK_LIST[70]` `0x00629000`, `en_arm.c:337`: `83 + 16 = 99`).
     pub const ATTACK_HIT_END: u32 = attack_hit_window(Self::TENTACLE_STRIKE, 70).1;
+    /// Right tentacle strike hit window start frame (`SH2_ATTACK_LIST[71]` `0x00629000`, `en_arm.c:340`: `100 + 0 = 100`).
+    pub const ATTACK_RIGHT_HIT_START: u32 = attack_hit_window(Self::TENTACLE_STRIKE_RIGHT, 71).0;
+    /// Right tentacle strike hit window end frame (`SH2_ATTACK_LIST[71]` `0x00629000`, `en_arm.c:340`: `100 + 16 = 116`).
+    pub const ATTACK_RIGHT_HIT_END: u32 = attack_hit_window(Self::TENTACLE_STRIKE_RIGHT, 71).1;
 }
 
 /// Clip definitions for Creeper cockroach swarm (`chr/tyu`, 22 bones, `tyu.anm`, 8 frames;

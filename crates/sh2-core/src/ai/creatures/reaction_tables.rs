@@ -226,6 +226,10 @@ pub const fn mkn_clip_for_slot(slot: u8) -> AnimationClip {
         0x19 => AnimationClip::from_ps2_speed(646, 661, 2048, true),  // 5125 (writhe face-up)
         0x1a => AnimationClip::from_ps2_speed(371, 371, 2048, false), // 5134 (dead/downed face-down)
         0x1b => AnimationClip::from_ps2_speed(355, 355, 2048, false), // 5133 (dead/downed face-up)
+        // `enMKNCtrlWaitFall` (`0x00154010`) & `enMKNCtrlWaitJump` (`0x00154590`):
+        // `EnMKNAnime[0x1c..=0x1d]` (`SLUS_202.28` `0x002aa470..0x002aa477`, `sh2pc.exe` `0x006b211c..0x006b2133`).
+        0x1c => AnimationClip::from_ps2_speed(694, 708, 2048, false), // 5129 (airborne fall/jump)
+        0x1d => AnimationClip::from_ps2_speed(709, 715, 2048, false), // 5130 (floor landing impact)
         // `enMKNInitData` `case 0xd` / `case 0xe` (`SLUS_202.28` `0x00153410`, `en_mkn.c:143-154`):
         // `EnMKNAnime[0x1e..=0x1f]` (`SLUS_202.28` `0x002aa478..0x002aa47f`, `sh2pc.exe` `0x00890500`)
         // -> `mkn_anim[31..=32]` (`SLUS_202.28` `0x0038afe4..0x0038affb`, `sh2pc.exe` `0x006b2134..0x006b214b`),

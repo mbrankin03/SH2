@@ -302,7 +302,7 @@ impl ActiveEnemy {
                 ctx.path_sway_sample,
                 dt,
             ),
-            Self::Creeper(e) => e.update(target, dt),
+            Self::Creeper(e) => e.update_with_wall_source(target, wall_source, dt),
             Self::PyramidHead(e) => e.update_with_wall_source(
                 target,
                 lighting,

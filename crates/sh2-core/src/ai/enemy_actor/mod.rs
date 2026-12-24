@@ -355,6 +355,17 @@ impl EnemyActor {
         }
     }
 
+    /// Pitch (`rot_x`) and roll (`rot_z`) orientation in radians for wall/ceiling enemies
+    /// (`enTYUCheckNearWall` `SLUS_202.28` `0x00167090:1380-1385`, `enTYUCtrlOnCeiling`
+    /// `0x00166050:687-690`, `enTYUCtrlDown` `0x00166330:901-902`).
+    #[inline]
+    pub fn orientation_xz(&self) -> (f32, f32) {
+        match &self.controller {
+            ActiveEnemy::Creeper(e) => e.orientation_xz(),
+            _ => (0.0, 0.0),
+        }
+    }
+
     #[inline]
     pub fn is_dead(&self) -> bool {
         self.controller.is_dead()
@@ -382,7 +393,7 @@ impl EnemyActor {
             ActiveEnemy::PyramidHead(e) => e.active_attack_id.is_some(),
             ActiveEnemy::AbstractDaddy(e) => e.active_attack_id.is_some(),
             ActiveEnemy::FleshLips(e) => e.active_attack_id.is_some(),
-            ActiveEnemy::Mandarin(e) => e.active_hand.is_some(),
+            ActiveEnemy::Mandarin(e) => e.active_attack_id.is_some(),
             ActiveEnemy::Eddie(e) => e.active_attack_id.is_some(),
             ActiveEnemy::TwinPyramidHead(e) => e.active_attack_id.is_some(),
             ActiveEnemy::MaryBoss(e) => e.active_attack_id.is_some(),
@@ -474,10 +485,7 @@ impl EnemyActor {
             ActiveEnemy::PyramidHead(e) => e.active_attack_id.map(u32::from),
             ActiveEnemy::AbstractDaddy(e) => e.active_attack_id.map(u32::from),
             ActiveEnemy::FleshLips(e) => e.active_attack_id.map(u32::from),
-            ActiveEnemy::Mandarin(e) => e
-                .active_attack_id
-                .map(u32::from)
-                .or_else(|| e.active_hand.map(|h| if h == 0 { 70 } else { 71 })),
+            ActiveEnemy::Mandarin(e) => e.active_attack_id.map(u32::from),
             ActiveEnemy::Eddie(e) => e.active_attack_id.map(u32::from),
             ActiveEnemy::TwinPyramidHead(e) => e.active_attack_id.map(u32::from),
             ActiveEnemy::MaryBoss(e) => e.active_attack_id.map(u32::from),

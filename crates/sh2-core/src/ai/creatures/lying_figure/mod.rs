@@ -363,10 +363,21 @@ impl LyingFigureController {
         );
 
         // `enExecTask` (`0x001413f0`) + `enSCUAnimeExec`: unconditionally synchronize and advance
-        // skeletal animation every tick across all states (including `Damage`, `Down`, `Dying`).
+        // skeletal animation every tick across all states (including `Damage`, `Down`, `Dying`),
+        // scaled by `enSCUGetWalkSpeed` (`0x001646a0`) or `enSCUGetCrawlSpeed` (`0x00164740`)
+        // so locomotion playback matches world speed (`SH2-399`; `Attack` already scales `clip.fps`).
         self.anim
             .sync_lying_figure_with_sub(self.state, self.sub_state);
-        self.anim.update(dt, self.yaw);
+        let anim_speed_scale = match self.state {
+            ScuState::Wander | ScuState::Chase | ScuState::Backward => {
+                scu_walk_speed_scale(difficulty, self.stats.hp_rate)
+            }
+            ScuState::Crawl => {
+                SCU_CRAWL_SPEED_SCALE[difficulty.as_index()] * (self.stats.hp_rate / 400.0 + 0.75)
+            }
+            _ => 1.0,
+        };
+        self.anim.update(dt * anim_speed_scale, self.yaw);
     }
 
     /// Authentic `enSCUGetAttackSpeed` (`SLUS_202.28` `0x00164a60`, `en_scu.c:2131`) playback speed scale.

@@ -296,15 +296,18 @@ impl MandarinController {
         }
     }
 
-    /// Apply incoming damage (`enARMCtrlDamage` `SLUS 0x0023a000`).
+    /// Apply incoming damage (`enARMCtrlDamage` `SLUS 0x0023a000`, `en_arm.c:386-442`).
     pub fn receive_hit(&mut self, ap: f32) {
         if self.state == ArmState::Dead {
             return;
         }
-        self.stats.health = (self.stats.health - ap).max(0.0);
-        self.state = ArmState::Damage;
-        self.sub_state = 1;
-        self.anim_finished = false;
+        self.stats.reduce_hp(ap);
+        self.active_attack_id = None;
+        if self.state != ArmState::Damage {
+            self.state = ArmState::Damage;
+            self.sub_state = 1;
+            self.anim_finished = false;
+        }
     }
 
     fn apply_root_motion(&mut self) {

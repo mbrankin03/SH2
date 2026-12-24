@@ -262,6 +262,64 @@ pub fn repair_4k_black_gutter_bleed(
     repaired
 }
 
+/// Patches only the modified 4×4 BC3 blocks in-place inside `bc3_data` (`16` bytes/block) by
+/// comparing `orig_rgba` against `repaired_rgba`, eliminating second-generation BC3 quantization
+/// on untouched blocks (`SH2-377`).
+pub(in crate::formats::texture) fn patch_dirty_bc3_blocks_in_place(
+    bc3_data: &mut [u8],
+    orig_rgba: &[u8],
+    repaired_rgba: &[u8],
+    width: usize,
+    height: usize,
+) {
+    if width < 4 || height < 4 || !width.is_multiple_of(4) || !height.is_multiple_of(4) {
+        return;
+    }
+    let blocks_x = width / 4;
+    let blocks_y = height / 4;
+    let Some(expected_bc3) = blocks_x
+        .checked_mul(blocks_y)
+        .and_then(|n| n.checked_mul(16))
+    else {
+        return;
+    };
+    let Some(expected_rgba) = width.checked_mul(height).and_then(|n| n.checked_mul(4)) else {
+        return;
+    };
+    if bc3_data.len() < expected_bc3
+        || orig_rgba.len() < expected_rgba
+        || repaired_rgba.len() < expected_rgba
+    {
+        return;
+    }
+
+    let mut block_rgba = [0u8; 4 * 4 * 4];
+    for by in 0..blocks_y {
+        for bx in 0..blocks_x {
+            let mut dirty = false;
+            for py in 0..4 {
+                let row_off = ((by * 4 + py) * width + bx * 4) * 4;
+                if orig_rgba[row_off..row_off + 16] != repaired_rgba[row_off..row_off + 16] {
+                    dirty = true;
+                    break;
+                }
+            }
+            if !dirty {
+                continue;
+            }
+            for py in 0..4 {
+                let src_off = ((by * 4 + py) * width + bx * 4) * 4;
+                let dst_off = py * 16;
+                block_rgba[dst_off..dst_off + 16]
+                    .copy_from_slice(&repaired_rgba[src_off..src_off + 16]);
+            }
+            let encoded = crate::formats::dxt::encode_dxt_rgba(&block_rgba, 4, 4, 5);
+            let blk_off = (by * blocks_x + bx) * 16;
+            bc3_data[blk_off..blk_off + 16].copy_from_slice(&encoded[..16]);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -400,5 +458,37 @@ mod tests {
                 "sub-tile B at x=3 must not be clobbered by sub-tile A"
             );
         }
+    }
+
+    #[test]
+    fn patch_dirty_bc3_blocks_leaves_untouched_blocks_bit_identical() {
+        let (w, h) = (8, 4);
+        let mut orig = vec![0u8; w * h * 4];
+        for y in 0..h {
+            for x in 0..w {
+                let o = (y * w + x) * 4;
+                orig[o..o + 4].copy_from_slice(if x < 4 {
+                    &[40, 30, 20, 255]
+                } else {
+                    &[180, 120, 60, 200]
+                });
+            }
+        }
+        let orig_bc3 = crate::formats::dxt::encode_dxt_rgba(&orig, w, h, 5);
+        let mut patched_bc3 = orig_bc3.clone();
+        // Mutate only block 0 (x=0..4); block 1 (x=4..8) stays untouched.
+        let mut repaired = orig.clone();
+        repaired[0..3].copy_from_slice(&[90, 85, 85]);
+        patch_dirty_bc3_blocks_in_place(&mut patched_bc3, &orig, &repaired, w, h);
+        assert_ne!(
+            &patched_bc3[0..16],
+            &orig_bc3[0..16],
+            "dirty block 0 must be re-encoded"
+        );
+        assert_eq!(
+            &patched_bc3[16..32],
+            &orig_bc3[16..32],
+            "untouched block 1 must remain bit-identical"
+        );
     }
 }

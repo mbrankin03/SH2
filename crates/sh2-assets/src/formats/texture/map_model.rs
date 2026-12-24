@@ -352,7 +352,8 @@ impl TextureLoader {
                                         donor_tex.width,
                                         donor_tex.height,
                                     ) {
-                                        if let Ok(mut sh2e_rgba) = existing.to_rgba() {
+                                        if let Ok(orig_sh2e_rgba) = existing.to_rgba() {
+                                            let mut sh2e_rgba = orig_sh2e_rgba.clone();
                                             if super::overrides_4k::gutter_repair::repair_4k_black_gutter_bleed(
                                                 &mut sh2e_rgba,
                                                 existing.width,
@@ -362,11 +363,12 @@ impl TextureLoader {
                                                 donor_tex.height,
                                             ) {
                                                 if existing.is_dxt4() {
-                                                    existing.data = crate::formats::dxt::encode_dxt_rgba(
+                                                    super::overrides_4k::gutter_repair::patch_dirty_bc3_blocks_in_place(
+                                                        &mut existing.data,
+                                                        &orig_sh2e_rgba,
                                                         &sh2e_rgba,
                                                         existing.width,
                                                         existing.height,
-                                                        5,
                                                     );
                                                 } else {
                                                     existing.kind =

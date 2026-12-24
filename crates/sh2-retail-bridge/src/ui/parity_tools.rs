@@ -465,6 +465,12 @@ impl ParityToolsTabState {
                     camera_target_mm: settled.camera.target_mm,
                     png_file,
                     sh2ee_loaded,
+                    event_index: settled.event_index,
+                    camera_fov: settled.camera.fov,
+                    fog: Some(settled.fog.clone()),
+                    bgm_id: settled.audio.bgm_id,
+                    actors: settled.actors.clone(),
+                    effect2: settled.effect2.clone(),
                 });
                 let _ = tx.send(format!(
                     "[{}/{}] Captured {} -> {}",

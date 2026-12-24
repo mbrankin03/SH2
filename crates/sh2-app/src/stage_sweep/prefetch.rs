@@ -154,6 +154,7 @@ pub(super) fn finalize_audit_entry(
     spatial: SpatialInvariants,
     thresholds: &SweepThresholds,
     out_dir: Option<&Path>,
+    save_all_frames: bool,
     elapsed_ms: f64,
 ) -> RoomVisualAuditEntry {
     let luma_frames: Vec<Vec<f32>> = frames.iter().map(|f| rgba_to_luma_bt601(f)).collect();
@@ -200,12 +201,26 @@ pub(super) fn finalize_audit_entry(
         (None, None)
     };
 
+    if save_all_frames {
+        if let (Some(dir), Some(first_frame)) = (out_dir, frames.first()) {
+            let frame_name = format!("{}_{}.png", target.target_id, mode.tag());
+            let _ = save_rgba_png(
+                &dir.join(&frame_name),
+                SWEEP_WIDTH,
+                SWEEP_HEIGHT,
+                first_frame,
+            );
+        }
+    }
+
     RoomVisualAuditEntry {
         target_id: target.target_id.clone(),
         room_id: target.room_id.clone(),
         stage_id: target.stage_id,
         room_name_id: target.room_name_id,
         is_outdoor: matches!(target.kind, SweepTargetKind::OutdoorStage { .. }),
+        spawn_pos_mm: target.spawn_pos_mm,
+        initial_yaw_rad: target.initial_yaw_rad,
         mode,
         passed,
         max_tile_oscillation: osc.max_tile_score,
@@ -235,6 +250,8 @@ pub(super) fn make_error_entry(
         stage_id: target.stage_id,
         room_name_id: target.room_name_id,
         is_outdoor: matches!(target.kind, SweepTargetKind::OutdoorStage { .. }),
+        spawn_pos_mm: target.spawn_pos_mm,
+        initial_yaw_rad: target.initial_yaw_rad,
         mode,
         passed: false,
         max_tile_oscillation: 0.0,

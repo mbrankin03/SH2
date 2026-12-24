@@ -39,6 +39,10 @@ pub struct RoomVisualAuditEntry {
     pub stage_id: u16,
     pub room_name_id: u16,
     pub is_outdoor: bool,
+    #[serde(default)]
+    pub spawn_pos_mm: [f32; 3],
+    #[serde(default)]
+    pub initial_yaw_rad: f32,
     pub mode: VisualSweepMode,
     pub passed: bool,
     pub max_tile_oscillation: f32,

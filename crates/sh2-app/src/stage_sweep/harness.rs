@@ -62,6 +62,7 @@ impl HeadlessRoomHarness {
 
     /// Runs the full pipelined sweep across `targets` for each requested `mode`, returning
     /// deterministically sorted audit entries and total frames rendered.
+    #[allow(clippy::too_many_arguments)]
     pub fn sweep_targets(
         &mut self,
         targets: &[SweepRoomTarget],
@@ -70,6 +71,7 @@ impl HeadlessRoomHarness {
         thresholds: &SweepThresholds,
         out_dir: Option<&Path>,
         sample_png_dir: Option<&Path>,
+        save_all_frames: bool,
     ) -> (Vec<RoomVisualAuditEntry>, usize) {
         let frame_count = frame_count.max(3);
         let mut results = Vec::with_capacity(targets.len() * modes.len());
@@ -107,6 +109,7 @@ impl HeadlessRoomHarness {
                     frame_count,
                     thresholds,
                     out_dir,
+                    save_all_frames,
                 );
                 if let (Some(dir), Some(rgba)) = (sample_png_dir, sample_frame) {
                     if entry.passed
@@ -128,8 +131,14 @@ impl HeadlessRoomHarness {
             .filter(|t| matches!(t.kind, SweepTargetKind::OutdoorStage { .. }))
         {
             for &mode in modes {
-                let (entry, frames_done) =
-                    self.audit_outdoor_anchor(target, mode, frame_count, thresholds, out_dir);
+                let (entry, frames_done) = self.audit_outdoor_anchor(
+                    target,
+                    mode,
+                    frame_count,
+                    thresholds,
+                    out_dir,
+                    save_all_frames,
+                );
                 total_frames += frames_done;
                 results.push(entry);
             }
@@ -176,6 +185,7 @@ impl HeadlessRoomHarness {
         frame_count: usize,
         thresholds: &SweepThresholds,
         out_dir: Option<&Path>,
+        save_all_frames: bool,
     ) -> (RoomVisualAuditEntry, usize, Option<Vec<u8>>) {
         let t0 = Instant::now();
         let mode = prefetched.mode;
@@ -249,6 +259,7 @@ impl HeadlessRoomHarness {
             seq.spatial,
             thresholds,
             out_dir,
+            save_all_frames,
             t0.elapsed().as_secs_f64() * 1000.0,
         );
         (entry, frames_len, sample_frame)
@@ -261,6 +272,7 @@ impl HeadlessRoomHarness {
         frame_count: usize,
         thresholds: &SweepThresholds,
         out_dir: Option<&Path>,
+        save_all_frames: bool,
     ) -> (RoomVisualAuditEntry, usize) {
         let t0 = Instant::now();
         let SweepTargetKind::OutdoorStage { .. } = target.kind else {
@@ -353,6 +365,7 @@ impl HeadlessRoomHarness {
             seq.spatial,
             thresholds,
             out_dir,
+            save_all_frames,
             t0.elapsed().as_secs_f64() * 1000.0,
         );
         (entry, frames_len)

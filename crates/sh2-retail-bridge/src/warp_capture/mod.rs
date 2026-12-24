@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::schema::{RetailActorSnapshot, RetailEffect2Instance, RetailFogSnapshot};
 use crate::{BridgeError, Result};
 
 pub use compare_sweep::{
@@ -75,10 +76,28 @@ pub struct CapturedReferenceEntry {
     pub camera_eye_mm: [f32; 3],
     /// Observed camera target in PS2 mm.
     pub camera_target_mm: [f32; 3],
-    /// Relative PNG filename inside `out_dir` (e.g. `"er01_retail.png"`).
+    /// Relative PNG filename inside `out_dir` (e.g. `"er01_retail.png"`), or empty in `--telemetry-only` mode.
     pub png_file: String,
     /// `true` if SH2:EE (`d3d8.dll`) was loaded during capture.
     pub sh2ee_loaded: bool,
+    /// Observed `EventIndex` (`0x00932178`, `4` = active in-game per `sh2pc.exe` `FUN_00401fc0`).
+    #[serde(default)]
+    pub event_index: u8,
+    /// Observed camera `scr_z` FOV (`0x01F80FC0`).
+    #[serde(default)]
+    pub camera_fov: f32,
+    /// Live retail `FogEnv` / `fogSetColor` snapshot.
+    #[serde(default)]
+    pub fog: Option<RetailFogSnapshot>,
+    /// Live retail BGM track ID (`BgmNow`, `0x01F80BC0`).
+    #[serde(default)]
+    pub bgm_id: i32,
+    /// Active actor snapshots (`SubCharacter` pool).
+    #[serde(default)]
+    pub actors: Vec<RetailActorSnapshot>,
+    /// Active `Effect2` (`hh_class_manager`) VFX instances.
+    #[serde(default)]
+    pub effect2: Vec<RetailEffect2Instance>,
 }
 
 /// Top-level manifest written to `<out_dir>/retail_capture_manifest.json`.
@@ -135,6 +154,10 @@ struct SweepEntrySubset {
     stage_id: u16,
     #[serde(default)]
     mode: String,
+    #[serde(default)]
+    spawn_pos_mm: [f32; 3],
+    #[serde(default)]
+    initial_yaw_rad: f32,
 }
 
 /// Derive a [`WarpCapturePlan`] from a `sh2-app --visual-sweep-all-rooms` `report.json` file,
@@ -169,8 +192,8 @@ pub fn plan_from_sweep_report_json(
         targets.push(WarpCaptureTarget {
             target_id: entry.target_id,
             stage_id: entry.stage_id as u8,
-            pos_mm: [0.0, 0.0, 0.0],
-            yaw_rad: 0.0,
+            pos_mm: entry.spawn_pos_mm,
+            yaw_rad: entry.initial_yaw_rad,
             camera_eye_mm: None,
             camera_target_mm: None,
             camera_fov: None,
@@ -286,6 +309,7 @@ pub fn dispatch_warp_capture(args: &[String]) -> Result<()> {
     let mut settle_override_ms: Option<u64> = None;
     let mut room_filter: Vec<String> = Vec::new();
     let mut max_targets: Option<usize> = None;
+    let mut telemetry_only = false;
 
     let mut i = 0;
     while i < args.len() {
@@ -360,6 +384,7 @@ pub fn dispatch_warp_capture(args: &[String]) -> Result<()> {
                         BridgeError::InvalidArgs(format!("invalid --max-rooms `{v}`"))
                     })?);
             }
+            "--telemetry-only" => telemetry_only = true,
             other => {
                 return Err(BridgeError::InvalidArgs(format!(
                     "unrecognized warp-capture flag `{other}`"
@@ -407,8 +432,19 @@ pub fn dispatch_warp_capture(args: &[String]) -> Result<()> {
     writer.set_armed(true);
 
     let mut entries = Vec::with_capacity(plan.targets.len());
+    let settle_timeout = Duration::from_millis(plan.settle_ms);
     for (idx, target) in plan.targets.iter().enumerate() {
         let cur = poller.poll_snapshot(&reader, idx as u64, 0)?;
+        // Never warp mid-FMV (`event_index` 0x0E/0x0F = Bink video playback in `FUN_00401fc0`).
+        if matches!(cur.event_index, 0x0e | 0x0f) {
+            eprintln!(
+                "[WARN] skipping `{}`: sh2pc.exe is in FMV playback (event_index={:#x})",
+                target.target_id, cur.event_index
+            );
+            continue;
+        }
+
+        let prev_room = cur.room_id;
         trigger_stage_room_warp(
             &writer,
             &addrs,
@@ -417,9 +453,23 @@ pub fn dispatch_warp_capture(args: &[String]) -> Result<()> {
             target.pos_mm,
             target.yaw_rad,
         )?;
-        std::thread::sleep(Duration::from_millis(plan.settle_ms));
+        // Poll until `FUN_00401fc0` reaches `event_index == 4` or `room_id` updates on `target.stage_id`.
+        std::thread::sleep(Duration::from_millis(400));
+        let deadline = std::time::Instant::now() + settle_timeout;
+        let mut post_warp = poller.poll_snapshot(&reader, idx as u64, 0)?;
+        while std::time::Instant::now() < deadline {
+            if post_warp.stage_id == target.stage_id
+                && (post_warp.event_index == 4
+                    || (post_warp.room_id != 0 && post_warp.room_id != prev_room))
+            {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+            post_warp = poller.poll_snapshot(&reader, idx as u64, 0)?;
+        }
+        // Post-load settle for camera, fog, BGM, and actors to finish first-frame init.
+        std::thread::sleep(Duration::from_millis(600));
 
-        let post_warp = poller.poll_snapshot(&reader, idx as u64, 0)?;
         if let (Some(eye), Some(tgt)) = (target.camera_eye_mm, target.camera_target_mm) {
             let fov = target.camera_fov.unwrap_or(post_warp.camera.fov);
             write_camera_pose(&writer, &addrs, eye, tgt, fov)?;
@@ -428,23 +478,27 @@ pub fn dispatch_warp_capture(args: &[String]) -> Result<()> {
 
         let settled = poller.poll_snapshot(&reader, idx as u64, 0)?;
         validate_target_id(&target.target_id)?;
-        let png_file = format!("{}_retail.png", target.target_id);
-        let png_path = out_dir.join(&png_file);
-
-        if let Some(ref tpl) = capture_cmd_tpl {
-            let quoted_out = posix_shell_quote(&png_path.display().to_string());
-            let cmd_str = tpl.replace("{out}", &quoted_out);
-            let status = Command::new("sh").arg("-c").arg(&cmd_str).status()?;
-            if !status.success() {
-                return Err(BridgeError::InvalidArgs(format!(
-                    "capture command failed for `{}` (exit {:?})",
-                    target.target_id,
-                    status.code()
-                )));
-            }
+        let png_file = if telemetry_only {
+            String::new()
         } else {
-            capture::capture_default_linux_png(&png_path)?;
-        }
+            let fname = format!("{}_retail.png", target.target_id);
+            let png_path = out_dir.join(&fname);
+            if let Some(ref tpl) = capture_cmd_tpl {
+                let quoted_out = posix_shell_quote(&png_path.display().to_string());
+                let cmd_str = tpl.replace("{out}", &quoted_out);
+                let status = Command::new("sh").arg("-c").arg(&cmd_str).status()?;
+                if !status.success() {
+                    return Err(BridgeError::InvalidArgs(format!(
+                        "capture command failed for `{}` (exit {:?})",
+                        target.target_id,
+                        status.code()
+                    )));
+                }
+            } else {
+                capture::capture_default_linux_png(&png_path)?;
+            }
+            fname
+        };
 
         let player_pos_mm = settled
             .player
@@ -458,17 +512,27 @@ pub fn dispatch_warp_capture(args: &[String]) -> Result<()> {
             player_pos_mm,
             camera_eye_mm: settled.camera.eye_mm,
             camera_target_mm: settled.camera.target_mm,
-            png_file,
+            png_file: png_file.clone(),
             sh2ee_loaded: env_info.sh2ee_loaded,
+            event_index: settled.event_index,
+            camera_fov: settled.camera.fov,
+            fog: Some(settled.fog.clone()),
+            bgm_id: settled.audio.bgm_id,
+            actors: settled.actors.clone(),
+            effect2: settled.effect2.clone(),
         });
         println!(
-            "[{}/{}] Captured {} (stage={}, room={:#04x}) -> {}",
+            "[{}/{}] Captured {} (stage={}, room={:#04x}, ev={}, fog={:.0}..{:.0}, bgm={}, actors={})",
             idx + 1,
             plan.targets.len(),
             target.target_id,
             settled.stage_id,
             settled.room_id,
-            png_path.display()
+            settled.event_index,
+            settled.fog.near,
+            settled.fog.far,
+            settled.audio.bgm_id,
+            settled.actors.len(),
         );
     }
 

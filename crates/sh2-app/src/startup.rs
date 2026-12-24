@@ -164,6 +164,7 @@ pub(crate) fn handle_cli_early_exit_commands(cli_args: &CliArgs) {
                 max_rooms: cli_args.visual_sweep_max_rooms,
             },
             sample_png_dir: std::env::var_os("SH2_290_PROOF_DIR").map(std::path::PathBuf::from),
+            save_all_frames: cli_args.visual_sweep_save_all_frames,
             ..VisualSweepConfig::default()
         };
         match run_visual_sweep_all_rooms(&cfg) {

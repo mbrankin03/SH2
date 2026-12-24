@@ -58,6 +58,35 @@ const FLAGS_FLESH_LIPS_BOSS: &[usize] = &[
     521,
 ];
 
+/// Meat Locker Eddie Phase 1 active flags (`sh2pc.exe` Stage 37 `ACT2_EDDIE_BOSS_MODEL_LIST`
+/// `0x008ccda0` & `Event_List` `0x008ccc68`: `flag(376)` / `0x0178` shows connecting door
+/// `0x0429` `data/chr/item/b_d06.mdl` at `[100225.0, 0.0, -98560.0]`, `SH2-388`).
+const FLAGS_EDDIE_PHASE1_BOSS: &[usize] = &[
+    FLAG_INTRO_TOILET_DONE,
+    FLAG_INTRO_TENBOU_DONE,
+    FLAG_TENBOU_BGM_SWITCH,
+    FLAG_TENBOU_POST_A,
+    FLAG_TENBOU_POST_B,
+    FLAG_WOODSIDE_FLASHLIGHT_PICKUP,
+    FLAG_MET_MARIA_ROSEWATER,
+    376,
+];
+
+/// Meat Locker Eddie Phase 2 active flags (`sh2pc.exe` Stage 37 `ACT2_EDDIE_BOSS_MODEL_LIST`
+/// `0x008ccda0` & `Event_List` `0x008ccc68`: `flag(378)` / `0x017a` shows connecting door
+/// `0x0438` `data/chr/item/b_d10.mdl` at `[140225.0, 0.0, -104235.0]`, `SH2-388`).
+const FLAGS_EDDIE_PHASE2_BOSS: &[usize] = &[
+    FLAG_INTRO_TOILET_DONE,
+    FLAG_INTRO_TENBOU_DONE,
+    FLAG_TENBOU_BGM_SWITCH,
+    FLAG_TENBOU_POST_A,
+    FLAG_TENBOU_POST_B,
+    FLAG_WOODSIDE_FLASHLIGHT_PICKUP,
+    FLAG_MET_MARIA_ROSEWATER,
+    376,
+    378,
+];
+
 /// Labyrinth East Abstract Daddy Boss (`0x0204`, `sub_type = 6` active boss per `enPAPInitData`
 /// `SLUS_202.28` `0x0015a060:78-115` / `sh2pc.exe` `0x004b6874`, NOT `0x0d` passive event actor).
 const BOSS_ABSTRACT_DADDY_SPAWNS: &[ScriptedEnemySpawn] = &[ScriptedEnemySpawn {
@@ -129,9 +158,10 @@ const BOSS_MARY_FINAL_SPAWNS: &[ScriptedEnemySpawn] = &[ScriptedEnemySpawn {
     sub_type: 0,
 }];
 
-/// Stage 22 `#2` (`sh2pc.exe` `0x0058b580`, vector at `0x008d7330`): Flesh Lips boss arena (`hp37`)
-/// James entry pose inside the Examination Room directly facing the 3 Flesh Lips spawns.
-const FLESH_LIPS_BOSS_JAMES_POSE: ([f32; 3], f32) = ([-140_000.0, 0.0, -21_600.0], 0.0);
+/// Flesh Lips boss arena (`hp37`, Stage 22) James entry pose at `hp37.cld` exact room origin
+/// `[-140_000.0, 0.0, -20_000.0]` (1500 mm inside south door wall `WALL[1]` at `Z = -21_500.0`,
+/// `SH2-388`; `0x008d7330` `[-140_000.0, -487.5, -21_600.0]` is door model `b_d01.mdl`, NOT James).
+const FLESH_LIPS_BOSS_JAMES_POSE: ([f32; 3], f32) = ([-140_000.0, 0.0, -20_000.0], 0.0);
 
 /// Curated playlist of all 7 Silent Hill 2 boss fights (including Eddie Phase 1 & Phase 2).
 pub const STOPS_BOSSES: &[QaTourStop] = &[
@@ -190,7 +220,7 @@ pub const STOPS_BOSSES: &[QaTourStop] = &[
         cutscene_id: None,
         drop_into_gameplay_after_cutscene: false,
         pre_grant_items: GEAR_LATE_GAME,
-        pre_set_flags: FLAGS_NIGHT_TOWN,
+        pre_set_flags: FLAGS_EDDIE_PHASE1_BOSS,
         flashlight_on: Some(true),
         weapon_equip: Some(ITEM_SHOTGUN),
         scripted_boss_spawns: BOSS_EDDIE_PHASE1_SPAWNS,
@@ -205,7 +235,7 @@ pub const STOPS_BOSSES: &[QaTourStop] = &[
         cutscene_id: None,
         drop_into_gameplay_after_cutscene: false,
         pre_grant_items: GEAR_LATE_GAME,
-        pre_set_flags: FLAGS_NIGHT_TOWN,
+        pre_set_flags: FLAGS_EDDIE_PHASE2_BOSS,
         flashlight_on: Some(true),
         weapon_equip: Some(ITEM_HUNTING_RIFLE),
         scripted_boss_spawns: BOSS_EDDIE_PHASE2_SPAWNS,

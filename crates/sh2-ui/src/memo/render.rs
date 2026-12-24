@@ -23,6 +23,7 @@ use crate::memo::{MemoPhase, MemoReader};
 use sh2_assets::formats::mes::MessageTable;
 use sh2_core::config::RiddleDifficulty;
 use sh2_core::events::{EventFlags, PuzzleState};
+use sh2_core::{CutawayAspectMode, FullscreenImageLayout};
 
 /// PS2 Normal font (`20x30`) glyph height in virtual pixels (`Font/font.c` `0x001b3730`, `0x1e`).
 const PS2_FONT_GLYPH_HEIGHT: f32 = 30.0;
@@ -159,18 +160,77 @@ pub fn draw_memo_reader_foreground(
         layer_rgba,
         ctx,
         (0.0, 0.0, cw, ch),
+        (0.0, 0.0, cw, ch),
         brightness_mul,
         font,
         rasterizer,
     );
 }
 
-/// Renders the 1:1 PS2 / SH2:EE Memo List or Multi-Page Memo Reader onto `rasterizer`.
+/// Renders ONLY the Memo Reader foreground onto a full-viewport `rasterizer` using explicit
+/// `FullscreenImageLayout` coordinates for puzzle overlay layer quads (`layer_rect`) while
+/// keeping text pages and list rows inside the 4:3 safe canvas (`text_canvas`) (`SH2-372`).
+#[allow(clippy::too_many_arguments)]
+pub fn draw_memo_reader_foreground_with_layout(
+    reader: &MemoReader,
+    mes_table: Option<&MessageTable>,
+    layer_rgba: Option<(&[u8], usize, usize)>,
+    ctx: Option<MemoRenderContext<'_>>,
+    text_canvas: (f32, f32, f32, f32),
+    layer_rect: (f32, f32, f32, f32),
+    font: &AtlasFont,
+    rasterizer: &mut TextRasterizer,
+) {
+    if !reader.is_open {
+        return;
+    }
+    let brightness_mul = (reader.backdrop_brightness_ps2() as f32) / 128.0;
+    draw_memo_foreground_in_rect(
+        reader,
+        mes_table,
+        layer_rgba,
+        ctx,
+        text_canvas,
+        layer_rect,
+        brightness_mul,
+        font,
+        rasterizer,
+    );
+}
+
+/// Renders the 1:1 PS2 / SH2:EE Memo List or Multi-Page Memo Reader onto `rasterizer` using
+/// authentic 4:3 pillarboxed framing (`CutawayAspectMode::Fit4x3Pillarbox`).
 pub fn draw_memo_reader(
     reader: &MemoReader,
     mes_table: Option<&MessageTable>,
     textures: MemoRenderTextures<'_>,
     ctx: Option<MemoRenderContext<'_>>,
+    font: &AtlasFont,
+    rasterizer: &mut TextRasterizer,
+) {
+    draw_memo_reader_with_aspect(
+        reader,
+        mes_table,
+        textures,
+        ctx,
+        crate::memo::DEFAULT_MEMO_BACKDROP_TEX,
+        CutawayAspectMode::Fit4x3Pillarbox,
+        font,
+        rasterizer,
+    );
+}
+
+/// Renders the 1:1 PS2 / SH2:EE Memo List or Multi-Page Memo Reader onto `rasterizer`, honoring
+/// [`CutawayAspectMode`] via [`FullscreenImageLayout::compute`] (`FullscreenImages.cpp:553..578`,
+/// `FullscreenImages.h:107,278`, `SH2-372`).
+#[allow(clippy::too_many_arguments)]
+pub fn draw_memo_reader_with_aspect(
+    reader: &MemoReader,
+    mes_table: Option<&MessageTable>,
+    textures: MemoRenderTextures<'_>,
+    ctx: Option<MemoRenderContext<'_>>,
+    backdrop_path: &str,
+    aspect_mode: CutawayAspectMode,
     font: &AtlasFont,
     rasterizer: &mut TextRasterizer,
 ) {
@@ -180,11 +240,18 @@ pub fn draw_memo_reader(
 
     let vw = rasterizer.width as f32;
     let vh = rasterizer.height as f32;
+    let fs_layout = FullscreenImageLayout::compute(vw, vh, backdrop_path, aspect_mode);
     let clipper = MapCanvasClipper::new_4x3(vw, vh);
     let cl = clipper.layout.canvas_left;
     let ct = clipper.layout.canvas_top;
     let cw = clipper.layout.canvas_right - clipper.layout.canvas_left;
     let ch = clipper.layout.canvas_bottom - clipper.layout.canvas_top;
+    let layer_rect = (
+        fs_layout.draw_x,
+        fs_layout.draw_y,
+        fs_layout.draw_w,
+        fs_layout.draw_h,
+    );
 
     // 1. sh2gfw_Black_Clear()
     rasterizer.fill_rect(0, 0, rasterizer.width, rasterizer.height, [0, 0, 0, 255]);
@@ -193,11 +260,20 @@ pub fn draw_memo_reader(
     let brightness_ps2 = reader.backdrop_brightness_ps2();
     let brightness_mul = (brightness_ps2 as f32) / 128.0;
 
-    // 3. MemoPictureBaseDraw(brightness_ps2)
+    // 3. MemoPictureBaseDraw(brightness_ps2) using `FullscreenImageLayout` (`SH2-372`)
     if let Some((rgba, bw, bh)) = textures.backdrop_rgba {
+        let u0 = (fs_layout.canvas.canvas_left - fs_layout.draw_x) / fs_layout.draw_w.max(1.0);
+        let v0 = (fs_layout.canvas.canvas_top - fs_layout.draw_y) / fs_layout.draw_h.max(1.0);
+        let u1 = (fs_layout.canvas.canvas_right - fs_layout.draw_x) / fs_layout.draw_w.max(1.0);
+        let v1 = (fs_layout.canvas.canvas_bottom - fs_layout.draw_y) / fs_layout.draw_h.max(1.0);
         rasterizer.blit_rgba_subrect_scaled(
-            (cl, ct, cl + cw, ct + ch),
-            (0.0, 0.0, 1.0, 1.0),
+            (
+                fs_layout.canvas.canvas_left,
+                fs_layout.canvas.canvas_top,
+                fs_layout.canvas.canvas_right,
+                fs_layout.canvas.canvas_bottom,
+            ),
+            (u0, v0, u1, v1),
             rgba,
             bw,
             bh,
@@ -205,20 +281,33 @@ pub fn draw_memo_reader(
         );
     }
 
-    // 4-5. List / Layer overlays / Text pages
+    // 4-5. List / Layer overlays (in `layer_rect`) / Text pages (in 4:3 safe `canvas`)
     draw_memo_foreground_in_rect(
         reader,
         mes_table,
         textures.layer_rgba,
         ctx,
         (cl, ct, cw, ch),
+        layer_rect,
         brightness_mul,
         font,
         rasterizer,
     );
 
-    // 6. Enforce pure black pillarboxes outside the 4:3 canvas
-    clipper.draw_black_pillarbox_bars(rasterizer);
+    // 6. Enforce pure black pillarboxes outside the active `FullscreenImageLayout` canvas
+    for bar in fs_layout.black_bars {
+        let bw = bar.width().round().max(0.0) as usize;
+        let bh = bar.height().round().max(0.0) as usize;
+        if bw > 0 && bh > 0 {
+            rasterizer.fill_rect(
+                bar.x0.round().max(0.0) as usize,
+                bar.y0.round().max(0.0) as usize,
+                bw,
+                bh,
+                [0, 0, 0, 255],
+            );
+        }
+    }
 
     // 7. `Event/memo.c:130` (`ScreenEffectFadeStart(0, 4)`) fade-in scrim
     if reader.screen_fade_alpha > 0.001 {
@@ -234,11 +323,13 @@ fn draw_memo_foreground_in_rect(
     layer_rgba: Option<(&[u8], usize, usize)>,
     ctx: Option<MemoRenderContext<'_>>,
     canvas: (f32, f32, f32, f32),
+    layer_rect: (f32, f32, f32, f32),
     brightness_mul: f32,
     font: &AtlasFont,
     rasterizer: &mut TextRasterizer,
 ) {
     let (cl, ct, cw, ch) = canvas;
+    let (ll, lt, lw_rect, lh_rect) = layer_rect;
     let scale_x = cw / PS2_MEMO_GRID_SIZE;
     let scale_y = ch / PS2_MEMO_GRID_SIZE;
     // PS2 20x30 Normal font scaled into 512x512 MemoSelect grid (`Font/font.c` 0x001b3730)
@@ -282,10 +373,10 @@ fn draw_memo_foreground_in_rect(
                 for q in &quads {
                     draw_layer_quad(
                         q,
-                        cl,
-                        ct,
-                        cw,
-                        ch,
+                        ll,
+                        lt,
+                        lw_rect,
+                        lh_rect,
                         lrgba,
                         lw,
                         lh,

@@ -12,10 +12,13 @@ mod assets;
 mod input;
 mod map_open;
 mod render;
+mod render_memo;
 mod save_load;
 #[cfg(test)]
 mod tests;
 
+#[cfg(test)]
+pub(crate) use actions::inventory_action_secondary_sound;
 #[cfg(feature = "dev-tools")]
 pub(crate) use actions::trace_inventory_nav_sfx_dispatch;
 pub(crate) use actions::{apply_inventory_action, build_player_snapshot};
@@ -279,9 +282,16 @@ pub(crate) fn open_memo_reader(state: &mut AppState, from_inventory: bool) {
         .memo_reader
         .open(&state.sim_core.scenario.flags);
     state.ingame_menus.memo_reader.start_fade_in();
-    if let Some(cue) =
-        actions::inventory_action_secondary_sound(&sh2_ui::inventory::InventoryAction::OpenMemo)
-    {
-        emit_menu_sound(state, cue, "Memo");
+    // `SLUS_202.28` `Item/otn_itemmain.c:529-533` + `Event/memo.c` `MemoInit` (`0x002305f0`):
+    // Inventory already emitted the single Confirm cue when `from_inventory == true`; only emit
+    // a Confirm cue here when opened directly outside Inventory (`SH2-372`).
+    if from_inventory {
+        if let Some(cue) =
+            actions::inventory_action_secondary_sound(&sh2_ui::inventory::InventoryAction::OpenMemo)
+        {
+            emit_menu_sound(state, cue, "Memo");
+        }
+    } else {
+        emit_menu_sound(state, sh2_ui::menu::MenuSoundCue::Confirm, "Memo");
     }
 }

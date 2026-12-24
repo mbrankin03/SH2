@@ -87,6 +87,12 @@ pub(crate) fn evaluate_cutscene_actors_skinning(state: &mut AppState) {
         enable_cutscene_unequip,
         true,
     );
+    let cutscene_jms_left_hand_pose = sh2_core::effective_left_hand_pose(
+        state.combat_arena.player.weapon,
+        sh2_core::combat::PlayerHandPoseState::Idle,
+        enable_cutscene_unequip,
+        true,
+    );
     // Clamp to `[0, max_scene_frame]` (`total_frames - 1`) so sub-frame interpolation on the final
     // tick never blends across into a concatenated next cutscene clip in `.anm`/`.cls` (`SH2-223`).
     let scene_frame = session
@@ -122,6 +128,9 @@ pub(crate) fn evaluate_cutscene_actors_skinning(state: &mut AppState) {
             asset
                 .gpu_mesh
                 .set_right_hand_pose(cutscene_jms_right_hand_pose);
+            asset
+                .gpu_mesh
+                .set_left_hand_pose(cutscene_jms_left_hand_pose);
         }
         // `shCharacterSetWeaponRED` (`SLUS_202.28` `0x0011caf0` / `sh2pc.exe` `FUN_0053d780`
         // `0x0053d780`, called with `0` at Stage 9 `0x0059909a` during `sankaku1` `demo_no == 14`):

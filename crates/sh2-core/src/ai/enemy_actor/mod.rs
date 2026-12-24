@@ -133,6 +133,15 @@ impl EnemyActor {
         }
     }
 
+    /// Returns `true` if this enemy is a targetable `SubCharacter` (`kind >> 8 == 2`) in
+    /// `shBattleCheckTargetChara` (`SLUS_202.28` `0x00123f70` / `sh2pc.exe` `FUN_005426b0`),
+    /// excluding `RoomInsect` (`0x0f`) ambient/boss moths (`SH2-375`).
+    #[must_use]
+    #[inline]
+    pub fn is_subcharacter_targetable(&self) -> bool {
+        self.species().is_subcharacter_targetable()
+    }
+
     /// Human-readable species label for HUD/debug overlays.
     pub fn name(&self) -> &'static str {
         match &self.controller {

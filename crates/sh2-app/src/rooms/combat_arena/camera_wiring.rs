@@ -141,8 +141,42 @@ pub(crate) fn sync_player_pose_and_visibility(state: &mut AppState) {
         .original_config
         .game
         .enable_cutscene_unequip;
-    let right_hand_pose = sh2_core::effective_right_hand_pose(
+    let hand_pose_state = match state.combat_arena.player.mode {
+        sh2_core::CombatMode::Hurt
+        | sh2_core::CombatMode::Held
+        | sh2_core::CombatMode::Dying
+        | sh2_core::CombatMode::Dead => sh2_core::combat::PlayerHandPoseState::StaggerOrDown,
+        sh2_core::CombatMode::Raise
+        | sh2_core::CombatMode::Ready
+        | sh2_core::CombatMode::Shot
+        | sh2_core::CombatMode::Swing
+        | sh2_core::CombatMode::Rebound
+        | sh2_core::CombatMode::Recover
+        | sh2_core::CombatMode::Reload
+        | sh2_core::CombatMode::Lower => sh2_core::combat::PlayerHandPoseState::CombatReadyOrAttack,
+        sh2_core::CombatMode::Free | sh2_core::CombatMode::Stomp => {
+            if state.sim_core.locomotion.speed_mps > 0.05 {
+                sh2_core::combat::PlayerHandPoseState::Locomotion
+            } else {
+                sh2_core::combat::PlayerHandPoseState::Idle
+            }
+        }
+    };
+    let right_hand_pose = if sh2_core::should_unequip_weapon_in_cutscene(
+        enable_cutscene_unequip,
+        is_dds_cutscene_active,
+    ) {
+        sh2_core::JAMES_EMPTY_RIGHT_HAND_POSE
+    } else {
+        state
+            .combat_arena
+            .player
+            .weapon
+            .right_hand_pose_index_for_state(hand_pose_state)
+    };
+    let left_hand_pose = sh2_core::effective_left_hand_pose(
         state.combat_arena.player.weapon,
+        hand_pose_state,
         enable_cutscene_unequip,
         is_dds_cutscene_active,
     );
@@ -158,8 +192,10 @@ pub(crate) fn sync_player_pose_and_visibility(state: &mut AppState) {
         // is only shown when James possesses the flashlight item (`item 0x12`, Wood Side Apt Rm 205).
         jms.gpu_mesh
             .set_pose_visible(0x15, state.sim_core.scenario.has_flashlight());
-        // `PlayerCheckModelParts` (`0x001098d0`) + `CutsceneUnequip` (`RemoveWeaponFromCutscene.cpp`).
+        // `PlayerCheckModelParts` (`0x001098d0` / `sh2pc.exe` `FUN_0052fa50`) + `CutsceneUnequip`
+        // (`RemoveWeaponFromCutscene.cpp`): set both right (`3..=13`) and left (`14..=20`) hand poses.
         jms.gpu_mesh.set_right_hand_pose(right_hand_pose);
+        jms.gpu_mesh.set_left_hand_pose(left_hand_pose);
     }
     if let Some(ref mut mar) = state.maria {
         let vis = if state.active_maria {

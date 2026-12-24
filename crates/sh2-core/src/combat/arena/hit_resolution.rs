@@ -42,7 +42,10 @@ impl CombatArena {
             let mut closest_enemy: Option<(usize, f32)> = None;
 
             for (idx, enemy) in self.ai.enemies.iter().enumerate() {
-                if isolated_idx.is_some_and(|only| only != idx) || enemy.is_dead() {
+                if isolated_idx.is_some_and(|only| only != idx)
+                    || !enemy.is_subcharacter_targetable()
+                    || enemy.is_dead()
+                {
                     continue;
                 }
                 if let Some(t) = enemy.hitbox().intersects_segment_3d(seg_start, seg_end) {
@@ -212,7 +215,8 @@ impl CombatArena {
                 }
                 let hit = {
                     let enemy = &self.ai.enemies[idx];
-                    if !enemy.is_downed() || enemy.is_dead() {
+                    if !enemy.is_subcharacter_targetable() || !enemy.is_downed() || enemy.is_dead()
+                    {
                         false
                     } else {
                         let hb = enemy.hitbox();
@@ -255,7 +259,7 @@ impl CombatArena {
             }
             let hit = {
                 let enemy = &self.ai.enemies[idx];
-                if !enemy.is_downed() || enemy.is_dead() {
+                if !enemy.is_subcharacter_targetable() || !enemy.is_downed() || enemy.is_dead() {
                     false
                 } else {
                     let pos = enemy.position();
@@ -310,7 +314,10 @@ impl CombatArena {
             if count >= out.len() {
                 break;
             }
-            if isolated_idx.is_some_and(|only| only != idx) || enemy.is_dead() {
+            if isolated_idx.is_some_and(|only| only != idx)
+                || !enemy.is_subcharacter_targetable()
+                || enemy.is_dead()
+            {
                 continue;
             }
             if enemy
@@ -335,7 +342,10 @@ impl CombatArena {
     ) -> Option<usize> {
         let mut closest: Option<(usize, f32)> = None;
         for (idx, enemy) in self.ai.enemies.iter().enumerate() {
-            if isolated_idx.is_some_and(|only| only != idx) || enemy.is_dead() {
+            if isolated_idx.is_some_and(|only| only != idx)
+                || !enemy.is_subcharacter_targetable()
+                || enemy.is_dead()
+            {
                 continue;
             }
             if let Some(t) = enemy

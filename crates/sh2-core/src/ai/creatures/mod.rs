@@ -78,6 +78,23 @@ pub enum EnemySpecies {
     RoomInsect = 0x20f,
 }
 
+impl EnemySpecies {
+    /// Returns `true` if this species is registered as a `SubCharacter` (`kind >> 8 == 2`) in the
+    /// character list walked by `shBattleCheckTargetChara` (`SLUS_202.28` `0x00123f70`,
+    /// `Chacter/sh_character_status.c:188-191`; `sh2pc.exe` `FUN_005426b0`), making it eligible
+    /// for James's head-tracking (`PlayerCheckNeckAngle` `0x00108e10`) and combat lock-on.
+    ///
+    /// `RoomInsect` (`0x0f`) allocates a private scratch `SubCharacter` (`enINSGetSubCharacter`
+    /// `0x0027d4f0` / `sh2pc.exe` `FUN_004ab760` `0x004ab760`) never linked into `sh2_chara_work`
+    /// and explicitly zeroes `sc->kind = 0` (`enSetInsect` `0x0027d210:115`), so James never
+    /// head-tracks or combat-locks onto moths (`SH2-375`).
+    #[must_use]
+    #[inline]
+    pub const fn is_subcharacter_targetable(self) -> bool {
+        !matches!(self, Self::RoomInsect)
+    }
+}
+
 /// Generic high-level behavior state for Silent Hill 2 creatures.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 pub enum CreatureState {

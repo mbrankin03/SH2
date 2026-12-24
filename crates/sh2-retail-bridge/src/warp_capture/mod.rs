@@ -7,6 +7,8 @@
 
 pub mod compare_sweep;
 
+#[cfg(any(target_os = "linux", test))]
+mod capture;
 #[cfg(test)]
 mod tests;
 
@@ -441,7 +443,7 @@ pub fn dispatch_warp_capture(args: &[String]) -> Result<()> {
                 )));
             }
         } else {
-            capture_default_linux_png(&png_path)?;
+            capture::capture_default_linux_png(&png_path)?;
         }
 
         let player_pos_mm = settled
@@ -482,35 +484,4 @@ pub fn dispatch_warp_capture(args: &[String]) -> Result<()> {
         manifest_path.display()
     );
     Ok(())
-}
-
-#[cfg(target_os = "linux")]
-fn capture_default_linux_png(out_path: &Path) -> Result<()> {
-    use std::process::Command;
-
-    for (bin, args) in [
-        ("grim", vec![out_path.to_string_lossy().into_owned()]),
-        (
-            "scrot",
-            vec!["-o".to_string(), out_path.to_string_lossy().into_owned()],
-        ),
-        (
-            "import",
-            vec![
-                "-window".to_string(),
-                "root".to_string(),
-                out_path.to_string_lossy().into_owned(),
-            ],
-        ),
-    ] {
-        if let Ok(status) = Command::new(bin).args(&args).status() {
-            if status.success() {
-                return Ok(());
-            }
-        }
-    }
-    Err(BridgeError::InvalidArgs(
-        "no screenshot tool (grim, scrot, import) succeeded — pass --capture-cmd \"<cmd> {out}\""
-            .into(),
-    ))
 }

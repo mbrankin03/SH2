@@ -13,6 +13,7 @@ use crate::formats::dxt::{
 use std::fs;
 use std::path::Path;
 
+pub(super) mod gutter_repair;
 mod map_overrides;
 impl TextureLoader {
     fn load_4k_override_dds_from_root(

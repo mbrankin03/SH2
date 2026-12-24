@@ -227,10 +227,38 @@ impl RenderContext {
         self.mirror_fog_particle_bind_group =
             make_fog_particle_bg("Mirror Fog Particle Bind Group", &self.mirror_camera_buffer);
 
+        // Rebuild `lens_flare_bind_group` so `LensFlarePipeline::fs_main` samples the new
+        // resized `self.depth_view` for 1:1 `shLensFlareLightCenterIsVisible` (`SLUS_202.28`
+        // `0x00187090`, `Lens/lens_flare.c:63`) GPU Z-buffer occlusion (`SH2-376`).
+        self.rebuild_lens_flare_bind_group();
+
         if let Ok(mut g) = self.fog_bind_group.write() {
             *g = Arc::new(fog_bind_group);
         }
         self.post_bind_group_fog = post_bind_group_fog;
         self.post_bind_group_direct = post_bind_group_direct;
+    }
+
+    /// Rebuilds `self.lens_flare_bind_group` with the current `lens_flare_view` and
+    /// `self.depth_view` (`SLUS_202.28` `shLensFlareLightCenterIsVisible` `0x00187090`, `SH2-376`).
+    pub(crate) fn rebuild_lens_flare_bind_group(&mut self) {
+        self.lens_flare_bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("Lens Flare Texture Bind Group"),
+            layout: &self.lens_flare_pipeline.texture_bind_group_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&self.lens_flare_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&self.fog_noise_sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(&self.depth_view),
+                },
+            ],
+        });
     }
 }

@@ -322,6 +322,7 @@ impl TextureLoader {
                     if !donor_is_sh2e && donor_tex.is_dxt4() {
                         donor_tex.kind = crate::formats::map::MapTexture::KIND_DXT5;
                     }
+                    let (wrap_u, wrap_v) = target_map.texture_uv_wrap_axes(tid);
                     match target_map.textures.get_mut(&tid) {
                         Some(existing)
                             if existing.width.saturating_mul(existing.height)
@@ -332,6 +333,50 @@ impl TextureLoader {
                             // to `1` (`clamp_nonzero_bc3_alpha`) while preserving the grime alpha mask!
                             if sanitize_opaque_overrides && donor_tex.is_fully_opaque() {
                                 existing.force_opaque_alpha();
+                            }
+                            // Repair SH2:EE packed-atlas white->black gutter DXT block crush
+                            // (e.g. `sh2e/bg/ap/ap50.map` `tid=2121` `DXT4` door number plates
+                            // `201..210`, `SH2-377`), preserving `KIND_DXT4` and its alpha mask.
+                            if sanitize_opaque_overrides
+                                && !donor_is_sh2e
+                                && !wrap_u
+                                && !wrap_v
+                                && existing.width >= donor_tex.width
+                                && existing.height >= donor_tex.height
+                                && existing.width.is_multiple_of(donor_tex.width)
+                                && existing.height.is_multiple_of(donor_tex.height)
+                            {
+                                if let Ok(van_rgba) = donor_tex.to_rgba() {
+                                    if super::overrides_4k::gutter_repair::vanilla_has_white_gutter_edge(
+                                        &van_rgba,
+                                        donor_tex.width,
+                                        donor_tex.height,
+                                    ) {
+                                        if let Ok(mut sh2e_rgba) = existing.to_rgba() {
+                                            if super::overrides_4k::gutter_repair::repair_4k_black_gutter_bleed(
+                                                &mut sh2e_rgba,
+                                                existing.width,
+                                                existing.height,
+                                                &van_rgba,
+                                                donor_tex.width,
+                                                donor_tex.height,
+                                            ) {
+                                                if existing.is_dxt4() {
+                                                    existing.data = crate::formats::dxt::encode_dxt_rgba(
+                                                        &sh2e_rgba,
+                                                        existing.width,
+                                                        existing.height,
+                                                        5,
+                                                    );
+                                                } else {
+                                                    existing.kind =
+                                                        crate::formats::map::MapTexture::KIND_RGBA8;
+                                                    existing.data = sh2e_rgba;
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                         _ => {

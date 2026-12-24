@@ -455,6 +455,78 @@ pub fn apply_chase_rail_clearance(
     (eye, eye + fwd * 2000.0)
 }
 
+/// Applies widescreen Hor+ corner-wall clearance to tight indoor `FixedAngle` cameras whose
+/// `lim_rd` rail collapses inside a corner of `lim_sw` (e.g., Stage 35 `ps97` Abstract Daddy boss
+/// room `cam #0`, where `lim_rd = [20893, 20950] x [61535, 61556]` sits `78.5 mm` / `54.5 mm`
+/// from the `+X`/`+Z` walls of `lim_sw = [19000, 21000] x [58400, 61600]`) (`SH2-390`).
+///
+/// - **Strict 4:3 / Vanilla PS2 (`Authentic4x3Crt` or `viewport_aspect <= 4/3`)**: bit-identical no-op.
+/// - **Widescreen (`DynamicAspectScaled` & `viewport_aspect > 4/3`)**: advances the camera eye
+///   inward along its horizontal look direction `fwd_xz = (sin(ang_y), cos(ang_y))` by
+///   `(cam2wth_dist * 0.5) * (viewport_aspect / (4/3) - 1.0)` (derived directly from `.cam`
+///   `FixedAngle.cam2wth_dist` and the Hor+ horizontal FOV expansion ratio), clamped inside
+///   `lim_sw` so the wider frustum fills 16:9 and 21:9 cleanly without clipping through room walls.
+#[must_use]
+pub fn apply_widescreen_fixed_angle_corner_clearance(
+    rec: &RoadRecord,
+    eye_xz: (f32, f32),
+    ang_y: f32,
+    cam2wth_dist: f32,
+    is_outdoor: bool,
+    config: &AspectRailConfig,
+) -> (f32, f32) {
+    if is_outdoor
+        || config.clearance_mode != WidescreenClearanceMode::DynamicAspectScaled
+        || !config.viewport_aspect.is_finite()
+        || config.viewport_aspect <= PS2_REFERENCE_4X3_ASPECT
+    {
+        return eye_xz;
+    }
+
+    // Only apply when `lim_rd` is a collapsed tight rail (span < 2 * indoor margin on both axes)
+    // so standard `clamp_axis_with_margin` on `lim_rd` could not provide widescreen wall clearance.
+    let ((rd_min_x, rd_max_x), (rd_min_z, rd_max_z)) = rec.lim_rd.local_xz_bounds();
+    let double_margin = PS2_INDOOR_MIN_IN_ROAD_DIST_MM * 2.0;
+    if (rd_max_x - rd_min_x) >= double_margin || (rd_max_z - rd_min_z) >= double_margin {
+        return eye_xz;
+    }
+
+    // Verify the eye sits strictly inside `lim_sw` and within `PS2_INDOOR_MIN_IN_ROAD_DIST_MM`
+    // (`400 mm`) of BOTH an X wall and a Z wall (a true tight room corner like `ps97` `cam #0`).
+    let (sw_lx, sw_lz) = rec.lim_sw.world_to_local_xz(eye_xz.0, eye_xz.1);
+    let ((sw_min_x, sw_max_x), (sw_min_z, sw_max_z)) = rec.lim_sw.local_xz_bounds();
+    if sw_lx < sw_min_x
+        || sw_lx > sw_max_x
+        || sw_lz < sw_min_z
+        || sw_lz > sw_max_z
+        || (sw_max_x - sw_min_x) <= double_margin
+        || (sw_max_z - sw_min_z) <= double_margin
+    {
+        return eye_xz;
+    }
+    let dist_x_wall = (sw_lx - sw_min_x).min(sw_max_x - sw_lx);
+    let dist_z_wall = (sw_lz - sw_min_z).min(sw_max_z - sw_lz);
+    if dist_x_wall >= PS2_INDOOR_MIN_IN_ROAD_DIST_MM
+        || dist_z_wall >= PS2_INDOOR_MIN_IN_ROAD_DIST_MM
+    {
+        return eye_xz;
+    }
+
+    let aspect_excess = (config.viewport_aspect / PS2_REFERENCE_4X3_ASPECT) - 1.0;
+    let push_mm = (cam2wth_dist.abs() * 0.5) * aspect_excess;
+    let shifted_wx = eye_xz.0 + ang_y.sin() * push_mm;
+    let shifted_wz = eye_xz.1 + ang_y.cos() * push_mm;
+
+    // Clamp shifted eye inside `lim_sw` with `PS2_INDOOR_MIN_IN_ROAD_DIST_MM` margin so it stays
+    // cleanly within the room interior even on extreme ultrawide aspect ratios (e.g. 32:9).
+    let (new_lx, new_lz) = rec.lim_sw.world_to_local_xz(shifted_wx, shifted_wz);
+    let clamped_lx =
+        clamp_axis_with_margin(sw_min_x, sw_max_x, PS2_INDOOR_MIN_IN_ROAD_DIST_MM, new_lx);
+    let clamped_lz =
+        clamp_axis_with_margin(sw_min_z, sw_max_z, PS2_INDOOR_MIN_IN_ROAD_DIST_MM, new_lz);
+    rec.lim_sw.local_to_world_xz(clamped_lx, clamped_lz)
+}
+
 /// Evaluates intra-room `.cam` transition behavior across `old_flags` -> `new_flags`, honoring
 /// PS2 `vcSetCurNearRoadInVC_WORK` (`0x00197af0`, `VC_RD_NOT_WARP_F` `0x0400`) and `policy`.
 #[must_use]

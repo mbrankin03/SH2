@@ -89,6 +89,9 @@ pub struct FogUniforms {
     /// - When `w > 0.5`: `[drift_u, drift_v, 0.0, 1.0]` smoothly integrated per frame (zero UV snap on wind turns).
     /// - When `w <= 0.5`: `[wind_x, wind_y, wind_z, 0.0]` multiplied by `fog.time * 60.0 * 0.005 * 0.25`. (Offset 192, size 16)
     pub wind_vec: [f32; 4],
+    /// `fogSetColor` (`SLUS_202.28` `0x0016c410`, `_DAT_0058153c`) RGB tint for 2D `fog_view_screen_fog`
+    /// (`0x0016c1c0`, `Fog/fog.c:2704`) and 3D `.fcl` mist particles (`SH2-389`). (Offset 208, size 16)
+    pub particle_color: [f32; 4],
 }
 
 impl Default for FogUniforms {
@@ -132,6 +135,12 @@ impl Default for FogUniforms {
             depth_fog_params: depth_coeffs.to_gpu_vec4(),
             screen_fog_uv: [0.5, 0.5, SCREEN_FOG_UV_HALF_SPAN, 0.0],
             wind_vec: [PS2_FOG_WIND_DEFAULT_SPEED, 0.0, 0.0, 0.0],
+            particle_color: [
+                sh2_core::fog::PS2_FOG_PARTICLE_MIST_RGB[0],
+                sh2_core::fog::PS2_FOG_PARTICLE_MIST_RGB[1],
+                sh2_core::fog::PS2_FOG_PARTICLE_MIST_RGB[2],
+                1.0,
+            ],
         }
     }
 }
@@ -156,6 +165,12 @@ impl FogUniforms {
     /// user video quality toggles (`FogQuality` / `volumetric_light`).
     pub fn apply_room_evaluation(&mut self, eval: &RoomFogEvaluation) {
         self.fog_color = eval.fog_color;
+        self.particle_color = [
+            eval.particle_color_rgb[0],
+            eval.particle_color_rgb[1],
+            eval.particle_color_rgb[2],
+            1.0,
+        ];
         self.density = eval.density;
         self.curve_type = eval.curve as u32;
         self.speed_mult = eval.speed_mult;
@@ -510,7 +525,7 @@ mod tests {
 
     #[test]
     fn test_fog_uniforms_layout_and_size() {
-        assert_eq!(std::mem::size_of::<FogUniforms>(), 208);
+        assert_eq!(std::mem::size_of::<FogUniforms>(), 224);
         assert_eq!(std::mem::align_of::<FogUniforms>(), 4);
         let d = FogUniforms::default();
         assert_eq!(d.fog_near, PS2_DEFAULT_FOG_NEAR_MM);
@@ -558,6 +573,26 @@ mod tests {
             "let classic_half_span = vec2<f32>(fog.screen_fog_uv.z, fog.screen_fog_uv.z);"
         ));
         assert!(screen_src.contains("clamp(screen_fog_alpha * screen_fog_texel, 0.0, 1.0)"));
+        assert!(screen_src.contains("fog.particle_color.rgb,"));
         assert!(src.contains("log((1.0 - f0) / max(1e-4, 1.0 - f1))"));
+    }
+
+    #[test]
+    fn test_sh2_389_meat_locker_particle_color_distinct_from_black_depth_fog() {
+        let eval = sh2_core::fog::evaluate_stage_fog_for_scenario(
+            "ps189",
+            &RoomFogContext {
+                room_id: sh2_core::fog::R_EDI_BOSS_RM_1_ID,
+                is_night_time_of_day: true,
+                ..Default::default()
+            },
+            sh2_core::scenario::ScenarioKind::LetterFromSilentHeaven,
+            false,
+        );
+        let u = FogUniforms::from_room_evaluation(&eval, FogQuality::ClassicPs2, false);
+        assert_eq!(u.fog_color, [0.0, 0.0, 0.0, 1.0]);
+        assert!((u.particle_color[0] - 127.0 / 128.0).abs() < 1e-4);
+        assert!((u.particle_color[1] - 177.0 / 128.0).abs() < 1e-4);
+        assert!((u.particle_color[2] - 127.0 / 128.0).abs() < 1e-4);
     }
 }

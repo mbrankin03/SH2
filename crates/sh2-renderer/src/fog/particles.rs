@@ -59,6 +59,9 @@ struct FogUniforms {
     layer_transparencies: vec4<f32>,
     shadow_view_proj: mat4x4<f32>,
     depth_fog_params: vec4<f32>,
+    screen_fog_uv: vec4<f32>,
+    wind_vec: vec4<f32>,
+    particle_color: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> camera: CameraUniforms;
@@ -217,14 +220,20 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         if (!is_sky) {
             scene_view_z = ray_view_z;
             let frag_view_z = in.view_z_radius.x;
-            let fade_range = max(in.view_z_radius.y, 1.0);
+            // Smooth soft-particle feather (`<= 80 mm`) that prevents hard floor/wall seams
+            // without erasing floor-hugging cold-storage mist in `ps189`/`ps193` (`SH2-389`).
+            let fade_range = clamp(in.view_z_radius.y * 0.35, 1.0, 80.0);
             soft_fade = clamp((scene_view_z - frag_view_z) / fade_range, 0.0, 1.0);
         }
 
         let effective_density = clamp(fog.density * fog.fog_color.a, 0.0, 2.0);
         let use_radial = (fog.curve_type & 0x100u) != 0u;
         let radial_scale = select(1.0, ray_secant, use_radial);
-        if (fog.fog_far > fog.fog_near + 1.0 && effective_density > 0.001) {
+        // Only blend particles toward horizon depth-fog color when the room's depth fog is bright
+        // outdoor/storm mist (not pitch-black indoor `FOGCOL = [0, 0, 0]` in `ps185`/`ps189`/`ps193`,
+        // where PS2 `FGE=0` / PC `D3DRS_FOGENABLE=0` keeps cold-storage mist bright, `SH2-389`).
+        let horizon_fog_peak = max(fog.fog_color.r, max(fog.fog_color.g, fog.fog_color.b));
+        if (fog.fog_far > fog.fog_near + 1.0 && effective_density > 0.001 && horizon_fog_peak > 0.05) {
             let frag_curve = eval_depth_curve(in.view_z_radius.x * radial_scale);
             let bg_curve = select(eval_depth_curve(scene_view_z * radial_scale), 1.0, is_sky);
             let far_blend = clamp(max(frag_curve, bg_curve) * effective_density, 0.0, 1.0);

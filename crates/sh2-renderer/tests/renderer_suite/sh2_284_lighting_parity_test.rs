@@ -42,10 +42,12 @@ fn screen_fog_rgb_tint_modulates_fog_color_2x_and_clamps() {
     assert_eq!(clamped[1], 1.0);
     assert!((clamped[2] - 0.54).abs() < 1e-6);
 
-    // WGSL shader must modulate by `fog.fog_color.rgb * 2.0` (never greyscale `vec3<f32>(screen_fog_texel)`)
+    // WGSL shader must modulate by `fog.particle_color.rgb` (`fogSetColor` `_DAT_0058153c`
+    // normalized in PS2 GS `/ 128.0` units, distinct from indoor black `FOGCOL`, `SH2-389`).
     assert!(
-        ScreenFogPipeline::WGSL_SHADER.contains("fog.fog_color.rgb * 2.0"),
-        "ScreenFogPipeline WGSL must modulate screen_fog_rgb by fog.fog_color.rgb * 2.0"
+        ScreenFogPipeline::WGSL_SHADER
+            .contains("vec3<f32>(screen_fog_texel) * fog.particle_color.rgb"),
+        "ScreenFogPipeline WGSL must modulate screen_fog_rgb by fog.particle_color.rgb"
     );
 }
 

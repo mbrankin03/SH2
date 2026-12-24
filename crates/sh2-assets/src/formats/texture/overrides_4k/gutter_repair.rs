@@ -94,7 +94,13 @@ pub fn repair_4k_black_gutter_bleed(
     }
     let sx = up_w / van_w;
     let sy = up_h / van_h;
-    if up_rgba.len() < up_w * up_h * 4 || van_rgba.len() < van_w * van_h * 4 {
+    let Some(up_len) = up_w.checked_mul(up_h).and_then(|n| n.checked_mul(4)) else {
+        return false;
+    };
+    let Some(van_len) = van_w.checked_mul(van_h).and_then(|n| n.checked_mul(4)) else {
+        return false;
+    };
+    if up_rgba.len() < up_len || van_rgba.len() < van_len {
         return false;
     }
 
@@ -153,6 +159,9 @@ pub fn repair_4k_black_gutter_bleed(
                         [up_rgba[s_off], up_rgba[s_off + 1], up_rgba[s_off + 2]]
                     };
                     for ux in pad_start..pad_end {
+                        if sx == 1 && ux != vx && !is_gutter(ux, vy) {
+                            continue;
+                        }
                         let d_off = (uy * up_w + ux) * 4;
                         up_rgba[d_off..d_off + 3].copy_from_slice(&sample);
                     }
@@ -175,6 +184,9 @@ pub fn repair_4k_black_gutter_bleed(
                         [up_rgba[s_off], up_rgba[s_off + 1], up_rgba[s_off + 2]]
                     };
                     for ux in pad_start..pad_end {
+                        if sx == 1 && ux != vx && !is_gutter(ux, vy) {
+                            continue;
+                        }
                         let d_off = (uy * up_w + ux) * 4;
                         up_rgba[d_off..d_off + 3].copy_from_slice(&sample);
                     }
@@ -210,6 +222,9 @@ pub fn repair_4k_black_gutter_bleed(
                         [up_rgba[s_off], up_rgba[s_off + 1], up_rgba[s_off + 2]]
                     };
                     for uy in pad_start..pad_end {
+                        if sy == 1 && uy != vy && !is_gutter(vx, uy) {
+                            continue;
+                        }
                         let d_off = (uy * up_w + ux) * 4;
                         up_rgba[d_off..d_off + 3].copy_from_slice(&sample);
                     }
@@ -232,6 +247,9 @@ pub fn repair_4k_black_gutter_bleed(
                         [up_rgba[s_off], up_rgba[s_off + 1], up_rgba[s_off + 2]]
                     };
                     for uy in pad_start..pad_end {
+                        if sy == 1 && uy != vy && !is_gutter(vx, uy) {
+                            continue;
+                        }
                         let d_off = (uy * up_w + ux) * 4;
                         up_rgba[d_off..d_off + 3].copy_from_slice(&sample);
                     }
@@ -338,6 +356,49 @@ mod tests {
         ));
         for x in 0..8 {
             assert_eq!(&dark_4k[x * 4..x * 4 + 3], &[80, 60, 40]);
+        }
+    }
+
+    #[test]
+    fn shared_4x4_block_never_clobbers_neighbor_non_gutter_subtile() {
+        // Two live sub-tiles sharing one 4x4 block separated by a 2-texel white->black gutter:
+        // x=0 sub-tile A (120, 40, 20), x=1..=2 gutter (255->0), x=3 sub-tile B (30, 140, 200).
+        let (w, h) = (4, 4);
+        let mut van = vec![0u8; w * h * 4];
+        let mut sh2e = vec![0u8; w * h * 4];
+        for y in 0..h {
+            for x in 0..w {
+                let o = (y * w + x) * 4;
+                match x {
+                    0 => {
+                        van[o..o + 4].copy_from_slice(&[120, 40, 20, 255]);
+                        sh2e[o..o + 4].copy_from_slice(&[60, 20, 10, 255]);
+                    }
+                    1 | 2 => {
+                        van[o..o + 4].copy_from_slice(&[255, 255, 255, 255]);
+                        sh2e[o..o + 4].copy_from_slice(&[0, 0, 0, 255]);
+                    }
+                    _ => {
+                        van[o..o + 4].copy_from_slice(&[30, 140, 200, 255]);
+                        sh2e[o..o + 4].copy_from_slice(&[15, 70, 100, 255]);
+                    }
+                }
+            }
+        }
+        assert!(repair_4k_black_gutter_bleed(&mut sh2e, w, h, &van, w, h));
+        for y in 0..h {
+            let a_off = (y * w) * 4;
+            let b_off = (y * w + 3) * 4;
+            assert_eq!(
+                &sh2e[a_off..a_off + 3],
+                &[120, 40, 20],
+                "sub-tile A at x=0 must not be clobbered by sub-tile B"
+            );
+            assert_eq!(
+                &sh2e[b_off..b_off + 3],
+                &[30, 140, 200],
+                "sub-tile B at x=3 must not be clobbered by sub-tile A"
+            );
         }
     }
 }

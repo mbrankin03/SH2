@@ -72,12 +72,25 @@ impl RetailPoller {
             angles_xy_rad: mem.read_f32_array::<2>(a.camera_angles_xy)?,
             fov: mem.read_f32(a.camera_fov)?,
         };
+        // Exact offsets relative to `fog_speed` (`0x01F7A68C`, `FUN_00488f40` / `FUN_00487510` /
+        // `FUN_00487550` in `sh2pc.exe`):
+        // `-0x14` area, `-0x0C` size, `+0x04` y_fix, `+0x08` part_num, `+0x12` alpha,
+        // `+0x16` subdiv, `+0x1C` flags, `+0x20` fogSetColor ARGB.
+        let fs = a.fog_speed;
         let fog = RetailFogSnapshot {
             near: mem.read_f32(a.fog_near)?,
             far: mem.read_f32(a.fog_far)?,
             active_rgb: mem.read_u32(a.new_env_fog_rgb)?,
             base_rgb: mem.read_u32(a.original_env_fog_rgb)?,
-            speed: mem.read_f32(a.fog_speed)?,
+            speed: mem.read_f32(fs)?,
+            particle_color_argb: mem.read_u32(fs.wrapping_add(0x20)).unwrap_or(0),
+            env_part_num: mem.read_i16(fs.wrapping_add(0x08)).unwrap_or(0),
+            env_area_mm: mem.read_f32(fs.wrapping_sub(0x14)).unwrap_or(0.0),
+            env_size_mm: mem.read_f32(fs.wrapping_sub(0x0C)).unwrap_or(0.0),
+            env_y_fix_mm: mem.read_f32(fs.wrapping_add(0x04)).unwrap_or(0.0),
+            env_alpha_u8: (mem.read_u16(fs.wrapping_add(0x12)).unwrap_or(0) & 0xFF) as u8,
+            env_subdiv: mem.read_u8(fs.wrapping_add(0x16)).unwrap_or(0),
+            env_flags: mem.read_u16(fs.wrapping_add(0x1C)).unwrap_or(0),
         };
         let audio = self.poll_audio_only(mem)?;
         let input = self.poll_input_block(mem);

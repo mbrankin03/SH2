@@ -365,7 +365,7 @@ fn print_compact_snapshot(s: &RetailFrameSnapshot) {
         })
         .unwrap_or((0.0, 0.0, 0.0, 0.0, 0.0, 0, 0.0));
     println!(
-        "[#{:05} {:>6}ms] room={:#04x} ev={} ch={} pos=({:.1},{:.1},{:.1}) yaw={:.2} hp={:.1} anim={}:{:.2} actors={} cam_fov={:.1} fog=({:.0}..{:.0}) se3d={} se2d={}",
+        "[#{:05} {:>6}ms] room={:#04x} ev={} ch={} pos=({:.1},{:.1},{:.1}) yaw={:.2} hp={:.1} anim={}:{:.2} actors={} cam_fov={:.1} fog=({:.0}..{:.0} n={} sz={:.0} a={} col={:#010x}) se3d={} se2d={}",
         s.frame_idx,
         s.elapsed_ms,
         s.room_id,
@@ -382,6 +382,10 @@ fn print_compact_snapshot(s: &RetailFrameSnapshot) {
         s.camera.fov,
         s.fog.near,
         s.fog.far,
+        s.fog.env_part_num,
+        s.fog.env_size_mm,
+        s.fog.env_alpha_u8,
+        s.fog.particle_color_argb,
         s.audio.se_3d_channels.len(),
         s.audio.se_2d_channels.len(),
     );

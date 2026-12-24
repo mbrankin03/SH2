@@ -70,7 +70,8 @@ pub struct RetailCameraSnapshot {
     pub fov: f32,
 }
 
-/// Snapshot of active depth-fog parameters (`0x00942C20..34`, `0x01F7D634`).
+/// Snapshot of active depth-fog, `fogSetColor`, and `.fcl` `FogEnv` parameters
+/// (`0x00942C20..34`, `0x01F7D634`, `0x01F7A678..AC`, `FUN_00488f40` / `FUN_00487510`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RetailFogSnapshot {
     /// Depth-fog near plane (`FogNear`, `0x00942C34`).
@@ -81,8 +82,32 @@ pub struct RetailFogSnapshot {
     pub active_rgb: u32,
     /// Base environment fog RGB (`OriginalEnvFogRGB`, `0x01F7D634`).
     pub base_rgb: u32,
-    /// Fog animation speed (`FogSpeed`, `0x01F7A68C`).
+    /// Fog animation speed / `grid_repulsion_f14` (`FogSpeed`, `0x01F7A68C`).
     pub speed: f32,
+    /// Packed `AARRGGBB` particle & 2D screen-fog color (`fogSetColor` `FUN_00487510`, `0x01F7A6AC`).
+    #[serde(default)]
+    pub particle_color_argb: u32,
+    /// Active `.fcl` 3D fog particle count (`fogSetPartNum` `FUN_00487550`, `0x01F7A694`).
+    #[serde(default)]
+    pub env_part_num: i16,
+    /// Active `.fcl` volume half-extent in PS2 mm (`FUN_00488f40`, `0x01F7A678`).
+    #[serde(default)]
+    pub env_area_mm: f32,
+    /// Active `.fcl` particle billboard radius in PS2 mm (`FUN_00488f40`, `0x01F7A680`).
+    #[serde(default)]
+    pub env_size_mm: f32,
+    /// Active `.fcl` fixed floor/anchor Y in PS2 mm (`FUN_00488f40`, `0x01F7A690`).
+    #[serde(default)]
+    pub env_y_fix_mm: f32,
+    /// Active `.fcl` target particle alpha byte (`FUN_00488f40`, `0x01F7A69E`).
+    #[serde(default)]
+    pub env_alpha_u8: u8,
+    /// Active `.fcl` vertical subdivision shift (`FUN_00488f40`, `0x01F7A6A2`).
+    #[serde(default)]
+    pub env_subdiv: u8,
+    /// Active `.fcl` environment & `fog_blow` bitflags (`FUN_00488f40`, `0x01F7A6A8`, bit `0x100` = `fog_blow`).
+    #[serde(default)]
+    pub env_flags: u16,
 }
 
 /// Snapshot of an active 3D positional SFX channel (`se_3d_channel_data`, 8 slots × `0x20`).

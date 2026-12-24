@@ -270,8 +270,13 @@ pub fn audit_all_door_transitions(
                 })
                 .as_ref();
 
+            // Toluca Lake (`stage_id == 38`, `cd*`, `stg_boat.c`) open-water boat transitions
+            // (`Y >= 2500 mm`, e.g. `cd05` / `cd11` which has no `.cld` on disk) float on the lake
+            // water surface rather than walkable `.cld` floor triangles.
+            let is_toluca_lake_boat_water = dest_stage_id == 38 && dest_pos_mm[1] >= 2_500.0;
             let (cld_loaded, floor_valid, sampled_floor_y_mm, within_step_snap) = if dest_stage_id
                 == STAGE_END_DOG_ID
+                || is_toluca_lake_boat_water
             {
                 (true, true, None, true)
             } else if let Some(world) = cld_opt {

@@ -72,7 +72,9 @@ impl EnemyActor {
         if self.controller.anim().is_none() {
             let yaw = self.yaw();
             self.sync_fallback_anim_only();
-            // Apply authentic PS2/PC Q12 animation playback speed scaling (`work+0xc / 4096.0`):
+            // Apply authentic PS2/PC Q12 animation playback speed scaling (`work+0xc / 4096.0`),
+            // un-clamped per `SLUS_202.28` `enAnimeExec` (`0x001428c0`, `Enemy/en_common.c:3417`)
+            // so `0`-speed freeze frames and `>2.0×` speed bursts are preserved 1:1:
             // - `enREDGetWalkSpeed`/`enREDGetAttackSpeed` (`0x0015ffa0`/`0x004bf060`)
             // - `enPAPGetWalkSpeed` + boss death `0x200` slow-mo (`en_pap.c:830`)
             // - `enONIGetWalkSpeed`/`enONIGetAttackSpeed` (`0x004bc0a0`/`0x004bc110`)
@@ -82,7 +84,7 @@ impl EnemyActor {
             let anim_speed_mult = match &self.controller {
                 ActiveEnemy::PyramidHead(e) => {
                     if matches!(e.state, RedState::Chase | RedState::Attack) {
-                        (e.anim_speed_q12 / 4096.0).clamp(0.125, 2.0)
+                        (e.anim_speed_q12 / 4096.0).max(0.0)
                     } else {
                         1.0
                     }
@@ -94,7 +96,7 @@ impl EnemyActor {
                         e.state,
                         PapState::Wander | PapState::Straight | PapState::Chase | PapState::Rush
                     ) {
-                        (f32::from(e.anim_speed_q12) / 4096.0).clamp(0.125, 2.0)
+                        (f32::from(e.anim_speed_q12) / 4096.0).max(0.0)
                     } else {
                         1.0
                     }
@@ -110,7 +112,7 @@ impl EnemyActor {
                             | OniState::Attack3
                             | OniState::Suicide
                     ) {
-                        (f32::from(e.anim_speed_q12) / 4096.0).clamp(0.125, 2.0)
+                        (f32::from(e.anim_speed_q12) / 4096.0).max(0.0)
                     } else {
                         1.0
                     }
@@ -124,16 +126,16 @@ impl EnemyActor {
                     {
                         // Retail PC `sh2pc.exe 0x004b34a0:1318`: Eddie's first full-HP aim runs at
                         // `1/3×` speed so James has time to raise his weapon on encounter start.
-                        (e.speed_scale / 3.0).clamp(0.1, 2.0)
+                        (e.speed_scale / 3.0).max(0.0)
                     } else {
-                        e.speed_scale.clamp(0.1, 2.0)
+                        e.speed_scale.max(0.0)
                     }
                 }
                 ActiveEnemy::Mandarin(e) => {
                     // `enARMGetMoveSpeed` (`SLUS_202.28` `0x0023ab30`): Q12 anim speed
-                    // `mult[mode] * (hp_pct / 250.0 + 0.6) * (dist > 5000 ? 4.0 : 1.0)` (max `6.0`).
+                    // `mult[mode] * (hp_pct / 250.0 + 0.6) * (dist > 5000 ? 4.0 : 1.0)`.
                     if matches!(e.state, ArmState::Wander | ArmState::Turn) {
-                        (f32::from(e.anim_speed_q12) / 4096.0).clamp(0.125, 6.0)
+                        (f32::from(e.anim_speed_q12) / 4096.0).max(0.0)
                     } else {
                         1.0
                     }

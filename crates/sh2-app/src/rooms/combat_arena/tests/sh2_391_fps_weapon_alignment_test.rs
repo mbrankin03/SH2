@@ -13,69 +13,13 @@ use sh2_core::animation::{
     james_weapon_asset_spec, HandgunClips, HuntingRifleClips, ShotgunClips, SteelPipeClips,
     WoodenPlankClips,
 };
-use sh2_core::combat::WeaponGrip;
+use sh2_core::combat::{PlayerHandPoseState, WeaponGrip};
 use sh2_core::config::WorldTextureQuality;
 use sh2_renderer::skeletal::{compute_weapon_skin_matrices_into, SkeletalSocketKind};
 use sh2_renderer::{RenderContext, RendererConfig, SkeletalDrawItem};
 
+use super::readback_ldr;
 use crate::assets::{load_anm_file, load_character_asset};
-
-fn readback_ldr(ctx: &RenderContext) -> Vec<u8> {
-    let w = ctx.config.width;
-    let h = ctx.config.height;
-    let unpadded = w * 4;
-    let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
-    let padded = unpadded.div_ceil(align) * align;
-    let staging = ctx.device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("SH2-391 Readback"),
-        size: u64::from(padded) * u64::from(h),
-        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-        mapped_at_creation: false,
-    });
-    let mut enc = ctx
-        .device
-        .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("SH2-391 Readback"),
-        });
-    enc.copy_texture_to_buffer(
-        wgpu::ImageCopyTexture {
-            texture: &ctx.ldr_output_texture,
-            mip_level: 0,
-            origin: wgpu::Origin3d::ZERO,
-            aspect: wgpu::TextureAspect::All,
-        },
-        wgpu::ImageCopyBuffer {
-            buffer: &staging,
-            layout: wgpu::ImageDataLayout {
-                offset: 0,
-                bytes_per_row: Some(padded),
-                rows_per_image: Some(h),
-            },
-        },
-        wgpu::Extent3d {
-            width: w,
-            height: h,
-            depth_or_array_layers: 1,
-        },
-    );
-    ctx.queue.submit(std::iter::once(enc.finish()));
-    let slice = staging.slice(..);
-    let (tx, rx) = std::sync::mpsc::channel();
-    slice.map_async(wgpu::MapMode::Read, move |res| {
-        let _ = tx.send(res);
-    });
-    ctx.device.poll(wgpu::Maintain::Wait);
-    rx.recv().expect("map").expect("map ok");
-    let data = slice.get_mapped_range();
-    let mut rgba = Vec::with_capacity((w * h * 4) as usize);
-    for row in 0..h {
-        let start = (row * padded) as usize;
-        rgba.extend_from_slice(&data[start..start + unpadded as usize]);
-    }
-    drop(data);
-    staging.unmap();
-    rgba
-}
 
 #[test]
 fn sh2_391_fps_viewmodel_rifle_and_weapons_left_hand_pose_parity() {
@@ -136,9 +80,14 @@ fn sh2_391_fps_viewmodel_rifle_and_weapons_left_hand_pose_parity() {
         )
         .expect("load weapon mdl");
 
-        let right_pose = weapon.right_hand_pose_index();
+        let hand_state = if ready {
+            PlayerHandPoseState::CombatReadyOrAttack
+        } else {
+            PlayerHandPoseState::Idle
+        };
+        let right_pose = weapon.right_hand_pose_index_for_state(hand_state);
         let left_pose =
-            override_left_pose.unwrap_or_else(|| weapon.left_hand_pose_index(ready, false));
+            override_left_pose.unwrap_or_else(|| weapon.left_hand_pose_index(hand_state));
         james.gpu_mesh.set_right_hand_pose(right_pose);
         james.gpu_mesh.set_left_hand_pose(left_pose);
 

@@ -42,7 +42,9 @@ pub const INSECT_SWAY_SHARPNESS: f32 = 0.1;
 /// `enINSInitData` `SLUS_202.28 0x0027d0b0` & `enSetInsect` `0x0027d210`).
 pub const INSECT_BILLBOARD_SIZE_MM: f32 = 50.0;
 
-/// 4:3 screen aspect multiplier applied to insect billboard height (`enEfctDrawInsect` `SLUS_202.28 0x0014f440`).
+/// PS2 CRT 4:3 non-square pixel-aspect multiplier (`512x448 -> 4:3`) used by `enEfctDrawInsect`
+/// on PlayStation 2 (`SLUS_202.28 0x0014f440`). Retail PC (`sh2pc.exe` `FUN_004a4b80`) and
+/// square-pixel `wgpu` render insect billboards 1:1 square without this stretch (`SH2-375`).
 pub const INSECT_ASPECT_RATIO: f32 = 1.333_333_4;
 
 /// 2×2 sprite-sheet cycle period (`0x2580 = 9600`, `enINSAnimeExec` `SLUS_202.28 0x0027e270`).

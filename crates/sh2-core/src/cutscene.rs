@@ -165,15 +165,14 @@ pub const fn effective_right_hand_pose(
 #[must_use]
 pub const fn effective_left_hand_pose(
     weapon: crate::combat::WeaponGrip,
-    is_combat_ready_or_attacking: bool,
-    is_stagger_or_event: bool,
+    hand_state: crate::combat::PlayerHandPoseState,
     enable_cutscene_unequip: bool,
     is_dds_cutscene_active: bool,
 ) -> u8 {
     if should_unequip_weapon_in_cutscene(enable_cutscene_unequip, is_dds_cutscene_active) {
         JAMES_EMPTY_LEFT_HAND_POSE
     } else {
-        weapon.left_hand_pose_index(is_combat_ready_or_attacking, is_stagger_or_event)
+        weapon.left_hand_pose_index(hand_state)
     }
 }
 

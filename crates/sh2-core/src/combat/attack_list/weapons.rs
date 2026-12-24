@@ -135,61 +135,85 @@ impl WeaponGrip {
     }
 
     /// Left-hand skeletal pose variation index (`14..=20` / `0x0e..=0x14`) from
-    /// `PlayerCheckModelParts` (`SLUS_202.28` `0x001098d0`, `Chacter/m3_play.c:1846-1922`;
-    /// retail PC `sh2pc.exe` `FUN_0052fa50` `0x0052fa50:8433-8519`, `_DAT_003c83c0` /
+    /// `PlayerCheckModelParts` (`SLUS_202.28` `0x001098d0`, `Chacter/m3_play.c:1808-1922`;
+    /// retail PC `sh2pc.exe` `FUN_0052fa50` `0x0052fa50:8397-8519`, `_DAT_003c83c0` /
     /// `DAT_01fb80c0` passed as the left-hand slot to `sh2gfw_Set_JMSequip`).
     ///
-    /// - `14` (`0x0e`): Relaxed open left hand (`None`, `Handgun`, `HyperSpray`, `Chainsaw`, or
-    ///   stagger/damage `iVar4 == 2`)
+    /// - `14` (`0x0e`): Relaxed open left hand (`None`, `Handgun`, `HyperSpray` when idle/combat/
+    ///   stagger; `Chainsaw`; or any weapon during `StaggerOrDown` `iVar4 == 2`)
+    /// - `15` (`0x0f`): Closed walking/running left fist (`None`, `Handgun`, `HyperSpray` when
+    ///   `PlayerHandPoseState::Locomotion`, `iVar4 == 1`, `m3_play.c:1850-1853`)
     /// - `17` (`0x11`): Curled rifle/shotgun forestock grip (`Shotgun`, `HuntingRifle`)
-    /// - `18` (`0x12`): Two-handed ready/swing grip (`SteelPipe` when `is_combat_ready_or_attacking`)
-    /// - `19` (`0x13`): Carry grip (`WoodenPlank` idle/walk, `SteelPipe` idle/walk)
+    /// - `18` (`0x12`): Two-handed ready/swing grip (`SteelPipe` in `CombatReadyOrAttack`)
+    /// - `19` (`0x13`): Carry grip (`WoodenPlank` idle/walk, `SteelPipe` idle/walk; note that in
+    ///   retail `m3_play.c:1882-1889` / `FUN_0052fa50:8476-8479`, `WoodenPlank` combo step `4`
+    ///   frames `8..=21` also momentarily re-engage `0x13`)
     /// - `20` (`0x14`): Great Knife two-handed grip (`GreatKnife`)
+    ///
+    /// Note: Special object carry (`subcharacter 0x10b` with flag `0x20000`, `m3_play.c:1844-1845,
+    /// 1918-1921`) overrides both hands to right=`5`, left=`0x10` (`16`).
     #[must_use]
-    pub const fn left_hand_pose_index(
-        &self,
-        is_combat_ready_or_attacking: bool,
-        is_stagger_or_event: bool,
-    ) -> u8 {
+    pub const fn left_hand_pose_index(&self, state: PlayerHandPoseState) -> u8 {
         match self {
-            Self::None
-            | Self::Handgun
-            | Self::HyperSpray
-            | Self::Chainsaw
-            | Self::MariaRevolver
-            | Self::MariaChineseCleaver => 0x0e,
-            Self::Shotgun | Self::HuntingRifle => {
-                if is_stagger_or_event {
+            Self::None | Self::Handgun | Self::HyperSpray => match state {
+                PlayerHandPoseState::Locomotion => 0x0f,
+                PlayerHandPoseState::Idle
+                | PlayerHandPoseState::StaggerOrDown
+                | PlayerHandPoseState::CombatReadyOrAttack => 0x0e,
+            },
+            Self::Chainsaw | Self::MariaRevolver | Self::MariaChineseCleaver => 0x0e,
+            Self::Shotgun | Self::HuntingRifle => match state {
+                PlayerHandPoseState::StaggerOrDown => 0x0e,
+                PlayerHandPoseState::Idle
+                | PlayerHandPoseState::Locomotion
+                | PlayerHandPoseState::CombatReadyOrAttack => 0x11,
+            },
+            Self::WoodenPlank => match state {
+                PlayerHandPoseState::Idle | PlayerHandPoseState::Locomotion => 0x13,
+                PlayerHandPoseState::StaggerOrDown | PlayerHandPoseState::CombatReadyOrAttack => {
                     0x0e
-                } else {
-                    0x11
                 }
-            }
-            Self::WoodenPlank => {
-                if is_stagger_or_event || is_combat_ready_or_attacking {
-                    0x0e
-                } else {
-                    0x13
-                }
-            }
-            Self::SteelPipe => {
-                if is_stagger_or_event {
-                    0x0e
-                } else if is_combat_ready_or_attacking {
-                    0x12
-                } else {
-                    0x13
-                }
-            }
-            Self::GreatKnife => {
-                if is_stagger_or_event {
-                    0x0e
-                } else {
-                    0x14
-                }
-            }
+            },
+            Self::SteelPipe => match state {
+                PlayerHandPoseState::Idle | PlayerHandPoseState::Locomotion => 0x13,
+                PlayerHandPoseState::CombatReadyOrAttack => 0x12,
+                PlayerHandPoseState::StaggerOrDown => 0x0e,
+            },
+            Self::GreatKnife => match state {
+                PlayerHandPoseState::StaggerOrDown => 0x0e,
+                PlayerHandPoseState::Idle
+                | PlayerHandPoseState::Locomotion
+                | PlayerHandPoseState::CombatReadyOrAttack => 0x14,
+            },
         }
     }
+
+    /// Right-hand skeletal pose variation index (`3..=13`) accounting for `PlayerCheckModelParts`
+    /// (`SLUS_202.28` `0x001098d0:1850-1863`; `sh2pc.exe` `FUN_0052fa50:8444-8454`) locomotion
+    /// fist (`4` when unarmed and walking/running, `3` when unarmed and idle/staggered).
+    #[must_use]
+    pub const fn right_hand_pose_index_for_state(&self, state: PlayerHandPoseState) -> u8 {
+        match (self, state) {
+            (Self::None, PlayerHandPoseState::Locomotion) => 4,
+            _ => self.right_hand_pose_index(),
+        }
+    }
+}
+
+/// High-level player hand-pose state category (`iVar4` / `bVar4 ∈ {0, 1, 2, 3}`) from
+/// `PlayerCheckModelParts` (`SLUS_202.28` `0x001098d0`, `Chacter/m3_play.c:1808-1842`;
+/// retail PC `sh2pc.exe` `FUN_0052fa50` `0x0052fa50:8397-8426`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum PlayerHandPoseState {
+    /// `iVar4 == 0`: Standing idle / default neutral pose.
+    #[default]
+    Idle,
+    /// `iVar4 == 1`: Locomotion (`DAT_003c7f50 ∈ {4, 5, 0xc..=0x10}` — walk, run, strafe, turn).
+    Locomotion,
+    /// `iVar4 == 2`: Damage stagger, grapple, dying, dead, or event (`DAT_003c7f50 ∈ {0x11, 0x18, 0x19, 0x1e, 0x1f}`).
+    StaggerOrDown,
+    /// `iVar4 == 3`: Combat ready, aim, attack, or reload (`DAT_003c7f50 ∈ {0x1a, 0x1b, 0x1c}`).
+    CombatReadyOrAttack,
 }
 
 /// Hyper Spray color/power tier (`DAT_0122b319` in `GameSaveSprayPower` `SLUS_202.28` `0x00290c20`).

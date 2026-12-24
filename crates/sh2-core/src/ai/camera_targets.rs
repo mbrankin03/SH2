@@ -25,10 +25,20 @@ impl AiSubsystem {
     }
 
     /// Populates `out` with up to `VC_MAX_CAMERA_TARGETS` (`20`, `0x14`) [`EnemyCameraTarget`]
-    /// entries from live enemies for `vcSetNearestEnemyDataInVC_WORK` (`SLUS_202.28` `0x00196f20`).
+    /// entries from live `SubCharacter` enemies for `vcSetNearestEnemyDataInVC_WORK` (`SLUS_202.28`
+    /// `0x00196f20`, `view/vc_main.c:848-853`).
+    ///
+    /// Excludes non-`SubCharacter` ambient/boss `RoomInsect` (`0x0f`) moths (`SH2-375`) so Room 202
+    /// moths never trigger `VC_RD_USE_NEAR_ENEMY_F` combat camera roads.
     pub fn collect_camera_enemy_targets(&self, out: &mut Vec<EnemyCameraTarget>) {
         out.clear();
-        for (idx, enemy) in self.enemies.iter().take(VC_MAX_CAMERA_TARGETS).enumerate() {
+        for (idx, enemy) in self
+            .enemies
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| e.is_subcharacter_targetable())
+            .take(VC_MAX_CAMERA_TARGETS)
+        {
             let life_state = if enemy.is_sleeping {
                 EnemyLifeCameraState::CameraIgnored
             } else if enemy.is_dead() {

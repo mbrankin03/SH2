@@ -17,64 +17,8 @@ use sh2_core::config::WorldTextureQuality;
 use sh2_renderer::skeletal::{compute_weapon_skin_matrices_into, SkeletalSocketKind};
 use sh2_renderer::{MapDrawItem, RenderContext, RendererConfig, SkeletalDrawItem};
 
+use super::readback_ldr;
 use crate::assets::{load_anm_file, load_character_asset, CharacterAsset};
-
-fn readback_ldr(ctx: &RenderContext) -> Vec<u8> {
-    let w = ctx.config.width;
-    let h = ctx.config.height;
-    let unpadded = w * 4;
-    let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
-    let padded = unpadded.div_ceil(align) * align;
-    let staging = ctx.device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("SH2-216 Readback Buffer"),
-        size: u64::from(padded) * u64::from(h),
-        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-        mapped_at_creation: false,
-    });
-    let mut enc = ctx
-        .device
-        .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("SH2-216 Readback Encoder"),
-        });
-    enc.copy_texture_to_buffer(
-        wgpu::ImageCopyTexture {
-            texture: &ctx.ldr_output_texture,
-            mip_level: 0,
-            origin: wgpu::Origin3d::ZERO,
-            aspect: wgpu::TextureAspect::All,
-        },
-        wgpu::ImageCopyBuffer {
-            buffer: &staging,
-            layout: wgpu::ImageDataLayout {
-                offset: 0,
-                bytes_per_row: Some(padded),
-                rows_per_image: Some(h),
-            },
-        },
-        wgpu::Extent3d {
-            width: w,
-            height: h,
-            depth_or_array_layers: 1,
-        },
-    );
-    ctx.queue.submit(std::iter::once(enc.finish()));
-    let slice = staging.slice(..);
-    let (tx, rx) = std::sync::mpsc::channel();
-    slice.map_async(wgpu::MapMode::Read, move |res| {
-        let _ = tx.send(res);
-    });
-    ctx.device.poll(wgpu::Maintain::Wait);
-    rx.recv().expect("map channel").expect("map ok");
-    let data = slice.get_mapped_range();
-    let mut out = Vec::with_capacity((w * h * 4) as usize);
-    for row in 0..h {
-        let start = (row * padded) as usize;
-        out.extend_from_slice(&data[start..start + unpadded as usize]);
-    }
-    drop(data);
-    staging.unmap();
-    out
-}
 
 fn save_preview_if_requested(name: &str, w: u32, h: u32, rgba: &[u8]) {
     if let Ok(out_dir) = std::env::var("SH2_PREVIEW_OUT") {

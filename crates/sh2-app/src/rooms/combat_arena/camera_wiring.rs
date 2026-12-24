@@ -141,29 +141,42 @@ pub(crate) fn sync_player_pose_and_visibility(state: &mut AppState) {
         .original_config
         .game
         .enable_cutscene_unequip;
-    let right_hand_pose = sh2_core::effective_right_hand_pose(
-        state.combat_arena.player.weapon,
+    let hand_pose_state = match state.combat_arena.player.mode {
+        sh2_core::CombatMode::Hurt
+        | sh2_core::CombatMode::Held
+        | sh2_core::CombatMode::Dying
+        | sh2_core::CombatMode::Dead => sh2_core::combat::PlayerHandPoseState::StaggerOrDown,
+        sh2_core::CombatMode::Raise
+        | sh2_core::CombatMode::Ready
+        | sh2_core::CombatMode::Shot
+        | sh2_core::CombatMode::Swing
+        | sh2_core::CombatMode::Rebound
+        | sh2_core::CombatMode::Recover
+        | sh2_core::CombatMode::Reload
+        | sh2_core::CombatMode::Lower => sh2_core::combat::PlayerHandPoseState::CombatReadyOrAttack,
+        sh2_core::CombatMode::Free | sh2_core::CombatMode::Stomp => {
+            if state.sim_core.locomotion.speed_mps > 0.05 {
+                sh2_core::combat::PlayerHandPoseState::Locomotion
+            } else {
+                sh2_core::combat::PlayerHandPoseState::Idle
+            }
+        }
+    };
+    let right_hand_pose = if sh2_core::should_unequip_weapon_in_cutscene(
         enable_cutscene_unequip,
         is_dds_cutscene_active,
-    );
-    let is_combat_ready_or_attacking = matches!(
-        state.combat_arena.player.mode,
-        sh2_core::CombatMode::Raise
-            | sh2_core::CombatMode::Ready
-            | sh2_core::CombatMode::Shot
-            | sh2_core::CombatMode::Swing
-            | sh2_core::CombatMode::Rebound
-            | sh2_core::CombatMode::Recover
-            | sh2_core::CombatMode::Lower
-    );
-    let is_stagger_or_event = matches!(
-        state.combat_arena.player.mode,
-        sh2_core::CombatMode::Hurt | sh2_core::CombatMode::Held
-    );
+    ) {
+        sh2_core::JAMES_EMPTY_RIGHT_HAND_POSE
+    } else {
+        state
+            .combat_arena
+            .player
+            .weapon
+            .right_hand_pose_index_for_state(hand_pose_state)
+    };
     let left_hand_pose = sh2_core::effective_left_hand_pose(
         state.combat_arena.player.weapon,
-        is_combat_ready_or_attacking,
-        is_stagger_or_event,
+        hand_pose_state,
         enable_cutscene_unequip,
         is_dds_cutscene_active,
     );

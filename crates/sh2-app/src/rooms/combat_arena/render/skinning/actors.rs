@@ -89,8 +89,7 @@ pub(crate) fn evaluate_cutscene_actors_skinning(state: &mut AppState) {
     );
     let cutscene_jms_left_hand_pose = sh2_core::effective_left_hand_pose(
         state.combat_arena.player.weapon,
-        false,
-        false,
+        sh2_core::combat::PlayerHandPoseState::Idle,
         enable_cutscene_unequip,
         true,
     );

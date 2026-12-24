@@ -161,6 +161,7 @@ pub fn derive_safe_spawn_from_cld_with_cam(
     struct SpawnCandidate {
         in_cam_area: bool,
         is_enclosed: bool,
+        has_clearance: bool,
         score: f32,
         pos: [f32; 3],
         yaw: f32,
@@ -226,17 +227,22 @@ pub fn derive_safe_spawn_from_cld_with_cam(
             (best_any_yaw, max_any_clear)
         };
         let is_enclosed = wall_hits >= 4;
+        // Prefer candidates whose chosen forward sightline clears `pipelined.rs`'s 250 mm
+        // near-wall probe so narrow rooms like `ma85` never start with `CameraInsideWall`.
+        let has_clearance = sightline_clear >= 250.0;
         // Score favors spacious interior centroids (both good clearance around the spawn and a
         // long sightline down the room).
         let score = sightline_clear + 0.5 * min_clear;
+        let rank = (in_cam_area, is_enclosed, has_clearance);
         let is_better = best.as_ref().is_none_or(|b| {
-            (in_cam_area, is_enclosed) > (b.in_cam_area, b.is_enclosed)
-                || ((in_cam_area, is_enclosed) == (b.in_cam_area, b.is_enclosed) && score > b.score)
+            let b_rank = (b.in_cam_area, b.is_enclosed, b.has_clearance);
+            rank > b_rank || (rank == b_rank && score > b.score)
         });
         if is_better {
             best = Some(SpawnCandidate {
                 in_cam_area,
                 is_enclosed,
+                has_clearance,
                 score,
                 pos: [cx, floor_y, cz],
                 yaw: best_yaw,

@@ -421,3 +421,38 @@ fn headless_gpu_three_representative_rooms_both_modes() {
         );
     }
 }
+
+#[test]
+fn retail_ma85_sweep_spawn_avoids_camera_inside_wall() {
+    let resolver = AssetPathResolver::resolve();
+    let cld_path = resolver.data_dir.join("bg/ma/ma85.cld");
+    if !cld_path.exists() {
+        return;
+    }
+    let cld_bytes = std::fs::read(&cld_path).expect("read retail bg/ma/ma85.cld");
+    let cld = sh2_assets::parse_cld(&cld_bytes).expect("parse retail bg/ma/ma85.cld");
+    let cam = resolver
+        .data_dir
+        .join("bg/ma/ma85.cam")
+        .exists()
+        .then(|| std::fs::read(resolver.data_dir.join("bg/ma/ma85.cam")).ok())
+        .flatten()
+        .and_then(|b| sh2_assets::formats::cam::parse_cam(&b).ok());
+
+    let (pos, yaw) =
+        sh2_app::stage_sweep::catalog::derive_safe_spawn_from_cld_with_cam(&cld, cam.as_ref())
+            .expect("ma85 must resolve a safe spawn");
+    let eye = glam::Vec3::new(pos[0], pos[1] - 1_500.0, pos[2]);
+    let fwd = glam::Vec3::new(yaw.sin(), 0.0, yaw.cos());
+    let clamped = sh2_core::collision::raycast::clamp_camera_ray(
+        eye,
+        eye + fwd * 500.0,
+        cld.walls.iter(),
+        &sh2_core::collision::raycast::RaycastFilter::default(),
+    );
+    let clearance = (clamped - eye).length();
+    assert!(
+        clearance >= 250.0,
+        "ma85 safe spawn must not aim into a close wall (clearance={clearance:.1} mm, pos={pos:?}, yaw={yaw:.3})"
+    );
+}

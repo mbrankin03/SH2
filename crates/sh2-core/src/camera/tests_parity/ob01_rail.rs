@@ -395,3 +395,44 @@ fn test_sh2_273_ob01_slot1_fence_camera_has_no_vertical_bounce_on_reversal() {
         "ob01 slot [1] fence reversal must not bounce vertically (max_overshoot={max_overshoot_mm:.1} mm)"
     );
 }
+
+#[test]
+fn test_retail_ob01_reset_to_player_has_zero_spurious_fix_ang_lead() {
+    let resolver = AssetPathResolver::resolve();
+    if !resolver.data_dir.join("bg/ob/ob01.cam").exists() {
+        return;
+    }
+
+    let mut ctrl = Ps2CameraController::new();
+    assert!(
+        ctrl.load_room_cam_with_resolver(&resolver, "ob01", false),
+        "retail data/bg/ob/ob01.cam must load"
+    );
+    ctrl.set_stage_glb_crd(5);
+
+    // Live retail `sh2pc.exe` trace pose (`traces/retail_trace.jsonl` frame #6573):
+    // James is ~16 m from `ob01` slot [1] (`Z = -16552`), well beyond `far_cutoff = 3500 mm`,
+    // so `vcMakeIdealCamPosForFixAngCam` (`0x0019a4c0`) must compute `lead = 0.0` (eye.x == pos.x)
+    // rather than injecting a spurious `350 * sin(yaw) = -220.7 mm` offset on `reset_to_player`.
+    let pos = Vec3::new(19_349.363, -69.841, -564.964);
+    let yaw = -2.459_293_4_f32;
+    ctrl.reset_to_player(pos, yaw);
+
+    assert_eq!(ctrl.active_road_index, Some(1));
+    assert!(
+        (ctrl.curr_snapshot.eye.x - pos.x).abs() < 0.5,
+        "expected eye.x ≈ {:.2} (zero spurious lead), got {:.2}",
+        pos.x,
+        ctrl.curr_snapshot.eye.x
+    );
+    assert!(
+        (ctrl.curr_snapshot.eye.y - (-4_570.0)).abs() < 0.5,
+        "expected eye.y ≈ -4570.0, got {:.2}",
+        ctrl.curr_snapshot.eye.y
+    );
+    assert!(
+        (ctrl.curr_snapshot.eye.z - (-16_552.0)).abs() < 0.5,
+        "expected eye.z ≈ -16552.0, got {:.2}",
+        ctrl.curr_snapshot.eye.z
+    );
+}

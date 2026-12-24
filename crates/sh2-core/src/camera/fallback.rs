@@ -32,7 +32,19 @@ impl Ps2CameraController {
             let (e, t, u, f, mv, _) = self.step_road_record(
                 &rec, player_pos, player_yaw, 0.0, 0.0, None, None, true, true, 0.0,
             );
-            (e, t, u, f, mv)
+            // `vcMakeIdealCamPosForFixAngCam` (`SLUS_202.28` `0x0019a4c0`) scales its forward lead
+            // by `cam2chr_xz = hypot(chara_pos - cur_cam_pos)`. On the first pass `cam_pos` was
+            // initialized to `player_pos` (`cam2chr_xz == 0`), injecting a spurious `350 mm` lead
+            // even on distant fixed-angle roads like `ob01` (`16 m` away). Re-evaluating once
+            // `cam_pos` is placed on the road settles the exact `cam2chr_xz` lead.
+            if mv == CameraMovementType::FixedAngle {
+                let (e2, t2, u2, f2, mv2, _) = self.step_road_record(
+                    &rec, player_pos, player_yaw, 0.0, 0.0, None, None, false, true, 0.0,
+                );
+                (e2, t2, u2, f2, mv2)
+            } else {
+                (e, t, u, f, mv)
+            }
         } else {
             self.active_road_index = None;
             self.projection_ramp

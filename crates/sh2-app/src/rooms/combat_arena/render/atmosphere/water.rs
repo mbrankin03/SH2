@@ -152,7 +152,11 @@ pub(super) fn update_indoor_room_water(
     // Blue Creek Stairwell (`ap88`, `HH_Class_Water_30`, `SLUS_202.28` `0x00267940:534-549`,
     // `sh2pc.exe` `0x004e317f..0x004e31d3`): while `flag(148)` (`0x100000`) is clear, render the
     // flooded stairwell surface; once `flag(147)` (`0x80000`) is set, lower Y by `150.0` mm/s up
-    // to `1700.0` mm and then raise `flag(148)` + `flag(526)` to unlock stairwell descent.
+    // to `1700.0` mm and then raise `flag(148)` to unlock stairwell descent.
+    // Note: in `sh2pc.exe` `0x005964fc..0x005965c6`, `0x2716` ramps at `t * 0.45454544` (`0x0073f4cc`)
+    // before `flag(148)` and fades at `1.0 - t * 0.29411763` (`0x0073f4c8`) after, while `0x3e95`
+    // fades across `4.5s` (`0x0071158c`) / `0.6666667` (`0x00633460`) before setting `flag(526)`
+    // (`0x005965bc`). Setting `flag(526)` on drain completion simplifies that `0x3e95` tail check.
     let mut surface_y_offset_mm = 0.0_f32;
     if spec.room_id == ROOM_APT_W_STAIRCASE_N {
         let already_drained = state.sim_core.scenario.has_flag(148);
@@ -174,6 +178,7 @@ pub(super) fn update_indoor_room_water(
             }
             let mut stop_actions = Vec::new();
             state.se_pool.stop(0x2716, &mut stop_actions);
+            crate::audio_dispatch::dispatch_se_pool_actions(state, &stop_actions);
             state.render_ctx.disable_indoor_water();
             return;
         }

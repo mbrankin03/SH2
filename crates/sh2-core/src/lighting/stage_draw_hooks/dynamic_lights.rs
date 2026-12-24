@@ -24,6 +24,14 @@ pub const RU73_ROOFTOP_AMBIENT_RGB: [f32; 3] = [0.55, 0.55, 0.55];
 /// `0x00440814`, `0x007b1640..0x007b1648` -> `DAT_00942a50..58`).
 pub const RU73_STAIRWELL_AMBIENT_RGB: [f32; 3] = [0.725, 0.725, 0.725];
 
+/// Final Boss stairwell below roof (`ru73`, `cam_y > -16000.0`) directional light 0/1 direction
+/// (`sh2pc.exe` `0x004408c4`/`0x004408e6`, `0x007b15e0`).
+pub const RU73_STAIRWELL_DIR_LIGHT_01_DIR: [f32; 3] = [1.0, 0.0, 0.0];
+
+/// Final Boss stairwell below roof (`ru73`, `cam_y > -16000.0`) directional light 0/1 zeroed RGB
+/// (`sh2pc.exe` `0x004408bf`/`0x004408e1`, zero-initialized `.bss` at `0x009329d8`).
+pub const RU73_STAIRWELL_DIR_LIGHT_01_COLOR: [f32; 3] = [0.0, 0.0, 0.0];
+
 /// Final Boss stairwell below roof (`ru73`, `cam_y > -16000.0`) directional light 2 direction
 /// (`sh2pc.exe` `0x004408f7`, `0x007b15f0`).
 pub const RU73_STAIRWELL_DIR_LIGHT_2_DIR: [f32; 3] = [0.017_77, 0.999_9, 0.023];
@@ -236,18 +244,39 @@ pub(super) fn apply_otherworld_hotel_predraw(
     }
 
     // `0x00440660..0x00440905`: Lakeview Hotel Final Boss Rooftop (`ru73`, `0x000d_0049`).
-    // Splits rooftop storm lighting (`cam_y <= -16000.0`, `0x007b1680`) from the lower metal
-    // stairwell (`cam_y > -16000.0`, `0x007b1640` + dir light 2 `0x007b15f0`/`0x007b1600`).
+    // Guarded by `!flag(510)` (`0x01f7aa1c & 0x40000000` at `0x0044071b`).
+    // Splits rooftop storm lighting (`cam_y <= -16000.0`, `0x00440755`: `env->byte[7] = 1`,
+    // `bg_ambient = 0x007b1680`) from the lower metal stairwell (`cam_y > -16000.0`, `0x00440814`:
+    // `env->byte[7] = 0`, `bg_ambient = 0x007b1640`, dir lights 0/1 zeroed via `0x007b15e0` /
+    // `.bss 0x009329d8`, dir light 2 set via `0x007b15f0` / `0x007b1600`).
+    // Note: `DrawEnvData` currently models `ambient`, `point_light_count`, and `dir_lights[0..3]`;
+    // the remaining 48 bytes of the 64-byte `0x00942a80/70/60` block (`0x007b1650..7c` /
+    // `0x007b1610..3c`: spot, character ambient, specular) and `demo_id == 0x58` `0x0047a860`
+    // (`0x00440668..0x00440718`) are not yet separately exposed on `StagePreDrawOutput`.
     if input.packed_map_id == MAP_ID_RU73 {
-        if input.cam_pos_mm[1] <= RU73_ROOFTOP_LIGHT_Y_THRESHOLD_MM {
-            out.ambient_override = Some(RU73_ROOFTOP_AMBIENT_RGB);
-        } else {
-            out.ambient_override = Some(RU73_STAIRWELL_AMBIENT_RGB);
-            out.dir_lights[2] = Some(DynamicDirectionalLightOverride {
-                slot: 2,
-                direction: RU73_STAIRWELL_DIR_LIGHT_2_DIR,
-                color: RU73_STAIRWELL_DIR_LIGHT_2_COLOR,
-            });
+        if !input.flag_ru73_lighting_suppressed {
+            if input.cam_pos_mm[1] <= RU73_ROOFTOP_LIGHT_Y_THRESHOLD_MM {
+                out.point_light_count_override = Some(1);
+                out.ambient_override = Some(RU73_ROOFTOP_AMBIENT_RGB);
+            } else {
+                out.point_light_count_override = Some(0);
+                out.ambient_override = Some(RU73_STAIRWELL_AMBIENT_RGB);
+                out.dir_lights[0] = Some(DynamicDirectionalLightOverride {
+                    slot: 0,
+                    direction: RU73_STAIRWELL_DIR_LIGHT_01_DIR,
+                    color: RU73_STAIRWELL_DIR_LIGHT_01_COLOR,
+                });
+                out.dir_lights[1] = Some(DynamicDirectionalLightOverride {
+                    slot: 1,
+                    direction: RU73_STAIRWELL_DIR_LIGHT_01_DIR,
+                    color: RU73_STAIRWELL_DIR_LIGHT_01_COLOR,
+                });
+                out.dir_lights[2] = Some(DynamicDirectionalLightOverride {
+                    slot: 2,
+                    direction: RU73_STAIRWELL_DIR_LIGHT_2_DIR,
+                    color: RU73_STAIRWELL_DIR_LIGHT_2_COLOR,
+                });
+            }
         }
         return;
     }

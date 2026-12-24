@@ -25,6 +25,13 @@ pub(crate) fn apply_spatial_sound_command(state: &mut AppState, cmd: SpatialSoun
             state.horror_triggers_room.last_event_log =
                 format!("SeCall(0x{se_id:04X}, vol={volume:.2}) -> Triggered 2D Horror SFX");
         }
+        SpatialSoundCommand::Stop { se_id } => {
+            let mut stop_actions = Vec::new();
+            state.se_pool.stop(se_id, &mut stop_actions);
+            crate::audio_dispatch::dispatch_se_pool_actions(state, &stop_actions);
+            state.horror_triggers_room.last_event_log =
+                format!("SeStop(0x{se_id:04X}) -> Stopped Horror SFX");
+        }
         SpatialSoundCommand::CallPos {
             se_id,
             volume,

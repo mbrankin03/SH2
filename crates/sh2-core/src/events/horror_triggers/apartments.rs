@@ -356,11 +356,12 @@ impl StageEventDispatcher {
                     out.collision_commands
                         .push(CollisionWallCommand::ApartStairWaterWall);
                 }
+                // `sh2pc.exe` `0x005964e5..0x005964f4`: once stairwell water is drained (`flag(148)`),
+                // set `flag(149)` (`0x200000`) and call `FUN_00515f10(0x2716)` (`SeStop(0x2716)`).
                 if flags.get(148) && !flags.get(149) {
                     flags.set(149, true);
-                    out.sounds.push(SpatialSoundCommand::Call2D {
+                    out.sounds.push(SpatialSoundCommand::Stop {
                         se_id: SE_APART_STAIR_WATER_DRAIN,
-                        volume: 1.0,
                     });
                 }
             }

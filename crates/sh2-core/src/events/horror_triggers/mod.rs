@@ -148,8 +148,10 @@ pub enum SpatialSoundCommand {
     },
     /// `SeVolume(se_id, volume)` (`0x516d50`): updates volume of an active sound effect.
     SetVolume { se_id: u32, volume: f32 },
-    /// `SeCall(se_id)` (`0x001921c0` / `0x515f10`): triggers a 2D non-positional sound effect.
+    /// `SeCall(se_id)` (`SLUS_202.28` `0x001921c0`): triggers a 2D non-positional sound effect.
     Call2D { se_id: u32, volume: f32 },
+    /// `SeStop(se_id)` (`sh2pc.exe` `0x00515f10`): stops an active sound effect.
+    Stop { se_id: u32 },
 }
 
 /// Dynamic collision wall/floor activation command (`clChangeActWall` / `clChangeActFloor` at `0x522c90` / `0x522cc0`).

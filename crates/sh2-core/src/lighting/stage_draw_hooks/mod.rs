@@ -19,8 +19,9 @@ pub use dynamic_lights::{
     CameraTrackDirLightState, Ru21FireLightState, HOTEL2F_DYNAMIC_LIGHT_COLOR,
     HOTEL2F_DYNAMIC_LIGHT_DIR, LABYRINTH_TRACK_LIGHT_COLOR, RU21_FIRE_LIGHT_1_COLOR,
     RU21_FIRE_LIGHT_2_COLOR, RU73_ROOFTOP_AMBIENT_RGB, RU73_ROOFTOP_LIGHT_Y_THRESHOLD_MM,
-    RU73_STAIRWELL_AMBIENT_RGB, RU73_STAIRWELL_DIR_LIGHT_2_COLOR, RU73_STAIRWELL_DIR_LIGHT_2_DIR,
-    STAIRWELL_TRACK_LIGHT_COLOR, TOWN_EAST_DAY_LIGHT_COLOR, TOWN_EAST_DAY_LIGHT_DIR,
+    RU73_STAIRWELL_AMBIENT_RGB, RU73_STAIRWELL_DIR_LIGHT_01_COLOR, RU73_STAIRWELL_DIR_LIGHT_01_DIR,
+    RU73_STAIRWELL_DIR_LIGHT_2_COLOR, RU73_STAIRWELL_DIR_LIGHT_2_DIR, STAIRWELL_TRACK_LIGHT_COLOR,
+    TOWN_EAST_DAY_LIGHT_COLOR, TOWN_EAST_DAY_LIGHT_DIR,
 };
 pub use stage_fog::{
     evaluate_ca_forest_fog, evaluate_cb_town_east_fog, evaluate_cd_toluca_lake_fog,
@@ -61,6 +62,10 @@ pub const MAP_ID_RR91: u32 = 0x000c_005b;
 
 /// Packed `NowMapId` for Angela's burning staircase `ru21` (`0x000d_0015`, `sh2pc.exe` `0x00575670`).
 pub const MAP_ID_RU21: u32 = 0x000d_0015;
+
+/// Event flag index `510` (`sh2pc.exe` `0x01f7aa1c & 0x40000000`, `(0x1f7aa1c - 0x1f7a9e0)*8 + 30`):
+/// Final Boss rooftop (`ru73`) lighting hook skip guard (`0x0044071b`).
+pub const FLAG_RU73_LIGHTING_SUPPRESSED: u32 = 510;
 
 /// Packed `NowMapId` for Lakeview Hotel Final Boss rooftop `ru73` (`0x000d_0049`, `sh2pc.exe`
 /// `stg_end_recovery` `0x00440660`, `SH2-387`).
@@ -158,6 +163,8 @@ pub struct StagePreDrawInput {
     pub flag_town_west_sunset_started: bool,
     /// Flag `162` (`0x1f7a9f4 & 0x04`, Town West sunset forced complete).
     pub flag_town_west_sunset_complete: bool,
+    /// Flag `510` (`0x1f7aa1c & 0x40000000`, `ru73` lighting override suppressed at `0x0044071b`).
+    pub flag_ru73_lighting_suppressed: bool,
     /// Number of 30 Hz PS2 draw ticks to advance stateful oscillators (`ru21`, Labyrinth, Stairwell).
     pub ticks_30hz: u32,
 }
@@ -180,6 +187,7 @@ impl Default for StagePreDrawInput {
             flag_town_west_rosewater_done: false,
             flag_town_west_sunset_started: false,
             flag_town_west_sunset_complete: false,
+            flag_ru73_lighting_suppressed: false,
             ticks_30hz: 0,
         }
     }

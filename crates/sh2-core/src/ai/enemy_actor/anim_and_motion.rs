@@ -73,7 +73,7 @@ impl EnemyActor {
             let yaw = self.yaw();
             self.sync_fallback_anim_only();
             // Apply authentic PS2/PC Q12 animation playback speed scaling (`work+0xc / 4096.0`),
-            // un-clamped per `SLUS_202.28` `enAnimeExec` (`0x001428c0`, `Enemy/en_common.c:3417`)
+            // un-clamped per `SLUS_202.28` `enAnimeExec` (`0x001463e0`, `Enemy/en_common.c:3384..3418`)
             // so `0`-speed freeze frames and `>2.0×` speed bursts are preserved 1:1:
             // - `enREDGetWalkSpeed`/`enREDGetAttackSpeed` (`0x0015ffa0`/`0x004bf060`)
             // - `enPAPGetWalkSpeed` + boss death `0x200` slow-mo (`en_pap.c:830`)

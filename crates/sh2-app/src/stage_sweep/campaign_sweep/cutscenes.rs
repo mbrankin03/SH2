@@ -379,9 +379,9 @@ pub fn audit_all_cutscenes(resolver: &AssetPathResolver) -> CutsceneAuditSummary
         // 3. Verify explicit post-cutscene player restore pose lands on valid `.cld` ground.
         let post_pose = resolve_cutscene_post_pose(info);
         let post_pose_floor_ok = post_pose.as_ref().map(|(stage_id, cld_rel, pos, _yaw)| {
-            // `boat1` (`demo_no = 76`, `stg_boat.c`): James exits seated in the rowboat on
-            // Toluca Lake water (`stage_id == 38`, `Y >= 2500 mm`), not on land `.cld` triangles.
-            if *stage_id == 38 && pos[1] >= 2_500.0 {
+            // `boat1` (`demo_no = 76`, `STAGE_LAKE_ID = 38`, `stg_boat.c`): James exits seated in
+            // the rowboat on Toluca Lake water rather than on walkable land `.cld` triangles.
+            if info.demo_no == 76 && *stage_id == sh2_core::campaign::STAGE_LAKE_ID {
                 return true;
             }
             let cld_opt = cld_cache

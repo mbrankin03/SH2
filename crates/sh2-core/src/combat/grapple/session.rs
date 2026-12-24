@@ -361,8 +361,8 @@ impl GrappleSession {
             }
             GrapplePhase::BreakingOut => {
                 self.breakout_timer += dt;
-                // Play full breakout clip duration derived from `AnimationClip::from_ps2_speed`
-                // (`SLUS_202.28` `Chacter/m3_play_common.c`), without an arbitrary cap.
+                // Play full breakout clip duration from `JamesStageClips::*_RELEASE`
+                // (`crates/sh2-core/src/animation/tables.rs`, `15.0 fps`), without an arbitrary cap.
                 let breakout_duration = self.spec.james_breakout_clip.duration_seconds();
                 if self.breakout_timer >= breakout_duration {
                     self.terminate(player, Some(enemy));

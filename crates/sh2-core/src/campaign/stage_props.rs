@@ -363,13 +363,15 @@ pub fn evaluate_stage_model_props_for_room_into(
         let room_matches = indoor_room_filter
             .is_none_or(|target_room| room_name_for_stage_pos(stage_id, door_pos) == target_room);
         if room_matches {
-            out.push(CampaignStagePropSpawn {
-                kind: 0x0419,
-                instance_id: 0,
-                mdl_rel_path: "data/chr/item/b_d01.mdl",
-                position_mm: door_pos,
-                rotation_rad: [0.0, 0.0, 0.0],
-            });
+            if let Some(mdl_rel_path) = stage_prop_mdl_rel_path(0x0419) {
+                out.push(CampaignStagePropSpawn {
+                    kind: 0x0419,
+                    instance_id: 0,
+                    mdl_rel_path,
+                    position_mm: door_pos,
+                    rotation_rad: [0.0, 0.0, 0.0],
+                });
+            }
         }
     }
 }

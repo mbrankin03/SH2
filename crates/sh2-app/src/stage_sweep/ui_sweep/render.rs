@@ -217,11 +217,13 @@ pub(super) fn render_all_ui_screens(
                     .as_ref()
                     .map(|t| (t.rgba.as_slice(), t.width, t.height)),
             };
-            draw_memo_reader(
+            sh2_ui::memo::draw_memo_reader_with_aspect(
                 &memo_box,
                 memo_mes.as_ref(),
                 texs,
                 Some(memo_ctx),
+                bg_path,
+                sh2_core::CutawayAspectMode::Fill16x9WidescreenCrop,
                 font,
                 rast,
             );

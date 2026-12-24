@@ -34,6 +34,13 @@ fn sh2_388_boss_room_door_spawns_and_hp37_cld_collision() {
     assert_eq!(hp37_door.mdl_rel_path, "data/chr/item/b_d01.mdl");
     assert_eq!(hp37_door.position_mm, [-140_000.0, -487.5, -21_600.0]);
 
+    // Negative room-filter assertion: another Stage 22 room (e.g. `0x01`) must NOT spawn `0x0419`.
+    evaluate_stage_model_props_for_room_into(22, &flags, Some(0x01), &mut props);
+    assert!(
+        props.iter().all(|p| p.kind != 0x0419),
+        "b_d01.mdl must not spawn in non-hp37 Stage 22 rooms"
+    );
+
     flags.set(213, true);
     evaluate_stage_model_props_for_room_into(22, &flags, Some(0x30), &mut props);
     assert!(

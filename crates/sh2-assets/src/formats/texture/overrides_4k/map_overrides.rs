@@ -123,6 +123,7 @@ impl TextureLoader {
                 let new_area = map_tex.width.saturating_mul(map_tex.height);
                 if new_area >= existing_area {
                     if let Some(van_tex) = existing {
+                        let mut cached_van_rgba: Option<Vec<u8>> = None;
                         // Skip vanilla cutout sanitization entirely when the 4K override is
                         // strictly opaque BC1 (`c0 > c1` in every block) or when the vanilla
                         // texture itself has no cutout (`alpha < 4`), keeping `map_tex` in
@@ -166,6 +167,60 @@ impl TextureLoader {
                                                 van_tex.width,
                                                 van_tex.height,
                                             );
+                                        }
+                                    }
+                                }
+                                cached_van_rgba = Some(van_rgba);
+                            }
+                        }
+
+                        // Repair AI-upscaled black-gutter seam bleed on packed `.map` atlases
+                        // (`!wrap_u && !wrap_v`, e.g. `ap50.map` `tid=2121` split door number
+                        // plates `201..210`, `SH2-377`). Keeps `map_tex` in compact pre-compressed
+                        // BC1/BC3 whenever no white->black gutter transition is present.
+                        let (wrap_u, wrap_v) = target_map.texture_uv_wrap_axes(tid);
+                        if !wrap_u
+                            && !wrap_v
+                            && map_tex.width > van_tex.width
+                            && map_tex.height > van_tex.height
+                            && map_tex.width.is_multiple_of(van_tex.width)
+                            && map_tex.height.is_multiple_of(van_tex.height)
+                        {
+                            let van_rgba_ref = if let Some(ref v) = cached_van_rgba {
+                                Some(v.as_slice())
+                            } else if let Ok(v) = van_tex.to_rgba() {
+                                cached_van_rgba = Some(v);
+                                cached_van_rgba.as_deref()
+                            } else {
+                                None
+                            };
+                            if let Some(van_rgba) = van_rgba_ref {
+                                if super::gutter_repair::vanilla_has_white_gutter_edge(
+                                    van_rgba,
+                                    van_tex.width,
+                                    van_tex.height,
+                                ) {
+                                    if map_tex.kind == crate::formats::map::MapTexture::KIND_RGBA8 {
+                                        super::gutter_repair::repair_4k_black_gutter_bleed(
+                                            &mut map_tex.data,
+                                            map_tex.width,
+                                            map_tex.height,
+                                            van_rgba,
+                                            van_tex.width,
+                                            van_tex.height,
+                                        );
+                                    } else if let Ok(mut up_rgba) = map_tex.to_rgba() {
+                                        if super::gutter_repair::repair_4k_black_gutter_bleed(
+                                            &mut up_rgba,
+                                            map_tex.width,
+                                            map_tex.height,
+                                            van_rgba,
+                                            van_tex.width,
+                                            van_tex.height,
+                                        ) {
+                                            map_tex.kind =
+                                                crate::formats::map::MapTexture::KIND_RGBA8;
+                                            map_tex.data = up_rgba;
                                         }
                                     }
                                 }

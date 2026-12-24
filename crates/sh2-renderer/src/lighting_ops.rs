@@ -270,24 +270,7 @@ impl RenderContext {
         );
         self.lens_flare_view = tex.create_view(&wgpu::TextureViewDescriptor::default());
         self.lens_flare_texture = tex;
-        self.lens_flare_bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("Lens Flare Texture Bind Group"),
-            layout: &self.lens_flare_pipeline.texture_bind_group_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&self.lens_flare_view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Sampler(&self.fog_noise_sampler),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::TextureView(&self.depth_view),
-                },
-            ],
-        });
+        self.rebuild_lens_flare_bind_group();
     }
 
     /// Replaces the Hyper Spray mist texture with decoded RGBA8 data from retail `poison.tbn2` / `fog.tex`.

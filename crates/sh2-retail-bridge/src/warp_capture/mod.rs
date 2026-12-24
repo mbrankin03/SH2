@@ -7,6 +7,7 @@
 
 pub mod compare_sweep;
 
+#[cfg(any(target_os = "linux", test))]
 mod capture;
 #[cfg(test)]
 mod tests;

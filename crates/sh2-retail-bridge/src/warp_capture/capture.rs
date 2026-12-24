@@ -13,6 +13,7 @@ use std::process::Command;
 use crate::{BridgeError, Result};
 
 /// Parses window IDs (`0x...`) from `xprop -root _NET_CLIENT_LIST` output.
+#[cfg(any(target_os = "linux", test))]
 pub(crate) fn parse_xprop_client_list(stdout: &str) -> Vec<String> {
     let Some((_, rhs)) = stdout.split_once('#') else {
         return Vec::new();
@@ -25,6 +26,7 @@ pub(crate) fn parse_xprop_client_list(stdout: &str) -> Vec<String> {
 }
 
 /// Returns `true` when `xprop -id <wid> WM_NAME _NET_WM_NAME WM_CLASS` matches `sh2pc.exe`.
+#[cfg(any(target_os = "linux", test))]
 pub(crate) fn is_sh2_window_props(props: &str) -> bool {
     let lower = props.to_ascii_lowercase();
     lower.contains("silent hill 2") || lower.contains("sh2pc.exe")

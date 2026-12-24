@@ -133,6 +133,63 @@ impl WeaponGrip {
             Self::Chainsaw => 13,
         }
     }
+
+    /// Left-hand skeletal pose variation index (`14..=20` / `0x0e..=0x14`) from
+    /// `PlayerCheckModelParts` (`SLUS_202.28` `0x001098d0`, `Chacter/m3_play.c:1846-1922`;
+    /// retail PC `sh2pc.exe` `FUN_0052fa50` `0x0052fa50:8433-8519`, `_DAT_003c83c0` /
+    /// `DAT_01fb80c0` passed as the left-hand slot to `sh2gfw_Set_JMSequip`).
+    ///
+    /// - `14` (`0x0e`): Relaxed open left hand (`None`, `Handgun`, `HyperSpray`, `Chainsaw`, or
+    ///   stagger/damage `iVar4 == 2`)
+    /// - `17` (`0x11`): Curled rifle/shotgun forestock grip (`Shotgun`, `HuntingRifle`)
+    /// - `18` (`0x12`): Two-handed ready/swing grip (`SteelPipe` when `is_combat_ready_or_attacking`)
+    /// - `19` (`0x13`): Carry grip (`WoodenPlank` idle/walk, `SteelPipe` idle/walk)
+    /// - `20` (`0x14`): Great Knife two-handed grip (`GreatKnife`)
+    #[must_use]
+    pub const fn left_hand_pose_index(
+        &self,
+        is_combat_ready_or_attacking: bool,
+        is_stagger_or_event: bool,
+    ) -> u8 {
+        match self {
+            Self::None
+            | Self::Handgun
+            | Self::HyperSpray
+            | Self::Chainsaw
+            | Self::MariaRevolver
+            | Self::MariaChineseCleaver => 0x0e,
+            Self::Shotgun | Self::HuntingRifle => {
+                if is_stagger_or_event {
+                    0x0e
+                } else {
+                    0x11
+                }
+            }
+            Self::WoodenPlank => {
+                if is_stagger_or_event || is_combat_ready_or_attacking {
+                    0x0e
+                } else {
+                    0x13
+                }
+            }
+            Self::SteelPipe => {
+                if is_stagger_or_event {
+                    0x0e
+                } else if is_combat_ready_or_attacking {
+                    0x12
+                } else {
+                    0x13
+                }
+            }
+            Self::GreatKnife => {
+                if is_stagger_or_event {
+                    0x0e
+                } else {
+                    0x14
+                }
+            }
+        }
+    }
 }
 
 /// Hyper Spray color/power tier (`DAT_0122b319` in `GameSaveSprayPower` `SLUS_202.28` `0x00290c20`).

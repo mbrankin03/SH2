@@ -4,6 +4,9 @@ impl CombatArena {
     fn fill_target_candidates(&mut self) {
         self.scratch_target_candidates.clear();
         for (index, e) in self.ai.enemies.iter().enumerate() {
+            if !e.is_subcharacter_targetable() {
+                continue;
+            }
             self.scratch_target_candidates.push(TargetCandidate {
                 index,
                 position: e.position(),
@@ -27,18 +30,18 @@ impl CombatArena {
                 is_downed: false,
                 is_dead: true,
             }; STACK_CAP];
-            let count = self.ai.enemies.len();
-            for (index, (slot, e)) in buf[..count]
-                .iter_mut()
-                .zip(self.ai.enemies.iter())
-                .enumerate()
-            {
-                *slot = TargetCandidate {
+            let mut count = 0usize;
+            for (index, e) in self.ai.enemies.iter().enumerate() {
+                if !e.is_subcharacter_targetable() {
+                    continue;
+                }
+                buf[count] = TargetCandidate {
                     index,
                     position: e.position(),
                     is_downed: e.is_downed(),
                     is_dead: e.is_dead(),
                 };
+                count += 1;
             }
             return find_near_deadly_target(self.player_position, &buf[..count], has_los);
         }
@@ -47,6 +50,7 @@ impl CombatArena {
             .enemies
             .iter()
             .enumerate()
+            .filter(|(_, e)| e.is_subcharacter_targetable())
             .map(|(index, e)| TargetCandidate {
                 index,
                 position: e.position(),
@@ -146,7 +150,7 @@ impl CombatArena {
                     self.ai
                         .enemies
                         .get(only)
-                        .filter(|e| e.is_downed() && !e.is_dead())
+                        .filter(|e| e.is_subcharacter_targetable() && e.is_downed() && !e.is_dead())
                         .map(|_| only)
                 } else {
                     self.find_stomp_target_with_los(|enemy_pos| {
@@ -187,7 +191,8 @@ impl CombatArena {
                                 0.5 * (hb.top_y + hb.bottom_y),
                                 e.position().z,
                             );
-                            if !e.is_dead()
+                            if e.is_subcharacter_targetable()
+                                && !e.is_dead()
                                 && dist <= max_range
                                 && Self::has_clear_los(p_eye, los_target, collision)
                             {
@@ -225,7 +230,7 @@ impl CombatArena {
         let mut best_upright: Option<(usize, f32)> = None;
         let mut best_downed: Option<(usize, f32)> = None;
         for (idx, e) in self.ai.enemies.iter().enumerate() {
-            if e.is_dead() {
+            if !e.is_subcharacter_targetable() || e.is_dead() {
                 continue;
             }
             let pos = e.position();

@@ -146,6 +146,27 @@ pub(crate) fn sync_player_pose_and_visibility(state: &mut AppState) {
         enable_cutscene_unequip,
         is_dds_cutscene_active,
     );
+    let is_combat_ready_or_attacking = matches!(
+        state.combat_arena.player.mode,
+        sh2_core::CombatMode::Raise
+            | sh2_core::CombatMode::Ready
+            | sh2_core::CombatMode::Shot
+            | sh2_core::CombatMode::Swing
+            | sh2_core::CombatMode::Rebound
+            | sh2_core::CombatMode::Recover
+            | sh2_core::CombatMode::Lower
+    );
+    let is_stagger_or_event = matches!(
+        state.combat_arena.player.mode,
+        sh2_core::CombatMode::Hurt | sh2_core::CombatMode::Held
+    );
+    let left_hand_pose = sh2_core::effective_left_hand_pose(
+        state.combat_arena.player.weapon,
+        is_combat_ready_or_attacking,
+        is_stagger_or_event,
+        enable_cutscene_unequip,
+        is_dds_cutscene_active,
+    );
 
     if let Some(ref mut jms) = state.character {
         let vis = if state.active_maria && state.maria.is_some() {
@@ -158,8 +179,10 @@ pub(crate) fn sync_player_pose_and_visibility(state: &mut AppState) {
         // is only shown when James possesses the flashlight item (`item 0x12`, Wood Side Apt Rm 205).
         jms.gpu_mesh
             .set_pose_visible(0x15, state.sim_core.scenario.has_flashlight());
-        // `PlayerCheckModelParts` (`0x001098d0`) + `CutsceneUnequip` (`RemoveWeaponFromCutscene.cpp`).
+        // `PlayerCheckModelParts` (`0x001098d0` / `sh2pc.exe` `FUN_0052fa50`) + `CutsceneUnequip`
+        // (`RemoveWeaponFromCutscene.cpp`): set both right (`3..=13`) and left (`14..=20`) hand poses.
         jms.gpu_mesh.set_right_hand_pose(right_hand_pose);
+        jms.gpu_mesh.set_left_hand_pose(left_hand_pose);
     }
     if let Some(ref mut mar) = state.maria {
         let vis = if state.active_maria {

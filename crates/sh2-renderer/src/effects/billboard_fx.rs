@@ -6,8 +6,7 @@
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat3, Vec3};
 use sh2_core::ai::creatures::insects::{
-    insect_uv_quadrant, AmbientFlyController, RoomInsectController, INSECT_ASPECT_RATIO,
-    INSECT_BILLBOARD_SIZE_MM,
+    insect_uv_quadrant, AmbientFlyController, RoomInsectController, INSECT_BILLBOARD_SIZE_MM,
 };
 use sh2_core::effects::{
     eval_glass_piece_rgba, BrokenGlassParticle, FireEmber, FlameParticle, GlassPieceShape,
@@ -277,18 +276,24 @@ impl GpuFxQuad {
         }
     }
 
-    /// Converts a single PS2 insect billboard (`enEfctDrawInsect` `SLUS_202.28 0x0014f440`)
-    /// into an alpha-blended `fly1.tbn2` camera-facing quad (`50.0` mm width from
-    /// `enSetSize(0x42480000)`, `4:3` aspect `1.3333334`, neutral `0x80` GS modulate color).
+    /// Converts a single PS2/PC insect billboard (`enEfctDrawInsect` `SLUS_202.28 0x0014f440` /
+    /// retail PC `sh2pc.exe` `FUN_004a4b80` `0x004a4b80:3159-3207`) into an alpha-blended
+    /// `fly1.tbn2` camera-facing quad (`50.0` mm square in square-pixel `wgpu` matching retail PC
+    /// `[-size, +size]` vertices without PS2's `512x448 -> 4:3` pixel-aspect stretch, neutral
+    /// `0xffffffff` modulate color, and upright V orientation for `vs_main` `world_up = -Y`,
+    /// `SH2-375`).
     #[must_use]
     pub fn from_insect(world_pos: Vec3, anim_frame: u8) -> Self {
-        let half_w = INSECT_BILLBOARD_SIZE_MM * 0.5;
-        let half_h = half_w * INSECT_ASPECT_RATIO;
+        let half = INSECT_BILLBOARD_SIZE_MM * 0.5;
+        let [u0, v0, u1, v1] = insect_uv_quadrant(anim_frame);
         Self {
             pos_mode: [world_pos.x, world_pos.y, world_pos.z, 0.0],
-            basis_x: [half_w, half_h, 0.0, 0.0],
+            basis_x: [half, half, 0.0, 0.0],
             basis_y: [0.0; 4],
-            uv_rect: insect_uv_quadrant(anim_frame),
+            // `vs_main` maps `c.y = +1.0` (top of billboard along `world_up = (0,-1,0)`) to
+            // `uv_rect.w` and `c.y = -1.0` (bottom) to `uv_rect.y`; swap `v0`/`v1` so the
+            // moth's wings (`v0`) stay upright at the top of the quad (`SH2-375`).
+            uv_rect: [u0, v1, u1, v0],
             color_alpha: [1.0, 1.0, 1.0, 1.0],
         }
     }

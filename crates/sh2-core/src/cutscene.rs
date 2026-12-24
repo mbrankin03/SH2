@@ -126,6 +126,10 @@ pub const VOICE_AFS_STREAM_BASE: i32 = 60000;
 /// Empty open right-hand skeletal pose index (`PlayerCheckModelParts` `SLUS_202.28` `0x001098d0`).
 pub const JAMES_EMPTY_RIGHT_HAND_POSE: u8 = 3;
 
+/// Empty open left-hand skeletal pose index (`PlayerCheckModelParts` `SLUS_202.28` `0x001098d0`,
+/// retail PC `sh2pc.exe` `FUN_0052fa50` `0x0052fa50:8517`, `0x0e` = `14`).
+pub const JAMES_EMPTY_LEFT_HAND_POSE: u8 = 0x0e;
+
 /// Returns `true` when James's equipped right-hand weapon mesh should be hidden during an active
 /// `.dds` cutscene (`CutsceneUnequip`, `Patches/RemoveWeaponFromCutscene.cpp`) (`SH2-83`).
 ///
@@ -152,6 +156,24 @@ pub const fn effective_right_hand_pose(
         JAMES_EMPTY_RIGHT_HAND_POSE
     } else {
         weapon.right_hand_pose_index()
+    }
+}
+
+/// Resolves James's active left-hand skeletal pose index (`14..=20` / `0x0e..=0x14`) accounting
+/// for `CutsceneUnequip` (`Patches/RemoveWeaponFromCutscene.cpp`) and `PlayerCheckModelParts`
+/// (`SLUS_202.28` `0x001098d0`, `sh2pc.exe` `FUN_0052fa50` `0x0052fa50:8433-8519`) (`SH2-391`).
+#[must_use]
+pub const fn effective_left_hand_pose(
+    weapon: crate::combat::WeaponGrip,
+    is_combat_ready_or_attacking: bool,
+    is_stagger_or_event: bool,
+    enable_cutscene_unequip: bool,
+    is_dds_cutscene_active: bool,
+) -> u8 {
+    if should_unequip_weapon_in_cutscene(enable_cutscene_unequip, is_dds_cutscene_active) {
+        JAMES_EMPTY_LEFT_HAND_POSE
+    } else {
+        weapon.left_hand_pose_index(is_combat_ready_or_attacking, is_stagger_or_event)
     }
 }
 

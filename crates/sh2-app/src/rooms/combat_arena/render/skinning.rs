@@ -214,25 +214,31 @@ pub(super) fn evaluate_player_skinning(
                     .game
                     .enable_sh2ee_world_fixes;
                 state.look_candidates_scratch.clear();
-                state
-                    .look_candidates_scratch
-                    .extend(state.combat_arena.ai.enemies.iter().map(|enemy| {
-                        let mut pos = enemy.position();
-                        // Exact `enSetHitColumn` (`0x001440c0`) `*(enemy + 0xa4)` eye/target Y offset.
-                        pos.y += sh2_core::animation::enemy_look_target_y_offset_mm(
-                            enemy.species(),
-                            enemy.is_downed(),
-                        );
-                        sh2_core::LookTargetCandidate {
-                            kind: sh2_core::LookTargetKind::Enemy,
-                            prop_kind: 0x0200,
-                            position: pos,
-                            is_combat_target: state.combat_arena.player.mode
-                                == sh2_core::CombatMode::Ready
-                                && !enemy.is_dead(),
-                            is_active: !enemy.is_dead(),
-                        }
-                    }));
+                state.look_candidates_scratch.extend(
+                    state
+                        .combat_arena
+                        .ai
+                        .enemies
+                        .iter()
+                        .filter(|enemy| enemy.is_subcharacter_targetable())
+                        .map(|enemy| {
+                            let mut pos = enemy.position();
+                            // Exact `enSetHitColumn` (`0x001440c0`) `*(enemy + 0xa4)` eye/target Y offset.
+                            pos.y += sh2_core::animation::enemy_look_target_y_offset_mm(
+                                enemy.species(),
+                                enemy.is_downed(),
+                            );
+                            sh2_core::LookTargetCandidate {
+                                kind: sh2_core::LookTargetKind::Enemy,
+                                prop_kind: 0x0200,
+                                position: pos,
+                                is_combat_target: state.combat_arena.player.mode
+                                    == sh2_core::CombatMode::Ready
+                                    && !enemy.is_dead(),
+                                is_active: !enemy.is_dead(),
+                            }
+                        }),
+                );
                 if let Some(ref orch) = state.campaign_orchestrator {
                     if let Some(ref manifest) = orch.active_manifest {
                         // Exact `ConnectCharaWorkAdminIn` (`0x001cb8c0`) + `EventItemConditionCheck`

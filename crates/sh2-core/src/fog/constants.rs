@@ -147,6 +147,11 @@ pub const OB_FOG_ANCHOR_Y_MM: f32 = 1000.0;
 /// Exact `ob01` (`DAT_00581534 == 0x05`) fixed valley fog anchor Z in PS2 mm (`0x45dac000 = 7000.0f`),
 /// verified 1:1 in `SLUS_202.28` `Fog/fogdata.c:170` (`0x0016cb40`).
 pub const OB_FOG_ANCHOR_Z_MM: f32 = 7000.0;
+/// Exact `ps189` (`DAT_00581534 == 'h'`, `R_EDI_BOSS_RM_1_ID = 0x8f`) fixed cold-storage fog volume
+/// and `fog_blow` origin `_DAT_00581480` in PS2 mm (`0x47c35000 = 100000.0f`, `0.0f`,
+/// `0xc7c35000 = -100000.0f`), verified 1:1 in `SLUS_202.28` `fogSetCollision` (`0x0016c8a0`,
+/// `Fog/fogdata.c:150-156`, `SH2-389`).
+pub const PS189_FOG_ANCHOR_MM: [f32; 3] = [100_000.0, 0.0, -100_000.0];
 /// Exact `ob01` vertical particle span in PS2 mm from `sh2pc.exe` `FUN_00486d10` (`0x00486d10`,
 /// `sh2pc_00480000.c:4194-4205`): `(area * 2.0) / (1 << subdiv) = (7000.0 * 2.0) / 16.0 = 875.0 mm`
 /// (`local_y ∈ [-875.0, 0.0]` -> world `Y ∈ [+125.0, +1000.0] mm`).

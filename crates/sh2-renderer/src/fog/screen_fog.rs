@@ -193,6 +193,7 @@ struct FogUniforms {
     depth_fog_params: vec4<f32>,
     screen_fog_uv: vec4<f32>,
     wind_vec: vec4<f32>,
+    particle_color: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> fog: FogUniforms;
@@ -252,10 +253,11 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     // Exact `fog_view_screen_fog` (`SLUS_202.28` `0x0016c1c0`, `Fog/fog.c:2704`: GS RGBAQ vertex
     // color carries `_DAT_0058153c & 0xffffff` from `fogSetColor` `0x0016c410`, GS `TFX=MODULATE`
     // `(C_tex * C_vert) >> 7`) & `sh2pc.exe` `FUN_00486fc0` (`0x00486fc0`, `sh2pc_00480000.c:4285-4287`,
-    // `D3DTSS_COLOROP = D3DTOP_MODULATE2X [5]` with `D3DTA_TEXTURE` and vertex diffuse `fog.fog_color.rgb`
-    // from `FUN_00487210` `0x00487210:4366`):
+    // `D3DTSS_COLOROP = D3DTOP_MODULATE2X [5]`): `fog.particle_color.rgb` is already normalized in
+    // PS2 GS `C_vert / 128.0` units (identical to `particles.rs`, distinct from indoor black `FOGCOL`
+    // depth fog in `ps185`/`ps189`/`ps193`, `SH2-389`):
     let screen_fog_rgb = clamp(
-        vec3<f32>(screen_fog_texel) * fog.fog_color.rgb * 2.0,
+        vec3<f32>(screen_fog_texel) * fog.particle_color.rgb,
         vec3<f32>(0.0),
         vec3<f32>(1.0),
     );

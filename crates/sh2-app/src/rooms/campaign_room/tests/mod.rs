@@ -27,6 +27,7 @@ mod sh2_372_memo_parity_visual;
 mod sh2_375_moth_motion_visual_proof;
 mod sh2_386_387_boss_rooms_visual_proof;
 mod sh2_388_boss_doors_visual_proof;
+mod sh2_389_390_visual_proof;
 mod sh2_392_draw_env_fog_visual_proof;
 mod sh2_393_stage_predraw_visual_proof;
 mod sh2_394_water_visual_proof;

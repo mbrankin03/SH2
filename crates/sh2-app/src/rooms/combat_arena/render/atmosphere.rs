@@ -117,6 +117,7 @@ pub(crate) fn update_atmosphere_fog_uniforms(
         }
         if let Some(rgb) = ov.particle_color_rgb {
             room_eval.particle_color_rgb = rgb;
+            effective_fog.particle_color = [rgb[0], rgb[1], rgb[2], 1.0];
         }
     }
 
@@ -153,8 +154,10 @@ pub(crate) fn update_atmosphere_fog_uniforms(
     // localized 3D proximity fog particles (`fogMoveParticle` `0x0016a540`), then feed the live
     // unscaled wind vector `_DAT_005814b0` into `fog_view_screen_fog` (`0x0016c1c0`) and GPU uniforms.
     let mut active_area_mm = room_eval.particle_range_z_mm;
+    let mut active_size_mm = room_eval.particle_size_mm;
     let mut active_alpha_u8 = room_eval.particle_alpha_u8;
     let mut active_fcl_env_zone: Option<usize> = None;
+    let mut active_fog_anchor = player_pos;
     if effective_fog.layer2_params[3] > 0.5 && effective_fog.density > 0.0 {
         let env_params = if let Some(fcl) = load_or_get_stage_fcl(
             &mut state.cached_stage_fcl,
@@ -224,6 +227,7 @@ pub(crate) fn update_atmosphere_fog_uniforms(
         };
 
         active_area_mm = env_params.range_z_mm;
+        active_size_mm = env_params.size_mm;
         active_alpha_u8 = env_params.alpha_u8;
         state
             .fog_particles
@@ -236,9 +240,12 @@ pub(crate) fn update_atmosphere_fog_uniforms(
             None
         };
 
-        // Exact `SLUS_202.28` `Fog/fogdata.c:166-171` (`0x0016cb40`, `DAT_00581534 == 0x05`)
-        // & `fogSetLocalPosV` (`0x0016c6d0`, `Fog/fog.c:2965-2983`):
-        // - `ob01` pins `anchor_y = +1000.0 mm`, `anchor_z = +7000.0 mm`.
+        // Exact `SLUS_202.28` `Fog/fogdata.c:150-156,166-171` (`0x0016c8a0`) & `fogSetLocalPosV`
+        // (`0x0016c6d0`, `Fog/fog.c:2965-2983`):
+        // - `ob01` (`DAT_00581534 == 0x05`) pins `anchor_y = +1000.0 mm`, `anchor_z = +7000.0 mm`.
+        // - `ps189` (`DAT_00581534 == 'h'`, `0x8f`) pins `_DAT_00581480` to `(100000.0, 0.0, -100000.0)`
+        //   so the `1300 mm` `psGB.fcl` `env[2]` cold-storage volume and `fog_blow` vents stay centered
+        //   on the meat locker instead of spilling behind the walls (`SH2-389`).
         // - Other stages clamp anchor to `2000.0 mm` along camera->player when `|player - cam| > 2000.0`.
         let cam_to_player = player_pos - cam_eye;
         let cam_dist = cam_to_player.length();
@@ -248,6 +255,8 @@ pub(crate) fn update_atmosphere_fog_uniforms(
                 sh2_core::fog::OB_FOG_ANCHOR_Y_MM,
                 sh2_core::fog::OB_FOG_ANCHOR_Z_MM,
             ]
+        } else if ps2_room_id == ROOM_BLOW_PS189 {
+            sh2_core::fog::PS189_FOG_ANCHOR_MM
         } else if cam_dist > sh2_core::fog::PS2_DEFAULT_FOG_VOLUME_HALF_EXTENT_MM {
             let projected = cam_eye
                 + (cam_to_player / cam_dist) * sh2_core::fog::PS2_DEFAULT_FOG_VOLUME_HALF_EXTENT_MM;
@@ -262,6 +271,7 @@ pub(crate) fn update_atmosphere_fog_uniforms(
             let anchor_y = fixed_y_mm.unwrap_or(player_pos.y);
             [player_pos.x, anchor_y, player_pos.z]
         };
+        active_fog_anchor = glam::Vec3::from_array(anchor);
         let player_arr = [player_pos.x, player_pos.y, player_pos.z];
         state.fog_particles.step_ps2(
             fog_dt,
@@ -400,8 +410,14 @@ pub(crate) fn update_atmosphere_fog_uniforms(
             ROOM_BLOW_PS185 | ROOM_BLOW_PS189 | ROOM_BLOW_PS193
         )
     {
+        // Sync active `psGB.fcl` `FogEnv` max particle size (`_DAT_00581510`) and target GS alpha
+        // (`_DAT_0058152e`: `80` in `ps189` `env[2]`, `64` in `ps193` `env[1]`) matching
+        // `fogSetEnvironment` (`0x00168dd0`) -> `fogBlow`/`fogMoveParticle2` (`0x00274dc0`, `SH2-389`).
+        state
+            .fog_blow_system
+            .set_environment_params(active_size_mm, f32::from(active_alpha_u8));
         for _ in 0..blow_frame_steps {
-            state.fog_blow_system.tick(1.0 / 60.0, 1, player_pos);
+            state.fog_blow_system.tick(1.0 / 60.0, 1, active_fog_anchor);
         }
         state.fog_blow_system.write_gpu_instances(
             room_eval.particle_color_rgb,

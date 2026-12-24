@@ -8,7 +8,8 @@
 use crate::camera::kinematics::{sh_angle_regulate, vw_angle_to_vector};
 use crate::types::camera::FixCamManager;
 use crate::widescreen_rail::{
-    clamp_axis_with_margin, compute_aspect_rail_margin_mm, AspectRailConfig,
+    apply_widescreen_fixed_angle_corner_clearance, clamp_axis_with_margin,
+    compute_aspect_rail_margin_mm, AspectRailConfig,
 };
 use glam::Vec3;
 use sh2_assets::formats::cam::{CamMovementParams, RoadRecord};
@@ -86,7 +87,15 @@ pub fn vc_make_ideal_cam_pos_for_fix_ang_cam(
     let (raw_lx, raw_lz) = rec.lim_rd.world_to_local_xz(raw_x, raw_z);
     let clamped_lx = clamp_axis_with_margin(shifted_min_x, shifted_max_x, margin, raw_lx);
     let clamped_lz = clamp_axis_with_margin(shifted_min_z, shifted_max_z, margin, raw_lz);
-    let (final_wx, final_wz) = rec.lim_rd.local_to_world_xz(clamped_lx, clamped_lz);
+    let (clamped_wx, clamped_wz) = rec.lim_rd.local_to_world_xz(clamped_lx, clamped_lz);
+    let (final_wx, final_wz) = apply_widescreen_fixed_angle_corner_clearance(
+        rec,
+        (clamped_wx, clamped_wz),
+        ang_y,
+        cam2wth_dist,
+        is_outdoor,
+        aspect_config,
+    );
 
     Vec3::new(final_wx, chara_pos.y, final_wz)
 }

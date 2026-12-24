@@ -29,6 +29,8 @@ struct FogUniforms {
     screen_fog_uv: vec4<f32>,
     // Live PS2 wind vector [wx, wy, wz, 0.0] (`_DAT_005814b0` in `fogChangeWind` 0x00169380, unscaled)
     wind_vec: vec4<f32>,
+    // `fogSetColor` (`0x0016c410`, `_DAT_0058153c`) particle/screen-fog tint RGB (`SH2-389`)
+    particle_color: vec4<f32>,
 };
 
 struct CameraUniforms {

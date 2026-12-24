@@ -216,3 +216,87 @@ fn test_retail_cam_corpus_all_rooms_across_all_aspects() -> Result<(), Box<dyn s
     assert!(active_rooms >= 350);
     Ok(())
 }
+
+#[test]
+fn test_sh2_390_fixed_angle_corner_clearance_ps97_invariants() {
+    let resolver = AssetPathResolver::resolve();
+    let Ok(Some(asset)) = resolver.load_cam_for_room("ps97", false) else {
+        return;
+    };
+    let rec = &asset.cam_file.records[0];
+    let (ang_y, cam2wth_dist) = match rec.params {
+        CamMovementParams::FixedAngle(ref f) => (f.ang_y, f.cam2wth_dist),
+        _ => panic!("ps97 rec[0] must be FixedAngle"),
+    };
+    let vanilla_eye = (20_921.5_f32, 61_545.5_f32);
+
+    // 1. Strict 4:3 Vanilla PS2 mode is a bit-identical no-op.
+    assert_eq!(
+        apply_widescreen_fixed_angle_corner_clearance(
+            rec,
+            vanilla_eye,
+            ang_y,
+            cam2wth_dist,
+            false,
+            &AspectRailConfig::authentic_ps2_4x3(),
+        ),
+        vanilla_eye
+    );
+    // 2. Outdoor rooms are never modified.
+    assert_eq!(
+        apply_widescreen_fixed_angle_corner_clearance(
+            rec,
+            vanilla_eye,
+            ang_y,
+            cam2wth_dist,
+            true,
+            &AspectRailConfig::dynamic_widescreen(ASPECT_16X9),
+        ),
+        vanilla_eye
+    );
+    // 3. Continuous near `4:3+` (no discontinuity jump at 1.34) and strictly monotonic
+    //    `4:3 < 1.34 < 16:10 < 16:9 < 21:9` inside `ps97` `lim_sw` (`[19000..21000] x [58400..61600]`).
+    let e_eps = apply_widescreen_fixed_angle_corner_clearance(
+        rec,
+        vanilla_eye,
+        ang_y,
+        cam2wth_dist,
+        false,
+        &AspectRailConfig::dynamic_widescreen(1.34),
+    );
+    let eps_jump = (e_eps.0 - vanilla_eye.0).hypot(e_eps.1 - vanilla_eye.1);
+    assert!(
+        eps_jump > 0.0 && eps_jump < 15.0,
+        "1.34 aspect must shift continuously (~5 mm), not jump; got {eps_jump:.2} mm"
+    );
+    let e1610 = apply_widescreen_fixed_angle_corner_clearance(
+        rec,
+        vanilla_eye,
+        ang_y,
+        cam2wth_dist,
+        false,
+        &AspectRailConfig::dynamic_widescreen(ASPECT_16X10),
+    );
+    let e16 = apply_widescreen_fixed_angle_corner_clearance(
+        rec,
+        vanilla_eye,
+        ang_y,
+        cam2wth_dist,
+        false,
+        &AspectRailConfig::dynamic_widescreen(ASPECT_16X9),
+    );
+    let e21 = apply_widescreen_fixed_angle_corner_clearance(
+        rec,
+        vanilla_eye,
+        ang_y,
+        cam2wth_dist,
+        false,
+        &AspectRailConfig::dynamic_widescreen(ASPECT_21X9_ULTRAWIDE),
+    );
+    assert!(e_eps.0 < vanilla_eye.0 && e_eps.1 < vanilla_eye.1);
+    assert!(e1610.0 < e_eps.0 && e1610.1 < e_eps.1);
+    assert!(e16.0 < e1610.0 && e16.1 < e1610.1);
+    assert!(e21.0 < e16.0 && e21.1 < e16.1);
+    assert!(e21.0 >= 19_400.0 && e21.0 <= 20_950.0);
+    assert!(e21.1 >= 58_800.0 && e21.1 <= 61_556.0);
+}

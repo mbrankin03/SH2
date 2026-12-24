@@ -89,6 +89,9 @@ pub struct FogUniforms {
     /// - When `w > 0.5`: `[drift_u, drift_v, 0.0, 1.0]` smoothly integrated per frame (zero UV snap on wind turns).
     /// - When `w <= 0.5`: `[wind_x, wind_y, wind_z, 0.0]` multiplied by `fog.time * 60.0 * 0.005 * 0.25`. (Offset 192, size 16)
     pub wind_vec: [f32; 4],
+    /// `fogSetColor` (`SLUS_202.28` `0x0016c410`, `_DAT_0058153c`) RGB tint for 2D `fog_view_screen_fog`
+    /// (`0x0016c1c0`, `Fog/fog.c:2704`) and 3D `.fcl` mist particles (`SH2-389`). (Offset 208, size 16)
+    pub particle_color: [f32; 4],
 }
 
 impl Default for FogUniforms {
@@ -132,6 +135,12 @@ impl Default for FogUniforms {
             depth_fog_params: depth_coeffs.to_gpu_vec4(),
             screen_fog_uv: [0.5, 0.5, SCREEN_FOG_UV_HALF_SPAN, 0.0],
             wind_vec: [PS2_FOG_WIND_DEFAULT_SPEED, 0.0, 0.0, 0.0],
+            particle_color: [
+                sh2_core::fog::PS2_FOG_PARTICLE_MIST_RGB[0],
+                sh2_core::fog::PS2_FOG_PARTICLE_MIST_RGB[1],
+                sh2_core::fog::PS2_FOG_PARTICLE_MIST_RGB[2],
+                1.0,
+            ],
         }
     }
 }
@@ -156,6 +165,12 @@ impl FogUniforms {
     /// user video quality toggles (`FogQuality` / `volumetric_light`).
     pub fn apply_room_evaluation(&mut self, eval: &RoomFogEvaluation) {
         self.fog_color = eval.fog_color;
+        self.particle_color = [
+            eval.particle_color_rgb[0],
+            eval.particle_color_rgb[1],
+            eval.particle_color_rgb[2],
+            1.0,
+        ];
         self.density = eval.density;
         self.curve_type = eval.curve as u32;
         self.speed_mult = eval.speed_mult;
@@ -504,60 +519,4 @@ impl FogComputePipeline {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use sh2_core::fog::{evaluate_room_fog, RoomFogContext, R_OBSV_DECK_ID};
-
-    #[test]
-    fn test_fog_uniforms_layout_and_size() {
-        assert_eq!(std::mem::size_of::<FogUniforms>(), 208);
-        assert_eq!(std::mem::align_of::<FogUniforms>(), 4);
-        let d = FogUniforms::default();
-        assert_eq!(d.fog_near, PS2_DEFAULT_FOG_NEAR_MM);
-        assert_eq!(d.fog_far, PS2_DEFAULT_FOG_FAR_MM);
-    }
-
-    #[test]
-    fn test_fog_uniforms_toggle_between_classic_and_volumetric() {
-        let eval = evaluate_room_fog(&RoomFogContext {
-            room_id: R_OBSV_DECK_ID,
-            ..Default::default()
-        });
-        let classic = FogUniforms::from_room_evaluation(&eval, FogQuality::ClassicPs2, false);
-        assert_eq!(classic.step_count, 1);
-        assert_eq!(classic.layer_transparencies[2], 0.0);
-        assert_eq!(classic.layer_transparencies[3], 0.0);
-
-        let modern = FogUniforms::from_room_evaluation(&eval, FogQuality::ModernVolumetric, true);
-        assert_eq!(modern.step_count, 24);
-        assert_eq!(modern.layer_transparencies[2], 1.0);
-        assert_eq!(modern.layer_transparencies[3], 1.0);
-    }
-
-    #[test]
-    fn test_procedural_fog_noise_is_non_flat() {
-        let rgba = generate_procedural_fog_noise_rgba(64);
-        assert_eq!(rgba.len(), 64 * 64 * 4);
-        let min = rgba.iter().step_by(4).copied().min().unwrap_or(0);
-        let max = rgba.iter().step_by(4).copied().max().unwrap_or(0);
-        assert!(
-            max > min + 30,
-            "procedural fog noise should have visible contrast"
-        );
-    }
-
-    #[test]
-    fn test_classic_ps2_fog_wgsl_omits_uncited_042_plane_blend() {
-        let src = include_str!("shader.wgsl");
-        let screen_src = ScreenFogPipeline::WGSL_SHADER;
-        assert!(!src.contains("plane_noise * base_curve * 0.42"));
-        assert!(!src.contains("exp(-step_sigma * 1.45)"));
-        assert!(!src.contains("plane_noise * combined * 0.35"));
-        assert!(!src.contains("height_above_cam * 0.00010"));
-        assert!(screen_src.contains(
-            "let classic_half_span = vec2<f32>(fog.screen_fog_uv.z, fog.screen_fog_uv.z);"
-        ));
-        assert!(screen_src.contains("clamp(screen_fog_alpha * screen_fog_texel, 0.0, 1.0)"));
-        assert!(src.contains("log((1.0 - f0) / max(1e-4, 1.0 - f1))"));
-    }
-}
+mod tests;

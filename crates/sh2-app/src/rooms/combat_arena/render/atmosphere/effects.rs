@@ -190,7 +190,7 @@ pub(super) fn update_world_effects(
         in_drama_demo,
         effective_fog,
     );
-    super::water::update_indoor_room_water(state, water_room_id, player_pos, effective_fog);
+    super::water::update_indoor_room_water(state, water_room_id, player_pos, fog_dt, effective_fog);
 
     super::super::weather_fx::update_weather_and_lens_flare(
         state,

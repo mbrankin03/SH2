@@ -420,6 +420,9 @@ fn emit_spatial_sound_commands(commands: &[SpatialSoundCommand], effects: &mut C
             SpatialSoundCommand::Call2D { se_id, .. } => {
                 effects.sound_effects.push(se_id);
             }
+            SpatialSoundCommand::Stop { se_id } => {
+                effects.stop_sound_effects.push(se_id);
+            }
         }
     }
 }

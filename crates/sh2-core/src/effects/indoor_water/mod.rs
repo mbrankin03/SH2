@@ -84,10 +84,11 @@ impl IndoorWaterRoomSpec {
     }
 }
 
-/// Looks up the exact PS2 `HH_Class_Water_01, 03..09, 10..15` room specification for `room_id`.
+/// Looks up the exact PS2 `HH_Class_Water_01, 03..09, 10..15, 30` room specification for `room_id`.
 #[must_use]
 pub const fn indoor_water_spec_for_room(room_id: u32) -> Option<&'static IndoorWaterRoomSpec> {
     match room_id {
+        ROOM_APT_W_STAIRCASE_N => Some(&WATER_30_APART_STAIRWELL),
         ROOM_STRANGE_AREA_2_B => Some(&WATER_01_STRANGE_AREA_2B),
         ROOM_LAB_BOTTOM_E => Some(&WATER_03_LAB_BOTTOM_E),
         ROOM_LAB_BOTTOM_I => Some(&WATER_04_LAB_BOTTOM_I),

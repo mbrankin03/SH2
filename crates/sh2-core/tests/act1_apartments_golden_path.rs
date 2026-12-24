@@ -19,7 +19,9 @@ use sh2_core::campaign::golden_path::GoldenPathRunner;
 use sh2_core::campaign::CampaignTickInput;
 use sh2_core::config::RiddleDifficulty;
 use sh2_core::cutscene::find_drama_demo_by_no;
-use sh2_core::events::horror_triggers::{StageEventDispatcher, StageHookContext};
+use sh2_core::events::horror_triggers::{
+    SpatialSoundCommand, StageEventDispatcher, StageHookContext, SE_APART_STAIR_WATER_DRAIN,
+};
 use sh2_core::events::stage_programs::find_static_prog_spec;
 use sh2_core::events::stages_act1::{
     act1_eval_alltime_and_room, act1_read_safe_dial_pos, Act1StageId, Act1VanillaFixesConfig,
@@ -400,13 +402,25 @@ fn act1_apartments_golden_path_all_four_riddle_difficulties() {
         assert_eq!((spawns[1].kind, spawns[1].sub_type), (0x0200, 13));
 
         h.run(12, 7, &[]);
-        assert!(h.flags.get(147) && h.flags.get(148));
+        assert!(
+            h.flags.get(147) && !h.flags.get(148),
+            "S12 #7 sets flag(147) to start HH_Class_Water_30 drain; flag(148) rises when drained"
+        );
         assert!(
             !h.flags.get(149),
             "flag(149) is set by Room 0x21 all-time hook, not S12 #7"
         );
         assert_eq!(h.prog.scripted_enemy_despawns().len(), 1);
-        // Verify Room 0x21 all-time hook (`0x005964d7..0x005964f4`) raises `flag(149)` on `flag(148)`.
+        // Simulate `HH_Class_Water_30` draining `1700.0` mm at `150.0` mm/s -> raises `flag(148)`.
+        let mut drain = sh2_core::effects::StairwellWaterDrainState::default();
+        let (_, finished_mid) = drain.step(5.0, h.flags.get(147), h.flags.get(148));
+        assert!(!finished_mid);
+        let (y_end, finished_end) = drain.step(7.0, h.flags.get(147), h.flags.get(148));
+        assert!(finished_end);
+        assert_eq!(y_end, sh2_core::effects::WATER_30_DRAIN_MAX_OFFSET_MM);
+        h.flags.set(148, true);
+        // Verify Room 0x21 all-time hook (`0x005964d7..0x005964f4`) raises `flag(149)` and
+        // emits `SeStop(0x2716)` (not `Call2D`) once `flag(148)` is set.
         let mut disp = StageEventDispatcher::default();
         let mut rng = Sh2Rng::new(1);
         let ctx_stair = StageHookContext {
@@ -417,8 +431,15 @@ fn act1_apartments_golden_path_all_four_riddle_difficulties() {
             player_rot_y: 0.0,
             active_sounds: [0; 4],
         };
-        let _ = disp.on_all_time(&ctx_stair, &mut h.flags, &mut rng);
+        let stair_out = disp.on_all_time(&ctx_stair, &mut h.flags, &mut rng);
         assert!(h.flags.get(149));
+        assert!(
+            stair_out.sounds.contains(&SpatialSoundCommand::Stop {
+                se_id: SE_APART_STAIR_WATER_DRAIN,
+            }),
+            "Room 0x21 must emit SpatialSoundCommand::Stop(0x2716) per sh2pc.exe 0x005964f4, got {:?}",
+            stair_out.sounds
+        );
 
         // 13. Verify Act 1A `woodside-1f` savepack checkpoint (`ap22`, Stage 12) + transition to Stage 14 (Town West).
         let mut gp_ws1f = GoldenPathRunner::from_checkpoint(

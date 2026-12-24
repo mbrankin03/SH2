@@ -332,9 +332,9 @@ pub fn act1_eval_bgm_control_with_demo_no(
     }
 }
 
-/// Applies Pyramid Head 1st-encounter retreat completion (`enREDCtrlBattleEnd` `0x0015eeb0`
-/// `_DAT_01126440 |= 0x40000`) to Act 1 `EventFlags`:
-/// - Sets `flag(148)` (triggers `ApartStair` water drain SE `0x2716` & `flag(149)` at `0x005964b9`)
+/// Applies Pyramid Head 1st-encounter stairwell drain completion to Act 1 `EventFlags`:
+/// - Sets `flag(148)` (stairwell water drained; unlocks `clActWallList_stair_water` `0x008df078`
+///   and triggers `SeStop(0x2716)` + `flag(149)` at `0x005964d7..0x005964f4`)
 /// - Sets `flag(526)` (clears `EvBgmControl` air-raid siren/boss theme mask `1` at `0x00596640`)
 pub fn act1_apply_ph_battle_end(flags: &mut EventFlags) {
     flags.set(148, true);
@@ -474,10 +474,11 @@ pub fn act1_eval_alltime_and_room_with_demo(
             // `0x00596480`: clears transient flag `87`.
             flags.set(87, false);
             if room_id == ACT1_ROOM_APT_W_STAIR_N {
-                // `0x005964b9..0x005964f8`: once PH retreats (`flag(148)`), triggers water drain SE `0x2716` (`10006`) & `flag(149)`.
+                // `0x005964d7..0x005964f4`: once water is drained (`flag(148)`), sets `flag(149)`
+                // (`0x200000`) and stops siren SE `0x2716` via `FUN_00515f10(0x2716)` (`SeStop`,
+                // emitted by `horror_triggers::apartments` as `SpatialSoundCommand::Stop`).
                 if flags.get(148) && !flags.get(149) {
                     flags.set(149, true);
-                    snap.triggered_sound_effects.push(0x2716);
                 }
                 snap.stair_water_drained = flags.get(149);
             } else if room_id == ACT1_ROOM_APT_W_STAIR_S {

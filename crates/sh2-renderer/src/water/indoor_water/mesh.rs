@@ -52,8 +52,11 @@ pub struct IndoorWaterUniforms {
     pub fog_and_uv: [f32; 4],
     /// `[water_quality_mode (0/1/2), dudv_uv_add, dudv_scale, dudv_spec_scale]`.
     pub enhance_params: [f32; 4],
-    /// `[spec_mult, spec_uv_mult, shoreline_depth_mm, 0.0]`.
+    /// `[spec_mult, spec_uv_mult, shoreline_depth_mm, cos_beta_min]`.
     pub caustics_and_shore: [f32; 4],
+    /// `[dx_mm, dy_mm, dz_mm, 0.0]` dynamic surface translation in PS2 mm (e.g. `HH_Class_Water_30`
+    /// `ap88` stairwell drain descent `0.0..=1700.0` mm, `sh2pc.exe` `0x004e318b`, `SH2-386`).
+    pub surface_offset_mm: [f32; 4],
 }
 
 impl Default for IndoorWaterUniforms {
@@ -72,6 +75,7 @@ impl Default for IndoorWaterUniforms {
             fog_and_uv: [2_000.0, 14_000.0, 0.0, 0.0],
             enhance_params: [0.0, 0.0, 0.01, 0.009],
             caustics_and_shore: [0.05, 0.45, WATER_SHORELINE_DEPTH_INDOOR_MM, 0.0],
+            surface_offset_mm: [0.0; 4],
         }
     }
 }

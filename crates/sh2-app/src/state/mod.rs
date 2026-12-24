@@ -248,6 +248,8 @@ pub(crate) struct AppState {
     pub toluca_water_sim: sh2_core::effects::TolucaLakeWaterSim,
     /// Cached `(room_id, water_enhanced_render)` for lazy indoor water mesh & `.tbn2` upload (`SH2-394`).
     pub active_indoor_water_key: Option<(u32, bool)>,
+    /// Blue Creek Stairwell (`ap88`, `HH_Class_Water_30`) water drain offset (`0..=1700` mm, `SH2-386`).
+    pub ap88_water_drain: sh2_core::effects::StairwellWaterDrainState,
     pub blood_item_scratch: Vec<sh2_core::effects::BloodQuadRenderItem>,
     pub blood_quad_scratch: Vec<sh2_renderer::effects::GpuBloodQuad>,
     pub jms_spot_man: sh2_renderer::light::JmsSpotManager,

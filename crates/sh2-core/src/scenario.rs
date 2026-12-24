@@ -262,14 +262,17 @@ impl ScenarioState {
             self.boss_events.first_tunnel_scu_defeated = true;
         }
         if events.ph_battle_end_started && !self.boss_events.ph_battle_end_started {
-            // `enREDCtrlBattleEnd` (`SLUS_202.28` `0x0015eeb0:921`): `_DAT_01126440 |= 0x10000` -> `flag(146)`.
-            self.set_flag(146);
+            // `enREDCtrlBattleEnd` case 0 (`SLUS_202.28` `0x0015eeb0:921`, `sh2pc_004c0000.c:444`):
+            // `flag_work[4] |= 0x10000` -> `flag(144)` (`0x90`), which triggers Stage 12 `ev_prog[6]`
+            // (`0x005962f0`: air-raid siren SE `0x2716` & `flag(145)`).
+            self.set_flag(144);
             self.boss_events.ph_battle_end_started = true;
         }
         if events.ph_battle_end_complete && !self.boss_events.ph_battle_end_complete {
-            crate::events::stages_act1::act1_apply_ph_battle_end(&mut self.flags);
-            self.event_flags.insert(148);
-            self.event_flags.insert(526);
+            // `enREDCtrlBattleEnd` case 9 (`SLUS_202.28` `0x0015eeb0:1016`, `sh2pc_004c0000.c:580`):
+            // `flag_work[4] |= 0x40000` -> `flag(146)` (`0x92`), which triggers Stage 12 `ev_prog[7]`
+            // (`0x00596310`: water drain SE `0x4a4f`/`0x3e95` & `flag(147)` -> `HH_Class_Water_30` drain).
+            self.set_flag(146);
             self.boss_events.ph_battle_end_complete = true;
         }
         if events.flesh_lips_battle_cleared && !self.boss_events.flesh_lips_battle_cleared {

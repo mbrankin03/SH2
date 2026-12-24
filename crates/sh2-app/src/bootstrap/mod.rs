@@ -424,6 +424,7 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
         forest_water_sim: sh2_core::effects::ForestPondWaterSim::new(),
         toluca_water_sim: sh2_core::effects::TolucaLakeWaterSim::new(),
         active_indoor_water_key: None,
+        ap88_water_drain: sh2_core::effects::StairwellWaterDrainState::default(),
         blood_item_scratch: Vec::with_capacity(sh2_renderer::effects::MAX_GPU_BLOOD_QUADS),
         blood_quad_scratch: Vec::with_capacity(sh2_renderer::effects::MAX_GPU_BLOOD_QUADS),
         jms_spot_man: sh2_renderer::light::JmsSpotManager::new(),

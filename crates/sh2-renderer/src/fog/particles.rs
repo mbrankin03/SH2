@@ -220,8 +220,9 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         if (!is_sky) {
             scene_view_z = ray_view_z;
             let frag_view_z = in.view_z_radius.x;
-            // Smooth soft-particle feather (`<= 80 mm`) that prevents hard floor/wall seams
-            // without erasing floor-hugging cold-storage mist in `ps189`/`ps193` (`SH2-389`).
+            // `native-upgrade` (`ModernVolumetric` only; skipped in `ClassicPs2`): smooth
+            // soft-particle feather (`<= 80 mm`, `0.35 * radius`) that prevents hard floor/wall
+            // seams without erasing floor-hugging cold-storage mist in `ps189`/`ps193` (`SH2-389`).
             let fade_range = clamp(in.view_z_radius.y * 0.35, 1.0, 80.0);
             soft_fade = clamp((scene_view_z - frag_view_z) / fade_range, 0.0, 1.0);
         }
@@ -229,9 +230,11 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         let effective_density = clamp(fog.density * fog.fog_color.a, 0.0, 2.0);
         let use_radial = (fog.curve_type & 0x100u) != 0u;
         let radial_scale = select(1.0, ray_secant, use_radial);
-        // Only blend particles toward horizon depth-fog color when the room's depth fog is bright
-        // outdoor/storm mist (not pitch-black indoor `FOGCOL = [0, 0, 0]` in `ps185`/`ps189`/`ps193`,
-        // where PS2 `FGE=0` / PC `D3DRS_FOGENABLE=0` keeps cold-storage mist bright, `SH2-389`).
+        // `native-upgrade` (`ModernVolumetric` only; skipped in `ClassicPs2`): only blend
+        // particles toward horizon depth-fog color when the room's depth fog is bright
+        // outdoor/storm mist (`horizon_fog_peak > 0.05`, not pitch-black indoor `FOGCOL = [0, 0, 0]`
+        // in `ps185`/`ps189`/`ps193`, where PS2 `FGE=0` / PC `D3DRS_FOGENABLE=0` keeps cold mist
+        // bright, `SH2-389`).
         let horizon_fog_peak = max(fog.fog_color.r, max(fog.fog_color.g, fog.fog_color.b));
         if (fog.fog_far > fog.fog_near + 1.0 && effective_density > 0.001 && horizon_fog_peak > 0.05) {
             let frag_curve = eval_depth_curve(in.view_z_radius.x * radial_scale);

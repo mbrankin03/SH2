@@ -256,7 +256,7 @@ pub(crate) fn update_atmosphere_fog_uniforms(
                 sh2_core::fog::OB_FOG_ANCHOR_Z_MM,
             ]
         } else if ps2_room_id == ROOM_BLOW_PS189 {
-            [100_000.0, 0.0, -100_000.0]
+            sh2_core::fog::PS189_FOG_ANCHOR_MM
         } else if cam_dist > sh2_core::fog::PS2_DEFAULT_FOG_VOLUME_HALF_EXTENT_MM {
             let projected = cam_eye
                 + (cam_to_player / cam_dist) * sh2_core::fog::PS2_DEFAULT_FOG_VOLUME_HALF_EXTENT_MM;

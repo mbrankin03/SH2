@@ -254,7 +254,29 @@ fn test_sh2_390_fixed_angle_corner_clearance_ps97_invariants() {
         ),
         vanilla_eye
     );
-    // 3. 16:9 and 21:9 step monotonically inward into ps97 lim_sw ([19000..21000] x [58400..61600]).
+    // 3. Continuous near `4:3+` (no discontinuity jump at 1.34) and strictly monotonic
+    //    `4:3 < 1.34 < 16:10 < 16:9 < 21:9` inside `ps97` `lim_sw` (`[19000..21000] x [58400..61600]`).
+    let e_eps = apply_widescreen_fixed_angle_corner_clearance(
+        rec,
+        vanilla_eye,
+        ang_y,
+        cam2wth_dist,
+        false,
+        &AspectRailConfig::dynamic_widescreen(1.34),
+    );
+    let eps_jump = (e_eps.0 - vanilla_eye.0).hypot(e_eps.1 - vanilla_eye.1);
+    assert!(
+        eps_jump > 0.0 && eps_jump < 15.0,
+        "1.34 aspect must shift continuously (~5 mm), not jump; got {eps_jump:.2} mm"
+    );
+    let e1610 = apply_widescreen_fixed_angle_corner_clearance(
+        rec,
+        vanilla_eye,
+        ang_y,
+        cam2wth_dist,
+        false,
+        &AspectRailConfig::dynamic_widescreen(ASPECT_16X10),
+    );
     let e16 = apply_widescreen_fixed_angle_corner_clearance(
         rec,
         vanilla_eye,
@@ -271,8 +293,10 @@ fn test_sh2_390_fixed_angle_corner_clearance_ps97_invariants() {
         false,
         &AspectRailConfig::dynamic_widescreen(ASPECT_21X9_ULTRAWIDE),
     );
-    assert!(e16.0 < vanilla_eye.0 && e16.1 < vanilla_eye.1);
+    assert!(e_eps.0 < vanilla_eye.0 && e_eps.1 < vanilla_eye.1);
+    assert!(e1610.0 < e_eps.0 && e1610.1 < e_eps.1);
+    assert!(e16.0 < e1610.0 && e16.1 < e1610.1);
     assert!(e21.0 < e16.0 && e21.1 < e16.1);
-    assert!(e21.0 >= 19_400.0 && e21.0 <= 20_600.0);
-    assert!(e21.1 >= 58_800.0 && e21.1 <= 61_200.0);
+    assert!(e21.0 >= 19_400.0 && e21.0 <= 20_950.0);
+    assert!(e21.1 >= 58_800.0 && e21.1 <= 61_556.0);
 }

@@ -455,17 +455,20 @@ pub fn apply_chase_rail_clearance(
     (eye, eye + fwd * 2000.0)
 }
 
-/// Applies widescreen Hor+ corner-wall clearance to tight indoor `FixedAngle` cameras whose
-/// `lim_rd` rail collapses inside a corner of `lim_sw` (e.g., Stage 35 `ps97` Abstract Daddy boss
-/// room `cam #0`, where `lim_rd = [20893, 20950] x [61535, 61556]` sits `78.5 mm` / `54.5 mm`
-/// from the `+X`/`+Z` walls of `lim_sw = [19000, 21000] x [58400, 61600]`) (`SH2-390`).
+/// Applies widescreen Hor+ corner-wall clearance (`native-upgrade`, Options-gated behind
+/// `WidescreenClearanceMode::DynamicAspectScaled`; no PS2 binary counterpart) to tight indoor
+/// `FixedAngle` cameras whose `lim_rd` rail collapses inside a corner of `lim_sw` (e.g., Stage 35
+/// `ps97` Abstract Daddy boss room `cam #0`, where `lim_rd = [20893, 20950] x [61535, 61556]` sits
+/// `78.5 mm` / `54.5 mm` from the `+X`/`+Z` walls of `lim_sw = [19000, 21000] x [58400, 61600]`)
+/// (`SH2-390`).
 ///
 /// - **Strict 4:3 / Vanilla PS2 (`Authentic4x3Crt` or `viewport_aspect <= 4/3`)**: bit-identical no-op.
 /// - **Widescreen (`DynamicAspectScaled` & `viewport_aspect > 4/3`)**: advances the camera eye
-///   inward along its horizontal look direction `fwd_xz = (sin(ang_y), cos(ang_y))` by
-///   `(cam2wth_dist * 0.5) * (viewport_aspect / (4/3) - 1.0)` (derived directly from `.cam`
-///   `FixedAngle.cam2wth_dist` and the Hor+ horizontal FOV expansion ratio), clamped inside
-///   `lim_sw` so the wider frustum fills 16:9 and 21:9 cleanly without clipping through room walls.
+///   smoothly inward along its horizontal look direction `fwd_xz = (sin(ang_y), cos(ang_y))` by
+///   the `native-upgrade` heuristic `(cam2wth_dist * 0.5) * (viewport_aspect / (4/3) - 1.0)`
+///   (continuous from `0.0 mm` at `4:3`), clamping only against overshooting the far wall of
+///   `lim_sw` (`PS2_INDOOR_MIN_IN_ROAD_DIST_MM` = `400 mm` far-wall margin) so 16:10, 16:9, and
+///   21:9 scale smoothly without any discontinuity at `4:3+` or wall/void clipping.
 #[must_use]
 pub fn apply_widescreen_fixed_angle_corner_clearance(
     rec: &RoadRecord,
@@ -517,13 +520,15 @@ pub fn apply_widescreen_fixed_angle_corner_clearance(
     let shifted_wx = eye_xz.0 + ang_y.sin() * push_mm;
     let shifted_wz = eye_xz.1 + ang_y.cos() * push_mm;
 
-    // Clamp shifted eye inside `lim_sw` with `PS2_INDOOR_MIN_IN_ROAD_DIST_MM` margin so it stays
-    // cleanly within the room interior even on extreme ultrawide aspect ratios (e.g. 32:9).
+    // Clamp only against overshooting the far wall of `lim_sw` (preserving continuity at `4:3+`
+    // where `sw_lx`/`sw_lz` starts closer than `400 mm` to the near corner wall).
     let (new_lx, new_lz) = rec.lim_sw.world_to_local_xz(shifted_wx, shifted_wz);
-    let clamped_lx =
-        clamp_axis_with_margin(sw_min_x, sw_max_x, PS2_INDOOR_MIN_IN_ROAD_DIST_MM, new_lx);
-    let clamped_lz =
-        clamp_axis_with_margin(sw_min_z, sw_max_z, PS2_INDOOR_MIN_IN_ROAD_DIST_MM, new_lz);
+    let lo_x = sw_lx.min(sw_min_x + PS2_INDOOR_MIN_IN_ROAD_DIST_MM);
+    let hi_x = sw_lx.max(sw_max_x - PS2_INDOOR_MIN_IN_ROAD_DIST_MM);
+    let lo_z = sw_lz.min(sw_min_z + PS2_INDOOR_MIN_IN_ROAD_DIST_MM);
+    let hi_z = sw_lz.max(sw_max_z - PS2_INDOOR_MIN_IN_ROAD_DIST_MM);
+    let clamped_lx = new_lx.clamp(lo_x, hi_x);
+    let clamped_lz = new_lz.clamp(lo_z, hi_z);
     rec.lim_sw.local_to_world_xz(clamped_lx, clamped_lz)
 }
 

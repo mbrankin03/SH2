@@ -11,7 +11,7 @@ use sh2_core::lighting::resolve_room_draw_env_and_night_mode;
 use sh2_core::scenario::ScenarioKind;
 use sh2_renderer::fog::{
     FogBlowSystem, FogUniforms, GpuFogParticle, ScreenFogState, ScreenFogStepInput,
-    PS2_FOG_DEFAULT_COLOR_ALPHA_U8, PS2_FOG_DEFAULT_PROJECTION, ROOM_BLOW_PS189, ROOM_BLOW_PS193,
+    PS2_FOG_DEFAULT_COLOR_ALPHA_U8, PS2_FOG_DEFAULT_PROJECTION, ROOM_BLOW_PS189,
 };
 use sh2_renderer::light::SpotlightUniforms;
 use sh2_renderer::{RenderContext, RendererConfig};
@@ -98,7 +98,7 @@ fn render_meat_locker_proof(
     let mut active_alpha_u8 = fog_eval.particle_alpha_u8;
     let mut active_size_mm = fog_eval.particle_size_mm;
     let anchor = if ps2_room_id == ROOM_BLOW_PS189 {
-        [100_000.0, 0.0, -100_000.0]
+        sh2_core::fog::PS189_FOG_ANCHOR_MM
     } else {
         [player_pos.x, 0.0, player_pos.z]
     };
@@ -301,7 +301,6 @@ fn test_sh2_389_meat_locker_fog_visual_proof() {
             "{name}: expected visible cold-storage mist, got mean_g={mean_g:.2}"
         );
     }
-    let _ = ROOM_BLOW_PS193;
 }
 
 #[test]

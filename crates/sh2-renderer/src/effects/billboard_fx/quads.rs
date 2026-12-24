@@ -11,7 +11,7 @@ use sh2_core::effects::{
     GLASS_PIECE_HALF_SIZE_MM, RAIN_STREAK_LEN_MM, WATER_POOL_UV_GRID,
 };
 
-/// Instanced 3D billboard / oriented-quad record for [`BillboardFxPipeline`] (`80` bytes).
+/// Instanced 3D billboard / oriented-quad record for [`super::BillboardFxPipeline`] (`80` bytes).
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Pod, Zeroable)]
 pub struct GpuFxQuad {

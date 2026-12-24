@@ -111,6 +111,17 @@ impl DifficultyLevel {
             Self::Hard => 3,
         }
     }
+
+    /// Converts this AI sensory difficulty level back to [`crate::config::ActionDifficulty`].
+    #[must_use]
+    pub const fn to_action_difficulty(self) -> crate::config::ActionDifficulty {
+        match self {
+            Self::Beginner => crate::config::ActionDifficulty::Beginner,
+            Self::Easy => crate::config::ActionDifficulty::Easy,
+            Self::Normal => crate::config::ActionDifficulty::Normal,
+            Self::Hard => crate::config::ActionDifficulty::Hard,
+        }
+    }
 }
 
 impl From<crate::config::ActionDifficulty> for DifficultyLevel {

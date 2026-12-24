@@ -55,6 +55,9 @@ pub struct VisualSweepConfig {
     pub thresholds: SweepThresholds,
     /// Optional directory to save 1–2 clean room sample PNGs for visual proof artifacts.
     pub sample_png_dir: Option<PathBuf>,
+    /// When `true`, saves frame 0 for every audited `(room, mode)` to
+    /// `<out_dir>/<target_id>_<mode>.png` so `sh2-retail-bridge compare-sweep` can diff all rooms.
+    pub save_all_frames: bool,
 }
 
 impl Default for VisualSweepConfig {
@@ -66,6 +69,7 @@ impl Default for VisualSweepConfig {
             filter: CatalogFilter::default(),
             thresholds: SweepThresholds::default(),
             sample_png_dir: None,
+            save_all_frames: false,
         }
     }
 }
@@ -96,6 +100,7 @@ pub fn run_visual_sweep_all_rooms(
         &config.thresholds,
         Some(&config.out_dir),
         config.sample_png_dir.as_deref(),
+        config.save_all_frames,
     );
 
     let passed_audits = entries.iter().filter(|e| e.passed).count();

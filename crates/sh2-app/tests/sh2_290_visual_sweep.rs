@@ -390,6 +390,7 @@ fn headless_gpu_three_representative_rooms_both_modes() {
         &thresholds,
         None,
         None,
+        false,
     );
     assert_eq!(entries.len(), 6);
     assert_eq!(frames_rendered, 48);

@@ -31,6 +31,9 @@ pub struct CliArgs {
     pub visual_sweep_max_rooms: Option<usize>,
     /// Optional mode selector (`"both"`, `"vanilla"`, `"enhanced"`) for `--visual-sweep-all-rooms`.
     pub visual_sweep_mode: Option<String>,
+    /// When `true`, saves frame 0 for every room (`<target_id>_<mode>.png`) during `--visual-sweep-all-rooms`
+    /// so `sh2-retail-bridge compare-sweep` can quantitatively diff all rooms.
+    pub visual_sweep_save_all_frames: bool,
     /// Runs the headless UI, Cutaway & Menu SFX visual contact-sheet sweep (`--ui-sweep`, `SH2-382`).
     pub ui_sweep_out_dir: Option<String>,
     /// Runs the headless 6-frame enemy motion-strip & gliding-invariant sweep (`--enemy-sweep`, `SH2-382`).
@@ -82,6 +85,7 @@ impl CliArgs {
         let mut visual_sweep_rooms = Vec::new();
         let mut visual_sweep_max_rooms = None;
         let mut visual_sweep_mode = None;
+        let mut visual_sweep_save_all_frames = false;
         let mut ui_sweep_out_dir = None;
         let mut enemy_sweep_out_dir = None;
         let mut qa_tour_playlist = None;
@@ -267,6 +271,8 @@ impl CliArgs {
                         mode_str
                     );
                 }
+            } else if arg == "--save-all-frames" {
+                visual_sweep_save_all_frames = true;
             } else if arg == "--stage"
                 && i + 1 < args.len()
                 && !args[i + 1].as_ref().starts_with("--")
@@ -472,6 +478,7 @@ impl CliArgs {
             visual_sweep_rooms,
             visual_sweep_max_rooms,
             visual_sweep_mode,
+            visual_sweep_save_all_frames,
             ui_sweep_out_dir,
             enemy_sweep_out_dir,
             qa_tour_playlist,

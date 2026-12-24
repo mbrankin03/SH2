@@ -466,6 +466,7 @@ fn run_optional_gpu_warp_checks(
             &thresholds,
             None,
             None,
+            false,
         );
         if let Some(audit) = audits.first() {
             let non_void = audit.luminance.p95 >= thresholds.min_p95_luma

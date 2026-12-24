@@ -17,6 +17,7 @@ pub mod catalog;
 pub mod overlays;
 pub mod overlays_retail;
 pub mod render;
+pub mod render_fingerprint;
 
 pub use catalog::{
     collected_memos, memo_command_check, resolve_memo_textures, MemoDisplayMode, MemoEntry,
@@ -28,9 +29,10 @@ pub use overlays::{
     format_memo_wallet_codes, MemoLayerQuad, GURUGURU_POS_Q4, GURUGURU_TEX_UVS,
 };
 pub use render::{
-    draw_memo_reader, draw_memo_reader_foreground, memo_foreground_render_fingerprint,
-    memo_render_fingerprint, MemoRenderContext, MemoRenderTextures,
+    draw_memo_reader, draw_memo_reader_foreground, draw_memo_reader_foreground_with_layout,
+    draw_memo_reader_with_aspect, MemoRenderContext, MemoRenderTextures,
 };
+pub use render_fingerprint::{memo_foreground_render_fingerprint, memo_render_fingerprint};
 
 use crate::menu::{MenuNavAction, MenuSoundCue};
 use sh2_assets::formats::mes::MessageTable;

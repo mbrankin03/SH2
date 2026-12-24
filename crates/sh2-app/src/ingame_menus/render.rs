@@ -6,9 +6,6 @@ use sh2_ui::map::{
     chizu_current_position_check, draw_no_map_message, draw_paper_map, PaperMapPlayerState,
     PaperMapTextures,
 };
-use sh2_ui::memo::{
-    draw_memo_reader_foreground, memo_foreground_render_fingerprint, MemoRenderContext,
-};
 use sh2_ui::{draw_options_screen, AtlasFont};
 
 use super::actions::build_player_snapshot;
@@ -301,108 +298,7 @@ pub(crate) fn render_overlay(
         }
         state.present_hud_overlay(encoder, surface_view, needs_redraw);
     } else if state.ingame_menus.memo_reader.is_open {
-        // `SH2-308`: GPU-accelerated Memo backdrop + dimming + fade-in scrim so 4K Memo browsing,
-        // `MemoDisplay` dimming (`0x80 -> 0x40` at `1.0/s`), and `screen_fade_alpha` run at full
-        // swapchain FPS without per-frame CPU 4K resampling or 33 MiB texture uploads.
-        let vp = state.ps2_ui_viewport();
-        if let Some((path, bw, bh, ref rgba)) = state.ingame_menus.cached_memo_backdrop {
-            let needs_gpu_upload = !state
-                .ingame_menus
-                .cached_memo_backdrop_gpu
-                .as_ref()
-                .is_some_and(|(p, _, _)| *p == path);
-            if needs_gpu_upload {
-                let uniform_buf = state
-                    .render_ctx
-                    .device
-                    .create_buffer(&wgpu::BufferDescriptor {
-                        label: Some("Memo Backdrop Uniform Buffer"),
-                        size: std::mem::size_of::<[f32; 8]>() as u64,
-                        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                        mapped_at_creation: false,
-                    });
-                let bg = state.render_ctx.create_blitter_bind_group(
-                    &state.blitter,
-                    bw as u32,
-                    bh as u32,
-                    rgba,
-                    &uniform_buf,
-                    Some("Memo Backdrop GPU Texture"),
-                );
-                state.ingame_menus.cached_memo_backdrop_gpu = Some((path, bg, uniform_buf));
-            }
-        } else {
-            state.ingame_menus.cached_memo_backdrop_gpu = None;
-        }
-
-        if let Some((_, ref bg, ref uniform_buf)) = state.ingame_menus.cached_memo_backdrop_gpu {
-            // `MemoPictureBaseDraw` (`0x00231510`): PS2 sRGB brightness `0x60/0x80` (List) or
-            // `((dim_alpha * 64) + 0x40) / 0x80` (Display), converted to linear for sRGB blitter.
-            let b_srgb = (state.ingame_menus.memo_reader.backdrop_brightness_ps2() as f32) / 128.0;
-            let tint = b_srgb.powf(2.2);
-            let uniforms = [tint, tint, tint, 1.0f32, 0.0, 0.0, 1.0, 1.0];
-            state
-                .render_ctx
-                .queue
-                .write_buffer(uniform_buf, 0, bytemuck::cast_slice(&uniforms));
-            let orbited_vp = state.ps2_ui_orbited_viewport(vp);
-            state.blitter.render_with_bind_group_in_viewport(
-                encoder,
-                bg,
-                surface_view,
-                wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                orbited_vp,
-            );
-        } else {
-            state.draw_fullscreen_dim_scrim(encoder, surface_view, 255);
-        }
-
-        let layer = state
-            .ingame_menus
-            .cached_memo_layer
-            .as_ref()
-            .map(|(_, w, h, rgba)| (rgba.as_slice(), *w, *h));
-        let memo_ctx = Some(MemoRenderContext {
-            flags: &state.sim_core.scenario.flags,
-            puzzle: &state.sim_core.scenario.puzzle_state,
-            riddle: state.sim_core.scenario.riddle_difficulty,
-        });
-        let inv_vp = (
-            state.inventory_rasterizer.width,
-            state.inventory_rasterizer.height,
-        );
-        let fp = memo_foreground_render_fingerprint(
-            &state.ingame_menus.memo_reader,
-            state.ingame_menus.memo_messages.is_some(),
-            layer,
-            memo_ctx,
-            inv_vp,
-        );
-        let needs_redraw = state.inventory_overlay_fingerprint != Some(fp);
-        if needs_redraw {
-            state.inventory_rasterizer.clear();
-            draw_memo_reader_foreground(
-                &state.ingame_menus.memo_reader,
-                state.ingame_menus.memo_messages.as_ref(),
-                layer,
-                memo_ctx,
-                font,
-                &mut state.inventory_rasterizer,
-            );
-            state.inventory_overlay_fingerprint = Some(fp);
-        }
-        state.present_inventory_overlay_in_viewport(encoder, surface_view, vp, needs_redraw);
-
-        if state.ingame_menus.memo_reader.screen_fade_alpha > 0.001 {
-            let fade_a = (state
-                .ingame_menus
-                .memo_reader
-                .screen_fade_alpha
-                .clamp(0.0, 1.0)
-                * 255.0)
-                .round() as u8;
-            state.draw_fullscreen_dim_scrim(encoder, surface_view, fade_a);
-        }
+        super::render_memo::render_memo_overlay(state, encoder, surface_view, font);
     } else if state.ingame_menus.inventory.is_open {
         state.ingame_menus.inventory.map_too_dark = super::is_map_too_dark_at_player(state);
         let coin_side = state.ingame_menus.inventory.examine_coin_side;

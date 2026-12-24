@@ -176,13 +176,14 @@ pub(crate) fn handle_options_from_inventory_key(state: &mut AppState, key_code: 
 ///
 /// Shared between `open_memo_reader` and `--ui-sweep` SFX dispatch auditing (`SH2-382`) so
 /// duplicate-emission regressions like `SH2-372` are detected through the live dispatch path.
+///
+/// Ground truth (`SLUS_202.28` `Item/otn_itemmain.c:529-533`, `Event/memo.c` `MemoInit`
+/// `0x002305f0` / `sh2pc.exe` `FUN_0049a0c0` `0x0049a0c0`): selecting `MEMO` in Inventory plays
+/// a single Confirm SE (`DAT_0116e65e = 0`) and `MemoInit` emits no sound on entry.
 pub(crate) const fn inventory_action_secondary_sound(
-    action: &InventoryAction,
+    _action: &InventoryAction,
 ) -> Option<MenuSoundCue> {
-    match action {
-        InventoryAction::OpenMemo => Some(MenuSoundCue::Confirm),
-        _ => None,
-    }
+    None
 }
 
 /// Executes one `InventoryScreen::handle_nav` step through the exact `ingame_menus` sound

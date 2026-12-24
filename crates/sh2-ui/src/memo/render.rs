@@ -15,7 +15,6 @@
 use std::borrow::Cow;
 
 use crate::atlas_font::{AtlasFont, Sh2TextColor};
-use crate::fingerprint::UiFingerprintHasher;
 use crate::font::TextRasterizer;
 use crate::map::MapCanvasClipper;
 use crate::memo::overlays::{apply_memo_dynamic_codes, build_memo_layer_quads, MemoLayerQuad};
@@ -23,6 +22,7 @@ use crate::memo::{MemoPhase, MemoReader};
 use sh2_assets::formats::mes::MessageTable;
 use sh2_core::config::RiddleDifficulty;
 use sh2_core::events::{EventFlags, PuzzleState};
+use sh2_core::{CutawayAspectMode, FullscreenImageLayout};
 
 /// PS2 Normal font (`20x30`) glyph height in virtual pixels (`Font/font.c` `0x001b3730`, `0x1e`).
 const PS2_FONT_GLYPH_HEIGHT: f32 = 30.0;
@@ -54,88 +54,6 @@ pub struct MemoRenderContext<'a> {
     pub riddle: RiddleDifficulty,
 }
 
-/// Computes a deterministic 64-bit state fingerprint for [`draw_memo_reader`] (`SH2-177`).
-#[must_use]
-pub fn memo_render_fingerprint(
-    reader: &MemoReader,
-    has_mes_table: bool,
-    textures: MemoRenderTextures<'_>,
-    ctx: Option<MemoRenderContext<'_>>,
-    viewport: (usize, usize),
-) -> u64 {
-    let mut h = UiFingerprintHasher::with_tag(0x4D45_4D4F_5244_5231);
-    h.write_usize(viewport.0);
-    h.write_usize(viewport.1);
-    h.write_bool(reader.is_open);
-    h.write_u8(reader.phase as u8);
-    h.write_usize(reader.selected_index);
-    h.write_i32(reader.disp_point);
-    h.write_usize(reader.current_page);
-    h.write_f32(reader.dim_alpha);
-    h.write_f32(reader.screen_fade_alpha);
-    h.write_usize(reader.entries.len());
-    for entry in &reader.entries {
-        h.write_usize(entry.index);
-    }
-    h.write_bool(has_mes_table);
-    h.write_opt_texture(textures.backdrop_rgba);
-    h.write_opt_texture(textures.layer_rgba);
-    match ctx {
-        Some(c) => {
-            h.write_u8(1);
-            h.write_bytes(c.flags.as_bytes());
-            h.write_bytes(c.puzzle.raw());
-            h.write_u8(c.riddle as u8);
-        }
-        None => h.write_u8(0),
-    }
-    h.finish()
-}
-
-/// Computes a deterministic 64-bit fingerprint for the GPU-composited Memo Reader foreground pass
-/// ([`draw_memo_reader_foreground`], `SH2-308`).
-///
-/// Unlike [`memo_render_fingerprint`], excludes `screen_fade_alpha` (handled on GPU via
-/// `draw_fullscreen_dim_scrim`) and omits `dim_alpha` whenever `layer_rgba` is `None` (the 4K
-/// backdrop brightness is modulated on GPU via `SurfaceBlitter` uniform tint, so `MemoDisplay`
-/// dimming `0x80 -> 0x40` triggers zero CPU re-rasterization or texture uploads).
-#[must_use]
-pub fn memo_foreground_render_fingerprint(
-    reader: &MemoReader,
-    has_mes_table: bool,
-    layer_rgba: Option<(&[u8], usize, usize)>,
-    ctx: Option<MemoRenderContext<'_>>,
-    viewport: (usize, usize),
-) -> u64 {
-    let mut h = UiFingerprintHasher::with_tag(0x4D45_4D4F_4647_3330);
-    h.write_usize(viewport.0);
-    h.write_usize(viewport.1);
-    h.write_bool(reader.is_open);
-    h.write_u8(reader.phase as u8);
-    h.write_usize(reader.selected_index);
-    h.write_i32(reader.disp_point);
-    h.write_usize(reader.current_page);
-    if layer_rgba.is_some() {
-        h.write_u8(reader.backdrop_brightness_ps2());
-    }
-    h.write_usize(reader.entries.len());
-    for entry in &reader.entries {
-        h.write_usize(entry.index);
-    }
-    h.write_bool(has_mes_table);
-    h.write_opt_texture(layer_rgba);
-    match ctx {
-        Some(c) => {
-            h.write_u8(1);
-            h.write_bytes(c.flags.as_bytes());
-            h.write_bytes(c.puzzle.raw());
-            h.write_u8(c.riddle as u8);
-        }
-        None => h.write_u8(0),
-    }
-    h.finish()
-}
-
 /// Renders ONLY the Memo Reader foreground (list rows + selection bar, or puzzle overlay layer
 /// quads + `.mes` text page) onto a transparent 4:3 `rasterizer` for GPU-composited presentation
 /// (`SH2-308`), avoiding per-frame CPU resampling of the 4K backdrop texture.
@@ -159,18 +77,77 @@ pub fn draw_memo_reader_foreground(
         layer_rgba,
         ctx,
         (0.0, 0.0, cw, ch),
+        (0.0, 0.0, cw, ch),
         brightness_mul,
         font,
         rasterizer,
     );
 }
 
-/// Renders the 1:1 PS2 / SH2:EE Memo List or Multi-Page Memo Reader onto `rasterizer`.
+/// Renders ONLY the Memo Reader foreground onto a full-viewport `rasterizer` using explicit
+/// `FullscreenImageLayout` coordinates for puzzle overlay layer quads (`layer_rect`) while
+/// keeping text pages and list rows inside the 4:3 safe canvas (`text_canvas`) (`SH2-372`).
+#[allow(clippy::too_many_arguments)]
+pub fn draw_memo_reader_foreground_with_layout(
+    reader: &MemoReader,
+    mes_table: Option<&MessageTable>,
+    layer_rgba: Option<(&[u8], usize, usize)>,
+    ctx: Option<MemoRenderContext<'_>>,
+    text_canvas: (f32, f32, f32, f32),
+    layer_rect: (f32, f32, f32, f32),
+    font: &AtlasFont,
+    rasterizer: &mut TextRasterizer,
+) {
+    if !reader.is_open {
+        return;
+    }
+    let brightness_mul = (reader.backdrop_brightness_ps2() as f32) / 128.0;
+    draw_memo_foreground_in_rect(
+        reader,
+        mes_table,
+        layer_rgba,
+        ctx,
+        text_canvas,
+        layer_rect,
+        brightness_mul,
+        font,
+        rasterizer,
+    );
+}
+
+/// Renders the 1:1 PS2 / SH2:EE Memo List or Multi-Page Memo Reader onto `rasterizer` using
+/// authentic 4:3 pillarboxed framing (`CutawayAspectMode::Fit4x3Pillarbox`).
 pub fn draw_memo_reader(
     reader: &MemoReader,
     mes_table: Option<&MessageTable>,
     textures: MemoRenderTextures<'_>,
     ctx: Option<MemoRenderContext<'_>>,
+    font: &AtlasFont,
+    rasterizer: &mut TextRasterizer,
+) {
+    draw_memo_reader_with_aspect(
+        reader,
+        mes_table,
+        textures,
+        ctx,
+        crate::memo::DEFAULT_MEMO_BACKDROP_TEX,
+        CutawayAspectMode::Fit4x3Pillarbox,
+        font,
+        rasterizer,
+    );
+}
+
+/// Renders the 1:1 PS2 / SH2:EE Memo List or Multi-Page Memo Reader onto `rasterizer`, honoring
+/// [`CutawayAspectMode`] via [`FullscreenImageLayout::compute`] (`FullscreenImages.cpp:553..578`,
+/// `FullscreenImages.h:107,278`, `SH2-372`).
+#[allow(clippy::too_many_arguments)]
+pub fn draw_memo_reader_with_aspect(
+    reader: &MemoReader,
+    mes_table: Option<&MessageTable>,
+    textures: MemoRenderTextures<'_>,
+    ctx: Option<MemoRenderContext<'_>>,
+    backdrop_path: &str,
+    aspect_mode: CutawayAspectMode,
     font: &AtlasFont,
     rasterizer: &mut TextRasterizer,
 ) {
@@ -180,11 +157,18 @@ pub fn draw_memo_reader(
 
     let vw = rasterizer.width as f32;
     let vh = rasterizer.height as f32;
+    let fs_layout = FullscreenImageLayout::compute(vw, vh, backdrop_path, aspect_mode);
     let clipper = MapCanvasClipper::new_4x3(vw, vh);
     let cl = clipper.layout.canvas_left;
     let ct = clipper.layout.canvas_top;
     let cw = clipper.layout.canvas_right - clipper.layout.canvas_left;
     let ch = clipper.layout.canvas_bottom - clipper.layout.canvas_top;
+    let layer_rect = (
+        fs_layout.draw_x,
+        fs_layout.draw_y,
+        fs_layout.draw_w,
+        fs_layout.draw_h,
+    );
 
     // 1. sh2gfw_Black_Clear()
     rasterizer.fill_rect(0, 0, rasterizer.width, rasterizer.height, [0, 0, 0, 255]);
@@ -193,11 +177,20 @@ pub fn draw_memo_reader(
     let brightness_ps2 = reader.backdrop_brightness_ps2();
     let brightness_mul = (brightness_ps2 as f32) / 128.0;
 
-    // 3. MemoPictureBaseDraw(brightness_ps2)
+    // 3. MemoPictureBaseDraw(brightness_ps2) using `FullscreenImageLayout` (`SH2-372`)
     if let Some((rgba, bw, bh)) = textures.backdrop_rgba {
+        let u0 = (fs_layout.canvas.canvas_left - fs_layout.draw_x) / fs_layout.draw_w.max(1.0);
+        let v0 = (fs_layout.canvas.canvas_top - fs_layout.draw_y) / fs_layout.draw_h.max(1.0);
+        let u1 = (fs_layout.canvas.canvas_right - fs_layout.draw_x) / fs_layout.draw_w.max(1.0);
+        let v1 = (fs_layout.canvas.canvas_bottom - fs_layout.draw_y) / fs_layout.draw_h.max(1.0);
         rasterizer.blit_rgba_subrect_scaled(
-            (cl, ct, cl + cw, ct + ch),
-            (0.0, 0.0, 1.0, 1.0),
+            (
+                fs_layout.canvas.canvas_left,
+                fs_layout.canvas.canvas_top,
+                fs_layout.canvas.canvas_right,
+                fs_layout.canvas.canvas_bottom,
+            ),
+            (u0, v0, u1, v1),
             rgba,
             bw,
             bh,
@@ -205,20 +198,33 @@ pub fn draw_memo_reader(
         );
     }
 
-    // 4-5. List / Layer overlays / Text pages
+    // 4-5. List / Layer overlays (in `layer_rect`) / Text pages (in 4:3 safe `canvas`)
     draw_memo_foreground_in_rect(
         reader,
         mes_table,
         textures.layer_rgba,
         ctx,
         (cl, ct, cw, ch),
+        layer_rect,
         brightness_mul,
         font,
         rasterizer,
     );
 
-    // 6. Enforce pure black pillarboxes outside the 4:3 canvas
-    clipper.draw_black_pillarbox_bars(rasterizer);
+    // 6. Enforce pure black pillarboxes outside the active `FullscreenImageLayout` canvas
+    for bar in fs_layout.black_bars {
+        let bw = bar.width().round().max(0.0) as usize;
+        let bh = bar.height().round().max(0.0) as usize;
+        if bw > 0 && bh > 0 {
+            rasterizer.fill_rect(
+                bar.x0.round().max(0.0) as usize,
+                bar.y0.round().max(0.0) as usize,
+                bw,
+                bh,
+                [0, 0, 0, 255],
+            );
+        }
+    }
 
     // 7. `Event/memo.c:130` (`ScreenEffectFadeStart(0, 4)`) fade-in scrim
     if reader.screen_fade_alpha > 0.001 {
@@ -234,11 +240,13 @@ fn draw_memo_foreground_in_rect(
     layer_rgba: Option<(&[u8], usize, usize)>,
     ctx: Option<MemoRenderContext<'_>>,
     canvas: (f32, f32, f32, f32),
+    layer_rect: (f32, f32, f32, f32),
     brightness_mul: f32,
     font: &AtlasFont,
     rasterizer: &mut TextRasterizer,
 ) {
     let (cl, ct, cw, ch) = canvas;
+    let (ll, lt, lw_rect, lh_rect) = layer_rect;
     let scale_x = cw / PS2_MEMO_GRID_SIZE;
     let scale_y = ch / PS2_MEMO_GRID_SIZE;
     // PS2 20x30 Normal font scaled into 512x512 MemoSelect grid (`Font/font.c` 0x001b3730)
@@ -282,10 +290,10 @@ fn draw_memo_foreground_in_rect(
                 for q in &quads {
                     draw_layer_quad(
                         q,
-                        cl,
-                        ct,
-                        cw,
-                        ch,
+                        ll,
+                        lt,
+                        lw_rect,
+                        lh_rect,
                         lrgba,
                         lw,
                         lh,

@@ -125,7 +125,9 @@ pub(super) fn tick_bespoke(
 ) -> bool {
     match (p.stage, p.prog_no) {
         // Stage 37 `#1` (`0x0057ed40`, `demo 72`): Eddie Room 1 intro + scripted spawn (`0x205`, `0x0e`)
+        // + connecting door `0x0429` (`b_d06.mdl`, `0x0057ede4` / `ACT2_EDDIE_BOSS_MODEL_LIST` `flag_1 = 376`).
         (37, 1) => {
+            flags.set(376, true);
             out.requested_demo = Some(72);
             out.requested_demo_post_pose = Some(EDDIE_R1_POST_INTRO_JAMES_POSE);
             out.scripted_enemy_spawns.push(ScriptedEnemySpawn {
@@ -151,8 +153,10 @@ pub(super) fn tick_bespoke(
             true
         }
         // Stage 37 `#3` (`0x0057ef80`, `demo 74`): Eddie Room 2 intro + scripted spawn (`0x205`,
-        // `sh2pc 0x0057f008`: `status/sub_type = 6` -> `phase = 1`, `id = 0x0e`).
+        // `sh2pc 0x0057f008`: `status/sub_type = 6` -> `phase = 1`, `id = 0x0e`)
+        // + connecting door `0x0438` (`b_d10.mdl`, `0x0057f047` / `ACT2_EDDIE_BOSS_MODEL_LIST` `flag_1 = 378`).
         (37, 3) => {
+            flags.set(378, true);
             out.requested_demo = Some(74);
             out.requested_demo_post_pose = Some(EDDIE_R2_POST_INTRO_JAMES_POSE);
             out.scripted_enemy_spawns.push(ScriptedEnemySpawn {

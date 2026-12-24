@@ -317,9 +317,6 @@ pub fn evaluate_stage_model_props_for_room_into(
 ) {
     out.clear();
     let entries = stage_model_list(stage_id);
-    if entries.is_empty() {
-        return;
-    }
     let indoor_room_filter = if OutdoorArea::from_stage_id(stage_id).is_none() {
         current_room_name.filter(|&r| r != 0)
     } else {
@@ -354,6 +351,28 @@ pub fn evaluate_stage_model_props_for_room_into(
             position_mm: pos,
             rotation_rad: [entry.rot[0], entry.rot[1], entry.rot[2]],
         });
+    }
+
+    // Scripted `ev_prog` boss-room door props spawned via `CharaSetEx` (`sh2pc.exe` `0x0048f890`)
+    // rather than static `Stage_Data::mdl_list` (`SH2-388`):
+    // - Stage 22 (`stg_hospital_1fw_b`, `hp37` Room `0x30`) `ev_prog[2]` (`0x0058b5ef..0x0058b604`):
+    //   spawns `0x0419` (`data/chr/item/b_d01.mdl`) at `0x008d7330` `[-140000.0, -487.5, -21600.0]`
+    //   with rot `0x008d7340` `[0.0, 0.0, 0.0]` while Flesh Lips boss is active (`flag(521) && !flag(213)`).
+    if stage_id == 22 && flags.get(521) && !flags.get(213) {
+        let door_pos = [-140_000.0f32, -487.5, -21_600.0];
+        let room_matches = indoor_room_filter
+            .is_none_or(|target_room| room_name_for_stage_pos(stage_id, door_pos) == target_room);
+        if room_matches {
+            if let Some(mdl_rel_path) = stage_prop_mdl_rel_path(0x0419) {
+                out.push(CampaignStagePropSpawn {
+                    kind: 0x0419,
+                    instance_id: 0,
+                    mdl_rel_path,
+                    position_mm: door_pos,
+                    rotation_rad: [0.0, 0.0, 0.0],
+                });
+            }
+        }
     }
 }
 

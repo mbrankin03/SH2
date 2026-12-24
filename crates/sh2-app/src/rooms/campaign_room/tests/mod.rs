@@ -23,6 +23,7 @@ mod sh2_355_closet_visual_proof;
 mod sh2_356_357_visual_proof;
 mod sh2_362_visual_proof;
 mod sh2_366_visual_proof;
+mod sh2_386_387_boss_rooms_visual_proof;
 mod sh2_392_draw_env_fog_visual_proof;
 mod sh2_393_stage_predraw_visual_proof;
 mod sh2_394_water_visual_proof;

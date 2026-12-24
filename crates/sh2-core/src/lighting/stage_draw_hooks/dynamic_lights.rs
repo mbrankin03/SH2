@@ -7,8 +7,30 @@
 
 use super::{
     DynamicDirectionalLightOverride, StageDrawHookState, StagePreDrawInput, StagePreDrawOutput,
-    MAP_ID_RU21,
+    MAP_ID_RU21, MAP_ID_RU73,
 };
+
+/// Final Boss rooftop (`ru73`) camera Y threshold in PS2 mm (`sh2pc.exe` `0x0044073d`,
+/// `0x006388c0 = -16000.0`). Cameras at `y <= -16000.0` (rooftop arena) use the darker storm
+/// ambient (`0x007b1680`); cameras at `y > -16000.0` (stairwell below roof) use `0x007b1640`
+/// and directional light 2 (`0x007b15f0`/`0x007b1600`).
+pub const RU73_ROOFTOP_LIGHT_Y_THRESHOLD_MM: f32 = -16_000.0;
+
+/// Final Boss rooftop (`ru73`, `cam_y <= -16000.0`) room ambient RGB (`sh2pc.exe` `0x00440755`,
+/// `0x007b1680..0x007b1688` -> `DAT_00942a50..58`).
+pub const RU73_ROOFTOP_AMBIENT_RGB: [f32; 3] = [0.55, 0.55, 0.55];
+
+/// Final Boss stairwell below roof (`ru73`, `cam_y > -16000.0`) room ambient RGB (`sh2pc.exe`
+/// `0x00440814`, `0x007b1640..0x007b1648` -> `DAT_00942a50..58`).
+pub const RU73_STAIRWELL_AMBIENT_RGB: [f32; 3] = [0.725, 0.725, 0.725];
+
+/// Final Boss stairwell below roof (`ru73`, `cam_y > -16000.0`) directional light 2 direction
+/// (`sh2pc.exe` `0x004408f7`, `0x007b15f0`).
+pub const RU73_STAIRWELL_DIR_LIGHT_2_DIR: [f32; 3] = [0.017_77, 0.999_9, 0.023];
+
+/// Final Boss stairwell below roof (`ru73`, `cam_y > -16000.0`) directional light 2 linear RGB
+/// (`sh2pc.exe` `0x004408f2`, `0x007b1600`).
+pub const RU73_STAIRWELL_DIR_LIGHT_2_COLOR: [f32; 3] = [1.7, 1.7, 1.7];
 
 /// Verlet `dt^2` step scalar for `ru21` fire lights (`sh2pc.exe` `0x0070ae40 = 0x3a11a1f5`).
 pub const RU21_VERLET_DT2: f32 = f32::from_bits(0x3a11_a1f5);
@@ -210,6 +232,23 @@ pub(super) fn apply_otherworld_hotel_predraw(
             direction: d2,
             color: RU21_FIRE_LIGHT_2_COLOR,
         });
+        return;
+    }
+
+    // `0x00440660..0x00440905`: Lakeview Hotel Final Boss Rooftop (`ru73`, `0x000d_0049`).
+    // Splits rooftop storm lighting (`cam_y <= -16000.0`, `0x007b1680`) from the lower metal
+    // stairwell (`cam_y > -16000.0`, `0x007b1640` + dir light 2 `0x007b15f0`/`0x007b1600`).
+    if input.packed_map_id == MAP_ID_RU73 {
+        if input.cam_pos_mm[1] <= RU73_ROOFTOP_LIGHT_Y_THRESHOLD_MM {
+            out.ambient_override = Some(RU73_ROOFTOP_AMBIENT_RGB);
+        } else {
+            out.ambient_override = Some(RU73_STAIRWELL_AMBIENT_RGB);
+            out.dir_lights[2] = Some(DynamicDirectionalLightOverride {
+                slot: 2,
+                direction: RU73_STAIRWELL_DIR_LIGHT_2_DIR,
+                color: RU73_STAIRWELL_DIR_LIGHT_2_COLOR,
+            });
+        }
         return;
     }
 

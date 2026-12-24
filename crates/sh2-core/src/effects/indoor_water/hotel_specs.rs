@@ -19,10 +19,97 @@
 //!   - Slot `0x09` (`9`):  `pic/effect/passbb00.tbn2` (`Water_15`)
 
 use super::profiles::{
-    ROOM_FINAL_BOSS_RM, ROOM_HTL_ALT_BAR, ROOM_HTL_ALT_BAR_KITCHEN, ROOM_HTL_ALT_ELEVATOR,
-    ROOM_HTL_ALT_EMPLOYEE_HALL_BF, ROOM_HTL_ALT_EMPLOYEE_STAIRS,
+    ROOM_APT_W_STAIRCASE_N, ROOM_FINAL_BOSS_RM, ROOM_HTL_ALT_BAR, ROOM_HTL_ALT_BAR_KITCHEN,
+    ROOM_HTL_ALT_ELEVATOR, ROOM_HTL_ALT_EMPLOYEE_HALL_BF, ROOM_HTL_ALT_EMPLOYEE_STAIRS,
 };
 use super::{IndoorWaterAreaRect, IndoorWaterRoomSpec, INDOOR_WATER_COS_BETA_MIN};
+
+/// `SLUS_202.28` `Effect2/hh_class_water_30.c` `cos_beta_min$80` (`0x00370420`, `0x3f51b3f2`):
+/// `cos(35 deg) ≈ 0.819152` specular cutoff for Blue Creek Pyramid Head Stairwell (`ap88`).
+pub const WATER_30_COS_BETA_MIN: f32 = 0.819_152;
+
+/// `sh2pc.exe` `HH_Class_Water_30` (`0x004e318b..0x004e31a0`, `SLUS_202.28` `0x00267940:538`):
+/// stairwell water drain rate in PS2 Y-down mm/s (`(50.0 / 10.0) * 30.0 = 150.0` mm/s, where
+/// `0x006a6dcc = 50.0`, `0x0089c1a4 = 10.0`, `0x006bc194 = 1.0/30.0`).
+pub const WATER_30_DRAIN_SPEED_MM_PER_SEC: f32 = 150.0;
+
+/// `sh2pc.exe` `HH_Class_Water_30` (`0x004e31b2`, `0x006aef34 = 1700.0`, `SLUS_202.28`
+/// `0x00267940:540`): total downward Y displacement in PS2 mm before setting `flag(148)`
+/// (`flag_work[4] |= 0x100000`) and despawning the stairwell water surface.
+pub const WATER_30_DRAIN_MAX_OFFSET_MM: f32 = 1_700.0;
+
+/// `SLUS_202.28` `Effect2/hh_class_water_30.c` `_Area_Info_List` (`0x00370390`) & retail
+/// `sh2pc.exe` (`0x0089c0e0`) — Blue Creek Apartments Pyramid Head Stairwell (`0x21`, `ap88`).
+pub const WATER_30_AREAS: [IndoorWaterAreaRect; 1] = [IndoorWaterAreaRect {
+    origin_mm: [98_750.0, -1_450.0, -100_850.0],
+    size_xz_mm: [3_000.0, 2_400.0],
+    pitch_mm: 150.0,
+    nx: 20,
+    nz: 16,
+}];
+
+/// Complete room spec for `HH_Class_Water_30` (`SLUS_202.28` `0x00267940`, `_water_30_list`
+/// `0x003708e8 = 0x21`, `sh2pc.exe` `0x004e2e60` / `0x0089c0e0`, `ap88` Pyramid Head Stairwell).
+///
+/// Texture slot `0x0b` (`HH_Class_Prefix_Water_30` `0x00267800`) loads `pic/effect/apstair00.tbn2`;
+/// lighting vectors `0x00370450 = [48,48,48]`, `0x00370460 = [64,64,64]`, `0x00370470 = [128,128,128,64]`,
+/// `amb_alpha = 64.0` (`0x00370480`), `light_alpha = 32.0` (`0x00370488`), UV scroll
+/// `degree = 40.0` (`0x0089c1d8`), `base_move = 8.0` (`0x0089c1d4`), `center = 0.0` (`0x0089c1dc`).
+pub const WATER_30_APART_STAIRWELL: IndoorWaterRoomSpec = IndoorWaterRoomSpec {
+    room_id: ROOM_APT_W_STAIRCASE_N,
+    areas: &WATER_30_AREAS,
+    texture_rel_path: "pic/effect/apstair00.tbn2",
+    light_base_rgb: [48.0, 48.0, 48.0],
+    amb_base_rgb: [64.0, 64.0, 64.0],
+    ambient_off_rgba: [19.0, 19.0, 19.0, 255.0],
+    specular_rgba: [128.0, 128.0, 128.0, 64.0],
+    cos_beta_min: WATER_30_COS_BETA_MIN,
+    amb_alpha: 64.0,
+    light_alpha: 32.0,
+    uv_scale_st: [1.0, 1.0],
+    uv_degree: 40.0,
+    uv_center: 0.0,
+    uv_base_move: 8.0,
+    cull_min_y_mm: None,
+};
+
+/// Deterministic 1:1 drain animation state for Blue Creek Stairwell `HH_Class_Water_30`
+/// (`SLUS_202.28` `0x00267940:534-549`, `sh2pc.exe` `0x004e317f..0x004e31d3`, `SH2-386`).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct StairwellWaterDrainState {
+    /// Cumulative downward Y displacement in PS2 mm (`0.0..=WATER_30_DRAIN_MAX_OFFSET_MM`).
+    pub y_offset_mm: f32,
+}
+
+impl StairwellWaterDrainState {
+    /// Resets the drain offset to `0.0` mm (flooded baseline).
+    pub fn reset(&mut self) {
+        self.y_offset_mm = 0.0;
+    }
+
+    /// Advances the stairwell drain animation by `dt_secs` when `flag(147)` (`draining`) is set
+    /// and `flag(148)` (`already_drained`) is clear.
+    ///
+    /// Returns `(y_offset_mm, finished_now)`, where `finished_now` is `true` on the step that
+    /// crosses `WATER_30_DRAIN_MAX_OFFSET_MM` (`1700.0` mm, raising `flag(148)`).
+    pub fn step(&mut self, dt_secs: f32, draining: bool, already_drained: bool) -> (f32, bool) {
+        if already_drained {
+            self.y_offset_mm = WATER_30_DRAIN_MAX_OFFSET_MM;
+            return (self.y_offset_mm, false);
+        }
+        if !draining {
+            self.y_offset_mm = 0.0;
+            return (0.0, false);
+        }
+        let dt = dt_secs.max(0.0);
+        self.y_offset_mm += WATER_30_DRAIN_SPEED_MM_PER_SEC * dt;
+        if self.y_offset_mm > WATER_30_DRAIN_MAX_OFFSET_MM {
+            self.y_offset_mm = WATER_30_DRAIN_MAX_OFFSET_MM;
+            return (self.y_offset_mm, true);
+        }
+        (self.y_offset_mm, false)
+    }
+}
 
 /// `SLUS_202.28` `Effect2/hh_class_water_10.c` `_Area_Info_List` (`0x0036f510`) — Final Boss Room (`0xBB`).
 pub const WATER_10_AREAS: [IndoorWaterAreaRect; 1] = [IndoorWaterAreaRect {

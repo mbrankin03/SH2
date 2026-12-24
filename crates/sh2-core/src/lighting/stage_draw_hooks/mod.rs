@@ -18,8 +18,9 @@ use crate::scenario::ScenarioKind;
 pub use dynamic_lights::{
     CameraTrackDirLightState, Ru21FireLightState, HOTEL2F_DYNAMIC_LIGHT_COLOR,
     HOTEL2F_DYNAMIC_LIGHT_DIR, LABYRINTH_TRACK_LIGHT_COLOR, RU21_FIRE_LIGHT_1_COLOR,
-    RU21_FIRE_LIGHT_2_COLOR, STAIRWELL_TRACK_LIGHT_COLOR, TOWN_EAST_DAY_LIGHT_COLOR,
-    TOWN_EAST_DAY_LIGHT_DIR,
+    RU21_FIRE_LIGHT_2_COLOR, RU73_ROOFTOP_AMBIENT_RGB, RU73_ROOFTOP_LIGHT_Y_THRESHOLD_MM,
+    RU73_STAIRWELL_AMBIENT_RGB, RU73_STAIRWELL_DIR_LIGHT_2_COLOR, RU73_STAIRWELL_DIR_LIGHT_2_DIR,
+    STAIRWELL_TRACK_LIGHT_COLOR, TOWN_EAST_DAY_LIGHT_COLOR, TOWN_EAST_DAY_LIGHT_DIR,
 };
 pub use stage_fog::{
     evaluate_ca_forest_fog, evaluate_cb_town_east_fog, evaluate_cd_toluca_lake_fog,
@@ -60,6 +61,10 @@ pub const MAP_ID_RR91: u32 = 0x000c_005b;
 
 /// Packed `NowMapId` for Angela's burning staircase `ru21` (`0x000d_0015`, `sh2pc.exe` `0x00575670`).
 pub const MAP_ID_RU21: u32 = 0x000d_0015;
+
+/// Packed `NowMapId` for Lakeview Hotel Final Boss rooftop `ru73` (`0x000d_0049`, `sh2pc.exe`
+/// `stg_end_recovery` `0x00440660`, `SH2-387`).
+pub const MAP_ID_RU73: u32 = 0x000d_0049;
 
 /// Cutscene `demo_id` (`0x53 = 83`) enabling the `ru21` 2D glow/blur post-filter (`sh2pc.exe`
 /// `0x005755ce`, `0x004782e0(64, 64)`).

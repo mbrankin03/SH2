@@ -400,12 +400,23 @@ fn act1_apartments_golden_path_all_four_riddle_difficulties() {
         assert_eq!((spawns[1].kind, spawns[1].sub_type), (0x0200, 13));
 
         h.run(12, 7, &[]);
-        assert!(h.flags.get(147) && h.flags.get(148));
+        assert!(
+            h.flags.get(147) && !h.flags.get(148),
+            "S12 #7 sets flag(147) to start HH_Class_Water_30 drain; flag(148) rises when drained"
+        );
         assert!(
             !h.flags.get(149),
             "flag(149) is set by Room 0x21 all-time hook, not S12 #7"
         );
         assert_eq!(h.prog.scripted_enemy_despawns().len(), 1);
+        // Simulate `HH_Class_Water_30` draining `1700.0` mm at `150.0` mm/s -> raises `flag(148)`.
+        let mut drain = sh2_core::effects::StairwellWaterDrainState::default();
+        let (_, finished_mid) = drain.step(5.0, h.flags.get(147), h.flags.get(148));
+        assert!(!finished_mid);
+        let (y_end, finished_end) = drain.step(7.0, h.flags.get(147), h.flags.get(148));
+        assert!(finished_end);
+        assert_eq!(y_end, sh2_core::effects::WATER_30_DRAIN_MAX_OFFSET_MM);
+        h.flags.set(148, true);
         // Verify Room 0x21 all-time hook (`0x005964d7..0x005964f4`) raises `flag(149)` on `flag(148)`.
         let mut disp = StageEventDispatcher::default();
         let mut rng = Sh2Rng::new(1);

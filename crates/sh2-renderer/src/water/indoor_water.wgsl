@@ -41,8 +41,10 @@ struct IndoorWaterUniforms {
     /// x = water_quality_mode (0=ClassicPs2, 1=EnhancedEdition, 2=NativeEnhanced),
     /// y = dudv_uv_add (`frac(timer_ms * 0.00005)`), z = dudv_scale (`0.01`), w = dudv_spec_scale (`0.009` / `0.04`).
     enhance_params: vec4<f32>,
-    /// x = spec_mult (`0.05` Hotel), y = spec_uv_mult (`0.45` Hotel), z = shoreline_depth_mm (`150.0`), w = unused.
+    /// x = spec_mult (`0.05` Hotel), y = spec_uv_mult (`0.45` Hotel), z = shoreline_depth_mm (`150.0`), w = cos_beta_min.
     caustics_and_shore: vec4<f32>,
+    /// xyz = dynamic surface translation in PS2 mm (e.g. `HH_Class_Water_30` `ap88` drain descent).
+    surface_offset_mm: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> u_water: IndoorWaterUniforms;
@@ -88,7 +90,11 @@ fn linearize_view_z(ndc_xy: vec2<f32>, ndc_z: f32) -> f32 {
 @vertex
 fn vs_main(in: VertexInput) -> VertexOutput {
     var out: VertexOutput;
-    let world = vec3<f32>(in.position.x, in.position.y + in.wave_height_mm, in.position.z);
+    let world = vec3<f32>(
+        in.position.x + u_water.surface_offset_mm.x,
+        in.position.y + in.wave_height_mm + u_water.surface_offset_mm.y,
+        in.position.z + u_water.surface_offset_mm.z,
+    );
     let clip = u_water.view_proj * vec4<f32>(world, 1.0);
 
     // Exact `SLUS_202.28` `HH_ClassWrapper_SpotLight_ColorRatio_Calculator` (`0x00269840`, lines 536-547):

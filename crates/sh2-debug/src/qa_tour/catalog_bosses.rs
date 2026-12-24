@@ -111,9 +111,11 @@ const BOSS_TWIN_PH_SPAWNS: &[ScriptedEnemySpawn] = &[
 const TWIN_PH_BOSS_JAMES_POSE: ([f32; 3], f32) = ([-20_022.0, -25.0, 21_740.25], 0.0);
 
 /// Lakeview Hotel Roof (`ru73`) rooftop arena entry James pose facing Mary/Maria Final Boss,
-/// decoded from `sh2pc.exe` `stage_end_recovery` `pos_list` (`0x007b0ac0` + `0x52`:
-/// `x = 56400.0`, `y = -15600.0`, `z = 56000.0`).
-const MARY_FINAL_BOSS_JAMES_POSE: ([f32; 3], f32) = ([56_400.0, -15_600.0, 56_000.0], 0.0);
+/// placed at the exact retail rooftop floor altitude `y = -16005.0` mm (`sh2pc.exe`
+/// `stage_end_recovery` `0x0043ff93 = 0xc67a1400` and live `sh2-retail-bridge` warp verification),
+/// so `ru74.map` pre-fight bed overlay (`0x00440a51`: `y > -16000.0`) hides cleanly and rooftop
+/// storm lighting (`0x0044073d`: `y <= -16000.0`) engages (`SH2-387`).
+const MARY_FINAL_BOSS_JAMES_POSE: ([f32; 3], f32) = ([56_400.0, -16_005.0, 56_000.0], 0.0);
 
 /// Lakeview Hotel Roof Mary/Maria Final Boss (`0x0206`, `id = 0x11`, `sub_type = 0`) exact spawn
 /// from `sh2pc.exe` `stage_end_recovery` `ev_prog[1]` (`CharaWorkCreate` `0x0048f890`:

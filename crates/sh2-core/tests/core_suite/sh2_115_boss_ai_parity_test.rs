@@ -85,10 +85,17 @@ fn test_ph_stairwell_timer_damage_acceleration_and_siren_clear() {
         1
     );
     let events = AiBossEvents {
+        ph_battle_end_started: true,
         ph_battle_end_complete: true,
         ..Default::default()
     };
     scenario.apply_boss_events(&events);
+    // `enREDCtrlBattleEnd` case 0 (`0x10000`) -> `flag(144)` (`ev_prog[6]` siren `0x2716`);
+    // case 9 (`0x40000`) -> `flag(146)` (`ev_prog[7]` water drain `0x4a4f`/`0x3e95` + `flag(147)`).
+    assert!(scenario.flags.get(144));
+    assert!(scenario.flags.get(146));
+    // Once `HH_Class_Water_30` drains `1700.0` mm, `act1_apply_ph_battle_end` raises `148` & `526`.
+    sh2_core::events::stages_act1::act1_apply_ph_battle_end(&mut scenario.flags);
     assert!(scenario.flags.get(148));
     assert!(scenario.flags.get(526));
     assert_eq!(

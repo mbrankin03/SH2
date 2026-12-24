@@ -345,3 +345,30 @@ fn stage_fog_controllers_ob01_ca_cb_cd_golden_vectors() {
         Some(50_000.0)
     );
 }
+
+#[test]
+fn sh2_387_ru73_rooftop_vs_stairwell_predraw_lighting_matches_sh2pc_00440660() {
+    let mut state = StageDrawHookState::default();
+
+    // Rooftop arena (`cam_y <= -16000.0`, `0x00440755`): storm ambient `0.55`, no stairwell dir light 2.
+    let roof_in = StagePreDrawInput {
+        packed_map_id: MAP_ID_RU73,
+        cam_pos_mm: [58_173.0, -16_737.5, 56_254.0],
+        ..Default::default()
+    };
+    let roof_out = evaluate_stage_predraw_hooks(&mut state, &roof_in);
+    assert_eq!(roof_out.ambient_override, Some(RU73_ROOFTOP_AMBIENT_RGB));
+    assert!(roof_out.dir_lights[2].is_none());
+
+    // Lower metal stairwell (`cam_y > -16000.0`, `0x00440814`): ambient `0.725` + dir light 2 (`1.7`).
+    let stair_in = StagePreDrawInput {
+        packed_map_id: MAP_ID_RU73,
+        cam_pos_mm: [62_267.0, -2_515.6, 59_731.0],
+        ..Default::default()
+    };
+    let stair_out = evaluate_stage_predraw_hooks(&mut state, &stair_in);
+    assert_eq!(stair_out.ambient_override, Some(RU73_STAIRWELL_AMBIENT_RGB));
+    let dl2 = stair_out.dir_lights[2].expect("ru73 stairwell dir light 2");
+    assert_eq!(dl2.direction, RU73_STAIRWELL_DIR_LIGHT_2_DIR);
+    assert_eq!(dl2.color, RU73_STAIRWELL_DIR_LIGHT_2_COLOR);
+}

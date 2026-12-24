@@ -6,7 +6,7 @@ use sh2_core::effects::{
     hotel_water_override, indoor_water_spec_for_room, water_base_uv_offset, water_dudv_uv_addition,
     water_room_profile, TolucaLakeWaterSim, FOREST_WATER_DEFAULT_SPOTLIGHT_RGB,
     LAKE_WATER_AMBIENT_RGBA, LAKE_WATER_GRID_SPACING_MM, LAKE_WATER_LIGHT_ALPHA,
-    LAKE_WATER_LIGHT_BASE_RGB, LAKE_WATER_LIGHT_DIR, ROOM_TOWN_LAKE,
+    LAKE_WATER_LIGHT_BASE_RGB, LAKE_WATER_LIGHT_DIR, ROOM_APT_W_STAIRCASE_N, ROOM_TOWN_LAKE,
     WATER_SHORELINE_DEPTH_EXTERIOR_MM, WATER_WORLD_SCALE,
 };
 use sh2_renderer::fog::FogUniforms;
@@ -131,11 +131,12 @@ pub(super) fn update_toluca_lake_water(
 }
 
 /// Uploads the active indoor water room's `_Area_Info_List` mesh, retail `.tbn2` texture, and
-/// per-frame uniforms (`HH_Class_Water_01, 03..09, 10..15`, `SH2-394`).
+/// per-frame uniforms (`HH_Class_Water_01, 03..09, 10..15, 30`, `SH2-394`, `SH2-386`).
 pub(super) fn update_indoor_room_water(
     state: &mut AppState,
     water_room_id: u32,
     player_pos: glam::Vec3,
+    dt_secs: f32,
     effective_fog: &FogUniforms,
 ) {
     let Some(spec) = indoor_water_spec_for_room(water_room_id) else {
@@ -146,6 +147,37 @@ pub(super) fn update_indoor_room_water(
     if !spec.is_visible_for_player_y(player_pos.y) {
         state.render_ctx.disable_indoor_water();
         return;
+    }
+
+    // Blue Creek Stairwell (`ap88`, `HH_Class_Water_30`, `SLUS_202.28` `0x00267940:534-549`,
+    // `sh2pc.exe` `0x004e317f..0x004e31d3`): while `flag(148)` (`0x100000`) is clear, render the
+    // flooded stairwell surface; once `flag(147)` (`0x80000`) is set, lower Y by `150.0` mm/s up
+    // to `1700.0` mm and then raise `flag(148)` + `flag(526)` to unlock stairwell descent.
+    let mut surface_y_offset_mm = 0.0_f32;
+    if spec.room_id == ROOM_APT_W_STAIRCASE_N {
+        let already_drained = state.sim_core.scenario.has_flag(148);
+        if already_drained {
+            state.ap88_water_drain.step(0.0, false, true);
+            state.render_ctx.disable_indoor_water();
+            return;
+        }
+        let draining = state.sim_core.scenario.has_flag(147);
+        let (y_off, finished_now) = state
+            .ap88_water_drain
+            .step(dt_secs, draining, already_drained);
+        if finished_now {
+            state.sim_core.scenario.set_flag(148);
+            state.sim_core.scenario.set_flag(526);
+            if let Some(ref mut bank) = state.audio_bank {
+                bank.stop_looping_se_id(0x2716);
+                bank.stop_spatial_se(0x2716);
+            }
+            let mut stop_actions = Vec::new();
+            state.se_pool.stop(0x2716, &mut stop_actions);
+            state.render_ctx.disable_indoor_water();
+            return;
+        }
+        surface_y_offset_mm = y_off;
     }
 
     let video_cfg = &state.menu_ctrl.options_menu.original_config.video;
@@ -234,6 +266,7 @@ pub(super) fn update_indoor_room_water(
     ];
     uniforms.fog_and_uv[0] = effective_fog.fog_near;
     uniforms.fog_and_uv[1] = effective_fog.fog_far;
+    uniforms.surface_offset_mm[1] = surface_y_offset_mm;
 
     state.render_ctx.update_indoor_water(uniforms);
 }

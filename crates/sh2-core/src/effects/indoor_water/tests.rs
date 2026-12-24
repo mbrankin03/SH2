@@ -237,3 +237,32 @@ fn golden_shoreline_alpha_smoothstep_boundaries() {
     assert_eq!(shoreline_alpha_factor(1400.0, 1000.0, 400.0), 1.0);
     assert!((shoreline_alpha_factor(1075.0, 1000.0, 150.0) - 0.5).abs() < 1e-6);
 }
+
+#[test]
+fn golden_sh2_386_water_30_apart_stairwell_spec_and_drain() {
+    let spec = indoor_water_spec_for_room(ROOM_APT_W_STAIRCASE_N)
+        .expect("ap88 ROOM_APT_W_STAIRCASE_N (0x21) must have HH_Class_Water_30 spec");
+    assert_eq!(spec.texture_rel_path, "pic/effect/apstair00.tbn2");
+    assert_eq!(spec.areas.len(), 1);
+    assert_eq!(spec.areas[0].origin_mm, [98_750.0, -1_450.0, -100_850.0]);
+    assert_eq!(spec.areas[0].size_xz_mm, [3_000.0, 2_400.0]);
+    assert_eq!(spec.areas[0].pitch_mm, 150.0);
+    assert_eq!((spec.areas[0].nx, spec.areas[0].nz), (20, 16));
+    assert_eq!(spec.light_base_rgb, [48.0, 48.0, 48.0]);
+    assert_eq!(spec.amb_base_rgb, [64.0, 64.0, 64.0]);
+    assert_eq!(spec.specular_rgba, [128.0, 128.0, 128.0, 64.0]);
+    assert_eq!(spec.cos_beta_min, WATER_30_COS_BETA_MIN);
+
+    let mut drain = StairwellWaterDrainState::default();
+    assert_eq!(drain.step(1.0, false, false), (0.0, false));
+    let (y1, done1) = drain.step(4.0, true, false);
+    assert!((y1 - 600.0).abs() < 1e-4);
+    assert!(!done1);
+    let (y2, done2) = drain.step(8.0, true, false);
+    assert_eq!(y2, WATER_30_DRAIN_MAX_OFFSET_MM);
+    assert!(done2);
+    assert_eq!(
+        drain.step(1.0, true, true),
+        (WATER_30_DRAIN_MAX_OFFSET_MM, false)
+    );
+}

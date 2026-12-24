@@ -291,9 +291,11 @@ pub(super) fn tick_blue_creek_bespoke(
             true
         }
         // Stage 12 #7 (`0x00596310`): Blue Creek Stairwell post-boss PH retreat & water drain.
-        // Retail `0x005963d5` sets `flag(147)` (`0x1f7a9f0 |= 0x80000`) and `0x0059634a` sets
-        // `flag(148)` (`0x1f7a9f0 |= 0x100000`). `flag(149)` is raised separately by the Room
-        // `0x21` all-time hook (`0x005964d7..0x005964f4`) when `flag(148) && !flag(149)`.
+        // Retail `0x005963d5` sets `flag(147)` (`0x1f7a9f0 |= 0x80000`), triggering `HH_Class_Water_30`
+        // (`SLUS_202.28` `0x00267940:534`, `sh2pc.exe` `0x004e317f`) to drain the flooded stairwell
+        // at `150.0` mm/s down to `1700.0` mm before raising `flag(148)` (`0x1f7a9f0 |= 0x100000`).
+        // `flag(149)` is raised separately by the Room `0x21` all-time hook (`0x005964d7..0x005964f4`)
+        // when `flag(148) && !flag(149)`.
         (12, 7) => {
             out.scripted_enemy_despawns.push(ScriptedEnemyDespawn {
                 kind: 0x0208,
@@ -301,9 +303,7 @@ pub(super) fn tick_blue_creek_bespoke(
             });
             out.sound_effects.push(0x4a4f);
             out.sound_effects.push(0x3e95);
-            out.stop_sound_effects.push(SE_STAIR_WATER_DRAIN);
             flags.set(147, true);
-            flags.set(148, true);
             out.finished = true;
             true
         }

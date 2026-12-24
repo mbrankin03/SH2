@@ -98,6 +98,7 @@ pub(super) fn step_cutscene_player(
         let mut closet_gunshot_ray: Option<(glam::Vec3, glam::Vec3)> = None;
         let mut clock_push_se_to_play: Option<u32> = None;
         let mut demo_is_active = false;
+        let enable_sh2ee_world_fixes = state.configured_sh2ee_world_fixes();
 
         if let Some(ref mut session) = state.drama_demo_session {
             demo_is_active = true;
@@ -147,6 +148,35 @@ pub(super) fn step_cutscene_player(
                 Some(session.player.msg_frame.max(session.player.scene_frame)),
                 &mut state.sim_core.scenario.flags,
             );
+            // SH2:EE `EddieLauraCutscene.cpp` (`0x0059179E`, `0x004A1F36`) & `MariaCutsceneReplacement.cpp`
+            // (`0x00504E00`, `0x0050DB13`) continuity hooks, gated on `enable_sh2ee_world_fixes`.
+            let eddie_laura = sh2_core::cutscene::evaluate_eddie_laura_cutscene(
+                session.player.info.demo_no,
+                session.player.scene_frame,
+                session.player.total_frames() as f32,
+                enable_sh2ee_world_fixes,
+            );
+            if eddie_laura.active
+                && !enable_sh2ee_world_fixes
+                && session.player.scene_frame >= eddie_laura.effective_max_frame
+            {
+                session.player.skip();
+            }
+            let ps2_room_id =
+                sh2_core::fog::room_id_from_stage_code(&state.sim_core.scenario.current_room);
+            let maria_rep = sh2_core::cutscene::evaluate_maria_cutscene_replacement(
+                session.player.info.demo_no,
+                ps2_room_id,
+                true,
+                enable_sh2ee_world_fixes,
+            );
+            if maria_rep.use_dmr_glb_replacement {
+                tracing::trace!(
+                    "SH2:EE MariaCutsceneReplacement active (demo={}, room={:#x})",
+                    session.player.info.demo_no,
+                    ps2_room_id
+                );
+            }
             if session.player.pending_voice_trigger {
                 session.player.pending_voice_trigger = false;
                 if let Some(afs_idx) = session.player.info.voice_afs_index() {

@@ -425,6 +425,25 @@ pub(crate) fn update_atmosphere_fog_uniforms(
         );
     }
 
+    // Apply SH2:EE `ObservationDeckFogFix.cpp` (`25..72`) ultrawide X-wrap (`[-24500, 24500]`)
+    // and `300 mm` border alpha fade on Observation Deck (`ob01`, `R_OBSV_DECK_ID = 2`) when
+    // `enable_sh2ee_world_fixes` is enabled (strictly no-op in Vanilla PS2 mode).
+    if ps2_room_id == sh2_core::fog::R_OBSV_DECK_ID && enable_sh2ee_world_fixes {
+        let (_min_x, _max_x) = sh2_core::cutscene::observation_deck_fog_bounds_x();
+        let min_z = active_fog_anchor.z - active_area_mm;
+        let max_z = active_fog_anchor.z + active_area_mm;
+        for p in &mut state.fog_particle_scratch {
+            p.world_pos_radius[0] =
+                sh2_core::cutscene::observation_deck_wrap_particle_x(p.world_pos_radius[0]);
+            p.color_alpha[3] *= sh2_core::cutscene::observation_deck_border_alpha_factor(
+                p.world_pos_radius[0],
+                p.world_pos_radius[2],
+                min_z,
+                max_z,
+            );
+        }
+    }
+
     state
         .render_ctx
         .update_fog_particles(&state.fog_particle_scratch);

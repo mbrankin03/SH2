@@ -270,8 +270,15 @@ pub fn audit_all_door_transitions(
                 })
                 .as_ref();
 
+            // Toluca Lake (`STAGE_LAKE_ID = 38`, `stg_boat.c`) open-water rowboat rooms (`cd05`
+            // event `#0` lake launch and `cd11`, which has no `.cld` on disk) float on the lake
+            // water surface rather than walkable `.cld` land triangles (walkable dock tiles
+            // `cd01`/`cd02`/`cd06` remain strictly floor-checked).
+            let is_toluca_lake_open_water = dest_stage_id == sh2_core::campaign::STAGE_LAKE_ID
+                && matches!(manifest.room_id.as_str(), "cd05" | "cd11");
             let (cld_loaded, floor_valid, sampled_floor_y_mm, within_step_snap) = if dest_stage_id
                 == STAGE_END_DOG_ID
+                || is_toluca_lake_open_water
             {
                 (true, true, None, true)
             } else if let Some(world) = cld_opt {

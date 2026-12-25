@@ -10,6 +10,7 @@ use sh2_core::combat::{
     SPEC_ABSTRACT_DADDY, SPEC_FLESH_LIPS, SPEC_MARY_BOSS, SPEC_MARY_MOTH_SWARM, SPEC_PYRAMID_HEAD,
 };
 
+use super::check_ai_invariants;
 use super::report::CombatAuditEntry;
 
 const DT: f32 = 1.0 / 60.0;
@@ -22,25 +23,6 @@ pub fn run_core_combat_scenarios() -> Vec<CombatAuditEntry> {
         scenario_shotgun_and_melee_invariants(),
         scenario_grapple_coupling_and_breakout(),
     ]
-}
-
-fn check_ai_invariants(ai: &AiSubsystem, notes: &mut Vec<String>) -> bool {
-    for e in &ai.enemies {
-        if !e.position().is_finite() || !e.yaw().is_finite() || !e.stats().health.is_finite() {
-            notes.push(format!("non-finite enemy state for {:?}", e.species()));
-            return false;
-        }
-        if !matches!(e.species(), EnemySpecies::RoomInsect)
-            && e.is_attacking() != e.active_attack_id().is_some()
-        {
-            notes.push(format!(
-                "is_attacking() desynced from active_attack_id() for {:?}",
-                e.species()
-            ));
-            return false;
-        }
-    }
-    true
 }
 
 fn scenario_auto_aim_and_cycling() -> CombatAuditEntry {

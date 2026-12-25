@@ -44,7 +44,7 @@ pub fn run_cutscene_sweep(config: &CutsceneSweepConfig) -> Result<CutsceneSweepS
         ));
     }
 
-    let entries = audit_all_cutscenes_playback(&resolver, config.enable_gpu_check);
+    let entries = audit_all_cutscenes_playback(&resolver, config.enable_gpu_check)?;
     let passed_count = entries.iter().filter(|e| e.passed).count();
     let failed_count = entries.len().saturating_sub(passed_count);
     let total_ticks_simulated: usize = entries.iter().map(|e| e.ticks_simulated).sum();

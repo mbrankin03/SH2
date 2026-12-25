@@ -4,6 +4,7 @@ use std::fmt;
 use std::fs;
 use std::path::Path;
 
+use crate::stage_sweep::report::escape_html;
 use serde::{Deserialize, Serialize};
 use sh2_core::cutscene::DramaDemoPlayInfo;
 
@@ -148,7 +149,7 @@ pub fn write_cutscene_sweep_reports(
         rows.push_str(&format!(
             "<tr class=\"{cls}\"><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{:.2}..{:.2}</td><td>{status}</td><td>{}</td></tr>\n",
             e.demo_no,
-            e.id,
+            escape_html(&e.id),
             e.dds_total_frames,
             e.actor_count,
             e.ticks_simulated,
@@ -156,7 +157,7 @@ pub fn write_cutscene_sweep_reports(
             e.subtitle_window_count,
             e.fade_min,
             e.fade_max,
-            e.notes.join("; ")
+            escape_html(&e.notes.join("; "))
         ));
     }
 

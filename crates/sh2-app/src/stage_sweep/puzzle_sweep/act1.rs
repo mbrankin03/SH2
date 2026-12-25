@@ -2,46 +2,17 @@
 //! Grandfather Clock, 5-Slot Coin Cabinet, W2F Safe Dial, Hospital 3F Corridor Keypad, and
 //! Hospital 2F Louise's 4-Lock Box.
 
-use sh2_core::config::{ActionDifficulty, RiddleDifficulty};
+use sh2_core::config::RiddleDifficulty;
 use sh2_core::events::{
-    format_carbon_box_code, format_wallet_safe_code, init_new_game, is_clock_solved,
-    is_coin_desk_solved, place_coin_in_desk, step_clock_needles, step_safe_dial, try_open_safe,
-    use_key_on_hospital_box, verify_hospital_box_keypad, verify_hospital_box_wheels,
-    verify_hospital_corridor_keypad, ClearData, EventFlags, MessageInsertState, PuzzleState,
-    Sh2Rng, PROG_KEY_LEFT, PZ_BOX_CODE, PZ_SAFE_CODE, PZ_WHEEL, PZ_WHEEL_GOAL,
+    format_carbon_box_code, format_wallet_safe_code, is_clock_solved, is_coin_desk_solved,
+    place_coin_in_desk, step_clock_needles, step_safe_dial, try_open_safe, use_key_on_hospital_box,
+    verify_hospital_box_keypad, verify_hospital_box_wheels, verify_hospital_corridor_keypad,
+    MessageInsertState, PROG_KEY_LEFT, PZ_BOX_CODE, PZ_SAFE_CODE, PZ_WHEEL, PZ_WHEEL_GOAL,
 };
 use sh2_core::inventory::InventoryManager;
 
+use super::make_riddle_state;
 use super::report::PuzzleAuditEntry;
-
-fn make_state(riddle: RiddleDifficulty, seed: u32) -> (EventFlags, PuzzleState, Sh2Rng) {
-    let mut flags = EventFlags::default();
-    let mut puzzle = PuzzleState::default();
-    let mut rng = Sh2Rng::new(seed);
-    let clear = if riddle == RiddleDifficulty::Extra {
-        ClearData {
-            endings_seen: 0x07,
-            cleared_levels: 0x80,
-            clear_count: 3,
-        }
-    } else {
-        ClearData::default()
-    };
-    let req_riddle = if riddle == RiddleDifficulty::Extra {
-        RiddleDifficulty::Hard
-    } else {
-        riddle
-    };
-    let _ = init_new_game(
-        &mut flags,
-        &mut puzzle,
-        &mut rng,
-        req_riddle,
-        ActionDifficulty::Normal,
-        clear,
-    );
-    (flags, puzzle, rng)
-}
 
 /// Runs all 5 Act 1 puzzle audits for `riddle`.
 pub fn audit_act1_puzzles(riddle: RiddleDifficulty) -> Vec<PuzzleAuditEntry> {
@@ -55,7 +26,7 @@ pub fn audit_act1_puzzles(riddle: RiddleDifficulty) -> Vec<PuzzleAuditEntry> {
 }
 
 fn audit_grandfather_clock(riddle: RiddleDifficulty) -> PuzzleAuditEntry {
-    let (_flags, mut puzzle, _rng) = make_state(riddle, 0x101);
+    let (_flags, mut puzzle, _rng) = make_riddle_state(riddle, 0x101);
     let mut notes = Vec::new();
     let rejected_initial = !is_clock_solved(&puzzle);
     if !rejected_initial {
@@ -90,7 +61,7 @@ fn audit_grandfather_clock(riddle: RiddleDifficulty) -> PuzzleAuditEntry {
 }
 
 fn audit_coin_cabinet(riddle: RiddleDifficulty) -> PuzzleAuditEntry {
-    let (mut flags, _puzzle, _rng) = make_state(riddle, 0x202);
+    let (mut flags, _puzzle, _rng) = make_riddle_state(riddle, 0x202);
     let mut inv = InventoryManager::new();
     inv.item_get_now(50); // Snake
     inv.item_get_now(51); // Old Man
@@ -145,7 +116,7 @@ fn audit_coin_cabinet(riddle: RiddleDifficulty) -> PuzzleAuditEntry {
 }
 
 fn audit_w2f_safe_dial(riddle: RiddleDifficulty) -> PuzzleAuditEntry {
-    let (mut flags, mut puzzle, _rng) = make_state(riddle, 0x303);
+    let (mut flags, mut puzzle, _rng) = make_riddle_state(riddle, 0x303);
     let mut inv = InventoryManager::new();
     let mut inserts = MessageInsertState::default();
     let mut notes = Vec::new();
@@ -206,7 +177,7 @@ fn audit_w2f_safe_dial(riddle: RiddleDifficulty) -> PuzzleAuditEntry {
 }
 
 fn audit_hospital_3f_keypad(riddle: RiddleDifficulty) -> PuzzleAuditEntry {
-    let (mut flags, _puzzle, _rng) = make_state(riddle, 0x404);
+    let (mut flags, _puzzle, _rng) = make_riddle_state(riddle, 0x404);
     let mut notes = Vec::new();
 
     let wrong_code = match riddle {
@@ -245,7 +216,7 @@ fn audit_hospital_3f_keypad(riddle: RiddleDifficulty) -> PuzzleAuditEntry {
 }
 
 fn audit_hospital_2f_box(riddle: RiddleDifficulty) -> PuzzleAuditEntry {
-    let (mut flags, mut puzzle, mut rng) = make_state(riddle, 0x505);
+    let (mut flags, mut puzzle, mut rng) = make_riddle_state(riddle, 0x505);
     let mut inv = InventoryManager::new();
     let mut inserts = MessageInsertState::default();
     let mut notes = Vec::new();

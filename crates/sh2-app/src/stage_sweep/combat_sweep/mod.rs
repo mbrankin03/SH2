@@ -12,7 +12,33 @@ pub mod scenarios;
 use std::path::PathBuf;
 use std::time::Instant;
 
+use sh2_core::ai::creatures::EnemySpecies;
+use sh2_core::ai::AiSubsystem;
+
 pub use report::{write_combat_sweep_reports, CombatAuditEntry, CombatSweepSummary};
+
+/// Shared per-tick invariant check across all combat and boss scenarios:
+/// verifies finite position/yaw/HP and `is_attacking() == active_attack_id().is_some()` for all
+/// creatures with `SH2_ATTACK_LIST` IDs (`RoomInsect` has `active_attack_id() == None` by design
+/// because Mary's moth swarm uses `SPEC_MARY_MOTH_SWARM` directly).
+pub(crate) fn check_ai_invariants(ai: &AiSubsystem, notes: &mut Vec<String>) -> bool {
+    for e in &ai.enemies {
+        if !e.position().is_finite() || !e.yaw().is_finite() || !e.stats().health.is_finite() {
+            notes.push(format!("non-finite enemy state for {:?}", e.species()));
+            return false;
+        }
+        if !matches!(e.species(), EnemySpecies::RoomInsect)
+            && e.is_attacking() != e.active_attack_id().is_some()
+        {
+            notes.push(format!(
+                "is_attacking() desynced from active_attack_id() for {:?}",
+                e.species()
+            ));
+            return false;
+        }
+    }
+    true
+}
 
 /// Configuration for [`run_combat_sweep`].
 #[derive(Debug, Clone)]

@@ -4,6 +4,7 @@ use std::fmt;
 use std::fs;
 use std::path::Path;
 
+use crate::stage_sweep::report::escape_html;
 use serde::{Deserialize, Serialize};
 
 /// Single save/load or ending audit record emitted by `--save-ending-sweep`.
@@ -90,10 +91,10 @@ pub fn write_save_ending_sweep_reports(
         let cls = if e.passed { "pass" } else { "fail" };
         rows.push_str(&format!(
             "<tr class=\"{cls}\"><td>{}</td><td>{}</td><td>{}</td><td>{status}</td><td>{}</td></tr>\n",
-            e.case_id,
-            e.title,
-            e.detail,
-            e.notes.join("; ")
+            escape_html(&e.case_id),
+            escape_html(&e.title),
+            escape_html(&e.detail),
+            escape_html(&e.notes.join("; "))
         ));
     }
 

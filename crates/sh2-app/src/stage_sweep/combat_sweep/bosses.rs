@@ -6,6 +6,7 @@ use sh2_core::ai::creatures::EnemySpecies;
 use sh2_core::ai::{AiBossEvents, AiSubsystem};
 use sh2_core::combat::{ATK_HUNTING_RIFLE, ATK_SHOTGUN};
 
+use super::check_ai_invariants;
 use super::report::CombatAuditEntry;
 
 const DT: f32 = 1.0 / 60.0;
@@ -20,25 +21,6 @@ pub fn run_all_boss_scenarios() -> Vec<CombatAuditEntry> {
         boss_twin_pyramid_heads(),
         boss_mary_final_roof(),
     ]
-}
-
-fn check_boss_invariants(ai: &AiSubsystem, notes: &mut Vec<String>) -> bool {
-    for e in &ai.enemies {
-        if !e.position().is_finite() || !e.yaw().is_finite() || !e.stats().health.is_finite() {
-            notes.push(format!("non-finite boss state for {:?}", e.species()));
-            return false;
-        }
-        if !matches!(e.species(), EnemySpecies::RoomInsect)
-            && e.is_attacking() != e.active_attack_id().is_some()
-        {
-            notes.push(format!(
-                "boss {:?} is_attacking() != active_attack_id().is_some()",
-                e.species()
-            ));
-            return false;
-        }
-    }
-    true
 }
 
 fn merge_events(dst: &mut AiBossEvents, src: AiBossEvents) {
@@ -71,12 +53,14 @@ fn boss_pyramid_head_stairwell() -> CombatAuditEntry {
     for t in 0..14_000 {
         ai.update(Vec3::ZERO, 0.0, true, false, true, DT);
         ticks += 1;
-        if !check_boss_invariants(&ai, &mut notes) {
+        if !check_ai_invariants(&ai, &mut notes) {
             invariants_ok = false;
             break;
         }
         if t % 30 == 0 {
             ai.apply_hit_to_enemy(0, shotgun, [0.0, 1.0]);
+        } else {
+            ai.enemies[0].stats_mut().reset_multi_hit_if_idle();
         }
         merge_events(&mut events, ai.consume_boss_events());
         if events.ph_battle_end_started || events.ph_battle_end_complete {
@@ -117,12 +101,14 @@ fn boss_flesh_lips_hospital() -> CombatAuditEntry {
     for t in 0..24_000 {
         ai.update(Vec3::ZERO, 0.0, true, false, true, DT);
         ticks += 1;
-        if !check_boss_invariants(&ai, &mut notes) {
+        if !check_ai_invariants(&ai, &mut notes) {
             invariants_ok = false;
             break;
         }
-        if t % 10 == 0 && t >= 60 && ai.enemies[0].stats().health > 0.0 {
+        if t % 15 == 0 && t >= 60 && ai.enemies[0].stats().health > 0.0 {
             ai.apply_hit_to_enemy(0, rifle, [0.0, 1.0]);
+        } else {
+            ai.enemies[0].stats_mut().reset_multi_hit_if_idle();
         }
         merge_events(&mut events, ai.consume_boss_events());
         if events.flesh_lips_battle_cleared {
@@ -130,10 +116,10 @@ fn boss_flesh_lips_hospital() -> CombatAuditEntry {
         }
     }
 
-    let goal_ok = events.flesh_lips_battle_cleared || ai.enemies[0].is_dead();
+    let goal_ok = events.flesh_lips_battle_cleared;
     if !goal_ok {
         notes.push(format!(
-            "Flesh Lips did not die / clear battle (hp={:.1})",
+            "Flesh Lips did not emit flesh_lips_battle_cleared (hp={:.1})",
             ai.enemies[0].stats().health
         ));
     }
@@ -150,6 +136,7 @@ fn boss_flesh_lips_hospital() -> CombatAuditEntry {
 fn boss_abstract_daddy_labyrinth() -> CombatAuditEntry {
     let mut notes = Vec::new();
     let mut ai = AiSubsystem::default();
+    // Subtype 6 = Labyrinth boss encounter (`enPAPInitData` `SLUS 0x0015a060`: `is_boss = true`)
     ai.spawn_enemy_with_variant(
         EnemySpecies::AbstractDaddy,
         300,
@@ -157,7 +144,7 @@ fn boss_abstract_daddy_labyrinth() -> CombatAuditEntry {
         std::f32::consts::PI,
         sh2_core::ai::EnemySpawnVariant {
             is_dark_nurse: false,
-            sub_type: 0,
+            sub_type: 6,
             raw_kind: 0x204,
         },
     );
@@ -166,15 +153,19 @@ fn boss_abstract_daddy_labyrinth() -> CombatAuditEntry {
     let mut invariants_ok = true;
     let mut ticks = 0usize;
 
-    for t in 0..3600 {
-        ai.update(Vec3::ZERO, 0.0, true, false, true, DT);
+    for t in 0..7200 {
+        let e_pos = ai.enemies[0].position();
+        let kite_player = Vec3::new(e_pos.x, 0.0, e_pos.z - 3000.0);
+        ai.update(kite_player, 0.0, true, false, true, DT);
         ticks += 1;
-        if !check_boss_invariants(&ai, &mut notes) {
+        if !check_ai_invariants(&ai, &mut notes) {
             invariants_ok = false;
             break;
         }
-        if t % 20 == 0 && !ai.enemies[0].is_dead() {
+        if t % 30 == 0 && !ai.enemies[0].is_downed() && ai.enemies[0].stats().health > 0.0 {
             ai.apply_hit_to_enemy(0, rifle, [0.0, 1.0]);
+        } else {
+            ai.enemies[0].stats_mut().reset_multi_hit_if_idle();
         }
         merge_events(&mut events, ai.consume_boss_events());
         if events.abstract_daddy_defeated {
@@ -182,9 +173,23 @@ fn boss_abstract_daddy_labyrinth() -> CombatAuditEntry {
         }
     }
 
-    let goal_ok = events.abstract_daddy_defeated || ai.enemies[0].is_dead();
+    let goal_ok = events.abstract_daddy_defeated;
     if !goal_ok {
-        notes.push("Abstract Daddy did not trigger defeat".to_string());
+        let diag = match &ai.enemies[0].controller {
+            sh2_core::ai::ActiveEnemy::AbstractDaddy(e) => format!(
+                "state={:?} sub={} hp={:.1} end={:.1} multi={} anim_fin={}",
+                e.state,
+                e.sub_state,
+                e.stats.health,
+                e.stats.endurance,
+                e.stats.multi_hit_count,
+                e.anim_finished
+            ),
+            _ => String::new(),
+        };
+        notes.push(format!(
+            "Abstract Daddy did not emit abstract_daddy_defeated ({diag})"
+        ));
     }
     CombatAuditEntry::new(
         "boss_abstract_daddy",
@@ -219,12 +224,14 @@ fn boss_eddie_meat_locker() -> CombatAuditEntry {
     for t in 0..36_000 {
         ai.update(Vec3::ZERO, 0.0, true, false, true, DT);
         ticks += 1;
-        if !check_boss_invariants(&ai, &mut notes) {
+        if !check_ai_invariants(&ai, &mut notes) {
             invariants_ok = false;
             break;
         }
-        if t % 12 == 0 && ai.enemies[0].stats().health > 0.0 {
+        if t % 20 == 0 && ai.enemies[0].stats().health > 0.0 {
             ai.apply_hit_to_enemy(0, rifle, [0.0, 1.0]);
+        } else {
+            ai.enemies[0].stats_mut().reset_multi_hit_if_idle();
         }
         merge_events(&mut events, ai.consume_boss_events());
         if events.eddie_room2_dead {
@@ -232,10 +239,10 @@ fn boss_eddie_meat_locker() -> CombatAuditEntry {
         }
     }
 
-    let goal_ok = events.eddie_room2_dead || ai.enemies[0].is_dead();
+    let goal_ok = events.eddie_room2_dead;
     if !goal_ok {
         notes.push(format!(
-            "Eddie Room 2 did not reach death state (hp={:.1})",
+            "Eddie Room 2 did not emit eddie_room2_dead (hp={:.1})",
             ai.enemies[0].stats().health
         ));
     }
@@ -272,17 +279,20 @@ fn boss_twin_pyramid_heads() -> CombatAuditEntry {
     for t in 0..24_000 {
         ai.update(Vec3::ZERO, 0.0, true, false, true, DT);
         ticks += 1;
-        if !check_boss_invariants(&ai, &mut notes) {
+        if !check_ai_invariants(&ai, &mut notes) {
             invariants_ok = false;
             break;
         }
-        if t % 15 == 0 {
+        if t % 20 == 0 {
             if ai.enemies[0].stats().health > 0.0 {
                 ai.apply_hit_to_enemy(0, rifle, [0.0, 1.0]);
             }
             if ai.enemies[1].stats().health > 0.0 {
                 ai.apply_hit_to_enemy(1, rifle, [0.0, 1.0]);
             }
+        } else {
+            ai.enemies[0].stats_mut().reset_multi_hit_if_idle();
+            ai.enemies[1].stats_mut().reset_multi_hit_if_idle();
         }
         merge_events(&mut events, ai.consume_boss_events());
         if events.twin_ph_suicide_ready {
@@ -290,11 +300,10 @@ fn boss_twin_pyramid_heads() -> CombatAuditEntry {
         }
     }
 
-    let goal_ok =
-        events.twin_ph_suicide_ready || ai.enemies.iter().all(|e| e.stats().health <= 0.0);
+    let goal_ok = events.twin_ph_suicide_ready;
     if !goal_ok {
         notes.push(format!(
-            "Twin Pyramid Heads did not reach suicide transition (hp0={:.1}, hp1={:.1})",
+            "Twin Pyramid Heads did not emit twin_ph_suicide_ready (hp0={:.1}, hp1={:.1})",
             ai.enemies[0].stats().health,
             ai.enemies[1].stats().health
         ));
@@ -326,12 +335,14 @@ fn boss_mary_final_roof() -> CombatAuditEntry {
     for t in 0..36_000 {
         ai.update(Vec3::ZERO, 0.0, true, false, true, DT);
         ticks += 1;
-        if !check_boss_invariants(&ai, &mut notes) {
+        if !check_ai_invariants(&ai, &mut notes) {
             invariants_ok = false;
             break;
         }
-        if t % 12 == 0 && ai.enemies[0].stats().health > 0.0 {
+        if t % 20 == 0 && ai.enemies[0].stats().health > 0.0 {
             ai.apply_hit_to_enemy(0, rifle, [0.0, 1.0]);
+        } else {
+            ai.enemies[0].stats_mut().reset_multi_hit_if_idle();
         }
         merge_events(&mut events, ai.consume_boss_events());
         if events.mary_phase1_cleared || events.mary_ending_triggered {
@@ -339,11 +350,10 @@ fn boss_mary_final_roof() -> CombatAuditEntry {
         }
     }
 
-    let goal_ok =
-        events.mary_phase1_cleared || events.mary_ending_triggered || ai.enemies[0].is_dead();
+    let goal_ok = events.mary_phase1_cleared || events.mary_ending_triggered;
     if !goal_ok {
         notes.push(format!(
-            "Mary/Maria Final Boss did not trigger Phase 1 clear or defeat (hp={:.1})",
+            "Mary/Maria Final Boss did not emit mary_phase1_cleared / mary_ending_triggered (hp={:.1})",
             ai.enemies[0].stats().health
         ));
     }

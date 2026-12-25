@@ -4,6 +4,7 @@ use std::fmt;
 use std::fs;
 use std::path::Path;
 
+use crate::stage_sweep::report::escape_html;
 use serde::{Deserialize, Serialize};
 
 /// Single combat/boss scenario audit record emitted by `--combat-sweep`.
@@ -104,12 +105,12 @@ pub fn write_combat_sweep_reports(
         let cls = if e.passed { "pass" } else { "fail" };
         rows.push_str(&format!(
             "<tr class=\"{cls}\"><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{status}</td><td>{}</td></tr>\n",
-            e.scenario_id,
-            e.title,
+            escape_html(&e.scenario_id),
+            escape_html(&e.title),
             e.ticks_simulated,
             e.invariants_ok,
             e.goal_reached,
-            e.notes.join("; ")
+            escape_html(&e.notes.join("; "))
         ));
     }
 

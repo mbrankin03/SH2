@@ -169,3 +169,69 @@ fn parses_diff_trace_flags_and_tolerances() {
     assert_eq!(parsed.diff_trace_yaw_tol_deg.as_deref(), Some("1.0"));
     assert_eq!(parsed.diff_trace_cam_tol_mm.as_deref(), Some("10.0"));
 }
+
+#[test]
+fn parses_system_sweep_flags_with_defaults_and_overrides() {
+    let defaults = CliArgs::parse_from_slice(&[
+        "sh2-app",
+        "--cutscene-sweep",
+        "--cutscene-sweep-gpu",
+        "--puzzle-sweep",
+        "--combat-sweep",
+        "--audio-sweep",
+        "--save-ending-sweep",
+    ]);
+    assert_eq!(
+        defaults.system_sweeps.cutscene_sweep_out_dir.as_deref(),
+        Some("reports/cutscene_sweep")
+    );
+    assert!(defaults.system_sweeps.cutscene_sweep_gpu);
+    assert_eq!(
+        defaults.system_sweeps.puzzle_sweep_out_dir.as_deref(),
+        Some("reports/puzzle_sweep")
+    );
+    assert_eq!(
+        defaults.system_sweeps.combat_sweep_out_dir.as_deref(),
+        Some("reports/combat_sweep")
+    );
+    assert_eq!(
+        defaults.system_sweeps.audio_sweep_out_dir.as_deref(),
+        Some("reports/audio_sweep")
+    );
+    assert_eq!(
+        defaults.system_sweeps.save_ending_sweep_out_dir.as_deref(),
+        Some("reports/save_ending_sweep")
+    );
+
+    let explicit = CliArgs::parse_from_slice(&[
+        "sh2-app",
+        "--cutscene-sweep",
+        "out/cs",
+        "--puzzle-sweep=out/pz",
+        "--combat-sweep=",
+        "--audio-sweep",
+        "out/au",
+        "--save-ending-sweep=out/se",
+    ]);
+    assert_eq!(
+        explicit.system_sweeps.cutscene_sweep_out_dir.as_deref(),
+        Some("out/cs")
+    );
+    assert!(!explicit.system_sweeps.cutscene_sweep_gpu);
+    assert_eq!(
+        explicit.system_sweeps.puzzle_sweep_out_dir.as_deref(),
+        Some("out/pz")
+    );
+    assert_eq!(
+        explicit.system_sweeps.combat_sweep_out_dir.as_deref(),
+        Some("reports/combat_sweep")
+    );
+    assert_eq!(
+        explicit.system_sweeps.audio_sweep_out_dir.as_deref(),
+        Some("out/au")
+    );
+    assert_eq!(
+        explicit.system_sweeps.save_ending_sweep_out_dir.as_deref(),
+        Some("out/se")
+    );
+}

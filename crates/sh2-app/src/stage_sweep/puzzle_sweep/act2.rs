@@ -2,10 +2,10 @@
 //! Delusion 3 Roach Room Keypad, Labyrinth 6 Hanged Men, Lakeview Hotel Lobby Music Box,
 //! and Lakeview Hotel 2F Briefcase Word Lock.
 
-use sh2_core::config::{ActionDifficulty, RiddleDifficulty};
+use sh2_core::config::RiddleDifficulty;
 use sh2_core::events::stages_act2::riddles_hotel_2f::{
     init_briefcase_drums_if_needed, selected_briefcase_word, turn_briefcase_drum,
-    FLAG_BRIEFCASE_UNLOCKED,
+    BRIEFCASE_TRUNK_DRUMS, FLAG_BRIEFCASE_UNLOCKED,
 };
 use sh2_core::events::stages_act2::riddles_hotel_lobby_bar::{
     HotelMusicBoxPuzzle, MusicBoxKind, FLAG_MUSIC_BOX_SOLVED, ITEM_HOTEL_STAIRWAY_KEY,
@@ -19,39 +19,11 @@ use sh2_core::events::stages_act2::riddles_labyrinth::{
 use sh2_core::events::stages_act2::riddles_prison::{
     RoachKeypadOutcome, RoachKeypadState, FLAG_DELUSION3_BUG_DOOR_LOCKED,
 };
-use sh2_core::events::{init_new_game, ClearData, EventFlags, PuzzleState, Sh2Rng};
+use sh2_core::events::PZ_DRUM;
 use sh2_core::inventory::InventoryManager;
 
+use super::make_riddle_state;
 use super::report::PuzzleAuditEntry;
-
-fn make_state(riddle: RiddleDifficulty, seed: u32) -> (EventFlags, PuzzleState, Sh2Rng) {
-    let mut flags = EventFlags::default();
-    let mut puzzle = PuzzleState::default();
-    let mut rng = Sh2Rng::new(seed);
-    let clear = if riddle == RiddleDifficulty::Extra {
-        ClearData {
-            endings_seen: 0x07,
-            cleared_levels: 0x80,
-            clear_count: 3,
-        }
-    } else {
-        ClearData::default()
-    };
-    let req_riddle = if riddle == RiddleDifficulty::Extra {
-        RiddleDifficulty::Hard
-    } else {
-        riddle
-    };
-    let _ = init_new_game(
-        &mut flags,
-        &mut puzzle,
-        &mut rng,
-        req_riddle,
-        ActionDifficulty::Normal,
-        clear,
-    );
-    (flags, puzzle, rng)
-}
 
 /// Runs all 4 Act 2 puzzle audits for `riddle`.
 pub fn audit_act2_puzzles(riddle: RiddleDifficulty) -> Vec<PuzzleAuditEntry> {
@@ -64,7 +36,7 @@ pub fn audit_act2_puzzles(riddle: RiddleDifficulty) -> Vec<PuzzleAuditEntry> {
 }
 
 fn audit_roach_room_keypad(riddle: RiddleDifficulty) -> PuzzleAuditEntry {
-    let (mut flags, puzzle, _rng) = make_state(riddle, 0x606);
+    let (mut flags, puzzle, _rng) = make_riddle_state(riddle, 0x606);
     flags.set(FLAG_DELUSION3_BUG_DOOR_LOCKED, true);
     let mut keypad = RoachKeypadState::new();
     let mut notes = Vec::new();
@@ -107,7 +79,7 @@ fn audit_roach_room_keypad(riddle: RiddleDifficulty) -> PuzzleAuditEntry {
 }
 
 fn audit_labyrinth_hangman(riddle: RiddleDifficulty) -> PuzzleAuditEntry {
-    let (mut flags, puzzle, _rng) = make_state(riddle, 0x707);
+    let (mut flags, puzzle, _rng) = make_riddle_state(riddle, 0x707);
     let mut notes = Vec::new();
 
     let (poem_flag, _poem_msg) = read_hangman_poem_hint(riddle, &mut flags);
@@ -167,7 +139,7 @@ fn audit_labyrinth_hangman(riddle: RiddleDifficulty) -> PuzzleAuditEntry {
 }
 
 fn audit_hotel_music_box(riddle: RiddleDifficulty) -> PuzzleAuditEntry {
-    let (mut flags, _puzzle, _rng) = make_state(riddle, 0x808);
+    let (mut flags, _puzzle, _rng) = make_riddle_state(riddle, 0x808);
     let mut inv = InventoryManager::new();
     let mut notes = Vec::new();
     inv.give_raw(MusicBoxKind::SnowWhite.item_id(), 1);
@@ -230,23 +202,30 @@ fn audit_hotel_music_box(riddle: RiddleDifficulty) -> PuzzleAuditEntry {
 }
 
 fn audit_hotel_briefcase(riddle: RiddleDifficulty) -> PuzzleAuditEntry {
-    let (mut flags, mut puzzle, mut rng) = make_state(riddle, 0x909);
+    let (mut flags, mut puzzle, mut rng) = make_riddle_state(riddle, 0x909);
     let mut inv = InventoryManager::new();
     let mut notes = Vec::new();
 
     init_briefcase_drums_if_needed(&mut flags, &mut puzzle, &mut rng);
     let word = selected_briefcase_word(&flags);
-    let wrong_rejected = !flags.get(FLAG_BRIEFCASE_UNLOCKED);
+    let word_bytes = word.as_bytes();
+
+    // Actively test a wrong drum turn (wheel 0 turned to a non-matching index) does not unlock.
+    let target0 = BRIEFCASE_TRUNK_DRUMS[0]
+        .iter()
+        .position(|&c| c == word_bytes[0])
+        .unwrap_or(0) as u8;
+    puzzle.raw_mut()[PZ_DRUM] = (target0 + 2) & 7;
+    let wrong_turn = turn_briefcase_drum(0, 1, &mut flags, &mut puzzle, &mut inv);
+    let wrong_rejected =
+        matches!(wrong_turn, Some((false, _))) && !flags.get(FLAG_BRIEFCASE_UNLOCKED);
     if !wrong_rejected {
-        notes.push("briefcase started unlocked after scramble".to_string());
+        notes.push("wrong briefcase drum turn unexpectedly unlocked".to_string());
     }
 
     // Deterministic drum-by-drum alignment using the canonical BRIEFCASE_TRUNK_DRUMS table
-    use sh2_core::events::stages_act2::riddles_hotel_2f::BRIEFCASE_TRUNK_DRUMS;
-    use sh2_core::events::PZ_DRUM;
-    let mut steps = 0usize;
+    let mut steps = 1usize;
     let mut solved = false;
-    let word_bytes = word.as_bytes();
     for wheel in 0..4 {
         let target_idx = BRIEFCASE_TRUNK_DRUMS[wheel]
             .iter()

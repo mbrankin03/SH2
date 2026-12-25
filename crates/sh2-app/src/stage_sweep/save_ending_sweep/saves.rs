@@ -112,7 +112,8 @@ fn sample_snapshot(
 
 fn audit_checkpoint_roundtrips() -> SaveEndingAuditEntry {
     let mut notes = Vec::new();
-    let tmp_dir = std::env::temp_dir().join("sh2_save_ending_sweep_tmp");
+    let tmp_dir =
+        std::env::temp_dir().join(format!("sh2_save_ending_sweep_tmp_{}", std::process::id()));
     let _ = std::fs::create_dir_all(&tmp_dir);
 
     for &(scenario, stage_id, room_id, pos) in CHECKPOINT_CASES {

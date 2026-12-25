@@ -4,6 +4,7 @@ use std::fmt;
 use std::fs;
 use std::path::Path;
 
+use crate::stage_sweep::report::escape_html;
 use serde::{Deserialize, Serialize};
 
 /// Single offline audio check record emitted by `--audio-sweep`.
@@ -113,13 +114,13 @@ pub fn write_audio_sweep_reports(
         let cls = if e.passed { "pass" } else { "fail" };
         rows.push_str(&format!(
             "<tr class=\"{cls}\"><td>{}</td><td>{}</td><td>{}</td><td>{:.4}</td><td>{:.4}</td><td>{}</td><td>{status}</td><td>{}</td></tr>\n",
-            e.check_id,
-            e.title,
+            escape_html(&e.check_id),
+            escape_html(&e.title),
             e.frames_rendered,
             e.peak_amplitude,
             e.rms_level,
             e.signal_clean,
-            e.notes.join("; ")
+            escape_html(&e.notes.join("; "))
         ));
     }
 

@@ -24,9 +24,12 @@ const EXTRA_TICK_MARGIN: usize = 600;
 pub fn audit_all_cutscenes_playback(
     resolver: &AssetPathResolver,
     enable_gpu_check: bool,
-) -> Vec<CutscenePlaybackAuditEntry> {
+) -> Result<Vec<CutscenePlaybackAuditEntry>, String> {
     let mut gpu_harness = if enable_gpu_check {
-        HeadlessRoomHarness::new(resolver.clone())
+        let h = HeadlessRoomHarness::new(resolver.clone()).ok_or_else(|| {
+            "No headless wgpu GPU adapter available for --cutscene-sweep-gpu".to_string()
+        })?;
+        Some(h)
     } else {
         None
     };
@@ -45,7 +48,7 @@ pub fn audit_all_cutscenes_playback(
         let entry = audit_single_cutscene(resolver, *info, gpu_harness.as_mut(), &gpu_targets);
         entries.push(entry);
     }
-    entries
+    Ok(entries)
 }
 
 fn audit_single_cutscene(
@@ -219,7 +222,11 @@ fn audit_single_cutscene(
             }
             Some(ok)
         } else {
-            None
+            notes.push(format!(
+                "no retail sweep target matched stage_map_path '{}'",
+                info.stage_map_path
+            ));
+            Some(false)
         }
     } else {
         None

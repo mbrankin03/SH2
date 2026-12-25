@@ -4,6 +4,7 @@ use std::fmt;
 use std::fs;
 use std::path::Path;
 
+use crate::stage_sweep::report::escape_html;
 use serde::{Deserialize, Serialize};
 use sh2_core::config::RiddleDifficulty;
 
@@ -114,14 +115,14 @@ pub fn write_puzzle_sweep_reports(
         let cls = if e.passed { "pass" } else { "fail" };
         rows.push_str(&format!(
             "<tr class=\"{cls}\"><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{status}</td><td>{}</td></tr>\n",
-            e.puzzle_id,
-            e.title,
-            e.riddle_difficulty,
+            escape_html(&e.puzzle_id),
+            escape_html(&e.title),
+            escape_html(&e.riddle_difficulty),
             e.wrong_input_rejected,
             e.solved,
             e.reward_verified,
             e.input_steps,
-            e.notes.join("; ")
+            escape_html(&e.notes.join("; "))
         ));
     }
 

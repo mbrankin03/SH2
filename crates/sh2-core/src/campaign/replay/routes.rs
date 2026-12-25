@@ -43,7 +43,7 @@ pub fn built_in_replay_routes() -> Vec<BuiltInRouteSpec> {
         },
         BuiltInRouteSpec {
             id: "ca_forest_trail",
-            description: "Stage 4 Forest Trail (ca11) outdoor streaming run & turn sequence",
+            description: "Stage 4 Forest Trail (ca04) outdoor streaming run & turn sequence",
             recording: route_ca_forest_trail(),
         },
         BuiltInRouteSpec {

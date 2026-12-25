@@ -186,7 +186,11 @@ impl GoldenPathRunner {
             self.sim.camera.set_stage_glb_crd(glb_crd);
         }
         if let Ok(Some(resolved)) = self.resolver.load_cam_for_room(&manifest.room_id, true) {
-            self.sim.camera.set_cam_file(Some(resolved.cam_file));
+            self.sim.camera.set_cam_file_with_metadata(
+                Some(resolved.cam_file),
+                Some(manifest.room_id.clone()),
+                Some(resolved.source),
+            );
         } else {
             self.sim.camera.set_cam_file(None);
         }

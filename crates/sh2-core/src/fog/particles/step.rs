@@ -357,31 +357,78 @@ impl FogParticleVolume {
             }
 
             // `fog_part_clamp` (`0x0016ba50`, `FUN_00486d10` `sh2pc_00480000.c:4156-4257`)
-            let (wx_local, flip_z) = wrap_symmetric_with_parity(p.local_pos[0], rx);
-            p.local_pos[0] = wx_local;
-            if flip_z {
-                p.local_pos[2] = -p.local_pos[2];
-            }
-
-            let (wy_local, reset_alpha) =
-                wrap_vertical_ps2(p.local_pos[1], area_mm, self.env.subdiv);
-            p.local_pos[1] = wy_local;
-            if reset_alpha {
-                p.alpha_raw = 0.0;
-            }
-
-            let (wz_local, flip_x) = wrap_symmetric_with_parity(p.local_pos[2], rz);
-            p.local_pos[2] = wz_local;
-            if flip_x {
-                p.local_pos[0] = -p.local_pos[0];
-            }
-
-            // Border fade (`300.0 mm`, `FUN_00486d10:4217-4253`)
+            // When `observation_deck_ultrawide_x` is active (SH2:EE `ObservationDeckFogFix.cpp`),
+            // wrap X via `observation_deck_wrap_particle_x` and apply the single-pass XZ border
+            // fade via `observation_deck_border_alpha_factor` (zero double-fade; Vanilla PS2 mode
+            // keeps `observation_deck_ultrawide_x == false`).
             let mut clamped_alpha = p.alpha_raw;
-            if p.local_pos[0] < PS2_FOG_BORDER_FADE_MM - rx {
-                clamped_alpha *= ((rx + p.local_pos[0]) * INV_FOG_BORDER_FADE_MM).clamp(0.0, 1.0);
-            } else if p.local_pos[0] > rx - PS2_FOG_BORDER_FADE_MM {
-                clamped_alpha *= ((rx - p.local_pos[0]) * INV_FOG_BORDER_FADE_MM).clamp(0.0, 1.0);
+            if self.observation_deck_ultrawide_x {
+                let prev_x = p.local_pos[0];
+                let wrapped_x = crate::cutscene::observation_deck_wrap_particle_x(prev_x);
+                p.local_pos[0] = wrapped_x;
+                if (wrapped_x - prev_x).abs() > 1e-3 {
+                    // `ObservationDeckFogFix.cpp`: flip Z on horizontal X wrap (`FlipZPos`).
+                    p.local_pos[2] = -p.local_pos[2];
+                }
+
+                let (wy_local, reset_alpha) =
+                    wrap_vertical_ps2(p.local_pos[1], area_mm, self.env.subdiv);
+                p.local_pos[1] = wy_local;
+                if reset_alpha {
+                    p.alpha_raw = 0.0;
+                    clamped_alpha = 0.0;
+                }
+
+                let (wz_local, flip_x) = wrap_symmetric_with_parity(p.local_pos[2], rz);
+                p.local_pos[2] = wz_local;
+                if flip_x {
+                    p.local_pos[0] =
+                        crate::cutscene::observation_deck_wrap_particle_x(-p.local_pos[0]);
+                }
+
+                clamped_alpha *= crate::cutscene::observation_deck_border_alpha_factor(
+                    p.local_pos[0],
+                    p.local_pos[2],
+                    -rz,
+                    rz,
+                );
+            } else {
+                let (wx_local, flip_z) = wrap_symmetric_with_parity(p.local_pos[0], rx);
+                p.local_pos[0] = wx_local;
+                if flip_z {
+                    p.local_pos[2] = -p.local_pos[2];
+                }
+
+                let (wy_local, reset_alpha) =
+                    wrap_vertical_ps2(p.local_pos[1], area_mm, self.env.subdiv);
+                p.local_pos[1] = wy_local;
+                if reset_alpha {
+                    p.alpha_raw = 0.0;
+                    clamped_alpha = 0.0;
+                }
+
+                let (wz_local, flip_x) = wrap_symmetric_with_parity(p.local_pos[2], rz);
+                p.local_pos[2] = wz_local;
+                if flip_x {
+                    p.local_pos[0] = -p.local_pos[0];
+                }
+
+                // Border fade (`300.0 mm`, `FUN_00486d10:4217-4253`)
+                if p.local_pos[0] < PS2_FOG_BORDER_FADE_MM - rx {
+                    clamped_alpha *=
+                        ((rx + p.local_pos[0]) * INV_FOG_BORDER_FADE_MM).clamp(0.0, 1.0);
+                } else if p.local_pos[0] > rx - PS2_FOG_BORDER_FADE_MM {
+                    clamped_alpha *=
+                        ((rx - p.local_pos[0]) * INV_FOG_BORDER_FADE_MM).clamp(0.0, 1.0);
+                }
+
+                if p.local_pos[2] < PS2_FOG_BORDER_FADE_MM - rz {
+                    clamped_alpha *=
+                        ((rz + p.local_pos[2]) * INV_FOG_BORDER_FADE_MM).clamp(0.0, 1.0);
+                } else if p.local_pos[2] > rz - PS2_FOG_BORDER_FADE_MM {
+                    clamped_alpha *=
+                        ((rz - p.local_pos[2]) * INV_FOG_BORDER_FADE_MM).clamp(0.0, 1.0);
+                }
             }
 
             if self.env.subdiv == 0 {
@@ -398,12 +445,6 @@ impl FogParticleVolume {
                     clamped_alpha *=
                         ((y_span + p.local_pos[1]) * INV_FOG_BORDER_FADE_MM).clamp(0.0, 1.0);
                 }
-            }
-
-            if p.local_pos[2] < PS2_FOG_BORDER_FADE_MM - rz {
-                clamped_alpha *= ((rz + p.local_pos[2]) * INV_FOG_BORDER_FADE_MM).clamp(0.0, 1.0);
-            } else if p.local_pos[2] > rz - PS2_FOG_BORDER_FADE_MM {
-                clamped_alpha *= ((rz - p.local_pos[2]) * INV_FOG_BORDER_FADE_MM).clamp(0.0, 1.0);
             }
 
             p.clamped_alpha_raw = clamped_alpha;

@@ -10,7 +10,10 @@ use super::super::atmosphere::AtmosphereGradingEvaluation;
 use super::super::catalog::DramaDemoPlayInfo;
 use super::super::piston_kinematics::{ClosetDoorReplacementState, PistonArrayRuntime};
 use super::super::special_fx::{SpecialFxEvaluation, SPECIAL_FX_REFERENCE_HEIGHT};
-use super::super::stage_fixes::{ClosetCutsceneFixState, PistonRoomFixState};
+use super::super::stage_fixes::{
+    evaluate_eddie_laura_cutscene, ClosetCutsceneFixState, EddieLauraCutsceneState,
+    PistonRoomFixState, EDDIE_LAURA_CUTSCENE_FADE_START_FRAME,
+};
 use super::super::CUTSCENE_NATIVE_FPS;
 use super::actor::build_cutscene_actors;
 use super::{
@@ -107,6 +110,14 @@ impl DramaDemoPlayer {
             viewport_height: SPECIAL_FX_REFERENCE_HEIGHT,
             widescreen_mode,
             border_mode,
+            enable_sh2ee_world_fixes: false,
+            eddie_laura_fix: EddieLauraCutsceneState {
+                active: false,
+                fade_out_active: false,
+                effective_max_frame: 0.0,
+                second_half_anim_frame_count: None,
+                second_half_anim_end_frame: None,
+            },
             closet_fix: ClosetCutsceneFixState::default(),
             piston_fix: PistonRoomFixState::default(),
             maria_fog_counters: (false, false),
@@ -120,6 +131,17 @@ impl DramaDemoPlayer {
         };
         player.sync_camera_and_actors();
         player
+    }
+
+    /// Updates whether SH2:EE cutscene continuity fixes (e.g. `EddieLauraCutscene.cpp`) are active.
+    pub fn set_sh2ee_world_fixes(&mut self, enabled: bool) {
+        self.enable_sh2ee_world_fixes = enabled;
+        self.eddie_laura_fix = evaluate_eddie_laura_cutscene(
+            self.info.demo_no,
+            self.scene_frame,
+            self.total_frames() as f32,
+            enabled,
+        );
     }
 
     /// Updates the active viewport aspect ratio (`width / height`) and widescreen mode,
@@ -349,8 +371,27 @@ impl DramaDemoPlayer {
             .map(|w| w.end_frame as f32)
             .fold(0.0f32, f32::max);
 
-        if self.scene_frame >= total_f {
-            self.scene_frame = self.max_scene_frame();
+        // Evaluate `EddieLauraCutscene.cpp` (`demo_no == 25` / `0x19`) continuity fix:
+        // - Vanilla (`enable_sh2ee_world_fixes == false`): natural end at `min(total_f, 1190.0)`
+        //   (`sh2pc.exe` `0x0059179E`).
+        // - SH2:EE (`enable_sh2ee_world_fixes == true`): extends through full `total_f` and
+        //   smoothly ramps `fade_alpha` over the extended tail (`scene_frame > 1189.0`).
+        self.eddie_laura_fix = evaluate_eddie_laura_cutscene(
+            self.info.demo_no,
+            self.scene_frame,
+            total_f,
+            self.enable_sh2ee_world_fixes,
+        );
+        let effective_total_f = if self.eddie_laura_fix.active {
+            self.eddie_laura_fix.effective_max_frame
+        } else {
+            total_f
+        };
+
+        if self.scene_frame >= effective_total_f {
+            self.scene_frame = (effective_total_f - 1.0)
+                .max(0.0)
+                .min(self.max_scene_frame());
             // `SLUS_202.28` `DdsPlay` (`0x001b1980`, `Event/demoview.c:580-582`) and retail
             // `sh2pc.exe` `FUN_004a13c0` (`0x004a13c0`, `sh2pc_004a0000.c:1377-1379`) return `1`
             // (finished) immediately once `_demo_frame >= _total_demo_frame`, without holding on
@@ -369,7 +410,16 @@ impl DramaDemoPlayer {
             }
         }
 
-        let eval_frame = self.scene_frame.min(self.max_scene_frame());
+        if self.eddie_laura_fix.active && self.eddie_laura_fix.fade_out_active {
+            let fade_start = EDDIE_LAURA_CUTSCENE_FADE_START_FRAME - 1.0;
+            let fade_span = (effective_total_f - fade_start).max(1.0);
+            self.fade_alpha = ((self.scene_frame - fade_start) / fade_span).clamp(0.0, 1.0);
+        }
+
+        let eval_frame = self
+            .scene_frame
+            .min((effective_total_f - 1.0).max(0.0))
+            .min(self.max_scene_frame());
         let (mut sampled, _triggers) =
             self.evaluator
                 .sample_at(eval_frame, self.info.offset_x, self.info.offset_z);

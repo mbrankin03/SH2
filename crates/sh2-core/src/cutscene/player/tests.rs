@@ -221,3 +221,37 @@ fn test_sh2_227_cutscene_exits_immediately_at_total_frames_except_tenbou() {
     assert_eq!(tenbou.step, DramaDemoStep::Finished);
     assert_eq!(tenbou.scene_frame, 1926.0);
 }
+
+#[test]
+fn eddie_laura_cutscene_continuity_respects_sh2ee_world_fixes_toggle() {
+    let info = crate::cutscene::catalog::find_drama_demo_by_id("bp_laura_1")
+        .or_else(|| {
+            (0..crate::cutscene::catalog::drama_demo_catalog_len())
+                .filter_map(crate::cutscene::catalog::drama_demo_catalog_get)
+                .find(|d| d.demo_no == crate::cutscene::CS_BOWL_LAURA_EDDIE_ID)
+        })
+        .expect("demo_no 25 (CS_BOWL_LAURA_EDDIE) must exist in catalog");
+
+    // Vanilla (`enable_sh2ee_world_fixes == false`): ends naturally at frame 1190.0.
+    let mut vanilla = DramaDemoPlayer::new(*info, minimal_demo_script(1400), false);
+    vanilla.set_sh2ee_world_fixes(false);
+    vanilla.scene_frame = 1189.5;
+    vanilla.msg_frame = 1189.5;
+    vanilla.tick(1.0 / 30.0, true);
+    assert_eq!(vanilla.step, DramaDemoStep::Finished);
+    assert!(!vanilla.eddie_laura_fix.fade_out_active);
+
+    // SH2:EE (`enable_sh2ee_world_fixes == true`): continues past 1190.0 with smooth fade_alpha.
+    let mut enhanced = DramaDemoPlayer::new(*info, minimal_demo_script(1400), false);
+    enhanced.set_sh2ee_world_fixes(true);
+    enhanced.scene_frame = 1294.0;
+    enhanced.msg_frame = 1294.0;
+    enhanced.tick(1.0 / 30.0, true);
+    assert_eq!(enhanced.step, DramaDemoStep::Playing);
+    assert!(enhanced.eddie_laura_fix.fade_out_active);
+    assert!(
+        enhanced.fade_alpha > 0.4 && enhanced.fade_alpha < 0.6,
+        "expected smooth mid-tail fade_alpha, got {}",
+        enhanced.fade_alpha
+    );
+}

@@ -203,6 +203,11 @@ pub struct FogParticleVolume {
     /// `ModernVolumetric` fog, accumulated per frame at `wind.xz * (dt_scale * 0.005 * 0.25)`
     /// (`fog_view_screen_fog` `0x0016c1c0`) so `fogChangeWind` rotations never snap UVs.
     volumetric_wind_drift: [f32; 2],
+    /// When `true` (SH2:EE ultrawide Observation Deck `ob01` fix, `ObservationDeckFogFix.cpp`),
+    /// horizontal X wrapping and XZ border alpha fade use `observation_deck_fog_bounds_x`,
+    /// `observation_deck_wrap_particle_x`, and `observation_deck_border_alpha_factor` inside
+    /// [`Self::step_ps2`]. Always `false` in strict Vanilla PS2 mode.
+    observation_deck_ultrawide_x: bool,
 }
 
 impl FogParticleVolume {
@@ -229,6 +234,7 @@ impl FogParticleVolume {
             grid_prev: [1.0; FOG_GRID_CELLS],
             grid_curr: [0.0; FOG_GRID_CELLS],
             volumetric_wind_drift: [0.0, 0.0],
+            observation_deck_ultrawide_x: false,
         };
         vol.init_particles();
         vol
@@ -325,6 +331,12 @@ impl FogParticleVolume {
     /// `sh2pc_00480000.c:5144,5179-5181`).
     pub fn set_environment(&mut self, mut next: FogEnvParams, reset_wind_on_type_change: bool) {
         next.part_num = next.part_num.min(OBSERVATION_DECK_FOG_PARTICLE_MAX);
+        let (_, ob_max_x) = crate::cutscene::observation_deck_fog_bounds_x();
+        self.observation_deck_ultrawide_x =
+            reset_wind_on_type_change && (next.range_x_mm - ob_max_x).abs() < 1.0;
+        if self.observation_deck_ultrawide_x {
+            next.range_x_mm = ob_max_x;
+        }
         next.range_x_mm = next.range_x_mm.max(OBSERVATION_DECK_FOG_BORDER_WIDTH + 1.0);
         next.range_z_mm = next.range_z_mm.max(OBSERVATION_DECK_FOG_BORDER_WIDTH + 1.0);
 

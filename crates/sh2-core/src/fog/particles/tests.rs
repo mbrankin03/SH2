@@ -392,3 +392,67 @@ fn sh2_358_subdiv_change_ca12_graveyard_preserves_existing_particles_without_wip
         assert_eq!(p.clamped_alpha_raw, 0.0);
     }
 }
+
+#[test]
+fn observation_deck_ultrawide_fog_wraps_x_and_applies_single_pass_border_fade() {
+    let mut vol = FogParticleVolume::from_env(FogEnvParams {
+        part_num: 16,
+        range_x_mm: 6500.0,
+        range_z_mm: 2000.0,
+        size_mm: 300.0,
+        subdiv: 1,
+        alpha_u8: 32,
+        ..FogEnvParams::default()
+    });
+    // Vanilla PS2 Observation Deck (`range_x_mm = 6500.0`) must NOT enable ultrawide X mode.
+    vol.set_environment(
+        FogEnvParams {
+            part_num: 16,
+            range_x_mm: 6500.0,
+            range_z_mm: 2000.0,
+            size_mm: 300.0,
+            wind_type: 0x12,
+            subdiv: 1,
+            alpha_u8: 32,
+            ..FogEnvParams::default()
+        },
+        true,
+    );
+    assert!(!vol.observation_deck_ultrawide_x);
+
+    // SH2:EE Observation Deck (`range_x_mm = 24500.0`) enables ultrawide X wrapping & single-pass
+    // border fade (`ObservationDeckFogFix.cpp`).
+    let (ob_min_x, ob_max_x) = crate::cutscene::observation_deck_fog_bounds_x();
+    vol.set_environment(
+        FogEnvParams {
+            part_num: 16,
+            range_x_mm: ob_max_x,
+            range_z_mm: 2000.0,
+            size_mm: 300.0,
+            wind_type: 0x12,
+            subdiv: 1,
+            alpha_u8: 32,
+            ..FogEnvParams::default()
+        },
+        true,
+    );
+    assert!(vol.observation_deck_ultrawide_x);
+
+    // Force a particle past +24500 mm and step once; it must wrap cleanly into [ob_min_x, ob_max_x].
+    vol.particles[0].local_pos = [ob_max_x + 500.0, -500.0, 0.0];
+    vol.particles[0].velocity = [0.0, 0.0, 0.0];
+    vol.particles[0].alpha_raw = 32.0;
+    vol.step_ps2(
+        1.0 / 60.0,
+        None,
+        [0.0, 1000.0, 7000.0],
+        [0.0, 0.0, 0.0],
+        200.0,
+    );
+    let p0 = vol.particles[0];
+    assert!(
+        p0.local_pos[0] >= ob_min_x && p0.local_pos[0] <= ob_max_x,
+        "wrapped X ({}) must stay inside [{ob_min_x}, {ob_max_x}]",
+        p0.local_pos[0]
+    );
+}

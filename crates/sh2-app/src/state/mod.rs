@@ -437,6 +437,7 @@ pub(crate) struct AppState {
     pub dog_room_levers: sh2_core::DogRoomLeversState,
     pub sh2ee_ty3_glb: Option<sh2_renderer::GlbGpuModel>,
     pub sh2ee_mon_glb: Option<sh2_renderer::GlbGpuModel>,
+    pub sh2ee_dmr_glb: Option<sh2_renderer::GlbGpuModel>,
 }
 
 #[cfg(test)]

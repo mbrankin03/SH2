@@ -226,13 +226,14 @@ fn prepare_drama_demo_cpu(
         quality != WorldTextureQuality::OriginalPs2,
     );
 
-    let player = sh2_core::DramaDemoPlayer::new_with_framing(
+    let mut player = sh2_core::DramaDemoPlayer::new_with_framing(
         info,
         script,
         viewport_aspect,
         widescreen_mode,
         border_mode,
     );
+    player.set_sh2ee_world_fixes(enable_sh2ee_world_fixes);
     let is_born_from_a_wish = info.dds_path.starts_with("data/demo2/");
 
     // Prepare actors in parallel alongside voice.afs and optional stage .map prep (`SH2-219`).

@@ -25,36 +25,6 @@ consumer_crates = [
 # Pre-existing orphaned parity helpers verified on `main` (`578adcea`):
 
 [[allowlist]]
-symbol = "evaluate_eddie_laura_cutscene"
-file = "crates/sh2-core/src/cutscene/stage_fixes/continuity.rs"
-jira = "SH2-293"
-reason = "Bowling alley Eddie/Laura cutscene continuity fix ported in sh2-core; pending runtime wiring in sh2-app cutscene runner."
-
-[[allowlist]]
-symbol = "evaluate_maria_cutscene_replacement"
-file = "crates/sh2-core/src/cutscene/stage_fixes/continuity.rs"
-jira = "SH2-293"
-reason = "Maria cutscene replacement continuity fix ported in sh2-core; pending runtime wiring in sh2-app cutscene runner."
-
-[[allowlist]]
-symbol = "observation_deck_fog_bounds_x"
-file = "crates/sh2-core/src/cutscene/stage_fixes/fog_and_entry.rs"
-jira = "SH2-293"
-reason = "Observation deck fog X-bounds helper ported in sh2-core; pending wiring in sh2-renderer/sh2-app fog particle pass."
-
-[[allowlist]]
-symbol = "observation_deck_wrap_particle_x"
-file = "crates/sh2-core/src/cutscene/stage_fixes/fog_and_entry.rs"
-jira = "SH2-293"
-reason = "Observation deck fog particle X-wrap helper ported in sh2-core; pending wiring in sh2-renderer/sh2-app fog particle pass."
-
-[[allowlist]]
-symbol = "observation_deck_border_alpha_factor"
-file = "crates/sh2-core/src/cutscene/stage_fixes/fog_and_entry.rs"
-jira = "SH2-293"
-reason = "Observation deck fog border alpha helper ported in sh2-core; pending wiring in sh2-renderer/sh2-app fog particle pass."
-
-[[allowlist]]
 symbol = "efct_decrease_alpha_step"
 file = "crates/sh2-core/src/effects/gun_fx/mod.rs"
 jira = "SH2-293"

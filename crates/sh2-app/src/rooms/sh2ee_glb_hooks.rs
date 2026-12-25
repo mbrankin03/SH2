@@ -1,13 +1,14 @@
-//! Runtime wiring for optional SH2:EE `.glb` 3D replacement models (`SH2-106`):
+//! Runtime wiring for optional SH2:EE `.glb` 3D replacement models (`SH2-106`, `SH2-293`):
 //! - `sh2e/model/ty3.glb` (`Patches/CockroachesReplacement.cpp` in `R_BUG_RM = 0x65`)
-//! - `sh2e/model/mon.glb` (`Patches/DogRoomEnhanced.cpp` in `R_END_DOG_RM = 0xBD`).
+//! - `sh2e/model/mon.glb` (`Patches/DogRoomEnhanced.cpp` in `R_END_DOG_RM = 0xBD`)
+//! - `sh2e/model/dmr.glb` (`Patches/MariaCutsceneReplacement.cpp` in `R_HTL_ALT_RPT_BOSS_RM = 0xAC`).
 
 use glam::Mat4;
 use sh2_assets::formats::parse_glb;
 use sh2_assets::AssetPathResolver;
 use sh2_core::{
-    evaluate_roach_jiggle, DogRoomLeversRenderCmd, DogRoomLeversState,
-    DOG_ROOM_PRELOAD_EVENT_INDEX, R_BUG_RM_ID, R_END_DOG_RM_ID,
+    cutscene::evaluate_maria_cutscene_replacement, evaluate_roach_jiggle, DogRoomLeversRenderCmd,
+    DogRoomLeversState, DOG_ROOM_PRELOAD_EVENT_INDEX, R_BUG_RM_ID, R_END_DOG_RM_ID,
 };
 use sh2_renderer::GlbGpuModel;
 
@@ -62,6 +63,7 @@ pub(crate) fn preload_room_glb_models(
     if !enable_fixes {
         state.sh2ee_ty3_glb = None;
         state.sh2ee_mon_glb = None;
+        state.sh2ee_dmr_glb = None;
         return;
     }
 
@@ -81,6 +83,16 @@ pub(crate) fn preload_room_glb_models(
     } else {
         state.sh2ee_mon_glb = None;
     }
+
+    let has_dmr = resolver.has_sh2e_model("dmr.glb");
+    let maria_state = evaluate_maria_cutscene_replacement(0, room_id, has_dmr, enable_fixes);
+    if maria_state.preload_dmr_glb {
+        if state.sh2ee_dmr_glb.is_none() {
+            state.sh2ee_dmr_glb = load_glb_if_present(state, resolver, "dmr.glb", "dmr_glb");
+        }
+    } else {
+        state.sh2ee_dmr_glb = None;
+    }
 }
 
 /// Updates and renders active SH2:EE `.glb` overlays for the current campaign room,
@@ -95,6 +107,7 @@ pub(crate) fn render_room_glb_replacements(state: &mut AppState, dt_sec: f32) {
     if !enable_fixes {
         state.sh2ee_ty3_glb = None;
         state.sh2ee_mon_glb = None;
+        state.sh2ee_dmr_glb = None;
         return;
     }
 
@@ -157,41 +170,72 @@ pub(crate) fn render_room_glb_replacements(state: &mut AppState, dt_sec: f32) {
         DogRoomLeversRenderCmd::VanillaOnly => false,
     };
 
+    let active_demo_no = state
+        .drama_demo_session
+        .as_ref()
+        .map(|s| s.player.info.demo_no)
+        .unwrap_or(0);
+    let maria_cmd = evaluate_maria_cutscene_replacement(
+        active_demo_no,
+        room_id,
+        state.sh2ee_dmr_glb.is_some(),
+        enable_fixes,
+    );
+    let dmr_active = if maria_cmd.use_dmr_glb_replacement {
+        if let Some(ref dmr) = state.sh2ee_dmr_glb {
+            let model_mat = state
+                .drama_demo_session
+                .as_ref()
+                .and_then(|s| {
+                    s.player
+                        .actors
+                        .iter()
+                        .find(|a| a.anim_info.is_some_and(|i| i.mdl_path.ends_with("dmr.mdl")))
+                        .map(|a| {
+                            Mat4::from_translation(a.position)
+                                * Mat4::from_rotation_y(a.yaw_radians)
+                        })
+                })
+                .unwrap_or(Mat4::IDENTITY);
+            dmr.update_skin_matrices(
+                &state.render_ctx.queue,
+                model_mat,
+                cutscene_ticks / sh2_core::CUTSCENE_NATIVE_FPS,
+                false,
+            );
+            true
+        } else {
+            false
+        }
+    } else {
+        false
+    };
+
     let _preload_hint = DOG_ROOM_PRELOAD_EVENT_INDEX;
-    let mut overlays: [Option<&GlbGpuModel>; 2] = [None, None];
-    let mut overlay_len = 0usize;
+    let mut overlays: Vec<&GlbGpuModel> = Vec::with_capacity(3);
     if ty3_active {
         if let Some(ref ty3) = state.sh2ee_ty3_glb {
-            overlays[overlay_len] = Some(ty3);
-            overlay_len += 1;
+            overlays.push(ty3);
         }
     }
     if mon_active {
         if let Some(ref mon) = state.sh2ee_mon_glb {
-            overlays[overlay_len] = Some(mon);
-            overlay_len += 1;
+            overlays.push(mon);
         }
     }
-    if overlay_len == 0 {
+    if dmr_active {
+        if let Some(ref dmr) = state.sh2ee_dmr_glb {
+            overlays.push(dmr);
+        }
+    }
+    if overlays.is_empty() {
         return;
     }
-    let slice_storage: [&GlbGpuModel; 2];
-    let overlay_slice: &[&GlbGpuModel] = match overlays {
-        [Some(a), Some(b)] => {
-            slice_storage = [a, b];
-            &slice_storage[..2]
-        }
-        [Some(a), None] => {
-            slice_storage = [a, a];
-            &slice_storage[..1]
-        }
-        _ => return,
-    };
     let mut encoder = state.frame_encoder.take();
     if let Some(ref mut enc) = encoder {
-        state.render_ctx.encode_glb_overlays(enc, overlay_slice);
+        state.render_ctx.encode_glb_overlays(enc, &overlays);
     } else {
-        state.render_ctx.render_glb_overlays(overlay_slice);
+        state.render_ctx.render_glb_overlays(&overlays);
     }
     state.frame_encoder = encoder;
 }

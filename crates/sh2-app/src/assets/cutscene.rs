@@ -56,6 +56,7 @@ impl ActiveDramaDemoSession {
         quality: WorldTextureQuality,
         enable_sh2ee_world_fixes: bool,
     ) {
+        self.player.set_sh2ee_world_fixes(enable_sh2ee_world_fixes);
         let fixes_changed = (quality == WorldTextureQuality::OriginalPs2
             || self.loaded_quality == WorldTextureQuality::OriginalPs2)
             && self.loaded_sh2ee_world_fixes != enable_sh2ee_world_fixes;
@@ -150,13 +151,14 @@ pub(crate) fn open_drama_demo_session(
         quality != WorldTextureQuality::OriginalPs2,
     );
 
-    let player = sh2_core::DramaDemoPlayer::new_with_framing(
+    let mut player = sh2_core::DramaDemoPlayer::new_with_framing(
         info,
         script,
         viewport_aspect,
         widescreen_mode,
         border_mode,
     );
+    player.set_sh2ee_world_fixes(enable_sh2ee_world_fixes);
     let mut actor_assets = Vec::with_capacity(player.actors.len());
     let mut actor_mirror_skin_scratch = Vec::with_capacity(player.actors.len());
 

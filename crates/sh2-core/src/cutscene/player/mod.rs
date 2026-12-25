@@ -89,6 +89,11 @@ pub struct DramaDemoPlayer {
     pub widescreen_mode: CutsceneWidescreenMode,
     /// Policy for top/bottom cutscene letterbox bars (`DisableCutsceneBorders` in `SH2-77`).
     pub border_mode: CutsceneBorderMode,
+    /// Whether SH2:EE cutscene/world parity fixes (e.g. `EddieLauraCutscene.cpp`) are active.
+    /// Defaults to `false` for strict Vanilla PS2/PC parity.
+    pub enable_sh2ee_world_fixes: bool,
+    /// Evaluated Bowling Alley Eddie & Laura continuity fix state (`EddieLauraCutscene.cpp`, `demo_no == 25`).
+    pub eddie_laura_fix: super::stage_fixes::EddieLauraCutsceneState,
     /// Scene-specific widescreen fix state for Wood Side Room 307 (`sankaku1` / `wp_closet`, `demo_no == 14`).
     pub closet_fix: ClosetCutsceneFixState,
     /// Scene-specific widescreen fix state for Labyrinth Piston Room (`papa_agl` / `ug_angela`, `demo_no == 68`).

@@ -26,6 +26,7 @@ pub(crate) struct PreparedDramaDemo {
     pub companion_stage_maps: Vec<PreparedMapAssets>,
     pub quality: WorldTextureQuality,
     pub enable_sh2ee_world_fixes: bool,
+    pub maria_replacement: sh2_core::cutscene::MariaCutsceneReplacementState,
 }
 
 /// GPU-resident stage map + optional indoor `2x2` companions reused by a DramaDemo without disk I/O.
@@ -226,12 +227,22 @@ fn prepare_drama_demo_cpu(
         quality != WorldTextureQuality::OriginalPs2,
     );
 
-    let player = sh2_core::DramaDemoPlayer::new_with_framing(
+    let mut player = sh2_core::DramaDemoPlayer::new_with_framing(
         info,
         script,
         viewport_aspect,
         widescreen_mode,
         border_mode,
+    );
+    player.set_sh2ee_world_fixes(enable_sh2ee_world_fixes);
+    let resolved_room_id =
+        sh2_core::cutscene::resolve_cutscene_room_id(info.demo_no, info.stage_name);
+    let dmr_glb_available = resolver.resolve_file("sh2e/model/dmr.glb").is_some();
+    let maria_replacement = sh2_core::cutscene::evaluate_maria_cutscene_replacement(
+        info.demo_no,
+        resolved_room_id,
+        dmr_glb_available,
+        enable_sh2ee_world_fixes,
     );
     let is_born_from_a_wish = info.dds_path.starts_with("data/demo2/");
 
@@ -250,27 +261,33 @@ fn prepare_drama_demo_cpu(
             let slot_ref = &actor_slots[a_idx];
             scope.spawn(move || {
                 let loaded = if let Some(anim_info) = actor.anim_info {
-                    let dc_override = anim_info
-                        .mdl_path
-                        .strip_prefix("data/chr/")
-                        .map(|rest| format!("data/chr2/{rest}"));
-                    let mdl_candidates: Vec<&str> = if is_born_from_a_wish {
-                        if let Some(ref dc) = dc_override {
-                            vec![dc.as_str(), anim_info.mdl_path]
+                    if maria_replacement.use_dmr_glb_replacement
+                        && anim_info.mdl_path.ends_with("dmr.mdl")
+                    {
+                        None
+                    } else {
+                        let dc_override = anim_info
+                            .mdl_path
+                            .strip_prefix("data/chr/")
+                            .map(|rest| format!("data/chr2/{rest}"));
+                        let mdl_candidates: Vec<&str> = if is_born_from_a_wish {
+                            if let Some(ref dc) = dc_override {
+                                vec![dc.as_str(), anim_info.mdl_path]
+                            } else {
+                                vec![anim_info.mdl_path]
+                            }
                         } else {
                             vec![anim_info.mdl_path]
-                        }
-                    } else {
-                        vec![anim_info.mdl_path]
-                    };
-                    let anm_candidates = [actor.anm_path.as_str()];
-                    prepare_character_asset_cpu(
-                        anim_info.actor_name,
-                        &mdl_candidates,
-                        &anm_candidates,
-                        quality,
-                        supports_bc,
-                    )
+                        };
+                        let anm_candidates = [actor.anm_path.as_str()];
+                        prepare_character_asset_cpu(
+                            anim_info.actor_name,
+                            &mdl_candidates,
+                            &anm_candidates,
+                            quality,
+                            supports_bc,
+                        )
+                    }
                 } else {
                     None
                 };
@@ -341,6 +358,7 @@ fn prepare_drama_demo_cpu(
         companion_stage_maps,
         quality,
         enable_sh2ee_world_fixes,
+        maria_replacement,
     })
 }
 
@@ -415,6 +433,7 @@ pub(crate) fn finalize_drama_demo(
         companion_stage_maps,
         loaded_quality: prepared.quality,
         loaded_sh2ee_world_fixes: prepared.enable_sh2ee_world_fixes,
+        maria_replacement: prepared.maria_replacement,
         closet_gunshot_tracker: sh2_core::ClosetGunshotTracker::default(),
         clock_push_se_fired: false,
         cached_handgun_muzzle_ray: None,

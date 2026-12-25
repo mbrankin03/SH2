@@ -267,7 +267,7 @@ pub fn enemy_clip_catalog(key: EnemyModelKey, anm_frame_count: usize) -> Vec<Ene
 }
 
 /// Uploads embedded retail `.mdl` textures and remaps `gpu_mesh.primitives[*].texture_index`.
-pub(super) fn compile_enemy_gpu_mesh(
+pub(crate) fn compile_enemy_gpu_mesh(
     ctx: &RenderContext,
     model: &ModelFile,
 ) -> (GpuSkeletalMesh, Vec<Arc<wgpu::BindGroup>>) {
@@ -430,7 +430,7 @@ pub(super) fn render_enemy_motion_strip(
 }
 
 /// Allocates a reusable GPU->CPU readback staging buffer for `ctx.ldr_output_texture`.
-pub(super) fn create_readback_staging(ctx: &RenderContext) -> wgpu::Buffer {
+pub(crate) fn create_readback_staging(ctx: &RenderContext) -> wgpu::Buffer {
     let padded_bpr = (ctx.config.width * 4).div_ceil(256) * 256;
     ctx.device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("EnemySweep Readback Staging"),
@@ -440,7 +440,10 @@ pub(super) fn create_readback_staging(ctx: &RenderContext) -> wgpu::Buffer {
     })
 }
 
-fn readback_ldr_rgba(ctx: &RenderContext, staging: &wgpu::Buffer) -> Result<Vec<u8>, String> {
+pub(crate) fn readback_ldr_rgba(
+    ctx: &RenderContext,
+    staging: &wgpu::Buffer,
+) -> Result<Vec<u8>, String> {
     let w = ctx.config.width;
     let h = ctx.config.height;
     let unpadded_bpr = w * 4;

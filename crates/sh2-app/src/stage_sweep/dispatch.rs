@@ -50,6 +50,7 @@ pub fn handle_system_sweep_cli(flags: &SystemSweepCliFlags) {
     if let Some(ref out_dir) = flags.combat_sweep_out_dir {
         let cfg = CombatSweepConfig {
             out_dir: PathBuf::from(out_dir),
+            enable_gpu_capture: flags.combat_sweep_gpu,
         };
         match run_combat_sweep(&cfg) {
             Ok(summary) => {

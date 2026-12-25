@@ -6,6 +6,7 @@
 //! `is_attacking() == active_attack_id().is_some()` invariants, and expected boss event transitions.
 
 pub mod bosses;
+pub mod flesh_lips_capture;
 pub mod report;
 pub mod scenarios;
 
@@ -45,12 +46,16 @@ pub(crate) fn check_ai_invariants(ai: &AiSubsystem, notes: &mut Vec<String>) -> 
 pub struct CombatSweepConfig {
     /// Output directory for `report.json` and `index.html`.
     pub out_dir: PathBuf,
+    /// When `true`, also captures 90 real 3D `wgpu` frames (30 fps) of the live Brookhaven
+    /// Hospital (`hp37`) Flesh Lips x3 boss fight into `<out_dir>/flesh_lips_hp37/`.
+    pub enable_gpu_capture: bool,
 }
 
 impl Default for CombatSweepConfig {
     fn default() -> Self {
         Self {
             out_dir: PathBuf::from("reports/combat_sweep"),
+            enable_gpu_capture: false,
         }
     }
 }
@@ -77,5 +82,12 @@ pub fn run_combat_sweep(config: &CombatSweepConfig) -> Result<CombatSweepSummary
     };
 
     write_combat_sweep_reports(&config.out_dir, &summary)?;
+    if config.enable_gpu_capture {
+        let frames = flesh_lips_capture::capture_flesh_lips_boss_room_frames(&config.out_dir)?;
+        tracing::info!(
+            "Captured {frames} live 3D GPU frames of Flesh Lips boss fight in {}/flesh_lips_hp37/",
+            config.out_dir.display()
+        );
+    }
     Ok(summary)
 }

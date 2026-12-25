@@ -178,6 +178,7 @@ fn parses_system_sweep_flags_with_defaults_and_overrides() {
         "--cutscene-sweep-gpu",
         "--puzzle-sweep",
         "--combat-sweep",
+        "--combat-sweep-gpu",
         "--audio-sweep",
         "--save-ending-sweep",
     ]);
@@ -194,6 +195,7 @@ fn parses_system_sweep_flags_with_defaults_and_overrides() {
         defaults.system_sweeps.combat_sweep_out_dir.as_deref(),
         Some("reports/combat_sweep")
     );
+    assert!(defaults.system_sweeps.combat_sweep_gpu);
     assert_eq!(
         defaults.system_sweeps.audio_sweep_out_dir.as_deref(),
         Some("reports/audio_sweep")

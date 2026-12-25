@@ -12,6 +12,8 @@ pub struct SystemSweepCliFlags {
     pub puzzle_sweep_out_dir: Option<String>,
     /// Output directory for `--combat-sweep` (live combat, grapples & all 6 boss fights).
     pub combat_sweep_out_dir: Option<String>,
+    /// Enables live in-room 3D `wgpu` Flesh Lips boss-fight frame capture (`--combat-sweep-gpu`).
+    pub combat_sweep_gpu: bool,
     /// Output directory for `--audio-sweep` (offline PCM BGM/SFX/occlusion/HRTF sweep).
     pub audio_sweep_out_dir: Option<String>,
     /// Output directory for `--save-ending-sweep` (save/load round-trips + all 6 endings + NG+).
@@ -25,6 +27,10 @@ impl SystemSweepCliFlags {
         let arg = args[*idx].as_ref();
         if arg == "--cutscene-sweep-gpu" {
             self.cutscene_sweep_gpu = true;
+            return true;
+        }
+        if arg == "--combat-sweep-gpu" {
+            self.combat_sweep_gpu = true;
             return true;
         }
         if let Some(dir) =

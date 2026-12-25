@@ -147,9 +147,6 @@ pub(super) const AGL_FIRE_SUBCLIPS: &[ViewerSubClip] = &[
 pub(super) const EDI_PLAY_SUBCLIPS: &[ViewerSubClip] = &[
     ViewerSubClip::new("4801: Idle Breathe A", EddieNpcAnimClips::IDLE_BREATHE_A),
     ViewerSubClip::new("4802: Idle Breathe B", EddieNpcAnimClips::IDLE_BREATHE_B),
-    ViewerSubClip::new("Talk / Gesture", EddieNpcAnimClips::TALK_GESTURE),
-    ViewerSubClip::new("Cower / Sit", EddieNpcAnimClips::COWER_SIT),
-    ViewerSubClip::new("Stand Idle", EddieNpcAnimClips::STAND_IDLE),
     ViewerSubClip::new("4803: Static Pose", EddieNpcAnimClips::STATIC_POSE),
 ];
 

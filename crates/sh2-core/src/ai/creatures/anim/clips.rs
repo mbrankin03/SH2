@@ -26,20 +26,23 @@ pub struct LyingFigureAnimClips;
 
 impl LyingFigureAnimClips {
     /// `slot 0x02` (`aid 5001`, `scu_anim[1]` @ `0x0038c8dc`: 15 frames, speed `2048` = 30 fps).
-    pub const STAND: AnimationClip = AnimationClip::new(0, 14, 30.0, true);
-    pub const WALK: AnimationClip = AnimationClip::new(15, 45, 30.0, true);
-    pub const PRONE_CRAWL: AnimationClip = AnimationClip::new(46, 62, 30.0, true);
-    pub const ACID_SPRAY: AnimationClip = AnimationClip::new(77, 100, 30.0, false);
-    /// `slot 0x05` (`aid 5007`): light hit flinch (`101..=120`, 30 fps).
-    pub const FLINCH: AnimationClip = AnimationClip::new(101, 120, 30.0, false);
-    /// `slot 0x0e` (`aid 5015`): knockdown collapse fall (`315..=337`, 30 fps).
-    pub const KNOCKDOWN: AnimationClip = AnimationClip::new(315, 337, 30.0, false);
-    /// `slot 0x18` (`aid 5028`): downed floor-writhe loop face-down (`675..=689`, 30 fps).
-    pub const WRITHING: AnimationClip = AnimationClip::new(675, 689, 30.0, true);
-    /// `slot 0x16` (`aid 5024`): recovery get-up face-down (`537..=583`, 30 fps).
-    pub const RECOVERY: AnimationClip = AnimationClip::new(537, 583, 30.0, false);
-    /// `slot 0x1a` (`aid 5033`): static dead / downed-hit pose face-down (`367..=367`, 30 fps).
-    pub const DEAD: AnimationClip = AnimationClip::new(367, 367, 30.0, false);
+    pub const STAND: AnimationClip = AnimationClip::from_ps2_speed(0, 14, 2048, true);
+    /// `slot 0x01` (`aid 5002`, `scu_anim[2]` @ `0x0038c8e8`: 31 frames, speed `2048` = 30 fps).
+    pub const WALK: AnimationClip = AnimationClip::from_ps2_speed(15, 45, 2048, true);
+    /// `slot 0x03` (`aid 5003`, `scu_anim[3]` @ `0x0038c8f4`: 17 frames, speed `2048` = 30 fps).
+    pub const PRONE_CRAWL: AnimationClip = AnimationClip::from_ps2_speed(46, 62, 2048, true);
+    /// `slot 0x04` (`aid 5005`, `scu_anim[5]` @ `0x0038c90c`: 24 frames, speed `2048` = 30 fps).
+    pub const ACID_SPRAY: AnimationClip = AnimationClip::from_ps2_speed(77, 100, 2048, false);
+    /// `slot 0x05` (`aid 5007`, `scu_anim[7]` @ `0x0038c924`): light hit flinch (`101..=120`, `2048`).
+    pub const FLINCH: AnimationClip = AnimationClip::from_ps2_speed(101, 120, 2048, false);
+    /// `slot 0x0e` (`aid 5015`, `scu_anim[15]` @ `0x0038c984`): knockdown collapse fall (`315..=337`, `2048`).
+    pub const KNOCKDOWN: AnimationClip = AnimationClip::from_ps2_speed(315, 337, 2048, false);
+    /// `slot 0x18` (`aid 5028`, `scu_anim[28]` @ `0x0038ca20`): downed floor-writhe loop (`675..=689`, `2048`).
+    pub const WRITHING: AnimationClip = AnimationClip::from_ps2_speed(675, 689, 2048, true);
+    /// `slot 0x16` (`aid 5024`, `scu_anim[24]` @ `0x0038c9f0`): recovery get-up (`537..=583`, `2048`).
+    pub const RECOVERY: AnimationClip = AnimationClip::from_ps2_speed(537, 583, 2048, false);
+    /// `slot 0x1a` (`aid 5033`, `scu_anim[33]` @ `0x0038ca5c`): static dead pose (`367..=367`, `2048`).
+    pub const DEAD: AnimationClip = AnimationClip::from_ps2_speed(367, 367, 2048, false);
 
     /// Foot-planted walk stride per frame along local forward (+Z in PS2 world mm), measured from
     /// retail `scu.mdl` + `scu.anm` frames `15..=45` (31 frames) via `enSetTransWalk`
@@ -71,20 +74,23 @@ pub struct MannequinAnimClips;
 
 impl MannequinAnimClips {
     /// `slot 0x00` / `0x02` (`aid 5101`, `mkn_anim[1]` @ `0x0038ae7c`: 24 frames, speed `2048` = 30 fps).
-    pub const STAY: AnimationClip = AnimationClip::new(0, 23, 30.0, true);
-    pub const WALK: AnimationClip = AnimationClip::new(24, 54, 30.0, true);
-    pub const ARM_SWING: AnimationClip = AnimationClip::new(55, 89, 30.0, false);
-    pub const KICK: AnimationClip = AnimationClip::new(90, 124, 30.0, false);
-    /// `slot 0x05` (`aid 5105`): light hit flinch (`125..=142`, 30 fps).
-    pub const FLINCH: AnimationClip = AnimationClip::new(125, 142, 30.0, false);
-    /// `slot 0x0e` (`aid 5113`): knockdown collapse fall (`324..=339`, speed `1500` = `21.97 fps`).
+    pub const STAY: AnimationClip = AnimationClip::from_ps2_speed(0, 23, 2048, true);
+    /// `slot 0x01` (`aid 5102`, `mkn_anim[2]` @ `0x0038ae88`: 31 frames, speed `2048` = 30 fps).
+    pub const WALK: AnimationClip = AnimationClip::from_ps2_speed(24, 54, 2048, true);
+    /// `slot 0x03` (`aid 5103`, `mkn_anim[3]` @ `0x0038ae94`: 35 frames, speed `2048` = 30 fps).
+    pub const ARM_SWING: AnimationClip = AnimationClip::from_ps2_speed(55, 89, 2048, false);
+    /// `slot 0x04` (`aid 5104`, `mkn_anim[4]` @ `0x0038aea0`: 35 frames, speed `2048` = 30 fps).
+    pub const KICK: AnimationClip = AnimationClip::from_ps2_speed(90, 124, 2048, false);
+    /// `slot 0x05` (`aid 5105`, `mkn_anim[5]` @ `0x0038aeac`): light hit flinch (`125..=142`, `2048`).
+    pub const FLINCH: AnimationClip = AnimationClip::from_ps2_speed(125, 142, 2048, false);
+    /// `slot 0x0e` (`aid 5113`, `mkn_anim[13]` @ `0x0038af0c`): knockdown collapse fall (`324..=339`, `1500`).
     pub const KNOCKDOWN: AnimationClip = AnimationClip::from_ps2_speed(324, 339, 1500, false);
-    /// `slot 0x18` (`aid 5126`): downed floor-writhe loop (`662..=677`, 30 fps).
-    pub const WRITHING: AnimationClip = AnimationClip::new(662, 677, 30.0, true);
-    /// `slot 0x16` (`aid 5122`): recovery get-up (`515..=564`, 30 fps).
-    pub const RECOVERY: AnimationClip = AnimationClip::new(515, 564, 30.0, false);
-    /// `slot 0x1a` (`aid 5134`): static dead / downed-hit pose (`371..=371`, 30 fps).
-    pub const DEAD: AnimationClip = AnimationClip::new(371, 371, 30.0, false);
+    /// `slot 0x18` (`aid 5126`, `mkn_anim[26]` @ `0x0038afa8`): downed floor-writhe loop (`662..=677`, `2048`).
+    pub const WRITHING: AnimationClip = AnimationClip::from_ps2_speed(662, 677, 2048, true);
+    /// `slot 0x16` (`aid 5122`, `mkn_anim[22]` @ `0x0038af78`): recovery get-up (`515..=564`, `2048`).
+    pub const RECOVERY: AnimationClip = AnimationClip::from_ps2_speed(515, 564, 2048, false);
+    /// `slot 0x1a` (`aid 5134`, `mkn_anim[34]` @ `0x0038b008`): static dead pose (`371..=371`, `2048`).
+    pub const DEAD: AnimationClip = AnimationClip::from_ps2_speed(371, 371, 2048, false);
 
     /// Foot-planted walk stride per frame in PS2 world mm, measured from retail `mkn.mdl` +
     /// `mkn.anm` frames `24..=54` (31 frames) via `enSetTransWalk` (`SLUS_202.28` `0x00146850`) +
@@ -106,23 +112,23 @@ pub struct NurseAnimClips;
 
 impl NurseAnimClips {
     /// `slot 0x00` / `0x02` (`aid 5501`, `nse_anim[1]` @ `0x003965bc`: 17 frames, speed `2048` = 30 fps).
-    pub const STAND: AnimationClip = AnimationClip::new(0, 16, 30.0, true);
-    /// `slot 0x01` (`aid 5502`): twitch walk (`17..=50`, 30 fps).
-    pub const TWITCH_WALK: AnimationClip = AnimationClip::new(17, 50, 30.0, true);
-    /// `slot 0x03` (`aid 5503`, `nse_anim[3]` @ `0x003965b0`): pipe swing attack (`51..=82`, 30 fps).
-    pub const PIPE_SWING: AnimationClip = AnimationClip::new(51, 82, 30.0, false);
-    /// `slot 0x04` (`aid 5504`, `nse_anim[4]` @ `0x003965b0`): lunge pipe swing attack (`83..=116`, 30 fps).
-    pub const LUNGE_SWING: AnimationClip = AnimationClip::new(83, 116, 30.0, false);
-    /// `slot 0x05` (`aid 5505`): light hit flinch (`117..=135`, 30 fps).
-    pub const FLINCH: AnimationClip = AnimationClip::new(117, 135, 30.0, false);
-    /// `slot 0x0e` (`aid 5513`): knockdown collapse fall (`347..=367`, 30 fps).
-    pub const KNOCKDOWN: AnimationClip = AnimationClip::new(347, 367, 30.0, false);
-    /// `slot 0x18` (`aid 5524`): downed floor-writhe loop (`643..=657`, 30 fps).
-    pub const WRITHING: AnimationClip = AnimationClip::new(643, 657, 30.0, true);
-    /// `slot 0x16` (`aid 5522`): recovery get-up (`593..=631`, 30 fps).
-    pub const RECOVERY: AnimationClip = AnimationClip::new(593, 631, 30.0, false);
-    /// `slot 0x1a` (`aid 5526`): static dead / downed-hit pose (`418..=418`, 30 fps).
-    pub const DEAD: AnimationClip = AnimationClip::new(418, 418, 30.0, false);
+    pub const STAND: AnimationClip = AnimationClip::from_ps2_speed(0, 16, 2048, true);
+    /// `slot 0x01` (`aid 5502`, `nse_anim[2]` @ `0x003965c8`): twitch walk (`17..=50`, `2048`).
+    pub const TWITCH_WALK: AnimationClip = AnimationClip::from_ps2_speed(17, 50, 2048, true);
+    /// `slot 0x03` (`aid 5503`, `nse_anim[3]` @ `0x003965d4`): pipe swing attack (`51..=82`, `2048`).
+    pub const PIPE_SWING: AnimationClip = AnimationClip::from_ps2_speed(51, 82, 2048, false);
+    /// `slot 0x04` (`aid 5504`, `nse_anim[4]` @ `0x003965e0`): lunge pipe swing attack (`83..=116`, `2048`).
+    pub const LUNGE_SWING: AnimationClip = AnimationClip::from_ps2_speed(83, 116, 2048, false);
+    /// `slot 0x05` (`aid 5505`, `nse_anim[5]` @ `0x003965ec`): light hit flinch (`117..=135`, `2048`).
+    pub const FLINCH: AnimationClip = AnimationClip::from_ps2_speed(117, 135, 2048, false);
+    /// `slot 0x0e` (`aid 5513`, `nse_anim[13]` @ `0x0039664c`): knockdown collapse fall (`347..=367`, `2048`).
+    pub const KNOCKDOWN: AnimationClip = AnimationClip::from_ps2_speed(347, 367, 2048, false);
+    /// `slot 0x18` (`aid 5524`, `nse_anim[24]` @ `0x003966d0`): downed floor-writhe loop (`643..=657`, `2048`).
+    pub const WRITHING: AnimationClip = AnimationClip::from_ps2_speed(643, 657, 2048, true);
+    /// `slot 0x16` (`aid 5522`, `nse_anim[22]` @ `0x003966b8`): recovery get-up (`593..=631`, `2048`).
+    pub const RECOVERY: AnimationClip = AnimationClip::from_ps2_speed(593, 631, 2048, false);
+    /// `slot 0x1a` (`aid 5526`, `nse_anim[26]` @ `0x003966e8`): static dead pose (`418..=418`, `2048`).
+    pub const DEAD: AnimationClip = AnimationClip::from_ps2_speed(418, 418, 2048, false);
 
     /// Foot-planted twitch-walk stride per frame in PS2 world mm, measured from retail `nse.mdl` +
     /// `nse.anm` frames `17..=50` (34 frames) via `enSetTransWalk` (`SLUS_202.28` `0x00146850`) +

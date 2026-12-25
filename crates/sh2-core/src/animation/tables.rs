@@ -80,40 +80,51 @@ impl JamesBasicClips {
     /// Left strafe run cycle (`Clip 127`, frames `588..=611`, speed `2048` = `30.0 fps`).
     pub const STRAFE_LEFT_RUN: AnimationClip = AnimationClip::from_ps2_speed(588, 611, 2048, true);
 
-    /// Damage / hurt flinch reaction (frames `453..=470`, PS2 index `122`, speed `1024` = `15.0 fps`).
-    pub const HURT: AnimationClip = AnimationClip::new(453, 470, 15.0, false);
-    /// Authentic PS2/PC James struggle clip against overhead neck chokes / Flesh Lips & Pyramid Head
-    /// (`pjames_anim` aid `121` frames `453..=470` / `457..=468`, speed `1024` = `15.0 fps`, PS2 `lower_hold` lines `0x21dc80-0x21dca4`).
-    pub const STRUGGLE_OVERHEAD: AnimationClip = AnimationClip::new(457, 468, 15.0, true);
-    /// Generic struggle held animation (used as fallback: frames `457..=461` inside `J_HURT`, `15.0 fps`).
-    pub const STRUGGLE_HELD: AnimationClip = AnimationClip::new(457, 461, 15.0, true);
-    /// Authentic PS2/PC James struggle clip against leg attacks / Creepers
-    /// (`pjames_anim` aid `127` frames `588..=611`, speed `2048` = `30.0 fps`).
-    pub const STRUGGLE_LEG: AnimationClip = AnimationClip::new(588, 611, 30.0, true);
-    /// Authentic PS2/PC James struggle clip against torso grabs / Lying Figure & Abstract Daddy
-    /// (`pjames_anim` aid `128` frames `612..=629`, speed `1024` = `15.0 fps`).
-    pub const STRUGGLE_TORSO: AnimationClip = AnimationClip::new(612, 629, 15.0, true);
-    /// Authentic PS2/PC James struggle clip against standing throat / tentacle choke holds / Mary Boss
-    /// (`pjames_anim` aid `129` frames `632..=649`, speed `1024` = `15.0 fps`).
-    pub const STRUGGLE_CHOKE_MARY: AnimationClip = AnimationClip::new(632, 649, 15.0, true);
-    /// Authentic PS2/PC James breakout release push when breaking free from grab
-    /// (`pjames_anim` aid `130` frames `652..=670`, speed `2048` = `30.0 fps`).
-    pub const STRUGGLE_RELEASE: AnimationClip = AnimationClip::new(652, 670, 30.0, false);
-    /// Authentic PS2/PC James struggle clip against torso pinning / standing grapples / Abstract Daddy & Lying Figure
-    /// (`pjames_anim` aid `128` frames `612..=629`, PS2 speed `1024` = `15.0 fps`).
-    pub const STRUGGLE_DADDY: AnimationClip = AnimationClip::new(612, 629, 15.0, true);
-    /// Authentic PS2/PC James struggle clip against Flesh Lips overhead ceiling choke & Mary Boss choke
-    /// (`pjames_anim` aid `129` frames `632..=649`, PS2 speed `1024` = `15.0 fps`, looping).
-    pub const STRUGGLE_FLESH_LIPS: AnimationClip = AnimationClip::new(632, 649, 15.0, true);
-    /// Authentic PS2/PC James struggle clip against Pyramid Head one-handed overhead choke lift
-    /// (`pjames_anim` aid `121` frames `457..=468`, speed `1024` = `15.0 fps`).
-    pub const STRUGGLE_CHOKE_LIFT: AnimationClip = AnimationClip::new(457, 468, 15.0, true);
-    /// Authentic PS2/PC James breakout release push from Mary / Lying Figure choke (`pjames_anim` aid `130` frames `652..=670`, speed `2048` = `30.0 fps`).
-    pub const STRUGGLE_CHOKE_RELEASE: AnimationClip = AnimationClip::new(652, 670, 30.0, false);
-    /// Authentic PS2/PC James downed enemy kick action (`pjames_anim` aid `132` frames `682..=701`, speed `768` = `11.25 fps`).
-    pub const KICK_DOWNED: AnimationClip = AnimationClip::new(682, 701, 11.25, false);
-    /// Authentic PS2/PC James downed enemy weapon stomp action (`pjames_anim` aid `133` frames `702..=719`, speed `512` = `7.5 fps`).
-    pub const STOMP_DOWNED: AnimationClip = AnimationClip::new(702, 719, 7.5, false);
+    /// Damage / hurt flinch reaction (`SLUS_202.28` `pjames_anim[21]` @ `0x0038b33c`, `aid 121`,
+    /// frames `453..=470`, speed `1024` = `15.0 fps`, non-looping).
+    pub const HURT: AnimationClip = AnimationClip::from_ps2_speed(453, 470, 1024, false);
+    /// Authentic PS2/PC James struggle clip against overhead neck chokes (`SLUS_202.28`
+    /// `pjames_anim[21]` @ `0x0038b33c`, `aid 121`, frames `453..=470`, speed `1024` = `15.0 fps`,
+    /// looping in `lower_hold`).
+    pub const STRUGGLE_OVERHEAD: AnimationClip =
+        AnimationClip::from_ps2_speed(453, 470, 1024, true);
+    /// Generic struggle held animation (`SLUS_202.28` `pjames_anim[21]` @ `0x0038b33c`, `aid 121`,
+    /// frames `453..=470`, speed `1024` = `15.0 fps`, looping).
+    pub const STRUGGLE_HELD: AnimationClip = Self::STRUGGLE_OVERHEAD;
+    /// Authentic PS2/PC James struggle clip against leg attacks / Creepers (`SLUS_202.28`
+    /// `pjames_anim[27]` @ `0x0038b384`, `aid 127`, frames `588..=611`, speed `2048` = `30.0 fps`).
+    pub const STRUGGLE_LEG: AnimationClip = AnimationClip::from_ps2_speed(588, 611, 2048, true);
+    /// Authentic PS2/PC James struggle clip against torso grabs (`SLUS_202.28` `pjames_anim[28]`
+    /// @ `0x0038b390`, `aid 128`, frames `612..=629`, speed `1024` = `15.0 fps`).
+    pub const STRUGGLE_TORSO: AnimationClip = AnimationClip::from_ps2_speed(612, 629, 1024, true);
+    /// Authentic PS2/PC James struggle clip against standing throat / tentacle choke holds
+    /// (`SLUS_202.28` `pjames_anim[29]` @ `0x0038b39c`, `aid 129`, frames `632..=649`,
+    /// speed `1024` = `15.0 fps`).
+    pub const STRUGGLE_CHOKE_MARY: AnimationClip =
+        AnimationClip::from_ps2_speed(632, 649, 1024, true);
+    /// Authentic PS2/PC James breakout release push when breaking free from grab (`SLUS_202.28`
+    /// `pjames_anim[30]` @ `0x0038b3a8`, `aid 130`, frames `652..=670`, speed `1024` = `15.0 fps`,
+    /// non-looping).
+    pub const STRUGGLE_RELEASE: AnimationClip =
+        AnimationClip::from_ps2_speed(652, 670, 1024, false);
+    /// Authentic PS2/PC James struggle clip against torso pinning (`SLUS_202.28` `pjames_anim[28]`
+    /// @ `0x0038b390`, `aid 128`, frames `612..=629`, speed `1024` = `15.0 fps`).
+    pub const STRUGGLE_DADDY: AnimationClip = Self::STRUGGLE_TORSO;
+    /// Authentic PS2/PC James struggle clip against Flesh Lips / Mary Boss choke (`SLUS_202.28`
+    /// `pjames_anim[29]` @ `0x0038b39c`, `aid 129`, frames `632..=649`, speed `1024` = `15.0 fps`).
+    pub const STRUGGLE_FLESH_LIPS: AnimationClip = Self::STRUGGLE_CHOKE_MARY;
+    /// Authentic PS2/PC James struggle clip against Pyramid Head overhead choke lift (`SLUS_202.28`
+    /// `pjames_anim[21]` @ `0x0038b33c`, `aid 121`, frames `453..=470`, speed `1024` = `15.0 fps`).
+    pub const STRUGGLE_CHOKE_LIFT: AnimationClip = Self::STRUGGLE_OVERHEAD;
+    /// Authentic PS2/PC James breakout release push (`SLUS_202.28` `pjames_anim[30]` @ `0x0038b3a8`,
+    /// `aid 130`, frames `652..=670`, speed `1024` = `15.0 fps`, non-looping).
+    pub const STRUGGLE_CHOKE_RELEASE: AnimationClip = Self::STRUGGLE_RELEASE;
+    /// Authentic PS2/PC James downed enemy kick action (`SLUS_202.28` `pjames_anim[32]`
+    /// @ `0x0038b3c0`, `aid 132`, frames `682..=701`, speed `768` = `11.25 fps`).
+    pub const KICK_DOWNED: AnimationClip = AnimationClip::from_ps2_speed(682, 701, 768, false);
+    /// Authentic PS2/PC James downed enemy weapon stomp action (`SLUS_202.28` `pjames_anim[33]`
+    /// @ `0x0038b3cc`, `aid 133`, frames `702..=719`, speed `512` = `7.5 fps`).
+    pub const STOMP_DOWNED: AnimationClip = AnimationClip::from_ps2_speed(702, 719, 512, false);
     /// Forward ledge drop / fall (`Clip 111`, frames `221..=245`, speed `1024` = `15.0 fps`, non-looping;
     /// `SLUS_202.28` `pjames_anim[11]` @ `0x0038b2c4` / `sh2pc.exe` `0x237bd4 + 10*12`).
     pub const FALL_FORWARD: AnimationClip = AnimationClip::from_ps2_speed(221, 245, 1024, false);
@@ -205,93 +216,103 @@ impl JamesStageClips {
     /// fatal hits).
     pub const DEATH_COLLAPSE: AnimationClip = AnimationClip::from_ps2_speed(80, 109, 768, false);
 
-    /// Authentic Flesh Lips overhead ceiling choke struggle loop (`aid=20039`)
-    /// (loaded from `jms_stg_hospital_1fw_b.anm` frames `245..=268` @ 30fps, looping).
-    pub const FLESH_LIPS_CHOKE_LOOP: AnimationClip = AnimationClip::new(245, 268, 30.0, true);
+    /// Authentic Flesh Lips overhead ceiling choke struggle loop (`aid=20039`, `spd=2048`,
+    /// loaded from `jms_stg_hospital_1fw_b.anm` frames `245..=268` @ `30.0 fps`, looping).
+    pub const FLESH_LIPS_CHOKE_LOOP: AnimationClip =
+        AnimationClip::from_ps2_speed(245, 268, 2048, true);
 
-    /// Flesh Lips initial ceiling choke grab hit (`aid=20038`)
-    /// (loaded from `jms_stg_hospital_1fw_b.anm` frames `230..=244` @ 15fps).
-    pub const FLESH_LIPS_CHOKE_GRAB: AnimationClip = AnimationClip::new(230, 244, 15.0, false);
+    /// Flesh Lips initial ceiling choke grab hit (`aid=20038`, `spd=1024`,
+    /// loaded from `jms_stg_hospital_1fw_b.anm` frames `230..=244` @ `15.0 fps`).
+    pub const FLESH_LIPS_CHOKE_GRAB: AnimationClip =
+        AnimationClip::from_ps2_speed(230, 244, 1024, false);
 
-    /// Flesh Lips ceiling choke release / breakout drop (`aid=20040`)
-    /// (loaded from `jms_stg_hospital_1fw_b.anm` frames `269..=298` @ 15fps).
-    pub const FLESH_LIPS_CHOKE_RELEASE: AnimationClip = AnimationClip::new(269, 298, 15.0, false);
+    /// Flesh Lips ceiling choke release / breakout drop (`aid=20040`, `spd=1024`,
+    /// loaded from `jms_stg_hospital_1fw_b.anm` frames `269..=298` @ `15.0 fps`).
+    pub const FLESH_LIPS_CHOKE_RELEASE: AnimationClip =
+        AnimationClip::from_ps2_speed(269, 298, 1024, false);
 
-    /// Flesh Lips ceiling choke death drop (`aid=20041`)
-    /// (loaded from `jms_stg_hospital_1fw_b.anm` frames `299..=328` @ 15fps).
-    pub const FLESH_LIPS_CHOKE_DEATH: AnimationClip = AnimationClip::new(299, 328, 15.0, false);
+    /// Flesh Lips ceiling choke death drop (`aid=20041`, `spd=1024`,
+    /// loaded from `jms_stg_hospital_1fw_b.anm` frames `299..=328` @ `15.0 fps`).
+    pub const FLESH_LIPS_CHOKE_DEATH: AnimationClip =
+        AnimationClip::from_ps2_speed(299, 328, 1024, false);
 
     /// Full Flesh Lips choke sequence including grab entry and struggle loop
-    /// (loaded from `jms_stg_hospital_1fw_b.anm` frames `230..=268` @ 15fps).
-    pub const FLESH_LIPS_CHOKE_FULL: AnimationClip = AnimationClip::new(230, 268, 15.0, true);
+    /// (`jms_stg_hospital_1fw_b.anm` frames `230..=268`, `spd=1024` = `15.0 fps`).
+    pub const FLESH_LIPS_CHOKE_FULL: AnimationClip =
+        AnimationClip::from_ps2_speed(230, 268, 1024, true);
 
-    /// Authentic Flesh Lips overhead ceiling choke struggle loop alias (`aid=20039`, `245..=268` @ 30fps).
-    pub const FLESH_LIPS_CEILING_CHOKE_LOOP: AnimationClip =
-        AnimationClip::new(245, 268, 30.0, true);
+    /// Authentic Flesh Lips overhead ceiling choke struggle loop alias (`aid=20039`, `245..=268` @ `2048`).
+    pub const FLESH_LIPS_CEILING_CHOKE_LOOP: AnimationClip = Self::FLESH_LIPS_CHOKE_LOOP;
 
-    /// Authentic Mary Final Boss tentacle choke struggle loop (`aid=20054`)
-    /// (loaded from `jms_stg_end_recovery.anm` frames `218..=241` @ 30fps, looping).
-    pub const MARY_TENTACLE_CHOKE_LOOP: AnimationClip = AnimationClip::new(218, 241, 30.0, true);
+    /// Authentic Mary Final Boss tentacle choke struggle loop (`aid=20054`, `spd=2048`,
+    /// loaded from `jms_stg_end_recovery.anm` frames `218..=241` @ `30.0 fps`, looping).
+    pub const MARY_TENTACLE_CHOKE_LOOP: AnimationClip =
+        AnimationClip::from_ps2_speed(218, 241, 2048, true);
 
-    /// Authentic Mary Final Boss Phase 1 initial tentacle catch & lift (`aid=20056`)
-    /// (loaded from `jms_stg_end_recovery.anm` frames `272..=286` @ 15fps, non-looping).
-    pub const MARY_TENTACLE_CHOKE_FULL: AnimationClip = AnimationClip::new(272, 286, 15.0, false);
+    /// Authentic Mary Final Boss Phase 1 initial tentacle catch & lift (`aid=20056`, `spd=1024`,
+    /// loaded from `jms_stg_end_recovery.anm` frames `272..=286` @ `15.0 fps`, non-looping).
+    pub const MARY_TENTACLE_CHOKE_FULL: AnimationClip =
+        AnimationClip::from_ps2_speed(272, 286, 1024, false);
 
-    /// Mary Final Boss tentacle choke breakout release (`aid=20055`)
-    /// (loaded from `jms_stg_end_recovery.anm` frames `287..=301` @ 15fps, non-looping).
+    /// Mary Final Boss tentacle choke breakout release (`aid=20055`, `spd=1024`,
+    /// loaded from `jms_stg_end_recovery.anm` frames `287..=301` @ `15.0 fps`, non-looping).
     pub const MARY_TENTACLE_CHOKE_RELEASE: AnimationClip =
-        AnimationClip::new(287, 301, 15.0, false);
+        AnimationClip::from_ps2_speed(287, 301, 1024, false);
 
-    /// Mary Final Boss tentacle choke death collapse (`aid=20057`)
-    /// (loaded from `jms_stg_end_recovery.anm` frames `242..=271` @ 15fps, non-looping).
-    pub const MARY_TENTACLE_CHOKE_DEATH: AnimationClip = AnimationClip::new(242, 271, 15.0, false);
+    /// Mary Final Boss tentacle choke death collapse (`aid=20057`, `spd=1024`,
+    /// loaded from `jms_stg_end_recovery.anm` frames `242..=271` @ `15.0 fps`, non-looping).
+    pub const MARY_TENTACLE_CHOKE_DEATH: AnimationClip =
+        AnimationClip::from_ps2_speed(242, 271, 1024, false);
 
-    /// Authentic Pyramid Head staircase one-handed choke lift hold (`aid=20030`)
-    /// (loaded from `jms_stg_apart_stair.anm` frames `455..=478` @ 30fps / `spd=2048`, looping).
+    /// Authentic Pyramid Head staircase one-handed choke lift hold (`aid=20030`, `spd=2048`,
+    /// loaded from `jms_stg_apart_stair.anm` frames `455..=478` @ `30.0 fps`, looping).
     pub const PYRAMID_HEAD_STAIR_CHOKE_LOOP: AnimationClip =
-        AnimationClip::new(455, 478, 30.0, true);
+        AnimationClip::from_ps2_speed(455, 478, 2048, true);
 
-    /// Pyramid Head staircase initial neck grab hit (`aid=20029`)
-    /// (loaded from `jms_stg_apart_stair.anm` frames `440..=454` @ 15fps / `spd=1024`).
+    /// Pyramid Head staircase initial neck grab hit (`aid=20029`, `spd=1024`,
+    /// loaded from `jms_stg_apart_stair.anm` frames `440..=454` @ `15.0 fps`).
     pub const PYRAMID_HEAD_STAIR_CHOKE_GRAB: AnimationClip =
-        AnimationClip::new(440, 454, 15.0, false);
+        AnimationClip::from_ps2_speed(440, 454, 1024, false);
 
-    /// Pyramid Head staircase choke release drop (`aid=20031`)
-    /// (loaded from `jms_stg_apart_stair.anm` frames `479..=508` @ 15fps / `spd=1024`).
+    /// Pyramid Head staircase choke release drop (`aid=20031`, `spd=1024`,
+    /// loaded from `jms_stg_apart_stair.anm` frames `479..=508` @ `15.0 fps`).
     pub const PYRAMID_HEAD_STAIR_CHOKE_RELEASE: AnimationClip =
-        AnimationClip::new(479, 508, 15.0, false);
+        AnimationClip::from_ps2_speed(479, 508, 1024, false);
 
-    /// Pyramid Head staircase choke death drop (`aid=20032`)
-    /// (loaded from `jms_stg_apart_stair.anm` frames `509..=538` @ 15fps / `spd=1024`).
+    /// Pyramid Head staircase choke death drop (`aid=20032`, `spd=1024`,
+    /// loaded from `jms_stg_apart_stair.anm` frames `509..=538` @ `15.0 fps`).
     pub const PYRAMID_HEAD_STAIR_CHOKE_DEATH: AnimationClip =
-        AnimationClip::new(509, 538, 15.0, false);
+        AnimationClip::from_ps2_speed(509, 538, 1024, false);
 
-    /// Pyramid Head apartment 2F/3F choke lift reaction
-    /// (loaded from `jms_stg_apart_w2f.anm` frames `351..=357` @ 15fps, looping).
+    /// Pyramid Head apartment 2F/3F choke lift reaction (`spd=1024`,
+    /// loaded from `jms_stg_apart_w2f.anm` frames `351..=357` @ `15.0 fps`, looping).
     pub const PYRAMID_HEAD_APART_CHOKE_LOOP: AnimationClip =
-        AnimationClip::new(351, 357, 15.0, true);
+        AnimationClip::from_ps2_speed(351, 357, 1024, true);
 
-    /// Authentic Abstract Daddy Labyrinth East front smother hold loop (`aid=20043`)
-    /// (loaded from `jms_stg_labyrinth_e.anm` frames `313..=336` @ 30fps, looping).
+    /// Authentic Abstract Daddy Labyrinth East front smother hold loop (`aid=20043`, `spd=2048`,
+    /// loaded from `jms_stg_labyrinth_e.anm` frames `313..=336` @ `30.0 fps`, looping).
     pub const ABSTRACT_DADDY_STRUGGLE_LIFT: AnimationClip =
-        AnimationClip::new(313, 336, 30.0, true);
+        AnimationClip::from_ps2_speed(313, 336, 2048, true);
 
-    /// Abstract Daddy Labyrinth East front grab entry (`aid=20042`)
-    /// (loaded from `jms_stg_labyrinth_e.anm` frames `298..=312` @ 15fps).
-    pub const ABSTRACT_DADDY_FRONT_GRAB: AnimationClip = AnimationClip::new(298, 312, 15.0, false);
+    /// Abstract Daddy Labyrinth East front grab entry (`aid=20042`, `spd=1024`,
+    /// loaded from `jms_stg_labyrinth_e.anm` frames `298..=312` @ `15.0 fps`).
+    pub const ABSTRACT_DADDY_FRONT_GRAB: AnimationClip =
+        AnimationClip::from_ps2_speed(298, 312, 1024, false);
 
-    /// Abstract Daddy Labyrinth East front breakout release (`aid=20045`)
-    /// (loaded from `jms_stg_labyrinth_e.anm` frames `337..=351` @ 15fps).
+    /// Abstract Daddy Labyrinth East front breakout release (`aid=20045`, `spd=1024`,
+    /// loaded from `jms_stg_labyrinth_e.anm` frames `337..=351` @ `15.0 fps`).
     pub const ABSTRACT_DADDY_FRONT_RELEASE: AnimationClip =
-        AnimationClip::new(337, 351, 15.0, false);
+        AnimationClip::from_ps2_speed(337, 351, 1024, false);
 
-    /// Abstract Daddy Labyrinth East front death collapse (`aid=20044`)
-    /// (loaded from `jms_stg_labyrinth_e.anm` frames `352..=381` @ 15fps).
-    pub const ABSTRACT_DADDY_FRONT_DEATH: AnimationClip = AnimationClip::new(352, 381, 15.0, false);
+    /// Abstract Daddy Labyrinth East front death collapse (`aid=20044`, `spd=1024`,
+    /// loaded from `jms_stg_labyrinth_e.anm` frames `352..=381` @ `15.0 fps`).
+    pub const ABSTRACT_DADDY_FRONT_DEATH: AnimationClip =
+        AnimationClip::from_ps2_speed(352, 381, 1024, false);
 
-    /// Abstract Daddy Labyrinth East rear smother hold loop (`aid=20047`)
-    /// (loaded from `jms_stg_labyrinth_e.anm` frames `397..=420` @ 30fps, looping).
-    pub const ABSTRACT_DADDY_BACK_LOOP: AnimationClip = AnimationClip::new(397, 420, 30.0, true);
+    /// Abstract Daddy Labyrinth East rear smother hold loop (`aid=20047`, `spd=2048`,
+    /// loaded from `jms_stg_labyrinth_e.anm` frames `397..=420` @ `30.0 fps`, looping).
+    pub const ABSTRACT_DADDY_BACK_LOOP: AnimationClip =
+        AnimationClip::from_ps2_speed(397, 420, 2048, true);
 }
 
 /// Standard locomotion animation clips for Maria in `xmar_wpnone.anm` (*Born From a Wish*).

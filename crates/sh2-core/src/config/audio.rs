@@ -329,8 +329,10 @@ impl Default for AudioOptions {
     fn default() -> Self {
         Self {
             master_volume: 1.0,
-            bgm_volume: 0.85,
-            sfx_volume: 0.9,
+            // `SLUS_202.28` `sh2_init.c:175-176` (`DAT_0122b38c = 0xf`, `DAT_0122b38d = 0xf`,
+            // `sound/sh_sound.c:1569-1570`): PS2/PC default BGM & SE volumes are both `15 / 15 = 1.0`.
+            bgm_volume: 1.0,
+            sfx_volume: 1.0,
             dialogue_volume: 1.0,
             speaker_config: SpeakerConfiguration::default(),
             spatial_audio_mode: SpatialAudioMode::default(),

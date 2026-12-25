@@ -1,5 +1,6 @@
 //! Early-exit CLI dispatchers for the 5 headless system sweeps (`--cutscene-sweep`,
-//! `--puzzle-sweep`, `--combat-sweep`, `--audio-sweep`, `--save-ending-sweep`).
+//! `--puzzle-sweep`, `--combat-sweep`, `--audio-sweep`, `--save-ending-sweep`) and
+//! `--headless-gameplay`.
 
 use std::path::PathBuf;
 

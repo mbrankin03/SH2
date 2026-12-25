@@ -282,4 +282,30 @@ fn parses_headless_gameplay_flags() {
         eq_form.system_sweeps.headless_gameplay_out_dir.as_deref(),
         Some("reports/gameplay_ap_woodside_apartments")
     );
+
+    let eq_with_dir = CliArgs::parse_from_slice(&[
+        "sh2-app",
+        "--headless-gameplay=ob01_observation_deck",
+        "reports/custom_ob01",
+    ]);
+    assert_eq!(
+        eq_with_dir.system_sweeps.headless_gameplay_route.as_deref(),
+        Some("ob01_observation_deck")
+    );
+    assert_eq!(
+        eq_with_dir
+            .system_sweeps
+            .headless_gameplay_out_dir
+            .as_deref(),
+        Some("reports/custom_ob01")
+    );
+
+    let missing_route = CliArgs::parse_from_slice(&["sh2-app", "--headless-gameplay", "--dev"]);
+    assert_eq!(missing_route.system_sweeps.headless_gameplay_route, None);
+    assert_eq!(missing_route.system_sweeps.headless_gameplay_out_dir, None);
+    assert!(missing_route.enable_dev_console);
+
+    let empty_eq = CliArgs::parse_from_slice(&["sh2-app", "--headless-gameplay="]);
+    assert_eq!(empty_eq.system_sweeps.headless_gameplay_route, None);
+    assert_eq!(empty_eq.system_sweeps.headless_gameplay_out_dir, None);
 }

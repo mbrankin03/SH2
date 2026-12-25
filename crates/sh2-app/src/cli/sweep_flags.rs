@@ -1,5 +1,5 @@
 //! CLI flag parsing for the 5 headless system sweeps (`--cutscene-sweep`, `--puzzle-sweep`,
-//! `--combat-sweep`, `--audio-sweep`, `--save-ending-sweep`).
+//! `--combat-sweep`, `--audio-sweep`, `--save-ending-sweep`) and `--headless-gameplay`.
 
 /// Parsed CLI options for the headless system verification sweeps.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -85,8 +85,14 @@ impl SystemSweepCliFlags {
         }
         if let Some(route) = arg.strip_prefix("--headless-gameplay=") {
             if !route.is_empty() {
+                let dir = if *idx + 1 < args.len() && !args[*idx + 1].as_ref().starts_with("--") {
+                    *idx += 1;
+                    args[*idx].as_ref().to_string()
+                } else {
+                    format!("reports/gameplay_{route}")
+                };
                 self.headless_gameplay_route = Some(route.to_string());
-                self.headless_gameplay_out_dir = Some(format!("reports/gameplay_{route}"));
+                self.headless_gameplay_out_dir = Some(dir);
                 return true;
             }
         }

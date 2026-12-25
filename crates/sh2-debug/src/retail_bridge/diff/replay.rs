@@ -2,7 +2,8 @@
 //!
 //! Feeds recorded retail inputs (`sh2pc.exe` `FUN_0052e4c0` `0x0052e4c0`, `0x01FB7F0C..0x01FB7F2B`)
 //! into [`SimulationCore`] under strict `VanillaParity` isolation and asserts configurable
-//! per-subsystem tolerances against the recorded retail [`MirroredSnapshot`] stream via
+//! per-subsystem tolerances against the recorded retail
+//! [`crate::retail_bridge::packet::MirroredSnapshot`] stream via
 //! [`super::compare::compare_frame`].
 
 use std::time::Duration;

@@ -2,7 +2,8 @@
 //!
 //! Feeds recorded retail inputs (`sh2pc.exe` `FUN_0052e4c0` `0x0052e4c0`, `0x01FB7F0C..0x01FB7F2B`)
 //! into [`SimulationCore`] under strict `VanillaParity` isolation and asserts configurable
-//! per-subsystem tolerances against the recorded retail [`MirroredSnapshot`] stream via
+//! per-subsystem tolerances against the recorded retail
+//! [`crate::retail_bridge::packet::MirroredSnapshot`] stream via
 //! [`super::compare::compare_frame`].
 
 use std::time::Duration;
@@ -167,13 +168,32 @@ pub fn run_headless_trace_diff(
     let mut max_cam_eye_err_mm = 0.0f32;
     let mut prev_input: Option<&MirroredInput> = None;
     let mut prev_elapsed_ms = first.elapsed_ms;
+    // `sh2pc.exe` (`Event/event.c` `event_index`: `1=EV_STAGE_INIT`, `2=EV_LOAD`, `3=EV_FADE_IN`,
+    // `4=EV_IN_GAME`) staggers `stage_id`, `player.pos_mm`, and `room_id` across ~6 frames while
+    // `event_index` drops from `4` into `1..=3` and gameplay simulation is paused. Track active
+    // gameplay (`seen_ev_in_game`) so synthetic unit traces with `event_index == 1` are unaffected
+    // while real retail stage transitions skip loading frames and resync once `ev=4` resumes.
+    let mut seen_ev_in_game = first.event_index == 4;
+    let mut pending_transition_resync = false;
 
     for (idx, retail) in trace.frames.iter().enumerate() {
+        if retail.event_index == 4 {
+            seen_ev_in_game = true;
+        }
+        let is_loading_frame = seen_ev_in_game && matches!(retail.event_index, 1..=3);
+        if is_loading_frame {
+            pending_transition_resync = true;
+            prev_elapsed_ms = retail.elapsed_ms;
+            prev_input = retail.input.as_ref();
+            continue;
+        }
+
         if idx > 0 {
             let stage_changed = retail.stage_id > 0 && retail.stage_id != current_stage_id;
             let room_changed =
                 retail.stage_id > 0 && retail.room_id != 0 && retail.room_id != current_room_id;
-            if stage_changed || room_changed {
+            if pending_transition_resync || stage_changed || room_changed {
+                pending_transition_resync = false;
                 current_stage_id = retail.stage_id;
                 current_room_id = retail.room_id;
                 let entry_pos = retail

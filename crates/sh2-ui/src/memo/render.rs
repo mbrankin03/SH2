@@ -157,7 +157,17 @@ pub fn draw_memo_reader_with_aspect(
 
     let vw = rasterizer.width as f32;
     let vh = rasterizer.height as f32;
-    let fs_layout = FullscreenImageLayout::compute(vw, vh, backdrop_path, aspect_mode);
+    let mut fs_layout = FullscreenImageLayout::compute(vw, vh, backdrop_path, aspect_mode);
+    if !fs_layout.is_widescreen_cropped {
+        if let Some((rgba, bw, bh)) = textures.backdrop_rgba {
+            if sh2_core::cutaway::has_baked_ps2_letterbox_bars(rgba, bw, bh) {
+                let canvas_h = fs_layout.canvas.canvas_height();
+                let draw_h = canvas_h * sh2_core::cutaway::PS2_CUTAWAY_LETTERBOX_HEIGHT_RATIO;
+                fs_layout.draw_y = fs_layout.canvas.canvas_top + (canvas_h - draw_h) * 0.5;
+                fs_layout.draw_h = draw_h;
+            }
+        }
+    }
     let clipper = MapCanvasClipper::new_4x3(vw, vh);
     let cl = clipper.layout.canvas_left;
     let ct = clipper.layout.canvas_top;

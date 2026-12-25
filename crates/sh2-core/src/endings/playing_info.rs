@@ -188,19 +188,19 @@ pub const FLAG_ENDING_BORN_FROM_A_WISH: usize = 728;
 pub struct ClearEndKind(pub u8);
 
 impl ClearEndKind {
-    /// Leave (`Recovery`) ending bit (`0x01`).
+    /// Leave (`Recovery`) ending bit (`0x01`, `sh2pc.exe` `0x0059fa0f` -> `0x0048d330` / `playing.clear_end_kind` `0x01dbbf84`).
     pub const LEAVE: u8 = 0x01;
-    /// Maria ending bit (`0x02`).
+    /// Maria ending bit (`0x02`, `sh2pc.exe` `0x005a12a5` -> `0x0048d330` / `0x01dbbf84`).
     pub const MARIA: u8 = 0x02;
-    /// In Water (`Suicide`) ending bit (`0x04`).
+    /// In Water (`Suicide`) ending bit (`0x04`, `sh2pc.exe` `0x0043f242` -> `0x0048d330` / `0x01dbbf84`).
     pub const IN_WATER: u8 = 0x04;
-    /// Rebirth ending bit (`0x08`).
+    /// Rebirth ending bit (`0x08`, `sh2pc.exe` `0x0057df70` -> `0x0048d330` / `0x01dbbf84`).
     pub const REBIRTH: u8 = 0x08;
-    /// Dog ending bit (`0x10`).
+    /// Dog ending bit (`0x10`, `sh2pc.exe` `0x005745ba` -> `0x0048d330` / `0x01dbbf84`).
     pub const DOG: u8 = 0x10;
-    /// UFO ending bit (`0x20`).
+    /// UFO ending bit (`0x20`, `sh2pc.exe` `0x00578ed4` -> `0x0048d330` / `0x01dbbf84`).
     pub const UFO: u8 = 0x20;
-    /// *Born from a Wish* sub-scenario ending bit (`0x40`).
+    /// *Born from a Wish* sub-scenario ending bit (`0x40`, `sh2pc.exe` `0x00573b8b` -> `0x0048d330` / `0x01dbbf84`).
     pub const BORN_FROM_A_WISH: u8 = 0x40;
 
     /// Returns `true` if `bit` has been cleared.

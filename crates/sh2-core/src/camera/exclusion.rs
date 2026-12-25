@@ -48,6 +48,8 @@ pub fn vc_flip_from_cam_exclusion_area(
     let mut excl_r = max_rate * ((curve_q12 as f32 * 500.0) / 4096.0);
 
     if *old_excl_area_r != -1.0 {
+        // `SLUS_202.28` `vcFlipFromCamExclusionArea` (`0x0019c240`):
+        // `fVar4 = shGetDT(); fVar5 -= *param_3; if (fVar5 < fVar4 * -250.0) fVar5 = fVar4 * -250.0;`
         let delta = (excl_r - *old_excl_area_r).max(-250.0 * dt);
         excl_r = *old_excl_area_r + delta;
     }

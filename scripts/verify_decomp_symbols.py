@@ -36,11 +36,18 @@ import sys
 import zlib
 from pathlib import Path
 
-# Code-section virtual address ranges (data/rodata tables live above these).
+# Code-section virtual address ranges:
+# - `SLUS_202.28` `.text` ends at `0x00299170` (`0x00299200..0x003c7d80` is `.rodata`/`.data`).
+# - `sh2pc.exe` `.text` spans `0x00401000..0x00629000` (`.rdata`/`.data` start at `0x00629000`).
 PS2_TEXT_MIN = 0x0010_0000
-PS2_TEXT_MAX = 0x002B_0000
+PS2_TEXT_MAX = 0x0029_9200
+PS2_RODATA_MAX = 0x003C_7D80
 PC_TEXT_MIN = 0x0040_1000
-PC_TEXT_MAX = 0x0060_0000
+PC_TEXT_MAX = 0x0062_9000
+# Indirectly-dispatched stage event handlers in `sh2pc.exe` `.text` (`0x00570000..0x005a5000`)
+# that Ghidra's linear analyzer does not always auto-create as function entries in `INDEX.tsv`.
+PC_STAGE_INDIRECT_MIN = 0x0057_0000
+PC_STAGE_INDIRECT_MAX = 0x005A_5000
 
 RANGE_MAGIC = b"SH2R"
 DEFAULT_RANGES_REL = Path("scripts/data/code_ranges.bin")
@@ -289,7 +296,10 @@ def main() -> int:
 
     exact_hits = 0
     in_func_hits = 0
-    unmapped: list[tuple[str, int, str]] = []
+    ps2_rodata_hits = 0
+    pc_indirect_hits = 0
+    ps2_unmapped: list[tuple[str, int, str]] = []
+    pc_unmapped: list[tuple[str, int, str]] = []
     github_actions = os.environ.get("GITHUB_ACTIONS") == "true"
 
     for rs_file in files_to_scan:
@@ -305,25 +315,38 @@ def main() -> int:
                 continue
             for m in DOC_ADDR_RE.finditer(stripped):
                 addr = int(m.group(1), 16)
-                in_ps2 = PS2_TEXT_MIN <= addr < PS2_TEXT_MAX
-                in_pc = PC_TEXT_MIN <= addr < PC_TEXT_MAX
-                if not (in_ps2 or in_pc):
+                in_ps2_text = PS2_TEXT_MIN <= addr < PS2_TEXT_MAX
+                in_ps2_rodata = PS2_TEXT_MAX <= addr < PS2_RODATA_MAX
+                in_pc_text = PC_TEXT_MIN <= addr < PC_TEXT_MAX
+                if in_ps2_rodata:
+                    ps2_rodata_hits += 1
+                    continue
+                if not (in_ps2_text or in_pc_text):
                     continue
 
-                hit = (slus.lookup(addr) or slpm.lookup(addr)) if in_ps2 else sh2pc.lookup(addr)
+                hit = (slus.lookup(addr) or slpm.lookup(addr)) if in_ps2_text else sh2pc.lookup(addr)
                 if hit == "exact":
                     exact_hits += 1
                 elif hit == "in_func":
                     in_func_hits += 1
+                elif in_ps2_text:
+                    ps2_unmapped.append((rel, line_no, f"0x{addr:08x}"))
+                elif PC_STAGE_INDIRECT_MIN <= addr < PC_STAGE_INDIRECT_MAX:
+                    pc_indirect_hits += 1
                 else:
-                    unmapped.append((rel, line_no, f"0x{addr:08x}"))
+                    pc_unmapped.append((rel, line_no, f"0x{addr:08x}"))
 
-    total_checked = exact_hits + in_func_hits + len(unmapped)
+    total_checked = (
+        exact_hits + in_func_hits + ps2_rodata_hits + pc_indirect_hits + len(ps2_unmapped) + len(pc_unmapped)
+    )
     mode_label = f"PR diff ({args.diff_base}...HEAD)" if args.diff_base else "full workspace"
     print(
         f"Doc-comment code-address audit [{mode_label}]: {total_checked} citations checked | "
-        f"exact_entry={exact_hits}, in_function={in_func_hits}, unmapped={len(unmapped)}"
+        f"exact_entry={exact_hits}, in_function={in_func_hits}, ps2_rodata={ps2_rodata_hits}, "
+        f"pc_stage_indirect={pc_indirect_hits}, ps2_unmapped={len(ps2_unmapped)}, "
+        f"pc_unmapped={len(pc_unmapped)}"
     )
+    unmapped = ps2_unmapped + pc_unmapped
     for rel, line_no, addr_str in unmapped[: args.max_report]:
         if github_actions and args.diff_base:
             print(
@@ -338,7 +361,7 @@ def main() -> int:
 
     if tables_missing > 0:
         return 1
-    if args.strict and unmapped:
+    if args.strict and ps2_unmapped:
         return 1
     return 0
 

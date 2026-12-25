@@ -253,23 +253,23 @@ pub struct ClearData {
 }
 
 impl ClearData {
-    /// Riddle difficulty clear bit: Easy (`1 << 0`).
+    /// Riddle difficulty clear bit: Easy (`1 << 0`, `sh2pc.exe` `FlagInit` `0x0048aed0` / `0x0048d7e0`).
     pub const RIDDLE_EASY_CLEARED: u8 = 1 << 0;
-    /// Riddle difficulty clear bit: Normal (`1 << 1`).
+    /// Riddle difficulty clear bit: Normal (`1 << 1`, `sh2pc.exe` `FlagInit` `0x0048aed0` / `0x0048d7e0`).
     pub const RIDDLE_NORMAL_CLEARED: u8 = 1 << 1;
-    /// Riddle difficulty clear bit: Hard (`1 << 2`).
+    /// Riddle difficulty clear bit: Hard (`1 << 2`, `sh2pc.exe` `FlagInit` `0x0048aed0` / `0x0048d7e0`).
     pub const RIDDLE_HARD_CLEARED: u8 = 1 << 2;
-    /// Riddle difficulty clear bit: Extra (`1 << 3`).
+    /// Riddle difficulty clear bit: Extra (`1 << 3`, `sh2pc.exe` `FlagInit` `0x0048aed0` / `0x0048d7e0`).
     pub const RIDDLE_EXTRA_CLEARED: u8 = 1 << 3;
-    /// Combined mask of Easy, Normal, and Hard riddle difficulty clears (`0x07`).
+    /// Combined mask of Easy, Normal, and Hard riddle difficulty clears (`0x07`, `sh2pc.exe` `0x0048aed0`).
     pub const ALL_BASE_RIDDLES_CLEARED: u8 =
         Self::RIDDLE_EASY_CLEARED | Self::RIDDLE_NORMAL_CLEARED | Self::RIDDLE_HARD_CLEARED;
 
-    /// Action difficulty clear bit: Easy (`0x20`).
+    /// Action difficulty clear bit: Easy (`0x20`, `sh2pc.exe` `0x0048d7e0`).
     pub const ACTION_EASY_CLEARED: u8 = 0x20;
-    /// Action difficulty clear bit: Normal (`0x40`).
+    /// Action difficulty clear bit: Normal (`0x40`, `sh2pc.exe` `0x0048d7e0`).
     pub const ACTION_NORMAL_CLEARED: u8 = 0x40;
-    /// Action difficulty clear bit: Hard (`0x80`).
+    /// Action difficulty clear bit: Hard (`0x80`, `sh2pc.exe` `0x0048d7e0`).
     pub const ACTION_HARD_CLEARED: u8 = 0x80;
 
     /// Seen ending bit: Leave / Recovery (`0x01`, `sh2pc.exe` `0x0059fa0f` -> `0x0048d330`).

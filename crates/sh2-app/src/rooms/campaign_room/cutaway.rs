@@ -32,61 +32,9 @@ const MAX_NATIVE_CUTAWAY_WIDTH: u32 = 3840;
 /// Maximum native cutaway surface height (4K UHD).
 const MAX_NATIVE_CUTAWAY_HEIGHT: u32 = 2160;
 
-/// Ratio of a square `512x512` PS2/PC cutaway texture's full height (`512`) to its active
-/// `512x384` (`4:3`) image band (`y = 64..448`, `v = 0.125..0.875`).
-///
-/// Verified against `PictureDraw` (`SLUS_202.28` `0x001ae360`, drawing `[-256..+256]` in 12.4
-/// GS fixed-point `0xf000..0x1000`) and retail `data/pic/*/*.tex` (`out/p_incar.tex`,
-/// `apt/p_safe_close.tex`, `apt/p_desk_coin.tex`, `hsp/p_box.tex`, `apt/clock_close.tex`).
-pub(crate) const PS2_CUTAWAY_LETTERBOX_HEIGHT_RATIO: f32 = 512.0 / 384.0;
-
-/// Returns `true` when a square `512x512`-authored PS2/PC cutaway texture (`512x512`, `2048x2048`,
-/// or `4096x4096`) contains the standard `64/512` (`12.5%`) baked top and bottom black letterbox
-/// padding around its active `512x384` (`4:3`) artwork (`SH2-162`).
-#[must_use]
-pub(crate) fn has_baked_ps2_letterbox_bars(rgba: &[u8], width: usize, height: usize) -> bool {
-    if width != height || width < 64 || rgba.len() < width * height * 4 {
-        return false;
-    }
-    let bar_h = height / 8;
-    // Leave a 1-tile seam margin inside the 1/8 boundary for 4x4 DXT blocks / upscaler halo.
-    let seam_margin = (bar_h / 8).max(4);
-    let top_end = bar_h.saturating_sub(seam_margin);
-    let bot_start = (height - bar_h + seam_margin).min(height);
-    let step_x = (width / 32).max(1);
-    let step_y = (bar_h / 8).max(1);
-
-    let is_near_black = |x: usize, y: usize| -> bool {
-        let idx = (y * width + x) * 4;
-        rgba[idx] <= 8 && rgba[idx + 1] <= 8 && rgba[idx + 2] <= 8
-    };
-
-    for y in (0..top_end).step_by(step_y) {
-        for x in (0..width).step_by(step_x) {
-            if !is_near_black(x, y) {
-                return false;
-            }
-        }
-    }
-    for y in (bot_start..height).step_by(step_y) {
-        for x in (0..width).step_by(step_x) {
-            if !is_near_black(x, y) {
-                return false;
-            }
-        }
-    }
-
-    let center_step_y = ((height - 2 * bar_h) / 16).max(1);
-    for y in (bar_h + 2..height.saturating_sub(bar_h + 2)).step_by(center_step_y) {
-        for x in (0..width).step_by(step_x) {
-            let idx = (y * width + x) * 4;
-            if rgba[idx] > 12 || rgba[idx + 1] > 12 || rgba[idx + 2] > 12 {
-                return true;
-            }
-        }
-    }
-    false
-}
+pub(crate) use sh2_core::cutaway::{
+    has_baked_ps2_letterbox_bars, PS2_CUTAWAY_LETTERBOX_HEIGHT_RATIO,
+};
 
 /// Computes the exact destination quad transform for `base_tex` inside `(vp_w, vp_h)` under
 /// `fs_layout`, expanding square `512x512`-authored PS2/PC cutaways with baked `64/512` top/bottom

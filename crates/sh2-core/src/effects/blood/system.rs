@@ -127,6 +127,8 @@ impl BloodEffectSystem {
                 }
                 for p in &mut pools {
                     p.coagulation = (p.coagulation + 0.35).min(1.0);
+                    // `BLOOD_02_MOTION_INFO` total expansion duration (`2.0 + 6.0 + 8.0 = 16.0s`,
+                    // `tables.rs`) so archived `persistent_room_decals` pools don't re-grow on re-entry.
                     p.elapsed_sec = p.elapsed_sec.max(16.0);
                 }
                 for f in &mut footmarks {

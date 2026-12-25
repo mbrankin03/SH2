@@ -29,8 +29,12 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use vector::AtlasVerticalMetrics;
 
+/// 2x retail normal font atlas cell width (`22 * 2 = 44`; `SLUS_202.28` `Font/font.c` `0x001b3730`
+/// `20x30` glyph + 2px padding; `SH2:EE` `Patches/Fonts.cpp` `charW = 22`).
 const CELL_W: usize = 44;
+/// 2x retail normal font atlas cell height (`32 * 2 = 64`; `SH2:EE` `Patches/Fonts.cpp` `charH = 32`).
 const CELL_H: usize = 64;
+/// First ASCII printable code point in the 224-glyph font sheet (`0x20`, `SLUS_202.28` `0x002baf48`).
 const FIRST_CHAR: u32 = 0x20;
 
 /// Full atlas glyph cell height in virtual `512×480` pixels (`SH2:EE` `Patches/Fonts.cpp`

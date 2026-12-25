@@ -1,5 +1,8 @@
 //! Command-line argument parser for launching test rooms, model viewers, and FMV players (`CliArgs`).
 
+pub mod sweep_flags;
+pub use sweep_flags::SystemSweepCliFlags;
+
 use sh2_ui::menu::TestRoomKind;
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -38,6 +41,9 @@ pub struct CliArgs {
     pub ui_sweep_out_dir: Option<String>,
     /// Runs the headless 6-frame enemy motion-strip & gliding-invariant sweep (`--enemy-sweep`, `SH2-382`).
     pub enemy_sweep_out_dir: Option<String>,
+    /// Headless system verification sweeps (`--cutscene-sweep`, `--puzzle-sweep`, `--combat-sweep`,
+    /// `--audio-sweep`, `--save-ending-sweep`).
+    pub system_sweeps: SystemSweepCliFlags,
     /// Launches an interactive guided QA tour playlist (`campaign`, `town`, `woodside`, `bluecreek`,
     /// `hospital`, `prison`, `labyrinth`, `hotel`, `cutscenes`, `bosses`; `SH2-379`).
     pub qa_tour_playlist: Option<String>,
@@ -88,6 +94,7 @@ impl CliArgs {
         let mut visual_sweep_save_all_frames = false;
         let mut ui_sweep_out_dir = None;
         let mut enemy_sweep_out_dir = None;
+        let mut system_sweeps = SystemSweepCliFlags::default();
         let mut qa_tour_playlist = None;
         let mut qa_tour_list = false;
         let mut repro_path = None;
@@ -166,6 +173,8 @@ impl CliArgs {
                 } else {
                     dir.to_string()
                 });
+            } else if system_sweeps.try_parse(args, &mut i) {
+                // Consumed by SystemSweepCliFlags
             } else if arg == "--ui-sweep" {
                 let dir = if i + 1 < args.len() && !args[i + 1].as_ref().starts_with("--") {
                     i += 1;
@@ -481,6 +490,7 @@ impl CliArgs {
             visual_sweep_save_all_frames,
             ui_sweep_out_dir,
             enemy_sweep_out_dir,
+            system_sweeps,
             qa_tour_playlist,
             qa_tour_list,
             repro_path,
@@ -495,40 +505,7 @@ impl CliArgs {
     }
 
     pub fn parse_room_alias(room_str: &str, warn_unknown: bool) -> TestRoomKind {
-        match room_str {
-            "ob01" | "observation" | "outdoor" => TestRoomKind::ObservationDeck,
-            "er01" | "restroom" | "toilet" => TestRoomKind::RestroomStart,
-            "rr21" | "boiler" => TestRoomKind::HotelBoilerRoom,
-            "runway" | "fog" => TestRoomKind::SyntheticFogRunway,
-            "fallback" | "sandbox" => TestRoomKind::FallbackSandbox,
-            "viewer" | "model-viewer" | "models" | "bestiary" => {
-                TestRoomKind::ModelAndTextureViewer
-            }
-            "fmv" | "fmv-viewer" | "cutscenes" | "movies" => TestRoomKind::FmvCutsceneViewer,
-            "combat" | "arena" | "battle" => TestRoomKind::CombatArena,
-            "grapple" | "grapples" | "grapple-room" | "grapple-viewer" => {
-                TestRoomKind::GrappleAnimationRoom
-            }
-            "audio" | "audio-debug" | "bgm" | "sound" => TestRoomKind::AudioDebugRoom,
-            "sfx" | "surface-sfx" | "footsteps" | "materials" => TestRoomKind::SurfaceSfxTestRoom,
-            "inventory" | "items" | "item-viewer" => TestRoomKind::InventoryAndItemsRoom,
-            "puzzles" | "puzzle" | "cutaway" | "overlays" => TestRoomKind::PuzzleAndCutawayRoom,
-            "horror" | "horror-triggers" | "events" | "jumpscare" | "whispers" => {
-                TestRoomKind::HorrorTriggersRoom
-            }
-            "story" | "story-demo" | "stages" | "endings" | "sh2-65" => {
-                TestRoomKind::StoryStagesAndEndingsRoom
-            }
-            _ => {
-                if warn_unknown {
-                    tracing::warn!(
-                        "Unknown test room: '{}', defaulting to Observation Deck",
-                        room_str
-                    );
-                }
-                TestRoomKind::ObservationDeck
-            }
-        }
+        sweep_flags::parse_room_alias(room_str, warn_unknown)
     }
 }
 

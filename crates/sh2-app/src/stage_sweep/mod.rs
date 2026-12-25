@@ -2,15 +2,21 @@
 //! (`--smoke-sweep-all-stages` and `--visual-sweep-all-rooms`, `SH2-290`).
 
 pub mod allowlist;
+pub mod audio_sweep;
 pub mod campaign_sweep;
 pub mod catalog;
+pub mod combat_sweep;
+pub mod cutscene_sweep;
+pub mod dispatch;
 pub mod enemy_sweep;
 pub mod harness;
 pub mod metrics;
 pub mod oscillation;
 mod pipelined;
 mod prefetch;
+pub mod puzzle_sweep;
 pub mod report;
+pub mod save_ending_sweep;
 pub mod smoke;
 pub mod ui_sweep;
 
@@ -19,9 +25,14 @@ use std::time::Instant;
 
 use sh2_assets::AssetPathResolver;
 
+pub use audio_sweep::{run_audio_sweep, AudioAuditEntry, AudioSweepConfig, AudioSweepSummary};
 pub use campaign_sweep::{run_campaign_sweep, CampaignSweepConfig, CampaignSweepSummary};
 pub use catalog::{
     enumerate_retail_sweep_catalog, CatalogFilter, SweepRoomTarget, SweepTargetKind,
+};
+pub use combat_sweep::{run_combat_sweep, CombatAuditEntry, CombatSweepConfig, CombatSweepSummary};
+pub use cutscene_sweep::{
+    run_cutscene_sweep, CutscenePlaybackAuditEntry, CutsceneSweepConfig, CutsceneSweepSummary,
 };
 pub use enemy_sweep::{run_enemy_sweep, EnemyClipAuditEntry, EnemySweepConfig, EnemySweepSummary};
 pub use harness::{HeadlessRoomHarness, DEFAULT_SWEEP_FRAMES};
@@ -33,9 +44,13 @@ pub use metrics::{
 pub use oscillation::{
     compute_tile_oscillation, compute_tile_oscillation_with_reprojection, RotationReprojection,
 };
+pub use puzzle_sweep::{run_puzzle_sweep, PuzzleAuditEntry, PuzzleSweepConfig, PuzzleSweepSummary};
 pub use report::{
     build_four_frame_contact_strip, render_amplified_magenta_heatmap, save_rgba_png,
     write_visual_sweep_reports, RoomVisualAuditEntry, VisualSweepMode, VisualSweepSummary,
+};
+pub use save_ending_sweep::{
+    run_save_ending_sweep, SaveEndingAuditEntry, SaveEndingSweepConfig, SaveEndingSweepSummary,
 };
 pub use smoke::{run_all_58_stages_smoke_sweep, StageSweepEntry, StageSweepSummary};
 pub use ui_sweep::{run_ui_sweep, UiScreenAuditEntry, UiSweepConfig, UiSweepSummary};

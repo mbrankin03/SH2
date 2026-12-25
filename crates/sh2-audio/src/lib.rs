@@ -77,6 +77,7 @@ pub use hrtf::{
     compute_woodworth_itd_seconds, BinauralHrtfProcessor, HrtfSphericalAngles, HEAD_RADIUS_METERS,
     SPEED_OF_SOUND_MPS,
 };
+pub use kira::Frame as AudioFrame;
 pub use looping::{
     apply_loop_boundary_crossfade, measure_loop_boundary_step_delta, LoopRegionSamples,
     DEFAULT_LOOP_CROSSFADE_SAMPLES_48K,

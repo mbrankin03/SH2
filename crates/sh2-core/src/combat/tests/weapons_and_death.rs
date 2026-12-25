@@ -412,4 +412,38 @@ fn test_auto_aim_respects_ps2_player_search_area_day_night_flashlight_and_maria(
         Some(0),
         "Playable Maria Night Normal (row 3, 5000 mm reach) must lock at 4500 mm"
     );
+
+    // 6. Night + Flashlight OFF under a bright static room lamp (`ap22` Wood Side Lobby,
+    //    `sh2gfw_Check_CharaDarkOrBright` `0x0012f6d0` > `inf_hosei$1029` `0.1`):
+    //    `feel_radius` is 1150 mm, while `1.5 * look_radius` is 1350 mm. Placing the enemy
+    //    at 1250 mm behind James (outside feel_radius, inside 1.5 * look_radius) locks on
+    //    under `ap22`'s static lamp and does NOT lock on in pitch-dark `ap30`.
+    let ap22_env = crate::lighting::lookup_draw_env("AP", 22).expect("AP_DrawEnvData[1] ap22");
+    let lamp_pos = Vec3::from_array(ap22_env.active_point_lights()[0].position);
+    let mut lamp_arena = make_arena(RoomLighting::NightLightOff, false, false, 0.0);
+    lamp_arena.active_room_code = "ap22".to_string();
+    lamp_arena.player_position = Vec3::new(lamp_pos.x, 0.0, lamp_pos.z + 1250.0);
+    lamp_arena.player_yaw = 0.0; // Facing +Z (away from lamp_pos)
+    lamp_arena.ai.enemies[0] =
+        EnemyActor::new(ActiveEnemy::LyingFigure(LyingFigureController::new(
+            0,
+            Vec3::new(lamp_pos.x, 0.0, lamp_pos.z),
+            0.0,
+            DifficultyLevel::Normal,
+        )));
+    lamp_arena.step_runtime_auto_aim_for_test();
+    assert_eq!(
+        lamp_arena.locked_target_idx,
+        Some(0),
+        "Enemy under ap22 static room lamp must trigger 1.5x bright-target lock-on with flashlight OFF"
+    );
+
+    lamp_arena.locked_target_idx = None;
+    lamp_arena.active_room_code = "ap30".to_string();
+    lamp_arena.has_flashlight_item = true;
+    lamp_arena.step_runtime_auto_aim_for_test();
+    assert_eq!(
+        lamp_arena.locked_target_idx, None,
+        "Same 1250 mm distance in pitch-dark ap30 with flashlight OFF must NOT lock on"
+    );
 }

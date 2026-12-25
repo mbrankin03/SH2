@@ -78,6 +78,14 @@ pub(super) fn step_combat_arena_ticks(
         }
         state.combat_arena.flashlight_on = state.sim_core.scenario.flashlight_on;
         state.combat_arena.player.is_maria = state.active_maria;
+        state.combat_arena.has_flashlight_item = state.sim_core.scenario.has_flashlight();
+        if state.combat_arena.active_room_code != state.sim_core.scenario.current_room {
+            state.combat_arena.active_room_code.clear();
+            state
+                .combat_arena
+                .active_room_code
+                .push_str(&state.sim_core.scenario.current_room);
+        }
         let is_modern_cam = state.sim_core.active_camera_mode().is_modern();
         let is_ready_armed =
             ready_held && state.combat_arena.player.weapon != sh2_core::combat::WeaponGrip::None;

@@ -17,8 +17,19 @@ pub(super) fn render_hud(
     let Some(ref orch) = state.campaign_orchestrator else {
         return;
     };
-    let fade_alpha = orch.fade.black_alpha();
-    let fade_rgb = orch.fade.rgb_u8();
+    let orch_fade_alpha = orch.fade.black_alpha();
+    let drama_fade_alpha = state
+        .drama_demo_session
+        .as_ref()
+        .filter(|s| s.player.locks_gameplay_input())
+        .map(|s| s.player.fade_alpha)
+        .unwrap_or(0.0);
+    let fade_alpha = orch_fade_alpha.max(drama_fade_alpha);
+    let fade_rgb = if drama_fade_alpha > orch_fade_alpha {
+        [0, 0, 0]
+    } else {
+        orch.fade.rgb_u8()
+    };
     let phase_snapshot = orch.phase.clone();
     let play_time_secs = orch.play_time_secs;
 

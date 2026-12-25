@@ -246,7 +246,14 @@ impl CombatArena {
                                     self.player_position,
                                     self.player_yaw,
                                     self.flashlight_on,
-                                );
+                                )
+                                || (!self.active_room_code.is_empty()
+                                    && crate::lighting::is_position_lit_by_room_lights(
+                                        &self.active_room_code,
+                                        is_night,
+                                        pos,
+                                        self.has_flashlight_item,
+                                    ));
                             if e.is_subcharacter_targetable()
                                 && !e.is_dead()
                                 && enemy_in_player_search_area(
@@ -310,7 +317,14 @@ impl CombatArena {
                     self.player_position,
                     self.player_yaw,
                     self.flashlight_on,
-                );
+                )
+                || (!self.active_room_code.is_empty()
+                    && crate::lighting::is_position_lit_by_room_lights(
+                        &self.active_room_code,
+                        is_night,
+                        pos,
+                        self.has_flashlight_item,
+                    ));
             if !enemy_in_player_search_area(
                 self.player_position,
                 p_eye.y,

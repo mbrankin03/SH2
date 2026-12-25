@@ -276,9 +276,19 @@ pub fn audit_all_door_transitions(
             // `cd01`/`cd02`/`cd06` remain strictly floor-checked).
             let is_toluca_lake_open_water = dest_stage_id == sh2_core::campaign::STAGE_LAKE_ID
                 && matches!(manifest.room_id.as_str(), "cd05" | "cd11");
+            // Two retail cutscene-only warps whose `ev_pos` markers are consumed exclusively by a
+            // DramaDemo rather than playable movement:
+            // - Stage 22 (`stg_hospital_1fw_b`) `ev[4]` (`MovePlusProgram`, `prog_no = 4`
+            //   `0x0058b8b0`, `demo_no = 43` Flesh Lips defeat -> Hospital Garden wake-up cutscene
+            //   marker at `(-60250, 0, -300000.06)`, 6.5 m east of `hp170.cld`).
+            // - Stage 48 (`stage_end_recovery` Leave Ending) `ev[11]` (`Move` -> Stage 4 `ca10`
+            //   at `(0, 0, 0)` with `flag 0x200`, launching the Leave Ending graveyard epilogue).
+            let is_cutscene_only_warp = (source_stage_id == 22 && event_index == 4)
+                || (source_stage_id == 48 && event_index == 11 && dest_stage_id == 4);
             let (cld_loaded, floor_valid, sampled_floor_y_mm, within_step_snap) = if dest_stage_id
                 == STAGE_END_DOG_ID
                 || is_toluca_lake_open_water
+                || is_cutscene_only_warp
             {
                 (true, true, None, true)
             } else if let Some(world) = cld_opt {

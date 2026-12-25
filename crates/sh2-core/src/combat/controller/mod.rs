@@ -121,6 +121,9 @@ pub struct ContinuousWeaponSfxState {
 pub struct CombatController {
     /// Equipped weapon.
     pub weapon: WeaponGrip,
+    /// Whether the active playable character is Maria (`chr_id == 0x10e`, *Born from a Wish*)
+    /// rather than James (`chr_id == 0x100`, `sh2pc.exe` `FUN_0052f670` `0x0052f9ca`).
+    pub is_maria: bool,
     /// Weapon shoulder side (0 = right shoulder, 1 = left shoulder).
     pub shoulder_side: usize,
     /// Current combat action mode.
@@ -250,6 +253,7 @@ impl CombatController {
             } else {
                 WeaponGrip::WoodenPlank
             },
+            is_maria,
             shoulder_side: 0,
             mode: CombatMode::Free,
             anim_frame: 0.0,

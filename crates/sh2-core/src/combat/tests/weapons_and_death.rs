@@ -319,3 +319,97 @@ fn test_sh2_226_death_collapse_anim_and_session_reset_clears_dead_state() {
         None
     );
 }
+
+#[test]
+fn test_auto_aim_respects_ps2_player_search_area_day_night_flashlight_and_maria() {
+    use crate::ai::creatures::lying_figure::LyingFigureController;
+    use crate::ai::sensory::{DifficultyLevel, RoomLighting};
+    use crate::ai::{ActiveEnemy, EnemyActor};
+
+    let make_arena = |lighting: RoomLighting, flashlight_on: bool, is_maria: bool, z_mm: f32| {
+        let mut arena = CombatArena::new();
+        arena.ai.enemies.clear();
+        arena.ai.lighting = lighting;
+        arena.ai.difficulty = DifficultyLevel::Normal;
+        arena.flashlight_on = flashlight_on;
+        arena.player = CombatController::new(false, is_maria);
+        arena.player.weapon = if is_maria {
+            WeaponGrip::MariaRevolver
+        } else {
+            WeaponGrip::Handgun
+        };
+        arena.player.mode = CombatMode::Ready;
+        arena.player_position = Vec3::ZERO;
+        arena.player_yaw = 0.0; // Facing +Z
+        arena
+            .ai
+            .enemies
+            .push(EnemyActor::new(ActiveEnemy::LyingFigure(
+                LyingFigureController::new(
+                    0,
+                    Vec3::new(0.0, 0.0, z_mm),
+                    0.0,
+                    DifficultyLevel::Normal,
+                ),
+            )));
+        arena
+    };
+
+    // 1. Daytime Normal (`look_offset = look_radius = 3000 mm`, reach = 6000 mm):
+    //    Enemy at +5500 mm ahead locks on cleanly.
+    let mut day_arena = make_arena(RoomLighting::Day, true, false, 5500.0);
+    day_arena.step_runtime_auto_aim_for_test();
+    assert_eq!(
+        day_arena.locked_target_idx,
+        Some(0),
+        "Daytime Normal must lock onto enemy within 6000 mm forward look sphere"
+    );
+
+    // 2. Night + Flashlight ON Normal (`look_offset = look_radius = 1900 mm`, reach = 3800 mm):
+    //    Enemy at +3500 mm ahead locks on cleanly.
+    let mut night_lit = make_arena(RoomLighting::NightIndoorLightOn, true, false, 3500.0);
+    night_lit.step_runtime_auto_aim_for_test();
+    assert_eq!(
+        night_lit.locked_target_idx,
+        Some(0),
+        "Night + Flashlight ON Normal must lock onto enemy at 3500 mm"
+    );
+
+    // 3. Night + Flashlight OFF Normal (`look_offset = look_radius = 900 mm`, reach = 1800 mm,
+    //    `feel_radius = 1150 mm`): Enemy at +3500 mm ahead MUST NOT lock on (regression guard
+    //    against guessed 10000 mm firearm lock-on in pitch darkness).
+    let mut night_dark_far = make_arena(RoomLighting::NightLightOff, false, false, 3500.0);
+    night_dark_far.step_runtime_auto_aim_for_test();
+    assert_eq!(
+        night_dark_far.locked_target_idx, None,
+        "Night + Flashlight OFF Normal must NOT lock onto enemy at 3500 mm"
+    );
+
+    // 4. Night + Flashlight OFF Normal: Enemy at +1500 mm ahead (inside 1800 mm look sphere)
+    //    and enemy at -900 mm behind (inside 1150 mm feel sphere) DO lock on.
+    let mut night_dark_near = make_arena(RoomLighting::NightLightOff, false, false, 1500.0);
+    night_dark_near.step_runtime_auto_aim_for_test();
+    assert_eq!(
+        night_dark_near.locked_target_idx,
+        Some(0),
+        "Night + Flashlight OFF Normal must lock onto enemy within 1800 mm look sphere"
+    );
+    let mut night_dark_behind = make_arena(RoomLighting::NightLightOff, false, false, -900.0);
+    night_dark_behind.step_runtime_auto_aim_for_test();
+    assert_eq!(
+        night_dark_behind.locked_target_idx,
+        Some(0),
+        "Night + Flashlight OFF Normal must lock onto enemy within 1150 mm feel sphere behind James"
+    );
+
+    // 5. Born from a Wish Playable Maria (`0x10e`) Night Normal (`sh2pc.exe` `0x0052f9f5` row 3:
+    //    `look_offset = look_radius = 2500 mm`, reach = 5000 mm): locks at +4500 mm even with
+    //    `flashlight_on = false`.
+    let mut maria_night = make_arena(RoomLighting::NightLightOff, false, true, 4500.0);
+    maria_night.step_runtime_auto_aim_for_test();
+    assert_eq!(
+        maria_night.locked_target_idx,
+        Some(0),
+        "Playable Maria Night Normal (row 3, 5000 mm reach) must lock at 4500 mm"
+    );
+}

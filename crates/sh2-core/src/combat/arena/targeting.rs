@@ -1,4 +1,49 @@
 use super::*;
+use crate::ai::sensory::is_lit_by_flashlight;
+use crate::animation::head_tracking::{PlayerLookContext, PlayerSearchArea};
+use crate::combat::targeting::MAX_TARGET_SLOTS;
+
+/// Multiplier (`1.5`) applied to `look_radius_mm` (`*(player + 0x178)`) for illuminated/bright
+/// targets in `shBattleCheckTargetMyArea` (`SLUS_202.28` `0x00123b20`,
+/// `Chacter/sh_character_status.c:93`: `*(float *)(param_2 + 0x178) * 1.5 < fVar6`).
+const BRIGHT_TARGET_LOOK_RADIUS_MULT: f32 = 1.5;
+
+/// Evaluates whether an enemy body center lies within the player's PS2/PC target search spheres
+/// (`SLUS_202.28` `shBattleCheckTargetChara` `0x00123f70` + `shBattleCheckTargetMyArea`
+/// `0x00123b20`, `Chacter/sh_character_status.c:72-104, 175-199`; `sh2pc.exe` `FUN_0052f670` /
+/// `FUN_005424a0` / `FUN_005426b0`):
+/// - Forward look sphere centered at `player_pos.xz + forward * look_offset_mm`, `y = p_eye.y`
+///   with radius `look_radius_mm`.
+/// - Near feel sphere centered at `player_pos.xz + forward * feel_offset_mm`,
+///   `y = player_pos.y - 450.0` (`PlayerSetHitColumn` `0x00108260`) with radius `feel_radius_mm`.
+/// - Bright-target sphere (`sh2gfw_Check_CharaDarkOrBright` `0x0012f6d0` != 0): centered at
+///   `feel_center` with radius `look_radius_mm * 1.5`.
+#[inline]
+pub(super) fn enemy_in_player_search_area(
+    player_pos: Vec3,
+    player_eye_y: f32,
+    player_yaw: f32,
+    enemy_center: Vec3,
+    search: PlayerSearchArea,
+    enemy_is_bright: bool,
+) -> bool {
+    let (sin_y, cos_y) = player_yaw.sin_cos();
+    let look_center = Vec3::new(
+        player_pos.x + sin_y * search.look_offset_mm,
+        player_eye_y,
+        player_pos.z + cos_y * search.look_offset_mm,
+    );
+    let feel_center = Vec3::new(
+        player_pos.x + sin_y * search.feel_offset_mm,
+        PlayerLookContext::body_center_y_from_feet(player_pos.y),
+        player_pos.z + cos_y * search.feel_offset_mm,
+    );
+    let dist_look = (enemy_center - look_center).length();
+    let dist_feel = (enemy_center - feel_center).length();
+    dist_look <= search.look_radius_mm
+        || dist_feel <= search.feel_radius_mm
+        || (enemy_is_bright && dist_feel <= search.look_radius_mm * BRIGHT_TARGET_LOOK_RADIUS_MULT)
+}
 
 impl CombatArena {
     fn fill_target_candidates(&mut self) {
@@ -167,13 +212,16 @@ impl CombatArena {
                 }
             }
             CombatMode::Raise | CombatMode::Ready | CombatMode::Swing | CombatMode::Shot => {
-                let max_range = if let Some(atk) = self.player.active_attack {
-                    atk.max_range.max(3000.0)
-                } else if self.player.weapon.is_firearm() {
-                    10000.0
-                } else {
-                    3000.0
-                };
+                // Authentic PS2/PC `PlayerSetSearchArea` (`SLUS_202.28` `0x00108390`, `sh2pc.exe`
+                // `FUN_0052f670`) + `shBattleCheckTargetChara` (`0x00123f70`) +
+                // `shBattleGetTargetEnemy` (`0x00124390`).
+                let is_night = self.ai.lighting.is_night();
+                let search = PlayerSearchArea::for_player(
+                    self.player.is_maria,
+                    is_night,
+                    self.flashlight_on,
+                    self.ai.difficulty.to_action_difficulty(),
+                );
                 let needs_acquire = match self.locked_target_idx {
                     None => true,
                     Some(idx) => {
@@ -188,24 +236,36 @@ impl CombatArena {
                 if needs_acquire {
                     if let Some(only) = isolated_idx {
                         if let Some(e) = self.ai.enemies.get(only) {
-                            let dist = (e.position() - self.player_position).length();
+                            let pos = e.position();
                             let hb = e.hitbox();
-                            let los_target = Vec3::new(
-                                e.position().x,
-                                0.5 * (hb.top_y + hb.bottom_y),
-                                e.position().z,
-                            );
+                            let los_target =
+                                Vec3::new(pos.x, 0.5 * (hb.top_y + hb.bottom_y), pos.z);
+                            let enemy_is_bright = !is_night
+                                || is_lit_by_flashlight(
+                                    pos,
+                                    self.player_position,
+                                    self.player_yaw,
+                                    self.flashlight_on,
+                                );
                             if e.is_subcharacter_targetable()
                                 && !e.is_dead()
-                                && dist <= max_range
+                                && enemy_in_player_search_area(
+                                    self.player_position,
+                                    p_eye.y,
+                                    self.player_yaw,
+                                    los_target,
+                                    search,
+                                    enemy_is_bright,
+                                )
                                 && Self::has_clear_los(p_eye, los_target, collision)
                             {
                                 self.locked_target_idx = Some(only);
                             }
                         }
                     } else {
-                        self.locked_target_idx = self
-                            .acquire_auto_aim_target_with_hitbox_los(max_range, p_eye, collision);
+                        self.locked_target_idx = self.acquire_auto_aim_target_with_search_area(
+                            search, is_night, p_eye, collision,
+                        );
                     }
                 }
                 self.step_auto_aim_turn(dt);
@@ -221,41 +281,72 @@ impl CombatArena {
         }
     }
 
-    /// Acquire the primary auto-aim target (`shBattleGetTargetEnemy`, `0x00124390`) using each
-    /// enemy's exact `enSetHitColumn` (`0x001440c0`) `hitbox()` vertical midpoint for `.cld` LOS
-    /// so grounded enemies on upper floors (`ap88` `y = -1705`, `ru73` `y = -15600`) AND ceiling
-    /// enemies (`hp37` Flesh Lips `y = -1640..=-990`) both resolve cleanly with zero heuristics.
-    fn acquire_auto_aim_target_with_hitbox_los(
+    /// Acquire the primary auto-aim target (`shBattleCheckTargetChara` `0x00123f70` ->
+    /// `shBattleGetTargetEnemy` `0x00124390`) using the active [`PlayerSearchArea`] look/feel
+    /// spheres (`PlayerSetSearchArea` `0x00108390` / `sh2pc.exe` `FUN_0052f670`), up to
+    /// [`MAX_TARGET_SLOTS`] (`20`) distance-sorted candidates, and each enemy's `enSetHitColumn`
+    /// (`0x001440c0`) `hitbox()` vertical midpoint for `.cld` LOS.
+    fn acquire_auto_aim_target_with_search_area(
         &self,
-        max_range: f32,
+        search: PlayerSearchArea,
+        is_night: bool,
         p_eye: Vec3,
         collision: Option<&CollisionWorld>,
     ) -> Option<usize> {
-        let mut best_upright: Option<(usize, f32)> = None;
-        let mut best_downed: Option<(usize, f32)> = None;
+        let mut slots: [(usize, f32, bool, Vec3); MAX_TARGET_SLOTS] =
+            [(0, f32::INFINITY, false, Vec3::ZERO); MAX_TARGET_SLOTS];
+        let mut count = 0usize;
+
         for (idx, e) in self.ai.enemies.iter().enumerate() {
             if !e.is_subcharacter_targetable() || e.is_dead() {
                 continue;
             }
             let pos = e.position();
-            let dist = (pos - self.player_position).length();
-            if dist > max_range {
-                continue;
-            }
             let hb = e.hitbox();
             let los_target = Vec3::new(pos.x, 0.5 * (hb.top_y + hb.bottom_y), pos.z);
+            let enemy_is_bright = !is_night
+                || is_lit_by_flashlight(
+                    pos,
+                    self.player_position,
+                    self.player_yaw,
+                    self.flashlight_on,
+                );
+            if !enemy_in_player_search_area(
+                self.player_position,
+                p_eye.y,
+                self.player_yaw,
+                los_target,
+                search,
+                enemy_is_bright,
+            ) {
+                continue;
+            }
+            if count >= MAX_TARGET_SLOTS {
+                break;
+            }
+            let dist = (pos - self.player_position).length();
+            slots[count] = (idx, dist, e.is_downed(), los_target);
+            count += 1;
+        }
+
+        // Distance sort ascending (`shBattleCheckTargetChara` `0x00123f70`, `sh_character_status.c:201-211`).
+        slots[..count].sort_by(|a, b| a.1.total_cmp(&b.1));
+
+        // `shBattleGetTargetEnemy` (`0x00124390`, `sh_character_status.c:236-259`): nearest upright
+        // enemy with clear LOS wins immediately; otherwise keep the nearest downed enemy with LOS.
+        let mut fallback_downed: Option<usize> = None;
+        for &(idx, _, is_downed, los_target) in &slots[..count] {
             if !Self::has_clear_los(p_eye, los_target, collision) {
                 continue;
             }
-            if !e.is_downed() {
-                if best_upright.is_none_or(|(_, d)| dist < d) {
-                    best_upright = Some((idx, dist));
-                }
-            } else if best_downed.is_none_or(|(_, d)| dist < d) {
-                best_downed = Some((idx, dist));
+            if !is_downed {
+                return Some(idx);
+            }
+            if fallback_downed.is_none() {
+                fallback_downed = Some(idx);
             }
         }
-        best_upright.or(best_downed).map(|(idx, _)| idx)
+        fallback_downed
     }
 
     /// Acquire the primary auto-aim target (`shBattleGetTargetEnemy`, `0x00124390`).
@@ -298,6 +389,11 @@ impl CombatArena {
             self.locked_target_idx = next;
         }
         next
+    }
+
+    #[cfg(test)]
+    pub(crate) fn step_runtime_auto_aim_for_test(&mut self) {
+        self.step_runtime_auto_aim(None, None, 1.0 / 60.0);
     }
 
     /// Smoothly rotate `player_yaw` toward the currently locked auto-aim target

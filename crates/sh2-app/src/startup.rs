@@ -218,6 +218,9 @@ pub(crate) fn handle_cli_early_exit_commands(cli_args: &CliArgs) {
     }
 
     #[cfg(feature = "dev-tools")]
+    crate::stage_sweep::dispatch::handle_system_sweep_cli(&cli_args.system_sweeps);
+
+    #[cfg(feature = "dev-tools")]
     if let Some(ref trace_path) = cli_args.diff_trace_path {
         use sh2_debug::retail_bridge::diff::{
             load_golden_trace_jsonl, run_headless_trace_diff, strict_vanilla_parity_config,

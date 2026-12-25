@@ -115,7 +115,7 @@ pub(super) fn spawn_indoor_prefetcher(
     rx
 }
 
-fn prepare_materials_cpu(
+pub(crate) fn prepare_materials_cpu(
     map: &MapFile,
     loader: &TextureLoader,
     enhanced_4k: bool,

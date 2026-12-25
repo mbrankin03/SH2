@@ -377,9 +377,7 @@ fn headless_trace_diff_handles_inter_stage_and_intra_stage_room_transitions() {
     };
     let mut tol = TraceDiffTolerances::simulation_core_headless();
     tol.check_room_id = false;
-    tol.camera_eye_mm = 100_000.0;
-    tol.camera_target_mm = 100_000.0;
-    tol.camera_fov_scr_z = 100_000.0;
+    tol.check_camera = false;
     let report = run_headless_trace_diff(
         &trace,
         "multi_stage_transition_test",
@@ -393,4 +391,56 @@ fn headless_trace_diff_handles_inter_stage_and_intra_stage_room_transitions() {
         "transitioned frames should snap cleanly to entry_pos, got max_pos_err_mm={}",
         report.max_pos_err_mm
     );
+}
+
+#[test]
+fn headless_trace_diff_skips_staggered_loading_frames_and_resyncs_on_ev4() {
+    let mut f0 = sample_snapshot(0, [2545.0, 685.0, -61.0], 0.0);
+    f0.stage_id = 3;
+    f0.room_id = 2;
+    f0.event_index = 4;
+
+    // Staggered `sh2pc.exe` loading frames (`EV_STAGE_INIT=1`..`EV_FADE_IN=3`):
+    // stage flips before pos teleports +103 m and room_id flips.
+    let mut f1 = sample_snapshot(1, [2567.0, 685.0, -43.0], 0.0);
+    f1.stage_id = 4;
+    f1.room_id = 2;
+    f1.event_index = 1;
+
+    let mut f2 = sample_snapshot(2, [25434.0, -13616.0, -99554.0], 0.0);
+    f2.stage_id = 4;
+    f2.room_id = 2;
+    f2.event_index = 1;
+
+    let mut f3 = sample_snapshot(3, [25434.0, -13563.0, -99554.0], 0.0);
+    f3.stage_id = 4;
+    f3.room_id = 3;
+    f3.event_index = 3;
+
+    // Settled gameplay resumes (`EV_IN_GAME=4`)
+    let mut f4 = sample_snapshot(4, [25434.0, -13563.0, -99554.0], 0.0);
+    f4.stage_id = 4;
+    f4.room_id = 3;
+    f4.event_index = 4;
+
+    let trace = GoldenTraceFile {
+        header: sample_header(false),
+        frames: vec![f0, f1, f2, f3, f4],
+    };
+    let mut tol = TraceDiffTolerances::simulation_core_headless();
+    tol.check_room_id = false;
+    tol.check_camera = false;
+    let report = run_headless_trace_diff(
+        &trace,
+        "staggered_ev1_to_ev4_test",
+        &strict_vanilla_parity_config(),
+        &tol,
+    )
+    .expect("staggered loading transition must succeed");
+    assert!(
+        report.passed,
+        "staggered ev=1..3 loading frames must not trigger false position divergence: {:?}",
+        report.first_divergence
+    );
+    assert!(report.max_pos_err_mm < 1.0);
 }

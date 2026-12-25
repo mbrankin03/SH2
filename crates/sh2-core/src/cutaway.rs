@@ -12,8 +12,8 @@ mod pillarbox;
 mod roach_keypad;
 mod tables;
 pub use fullscreen::{
-    is_cutaway_widescreen_scalable, CutawayAspectMode, FullscreenImageLayout,
-    FULLSCREEN_MAX_WIDESCREEN_ASPECT,
+    has_baked_ps2_letterbox_bars, is_cutaway_widescreen_scalable, CutawayAspectMode,
+    FullscreenImageLayout, FULLSCREEN_MAX_WIDESCREEN_ASPECT, PS2_CUTAWAY_LETTERBOX_HEIGHT_RATIO,
 };
 pub use pillarbox::{
     ClippedQuadUv, CutsceneBorderBars, PillarboxMaskRect, PillarboxViewportLayout,

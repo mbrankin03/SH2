@@ -265,6 +265,8 @@ impl Ps2CameraController {
         }
         let fwd = vw_mat.z_axis.truncate().normalize_or(Vec3::Z);
         let up = (-vw_mat.y_axis.truncate()).normalize_or(Vec3::new(0.0, -1.0, 0.0));
+        // Non-degenerate ray length along `fwd` for `CameraSnapshot::target` (view matrix depends
+        // only on `fwd`/`up` basis vectors from `vcSetDataToVwSystem` `0x0019d650`, not distance).
         let watch_dist = (watch_tgt - cam_pos).length().max(500.0);
         let look_target = cam_pos + fwd * watch_dist;
         let fov_y = kinematics::fov_y_from_ps2_projection_unclamped(inp.effective_projection);

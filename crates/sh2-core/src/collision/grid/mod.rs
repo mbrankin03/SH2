@@ -180,6 +180,8 @@ impl SpatialGrid {
             }
         }
 
+        // Geometric invariant: guard synthetic 4x4 spatial hash cell size against degenerate
+        // zero-area rooms when a `.cld` lacks pre-bucketed `b0..b3`/`cl` cells.
         let cell_width = if is_outdoor {
             OUTDOOR_CELL_SIZE
         } else {

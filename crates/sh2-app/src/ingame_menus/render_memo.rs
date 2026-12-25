@@ -35,12 +35,26 @@ pub(super) fn render_memo_overlay(
         .cached_memo_backdrop
         .as_ref()
         .map_or(sh2_ui::memo::DEFAULT_MEMO_BACKDROP_TEX, |(p, _, _, _)| *p);
-    let fs_layout = sh2_core::FullscreenImageLayout::compute(
+    let mut fs_layout = sh2_core::FullscreenImageLayout::compute(
         sw,
         sh,
         backdrop_path_for_layout,
         effective_aspect_mode,
     );
+    let baked_ps2_letterbox = !fs_layout.is_widescreen_cropped
+        && state
+            .ingame_menus
+            .cached_memo_backdrop
+            .as_ref()
+            .is_some_and(|(_, bw, bh, rgba)| {
+                sh2_core::cutaway::has_baked_ps2_letterbox_bars(rgba, *bw, *bh)
+            });
+    if baked_ps2_letterbox {
+        let canvas_h = fs_layout.canvas.canvas_height();
+        let draw_h = canvas_h * sh2_core::cutaway::PS2_CUTAWAY_LETTERBOX_HEIGHT_RATIO;
+        fs_layout.draw_y = fs_layout.canvas.canvas_top + (canvas_h - draw_h) * 0.5;
+        fs_layout.draw_h = draw_h;
+    }
 
     if let Some((path, bw, bh, ref rgba)) = state.ingame_menus.cached_memo_backdrop {
         let needs_gpu_upload = !state
@@ -114,7 +128,7 @@ pub(super) fn render_memo_overlay(
         puzzle: &state.sim_core.scenario.puzzle_state,
         riddle: state.sim_core.scenario.riddle_difficulty,
     });
-    if fs_layout.is_widescreen_cropped && layer.is_some() {
+    if (fs_layout.is_widescreen_cropped || baked_ps2_letterbox) && layer.is_some() {
         let mw = state.menu_rasterizer.width;
         let mh = state.menu_rasterizer.height;
         let fp = memo_foreground_render_fingerprint(
@@ -127,12 +141,18 @@ pub(super) fn render_memo_overlay(
         let needs_redraw = state.menu_overlay_fingerprint != Some(fp);
         if needs_redraw {
             let text_canvas = sh2_ui::inventory::ps2_ui_canvas_rect(mw as f32, mh as f32);
-            let rast_fs = sh2_core::FullscreenImageLayout::compute(
+            let mut rast_fs = sh2_core::FullscreenImageLayout::compute(
                 mw as f32,
                 mh as f32,
                 backdrop_path_for_layout,
                 effective_aspect_mode,
             );
+            if baked_ps2_letterbox {
+                let ch = rast_fs.canvas.canvas_height();
+                let dh = ch * sh2_core::cutaway::PS2_CUTAWAY_LETTERBOX_HEIGHT_RATIO;
+                rast_fs.draw_y = rast_fs.canvas.canvas_top + (ch - dh) * 0.5;
+                rast_fs.draw_h = dh;
+            }
             let layer_rect = (
                 rast_fs.draw_x,
                 rast_fs.draw_y,

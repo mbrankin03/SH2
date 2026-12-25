@@ -257,6 +257,8 @@ impl Ps2CameraController {
             self.raw_state.ofs_cam_ang = [ofs_ang.x, ofs_ang.y, ofs_ang.z, 0.0];
             self.raw_state.ofs_cam_ang_spd = [ofs_ang_spd.x, ofs_ang_spd.y, ofs_ang_spd.z, 0.0];
             self.raw_state.cam_mat_ang = [ofs_ang.x, ofs_ang.y, ofs_ang.z, 0.0];
+            // Non-degenerate ray length along `ofs_ang` for `CameraSnapshot::target` (view matrix
+            // depends only on `ofs_ang` direction, not look-at distance).
             let dist = (fb_look - pos).length().max(500.0);
             (
                 pos,

@@ -97,6 +97,13 @@ pub struct CombatArena {
     /// Defaults to `true` for standalone Combat Arena compatibility; synced from
     /// `sim_core.scenario.flashlight_on` during campaign/exploration.
     pub flashlight_on: bool,
+    /// Active room code (e.g. `"ap22"`, `"hp101"`) used by `sh2gfw_Check_CharaDarkOrBright`
+    /// (`SLUS_202.28` `0x0012f6d0`) inside combat auto-aim targeting so enemies standing under
+    /// bright static indoor lamps remain bright even when James's flashlight is OFF.
+    pub active_room_code: String,
+    /// Whether the player owns the Flashlight item (controls `AP_DrawEnvData[3]` Room 205
+    /// fake spotlight suppression in `is_position_lit_by_room_lights`).
+    pub has_flashlight_item: bool,
     /// Reusable scratch buffer for `HumanFog` 5-ray deduplication (zero heap allocation per tick).
     scratch_spray_hit_mask: Vec<bool>,
     /// Reusable scratch buffer for auto-aim target candidates (zero heap allocation per tick).
@@ -188,6 +195,8 @@ impl CombatArena {
             event_wall_hit_active: false,
             radio_enabled: true,
             flashlight_on: true,
+            active_room_code: String::new(),
+            has_flashlight_item: false,
             scratch_spray_hit_mask: Vec::with_capacity(32),
             scratch_target_candidates: Vec::with_capacity(32),
             debug_hit_segments: Vec::with_capacity(COMBAT_DEBUG_SEGMENT_CAPACITY),

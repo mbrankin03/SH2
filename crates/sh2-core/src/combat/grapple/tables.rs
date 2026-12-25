@@ -191,8 +191,10 @@ pub const SPEC_ABSTRACT_DADDY: GrappleSpec = GrappleSpec {
     // Retail PC `sh2_attack_list[64].max_range` (`sh2pc.exe` `0x00629000`).
     grab_range: 400.0,
     hold_dps: 6.0,
-    creature_hold_clip: AnimationClip::new(70, 93, 30.0, true),
-    creature_breakout_clip: Some(AnimationClip::new(94, 113, 30.0, false)),
+    // `pap_anim` `aid 5704` (`SLUS 0x0038b080` / `sh2pc 0x006b2704`): `70..=93` @ `2048` (30.0 fps).
+    creature_hold_clip: AnimationClip::from_ps2_speed(70, 93, 2048, true),
+    // `pap_anim` `aid 5705` (`SLUS 0x0038b080` / `sh2pc 0x006b2704`): `94..=113` @ `2048` (30.0 fps).
+    creature_breakout_clip: Some(AnimationClip::from_ps2_speed(94, 113, 2048, false)),
     james_struggle_clip: JamesStageClips::ABSTRACT_DADDY_STRUGGLE_LIFT,
     james_breakout_clip: JamesStageClips::ABSTRACT_DADDY_FRONT_RELEASE,
     anchor_offset: Vec3::new(
@@ -212,8 +214,10 @@ pub const SPEC_MARY_BOSS: GrappleSpec = GrappleSpec {
     // Retail PC `sh2_attack_list[66].max_range` (`sh2pc.exe` `0x00629000`).
     grab_range: 300.0,
     hold_dps: 6.0,
-    creature_hold_clip: AnimationClip::new(89, 112, 30.0, true),
-    creature_breakout_clip: Some(AnimationClip::new(113, 136, 30.0, false)),
+    // `bos_anim` `aid 5804` (`SLUS 0x00396d20` / `sh2pc 0x006b2a9c`): `89..=112` @ `2048` (30.0 fps).
+    creature_hold_clip: AnimationClip::from_ps2_speed(89, 112, 2048, true),
+    // `bos_anim` `aid 5805` (`SLUS 0x00396d20` / `sh2pc 0x006b2a9c`): `113..=136` @ `2048` (30.0 fps).
+    creature_breakout_clip: Some(AnimationClip::from_ps2_speed(113, 136, 2048, false)),
     james_struggle_clip: JamesStageClips::MARY_TENTACLE_CHOKE_LOOP,
     james_breakout_clip: JamesStageClips::MARY_TENTACLE_CHOKE_RELEASE,
     anchor_offset: Vec3::new(
@@ -234,8 +238,10 @@ pub const SPEC_MARY_MOTH_SWARM: GrappleSpec = GrappleSpec {
     // Retail PC `sh2_attack_list[69].max_range` (`sh2pc.exe` `0x00629000`).
     grab_range: 300.0,
     hold_dps: 1.5,
-    creature_hold_clip: AnimationClip::new(89, 112, 30.0, true),
-    creature_breakout_clip: Some(AnimationClip::new(113, 136, 30.0, false)),
+    // `bos_anim` `aid 5804` (`SLUS 0x00396d20` / `sh2pc 0x006b2a9c`): `89..=112` @ `2048` (30.0 fps).
+    creature_hold_clip: AnimationClip::from_ps2_speed(89, 112, 2048, true),
+    // `bos_anim` `aid 5805` (`SLUS 0x00396d20` / `sh2pc 0x006b2a9c`): `113..=136` @ `2048` (30.0 fps).
+    creature_breakout_clip: Some(AnimationClip::from_ps2_speed(113, 136, 2048, false)),
     james_struggle_clip: JamesStageClips::MARY_TENTACLE_CHOKE_LOOP,
     james_breakout_clip: JamesStageClips::MARY_TENTACLE_CHOKE_RELEASE,
     anchor_offset: Vec3::new(
@@ -255,8 +261,10 @@ pub const SPEC_PYRAMID_HEAD: GrappleSpec = GrappleSpec {
     // Retail PC `sh2_attack_list[54].max_range` (`sh2pc.exe` `0x00629000`).
     grab_range: 250.0,
     hold_dps: 6.0,
-    creature_hold_clip: AnimationClip::new(271, 294, 30.0, true),
-    creature_breakout_clip: Some(AnimationClip::new(295, 305, 30.0, false)),
+    // `red_anim` `aid 5308` (`SLUS 0x0038c5f0` / `sh2pc 0x006b2204`): `271..=294` @ `2048` (30.0 fps).
+    creature_hold_clip: AnimationClip::from_ps2_speed(271, 294, 2048, true),
+    // `red_anim` `aid 5309` (`SLUS 0x0038c5f0` / `sh2pc 0x006b2204`): `295..=305` @ `2048` (30.0 fps).
+    creature_breakout_clip: Some(AnimationClip::from_ps2_speed(295, 305, 2048, false)),
     james_struggle_clip: JamesStageClips::PYRAMID_HEAD_STAIR_CHOKE_LOOP,
     james_breakout_clip: JamesStageClips::PYRAMID_HEAD_STAIR_CHOKE_RELEASE,
     anchor_offset: Vec3::new(

@@ -59,14 +59,14 @@ use serde::{Deserialize, Serialize};
 pub struct AngelaAnimClips;
 
 impl AngelaAnimClips {
-    /// Walk cycle A (`aid = 3901`, frames `0..=63`, 30.0 fps, looping).
-    pub const WALK_A: AnimationClip = AnimationClip::new(0, 63, 30.0, true);
-    /// Walk cycle B (`aid = 3903`, frames `64..=132`, 30.0 fps, looping).
-    pub const WALK_B: AnimationClip = AnimationClip::new(64, 132, 30.0, true);
-    /// Slow idle breathing pose (`aid = 3904`, frames `133..=206`, speed `128` = `1.875` fps, looping).
-    pub const IDLE_BREATHE: AnimationClip = AnimationClip::new(133, 206, 1.875, true);
-    /// Staircase ascent/descent motion (`aid = 3905`, frames `207..=297`, speed `128` = `1.875` fps, single-shot).
-    pub const STAIR_WALK: AnimationClip = AnimationClip::new(207, 297, 1.875, false);
+    /// Walk cycle A (`aid = 3901`, `pangela_anim[1]` @ `0x0038924c`, frames `0..=63`, `spd = 2048`, looping).
+    pub const WALK_A: AnimationClip = AnimationClip::from_ps2_speed(0, 63, 2048, true);
+    /// Walk cycle B (`aid = 3903`, `pangela_anim[3]` @ `0x00389264`, frames `64..=132`, `spd = 2048`, looping).
+    pub const WALK_B: AnimationClip = AnimationClip::from_ps2_speed(64, 132, 2048, true);
+    /// Slow idle breathing pose (`aid = 3904`, `pangela_anim[4]` @ `0x00389270`, frames `133..=206`, `spd = 128` = `1.875` fps, looping).
+    pub const IDLE_BREATHE: AnimationClip = AnimationClip::from_ps2_speed(133, 206, 128, true);
+    /// Staircase ascent/descent motion (`aid = 3905`, `pangela_anim[5]` @ `0x0038927c`, frames `207..=297`, `spd = 128` = `1.875` fps, single-shot).
+    pub const STAIR_WALK: AnimationClip = AnimationClip::from_ps2_speed(207, 297, 128, false);
 
     /// Event/cutscene-driven NPC: `p_agl.anm` has `0.0 mm` root-bone displacement, and
     /// `shCharacterHumanAGLAnimeSetP` (`SLUS_202.28` `0x001037e0`) only sets `SubCharacter+0xa4/+0xa8`
@@ -82,18 +82,12 @@ impl AngelaAnimClips {
 pub struct EddieNpcAnimClips;
 
 impl EddieNpcAnimClips {
-    /// Heavy breathing idle A (`aid = 4801`, frames `0..=71`, speed `512` = `7.5` fps, looping).
-    pub const IDLE_BREATHE_A: AnimationClip = AnimationClip::new(0, 71, 7.5, true);
-    /// Heavy breathing idle B (`aid = 4802`, frames `72..=142`, speed `512` = `7.5` fps, looping).
-    pub const IDLE_BREATHE_B: AnimationClip = AnimationClip::new(72, 142, 7.5, true);
-    /// Dialogue gesture / talking cycle (frames `143..=224`, 30.0 fps, looping).
-    pub const TALK_GESTURE: AnimationClip = AnimationClip::new(143, 224, 30.0, true);
-    /// Seated / cowering posture (frames `225..=297`, 30.0 fps, looping).
-    pub const COWER_SIT: AnimationClip = AnimationClip::new(225, 297, 30.0, true);
-    /// Standing idle posture (frames `298..=365`, 30.0 fps, looping).
-    pub const STAND_IDLE: AnimationClip = AnimationClip::new(298, 365, 30.0, true);
-    /// 2-frame static reference pose (`aid = 4803`, frames `366..=367`, 30.0 fps, looping).
-    pub const STATIC_POSE: AnimationClip = AnimationClip::new(366, 367, 30.0, true);
+    /// Heavy breathing idle A (`aid = 4801`, `peddie_anim[1]` @ `0x0038aa9c`, frames `0..=71`, `spd = 512` = `7.5` fps, looping).
+    pub const IDLE_BREATHE_A: AnimationClip = AnimationClip::from_ps2_speed(0, 71, 512, true);
+    /// Heavy breathing idle B (`aid = 4802`, `peddie_anim[2]` @ `0x0038aaa8`, frames `72..=142`, `spd = 512` = `7.5` fps, looping).
+    pub const IDLE_BREATHE_B: AnimationClip = AnimationClip::from_ps2_speed(72, 142, 512, true);
+    /// 2-frame static reference pose (`aid = 4803`, `peddie_anim[3]` @ `0x0038aab4`, frames `366..=367`, `spd = 2048` = `30.0` fps, looping).
+    pub const STATIC_POSE: AnimationClip = AnimationClip::from_ps2_speed(366, 367, 2048, true);
 }
 
 /// Clip definitions for Gameplay & Boss Eddie Dombrowski (`en_edb`, `chr/edi/lll_edi.mdl`, 35 bones, `lll_edi.anm` 437 frames).
@@ -128,24 +122,24 @@ impl EddieBossAnimClips {
     /// Reload revolver / catch breath (`EnEDBAnime[9]` `aid = 5909`, frames `197..=256`, `30.0` fps; triggers `enEDBSetCartridge`).
     pub const RELOAD_TURN: AnimationClip = AnimationClip::from_ps2_speed(197, 256, 2048, false);
 
-    /// Directional damage reaction clips (`aid = 5910..=5921`, 12 clips × 15 frames `257..=436`, 30.0 fps, single-shot).
+    /// Directional damage reaction clips (`aid = 5910..=5921`, 12 clips × 15 frames `257..=436`, `spd = 2048`, single-shot).
     pub const DAMAGE_CLIPS: [AnimationClip; 12] = [
-        AnimationClip::new(257, 271, 30.0, false), // 5910: Light Damage Front
-        AnimationClip::new(272, 286, 30.0, false), // 5911: Light Damage Back
-        AnimationClip::new(287, 301, 30.0, false), // 5912: Light Damage Left
-        AnimationClip::new(302, 316, 30.0, false), // 5913: Light Damage Right
-        AnimationClip::new(317, 331, 30.0, false), // 5914: Medium Damage Front
-        AnimationClip::new(332, 346, 30.0, false), // 5915: Medium Damage Back
-        AnimationClip::new(347, 361, 30.0, false), // 5916: Medium Damage Left
-        AnimationClip::new(362, 376, 30.0, false), // 5917: Medium Damage Right
-        AnimationClip::new(377, 391, 30.0, false), // 5918: Heavy Damage Front
-        AnimationClip::new(392, 406, 30.0, false), // 5919: Heavy Damage Back
-        AnimationClip::new(407, 421, 30.0, false), // 5920: Heavy Damage Left
-        AnimationClip::new(422, 436, 30.0, false), // 5921: Heavy Damage Right
+        AnimationClip::from_ps2_speed(257, 271, 2048, false), // 5910: Light Damage Front
+        AnimationClip::from_ps2_speed(272, 286, 2048, false), // 5911: Light Damage Back
+        AnimationClip::from_ps2_speed(287, 301, 2048, false), // 5912: Light Damage Left
+        AnimationClip::from_ps2_speed(302, 316, 2048, false), // 5913: Light Damage Right
+        AnimationClip::from_ps2_speed(317, 331, 2048, false), // 5914: Medium Damage Front
+        AnimationClip::from_ps2_speed(332, 346, 2048, false), // 5915: Medium Damage Back
+        AnimationClip::from_ps2_speed(347, 361, 2048, false), // 5916: Medium Damage Left
+        AnimationClip::from_ps2_speed(362, 376, 2048, false), // 5917: Medium Damage Right
+        AnimationClip::from_ps2_speed(377, 391, 2048, false), // 5918: Heavy Damage Front
+        AnimationClip::from_ps2_speed(392, 406, 2048, false), // 5919: Heavy Damage Back
+        AnimationClip::from_ps2_speed(407, 421, 2048, false), // 5920: Heavy Damage Left
+        AnimationClip::from_ps2_speed(422, 436, 2048, false), // 5921: Heavy Damage Right
     ];
 
-    /// Defeat cutscene clip (`d_edb_anim` `0x00395c40`, `aid = 6801`, `data/demo/killer_edi_d/lll_edi.anm`, frames `0..=75`).
-    pub const DEATH_CUTSCENE: AnimationClip = AnimationClip::new(0, 75, 30.0, false);
+    /// Defeat cutscene clip (`d_edb_anim` `0x00395c40`, `aid = 6801`, `data/demo/killer_edi_d/lll_edi.anm`, frames `0..=75`, `spd = 2048`).
+    pub const DEATH_CUTSCENE: AnimationClip = AnimationClip::from_ps2_speed(0, 75, 2048, false);
 
     /// Root motion per frame for Eddie Boss walk (`enEDBGetWalkSpeed` `SLUS_202.28` `0x0014d9f0`:
     /// base speed `1000.0 mm/s` divided by `WALK.fps = 30.0`; difficulty table `0x002aa1c0`).
@@ -177,10 +171,10 @@ impl EddieBossAnimClips {
 pub struct LauraAnimClips;
 
 impl LauraAnimClips {
-    /// Playable-scene walk / idle loop (`aid = 2901`, frames `0..=72`, 30.0 fps, looping).
-    pub const WALK_IDLE: AnimationClip = AnimationClip::new(0, 72, 30.0, true);
-    /// Extended drama walk clip (`aid = 2902`, frames `0..=90` when bound to drama track, 30.0 fps, looping).
-    pub const DRAMA_WALK: AnimationClip = AnimationClip::new(0, 90, 30.0, true);
+    /// Playable-scene walk / idle loop (`aid = 2901`, `plaura_anim[1]` @ `0x0038ae4c`, frames `0..=72`, `spd = 2048`, looping).
+    pub const WALK_IDLE: AnimationClip = AnimationClip::from_ps2_speed(0, 72, 2048, true);
+    /// Extended drama walk clip (`aid = 2902`, `plaura_anim[2]` @ `0x0038ae58`, frames `0..=90`, `spd = 2048`, looping).
+    pub const DRAMA_WALK: AnimationClip = AnimationClip::from_ps2_speed(0, 90, 2048, true);
 
     /// Event/cutscene-driven NPC: `p_lau.anm` has `0.0 mm` root-bone displacement and
     /// `shCharacterHumanLAUAnimeSetP` (`SLUS_202.28` `0x00105810`) defines no locomotion velocity.
@@ -193,10 +187,10 @@ impl LauraAnimClips {
 pub struct MaryNpcAnimClips;
 
 impl MaryNpcAnimClips {
-    /// Walk / apparition cycle A (`aid = 4091`, frames `0..=66`, 30.0 fps, looping).
-    pub const WALK_A: AnimationClip = AnimationClip::new(0, 66, 30.0, true);
-    /// Walk / apparition cycle B (`aid = 4092`, frames `67..=134`, 30.0 fps, looping).
-    pub const WALK_B: AnimationClip = AnimationClip::new(67, 134, 30.0, true);
+    /// Walk / apparition cycle A (`aid = 4091`, `pmary_anim[1]` @ `0x0039923c`, frames `0..=66`, `spd = 2048`, looping).
+    pub const WALK_A: AnimationClip = AnimationClip::from_ps2_speed(0, 66, 2048, true);
+    /// Walk / apparition cycle B (`aid = 4092`, `pmary_anim[2]` @ `0x00399248`, frames `67..=134`, `spd = 2048`, looping).
+    pub const WALK_B: AnimationClip = AnimationClip::from_ps2_speed(67, 134, 2048, true);
 
     /// Event/cutscene-driven NPC: `p_mry.anm` has `0.0 mm` root-bone displacement and
     /// `shCharacterHumanMRYAnimeSetP` (`SLUS_202.28` `0x002394f0`) defines no locomotion velocity.
@@ -322,7 +316,7 @@ impl CreatureAnimationController {
     /// Synchronize High-LOD NPC Eddie's skeletal animation controller with his [`NpcAnimState`].
     pub fn sync_eddie_npc(&mut self, state: NpcAnimState) {
         match state {
-            NpcAnimState::Idle => {
+            NpcAnimState::Idle | NpcAnimState::TalkOrGesture => {
                 self.transition_to(
                     CreatureAnimStateKind::Idle,
                     EddieNpcAnimClips::IDLE_BREATHE_A,
@@ -340,19 +334,10 @@ impl CreatureAnimationController {
                     None,
                 );
             }
-            NpcAnimState::TalkOrGesture => {
-                self.transition_to(
-                    CreatureAnimStateKind::Idle,
-                    EddieNpcAnimClips::TALK_GESTURE,
-                    0.0,
-                    None,
-                    None,
-                );
-            }
             NpcAnimState::CowerOrSpecial => {
                 self.transition_to(
                     CreatureAnimStateKind::Cower,
-                    EddieNpcAnimClips::COWER_SIT,
+                    EddieNpcAnimClips::IDLE_BREATHE_B,
                     0.0,
                     None,
                     None,

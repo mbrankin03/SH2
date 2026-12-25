@@ -42,8 +42,8 @@ fn mock_audio_engine() -> AudioEngine {
         pending_voice_seek_secs: std::cell::Cell::new(None),
         active_dialogue: None,
         master_volume: 1.0,
-        bgm_volume: 0.85,
-        sfx_volume: 0.9,
+        bgm_volume: 1.0,
+        sfx_volume: 1.0,
         voice_volume: 1.0,
     }
 }

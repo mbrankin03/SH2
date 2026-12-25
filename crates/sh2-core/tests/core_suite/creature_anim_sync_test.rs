@@ -269,9 +269,6 @@ fn test_sh2_34_npc_and_eddie_boss_retail_anm_conformance() {
     assert_eq!(edi_anm.frames.len(), 368);
     assert!(EddieNpcAnimClips::IDLE_BREATHE_A.end_frame < edi_anm.frames.len() as u32);
     assert!(EddieNpcAnimClips::IDLE_BREATHE_B.end_frame < edi_anm.frames.len() as u32);
-    assert!(EddieNpcAnimClips::TALK_GESTURE.end_frame < edi_anm.frames.len() as u32);
-    assert!(EddieNpcAnimClips::COWER_SIT.end_frame < edi_anm.frames.len() as u32);
-    assert!(EddieNpcAnimClips::STAND_IDLE.end_frame < edi_anm.frames.len() as u32);
     assert_eq!(
         EddieNpcAnimClips::STATIC_POSE.end_frame,
         (edi_anm.frames.len() - 1) as u32
@@ -417,14 +414,14 @@ fn test_sh2_34_npc_and_eddie_boss_state_synchronization() {
     agl.update(0.25, 0.0);
     assert_eq!(agl.root_motion_delta().z, 0.0);
 
-    // 2. Eddie High-LOD NPC dialogue & cower synchronization
+    // 2. Eddie High-LOD NPC dialogue & cower synchronization (`peddie_anim` verified clips only)
     let mut edi_npc = CreatureAnimationController::new_eddie_npc();
     assert_eq!(edi_npc.current_clip(), EddieNpcAnimClips::IDLE_BREATHE_A);
     edi_npc.sync_eddie_npc(NpcAnimState::TalkOrGesture);
-    assert_eq!(edi_npc.current_clip(), EddieNpcAnimClips::TALK_GESTURE);
+    assert_eq!(edi_npc.current_clip(), EddieNpcAnimClips::IDLE_BREATHE_A);
     edi_npc.sync_eddie_npc(NpcAnimState::CowerOrSpecial);
     assert_eq!(edi_npc.state(), CreatureAnimStateKind::Cower);
-    assert_eq!(edi_npc.current_clip(), EddieNpcAnimClips::COWER_SIT);
+    assert_eq!(edi_npc.current_clip(), EddieNpcAnimClips::IDLE_BREATHE_B);
 
     // 3. Eddie Boss (`en_edb`) combat state machine synchronization
     let mut edb = CreatureAnimationController::new_eddie_boss();

@@ -130,9 +130,11 @@ impl AudioEngine {
 
     /// Initializes the Kira audio manager with dedicated tracks, spatial scene, and DSP effects.
     pub fn new_with_device(device_name: Option<&str>) -> Result<Self, AudioError> {
+        // `SLUS_202.28` `sh2_init.c:175-176` (`DAT_0122b38c = 0xf`, `DAT_0122b38d = 0xf`,
+        // `sound/sh_sound.c:1569-1570`): PS2/PC default BGM & SE volumes are both `15 / 15 = 1.0`.
         const DEFAULT_MASTER_VOL: f32 = 1.0;
-        const DEFAULT_BGM_VOL: f32 = 0.85;
-        const DEFAULT_SFX_VOL: f32 = 0.9;
+        const DEFAULT_BGM_VOL: f32 = 1.0;
+        const DEFAULT_SFX_VOL: f32 = 1.0;
         const DEFAULT_VOICE_VOL: f32 = 1.0;
 
         let (clean_device_name, device_opt) =

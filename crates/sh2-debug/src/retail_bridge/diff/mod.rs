@@ -4,6 +4,7 @@
 //! strict `VanillaParity` isolation and reports exact first-divergence frame diagnostics across
 //! position, yaw, camera eye/target/FOV, room ID, enemy FSM/HP, active BGM/SE IDs, and `Effect2`.
 
+pub mod compare;
 pub mod parity_guard;
 pub mod replay;
 pub mod trace_io;
@@ -16,11 +17,9 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+pub use compare::{compare_frame, PortEnemyState, PortFrameState};
 pub use parity_guard::{strict_vanilla_parity_config, validate_vanilla_parity_config};
-pub use replay::{
-    compare_frame, retail_input_to_gamepad_snapshot, run_headless_trace_diff, PortEnemyState,
-    PortFrameState,
-};
+pub use replay::{retail_input_to_gamepad_snapshot, run_headless_trace_diff};
 pub use trace_io::{
     load_golden_trace_jsonl, parse_golden_trace_jsonl, GoldenTraceFile, GoldenTraceHeader,
     TraceEnvironmentInfo,

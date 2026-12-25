@@ -282,3 +282,81 @@ fn sh2_327_cli_run_compare_and_verify_determinism_end_to_end() {
 
     let _ = std::fs::remove_dir_all(&tmp_dir);
 }
+
+#[test]
+fn ca_forest_trail_starts_in_ca04_with_snapped_camera() {
+    let built_in = sh2_core::campaign::replay::find_built_in_route("ca_forest_trail")
+        .expect("built-in ca_forest_trail route must exist");
+    assert_eq!(
+        built_in.recording.start_room_override.as_deref(),
+        Some("ca04")
+    );
+    assert!(
+        built_in.description.contains("ca04"),
+        "route description should reference ca04, got: {}",
+        built_in.description
+    );
+
+    let fixture_path = replays_dir().join("ca_forest_trail.replay");
+    let fixture =
+        ReplayRecording::load_from_file(&fixture_path).expect("parse ca_forest_trail.replay");
+    assert_eq!(fixture.start_room_override.as_deref(), Some("ca04"));
+
+    let resolver = AssetPathResolver::resolve();
+    let exec = CampaignReplayRunner::run_with_state_dump(
+        &built_in.recording,
+        &resolver,
+        &ReplayRunConfig::default(),
+    )
+    .expect("run ca_forest_trail replay");
+    let first = exec.dump.ticks.first().expect("non-empty replay dump");
+    assert_eq!(first.room_id, "ca04");
+
+    let pos = glam::Vec3::from_array(first.player_pos_mm);
+    let eye = glam::Vec3::from_array(first.camera_eye_mm);
+    let dist_mm = eye.distance(pos);
+    assert!(
+        dist_mm < 10_000.0,
+        "ca_forest_trail tick 0 camera eye {eye:?} must snap near James {pos:?} (< 10 m, got {dist_mm:.1} mm)"
+    );
+}
+
+#[test]
+fn golden_path_load_room_assets_snaps_camera_and_clears_missing_cam() {
+    let empty_resolver = AssetPathResolver {
+        game_root: PathBuf::from("/nonexistent/sh2"),
+        data_dir: PathBuf::from("/nonexistent/sh2/data"),
+        sh2e_dir: None,
+    };
+    let spawn = [25_451.0, -13_616.0, -99_554.0];
+    let mut runner = sh2_core::campaign::golden_path::GoldenPathRunner::from_checkpoint(
+        empty_resolver,
+        4,
+        Some("ca04".to_string()),
+        spawn,
+        0.0,
+        &[],
+        &[],
+    );
+    // Seed stale prior-room camera state far from the destination spawn.
+    runner
+        .sim
+        .camera
+        .set_cam_file(Some(sh2_assets::formats::cam::CamFile { records: vec![] }));
+    runner.sim.camera.raw_state.cam_pos = [90_000.0, 0.0, 90_000.0, 1.0];
+
+    runner
+        .drive_connect(90)
+        .expect("drive_connect should succeed with empty resolver");
+
+    assert!(
+        runner.sim.camera.cam_file.is_none(),
+        "load_room_assets must clear stale cam_file when destination room has no .cam on disk"
+    );
+    let eye = runner.sim.camera.curr_snapshot.eye;
+    let dist_mm = eye.distance(glam::Vec3::from_array(spawn));
+    assert!(
+        dist_mm < 10_000.0,
+        "load_room_assets must snap camera near spawn {spawn:?} (got eye={eye:?}, dist={dist_mm:.1} mm)"
+    );
+}

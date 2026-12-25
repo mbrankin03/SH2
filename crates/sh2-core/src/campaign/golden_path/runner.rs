@@ -178,14 +178,25 @@ impl GoldenPathRunner {
             }
         }
 
-        // 2. Load retail `.cam` camera zones if present on disk.
+        // 2. Load retail `.cam` camera zones if present on disk, then snap `vcWork` to the
+        // player's entry pose (`vcSetFirstCamWork`, `SLUS_202.28` `0x00195ad0`) so chase/follow
+        // rails (e.g., Forest Trail `ca04`) do not damp from stale prior-room coordinates.
         let glb_crd = crate::campaign::room_name::stage_glb_crd(manifest.stage_id);
         if glb_crd != 0 {
             self.sim.camera.set_stage_glb_crd(glb_crd);
         }
         if let Ok(Some(resolved)) = self.resolver.load_cam_for_room(&manifest.room_id, true) {
-            self.sim.camera.set_cam_file(Some(resolved.cam_file));
+            self.sim.camera.set_cam_file_with_metadata(
+                Some(resolved.cam_file),
+                Some(manifest.room_id.clone()),
+                Some(resolved.source),
+            );
+        } else {
+            self.sim.camera.set_cam_file(None);
         }
+        let entry_pos = self.sim.scenario.player_position;
+        let entry_yaw = self.sim.scenario.player_yaw;
+        self.sim.reset_cameras_to_player(entry_pos, entry_yaw);
 
         // 3. Load retail `.fcl` stage fog zones if present on disk (`data/bg/<area>/<area>.fcl`).
         let area_prefix: String = manifest

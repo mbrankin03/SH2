@@ -3,7 +3,7 @@
   "name": "ca_forest_trail",
   "seed": 846200835,
   "start_stage_id": 4,
-  "start_room_override": "ca11",
+  "start_room_override": "ca04",
   "start_pos_mm": null,
   "start_yaw_rad": null,
   "control_scheme": "Tank",

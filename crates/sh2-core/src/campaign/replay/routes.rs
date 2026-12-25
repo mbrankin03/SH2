@@ -4,7 +4,7 @@
 //! `resolve_canonical_stage_entry_pose` (`SLUS_202.28` / `sh2pc.exe`):
 //! 1. `er01_restroom_explore`: Stage 2 Opening Restroom (`er01`, `stg_toilet` `0x008e7e80`)
 //! 2. `ob01_observation_deck`: Stage 3 Observation Deck (`ob01`, `stg_ovservation` `0x008e7a48`)
-//! 3. `ca_forest_trail`: Stage 4 Forest Trail (`ca11`, `stg_forest` `0x008e7538`)
+//! 3. `ca_forest_trail`: Stage 4 Forest Trail (`ca04`, `stg_forest` `0x008e7538`)
 //! 4. `ap_woodside_apartments`: Stage 7 Wood Side Apartments 2F (`ap30`, `stg_apart_e2f` `0x008e2d88`)
 //! 5. `hp_brookhaven_combat`: Stage 18 Brookhaven Hospital 1F (`hp01`, `stg_hospital_1f_f`
 //!    `0x008da078`) with live `CombatArena` + `AiSubsystem` Nurse & Lying Figure encounter.
@@ -43,7 +43,7 @@ pub fn built_in_replay_routes() -> Vec<BuiltInRouteSpec> {
         },
         BuiltInRouteSpec {
             id: "ca_forest_trail",
-            description: "Stage 4 Forest Trail (ca11) outdoor streaming run & turn sequence",
+            description: "Stage 4 Forest Trail (ca04) outdoor streaming run & turn sequence",
             recording: route_ca_forest_trail(),
         },
         BuiltInRouteSpec {
@@ -179,7 +179,7 @@ fn route_ob01_observation_deck() -> ReplayRecording {
     }
 }
 
-/// Stage 4 Forest Trail (`ca11`, `stg_forest` `sh2pc 0x008e7538`).
+/// Stage 4 Forest Trail (`ca04`, `stg_forest` `sh2pc 0x008e7538`).
 fn route_ca_forest_trail() -> ReplayRecording {
     let mut frames = Vec::with_capacity(150);
     // Run down the forest path, curve right, then walk steadily with brief pause.
@@ -218,7 +218,7 @@ fn route_ca_forest_trail() -> ReplayRecording {
         name: "ca_forest_trail".to_string(),
         seed: 0x3270_0003,
         start_stage_id: 4,
-        start_room_override: Some("ca11".to_string()),
+        start_room_override: Some("ca04".to_string()),
         start_pos_mm: None,
         start_yaw_rad: None,
         control_scheme: ReplayControlScheme::Tank,

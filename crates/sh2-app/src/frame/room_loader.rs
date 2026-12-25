@@ -114,6 +114,7 @@ pub(super) fn load_test_room_into_state(state: &mut AppState, new_room: TestRoom
     state.native_cutaway_surface = None;
     state.sh2ee_ty3_glb = None;
     state.sh2ee_mon_glb = None;
+    state.sh2ee_dmr_glb = None;
     let active_tex_quality = state
         .menu_ctrl
         .options_menu

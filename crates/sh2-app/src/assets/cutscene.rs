@@ -33,9 +33,6 @@ pub(crate) struct ActiveDramaDemoSession {
     pub loaded_quality: WorldTextureQuality,
     /// Whether native-res `sh2e/` parity fixes were active when this cutscene stage map loaded (`SH2-270`).
     pub loaded_sh2ee_world_fixes: bool,
-    /// Evaluated `MariaCutsceneReplacement.cpp` state (`sh2e/model/dmr.glb` vs vanilla `dmr.mdl`).
-    #[allow(dead_code)]
-    pub maria_replacement: sh2_core::cutscene::MariaCutsceneReplacementState,
     /// Stateful 8-shot handgun flash tracker for Stage 9 `sankaku1` (`demo_no == 14`, `0x008e0f60`).
     pub closet_gunshot_tracker: sh2_core::ClosetGunshotTracker,
     /// One-shot guard for Stage 7 `ev_prog[6]` (`sh2pc.exe` `0x0059a6c4..0x0059a6f6`, `demo_no == 12`
@@ -162,49 +159,33 @@ pub(crate) fn open_drama_demo_session(
         border_mode,
     );
     player.set_sh2ee_world_fixes(enable_sh2ee_world_fixes);
-    let resolved_room_id =
-        sh2_core::cutscene::resolve_cutscene_room_id(info.demo_no, info.stage_name);
-    let dmr_glb_available = resolver.resolve_file("sh2e/model/dmr.glb").is_some();
-    let maria_replacement = sh2_core::cutscene::evaluate_maria_cutscene_replacement(
-        info.demo_no,
-        resolved_room_id,
-        dmr_glb_available,
-        enable_sh2ee_world_fixes,
-    );
     let mut actor_assets = Vec::with_capacity(player.actors.len());
     let mut actor_mirror_skin_scratch = Vec::with_capacity(player.actors.len());
 
     let is_born_from_a_wish = info.dds_path.starts_with("data/demo2/");
     for actor in &player.actors {
         let loaded = if let Some(anim_info) = actor.anim_info {
-            if maria_replacement.use_dmr_glb_replacement && anim_info.mdl_path.ends_with("dmr.mdl")
-            {
-                // `MariaCutsceneReplacement.cpp:56-178`: skip vanilla translucent `dmr.mdl` blend
-                // pass when `sh2e/model/dmr.glb` replacement is active.
-                None
-            } else {
-                let dc_override = anim_info
-                    .mdl_path
-                    .strip_prefix("data/chr/")
-                    .map(|rest| format!("data/chr2/{rest}"));
-                let mdl_candidates: Vec<&str> = if is_born_from_a_wish {
-                    if let Some(ref dc) = dc_override {
-                        vec![dc.as_str(), anim_info.mdl_path]
-                    } else {
-                        vec![anim_info.mdl_path]
-                    }
+            let dc_override = anim_info
+                .mdl_path
+                .strip_prefix("data/chr/")
+                .map(|rest| format!("data/chr2/{rest}"));
+            let mdl_candidates: Vec<&str> = if is_born_from_a_wish {
+                if let Some(ref dc) = dc_override {
+                    vec![dc.as_str(), anim_info.mdl_path]
                 } else {
                     vec![anim_info.mdl_path]
-                };
-                let anm_candidates = [actor.anm_path.as_str()];
-                load_character_asset(
-                    render_ctx,
-                    anim_info.actor_name,
-                    &mdl_candidates,
-                    &anm_candidates,
-                    quality,
-                )
-            }
+                }
+            } else {
+                vec![anim_info.mdl_path]
+            };
+            let anm_candidates = [actor.anm_path.as_str()];
+            load_character_asset(
+                render_ctx,
+                anim_info.actor_name,
+                &mdl_candidates,
+                &anm_candidates,
+                quality,
+            )
         } else {
             None
         };
@@ -276,7 +257,6 @@ pub(crate) fn open_drama_demo_session(
         companion_stage_maps,
         loaded_quality: quality,
         loaded_sh2ee_world_fixes: enable_sh2ee_world_fixes,
-        maria_replacement,
         closet_gunshot_tracker: sh2_core::ClosetGunshotTracker::default(),
         clock_push_se_fired: false,
         cached_handgun_muzzle_ray: None,

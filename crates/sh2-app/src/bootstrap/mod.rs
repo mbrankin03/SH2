@@ -570,6 +570,7 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
         oled_care: sh2_core::OledCareState::new(),
         sh2ee_ty3_glb: None,
         sh2ee_mon_glb: None,
+        sh2ee_dmr_glb: None,
     };
     state.apply_texture_quality(configured_tex_quality);
     #[cfg(feature = "dev-tools")]

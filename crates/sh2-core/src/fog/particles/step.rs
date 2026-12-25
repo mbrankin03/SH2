@@ -363,7 +363,13 @@ impl FogParticleVolume {
             // keeps `observation_deck_ultrawide_x == false`).
             let mut clamped_alpha = p.alpha_raw;
             if self.observation_deck_ultrawide_x {
-                p.local_pos[0] = crate::cutscene::observation_deck_wrap_particle_x(p.local_pos[0]);
+                let prev_x = p.local_pos[0];
+                let wrapped_x = crate::cutscene::observation_deck_wrap_particle_x(prev_x);
+                p.local_pos[0] = wrapped_x;
+                if (wrapped_x - prev_x).abs() > 1e-3 {
+                    // `ObservationDeckFogFix.cpp`: flip Z on horizontal X wrap (`FlipZPos`).
+                    p.local_pos[2] = -p.local_pos[2];
+                }
 
                 let (wy_local, reset_alpha) =
                     wrap_vertical_ps2(p.local_pos[1], area_mm, self.env.subdiv);

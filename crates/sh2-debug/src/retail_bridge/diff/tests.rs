@@ -340,3 +340,57 @@ fn digital_dpad_uses_walk_ramp_and_analog_stick_uses_instant_speed() {
         "analog walk tick 1 should be ~12.5 mm, got {analog_step:.3} mm"
     );
 }
+
+#[test]
+fn resolve_trace_room_cld_path_never_duplicates_bg_prefix() {
+    assert_eq!(
+        super::replay::resolve_trace_room_cld_path("er01"),
+        "bg/er/er01.cld"
+    );
+    assert_eq!(
+        super::replay::resolve_trace_room_cld_path("ob01"),
+        "bg/ob/ob01.cld"
+    );
+    assert_eq!(
+        super::replay::resolve_trace_room_cld_path("ma01"),
+        "bg2/ma/ma01.cld"
+    );
+}
+
+#[test]
+fn headless_trace_diff_handles_inter_stage_and_intra_stage_room_transitions() {
+    let mut f0 = sample_snapshot(0, [-2000.0, 0.0, 12000.0], 0.0);
+    f0.stage_id = 2; // Restroom (`er01`, room_id 0x06)
+    f0.room_id = 0x06;
+
+    let mut f1 = sample_snapshot(1, [-2500.0, 0.0, 2000.0], 0.0);
+    f1.stage_id = 3; // Inter-stage transition -> Observation Deck (`ob01`, room_id 0x05)
+    f1.room_id = 0x05;
+
+    let mut f2 = sample_snapshot(2, [-1800.0, 0.0, 1500.0], 0.5);
+    f2.stage_id = 3; // Intra-stage room change (`room_id` change on same stage)
+    f2.room_id = 0x06;
+
+    let trace = GoldenTraceFile {
+        header: sample_header(false),
+        frames: vec![f0, f1, f2],
+    };
+    let mut tol = TraceDiffTolerances::simulation_core_headless();
+    tol.check_room_id = false;
+    tol.camera_eye_mm = 100_000.0;
+    tol.camera_target_mm = 100_000.0;
+    tol.camera_fov_scr_z = 100_000.0;
+    let report = run_headless_trace_diff(
+        &trace,
+        "multi_stage_transition_test",
+        &strict_vanilla_parity_config(),
+        &tol,
+    )
+    .expect("multi-stage trace diff must succeed");
+    assert_eq!(report.frames_replayed, 3);
+    assert!(
+        report.max_pos_err_mm < 1.0,
+        "transitioned frames should snap cleanly to entry_pos, got max_pos_err_mm={}",
+        report.max_pos_err_mm
+    );
+}

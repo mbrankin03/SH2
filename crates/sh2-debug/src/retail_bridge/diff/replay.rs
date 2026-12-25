@@ -10,7 +10,7 @@ use std::time::Duration;
 use glam::Vec3;
 use sh2_assets::formats::cld::parse_cld;
 use sh2_assets::AssetPathResolver;
-use sh2_core::campaign::room_area_dir;
+use sh2_core::campaign::{resolve_room_id_for_stage_pos, resolve_stage_manifest, room_area_dir};
 use sh2_core::collision::CollisionWorld;
 use sh2_core::config::AppConfig;
 use sh2_core::event_camera::ps2_projection_from_fov_y;
@@ -387,16 +387,15 @@ pub fn run_headless_trace_diff(
 
     let resolver = AssetPathResolver::resolve();
     let mut current_stage_id = first.stage_id;
+    let mut current_room_id = first.room_id;
     if first.stage_id > 0 {
-        sim.transition_stage_with_camera(
+        transition_sim_to_trace_room(
+            &mut sim,
+            &resolver,
             u16::from(first.stage_id),
-            "trace_start",
-            None,
             start_pos,
             start_yaw,
-            false,
         );
-        load_room_cld_into_sim(&mut sim, &resolver);
     } else {
         sim.snap_player_transform(start_pos, start_yaw);
         sim.camera.reset_to_player(start_pos, start_yaw);
@@ -415,8 +414,12 @@ pub fn run_headless_trace_diff(
 
     for (idx, retail) in trace.frames.iter().enumerate() {
         if idx > 0 {
-            if retail.stage_id > 0 && retail.stage_id != current_stage_id {
+            let stage_changed = retail.stage_id > 0 && retail.stage_id != current_stage_id;
+            let room_changed =
+                retail.stage_id > 0 && retail.room_id != 0 && retail.room_id != current_room_id;
+            if stage_changed || room_changed {
                 current_stage_id = retail.stage_id;
+                current_room_id = retail.room_id;
                 let entry_pos = retail
                     .player
                     .as_ref()
@@ -427,15 +430,13 @@ pub fn run_headless_trace_diff(
                     .as_ref()
                     .map(|p| p.yaw_rad)
                     .unwrap_or(sim.scenario.player_yaw);
-                sim.transition_stage_with_camera(
+                transition_sim_to_trace_room(
+                    &mut sim,
+                    &resolver,
                     u16::from(retail.stage_id),
-                    "trace_transition",
-                    None,
                     entry_pos,
                     entry_yaw,
-                    false,
                 );
-                load_room_cld_into_sim(&mut sim, &resolver);
             } else {
                 if let Some(ref input) = retail.input {
                     let snap = retail_input_to_gamepad_snapshot(input, prev_input);
@@ -485,10 +486,41 @@ pub fn run_headless_trace_diff(
     })
 }
 
+/// Resolves the canonical retail `.cld` relative path for `room_id` (e.g. `"er01"` ->
+/// `"bg/er/er01.cld"`, `"ma01"` -> `"bg2/ma/ma01.cld"`).
+///
+/// Note: `room_area_dir(room)` already includes the `"bg/"` or `"bg2/"` prefix.
+#[must_use]
+pub(super) fn resolve_trace_room_cld_path(room_id: &str) -> String {
+    let area = room_area_dir(room_id);
+    format!("{area}/{room_id}.cld")
+}
+
+/// Transitions `sim` to the exact retail room for `(stage_id, entry_pos, entry_yaw)`, resolving
+/// the indoor/outdoor room code for `.cam` loading and loading its `.cld` collision world.
+fn transition_sim_to_trace_room(
+    sim: &mut SimulationCore,
+    resolver: &AssetPathResolver,
+    stage_id: u16,
+    entry_pos: Vec3,
+    entry_yaw: f32,
+) {
+    let resolved_room = resolve_room_id_for_stage_pos(stage_id, entry_pos.to_array());
+    let manifest = resolve_stage_manifest(stage_id, resolved_room.as_deref(), false, false);
+    sim.transition_stage_with_camera(
+        stage_id,
+        "trace_transition",
+        Some(manifest.room_id.as_str()),
+        entry_pos,
+        entry_yaw,
+        false,
+    );
+    load_room_cld_into_sim(sim, resolver);
+}
+
 fn load_room_cld_into_sim(sim: &mut SimulationCore, resolver: &AssetPathResolver) {
     let room = sim.scenario.current_room.as_str();
-    let area = room_area_dir(room);
-    let rel = format!("bg/{area}/{room}.cld");
+    let rel = resolve_trace_room_cld_path(room);
     if let Some(path) = resolver.resolve_file(&rel) {
         if let Ok(bytes) = std::fs::read(&path) {
             if let Ok(cld) = parse_cld(&bytes) {

@@ -532,10 +532,19 @@ fn load_room_cld_into_sim(sim: &mut SimulationCore, resolver: &AssetPathResolver
 
 fn extract_port_frame_state(sim: &SimulationCore) -> PortFrameState {
     let cam = &sim.camera.curr_snapshot;
-    let room_id = sh2_core::fog::room_id_from_stage_code(&sim.scenario.current_room);
+    let pos_arr = sim.scenario.player_position.to_array();
+    let by_pos = u32::from(sh2_core::campaign::room_name::room_name_for_stage_pos(
+        sim.scenario.current_stage,
+        pos_arr,
+    ));
+    let room_id = if by_pos != 0 {
+        by_pos
+    } else {
+        sh2_core::fog::room_id_from_stage_code(&sim.scenario.current_room)
+    };
     PortFrameState {
         room_id,
-        player_pos_mm: sim.scenario.player_position.to_array(),
+        player_pos_mm: pos_arr,
         player_yaw_rad: sim.scenario.player_yaw,
         camera_eye_mm: cam.eye.to_array(),
         camera_target_mm: cam.target.to_array(),

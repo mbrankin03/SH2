@@ -75,10 +75,16 @@ pub fn teleport_player<W: MemoryWriter>(
     Ok(())
 }
 
+/// First *Born from a Wish* (Maria sub-scenario) stage ID (`53` = `stg_bw_opening`, `54..=58` =
+/// Town West Night, Baldwin Mansion 1F/2F/3F, BFaW Ending).
+pub const BORN_FROM_A_WISH_FIRST_STAGE_ID: u8 = 53;
+
 /// Trigger a clean `sh2pc.exe` stage/room reload via `FUN_004017e0` (`0x004017E0`):
 /// 1. Writes target spawn `(X, Y, Z)` to `warp_spawn_pos` (`0x01DB9610`) and `Yaw` to
 ///    `warp_spawn_yaw` (`0x01DB961C`).
-/// 2. Writes `target_stage_id` (`1..=58`) to `StageID` (`0x01DBBF80`).
+/// 2. Writes `target_stage_id` (`1..=58`) to `StageID` (`0x01DBBF80`) and updates `ChapterID`
+///    (`0x01DBC00C`, `CHAPTER_MAIN_SCENARIO = 0` for `1..=52`, `CHAPTER_BORN_FROM_A_WISH = 1`
+///    for `53..=58`) so `sh2pc.exe` routes `bg2/` / `chr2/` assets cleanly on BFaW warps.
 /// 3. Writes `stage_load_substep` (`0x0093217C`): `0` for cross-stage reload (runs
 ///    `FUN_00495130` to load `.map`/`.cld`/`.cam`/`.fcl`) or `4` for same-stage room warp
 ///    (jumps directly to `FUN_005396c0` teleport + room init).
@@ -96,9 +102,11 @@ pub fn trigger_stage_room_warp<W: MemoryWriter>(
             "target_stage_id {target_stage_id} out of valid range 1..=58"
         )));
     }
+    let chapter_id = u8::from(target_stage_id >= BORN_FROM_A_WISH_FIRST_STAGE_ID);
     writer.write_f32_array(addrs.warp_spawn_pos, pos_mm)?;
     writer.write_f32(addrs.warp_spawn_yaw, yaw_rad)?;
     writer.write_u8(addrs.stage_id, target_stage_id)?;
+    writer.write_u8(addrs.chapter_id, chapter_id)?;
     let substep: u32 = if current_stage_id == target_stage_id {
         4
     } else {
@@ -291,6 +299,7 @@ mod tests {
 
         trigger_stage_room_warp(&mem, &addrs, 1, 3, [100.0, -50.0, 200.0], 0.75).unwrap();
         assert_eq!(mem.read_u8(addrs.stage_id).unwrap(), 3);
+        assert_eq!(mem.read_u8(addrs.chapter_id).unwrap(), 0);
         assert_eq!(mem.read_u32(addrs.stage_load_substep).unwrap(), 0);
         assert_eq!(mem.read_u32(addrs.event_index).unwrap(), 1);
         assert_eq!(
@@ -301,6 +310,12 @@ mod tests {
 
         trigger_stage_room_warp(&mem, &addrs, 3, 3, [10.0, 0.0, 20.0], 0.0).unwrap();
         assert_eq!(mem.read_u32(addrs.stage_load_substep).unwrap(), 4);
+
+        // Born from a Wish stages (`53..=58`) must write `chapter_id = 1`.
+        trigger_stage_room_warp(&mem, &addrs, 3, 55, [-18800.0, 0.0, 20866.0], 3.92).unwrap();
+        assert_eq!(mem.read_u8(addrs.stage_id).unwrap(), 55);
+        assert_eq!(mem.read_u8(addrs.chapter_id).unwrap(), 1);
+        assert_eq!(mem.read_u32(addrs.stage_load_substep).unwrap(), 0);
     }
 
     #[test]

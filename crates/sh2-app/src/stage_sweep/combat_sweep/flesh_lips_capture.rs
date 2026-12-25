@@ -16,7 +16,7 @@ use sh2_assets::formats::anm::{
 use sh2_assets::formats::mdls::parse_mdl;
 use sh2_assets::{AssetPathResolver, TextureLoader};
 use sh2_core::ai::AiSubsystem;
-use sh2_core::combat::ATK_SHOTGUN;
+use sh2_core::combat::{compute_grapple_coupling, ATK_SHOTGUN, SPEC_FLESH_LIPS};
 use sh2_core::events::stage_programs::act1_bowling_hospital::STAGE22_FLESH_LIPS_SPAWNS;
 use sh2_renderer::fog::FogUniforms;
 use sh2_renderer::light::SpotlightUniforms;
@@ -104,7 +104,7 @@ pub fn capture_flesh_lips_boss_room_frames(out_dir: &Path) -> Result<usize, Stri
         map_tex_bgs.push(bg);
     }
 
-    // 2. Load retail Flesh Lips (`chr/ike/ike.mdl` + `ike.anm`) and James (`chr/jms/jms.mdl` + `jms.anm`)
+    // 2. Load retail Flesh Lips (`chr/ike/ike.mdl` + `ike.anm`) and James (`chr/jms/hhh_jms.mdl` + `jms_basic1.anm`)
     let ike_mdl = parse_mdl(
         &std::fs::read(resolver.data_dir.join("chr/ike/ike.mdl"))
             .map_err(|e| format!("Failed to read ike.mdl: {e}"))?,
@@ -236,6 +236,99 @@ pub fn capture_flesh_lips_boss_room_frames(out_dir: &Path) -> Result<usize, Stri
         let rgba = readback_ldr_rgba(&ctx, &staging)?;
         save_rgba_png(
             &frames_dir.join(format!("frame_{saved_frames:03}.png")),
+            CAPTURE_WIDTH,
+            CAPTURE_HEIGHT,
+            &rgba,
+        )?;
+        saved_frames += 1;
+    }
+
+    // 4. Also capture the authentic 1:1 Flesh Lips ceiling-choke grapple + breakout sequence on James
+    let grapple_dir = out_dir.join("flesh_lips_hp37_grapple");
+    std::fs::create_dir_all(&grapple_dir)
+        .map_err(|e| format!("Failed to create {}: {e}", grapple_dir.display()))?;
+    let grapple_anm_rel = SPEC_FLESH_LIPS
+        .james_anm_overlay
+        .unwrap_or("data/chr/jms/jms_stg_hospital_1fw_b.anm")
+        .strip_prefix("data/")
+        .unwrap_or("chr/jms/jms_stg_hospital_1fw_b.anm");
+    let jms_grapple_anm = parse_anm(
+        &std::fs::read(resolver.data_dir.join(grapple_anm_rel))
+            .map_err(|e| format!("Failed to read {grapple_anm_rel}: {e}"))?,
+        jms_mdl.bone_count,
+        &jms_mdl.parents,
+    )
+    .map_err(|e| format!("parse_anm({grapple_anm_rel}) failed: {e}"))?;
+
+    // 3/4 front-side profile camera on the open east side of `hp37` (clear of the west cabinet),
+    // showing James clutching his throat and Flesh Lips's cage/legs clamping him from above.
+    let g_eye = JAMES_POS_MM + Vec3::new(1_550.0, -1_250.0, 850.0);
+    let g_target = JAMES_POS_MM + Vec3::new(0.0, -1_200.0, 0.0);
+    let g_view = Mat4::look_at_rh(g_eye, g_target, Vec3::new(0.0, -1.0, 0.0));
+    ctx.update_camera_with_mode(proj * g_view, proj.inverse(), g_eye, 0.0);
+    let g_dir = (g_target - g_eye).normalize_or_zero();
+    ctx.update_spotlight(&SpotlightUniforms {
+        position: [g_eye.x, g_eye.y, g_eye.z, 1.0],
+        direction_inner: [g_dir.x, g_dir.y, g_dir.z, 0.80],
+        color_outer: [2.7, 2.55, 2.3, 0.50],
+        ambient_tint: [0.50, 0.52, 0.50, 1.0],
+        ..Default::default()
+    });
+
+    let (ike_pos, ike_yaw) = compute_grapple_coupling(
+        JAMES_POS_MM,
+        0.0,
+        SPEC_FLESH_LIPS.anchor_offset,
+        SPEC_FLESH_LIPS.facing_mode,
+    );
+    let j_hold = SPEC_FLESH_LIPS.james_struggle_clip;
+    let j_break = SPEC_FLESH_LIPS.james_breakout_clip;
+    let c_hold = SPEC_FLESH_LIPS.creature_hold_clip;
+    let c_break = SPEC_FLESH_LIPS
+        .creature_breakout_clip
+        .unwrap_or(SPEC_FLESH_LIPS.creature_hold_clip);
+
+    let hold_frames = 48usize;
+    let break_frames = 24usize;
+    for gf in 0..(hold_frames + break_frames) {
+        let (j_fi, c_fi) = if gf < hold_frames {
+            let j_span = (j_hold.end_frame.saturating_sub(j_hold.start_frame) as usize) + 1;
+            let c_span = (c_hold.end_frame.saturating_sub(c_hold.start_frame) as usize) + 1;
+            (
+                (j_hold.start_frame as usize + (gf % j_span))
+                    .min(jms_grapple_anm.frames.len().saturating_sub(1)),
+                (c_hold.start_frame as usize + (gf % c_span))
+                    .min(ike_anm.frames.len().saturating_sub(1)),
+            )
+        } else {
+            let bf = gf - hold_frames;
+            let t = (bf as f32) / ((break_frames - 1).max(1) as f32);
+            let j_f = j_break.start_frame as f32
+                + t * (j_break.end_frame.saturating_sub(j_break.start_frame) as f32);
+            let c_f = c_break.start_frame as f32
+                + t * (c_break.end_frame.saturating_sub(c_break.start_frame) as f32);
+            (
+                (j_f.round() as usize).min(jms_grapple_anm.frames.len().saturating_sub(1)),
+                (c_f.round() as usize).min(ike_anm.frames.len().saturating_sub(1)),
+            )
+        };
+
+        let j_pose = evaluate_pose(&jms_mdl.parents, &jms_bind, &jms_grapple_anm.frames[j_fi]);
+        let mut j_skin = compute_skin_matrices_with_inv(&j_pose, &jms_mdl.inv_initial_matrices);
+        multiply_world_skin(yaw_translation_row_major(JAMES_POS_MM, 0.0), &mut j_skin);
+
+        let c_pose = evaluate_pose(&ike_mdl.parents, &ike_bind, &ike_anm.frames[c_fi]);
+        let mut c_skin = compute_skin_matrices_with_inv(&c_pose, &ike_mdl.inv_initial_matrices);
+        multiply_world_skin(yaw_translation_row_major(ike_pos, ike_yaw), &mut c_skin);
+
+        let draws = [
+            (&jms_gpu, j_skin.as_slice(), Some(jms_tex.as_slice())),
+            (&ike_gpu, c_skin.as_slice(), Some(ike_tex.as_slice())),
+        ];
+        ctx.render_scene(Some(&gpu_map), Some(&map_tex_bgs), &draws);
+        let rgba = readback_ldr_rgba(&ctx, &staging)?;
+        save_rgba_png(
+            &grapple_dir.join(format!("frame_{gf:03}.png")),
             CAPTURE_WIDTH,
             CAPTURE_HEIGHT,
             &rgba,

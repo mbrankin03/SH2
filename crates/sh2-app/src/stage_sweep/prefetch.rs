@@ -271,19 +271,19 @@ pub(super) fn make_error_entry(
 
 /// Synthetic QA-probe flashlight inner cone cosine for illuminating dark rooms during the
 /// headless sweep (intentionally distinct from PS2 runtime `JmsSpotManager` / `0x0017ddd0`).
-const QA_SWEEP_FLASHLIGHT_INNER_COS: f32 = 0.90;
+pub(super) const QA_SWEEP_FLASHLIGHT_INNER_COS: f32 = 0.90;
 
 /// Synthetic QA-probe flashlight outer cone cosine for the headless sweep rig.
-const QA_SWEEP_FLASHLIGHT_OUTER_COS: f32 = 0.65;
+pub(super) const QA_SWEEP_FLASHLIGHT_OUTER_COS: f32 = 0.65;
 
 /// Synthetic QA-probe neutral-warm flashlight RGB intensity for the headless sweep rig.
-const QA_SWEEP_FLASHLIGHT_COLOR_RGB: [f32; 3] = [1.5, 1.45, 1.35];
+pub(super) const QA_SWEEP_FLASHLIGHT_COLOR_RGB: [f32; 3] = [1.5, 1.45, 1.35];
 
 /// Synthetic QA-probe camera view-space fill coefficient (`0.3 * 1.0 * 0.25 = 0.075`).
-const QA_SWEEP_FLASHLIGHT_CAMERA_FILL_K: f32 = 0.075;
+pub(super) const QA_SWEEP_FLASHLIGHT_CAMERA_FILL_K: f32 = 0.075;
 
 /// Synthetic QA-probe full-strength flashlight level (`1.0`).
-const QA_SWEEP_FLASHLIGHT_LEVEL: f32 = 1.0;
+pub(super) const QA_SWEEP_FLASHLIGHT_LEVEL: f32 = 1.0;
 
 /// Uploads deterministic room lighting (`DrawEnvData` + synthetic QA-probe flashlight for
 /// night/unmapped rooms) and frozen-time room fog (`evaluate_stage_fog_with_fixes`) onto `ctx`,

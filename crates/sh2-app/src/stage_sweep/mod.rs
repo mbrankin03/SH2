@@ -9,6 +9,7 @@ pub mod combat_sweep;
 pub mod cutscene_sweep;
 pub mod dispatch;
 pub mod enemy_sweep;
+pub mod gameplay_capture;
 pub mod harness;
 pub mod metrics;
 pub mod oscillation;
@@ -35,6 +36,7 @@ pub use cutscene_sweep::{
     run_cutscene_sweep, CutscenePlaybackAuditEntry, CutsceneSweepConfig, CutsceneSweepSummary,
 };
 pub use enemy_sweep::{run_enemy_sweep, EnemyClipAuditEntry, EnemySweepConfig, EnemySweepSummary};
+pub use gameplay_capture::{run_headless_gameplay_capture, HeadlessGameplaySummary};
 pub use harness::{HeadlessRoomHarness, DEFAULT_SWEEP_FRAMES};
 pub use metrics::{
     compute_luminance_and_void, evaluate_anomalies, rgba_to_luma_bt601, AnomalyFlag,

@@ -1,5 +1,5 @@
 //! CLI flag parsing for the 5 headless system sweeps (`--cutscene-sweep`, `--puzzle-sweep`,
-//! `--combat-sweep`, `--audio-sweep`, `--save-ending-sweep`).
+//! `--combat-sweep`, `--audio-sweep`, `--save-ending-sweep`) and `--headless-gameplay`.
 
 /// Parsed CLI options for the headless system verification sweeps.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -18,6 +18,10 @@ pub struct SystemSweepCliFlags {
     pub audio_sweep_out_dir: Option<String>,
     /// Output directory for `--save-ending-sweep` (save/load round-trips + all 6 endings + NG+).
     pub save_ending_sweep_out_dir: Option<String>,
+    /// Built-in route ID for `--headless-gameplay <route_id> [out_dir]` (30 fps 3D gameplay capture).
+    pub headless_gameplay_route: Option<String>,
+    /// Output directory for `--headless-gameplay` frames and `trace.json`.
+    pub headless_gameplay_out_dir: Option<String>,
 }
 
 impl SystemSweepCliFlags {
@@ -62,6 +66,35 @@ impl SystemSweepCliFlags {
         ) {
             self.save_ending_sweep_out_dir = Some(dir);
             return true;
+        }
+        if arg == "--headless-gameplay"
+            && *idx + 1 < args.len()
+            && !args[*idx + 1].as_ref().starts_with("--")
+        {
+            *idx += 1;
+            let route = args[*idx].as_ref().to_string();
+            let dir = if *idx + 1 < args.len() && !args[*idx + 1].as_ref().starts_with("--") {
+                *idx += 1;
+                args[*idx].as_ref().to_string()
+            } else {
+                format!("reports/gameplay_{route}")
+            };
+            self.headless_gameplay_route = Some(route);
+            self.headless_gameplay_out_dir = Some(dir);
+            return true;
+        }
+        if let Some(route) = arg.strip_prefix("--headless-gameplay=") {
+            if !route.is_empty() {
+                let dir = if *idx + 1 < args.len() && !args[*idx + 1].as_ref().starts_with("--") {
+                    *idx += 1;
+                    args[*idx].as_ref().to_string()
+                } else {
+                    format!("reports/gameplay_{route}")
+                };
+                self.headless_gameplay_route = Some(route.to_string());
+                self.headless_gameplay_out_dir = Some(dir);
+                return true;
+            }
         }
         false
     }

@@ -237,3 +237,75 @@ fn parses_system_sweep_flags_with_defaults_and_overrides() {
         Some("out/se")
     );
 }
+
+#[test]
+fn parses_headless_gameplay_flags() {
+    let default_out =
+        CliArgs::parse_from_slice(&["sh2-app", "--headless-gameplay", "er01_restroom_explore"]);
+    assert_eq!(
+        default_out.system_sweeps.headless_gameplay_route.as_deref(),
+        Some("er01_restroom_explore")
+    );
+    assert_eq!(
+        default_out
+            .system_sweeps
+            .headless_gameplay_out_dir
+            .as_deref(),
+        Some("reports/gameplay_er01_restroom_explore")
+    );
+
+    let custom_out = CliArgs::parse_from_slice(&[
+        "sh2-app",
+        "--headless-gameplay",
+        "hp_brookhaven_combat",
+        "reports/custom_hp",
+    ]);
+    assert_eq!(
+        custom_out.system_sweeps.headless_gameplay_route.as_deref(),
+        Some("hp_brookhaven_combat")
+    );
+    assert_eq!(
+        custom_out
+            .system_sweeps
+            .headless_gameplay_out_dir
+            .as_deref(),
+        Some("reports/custom_hp")
+    );
+
+    let eq_form =
+        CliArgs::parse_from_slice(&["sh2-app", "--headless-gameplay=ap_woodside_apartments"]);
+    assert_eq!(
+        eq_form.system_sweeps.headless_gameplay_route.as_deref(),
+        Some("ap_woodside_apartments")
+    );
+    assert_eq!(
+        eq_form.system_sweeps.headless_gameplay_out_dir.as_deref(),
+        Some("reports/gameplay_ap_woodside_apartments")
+    );
+
+    let eq_with_dir = CliArgs::parse_from_slice(&[
+        "sh2-app",
+        "--headless-gameplay=ob01_observation_deck",
+        "reports/custom_ob01",
+    ]);
+    assert_eq!(
+        eq_with_dir.system_sweeps.headless_gameplay_route.as_deref(),
+        Some("ob01_observation_deck")
+    );
+    assert_eq!(
+        eq_with_dir
+            .system_sweeps
+            .headless_gameplay_out_dir
+            .as_deref(),
+        Some("reports/custom_ob01")
+    );
+
+    let missing_route = CliArgs::parse_from_slice(&["sh2-app", "--headless-gameplay", "--dev"]);
+    assert_eq!(missing_route.system_sweeps.headless_gameplay_route, None);
+    assert_eq!(missing_route.system_sweeps.headless_gameplay_out_dir, None);
+    assert!(missing_route.enable_dev_console);
+
+    let empty_eq = CliArgs::parse_from_slice(&["sh2-app", "--headless-gameplay="]);
+    assert_eq!(empty_eq.system_sweeps.headless_gameplay_route, None);
+    assert_eq!(empty_eq.system_sweeps.headless_gameplay_out_dir, None);
+}

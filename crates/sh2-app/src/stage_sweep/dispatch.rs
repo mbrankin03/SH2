@@ -1,14 +1,15 @@
 //! Early-exit CLI dispatchers for the 5 headless system sweeps (`--cutscene-sweep`,
-//! `--puzzle-sweep`, `--combat-sweep`, `--audio-sweep`, `--save-ending-sweep`).
+//! `--puzzle-sweep`, `--combat-sweep`, `--audio-sweep`, `--save-ending-sweep`) and
+//! `--headless-gameplay`.
 
 use std::path::PathBuf;
 
 use crate::cli::SystemSweepCliFlags;
 
 use super::{
-    run_audio_sweep, run_combat_sweep, run_cutscene_sweep, run_puzzle_sweep, run_save_ending_sweep,
-    AudioSweepConfig, CombatSweepConfig, CutsceneSweepConfig, PuzzleSweepConfig,
-    SaveEndingSweepConfig,
+    run_audio_sweep, run_combat_sweep, run_cutscene_sweep, run_headless_gameplay_capture,
+    run_puzzle_sweep, run_save_ending_sweep, AudioSweepConfig, CombatSweepConfig,
+    CutsceneSweepConfig, PuzzleSweepConfig, SaveEndingSweepConfig,
 };
 
 /// Executes any requested system sweep CLI command and exits the process with code `0` (pass)
@@ -91,6 +92,31 @@ pub fn handle_system_sweep_cli(flags: &SystemSweepCliFlags) {
             }
             Err(err) => {
                 eprintln!("Save/load & ending sweep failed: {err}");
+                std::process::exit(1);
+            }
+        }
+    }
+
+    if let Some(ref route_id) = flags.headless_gameplay_route {
+        let out_dir = flags
+            .headless_gameplay_out_dir
+            .as_deref()
+            .unwrap_or("reports/headless_gameplay");
+        match run_headless_gameplay_capture(route_id, PathBuf::from(out_dir).as_path()) {
+            Ok(summary) => {
+                println!(
+                    "SH2 Headless Gameplay ({}): {} ticks -> {} 30fps frames | final room={} pos={:?} | out={}",
+                    summary.route_id,
+                    summary.total_ticks,
+                    summary.frames_rendered,
+                    summary.final_room,
+                    summary.final_pos_mm,
+                    summary.out_dir
+                );
+                std::process::exit(0);
+            }
+            Err(err) => {
+                eprintln!("Headless gameplay capture failed: {err}");
                 std::process::exit(1);
             }
         }

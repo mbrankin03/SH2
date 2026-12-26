@@ -13,116 +13,16 @@
 //!   - Sound `0x49b2` volume `0.6 -> 1.0` (`0x004abf3e`).
 
 mod ambient_fly;
+mod constants;
 
 pub use ambient_fly::{sh_sway_1f, AmbientFlyController};
+pub use constants::*;
 
 use crate::ai::creatures::{xz_dist, CreatureStats};
-use crate::ai::sensory::{normalize_angle, PerceivableTarget};
+use crate::ai::sensory::{normalize_angle, DifficultyLevel, PerceivableTarget};
 use crate::collision::CollisionWorld;
 use glam::{Mat3, Vec3};
 use serde::{Deserialize, Serialize};
-
-/// Discrete 30 Hz spring-recurrence tick interval (`enINSMove` `SLUS_202.28` `0x0027de00` /
-/// `sh2pc.exe` `FUN_004abc10` `0x004abc10`, executed once per 30 Hz game frame).
-pub const INSECT_SPRING_TICK_SECS: f32 = 1.0 / 30.0;
-
-/// Vertical & speed-acceleration `shSway1f` turbulence amplitude (`0xc37a0000 = -250.0`,
-/// `enINSMove` `SLUS_202.28` `0x0027de00` lines 485 & 495 / `sh2pc.exe` `0x004abc10` lines 8421 & 8439).
-pub const INSECT_SWAY_VEL_AMP: f32 = -250.0;
-
-/// Companion orbit-radius `shSway1f` turbulence amplitude (`0xc0a00000 = -5.0`,
-/// `enINSMove` `SLUS_202.28` `0x0027de00` line 530 / `sh2pc.exe` `0x004abc10` line 8482).
-pub const INSECT_SWAY_WING_AMP: f32 = -5.0;
-
-/// Hyperbolic `shSway1f` sharpness parameter (`0x3dcccccd = 0.1`,
-/// `enINSMove` `SLUS_202.28` `0x0027de00` / `sh2pc.exe` `0x004abc10`).
-pub const INSECT_SWAY_SHARPNESS: f32 = 0.1;
-
-/// Insect billboard size in PS2 world mm (`enSetSize(0x42480000)` = `50.0` mm in
-/// `enINSInitData` `SLUS_202.28 0x0027d0b0` & `enSetInsect` `0x0027d210`).
-pub const INSECT_BILLBOARD_SIZE_MM: f32 = 50.0;
-
-/// PS2 CRT 4:3 non-square pixel-aspect multiplier (`512x448 -> 4:3`) used by `enEfctDrawInsect`
-/// on PlayStation 2 (`SLUS_202.28 0x0014f440`). Retail PC (`sh2pc.exe` `FUN_004a4b80`) and
-/// square-pixel `wgpu` render insect billboards 1:1 square without this stretch (`SH2-375`).
-pub const INSECT_ASPECT_RATIO: f32 = 1.333_333_4;
-
-/// 2×2 sprite-sheet cycle period (`0x2580 = 9600`, `enINSAnimeExec` `SLUS_202.28 0x0027e270`).
-pub const INSECT_ANIM_PERIOD: i32 = 0x2580;
-
-/// Per-frame divisor across the 4 quadrants (`0x960 = 2400`, `enINSAnimeExec` `SLUS_202.28 0x0027e270`).
-pub const INSECT_ANIM_FRAME_DIVISOR: i32 = 0x0960;
-
-/// Delta-time scale factor (`144000.0`, `enINSAnimeExec` `SLUS_202.28 0x0027e270`).
-pub const INSECT_ANIM_DT_SCALE: f32 = 144_000.0;
-
-/// Default Q12 animation speed (`0x0400 = 1024`, `enINSInitData` `0x0027d0b0` / `enSetInsect` `0x0027d210`).
-pub const INSECT_ANIM_DEFAULT_SPEED_Q12: i16 = 0x0400;
-
-/// Forward/backward wall probe half-span in mm (`0x43fa0000 = 500.0` mm, `enINSCheckWall` `SLUS_202.28 0x0027e0e0`).
-pub const INSECT_WALL_PROBE_DIST_MM: f32 = 500.0;
-
-/// Wall push-back distance along wall normal in mm (`0x42480000 = 50.0` mm, `enINSCheckWall` `SLUS_202.28 0x0027e0e0`).
-pub const INSECT_WALL_PUSH_DIST_MM: f32 = 50.0;
-
-/// Stage ID for Wood Side Apartments 2F (`ApartE2f`, `EvRoomInit` `sh2pc.exe` `0x0059b9d0`).
-pub const STAGE_APART_E2F_ID: u16 = 7;
-
-/// Numeric `RoomNameJms()` ID for Room 202 / Butterfly Room (`ap34`, `sh2pc.exe` `EvRoomInit`
-/// `0x0059ba61: cmp esi, 0x16`).
-pub const ROOM_APART_E2F_BUTTERFLY_ID: u16 = 0x16;
-
-/// World-space home position `[x, y, z]` in PS2 mm passed to `enSetInsect` on entering Room 202
-/// (`ap34`, `sh2pc.exe` `0x0059ba68: push 0x008e3254`, static vector at `0x008e3254`:
-/// `[-22800.0, -700.0, 59200.0, 1.0]`).
-pub const APART_E2F_INSECT_HOME_POS_MM: [f32; 3] = [-22_800.0, -700.0, 59_200.0];
-
-/// Number of `RoomInsect` (`0x0f`) controllers spawned by `EvRoomInit` in Room 202 (`ap34`,
-/// `sh2pc.exe` `0x0059ba66: push 0x5`, `0x0059ba6d: call 0x004ab8c0`). Each controller draws 2
-/// billboards via `enEfctDrawInsect` (`0x0014f440`), yielding 10 visible flying moths.
-pub const APART_E2F_INSECT_COUNT: usize = 5;
-
-/// Per-axis random spawn scatter half-extent in PS2 mm passed to `shRandV_Scale` in `enSetInsect`
-/// (`SLUS_202.28` `0x0027d210` line 100: `0x43fa0000` = `500.0` mm; retail PC `sh2pc.exe`
-/// `0x004ab941: push 0x43fa0000`).
-pub const EN_SET_INSECT_SCATTER_MM: f32 = 500.0;
-
-/// Computes the 2×2 sprite-sheet UV rect `[u_min, v_min, u_max, v_max]` for `fly1.tbn2` frame `0..=3`
-/// (`enEfctDrawInsect` `SLUS_202.28 0x0014f440`, `u = (frame & 1) * 0.5`, `v = (frame >> 1) * 0.5`).
-#[must_use]
-pub const fn insect_uv_quadrant(frame: u8) -> [f32; 4] {
-    let f = frame & 3;
-    let u0 = if (f & 1) != 0 { 0.5 } else { 0.0 };
-    let v0 = if (f >> 1) != 0 { 0.5 } else { 0.0 };
-    [u0, v0, u0 + 0.5, v0 + 0.5]
-}
-
-/// Advances the 2×2 insect sprite-sheet ticker (`enINSAnimeExec` `SLUS_202.28 0x0027e270`).
-///
-/// Formula:
-/// - `timer += (speed_q12 as i32 * (dt * 144000.0) as i32) >> 12`
-/// - wraps modulo `0x2580` (`9600`)
-/// - `frame = ((timer / 0x960) & 3) as u8`
-#[inline]
-pub fn step_insect_anime(timer: &mut i32, speed_q12: i16, dt: f32) -> u8 {
-    let dt_scaled = (dt.max(0.0) * INSECT_ANIM_DT_SCALE) as i32;
-    let delta = (i32::from(speed_q12) * dt_scaled) >> 12;
-    let mut next = *timer + delta;
-    if next >= INSECT_ANIM_PERIOD {
-        next %= INSECT_ANIM_PERIOD;
-    } else if next < 0 {
-        next = next.rem_euclid(INSECT_ANIM_PERIOD);
-    }
-    *timer = next;
-    ((next / INSECT_ANIM_FRAME_DIVISOR) & 3) as u8
-}
-
-/// Mary boss rooftop moth escape points (`escape_point[3]` `SLUS 0x00375b60`).
-pub const INSECT_ESCAPE_POINTS: [Vec3; 3] = [
-    Vec3::new(58_600.0, -16_500.0, 63_600.0),
-    Vec3::new(61_400.0, -16_500.0, 63_600.0),
-    Vec3::new(58_600.0, -16_500.0, 56_400.0),
-];
 
 /// Room insect state enum matching `0x00375b90` (`enINSCtrlMain` `SLUS 0x0027d540`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
@@ -159,6 +59,9 @@ pub struct RoomInsectController {
     pub frame_vel: Vec3,
     pub ang_vel: f32,
     pub timer_ticks: f32,
+    /// Retail PC `enINSCtrlApproach` pursuit timeout countdown in 60 Hz ticks before escaping
+    /// (`sh2pc.exe` `0x004abef4..0x004ac056`: `300 / 300 / 300 / 400 / 600` ticks).
+    pub approach_timeout_ticks: f32,
     pub escape_idx: usize,
     pub wing_amp: f32,
     pub wing_vel: f32,
@@ -222,6 +125,7 @@ impl RoomInsectController {
             frame_vel: Vec3::ZERO,
             ang_vel: 0.0,
             timer_ticks: 15.0,
+            approach_timeout_ticks: INSECT_APPROACH_TIMEOUT_TICKS_PC[2],
             escape_idx: 0,
             wing_amp,
             wing_vel: 0.0,
@@ -301,9 +205,40 @@ impl RoomInsectController {
         collision: Option<&CollisionWorld>,
         dt: f32,
     ) {
+        self.update_with_difficulty_and_collision(
+            target,
+            leader_state_pos,
+            player_spraying,
+            DifficultyLevel::Normal,
+            collision,
+            dt,
+        );
+    }
+
+    /// Advance insect AI by `dt` seconds with explicit [`DifficultyLevel`] (`enINSCtrlApproach`
+    /// retail PC timeout `[300, 300, 300, 400, 600]` & speed multiplier `[0.4, 0.6, 1.0, 1.0, 1.5]`,
+    /// `sh2pc.exe` `0x004abec0..0x004ac080`) and optional `.cld` wall collision.
+    pub fn update_with_difficulty_and_collision(
+        &mut self,
+        target: &PerceivableTarget,
+        leader_state_pos: Option<(InsectState, Vec3)>,
+        player_spraying: bool,
+        difficulty: DifficultyLevel,
+        collision: Option<&CollisionWorld>,
+        dt: f32,
+    ) {
         self.prev_position = self.position;
         self.prev_companion_position = self.companion_position();
         let ticks = dt * 60.0;
+        let diff_idx = difficulty.as_index();
+        // `SLUS_202.28` `enINSCtrlApproach` (`0x0027d640`) / `enINSCtrlAttack` (`0x0027d800`) /
+        // `enINSCtrlChase` (`0x0027db00`) & `sh2pc.exe` `0x004abfd1` / `0x004ac0b9` / `0x004ac343`:
+        // overwrite player target Y with exact `0xc6834000` (`-16800.0` mm, chest/body height).
+        let rooftop_target = Vec3::new(
+            target.position.x,
+            INSECT_ROOFTOP_ATTACK_TARGET_Y_MM,
+            target.position.z,
+        );
 
         match self.state {
             InsectState::Approach => {
@@ -311,14 +246,17 @@ impl RoomInsectController {
                     self.speed_mm_s = 500.0;
                     self.accel_speed = 500.0;
                     self.timer_ticks = 15.0;
+                    self.approach_timeout_ticks = INSECT_APPROACH_TIMEOUT_TICKS_PC[diff_idx];
                     self.sub_state = 1;
                 }
                 self.accel_speed += dt * 250.0;
-                let goal = Vec3::new(target.position.x, -16_800.0, target.position.z);
                 let dist_xz = xz_dist(self.position, target.position);
-                let target_spd = self.accel_speed * (dist_xz / 500.0).max(0.0).sqrt();
-                self.move_spring(0.8, 0.087_266_46, target_spd, goal, dt);
+                let target_spd = self.accel_speed
+                    * (dist_xz / 500.0).max(0.0).sqrt()
+                    * INSECT_APPROACH_SPEED_MULT_PC[diff_idx];
+                self.move_spring(0.8, 0.087_266_46, target_spd, rooftop_target, dt);
 
+                self.approach_timeout_ticks -= ticks;
                 if dist_xz < 250.0 {
                     if player_spraying {
                         self.state = InsectState::Escape;
@@ -330,11 +268,14 @@ impl RoomInsectController {
                             self.sub_state = 0;
                         }
                     }
+                } else if self.approach_timeout_ticks <= 0.0 {
+                    self.state = InsectState::Escape;
+                    self.sub_state = 0;
                 }
             }
 
             InsectState::Attack => {
-                self.move_spring(0.9, 0.087_266_46, 1500.0, target.position, dt);
+                self.move_spring(0.9, 0.087_266_46, 1500.0, rooftop_target, dt);
             }
 
             InsectState::Escape => match self.sub_state {
@@ -369,13 +310,13 @@ impl RoomInsectController {
             InsectState::Chase => {
                 if let Some((l_state, l_pos)) = leader_state_pos {
                     if l_state == InsectState::Attack {
-                        self.move_spring(0.8, 0.087_266_46, 1500.0, target.position, dt);
+                        self.move_spring(0.8, 0.087_266_46, 1500.0, rooftop_target, dt);
                     } else {
                         let target_spd = (self.position.distance(l_pos) / 500.0) * 1500.0;
                         self.move_spring(0.8, 0.174_532_92, target_spd, l_pos, dt);
                     }
                 } else {
-                    self.move_spring(0.8, 0.087_266_46, 1500.0, target.position, dt);
+                    self.move_spring(0.8, 0.087_266_46, 1500.0, rooftop_target, dt);
                 }
             }
 

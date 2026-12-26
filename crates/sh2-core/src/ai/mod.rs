@@ -84,6 +84,10 @@ pub struct AiSubsystem {
     pub player_ammo_empty: bool,
     /// True while the player is actively firing Hyper Spray (`enCheckPlayerSprayNow` for Moth Swarm escape).
     pub player_spraying: bool,
+    /// Currently equipped player weapon (`enGetPlayerWeapon` `0x00142c00` / `sh2pc 0x004a66b0`).
+    pub player_weapon: crate::combat::attack_list::WeaponGrip,
+    /// True while the player is readying/aiming a weapon (`DAT_003c8403` in `enCheckPlayerCondition` `0x00142cc0`).
+    pub player_is_aiming: bool,
     /// True while James is hurt, held, dying/dead, or post-hit invulnerable (`enCheckNoDamageHuman`
     /// `SLUS_202.28` `0x001427e0` -> `shBattleNoDamageHumanJames` `0x00124d10`).
     pub player_no_damage: bool,
@@ -126,6 +130,8 @@ impl Default for AiSubsystem {
             spawned_manifest_indices: std::collections::HashSet::new(),
             player_ammo_empty: false,
             player_spraying: false,
+            player_weapon: crate::combat::attack_list::WeaponGrip::None,
+            player_is_aiming: false,
             player_no_damage: false,
             player_radius_mm: 200.0,
             dev_one_hit_kill: false,

@@ -288,6 +288,8 @@ pub const fn is_dynamically_driven_stage_model(stage_id: u16, kind: u16) -> bool
         | (35, 0x051f)
         // Stage 36 (`labyrinth_n`): 6 Hanging Noose Ropes (`0x041c`) & Prisoner Cage (`0x043a`)
         | (36, 0x041c | 0x043a)
+        // Stage 37 (`eddie_boss`, `ps193`): 11 Hanging Meat Carcasses (`0x0421`, `b_nik.mdl` + `b_nik.anm`)
+        | (37, 0x0421)
         // Stage 40 (`hotel_1f_f`): Lobby Music Box (`0x0524`) & 3F Corridor Key (`0x0747`)
         | (40, 0x0524 | 0x0747)
         // Stage 41 (`hotel_2f_f`): Employee Elevator (`0x0556`)

@@ -283,6 +283,8 @@ fn test_sh2_386_and_sh2_387_boss_rooms_visual_proof() {
         dt_secs: 1.0 / 60.0,
         enable_sh2ee_fixes: false,
         sixty_fps_mode: true,
+        room_id: None,
+        camera_pos_mm: None,
     });
     assert_eq!(mdl_out.instances[0].position_mm, ROOFTOP_BED_FRAME_POS_MM);
     let mut mdl_cache = CampaignStageModelCache::new();

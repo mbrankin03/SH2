@@ -364,11 +364,14 @@ impl CollisionWorld {
         pushed
     }
 
-    /// Full kinematic collision update for character position:
+    /// Lateral wall & BG column collision update WITHOUT floor snapping (`SLUS_202.28`
+    /// `enFlyingFunc` `0x00144a60` + `enSetHitColumn` `0x001440c0` for hovering `MaryBoss`):
     /// 1. Continuous anti-tunneling sweep against walls in active `SpatialGrid` cells.
     /// 2. 1:1 `clCheckBg2Chara` lateral wall & BG column pushback and sliding.
-    /// 3. Vertical floor height snapping and step traversal.
-    pub fn resolve_character_movement(
+    ///
+    /// Preserves `desired_pos.y` unchanged so hovering actors stay aloft while `.cld` perimeter
+    /// walls contain them inside the arena.
+    pub fn resolve_character_movement_walls_only(
         &self,
         current_pos: Vec3,
         desired_pos: Vec3,
@@ -454,6 +457,21 @@ impl CollisionWorld {
             pos.x += push.x;
             pos.z += push.z;
         }
+
+        pos
+    }
+
+    /// Full kinematic collision update for character position:
+    /// 1. Continuous anti-tunneling sweep against walls in active `SpatialGrid` cells.
+    /// 2. 1:1 `clCheckBg2Chara` lateral wall & BG column pushback and sliding.
+    /// 3. Vertical floor height snapping and step traversal.
+    pub fn resolve_character_movement(
+        &self,
+        current_pos: Vec3,
+        desired_pos: Vec3,
+        config: &CollisionConfig,
+    ) -> Vec3 {
+        let mut pos = self.resolve_character_movement_walls_only(current_pos, desired_pos, config);
 
         // 3. Sample floor height (`PlayerSetHeight` `0x00107aa0`: `[-250.0, +1500.0]` mm probe)
         if let Some(floor_y) = self.sample_floor_height(

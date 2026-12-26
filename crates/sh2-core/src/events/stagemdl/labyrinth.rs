@@ -95,6 +95,7 @@ pub(super) fn tick_stage34_labyrinth_w(
         ],
         rotation_rad: [0.0, 0.0, 0.0],
         anim_id: None,
+        anim_start_frame_offset: 0,
         bone_overrides: vec![
             BoneTransformOverride {
                 bone_index: 0,
@@ -124,6 +125,7 @@ pub(super) fn tick_stage34_labyrinth_w(
         position_mm: LABYRINTH_CUBE_POS_MM,
         rotation_rad: [0.0, ry, 0.0],
         anim_id: None,
+        anim_start_frame_offset: 0,
         bone_overrides: vec![BoneTransformOverride {
             bone_index: 1,
             translation_mm: [0.0, 0.0, 0.0],
@@ -149,6 +151,7 @@ pub(super) fn tick_stage34_labyrinth_w(
             LABYRINTH_FAN_BASE_ROT_RAD[2],
         ],
         anim_id: None,
+        anim_start_frame_offset: 0,
         bone_overrides: Vec::new(),
     });
 }
@@ -188,6 +191,7 @@ pub(super) fn tick_stage35_labyrinth_e(
         position_mm: ABSTRACT_DADDY_PISTONS_POS_MM,
         rotation_rad: [0.0, 0.0, 0.0],
         anim_id: None,
+        anim_start_frame_offset: 0,
         bone_overrides: overrides,
     });
 }
@@ -217,6 +221,7 @@ pub(super) fn tick_stage36_labyrinth_n(
             position_mm: [base_pos[0], y_mm, base_pos[2]],
             rotation_rad: rot,
             anim_id: None,
+            anim_start_frame_offset: 0,
             bone_overrides: Vec::new(),
         });
     }
@@ -238,6 +243,7 @@ pub(super) fn tick_stage36_labyrinth_n(
         position_mm: [LABYRINTH_CAGE_POS_MM[0], cage_y, LABYRINTH_CAGE_POS_MM[2]],
         rotation_rad: [0.0, 0.0, 0.0],
         anim_id: None,
+        anim_start_frame_offset: 0,
         bone_overrides: Vec::new(),
     });
 }

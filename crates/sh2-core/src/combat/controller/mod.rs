@@ -218,8 +218,12 @@ pub struct CombatController {
     pub combat_input_mode: CombatInputMode,
     /// Normalized `R2` trigger threshold (`0.0..=1.0`, default `193.0 / 255.0`) (`SH2-83`).
     pub r2_heavy_pressure_threshold: f32,
-    /// Last audio cue emitted by combat state machine.
+    /// Last vocal/action audio cue emitted by combat state machine (`uVar6` in `PlayerCheckSoundUpper`).
     pub pending_sfx: Option<u32>,
+    /// Secondary strike impact audio cue emitted simultaneously with [`Self::pending_sfx`] on
+    /// enemy-on-James damage or Guard recoil (`uVar2` in `SLUS_202.28` `PlayerCheckSoundUpper`
+    /// `0x00284fd0:575-626` / `sh2pc.exe` `FUN_0054a1d0` `0x0054a1d0:6378-6427`).
+    pub pending_impact_sfx: Option<u32>,
     /// Shotgun ray pellets count (`10` in `shBattleAttackByHumanGunshotTypeB` `0x00120f30`).
     pub shotgun_pellets: u32,
 }
@@ -297,6 +301,7 @@ impl CombatController {
             combat_input_mode: CombatInputMode::Sh2eeTapHold,
             r2_heavy_pressure_threshold: PS2_HEAVY_PRESSURE_THRESHOLD_NORM,
             pending_sfx: None,
+            pending_impact_sfx: None,
             shotgun_pellets: SHOTGUN_PELLET_COUNT as u32,
         }
     }

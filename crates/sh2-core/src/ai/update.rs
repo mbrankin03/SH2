@@ -143,6 +143,7 @@ impl AiSubsystem {
             .any(|r| r.contains_xz(player_pos));
 
         let mut mary_swarm_spawn: Option<(Vec3, f32)> = None;
+        let mut force_moths_escape = false;
         let mut insects_despawn_all = false;
         self.scratch_pending_tribe_posts.clear();
 
@@ -224,6 +225,14 @@ impl AiSubsystem {
                 ActiveEnemy::MaryBoss(e) => {
                     e.anim_finished |= clip_finished;
                     e.is_hugging_player = is_grappling;
+                    if is_grappling
+                        && e.state == crate::ai::creatures::mary::BosState::Generate
+                        && e.sub_state == 1
+                    {
+                        // `enBOSCtrlGenerate` (`SLUS 0x00140090:334-337`): advance `sub 1 -> sub 2`
+                        // on moth-hug engagement so breaking free runs `sub 2 -> sub 3` + escape.
+                        e.sub_state = 2;
+                    }
                 }
                 _ => {}
             }
@@ -273,6 +282,8 @@ impl AiSubsystem {
                 player_radius_mm: self.player_radius_mm,
                 player_ammo_empty: self.player_ammo_empty,
                 player_spraying: self.player_spraying,
+                player_weapon: self.player_weapon,
+                player_is_aiming: self.player_is_aiming,
                 player_no_damage: self.player_no_damage,
                 mary_sway_y_sample,
                 walls,
@@ -316,6 +327,9 @@ impl AiSubsystem {
                         }
                     }
                 }
+                ActiveEnemy::MaryBoss(_) => {
+                    ctx.insect_leader = insect_leader.map(|(_, st, pos)| (st, pos));
+                }
                 ActiveEnemy::RoomInsect(i) => {
                     ctx.insect_leader = insect_leader
                         .filter(|(id, _, _)| *id != i.id)
@@ -339,14 +353,19 @@ impl AiSubsystem {
                     let col_cfg = crate::collision::CollisionConfig {
                         radius: sz.radius,
                         height: sz.height,
+                        y_bottom_offset: enemy.world_collision_y_bottom_offset(),
                         ..crate::collision::CollisionConfig::default()
                     };
                     let desired_pos = enemy.position();
-                    let resolved_pos = world.resolve_character_movement(
-                        enemy.prev_position,
-                        desired_pos,
-                        &col_cfg,
-                    );
+                    let resolved_pos = if enemy.should_snap_to_floor() {
+                        world.resolve_character_movement(enemy.prev_position, desired_pos, &col_cfg)
+                    } else {
+                        world.resolve_character_movement_walls_only(
+                            enemy.prev_position,
+                            desired_pos,
+                            &col_cfg,
+                        )
+                    };
                     enemy.set_position(resolved_pos);
                 }
             }
@@ -364,7 +383,7 @@ impl AiSubsystem {
             let dark_world = matches!(self.lighting, RoomLighting::NightLightOff);
             let is_outdoor = self.is_outdoor;
             let enemy_alive = !enemy.is_dead();
-            match &enemy.controller {
+            match &mut enemy.controller {
                 ActiveEnemy::LyingFigure(e) => {
                     if e.state == ScuState::Chase && prev_scu_state != Some(ScuState::Chase) {
                         self.scratch_pending_tribe_posts
@@ -410,12 +429,16 @@ impl AiSubsystem {
                     self.scratch_pending_tribe_posts
                         .push((5000.0, 3, 1, e.position, 300));
                 }
-                ActiveEnemy::MaryBoss(m)
-                    if m.moth_swarm_active && !has_alive_insects && mary_swarm_spawn.is_none() =>
-                {
-                    let to_player = player_pos - m.position;
-                    let yaw = to_player.x.atan2(to_player.z);
-                    mary_swarm_spawn = Some((m.position, yaw));
+                ActiveEnemy::MaryBoss(m) => {
+                    if m.force_moths_escape {
+                        m.force_moths_escape = false;
+                        force_moths_escape = true;
+                    }
+                    if m.moth_swarm_active && !has_alive_insects && mary_swarm_spawn.is_none() {
+                        let to_player = player_pos - m.position;
+                        let yaw = to_player.x.atan2(to_player.z);
+                        mary_swarm_spawn = Some((m.position, yaw));
+                    }
                 }
                 ActiveEnemy::RoomInsect(i) if i.despawn_all => {
                     insects_despawn_all = true;
@@ -431,6 +454,16 @@ impl AiSubsystem {
             self.tribe_bus.post(radius, tribe_id, msg_type, pos, ttl);
         }
 
+        if force_moths_escape && !insects_despawn_all {
+            for e in &mut self.enemies {
+                if let ActiveEnemy::RoomInsect(i) = &mut e.controller {
+                    if matches!(i.state, InsectState::Approach | InsectState::Attack) {
+                        i.state = InsectState::Escape;
+                        i.sub_state = 0;
+                    }
+                }
+            }
+        }
         if insects_despawn_all {
             self.enemies
                 .retain(|e| !matches!(e.controller, ActiveEnemy::RoomInsect(_)));

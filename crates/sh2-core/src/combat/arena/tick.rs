@@ -46,6 +46,18 @@ impl CombatArena {
         self.step_active_attack_hits(None, collision);
 
         let is_in_grapple = self.grapple_session.is_some() || self.player.mode == CombatMode::Held;
+        self.ai.player_weapon = self.player.weapon;
+        self.ai.player_is_aiming = input.ready_held
+            || matches!(
+                self.player.mode,
+                CombatMode::Raise
+                    | CombatMode::Ready
+                    | CombatMode::Shot
+                    | CombatMode::Swing
+                    | CombatMode::Reload
+            );
+        self.ai.player_spraying =
+            self.player.weapon == WeaponGrip::HyperSpray && self.player.mode == CombatMode::Shot;
         // `enCheckNoDamageHuman` (`0x001427e0`) -> `shBattleNoDamageHumanJames` (`0x00124d10`):
         // enemies must not initiate attacks/grabs while James is hurt, held, dying/dead, or invulnerable.
         self.ai.player_no_damage = matches!(
@@ -123,6 +135,18 @@ impl CombatArena {
         self.step_active_attack_hits(Some(isolated_idx), None);
 
         let is_in_grapple = self.grapple_session.is_some() || self.player.mode == CombatMode::Held;
+        self.ai.player_weapon = self.player.weapon;
+        self.ai.player_is_aiming = input.ready_held
+            || matches!(
+                self.player.mode,
+                CombatMode::Raise
+                    | CombatMode::Ready
+                    | CombatMode::Shot
+                    | CombatMode::Swing
+                    | CombatMode::Reload
+            );
+        self.ai.player_spraying =
+            self.player.weapon == WeaponGrip::HyperSpray && self.player.mode == CombatMode::Shot;
         self.ai.player_no_damage = matches!(
             self.player.mode,
             CombatMode::Hurt | CombatMode::Held | CombatMode::Dying | CombatMode::Dead
@@ -251,7 +275,8 @@ impl CombatArena {
                     self.player.health = (self.player.health - outcome.damage_ap).max(0.0);
                 }
                 if self.player.health <= 0.0 && !self.player.god_mode {
-                    self.player.enter_dying();
+                    self.player
+                        .enter_dying_with_attack_id(Some(atk.id), rng_bits);
                 } else {
                     self.initiate_grapple_from_hit(enemy_idx);
                 }
@@ -260,7 +285,12 @@ impl CombatArena {
             } else if outcome.guarded {
                 self.player.apply_guard_chip_damage(outcome.damage_ap);
             } else if outcome.damage_ap > 0.0 {
-                self.player.apply_damage(outcome.damage_ap, outcome.is_fog);
+                self.player.apply_damage_with_attack_id(
+                    outcome.damage_ap,
+                    outcome.is_fog,
+                    Some(atk.id),
+                    rng_bits,
+                );
             }
         }
 

@@ -23,11 +23,15 @@ pub(super) fn resolve_guard_inputs(
     )
 }
 
-/// Drains both player and enemy pending combat SFX emitted on a single 60 Hz combat tick so
-/// multi-tick catch-up frames (`ticks_processed >= 2`) never overwrite earlier SFX IDs.
+/// Drains both player (vocal + strike impact) and enemy pending combat SFX emitted on a single
+/// 60 Hz combat tick so multi-tick catch-up frames (`ticks_processed >= 2`) never overwrite
+/// earlier SFX IDs (`PlayerCheckSoundUpper` `0x00284fd0` / `sh2pc.exe` `FUN_0054a1d0`).
 pub(super) fn drain_tick_combat_sfx(arena: &mut sh2_core::combat::CombatArena, out: &mut Vec<u32>) {
     if let Some(sfx_id) = arena.player.pending_sfx.take() {
         out.push(sfx_id);
+    }
+    if let Some(impact_sfx_id) = arena.player.pending_impact_sfx.take() {
+        out.push(impact_sfx_id);
     }
     if let Some(enemy_sfx_id) = arena.pending_enemy_sfx.take() {
         out.push(enemy_sfx_id);
@@ -38,7 +42,7 @@ pub(super) fn step_combat_arena_ticks(
     state: &mut AppState,
     ticks_processed: u32,
     pad_edges: sh2_core::input::CombatEdgeTriggers,
-) -> (Vec<u32>, bool, bool) {
+) -> (Vec<u32>, Vec<(u32, f32)>, bool, bool) {
     let tick_dt = 1.0 / 60.0;
     let ready_held = state.key_ready_held || state.sim_core.input.state.ready_weapon_pressed;
     let atk_held = state.key_attack_held || state.sim_core.input.state.action_pressed;
@@ -60,6 +64,7 @@ pub(super) fn step_combat_arena_ticks(
     let mut struggle_presses = state.struggle_button_press_count;
     state.struggle_button_press_count = 0;
     let mut triggered_sfx = Vec::with_capacity((ticks_processed as usize) * 2);
+    let mut triggered_vol_sfx: Vec<(u32, f32)> = Vec::with_capacity((ticks_processed as usize) * 2);
     let mut chainsaw_attack_started = false;
     let mut chainsaw_hit = false;
 
@@ -236,6 +241,33 @@ pub(super) fn step_combat_arena_ticks(
                 .tick_isolated_input(combat_input, tick_dt, state.combat_enemy_idx);
         }
         drain_tick_combat_sfx(&mut state.combat_arena, &mut triggered_sfx);
+        // Advance the 1:1 PS2/PC 8-slot `0.1 s` delayed firearm hit SFX queue
+        // (`enSoundSetQueue` `0x00146d30` / `enExecTask` `0x001413f0:283-315`).
+        state
+            .combat_arena
+            .delayed_hit_sfx_queue
+            .tick_drain(tick_dt, &mut triggered_vol_sfx);
+        // Forward Stage 37 (`ps193`) hanging meat carcass weapon impacts into
+        // `HangingMeatPendulum` (`enNIKCtrlMain` `0x0014ddd0`) and `0x4720` meat-hit SFX
+        // (`sh2pc.exe` `FUN_005435c0:2376-2380`, `0.1 s` delayed for firearms, immediate for melee).
+        for (meat_idx, dir_xz, impulse, is_firearm) in
+            state.combat_arena.pending_meat_impulses.drain(..)
+        {
+            if let Some(campaign) = state.campaign_orchestrator.as_mut() {
+                campaign
+                    .stage_models
+                    .apply_eddie_meat_impulse(meat_idx, dir_xz, impulse);
+            }
+            if is_firearm {
+                state.combat_arena.delayed_hit_sfx_queue.push(
+                    sh2_core::combat::SE_EDDIE_MEAT_HIT,
+                    1.0,
+                    sh2_core::combat::FIREARM_HIT_SFX_DELAY_SECS,
+                );
+            } else {
+                triggered_vol_sfx.push((sh2_core::combat::SE_EDDIE_MEAT_HIT, 1.0));
+            }
+        }
         // `SLUS_202.28` `shBattleGetResult` (`0x001233a0`, `sh_character_battle.c:1687`:
         // `DAT_003c8379 = 4`) -> `PlayerCheckDualShock` (`0x00286030`, `m3_play_efect.c:1036-1037`:
         // `DSR_Entry0(1.0f, 0x34d7a0, 0)`): DSR track 0 (`0x0034d7c0`) drives `actuator_type = 0`
@@ -277,7 +309,9 @@ pub(super) fn step_combat_arena_ticks(
             chainsaw_attack_started = true;
         }
         let hit_rand_seed = state.combat_arena.player.attack_sequence;
+        let is_firearm_hit = active_weapon.is_firearm() && !is_stomp_mode;
         let mut any_enemy_damaged = false;
+        let mut newly_queued_hit_sfx: Vec<(u32, f32)> = Vec::new();
         for (idx, enemy) in state.combat_arena.ai.enemies.iter().enumerate() {
             if let Some(&(prev_hp, prev_dead)) = prev_enemy_states.get(idx) {
                 let damaged = enemy.controller.health() < prev_hp - 0.01;
@@ -293,20 +327,31 @@ pub(super) fn step_combat_arena_ticks(
                         // Routed through `ChainsawSoundController` (`0x2B26`, `PlayChainsawHitSoundASM`)
                         // so `0x2B26` is never double-triggered in live combat (`SH2-282`).
                         chainsaw_hit = true;
-                    } else if let Some((se_id, _vol)) = sh2_core::combat::resolve_enemy_hit_sfx(
+                    } else if let Some((se_id, vol)) = sh2_core::combat::resolve_enemy_hit_sfx(
                         enemy.species(),
                         active_weapon,
                         is_stomp_mode,
                         prev_dead,
                         hit_rand_seed.wrapping_add(idx as u32),
                     ) {
-                        triggered_sfx.push(se_id);
+                        if is_firearm_hit {
+                            newly_queued_hit_sfx.push((se_id, vol));
+                        } else {
+                            triggered_vol_sfx.push((se_id, vol));
+                        }
                     }
                 }
                 if just_killed {
                     state.blood_system.post_enemy_death_pool(enemy.position());
                 }
             }
+        }
+        for (se_id, vol) in newly_queued_hit_sfx {
+            state.combat_arena.delayed_hit_sfx_queue.push(
+                se_id,
+                vol,
+                sh2_core::combat::FIREARM_HIT_SFX_DELAY_SECS,
+            );
         }
         let just_discharged = state.combat_arena.player.shot_discharged
             && (!prev_shot_discharged
@@ -377,7 +422,12 @@ pub(super) fn step_combat_arena_ticks(
             state.sim_core.scenario.player_yaw = state.combat_arena.player_yaw;
         }
     }
-    (triggered_sfx, chainsaw_attack_started, chainsaw_hit)
+    (
+        triggered_sfx,
+        triggered_vol_sfx,
+        chainsaw_attack_started,
+        chainsaw_hit,
+    )
 }
 
 /// Converts `r2_analog_pressure` into a PS2 `0..=255` melee attack pressure sample **only** when

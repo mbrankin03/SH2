@@ -294,11 +294,12 @@ fn test_sh2_241_enemy_cld_wall_collision_chase_crawl_hitback_and_waitcar_exempti
     );
     assert_eq!(ai_car.enemies[0].position(), Vec3::new(0.0, 0.0, 1000.0));
 
-    // 5. Non-grounded ceiling/under-grate/hovering/flying species skip grounded `.cld` pushout.
+    // 5. Ceiling/under-grate/insect species skip `.cld` wall pushout; hovering `MaryBoss` resolves
+    //    Group 1 walls (`enSetHitColumn` `0x001440c0:2253-2258`) while skipping floor snapping
+    //    (`enFlyingFunc` `0x00144a60`, `SH2-409`).
     for species in [
         EnemySpecies::FleshLips,
         EnemySpecies::Mandarin,
-        EnemySpecies::MaryBoss,
         EnemySpecies::RoomInsect,
     ] {
         let mut ai_ex = AiSubsystem::default();
@@ -308,6 +309,11 @@ fn test_sh2_241_enemy_cld_wall_collision_chase_crawl_hitback_and_waitcar_exempti
             "{species:?} must be exempt from grounded .cld wall resolution"
         );
     }
+    let mut ai_mary = AiSubsystem::default();
+    ai_mary.spawn_enemy(EnemySpecies::MaryBoss, 11, Vec3::ZERO, 0.0);
+    assert!(ai_mary.enemies[0].should_resolve_world_collision());
+    assert!(!ai_mary.enemies[0].should_snap_to_floor());
+    assert!((ai_mary.enemies[0].world_collision_y_bottom_offset() - 400.0).abs() < 1e-4);
 }
 
 /// Regression test for `SH2-320`: Pyramid Head `enREDInitData` (`SLUS_202.28` `0x0015d410` /

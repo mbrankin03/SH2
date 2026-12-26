@@ -53,6 +53,137 @@ pub const SE_CLEAVER_WALL_HIT: u32 = 0x428b;
 pub const SE_CHAINSAW_ENEMY_HIT: u32 = 0x2b26;
 /// Stomp / kick finishing blow enemy-hit impact SFX (`0x2b19` = `11033`, `shBattleSetSoundDamage` `0x001207c0` L130).
 pub const SE_STOMP_ENEMY_HIT: u32 = 0x2b19;
+/// Stage 37 (`ps193`) hanging meat carcass hit impact SFX (`0x4720` = `18208`, `sh2pc.exe`
+/// `FUN_005435c0` `0x005435c0`, `sh2pc_00540000.c:2376-2380`, `vol = 1.0`).
+pub const SE_EDDIE_MEAT_HIT: u32 = 0x4720;
+/// Guard/block recoil vocal grunt SFX (`0x2b0c` = `11020`, `PlayerCheckSoundUpper`
+/// `SLUS_202.28` `0x00284fd0:575-577` / `sh2pc.exe` `FUN_0054a1d0` `0x0054a1d0:6378-6380`).
+pub const SE_GUARD_RECOIL_VOCAL: u32 = 0x2b0c;
+/// Guard/block recoil impact SFX (`0x2b3e` = `11070`, `PlayerCheckSoundUpper`
+/// `SLUS_202.28` `0x00284fd0:575-577` / `sh2pc.exe` `FUN_0054a1d0` `0x0054a1d0:6378-6380`).
+pub const SE_GUARD_RECOIL_IMPACT: u32 = 0x2b3e;
+/// Authentic firearm enemy-hit SFX delay in seconds (`0.1f` = `0x3dcccccd`, `100 ms`), queued via
+/// `enSoundSetQueue` (`SLUS_202.28` `0x00146d30` / `sh2pc.exe` `0x004a82b0`) from
+/// `shBattleSetSoundDamage` (`0x001207c0` / `0x005435c0:2501-2506`) so gunshots never mask hit SFX.
+pub const FIREARM_HIT_SFX_DELAY_SECS: f32 = 0.1;
+/// Maximum simultaneous entries in the PS2/PC delayed enemy sound queue (`_DAT_00552448 < 8`,
+/// `SLUS_202.28` `enSoundSetQueue` `0x00146d30`, `Enemy/en_common.c:3762`).
+pub const ENEMY_HIT_SOUND_QUEUE_CAPACITY: usize = 8;
+
+/// Resolves the exact `SLUS_202.28` `PlayerCheckSoundUpper` (`0x00284fd0`,
+/// `Chacter/m3_play_efect.c:578-626`) / retail PC `sh2pc.exe` `FUN_0054a1d0`
+/// (`0x0054a1d0`, `sh2pc_00540000.c:6381-6427`) enemy-on-James strike impact SE ID keyed by
+/// retail PC `sh2_attack_list` `attack_id` (`+6` over `SLUS_202.28` prototype IDs).
+///
+/// - **Non-fatal (`!is_fatal`, `DAT_01fb8117 == 0`):**
+///   - `44..=49 | 67` (`0x2c..=0x31 | 0x43`, standard monsters): `0x2b3d` (`11069`)
+///   - `50` (`0x32`, Pyramid Head Great Knife horizontal): `0x3ef9` (`16121`)
+///   - `56` (`0x38`, Twin Pyramid Head spear swing): `0x3efb` (`16123`)
+///   - `60` (`0x3c`, Flesh Lips strike): `0x484a` / `0x484b` (`0x484a | ((rand_val ^ 0xff) & 1)`)
+///   - `65` (`0x41`, Mary Boss tentacle strike, proto `0x3b`): `0x49a8` / `0x49a9`
+///     (`0x49a8 | ((rand_val ^ 0xff) & 1)`)
+/// - **Fatal (`is_fatal`, `DAT_01fb8117 != 0`):**
+///   - `51` (`0x33`, Pyramid Head Great Knife overhead chop): `0x3ef8` (`16120`)
+///   - `55` (`0x37`, Twin Pyramid Head spear thrust): `0x3efa` (`16122`)
+#[must_use]
+pub const fn resolve_player_damage_impact_sfx(
+    attack_id: u32,
+    is_fatal: bool,
+    rand_val: u32,
+) -> Option<u32> {
+    if is_fatal {
+        match attack_id {
+            51 => Some(0x3ef8),
+            55 => Some(0x3efa),
+            _ => None,
+        }
+    } else {
+        match attack_id {
+            44..=49 | 67 => Some(0x2b3d),
+            50 => Some(0x3ef9),
+            56 => Some(0x3efb),
+            60 => Some(0x484a | ((rand_val ^ 0xff) & 1)),
+            65 => Some(0x49a8 | ((rand_val ^ 0xff) & 1)),
+            _ => None,
+        }
+    }
+}
+
+/// One pending delayed hit SFX entry in [`EnemyHitSoundQueue`] (`enSoundSetQueue` `0x00146d30`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DelayedHitSoundEntry {
+    /// Retail `sddata.bin` sound effect ID.
+    pub se_id: u32,
+    /// Linear playback volume (`0.0..=1.0`, `0x3f800000` = `1.0` for PH `0x3eee` & meat `0x4720`).
+    pub volume: f32,
+    /// Remaining delay in seconds before firing (`<= 0.0` emits and swap-removes).
+    pub remaining_secs: f32,
+}
+
+/// Fixed 8-slot delayed enemy hit sound queue matching `SLUS_202.28` `enSoundSetQueue`
+/// (`0x00146d30`, `Enemy/en_common.c:3757-3771`) and its per-frame drain in `enExecTask`
+/// (`0x001413f0`, `Enemy/en_common.c:283-315`) / `sh2pc.exe` `FUN_004a82b0` (`0x004a82b0`).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct EnemyHitSoundQueue {
+    entries: Vec<DelayedHitSoundEntry>,
+}
+
+impl EnemyHitSoundQueue {
+    /// Creates an empty 8-slot delayed sound queue.
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            entries: Vec::with_capacity(ENEMY_HIT_SOUND_QUEUE_CAPACITY),
+        }
+    }
+
+    /// Enqueues `(se_id, volume)` to play after `delay_secs` seconds if fewer than `8` slots are
+    /// occupied (`_DAT_00552448 < 8`, `enSoundSetQueue` `0x00146d30:3762`).
+    pub fn push(&mut self, se_id: u32, volume: f32, delay_secs: f32) -> bool {
+        if self.entries.len() >= ENEMY_HIT_SOUND_QUEUE_CAPACITY {
+            return false;
+        }
+        self.entries.push(DelayedHitSoundEntry {
+            se_id,
+            volume,
+            remaining_secs: delay_secs.max(0.0),
+        });
+        true
+    }
+
+    /// Advances all queued timers by `dt_secs` and drains every entry reaching `remaining_secs <= 0.0`
+    /// into `out` (`enExecTask` `0x001413f0`, `Enemy/en_common.c:283-315`).
+    pub fn tick_drain(&mut self, dt_secs: f32, out: &mut Vec<(u32, f32)>) {
+        let dt = dt_secs.max(0.0);
+        let mut i = 0;
+        while i < self.entries.len() {
+            self.entries[i].remaining_secs -= dt;
+            if self.entries[i].remaining_secs <= 0.0 {
+                let entry = self.entries.swap_remove(i);
+                out.push((entry.se_id, entry.volume));
+            } else {
+                i += 1;
+            }
+        }
+    }
+
+    /// Clears all pending delayed hit SFX (used on session reset / room transitions).
+    pub fn clear(&mut self) {
+        self.entries.clear();
+    }
+
+    /// Returns the number of queued entries (`0..=8`).
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    /// Returns `true` when no delayed hit SFX are queued.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+}
 
 /// Resolves the exact `SLUS_202.28` `shBattleSetSoundDamage` (`0x001207c0`,
 /// `Chacter/sh_character_battle.c:100-250`) enemy-hit impact `(se_id, volume)` when the player
@@ -98,9 +229,13 @@ pub const fn resolve_enemy_hit_sfx(
         EnemySpecies::MaryBoss => Some((0x49aa + (rand_val & 3), 0.8)),
         EnemySpecies::Nurse => Some((0x2f51 + (rand_val & 3), 1.0)),
         EnemySpecies::PyramidHead | EnemySpecies::TwinPyramidHead => match weapon {
+            // `sh2pc.exe` `FUN_005435c0` (`0x005435c0`, `sh2pc_00540000.c:2464-2488`):
+            // `case 1, 2, 4, 6` (Handgun / Shotgun / Hunting Rifle) -> `0x3eee` (`16110`, vol `1.0`).
             WeaponGrip::SteelPipe => Some((0x3eef, 1.0)),
             WeaponGrip::WoodenPlank => Some((0x3ef0, 1.0)),
-            WeaponGrip::Handgun => Some((0x3eee, 1.0)),
+            WeaponGrip::Handgun | WeaponGrip::Shotgun | WeaponGrip::HuntingRifle => {
+                Some((0x3eee, 1.0))
+            }
             _ => Some((0x3ef2 + (rand_val & 3), 0.8)),
         },
         EnemySpecies::Mandarin => Some((0x2fde + (rand_val & 3), 1.0)),

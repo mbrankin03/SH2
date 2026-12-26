@@ -122,19 +122,31 @@ impl CombatController {
 
     /// Transitions the player into [`CombatMode::Dying`] (`SLUS_202.28` `Chacter/m3_play.c:1453-1455`
     /// `DAT_003c8410 = 1`), clearing active actions, resetting `anim_ended = false`, applying the
-    /// death collapse clip timing, and queueing the death vocal SFX (`11024`).
-    pub fn enter_dying(&mut self) {
+    /// death collapse clip timing, queueing the death vocal SFX (`0x2b10` = `11024`), and emitting
+    /// the retail fatal strike impact SE when applicable (`0x3ef8` for PH chop `51`, `0x3efa` for
+    /// Twin PH spear thrust `55`, `PlayerCheckSoundUpper` `0x00284fd0:617-624` / `sh2pc.exe` `0x0054a1d0:6417-6424`).
+    pub fn enter_dying_with_attack_id(&mut self, attack_id: Option<u32>, rand_val: u32) {
         self.clear_active_combat_action();
         self.mode = CombatMode::Dying;
         self.anim_frame = 0.0;
         self.anim_ended = false;
         self.apply_clip_timing();
         self.pending_sfx = Some(11024);
+        self.pending_impact_sfx = attack_id.and_then(|id| {
+            super::super::attack_list::resolve_player_damage_impact_sfx(id, true, rand_val)
+        });
+    }
+
+    /// Transitions the player into [`CombatMode::Dying`] without an attack-specific impact SE.
+    pub fn enter_dying(&mut self) {
+        self.enter_dying_with_attack_id(None, 0);
     }
 
     /// Apply 10% Guard chip damage when `PlayerChectGuardSuccess` succeeds
     /// (`SLUS_202.28` `Chacter/m3_play.c:1440-1448`: `hp -= incoming * 0.1`, sets guard-recoil
-    /// flag `0x200000` without entering full `CombatMode::Hurt` unless fatal).
+    /// flag `0x200000` without entering full `CombatMode::Hurt` unless fatal; emits guard vocal
+    /// `0x2b0c` + guard impact `0x2b3e` per `PlayerCheckSoundUpper` `0x00284fd0:575-577` /
+    /// `sh2pc.exe` `FUN_0054a1d0:6378-6380`).
     pub fn apply_guard_chip_damage(&mut self, chip_ap: f32) {
         if self.god_mode
             || self.invulnerability_timer > 0.0
@@ -150,26 +162,40 @@ impl CombatController {
         self.invulnerability_timer = GUARD_RECOIL_INVULN_SECS;
         if self.health <= 0.0 {
             self.enter_dying();
+        } else {
+            self.pending_sfx = Some(super::super::attack_list::SE_GUARD_RECOIL_VOCAL);
+            self.pending_impact_sfx = Some(super::super::attack_list::SE_GUARD_RECOIL_IMPACT);
         }
     }
 
     /// Enforce Pyramid Head Great Knife overhead chop instant-kill (`shBattleDamageRevise`
     /// `SLUS_202.28` `0x001205a0` / `sh2pc.exe` `0x005434a0`: writes `0xbf800000` = `-1.0f` to
-    /// player HP on retail attack `51` / proto `0x2d`).
+    /// player HP on retail attack `51` / proto `0x2d` and emits fatal impact `0x3ef8`).
     pub fn apply_instant_kill(&mut self) {
         if self.god_mode || self.mode == CombatMode::Dead || self.mode == CombatMode::Dying {
             return;
         }
         self.health = -1.0;
-        self.enter_dying();
+        self.enter_dying_with_attack_id(
+            Some(super::super::enemy_attack::PH_OVERHEAD_CHOP_ATTACK_ID),
+            0,
+        );
     }
 
-    /// Player receives unguarded enemy attack damage (`PlayerCheckDamage`, `SLUS_202.28` `0x00108560`,
-    /// `Chacter/m3_play.c:1449-1467` & `Chacter/m3_play_2d.c:1359-1368`).
+    /// Player receives unguarded enemy attack damage with retail `attack_id` & PRNG seed
+    /// (`PlayerCheckDamage`, `SLUS_202.28` `0x00108560`, `Chacter/m3_play.c:1449-1467` &
+    /// `PlayerCheckSoundUpper` `0x00284fd0:578-626` / `sh2pc.exe` `FUN_0054a1d0:6381-6427`).
     ///
-    /// On PS2, any unguarded nonzero enemy damage (including Lying Figure `0x24` acid spray) sets
-    /// `0x2000000` -> `lower_st_set(0x19)` (`CombatMode::Hurt`) unless fatal (`Dying`).
-    pub fn apply_damage(&mut self, ap: f32, _is_fog_spray: bool) {
+    /// - Non-fatal vocal hurt grunt selects modulo `3` (`0x2b0c..=0x2b0e` = `11020..=11022`),
+    ///   paired with the retail `attack_id` strike impact SE in `pending_impact_sfx`.
+    /// - Fatal blows emit `0x2b10` (`11024`) + fatal impact SE (`0x3ef8` / `0x3efa`).
+    pub fn apply_damage_with_attack_id(
+        &mut self,
+        ap: f32,
+        _is_fog_spray: bool,
+        attack_id: Option<u32>,
+        rand_val: u32,
+    ) {
         if self.god_mode
             || self.invulnerability_timer > 0.0
             || self.mode == CombatMode::Hurt
@@ -186,7 +212,7 @@ impl CombatController {
         self.invulnerability_timer = PLAYER_POST_HURT_INVULN_SECS;
 
         if self.health <= 0.0 {
-            self.enter_dying();
+            self.enter_dying_with_attack_id(attack_id, rand_val);
             return;
         }
 
@@ -195,7 +221,18 @@ impl CombatController {
         self.anim_frame = 0.0;
         self.anim_ended = false;
         self.apply_clip_timing();
-        self.pending_sfx = Some(11020 + (self.health as u32 % 4));
+        // `SLUS_202.28` `PlayerCheckSoundUpper` (`0x00284fd0:580-589`) / `sh2pc.exe`
+        // `FUN_0054a1d0` (`0x0054a1d0:6383-6392`): `shRandI() % 3` -> `0x2b0c..=0x2b0e` (`11020..=11022`).
+        self.pending_sfx = Some(11020 + (rand_val % 3));
+        self.pending_impact_sfx = attack_id.and_then(|id| {
+            super::super::attack_list::resolve_player_damage_impact_sfx(id, false, rand_val)
+        });
+    }
+
+    /// Player receives unguarded enemy attack damage without an attack-specific impact SE.
+    pub fn apply_damage(&mut self, ap: f32, is_fog_spray: bool) {
+        let seed = self.health.max(0.0) as u32;
+        self.apply_damage_with_attack_id(ap, is_fog_spray, None, seed);
     }
 
     /// Enemy initiates grab on player (`PlayerCheckHuggingAttack` `0x00110070` / `0x005340b0`).

@@ -222,6 +222,109 @@ fn hybrid_drama_demo_sequence_chain_advances_through_fmv_and_part_b() {
 }
 
 #[test]
+fn mid_chain_drama_demo_does_not_replay_part2_twice() {
+    let mut sim = SimulationCore::new(ScenarioKind::LetterFromSilentHeaven);
+    let mut orch = CampaignOrchestrator::from_saved_stage(
+        14,
+        Some("cc07".to_string()),
+        [4_580.87, 3_000.0, 103_940.0],
+        -std::f32::consts::FRAC_PI_2,
+        OutdoorStreamingMode::ClassicPs2LoadBg2x2,
+        true,
+    );
+    let _ = drive_connect_to_completion(&mut orch, &mut sim, 1.0 / 60.0);
+
+    // 1. Starting `deai` (`demo_no = 22`, index 2 of `SEQ_DEAI`) directly must initialize
+    //    `chain_cursor = 2` and return directly to `ActiveGameplay` on EOF (no `flash.bik` +
+    //    `demo 22` replay loop).
+    let mut eff = Default::default();
+    orch.start_drama_demo(
+        sh2_core::campaign::DramaDemoTrigger {
+            demo_no: 22,
+            demo_id: Some("deai"),
+            post_pos: None,
+            post_yaw: None,
+            restore_policy:
+                sh2_core::event_camera::PostSequenceRestorePolicy::ReevaluateAtPlayerPose,
+        },
+        &mut eff,
+    );
+    assert!(matches!(
+        orch.phase,
+        CampaignPhase::DramaDemo {
+            demo_no: 22,
+            chain_cursor: 2,
+            ..
+        }
+    ));
+    let eff = orch.step(
+        &mut sim,
+        &CampaignTickInput {
+            drama_demo_finished: true,
+            ..Default::default()
+        },
+        1.0 / 60.0,
+    );
+    assert_eq!(orch.phase, CampaignPhase::ActiveGameplay);
+    assert!(eff.start_fmv.is_none());
+    assert!(eff.start_drama_demo.is_none());
+
+    // 2. Starting `papa_agl` (`demo_no = 68`, index 1 of `SEQ_PAPA_AGL`) directly must initialize
+    //    `chain_cursor = 1` and exit cleanly on EOF without replaying `demo 68`.
+    sim.scenario.current_stage = 35;
+    let mut eff = Default::default();
+    orch.start_drama_demo(
+        sh2_core::campaign::DramaDemoTrigger {
+            demo_no: 68,
+            demo_id: Some("papa_agl"),
+            post_pos: None,
+            post_yaw: None,
+            restore_policy:
+                sh2_core::event_camera::PostSequenceRestorePolicy::ReevaluateAtPlayerPose,
+        },
+        &mut eff,
+    );
+    assert!(matches!(
+        orch.phase,
+        CampaignPhase::DramaDemo {
+            demo_no: 68,
+            chain_cursor: 1,
+            ..
+        }
+    ));
+    let eff = orch.step(
+        &mut sim,
+        &CampaignTickInput {
+            drama_demo_finished: true,
+            ..Default::default()
+        },
+        1.0 / 60.0,
+    );
+    assert_eq!(orch.phase, CampaignPhase::ActiveGameplay);
+    assert!(eff.start_drama_demo.is_none());
+
+    // 3. Even if a stale `chain_cursor: 0` phase is encountered for `demo_no = 68`, `step_drama_demo`
+    //    resolves the effective cursor to `1` and does not replay `demo 68`.
+    orch.phase = CampaignPhase::DramaDemo {
+        demo_no: 68,
+        post_pos: None,
+        post_yaw: None,
+        restore_policy: sh2_core::event_camera::PostSequenceRestorePolicy::ReevaluateAtPlayerPose,
+        chain_cursor: 0,
+    };
+    let eff = orch.step(
+        &mut sim,
+        &CampaignTickInput {
+            drama_demo_finished: true,
+            ..Default::default()
+        },
+        1.0 / 60.0,
+    );
+    assert_eq!(orch.phase, CampaignPhase::ActiveGameplay);
+    assert!(eff.start_drama_demo.is_none());
+}
+
+#[test]
 fn seq_leave_ending_demo_and_fmv_transition_to_ending_credits() {
     let mut sim = SimulationCore::new(ScenarioKind::LetterFromSilentHeaven);
     let mut orch = CampaignOrchestrator::from_saved_stage(

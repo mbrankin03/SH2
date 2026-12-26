@@ -82,13 +82,36 @@ impl CampaignOrchestrator {
         } else if input.drama_demo_finished {
             let stage_id = sim.scenario.current_stage;
             let chain = sequence_chain_for_stage_demo(stage_id, demo_no as u16);
-            let next_step = chain.get(chain_cursor + 1).copied();
+            // Guard against stale/zero `chain_cursor` when a mid-chain entry finishes (e.g.
+            // `deai` `demo_no = 22` in `SEQ_DEAI` or `papa_agl` `demo_no = 68` in `SEQ_PAPA_AGL`)
+            // so Part 2 can never replay itself (`SH2-411`).
+            let effective_cursor = if chain.get(chain_cursor).is_some_and(|step| {
+                matches!(
+                    step,
+                    CutsceneSequenceStep::InEngineDemo { demo_no: step_no }
+                        if u32::from(*step_no) == demo_no
+                )
+            }) {
+                chain_cursor
+            } else {
+                chain
+                    .iter()
+                    .position(|step| {
+                        matches!(
+                            step,
+                            CutsceneSequenceStep::InEngineDemo { demo_no: step_no }
+                                if u32::from(*step_no) == demo_no
+                        )
+                    })
+                    .unwrap_or(chain_cursor)
+            };
+            let next_step = chain.get(effective_cursor + 1).copied();
             match next_step {
                 Some(CutsceneSequenceStep::FmvMovie { .. }) => {
                     if let Some(fmv) = build_fmv_trigger_from_chain(
                         demo_no,
                         chain,
-                        chain_cursor + 1,
+                        effective_cursor + 1,
                         post_pos,
                         post_yaw,
                         restore_policy,
@@ -105,7 +128,7 @@ impl CampaignOrchestrator {
                             post_yaw,
                             restore_policy,
                         },
-                        chain_cursor + 1,
+                        effective_cursor + 1,
                         effects,
                     );
                 }

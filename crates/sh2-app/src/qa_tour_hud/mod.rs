@@ -51,6 +51,19 @@ pub(crate) const fn should_accept_qa_tour_input(
         && !dev_console_open
 }
 
+/// Resolves the explicit room override for a [`QaTourStop`](sh2_debug::QaTourStop), defaulting
+/// to the cutscene's retail `DramaDemoPlayInfo::stage_name` when `stop.room_id` is `None` (`SH2-411`).
+#[must_use]
+fn resolve_qa_tour_room_override(stop: &sh2_debug::QaTourStop) -> Option<String> {
+    stop.room_id
+        .or_else(|| {
+            stop.cutscene_id
+                .and_then(find_drama_demo_by_id)
+                .map(|d| d.stage_name)
+        })
+        .map(str::to_string)
+}
+
 /// Initializes a `--qa-tour` session from the CLI playlist argument and boots directly into Stop 1.
 pub(crate) fn start_qa_tour_from_cli(state: &mut AppState, playlist_arg: &str) {
     match QaTourPlaylistKind::from_str(playlist_arg) {
@@ -151,10 +164,11 @@ pub(crate) fn load_current_qa_tour_stop(state: &mut AppState) {
     } else {
         ScenarioKind::LetterFromSilentHeaven
     };
+    let room_override = resolve_qa_tour_room_override(stop);
     crate::dev_console_hud::warp_to_stage_raw(
         state,
         stop.stage_id,
-        stop.room_id.map(str::to_string),
+        room_override,
         pos,
         yaw,
         scenario,
@@ -346,7 +360,41 @@ mod tests {
     use sh2_core::config::OutdoorStreamingMode;
     use sh2_core::event_camera::PostSequenceRestorePolicy;
 
-    use super::{should_accept_qa_tour_input, start_cutscene_with_fade_in};
+    use super::{
+        resolve_qa_tour_room_override, should_accept_qa_tour_input, start_cutscene_with_fade_in,
+    };
+
+    #[test]
+    fn qa_tour_room_override_defaults_to_cutscene_stage_name_when_room_id_is_none() {
+        let stop_without_room = sh2_debug::QaTourStop {
+            id: "test-cs-default",
+            title: "Test",
+            what_to_check: "Test",
+            stage_id: 5,
+            room_id: None,
+            spawn_pos_override: None,
+            cutscene_id: Some("first_battle"),
+            drop_into_gameplay_after_cutscene: true,
+            pre_grant_items: &[],
+            pre_set_flags: &[],
+            flashlight_on: None,
+            weapon_equip: None,
+            scripted_boss_spawns: &[],
+        };
+        assert_eq!(
+            resolve_qa_tour_room_override(&stop_without_room).as_deref(),
+            Some("cb54")
+        );
+
+        let stop_with_explicit_room = sh2_debug::QaTourStop {
+            room_id: Some("ap30"),
+            ..stop_without_room
+        };
+        assert_eq!(
+            resolve_qa_tour_room_override(&stop_with_explicit_room).as_deref(),
+            Some("ap30")
+        );
+    }
 
     #[test]
     fn qa_tour_input_gate_blocks_all_menus_and_overlays() {

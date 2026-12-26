@@ -139,7 +139,10 @@ struct OpenSdl3Gamepad {
 #[inline]
 #[must_use]
 pub fn sample_has_active_input(sample: &RawBackendGamepadSample) -> bool {
-    const STICK_ACTIVATE_THRESHOLD: f32 = 0.25;
+    /// `native-upgrade`: host SDL3 multi-device stick activation threshold matching
+    /// `SDL_TRIGGER_DIGITAL_THRESHOLD` (`0.25`) so analog stick drift never steals focus from an
+    /// active controller while intentional deflection immediately promotes the real gamepad.
+    const STICK_ACTIVATE_THRESHOLD: f32 = SDL_TRIGGER_DIGITAL_THRESHOLD;
     sample.ps2_buttons_mask != 0
         || sample.dpad_mask != 0
         || sample.l2_pressure >= SDL_TRIGGER_DIGITAL_THRESHOLD

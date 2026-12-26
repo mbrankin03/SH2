@@ -281,9 +281,39 @@ fn sh2_407_ap84_para_num_suppresses_dir2_and_ru73_fake_point_and_c19_c22_wire_cl
     assert!((u_ru73.map_base_color_c20[0] - 22.4 * 0.0625).abs() < 1e-5);
     assert!((u_ru73.map_base_ambient_c21[0] - 0.8 * 0.0625).abs() < 1e-5);
     assert!((u_ru73.map_vertex_ambient_c22[0] - f32::from_bits(0x3eb6_db6e) * 0.25).abs() < 1e-5);
-    // At distance 2000 mm (< 4000 mm near knee), `RU[15]` fake point light contributes full `[0.4, 0.42, 0.46]` on slot 1.
-    assert_eq!(u_ru73.parallel_dirs[1][3], 1.0);
-    assert!((u_ru73.parallel_colors[1][0] - 0.4).abs() < 1e-4);
-    assert!((u_ru73.parallel_colors[1][1] - 0.42).abs() < 1e-4);
-    assert!((u_ru73.parallel_colors[1][2] - 0.46).abs() < 1e-4);
+    // `sh2gfw_LightSet_ForBG` (`0x0017daf0:493-495`): BG `.map` `SpotlightUniforms::parallel_colors`
+    // must NOT contain character-only `fake_point_lights` (`[0.4, 0.42, 0.46]` on `RU[15]`).
+    assert!(
+        (u_ru73.parallel_colors[1][0] - 0.4).abs() > 1e-2
+            && (u_ru73.parallel_colors[1][2] - 0.46).abs() > 1e-2,
+        "ru73 BG SpotlightUniforms must not leak character-only fake_point_lights: {:?}",
+        u_ru73.parallel_colors[1]
+    );
+
+    // 3. `ps189` (`PS[16]`, Eddie freezer 1): `fpt[0]` `[0.8, 2.0, 1.6]` (`100_000..150_000`)
+    //    must stay character-only and NEVER leak into BG `.map` `SpotlightUniforms::parallel_colors`.
+    let ps189 = sh2_core::lighting::lookup_draw_env("PS", 189).expect("PS[16] ps189");
+    assert_eq!(ps189.fake_point_light_count, 1);
+    let u_ps189 = build_cutscene_light_uniforms_with_profile(
+        &mut pool,
+        &CutsceneLightInput {
+            draw_env: Some(ps189),
+            demo_lights: &[],
+            ambient_tint: [1.0, 1.0, 1.0, 1.0],
+            base_amb_scale: 1.0,
+            is_dark_room: true,
+            cam_eye: Vec3::new(0.0, -1_200.0, 0.0),
+            actor_pos: Vec3::ZERO,
+            flashlight_suppressed: false,
+        },
+        None,
+        0.0,
+        sh2_core::config::LightingProfile::Ps2Authentic,
+    );
+    for (slot, color) in u_ps189.parallel_colors.iter().enumerate() {
+        assert!(
+            color[1] < 1.9,
+            "ps189 BG SpotlightUniforms slot {slot} must not leak PS[16] fake_point [0.8, 2.0, 1.6]: {color:?}"
+        );
+    }
 }

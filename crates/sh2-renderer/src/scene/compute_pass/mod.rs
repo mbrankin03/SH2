@@ -193,7 +193,7 @@ impl RenderContext {
                     }
                 }
             } else {
-                if has_maps || has_blood {
+                if has_maps || has_blood || has_post_fog_fx {
                     let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                         label: Some("Post-Depth-Fog Pre-Water Pass (SH2-296)"),
                         color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -274,9 +274,14 @@ impl RenderContext {
 
             self.encode_post_fog_depthless_overlays(encoder);
         } else {
-            // Even when `FogComputePipeline` is disabled, draw `Effect2` blood and spray/acid-spit
-            // billboards in 1 merged depth-attached pass (`SH2-296`), followed by depthless lens
-            // flares (`SH2-228`, `SH2-243`, `SH2-275`).
+            // Even when `FogComputePipeline` is disabled, draw unfogged post-fog billboard FX
+            // (e.g. `ru73` `0x004413ad` black pit cover quad), `Effect2` blood, and spray/acid-spit
+            // billboards in 1 merged depth-attached pass (`SH2-296`, `SH2-407`), followed by
+            // depthless lens flares (`SH2-228`, `SH2-243`, `SH2-275`).
+            let has_post_fog_fx = self
+                .billboard_fx_batches
+                .lock()
+                .is_ok_and(|g| !g.post_fog_alpha.is_empty());
             let has_blood = self
                 .blood_quad_count
                 .load(std::sync::atomic::Ordering::Relaxed)
@@ -285,9 +290,9 @@ impl RenderContext {
                 .spray_mist_particle_count
                 .load(std::sync::atomic::Ordering::Relaxed)
                 > 0;
-            if has_blood || has_spray {
+            if has_post_fog_fx || has_blood || has_spray {
                 let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: Some("Fog-Disabled Blood + Spray Merged Pass (SH2-296)"),
+                    label: Some("Fog-Disabled Post-FX + Blood + Spray Merged Pass (SH2-296)"),
                     color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                         view: &self.hdr_color_view,
                         resolve_target: None,
@@ -307,6 +312,9 @@ impl RenderContext {
                     timestamp_writes: None,
                     occlusion_query_set: None,
                 });
+                if has_post_fog_fx {
+                    self.draw_post_fog_billboard_fx_in_pass(&mut rpass);
+                }
                 if has_blood {
                     self.draw_blood_in_pass(&mut rpass);
                 }

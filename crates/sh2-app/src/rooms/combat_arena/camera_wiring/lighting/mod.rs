@@ -261,6 +261,14 @@ pub(crate) fn update_spotlight_uniforms(state: &mut AppState, alpha: f32) {
             gun_light,
             video.lighting_profile,
         );
+        // Upload the active cutscene `CharacterLightPool` (`is_cutscene = true`) so skeletal
+        // actors use the cutscene stage's `DrawEnvData` + `.dds` lights + `fake_point_lights`
+        // instead of any stale prior-room gameplay pool (`SH2-407`).
+        state.render_ctx.update_gameplay_character_light_pool(Some((
+            state.char_light_pool.clone(),
+            is_dark_room,
+            true,
+        )));
         if is_dark_room {
             u.fill_and_range[0] = darkness.camera_fill_k;
             u.fill_and_range[2] = darkness.flash_level;

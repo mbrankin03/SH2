@@ -147,14 +147,30 @@ pub fn build_cutscene_light_uniforms_with_profile(
     let view_dir = (input.cam_eye - input.actor_pos).normalize_or(Vec3::Z);
 
     let mut next_point_slot = 3usize;
+    // Exact `SLUS_202.28` `sh2gfw_LightSet_ForBG` (`0x0017daf0:493-495`) & `Get_DemoOrPresetLight`
+    // (`0x0017e1e0`): `.map` BG geometry ONLY uses preset `DrawEnvData.directional_lights[0..3]`
+    // (after `para_num` suppression) plus `.dds` `DemoLightKind::Directional` overrides on slots
+    // `1..=2` — never character-only `fake_point_lights` (`+0x06`, `0x00130d20:1085-1093`).
+    let mut bg_parallels = [ParallelLightParams::default(); 3];
     if let Some(env) = input.draw_env {
         // Enforce `DrawEnvData +0x04` (`para_num`) directional light suppression
         // (`SLUS_202.28` `SetupDrawEnvData` `0x00251370:308-323`, `sh2pc.exe` `FUN_0047b990:9009-9032`):
         // `para_num == 1` (`ap72`, `ap84`, `ap199`) zeros `dir[2]`; `>= 2` zeros `dir[1..=2]`.
+        // Always register slot 0 in `CharacterLightPool` (even when `[0; 3]`, matching
+        // `sh2gfw_set_CommonCharacterLight` `0x00130d20:1012-1047`) so `update_parallels()` keeps
+        // column 0 = `dir[0]` and never shifts `fpt[0]` in slot 1 into skipped column 0.
         for (i, dl) in env.directional_lights.iter().enumerate() {
             let col = Vec3::from_array(env.effective_directional_light_color(i));
+            let dir = Vec3::from_array(dl.direction).normalize_or(Vec3::Z);
+            if i == 0 || col.max_element() > 1e-4 {
+                pool.set_parallel(i, dir, col);
+            }
             if col.max_element() > 1e-4 {
-                pool.set_parallel(i, Vec3::from_array(dl.direction), col);
+                bg_parallels[i] = ParallelLightParams {
+                    direction: dir.to_array(),
+                    color: (col * CHARACTER_POOL_LINEAR_SCALE).to_array(),
+                    enabled: true,
+                };
             }
         }
         for pt in env.active_point_lights().iter().take(4) {
@@ -171,7 +187,8 @@ pub fn build_cutscene_light_uniforms_with_profile(
             }
         }
         // Unpack `DrawEnvData +0x06` (`fake_point_light_count`, `SLUS_202.28` `0x00130d20:1085-1093`,
-        // `sh2pc.exe` `FUN_00508e40:6042-6060`) into parallel slots `1..=2` before `.dds` overrides.
+        // `sh2pc.exe` `FUN_00508e40:6042-6060`) into character-only parallel slots `1..=2` before
+        // `.dds` overrides without polluting BG `.map` `bg_parallels`.
         for (i, fpt) in env.active_fake_point_lights().iter().take(2).enumerate() {
             let col = Vec3::from_array(fpt.color);
             if col.max_element() > 1e-4 && fpt.far_dist > 0.0 && fpt.far_dist >= fpt.near_dist {
@@ -190,6 +207,7 @@ pub fn build_cutscene_light_uniforms_with_profile(
             refl_color,
         );
     } else {
+        pool.set_parallel(0, Vec3::Z, Vec3::ZERO);
         pool.set_reflection(7, view_dir, refl_color);
     }
 
@@ -243,6 +261,11 @@ pub fn build_cutscene_light_uniforms_with_profile(
                 }
                 let dir = (-Vec3::from_array(light.position)).normalize_or(Vec3::Y);
                 pool.set_parallel(1 + slot_idx, dir, col);
+                bg_parallels[1 + slot_idx] = ParallelLightParams {
+                    direction: dir.to_array(),
+                    color: (col * CHARACTER_POOL_LINEAR_SCALE).to_array(),
+                    enabled: true,
+                };
             }
         }
     }
@@ -253,23 +276,7 @@ pub fn build_cutscene_light_uniforms_with_profile(
     pool.update_reflections(view_dir, Vec3::NEG_Y);
     pool.update_extras(MODEL3_LIGHT_ENV_RADIUS_MM, input.actor_pos);
 
-    let mut pool_parallels = [ParallelLightParams::default(); 3];
-    if let (Some(nlm), Some(lcm)) = (pool.nth_parallel_nlm(0), pool.nth_parallel_lcm(0)) {
-        let nlm_cols = nlm.to_cols_array_2d();
-        let lcm_cols = lcm.to_cols_array_2d();
-        let count = pool.valid_parallel_count().min(3);
-        for slot in 0..count {
-            pool_parallels[slot] = ParallelLightParams {
-                direction: [nlm_cols[0][slot], nlm_cols[1][slot], nlm_cols[2][slot]],
-                color: [
-                    lcm_cols[slot][0] * CHARACTER_POOL_LINEAR_SCALE,
-                    lcm_cols[slot][1] * CHARACTER_POOL_LINEAR_SCALE,
-                    lcm_cols[slot][2] * CHARACTER_POOL_LINEAR_SCALE,
-                ],
-                enabled: true,
-            };
-        }
-    }
+    let pool_parallels = bg_parallels;
     let aux_parallels = [
         ParallelLightParams::default(),
         pool_parallels[1],

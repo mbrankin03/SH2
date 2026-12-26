@@ -74,16 +74,31 @@ pub(super) fn sync_flashlight_and_character_pool(
     };
     let refl_color =
         glam::Vec3::from_array(sh2_renderer::light::BASE_REFLECTION_HIGHLIGHT_RGB) * refl_scale;
+    // Build BG `.map` directional lights strictly from `DrawEnvData.directional_lights[0..3]`
+    // (`SLUS_202.28` `sh2gfw_LightSet_ForBG` `0x0017daf0:493-495`, `Get_DemoOrPresetLight`
+    // `0x0017e1e0`), keeping `DrawEnvData +0x06` `fake_point_lights` strictly character-only in
+    // `CharacterLightPool` (`sh2gfw_set_CommonCharacterLight` `0x00130d20:1085-1093`,
+    // `sh2pc.exe` `FUN_00508e40:6042-6060`).
+    let mut bg_parallels = [sh2_renderer::light::ParallelLightParams::default(); 3];
     if let Some(env) = draw_env {
         // Enforce `DrawEnvData +0x04` (`para_num`) directional light suppression
         // (`SLUS_202.28` `SetupDrawEnvData` `0x00251370:308-323`, `sh2pc.exe` `FUN_0047b990:9009-9032`):
         // `para_num == 1` (`ap72`, `ap84`, `ap199`) zeros `dir[2]`; `>= 2` zeros `dir[1..=2]`.
+        // Always register slot 0 in `CharacterLightPool` (even when `[0; 3]`, matching
+        // `sh2gfw_set_CommonCharacterLight` `0x00130d20:1012-1047`) so `update_parallels()` keeps
+        // column 0 = `dir[0]` and never shifts `fpt[0]` in slot 1 into skipped column 0.
         for (i, dl) in env.directional_lights.iter().enumerate() {
             let col = glam::Vec3::from_array(env.effective_directional_light_color(i));
+            let dir = glam::Vec3::from_array(dl.direction).normalize_or(glam::Vec3::Z);
+            if i == 0 || col.max_element() > 1e-4 {
+                state.char_light_pool.set_parallel(i, dir, col);
+            }
             if col.max_element() > 1e-4 {
-                state
-                    .char_light_pool
-                    .set_parallel(i, glam::Vec3::from_array(dl.direction), col);
+                bg_parallels[i] = sh2_renderer::light::ParallelLightParams {
+                    direction: dir.to_array(),
+                    color: (col * sh2_renderer::light::CHARACTER_POOL_LINEAR_SCALE).to_array(),
+                    enabled: true,
+                };
             }
         }
         for (i, pt) in env.active_point_lights().iter().take(4).enumerate() {
@@ -101,7 +116,8 @@ pub(super) fn sync_flashlight_and_character_pool(
             }
         }
         // Unpack `DrawEnvData +0x06` (`fake_point_light_count`, `SLUS_202.28` `0x00130d20:1085-1093`,
-        // `sh2pc.exe` `FUN_00508e40:6042-6060`) into parallel slots `1..=2` (`PS[12/16/17]`, `RU[15]`).
+        // `sh2pc.exe` `FUN_00508e40:6042-6060`) into character-only parallel slots `1..=2`
+        // (`PS[12/16/17]`, `RU[15]`) without polluting BG `.map` `bg_parallels`.
         for (i, fpt) in env.active_fake_point_lights().iter().take(2).enumerate() {
             let col = glam::Vec3::from_array(fpt.color);
             if col.max_element() > 1e-4 && fpt.far_dist > 0.0 && fpt.far_dist >= fpt.near_dist {
@@ -120,6 +136,9 @@ pub(super) fn sync_flashlight_and_character_pool(
             refl_color,
         );
     } else {
+        state
+            .char_light_pool
+            .set_parallel(0, glam::Vec3::Z, glam::Vec3::ZERO);
         state
             .char_light_pool
             .set_reflection(7, light_dir, refl_color);
@@ -241,31 +260,10 @@ pub(super) fn sync_flashlight_and_character_pool(
         false,
     )));
 
-    // Exact `SLUS_202.28` `sh2gfw_set_CommonCharacterLight` (`0x00130d20`: `0x3f800000 = 1.0f`)
-    // `1.0` scale for `DrawEnvData` / `CharacterLightPool` light colors (`.map` applies `0.25` in `pipeline.rs`).
-    const PARALLEL_LIGHT_LINEAR_SCALE: f32 = sh2_renderer::light::CHARACTER_POOL_LINEAR_SCALE;
-    // Extract packed parallel directional lights from `CharacterLightPool::update_parallels`
-    // (`UpdateParallels` `0x00126d30`: `parallel_nlm` + `parallel_lcm` matrix 0).
-    let mut pool_parallels = [sh2_renderer::light::ParallelLightParams::default(); 3];
-    if let (Some(nlm), Some(lcm)) = (
-        state.char_light_pool.nth_parallel_nlm(0),
-        state.char_light_pool.nth_parallel_lcm(0),
-    ) {
-        let nlm_cols = nlm.to_cols_array_2d();
-        let lcm_cols = lcm.to_cols_array_2d();
-        let count = state.char_light_pool.valid_parallel_count().min(3);
-        for slot in 0..count {
-            pool_parallels[slot] = sh2_renderer::light::ParallelLightParams {
-                direction: [nlm_cols[0][slot], nlm_cols[1][slot], nlm_cols[2][slot]],
-                color: [
-                    lcm_cols[slot][0] * PARALLEL_LIGHT_LINEAR_SCALE,
-                    lcm_cols[slot][1] * PARALLEL_LIGHT_LINEAR_SCALE,
-                    lcm_cols[slot][2] * PARALLEL_LIGHT_LINEAR_SCALE,
-                ],
-                enabled: true,
-            };
-        }
-    }
+    // BG `.map` directional lights (`sh2gfw_LightSet_ForBG` `0x0017daf0:493-495`,
+    // `Get_DemoOrPresetLight` `0x0017e1e0`) come strictly from `DrawEnvData.directional_lights[0..3]`
+    // (`bg_parallels`) and never include character-only `fake_point_lights` (`+0x06`).
+    let pool_parallels = bg_parallels;
     let aux_parallels = [
         sh2_renderer::light::ParallelLightParams::default(),
         pool_parallels[1],

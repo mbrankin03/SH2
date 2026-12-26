@@ -229,7 +229,7 @@ fn sh2_238_indoor_rooms_never_inherit_observation_deck_grey_fog_or_fcl() {
 #[test]
 fn sh2_407_active_cutscene_stage_name_overrides_current_room_for_fog_and_postfx() {
     // During `knife_agl`, `DramaDemoPlayInfo::stage_name` is `"ap84"` (`AP_DrawEnvData[10]`
-    // `0x007f7fb0`: `shadow_darkness=0`, `fog = 8000..12000` mm, `+0x9c = 1/128`,
+    // `0x007f7fd0`: `shadow_darkness=0`, `fog = 8000..12000` mm, `+0x9c = 1/128`,
     // `+0x1a0 = (128,128,128,128)` -> `FOGCOL = [1, 1, 1]`) even if `ScenarioState::current_room`
     // is `"ap92"` (`AP_DrawEnvData[17]` wildcard: `shadow_darkness=1`, `3000..7500` mm, `[0, 0, 0]`).
     let effective = resolve_active_atmosphere_room_code("ap92", Some("ap84"));

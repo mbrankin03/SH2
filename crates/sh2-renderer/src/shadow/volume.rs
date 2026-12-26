@@ -217,7 +217,8 @@ pub fn flatten_kg1_drop_shadow(
 
 /// Flattens a character `.kg1` shadow model onto `y = floor_y` with PS2 per-vertex height alpha
 /// attenuation (`sh2shd_get_height_for_alpha` `0x0018dc50` + `sh2shd_renew_char_man_for_drop`
-/// `0x0018da80`) and optional part suppression (`sh2shd_off_char_obj` `0x001a5bc0`, `SH2-268`).
+/// `0x0018da80`) and optional part suppression (`sh2shd_off_char_obj` `0x001a5bc0`, `SH2-268`),
+/// using the PS2 prototype floor offset ([`DROP_SHADOW_FLOOR_BIAS_MM`] = `10.0` mm).
 #[must_use]
 pub fn flatten_kg1_drop_shadow_with_height_alpha(
     kg: &KgFile,
@@ -227,6 +228,34 @@ pub fn flatten_kg1_drop_shadow_with_height_alpha(
     chara_id: Option<u16>,
     drama_demo_number: u32,
     excluded_parts: &[u16],
+) -> Vec<ShadowVolumeVertex> {
+    flatten_kg1_drop_shadow_with_bias(
+        kg,
+        bone_matrices,
+        floor_y,
+        light_dir,
+        chara_id,
+        drama_demo_number,
+        excluded_parts,
+        DROP_SHADOW_FLOOR_BIAS_MM,
+    )
+}
+
+/// Flattens a character `.kg1` shadow model onto `y = floor_y - floor_bias_mm` with per-vertex
+/// height alpha attenuation (`sh2shd_get_height_for_alpha` `0x0018dc50`), supporting both PS2
+/// prototype (`DROP_SHADOW_FLOOR_BIAS_MM` = `10.0` mm) and retail PC
+/// (`PC_DROP_SHADOW_FLOOR_BIAS_MM` = `16.0` mm, `sh2pc.exe` `FUN_005a7560:2193`) floor offsets.
+#[allow(clippy::too_many_arguments)]
+#[must_use]
+pub fn flatten_kg1_drop_shadow_with_bias(
+    kg: &KgFile,
+    bone_matrices: &[[[f32; 4]; 4]],
+    floor_y: f32,
+    light_dir: Vec3,
+    chara_id: Option<u16>,
+    drama_demo_number: u32,
+    excluded_parts: &[u16],
+    floor_bias_mm: f32,
 ) -> Vec<ShadowVolumeVertex> {
     let mut out = Vec::new();
     let default_dir = Vec3::from_array(PS2_DEFAULT_DROP_SHADOW_LIGHT_DIR).normalize();
@@ -240,7 +269,7 @@ pub fn flatten_kg1_drop_shadow_with_height_alpha(
     } else {
         raw_dir
     };
-    let target_y = floor_y - DROP_SHADOW_FLOOR_BIAS_MM;
+    let target_y = floor_y - floor_bias_mm;
     let height_range = chara_id.and_then(|id| {
         super::draw_order::compute_drop_shadow_height_range(id, bone_matrices, drama_demo_number)
     });
@@ -348,13 +377,13 @@ pub(super) fn extrude_part_triangles(
 }
 
 #[inline]
-fn extrude_point(p: Vec3, light_pos: Vec3, dist: f32) -> Vec3 {
+pub(super) fn extrude_point(p: Vec3, light_pos: Vec3, dist: f32) -> Vec3 {
     let dir = (p - light_pos).normalize_or(Vec3::Y);
     p + dir * dist
 }
 
 #[inline]
-fn push_tri(out: &mut Vec<ShadowVolumeVertex>, a: Vec3, b: Vec3, c: Vec3) {
+pub(super) fn push_tri(out: &mut Vec<ShadowVolumeVertex>, a: Vec3, b: Vec3, c: Vec3) {
     out.push(ShadowVolumeVertex {
         position: a.to_array(),
         alpha: 1.0,
@@ -370,135 +399,5 @@ fn push_tri(out: &mut Vec<ShadowVolumeVertex>, a: Vec3, b: Vec3, c: Vec3) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use sh2_assets::formats::kg::{KgBoundingSphere, KgPart, KgStrip, KgStripGeometry};
-
-    fn single_quad_kg() -> KgFile {
-        KgFile {
-            header_flags: 0,
-            header_type: 0,
-            parts: vec![KgPart {
-                bone_or_object_id: 0,
-                bounding_sphere: KgBoundingSphere::default(),
-                world_matrix: Mat4::IDENTITY.to_cols_array_2d(),
-                strips: vec![KgStrip {
-                    vertex_count: 4,
-                    strip_type: 4,
-                    bounding_sphere: KgBoundingSphere::default(),
-                    geometry: KgStripGeometry::PlanarPolygon {
-                        normal: [0.0, 0.0, 1.0],
-                        vertices: vec![
-                            [-100, -100, 0],
-                            [100, -100, 0],
-                            [100, 100, 0],
-                            [-100, 100, 0],
-                        ],
-                    },
-                }],
-            }],
-        }
-    }
-
-    #[test]
-    fn extrude_kg1_produces_closed_volume_with_caps_and_sides() {
-        let kg = single_quad_kg();
-        let mats = [Mat4::IDENTITY.to_cols_array_2d()];
-        let verts = extrude_kg1_stencil_volume(&kg, &mats, Vec3::new(0.0, 0.0, 1000.0), 5000.0);
-        // 2 front-cap tris + 2 back-cap tris + 4 silhouette edges * 2 tris = 12 tris = 36 verts
-        assert_eq!(verts.len(), 36);
-        assert!(verts.iter().all(|v| v.position[2] <= 1.0));
-    }
-
-    #[test]
-    fn flatten_kg1_drop_shadow_projects_onto_floor_plane() {
-        let kg = single_quad_kg();
-        let mats = [Mat4::IDENTITY.to_cols_array_2d()];
-        let verts = flatten_kg1_drop_shadow(&kg, &mats, 500.0, Vec3::new(0.0, 1.0, 0.0));
-        assert_eq!(verts.len(), 6);
-        for v in &verts {
-            assert!((v.position[1] - (500.0 - DROP_SHADOW_FLOOR_BIAS_MM)).abs() < 1e-3);
-        }
-        assert_eq!(DROP_SHADOW_FLOOR_BIAS_MM, 10.0);
-        assert_eq!(PC_DROP_SHADOW_FLOOR_BIAS_MM, 16.0);
-        assert_eq!(DEFAULT_BG_SHADOW_EXTRUDE_DIST_MM, 6_000.0);
-        assert_eq!(DEFAULT_CHR_SHADOW_EXTRUDE_DIST_MM, 4_000.0);
-    }
-
-    #[test]
-    fn flatten_kg1_drop_shadow_matches_unclamped_sce_vu0_drop_shadow_matrix() {
-        let kg = single_quad_kg();
-        let mats = [Mat4::IDENTITY.to_cols_array_2d()];
-        // Grazing light angle (`dir.y = 0.1 < 0.25`) and `floor_y = 5000.0` (`t > 2500.0`):
-        // must project cleanly via `sceVu0DropShadowMatrix` (`0x00208d08`) without the old
-        // `0.25` slope floor or `[-1500, 2500]` clamp (`SH2-349`).
-        let light_dir = Vec3::new(1.0, 0.1, 0.0);
-        let dir = light_dir.normalize();
-        let floor_y = 5000.0;
-        let target_y = floor_y - DROP_SHADOW_FLOOR_BIAS_MM;
-        let verts = flatten_kg1_drop_shadow(&kg, &mats, floor_y, light_dir);
-        let expected_t = (target_y - (-100.0)) / dir.y;
-        let expected_x = -100.0 + dir.x * expected_t;
-        assert!(expected_t > 2500.0);
-        assert!((verts[0].position[0] - expected_x).abs() < 1e-2);
-        assert!((verts[0].position[1] - target_y).abs() < 1e-3);
-    }
-
-    #[test]
-    fn extrude_dist_guard_rejects_non_positive_or_non_finite_and_preserves_small_positive() {
-        let kg = single_quad_kg();
-        let mats = [Mat4::IDENTITY.to_cols_array_2d()];
-        let light = Vec3::new(0.0, 0.0, 1000.0);
-
-        for bad in [0.0, -100.0, f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
-            assert!(
-                extrude_kg1_stencil_volume(&kg, &mats, light, bad).is_empty(),
-                "kg1 must emit 0 verts for bad extrude_dist_mm={bad}"
-            );
-            assert!(
-                extrude_kg2_stencil_volume(&kg, light, bad).is_empty(),
-                "kg2 must emit 0 verts for bad extrude_dist_mm={bad}"
-            );
-        }
-
-        // Small positive distance (`100.0 < 500.0`) must NOT be clamped up to `500.0`.
-        let small = extrude_kg1_stencil_volume(&kg, &mats, light, 100.0);
-        assert_eq!(small.len(), 36);
-        let min_z = small
-            .iter()
-            .map(|v| v.position[2])
-            .fold(f32::INFINITY, f32::min);
-        assert!(
-            min_z > -150.0 && min_z < -50.0,
-            "expected ~-100 mm extrusion without 500 mm clamp, got min_z={min_z}"
-        );
-    }
-
-    #[test]
-    fn flatten_kg1_drop_shadow_fallback_matches_negated_slus_1871_slope() {
-        let kg = single_quad_kg();
-        let mats = [Mat4::IDENTITY.to_cols_array_2d()];
-        let floor_y = 1000.0;
-        let target_y = floor_y - DROP_SHADOW_FLOOR_BIAS_MM;
-
-        for degenerate_dir in [Vec3::ZERO, Vec3::new(1.0, 0.0, 0.0)] {
-            let verts = flatten_kg1_drop_shadow(&kg, &mats, floor_y, degenerate_dir);
-            assert_eq!(verts.len(), 6);
-            // First vertex is `(-100, -100, 0)`. With `_1871 = (1000, -10000, 1000)`,
-            // `L_x / L_y = -0.1`, `L_z / L_y = -0.1`, so `dx = dz = -0.1 * (target_y - (-100))`.
-            let dy = target_y - (-100.0);
-            let expected_x = -100.0 + (-0.1) * dy;
-            let expected_z = 0.0 + (-0.1) * dy;
-            assert!(
-                (verts[0].position[0] - expected_x).abs() < 1e-3,
-                "expected x={expected_x}, got {}",
-                verts[0].position[0]
-            );
-            assert!(
-                (verts[0].position[2] - expected_z).abs() < 1e-3,
-                "expected z={expected_z}, got {}",
-                verts[0].position[2]
-            );
-        }
-    }
-}
+#[path = "volume_tests.rs"]
+mod tests;

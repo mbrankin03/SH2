@@ -453,6 +453,9 @@ fn sync_shadows_dust_and_clustered(
             packed_map_id.unwrap_or(0),
             demo_id,
         ));
+    let is_fps_hide_head = !is_demo_active
+        && state.sim_core.modern_camera.curr_frame.player_visibility
+            == sh2_core::PlayerMeshVisibility::HideHeadOnly;
     shadow_volumes::sync_runtime_shadow_volumes(
         state,
         shadow_volumes::ShadowPassContext {
@@ -463,9 +466,16 @@ fn sync_shadows_dust_and_clustered(
             effective_shadow_mode,
             opacity,
             is_dark_room,
-            shadow_darkness: draw_env.map_or(0, |env| env.shadow_darkness),
+            draw_env: draw_env.copied(),
+            shadow_dense: draw_env.map_or(-1, |env| env.shadow_dense),
             has_active_spotlight_cone,
-            jms_spot_on: is_james_chest_flashlight,
+            jms_spot_on: if is_demo_active {
+                has_active_spotlight_cone
+            } else {
+                state.jms_spot_man.spot_on
+            },
+            bg_spot_active,
+            is_fps_hide_head,
             demo_id,
             demo_frame,
             angela_z_mm,

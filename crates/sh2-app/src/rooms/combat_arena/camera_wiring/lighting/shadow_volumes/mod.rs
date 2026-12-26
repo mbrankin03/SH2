@@ -13,6 +13,7 @@ mod tests;
 use glam::Vec3;
 use sh2_assets::formats::kg::KgFile;
 use sh2_core::config::ShadowQualityMode;
+use sh2_core::lighting::DrawEnvData;
 use sh2_renderer::light::SpotlightUniforms;
 use sh2_renderer::shadow::{
     build_bg_kg2_shadow_volumes, check_bg_light_exist, sh2gfw_use_stencil_shadow,
@@ -81,9 +82,16 @@ pub(super) struct ShadowPassContext<'a> {
     pub effective_shadow_mode: ShadowQualityMode,
     pub opacity: f32,
     pub is_dark_room: bool,
-    pub shadow_darkness: u8,
+    pub draw_env: Option<DrawEnvData>,
+    /// `DrawEnvData +0x0E` (`Get_NowRoomShadowDense` `0x00250ec0`): `0` = drop shadow only,
+    /// `2` = stencil with BG shadows disabled, non-zero = stencil shadow volumes.
+    pub shadow_dense: i16,
     pub has_active_spotlight_cone: bool,
     pub jms_spot_on: bool,
+    pub bg_spot_active: bool,
+    /// `true` only in modern First-Person `HideHeadOnly` mode (never Classic PS2 rail cameras),
+    /// excluding James's `.kg1` caster so no disembodied human after-image floats under the eye.
+    pub is_fps_hide_head: bool,
     pub demo_id: u32,
     pub demo_frame: f32,
     pub angela_z_mm: f32,
@@ -122,49 +130,49 @@ pub(super) fn resolve_live_event_progress(
 /// `build_character_shadow_volumes` for the active primary character, populating `shadow_pass`'s
 /// vertex scratch buffers and returning `(drop_enabled, bg_env)`.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn evaluate_runtime_shadow_pass(
+fn evaluate_runtime_shadow_pass(
     shadow_pass: &mut RuntimeShadowPassState,
     kg: Option<&KgFile>,
     chara_id: u16,
-    stage_id: i16,
-    room_id: i16,
-    demo_id: u32,
-    demo_frame: f32,
-    angela_z_mm: f32,
-    event_progress: i32,
-    jms_spot_on: bool,
-    has_active_spotlight_cone: bool,
     chara_pos_mm: Vec3,
     ground_y_mm: f32,
-    view_pos_mm: Vec3,
-    light_pos_mm: Vec3,
-    drop_light_dir: Vec3,
+    params: &CasterFrameParams,
 ) -> (bool, ShadowEnvEntry) {
     shadow_pass.shadow_off.reset();
-    if demo_id > 0 {
-        shadow_pass
-            .shadow_off
-            .apply_demo_rules(demo_id as i32, demo_frame, angela_z_mm);
+    if params.demo_id > 0 {
+        shadow_pass.shadow_off.apply_demo_rules(
+            params.demo_id as i32,
+            params.demo_frame,
+            params.angela_z_mm,
+        );
     } else {
-        shadow_pass
-            .shadow_off
-            .apply_gameplay_rules(stage_id, room_id, view_pos_mm, chara_pos_mm.z);
+        shadow_pass.shadow_off.apply_gameplay_rules(
+            params.stage_id,
+            params.room_id,
+            params.view_pos_mm,
+            chara_pos_mm.z,
+        );
     }
 
     let bg_env = sh2shd_get_shadow_env_bg(
-        stage_id,
-        room_id,
-        event_progress,
-        jms_spot_on,
+        params.stage_id,
+        params.room_id,
+        params.event_progress,
+        params.jms_spot_on,
         chara_pos_mm.z,
-        view_pos_mm.y,
+        params.view_pos_mm.y,
     );
     shadow_pass.last_bg_env = bg_env;
 
-    let drop_env = if demo_id > 0 {
-        sh2shd_get_demo_drop_shadow_env(demo_id as i32)
+    let drop_env = if params.demo_id > 0 {
+        sh2shd_get_demo_drop_shadow_env(params.demo_id as i32)
     } else {
-        sh2shd_get_drop_shadow_env(stage_id, room_id, chara_pos_mm.x, chara_pos_mm.z)
+        sh2shd_get_drop_shadow_env(
+            params.stage_id,
+            params.room_id,
+            chara_pos_mm.x,
+            chara_pos_mm.z,
+        )
     };
     let drop_enabled = drop_env.enable != 0;
 
@@ -181,19 +189,6 @@ pub(super) fn evaluate_runtime_shadow_pass(
         return (drop_enabled, bg_env);
     }
 
-    let params = CasterFrameParams {
-        stage_id,
-        room_id,
-        demo_id,
-        demo_frame,
-        angela_z_mm,
-        event_progress,
-        jms_spot_on,
-        has_active_spotlight_cone,
-        view_pos_mm,
-        light_pos_mm,
-        drop_light_dir,
-    };
     let result = append_character_caster(
         kg,
         &shadow_pass.bone_matrices_scratch,
@@ -201,7 +196,7 @@ pub(super) fn evaluate_runtime_shadow_pass(
         0,
         chara_pos_mm,
         ground_y_mm,
-        &params,
+        params,
         &mut shadow_pass.shadow_off,
         &mut shadow_pass.scratch,
         &mut shadow_pass.stencil_verts_scratch,
@@ -328,8 +323,10 @@ pub(super) fn sync_runtime_shadow_volumes(state: &mut AppState, ctx: ShadowPassC
         .map_or(player_pos.y, |s| s.height_y);
 
     // During cutscenes (`demo_id > 0`), drama actors (including cutscene James) are extruded by
-    // `append_secondary_character_shadows`; during gameplay, extrude the active player first.
-    let (kg_opt, has_pose) = if ctx.demo_id > 0 {
+    // `append_secondary_character_shadows`. In modern First-Person `HideHeadOnly` mode (never
+    // active in Classic PS2 / `Ps2Authentic` rail cameras), exclude James's `.kg1` caster so no
+    // disembodied human after-image floats under the FPS eye (`SH2-406`, `ps193`).
+    let (kg_opt, has_pose) = if ctx.demo_id > 0 || ctx.is_fps_hide_head {
         state.shadow_pass.bone_matrices_scratch.clear();
         (None, false)
     } else {
@@ -378,32 +375,13 @@ pub(super) fn sync_runtime_shadow_volumes(state: &mut AppState, ctx: ShadowPassC
     )
     .normalize_or(Vec3::Y);
 
-    // `SLUS_202.28` `sh2gfw_ShadowControl_Main` (`0x00176ac0`):
-    // - Daytime / lit rooms (`!is_dark_room`) or `shadow_darkness == 0` -> `drop_shadow_main` ONLY.
-    // - Dark rooms with `shadow_darkness != 0` -> `shadow_main` (stencil shadow volumes) ONLY.
-    let use_stencil_shadow = sh2gfw_use_stencil_shadow(ctx.is_dark_room, ctx.shadow_darkness);
+    // `SLUS_202.28` `sh2gfw_ShadowControl_Main` (`0x00176ac0`) + `Get_NowRoomShadowDense`
+    // (`0x00250ec0`, `DrawEnvData +0x0E`):
+    // - Daytime / lit rooms (`!is_dark_room`) or `shadow_dense == 0` (`ps189`/`ps193`) ->
+    //   `drop_shadow_main` ONLY (never stencil volumes / `.kg2`).
+    // - Dark rooms with `shadow_dense != 0` -> `shadow_main` (stencil shadow volumes) ONLY.
+    let use_stencil_shadow = sh2gfw_use_stencil_shadow(ctx.is_dark_room, ctx.shadow_dense);
 
-    let (drop_enabled, _bg_env) = evaluate_runtime_shadow_pass(
-        &mut state.shadow_pass,
-        if has_pose { kg_opt } else { None },
-        chara_id,
-        stage_id,
-        room_id,
-        ctx.demo_id,
-        ctx.demo_frame,
-        ctx.angela_z_mm,
-        event_progress,
-        ctx.jms_spot_on,
-        ctx.has_active_spotlight_cone,
-        player_pos,
-        ground_y_mm,
-        ctx.cam_eye,
-        light_pos_mm,
-        drop_light_dir,
-    );
-
-    // Extrude secondary `.kg1` casters (companion Maria, active enemies, campaign NPCs, or drama
-    // cutscene cast; `sh2shd_add_char` `0x001a20b0`, `SH2-397`).
     let caster_params = CasterFrameParams {
         stage_id,
         room_id,
@@ -411,12 +389,27 @@ pub(super) fn sync_runtime_shadow_volumes(state: &mut AppState, ctx: ShadowPassC
         demo_frame: ctx.demo_frame,
         angela_z_mm: ctx.angela_z_mm,
         event_progress,
+        use_stencil_shadow,
+        draw_env: ctx.draw_env,
         jms_spot_on: ctx.jms_spot_on,
         has_active_spotlight_cone: ctx.has_active_spotlight_cone,
+        bg_spot_active: ctx.bg_spot_active,
         view_pos_mm: ctx.cam_eye,
         light_pos_mm,
         drop_light_dir,
     };
+
+    let (drop_enabled, _bg_env) = evaluate_runtime_shadow_pass(
+        &mut state.shadow_pass,
+        if has_pose { kg_opt } else { None },
+        chara_id,
+        player_pos,
+        ground_y_mm,
+        &caster_params,
+    );
+
+    // Extrude secondary `.kg1` casters (companion Maria, active enemies, campaign NPCs, or drama
+    // cutscene cast; `sh2shd_add_char` `0x001a20b0`, `SH2-397`).
     let total_casters = append_secondary_character_shadows(
         state,
         &caster_params,
@@ -424,10 +417,10 @@ pub(super) fn sync_runtime_shadow_volumes(state: &mut AppState, ctx: ShadowPassC
     );
     state.shadow_pass.last_char_caster_count = total_casters;
 
-    // `sh2gfw_ShadowControl_Main` (`0x00176ac0` lines 29–39): in dark rooms without a BG light,
-    // suppress `.kg2` BG stencil shadows when flashlight is off or `shadow_darkness == 2`.
+    // `sh2gfw_ShadowControl_Main` (`0x00176ac0:29-39`): in dark rooms without a BG light,
+    // suppress `.kg2` BG stencil shadows when flashlight is off or `shadow_dense == 2` (`rr71`).
     if use_stencil_shadow
-        && (!ctx.jms_spot_on || ctx.shadow_darkness == 2)
+        && (!ctx.jms_spot_on || ctx.shadow_dense == 2)
         && check_bg_light_exist(stage_id, room_id) == 9
     {
         state.shadow_pass.shadow_off.bg_shadow_off();
@@ -463,6 +456,7 @@ pub(super) fn sync_runtime_shadow_volumes(state: &mut AppState, ctx: ShadowPassC
                     view_pos_mm: ctx.cam_eye,
                     light_pos_mm,
                     light_dir: bg_light_dir,
+                    spot_outer_cos: ctx.spot_uniforms.color_outer[3],
                 },
                 &sp.shadow_off,
                 &mut sp.scratch,

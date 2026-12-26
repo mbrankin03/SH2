@@ -44,7 +44,10 @@ pub fn sh2shd_get_shadow_env_bg(
             if let Some(found) = lookup_table(&AP_ENV, room_id) {
                 env = found;
             }
-            if (room_id == 0x2a && event_progress < 5 && !jms_spot_on) || room_id == 6 {
+            // Prototype-vs-retail drift: retail `sh2pc.exe` `FUN_005abed0` (`0x005abed0:5380-5393`)
+            // removed `SLUS_202.28`'s `room_id == 6` (`ap06`) `0x29a` suppression so `ap06.kg2`
+            // casts shadows normally, retaining only the `room_id == 0x2a` pre-flashlight gate.
+            if room_id == 0x2a && event_progress < 5 && !jms_spot_on {
                 env.flag = 0x29a;
             }
         }
@@ -52,8 +55,18 @@ pub fn sh2shd_get_shadow_env_bg(
             if let Some(found) = lookup_table(&HP_ENV, room_id) {
                 env = found;
             }
-            if room_id == 0x96 && jms_pos_z_mm > -222_800.0 {
-                env.flag = 999;
+            // Prototype-vs-retail drift: retail `sh2pc.exe` `FUN_005abed0` (`0x005abed0:5396-5434`)
+            // added `0x25` (`hp37`), `0xae`, `0xc2` (`flag = 999`), `0x49` (`8000.0`), and `0xbe`
+            // (`flag = 999`, `8000.0`).
+            match room_id {
+                0x25 | 0xae | 0xc2 => env.flag = 999,
+                0x49 => env.dist_mm = 8000.0,
+                0xbe => {
+                    env.flag = 999;
+                    env.dist_mm = 8000.0;
+                }
+                0x96 if jms_pos_z_mm > -222_800.0 => env.flag = 999,
+                _ => {}
             }
         }
         0xb => {

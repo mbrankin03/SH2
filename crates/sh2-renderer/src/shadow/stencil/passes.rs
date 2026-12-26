@@ -36,6 +36,8 @@ impl StencilShadowPipeline {
             camera_bind_group,
             darken_bind_group,
             maps,
+            &[],
+            &[],
             vis_filter,
             volume_buffer,
             volume_vertex_count,
@@ -43,7 +45,9 @@ impl StencilShadowPipeline {
         );
     }
 
-    /// Multi-tile variant of [`Self::encode_stencil_volume_pass`] (`SH2-183`).
+    /// Multi-tile variant of [`Self::encode_stencil_volume_pass`] (`SH2-183`), also priming
+    /// `stencil_depth_view` with opaque skeletal meshes (`SH2-406`) when `skeletal_meshes` is
+    /// non-empty (`Check_DrawOrder == CharacterBeforeShadow`).
     #[allow(clippy::too_many_arguments)]
     pub fn encode_stencil_volume_pass_multi(
         &self,
@@ -53,6 +57,8 @@ impl StencilShadowPipeline {
         camera_bind_group: &wgpu::BindGroup,
         darken_bind_group: &wgpu::BindGroup,
         maps: &[crate::MapDrawItem<'_>],
+        skeletal_meshes: &[crate::SkeletalDrawItem<'_>],
+        skeletal_bone_bind_groups: &[wgpu::BindGroup],
         vis_filter: Option<&sh2_core::events::stageparts::MapPartVisibilityFilter>,
         volume_buffer: &wgpu::Buffer,
         volume_vertex_count: u32,
@@ -62,7 +68,7 @@ impl StencilShadowPipeline {
             return;
         }
 
-        // Pass A: Depth prepass + Z-fail stencil counting
+        // Pass A: Depth prepass (static maps + opaque skeletal meshes) + Z-fail stencil counting
         {
             let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("PS2 Stencil Shadow Volume Count Pass"),
@@ -89,6 +95,12 @@ impl StencilShadowPipeline {
                 maps,
                 vis_filter,
                 frustum,
+            );
+            self.encode_depth_prepass_skeletal(
+                &mut rpass,
+                camera_bind_group,
+                skeletal_meshes,
+                skeletal_bone_bind_groups,
             );
 
             let byte_len =
@@ -183,6 +195,52 @@ impl StencilShadowPipeline {
         }
     }
 
+    /// Renders opaque skeletal character/FPS-hand meshes into `stencil_depth_view` (`SH2-406`)
+    /// so Z-fail stencil shadow volumes behind characters/foreground FPS hands never paint over
+    /// foreground skeletal pixels (`Draw_Character_And_Shadow` `0x001a0500` hardware Z-buffer).
+    fn encode_depth_prepass_skeletal<'a>(
+        &'a self,
+        rpass: &mut wgpu::RenderPass<'a>,
+        camera_bind_group: &'a wgpu::BindGroup,
+        skeletal_meshes: &'a [crate::SkeletalDrawItem<'a>],
+        skeletal_bone_bind_groups: &'a [wgpu::BindGroup],
+    ) {
+        if skeletal_meshes.is_empty() {
+            return;
+        }
+        let mut bound = false;
+        for (i, (mesh, matrices, _)) in skeletal_meshes.iter().enumerate() {
+            let is_reflected = crate::scene::skeletal_pass::is_reflected_skin_matrices(matrices);
+            let has_opaque = mesh.primitives.iter().any(|p| {
+                !p.is_transparent && p.draw_range(mesh.player_visibility, is_reflected).is_some()
+            });
+            if !has_opaque {
+                continue;
+            }
+            if !bound {
+                rpass.set_pipeline(&self.skeletal_depth_prepass_pipeline);
+                rpass.set_bind_group(0, camera_bind_group, &[]);
+                bound = true;
+            }
+            let bone_bg = skeletal_bone_bind_groups.get(i).unwrap_or(if is_reflected {
+                &mesh.mirror_bone_bind_group
+            } else {
+                &mesh.bone_bind_group
+            });
+            rpass.set_bind_group(1, bone_bg, &[]);
+            rpass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
+            rpass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+            for prim in &mesh.primitives {
+                if prim.is_transparent {
+                    continue;
+                }
+                if let Some(range) = prim.draw_range(mesh.player_visibility, is_reflected) {
+                    rpass.draw_indexed(range, 0, 0..1);
+                }
+            }
+        }
+    }
+
     /// Encodes Z-fail stencil counting, extracts the binary stencil mask into `mask_view`, and
     /// executes the PS2 4-pass ping-pong soft shadow blur + dual GS composite mode
     /// (`SLUS_202.28` `shdw_shadow_filter_main` `0x001767e0`, `sh2gfw_Set_FilterData` `0x00175f90`).
@@ -222,6 +280,8 @@ impl StencilShadowPipeline {
             camera_bind_group,
             darken_bind_group,
             maps,
+            &[],
+            &[],
             vis_filter,
             volume_buffer,
             volume_vertex_count,
@@ -229,7 +289,9 @@ impl StencilShadowPipeline {
         );
     }
 
-    /// Multi-tile variant of [`Self::encode_soft_stencil_blur_pass`] (`SH2-183`).
+    /// Multi-tile variant of [`Self::encode_soft_stencil_blur_pass`] (`SH2-183`), also priming
+    /// `stencil_depth_view` with opaque skeletal meshes (`SH2-406`) when `skeletal_meshes` is
+    /// non-empty (`Check_DrawOrder == CharacterBeforeShadow`).
     #[allow(clippy::too_many_arguments)]
     pub fn encode_soft_stencil_blur_pass_multi(
         &self,
@@ -243,6 +305,8 @@ impl StencilShadowPipeline {
         camera_bind_group: &wgpu::BindGroup,
         darken_bind_group: &wgpu::BindGroup,
         maps: &[crate::MapDrawItem<'_>],
+        skeletal_meshes: &[crate::SkeletalDrawItem<'_>],
+        skeletal_bone_bind_groups: &[wgpu::BindGroup],
         vis_filter: Option<&sh2_core::events::stageparts::MapPartVisibilityFilter>,
         volume_buffer: &wgpu::Buffer,
         volume_vertex_count: u32,
@@ -252,7 +316,7 @@ impl StencilShadowPipeline {
             return;
         }
 
-        // Pass A: Depth prepass + Z-fail stencil counting
+        // Pass A: Depth prepass (static maps + opaque skeletal meshes) + Z-fail stencil counting
         {
             let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("PS2 Soft Stencil Shadow Volume Count Pass"),
@@ -279,6 +343,12 @@ impl StencilShadowPipeline {
                 maps,
                 vis_filter,
                 frustum,
+            );
+            self.encode_depth_prepass_skeletal(
+                &mut rpass,
+                camera_bind_group,
+                skeletal_meshes,
+                skeletal_bone_bind_groups,
             );
 
             let byte_len =

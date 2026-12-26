@@ -15,6 +15,7 @@
 use glam::{Mat4, Vec3};
 use sh2_assets::formats::kg::{KgFile, KgPart};
 
+use super::bg_extrude::{extrude_kg2_part_into, BgPartExtrudeContext, SHADOW_ENV_FLAG_SUPPRESS};
 use super::outdoor_parallel::{
     OUTDOOR_STRIP_TYPE3_MIN_EXTRUDE_MM, OUTDOOR_STRIP_TYPE4_MIN_EXTRUDE_MM,
 };
@@ -22,7 +23,7 @@ use super::shadow_env::{
     sh2shd_get_demo_shadow_env_for_bg, sh2shd_get_shadow_env_bg, ShadowEnvEntry,
 };
 use super::shadow_off::ShadowOffWork;
-use super::volume::{extrude_part_triangles, ShadowVolumeScratch, ShadowVolumeVertex};
+use super::volume::{ShadowVolumeScratch, ShadowVolumeVertex};
 
 /// Maximum simultaneous `.kg2` background shadow maps registered per frame
 /// (`SLUS_202.28` `sh2shd_add_map` `0x001a2990:453`: `if (_DAT_011254c0 < 4)`).
@@ -110,6 +111,9 @@ pub struct BgShadowBuildInput<'a> {
     pub light_pos_mm: Vec3,
     /// Active light forward direction (unit vector pointing away from the light source).
     pub light_dir: Vec3,
+    /// Spotlight outer cone cosine (`spot_uniforms.color_outer[3]`, used by `FUN_00444960`
+    /// cone culling when `is_spotlight == true` and `bg_env.flag != 999`).
+    pub spot_outer_cos: f32,
 }
 
 /// Summary returned by [`build_bg_kg2_shadow_volumes`].
@@ -147,7 +151,10 @@ pub fn build_bg_kg2_shadow_volumes(
         )
     };
 
-    if !shadow_off.bg_shadow_enabled || input.kg2_maps.is_empty() {
+    if !shadow_off.bg_shadow_enabled
+        || bg_env.flag == SHADOW_ENV_FLAG_SUPPRESS
+        || input.kg2_maps.is_empty()
+    {
         return BgShadowBuildResult {
             bg_env,
             maps_processed: 0,
@@ -212,15 +219,17 @@ pub fn build_bg_kg2_shadow_volumes(
                 Mat4::IDENTITY
             };
             let before = stencil_out.len();
-            extrude_part_triangles(
-                part,
-                mat,
-                effective_light_pos,
-                extrude_dist,
-                |strip_type| bg_kg2_strip_enabled(strip_type, input.is_spotlight, spot_cam_angle),
-                scratch,
-                stencil_out,
-            );
+            let part_ctx = BgPartExtrudeContext {
+                light_pos_mm: effective_light_pos,
+                light_dir: parallel_dir,
+                view_pos_mm: input.view_pos_mm,
+                is_spotlight: input.is_spotlight,
+                spot_cam_angle,
+                spot_outer_cos: input.spot_outer_cos,
+                env_flag: bg_env.flag,
+                extrude_dist_mm: extrude_dist,
+            };
+            extrude_kg2_part_into(part, mat, &part_ctx, scratch, stencil_out);
             if stencil_out.len() > before {
                 parts_extruded += 1;
             }
@@ -290,6 +299,7 @@ mod tests {
                 view_pos_mm: Vec3::new(0.0, -1500.0, 1000.0),
                 light_pos_mm: Vec3::new(0.0, -2000.0, 0.0),
                 light_dir: Vec3::new(0.0, 0.0, 1.0),
+                spot_outer_cos: 0.707,
             },
             &shadow_off,
             &mut scratch,
@@ -318,6 +328,7 @@ mod tests {
                 view_pos_mm: Vec3::new(0.0, -1500.0, 1000.0),
                 light_pos_mm: Vec3::new(0.0, -2000.0, 0.0),
                 light_dir: Vec3::new(0.0, 0.0, 1.0),
+                spot_outer_cos: 0.707,
             },
             &shadow_off_suppressed,
             &mut scratch,

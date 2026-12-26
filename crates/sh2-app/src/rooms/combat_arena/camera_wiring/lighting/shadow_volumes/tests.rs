@@ -65,24 +65,24 @@ fn runtime_shadow_pass_applies_bg_env_and_shadow_off_rules() {
     // Stage 10 (Hospital), Room 0x96 with jms_z > -222_800.0:
     // - `sh2shd_get_shadow_env_bg` sets `flag = 999`
     // - `sh2shd_shadow_off` suppresses static object 8 in room 0x96
-    let (drop_enabled, bg_env) = evaluate_runtime_shadow_pass(
-        &mut shadow_pass,
-        Some(&kg),
-        0x100,
-        10,
-        0x96,
-        0,
-        0.0,
-        0.0,
-        0,
-        true,
-        true,
-        pos,
-        0.0,
-        Vec3::new(0.0, -1500.0, -218_000.0),
-        Vec3::new(500.0, -2000.0, -219_000.0),
-        Vec3::Y,
-    );
+    let params_hp96 = CasterFrameParams {
+        stage_id: 10,
+        room_id: 0x96,
+        demo_id: 0,
+        demo_frame: 0.0,
+        angela_z_mm: 0.0,
+        event_progress: 0,
+        use_stencil_shadow: true,
+        draw_env: None,
+        jms_spot_on: true,
+        has_active_spotlight_cone: true,
+        bg_spot_active: false,
+        view_pos_mm: Vec3::new(0.0, -1500.0, -218_000.0),
+        light_pos_mm: Vec3::new(500.0, -2000.0, -219_000.0),
+        drop_light_dir: Vec3::Y,
+    };
+    let (drop_enabled, bg_env) =
+        evaluate_runtime_shadow_pass(&mut shadow_pass, Some(&kg), 0x100, pos, 0.0, &params_hp96);
     assert!(drop_enabled);
     assert_eq!(bg_env.flag, 999);
     assert!(shadow_pass.shadow_off.is_map_obj_off(0x96, 8));
@@ -90,24 +90,15 @@ fn runtime_shadow_pass_applies_bg_env_and_shadow_off_rules() {
     assert!(!shadow_pass.drop_verts_scratch.is_empty());
 
     // Cutscene demo 0x0d (`sh2shd_demo_shadow_off` `0x0027fd60`): suppresses all parts of James `0x103`
-    let _ = evaluate_runtime_shadow_pass(
-        &mut shadow_pass,
-        Some(&kg),
-        0x103,
-        9,
-        0x01,
-        0x0d,
-        100.0,
-        0.0,
-        0,
-        true,
-        true,
-        pos,
-        0.0,
-        Vec3::new(0.0, -1500.0, -218_000.0),
-        Vec3::new(500.0, -2000.0, -219_000.0),
-        Vec3::Y,
-    );
+    let params_demo_d = CasterFrameParams {
+        stage_id: 9,
+        room_id: 0x01,
+        demo_id: 0x0d,
+        demo_frame: 100.0,
+        ..params_hp96
+    };
+    let _ =
+        evaluate_runtime_shadow_pass(&mut shadow_pass, Some(&kg), 0x103, pos, 0.0, &params_demo_d);
     let res = shadow_pass
         .last_character_result
         .as_ref()
@@ -132,24 +123,24 @@ fn sh2_397_event_progress_propagates_to_ap_room_2a_shadow_env_and_jms_gate() {
 
     // Stage 9 (Apartments), Room 0x2a, flashlight OFF (`jms_spot_on = false`):
     // - `event_progress < 5` -> `bg_env.flag == 0x29a` and James `shadow_type = 9` (all suppressed)
-    let (_, bg_early) = evaluate_runtime_shadow_pass(
-        &mut shadow_pass,
-        Some(&kg),
-        0x100,
-        9,
-        0x2a,
-        0,
-        0.0,
-        0.0,
-        4,
-        false,
-        false,
-        pos,
-        0.0,
-        Vec3::new(0.0, -1500.0, 2000.0),
-        Vec3::new(0.0, -2000.0, 500.0),
-        Vec3::Y,
-    );
+    let params_early = CasterFrameParams {
+        stage_id: 9,
+        room_id: 0x2a,
+        demo_id: 0,
+        demo_frame: 0.0,
+        angela_z_mm: 0.0,
+        event_progress: 4,
+        use_stencil_shadow: true,
+        draw_env: None,
+        jms_spot_on: false,
+        has_active_spotlight_cone: false,
+        bg_spot_active: false,
+        view_pos_mm: Vec3::new(0.0, -1500.0, 2000.0),
+        light_pos_mm: Vec3::new(0.0, -2000.0, 500.0),
+        drop_light_dir: Vec3::Y,
+    };
+    let (_, bg_early) =
+        evaluate_runtime_shadow_pass(&mut shadow_pass, Some(&kg), 0x100, pos, 0.0, &params_early);
     assert_eq!(bg_early.flag, 0x29a);
     assert!(
         shadow_pass
@@ -159,25 +150,14 @@ fn sh2_397_event_progress_propagates_to_ap_room_2a_shadow_env_and_jms_gate() {
         "Stage 9 Room 0x2a with event_progress=4 and flashlight off must suppress James shadow"
     );
 
-    // - `event_progress == 5` -> gate lifts (`bg_env.flag != 0x29a`, James casts shadow)
-    let (_, bg_after) = evaluate_runtime_shadow_pass(
-        &mut shadow_pass,
-        Some(&kg),
-        0x100,
-        9,
-        0x2a,
-        0,
-        0.0,
-        0.0,
-        5,
-        false,
-        false,
-        pos,
-        0.0,
-        Vec3::new(0.0, -1500.0, 2000.0),
-        Vec3::new(0.0, -2000.0, 500.0),
-        Vec3::Y,
-    );
+    // - `event_progress == 5` -> gate lifts (`bg_env.flag != 0x29a`, James casts shadow from
+    //   `map_shadow_light_override(9, 0x2a, false)` mannequin flashlight!)
+    let params_after = CasterFrameParams {
+        event_progress: 5,
+        ..params_early
+    };
+    let (_, bg_after) =
+        evaluate_runtime_shadow_pass(&mut shadow_pass, Some(&kg), 0x100, pos, 0.0, &params_after);
     assert_ne!(bg_after.flag, 0x29a);
     assert!(
         shadow_pass
@@ -236,6 +216,7 @@ fn sh2_397_kg2_path_resolution_and_retail_ap06_rr01_extrusion() {
             view_pos_mm: light_pos + Vec3::new(0.0, 0.0, 800.0),
             light_pos_mm: light_pos,
             light_dir: Vec3::new(0.0, 0.0, -1.0),
+            spot_outer_cos: 0.707,
         },
         &shadow_off,
         &mut scratch,
@@ -266,8 +247,11 @@ fn sh2_397_multi_caster_enemy_and_npc_kg1_append_vertices() {
         demo_frame: 0.0,
         angela_z_mm: 0.0,
         event_progress: 0,
+        use_stencil_shadow: true,
+        draw_env: None,
         jms_spot_on: true,
         has_active_spotlight_cone: true,
+        bg_spot_active: false,
         view_pos_mm: Vec3::new(0.0, -1500.0, 2000.0),
         light_pos_mm: Vec3::new(300.0, -1800.0, 1200.0),
         drop_light_dir: Vec3::new(-0.1, 1.0, -0.1).normalize(),
@@ -368,4 +352,110 @@ fn sh2ee_room312_and_attic_shadow_suppression_respects_vanilla_gate() {
     assert!(!should_suppress_sh2ee_room_shadow(
         "ap18", 0x13, 0x0E, 0.0, 0.0, true
     ));
+}
+
+#[test]
+fn sh2_406_ps193_drop_only_hp37_flashlight_off_and_ru73_mry_yarinaoshi_a_wiring() {
+    let kg = synthetic_james_kg1();
+    let pose = identity_pose_64();
+    let mut sp = RuntimeShadowPassState::default();
+
+    // 1. `ps193` (`PS[17]`, `+0x09 = 1`, `+0x0E = 0`): `sh2gfw_use_stencil_shadow` MUST be `false`
+    //    (drop shadow only, never `.kg2` / stencil volumes), and drop shadow still emits cleanly.
+    let ps193_env = *sh2_core::lighting::lookup_draw_env("PS", 193).expect("ps193 DrawEnvData");
+    assert_eq!(ps193_env.shadow_darkness, 1);
+    assert_eq!(ps193_env.shadow_dense, 0);
+    assert!(!sh2gfw_use_stencil_shadow(true, ps193_env.shadow_dense));
+
+    let ps_pos = Vec3::new(-18_000.0, 0.0, 20_000.0);
+    build_world_bone_matrices_col_major(ps_pos, 0.0, &pose, &mut sp.bone_matrices_scratch);
+    let ps_params = CasterFrameParams {
+        stage_id: 0xb,
+        room_id: 0xc1,
+        demo_id: 0,
+        demo_frame: 0.0,
+        angela_z_mm: 0.0,
+        event_progress: 0,
+        use_stencil_shadow: sh2gfw_use_stencil_shadow(true, ps193_env.shadow_dense),
+        draw_env: Some(ps193_env),
+        jms_spot_on: false,
+        has_active_spotlight_cone: false,
+        bg_spot_active: false,
+        view_pos_mm: ps_pos + Vec3::new(0.0, -1500.0, 1500.0),
+        light_pos_mm: ps_pos + Vec3::new(0.0, -1200.0, 0.0),
+        drop_light_dir: sh2shd_drop_shadow_light_dir(0),
+    };
+    let (drop_enabled, _) =
+        evaluate_runtime_shadow_pass(&mut sp, Some(&kg), 0x100, ps_pos, 0.0, &ps_params);
+    assert!(drop_enabled);
+    assert!(
+        sp.stencil_verts_scratch.is_empty(),
+        "ps193 must emit 0 stencil verts"
+    );
+    assert!(
+        !sp.drop_verts_scratch.is_empty(),
+        "ps193 must emit drop shadow verts"
+    );
+
+    // 2. `hp37` (dark room, `shadow_dense = -1`, flashlight OFF, 0 room point lights):
+    //    James's `.kg1` MUST resolve to `type = 9` and emit ZERO stencil vertices.
+    let hp37_env = *sh2_core::lighting::lookup_draw_env("HP", 37).expect("hp37 DrawEnvData");
+    assert!(sh2gfw_use_stencil_shadow(true, hp37_env.shadow_dense));
+    let hp_params = CasterFrameParams {
+        stage_id: 10,
+        room_id: 37,
+        use_stencil_shadow: true,
+        draw_env: Some(hp37_env),
+        ..ps_params
+    };
+    let _ = evaluate_runtime_shadow_pass(&mut sp, Some(&kg), 0x100, ps_pos, 0.0, &hp_params);
+    assert!(
+        sp.stencil_verts_scratch.is_empty(),
+        "hp37 with flashlight OFF and no room shadow light must emit 0 stencil verts"
+    );
+
+    // 3. `ru73` `mry_yarinaoshi_a` (`demo_no = 88 = 0x58`): Mary suspended at `Y = -16800`
+    //    must project her drop shadow onto `ground_y - 16.0 = -15995.0 - 16.0 = -16011.0`,
+    //    NOT floating around her waist!
+    let mary_pos = Vec3::new(0.0, -16_800.0, 0.0);
+    build_world_bone_matrices_col_major(mary_pos, 0.0, &pose, &mut sp.bone_matrices_scratch);
+    sp.drop_verts_scratch.clear();
+    sp.stencil_verts_scratch.clear();
+    let ru73_params = CasterFrameParams {
+        stage_id: 0xd,
+        room_id: 73,
+        demo_id: 0x58,
+        demo_frame: 120.0,
+        angela_z_mm: 0.0,
+        event_progress: 0,
+        use_stencil_shadow: false,
+        draw_env: None,
+        jms_spot_on: false,
+        has_active_spotlight_cone: false,
+        bg_spot_active: false,
+        view_pos_mm: Vec3::new(0.0, -17_000.0, 2000.0),
+        light_pos_mm: Vec3::ZERO,
+        drop_light_dir: sh2shd_drop_shadow_light_dir(0x58),
+    };
+    let _ = append_character_caster(
+        &kg,
+        &sp.bone_matrices_scratch,
+        0x109,
+        0,
+        mary_pos,
+        -16_800.0, // bad waist-height floor sample that caused the halo before SH2-406
+        &ru73_params,
+        &mut sp.shadow_off,
+        &mut sp.scratch,
+        &mut sp.stencil_verts_scratch,
+        &mut sp.drop_verts_scratch,
+    );
+    assert!(!sp.drop_verts_scratch.is_empty());
+    for v in &sp.drop_verts_scratch {
+        assert!(
+            (v.position[1] - (-16_011.0)).abs() < 1e-3,
+            "mry_yarinaoshi_a drop shadow must project to -16011.0 mm, got {}",
+            v.position[1]
+        );
+    }
 }

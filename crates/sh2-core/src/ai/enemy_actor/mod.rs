@@ -27,7 +27,7 @@ use crate::ai::ActiveEnemy;
 use crate::combat::attack_list::{AttackSpec, HyperSprayColor};
 use crate::combat::enemy_attack::EnemyAttackWork;
 use crate::combat::hitboxes::CombatHitbox;
-use glam::Vec3;
+use glam::{Mat4, Vec3};
 
 mod anim_and_motion;
 mod boss_damage;
@@ -63,6 +63,10 @@ pub struct EnemyActor {
     /// Post-death camera timer in seconds (`SubCharacter+0x134`, `0.0..=10.0` s; updated by
     /// `vcSetAllNpcDeadTimer` `SLUS_202.28` `0x001962a0` `view/vc_main.c:447-474`).
     pub camera_dead_timer_secs: f32,
+    /// Most recently evaluated column-major world-space skeletal bone matrices (populated by
+    /// `evaluate_enemy_skinning`) for bone-driven attack rays (`shGetEnemyAttackStartPos`
+    /// `SLUS_202.28` `0x00122150`, e.g. Pyramid Head Great Knife bone `36`, Abstract Daddy bone `14`).
+    pub world_bone_matrices: Vec<Mat4>,
     /// Animation controller for species that do not store one directly on their inner controller.
     fallback_anim: CreatureAnimationController,
 }
@@ -97,6 +101,7 @@ impl EnemyActor {
             maria_attack_work: EnemyAttackWork::default(),
             lie_dir: 0,
             camera_dead_timer_secs: 0.0,
+            world_bone_matrices: Vec::new(),
             fallback_anim,
         }
     }

@@ -12,6 +12,7 @@ mod assets;
 mod input;
 mod map_open;
 mod render;
+mod render_examine;
 mod render_memo;
 mod save_load;
 #[cfg(test)]
@@ -100,6 +101,17 @@ pub(crate) struct InGameMenuState {
     pub(crate) cached_item_atlas: Option<(usize, usize, Vec<u8>)>,
     /// Cached decoded close-up examine `.tex` `(item_id, coin_side, width, height, rgba)`.
     pub(crate) cached_examine_tex: Option<(u8, u8, usize, usize, Vec<u8>)>,
+    /// GPU-cached fullscreen examine backdrop `(item_id, coin_side, width, height, bind_group,
+    /// uniform_buffer)` (`SH2-410`, `examine_main` `0x001d3a00`) so `p_letterm.tex` dimming
+    /// (`128 -> 69`) and fade transitions run at full GPU frame rate without 4K CPU resampling.
+    pub(crate) cached_examine_backdrop_gpu: Option<(
+        u8,
+        u8,
+        usize,
+        usize,
+        std::sync::Arc<wgpu::BindGroup>,
+        wgpu::Buffer,
+    )>,
     /// Game Over screen state (`GameoverMain` `0x001c4c70`).
     pub gameover: sh2_ui::GameOverScreen,
     /// Low-Health Red Cross Icon state (`sh2pc.exe` `0x00476280`).
@@ -150,6 +162,15 @@ impl InGameMenuState {
             || self.save_load.is_some()
     }
 
+    /// Releases GPU backdrop bind groups created against [`crate::state::AppState::blitter`] so
+    /// recreating `SurfaceBlitter` (e.g. HDR swapchain toggle or Android surface resume) cleanly
+    /// re-uploads backdrops against the new bind group layout (`SH2-410`).
+    pub(crate) fn invalidate_gpu_backdrops(&mut self) {
+        self.cached_memo_backdrop_gpu = None;
+        self.cached_savebg_gpu = None;
+        self.cached_examine_backdrop_gpu = None;
+    }
+
     /// Releases all cached decoded menu textures (including the 64 MiB SH2:EE `itemmenu2.tex`
     /// atlas and low-health red cross) so VRAM/RAM is reclaimed on room exit and live texture
     /// quality changes reload at the new tier (`SH2-294`).
@@ -167,8 +188,8 @@ impl InGameMenuState {
         self.cached_map_marks = None;
         self.cached_map_cursor = None;
         self.cached_memo_backdrop = None;
-        self.cached_memo_backdrop_gpu = None;
         self.cached_memo_layer = None;
+        self.invalidate_gpu_backdrops();
     }
 
     /// Closes all single-screen in-game menus cleanly (e.g. when returning to Main Menu)

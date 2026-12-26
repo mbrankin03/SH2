@@ -1,0 +1,148 @@
+use super::*;
+use sh2_assets::formats::kg::{KgBoundingSphere, KgPart, KgStrip, KgStripGeometry};
+
+fn single_quad_kg() -> KgFile {
+    KgFile {
+        header_flags: 0,
+        header_type: 0,
+        parts: vec![KgPart {
+            bone_or_object_id: 0,
+            bounding_sphere: KgBoundingSphere::default(),
+            world_matrix: Mat4::IDENTITY.to_cols_array_2d(),
+            strips: vec![KgStrip {
+                vertex_count: 4,
+                strip_type: 4,
+                bounding_sphere: KgBoundingSphere::default(),
+                geometry: KgStripGeometry::PlanarPolygon {
+                    normal: [0.0, 0.0, 1.0],
+                    vertices: vec![
+                        [-100, -100, 0],
+                        [100, -100, 0],
+                        [100, 100, 0],
+                        [-100, 100, 0],
+                    ],
+                },
+            }],
+        }],
+    }
+}
+
+#[test]
+fn extrude_kg1_produces_closed_volume_with_caps_and_sides() {
+    let kg = single_quad_kg();
+    let mats = [Mat4::IDENTITY.to_cols_array_2d()];
+    let verts = extrude_kg1_stencil_volume(&kg, &mats, Vec3::new(0.0, 0.0, 1000.0), 5000.0);
+    // 2 front-cap tris + 2 back-cap tris + 4 silhouette edges * 2 tris = 12 tris = 36 verts
+    assert_eq!(verts.len(), 36);
+    assert!(verts.iter().all(|v| v.position[2] <= 1.0));
+}
+
+#[test]
+fn flatten_kg1_drop_shadow_projects_onto_floor_plane() {
+    let kg = single_quad_kg();
+    let mats = [Mat4::IDENTITY.to_cols_array_2d()];
+    let verts = flatten_kg1_drop_shadow(&kg, &mats, 500.0, Vec3::new(0.0, 1.0, 0.0));
+    assert_eq!(verts.len(), 6);
+    for v in &verts {
+        assert!((v.position[1] - (500.0 - DROP_SHADOW_FLOOR_BIAS_MM)).abs() < 1e-3);
+    }
+    assert_eq!(DROP_SHADOW_FLOOR_BIAS_MM, 10.0);
+    assert_eq!(PC_DROP_SHADOW_FLOOR_BIAS_MM, 16.0);
+    assert_eq!(DEFAULT_BG_SHADOW_EXTRUDE_DIST_MM, 6_000.0);
+    assert_eq!(DEFAULT_CHR_SHADOW_EXTRUDE_DIST_MM, 4_000.0);
+}
+
+#[test]
+fn flatten_kg1_drop_shadow_with_pc_bias_places_ru73_mary_shadow_at_neg_16011() {
+    let kg = single_quad_kg();
+    let mats = [Mat4::from_translation(Vec3::new(0.0, -16_800.0, 0.0)).to_cols_array_2d()];
+    let verts = flatten_kg1_drop_shadow_with_bias(
+        &kg,
+        &mats,
+        -15_995.0,
+        Vec3::Y,
+        Some(0x109),
+        0x58,
+        &[],
+        PC_DROP_SHADOW_FLOOR_BIAS_MM,
+    );
+    assert_eq!(verts.len(), 6);
+    for v in &verts {
+        assert!(
+            (v.position[1] - (-16_011.0)).abs() < 1e-3,
+            "expected target_y = -15995.0 - 16.0 = -16011.0, got {}",
+            v.position[1]
+        );
+    }
+}
+
+#[test]
+fn flatten_kg1_drop_shadow_matches_unclamped_sce_vu0_drop_shadow_matrix() {
+    let kg = single_quad_kg();
+    let mats = [Mat4::IDENTITY.to_cols_array_2d()];
+    let light_dir = Vec3::new(1.0, 0.1, 0.0);
+    let dir = light_dir.normalize();
+    let floor_y = 5000.0;
+    let target_y = floor_y - DROP_SHADOW_FLOOR_BIAS_MM;
+    let verts = flatten_kg1_drop_shadow(&kg, &mats, floor_y, light_dir);
+    let expected_t = (target_y - (-100.0)) / dir.y;
+    let expected_x = -100.0 + dir.x * expected_t;
+    assert!(expected_t > 2500.0);
+    assert!((verts[0].position[0] - expected_x).abs() < 1e-2);
+    assert!((verts[0].position[1] - target_y).abs() < 1e-3);
+}
+
+#[test]
+fn extrude_dist_guard_rejects_non_positive_or_non_finite_and_preserves_small_positive() {
+    let kg = single_quad_kg();
+    let mats = [Mat4::IDENTITY.to_cols_array_2d()];
+    let light = Vec3::new(0.0, 0.0, 1000.0);
+
+    for bad in [0.0, -100.0, f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+        assert!(
+            extrude_kg1_stencil_volume(&kg, &mats, light, bad).is_empty(),
+            "kg1 must emit 0 verts for bad extrude_dist_mm={bad}"
+        );
+        assert!(
+            extrude_kg2_stencil_volume(&kg, light, bad).is_empty(),
+            "kg2 must emit 0 verts for bad extrude_dist_mm={bad}"
+        );
+    }
+
+    let small = extrude_kg1_stencil_volume(&kg, &mats, light, 100.0);
+    assert_eq!(small.len(), 36);
+    let min_z = small
+        .iter()
+        .map(|v| v.position[2])
+        .fold(f32::INFINITY, f32::min);
+    assert!(
+        min_z > -150.0 && min_z < -50.0,
+        "expected ~-100 mm extrusion without 500 mm clamp, got min_z={min_z}"
+    );
+}
+
+#[test]
+fn flatten_kg1_drop_shadow_fallback_matches_negated_slus_1871_slope() {
+    let kg = single_quad_kg();
+    let mats = [Mat4::IDENTITY.to_cols_array_2d()];
+    let floor_y = 1000.0;
+    let target_y = floor_y - DROP_SHADOW_FLOOR_BIAS_MM;
+
+    for degenerate_dir in [Vec3::ZERO, Vec3::new(1.0, 0.0, 0.0)] {
+        let verts = flatten_kg1_drop_shadow(&kg, &mats, floor_y, degenerate_dir);
+        assert_eq!(verts.len(), 6);
+        let dy = target_y - (-100.0);
+        let expected_x = -100.0 + (-0.1) * dy;
+        let expected_z = 0.0 + (-0.1) * dy;
+        assert!(
+            (verts[0].position[0] - expected_x).abs() < 1e-3,
+            "expected x={expected_x}, got {}",
+            verts[0].position[0]
+        );
+        assert!(
+            (verts[0].position[2] - expected_z).abs() < 1e-3,
+            "expected z={expected_z}, got {}",
+            verts[0].position[2]
+        );
+    }
+}

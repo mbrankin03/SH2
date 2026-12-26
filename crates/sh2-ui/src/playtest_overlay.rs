@@ -312,6 +312,7 @@ mod tests {
                 sim_ms: 1.25,
                 encode_3d_ms: 3.45,
                 hud_ui_ms: 0.15,
+                acquire_ms: 0.40,
                 submit_present_ms: 0.90,
             },
             present_mode: "AutoNoVsync".to_string(),

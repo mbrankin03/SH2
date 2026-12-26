@@ -1,5 +1,18 @@
 use super::*;
 
+/// Minimum walk animation fixed-point progress (`*(i32*)(work + 0x14) > 47999`, i.e. 20 walk frames
+/// at `0x960 = 2400`/frame) before Pyramid Head may initiate another attack in `enREDCanSeePlayer`
+/// (`SLUS_202.28` `0x0015f530:1126` / `sh2pc.exe` `0x004bf340`) and `enREDCtrlStair`
+/// (`SLUS_202.28` `0x0015e0a0:582`, retail PC `sh2pc.exe` `cmpl $0xbb80, 0x14(%esi)`).
+pub const RED_WALK_ATTACK_GATE_PROGRESS: f32 = 47_999.0;
+
+/// Full 30-frame `WALK` loop fixed-point progress (`30 * 0x960 = 72000`, `enAnimeExec` `0x001463e0`).
+const RED_WALK_LOOP_PROGRESS: f32 = 30.0 * 2400.0;
+
+/// Base `WALK` fixed-point progress rate at `walk_q12 = 4096` (`144000.0 * (1280.0 / 4096.0) = 45000.0`/s,
+/// `enAnimeExec` `SLUS_202.28` `0x001463e0` + `red_anim` `aid 5302` speed `1280` `0x0038c5f0`).
+const RED_WALK_PROGRESS_RATE_BASE: f32 = 144_000.0 * (1280.0 / 4096.0);
+
 impl PyramidHeadController {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn update_with_wall_source(
@@ -10,6 +23,7 @@ impl PyramidHeadController {
         wall_source: AiWallSource<'_>,
         forbidden: Option<&RoomForbiddenAreas>,
         path_sway_sample: f32,
+        player_no_damage: bool,
         dt: f32,
     ) {
         // `enREDCtrlAutomatic` (`SLUS_202.28` `0x0015d6d0` L168-176):
@@ -83,6 +97,7 @@ impl PyramidHeadController {
                 if notice != SensoryNotice::None {
                     self.state = RedState::Chase;
                     self.state_timer = 0.0;
+                    self.walk_anim_progress = 0.0;
                     self.path_state.init(self.yaw);
                 }
             }
@@ -106,13 +121,15 @@ impl PyramidHeadController {
                     };
                 self.turn_towards(steer_dir, rot_step);
                 self.anim_speed_q12 = walk_q12;
+                self.advance_walk_progress(walk_q12, dt);
 
-                // Exact `enREDCanSeePlayer` (`SLUS_202.28` `0x0015f530` / `sh2pc 0x004bf340`):
-                // Never attack through a wall (`enCheckPath2` must be clear):
-                // - Seize (`5`): boss stairwell && `dist < 500.0` && `|angle| < 30°` (`0.5235988`)
-                // - Shove (`4`, `0x34`): `dist < 500.0` && `-40° < signed_angle < +30°`
-                // - Cleave (`2`, `0x33`): `attack_count >= 3` && `dist < 1500.0` && `|angle| < 7°` (`0.12217305`)
-                // - Swing (`3`, `0x32`): `dist < 900.0` && `|angle| < 10°` (`0.17453292`)
+                // Exact `enREDCanSeePlayer` (`SLUS_202.28` `0x0015f530:1119-1155` / `sh2pc 0x004bf340`):
+                // Requires clear path (`enCheckPath2 < 0.0`), `!enCheckNoDamageHuman`, and
+                // `walk_anim_progress > 47999.0` (~20 walk frames) before attacking, in strict priority:
+                // 1. Seize (`5`, `0x35`): boss stairwell && `dist < 500.0` && `|angle| < 30°`
+                // 2. Cleave (`3`, `0x33`): `attack_count >= 3` && `dist < 1500.0` && `|angle| < 7°`
+                // 3. Swing (`2`, `0x32`): `dist < 900.0` && `|angle| < 10°`
+                // 4. Shove (`4`, `0x34`): `dist < 500.0` && `-40° < signed_angle < +30°`
                 let los_clear = wall_source.is_empty()
                     || check_path_ray_with_source(
                         self.position,
@@ -121,7 +138,10 @@ impl PyramidHeadController {
                         wall_source,
                         forbidden,
                     ) < 0.0;
-                if los_clear {
+                if los_clear
+                    && !player_no_damage
+                    && self.walk_anim_progress > RED_WALK_ATTACK_GATE_PROGRESS
+                {
                     let signed_angle = normalize_angle(target_dir - self.yaw);
                     let angle_diff = signed_angle.abs();
                     if self.is_boss_encounter
@@ -129,7 +149,28 @@ impl PyramidHeadController {
                         && angle_diff < std::f32::consts::FRAC_PI_6
                     {
                         self.active_attack_id = Some(RED_ATTACK_ID_SEIZE_PC);
+                        self.walk_anim_progress = 0.0;
                         self.state = RedState::Grab;
+                        self.sub_state = 0;
+                        self.state_timer = 0.0;
+                        return;
+                    }
+                    if self.attack_count >= 3 && dist < 1500.0 && angle_diff < 0.122_173_05 {
+                        self.active_attack_id = Some(RED_ATTACK_ID_CLEAVE_PC);
+                        self.attack_count = self.attack_count.saturating_add(1);
+                        self.walk_anim_progress = 0.0;
+                        self.anim_finished = false;
+                        self.state = RedState::Attack;
+                        self.sub_state = 0;
+                        self.state_timer = 0.0;
+                        return;
+                    }
+                    if dist < 900.0 && angle_diff < 0.174_532_92 {
+                        self.active_attack_id = Some(RED_ATTACK_ID_SWING_PC);
+                        self.attack_count = self.attack_count.saturating_add(1);
+                        self.walk_anim_progress = 0.0;
+                        self.anim_finished = false;
+                        self.state = RedState::Attack;
                         self.sub_state = 0;
                         self.state_timer = 0.0;
                         return;
@@ -140,24 +181,7 @@ impl PyramidHeadController {
                     {
                         self.active_attack_id = Some(RED_ATTACK_ID_SHOVE_PC);
                         self.attack_count = self.attack_count.saturating_add(1);
-                        self.anim_finished = false;
-                        self.state = RedState::Attack;
-                        self.sub_state = 0;
-                        self.state_timer = 0.0;
-                        return;
-                    }
-                    if self.attack_count >= 3 && dist < 1500.0 && angle_diff < 0.122_173_05 {
-                        self.active_attack_id = Some(RED_ATTACK_ID_CLEAVE_PC);
-                        self.attack_count = self.attack_count.saturating_add(1);
-                        self.anim_finished = false;
-                        self.state = RedState::Attack;
-                        self.sub_state = 0;
-                        self.state_timer = 0.0;
-                        return;
-                    }
-                    if dist < 900.0 && angle_diff < 0.174_532_92 {
-                        self.active_attack_id = Some(RED_ATTACK_ID_SWING_PC);
-                        self.attack_count = self.attack_count.saturating_add(1);
+                        self.walk_anim_progress = 0.0;
                         self.anim_finished = false;
                         self.state = RedState::Attack;
                         self.sub_state = 0;
@@ -172,12 +196,14 @@ impl PyramidHeadController {
                     if target.position.z > -99_300.0 {
                         self.state = RedState::Stairs;
                         self.sub_state = 0;
+                        self.walk_anim_progress = 0.0;
                         self.state_timer = 0.0;
                         return;
                     }
                     if self.position.z > -99_300.0 && target.position.z < -99_300.0 {
                         self.state = RedState::Stairs;
                         self.sub_state = if self.position.x > 99_200.0 { 5 } else { 6 };
+                        self.walk_anim_progress = 0.0;
                         self.state_timer = 0.0;
                         return;
                     }
@@ -204,6 +230,7 @@ impl PyramidHeadController {
                 if self.anim_finished || self.state_timer >= 18.0 {
                     self.anim_finished = false;
                     self.active_attack_id = None;
+                    self.walk_anim_progress = 0.0;
                     self.state = if self.is_boss_encounter && self.stats.health <= 0.0 {
                         RedState::Leave
                     } else {
@@ -235,24 +262,32 @@ impl PyramidHeadController {
             }
 
             RedState::Stairs => {
-                // `enREDCtrlStair` (`SLUS 0x0015e0a0`): traverses `ap_boss_point[0..3]`.
+                // `enREDCtrlStair` (`SLUS 0x0015e0a0` / `sh2pc 0x004c0010..0x004c037c`):
+                // traverses `ap_boss_point[0..3]` and gates stair swings on `47999 < walk_anim_progress`
+                // (`cmpl $0xbb80, 0x14(%esi)` at `sh2pc 0x004c0262`) + `!enCheckNoDamageHuman`.
                 if target.position.z < -99_400.0 && self.sub_state < 5 {
                     self.state = RedState::Chase;
                     self.sub_state = 0;
+                    self.walk_anim_progress = 0.0;
                     self.state_timer = 0.0;
                     return;
                 }
+                self.anim_speed_q12 = walk_q12;
+                self.advance_walk_progress(walk_q12, dt);
                 if self.sub_state < 4
+                    && !player_no_damage
                     && dist < 1500.0
                     && normalize_angle(target_dir - self.yaw).abs() < 0.122_173_05
+                    && self.walk_anim_progress > RED_WALK_ATTACK_GATE_PROGRESS
                 {
-                    // `enREDCtrlStair` (`SLUS 0x0015e0a0`): swing (`50`) if `attack_count < 3`, else cleave (`51`).
+                    // `enREDCtrlStair` (`SLUS 0x0015e0a0:583-590`): swing (`50`) if `attack_count < 3`, else cleave (`51`).
                     self.active_attack_id = Some(if self.attack_count >= 3 {
                         RED_ATTACK_ID_CLEAVE_PC
                     } else {
                         RED_ATTACK_ID_SWING_PC
                     });
                     self.attack_count = self.attack_count.saturating_add(1);
+                    self.walk_anim_progress = 0.0;
                     self.anim_finished = false;
                     self.state = RedState::Attack;
                     self.sub_state = 0;
@@ -272,9 +307,9 @@ impl PyramidHeadController {
                 let wdx = wp.x - self.position.x;
                 let wdz = wp.z - self.position.z;
                 let wdist = (wdx * wdx + wdz * wdz).sqrt();
-                self.turn_towards(wdx.atan2(wdz), 1.8 * dt);
-                self.position.x += self.yaw.sin() * 340.0 * dt;
-                self.position.z += self.yaw.cos() * 340.0 * dt;
+                self.turn_towards(wdx.atan2(wdz), rot_step);
+                self.position.x += self.yaw.sin() * walk_mm_s * dt;
+                self.position.z += self.yaw.cos() * walk_mm_s * dt;
                 if wdist < 50.0 {
                     if self.sub_state == 1 {
                         self.sub_state = 2;
@@ -285,6 +320,7 @@ impl PyramidHeadController {
                     } else if self.sub_state >= 6 {
                         self.state = RedState::Chase;
                         self.sub_state = 0;
+                        self.walk_anim_progress = 0.0;
                     }
                 }
             }
@@ -329,6 +365,7 @@ impl PyramidHeadController {
                             self.anim_finished = false;
                             self.state = RedState::Chase;
                             self.sub_state = 0;
+                            self.walk_anim_progress = 0.0;
                             self.state_timer = 0.0;
                         }
                     }
@@ -472,5 +509,13 @@ impl PyramidHeadController {
                 self.position.z += self.yaw.cos() * 280.0 * dt;
             }
         }
+    }
+
+    /// Advance `walk_anim_progress` per `enAnimeExec` (`SLUS_202.28` `0x001463e0`) for `WALK`
+    /// (`red_anim` `aid 5302`, 30 frames, base speed `1280`), wrapping at `30 * 2400 = 72000`.
+    #[inline]
+    fn advance_walk_progress(&mut self, walk_q12: f32, dt: f32) {
+        let delta = dt * RED_WALK_PROGRESS_RATE_BASE * (walk_q12 / 4096.0).max(0.0);
+        self.walk_anim_progress = (self.walk_anim_progress + delta) % RED_WALK_LOOP_PROGRESS;
     }
 }

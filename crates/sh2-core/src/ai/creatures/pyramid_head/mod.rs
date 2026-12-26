@@ -121,6 +121,12 @@ pub struct PyramidHeadController {
     pub slow_timer_ticks: f32,
     /// Q12 animation playback speed (`work+0xc`, `4096.0` = `1.0×`, `enREDGetWalkSpeed`/`enREDGetAttackSpeed`).
     pub anim_speed_q12: f32,
+    /// Fixed-point walk animation progress counter (`*(i32*)(work + 0x14)` in `enAnimeExec`
+    /// `SLUS_202.28` `0x001463e0`: `0x960 = 2400` per frame, wraps at `30 * 2400 = 72000`).
+    /// Both `enREDCanSeePlayer` (`0x0015f530` / `sh2pc 0x004bf340`) and `enREDCtrlStair`
+    /// (`0x0015e0a0`, retail PC `sh2pc.exe` `cmpl $0xbb80, 0x14(%esi)`) require
+    /// `walk_anim_progress > 47999.0` (~20 walk frames) before starting another attack.
+    pub walk_anim_progress: f32,
     /// Accumulated root-motion forward displacement in mm (`enSetTransWalk` `0x00146850`).
     pub root_motion_mm: f32,
     /// Obstacle-avoidance pathfinding state (`enInitPath` `0x00144aa0` / `enSetPath` `0x00144ae0`).
@@ -191,6 +197,7 @@ impl PyramidHeadController {
             attack_count: if is_boss_encounter { 0 } else { 2 },
             slow_timer_ticks: 0.0,
             anim_speed_q12: 4096.0,
+            walk_anim_progress: 0.0,
             root_motion_mm: 0.0,
             path_state: EnemyPathState::new(yaw),
             sensory: SensoryProfile::pyramid_head(),
@@ -253,6 +260,7 @@ impl PyramidHeadController {
             AiWallSource::Slice(walls),
             forbidden,
             path_sway_sample,
+            false,
             dt,
         );
     }
@@ -376,11 +384,26 @@ mod tests {
         );
         assert_eq!(red.state, RedState::Chase);
 
-        // 800 mm directly ahead (0° < 10° swing cone, < 900 mm) -> transitions to Attack.
+        // 800 mm directly ahead (0° < 10° swing cone, < 900 mm):
+        // First tick with `walk_anim_progress == 0` stays in `Chase` due to the authentic
+        // `47999 < *(i32*)(work + 0x14)` gate (`enREDCanSeePlayer` `0x0015f530` / `sh2pc 0x004bf340`).
         red.position = Vec3::new(100_000.0, -1700.0, -101_000.0);
         red.yaw = 0.0;
+        red.walk_anim_progress = 0.0;
         let close_player =
             PerceivableTarget::new(Vec3::new(100_000.0, -1700.0, -100_200.0), 0.0, true, false);
+        red.update(
+            &close_player,
+            RoomLighting::Lit,
+            DifficultyLevel::Normal,
+            1.0 / 60.0,
+        );
+        assert_eq!(red.state, RedState::Chase);
+
+        // Once 20 walk frames have elapsed (`walk_anim_progress > 47999.0`), transitions to Attack.
+        red.position = Vec3::new(100_000.0, -1700.0, -101_000.0);
+        red.yaw = 0.0;
+        red.walk_anim_progress = 48_000.0;
         red.update(
             &close_player,
             RoomLighting::Lit,

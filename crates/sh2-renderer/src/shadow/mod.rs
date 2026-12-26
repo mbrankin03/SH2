@@ -10,9 +10,11 @@
 //!   skeletal self-shadowing) with contact-hardening penumbras.
 
 pub mod atlas;
+pub mod bg_extrude;
 pub mod bg_shadow;
 pub mod blur;
 pub mod draw_order;
+pub mod drop_override;
 pub mod outdoor_parallel;
 pub mod pcss;
 pub mod self_shadow;
@@ -27,6 +29,12 @@ pub use atlas::{
     ShadowAtlasRect, ShadowAtlasSlotGpu, ShadowAtlasUniforms, ShadowTileSize,
     MAX_SHADOW_ATLAS_SLOTS, SHADOW_ATLAS_MIN_TILE, SHADOW_ATLAS_PASS_UNIFORM_STRIDE,
     SHADOW_ATLAS_SIZE, WGSL_SHADOW_ATLAS_FUNCTIONS,
+};
+pub use bg_extrude::{
+    compute_kg2_billboard_basis, extrude_kg2_part_into, sphere_passes_bg_spot_cull,
+    BgPartExtrudeContext, BG_SPOT_CULL_PULLBACK_MM, BG_SPOT_CULL_RANGE_MM,
+    BG_STRIP_TYPE4_Y_CLAMP_SLOPE, SHADOW_ENV_FLAG_FORCE_DRAW, SHADOW_ENV_FLAG_FORCE_Y_CLAMP,
+    SHADOW_ENV_FLAG_SUPPRESS,
 };
 pub use bg_shadow::{
     bg_kg2_part_extrude_dist_mm, bg_kg2_strip_enabled, build_bg_kg2_shadow_volumes,
@@ -44,6 +52,11 @@ pub use draw_order::{
     evaluate_drop_shadow_height_alpha, map_shadow_light_override, DropShadowHeightBones,
     JamesSelfShadowExclusion, ShadowDrawOrder, ShadowLightOverride, DRAW_ORDER_SHADOW_FIRST_MAPS,
     DROP_SHADOW_HEIGHT_WINDOW_MM, JAMES_HEAD_EXCLUDED_PARTS, JAMES_UPPER_BODY_EXCLUDED_PARTS,
+};
+pub use drop_override::{
+    resolve_character_shadow_light, resolve_cutscene_drop_shadow_override,
+    resolve_gameplay_drop_shadow_override, CharacterShadowLightInput, DropShadowOverride,
+    ResolvedCharacterShadowLight, SHADOW_LIGHT_FAR_MULTIPLIER,
 };
 pub use outdoor_parallel::{
     sh2shd_make_reftag_pool_outdoor_for_parallel, sh2shd_renew_outdoor_man_for_parallel,
@@ -90,8 +103,9 @@ pub use volume::{
     extrude_kg1_stencil_volume, extrude_kg1_stencil_volume_filtered,
     extrude_kg1_stencil_volume_filtered_into, extrude_kg2_stencil_volume,
     extrude_kg2_stencil_volume_filtered_into, extrude_kg2_stencil_volume_into,
-    flatten_kg1_drop_shadow, flatten_kg1_drop_shadow_with_height_alpha, ShadowVolumeScratch,
-    ShadowVolumeVertex, DEFAULT_BG_SHADOW_EXTRUDE_DIST_MM, DEFAULT_CHR_SHADOW_EXTRUDE_DIST_MM,
+    flatten_kg1_drop_shadow, flatten_kg1_drop_shadow_with_bias,
+    flatten_kg1_drop_shadow_with_height_alpha, ShadowVolumeScratch, ShadowVolumeVertex,
+    DEFAULT_BG_SHADOW_EXTRUDE_DIST_MM, DEFAULT_CHR_SHADOW_EXTRUDE_DIST_MM,
     DEFAULT_SHADOW_EXTRUDE_DIST_MM, DROP_SHADOW_FLOOR_BIAS_MM, MAX_KG1_SHADOW_CASTERS,
     PC_DROP_SHADOW_FLOOR_BIAS_MM, PS2_DEFAULT_DROP_SHADOW_LIGHT_DIR,
 };

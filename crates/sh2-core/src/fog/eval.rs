@@ -1,6 +1,7 @@
 //! Room-specific fog evaluation, stage-code lookup, and draw-distance scaling (`SH2-32`, `SH2-153`).
 
 use super::constants::*;
+use super::final_boss::is_final_boss_upper_rooftop_camera;
 use super::types::{FogFalloffCurve, Ps2FogLayerParams, RoomFogContext, RoomFogEvaluation};
 use crate::cutscene::{
     OBSERVATION_DECK_FOG_PARTICLE_MAX, OBSERVATION_DECK_ULTRAWIDE_MAX_POS_X, R_FINAL_BOSS_RM_ID,
@@ -48,8 +49,9 @@ pub fn evaluate_room_fog(ctx: &RoomFogContext) -> RoomFogEvaluation {
 }
 
 /// Evaluates room fog parameters with explicit `enable_sh2ee_world_fixes` gating for
-/// `Patches/FogAdjustments.cpp` (`BlueCreekNewFog` `4200.0` vs `3000.0`, `FinalAreaBoss2ASM`
-/// upper-scaffolding fog disable, and `RunFogSpeed` across Forest/Town/Baldwin Mansion/Eddie arenas).
+/// `Patches/FogAdjustments.cpp` (`BlueCreekNewFog` `4200.0` vs `3000.0`, `FinalAreaBoss1ASM` /
+/// `FinalAreaBoss2ASM` upper-scaffolding fog switch, and `RunFogSpeed` across Forest/Town/Baldwin
+/// Mansion/Eddie arenas).
 #[must_use]
 pub fn evaluate_room_fog_with_fixes(
     ctx: &RoomFogContext,
@@ -308,12 +310,14 @@ pub fn evaluate_room_fog_with_fixes(
             }
         }
         R_FINAL_BOSS_RM_ID => {
-            // `RU_DrawEnvData[10]` (`0x0036d130`, `room_no = 73`, `12000..18000`) for upper scaffolding
-            // (`camera_pos_y < -15750.0`, `FogAdjustments.cpp:40,76-125`) vs `RU_DrawEnvData[0]` (`0x0036bdd0`,
-            // `8000..12000`) for lower arena.
-            // SH2:EE `FinalAreaBoss2ASM` (`FogAdjustments.cpp:100-125`) disables depth fog (`D3DRS_FOGENABLE = 0`,
-            // `density = 0.0`) on upper scaffolding; strict 1:1 Vanilla PS2 retains `density = 1.0`.
-            let upper = ctx.camera_pos_y_mm < FINAL_BOSS_CAMERA_Y_THRESHOLD_MM;
+            // Retail `sh2pc.exe` `RU_DrawEnvData[15]` (`0x00800580`, `room_no = 73`, `13000..18000`)
+            // + `FUN_0050e530` (`0x0050e530:9170-9178`: `cam_y <= -16000.0` rooftop storm-grey vs
+            // `cam_y > -16000.0` black stairwell fog) and SH2:EE `FinalAreaBoss1ASM` /
+            // `FinalAreaBoss2ASM` (`FogAdjustments.cpp:40,76-125`: shifts threshold to `-15750.0`
+            // and disables depth fog `D3DRS_FOGENABLE = 0` on upper rooftop; strict 1:1 Vanilla
+            // PS2/PC retains `density = 1.0` and `-16000.0`).
+            let upper =
+                is_final_boss_upper_rooftop_camera(ctx.camera_pos_y_mm, enable_sh2ee_world_fixes);
             let sh2ee_upper_override = upper && enable_sh2ee_world_fixes;
             RoomFogEvaluation {
                 fog_color: if upper {

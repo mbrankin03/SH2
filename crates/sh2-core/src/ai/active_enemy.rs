@@ -31,6 +31,8 @@ pub struct EnemyUpdateContext<'a> {
     pub player_weapon: crate::combat::attack_list::WeaponGrip,
     /// True while player is aiming/readying a weapon (`DAT_003c8403` in `enCheckPlayerCondition` `0x00142cc0`).
     pub player_is_aiming: bool,
+    /// True when James is hurt, held, dying/dead, or post-hit invulnerable (`enCheckNoDamageHuman` `0x001427e0`).
+    pub player_no_damage: bool,
     pub twin_partner: Option<TwinPartnerSnapshot>,
     pub other_flesh_lips_alive: usize,
     pub other_flesh_lips_attacking: bool,
@@ -59,6 +61,7 @@ impl Default for EnemyUpdateContext<'_> {
             player_spraying: false,
             player_weapon: crate::combat::attack_list::WeaponGrip::None,
             player_is_aiming: false,
+            player_no_damage: false,
             twin_partner: None,
             other_flesh_lips_alive: 0,
             other_flesh_lips_attacking: false,
@@ -316,13 +319,23 @@ impl ActiveEnemy {
                 wall_source,
                 ctx.forbidden_areas,
                 ctx.path_sway_sample,
+                ctx.player_no_damage,
                 dt,
             ),
-            Self::AbstractDaddy(e) => e.update(target, ctx.player_radius_mm, difficulty, dt),
-            Self::FleshLips(e) => e.update(
+            Self::AbstractDaddy(e) => e.update_with_no_damage(
+                target,
+                ctx.player_radius_mm,
+                ctx.player_no_damage,
+                difficulty,
+                dt,
+            ),
+            Self::FleshLips(e) => e.update_with_wall_source(
                 target,
                 ctx.other_flesh_lips_alive,
                 ctx.other_flesh_lips_attacking,
+                ctx.player_no_damage,
+                wall_source,
+                ctx.forbidden_areas,
                 difficulty,
                 dt,
             ),

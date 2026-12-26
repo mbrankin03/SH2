@@ -78,6 +78,23 @@ impl GpuFxQuad {
         }
     }
 
+    /// Builds Team Silent's opaque unlit, unfogged black stairwell pit cover quad for Final Boss
+    /// `ru73` (`sh2pc.exe` `0x004413ad..0x0044159d`, `0x007b21c4`: `X = [56350..63650]`,
+    /// `Z = [54350..65650]`, `diffuse = 0xff000000`, `D3DRS_CULLMODE = NONE`, `ZWRITE = 0`, `FOG = 0`),
+    /// rendered via [`super::FxTextureSlot::SolidWhite`] in `pipeline_alpha`.
+    #[must_use]
+    pub const fn ru73_black_pit_cover(quad_y_mm: f32) -> Self {
+        let [cx, cz] = sh2_core::fog::RU73_BLACK_PIT_QUAD_CENTER_XZ_MM;
+        let [hx, hz] = sh2_core::fog::RU73_BLACK_PIT_QUAD_HALF_EXTENT_XZ_MM;
+        Self {
+            pos_mode: [cx, quad_y_mm, cz, 1.0],
+            basis_x: [hx, 0.0, 0.0, 0.0],
+            basis_y: [0.0, 0.0, hz, 0.0],
+            uv_rect: [0.0, 0.0, 1.0, 1.0],
+            color_alpha: [0.0, 0.0, 0.0, 1.0],
+        }
+    }
+
     /// Converts a [`WaterPoolRipple`] (`hh_class_water_pool_00.c`) into a horizontal XZ floor quad.
     #[must_use]
     pub fn from_water_ripple(r: &WaterPoolRipple) -> Self {

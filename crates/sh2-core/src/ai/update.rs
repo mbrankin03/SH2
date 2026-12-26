@@ -237,8 +237,11 @@ impl AiSubsystem {
                 _ => {}
             }
 
-            // While grappling James, `GrappleSession` owns enemy anchoring & pose.
+            // While grappling James, `GrappleSession` owns enemy anchoring & pose, while
+            // `advance_grapple_anim_substate` progresses `GRAB_DESCEND` -> `GRAB_LATCH` ->
+            // `CHOKE_HOLD` (and equivalent PH/AbstractDaddy/Mary clips) instead of freezing (`SH2-408`).
             if enemy.is_grappling_player {
+                enemy.advance_grapple_anim_substate();
                 enemy.tick_fallback_anim(dt);
                 continue;
             }
@@ -281,6 +284,7 @@ impl AiSubsystem {
                 player_spraying: self.player_spraying,
                 player_weapon: self.player_weapon,
                 player_is_aiming: self.player_is_aiming,
+                player_no_damage: self.player_no_damage,
                 mary_sway_y_sample,
                 walls,
                 collision,

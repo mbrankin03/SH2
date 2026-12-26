@@ -256,7 +256,9 @@ fn test_sh2_268_gun_fx_and_shadow_parity_visual_proof() {
         ground_y_mm: floor_y,
         view_pos_mm: cam_eye,
         light_pos_mm: Vec3::new(-18_600.0, -2200.0, 19_100.0),
+        parallel_light_dir: None,
         drop_light_dir: Vec3::new(0.35, 1.0, 0.25).normalize(),
+        drop_floor_bias_mm: sh2_renderer::shadow::DROP_SHADOW_FLOOR_BIAS_MM,
     };
     let build = build_character_shadow_volumes(
         &input,

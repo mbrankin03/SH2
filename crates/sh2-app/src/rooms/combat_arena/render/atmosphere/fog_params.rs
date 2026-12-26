@@ -9,6 +9,21 @@ use sh2_core::fog::{
 use sh2_renderer::fog::FogUniforms;
 use sh2_ui::menu::TestRoomKind;
 
+/// Resolves the active room code for atmosphere fog, `.fcl` zone lookup, and stage post-FX:
+/// whenever an active `DramaDemo` cutscene locks gameplay input (e.g. `knife_agl` playing on
+/// `"ap84"` while `ScenarioState::current_room` is `"ap92"`), uses the cutscene's `stage_name`
+/// instead of `current_room` (`SH2-407`).
+#[must_use]
+pub(crate) fn resolve_active_atmosphere_room_code<'a>(
+    current_room: &'a str,
+    active_cutscene_stage_name: Option<&'a str>,
+) -> &'a str {
+    active_cutscene_stage_name
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(current_room)
+}
+
 /// Resolves the canonical PS2/PC `room_id` from `ScenarioState::current_room`, falling back to
 /// `R_OBSV_DECK_ID` **only** when `current_room` is empty (standalone test-room mode) so live
 /// campaign indoor rooms (e.g. `ap22`, `ap50`, `hp*`, `ps*`, `rr*`) never inherit Observation

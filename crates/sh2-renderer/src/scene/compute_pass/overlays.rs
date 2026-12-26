@@ -4,6 +4,38 @@
 use crate::RenderContext;
 
 impl RenderContext {
+    /// Draws depth-tested post-fog unfogged (`D3DRS_FOGENABLE = 0`) 3D FX quads (e.g. `ru73`
+    /// Vanilla stairwell black pit cover quad `sh2pc.exe` `0x004413ad..0x0044159d`) into an
+    /// already-open post-fog depth-attached render pass (`SH2-407`).
+    pub(super) fn draw_post_fog_billboard_fx_in_pass<'a>(
+        &'a self,
+        rpass: &mut wgpu::RenderPass<'a>,
+    ) {
+        if let Ok(fx_batches) = self.billboard_fx_batches.lock() {
+            if !fx_batches.post_fog_alpha.is_empty() {
+                rpass.set_pipeline(&self.billboard_fx_pipeline.pipeline_alpha);
+                let stride = std::mem::size_of::<crate::effects::GpuFxQuad>() as u64;
+                for batch in &fx_batches.post_fog_alpha {
+                    if batch.count == 0 {
+                        continue;
+                    }
+                    rpass.set_bind_group(
+                        0,
+                        &self.billboard_fx_bind_groups[batch.slot as usize],
+                        &[],
+                    );
+                    let byte_start = u64::from(batch.start) * stride;
+                    let byte_end = byte_start + u64::from(batch.count) * stride;
+                    rpass.set_vertex_buffer(
+                        0,
+                        self.billboard_fx_alpha_buffer.slice(byte_start..byte_end),
+                    );
+                    rpass.draw(0..6, 0..batch.count);
+                }
+            }
+        }
+    }
+
     /// Draws `Effect2/hh_class_blood_*.c` subtractive / alpha-fallback blood quads (`SLUS_202.28`
     /// `0x00253eb0` / `0x00254ea0` / `0x00255c20`, `ALPHA_1 = 0x8000000042`; `sh2pc.exe`
     /// `0x004cdc20`, `D3DBLENDOP_REVSUBTRACT`) into an already-open depth-attached render pass
@@ -94,6 +126,47 @@ impl RenderContext {
         rpass.set_bind_group(0, &self.lens_flare_bind_group, &[]);
         rpass.set_vertex_buffer(0, self.lens_flare_buffer.slice(0..byte_len));
         rpass.draw(0..6, 0..flare_count);
+    }
+
+    /// Encodes the merged depthless post-fog overlay pass (`fog_color_view`, `depth_stencil: None`,
+    /// `SH2-296`): 3D Fog Particles -> Screen Fog (`fog_view_screen_fog`, `SH2-197`) -> Additive
+    /// 7-Sprite Lens Flares (`SH2-81`, `SH2-275`).
+    pub(super) fn encode_post_fog_depthless_overlays(&self, encoder: &mut wgpu::CommandEncoder) {
+        let particle_count = self
+            .fog_particle_count
+            .load(std::sync::atomic::Ordering::Relaxed);
+        let screen_fog_active = self
+            .screen_fog_active
+            .load(std::sync::atomic::Ordering::Relaxed);
+        let flare_count = self
+            .lens_flare_quad_count
+            .load(std::sync::atomic::Ordering::Relaxed);
+        if particle_count == 0 && !screen_fog_active && flare_count == 0 {
+            return;
+        }
+        let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("Post-Depth-Fog Depthless Overlay Pass (SH2-296)"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &self.fog_color_view,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+        });
+        if particle_count > 0 {
+            self.draw_fog_particles_in_pass(&mut rpass, particle_count);
+        }
+        if screen_fog_active {
+            self.draw_screen_fog_in_pass(&mut rpass);
+        }
+        if flare_count > 0 {
+            self.draw_lens_flare_in_pass(&mut rpass, flare_count);
+        }
     }
 
     /// Encodes a standalone depthless lens flare pass into `color_view` (used by the fog-disabled branch).

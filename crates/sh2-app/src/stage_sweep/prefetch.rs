@@ -296,18 +296,45 @@ pub(super) fn configure_room_environment(
     fwd: glam::Vec3,
 ) -> [u8; 3] {
     let enhanced = mode == VisualSweepMode::Enhanced;
-    let (draw_env, is_night) = resolve_room_night_or_day(target.stage_id, &target.room_id, false);
+    let (raw_draw_env, is_night) =
+        resolve_room_night_or_day(target.stage_id, &target.room_id, false);
+    let mut draw_env = raw_draw_env.copied();
+    let packed_map_id = draw_env
+        .as_ref()
+        .and_then(sh2_core::lighting::packed_map_id_from_draw_env);
+    if let Some(ref mut env) = draw_env {
+        let mut hook_state = sh2_core::lighting::stage_draw_hooks::StageDrawHookState::default();
+        let predraw = sh2_core::lighting::stage_draw_hooks::evaluate_stage_predraw_hooks(
+            &mut hook_state,
+            &sh2_core::lighting::stage_draw_hooks::StagePreDrawInput {
+                packed_map_id: packed_map_id.unwrap_or(0),
+                is_night,
+                player_pos_mm: target.spawn_pos_mm,
+                cam_pos_mm: [eye.x, eye.y, eye.z],
+                cam_forward: [fwd.x, fwd.y, fwd.z],
+                ..Default::default()
+            },
+        );
+        predraw.apply_to_draw_env(env);
+    }
     let is_bfw = target
         .room_id
         .get(..2)
         .is_some_and(|p| p.eq_ignore_ascii_case("ma"));
     let is_fog_room = sh2_core::fog::is_fog_room_stage_code(&target.room_id);
-    let clear_rgba = draw_env.map(|e| e.effective_clear_color_rgba(is_night, is_bfw, is_fog_room));
+    let base_clear_rgba =
+        draw_env.map(|e| e.effective_clear_color_rgba(is_night, is_bfw, is_fog_room));
+    let clear_rgba = sh2_core::fog::resolve_final_boss_clear_color_rgba(
+        base_clear_rgba,
+        packed_map_id,
+        eye.y,
+        enhanced,
+    );
     ctx.set_room_clear_color(is_night, clear_rgba);
 
     let flashlight_on = is_night || draw_env.is_none();
     let mut spot = SpotlightUniforms::default();
-    if let Some(env) = draw_env {
+    if let Some(ref env) = draw_env {
         let profile = if enhanced {
             sh2_core::config::LightingProfile::NativeEnhanced
         } else {

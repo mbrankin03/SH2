@@ -31,6 +31,7 @@ fn sample_forest_snapshot() -> PlaytestOverlaySnapshot {
             sim_ms: 0.42,
             encode_3d_ms: 1.15,
             hud_ui_ms: 0.08,
+            acquire_ms: 0.14,
             submit_present_ms: 0.25,
         },
         present_mode: "AutoNoVsync".to_string(),
@@ -88,7 +89,7 @@ fn formats_full_forest_snapshot_with_all_required_fields() {
     );
     assert_eq!(
         lines[8].text,
-        "PERF: sim 0.42 | 3D 1.15 | HUD 0.08 | pres 0.25 ms | AutoNoVsync"
+        "PERF: sim 0.42 | 3D 1.15 | HUD 0.08 | acq 0.14 | pres 0.25 ms | AutoNoVsync"
     );
 
     // Verify all characters are printable ASCII (0x20..=0x7E)

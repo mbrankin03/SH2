@@ -11,6 +11,7 @@
 use glam::{Vec3, Vec4};
 use sh2_assets::formats::kg::KgFile;
 
+use super::bg_shadow::BG_PARALLEL_VIRTUAL_LIGHT_DIST_MM;
 use super::draw_order::JamesSelfShadowExclusion;
 use super::shadow_env::{
     sh2shd_get_jms_shadow_env, sh2shd_get_shadow_env_chr, JmsShadowEnv, JmsShadowEnvAction,
@@ -18,23 +19,25 @@ use super::shadow_env::{
 };
 use super::shadow_off::ShadowOffWork;
 use super::volume::{
-    extrude_kg1_stencil_volume_filtered_into, flatten_kg1_drop_shadow_with_height_alpha,
+    extrude_kg1_stencil_volume_filtered_into, flatten_kg1_drop_shadow_with_bias,
     ShadowVolumeScratch, ShadowVolumeVertex, PS2_DEFAULT_DROP_SHADOW_LIGHT_DIR,
 };
 
-/// Evaluates `sh2gfw_ShadowControl_Main` (`SLUS_202.28` `0x00176ac0`, `GFW/sh2_shadow_main.c`):
-/// returns `true` when the active room/cutscene uses `shadow_main` (3D stencil shadow volumes)
-/// and `false` when it uses `drop_shadow_main` (flat floor drop shadows only).
+/// Evaluates `sh2gfw_ShadowControl_Main` (`SLUS_202.28` `0x00176ac0`, `GFW/sh2_shadow_main.c:19-40`;
+/// `sh2pc.exe` `FUN_005a81a0:2695-2720`): returns `true` when the active room/cutscene uses
+/// `shadow_main` (3D stencil shadow volumes) and `false` when it uses `drop_shadow_main`
+/// (flat floor drop shadows only).
 ///
 /// - Daytime / lit rooms (`!is_dark_room`, `sh2gfw_Get_NightOrDay() == 0`): ALWAYS `false`
 ///   (`drop_shadow_main` only; `stencil_shadow_main` never executes).
-/// - Dark rooms with `shadow_darkness == 0` (`Get_NowRoomShadowDense() == 0`): `false`
-///   (`drop_shadow_main` only).
-/// - Dark rooms with `shadow_darkness != 0`: `true` (`shadow_main` / `stencil_shadow_main` only).
+/// - Dark rooms with `shadow_dense == 0` (`Get_NowRoomShadowDense()` `0x00250ec0` reading
+///   `*(i16*)(DrawEnvData + 0x0E)`, e.g. Eddie Meat Locker `ps189` / `ps193`): `false`
+///   (`drop_shadow_main` only; never `.kg2` or stencil volumes).
+/// - Dark rooms with `shadow_dense != 0` (`-1`, `1`, `2`): `true` (`shadow_main`).
 #[inline]
 #[must_use]
-pub const fn sh2gfw_use_stencil_shadow(is_dark_room: bool, shadow_darkness: u8) -> bool {
-    is_dark_room && shadow_darkness != 0
+pub const fn sh2gfw_use_stencil_shadow(is_dark_room: bool, shadow_dense: i16) -> bool {
+    is_dark_room && shadow_dense != 0
 }
 
 /// Resolves the PS2 overhead drop-shadow light travel direction from `sh2shd_renew_drop_shadow_man`
@@ -207,7 +210,15 @@ pub struct CharacterShadowBuildInput<'a> {
     pub ground_y_mm: f32,
     pub view_pos_mm: Vec3,
     pub light_pos_mm: Vec3,
+    /// Optional unit parallel light travel direction for `caller_shadow_type == 4`
+    /// (`DrawEnvData +0x0C = 0x01xx`, `map_shadow_light_override(0x0c, 0x5b)`, or
+    /// `sh2shd_get_jms_shadow_env(9, 0x48)`). When `None`, `effective_type == 4` suppresses
+    /// stencil extrusion rather than extruding as a point light from an OFF `light_pos_mm`.
+    pub parallel_light_dir: Option<Vec3>,
     pub drop_light_dir: Vec3,
+    /// Vertical floor upward offset subtracted from `ground_y_mm` (`PC_DROP_SHADOW_FLOOR_BIAS_MM`
+    /// = `16.0` mm from `sh2pc.exe` `FUN_005a7560:2193` or `DROP_SHADOW_FLOOR_BIAS_MM` = `10.0`).
+    pub drop_floor_bias_mm: f32,
 }
 
 /// Result of [`build_character_shadow_volumes`], reporting the resolved shadow mode, light position,
@@ -268,6 +279,7 @@ pub fn build_character_shadow_volumes_with_demo_env(
     );
     let mut effective_type = input.caller_shadow_type;
     let mut effective_light_pos = input.light_pos_mm;
+    let mut effective_parallel_dir = input.parallel_light_dir;
     let mut extrude_dist = chr_env.dist_mm;
 
     if is_james {
@@ -285,12 +297,16 @@ pub fn build_character_shadow_volumes_with_demo_env(
                 effective_type = jms_env.shadow_type;
             }
             match action {
-                Some(JmsShadowEnvAction::HideHeadWithLightDir(_))
-                | Some(JmsShadowEnvAction::DeleteJmsHead) => {
+                Some(JmsShadowEnvAction::HideHeadWithLightDir(dir)) => {
+                    shadow_off.del_jms_head(input.chara_id as i16, input.sub_id);
+                    effective_parallel_dir = Some(dir);
+                }
+                Some(JmsShadowEnvAction::DeleteJmsHead) => {
                     shadow_off.del_jms_head(input.chara_id as i16, input.sub_id);
                 }
-                Some(JmsShadowEnvAction::DisableBgShadowWithLightDir(_)) => {
+                Some(JmsShadowEnvAction::DisableBgShadowWithLightDir(dir)) => {
                     shadow_off.bg_shadow_off();
+                    effective_parallel_dir = Some(dir);
                 }
                 None => {}
             }
@@ -354,30 +370,48 @@ pub fn build_character_shadow_volumes_with_demo_env(
         }
     }
 
+    // Parallel directional mode (`effective_type == 4`): derive virtual light position at
+    // `chara_pos - dir * 10000.0` (`sh2shd_renew_shadow_man` `0x001a3020:917`), never falling back
+    // to an OFF `spot_uniforms.position`!
+    let mut missing_parallel_dir = false;
+    if effective_type == 4 {
+        if let Some(dir) = effective_parallel_dir.filter(|d| d.length_squared() > 1e-6) {
+            effective_light_pos =
+                input.chara_pos_mm - dir.normalize() * BG_PARALLEL_VIRTUAL_LIGHT_DIST_MM;
+        } else {
+            missing_parallel_dir = true;
+        }
+    }
+
     let mut excluded_parts = Vec::new();
-    let all_suppressed = effective_type == 9
-        || shadow_off.collect_char_excluded_parts(
-            input.chara_id as i16,
-            input.sub_id,
-            &mut excluded_parts,
-        );
-    if !all_suppressed {
+    let shadow_off_suppressed = shadow_off.collect_char_excluded_parts(
+        input.chara_id as i16,
+        input.sub_id,
+        &mut excluded_parts,
+    );
+    let stencil_suppressed = shadow_off_suppressed || effective_type == 9 || missing_parallel_dir;
+    if !shadow_off_suppressed {
         let exclusion = JamesSelfShadowExclusion::for_character(input.chara_id, effective_type);
         for &p in exclusion.excluded_parts() {
             if !excluded_parts.contains(&p) {
                 excluded_parts.push(p);
             }
         }
-        extrude_kg1_stencil_volume_filtered_into(
-            input.kg,
-            input.bone_matrices,
-            effective_light_pos,
-            extrude_dist,
-            &excluded_parts,
-            scratch,
-            stencil_out,
-        );
-        let drop_verts = flatten_kg1_drop_shadow_with_height_alpha(
+        if !stencil_suppressed {
+            extrude_kg1_stencil_volume_filtered_into(
+                input.kg,
+                input.bone_matrices,
+                effective_light_pos,
+                extrude_dist,
+                &excluded_parts,
+                scratch,
+                stencil_out,
+            );
+        }
+        // `sh2gfw_ShadowControl_Main` (`0x00176ac0`): `drop_shadow_main` runs independently of
+        // stencil shadow lights in daytime and `shadow_dense == 0` rooms (`ps189`/`ps193`), so
+        // drop shadows still emit whenever `!shadow_off_suppressed`.
+        let drop_verts = flatten_kg1_drop_shadow_with_bias(
             input.kg,
             input.bone_matrices,
             input.ground_y_mm,
@@ -385,6 +419,7 @@ pub fn build_character_shadow_volumes_with_demo_env(
             Some(input.chara_id),
             input.drama_demo_number,
             &excluded_parts,
+            input.drop_floor_bias_mm,
         );
         drop_out.extend_from_slice(&drop_verts);
     }
@@ -394,127 +429,10 @@ pub fn build_character_shadow_volumes_with_demo_env(
         extrude_dist_mm: extrude_dist,
         effective_light_pos_mm: effective_light_pos,
         excluded_parts,
-        all_parts_suppressed: all_suppressed,
+        all_parts_suppressed: stencil_suppressed,
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::shadow::shadow_env::JMS_SHADOW_ENV_DEFAULT;
-
-    #[test]
-    fn self_shadow_light_positions_match_slus_0018ce20_and_0018cfe0() {
-        let root = glam::Mat4::IDENTITY.to_cols_array_2d();
-        // Ground at y = 0.0, pelvis at y = -900.0, default env (bias=200, height=1500, scale=1):
-        // dist = 200 + ((-900 - 0) + 654) * 1.0 = -46.0
-        // For self (parallel): abs(-46.0) = 46.0, y = -1500.0, w = 0.0
-        let para = sh2shd_calc_light_position_for_self(0.0, &root, -900.0, &JMS_SHADOW_ENV_DEFAULT);
-        assert!((para.x - 0.0).abs() < 1e-4);
-        assert!((para.y - (-1500.0)).abs() < 1e-4);
-        assert!((para.z - 46.0).abs() < 1e-4);
-        assert_eq!(para.w, 0.0);
-
-        // For self_spot: signed dist = -46.0, added to ground_pos (1000, 0, 2000), y = 0 - 1500, w = 1.0
-        let spot = sh2shd_calc_light_position_for_self_spot(
-            0.0,
-            &root,
-            -900.0,
-            &JMS_SHADOW_ENV_DEFAULT,
-            Vec3::new(1000.0, 0.0, 2000.0),
-        );
-        assert!((spot.x - 1000.0).abs() < 1e-4);
-        assert!((spot.y - (-1500.0)).abs() < 1e-4);
-        assert!((spot.z - 1954.0).abs() < 1e-4);
-        assert_eq!(spot.w, 1.0);
-
-        // Equal-height fallback (ground_y == env.height_mm -> y = 0.1)
-        let eq = sh2shd_calc_light_position_for_self(1500.0, &root, 600.0, &JMS_SHADOW_ENV_DEFAULT);
-        assert!((eq.y - 0.1).abs() < 1e-6);
-    }
-
-    #[test]
-    fn self_shadow_mode_checks_and_point_light_camera_occlusion_match_slus() {
-        assert!(check_self_para(1) && check_self_para(2) && check_self_para(3));
-        assert!(!check_self_para(0) && !check_self_para(4));
-        assert!(check_self_spot(6) && check_self_spot(7) && check_self_spot(8));
-        assert!(!check_self_spot(5) && !check_self_spot(9));
-
-        // Camera behind James (-Z, dist 1200 < 1800) and light in front (+Z) -> dot = -1.0 < -0.707
-        assert!(should_del_jms_upper_body_for_point_light(
-            Vec3::ZERO,
-            Vec3::new(0.0, 0.0, -1200.0),
-            Vec3::new(0.0, 0.0, 2000.0),
-        ));
-        // Camera too far (2200 >= 1800) -> false
-        assert!(!should_del_jms_upper_body_for_point_light(
-            Vec3::ZERO,
-            Vec3::new(0.0, 0.0, -2200.0),
-            Vec3::new(0.0, 0.0, 2000.0),
-        ));
-    }
-
-    #[test]
-    fn shadow_control_main_and_drop_light_dir_match_slus_00176ac0_and_001a4eb0() {
-        // `sh2gfw_ShadowControl_Main` (`0x00176ac0`): lit rooms (`!is_dark_room`) and
-        // `shadow_darkness == 0` rooms MUST use `drop_shadow_main` only (never stencil).
-        assert!(!sh2gfw_use_stencil_shadow(false, 0));
-        assert!(!sh2gfw_use_stencil_shadow(false, 1));
-        assert!(!sh2gfw_use_stencil_shadow(true, 0));
-        assert!(sh2gfw_use_stencil_shadow(true, 1));
-        assert!(sh2gfw_use_stencil_shadow(true, 2));
-
-        // `sh2shd_renew_drop_shadow_man` (`0x001a4eb0` / `_1871` `0x002b96c0`):
-        let default_dir = sh2shd_drop_shadow_light_dir(0);
-        let expected_default = Vec3::new(-1_000.0, 10_000.0, -1_000.0).normalize();
-        assert!((default_dir - expected_default).length() < 1e-6);
-
-        // Angela graveyard (`demo_id == 3 | 4`): `0x44fa0000` = `2000.0` X/Z override.
-        let grave_dir = sh2shd_drop_shadow_light_dir(3);
-        let expected_grave = Vec3::new(-2_000.0, 10_000.0, -2_000.0).normalize();
-        assert!((grave_dir - expected_grave).length() < 1e-6);
-        assert!((sh2shd_drop_shadow_light_dir(4) - expected_grave).length() < 1e-6);
-    }
-
-    #[test]
-    fn cutscene_demo10_self_spot_uses_slus_001a3020_hardcoded_light_pos() {
-        let empty_kg = KgFile {
-            header_flags: 0,
-            header_type: 0,
-            parts: Vec::new(),
-        };
-        let mut shadow_off = ShadowOffWork::default();
-        let mut scratch = ShadowVolumeScratch::default();
-        let mut stencil_out = Vec::new();
-        let mut drop_out = Vec::new();
-        let demo_env = super::super::shadow_env::sh2shd_get_demo_jms_shadow_env(10, 0.0, 0.0);
-        let input = CharacterShadowBuildInput {
-            kg: &empty_kg,
-            bone_matrices: &[],
-            chara_id: 0x103,
-            sub_id: 0,
-            stage_id: 9,
-            room_id: 1,
-            caller_shadow_type: demo_env.shadow_type,
-            drama_demo_number: 10,
-            event_progress: 0,
-            jms_spot_on: true,
-            chara_pos_mm: Vec3::ZERO,
-            ground_y_mm: 0.0,
-            view_pos_mm: Vec3::ZERO,
-            light_pos_mm: Vec3::ZERO,
-            drop_light_dir: sh2shd_drop_shadow_light_dir(10),
-        };
-        let res = build_character_shadow_volumes_with_demo_env(
-            &input,
-            Some(demo_env),
-            &mut shadow_off,
-            &mut scratch,
-            &mut stencil_out,
-            &mut drop_out,
-        );
-        assert_eq!(res.effective_shadow_type, 6);
-        assert!((res.extrude_dist_mm - 6000.0).abs() < 1e-4);
-        assert!((res.effective_light_pos_mm - DEMO_10_SELF_SPOT_LIGHT_POS_MM).length() < 1e-3);
-    }
-}
+#[path = "self_shadow_tests.rs"]
+mod tests;

@@ -93,11 +93,15 @@ pub const BW_ENV: [ShadowEnvEntry; 3] = [
     ShadowEnvEntry::new(0x0005, 0, 6000.0),
     ShadowEnvEntry::new(0x0009, 0, 6000.0),
 ];
-/// `ap_env` — Stage 9 Apartments (`SLUS_202.28` `0x00375c30`, 3 entries).
+/// `ap_env` — Stage 9 Apartments (`SLUS_202.28` `0x00375c30` / retail PC `sh2pc.exe`
+/// `0x008ef0f8`, 3 entries).
+///
+/// Prototype-vs-retail drift: `sh2pc.exe` `0x008ef0f8[2]` increases `room 0x0068` (`ap104`)
+/// extrusion distance from `6000.0` to `8000.0` mm (matching `kagikeri` demo 9 `8000.0` mm).
 pub const AP_ENV: [ShadowEnvEntry; 3] = [
     ShadowEnvEntry::new(0x0001, 0, 6000.0),
     ShadowEnvEntry::new(0x001e, 0, 3000.0),
-    ShadowEnvEntry::new(0x0068, 999, 6000.0),
+    ShadowEnvEntry::new(0x0068, 999, 8000.0),
 ];
 /// `hp_env` — Stage 10 Hospital (`SLUS_202.28` `0x00375c50`, 23 entries).
 pub const HP_ENV: [ShadowEnvEntry; 23] = [

@@ -95,12 +95,13 @@ fn final_boss_arena_updates_fog_uniforms_above_camera_y_threshold() {
 
     assert!(!lower_eval.final_boss_upper_override);
     assert!(upper_eval.final_boss_upper_override);
-    // Both lower and upper `ru73` share retail `RU[15]` `0x64` (`100/255`) storm-gray `FOGCOL`.
+    // `FUN_0050e530` (`0x0050e530:9170-9175`) + SH2:EE `FinalAreaBoss1ASM` (`FogAdjustments.cpp:76-95`):
+    // lower stairwell uses pitch-black fog (`[0, 0, 0]`) while upper rooftop uses `RU[15]` `0x64` storm-grey.
+    assert_eq!(lower_fog.fog_color, [0.0, 0.0, 0.0, 1.0]);
     assert_eq!(
-        lower_fog.fog_color,
+        upper_fog.fog_color,
         [100.0 / 255.0, 100.0 / 255.0, 100.0 / 255.0, 1.0]
     );
-    assert_eq!(upper_fog.fog_color, lower_fog.fog_color);
     assert!(upper_fog.fog_far > lower_fog.fog_far);
     assert_ne!(lower_fog.density, upper_fog.density);
     assert_ne!(lower_fog.depth_fog_params, upper_fog.depth_fog_params);
@@ -223,4 +224,55 @@ fn sh2_238_indoor_rooms_never_inherit_observation_deck_grey_fog_or_fcl() {
         load_or_get_stage_fcl(&mut cache, "ap22", [0.0; 3], TestRoomKind::ObservationDeck)
             .is_none()
     );
+}
+
+#[test]
+fn sh2_407_active_cutscene_stage_name_overrides_current_room_for_fog_and_postfx() {
+    // During `knife_agl`, `DramaDemoPlayInfo::stage_name` is `"ap84"` (`AP_DrawEnvData[10]`
+    // `0x007f7fd0`: `shadow_darkness=0`, `fog = 8000..12000` mm, `+0x9c = 1/128`,
+    // `+0x1a0 = (128,128,128,128)` -> `FOGCOL = [1, 1, 1]`) even if `ScenarioState::current_room`
+    // is `"ap92"` (`AP_DrawEnvData[17]` wildcard: `shadow_darkness=1`, `3000..7500` mm, `[0, 0, 0]`).
+    let effective = resolve_active_atmosphere_room_code("ap92", Some("ap84"));
+    assert_eq!(effective, "ap84");
+    assert_eq!(resolve_active_atmosphere_room_code("ap92", None), "ap92");
+    assert_eq!(
+        resolve_active_atmosphere_room_code("ap92", Some("  ")),
+        "ap92"
+    );
+
+    let video = VideoOptions::default();
+    let main_scenario = sh2_core::scenario::ScenarioKind::LetterFromSilentHeaven;
+    let (ap84_fog, _) = evaluate_effective_room_fog(
+        &FogUniforms::default(),
+        effective,
+        resolve_ps2_room_id(effective, TestRoomKind::ObservationDeck),
+        0.0,
+        -557.0,
+        false,
+        false,
+        main_scenario,
+        &video,
+        true,
+    );
+    let (ap92_fog, _) = evaluate_effective_room_fog(
+        &FogUniforms::default(),
+        "ap92",
+        resolve_ps2_room_id("ap92", TestRoomKind::ObservationDeck),
+        0.0,
+        -557.0,
+        false,
+        false,
+        main_scenario,
+        &video,
+        true,
+    );
+    assert_eq!(ap84_fog.fog_near, 8000.0);
+    assert_eq!(ap84_fog.fog_far, 12_000.0);
+    assert_eq!(
+        ap84_fog.fog_color,
+        [1.0 / 255.0, 1.0 / 255.0, 1.0 / 255.0, 1.0]
+    );
+    assert_eq!(ap92_fog.fog_near, 3000.0);
+    assert_eq!(ap92_fog.fog_far, 7500.0);
+    assert_eq!(ap92_fog.fog_color, [0.0, 0.0, 0.0, 1.0]);
 }

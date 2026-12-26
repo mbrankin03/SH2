@@ -378,6 +378,9 @@ impl AppState {
         surface.configure(&self.render_ctx.device, &self.surface_config);
         self.render_ctx.set_hdr_output_enabled(hdr_active);
         self.blitter = sh2_renderer::SurfaceBlitter::new(&self.render_ctx.device, target_format);
+        self.ingame_menus.invalidate_gpu_backdrops();
+        self.title_logo_gpu = None;
+        self.software_cursor_gpu = None;
         self.blit_bind_group = self
             .render_ctx
             .create_present_blit_bind_group(&self.blitter);

@@ -123,6 +123,7 @@ impl RenderContext {
             Self::HDR_FORMAT,
             Self::DEPTH_FORMAT,
             &geometry_pipeline.bind_group_layout,
+            &skeletal_pipeline.bone_bind_group_layout,
         );
         let shadow_blur_pipeline = shadow::ShadowBlurPipeline::new(
             &device,

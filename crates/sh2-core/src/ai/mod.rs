@@ -88,6 +88,9 @@ pub struct AiSubsystem {
     pub player_weapon: crate::combat::attack_list::WeaponGrip,
     /// True while the player is readying/aiming a weapon (`DAT_003c8403` in `enCheckPlayerCondition` `0x00142cc0`).
     pub player_is_aiming: bool,
+    /// True while James is hurt, held, dying/dead, or post-hit invulnerable (`enCheckNoDamageHuman`
+    /// `SLUS_202.28` `0x001427e0` -> `shBattleNoDamageHumanJames` `0x00124d10`).
+    pub player_no_damage: bool,
     /// Player collision radius in mm (`enGetPlayerSize()`, `200.0` mm for James).
     pub player_radius_mm: f32,
     /// `--dev` 1-Hit Kill playtest assist (`SH2-380`): when `true`, any enemy hit deals lethal
@@ -129,6 +132,7 @@ impl Default for AiSubsystem {
             player_spraying: false,
             player_weapon: crate::combat::attack_list::WeaponGrip::None,
             player_is_aiming: false,
+            player_no_damage: false,
             player_radius_mm: 200.0,
             dev_one_hit_kill: false,
             rng_state: 0x1999_0901,

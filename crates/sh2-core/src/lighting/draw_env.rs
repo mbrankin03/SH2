@@ -24,7 +24,7 @@ pub struct DrawEnvDirectionalLight {
 }
 
 /// One of the up to 4 room-local point/fake lights embedded in `DrawEnvData` (`+0xb0..+0x1af`).
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct DrawEnvPointLight {
     /// Linear RGB light color.
     pub color: [f32; 3],
@@ -84,15 +84,47 @@ pub struct DrawEnvData {
     pub stage_id: u16,
     /// Stage environment flags (`+0x04..+0x06`).
     pub flags: u32,
+    /// Directional light suppression count (`+0x04`, `flags & 0xff`; `SLUS_202.28`
+    /// `Get_NowParallelNum` `0x00250e40`, `SetupDrawEnvData` `0x00251370:308-323`; `sh2pc.exe`
+    /// `FUN_0047b600`, `FUN_0047b990:9009-9032`): `1` zeros `directional_lights[2]` (`ap72`,
+    /// `ap84`, `ap199`); `>= 2` zeros both `directional_lights[1]` and `directional_lights[2]`.
+    pub para_num: u8,
+    /// Number of room fake point lights embedded after `point_light_count` (`+0x06`,
+    /// `(flags >> 16) & 0xff`; `SLUS_202.28` `Get_NowFakePointNum` `0x00250e60`,
+    /// `sh2gfw_set_CommonCharacterLight` `0x00130d20:1085-1093`; `sh2pc.exe` `FUN_0047b610`,
+    /// `FUN_00508e40:6042-6060`; active in `PS[12]` `ps97`, `PS[16]` `ps189`, `PS[17]` `ps193`,
+    /// `RU[15]` `ru73`).
+    pub fake_point_light_count: u8,
     /// Number of populated room point lights in [`Self::point_lights`] (`+0x07`, `0..=5`).
     pub point_light_count: u8,
     /// Background / fake spotlight mode byte (`+0x08`, `sh2gde_CheckSpot_JmsOrBG` `0x00175700`,
     /// `sh2gde_SetSpot_JmsOrBG` `0x00175eb0`): `0x00` = BG spotlight slot 0 active (e.g. `ap30`,
     /// `ru05`, `ru09`), `0x01` = directional BG spotlight, `0xff` = disabled / James flashlight.
     pub bg_spot_mode: u8,
-    /// Room shadow darkness byte (`+0x09`; `0` triggers floor drop-shadow flattening instead of
-    /// spotlight stencil shadow volumes, `sh2pc.exe` `0x5a7c90`).
+    /// Day/Night lighting mode byte (`+0x09`, `SLUS_202.28` `Set_DrawEnvData` `0x00251060` ->
+    /// `SetLightMode`: `0` = Daytime/lit, `1` = Nighttime/dark). Stencil vs. floor drop-shadow
+    /// selection in dark rooms is controlled by [`Self::shadow_dense`] (`+0x0E`), NOT `+0x09`.
     pub shadow_darkness: u8,
+    /// Room stencil shadow color/density (`+0x0A`, `SLUS_202.28` `Get_NowRoomShadowColor`
+    /// `0x00250ee0`, `sh2pc.exe` `FUN_0047c2d0:9328-9337`): `-1` defaults to `0x50` (`80`, or
+    /// `0x28` in Born From a Wish); positive values override per-room shadow density (e.g. `50`
+    /// in `ap88`, `45` in `bw01`, `30` in `rr91`).
+    pub shadow_color: i16,
+    /// Forced room shadow-casting light selector (`+0x0C`, `SLUS_202.28`
+    /// `Get_NowRoomShadowForceLight` `0x00250f40` / `Check_IgnoreJmsSpot_for_Shadow` `0x00250fc0`,
+    /// `sh2pc.exe` `FUN_0047b680` `0x0047b680` / `FUN_0047b6e0` `0x0047b6e0`):
+    /// high byte = light kind (`0` = none, `1` = directional `+0x10`, `2` = point `+0xB0`,
+    /// `4` = ignore James's spotlight for shadows); low byte = 1-based light index.
+    pub shadow_force_light: i16,
+    /// Room stencil shadow mode / density flag (`+0x0E`, `SLUS_202.28` `Get_NowRoomShadowDense`
+    /// `0x00250ec0`, `sh2gfw_ShadowControl_Main` `0x00176ac0:19-40`, `sh2pc.exe` `FUN_0047b650`
+    /// `0x0047b650` / `FUN_005a81a0:2695-2720`):
+    /// - `0`: floor drop shadow ONLY (`drop_shadow_main`), never stencil volumes / `.kg2`
+    ///   (e.g. `PS[16]` `ps189`, `PS[17]` `ps193`, `PS[6]` `ps53`, `PS[7]` `ps55`).
+    /// - `2`: stencil shadow volumes with `.kg2` BG shadows disabled when `check_bg_light_exist() == 9`
+    ///   (e.g. `RR[16]` `rr71`).
+    /// - `-1` (other non-zero): standard stencil shadow volumes in dark rooms (`shadow_main`).
+    pub shadow_dense: i16,
     /// Framebuffer clear color RGB (`+0x08..+0x0b` legacy packed slice; use
     /// [`Self::effective_fog_color_rgb`] / [`Self::effective_clear_color_rgba`] for authentic
     /// `+0x9c` / `+0x1a0` `SetupDrawEnvData` colors).
@@ -134,6 +166,10 @@ pub struct DrawEnvData {
     pub fog_min: f32,
     /// Up to 5 room-local point/fake lights (`+0xb0, +0xe0, +0x110, +0x140, +0x170`, stride `0x30` = 48 bytes).
     pub point_lights: [DrawEnvPointLight; 5],
+    /// Unpacked room fake point lights (`+0xb0 + decoded_point_light_count * 0x30`, up to 2 slots
+    /// matching `sh2gfw_set_CommonCharacterLight` `0x00130d20:1085-1093`), preserved independently
+    /// when a stage `PreDraw` hook overrides `point_light_count` (e.g. `ru73` `0x00440814`).
+    pub fake_point_lights: [DrawEnvPointLight; 2],
     /// Optional 64-byte BG spotlight (`+0xb0 + point_light_count * 0x30`) when `bg_spot_mode != 0xff`.
     pub bg_spotlight: Option<DrawEnvBgSpotlight>,
     /// Room ambient color RGB (`+0x1b0..+0x1bb`, e.g. `0.9` in OB, `0.65` in ER, `0.15` in AP).
@@ -231,11 +267,61 @@ impl DrawEnvData {
     }
 
     /// Returns `true` when this room uses flattened floor drop shadows rather than spotlight
-    /// stencil volumes (`shadow_darkness == 0`, `sh2pc.exe` `0x5a7c90`).
+    /// stencil volumes (`SLUS_202.28` `sh2gfw_ShadowControl_Main` `0x00176ac0:19-35`,
+    /// `Get_NowRoomShadowDense` `0x00250ec0`, `sh2pc.exe` `FUN_005a81a0:2695-2720`):
+    /// true for daytime/lit rooms (`shadow_darkness == 0`) OR dark rooms with `shadow_dense == 0`
+    /// (`+0x0E == 0`, e.g. Eddie Meat Locker `ps189` / `ps193`).
     #[inline]
     #[must_use]
     pub const fn uses_drop_shadow_mode(&self) -> bool {
-        self.shadow_darkness == 0
+        self.shadow_darkness == 0 || self.shadow_dense == 0
+    }
+
+    /// Resolves effective room shadow density (`SLUS_202.28` `Get_NowRoomShadowColor` `0x00250ee0`,
+    /// retail PC drift in `sh2pc.exe` `FUN_0047c2d0:9328-9337`: `-1` -> `0x50` = `80` in Main
+    /// Scenario or `0x28` = `40` in Born From a Wish).
+    #[inline]
+    #[must_use]
+    pub const fn effective_shadow_color(&self, is_bfw: bool) -> i16 {
+        if self.shadow_color == -1 {
+            if is_bfw {
+                0x28
+            } else {
+                0x50
+            }
+        } else {
+            self.shadow_color
+        }
+    }
+
+    /// Returns the forced shadow light kind from `+0x0C` high byte (`SLUS_202.28`
+    /// `Get_NowRoomShadowForceLight` `0x00250f40`, `sh2pc.exe` `FUN_0047b680` `0x0047b680`):
+    /// `0` = none, `1` = directional light, `2` = point light, `4` = ignore James's spotlight.
+    #[inline]
+    #[must_use]
+    pub const fn shadow_force_light_kind(&self) -> u8 {
+        ((self.shadow_force_light as u16) >> 8) as u8
+    }
+
+    /// Returns the 0-based forced shadow light index from `+0x0C` low byte when `shadow_force_light != 0`
+    /// (`SLUS_202.28` `Get_NowRoomShadowForceLight` `0x00250f40:127`: `(val & 0xFF) - 1`;
+    /// `sh2pc.exe` `FUN_0047b680` `0x0047b680:8789-8791`).
+    #[inline]
+    #[must_use]
+    pub const fn shadow_force_light_index(&self) -> Option<usize> {
+        if self.shadow_force_light == 0 {
+            return None;
+        }
+        let low = (self.shadow_force_light as u16) & 0x00FF;
+        Some(low.saturating_sub(1) as usize)
+    }
+
+    /// Evaluates `Check_IgnoreJmsSpot_for_Shadow` (`SLUS_202.28` `0x00250fc0`, `sh2pc.exe`
+    /// `FUN_0047b6e0` `0x0047b6e0`): `true` when `(+0x0C & 0xFF00) == 0x0400` (e.g. `bw01`, `qp`).
+    #[inline]
+    #[must_use]
+    pub const fn ignores_jms_spot_for_shadow(&self) -> bool {
+        self.shadow_force_light_kind() == 4
     }
 
     /// Returns the slice of active room point lights declared by `point_light_count` (`+0x07`).
@@ -244,6 +330,37 @@ impl DrawEnvData {
     pub fn active_point_lights(&self) -> &[DrawEnvPointLight] {
         let count = usize::from(self.point_light_count).min(self.point_lights.len());
         &self.point_lights[..count]
+    }
+
+    /// Returns the slice of active room fake point lights declared by `fake_point_light_count`
+    /// (`+0x06`, `SLUS_202.28` `Get_NowFakePointNum` `0x00250e60`, `sh2pc.exe` `FUN_0047b610`).
+    ///
+    /// Populated on `PS[12]` (`ps97`), `PS[16]` (`ps189`), `PS[17]` (`ps193`), and `RU[15]`
+    /// (`ru73`: `(60000, 600, 60000)`, `col = (0.4, 0.42, 0.46)`, `4000..8000` mm).
+    #[inline]
+    #[must_use]
+    pub fn active_fake_point_lights(&self) -> &[DrawEnvPointLight] {
+        let count = usize::from(self.fake_point_light_count).min(self.fake_point_lights.len());
+        &self.fake_point_lights[..count]
+    }
+
+    /// Returns the effective directional light color for `slot` (`0..=2`) after applying
+    /// `DrawEnvData +0x04` (`para_num`) suppression (`SLUS_202.28` `SetupDrawEnvData`
+    /// `0x00251370:308-323`, `sh2pc.exe` `FUN_0047b990` `0x0047b990:9009-9032`):
+    /// - `para_num == 0`: all 3 directional slots active.
+    /// - `para_num == 1` (`ap72`, `ap84`, `ap199`): zeros `directional_lights[2]`.
+    /// - `para_num >= 2`: zeros both `directional_lights[1]` and `directional_lights[2]`.
+    #[inline]
+    #[must_use]
+    pub const fn effective_directional_light_color(&self, slot: usize) -> [f32; 3] {
+        if slot >= 3 {
+            return [0.0, 0.0, 0.0];
+        }
+        if (self.para_num == 1 && slot == 2) || (self.para_num >= 2 && slot >= 1) {
+            [0.0, 0.0, 0.0]
+        } else {
+            self.directional_lights[slot].color
+        }
     }
 
     /// Resolves `(fog_far, fog_near, fog_max, fog_min)` matching retail `sh2pc.exe`
@@ -274,6 +391,11 @@ impl DrawEnvData {
     /// `sh2pc.exe` `FUN_0047bf00` (`sh2pc_00470000.c:9224-9229`, `DAT_00942958 = 0x45ea6000`),
     /// and SH2:EE `PatchDrawDistance` (`Patches/DrawDistance.cpp:90`, `11000.0f`).
     ///
+    /// - When `enable_sh2ee_world_fixes == true` on Final Boss Rooftop `ru73` (`0x000d_0049`,
+    ///   `RU_DrawEnvData[15]` `0x00800580`), extends `clip_far` (`0x00800614`) from `14_000.0` mm
+    ///   to `30_000.0` mm matching SH2:EE `PatchFinalBossRoom` (`FinalBossRoomFix.cpp:71`) so the
+    ///   20 m stairwell shaft beneath the metal grating never far-clips into clear-color void.
+    ///   Strict 1:1 Vanilla PS2 (`enable_sh2ee_world_fixes == false`) preserves verbatim `14_000.0` mm.
     /// - When `self.clip_far > 0.0` (e.g. `OB_DrawEnvData` `34_000.0`, `CA_DrawEnvData[0]` `18_000.0`,
     ///   `BW` `19_000.0`, `RU` `10_000.0..14_000.0`), returns `self.clip_far` verbatim.
     /// - When `self.clip_far == 0.0` (e.g. Forest Trail `CA_DrawEnvData[1]`, Town East `CB`,
@@ -282,7 +404,9 @@ impl DrawEnvData {
     #[inline]
     #[must_use]
     pub const fn effective_far_clip_mm(&self, enable_sh2ee_world_fixes: bool) -> f32 {
-        if self.clip_far > 0.0 {
+        if enable_sh2ee_world_fixes && self.packed_map_id() == 0x000d_0049 {
+            crate::cutscene::FINAL_BOSS_EXTENDED_DRAW_DISTANCE
+        } else if self.clip_far > 0.0 {
             self.clip_far
         } else if enable_sh2ee_world_fixes {
             crate::fog::SH2EE_EXTENDED_DRAW_DISTANCE_MM

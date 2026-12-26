@@ -191,12 +191,15 @@ pub(super) fn evaluate_player_skinning(
                 .original_config
                 .game
                 .enable_secondary_physics;
-            let foot_ik_enabled = state
-                .menu_ctrl
-                .options_menu
-                .original_config
-                .game
-                .enable_foot_ik;
+            let foot_ik_enabled = is_foot_ik_active(
+                state
+                    .menu_ctrl
+                    .options_menu
+                    .original_config
+                    .game
+                    .enable_foot_ik,
+                state.combat_arena.player.mode,
+            );
             if !is_paused && ticks_processed > 0 {
                 let dt_physics = 1.0 / 60.0;
                 let head_rig = if state.active_maria {
@@ -531,5 +534,34 @@ pub(super) fn evaluate_player_skinning(
 
     if let Some((world_mat, hand_pose)) = weapon_attach_world {
         sockets::attach_equipped_weapon_socket(state, equipped_weapon, world_mat, hand_pose);
+    }
+}
+
+/// Returns `true` when procedural Foot IK (`native-upgrade`) should run on the player skeleton.
+///
+/// Always returns `false` during [`sh2_core::combat::CombatMode::Held`] so suspended grapple poses
+/// (Flesh Lips ceiling choke, Pyramid Head choke lift, Mary tentacle choke, Abstract Daddy hold)
+/// never have James's feet pulled down toward the floor (`SH2-408`).
+#[inline]
+#[must_use]
+pub(crate) fn is_foot_ik_active(
+    config_enabled: bool,
+    combat_mode: sh2_core::combat::CombatMode,
+) -> bool {
+    config_enabled && combat_mode != sh2_core::combat::CombatMode::Held
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_foot_ik_active;
+    use sh2_core::combat::CombatMode;
+
+    #[test]
+    fn test_sh2_408_foot_ik_suppressed_while_held_in_grapple() {
+        assert!(!is_foot_ik_active(true, CombatMode::Held));
+        assert!(is_foot_ik_active(true, CombatMode::Free));
+        assert!(is_foot_ik_active(true, CombatMode::Ready));
+        assert!(!is_foot_ik_active(false, CombatMode::Free));
+        assert!(!is_foot_ik_active(false, CombatMode::Held));
     }
 }

@@ -191,4 +191,32 @@ fn invalidate_texture_caches_and_close_all_clear_item_atlas_and_red_cross() {
     assert!(menus.cached_item_atlas.is_none());
     assert!(!menus.red_cross_tex_loaded);
     assert!(menus.cached_red_cross_tex.is_none());
+    assert!(menus.cached_examine_backdrop_gpu.is_none());
+}
+
+#[test]
+fn sh2_410_examine_backdrop_linear_tint_tracks_dim_and_hdr_paper_white() {
+    use super::render_examine::compute_examine_backdrop_linear_tint;
+    use sh2_ui::inventory::{ExaminePhase, InventoryFocus};
+
+    let mut scr = InventoryScreen::new();
+    scr.is_open = true;
+    scr.focus = InventoryFocus::ExamineOverlay;
+    scr.examine_phase = ExaminePhase::FullscreenInspect;
+    scr.examine_rgb = 128.0;
+
+    // SDR FullscreenInspect (`128/128`): 1.0 linear
+    assert!((compute_examine_backdrop_linear_tint(&scr, false, 200) - 1.0).abs() < 1e-6);
+
+    // HDR FullscreenInspect (`200 nits`): `200 / 80 = 2.5` scRGB linear
+    assert!((compute_examine_backdrop_linear_tint(&scr, true, 200) - 2.5).abs() < 1e-5);
+
+    // SDR FullscreenReading dimmed to `0x45 = 69`: `(69 / 128)^2.2`
+    scr.examine_phase = ExaminePhase::FullscreenReading;
+    scr.examine_rgb = 69.0;
+    let expected_sdr = (69.0_f32 / 128.0).powf(2.2);
+    assert!((compute_examine_backdrop_linear_tint(&scr, false, 200) - expected_sdr).abs() < 1e-6);
+    assert!(
+        (compute_examine_backdrop_linear_tint(&scr, true, 200) - expected_sdr * 2.5).abs() < 1e-5
+    );
 }

@@ -245,7 +245,7 @@ pub(crate) fn update_spotlight_uniforms(state: &mut AppState, alpha: f32) {
         state
             .render_ctx
             .update_jms_gun_light(state.jms_spot_man.jms_gun_light());
-        let mut u = sh2_renderer::light::build_cutscene_light_uniforms_with_extras(
+        let mut u = sh2_renderer::light::build_cutscene_light_uniforms_with_profile(
             &mut state.char_light_pool,
             &sh2_renderer::light::CutsceneLightInput {
                 draw_env: draw_env.as_ref(),
@@ -259,7 +259,16 @@ pub(crate) fn update_spotlight_uniforms(state: &mut AppState, alpha: f32) {
             },
             jms_flashlight.as_ref(),
             gun_light,
+            video.lighting_profile,
         );
+        // Upload the active cutscene `CharacterLightPool` (`is_cutscene = true`) so skeletal
+        // actors use the cutscene stage's `DrawEnvData` + `.dds` lights + `fake_point_lights`
+        // instead of any stale prior-room gameplay pool (`SH2-407`).
+        state.render_ctx.update_gameplay_character_light_pool(Some((
+            state.char_light_pool.clone(),
+            is_dark_room,
+            true,
+        )));
         if is_dark_room {
             u.fill_and_range[0] = darkness.camera_fill_k;
             u.fill_and_range[2] = darkness.flash_level;
@@ -427,7 +436,7 @@ fn sync_shadows_dust_and_clustered(
     let is_bfw =
         state.sim_core.scenario.scenario == sh2_core::scenario::ScenarioKind::BornFromAWish;
     let is_fog_room = sh2_core::fog::is_fog_room_stage_code(effective_room_code);
-    let effective_clear_rgba = match (
+    let base_clear_rgba = match (
         draw_env.map(|env| env.effective_clear_color_rgba(is_dark_room, is_bfw, is_fog_room)),
         state.last_stage_predraw.clear_color_rgb_override,
     ) {
@@ -435,6 +444,12 @@ fn sync_shadows_dust_and_clustered(
         (None, Some([r, g, b])) => Some([r, g, b, if is_dark_room { 0x7c } else { 0x40 }]),
         (clear, None) => clear,
     };
+    let effective_clear_rgba = sh2_core::fog::resolve_final_boss_clear_color_rgba(
+        base_clear_rgba,
+        packed_map_id,
+        cam_eye.y,
+        enable_sh2ee_world_fixes,
+    );
     state
         .render_ctx
         .set_room_clear_color(is_dark_room, effective_clear_rgba);
@@ -453,6 +468,9 @@ fn sync_shadows_dust_and_clustered(
             packed_map_id.unwrap_or(0),
             demo_id,
         ));
+    let is_fps_hide_head = !is_demo_active
+        && state.sim_core.modern_camera.curr_frame.player_visibility
+            == sh2_core::PlayerMeshVisibility::HideHeadOnly;
     shadow_volumes::sync_runtime_shadow_volumes(
         state,
         shadow_volumes::ShadowPassContext {
@@ -463,9 +481,16 @@ fn sync_shadows_dust_and_clustered(
             effective_shadow_mode,
             opacity,
             is_dark_room,
-            shadow_darkness: draw_env.map_or(0, |env| env.shadow_darkness),
+            draw_env: draw_env.copied(),
+            shadow_dense: draw_env.map_or(-1, |env| env.shadow_dense),
             has_active_spotlight_cone,
-            jms_spot_on: is_james_chest_flashlight,
+            jms_spot_on: if is_demo_active {
+                has_active_spotlight_cone
+            } else {
+                state.jms_spot_man.spot_on
+            },
+            bg_spot_active,
+            is_fps_hide_head,
             demo_id,
             demo_frame,
             angela_z_mm,

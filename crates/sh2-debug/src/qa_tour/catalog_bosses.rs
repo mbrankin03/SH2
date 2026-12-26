@@ -161,7 +161,7 @@ const BOSS_MARY_FINAL_SPAWNS: &[ScriptedEnemySpawn] = &[ScriptedEnemySpawn {
 /// Flesh Lips boss arena (`hp37`, Stage 22) James entry pose at `hp37.cld` exact room origin
 /// `[-140_000.0, 0.0, -20_000.0]` (1500 mm inside south door wall `WALL[1]` at `Z = -21_500.0`,
 /// `SH2-388`; `0x008d7330` `[-140_000.0, -487.5, -21_600.0]` is door model `b_d01.mdl`, NOT James).
-const FLESH_LIPS_BOSS_JAMES_POSE: ([f32; 3], f32) = ([-140_000.0, 0.0, -20_000.0], 0.0);
+pub(super) const FLESH_LIPS_BOSS_JAMES_POSE: ([f32; 3], f32) = ([-140_000.0, 0.0, -20_000.0], 0.0);
 
 /// Curated playlist of all 7 Silent Hill 2 boss fights (including Eddie Phase 1 & Phase 2).
 pub const STOPS_BOSSES: &[QaTourStop] = &[

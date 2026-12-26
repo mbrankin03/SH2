@@ -125,13 +125,14 @@ pub const RU_LOWER_FOG_FAR_MM: f32 = 12_000.0;
 pub const RU_LOWER_FOG_MIN_NORM: f32 = (255.0 - 200.0) / 255.0;
 /// Exact `RU_DrawEnvData[0]` (`SLUS_202.28` `0x0036bdd0`, `+0xa8 = 30.0`) normalized fog max (`225/255`).
 pub const RU_LOWER_FOG_MAX_NORM: f32 = (255.0 - 30.0) / 255.0;
-/// Exact `RU_DrawEnvData[10]` (`SLUS_202.28` `0x0036d130`, `room_no = 73`, `ru73` Final Boss) fog near in mm.
-pub const RU73_FOG_NEAR_MM: f32 = 12_000.0;
-/// Exact `RU_DrawEnvData[10]` (`SLUS_202.28` `0x0036d130`, `room_no = 73`) fog far in mm.
+/// Exact retail `sh2pc.exe` `RU_DrawEnvData[15]` (`0x00800580`, `room_no = 73`, `ru73` Final Boss)
+/// fog near in mm (`13000.0`; prototype `SLUS_202.28` `RU_DrawEnvData[10]` `0x0036d130` had `12000.0`).
+pub const RU73_FOG_NEAR_MM: f32 = 13_000.0;
+/// Exact retail `sh2pc.exe` `RU_DrawEnvData[15]` (`0x00800580`, `room_no = 73`) fog far in mm.
 pub const RU73_FOG_FAR_MM: f32 = 18_000.0;
-/// Exact `RU_DrawEnvData[10]` (`SLUS_202.28` `0x0036d130`, `+0xac = 50.0`) normalized fog min (`205/255`).
+/// Exact retail `sh2pc.exe` `RU_DrawEnvData[15]` (`0x00800580`, `+0xac = 50.0`) normalized fog min (`205/255`).
 pub const RU73_FOG_MIN_NORM: f32 = (255.0 - 50.0) / 255.0;
-/// Exact `RU_DrawEnvData[10]` (`SLUS_202.28` `0x0036d130`, `+0xa8 = 30.0`) normalized fog max (`225/255`).
+/// Exact retail `sh2pc.exe` `RU_DrawEnvData[15]` (`0x00800580`, `+0xa8 = 30.0`) normalized fog max (`225/255`).
 pub const RU73_FOG_MAX_NORM: f32 = (255.0 - 30.0) / 255.0;
 /// Exact `OB_DrawEnvData` (`SLUS_202.28` `0x00362e70` / `sh2pc.exe` `0x3f5530`, `+0xac = 230.0`)
 /// normalized minimum depth-fog blend factor (`1.0 - 230.0 / 255.0 = 25.0 / 255.0`), verified in
@@ -207,8 +208,33 @@ pub const FOREST_TRAIL_MAX_Y_MM: f32 = 1575.0;
 pub const BLUE_CREEK_ORIGINAL_FOG_NEAR_MM: f32 = 3000.0;
 /// Blue Creek Apt Room 209 front fog distance in mm when flashlight is active (`FogAdjustments.cpp:38`).
 pub const BLUE_CREEK_FLASHLIGHT_FOG_NEAR_MM: f32 = 4200.0;
-/// Final Boss Arena camera Y threshold (PS2 mm) triggering upper-scaffolding fog switch (`FogAdjustments.cpp:40`).
+/// Final Boss Arena (`ru73`, `0x000d_0049`) vanilla camera Y threshold (PS2 mm) separating
+/// rooftop storm fog (`cam_y <= -16000.0`) from pitch-black stairwell fog (`cam_y > -16000.0`,
+/// `sh2pc.exe` `FUN_0050e530` `0x0050e530:9172`, `0x006388c0 = -16000.0`).
+pub const FINAL_BOSS_VANILLA_CAMERA_Y_THRESHOLD_MM: f32 = -16_000.0;
+/// Final Boss Arena camera Y threshold (PS2 mm) triggering SH2:EE `FinalAreaBoss1ASM` /
+/// `FinalAreaBoss2ASM` upper-scaffolding fog switch (`FogAdjustments.cpp:40,76-125`).
 pub const FINAL_BOSS_CAMERA_Y_THRESHOLD_MM: f32 = -15750.0;
+
+/// Event flag `504` (`sh2pc.exe` `0x01f7aa1f & 0x01` at `0x004413d0`) forcing the Final Boss
+/// `ru73` black pit cover quad to its upper rooftop altitude (`Y = -12000.0`).
+pub const FLAG_RU73_BLACK_PIT_FORCE_ROOF: u32 = 504;
+/// Final Boss `ru73` black pit cover quad XZ center `(60000, 60000)` mm (midpoint of `sh2pc.exe`
+/// `0x007b21c4`: `X = [56350, 63650]`, `Z = [54350, 65650]`, `0x00441420`).
+pub const RU73_BLACK_PIT_QUAD_CENTER_XZ_MM: [f32; 2] = [60_000.0, 60_000.0];
+/// Final Boss `ru73` black pit cover quad XZ half-extents `(3650, 5650)` mm (`sh2pc.exe`
+/// `0x007b21c4`: `(63650 - 56350) / 2 = 3650`, `(65650 - 54350) / 2 = 5650`).
+pub const RU73_BLACK_PIT_QUAD_HALF_EXTENT_XZ_MM: [f32; 2] = [3_650.0, 5_650.0];
+/// Final Boss `ru73` player Y threshold `-15500.0` mm (`sh2pc.exe` `0x0063b85c` at `0x004413c3`)
+/// selecting upper black pit cover altitude `Y = -12000.0`.
+pub const RU73_BLACK_PIT_PLAYER_Y_ROOF_MM: f32 = -15_500.0;
+/// Final Boss `ru73` player Y threshold `-9750.0` mm (`sh2pc.exe` `0x0063b858` at `0x004413ed`)
+/// selecting mid-shaft black pit cover altitude `Y = -4000.0`.
+pub const RU73_BLACK_PIT_PLAYER_Y_MID_MM: f32 = -9_750.0;
+/// Final Boss `ru73` black pit cover upper altitude `-12000.0` mm (`sh2pc.exe` `0x0063b854` at `0x00441406`).
+pub const RU73_BLACK_PIT_QUAD_Y_ROOF_MM: f32 = -12_000.0;
+/// Final Boss `ru73` black pit cover mid-shaft altitude `-4000.0` mm (`sh2pc.exe` `0x006388f8` at `0x004413fe`).
+pub const RU73_BLACK_PIT_QUAD_Y_MID_MM: f32 = -4_000.0;
 
 /// `FogSpeedFix` drift speed multiplier (`0.25`) for outdoor streets, forest, and final boss (`FogAdjustments.cpp:288`).
 pub const FOG_SPEED_OUTDOOR_SLOW: f32 = 0.25;

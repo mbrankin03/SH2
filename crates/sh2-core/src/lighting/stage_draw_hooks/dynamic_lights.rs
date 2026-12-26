@@ -17,12 +17,41 @@ use super::{
 pub const RU73_ROOFTOP_LIGHT_Y_THRESHOLD_MM: f32 = -16_000.0;
 
 /// Final Boss rooftop (`ru73`, `cam_y <= -16000.0`) room ambient RGB (`sh2pc.exe` `0x00440755`,
-/// `0x007b1680..0x007b1688` -> `DAT_00942a50..58`).
+/// `0x007b1680..0x007b1688` -> `DAT_00942a50..58`, vertex shader `c19`).
 pub const RU73_ROOFTOP_AMBIENT_RGB: [f32; 3] = [0.55, 0.55, 0.55];
 
+/// Final Boss rooftop (`ru73`, `cam_y <= -16000.0`) base color RGB (`sh2pc.exe` `0x00440759`,
+/// `0x007b1650..0x007b1658` -> `DAT_00942a80..88`, vertex shader `c20`).
+pub const RU73_ROOFTOP_BASE_COLOR_RGB: [f32; 3] = [22.4, 22.4, 22.4];
+
+/// Final Boss rooftop (`ru73`, `cam_y <= -16000.0`) base ambient RGB (`sh2pc.exe` `0x0044077c`,
+/// `0x007b1660..0x007b1668` -> `DAT_00942a70..78`, vertex shader `c21`).
+pub const RU73_ROOFTOP_BASE_AMBIENT_RGB: [f32; 3] = [0.8, 0.8, 0.8];
+
+/// Final Boss rooftop (`ru73`, `cam_y <= -16000.0`) vertex ambient RGB (`sh2pc.exe` `0x004407a9`,
+/// `0x007b1670..0x007b1678` = `0x3eb6db6e` ≈ `0.35714287 = 1/2.8` -> `DAT_00942a60..68`,
+/// vertex shader `c22`).
+pub const RU73_ROOFTOP_VERTEX_AMBIENT_RGB: [f32; 3] = [
+    f32::from_bits(0x3eb6_db6e),
+    f32::from_bits(0x3eb6_db6e),
+    f32::from_bits(0x3eb6_db6e),
+];
+
 /// Final Boss stairwell below roof (`ru73`, `cam_y > -16000.0`) room ambient RGB (`sh2pc.exe`
-/// `0x00440814`, `0x007b1640..0x007b1648` -> `DAT_00942a50..58`).
+/// `0x00440814`, `0x007b1640..0x007b1648` -> `DAT_00942a50..58`, vertex shader `c19`).
 pub const RU73_STAIRWELL_AMBIENT_RGB: [f32; 3] = [0.725, 0.725, 0.725];
+
+/// Final Boss stairwell below roof (`ru73`, `cam_y > -16000.0`) base color RGB (`sh2pc.exe`
+/// `0x00440818`, `0x007b1610..0x007b1618` -> `DAT_00942a80..88`, vertex shader `c20`).
+pub const RU73_STAIRWELL_BASE_COLOR_RGB: [f32; 3] = [11.4, 11.4, 11.4];
+
+/// Final Boss stairwell below roof (`ru73`, `cam_y > -16000.0`) base ambient RGB (`sh2pc.exe`
+/// `0x0044083a`, `0x007b1620..0x007b1628` -> `DAT_00942a70..78`, vertex shader `c21`).
+pub const RU73_STAIRWELL_BASE_AMBIENT_RGB: [f32; 3] = [2.745, 2.745, 2.745];
+
+/// Final Boss stairwell below roof (`ru73`, `cam_y > -16000.0`) vertex ambient RGB (`sh2pc.exe`
+/// `0x00440867`, `0x007b1630..0x007b1638` -> `DAT_00942a60..68`, vertex shader `c22`).
+pub const RU73_STAIRWELL_VERTEX_AMBIENT_RGB: [f32; 3] = [0.05, 0.05, 0.05];
 
 /// Final Boss stairwell below roof (`ru73`, `cam_y > -16000.0`) directional light 0/1 direction
 /// (`sh2pc.exe` `0x004408c4`/`0x004408e6`, `0x007b15e0`).
@@ -245,22 +274,27 @@ pub(super) fn apply_otherworld_hotel_predraw(
 
     // `0x00440660..0x00440905`: Lakeview Hotel Final Boss Rooftop (`ru73`, `0x000d_0049`).
     // Guarded by `!flag(510)` (`0x01f7aa1c & 0x40000000` at `0x0044071b`).
-    // Splits rooftop storm lighting (`cam_y <= -16000.0`, `0x00440755`: `env->byte[7] = 1`,
-    // `bg_ambient = 0x007b1680`) from the lower metal stairwell (`cam_y > -16000.0`, `0x00440814`:
-    // `env->byte[7] = 0`, `bg_ambient = 0x007b1640`, dir lights 0/1 zeroed via `0x007b15e0` /
-    // `.bss 0x009329d8`, dir light 2 set via `0x007b15f0` / `0x007b1600`).
-    // Note: `DrawEnvData` currently models `ambient`, `point_light_count`, and `dir_lights[0..3]`;
-    // the remaining 48 bytes of the 64-byte `0x00942a80/70/60` block (`0x007b1650..7c` /
-    // `0x007b1610..3c`: spot, character ambient, specular) and `demo_id == 0x58` `0x0047a860`
-    // (`0x00440668..0x00440718`) are not yet separately exposed on `StagePreDrawOutput`.
+    // Writes all four 16-byte `DrawEnvData` shader constant blocks (`FUN_0047b990:9114-9131` ->
+    // `DAT_00942a50..8c`: `c19` ambient, `c20` base_color, `c21` base_ambient, `c22` vertex_ambient):
+    // - Rooftop (`cam_y <= -16000.0`, `0x00440755`): `env->byte[7] = 1`, `c19 = 0x007b1680` (`0.55`),
+    //   `c20 = 0x007b1650` (`22.4`), `c21 = 0x007b1660` (`0.8`), `c22 = 0x007b1670` (`0.35714287`).
+    // - Stairwell (`cam_y > -16000.0`, `0x00440814`): `env->byte[7] = 0`, `c19 = 0x007b1640` (`0.725`),
+    //   `c20 = 0x007b1610` (`11.4`), `c21 = 0x007b1620` (`2.745`), `c22 = 0x007b1630` (`0.05`),
+    //   dir lights 0/1 zeroed via `0x007b15e0` / `.bss 0x009329d8`, dir light 2 set via `0x007b15f0` / `0x007b1600`.
     if input.packed_map_id == MAP_ID_RU73 {
         if !input.flag_ru73_lighting_suppressed {
             if input.cam_pos_mm[1] <= RU73_ROOFTOP_LIGHT_Y_THRESHOLD_MM {
                 out.point_light_count_override = Some(1);
                 out.ambient_override = Some(RU73_ROOFTOP_AMBIENT_RGB);
+                out.base_color_override = Some(RU73_ROOFTOP_BASE_COLOR_RGB);
+                out.base_ambient_override = Some(RU73_ROOFTOP_BASE_AMBIENT_RGB);
+                out.vertex_ambient_override = Some(RU73_ROOFTOP_VERTEX_AMBIENT_RGB);
             } else {
                 out.point_light_count_override = Some(0);
                 out.ambient_override = Some(RU73_STAIRWELL_AMBIENT_RGB);
+                out.base_color_override = Some(RU73_STAIRWELL_BASE_COLOR_RGB);
+                out.base_ambient_override = Some(RU73_STAIRWELL_BASE_AMBIENT_RGB);
+                out.vertex_ambient_override = Some(RU73_STAIRWELL_VERTEX_AMBIENT_RGB);
                 out.dir_lights[0] = Some(DynamicDirectionalLightOverride {
                     slot: 0,
                     direction: RU73_STAIRWELL_DIR_LIGHT_01_DIR,

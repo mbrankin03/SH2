@@ -186,4 +186,136 @@ fn effective_far_clip_matches_setup_draw_env_data_and_sh2ee_toggle() {
         resolve_room_far_clip_mm(None, None, false, 150_000.0),
         150_000.0
     );
+
+    // `RU[15]` (`ru73`, `0x00800614`): `14_000.0` mm strict Vanilla vs `30_000.0` mm SH2:EE
+    // `PatchFinalBossRoom` (`FinalBossRoomFix.cpp:71`).
+    let ru73 = lookup_draw_env("RU", 73).expect("RU 73");
+    assert_eq!(ru73.effective_far_clip_mm(false), 14_000.0);
+    assert_eq!(ru73.effective_far_clip_mm(true), 30_000.0);
+}
+
+#[test]
+fn sh2_407_para_num_suppression_and_fake_point_light_unpacking_match_sh2pc() {
+    // `SLUS_202.28` `SetupDrawEnvData` (`0x00251370:308-323`) & `sh2pc.exe` `FUN_0047b990:9009-9032`:
+    // `AP[9]` (`ap72`), `AP[10]` (`ap84`), `AP[16]` (`ap199`) all carry `para_num (+0x04) == 1`,
+    // suppressing `directional_lights[2]` (e.g. `ap84`'s `[1.4, 1.4, 1.4]` directional blast).
+    for room in [72, 84, 199] {
+        let env = lookup_draw_env("AP", room).expect("AP para_num=1 room");
+        assert_eq!(env.para_num, 1, "ap{room} must unpack +0x04 para_num == 1");
+        assert_eq!(
+            env.effective_directional_light_color(0),
+            env.directional_lights[0].color
+        );
+        assert_eq!(
+            env.effective_directional_light_color(1),
+            env.directional_lights[1].color
+        );
+        assert_eq!(
+            env.effective_directional_light_color(2),
+            [0.0, 0.0, 0.0],
+            "ap{room} para_num == 1 must zero directional_lights[2]"
+        );
+    }
+
+    // Synthetic `para_num >= 2` must zero BOTH `directional_lights[1]` and `directional_lights[2]`.
+    let mut para2_env = *lookup_draw_env("AP", 84).expect("AP 84");
+    para2_env.para_num = 2;
+    assert_eq!(
+        para2_env.effective_directional_light_color(0),
+        para2_env.directional_lights[0].color
+    );
+    assert_eq!(
+        para2_env.effective_directional_light_color(1),
+        [0.0, 0.0, 0.0]
+    );
+    assert_eq!(
+        para2_env.effective_directional_light_color(2),
+        [0.0, 0.0, 0.0]
+    );
+
+    // `DrawEnvData +0x06` (`fake_point_light_count`, `SLUS_202.28` `Get_NowFakePointNum`
+    // `0x00250e60`, `sh2pc.exe` `FUN_0047b610`):
+    // - `RU[15]` (`ru73`): 1 real point + 1 fake point at `(60000, 600, 60000)`, `col=(0.4, 0.42, 0.46)`, `4000..8000`
+    // - `PS[12]` (`ps97`), `PS[16]` (`ps189`), `PS[17]` (`ps193`): 0 real points + 1 fake point
+    let ru73 = lookup_draw_env("RU", 73).expect("RU 73");
+    assert_eq!(ru73.point_light_count, 1);
+    assert_eq!(ru73.fake_point_light_count, 1);
+    let ru_fpt = ru73.active_fake_point_lights();
+    assert_eq!(ru_fpt.len(), 1);
+    assert_eq!(ru_fpt[0].position, [60_000.0, 600.0, 60_000.0]);
+    assert!((ru_fpt[0].color[0] - 0.4).abs() < 1e-5);
+    assert!((ru_fpt[0].color[1] - 0.42).abs() < 1e-5);
+    assert!((ru_fpt[0].color[2] - 0.46).abs() < 1e-5);
+    assert_eq!(ru_fpt[0].near_dist, 4000.0);
+    assert_eq!(ru_fpt[0].far_dist, 8000.0);
+
+    let ps189 = lookup_draw_env("PS", 189).expect("PS 189");
+    assert_eq!(ps189.point_light_count, 0);
+    assert_eq!(ps189.fake_point_light_count, 1);
+    assert_eq!(
+        ps189.active_fake_point_lights()[0].position,
+        [100_000.0, -1450.0, -100_000.0]
+    );
+    assert!((ps189.active_fake_point_lights()[0].color[1] - 2.0).abs() < 1e-5);
+
+    let ps193 = lookup_draw_env("PS", 193).expect("PS 193");
+    assert_eq!(ps193.fake_point_light_count, 1);
+    assert_eq!(
+        ps193.active_fake_point_lights()[0].position,
+        [140_000.0, -1450.0, -100_200.0]
+    );
+
+    let ps97 = lookup_draw_env("PS", 97).expect("PS 97");
+    assert_eq!(ps97.fake_point_light_count, 1);
+    assert_eq!(
+        ps97.active_fake_point_lights()[0].position,
+        [20_000.0, -1800.0, 60_000.0]
+    );
+}
+
+#[test]
+fn draw_env_shadow_dense_color_and_force_light_match_slus_and_sh2pc() {
+    // Retail `sh2pc.exe` `PS[16]` (`ps189`) and `PS[17]` (`ps193`, Eddie Meat Locker):
+    // `+0x09 = 1` (dark room), `+0x0A = -1` (default 0x50), `+0x0C = 0`, `+0x0E = 0`
+    // (`Get_NowRoomShadowDense` `0x00250ec0` == 0 -> drop shadow ONLY, never stencil volumes).
+    for room in [189, 193, 53, 55] {
+        let ps = lookup_draw_env("PS", room).expect("PS drop-shadow-only dark room");
+        assert_eq!(ps.room_no, room);
+        assert_eq!(ps.shadow_darkness, 1);
+        assert_eq!(ps.shadow_color, -1);
+        assert_eq!(ps.effective_shadow_color(false), 0x50);
+        assert_eq!(ps.effective_shadow_color(true), 0x28);
+        assert_eq!(ps.shadow_force_light, 0);
+        assert_eq!(ps.shadow_dense, 0);
+        assert!(ps.uses_drop_shadow_mode());
+    }
+
+    // `RR[16]` (`rr71`): `+0x0C = 0x0101` (forced directional light 0), `+0x0E = 2`
+    // (stencil shadow volumes with BG `.kg2` shadows disabled when `check_bg_light_exist() == 9`).
+    let rr71 = lookup_draw_env("RR", 71).expect("RR room 71");
+    assert_eq!(rr71.shadow_darkness, 1);
+    assert_eq!(rr71.shadow_dense, 2);
+    assert_eq!(rr71.shadow_force_light, 0x0101);
+    assert_eq!(rr71.shadow_force_light_kind(), 1);
+    assert_eq!(rr71.shadow_force_light_index(), Some(0));
+    assert!(!rr71.uses_drop_shadow_mode());
+
+    // `BW[0]` (`bw01`): `+0x0A = 45`, `+0x0C = 0x0400` (`Check_IgnoreJmsSpot_for_Shadow` `0x00250fc0`).
+    let bw01 = lookup_draw_env("BW", 1).expect("BW room 1");
+    assert_eq!(bw01.shadow_color, 45);
+    assert_eq!(bw01.effective_shadow_color(false), 45);
+    assert!(bw01.ignores_jms_spot_for_shadow());
+    assert_eq!(bw01.shadow_dense, -1);
+
+    // `HP[0]` (`hp61`): `+0x0C = 0x0201` (forced point light 0).
+    let hp61 = lookup_draw_env("HP", 61).expect("HP room 61");
+    assert_eq!(hp61.shadow_force_light, 0x0201);
+    assert_eq!(hp61.shadow_force_light_kind(), 2);
+    assert_eq!(hp61.shadow_force_light_index(), Some(0));
+
+    // `AP[11]` (`ap88`, PH stairwell): `+0x0A = 50`, `+0x0E = -1`.
+    let ap88 = lookup_draw_env("AP", 88).expect("AP room 88");
+    assert_eq!(ap88.shadow_color, 50);
+    assert_eq!(ap88.shadow_dense, -1);
+    assert!(!ap88.uses_drop_shadow_mode());
 }

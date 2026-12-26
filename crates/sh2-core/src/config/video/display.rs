@@ -158,7 +158,7 @@ impl FrameRateCap {
     }
 
     /// Returns the numeric target frames per second, or `None` when uncapped.
-    pub fn target_fps(&self) -> Option<u32> {
+    pub const fn target_fps(&self) -> Option<u32> {
         match self {
             Self::Fps30 => Some(30),
             Self::Fps60 => Some(60),

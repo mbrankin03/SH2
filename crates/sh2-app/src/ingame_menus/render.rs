@@ -1,7 +1,10 @@
 //! Overlay renderer for single-screen Inventory, Paper Map, Memo Reader, and Save/Load.
 
 use crate::state::AppState;
-use sh2_ui::inventory::draw_inventory_screen;
+use sh2_ui::inventory::{
+    draw_inventory_screen_with_fade, fullscreen_examine_fade_scrim_alpha,
+    inventory_render_fingerprint_with_fade,
+};
 use sh2_ui::map::{
     chizu_current_position_check, draw_no_map_message, draw_paper_map, PaperMapPlayerState,
     PaperMapTextures,
@@ -300,6 +303,15 @@ pub(crate) fn render_overlay(
     } else if state.ingame_menus.memo_reader.is_open {
         super::render_memo::render_memo_overlay(state, encoder, surface_view, font);
     } else if state.ingame_menus.inventory.is_open {
+        if state.ingame_menus.inventory.is_fullscreen_examine() {
+            super::render_examine::render_fullscreen_examine_overlay(
+                state,
+                encoder,
+                surface_view,
+                font,
+            );
+            return;
+        }
         state.ingame_menus.inventory.map_too_dark = super::is_map_too_dark_at_player(state);
         let coin_side = state.ingame_menus.inventory.examine_coin_side;
         ensure_item_messages_loaded(state);
@@ -335,26 +347,25 @@ pub(crate) fn render_overlay(
             state.inventory_rasterizer.height,
         );
         let mut fp_hash = sh2_ui::UiFingerprintHasher::with_tag(0x494E_565F_5752_4150);
-        fp_hash.write_u64(sh2_ui::inventory_render_fingerprint(
+        fp_hash.write_u64(inventory_render_fingerprint_with_fade(
             &state.ingame_menus.inventory,
             &state.sim_core.scenario.inventory_mgr,
             &snapshot,
             item_atlas,
             examine_tex,
             inv_vp,
+            false,
         ));
         fp_hash.write_f32(vp.0);
         fp_hash.write_f32(vp.1);
         fp_hash.write_f32(vp.2);
         fp_hash.write_f32(vp.3);
-        let cursor_pos = state.visible_software_cursor_pos();
-        fp_hash.write_opt_cursor(cursor_pos);
         let fp = fp_hash.finish();
 
         let needs_redraw = state.inventory_overlay_fingerprint != Some(fp);
         if needs_redraw {
             state.inventory_rasterizer.clear();
-            draw_inventory_screen(
+            draw_inventory_screen_with_fade(
                 &state.ingame_menus.inventory,
                 &state.sim_core.scenario.inventory_mgr,
                 &snapshot,
@@ -362,15 +373,22 @@ pub(crate) fn render_overlay(
                 examine_tex,
                 font,
                 &mut state.inventory_rasterizer,
+                false,
             );
-            if let Some((mx, my)) = cursor_pos {
-                let norm_x = (mx as f32 - vp.0) / vp.2.max(1.0);
-                let norm_y = (my as f32 - vp.1) / vp.3.max(1.0);
-                sh2_ui::menu::draw_pc_mouse_cursor(&mut state.inventory_rasterizer, norm_x, norm_y);
-            }
             state.inventory_overlay_fingerprint = Some(fp);
         }
         state.present_inventory_overlay_in_viewport(encoder, surface_view, vp, needs_redraw);
+        let cursor_pos = state.visible_software_cursor_pos();
+        crate::frame::title_overlay::render_software_cursor_gpu(
+            state,
+            encoder,
+            surface_view,
+            cursor_pos,
+        );
+        let fade_a = fullscreen_examine_fade_scrim_alpha(&state.ingame_menus.inventory);
+        if fade_a > 0 {
+            state.draw_fullscreen_dim_scrim(encoder, surface_view, fade_a);
+        }
     }
 }
 

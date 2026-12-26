@@ -54,9 +54,12 @@ pub use fingerprint::UiFingerprintHasher;
 pub use font::TextRasterizer;
 pub use gameover::{draw_gameover_screen, GameOverPhase, GameOverScreen, GAMEOVER_TEX_PATH};
 pub use inventory::{
-    draw_inventory_screen, inventory_render_fingerprint, CornerButton, HealthEcgState,
-    HealthStatus, InventoryAction, InventoryFocus, InventoryPlayerSnapshot, InventoryScreen,
-    ItemCommand, RedCrossIconState, RED_CROSS_ICON_PATH,
+    draw_fullscreen_examine_foreground, draw_inventory_screen, draw_inventory_screen_with_fade,
+    fullscreen_examine_backdrop_srgb_brightness, fullscreen_examine_backdrop_viewport,
+    fullscreen_examine_fade_scrim_alpha, fullscreen_examine_foreground_fingerprint,
+    inventory_render_fingerprint, inventory_render_fingerprint_with_fade, CornerButton,
+    HealthEcgState, HealthStatus, InventoryAction, InventoryFocus, InventoryPlayerSnapshot,
+    InventoryScreen, ItemCommand, RedCrossIconState, RED_CROSS_ICON_PATH,
 };
 pub use loading::{
     resolve_loading_screen_presentation, FootstepPrint, FootstepSprite, FootstepSpriteTier,

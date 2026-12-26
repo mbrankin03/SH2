@@ -223,7 +223,8 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
             event_loop.available_monitors(),
         ));
     let fmv_pipeline = FmvVideoPipeline::new(&device, RenderContext::OUTPUT_FORMAT);
-    let initial_fps_cap = menu_ctrl.options_menu.original_config.video.framerate_cap;
+    let frame_pacer =
+        crate::frame::build_frame_pacer(&menu_ctrl.options_menu.original_config.video, &window);
     let initial_collision_wireframe = menu_ctrl
         .options_menu
         .original_config
@@ -562,7 +563,7 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
         look_candidates_scratch: Vec::with_capacity(16),
         last_map_geo_vis_key: None,
         frame_encoder: None,
-        frame_pacer: sh2_core::FramePacer::new(initial_fps_cap),
+        frame_pacer,
         last_frame: Instant::now(),
         frame_counter: 0,
         sim_time: 0.0,

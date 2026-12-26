@@ -303,3 +303,157 @@ fn sh2_405_fullscreen_examine_fingerprint_ignores_hidden_background_timers() {
         inventory_render_fingerprint(&scr, &inv, &snap, None, examine_tex, (3840, 2160));
     assert_ne!(fp_before, fp_reading);
 }
+
+#[test]
+fn sh2_410_base_inventory_fingerprint_skips_unused_ecg_and_unfocused_tab_pulse() {
+    let mut inv = InventoryManager::new();
+    inv.give_raw(21, 1); // Single item (`Letter from Mary`) -> no pulsing carousel arrows
+    let snap = InventoryPlayerSnapshot::default();
+    let font = AtlasFont::shared(None);
+    let mut scr = InventoryScreen::new();
+    scr.open(&inv);
+    scr.screen_fade_alpha = 0.0;
+    scr.selected_scale = 1.0;
+
+    let fp0 = inventory_render_fingerprint(&scr, &inv, &snap, None, None, (512, 480));
+    let mut rast0 = TextRasterizer::new(512, 480);
+    draw_inventory_screen(&scr, &inv, &snap, None, None, font, &mut rast0);
+
+    // Mutate unused `health_ecg` timers (`sweep_x`, `pulse_timer`, GPU-blitted `static_frame`)
+    // and unfocused `tab_pulse` (Carousel has no active tab bar).
+    scr.health_ecg.sweep_x = -120.0;
+    scr.health_ecg.pulse_timer = 0.17;
+    scr.health_ecg.static_frame = 99;
+    scr.tab_pulse = 1.25;
+    scr.arrow_pulse = 220.0;
+
+    let fp1 = inventory_render_fingerprint(&scr, &inv, &snap, None, None, (512, 480));
+    assert_eq!(
+        fp0, fp1,
+        "unused health_ecg timers and unfocused tab_pulse must not invalidate base inventory cache"
+    );
+
+    // Rendered pixels must remain 100% bit-identical.
+    let mut rast1 = TextRasterizer::new(512, 480);
+    draw_inventory_screen(&scr, &inv, &snap, None, None, font, &mut rast1);
+    assert_eq!(
+        rast0.pixels, rast1.pixels,
+        "pixels must remain bit-identical when only ignored timers advance"
+    );
+
+    // Changing `pulse_brightness` (when HP < 80%) MUST dirty the fingerprint.
+    scr.health_ecg.pulse_brightness = 0.65;
+    let fp_bright = inventory_render_fingerprint(&scr, &inv, &snap, None, None, (512, 480));
+    assert_ne!(fp0, fp_bright);
+    scr.health_ecg.pulse_brightness = 1.0;
+
+    // Focusing any tab bar (`CommandWindow`, `RadioVolume`, `Corner(_)`) MUST dirty on `tab_pulse`.
+    for focus in [
+        InventoryFocus::CommandWindow,
+        InventoryFocus::RadioVolume,
+        InventoryFocus::Corner(crate::inventory::CornerButton::Map),
+    ] {
+        scr.focus = focus;
+        scr.tab_pulse = 0.2;
+        let a = inventory_render_fingerprint(&scr, &inv, &snap, None, None, (512, 480));
+        scr.tab_pulse = 0.9;
+        let b = inventory_render_fingerprint(&scr, &inv, &snap, None, None, (512, 480));
+        assert_ne!(a, b, "focused tab {focus:?} must dirty on tab_pulse change");
+    }
+}
+
+#[test]
+fn sh2_410_fullscreen_examine_gpu_backdrop_and_sparse_foreground_state() {
+    let mut inv = InventoryManager::new();
+    inv.give_raw(21, 1); // Letter from Mary (`0x15`)
+    inv.give_raw(22, 1); // Laura's Letter (`0x16`)
+    let mut scr = InventoryScreen::new();
+    scr.open(&inv);
+    scr.focus = InventoryFocus::ExamineOverlay;
+    scr.examine_phase = ExaminePhase::FullscreenInspect;
+    scr.examine_rgb = 128.0;
+    scr.screen_fade_alpha = 1.0;
+
+    // 1. Backdrop framing inside 4K 16:9 centered 4:3 canvas (`480, 0, 2880, 2160`)
+    let canvas_4k = crate::inventory::ps2_ui_canvas_rect(3840.0, 2160.0);
+    let square_vp = fullscreen_examine_backdrop_viewport(canvas_4k, 2048, 2048);
+    assert!((square_vp.0 - 840.0).abs() < 1e-3);
+    assert!((square_vp.1 - 0.0).abs() < 1e-3);
+    assert!((square_vp.2 - 2160.0).abs() < 1e-3);
+    assert!((square_vp.3 - 2160.0).abs() < 1e-3);
+
+    // Wide aspect texture (> 4:3) clamps cleanly to canvas width
+    let wide_vp = fullscreen_examine_backdrop_viewport(canvas_4k, 1600, 900);
+    assert!((wide_vp.0 - 480.0).abs() < 1e-3);
+    assert!((wide_vp.2 - 2880.0).abs() < 1e-3);
+    assert!((wide_vp.3 - 1620.0).abs() < 1e-3);
+
+    // 2. Backdrop brightness (`examine_main` `0x001d3a00`: `128 -> 69`) & fade scrim alpha
+    assert!((fullscreen_examine_backdrop_srgb_brightness(&scr) - 1.0).abs() < 1e-6);
+    assert_eq!(fullscreen_examine_fade_scrim_alpha(&scr), 255);
+    scr.examine_phase = ExaminePhase::FullscreenReading;
+    scr.examine_rgb = 69.0;
+    scr.screen_fade_alpha = 0.0;
+    assert!((fullscreen_examine_backdrop_srgb_brightness(&scr) - (69.0 / 128.0)).abs() < 1e-6);
+    assert_eq!(fullscreen_examine_fade_scrim_alpha(&scr), 0);
+
+    // 3. Foreground fingerprint ignores GPU-handled `examine_rgb` dim and `screen_fade_alpha`
+    let fp_dim0 = fullscreen_examine_foreground_fingerprint(&scr, (2880, 2160));
+    scr.examine_rgb = 128.0;
+    scr.screen_fade_alpha = 0.5;
+    scr.health_ecg.sweep_x += 40.0;
+    scr.health_ecg.pulse_timer += 0.3;
+    scr.health_ecg.static_frame += 5;
+    let fp_dim1 = fullscreen_examine_foreground_fingerprint(&scr, (2880, 2160));
+    assert_eq!(
+        fp_dim0, fp_dim1,
+        "GPU dim (`examine_rgb`) and fade scrim (`screen_fade_alpha`) must not dirty foreground text cache"
+    );
+
+    // Page turn, phase switch, and item change MUST dirty foreground text cache
+    scr.examine_page = 1;
+    assert_ne!(
+        fp_dim0,
+        fullscreen_examine_foreground_fingerprint(&scr, (2880, 2160))
+    );
+    scr.examine_page = 0;
+    scr.selected_index = 1;
+    assert_ne!(
+        fp_dim0,
+        fullscreen_examine_foreground_fingerprint(&scr, (2880, 2160))
+    );
+    scr.selected_index = 0;
+    scr.examine_phase = ExaminePhase::FullscreenInspect;
+    assert_ne!(
+        fp_dim0,
+        fullscreen_examine_foreground_fingerprint(&scr, (2880, 2160))
+    );
+
+    // 4. `draw_fullscreen_examine_foreground` draws nothing in `FullscreenInspect` and leaves
+    //    outer pixels transparent (`alpha == 0`) while rendering reading text in `FullscreenReading`.
+    let font = AtlasFont::shared(None);
+    let mut rast = TextRasterizer::new(640, 480);
+    draw_fullscreen_examine_foreground(&scr, font, &mut rast);
+    assert!(
+        rast.pixels.iter().all(|&b| b == 0),
+        "FullscreenInspect must produce zero foreground pixels"
+    );
+
+    scr.examine_phase = ExaminePhase::FullscreenReading;
+    draw_fullscreen_examine_foreground(&scr, font, &mut rast);
+    assert_eq!(
+        rast.pixels[3], 0,
+        "corner background must remain transparent so GPU examine backdrop shows through"
+    );
+    let opaque_text_px = rast
+        .pixels
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .filter(|px| px[3] > 0)
+        .count();
+    assert!(
+        opaque_text_px > 50,
+        "FullscreenReading must rasterize examine text glyphs (got {opaque_text_px} pixels)"
+    );
+}

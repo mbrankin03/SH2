@@ -9,11 +9,22 @@ use sh2_ui::pause::PauseSubPhase;
 
 use super::title_overlay::render_title_menu_overlay;
 
+/// Per-frame swapchain presentation timing breakdown returned by [`present_to_surface`] (`SH2-410`).
+#[cfg_attr(not(feature = "dev-tools"), allow(dead_code))]
+pub(super) struct PresentTimingsMs {
+    /// 2D HUD, overlay, and menu rasterization + upload time (ms).
+    pub hud_ui_ms: f32,
+    /// Swapchain acquire (`surface.get_current_texture()`) wait time (ms).
+    pub acquire_ms: f32,
+    /// `queue.submit()` and `surface_texture.present()` time (ms), excluding `acquire_ms`.
+    pub submit_present_ms: f32,
+}
+
 pub(super) fn present_to_surface(
     state: &mut AppState,
     is_in_game: bool,
     dt_sec: f32,
-) -> Option<(f32, f32)> {
+) -> Option<PresentTimingsMs> {
     // Synchronize runtime HDR swapchain toggle, HDR UI paper-white luminance, and QD-OLED Care
     // Mode (auto-dim + ±2 px pixel orbiting) before acquiring the swapchain frame (`SH2-97`).
     state.sync_hdr_swapchain();
@@ -130,20 +141,8 @@ pub(super) fn present_to_surface(
         // during full-screen `ExamineOverlay` so nothing bleeds behind the examined item).
         if state.ingame_menus.inventory.is_open && !state.menu_ctrl.pause_menu.is_open {
             if state.ingame_menus.inventory.is_fullscreen_examine() {
-                let _clear = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: Some("Inventory Examine Clear Pass"),
-                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                        view: &surface_view,
-                        resolve_target: None,
-                        ops: wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                            store: wgpu::StoreOp::Store,
-                        },
-                    })],
-                    depth_stencil_attachment: None,
-                    timestamp_writes: None,
-                    occlusion_query_set: None,
-                });
+                // Fullscreen `examine_main` (`0x001d3a00`) clears and blits its cached GPU
+                // backdrop directly in `ingame_menus::render_examine`.
             } else {
                 let sw = state.surface_config.width;
                 let sh = state.surface_config.height;
@@ -504,11 +503,19 @@ pub(super) fn present_to_surface(
     }
     #[cfg(feature = "dev-tools")]
     {
-        let submit_present_ms = acquire_ms + t_submit_start.elapsed().as_secs_f32() * 1000.0;
-        Some((hud_ui_ms, submit_present_ms))
+        let submit_present_ms = t_submit_start.elapsed().as_secs_f32() * 1000.0;
+        Some(PresentTimingsMs {
+            hud_ui_ms,
+            acquire_ms,
+            submit_present_ms,
+        })
     }
     #[cfg(not(feature = "dev-tools"))]
     {
-        Some((0.0, 0.0))
+        Some(PresentTimingsMs {
+            hud_ui_ms: 0.0,
+            acquire_ms: 0.0,
+            submit_present_ms: 0.0,
+        })
     }
 }

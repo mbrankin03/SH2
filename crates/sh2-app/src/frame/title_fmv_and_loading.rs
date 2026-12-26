@@ -89,6 +89,7 @@ fn tick_attract_fmv(state: &mut AppState, dt_sec: f32, aspect: f32, grain_pct: u
     let eof = rooms::fmv_player::tick_and_render_fmv_frame(state, dt_sec, aspect, grain_pct, false);
     if eof || state.fmv_session.is_none() {
         state.menu_ctrl.title_sm.attract_movie_requested = false;
+        state.menu_ctrl.title_sm.attract_timer = sh2_ui::menu::TITLE_ATTRACT_TIMEOUT_SECS;
         state.menu_ctrl.title_sm.phase = TitlePhase::TitleLogo;
         state.menu_ctrl.title_sm.start_fade_in();
     }

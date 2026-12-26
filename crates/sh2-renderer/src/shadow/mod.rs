@@ -56,8 +56,9 @@ pub use pcss::{
     WGSL_PCSS_FUNCTIONS,
 };
 pub use self_shadow::{
-    build_character_shadow_volumes, check_self_para, check_self_spot,
-    sh2shd_calc_light_position_for_self, sh2shd_calc_light_position_for_self_spot,
+    build_character_shadow_volumes, build_character_shadow_volumes_with_demo_env, check_self_para,
+    check_self_spot, sh2gfw_use_stencil_shadow, sh2shd_calc_light_position_for_self,
+    sh2shd_calc_light_position_for_self_spot, sh2shd_drop_shadow_light_dir,
     should_del_jms_upper_body_for_point_light, CharacterShadowBuildInput,
     CharacterShadowBuildResult, SELF_SHADOW_CAMERA_DIST_THRESHOLD_MM,
     SELF_SHADOW_CAMERA_DOT_THRESHOLD, SELF_SHADOW_EQUAL_HEIGHT_Y_FALLBACK, SELF_SHADOW_FORWARD_VEC,

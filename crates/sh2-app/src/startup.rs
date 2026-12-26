@@ -2,10 +2,13 @@
 
 use crate::cli::CliArgs;
 
-/// Default `tracing` filter directive suppressing `wgpu_hal::vulkan::conv` present-mode
-/// warnings (`VK_PRESENT_MODE_FIFO_LATEST_READY_EXT` = `1000361000` in `wgpu 23.0`) while
-/// keeping `info` and above for the rest of the workspace (`SH2-311`).
-pub(crate) const DEFAULT_LOG_DIRECTIVE: &str = "info,wgpu_hal::vulkan::conv=error";
+/// Default `tracing` filter directive suppressing `wgpu_hal::vulkan` per-frame
+/// `Suboptimal present of frame N` & `wgpu_hal::vulkan::conv` present-mode warnings
+/// (`VK_PRESENT_MODE_FIFO_LATEST_READY_EXT` = `1000361000` in `wgpu 23.0`) and noisy
+/// `naga::back::spv::writer` `Skip function` info logs so the 200-line `BugReporter` ring buffer
+/// is never flooded, while keeping `info` and above for the workspace (`SH2-311`, `SH2-404`).
+pub(crate) const DEFAULT_LOG_DIRECTIVE: &str =
+    "info,wgpu_hal::vulkan=error,naga::back::spv::writer=warn";
 
 /// Builds a [`tracing_subscriber::EnvFilter`] from an optional `RUST_LOG` value, falling back to
 /// [`DEFAULT_LOG_DIRECTIVE`] when unset, empty, or invalid (`SH2-311`).
@@ -385,6 +388,8 @@ mod tests {
                 target: "wgpu_hal::vulkan::conv",
                 "Unrecognized present mode 1000361000"
             );
+            tracing::warn!(target: "wgpu_hal::vulkan", "Suboptimal present of frame 0");
+            tracing::info!(target: "naga::back::spv::writer", "Skip function Some(\"foo\")");
             tracing::info!(target: "wgpu_hal::vulkan::conv", "info suppressed");
             tracing::error!(target: "wgpu_hal::vulkan::conv", "real vulkan error");
             tracing::info!(target: "sh2_app", "app info allowed");

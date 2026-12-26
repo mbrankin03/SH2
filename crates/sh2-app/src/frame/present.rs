@@ -96,6 +96,7 @@ pub(super) fn present_to_surface(
             state.frame_encoder = None;
             surface.configure(&state.render_ctx.device, &state.surface_config);
             state.last_hdr_swapchain_request = None;
+            state.suboptimal_reconfigured_for_size = None;
             return None;
         }
         Err(e) => {
@@ -490,7 +491,17 @@ pub(super) fn present_to_surface(
         }
     }
 
+    let was_suboptimal = surface_texture.suboptimal;
     surface_texture.present();
+    if was_suboptimal {
+        let cur_size = (state.surface_config.width, state.surface_config.height);
+        if state.suboptimal_reconfigured_for_size != Some(cur_size) {
+            if let Some(ref surface) = state.surface {
+                surface.configure(&state.render_ctx.device, &state.surface_config);
+            }
+            state.suboptimal_reconfigured_for_size = Some(cur_size);
+        }
+    }
     #[cfg(feature = "dev-tools")]
     {
         let submit_present_ms = acquire_ms + t_submit_start.elapsed().as_secs_f32() * 1000.0;

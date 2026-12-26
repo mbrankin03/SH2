@@ -240,13 +240,15 @@ impl TitleStateMachine {
             self.fade_alpha = 1.0;
         }
 
-        // 60.0s attract-mode timeout (`_DAT_0116d95c` in `titleMainSelect`/`Scenario`/`Battle`/`Riddle`)
+        // 60.0s attract-mode timeout (`_DAT_0116d95c` in `titleMainSelect`/`Scenario`/`Battle`/`Riddle`).
+        // Guard with `!self.attract_movie_requested` so completing the `titleExit` (`0x001c3300`)
+        // fade-out does not immediately re-trigger `start_fade_out()` in an infinite flicker loop.
         match self.phase {
             TitlePhase::MainMenu
             | TitlePhase::ScenarioSelect
             | TitlePhase::ActionDifficultySelect
             | TitlePhase::RiddleDifficultySelect
-                if !self.is_fading_in && !self.is_fading_out =>
+                if !self.is_fading_in && !self.is_fading_out && !self.attract_movie_requested =>
             {
                 self.attract_timer -= dt;
                 if self.attract_timer <= 0.0 {
@@ -306,6 +308,11 @@ impl TitleStateMachine {
             TitlePhase::SplashIntro => {
                 self.phase = TitlePhase::TitleLogo;
                 self.start_fade_in();
+            }
+            TitlePhase::MainMenu if self.attract_movie_requested => {
+                // `titleExit` (`0x001c3300`) fade-out finished -> smoothly fade in `open.bik`
+                // from black (no 1-frame bright menu flash and no stuck black scrim).
+                self.start_fade_in_duration(0.6);
             }
             TitlePhase::Credits => {
                 self.credits_movie_step = 0;

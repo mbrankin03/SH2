@@ -328,6 +328,10 @@ pub(crate) struct AppState {
     /// Cached so an SDR-only surface does not call `surface.get_capabilities()` every frame,
     /// and reset to `None` whenever the surface is suspended, recreated, or reconfigured.
     pub last_hdr_swapchain_request: Option<bool>,
+    /// Last swapchain `(width, height)` reconfigured in response to `SurfaceTexture::suboptimal`
+    /// (`SH2-404`), preventing a 240 Hz reconfigure loop on Wayland compositors that keep reporting
+    /// `VK_SUBOPTIMAL_KHR` after a clean reconfigure.
+    pub suboptimal_reconfigured_for_size: Option<(u32, u32)>,
     /// RAII OS display/idle sleep inhibitor held while the window is focused with an active
     /// surface so gamepad play does not trigger monitor sleep (`SH2-311`).
     pub wake_lock: crate::keep_awake::WakeLockGuard,

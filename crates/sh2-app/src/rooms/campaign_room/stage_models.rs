@@ -314,8 +314,19 @@ mod tests {
 
     #[test]
     fn test_sh2_408_cda_mdl_all_24_pistons_translate_in_model_space() {
-        let mdl_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../Silent-Hill-2-Restless-Dreams_Win_EN_Full-Rip/Silent Hill 2/data/chr/item/cda.mdl");
+        let resolver_path = sh2_assets::AssetPathResolver::resolve()
+            .game_root
+            .join("data/chr/item/cda.mdl");
+        let mdl_path = if resolver_path.exists() {
+            resolver_path
+        } else {
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../Silent-Hill-2-Restless-Dreams_Win_EN_Full-Rip/Silent Hill 2/data/chr/item/cda.mdl")
+        };
+        if !mdl_path.exists() {
+            eprintln!("Skipping retail cda.mdl piston check (retail assets not present)");
+            return;
+        }
         let bytes = std::fs::read(&mdl_path)
             .unwrap_or_else(|e| panic!("failed to read retail cda.mdl at {:?}: {e}", mdl_path));
         let model =
@@ -357,6 +368,62 @@ mod tests {
             }
         }
         assert_eq!(dir_counts, [6, 8, 5, 5]);
+    }
+
+    #[test]
+    fn test_sh2_408_rotated_bind_bones_translate_in_model_space_without_retail_assets() {
+        // Exercises all 4 wall-bone bind orientations (`0°, 90°, 180°, 270°` Y rotation) so CI
+        // verifies `compose_stage_model_bone_override` (`sh2pc.exe 0x005814a3..0x0058156b`)
+        // model-space translation even without retail `cda.mdl`.
+        let cases: [(f32, [f32; 3], [f32; 3]); 4] = [
+            (0.0, [-1200.0, -500.0, 0.0], [212.5, 0.0, 0.0]),
+            (
+                std::f32::consts::PI,
+                [1200.0, -500.0, 0.0],
+                [-212.5, 0.0, 0.0],
+            ),
+            (
+                std::f32::consts::FRAC_PI_2,
+                [0.0, -500.0, -1200.0],
+                [0.0, 0.0, 212.5],
+            ),
+            (
+                -std::f32::consts::FRAC_PI_2,
+                [0.0, -500.0, 1200.0],
+                [0.0, 0.0, -212.5],
+            ),
+        ];
+        for (yaw, p0, expected) in cases {
+            let (s, c) = yaw.sin_cos();
+            let init = [
+                [c, 0.0, s, p0[0]],
+                [0.0, 1.0, 0.0, p0[1]],
+                [-s, 0.0, c, p0[2]],
+                [0.0, 0.0, 0.0, 1.0],
+            ];
+            let inv_tx = -(c * p0[0] - s * p0[2]);
+            let inv_tz = -(s * p0[0] + c * p0[2]);
+            let inv = [
+                [c, 0.0, -s, inv_tx],
+                [0.0, 1.0, 0.0, -p0[1]],
+                [s, 0.0, c, inv_tz],
+                [0.0, 0.0, 0.0, 1.0],
+            ];
+            let skin =
+                compose_stage_model_bone_override(Some(init), Some(inv), [0.0, 0.0, 0.0], expected);
+            let p1 = [
+                skin[0][0] * p0[0] + skin[0][1] * p0[1] + skin[0][2] * p0[2] + skin[0][3],
+                skin[1][0] * p0[0] + skin[1][1] * p0[1] + skin[1][2] * p0[2] + skin[1][3],
+                skin[2][0] * p0[0] + skin[2][1] * p0[1] + skin[2][2] * p0[2] + skin[2][3],
+            ];
+            let delta = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]];
+            for axis in 0..3 {
+                assert!(
+                    (delta[axis] - expected[axis]).abs() < 1e-3,
+                    "yaw={yaw} axis {axis}: got delta={delta:?}, expected={expected:?}"
+                );
+            }
+        }
     }
 
     #[test]

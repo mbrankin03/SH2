@@ -32,11 +32,18 @@ use sh2_core::combat::{CombatArena, CombatMode};
 
 const DT_60HZ: f32 = 1.0 / 60.0;
 
-fn retail_asset_bytes(rel: &str) -> Vec<u8> {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+fn retail_asset_bytes(rel: &str) -> Option<Vec<u8>> {
+    let resolved = sh2_assets::AssetPathResolver::resolve().game_root.join(rel);
+    if resolved.exists() {
+        return std::fs::read(&resolved).ok();
+    }
+    let fallback = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../Silent-Hill-2-Restless-Dreams_Win_EN_Full-Rip/Silent Hill 2")
         .join(rel);
-    std::fs::read(&path).unwrap_or_else(|e| panic!("failed to read retail asset {:?}: {e}", path))
+    if !fallback.exists() {
+        return None;
+    }
+    std::fs::read(&fallback).ok()
 }
 
 fn eval_world_bones(
@@ -45,14 +52,11 @@ fn eval_world_bones(
     frame_idx: usize,
     pos: Vec3,
     yaw: f32,
-) -> Vec<Mat4> {
-    let mdl = parse_mdl(&retail_asset_bytes(mdl_rel)).expect("parse retail .mdl");
-    let anm = parse_anm(
-        &retail_asset_bytes(anm_rel),
-        mdl.parents.len(),
-        &mdl.parents,
-    )
-    .expect("parse retail .anm");
+) -> Option<Vec<Mat4>> {
+    let mdl_bytes = retail_asset_bytes(mdl_rel)?;
+    let anm_bytes = retail_asset_bytes(anm_rel)?;
+    let mdl = parse_mdl(&mdl_bytes).expect("parse retail .mdl");
+    let anm = parse_anm(&anm_bytes, mdl.parents.len(), &mdl.parents).expect("parse retail .anm");
     let bind_locals = compute_bind_locals(&mdl.parents, &mdl.initial_matrices);
     let mut pose_scratch = Vec::new();
     evaluate_pose_into(
@@ -62,10 +66,12 @@ fn eval_world_bones(
         &mut pose_scratch,
     );
     let world_col = Mat4::from_translation(pos) * Mat4::from_rotation_y(yaw);
-    pose_scratch
-        .iter()
-        .map(|local_row| world_col * Mat4::from_cols_array_2d(local_row).transpose())
-        .collect()
+    Some(
+        pose_scratch
+            .iter()
+            .map(|local_row| world_col * Mat4::from_cols_array_2d(local_row).transpose())
+            .collect(),
+    )
 }
 
 #[test]
@@ -186,19 +192,11 @@ fn test_sh2_408_pyramid_head_walk_gate_slowmo_alpha_and_bone36_cleave_hit() {
             ..Default::default()
         },
     );
-    let bone_mats = eval_world_bones(
-        "data/chr/red/red.mdl",
-        "data/chr/red/red.anm",
-        167,
-        Vec3::ZERO,
-        0.0,
-    );
     if let ActiveEnemy::PyramidHead(ref mut ctrl) = arena.ai.enemies[0].controller {
         ctrl.state = RedState::Attack;
         ctrl.active_attack_id = Some(RED_ATTACK_ID_CLEAVE_PC);
         ctrl.attack_count = 3;
     }
-    arena.ai.enemies[0].world_bone_matrices = bone_mats;
     arena.ai.enemies[0].anim_mut().transition_to(
         CreatureAnimStateKind::AttackSecondary,
         PyramidHeadAnimClips::OVERHEAD_EXECUTION,
@@ -221,15 +219,28 @@ fn test_sh2_408_pyramid_head_walk_gate_slowmo_alpha_and_bone36_cleave_hit() {
     );
 
     // Place James at `z = 1520 mm` (outside headless 1450 mm fallback, inside real bone-36 tip 1592.6 mm).
-    arena.player_position = Vec3::new(0.0, 0.0, 1520.0);
-    arena.player_yaw = std::f32::consts::PI;
-    arena.tick(false, false, false, DT_60HZ);
-    assert_eq!(
-        arena.player.mode,
-        CombatMode::Dying,
-        "Bone-36 Great Knife overhead cleave must instant-kill James at z = 1520 mm"
-    );
-    assert_eq!(arena.player.health, -1.0);
+    if let Some(bone_mats) = eval_world_bones(
+        "data/chr/red/red.mdl",
+        "data/chr/red/red.anm",
+        167,
+        Vec3::ZERO,
+        0.0,
+    ) {
+        arena.ai.enemies[0].world_bone_matrices = bone_mats;
+        arena.player_position = Vec3::new(0.0, 0.0, 1520.0);
+        arena.player_yaw = std::f32::consts::PI;
+        arena.tick(false, false, false, DT_60HZ);
+        assert_eq!(
+            arena.player.mode,
+            CombatMode::Dying,
+            "Bone-36 Great Knife overhead cleave must instant-kill James at z = 1520 mm"
+        );
+        assert_eq!(arena.player.health, -1.0);
+    } else {
+        eprintln!(
+            "Skipping retail red.mdl/red.anm bone-36 cleave check (retail assets not present)"
+        );
+    }
 }
 
 #[test]
@@ -340,35 +351,38 @@ fn test_sh2_408_abstract_daddy_attack_radius_bone14_and_live_rush_break() {
 
     // 2. Retail `pap.mdl` + `pap.anm` bone 14 (`shGetEnemyPAPAttackPos` `0x00106170`) connects at
     //    close range (`z = 550 mm`, inside `enPAPCanSeePlayer` `< 605 mm` trigger range).
-    let bone_mats = eval_world_bones(
+    if let Some(bone_mats) = eval_world_bones(
         "data/chr/pap/pap.mdl",
         "data/chr/pap/pap.anm",
         55,
         Vec3::ZERO,
         0.0,
-    );
-    let mut bone_work = EnemyAttackWork {
-        prev_weapon_tip: Some(Vec3::new(200.0, -1180.0, 810.0)),
-        ..EnemyAttackWork::default()
-    };
-    let out_close = dispatch_enemy_attack_with_radius(
-        EnemySpecies::AbstractDaddy,
-        grab_atk,
-        &mut bone_work,
-        5,
-        Vec3::ZERO,
-        0.0,
-        Vec3::new(0.0, 0.0, 550.0),
-        std::f32::consts::PI,
-        &mut guard,
-        EnemyAttackGuardInput::default(),
-        2,
-        false,
-        0,
-        Some(&bone_mats),
-        Some(150.0),
-    );
-    assert!(out_close.hit_player && out_close.is_hug);
+    ) {
+        let mut bone_work = EnemyAttackWork {
+            prev_weapon_tip: Some(Vec3::new(200.0, -1180.0, 810.0)),
+            ..EnemyAttackWork::default()
+        };
+        let out_close = dispatch_enemy_attack_with_radius(
+            EnemySpecies::AbstractDaddy,
+            grab_atk,
+            &mut bone_work,
+            5,
+            Vec3::ZERO,
+            0.0,
+            Vec3::new(0.0, 0.0, 550.0),
+            std::f32::consts::PI,
+            &mut guard,
+            EnemyAttackGuardInput::default(),
+            2,
+            false,
+            0,
+            Some(&bone_mats),
+            Some(150.0),
+        );
+        assert!(out_close.hit_player && out_close.is_hug);
+    } else {
+        eprintln!("Skipping retail pap.mdl/pap.anm bone-14 grab check (retail assets not present)");
+    }
 
     // 3. Live `boss_damage` pipeline: 7 handgun hits during `PapState::Rush` keep rushing,
     //    and the 8th hit breaks out into `PapState::Damage` (`sh2pc 0x004b7411..0x004b7417`).

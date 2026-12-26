@@ -199,6 +199,9 @@ fn sh2_408_gpu_visual_proof_pistons_flesh_lips_and_ph_cleave() {
         return;
     };
     let resolver = AssetPathResolver::resolve();
+    if !resolver.game_root.join("data/chr/item/cda.mdl").exists() {
+        return;
+    }
     let _ = std::fs::create_dir_all(&out_dir);
 
     // 1. Abstract Daddy `ps97` `cda.mdl` 24-bone pistons: retracted vs extended + 30-frame motion dump.

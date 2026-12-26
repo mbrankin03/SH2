@@ -233,6 +233,7 @@ pub(super) fn submit_scene_draw(state: &mut AppState, is_in_game: bool, player_p
             state.active_map_source,
             state.outdoor_tile_pool.active_area(),
             state.outdoor_tile_pool.resident_count(),
+            |block_no| state.outdoor_tile_pool.get_tile(block_no).is_some(),
         );
         let mut outdoor_draw_items: SmallVec<[sh2_renderer::MapDrawItem<'_>; 32]> = SmallVec::new();
         let mut indoor_draw_items: SmallVec<[sh2_renderer::MapDrawItem<'_>; 8]> = SmallVec::new();
@@ -346,12 +347,20 @@ pub(super) fn submit_scene_draw(state: &mut AppState, is_in_game: bool, player_p
 
 /// Returns `true` when the active 3D scene should render all resident tiles from
 /// [`sh2_renderer::GpuOutdoorTilePool`] instead of a single fallback `.map`.
+///
+/// During an active `DramaDemo` cutscene, the outdoor tile pool is selected only when the active
+/// area prefix matches `cutscene_stage_name` **and** the cutscene's target tile block
+/// (`GpuMap::parse_base_room_id_from_map_name`) is actually resident in the pool; otherwise we
+/// fall back to `session.stage_gpu_map` (e.g. `cb54.map`, `ca11.map`, `cc07.map`) so outdoor
+/// cutscenes never render into an empty fog void when a distant tile (e.g. `cb64`) is resident
+/// (`SH2-411`).
 fn should_use_outdoor_tile_pool(
     cutscene_active: bool,
     cutscene_stage_name: Option<&str>,
     active_map_source: crate::state::ActiveMapSource,
     pool_active_area: Option<sh2_core::world::OutdoorArea>,
     pool_resident_count: usize,
+    is_block_resident: impl FnOnce(u16) -> bool,
 ) -> bool {
     if active_map_source != crate::state::ActiveMapSource::Campaign || pool_resident_count == 0 {
         return false;
@@ -362,8 +371,13 @@ fn should_use_outdoor_tile_pool(
     match (cutscene_stage_name, pool_active_area) {
         (Some(stage_name), Some(area)) => {
             let prefix = area.prefix();
-            stage_name.len() >= prefix.len()
-                && stage_name[..prefix.len()].eq_ignore_ascii_case(prefix)
+            if stage_name.len() < prefix.len()
+                || !stage_name[..prefix.len()].eq_ignore_ascii_case(prefix)
+            {
+                return false;
+            }
+            let block_no = sh2_renderer::GpuMap::parse_base_room_id_from_map_name(stage_name);
+            block_no != 0 && is_block_resident(block_no)
         }
         _ => false,
     }
@@ -383,6 +397,7 @@ mod tests {
             ActiveMapSource::Campaign,
             Some(OutdoorArea::Ca),
             4,
+            |b| b == 11,
         ));
         assert!(should_use_outdoor_tile_pool(
             true,
@@ -390,6 +405,7 @@ mod tests {
             ActiveMapSource::Campaign,
             Some(OutdoorArea::Cb),
             4,
+            |b| b == 54,
         ));
         assert!(!should_use_outdoor_tile_pool(
             true,
@@ -397,6 +413,7 @@ mod tests {
             ActiveMapSource::Campaign,
             Some(OutdoorArea::Ca),
             4,
+            |_| true,
         ));
         assert!(!should_use_outdoor_tile_pool(
             true,
@@ -404,6 +421,7 @@ mod tests {
             ActiveMapSource::Campaign,
             Some(OutdoorArea::Cb),
             4,
+            |_| true,
         ));
         assert!(!should_use_outdoor_tile_pool(
             true,
@@ -411,6 +429,7 @@ mod tests {
             ActiveMapSource::Campaign,
             Some(OutdoorArea::Ca),
             0,
+            |_| true,
         ));
         assert!(!should_use_outdoor_tile_pool(
             true,
@@ -418,6 +437,7 @@ mod tests {
             ActiveMapSource::TestRoom(sh2_ui::menu::TestRoomKind::CombatArena),
             Some(OutdoorArea::Ca),
             4,
+            |_| true,
         ));
         assert!(should_use_outdoor_tile_pool(
             false,
@@ -425,6 +445,49 @@ mod tests {
             ActiveMapSource::Campaign,
             Some(OutdoorArea::Ca),
             4,
+            |_| false,
+        ));
+    }
+
+    #[test]
+    fn sh2_411_outdoor_tile_pool_disabled_when_cutscene_block_not_resident() {
+        // Reproduces `note_20261226_143553`: only `cb64` is resident in `OutdoorArea::Cb` while
+        // `first_battle` (`saisho.dds`) plays on `cb54` — must return `false` so `session.stage_gpu_map`
+        // (`cb54.map`) renders instead of an empty grey fog void.
+        assert!(!should_use_outdoor_tile_pool(
+            true,
+            Some("cb54"),
+            ActiveMapSource::Campaign,
+            Some(OutdoorArea::Cb),
+            1,
+            |b| b == 64,
+        ));
+        // Once `cb54` IS resident in the pool, multi-tile pool rendering stays enabled.
+        assert!(should_use_outdoor_tile_pool(
+            true,
+            Some("cb54"),
+            ActiveMapSource::Campaign,
+            Some(OutdoorArea::Cb),
+            2,
+            |b| b == 54 || b == 55,
+        ));
+        // Same residency guard for Forest Trail (`ca04` resident vs `ca11` graveyard cutscene)
+        // and Town West (`cc76` resident vs `cc07` Rosewater Park cutscene).
+        assert!(!should_use_outdoor_tile_pool(
+            true,
+            Some("ca11"),
+            ActiveMapSource::Campaign,
+            Some(OutdoorArea::Ca),
+            1,
+            |b| b == 4,
+        ));
+        assert!(!should_use_outdoor_tile_pool(
+            true,
+            Some("cc07"),
+            ActiveMapSource::Campaign,
+            Some(OutdoorArea::Cc),
+            1,
+            |b| b == 76,
         ));
     }
 }

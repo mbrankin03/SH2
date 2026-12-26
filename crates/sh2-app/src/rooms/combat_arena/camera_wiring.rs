@@ -65,10 +65,33 @@ pub(crate) fn sync_host_input_and_handoffs(state: &mut AppState) {
         state.key_run_held && !cutscene_locked && !combat_locked && !run_disabled,
         state.key_ready_held && !cutscene_locked && can_ready_weapon,
     );
-    let mut gamepad_snapshot = state
-        .frame_gamepad_snapshot
-        .take()
-        .unwrap_or_else(|| state.gamepad.poll());
+    let is_held =
+        combat_active && state.combat_arena.player.mode == sh2_core::combat::CombatMode::Held;
+    let (mut gamepad_snapshot, polled_directly) = match state.frame_gamepad_snapshot.take() {
+        Some(snap) => (snap, false),
+        None => (state.gamepad.poll(), true),
+    };
+    // `PlayerCheckHuggingButton` (`SLUS_202.28` `0x0021c360` / `sh2pc.exe` `0x00556970`) &
+    // `PlayerCheckKeyLStickTrg` (`0x0021c260` / `0x0052e260`): when `sync_host_input_and_handoffs`
+    // polls the gamepad directly (outside `poll_and_route_gamepad`), sample struggle triggers from
+    // the raw left stick & strafe buttons BEFORE zeroing locomotion axes for `sim_core` (`SH2-408`).
+    if polled_directly {
+        if is_held {
+            let bindings = state
+                .menu_ctrl
+                .committed_config()
+                .controls
+                .ps2_bindings
+                .actions;
+            let count = state
+                .gamepad_struggle_tracker
+                .sample_struggle_triggers(&gamepad_snapshot, &bindings);
+            state.struggle_button_press_count =
+                state.struggle_button_press_count.saturating_add(count);
+        } else {
+            state.gamepad_struggle_tracker.reset();
+        }
+    }
     let is_armed = state.combat_arena.player.weapon != sh2_core::combat::WeaponGrip::None;
     state
         .sim_core

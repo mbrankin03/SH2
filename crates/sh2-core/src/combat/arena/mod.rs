@@ -20,7 +20,7 @@ use super::debug_hitboxes::{
     push_debug_segment, tick_debug_segments, CombatDebugSegment, CombatDebugSegmentKind,
     COMBAT_DEBUG_SEGMENT_CAPACITY,
 };
-use super::enemy_attack::{dispatch_enemy_attack_ex, EnemyAttackGuardInput};
+use super::enemy_attack::{dispatch_enemy_attack_with_radius, EnemyAttackGuardInput};
 use super::grapple::GrappleSession;
 use super::hitboxes::{
     generate_hyper_spray_rays, generate_shotgun_cone_rays, hyper_spray_effective_range, CombatRng,
@@ -278,11 +278,23 @@ impl CombatArena {
             .and_then(|s| s.spec.james_anm_overlay)
     }
 
-    /// Register button mashing or stick flicks to accelerate breakout.
+    /// Register button mashing or stick flicks to accelerate breakout (30 Hz legacy helper).
     #[inline]
     pub fn register_grapple_struggle_input(&mut self, button_presses: u32) {
+        self.register_grapple_struggle_input_dt(button_presses, 1.0 / 30.0, false);
+    }
+
+    /// Register struggle inputs using explicit frame `dt` (`shGetDT()`, `SLUS_202.28` `0x0021c360`)
+    /// and retail PC Beginner auto-drain (`sh2pc.exe` `FUN_00556970` `0x00556970`).
+    #[inline]
+    pub fn register_grapple_struggle_input_dt(
+        &mut self,
+        button_presses: u32,
+        dt: f32,
+        is_beginner: bool,
+    ) {
         if let Some(session) = &mut self.grapple_session {
-            session.register_struggle_input(button_presses);
+            session.register_struggle_input_with_difficulty(button_presses, dt, is_beginner);
             self.player.struggle_meter = session.struggle_gauge;
         }
     }

@@ -123,16 +123,24 @@ pub(super) fn step_combat_arena_ticks(
             state.combat_arena.player_yaw = state.sim_core.scenario.player_yaw;
         }
 
-        if struggle_presses > 0 {
+        let is_beginner = state.sim_core.scenario.action_difficulty
+            == sh2_core::config::ActionDifficulty::Beginner;
+        let is_held = state.combat_arena.player.mode == sh2_core::combat::CombatMode::Held;
+        if struggle_presses > 0
+            || (is_beginner && (is_held || state.combat_arena.grapple_session.is_some()))
+        {
             if state.combat_arena.grapple_session.is_some() {
-                state
-                    .combat_arena
-                    .register_grapple_struggle_input(struggle_presses);
-            } else if state.combat_arena.player.mode == sh2_core::combat::CombatMode::Held {
-                state
-                    .combat_arena
-                    .player
-                    .process_struggle_inputs(struggle_presses, tick_dt, false);
+                state.combat_arena.register_grapple_struggle_input_dt(
+                    struggle_presses,
+                    tick_dt,
+                    is_beginner,
+                );
+            } else if is_held {
+                state.combat_arena.player.process_struggle_inputs(
+                    struggle_presses,
+                    tick_dt,
+                    is_beginner,
+                );
             }
             struggle_presses = 0;
         }

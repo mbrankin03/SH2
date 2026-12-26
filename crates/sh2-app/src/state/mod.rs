@@ -282,6 +282,8 @@ pub(crate) struct AppState {
     pub key_guard_pressed: bool,
     pub combat_enemy_idx: usize,
     pub struggle_button_press_count: u32,
+    /// Stateful edge detector for controller grab-escape struggle inputs (`SH2-408`).
+    pub gamepad_struggle_tracker: crate::gamepad_routing::GamepadStruggleTracker,
     #[cfg(feature = "dev-tools")]
     pub model_viewer: ModelViewerState,
     #[cfg(feature = "dev-tools")]

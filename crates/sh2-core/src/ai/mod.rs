@@ -84,6 +84,9 @@ pub struct AiSubsystem {
     pub player_ammo_empty: bool,
     /// True while the player is actively firing Hyper Spray (`enCheckPlayerSprayNow` for Moth Swarm escape).
     pub player_spraying: bool,
+    /// True while James is hurt, held, dying/dead, or post-hit invulnerable (`enCheckNoDamageHuman`
+    /// `SLUS_202.28` `0x001427e0` -> `shBattleNoDamageHumanJames` `0x00124d10`).
+    pub player_no_damage: bool,
     /// Player collision radius in mm (`enGetPlayerSize()`, `200.0` mm for James).
     pub player_radius_mm: f32,
     /// `--dev` 1-Hit Kill playtest assist (`SH2-380`): when `true`, any enemy hit deals lethal
@@ -123,6 +126,7 @@ impl Default for AiSubsystem {
             spawned_manifest_indices: std::collections::HashSet::new(),
             player_ammo_empty: false,
             player_spraying: false,
+            player_no_damage: false,
             player_radius_mm: 200.0,
             dev_one_hit_kill: false,
             rng_state: 0x1999_0901,

@@ -2,6 +2,7 @@
 
 mod audio_and_viewers;
 pub(crate) mod gpu_init;
+mod scene_init;
 mod ui_and_fx;
 mod vfx_textures;
 // Public driver package-manager, boot-guard, and Android FFI APIs consumed by bootstrap,
@@ -12,16 +13,10 @@ pub(crate) mod vulkan_driver;
 use std::time::Instant;
 use winit::event_loop::ActiveEventLoop;
 
-use crate::assets::{
-    find_cld_file_for_room, find_map_file_for_room_for_quality_with_fixes, load_character_asset,
-    room_cam_id_for_test_room, EnemyAssetCache,
-};
 use crate::cli::CliArgs;
 use crate::gamepad::GilrsGamepadPoller;
 use crate::rooms;
 use crate::state::{ActiveMapSource, AppState};
-use sh2_assets::formats::TextureLoader;
-use sh2_core::{ControlScheme, ScenarioKind, SimulationCore};
 #[cfg(feature = "dev-tools")]
 use sh2_debug::GrappleViewerState;
 use sh2_renderer::{FmvVideoPipeline, RenderContext};
@@ -31,7 +26,8 @@ use sh2_ui::menu::TestRoomKind;
 use audio_and_viewers::init_dev_viewers;
 use audio_and_viewers::init_menu_and_audio;
 use gpu_init::init_window_and_gpu;
-use ui_and_fx::{init_ui_overlay_resources, upload_startup_fx_textures};
+use scene_init::init_initial_scene_and_fx;
+use ui_and_fx::init_ui_overlay_resources;
 
 /// Initializes the Vulkan window surface, `RenderContext`, audio engine, character skeletons,
 /// bestiary models, and UI pipelines into a ready-to-run [`AppState`].
@@ -65,124 +61,23 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
         .unwrap_or(TestRoomKind::ObservationDeck);
     let initial_tex_quality = startup_config.video.texture_quality;
     let initial_sh2ee_world_fixes = startup_config.game.enable_sh2ee_world_fixes;
-    let (map_file, player_pos, player_yaw, fog_uniforms) =
-        find_map_file_for_room_for_quality_with_fixes(
-            initial_room,
-            initial_tex_quality,
-            initial_sh2ee_world_fixes,
-        );
-
-    // Upload ONLY the active `WorldTextureQuality` tier instead of triple-parsing `.map`s and
-    // keeping Vanilla + SH2:EE + 4K all resident in VRAM simultaneously (`SH2-181`).
-    let map_assets = crate::assets::MapTierAssets::from_map_for_quality(
-        &render_ctx,
-        map_file,
-        initial_tex_quality,
-    );
-    let gpu_map = map_assets.gpu_map;
-    let map_texture_bind_groups = map_assets.texture_bind_groups;
-
-    // Load James Sunderland retail gameplay model (`SLUS_202.28` `CharaDataLoadStage` `0x00235fe0`,
-    // `Event/chara_data_load.c:203-210`: 41-bone `hll_jms.mdl` when `_stage+0x28 == 1`, `lll_jms.mdl`
-    // otherwise; cutscene-only 71-bone `hhh_jms.mdl` is never used in gameplay and lacks the
-    // `pose_index 3..=13` weapon-grip hand submeshes required by `PlayerCheckModelParts` `0x001098d0`,
-    // `SH2-223`). Stage-specific `james_anm_cache` `.anm` files are lazy-loaded on demand (`SH2-181`).
-    let character = load_character_asset(
-        &render_ctx,
-        "James Sunderland",
-        &["data/chr/jms/hll_jms.mdl", "data/chr/jms/lll_jms.mdl"],
-        &["data/chr/jms/jms_basic1.anm"],
-        initial_tex_quality,
-    );
-    let james_anm_cache = std::collections::HashMap::new();
-
-    // Load playable Maria gameplay model (`data/chr2/mar/lxx_mar.mdl` `0x10e` — matches gameplay
-    // skeleton bone count of `xmar_wp{none,colt,knif}.anm`, whereas 73-bone `hhh_mar.mdl` `0x106`
-    // is the cutscene model) & base unarmed `.anm` (`data/chr2/mar/xmar_wpnone.anm`).
-    let maria = load_character_asset(
-        &render_ctx,
-        "Maria",
-        &[
-            "data/chr2/mar/lxx_mar.mdl",
-            "data/chr/mar/lll_mar.mdl",
-            "data/chr2/mar/hhh_mar.mdl",
-            "data/chr/mar/hhh_mar.mdl",
-        ],
-        &["data/chr2/mar/xmar_wpnone.anm", "data/chr/mar/lll_mar.anm"],
-        initial_tex_quality,
-    );
-
-    // Enemy models/animations are lazy-loaded on demand when a room/manifest spawns them and
-    // evicted on stage transitions (`SH2-181`).
-    let enemy_assets = EnemyAssetCache::new();
-
-    let mut combat_arena = sh2_core::combat::CombatArena::new();
-    // Only pre-equip the Wooden Plank inside the CombatArena test room; Campaign starts unarmed.
-    combat_arena.player.weapon = if initial_room == TestRoomKind::CombatArena {
-        combat_arena.player.hyper_spray_color = sh2_core::combat::HyperSprayColor::Green;
-        sh2_core::combat::WeaponGrip::WoodenPlank
-    } else {
-        sh2_core::combat::WeaponGrip::None
-    };
-
-    let mut sim_core = SimulationCore::new(ScenarioKind::LetterFromSilentHeaven);
-    sim_core.collision = find_cld_file_for_room(initial_room);
-    sim_core.input.set_control_scheme(ControlScheme::Tank);
-    if initial_room == TestRoomKind::CombatArena {
-        crate::rooms::combat_arena::populate_combat_arena_inventory(
-            &mut sim_core.scenario.inventory_mgr,
-        );
-        sim_core.scenario.sync_legacy_views();
-    }
-    if initial_room != TestRoomKind::RestroomStart {
-        sim_core.scenario.acquire_flashlight(true);
-    }
-    if let Some(room_id) = room_cam_id_for_test_room(initial_room) {
-        sim_core.transition_to_room(room_id, player_pos, player_yaw, false);
-    } else {
-        sim_core.camera.set_cam_file(None);
-        sim_core.snap_player_transform(player_pos, player_yaw);
-        sim_core.reset_cameras_to_player(
-            sim_core.scenario.player_position,
-            sim_core.scenario.player_yaw,
-        );
-    }
-
-    // Atmospheric Silent Hill lighting & fog (calibrated for current room)
-    render_ctx.update_fog(&fog_uniforms);
-
-    // Preload authentic 2D UI / Title screen textures (with active mods/ overlay) honoring `startup_config.video.texture_quality` (`SH2-142`, `SH2-256`)
-    let boot_mods = sh2_assets::discover_mods(
-        &boot_resolver.resolve_mods_dir(),
-        &startup_config.mods.as_discovery_tuples(),
-    );
-    let boot_sh2e_dir = if boot_sh2ee.is_installed() {
-        boot_resolver.sh2e_dir.clone()
-    } else {
-        None
-    };
-    let boot_sh2ee_enabled = startup_config.sh2ee_effectively_enabled(boot_sh2ee.is_installed());
-    let boot_mod_vfs = std::sync::Arc::new(
-        sh2_assets::ModVfs::from_packages(
-            &boot_mods,
-            boot_sh2e_dir.clone(),
-            boot_resolver.data_dir.clone(),
-        )
-        .with_sh2ee_enabled(boot_sh2ee_enabled),
-    );
-    let tex_loader = TextureLoader::new(&boot_resolver.data_dir, boot_sh2e_dir.as_deref())
-        .with_mod_vfs(boot_mod_vfs);
-    let startup_prefer_sh2ee = boot_sh2ee.is_installed()
-        && startup_config.video.texture_quality
-            != sh2_core::config::WorldTextureQuality::OriginalPs2;
-    let startup_apply_4k = startup_config.video.texture_quality.uses_4k_albedo();
-
-    upload_startup_fx_textures(
+    let scene = init_initial_scene_and_fx(
         &mut render_ctx,
-        &tex_loader,
-        startup_prefer_sh2ee,
-        startup_apply_4k,
+        &boot_resolver,
+        boot_sh2ee.is_installed(),
+        &startup_config,
+        initial_room,
     );
+    let gpu_map = scene.gpu_map;
+    let map_texture_bind_groups = scene.map_texture_bind_groups;
+    let character = scene.character;
+    let maria = scene.maria;
+    let james_anm_cache = scene.james_anm_cache;
+    let enemy_assets = scene.enemy_assets;
+    let combat_arena = scene.combat_arena;
+    let mut sim_core = scene.sim_core;
+    let fog_uniforms = scene.fog_uniforms;
+    let tex_loader = scene.tex_loader;
 
     let resolver = sh2_assets::AssetPathResolver::resolve();
     let ui_res = init_ui_overlay_resources(
@@ -453,6 +348,7 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
         key_guard_pressed: false,
         combat_enemy_idx: 0,
         struggle_button_press_count: 0,
+        gamepad_struggle_tracker: crate::gamepad_routing::GamepadStruggleTracker::default(),
         #[cfg(feature = "dev-tools")]
         model_viewer: viewers.model_viewer,
         #[cfg(feature = "dev-tools")]

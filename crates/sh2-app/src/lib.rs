@@ -45,6 +45,8 @@ mod window_input;
 pub use app::SilentHill2App;
 pub use cli::CliArgs;
 pub use menu_controller::AppMenuController;
+#[doc(hidden)]
+pub use rooms::campaign_room::stage_models::compose_stage_model_bone_override;
 pub use runner::{run_desktop, SilentHillApp};
 
 #[cfg(target_os = "android")]

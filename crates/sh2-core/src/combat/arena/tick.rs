@@ -46,6 +46,12 @@ impl CombatArena {
         self.step_active_attack_hits(None, collision);
 
         let is_in_grapple = self.grapple_session.is_some() || self.player.mode == CombatMode::Held;
+        // `enCheckNoDamageHuman` (`0x001427e0`) -> `shBattleNoDamageHumanJames` (`0x00124d10`):
+        // enemies must not initiate attacks/grabs while James is hurt, held, dying/dead, or invulnerable.
+        self.ai.player_no_damage = matches!(
+            self.player.mode,
+            CombatMode::Hurt | CombatMode::Held | CombatMode::Dying | CombatMode::Dead
+        ) || self.player.invulnerability_timer > 0.0;
         self.ai.update_filtered_with_collision(
             self.player_position,
             self.player_yaw,
@@ -117,6 +123,10 @@ impl CombatArena {
         self.step_active_attack_hits(Some(isolated_idx), None);
 
         let is_in_grapple = self.grapple_session.is_some() || self.player.mode == CombatMode::Held;
+        self.ai.player_no_damage = matches!(
+            self.player.mode,
+            CombatMode::Hurt | CombatMode::Held | CombatMode::Dying | CombatMode::Dead
+        ) || self.player.invulnerability_timer > 0.0;
         self.ai.update_filtered(
             self.player_position,
             self.player_yaw,
@@ -178,6 +188,7 @@ impl CombatArena {
         let species = enemy.species();
         let e_pos = enemy.position();
         let e_yaw = enemy.yaw();
+        let enemy_radius = Some(enemy.size().radius);
         let anim_frame = (enemy.anim().clip_time() * enemy.anim().current_clip().fps) as u8;
 
         let e_origin = e_pos + Vec3::new(0.0, -900.0, 0.0);
@@ -210,7 +221,9 @@ impl CombatArena {
             );
         }
 
-        let outcome = dispatch_enemy_attack_ex(
+        let bone_mats =
+            (!enemy.world_bone_matrices.is_empty()).then_some(enemy.world_bone_matrices.as_slice());
+        let outcome = dispatch_enemy_attack_with_radius(
             species,
             atk,
             &mut enemy.attack_work,
@@ -224,7 +237,8 @@ impl CombatArena {
             difficulty,
             is_outdoor,
             rng_bits,
-            None,
+            bone_mats,
+            enemy_radius,
         );
 
         if let Some(sfx) = outcome.sfx_id {
@@ -256,10 +270,13 @@ impl CombatArena {
         if self.ai.maria.is_present && !self.ai.maria.is_dead() && self.ai.maria.invuln_timer <= 0.0
         {
             let mut maria_guard = crate::combat::GuardState::default();
-            let maria_outcome = dispatch_enemy_attack_ex(
+            let maria_enemy = &mut self.ai.enemies[enemy_idx];
+            let maria_bones = (!maria_enemy.world_bone_matrices.is_empty())
+                .then_some(maria_enemy.world_bone_matrices.as_slice());
+            let maria_outcome = dispatch_enemy_attack_with_radius(
                 species,
                 atk,
-                &mut self.ai.enemies[enemy_idx].maria_attack_work,
+                &mut maria_enemy.maria_attack_work,
                 anim_frame,
                 e_pos,
                 e_yaw,
@@ -270,7 +287,8 @@ impl CombatArena {
                 difficulty,
                 is_outdoor,
                 rng_bits,
-                None,
+                maria_bones,
+                enemy_radius,
             );
             if maria_outcome.hit_player {
                 let dmg = if maria_outcome.instant_kill {

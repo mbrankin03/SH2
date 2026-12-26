@@ -112,6 +112,7 @@ struct Sdl3Api {
     set_hint: unsafe extern "C" fn(*const c_char, *const c_char) -> bool,
     init_subsystem: unsafe extern "C" fn(u32) -> bool,
     quit_subsystem: unsafe extern "C" fn(u32),
+    pump_events: Option<unsafe extern "C" fn()>,
     update_gamepads: unsafe extern "C" fn(),
     get_gamepads: unsafe extern "C" fn(*mut c_int) -> *mut u32,
     open_gamepad: unsafe extern "C" fn(u32) -> *mut c_void,
@@ -125,10 +126,64 @@ struct Sdl3Api {
     sdl_free: unsafe extern "C" fn(*mut c_void),
 }
 
+/// An open SDL3 gamepad device tracked for multi-device selection & hot-plugging.
+struct OpenSdl3Gamepad {
+    id: u32,
+    handle: *mut c_void,
+    gp_type: c_int,
+}
+
+/// Returns `true` when a polled sample carries intentional user input (any button/dpad press,
+/// trigger press, or stick deflection beyond `0.25`) so multi-device selection immediately
+/// promotes the real controller over idle virtual joysticks (e.g. keyboard HID joysticks).
+#[inline]
+#[must_use]
+pub fn sample_has_active_input(sample: &RawBackendGamepadSample) -> bool {
+    const STICK_ACTIVATE_THRESHOLD: f32 = 0.25;
+    sample.ps2_buttons_mask != 0
+        || sample.dpad_mask != 0
+        || sample.l2_pressure >= SDL_TRIGGER_DIGITAL_THRESHOLD
+        || sample.r2_pressure >= SDL_TRIGGER_DIGITAL_THRESHOLD
+        || sample.left_stick_x.abs() >= STICK_ACTIVATE_THRESHOLD
+        || sample.left_stick_y.abs() >= STICK_ACTIVATE_THRESHOLD
+        || sample.right_stick_x.abs() >= STICK_ACTIVATE_THRESHOLD
+        || sample.right_stick_y.abs() >= STICK_ACTIVATE_THRESHOLD
+}
+
+/// Selects the active gamepad index from all open `(id, gp_type, sample)` candidates:
+/// 1. First device with live user input (promotes real controller over phantom joysticks).
+/// 2. Existing `current_active_id` if still connected.
+/// 3. First device with a recognized non-unknown `SDL_GamepadType` (`gp_type != 0`).
+/// 4. Fallback to index `0`.
+#[must_use]
+pub fn select_active_gamepad_index(
+    candidates: &[(u32, c_int, RawBackendGamepadSample)],
+    current_active_id: Option<u32>,
+) -> Option<usize> {
+    if candidates.is_empty() {
+        return None;
+    }
+    if let Some(idx) = candidates
+        .iter()
+        .position(|(_, _, sample)| sample_has_active_input(sample))
+    {
+        return Some(idx);
+    }
+    if let Some(active_id) = current_active_id {
+        if let Some(idx) = candidates.iter().position(|(id, _, _)| *id == active_id) {
+            return Some(idx);
+        }
+    }
+    if let Some(idx) = candidates.iter().position(|(_, gp_type, _)| *gp_type != 0) {
+        return Some(idx);
+    }
+    Some(0)
+}
+
 /// Dynamic SDL3 gamepad session (XInput, DirectInput, PlayStation HID, Switch, and SInput).
 pub struct Sdl3GamepadBackend {
     api: Sdl3Api,
-    active_handle: *mut c_void,
+    open_gamepads: Vec<OpenSdl3Gamepad>,
     active_id: Option<u32>,
 }
 
@@ -156,6 +211,7 @@ impl Sdl3GamepadBackend {
             let set_hint = *lib.get(b"SDL_SetHint\0").ok()?;
             let init_subsystem = *lib.get(b"SDL_InitSubSystem\0").ok()?;
             let quit_subsystem = *lib.get(b"SDL_QuitSubSystem\0").ok()?;
+            let pump_events = lib.get(b"SDL_PumpEvents\0").ok().map(|s| *s);
             let update_gamepads = *lib.get(b"SDL_UpdateGamepads\0").ok()?;
             let get_gamepads = *lib.get(b"SDL_GetGamepads\0").ok()?;
             let open_gamepad = *lib.get(b"SDL_OpenGamepad\0").ok()?;
@@ -172,6 +228,7 @@ impl Sdl3GamepadBackend {
                 set_hint,
                 init_subsystem,
                 quit_subsystem,
+                pump_events,
                 update_gamepads,
                 get_gamepads,
                 open_gamepad,
@@ -203,45 +260,161 @@ impl Sdl3GamepadBackend {
         );
         Some(Self {
             api,
-            active_handle: std::ptr::null_mut(),
+            open_gamepads: Vec::new(),
             active_id: None,
         })
     }
 
     /// Triggers hardware rumble on the active SDL3 gamepad (`0.0..=1.0`, duration in ms).
     pub fn rumble(&mut self, low_freq: f32, high_freq: f32, duration_ms: u32) {
-        if self.active_handle.is_null() {
+        let Some(handle) = self
+            .active_id
+            .and_then(|aid| self.open_gamepads.iter().find(|g| g.id == aid))
+            .or_else(|| self.open_gamepads.first())
+            .map(|g| g.handle)
+        else {
+            return;
+        };
+        if handle.is_null() {
             return;
         }
         let low = (low_freq.clamp(0.0, 1.0) * 65535.0).round() as u16;
         let high = (high_freq.clamp(0.0, 1.0) * 65535.0).round() as u16;
         unsafe {
-            let _ = (self.api.rumble_gamepad)(self.active_handle, low, high, duration_ms);
+            let _ = (self.api.rumble_gamepad)(handle, low, high, duration_ms);
         }
     }
 
-    /// Pumps SDL3 gamepad state, handles hot-plug / disconnect, and returns a normalized sample.
+    /// Reads normalized state from a single open SDL3 gamepad handle.
+    unsafe fn read_gamepad_sample(
+        &self,
+        h: *mut c_void,
+        gp_type: c_int,
+    ) -> RawBackendGamepadSample {
+        let btn = |b: c_int| (self.api.get_gamepad_button)(h, b);
+
+        let mut mask = 0u32;
+        if btn(SDL_GAMEPAD_BUTTON_LEFT_STICK) {
+            mask |= 0x0001; // L3
+        }
+        if btn(SDL_GAMEPAD_BUTTON_RIGHT_STICK) {
+            mask |= 0x0002; // R3
+        }
+        if btn(SDL_GAMEPAD_BUTTON_START) {
+            mask |= 0x0004; // START
+        }
+        if btn(SDL_GAMEPAD_BUTTON_BACK) {
+            mask |= 0x0008; // SELECT
+        }
+        if btn(SDL_GAMEPAD_BUTTON_NORTH) {
+            mask |= 0x1000; // Triangle
+        }
+        if btn(SDL_GAMEPAD_BUTTON_EAST) {
+            mask |= 0x2000; // Circle
+        }
+        if btn(SDL_GAMEPAD_BUTTON_SOUTH) {
+            mask |= 0x4000; // Cross
+        }
+        if btn(SDL_GAMEPAD_BUTTON_WEST) {
+            mask |= 0x8000; // Square
+        }
+        if btn(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER) {
+            mask |= 0x10000; // L1
+        }
+        if btn(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER) {
+            mask |= 0x20000; // R1
+        }
+
+        let l2_pressure = sdl_trigger_i16_to_f32((self.api.get_gamepad_axis)(
+            h,
+            SDL_GAMEPAD_AXIS_LEFT_TRIGGER,
+        ));
+        let r2_pressure = sdl_trigger_i16_to_f32((self.api.get_gamepad_axis)(
+            h,
+            SDL_GAMEPAD_AXIS_RIGHT_TRIGGER,
+        ));
+        if l2_pressure >= SDL_TRIGGER_DIGITAL_THRESHOLD {
+            mask |= 0x40000; // L2
+        }
+        if r2_pressure >= SDL_TRIGGER_DIGITAL_THRESHOLD {
+            mask |= 0x80000; // R2
+        }
+
+        let mut dpad = 0u32;
+        if btn(SDL_GAMEPAD_BUTTON_DPAD_UP) {
+            dpad |= sh2_core::events::PROG_KEY_UP;
+        }
+        if btn(SDL_GAMEPAD_BUTTON_DPAD_DOWN) {
+            dpad |= sh2_core::events::PROG_KEY_DOWN;
+        }
+        if btn(SDL_GAMEPAD_BUTTON_DPAD_LEFT) {
+            dpad |= sh2_core::events::PROG_KEY_LEFT;
+        }
+        if btn(SDL_GAMEPAD_BUTTON_DPAD_RIGHT) {
+            dpad |= sh2_core::events::PROG_KEY_RIGHT;
+        }
+
+        // SDL3 stick Y is +down; negate to match `sh2-core` (+up).
+        let lx = sdl_axis_i16_to_f32((self.api.get_gamepad_axis)(h, SDL_GAMEPAD_AXIS_LEFTX));
+        let ly = -sdl_axis_i16_to_f32((self.api.get_gamepad_axis)(h, SDL_GAMEPAD_AXIS_LEFTY));
+        let rx = sdl_axis_i16_to_f32((self.api.get_gamepad_axis)(h, SDL_GAMEPAD_AXIS_RIGHTX));
+        let ry = -sdl_axis_i16_to_f32((self.api.get_gamepad_axis)(h, SDL_GAMEPAD_AXIS_RIGHTY));
+
+        RawBackendGamepadSample {
+            connected: true,
+            ps2_buttons_mask: mask,
+            dpad_mask: dpad,
+            left_stick_x: lx,
+            left_stick_y: ly,
+            right_stick_x: rx,
+            right_stick_y: ry,
+            l2_pressure,
+            r2_pressure,
+            detected_glyph_style: sdl_gamepad_type_to_glyph_style(gp_type),
+        }
+    }
+
+    /// Pumps SDL3 events & gamepad state, handles hot-plug / disconnect across all connected
+    /// controllers, and returns the active controller's normalized sample.
     pub fn poll_raw(&mut self) -> RawBackendGamepadSample {
         unsafe {
+            // `SDL_PumpEvents` drives Linux udev/HIDAPI hot-plug detection so controllers
+            // plugged in after launch are enumerated immediately by `SDL_GetGamepads`.
+            if let Some(pump) = self.api.pump_events {
+                pump();
+            }
             (self.api.update_gamepads)();
 
-            if !self.active_handle.is_null() && !(self.api.gamepad_connected)(self.active_handle) {
-                tracing::info!(
-                    "[Gamepad] SDL3 controller disconnected (id={:?})",
-                    self.active_id
-                );
-                (self.api.close_gamepad)(self.active_handle);
-                self.active_handle = std::ptr::null_mut();
-                self.active_id = None;
+            // 1. Prune disconnected handles.
+            let mut idx = 0;
+            while idx < self.open_gamepads.len() {
+                let g = &self.open_gamepads[idx];
+                if g.handle.is_null() || !(self.api.gamepad_connected)(g.handle) {
+                    tracing::info!("[Gamepad] SDL3 controller disconnected (id={})", g.id);
+                    if !g.handle.is_null() {
+                        (self.api.close_gamepad)(g.handle);
+                    }
+                    if self.active_id == Some(g.id) {
+                        self.active_id = None;
+                    }
+                    self.open_gamepads.swap_remove(idx);
+                } else {
+                    idx += 1;
+                }
             }
 
-            if self.active_handle.is_null() {
-                let mut count: c_int = 0;
-                let ids_ptr = (self.api.get_gamepads)(&mut count);
-                if !ids_ptr.is_null() {
-                    if count > 0 {
-                        let first_id = *ids_ptr;
-                        let handle = (self.api.open_gamepad)(first_id);
+            // 2. Open any newly attached SDL3 gamepads (not just index 0, so a virtual
+            //    keyboard joystick on `js0` cannot starve a real controller on `js1`/`js2`).
+            let mut count: c_int = 0;
+            let ids_ptr = (self.api.get_gamepads)(&mut count);
+            if !ids_ptr.is_null() {
+                if count > 0 {
+                    let ids = std::slice::from_raw_parts(ids_ptr, count as usize);
+                    for &id in ids {
+                        if self.open_gamepads.iter().any(|g| g.id == id) {
+                            continue;
+                        }
+                        let handle = (self.api.open_gamepad)(id);
                         if !handle.is_null() {
                             let name_ptr = (self.api.get_gamepad_name)(handle);
                             let name = if name_ptr.is_null() {
@@ -253,105 +426,42 @@ impl Sdl3GamepadBackend {
                             tracing::info!(
                                 "[Gamepad] SDL3 connected: '{}' (id={}, type={})",
                                 name,
-                                first_id,
+                                id,
                                 gp_type
                             );
-                            self.active_handle = handle;
-                            self.active_id = Some(first_id);
+                            self.open_gamepads.push(OpenSdl3Gamepad {
+                                id,
+                                handle,
+                                gp_type,
+                            });
                         }
                     }
-                    (self.api.sdl_free)(ids_ptr.cast());
                 }
+                (self.api.sdl_free)(ids_ptr.cast());
             }
 
-            if self.active_handle.is_null() {
+            if self.open_gamepads.is_empty() {
                 return RawBackendGamepadSample::default();
             }
 
-            let h = self.active_handle;
-            let btn = |b: c_int| (self.api.get_gamepad_button)(h, b);
+            // 3. Poll all open controllers and promote whichever device has active user input.
+            let candidates: Vec<(u32, c_int, RawBackendGamepadSample)> = self
+                .open_gamepads
+                .iter()
+                .map(|g| {
+                    (
+                        g.id,
+                        g.gp_type,
+                        self.read_gamepad_sample(g.handle, g.gp_type),
+                    )
+                })
+                .collect();
 
-            let mut mask = 0u32;
-            if btn(SDL_GAMEPAD_BUTTON_LEFT_STICK) {
-                mask |= 0x0001; // L3
-            }
-            if btn(SDL_GAMEPAD_BUTTON_RIGHT_STICK) {
-                mask |= 0x0002; // R3
-            }
-            if btn(SDL_GAMEPAD_BUTTON_START) {
-                mask |= 0x0004; // START
-            }
-            if btn(SDL_GAMEPAD_BUTTON_BACK) {
-                mask |= 0x0008; // SELECT
-            }
-            if btn(SDL_GAMEPAD_BUTTON_NORTH) {
-                mask |= 0x1000; // Triangle
-            }
-            if btn(SDL_GAMEPAD_BUTTON_EAST) {
-                mask |= 0x2000; // Circle
-            }
-            if btn(SDL_GAMEPAD_BUTTON_SOUTH) {
-                mask |= 0x4000; // Cross
-            }
-            if btn(SDL_GAMEPAD_BUTTON_WEST) {
-                mask |= 0x8000; // Square
-            }
-            if btn(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER) {
-                mask |= 0x10000; // L1
-            }
-            if btn(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER) {
-                mask |= 0x20000; // R1
-            }
-
-            let l2_pressure = sdl_trigger_i16_to_f32((self.api.get_gamepad_axis)(
-                h,
-                SDL_GAMEPAD_AXIS_LEFT_TRIGGER,
-            ));
-            let r2_pressure = sdl_trigger_i16_to_f32((self.api.get_gamepad_axis)(
-                h,
-                SDL_GAMEPAD_AXIS_RIGHT_TRIGGER,
-            ));
-            if l2_pressure >= SDL_TRIGGER_DIGITAL_THRESHOLD {
-                mask |= 0x40000; // L2
-            }
-            if r2_pressure >= SDL_TRIGGER_DIGITAL_THRESHOLD {
-                mask |= 0x80000; // R2
-            }
-
-            let mut dpad = 0u32;
-            if btn(SDL_GAMEPAD_BUTTON_DPAD_UP) {
-                dpad |= sh2_core::events::PROG_KEY_UP;
-            }
-            if btn(SDL_GAMEPAD_BUTTON_DPAD_DOWN) {
-                dpad |= sh2_core::events::PROG_KEY_DOWN;
-            }
-            if btn(SDL_GAMEPAD_BUTTON_DPAD_LEFT) {
-                dpad |= sh2_core::events::PROG_KEY_LEFT;
-            }
-            if btn(SDL_GAMEPAD_BUTTON_DPAD_RIGHT) {
-                dpad |= sh2_core::events::PROG_KEY_RIGHT;
-            }
-
-            // SDL3 stick Y is +down; negate to match `sh2-core` (+up).
-            let lx = sdl_axis_i16_to_f32((self.api.get_gamepad_axis)(h, SDL_GAMEPAD_AXIS_LEFTX));
-            let ly = -sdl_axis_i16_to_f32((self.api.get_gamepad_axis)(h, SDL_GAMEPAD_AXIS_LEFTY));
-            let rx = sdl_axis_i16_to_f32((self.api.get_gamepad_axis)(h, SDL_GAMEPAD_AXIS_RIGHTX));
-            let ry = -sdl_axis_i16_to_f32((self.api.get_gamepad_axis)(h, SDL_GAMEPAD_AXIS_RIGHTY));
-
-            RawBackendGamepadSample {
-                connected: true,
-                ps2_buttons_mask: mask,
-                dpad_mask: dpad,
-                left_stick_x: lx,
-                left_stick_y: ly,
-                right_stick_x: rx,
-                right_stick_y: ry,
-                l2_pressure,
-                r2_pressure,
-                detected_glyph_style: sdl_gamepad_type_to_glyph_style((self.api.get_gamepad_type)(
-                    h,
-                )),
-            }
+            let Some(chosen_idx) = select_active_gamepad_index(&candidates, self.active_id) else {
+                return RawBackendGamepadSample::default();
+            };
+            self.active_id = Some(candidates[chosen_idx].0);
+            candidates[chosen_idx].2.clone()
         }
     }
 }
@@ -359,11 +469,44 @@ impl Sdl3GamepadBackend {
 impl Drop for Sdl3GamepadBackend {
     fn drop(&mut self) {
         unsafe {
-            if !self.active_handle.is_null() {
-                (self.api.close_gamepad)(self.active_handle);
-                self.active_handle = std::ptr::null_mut();
+            for g in self.open_gamepads.drain(..) {
+                if !g.handle.is_null() {
+                    (self.api.close_gamepad)(g.handle);
+                }
             }
             (self.api.quit_subsystem)(SDL_INIT_GAMEPAD);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn select_active_gamepad_promotes_device_with_input_over_phantom_index_0() {
+        let idle_virtual = RawBackendGamepadSample {
+            connected: true,
+            ..Default::default()
+        };
+        let active_xbox = RawBackendGamepadSample {
+            connected: true,
+            ps2_buttons_mask: 0x4000,
+            detected_glyph_style: Some(ButtonGlyphStyle::Xbox),
+            ..Default::default()
+        };
+        let candidates = vec![
+            (10, 0, idle_virtual.clone()),
+            (20, SDL_GAMEPAD_TYPE_XBOX360, active_xbox),
+        ];
+        // Even if virtual device 10 was previously active, live input on device 20 promotes it.
+        assert_eq!(select_active_gamepad_index(&candidates, Some(10)), Some(1));
+
+        // When both are idle and no active_id is set, prefer recognized gamepad type over unknown.
+        let idle_candidates = vec![
+            (10, 0, idle_virtual.clone()),
+            (20, SDL_GAMEPAD_TYPE_XBOX360, idle_virtual),
+        ];
+        assert_eq!(select_active_gamepad_index(&idle_candidates, None), Some(1));
     }
 }

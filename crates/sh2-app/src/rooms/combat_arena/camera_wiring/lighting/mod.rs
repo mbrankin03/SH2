@@ -462,6 +462,8 @@ fn sync_shadows_dust_and_clustered(
             sh2ee_shadow_fixes_enabled,
             effective_shadow_mode,
             opacity,
+            is_dark_room,
+            shadow_darkness: draw_env.map_or(0, |env| env.shadow_darkness),
             has_active_spotlight_cone,
             jms_spot_on: is_james_chest_flashlight,
             demo_id,

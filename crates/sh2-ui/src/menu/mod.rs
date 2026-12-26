@@ -136,6 +136,18 @@ mod tests {
         assert!(sm.attract_movie_requested);
         assert!(sm.is_fading_out);
         assert!((sm.fade_speed - 0.5).abs() < 1e-5);
+
+        // Completing the 2.0s fade-out must NOT re-trigger `is_fading_out` in an infinite loop;
+        // instead `attract_movie_requested` stays true with `!is_fading_out` so `open.bik` plays
+        // and fades in cleanly from black (`titleExit` `0x001c3300`).
+        sm.tick(2.1);
+        assert!(sm.attract_movie_requested);
+        assert!(!sm.is_fading_out);
+        assert!(sm.is_fading_in);
+        sm.tick(1.0);
+        assert!(sm.attract_movie_requested);
+        assert!(!sm.is_fading_out);
+        assert!((sm.fade_alpha - 1.0).abs() < 1e-4);
     }
 
     #[test]

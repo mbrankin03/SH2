@@ -15,7 +15,8 @@ use sh2_assets::formats::kg::KgFile;
 use sh2_core::config::ShadowQualityMode;
 use sh2_renderer::light::SpotlightUniforms;
 use sh2_renderer::shadow::{
-    build_bg_kg2_shadow_volumes, sh2shd_get_demo_drop_shadow_env, sh2shd_get_drop_shadow_env,
+    build_bg_kg2_shadow_volumes, check_bg_light_exist, sh2gfw_use_stencil_shadow,
+    sh2shd_drop_shadow_light_dir, sh2shd_get_demo_drop_shadow_env, sh2shd_get_drop_shadow_env,
     sh2shd_get_shadow_env_bg, BgShadowBuildInput, BgShadowBuildResult, CharacterShadowBuildResult,
     ShadowEnvEntry, ShadowOffWork, ShadowVolumeScratch, ShadowVolumeVertex, DEFAULT_ENV_BG,
     MAX_BG_KG2_MAPS,
@@ -79,6 +80,8 @@ pub(super) struct ShadowPassContext<'a> {
     pub sh2ee_shadow_fixes_enabled: bool,
     pub effective_shadow_mode: ShadowQualityMode,
     pub opacity: f32,
+    pub is_dark_room: bool,
+    pub shadow_darkness: u8,
     pub has_active_spotlight_cone: bool,
     pub jms_spot_on: bool,
     pub demo_id: u32,
@@ -364,12 +367,21 @@ pub(super) fn sync_runtime_shadow_volumes(state: &mut AppState, ctx: ShadowPassC
         ctx.spot_uniforms.position[1],
         ctx.spot_uniforms.position[2],
     );
-    let drop_light_dir = Vec3::new(
+    // `SLUS_202.28` `sh2shd_renew_drop_shadow_man` (`0x001a4eb0` lines 1508–1535):
+    // drop shadows always project from constant `_1871` (`0x002b96c0` = `(1000, -10000, 1000)`,
+    // or `(2000, -10000, 2000)` in `demo_id == 3 | 4`), never `spot_uniforms.direction_inner`.
+    let drop_light_dir = sh2shd_drop_shadow_light_dir(ctx.demo_id);
+    let bg_light_dir = Vec3::new(
         ctx.spot_uniforms.direction_inner[0],
         ctx.spot_uniforms.direction_inner[1],
         ctx.spot_uniforms.direction_inner[2],
     )
     .normalize_or(Vec3::Y);
+
+    // `SLUS_202.28` `sh2gfw_ShadowControl_Main` (`0x00176ac0`):
+    // - Daytime / lit rooms (`!is_dark_room`) or `shadow_darkness == 0` -> `drop_shadow_main` ONLY.
+    // - Dark rooms with `shadow_darkness != 0` -> `shadow_main` (stencil shadow volumes) ONLY.
+    let use_stencil_shadow = sh2gfw_use_stencil_shadow(ctx.is_dark_room, ctx.shadow_darkness);
 
     let (drop_enabled, _bg_env) = evaluate_runtime_shadow_pass(
         &mut state.shadow_pass,
@@ -412,10 +424,19 @@ pub(super) fn sync_runtime_shadow_volumes(state: &mut AppState, ctx: ShadowPassC
     );
     state.shadow_pass.last_char_caster_count = total_casters;
 
+    // `sh2gfw_ShadowControl_Main` (`0x00176ac0` lines 29–39): in dark rooms without a BG light,
+    // suppress `.kg2` BG stencil shadows when flashlight is off or `shadow_darkness == 2`.
+    if use_stencil_shadow
+        && (!ctx.jms_spot_on || ctx.shadow_darkness == 2)
+        && check_bg_light_exist(stage_id, room_id) == 9
+    {
+        state.shadow_pass.shadow_off.bg_shadow_off();
+    }
+
     // Extrude static room & outdoor `.kg2` stencil shadow volumes (`sh2shd_add_map` `0x001a2990`,
     // `make_bg_reftag_pool_and_kick_packet_for_{spot,parallel}` `0x001a4270`/`0x001a4670`, `SH2-397`).
-    collect_active_kg2_codes(state, ctx.effective_room_code);
-    {
+    if use_stencil_shadow {
+        collect_active_kg2_codes(state, ctx.effective_room_code);
         let sp = &mut state.shadow_pass;
         sp.kg2_cache.ensure_loaded(&sp.active_kg2_codes_scratch);
         let mut kg2_refs: SmallVec<[&KgFile; MAX_BG_KG2_MAPS]> = SmallVec::new();
@@ -441,7 +462,7 @@ pub(super) fn sync_runtime_shadow_volumes(state: &mut AppState, ctx: ShadowPassC
                     jms_z_mm: player_pos.z,
                     view_pos_mm: ctx.cam_eye,
                     light_pos_mm,
-                    light_dir: drop_light_dir,
+                    light_dir: bg_light_dir,
                 },
                 &sp.shadow_off,
                 &mut sp.scratch,
@@ -460,16 +481,17 @@ pub(super) fn sync_runtime_shadow_volumes(state: &mut AppState, ctx: ShadowPassC
         ctx.cam_eye.y,
         ctx.sh2ee_shadow_fixes_enabled,
     );
-    let stencil_slice: &[ShadowVolumeVertex] = if suppress_sh2ee {
-        &[]
-    } else {
+    let stencil_slice: &[ShadowVolumeVertex] = if use_stencil_shadow && !suppress_sh2ee {
         &state.shadow_pass.stencil_verts_scratch
-    };
-    let drop_slice: &[ShadowVolumeVertex] = if drop_enabled && !suppress_sh2ee {
-        &state.shadow_pass.drop_verts_scratch
     } else {
         &[]
     };
+    let drop_slice: &[ShadowVolumeVertex] =
+        if !use_stencil_shadow && drop_enabled && !suppress_sh2ee {
+            &state.shadow_pass.drop_verts_scratch
+        } else {
+            &[]
+        };
     state
         .render_ctx
         .update_shadow_volumes(stencil_slice, drop_slice, ctx.opacity);

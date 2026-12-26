@@ -8,8 +8,9 @@
 use glam::{Mat4, Vec3};
 use sh2_assets::formats::kg::KgFile;
 use sh2_renderer::shadow::{
-    build_character_shadow_volumes, sh2shd_get_demo_jms_shadow_env, CharacterShadowBuildInput,
-    CharacterShadowBuildResult, ShadowOffWork, ShadowVolumeScratch, ShadowVolumeVertex,
+    build_character_shadow_volumes_with_demo_env, sh2shd_get_demo_jms_shadow_env,
+    CharacterShadowBuildInput, CharacterShadowBuildResult, ShadowOffWork, ShadowVolumeScratch,
+    ShadowVolumeVertex,
 };
 
 use crate::state::AppState;
@@ -89,19 +90,18 @@ pub(super) fn append_character_caster(
     } else {
         4
     };
-    let caller_shadow_type = if params.demo_id > 0 && is_james {
-        let demo_env = sh2shd_get_demo_jms_shadow_env(
+    let demo_jms_env = if params.demo_id > 0 && is_james {
+        Some(sh2shd_get_demo_jms_shadow_env(
             params.demo_id as i32,
             params.demo_frame,
             params.angela_z_mm,
-        );
-        if demo_env.shadow_type != -1 {
-            demo_env.shadow_type
-        } else {
-            base_caller_type
-        }
+        ))
     } else {
-        base_caller_type
+        None
+    };
+    let caller_shadow_type = match demo_jms_env {
+        Some(demo_env) if demo_env.shadow_type != -1 => demo_env.shadow_type,
+        _ => base_caller_type,
     };
 
     let input = CharacterShadowBuildInput {
@@ -121,7 +121,14 @@ pub(super) fn append_character_caster(
         light_pos_mm: params.light_pos_mm,
         drop_light_dir: params.drop_light_dir,
     };
-    build_character_shadow_volumes(&input, shadow_off, scratch, stencil_out, drop_out)
+    build_character_shadow_volumes_with_demo_env(
+        &input,
+        demo_jms_env,
+        shadow_off,
+        scratch,
+        stencil_out,
+        drop_out,
+    )
 }
 
 #[inline]

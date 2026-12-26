@@ -323,6 +323,10 @@ pub(crate) fn warp_to_stage_raw(
         .sim_core
         .snap_player_transform(Vec3::from_array(pos), yaw);
 
+    // Sync/clear Noclip free-fly state on warp so an active `F4` Noclip session in a previous
+    // stage never snaps the player back to stale coordinates on the very next tick (`SH2-405`).
+    sync_noclip_state_for_warp(&mut state.dev_console.cheats, Vec3::from_array(pos), yaw);
+
     state.menu_ctrl.title_sm.selected_scenario = scenario;
     state.menu_ctrl.pause_menu.is_open = false;
     state.ingame_menus.close_all();
@@ -402,5 +406,46 @@ pub(crate) fn apply_dev_cheats_tick(state: &mut AppState, prev_pos: Vec3, dt_sec
                 .ai
                 .apply_room_init_insects(stage_id, next_room);
         }
+    }
+}
+
+/// Clears active Noclip free-fly flags and snaps `free_cam` to the warp destination so
+/// [`apply_dev_cheats_tick`] cannot overwrite a stage/QA warp back to stale coordinates on the
+/// next frame (`SH2-405`).
+pub(crate) fn sync_noclip_state_for_warp(
+    cheats: &mut sh2_debug::DevCheatsState,
+    pos: Vec3,
+    yaw: f32,
+) {
+    cheats.noclip = false;
+    cheats.noclip_ascend = false;
+    cheats.noclip_descend = false;
+    cheats.free_cam.position = pos;
+    cheats.free_cam.yaw = yaw;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sh2_405_warp_clears_noclip_and_syncs_free_cam_pose() {
+        let mut cheats = sh2_debug::DevCheatsState {
+            noclip: true,
+            noclip_ascend: true,
+            noclip_descend: true,
+            ..Default::default()
+        };
+        cheats.free_cam.position = Vec3::new(-15_882.2, 2_742.4, 1_656.3);
+        cheats.free_cam.yaw = 1.25;
+
+        let dest = Vec3::new(-140_000.0, 0.0, -20_000.0);
+        sync_noclip_state_for_warp(&mut cheats, dest, 0.0);
+
+        assert!(!cheats.noclip);
+        assert!(!cheats.noclip_ascend);
+        assert!(!cheats.noclip_descend);
+        assert_eq!(cheats.free_cam.position, dest);
+        assert_eq!(cheats.free_cam.yaw, 0.0);
     }
 }

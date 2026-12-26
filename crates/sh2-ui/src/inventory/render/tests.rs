@@ -262,3 +262,44 @@ fn test_sh2_236_inline_examine_atlas_aspect_and_consumable_use_only() {
         );
     }
 }
+
+#[test]
+fn sh2_405_fullscreen_examine_fingerprint_ignores_hidden_background_timers() {
+    let mut inv = InventoryManager::new();
+    inv.give_raw(144, 1); // Letter from Mary (`ITEM_LETTER_FROM_MARY`)
+    let snap = InventoryPlayerSnapshot::default();
+    let mut scr = InventoryScreen::new();
+    scr.open(&inv);
+    scr.screen_fade_alpha = 0.0;
+    scr.focus = InventoryFocus::ExamineOverlay;
+    scr.examine_phase = ExaminePhase::FullscreenInspect;
+    scr.examine_rgb = 128.0;
+    assert!(scr.is_fullscreen_examine());
+
+    let tex_rgba = vec![255u8; 4 * 4 * 4];
+    let examine_tex = Some((tex_rgba.as_slice(), 4, 4));
+    let fp_before =
+        inventory_render_fingerprint(&scr, &inv, &snap, None, examine_tex, (3840, 2160));
+
+    // Mutate invisible background inventory animations (ECG sweep, pulse, carousel, arrows).
+    scr.health_ecg.sweep_x += 17.5;
+    scr.health_ecg.pulse_timer += 0.25;
+    scr.health_ecg.pulse_brightness = 0.42;
+    scr.health_ecg.static_frame = scr.health_ecg.static_frame.wrapping_add(1);
+    scr.arrow_pulse += 0.3;
+    scr.tab_pulse += 0.5;
+    scr.command_glow += 0.2;
+    scr.carousel_anim_offset += 0.1;
+
+    let fp_after = inventory_render_fingerprint(&scr, &inv, &snap, None, examine_tex, (3840, 2160));
+    assert_eq!(
+        fp_before, fp_after,
+        "fullscreen examine fingerprint must ignore occluded background inventory animations"
+    );
+
+    // Changing examine-visible state (e.g. dimming into FullscreenReading or turning a page) MUST dirty it.
+    scr.examine_phase = ExaminePhase::FullscreenReading;
+    let fp_reading =
+        inventory_render_fingerprint(&scr, &inv, &snap, None, examine_tex, (3840, 2160));
+    assert_ne!(fp_before, fp_reading);
+}

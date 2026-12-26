@@ -132,6 +132,7 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
     let inv_radius_sq = 1.0 / max(1.0, radius_mm * radius_mm);
 
     var visibility_sum = 0.0;
+    var weight_sum = 0.0;
 
     for (var slice = 0; slice < SLICE_COUNT; slice = slice + 1) {
         let phi = noise_angle + (f32(slice) / f32(SLICE_COUNT)) * PI;
@@ -191,9 +192,13 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
 
         let arc = integrate_arc(h1, n_angle, cos_n, sin_n) + integrate_arc(h2, n_angle, cos_n, sin_n);
         visibility_sum = visibility_sum + proj_n_len * clamp(arc, 0.0, 1.0);
+        weight_sum = weight_sum + proj_n_len;
     }
 
-    let visibility = clamp(visibility_sum / f32(SLICE_COUNT), 0.0, 1.0);
+    // Normalize by accumulated projected-normal weight `weight_sum` (Jimenez et al. 2016 GTAO
+    // `native-upgrade`), preventing unoccluded grazing character silhouettes (`proj_n_len < 1`)
+    // from falsely darkening into a black rim/halo against bright fog (`SH2-405`).
+    let visibility = clamp(visibility_sum / max(1e-4, weight_sum), 0.0, 1.0);
     let ao_factor = mix(1.0, pow(visibility, power), strength * dist_fade);
     textureStore(color_out, pixel, vec4<f32>(original_color.rgb * ao_factor, original_color.a));
 }

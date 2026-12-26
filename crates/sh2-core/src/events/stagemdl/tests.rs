@@ -12,6 +12,8 @@ fn tick_input(stage_id: u16, dt_secs: f32, flags: &EventFlags) -> StageModelTick
         flags,
         enable_sh2ee_fixes: true,
         sixty_fps_mode: true,
+        room_id: None,
+        camera_pos_mm: None,
     }
 }
 
@@ -277,6 +279,7 @@ fn test_static_stage_props_excludes_all_dynamic_stagemdl_kinds_no_double_render(
         (34, &[0x0522, 0x0523, 0x0530]),
         (35, &[0x051f]),
         (36, &[0x041c, 0x043a]),
+        (37, &[0x0421]),
         (40, &[0x0524, 0x0747]),
         (41, &[0x0556]),
         (43, &[0x0519]),

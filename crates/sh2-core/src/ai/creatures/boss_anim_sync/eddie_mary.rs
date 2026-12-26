@@ -106,9 +106,14 @@ impl CreatureAnimationController {
 
     /// Synchronize Eddie Boss (`chr/edb`, `enEDBAnimeExec` `en_edb.c`) animation from FSM state.
     pub fn sync_eddie(&mut self, ctrl: &EddieController) {
+        let turn_clip = if ctrl.turn_dir_left {
+            EddieBossAnimClips::TURN_LEFT
+        } else {
+            EddieBossAnimClips::TURN_RIGHT
+        };
         match ctrl.state {
-            // `enEDBCtrlApproach`, `enEDBCtrlAway`, `enEDBCtrlSearch`: `WALK` (`slot 2`, `10..=33`).
-            EdbState::Approach | EdbState::Away | EdbState::Search => {
+            // `enEDBCtrlApproach`, `enEDBCtrlSearch`: `WALK` (`slot 2`, `10..=33`).
+            EdbState::Approach | EdbState::Search => {
                 self.transition_to(
                     CreatureAnimStateKind::Locomotion,
                     EddieBossAnimClips::WALK,
@@ -116,6 +121,21 @@ impl CreatureAnimationController {
                     None,
                     None,
                 );
+            }
+            // `enEDBCtrlAway` (`0x00149970`): `sub 2` plays `TURN_LEFT`/`TURN_RIGHT` (`slot 4`/`5`),
+            // otherwise `WALK` (`slot 2`).
+            EdbState::Away => {
+                if ctrl.sub_state == 2 {
+                    self.transition_to(CreatureAnimStateKind::Recovery, turn_clip, 0.0, None, None);
+                } else {
+                    self.transition_to(
+                        CreatureAnimStateKind::Locomotion,
+                        EddieBossAnimClips::WALK,
+                        EddieBossAnimClips::WALK_ROOT_MOTION_PER_FRAME,
+                        None,
+                        None,
+                    );
+                }
             }
             EdbState::Hidden => match ctrl.sub_state {
                 1 => {
@@ -126,6 +146,9 @@ impl CreatureAnimationController {
                         None,
                         None,
                     );
+                }
+                2 => {
+                    self.transition_to(CreatureAnimStateKind::Recovery, turn_clip, 0.0, None, None);
                 }
                 4 => {
                     self.transition_to(
@@ -297,6 +320,15 @@ impl CreatureAnimationController {
                         self.transition_to(
                             CreatureAnimStateKind::Recovery,
                             EddieBossAnimClips::RELOAD_TURN,
+                            0.0,
+                            None,
+                            None,
+                        );
+                    }
+                    5 | 6 => {
+                        self.transition_to(
+                            CreatureAnimStateKind::Recovery,
+                            turn_clip,
                             0.0,
                             None,
                             None,

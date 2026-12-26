@@ -126,6 +126,7 @@ pub(super) fn tick_stage40_hotel_lobby(
         position_mm: HOTEL_MUSIC_BOX_POS_MM,
         rotation_rad: [0.0, 0.0, 0.0],
         anim_id: None,
+        anim_start_frame_offset: 0,
         bone_overrides: vec![
             // Cylinder/base bone 0 (`sh2pc.exe` `0x0057b4d9`) & lid/crank bone 2 (`0x0057b588`)
             // (`FUN_0057b3f0` `sh2pc_00570000.c:1728,1746` writes `local_1c` = `rot.y`).
@@ -177,6 +178,7 @@ pub(super) fn tick_stage40_hotel_lobby(
         position_mm: key_pos,
         rotation_rad: key_rot,
         anim_id: None,
+        anim_start_frame_offset: 0,
         bone_overrides: key_bone_override.into_iter().collect(),
     });
 }
@@ -221,6 +223,7 @@ pub(super) fn tick_stage41_hotel_employee_elevator(
         position_mm: HOTEL_EMPLOYEE_ELEVATOR_POS_MM,
         rotation_rad: [0.0, 0.0, 0.0],
         anim_id: None,
+        anim_start_frame_offset: 0,
         bone_overrides: vec![
             // `sh2pc.exe` `0x0057a49f..0x0057a4ba`: bone 0 `pos.z += offset`
             BoneTransformOverride {
@@ -301,6 +304,7 @@ pub(super) fn tick_stage43_hotel_otherworld_elevator(
         position_mm: HOTEL_OTHERWORLD_ELEVATOR_POS_MM,
         rotation_rad: [0.0, 0.0, 0.0],
         anim_id: None,
+        anim_start_frame_offset: 0,
         bone_overrides,
     });
 }
@@ -353,6 +357,7 @@ pub(super) fn tick_stages48_51_rooftop_bed_frame(
         position_mm: ROOFTOP_BED_FRAME_POS_MM,
         rotation_rad: [0.0, 0.0, 0.0],
         anim_id: None,
+        anim_start_frame_offset: 0,
         bone_overrides: overrides,
     });
 }
@@ -376,6 +381,7 @@ pub(super) fn tick_stage55_bfw_mansion(
         position_mm: BFW_MANSION_DOOR_POS_MM,
         rotation_rad: BFW_MANSION_DOOR_ROT_RAD,
         anim_id: None,
+        anim_start_frame_offset: 0,
         bone_overrides: Vec::new(),
     });
 
@@ -389,6 +395,7 @@ pub(super) fn tick_stage55_bfw_mansion(
         position_mm: BFW_STATUE_POS_MM,
         rotation_rad: [0.0, 0.0, 0.0],
         anim_id: None,
+        anim_start_frame_offset: 0,
         bone_overrides: Vec::new(),
     });
 
@@ -402,6 +409,7 @@ pub(super) fn tick_stage55_bfw_mansion(
         position_mm: BFW_STATUE_POS_MM,
         rotation_rad: [0.0, 0.0, 0.0],
         anim_id: None,
+        anim_start_frame_offset: 0,
         bone_overrides: Vec::new(),
     });
 }

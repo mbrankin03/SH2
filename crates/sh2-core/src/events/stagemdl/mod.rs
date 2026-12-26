@@ -18,18 +18,21 @@
 //! - **Rooftop Endings (`Stages 48..=51`)**: Bed/Frame (`0x0517` `lsi.mdl`, `0x0043f460`).
 //! - **BFW Baldwin Mansion 1F (`Stage 55`)**: Door (`0x0572` `b_d2x.mdl`) & Statue swap (`0x0566`/`0x0567`).
 
+mod eddie_meat;
 mod hotel_and_wish;
 mod labyrinth;
 #[cfg(test)]
 mod tests;
 mod types;
 
+pub use eddie_meat::*;
 pub use types::*;
 
+use crate::ai::creatures::eddie::tables::HangingMeatPendulum;
 use crate::events::stageparts::FLAG_CANNED_JUICE_USED;
 
 /// Manages all dynamic stage-placed `.mdl` props (`stagemdl.c`).
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct StageModelManager {
     /// Hotel Lobby Music Box & 3F Corridor Key animation state (`Stage 40`).
     pub music_box: MusicBoxAnimState,
@@ -42,12 +45,30 @@ pub struct StageModelManager {
     /// Per-bone sinusoidal phase angles in radians for Abstract Daddy room wall pistons
     /// (`Stage 35`, `ps97`, `0x051f` `cda.mdl`, `sh2pc.exe` `0x01d83570..0x01d835d0`).
     pub abstract_daddy_piston_phases: [f32; 24],
+    /// Stage 37 (`ps193`) 11 hanging meat carcass hitback pendulums (`enNIKCtrlMain` `0x0014ddd0`).
+    pub eddie_meats: [HangingMeatPendulum; EDDIE_MEAT_COUNT],
     /// Hotel 2F Employee Elevator (`0x0556`, `evj.mdl`) door state (`Stage 41`).
     pub hotel_employee_elevator: HotelElevatorDoorState,
     /// Otherworld Hotel BF Elevator (`0x0519`, `evk.mdl`) door state (`Stage 43`).
     pub hotel_otherworld_elevator: HotelElevatorDoorState,
     /// Final Boss Rooftop Bed/Frame (`0x0517`, `lsi.mdl`) collapse timers (`Stages 48..=51`).
     pub rooftop_bed_frame: RooftopBedFrameState,
+}
+
+impl Default for StageModelManager {
+    fn default() -> Self {
+        Self {
+            music_box: MusicBoxAnimState::default(),
+            labyrinth_cube: LabyrinthCubeState::default(),
+            labyrinth_elevator: LabyrinthElevatorState::default(),
+            labyrinth_fan_yaw_rad: 0.0,
+            abstract_daddy_piston_phases: [0.0; 24],
+            eddie_meats: default_eddie_meats(),
+            hotel_employee_elevator: HotelElevatorDoorState::default(),
+            hotel_otherworld_elevator: HotelElevatorDoorState::default(),
+            rooftop_bed_frame: RooftopBedFrameState::default(),
+        }
+    }
 }
 
 impl StageModelManager {
@@ -112,6 +133,14 @@ impl StageModelManager {
         self.hotel_otherworld_elevator.target_open = open;
     }
 
+    /// Injects a weapon hitback impulse into one of the 11 Stage 37 (`ps193`) hanging meat
+    /// carcasses (`enNIKCtrlMain` `SLUS_202.28` `0x0014ddd0`, `Enemy/en_edb.c:2376-2395`).
+    pub fn apply_eddie_meat_impulse(&mut self, meat_idx: usize, dir_xz: [f32; 2], impulse: f32) {
+        if let Some(meat) = self.eddie_meats.get_mut(meat_idx) {
+            meat.apply_impulse(dir_xz, impulse);
+        }
+    }
+
     /// Advances all active stage-placed `.mdl` prop animations and returns the stage's instances.
     #[must_use]
     pub fn tick(&mut self, input: &StageModelTickInput<'_>) -> StageModelTickOutput {
@@ -138,6 +167,7 @@ impl StageModelManager {
                     // `sh2pc.exe` `0x008de900 + 0x18`: `rot.x = 1.960796` (`0x3ffafb5d`).
                     rotation_rad: [OLD_MAN_COIN_YAW_RAD, 0.0, 0.0],
                     anim_id: None,
+                    anim_start_frame_offset: 0,
                     bone_overrides: Vec::new(),
                 });
             }
@@ -155,6 +185,7 @@ impl StageModelManager {
                     position_mm: MARIA_ROOM_S3_POS_MM,
                     rotation_rad: [0.0, MARIA_ROOM_S3_YAW_RAD, 0.0],
                     anim_id: Some(MARIA_ROOM_S3_ANIM_ID),
+                    anim_start_frame_offset: 0,
                     bone_overrides: Vec::new(),
                 });
             }
@@ -165,6 +196,8 @@ impl StageModelManager {
             35 => labyrinth::tick_stage35_labyrinth_e(self, dt, &mut out),
             // Stage 36: Labyrinth North — 6 Hanging Noose Ropes (`0x041c`) & Prisoner Cage (`0x043a`)
             36 => labyrinth::tick_stage36_labyrinth_n(input, &mut out),
+            // Stage 37: Eddie Boss (`ps193`) — 11 Hanging Meat Carcasses (`0x0421`, `b_nik.mdl` + `b_nik.anm`)
+            37 => eddie_meat::tick_stage37_eddie_boss(self, input, dt, &mut out),
             // Stage 40: Lakeview Hotel 1F Lobby — Music Box (`0x0524`) & 3F Corridor Key (`0x0747`)
             40 => hotel_and_wish::tick_stage40_hotel_lobby(self, input, dt, &mut out),
             // Stage 41: Lakeview Hotel 2F — Employee Elevator (`0x0556`)

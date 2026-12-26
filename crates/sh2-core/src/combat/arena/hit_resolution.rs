@@ -29,9 +29,12 @@ impl CombatArena {
         self.event_wall_hit_active = false;
 
         let mut hit_any_enemy = false;
+        let mut hit_any_meat = false;
         let mut hit_standing_enemy = false;
         let mut hit_wall = false;
         let mut hit_mask = [false; 32];
+        let mut meat_hit_mask = [false; 11];
+        let meats = crate::ai::creatures::eddie::tables::eddie_meat_obstacles_for_pos(curr_base);
 
         for (seg_start, seg_end) in rays {
             let wall_hit = collision
@@ -78,17 +81,41 @@ impl CombatArena {
                     // `clCheckHitSwordWeapon` (`0x001363f0` L1704) stops on first hit ray.
                     break;
                 }
-            } else if let Some(wh) = wall_hit {
-                hit_wall = true;
-                // `SLUS_202.28` `shBattleGetResult` (`0x001233a0`, `sh_character_battle.c:1692`) &
-                // `sh2pc.exe` `FUN_00544f90` (`0x00544f90`, `sh2pc_00540000.c:3627`):
-                // `*(short *)(hit_plane + 2) != 0` sets `_sh2_battle_wall_hit` (`FUN_00545380`),
-                // enabling interactive/event wall rebound + clank SFX on all action difficulties.
-                if wh.wall_id != 0 {
-                    self.event_wall_hit_active = true;
+            } else {
+                // Stage 37 (`ps193`) hanging meat carcass melee hit (`enNIKCtrlMain` `0x0014ddd0`).
+                if !meats.is_empty() {
+                    for (m_idx, &m_pos) in meats.iter().enumerate() {
+                        if m_idx < meat_hit_mask.len() && !meat_hit_mask[m_idx] {
+                            let hb = crate::combat::hitboxes::CombatHitbox::new_y_range(
+                                m_pos,
+                                crate::ai::creatures::eddie::tables::NIK_MEAT_RADIUS_MM,
+                                -crate::ai::creatures::eddie::tables::NIK_MEAT_HEIGHT_MM,
+                                0.0,
+                            );
+                            if hb
+                                .intersects_segment_3d(seg_start, seg_end)
+                                .is_some_and(|t| wall_t.is_none_or(|wt| t <= wt))
+                            {
+                                meat_hit_mask[m_idx] = true;
+                                hit_any_meat = true;
+                                self.pending_meat_impulses
+                                    .push((m_idx, dir_xz, atk.sp, false));
+                            }
+                        }
+                    }
                 }
-                if !is_thrust {
-                    break;
+                if let Some(wh) = wall_hit {
+                    hit_wall = true;
+                    // `SLUS_202.28` `shBattleGetResult` (`0x001233a0`, `sh_character_battle.c:1692`) &
+                    // `sh2pc.exe` `FUN_00544f90` (`0x00544f90`, `sh2pc_00540000.c:3627`):
+                    // `*(short *)(hit_plane + 2) != 0` sets `_sh2_battle_wall_hit` (`FUN_00545380`),
+                    // enabling interactive/event wall rebound + clank SFX on all action difficulties.
+                    if wh.wall_id != 0 {
+                        self.event_wall_hit_active = true;
+                    }
+                    if !is_thrust {
+                        break;
+                    }
                 }
             }
         }
@@ -184,7 +211,7 @@ impl CombatArena {
             _ => {}
         }
 
-        hit_any_enemy || (hit_wall && !is_last_hit_frame)
+        hit_any_enemy || hit_any_meat || (hit_wall && !is_last_hit_frame)
     }
 
     /// Evaluates `shBattleAttackByHumanFinish` (`0x00121f40`) using `shGetJamesFootPos` (`0x00110b60`)
@@ -332,14 +359,14 @@ impl CombatArena {
         count
     }
 
-    pub(super) fn find_closest_ray_hit(
+    pub(super) fn find_closest_ray_hit_with_dist(
         &self,
         origin: Vec3,
         dir: Vec3,
         min_range: f32,
         max_range: f32,
         isolated_idx: Option<usize>,
-    ) -> Option<usize> {
+    ) -> Option<(usize, f32)> {
         let mut closest: Option<(usize, f32)> = None;
         for (idx, enemy) in self.ai.enemies.iter().enumerate() {
             if isolated_idx.is_some_and(|only| only != idx)
@@ -357,6 +384,6 @@ impl CombatArena {
                 }
             }
         }
-        closest.map(|(idx, _)| idx)
+        closest
     }
 }

@@ -8,19 +8,29 @@
 //!     `Punch` `90` (`0x5a`), `Dead` `90` (`0x5a`). Animation clips complete via `anim_finished` (`*(i32*)(work+0x14) == -1`).
 //! - Retail PC (`sh2pc.exe`) drift: see [`tables`].
 
+mod away_hidden;
+mod punch;
 pub mod tables;
 mod update;
 
 pub use tables::{
-    eddie_meat_obstacles_for_pos, ray_nearest_eddie_meat_hit, HangingMeatPendulum,
-    EDB_AIM_ROT_MULT_PC, EDB_ATTACK_ID_PUNCH_PC, EDB_ATTACK_ID_SHOOT_PC, EDB_AUTO_RECOVERY,
-    EDB_DEF_AFFORD, EDB_ENDURANCE, EDB_HP_ROOM1_PC, EDB_HP_ROOM2_PC, EDB_PUNCH_LIMIT_PC,
-    EDB_ROOM1_DOOR_POS, EDB_ROOM2_CORNERS, EDB_RUN_SPEED_MULT_PC, EDB_TURN_STEP_RAD,
-    EDB_WALK_SPEED_MULT_PC, NIK_MEAT_HEIGHT_MM, NIK_MEAT_POSITIONS_MM, NIK_MEAT_RADIUS_MM,
+    eddie_meat_obstacles_for_pos, ray_nearest_eddie_meat_hit, ray_nearest_eddie_meat_hit_indexed,
+    HangingMeatPendulum, EDB_AIM_ROT_MULT_PC, EDB_ATTACK_ID_PUNCH_PC, EDB_ATTACK_ID_SHOOT_PC,
+    EDB_AUTO_RECOVERY, EDB_AWAY_FWD_PROBE_MM, EDB_AWAY_SIDE_PROBE_MM, EDB_AWAY_WALL_THRESHOLD_MM,
+    EDB_DEF_AFFORD, EDB_ENDURANCE, EDB_HP_ROOM1_PC, EDB_HP_ROOM2_PC, EDB_IN_PLACE_TURN_RATE_RAD_S,
+    EDB_LOW_HP_HIDE_PCT_PC, EDB_MEAT_COVER_OFFSET_MM, EDB_MEAT_FLANK_ANGLE_RAD,
+    EDB_MEAT_MIN_PLAYER_DIST_MM, EDB_PIVOT_TURN_THRESHOLD_RAD, EDB_PUNCH_LIMIT_PC,
+    EDB_PUNCH_TIMER_PC_TICKS, EDB_ROOM1_DOOR_POS, EDB_ROOM2_CORNERS, EDB_RUN_SPEED_MULT_PC,
+    EDB_TURN_ROTATE_START_SECS, EDB_TURN_STEP_RAD, EDB_WALK_SPEED_MULT_PC, NIK_MEAT_HEIGHT_MM,
+    NIK_MEAT_POSITIONS_MM, NIK_MEAT_RADIUS_MM,
 };
 
 use crate::ai::creatures::{xz_dist, CreatureStats};
-use crate::ai::sensory::{normalize_angle, DifficultyLevel, PerceivableTarget};
+use crate::ai::pathfinding::{
+    check_path_ray_with_source, EnemyPathState, PathEnemyType, RoomForbiddenAreas,
+};
+use crate::ai::sensory::{normalize_angle, AiWallSource, DifficultyLevel, PerceivableTarget};
+use crate::combat::attack_list::WeaponGrip;
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_6, PI};
@@ -65,8 +75,25 @@ pub struct EddieController {
     pub punch_count: u8,
     /// Collision radius (`200.0` normal, widens to `250.0` while aiming on retail PC `0x004b34a0`).
     pub radius_mm: f32,
-    /// Exact binary state timer in 60 Hz ticks (`Away 120`, `Hidden 60/600`, `Escape 60/mode*60+180`, `Punch 90`, `Dead 90`).
+    /// Exact binary state timer in 60 Hz ticks (`Away 120`, `Hidden 60/600`, `Escape 60/mode*60+180`, `Punch 300`, `Dead 90`).
     pub timer_ticks: f32,
+    /// Authentic `enInitPath`/`enSetPath` steering state (`work+0x20..+0x2f`, `SLUS 0x00144ae0`).
+    pub path: EnemyPathState,
+    /// Direction of current in-place turn animation (`true` = `TURN_LEFT` slot `4` `+240°/s`,
+    /// `false` = `TURN_RIGHT` slot `5` `-240°/s`, `enEDBAnimeExec` `0x0014d1d0:1973-1982`).
+    pub turn_dir_left: bool,
+    /// Elapsed seconds in the active in-place turn clip (`0x41a0` = `7/30 s` yaw-rotation start).
+    pub turn_elapsed_secs: f32,
+    /// Selected Room 2 meat-carcass cover index (`0..11`, `enEDBGetNearMeat` `0x0014c880`).
+    pub target_meat_idx: Option<usize>,
+    /// Selected Room 2 cover world point `500 mm` behind `target_meat_idx` (`work+0xa0..+0xac`).
+    pub target_meat_pos: Vec3,
+    /// Last observed player weapon grip (`enGetPlayerWeapon` `0x00142c00` / `sh2pc 0x004a66b0`).
+    pub last_player_weapon: WeaponGrip,
+    /// Set by `receive_hit` when a hit landed without staggering Eddie (`enEDBSetDamage == 0`),
+    /// allowing `Away` (`0x00149970` / `sh2pc 0x004b151b`) and `Punch sub 6` (`0x0014b6a0:1085`)
+    /// to execute immediate counter-shot transitions.
+    pub non_stagger_hit_pending: bool,
     pub target_corner_idx: usize,
     pub mark_ring: [i8; 3],
     pub mark_idx: usize,
@@ -96,10 +123,11 @@ impl EddieController {
         } else {
             EDB_HP_ROOM1_PC[idx]
         };
+        let norm_yaw = normalize_angle(yaw);
         Self {
             id,
             position,
-            yaw: normalize_angle(yaw),
+            yaw: norm_yaw,
             phase: u8::from(is_room2),
             state: if is_room2 {
                 EdbState::Search
@@ -115,6 +143,13 @@ impl EddieController {
             punch_count: 0,
             radius_mm: 200.0,
             timer_ticks: 0.0,
+            path: EnemyPathState::new(norm_yaw),
+            turn_dir_left: true,
+            turn_elapsed_secs: 0.0,
+            target_meat_idx: None,
+            target_meat_pos: position,
+            last_player_weapon: WeaponGrip::None,
+            non_stagger_hit_pending: false,
             target_corner_idx: 0,
             mark_ring: [-1, -1, -1],
             mark_idx: 0,
@@ -169,8 +204,49 @@ impl EddieController {
         1400.0 * self.speed_scale * EDB_RUN_SPEED_MULT_PC[difficulty.as_index()]
     }
 
-    /// Evaluate sight (`enEDBCanSeePlayer` `SLUS 0x0014ce50`).
+    /// Evaluate sight without walls (`enEDBCanSeePlayer` `SLUS 0x0014ce50` / `sh2pc 0x004b1ca0`).
     pub fn can_see_player(&self, target_pos: Vec3) -> u8 {
+        self.can_see_player_with_los(target_pos, true)
+    }
+
+    /// Evaluate sight with `.cld` wall + `ps193` hanging-meat LOS check (`enEDBCanSeePlayer`
+    /// `SLUS_202.28` `0x0014ce50` / `sh2pc.exe` `0x004b1ca0`: returns `0` if `enCheckPath2` hits).
+    pub fn can_see_player_with_walls(
+        &self,
+        target_pos: Vec3,
+        wall_source: AiWallSource<'_>,
+        forbidden: Option<&RoomForbiddenAreas>,
+    ) -> u8 {
+        let wall_clear = check_path_ray_with_source(
+            self.position,
+            target_pos,
+            self.radius_mm,
+            wall_source,
+            forbidden,
+        ) < 0.0;
+        let meat_clear = if self.phase == 1 {
+            let delta = Vec3::new(
+                target_pos.x - self.position.x,
+                0.0,
+                target_pos.z - self.position.z,
+            );
+            let dist = delta.length();
+            if dist > 1e-3 {
+                let origin = Vec3::new(self.position.x, -1000.0, self.position.z);
+                ray_nearest_eddie_meat_hit(origin, delta / dist, 0.0, dist).is_none()
+            } else {
+                true
+            }
+        } else {
+            true
+        };
+        self.can_see_player_with_los(target_pos, wall_clear && meat_clear)
+    }
+
+    fn can_see_player_with_los(&self, target_pos: Vec3, has_los: bool) -> u8 {
+        if !has_los {
+            return 0;
+        }
         let dx = target_pos.x - self.position.x;
         let dz = target_pos.z - self.position.z;
         let dist = xz_dist(self.position, target_pos);
@@ -187,6 +263,38 @@ impl EddieController {
         } else {
             0
         }
+    }
+
+    /// Evaluates `enCheckPlayerCondition` (`SLUS_202.28` `0x00142cc0` / `sh2pc.exe` `0x004a93e0`):
+    /// - bit `0` (`1`): James is aiming/locked on target (`DAT_003c8403 != 0`).
+    /// - bit `1` (`2`): James has a firearm equipped (`enGetPlayerWeapon() in 1..=3`).
+    /// - bit `2` (`4`): `angle_diff(player_yaw + PI, eddie_yaw) >= PI/2` (turned away from Eddie).
+    #[must_use]
+    pub fn check_player_condition(
+        &self,
+        target: &PerceivableTarget,
+        player_weapon: WeaponGrip,
+        player_is_aiming: bool,
+    ) -> u8 {
+        let mut bits = u8::from(player_is_aiming);
+        if Self::is_player_firearm(player_weapon) {
+            bits |= 2;
+        }
+        if normalize_angle((target.yaw + PI) - self.yaw).abs() >= FRAC_PI_2 {
+            bits |= 4;
+        }
+        bits
+    }
+
+    /// Returns `true` when `weapon` matches `enCheckPlayerWeapon` (`SLUS_202.28` `0x00142c10` /
+    /// `sh2pc.exe` `0x004a66c0`: `DAT_003c8408 in 1..=3`, Handgun / Shotgun / Hunting Rifle).
+    #[inline]
+    #[must_use]
+    pub const fn is_player_firearm(weapon: WeaponGrip) -> bool {
+        matches!(
+            weapon,
+            WeaponGrip::Handgun | WeaponGrip::Shotgun | WeaponGrip::HuntingRifle
+        )
     }
 
     /// Apply incoming damage (`enEDBSetDamage` `SLUS 0x0014cc60` / `sh2pc 0x004b0c60`).
@@ -259,24 +367,30 @@ impl EddieController {
                 self.stats.endurance = self.stats.max_endurance;
             }
             self.speed_scale = 1.0;
+            self.non_stagger_hit_pending = false;
             self.state = EdbState::Damage;
             self.sub_state = 1;
             self.anim_finished = false;
         } else {
             self.speed_scale = 0.5;
+            self.non_stagger_hit_pending = true;
         }
     }
 
-    fn add_afford(&mut self, idx: usize) {
+    pub(super) fn add_afford(&mut self, idx: usize) {
         self.afford = self.afford.saturating_add(3).min(EDB_DEF_AFFORD[idx]);
     }
 
-    fn set_mark(&mut self, id: i8) {
-        self.mark_ring[self.mark_idx] = id;
-        self.mark_idx = (self.mark_idx + 1) % self.mark_ring.len();
+    pub(super) fn check_mark(&self, id: i8) -> bool {
+        self.mark_ring.contains(&id)
     }
 
-    fn pick_unmarked_corner(&self, player_pos: Vec3) -> usize {
+    pub(super) fn set_mark(&mut self, id: i8) {
+        self.mark_idx = (self.mark_idx + 1) % self.mark_ring.len();
+        self.mark_ring[self.mark_idx] = id;
+    }
+
+    pub(super) fn pick_unmarked_corner(&self, player_pos: Vec3) -> usize {
         EDB_ROOM2_CORNERS
             .iter()
             .enumerate()
@@ -285,13 +399,14 @@ impl EddieController {
             .map_or(0, |(i, _)| i)
     }
 
-    fn transition(&mut self, next: EdbState) {
+    pub(super) fn transition(&mut self, next: EdbState) {
         self.state = next;
         self.sub_state = 0;
         self.anim_finished = false;
+        self.turn_elapsed_secs = 0.0;
     }
 
-    fn turn_towards(&mut self, desired_yaw: f32, max_step: f32) {
+    pub(super) fn turn_towards(&mut self, desired_yaw: f32, max_step: f32) {
         let diff = normalize_angle(desired_yaw - self.yaw);
         let step = diff.clamp(-max_step, max_step);
         self.yaw = normalize_angle(self.yaw + step);

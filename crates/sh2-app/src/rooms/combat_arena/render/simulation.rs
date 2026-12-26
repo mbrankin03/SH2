@@ -47,12 +47,13 @@ pub(super) fn step_simulation_and_audio(
         || state.campaign_orchestrator.is_some())
         && ticks_processed > 0
     {
-        let (triggered_sfx, chainsaw_attack_started, chainsaw_hit) =
+        let (triggered_sfx, triggered_vol_sfx, chainsaw_attack_started, chainsaw_hit) =
             step_combat_arena_ticks(state, ticks_processed, combat_pad_edges);
         let combat_dt_secs = ticks_processed as f32 / 60.0;
         sync_combat_player_animation_and_sfx(
             state,
             &triggered_sfx,
+            &triggered_vol_sfx,
             combat_dt_secs,
             chainsaw_attack_started,
             chainsaw_hit,
@@ -78,6 +79,7 @@ pub(super) fn step_simulation_and_audio(
 fn sync_combat_player_animation_and_sfx(
     state: &mut AppState,
     triggered_sfx: &[u32],
+    triggered_vol_sfx: &[(u32, f32)],
     combat_dt_secs: f32,
     chainsaw_attack_started: bool,
     chainsaw_hit: bool,
@@ -275,6 +277,19 @@ fn sync_combat_player_animation_and_sfx(
             let _ = bank.play_se_id_mut(eng, sfx_id, 0.95);
         }
         tracing::info!("[Combat SFX] Triggered sound effect ID: {}", sfx_id);
+    }
+    for &(sfx_id, vol) in triggered_vol_sfx {
+        if sh2_core::combat::is_continuous_weapon_sfx(sfx_id) {
+            continue;
+        }
+        if let (Some(eng), Some(bank)) = (state.audio_engine.as_mut(), state.audio_bank.as_mut()) {
+            let _ = bank.play_se_id_mut(eng, sfx_id, vol);
+        }
+        tracing::info!(
+            "[Combat SFX] Triggered hit impact sound effect ID: {} (vol={:.2})",
+            sfx_id,
+            vol
+        );
     }
     sync_continuous_weapon_sfx(
         state,

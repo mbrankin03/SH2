@@ -181,17 +181,29 @@ impl CombatArena {
 
         match atk.dispatch_kind() {
             AttackDispatchKind::GunshotTypeA => {
-                let eff_max = Self::clamp_ray_to_walls(
+                let mut eff_max = Self::clamp_ray_to_walls(
                     muzzle,
                     ray_base_dir,
                     atk.min_range,
                     atk.max_range,
                     collision,
                 );
+                let meat_hit =
+                    crate::ai::creatures::eddie::tables::ray_nearest_eddie_meat_hit_indexed(
+                        muzzle,
+                        ray_base_dir,
+                        atk.min_range,
+                        eff_max,
+                    );
                 let mut hit_any = false;
                 if atk.kind == 7 {
                     // `clCheckHitGunWeaponThrust` (`0x00137c40`): Hunting Rifle pierces all enemies
-                    // along the ray up to the nearest `.cld` wall.
+                    // and hanging meat carcasses along the ray up to the nearest `.cld` wall.
+                    if let Some((meat_idx, _)) = meat_hit {
+                        self.pending_meat_impulses
+                            .push((meat_idx, dir_xz, atk.sp, true));
+                        hit_any = true;
+                    }
                     let mut hit_indices = [usize::MAX; 32];
                     let hit_count = self.find_all_ray_hits(
                         muzzle,
@@ -201,19 +213,34 @@ impl CombatArena {
                         isolated_idx,
                         &mut hit_indices,
                     );
-                    hit_any = hit_count > 0;
+                    if hit_count > 0 {
+                        hit_any = true;
+                    }
                     for &hit_idx in &hit_indices[..hit_count] {
                         self.ai.apply_hit_to_enemy(hit_idx, atk, dir_xz);
                     }
-                } else if let Some(hit_idx) = self.find_closest_ray_hit(
-                    muzzle,
-                    ray_base_dir,
-                    atk.min_range,
-                    eff_max,
-                    isolated_idx,
-                ) {
-                    hit_any = true;
-                    self.ai.apply_hit_to_enemy(hit_idx, atk, dir_xz);
+                } else {
+                    let enemy_hit = self.find_closest_ray_hit_with_dist(
+                        muzzle,
+                        ray_base_dir,
+                        atk.min_range,
+                        eff_max,
+                        isolated_idx,
+                    );
+                    if let Some((meat_idx, meat_d)) = meat_hit {
+                        if enemy_hit.is_none_or(|(_, ed)| meat_d < ed) {
+                            eff_max = meat_d;
+                            hit_any = true;
+                            self.pending_meat_impulses
+                                .push((meat_idx, dir_xz, atk.sp, true));
+                        } else if let Some((hit_idx, _)) = enemy_hit {
+                            hit_any = true;
+                            self.ai.apply_hit_to_enemy(hit_idx, atk, dir_xz);
+                        }
+                    } else if let Some((hit_idx, _)) = enemy_hit {
+                        hit_any = true;
+                        self.ai.apply_hit_to_enemy(hit_idx, atk, dir_xz);
+                    }
                 }
                 // Player firearm friendly fire against companion Maria (`MariaCheckDamage` `0x002270d0`: `0.1x`).
                 if isolated_idx.is_none()
@@ -242,21 +269,50 @@ impl CombatArena {
             }
             AttackDispatchKind::GunshotTypeB => {
                 let rays = generate_shotgun_cone_rays(ray_base_dir, &mut self.rng);
+                let mut hit_meats_mask = [false; 11];
                 for pellet_dir in rays {
-                    let eff_max = Self::clamp_ray_to_walls(
+                    let mut eff_max = Self::clamp_ray_to_walls(
                         muzzle,
                         pellet_dir,
                         atk.min_range,
                         atk.max_range,
                         collision,
                     );
-                    let hit_any = if let Some(hit_idx) = self.find_closest_ray_hit(
+                    let meat_hit =
+                        crate::ai::creatures::eddie::tables::ray_nearest_eddie_meat_hit_indexed(
+                            muzzle,
+                            pellet_dir,
+                            atk.min_range,
+                            eff_max,
+                        );
+                    let enemy_hit = self.find_closest_ray_hit_with_dist(
                         muzzle,
                         pellet_dir,
                         atk.min_range,
                         eff_max,
                         isolated_idx,
-                    ) {
+                    );
+                    let hit_any = if let Some((meat_idx, meat_d)) = meat_hit {
+                        if enemy_hit.is_none_or(|(_, ed)| meat_d < ed) {
+                            eff_max = meat_d;
+                            if meat_idx < hit_meats_mask.len() && !hit_meats_mask[meat_idx] {
+                                hit_meats_mask[meat_idx] = true;
+                                self.pending_meat_impulses.push((
+                                    meat_idx,
+                                    [pellet_dir.x, pellet_dir.z],
+                                    atk.sp,
+                                    true,
+                                ));
+                            }
+                            true
+                        } else if let Some((hit_idx, _)) = enemy_hit {
+                            self.ai
+                                .apply_hit_to_enemy(hit_idx, atk, [pellet_dir.x, pellet_dir.z]);
+                            true
+                        } else {
+                            false
+                        }
+                    } else if let Some((hit_idx, _)) = enemy_hit {
                         self.ai
                             .apply_hit_to_enemy(hit_idx, atk, [pellet_dir.x, pellet_dir.z]);
                         true

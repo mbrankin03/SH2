@@ -242,6 +242,8 @@ pub enum StageModelKind {
     MariaRestingRoomS3,
     /// Abstract Daddy Room 24-Bone Wall Pistons (`Stage 35`, `ps97`, `0x051f`, `data/chr/item/cda.mdl`).
     AbstractDaddyPistons,
+    /// Eddie Boss Room 2 (`ps193`) Hanging Meat Carcasses (`Stage 37`, `0x0421`, `data/chr/item/b_nik.mdl`, 11 instances).
+    EddieHangingMeat,
 }
 
 impl StageModelKind {
@@ -266,6 +268,7 @@ impl StageModelKind {
             Self::OldManCoin => MODEL_KIND_OLD_MAN_COIN,
             Self::MariaRestingRoomS3 => MODEL_KIND_MARIA_RESTING,
             Self::AbstractDaddyPistons => MODEL_KIND_ABSTRACT_DADDY_PISTONS,
+            Self::EddieHangingMeat => super::eddie_meat::MODEL_KIND_EDDIE_HANGING_MEAT,
         }
     }
 
@@ -291,6 +294,7 @@ impl StageModelKind {
             Self::OldManCoin => "chr/item/x_coinelder.mdl",
             Self::MariaRestingRoomS3 => "chr/mar/hhh_mar.mdl",
             Self::AbstractDaddyPistons => "chr/item/cda.mdl",
+            Self::EddieHangingMeat => "chr/item/b_nik.mdl",
         }
     }
 
@@ -300,6 +304,7 @@ impl StageModelKind {
     pub const fn anm_rel_path(self) -> Option<&'static str> {
         match self {
             Self::MariaRestingRoomS3 => Some(MARIA_ROOM_S3_ANM_REL_PATH),
+            Self::EddieHangingMeat => Some(super::eddie_meat::EDDIE_MEAT_ANM_REL_PATH),
             _ => None,
         }
     }
@@ -344,8 +349,11 @@ pub struct StageModelInstance {
     pub position_mm: [f32; 3],
     /// World-space Euler rotation in radians `[pitch_x, yaw_y, roll_z]`.
     pub rotation_rad: [f32; 3],
-    /// Optional skeletal animation ID (e.g. `0x0d49` for Maria resting on bed).
+    /// Optional skeletal animation ID (e.g. `0x0d49` for Maria resting on bed, `8301..=8303` for `b_nik.anm`).
     pub anim_id: Option<u16>,
+    /// Initial frame offset within `anim_id`'s clip applied when the instance first initializes its
+    /// animation clock (`_920` `SLUS_202.28` `0x0034c470` / `sh2pc.exe` `0x00555594`).
+    pub anim_start_frame_offset: u16,
     /// Per-bone local transform overrides (cylinder, figurines, rotating cube bone 1, lift gates).
     pub bone_overrides: Vec<BoneTransformOverride>,
 }
@@ -460,6 +468,12 @@ pub struct StageModelTickInput<'a> {
     pub enable_sh2ee_fixes: bool,
     /// Whether the game is running in 60 FPS mode (used by `LabyrinthElevatorVolumeFix`).
     pub sixty_fps_mode: bool,
+    /// Optional active indoor room numeric ID (`ConnectCharaWorkAdminIn` `0x001cb8c0:422`) used to
+    /// scope multi-room stage props (e.g. Stage 37 `ps193` hanging meats vs `ps189`).
+    pub room_id: Option<u16>,
+    /// Optional active camera world position in PS2 mm (`vwGetViewPosition` in `enNIKCtrlMain`
+    /// `0x0014ddd0:2427-2437`) for `< 300.0 mm` camera proximity hiding.
+    pub camera_pos_mm: Option<[f32; 3]>,
 }
 
 /// Output produced by [`super::StageModelManager::tick`] for the current frame.

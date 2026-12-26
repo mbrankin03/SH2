@@ -15,7 +15,7 @@ use sh2_assets::formats::anm::{
 };
 use sh2_core::campaign::{build_prop_world_matrix, npc_anim_clip_for_id, CampaignNpcKind};
 use sh2_core::config::WorldTextureQuality;
-use sh2_core::events::stagemdl::{StageModelInstance, StageModelKind};
+use sh2_core::events::stagemdl::{stage_model_anim_clip, StageModelInstance, StageModelKind};
 use sh2_renderer::RenderContext;
 
 /// Lightweight per-instance bone buffer & skinning scratch state for an animated stage model.
@@ -170,6 +170,8 @@ impl CampaignStageModelCache {
             if let Some(anim_id) = model.anim_id {
                 let frame_count = shared.anm.frames.len();
                 if frame_count > 0 {
+                    let clip = stage_model_anim_clip(model.model_kind_id, anim_id)
+                        .unwrap_or_else(|| npc_anim_clip_for_id(CampaignNpcKind::Maria, anim_id));
                     let elapsed_secs = match &mut inst.anim_clock {
                         Some((last_id, elapsed)) if *last_id == anim_id => {
                             if !is_paused && dt_sec > 0.0 {
@@ -178,13 +180,14 @@ impl CampaignStageModelCache {
                             *elapsed
                         }
                         slot => {
-                            *slot = Some((anim_id, 0.0));
-                            0.0
+                            let initial_secs = if clip.fps > 0.0 {
+                                f32::from(model.anim_start_frame_offset) / clip.fps
+                            } else {
+                                0.0
+                            };
+                            *slot = Some((anim_id, initial_secs));
+                            initial_secs
                         }
-                    };
-                    let clip = match CampaignNpcKind::from_chara_kind(model.model_kind_id) {
-                        Some(npc_kind) => npc_anim_clip_for_id(npc_kind, anim_id),
-                        None => npc_anim_clip_for_id(CampaignNpcKind::Maria, anim_id),
                     };
                     let (f0, f1, frac) = clip.sample_at(elapsed_secs, frame_count);
                     interpolate_frames_into(

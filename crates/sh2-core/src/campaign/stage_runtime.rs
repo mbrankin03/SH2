@@ -202,12 +202,15 @@ pub fn tick_stage_runtime(
     );
 
     // 3. Tick animated stage-placed `.mdl` props (`stagemdl.c`).
+    let camera_eye_mm = sim.active_camera_snapshot(1.0).eye.to_array();
     let mdl_out = stage_models.tick(&StageModelTickInput {
         stage_id,
         dt_secs: dt_sec,
         flags: &sim.scenario.flags,
         enable_sh2ee_fixes,
         sixty_fps_mode: true,
+        room_id: Some(numeric_room),
+        camera_pos_mm: Some(camera_eye_mm),
     });
     effects.active_stage_models = mdl_out.instances;
     for cue in mdl_out.audio_cues {

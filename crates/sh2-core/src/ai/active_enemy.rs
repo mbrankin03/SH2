@@ -27,6 +27,10 @@ pub struct EnemyUpdateContext<'a> {
     pub player_radius_mm: f32,
     pub player_ammo_empty: bool,
     pub player_spraying: bool,
+    /// Equipped player weapon (`enGetPlayerWeapon` `0x00142c00` / `sh2pc 0x004a66b0`).
+    pub player_weapon: crate::combat::attack_list::WeaponGrip,
+    /// True while player is aiming/readying a weapon (`DAT_003c8403` in `enCheckPlayerCondition` `0x00142cc0`).
+    pub player_is_aiming: bool,
     pub twin_partner: Option<TwinPartnerSnapshot>,
     pub other_flesh_lips_alive: usize,
     pub other_flesh_lips_attacking: bool,
@@ -53,6 +57,8 @@ impl Default for EnemyUpdateContext<'_> {
             player_radius_mm: 200.0,
             player_ammo_empty: false,
             player_spraying: false,
+            player_weapon: crate::combat::attack_list::WeaponGrip::None,
+            player_is_aiming: false,
             twin_partner: None,
             other_flesh_lips_alive: 0,
             other_flesh_lips_attacking: false,
@@ -327,19 +333,30 @@ impl ActiveEnemy {
                 difficulty,
                 dt,
             ),
-            Self::Eddie(e) => e.update(target, difficulty, dt),
+            Self::Eddie(e) => e.update_with_context(
+                target,
+                difficulty,
+                wall_source,
+                ctx.forbidden_areas,
+                ctx.path_sway_sample,
+                ctx.player_weapon,
+                ctx.player_is_aiming,
+                dt,
+            ),
             Self::TwinPyramidHead(e) => e.update(target, ctx.twin_partner, difficulty, dt),
-            Self::MaryBoss(e) => e.update(
+            Self::MaryBoss(e) => e.update_with_leader(
                 target,
                 ctx.player_ammo_empty,
                 ctx.mary_sway_y_sample,
+                ctx.insect_leader.map(|(st, _)| st),
                 difficulty,
                 dt,
             ),
-            Self::RoomInsect(e) => e.update_with_collision(
+            Self::RoomInsect(e) => e.update_with_difficulty_and_collision(
                 target,
                 ctx.insect_leader,
                 ctx.player_spraying,
+                difficulty,
                 ctx.collision,
                 dt,
             ),

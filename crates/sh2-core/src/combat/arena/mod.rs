@@ -12,8 +12,8 @@
 //!   `shBattleGetNearDeadlyTargetEnemy` (`0x00124800`, `600.0` mm LOS-gated stomp).**
 
 use super::attack_list::{
-    get_attack_spec, AttackDispatchKind, AttackSpec, WeaponGrip, SE_CHAINSAW_WALL_HIT,
-    SE_GREAT_KNIFE_WALL_HIT, SE_PIPE_WALL_HIT, SE_PLANK_WALL_HIT,
+    get_attack_spec, AttackDispatchKind, AttackSpec, EnemyHitSoundQueue, WeaponGrip,
+    SE_CHAINSAW_WALL_HIT, SE_GREAT_KNIFE_WALL_HIT, SE_PIPE_WALL_HIT, SE_PLANK_WALL_HIT,
 };
 use super::controller::{CombatController, CombatMode};
 use super::debug_hitboxes::{
@@ -80,6 +80,13 @@ pub struct CombatArena {
     pub grapple_session: Option<GrappleSession>,
     /// Pending enemy attack SFX ID emitted by `shBattleAttackByEnemy*` (`0x00122310..0x00122eb0`).
     pub pending_enemy_sfx: Option<u32>,
+    /// Fixed 8-slot delayed firearm hit impact SFX queue (`enSoundSetQueue` `0x00146d30` /
+    /// `sh2pc.exe` `0x004a82b0`, `0.1 s` delay so gunshots do not mask hit impact audio).
+    pub delayed_hit_sfx_queue: EnemyHitSoundQueue,
+    /// Pending hitback impulses against Stage 37 (`ps193`) hanging meat carcasses
+    /// `(meat_idx, dir_xz, impulse_sp, is_firearm)` drained each tick into
+    /// `StageModelManager::apply_eddie_meat_impulse` and `SE_EDDIE_MEAT_HIT` (`0x4720`).
+    pub pending_meat_impulses: Vec<(usize, [f32; 2], f32, bool)>,
     /// Heavy controller rumble triggered when a melee weapon strikes a solid wall on ANY difficulty
     /// (`SLUS_202.28` `shBattleGetResult` `0x001233a0`, `sh_character_battle.c:1687`: `DAT_003c8379 = 4`;
     /// `sh2pc.exe` `FUN_00544f90` `0x00544f90`, `sh2pc_00540000.c:3621`: `DAT_01fb8079 = 4`).
@@ -191,6 +198,8 @@ impl CombatArena {
             grappling_enemy_idx: None,
             grapple_session: None,
             pending_enemy_sfx: None,
+            delayed_hit_sfx_queue: EnemyHitSoundQueue::new(),
+            pending_meat_impulses: Vec::new(),
             wall_hit_rumble_pending: false,
             event_wall_hit_active: false,
             radio_enabled: true,
@@ -247,6 +256,7 @@ impl CombatArena {
         self.player.low_health_pulse = 1.0;
         self.player.muzzle_flash_timer = 0.0;
         self.player.pending_sfx = None;
+        self.player.pending_impact_sfx = None;
         self.player.rebound_clip = None;
         self.player.rebound_source_attack_id = None;
         self.prev_blade_tip = None;
@@ -257,6 +267,8 @@ impl CombatArena {
         self.grappling_enemy_idx = None;
         self.grapple_session = None;
         self.pending_enemy_sfx = None;
+        self.delayed_hit_sfx_queue.clear();
+        self.pending_meat_impulses.clear();
         self.wall_hit_rumble_pending = false;
         self.event_wall_hit_active = false;
         self.ai.enemies.clear();

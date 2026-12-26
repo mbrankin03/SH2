@@ -27,6 +27,39 @@ pub const EDB_PUNCH_LIMIT_PC: [u8; 5] = [2, 3, 3, 5, 10];
 
 /// Base turn step (`3°` = `0.05235988` rad/tick, `SLUS 0x001497e0`).
 pub const EDB_TURN_STEP_RAD: f32 = 0.052_359_88;
+/// In-place turn clip angular velocity (`240°/s` = `4.1887903` rad/s, `enEDBAnimeExec`
+/// `SLUS_202.28` `0x0014d1d0`, `en_edb.c:1978` / `sh2pc.exe` `0x004b1dc0:854`).
+pub const EDB_IN_PLACE_TURN_RATE_RAD_S: f32 = 4.188_790_3;
+/// Turn clip yaw-rotation start time (`0x41a0 / 0x960 = 7` frames @ `30` fps, `enEDBAnimeExec`
+/// `SLUS_202.28` `0x0014d1d0`, `en_edb.c:1975`).
+pub const EDB_TURN_ROTATE_START_SECS: f32 = 7.0 / 30.0;
+/// `Away` wall proximity threshold triggering a 90° escape turn (`500.0` mm, `enEDBCtrlAway`
+/// `SLUS_202.28` `0x00149970`, `en_edb.c:397` / `sh2pc.exe` `0x004b175c`).
+pub const EDB_AWAY_WALL_THRESHOLD_MM: f32 = 500.0;
+/// `Away` lateral clearance probe length (`400.0` mm = `0x43c80000`, `enEDBCtrlAway`
+/// `SLUS_202.28` `0x00149970`, `en_edb.c:398` / `sh2pc.exe` `0x004b178d`).
+pub const EDB_AWAY_SIDE_PROBE_MM: f32 = 400.0;
+/// `Away` post-turn forward clearance check length (`500.0` mm = `0x43fa0000`, `enEDBCtrlAway`
+/// `SLUS_202.28` `0x00149970`, `en_edb.c:344` / `sh2pc.exe` `0x004b1597`).
+pub const EDB_AWAY_FWD_PROBE_MM: f32 = 500.0;
+/// `Hidden` meat-slab cover offset behind carcass away from James (`500.0` mm = `0x43fa0000`,
+/// `enEDBGetNearMeat` `SLUS_202.28` `0x0014c880`, `en_edb.c:1601` / `sh2pc.exe` `0x004b1ad0:686`).
+pub const EDB_MEAT_COVER_OFFSET_MM: f32 = 500.0;
+/// `Hidden` minimum distance from James for a valid meat-slab cover position (`2000.0` mm,
+/// `enEDBGetNearMeat` `SLUS_202.28` `0x0014c880`, `en_edb.c:1610` / `sh2pc.exe` `0x004b1ad0:695`).
+pub const EDB_MEAT_MIN_PLAYER_DIST_MM: f32 = 2000.0;
+/// `Hidden` flanking cover-compromise angle (`120°` = `2.0943952` rad, `enEDBCtrlHidden`
+/// `SLUS_202.28` `0x00149e30`, `en_edb.c:574` / `sh2pc.exe` `0x004b2700:1221`).
+pub const EDB_MEAT_FLANK_ANGLE_RAD: f32 = 2.094_395_2;
+/// `Hidden` / `Punch` pivot turn angle threshold (`50°` = `0.87266463` rad, `enEDBCtrlHidden`
+/// `SLUS_202.28` `0x00149e30:479` & `enEDBCtrlPunch` `0x0014b6a0:1205`).
+pub const EDB_PIVOT_TURN_THRESHOLD_RAD: f32 = 0.872_664_63;
+/// Retail PC `Punch` approach timeout (`300` ticks = `0x12c`, `sh2pc.exe` `0x004b3c0f`;
+/// `SLUS_202.28` `0x0014b6a0:1110` used `90` = `0x5a`).
+pub const EDB_PUNCH_TIMER_PC_TICKS: f32 = 300.0;
+/// Retail PC Room 2 low-HP hide percentage threshold (`30.0%`, `sh2pc.exe` `0x004b34a0`,
+/// `0x004b4190`; `SLUS_202.28` used `20.0%`).
+pub const EDB_LOW_HP_HIDE_PCT_PC: f32 = 30.0;
 /// Retail PC attack IDs (`+6` over SLUS `0x34`/`0x35`).
 pub const EDB_ATTACK_ID_SHOOT_PC: u16 = 0x3a;
 pub const EDB_ATTACK_ID_PUNCH_PC: u16 = 0x3b;
@@ -74,6 +107,36 @@ pub fn eddie_meat_obstacles_for_pos(pos: Vec3) -> &'static [Vec3] {
     }
 }
 
+/// Returns the closest `(meat_index, hit_distance_mm)` along ray `(origin, dir)` in
+/// `[min_range, max_range]` against the 11 `ps193` `enNIK` hanging meat cylinders
+/// (`radius = 200 mm`, `y in [-2000, 0]`, `enNIKInitData` `SLUS_202.28` `0x0014dd40`).
+pub fn ray_nearest_eddie_meat_hit_indexed(
+    origin: Vec3,
+    dir: Vec3,
+    min_range: f32,
+    max_range: f32,
+) -> Option<(usize, f32)> {
+    let meats = eddie_meat_obstacles_for_pos(origin);
+    if meats.is_empty() {
+        return None;
+    }
+    let mut best: Option<(usize, f32)> = None;
+    for (idx, &m) in meats.iter().enumerate() {
+        let hb = crate::combat::hitboxes::CombatHitbox::new_y_range(
+            m,
+            NIK_MEAT_RADIUS_MM,
+            -NIK_MEAT_HEIGHT_MM,
+            0.0,
+        );
+        if let Some(d) = hb.intersects_ray(origin, dir, min_range, max_range) {
+            if best.is_none_or(|(_, b)| d < b) {
+                best = Some((idx, d));
+            }
+        }
+    }
+    best
+}
+
 /// Returns the closest hit distance along ray `(origin, dir)` in `[min_range, max_range]` against
 /// the 11 `ps193` `enNIK` hanging meat cylinders (`radius = 200 mm`, `y in [-2000, 0]`).
 pub fn ray_nearest_eddie_meat_hit(
@@ -82,25 +145,7 @@ pub fn ray_nearest_eddie_meat_hit(
     min_range: f32,
     max_range: f32,
 ) -> Option<f32> {
-    let meats = eddie_meat_obstacles_for_pos(origin);
-    if meats.is_empty() {
-        return None;
-    }
-    let mut best: Option<f32> = None;
-    for &m in meats {
-        let hb = crate::combat::hitboxes::CombatHitbox::new_y_range(
-            m,
-            NIK_MEAT_RADIUS_MM,
-            -NIK_MEAT_HEIGHT_MM,
-            0.0,
-        );
-        if let Some(d) = hb.intersects_ray(origin, dir, min_range, max_range) {
-            if best.is_none_or(|b| d < b) {
-                best = Some(d);
-            }
-        }
-    }
-    best
+    ray_nearest_eddie_meat_hit_indexed(origin, dir, min_range, max_range).map(|(_, d)| d)
 }
 
 /// Hanging meat slab pendulum physics (`enNIKCtrlMain` `SLUS 0x0014ddd0`).
@@ -124,14 +169,41 @@ impl HangingMeatPendulum {
         }
     }
 
-    /// Update spring-damper pendulum (`vel -= pos * dt * 2.0`, `vel *= 1.0 - dt * 3.0`, `atan2(2000.0, ±disp)`).
+    /// Injects a hitback impulse along `dir_xz` (`enNIKCtrlMain` `SLUS_202.28` `0x0014ddd0`,
+    /// `Enemy/en_edb.c:2376-2395`: `vel_xz += normalize(hit_dir_xz) * sp`).
+    pub fn apply_impulse(&mut self, dir_xz: [f32; 2], impulse: f32) {
+        let len = dir_xz[0].hypot(dir_xz[1]);
+        if len > 1e-4 && impulse.is_finite() {
+            self.vel_xz.0 += (dir_xz[0] / len) * impulse;
+            self.vel_xz.1 += (dir_xz[1] / len) * impulse;
+        }
+    }
+
+    /// Computes carcass-local `(pitch_x, roll_z)` Euler swing angles in radians by rotating
+    /// `disp_xz` into the carcass's `-base_yaw` frame (`shRotVectorY(-rot_y)` +
+    /// `shAtan2(2000.0, local_z)` / `shAtan2(2000.0, -local_x)`, `enNIKCtrlMain` `0x0014ddd0:2414-2422`).
+    #[must_use]
+    pub fn local_pitch_roll(&self, base_yaw: f32) -> (f32, f32) {
+        let (sin_y, cos_y) = (-base_yaw).sin_cos();
+        let local_x = self.disp_xz.0 * cos_y + self.disp_xz.1 * sin_y;
+        let local_z = -self.disp_xz.0 * sin_y + self.disp_xz.1 * cos_y;
+        let pitch_x = local_z.atan2(NIK_MEAT_HEIGHT_MM);
+        let roll_z = (-local_x).atan2(NIK_MEAT_HEIGHT_MM);
+        (pitch_x, roll_z)
+    }
+
+    /// Update spring-damper pendulum (`enNIKCtrlMain` `SLUS_202.28` `0x0014ddd0`,
+    /// `Enemy/en_edb.c:2398-2422`: `vel -= disp * dt * 2.0`, `vel *= 1.0 - dt * 3.0`,
+    /// `disp += vel * (dt * 30.0)` matching 30 Hz PS2 `disp += vel` framerate-independently).
     pub fn update(&mut self, dt: f32) {
+        const PS2_ENEMY_TICK_HZ: f32 = 30.0;
         let damp = (1.0 - dt * 3.0).max(0.0);
         self.vel_xz.0 = (self.vel_xz.0 - self.disp_xz.0 * dt * 2.0) * damp;
         self.vel_xz.1 = (self.vel_xz.1 - self.disp_xz.1 * dt * 2.0) * damp;
-        self.disp_xz.0 += self.vel_xz.0 * dt;
-        self.disp_xz.1 += self.vel_xz.1 * dt;
-        self.roll = self.disp_xz.0.atan2(2000.0);
-        self.pitch = (-self.disp_xz.1).atan2(2000.0);
+        let step = dt * PS2_ENEMY_TICK_HZ;
+        self.disp_xz.0 += self.vel_xz.0 * step;
+        self.disp_xz.1 += self.vel_xz.1 * step;
+        self.roll = (-self.disp_xz.0).atan2(NIK_MEAT_HEIGHT_MM);
+        self.pitch = self.disp_xz.1.atan2(NIK_MEAT_HEIGHT_MM);
     }
 }

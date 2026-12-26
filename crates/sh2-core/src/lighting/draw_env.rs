@@ -24,7 +24,7 @@ pub struct DrawEnvDirectionalLight {
 }
 
 /// One of the up to 4 room-local point/fake lights embedded in `DrawEnvData` (`+0xb0..+0x1af`).
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct DrawEnvPointLight {
     /// Linear RGB light color.
     pub color: [f32; 3],
@@ -84,6 +84,17 @@ pub struct DrawEnvData {
     pub stage_id: u16,
     /// Stage environment flags (`+0x04..+0x06`).
     pub flags: u32,
+    /// Directional light suppression count (`+0x04`, `flags & 0xff`; `SLUS_202.28`
+    /// `Get_NowParallelNum` `0x00250e40`, `SetupDrawEnvData` `0x00251370:308-323`; `sh2pc.exe`
+    /// `FUN_0047b600`, `FUN_0047b990:9009-9032`): `1` zeros `directional_lights[2]` (`ap72`,
+    /// `ap84`, `ap199`); `>= 2` zeros both `directional_lights[1]` and `directional_lights[2]`.
+    pub para_num: u8,
+    /// Number of room fake point lights embedded after `point_light_count` (`+0x06`,
+    /// `(flags >> 16) & 0xff`; `SLUS_202.28` `Get_NowFakePointNum` `0x00250e60`,
+    /// `sh2gfw_set_CommonCharacterLight` `0x00130d20:1085-1093`; `sh2pc.exe` `FUN_0047b610`,
+    /// `FUN_00508e40:6042-6060`; active in `PS[12]` `ps97`, `PS[16]` `ps189`, `PS[17]` `ps193`,
+    /// `RU[15]` `ru73`).
+    pub fake_point_light_count: u8,
     /// Number of populated room point lights in [`Self::point_lights`] (`+0x07`, `0..=5`).
     pub point_light_count: u8,
     /// Background / fake spotlight mode byte (`+0x08`, `sh2gde_CheckSpot_JmsOrBG` `0x00175700`,
@@ -155,6 +166,10 @@ pub struct DrawEnvData {
     pub fog_min: f32,
     /// Up to 5 room-local point/fake lights (`+0xb0, +0xe0, +0x110, +0x140, +0x170`, stride `0x30` = 48 bytes).
     pub point_lights: [DrawEnvPointLight; 5],
+    /// Unpacked room fake point lights (`+0xb0 + decoded_point_light_count * 0x30`, up to 2 slots
+    /// matching `sh2gfw_set_CommonCharacterLight` `0x00130d20:1085-1093`), preserved independently
+    /// when a stage `PreDraw` hook overrides `point_light_count` (e.g. `ru73` `0x00440814`).
+    pub fake_point_lights: [DrawEnvPointLight; 2],
     /// Optional 64-byte BG spotlight (`+0xb0 + point_light_count * 0x30`) when `bg_spot_mode != 0xff`.
     pub bg_spotlight: Option<DrawEnvBgSpotlight>,
     /// Room ambient color RGB (`+0x1b0..+0x1bb`, e.g. `0.9` in OB, `0.65` in ER, `0.15` in AP).
@@ -317,6 +332,37 @@ impl DrawEnvData {
         &self.point_lights[..count]
     }
 
+    /// Returns the slice of active room fake point lights declared by `fake_point_light_count`
+    /// (`+0x06`, `SLUS_202.28` `Get_NowFakePointNum` `0x00250e60`, `sh2pc.exe` `FUN_0047b610`).
+    ///
+    /// Populated on `PS[12]` (`ps97`), `PS[16]` (`ps189`), `PS[17]` (`ps193`), and `RU[15]`
+    /// (`ru73`: `(60000, 600, 60000)`, `col = (0.4, 0.42, 0.46)`, `4000..8000` mm).
+    #[inline]
+    #[must_use]
+    pub fn active_fake_point_lights(&self) -> &[DrawEnvPointLight] {
+        let count = usize::from(self.fake_point_light_count).min(self.fake_point_lights.len());
+        &self.fake_point_lights[..count]
+    }
+
+    /// Returns the effective directional light color for `slot` (`0..=2`) after applying
+    /// `DrawEnvData +0x04` (`para_num`) suppression (`SLUS_202.28` `SetupDrawEnvData`
+    /// `0x00251370:308-323`, `sh2pc.exe` `FUN_0047b990` `0x0047b990:9009-9032`):
+    /// - `para_num == 0`: all 3 directional slots active.
+    /// - `para_num == 1` (`ap72`, `ap84`, `ap199`): zeros `directional_lights[2]`.
+    /// - `para_num >= 2`: zeros both `directional_lights[1]` and `directional_lights[2]`.
+    #[inline]
+    #[must_use]
+    pub const fn effective_directional_light_color(&self, slot: usize) -> [f32; 3] {
+        if slot >= 3 {
+            return [0.0, 0.0, 0.0];
+        }
+        if (self.para_num == 1 && slot == 2) || (self.para_num >= 2 && slot >= 1) {
+            [0.0, 0.0, 0.0]
+        } else {
+            self.directional_lights[slot].color
+        }
+    }
+
     /// Resolves `(fog_far, fog_near, fog_max, fog_min)` matching retail `sh2pc.exe`
     /// `FUN_0047b990` (`sh2pc_00470000.c:9134-9180`) and `SLUS_202.28` `SetupDrawEnvData`
     /// (`0x00251370`, `GFW/sh2_DrawEnvData.c:344-385`).
@@ -345,6 +391,11 @@ impl DrawEnvData {
     /// `sh2pc.exe` `FUN_0047bf00` (`sh2pc_00470000.c:9224-9229`, `DAT_00942958 = 0x45ea6000`),
     /// and SH2:EE `PatchDrawDistance` (`Patches/DrawDistance.cpp:90`, `11000.0f`).
     ///
+    /// - When `enable_sh2ee_world_fixes == true` on Final Boss Rooftop `ru73` (`0x000d_0049`,
+    ///   `RU_DrawEnvData[15]` `0x00800580`), extends `clip_far` (`0x00800614`) from `14_000.0` mm
+    ///   to `30_000.0` mm matching SH2:EE `PatchFinalBossRoom` (`FinalBossRoomFix.cpp:71`) so the
+    ///   20 m stairwell shaft beneath the metal grating never far-clips into clear-color void.
+    ///   Strict 1:1 Vanilla PS2 (`enable_sh2ee_world_fixes == false`) preserves verbatim `14_000.0` mm.
     /// - When `self.clip_far > 0.0` (e.g. `OB_DrawEnvData` `34_000.0`, `CA_DrawEnvData[0]` `18_000.0`,
     ///   `BW` `19_000.0`, `RU` `10_000.0..14_000.0`), returns `self.clip_far` verbatim.
     /// - When `self.clip_far == 0.0` (e.g. Forest Trail `CA_DrawEnvData[1]`, Town East `CB`,
@@ -353,7 +404,9 @@ impl DrawEnvData {
     #[inline]
     #[must_use]
     pub const fn effective_far_clip_mm(&self, enable_sh2ee_world_fixes: bool) -> f32 {
-        if self.clip_far > 0.0 {
+        if enable_sh2ee_world_fixes && self.packed_map_id() == 0x000d_0049 {
+            crate::cutscene::FINAL_BOSS_EXTENDED_DRAW_DISTANCE
+        } else if self.clip_far > 0.0 {
             self.clip_far
         } else if enable_sh2ee_world_fixes {
             crate::fog::SH2EE_EXTENDED_DRAW_DISTANCE_MM

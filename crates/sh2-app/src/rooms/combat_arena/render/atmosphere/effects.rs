@@ -222,7 +222,15 @@ pub(crate) fn update_post_process_uniforms(
     let det_fog_time = state.fog_uniforms.time;
     let video = &state.menu_ctrl.options_menu.original_config.video;
     let dof_enabled = video.depth_of_field;
-    let current_room = state.sim_core.scenario.current_room.as_str();
+    let active_cutscene_stage = state
+        .drama_demo_session
+        .as_ref()
+        .filter(|s| s.player.locks_gameplay_input())
+        .map(|s| s.player.info.stage_name);
+    let current_room = super::resolve_active_atmosphere_room_code(
+        state.sim_core.scenario.current_room.as_str(),
+        active_cutscene_stage,
+    );
     let (dof_tap_offset_px, dof_strength, dof_focus_params, motion_blur_strength) =
         if is_viewer || is_grapple_room {
             ([1.0 / 3.0, 2.0 / 3.0], 0.0, [0.0; 4], 0.0)

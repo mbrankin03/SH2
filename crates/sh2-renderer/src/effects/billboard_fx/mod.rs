@@ -49,6 +49,10 @@ pub struct FxDrawRange {
 pub struct FxDrawBatches {
     pub additive: Vec<FxDrawRange>,
     pub alpha: Vec<FxDrawRange>,
+    /// Depth-tested alpha-blended FX ranges rendered AFTER depth fog (`D3DRS_FOGENABLE = 0`,
+    /// e.g. `ru73` Vanilla stairwell black pit cover quad `sh2pc.exe` `0x004413ad..0x0044159d`),
+    /// sharing `billboard_fx_alpha_buffer` after [`Self::alpha`].
+    pub post_fog_alpha: Vec<FxDrawRange>,
     pub staged_scratch: Vec<GpuFxQuad>,
 }
 
@@ -62,6 +66,17 @@ impl FxDrawBatches {
     ) {
         out_ranges.clear();
         staged.clear();
+        Self::append_ranges_into(batches, out_ranges, staged);
+    }
+
+    /// Appends `batches` into `out_ranges` and `staged` without clearing `staged`, allowing
+    /// multiple draw-phase range lists to share a single GPU instance buffer upload.
+    pub fn append_ranges_into(
+        batches: &[(FxTextureSlot, &[GpuFxQuad])],
+        out_ranges: &mut Vec<FxDrawRange>,
+        staged: &mut Vec<GpuFxQuad>,
+    ) {
+        out_ranges.clear();
         for &(slot, quads) in batches {
             let remaining = MAX_GPU_FX_QUADS.saturating_sub(staged.len());
             let count = quads.len().min(remaining);

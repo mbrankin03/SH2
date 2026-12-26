@@ -228,3 +228,99 @@ fn sh2_356_clustered_gameplay_zeroes_character_point_slots_but_cutscene_and_vani
         "Clustered cutscene must preserve character-only point lights"
     );
 }
+
+#[test]
+fn sh2_407_fake_point_lights_are_character_only_and_preserved_when_dir0_is_zero() {
+    use crate::light::{build_cutscene_light_uniforms_with_profile, CutsceneLightInput};
+
+    // 1. `ru73` stairwell (`cam_y > -16000.0`, `sh2pc.exe` `0x004408bf..0x004408eb`):
+    //    `dir[0] = [0; 3]`, `dir[1] = [0; 3]`, `dir[2] = [1.7; 3]`, and `RU[15]` `fpt[0]` is
+    //    `(60000, 600, 60000)` `col = [0.4, 0.42, 0.46]` `4000..8000` mm.
+    let mut ru73_stair = *sh2_core::lighting::lookup_draw_env("RU", 73).expect("RU[15] ru73");
+    let mut hook_state = sh2_core::lighting::stage_draw_hooks::StageDrawHookState::default();
+    let predraw = sh2_core::lighting::stage_draw_hooks::evaluate_stage_predraw_hooks(
+        &mut hook_state,
+        &sh2_core::lighting::stage_draw_hooks::StagePreDrawInput {
+            packed_map_id: sh2_core::lighting::stage_draw_hooks::MAP_ID_RU73,
+            cam_pos_mm: [60_000.0, -4_000.0, 58_000.0],
+            ..Default::default()
+        },
+    );
+    predraw.apply_to_draw_env(&mut ru73_stair);
+    assert_eq!(ru73_stair.directional_lights[0].color, [0.0; 3]);
+    assert_eq!(ru73_stair.directional_lights[1].color, [0.0; 3]);
+    assert!((ru73_stair.directional_lights[2].color[0] - 1.7).abs() < 1e-4);
+
+    let char_pos = glam::Vec3::new(60_000.0, -1_400.0, 60_000.0); // 2000 mm from fpt[0] (< 4000 near)
+    let mut pool = CharacterLightPool::new();
+    let u_bg = build_cutscene_light_uniforms_with_profile(
+        &mut pool,
+        &CutsceneLightInput {
+            draw_env: Some(&ru73_stair),
+            demo_lights: &[],
+            ambient_tint: [1.0; 4],
+            base_amb_scale: 1.0,
+            is_dark_room: false,
+            cam_eye: glam::Vec3::new(60_000.0, -4_000.0, 58_000.0),
+            actor_pos: char_pos,
+            flashlight_suppressed: false,
+        },
+        None,
+        0.0,
+        sh2_core::config::LightingProfile::Ps2Authentic,
+    );
+
+    // (a) BG `.map` `SpotlightUniforms` must NOT leak `fpt[0]` into slot 1, and must keep `dir[2]` in slot 2.
+    assert_eq!(u_bg.parallel_dirs[1][3], 0.0);
+    assert_eq!(u_bg.parallel_colors[1], [0.0; 4]);
+    assert_eq!(u_bg.parallel_dirs[2][3], 1.0);
+    assert!((u_bg.parallel_colors[2][0] - 1.7).abs() < 1e-4);
+
+    // (b) `CharacterLightPool` evaluated for skeletal James MUST emit `fpt[0]` `[0.4, 0.42, 0.46]`
+    //     in `u.parallel_colors[1]` AND `dir[2]` `[1.7; 3]` in `u.parallel_colors[2]` even though
+    //     `dir[0] == [0; 3]` (slot 0 stays reserved so column compaction never drops `fpt[0]`).
+    let u_char = apply_character_light_pool_to_uniforms(u_bg, &pool, char_pos, false, false);
+    assert_eq!(u_char.parallel_dirs[0][3], 0.0);
+    assert_eq!(u_char.parallel_dirs[1][3], 1.0);
+    assert!((u_char.parallel_colors[1][0] - 0.4).abs() < 1e-4);
+    assert!((u_char.parallel_colors[1][1] - 0.42).abs() < 1e-4);
+    assert!((u_char.parallel_colors[1][2] - 0.46).abs() < 1e-4);
+    assert_eq!(u_char.parallel_dirs[2][3], 1.0);
+    assert!((u_char.parallel_colors[2][0] - 1.7).abs() < 1e-4);
+    assert!((u_char.parallel_colors[2][1] - 1.7).abs() < 1e-4);
+    assert!((u_char.parallel_colors[2][2] - 1.7).abs() < 1e-4);
+
+    // 2. `ps189` (`PS[16]` Eddie freezer 1): BG `SpotlightUniforms` does NOT leak `fpt[0]`
+    //    `[0.8, 2.0, 1.6]`, while `apply_character_light_pool_to_uniforms` DOES emit it on characters.
+    let ps189 = sh2_core::lighting::lookup_draw_env("PS", 189).expect("PS[16] ps189");
+    let mut ps_pool = CharacterLightPool::new();
+    let ps_fpt_pos = glam::Vec3::from_array(ps189.fake_point_lights[0].position);
+    let u_ps_bg = build_cutscene_light_uniforms_with_profile(
+        &mut ps_pool,
+        &CutsceneLightInput {
+            draw_env: Some(ps189),
+            demo_lights: &[],
+            ambient_tint: [1.0; 4],
+            base_amb_scale: 1.0,
+            is_dark_room: true,
+            cam_eye: ps_fpt_pos + glam::Vec3::new(0.0, -500.0, 2_000.0),
+            actor_pos: ps_fpt_pos,
+            flashlight_suppressed: false,
+        },
+        None,
+        0.0,
+        sh2_core::config::LightingProfile::Ps2Authentic,
+    );
+    for color in &u_ps_bg.parallel_colors {
+        assert!(
+            color[1] < 1.9,
+            "ps189 BG must not leak character-only fpt[0] [0.8, 2.0, 1.6]: {color:?}"
+        );
+    }
+    let u_ps_char =
+        apply_character_light_pool_to_uniforms(u_ps_bg, &ps_pool, ps_fpt_pos, true, false);
+    assert_eq!(u_ps_char.parallel_dirs[1][3], 1.0);
+    assert!((u_ps_char.parallel_colors[1][0] - 0.8).abs() < 1e-4);
+    assert!((u_ps_char.parallel_colors[1][1] - 2.0).abs() < 1e-4);
+    assert!((u_ps_char.parallel_colors[1][2] - 1.6).abs() < 1e-4);
+}

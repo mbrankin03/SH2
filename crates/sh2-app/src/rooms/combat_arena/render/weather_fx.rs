@@ -310,9 +310,31 @@ fn update_broken_glass(
         alpha_batches.push((FxTextureSlot::Insect, &state.insect_quad_scratch));
     }
     super::vfx::push_vfx_draw_batches(&state.vfx, &mut additive_batches, &mut alpha_batches);
-    state
-        .render_ctx
-        .update_billboard_fx_batches(&additive_batches, &alpha_batches);
+    let ru73_pit_quad = sh2_core::fog::evaluate_ru73_black_pit_quad_y_mm(
+        sh2_core::fog::room_id_from_stage_code(state.sim_core.scenario.current_room.as_str()),
+        player_pos.y,
+        cam_eye.y,
+        state
+            .sim_core
+            .scenario
+            .has_flag(sh2_core::fog::FLAG_RU73_BLACK_PIT_FORCE_ROOF),
+        state
+            .menu_ctrl
+            .options_menu
+            .original_config
+            .game
+            .enable_sh2ee_world_fixes,
+    )
+    .map(|y| [GpuFxQuad::ru73_black_pit_cover(y)]);
+    let mut post_fog_alpha_batches: Vec<(FxTextureSlot, &[GpuFxQuad])> = Vec::with_capacity(1);
+    if let Some(ref quad) = ru73_pit_quad {
+        post_fog_alpha_batches.push((FxTextureSlot::SolidWhite, quad));
+    }
+    state.render_ctx.update_billboard_fx_batches_with_unfogged(
+        &additive_batches,
+        &alpha_batches,
+        &post_fog_alpha_batches,
+    );
 }
 
 #[allow(clippy::too_many_arguments)]

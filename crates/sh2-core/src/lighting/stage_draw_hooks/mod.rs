@@ -18,9 +18,12 @@ use crate::scenario::ScenarioKind;
 pub use dynamic_lights::{
     CameraTrackDirLightState, Ru21FireLightState, HOTEL2F_DYNAMIC_LIGHT_COLOR,
     HOTEL2F_DYNAMIC_LIGHT_DIR, LABYRINTH_TRACK_LIGHT_COLOR, RU21_FIRE_LIGHT_1_COLOR,
-    RU21_FIRE_LIGHT_2_COLOR, RU73_ROOFTOP_AMBIENT_RGB, RU73_ROOFTOP_LIGHT_Y_THRESHOLD_MM,
-    RU73_STAIRWELL_AMBIENT_RGB, RU73_STAIRWELL_DIR_LIGHT_01_COLOR, RU73_STAIRWELL_DIR_LIGHT_01_DIR,
-    RU73_STAIRWELL_DIR_LIGHT_2_COLOR, RU73_STAIRWELL_DIR_LIGHT_2_DIR, STAIRWELL_TRACK_LIGHT_COLOR,
+    RU21_FIRE_LIGHT_2_COLOR, RU73_ROOFTOP_AMBIENT_RGB, RU73_ROOFTOP_BASE_AMBIENT_RGB,
+    RU73_ROOFTOP_BASE_COLOR_RGB, RU73_ROOFTOP_LIGHT_Y_THRESHOLD_MM,
+    RU73_ROOFTOP_VERTEX_AMBIENT_RGB, RU73_STAIRWELL_AMBIENT_RGB, RU73_STAIRWELL_BASE_AMBIENT_RGB,
+    RU73_STAIRWELL_BASE_COLOR_RGB, RU73_STAIRWELL_DIR_LIGHT_01_COLOR,
+    RU73_STAIRWELL_DIR_LIGHT_01_DIR, RU73_STAIRWELL_DIR_LIGHT_2_COLOR,
+    RU73_STAIRWELL_DIR_LIGHT_2_DIR, RU73_STAIRWELL_VERTEX_AMBIENT_RGB, STAIRWELL_TRACK_LIGHT_COLOR,
     TOWN_EAST_DAY_LIGHT_COLOR, TOWN_EAST_DAY_LIGHT_DIR,
 };
 pub use stage_fog::{
@@ -232,8 +235,14 @@ impl Default for StageDrawHookState {
 pub struct StagePreDrawOutput {
     /// Up to 3 dynamic directional light overrides (`slot 0..=2`).
     pub dir_lights: [Option<DynamicDirectionalLightOverride>; 3],
-    /// Optional ambient RGB override (`DAT_00942a50..58`, e.g. Town West sunset).
+    /// Optional ambient RGB override (`DAT_00942a50..58`, `c19`, e.g. Town West sunset, `ru73`).
     pub ambient_override: Option<[f32; 3]>,
+    /// Optional base color RGB override (`DAT_00942a80..88`, `c20`, e.g. `ru73` `0x00440759`/`0x00440818`).
+    pub base_color_override: Option<[f32; 3]>,
+    /// Optional base ambient RGB override (`DAT_00942a70..78`, `c21`, e.g. `ru73` `0x0044077c`/`0x0044083a`).
+    pub base_ambient_override: Option<[f32; 3]>,
+    /// Optional vertex ambient RGB override (`DAT_00942a60..68`, `c22`, e.g. `ru73` `0x004407a9`/`0x00440867`).
+    pub vertex_ambient_override: Option<[f32; 3]>,
     /// Optional point-light count override (`DrawEnvData + 0x07`, e.g. `ap42`, `ap50`).
     pub point_light_count_override: Option<u8>,
     /// Optional point-light 0 RGB override (`DrawEnvData + 0xb0..b8`, e.g. `ma29`).
@@ -247,8 +256,9 @@ pub struct StagePreDrawOutput {
 }
 
 impl StagePreDrawOutput {
-    /// Applies all lighting mutations (`dir_lights`, `ambient`, `point_light_count`,
-    /// `point_light_0_color`) directly to a mutable copy of `DrawEnvData`.
+    /// Applies all lighting mutations (`dir_lights`, `ambient`/`base_color`/`base_ambient`/
+    /// `vertex_ambient`, `point_light_count`, `point_light_0_color`) directly to a mutable copy
+    /// of `DrawEnvData`.
     pub fn apply_to_draw_env(&self, env: &mut DrawEnvData) {
         for ov in self.dir_lights.iter().flatten() {
             if ov.slot < env.directional_lights.len() {
@@ -258,6 +268,15 @@ impl StagePreDrawOutput {
         }
         if let Some(amb) = self.ambient_override {
             env.ambient = amb;
+        }
+        if let Some(base_col) = self.base_color_override {
+            env.base_color = base_col;
+        }
+        if let Some(base_amb) = self.base_ambient_override {
+            env.base_ambient = base_amb;
+        }
+        if let Some(vtx_amb) = self.vertex_ambient_override {
+            env.vertex_ambient = vtx_amb;
         }
         if let Some(cnt) = self.point_light_count_override {
             env.point_light_count = cnt;

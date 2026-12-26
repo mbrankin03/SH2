@@ -44,8 +44,9 @@ fn sh2_392_dark_room_uses_shadow_darkness_not_ambient_threshold() {
         [160.0 / 128.0, 160.0 / 128.0, 160.0 / 128.0]
     );
 
-    // `ru73` lower arena (`camera_pos_y_mm = -12_000.0`) and `ap72` (`R_APT_E_COURTYARD_ID`)
-    // must also receive their unconditional `+0x9c * +0x1a0` `FOGCOL` (`0x00251370:357-399`).
+    // `ru73` lower stairwell (`camera_pos_y_mm = -12_000.0 > -16_000.0`): `sh2pc.exe`
+    // `FUN_0050e530` (`0x0050e530:9170-9175`) forces black (`[0, 0, 0]`) fog below the rooftop,
+    // while `ap72` (`R_APT_E_COURTYARD_ID`) still receives its unconditional `+0x9c * +0x1a0` `FOGCOL`.
     let ru73_lower = evaluate_stage_fog_with_fixes(
         "ru73",
         &RoomFogContext {
@@ -55,10 +56,7 @@ fn sh2_392_dark_room_uses_shadow_darkness_not_ambient_threshold() {
         },
         false,
     );
-    assert_eq!(
-        ru73_lower.fog_color,
-        [100.0 / 255.0, 100.0 / 255.0, 100.0 / 255.0, 1.0]
-    );
+    assert_eq!(ru73_lower.fog_color, [0.0, 0.0, 0.0, 1.0]);
     let ap72 = evaluate_stage_fog_with_fixes(
         "ap72",
         &RoomFogContext {
@@ -70,6 +68,100 @@ fn sh2_392_dark_room_uses_shadow_darkness_not_ambient_threshold() {
     assert_eq!(
         ap72.fog_color,
         [80.0 / 255.0, 80.0 / 255.0, 80.0 / 255.0, 1.0]
+    );
+}
+
+#[test]
+fn sh2_407_ru73_final_area_boss_1_and_2_asm_gate_vanilla_vs_sh2ee() {
+    use crate::fog::{
+        is_final_boss_upper_rooftop_camera, resolve_final_boss_clear_color_rgba, RU73_FOG_FAR_MM,
+        RU73_FOG_NEAR_MM,
+    };
+
+    // Retail `sh2pc.exe` `RU_DrawEnvData[15]` (`0x00800580`): `13000..18000` mm.
+    assert_eq!(RU73_FOG_NEAR_MM, 13_000.0);
+    assert_eq!(RU73_FOG_FAR_MM, 18_000.0);
+
+    // Boundary band `-16000.0 < cam_y < -15750.0` (`-15900.0`):
+    // - Strict Vanilla (`FUN_0050e530` `0x0050e530:9172` threshold `-16000.0`): lower stairwell black.
+    // - SH2:EE (`FinalAreaBoss1ASM`/`FinalAreaBoss2ASM` `FogAdjustments.cpp:40,76-125` threshold `-15750.0`):
+    //   upper rooftop storm-grey (`[100/255; 3]`) + `density = 0.0`.
+    assert!(!is_final_boss_upper_rooftop_camera(-15_900.0, false));
+    assert!(is_final_boss_upper_rooftop_camera(-15_900.0, true));
+
+    let band_ctx = RoomFogContext {
+        room_id: R_FINAL_BOSS_RM_ID,
+        camera_pos_y_mm: -15_900.0,
+        ..Default::default()
+    };
+    let band_vanilla = evaluate_stage_fog_with_fixes("ru73", &band_ctx, false);
+    assert_eq!(band_vanilla.fog_color, [0.0, 0.0, 0.0, 1.0]);
+    assert_eq!(band_vanilla.density, 1.0);
+    assert!(!band_vanilla.final_boss_upper_override);
+
+    let band_sh2ee = evaluate_stage_fog_with_fixes("ru73", &band_ctx, true);
+    assert_eq!(
+        band_sh2ee.fog_color,
+        [100.0 / 255.0, 100.0 / 255.0, 100.0 / 255.0, 1.0]
+    );
+    assert_eq!(band_sh2ee.density, 0.0);
+    assert!(band_sh2ee.final_boss_upper_override);
+    assert_eq!(band_sh2ee.fog_near_mm, 13_000.0);
+    assert_eq!(band_sh2ee.fog_far_mm, 18_000.0);
+
+    // Clear color: upper rooftop preserves storm-grey sky `[0x64, 0x64, 0x64, 0x64]`,
+    // lower stairwell switches to pitch black `[0, 0, 0, 0x64]`, non-ru73 untouched.
+    let storm = Some([0x64, 0x64, 0x64, 0x64]);
+    assert_eq!(
+        resolve_final_boss_clear_color_rgba(storm, Some(0x000d_0049), -16_813.0, true),
+        storm
+    );
+    assert_eq!(
+        resolve_final_boss_clear_color_rgba(storm, Some(0x000d_0049), -12_000.0, true),
+        Some([0, 0, 0, 0x64])
+    );
+    assert_eq!(
+        resolve_final_boss_clear_color_rgba(storm, Some(0x000d_0049), -15_900.0, false),
+        Some([0, 0, 0, 0x64])
+    );
+    assert_eq!(
+        resolve_final_boss_clear_color_rgba(storm, Some(0x000d_0049), -15_900.0, true),
+        storm
+    );
+    assert_eq!(
+        resolve_final_boss_clear_color_rgba(storm, Some(0x0005_0001), -12_000.0, true),
+        storm
+    );
+
+    // Team Silent `sh2pc.exe` `0x004413ad..0x0044159d` opaque black pit cover quad:
+    // - Strict Vanilla rooftop (`player_y = -16005`): `Y = -12000.0` (`0x0063b854`)
+    // - Strict Vanilla mid-shaft (`player_y = -12000`, `cam_y = -12500`): `Y = -4000.0` (`0x006388f8`)
+    // - Strict Vanilla flag 504 (`0x01f7aa1f & 1`) forces `-12000.0` even at lower shaft
+    // - SH2:EE rooftop (`player_y = -16005 < -14600`): `None` (`FinalBossRoomFix.cpp:34` retires quad while rendering real bottom floor)
+    use crate::fog::evaluate_ru73_black_pit_quad_y_mm;
+    assert_eq!(
+        evaluate_ru73_black_pit_quad_y_mm(R_FINAL_BOSS_RM_ID, -16_005.0, -16_813.0, false, false),
+        Some(-12_000.0)
+    );
+    assert_eq!(
+        evaluate_ru73_black_pit_quad_y_mm(R_FINAL_BOSS_RM_ID, -16_005.0, -16_813.0, false, true),
+        None
+    );
+    assert_eq!(
+        evaluate_ru73_black_pit_quad_y_mm(R_FINAL_BOSS_RM_ID, -12_000.0, -12_500.0, false, false),
+        Some(-4_000.0)
+    );
+    assert_eq!(
+        evaluate_ru73_black_pit_quad_y_mm(R_FINAL_BOSS_RM_ID, -2_000.0, -2_500.0, true, false),
+        Some(-12_000.0)
+    );
+    assert_eq!(
+        evaluate_ru73_black_pit_quad_y_mm(R_FINAL_BOSS_RM_ID, -2_000.0, -2_500.0, false, false),
+        None
+    );
+    assert_eq!(
+        evaluate_ru73_black_pit_quad_y_mm(0x01, -16_005.0, -16_813.0, false, false),
+        None
     );
 }
 

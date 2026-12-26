@@ -189,14 +189,23 @@ pub fn apply_stage_draw_env_fog(
             ];
         } else if env.fog_color_scale != 0.0 {
             // `SLUS_202.28` `SetupDrawEnvData` (`0x00251370:357-399`) & `sh2pc.exe` `FUN_0047b990`
-            // (`9146-9205`): `+0x9c != 0.0` unconditionally sets `FOGCOL` regardless of Day/Night.
-            let [r, g, b] = env.effective_fog_color_rgb(is_dark_room);
-            eval.fog_color = [
-                f32::from(r) / 255.0,
-                f32::from(g) / 255.0,
-                f32::from(b) / 255.0,
-                1.0,
-            ];
+            // (`9146-9205`): `+0x9c != 0.0` unconditionally sets `FOGCOL` regardless of Day/Night,
+            // EXCEPT in `ru73` (`0x000d_0049`) lower stairwell where `FUN_0050e530`
+            // (`0x0050e530:9170-9175`) & SH2:EE `FinalAreaBoss1ASM` (`FogAdjustments.cpp:76-95`)
+            // intentionally force black (`[0, 0, 0]`) fog below the rooftop threshold.
+            let preserve_ru73_black_stairwell = env.packed_map_id() == 0x000d_0049
+                && eval.fog_color[0] == 0.0
+                && eval.fog_color[1] == 0.0
+                && eval.fog_color[2] == 0.0;
+            if !preserve_ru73_black_stairwell {
+                let [r, g, b] = env.effective_fog_color_rgb(is_dark_room);
+                eval.fog_color = [
+                    f32::from(r) / 255.0,
+                    f32::from(g) / 255.0,
+                    f32::from(b) / 255.0,
+                    1.0,
+                ];
+            }
         }
     } else if is_generic_room {
         eval.fog_color = if is_dark_room {

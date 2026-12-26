@@ -124,9 +124,11 @@ pub fn evaluate_character_lighting(
 ) -> CharacterLightingResult {
     let mut lights = [None; MAX_CHARACTER_ACTIVE_LIGHTS];
 
-    // 1. Directional lights from DrawEnvData (+0x10..+0x6f)
-    for d in &draw_env.directional_lights {
-        let col = Vec3::from_array(d.color);
+    // 1. Directional lights from DrawEnvData (+0x10..+0x6f), enforcing `+0x04` (`para_num`)
+    // suppression (`SLUS_202.28` `SetupDrawEnvData` `0x00251370:308-323`, `sh2pc.exe`
+    // `FUN_0047b990:9009-9032`).
+    for (slot, d) in draw_env.directional_lights.iter().enumerate() {
+        let col = Vec3::from_array(draw_env.effective_directional_light_color(slot));
         let lum = col.x.max(col.y).max(col.z);
         if lum > 1e-4 {
             let dir = Vec3::from_array(d.direction).normalize_or(Vec3::Y);
@@ -305,5 +307,20 @@ mod tests {
         let top = res.lights[0].expect("strongest light");
         assert_eq!(top.kind, CharacterLightKind::Spot);
         assert!(top.strength > 6.0);
+    }
+
+    #[test]
+    fn sh2_407_ap84_para_num_suppresses_dir2_in_evaluate_character_lighting() {
+        let ap84 = lookup_draw_env("AP", 84).expect("AP[10] ap84");
+        assert_eq!(ap84.para_num, 1);
+        assert!(ap84.directional_lights[2].color[0] > 1.0);
+        // Evaluate far from `ap84`'s room point light so only directional lights contribute.
+        let res = evaluate_character_lighting(Vec3::new(0.0, 0.0, 0.0), ap84, &[], 0.0, 1.0);
+        for sel in res.lights.into_iter().flatten() {
+            assert!(
+                sel.strength < 1.0,
+                "ap84 para_num == 1 must suppress dir[2] ([1.4; 3]): {sel:?}"
+            );
+        }
     }
 }

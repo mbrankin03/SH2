@@ -105,6 +105,11 @@ fn decode_draw_env_record(chunk: &[u8; DRAW_ENV_RECORD_BYTES]) -> DrawEnvData {
     let room_no = read_u16_le(chunk, 0);
     let stage_id = read_u16_le(chunk, 2);
     let flags = read_u32_le(chunk, 4);
+    // Unpack verbatim `DrawEnvData +0x04` (`para_num`, `Get_NowParallelNum` `0x00250e40`,
+    // `sh2pc.exe` `FUN_0047b600`) and `+0x06` (`fake_point_light_count`, `Get_NowFakePointNum`
+    // `0x00250e60`, `sh2pc.exe` `FUN_0047b610`) from the packed `+0x04..+0x06` `flags` word.
+    let para_num = (flags & 0xff) as u8;
+    let fake_point_light_count = ((flags >> 16) & 0xff) as u8;
     // Packed offset 8 stores `SLUS_202.28` `+0x07` (`point_light_count`);
     // packed offset 9 stores `SLUS_202.28` `+0x09` (`shadow_darkness`);
     // packed offset 10 stores `SLUS_202.28` `+0x08` (`bg_spot_mode`: `0x00`/`0x01`/`0xff`).
@@ -145,6 +150,18 @@ fn decode_draw_env_record(chunk: &[u8; DRAW_ENV_RECORD_BYTES]) -> DrawEnvData {
             position: read_vec3_le(chunk, base + 20),
         }
     });
+    // `SLUS_202.28` `sh2gfw_set_CommonCharacterLight` (`0x00130d20:1077-1093`) / `sh2pc.exe`
+    // `FUN_00508e40:6042-6060`: fake point lights (`+0x06`) immediately follow the real point
+    // lights (`+0x07`) inside the `+0xb0` 0x30-stride block (all retail `fpt > 0` records have
+    // `bg_spot_mode == 0xff`).
+    let mut fake_point_lights = [DrawEnvPointLight::default(); 2];
+    let pt_start = usize::from(point_light_count);
+    let fpt_count = usize::from(fake_point_light_count).min(fake_point_lights.len());
+    for (dst_idx, slot) in fake_point_lights.iter_mut().enumerate().take(fpt_count) {
+        if let Some(&src) = point_lights.get(pt_start + dst_idx) {
+            *slot = src;
+        }
+    }
 
     // offset 300..356: ambient + base + vertex (14 f32 = 56 bytes)
     let ambient = read_vec3_le(chunk, 300);
@@ -211,6 +228,8 @@ fn decode_draw_env_record(chunk: &[u8; DRAW_ENV_RECORD_BYTES]) -> DrawEnvData {
         room_no,
         stage_id,
         flags,
+        para_num,
+        fake_point_light_count,
         point_light_count,
         bg_spot_mode,
         shadow_darkness,
@@ -233,6 +252,7 @@ fn decode_draw_env_record(chunk: &[u8; DRAW_ENV_RECORD_BYTES]) -> DrawEnvData {
         fog_max,
         fog_min,
         point_lights,
+        fake_point_lights,
         bg_spotlight,
         ambient,
         ambient_scale,

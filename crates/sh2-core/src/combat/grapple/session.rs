@@ -78,6 +78,20 @@ impl GrappleSession {
             return None;
         }
 
+        // Gate initial grab latch on `SH2_ATTACK_LIST[strike_id]` active hit window
+        // (`shBattleAttackByEnemyStrike` `SLUS_202.28` `0x00122550`, e.g. Flesh Lips `60`
+        // frames `28..=31`, Pyramid Head `53` frames `8..=10`, Mary `65` frames `11..=14`,
+        // Abstract Daddy `63` frames `0..=19`) instead of latching on frame 0 (`SH2-408`).
+        if active_atk == Some(spec.strike_id) {
+            if let Some(atk) = crate::combat::attack_list::get_attack_spec(spec.strike_id as usize)
+            {
+                let anim_frame = (enemy.anim().clip_time() * enemy.anim().current_clip().fps) as u8;
+                if anim_frame < atk.first_hit_frame || anim_frame > atk.last_hit_frame {
+                    return None;
+                }
+            }
+        }
+
         let e_pos = enemy.position();
         let dx = e_pos.x - player_pos.x;
         let dz = e_pos.z - player_pos.z;
@@ -166,9 +180,24 @@ impl GrappleSession {
     /// Register player struggle button presses or stick flicks using explicit frame `dt`
     /// (`PlayerCheckHuggingButton`, `SLUS_202.28` `0x0021c360`: each trigger subtracts `shGetDT()`).
     pub fn register_struggle_input_dt(&mut self, button_presses: u32, dt: f32) {
+        self.register_struggle_input_with_difficulty(button_presses, dt, false);
+    }
+
+    /// Register player struggle inputs with explicit frame `dt` (`shGetDT()`) and Beginner
+    /// difficulty auto-drain (`sh2pc.exe` `FUN_00556970` `0x00556970`: `DAT_01dbbff4 == '\0'`
+    /// adds `1 * dt` passive drain per tick even when `button_presses == 0`).
+    pub fn register_struggle_input_with_difficulty(
+        &mut self,
+        button_presses: u32,
+        dt: f32,
+        is_beginner: bool,
+    ) {
         if self.phase == GrapplePhase::Holding || self.phase == GrapplePhase::Latching {
-            let shave_amount = (button_presses as f32) * dt;
-            self.struggle_gauge = (self.struggle_gauge - shave_amount).max(0.0);
+            let effective = button_presses.saturating_add(u32::from(is_beginner));
+            if effective > 0 {
+                let shave_amount = (effective as f32) * dt;
+                self.struggle_gauge = (self.struggle_gauge - shave_amount).max(0.0);
+            }
         }
     }
 
@@ -311,9 +340,11 @@ impl GrappleSession {
 
         match self.phase {
             GrapplePhase::Latching => {
+                enemy.advance_grapple_anim_substate();
                 self.phase = GrapplePhase::Holding;
             }
             GrapplePhase::Holding => {
+                enemy.advance_grapple_anim_substate();
                 // Synchronize struggle gauge with player struggle meter if it was modified externally.
                 // Authentic `PlayerCheckHuggingButton` (0x0021c360): ZERO passive time decay —
                 // `struggle_gauge` only decreases when button/stick triggers are pressed.

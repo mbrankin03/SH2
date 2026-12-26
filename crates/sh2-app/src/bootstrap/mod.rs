@@ -452,6 +452,7 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
         key_guard_pressed: false,
         combat_enemy_idx: 0,
         struggle_button_press_count: 0,
+        gamepad_struggle_tracker: crate::gamepad_routing::GamepadStruggleTracker::default(),
         #[cfg(feature = "dev-tools")]
         model_viewer: viewers.model_viewer,
         #[cfg(feature = "dev-tools")]

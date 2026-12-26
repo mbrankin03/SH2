@@ -13,6 +13,7 @@ use super::{reflect_skin_matrix_across_x, ER01_MIRROR_WALL_X};
 /// to avoid per-frame `Vec` allocations during enemy skinning (`SH2-296`).
 #[derive(Clone, Copy)]
 pub(crate) struct EnemySkinSnapshot {
+    pub enemy_idx: usize,
     pub enemy_id: u32,
     pub species: sh2_core::ai::creatures::EnemySpecies,
     pub pos: glam::Vec3,
@@ -261,6 +262,7 @@ pub(crate) fn evaluate_enemy_skinning(state: &mut AppState, alpha: f32) {
         let (rot_x, rot_z) = enemy.orientation_xz();
         let (prev_cursor, cur_cursor, blend) = enemy.anim().evaluate_blended_cursor_at_alpha(alpha);
         state.enemy_skin_snapshots_scratch.push(EnemySkinSnapshot {
+            enemy_idx: active_idx,
             enemy_id: enemy.id(),
             species: enemy.species(),
             pos: enemy_pos,
@@ -273,12 +275,13 @@ pub(crate) fn evaluate_enemy_skinning(state: &mut AppState, alpha: f32) {
             blend,
         });
     } else {
-        for enemy in state
+        for (enemy_idx, enemy) in state
             .combat_arena
             .ai
             .enemies
             .iter()
-            .filter(|enemy| {
+            .enumerate()
+            .filter(|(_, enemy)| {
                 if enemy.is_sleeping {
                     return false;
                 }
@@ -297,6 +300,7 @@ pub(crate) fn evaluate_enemy_skinning(state: &mut AppState, alpha: f32) {
             let (prev_cursor, cur_cursor, blend) =
                 enemy.anim().evaluate_blended_cursor_at_alpha(alpha);
             state.enemy_skin_snapshots_scratch.push(EnemySkinSnapshot {
+                enemy_idx,
                 enemy_id: enemy.id(),
                 species: enemy.species(),
                 pos: enemy_pos,
@@ -443,6 +447,17 @@ pub(crate) fn evaluate_enemy_skinning(state: &mut AppState, alpha: f32) {
                     let local_col = glam::Mat4::from_cols_array_2d(local_row).transpose();
                     slot.world_bone_matrices
                         .push((world_col * local_col).to_cols_array_2d());
+                }
+                // Feed evaluated world-space bone matrices back into `EnemyActor` so bone-driven
+                // attack hitboxes (`shGetEnemyREDAttackPos` bone 36, `shGetEnemyPAPAttackPos`
+                // bone 14, `shGetEnemyIKEAttackPos` bone 5) use live poses (`SH2-408`).
+                if let Some(actor) = state.combat_arena.ai.enemies.get_mut(snap.enemy_idx) {
+                    actor.world_bone_matrices.clear();
+                    actor.world_bone_matrices.extend(
+                        slot.world_bone_matrices
+                            .iter()
+                            .map(glam::Mat4::from_cols_array_2d),
+                    );
                 }
                 out_idx += 1;
             }

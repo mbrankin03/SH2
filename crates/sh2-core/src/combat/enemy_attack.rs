@@ -214,12 +214,55 @@ pub fn dispatch_enemy_attack_ex(
     rng_bits: u32,
     bone_world_matrices: Option<&[Mat4]>,
 ) -> EnemyAttackOutcome {
+    dispatch_enemy_attack_with_radius(
+        species,
+        atk,
+        work,
+        anim_frame,
+        enemy_pos,
+        enemy_yaw,
+        player_pos,
+        player_yaw,
+        player_guard,
+        guard_input,
+        difficulty,
+        is_outdoor,
+        rng_bits,
+        bone_world_matrices,
+        None,
+    )
+}
+
+/// Variant of [`dispatch_enemy_attack_ex`] accepting an explicit live `enSetNewSize` radius
+/// override (`enemy_radius_override`, e.g. `150.0` mm during Abstract Daddy `enPAPCtrlAttack`
+/// `0x0015b160` instead of standing `400.0` mm) when skeletal bone matrices are absent (`SH2-408`).
+#[allow(clippy::too_many_arguments)]
+pub fn dispatch_enemy_attack_with_radius(
+    species: EnemySpecies,
+    atk: &AttackSpec,
+    work: &mut EnemyAttackWork,
+    anim_frame: u8,
+    enemy_pos: Vec3,
+    enemy_yaw: f32,
+    player_pos: Vec3,
+    player_yaw: f32,
+    player_guard: &mut GuardState,
+    guard_input: EnemyAttackGuardInput,
+    difficulty: u8,
+    is_outdoor: bool,
+    rng_bits: u32,
+    bone_world_matrices: Option<&[Mat4]>,
+    enemy_radius_override: Option<f32>,
+) -> EnemyAttackOutcome {
     let Some(dispatcher) = select_enemy_dispatcher(atk) else {
         return EnemyAttackOutcome::default();
     };
 
     let forward = Vec3::new(enemy_yaw.sin(), 0.0, enemy_yaw.cos());
-    let enemy_size = EnemySize::standing_for(species);
+    let mut enemy_size = EnemySize::standing_for(species);
+    if let Some(radius) = enemy_radius_override {
+        enemy_size.radius = radius;
+    }
     // `enSetHitColumn` (`SLUS_202.28` `0x001440c0`): ceiling/hovering bosses (`FleshLips`
     // `enIKEInitData` `0x001500b0` `center_y = 300`, `MaryBoss` `enBOSInitData` `0x0013fa10`
     // `center_y = 100`) extend downward (`+Y` into James's `[-1700, 0]` hitbox), whereas grounded

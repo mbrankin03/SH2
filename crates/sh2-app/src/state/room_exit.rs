@@ -101,6 +101,7 @@ impl AppState {
         self.last_combat_anim_key = None;
         self.last_combat_anim_frame = 0.0;
         self.struggle_button_press_count = 0;
+        self.gamepad_struggle_tracker.reset();
         self.sim_core.reset_for_title_menu();
 
         // Stop all gameplay BGM, radio static, looping SFX, spatial handles, ambient voice, and FMV audio.

@@ -7,10 +7,13 @@
 
 use glam::{Mat4, Vec3};
 use sh2_assets::formats::kg::KgFile;
+use sh2_core::lighting::DrawEnvData;
 use sh2_renderer::shadow::{
-    build_character_shadow_volumes_with_demo_env, sh2shd_get_demo_jms_shadow_env,
-    CharacterShadowBuildInput, CharacterShadowBuildResult, ShadowOffWork, ShadowVolumeScratch,
-    ShadowVolumeVertex,
+    build_character_shadow_volumes_with_demo_env, resolve_character_shadow_light,
+    resolve_cutscene_drop_shadow_override, resolve_gameplay_drop_shadow_override,
+    sh2shd_get_demo_jms_shadow_env, CharacterShadowBuildInput, CharacterShadowBuildResult,
+    CharacterShadowLightInput, ShadowOffWork, ShadowVolumeScratch, ShadowVolumeVertex,
+    PC_DROP_SHADOW_FLOOR_BIAS_MM,
 };
 
 use crate::state::AppState;
@@ -61,8 +64,11 @@ pub(super) struct CasterFrameParams {
     pub demo_frame: f32,
     pub angela_z_mm: f32,
     pub event_progress: i32,
+    pub use_stencil_shadow: bool,
+    pub draw_env: Option<DrawEnvData>,
     pub jms_spot_on: bool,
     pub has_active_spotlight_cone: bool,
+    pub bg_spot_active: bool,
     pub view_pos_mm: Vec3,
     pub light_pos_mm: Vec3,
     pub drop_light_dir: Vec3,
@@ -85,11 +91,19 @@ pub(super) fn append_character_caster(
     drop_out: &mut Vec<ShadowVolumeVertex>,
 ) -> CharacterShadowBuildResult {
     let is_james = (0x100..=0x103).contains(&chara_id);
-    let base_caller_type = if params.has_active_spotlight_cone {
-        0
-    } else {
-        4
-    };
+    let resolved_light = resolve_character_shadow_light(&CharacterShadowLightInput {
+        stage_id: params.stage_id,
+        room_id: params.room_id,
+        chara_id,
+        chara_pos_mm,
+        demo_id: params.demo_id,
+        use_stencil_shadow: params.use_stencil_shadow,
+        draw_env: params.draw_env.as_ref(),
+        jms_spot_on: params.jms_spot_on,
+        has_active_spotlight_cone: params.has_active_spotlight_cone,
+        bg_spot_active: params.bg_spot_active,
+        spot_light_pos_mm: params.light_pos_mm,
+    });
     let demo_jms_env = if params.demo_id > 0 && is_james {
         Some(sh2shd_get_demo_jms_shadow_env(
             params.demo_id as i32,
@@ -101,7 +115,30 @@ pub(super) fn append_character_caster(
     };
     let caller_shadow_type = match demo_jms_env {
         Some(demo_env) if demo_env.shadow_type != -1 => demo_env.shadow_type,
-        _ => base_caller_type,
+        _ => resolved_light.caller_shadow_type,
+    };
+    // Ported `sh2pc.exe` `FUN_005adbc0` (`0x005adbc0`) & `FUN_005ab660` (`0x005ab660`):
+    // overrides `ground_y` and `drop_light_dir` for cutscenes (including `mry_yarinaoshi_a`
+    // `demo_id = 0x58` in `ru73`: `ground_y = -15995.0`, `target_y = -16011.0`) and gameplay
+    // rooms (including `ps189`/`ps193` straight-down drop shadows).
+    let drop_override = if params.demo_id > 0 {
+        resolve_cutscene_drop_shadow_override(
+            params.demo_id,
+            chara_id,
+            chara_pos_mm.y,
+            params.demo_frame,
+            ground_y_mm,
+            params.drop_light_dir,
+        )
+    } else {
+        resolve_gameplay_drop_shadow_override(
+            params.stage_id,
+            params.room_id,
+            chara_id,
+            chara_pos_mm.x,
+            ground_y_mm,
+            params.drop_light_dir,
+        )
     };
 
     let input = CharacterShadowBuildInput {
@@ -116,10 +153,12 @@ pub(super) fn append_character_caster(
         event_progress: params.event_progress,
         jms_spot_on: params.jms_spot_on,
         chara_pos_mm,
-        ground_y_mm,
+        ground_y_mm: drop_override.ground_y_mm,
         view_pos_mm: params.view_pos_mm,
-        light_pos_mm: params.light_pos_mm,
-        drop_light_dir: params.drop_light_dir,
+        light_pos_mm: resolved_light.light_pos_mm,
+        parallel_light_dir: resolved_light.parallel_light_dir,
+        drop_light_dir: drop_override.light_dir,
+        drop_floor_bias_mm: PC_DROP_SHADOW_FLOOR_BIAS_MM,
     };
     build_character_shadow_volumes_with_demo_env(
         &input,

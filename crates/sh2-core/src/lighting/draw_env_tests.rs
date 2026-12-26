@@ -187,3 +187,50 @@ fn effective_far_clip_matches_setup_draw_env_data_and_sh2ee_toggle() {
         150_000.0
     );
 }
+
+#[test]
+fn draw_env_shadow_dense_color_and_force_light_match_slus_and_sh2pc() {
+    // Retail `sh2pc.exe` `PS[16]` (`ps189`) and `PS[17]` (`ps193`, Eddie Meat Locker):
+    // `+0x09 = 1` (dark room), `+0x0A = -1` (default 0x50), `+0x0C = 0`, `+0x0E = 0`
+    // (`Get_NowRoomShadowDense` `0x00250ec0` == 0 -> drop shadow ONLY, never stencil volumes).
+    for room in [189, 193, 53, 55] {
+        let ps = lookup_draw_env("PS", room).expect("PS drop-shadow-only dark room");
+        assert_eq!(ps.room_no, room);
+        assert_eq!(ps.shadow_darkness, 1);
+        assert_eq!(ps.shadow_color, -1);
+        assert_eq!(ps.effective_shadow_color(false), 0x50);
+        assert_eq!(ps.effective_shadow_color(true), 0x28);
+        assert_eq!(ps.shadow_force_light, 0);
+        assert_eq!(ps.shadow_dense, 0);
+        assert!(ps.uses_drop_shadow_mode());
+    }
+
+    // `RR[16]` (`rr71`): `+0x0C = 0x0101` (forced directional light 0), `+0x0E = 2`
+    // (stencil shadow volumes with BG `.kg2` shadows disabled when `check_bg_light_exist() == 9`).
+    let rr71 = lookup_draw_env("RR", 71).expect("RR room 71");
+    assert_eq!(rr71.shadow_darkness, 1);
+    assert_eq!(rr71.shadow_dense, 2);
+    assert_eq!(rr71.shadow_force_light, 0x0101);
+    assert_eq!(rr71.shadow_force_light_kind(), 1);
+    assert_eq!(rr71.shadow_force_light_index(), Some(0));
+    assert!(!rr71.uses_drop_shadow_mode());
+
+    // `BW[0]` (`bw01`): `+0x0A = 45`, `+0x0C = 0x0400` (`Check_IgnoreJmsSpot_for_Shadow` `0x00250fc0`).
+    let bw01 = lookup_draw_env("BW", 1).expect("BW room 1");
+    assert_eq!(bw01.shadow_color, 45);
+    assert_eq!(bw01.effective_shadow_color(false), 45);
+    assert!(bw01.ignores_jms_spot_for_shadow());
+    assert_eq!(bw01.shadow_dense, -1);
+
+    // `HP[0]` (`hp61`): `+0x0C = 0x0201` (forced point light 0).
+    let hp61 = lookup_draw_env("HP", 61).expect("HP room 61");
+    assert_eq!(hp61.shadow_force_light, 0x0201);
+    assert_eq!(hp61.shadow_force_light_kind(), 2);
+    assert_eq!(hp61.shadow_force_light_index(), Some(0));
+
+    // `AP[11]` (`ap88`, PH stairwell): `+0x0A = 50`, `+0x0E = -1`.
+    let ap88 = lookup_draw_env("AP", 88).expect("AP room 88");
+    assert_eq!(ap88.shadow_color, 50);
+    assert_eq!(ap88.shadow_dense, -1);
+    assert!(!ap88.uses_drop_shadow_mode());
+}

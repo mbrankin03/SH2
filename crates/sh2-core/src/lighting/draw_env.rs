@@ -90,9 +90,30 @@ pub struct DrawEnvData {
     /// `sh2gde_SetSpot_JmsOrBG` `0x00175eb0`): `0x00` = BG spotlight slot 0 active (e.g. `ap30`,
     /// `ru05`, `ru09`), `0x01` = directional BG spotlight, `0xff` = disabled / James flashlight.
     pub bg_spot_mode: u8,
-    /// Room shadow darkness byte (`+0x09`; `0` triggers floor drop-shadow flattening instead of
-    /// spotlight stencil shadow volumes, `sh2pc.exe` `0x5a7c90`).
+    /// Day/Night lighting mode byte (`+0x09`, `SLUS_202.28` `Set_DrawEnvData` `0x00251060` ->
+    /// `SetLightMode`: `0` = Daytime/lit, `1` = Nighttime/dark). Stencil vs. floor drop-shadow
+    /// selection in dark rooms is controlled by [`Self::shadow_dense`] (`+0x0E`), NOT `+0x09`.
     pub shadow_darkness: u8,
+    /// Room stencil shadow color/density (`+0x0A`, `SLUS_202.28` `Get_NowRoomShadowColor`
+    /// `0x00250ee0`, `sh2pc.exe` `FUN_0047c2d0:9328-9337`): `-1` defaults to `0x50` (`80`, or
+    /// `0x28` in Born From a Wish); positive values override per-room shadow density (e.g. `50`
+    /// in `ap88`, `45` in `bw01`, `30` in `rr91`).
+    pub shadow_color: i16,
+    /// Forced room shadow-casting light selector (`+0x0C`, `SLUS_202.28`
+    /// `Get_NowRoomShadowForceLight` `0x00250f40` / `Check_IgnoreJmsSpot_for_Shadow` `0x00250fc0`,
+    /// `sh2pc.exe` `FUN_0047b680` `0x0047b680` / `FUN_0047b6e0` `0x0047b6e0`):
+    /// high byte = light kind (`0` = none, `1` = directional `+0x10`, `2` = point `+0xB0`,
+    /// `4` = ignore James's spotlight for shadows); low byte = 1-based light index.
+    pub shadow_force_light: i16,
+    /// Room stencil shadow mode / density flag (`+0x0E`, `SLUS_202.28` `Get_NowRoomShadowDense`
+    /// `0x00250ec0`, `sh2gfw_ShadowControl_Main` `0x00176ac0:19-40`, `sh2pc.exe` `FUN_0047b650`
+    /// `0x0047b650` / `FUN_005a81a0:2695-2720`):
+    /// - `0`: floor drop shadow ONLY (`drop_shadow_main`), never stencil volumes / `.kg2`
+    ///   (e.g. `PS[16]` `ps189`, `PS[17]` `ps193`, `PS[6]` `ps53`, `PS[7]` `ps55`).
+    /// - `2`: stencil shadow volumes with `.kg2` BG shadows disabled when `check_bg_light_exist() == 9`
+    ///   (e.g. `RR[16]` `rr71`).
+    /// - `-1` (other non-zero): standard stencil shadow volumes in dark rooms (`shadow_main`).
+    pub shadow_dense: i16,
     /// Framebuffer clear color RGB (`+0x08..+0x0b` legacy packed slice; use
     /// [`Self::effective_fog_color_rgb`] / [`Self::effective_clear_color_rgba`] for authentic
     /// `+0x9c` / `+0x1a0` `SetupDrawEnvData` colors).
@@ -231,11 +252,61 @@ impl DrawEnvData {
     }
 
     /// Returns `true` when this room uses flattened floor drop shadows rather than spotlight
-    /// stencil volumes (`shadow_darkness == 0`, `sh2pc.exe` `0x5a7c90`).
+    /// stencil volumes (`SLUS_202.28` `sh2gfw_ShadowControl_Main` `0x00176ac0:19-35`,
+    /// `Get_NowRoomShadowDense` `0x00250ec0`, `sh2pc.exe` `FUN_005a81a0:2695-2720`):
+    /// true for daytime/lit rooms (`shadow_darkness == 0`) OR dark rooms with `shadow_dense == 0`
+    /// (`+0x0E == 0`, e.g. Eddie Meat Locker `ps189` / `ps193`).
     #[inline]
     #[must_use]
     pub const fn uses_drop_shadow_mode(&self) -> bool {
-        self.shadow_darkness == 0
+        self.shadow_darkness == 0 || self.shadow_dense == 0
+    }
+
+    /// Resolves effective room shadow density (`SLUS_202.28` `Get_NowRoomShadowColor` `0x00250ee0`,
+    /// retail PC drift in `sh2pc.exe` `FUN_0047c2d0:9328-9337`: `-1` -> `0x50` = `80` in Main
+    /// Scenario or `0x28` = `40` in Born From a Wish).
+    #[inline]
+    #[must_use]
+    pub const fn effective_shadow_color(&self, is_bfw: bool) -> i16 {
+        if self.shadow_color == -1 {
+            if is_bfw {
+                0x28
+            } else {
+                0x50
+            }
+        } else {
+            self.shadow_color
+        }
+    }
+
+    /// Returns the forced shadow light kind from `+0x0C` high byte (`SLUS_202.28`
+    /// `Get_NowRoomShadowForceLight` `0x00250f40`, `sh2pc.exe` `FUN_0047b680` `0x0047b680`):
+    /// `0` = none, `1` = directional light, `2` = point light, `4` = ignore James's spotlight.
+    #[inline]
+    #[must_use]
+    pub const fn shadow_force_light_kind(&self) -> u8 {
+        ((self.shadow_force_light as u16) >> 8) as u8
+    }
+
+    /// Returns the 0-based forced shadow light index from `+0x0C` low byte when `shadow_force_light != 0`
+    /// (`SLUS_202.28` `Get_NowRoomShadowForceLight` `0x00250f40:127`: `(val & 0xFF) - 1`;
+    /// `sh2pc.exe` `FUN_0047b680` `0x0047b680:8789-8791`).
+    #[inline]
+    #[must_use]
+    pub const fn shadow_force_light_index(&self) -> Option<usize> {
+        if self.shadow_force_light == 0 {
+            return None;
+        }
+        let low = (self.shadow_force_light as u16) & 0x00FF;
+        Some(low.saturating_sub(1) as usize)
+    }
+
+    /// Evaluates `Check_IgnoreJmsSpot_for_Shadow` (`SLUS_202.28` `0x00250fc0`, `sh2pc.exe`
+    /// `FUN_0047b6e0` `0x0047b6e0`): `true` when `(+0x0C & 0xFF00) == 0x0400` (e.g. `bw01`, `qp`).
+    #[inline]
+    #[must_use]
+    pub const fn ignores_jms_spot_for_shadow(&self) -> bool {
+        self.shadow_force_light_kind() == 4
     }
 
     /// Returns the slice of active room point lights declared by `point_light_count` (`+0x07`).

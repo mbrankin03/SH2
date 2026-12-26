@@ -408,8 +408,17 @@ impl RenderContext {
         }
 
         // 1.5. PS2 / SH2:EE Two-Pass Stencil Shadow Volume + 4-Pass Soft Blur (`0x001767e0`, `0x00175f90`)
+        // Include opaque skeletal meshes in the stencil depth prepass whenever characters were
+        // already rendered in Pass 1b (`!shadow_before_character`), matching the PS2/PC hardware
+        // Z-buffer (`Draw_Character_And_Shadow` `0x001a0500`) so BG/actor shadows behind foreground
+        // characters or FPS hands/weapons never bleed onto them (`SH2-406`).
         if stencil_active {
             let geo_bg = self.geometry_bind_group();
+            let stencil_skeletal: &[SkeletalDrawItem<'_>] = if shadow_before_character {
+                &[]
+            } else {
+                skeletal_meshes
+            };
             if self
                 .soft_shadow_blur_enabled
                 .load(std::sync::atomic::Ordering::Relaxed)
@@ -426,6 +435,8 @@ impl RenderContext {
                         &geo_bg,
                         &self.shadow_darken_bind_group,
                         maps,
+                        stencil_skeletal,
+                        &self.skeletal_bone_bind_groups,
                         vis_filter.as_ref(),
                         &self.shadow_volume_buffer,
                         stencil_verts,
@@ -440,6 +451,8 @@ impl RenderContext {
                         &geo_bg,
                         &self.shadow_darken_bind_group,
                         maps,
+                        stencil_skeletal,
+                        &self.skeletal_bone_bind_groups,
                         vis_filter.as_ref(),
                         &self.shadow_volume_buffer,
                         stencil_verts,

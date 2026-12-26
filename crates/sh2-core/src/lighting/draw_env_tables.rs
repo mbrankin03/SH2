@@ -6,7 +6,7 @@
 //! Point lights: 5 slots of 48 bytes (`0x30`) each at `+0xb0, +0xe0, +0x110, +0x140, +0x170`.
 //!
 //! Stored as a compact little-endian binary blob (`crates/sh2-core/data/draw_env_tables.bin`,
-//! 440 bytes per record, 55,880 bytes total) loaded via `include_bytes!()` and decoded once into a
+//! 448 bytes per record, 56,896 bytes total) loaded via `include_bytes!()` and decoded once into a
 //! [`LazyLock`] slice with zero `unsafe` code.
 
 use std::sync::LazyLock;
@@ -28,8 +28,9 @@ pub struct StageDrawEnvTable {
 
 /// Byte size of one packed little-endian `DrawEnvData` record in [`DRAW_ENV_TABLES_BIN`]
 /// (356-byte base record + 64-byte verbatim BG spotlight block at `+0xb0 + pt * 0x30` +
-/// 20-byte `+0x9c` `fog_color_scale` & `+0x1a0..+0x1af` `fog_color_rgba`).
-const DRAW_ENV_RECORD_BYTES: usize = 440;
+/// 20-byte `+0x9c` `fog_color_scale` & `+0x1a0..+0x1af` `fog_color_rgba` +
+/// 8-byte `+0x0a` `shadow_color` / `+0x0c` `shadow_force_light` / `+0x0e` `shadow_dense` + pad).
+const DRAW_ENV_RECORD_BYTES: usize = 448;
 
 /// Total number of unique `DrawEnvData` records across all 15 stages in retail `sh2pc.exe`
 /// (`0x007f41d0..0x008037e0`, `127 * 0x1f0 = 0xf610` bytes; pointer slot 15 aliases `QP`).
@@ -63,6 +64,11 @@ const STAGE_DRAW_ENV_META: [(&str, u32, usize, usize); 15] = [
 #[inline]
 fn read_u16_le(bytes: &[u8], offset: usize) -> u16 {
     u16::from_le_bytes([bytes[offset], bytes[offset + 1]])
+}
+
+#[inline]
+fn read_i16_le(bytes: &[u8], offset: usize) -> i16 {
+    i16::from_le_bytes([bytes[offset], bytes[offset + 1]])
 }
 
 #[inline]
@@ -194,6 +200,13 @@ fn decode_draw_env_record(chunk: &[u8; DRAW_ENV_RECORD_BYTES]) -> DrawEnvData {
         read_f32_le(chunk, 436),
     ];
 
+    // offset 440..446: verbatim `SLUS_202.28` / `sh2pc.exe` `+0x0a` (`shadow_color`),
+    // `+0x0c` (`shadow_force_light`), and `+0x0e` (`shadow_dense`, `Get_NowRoomShadowDense`
+    // `0x00250ec0`, `sh2pc.exe` `FUN_0047b650`). Bytes `446..448` are zero alignment padding.
+    let shadow_color = read_i16_le(chunk, 440);
+    let shadow_force_light = read_i16_le(chunk, 442);
+    let shadow_dense = read_i16_le(chunk, 444);
+
     DrawEnvData {
         room_no,
         stage_id,
@@ -201,6 +214,9 @@ fn decode_draw_env_record(chunk: &[u8; DRAW_ENV_RECORD_BYTES]) -> DrawEnvData {
         point_light_count,
         bg_spot_mode,
         shadow_darkness,
+        shadow_color,
+        shadow_force_light,
+        shadow_dense,
         clear_color_rgb,
         fog_color_scale,
         fog_color_rgba,
